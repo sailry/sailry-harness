@@ -96,6 +96,7 @@ func (model *sdkModel) streamResponses(ctx context.Context, raw []byte, call fan
 	callItems := map[string]map[string]any{}
 	sourceItems := map[int64]map[string]any{}
 	terminal, incomplete := false, false
+	persistent := emitter.persistent != nil
 	reason := fantasy.FinishReasonStop
 	toolCount := 0
 	emitTool := func(item map[string]any) bool {
@@ -130,7 +131,9 @@ func (model *sdkModel) streamResponses(ctx context.Context, raw []byte, call fan
 			return true
 		}
 		metadata := &fantasyopenai.ResponsesReasoningMetadata{ItemID: id}
-		if encrypted, ok := item["encrypted_content"].(string); ok {
+		// An incomplete persistent history cannot pass encrypted reasoning
+		// into later ordinary requests. Wait for a replayable terminal.
+		if encrypted, ok := item["encrypted_content"].(string); ok && (!persistent || emitter.persistent != nil) {
 			metadata.EncryptedContent = &encrypted
 		}
 		for _, value := range wireArray(item["summary"]) {
@@ -214,7 +217,7 @@ func (model *sdkModel) streamResponses(ctx context.Context, raw []byte, call fan
 					return
 				}
 			case "reasoning":
-				if !emitReasoning(item) {
+				if !persistent && !emitReasoning(item) {
 					return
 				}
 			}
@@ -230,6 +233,15 @@ func (model *sdkModel) streamResponses(ctx context.Context, raw []byte, call fan
 			// An incomplete response is a terminal that keeps its partial
 			// output and usage; its reason is how the answer ended.
 			terminal = true
+			if emitter.persistent != nil {
+				if wireString(wireObject(response["incomplete_details"])["reason"]) == "reasoning_deadline_exceeded" {
+					emitter.emit(fantasy.StreamPart{Type: fantasy.StreamPartTypeError, Error: persistentDeadlineExceeded()})
+					return
+				}
+				if !capturePersistentOutput(emitter.persistent, wireArray(response["output"])) {
+					emitter.persistent = nil
+				}
+			}
 			if eventType == "response.incomplete" {
 				incomplete = true
 				switch wireString(wireObject(response["incomplete_details"])["reason"]) {
@@ -297,7 +309,11 @@ func (model *sdkModel) streamResponses(ctx context.Context, raw []byte, call fan
 	if toolCount > 0 && !incomplete {
 		reason = fantasy.FinishReasonToolCalls
 	}
-	emitter.emit(fantasy.StreamPart{Type: fantasy.StreamPartTypeFinish, FinishReason: reason})
+	finish := fantasy.StreamPart{Type: fantasy.StreamPartTypeFinish, FinishReason: reason}
+	if emitter.persistent != nil {
+		finish.ProviderMetadata = fantasy.ProviderMetadata{persistentMetadataKey: &persistentMetadata{Replay: emitter.persistent}}
+	}
+	emitter.emit(finish)
 }
 
 // compactResponses sends the history as `/responses/compact`, Sailry's choice

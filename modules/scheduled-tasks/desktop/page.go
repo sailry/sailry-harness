@@ -258,7 +258,7 @@ func renderTaskStatusBadge(c *ui.Context, item TaskItem, t Translate) {
 	badge := TaskStatus(item)
 	label := t(badge.LabelKey)
 	if badge.Outline {
-		ui.Text(c, label).FontSize(kit.CaptionFont).SingleLine().Padding(1, 6).Radius(999).
+		ui.Text(c, label).FontSize(kit.BadgeFont).SingleLine().Padding(1, 6).Radius(999).
 			Border(1, p.Border).TextColor(p.MutedForeground)
 		return
 	}

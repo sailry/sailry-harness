@@ -321,8 +321,17 @@ func TestCompactionHandoff(t *testing.T) {
 						}}}, nil
 					}
 				}
+				var diagnostics []model.RequestObservation
+				x.ctx = model.WithRequestObserver(x.ctx, func(result model.RequestObservation) { diagnostics = append(diagnostics, result) })
 				if err := f.r.compact(x, binding, model.Route{}, before, false); err == nil {
 					t.Fatal("failed compaction returned no error")
+				}
+				if row.status == 0 {
+					if len(diagnostics) != 0 {
+						t.Fatalf("cancellation or budget refusal reported a model failure: %+v", diagnostics)
+					}
+				} else if len(diagnostics) != 1 || diagnostics[0].Outcome != model.RequestFailed || diagnostics[0].Status != row.status || diagnostics[0].Attempts != uint64(len(row.scripts)) {
+					t.Fatalf("failed summary diagnostics = %+v", diagnostics)
 				}
 				added := f.state().Records[len(before.Records):]
 				if len(added) != row.records {
@@ -527,6 +536,8 @@ func TestCompactionRetriesContextOverflowWithSmallerTranscript(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			m := &scriptedModel{scripts: append([]script{refused, refused}, smaller...)}
 			f, x, binding, state := compactionFixture(t, m)
+			var diagnostics []model.RequestObservation
+			x.ctx = model.WithRequestObserver(x.ctx, func(result model.RequestObservation) { diagnostics = append(diagnostics, result) })
 			advanceRetryWaits(t, f)
 			original := state.Records[0]
 			summary := canonical.NewRecord(x.inv.Run.Turn, "compaction", &canonical.Compaction{Boundary: original.ID, Summary: canonical.NewMessage(canonical.User, canonical.Text(0, "Keep the earlier handoff")), Start: original.Created, End: original.Created}, f.r.clock.Now())
@@ -543,6 +554,13 @@ func TestCompactionRetriesContextOverflowWithSmallerTranscript(t *testing.T) {
 			}
 			if m.count() != len(m.scripts) {
 				t.Fatalf("made %d summary calls, want %d", m.count(), len(m.scripts))
+			}
+			outcome := model.RequestRecovered
+			if exhausted {
+				outcome = model.RequestFailed
+			}
+			if len(diagnostics) != 1 || diagnostics[0].Outcome != outcome || diagnostics[0].Failure != model.ContextOverflow || diagnostics[0].Attempts != uint64(m.count()) {
+				t.Fatalf("summary diagnostics = %+v", diagnostics)
 			}
 			if !reflect.DeepEqual(m.calls[0], m.calls[1]) || exhausted && !reflect.DeepEqual(m.calls[2], m.calls[3]) {
 				t.Fatal("HTTP resend changed the original summary request")

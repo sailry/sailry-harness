@@ -246,7 +246,7 @@ func TestMenuLooksAndChooses(t *testing.T) {
 		if alpha, beta := item("Alpha"), item("Beta"); !alpha.Checked || beta.Checked {
 			t.Errorf("checked: Alpha %v, Beta %v", alpha.Checked, beta.Checked)
 		}
-		if got, want := edge("Alpha"), blend(p.Selected(), edge("Beta")); !near(got, want) {
+		if got, want := edge("Alpha"), blend(p.SelectionAccent(), edge("Beta")); !near(got, want) {
 			t.Errorf("the checked row is %v, want the selected fill %v", got, want)
 		}
 		if most, _ := chroma(tile("Alpha")); most < 60 {
@@ -274,7 +274,7 @@ func TestMenuLooksAndChooses(t *testing.T) {
 		if got, want := edge("Gamma"), blend(p.Hover, rest); !near(got, want) {
 			t.Errorf("the highlighted row is %v, want accent.background %v", got, want)
 		}
-		if got, want := edge("Alpha"), blend(p.Selected(), rest); !near(got, want) {
+		if got, want := edge("Alpha"), blend(p.SelectionAccent(), rest); !near(got, want) {
 			t.Errorf("the checked row is %v beside the highlight, want the selected fill %v", got, want)
 		}
 		tt.Advance(time.Second)
@@ -599,7 +599,7 @@ func TestMenuCheckedFill(t *testing.T) {
 			}
 			rest := at(beta.Bounds.X+3, beta.Bounds.Y+beta.Bounds.H/2)
 			got := at(alpha.Bounds.X+3, alpha.Bounds.Y+alpha.Bounds.H/2)
-			want := p.Selected()
+			want := p.SelectionAccent()
 			a2 := float32(want.A) / 255
 			mix := func(o, u uint8) uint8 { return uint8(float32(o)*a2 + float32(u)*(1-a2) + 0.5) }
 			want = ui.RGBA(mix(want.R, rest.R), mix(want.G, rest.G), mix(want.B, rest.B), 1)

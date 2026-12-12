@@ -114,6 +114,11 @@ plugins_install: Установить
 plugins_information: Информация
 composer: Опишите, чего вы хотите достичь…
 composer_attachment: Добавить приложение
+composer_long_task: Длительная задача
+composer_long_task_active: Завершится автоматически. Чтобы закончить раньше, нажмите «Остановить».
+composer_long_task_driver: Выполняет %{driver} до ручного отключения
+composer_long_task_on: Включено до ручного отключения
+composer_long_task_unavailable: Нужны свободный чат, режим выполнения и модель с инструментами
 send: Отправить
 chat_stop: Остановить
 composer_select_model: Выберите модель
@@ -655,12 +660,12 @@ composer_mode_flagship: Коллаборация
 composer_mode_code_description: Работа с кодом, файлами и материалами для большинства задач
 composer_mode_plan_description: Планирование проектов и решений без запуска кода и записи файлов
 composer_mode_flagship_description: Несколько агентов для кода, файлов, рефакторинга и организации
-composer_permission_ask: Спросите каждый раз
 composer_permission_smart: Умные разрешения
+composer_permission_smart_description: Автоматически одобрять обычные и изолированные действия; спрашивать перед рискованными правками и командами
+composer_permission_ask: Спросите каждый раз
 composer_permission_project: Доступ к проекту
 composer_permission_full: Полный доступ
 composer_permission_ask_description: Задавать вопрос перед редактированием файлов или выполнением команд
-composer_permission_smart_description: Автоматически одобрять обычные и изолированные действия; спрашивать перед рискованными правками и командами
 composer_permission_project_description: Редактировать файлы проекта автоматически; спрашивать перед запуском команд
 composer_permission_full_description: Редактирование файлов и автоматическое выполнение команд, в том числе вне проекта
 composer_host_local: Локальный
@@ -929,18 +934,12 @@ sandbox_settings_conflict: Настройки песочницы изменил�
 sandbox_settings_failed: Не удалось загрузить или сохранить настройки песочницы
 sandbox_settings_saved: Сохранено
 sandbox_settings_unknown: Не удалось подтвердить сохранение; перезагрузите для проверки
-settings_prompt_suggestions: Подсказки после ответа
-settings_prompt_suggestions_description: Предлагает, что спросить дальше, после каждого ответа
-settings_suggestion_model: Модель подсказок
-settings_suggestion_model_follow: Модель беседы
-suggestion_settings_failed: Не удалось загрузить или сохранить настройки подсказок
-suggestion_settings_conflict: Настройки подсказок изменились; перезагрузите их
-suggestion_settings_unknown: Не удалось подтвердить сохранение; перезагрузите для проверки
 session_order_created: Создание
 session_order_updated: Обновление
 session_order_recent: Недавно обновлённые
 session_order_name: Имя
 sidebar_sort: Сортировка
+sidebar_toggle_two_line: Переключить двухстрочный вид
 settings_about_description: Версия приложения и сведения о сборке
 settings_backup_description: Управление данными и резервными копиями
 settings_build: Тип постройки
@@ -1040,6 +1039,7 @@ telemetry_metrics_description: Анонимные счётчики функци�
 telemetry_reset_action: Сбросить
 telemetry_saved: Настройки конфиденциальности сохранены
 telemetry_send_action: Отправить диагностику
+telemetry_send_incident: Сообщить об ошибке в %{time}
 telemetry_support: Поддержка
 telemetry_title: Диагностика и конфиденциальность
 telemetry_unknown: Результат неизвестен. Обновите для проверки
@@ -1424,6 +1424,7 @@ pane_drag: Перетащите, чтобы разделить
 pane_group: Группа разделения %{number}
 pane_restore: Restore
 pane_limit: A split holds %{count} panes at most
+pane_too_narrow: Расширьте окно, чтобы разделить панель
 workspace_tab_keep: Закрепить
 workspace_tab_release: Открепить
 workspace_tab_unsplit: Отменить разделение
@@ -1834,6 +1835,9 @@ telemetry_diagnostics_failed: Не удалось подтвердить отп�
 settings_build_debug: Развитие
 settings_build_release: Выпуск
 updates_source_unready: Источник обновления не настроен
+updates_check_failed: Не удалось проверить обновления
+updates_access_denied: Сервер обновлений отказал в доступе
+updates_rate_limited: Слишком много запросов обновлений. Повторите попытку позже.
 updates_manifest_invalid: Неверные метаданные обновления
 updates_signature_invalid: Неверная подпись обновления
 updates_digest_invalid: Пакет обновления поврежден
@@ -1966,6 +1970,11 @@ queue_draft_present: В поле ввода есть черновик
 tool_read_skill_resource: Навыки чтения
 tool_session_title: Задать название сеанса
 queue_read: Читать
+sidebar_workspace: Рабочее пространство
+sidebar_local_host: Локальный хост
+chat_assets_current: Текущий сеанс
+chat_assets_project: Сеанс проекта
+chat_assets_usage: Контекст
 chat_assets_title: Активность
 chat_assets_activity: Боты
 chat_assets_changes: Изменения

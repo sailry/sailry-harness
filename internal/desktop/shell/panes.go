@@ -2,6 +2,7 @@ package shell
 
 import (
 	"maps"
+	"slices"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
@@ -213,6 +214,50 @@ func (a *App) FocusedConversation() string {
 // terminal.
 func (a *App) findTarget() string { return a.FocusedConversation() }
 
+// Vertically stacked children share the same width. Side-by-side groups
+// need the sum of their children's widths and all intervening handles.
+func paneMinWidth(n *panes.Node, gap float32) float32 {
+	if n.Leaf() {
+		return MainMin
+	}
+	var width float32
+	for i, child := range n.Children {
+		childWidth := paneMinWidth(child, gap)
+		if n.Axis == panes.Column {
+			width = max(width, childWidth)
+		} else {
+			if i > 0 {
+				width += gap
+			}
+			width += childWidth
+		}
+	}
+	return width
+}
+
+// Drop replaces edited trees without mutating existing nodes. Dry-run the
+// placement before opening a draft or a module, including moves within a group.
+func (a *App) canPlacePane(c *ui.Context, dest, target panes.Target, side panes.Placement) bool {
+	if side == panes.Center {
+		return a.panes.CanDrop(dest, target, side)
+	}
+	trial := a.panes.Workspace
+	trial.Groups = slices.Clone(trial.Groups)
+	if !trial.Drop(dest, target, side) {
+		return false
+	}
+	return paneMinWidth(trial.Displayed(), cardGap/c.Zoom()) <= a.mainLayoutWidth+2
+}
+
+func (a *App) canSplitPane(c *ui.Context, dest panes.Target, side panes.Placement) bool {
+	// The new target has no identity until its owner creates it.
+	if a.canPlacePane(c, dest, panes.Target{Kind: dest.Kind}, side) {
+		return true
+	}
+	kit.Toast(c, kit.Failed, i18n.T(c, "pane_too_narrow"))
+	return false
+}
+
 // dockPane opens a module surface only after a drop has landed.
 func (a *App) dockPane(c *ui.Context, e ui.Element, dest panes.Target, content func()) {
 	d, z, ok := kit.DockDrop(c, e, func(d panes.Drag, z kit.Zone) bool {
@@ -222,7 +267,7 @@ func (a *App) dockPane(c *ui.Context, e ui.Element, dest panes.Target, content f
 				return false
 			}
 		}
-		return a.panes.CanDrop(dest, d.Target, placement(z))
+		return a.canPlacePane(c, dest, d.Target, placement(z))
 	}, content)
 	if !ok {
 		return
@@ -239,11 +284,16 @@ func (a *App) dropPane(c *ui.Context, dest, t panes.Target, node string, p panes
 	if (t.Kind != panes.Session && !a.paneExists(t)) || (dest.Kind != panes.Session && !a.paneExists(dest)) || !a.panes.Drop(dest, t, p) {
 		return
 	}
+	if a.Page != ConversationPage {
+		a.Page = ConversationPage
+		a.sidebarPage = ""
+	}
 	if p != panes.Center {
 		a.panes.splits++
 	}
 	a.panes.bind(t, node)
 	a.focusPane(t)
+	a.MountPanel()
 	a.panes.handle(a.panes.Active).Focus(c)
 }
 
@@ -294,22 +344,41 @@ func (a *App) CloseWorkspacePane(kind panes.Kind, id string) {
 	a.focusPane(next)
 }
 
-// mainColumn builds the main column's content; while the conversation shows
-// alone, the column takes drops that split it.
+// mainColumn builds the main column's content; while a single splittable
+// surface shows alone (conversation, workspace pane, or a native page exposing
+// a WorkspaceTarget), the column takes drops that split it.
 func (a *App) mainColumn(c *ui.Context, main ui.Element, f frame) {
-	if a.Page != ConversationPage || a.panes.Displayed() != nil || a.panes.Active.Kind != panes.Session || a.Data.Find(a.Sidebar.Selected) == nil {
-		main.Children(func() { a.page(c) })
-		return
+	if a.Page == ConversationPage && a.panes.Displayed() == nil {
+		if a.panes.Active.Kind == panes.Session && a.Data.Find(a.Sidebar.Selected) != nil {
+			dest := session(a.Sidebar.Selected)
+			// While the details pane closes, the wider transcript slides behind the
+			// sidebar. Keep its paint and pointer targets inside the main column.
+			a.dockPane(c, main.ClipX(), dest, func() {
+				// Layout once at the destination width. The surrounding columns
+				// slide, while the transcript moves without invalidating row heights.
+				ui.Column(c.Key("conversation-page")).Width(f.mainWidth).Shrink(0).Grow(1).MinHeight(0).
+					Translate(f.mainShift, 0).Children(func() { a.page(c) })
+			})
+			return
+		}
+		if a.panes.Active.Kind != "" && a.panes.Active.Kind != panes.Session && a.paneExists(a.panes.Active) {
+			a.dockPane(c, main.ClipX(), a.panes.Active, func() {
+				a.page(c)
+			})
+			return
+		}
 	}
-	dest := session(a.Sidebar.Selected)
-	// While the details pane closes, the wider transcript slides behind the
-	// sidebar. Keep its paint and pointer targets inside the main column.
-	a.dockPane(c, main.ClipX(), dest, func() {
-		// Layout once at the destination width. The surrounding columns
-		// slide, while the transcript moves without invalidating row heights.
-		ui.Column(c.Key("conversation-page")).Width(f.mainWidth).Shrink(0).Grow(1).MinHeight(0).
-			Translate(f.mainShift, 0).Children(func() { a.page(c) })
-	})
+	if a.Page != ConversationPage {
+		if binding, ok := a.nativeWindowBindings[a.Page]; ok && binding.WorkspaceTarget != nil {
+			if dest, ok := binding.WorkspaceTarget(); ok && a.paneExists(dest) {
+				a.dockPane(c, main.ClipX(), dest, func() {
+					a.page(c)
+				})
+				return
+			}
+		}
+	}
+	main.Children(func() { a.page(c) })
 }
 
 // split builds the displayed group or standalone module surface.
@@ -326,7 +395,19 @@ func (a *App) split(c *ui.Context) bool {
 		}
 		return false
 	}
-	a.paneNode(c, g)
+	// A restored layout or a narrower window must not squeeze existing
+	// panes below their minimum or discard any conversations.
+	gap := cardGap / c.Zoom()
+	width := a.mainLayoutWidth + 2 // Split cards own their borders.
+	if required := paneMinWidth(g, gap); required > width {
+		ui.ScrollHorizontal(c.Key("split-overflow")).Grow(1).MinWidth(0).MinHeight(0).Children(func() {
+			ui.Column(c.Key("split-content")).Width(required).FillHeight().Shrink(0).Children(func() {
+				a.paneNode(c, g)
+			})
+		})
+	} else {
+		a.paneNode(c, g)
+	}
 	return true
 }
 
@@ -338,11 +419,14 @@ func (a *App) paneNode(c *ui.Context, n *panes.Node) {
 		a.paneView(c, n.Target, true)
 		return
 	}
+	gap := cardGap / c.Zoom()
 	keys := make([]any, len(n.Children))
+	minimums := make([]float32, len(n.Children))
 	for i, ch := range n.Children {
 		keys[i] = ch.Targets()[0]
+		minimums[i] = paneMinWidth(ch, gap)
 	}
-	kit.DockSplit(c, n.Axis == panes.Column, n.Sizes, keys, func(i int) {
+	kit.DockSplit(c, n.Axis == panes.Column, gap, n.Sizes, minimums, keys, func(i int) {
 		a.paneNode(c, n.Children[i])
 	})
 }
@@ -365,6 +449,9 @@ func (a *App) paneView(c *ui.Context, t panes.Target, header bool) {
 	w := &a.panes
 	h := w.handle(t)
 	col := ui.Column(c.Key(t)).Grow(1).MinWidth(0).MinHeight(0).AlignItems(ui.Stretch)
+	if header {
+		col = a.contentCard(c, col)
+	}
 	if w.enlargedFrame == t {
 		// The pane floats over the body (enlargedPane), which binds its
 		// focus; its slot keeps the split's shares.
@@ -396,7 +483,7 @@ func (a *App) paneView(c *ui.Context, t panes.Target, header bool) {
 		case col.Shortcut(ui.Cmd, ui.KeyD):
 			side = panes.Right
 		}
-		if side != panes.Center && len(w.Members(t)) < panes.Limit {
+		if side != panes.Center && len(w.Members(t)) < panes.Limit && a.canSplitPane(c, t, side) {
 			if id, ok := pane.Split(a, t.ID); ok {
 				a.dropPane(c, t, panes.Target{Kind: t.Kind, ID: id}, "", side)
 			}
@@ -429,20 +516,22 @@ func (a *App) paneHeader(c *ui.Context, t panes.Target) {
 	if active {
 		ink = p.Foreground
 	}
-	header := ui.Row(c.Key("pane-header")).Height(36).Shrink(0).PaddingX(12).Gap(4).BorderWidth(0, 0, 1, 0).BorderColor(p.Separator())
-	if active {
-		header.Background(p.Surface.Alpha(0.5))
-	}
+	header := ui.Row(c.Key("pane-header")).Height(mainHeaderHeight).Shrink(0).PaddingX(14).Gap(4).AlignItems(ui.Center).ClipX()
 	header.Children(func() {
-		if active {
-			ui.Box(c.Key("active-bar")).Absolute().Top(0).Left(0).Right(0).Height(2).Background(p.Primary).PassThrough()
+		if pane := a.workspacePane(t.Kind); pane != nil && pane.HeaderTitle != nil {
+			ui.Row(c.Key("identity")).Grow(1).MinWidth(0).ClipX().Children(func() { pane.HeaderTitle(a, c, t.ID) })
+		} else {
+			ui.Text(c, title).FontSize(kit.RowFont).SingleLine().Ellipsis("…").Grow(1).Shrink(1).MinWidth(0).TextColor(ink)
 		}
-		ui.Text(c, title).FontSize(kit.RowFont).SingleLine().Grow(1).Shrink(1).MinWidth(0).TextColor(ink)
 		// The band has no Find or overview over a split, where they would
-		// name no pane: each conversation's are here, acting on it alone. A
-		// terminal has none.
+		// name no pane: each conversation's are here, acting on it alone.
 		if t.Kind == panes.Session {
 			a.conversationActions(c, a.paneSession(t), 28)
+			a.paneSizeButton(c, t, false)
+		} else {
+			if pane := a.workspacePane(t.Kind); pane != nil && pane.HeaderActions != nil {
+				pane.HeaderActions(a, c, t.ID, 28)
+			}
 			a.paneSizeButton(c, t, false)
 		}
 		drag := kit.IconButton(c.Key("pane-drag"), icons.Move, i18n.T(c, "pane_drag"), 28, false).Cursor(ui.CursorGrab)

@@ -9,6 +9,19 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
 )
 
+// WelcomeTarget is a module-owned draft destination. Opening it does not send a message.
+type WelcomeTarget struct {
+	ID, Label string
+	Group     bool
+	Avatar    func(*ui.Context, float32)
+	Open      func()
+}
+
+type WelcomeStarter struct {
+	Label string
+	Run   func()
+}
+
 // WelcomeContext is passed to a product's WelcomeRenderer so downstream
 // products can replace or wrap the default welcome screen while still
 // embedding the native composer and shortcuts.
@@ -18,10 +31,19 @@ type WelcomeContext struct {
 	AgentName      string
 	Description    string
 	Compact        bool
-	RenderComposer func()
-	RenderDefault  func()
-	FillPrompt     func(string)
-	OpenSettings   func(settings.Section)
+	Effects        bool // The appearance preference for animated theme effects.
+	// A non-empty TargetID identifies the module that owns this draft.
+	TargetID    string
+	Targets     []WelcomeTarget
+	OpenProject func()
+	Starters    []WelcomeStarter
+	// RenderWithStarters embeds the native composer with a flush starter strip
+	// and a stable footer area across project and module drafts.
+	RenderWithStarters func(height float32, draw func(*ui.Context))
+	RenderComposer     func()
+	RenderDefault      func()
+	FillPrompt         func(string)
+	OpenSettings       func(settings.Section)
 }
 
 // WelcomeRenderer optionally replaces the default welcome screen. Return true
@@ -53,7 +75,7 @@ type RailSlotContext struct {
 
 // RailBottomSlot contributes a custom UI control to the bottom utility section
 // of the left navigation rail.
-// Order < 0 renders above the Host button; Order >= 0 renders below Settings
+// Order < 0 renders above transfers and search; Order >= 0 renders below Settings
 // at the very bottom of the rail.
 type RailBottomSlot struct {
 	ID     string
@@ -82,5 +104,29 @@ func (a *App) installExtensions(assembly Assembly) {
 	a.ModelPickerHooks = assembly.ModelPickerHooks
 	if a.Settings != nil && a.Settings.Model != nil {
 		a.Settings.Model.ModelPickerHooks = assembly.ModelPickerHooks
+	}
+}
+
+// PopulateWelcomeTargets gathers destinations on the draft's Node without
+// importing any of the modules that own them.
+func (a *App) PopulateWelcomeTargets(c *ui.Context, w *WelcomeContext) {
+	for _, page := range a.nativePages {
+		binding := a.nativeWindowBindings[page.Page]
+		if binding.WelcomeTargets != nil && (!a.DemoOn() || page.SupportsDemo) {
+			w.Targets = append(w.Targets, binding.WelcomeTargets(c, w.NodeID)...)
+		}
+	}
+	w.OpenProject = func() {
+		a.Navigate(ConversationPage)
+		if cv := a.SelectedConversation(); cv != nil && len(cv.Turns) == 0 && !cv.Archived {
+			if a.FocusedConversation() != cv.ID {
+				a.OpenConversation(cv.ID)
+			}
+			a.Composer(cv.ID).Focus()
+		} else if pr := a.Data.ProjectOf(a.Sidebar.Selected); pr != nil {
+			a.Sidebar.NewSession(pr)
+		} else {
+			a.Sidebar.NewChat()
+		}
 	}
 }

@@ -77,7 +77,7 @@ func Group(c *ui.Context, key any, title, description string, actions, body func
 // dividers across all of it inside its border, whatever its padding.
 func Card(c *ui.Context, rows func()) ui.Element {
 	p := theme.Of(c)
-	return Frost(c, ui.Column(c).Border(1, p.Border).Radius(p.RadiusLg).PaddingX(16).Clip(), p.Surface, CardTint).
+	return Frost(c, ui.Column(c).Border(1, p.Border.Alpha(0.65)).Radius(p.RadiusLg).PaddingX(16).Clip(), p.Surface, CardTint).
 		TextColor(p.SurfaceForeground).Children(func() {
 		ui.Column(c).FillWidth().Dividers(1, p.Separator()).Children(rows)
 	})
@@ -280,15 +280,23 @@ const (
 	PageTitleFont = 18
 	// DialogTitleFont is the size of a modal dialog's title.
 	DialogTitleFont = 16
-	// RowFont is the size of a row's title and of its description.
+	// RowFont is the minimum size for regular text, including group headings.
 	RowFont = 14
 	// IconFont is the standard glyph size for inline and icon-button icons.
 	IconFont = 14
-	// CaptionFont is the size of quiet metadata such as timestamps and tags.
-	CaptionFont = 12
+	// CaptionFont keeps secondary text readable. Use color for hierarchy.
+	CaptionFont = RowFont
+	// BadgeFont is reserved for compact tags and badges.
+	BadgeFont = 12
+	// CountFont is for numeric badges, including capped counts.
+	CountFont = 10
 	// TitleGap is the space between a row's title and its description
 	// (settings rows, records, media rows).
 	TitleGap = 5
+	// FormLabelGap separates a stacked label from its control.
+	FormLabelGap = 8
+	// FormFieldGap separates consecutive form fields.
+	FormFieldGap = 18
 	// RowIcon is a row's leading icon slot; RowIconGap follows it.
 	RowIcon    = 24
 	RowIconGap = 12

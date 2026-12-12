@@ -172,14 +172,18 @@ func parseAccountDiscovery(authentication protocol.Authentication, api protocol.
 			if err != nil {
 				return nil, err
 			}
-			capabilities.Reasoning, capabilities.Efforts, err = accountEfforts(entry["supported_reasoning_levels"], true)
+			var persistent bool
+			capabilities.Reasoning, capabilities.Efforts, persistent, err = accountEfforts(entry["supported_reasoning_levels"], true)
 			if err != nil {
 				return nil, err
 			}
 			if raw := entry["default_reasoning_level"]; len(raw) != 0 && string(raw) != "null" {
-				capabilities.DefaultEffort, err = accountEffort(raw)
+				name, err := accountEffort(raw)
 				if err != nil {
 					return nil, err
+				}
+				if validEffort(name) {
+					capabilities.DefaultEffort = &protocol.Effort{Kind: name}
 				}
 			}
 			if capabilities.DefaultEffort != nil && capabilities.Efforts != nil {
@@ -203,6 +207,10 @@ func parseAccountDiscovery(authentication protocol.Authentication, api protocol.
 				capabilities.Vision = &vision
 			}
 			if authentication == protocol.AuthenticationChatGptOAuth {
+				// Persistent is a one-turn execution mode, never a saved effort.
+				if persistent && api == protocol.ConversationModelApiResponses {
+					capabilities.Persistent = accountPersistent(entry["model_messages"])
+				}
 				capabilities.Features, err = accountFeatures(entry["service_tiers"])
 				if err != nil {
 					return nil, err
@@ -218,7 +226,7 @@ func parseAccountDiscovery(authentication protocol.Authentication, api protocol.
 			if err != nil {
 				return nil, err
 			}
-			capabilities.Reasoning, capabilities.Efforts, err = accountEfforts(supports["reasoning_effort"], false)
+			capabilities.Reasoning, capabilities.Efforts, _, err = accountEfforts(supports["reasoning_effort"], false)
 			if err != nil {
 				return nil, err
 			}
@@ -297,24 +305,39 @@ func accountStrings(raw json.RawMessage) ([]string, error) {
 	return values, nil
 }
 
-func accountEffort(raw json.RawMessage) (*protocol.Effort, error) {
-	var value string
-	if json.Unmarshal(raw, &value) != nil || !identifier(value, 128) {
-		return nil, unavailable("provider reasoning choice is invalid")
+// Only a positive optional budget is relevant to the local deadline. Do not
+// import account-supplied prompts or let a malformed extension hide a model.
+func accountPersistent(raw json.RawMessage) *protocol.ConversationPersistentCapabilities {
+	var messages struct {
+		Budget *protocol.ConversationPersistentCapabilities `json:"persistent_turn_budget"`
 	}
-	if !validEffort(value) {
-		return nil, nil
+	if len(raw) > 0 && json.Unmarshal(raw, &messages) != nil {
+		return nil
 	}
-	return &protocol.Effort{Kind: value}, nil
+	if messages.Budget == nil {
+		return &protocol.ConversationPersistentCapabilities{}
+	}
+	if messages.Budget.BudgetSeconds == 0 {
+		return nil
+	}
+	return messages.Budget
 }
 
-func accountEfforts(raw json.RawMessage, objects bool) (*bool, *[]protocol.Effort, error) {
+func accountEffort(raw json.RawMessage) (string, error) {
+	var value string
+	if json.Unmarshal(raw, &value) != nil || !identifier(value, 128) {
+		return "", unavailable("provider reasoning choice is invalid")
+	}
+	return value, nil
+}
+
+func accountEfforts(raw json.RawMessage, objects bool) (*bool, *[]protocol.Effort, bool, error) {
 	if len(raw) == 0 || string(raw) == "null" {
-		return nil, nil, nil
+		return nil, nil, false, nil
 	}
 	var values []json.RawMessage
 	if json.Unmarshal(raw, &values) != nil || values == nil || len(values) > 32 {
-		return nil, nil, unavailable("provider reasoning choices are invalid")
+		return nil, nil, false, unavailable("provider reasoning choices are invalid")
 	}
 	choices, seen := []protocol.Effort{}, map[string]bool{}
 	for _, value := range values {
@@ -323,18 +346,20 @@ func accountEfforts(raw json.RawMessage, objects bool) (*bool, *[]protocol.Effor
 		}
 		choice, err := accountEffort(value)
 		if err != nil {
-			return nil, nil, err
+			return nil, nil, false, err
 		}
-		if choice != nil {
-			if seen[choice.Kind] {
-				return nil, nil, unavailable("provider reasoning choices are duplicated")
+		if validEffort(choice) || choice == "persistent" {
+			if seen[choice] {
+				return nil, nil, false, unavailable("provider reasoning choices are duplicated")
 			}
-			seen[choice.Kind] = true
-			choices = append(choices, *choice)
+			seen[choice] = true
+			if choice != "persistent" {
+				choices = append(choices, protocol.Effort{Kind: choice})
+			}
 		}
 	}
 	reasoning := len(values) != 0
-	return &reasoning, &choices, nil
+	return &reasoning, &choices, seen["persistent"], nil
 }
 
 const accountFastIcon = "reicon:newicons/flash2"
@@ -393,6 +418,14 @@ func RefreshDiscoveredCapabilities(provider protocol.ConversationProvider, model
 		}
 		model.Capabilities = &capabilities
 		return model
+	}
+	if capabilities.Persistent != nil || discovered.Persistent != nil {
+		capabilities.Persistent = nil
+		if discovered.Persistent != nil {
+			mode := *discovered.Persistent
+			capabilities.Persistent = &mode
+		}
+		model.Capabilities = &capabilities
 	}
 	speed := func(feature protocol.ConversationFeaturesFeature) bool { return feature.ID == "speed" }
 	advertised := slices.IndexFunc(discovered.Features, speed)

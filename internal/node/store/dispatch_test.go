@@ -121,7 +121,7 @@ func TestDispatchContracts(test *testing.T) {
 			if original <= now {
 				return errors.New("weekly schedule did not start after the observation")
 			}
-			timing, _ := dispatchValue[protocol.DispatchTimingWeeklyPayload](item.Timing.Data)
+			timing, _ := protocol.DataAs[protocol.DispatchTimingWeeklyPayload](item.Timing.Data)
 			if !reflect.DeepEqual(timing.Weekdays, protocol.Bytes{1, 2, 3, 4, 5}) {
 				return errors.New("weekly days were not sorted")
 			}

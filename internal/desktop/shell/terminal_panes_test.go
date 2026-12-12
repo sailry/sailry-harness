@@ -16,6 +16,8 @@ import (
 // leaves the split.
 func testLiveTerminalPane(t *testing.T) {
 	a, tt := newTester(t)
+	tt.SetSize(1440, 820)
+	tt.Frame()
 	started := 0
 	a.Panel.TerminalActions = &panel.TerminalActions{
 		View: func(c *ui.Context, id string) { ui.Text(c, "tab screen "+id) },

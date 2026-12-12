@@ -155,6 +155,7 @@ func projectEffect(kind string) bool {
 }
 
 type commandJob struct {
+	trace      *commandTrace
 	user       protocol.User
 	scope      context.Context
 	caller     protocol.NodeID
@@ -239,11 +240,6 @@ func StartWithOptions(ctx context.Context, path string, options Options) (*Node,
 				return err
 			}
 		}
-		if options.Assembly.DefaultSuggestionsDisabled {
-			if err := store.EnsureDefaultSuggestionsDisabled(ctx, db); err != nil {
-				return err
-			}
-		}
 		for _, mod := range options.Assembly.Modules {
 			if migrator, ok := mod.(moduleapi.ProfileMigrator); ok {
 				if err := migrator.MigrateProfile(ctx, db); err != nil {
@@ -325,7 +321,7 @@ func StartWithOptions(ctx context.Context, path string, options Options) (*Node,
 	value.mediaPoll = model.MediaVideoPoll
 	options.Telemetry.RetryDirectory = filepath.Join(profile.Ownership.Path, "tmp")
 	value.telemetry = newTelemetry(options.Telemetry)
-	value.agent = engine.New(profile.Store.Node, value.ID(), profile.Ownership.Path, value.feed, value.publish, engine.Options{DirectoryDiscussions: discussions, SystemPrompt: value.modules.SystemPrompt, Cooldowns: value.cooldowns, StopCommands: func(session protocol.SessionID) { value.processes.StopAll(session) }, StopTransient: func(session protocol.SessionID) { value.processes.StopTransient(session) }, Telemetry: value.telemetry, RequestObserver: recordModelRequest, Working: value.power.Hold, Python: value.plugins.python, Model: value.newModel, AuthorizeProvider: value.authorizeTurnProvider, LoadRoutedFollowUp: value.loadRoutedFollowUp, Attachment: value.capturedAttachment, AttachmentBytes: value.transfers.AttachmentBytes, ToolsForTurn: value.workspaceTools, ModelContextForTurn: value.moduleModelContext, HooksForTurn: value.turnHooks, TurnCompletion: value.turnCompletion, OnApprovalPending: value.notifyApprovalPending, ClaimTaskChanged: value.notifyClaimTaskChanged, PluginAvailability: value.checkPluginAvailability, PluginRuntime: value.pluginRuntime(), ToolPresentation: value.moduleToolPresentation, NativeSkills: value.modules.NativeSkillPackages(), FollowUps: options.Model == nil, PrepareIsolatedWorktree: value.prepareSubagentWorktree})
+	value.agent = engine.New(profile.Store.Node, value.ID(), profile.Ownership.Path, value.feed, value.publish, engine.Options{DirectoryDiscussions: discussions, SystemPrompt: value.modules.SystemPrompt, Cooldowns: value.cooldowns, StopCommands: func(session protocol.SessionID) { value.processes.StopAll(session) }, StopTransient: func(session protocol.SessionID) { value.processes.StopTransient(session) }, Telemetry: value.telemetry, RequestObserver: recordModelRequest, Working: value.power.Hold, Python: value.plugins.python, Model: value.newModel, AuthorizeProvider: value.authorizeTurnProvider, LoadRoutedFollowUp: value.loadRoutedFollowUp, Attachment: value.capturedAttachment, AttachmentBytes: value.transfers.AttachmentBytes, ToolsForTurn: value.workspaceTools, ModelContextForTurn: value.moduleModelContext, HooksForTurn: value.turnHooks, TurnCompletion: value.turnCompletion, OnApprovalPending: value.notifyApprovalPending, ClaimTaskChanged: value.notifyClaimTaskChanged, PluginAvailability: value.checkPluginAvailability, PluginRuntime: value.pluginRuntime(), ToolPresentation: value.moduleToolPresentation, NativeSkills: value.modules.NativeSkillPackages(), PrepareIsolatedWorktree: value.prepareSubagentWorktree})
 	if err := value.agent.Recover(ctx); err != nil {
 		cancel()
 		value.closeAuth()
@@ -544,7 +540,7 @@ func (node *Node) Snapshot(ctx context.Context) (protocol.Snapshot, error) {
 	return value, nil
 }
 
-func (node *Node) admitCommand(ctx context.Context, caller protocol.NodeID, request protocol.Request) (link.Admission, error) {
+func (node *Node) admitCommand(ctx context.Context, caller protocol.NodeID, request protocol.Request, trace *commandTrace) (link.Admission, error) {
 	select {
 	case <-node.closed:
 		return link.Admission{}, admissionStopped{unavailable()}
@@ -570,15 +566,16 @@ func (node *Node) admitCommand(ctx context.Context, caller protocol.NodeID, requ
 	if err := json.Unmarshal(encoded, &request); err != nil {
 		return link.Admission{}, &protocol.Fault{Code: protocol.ErrorCodeInvalidRequest, Message: "invalid command"}
 	}
-	ctx, err = node.authorizeCommand(ctx, caller, request)
+	ctx, err = node.authorizeCommandRaw(ctx, caller, request)
 	if err != nil {
-		return link.Admission{}, err
+		trace.capture("authorization", err)
+		return link.Admission{}, nodeFault(err)
 	}
 	if input, ok := request.Command.Data.(*protocol.StartProjectTaskInput); ok && input.ExecutionNode != nil && *input.ExecutionNode != node.ID() {
 		return node.admitRoutedProjectTask(ctx, caller, request, encoded)
 	}
 	if request.Command.Durable() && request.Command.Kind != "create_session_at" {
-		if accepted, handled, err := node.replayAdmission(ctx, caller, request, encoded); handled || err != nil {
+		if accepted, handled, err := node.replayAdmission(ctx, caller, request, encoded, trace); handled || err != nil {
 			return accepted, err
 		}
 	}
@@ -594,7 +591,7 @@ func (node *Node) admitCommand(ctx context.Context, caller protocol.NodeID, requ
 		if err := node.checkControllerLoginReplacement(ctx, caller, *input); err != nil {
 			// A concurrent delivery of this same request may have completed
 			// between the first ledger lookup and the wait-state check.
-			if accepted, handled, replayErr := node.replayAdmission(ctx, caller, request, encoded); handled || replayErr != nil {
+			if accepted, handled, replayErr := node.replayAdmission(ctx, caller, request, encoded, trace); handled || replayErr != nil {
 				return accepted, replayErr
 			}
 			return link.Admission{}, nodeFault(err)
@@ -691,7 +688,7 @@ func (node *Node) admitCommand(ctx context.Context, caller protocol.NodeID, requ
 		return link.Admission{}, nodeFault(err)
 	}
 	if !externalCommand(request.Command) {
-		result, err := node.execute(commandJob{user: userFromContext(ctx), scope: ctx, caller: caller, request: request, body: encoded}, store.PreparedPaths{}, nil)
+		result, err := node.execute(commandJob{trace: trace, user: userFromContext(ctx), scope: ctx, caller: caller, request: request, body: encoded}, store.PreparedPaths{}, nil)
 		node.admitting.Unlock()
 		if err != nil {
 			return link.Admission{}, nodeFault(err)
@@ -715,9 +712,11 @@ func (node *Node) admitCommand(ctx context.Context, caller protocol.NodeID, requ
 		return err
 	})
 	if err != nil {
+		trace.capture("receipt_admit", err)
 		return link.Admission{}, nodeFault(err)
 	}
 	if previous != nil {
+		trace.replay(previous.Fault)
 		completion <- *previous
 		close(completion)
 		return accepted, nil
@@ -729,7 +728,7 @@ func (node *Node) admitCommand(ctx context.Context, caller protocol.NodeID, requ
 		lane = &node.lanes[projectLane]
 	}
 	node.mu.Lock()
-	lane.queue = append(lane.queue, commandJob{user: userFromContext(ctx), scope: ctx, caller: caller, request: request, admitted: true, completion: completion})
+	lane.queue = append(lane.queue, commandJob{trace: trace, user: userFromContext(ctx), scope: ctx, caller: caller, request: request, admitted: true, completion: completion})
 	node.mu.Unlock()
 	node.signal(lane)
 	return accepted, nil
@@ -792,9 +791,9 @@ func supportedCommand(kind string) bool {
 	}
 	switch kind {
 	case "snapshot", "inspect_request", "read_session", "list_associated_sessions", "read_power_settings", "read_telemetry_settings", "read_plugin_version", "read_activity_catalog", "read_activity", "read_bot_catalog", "list_market_sources",
-		"read_media_settings", "list_media_models", "read_computer_settings", "read_external_browser_settings", "read_suggestion_settings":
+		"read_media_settings", "list_media_models", "read_computer_settings", "read_external_browser_settings":
 		return true
-	case "register_project", "report_diagnostic", "save_media_settings", "save_computer_settings", "save_external_browser_settings", "save_suggestion_settings", "install_market_bot", "install_role_skill":
+	case "register_project", "report_diagnostic", "save_media_settings", "save_computer_settings", "save_external_browser_settings", "install_market_bot", "install_role_skill":
 		return true
 	case "deliver_background", "continue_turn":
 		return true
@@ -928,10 +927,6 @@ func (node *Node) read(ctx context.Context, caller protocol.NodeID, request prot
 				value.Available = browserErr == nil
 			}
 			output = protocol.Output{Kind: "external_browser_settings", Data: value}
-			return err
-		case "read_suggestion_settings":
-			value, err := store.ReadSuggestionSettings(ctx, db)
-			output = protocol.Output{Kind: "suggestion_settings", Data: value}
 			return err
 		case "list_media_models":
 			value, err := store.MediaModels(ctx, db)
@@ -1150,11 +1145,13 @@ func (node *Node) executeCommand(ctx context.Context, job commandJob, prepared s
 	var reviewChanges []store.AgentReviewChange
 	var previous *link.Response
 	var reply link.Response
+	stage := "transaction"
 	err := node.profile.Store.Node.Write(ctx, func(db *sql.Conn) error {
 		if !job.admitted {
 			var err error
 			previous, err = admission.Admit(ctx, db, job.caller, job.request, job.body)
 			if err != nil || previous != nil {
+				stage = "receipt_admit"
 				return err
 			}
 		}
@@ -1256,6 +1253,7 @@ func (node *Node) executeCommand(ctx context.Context, job commandJob, prepared s
 			}
 		}
 		if _, err := store.RecordEvents(ctx, db, node.ID(), changes); err != nil {
+			stage = "record_events"
 			return err
 		}
 		wire := output
@@ -1266,8 +1264,19 @@ func (node *Node) executeCommand(ctx context.Context, job commandJob, prepared s
 			wire.Data = update
 		}
 		reply = response(wire, operationErr)
-		return admission.Complete(ctx, db, job.caller, job.request.ID, reply)
+		if err := admission.Complete(ctx, db, job.caller, job.request.ID, reply); err != nil {
+			stage = "receipt_complete"
+			return err
+		}
+		return nil
 	})
+	if err != nil {
+		job.trace.capture(stage, err)
+	} else if previous != nil {
+		job.trace.replay(previous.Fault)
+	} else {
+		job.trace.capture("command_execute", operationErr)
+	}
 	if previous != nil {
 		publication()
 		return *previous, err

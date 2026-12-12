@@ -1,0 +1,43 @@
+composer_permission_smart: Permisos inteligentes
+composer_permission_smart_description: Aprobar automáticamente acciones rutinarias y en sandbox; preguntar antes de ediciones o comandos riesgosos
+backup_clean_storage: Limpiar almacenamiento y compactar base de datos
+backup_clean_storage_action: Limpiar
+backup_clean_storage_done: Almacenamiento limpiado, %{size} liberados
+backup_clean_storage_worktrees: Se eliminaron %{count} árboles de trabajo sin uso
+backup_clean_storage_nothing: El almacenamiento ya está limpio
+backup_clean_storage_failed: Error al limpiar el almacenamiento
+settings_message_send_mode: Envío de mensajes
+settings_message_send_mode_description: Durante una respuesta, Tab encola y Enter guía por defecto; al cambiar se intercambian
+message_send_mode_tab: Tab
+message_send_mode_enter: Enter
+skills_install_failed: Error al instalar la habilidad
+provider_login_plugin_disabled: El complemento de inicio de sesión está deshabilitado; habilítelo en Complementos e inténtelo de nuevo
+provider_login_plugin_unavailable: El complemento de inicio de sesión no está instalado; instálelo en Complementos e inténtelo de nuevo
+appearance_color_schemes: Esquema de color
+appearance_scheme_default: Predeterminado
+appearance_scheme_ocean: Océano
+appearance_scheme_nord: Nord
+appearance_scheme_everforest: Everforest
+appearance_scheme_warm_paper: Papel cálido
+appearance_scheme_catppuccin: Catppuccin
+appearance_scheme_rose_pine: Rosé Pine
+appearance_scheme_tokyo_night: Tokyo Night
+appearance_scheme_graphite: Grafito
+appearance_background: Fondo personalizado
+appearance_background_choose: Elegir imagen
+appearance_background_change: Cambiar imagen
+appearance_background_clear: Quitar
+appearance_background_empty: No hay imagen de fondo seleccionada
+appearance_background_auto_dim: Atenuar automáticamente en modo oscuro
+appearance_background_auto_dim_detail: Oscurece fondos claros automáticamente en modo oscuro
+appearance_background_dim: Atenuación en modo oscuro
+appearance_background_opacity: Opacidad de la imagen
+appearance_background_saved: Imagen de fondo actualizada
+appearance_background_invalid: No se pudo cargar la imagen; usa PNG, JPG o WebP
+appearance_scheme_gruvbox: Gruvbox
+appearance_scheme_solarized: Solarized
+appearance_scheme_dracula: Dracula
+appearance_scheme_kanagawa: Kanagawa
+appearance_scheme_one_dark: One Dark
+appearance_scheme_ayu: Ayu
+appearance_scheme_github: GitHub

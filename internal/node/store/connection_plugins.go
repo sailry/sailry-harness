@@ -208,13 +208,13 @@ func PluginConnectionAction(ctx context.Context, db *sql.Conn, request protocol.
 		var sharing *protocol.ConnectionSharing
 		switch request.Command.Kind {
 		case "save_database":
-			input, valid := dispatchValue[protocol.CommandSaveDatabasePayload](request.Command.Data)
+			input, valid := protocol.DataAs[protocol.CommandSaveDatabasePayload](request.Command.Data)
 			if !valid {
 				return "", false, invalid("database configuration command expected")
 			}
 			sharing = input.Profile.Sharing
 		case "save_ssh":
-			input, valid := dispatchValue[protocol.CommandSaveSshPayload](request.Command.Data)
+			input, valid := protocol.DataAs[protocol.CommandSaveSshPayload](request.Command.Data)
 			if !valid {
 				return "", false, invalid("SSH configuration command expected")
 			}
@@ -341,11 +341,11 @@ func authorizeConnectionManagement(ctx context.Context, db *sql.Conn, request pr
 	switch request.Command.Kind {
 	case "save_database":
 		operation = protocol.ToolOperationSaveDatabaseConnection
-		input, valid := dispatchValue[protocol.CommandSaveDatabasePayload](request.Command.Data)
+		input, valid := protocol.DataAs[protocol.CommandSaveDatabasePayload](request.Command.Data)
 		creation = valid && input.ExpectedRevision == 0
 	case "save_ssh":
 		operation = protocol.ToolOperationSaveSshConnection
-		input, valid := dispatchValue[protocol.CommandSaveSshPayload](request.Command.Data)
+		input, valid := protocol.DataAs[protocol.CommandSaveSshPayload](request.Command.Data)
 		creation = valid && input.ExpectedRevision == 0
 	case "trust_ssh":
 		return false, authorizeConnectionTrust(ctx, db, request)
@@ -398,11 +398,11 @@ func RecordConnectionSave(ctx context.Context, db *sql.Conn, request protocol.Re
 	}
 	switch command.Kind {
 	case "save_database":
-		input, _ := dispatchValue[protocol.CommandSaveDatabasePayload](command.Data)
+		input, _ := protocol.DataAs[protocol.CommandSaveDatabasePayload](command.Data)
 		input.Password = nil
 		command.Data = input
 	case "save_ssh":
-		input, _ := dispatchValue[protocol.CommandSaveSshPayload](command.Data)
+		input, _ := protocol.DataAs[protocol.CommandSaveSshPayload](command.Data)
 		input.Credential = nil
 		command.Data = input
 	}
@@ -416,7 +416,7 @@ func RecordConnectionSave(ctx context.Context, db *sql.Conn, request protocol.Re
 
 func authorizeConnectionTrust(ctx context.Context, db *sql.Conn, request protocol.Request) error {
 	scope := request.Plugin
-	input, valid := dispatchValue[protocol.CommandTrustSshPayload](request.Command.Data)
+	input, valid := protocol.DataAs[protocol.CommandTrustSshPayload](request.Command.Data)
 	if !valid {
 		return invalid("SSH configuration command expected")
 	}

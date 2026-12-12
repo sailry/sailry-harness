@@ -150,6 +150,8 @@ type Data struct {
 	// WelcomeCompact keeps the new session page to its greeting and
 	// composer; nil is false. An optional Go presentation extension.
 	WelcomeCompact *bool `json:"welcome_compact,omitempty"`
+	// LongTaskMode applies to newly submitted tasks until explicitly switched off.
+	LongTaskMode bool `json:"long_task_mode,omitempty"`
 	// MessageSendMode controls Enter/Tab delivery while a reply is running:
 	// nil or "tab_queue" (Tab queues, Enter guides) vs "enter_queue" (Enter queues, Tab guides).
 	MessageSendMode *string `json:"message_send_mode,omitempty"`

@@ -7,6 +7,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/client"
+	"github.com/sailry/sailry-harness/internal/desktop/panel"
 	"github.com/sailry/sailry-harness/internal/desktop/panes"
 	"github.com/sailry/sailry-harness/internal/desktop/preferences"
 	"github.com/sailry/sailry-harness/internal/desktop/shell"
@@ -90,11 +91,14 @@ func TestVisibleSplitShowsFinishedTurnDiffWithoutFocus(t *testing.T) {
 		name          string
 		separateHosts bool
 		omitResources bool
+		openSibling   bool
 	}{
-		{"default/shared-worktree", false, false},
-		{"default/separate-hosts", true, false},
-		{"without-files-and-git/shared-worktree", false, true},
-		{"without-files-and-git/separate-hosts", true, true},
+		{"default/shared-worktree", false, false, false},
+		{"default/separate-hosts", true, false, false},
+		{"sibling-panel/separate-hosts", true, false, true},
+		{"sibling-panel/shared-worktree", false, false, true},
+		{"without-files-and-git/shared-worktree", false, true, false},
+		{"without-files-and-git/separate-hosts", true, true, false},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			separateHosts := test.separateHosts
@@ -187,6 +191,20 @@ func TestVisibleSplitShowsFinishedTurnDiffWithoutFocus(t *testing.T) {
 				if registry := root.pluginViews.registries[key]; registry == nil || registry.owner != want {
 					t.Fatalf("missing composer plugin context for %s on %s", session.ID, node)
 				}
+			}
+			if test.openSibling {
+				host := app.CapturePanelHost(second.ID.String())
+				if !app.OpenScopedPanel(host, func(p *panel.State) { p.Show(panel.Tab{Kind: panel.Files, ID: "sibling.go"}) }) {
+					t.Fatal("could not open sibling panel")
+				}
+				until("sibling workspace without moving focus", func() bool {
+					pr := owner.selectedWorkspace()
+					return pr != nil && app.Panel.Data == pr.data && app.PanelTarget().ID == second.ID.String()
+				})
+				if app.FocusedConversation() != first.ID.String() || app.Panel.Actions == nil {
+					t.Fatal("the panel lost its host or took conversation focus")
+				}
+				return
 			}
 			focusedPanel := root.selectedWorkspace()
 			path := splitCheckpointPath(second.ID)

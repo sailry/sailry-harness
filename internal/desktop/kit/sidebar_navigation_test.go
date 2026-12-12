@@ -156,3 +156,78 @@ func TestSidebarIconEntryTrailing(t *testing.T) {
 		t.Fatalf("plain activation = %q, want %q", activated, "plain")
 	}
 }
+
+func TestConnectionRowsShareTreeGuideAndStatusColumn(t *testing.T) {
+	uitest.Parallel(t)
+	tt := uitest.Fast(func(c *ui.Context) {
+		theme.Apply(c, "", theme.Dark)
+		ui.Column(c).Fill().Children(func() {
+			SidebarTree(c, func() {
+				SidebarListRow{Key: "local", Title: "Local", Active: true}.DrawConnection(c)
+				SidebarFolderRow{Key: "lab", Title: "Lab"}.Draw(c, func() {
+					SidebarListRow{Key: "staging", Title: "Staging", Detail: "Read only", Selected: true}.DrawConnection(c)
+				})
+			})
+		})
+	}, 240, 150, "en")
+	bounds := func(label string) ui.Rect {
+		t.Helper()
+		r, ok := tt.Find(label)
+		if !ok {
+			t.Fatalf("missing %q in %v", label, tt.Texts())
+		}
+		return r
+	}
+	local, staging := bounds("Local"), bounds("Staging")
+	online, offline := bounds("Connected"), bounds("Not connected")
+	if staging.X <= local.X || online.X != offline.X {
+		t.Fatalf("unexpected tree or status positions: %v / %v, %v / %v", local, online, staging, offline)
+	}
+	for row, dot := range map[ui.Rect]ui.Rect{local: online, staging: offline} {
+		if row.H != SidebarChildHeight || dot.X+dot.W != row.X+row.W-8 || dot.Y+dot.H/2 != row.Y+row.H/2 {
+			t.Fatalf("unexpected row height or trailing status position: row %v, dot %v", row, dot)
+		}
+	}
+}
+
+func TestSidebarSearchInsetAction(t *testing.T) {
+	uitest.Parallel(t)
+	open, query := true, "long connection name beyond the visible field"
+	tt := uitest.Fast(func(c *ui.Context) {
+		theme.Apply(c, "", theme.Dark)
+		ui.Column(c).Fill().Children(func() {
+			if open {
+				SidebarSearch(c, &query, &open, "Search", "Filter", "Close")
+			}
+		})
+	}, 188, 80, "en")
+	field, ok := tt.AccessByRole(ui.RoleTextField, "Search")
+	button, found := tt.AccessByRole(ui.RoleButton, "Close")
+	f, b := field.Bounds, button.Bounds
+	if !ok || !found || b.X <= f.X+f.W/2 || b.X+b.W > f.X+f.W || b.Y < f.Y || b.Y+b.H > f.Y+f.H {
+		t.Fatalf("close control %v outside field %v", b, f)
+	}
+	tt.ClickAt(f.X+10, f.Y+f.H/2)
+	tt.Frame()
+	click := func() { tt.ClickAt(b.X+b.W/2, b.Y+b.H/2); tt.Frame() }
+	click()
+	if query != "" || !open {
+		t.Fatal("clearing text closed the search")
+	}
+	tt.Type("again")
+	tt.Frame()
+	if query != "again" {
+		t.Fatal("clearing lost input focus")
+	}
+	tt.Key(0, ui.KeyEscape)
+	tt.Frame()
+	if open || query != "" {
+		t.Fatal("Escape kept the search open or filtered")
+	}
+	open = true
+	tt.Frame()
+	click()
+	if open {
+		t.Fatal("empty search did not close")
+	}
+}

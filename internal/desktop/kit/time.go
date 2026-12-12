@@ -78,3 +78,35 @@ func FormatDuration(d time.Duration) string {
 		return fmt.Sprintf("%dh%02dm%02ds", s/3600, s/60%60, s%60)
 	}
 }
+
+// CombineLocalDateTime joins two picker values, rejecting local times that
+// are missing or ambiguous across an offset change. Preserve the original
+// milliseconds if the pickers still show the same second.
+func CombineLocalDateTime(datePart, timePart time.Time, original int64, loc *time.Location) (int64, bool) {
+	if datePart.IsZero() || timePart.IsZero() {
+		return 0, false
+	}
+	if loc == nil {
+		loc = time.Local
+	}
+	year, month, day := datePart.In(loc).Date()
+	hour, minute, second := timePart.In(loc).Clock()
+	wall := time.Date(year, month, day, hour, minute, second, 0, time.UTC)
+	var match int64
+	found := false
+	for _, observed := range []time.Time{wall.Add(-48 * time.Hour), wall, wall.Add(48 * time.Hour)} {
+		_, offset := observed.In(loc).Zone()
+		at := wall.Add(-time.Duration(offset) * time.Second)
+		if _, actual := at.In(loc).Zone(); actual != offset {
+			continue
+		}
+		if found && match != at.UnixMilli() {
+			return 0, false
+		}
+		match, found = at.UnixMilli(), true
+	}
+	if found && original > 0 && time.UnixMilli(original).Truncate(time.Second).UnixMilli() == match {
+		return original, true
+	}
+	return match, found
+}

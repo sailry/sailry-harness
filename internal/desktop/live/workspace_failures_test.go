@@ -76,8 +76,6 @@ func TestGitInspectionFailureToastRecordsDiagnostic(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer stop()
-	// Start lumberjack's rotation worker outside the synctest bubble.
-	logging.Emit(slog.LevelDebug)
 
 	const ref = "e11525db-c4b2-45ff-9b82-ff23c41f1b15"
 	for _, test := range []struct {

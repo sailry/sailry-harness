@@ -50,26 +50,26 @@ func PrepareDatabase(ctx context.Context, db *sql.Conn, storage string, command 
 	readOnly := false
 	switch command.Kind {
 	case "test_database":
-		input, valid := dispatchValue[protocol.CommandTestDatabasePayload](command.Data)
+		input, valid := protocol.DataAs[protocol.CommandTestDatabasePayload](command.Data)
 		if !valid {
 			return operation, invalid("database operation expected")
 		}
 		return prepareDatabaseTest(ctx, db, operation, input)
 	case "check_database":
-		input, valid := dispatchValue[protocol.CommandCheckDatabasePayload](command.Data)
+		input, valid := protocol.DataAs[protocol.CommandCheckDatabasePayload](command.Data)
 		if !valid {
 			return operation, invalid("database operation expected")
 		}
 		id, revision = input.Profile, input.ExpectedRevision
 	case "browse_database":
-		input, valid := dispatchValue[protocol.CommandBrowseDatabasePayload](command.Data)
+		input, valid := protocol.DataAs[protocol.CommandBrowseDatabasePayload](command.Data)
 		if !valid {
 			return operation, invalid("database operation expected")
 		}
 		id, revision, selected = input.Profile, input.ExpectedRevision, input.Database
 		operation.Browse = &DatabaseBrowse{Database: input.Database}
 	case "query_database":
-		input, valid := dispatchValue[protocol.CommandQueryDatabasePayload](command.Data)
+		input, valid := protocol.DataAs[protocol.CommandQueryDatabasePayload](command.Data)
 		if !valid {
 			return operation, invalid("database operation expected")
 		}
@@ -180,19 +180,19 @@ func prepareDatabaseTest(ctx context.Context, db *sql.Conn, operation DatabaseOp
 func selectDatabase(connection protocol.DatabaseConnection, selected string) (protocol.DatabaseConnection, error) {
 	switch connection.Kind {
 	case "network":
-		if target, valid := dispatchValue[protocol.DatabaseConnectionNetworkPayload](connection.Data); valid {
+		if target, valid := protocol.DataAs[protocol.DatabaseConnectionNetworkPayload](connection.Data); valid {
 			target.Database = selected
 			connection.Data = &target
 			return connection, nil
 		}
 	case "socket":
-		if target, valid := dispatchValue[protocol.DatabaseConnectionSocketPayload](connection.Data); valid {
+		if target, valid := protocol.DataAs[protocol.DatabaseConnectionSocketPayload](connection.Data); valid {
 			target.Database = selected
 			connection.Data = &target
 			return connection, nil
 		}
 	case "ssh":
-		if target, valid := dispatchValue[protocol.DatabaseConnectionSshPayload](connection.Data); valid {
+		if target, valid := protocol.DataAs[protocol.DatabaseConnectionSshPayload](connection.Data); valid {
 			target.Database = selected
 			connection.Data = &target
 			return connection, nil

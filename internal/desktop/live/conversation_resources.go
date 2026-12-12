@@ -66,8 +66,7 @@ func retireConversationResourceSource(s *conversationResourceSource) {
 	if s.owner != nil {
 		delete(s.owner.localRuntime().conversationResourceSources, s)
 		for tab := range s.tabs {
-			s.owner.App.TakePanelTab(tab)
-			s.owner.App.DropPanelTab(tab)
+			s.owner.App.DropScopedPanelTab(s.host, tab)
 		}
 		if len(s.tabs) != 0 {
 			s.owner.pruneDocumentPreviews()
@@ -141,7 +140,7 @@ func (mounted *windowDockedConversation) bindResources(target *viewmodel.Convers
 		}
 	}
 	for tab := range s.tabs {
-		if !s.owner.App.HasPanelTab(tab) {
+		if !s.owner.App.PanelHostOwnsTab(s.host, tab) {
 			delete(s.tabs, tab)
 		}
 	}

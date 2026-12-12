@@ -969,6 +969,11 @@ welcome_plan_detail: "Ziele und Schritte klären"
 welcome_plan_prompt: "Helfen Sie mir, einen Schritt-für-Schritt-Plan für die anstehenden Entwicklungsarbeiten zu erstellen"
 composer_connection_preview: "Getrennt · UI-Vorschau"
 composer_attachment: "Anhang hinzufügen"
+composer_long_task: "Lange Aufgabe"
+composer_long_task_active: "Endet automatisch nach Abschluss. Mit Stopp vorzeitig beenden."
+composer_long_task_driver: "Aktiv mit %{driver} bis zum Ausschalten"
+composer_long_task_on: "Aktiv bis zum Ausschalten"
+composer_long_task_unavailable: "Erfordert einen inaktiven Chat, den Ausführungsmodus und ein Modell mit Werkzeugen"
 composer_attach_example: "Vorschauanhang hinzufügen"
 composer_example_file: "README.md · Anhang anzeigen"
 composer_select_model: "Wählen Sie ein Modell"
@@ -2139,6 +2144,9 @@ updates_installing: "Installieren"
 updates_restart_needed: "Neustart erforderlich"
 updates_current: "%{app} ist auf dem neuesten Stand"
 updates_completed: "%{app} wurde aktualisiert"
+updates_check_failed: "Suche nach Updates fehlgeschlagen"
+updates_access_denied: "Update-Server hat den Zugriff verweigert"
+updates_rate_limited: "Zu viele Update-Anfragen. Bitte später erneut versuchen."
 updates_source_unready: "Die Updatequelle ist nicht konfiguriert"
 updates_network_failed: "Das Update konnte nicht heruntergeladen werden"
 updates_manifest_invalid: "Metadaten aktualisieren ist ungültig"
@@ -2173,6 +2181,11 @@ updates_later: "Später"
 updates_view: "Anzeigen"
 updates_recovery_failed: "Entwurfswiederherstellung konnte nicht abgeschlossen werden"
 updates_profile_inside: "Das Datenprofil befindet sich in %{app}; verschieben Sie es vor dem Aktualisieren"
+sidebar_workspace: Arbeitsbereich
+sidebar_local_host: Lokaler Host
+chat_assets_current: Aktuelle Sitzung
+chat_assets_usage: Kontextnutzung
+chat_assets_project: Projektsitzung
 chat_assets_title: "Aktivität"
 chat_assets_activity: "Bots"
 chat_assets_progress: "Fortschritt"
@@ -2436,7 +2449,7 @@ activity_board_empty: "Keine Aktivität gefunden"
 activity_all_projects: "Alle Projekte anzeigen"
 activity_no_project: "Chats"
 sessions_unassigned: "Chats"
-composer_no_project: "Chats"
+composer_no_project: Keine Projekte
 composer_workspace_no_project: "Kein Projekt"
 activity_waiting: "Benötigt Aufmerksamkeit"
 activity_completed: "Abgeschlossen"
@@ -2568,6 +2581,7 @@ composer_execution_host: Ausführungs-Host
 session_order_recent: Zuletzt aktualisiert
 session_order_name: Name
 sidebar_sort: Sortieren
+sidebar_toggle_two_line: Zweizeilige Ansicht umschalten
 provider_login_callback_placeholder: Wenn die Anmeldung nicht automatisch zurückkehrt, Code oder Callback-URL einfügen
 knowledge_collections: Sammlungen
 mcp_show_secret: Anmeldedaten anzeigen

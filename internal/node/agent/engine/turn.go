@@ -75,7 +75,9 @@ func (r *Runtime) execute(x *execution) {
 	status := protocol.ConversationStatusCompleted
 	var failure *protocol.Fault
 	cause := err
-	if x.ctx.Err() != nil {
+	if errors.Is(context.Cause(x.ctx), errLongTaskDeadline) {
+		status, failure = protocol.ConversationStatusFailed, longTaskFault(errLongTaskDeadline.Error())
+	} else if x.ctx.Err() != nil {
 		status = r.stoppedStatus()
 	} else if err != nil {
 		status = protocol.ConversationStatusFailed
@@ -259,18 +261,6 @@ func (r *Runtime) execute(x *execution) {
 	// its end is stored and published. A stopping Node calls none.
 	unlock()
 	unlock = nil
-	if mainTask && r.followUps && r.ctx.Err() == nil && followUpTurn(x.inv, run) {
-		inv := *x.inv
-		r.workers.Go(func() {
-			defer func() {
-				if rec := recover(); rec != nil {
-					logging.Emit(slog.LevelError, slog.String("area", "agent"), slog.String("operation", "follow_up_suggestions"), slog.String("phase", logging.Failed),
-						slog.String("session", run.Session.String()), slog.String("turn", run.Turn.String()), slog.String("exception", fmt.Sprintf("panic: %v", rec)))
-				}
-			}()
-			r.suggestFollowUps(&inv, run)
-		})
-	}
 	if mainTask && r.ctx.Err() == nil && (completion.Settle != nil || completion.Observe != nil || r.afterTurn != nil) {
 		x.observedMu.Lock()
 		observed := x.observed
@@ -398,6 +388,9 @@ func (r *Runtime) turn(x *execution) error {
 	}
 	binding.Turn = inv.Turn.ID
 	binding.Discussion = inv.Session.IsSailryBotDiscussion()
+	if x.persistence.mode != "" && !capturedModel(binding).Tools {
+		return &protocol.Fault{Code: protocol.ErrorCodeNotConfigured, Message: "long tasks require a model with tool support"}
+	}
 	x.contextLimit = model.ContextLimit(binding)
 	if r.modelContextForTurn != nil {
 		x.modelContext, err = r.modelContextForTurn(x.ctx, inv)
@@ -660,6 +653,15 @@ func (r *Runtime) turn(x *execution) error {
 		if finishing && !x.callbackPending {
 			if !childLimited && (r.hasQueuedSteer(x) || r.hasDirectSteer(x)) {
 				continue
+			}
+			if x.persistence.mode != "" && !childLimited {
+				again, err := r.continueLongTask(x, state.Records)
+				if err != nil {
+					return err
+				}
+				if again {
+					continue
+				}
 			}
 			const maxStopGateRetries = 2
 			if inv.Run.Kind == protocol.ConversationRunKindTask && inv.Session.Delegation == nil && !childLimited && x.hooks.HasTurnEnd() && x.stopGateAttempts < maxStopGateRetries {

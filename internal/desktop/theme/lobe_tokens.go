@@ -3,7 +3,8 @@ package theme
 import "github.com/egoist/mygo/ui"
 
 // Tokens holds the semantic color tokens from Lobe MyGo (@lobehub/ui 6.15.2,
-// github.com/lobehub/lobe-mygo/pkg/theme/tokens_gen.go).
+// github.com/lobehub/lobe-mygo/pkg/theme/tokens_gen.go), with a cooler
+// success ramp to distinguish positive counts from amber warnings.
 type Tokens struct {
 	Dark bool
 
@@ -174,12 +175,12 @@ var lightTokens = Tokens{
 	InfoBorder:  ui.RGB(215, 230, 255),
 	InfoText:    ui.RGB(0, 96, 204),
 
-	Success:       ui.RGB(0, 160, 63),
-	SuccessHover:  ui.RGB(48, 181, 86),
-	SuccessActive: ui.RGB(0, 134, 78),
-	SuccessBg:     ui.RGB(248, 251, 241),
-	SuccessBorder: ui.RGB(212, 236, 204),
-	SuccessText:   ui.RGB(0, 134, 78),
+	Success:       ui.RGB(8, 126, 73),
+	SuccessHover:  ui.RGB(21, 152, 94),
+	SuccessActive: ui.RGB(6, 103, 60),
+	SuccessBg:     ui.RGB(239, 250, 244),
+	SuccessBorder: ui.RGB(188, 232, 207),
+	SuccessText:   ui.RGB(8, 126, 73),
 
 	Warning:       ui.RGB(254, 180, 0),
 	WarningHover:  ui.RGB(255, 190, 43),
@@ -273,12 +274,12 @@ var darkTokens = Tokens{
 	InfoBorder:  ui.RGB(0, 83, 137),
 	InfoText:    ui.RGB(130, 193, 241),
 
-	Success:       ui.RGB(128, 201, 51),
-	SuccessHover:  ui.RGB(186, 228, 140),
-	SuccessActive: ui.RGB(103, 167, 10),
-	SuccessBg:     ui.RGB(6, 31, 0),
-	SuccessBorder: ui.RGB(49, 90, 9),
-	SuccessText:   ui.RGB(128, 201, 51),
+	Success:       ui.RGB(80, 200, 138),
+	SuccessHover:  ui.RGB(126, 219, 169),
+	SuccessActive: ui.RGB(53, 166, 109),
+	SuccessBg:     ui.RGB(9, 36, 23),
+	SuccessBorder: ui.RGB(32, 89, 61),
+	SuccessText:   ui.RGB(80, 200, 138),
 
 	Warning:       ui.RGB(255, 190, 69),
 	WarningHover:  ui.RGB(255, 221, 156),

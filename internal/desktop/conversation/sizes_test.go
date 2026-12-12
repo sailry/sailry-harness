@@ -42,12 +42,8 @@ func sized(size float32, turns []conversation.Turn) (*ui.Tester, func(text strin
 	}
 }
 
-// checkContentSizes is the proof that what a reply draws beside its text
-// follows the message text size at 12, 14 and 18: a chart's axis labels and
-// legend are three DIPs under it and its plot as much higher as the
-// text is larger, a pie's legend is two under it on rows six higher, the
-// pie itself and the tip over a mark keep their size, and a compaction's
-// row is the size and ten high.
+// Chart labels have a minimum even when the user selects smaller message
+// text. The full plot including the axis scales with the message size.
 func checkContentSizes(t *testing.T) {
 	chart := func(src string) []conversation.Turn {
 		return []conversation.Turn{{ID: "chart", User: "Draw it", Reply: conversation.Reply{Status: conversation.Completed,
@@ -63,12 +59,13 @@ func checkContentSizes(t *testing.T) {
 			if !ok {
 				t.Fatalf("size %v: no chart: %q", size, tt.Texts())
 			}
-			plots[size] = plot.Bounds.H
+			axis, _ := tt.Find("W36")
+			plots[size] = plot.Bounds.H + axis.H + 6
 			// A category of the axis and a series of the legend.
 			for _, text := range []string{"W36", "Free"} {
 				label, shown := tt.Find(text)
-				if want := measure(text, size-3); !shown || !near(label.W, want) {
-					t.Errorf("size %v: %q is %v wide (shown %v), want %v as text of %v", size, text, label.W, shown, want, size-3)
+				if want := measure(text, max(kit.RowFont, size-3)); !shown || !near(label.W, want) {
+					t.Errorf("size %v: %q is %v wide (shown %v), want %v as text of %v", size, text, label.W, shown, want, max(kit.RowFont, size-3))
 				}
 			}
 			b := plot.Bounds
@@ -101,8 +98,8 @@ func checkContentSizes(t *testing.T) {
 			if !ok1 || !ok2 {
 				t.Fatalf("size %v: no legend: %q", size, tt.Texts())
 			}
-			if want := measure("直接访问", size-2); !near(second.W, want) {
-				t.Errorf("size %v: a legend label is %v wide, want %v as text of %v", size, second.W, want, size-2)
+			if want := measure("直接访问", max(kit.RowFont, size-2)); !near(second.W, want) {
+				t.Errorf("size %v: a legend label is %v wide, want %v as text of %v", size, second.W, want, max(kit.RowFont, size-2))
 			}
 			if step := second.Y - first.Y; !near(step, size+6) {
 				t.Errorf("size %v: the legend's rows are %v apart, want %v", size, step, size+6)

@@ -714,7 +714,7 @@ func (r *Runtime) composerRecipientModelIssue(c *ui.Context, cv *viewmodel.Conve
 			}
 			notice := &composer.TrayNotice{
 				Text:    i18n.T(c, "composer_notice_bot_no_model"),
-				Warning: true,
+				Warning: true, ModelHint: true,
 			}
 			if ctx.EditRole != nil {
 				roleID := comp.Role
@@ -735,7 +735,7 @@ func (r *Runtime) composerRecipientModelIssue(c *ui.Context, cv *viewmodel.Conve
 			}
 			notice := &composer.TrayNotice{
 				Text:    i18n.T(c, "composer_notice_team_no_model"),
-				Warning: true,
+				Warning: true, ModelHint: true,
 			}
 			if ctx.EditTeam != nil {
 				teamID := comp.Team

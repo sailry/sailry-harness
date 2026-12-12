@@ -165,6 +165,11 @@ func (h nodeModuleHost) executeProjectTask(ctx context.Context, inv *store.Agent
 		var changed bool
 		var commit string
 		if call.projectReport.State == protocol.ProjectTaskWorkSubmitted {
+			// Long tasks have one delivery owner: settlement of the root turn.
+			// An interim report must not trigger review before its checks finish.
+			if inv.Message.LongTask && inv.ProjectTask != nil {
+				return engine.ToolResult{Value: map[string]string{"status": "deferred", "detail": "Provide your final delivery summary in the final answer. The runtime will submit it when the turn ends."}}
+			}
 			commit = node.projectTaskDeliveryCommit(ctx, inv)
 		}
 		release := node.agent.LockPublication()
@@ -206,6 +211,10 @@ func (h nodeModuleHost) executeProjectTask(ctx context.Context, inv *store.Agent
 	if call.projectStart == nil || call.approval == (protocol.ApprovalID{}) {
 		return workspaceToolFault(permissionDenied())
 	}
+	// Forward only an explicitly selected root discussion policy. An executor
+	// cannot fan it out again, or grant it by including extra tool arguments.
+	longTask := inv.Message.LongTask && store.DiscussionOnly(inv.Session) && inv.ProjectTask == nil &&
+		inv.Run.Continuation == nil && !inv.Run.Notice && inv.Session.Delegation == nil
 	if input := call.projectStart; input.ExecutionNode != nil {
 		var origin protocol.QueuedTurn
 		err := node.profile.Store.Node.Read(ctx, func(db *sql.Conn) error {
@@ -217,6 +226,7 @@ func (h nodeModuleHost) executeProjectTask(ctx context.Context, inv *store.Agent
 			return workspaceToolFault(err)
 		}
 		draft := *input
+		draft.SourceLongTask = longTask
 		if draft.Task == nil {
 			draft.Task = &call.request.ID
 		}
@@ -268,6 +278,9 @@ func (h nodeModuleHost) executeProjectTask(ctx context.Context, inv *store.Agent
 				return h.checkProjectTaskBoardStart(boardCtx, db, source, parent, board, *call.projectStart)
 			}
 			var err error
+			if longTask {
+				startCtx = store.WithLongTaskDispatch(startCtx)
+			}
 			result, changes, err = store.StartProjectTaskBound(startCtx, db, node.ID(), node.profile.Ownership.Path, source, parent, call.approval, call.request.ID, *call.projectStart, resolve)
 			if err != nil {
 				return err

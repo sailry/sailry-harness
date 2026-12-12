@@ -79,7 +79,7 @@ var transientCommands = func() map[string]observation {
 			"decide", "read_local_model_settings", "read_local_models", "refresh_local_model", "list_shells", "read_plugin_secret",
 			"list_media_models", "read_media_settings", "synthesize_speech", "search_models", "read_model_versions", "resolve_model", "query_knowledge",
 			"read_knowledge_citation", "list_knowledge_collections", "read_resource_catalog", "inspect_terminal", "inspect_request", "list_credentials", "browse_database",
-			"test_database", "inspect_host", "read_host_metrics", "read_plugin_memory", "read_computer_permissions", "read_computer_settings", "read_external_browser_settings", "read_suggestion_settings", "read_memory_catalog", "read_memory_entry", "read_provider_account_usage", "list_scheduled_tasks", "read_scheduled_task", "read_scheduled_task_runtime", "read_scheduled_task_history", "list_reminders", "read_reminder", "read_reminder_history", "browse_files",
+			"test_database", "inspect_host", "read_host_metrics", "read_plugin_memory", "read_computer_permissions", "read_computer_settings", "read_external_browser_settings", "read_memory_catalog", "read_memory_entry", "read_provider_account_usage", "list_scheduled_tasks", "read_scheduled_task", "read_scheduled_task_runtime", "read_scheduled_task_history", "list_reminders", "read_reminder", "read_reminder_history", "browse_files",
 			"read_file", "fetch_web",
 			"cancel_web_fetch", "search_web", "cancel_web_search", "test_search_driver", "read_hooks", "read_personal_instructions",
 			"read_file_lines", "read_image", "find_files", "read_office", "read_notebook", "read_attachment",
@@ -99,7 +99,7 @@ func commandObservation(command protocol.Command) observation {
 	if command.Durable() {
 		return changing
 	}
-	if command.Kind == "call_host_handler" {
+	if command.Kind == "call_host_handler" || command.Kind == protocol.CallNativeModule {
 		return slow
 	}
 	if command.Kind == "dispatch" || command.Kind == "identity" || command.Kind == "configuration_follow" {
@@ -264,6 +264,15 @@ func (node *Node) commandSpan(caller protocol.NodeID, request protocol.Request) 
 	if request.Command.Kind == "request_provider_http" {
 		attrs = append(attrs, slog.String("stage", "provider_http"))
 	}
+	// The native envelope has durable admission even for terminal input
+	// and geometry. Keep its receipt, but only log slow or unsuccessful
+	// interactions so typing cannot displace failures from diagnostics.
+	if request.Command.Kind == protocol.CallNativeModule {
+		call, _ := protocol.DataAs[protocol.NativeModuleCall](request.Command.Data)
+		if call.Module == "terminal" && (name == "input_terminal" || name == "resize_terminal" || name == "set_terminal_appearance") {
+			return logging.NewQuery("command", attrs...)
+		}
+	}
 	switch {
 	case class == changing:
 		return logging.NewSpan("command", attrs...)
@@ -278,10 +287,10 @@ func (node *Node) commandSpan(caller protocol.NodeID, request protocol.Request) 
 // rejectCommand records a refusal. Expected refusals are warnings; a
 // cancelled command, or any refusal of a read whose caller has gone, is the
 // caller's own act and not a failure.
-func rejectCommand(span *logging.Span, kind string, fault *protocol.Fault, abandoned bool) {
+func rejectCommand(span *logging.Span, kind string, fault *protocol.Fault, abandoned bool) *protocol.Fault {
 	if abandoned || fault.Code == protocol.ErrorCodeCancelled {
 		span.Finish(logging.Cancelled, string(protocol.ErrorCodeCancelled), false)
-		return
+		return fault
 	}
 	diagnostic := fault.Details != nil && fault.Details.Kind == "system_diagnostic"
 	if kind == "inspect_git" || kind == "read_git_diff" {
@@ -363,7 +372,10 @@ func rejectCommand(span *logging.Span, kind string, fault *protocol.Fault, aband
 			expected = true
 		}
 	}
-	span.Finish(logging.Failed, string(fault.Code), expected && !diagnostic)
+	warn := expected && !diagnostic
+	delivered := reportFault(span, fault, !warn)
+	span.Finish(logging.Failed, string(fault.Code), warn)
+	return delivered
 }
 
 func faultDiagnostic(fault *protocol.Fault) (protocol.NotificationSystemSystemDiagnostic, bool) {
@@ -383,13 +395,14 @@ func faultDiagnostic(fault *protocol.Fault) (protocol.NotificationSystemSystemDi
 
 // reportFault correlates a single failure delivery, not the durable request.
 // Never modify a fault owned by a stored receipt, shared result or handler.
-func reportFault(span *logging.Span, original *protocol.Fault) *protocol.Fault {
+func reportFault(span *logging.Span, original *protocol.Fault, incident bool) *protocol.Fault {
 	if original.Code == protocol.ErrorCodeCancelled {
 		return original
 	}
 	f := *original
 	f.ReportRef = uuid.NewString()
 	f.ReportOwned = true
+	f.ReportIncident = incident
 	span.Set(slog.String("report_ref", f.ReportRef))
 	if f.Details != nil && f.Details.Kind == "model_request" {
 		if details, ok := dispatchPayload[protocol.FaultDetailsModelRequestPayload](f.Details.Data); ok {
@@ -406,7 +419,11 @@ func reportFault(span *logging.Span, original *protocol.Fault) *protocol.Fault {
 func (node *Node) Dispatch(ctx context.Context, caller protocol.NodeID, request protocol.Request) (link.Admission, error) {
 	kind := commandOperationName(request.Command)
 	span := node.commandSpan(caller, request)
-	accepted, err := node.admitCommand(ctx, caller, request)
+	var trace *commandTrace
+	if span != nil {
+		trace = &commandTrace{}
+	}
+	accepted, err := node.admitCommand(ctx, caller, request, trace)
 	if err != nil {
 		var stopped admissionStopped
 		if errors.As(err, &stopped) {
@@ -422,6 +439,8 @@ func (node *Node) Dispatch(ctx context.Context, caller protocol.NodeID, request 
 	}
 	if err != nil {
 		abandoned := !request.Command.Durable() && ctx.Err() != nil
+		span.Set(logging.StackAttr(err))
+		trace.apply(span)
 		var fault *protocol.Fault
 		if !errors.As(err, &fault) || fault == nil {
 			var value protocol.Fault
@@ -432,14 +451,10 @@ func (node *Node) Dispatch(ctx context.Context, caller protocol.NodeID, request 
 		if fault == nil {
 			fault = nodeFault(err).(*protocol.Fault)
 		}
-		if !abandoned {
-			if delivered := reportFault(span, fault); delivered != fault {
-				fault, err = delivered, delivered
-			}
-		}
-		span.Set(logging.StackAttr(err))
 		span.Set(slog.String("command_stage", "admission"))
-		rejectCommand(span, kind, fault, abandoned)
+		if delivered := rejectCommand(span, kind, fault, abandoned); delivered != fault {
+			err = delivered
+		}
 		return accepted, err
 	}
 	span.Set(slog.Bool("durable", accepted.Receipt.Durable))
@@ -460,11 +475,7 @@ func (node *Node) Dispatch(ctx context.Context, caller protocol.NodeID, request 
 			return
 		case result.Fault != nil:
 			abandoned := !accepted.Receipt.Durable && ctx.Err() != nil
-			if !abandoned {
-				result.Fault = reportFault(span, result.Fault)
-			}
-			span.Set(slog.String("command_stage", "completion"))
-			rejectCommand(span, kind, result.Fault, abandoned)
+			result.Fault = trace.finishFailure(span, kind, result.Fault, abandoned)
 		default:
 			observeOutput(span, request, result.Output)
 			span.Finish(logging.Completed, "", false)
@@ -472,6 +483,28 @@ func (node *Node) Dispatch(ctx context.Context, caller protocol.NodeID, request 
 		completion <- result
 	}()
 	return accepted, nil
+}
+
+func (trace *commandTrace) finishFailure(span *logging.Span, kind string, fault *protocol.Fault, abandoned bool) *protocol.Fault {
+	span.Set(slog.String("command_stage", "completion"))
+	if !abandoned && fault.Code != protocol.ErrorCodeCancelled {
+		// A read callback can propagate the exact fault already classified by
+		// an inner Dispatch. Keep the reference through the desktop delivery.
+		if kind == "read_plugin_callback" && fault.ReportOwned && logging.ValidReportRef(fault.ReportRef) {
+			span.Set(slog.String("report_ref", fault.ReportRef))
+			span.Finish(logging.Failed, string(fault.Code), true)
+			return fault
+		}
+		if trace.replayed {
+			// Correlate this delivery without offering the replay as a new incident.
+			fault = reportFault(span, fault, false)
+			span.Set(slog.String("stage", "receipt_lookup"))
+			span.Finish(logging.Failed, string(fault.Code), true)
+			return fault
+		}
+	}
+	trace.apply(span)
+	return rejectCommand(span, kind, fault, abandoned)
 }
 
 // observeOutput adds a result's identifiers and status, never its content.

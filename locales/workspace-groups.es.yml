@@ -2,3 +2,4 @@ pane_group: Grupo dividido %{number}
 workspace_tab_keep: Mantener abierta
 workspace_tab_release: No mantener abierta
 workspace_tab_unsplit: Quitar división
+pane_too_narrow: Amplía la ventana para dividir el panel

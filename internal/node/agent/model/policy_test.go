@@ -109,6 +109,17 @@ func TestAttemptTimingIncludesDispatchAndStreamTail(t *testing.T) {
 	}
 }
 
+func TestRetryEndOfStreamBeforeFinish(t *testing.T) {
+	t.Parallel()
+	fake := &policyModel{responses: [][]fantasy.StreamPart{
+		{{Type: fantasy.StreamPartTypeError, Error: io.EOF}},
+		{textPart("Recovered"), finishPart()},
+	}}
+	if err := Run(t.Context(), fake, fantasy.Call{}, Main, &policyClock{}, nil, nil, nil); err != nil || fake.calls != 2 {
+		t.Fatalf("calls=%d err=%v", fake.calls, err)
+	}
+}
+
 func TestRetryTransient(t *testing.T) {
 	t.Parallel()
 	for _, test := range []struct {

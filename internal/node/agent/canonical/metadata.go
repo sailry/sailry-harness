@@ -1,7 +1,10 @@
 package canonical
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
+
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
@@ -135,10 +138,19 @@ type OperationNotes struct {
 	Context   *PromptContext `json:"context,omitempty"`
 }
 type PromptContext struct {
-	State    string            `json:"state"`
-	Parts    map[string]string `json:"parts,omitempty"`
-	Retained []string          `json:"retained,omitempty"`
+	// LongTaskDirective binds an isolated runtime instruction to its exact
+	// text. Rewritten or mixed context must retain the ordinary message role.
+	LongTaskDirective string            `json:"long_task_directive,omitempty"`
+	State             string            `json:"state"`
+	Parts             map[string]string `json:"parts,omitempty"`
+	Retained          []string          `json:"retained,omitempty"`
 }
+
+func LongTaskDirectiveDigest(text string) string {
+	digest := sha256.Sum256([]byte(text))
+	return hex.EncodeToString(digest[:])
+}
+
 type Inference struct {
 	Provider        string  `json:"provider"`
 	RequestedModel  string  `json:"requested_model"`
@@ -146,4 +158,17 @@ type Inference struct {
 	ProviderSession *string `json:"provider_session,omitempty"`
 	// ReplayPrefix is the digest of the request that produced bound reasoning.
 	ReplayPrefix string `json:"replay_prefix,omitempty"`
+	// Persistent holds stateless Responses items for this turn only.
+	Persistent *PersistentReplay `json:"persistent,omitempty"`
+}
+
+// PersistentReplay retains the original order, phases and server clock.
+// Message text, tool arguments and encrypted reasoning come from the
+// authorized projection at replay time.
+type PersistentReplay struct {
+	Scope    string          `json:"scope"`
+	Deadline string          `json:"deadline"`
+	Prefix   string          `json:"prefix"`
+	Count    int             `json:"count"`
+	Output   json.RawMessage `json:"output"`
 }

@@ -47,7 +47,7 @@ func ReadSsh(ctx context.Context, db *sql.Conn, id protocol.SshID, revision uint
 		}
 	}
 	if profile.Authentication == protocol.SshAuthenticationKeyPath {
-		value, ok := dispatchValue[protocol.SshCredentialKeyPathPayload](credential.Data)
+		value, ok := protocol.DataAs[protocol.SshCredentialKeyPathPayload](credential.Data)
 		if !ok || value.Location == nil || value.Location.Node != node {
 			return profile, credential, fault(protocol.ErrorCodeWrongTarget, "SSH key file is not on this execution Node")
 		}

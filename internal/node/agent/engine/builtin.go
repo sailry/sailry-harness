@@ -127,6 +127,7 @@ func (r *Runtime) builtins(x *execution) []Tool {
 	if len(x.botSkills) > 0 {
 		values = append(values, r.botSkillTools(x)...)
 	}
+	values = append(values, r.clockTools(x)...)
 	return values
 }
 

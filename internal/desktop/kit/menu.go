@@ -345,7 +345,7 @@ func (m *Menu) rows(c *ui.Context, parts ui.MenuParts, o MenuOptions, ch *choice
 		case it.disabled:
 			color = p.MutedForeground
 		case it.checked:
-			row.Background(p.Selected())
+			row.Background(p.SelectionAccent())
 		case row.Highlighted():
 			color = p.HoverForeground
 			row.Background(p.Hover)
@@ -462,7 +462,7 @@ func choiceLook(c *ui.Context, row ui.Element, o Choice) ui.Element {
 	switch {
 	case o.Checked:
 		// The choice taken is marked by the selected fill, never a check.
-		row.Background(theme.Of(c).Selected())
+		row.Background(theme.Of(c).SelectionAccent())
 	case o.Highlighted && !o.Disabled:
 		row.Background(theme.Of(c).Hover)
 	}

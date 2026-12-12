@@ -9,7 +9,6 @@ import (
 	"database/sql"
 	_ "embed"
 	"encoding/json"
-	"errors"
 	"maps"
 	"strconv"
 	"strings"
@@ -146,26 +145,6 @@ func toolAction(raw json.RawMessage) string {
 	return body.Action
 }
 
-func toolError(err error) engine.ToolResult {
-	var f *protocol.Fault
-	code := string(protocol.ErrorCodeInvalidRequest)
-	msg := err.Error()
-	if errors.As(err, &f) {
-		code = string(f.Code)
-		msg = f.Message
-	}
-	return engine.ToolResult{
-		ReturnedError: true,
-		Value: map[string]any{
-			"isError": true,
-			"error": map[string]any{
-				"code":    code,
-				"message": msg,
-			},
-		},
-	}
-}
-
 func formatToolEntry(entry protocol.ScheduledTaskEntry, includeNext bool) map[string]any {
 	var rev any
 	if entry.Revision != nil {
@@ -264,15 +243,15 @@ func parseToolTiming(raw json.RawMessage, nowMs int64) (protocol.DispatchTiming,
 func execScheduledTasksTool(ctx context.Context, client storageClient, scope turnScope, call canonical.ToolRequest) engine.ToolResult {
 	var raw map[string]json.RawMessage
 	if err := json.Unmarshal(call.Arguments, &raw); err != nil || raw == nil {
-		return toolError(fault(protocol.ErrorCodeInvalidRequest, "Invalid scheduled task action or arguments"))
+		return moduleapi.DispatchToolError(fault(protocol.ErrorCodeInvalidRequest, "Invalid scheduled task action or arguments"))
 	}
 	actionRaw, hasAction := raw["action"]
 	if !hasAction || isJSONNull(actionRaw) {
-		return toolError(fault(protocol.ErrorCodeInvalidRequest, "Invalid scheduled task action or arguments"))
+		return moduleapi.DispatchToolError(fault(protocol.ErrorCodeInvalidRequest, "Invalid scheduled task action or arguments"))
 	}
 	var action string
 	if err := json.Unmarshal(actionRaw, &action); err != nil {
-		return toolError(fault(protocol.ErrorCodeInvalidRequest, "Invalid scheduled task action or arguments"))
+		return moduleapi.DispatchToolError(fault(protocol.ErrorCodeInvalidRequest, "Invalid scheduled task action or arguments"))
 	}
 	allowed := map[string]map[string]bool{
 		"list":   {"action": true, "after": true},
@@ -282,11 +261,11 @@ func execScheduledTasksTool(ctx context.Context, client storageClient, scope tur
 	}
 	fields, ok := allowed[action]
 	if !ok {
-		return toolError(fault(protocol.ErrorCodeInvalidRequest, "Invalid scheduled task action or arguments"))
+		return moduleapi.DispatchToolError(fault(protocol.ErrorCodeInvalidRequest, "Invalid scheduled task action or arguments"))
 	}
 	for k := range raw {
 		if !fields[k] {
-			return toolError(fault(protocol.ErrorCodeInvalidRequest, "Invalid scheduled task action or arguments"))
+			return moduleapi.DispatchToolError(fault(protocol.ErrorCodeInvalidRequest, "Invalid scheduled task action or arguments"))
 		}
 	}
 
@@ -296,13 +275,13 @@ func execScheduledTasksTool(ctx context.Context, client storageClient, scope tur
 		if v, has := raw["after"]; has && !isJSONNull(v) {
 			var s string
 			if err := json.Unmarshal(v, &s); err != nil {
-				return toolError(fault(protocol.ErrorCodeInvalidRequest, "Invalid scheduled task action or arguments"))
+				return moduleapi.DispatchToolError(fault(protocol.ErrorCodeInvalidRequest, "Invalid scheduled task action or arguments"))
 			}
 			after = &s
 		}
 		page, err := client.listing(ctx, after, scope.Project, true)
 		if err != nil {
-			return toolError(err)
+			return moduleapi.DispatchToolError(err)
 		}
 		items := make([]map[string]any, 0, len(page.Items))
 		for _, item := range page.Items {
@@ -315,31 +294,31 @@ func execScheduledTasksTool(ctx context.Context, client storageClient, scope tur
 		promptRaw, hasPrompt := raw["prompt"]
 		timingRaw, hasTiming := raw["timing"]
 		if !hasName || !hasPrompt || !hasTiming {
-			return toolError(fault(protocol.ErrorCodeInvalidRequest, "Task name, prompt and timing are required"))
+			return moduleapi.DispatchToolError(fault(protocol.ErrorCodeInvalidRequest, "Task name, prompt and timing are required"))
 		}
 		if isJSONNull(nameRaw) || isJSONNull(promptRaw) {
-			return toolError(fault(protocol.ErrorCodeInvalidRequest, "Invalid task content or queue"))
+			return moduleapi.DispatchToolError(fault(protocol.ErrorCodeInvalidRequest, "Invalid task content or queue"))
 		}
 		var name, promptText string
 		if err := json.Unmarshal(nameRaw, &name); err != nil {
-			return toolError(fault(protocol.ErrorCodeInvalidRequest, "Invalid task content or queue"))
+			return moduleapi.DispatchToolError(fault(protocol.ErrorCodeInvalidRequest, "Invalid task content or queue"))
 		}
 		if err := json.Unmarshal(promptRaw, &promptText); err != nil {
-			return toolError(fault(protocol.ErrorCodeInvalidRequest, "Invalid task content or queue"))
+			return moduleapi.DispatchToolError(fault(protocol.ErrorCodeInvalidRequest, "Invalid task content or queue"))
 		}
 		timing, err := parseToolTiming(timingRaw, client.host.Now().UnixMilli())
 		if err != nil {
-			return toolError(err)
+			return moduleapi.DispatchToolError(err)
 		}
 		enabled := true
 		if v, has := raw["enabled"]; has {
 			if isJSONNull(v) || json.Unmarshal(v, &enabled) != nil {
-				return toolError(fault(protocol.ErrorCodeInvalidRequest, "Invalid task content or queue"))
+				return moduleapi.DispatchToolError(fault(protocol.ErrorCodeInvalidRequest, "Invalid task content or queue"))
 			}
 		}
 		execMode, team, models, err := selectExecution(raw, scope.Execution, scope.Team, scope.Models)
 		if err != nil {
-			return toolError(err)
+			return moduleapi.DispatchToolError(err)
 		}
 		item, ops, err := client.saveOperations(ctx, protocol.ScheduledTask{
 			ID:        newID(),
@@ -356,15 +335,15 @@ func execScheduledTasksTool(ctx context.Context, client storageClient, scope tur
 			Queue:     "default",
 		}, 0, nil, scope.Project, true)
 		if err != nil {
-			return toolError(err)
+			return moduleapi.DispatchToolError(err)
 		}
 		outputs, err := client.transaction(ctx, ops)
 		if err != nil {
-			return toolError(err)
+			return moduleapi.DispatchToolError(err)
 		}
 		written, err := extractWrittenEntry(outputs, item.ID)
 		if err != nil || !written.Present {
-			return toolError(fault(protocol.ErrorCodeOutcomeUnknown, "Task outcome is unavailable"))
+			return moduleapi.DispatchToolError(fault(protocol.ErrorCodeOutcomeUnknown, "Task outcome is unavailable"))
 		}
 		rev := written.Revision
 		return engine.ToolResult{Value: formatToolEntry(protocol.ScheduledTaskEntry{Task: item, Revision: &rev}, false)}
@@ -372,7 +351,7 @@ func execScheduledTasksTool(ctx context.Context, client storageClient, scope tur
 	case "update":
 		id, rev, err := parseIDAndRevision(raw)
 		if err != nil {
-			return toolError(err)
+			return moduleapi.DispatchToolError(err)
 		}
 		hasChange := false
 		for _, k := range []string{"name", "prompt", "timing", "enabled", "execution", "team"} {
@@ -382,29 +361,29 @@ func execScheduledTasksTool(ctx context.Context, client storageClient, scope tur
 			}
 		}
 		if !hasChange {
-			return toolError(fault(protocol.ErrorCodeInvalidRequest, "Task update requires a change"))
+			return moduleapi.DispatchToolError(fault(protocol.ErrorCodeInvalidRequest, "Task update requires a change"))
 		}
 		var newTiming *protocol.DispatchTiming
 		if timingRaw, has := raw["timing"]; has {
 			parsed, err := parseToolTiming(timingRaw, client.host.Now().UnixMilli())
 			if err != nil {
-				return toolError(err)
+				return moduleapi.DispatchToolError(err)
 			}
 			newTiming = &parsed
 		}
 		old, err := client.read(ctx, id)
 		if err != nil {
-			return toolError(err)
+			return moduleapi.DispatchToolError(err)
 		}
 		if !old.present {
-			return toolError(fault(protocol.ErrorCodeNotFound, "Task is unavailable"))
+			return moduleapi.DispatchToolError(fault(protocol.ErrorCodeNotFound, "Task is unavailable"))
 		}
 		if !sameProject(old.value.Project, scope.Project) {
-			return toolError(fault(protocol.ErrorCodePermissionDenied, "Task belongs to another project"))
+			return moduleapi.DispatchToolError(fault(protocol.ErrorCodePermissionDenied, "Task belongs to another project"))
 		}
 		target, err := client.executionNode(ctx, old.value)
 		if err != nil {
-			return toolError(err)
+			return moduleapi.DispatchToolError(err)
 		}
 		local := client.host.LocalNodeID()
 		if !sameNode(target, local) {
@@ -413,21 +392,21 @@ func execScheduledTasksTool(ctx context.Context, client storageClient, scope tur
 				Data: &protocol.CommandReadScheduledTaskPayload{ID: id},
 			})
 			if err != nil {
-				return toolError(err)
+				return moduleapi.DispatchToolError(err)
 			}
 			current, ok := unwrapScheduledTaskEntry(out.Data)
 			if !ok || current.Revision == nil {
-				return toolError(fault(protocol.ErrorCodeNotFound, "Task is unavailable"))
+				return moduleapi.DispatchToolError(fault(protocol.ErrorCodeNotFound, "Task is unavailable"))
 			}
 			if !sameProject(current.Task.Project, scope.Project) {
-				return toolError(fault(protocol.ErrorCodePermissionDenied, "Task belongs to another project"))
+				return moduleapi.DispatchToolError(fault(protocol.ErrorCodePermissionDenied, "Task belongs to another project"))
 			}
 			if *current.Revision != rev {
-				return toolError(fault(protocol.ErrorCodeRevisionConflict, "Task changed"))
+				return moduleapi.DispatchToolError(fault(protocol.ErrorCodeRevisionConflict, "Task changed"))
 			}
 			updated, err := applyTaskPatch(current.Task, raw, newTiming)
 			if err != nil {
-				return toolError(err)
+				return moduleapi.DispatchToolError(err)
 			}
 			updated.ExecutionNode = &target
 			expectedVal := current.Task
@@ -440,29 +419,29 @@ func execScheduledTasksTool(ctx context.Context, client storageClient, scope tur
 				},
 			})
 			if err != nil {
-				return toolError(err)
+				return moduleapi.DispatchToolError(err)
 			}
 			saved, ok := unwrapScheduledTaskEntry(savedOut.Data)
 			if !ok {
-				return toolError(fault(protocol.ErrorCodeOutcomeUnknown, "Task outcome is unavailable"))
+				return moduleapi.DispatchToolError(fault(protocol.ErrorCodeOutcomeUnknown, "Task outcome is unavailable"))
 			}
 			return engine.ToolResult{Value: formatToolEntry(saved, false)}
 		}
 		updated, err := applyTaskPatch(old.value, raw, newTiming)
 		if err != nil {
-			return toolError(err)
+			return moduleapi.DispatchToolError(err)
 		}
 		item, ops, err := client.saveOperations(ctx, updated, rev, nil, scope.Project, true)
 		if err != nil {
-			return toolError(err)
+			return moduleapi.DispatchToolError(err)
 		}
 		outputs, err := client.transaction(ctx, ops)
 		if err != nil {
-			return toolError(err)
+			return moduleapi.DispatchToolError(err)
 		}
 		written, err := extractWrittenEntry(outputs, item.ID)
 		if err != nil || !written.Present {
-			return toolError(fault(protocol.ErrorCodeOutcomeUnknown, "Task outcome is unavailable"))
+			return moduleapi.DispatchToolError(fault(protocol.ErrorCodeOutcomeUnknown, "Task outcome is unavailable"))
 		}
 		writtenRev := written.Revision
 		return engine.ToolResult{Value: formatToolEntry(protocol.ScheduledTaskEntry{Task: item, Revision: &writtenRev}, false)}
@@ -470,21 +449,21 @@ func execScheduledTasksTool(ctx context.Context, client storageClient, scope tur
 	case "delete":
 		id, rev, err := parseIDAndRevision(raw)
 		if err != nil {
-			return toolError(err)
+			return moduleapi.DispatchToolError(err)
 		}
 		old, err := client.read(ctx, id)
 		if err != nil {
-			return toolError(err)
+			return moduleapi.DispatchToolError(err)
 		}
 		if !old.present {
-			return toolError(fault(protocol.ErrorCodeNotFound, "Task is unavailable"))
+			return moduleapi.DispatchToolError(fault(protocol.ErrorCodeNotFound, "Task is unavailable"))
 		}
 		if !sameProject(old.value.Project, scope.Project) {
-			return toolError(fault(protocol.ErrorCodePermissionDenied, "Task belongs to another project"))
+			return moduleapi.DispatchToolError(fault(protocol.ErrorCodePermissionDenied, "Task belongs to another project"))
 		}
 		target, err := client.executionNode(ctx, old.value)
 		if err != nil {
-			return toolError(err)
+			return moduleapi.DispatchToolError(err)
 		}
 		local := client.host.LocalNodeID()
 		if !sameNode(target, local) {
@@ -493,17 +472,17 @@ func execScheduledTasksTool(ctx context.Context, client storageClient, scope tur
 				Data: &protocol.CommandReadScheduledTaskPayload{ID: id},
 			})
 			if err != nil {
-				return toolError(err)
+				return moduleapi.DispatchToolError(err)
 			}
 			current, ok := unwrapScheduledTaskEntry(out.Data)
 			if !ok || current.Revision == nil {
-				return toolError(fault(protocol.ErrorCodeNotFound, "Task is unavailable"))
+				return moduleapi.DispatchToolError(fault(protocol.ErrorCodeNotFound, "Task is unavailable"))
 			}
 			if !sameProject(current.Task.Project, scope.Project) {
-				return toolError(fault(protocol.ErrorCodePermissionDenied, "Task belongs to another project"))
+				return moduleapi.DispatchToolError(fault(protocol.ErrorCodePermissionDenied, "Task belongs to another project"))
 			}
 			if *current.Revision != rev {
-				return toolError(fault(protocol.ErrorCodeRevisionConflict, "Task changed"))
+				return moduleapi.DispatchToolError(fault(protocol.ErrorCodeRevisionConflict, "Task changed"))
 			}
 			expectedVal := current.Task
 			if _, err := client.host.ForwardModuleCommand(ctx, target, protocol.Command{
@@ -514,21 +493,21 @@ func execScheduledTasksTool(ctx context.Context, client storageClient, scope tur
 					ExpectedValue: &expectedVal,
 				},
 			}); err != nil {
-				return toolError(err)
+				return moduleapi.DispatchToolError(err)
 			}
 			return engine.ToolResult{Value: map[string]any{"id": id, "removed": true}}
 		}
 		ops, err := client.removeOperations(ctx, id, rev, nil, scope.Project, true)
 		if err != nil {
-			return toolError(err)
+			return moduleapi.DispatchToolError(err)
 		}
 		outputs, err := client.transaction(ctx, ops)
 		if err != nil {
-			return toolError(err)
+			return moduleapi.DispatchToolError(err)
 		}
 		removed, err := extractWrittenEntry(outputs, id)
 		if err != nil || removed.Present {
-			return toolError(fault(protocol.ErrorCodeOutcomeUnknown, "Task outcome is unavailable"))
+			return moduleapi.DispatchToolError(fault(protocol.ErrorCodeOutcomeUnknown, "Task outcome is unavailable"))
 		}
 		return engine.ToolResult{Value: map[string]any{
 			"id":       id,
@@ -536,7 +515,7 @@ func execScheduledTasksTool(ctx context.Context, client storageClient, scope tur
 			"removed":  true,
 		}}
 	}
-	return toolError(fault(protocol.ErrorCodeInvalidRequest, "Invalid scheduled task action or arguments"))
+	return moduleapi.DispatchToolError(fault(protocol.ErrorCodeInvalidRequest, "Invalid scheduled task action or arguments"))
 }
 
 func parseIDAndRevision(raw map[string]json.RawMessage) (string, uint64, error) {

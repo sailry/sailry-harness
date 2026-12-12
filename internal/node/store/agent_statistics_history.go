@@ -272,7 +272,7 @@ func ReadAgentStatisticsReusing(ctx context.Context, db *sql.Conn, session proto
 		next.events.apply(&result.Observations, next.turns)
 	}
 	result.Observations.CacheRead = nil
-	if metrics.Tokens != nil && ownUsage.cacheReported == metrics.Responses {
+	if metrics.Tokens != nil && metrics.CacheReadResponses == metrics.Responses {
 		result.Observations.CacheRead = &metrics.Tokens.CachedInput
 	}
 

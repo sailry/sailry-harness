@@ -31,52 +31,47 @@ func StripTab(c *ui.Context, key any, label string, active bool, width float32) 
 	return b, hovered
 }
 
-// StripTabBody is a strip tab's content: its icon, or the spinner while
-// busy, the title, and its close button (StripTabBodyWith).
+// StripTabBody keeps the resource icon on the left and activity on the right.
 func StripTabBody(c *ui.Context, b ui.Element, icon *ui.SVG, label string, active, hovered, busy bool, closeLabel string, close func()) ui.Element {
-	var lead func()
-	switch {
-	case busy:
-		lead = func() { Busy(c) }
-	case icon != nil:
-		lead = func() { ui.Icon(c, icon).FontSize(14).Shrink(0) }
+	var status func()
+	if busy {
+		status = func() { Busy(c) }
 	}
-	return StripTabBodyWith(c, b, lead, label, active, hovered, closeLabel, close)
+	return StripTabBodyWith(c, b, icon, status, label, hovered, closeLabel, close)
 }
 
-// StripTabBodyWith is a strip tab's content: its lead, as an icon or a
-// session's status mark, the title, and its close button. The button takes
-// no room, so the strip never moves: while the pointer is over the tab or
-// the button has the keyboard focus, it floats over the title's end, the
-// tab keeping the width it had and the title clipped before the button. A
-// nil lead has none, and a nil close no button.
-func StripTabBodyWith(c *ui.Context, b ui.Element, lead func(), label string, active, hovered bool, closeLabel string, close func()) ui.Element {
+// StripTabBodyWith reserves space only for visible status. Close floats
+// above the trailing edge on hover or keyboard focus.
+func StripTabBodyWith(c *ui.Context, b ui.Element, icon *ui.SVG, status func(), label string, hovered bool, closeLabel string, close func()) ui.Element {
 	return b.Children(func() {
-		if lead != nil {
-			ui.Row(c.Key("lead")).Shrink(0).AlignItems(ui.Center).Children(lead)
+		if icon != nil {
+			ui.Icon(c, icon).FontSize(IconFont).Shrink(0)
 		}
-		// At rest a long title ends in an ellipsis; under the button it is
-		// clipped instead.
-		title := ui.Row(c.Key("title")).Shrink(1).MinWidth(0).PaddingEnd(StripTabTextPadding).ClipX().Children(func() {
-			text := ui.Text(c, label).FontSize(RowFont).SingleLine().MinWidth(0)
-			if close != nil && hovered {
-				text.Shrink(0)
-			}
+		ui.Row(c.Key("title")).Shrink(1).MinWidth(0).PaddingEnd(StripTabTextPadding).ClipX().Children(func() {
+			ui.Text(c, label).FontSize(RowFont).SingleLine().Shrink(1).MinWidth(0).Ellipsis("…")
 		})
-		if close == nil {
-			return
+		var reveal bool
+		if close != nil {
+			x := IconButton(c.Key("close"), icons.Close, closeLabel, 20, false).OnClick(close).
+				Absolute().Right(4).Top((StripTabHeight - 20) / 2).ZIndex(1)
+			reveal = hovered || x.FocusVisible()
+			if !reveal {
+				x.Opacity(0)
+			} else if status == nil {
+				p := theme.Of(c)
+				fill := p.Floating()
+				if x.Hovered() {
+					fill = p.Hover.Over(fill)
+				}
+				x.Background(fill)
+			}
 		}
-		x := IconButton(c.Key("close"), icons.Close, closeLabel, 20, false).OnClick(close).
-			Absolute().Right(4).Top((StripTabHeight - 20) / 2)
-		if !hovered && !x.FocusVisible() {
-			x.Opacity(0)
-			return
+		if status != nil {
+			slot := ui.Box(c.Key("status")).Size(IconFont, IconFont).Shrink(0).Center().PassThrough().Children(status)
+			if reveal {
+				slot.Opacity(0)
+			}
 		}
-		if w := b.LayoutBounds().W; w > 0 {
-			b.Width(w)
-		}
-		// Clear of the button, 4 from the tab's end: past the padding's 8.
-		title.MarginEnd(16)
 	})
 }
 
@@ -84,7 +79,7 @@ func StripTabBodyWith(c *ui.Context, b ui.Element, lead func(), label string, ac
 // title band's dividers. It is the secondary text dimmed: the border tokens
 // vanish between tabs on a translucent band.
 func StripDivider(c *ui.Context, key any) {
-	ui.Box(c.Key(key)).Size(1, 16).Radius(0.5).Shrink(0).Background(theme.Of(c).MutedForeground.Alpha(0.2)).PassThrough()
+	ui.Box(c.Key(key)).Size(1, 16).Radius(0.5).Shrink(0).Background(theme.Of(c).WorkspaceBorder()).PassThrough()
 }
 
 // StripGap is the room on each side of a strip's divider.

@@ -58,29 +58,6 @@ func hostCanClone(projectSources []string, tools []protocol.HostTool) bool {
 	return slices.Contains(projectSources, "clone") && hostToolAvailable(tools, "git")
 }
 
-func cloneHostTools(tools []protocol.HostTool) []protocol.HostTool {
-	if len(tools) == 0 {
-		return nil
-	}
-	out := make([]protocol.HostTool, len(tools))
-	for i, tool := range tools {
-		cloned := protocol.HostTool{
-			Name:      tool.Name,
-			Available: tool.Available,
-		}
-		if tool.Path != nil {
-			path := *tool.Path
-			cloned.Path = &path
-		}
-		if tool.Version != nil {
-			version := *tool.Version
-			cloned.Version = &version
-		}
-		out[i] = cloned
-	}
-	return out
-}
-
 func hostToolsEqual(left, right []protocol.HostTool) bool {
 	if len(left) != len(right) {
 		return false
@@ -110,7 +87,7 @@ func effectiveHostCapabilities(state *liveHost, c *client.Client) hostCapabiliti
 		caps.tools = caps.snapTools
 	}
 	if state != nil && state.info != nil && len(state.info.Tools) > 0 && hostToolsEqual(caps.snapTools, state.infoSnapTools) {
-		caps.tools = cloneHostTools(state.info.Tools)
+		caps.tools = protocol.CloneHostTools(state.info.Tools)
 	}
 	caps.canClone = hostCanClone(caps.projectSources, caps.tools)
 	return caps
@@ -377,7 +354,7 @@ func (r *Runtime) canonicalHosts() []canonicalHost {
 		caps := effectiveHostCapabilities(root.hosts[idStr], c)
 		if c == nil && fallback != nil {
 			caps.projectSources = slices.Clone(fallback.ProjectSources)
-			caps.tools = cloneHostTools(fallback.Tools)
+			caps.tools = protocol.CloneHostTools(fallback.Tools)
 			caps.canClone = fallback.CanClone
 		}
 		hosts = append(hosts, canonicalHost{

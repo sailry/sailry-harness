@@ -9,7 +9,7 @@ type NavigationTab struct {
 	ID, Label, CloseLabel            string
 	Icon                             *ui.SVG
 	Closable, CloseDisabled, Loading bool
-	// Dot, when set, leads the tab with a status dot in place of Icon, as
+	// Dot, when set, follows the title with a status dot, as
 	// a session's tab: DotRest a small dim dot, DotInfo the dot of
 	// something new.
 	Dot NavigationDot
@@ -19,7 +19,7 @@ type NavigationTab struct {
 	Preview bool
 }
 
-// NavigationDot is the status dot that leads a tab.
+// NavigationDot is the status dot at the end of a tab.
 type NavigationDot int
 
 const (
@@ -81,7 +81,7 @@ func NavigationTabs(c *ui.Context, tabs []NavigationTab, props NavigationTabsPro
 					button = StripTabBody(c, button, tab.Icon, tab.Label, active, hovered, tab.Loading, label, close)
 				} else {
 					dot := tab.Dot
-					button = StripTabBodyWith(c, button, func() { navigationDot(c, dot) }, tab.Label, active, hovered, label, close)
+					button = StripTabBodyWith(c, button, tab.Icon, func() { navigationDot(c, dot) }, tab.Label, hovered, label, close)
 				}
 				if props.Select != nil {
 					button.OnClick(func() { props.Select(tab.ID) })

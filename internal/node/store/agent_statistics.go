@@ -95,8 +95,7 @@ func (p *agentStatisticsPricing) read(ctx context.Context, db *sql.Conn, key age
 }
 
 type agentStatisticsUsage struct {
-	metrics       protocol.UsageMetrics
-	cacheReported uint64
+	metrics protocol.UsageMetrics
 	// Effective catalog prices, including a missing price, for legacy rows only.
 	prices map[agentStatisticsPriceKey]pricedChannel
 }
@@ -163,9 +162,6 @@ func (usage *agentStatisticsUsage) extend(ctx context.Context, db *sql.Conn, ran
 		var complete *protocol.ConversationUsage
 		if row.usage.Input != nil && row.usage.Output != nil {
 			complete = &tokens
-			if row.usage.CacheRead != nil {
-				usage.cacheReported++
-			}
 		}
 		if row.usage.Pricing == nil && tokenPricedMedia(row.media.String) && complete != nil {
 			key := agentStatisticsPriceKey{api: row.api.String, model: row.model, preset: row.preset}
@@ -187,7 +183,7 @@ func (usage *agentStatisticsUsage) extend(ctx context.Context, db *sql.Conn, ran
 			generation = tokens.DecodeGeneration(usageTime(row.elapsed), usageTime(row.first), row.reasoningStreamed)
 		}
 		throughput := usageThroughput(row.usage.Output, row.elapsed, row.first, row.media)
-		if err = addUsageMetrics(&usage.metrics, complete, cost, generation, throughput); err != nil {
+		if err = addUsageMetrics(&usage.metrics, complete, row.usage.CacheRead, cost, generation, throughput); err != nil {
 			return err
 		}
 	}

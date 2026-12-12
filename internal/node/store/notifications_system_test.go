@@ -25,7 +25,7 @@ func TestRunOutcomeNotices(t *testing.T) {
 			if notice.Content.Details == nil || notice.Content.Details.Kind != "task" {
 				continue
 			}
-			task, valid := dispatchValue[protocol.NotificationDetailsTask](notice.Content.Details.Data)
+			task, valid := protocol.DataAs[protocol.NotificationDetailsTask](notice.Content.Details.Data)
 			if !valid || task.Turn != turn {
 				continue
 			}
@@ -219,7 +219,7 @@ func TestRunOutcomeNotices(t *testing.T) {
 			if err != nil {
 				return err
 			}
-			diagnostic, valid := dispatchValue[protocol.NotificationDetailsDiagnostic](notices[0].Content.Details.Data)
+			diagnostic, valid := protocol.DataAs[protocol.NotificationDetailsDiagnostic](notices[0].Content.Details.Data)
 			if !valid || notices[0].Content.Kind != protocol.NotificationKindError || notices[0].Content.Session == nil || *notices[0].Content.Session != session.ID ||
 				diagnostic.Event != entry.ID || diagnostic.Sequence != entry.Sequence || diagnostic.Turn != turn || diagnostic.Cause.Kind != "compaction" || diagnostic.Version == "" || diagnostic.Platform == "" {
 				return fmt.Errorf("compaction diagnostic: %+v", notices[0])
@@ -336,7 +336,7 @@ func TestDispatchNotices(t *testing.T) {
 				if len(list) != 1 {
 					return fmt.Errorf("waiting notices: %+v", list)
 				}
-				task, valid := dispatchValue[protocol.NotificationDetailsTask](list[0].Content.Details.Data)
+				task, valid := protocol.DataAs[protocol.NotificationDetailsTask](list[0].Content.Details.Data)
 				if !valid || task.Turn != turn || task.Status != protocol.ConversationStatusRunning || list[0].Content.Kind != scenario.kind ||
 					list[0].Content.Session == nil || *list[0].Content.Session != session.ID || list[0].Read {
 					return fmt.Errorf("waiting notice: %+v", list[0])
@@ -361,7 +361,7 @@ func TestDispatchNotices(t *testing.T) {
 				if err != nil {
 					return err
 				}
-				task, _ = dispatchValue[protocol.NotificationDetailsTask](list[0].Content.Details.Data)
+				task, _ = protocol.DataAs[protocol.NotificationDetailsTask](list[0].Content.Details.Data)
 				if len(events) != 2 || len(list) != 1 || !list[0].Read || task.FinishedMs == nil {
 					return fmt.Errorf("answered wait kept its notice open: %+v", list)
 				}
@@ -391,7 +391,7 @@ func TestDispatchNotices(t *testing.T) {
 				}
 				unread, closed := 0, 0
 				for _, notice := range list {
-					task, _ := dispatchValue[protocol.NotificationDetailsTask](notice.Content.Details.Data)
+					task, _ := protocol.DataAs[protocol.NotificationDetailsTask](notice.Content.Details.Data)
 					if !notice.Read {
 						unread++
 					}
@@ -455,7 +455,7 @@ func TestDispatchNotices(t *testing.T) {
 			}
 			unread := 0
 			for _, notice := range list {
-				task, _ := dispatchValue[protocol.NotificationDetailsTask](notice.Content.Details.Data)
+				task, _ := protocol.DataAs[protocol.NotificationDetailsTask](notice.Content.Details.Data)
 				if !notice.Read {
 					unread++
 					if task.Status != protocol.ConversationStatusCompleted {
@@ -546,7 +546,7 @@ func TestDispatchNotices(t *testing.T) {
 				if len(list) != 1 || len(events) != 2 || events[1].Kind != "notification_changed" {
 					return fmt.Errorf("callback notices: %+v, events %+v", list, events)
 				}
-				report, valid := dispatchValue[protocol.NotificationSystemSystemDiagnostic](list[0].Content.Details.Data)
+				report, valid := protocol.DataAs[protocol.NotificationSystemSystemDiagnostic](list[0].Content.Details.Data)
 				var failure *protocol.Fault
 				errors.As(scenario.result, &failure)
 				if !valid || list[0].Content.Kind != scenario.kind || report.Incident != queued.Request || report.Code != failure.Code ||
@@ -611,7 +611,7 @@ func TestDispatchNotices(t *testing.T) {
 			if len(batch.Work) != 0 || len(list) != 1 || published != 1 {
 				return fmt.Errorf("refused callback notices: %+v, events %+v", list, events)
 			}
-			report, valid := dispatchValue[protocol.NotificationSystemSystemDiagnostic](list[0].Content.Details.Data)
+			report, valid := protocol.DataAs[protocol.NotificationSystemSystemDiagnostic](list[0].Content.Details.Data)
 			if !valid || report.Incident != queued.Request || report.Code != protocol.ErrorCodeNotConfigured {
 				return fmt.Errorf("refused callback notice: %+v", list[0])
 			}

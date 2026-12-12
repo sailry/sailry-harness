@@ -32,19 +32,19 @@ import (
 
 // Layout metrics.
 const (
-	HeaderHeight    = 48
-	RailWidth       = 56
-	NavWidth        = 240
-	NavMin          = 200
-	NavMax          = 320
-	MainMin         = 320 // the conversation's least width
-	PanelWidth      = 420
-	PanelWidthRatio = 0.35
-	PanelMin        = 360
+	HeaderHeight     = 44
+	panelStripHeight = kit.PanelHeaderHeight
+	cardGap          = 10 // window DIPs between columns and along the outer edges
+	RailWidth        = 56
+	NavWidth         = 240
+	NavMin           = 200
+	NavMax           = 320
+	MainMin          = 320 // the conversation's least width
+	PanelWidth       = 420
+	PanelWidthRatio  = 0.35
+	PanelMin         = 360
 	// trafficLights is the room macOS's window controls need at (12, 16).
 	trafficLights = 80
-	// handle is the width of a column's resize handle, over its edge.
-	handle = 6
 )
 
 // The header's and the rail's icon buttons are Kit's IconButton at one size
@@ -82,6 +82,8 @@ type App struct {
 	Preview              bool
 	Hooks                Hooks
 	ComposerPlaceholder  func(*ui.Context) string
+	LongTasks            bool
+	LongTaskMode         bool
 	WelcomeRenderer      WelcomeRenderer
 	WelcomeModalRenderer WelcomeModalRenderer
 	RailBottomSlots      []RailBottomSlot
@@ -89,10 +91,8 @@ type App struct {
 	ModelPickerHooks     *kit.ModelPickerHooks
 	// frosted is whether this frame's theme has window art, which the
 	// columns blur (kit.Pane).
-	frosted bool
-	// translucent is whether window surfaces are translucent over vibrancy or
-	// a window backdrop, so shell borders adapt instead of drawing opaque seams.
-	translucent bool
+	frosted     bool
+	surfaceFill ui.Color
 	// Theme is the selected theme package's ID; empty is the built-in one.
 	Theme string
 	// ColorScheme is the selected built-in color scheme ID when Theme is empty.
@@ -111,8 +111,7 @@ type App struct {
 	// column and leaves the choice as it is.
 	NavOpen  bool
 	NavWidth float32
-	// OverviewHidden is the header button's saved choice. A narrow pane
-	// uses a popover without changing the wide pane's choice.
+	// OverviewHidden preserves the old floating card preference on disk.
 	OverviewHidden bool
 	// PluginNavigation is the resource navigation supplied by the mounted
 	// package page. The Shell owns its position, width and fold toggle.
@@ -136,6 +135,7 @@ type App struct {
 	// resourceColumn is the last frame's full-page resource owning details.
 	// Changing owners settles the destination; folding within it animates.
 	resourceColumn Page
+	detailsOwner   string
 	resourceTarget ResourceTarget
 
 	pluginWorkspace      string
@@ -153,6 +153,7 @@ type App struct {
 	sidebarPage         Page
 	nativeWorkspace     WorkspaceSlots
 	workspaceHeaderPane ui.Handle
+	workspaceTabsPane   ui.Handle
 	// DiffSplit is the window's diff layout, side by side when set: the
 	// button at the end of a diff's footer writes it (kit.DiffSplit), and
 	// it is saved with the window's other choices (prefs.go).
@@ -181,16 +182,16 @@ type App struct {
 	Website        string
 	Feedback       string
 	Messages       *conversation.State
-	// overviews are the session overview popovers by conversation, each
+	// overviews are the mounted session overviews by conversation, each
 	// opened by its conversation's own button (conversationActions); band
 	// is the header's main region as the activity strip fits into it
 	// (header.go); keyed is a conversation key of this frame
 	// (conversation.stop, composer.focus, composer.models) for its page.
-	overviews map[string]*overviewPopover
+	overviews    map[string]*overviewPopover
+	overviewFits bool // room for the active page's right panel
 	// mainLayoutWidth is the destination width of the conversation during
 	// sidebar and detail-panel transitions; moving never rewraps its rows.
 	mainLayoutWidth float32
-	mainLayoutShift float32
 	band            band
 	keyed           string
 	Panel           *panel.State
@@ -223,6 +224,10 @@ type App struct {
 	workspaceOverlay     workspaceOverlay
 	translations         *i18n.Catalog
 
+	railHeldSince       time.Time
+	railHints           [10]string
+	panelHint           string
+	localCmdD           bool
 	features            []string // saved rail order, including unavailable features
 	pluginFeatures      map[string]Feature
 	legacyFeatures      map[string]string // native feature ID to verified profile-local predecessor
@@ -465,15 +470,16 @@ func (a *App) View(c *ui.Context) {
 		a.syncPanel()
 	}
 	a.sweepOverviews()
+	defer a.finishOverviews()
 	if a.paged() != "" {
 		a.SetPluginWorkspace(a.feature(), 0, 260, 320)
 	}
 	p := theme.Of(c)
 	vibrant := c.Vibrancy() && theme.IsDark(c, a.Mode) == system
 	// The title bar and the rail are one outer band in title_bar's color.
-	band, fill := p.TitleBar, p.Background
+	band := p.TitleBar
 	if vibrant {
-		band, fill = p.TitleBar.Alpha(a.Surfaces.Sidebar), p.Background.Alpha(a.Surfaces.Main)
+		band = p.TitleBar.Alpha(a.Surfaces.Sidebar)
 	}
 	c.Root().Background(band)
 	// The window's art and effects lie under the band and the panel, which
@@ -482,30 +488,37 @@ func (a *App) View(c *ui.Context) {
 	if window == nil {
 		window = kit.Backdrop(c, "background.window")
 	}
-	if window != nil {
-		fill = p.Background.Alpha(a.Surfaces.Main)
+	// Navigation, content and details share the sidebar color and the
+	// container opacity. The window opacity only affects the outer band.
+	fill := p.Sidebar
+	if vibrant || window != nil {
+		fill = fill.Alpha(a.Surfaces.Main)
 	}
-	a.translucent = vibrant || window != nil
 	a.frosted = window != nil
+	a.surfaceFill = fill
 	root := kit.Draws(ui.Column(c.Key("frame")).Fill(), window)
 	f := a.frame(c, root)
+	a.overviewFits = f.fitted
 	a.mainLayoutWidth = f.mainWidth
-	a.mainLayoutShift = f.mainShift
 	root.Children(func() {
 		a.header(c, f)
 		ui.Row(c).Grow(1).MinHeight(0).AlignItems(ui.Stretch).Children(func() {
 			a.rail(c, f.rail)
-			// The panel's outline: a 1 DIP top and left edge, rounded at the top left.
-			body := ui.Row(c.Key("panel")).Grow(1).MinWidth(0).AlignItems(ui.Stretch).BorderWidth(1, 0, 0, 1).BorderColor(a.shellBorder(c, p.SidebarBorder, a.Surfaces.Sidebar)).
-				Radius(p.RadiusLg, 0, 0, 0).Clip()
+			// Only the three content surfaces have chrome. The rail and gutters
+			// share the window backdrop, including during column transitions.
+			body := ui.Row(c.Key("panel")).Grow(1).MinWidth(0).AlignItems(ui.Stretch).Padding(0, f.gap, f.gap, 0)
 			if page := a.nativePage(a.Page); page != nil && page.Resource != "" && page.BindKeys != nil {
 				if pr := a.project(); pr != nil {
 					page.BindKeys(c, pr, body)
 				}
 			}
 			body.Children(func() {
-				a.nav(c, f, fill)
-				main := kit.Draws(kit.Pane(c, ui.Column(c.Key("main")).Grow(1).MinWidth(0), fill, a.frosted, a.Surfaces.Blur*theme.PaneBlurMax), kit.Backdrop(c, "background.content"))
+				a.nav(c, f)
+				split := a.Page == ConversationPage && a.panes.Displayed() != nil
+				main := ui.Column(c.Key("main")).Grow(1).MinWidth(0)
+				if !split {
+					main = a.contentCard(c, main)
+				}
 				// On the conversation standing alone ⌘W closes its tab, when
 				// it has one; its pane keys work with or without.
 				a.pane(c, main, &a.mainPane, a.closable() || a.tabClosable(), func() {
@@ -516,8 +529,14 @@ func (a *App) View(c *ui.Context) {
 				if a.standsAlone() && a.Data.Find(a.panes.Active.ID) != nil {
 					a.paneKeys(c, main, a.panes.Active)
 				}
-				a.mainColumn(c, main, f)
-				a.details(c, f, fill)
+				main.Children(func() {
+					if !split {
+						a.mainHeader(c)
+					}
+					content := ui.Column(c.Key("page-content")).Grow(1).MinHeight(0).MinWidth(0).AlignItems(ui.Stretch).Clip()
+					a.mainColumn(c, content, f)
+				})
+				a.details(c, f)
 				a.enlargedPane(c)
 			})
 		})
@@ -532,22 +551,17 @@ func (a *App) View(c *ui.Context) {
 	kit.ToastHost(c)
 }
 
-// shellBorder adapts shell dividers to translucent surfaces so solid borders
-// do not cut opaque seams across vibrancy or custom/theme backdrops.
-func (a *App) shellBorder(c *ui.Context, col ui.Color, surfaceAlpha float32) ui.Color {
-	if !a.translucent {
-		return col
-	}
-	alpha := min(max(surfaceAlpha, 0), 1)
+// Each split leaf owns its background and outline. The split tree itself
+// stays transparent so the window shows through the resize gutters.
+func (a *App) contentCard(c *ui.Context, el ui.Element) ui.Element {
+	return kit.Draws(a.surface(c, el), kit.Backdrop(c, "background.content"))
+}
+
+func (a *App) surface(c *ui.Context, el ui.Element) ui.Element {
 	p := theme.Of(c)
-	if p.Variant != nil {
-		return col.Alpha(alpha)
-	}
-	base := float32(0.10)
-	if p.Dark {
-		base = 0.12
-	}
-	return p.Foreground.Alpha(base * alpha)
+	return kit.Pane(c, el, a.surfaceFill, a.frosted, a.Surfaces.Blur*theme.PaneBlurMax).
+		Radius(p.RadiusLg+p.Radius/2).Clip().
+		Border(1, p.WorkspaceBorder())
 }
 
 // frame is where the columns are in this frame: how open each is, from 0
@@ -558,11 +572,12 @@ func (a *App) shellBorder(c *ui.Context, col ui.Color, surfaceAlpha float32) ui.
 // sidebar some extra room.
 type frame struct {
 	nav, details         float32 // openness
+	gap                  float32 // inset in content DIPs
 	rail                 float32 // the rail's width
 	navWidth, panelW     float32 // their full widths
 	mainWidth, mainShift float32 // settled content width and its visual offset
 	showsPanel, fitted   bool
-	// zoom is the content's zoom and window the window's width in its own
+	// zoom is the content's zoom and window the space for columns in window
 	// DIPs, which the resize handles' limits are in.
 	zoom, window float32
 }
@@ -604,7 +619,7 @@ func (a *App) frame(c *ui.Context, root ui.Element) frame {
 	z := c.Zoom()
 	w, _ := c.Size()
 	w *= z
-	f := frame{navWidth: a.clampNavigation(a.NavWidth), zoom: z, window: w}
+	f := frame{navWidth: a.clampNavigation(a.NavWidth), zoom: z, gap: cardGap / z}
 	navTarget := float32(0)
 	if a.NavShown() {
 		navTarget = 1
@@ -620,24 +635,34 @@ func (a *App) frame(c *ui.Context, root ui.Element) frame {
 	// Whether the panel fits is judged where the sidebar will end, so the
 	// sidebar's motion does not toggle it.
 	nav := f.navWidth * navTarget
-	room := w - RailWidth - nav
+	// Keep the saved widths in window DIPs. Reserve the outer inset,
+	// both open gutters and the two main content borders before fitting.
+	f.window = w - cardGap*(2+navTarget) - 2*z
+	room := f.window - RailWidth - nav
 	if a.panelWidthCustomized() {
 		a.panelResized = true
 	}
 	if !a.panelResized {
-		auto := ClampPanel(a.defaultPanelWidth(room), w, nav)
+		auto := ClampPanel(a.defaultPanelWidth(room), f.window, nav)
 		a.PanelWidth = auto
 		a.panelAutoWidth = auto
 		f.panelW = auto
 	} else {
-		f.panelW = ClampPanel(a.PanelWidth, w, nav)
+		f.panelW = ClampPanel(a.PanelWidth, f.window, nav)
 	}
 	if a.workspaceDetails() || a.wideNativePanel() || a.scopedNativePanelWidth() {
-		f.panelW = a.clampPluginDetails(a.pluginWorkspacePrefs().Width, w, nav)
+		f.panelW = a.clampPluginDetails(a.pluginWorkspacePrefs().Width, f.window, nav)
 	}
-	f.fitted = PanelFits(w, nav, f.panelW)
-	f.showsPanel = (a.Page == ConversationPage && a.PanelOpen || a.nativePanelActive() || a.Page == HostPage && a.Metrics || a.extensionDetails() ||
-		a.workspaceDetails() && !a.pluginWorkspacePrefs().Folded) && f.fitted
+	// A narrow window may borrow space from the list, but must never
+	// overwrite its saved width or a module's minimum navigation width.
+	wanted := a.Page == ConversationPage && a.PanelOpen || a.nativePanelActive() || a.Page == HostPage && a.Metrics || a.extensionDetails() ||
+		a.workspaceDetails() && !a.pluginWorkspacePrefs().Folded
+	f.fitted = PanelFits(f.window, a.clampNavigation(NavMin)*navTarget, f.panelW)
+	f.showsPanel = wanted && f.fitted
+	if f.showsPanel && navTarget > 0 {
+		f.navWidth = min(f.navWidth, f.window-RailWidth-MainMin-f.panelW)
+		nav = f.navWidth
+	}
 	target := float32(0)
 	if f.showsPanel {
 		target = 1
@@ -645,14 +670,14 @@ func (a *App) frame(c *ui.Context, root ui.Element) frame {
 	rail := float32(RailWidth)
 	if z >= 1.5 {
 		// At 150% the 54-DIP buttons otherwise nearly fill the 56-DIP rail.
-		rail += min(16, max(w-rail-z-nav-f.panelW*target-MainMin, 0))
+		rail += min(16, max(f.window-rail-nav-f.panelW*target-MainMin, 0))
 	}
 	// The same conversation sidebar shows beside the host and project pages.
 	// At larger sizes it gets up to 56 extra window DIPs, but never at the
 	// expense of a fitted details column or the main column's minimum space.
 	switch a.Page {
 	case ConversationPage, HostPage, ProjectPage:
-		space := max(w-rail-z-f.navWidth-f.panelW*target-MainMin, 0)
+		space := max(f.window-rail-f.navWidth-f.panelW*target-MainMin, 0)
 		f.navWidth += min(112*(z-1), space)
 		nav = f.navWidth * navTarget
 	}
@@ -660,17 +685,23 @@ func (a *App) frame(c *ui.Context, root ui.Element) frame {
 	if a.resourceDetails() {
 		resource = a.Page
 	}
-	if resource != a.resourceColumn {
-		// A resource's list belongs to its page, including the first frame
-		// its project becomes available. It inherits no other page's motion.
+	owner := ""
+	if a.Page == ConversationPage || a.hasModulePagePanel() {
+		owner = a.panelOwner()
+	}
+	if resource != a.resourceColumn || owner != a.detailsOwner {
+		// Restore the destination pane in one frame. Only explicit folds
+		// within the same session should move the transcript sideways.
+		a.detailsOwner = owner
 		f.details = root.Jump("details", target)
 		a.resourceColumn = resource
 	} else {
 		f.details = root.AnimateTo("details", target, Motion)
 	}
-	// The panel's 1 DIP outline is the content's, z of the window's.
-	f.mainWidth = max(w-rail-z-nav-f.panelW*target, 0)
-	actual := max(w-rail-z-f.navWidth*f.nav-f.panelW*f.details, 0)
+	// Lay out text at its destination once, even while the gutters animate.
+	available := w - rail - cardGap - 2*z
+	f.mainWidth = max(available-(f.navWidth+cardGap)*navTarget-(f.panelW+cardGap)*target, 0)
+	actual := max(available-(f.navWidth+cardGap)*f.nav-(f.panelW+cardGap)*f.details, 0)
 	f.mainShift = (actual - f.mainWidth) / 2
 	f.rail, f.navWidth, f.panelW, f.mainWidth, f.mainShift = rail/z, f.navWidth/z, f.panelW/z, f.mainWidth/z, f.mainShift/z
 	return f
@@ -685,7 +716,7 @@ func (a *App) openConnections() {
 // nav is the sidebar's column: its full width clipped to how open it is, so
 // its content slides rather than reflows, and the resize handle on its edge
 // while it is fully open.
-func (a *App) nav(c *ui.Context, f frame, panel ui.Color) {
+func (a *App) nav(c *ui.Context, f frame) {
 	if f.nav <= 0.001 {
 		return
 	}
@@ -693,6 +724,7 @@ func (a *App) nav(c *ui.Context, f frame, panel ui.Color) {
 	if a.Page == HostPage {
 		a.Sidebar.SelectedHost = a.Host
 	}
+	a.Sidebar.HostConnection = a.sidebarHostConnection
 	a.Sidebar.ManageHosts = nil
 	if a.Settings.HasNativePage(settings.Connections) {
 		a.Sidebar.ManageHosts = a.openConnections
@@ -702,14 +734,8 @@ func (a *App) nav(c *ui.Context, f frame, panel ui.Color) {
 	a.Sidebar.ProjectRowBadge, a.Sidebar.ProjectMenuActions = a.projectRowBadge, a.projectMenuActions
 	a.Sidebar.SectionShown = a.sidebarShown()
 	a.Sidebar.Preview = a.Preview || a.Demo()
-	p := theme.Of(c)
 	ui.Row(c.Key("nav")).Width(f.navWidth * f.nav).Shrink(0).ClipX().AlignItems(ui.Stretch).Children(func() {
-		navFill := p.Sidebar
-		if panel.A < 255 {
-			navFill = p.Sidebar.Alpha(a.Surfaces.Sidebar)
-		}
-		col := kit.Pane(c, ui.Column(c.Key("content")).Width(f.navWidth).Shrink(0), navFill, a.frosted, a.Surfaces.Blur*theme.PaneBlurMax).
-			BorderWidth(0, 1, 0, 0).BorderColor(a.shellBorder(c, p.SidebarBorder, min(a.Surfaces.Sidebar, a.Surfaces.Main)))
+		col := a.surface(c, ui.Column(c.Key("content")).Width(f.navWidth).Shrink(0))
 		kit.Draws(col, kit.Backdrop(c, "background.sidebar")).Children(func() {
 			if a.Page == SettingsPage {
 				settings.Nav(c, a.Settings)
@@ -725,19 +751,29 @@ func (a *App) nav(c *ui.Context, f frame, panel ui.Color) {
 			}
 		})
 	})
-	if f.nav >= 0.999 {
-		resize(c, "nav-handle", i18n.T(c, "sidebar_toggle"), 1, &a.NavWidth, NavWidth, a.clampNavigation, f.zoom)
+	if f.nav < 0.999 {
+		ui.Box(c.Key("nav-gap")).Width(f.gap * f.nav).Shrink(0)
+	} else {
+		clamp := a.clampNavigation
+		if f.showsPanel {
+			// Drag from the visible edge even when a narrow window temporarily
+			// clips the saved width. Leave the preference intact at the limit.
+			limit := f.window - RailWidth - MainMin - f.panelW*f.zoom
+			clamp = func(v float32) float32 { return min(a.clampNavigation(v), limit) }
+		}
+		resize(c, "nav-handle", i18n.T(c, "sidebar_toggle"), 1, &a.NavWidth, NavWidth, clamp, f.zoom)
 	}
 }
 
 // details is the right panel's column, anchored at the window's right
 // edge as it slides open and closed.
-func (a *App) details(c *ui.Context, f frame, fill ui.Color) {
+func (a *App) details(c *ui.Context, f frame) {
 	if f.details <= 0.001 {
 		return
 	}
-	p := theme.Of(c)
-	if f.details >= 0.999 {
+	if f.details < 0.999 {
+		ui.Box(c.Key("details-gap")).Width(f.gap * f.details).Shrink(0)
+	} else {
 		// The fit helpers already subtract the base rail; count only its zoom allowance here.
 		nav := (f.navWidth*f.nav+f.rail)*f.zoom - RailWidth
 		usingPlugin := a.workspaceDetails() || a.wideNativePanel() || a.scopedNativePanelWidth()
@@ -766,7 +802,7 @@ func (a *App) details(c *ui.Context, f frame, fill ui.Color) {
 		}
 	}
 	ui.Row(c.Key("details")).Width(f.panelW * f.details).Shrink(0).ClipX().Justify(ui.End).AlignItems(ui.Stretch).Children(func() {
-		col := kit.Pane(c, ui.Column(c.Key("content")).Width(f.panelW).Shrink(0), fill, a.frosted, a.Surfaces.Blur*theme.PaneBlurMax).BorderWidth(0, 0, 0, 1).BorderColor(a.shellBorder(c, p.SidebarBorder, a.Surfaces.Main))
+		col := a.surface(c, ui.Column(c.Key("content")).Width(f.panelW).Shrink(0))
 		a.pane(c, col, &a.panelPane, true, func() {
 			if a.extensionDetails() {
 				a.Settings.CloseDetails()
@@ -785,6 +821,7 @@ func (a *App) details(c *ui.Context, f frame, fill ui.Color) {
 			a.closeTab(c)
 		})
 		col.Children(func() {
+			a.panelHeader(c)
 			if a.extensionDetails() {
 				settings.DetailsPanel(c, a.Settings)
 				return
@@ -799,7 +836,9 @@ func (a *App) details(c *ui.Context, f frame, fill ui.Color) {
 			}
 			if page := a.nativePage(a.Page); page != nil && page.Resource != "" && page.RenderDetails != nil {
 				if pr := a.project(); pr != nil {
-					page.RenderDetails(c, a, pr)
+					ui.Column(c.Key("resource-details")).Grow(1).MinWidth(0).MinHeight(0).Margin(0, kit.PanelInset).Clip().Children(func() {
+						page.RenderDetails(c, a, pr)
+					})
 				}
 				return
 			}
@@ -810,23 +849,31 @@ func (a *App) details(c *ui.Context, f frame, fill ui.Color) {
 				return
 			}
 			if (a.Page == ConversationPage || a.nativePanelActive()) && a.PanelOpen {
-				var pr *panel.Project
-				if a.Page == ConversationPage {
-					pr = a.panels.project
-				} else {
-					pr = a.modulePanelProject()
+				pr := a.detailsProject()
+				// Full-width scroll views inset their content, keeping the
+				// scrollbar at the card edge.
+				body := ui.Column(c.Key("panel-body")).Grow(1).MinWidth(0).MinHeight(0).Clip()
+				if a.Panel.Active.Kind != overviewKind && !a.Panel.ActiveOwnsInset() {
+					body.Margin(0, kit.PanelInset)
 				}
-				panel.View(c, a.Panel, pr, kit.KeyText)
+				body.Children(func() { panel.View(c, a.Panel, pr, kit.KeyText) })
 			}
 		})
 	})
 }
 
-// syncPanel gives the panel what the page shows beside it, before its tabs
-// in the header and its content in the column are built.
+func (a *App) detailsProject() *panel.Project {
+	if a.Page == ConversationPage {
+		return a.panels.project
+	}
+	return a.modulePanelProject()
+}
+
+// syncPanel binds the current page before the header and card build their content.
 func (a *App) syncPanel() {
 	a.Panel.Paged = a.paged()
 	if a.Page != ConversationPage {
+		a.Panel.TabOwner = nil
 		a.Panel.HasProject, a.Panel.Session, a.Panel.Worktree, a.Panel.Cwd = false, false, false, ""
 		if a.hasModulePagePanel() {
 			a.Panel.Scope = a.modulePanelKey()
@@ -835,12 +882,25 @@ func (a *App) syncPanel() {
 		}
 		a.Panel.BindProject(a.modulePanelProject())
 	} else {
+		if a.panels.splitMounted {
+			a.syncSplitPanelTabs(a.panels.splitActiveOwner)
+			a.Panel.TabOwner = a.splitTabOwner
+		} else {
+			a.Panel.TabOwner = nil
+		}
 		a.Panel.Scope = ""
-		switch target := a.ActiveWorkspacePane(); {
-		case target.Kind == "":
-			a.Panel.HasProject = a.Data.ProjectOf(a.Sidebar.Selected) != nil
+		switch target := a.PanelTarget(); {
+		case target.Kind == panes.Session || target.Kind == "":
+			sid := target.ID
+			if sid == "" {
+				sid = a.Sidebar.Selected
+			}
+			a.Panel.HasProject = a.Data.ProjectOf(sid) != nil
 			a.Panel.Cwd = ""
-			selected := a.SelectedConversation()
+			selected := a.paneSession(panes.Target{Kind: panes.Session, ID: sid})
+			if selected == nil && sid == a.Sidebar.Selected {
+				selected = a.SelectedConversation()
+			}
 			if pr := a.Data.ProjectHolding(selected); pr != nil {
 				a.Panel.Cwd = pr.Path
 			}
@@ -852,13 +912,19 @@ func (a *App) syncPanel() {
 		case a.sampled():
 			// A live terminal pane's project and folder come from its Node with
 			// its workspace; a sample terminal names its own project.
-			pr := a.panelProject()
+			pr := a.panelProjectFor(target)
 			a.Panel.HasProject, a.Panel.Cwd = pr != nil, ""
 			if pr != nil {
 				a.Panel.Cwd = pr.Path
 			}
 		}
 		a.panels.project = a.project()
+		if a.panels.splitMounted {
+			owner := a.activePanelTabOwner()
+			if kept := a.panels.parked[owner]; kept != nil {
+				kept.project = a.panels.project
+			}
+		}
 		a.Panel.BindProject(a.panels.project)
 	}
 	if !a.sampled() && a.Hooks.RenderChild != nil {
@@ -873,38 +939,37 @@ func (a *App) syncPanel() {
 	}
 }
 
-// resize is a column's drag handle: a 6 DIP strip over the edge with the
-// resize cursor; dragging moves the edge by dir (1 for an edge on the
-// right of the column, -1 on its left), and a double click puts the
-// column back at reset. Custom: ui.Split keeps both panes 40 DIPs wide and
-// cannot close a pane to nothing, which the columns' motion needs. width,
-// reset and clamp are in the window's DIPs, zoom of the content's the
-// drag moves by.
+// The handle occupies the gutter, including each card's one-DIP border.
+// The gutter and grip stay in window DIPs while the borders scale with zoom.
+// Drag by dir (1 for the right edge, -1 for the left), double-click to reset.
 func resize(c *ui.Context, key, label string, dir float32, width *float32, reset float32, clamp func(float32) float32, zoom float32) {
-	p := theme.Of(c)
-	h := ui.Box(c.Key(key)).Width(handle).Margin(0, -handle/2).ZIndex(1).Cursor(ui.CursorResizeEW).Label(label).Shrink(0)
+	h := ui.Box(c.Key(key)).Width(cardGap/zoom+2).Margin(0, -1).Shrink(0).
+		ZIndex(1).Cursor(ui.CursorResizeEW).Label(label)
 	if h.Hovered() || h.Pressed() {
-		// A 2 DIP line in the middle of the wider hit area.
-		h.Justify(ui.Center).Children(func() { ui.Box(c).Width(2).FillHeight().Background(p.Ring.Alpha(0.5)) })
+		h.Center().Children(func() {
+			ui.Box(c).Size(3/zoom, 36/zoom).Radius(2 / zoom).Background(theme.Of(c).MutedForeground).PassThrough()
+		})
 	}
 	if dx, _, ok := h.Dragged(); ok {
-		*width = clamp(clamp(*width) + dir*dx*zoom)
+		start := clamp(*width)
+		if next := clamp(start + dir*dx*zoom); next != start {
+			*width = next
+		}
 	}
 	if h.DoubleClicked() {
 		*width = clamp(reset)
 	}
 }
 
-// togglePanel handles the header button. Closing a conversation's panel here
-// removes its tabs, unlike the keyboard layout toggle.
+// Folding preserves the owner's tabs and pending edits. The first open
+// can present the current conversation's context instead of an empty strip.
 func (a *App) togglePanel() {
-	if a.togglePageDetails() || (a.Page != ConversationPage && !a.hasNativePanel()) || a.panelOwner() != a.panels.mounted {
+	if a.togglePageDetails() || (a.Page != ConversationPage && !a.hasNativePanel()) || !a.panelMounted() {
 		return
 	}
 	if a.PanelOpen {
-		a.Panel.Clear()
 		a.foldConversationPanel()
-	} else {
+	} else if !a.openCurrentOverview() {
 		a.PanelOpen = true
 	}
 }
@@ -1022,7 +1087,7 @@ func (a *App) panelFocused(c *ui.Context) bool {
 // panel for the next, or the panel itself with none left, the focus then
 // going back to the conversation.
 func (a *App) closeTab(c *ui.Context) {
-	if (a.Page != ConversationPage && !a.nativePanelActive()) || !a.PanelOpen || a.panelOwner() != a.panels.mounted {
+	if (a.Page != ConversationPage && !a.nativePanelActive()) || !a.PanelOpen || !a.panelMounted() {
 		return
 	}
 	if a.Panel.Active != (panel.Tab{}) && a.Panel.Close(a.Panel.Active) {
@@ -1087,6 +1152,10 @@ func (a *App) page(c *ui.Context) {
 	}
 }
 
+func showsWelcome(cv *viewmodel.Conversation) bool {
+	return cv != nil && len(cv.Turns) == 0 && !cv.Session.Loading && cv.Session.Connection == conversation.Connected
+}
+
 // conversation is a session's transcript and composer, alone in the main
 // column or in a pane of a split, focus being where it takes its keys.
 // Each session keeps its own list, composer and search: the transcript's
@@ -1119,8 +1188,9 @@ func (a *App) conversation(c *ui.Context, cv *preview.Conversation, focus ui.Han
 	// A sample conversation's context meter reads its own usage; the
 	// controller's hook gives a live session's (and the demo's) theirs.
 	comp.Indicator = nil
+	var stats *conversation.ContextStats
 	if a.sampled() {
-		stats := conversation.UsageContext(cv.Session.Usage, comp.Chosen(a.Data.Models).Name)
+		stats = conversation.UsageContext(cv.Session.Usage, comp.Chosen(a.Data.Models).Name)
 		comp.Indicator = func(c *ui.Context) { conversation.ContextMeter(c, &comp.Meter, stats) }
 	}
 	var act ConversationActions = &actions{a: a, c: c, cv: cv, comp: comp}
@@ -1182,11 +1252,14 @@ func (a *App) conversation(c *ui.Context, cv *preview.Conversation, focus ui.Han
 			}
 		}
 	}
+	if a.LongTasks {
+		ctx.LongTaskMode = &a.LongTaskMode
+	}
 	ctx.EnterQueuesWhenRunning = a.Settings.MessageSendMode == 1
 	if ctx.Placeholder == "" && a.ComposerPlaceholder != nil {
 		ctx.Placeholder = strings.TrimSpace(a.ComposerPlaceholder(c))
 	}
-	if len(cv.Turns) == 0 && !cv.Session.Loading && cv.Session.Connection == conversation.Connected {
+	if showsWelcome(cv) {
 		// A new session welcomes with the product's logo, the mode
 		// shortcuts over the composer, whose prompts go to it as drafts, and
 		// the sessions to resume.
@@ -1205,10 +1278,20 @@ func (a *App) conversation(c *ui.Context, cv *preview.Conversation, focus ui.Han
 				ConversationID: cv.ID,
 				NodeID:         cmp.Or(cv.Node, a.Host),
 				Compact:        a.Messages.WelcomeCompact,
+				Effects:        a.Effects,
 				RenderComposer: renderComposer,
 				RenderDefault:  renderDefault,
 				FillPrompt:     func(prompt string) { comp.FillPrompt(prompt) },
 				OpenSettings:   func(sec settings.Section) { a.Settings.Open(sec); a.Navigate(SettingsPage) },
+			}
+			a.PopulateWelcomeTargets(c, &wctx)
+			for _, shortcut := range conversation.WelcomeShortcuts(c, a.Messages) {
+				wctx.Starters = append(wctx.Starters, WelcomeStarter{Label: shortcut.Card.Title, Run: func() { a.ActivateWelcomeCard(c, shortcut.Card, wctx.FillPrompt) }})
+			}
+			wctx.RenderWithStarters = func(height float32, draw func(*ui.Context)) {
+				custom := *ctx
+				custom.Welcome = &composer.WelcomeStrip{Height: height, Draw: draw}
+				composer.View(c, comp, &custom, act)
 			}
 			if a.WelcomeRenderer(c, wctx) {
 				return
@@ -1217,24 +1300,22 @@ func (a *App) conversation(c *ui.Context, cv *preview.Conversation, focus ui.Han
 		renderDefault()
 		return
 	}
-	// The composer floats over the transcript's end, which fills the pane.
-	// The activity card is the header's popover in a narrow pane, sits
-	// beside the turns and composer (the two centered together) in a
-	// middling one, and has a wide pane's right margin while the turns stay
-	// centered in the whole pane (overviewPlace).
+	// The transcript and composer share the entire main card. Its activity
+	// is owned by the conversation's right panel.
 	entry := a.overviewEntry(cv.ID)
 	entry.act = act
 	overview := a.conversationOverview(c, cv, act)
-	a.RenderOverviewLayout(c, cv.ID, overview, func(aside float32) {
-		// The transcript's Aside is per call: other transcripts share
-		// the state.
-		a.Messages.Aside = aside
-		conversation.Docked(c, a.Messages, cv.ID, cv.Turns, &cv.Session, act, func() {
-			composer.View(c, comp, ctx, act)
-		})
-		a.Messages.Aside = 0
-		conversation.Navigation(c, a.Messages)
+	if overview.Session && a.PanelOpen && a.Panel.Active.Kind == overviewKind {
+		if stats != nil {
+			overview.Usage = stats
+		}
+		overview.BindSession(c, comp, ctx, sidebar.Title(c, cv))
+	}
+	a.publishOverview(c, cv.ID, overview)
+	conversation.Docked(c, a.Messages, cv.ID, cv.Turns, &cv.Session, act, func() {
+		composer.View(c, comp, ctx, act)
 	})
+	conversation.Navigation(c, a.Messages)
 }
 
 // actions carries out the page's actions on the preview data. Preview
@@ -1401,13 +1482,7 @@ func (x *actions) OpenChange(path string) {
 	x.a.Panel.Show(panel.Tab{Kind: panel.Changes, ID: path})
 }
 
-// Badge in the demo is a button of the goal's panel, which pauses, resumes
-// or ends the goal in memory.
-func (x *actions) Badge(id, button string) {
-	if !x.a.Demo() || !preview.GoalAction(x.cv, id, button) {
-		x.notice()
-	}
-}
+func (x *actions) Badge(string, string) { x.notice() }
 
 // StopCommand in the demo ends the background command: its row leaves.
 func (x *actions) StopCommand(id string) {

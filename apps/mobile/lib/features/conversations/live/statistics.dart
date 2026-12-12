@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../../l10n/strings.dart';
 import '../../../runtime/json.dart';
+import '../../usage_cache.dart';
 import '../../usage_throughput.dart';
 
 /// Presentation of Node-owned totals, independent of loaded message pages.
@@ -25,8 +26,13 @@ class ConversationStatistics extends StatelessWidget {
     final throughput = readThroughput(data['throughput']);
     final responses = number(data['responses']);
     final turns = number(data['turns']);
-    final cache = number(usage['input']) > 0
-        ? '${(100 * number(usage['cached_input']) / number(usage['input'])).toStringAsFixed(0)}%'
+    final cached = reportedCacheTokens(
+      usage['input'],
+      object(data['observations'])['cache_read'],
+      data['incomplete_token_responses'],
+    );
+    final cache = cached != null && number(usage['input']) > 0
+        ? '${(100 * cached / number(usage['input'])).toStringAsFixed(0)}%'
         : null;
     final costText = cost.isEmpty
         ? null
@@ -54,7 +60,7 @@ class ConversationStatistics extends StatelessWidget {
             ),
             ('conversationStatsInput', _count(number(usage['input']))),
             ('conversationStatsOutput', _count(number(usage['output']))),
-            ('conversationStatsCached', _count(number(usage['cached_input']))),
+            if (cached != null) ('conversationStatsCached', _count(cached)),
             ('conversationStatsReasoning', _count(number(usage['reasoning']))),
           ],
           if (cache != null) ('conversationStatsCacheRate', cache),

@@ -34,7 +34,7 @@ func (a *App) SetResourceTarget(target ResourceTarget) {
 	a.resourceTarget = target
 }
 
-// ResourceProject is the project named in the Files or Git breadcrumb.
+// ResourceProject is the project named in the Files or Git tab strip.
 func (a *App) ResourceProject() *viewmodel.Project {
 	target := a.ResourceTarget()
 	if target.Project == "" {
@@ -49,9 +49,20 @@ func (a *App) ResourceProject() *viewmodel.Project {
 }
 
 // project resolves the explicit Files or Git selection, or the current
-// conversation's workspace for conversation panels and resource following mode.
-// A main terminal pane's panel shows its terminal's workspace.
+// conversation's (or active split tab owner's) workspace for right panels.
 func (a *App) project() *panel.Project {
+	owner := ""
+	if a.Page == ConversationPage && a.panels.splitMounted {
+		owner = a.activePanelTabOwner()
+	} else if t := a.panes.Active; a.Page == ConversationPage && a.HasWorkspacePane(t.Kind) {
+		owner = panePanelKey(t)
+	} else {
+		owner = a.Sidebar.Selected
+	}
+	return a.projectForOwner(owner)
+}
+
+func (a *App) projectForOwner(owner string) *panel.Project {
 	if target := a.ResourceTarget(); target.Project != "" {
 		project := a.ResourceProject()
 		if project == nil || project.Offline {
@@ -65,13 +76,25 @@ func (a *App) project() *panel.Project {
 		}
 		return nil
 	}
+	if owner != "" && a.panels.moduleProjects != nil {
+		if pr := a.panels.moduleProjects[owner]; pr != nil {
+			return pr
+		}
+	}
 	if !a.sampled() {
 		if a.Hooks.WorkspaceProject != nil {
 			return a.Hooks.WorkspaceProject()
 		}
 		return nil
 	}
-	pr := a.panelProject()
+	target, ok := a.targetForOwner(owner)
+	if !ok {
+		return nil
+	}
+	if pane := a.workspacePane(target.Kind); pane != nil && pane.Project != nil {
+		return pane.Project(a, target.ID)
+	}
+	pr := a.panelProjectFor(target)
 	if pr == nil {
 		return nil
 	}

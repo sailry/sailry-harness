@@ -44,8 +44,8 @@ func TestHeaderStrip(t *testing.T) {
 	if _, ok := tt.AccessByRole(ui.RoleButton, "Stabilize MCP warm-up tests · Completed"); ok {
 		t.Error("the popover stays open after a row opens its session")
 	}
-	t.Run("ends the main region before Find", testStripPlace)
-	t.Run("folds before it covers the title", testStripFolds)
+	t.Run("precedes preview and the panel toggle", testStripPlace)
+	t.Run("folds between navigation and preview", testStripFolds)
 	t.Run("asks for no frame at rest", testStripAtRest)
 }
 
@@ -78,97 +78,80 @@ func stripButtons(tt *ui.Tester) (sessions, more int, box ui.Rect) {
 	return sessions, more, box
 }
 
-// The strip is the main region's, directly left of Find and the overview,
-// with the panel closed and open; the far-right cluster is the fold toggle
-// alone. A page without those actions has the strip at the region's end.
+// The shared activity strip keeps its position independently of the
+// conversation's actions and panel width.
 func testStripPlace(t *testing.T) {
 	a, tt := newTester(t)
-	find, overview, details := i18n.In("en", "chat_search"), i18n.In("en", "chat_assets_title"), i18n.In("en", "details")
 	end := func(r ui.Rect) float32 { return r.X + r.W }
+	checkBand := func() {
+		t.Helper()
+		_, _, box := stripButtons(tt)
+		tag, present := tt.Find(i18n.In("en", "preview"))
+		if !present || tag.Y+tag.H > HeaderHeight || box.W == 0 || end(box) != tag.X-ButtonGap || end(tag) != 1280-HeaderInsets(ui.TitleBar{})-HeaderButton-ButtonGap {
+			t.Errorf("misplaced strip %v and preview %v", box, tag)
+		}
+		for _, key := range []string{"chat_search", "chat_assets_title"} {
+			if _, ok := headerButton(tt, i18n.In("en", key)); ok {
+				t.Errorf("%q appears in the window header", key)
+			}
+		}
+	}
 	for _, open := range []bool{false, true} {
 		a.PanelOpen = open
 		still(tt)
-		_, _, box := stripButtons(tt)
-		f, found := headerButton(tt, find)
-		o, shown := headerButton(tt, overview)
-		fold, ok := headerButton(tt, details)
-		if box.W == 0 || !found || !shown || !ok {
-			t.Fatalf("open %v: strip %v, Find %v, overview %v, fold toggle %v", open, box, found, shown, ok)
-		}
-		if end(box) != f.Bounds.X-ButtonGap || o.Bounds.X != end(f.Bounds)+ButtonGap {
-			t.Errorf("open %v: the band is not strip %v, Find %v, overview %v", open, box, f.Bounds, o.Bounds)
-		}
-		if open && end(o.Bounds) > 1280-PanelWidth {
-			t.Errorf("the overview %v is over the panel, which starts at %v", o.Bounds, 1280-PanelWidth)
-		}
-		// The strip's box is all of it: none is left beside the toggle,
-		// which stays where it was.
-		if fold.Bounds.X != 1280-HeaderInsets(ui.TitleBar{})-HeaderButton {
-			t.Errorf("open %v: the fold toggle is at %v", open, fold.Bounds)
-		}
+		checkBand()
 	}
-	// A conversation without a turn has no Find or overview: the strip ends
-	// the main region, before the page's tag and the fold toggle.
 	a.PanelOpen = false
 	a.Sidebar.NewChat()
 	still(tt)
-	if _, ok := headerButton(tt, find); ok {
-		t.Fatal("a conversation without a turn has Find")
+	checkBand()
+	for _, key := range []string{"chat_search", "chat_assets_title"} {
+		if buttons(tt, i18n.In("en", key)) != 0 {
+			t.Errorf("an empty conversation shows %q", key)
+		}
 	}
-	_, _, box := stripButtons(tt)
-	fold, _ := headerButton(tt, details)
-	tag, ok := tt.Find(i18n.In("en", "preview"))
-	if box.W == 0 || !ok || end(box) != tag.X-ButtonGap || end(tag) != fold.Bounds.X-ButtonGap {
-		t.Errorf("without actions the band is not strip %v, tag %v, fold toggle %v", box, tag, fold.Bounds)
+	if _, ok := headerButton(tt, i18n.In("en", "details")); !ok {
+		t.Fatal("an empty conversation lost its details toggle")
 	}
 }
 
-// Beside an open panel the main region is short. The title shortens first;
-// then the groups fold, down to a +N each, rather than reach over the title:
-// the strip still ends one gap before Find and starts after the title.
+// In a narrow window, the groups fold and leave the card title its own row.
 func testStripFolds(t *testing.T) {
 	a, tt := newTester(t)
 	a.Data.Find("sailry/release").Status = preview.Unread
 	still(tt)
 	wide, _, _ := stripButtons(tt)
-	a.PanelWidth = 560
 	a.PanelOpen = true
+	still(tt)
+	if count, _, _ := stripButtons(tt); count != wide {
+		t.Fatalf("opening the right card changed the strip from %d sessions to %d", wide, count)
+	}
+	tt.SetSize(630, 820)
 	still(tt)
 	sessions, more, box := stripButtons(tt)
 	if sessions >= wide || more == 0 {
-		t.Fatalf("beside the panel the strip shows %d sessions (%d before) and %d +N", sessions, wide, more)
+		t.Fatalf("in the narrow header the strip shows %d sessions (%d before) and %d +N", sessions, wide, more)
 	}
 	// Four finished unread fold into their +N alone.
 	if _, ok := headerButton(tt, i18n.In("en", "activity_completed")+" · +4"); !ok {
 		t.Fatalf("the finished sessions did not fold into +4: %d sessions, %d +N", sessions, more)
 	}
-	find, ok := headerButton(tt, i18n.In("en", "chat_search"))
-	if !ok || box.X+box.W != find.Bounds.X-ButtonGap {
-		t.Errorf("the folded strip %v does not end one gap before Find %v", box, find.Bounds)
+	tag, ok := tt.Find(i18n.In("en", "preview"))
+	if !ok || box.X+box.W != tag.X-ButtonGap || tag.X+tag.W != 630-HeaderInsets(ui.TitleBar{})-HeaderButton-ButtonGap {
+		t.Errorf("the folded strip %v does not end one gap before preview %v", box, tag)
 	}
 	toggle, ok := headerButton(tt, i18n.In("en", "sidebar_toggle"))
-	if !ok {
-		t.Fatal("no sidebar toggle")
+	if !ok || toggle.Bounds.X+toggle.Bounds.W+ButtonGap > box.X {
+		t.Errorf("the strip %v overlaps navigation %v", box, toggle.Bounds)
 	}
-	// The title is the conversation's, in the band between the toggle and
-	// the strip (a transcript row scrolled under the band is not it).
 	shown := a.Data.Find(a.Sidebar.Selected)
 	if shown == nil || shown.Title == "" {
 		t.Fatalf("no titled conversation is shown: %q", a.Sidebar.Selected)
 	}
-	titled := false
-	for _, info := range tt.AccessAll() {
-		b := info.Bounds
-		if info.Name != shown.Title || b.W == 0 || b.Y < 0 || b.Y+b.H > HeaderHeight || b.X < toggle.Bounds.X+toggle.Bounds.W || b.X >= box.X {
-			continue
-		}
-		titled = true
-		if b.X+b.W > box.X {
-			t.Errorf("%q at %v reaches over the strip, which starts at %v", info.Name, b, box.X)
-		}
-	}
-	if !titled {
-		t.Error("the title left the band")
+	title, titled := mainHeaderTitle(tt, shown.Title, toggle.Bounds.X)
+	find, found := mainHeaderButton(tt, i18n.In("en", "chat_search"))
+	if !titled || !found || title.X+title.W > find.Bounds.X {
+		t.Errorf("the title %v should stay in the main card before Find %v", title, find.Bounds)
 	}
 	// A +N still opens its group.
 	clickButton(t, tt, i18n.In("en", "activity_completed")+" · +4")
@@ -204,7 +187,9 @@ func testStripAtRest(t *testing.T) {
 		f := a.frame(c, root)
 		root.Children(func() {
 			a.header(c, f)
+			ui.Box(c).Height(1)
 			if a.panes.Displayed() == nil {
+				a.mainHeader(c)
 				return
 			}
 			for _, pane := range a.panes.Members(a.panes.Active) {
@@ -225,7 +210,7 @@ func testStripAtRest(t *testing.T) {
 		}
 	}
 	check("alone")
-	if _, ok := headerButton(tt, i18n.In("en", "chat_search")); !ok {
+	if _, ok := mainHeaderButton(tt, i18n.In("en", "chat_search")); !ok {
 		t.Fatal("the header alone has no Find")
 	}
 	if !a.panes.Drop(session(preview.Big), session(themeChat), panes.Right) {

@@ -6,10 +6,12 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -21,7 +23,6 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/composer"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/preferences"
-	"github.com/sailry/sailry-harness/internal/desktop/settings"
 	"github.com/sailry/sailry-harness/internal/desktop/shell"
 	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
 	"github.com/sailry/sailry-harness/internal/protocol"
@@ -225,6 +226,7 @@ func walkDictation(t *testing.T) {
 		for _, post := range queue {
 			post(view)
 		}
+		r.dictationFrame(view)
 		ui.ToastViewportBase(view, func(_ ui.Element, shown []ui.Toast) {
 			toasts = toasts[:0]
 			for _, toast := range shown {
@@ -323,6 +325,24 @@ func walkDictation(t *testing.T) {
 		t.Fatalf("stopped %d, closed %d, recognizer closed %d, toasts %v", fake.stopped, fake.closed, fake.released, toasts)
 	}
 
+	// A slow preview must not block the recorder or survive a switch away.
+	reset()
+	wait := make(chan struct{})
+	fake.decode = func([]float32) (string, error) { <-wait; return "late", nil }
+	record()
+	fake.feed(32_000)
+	await("preview in flight", func() bool { return fake.count(func() int { return len(fake.decodes) }) == 1 })
+	fake.feed(96_000)
+	await("microphone drained while decoding", func() bool { return fake.count(func() int { return fake.pending }) == 0 })
+	r.App.Navigate(shell.SettingsPage)
+	await("microphone closed on navigation", func() bool { return fake.count(func() int { return fake.closed }) == 1 })
+	close(wait)
+	await("released after navigation", idle)
+	if comp.Draft != "" {
+		t.Fatalf("a late preview wrote %q after leaving the composer", comp.Draft)
+	}
+	r.App.Navigate(shell.ConversationPage)
+
 	// Cancel while preparing. The worker still holds the model until it
 	// returns, and another dictation is refused meanwhile.
 	reset()
@@ -331,6 +351,8 @@ func walkDictation(t *testing.T) {
 	start()
 	// The worker is asking for the permission before the cancellation: one
 	// cancelled before it ran would return at once and release the model.
+	synctest.Wait()
+	tester.Frame()
 	synctest.Wait()
 	dictate(composer.CancelDictation)
 	if d.Phase != composer.Idle || state.active == nil {
@@ -383,6 +405,37 @@ func walkDictation(t *testing.T) {
 		t.Fatalf("a cancelled transcript was inserted: %q", comp.Draft)
 	}
 
+	// Pauses seal spoken phrases, including intentional repetitions. A
+	// final decode with no new samples must not rewrite a moved caret.
+	reset()
+	comp.Draft = "好🙂!"
+	comp.ReplaceDictation(2, 2, "")
+	fake.decode = func(audio []float32) (string, error) {
+		if len(audio) > 2*speech.SampleRate {
+			return "overwrote both", nil
+		}
+		return "你好。", nil
+	}
+	record()
+	fake.feed(32_000)
+	await("first phrase", func() bool { return comp.Draft == "好🙂你好。!" })
+	fake.mu.Lock()
+	fake.amplitude = 0
+	fake.mu.Unlock()
+	fake.feed(32_000)
+	await("pause", func() bool { return fake.count(func() int { return len(fake.decodes) }) == 2 })
+	fake.mu.Lock()
+	fake.amplitude = 0.1
+	fake.mu.Unlock()
+	fake.feed(32_000)
+	await("second phrase", func() bool { return comp.Draft == "好🙂你好。你好。!" })
+	comp.ReplaceDictation(1, 1, "")
+	dictate(composer.FinishDictation)
+	await("two phrases complete", idle)
+	if comp.DictationCaret() != 1 || len(fake.decodes) != 3 || comp.Draft != "好🙂你好。你好。!" {
+		t.Fatalf("draft %q, caret %d, decodes %d", comp.Draft, comp.DictationCaret(), len(fake.decodes))
+	}
+
 	// A draft edited under the partial transcript stops the dictation.
 	reset()
 	fake.decode = func([]float32) (string, error) { return "partial", nil }
@@ -396,23 +449,20 @@ func walkDictation(t *testing.T) {
 		t.Fatalf("edited draft = %q, %v", comp.Draft, toasts)
 	}
 
-	// Each failure is its own message and leaves the draft alone; setup
-	// failures (unavailable runtime, denied permission, invalid model) also
-	// navigate to Settings › Dictation.
+	// Setup and recording failures keep the user in the conversation.
 	for _, failure := range []struct {
-		key          string
-		arrange      func()
-		feed         int
-		openSettings bool
+		key     string
+		arrange func()
+		feed    int
 	}{
-		{"dictation_permission", func() { fake.granted = false }, 0, true},
-		{"dictation_unavailable", func() { fake.loading = speech.ErrUnavailable }, 0, true},
-		{"dictation_model_invalid", func() { fake.loading = speech.ErrInvalidModel }, 0, true},
-		{"dictation_microphone", func() { fake.opening = errors.New("no device") }, 0, false},
-		{"dictation_no_audio", nil, 0, false},
-		{"dictation_silent", func() { fake.amplitude = 0 }, 6_400, false},
-		{"dictation_empty", nil, 6_400, false},
-		{"dictation_failed", func() { fake.decode = func([]float32) (string, error) { return "", speech.ErrRecognition } }, 6_400, false},
+		{"dictation_permission", func() { fake.granted = false }, 0},
+		{"dictation_unavailable", func() { fake.loading = speech.ErrUnavailable }, 0},
+		{"dictation_model_invalid", func() { fake.loading = speech.ErrInvalidModel }, 0},
+		{"dictation_microphone", func() { fake.opening = errors.New("no device") }, 0},
+		{"dictation_no_audio", nil, 0},
+		{"dictation_silent", func() { fake.amplitude = 0 }, 6_400},
+		{"dictation_empty", nil, 6_400},
+		{"dictation_failed", func() { fake.decode = func([]float32) (string, error) { return "", speech.ErrRecognition } }, 6_400},
 	} {
 		reset()
 		r.App.Navigate(shell.ConversationPage)
@@ -438,8 +488,8 @@ func walkDictation(t *testing.T) {
 		if comp.Draft != "kept" || !told(failure.key) {
 			t.Fatalf("%s: draft %q, toasts %v", failure.key, comp.Draft, toasts)
 		}
-		if failure.openSettings && (r.App.Page != shell.SettingsPage || r.App.Settings.Section != settings.Dictation) {
-			t.Fatalf("%s: expected Settings › Dictation, got page=%v section=%v", failure.key, r.App.Page, r.App.Settings.Section)
+		if r.App.Page != shell.ConversationPage {
+			t.Fatalf("%s navigated away from chat", failure.key)
 		}
 	}
 	reset()
@@ -483,23 +533,70 @@ func walkDictation(t *testing.T) {
 		t.Fatal("a model that is not installed was selected")
 	}
 
-	// A missing model opens Settings › Dictation and downloads nothing.
-	before := slices.Clone(toasts)
+	// The same manager handles automatic setup, joining and cancellation.
+	reset()
+	var gets atomic.Int32
+	release := make(chan struct{})
+	manager, err := models.Open(ctx, models.Options{Directory: directory, Transport: roundTrip(func(req *http.Request) (*http.Response, error) {
+		if req.Method == http.MethodHead {
+			return &http.Response{StatusCode: 200, Body: http.NoBody}, nil
+		}
+		gets.Add(1)
+		if !strings.Contains(req.URL.Path, "org/voice/") {
+			return nil, errors.New("fixture offline")
+		}
+		select {
+		case <-req.Context().Done():
+			return nil, req.Context().Err()
+		case <-release:
+		}
+		content := "fixture model.onnx"
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(content)), ContentLength: int64(len(content))}, nil
+	})})
+	if err != nil {
+		t.Fatal(err)
+	}
+	state.manager = manager
+	comp.Draft = "kept"
 	r.Preferences.Data.Dictation.Model = nil
 	start()
-	await("idle", idle)
-	if r.App.Page != shell.SettingsPage || r.App.Settings.Section != settings.Dictation || !slices.Equal(toasts, before) {
-		t.Fatalf("missing model: page %v, toasts %v", r.App.Page, toasts)
+	await("automatic download failure", idle)
+	if gets.Load() != 2 || r.App.Page != shell.ConversationPage || comp.Draft != "kept" || !told("dictation_download") {
+		t.Fatalf("automatic fallback: requests=%d page=%v draft=%q toasts=%v", gets.Load(), r.App.Page, comp.Draft, toasts)
 	}
-	if _, err := os.Stat(filepath.Join(directory, "models", "sensevoice-int8")); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("a dictation created the recommended model's directory: %v", err)
+	// Repair the selected model, keep the download alive across a cancelled
+	// wait, and join it from the original draft without a second transfer.
+	if err := os.Remove(filepath.Join(directory, "models", "speech", id.String(), "model.onnx")); err != nil {
+		t.Fatal(err)
 	}
+	r.Preferences.Data.Dictation.Model = &id
+	start()
+	await("download progress", func() bool { return gets.Load() == 3 && strings.Contains(d.Preparation, "%") })
+	if d.Phase != composer.PreparingSpeech || r.App.Page != shell.ConversationPage {
+		t.Fatal("download left composer")
+	}
+	dictate(composer.CancelDictation)
+	await("cancelled wait", idle)
+	start()
+	await("shared download", func() bool { return d.Preparation != "" })
+	r.App.Navigate(shell.SettingsPage)
+	await("left draft", idle)
+	r.App.Navigate(shell.ConversationPage)
+	start()
+	close(release)
+	await("automatic recording", func() bool { return d.Phase == composer.Recording })
+	if gets.Load() != 3 || d.Preparation != "" || comp.Draft != "kept" || r.App.Page != shell.ConversationPage {
+		t.Fatalf("automatic recording: %d %+v draft=%q", gets.Load(), d, comp.Draft)
+	}
+	dictate(composer.CancelDictation)
+	await("stopped recording", idle)
+	manager.Wait()
 	unknown := protocol.NewModelID()
 	r.Preferences.Data.Dictation.Model = &unknown
-	r.App.Navigate(shell.ConversationPage)
-	dictate(composer.StartDictation)
-	if d.Phase != composer.Idle || state.active != nil || r.App.Page != shell.SettingsPage {
-		t.Fatal("an unregistered model started a dictation")
+	start()
+	await("unknown model", idle)
+	if r.App.Page != shell.ConversationPage || gets.Load() != 3 || !told("dictation_model_missing") {
+		t.Fatal("an unregistered model switched model or navigated away")
 	}
 
 	// The microphone picker: the system default, the devices, and a

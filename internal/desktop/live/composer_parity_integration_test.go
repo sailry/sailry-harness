@@ -19,18 +19,20 @@ import (
 func auditSessionOverview(t *testing.T, runtime *Runtime, tester *ui.Tester, session protocol.SessionID, wait func(string, func() bool)) {
 	t.Helper()
 	text := func(key string) string { return i18n.In("en", key) }
-	var button ui.AccessInfo
-	wait("the overview button", func() bool {
-		for _, e := range tester.AccessAll() {
-			// The header's, not the rail's page of the same name.
-			if e.Role == ui.RoleButton && e.Name == text("chat_assets_title") && e.Bounds.Y < shell.HeaderHeight && !e.Disabled {
-				button = e
-				return true
+	toggleOverview := func() {
+		var button ui.AccessInfo
+		wait("the overview button", func() bool {
+			for _, e := range tester.AccessAll() {
+				if b := e.Bounds; e.Role == ui.RoleButton && e.Name == text("chat_assets_title") && b.X > shell.RailWidth && b.Y >= shell.HeaderHeight+1 && b.Y+b.H <= shell.HeaderHeight+1+52 && !e.Disabled {
+					button = e
+					return true
+				}
 			}
-		}
-		return false
-	})
-	tester.ClickAt(button.Bounds.X+button.Bounds.W/2, button.Bounds.Y+button.Bounds.H/2)
+			return false
+		})
+		tester.ClickAt(button.Bounds.X+button.Bounds.W/2, button.Bounds.Y+button.Bounds.H/2)
+	}
+	toggleOverview()
 	wait("the Node's conversation inventory", func() bool {
 		read := runtime.overviews[session]
 		if read != nil && read.failed {
@@ -38,19 +40,21 @@ func auditSessionOverview(t *testing.T, runtime *Runtime, tester *ui.Tester, ses
 		}
 		return read != nil && read.open && read.loaded && !read.loading
 	})
-	// It has no section, only what will show there.
-	if !tester.HasText(text("chat_assets_waiting")) {
-		t.Fatalf("the overview of an untouched session does not say what will show: %q", tester.Texts())
-	}
-	for _, key := range []string{"chat_assets_progress", "chat_assets_changes", "chat_assets_output", "chat_assets_sources"} {
-		if tester.HasText(text(key)) {
-			t.Fatalf("the overview of an untouched session shows %s: %q", key, tester.Texts())
+	// The docked inventory keeps empty sections visible. The small
+	// popover uses one summary line instead.
+	if _, docked := tester.AccessByRole(ui.RoleComplementary, text("chat_assets_title")); docked {
+		for _, key := range []string{"chat_assets_no_progress", "chat_assets_no_activity", "git_no_changes", "chat_assets_no_output", "chat_assets_no_sources"} {
+			if !tester.HasText(text(key)) {
+				t.Fatalf("missing empty section %s: %q", key, tester.Texts())
+			}
 		}
+	} else if !tester.HasText(text("chat_assets_waiting")) {
+		t.Fatalf("missing empty popover summary: %q", tester.Texts())
 	}
 	if tester.HasText(text("chat_assets_failed")) || tester.HasText(text("chat_assets_more")) {
 		t.Fatalf("the overview of an untouched session: %q", tester.Texts())
 	}
-	tester.Key(0, ui.KeyEscape)
+	toggleOverview()
 	wait("the overview closes", func() bool { return !runtime.overviews[session].open })
 	tester.Key(ui.Cmd, ui.KeyL)
 	wait("⌘L focuses the composer", func() bool { return tester.Focused(text("composer")) })

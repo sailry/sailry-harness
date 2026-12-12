@@ -104,7 +104,7 @@ func SaveBackupSettings(ctx context.Context, db *sql.Conn, input protocol.Backup
 		return protocol.BackupSettings{}, nil, err
 	}
 	if input.Passphrase.Kind == "replace" {
-		if value, ok := dispatchValue[protocol.Secret](input.Passphrase.Data); ok {
+		if value, ok := protocol.DataAs[protocol.Secret](input.Passphrase.Data); ok {
 			if err := backup.ValidatePassphrase(value.Expose()); err != nil {
 				return protocol.BackupSettings{}, nil, err
 			}
@@ -128,7 +128,7 @@ func SaveBackupSettings(ctx context.Context, db *sql.Conn, input protocol.Backup
 	} {
 		switch change.update.Kind {
 		case "replace":
-			value, ok := dispatchValue[protocol.Secret](change.update.Data)
+			value, ok := protocol.DataAs[protocol.Secret](change.update.Data)
 			if !ok {
 				return protocol.BackupSettings{}, nil, invalid("secret replacement requires a value")
 			}

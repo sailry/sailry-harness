@@ -7,7 +7,6 @@ import (
 
 	"github.com/sailry/sailry-harness/internal/desktop/composer"
 	cv "github.com/sailry/sailry-harness/internal/desktop/conversation"
-	"github.com/sailry/sailry-harness/internal/desktop/kit"
 )
 
 // The demo's harbor-api project, a booking service in Go: a run in progress
@@ -109,8 +108,6 @@ func (b *demo) rateLimit() *Conversation {
 		{ID: "cmd-k6", Command: "k6 run load/bookings.js --vus 50", Started: start.Add(-80 * time.Second), Status: composer.CommandStopping,
 			Output: "running (1m20.0s), 50/50 VUs, 18240 complete iterations"},
 	}
-	c.Badges = []composer.StatusBadge{b.goalBadge("goal.running", kit.Info, composer.Text{Label: "8m"},
-		"goal.text", "0 / 25", "8m", "48.2k", "pause", "end")}
 	return c
 }
 

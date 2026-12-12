@@ -191,7 +191,7 @@ func (model *pluginModel) stream(ctx context.Context, input protocol.PluginModel
 		count, readErr := response.Body.Read(chunk)
 		done := errors.Is(readErr, io.EOF)
 		if readErr != nil && !done {
-			return &Failure{Kind: Network, Message: "model connection failed"}
+			return pluginReadFailure(readErr)
 		}
 		events, err := decoder.push(chunk[:count], done)
 		if err != nil {
@@ -296,11 +296,18 @@ func (*pluginModel) StreamObject(context.Context, fantasy.ObjectCall) (fantasy.O
 	return nil, &Failure{Kind: Unsupported, Message: "structured generation is not configured"}
 }
 
+func pluginReadFailure(err error) error {
+	if stall, ok := errors.AsType[stallError](err); ok {
+		return stall
+	}
+	return &Failure{Kind: Network, Message: "model connection failed"}
+}
+
 func (model *pluginModel) classify(ctx context.Context, response *http.Response, headers map[string][]string, worker *plugins.Translation) (result error) {
 	defer func() { result = withResponseHints(result, response.StatusCode, response.Header) }()
 	body, err := io.ReadAll(io.LimitReader(response.Body, pluginResponseBytes+1))
 	if err != nil {
-		return &Failure{Kind: Network, Message: "model connection failed"}
+		return pluginReadFailure(err)
 	}
 	if len(body) > pluginResponseBytes {
 		return pluginResourceFailure()

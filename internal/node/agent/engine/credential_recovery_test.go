@@ -78,3 +78,51 @@ func TestLoginRecoveryContinuesUnsentStepWithoutRepeatingCompletedTool(t *testin
 		t.Fatalf("the next model transport did not capture the accepted replacement: %v", effective)
 	}
 }
+
+func TestTransportRetryRenewsAccountWithoutRepeatingCompletedTool(t *testing.T) {
+	t.Parallel()
+	old := &scriptedModel{scripts: []script{
+		response(call("effect", "probe", "{}"), finish()),
+		response(fantasy.StreamPart{Type: fantasy.StreamPartTypeError, Error: &model.Failure{Kind: model.Network, Message: "connection interrupted"}}),
+	}}
+	fresh := &scriptedModel{scripts: []script{response(text("Recovered"), finish())}}
+	var effects atomic.Int32
+	tool := objectTool("probe", true, true, func(context.Context, canonical.ToolRequest) ToolResult {
+		effects.Add(1)
+		return ToolResult{Value: map[string]bool{"saved": true}}
+	})
+	f := newFixture(t, old, tool)
+	ref := protocol.CredentialRef{Node: f.node, ID: protocol.NewCredentialID()}
+	var renewed atomic.Bool
+	account := func(access string) protocol.Secret {
+		return protocol.NewSecret(`{"kind":"copilot","access":"` + access + `","endpoint":"https://api.githubcopilot.com","renewal_pending":false}`)
+	}
+	f.r.authorizeProvider = func(_ context.Context, inv *store.AgentInvocation) error {
+		secret := account("original")
+		if renewed.Load() {
+			secret = account("renewed")
+		}
+		inv.Provider.Authentication, inv.Provider.Endpoint = protocol.AuthenticationCopilot, "https://api.githubcopilot.com"
+		inv.Secret, inv.EffectiveCredential = &secret, &ref
+		return nil
+	}
+	f.r.model = func(_ context.Context, binding model.Binding) (fantasy.LanguageModel, error) {
+		if binding.Secret != nil && *binding.Secret == account("renewed") {
+			return fresh, nil
+		}
+		return old, nil
+	}
+	f.start()
+	turn := f.submit("Perform the operation once")
+	select {
+	case wait := <-f.r.clock.(*manualClock).waits:
+		renewed.Store(true)
+		close(wait.advance)
+	case <-f.ctx.Done():
+		t.Fatal(f.ctx.Err())
+	}
+	f.waitRun(turn, protocol.ConversationStatusCompleted)
+	if effects.Load() != 1 || old.count() != 2 || fresh.count() != 1 {
+		t.Fatalf("effects=%d original=%d renewed=%d", effects.Load(), old.count(), fresh.count())
+	}
+}

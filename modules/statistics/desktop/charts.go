@@ -150,6 +150,7 @@ func mergeDays(lists [][]protocol.UsagePoint) []protocol.UsagePoint {
 			inc := incompleteResponses(cur.Metrics) + incompleteResponses(pt.Metrics)
 			known := addUsagePtr(cur.Metrics.Tokens, pt.Metrics.Tokens)
 			cur.Metrics.Responses += pt.Metrics.Responses
+			cur.Metrics.CacheReadResponses += pt.Metrics.CacheReadResponses
 			cur.Metrics.Tokens = known
 			cur.Metrics.IncompleteTokenResponses = inc
 			for name, usage := range pt.Models {
@@ -289,11 +290,12 @@ func buildHeatmap(points []protocol.UsagePoint, t translateFunc, width float32, 
 }
 
 type trendBucket struct {
-	start      time.Time
-	first      time.Time
-	last       time.Time
-	incomplete bool
-	values     [3]uint64
+	missingCache bool
+	start        time.Time
+	first        time.Time
+	last         time.Time
+	incomplete   bool
+	values       [3]uint64
 }
 
 func buildBuckets(points []protocol.UsagePoint, unit string, offsetMinutes int32) []trendBucket {
@@ -329,6 +331,9 @@ func buildBuckets(points []protocol.UsagePoint, unit string, offsetMinutes int32
 			continue
 		}
 		if p, ok := tokenParts(pt.Metrics.Tokens); ok {
+			if !cacheComplete(pt.Metrics) {
+				bucket.missingCache = true
+			}
 			bucket.values[0] += p[0]
 			bucket.values[1] += p[1]
 			bucket.values[2] += p[2]
@@ -474,6 +479,11 @@ func buildTrend(days, recent []protocol.UsagePoint, unit string, offsetMinutes i
 				bar.values[s] = float64(b.values[s])
 				bar.rowValues[s] = formatCompact(b.values[s])
 			}
+			if b.missingCache {
+				bar.values[0], bar.values[1] = 0, float64(b.values[0]+b.values[1])
+				bar.rowLabels[1] = t("usage_column_input")
+				bar.rowValues[0], bar.rowValues[1] = unknown, formatCompact(b.values[0]+b.values[1])
+			}
 			bar.footerVal = formatCompact(sum)
 		}
 		bars[i] = bar
@@ -593,7 +603,7 @@ func renderHeatmap(c *ui.Context, grid heatmapGrid) ui.Element {
 					continue
 				}
 				lastColumn = cell.column
-				lbl := ui.Text(c.Key(i), cell.label).FontSize(10).SingleLine().TextColor(p.MutedForeground).Absolute().Top(4)
+				lbl := ui.Text(c.Key(i), cell.label).FontSize(kit.RowFont).SingleLine().TextColor(p.MutedForeground).Absolute().Top(4)
 				if cell.column == grid.columns-1 {
 					lbl.Right(0)
 				} else {

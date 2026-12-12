@@ -26,7 +26,7 @@ func drawMermaidChart(c *ui.Context, box ui.Element, src, title string) bool {
 	width := box.LayoutBounds().W
 	box.Gap(6).Children(func() {
 		if title != "" {
-			ui.Text(c.Key("caption"), title).FontSize(textSize(c) - 2).TextColor(theme.Of(c).MutedForeground)
+			ui.Text(c.Key("caption"), title).FontSize(textSize(c)).TextColor(theme.Of(c).MutedForeground)
 		}
 		d.build(c, name, width)
 	})

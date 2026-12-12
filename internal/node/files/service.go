@@ -125,14 +125,4 @@ func Inspect(ctx context.Context, root string, command protocol.Command, access 
 	return protocol.Output{Kind: kind, Data: value}, err
 }
 
-func changePayload[T any](data any) (T, bool) {
-	if value, ok := data.(T); ok {
-		return value, true
-	}
-	if value, ok := data.(*T); ok && value != nil {
-		return *value, true
-	}
-	var zero T
-	return zero, false
-}
 func nonnull(text string) bool { return !strings.ContainsRune(text, 0) }

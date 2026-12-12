@@ -59,15 +59,24 @@ func ReadSessionLeftovers(ctx context.Context, db *sql.Conn, sessions []protocol
 	return values, nil
 }
 
+const unusedManagedWorktree = `w.main=0 AND w.project IS NOT NULL
+AND w.id NOT IN (SELECT worktree FROM removed_worktrees)
+AND NOT EXISTS(SELECT 1 FROM sessions o WHERE o.state!='removed' AND (o.worktree=w.id
+OR EXISTS(SELECT 1 FROM session_revisions r WHERE r.session=o.id AND r.worktree=w.id)))`
+
+// ManagedWorktreeUnused rechecks a cleanup candidate under the writer. A
+// session can bind the checkout while the sweep is waiting for its path lock.
+func ManagedWorktreeUnused(ctx context.Context, db *sql.Conn, tree protocol.Worktree) (bool, error) {
+	var unused bool
+	err := db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM worktrees w WHERE w.id=?1 AND w.path=?2 AND `+unusedManagedWorktree+")", tree.ID.String(), tree.Path).Scan(&unused)
+	return unused, err
+}
+
 // ReadUnusedManagedWorktrees returns non-main project worktrees whose removal
 // has not been recorded and that no non-removed session (or any of its
 // revisions) references.
 func ReadUnusedManagedWorktrees(ctx context.Context, db *sql.Conn) ([]protocol.Worktree, error) {
-	rows, err := db.QueryContext(ctx, `SELECT w.id,w.project,w.path FROM worktrees w
- WHERE w.main=0 AND w.project IS NOT NULL
- AND w.id NOT IN (SELECT worktree FROM removed_worktrees)
- AND NOT EXISTS(SELECT 1 FROM sessions o WHERE o.state!='removed' AND (o.worktree=w.id
- OR EXISTS(SELECT 1 FROM session_revisions r WHERE r.session=o.id AND r.worktree=w.id)))`)
+	rows, err := db.QueryContext(ctx, `SELECT w.id,w.project,w.path FROM worktrees w WHERE `+unusedManagedWorktree)
 	if err != nil {
 		return nil, err
 	}

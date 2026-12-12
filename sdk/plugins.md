@@ -505,6 +505,13 @@ The embedded catalog's withdrawals also apply to bundled installation and
 offline recommendations. Default initialization skips withdrawn bundled versions
 without removing an existing installation.
 
+Application retirement is separate from a catalog withdrawal. On the
+installation's owning Node, startup retires bundled and verified official
+copies of `goals` and `activity-board`. This stops automatic continuations and
+removes their active tools and UI. Captured packages, configuration and
+history remain available to previous turns. Manually imported packages with
+the same name keep their owner's selection.
+
 Installed `Info.origin` identifies the exact acquired content. `Info.update_source`
 separately retains the official catalog identity or the original Git branch/ref;
 an installation commit never becomes the ongoing update channel. `Summary.pinned`

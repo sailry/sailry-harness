@@ -969,6 +969,11 @@ welcome_plan_detail: "目標とステップを明確にする"
 welcome_plan_prompt: "次の開発作業の 段階的な計画を作る手伝いを"
 composer_connection_preview: "UI プレビューを切断"
 composer_attachment: "添付ファイルを追加"
+composer_long_task: "長時間タスク"
+composer_long_task_active: "完了すると自動で終了します。途中で終了するには停止を押してください。"
+composer_long_task_driver: "オフにするまで %{driver} で実行"
+composer_long_task_on: "オフにするまで有効"
+composer_long_task_unavailable: "待機中の会話、実行モード、ツール対応モデルが必要です"
 composer_attach_example: "プレビュー添付ファイルを追加"
 composer_example_file: "README.md · 添付ファイルのプレビュー"
 composer_select_model: "モデルを選択"
@@ -2139,6 +2144,9 @@ updates_installing: "インストール中"
 updates_restart_needed: "再起動を必要とします"
 updates_current: "%{app}は最新です"
 updates_completed: "%{app} が更新されました"
+updates_check_failed: "更新を確認できませんでした"
+updates_access_denied: "更新サーバーへのアクセスが拒否されました"
+updates_rate_limited: "更新リクエストが多すぎます。しばらくしてから再試行してください"
 updates_source_unready: "更新ソースが設定されていません"
 updates_network_failed: "更新をダウンロードできませんでした。やり直します"
 updates_manifest_invalid: "メタデータの更新が不正です"
@@ -2173,6 +2181,11 @@ updates_later: "後で"
 updates_view: "表示"
 updates_recovery_failed: "草案の回復を完了できませんでした"
 updates_profile_inside: "データプロファイルは %{app} の中にあります。更新する前に移動してください"
+sidebar_workspace: ワークスペース
+sidebar_local_host: ローカルホスト
+chat_assets_current: 現在のセッション
+chat_assets_usage: コンテキスト使用量
+chat_assets_project: プロジェクトのセッション
 chat_assets_title: "アクティビティ"
 chat_assets_activity: "Bot"
 chat_assets_progress: "進捗"
@@ -2436,7 +2449,7 @@ activity_board_empty: "アクティビティなし"
 activity_all_projects: "全プロジェクト"
 activity_no_project: "チャット"
 sessions_unassigned: "チャット"
-composer_no_project: "チャット"
+composer_no_project: プロジェクトなし
 composer_workspace_no_project: "プロジェクトなし"
 activity_waiting: "注意が必要です"
 activity_completed: "完了"
@@ -2568,6 +2581,7 @@ composer_execution_host: 実行ホスト
 session_order_recent: 最近の更新
 session_order_name: 名前
 sidebar_sort: 並べ替え
+sidebar_toggle_two_line: 2行表示を切り替え
 provider_login_callback_placeholder: サインインから自動で戻らない場合は、コードまたはコールバック URL を貼り付けてください
 knowledge_collections: コレクション
 mcp_show_secret: 認証情報を表示

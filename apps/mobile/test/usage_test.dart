@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sailry_mobile/features/settings/usage_data.dart';
 import 'package:sailry_mobile/features/settings/usage_page.dart';
+import 'package:sailry_mobile/features/settings/usage_sections.dart';
 import 'package:sailry_mobile/features/settings/usage_watch.dart';
 import 'package:sailry_mobile/l10n/strings.dart';
 import 'package:sailry_mobile/runtime/query_cache.dart';
@@ -20,7 +21,11 @@ Map<String, dynamic> point(
   Map<String, dynamic>? tokens,
 }) => {
   'start_ms': start.millisecondsSinceEpoch,
-  'metrics': {'responses': responses, 'tokens': tokens},
+  'metrics': {
+    'responses': responses,
+    'cache_read_responses': responses,
+    'tokens': tokens,
+  },
   'models': <String, dynamic>{},
 };
 
@@ -44,7 +49,12 @@ Map<String, dynamic> modelGroup(
     'data': {'provider': provider, 'model': model},
   },
   'name': name,
-  'metrics': {'responses': responses, 'tokens': tokens, 'cost': cost},
+  'metrics': {
+    'responses': responses,
+    'cache_read_responses': responses,
+    'tokens': tokens,
+    'cost': cost,
+  },
 };
 
 void main() {
@@ -129,13 +139,45 @@ void main() {
   });
 
   group('overview', () {
+    testWidgets('only complete zero hits show an empty progress bar', (
+      tester,
+    ) async {
+      for (final complete in [false, true]) {
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: SailryTheme.of(Brightness.light),
+            locale: const Locale('en'),
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: Scaffold(
+              body: UsageSummary(
+                stale: false,
+                overview: UsageOverview({
+                  'responses': 2,
+                  'cache_read_responses': complete ? 2 : 1,
+                  'tokens': usage(200, 0, 5),
+                }),
+              ),
+            ),
+          ),
+        );
+        expect(find.text(complete ? 'Uncached' : 'Input'), findsOneWidget);
+        expect(find.text('0%'), complete ? findsOneWidget : findsNothing);
+        expect(
+          find.byType(LinearProgressIndicator),
+          complete ? findsOneWidget : findsNothing,
+        );
+      }
+    });
+
     test("preserves partial and unknown overview values", () {
       for (final (caseName, run) in <(String, void Function(String))>[
         (
-          "caps cache at input and marks partial cost",
+          "omits impossible cache values and marks partial cost",
           (caseName) {
             final overview = UsageOverview({
               'responses': 4,
+              'cache_read_responses': 4,
               'tokens': {
                 'input': 100,
                 'cached_input': 140,
@@ -154,10 +196,10 @@ void main() {
                 'responses': 2,
               },
             });
-            expect(overview.tokens!.parts, [100, 0, 20], reason: caseName);
+            expect(overview.tokens!.parts, [0, 100, 20], reason: caseName);
             expect(overview.total, 120, reason: caseName);
             expect(overview.reasoning, 5, reason: caseName);
-            expect(overview.hit, 100, reason: caseName);
+            expect(overview.hit, isNull, reason: caseName);
             expect(overview.cost, '1.50', reason: caseName);
             expect(overview.partial, isTrue, reason: caseName);
             expect(overview.speed, '8.0', reason: caseName);
@@ -177,6 +219,30 @@ void main() {
       ]) {
         run(caseName);
       }
+    });
+
+    test('cache rates require complete counters and positive input', () {
+      final base = {
+        'responses': 2,
+        'cache_read_responses': 2,
+        'tokens': usage(200, 80, 5),
+      };
+      expect(UsageOverview(base).hit, 40);
+      expect(UsageOverview({...base, 'tokens': usage(200, 0, 5)}).hit, 0);
+      for (final change in [
+        {'cache_read_responses': null},
+        {'cache_read_responses': 1},
+        {'cache_read_responses': 3},
+        {'incomplete_token_responses': 1},
+        {'tokens': usage(200, -1, 5)},
+        {'tokens': usage(200, 0, 5)..remove('cached_input')},
+      ]) {
+        final overview = UsageOverview({...base, ...change});
+        expect(overview.hit, isNull, reason: change.toString());
+        expect(overview.shares.first, isNull);
+        expect(overview.tokens!.parts, [0, 200, 5]);
+      }
+      expect(UsageOverview({...base, 'tokens': usage(0, 0, 5)}).hit, isNull);
     });
 
     test('leaves speed unknown without a complete throughput sample', () {
@@ -211,6 +277,20 @@ void main() {
   });
 
   group('buckets', () {
+    test('unknown cache coverage applies to the entire bucket', () {
+      final monday = DateTime.utc(2026, 9, 21);
+      final one = point(monday, responses: 1, tokens: usage(20, 15, 2));
+      final two = point(
+        monday.add(const Duration(days: 1)),
+        responses: 1,
+        tokens: usage(30, 20, 3),
+      );
+      (two['metrics'] as Map).remove('cache_read_responses');
+      final bucket = usageBuckets([one, two], UsageUnit.week, 0).single;
+      expect(bucket.tokens!.cache, isNull);
+      expect(bucket.tokens!.parts, [0, 50, 5]);
+    });
+
     test("groups timed buckets and preserves unknown values", () {
       for (final (caseName, run) in <(String, void Function(String))>[
         (
@@ -381,6 +461,25 @@ void main() {
       modelGroup('openai-provider-id', 'sol', tokens: usage(60, 30, 20)),
     ];
 
+    test('incomplete models cannot contribute a provider hit rate', () {
+      for (final missing in [
+        {'responses': 1},
+        {'responses': 1, 'tokens': usage(5, 0, 1)},
+        {'responses': 2, 'cache_read_responses': 1, 'tokens': usage(5, 3, 1)},
+      ]) {
+        final rows = usageRows(
+          [
+            groups.first,
+            {...modelGroup('anthropic', 'older'), 'metrics': missing},
+          ],
+          UsageBreakdown.provider,
+          unassigned: '-',
+        );
+        expect(rows.single.hit, isNull);
+        expect(rows.single.total, missing['tokens'] == null ? 120 : 126);
+      }
+    });
+
     test("aggregates models providers and project owners", () {
       for (final (caseName, run) in <(String, void Function(String))>[
         (
@@ -416,6 +515,7 @@ void main() {
             expect(rows.first.name, 'Anthropic', reason: caseName);
             expect(rows.first.total, 160, reason: caseName);
             expect(rows.first.responses, 3, reason: caseName);
+            expect(rows.first.hit, closeTo(100 * 50 / 130, .001));
             expect(rows.first.cost, '2.50+', reason: caseName);
             expect(rows.last.cost, isNull, reason: caseName);
           },

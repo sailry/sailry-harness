@@ -167,48 +167,69 @@ func profileModelOptions(models []Model) []kit.ModelOption {
 	return options
 }
 
+func (s *State) pickerOptions(ctx *Context, models []Model) []kit.ModelOption {
+	options := profileModelOptions(models)
+	for i, m := range models {
+		if !s.nativeLongTask(ctx, m) {
+			options[i].Efforts = efforts(m)
+			options[i].DefaultEffort = m.DefaultEffort
+		}
+	}
+	return options
+}
+
 // profileModelMenu selects a single model for a mounted composer.
 func (s *State) profileModelMenu(c *ui.Context, ctx *Context) {
 	selected := s.Chosen(ctx.Models)
 	inline := ctx.ToolbarSlot != nil || ctx.ToolbarCompactSlot != nil
 	if selected.ID == "" {
 		s.picker = false
+		if ctx.inlineModelHint() && ctx.Notice.OnAction != nil {
+			s.modelHintButton(c, ctx, *ctx.Notice, inline && s.inlineToolbarCompact())
+			return
+		}
 		profileModelPlaceholder(c, ctx, inline)
 		return
 	}
-	b := ui.ButtonBase(c.Key("profile-model"))
-	wasOpen := ui.Local(b, profileModelOpenKey{}, func() bool { return false })
 	if ctx.Readonly {
 		s.picker = false
 	}
+	compact := inline && s.inlineToolbarCompact()
+	var b ui.Element
+	if ctx.inlineModelHint() {
+		hint := *ctx.Notice
+		if hint.OnAction == nil {
+			hint.OnAction = s.OpenModelPicker
+		}
+		b = s.modelHintButton(c, ctx, hint, compact)
+	} else {
+		b = ui.ButtonBase(c.Key("profile-model")).Disabled(ctx.Readonly)
+		if compact {
+			kit.IconLook(c, b, icons.Bot, selected.Name, "", 32, s.picker).Radius(16)
+		} else {
+			maxWidth := float32(chipWidth)
+			if inline {
+				maxWidth = 144
+			}
+			kit.Subtle(c, b, kit.SubtleProps{
+				Text:     selected.Name,
+				Icon:     icons.Bot,
+				Color:    theme.Of(c).Foreground,
+				Selected: s.picker,
+				MaxWidth: maxWidth,
+			})
+		}
+		b.OnClick(func() {
+			if !ctx.Readonly {
+				s.picker = !s.picker
+			}
+		})
+	}
+	wasOpen := ui.Local(b, profileModelOpenKey{}, func() bool { return false })
 	if s.picker && !*wasOpen {
 		s.initProfileModelPicker(selected)
 	}
-	b.Disabled(ctx.Readonly)
-	if inline && s.inlineToolbarCompact() {
-		kit.IconLook(c, b, icons.Bot, selected.Name, "", 32, s.picker).Radius(16)
-	} else {
-		maxWidth := float32(chipWidth)
-		if inline {
-			maxWidth = 144
-		}
-		kit.Subtle(c, b, kit.SubtleProps{
-			Text:     selected.Name,
-			Icon:     icons.Bot,
-			Color:    theme.Of(c).Foreground,
-			Selected: s.picker,
-			MaxWidth: maxWidth,
-		})
-	}
-	b.HasPopup(ui.PopupListBox).Expanded(s.picker).OnClick(func() {
-		if ctx.Readonly {
-			return
-		}
-		s.picker = !s.picker
-		if s.picker {
-			s.initProfileModelPicker(selected)
-		}
-	})
+	b.HasPopup(ui.PopupListBox).Expanded(s.picker)
 	panel := kit.Popover(c, b, &s.picker, func() {
 		_, wh := c.Size()
 		maxList := min(float32(300), max(120, wh-220))
@@ -255,7 +276,7 @@ func profileModelPlaceholder(c *ui.Context, ctx *Context, inline bool) {
 				button.MaxWidth(96).MinWidth(0).Shrink(1)
 			}
 			kit.Tooltip(c, button, i18n.T(c, "composer_manage_models"))
-			button.Children(func() { ui.Text(c, label).FontSize(kit.RowFont).SingleLine().MinWidth(0).Shrink(1) }).OnClick(func() {
+			button.Gap(6).Children(func() { modelHintLabel(c, label) }).OnClick(func() {
 				if ctx.ModelPickerHooks != nil && ctx.ModelPickerHooks.OnEmptyClick != nil && ctx.ModelPickerHooks.OnEmptyClick(c) {
 					return
 				}
@@ -272,16 +293,47 @@ func profileModelPlaceholder(c *ui.Context, ctx *Context, inline bool) {
 	}
 }
 
+// A missing provider, model or recipient selection shares one toolbar
+// affordance. The tooltip carries the specific reason for the blocked send.
+func (s *State) modelHintButton(c *ui.Context, ctx *Context, hint TrayNotice, narrow bool) ui.Element {
+	p := theme.Of(c)
+	if hint.ActionLabel == "" {
+		hint.ActionLabel = i18n.T(c, "composer_select_model")
+	}
+	chip := kit.GhostLook(c, ui.ButtonBase(c.Key("model")).Disabled(ctx.Readonly || hint.OnAction == nil), s.picker).Label(hint.ActionLabel).Height(32).Radius(16)
+	if hint.OnAction != nil {
+		chip.OnClick(hint.OnAction)
+	}
+	kit.Tooltip(c, chip, hint.Text)
+	if narrow {
+		return chip.Width(32).Center().Shrink(0).Children(func() {
+			ui.Icon(c, icons.Cpu).FontSize(16).Shrink(0).TextColor(p.MutedForeground)
+			ui.Box(c.Key("model-warning")).Absolute().Top(3).Right(3).Size(6, 6).Radius(3).Background(p.Warning).PassThrough()
+		})
+	}
+	return chip.PaddingX(10).Gap(6).MaxWidth(chipWidth).MinWidth(0).Shrink(1).Children(func() {
+		modelHintLabel(c, hint.ActionLabel)
+	})
+}
+
+func modelHintLabel(c *ui.Context, label string) {
+	p := theme.Of(c)
+	ui.Box(c).Size(6, 6).Radius(3).Background(p.Warning).Shrink(0)
+	ui.Text(c, label).FontSize(kit.RowFont).SingleLine().TextColor(p.MutedForeground).Shrink(1).MinWidth(0)
+}
+
 // modelChip opens the full model controls above it, right-aligned.
 func (s *State) modelChip(c *ui.Context, ctx *Context, actions Actions) {
 	p := theme.Of(c)
 	narrow := s.width > 0 && s.width < compactWidth
 	width := float32(chipWidth)
-	if len(ctx.Models) == 0 {
-		if ctx.SelectModel != nil || (ctx.ModelPickerHooks != nil && ctx.ModelPickerHooks.OnEmptyClick != nil) {
-			label := i18n.T(c, "composer_select_model")
-			tip := i18n.T(c, "composer_notice_no_model")
-			onClick := func() {
+	if len(ctx.Models) == 0 || ctx.inlineModelHint() {
+		hint := TrayNotice{Text: i18n.T(c, "composer_notice_no_model"), ActionLabel: i18n.T(c, "composer_select_model")}
+		if ctx.inlineModelHint() {
+			hint = *ctx.Notice
+		}
+		if len(ctx.Models) == 0 && (ctx.SelectModel != nil || (ctx.ModelPickerHooks != nil && ctx.ModelPickerHooks.OnEmptyClick != nil)) {
+			hint.OnAction = func() {
 				if ctx.ModelPickerHooks != nil && ctx.ModelPickerHooks.OnEmptyClick != nil && ctx.ModelPickerHooks.OnEmptyClick(c) {
 					return
 				}
@@ -289,34 +341,23 @@ func (s *State) modelChip(c *ui.Context, ctx *Context, actions Actions) {
 					ctx.SelectModel()
 				}
 			}
-			if narrow {
-				b := kit.GhostLook(c, ui.ButtonBase(c.Key("model")).Disabled(ctx.Readonly), false).Label(label).Size(32, 32).PaddingX(0).Center().Radius(16).
-					Shrink(0)
-				kit.Tooltip(c, b, tip)
-				b.Children(func() {
-					ui.Icon(c, icons.Cpu).FontSize(16).Shrink(0).TextColor(p.Warning)
-				}).OnClick(onClick)
-			} else {
-				b := kit.GhostLook(c, ui.ButtonBase(c.Key("model")).Disabled(ctx.Readonly), false).Label(label).Height(32).PaddingX(10).Gap(6).Radius(16).
-					MaxWidth(width).MinWidth(0).Shrink(1)
-				kit.Tooltip(c, b, tip)
-				b.Children(func() {
-					ui.Box(c).Size(6, 6).Radius(3).Background(p.Warning).Shrink(0)
-					ui.Text(c, label).FontSize(kit.RowFont).LineHeight(20.0 / 14).SingleLine().TextColor(p.MutedForeground).Shrink(1).MinWidth(0)
-				}).OnClick(onClick)
-			}
+		}
+		if hint.OnAction == nil && len(ctx.Models) == 0 && !ctx.inlineModelHint() {
+			return
+		}
+		if hint.OnAction == nil && len(ctx.Models) > 0 {
+			hint.OnAction = s.OpenModelList
+		}
+		chip := s.modelHintButton(c, ctx, hint, narrow)
+		if len(ctx.Models) > 0 {
+			s.modelPopover(c, chip, ctx, actions)
 		}
 		return
 	}
 	team := s.team(ctx)
-	unscopedRole := s.activeRole(ctx)
-	if unscopedRole == nil && ctx.FixedRecipient.Role != "" {
-		for i := range ctx.Roles {
-			if ctx.Roles[i].ID == ctx.FixedRecipient.Role {
-				unscopedRole = &ctx.Roles[i]
-				break
-			}
-		}
+	var unscopedRole *Role
+	if ctx.FixedRecipient.Role == "" {
+		unscopedRole = s.activeRole(ctx)
 	}
 	var (
 		m          Model
@@ -348,7 +389,9 @@ func (s *State) modelChip(c *ui.Context, ctx *Context, actions Actions) {
 				}
 			}
 		}
-		if len(efforts(m)) > 0 {
+		if s.nativeLongTask(ctx, m) {
+			effort = persistentLabel
+		} else if len(efforts(m)) > 0 {
 			effort = s.controlEffortName(c, m, choice)
 		}
 		label = i18n.T(c, "composer_model_settings") + ": " + m.Name
@@ -406,6 +449,10 @@ func (s *State) modelChip(c *ui.Context, ctx *Context, actions Actions) {
 			teamAvatar(c, *team, 20)
 			ui.Text(c, team.Name).FontSize(kit.RowFont).SingleLine().Shrink(1).MinWidth(0)
 		default:
+			if m.ID == "" {
+				modelHintLabel(c, i18n.T(c, "composer_select_model"))
+				break
+			}
 			kit.Tooltip(c, kit.Tag(c, Badge(m.Provider)).Shrink(0), m.Provider)
 			for _, f := range fast {
 				badge(f)
@@ -418,7 +465,18 @@ func (s *State) modelChip(c *ui.Context, ctx *Context, actions Actions) {
 				badge(f)
 			}
 		}
-	}).OnClick(func() { s.picker, s.layer = !s.picker, layerMain })
+	}).OnClick(func() {
+		if !s.picker && ctx.FixedRecipient.Role != "" && m.ID == "" {
+			s.picker = true
+			s.openUnifiedPicker(Model{}, "")
+			return
+		}
+		s.picker, s.layer = !s.picker, layerMain
+	})
+	s.modelPopover(c, chip, ctx, actions)
+}
+
+func (s *State) modelPopover(c *ui.Context, chip ui.Element, ctx *Context, actions Actions) {
 	panel := kit.Popover(c, chip, &s.picker, func() { s.controls(c, ctx, actions) })
 	if panel != (ui.Element{}) {
 		panel.AttachTo(chip, ui.AnchorTopEnd, ui.AnchorBottomEnd).Margin(0, 0, 8, 0).Padding(12).Width(s.popoverWidth(c, 12))
@@ -501,6 +559,9 @@ func chosenFeatures(c *ui.Context, m Model, selected map[string]string) (fast, o
 // page's and the team list's own (up to the picker's); the picker's page
 // has its own at once.
 func (s *State) controls(c *ui.Context, ctx *Context, actions Actions) {
+	if ctx.ModelPicker != nil && s.drawModelPicker(c, ctx) {
+		return
+	}
 	team := s.team(ctx)
 	activeRole := s.activeRole(ctx)
 	fixed := ctx.FixedRecipient
@@ -567,7 +628,7 @@ func (s *State) controls(c *ui.Context, ctx *Context, actions Actions) {
 		h = max(240, min(pickerHeight, wh-pickerReserve))
 	}
 	body := ui.Column(c.Key("model-controls")).FillWidth().MinWidth(0).Clip().AlignItems(ui.Center).Gap(8).
-		Disabled(ctx.Readonly || s.TeamLocked)
+		Disabled(ctx.Readonly)
 	if h > 0 {
 		body.MaxHeight(h)
 	}
@@ -588,6 +649,16 @@ func (s *State) controls(c *ui.Context, ctx *Context, actions Actions) {
 			s.modelPicker(c, ctx, pickerModels, pickerChoice, pickerSave)
 		default:
 			switch {
+			case fixed.Role != "":
+				m := s.controlModel(models, choice)
+				if m.ID == "" && len(models) > 0 {
+					s.openUnifiedPicker(Model{}, "")
+					s.modelPicker(c, ctx, models, choice, onSave)
+				} else if m.ID == "" {
+					noModels(c)
+				} else {
+					s.mainPanel(c, ctx, m, choice, true, onSave)
+				}
 			case activeRole != nil && team == nil:
 				s.botCard(c, ctx, *activeRole, s.controlModel(models, choice), choice, s.roleModelSummary(c, ctx, *activeRole, choice), scoped, onSave)
 			case team != nil:
@@ -595,7 +666,7 @@ func (s *State) controls(c *ui.Context, ctx *Context, actions Actions) {
 			case len(models) == 0:
 				noModels(c)
 			default:
-				s.mainPanel(c, s.controlModel(models, choice), choice, scoped, false, onSave)
+				s.mainPanel(c, ctx, s.controlModel(models, choice), choice, scoped, onSave)
 			}
 		}
 	})
@@ -863,20 +934,29 @@ func teamAvatarMetrics(count int, maxWidth float32) (btnSize, avSize, gap float3
 	return btnSize, avSize, gap
 }
 
+const persistentLabel = "Persistent"
+
 // mainPanel shows the model controls, effort slider and optional inherit reset.
-func (s *State) mainPanel(c *ui.Context, m Model, choice *MemberModel, scoped, showInherit bool, onSave func(*MemberModel)) {
+func (s *State) mainPanel(c *ui.Context, ctx *Context, m Model, choice *MemberModel, scoped bool, onSave func(*MemberModel)) {
 	p := theme.Of(c)
 	effortIndex := s.controlEffort(choice)
+	persistent := s.nativeLongTask(ctx, m)
 	list := efforts(m)
+	if persistent {
+		list = nil
+	}
 	highest := len(list) > 1 && int(*effortIndex) == len(list)-1
 	ui.Column(c.Key("controls")).FillWidth().Shrink(0).Gap(4).AlignItems(ui.Center).Children(func() {
-		if !scoped || len(list) > 0 || slices.ContainsFunc(m.Features, func(f Feature) bool { return len(f.Options) > 0 }) {
+		if !scoped || persistent || len(list) > 0 || slices.ContainsFunc(m.Features, func(f Feature) bool { return len(f.Options) > 0 }) {
 			ui.Box(c.Key("effort-row")).FillWidth().Height(28).Children(func() {
 				ui.Row(c.Key("features")).Absolute().Left(0).Top(0).Height(28).Gap(4).AlignItems(ui.Center).Children(func() {
 					s.features(c, m, choice, !scoped, onSave)
 				})
-				if !scoped || len(list) > 0 {
-					effort := s.controlEffortName(c, m, choice)
+				if !scoped || persistent || len(list) > 0 {
+					effort := persistentLabel
+					if !persistent {
+						effort = s.controlEffortName(c, m, choice)
+					}
 					ui.Row(c.Key("effort-label")).FillWidth().Height(28).Center().Gap(4).Children(func() {
 						e := ui.Text(c.Key("effort"), effort).FontSize(kit.DialogTitleFont).SingleLine().TextColor(p.Primary)
 						if highest {
@@ -888,7 +968,9 @@ func (s *State) mainPanel(c *ui.Context, m Model, choice *MemberModel, scoped, s
 					resettable := len(list) > 0 && int(*effortIndex) != defaultEffort(m) || len(s.controlFeatures(choice)) > 0
 					kit.IconButton(c.Key("reset"), icons.Restore, i18n.T(c, "composer_effort_reset"), 28, false).Radius(14).
 						Disabled(!resettable).OnClick(func() {
-						*effortIndex = float64(defaultEffort(m))
+						if !persistent {
+							*effortIndex = float64(defaultEffort(m))
+						}
 						s.setControlFeatures(choice, map[string]string{})
 						if choice != nil && onSave != nil {
 							onSave(choice)
@@ -1061,25 +1143,7 @@ func teamAvatar(c *ui.Context, team Team, size float32) ui.Element {
 // composer and settings/forms use the exact same compact Scheme 1 picker.
 func (s *State) modelPicker(c *ui.Context, ctx *Context, models []Model, choice *MemberModel, onSave func(*MemberModel)) {
 	chosen := s.controlModel(models, choice)
-	options := make([]kit.ModelOption, 0, len(models))
-	for _, m := range models {
-		options = append(options, kit.ModelOption{
-			ID:            m.ID,
-			Name:          m.Name,
-			CanonicalID:   m.CanonicalID,
-			CanonicalName: m.Name,
-			Provider:      m.Provider,
-			ProviderTag:   m.ProviderTag,
-			Brand:         m.Family,
-			ReleaseDate:   m.ReleaseDate,
-			Efforts:       efforts(m),
-			DefaultEffort: m.DefaultEffort,
-			Badge:         m.Badge,
-			Locked:        m.Locked,
-			Priority:      m.Priority,
-			ManagedSource: m.ManagedSource,
-		})
-	}
+	options := s.pickerOptions(ctx, models)
 	var roles []kit.RoleOption
 	var teams []kit.TeamOption
 	if choice == nil && ctx.FixedRecipient == (FixedRecipient{}) && !ctx.DiscussionOnly {
@@ -1103,7 +1167,7 @@ func (s *State) modelPicker(c *ui.Context, ctx *Context, models []Model, choice 
 		selectedModel = ""
 	}
 	currentEffort := ""
-	if len(efforts(chosen)) > 0 {
+	if !s.nativeLongTask(ctx, chosen) && len(efforts(chosen)) > 0 {
 		currentEffort = s.controlEffortName(c, chosen, choice)
 	}
 	_, wh := c.Size()
@@ -1130,6 +1194,12 @@ func (s *State) modelPicker(c *ui.Context, ctx *Context, models []Model, choice 
 			for _, m := range models {
 				if m.ID != id {
 					continue
+				}
+				if m.ID == selectedModel && s.nativeLongTask(ctx, m) {
+					if close {
+						s.layer, s.switchingExecution = layerMain, false
+					}
+					return
 				}
 				idx := defaultEffort(m)
 				if effort != "" {

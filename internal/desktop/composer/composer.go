@@ -54,6 +54,14 @@ func (s *State) isCompact(ctx *Context) bool {
 
 // aboveGap is the space between a host's AboveSlot row and the input surface.
 const aboveGap = 8
+const welcomeFooterHeight = 40
+
+// WelcomeStrip shares the space above an empty draft between the starter
+// cards and a setup notice (for example when a Bot needs a model).
+type WelcomeStrip struct {
+	Height float32
+	Draw   func(*ui.Context)
+}
 
 // State is the composer's part of the app state: the draft and the
 // choices the user makes for it, kept per conversation, and which of its
@@ -144,6 +152,19 @@ func New(model string) *State {
 	return &State{Model: model, Effort: 2, caret: -1, Features: map[string]string{}}
 }
 
+// MoveInputTo transfers editor input without copying a recipient, execution
+// location, model, permission or any live callbacks.
+func (s *State) MoveInputTo(dst *State) bool {
+	if s == dst || s.pluginEdit.composing || s.pluginEdit.pending != nil || !dst.Idle() || s.Dictation.Phase != Idle {
+		return false
+	}
+	dst.Draft, dst.References, dst.Attachments = s.Draft, s.References, s.Attachments
+	dst.referenceDraft, dst.caret = s.referenceDraft, len([]rune(s.Draft))
+	s.clear()
+	dst.Focus()
+	return true
+}
+
 // Focus puts the keyboard focus in the draft at the next frame that builds
 // the composer: New session over the draft already shown asks for it.
 func (s *State) Focus() { s.focus = true }
@@ -201,7 +222,8 @@ func (s *State) Chosen(models []Model) Model {
 	return models[0]
 }
 
-// EffortName is the effort shown for the chosen model.
+// EffortName is the fixed effort retained in the model configuration, even
+// when a native long task temporarily takes over reasoning for one send.
 func (s *State) EffortName(c *ui.Context, m Model) string {
 	list := efforts(m)
 	if len(list) == 0 {
@@ -221,6 +243,26 @@ func efforts(m Model) []string {
 	return Efforts
 }
 
+func (ctx *Context) longTaskEnabled() bool {
+	return ctx.LongTaskMode != nil && *ctx.LongTaskMode
+}
+
+func (s *State) longTaskAvailable(ctx *Context) bool {
+	return s.canRunLongTask(ctx, s.Chosen(ctx.Models))
+}
+
+func (s *State) canRunLongTask(ctx *Context, m Model) bool {
+	return ctx.LongTaskMode != nil && !ctx.Child && !ctx.Readonly &&
+		(ctx.modeHidden() || s.Mode != Plan) && len(ctx.Models) != 0 && !m.NoTools
+}
+
+// Persistent is a turn mode, never a saved effort. Discussion drafts can
+// dispatch to a different executor, so their model controls stay unchanged.
+func (s *State) nativeLongTask(ctx *Context, m Model) bool {
+	return ctx.LongTaskMode != nil && m.LongTaskDriver != "" && !ctx.modeHidden() &&
+		(ctx.ActiveLongTask || !s.Running && ctx.longTaskEnabled() && s.canRunLongTask(ctx, m))
+}
+
 // message is the draft as Send and Queue take it.
 func (s *State) message(ctx *Context) Message {
 	m := s.Chosen(ctx.Models)
@@ -228,7 +270,7 @@ func (s *State) message(ctx *Context) Message {
 	if list := efforts(m); len(list) > 0 {
 		effort = s.EffortName(nil, m)
 	}
-	msg := Message{Text: strings.TrimSpace(s.Draft), Attachments: slices.Clone(s.Attachments), References: s.active(),
+	msg := Message{LongTask: ctx.longTaskEnabled() && s.canRunLongTask(ctx, m), Text: strings.TrimSpace(s.Draft), Attachments: slices.Clone(s.Attachments), References: s.active(),
 		Mode: s.Mode, Permission: s.Permission, Model: s.Model, Effort: effort, Features: s.Features, Team: s.Team,
 		draftText: s.Draft, draftHost: s.Host}
 	if ctx.modeHidden() {
@@ -295,7 +337,17 @@ func (s *State) sendable() bool {
 // start a turn needs a model to run it; one that joins the running reply
 // uses that turn's.
 func (s *State) deliverable(ctx *Context) bool {
-	return s.hasInput() && s.sendable() && !ctx.Readonly && !ctx.SendBlocked && (s.Running || len(ctx.Models) > 0)
+	return s.readyForDelivery(ctx, s.Running && !ctx.EnterQueuesWhenRunning)
+}
+
+func (s *State) readyForDelivery(ctx *Context, guiding bool) bool {
+	if s.Dictation.Phase != Idle || !s.hasInput() || !s.sendable() || ctx.Readonly || ctx.SendBlocked {
+		return false
+	}
+	if guiding {
+		return true
+	}
+	return (s.Running || len(ctx.Models) > 0) && (!ctx.longTaskEnabled() || s.longTaskAvailable(ctx))
 }
 
 // View builds the composer: the capsules of what the run waits on, the
@@ -333,6 +385,7 @@ func View(c *ui.Context, s *State, ctx *Context, actions Actions) {
 			if ctx.EnterQueuesWhenRunning {
 				actions.Queue(msg)
 			} else {
+				msg.LongTask = false
 				actions.Guide(msg)
 			}
 		} else {
@@ -357,28 +410,43 @@ func View(c *ui.Context, s *State, ctx *Context, actions Actions) {
 	if ctx.MaxWidth > 0 {
 		width, gutter = ctx.MaxWidth, 0
 	}
-	ui.Column(c.Key("composer")).FillWidth().MaxWidth(width).Margin(0, ui.Auto).Padding(8, gutter, 16, gutter).Gap(8).Children(func() {
+	showContext := !ctx.Docked || ctx.WorkspaceProject != nil
+	bottom := float32(16)
+	if showContext && ctx.Welcome == nil {
+		// The context row already has breathing room below its controls.
+		bottom = 8
+	}
+	ui.Column(c.Key("composer")).FillWidth().MaxWidth(width).Margin(0, ui.Auto).Padding(8, gutter, bottom, gutter).Gap(8).Children(func() {
 		s.activity(c, ctx, actions)
 		// the queue tray and the reference picker over the surface, the context bar
 		// under it.
 		ui.Column(c.Key("stack")).FillWidth().Shrink(0).Children(func() {
-			if ctx.AboveSlot != nil {
-				ui.Column(c.Key("above")).FillWidth().MinWidth(0).Margin(0, 0, aboveGap, 0).Children(func() {
-					ctx.AboveSlot(c.Key("native-above"))
+			if strip := ctx.Welcome; strip != nil {
+				ui.Column(c.Key("welcome-strip")).FillWidth().MinHeight(strip.Height).Justify(ui.End).Children(func() {
+					if strip.Draw != nil && (ctx.Notice == nil || ctx.inlineModelHint()) {
+						strip.Draw(c.Key("starters"))
+					}
+					s.noticeTray(c, ctx)
 				})
+			} else {
+				if ctx.AboveSlot != nil {
+					ui.Column(c.Key("above")).FillWidth().MinWidth(0).Margin(0, 0, aboveGap, 0).Children(func() { ctx.AboveSlot(c.Key("native-above")) })
+				}
+				s.noticeTray(c, ctx)
 			}
-			s.noticeTray(c, ctx)
 			s.queueTray(c, ctx, actions)
 			surface := s.surface(c, ctx, actions, submit)
 			s.referencePicker(c, ctx, actions, surface)
-			if !ctx.Docked || ctx.WorkspaceProject != nil {
+			if ctx.Welcome != nil && ctx.Docked {
+				ui.Box(c.Key("reserved-context")).Height(welcomeFooterHeight).Shrink(0).PassThrough()
+			} else if showContext {
 				s.contextBar(c, ctx, actions)
 			}
 		})
 	})
 }
 
-// surfaceFill is the composer's and its queue tray's tone: the muted fill,
+// surfaceFill is the composer's neutral base: the muted fill,
 // and in dark mode the hover tint over it, a step brighter than the page's
 // cards so the input reads as the surface to type on.
 func surfaceFill(p *theme.Palette) ui.Color {
@@ -404,8 +472,22 @@ func composerFill(p *theme.Palette) ui.Color {
 func (s *State) surface(c *ui.Context, ctx *Context, actions Actions, submit func() bool) ui.Element {
 	p := theme.Of(c)
 	fill := composerFill(p)
-	surface := ui.Column(c.Key(s)).OnUnmount(s.view.close).FillWidth().Padding(12).Gap(8).Radius(p.Radius2xl())
-	surface = kit.Frost(c, surface, fill, kit.SurfaceTint)
+	radius := p.Radius2xl()
+	surface := ui.Column(c.Key(s)).OnUnmount(s.view.close).FillWidth().Padding(12).Gap(8)
+	if p.Variant == nil {
+		fill = p.Floating()
+		if p.Dark {
+			fill = p.Tokens.FillTertiary.Over(p.Background)
+		}
+		if surface.FocusWithin() {
+			fill = fill.Mix(p.Primary, .035)
+		}
+		radius = 22
+		if ctx.Welcome != nil {
+			surface.Padding(20, 15, 12, 17)
+		}
+	}
+	surface = kit.Frost(c, surface.Radius(radius), fill, kit.SurfaceTint)
 	// What draws over the surface: a theme's edge art, then the border
 	// beam from sending until the reply's answer starts, fading out then.
 	var over []func(pt *ui.Painter, r ui.Rect)
@@ -430,23 +512,14 @@ func (s *State) surface(c *ui.Context, ctx *Context, actions Actions, submit fun
 			surface.Draw(func(pt *ui.Painter, r ui.Rect) { kit.Corners(pt, r, v, "composer") })
 		}
 	} else {
-		queueShown := len(ctx.Queue) > 0 || s.queue.editing != "" || ctx.Outgoing != nil
-		focused := surface.FocusWithin() && !ctx.Readonly
-		if focused || !queueShown {
-			edge, radius := p.Border, p.Radius2xl()
-			if focused {
-				edge = p.Primary.Alpha(0.45)
-			}
-			over = append(over, func(pt *ui.Painter, r ui.Rect) {
-				pt.Stroke(r, edge, radius, 1)
-			})
+		shade := float32(.14)
+		if p.Dark {
+			shade = .34
 		}
-		if !p.Dark {
-			surface.Shadow(0, 4, 12, -2, ui.RGBA(0, 0, 0, 0.06))
-		}
+		surface.Shadow(0, 10, 24, -9, p.Backdrop().Alpha(shade))
 	}
 	if beam := kit.BorderBeamLevel(surface, s.Running && s.Thinking && !ctx.Readonly); beam > 0 {
-		radius, dark := p.Radius2xl(), p.Dark
+		dark := p.Dark
 		over = append(over, func(pt *ui.Painter, r ui.Rect) { kit.BorderBeam(pt, r, radius, beam, dark) })
 	}
 	if len(over) > 0 {
@@ -560,6 +633,14 @@ func (s *State) input(c *ui.Context, ctx *Context, actions Actions, submit func(
 			s.syncChipPositions(caret)
 			s.syncReferences()
 		}
+		// A preview is not ready to send or enqueue. Enter finishes the
+		// recording and leaves the final transcript in the draft.
+		if s.Dictation.Phase != Idle && k.Mods == 0 && (k.Key == ui.KeyEnter || k.Key == ui.KeyTab) {
+			if !ctx.Readonly && k.Key == ui.KeyEnter && s.Dictation.Phase == Recording {
+				actions.Dictate(&s.Dictation, FinishDictation)
+			}
+			return true
+		}
 		if !ctx.Readonly {
 			if text != prevDraft {
 				s.applyTrigger(parseTrigger(text, caret))
@@ -588,23 +669,18 @@ func (s *State) input(c *ui.Context, ctx *Context, actions Actions, submit func(
 			if !s.hasInput() || ctx.Readonly {
 				return false
 			}
-			if s.Running && ctx.EnterQueuesWhenRunning {
-				if !s.deliverable(ctx) {
-					return true
-				}
-				msg := s.message(ctx)
-				s.clear()
-				actions.Guide(msg)
-				k.SetText(s.Draft)
-				return true
-			}
-			// Delivery::Queue: Tab sends the draft to the queue.
-			if ctx.SendBlocked || !s.Running && len(ctx.Models) == 0 {
+			guiding := s.Running && ctx.EnterQueuesWhenRunning
+			if !s.readyForDelivery(ctx, guiding) {
 				return true
 			}
 			msg := s.message(ctx)
 			s.clear()
-			actions.Queue(msg)
+			if guiding {
+				msg.LongTask = false
+				actions.Guide(msg)
+			} else {
+				actions.Queue(msg)
+			}
 			k.SetText(s.Draft)
 			return true
 		case k.Key == ui.KeyUp && k.Mods == 0:
@@ -661,6 +737,45 @@ func (s *State) input(c *ui.Context, ctx *Context, actions Actions, submit func(
 	})
 }
 
+func (s *State) longTaskControl(c *ui.Context, ctx *Context) {
+	label := i18n.T(c, "composer_long_task")
+	available := !s.Running && s.longTaskAvailable(ctx)
+	selected := ctx.longTaskEnabled()
+	if !selected && !ctx.ActiveLongTask {
+		hint := ""
+		if !available {
+			hint = i18n.T(c, "composer_long_task_unavailable")
+		}
+		kit.IconButtonHint(c, icons.Clock, label, hint, 32, false).Radius(16).Disabled(!available).
+			Shrink(0).OnClick(func() { *ctx.LongTaskMode = true })
+		return
+	}
+	// The submitted status and the idle toggle share geometry and ink.
+	// Only Stop can interrupt an admitted turn.
+	var base ui.Element
+	if ctx.ActiveLongTask {
+		base = ui.Row(c).Role(ui.RoleStatus)
+	} else {
+		base = ui.ButtonBase(c).AccessSelected(true).OnClick(func() { *ctx.LongTaskMode = false })
+	}
+	chip := kit.Subtle(c, base, kit.SubtleProps{Text: label, Icon: icons.Clock, Color: theme.Of(c).Info, Selected: true}).Shrink(0)
+	hint := i18n.T(c, "composer_long_task_on")
+	switch {
+	case ctx.ActiveLongTask:
+		chip.Cursor(ui.CursorDefault)
+		hint = i18n.T(c, "composer_long_task_active")
+	case !available && !s.Running:
+		hint = i18n.T(c, "composer_long_task_unavailable")
+	case !ctx.modeHidden() && s.Team == "":
+		driver := s.Chosen(ctx.Models).LongTaskDriver
+		if driver == "" {
+			driver = "Sailry"
+		}
+		hint = i18n.T(c, "composer_long_task_driver", "driver", driver)
+	}
+	kit.Tooltip(c, chip, hint)
+}
+
 // toolbar is attach, permission, and the packages' start-aligned controls; at
 // the end, which wraps under them when it does not fit, the packages'
 // end-aligned controls, the rings, the model chip (icon-only when narrow),
@@ -704,6 +819,9 @@ func (s *State) toolbar(c *ui.Context, ctx *Context, actions Actions, submit fun
 			if !ctx.HideDevelopment && !ctx.modeHidden() {
 				s.permissionMenu(c, ctx)
 			}
+			if ctx.LongTaskMode != nil && !ctx.Child && !ctx.Readonly {
+				s.longTaskControl(c.Key("long-task"), ctx)
+			}
 			if !ctx.HideDevelopment {
 				s.indicators(c, ctx, true)
 				s.renderPluginControls(c, "composer", ControlStart)
@@ -727,7 +845,41 @@ func (s *State) toolbar(c *ui.Context, ctx *Context, actions Actions, submit fun
 				s.Meter.Simple = true
 				s.Indicator(c)
 			}
-			if !ctx.HideModelPicker {
+			if ctx.ModelControl != nil && !ctx.SingleModel && !ctx.Readonly && !ctx.Child {
+				name := ""
+				var render func(*ui.Context)
+				if !ctx.HideModelPicker {
+					if len(ctx.Models) > 0 {
+						name = s.Chosen(ctx.Models).Name
+						if t := s.team(ctx); t != nil {
+							name = t.Name
+						} else if r := s.activeRole(ctx); r != nil {
+							name = r.Name
+						}
+						render = func(c *ui.Context) { s.controls(c, ctx, actions) }
+					} else if ctx.SelectModel != nil || ctx.ModelPickerHooks != nil && ctx.ModelPickerHooks.OnEmptyClick != nil {
+						render = func(c *ui.Context) {
+							kit.Secondary(c, i18n.T(c, "composer_select_model")).FillWidth().OnClick(func() {
+								s.picker = false
+								if ctx.ModelPickerHooks != nil && ctx.ModelPickerHooks.OnEmptyClick != nil && ctx.ModelPickerHooks.OnEmptyClick(c) {
+									return
+								}
+								if ctx.SelectModel != nil {
+									ctx.SelectModel()
+								}
+							})
+						}
+					}
+				}
+				ctx.ModelControl(c, name, s.Draft, s.inlineToolbarCompact(), &s.picker, s.popoverWidth(c, 12), render)
+				if !s.picker {
+					s.layer = layerMain
+				}
+			} else if ctx.HideModelPicker && ctx.inlineModelHint() {
+				// Group chats hide the picker. Keep the editor or settings action
+				// available without opening a second, unanchored model popover.
+				s.modelHintButton(c, ctx, *ctx.Notice, s.width > 0 && s.width < compactWidth)
+			} else if !ctx.HideModelPicker {
 				if ctx.SingleModel {
 					s.profileModelMenu(c, ctx)
 				} else {
@@ -795,12 +947,15 @@ func (s *State) contextBar(c *ui.Context, ctx *Context, actions Actions) {
 	narrow := s.width > 0 && s.width < iconWidth
 	bar := ui.Row(c.Key("context")).MinHeight(32).MinWidth(0).MarginX(12).Padding(4, 8).Gap(4).TextColor(p.MutedForeground).
 		AlignItems(ui.Center)
-	if !compact {
+	if ctx.Welcome != nil {
+		bar.Height(welcomeFooterHeight).Shrink(0)
+	}
+	if !compact && ctx.Welcome == nil {
 		bar.Wrap()
 	}
 	bar.Children(func() {
 		location := ui.Row(c.Key("location")).Grow(1).MinWidth(0).Gap(4).AlignItems(ui.Center)
-		if !compact {
+		if !compact && ctx.Welcome == nil {
 			location.Wrap()
 		}
 		location.Children(func() {

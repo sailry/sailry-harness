@@ -87,9 +87,7 @@ func Register(assembly *shell.Assembly) {
 				column := ui.Column(c.Key(panel.Changes)).Grow(1).MinWidth(0).MinHeight(0)
 				width := column.LayoutBounds().W
 				column.Children(func() {
-					project.Git.Show(project.Git.Change())
 					project.ActionDialog(c)
-					project.DocumentTabs(c, panel.Changes)
 					project.GitDiff(c, project.Git.Change(), width)
 					project.GitDialogs(c)
 				})

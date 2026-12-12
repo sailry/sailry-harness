@@ -103,8 +103,10 @@ func Nav(c *ui.Context, s *State) {
 				continue
 			}
 			ui.Column(c.Key(g.Title)).Gap(2).Margin(0, 0, 12, 0).Children(func() {
-				ui.Text(c, i18n.T(c, g.Title)).FontSize(kit.CaptionFont).Height(24).PaddingX(8).AlignSelf(ui.Stretch).
-					TextColor(p.HeadingInk()).SingleLine()
+				ui.Row(c.Key("heading")).FillWidth().Height(32).PaddingX(8).AlignItems(ui.Center).Children(func() {
+					label := i18n.T(c, g.Title)
+					kit.Level(c, ui.Text(c, label).FontSize(kit.RowFont).TextColor(p.MutedForeground).SingleLine(), kit.RowFont, label)
+				})
 				for _, entry := range entries {
 					settingsNavigation(c, s, entry, entry.Section == active)
 				}

@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/hex"
 	"encoding/json"
-	"fmt"
 	"slices"
 	"strings"
 	"sync"
@@ -45,8 +44,10 @@ func Register(opts ...Option) shell.Module {
 	}
 	return func(assembly *shell.Assembly) {
 		router := &botLinkRouter{cfg: cfg}
+		paneHost := newBotPaneHost()
 		page := shell.NativePage{
-			Page: PageID,
+			Page:     PageID,
+			HideRail: cfg.sidebarEmbed,
 			Feature: shell.Feature{
 				ID:            string(PageID),
 				Icon:          botIcon,
@@ -59,14 +60,24 @@ func Register(opts ...Option) shell.Module {
 					return shell.WindowBinding{}
 				}
 				ctrl := newController(window.Context, services, window.Visible, cfg, router)
-				return shell.WindowBinding{
-					OpenSession: ctrl.openSession,
-					RailUnread:  ctrl.railUnread,
-					Render:      ctrl.render,
-					Slots:       ctrl.slots,
-					Sync:        ctrl.sync,
-					Close:       ctrl.close,
+				ctrl.paneHost = paneHost
+				ctrl.windowApp = window.App
+				paneHost.attach(window.App, ctrl)
+				binding := shell.WindowBinding{
+					OpenSession:     ctrl.openSession,
+					OpenSubview:     ctrl.handleDeepLink,
+					RailUnread:      ctrl.railUnread,
+					Render:          ctrl.render,
+					Slots:           ctrl.slots,
+					Sync:            ctrl.sync,
+					Close:           ctrl.close,
+					WorkspaceTarget: ctrl.workspaceTarget,
 				}
+				if cfg.sidebarEmbed {
+					binding.SidebarSections = ctrl.sidebarSections
+					binding.WelcomeTargets = ctrl.welcomeTargets
+				}
+				return binding
 			},
 			Render: func(c *ui.Context, _ *shell.App) {
 				kit.Result(c, kit.ResultProps{
@@ -79,10 +90,14 @@ func Register(opts ...Option) shell.Module {
 		if idx := slices.IndexFunc(assembly.WorkspacePages, func(p shell.NativePage) bool { return p.Page == PageID }); idx >= 0 {
 			router.register(assembly, int(linkPrioritySeq.Add(1)))
 			assembly.WorkspacePages[idx] = page
+			assembly.SetWorkspacePane(paneHost.workspacePane())
 			return
 		}
 		router.register(assembly, 0)
 		assembly.RegisterMarkdownBlock("sailry-ask", renderBotAskMarkdownBlock)
+		if !assembly.HasWorkspacePane(PaneKind) {
+			assembly.RegisterWorkspacePane(paneHost.workspacePane())
+		}
 		assembly.WorkspacePages = append(assembly.WorkspacePages, page)
 		assembly.Locales = append(assembly.Locales, Locales)
 	}
@@ -225,6 +240,7 @@ type convKey struct {
 }
 
 type roleMeta struct {
+	Skills      []string
 	Model       string
 	Description string
 }
@@ -235,11 +251,6 @@ type teamMeta struct {
 	Lead         *protocol.RoleID
 	Members      []protocol.RoleID
 	MemberModels map[protocol.RoleID]string
-}
-
-type sessionPreviewEntry struct {
-	fp   string
-	text string
 }
 
 type contactMemoryRead struct {
@@ -253,19 +264,24 @@ type contactMemoryRead struct {
 }
 
 type controller struct {
-	ctx         context.Context
-	cancel      context.CancelFunc
-	services    viewapi.Services
-	visible     func() bool
-	cfg         config
-	router      *botLinkRouter
-	unsubscribe func()
-	closed      bool
+	ctx              context.Context
+	cancel           context.CancelFunc
+	services         viewapi.Services
+	visible          func() bool
+	cfg              config
+	router           *botLinkRouter
+	paneHost         *botPaneHost
+	windowApp        *shell.App
+	pendingInspector string
+	unsubscribe      func()
+	closed           bool
 
-	sidebarQuery string
-	selectedNode protocol.NodeID
-	selectedKey  string
-	profileKey   string
+	sidebarQuery    string
+	sidebarSort     int // 0=updated, 1=created, 2=name
+	sidebarArchived bool
+	selectedNode    protocol.NodeID
+	selectedKey     string
+	profileKey      string
 
 	contacts     []ContactView
 	contactByKey map[string]ContactView
@@ -285,10 +301,14 @@ type controller struct {
 	channelStatuses    []bot.IMChannelStatus
 	builtinDrivers     []bot.ChannelDriver
 
-	conversations   map[convKey]viewapi.Conversation
-	sessionPreviews map[protocol.SessionID]sessionPreviewEntry
-	contactMemories *contactMemoryRead
-	pageLifetime    uint64
+	conversations     map[convKey]viewapi.Conversation
+	paneConversations map[string]viewapi.Conversation
+	sessionPreviews   map[protocol.SessionID]sessionPreviewEntry
+	previewNode       protocol.NodeID
+	previewWanted     map[protocol.SessionID]sessionPreviewVersion
+	previewRead       *sessionPreviewRead
+	contactMemories   *contactMemoryRead
+	pageLifetime      uint64
 }
 
 func newController(parent context.Context, services viewapi.Services, visible func() bool, cfg config, router *botLinkRouter) *controller {
@@ -309,7 +329,7 @@ func newController(parent context.Context, services viewapi.Services, visible fu
 		pinnedContacts:     make(map[string]int64),
 		builtinDrivers:     slices.Clone(bot.ChannelDrivers),
 		conversations:      make(map[convKey]viewapi.Conversation),
-		sessionPreviews:    make(map[protocol.SessionID]sessionPreviewEntry),
+		paneConversations:  make(map[string]viewapi.Conversation),
 	}
 	if router != nil {
 		router.attach(ctrl)
@@ -334,8 +354,12 @@ func (p *controller) close() {
 		return
 	}
 	p.closed = true
+	p.resetSessionPreviews()
 	if p.router != nil {
 		p.router.detach(p)
+	}
+	if p.paneHost != nil {
+		p.paneHost.detach(p.windowApp, p)
 	}
 	detachBotAskController(p)
 	if p.unsubscribe != nil {
@@ -349,6 +373,12 @@ func (p *controller) close() {
 		}
 	}
 	clear(p.conversations)
+	for _, conv := range p.paneConversations {
+		if conv.Close != nil {
+			conv.Close()
+		}
+	}
+	clear(p.paneConversations)
 	p.cancel()
 }
 
@@ -414,7 +444,6 @@ func (p *controller) sync() {
 			p.selectedKey = p.contacts[0].Key
 		}
 	}
-	p.refreshSessionPreviews()
 	p.syncContactMemories()
 }
 
@@ -452,11 +481,13 @@ func resolveModelDisplayName(snap *protocol.Snapshot, rm *protocol.RoleModel) st
 }
 
 func (p *controller) rebuildCatalog() {
+	defer p.refreshSessionPreviews()
 	nodeID := p.activeNode()
 	var snap *protocol.Snapshot
 	if p.services.Snapshot != nil {
 		snap, _ = p.services.Snapshot(nodeID)
 	}
+	clear(p.contacts)
 	p.contacts = p.contacts[:0]
 	clear(p.contactByKey)
 	clear(p.sessions)
@@ -475,16 +506,29 @@ func (p *controller) rebuildCatalog() {
 		if r.Model != nil {
 			model = r.Model.Model
 		}
+		skills := slices.Clone(r.Skills)
+		for _, skill := range r.BotSkills {
+			if skill.Enabled != nil && !*skill.Enabled {
+				continue
+			}
+			if name := cmp.Or(skill.Name, skill.ID); name != "" && !slices.Contains(skills, name) {
+				skills = append(skills, name)
+			}
+		}
 		p.roleDetails[key] = roleMeta{
+			Skills:      skills,
 			Model:       model,
 			Description: strings.TrimSpace(r.Description),
 		}
 	}
 
 	type deskActivity struct {
-		last     int64
-		current  *viewapi.Session
-		replying bool
+		last          int64
+		creationOrder uint64
+		current       *viewapi.Session
+		sessions      []viewapi.Session
+		archived      []viewapi.Session
+		replying      bool
 	}
 	desks := make(map[string]deskActivity)
 	for i := range snap.Sessions {
@@ -498,9 +542,17 @@ func (p *controller) rebuildCatalog() {
 			continue
 		}
 		info := desks[target]
-		if !s.Archived && (info.current == nil || s.CreationOrder > info.current.CreationOrder) {
-			cp := s
-			info.current = &cp
+		if s.CreationOrder > info.creationOrder {
+			info.creationOrder = s.CreationOrder
+		}
+		if !s.Archived {
+			info.sessions = append(info.sessions, s)
+			if info.current == nil || s.CreationOrder > info.current.CreationOrder {
+				cp := s
+				info.current = &cp
+			}
+		} else {
+			info.archived = append(info.archived, s)
 		}
 		if run := s.Activity.Run; run != nil {
 			if !s.Archived && (run.Status == protocol.ConversationStatusRunning || run.Status == protocol.ConversationStatusQueued) {
@@ -513,6 +565,18 @@ func (p *controller) rebuildCatalog() {
 				info.last = max(info.last, *run.FinishedMs)
 			}
 		}
+		desks[target] = info
+	}
+	for target, info := range desks {
+		sortByActivity := func(a, b viewapi.Session) int {
+			la, lb := sessionLastActivity(a), sessionLastActivity(b)
+			if la != lb {
+				return cmp.Compare(lb, la)
+			}
+			return cmp.Compare(b.CreationOrder, a.CreationOrder)
+		}
+		slices.SortFunc(info.sessions, sortByActivity)
+		slices.SortFunc(info.archived, sortByActivity)
 		desks[target] = info
 	}
 
@@ -534,7 +598,10 @@ func (p *controller) rebuildCatalog() {
 		}
 		if desk, found := desks[key]; found {
 			c.LastActivity = desk.last
+			c.CreationOrder = desk.creationOrder
 			c.Replying = desk.replying
+			c.Sessions = desk.sessions
+			c.ArchivedSessions = desk.archived
 			if desk.current != nil {
 				p.applySessionMeta(&c, *desk.current)
 			}
@@ -592,6 +659,7 @@ func (p *controller) rebuildCatalog() {
 			ID:            t.ID.String(),
 			Kind:          "group",
 			Name:          strings.TrimSpace(t.Name),
+			ModelName:     resolveModelDisplayName(snap, t.Model),
 			Description:   strings.TrimSpace(t.Description),
 			MemberAvatars: avatars,
 			Members:       members,
@@ -599,7 +667,10 @@ func (p *controller) rebuildCatalog() {
 		}
 		if desk, found := desks[key]; found {
 			c.LastActivity = desk.last
+			c.CreationOrder = desk.creationOrder
 			c.Replying = desk.replying
+			c.Sessions = desk.sessions
+			c.ArchivedSessions = desk.archived
 			if desk.current != nil {
 				p.applySessionMeta(&c, *desk.current)
 			}
@@ -654,7 +725,10 @@ func (p *controller) rebuildCatalog() {
 		}
 		if desk, found := desks[key]; found {
 			c.LastActivity = desk.last
+			c.CreationOrder = desk.creationOrder
 			c.Replying = desk.replying
+			c.Sessions = desk.sessions
+			c.ArchivedSessions = desk.archived
 			if desk.current != nil {
 				p.applySessionMeta(&c, *desk.current)
 			}
@@ -724,7 +798,7 @@ func (p *controller) applySessionMeta(c *ContactView, s viewapi.Session) {
 	if !c.Unread && p.services.Unread != nil {
 		c.Unread = p.services.Unread(s.ID.String()) > 0
 	}
-	c.SessionFP = fmt.Sprintf("%s:%d:%t", s.ID.String(), s.Revision, c.Replying)
+	c.SessionFP = previewFingerprint(s)
 }
 
 func (p *controller) deskRecipient(s viewapi.Session) string {
@@ -757,6 +831,17 @@ func (p *controller) selectedContact() (ContactView, bool) {
 	return c, ok
 }
 
+func (p *controller) selectSidebarContact(ct ContactView, session protocol.SessionID) {
+	if session == (protocol.SessionID{}) {
+		p.selectContact(ct.Node, ct.Key)
+	} else {
+		p.selectContactSession(ct.Node, ct.Key, session)
+	}
+	if p.cfg.openInspectorOnSelect {
+		p.pendingInspector = p.panelScope()
+	}
+}
+
 func (p *controller) selectContact(node protocol.NodeID, key string) {
 	if node != (protocol.NodeID{}) {
 		p.selectedNode = node
@@ -764,6 +849,32 @@ func (p *controller) selectContact(node protocol.NodeID, key string) {
 	p.selectedKey = key
 	if p.services.OpenPage != nil && (p.visible == nil || !p.visible()) {
 		p.services.OpenPage(string(PageID))
+	}
+	p.invalidate()
+}
+
+func (p *controller) selectContactSession(node protocol.NodeID, key string, sessionID protocol.SessionID) {
+	p.selectContact(node, key)
+	ct, ok := p.contactByKey[key]
+	if !ok {
+		return
+	}
+	conv := p.mountConversation(ct)
+	if sessionID != (protocol.SessionID{}) && conv.FocusSession != nil {
+		conv.FocusSession(sessionID)
+	}
+	p.invalidate()
+}
+
+func (p *controller) startNewContactSession(node protocol.NodeID, key string) {
+	p.selectContact(node, key)
+	ct, ok := p.contactByKey[key]
+	if !ok {
+		return
+	}
+	conv := p.mountConversation(ct)
+	if conv.StartNewSession != nil {
+		conv.StartNewSession()
 	}
 	p.invalidate()
 }
@@ -794,7 +905,7 @@ func (p *controller) openSession(node, sessionID string) bool {
 				if key := p.deskRecipient(s); key != "" {
 					p.selectedNode = targetNode
 					p.rebuildCatalog()
-					p.selectContact(targetNode, key)
+					p.selectContactSession(targetNode, key, s.ID)
 					return true
 				}
 				return false
@@ -804,7 +915,7 @@ func (p *controller) openSession(node, sessionID string) bool {
 	if sid, err := protocol.ParseSessionID(sessionID); err == nil {
 		if s, ok := p.sessions[sid]; ok {
 			if key := p.deskRecipient(s); key != "" {
-				p.selectContact(targetNode, key)
+				p.selectContactSession(targetNode, key, sid)
 				return true
 			}
 		}
@@ -911,24 +1022,23 @@ func (p *controller) slotContext(contact ContactView) SlotContext {
 	}
 }
 
-func (p *controller) handleDeepLink(rawURL string) {
+func (p *controller) handleDeepLink(rawURL string) bool {
 	contact, _ := p.selectedContact()
 	ctx := p.slotContext(contact)
 	for _, fn := range p.cfg.deepLinkHandlers {
 		if fn(ctx, rawURL) {
-			return
+			return true
 		}
 	}
-	trimmed := strings.TrimPrefix(rawURL, "sailry-bot://")
-	trimmed = strings.TrimPrefix(trimmed, "/")
-	kind, id, ok := strings.Cut(trimmed, "/")
+	_, _, key, ok := parseBotSchemeKey(rawURL)
 	if !ok {
-		return
+		return false
 	}
-	key := bot.NormalizeContactKey(kind + ":" + id)
-	if key != "" {
-		p.showContactProfile(key)
+	if _, found := p.contactByKey[key]; !found {
+		return false
 	}
+	p.showContactProfile(key)
+	return true
 }
 
 func (p *controller) panelScope() string {
@@ -941,9 +1051,18 @@ func (p *controller) panelScope() string {
 
 func (p *controller) slots() shell.WorkspaceSlots {
 	contact, hasContact := p.selectedContact()
+	mounted := p.conversations[convKey{node: contact.Node, key: contact.Key}]
+	draft := hasContact && mounted.SelectedSession != nil && mounted.SelectedSession() == (protocol.SessionID{})
+	minNavigation := float32(252)
+	if p.cfg.sidebarEmbed {
+		// The project and contact pages share the same navigation column.
+		minNavigation = shell.NavMin
+	}
 	return shell.WorkspaceSlots{
 		PreferenceKey:       "bot-workspace",
-		MinNavigationWidth:  260,
+		HideHeader:          draft,
+		ConversationHeader:  true,
+		MinNavigationWidth:  minNavigation,
 		MinDetailsWidth:     360,
 		DefaultDetailsRatio: 0.35,
 		PanelScope:          p.panelScope,
@@ -954,11 +1073,7 @@ func (p *controller) slots() shell.WorkspaceSlots {
 			if !hasContact {
 				return
 			}
-			ui.Row(c.Key("bot-title")).AlignItems(ui.Center).Gap(8).MinWidth(0).Children(func() {
-				renderContactAvatar(c, contact, 22, kit.BotIdle)
-				ui.Text(c.Key("name"), contact.Name).FontSize(kit.RowFont).
-					TextColor(theme.Of(c).Foreground).SingleLine().Ellipsis("…")
-			})
+			renderContactTitle(c, contact)
 		},
 		Header: func(c *ui.Context) {
 			if !hasContact {
@@ -975,6 +1090,14 @@ func (p *controller) slots() shell.WorkspaceSlots {
 			})
 		},
 	}
+}
+
+func renderContactTitle(c *ui.Context, contact ContactView) {
+	ui.Row(c.Key("bot-title")).AlignItems(ui.Center).Gap(8).Shrink(1).MinWidth(0).Children(func() {
+		renderContactAvatar(c, contact, 26, kit.BotIdle)
+		ui.Text(c.Key("name"), contact.Name).FontSize(kit.RowFont).
+			TextColor(theme.Of(c).Foreground).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0)
+	})
 }
 
 func (p *controller) render(c *ui.Context) {
@@ -994,6 +1117,13 @@ func (p *controller) render(c *ui.Context) {
 			conv := p.mountConversation(contact)
 			if conv.Render != nil {
 				conv.Render(c)
+			}
+		}
+		// The conversation has now published the overview for this frame.
+		if key := p.pendingInspector; key != "" {
+			p.pendingInspector = ""
+			if p.windowApp != nil && key == p.panelScope() && p.windowApp.RevealOverview(key) {
+				c.Invalidate()
 			}
 		}
 		p.renderContactProfile(c)

@@ -206,7 +206,7 @@ func (s storageClient) readCatalogCommand(ctx context.Context, input protocol.Co
 	if err != nil {
 		return protocol.MemoryCatalog{}, err
 	}
-	bot, err := normalizeScopeID(input.Bot)
+	bot, err := normalizeOwnerID(input.Bot)
 	if err != nil {
 		return protocol.MemoryCatalog{}, err
 	}
@@ -311,7 +311,7 @@ func (s storageClient) saveEntryCommand(ctx context.Context, input protocol.Comm
 	if err != nil {
 		return protocol.MemoryEntry{}, 0, err
 	}
-	bot, err := normalizeScopeID(input.Bot)
+	bot, err := normalizeOwnerID(input.Bot)
 	if err != nil {
 		return protocol.MemoryEntry{}, 0, err
 	}
@@ -381,6 +381,9 @@ func (s storageClient) saveEntryCommand(ctx context.Context, input protocol.Comm
 		// Older controllers omit Bot ownership on every save.
 		entry.Summary.Bot = former
 	} else if bot != nil && !sameID(former, bot) {
+		if groupOwner(bot) {
+			return protocol.MemoryEntry{}, 0, failFault(protocol.ErrorCodePermissionDenied, "group ownership requires a group conversation")
+		}
 		// An owner can edit an orphaned entry after removing its Bot.
 		// New assignments must name a Bot in the caller's own directory.
 		roles, err := s.host.ListRoles(ctx)

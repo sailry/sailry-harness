@@ -136,12 +136,14 @@ func validateSummaryFields(s memorySummary, requireRegisteredKind bool) error {
 	if _, err := normalizeID(s.ID); err != nil {
 		return err
 	}
-	for _, id := range []*string{s.Project, s.Bot} {
-		if id != nil {
-			if _, err := normalizeID(*id); err != nil {
-				return err
-			}
+	if s.Project != nil {
+		if _, err := normalizeID(*s.Project); err != nil {
+			return err
 		}
+	}
+	if s.Bot != nil {
+		_, err := normalizeID(strings.TrimPrefix(*s.Bot, groupPrefix))
+		return err
 	}
 	return nil
 }
@@ -188,7 +190,7 @@ func nextEntry(e memoryEntry, nowMs int64) (memoryEntry, error) {
 	saved := e
 	saved.Summary.ID = id
 	saved.Summary.Project, _ = normalizeScopeID(saved.Summary.Project)
-	saved.Summary.Bot, _ = normalizeScopeID(saved.Summary.Bot)
+	saved.Summary.Bot, _ = normalizeOwnerID(saved.Summary.Bot)
 	saved.Summary.Revision++
 	saved.Summary.UpdatedAtMs = nowMs
 	return saved, nil
@@ -226,6 +228,26 @@ func normalizeScopeID(id *string) (*string, error) {
 		return nil, err
 	}
 	return &normalized, nil
+}
+
+// Group notes use the same ownership index as Bot notes, with a separate
+// key space. Controller-supplied Bot UUIDs cannot alias these keys.
+const groupPrefix = "group:"
+
+func groupOwner(owner *string) bool {
+	return owner != nil && strings.HasPrefix(*owner, groupPrefix)
+}
+
+func normalizeOwnerID(owner *string) (*string, error) {
+	if !groupOwner(owner) {
+		return normalizeScopeID(owner)
+	}
+	id, err := normalizeID(strings.TrimPrefix(*owner, groupPrefix))
+	if err != nil {
+		return nil, err
+	}
+	key := groupPrefix + id
+	return &key, nil
 }
 
 func sameID(a, b *string) bool {

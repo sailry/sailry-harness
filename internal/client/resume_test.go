@@ -206,3 +206,43 @@ func TestSnapshotFileCacheRoundTrip(t *testing.T) {
 		t.Fatal("LoadSnapshotFile accepted mismatched NodeID")
 	}
 }
+
+func TestResumeAcceptsAuthoritativeSnapshotAfterRestore(t *testing.T) {
+	t.Parallel()
+	for _, wrongNode := range []bool{false, true} {
+		cached := projectionSnapshot(50)
+		cached.Sessions = []protocol.Session{projectionSession(1, 1)}
+		fresh := projectionSnapshot(40)
+		if wrongNode {
+			fresh.Node = protocol.NodeID{2}
+		}
+		controller := New(&resumeTestTransport{node: cached.Node, onSubscribe: func(topic protocol.Topic) (link.Subscription, error) {
+			if topic.Kind != "node_resume" {
+				t.Fatalf("unexpected topic %s", topic.Kind)
+			}
+			return testSubscription(fresh), nil
+		}})
+		if err := controller.SeedSnapshot(cached); err != nil {
+			t.Fatal(err)
+		}
+		err := controller.Start(t.Context())
+		got := controller.Snapshot()
+		connected := controller.Connected()
+		controller.Close()
+		if wrongNode {
+			if faultCode(err) != protocol.ErrorCodeWrongTarget || connected || got.Cursor != 50 {
+				t.Fatalf("wrong node replaced cache: cursor=%d err=%v", got.Cursor, err)
+			}
+			continue
+		}
+		if err != nil || !connected || got.Cursor != 40 || len(got.Sessions) != 0 || controller.project.providerCursor != 40 {
+			t.Fatalf("restored snapshot: connected=%v cursor=%d providers=%d sessions=%d err=%v", connected, got.Cursor, controller.project.providerCursor, len(got.Sessions), err)
+		}
+		generation := controller.project.generation
+		for _, late := range []struct{ generation, cursor uint64 }{{generation - 1, 51}, {generation, 39}} {
+			if got, err := controller.project.Apply(late.generation, protocol.Update{Kind: "snapshot", Data: projectionSnapshot(late.cursor)}); err != nil || got != Ignored {
+				t.Fatalf("late snapshot %v: %v %v", late, got, err)
+			}
+		}
+	}
+}

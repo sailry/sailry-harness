@@ -162,7 +162,7 @@ func PrepareNotebook(before string, input protocol.NotebookEdit) (string, error)
 	for ordinal, edit := range input.Edits {
 		switch edit.Kind {
 		case "replace":
-			v, ok := changePayload[protocol.NotebookChangeReplacePayload](edit.Data)
+			v, ok := protocol.DataAs[protocol.NotebookChangeReplacePayload](edit.Data)
 			if !ok || v.Index >= uint64(len(n.Cells)) || !nonnull(v.Source) {
 				return "", invalid("notebook edit indices overlap or are out of range")
 			}
@@ -172,7 +172,7 @@ func PrepareNotebook(before string, input protocol.NotebookEdit) (string, error)
 			source := v.Source
 			replacements[v.Index] = &source
 		case "delete":
-			v, ok := changePayload[protocol.NotebookChangeDeletePayload](edit.Data)
+			v, ok := protocol.DataAs[protocol.NotebookChangeDeletePayload](edit.Data)
 			if !ok || v.Index >= uint64(len(n.Cells)) {
 				return "", invalid("notebook edit indices overlap or are out of range")
 			}
@@ -181,7 +181,7 @@ func PrepareNotebook(before string, input protocol.NotebookEdit) (string, error)
 			}
 			replacements[v.Index] = nil
 		case "insert":
-			v, ok := changePayload[protocol.NotebookChangeInsertPayload](edit.Data)
+			v, ok := protocol.DataAs[protocol.NotebookChangeInsertPayload](edit.Data)
 			if !ok || v.Index > uint64(len(n.Cells)) || !nonnull(v.Source) || (v.CellType != "code" && v.CellType != "markdown" && v.CellType != "raw") {
 				return "", invalid("notebook insertion index is out of range")
 			}

@@ -49,13 +49,6 @@ func newDispatchControls(clock clockwork.Clock) *dispatchControls {
 	}
 }
 
-func (node *Node) initDispatch(clock clockwork.Clock) {
-	if node.dispatch == nil {
-		node.dispatch = newDispatchControls(clock)
-	}
-	node.startDispatch()
-}
-
 func (node *Node) startDispatch() {
 	if node.dispatch == nil {
 		node.dispatch = newDispatchControls(nil)
@@ -153,7 +146,7 @@ func (node *Node) dispatchTick(ctx context.Context, recovering bool) (dispatcher
 	return batch, nil
 }
 
-func (node *Node) finishDispatch(ctx context.Context, job protocol.JobID, result error) error {
+func (node *Node) finishDispatch(ctx context.Context, job protocol.JobID, attempt int, result error) error {
 	err := node.profile.Store.Node.Write(ctx, func(db *sql.Conn) error {
 		owner, err := store.DispatchJobContext(ctx, db, job)
 		if errors.Is(err, sql.ErrNoRows) {
@@ -163,7 +156,7 @@ func (node *Node) finishDispatch(ctx context.Context, job protocol.JobID, result
 			return err
 		}
 		ctx = node.pluginContext(owner)
-		changes, err := store.FinishDispatch(ctx, db, job, result, node.dispatch.clock.Now().UnixMilli())
+		changes, err := store.FinishDispatchAttempt(ctx, db, job, attempt, result, node.dispatch.clock.Now().UnixMilli())
 		if err != nil {
 			return err
 		}

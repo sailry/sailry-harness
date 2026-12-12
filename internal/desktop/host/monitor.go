@@ -253,10 +253,10 @@ func cores(c *ui.Context, loads []float64, t tones) {
 					v := loads[i]
 					name := i18n.T(c, "host_core", "index", i+1, "value", Percent(v))
 					ui.Row(c.Key(i)).Gap(8).AlignItems(ui.Center).Children(func() {
-						ui.Text(c, fmt.Sprintf("%02d", i+1)).FontSize(10).Font("monospace").SingleLine().Width(16).TextColor(p.MutedForeground)
+						ui.Text(c, fmt.Sprintf("%02d", i+1)).FontSize(kit.RowFont).Font("monospace").SingleLine().Width(26).TextColor(p.MutedForeground)
 						ui.Progress(c.Key("bar"), min(max(v, 0), 100)/100).Grow(1).Shrink(1).MinWidth(0).Height(4).Label(name).TextColor(t.load(v, t.cpu))
 						if columns < 4 {
-							ui.Text(c, strconv.Itoa(int(math.Round(v)))+"%").FontSize(10).Font("monospace").SingleLine().Width(30).TextAlign(ui.End).TextColor(p.MutedForeground)
+							ui.Text(c, strconv.Itoa(int(math.Round(v)))+"%").FontSize(kit.RowFont).Font("monospace").SingleLine().Width(40).TextAlign(ui.End).TextColor(p.MutedForeground)
 						}
 					})
 				}
@@ -515,7 +515,7 @@ func storageCard(c *ui.Context, s *State, h *Host, m *Metrics, t tones) {
 						ui.Row(c).Gap(12).AlignItems(ui.Center).Children(func() {
 							ui.Text(c, d.Mount).FontSize(kit.RowFont).SingleLine().Grow(1).Shrink(1).MinWidth(0)
 							ui.Text(c, i18n.T(c, "host_read_short")+" "+transfer(c, h, d.ReadBytes)+"  "+i18n.T(c, "host_write_short")+" "+transfer(c, h, d.Written)).
-								FontSize(12).Font("monospace").SingleLine().Shrink(0).TextColor(p.MutedForeground)
+								FontSize(kit.RowFont).Font("monospace").SingleLine().Shrink(0).TextColor(p.MutedForeground)
 						})
 						ui.Text(c, detail).FontSize(kit.CaptionFont).Font("monospace").SingleLine().TextColor(p.MutedForeground)
 						ui.Progress(c.Key("capacity"), percent/100).FillWidth().Height(4).Label(d.Mount).TextColor(t.capacity(percent))

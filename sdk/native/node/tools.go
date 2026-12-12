@@ -32,6 +32,12 @@ type WorkspaceToolConfig = moduleapi.WorkspaceToolConfig
 
 type ScopedToolConfig = moduleapi.ScopedToolConfig
 
+// NormalizeProjectTaskArguments strips optional board owner prefixes without
+// dropping fields that must still be checked by strict argument decoders.
+func NormalizeProjectTaskArguments(raw json.RawMessage) json.RawMessage {
+	return store.NormalizeProjectTaskArguments(raw)
+}
+
 type ProjectTaskBoard = moduleapi.ProjectTaskBoard
 type ProjectWorkDefaultsProvider = moduleapi.ProjectWorkDefaultsProvider
 type ProjectTaskBoardStarter = moduleapi.ProjectTaskBoardStarter

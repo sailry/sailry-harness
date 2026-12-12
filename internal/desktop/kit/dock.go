@@ -24,46 +24,70 @@ import (
 // resized.
 const DockMin = 120
 
-// dockGrip is the width of a dock handle's hit area, centred on the 1
-// DIP line between two panes; the line drawn while it is held or hovered
-// is 2 DIPs, as the shell's column handles.
-const dockGrip = 6
-
 // DockSplit lays out len(sizes) panes along an axis, top to bottom when
 // vertical, each taking its share of sizes (which sum to 1) of the room,
 // keyed by keys so a pane keeps its state as the tree around it changes.
-// Between each two is Kit's split handle: a 1 DIP border line at rest,
-// the 2 DIP ring line of the shell's handles while the pointer is over
-// it or drags it; dragging moves the share between the two panes. It
-// reports whether a share changed.
-func DockSplit(c *ui.Context, vertical bool, sizes []float32, keys []any, pane func(i int)) bool {
+// The entire gap is draggable. Only the hovered or held handle paints.
+func DockSplit(c *ui.Context, vertical bool, gap float32, sizes, minimums []float32, keys []any, pane func(i int)) bool {
 	stack := ui.Row(c)
 	if vertical {
 		stack = ui.Column(c)
 	}
 	stack.Grow(1).MinWidth(0).MinHeight(0).AlignItems(ui.Stretch)
-	r := stack.Bounds()
+	r := stack.LayoutBounds()
 	room := r.W
 	if vertical {
 		room = r.H
 	}
-	room -= float32(len(sizes) - 1)
+	room -= float32(len(sizes)-1) * gap
+	shares := sizes
+	if !vertical {
+		shares = dockShares(sizes, minimums, room)
+	}
 	changed := false
 	stack.Children(func() {
 		for i := range sizes {
-			if i > 0 && dockHandle(c, vertical, sizes, i, room) {
+			if i > 0 && dockHandle(c, vertical, gap, shares, minimums, i, room) {
 				changed = true
+				copy(sizes, shares)
 			}
-			slot := ui.Column(c.Key(keys[i])).Basis(0).Grow(sizes[i]).Shrink(1).MinWidth(0).MinHeight(0).AlignItems(ui.Stretch).Clip()
+			slot := ui.Column(c.Key(keys[i])).Basis(0).Grow(shares[i]).Shrink(1).MinWidth(0).MinHeight(0).AlignItems(ui.Stretch).Clip()
+			if !vertical {
+				slot.MinWidth(minimums[i])
+			}
 			slot.Children(func() { pane(i) })
 		}
 	})
 	return changed
 }
 
+// dockShares raises undersized slots to their minimum, borrowing only
+// from the space above other slots' minima. Resizing the window alone
+// leaves the user's saved proportions intact.
+func dockShares(sizes, minimums []float32, room float32) []float32 {
+	if room <= 0 {
+		return sizes
+	}
+	var deficit, spare float32
+	for i, share := range sizes {
+		delta := share*room - minimums[i]
+		deficit += max(-delta, 0)
+		spare += max(delta, 0)
+	}
+	if deficit == 0 || spare == 0 {
+		return sizes
+	}
+	out := make([]float32, len(sizes))
+	for i, share := range sizes {
+		floor := minimums[i] / room
+		out[i] = floor + max(share-floor, 0)*max(1-deficit/spare, 0)
+	}
+	return out
+}
+
 // dockHandle is the handle between panes i-1 and i, moving the share
-// between them by the pointer's travel over room, each keeping DockMin.
-func dockHandle(c *ui.Context, vertical bool, sizes []float32, i int, room float32) bool {
+// between them by the pointer's travel over room, preserving both limits.
+func dockHandle(c *ui.Context, vertical bool, gap float32, sizes, minimums []float32, i int, room float32) bool {
 	p := theme.Of(c)
 	h := ui.Box(c.Key(dockKey{i})).Shrink(0).ZIndex(1).Role(ui.RoleSplitter).Justify(ui.Center).AlignItems(ui.Center)
 	line := func(n ui.Element, w float32) ui.Element {
@@ -72,20 +96,16 @@ func dockHandle(c *ui.Context, vertical bool, sizes []float32, i int, room float
 		}
 		return n.Width(w).FillHeight()
 	}
-	// The grip overlaps both panes by the same amount, leaving the 1 DIP
-	// line in the flow between them.
 	if vertical {
-		h.Height(dockGrip).Margin(-(dockGrip-1)/2, 0).Cursor(ui.CursorResizeNS)
+		h.Height(gap).Cursor(ui.CursorResizeNS)
 	} else {
-		h.Width(dockGrip).Margin(0, -(dockGrip-1)/2).Cursor(ui.CursorResizeEW)
+		h.Width(gap).Cursor(ui.CursorResizeEW)
 	}
 	dx, dy, held := h.Dragged()
 	h.Children(func() {
 		if held || h.Hovered() {
 			line(ui.Box(c), 2).Background(p.Ring.Alpha(0.5))
-			return
 		}
-		line(ui.Box(c), 1).Background(p.Border)
 	})
 	d := dx
 	if vertical {
@@ -95,8 +115,14 @@ func dockHandle(c *ui.Context, vertical bool, sizes []float32, i int, room float
 		return false
 	}
 	pair := sizes[i-1] + sizes[i]
-	least := min(DockMin/room, pair/2)
-	first := min(max(sizes[i-1]+d/room, least), pair-least)
+	left, right := float32(DockMin), float32(DockMin)
+	if !vertical {
+		left, right = minimums[i-1], minimums[i]
+	}
+	if pair*room <= left+right {
+		return false
+	}
+	first := min(max(sizes[i-1]+d/room, left/room), pair-right/room)
 	if first == sizes[i-1] {
 		return false
 	}
@@ -157,8 +183,8 @@ var dockMotion = ui.Animation{Duration: 180 * time.Millisecond, Ease: ui.CubicBe
 
 // DockDrop makes e take values of type T dropped on its zones, building its
 // children with content. While a T that allow takes at the zone under the
-// pointer is dragged over it, the zone's part of e shows in the drop target's
-// fill, gliding as the zone changes. It returns the value dropped since the
+// pointer is dragged over it, an inset outline glides between zones without
+// changing their hit areas. It returns the value dropped since the
 // last frame and its zone.
 func DockDrop[T any](c *ui.Context, e ui.Element, allow func(T, Zone) bool, content func()) (T, Zone, bool) {
 	r := e.Bounds()
@@ -180,9 +206,12 @@ func DockDrop[T any](c *ui.Context, e ui.Element, allow func(T, Zone) bool, cont
 		if !shown {
 			return
 		}
-		ind := ui.Box(c.Key(dockKey{-1})).Absolute().PassThrough().Background(theme.Of(c).Primary.Alpha(0.2))
-		ind.Left(ind.AnimateTo("x", at.X, dockMotion)).Top(ind.AnimateTo("y", at.Y, dockMotion)).
-			Width(ind.AnimateTo("w", at.W, dockMotion)).Height(ind.AnimateTo("h", at.H, dockMotion))
+		p := theme.Of(c)
+		inset := min(6, at.W/4, at.H/4)
+		ind := ui.Box(c.Key(dockKey{-1})).Absolute().PassThrough().Radius(p.RadiusLg).
+			Border(1.5, p.Primary.Alpha(0.55)).Background(p.Primary.Alpha(0.06))
+		ind.Left(ind.AnimateTo("x", at.X+inset, dockMotion)).Top(ind.AnimateTo("y", at.Y+inset, dockMotion)).
+			Width(ind.AnimateTo("w", at.W-2*inset, dockMotion)).Height(ind.AnimateTo("h", at.H-2*inset, dockMotion))
 	})
 	v, ok := ui.Drop[T](e)
 	if !ok {

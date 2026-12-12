@@ -417,12 +417,10 @@ func (s *BotService) ensureContactSession(ctx context.Context, host moduleapi.Ho
 			return protocol.SessionID{}, err
 		}
 		var rev uint64
-		var title string
 		if roles, err := botHost.ListRoles(ctx); err == nil {
 			for _, r := range roles {
 				if r.ID == roleID {
 					rev = r.Revision
-					title = strings.TrimSpace(r.Name)
 					break
 				}
 			}
@@ -431,16 +429,12 @@ func (s *BotService) ensureContactSession(ctx context.Context, host moduleapi.Ho
 		assoc.ID = roleID.String()
 		assoc.RequestedDirectory = "role"
 		start.Role = &protocol.RoleReference{ID: roleID, Revision: rev}
-		if title != "" {
-			start.Title = title
-		}
 	case "team":
 		if id == bot.DefaultGroupID {
 			assoc.Kind = bot.SquadDeskAssociation
 			assoc.ID = bot.DefaultGroupID
 			assoc.RequestedDirectory = "team"
 			start.Execution = protocol.ConversationExecutionTeam
-			start.Title = "Default group"
 			break
 		}
 		teamID, err := protocol.ParseTeamID(id)
@@ -448,12 +442,10 @@ func (s *BotService) ensureContactSession(ctx context.Context, host moduleapi.Ho
 			return protocol.SessionID{}, err
 		}
 		var rev uint64
-		var title string
 		if teams, err := botHost.ListTeams(ctx); err == nil {
 			for _, t := range teams {
 				if t.ID == teamID {
 					rev = t.Revision
-					title = strings.TrimSpace(t.Name)
 					break
 				}
 			}
@@ -466,15 +458,12 @@ func (s *BotService) ensureContactSession(ctx context.Context, host moduleapi.Ho
 			revPtr = &rev
 		}
 		start.Team = &protocol.TeamSelection{ID: teamID, Revision: revPtr}
-		if title != "" {
-			start.Title = title
-		}
 	default:
 		return protocol.SessionID{}, errors.New("unsupported channel target recipient")
 	}
 	start.Association = &assoc
-	if existing, err := botHost.LatestDirectorySession(ctx, assoc.Namespace, assoc.Kind, assoc.ID); err == nil && existing != (protocol.SessionID{}) {
-		return existing, nil
+	if existing, err := DefaultDirectorySession(ctx, botHost, assoc.Namespace, assoc.Kind, assoc.ID); err != nil || existing != (protocol.SessionID{}) {
+		return existing, err
 	}
 	return botHost.StartModuleSession(ctx, moduleapi.ModuleSessionStart{
 		Start:          start,

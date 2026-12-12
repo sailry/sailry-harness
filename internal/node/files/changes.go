@@ -127,31 +127,31 @@ func prepareChange(ctx context.Context, f *core.Files, change protocol.FileChang
 	var edits []protocol.FileEdit
 	switch change.Kind {
 	case "create":
-		v, ok := changePayload[protocol.FileChangeCreatePayload](change.Data)
+		v, ok := protocol.DataAs[protocol.FileChangeCreatePayload](change.Data)
 		if !ok {
 			return p, invalid("invalid file change")
 		}
 		p.Kind, p.Path, p.After = protocol.ChangeKindAdded, v.Path, &v.Text
 	case "write":
-		v, ok := changePayload[protocol.FileChangeWritePayload](change.Data)
+		v, ok := protocol.DataAs[protocol.FileChangeWritePayload](change.Data)
 		if !ok {
 			return p, invalid("invalid file change")
 		}
 		p.Kind, p.Path, p.After, p.ExpectedRevision = protocol.ChangeKindModified, v.Path, &v.Text, &v.ExpectedRevision
 	case "edit":
-		v, ok := changePayload[protocol.FileChangeEditPayload](change.Data)
+		v, ok := protocol.DataAs[protocol.FileChangeEditPayload](change.Data)
 		if !ok {
 			return p, invalid("invalid file change")
 		}
 		p.Kind, p.Path, p.ExpectedRevision, edits = protocol.ChangeKindModified, v.Path, &v.ExpectedRevision, v.Edits
 	case "move":
-		v, ok := changePayload[protocol.FileChangeMovePayload](change.Data)
+		v, ok := protocol.DataAs[protocol.FileChangeMovePayload](change.Data)
 		if !ok {
 			return p, invalid("invalid file change")
 		}
 		p.Kind, p.Path, p.Destination, p.ExpectedRevision = protocol.ChangeKindRenamed, v.Path, &v.Destination, &v.ExpectedRevision
 	case "delete":
-		v, ok := changePayload[protocol.FileChangeDeletePayload](change.Data)
+		v, ok := protocol.DataAs[protocol.FileChangeDeletePayload](change.Data)
 		if !ok {
 			return p, invalid("invalid file change")
 		}

@@ -3,6 +3,15 @@
 Release entries supply the corresponding GitHub Release notes. A version is
 released only after its entry is here.
 
+## [0.5.0](https://github.com/sailry/sailry-harness/releases/tag/v0.5.0)
+
+- Add long tasks to ordinary conversations. Remember the desktop preference across sessions, expose cancellable clock tools while a task is running, and use native Persistent support when the provider advertises it. Retire Goals.
+- Share retry limits, backoff and diagnostics across interrupted and empty model responses. Refresh account credentials before resending and reconcile uncertain submissions without repeating completed work.
+- Keep task routing, conversation handoffs and memory scoped to the originating Bot or group. Preserve assignment changes when reconciling older sessions.
+- Install speech models from the composer, rank available download sources by latency and preserve partial downloads on failover. Keep finalized dictation separate from interim transcripts.
+- Refresh desktop navigation, context panels and the marketplace. Release inactive views and subscriptions earlier, bound caches and distinguish incident reports from ordinary warnings.
+- Update the default ChatGPT OAuth catalog version to `0.177.3` while keeping channel overrides.
+
 ## [0.4.22](https://github.com/sailry/sailry-harness/releases/tag/v0.4.22)
 
 - Preserve exact decimal precision for high-precision fractional numbers (beyond 12 decimal places) in `run_tool_pipeline` `aggregate` formatting via `big.Rat.FloatPrec`, falling back to high-precision scientific notation for extreme exponents.

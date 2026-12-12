@@ -103,7 +103,7 @@ func TestDispatchReportRef(t *testing.T) {
 		}
 	}
 	stored, err := controller.Resolve(t.Context(), request)
-	if err != nil || stored.State != client.RequestFailed || stored.Fault == nil || stored.Fault.ReportRef != "" || stored.Fault.ReportOwned || stored.Fault.Code != first.Code || stored.Fault.Message != first.Message {
+	if err != nil || stored.State != client.RequestFailed || stored.Fault == nil || stored.Fault.ReportRef != "" || stored.Fault.ReportOwned || stored.Fault.ReportIncident || stored.Fault.Code != first.Code || stored.Fault.Message != first.Message {
 		t.Fatalf("reference changed the durable result: %+v, %v", stored, err)
 	}
 }
@@ -201,13 +201,13 @@ func TestReportFaultScope(t *testing.T) {
 		if span == nil {
 			t.Fatalf("%s cannot report its failure", kind)
 		}
-		got := reportFault(span, original)
+		got := reportFault(span, original, false)
 		if got == original || original.ReportRef != "" || original.ReportOwned || !got.ReportOwned || !logging.ValidReportRef(got.ReportRef) || got.Code != original.Code || got.Message != original.Message || got.ConfigurationReason() != original.ConfigurationReason() {
 			t.Errorf("%s changed or failed to correlate its fault: %+v", kind, *got)
 		}
 	}
 	cancelled := &protocol.Fault{Code: protocol.ErrorCodeCancelled}
-	if got := reportFault(logging.NewQuery("command"), cancelled); got != cancelled || got.ReportRef != "" {
+	if got := reportFault(logging.NewQuery("command"), cancelled, false); got != cancelled || got.ReportRef != "" {
 		t.Errorf("cancelled command = %+v", *got)
 	}
 }
@@ -248,9 +248,8 @@ func TestPluginCompletionReportRef(t *testing.T) {
 		if test.kind != "" {
 			original.Details = &protocol.FaultDetails{Kind: test.kind}
 		}
-		fault := reportFault(span, original)
 		recorded = nil
-		rejectCommand(span, kind, fault, false)
+		fault := rejectCommand(span, kind, original, false)
 		if (fault != original) != test.want || logging.ValidReportRef(fault.ReportRef) != test.want || original.ReportRef != "" {
 			t.Fatalf("%s %s (%s): unexpected reference %q", test.stage, test.code, test.kind, fault.ReportRef)
 		}
@@ -270,5 +269,42 @@ func TestPluginCompletionReportRef(t *testing.T) {
 			remote["request"] != nil || remote["detail"] != nil || remote["report_ref"] != ref {
 			t.Fatalf("remote plugin fields = %v", remote)
 		}
+	}
+}
+
+func TestPluginCallbackSharesInnerReport(t *testing.T) {
+	closeLog, err := logging.Install(filepath.Join(t.TempDir(), "profile"), "host")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeLog()
+	var levels []slog.Level
+	var events []logging.Fields
+	logging.SetReport(func(level slog.Level, values logging.Fields) {
+		levels = append(levels, level)
+		events = append(events, logging.Remote(values))
+	})
+	defer logging.SetReport(nil)
+	var trace commandTrace
+	failure := &protocol.Fault{Code: protocol.ErrorCodeUnavailable, Message: "private"}
+	inner := trace.finishFailure(logging.NewQuery("command", slog.String("operation", "plugin_command"), slog.String("source_kind", "request_plugin_http")), "request_plugin_http", failure, false)
+	callback := func(f *protocol.Fault) *protocol.Fault {
+		return trace.finishFailure(logging.NewQuery("command", slog.String("operation", "read_plugin_callback")), "read_plugin_callback", f, false)
+	}
+	outer := callback(inner)
+	separate := callback(failure)
+	if len(levels) != 3 || levels[0] != slog.LevelError || levels[1] != slog.LevelWarn || levels[2] != slog.LevelError {
+		t.Fatalf("unexpected command severity: %v", levels)
+	}
+	if !inner.ReportIncident || !outer.ReportIncident || !separate.ReportIncident ||
+		!logging.ValidReportRef(inner.ReportRef) || outer.ReportRef != inner.ReportRef || separate.ReportRef == inner.ReportRef ||
+		events[0]["report_ref"] != events[1]["report_ref"] || events[0]["stage"] != "plugin_http" || events[0]["source_kind"] != nil || logging.Remote(events[0])["stage"] != "plugin_http" {
+		t.Fatalf("unexpected correlation: %v", events)
+	}
+	warning := trace.finishFailure(logging.NewQuery("command"), "read_provider_account_usage", failure, false)
+	forwarded := callback(warning)
+	if warning.ReportIncident || forwarded.ReportIncident || !forwarded.ReportOwned || forwarded.ReportRef != warning.ReportRef ||
+		len(levels) != 5 || levels[3] != slog.LevelWarn || levels[4] != slog.LevelWarn {
+		t.Fatalf("forwarded warning became an incident: %+v, levels %v", forwarded, levels)
 	}
 }

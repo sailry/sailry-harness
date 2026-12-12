@@ -969,6 +969,11 @@ welcome_plan_detail: "Уточнение целей и шагов"
 welcome_plan_prompt: "Помогите мне составить поэтапный план для предстоящей работы по разработке"
 composer_connection_preview: "Отключено · Предварительный просмотр интерфейса"
 composer_attachment: "Добавить приложение"
+composer_long_task: "Длительная задача"
+composer_long_task_active: "Завершится автоматически. Чтобы закончить раньше, нажмите «Остановить»."
+composer_long_task_driver: "Выполняет %{driver} до ручного отключения"
+composer_long_task_on: "Включено до ручного отключения"
+composer_long_task_unavailable: "Нужны свободный чат, режим выполнения и модель с инструментами"
 composer_attach_example: "Добавить предварительный просмотр вложения"
 composer_example_file: "README.md · Предварительный просмотр вложения"
 composer_select_model: "Выберите модель"
@@ -2139,6 +2144,9 @@ updates_installing: "Установка"
 updates_restart_needed: "Требуется перезагрузка"
 updates_current: "%{app} обновлен"
 updates_completed: "%{app} был обновлен"
+updates_check_failed: "Не удалось проверить обновления"
+updates_access_denied: "Сервер обновлений отказал в доступе"
+updates_rate_limited: "Слишком много запросов обновлений. Повторите попытку позже."
 updates_source_unready: "Источник обновления не настроен"
 updates_network_failed: "Не удалось загрузить обновление; повторите попытку"
 updates_manifest_invalid: "Неверные метаданные обновления"
@@ -2173,6 +2181,11 @@ updates_later: "Позже"
 updates_view: "Открыть"
 updates_recovery_failed: "Не удалось завершить подготовку проекта восстановления"
 updates_profile_inside: "Профиль данных находится внутри %{app}; переместите его перед обновлением"
+sidebar_workspace: Рабочее пространство
+sidebar_local_host: Локальный хост
+chat_assets_current: Текущий сеанс
+chat_assets_usage: Контекст
+chat_assets_project: Сеанс проекта
 chat_assets_title: "Активность"
 chat_assets_activity: "Боты"
 chat_assets_progress: "Прогресс"
@@ -2436,7 +2449,7 @@ activity_board_empty: "Нет деятельности"
 activity_all_projects: "Все проекты"
 activity_no_project: "Чаты"
 sessions_unassigned: "Чаты"
-composer_no_project: "Чаты"
+composer_no_project: Нет проектов
 composer_workspace_no_project: "Без проекта"
 activity_waiting: "Требует внимания"
 activity_completed: "Завершено"
@@ -2568,6 +2581,7 @@ composer_execution_host: Хост выполнения
 session_order_recent: Недавно обновлённые
 session_order_name: Имя
 sidebar_sort: Сортировка
+sidebar_toggle_two_line: Переключить двухстрочный вид
 provider_login_callback_placeholder: Если вход не завершился автоматически, вставьте код или URL обратного вызова
 knowledge_collections: Коллекции
 mcp_show_secret: Показать учётные данные

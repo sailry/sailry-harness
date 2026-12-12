@@ -621,7 +621,7 @@ func (h *windowViewHost) nodes() []view.NodeInfo {
 	out := make([]view.NodeInfo, 0, len(entries))
 	for _, entry := range entries {
 		sources := slices.Clone(entry.projectSources)
-		tools := cloneHostTools(entry.tools)
+		tools := protocol.CloneHostTools(entry.tools)
 		canClone := entry.canClone
 		if entry.client != nil && (!entry.hasSnap || entry.snapRev != entry.client.Revision()) {
 			var snapTools []protocol.HostTool
@@ -962,6 +962,7 @@ func (h *windowViewHost) mountModulePanelTab(tab panel.Tab, seq uint64, spec vie
 	}
 	onClose := spec.OnClose
 	root.App.OpenModulePanelTab(tab, panel.ModuleTab{
+		OwnsInset: spec.OwnsInset,
 		Title:     spec.Title,
 		TitleFunc: spec.TitleFunc,
 		Icon:      spec.Icon,
@@ -999,6 +1000,7 @@ func (h *windowViewHost) updatePanelTab(spec view.PanelTabSpec) bool {
 			return
 		}
 		root.App.Panel.UpdateModuleTab(tab, panel.ModuleTab{
+			OwnsInset: spec.OwnsInset,
 			Title:     spec.Title,
 			TitleFunc: spec.TitleFunc,
 			Icon:      spec.Icon,

@@ -78,6 +78,7 @@ func TestProjectTaskTodoPromotionAndWorkScope(t *testing.T) {
 			return fmt.Errorf("started unassigned work without a project: %v", err)
 		}
 		draft.Project = project.ID
+		draft.SourceLongTask = true
 		work, events, err := start(draft)
 		if err != nil || work.ID != todo.ID || work.Project != project.ID || work.State != protocol.ProjectTaskWorkQueued || work.Session == nil || work.Turn == nil || len(events) != 2 {
 			return fmt.Errorf("todo didn't promote in place: %+v, %v, %v", work, events, err)
@@ -87,6 +88,11 @@ func TestProjectTaskTodoPromotionAndWorkScope(t *testing.T) {
 			return fmt.Errorf("stable task admitted twice: %+v, %v, %v", replay, events, err)
 		}
 		changed := draft
+		changed.SourceLongTask = false
+		if _, _, err := start(changed); !projectTaskFaultCode(err, protocol.ErrorCodeConflict) {
+			return fmt.Errorf("same ID changed long task policy: %v", err)
+		}
+		changed = draft
 		changed.Message = "Changed after admission"
 		if _, _, err := start(changed); !projectTaskFaultCode(err, protocol.ErrorCodeConflict) {
 			return fmt.Errorf("same ID changed effect: %v", err)
@@ -105,7 +111,7 @@ func TestProjectTaskTodoPromotionAndWorkScope(t *testing.T) {
 			return fmt.Errorf("shared project exposed the owner's work: %+v, %v", page, err)
 		}
 		inv, events, err := ClaimNext(ctx, db, now)
-		if err != nil || inv == nil || inv.ProjectTask == nil || inv.ProjectTask.ID != id || inv.ProjectTask.State != protocol.ProjectTaskWorkInProgress || len(events) == 0 || events[len(events)-1].Kind != "project_task_work_changed" {
+		if err != nil || inv == nil || inv.ProjectTask == nil || !inv.Message.LongTask || inv.ProjectTask.ID != id || inv.ProjectTask.State != protocol.ProjectTaskWorkInProgress || len(events) == 0 || events[len(events)-1].Kind != "project_task_work_changed" {
 			return fmt.Errorf("claim did not start the task: %+v, %v, %v", inv, events, err)
 		}
 		input := protocol.ReportProjectTaskInput{State: protocol.ProjectTaskWorkNeedsInput, Detail: "Which branch is the target?"}

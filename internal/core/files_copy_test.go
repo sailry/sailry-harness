@@ -5,7 +5,10 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"sync"
 	"testing"
+
+	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
 func TestConfinedCopyAndMove(t *testing.T) {
@@ -55,6 +58,35 @@ func TestConfinedCopyAndMove(t *testing.T) {
 		}
 		if err = files.CopyEntry(context.Background(), "linked", "escaped"); err == nil {
 			t.Fatal("symbolic-link copy was accepted")
+		}
+	}
+}
+
+type moveContext struct {
+	context.Context
+	once         sync.Once
+	beforeRename func()
+}
+
+func (c *moveContext) Err() error {
+	c.once.Do(c.beforeRename)
+	return c.Context.Err()
+}
+
+func TestMovePreservesConcurrentDestination(t *testing.T) {
+	files, root := testFiles(t)
+	putFileFixture(t, root, "first.txt", "first")
+	ctx := &moveContext{Context: t.Context(), beforeRename: func() {
+		// MoveEntryTo checks cancellation after inspecting the destination.
+		putFileFixture(t, root, "second.txt", "second")
+	}}
+	if err := files.MoveEntryTo(ctx, files, "first.txt", "second.txt"); !isFileFault(err, protocol.ErrorCodeConflict) {
+		t.Fatalf("expected a destination conflict, got %v", err)
+	}
+	for _, name := range []string{"first", "second"} {
+		data, err := os.ReadFile(filepath.Join(root, name+".txt"))
+		if err != nil || string(data) != name {
+			t.Errorf("%s after conflict = %q, %v", name, data, err)
 		}
 	}
 }

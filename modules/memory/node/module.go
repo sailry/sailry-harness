@@ -110,6 +110,10 @@ func (module) ToolsForTurn(ctx context.Context, host moduleapi.Host, inv *store.
 	}
 
 	client := turnMemoryClient(host, inv)
+	if a := inv.Session.Association; a != nil && a.Directory == store.DirectoryTeam && client.bot == nil {
+		// An unresolved group must not fall back to writing personal notes.
+		return nil, nil
+	}
 	settings, err := client.readSettings(ctx)
 	if err != nil {
 		return nil, err
@@ -755,7 +759,9 @@ func (s *turnState) execSave(ctx context.Context, call canonical.ToolRequest) en
 		}
 		globalFlag, _ := args["global"].(bool)
 		var bot *string
-		if own, _ := args["bot"].(bool); own {
+		// Never publish a group conversation's notes to a personal or global
+		// notebook, even when the model omits bot or asks for a global write.
+		if own, _ := args["bot"].(bool); own || groupOwner(s.storage.bot) {
 			bot = s.storage.bot
 			if bot == nil {
 				return nil, nil, nil, failFault(protocol.ErrorCodeInvalidRequest, "Bot memory requires an executing Bot")
@@ -769,7 +775,7 @@ func (s *turnState) execSave(ctx context.Context, call canonical.ToolRequest) en
 		// A Bot's own lessons follow it across projects; only a project fact
 		// stays in the current project.
 		project := s.project
-		if globalFlag || bot != nil && kind != "project" {
+		if !groupOwner(bot) && (globalFlag || bot != nil && kind != "project") {
 			project = nil
 		}
 		idVal, hasID := args["id"]

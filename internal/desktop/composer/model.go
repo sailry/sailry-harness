@@ -5,6 +5,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/kit"
+	"github.com/sailry/sailry-harness/internal/desktop/viewapi"
 )
 
 // The composer's view model: what the backend offers it (Context) and what
@@ -15,6 +16,13 @@ import (
 // from the backend's data. The composer reads it and changes none of it;
 // conversation changes go to State and the backend through Actions.
 type Context struct {
+	// ActiveLongTask belongs to the submitted or running turn, never to the next draft.
+	ActiveLongTask bool
+	// LongTaskMode is the profile preference shared by all eligible composers.
+	// A nil binding hides the feature and never opts a turn in.
+	LongTaskMode                                  *bool
+	ModelPicker                                   func(*ui.Context, kit.ModelSelectProps)
+	ModelControl                                  func(c *ui.Context, label, draft string, compact bool, open *bool, width float32, controls func(*ui.Context))
 	SingleModel, HideDevelopment, HideModelPicker bool
 	TopSlot, ToolbarSlot                          func(*ui.Context)
 	ToolbarCompactSlot                            func(*ui.Context)
@@ -106,12 +114,13 @@ type Context struct {
 	// height for a start surface; it still grows to its usual maximum lines.
 	// Zero keeps the two-line minimum.
 	EditorMinHeight float32
+	// Welcome keeps the footer footprint when a destination has no project controls.
+	Welcome *WelcomeStrip
 	// AboveSlot, when set, is a host row outside the input surface, aboveGap
 	// over it and under the activity strip; a queue tray shows between the
 	// two, still tucked onto the surface.
 	AboveSlot func(*ui.Context)
-	// Notice, when set with non-empty Text, renders a status tray stacked onto
-	// the top edge of the input surface using the queue tray's tucked layout.
+	// Model notices belong to the toolbar. Other notices sit above the input.
 	Notice *TrayNotice
 	// PackageBranch says a package's context control chooses the branch and
 	// worktree of the conversation's Git project: the bar shows that one
@@ -164,13 +173,11 @@ type Context struct {
 	EnterQueuesWhenRunning bool
 }
 
-// TrayNotice describes a status strip stacked directly onto the top edge of
-// the composer surface, sharing the queue tray's tucked geometry.
-type TrayNotice struct {
-	Text        string
-	ActionLabel string
-	OnAction    func()
-	Warning     bool
+// TrayNotice shares the mounted conversation's notice contract.
+type TrayNotice = viewapi.ComposerNotice
+
+func (ctx *Context) inlineModelHint() bool {
+	return ctx.Notice != nil && ctx.Notice.ModelHint
 }
 
 type ProfileModelStatus uint8
@@ -195,6 +202,8 @@ type PluginMode struct {
 
 // Model is a model the picker offers, as the backend lists it.
 type Model struct {
+	LongTaskDriver     string
+	NoTools            bool
 	ID, Name, Provider string
 	// CanonicalID is the normalized short model ID (last '/' segment) used to
 	// deduplicate identical models across channels.
@@ -314,9 +323,10 @@ type Host struct {
 
 // Project is a location choice: a project and its worktrees.
 type Project struct {
-	ID, Name  string
-	Host      string
-	Worktrees []Worktree
+	Icon, Color string
+	ID, Name    string
+	Host        string
+	Worktrees   []Worktree
 }
 
 // WorkspaceProjectPicker navigates the caller's project scope without moving
@@ -469,13 +479,15 @@ const (
 // Dictation is voice input's state, which the backend moves on: the phase
 // and, while recording, the last levels of the microphone, 0 to 1.
 type Dictation struct {
-	Phase  DictationPhase
-	Levels []float32
+	Preparation string // localized installation progress while preparing
+	Phase       DictationPhase
+	Levels      []float32
 }
 
 // Message is what Send and Queue take: the draft's text, its files, the
 // references chipped into it, and the choices it runs with.
 type Message struct {
+	LongTask    bool
 	Text        string
 	Attachments []*Attachment
 	References  []Reference

@@ -111,7 +111,18 @@ func ContactExecutionPermission(host native.Host, target string) protocol.Permis
 	return botnode.ContactExecutionPermission(host, target)
 }
 
-// EnsureContactSession returns the active Bot or Group desk session for target
+// ResolveLiveContact checks the current directory and captured speaker for a product operation.
+func ResolveLiveContact(ctx context.Context, host native.Host, inv *native.AgentInvocation, namespace string, allow TurnOriginMatcher) (ContactInfo, bool, error) {
+	return botnode.ResolveLiveContact(ctx, host, inv, namespace, allow)
+}
+
+// DefaultDirectorySession looks up the earliest active contact discussion
+// without creating one.
+func DefaultDirectorySession(ctx context.Context, host native.Host, namespace, kind, identity string) (protocol.SessionID, error) {
+	return botnode.DefaultDirectorySession(ctx, host, namespace, kind, identity)
+}
+
+// EnsureContactSession returns the default Bot or Group desk session for target
 // ("role:<uuid>" or "team:<uuid>"), creating one via the registered "bot"
 // module host if none exists yet.
 func EnsureContactSession(ctx context.Context, host native.Host, target string) (protocol.SessionID, error) {

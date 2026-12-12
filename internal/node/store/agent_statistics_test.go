@@ -352,6 +352,16 @@ func TestAgentStatisticsCacheCoverage(t *testing.T) {
 		if stats.Responses != 2 || stats.Usage == nil || stats.Usage.Input != 150 || stats.Observations.CacheRead != nil || history.work.usageRows != 1 {
 			return fmt.Errorf("appended response without cache usage: statistics=%+v, work=%+v", stats, history.work)
 		}
+		if err := appendUsage(canonical.Usage{Input: ptr(uint64(12)), Output: ptr(uint64(3)), CacheRead: ptr(uint64(13))}); err != nil {
+			return err
+		}
+		stats, history, err = ReadAgentStatisticsReusing(ctx, db, session.ID, history)
+		if err != nil {
+			return err
+		}
+		if stats.Usage.Input != 162 || stats.Usage.CachedInput != 60 || history.usage[0].metrics.CacheReadResponses != 1 {
+			return fmt.Errorf("invalid cache read affected usage coverage: %+v", history.usage[0].metrics)
+		}
 		return nil
 	}); err != nil {
 		t.Fatal(err)

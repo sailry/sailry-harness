@@ -11,7 +11,30 @@ import (
 // width changes. Its Effect API reuses a layer, but Painter has no gradient
 // clip. Copying the fade's device pixel rows with native image tint keeps
 // GPU batching and software rendering inexpensive without a shader interpreter.
-type dockFadeEffect struct{ reserve float32 }
+type dockFadeEffect struct {
+	reserve  float32
+	scrolled bool
+}
+
+const headerFade = 20
+
+func headerOpacity(t float32) float32 { return t * t * (3 - 2*t) }
+
+// Sample the docked header's smooth step in a single gradient over the
+// leading band. This leaves the native scroll bar and body untouched.
+func paintHeaderFade(p *ui.Painter, box ui.Rect, fill ui.Color) {
+	if box.W <= scrollStrip || box.H <= 0 {
+		return
+	}
+	box.W -= scrollStrip
+	box.H = min(headerFade, box.H/3)
+	var stops [5]ui.GradientStop
+	for i := range stops {
+		t := float32(i) / float32(len(stops)-1)
+		stops[i] = ui.GradientStop{At: t, Color: fill.Alpha(1 - headerOpacity(t))}
+	}
+	p.FillGradient(box, ui.LinearGradient{Angle: 180, Stops: stops[:]}, 0)
+}
 
 func (dockFadeEffect) EffectMargin() ui.Point { return ui.Point{} }
 
@@ -35,7 +58,17 @@ func (f dockFadeEffect) PaintEffect(p *ui.Painter, box ui.Rect, content *ui.Bitm
 			ui.Rect{X: x0 - layerX, Y: y0 - layerY, W: x1 - x0, H: y1 - y0},
 			ui.Rect{X: x0 / scale, Y: y0 / scale, W: (x1 - x0) / scale, H: (y1 - y0) / scale}, options)
 	}
-	copy(left, top, strip, fadeStart, ui.ImageOptions{})
+	// Ease clipped turns into the header without dimming the first message
+	// at rest or applying a second mask to the scroll bar.
+	solidTop := top
+	if f.scrolled {
+		solidTop = pixel(box.Y + min(headerFade, start/3))
+		for y := top; y < solidTop; y++ {
+			t := (y + 0.5 - top) / (solidTop - top)
+			copy(left, y, strip, y+1, ui.ImageOptions{Tint: ui.RGBA(255, 255, 255, headerOpacity(t))})
+		}
+	}
+	copy(left, solidTop, strip, fadeStart, ui.ImageOptions{})
 	copy(strip, top, right, bottom, ui.ImageOptions{})
 	for y := fadeStart; y < fadeEnd; y++ {
 		alpha := 1 - (y+0.5-fadeStart)/(fadeEnd-fadeStart)

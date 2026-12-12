@@ -65,9 +65,6 @@ func ExecuteCommand(ctx context.Context, db *sql.Conn, node, caller protocol.Nod
 	case "save_external_browser_settings":
 		value, events, err := SaveExternalBrowserSettings(ctx, db, *request.Command.Data.(*protocol.ExternalBrowserSettings))
 		return protocol.Output{Kind: "external_browser_settings", Data: value}, events, err
-	case "save_suggestion_settings":
-		value, events, err := SaveSuggestionSettings(ctx, db, *request.Command.Data.(*protocol.ConversationSuggestionSettings))
-		return protocol.Output{Kind: "suggestion_settings", Data: value}, events, err
 	case "save_power_settings":
 		return savePower(ctx, db, *request.Command.Data.(*protocol.PowerSettings))
 	case "save_telemetry_settings":

@@ -85,12 +85,18 @@ func (s ConversationState) HasBlankHistoryTurn() bool {
 	return missingConversationTurn(s.Snapshot, true) != nil
 }
 
+type childFrame struct {
+	sequence uint64
+	child    protocol.ConversationChild
+}
+
 type conversationHistoryRead struct{ cancel context.CancelFunc }
 
 func (w *conversationWatch) cancelOlderRead() {
 	if w.olderRead != nil {
 		w.olderRead.cancel()
 		w.olderRead = nil
+		w.projection.pagingChildren = nil
 	}
 	w.state.LoadingOlder = false
 }
@@ -142,6 +148,7 @@ func (c *Client) loadOlderConversation(ctx context.Context, session protocol.Ses
 	ctx, cancel := context.WithCancel(ctx)
 	read := &conversationHistoryRead{cancel: cancel}
 	w.olderRead, w.state.LoadingOlder = read, true
+	w.projection.pagingChildren = make(map[protocol.TurnID]childFrame)
 	c.conversationMu.Unlock()
 	defer cancel()
 	stop := context.AfterFunc(w.ctx, cancel)
@@ -186,8 +193,23 @@ func (c *Client) loadOlderConversation(ctx context.Context, session protocol.Ses
 	}
 	if err == nil {
 		current := w.projection.snapshot
-		err = mergeConversationPage(&current.Page, incoming, true, w.projection.hidden)
+		merged := current.Page
+		err = mergeConversationPage(&merged, incoming, true, w.projection.hidden)
 		if err == nil {
+			for _, frame := range w.projection.pagingChildren {
+				origin := frame.child.Origin
+				if frame.sequence <= sequence || !slices.ContainsFunc(incoming.Entries, func(entry protocol.ConversationEntry) bool {
+					return entry.Turn == origin.Turn && entry.ID == origin.Entry
+				}) {
+					continue
+				}
+				if err = mergeConversationChild(&merged, frame.child, false); err != nil {
+					break
+				}
+			}
+		}
+		if err == nil {
+			current.Page = merged
 			if partial == nil {
 				current.Page.NextBefore = incoming.NextBefore
 				current.Missing = append(current.Missing, missing...)
@@ -204,6 +226,7 @@ func (c *Client) loadOlderConversation(ctx context.Context, session protocol.Ses
 		}
 	}
 	w.olderRead, w.state.LoadingOlder = nil, false
+	w.projection.pagingChildren = nil
 	if !replaced {
 		w.state.OlderErr = err
 	}

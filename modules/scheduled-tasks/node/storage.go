@@ -3,7 +3,6 @@ package scheduledtasksnode
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"maps"
 	"strings"
 
@@ -46,112 +45,11 @@ func (c storageClient) dispatch(ctx context.Context, action protocol.DispatchCom
 }
 
 func (c storageClient) listSchedules(ctx context.Context) ([]protocol.DispatchSchedule, error) {
-	out, err := c.dispatch(ctx, protocol.DispatchCommand{Kind: "list_schedules"})
-	if err != nil {
-		return nil, err
-	}
-	switch v := out.Data.(type) {
-	case []protocol.DispatchSchedule:
-		if v == nil {
-			return []protocol.DispatchSchedule{}, nil
-		}
-		return v, nil
-	case *[]protocol.DispatchSchedule:
-		if v != nil && *v != nil {
-			return *v, nil
-		}
+	items, err := moduleapi.ListDispatchSchedules(ctx, c.dispatch)
+	if err == nil && items == nil {
 		return []protocol.DispatchSchedule{}, nil
 	}
-	raw, err := json.Marshal(out.Data)
-	if err != nil {
-		return nil, err
-	}
-	var items []protocol.DispatchSchedule
-	if err := json.Unmarshal(raw, &items); err != nil {
-		return nil, err
-	}
-	if items == nil {
-		items = []protocol.DispatchSchedule{}
-	}
-	return items, nil
-}
-
-func (c storageClient) listHandlers(ctx context.Context) ([]protocol.DispatchHandler, error) {
-	out, err := c.dispatch(ctx, protocol.DispatchCommand{Kind: "list_handlers"})
-	if err != nil {
-		return nil, err
-	}
-	switch v := out.Data.(type) {
-	case []protocol.DispatchHandler:
-		return v, nil
-	case *[]protocol.DispatchHandler:
-		if v != nil {
-			return *v, nil
-		}
-	}
-	raw, err := json.Marshal(out.Data)
-	if err != nil {
-		return nil, err
-	}
-	var items []protocol.DispatchHandler
-	if err := json.Unmarshal(raw, &items); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-func (c storageClient) listJobs(ctx context.Context, before *uint64, limit uint16) (protocol.DispatchPage, error) {
-	out, err := c.dispatch(ctx, protocol.DispatchCommand{
-		Kind: "list_jobs",
-		Data: &protocol.DispatchCommandListJobsPayload{Before: before, Limit: limit},
-	})
-	if err != nil {
-		return protocol.DispatchPage{}, err
-	}
-	switch v := out.Data.(type) {
-	case protocol.DispatchPage:
-		return v, nil
-	case *protocol.DispatchPage:
-		if v != nil {
-			return *v, nil
-		}
-	}
-	raw, err := json.Marshal(out.Data)
-	if err != nil {
-		return protocol.DispatchPage{}, err
-	}
-	var page protocol.DispatchPage
-	if err := json.Unmarshal(raw, &page); err != nil {
-		return protocol.DispatchPage{}, err
-	}
-	return page, nil
-}
-
-func (c storageClient) readJobResult(ctx context.Context, id protocol.JobID) (protocol.RequestOutcome, error) {
-	out, err := c.dispatch(ctx, protocol.DispatchCommand{
-		Kind: "read_result",
-		Data: &protocol.DispatchCommandReadResultPayload{ID: id},
-	})
-	if err != nil {
-		return protocol.RequestOutcome{}, err
-	}
-	switch v := out.Data.(type) {
-	case protocol.RequestOutcome:
-		return v, nil
-	case *protocol.RequestOutcome:
-		if v != nil {
-			return *v, nil
-		}
-	}
-	raw, err := json.Marshal(out.Data)
-	if err != nil {
-		return protocol.RequestOutcome{}, err
-	}
-	var outcome protocol.RequestOutcome
-	if err := json.Unmarshal(raw, &outcome); err != nil {
-		return protocol.RequestOutcome{}, err
-	}
-	return outcome, nil
+	return items, err
 }
 
 func (c storageClient) cancelJob(ctx context.Context, id protocol.JobID) (protocol.DispatchJob, error) {
@@ -212,7 +110,7 @@ func (c storageClient) executionNode(ctx context.Context, item protocol.Schedule
 			return c.host.LocalNodeID(), nil
 		}
 	}
-	handlers, err := c.listHandlers(ctx)
+	handlers, err := moduleapi.ListDispatchHandlers(ctx, c.dispatch)
 	if err != nil {
 		return protocol.NodeID{}, err
 	}
@@ -270,26 +168,6 @@ func (c storageClient) resolveConfig(ctx context.Context, cfg protocol.SessionCo
 	return c.host.ResolveModel(ctx, modelSpec, effort, &base)
 }
 
-func isOfflineFault(err error) bool {
-	var f *protocol.Fault
-	if !errors.As(err, &f) {
-		return false
-	}
-	switch f.Code {
-	case protocol.ErrorCodeUnavailable, protocol.ErrorCodeBusy, protocol.ErrorCodeOutcomeUnknown, protocol.ErrorCodeInternal, protocol.ErrorCodeCancelled:
-		return true
-	}
-	return false
-}
-
-func isMissingOrDeniedFault(err error) bool {
-	var f *protocol.Fault
-	if !errors.As(err, &f) {
-		return false
-	}
-	return f.Code == protocol.ErrorCodePermissionDenied || f.Code == protocol.ErrorCodeNotFound
-}
-
 func (c storageClient) visible(ctx context.Context, id string) (*protocol.ScheduledTaskEntry, error) {
 	rec, err := c.read(ctx, id)
 	if err != nil {
@@ -308,10 +186,10 @@ func (c storageClient) visible(ctx context.Context, id string) (*protocol.Schedu
 		Data: &protocol.CommandReadScheduledTaskPayload{ID: id},
 	})
 	if err != nil {
-		if isMissingOrDeniedFault(err) {
+		if moduleapi.IsDispatchHidden(err) {
 			return nil, nil
 		}
-		if isOfflineFault(err) {
+		if moduleapi.IsDispatchUnavailable(err) {
 			return &protocol.ScheduledTaskEntry{Task: rec.value, Revision: nil, Unavailable: true}, nil
 		}
 		return nil, err
@@ -439,7 +317,7 @@ func (c storageClient) scheduleChanges(ctx context.Context, task protocol.Schedu
 	if err != nil {
 		return nil, err
 	}
-	handlers, err := c.listHandlers(ctx)
+	handlers, err := moduleapi.ListDispatchHandlers(ctx, c.dispatch)
 	if err != nil {
 		return nil, err
 	}
@@ -490,7 +368,7 @@ func (c storageClient) scheduleRemovals(ctx context.Context, id string) ([]proto
 	if err != nil {
 		return nil, err
 	}
-	handlers, err := c.listHandlers(ctx)
+	handlers, err := moduleapi.ListDispatchHandlers(ctx, c.dispatch)
 	if err != nil {
 		return nil, err
 	}

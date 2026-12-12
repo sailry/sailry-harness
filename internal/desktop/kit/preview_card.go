@@ -57,7 +57,10 @@ func SessionCard(c *ui.Context, anchor ui.Element, s Session, detailed bool, sid
 				line(icons.Folder, s.Project)
 				line(icons.GitBranch, s.Branch)
 				if s.Path != "" {
-					ui.Text(c, s.Path).Font("monospace").FontSize(RowFont)
+					ui.Row(c).Gap(6).MinWidth(0).AlignItems(ui.Center).Children(func() {
+						ui.Icon(c, icons.FolderOpen).FontSize(14).Shrink(0)
+						ui.Text(c, s.Path).Font("monospace").FontSize(RowFont).Grow(1).Shrink(1).MinWidth(0)
+					})
 				}
 			})
 		})

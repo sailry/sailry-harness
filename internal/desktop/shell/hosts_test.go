@@ -98,11 +98,8 @@ func TestHostPage(t *testing.T) {
 	t.Run("sample links", testSampleLinks)
 }
 
-// TestRailHostOpensMonitor checks that hosts live in the rail's host
-// button, not as a sidebar group: it names the current host, and with
-// several hosts a menu opens any host's monitor without changing the
-// conversation.
-func TestRailHostOpensMonitor(t *testing.T) {
+// The sidebar footer opens a monitor without changing the conversation.
+func TestSidebarHostOpensMonitor(t *testing.T) {
 	data := &viewmodel.Data{Workspace: &viewmodel.Workspace{Hosts: []viewmodel.Host{
 		{ID: "local", Name: "local_host_name", Local: true},
 		{ID: "remote", Name: "Build node"},
@@ -119,10 +116,17 @@ func TestRailHostOpensMonitor(t *testing.T) {
 	if tester.HasText(i18n.In("en", "hosts")) {
 		t.Fatalf("the sidebar still has a Hosts group: %q", tester.Texts())
 	}
-	local := i18n.In("en", "local_host_name")
-	if _, ok := tester.Access(local); !ok {
-		t.Fatalf("the rail does not name the local host: %q", tester.Texts())
+	local := i18n.In("en", "sidebar_local_host")
+	footer, ok := tester.AccessByRole(ui.RoleMenuButton, local)
+	if !ok || footer.Bounds.X < RailWidth || footer.Bounds.Y < 600 || footer.Bounds.H != 37 || footer.Description != i18n.In("en", "live_connected") {
+		t.Fatalf("expected a connected host at the bottom of the sidebar, got %+v in %q", footer, tester.Texts())
 	}
+	for _, info := range tester.AccessAll() {
+		if info.Name == local && info.Bounds.X < RailWidth {
+			t.Fatal("the host picker is still on the rail")
+		}
+	}
+	a.hosts["remote"].Offline = true
 	selected := a.Sidebar.Selected
 	if err := tester.Click(local); err != nil {
 		t.Fatal(err)
@@ -136,14 +140,15 @@ func TestRailHostOpensMonitor(t *testing.T) {
 	if a.Sidebar.Selected != selected {
 		t.Fatal("opening a host changed the selected conversation")
 	}
-	inRail := false
-	for _, info := range tester.AccessAll() {
-		if info.Name == "Build node" && info.Bounds.X < RailWidth && info.Checked {
-			inRail = true
-		}
+	row, ok := tester.AccessByRole(ui.RoleMenuButton, "Build node")
+	if !ok || (!row.Checked && !row.Selected) || row.Bounds.X < RailWidth || row.Description != i18n.In("en", "resource_offline") {
+		t.Fatalf("the footer does not reflect the selected offline host: %+v", row)
 	}
-	if !inRail {
-		t.Fatalf("the rail does not show the open host as selected: %+v", tester.AccessAll())
+	a.hosts["remote"].Offline = false
+	tester.Frame()
+	row, ok = tester.AccessByRole(ui.RoleMenuButton, "Build node")
+	if !ok || row.Description != i18n.In("en", "live_connected") {
+		t.Fatalf("the footer did not refresh on reconnect: %+v", row)
 	}
 }
 
@@ -361,7 +366,7 @@ func testHostMenu(t *testing.T) {
 func openHostMore(t *testing.T, tt *ui.Tester) {
 	t.Helper()
 	for _, info := range tt.AccessAll() {
-		if info.Role == ui.RoleMenuButton && info.Name == i18n.In("en", "more") && info.Bounds.Y+info.Bounds.H <= HeaderHeight && info.Bounds.X > RailWidth {
+		if info.Role == ui.RoleMenuButton && info.Name == i18n.In("en", "more") && info.Bounds.Y+info.Bounds.H <= HeaderHeight {
 			tt.ClickAt(info.Bounds.X+info.Bounds.W/2, info.Bounds.Y+info.Bounds.H/2)
 			settle(tt)
 			return

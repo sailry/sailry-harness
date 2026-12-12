@@ -39,7 +39,7 @@ export default class extends View {
 	for _, current := range []theme.Mode{theme.Light, theme.Dark} {
 		mode = current
 		tester.Frame()
-		if renderErr != nil || !tester.HasText("09:00") || !tester.HasText("monospace/16/13") {
+		if renderErr != nil || !tester.HasText("09:00") || !tester.HasText("monospace/16/14") {
 			t.Fatalf("details lost runtime typography in mode %v: %v", mode, renderErr)
 		}
 	}

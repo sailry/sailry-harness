@@ -260,20 +260,6 @@ func TestDemoActions(t *testing.T) {
 		}
 	})
 
-	t.Run("Goal", func(t *testing.T) {
-		a, _, act := open(t, "lumen-web/pursuit")
-		cv := a.Data.Find("lumen-web/pursuit")
-		id := cv.Badges[0].ID
-		act(func(x *actions) { x.Badge(id, "goal-pause") })
-		if cv.Badges[0].Panel.Buttons[0].ID != "goal-resume" {
-			t.Fatalf("Pause: %+v", cv.Badges[0].Panel.Buttons)
-		}
-		act(func(x *actions) { x.Badge(id, "goal-end") })
-		if len(cv.Badges) != 0 {
-			t.Fatal("End kept the goal")
-		}
-	})
-
 	// Voice input plays on the clock and ends with the demo's words in the
 	// draft: no microphone opens and nothing is said of it.
 	t.Run("Dictation", func(t *testing.T) {

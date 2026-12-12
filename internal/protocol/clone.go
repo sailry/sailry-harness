@@ -2,6 +2,7 @@ package protocol
 
 import (
 	"reflect"
+	"slices"
 	"sync"
 )
 
@@ -98,4 +99,22 @@ func copyLayoutOf(t reflect.Type) copyLayout {
 	}
 	copyLayouts.Store(t, layout)
 	return layout
+}
+
+// CloneHostTools snapshots the host directory's tool list without sharing
+// optional metadata between the probe cache and its readers.
+func CloneHostTools(tools []HostTool) []HostTool {
+	if len(tools) == 0 {
+		return nil
+	}
+	out := slices.Clone(tools)
+	for i, tool := range tools {
+		if tool.Path != nil {
+			out[i].Path = new(*tool.Path)
+		}
+		if tool.Version != nil {
+			out[i].Version = new(*tool.Version)
+		}
+	}
+	return out
 }

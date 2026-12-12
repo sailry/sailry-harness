@@ -111,7 +111,7 @@ func TestTerminalTitleDropsShellPrompt(t *testing.T) {
 }
 
 // A terminal whose program reports work shows the running loader on its
-// row's elbow, as a running session does; one at rest shows none.
+// row's right edge, as a running session does; one at rest shows none.
 func TestTerminalRowRunningMark(t *testing.T) {
 	project := &viewmodel.Project{ID: "project", Name: "Project"}
 	status := viewmodel.Running

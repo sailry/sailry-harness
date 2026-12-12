@@ -39,14 +39,14 @@ func ExecuteDispatchAdmitted(ctx context.Context, db *sql.Conn, node protocol.No
 		output.Kind = "handlers"
 		output.Data, err = dispatchList[protocol.DispatchHandler](ctx, db, "dispatch_user_handlers", reference.Name)
 	case "save_handler":
-		handler, ok := dispatchValue[protocol.DispatchHandler](action.Data)
+		handler, ok := protocol.DataAs[protocol.DispatchHandler](action.Data)
 		if !ok {
 			return protocol.Output{}, nil, invalid("invalid dispatch handler")
 		}
 		output.Kind, changed = "handler", true
 		output.Data, err = saveDispatchHandler(ctx, db, reference, handler)
 	case "remove_handler":
-		input, ok := dispatchValue[protocol.DispatchCommandRemoveHandlerPayload](action.Data)
+		input, ok := protocol.DataAs[protocol.DispatchCommandRemoveHandlerPayload](action.Data)
 		if !ok {
 			return protocol.Output{}, nil, invalid("invalid dispatch handler removal")
 		}
@@ -68,14 +68,14 @@ func ExecuteDispatchAdmitted(ctx context.Context, db *sql.Conn, node protocol.No
 		output.Kind = "schedules"
 		output.Data, err = dispatchList[protocol.DispatchSchedule](ctx, db, "dispatch_user_schedules", reference.Name)
 	case "save_schedule":
-		schedule, ok := dispatchValue[protocol.DispatchSchedule](action.Data)
+		schedule, ok := protocol.DataAs[protocol.DispatchSchedule](action.Data)
 		if !ok {
 			return protocol.Output{}, nil, invalid("invalid dispatch schedule")
 		}
 		output.Kind, changed = "schedule", true
 		output.Data, err = saveDispatchSchedule(ctx, db, reference.Name, schedule, timestamp)
 	case "remove_schedule":
-		input, ok := dispatchValue[protocol.DispatchCommandRemoveSchedulePayload](action.Data)
+		input, ok := protocol.DataAs[protocol.DispatchCommandRemoveSchedulePayload](action.Data)
 		if !ok {
 			return protocol.Output{}, nil, invalid("invalid dispatch schedule removal")
 		}
@@ -89,7 +89,7 @@ func ExecuteDispatchAdmitted(ctx context.Context, db *sql.Conn, node protocol.No
 		_, err = db.ExecContext(ctx, "DELETE FROM dispatch_user_schedules WHERE package=?1 AND id=?2 AND user=?3", reference.Name, input.ID.String(), user)
 		output.Kind, changed = "removed", true
 	case "publish":
-		input, ok := dispatchValue[protocol.DispatchCommandPublishPayload](action.Data)
+		input, ok := protocol.DataAs[protocol.DispatchCommandPublishPayload](action.Data)
 		if !ok {
 			return protocol.Output{}, nil, invalid("invalid dispatch publication")
 		}
@@ -105,7 +105,7 @@ func ExecuteDispatchAdmitted(ctx context.Context, db *sql.Conn, node protocol.No
 		output = protocol.DispatchOutput{Kind: "published", Data: protocol.DispatchOutputPublishedPayload{Event: event.ID, Jobs: jobs}}
 		changed = true
 	case "enqueue":
-		input, ok := dispatchValue[protocol.DispatchCommandEnqueuePayload](action.Data)
+		input, ok := protocol.DataAs[protocol.DispatchCommandEnqueuePayload](action.Data)
 		if !ok {
 			return protocol.Output{}, nil, invalid("invalid dispatch enqueue")
 		}
@@ -136,28 +136,28 @@ func ExecuteDispatchAdmitted(ctx context.Context, db *sql.Conn, node protocol.No
 		output.Kind, changed = "job", true
 		output.Data, err = enqueueDispatch(ctx, db, &currentReference, handler, event, timestamp, sessionStart)
 	case "list_jobs":
-		input, ok := dispatchValue[protocol.DispatchCommandListJobsPayload](action.Data)
+		input, ok := protocol.DataAs[protocol.DispatchCommandListJobsPayload](action.Data)
 		if !ok {
 			return protocol.Output{}, nil, invalid("invalid dispatch page bounds")
 		}
 		output.Kind = "jobs"
 		output.Data, err = listDispatchJobs(ctx, db, reference.Name, input.Before, input.Limit)
 	case "read_job":
-		input, ok := dispatchValue[protocol.DispatchCommandReadJobPayload](action.Data)
+		input, ok := protocol.DataAs[protocol.DispatchCommandReadJobPayload](action.Data)
 		if !ok {
 			return protocol.Output{}, nil, invalid("invalid dispatch job")
 		}
 		output.Kind = "job"
 		output.Data, err = dispatchRequired[protocol.DispatchJob](ctx, db, "dispatch_jobs", reference.Name, "id", input.ID.String())
 	case "read_result":
-		input, ok := dispatchValue[protocol.DispatchCommandReadResultPayload](action.Data)
+		input, ok := protocol.DataAs[protocol.DispatchCommandReadResultPayload](action.Data)
 		if !ok {
 			return protocol.Output{}, nil, invalid("invalid dispatch job result")
 		}
 		output.Kind = "result"
 		output.Data, err = dispatchResult(ctx, db, node, reference.Name, input.ID)
 	case "cancel_job":
-		input, ok := dispatchValue[protocol.DispatchCommandCancelJobPayload](action.Data)
+		input, ok := protocol.DataAs[protocol.DispatchCommandCancelJobPayload](action.Data)
 		if !ok {
 			return protocol.Output{}, nil, invalid("invalid dispatch job cancellation")
 		}
@@ -366,19 +366,6 @@ func dispatchChanged(owners []string) protocol.Event {
 		}
 	}
 	return protocol.Event{Kind: "dispatch_changed", Data: protocol.EventDispatchChangedPayload{Packages: unique}}
-}
-
-func dispatchValue[Value any](input any) (Value, bool) {
-	switch value := input.(type) {
-	case Value:
-		return value, true
-	case *Value:
-		if value != nil {
-			return *value, true
-		}
-	}
-	var empty Value
-	return empty, false
 }
 
 func dispatchFault(err error) *protocol.Fault {

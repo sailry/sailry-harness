@@ -301,7 +301,7 @@ func searchCandidates(settings protocol.SearchSettings) []protocol.SearchDriver 
 	}
 	drivers := slices.Clone(settings.Order)
 	if settings.Driver.Kind == "driver" {
-		driver, ok := searchData[protocol.SearchDriver](settings.Driver.Data)
+		driver, ok := protocol.DataAs[protocol.SearchDriver](settings.Driver.Data)
 		if !ok {
 			return nil
 		}
@@ -321,18 +321,6 @@ func searchCandidates(settings protocol.SearchSettings) []protocol.SearchDriver 
 }
 func searchKeyRequired(driver protocol.SearchDriver) bool {
 	return driver != protocol.SearchDriverExa && driver != protocol.SearchDriverSearxng && driver != protocol.SearchDriverModel
-}
-func searchData[T any](value any) (T, bool) {
-	switch value := value.(type) {
-	case T:
-		return value, true
-	case *T:
-		if value != nil {
-			return *value, true
-		}
-	}
-	var zero T
-	return zero, false
 }
 
 type searchFailure struct {

@@ -75,6 +75,22 @@ func (s *State) confirmDelete(c *ui.Context, targets ...*preview.Conversation) {
 	s.confirm = confirm{open: true, title: i18n.T(c, "session_delete"), message: message, action: i18n.T(c, "settings_delete"), run: run}
 }
 
+func (s *State) confirmSectionDelete(c *ui.Context, name string, run func()) {
+	if s.confirm.open || run == nil {
+		return
+	}
+	if name == "" {
+		name = i18n.T(c, "conversation")
+	}
+	s.confirm = confirm{
+		open:    true,
+		title:   i18n.T(c, "session_delete"),
+		message: i18n.T(c, "session_delete_private_named", "name", name),
+		action:  i18n.T(c, "settings_delete"),
+		run:     run,
+	}
+}
+
 func (s *State) deletePreview(targets []*preview.Conversation) {
 	removed := make(map[*preview.Conversation]bool, len(targets))
 	for _, cv := range targets {

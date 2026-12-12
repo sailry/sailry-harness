@@ -114,6 +114,11 @@ plugins_install: 설치
 plugins_information: 정보
 composer: 당신이 달성하고 싶은 것을 설명하십시오
 composer_attachment: 첨부 파일 추가
+composer_long_task: 장기 작업
+composer_long_task_active: 완료되면 자동으로 종료됩니다. 일찍 끝내려면 중지를 누르세요.
+composer_long_task_driver: 끌 때까지 %{driver}로 실행
+composer_long_task_on: 끌 때까지 사용
+composer_long_task_unavailable: 대기 중인 대화, 실행 모드 및 도구 지원 모델이 필요합니다
 send: 보내기
 chat_stop: 중지
 composer_select_model: 모델 선택
@@ -655,12 +660,12 @@ composer_mode_flagship: 협업
 composer_mode_code_description: 코드, 파일, 자료를 다루며 대부분의 작업에 적합
 composer_mode_plan_description: 코드를 실행하거나 파일을 쓰지 않고 프로젝트와 방안을 계획
 composer_mode_flagship_description: 여러 에이전트로 코드와 파일을 처리하며 리팩터링과 정리에 적합
-composer_permission_ask: 항상 물어보기
 composer_permission_smart: 스마트 권한
+composer_permission_smart_description: 일반 및 샌드박스 작업을 자동 승인하고, 위험한 편집이나 명령 전에 묻기
+composer_permission_ask: 항상 물어보기
 composer_permission_project: 프로젝트 액세스
 composer_permission_full: 전체 액세스
 composer_permission_ask_description: 파일을 편집하거나 명령을 실행하기 전에 묻기
-composer_permission_smart_description: 일반 및 샌드박스 작업을 자동 승인하고, 위험한 편집이나 명령 전에 묻기
 composer_permission_project_description: 프로젝트 파일 자동 편집; 명령 실행 전에 묻기
 composer_permission_full_description: 프로젝트 외부에서도 파일을 편집하고 명령을 자동으로 실행
 composer_host_local: 로컬
@@ -929,18 +934,12 @@ sandbox_settings_conflict: 명령 샌드박스 설정이 변경되었습니다. 
 sandbox_settings_failed: 명령 샌드박스 설정을 불러오거나 저장할 수 없습니다
 sandbox_settings_saved: 저장됨
 sandbox_settings_unknown: 명령 샌드박스 설정의 저장 여부를 확인할 수 없습니다. 새로고침하세요
-settings_prompt_suggestions: 답변 후 추천 표시
-settings_prompt_suggestions_description: 답변이 끝나면 최근 대화를 바탕으로 다음 질문을 추천합니다
-settings_suggestion_model: 추천 모델
-settings_suggestion_model_follow: 대화 모델 따르기
-suggestion_settings_failed: 추천 설정을 불러오거나 저장할 수 없습니다
-suggestion_settings_conflict: 추천 설정이 변경되었습니다. 새로고침하세요
-suggestion_settings_unknown: 추천 설정의 저장 여부를 확인할 수 없습니다. 새로고침하세요
 session_order_created: 생성 시간
 session_order_updated: 업데이트 시간
 session_order_recent: 최근 업데이트
 session_order_name: 이름
 sidebar_sort: 정렬
+sidebar_toggle_two_line: 두 줄 보기 전환
 settings_about_description: 앱 버전 및 빌드 정보
 settings_backup_description: 데이터 및 백업 관리
 settings_build: 빌드 유형
@@ -1040,6 +1039,7 @@ telemetry_metrics_description: 익명 기능 사용 횟수
 telemetry_reset_action: 재설정
 telemetry_saved: 개인정보 설정을 저장했습니다
 telemetry_send_action: 진단 정보 보내기
+telemetry_send_incident: '%{time} 오류 보고'
 telemetry_support: 지원
 telemetry_title: 진단 및 개인정보
 telemetry_unknown: 결과를 알 수 없습니다. 새로고침하여 확인하세요
@@ -1424,6 +1424,7 @@ pane_drag: 분할하려면 드래그
 pane_group: 분할 그룹 %{number}
 pane_restore: Restore
 pane_limit: A split holds %{count} panes at most
+pane_too_narrow: 분할하려면 창 너비를 늘리세요
 workspace_tab_keep: 고정
 workspace_tab_release: 고정 해제
 workspace_tab_unsplit: 분할 해제
@@ -1834,6 +1835,9 @@ telemetry_diagnostics_failed: 진단 정보 전송을 확인하지 못했습니�
 settings_build_debug: 개발
 settings_build_release: 릴리스
 updates_source_unready: 업데이트 소스가 구성되지 않았습니다
+updates_check_failed: 업데이트를 확인하지 못했습니다
+updates_access_denied: 업데이트 서버가 접근을 거부했습니다
+updates_rate_limited: 업데이트 요청이 너무 많습니다. 나중에 다시 시도하세요
 updates_manifest_invalid: 업데이트 메타데이터가 잘못되었습니다
 updates_signature_invalid: 업데이트 서명이 잘못되었습니다
 updates_digest_invalid: 업데이트 패키지가 손상되었습니다
@@ -1966,6 +1970,11 @@ queue_draft_present: 입력창에 초안이 있습니다
 tool_read_skill_resource: 스킬 자원 읽기
 tool_session_title: 세션 제목 설정
 queue_read: 보기
+sidebar_workspace: 작업 공간
+sidebar_local_host: 로컬 호스트
+chat_assets_current: 현재 세션
+chat_assets_project: 프로젝트 세션
+chat_assets_usage: 컨텍스트 사용량
 chat_assets_title: 활동
 chat_assets_activity: 봇
 chat_assets_changes: 변경

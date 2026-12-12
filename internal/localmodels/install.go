@@ -94,13 +94,9 @@ func (registry *Registry) Install(ctx context.Context, id string, report Report)
 }
 
 func (registry *Registry) transfer(stop context.Context, id string, definition *protocol.ModelsDefinition, path string, mirror *string, report Report) error {
-	downloads := make([]assets.Download, 0, len(definition.Assets))
-	for _, asset := range definition.Assets {
-		address, err := assets.URL(asset, mirror)
-		if err != nil {
-			return assetError(err)
-		}
-		downloads = append(downloads, assets.Download{File: assets.File{Name: asset.Name, Size: asset.Bytes, SHA256: asset.Sha256}, URL: address})
+	downloads, err := assets.Downloads(definition.Assets, mirror)
+	if err != nil {
+		return assetError(err)
 	}
 	if err := assets.Prepare(stop, registry.client, path, downloads, func(progress assets.Progress) { reportAssets(report, progress) }); err != nil {
 		return assetError(err)

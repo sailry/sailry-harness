@@ -20,11 +20,14 @@ class CreationDraft extends ChangeNotifier {
     Map<String, dynamic>? initialTeam,
     Map<String, dynamic>? initialRole,
   }) : _projectId = initialProject == '' ? null : initialProject,
+       _worktreeId =
+           initialProject == null ||
+               initialProject.isEmpty ||
+               initialWorktree == ''
+           ? null
+           : initialWorktree,
        _team = initialTeam == null ? null : Map.of(initialTeam),
        _role = initialRole == null ? null : Map.of(initialRole) {
-    worktree = worktrees
-        .where((tree) => tree['id'] == initialWorktree)
-        .firstOrNull;
     _sync();
     host.addListener(_changed);
   }
@@ -71,7 +74,7 @@ class CreationDraft extends ChangeNotifier {
   final _attachments = <String, List<PickedAttachment>>{};
 
   List<PickedAttachment> get files =>
-      _attachments.putIfAbsent(text(worktree?['id']), () => []);
+      _attachments.putIfAbsent(_worktreeId ?? '', () => []);
 
   void clearInput() {
     input.clear();
@@ -95,7 +98,15 @@ class CreationDraft extends ChangeNotifier {
     notifyListeners();
   }
 
-  Map<String, dynamic>? worktree;
+  // Keep the selected ID even while the workspace is absent. Its draft must
+  // never be sent to a different workspace after a catalog refresh.
+  String? _worktreeId;
+  Map<String, dynamic>? get worktree =>
+      worktrees.where((tree) => tree['id'] == _worktreeId).firstOrNull;
+  set worktree(Map<String, dynamic>? value) {
+    _worktreeId = value?['id'] as String?;
+  }
+
   Map<String, dynamic> config = {};
   Map<String, dynamic>? _created;
   ({String id, int revision})? _admitted;
@@ -144,11 +155,11 @@ class CreationDraft extends ChangeNotifier {
       .where((provider) => objects(provider['models']).isNotEmpty)
       .toList();
 
-  List<Map<String, dynamic>> get worktrees => project == null
+  List<Map<String, dynamic>> get worktrees => _projectId == null
       ? []
       : objects(
           host.snapshot['worktrees'],
-        ).where((tree) => tree['project'] == project!['id']).toList();
+        ).where((tree) => tree['project'] == _projectId).toList();
 
   bool get hasModel =>
       host.ownsCredential(config['credential']) &&
@@ -175,9 +186,7 @@ class CreationDraft extends ChangeNotifier {
   }
 
   void _sync() {
-    worktree =
-        worktrees.where((tree) => tree['id'] == worktree?['id']).firstOrNull ??
-        worktrees.firstOrNull;
+    _worktreeId ??= worktrees.firstOrNull?['id'] as String?;
     if (!_defaultsCaptured && !_configChosen) {
       final defaults = object(object(host.snapshot['defaults'])['config']);
       config = {

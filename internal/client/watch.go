@@ -251,6 +251,16 @@ func (client *Client) openObservation(ctx context.Context) (*observation, error)
 }
 
 func (client *Client) initializeObservation(ctx context.Context, subscription link.Subscription, resuming bool) (*observation, error) {
+	initialCtx, cancelInitial := context.WithTimeout(ctx, initialObservationTimeout)
+	defer cancelInitial()
+	update, err := subscription.Next(initialCtx)
+	if err != nil {
+		subscription.Close()
+		if initialCtx.Err() != nil && ctx.Err() == nil {
+			err = fault(protocol.ErrorCodeUnavailable, "initial snapshot timed out")
+		}
+		return nil, err
+	}
 	client.mu.Lock()
 	if client.project.generation == ^uint64(0) {
 		client.mu.Unlock()
@@ -258,8 +268,9 @@ func (client *Client) initializeObservation(ctx context.Context, subscription li
 		return nil, fault(protocol.ErrorCodeInternal, "subscription generation exhausted")
 	}
 	generation := client.project.generation + 1
-	var err error
-	if resuming {
+	// A resume can return a full snapshot after a restore. Its cursor may
+	// precede the cache, so only incremental replies retain the old cursor.
+	if resuming && update.Kind == "events" {
 		err = client.project.ReconnectResume(generation)
 	} else {
 		err = client.project.Reconnect(generation)
@@ -269,15 +280,10 @@ func (client *Client) initializeObservation(ctx context.Context, subscription li
 		subscription.Close()
 		return nil, err
 	}
-	initialCtx, cancelInitial := context.WithTimeout(ctx, initialObservationTimeout)
-	update, err := subscription.Next(initialCtx)
-	if err == nil {
-		_, err = client.apply(initialCtx, generation, update)
-	}
+	_, err = client.apply(initialCtx, generation, update)
 	if err != nil && initialCtx.Err() != nil && ctx.Err() == nil {
 		err = fault(protocol.ErrorCodeUnavailable, "initial snapshot timed out")
 	}
-	cancelInitial()
 	if err != nil {
 		subscription.Close()
 		return nil, err

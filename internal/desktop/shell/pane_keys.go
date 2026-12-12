@@ -122,6 +122,9 @@ func (a *App) newConversationBeside(c *ui.Context, from panes.Target, p panes.Pl
 		kit.Toast(c, kit.Failed, i18n.T(c, "pane_limit", "count", strconv.Itoa(panes.Limit)))
 		return
 	}
+	if !a.canSplitPane(c, from, p) {
+		return
+	}
 	a.panes.enlarged = panes.Target{}
 	if created, ok := a.newConversationFrom(from); ok {
 		a.dropPane(c, from, created, "", p)

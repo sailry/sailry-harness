@@ -48,7 +48,7 @@ func contextSection(c *ui.Context, id, title, aside string, first bool, body fun
 		ui.Row(c).FillWidth().Gap(12).AlignItems(ui.Center).Children(func() {
 			ui.Text(c, title).FontSize(kit.RowFont).Grow(1).SingleLine()
 			if aside != "" {
-				kit.Level(c, ui.Text(c, aside).FontSize(kit.CaptionFont).TextColor(p.MutedForeground).SingleLine().MinWidth(0).Shrink(1), 12, aside)
+				kit.Level(c, ui.Text(c, aside).FontSize(kit.CaptionFont).TextColor(p.MutedForeground).SingleLine().MinWidth(0).Shrink(1), kit.CaptionFont, aside)
 			}
 		})
 		body()
@@ -407,10 +407,7 @@ func contextUsage(c *ui.Context, s *ContextMeterState, d *ContextStats) {
 		}
 		return Count(int(*n))
 	}
-	hit := -1.0
-	if d.Input != nil && *d.Input > 0 && d.Cached != nil {
-		hit = min(100, float64(*d.Cached)*100/float64(*d.Input))
-	}
+	hit, hasHit := CacheHitRate(d.Input, d.Cached)
 	outputNote := i18n.T(c, "meter_output_note")
 	if d.Reasoning != nil {
 		outputNote = i18n.T(c, "meter_reasoning") + " " + Count(int(*d.Reasoning))
@@ -419,13 +416,13 @@ func contextUsage(c *ui.Context, s *ContextMeterState, d *ContextStats) {
 		{label: i18n.T(c, "meter_input"), value: count(d.Input), note: i18n.T(c, "meter_input_note")},
 		{label: i18n.T(c, "meter_output"), value: count(d.Output), note: outputNote},
 	}
-	if hit >= 0 {
-		figures = append(figures, contextFigure{label: i18n.T(c, "meter_cache_hit"), value: fmt.Sprintf("%.0f%%", hit),
+	if hasHit {
+		figures = append(figures, contextFigure{label: i18n.T(c, "meter_cache_hit"), value: CacheHitLabel(hit),
 			note: i18n.T(c, "meter_cache_read") + " " + Count(int(*d.Cached))})
 	}
 	contextSection(c, "usage", i18n.T(c, "meter_session_usage"), strings.Join(aside, " · "), false, func() {
 		contextFigures(c, "usage", 20, figures)
-		if hit >= 0 {
+		if hasHit {
 			contextBar(c.Key("cache"), i18n.T(c, "meter_cache_hit"), 100, []barPart{{hit, p.Success}})
 		}
 		if d.ToolCalls == nil && d.Children == 0 {
@@ -502,7 +499,7 @@ func contextTiming(c *ui.Context, d *ContextStats) {
 		})
 		if d.Speed != nil && d.Response != nil {
 			ui.Text(c.Key("speed"), fmt.Sprintf("%s %.1f %s", contextTPSLabel, *d.Speed, i18n.T(c, "meter_speed_unit"))).
-				FontSize(12).TextColor(p.MutedForeground).SingleLine()
+				FontSize(kit.RowFont).TextColor(p.MutedForeground).SingleLine()
 		}
 	})
 }

@@ -345,7 +345,7 @@ func (s *State) toolbar(c *ui.Context, valid, wide bool) {
 		ui.Row(c.Key("filter")).Width(168).Height(28).PaddingX(8).Gap(6).Radius(p.Radius).Border(1, p.Input).Shrink(0).
 			AlignItems(ui.Center).Children(func() {
 			ui.Icon(c, icons.Search).FontSize(14).TextColor(p.MutedForeground)
-			ui.TextInputBase(c.Key("input"), &s.filter).Grow(1).FontSize(13).Placeholder(i18n.T(c, "directory_filter")).
+			ui.TextInputBase(c.Key("input"), &s.filter).Grow(1).FontSize(kit.RowFont).Placeholder(i18n.T(c, "directory_filter")).
 				Label(i18n.T(c, "directory_filter")).PlaceholderColor(p.MutedForeground).Disabled(!valid)
 			if s.filter != "" {
 				kit.IconButton(c.Key("clear"), icons.Close, i18n.T(c, "directory_filter"), 20, false).OnClick(func() { s.filter = "" })
@@ -424,7 +424,7 @@ func (s *State) addressBar(c *ui.Context, off bool) {
 		Background(p.Muted).AlignItems(ui.Center).Clip()
 	if s.editing {
 		bar.Border(1, p.Ring).Children(func() {
-			input := ui.TextInputBase(c.Key("input"), &s.address).Grow(1).FontSize(13).Label(i18n.T(c, "directory_address")).
+			input := ui.TextInputBase(c.Key("input"), &s.address).Grow(1).FontSize(kit.RowFont).Label(i18n.T(c, "directory_address")).
 				Disabled(off).AutoFocus()
 			if input.Submitted() && strings.TrimSpace(s.address) != "" {
 				s.navigate(strings.TrimSpace(s.address), push, 0)

@@ -18,7 +18,7 @@ type notebookConfiguration struct {
 	Entries  []memoryEntry   `json:"entries,omitempty"`
 }
 
-// Personal notes and Bot notes follow their desktop. Project-specific notes
+// Personal notes and Bot notes follow their desktop. Group and project notes
 // remain on their project's Node even when they share a physical body page.
 func (module) ExportConfiguration(ctx context.Context, source moduleapi.ConfigurationReader) (json.RawMessage, error) {
 	rows, err := source.Values("memory/")
@@ -35,7 +35,7 @@ func (module) ExportConfiguration(ctx context.Context, source moduleapi.Configur
 	}
 	section := notebookConfiguration{Settings: rows[settingsKey].Value}
 	for _, note := range notes {
-		if note.Summary.Project != nil {
+		if note.Summary.Project != nil || groupOwner(note.Summary.Bot) {
 			continue
 		}
 		if note.Summary.Bot != nil {
@@ -99,8 +99,8 @@ func (module) ApplyConfiguration(ctx context.Context, target moduleapi.Configura
 	usedKeys := make(map[string]bool, len(doc.Entries)+len(locals))
 	for i := range doc.Entries {
 		note := &doc.Entries[i]
-		if note.Summary.Project != nil {
-			return failFault(protocol.ErrorCodeInvalidRequest, "project memory cannot be synchronized")
+		if note.Summary.Project != nil || groupOwner(note.Summary.Bot) {
+			return failFault(protocol.ErrorCodeInvalidRequest, "project and group memory cannot be synchronized")
 		}
 		if note.Summary.Bot != nil {
 			id, ok := roles[*note.Summary.Bot]
@@ -121,19 +121,25 @@ func (module) ApplyConfiguration(ctx context.Context, target moduleapi.Configura
 		usedKeys[key] = true
 	}
 	for _, note := range locals {
-		if note.Summary.Project != nil {
+		if note.Summary.Project != nil || groupOwner(note.Summary.Bot) {
 			id, err := normalizeID(note.Summary.ID)
 			if err != nil {
 				return err
 			}
-			projectID, err := normalizeID(*note.Summary.Project)
-			if err != nil {
-				return err
+			var localScope string
+			if note.Summary.Project != nil {
+				projectID, err := normalizeID(*note.Summary.Project)
+				if err != nil {
+					return err
+				}
+				note.Summary.Project = &projectID
+				localScope = "project-memory/" + projectID
+			} else {
+				localScope = "group-memory/" + *note.Summary.Bot
 			}
 			note.Summary.ID = id
-			note.Summary.Project = &projectID
 			for usedKeys[entryKey(note.Summary.ID)] {
-				note.Summary.ID = uuid.NewSHA1(uuid.NameSpaceOID, []byte("project-memory/"+projectID+"/"+note.Summary.ID)).String()
+				note.Summary.ID = uuid.NewSHA1(uuid.NameSpaceOID, []byte(localScope+"/"+note.Summary.ID)).String()
 			}
 			usedKeys[entryKey(note.Summary.ID)] = true
 			doc.Entries = append(doc.Entries, note)

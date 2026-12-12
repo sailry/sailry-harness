@@ -494,8 +494,8 @@ func contextSummary(c *ui.Context, s *ContextMeterState, d *ContextStats) {
 			if d.Threshold > 0 {
 				notes = append(notes, strings.ReplaceAll(i18n.T(c, "meter_compact_at"), "%{value}", contextBoundLabel(d.Threshold)))
 			}
-			if rate := contextHitRate(d.CurrentInput, d.CurrentCached); rate != "" {
-				notes = append(notes, i18n.T(c, "meter_cache_hit")+" "+rate)
+			if rate, ok := CacheHitRate(d.CurrentInput, d.CurrentCached); ok {
+				notes = append(notes, i18n.T(c, "meter_cache_hit")+" "+CacheHitLabel(rate))
 			}
 			if len(notes) > 0 {
 				ui.Text(c.Key("notes"), strings.Join(notes, " · ")).FontSize(kit.CaptionFont).TextColor(p.MutedForeground)
@@ -595,13 +595,21 @@ func meterFigures(c *ui.Context, set MetricSet) {
 	}
 }
 
-// contextHitRate is the share of a request's input read from the cache, ""
-// where unknown.
-func contextHitRate(input, cached *uint64) string {
+// CacheHitRate returns the percentage of input tokens read from cache.
+// A missing measurement is distinct from a reported zero.
+func CacheHitRate(input, cached *uint64) (float64, bool) {
 	if input == nil || *input == 0 || cached == nil || *cached > *input {
-		return ""
+		return 0, false
 	}
-	return percentLabel(float64(*cached) * 100 / float64(*input))
+	return float64(*cached) * 100 / float64(*input), true
+}
+
+// CacheHitLabel preserves one decimal place for small rates across surfaces.
+func CacheHitLabel(rate float64) string {
+	if rate < 10 {
+		return fmt.Sprintf("%.1f%%", math.Round(rate*10)/10)
+	}
+	return fmt.Sprintf("%.0f%%", math.Round(rate))
 }
 
 func contextBoundLabel(n uint64) string {
@@ -609,17 +617,6 @@ func contextBoundLabel(n uint64) string {
 		return contextUnknown
 	}
 	return tokenLabel(&n, false)
-}
-
-func contextCacheLabel(input, cached *uint64) string {
-	if input == nil && cached == nil {
-		return contextUnknown
-	}
-	rate := contextUnknown
-	if input != nil && *input > 0 && cached != nil && *cached <= *input {
-		rate = percentLabel(float64(*cached) * 100 / float64(*input))
-	}
-	return rate + " · " + tokenLabel(cached, false) + " / " + tokenLabel(input, false)
 }
 
 // contextToggle is the popover's last row: Show details under the summary,

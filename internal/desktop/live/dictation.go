@@ -14,10 +14,9 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/composer"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/kit"
-	"github.com/sailry/sailry-harness/internal/desktop/settings"
-	"github.com/sailry/sailry-harness/internal/desktop/shell"
 	"github.com/sailry/sailry-harness/internal/localmodels/assets"
 	"github.com/sailry/sailry-harness/internal/localmodels/onnx"
+	"github.com/sailry/sailry-harness/internal/protocol"
 	"github.com/sailry/sailry-harness/internal/speech"
 	"github.com/sailry/sailry-harness/internal/speech/capture"
 	"github.com/sailry/sailry-harness/internal/speech/models"
@@ -167,20 +166,9 @@ func dictationKey(err error) string {
 	return "dictation_failed"
 }
 
-// dictationNotice shows a dictation's outcome. A missing model opens
-// Settings › Dictation instead; unavailable runtime, denied permission or an
-// invalid model also jump to Settings › Dictation alongside the toast so the
-// user can inspect or fix voice settings immediately.
+// Keep setup failures in the composer so the draft stays visible.
 func (r *Runtime) dictationNotice(c *ui.Context, key string) {
-	root := r.localRuntime()
 	switch key {
-	case "dictation_model_missing":
-		root.App.Settings.Open(settings.Dictation)
-		root.App.Navigate(shell.SettingsPage)
-	case "dictation_unavailable", "dictation_permission", "dictation_model_invalid":
-		root.App.Settings.Open(settings.Dictation)
-		root.App.Navigate(shell.SettingsPage)
-		kit.Toast(c, kit.Failed, i18n.T(c, key))
 	case "dictation_empty", "dictation_draft_changed":
 		kit.Message(c, i18n.T(c, key))
 	default:
@@ -207,21 +195,23 @@ func (x *conversationActions) Dictate(d *composer.Dictation, command composer.Di
 			root.dictationNotice(x.c, "dictation_storage")
 			return
 		}
-		lease, err := manager.Capture(root.Preferences.Data.DictationModel())
-		if err != nil {
-			root.dictationNotice(x.c, dictationKey(err))
-			return
-		}
+		model := root.Preferences.Data.DictationModel()
+		app := root.App
+		page, pane, selected, node := app.Page, app.ActiveWorkspacePane(), app.Sidebar.Selected, app.Sidebar.SelectedNode()
 		if state.backend.recognizer == nil {
 			state.backend = systemDictation()
 		}
 		ctx, cancel := context.WithCancel(root.ctx)
 		session := &dictationSession{
-			comp: x.comp, view: d, lease: lease, backend: state.backend,
+			comp: x.comp, view: d, model: model, manager: manager, backend: state.backend,
+			draft: x.comp.Draft, start: x.comp.DictationCaret(),
+			current: func() bool {
+				return root.App == app && app.Page == page && app.ActiveWorkspacePane() == pane && app.Sidebar.Selected == selected && app.Sidebar.SelectedNode() == node && !x.readonly()
+			},
 			language: speech.ParseLanguage(root.Preferences.Data.DictationLanguage()),
 			device:   root.Preferences.Data.DictationMicrophone(),
 			ctx:      ctx, cancel: cancel, finish: make(chan struct{}),
-			post: root.enqueue, readonly: x.readonly, notify: root.dictationNotice,
+			post: root.enqueue, notify: root.dictationNotice,
 		}
 		session.released = func() {
 			if state.active == session {
@@ -234,7 +224,6 @@ func (x *conversationActions) Dictate(d *composer.Dictation, command composer.Di
 		if !root.async(session.run) {
 			session.end()
 			cancel()
-			lease.Release()
 			state.active = nil
 		}
 	case composer.FinishDictation:
@@ -245,7 +234,7 @@ func (x *conversationActions) Dictate(d *composer.Dictation, command composer.Di
 		if session := state.active; session != nil && session.view == d {
 			session.abandon()
 		} else {
-			d.Phase, d.Levels = composer.Idle, nil
+			*d = composer.Dictation{}
 		}
 	}
 }
@@ -256,7 +245,9 @@ func (x *conversationActions) Dictate(d *composer.Dictation, command composer.Di
 type dictationSession struct {
 	comp     *composer.State
 	view     *composer.Dictation
-	lease    *models.Capture
+	model    *protocol.ModelID
+	current  func() bool
+	manager  *models.Manager
 	backend  dictationBackend
 	language speech.Language
 	device   *string
@@ -267,20 +258,14 @@ type dictationSession struct {
 	finished sync.Once
 
 	post     func(func(*ui.Context))
-	readonly func() bool
 	notify   func(*ui.Context, string)
 	released func() // the worker has returned
 
 	// The UI thread's.
-	ended   bool                // the view is idle again; later updates are dropped
-	partial *dictationInsertion // the transcript in the draft so far
-}
-
-// dictationInsertion is the transcript as it was put in the draft, in
-// runes.
-type dictationInsertion struct {
-	start, end int
-	text       string
+	ended   bool
+	draft   string // expected draft after the last insert
+	start   int    // original caret in runes
+	partial string
 }
 
 const (
@@ -293,7 +278,7 @@ const (
 // end leaves the view idle. The UI thread calls it.
 func (s *dictationSession) end() {
 	s.ended = true
-	s.view.Phase, s.view.Levels = composer.Idle, nil
+	*s.view = composer.Dictation{}
 }
 
 // stop finishes the recording; the worker transcribes what it has.
@@ -313,7 +298,6 @@ func (s *dictationSession) abandon() {
 // recognizer, the recording and the final transcript.
 func (s *dictationSession) run() {
 	defer s.post(func(*ui.Context) { s.released() })
-	defer s.lease.Release()
 	defer s.cancel()
 	text, key := s.record()
 	if s.ctx.Err() != nil {
@@ -324,11 +308,30 @@ func (s *dictationSession) run() {
 
 // record returns the transcript or the key of the failure's message.
 func (s *dictationSession) record() (string, string) {
-	if !s.lease.Ready() {
-		return "", "dictation_model_missing"
+	lease, err := s.manager.PrepareCapture(s.ctx, s.model)
+	if err != nil {
+		if errors.Is(err, assets.ErrCancelled) {
+			s.post(func(*ui.Context) {
+				if !s.ended {
+					s.abandon()
+				}
+			})
+			return "", ""
+		}
+		return "", dictationKey(err)
 	}
-	if s.ctx.Err() != nil {
+	defer lease.Release()
+	// A slow install can finish after the user has left this draft.
+	ready := make(chan struct{})
+	s.post(func(c *ui.Context) {
+		if s.checkDraft(c) {
+			close(ready)
+		}
+	})
+	select {
+	case <-s.ctx.Done():
 		return "", ""
+	case <-ready:
 	}
 	granted, err := s.backend.permission(s.ctx)
 	if s.ctx.Err() != nil {
@@ -337,7 +340,7 @@ func (s *dictationSession) record() (string, string) {
 	if err != nil || !granted {
 		return "", "dictation_permission"
 	}
-	graph, tokens := s.lease.Paths()
+	graph, tokens := lease.Paths()
 	recognizer, err := s.backend.recognizer(graph, tokens, s.language)
 	if err != nil {
 		return "", dictationKey(err)
@@ -362,10 +365,11 @@ func (s *dictationSession) record() (string, string) {
 		if s.ended {
 			return
 		}
-		if s.readonly() {
+		if !s.current() {
 			s.abandon()
 			return
 		}
+		s.view.Preparation = ""
 		s.view.Phase = composer.Recording
 	})
 
@@ -374,7 +378,7 @@ func (s *dictationSession) record() (string, string) {
 	var (
 		audio   []float32
 		window  []float32 // the samples since the meter last moved
-		decoded int
+		sent    int
 		last    = time.Now()
 		metered = time.Now()
 	)
@@ -402,6 +406,14 @@ func (s *dictationSession) record() (string, string) {
 			}
 		}
 	}
+	snapshots := make(chan dictationSnapshot)
+	done := make(chan dictationResult, 1)
+	go s.transcribe(recognizer, snapshots, done)
+	defer func() {
+		closeSource()
+		close(snapshots)
+		<-done
+	}()
 	ticker := time.NewTicker(dictationPoll)
 	defer ticker.Stop()
 recording:
@@ -409,6 +421,8 @@ recording:
 		select {
 		case <-s.ctx.Done():
 			return "", ""
+		case result := <-done:
+			return "", dictationKey(result.err)
 		case <-s.finish:
 			break recording
 		case <-ticker.C:
@@ -431,16 +445,13 @@ recording:
 			})
 			break
 		}
-		if len(audio) >= decoded+speech.SampleRate && time.Since(last) >= dictationPartial {
-			decoded = len(audio)
-			text, err := recognizer.recognize(audio)
-			if err != nil {
-				return "", dictationKey(err)
+		if len(audio) > sent && time.Since(last) >= dictationPartial {
+			select {
+			case snapshots <- dictationSnapshot{audio: audio}:
+				sent, last = len(audio), time.Now()
+			default:
+				// A busy decoder will get the latest samples on a later tick.
 			}
-			if text != "" && s.ctx.Err() == nil {
-				s.post(func(c *ui.Context) { s.insert(c, text) })
-			}
-			last = time.Now()
 		}
 	}
 	// The device stops before the last frames are taken, so that none
@@ -458,11 +469,18 @@ recording:
 	if silentAudio(audio) {
 		return "", "dictation_silent"
 	}
-	text, err := recognizer.recognize(audio)
-	if err != nil {
-		return "", dictationKey(err)
+	select {
+	case <-s.ctx.Done():
+		return "", ""
+	case result := <-done:
+		return "", dictationKey(result.err)
+	case snapshots <- dictationSnapshot{audio: audio, final: true}:
 	}
-	return text, ""
+	result := <-done
+	if result.err != nil {
+		return "", dictationKey(result.err)
+	}
+	return result.text, ""
 }
 
 // silentAudio reports a recording without any sample above the float
@@ -494,7 +512,7 @@ func (s *dictationSession) complete(c *ui.Context, text, key string) {
 	case key != "":
 		s.end()
 		s.notify(c, key)
-	case strings.TrimSpace(text) != "" && !s.readonly():
+	case strings.TrimSpace(text) != "":
 		s.insert(c, text)
 		if !s.ended {
 			s.end()
@@ -505,27 +523,39 @@ func (s *dictationSession) complete(c *ui.Context, text, key string) {
 	}
 }
 
-// insert puts the transcript at the caret, or in place of the transcript
-// put there before. A draft edited meanwhile stops the dictation.
+// checkDraft runs on the UI thread, including while a decode is pending.
+// Never resume writing after the user edits, sends or leaves this draft.
+func (s *dictationSession) checkDraft(c *ui.Context) bool {
+	if s.ended {
+		return false
+	}
+	if !s.current() {
+		s.abandon()
+		return false
+	}
+	if s.comp.Draft != s.draft {
+		s.abandon()
+		s.notify(c, "dictation_draft_changed")
+		return false
+	}
+	return true
+}
+
+// Only revise the changed suffix. An unchanged final result must not
+// reset the caret or request focus again.
 func (s *dictationSession) insert(c *ui.Context, text string) {
-	if text == "" || s.ended || s.readonly() {
+	if !s.checkDraft(c) || text == "" || text == s.partial {
 		return
 	}
-	start := s.comp.DictationCaret()
-	end := start
-	if previous := s.partial; previous != nil {
-		runes := []rune(s.comp.Draft)
-		if previous.end > len(runes) || string(runes[previous.start:previous.end]) != previous.text {
-			s.abandon()
-			s.notify(c, "dictation_draft_changed")
-			return
-		}
-		start, end = previous.start, previous.end
+	before, after := []rune(s.partial), []rune(text)
+	common := 0
+	for common < min(len(before), len(after)) && before[common] == after[common] {
+		common++
 	}
-	if !s.comp.ReplaceDictation(start, end, text) {
+	if !s.comp.ReplaceDictation(s.start+common, s.start+len(before), string(after[common:])) {
 		s.abandon()
 		s.notify(c, "dictation_draft_changed")
 		return
 	}
-	s.partial = &dictationInsertion{start: start, end: start + len([]rune(text)), text: text}
+	s.draft, s.partial = s.comp.Draft, text
 }

@@ -25,7 +25,7 @@ type gitDocument struct {
 	textOnly, combined   bool
 	truncated            bool
 	files                []GitDocumentFile
-	folded               map[string]bool
+	expanded             map[string]bool
 }
 
 func cloneGitDocumentFiles(files []GitDocumentFile) []GitDocumentFile {
@@ -66,9 +66,9 @@ func (pr *Project) setGitDocument(id string, document *gitDocument) {
 	if pr.Git.documents == nil {
 		pr.Git.documents = map[string]*gitDocument{}
 	}
-	document.folded = map[string]bool{}
+	document.expanded = map[string]bool{}
 	if previous := pr.Git.documents[id]; previous != nil {
-		document.folded = previous.folded
+		document.expanded = previous.expanded
 	}
 	pr.Git.documents[id] = document
 	// A document made here cannot be read again: its tab is kept, not
@@ -117,6 +117,18 @@ func gitDiffTexts(box ui.Element, file viewmodel.FileChange) (string, string) {
 	return cache.old, cache.next
 }
 
+// GitFileList aligns working changes and committed files with the footer.
+// In a stacked preview, size to the file rows until the half-height cap.
+func GitFileList(c *ui.Context, id string) ui.Element {
+	layout := documentLayoutOf(c)
+	files := ui.Scroll(c.Key(id)).Shrink(1).MinHeight(0).Padding(8, layout.inset).Gap(8)
+	if layout.preview {
+		layout.fitFiles = true
+		return files
+	}
+	return files.Grow(1)
+}
+
 func (pr *Project) gitDocument(c *ui.Context, id string, narrow bool) bool {
 	document := pr.Git.documents[id]
 	if document == nil {
@@ -133,6 +145,7 @@ func (pr *Project) gitDocument(c *ui.Context, id string, narrow bool) bool {
 	for _, file := range document.files {
 		added, removed = added+file.Added, removed+file.Removed
 	}
+	columns := kit.MeasureChangeColumns(c, added, removed)
 	// The footer's layout choice goes with a diff: a document without
 	// files, or of one binary file, shows none.
 	diffs := false
@@ -147,10 +160,10 @@ func (pr *Project) gitDocument(c *ui.Context, id string, narrow bool) bool {
 			ui.Text(c, i18n.T(c, "git_diff_partial")).FontSize(kit.RowFont).Padding(8, 12).TextColor(p.MutedForeground)
 		}
 	} else {
-		ui.Scroll(c.Key(id)).Grow(1).MinHeight(0).Padding(8).Gap(8).Children(func() {
+		GitFileList(c, id).Children(func() {
 			for _, file := range document.files {
-				open := !document.folded[file.Path]
-				ui.Column(c.Key(file.Path)).Shrink(0).Radius(p.Radius).Border(1, p.Border).Clip().Children(func() {
+				open := document.expanded[file.Path]
+				ui.Column(c.Key(file.Path)).Shrink(0).Radius(p.Radius).Border(1, p.WorkspaceBorder()).Clip().Children(func() {
 					head := ui.ButtonBase(c.Key("heading")).Label(file.Path).Height(32).PaddingX(8).Gap(8).Cursor(ui.CursorPointer).Expanded(open)
 					if head.Hovered() {
 						head.Background(p.Hover)
@@ -167,10 +180,10 @@ func (pr *Project) gitDocument(c *ui.Context, id string, narrow bool) bool {
 								ui.Text(c, directory).FontSize(kit.RowFont).SingleLine().Shrink(1).MinWidth(0).TextColor(p.MutedForeground)
 							}
 						})
-						stats(c, p, file.Added, file.Removed)
-					}).OnClick(func() { document.folded[file.Path] = open })
+						columns.Draw(c, file.Added, file.Removed)
+					}).OnClick(func() { document.expanded[file.Path] = !open })
 					if open {
-						gitDocumentFile(c, ui.Column(c.Key("diff")).BorderWidth(1, 0, 0, 0).BorderColor(p.Border), file, true, narrow)
+						gitDocumentFile(c, ui.Column(c.Key("diff")).BorderWidth(1, 0, 0, 0).BorderColor(p.WorkspaceBorder()), file, true, narrow)
 						if file.Truncated && !file.Binary {
 							ui.Text(c, i18n.T(c, "git_diff_partial")).FontSize(kit.RowFont).Padding(8, 12).TextColor(p.MutedForeground)
 						}
@@ -183,21 +196,11 @@ func (pr *Project) gitDocument(c *ui.Context, id string, narrow bool) bool {
 		})
 	}
 	if diffs {
-		diffStatus(c, document.title, narrow, func() { stats(c, p, added, removed) })
+		diffStatus(c, document.title, narrow, func() { columns.Draw(c, added, removed) })
 	} else {
-		status(c, document.title, func() { stats(c, p, added, removed) })
+		status(c, document.title, func() { columns.Draw(c, added, removed) })
 	}
 	return true
 }
 
 const allChanges = ":changes"
-
-// stats is a change's +N −M, each only when not 0.
-func stats(c *ui.Context, p *theme.Palette, add, del int) {
-	if add > 0 {
-		ui.Textf(c, "+%d", add).FontSize(kit.CaptionFont).Shrink(0).TextColor(p.Success)
-	}
-	if del > 0 {
-		ui.Textf(c, "−%d", del).FontSize(kit.CaptionFont).Shrink(0).TextColor(p.Danger)
-	}
-}

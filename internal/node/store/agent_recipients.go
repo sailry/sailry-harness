@@ -40,13 +40,13 @@ func readInputRecipient(input protocol.ConversationInput) (inputRecipient, error
 			return inputRecipient{}, invalid("select at most one agent or team recipient")
 		}
 		if kind == "team" {
-			team, ok := dispatchValue[protocol.TeamReference](reference.Target.Data)
+			team, ok := protocol.DataAs[protocol.TeamReference](reference.Target.Data)
 			if !ok || team.ID == (protocol.TeamID{}) || team.Revision == 0 || team.Revision > math.MaxInt64 {
 				return inputRecipient{}, invalid("team recipient requires a team ID and revision")
 			}
 			recipient.team = team
 		} else {
-			role, ok := dispatchValue[protocol.RoleReference](reference.Target.Data)
+			role, ok := protocol.DataAs[protocol.RoleReference](reference.Target.Data)
 			if !ok || role.ID == (protocol.RoleID{}) || role.Revision == 0 || role.Revision > math.MaxInt64 {
 				return inputRecipient{}, invalid("agent recipient requires a role ID and revision")
 			}
@@ -63,7 +63,7 @@ func readInputRoles(input protocol.ConversationInput) ([]protocol.RoleReference,
 		if reference.Target.Kind != "agent" {
 			continue
 		}
-		role, ok := dispatchValue[protocol.RoleReference](reference.Target.Data)
+		role, ok := protocol.DataAs[protocol.RoleReference](reference.Target.Data)
 		if !ok || role.ID == (protocol.RoleID{}) || role.Revision == 0 || role.Revision > math.MaxInt64 {
 			return nil, invalid("agent recipient requires a role ID and revision")
 		}

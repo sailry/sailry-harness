@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"time"
 
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
@@ -273,24 +274,25 @@ func SwitchModuleSessionBot(ctx context.Context, db *sql.Conn, node protocol.Nod
 		var workID string
 		var workBody []byte
 		qerr := db.QueryRowContext(ctx, `SELECT id, body FROM project_task_work WHERE session=?1`, revised.ID.String()).Scan(&workID, &workBody)
-		if qerr == nil && len(workBody) > 0 {
+		if qerr == nil {
 			var work protocol.ProjectTaskWork
-			if json.Unmarshal(workBody, &work) == nil {
-				if req.Role.ID != (protocol.RoleID{}) && len(revised.Roles.Profiles) > 0 {
-					ref := protocol.RoleReference{ID: req.Role.ID, Revision: revised.Roles.Profiles[0].Revision}
-					work.Role = &ref
-					work.Team = nil
-				}
-				if req.Worktree != (protocol.WorktreeID{}) {
-					work.Worktree = revised.Worktree
-				}
-				if enc, encErr := encode(work); encErr == nil {
-					if _, uerr := db.ExecContext(ctx, `UPDATE project_task_work SET body=?2 WHERE id=?1`, workID, enc); uerr != nil {
-						return protocol.Session{}, nil, uerr
-					}
-				}
+			if err := json.Unmarshal(workBody, &work); err != nil {
+				return protocol.Session{}, nil, err
 			}
-		} else if qerr != nil && !errors.Is(qerr, sql.ErrNoRows) {
+			if req.Role.ID != (protocol.RoleID{}) {
+				recordProjectTaskExecutor(&work, revised.Roles)
+			}
+			if req.Worktree != (protocol.WorktreeID{}) {
+				work.Worktree = revised.Worktree
+			}
+			enc, err := encode(work)
+			if err != nil {
+				return protocol.Session{}, nil, err
+			}
+			if _, err := db.ExecContext(ctx, `UPDATE project_task_work SET body=?2 WHERE id=?1`, workID, enc); err != nil {
+				return protocol.Session{}, nil, err
+			}
+		} else if !errors.Is(qerr, sql.ErrNoRows) {
 			return protocol.Session{}, nil, qerr
 		}
 	}
@@ -315,14 +317,34 @@ func RebindProjectTaskWorkSession(ctx context.Context, db *sql.Conn, moduleID st
 		return err
 	}
 	ctx = WithCapturedUser(WithUser(ctx, local), local.ID)
-	if _, err := ReadSession(ctx, db, nextSession); err != nil {
+	target, err := ReadSession(ctx, db, nextSession)
+	if err != nil {
 		return err
 	}
+	if target.Archived || target.Project == nil || (worktree != (protocol.WorktreeID{}) && target.Worktree != worktree) ||
+		(role != nil && target.Roles.SelectedRole != role.ID) {
+		return fault(protocol.ErrorCodeRevisionConflict, "task handoff session changed")
+	}
+	// Module-supplied session creation keys cannot contain control characters.
+	key := "\x1ftask-handoff:" + previousSession.String()
+	now := time.Now()
 	var workID string
 	var workBody []byte
 	qerr := db.QueryRowContext(ctx, `SELECT id, body FROM project_task_work WHERE owner=?1 AND session=?2`, local.ID.String(), previousSession.String()).Scan(&workID, &workBody)
 	if errors.Is(qerr, sql.ErrNoRows) {
-		return nil
+		// Only replay the exact handoff while its reply may still be pending.
+		// A stale source alone does not prove that this destination was bound.
+		var replay bool
+		if err := db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM module_session_idempotency i
+			JOIN project_task_work w ON w.owner=i.user AND w.session=i.session
+			WHERE i.user=?1 AND i.module=?2 AND i.key=?3 AND i.session=?4 AND i.expires_ms>?5)`,
+			local.ID.String(), moduleID, key, nextSession.String(), now.UnixMilli()).Scan(&replay); err != nil {
+			return err
+		}
+		if replay {
+			return nil
+		}
+		return fault(protocol.ErrorCodeRevisionConflict, "task execution session changed")
 	}
 	if qerr != nil {
 		return qerr
@@ -331,13 +353,15 @@ func RebindProjectTaskWorkSession(ctx context.Context, db *sql.Conn, moduleID st
 	if err := json.Unmarshal(workBody, &work); err != nil {
 		return err
 	}
+	if *target.Project != work.Project {
+		return invalid("task handoff session belongs to another project")
+	}
 	next := nextSession
 	work.Session = &next
 	work.State = protocol.ProjectTaskWorkInProgress
 	if role != nil && role.ID != (protocol.RoleID{}) {
 		ref := *role
-		work.Role = &ref
-		work.Team = nil
+		work.Role, work.Team, work.ModelExecutor = &ref, nil, false
 	}
 	if worktree != (protocol.WorktreeID{}) {
 		work.Worktree = worktree
@@ -346,6 +370,11 @@ func RebindProjectTaskWorkSession(ctx context.Context, db *sql.Conn, moduleID st
 	if err != nil {
 		return err
 	}
-	_, err = db.ExecContext(ctx, `UPDATE project_task_work SET session=?2, execution_stopped=0, body=?3 WHERE id=?1`, workID, nextSession.String(), enc)
+	if _, err := db.ExecContext(ctx, `UPDATE project_task_work SET session=?2, execution_stopped=0, body=?3 WHERE id=?1`, workID, nextSession.String(), enc); err != nil {
+		return err
+	}
+	_, err = db.ExecContext(ctx, `INSERT INTO module_session_idempotency(user,module,key,session,expires_ms) VALUES(?1,?2,?3,?4,?5)
+		ON CONFLICT(user,module,key) DO UPDATE SET session=excluded.session,expires_ms=excluded.expires_ms`,
+		local.ID.String(), moduleID, key, nextSession.String(), now.Add(moduleIdempotencyTTL).UnixMilli())
 	return err
 }

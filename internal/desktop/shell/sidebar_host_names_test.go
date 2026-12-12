@@ -26,7 +26,7 @@ func TestSidebarHostNamesStayLiteral(t *testing.T) {
 			tester.Frame()
 			title := test.title
 			if title == "local_host_name" {
-				title = i18n.In("zh-CN", title)
+				title = i18n.In("zh-CN", "sidebar_local_host")
 			}
 			if _, present := tester.AccessByRole(ui.RoleButton, title); !present {
 				t.Fatalf("host row %q is missing: %q", title, tester.Texts())

@@ -15,11 +15,11 @@ import (
 func connectionIdentity(resource protocol.ConnectionResource) (string, string, bool) {
 	switch resource.Kind {
 	case "database":
-		if id, valid := dispatchValue[protocol.DatabaseID](resource.Data); valid {
+		if id, valid := protocol.DataAs[protocol.DatabaseID](resource.Data); valid {
 			return resource.Kind, id.String(), true
 		}
 	case "ssh":
-		if id, valid := dispatchValue[protocol.SshID](resource.Data); valid {
+		if id, valid := protocol.DataAs[protocol.SshID](resource.Data); valid {
 			return resource.Kind, id.String(), true
 		}
 	}
@@ -49,7 +49,7 @@ func sshResource(id protocol.SshID) protocol.ConnectionResource {
 func connectionSharing(ctx context.Context, db *sql.Conn, resource protocol.ConnectionResource) (*protocol.ConnectionSharing, bool, error) {
 	switch resource.Kind {
 	case "database":
-		if id, valid := dispatchValue[protocol.DatabaseID](resource.Data); valid {
+		if id, valid := protocol.DataAs[protocol.DatabaseID](resource.Data); valid {
 			profile, err := ReadDatabase(ctx, db, id)
 			if err != nil || profile == nil {
 				return nil, false, err
@@ -57,7 +57,7 @@ func connectionSharing(ctx context.Context, db *sql.Conn, resource protocol.Conn
 			return profile.Sharing, true, nil
 		}
 	case "ssh":
-		if id, valid := dispatchValue[protocol.SshID](resource.Data); valid {
+		if id, valid := protocol.DataAs[protocol.SshID](resource.Data); valid {
 			profile, err := readUserConfiguration[protocol.SshProfile](ctx, db, "ssh_profiles", id.String())
 			if err != nil || profile == nil {
 				return nil, false, err
@@ -79,8 +79,8 @@ func sameConnectionSharing(left, right *protocol.ConnectionSharing) bool {
 	case "global":
 		return true
 	case "projects":
-		leftProjects, leftValid := dispatchValue[[]protocol.ProjectID](left.Data)
-		rightProjects, rightValid := dispatchValue[[]protocol.ProjectID](right.Data)
+		leftProjects, leftValid := protocol.DataAs[[]protocol.ProjectID](left.Data)
+		rightProjects, rightValid := protocol.DataAs[[]protocol.ProjectID](right.Data)
 		return leftValid && rightValid && slices.Equal(leftProjects, rightProjects)
 	default:
 		return false

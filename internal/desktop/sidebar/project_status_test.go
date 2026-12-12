@@ -2,9 +2,11 @@ package sidebar
 
 import (
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
+	"github.com/sailry/sailry-harness/internal/desktop/preview"
 	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
 )
 
@@ -52,5 +54,39 @@ func TestProjectRowShowsAggregateStatusDescription(t *testing.T) {
 	}
 	if !found {
 		t.Fatal("project row not found in accessible tree")
+	}
+}
+
+func TestSidebarStatusReplacesAge(t *testing.T) {
+	cv := &viewmodel.Conversation{ID: "s", Title: "Review", Updated: preview.Now.Add(-2 * time.Hour)}
+	s := New(&viewmodel.Data{Projects: []*viewmodel.Project{{ID: "p", Name: "Project", Conversations: []*viewmodel.Conversation{cv}}}}, "s")
+	tt := selectionTester(s)
+	for _, two := range []bool{false, true} {
+		s.TwoLine = two
+		tt.Frame()
+		row, ok := tt.AccessByRole(ui.RoleButton, cv.Title)
+		if !ok {
+			t.Fatal("missing session")
+		}
+		for _, item := range []struct {
+			status viewmodel.Status
+			key    string
+		}{
+			{viewmodel.Running, "activity_running"}, {viewmodel.Waiting, "activity_waiting"}, {viewmodel.Unread, "notification_unread"}, {viewmodel.Idle, ""},
+		} {
+			cv.Status = item.status
+			tt.Frame()
+			want := "2h"
+			if item.key != "" {
+				want = i18n.In("en", item.key)
+				if tt.HasText("2h") {
+					t.Fatalf("%s still shows age", want)
+				}
+			}
+			indicator, ok := tt.Find(want)
+			if !ok || indicator.X < row.Bounds.X+row.Bounds.W-40 || indicator.X+indicator.W > row.Bounds.X+row.Bounds.W || indicator.Y < row.Bounds.Y || indicator.Y+indicator.H > row.Bounds.Y+row.Bounds.H {
+				t.Fatalf("two lines=%v: %q not at end of %v: %v (found %v)", two, want, row.Bounds, indicator, ok)
+			}
+		}
 	}
 }

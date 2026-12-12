@@ -373,7 +373,7 @@ func (entry CatalogEntry) Newer(current *Package) bool {
 
 func (market *Market) Download(ctx context.Context, selection ThemeSelection) (Snapshot, error) {
 	if !validCommit(selection.Commit) || selection.Entry.validate() != nil {
-		return Snapshot{}, errors.New("theme selection is invalid")
+		return Snapshot{}, failedInstall("validate_selection", errors.New("theme selection is invalid"))
 	}
 	resource := func(reqCtx context.Context, name string, limit int) ([]byte, error) {
 		var descriptor *CatalogResource
@@ -386,17 +386,17 @@ func (market *Market) Download(ctx context.Context, selection ThemeSelection) (S
 		}
 		rawBase := strings.TrimRight(strings.TrimSpace(market.RawURL), "/")
 		if rawBase == "" {
-			return nil, errors.New("theme source raw URL is not configured")
+			return nil, failedInstall("download", errors.New("theme source raw URL is not configured"))
 		}
 		endpoint := rawBase + "/" + selection.Commit + "/" + url.PathEscape(selection.Entry.Path) + "/" + name
 		body, err := market.body(reqCtx, endpoint, limit)
 		if err != nil {
-			return nil, err
+			return nil, failedInstall("download", err)
 		}
 		if descriptor != nil {
 			digest := sha256.Sum256(body)
 			if len(body) != descriptor.Bytes || "sha256:"+hex.EncodeToString(digest[:]) != descriptor.Digest {
-				return nil, errors.New("theme resource integrity does not match its selection")
+				return nil, failedInstall("verify_digest", errors.New("theme resource integrity does not match its selection"))
 			}
 		}
 		return body, nil
@@ -407,12 +407,12 @@ func (market *Market) Download(ctx context.Context, selection ThemeSelection) (S
 	}
 	var declaration Package
 	if json.Unmarshal(manifest, &declaration) != nil || declaration.validate() != nil || declaration.ID != selection.Entry.ID || declaration.Release != selection.Entry.Version {
-		return Snapshot{}, errors.New("theme manifest does not match its selection")
+		return Snapshot{}, failedInstall("validate_manifest", errors.New("theme manifest does not match its selection"))
 	}
 	names := resourceNames(&declaration)
 	for _, descriptor := range selection.Entry.Resources {
 		if !slices.Contains(names, descriptor.Path) {
-			return Snapshot{}, errors.New("theme catalog contains an undeclared resource")
+			return Snapshot{}, failedInstall("validate_manifest", errors.New("theme catalog contains an undeclared resource"))
 		}
 	}
 	assets := make([]string, 0, len(names))
@@ -472,13 +472,16 @@ func (market *Market) Download(ctx context.Context, selection ThemeSelection) (S
 	for i, name := range assets {
 		total += len(bodies[i])
 		if total > themePackageLimit {
-			return Snapshot{}, errors.New("theme resource exceeds its byte limit")
+			return Snapshot{}, failedInstall("validate_snapshot", errors.New("theme resource exceeds its byte limit"))
 		}
 		files[name] = bodies[i]
 	}
 	snapshot, err := snapshotFiles(files)
-	if err != nil || snapshot.Digest != selection.Entry.Digest {
-		return Snapshot{}, errors.New("theme package integrity does not match its selection")
+	if err != nil {
+		return Snapshot{}, failedInstall("validate_snapshot", err)
+	}
+	if snapshot.Digest != selection.Entry.Digest {
+		return Snapshot{}, failedInstall("verify_digest", errors.New("theme package integrity does not match its selection"))
 	}
 	repository := "https://github.com/sailry/sailry-themes"
 	if catalogURL := strings.TrimSpace(market.CatalogURL); catalogURL != "" && catalogURL != ThemeCatalogURL {

@@ -72,14 +72,11 @@ func (s *State) projectRows(pr *preview.Project) []projectRow {
 	return rows
 }
 
-// terminal is a terminal's row, a session row's look: its status mark on the
-// elbow (the loader while its program reports work), its title without the
-// shell's user@host prefix, and the terminal's mark where a session shows its
-// age. It is selected while the workspace shows the terminal. Clicking it
-// opens the terminal's kept tab; its right-click menu is the system's.
+// Terminals keep their identity icon. Active work uses the same trailing
+// indicator as sessions, without interrupting the project guide.
 func (s *State) terminal(c *ui.Context, t Terminal, title string) {
 	p := theme.Of(c)
-	b := ui.ButtonBase(c.Key("terminal/" + t.ID)).Label(title).Height(rowHeight).PaddingStart(indent).PaddingEnd(8).Gap(8).Radius(p.Radius)
+	b := ui.ButtonBase(c.Key("terminal/" + t.ID)).Label(title).Height(rowHeight).PaddingStart(treeIndent).PaddingEnd(8).Gap(8).Radius(p.Radius)
 	hovered, selected := b.Hovered(), s.Terminal == t.ID
 	b.Background(p.SidebarItem(selected, hovered))
 	text := p.MutedForeground
@@ -98,9 +95,11 @@ func (s *State) terminal(c *ui.Context, t Terminal, title string) {
 	}
 	b.ContextMenu(func(m *ui.Menu) { s.terminalMenu(c, m, t, title) }).OnClick(func() { s.openTerminal(t.ID) })
 	b.TextColor(text).Children(func() {
-		status(c, t.Status)
-		kit.Level(c, ui.Text(c, title).FontSize(kit.RowFont).SingleLine().Grow(1).Shrink(1), 14, title)
-		ui.Icon(c, icons.Terminal).FontSize(12).TextColor(p.MutedForeground.Alpha(0.6)).PassThrough()
+		kit.Level(c, ui.Text(c, title).FontSize(kit.RowFont).SingleLine().Ellipsis("…").Grow(1).Shrink(1).MinWidth(0), kit.RowFont, title)
+		ui.Icon(c, icons.Terminal).FontSize(12).Shrink(0).TextColor(p.MutedForeground.Alpha(0.6)).PassThrough()
+		if t.Status != preview.Idle {
+			SessionIndicator(c, t.Status, t.Updated, c.Now())
+		}
 	})
 }
 

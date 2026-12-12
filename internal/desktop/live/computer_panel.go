@@ -2,12 +2,11 @@ package live
 
 import (
 	"cmp"
-	"image"
+	"context"
 	"strings"
 	"sync"
 	"time"
 
-	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/panel"
 	"github.com/sailry/sailry-harness/internal/desktop/settings"
@@ -36,7 +35,7 @@ type computerPanelState struct {
 	closed         bool
 	local          bool
 	enabled        bool
-	capturing      bool
+	captureCancel  context.CancelFunc
 	listing        bool
 	manualPin      bool
 	lastTurnKey    string
@@ -63,7 +62,12 @@ type computerPanelState struct {
 // SetComputerLocal connects the local Node's computer-use screen gate, mirror,
 // and helper invocation to this window's Computer right-sidebar panel.
 func (r *Runtime) SetComputerLocal(screen *computer.Screen, mirror *computer.Mirror, inv func() (computer.Invocation, error)) {
-	st := r.ensureComputerPanel()
+	// Local services are offered to every window. Only a bound panel has
+	// a window resource that will unsubscribe when the window closes.
+	st := r.computerPanel
+	if st == nil {
+		return
+	}
 	st.mu.Lock()
 	if st.closed {
 		st.mu.Unlock()
@@ -98,15 +102,8 @@ func (r *Runtime) SetComputerLocal(screen *computer.Screen, mirror *computer.Mir
 	r.wake()
 }
 
-func (r *Runtime) ensureComputerPanel() *computerPanelState {
-	if r.computerPanel == nil {
-		r.computerPanel = &computerPanelState{}
-	}
-	return r.computerPanel
-}
-
 func (r *Runtime) bindPanelComputer() {
-	r.ensureComputerPanel()
+	r.computerPanel = &computerPanelState{}
 	r.App.Panel.ComputerActions = &panel.ComputerActions{
 		State:          r.computerPanelSnapshot,
 		RefreshWindows: r.computerPanelRefreshWindows,
@@ -135,6 +132,9 @@ func (r *Runtime) computerPanelBeforeFrame() {
 	st.enabled = enabled
 	nowEligible := local && (enabled || st.aiActive)
 	shouldResume := st.visible && !st.closed && !wasEligible && nowEligible
+	if wasEligible && !nowEligible {
+		st.stopCaptureLocked()
+	}
 	st.mu.Unlock()
 	if shouldResume {
 		r.scheduleComputerCapture(20 * time.Millisecond)
@@ -151,10 +151,7 @@ func (r *Runtime) closePanelComputer() {
 	st.mu.Lock()
 	st.closed = true
 	st.visible = false
-	if st.pollTimer != nil {
-		st.pollTimer.Stop()
-		st.pollTimer = nil
-	}
+	st.stopCaptureLocked()
 	if st.unsubMirror != nil {
 		st.unsubMirror()
 		st.unsubMirror = nil
@@ -163,12 +160,22 @@ func (r *Runtime) closePanelComputer() {
 		st.unsubPause()
 		st.unsubPause = nil
 	}
-	frame := st.frame
-	st.frame = nil
 	st.mu.Unlock()
-	if frame != nil {
-		frame.ReleasePixels()
+}
+
+// The UI thread owns the bitmap. Invalidate a queued result as well as a
+// capture still running, even when the panel reopens before delivery.
+func (st *computerPanelState) stopCaptureLocked() {
+	if st.pollTimer != nil {
+		st.pollTimer.Stop()
+		st.pollTimer = nil
 	}
+	if st.captureCancel != nil {
+		st.captureCancel()
+		st.captureCancel = nil
+	}
+	releaseAttachmentBitmap(st.frame)
+	st.frame, st.frameWidth, st.frameHeight = nil, 0, 0
 }
 
 func (r *Runtime) computerPanelLocalEnabled() (local, enabled, available, needsScreenPerm bool) {
@@ -345,10 +352,7 @@ func (r *Runtime) computerPanelSetVisible(visible bool) {
 	wasVisible := st.visible
 	st.visible = visible
 	if !visible {
-		if st.pollTimer != nil {
-			st.pollTimer.Stop()
-			st.pollTimer = nil
-		}
+		st.stopCaptureLocked()
 		if wasVisible && st.aiActive {
 			if cur := st.mirror; cur != nil {
 				act := cur.CurrentActivity()
@@ -509,7 +513,7 @@ func (r *Runtime) computerPanelCaptureOnce() {
 		return
 	}
 	st.mu.Lock()
-	if st.closed || !st.visible || st.capturing || st.mirror == nil || st.invocation == nil || !st.local || (!st.enabled && !st.aiActive) {
+	if st.closed || !st.visible || st.captureCancel != nil || st.mirror == nil || st.invocation == nil || !st.local || (!st.enabled && !st.aiActive) {
 		st.mu.Unlock()
 		return
 	}
@@ -519,64 +523,54 @@ func (r *Runtime) computerPanelCaptureOnce() {
 		r.computerPanelRefreshWindows()
 		return
 	}
-	st.capturing = true
+	ctx, cancel := context.WithCancel(r.ctx)
+	st.captureCancel = cancel
 	mirror := st.mirror
 	invFn := st.invocation
 	st.mu.Unlock()
 
 	if !r.async(func() {
-		var captured image.Image
-		var capW, capH int
-		var capErr error
-		if inv, err := invFn(); err != nil {
-			capErr = err
-		} else {
-			frame, err := mirror.CaptureWindow(r.ctx, inv, winID, app)
-			if err != nil {
-				capErr = err
-			} else {
-				captured = frame.Image
-				capW, capH = frame.Width, frame.Height
-			}
+		var frame computer.Frame
+		inv, err := invFn()
+		if err == nil && ctx.Err() == nil {
+			frame, err = mirror.CaptureWindow(ctx, inv, winID, app)
 		}
-
-		apply := func() {
+		if ctx.Err() != nil {
+			return
+		}
+		// Close waits for workers on the UI thread, so the worker must
+		// never wait for that thread to accept its frame.
+		r.enqueue(func(*ui.Context) {
 			st.mu.Lock()
-			st.capturing = false
-			if st.closed {
+			if ctx.Err() != nil {
 				st.mu.Unlock()
 				return
 			}
-			if capErr != nil {
-				st.frameError = capErr.Error()
-			} else if captured != nil {
+			cancel()
+			st.captureCancel = nil
+			if winID != st.selectedID || app != st.selectedApp {
+				st.mu.Unlock()
+				r.scheduleComputerCapture(10 * time.Millisecond)
+				return
+			}
+			if err != nil {
+				st.frameError = err.Error()
+			} else if frame.Image != nil {
 				st.frameError = ""
-				st.frameWidth = capW
-				st.frameHeight = capH
+				st.frameWidth, st.frameHeight = frame.Width, frame.Height
 				if st.frame == nil {
-					st.frame = ui.NewBitmap(captured)
+					st.frame = ui.NewBitmap(frame.Image)
 				} else {
-					st.frame.Update(captured)
+					st.frame.Update(frame.Image)
 				}
 			}
-			visible := st.visible && !st.closed
 			st.mu.Unlock()
-			r.wake()
-			if visible {
-				r.scheduleComputerCapture(r.nextComputerPollInterval())
-			}
-		}
-
-		if r.ctx.Err() != nil {
-			st.mu.Lock()
-			st.capturing = false
-			st.mu.Unlock()
-			return
-		}
-		mygo.RunOnMain(apply)
+			r.scheduleComputerCapture(r.nextComputerPollInterval())
+		})
 	}) {
+		cancel()
 		st.mu.Lock()
-		st.capturing = false
+		st.captureCancel = nil
 		st.mu.Unlock()
 	}
 }

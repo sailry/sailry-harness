@@ -1,8 +1,76 @@
 package theme
 
-import "github.com/egoist/mygo/ui"
+import (
+	"math"
 
-// neutral is the built-in default theme's Kit colors, mapped directly from
+	"github.com/egoist/mygo/ui"
+)
+
+// workspaceColors maps the default surfaces to the neutral ramp.
+func (p *Palette) workspaceColors() {
+	t := p.Tokens
+	p.TitleBar, p.Background, p.Border = t.BgLayout, t.BgContainer, t.Border
+	p.MutedForeground = t.TextSecondary
+	if p.Dark {
+		p.TitleBar, p.Background = t.BgContainer, t.BgElevated
+		p.Border = t.FillSecondary.Over(p.Background)
+		p.MutedForeground = t.TextSecondary.Mix(t.TextTertiary, 0.25)
+	}
+	p.Sidebar, p.SwitchThumb = p.Background, p.Background
+	p.SidebarBorder, p.TitleBarBorder, p.Input = p.Border, p.Border, p.Border
+	p.workspaceSelection()
+}
+
+// Mark the active destination with the theme accent. Tabs and transient
+// controls retain their neutral selection surface.
+func (p *Palette) workspaceSelection() {
+	p.TabActive, p.TabActiveText = p.SelectionAccent(), p.Foreground
+	p.SidebarAccent = p.Primary.Alpha(0.13)
+	if !p.Dark {
+		p.SidebarAccent = p.Primary.Alpha(0.085)
+	}
+	// Some schemes use a very light primary. Keep as much of its hue as
+	// possible while meeting text contrast on both navigation surfaces.
+	rail, sidebar := p.SidebarAccent.Over(p.TitleBar), p.SidebarAccent.Over(p.Sidebar)
+	ink := p.Primary
+	target := ui.RGB(0, 0, 0)
+	if p.Dark {
+		target = ui.RGB(255, 255, 255)
+	}
+	for step := 1; step <= 20 && min(contrast(ink, rail), contrast(ink, sidebar)) < 4.5; step++ {
+		ink = p.Primary.Mix(target, float32(step)/20)
+	}
+	p.SidebarAccentForeground = ink
+}
+
+// linear is an sRGB color's linear components.
+func linear(c ui.Color) [3]float64 {
+	var out [3]float64
+	for i, v := range [3]uint8{c.R, c.G, c.B} {
+		f := float64(v) / 255
+		if f <= 0.04045 {
+			out[i] = f / 12.92
+		} else {
+			out[i] = math.Pow((f+0.055)/1.055, 2.4)
+		}
+	}
+	return out
+}
+
+// contrast is the WCAG contrast ratio of two opaque colors.
+func contrast(a, b ui.Color) float64 {
+	luminance := func(c ui.Color) float64 {
+		l := linear(c)
+		return 0.2126*l[0] + 0.7152*l[1] + 0.0722*l[2]
+	}
+	hi, lo := luminance(a), luminance(b)
+	if hi < lo {
+		hi, lo = lo, hi
+	}
+	return (hi + 0.05) / (lo + 0.05)
+}
+
+// neutral supplies the common Kit colors, mapped directly from
 // Lobe MyGo (@lobehub/ui 6.15.2) light and dark tokens. A package overlays
 // them key by key, so what it leaves out keeps these values.
 func neutral(dark bool) map[string]string {

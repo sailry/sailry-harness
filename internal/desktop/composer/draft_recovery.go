@@ -50,7 +50,7 @@ func (s *State) Idle() bool {
 		}
 	}
 	return !s.in.approvals && !s.in.question && !s.in.receipts && s.in.asked == "" &&
-		!s.act.changes && !s.act.progress && !s.act.commands && !s.act.children &&
+		!s.act.progress && !s.act.commands && !s.act.children &&
 		!s.pluginEdit.composing && s.pluginEdit.pending == nil &&
 		s.Draft == "" && len(s.Attachments) == 0 && len(s.References) == 0 &&
 		!s.Running && !s.Stoppable && s.Dictation.Phase == Idle &&

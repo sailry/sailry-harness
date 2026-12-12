@@ -20,7 +20,7 @@ import (
 func Sidebar(snapshot protocol.Snapshot, prefs preferences.Data) *viewmodel.Data {
 	owner := hex.EncodeToString(snapshot.Node[:])
 	sources := slices.Clone(snapshot.ProjectSources)
-	tools := cloneHostTools(snapshot.HostTools)
+	tools := protocol.CloneHostTools(snapshot.HostTools)
 	d := &viewmodel.Data{Workspace: &viewmodel.Workspace{Hosts: []viewmodel.Host{{
 		ID:             owner,
 		Name:           "local_host_name",

@@ -219,6 +219,28 @@ func TestOfficialSelectionAndInstallation(t *testing.T) {
 	}
 }
 
+func TestRetiredPackagesStayOutOfStaleCatalogs(t *testing.T) {
+	t.Parallel()
+	for _, name := range []string{"goals", "activity-board"} {
+		manifest, err := json.Marshal(map[string]string{"$schema": ManifestSchema, "name": name, "version": "0.1.0"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		manager, _ := runtimeCatalogFixture(t, map[string]any{
+			"id": name, "manifest": json.RawMessage(manifest),
+			"versions": []any{map[string]any{"version": "0.1.0", "commit": strings.Repeat("a", 40)}},
+		})
+		manager.bundled = fstest.MapFS{
+			"plugins/catalog.json":             {Data: []byte(`{"version":1,"packages":[]}`)},
+			"plugins/" + name + "/plugin.json": {Data: manifest},
+		}
+		entries, err := manager.OfficialEntries(t.Context(), true)
+		if err != nil || len(entries) != 0 {
+			t.Fatalf("retired %s in catalog: %v, %v", name, entries, err)
+		}
+	}
+}
+
 func TestOfficialCatalogUnavailableWithoutOfflinePackages(t *testing.T) {
 	t.Parallel()
 	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {

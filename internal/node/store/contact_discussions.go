@@ -124,9 +124,23 @@ func prepareContactStart(ctx context.Context, db *sql.Conn, draft *protocol.Conv
 		}
 	}
 	if reuseExisting {
-		existing, err := activeContact(ctx, db, draft.Association)
-		if err != nil || existing != zero {
-			return existing, err
+		rule, err := directoryRule(ctx, draft.Association)
+		if err != nil {
+			return zero, err
+		}
+		if rule.MultiSession {
+			// Repeat the lookup inside the writer transaction so concurrent first
+			// deliveries cannot create multiple default discussions.
+			a := draft.Association
+			returnID, lookupErr := DefaultDirectorySession(ctx, db, a.Namespace, a.Kind, a.ID)
+			if lookupErr != nil || returnID != zero {
+				return returnID, lookupErr
+			}
+		} else {
+			existing, err := activeContact(ctx, db, draft.Association)
+			if err != nil || existing != zero {
+				return existing, err
+			}
 		}
 	}
 	draft.Execution, draft.Role, draft.Team = protocol.ConversationExecutionTeam, target.Role, target.Team
@@ -184,13 +198,15 @@ func activeContact(ctx context.Context, db *sql.Conn, a *protocol.ConversationAs
 	return protocol.ParseSessionID(id)
 }
 
-// archivePreviousDirectorySessions archives all older active directory sessions
-// belonging to the same (owner, namespace, kind, identity) so each Bot or Group
-// keeps a single active desk while older conversations become read-only history.
+// archivePreviousDirectorySessions enforces single-session directories.
 // Independent project task execution sessions are unaffected.
 func archivePreviousDirectorySessions(ctx context.Context, db *sql.Conn, a *protocol.ConversationAssociation, keep protocol.SessionID) ([]protocol.Event, error) {
 	if a == nil || !a.IsDirectoryDiscussion() || keep == (protocol.SessionID{}) {
 		return nil, nil
+	}
+	rule, err := directoryRule(ctx, a)
+	if err != nil || rule.MultiSession {
+		return nil, err
 	}
 	user, err := CurrentUser(ctx, db)
 	if err != nil {
@@ -280,7 +296,7 @@ func contactReplyInputsWithMode(ctx context.Context, db *sql.Conn, a *protocol.C
 	for _, ref := range input.References {
 		switch ref.Target.Kind {
 		case "agent":
-			role, ok := dispatchValue[protocol.RoleReference](ref.Target.Data)
+			role, ok := protocol.DataAs[protocol.RoleReference](ref.Target.Data)
 			if ok && slices.Contains(members, role.ID) && !seen[role.ID] {
 				if role.ID == lead {
 					ownerIndex = len(addressed)

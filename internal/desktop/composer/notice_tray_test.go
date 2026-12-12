@@ -2,6 +2,7 @@ package composer_test
 
 import (
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/composer"
@@ -50,5 +51,44 @@ func TestWarningNoticeTrayStacksAboveSurfaceAndTriggersAction(t *testing.T) {
 	settle(tt)
 	if _, ok := tt.Find("Choose a coordinator for this group chat first"); ok {
 		t.Fatal("notice tray did not hide when ctx.Notice became nil")
+	}
+}
+
+func TestModelHintHasOneAction(t *testing.T) {
+	for _, mode := range []string{"normal", "hidden", "profile"} {
+		calls := 0
+		hint := &composer.TrayNotice{Text: "This Bot needs a model", ActionLabel: "Choose a model", OnAction: func() { calls++ }, Warning: true, ModelHint: true}
+		tt := tray("en", func() *composer.Context {
+			return &composer.Context{
+				Activity: composer.Activity{Connected: true}, MaxWidth: 700, Notice: hint,
+				HideModelPicker: mode == "hidden", SingleModel: mode == "profile",
+				Models: []composer.Model{{ID: "demo", Name: "Demo"}},
+			}
+		})
+		settle(tt)
+		count := 0
+		for _, b := range tt.AccessAll() {
+			if b.Role == ui.RoleButton && b.Name == hint.ActionLabel {
+				count++
+			}
+		}
+		if count != 1 || tt.HasText(hint.Text) {
+			t.Fatalf("%s picker: %d actions, texts %v", mode, count, tt.Texts())
+		}
+		button, _ := tt.AccessByRole(ui.RoleButton, hint.ActionLabel)
+		tt.Move(button.Bounds.X+button.Bounds.W/2, button.Bounds.Y+button.Bounds.H/2)
+		tt.Frame()
+		tt.Advance(time.Second)
+		settle(tt)
+		if !tt.HasText(hint.Text) {
+			t.Fatalf("%s picker: model tooltip missing: %v", mode, tt.Texts())
+		}
+		if err := tt.Click(hint.ActionLabel); err != nil {
+			t.Fatal(err)
+		}
+		settle(tt)
+		if calls != 1 {
+			t.Fatalf("model action invoked %d times", calls)
+		}
 	}
 }

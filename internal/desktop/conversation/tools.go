@@ -149,7 +149,7 @@ func summary(c *ui.Context, call Call, hovered, caret, open bool, sw *kit.Sweep)
 	if detail != "" {
 		span := ui.Span{Text: detail, Size: size, Color: color}
 		if code {
-			span.Font, span.Size = "monospace", size-1
+			span.Font, span.Size = "monospace", size
 		}
 		// Laid out as the sweep draws it, on the label's baseline.
 		// A row's new detail, keyed by its text, comes up from a dim start
@@ -498,12 +498,6 @@ func normalizeCallOutput(call Call) Call {
 	return call
 }
 
-func (s *State) hasDisclosure(call Call) bool {
-	call = normalizeCallOutput(call)
-	card := s.toolCards[s.renderSession][call.ID]
-	return !(call.Background == nil && call.BackgroundDetail == nil && (call.Output == nil || call.Load == nil && card == nil && bare(call) && !pathList(call)))
-}
-
 // row is one call: its body is its output.
 func (s *State) row(c *ui.Context, call Call) {
 	call = normalizeCallOutput(call)
@@ -649,7 +643,7 @@ func (s *State) output(c *ui.Context, o *Output, paths bool) {
 			// Long lines wrap within a recessed surface rather than sitting raw on the canvas.
 			frame := ui.Column(c.Key("text-frame")).FillWidth().Background(p.Surface).Border(1, p.Separator()).Radius(p.Radius).Padding(8, 10)
 			frame.Children(func() {
-				el := ui.Text(c, strings.Join(shown, "\n")).Font("monospace").FontSize(max(size-1, kit.CaptionFont)).LineHeight(1.5).
+				el := ui.Text(c, strings.Join(shown, "\n")).Font("monospace").FontSize(size).LineHeight(1.5).
 					Selectable().TextColor(p.MutedForeground).PaddingEnd(24)
 				s.span(el, 0, 0, 0)
 			})
@@ -749,10 +743,10 @@ func (s *State) diff(c *ui.Context, d *Diff) {
 			ui.Spacer(c)
 			ui.Row(c).Gap(6).Shrink(0).Children(func() {
 				if d.Added > 0 || d.Removed == 0 {
-					ui.Textf(c, "+%d", d.Added).Font("monospace").FontSize(size - 2).TextColor(p.Success)
+					ui.Textf(c, "+%d", d.Added).Font("monospace").FontSize(size).TextColor(p.Success)
 				}
 				if d.Removed > 0 {
-					ui.Textf(c, "−%d", d.Removed).Font("monospace").FontSize(size - 2).TextColor(p.Danger)
+					ui.Textf(c, "−%d", d.Removed).Font("monospace").FontSize(size).TextColor(p.Danger)
 				}
 			})
 		})

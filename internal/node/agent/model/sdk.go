@@ -291,6 +291,12 @@ func (model *sdkModel) Stream(ctx context.Context, call fantasy.Call) (fantasy.S
 	if err != nil {
 		return nil, err
 	}
+	if persistent := persistentOptions(call); persistent != nil && persistent.Deadline != "" {
+		deadline, err := time.Parse(time.RFC3339, persistent.Deadline)
+		if err != nil || !time.Now().Before(deadline) {
+			return nil, persistentDeadlineExceeded()
+		}
+	}
 	// `/responses/compact` takes a few members of the body as they are; the
 	// ordered main-request encoding would be discarded.
 	compactWindow := model.config.Kind == "responses" && nativeRequest(call) != nil
@@ -311,6 +317,9 @@ func (model *sdkModel) Stream(ctx context.Context, call fantasy.Call) (fantasy.S
 		}()
 		owner = context.WithValue(owner, factsKey{}, facts)
 		emitter := &sdkEmitter{ctx: owner, config: model.config, facts: facts, yield: yield}
+		if persistent := persistentOptions(call); persistent != nil {
+			emitter.persistent = persistent.capture(body)
+		}
 		switch model.config.Kind {
 		case "anthropic":
 			model.streamAnthropic(owner, raw, call, emitter)
@@ -369,6 +378,7 @@ type sdkEmitter struct {
 	sources      canonical.Sources
 	sourcesKnown bool
 	response     *responseMetadata
+	persistent   *canonical.PersistentReplay
 }
 
 func (emitter *sdkEmitter) emit(part fantasy.StreamPart) bool {

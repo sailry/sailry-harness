@@ -61,32 +61,57 @@ func ReadAgentReference(ctx context.Context, db *sql.Conn, node protocol.NodeID,
 	if run.Session != source.Session || string(caller) != string(source.Caller[:]) {
 		return nil, fault(protocol.ErrorCodePermissionDenied, "history read does not belong to this invocation")
 	}
-	visible := func(target protocol.SessionID) error {
-		project, err := referenceSessionProject(ctx, db, source.Session)
+	session, err := ReadSession(ctx, db, source.Session)
+	if err != nil {
+		return nil, err
+	}
+	// A delegated worker is a separate session. Its history tools retain
+	// the originating contact's scope even though the worker has no binding.
+	if session.Project == nil && session.Delegation != nil && *session.Delegation != nil {
+		parent, err := ReadSession(ctx, db, (*session.Delegation).Session)
 		if err != nil {
-			return err
+			return nil, err
 		}
+		session.Association = parent.Association
+	}
+	visible := func(target protocol.SessionID) error {
 		if err := CheckSessionAccess(ctx, db, target); err != nil {
 			return err
 		}
-		targetProject, err := referenceSessionProject(ctx, db, target)
+		other, err := ReadSession(ctx, db, target)
 		if err != nil {
 			return err
 		}
-		if !sameProject(targetProject, project) {
+		if !sameProject(other.Project, session.Project) {
 			return fault(protocol.ErrorCodeWrongTarget, "conversation belongs to another project")
 		}
-		return nil
+		if sameHistoryContact(session, other) {
+			return nil
+		}
+		// Only a structured reference in the admitted user input grants an
+		// exception. A model-supplied ID or a mention on a past turn cannot.
+		if run.TurnOrigin == nil && session.Delegation == nil {
+			input, err := queuedInvocationInput(ctx, db, source.Turn)
+			if err != nil {
+				return err
+			}
+			if input.Message.ExternalSender == nil {
+				for _, ref := range input.Message.References {
+					if ref.Target.Kind == "session" && (ref.Node == nil || *ref.Node == node) {
+						if id, ok := protocol.DataAs[protocol.SessionID](ref.Target.Data); ok && id == target {
+							return nil
+						}
+					}
+				}
+			}
+		}
+		return fault(protocol.ErrorCodePermissionDenied, "conversation is outside this contact's history")
 	}
 	switch kind {
 	case "list_sessions":
 		var options agentReferenceList
 		if err = protocol.DecodeObject(arguments, &options, []string{}, true); err != nil {
 			return nil, invalid("invalid session directory arguments")
-		}
-		session, err := ReadSession(ctx, db, source.Session)
-		if err != nil {
-			return nil, err
 		}
 		return readAgentDirectory(ctx, db, node, session, options)
 	case "read_session":
@@ -122,17 +147,19 @@ func ReadAgentReference(ctx context.Context, db *sql.Conn, node protocol.NodeID,
 	return nil, invalid("unknown session history query")
 }
 
-func referenceSessionProject(ctx context.Context, db *sql.Conn, session protocol.SessionID) (*protocol.ProjectID, error) {
-	var project sql.NullString
-	err := db.QueryRowContext(ctx, "SELECT project FROM sessions WHERE id=?1 AND state!='removed'", session.String()).Scan(&project)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, fault(protocol.ErrorCodeNotFound, "session does not exist on this Node")
+// Directory identity is stable across model and roster changes. Other
+// conversations continue to use the ordinary user and project boundary.
+func historyContact(source protocol.Session) protocol.ConversationAssociation {
+	if source.Project == nil && source.Association.IsDirectoryDiscussion() {
+		return *source.Association
 	}
-	if err != nil || !project.Valid {
-		return nil, err
-	}
-	id, err := protocol.ParseProjectID(project.String)
-	return &id, err
+	return protocol.ConversationAssociation{}
+}
+
+func sameHistoryContact(source, target protocol.Session) bool {
+	a := historyContact(source)
+	return a.Directory == "" || source.ID == target.ID ||
+		target.Association != nil && a.Directory == target.Association.Directory && a.SameIdentity(*target.Association)
 }
 
 func sameProject(a, b *protocol.ProjectID) bool {
@@ -145,7 +172,7 @@ func checkReferenceRevision(ctx context.Context, db *sql.Conn, session protocol.
 	_, err := readReferenceSnapshotRevision(ctx, db, session, expected, required)
 	return err
 }
-func referenceCursorSession(ctx context.Context, db *sql.Conn, before uint64, project *protocol.ProjectID) error {
+func referenceCursorSession(ctx context.Context, db *sql.Conn, before uint64, source protocol.Session) error {
 	if before == 0 || before > math.MaxInt64 {
 		return invalid("session directory bounds are invalid")
 	}
@@ -159,12 +186,18 @@ func referenceCursorSession(ctx context.Context, db *sql.Conn, before uint64, pr
 	if err != nil {
 		return err
 	}
+	if err := CheckSessionAccess(ctx, db, id); err != nil {
+		return err
+	}
 	session, err := ReadSession(ctx, db, id)
 	if err != nil {
 		return err
 	}
-	if !sameProject(session.Project, project) {
+	if !sameProject(session.Project, source.Project) {
 		return fault(protocol.ErrorCodeWrongTarget, "conversation belongs to another project")
+	}
+	if !sameHistoryContact(source, session) {
+		return fault(protocol.ErrorCodePermissionDenied, "session cursor is outside this contact's history")
 	}
 	return nil
 }
@@ -239,7 +272,7 @@ func validateAgentReferences(ctx context.Context, db *sql.Conn, session protocol
 			if team == nil {
 				return fault(protocol.ErrorCodePermissionDenied, "a team recipient requires an independent turn in a native group chat")
 			}
-			if selected, ok := dispatchValue[protocol.TeamReference](reference.Target.Data); !ok || selected != *team {
+			if selected, ok := protocol.DataAs[protocol.TeamReference](reference.Target.Data); !ok || selected != *team {
 				return invalid("queued input cannot change the team recipient")
 			}
 			matchedTeam = true
@@ -263,17 +296,17 @@ func validateAgentReferences(ctx context.Context, db *sql.Conn, session protocol
 		}
 		switch kind {
 		case "plugin":
-			name, _ := dispatchValue[string](reference.Target.Data)
+			name, _ := protocol.DataAs[string](reference.Target.Data)
 			if err = validateReferencedPlugin(ctx, db, session, name, nil, captured); err != nil {
 				return err
 			}
 		case "skill":
-			skill, _ := dispatchValue[protocol.ConversationReferenceTargetSkillPayload](reference.Target.Data)
+			skill, _ := protocol.DataAs[protocol.ConversationReferenceTargetSkillPayload](reference.Target.Data)
 			if err = validateReferencedPlugin(ctx, db, session, skill.Package, &skill.Name, captured); err != nil {
 				return err
 			}
 		case "ssh":
-			id, _ := dispatchValue[protocol.SshID](reference.Target.Data)
+			id, _ := protocol.DataAs[protocol.SshID](reference.Target.Data)
 			available, err := ReadConnectionCatalog(ctx, db, session.ID)
 			if err != nil {
 				return err
@@ -282,7 +315,7 @@ func validateAgentReferences(ctx context.Context, db *sql.Conn, session protocol
 				return fault(protocol.ErrorCodePermissionDenied, "referenced SSH connection is not available to this conversation")
 			}
 		case "database":
-			selected, _ := dispatchValue[protocol.ConversationReferenceTargetDatabasePayload](reference.Target.Data)
+			selected, _ := protocol.DataAs[protocol.ConversationReferenceTargetDatabasePayload](reference.Target.Data)
 			available, err := ReadConnectionCatalog(ctx, db, session.ID)
 			if err != nil {
 				return err
@@ -296,24 +329,24 @@ func validateAgentReferences(ctx context.Context, db *sql.Conn, session protocol
 				return invalid("invalid database reference")
 			}
 		case "project_ref":
-			id, _ := dispatchValue[protocol.ProjectID](reference.Target.Data)
+			id, _ := protocol.DataAs[protocol.ProjectID](reference.Target.Data)
 			if _, err = ProjectMentionName(ctx, db, reference.Node, id); err != nil {
 				return err
 			}
 		case "entity":
-			entity, _ := dispatchValue[protocol.ConversationReferenceTargetEntityPayload](reference.Target.Data)
+			entity, _ := protocol.DataAs[protocol.ConversationReferenceTargetEntityPayload](reference.Target.Data)
 			if strings.TrimSpace(entity.Type) == "" || len(entity.Type) > 64 ||
 				strings.TrimSpace(entity.ID) == "" || len(entity.ID) > 128 ||
 				len(entity.Project) > 128 || len(entity.Summary) > 512 {
 				return invalid("invalid entity reference")
 			}
 		case "file", "directory":
-			path, _ := dispatchValue[string](reference.Target.Data)
+			path, _ := protocol.DataAs[string](reference.Target.Data)
 			if err = core.CheckFilePath(path); err != nil {
 				return err
 			}
 		case "agent":
-			selected, _ := dispatchValue[protocol.RoleReference](reference.Target.Data)
+			selected, _ := protocol.DataAs[protocol.RoleReference](reference.Target.Data)
 			if agentIDs[selected.ID] {
 				return invalid("references require distinct targets and bounded labels")
 			}
@@ -328,7 +361,7 @@ func validateAgentReferences(ctx context.Context, db *sql.Conn, session protocol
 				return fault(protocol.ErrorCodePermissionDenied, "selected agent cannot delegate in this conversation")
 			}
 		case "session":
-			id, _ := dispatchValue[protocol.SessionID](reference.Target.Data)
+			id, _ := protocol.DataAs[protocol.SessionID](reference.Target.Data)
 			target, err := ReadSession(ctx, db, id)
 			if err != nil {
 				return err
@@ -340,7 +373,7 @@ func validateAgentReferences(ctx context.Context, db *sql.Conn, session protocol
 				return fault(protocol.ErrorCodeWrongTarget, "conversation belongs to another project")
 			}
 		case "attachment":
-			id, _ := dispatchValue[protocol.AttachmentID](reference.Target.Data)
+			id, _ := protocol.DataAs[protocol.AttachmentID](reference.Target.Data)
 			if !slices.Contains(message.Attachments, id) {
 				return invalid("attachment references require an attachment of the same input")
 			}

@@ -4,97 +4,128 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/composer"
 	"github.com/sailry/sailry-harness/internal/desktop/conversation"
+	"github.com/sailry/sailry-harness/internal/desktop/i18n"
+	"github.com/sailry/sailry-harness/internal/desktop/icons"
+	"github.com/sailry/sailry-harness/internal/desktop/kit"
+	"github.com/sailry/sailry-harness/internal/desktop/panel"
 	"github.com/sailry/sailry-harness/internal/desktop/preview"
-	"github.com/sailry/sailry-harness/internal/desktop/theme"
 )
 
-// The overview takes one of three places by the pane's width, as a chat
-// app's side card does:
-//   - below overviewPairMin it is the header's popover, and the transcript
-//     stays centered in the whole pane;
-//   - from overviewPairMin the card sits at the pane's end and the
-//     transcript centers in the rest, giving up width for the card down to
-//     overviewContentMin before the card folds away;
-//   - from overviewSideMin the transcript is centered in the pane and the
-//     card has the pane's right margin to itself.
-const (
-	overviewSide       = composer.OverviewWidth + 2*overviewCardInset + 8
-	overviewContentMin = 640
-	overviewPairMin    = overviewContentMin + overviewSide
-	overviewPairFull   = theme.ContentWidth + overviewSide
-	overviewSideMin    = theme.ContentWidth + 2*overviewSide
-)
+const overviewKind panel.Kind = "session-overview"
 
-func (a *App) overviewDocked(o *composer.Overview) bool {
-	return a.panes.Displayed() == nil && a.mainLayoutWidth >= overviewPairMin && composer.OverviewCardShown(o)
+func overviewTab(host PanelHost) panel.Tab {
+	return panel.Tab{Kind: overviewKind, ID: host.key}
 }
 
-// overviewPlace is where a docked card goes in a pane w wide: aside, the
-// room the transcript keeps clear at its end so it centers beside the card,
-// and right, the card's distance from the pane's end.
-func overviewPlace(w float32) (aside, right float32) {
-	right = overviewCardInset + 8
-	if w >= overviewSideMin {
-		return 0, right
+// publishOverview binds the body to its owner even on surfaces whose header
+// is compacted. Two different pages can legitimately use the same scope name.
+func (a *App) publishOverview(c *ui.Context, key string, o *composer.Overview) *overviewPopover {
+	entry := a.overviewEntry(key)
+	host := a.CapturePanelHost(key)
+	if entry.host != host {
+		entry.close()
+		*entry = overviewPopover{host: host, shown: true}
 	}
-	// Side by side: the card keeps the pane's end at every width, and the
-	// transcript centers in what its band leaves, narrowing below
-	// overviewPairFull.
-	return overviewSide, right
+	entry.title = i18n.T(c, "reference_group_context")
+	entry.observe(o)
+	return entry
 }
 
-// overviewCardInset is the floating card's distance from the pane's top and
-// end; overviewCardMax its greatest height, past which it scrolls within.
-const (
-	overviewCardInset = 12
-	overviewCardMax   = 520
-)
-
-// RenderOverviewButton renders the overview card toggle / narrow-pane popover
-// button for a conversation or native module conversation using the shell's
-// three-tier docking rules.
+// RenderOverviewButton routes an activity action to its own panel, including
+// when its pane does not have focus in the merged split strip.
 func (a *App) RenderOverviewButton(c *ui.Context, key string, o *composer.Overview, size float32) {
 	if o == nil {
 		return
 	}
-	entry := a.overviewEntry(key)
-	o = entry.observe(o)
-	entry.state.Docked = a.overviewDocked(o)
-	composer.OverviewButton(c, &entry.state, o, size, &a.OverviewHidden)
-}
-
-// RenderOverviewLayout renders a transcript/body column alongside the floating
-// overview card when the pane is wide enough (reusing the exact three-tier
-// constants and placement rules of standard conversations).
-func (a *App) RenderOverviewLayout(c *ui.Context, key string, o *composer.Overview, renderBody func(aside float32)) {
-	if o == nil {
-		renderBody(0)
+	entry := a.publishOverview(c, key, o)
+	o = entry.observed
+	if !a.overviewFits || !a.ShowsPanelHost(entry.host) {
+		composer.OverviewButton(c, &entry.state, o, size)
 		return
 	}
-	entry := a.overviewEntry(key)
-	o = entry.observe(o)
-	row := ui.Row(c.Key("activity-row")).FillWidth().Grow(1).MinHeight(0).AlignItems(ui.Stretch)
-	bounds := row.Bounds()
-	entry.state.Docked = a.overviewDocked(o)
-	docked := entry.state.Docked && !a.OverviewHidden
-	var aside, right float32
-	if docked {
-		aside, right = overviewPlace(a.mainLayoutWidth)
-	}
-	row.Children(func() {
-		ui.Column(c.Key("transcript-column")).Grow(1).MinWidth(0).AlignItems(ui.Stretch).Children(func() {
-			renderBody(aside)
-		})
-		if docked {
-			ui.Column(c.Key("overview-column")).Absolute().Top(overviewCardInset).Right(right).
-				Translate(a.mainLayoutShift, 0).
-				Children(func() {
-					composer.OverviewCard(c, &entry.state, o, min(bounds.H-2*overviewCardInset, overviewCardMax))
-				})
+	tab := overviewTab(entry.host)
+	shown := a.PanelOpen && a.Panel.Active == tab
+	composer.OverviewPanelButton(c, &entry.state, o, size, shown, func() {
+		if shown {
+			a.foldConversationPanel()
+			return
 		}
+		a.openOverview(key)
 	})
-	if !docked {
-		composer.OverviewClosed(&entry.state, o)
+}
+
+// openCurrentOverview supplies a useful first tab only when the user has
+// no previous selection to restore.
+func (a *App) openCurrentOverview() bool {
+	if len(a.Panel.Tabs) != 0 || !a.overviewFits {
+		return false
+	}
+	owner := a.panelOwner()
+	// A newly created session can already have an ID. Until its first
+	// turn, keep the resource launcher available for the empty draft.
+	for key, entry := range a.overviews {
+		if entry.host.key != owner || !entry.shown || entry.observed == nil {
+			continue
+		}
+		if a.Page == ConversationPage && entry.observed.CustomBody == nil && !hasActions(a.SelectedConversation()) {
+			return false
+		}
+		return a.openOverview(key)
+	}
+	return false
+}
+
+// RevealOverview opens a published overview only if the current panel host fits it.
+func (a *App) RevealOverview(key string) bool {
+	return a.overviewFits && a.openOverview(key)
+}
+
+func (a *App) openOverview(key string) bool {
+	entry := a.overviews[key]
+	if entry == nil || !entry.shown || !composer.OverviewCardShown(entry.observed) || !a.ShowsPanelHost(entry.host) {
+		return false
+	}
+	host := entry.host
+	// A parked tab retains only identifiers. Rendering resolves the current
+	// frame's actions and data after the owning transcript has been built.
+	mt := panel.ModuleTab{
+		Title: entry.title, Icon: icons.ChartPie,
+		Render: func(c *ui.Context) {
+			current := a.overviews[key]
+			if !a.overviewFits {
+				return
+			}
+			if current == nil || !current.shown || current.host != host || !a.ShowsPanelHost(host) || !composer.OverviewCardShown(current.observed) {
+				// A retained tab can outlive a disconnected module. Never reuse a
+				// stale body or dispatch its actions to the newly selected page.
+				kit.EmptyBox(c, "overview-unavailable", i18n.T(c, "unavailable"))
+				return
+			}
+			current.inPanel = true
+			composer.OverviewPanel(c, &current.state, current.observed)
+		},
+	}
+	return a.OpenScopedPanel(host, func(s *panel.State) {
+		s.OpenModuleTab(overviewTab(host), mt)
+	})
+}
+
+// finishOverviews releases the inventory read when the tab is hidden,
+// another tab takes focus, or the source is no longer mounted.
+func (a *App) finishOverviews() {
+	for _, entry := range a.overviews {
+		if !entry.inPanel && (!entry.shown || !entry.state.Open()) {
+			composer.OverviewClosed(&entry.state, entry.observed)
+			entry.close()
+		}
+	}
+}
+
+// PublishOverview binds a mounted conversation's current data to its tab,
+// including on pages where the header button has no room to render.
+func (a *App) PublishOverview(c *ui.Context, key string, o *composer.Overview) {
+	if o != nil {
+		a.publishOverview(c, key, o)
 	}
 }
 

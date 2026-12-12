@@ -31,7 +31,7 @@ func TestRailOpensPages(t *testing.T) {
 	}
 	const selectFile = "Open fixture go.mod"
 	selection, found := tt.AccessByRole(ui.RoleButton, selectFile)
-	if !tt.HasText("A native desktop Agent workspace.") || !found || selection.Bounds.X < 1280-320 || selection.Bounds.W <= 0 {
+	if !tt.HasText("A native desktop Agent workspace.") || !found || selection.Bounds.X < 1280-cardGap-320+1 || selection.Bounds.W <= 0 {
 		t.Fatalf("the Files page did not host the document and right-hand selection: %+v, %q", selection, tt.Texts())
 	}
 	snapshot(t, tt, "page-files")
@@ -376,10 +376,10 @@ func testLivePluginNavigation(t *testing.T) {
 		t.Fatalf("the plugin page shows the session sidebar: %q", tester.Texts())
 	}
 	// The tester's window has no traffic lights, as Windows: the app's name
-	// stays over the rail and the page's header starts past it.
+	// stays over the rail. The plugin title follows it in the same strip.
 	name, named := tester.Find(i18n.In("en", "app"))
-	if title, ok := tester.Find(features[0].Label); !named || !ok || title.X != max(RailWidth, name.W+24)+12 {
-		t.Fatalf("the plugin page's header starts at %v, want past the name %v", title, name)
+	if title, ok := tester.Find(features[0].Label); !named || name.Y+name.H > HeaderHeight || !ok || title.X < name.X+name.W || title.Y+title.H > HeaderHeight {
+		t.Fatalf("the plugin page title %v and product name %v are misplaced", title, name)
 	}
 	if body, ok := tester.Find("Mounted " + features[0].ID); !ok || body.X > RailWidth+1 {
 		t.Fatalf("the plugin page starts at %v, want the rail's edge", body)
@@ -407,7 +407,7 @@ func testLivePluginNavigation(t *testing.T) {
 	// the window at rest asks for no frame.
 	var declared []Feature
 	for _, feature := range [][3]string{
-		{"activity-board", "活动看板", "reicon:ui/grid"}, {"databases", "数据库", "reicon:ui/database"},
+		{"grid", "网格", "reicon:ui/grid"}, {"databases", "数据库", "reicon:ui/database"},
 		{"reminders", "待办提醒", "reicon:notifications/bell"}, {"scheduled-tasks", "定时任务", "reicon:time/calendar"},
 		{"ssh", "SSH", "reicon:it/terminal-square"}, {"statistics", "统计", "reicon:business/chart-bar"},
 		{"task-plaza", "任务广场", "reicon:building/buildings"},
@@ -592,13 +592,13 @@ func TestSplitFirstFrame(t *testing.T) {
 		t.Fatalf("region first paints: document frame %d, details frame %d, want both at 1", document.frame, details.frame)
 	}
 	main, side := document.box, details.box
-	if side.X < width-detailsWidth-1 || side.X > width-detailsWidth+1 || side.W < detailsWidth-1 || side.W > detailsWidth+1 || side.X+side.W < width-1 || side.X+side.W > width+1 {
+	if side.X != width-cardGap-detailsWidth+1+kit.PanelInset || side.W != detailsWidth-2-2*kit.PanelInset || side.X+side.W != width-cardGap-1-kit.PanelInset {
 		t.Errorf("the first frame's details did not fill the right-hand %d DIP column: %v", detailsWidth, side)
 	}
-	if main.X < RailWidth || main.X > RailWidth+1 || main.W <= 0 || main.X+main.W < side.X-2 || main.X+main.W > side.X+1 {
+	if main.X != RailWidth+1 || main.W <= 0 || main.X+main.W != side.X-kit.PanelInset-cardGap-2 {
 		t.Errorf("the document did not fill its column to the left of details: document %v, details %v", main, side)
 	}
-	if main.Y > 140 || side.Y > 140 || main.H <= 0 || side.H <= 0 || main.Y+main.H < height-1 || side.Y+side.H < height-1 {
+	if main.Y != HeaderHeight+1 || side.Y != HeaderHeight+1 || main.H <= 0 || side.Y+side.H != main.Y+main.H || main.Y+main.H != height-cardGap-1 {
 		t.Errorf("the split's columns do not fill the page's height: document %v, details %v", main, side)
 	}
 	for _, label := range []string{documentLabel, detailsLabel} {

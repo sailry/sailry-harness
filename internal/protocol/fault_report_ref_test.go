@@ -20,11 +20,19 @@ func TestFaultReportRefCompatibility(t *testing.T) {
 	}
 	fault.ReportOwned = true
 	newWire, err := json.Marshal(fault)
+	if err != nil || bytes.Contains(newWire, []byte(`"report_incident"`)) {
+		t.Fatalf("correlated warning = %s, %v", newWire, err)
+	}
+	var current Fault
+	fault.ReportIncident = true
+	incidentWire, err := json.Marshal(fault)
 	if err != nil {
 		t.Fatal(err)
 	}
-	var current Fault
-	if err := DecodeAs(PeerData, newWire, &current); err != nil || !current.ReportOwned || current.ReportRef != fault.ReportRef || current.ConfigurationReason() != ConfigurationCredentialMissing {
+	if err := DecodeAs(PeerData, incidentWire, &current); err != nil || !current.ReportIncident || !current.ReportOwned || current.ReportRef != fault.ReportRef {
+		t.Fatalf("incident = %+v, %v", current, err)
+	}
+	if err := DecodeAs(PeerData, newWire, &current); err != nil || current.ReportIncident || !current.ReportOwned || current.ReportRef != fault.ReportRef || current.ConfigurationReason() != ConfigurationCredentialMissing {
 		t.Fatalf("new peer fault = %+v, %v", current, err)
 	}
 	if err := DecodeAs(PeerData, legacyWire, &current); err != nil || current.ReportOwned || current.ReportRef != fault.ReportRef || current.ConfigurationReason() != ConfigurationCredentialMissing {
@@ -46,5 +54,18 @@ func TestFaultReportRefCompatibility(t *testing.T) {
 	got, err := json.Marshal(legacy)
 	if err != nil || !bytes.Equal(got, legacyWire) {
 		t.Fatalf("legacy decoder changed the original fault: %s, %v", got, err)
+	}
+	var previous struct {
+		Code        ErrorCode     `json:"code"`
+		Message     string        `json:"message"`
+		Details     *FaultDetails `json:"details,omitempty"`
+		ReportRef   string        `json:"report_ref,omitempty"`
+		ReportOwned bool          `json:"report_owned,omitempty"`
+	}
+	if err := DecodeObject(incidentWire, &previous, []string{"code", "message"}, false); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := json.Marshal(previous); err != nil || !bytes.Equal(got, newWire) {
+		t.Fatalf("older client lost delivery ownership: %s, %v", got, err)
 	}
 }

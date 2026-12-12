@@ -242,7 +242,8 @@ func TestCanonicalUsageReportsIncompleteHelperResponses(t *testing.T) {
 				t.Errorf("statistics read %d usage rows, want %d", next.work.usageRows, wantDelta)
 			}
 			sessionMetrics := protocol.UsageMetrics{Responses: statistics.Responses, Tokens: statistics.Usage,
-				Cost: statistics.Cost, Generation: statistics.Generation, Throughput: statistics.Throughput, IncompleteTokenResponses: statistics.IncompleteTokenResponses}
+				CacheReadResponses: next.usage[0].metrics.CacheReadResponses,
+				Cost:               statistics.Cost, Generation: statistics.Generation, Throughput: statistics.Throughput, IncompleteTokenResponses: statistics.IncompleteTokenResponses}
 			query := protocol.DefaultUsageQuery()
 			query.StartMs, query.EndMs, query.Dimension = now.UnixMilli(), now.Add(time.Minute).UnixMilli(), protocol.UsageDimensionModel
 			output, err := ReadAgentCommand(ctx, db, node, protocol.Command{Kind: "read_usage", Data: &query})
@@ -307,7 +308,7 @@ func TestCanonicalUsageReportsIncompleteHelperResponses(t *testing.T) {
 	if err := storage.Node.Write(ctx, func(db *sql.Conn) error { return appendRequest(db, 3) }); err != nil {
 		t.Fatal(err)
 	}
-	check(protocol.UsageMetrics{Responses: 4, IncompleteTokenResponses: 3, Tokens: &requests[3].present,
+	check(protocol.UsageMetrics{Responses: 4, IncompleteTokenResponses: 3, CacheReadResponses: 1, Tokens: &requests[3].present,
 		Generation: &protocol.UsageGeneration{ElapsedUs: 12, OutputTokens: 2, Responses: 2},
 		Throughput: &protocol.UsageGeneration{ElapsedUs: 20, OutputTokens: 2, Responses: 2},
 		Cost:       &protocol.UsageCost{UsdMicros: 8, Responses: 1, Breakdown: &protocol.UsageCostBreakdown{Input: 4, Output: 4}}},

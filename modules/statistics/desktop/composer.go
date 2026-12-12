@@ -227,38 +227,30 @@ func buildComposerMetrics(hasMessages bool, stats *protocol.ConversationStatisti
 	}
 
 	// Order 30: composer_cache (memory-stick) — own session only; never compute hit rate over partial subtotal.
-	if usage != nil {
-		var (
-			cacheVal string
-			cacheOK  bool
-		)
+	if usage != nil && (usage.Input > 0 || own.partial) {
+		cacheVal, cached, uncached := unknown, unknown, unknown
+		read := stats.Observations.CacheRead
+		if rate, ok := conversation.CacheHitRate(&usage.Input, read); ok && !own.partial {
+			cacheVal = conversation.CacheHitLabel(rate)
+			cached = formatCompact(*read)
+			uncached = formatCompact(usage.Input - *read)
+		}
+		rows := []conversation.Row{
+			{Label: t("composer_cached_input"), Value: cached},
+			{Label: t("composer_uncached_input"), Value: uncached},
+			{Label: t("composer_input_tokens"), Value: formatCompact(usage.Input)},
+		}
 		if own.partial {
-			cacheVal, cacheOK = unknown, true
-		} else {
-			cacheVal, cacheOK = formatCacheHit(usage)
+			rows = append(rows, coverageRow(own.reported, own.responses))
 		}
-		if cacheOK {
-			var uncached uint64
-			if usage.Input > usage.CachedInput {
-				uncached = usage.Input - usage.CachedInput
-			}
-			rows := []conversation.Row{
-				{Label: t("composer_cached_input"), Value: formatCompact(usage.CachedInput)},
-				{Label: t("composer_uncached_input"), Value: formatCompact(uncached)},
-				{Label: t("composer_input_tokens"), Value: formatCompact(usage.Input)},
-			}
-			if own.partial {
-				rows = append(rows, coverageRow(own.reported, own.responses))
-			}
-			metrics = append(metrics, conversation.Metric{
-				ID:    packageName + ":" + composerCacheID,
-				Order: composerCacheOrd,
-				Label: t("composer_cache"),
-				Icon:  icons.MemoryStick,
-				Value: cacheVal,
-				Rows:  rows,
-			})
-		}
+		metrics = append(metrics, conversation.Metric{
+			ID:    packageName + ":" + composerCacheID,
+			Order: composerCacheOrd,
+			Label: t("composer_cache"),
+			Icon:  icons.MemoryStick,
+			Value: cacheVal,
+			Rows:  rows,
+		})
 	}
 
 	// Order 40: composer_turns (messages-square)

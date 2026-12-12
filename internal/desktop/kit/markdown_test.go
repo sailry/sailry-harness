@@ -259,8 +259,23 @@ func TestChatThemeUnifiesStrongAndLinkPalette(t *testing.T) {
 		if th.Strong != th.Link {
 			t.Fatalf("appearance=%v: Strong %+v != Link %+v", appearance, th.Strong, th.Link)
 		}
+		if th.StrongBackground != th.Strong.Alpha(0.06) {
+			t.Fatalf("appearance=%v: unexpected chat highlight %+v", appearance, th.StrongBackground)
+		}
 		if th.StrongBackground != th.LinkBackground {
 			t.Fatalf("appearance=%v: StrongBackground %+v != LinkBackground %+v", appearance, th.StrongBackground, th.LinkBackground)
 		}
+	}
+}
+
+func TestMarkdownFileBodySize(t *testing.T) {
+	uitest.Parallel(t)
+	var file, chat *markdown.Theme
+	_ = uitest.Fast(func(c *ui.Context) {
+		theme.Apply(c, "", theme.Dark)
+		file, chat = MarkdownTheme(c, MarkdownFile), MarkdownTheme(c, Chat)
+	}, 320, 120, "en")
+	if file.FontSize != 16 || file.LineHeight != 1.75 || chat.FontSize != RowFont {
+		t.Fatalf("file body %v/%v, chat %v", file.FontSize, file.LineHeight, chat.FontSize)
 	}
 }

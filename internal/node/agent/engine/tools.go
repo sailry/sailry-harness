@@ -475,7 +475,7 @@ const smallToolSurfaceContextLimit uint32 = 16_384
 // windows (<= 16K) while deferring heavy file/command/subagent schemas to
 // tool_search so Turn 1 stays comfortably inside tight local model budgets.
 func smallContextCoreTool(tool Tool) bool {
-	if tool.Definition.Name == "read_tool_output" || tool.Definition.Name == "ask_user" || tool.Definition.Name == manageContextToolName {
+	if isClockTool(tool.Definition.Name) || tool.Definition.Name == "read_tool_output" || tool.Definition.Name == "ask_user" || tool.Definition.Name == manageContextToolName {
 		return true
 	}
 	if tool.Binding != nil && tool.Binding.Operation != nil {
@@ -552,6 +552,11 @@ func (r *Runtime) declarations(x *execution, binding model.Binding, state store.
 	// The request renames these canonical declarations at the model boundary.
 	r.exposure(x, state)
 	for _, tool := range x.tools {
+		// Responses owns its clock. Keep the local functions dormant until
+		// the runtime has actually switched to managed execution.
+		if x.persistence.mode == model.PersistentResponses && isClockTool(tool.Definition.Name) {
+			continue
+		}
 		if !tool.Deferred {
 			values = append(values, tool.Definition)
 		}

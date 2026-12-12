@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"time"
 )
 
@@ -113,6 +114,27 @@ func check(ctx context.Context, client *http.Client, config *Config) (*Selection
 	return finish(combined)
 }
 
+// A refused metadata request reached a configured source. Do not expose
+// query strings or arbitrary server content in the diagnostic.
+func metadataFailure(response *http.Response) *Failure {
+	code := response.StatusCode
+	key := "updates_check_failed"
+	detail := response.Request.URL.Hostname() + " returned HTTP " + strconv.Itoa(code) + " for update metadata"
+	limited := response.Header.Get("X-RateLimit-Remaining") == "0" || response.Header.Get("Retry-After") != ""
+	switch {
+	case code == http.StatusTooManyRequests || (code == http.StatusForbidden && limited):
+		key = "updates_rate_limited"
+		if seconds, err := strconv.ParseUint(response.Header.Get("Retry-After"), 10, 32); err == nil {
+			detail += ". Retry after " + strconv.FormatUint(seconds, 10) + " seconds"
+		} else if reset, err := strconv.ParseInt(response.Header.Get("X-RateLimit-Reset"), 10, 64); err == nil && reset > 0 {
+			detail += ". Rate limit resets at " + time.Unix(reset, 0).UTC().Format(time.RFC3339)
+		}
+	case code == http.StatusForbidden || code == http.StatusUnauthorized:
+		key = "updates_access_denied"
+	}
+	return failure(key, detail)
+}
+
 func body(ctx context.Context, client *http.Client, config *Config, source string, limit int64) ([]byte, error) {
 	if err := config.validateURL(source); err != nil {
 		return nil, err
@@ -125,7 +147,7 @@ func body(ctx context.Context, client *http.Client, config *Config, source strin
 	}
 	defer response.Body.Close()
 	if response.StatusCode < 200 || response.StatusCode > 299 {
-		return nil, failure("updates_source_unready", "the update metadata server returned HTTP "+response.Status[:3])
+		return nil, metadataFailure(response)
 	}
 	if response.ContentLength > limit {
 		return nil, invalid("update metadata exceeds its size limit")

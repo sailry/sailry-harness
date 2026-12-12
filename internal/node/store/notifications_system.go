@@ -173,7 +173,7 @@ func runExplained(ctx context.Context, db *sql.Conn, run protocol.ConversationRu
 	if run.Error == nil || run.Error.Details == nil || run.Error.Details.Kind != "system_diagnostic" {
 		return false, nil
 	}
-	report, valid := dispatchValue[protocol.NotificationSystemSystemDiagnostic](run.Error.Details.Data)
+	report, valid := protocol.DataAs[protocol.NotificationSystemSystemDiagnostic](run.Error.Details.Data)
 	if !valid {
 		return false, nil
 	}
@@ -185,7 +185,7 @@ func runExplained(ctx context.Context, db *sql.Conn, run protocol.ConversationRu
 		if notice.Content.Details == nil || notice.Content.Details.Kind != "system" {
 			continue
 		}
-		existing, valid := dispatchValue[protocol.NotificationSystemSystemDiagnostic](notice.Content.Details.Data)
+		existing, valid := protocol.DataAs[protocol.NotificationSystemSystemDiagnostic](notice.Content.Details.Data)
 		if valid && existing.Incident == report.Incident && existing.Turn != nil && *existing.Turn == run.Turn {
 			return true, nil
 		}
@@ -238,7 +238,7 @@ func waitingNotice(ctx context.Context, db *sql.Conn, session protocol.SessionID
 	events := []protocol.Event{}
 	told := false
 	for _, notice := range open {
-		task, valid := dispatchValue[protocol.NotificationDetailsTask](notice.Content.Details.Data)
+		task, valid := protocol.DataAs[protocol.NotificationDetailsTask](notice.Content.Details.Data)
 		if !valid {
 			continue
 		}
@@ -321,7 +321,7 @@ func NotifyWaitingApproval(ctx context.Context, db *sql.Conn, session protocol.S
 		return nil, err
 	}
 	for _, n := range open {
-		if task, ok := dispatchValue[protocol.NotificationDetailsTask](n.Content.Details.Data); ok && task.Turn == turn && n.Content.Kind == protocol.NotificationKindWarning {
+		if task, ok := protocol.DataAs[protocol.NotificationDetailsTask](n.Content.Details.Data); ok && task.Turn == turn && n.Content.Kind == protocol.NotificationKindWarning {
 			return nil, nil
 		}
 	}

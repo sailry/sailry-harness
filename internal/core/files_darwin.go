@@ -45,3 +45,7 @@ func fileStamp(file *os.File, metadata fs.FileInfo) FileStamp {
 	stat := metadata.Sys().(*syscall.Stat_t)
 	return FileStamp{device: uint64(stat.Dev), inode: stat.Ino, created: stat.Birthtimespec.Nano(), changed: stat.Ctimespec.Nano(), mtime: stat.Mtimespec.Nano(), size: stat.Size, generation: result[6]}
 }
+
+func renameExclusive(src int, from string, dst int, to string) error {
+	return unix.RenameatxNp(src, from, dst, to, unix.RENAME_EXCL)
+}

@@ -127,6 +127,32 @@ func TestModuleDirectoryDiscussionsAndHooks(t *testing.T) {
 	}
 }
 
+func TestResolveLiveContactRejectsRemovedSpeakerAfterLeadCleared(t *testing.T) {
+	lead, member := protocol.NewRoleID(), protocol.NewRoleID()
+	team := protocol.TeamProfile{ID: protocol.NewTeamID(), Members: []protocol.RoleID{lead, member}, Lead: &lead}
+	host := &fakeHost{teams: []protocol.TeamProfile{team}}
+	inv := &store.AgentInvocation{Session: protocol.Session{
+		Association: &protocol.ConversationAssociation{Namespace: "sailry-code", Kind: bot.SquadDeskAssociation, ID: team.ID.String()},
+	}}
+	inv.Turn.Roles.Team = &protocol.TeamReference{ID: team.ID}
+	inv.Turn.Roles.SelectedRole = lead
+	check := func(want bool) {
+		t.Helper()
+		got, ok, err := ResolveLiveContact(t.Context(), host, inv, "sailry-code", nil)
+		if err != nil || ok != want {
+			t.Fatalf("live contact = %+v, %v, %v, want allowed=%v", got, ok, err, want)
+		}
+	}
+	check(true)
+	host.teams[0].Lead = nil
+	host.teams[0].Members = []protocol.RoleID{member}
+	check(false)
+	inv.Turn.Roles.SelectedRole = member
+	check(true)
+	inv.Turn.Roles.SelectedRole = protocol.RoleID{}
+	check(true)
+}
+
 func TestAdmitInboundIM(t *testing.T) {
 	teamKey := "team:" + protocol.NewTeamID().String()
 

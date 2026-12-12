@@ -10,6 +10,29 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
 )
 
+func TestParentStatusAlignsWithAndWithoutSessions(t *testing.T) {
+	s := New(&viewmodel.Data{}, "")
+	var dots [2]ui.Rect
+	tt := ui.NewTester(func(c *ui.Context) {
+		ui.Column(c).Fill().Children(func() {
+			for i, key := range []string{"empty", "expandable"} {
+				row := SectionRow{Key: key, Title: key, Collapsible: true, Trailing: func(c *ui.Context) {
+					dots[i] = ui.Box(c.Key("status")).Size(6, 6).Bounds()
+				}}
+				if i == 1 {
+					row.Children = []SectionRow{{Key: "child", Title: "Session"}}
+				}
+				s.sectionRow(c, "contacts", row, false)
+			}
+		})
+	}, 240, 160)
+	tt.Frame()
+	tt.Frame()
+	if dots[0].W == 0 || dots[0].X != dots[1].X {
+		t.Fatalf("status columns do not align: %+v", dots)
+	}
+}
+
 // TestNativeSectionsAndNewSessionMenu checks a native page's additions: its
 // group sits after Pinned and before the projects with rows that open, and
 // New session gains a menu only while entries exist.
@@ -55,14 +78,7 @@ func TestNativeSectionsAndNewSessionMenu(t *testing.T) {
 			}
 		}
 	}
-	if slices.Contains(order, "Example host") {
-		host := slices.Index(order, "Example host")
-		if host <= slices.Index(order, "Summary") || host >= slices.Index(order, i18n.In("en", "sidebar_pinned")) {
-			t.Fatalf("top rows should precede Hosts, followed by pinned sessions: %v", order)
-		}
-		order = slices.DeleteFunc(order, func(label string) bool { return label == "Example host" })
-	}
-	if want := []string{"Summary", i18n.In("en", "sidebar_pinned"), "Bots", i18n.In("en", "projects")}; !slices.Equal(order, want) {
+	if want := []string{"Summary", i18n.In("en", "sidebar_pinned"), "Bots", i18n.In("en", "projects"), "Example host"}; !slices.Equal(order, want) {
 		t.Fatalf("groups are %q, want %q", order, want)
 	}
 	if err := tt.Click("Frontend lead"); err != nil {
@@ -123,5 +139,80 @@ func TestNativeSectionHeaderMenu(t *testing.T) {
 	tt.Frame()
 	if err := tt.Click("From template"); err != nil || !called {
 		t.Fatalf("header menu selection = %v, %v", called, err)
+	}
+}
+
+func TestContactAndProjectSessionTreeLayout(t *testing.T) {
+	s := New(&viewmodel.Data{Projects: []*viewmodel.Project{
+		{ID: "project", Name: "Project A", Conversations: []*viewmodel.Conversation{
+			{ID: "review", Title: "Review changes"},
+		}},
+	}}, "review")
+	s.Sections = func(*ui.Context) []Section {
+		return []Section{{Key: "bots", Title: "Bots", Rows: []SectionRow{
+			{Key: "bot", Title: "Assistant", Collapsible: true, DefaultOpen: true,
+				Children: []SectionRow{{Key: "draft", Title: "Draft release notes", Selected: true}, {Key: "review-bot", Title: "Review release notes"}}},
+		}}}
+	}
+	tt := selectionTester(s)
+	bounds := func(name string) ui.Rect {
+		t.Helper()
+		item, ok := tt.Access(name)
+		if !ok {
+			t.Fatalf("missing %q in %v", name, tt.Texts())
+		}
+		return item.Bounds
+	}
+	if first, next := bounds("Draft release notes"), bounds("Review release notes"); next.Y < first.Y+first.H+1 {
+		t.Errorf("adjacent session backgrounds touch: %+v and %+v", first, next)
+	}
+	for _, pair := range [][2]string{{"Assistant", "Draft release notes"}, {"Project A", "Review changes"}} {
+		parent, child := bounds(pair[0]), bounds(pair[1])
+		if parent.H != 37 || child.H != 32 || child.X-parent.X != 23 || child.X+child.W != parent.X+parent.W {
+			t.Errorf("%q tree bounds = parent %+v, child %+v", pair[0], parent, child)
+		}
+		if child.Y < parent.Y+parent.H+1 {
+			t.Errorf("%q has no gap between parent %+v and child %+v", pair[0], parent, child)
+		}
+		if err := tt.Click(pair[0]); err != nil {
+			t.Fatal(err)
+		}
+		tt.Frame()
+		if _, ok := tt.Access(pair[1]); ok || bounds(pair[0]) != parent {
+			t.Errorf("%q moved when folded: %v -> %v", pair[0], parent, bounds(pair[0]))
+		}
+		if err := tt.Click(pair[0]); err != nil {
+			t.Fatal(err)
+		}
+		tt.Frame()
+		if bounds(pair[0]) != parent || bounds(pair[1]) != child {
+			t.Errorf("%q changed geometry after reopening: %v, %v", pair[0], bounds(pair[0]), bounds(pair[1]))
+		}
+	}
+}
+
+func TestSingleHostRemainsBelowSessionList(t *testing.T) {
+	s := New(&viewmodel.Data{Workspace: &viewmodel.Workspace{Hosts: []viewmodel.Host{
+		{ID: "device", Name: "My device"},
+	}}}, "")
+	var opened string
+	s.Sample.OpenHost = func(id string) { opened = id }
+	tt := selectionTester(s)
+	tt.SetSize(220, 250)
+	tt.Frame()
+	footer, ok := tt.AccessByRole(ui.RoleButton, "My device")
+	if !ok || footer.Description != "" || footer.Bounds.Y+footer.Bounds.H > 250 {
+		t.Fatalf("expected a visible footer with unknown connection status: %+v", footer)
+	}
+	for _, id := range []string{"a", "b", "c", "d", "e", "f"} {
+		s.Data.Projects = append(s.Data.Projects, &viewmodel.Project{ID: id, Name: id})
+	}
+	tt.Frame()
+	after, ok := tt.AccessByRole(ui.RoleButton, "My device")
+	if !ok || after.Bounds != footer.Bounds {
+		t.Fatalf("overflow moved the host footer from %+v to %+v", footer.Bounds, after.Bounds)
+	}
+	if err := tt.Click("My device"); err != nil || opened != "device" {
+		t.Fatalf("single-host action opened %q, error %v", opened, err)
 	}
 }

@@ -2,7 +2,6 @@ package shell
 
 import (
 	"encoding/json"
-	"maps"
 	"reflect"
 	"slices"
 	"sync"
@@ -17,13 +16,12 @@ import (
 type composerFixture struct {
 	data    []byte
 	models  []composer.Model
-	badges  []composer.StatusBadge
 	created time.Time
 }
 
 // Composer-only cases retain the preview's catalogs and last input without
 // rebuilding its thousand-turn transcript. JSON owns the small mutable data;
-// models and badges are copied separately because their SVG assets are shared
+// models are copied separately because their SVG assets are shared
 // immutable icons, rather than JSON values.
 var composerFixtureSource = sync.OnceValues(func() (*composerFixture, error) {
 	full := preview.Load()
@@ -36,7 +34,7 @@ var composerFixtureSource = sync.OnceValues(func() (*composerFixture, error) {
 		projectCopy.Conversations = make([]*preview.Conversation, len(project.Conversations))
 		for j, session := range project.Conversations {
 			copy := *session
-			copy.Turns, copy.Queue, copy.Commands, copy.Badges = nil, nil, nil, nil
+			copy.Turns, copy.Queue, copy.Commands = nil, nil, nil
 			copy.Waiting = composer.Interactions{}
 			if session.ID == preview.Big {
 				last := session.Turns[len(session.Turns)-1]
@@ -57,7 +55,7 @@ var composerFixtureSource = sync.OnceValues(func() (*composerFixture, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &composerFixture{data: encoded, models: full.Models, badges: full.Find(preview.Big).Badges, created: time.Now()}, nil
+	return &composerFixture{data: encoded, models: full.Models, created: time.Now()}, nil
 })
 
 func composerFixtureData(t *testing.T) *preview.Data {
@@ -79,30 +77,7 @@ func composerFixtureData(t *testing.T) *preview.Data {
 			model.Features[j].Options = slices.Clone(model.Features[j].Options)
 		}
 	}
-	text := func(value composer.Text) composer.Text {
-		value.Locales = maps.Clone(value.Locales)
-		return value
-	}
 	session := data.Find(preview.Big)
-	session.Badges = slices.Clone(source.badges)
-	for i := range session.Badges {
-		badge := &session.Badges[i]
-		badge.Label, badge.Segment, badge.Details = text(badge.Label), slices.Clone(badge.Segment), slices.Clone(badge.Details)
-		for j := range badge.Segment {
-			badge.Segment[j].Text = text(badge.Segment[j].Text)
-		}
-		for j := range badge.Details {
-			badge.Details[j].Label = text(badge.Details[j].Label)
-		}
-		if badge.Panel != nil {
-			panel := *badge.Panel
-			panel.Body, panel.Empty, panel.Buttons = text(panel.Body), text(panel.Empty), slices.Clone(panel.Buttons)
-			for j := range panel.Buttons {
-				panel.Buttons[j].Label = text(panel.Buttons[j].Label)
-			}
-			badge.Panel = &panel
-		}
-	}
 	for i := range session.Commands {
 		session.Commands[i].Started = session.Commands[i].Started.Add(time.Since(source.created))
 	}
@@ -147,9 +122,6 @@ func TestComposerFixtureKeepsContextAndIsolation(t *testing.T) {
 			block.Steps[0].Text = "changed"
 		}
 	}
-	session.Badges[0].Label.Locales["zh-CN"] = "changed"
-	session.Badges[0].Panel.Body.Label = "changed"
-	session.Badges[0].Panel.Buttons[0].Label.Locales["zh-CN"] = "changed"
 	session.Commands[1].Ports[0]++
 	session.Session.Usage.Tokens++
 	if !reflect.DeepEqual(context(second), want) || !reflect.DeepEqual(second.Providers, full.Providers) ||

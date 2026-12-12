@@ -23,11 +23,11 @@ func storageNode(ctx context.Context, db *sql.Conn) (protocol.NodeID, error) {
 func databasePath(connection protocol.DatabaseConnection) string {
 	switch connection.Kind {
 	case "sqlite":
-		if value, ok := dispatchValue[protocol.DatabaseConnectionSqlitePayload](connection.Data); ok {
+		if value, ok := protocol.DataAs[protocol.DatabaseConnectionSqlitePayload](connection.Data); ok {
 			return value.Path
 		}
 	case "socket":
-		if value, ok := dispatchValue[protocol.DatabaseConnectionSocketPayload](connection.Data); ok {
+		if value, ok := protocol.DataAs[protocol.DatabaseConnectionSocketPayload](connection.Data); ok {
 			return value.Path
 		}
 	}
@@ -61,7 +61,7 @@ func bindSshAuthentication(profile *protocol.SshProfile, credential *protocol.Ss
 	if profile.Authentication == protocol.SshAuthenticationAgent || credential == nil {
 		return nil
 	}
-	value, ok := dispatchValue[protocol.SshCredentialKeyPathPayload](credential.Data)
+	value, ok := protocol.DataAs[protocol.SshCredentialKeyPathPayload](credential.Data)
 	if !ok {
 		return invalid("SSH key file credential is invalid")
 	}

@@ -286,7 +286,9 @@ func (hub *modelsUIHub) file(writer http.ResponseWriter, request *http.Request, 
 	hub.mu.Lock()
 	file, known := hub.files[key]
 	stall := hub.stalls[key]
-	hub.record(request, key)
+	if request.Method != http.MethodHead {
+		hub.record(request, key)
+	}
 	hub.mu.Unlock()
 	if !known {
 		http.NotFound(writer, request)
@@ -300,6 +302,10 @@ func (hub *modelsUIHub) file(writer http.ResponseWriter, request *http.Request, 
 	defer source.Close()
 	writer.Header().Set("ETag", fmt.Sprintf(`"%s-%d"`, filepath.Base(file.local), file.size))
 	writer.Header().Set("Content-Type", "application/octet-stream")
+	if request.Method == http.MethodHead {
+		writer.Header().Set("Content-Length", strconv.FormatInt(file.size, 10))
+		return
+	}
 	if stall > 0 && request.Header.Get("Range") == "" {
 		writer.Header().Set("Content-Length", strconv.FormatInt(file.size, 10))
 		if _, err := io.CopyN(writer, source, stall); err != nil {
@@ -1421,7 +1427,7 @@ func TestDictationUI(t *testing.T) {
 	settle(window, "the recommended speech model installs", modelsUIInstallWait, func() bool {
 		toasted = toasted || shown(window, "Installed") > notices
 		state, known := manager.RecommendedState()
-		return known && state.Status == models.Installed && toasted && shown(window, "No installed models") == 1
+		return known && state.Status == models.Installed && toasted && shown(window, recommended) == 0
 	})
 	if requests := hub.seen(graphKey); len(requests) != 2 || requests[0].ranged != "" || requests[1].ranged == "" {
 		t.Fatalf("the resumed speech download asked %+v", requests)
@@ -1579,4 +1585,24 @@ func TestDictationUI(t *testing.T) {
 		}
 	}
 	t.Logf("step 4 passed: the button prepared, recorded %d samples at %d Hz, inserted the partial %q and after %d decodes ended with the exact transcript in the draft (Transcribing seen after the click: %v)", len(samples), rate, partial, decodes, transcribing)
+
+	// Repeating a phrase after a pause is intentional. Neither a preview
+	// nor the final decode should replace or duplicate the first phrase.
+	comp.Draft = ""
+	comp.ReplaceDictation(0, 0, "")
+	press(window, "Voice input")
+	settle(window, "a second recording", modelsUIWait, func() bool { return dictation.Phase == composer.Recording })
+	microphone.feed(samples)
+	microphone.feed(make([]float32, rate))
+	settle(window, "the first phrase", modelsUIWait, func() bool { return comp.Draft == modelsUITranscript })
+	microphone.feed(samples[:head])
+	settle(window, "a preview after the first phrase", modelsUIWait, func() bool {
+		return strings.HasPrefix(comp.Draft, modelsUITranscript+" ")
+	})
+	microphone.feed(samples[head:])
+	press(window, "Finish recording")
+	settle(window, "the second transcript", modelsUIWait, idle)
+	if want := modelsUITranscript + " " + modelsUITranscript; comp.Draft != want {
+		t.Fatalf("two spoken phrases produced %q, want %q", comp.Draft, want)
+	}
 }

@@ -314,8 +314,7 @@ func (r *Runtime) openWorkspaceChange(x *conversationActions, relative string) {
 	p.reviewTurns = map[string]protocol.TurnID{}
 	p.resetWorkingChanges()
 	p.panel.DiffOpen(relative, "all")
-	r.App.RevealConversationPanel()
-	r.App.Panel.Show(panel.Tab{Kind: panel.Changes, ID: relative})
+	r.App.ShowConversationTab(x.cv.ID, panel.Tab{Kind: panel.Changes, ID: relative})
 }
 func (r *Runtime) reviewWorkspaceTurn(x *conversationActions, turn, path string) {
 	session, ok := r.session(x.cv.ID)
@@ -378,8 +377,7 @@ func (r *Runtime) reviewWorkspaceTurn(x *conversationActions, turn, path string)
 			}
 			return
 		}
-		r.App.RevealConversationPanel()
-		r.App.Panel.Show(tab)
+		r.App.ShowConversationTab(session.ID.String(), tab)
 	})
 }
 
@@ -420,8 +418,7 @@ func (r *Runtime) undoWorkspaceTurn(x *conversationActions, turn, relative strin
 	}
 	r.enqueue(func(c *ui.Context) {
 		// Opening History keeps the existing confirmation visible without inventing a new surface.
-		r.App.RevealConversationPanel()
-		r.App.Panel.Show(panel.Tab{Kind: panel.History})
+		r.App.ShowConversationTab(session.ID.String(), panel.Tab{Kind: panel.History})
 		p.panel.Confirm("turn_changes_undo_all", target, func(done func(bool)) { p.restoreTurn(session.ID, turn, relative, done) }, "workspace_restore_confirm")
 	})
 }

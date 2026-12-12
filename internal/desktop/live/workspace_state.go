@@ -106,7 +106,7 @@ func (r *Runtime) SetWorkspaceNative(native WorkspaceNative) {
 }
 func (r *Runtime) workspaceProject() *panel.Project {
 	if r.parent == nil {
-		if owner := r.selectedRuntime(); owner == nil {
+		if owner := r.panelRuntime(); owner == nil {
 			return nil
 		} else if owner != r {
 			return owner.workspaceProject()
@@ -148,22 +148,26 @@ func (r *Runtime) workspaceFrame(c *ui.Context) {
 	r.projectWorkspaceLocations()
 	var session protocol.Session
 	ok := false
-	pane := r.App.ActiveWorkspacePane()
+	target := r.App.PanelTarget()
 	var info protocol.TerminalInfo
-	if pane.Kind == "" {
-		session, ok = r.session(r.App.Sidebar.Selected)
+	if target.Kind == "" || target.Kind == panes.Session {
+		sid := target.ID
+		if sid == "" {
+			sid = r.App.Sidebar.Selected
+		}
+		session, ok = r.session(sid)
 		// An unsent draft has a worktree to show and no session.
 		r.App.Panel.Session = ok
 		if !ok {
-			session, ok = r.draftWorkspaceSession(r.App.Sidebar.Selected)
+			session, ok = r.draftWorkspaceSession(sid)
 		}
 	} else {
 		r.App.Panel.Session, r.App.Panel.HasProject, r.App.Panel.Cwd = false, false, ""
-		if pane.Kind == panes.Terminal {
+		if target.Kind == panes.Terminal {
 			// The terminal's worktree is independent of the selected conversation.
 			if b := r.localRuntime().terminalBinding; b != nil && b.LiveTerminalInfo != nil {
 				var ownerID protocol.NodeID
-				ownerID, info, ok = b.LiveTerminalInfo(pane.ID)
+				ownerID, info, ok = b.LiveTerminalInfo(target.ID)
 				ok = ok && ownerID == r.controller.Target() && info.Worktree != nil
 				if ok {
 					session.Worktree = *info.Worktree
@@ -178,7 +182,7 @@ func (r *Runtime) workspaceFrame(c *ui.Context) {
 		return
 	}
 	worktree, found := r.workspaceWorktree(session.Worktree)
-	if found && pane.Kind == panes.Terminal {
+	if found && target.Kind == panes.Terminal {
 		session.Project = worktree.Project
 		r.App.Panel.Cwd = cmp.Or(workspaceString(info.Directory), worktree.Path)
 	}

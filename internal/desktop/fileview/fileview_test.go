@@ -137,6 +137,9 @@ func TestImageDialog(t *testing.T) {
 	if open {
 		t.Fatal("Escape left the image viewer open")
 	}
+	if len(view.images.Images) != 0 {
+		t.Fatal("the closed viewer kept the decoded picture")
+	}
 	if _, ok := tester.AccessByRole(ui.RoleDialog, i18n.In("en", "chat_image_preview")); ok {
 		t.Fatal("a closed image viewer reopened on the next frame")
 	}
@@ -190,6 +193,9 @@ func TestImageDialogClickOutside(t *testing.T) {
 				if _, ok := tester.AccessByRole(ui.RoleDialog, i18n.In("en", "chat_image_preview")); ok {
 					t.Fatal("a closed image viewer is still visible")
 				}
+				if len(view.images.Images) != 0 {
+					t.Fatal("the dismissed viewer kept the decoded picture")
+				}
 				if round == 0 {
 					if err := tester.Click("Open picture"); err != nil {
 						t.Fatal(err)
@@ -199,5 +205,30 @@ func TestImageDialogClickOutside(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestPreviewDialogReleasesEditorOnClose(t *testing.T) {
+	var view View
+	file := conversation.File{ID: "preview", Path: "preview.txt", Kind: conversation.TextFile, Text: "notes"}
+	open := true
+	tester := ui.NewTester(func(c *ui.Context) {
+		theme.Apply(c, "", theme.Light)
+		if open {
+			Dialog(c, "preview", &view, file, &open, Callbacks{})
+		}
+	}, 520, 340)
+	tester.SetPreferences(ui.Preferences{ReduceMotion: true})
+	for round := range 16 {
+		open = true
+		tester.Frame()
+		if view.editor == nil {
+			t.Fatalf("preview %d has no editor", round)
+		}
+		tester.Key(0, ui.KeyEscape)
+		tester.Frame()
+		if open || view.editor != nil {
+			t.Fatalf("preview %d still owns its editor after dismissal", round)
+		}
 	}
 }

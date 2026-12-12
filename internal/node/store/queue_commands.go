@@ -33,6 +33,7 @@ func agentInput(command protocol.Command) (protocol.ConversationInput, error) {
 	case *protocol.StartProjectTaskInput:
 		input := protocol.DefaultConversationInput()
 		input.Text = v.Message
+		input.LongTask = v.SourceLongTask
 		return input, nil
 	case *protocol.CommandSubmitTaskPayload:
 		return v.Message, nil

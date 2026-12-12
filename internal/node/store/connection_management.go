@@ -143,7 +143,7 @@ func connectionSaveDatabase(ctx context.Context, db *sql.Conn, turn protocol.Tur
 				}
 			} else {
 				var existing *string
-				if target, valid := dispatchValue[protocol.DatabaseConnectionSqlitePayload](profile.Connection.Data); valid && previous != nil && profile.Connection.Kind == "sqlite" {
+				if target, valid := protocol.DataAs[protocol.DatabaseConnectionSqlitePayload](profile.Connection.Data); valid && previous != nil && profile.Connection.Kind == "sqlite" {
 					existing = &target.Path
 				}
 				if path, err = connectionRequired(existing, "path"); err != nil {
@@ -168,7 +168,7 @@ func connectionSaveDatabase(ctx context.Context, db *sql.Conn, turn protocol.Tur
 			target := protocol.DatabaseConnectionNetworkPayload{Engine: engine, Tls: protocol.DatabaseTlsPrefer}
 			var host, username, database *string
 			var port *uint16
-			if existing, valid := dispatchValue[protocol.DatabaseConnectionNetworkPayload](profile.Connection.Data); valid && profile.Connection.Kind == "network" {
+			if existing, valid := protocol.DataAs[protocol.DatabaseConnectionNetworkPayload](profile.Connection.Data); valid && profile.Connection.Kind == "network" {
 				host, port, username, database, target.Tls = &existing.Host, &existing.Port, &existing.Username, &existing.Database, existing.Tls
 			}
 			if target.Host, err = connectionRequired(connectionFirst(input.Host, host), "host"); err != nil {
@@ -195,19 +195,19 @@ func connectionEngine(connection protocol.DatabaseConnection) *protocol.Database
 	switch connection.Kind {
 	case "sqlite":
 	case "network":
-		target, valid := dispatchValue[protocol.DatabaseConnectionNetworkPayload](connection.Data)
+		target, valid := protocol.DataAs[protocol.DatabaseConnectionNetworkPayload](connection.Data)
 		if !valid {
 			return nil
 		}
 		engine = target.Engine
 	case "socket":
-		target, valid := dispatchValue[protocol.DatabaseConnectionSocketPayload](connection.Data)
+		target, valid := protocol.DataAs[protocol.DatabaseConnectionSocketPayload](connection.Data)
 		if !valid {
 			return nil
 		}
 		engine = target.Engine
 	case "ssh":
-		target, valid := dispatchValue[protocol.DatabaseConnectionSshPayload](connection.Data)
+		target, valid := protocol.DataAs[protocol.DatabaseConnectionSshPayload](connection.Data)
 		if !valid {
 			return nil
 		}
@@ -291,7 +291,7 @@ func connectionSaveSsh(ctx context.Context, db *sql.Conn, turn protocol.TurnID, 
 		if input.Credential.Kind != string(authentication) {
 			return protocol.Command{}, invalid("SSH credential authentication does not match")
 		}
-		if located, valid := dispatchValue[protocol.SshCredentialKeyPathPayload](input.Credential.Data); valid && input.Credential.Kind == "key_path" {
+		if located, valid := protocol.DataAs[protocol.SshCredentialKeyPathPayload](input.Credential.Data); valid && input.Credential.Kind == "key_path" {
 			if err := connectionKeyPath(located.Path.Expose()); err != nil {
 				return protocol.Command{}, err
 			}
@@ -315,7 +315,7 @@ func connectionSaveSsh(ctx context.Context, db *sql.Conn, turn protocol.TurnID, 
 			if err := json.Unmarshal([]byte(body), &existing); err != nil {
 				return protocol.Command{}, err
 			}
-			stored, valid := dispatchValue[protocol.SshCredentialKeyPathPayload](existing.Data)
+			stored, valid := protocol.DataAs[protocol.SshCredentialKeyPathPayload](existing.Data)
 			if !valid || existing.Kind != "key_path" {
 				return protocol.Command{}, invalid("SSH credential does not match its profile")
 			}

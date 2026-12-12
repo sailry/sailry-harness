@@ -213,7 +213,7 @@ func TestProductSentryReports(t *testing.T) {
 				if application == "host" {
 					crashArea = "host"
 				}
-				messages := map[string]bool{"command.submit_turn:unavailable": true, "interface.hang:unresponsive": true, crashArea + ".crash:panic.nil_dereference": true, "runtime.diagnostics:requested": true}
+				messages := map[string]bool{"command.submit_turn:unavailable:draft_not_saveable": true, "interface.hang:unresponsive": true, crashArea + ".crash:panic.nil_dereference": true, "runtime.diagnostics:requested": true}
 				for _, body := range reports {
 					assertClean(t, "product report", body)
 					event := productReportEvent(t, body)
@@ -230,7 +230,7 @@ func TestProductSentryReports(t *testing.T) {
 						t.Errorf("existing report metadata changed: %+v", event)
 					}
 					tags := 6
-					if event.Message == "command.submit_turn:unavailable" {
+					if event.Message == "command.submit_turn:unavailable:draft_not_saveable" {
 						tags++
 						want := sentry.Context{"area": "command", "operation": "submit_turn", "phase": logging.Failed, "code": "unavailable", "reason_code": "draft_not_saveable", "count": float64(3)}
 						if event.Tags["sailry.reason_code"] != "draft_not_saveable" || !reflect.DeepEqual(event.Contexts["sailry"], want) {

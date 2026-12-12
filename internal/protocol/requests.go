@@ -241,7 +241,6 @@ func (command Command) Durable() bool {
 		"read_personal_instructions",
 		"read_computer_settings",
 		"read_external_browser_settings",
-		"read_suggestion_settings",
 		"read_memory_catalog",
 		"read_memory_entry",
 		"read_provider_account_usage",

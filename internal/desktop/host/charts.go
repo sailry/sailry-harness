@@ -125,9 +125,16 @@ func areaChart(c *ui.Context, key any, height float32, top float64, left, bottom
 	p := theme.Of(c)
 	t := tonesOf(p)
 	axes := chart.Axes{Left: left, Bottom: bottom, Label: func(_ chart.Side, tick chart.Tick) {
-		ui.Text(c, tick.Label).FontSize(10).Font("monospace").NoWrap().TextColor(p.MutedForeground)
+		ui.Text(c, tick.Label).FontSize(kit.RowFont).Font("monospace").NoWrap().TextColor(p.MutedForeground)
 	}}
-	return ui.Box(c.Key(key)).FillWidth().Height(height).Children(func() {
+	frame := ui.Box(c.Key(key)).FillWidth().Height(height)
+	if len(bottom) > 0 {
+		// Plot centers the last label on the right edge. Keep the entire
+		// timestamp in the frame, including with a wider fallback font.
+		w, _ := c.MeasureText(0, ui.Span{Text: bottom[len(bottom)-1].Label, Font: "monospace", Size: kit.RowFont})
+		frame.PaddingEnd(w / 2)
+	}
+	return frame.Children(func() {
 		chart.Plot(c, axes, func(area ui.Element) {
 			area.Draw(func(pt *ui.Painter, r ui.Rect) {
 				for _, tick := range left {

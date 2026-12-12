@@ -6,6 +6,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/composer"
+	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/icons"
 	"github.com/sailry/sailry-harness/internal/desktop/kit"
 	"github.com/sailry/sailry-harness/internal/desktop/panel"
@@ -13,6 +14,35 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/uitest"
 	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
 )
+
+func TestModulePanelScrollUsesFullViewport(t *testing.T) {
+	app, _ := panelLifecycleApp()
+	app.OpenConversation(firstPanelChat)
+	app.NavOpen = false
+	tab := panel.Tab{Kind: "fixture", ID: "scroll"}
+	body := panel.ModuleTab{Title: "Scroll", Icon: icons.Tasks, Render: func(c *ui.Context) {
+		ui.ButtonBase(c.Key("viewport")).Label("Viewport").FillWidth().Height(32)
+	}}
+	app.OpenModulePanelTab(tab, body)
+	tt := ui.NewTesterWith(app.View, 1500, 820, opaque)
+	bounds := func() ui.Rect {
+		still(tt)
+		button, ok := tt.AccessByRole(ui.RoleButton, "Viewport")
+		if !ok {
+			t.Fatal("missing module body")
+		}
+		return button.Bounds
+	}
+	inset := bounds()
+	body.OwnsInset = true
+	if !app.Panel.UpdateModuleTab(tab, body) {
+		t.Fatal("module update failed")
+	}
+	full := bounds()
+	if full.X+kit.PanelInset != inset.X || full.W != inset.W+2*kit.PanelInset {
+		t.Fatalf("viewport %v should extend past both gutters of %v", full, inset)
+	}
+}
 
 func TestModulePanelTabParkedStealCloseAndDrop(t *testing.T) {
 	a, _ := panelLifecycleApp()
@@ -102,7 +132,8 @@ func TestPagePanelNotPersistedInPrefs(t *testing.T) {
 
 func TestRenderOverviewLayoutSweepsOpenedLifecycleOnUnmount(t *testing.T) {
 	a, _ := panelLifecycleApp()
-	a.mainLayoutWidth = overviewPairFull
+	a.overviewFits = true
+	a.MountPanel()
 	var events []bool
 	mounted := true
 	o := &composer.Overview{
@@ -115,20 +146,30 @@ func TestRenderOverviewLayoutSweepsOpenedLifecycleOnUnmount(t *testing.T) {
 		theme.Apply(c, "", theme.Dark)
 		kit.SetPreferences(c, kit.Preferences{})
 		a.sweepOverviews()
+		defer a.finishOverviews()
 		if mounted {
-			a.RenderOverviewButton(c, "docked-overview/test", o, HeaderButton)
-			a.RenderOverviewLayout(c, "docked-overview/test", o, func(float32) {
-				ui.Text(c, "Transcript")
-			})
+			a.RenderOverviewButton(c, firstPanelChat, o, HeaderButton)
+			a.PublishOverview(c, firstPanelChat, o)
+			ui.Text(c, "Transcript")
+		}
+		if a.PanelOpen {
+			panel.View(c, a.Panel, nil, kit.KeyText)
 		}
 	}, 1280, 720, "en")
 	tt.Frame()
-	if !slices.Equal(events, []bool{true}) {
+	if len(events) != 0 || !a.openCurrentOverview() {
+		t.Fatal("the panel did not admit the current overview")
+	}
+	tt.Frame()
+	if !tt.HasText("Body") || !slices.Equal(events, []bool{true}) {
 		t.Fatalf("expected single Opened(true) when docked overview mounts, got %v", events)
 	}
 	mounted = false
 	tt.Frame()
 	tt.Frame()
+	if tt.HasText("Body") || !tt.HasText(i18n.In("en", "unavailable")) {
+		t.Fatalf("a retained tab should report its missing source: %v", tt.Texts())
+	}
 	if !slices.Equal(events, []bool{true, false}) {
 		t.Fatalf("expected sweepOverviews to emit Opened(false) on unmount, got %v", events)
 	}
@@ -294,5 +335,75 @@ func TestConversationPanelPerTabDefaultWidth(t *testing.T) {
 	})
 	if got := a.defaultPanelWidth(1200); got != 500 {
 		t.Fatalf("defaultPanelWidth(1200) with 500px module tab = %v, want 500", got)
+	}
+}
+
+func TestOverviewTabFollowsNativePanelScope(t *testing.T) {
+	const route Page = "example.com/contacts"
+	scope, body := "contactA", "First body"
+	var events []string
+	var a *App
+	page := NativePage{
+		Page: route, Feature: Feature{ID: string(route), Label: "People", Icon: icons.Bot},
+		BindWindow: func(WindowContext) WindowBinding {
+			return WindowBinding{
+				Render: func(c *ui.Context) { ui.Text(c, "Conversation") },
+				Slots: func() WorkspaceSlots {
+					return WorkspaceSlots{
+						PanelScope:         func() string { return scope },
+						Navigation:         func(*ui.Context) {},
+						MinNavigationWidth: 252, MinDetailsWidth: 360,
+						Header: func(c *ui.Context) {
+							key, text := scope, body
+							a.RenderOverviewButton(c, key, &composer.Overview{
+								Title: "Contact details", Icon: icons.Bot,
+								Opened: func(open bool) {
+									if open {
+										events = append(events, "+"+key)
+									} else {
+										events = append(events, "-"+key)
+									}
+								},
+								CustomBody: func(c *ui.Context, _ func()) { ui.Text(c, text) },
+							}, HeaderButton)
+						},
+					}
+				},
+			}
+		},
+	}
+	a = NewLive(&viewmodel.Data{Workspace: &viewmodel.Workspace{}}, page)
+	a.BindWindow(t.Context())
+	a.Navigate(route)
+	tt := uitest.Fast(a.View, 1024, 768, "en")
+	tt.Frame()
+	settle(tt)
+	a.togglePanel()
+	settle(tt)
+	settle(tt)
+	if !tt.HasText(body) || a.Panel.Active != overviewTab(a.CapturePanelHost(scope)) || !slices.Equal(events, []string{"+contactA"}) {
+		t.Fatalf("initial tab %v, callbacks %v, texts %v", a.Panel.Active, events, tt.Texts())
+	}
+	scope, body = "contactB", "Second body"
+	settle(tt)
+	settle(tt)
+	if a.PanelOpen || tt.HasText("First body") {
+		t.Fatal("switched contact kept previous panel")
+	}
+	a.togglePanel()
+	settle(tt)
+	settle(tt)
+	if !tt.HasText(body) || tt.HasText("First body") {
+		t.Fatal("wrong contact body")
+	}
+	scope, body = "contactA", "Updated body"
+	settle(tt)
+	settle(tt)
+	if !tt.HasText(body) || tt.HasText("First body") || tt.HasText("Second body") {
+		t.Fatalf("stale body in restored panel: %v", tt.Texts())
+	}
+	a.CloseWindowBindings()
+	if !slices.Equal(events, []string{"+contactA", "-contactA", "+contactB", "-contactB", "+contactA", "-contactA"}) {
+		t.Fatalf("unbalanced notifications %v", events)
 	}
 }

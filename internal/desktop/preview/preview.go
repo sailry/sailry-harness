@@ -99,7 +99,7 @@ func Load() *Data {
 		}},
 	}
 	simulation(big).queued = 2
-	big.Commands, big.Badges = background(), []composer.StatusBadge{goal()}
+	big.Commands = background()
 	for _, p := range d.Projects {
 		p.Visibility = protocol.ProjectVisibilityPrivate
 		p.Host = "local"

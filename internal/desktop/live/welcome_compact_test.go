@@ -118,3 +118,32 @@ func TestWelcomeCompactEndToEnd(t *testing.T) {
 	click(t, window, ui.RoleButton, i18n.In("en", "settings"))
 	welcome(t, r, window, true)
 }
+
+func TestLongTaskPreferenceSurvivesRelaunch(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "desktop", "preferences.json")
+	r, window := welcomeWindow(t, path)
+	r.App.LongTasks = true
+	if r.App.LongTaskMode {
+		t.Fatal("a new profile opted in to long tasks")
+	}
+	r.App.LongTaskMode = true
+	window.Frame()
+	r.workers.Wait()
+	_ = r.Close()
+
+	r, window = welcomeWindow(t, path)
+	r.App.LongTasks = true
+	r.newDraft(nil)
+	window.Frame()
+	window.Frame()
+	label := i18n.In("en", "composer_long_task")
+	if !r.App.LongTaskMode || !window.HasText(label) {
+		t.Fatal("the new session lost the saved long task toggle")
+	}
+	click(t, window, ui.RoleButton, label)
+	window.Frame()
+	r.workers.Wait()
+	if r.App.LongTaskMode || preferences.Open(path).Data.LongTaskMode {
+		t.Fatal("the explicit opt-out was not saved")
+	}
+}

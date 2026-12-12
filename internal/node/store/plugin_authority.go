@@ -326,7 +326,7 @@ func checkPluginRequest(ctx context.Context, db *sql.Conn, request protocol.Requ
 			return err
 		}
 		if input.Action.Kind == "save_handler" {
-			handler, valid := dispatchValue[protocol.DispatchHandler](input.Action.Data)
+			handler, valid := protocol.DataAs[protocol.DispatchHandler](input.Action.Data)
 			if !valid {
 				return invalid("invalid dispatch handler")
 			}

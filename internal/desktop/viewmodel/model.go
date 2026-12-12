@@ -44,17 +44,11 @@ type Conversation struct {
 	Waiting composer.Interactions
 	// Queue is the messages sent while the reply runs.
 	Queue []composer.Queued
-	// Commands are its background commands; Badges the plugins' Status
-	// badges over its composer (the goals plugin's goal).
+	// Commands are its background commands.
 	Commands []composer.Command
-	Badges   []composer.StatusBadge
 	// Session is the conversation around its turns: older pages, the
 	// connection, a diagnostic and usage.
 	Session conversation.Session
-	// FollowUps are what the user might send next, suggested after the
-	// completed turn FollowUpTurn, the conversation's latest run.
-	FollowUps    []string
-	FollowUpTurn string
 
 	Animating bool // presentation requests another frame while content is changing
 }

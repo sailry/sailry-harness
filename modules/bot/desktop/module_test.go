@@ -2,12 +2,16 @@ package botdesktop
 
 import (
 	"context"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
+	"github.com/sailry/sailry-harness/internal/desktop/kit"
+	"github.com/sailry/sailry-harness/internal/desktop/preview"
 	"github.com/sailry/sailry-harness/internal/desktop/shell"
 	"github.com/sailry/sailry-harness/internal/desktop/viewapi"
 	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
@@ -193,8 +197,88 @@ func TestFormatBotTimestampNeverShowsEpoch0101(t *testing.T) {
 	if outMs != want24 || strings.Contains(outMs, "AM") || strings.Contains(outMs, "PM") {
 		t.Fatalf("ms timestamp = %q, want 24h %q without AM/PM", outMs, want24)
 	}
-	if got := normalizePreviewText("[#T-6](sailry-task://6) **Fix** `worktree`"); got != "#T-6 Fix worktree" {
-		t.Fatalf("normalizePreviewText = %q, want %q", got, "#T-6 Fix worktree")
+	if got := kit.ConversationPreview("[#T-6](sailry-task://6) **Fix** `worktree`"); got != "#T-6 Fix worktree" {
+		t.Fatalf("kit.ConversationPreview = %q, want %q", got, "#T-6 Fix worktree")
+	}
+}
+
+func TestContactActionsOnlyInInspector(t *testing.T) {
+	node, role, team := protocol.NodeID{2}, protocol.NewRoleID(), protocol.NewTeamID()
+	snapshot := &protocol.Snapshot{
+		Node: node, Roles: []protocol.RoleProfile{{ID: role, Name: strings.Repeat("Long bot name ", 20)}},
+		Teams: []protocol.TeamProfile{{ID: team, Name: "Core", Members: []protocol.RoleID{role}, Lead: &role}},
+	}
+	connected := true
+	var edited string
+	services := viewapi.Services{
+		Node: node, Connected: func() bool { return connected },
+		Snapshot: func(protocol.NodeID) (*protocol.Snapshot, bool) { return snapshot, true },
+		OpenRosterEditor: func(n protocol.NodeID, kind, id string) bool {
+			if n != node {
+				t.Fatalf("editor opened on wrong node %s", n)
+			}
+			edited = kind + ":" + id
+			return true
+		},
+	}
+	cfg := defaultConfig()
+	WithInspectorChannels(true)(&cfg)
+	ctrl := newController(t.Context(), services, func() bool { return true }, cfg, nil)
+	defer ctrl.close()
+	ctrl.sync()
+	cat := i18n.New(Locales)
+	var dialog *channelDialogState
+	showInspector := false
+	tt := ui.NewTester(func(c *ui.Context) {
+		i18n.Bind(c, cat)
+		if showInspector {
+			contact, _ := ctrl.selectedContact()
+			ctrl.contactOverview(c, contact).Render(c, nil)
+		} else {
+			ui.Row(c).FillWidth().Gap(6).Children(func() {
+				slots := ctrl.slots()
+				slots.Title(c)
+				slots.Header(c)
+			})
+		}
+		dialog = channelDialogOf(c)
+	}, 1024, 500)
+	for _, item := range []struct{ key, label, editor string }{
+		{"role:" + role.String(), "Bot settings", "bot:" + role.String()},
+		{"team:" + team.String(), "Group settings", "group:" + team.String()},
+	} {
+		ctrl.selectContact(node, item.key)
+		showInspector = false
+		tt.Frame()
+		for _, label := range []string{item.label, "External channel"} {
+			if _, ok := tt.AccessByRole(ui.RoleButton, label); ok {
+				t.Fatalf("duplicate header action %s", label)
+			}
+		}
+		showInspector = true
+		tt.Frame()
+		if err := tt.Click(item.label); err != nil || edited != item.editor {
+			t.Fatalf("edit %s: opened %s, err %v", item.key, edited, err)
+		}
+		action, ok := tt.AccessByRole(ui.RoleButton, "External channel")
+		if !ok {
+			t.Fatal("missing inspector channel button")
+		}
+		tt.ClickAt(action.Bounds.X+action.Bounds.W/2, action.Bounds.Y+action.Bounds.H/2)
+		if !dialog.open || dialog.targetRecipient != item.key {
+			t.Fatalf("add channel for %s: target %q", item.key, dialog.targetRecipient)
+		}
+		dialog.close()
+	}
+	ctrl.selectContact(node, bot.DefaultGroupContactKey)
+	connected = false
+	tt.SetSize(740, 480)
+	tt.Frame()
+	if _, ok := tt.AccessByRole(ui.RoleButton, "Group settings"); ok {
+		t.Fatal("the built-in group offered editing")
+	}
+	if b, ok := tt.AccessByRole(ui.RoleButton, "External channel"); !ok || !b.Disabled {
+		t.Fatalf("narrow offline channel action: %+v", b)
 	}
 }
 
@@ -273,7 +357,7 @@ func TestHeadlessBotEmptyCardAndGroupTabsAndChannelDialog(t *testing.T) {
 	defer ctrl.close()
 	ctrl.sync()
 
-	// 1. 1-on-1 Bot empty card renders single centered empty state (no empty projects/IM clutter).
+	// A draft keeps its model and permission visible even with no task data.
 	botContact := ctrl.contactByKey["role:"+roleID.String()]
 	tt := ui.NewTester(func(c *ui.Context) {
 		i18n.Bind(c, cat)
@@ -281,57 +365,56 @@ func TestHeadlessBotEmptyCardAndGroupTabsAndChannelDialog(t *testing.T) {
 		ov.Render(c, nil)
 	}, 600, 500)
 	tt.Frame()
-	if !tt.HasText("暂无任务") {
-		t.Fatal("1-on-1 Bot empty card missing centered empty state text")
+	if !tt.HasText("暂无任务") || !tt.HasText(i18n.In("en", "composer_permission_smart")) {
+		t.Fatalf("missing draft settings or task status: %v", tt.Texts())
 	}
 	if !tt.HasText("GPT-6.2 Astra") {
-		t.Fatalf("1-on-1 Bot card missing model display name beside title: %v", tt.Texts())
+		t.Fatalf("Bot inspector missing model display name: %v", tt.Texts())
 	}
-	if _, ok := tt.AccessByRole(ui.RoleButton, "External channel"); ok {
-		t.Fatal("1-on-1 Bot card should consolidate flat add-IM button into overflow menu")
-	}
-	if _, ok := tt.AccessByRole(ui.RoleButton, "Bot settings"); ok {
-		t.Fatal("1-on-1 Bot card should consolidate flat settings button into overflow menu")
-	}
-	if err := tt.Click(i18n.In("en", "more")); err != nil {
-		t.Fatalf("click overflow menu button: %v (texts=%v)", err, tt.Texts())
-	}
-	tt.Frame()
-	if !tt.HasText("External channel") {
-		t.Fatalf("overflow menu missing Add IM channel: %v", tt.Texts())
-	}
-	if !tt.HasText("Bot settings") {
-		t.Fatalf("overflow menu missing Bot settings: %v", tt.Texts())
+	if _, ok := tt.AccessByRole(ui.RoleButton, i18n.In("en", "more")); ok {
+		t.Fatal("the inspector still duplicates header actions in an overflow menu")
 	}
 	ctrl.mountConversation(botContact)
-	if !mountedSpec.HideModelControls {
-		t.Fatal("Bot conversation should set HideModelControls=true")
+	if mountedSpec.HideModelControls {
+		t.Fatal("Bot conversation should expose model controls (HideModelControls=false)")
 	}
 	if mountedSpec.HideNewSession || mountedSpec.HideHistory {
 		t.Fatalf("Bot conversation should expose New Session and History header icon buttons: HideNewSession=%v HideHistory=%v", mountedSpec.HideNewSession, mountedSpec.HideHistory)
 	}
-	if tt.HasText("Projects Tab Body") || tt.HasText("External IM") {
+	if tt.HasText("Projects Tab Body") {
 		t.Fatal("1-on-1 Bot empty card should not show group-only Projects or empty External IM section")
 	}
 
-	// 2. Group card renders segmented tabs (Tasks | Members | Projects) and switches cleanly.
+	// 2. Each section can collapse without replacing its siblings.
 	groupContact := ctrl.contactByKey["team:"+teamID.String()]
+	ctrl.mountConversation(groupContact)
+	if !mountedSpec.HideModelControls {
+		t.Fatal("Group conversation should keep HideModelControls=true")
+	}
 	ttGroup := ui.NewTester(func(c *ui.Context) {
 		i18n.Bind(c, cat)
 		ov := ctrl.contactOverview(c, groupContact)
 		ov.Render(c, nil)
 	}, 600, 500)
 	ttGroup.Frame()
-	if !ttGroup.HasText("Tasks") || !ttGroup.HasText("Members") || !ttGroup.HasText("Projects") {
-		t.Fatal("Group card missing expected segmented tabs")
-	}
-	if !ttGroup.HasText("Tasks Tab Body") {
-		t.Fatal("Group card should default to first ordered tab (Tasks)")
+	for _, want := range []string{"Tasks", "Members", "Projects", "Alpha", "Coordinator", "Projects Tab Body", "暂无任务"} {
+		if !ttGroup.HasText(want) {
+			t.Fatalf("missing %q in flat overview: %v", want, ttGroup.Texts())
+		}
 	}
 	ttGroup.Click("Projects")
 	ttGroup.Frame()
+	ttGroup.Advance(time.Second)
+	ttGroup.Frame()
+	if ttGroup.HasText("Projects Tab Body") || !ttGroup.HasText("Alpha") {
+		t.Fatalf("collapse affected another section: %v", ttGroup.Texts())
+	}
+	ttGroup.Click("Projects")
+	ttGroup.Frame()
+	ttGroup.Advance(time.Second)
+	ttGroup.Frame()
 	if !ttGroup.HasText("Projects Tab Body") {
-		t.Fatal("Group card failed to switch to Projects tab")
+		t.Fatal("project disclosure did not reopen")
 	}
 
 	// 3. IM Channel Dialog renders visible field labels AND visible Save button text.
@@ -423,44 +506,42 @@ func TestSidebarWaitingUsesDotOnly(t *testing.T) {
 		Connected: func() bool { return true },
 		Snapshot:  func(protocol.NodeID) (*protocol.Snapshot, bool) { return snap, true },
 	}
+	count := 1
 	cfg := defaultConfig()
 	WithSidebarItemDecorator(func(_ *ui.Context, _ ContactView) SidebarBadge {
-		return SidebarBadge{WaitingCount: 2}
+		return SidebarBadge{WaitingCount: count}
 	})(&cfg)
 	ctx := viewapi.WithServices(context.Background(), services)
 	ctrl := newController(ctx, services, func() bool { return true }, cfg, nil)
 	defer ctrl.close()
 	ctrl.sync()
-
+	var description string
 	tt := ui.NewTester(func(c *ui.Context) {
 		i18n.Bind(c, cat)
 		ctrl.renderSidebar(c)
+		row := ctrl.sidebarSections(c)[0].Rows[0]
+		description = row.Description
+		if row.Trailing != nil {
+			ui.Row(c.Key("workspace")).Children(func() { row.Trailing(c) })
+		}
 	}, 300, 400)
-	tt.Frame()
-	if !tt.HasText("Design Group") {
-		t.Fatalf("sidebar missing contact name: %v", tt.Texts())
-	}
-	if !tt.HasText("2") {
-		t.Fatalf("sidebar should render avatar corner badge '2' for WaitingCount=2: %v", tt.Texts())
+	tt.SetLocale("zh-CN")
+	for _, n := range []int{1, 2, 123, 0} {
+		count = n
+		tt.Frame()
+		if texts := tt.Texts(); !slices.Contains(texts, "Design Group") || slices.Contains(texts, "1") || slices.Contains(texts, "2") || slices.Contains(texts, "99+") || slices.Contains(texts, "等你") {
+			t.Fatalf("unexpected sidebar text: %v", tt.Texts())
+		}
+		want := ""
+		if n > 0 {
+			want = "待处理 " + strconv.Itoa(n)
+		}
+		row, ok := tt.AccessByRole(ui.RoleButton, "Design Group")
+		if !ok || row.Description != want || description != want {
+			t.Fatalf("status descriptions %q and %q, want %q", row.Description, description, want)
+		}
 	}
 
-	// Single waiting item renders the localized waiting pill ("Wait" / "等你").
-	cfgOne := defaultConfig()
-	WithSidebarItemDecorator(func(_ *ui.Context, _ ContactView) SidebarBadge {
-		return SidebarBadge{WaitingCount: 1}
-	})(&cfgOne)
-	ctrlOne := newController(ctx, services, func() bool { return true }, cfgOne, nil)
-	defer ctrlOne.close()
-	ctrlOne.sync()
-	ttOne := ui.NewTester(func(c *ui.Context) {
-		i18n.Bind(c, cat)
-		ctrlOne.renderSidebar(c)
-	}, 300, 400)
-	ttOne.SetLocale("zh-CN")
-	ttOne.Frame()
-	if !ttOne.HasText("等你") {
-		t.Fatalf("sidebar should render localized waiting pill '等你' for WaitingCount=1: %v", ttOne.Texts())
-	}
 }
 
 func TestStripInlineMarkdownHardened(t *testing.T) {
@@ -473,13 +554,13 @@ func TestStripInlineMarkdownHardened(t *testing.T) {
 		{"# 标题\n保留 `a**b` 与 ~~删除线~~", "标题 保留 a**b 与 删除线"},
 	}
 	for _, tc := range cases {
-		if got := normalizePreviewText(tc.in); got != tc.want {
-			t.Errorf("normalizePreviewText(%q) = %q, want %q", tc.in, got, tc.want)
+		if got := kit.ConversationPreview(tc.in); got != tc.want {
+			t.Errorf("kit.ConversationPreview(%q) = %q, want %q", tc.in, got, tc.want)
 		}
 	}
 	askPreview := "```sailry-task-ask\n{\"item\":6,\"question\":\"选择方案？\",\"options\":[\"A\",\"B\"]}\n```"
-	if got := normalizePreviewText(askPreview); got != "选择方案？" {
-		t.Errorf("normalizePreviewText(askBlock) = %q, want %q", got, "选择方案？")
+	if got := kit.ConversationPreview(askPreview); got != "选择方案？" {
+		t.Errorf("kit.ConversationPreview(askBlock) = %q, want %q", got, "选择方案？")
 	}
 }
 
@@ -668,5 +749,416 @@ func TestToggleContactPinnedSortsFirst(t *testing.T) {
 	ctrl.toggleContactPinned(bot.DefaultGroupContactKey)
 	if ctrl.contacts[0].Pinned || ctrl.contacts[0].Kind != "bot" {
 		t.Fatalf("after unpin contacts[0] = %+v, want unpinned bot first", ctrl.contacts[0])
+	}
+}
+
+func TestBotSubviewDispatchesOnlyHandledLinks(t *testing.T) {
+	node := protocol.NodeID{1}
+	role := protocol.RoleProfile{ID: protocol.NewRoleID(), Name: "Architect"}
+	snapshot := &protocol.Snapshot{Node: node, Roles: []protocol.RoleProfile{role}}
+	ctx := viewapi.WithServices(t.Context(), viewapi.Services{
+		Node:      node,
+		Snapshot:  func(protocol.NodeID) (*protocol.Snapshot, bool) { return snapshot, true },
+		Connected: func() bool { return true },
+	})
+	const custom = "custom://example"
+	asm := shell.Assemble(Register(), Register(WithDeepLinkHandler(func(_ SlotContext, url string) bool {
+		return url == custom
+	})))
+	app := shell.NewLiveWithAssembly(&viewmodel.Data{Workspace: &viewmodel.Workspace{}}, asm)
+	app.BindWindow(ctx)
+	defer app.CloseWindowBindings()
+	if !app.OpenPage(string(PageID)+"#"+custom) || app.Page != PageID {
+		t.Fatal("custom handler did not receive the Bot subview")
+	}
+	app.SyncNativePages()
+	if !app.OpenPage(string(PageID) + "#sailry-bot://role/" + role.ID.String()) {
+		t.Fatal("known contact not handled")
+	}
+	for _, link := range []string{"custom://unknown", "sailry-bot://role/invalid", "sailry-bot://role/" + protocol.NewRoleID().String()} {
+		if app.OpenPage(string(PageID) + "#" + link) {
+			t.Errorf("unexpectedly handled %q", link)
+		}
+	}
+}
+
+func TestWithSidebarEmbedDefaultsAndSlotProjection(t *testing.T) {
+	// Default standalone registration keeps HideRail false and no SidebarSections.
+	standalone := shell.Assemble(Register())
+	if len(standalone.WorkspacePages) != 1 {
+		t.Fatalf("standalone WorkspacePages = %d, want 1", len(standalone.WorkspacePages))
+	}
+	if standalone.WorkspacePages[0].HideRail {
+		t.Fatal("default Register() must keep HideRail == false")
+	}
+
+	nodeID := protocol.NodeID{0x09}
+	roleID := protocol.NewRoleID()
+	snap := &protocol.Snapshot{
+		Roles: []protocol.RoleProfile{{ID: roleID, Name: "Architect"}},
+	}
+	var openedPages []string
+	var extraCreated bool
+	services := viewapi.Services{
+		Node:      nodeID,
+		Connected: func() bool { return true },
+		Snapshot:  func(protocol.NodeID) (*protocol.Snapshot, bool) { return snap, true },
+		OpenPage:  func(page string) { openedPages = append(openedPages, page) },
+		OpenRosterEditor: func(protocol.NodeID, string, string) bool {
+			return true
+		},
+	}
+	winCtx := viewapi.WithServices(t.Context(), services)
+
+	standaloneBinding := standalone.WorkspacePages[0].BindWindow(shell.WindowContext{
+		Context: winCtx,
+		Visible: func() bool { return true },
+	})
+	defer standaloneBinding.Close()
+	if standaloneBinding.SidebarSections != nil {
+		t.Fatal("default Register() must not contribute SidebarSections")
+	}
+
+	// Embedded mode hides the rail icon and contributes a collapsible Bots section with limit 5.
+	embedded := shell.Assemble(Register(
+		WithSidebarEmbed(5),
+		WithCreateMenuItems(func(_ *ui.Context, _ SlotContext) []CreateMenuItem {
+			return []CreateMenuItem{{
+				Label:   "New Task",
+				OnClick: func(SlotContext) { extraCreated = true },
+			}}
+		}),
+	))
+	page := embedded.WorkspacePages[0]
+	if !page.HideRail {
+		t.Fatal("WithSidebarEmbed(5) must set HideRail == true")
+	}
+	binding := page.BindWindow(shell.WindowContext{
+		Context: winCtx,
+		Visible: func() bool { return false },
+	})
+	defer binding.Close()
+	if binding.SidebarSections == nil {
+		t.Fatal("WithSidebarEmbed(5) must wire WindowBinding.SidebarSections")
+	}
+	binding.Sync()
+
+	cat := i18n.New(Locales)
+	var sections []shell.SidebarSection
+	tt := ui.NewTester(func(c *ui.Context) {
+		i18n.Bind(c, cat)
+		sections = binding.SidebarSections(c)
+	}, 400, 300)
+	tt.Frame()
+
+	if len(sections) != 1 {
+		t.Fatalf("len(sections) = %d, want 1", len(sections))
+	}
+	sec := sections[0]
+	if sec.Key != "bots" || sec.Limit != 5 || !sec.AddInPlace {
+		t.Fatalf("section = {Key:%q Limit:%d AddInPlace:%v}, want bots/5/true", sec.Key, sec.Limit, sec.AddInPlace)
+	}
+	if len(sec.AddMenu) != 4 {
+		t.Fatalf("len(AddMenu) = %d, want 4 (new bot, new group, market, extra)", len(sec.AddMenu))
+	}
+	sec.AddMenu[3].Run()
+	if !extraCreated {
+		t.Fatal("extra create menu item did not run")
+	}
+	if len(sec.Rows) != 2 {
+		t.Fatalf("len(Rows) = %d, want 2 (bot + default group)", len(sec.Rows))
+	}
+	if sec.Rows[0].Title != "Architect" {
+		t.Fatalf("Rows[0].Title = %q, want Architect", sec.Rows[0].Title)
+	}
+	if !sec.Rows[0].Collapsible || sec.Rows[0].Add == nil || sec.Rows[0].ChildLimit != 5 {
+		t.Fatalf("Rows[0] collapsible tree fields = {Collapsible:%v Add:%v ChildLimit:%d}, want true/non-nil/5", sec.Rows[0].Collapsible, sec.Rows[0].Add != nil, sec.Rows[0].ChildLimit)
+	}
+	// Clicking Open selects the contact.
+	sec.Rows[1].Open()
+	// Opening "Add external channel" from context menu navigates to page:bot.
+	if len(sec.Rows[0].Menu) < 2 {
+		t.Fatalf("Rows[0].Menu = %d items, want >= 2", len(sec.Rows[0].Menu))
+	}
+	openedPages = nil
+	sec.Rows[0].Menu[1].Run()
+	if len(openedPages) != 1 || openedPages[0] != string(PageID) {
+		t.Fatalf("openedPages = %v, want [%s]", openedPages, PageID)
+	}
+
+	// Navigating to an embedded HideRail page inside shell.App keeps the shared sidebar active.
+	app := shell.NewLiveWithAssembly(&viewmodel.Data{Workspace: &viewmodel.Workspace{}}, shell.Assemble(
+		func(a *shell.Assembly) { a.EnableProjects = true },
+		Register(WithSidebarEmbed(5)),
+	))
+	app.Navigate(PageID)
+	if app.Page != PageID {
+		t.Fatalf("app.Page = %q, want %q", app.Page, PageID)
+	}
+	// Trigger layout frame so nav updates SectionShown.
+	ttShell := ui.NewTester(func(c *ui.Context) {
+		app.View(c)
+	}, 1280, 820)
+	ttShell.Frame()
+	if !app.Sidebar.SectionShown {
+		t.Fatal("navigating to HideRail page:bot must keep shared conversation sidebar shown")
+	}
+}
+
+func TestBotSidebarChildSessionTitlesAndRelativeAge(t *testing.T) {
+	roleID := protocol.NewRoleID()
+	sReal := protocol.NewSessionID()
+	sGenericWithPreview := protocol.NewSessionID()
+	sGenericEmpty := protocol.NewSessionID()
+	sRunning := protocol.NewSessionID()
+
+	now := time.Now()
+	twoDaysAgo := now.Add(-48 * time.Hour).UnixMilli()
+	p := &controller{
+		cfg: defaultConfig(),
+		contacts: []ContactView{
+			{
+				Kind:        "bot",
+				ID:          roleID.String(),
+				Key:         "role:" + roleID.String(),
+				Name:        "Architect",
+				Description: "System architect",
+				Sessions: []viewapi.Session{
+					{ID: sReal, Activity: protocol.ActivitySummary{Title: "Refactor sidebar layout", Run: &protocol.ConversationRun{FinishedMs: &twoDaysAgo}}},
+					{ID: sGenericWithPreview, Activity: protocol.ActivitySummary{Title: "Architect", Run: &protocol.ConversationRun{FinishedMs: &twoDaysAgo}}},
+					{ID: sGenericEmpty, Activity: protocol.ActivitySummary{Title: "Architect", Run: &protocol.ConversationRun{FinishedMs: &twoDaysAgo}}},
+					{ID: sRunning, Activity: protocol.ActivitySummary{
+						Title: "Active migration",
+						Run:   &protocol.ConversationRun{Status: protocol.ConversationStatusRunning, StartedMs: &twoDaysAgo},
+					}},
+				},
+			},
+		},
+		sessionPreviews: map[protocol.SessionID]sessionPreviewEntry{
+			sGenericWithPreview: {text: "Help me review the deployment script"},
+		},
+	}
+
+	cat := i18n.New(Locales)
+	var sections []shell.SidebarSection
+	var convFallback string
+	tt := ui.NewTester(func(c *ui.Context) {
+		i18n.Bind(c, cat)
+		convFallback = i18n.T(c, "conversation")
+		sections = p.sidebarSections(c)
+		for _, row := range sections[0].Rows[0].Children {
+			if row.Trailing != nil {
+				ui.Row(c.Key(row.Key)).Children(func() { row.Trailing(c) })
+			}
+		}
+	}, 400, 300)
+	tt.Frame()
+
+	if !tt.HasText("2d") || !tt.HasText(i18n.In("en", "activity_running")) {
+		t.Fatalf("expected idle age and running indicator at the end of child rows: %q", tt.Texts())
+	}
+	if len(sections) != 1 || len(sections[0].Rows) != 1 {
+		t.Fatalf("unexpected sections/rows: %+v", sections)
+	}
+	children := sections[0].Rows[0].Children
+	if len(children) != 4 {
+		t.Fatalf("len(children) = %d, want 4", len(children))
+	}
+	if children[0].Title != "Refactor sidebar layout" {
+		t.Fatalf("children[0].Title = %q, want real title", children[0].Title)
+	}
+	if children[1].Title != "Help me review the deployment script" {
+		t.Fatalf("children[1].Title = %q, want preview fallback instead of bot name", children[1].Title)
+	}
+	if children[1].Detail == children[1].Title {
+		t.Fatalf("children[1].Detail must not duplicate Line 1 title: %q", children[1].Detail)
+	}
+	if children[2].Title != convFallback {
+		t.Fatalf("children[2].Title = %q, want %q when generic title has no preview", children[2].Title, convFallback)
+	}
+	if !children[3].Running || children[3].Trailing == nil || children[3].Leading != nil {
+		t.Fatal("running session needs a trailing indicator and a clear guide")
+	}
+	if sections[0].HeaderActions == nil {
+		t.Fatal("Bots section must expose filter/sort HeaderActions")
+	}
+	if children[0].MenuBuilder == nil || children[0].OnRename == nil {
+		t.Fatal("Bot child session must expose MenuBuilder and OnRename")
+	}
+	if sections[0].Rows[0].Drag == nil || sections[0].Rows[0].Drag.Target.Kind != PaneKind {
+		t.Fatalf("Bot parent row must expose Drag with PaneKind, got %+v", sections[0].Rows[0].Drag)
+	}
+	if children[0].Drag == nil || children[0].Drag.Target.Kind != PaneKind {
+		t.Fatalf("Bot child session row must expose Drag with PaneKind, got %+v", children[0].Drag)
+	}
+}
+
+func TestBotWorkspacePaneRegistrationAndMultiSessionSplit(t *testing.T) {
+	nodeID := protocol.NodeID{0x04}
+	roleID := protocol.NewRoleID()
+	sess1 := protocol.NewSessionID()
+	sess2 := protocol.NewSessionID()
+	snap := &protocol.Snapshot{
+		Node: nodeID,
+		Roles: []protocol.RoleProfile{
+			{ID: roleID, Name: "Coder Bot"},
+		},
+		Sessions: []protocol.Session{
+			{ID: sess1, Activity: protocol.ActivitySummary{Title: "First Bot Thread"}, Association: &protocol.ConversationAssociation{Namespace: "sailry-bot", Kind: bot.BotDeskAssociation, ID: roleID.String()}},
+			{ID: sess2, Activity: protocol.ActivitySummary{Title: "Second Bot Thread"}, Association: &protocol.ConversationAssociation{Namespace: "sailry-bot", Kind: bot.BotDeskAssociation, ID: roleID.String()}},
+		},
+	}
+
+	var mentioned protocol.SessionID
+	var mention func(string, string)
+	var mountedScopes []string
+	var closedCount int
+	services := viewapi.Services{
+		Node:      nodeID,
+		Connected: func() bool { return true },
+		Snapshot:  func(protocol.NodeID) (*protocol.Snapshot, bool) { return snap, true },
+		MountConversation: func(spec viewapi.ConversationSpec) viewapi.Conversation {
+			if spec.ResourcePanelScope != nil {
+				mountedScopes = append(mountedScopes, spec.ResourcePanelScope())
+			}
+			var focused protocol.SessionID
+			return viewapi.Conversation{
+				Header: func(c *ui.Context, _ string) {
+					spec.Overview(c)
+					ui.Text(c, "Overview "+focused.String())
+				},
+				InsertMention: func(kind, id string) bool {
+					mentioned = focused
+					return true
+				},
+				Render: func(c *ui.Context) {
+					ui.Text(c, "Bot Pane "+focused.String())
+				},
+				FocusSession: func(id protocol.SessionID) bool {
+					focused = id
+					return true
+				},
+				SelectedSession: func() protocol.SessionID { return focused },
+				Close: func() {
+					closedCount++
+				},
+			}
+		},
+	}
+
+	asm := shell.Assemble(Register(WithAssociationNamespace("sailry-bot"), WithSidebarEmbed(5),
+		WithInspectorSections(func(_ *ui.Context, ctx SlotContext) []InspectorSection {
+			mention = ctx.Mention
+			return nil
+		})))
+	asm.EnableProjects = true
+	if !asm.HasWorkspacePane(PaneKind) {
+		t.Fatal("expected botdesktop.Register to register WorkspacePane")
+	}
+
+	app := shell.NewWithAssembly(preview.Load(), asm)
+	app.Preview = false
+	app.BindWindow(viewapi.WithServices(context.Background(), services))
+	defer app.CloseWindowBindings()
+
+	contactKey := "role:" + roleID.String()
+	paneID1 := encodeBotPaneID(nodeID, contactKey, sess1)
+	paneID2 := encodeBotPaneID(nodeID, contactKey, sess2)
+	pNode, pKey, pSess, ok := parseBotPaneID(paneID1)
+	if !ok || pNode != nodeID || pKey != contactKey || pSess != sess1 {
+		t.Fatalf("parseBotPaneID(%q) = (%v, %q, %v, %v)", paneID1, pNode, pKey, pSess, ok)
+	}
+
+	// Open two sessions of the SAME bot as workspace panes.
+	app.OpenWorkspacePane(PaneKind, paneID1)
+	tt := ui.NewTester(func(c *ui.Context) { app.View(c) }, 1280, 800)
+	tt.Frame()
+	if !tt.HasText("Overview " + sess1.String()) {
+		t.Fatalf("first pane has no overview: %v", tt.Texts())
+	}
+	mentionFirst := mention
+	app.OpenWorkspacePane(PaneKind, paneID2)
+	tt.Frame()
+	if !tt.HasText("Overview "+sess2.String()) || tt.HasText("Overview "+sess1.String()) {
+		t.Fatalf("overview did not follow the displayed pane: %v", tt.Texts())
+	}
+	if mentionFirst == nil || mention == nil {
+		t.Fatal("missing pane mention handler")
+	}
+	mentionFirst("role", roleID.String())
+	if mentioned != sess1 {
+		t.Fatal("first pane mention targeted the wrong session")
+	}
+	mention("role", roleID.String())
+	if mentioned != sess2 {
+		t.Fatal("second pane mention targeted the wrong session")
+	}
+	if _, ok := tt.AccessByRole(ui.RoleButton, "External channel"); ok {
+		t.Fatal("duplicate channel action in the split header")
+	}
+
+	app.CloseWorkspacePane(PaneKind, paneID1)
+	if closedCount != 1 {
+		t.Fatalf("CloseWorkspacePane closedCount = %d, want 1", closedCount)
+	}
+	if len(mountedScopes) != 2 || !strings.HasPrefix(mountedScopes[0], "bot-pane/") || !strings.HasPrefix(mountedScopes[1], "bot-pane/") {
+		t.Fatalf("unexpected mountedScopes = %v", mountedScopes)
+	}
+}
+
+func TestSidebarInspectorOptIn(t *testing.T) {
+	ct := ContactView{Key: "role:alpha", Kind: "bot", Name: "Alpha", Node: protocol.NodeID{2}}
+	for _, enabled := range []bool{false, true} {
+		cfg := defaultConfig()
+		if enabled {
+			WithOpenInspectorOnSelect(true)(&cfg)
+		}
+		ctrl := newController(t.Context(), viewapi.Services{}, func() bool { return true }, cfg, nil)
+		ctrl.contactByKey = map[string]ContactView{ct.Key: ct}
+		ctrl.selectSidebarContact(ct, protocol.SessionID{})
+		if (ctrl.pendingInspector != "") != enabled || enabled && ctrl.pendingInspector != ctrl.panelScope() {
+			t.Fatalf("unexpected overview for opt-in %t: %q", enabled, ctrl.pendingInspector)
+		}
+		ctrl.close()
+	}
+}
+
+func TestContactInspectorUsesMountedSession(t *testing.T) {
+	first, second := protocol.NewSessionID(), protocol.NewSessionID()
+	model := "Current session model"
+	ct := ContactView{
+		Kind: "bot", Key: "role:a", Name: "Alpha", ModelName: "Bot default",
+		Description: strings.Repeat("A longer bot description. ", 4),
+		SessionID:   second,
+		Sessions: []viewapi.Session{
+			{ID: second, Activity: protocol.ActivitySummary{Title: "Most recent"}},
+			{ID: first, Activity: protocol.ActivitySummary{Title: "Selected session"},
+				Config: protocol.SessionConfig{Model: "session-model"},
+				Roles: protocol.RoleSnapshot{Providers: []protocol.ConversationProvider{
+					{Models: []protocol.ConversationModel{{ID: "session-model", DisplayName: &model}}},
+				}},
+			},
+		},
+	}
+	ctrl := newController(t.Context(), viewapi.Services{}, func() bool { return true }, defaultConfig(), nil)
+	defer ctrl.close()
+	current := first
+	mount := viewapi.Conversation{SelectedSession: func() protocol.SessionID { return current }}
+	cat := i18n.New(Locales)
+	tt := ui.NewTester(func(c *ui.Context) {
+		i18n.Bind(c, cat)
+		ctrl.contactOverviewFor(c, ctrl.slotContext(ct), mount).Render(c, nil)
+	}, 320, 480)
+	tt.Frame()
+	if tt.HasText("Selected session") || !tt.HasText(model) || tt.HasText("Most recent") || tt.HasText("Bot default") {
+		t.Fatalf("incorrect session model or title: %v", tt.Texts())
+	}
+	if tt.HasText(ct.Description) || tt.HasText("External channel") || tt.HasText(cat.In("en", "settings_skills")) {
+		t.Fatalf("unexpected contact metadata or optional channel section: %v", tt.Texts())
+	}
+	current = protocol.SessionID{}
+	tt.Frame()
+	if !tt.HasText("Bot default") || tt.HasText("Selected session") || tt.HasText(model) || tt.HasText("Most recent") {
+		t.Fatalf("draft leaked the previous session: %v", tt.Texts())
 	}
 }

@@ -22,25 +22,28 @@ type MemberView struct {
 
 // ContactView describes one Bot or Group entry in the sidebar and active view.
 type ContactView struct {
-	Key           string // "role:<uuid>" or "team:<uuid>"
-	ID            string // bare role or team UUID
-	Kind          string // "bot" or "group"
-	Name          string
-	ModelName     string
-	Icon          string
-	Description   string
-	MemberAvatars []string
-	Members       []MemberView
-	Node          protocol.NodeID
-	SessionID     protocol.SessionID
-	SessionTitle  string
-	SessionFP     string
-	LastActivity  int64
-	Unread        bool
-	Replying      bool
-	Builtin       bool // true for built-in non-removable entries such as the default group
-	Pinned        bool
-	PinnedAt      int64
+	Key              string // "role:<uuid>" or "team:<uuid>"
+	ID               string // bare role or team UUID
+	Kind             string // "bot" or "group"
+	Name             string
+	ModelName        string
+	Icon             string
+	Description      string
+	MemberAvatars    []string
+	Members          []MemberView
+	Node             protocol.NodeID
+	SessionID        protocol.SessionID
+	SessionTitle     string
+	SessionFP        string
+	Sessions         []viewapi.Session
+	ArchivedSessions []viewapi.Session
+	CreationOrder    uint64
+	LastActivity     int64
+	Unread           bool
+	Replying         bool
+	Builtin          bool // true for built-in non-removable entries such as the default group
+	Pinned           bool
+	PinnedAt         int64
 }
 
 // SlotContext gives UI slot contributors read access to the active contact and
@@ -86,7 +89,8 @@ type HeaderActionContributor func(c *ui.Context, ctx SlotContext)
 // AboveChatContributor renders content directly above the embedded conversation.
 type AboveChatContributor func(c *ui.Context, ctx SlotContext)
 
-// InspectorSection contributes a section or tab to the right-hand overview card.
+// InspectorSection contributes a disclosure to the contact overview.
+// Tab is retained for compatibility. The overview no longer segments sections.
 type InspectorSection struct {
 	ID        string
 	Title     string
@@ -95,6 +99,8 @@ type InspectorSection struct {
 	Empty     bool
 	GroupOnly bool
 	Badge     int
+	Count     int
+	Actions   func(c *ui.Context, closePopover func())
 	Render    func(c *ui.Context, closePopover func())
 }
 
@@ -135,17 +141,21 @@ type DeepLinkHandler func(ctx SlotContext, rawURL string) bool
 type Option func(*config)
 
 type config struct {
-	namespace         string
-	projectMentions   bool
-	sidebarDecorators []SidebarItemDecorator
-	createMenuItems   []CreateMenuContributor
-	headerActions     []HeaderActionContributor
-	aboveChatSlots    []AboveChatContributor
-	inspectorSections []InspectorSectionContributor
-	overviewMeta      []OverviewMetaContributor
-	profileStats      []ProfileStatContributor
-	promptStarters    []PromptStarterContributor
-	deepLinkHandlers  []DeepLinkHandler
+	namespace             string
+	projectMentions       bool
+	inspectorChannels     bool
+	openInspectorOnSelect bool
+	sidebarEmbed          bool
+	sidebarLimit          int
+	sidebarDecorators     []SidebarItemDecorator
+	createMenuItems       []CreateMenuContributor
+	headerActions         []HeaderActionContributor
+	aboveChatSlots        []AboveChatContributor
+	inspectorSections     []InspectorSectionContributor
+	overviewMeta          []OverviewMetaContributor
+	profileStats          []ProfileStatContributor
+	promptStarters        []PromptStarterContributor
+	deepLinkHandlers      []DeepLinkHandler
 }
 
 func defaultConfig() config {
@@ -169,6 +179,20 @@ func WithAssociationNamespace(ns string) Option {
 func WithProjectMentions(enabled bool) Option {
 	return func(c *config) {
 		c.projectMentions = enabled
+	}
+}
+
+// WithSidebarEmbed embeds the Bots & Groups list into the shared conversation
+// sidebar as a collapsible section instead of a standalone rail page
+// (NativePage.HideRail = true). limit caps initially visible rows before a
+// Show more / Show less toggle (0 shows all; negative values default to 5).
+func WithSidebarEmbed(limit int) Option {
+	return func(c *config) {
+		c.sidebarEmbed = true
+		if limit < 0 {
+			limit = 5
+		}
+		c.sidebarLimit = limit
 	}
 }
 
@@ -208,7 +232,17 @@ func WithAboveChatSlot(fn AboveChatContributor) Option {
 	}
 }
 
-// WithInspectorSections registers additional sections/tabs in the overview card.
+// WithInspectorChannels includes external channel management in the contact inspector.
+func WithInspectorChannels(enabled bool) Option {
+	return func(cfg *config) { cfg.inspectorChannels = enabled }
+}
+
+// WithOpenInspectorOnSelect reveals the contact overview on explicit sidebar selection.
+func WithOpenInspectorOnSelect(enabled bool) Option {
+	return func(cfg *config) { cfg.openInspectorOnSelect = enabled }
+}
+
+// WithInspectorSections registers additional sections in the contact inspector.
 func WithInspectorSections(fn InspectorSectionContributor) Option {
 	return func(c *config) {
 		if fn != nil {

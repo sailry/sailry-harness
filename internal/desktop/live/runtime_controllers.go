@@ -17,7 +17,6 @@ type settingsController struct {
 	memorySettings            *memorySettingsState
 	computerSettings          computerSettingsState
 	workspaceSettings         workspaceSettingsState
-	suggestionSettings        suggestionSettingsState
 	hookSettings              hookSettingsState
 	personalInstructions      personalInstructionsState
 	// instructionsOwner is the Runtime whose custom prompt the settings page

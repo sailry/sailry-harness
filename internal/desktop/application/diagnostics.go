@@ -20,11 +20,12 @@ const firstFrameGrace = 30 * time.Second
 // interfaceReports keeps the interface's crash and hang traces beside the
 // application's log, and reports them while error reports are on.
 type interfaceReports struct {
-	directory string
-	crash     *telemetry.Crash
-	capturing bool
-	watchdog  *telemetry.Watchdog
-	visible   map[*mygo.Window]bool
+	directory             string
+	crash                 *telemetry.Crash
+	capturing             bool
+	watchdog              *telemetry.Watchdog
+	visible               map[*mygo.Window]bool
+	offSuspend, offResume func()
 }
 
 // catchCrashes runs once the log is installed. MyGo has no hook that
@@ -53,11 +54,13 @@ func (reports *interfaceReports) start(control *telemetry.Control) {
 		return
 	}
 	control.ReportCrash(reports.crash)
+	reports.crash = nil
 	reports.watchdog = telemetry.NewWatchdog(telemetry.WatchdogOptions{
-		Ping: mygo.RunOnMain, ProbeNativeWindow: nativeWindowProbe(), Directory: reports.directory, Control: control,
+		Ping: mygo.App.WhenReady, ProbeNativeWindow: nativeWindowProbe(), Directory: reports.directory, Control: control,
 	})
-	mygo.Power.OnSuspend(func() { reports.watchdog.Suspended(true) })
-	mygo.Power.OnResume(func() { reports.watchdog.Suspended(false) })
+	watchdog := reports.watchdog
+	reports.offSuspend = mygo.Power.OnSuspend(func() { watchdog.Suspended(true) })
+	reports.offResume = mygo.Power.OnResume(func() { watchdog.Suspended(false) })
 }
 
 // watch follows one window: each frame it starts is interface activity, and
@@ -75,7 +78,7 @@ func (reports *interfaceReports) watch(window *mygo.Window, app *shell.App) {
 			end := reports.extend(firstFrameGrace)
 			endWarmup = end
 			reports.watchdog.Touch()
-			go mygo.RunOnMain(func() {
+			mygo.App.WhenReady(func() {
 				end()
 				reports.watchdog.Touch()
 			})
@@ -139,6 +142,14 @@ func (reports *interfaceReports) apply() {
 func (reports *interfaceReports) close() {
 	if reports == nil {
 		return
+	}
+	if reports.offSuspend != nil {
+		reports.offSuspend()
+		reports.offSuspend = nil
+	}
+	if reports.offResume != nil {
+		reports.offResume()
+		reports.offResume = nil
 	}
 	if reports.watchdog != nil {
 		reports.watchdog.Close()

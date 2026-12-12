@@ -11,6 +11,7 @@ market_kind: マーケットの種類
 market_search_plugins: "プラグインを検索"
 market_search_skills: "スキルを検索"
 market_search_themes: "テーマを検索"
+market_categories: "すべてのカテゴリ"
 market_all: "すべて"
 market_installed_only: "インストール済みのみ"
 market_no_themes: "一致するテーマがありません"

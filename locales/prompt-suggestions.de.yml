@@ -1,7 +1,0 @@
-settings_prompt_suggestions: "Vorschläge nach Antworten"
-settings_prompt_suggestions_description: "Schlägt nach jeder Antwort die nächste Frage vor"
-settings_suggestion_model: "Modell für Vorschläge"
-settings_suggestion_model_follow: "Modell der Unterhaltung"
-suggestion_settings_failed: "Die Einstellungen für Vorschläge konnten nicht geladen oder gespeichert werden"
-suggestion_settings_conflict: "Die Einstellungen für Vorschläge wurden geändert; bitte neu laden"
-suggestion_settings_unknown: "Das Speichern der Einstellungen konnte nicht bestätigt werden; zur Prüfung neu laden"

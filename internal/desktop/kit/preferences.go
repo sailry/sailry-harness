@@ -15,7 +15,7 @@ type Preferences struct {
 type preferencesKey struct{}
 
 func preferencesOf(c *ui.Context) *Preferences {
-	return ui.Local(c.Root(), preferencesKey{}, func() Preferences { return Preferences{ToastSeconds: 5, MessageTextSize: 14} })
+	return ui.Local(c.Root(), preferencesKey{}, func() Preferences { return Preferences{ToastSeconds: 5, MessageTextSize: RowFont} })
 }
 
 // SetPreferences keeps preferences on the window root, including its overlays.
@@ -25,7 +25,7 @@ func SetPreferences(c *ui.Context, p Preferences) {
 		p.ToastSeconds = 5
 	}
 	if p.MessageTextSize == 0 {
-		p.MessageTextSize = 14
+		p.MessageTextSize = RowFont
 	}
 	*preferencesOf(c) = p
 }

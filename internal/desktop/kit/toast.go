@@ -72,7 +72,9 @@ var (
 func ToastHost(c *ui.Context) ui.Element {
 	return ui.ToastViewportBase(c, func(viewport ui.Element, toasts []ui.Toast) {
 		viewport.Padding(56, 16, 16, 16).AlignItems(ui.Center).Justify(ui.Start)
-		stack := ui.Box(c).Width(toastMax).MaxWidthPercent(100)
+		// Only the toast roots own pointer input. Centering space must leave
+		// the window controls underneath accessible.
+		stack := ui.Box(c).Width(toastMax).MaxWidthPercent(100).PassThrough()
 		heights := *ui.Local(stack, "heights", func() map[string]float32 { return map[string]float32{} })
 		expanded := stack.Hovered()
 		n := len(toasts)
@@ -128,7 +130,7 @@ func toast(c *ui.Context, t ui.Toast, heights map[string]float32, l toastLayout)
 	p := theme.Of(c)
 	// The lane spans the stack and centers the toast, which fits its content.
 	// ToastBase builds the toast where it is called: inside the lane.
-	lane := ui.Row(c.Key(t.ID)).Absolute().Left(0).Right(0).Top(0).Justify(ui.Center)
+	lane := ui.Row(c.Key(t.ID)).Absolute().Left(0).Right(0).Top(0).Justify(ui.Center).PassThrough()
 	var root ui.Element
 	lane.Children(func() {
 		parts := ui.ToastBase(c, t)

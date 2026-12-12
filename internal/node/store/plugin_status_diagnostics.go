@@ -83,7 +83,7 @@ func recordDiagnostic(ctx context.Context, db *sql.Conn, report protocol.Notific
 		if notice.Content.Details == nil || notice.Content.Details.Kind != "system" {
 			continue
 		}
-		existing, valid := dispatchValue[protocol.NotificationSystemSystemDiagnostic](notice.Content.Details.Data)
+		existing, valid := protocol.DataAs[protocol.NotificationSystemSystemDiagnostic](notice.Content.Details.Data)
 		if valid && existing.Incident == report.Incident {
 			return &notice, false, nil
 		}

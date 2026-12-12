@@ -21,6 +21,15 @@ import (
 
 var libraryHubs = []string{"model_library_huggingface", "model_library_modelscope"}
 
+var libraryHubLabels = []string{"Hugging Face", "ModelScope"}
+
+func libraryHubLabel(source string) string {
+	if source == "model_library_modelscope" {
+		return "ModelScope"
+	}
+	return "Hugging Face"
+}
+
 // searchDelay is how long the query rests before the hub searches it;
 // Enter searches at once.
 const searchDelay = 400 * time.Millisecond
@@ -32,6 +41,7 @@ const searchDelay = 400 * time.Millisecond
 type library struct {
 	open            bool
 	hub             int
+	hubManual       bool
 	query, searched string
 	typed           time.Time // when the query last changed
 	end             ScrollEnd
@@ -60,14 +70,16 @@ func (m *Model) libraryModel(id string) *preview.LibraryModel {
 func (m *Model) showLibrary(kind, query string) {
 	e := &m.library
 	if e.kind != kind {
-		*e = library{kind: kind, query: query, searched: strings.TrimSpace(query)}
-		if kind == ModelsOCR {
-			e.hub = 1
-		}
+		*e = library{kind: kind, hub: m.DefaultHub, query: query, searched: strings.TrimSpace(query)}
 		m.LibraryLoad = preview.Fetch{}
 		if m.Live {
 			m.Library, m.LibraryLoad = nil, preview.Fetch{Loading: true}
 			m.LibraryMore, m.LibraryFailed = false, false
+		}
+	} else if !e.hubManual && m.DefaultHubReady && e.hub != m.DefaultHub {
+		e.hub = m.DefaultHub
+		if !m.Live {
+			m.LibraryLoad.Start()
 		}
 	}
 	e.open = true
@@ -108,25 +120,19 @@ func libraryBar(c *ui.Context, m *Model, kind, title string, tab *int, query *st
 			return
 		}
 		ui.Spacer(c)
-		if pick(c, "hub", t("model_library_source"), &e.hub, labels(c, libraryHubs), false).Width(160).Changed() && !m.Live {
-			m.LibraryLoad.Start()
+		if pick(c, "hub", t("model_library_source"), &e.hub, libraryHubLabels, false).Width(160).Changed() {
+			e.hubManual = true
+			if !m.Live {
+				m.LibraryLoad.Start()
+			}
 		}
 		ui.SearchField(c.Key("search"), query).Label(t("model_library_query")).Placeholder(t("model_library_query")).Width(260).
 			OnSubmit(func() { m.searchLibrary(*query) })
 	})
 }
 
-// recommendedModels is the page's recommended models the query matches,
-// under their heading; none hides it.
-func recommendedModels(c *ui.Context, count int, rows func()) {
-	if count == 0 {
-		return
-	}
-	kit.Group(c, "recommended", i18n.T(c, "local_models_recommended"), "", nil, func() { kit.Card(c, rows) })
-}
-
-// hubModels are the hub's models of the library's kind, after the
-// recommended ones without a heading of their own, but for those the page recommends (repos): placeholder rows before the
+// hubModels are the hub's models of the library's kind, without a heading of
+// their own, skipping those already listed (repos): placeholder rows before the
 // first page, a spinner over the rows during a later search, and the next
 // page as the page nears its end.
 func hubModels(c *ui.Context, m *Model, repos map[string]bool) {
@@ -162,6 +168,9 @@ func hubModels(c *ui.Context, m *Model, repos map[string]bool) {
 			return
 		}
 		if len(shown) == 0 {
+			if len(repos) > 0 && q == "" && !(m.Live && m.LibraryFailed) {
+				return
+			}
 			props := kit.ResultProps{Icon: icons.Search, Title: t("model_library_no_results"), Card: true}
 			if m.Live && m.LibraryFailed {
 				// The failure was the toast; the search runs again from here.
@@ -225,10 +234,7 @@ func libraryRows(c *ui.Context, m *Model, shown []*preview.LibraryModel) {
 	kit.Card(c, func() {
 		for _, x := range shown {
 			kit.Entry(c, x.ID, func() {
-				// The page names the kind; a hub's result has no size or
-				// license until it is resolved.
-				title, tags := modelText(x.Name, x.Repo, x.Size, x.License)
-				kit.TagRecord(c, title, tags...)
+				ui.Text(c, x.Name).FontSize(kit.RowFont).SingleLine().Ellipsis("…")
 			}, func() {
 				switch x.Status {
 				case preview.ModelDownloading:
@@ -240,7 +246,7 @@ func libraryRows(c *ui.Context, m *Model, shown []*preview.LibraryModel) {
 					kit.Badge(c, t("knowledge_installed"), kit.Positive)
 				}
 			}, func() {
-				kit.Action(c.Key("info"), icons.Settings2, t("knowledge_model_details"), false).OnClick(func() {
+				kit.Action(c.Key("info"), icons.Info, t("knowledge_model_details"), false).OnClick(func() {
 					e.info, e.prefixed = x.ID, ""
 					if m.Live && m.ModelActions != nil {
 						m.ModelActions.LibraryDetails(x.ID)
@@ -263,16 +269,14 @@ func libraryRows(c *ui.Context, m *Model, shown []*preview.LibraryModel) {
 	})
 }
 
-// librarySkeleton holds the results' place before the first page: three rows
-// of a name and a repository line over a badge.
+// librarySkeleton holds the results' place before the first page: three
+// single-line rows over a badge.
 func librarySkeleton(c *ui.Context) {
 	kit.Card(c, func() {
 		for _, w := range []float32{180, 140, 210} {
-			ui.Row(c.Key(w)).FillWidth().PaddingY(12).Gap(12).Children(func() {
-				ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(8).Children(func() {
-					kit.Skeleton(c, kit.SkeletonProps{Width: w, Height: 16, Radius: 2})
-					kit.Skeleton(c, kit.SkeletonProps{Width: w * 1.6, Height: 12, Radius: 2, Secondary: true})
-				})
+			ui.Row(c.Key(w)).FillWidth().PaddingY(12).Gap(12).AlignItems(ui.Center).Children(func() {
+				kit.Skeleton(c, kit.SkeletonProps{Width: w, Height: 16, Radius: 2})
+				ui.Spacer(c)
 				kit.Skeleton(c, kit.SkeletonProps{Width: 48, Height: 24, Secondary: true})
 			})
 		}
@@ -300,7 +304,7 @@ func libraryDialogs(c *ui.Context, m *Model) {
 		current := !m.Live || x.Current
 		kit.Dialog(c.Key("model-library-details"), &open, func() {
 			kit.DialogHeader(c, x.Name)
-			rows := [][2]string{{t("model_library_source"), t(x.Source) + " · " + x.Repo}}
+			rows := [][2]string{{t("model_library_source"), libraryHubLabel(x.Source) + " / " + x.Repo}}
 			for _, row := range [][2]string{{t("settings_license"), x.License}, {t("knowledge_model_size"), x.Size}} {
 				// A live model's size and license show once the hub resolved it.
 				if !m.Live || row[1] != "" {

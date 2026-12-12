@@ -28,11 +28,13 @@ type ArtifactCallbacks struct {
 }
 
 func (s *State) SetArtifactCallbacks(callbacks ArtifactCallbacks) { s.artifactCallbacks = callbacks }
+
+// UpdateArtifact refreshes an open or parked preview. A late read must not
+// recreate a projection after its owning tab has been discarded.
 func (s *State) UpdateArtifact(file conversation.File) {
-	if s.artifacts == nil {
-		s.artifacts = map[string]conversation.File{}
+	if _, open := s.artifacts[file.ID]; open {
+		s.artifacts[file.ID] = file
 	}
-	s.artifacts[file.ID] = file
 }
 
 // ShowArtifact opens f's preview as a tab, or focuses it.
@@ -41,7 +43,7 @@ func (s *State) ShowArtifact(f conversation.File) {
 		s.artifacts = map[string]conversation.File{}
 	}
 	s.artifacts[f.ID] = f
-	s.Show(Tab{Artifact, f.ID})
+	s.Show(Tab{Kind: Artifact, ID: f.ID})
 }
 
 // artifact is a file's preview, the application's one (fileview): the file
@@ -74,8 +76,10 @@ func (s *State) artifact(c *ui.Context, id string) {
 			}
 		}
 	}
-	ui.Column(c.Key("artifact")).FillWidth().Grow(1).MinHeight(0).Children(func() {
-		fileview.Content(c, &s.view, id, f, cb)
+	box := ui.Column(c.Key("artifact")).FillWidth().Grow(1).MinHeight(0)
+	view := ui.Local(box, "preview", func() fileview.View { return fileview.View{} })
+	box.Children(func() {
+		fileview.Content(c, view, id, f, cb)
 		if f.State == conversation.PreviewReady {
 			kit.Floating(c, ui.Row(c.Key("artifact-tools"))).Absolute().Top(8).Right(12).Padding(2).Gap(2).
 				Radius(8).AlignItems(ui.Center).Children(func() {
@@ -121,7 +125,7 @@ func (s *State) artifactVersions(c *ui.Context, f conversation.File) {
 
 // ForgetArtifact removes a closed or revoked file projection and its content.
 func (s *State) ForgetArtifact(id string) {
-	s.closeTab(Tab{Artifact, id})
+	s.closeTab(Tab{Kind: Artifact, ID: id})
 	delete(s.artifacts, id)
 }
 
@@ -134,5 +138,5 @@ func (s *State) ShowChild(id, title string) {
 		s.children = map[string]string{}
 	}
 	s.children[id] = title
-	s.Show(Tab{Subagent, id})
+	s.Show(Tab{Kind: Subagent, ID: id})
 }

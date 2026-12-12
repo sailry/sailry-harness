@@ -70,7 +70,9 @@ func dictation(c *ui.Context, m *Model) {
 			}
 		}
 		if m.SpeechTab == 1 {
-			recommendedModels(c, len(shown), rows)
+			if len(shown) > 0 {
+				kit.Card(c, rows)
+			}
 			hubModels(c, m, repos)
 			return
 		}
@@ -151,12 +153,14 @@ func LocalModelLibrary(c *ui.Context, m *Model, lm *LocalModels, title, label, e
 					list = append(list, x)
 				}
 			}
-			recommendedModels(c, len(list), func() {
-				for i := range list {
-					x := list[i]
-					modelRow(c, m, lm.Kind, &x, x.Name, false, locked, func() {}, func() { m.info = &modelInfo{x.Name, lm.Kind, x} })
-				}
-			})
+			if len(list) > 0 {
+				kit.Card(c, func() {
+					for i := range list {
+						x := list[i]
+						modelRow(c, m, lm.Kind, &x, x.Name, false, locked, func() {}, func() { m.info = &modelInfo{x.Name, lm.Kind, x} })
+					}
+				})
+			}
 			hubModels(c, m, repos)
 			return
 		}
@@ -185,9 +189,10 @@ func modelRow(c *ui.Context, m *Model, kind string, x *preview.LocalModel, name 
 	if key == "" {
 		key = "default"
 	}
-	title, tags := modelText(name, x.Repo, x.Size)
-	kit.Entry(c, key, func() { kit.TagRecord(c, title, tags...) }, nil, func() {
-		kit.Action(c.Key("details"), icons.Settings2, i18n.T(c, "knowledge_model_details"), false).OnClick(show)
+	kit.Entry(c, key, func() {
+		ui.Text(c, name).FontSize(kit.RowFont).SingleLine().Ellipsis("…")
+	}, nil, func() {
+		kit.Action(c.Key("details"), icons.Info, i18n.T(c, "knowledge_model_details"), false).OnClick(show)
 		switch x.Status {
 		case preview.ModelMissing:
 			kit.Action(c.Key("install"), icons.Download, i18n.T(c, "knowledge_install"), false).OnClick(func() {
@@ -215,6 +220,26 @@ func modelRow(c *ui.Context, m *Model, kind string, x *preview.LocalModel, name 
 	})
 }
 
+// formatModelVersion shortens 40-char hexadecimal commit SHAs to 8 chars so
+// version rows stay readable and never overflow the details dialog.
+func formatModelVersion(v string) string {
+	v = strings.TrimSpace(v)
+	if len(v) == 40 && isHexLowerOrUpper(v) {
+		return v[:8]
+	}
+	return v
+}
+
+func isHexLowerOrUpper(s string) bool {
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if !((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F')) {
+			return false
+		}
+	}
+	return true
+}
+
 // modelInfo is the model whose details show, of a page's kind.
 type modelInfo struct {
 	name, kind string
@@ -236,7 +261,7 @@ func modelDetails(c *ui.Context, m *Model) {
 			kit.DialogHeader(c, d.name)
 			var rows [][2]string
 			for _, row := range [][2]string{{t("local_models_status"), t(status)}, {t("model_library_source"), x.Repo},
-				{t("model_library_version"), x.Version}, {t("settings_license"), x.License}, {t("knowledge_model_size"), x.Size}} {
+				{t("model_library_version"), formatModelVersion(x.Version)}, {t("settings_license"), x.License}, {t("knowledge_model_size"), x.Size}} {
 				if row[1] != "" {
 					rows = append(rows, row)
 				}

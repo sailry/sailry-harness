@@ -154,6 +154,9 @@ func (feed *legacyFileFeed) next(ctx context.Context, args []json.RawMessage) (j
 	}
 	for {
 		feed.mu.Lock()
+		if feed.changed == nil {
+			feed.changed = make(chan struct{})
+		}
 		cursor, changed, body := feed.cursor, feed.changed, feed.body
 		feed.mu.Unlock()
 		if body != nil && strconv.FormatUint(cursor, 10) != seen {

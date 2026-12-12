@@ -80,7 +80,7 @@ func (r *Runtime) projectComposerModes(c *ui.Context, cv *viewmodel.Conversation
 func (r *Runtime) composerProjects() []composer.Project {
 	var projects []composer.Project
 	for _, p := range r.localRuntime().App.Data.Projects {
-		v := composer.Project{ID: p.ID, Name: p.Name, Host: p.Host}
+		v := composer.Project{ID: p.ID, Name: p.Name, Host: p.Host, Icon: p.Icon, Color: p.Color}
 		for _, w := range p.Worktrees {
 			v.Worktrees = append(v.Worktrees, composer.Worktree{Branch: w.Path, Main: w.Main})
 		}
@@ -134,7 +134,12 @@ func (r *Runtime) projectComposerQueue(x *conversationActions, ctx *composer.Con
 	if loaded {
 		r.reconcileQueuedSends(session.ID, state.Page.Queue)
 	}
+	// Bridge admission until the authoritative run arrives, including when
+	// the draft is adopted by a newly created session.
+	pending := r.composerOutgoing[x.cv.ID]
+	ctx.ActiveLongTask = pending != nil && pending.longTask
 	if run, active := activeConversationRun(state.Page); loaded && active {
+		ctx.ActiveLongTask = run.LongTask
 		for i := range ctx.Queue {
 			if item := slices.IndexFunc(state.Page.Queue.Items, func(item protocol.ConversationPending) bool { return item.Turn.String() == ctx.Queue[i].ID }); item >= 0 &&
 				state.Page.Queue.Items[item].Guidance != nil && *state.Page.Queue.Items[item].Guidance == run.Turn {

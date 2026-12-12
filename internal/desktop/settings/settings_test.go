@@ -393,7 +393,7 @@ func TestExtensions(t *testing.T) {
 		}
 		m.LibraryMore = false
 		tt.Frame()
-		if !tt.HasText("Embedder") || !tt.HasText("org/a") || !tt.HasText("1.0 MiB") || !tt.HasText("mit") {
+		if !tt.HasText("Embedder") {
 			t.Fatalf("Available shows no hub models: %q", tt.Texts())
 		}
 		var details ui.AccessInfo

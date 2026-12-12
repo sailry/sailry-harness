@@ -11,7 +11,7 @@ func pluginSessionIndependent(command protocol.Command) bool {
 		"write_plugin_value", "write_indexed_plugin_value", "remove_plugin_value", "plugin_transaction":
 		return true
 	case "publish_notification":
-		input, ok := dispatchValue[protocol.CommandPublishNotificationPayload](command.Data)
+		input, ok := protocol.DataAs[protocol.CommandPublishNotificationPayload](command.Data)
 		return ok && input.Content.Session == nil
 	default:
 		return false

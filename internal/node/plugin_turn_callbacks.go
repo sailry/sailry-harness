@@ -93,6 +93,9 @@ func (node *Node) turnCompletion(ctx context.Context, inv *store.AgentInvocation
 			ReplyText: replyText,
 			Error:     errMsg,
 		}
+		if origin := inv.Run.TurnOrigin; origin != nil {
+			ev.OriginModule, ev.OriginLabel = origin.Module, origin.Label
+		}
 		for _, entry := range observers {
 			entry.obs.OnTurnCompleted(userCtx, node.moduleHostFor(entry.mod), ev)
 		}

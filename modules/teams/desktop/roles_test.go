@@ -10,6 +10,37 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
 )
 
+func TestRoleRowChannelAndEffort(t *testing.T) {
+	m := pageFor(settings.New().Model)
+	m.TeamChannels = []viewmodel.Channel{{ID: "cloud", Name: "Cloud", Enabled: true,
+		Models: []viewmodel.ChannelModel{{ID: "model", Name: "Model A", Efforts: []string{"high"}}}}}
+	m.Roles = []viewmodel.Role{{ID: "review", Name: "Reviewer", Model: "cloud/model", Effort: "high"}}
+	tt := ui.NewTester(func(c *ui.Context) {
+		i18n.Bind(c, testCatalog)
+		roleRows(c, m)
+	}, 720, 180)
+	tt.SetLocale("en")
+	tt.Frame()
+	title, titleOK := tt.Find("Reviewer")
+	channel, channelOK := tt.Find("Cloud")
+	model, modelOK := tt.Find("Model A")
+	effort, effortOK := tt.Find("high")
+	if !titleOK || !channelOK || !modelOK || !effortOK || channel.X < title.X+title.W ||
+		channel.Y >= model.Y || model.Y != effort.Y || effort.X < model.X+model.W {
+		t.Fatalf("title %v, channel %v, model %v, effort %v", title, channel, model, effort)
+	}
+	m.Roles[0].Effort = ""
+	tt.Frame()
+	if !tt.HasText(testCatalog.In("en", "role_effort_inherit")) {
+		t.Fatalf("missing automatic effort: %q", tt.Texts())
+	}
+	m.Roles[0].Model = ""
+	tt.Frame()
+	if tt.HasText("Cloud") || !tt.HasText(testCatalog.In("en", "role_inherit")) {
+		t.Fatalf("unconfigured model: %q", tt.Texts())
+	}
+}
+
 // Installed Bots, including older defaults, remain editable and removable.
 func TestPresetRolesEditable(t *testing.T) {
 	en := func(key string) string { return testCatalog.In("en", key) }

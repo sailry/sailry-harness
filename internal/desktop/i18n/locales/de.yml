@@ -114,6 +114,11 @@ plugins_install: Installieren
 plugins_information: Informationen
 composer: Beschreiben Sie, was Sie erreichen möchten…
 composer_attachment: Anhang hinzufügen
+composer_long_task: Lange Aufgabe
+composer_long_task_active: Endet automatisch nach Abschluss. Mit Stopp vorzeitig beenden.
+composer_long_task_driver: Aktiv mit %{driver} bis zum Ausschalten
+composer_long_task_on: Aktiv bis zum Ausschalten
+composer_long_task_unavailable: Erfordert einen inaktiven Chat, den Ausführungsmodus und ein Modell mit Werkzeugen
 send: Senden
 chat_stop: Stoppen
 composer_select_model: Wählen Sie ein Modell
@@ -655,12 +660,12 @@ composer_mode_flagship: Kollaboration
 composer_mode_code_description: Bearbeitet Code, Dateien und Informationen für die meisten Aufgaben
 composer_mode_plan_description: Plant Projekte und Lösungen, ohne Code auszuführen oder Dateien zu schreiben
 composer_mode_flagship_description: Mehrere Agenten für Code und Dateien, geeignet für Refactoring und Ordnung
-composer_permission_ask: Fragen Sie jedes Mal
 composer_permission_smart: Intelligente Berechtigungen
+composer_permission_smart_description: Routine- und Sandbox-Aktionen automatisch genehmigen; vor riskanten Änderungen oder Befehlen fragen
+composer_permission_ask: Fragen Sie jedes Mal
 composer_permission_project: Zugriff auf Projekte
 composer_permission_full: Vollständiger Zugriff auf
 composer_permission_ask_description: Vor dem Bearbeiten von Dateien oder Ausführen von Befehlen fragen
-composer_permission_smart_description: Routine- und Sandbox-Aktionen automatisch genehmigen; vor riskanten Änderungen oder Befehlen fragen
 composer_permission_project_description: Projektdateien automatisch bearbeiten; vor Ausführung von Befehlen fragen
 composer_permission_full_description: Dateien bearbeiten und Befehle automatisch ausführen, auch außerhalb des Projekts
 composer_host_local: Lokal
@@ -929,18 +934,12 @@ sandbox_settings_conflict: Die Einstellungen der Befehlssandbox wurden geändert
 sandbox_settings_failed: Die Einstellungen der Befehlssandbox konnten nicht geladen oder gespeichert werden
 sandbox_settings_saved: Gespeichert
 sandbox_settings_unknown: Das Speichern der Einstellungen konnte nicht bestätigt werden; zur Prüfung neu laden
-settings_prompt_suggestions: Vorschläge nach Antworten
-settings_prompt_suggestions_description: Schlägt nach jeder Antwort die nächste Frage vor
-settings_suggestion_model: Modell für Vorschläge
-settings_suggestion_model_follow: Modell der Unterhaltung
-suggestion_settings_failed: Die Einstellungen für Vorschläge konnten nicht geladen oder gespeichert werden
-suggestion_settings_conflict: Die Einstellungen für Vorschläge wurden geändert; bitte neu laden
-suggestion_settings_unknown: Das Speichern der Einstellungen konnte nicht bestätigt werden; zur Prüfung neu laden
 session_order_created: Erstellt
 session_order_updated: Aktualisiert
 session_order_recent: Zuletzt aktualisiert
 session_order_name: Name
 sidebar_sort: Sortieren
+sidebar_toggle_two_line: Zweizeilige Ansicht umschalten
 settings_about_description: App-Version und Build-Informationen
 settings_backup_description: Daten und Sicherungen verwalten
 settings_build: Bauart
@@ -1040,6 +1039,7 @@ telemetry_metrics_description: Anonyme Funktionszähler
 telemetry_reset_action: Zurücksetzen
 telemetry_saved: Datenschutzeinstellungen gespeichert
 telemetry_send_action: Diagnose senden
+telemetry_send_incident: Fehler um %{time} melden
 telemetry_support: Support
 telemetry_title: Diagnose und Datenschutz
 telemetry_unknown: Ergebnis unbekannt. Zum Prüfen neu laden
@@ -1424,6 +1424,7 @@ pane_drag: Ziehen, um zu teilen
 pane_group: Teilungsgruppe %{number}
 pane_restore: Restore
 pane_limit: A split holds %{count} panes at most
+pane_too_narrow: Fenster zum Teilen verbreitern
 workspace_tab_keep: Geöffnet lassen
 workspace_tab_release: Nicht mehr geöffnet lassen
 workspace_tab_unsplit: Teilung aufheben
@@ -1834,6 +1835,9 @@ telemetry_diagnostics_failed: Diagnoseversand konnte nicht bestätigt werden
 settings_build_debug: Entwicklung
 settings_build_release: Release
 updates_source_unready: Die Updatequelle ist nicht konfiguriert
+updates_check_failed: Suche nach Updates fehlgeschlagen
+updates_access_denied: Update-Server hat den Zugriff verweigert
+updates_rate_limited: Zu viele Update-Anfragen. Bitte später erneut versuchen.
 updates_manifest_invalid: Metadaten aktualisieren ist ungültig
 updates_signature_invalid: Die Update-Signatur ist ungültig
 updates_digest_invalid: Das Update-Paket ist beschädigt
@@ -1966,6 +1970,11 @@ queue_draft_present: Eingabefeld enthält einen Entwurf
 tool_read_skill_resource: Skill-Ressource lesen
 tool_session_title: Sitzungstitel festlegen
 queue_read: Lesen
+sidebar_workspace: Arbeitsbereich
+sidebar_local_host: Lokaler Host
+chat_assets_current: Aktuelle Sitzung
+chat_assets_project: Projektsitzung
+chat_assets_usage: Kontextnutzung
 chat_assets_title: Aktivität
 chat_assets_activity: Bots
 chat_assets_changes: Änderungen

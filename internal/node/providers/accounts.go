@@ -16,7 +16,7 @@ import (
 
 // DefaultCatalogVersion tracks the reviewed stable Codex release used to query
 // the ChatGPT account's model catalog.
-const DefaultCatalogVersion = "0.170.0"
+const DefaultCatalogVersion = "0.177.3"
 const LegacyCatalogVersion = "0.160.1"
 const DefaultClaudeAgent = "claude-cli/2.1.280 (external, cli)"
 

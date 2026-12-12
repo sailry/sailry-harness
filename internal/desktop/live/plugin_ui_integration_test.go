@@ -82,8 +82,6 @@ func TestPluginUIIntegration(t *testing.T) {
 	provider.Models = []protocol.ConversationModel{model}
 	secret := protocol.NewSecret("fixture-key")
 	do(protocol.Command{Kind: "save_provider", Data: protocol.CommandSaveProviderPayload{Provider: provider, Secret: &secret}})
-	// The request counts below are the turns' own, without follow-up suggestions.
-	do(protocol.Command{Kind: "save_suggestion_settings", Data: protocol.ConversationSuggestionSettings{Enabled: false}})
 	projectOutput := do(protocol.Command{Kind: "create_project", Data: protocol.ProjectsDraft{
 		Name: "Plugin workspace", Path: t.TempDir(), Appearance: protocol.DefaultProjectsAppearance(), Source: protocol.ProjectsSource{Kind: "local"},
 	}})

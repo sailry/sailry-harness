@@ -139,7 +139,7 @@ func (u *navigation) children() {
 		tip := ui.Column(c)
 		kit.Anchored(tip, anchor, kit.TipLayer)
 		kit.Attach(kit.Floating(c, tip), anchor, kit.Right, 8)
-		tip.Radius(theme.Of(c).Radius).Width(previewW+2*t.Space(2)).Padding(t.Space(1.25), t.Space(2)).FontSize(t.FontSize - 1).
+		tip.Radius(theme.Of(c).Radius).Width(previewW+2*t.Space(2)).Padding(t.Space(1.25), t.Space(2)).FontSize(t.FontSize).
 			Children(func() { ui.Text(c, title) })
 	})
 }

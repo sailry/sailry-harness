@@ -119,23 +119,4 @@ func TestDemoReplay(t *testing.T) {
 			t.Fatalf("Undo all: %v", ch.Undone)
 		}
 	})
-	t.Run("Goal", func(t *testing.T) {
-		c := Demo("en", "local").Find("lumen-web/pursuit")
-		badge := c.Badges[0]
-		if GoalAction(c, badge.ID, "") || GoalAction(c, "other", "goal-pause") {
-			t.Fatal("an unknown goal button acted")
-		}
-		if !GoalAction(c, badge.ID, "goal-pause") || c.Badges[0].Panel.Buttons[0].ID != "goal-resume" || c.Badges[0].Segment[0].Text.Label == badge.Segment[0].Text.Label {
-			t.Fatalf("Pause: %+v", c.Badges[0])
-		}
-		if len(badge.Panel.Buttons) != 2 || badge.Panel.Buttons[0].ID != "goal-pause" {
-			t.Fatal("Pause changed the panel the badge had")
-		}
-		if !GoalAction(c, badge.ID, "goal-resume") || c.Badges[0].Panel.Buttons[0].ID != "goal-pause" {
-			t.Fatalf("Resume: %+v", c.Badges[0])
-		}
-		if !GoalAction(c, badge.ID, "goal-end") || len(c.Badges) != 0 {
-			t.Fatalf("End left %d badges", len(c.Badges))
-		}
-	})
 }

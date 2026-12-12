@@ -10,6 +10,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/conversation"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
+	"github.com/sailry/sailry-harness/internal/desktop/kit"
 	"github.com/sailry/sailry-harness/internal/desktop/preview"
 	"github.com/sailry/sailry-harness/internal/desktop/sidebar"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
@@ -130,7 +131,7 @@ func testLoadingMarks(t *testing.T) {
 		r, ok := tt.Find(running)
 		a.Sidebar.Selected = selected
 		tt.Frame()
-		if !ok || r.W != 12 || r.H != 12 || r.X > RailWidth+a.NavWidth {
+		if !ok || r.W != kit.BusySize || r.H != kit.BusySize || r.X < RailWidth+a.NavWidth-50 || r.X > RailWidth+a.NavWidth {
 			t.Fatalf("%s: the sidebar's loader: %+v, %v", name, r, ok)
 		}
 		// A running capsule's loader is where the port capsule's globe is,
@@ -277,7 +278,7 @@ func testLoadingMarks(t *testing.T) {
 	settle()
 	loader := func() bool {
 		r, ok := tt.Find(running)
-		return ok && r.W == 12 && r.H == 12
+		return ok && r.W == kit.BusySize && r.H == kit.BusySize && r.X > NavWidth-50
 	}
 	if !loader() || !tt.FramePending() {
 		t.Fatalf("the sidebar's running rows: loader %v, frame pending %v", loader(), tt.FramePending())

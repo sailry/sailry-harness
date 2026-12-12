@@ -178,8 +178,16 @@ func TestSkillMarketPagesAtScrollEnd(t *testing.T) {
 	if _, exists := tt.AccessByRole(ui.RoleButton, more); exists {
 		t.Fatal("skill market still has a Load more button")
 	}
+	search := testCatalog.In("en", "market_search_skills")
+	field, found := tt.Access(search)
+	if !found || slices.Contains(tt.Texts(), testCatalog.In("en", "market_title")) {
+		t.Fatalf("missing search field or repeated market heading: %q", tt.Texts())
+	}
 	tt.Scroll(450, 400, 0, 10_000)
 	tt.Advance(time.Second)
+	if now, ok := tt.Access(search); !ok || now.Bounds != field.Bounds || now.Offscreen {
+		t.Fatalf("market toolbar scrolled out of position: %+v -> %+v", field, now)
+	}
 	if !pictures["Skill 25"] {
 		t.Fatal("scrolling to the last skill did not request its picture")
 	}
@@ -246,6 +254,8 @@ func TestThemeMarketHasNoHostLabel(t *testing.T) {
 	}
 	s.ManagedNode = "remote"
 	s.Themes = []preview.MarketTheme{{ID: "example", Name: "Example Theme", Light: true}}
+	var installed string
+	s.PackageActions = &settings.PackageActions{Theme: func(id string) { installed = id }}
 	r := &renderer{}
 	s.MarketKind, s.MarketLoad = 2, preview.Fetch{Loaded: true}
 	tt := ui.NewTesterWith(func(c *ui.Context) {
@@ -257,6 +267,83 @@ func TestThemeMarketHasNoHostLabel(t *testing.T) {
 	_, hasSelector := tt.AccessByRole(ui.RoleMenuButton, testCatalog.In("en", "project_host"))
 	if !tt.HasText(testCatalog.In("en", "market_search_themes")) || !tt.HasText("Example Theme") || hasSelector || tt.HasText(testCatalog.In("en", "market_local")) {
 		t.Fatalf("unexpected theme market controls: %q", tt.Texts())
+	}
+	clickButton(t, tt, testCatalog.In("en", "market_install"))
+	if installed != "example" || s.Details != nil {
+		t.Fatalf("theme action installed %q, details: %+v", installed, s.Details)
+	}
+	clickButton(t, tt, "Example Theme")
+	if s.Details == nil || s.Details.ID != "example" {
+		t.Fatal("theme card did not open its details")
+	}
+}
+
+func TestSkillMarketInstalledAndDetails(t *testing.T) {
+	s := settings.NewLive()
+	r := &renderer{}
+	s.MarketKind, s.MarketLoad = 1, preview.Fetch{Loaded: true}
+	installs, stars := uint64(1200), uint64(0)
+	s.MarketSkills = []preview.Skill{{ID: "a", Name: "Available"}, {ID: "b", Name: "Local", Installs: &installs, Stars: &stars}}
+	s.SkillList = []preview.Skill{{ID: "b", Name: "Local"}}
+	var installed string
+	s.PackageActions = &settings.PackageActions{
+		MarketSkill: func(id string) { installed = id },
+		LoadDetails: func(kind settings.DetailKind, id string, done func(string, string)) { done("", "") },
+	}
+	tt := ui.NewTesterWith(func(c *ui.Context) {
+		i18n.Bind(c, testCatalog)
+		if s.Details != nil {
+			settings.DetailsPanel(c, s)
+			return
+		}
+		r.render(c, s.MarketScope())
+	}, 1040, 640, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
+	tt.SetLocale("en")
+	tt.Frame()
+	clickButton(t, tt, testCatalog.In("en", "market_install"))
+	if installed != "a" || s.Details != nil {
+		t.Fatalf("skill action installed %q, details: %+v", installed, s.Details)
+	}
+	clickButton(t, tt, testCatalog.In("en", "market_installed_only"))
+	var pages int
+	s.MarketMore = true
+	s.PackageActions.MoreMarket = func() { pages++ }
+	tt.Frame()
+	tt.Advance(time.Second)
+	if pages != 0 {
+		t.Fatalf("installed filter fetched %d catalog pages without interaction", pages)
+	}
+	clickButton(t, tt, testCatalog.In("en", "market_load_more"))
+	if pages != 1 {
+		t.Fatal("installed filter did not page on request")
+	}
+	tt.Frame()
+	if tt.HasText("Available") || !tt.HasText("Local") || tt.HasText("1.2K") {
+		t.Fatalf("installed skill filter: %q", tt.Texts())
+	}
+	clickButton(t, tt, "Local")
+	tt.Frame()
+	if !tt.HasText("1.2K") || !tt.HasText("0") || !tt.HasText("Stars") {
+		t.Fatalf("missing skill statistics in details: %q", tt.Texts())
+	}
+}
+
+func TestMarketSearchShortcut(t *testing.T) {
+	s := settings.New()
+	r := &renderer{}
+	s.MarketLoad = preview.Fetch{Loaded: true}
+	tt := ui.NewTesterWith(func(c *ui.Context) {
+		i18n.Bind(c, testCatalog)
+		r.render(c, s.MarketScope())
+	}, 1200, 660, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
+	tt.SetLocale("en")
+	tt.Frame()
+	tt.Key(0, ui.KeySlash)
+	tt.Frame()
+	tt.Type("jira")
+	tt.Frame()
+	if s.MarketQuery != "jira" {
+		t.Fatalf("search shortcut did not focus the query: %q", s.MarketQuery)
 	}
 }
 
@@ -278,6 +365,32 @@ func TestPreviewSkillMarketFiltersLocally(t *testing.T) {
 	for _, name := range []string{testCatalog.In("en", "market_load_more"), testCatalog.In("en", "settings_retry")} {
 		if _, exists := tt.AccessByRole(ui.RoleButton, name); exists {
 			t.Fatalf("the preview offers %q", name)
+		}
+	}
+}
+
+func TestMarketToolbarAlignment(t *testing.T) {
+	for _, width := range []int{380, 640, 940, 1250} {
+		s := settings.New()
+		r := &renderer{}
+		s.MarketKind, s.MarketLoad = 1, preview.Fetch{Loaded: true}
+		tt := ui.NewTesterWith(func(c *ui.Context) {
+			i18n.Bind(c, testCatalog)
+			r.render(c, s.MarketScope())
+		}, width, 480, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
+		tt.SetLocale("zh-CN")
+		for _, q := range []string{"", "pdf"} {
+			s.MarketQuery = q
+			tt.Frame()
+			tt.Frame()
+			label := func(key string) string { return testCatalog.In("zh-CN", key) }
+			search, found := tt.Access(label("market_search_skills"))
+			source, ok := tt.AccessByRole(ui.RoleMenuButton, label("market_details_source"))
+			// SearchField exposes its inner text editor to accessibility.
+			offset := search.Bounds.Y + search.Bounds.H/2 - (source.Bounds.Y + source.Bounds.H/2)
+			if !found || !ok || offset < -0.5 || offset > 0.5 || source.Bounds.H != 32 {
+				t.Fatalf("width %d, query %q: search=%+v source=%+v", width, q, search.Bounds, source.Bounds)
+			}
 		}
 	}
 }
@@ -361,24 +474,6 @@ func TestSkillMarketSourceSelector(t *testing.T) {
 	}
 }
 
-func TestCompactCount(t *testing.T) {
-	for _, test := range []struct {
-		locale string
-		counts map[uint64]string
-	}{
-		{"en", map[uint64]string{0: "0", 950: "950", 1_234: "1.2K", 12_345: "12.3K", 999_960: "1M", 4_400_000: "4.4M"}},
-		{"zh-CN", map[uint64]string{950: "950", 12_345: "1.2万", 4_400_000: "440万", 340_000_000: "3.4亿"}},
-		{"zh-TW", map[uint64]string{12_345: "1.2萬", 340_000_000: "3.4億"}},
-		{"ja", map[uint64]string{12_345: "1.2万", 340_000_000: "3.4億"}},
-	} {
-		for n, want := range test.counts {
-			if got := compactCount(test.locale, n); got != want {
-				t.Errorf("compactCount(%q, %d) = %q; want %q", test.locale, n, got, want)
-			}
-		}
-	}
-}
-
 func TestMarketBotsTabAndDetails(t *testing.T) {
 	s := settings.NewLive()
 	s.MarketKind, s.MarketLoad = 3, preview.Fetch{Loaded: true}
@@ -425,21 +520,22 @@ func TestMarketBotsTabAndDetails(t *testing.T) {
 	tt.SetLocale("en")
 	tt.Frame()
 
-	if !tt.HasText("Code Reviewer") || !tt.HasText("Full-Stack Engineer") || !tt.HasText("1 skills") {
+	if !tt.HasText("Code Reviewer") || !tt.HasText("Full-Stack Engineer") || tt.HasText("code-reviewer") {
 		t.Fatalf("Bots tab missing expected cards: %q", tt.Texts())
 	}
 	// Filter by review category.
-	clickButton(t, tt, testCatalog.In("en", "market_bot_category_review"))
+	openCategory(t, tt, "en")
+	pickCategory(t, tt, testCatalog.In("en", "market_bot_category_review"))
 	if !tt.HasText("Code Reviewer") || tt.HasText("Full-Stack Engineer") {
 		t.Fatalf("category filter did not narrow Bot cards: %q", tt.Texts())
 	}
 	// Open Bot details and add Bot.
-	clickButton(t, tt, testCatalog.In("en", "market_details"))
+	clickButton(t, tt, "Code Reviewer")
 	if s.Details == nil || s.Details.Kind != settings.DetailBot || s.Details.ID != "code-reviewer" {
 		t.Fatalf("expected DetailBot open for code-reviewer, got %+v", s.Details)
 	}
 	tt.Frame()
-	if !tt.HasText("Evidence Review") || !tt.HasText("Review diffs carefully.") {
+	if !tt.HasText("code-reviewer") || !tt.HasText("Evidence Review") || !tt.HasText("Review diffs carefully.") {
 		t.Fatalf("DetailBot missing prompt or private skills: %q", tt.Texts())
 	}
 	clickButton(t, tt, testCatalog.In("en", "market_bot_add"))
@@ -463,6 +559,7 @@ func TestMarketDynamicCategoriesForBotsAndPlugins(t *testing.T) {
 	}, 960, 720, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
 	tb.SetLocale("zh-CN")
 	tb.Frame()
+	openCategory(t, tb, "zh-CN")
 
 	if !tb.HasText("写作") || !tb.HasText("Office") {
 		t.Fatalf("expected dynamically extracted bot categories, got: %q", tb.Texts())
@@ -470,7 +567,7 @@ func TestMarketDynamicCategoriesForBotsAndPlugins(t *testing.T) {
 	if tb.HasText(testCatalog.In("zh-CN", "market_bot_category_automation")) {
 		t.Fatalf("unexpected hardcoded absent bot category shown: %q", tb.Texts())
 	}
-	clickButton(t, tb, "写作")
+	pickCategory(t, tb, "写作")
 	if !tb.HasText("Copy Bot") || tb.HasText("Office Bot") {
 		t.Fatalf("custom bot category filter failed: %q", tb.Texts())
 	}
@@ -489,6 +586,7 @@ func TestMarketDynamicCategoriesForBotsAndPlugins(t *testing.T) {
 	}, 960, 720, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
 	tp.SetLocale("en")
 	tp.Frame()
+	openCategory(t, tp, "en")
 
 	if !tp.HasText("写作") || !tp.HasText("Marketing") {
 		t.Fatalf("expected dynamically extracted plugin categories, got: %q", tp.Texts())
@@ -496,10 +594,37 @@ func TestMarketDynamicCategoriesForBotsAndPlugins(t *testing.T) {
 	if tp.HasText(testCatalog.In("en", "market_category_entertainment")) {
 		t.Fatalf("unexpected hardcoded absent plugin category shown: %q", tp.Texts())
 	}
-	clickButton(t, tp, "Marketing")
+	pickCategory(t, tp, "Marketing")
 	if !tp.HasText("Growth Kit") || tp.HasText("Writer Kit") {
 		t.Fatalf("custom plugin category filter failed: %q", tp.Texts())
 	}
+}
+
+func openCategory(t *testing.T, tt *ui.Tester, locale string) {
+	t.Helper()
+	b, ok := tt.AccessByRole(ui.RoleMenuButton, testCatalog.In(locale, "market_categories"))
+	if !ok {
+		t.Fatalf("no category selector: %q", tt.Texts())
+	}
+	tt.ClickAt(b.Bounds.X+b.Bounds.W/2, b.Bounds.Y+b.Bounds.H/2)
+	tt.Frame()
+	tt.Advance(time.Second)
+}
+
+func pickCategory(t *testing.T, tt *ui.Tester, label string) {
+	t.Helper()
+	for _, item := range tt.AccessAll() {
+		switch item.Role {
+		case ui.RoleMenuItem, ui.RoleMenuItemRadio, ui.RoleMenuItemCheckBox:
+			if item.Name == label {
+				tt.ClickAt(item.Bounds.X+item.Bounds.W/2, item.Bounds.Y+item.Bounds.H/2)
+				tt.Frame()
+				tt.Advance(time.Second)
+				return
+			}
+		}
+	}
+	t.Fatalf("no category %q in %q", label, tt.Texts())
 }
 
 func clickButton(t *testing.T, tt *ui.Tester, name string) {

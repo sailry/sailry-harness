@@ -73,6 +73,8 @@ func (sender ConversationExternalSender) Validate() error {
 }
 
 type ConversationInput struct {
+	// LongTask applies only to this submission, never to the session defaults.
+	LongTask       bool                        `json:"long_task,omitempty"`
 	ExternalSender *ConversationExternalSender `json:"external_sender,omitempty"`
 	Text           string                      `json:"text"`
 	Context        string                      `json:"context,omitempty"`
@@ -551,6 +553,8 @@ func (value TurnOrigin) MarshalJSON() ([]byte, error) {
 }
 
 type ConversationRun struct {
+	// LongTask is captured at claim and survives replacement of Input by history.
+	LongTask     bool                           `json:"long_task,omitempty"`
 	Worktree     WorktreeID                     `json:"worktree"`
 	Turn         TurnID                         `json:"turn"`
 	Kind         ConversationRunKind            `json:"kind"`
@@ -570,11 +574,6 @@ type ConversationRun struct {
 	Notices      []ConversationBackgroundNotice `json:"notices"`
 	Input        *ConversationSentInput         `json:"input,omitempty"`
 	Waiting      *ConversationRunWaiting        `json:"waiting,omitempty"`
-	// Suggestions are short prompts the user might send next, generated
-	// after this turn completed. They are presentation metadata only: no
-	// model request, transcript or delivery reads them, and a later run of
-	// the conversation supersedes them.
-	Suggestions []string `json:"suggestions,omitempty"`
 }
 
 type ConversationRunWaiting struct {
@@ -608,7 +607,6 @@ func DefaultConversationRun() ConversationRun {
 		Notice:       false,
 		Notices:      []ConversationBackgroundNotice{},
 		Input:        nil,
-		Suggestions:  nil,
 	}
 }
 func (value *ConversationRun) UnmarshalJSON(data []byte) error { return Decode(data, value) }
@@ -622,7 +620,6 @@ func (value *ConversationRun) DecodeJSON(decoder *Decoder) error {
 	decoded.Notice = false
 	decoded.Notices = []ConversationBackgroundNotice{}
 	decoded.Input = nil
-	decoded.Suggestions = nil
 	if err := decoder.Object(&decoded, []string{"worktree", "turn", "kind", "session", "sequence", "revision", "status"}, false); err != nil {
 		return err
 	}

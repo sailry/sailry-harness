@@ -143,17 +143,17 @@ func FinishCommand(ctx context.Context, db *sql.Conn, finished process.Finished,
 	case "running", "stopping":
 		return nil, nil
 	case "failed":
-		if message, ok := processStatusData[string](snapshot.Info.Status.Data); ok {
+		if message, ok := protocol.DataAs[string](snapshot.Info.Status.Data); ok {
 			summary = &message
 		}
 	case "finished":
-		result, ok := processStatusData[protocol.ProcessOutcome](snapshot.Info.Status.Data)
+		result, ok := protocol.DataAs[protocol.ProcessOutcome](snapshot.Info.Status.Data)
 		if !ok {
 			return nil, errors.New("invalid command completion status")
 		}
 		switch result.Kind {
 		case "exited":
-			code, ok := processStatusData[int32](result.Data)
+			code, ok := protocol.DataAs[int32](result.Data)
 			if !ok {
 				return nil, errors.New("invalid command exit status")
 			}
@@ -281,19 +281,6 @@ func settleStall(ctx context.Context, db *sql.Conn, command protocol.RequestID) 
 	return reservation, saveBackgroundRecord(ctx, db, record)
 }
 
-func processStatusData[T any](value any) (T, bool) {
-	switch value := value.(type) {
-	case T:
-		return value, true
-	case *T:
-		if value != nil {
-			return *value, true
-		}
-	}
-	var zero T
-	return zero, false
-}
-
 func terminalCommandRecord(ctx context.Context, db *sql.Conn, record *BackgroundRecord, outcome protocol.ConversationBackgroundOutcome, summary *string, now time.Time) error {
 	record.Task.State = protocol.ConversationBackgroundStatePending
 	if outcome == protocol.ConversationBackgroundOutcomeStopped && record.StopObserved {
@@ -324,13 +311,13 @@ func saveBackgroundRecord(ctx context.Context, db *sql.Conn, record *BackgroundR
 	var kind, source string
 	switch record.Task.Kind.Kind {
 	case "command":
-		value, ok := processStatusData[protocol.ConversationBackgroundKindCommandPayload](record.Task.Kind.Data)
+		value, ok := protocol.DataAs[protocol.ConversationBackgroundKindCommandPayload](record.Task.Kind.Data)
 		if !ok {
 			return errors.New("invalid background command identity")
 		}
 		kind, source = "command", value.ID.String()
 	case "agent":
-		value, ok := processStatusData[protocol.ConversationBackgroundKindAgentPayload](record.Task.Kind.Data)
+		value, ok := protocol.DataAs[protocol.ConversationBackgroundKindAgentPayload](record.Task.Kind.Data)
 		if !ok {
 			return errors.New("invalid background agent identity")
 		}

@@ -507,11 +507,16 @@ func modelBrandSVG(m ModelOption) *ui.SVG {
 	return nil
 }
 
-func modelSelectedBg(p *theme.Palette) ui.Color {
-	if p.Dark {
-		return p.Primary.Alpha(0.18)
+// Keep hover quieter than the neutral selected surface in built-in dark themes.
+func modelHoverBg(p *theme.Palette) ui.Color {
+	if p.Dark && p.Variant == nil {
+		return p.Tokens.FillQuaternary.Mix(p.Tokens.FillTertiary, 0.5)
 	}
-	return p.Primary.Alpha(0.12)
+	return p.Hover
+}
+
+func modelSelectedBg(p *theme.Palette) ui.Color {
+	return p.SelectionAccent()
 }
 
 func modelRow(c *ui.Context, key any, label string, selected bool, content func()) ui.Element {
@@ -523,7 +528,7 @@ func modelRow(c *ui.Context, key any, label string, selected bool, content func(
 	case selected || b.Pressed():
 		b.Background(modelSelectedBg(p))
 	case b.Hovered():
-		b.Background(p.Hover)
+		b.Background(modelHoverBg(p))
 	}
 	return b.Children(func() {
 		ui.Text(c, label).FontSize(RowFont).LineHeight(20.0 / 14).SingleLine().Ellipsis("…").Grow(1).Shrink(1).MinWidth(0)
@@ -958,7 +963,7 @@ func ModelPickerPanel(c *ui.Context, st *ModelPickerState, o ModelPickerPanelPro
 					case row.Pressed():
 						row.Background(p.Active)
 					case row.Hovered():
-						row.Background(p.Hover)
+						row.Background(modelHoverBg(p))
 					}
 					row.Children(func() {
 						RoleAvatar(c, r.ID, r.Avatar, 18)
@@ -1003,7 +1008,7 @@ func ModelPickerPanel(c *ui.Context, st *ModelPickerState, o ModelPickerPanelPro
 					case row.Pressed():
 						row.Background(p.Active)
 					case row.Hovered():
-						row.Background(p.Hover)
+						row.Background(modelHoverBg(p))
 					}
 					row.Children(func() {
 						SquadAvatar(c, tm.ID, tm.Members, 18)
@@ -1081,7 +1086,7 @@ func ModelPickerPanel(c *ui.Context, st *ModelPickerState, o ModelPickerPanelPro
 					case selected || row.Pressed():
 						row.Background(modelSelectedBg(p))
 					case row.Hovered():
-						row.Background(p.Hover)
+						row.Background(modelHoverBg(p))
 					}
 					row.Children(func() {
 						modelMark(c, m, 15, p.MutedForeground)
@@ -1166,7 +1171,7 @@ func ModelPickerPanel(c *ui.Context, st *ModelPickerState, o ModelPickerPanelPro
 					case selected || sub.Pressed():
 						sub.Background(modelSelectedBg(p)).TextColor(p.Foreground)
 					case sub.Hovered():
-						sub.Background(p.Hover).TextColor(p.PopoverForeground)
+						sub.Background(modelHoverBg(p)).TextColor(p.PopoverForeground)
 					default:
 						sub.TextColor(p.MutedForeground)
 					}
@@ -1186,7 +1191,7 @@ func ModelPickerPanel(c *ui.Context, st *ModelPickerState, o ModelPickerPanelPro
 							ui.Icon(c, icons.Shield).FontSize(12).Shrink(0).TextColor(p.MutedForeground)
 						}
 						if m.ProviderTag != "" {
-							ui.Text(c, m.ProviderTag).FontSize(CaptionFont).SingleLine().Shrink(0).Padding(0, 6).Radius(999).
+							ui.Text(c, m.ProviderTag).FontSize(BadgeFont).SingleLine().Shrink(0).Padding(0, 6).Radius(999).
 								Background(p.Foreground.Alpha(0.06)).TextColor(p.MutedForeground)
 						}
 						o.speedToggle(c, m, change)

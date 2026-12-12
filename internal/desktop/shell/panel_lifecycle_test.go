@@ -45,15 +45,9 @@ func panelLifecycleTester(a *App, confirmations kit.ConfirmationPresenter) *ui.T
 
 func panelToggleButton(t *testing.T, tt *ui.Tester) ui.AccessInfo {
 	t.Helper()
-	var toggle ui.AccessInfo
-	for _, info := range tt.AccessAll() {
-		b := info.Bounds
-		if info.Role == ui.RoleButton && info.Name == i18n.In("en", "details") && b.Y+b.H <= HeaderHeight && b.X > toggle.Bounds.X {
-			toggle = info
-		}
-	}
-	if toggle.Bounds.W == 0 {
-		t.Fatal("no panel toggle in the header")
+	toggle, ok := headerButton(tt, i18n.In("en", "details"))
+	if !ok {
+		t.Fatal("no panel toggle in the window header")
 	}
 	return toggle
 }
@@ -67,7 +61,7 @@ func clickPanelToggle(t *testing.T, tt *ui.Tester) {
 
 func clickPanelTabClose(t *testing.T, tt *ui.Tester, label string) {
 	t.Helper()
-	info, ok := headerButton(tt, label)
+	info, ok := panelStripButton(t, tt, label)
 	if !ok {
 		t.Fatalf("no panel tab named %q", label)
 	}
@@ -88,7 +82,7 @@ func assertPanelFolded(t *testing.T, a *App, tt *ui.Tester) {
 }
 
 func TestConversationPanelLifecycle(t *testing.T) {
-	t.Run("ToggleClearsOnlyCurrentTabsAndRetainsDraft", func(t *testing.T) {
+	t.Run("TogglePreservesCurrentTabsAndDraft", func(t *testing.T) {
 		a, pr := panelLifecycleApp()
 		tt := panelLifecycleTester(a, nil)
 		history := panel.Tab{Kind: panel.History}
@@ -106,14 +100,15 @@ func TestConversationPanelLifecycle(t *testing.T) {
 		tt.Frame()
 		settle(tt)
 		clickPanelToggle(t, tt)
-		assertPanelFolded(t, a, tt)
-		if a.HasPanelTab(file) || a.HasPanelTab(terminal) || !slices.Equal(a.ConversationTabs(secondPanelChat), []panel.Tab{history}) {
-			t.Fatalf("wrong tabs cleared: %v", a.AllPanelTabs())
+		settle(tt)
+		want := []panel.Tab{file, terminal}
+		if a.PanelOpen || a.Panel.Active != terminal || !slices.Equal(a.Panel.Tabs, want) || !slices.Equal(a.ConversationTabs(secondPanelChat), []panel.Tab{history}) {
+			t.Fatalf("folding changed panel ownership or selection: open %v, tabs %v, active %v", a.PanelOpen, a.AllPanelTabs(), a.Panel.Active)
 		}
 		clickPanelToggle(t, tt)
 		settle(tt)
-		if !a.PanelOpen || len(a.Panel.Tabs) != 0 || !tt.HasText(i18n.In("en", "resource_browser")) {
-			t.Fatalf("reopening restored closed tabs %v instead of the launcher", a.Panel.Tabs)
+		if !a.PanelOpen || a.Panel.Active != terminal || !slices.Equal(a.Panel.Tabs, want) || tt.HasText(i18n.In("en", "resource_browser")) {
+			t.Fatalf("reopening did not restore tabs: %v, active %v", a.Panel.Tabs, a.Panel.Active)
 		}
 		if draft, dirty := pr.FileDraft(file.ID); draft != "unsaved" || !dirty {
 			t.Fatalf("toggle lost the workspace draft: %q dirty=%v", draft, dirty)
@@ -217,6 +212,7 @@ func TestConversationPanelLifecycle(t *testing.T) {
 		a, pr := panelLifecycleApp()
 		tt := panelLifecycleTester(a, nil)
 		file := panel.Tab{Kind: panel.Files, ID: "notes.txt"}
+		secondFile := panel.Tab{Kind: panel.Files, ID: "other.txt"}
 		a.RevealConversationPanel()
 		a.Panel.Show(file)
 		pr.SetFile(file.ID, "source")
@@ -227,19 +223,30 @@ func TestConversationPanelLifecycle(t *testing.T) {
 		}
 		a.focusPane(second)
 		tt.Frame()
-		if a.PanelOpen || len(a.Panel.Tabs) != 0 {
-			t.Fatalf("split focus imported another panel: %v, open %v", a.Panel.Tabs, a.PanelOpen)
+		// Inside a split, the shared right panel stays open with member tabs
+		// merged while underlying ownership stays strictly per-pane.
+		if !a.PanelOpen || !slices.Equal(a.Panel.Tabs, []panel.Tab{file}) {
+			t.Fatalf("split focus did not keep merged panel: %v, open %v", a.Panel.Tabs, a.PanelOpen)
 		}
-		a.RevealConversationPanel()
-		if len(a.Panel.Tabs) != 0 {
-			t.Fatalf("opening a split panel imported another session's file %v", a.Panel.Tabs)
+		if !slices.Equal(a.ConversationTabs(firstPanelChat), []panel.Tab{file}) || len(a.ConversationTabs(secondPanelChat)) != 0 {
+			t.Fatalf("underlying ownership polluted: first=%v second=%v", a.ConversationTabs(firstPanelChat), a.ConversationTabs(secondPanelChat))
 		}
-		a.Panel.Show(file)
-		a.Panel.Close(file)
-		if a.PanelOpen || !slices.Equal(a.ConversationTabs(firstPanelChat), []panel.Tab{file}) {
-			t.Fatalf("closing a shared tab changed its parked panel: %v", a.AllPanelTabs())
+		// Opening a tab while focused on second attributes it only to second.
+		a.Panel.Show(secondFile)
+		tt.Frame()
+		if !slices.Equal(a.ConversationTabs(secondPanelChat), []panel.Tab{secondFile}) {
+			t.Fatalf("second tab not attributed to second: %v", a.ConversationTabs(secondPanelChat))
 		}
-		a.Sidebar.Selected = firstPanelChat
+		// Closing secondFile removes it only from second; first's file and
+		// unsaved draft stay untouched.
+		a.Panel.Close(secondFile)
+		tt.Frame()
+		if !a.PanelOpen || !slices.Equal(a.ConversationTabs(firstPanelChat), []panel.Tab{file}) || len(a.ConversationTabs(secondPanelChat)) != 0 {
+			t.Fatalf("closing second's tab affected first: open=%v first=%v second=%v", a.PanelOpen, a.ConversationTabs(firstPanelChat), a.ConversationTabs(secondPanelChat))
+		}
+		// Dissolving the split restores first's own panel with its unsaved draft.
+		a.panes.Detach(second)
+		a.focusPane(first)
 		tt.Frame()
 		if !a.PanelOpen || a.Panel.Active != file || !slices.Equal(a.Panel.Tabs, []panel.Tab{file}) {
 			t.Fatalf("returning to the first session: open %v, active %v, tabs %v", a.PanelOpen, a.Panel.Active, a.Panel.Tabs)
@@ -264,7 +271,7 @@ func TestConversationPanelLifecycle(t *testing.T) {
 		tt.SetSize(1280, 820)
 		settle(tt)
 		p := a.Prefs()
-		tt.Key(ui.Cmd|ui.Alt, ui.KeyB)
+		tt.Key(ui.Cmd, ui.KeyD)
 		tt.Frame()
 		if a.PanelOpen || !a.HasPanelTab(file) {
 			t.Fatal("the layout shortcut destroyed the panel tab instead of folding it")
@@ -279,6 +286,17 @@ func TestConversationPanelLifecycle(t *testing.T) {
 		tt.Frame()
 		settle(tt)
 		clickPanelToggle(t, tt)
+		settle(tt)
+		if a.PanelOpen || !a.HasPanelTab(file) {
+			t.Fatalf("folding discarded the open file: %v", a.Panel.Tabs)
+		}
+		clickPanelToggle(t, tt)
+		settle(tt)
+		if !a.PanelOpen || a.Panel.Active != file {
+			t.Fatalf("reopening did not restore the active file: %v", a.Panel.Active)
+		}
+		clickPanelTabClose(t, tt, file.ID)
+		assertPanelFolded(t, a, tt)
 		dir := t.TempDir()
 		if err := SavePrefs(dir, a.Prefs()); err != nil {
 			t.Fatal(err)

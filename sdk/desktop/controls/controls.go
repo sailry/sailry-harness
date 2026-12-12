@@ -10,6 +10,12 @@ import (
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
+type ChangeColumns = kit.ChangeColumns
+
+func MeasureChangeColumns(c *ui.Context, added, removed int) ChangeColumns {
+	return kit.MeasureChangeColumns(c, added, removed)
+}
+
 type SelectProps = kit.SelectProps
 type SelectOption = kit.SelectOption
 type ResultProps = kit.ResultProps
@@ -145,8 +151,17 @@ const (
 	IconFont = kit.IconFont
 	// CaptionFont is the font size of quiet metadata such as timestamps and tags.
 	CaptionFont = kit.CaptionFont
+	// BadgeFont is the font size for compact badges and counts.
+	BadgeFont = kit.BadgeFont
 	// TitleGap is the vertical space between a row's title and description or tags.
 	TitleGap = kit.TitleGap
+	// CountFont is the label size of numeric badges.
+	CountFont  = kit.CountFont
+	PanelInset = kit.PanelInset
+	// FormLabelGap separates a stacked label from its control.
+	FormLabelGap = kit.FormLabelGap
+	// FormFieldGap separates consecutive form fields.
+	FormFieldGap = kit.FormFieldGap
 )
 
 // DashedBorder returns a clearly legible semantic border color for dashed

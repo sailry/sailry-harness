@@ -172,6 +172,7 @@ type NativePage struct {
 // WindowContext is passed only to pages registered in this live window.
 type WindowContext struct {
 	Context context.Context
+	App     *App
 	Visible func() bool
 	// SidebarVisible reports whether this window displays the shared conversation
 	// navigation; a contributor may keep its row projections current independently.
@@ -197,6 +198,8 @@ type WindowBinding struct {
 	Slots       func() WorkspaceSlots
 	Sync        func()
 	Close       func()
+	// WelcomeTargets supplies draft destinations on the requested Node.
+	WelcomeTargets func(*ui.Context, string) []WelcomeTarget
 	// SidebarSections adds groups to the conversation sidebar after Pinned,
 	// and NewSessionEntries adds items to New session's menu. Both are read
 	// every frame on the UI thread, whichever page is shown; the shell shows
@@ -217,15 +220,20 @@ type WindowBinding struct {
 	// dots from stale notices); when nil, the rail falls back to unread
 	// notices targeting this page.
 	RailUnread func(*ui.Context) int
+	// WorkspaceTarget optionally exposes the currently displayed native-page
+	// item as a WorkspacePane target so dropping another session, bot, or
+	// terminal onto this standalone page promotes it into a split workspace.
+	WorkspaceTarget func() (panes.Target, bool)
 }
 
 // SidebarSection, SidebarSectionRow and NewSessionEntry are a native page's
 // additions to the conversation sidebar.
 type (
-	SidebarSection    = sidebar.Section
-	SidebarSectionRow = sidebar.SectionRow
-	SidebarMenuEntry  = sidebar.SessionMenuEntry
-	NewSessionEntry   = sidebar.NewSessionEntry
+	SidebarSection           = sidebar.Section
+	SidebarSectionRow        = sidebar.SectionRow
+	SidebarSectionRowActions = sidebar.SectionRowActions
+	SidebarMenuEntry         = sidebar.SessionMenuEntry
+	NewSessionEntry          = sidebar.NewSessionEntry
 )
 
 // sidebarSections collects the live pages' sidebar groups, each row opening
@@ -238,19 +246,46 @@ func (a *App) sidebarSections(c *ui.Context) []SidebarSection {
 			continue
 		}
 		target := page.Page
-		for _, sec := range binding.SidebarSections(c) {
-			rows := make([]SidebarSectionRow, len(sec.Rows))
-			for i, row := range sec.Rows {
-				open := row.Open
-				row.Open = func() {
-					if open != nil {
-						open()
-					}
+		var wrapRow func(SidebarSectionRow) SidebarSectionRow
+		wrapRow = func(row SidebarSectionRow) SidebarSectionRow {
+			open := row.Open
+			drag := row.Drag
+			row.Open = func() {
+				if drag != nil && a.panes.Group(drag.Target) >= 0 && a.HasWorkspacePane(drag.Target.Kind) {
+					a.OpenWorkspacePane(drag.Target.Kind, drag.Target.ID)
+					return
+				}
+				if open != nil {
+					open()
+				}
+				a.Navigate(target)
+				a.sidebarPage = target
+			}
+			if add := row.Add; add != nil {
+				row.Add = func() {
+					add()
 					a.Navigate(target)
 					a.sidebarPage = target
 				}
-				row.Selected = row.Selected && a.Page == target
-				rows[i] = row
+			}
+			selected := row.Selected && a.Page == target
+			if drag != nil && a.Page == ConversationPage && a.panes.Active == drag.Target {
+				selected = true
+			}
+			row.Selected = selected
+			if len(row.Children) > 0 {
+				children := make([]SidebarSectionRow, len(row.Children))
+				for j, child := range row.Children {
+					children[j] = wrapRow(child)
+				}
+				row.Children = children
+			}
+			return row
+		}
+		for _, sec := range binding.SidebarSections(c) {
+			rows := make([]SidebarSectionRow, len(sec.Rows))
+			for i, row := range sec.Rows {
+				rows[i] = wrapRow(row)
 			}
 			sec.Rows = rows
 			if add := sec.Add; add != nil && !sec.AddInPlace {
@@ -351,8 +386,14 @@ type WorkspaceSlots struct {
 	Navigation          func(*ui.Context)
 	Details             func(*ui.Context)
 	DetailsHeader       func(*ui.Context)
-	Title               func(*ui.Context)
-	Header              func(*ui.Context)
+	// Tabs follow the page title in the window strip.
+	// Conversations keep their title and actions with the messages.
+	ConversationHeader bool
+	Tabs               func(*ui.Context)
+	Title              func(*ui.Context)
+	Header             func(*ui.Context)
+	// HideHeader lets a full-page draft use the entire content card.
+	HideHeader bool
 	// WideDetails lets the details or a scoped right panel (PanelScope) share
 	// the main area instead of keeping to a side column: it opens at half of
 	// the workspace area and may be dragged past the usual maximum, as a
@@ -546,6 +587,7 @@ func (a *App) BindWindow(ctx context.Context) {
 		targetPage := page.Page
 		a.nativeWindowBindings[targetPage] = page.BindWindow(WindowContext{
 			Context: ctx,
+			App:     a,
 			Visible: func() bool {
 				return ctx.Err() == nil && a.windowBound && a.Page == targetPage && (supportsDemo || !a.DemoOn())
 			},
@@ -561,6 +603,7 @@ func (a *App) BindWindow(ctx context.Context) {
 		}
 		a.metricBindings = append(a.metricBindings, contribution.Bind(WindowContext{
 			Context: ctx,
+			App:     a,
 			Visible: func() bool {
 				return ctx.Err() == nil && a.windowBound && !a.DemoOn()
 			},
@@ -571,6 +614,10 @@ func (a *App) BindWindow(ctx context.Context) {
 
 // CloseWindowBindings releases the per-window callbacks registered by BindWindow.
 func (a *App) CloseWindowBindings() {
+	for _, entry := range a.overviews {
+		entry.close()
+	}
+	a.overviews = nil
 	a.windowBound = false
 	a.closeAppActions()
 	a.closeWorkspaceOverlay()

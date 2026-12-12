@@ -137,7 +137,7 @@ func TestRunningCommandSweepPreservesEllipsis(t *testing.T) {
 		locale, label, detail string
 	}{
 		{"en", "Command", `go test ./internal/desktop/kit ./internal/desktop/live`},
-		{"zh-CN", "命令", `printf '%s\n' '测试运行中的命令行扫光和省略号，保留可见文字的完整字形'`},
+		{"zh-CN", "命令", `printf '%s\n' '测试命令行扫光和省略号，保留可见文字的完整字形'`},
 	} {
 		t.Run(tc.locale, func(t *testing.T) {
 			call := Call{ID: "command", Name: "run_command", Label: tc.label, Icon: "square-terminal",
@@ -146,7 +146,7 @@ func TestRunningCommandSweepPreservesEllipsis(t *testing.T) {
 			var naturalWidth float32
 			tester := ui.NewTester(func(c *ui.Context) {
 				theme.Apply(c, "", theme.Dark)
-				naturalWidth, _ = c.MeasureText(0, ui.Span{Text: tc.detail, Font: "monospace", Size: textSize(c) - 1})
+				naturalWidth, _ = c.MeasureText(0, ui.Span{Text: tc.detail, Font: "monospace", Size: textSize(c)})
 				ui.Column(c).Fill().Padding(8).Background(theme.Of(c).Background).Children(func() { state.row(c, call) })
 			}, 760, 40)
 			tester.SetLocale(tc.locale)
@@ -167,7 +167,9 @@ func TestRunningCommandSweepPreservesEllipsis(t *testing.T) {
 				lastInk := left
 				for y := top; y < bottom; y++ {
 					for x := left; x < right; x++ {
-						if still.RGBAAt(x, y) != background {
+						// At the edge of a glyph the coverage can be too small
+						// to change a pixel under any layer of the highlight.
+						if int(still.RGBAAt(x, y).R)-int(background.R) > 8 {
 							lastInk = max(lastInk, x)
 						}
 					}
@@ -206,7 +208,7 @@ func TestRunningCommandSweepPreservesEllipsis(t *testing.T) {
 								}
 							} else {
 								litPrefix = litPrefix || x < (left+lastInk)/2
-								litEnd = litEnd || x == lastInk
+								litEnd = litEnd || x >= lastInk
 							}
 						}
 					}

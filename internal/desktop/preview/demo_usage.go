@@ -451,6 +451,7 @@ func usageBuckets(start, end, width, offset int64) []protocol.UsagePoint {
 
 func (r *usageRecord) add(target *protocol.UsageMetrics) {
 	target.Responses++
+	target.CacheReadResponses++
 	if target.Tokens == nil {
 		target.Tokens = &protocol.ConversationUsage{}
 	}
@@ -615,6 +616,7 @@ func (u *Usage) Report(node protocol.NodeID, query protocol.UsageQuery) (protoco
 		request.Worktree = s.worktree
 		request.Provider, request.ProviderName, request.Model = u.provider, u.name, m.id
 		request.Tokens = r.tokens
+		request.CachedInputReported = true
 		cost, elapsed := r.cost.Input+r.cost.Output+r.cost.CacheRead+r.cost.CacheWrite, r.elapsed
 		request.UsdMicros, request.ElapsedUs = &cost, &elapsed
 		if r.first <= r.elapsed {

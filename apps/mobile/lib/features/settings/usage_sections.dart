@@ -28,6 +28,9 @@ const _series = [
   'settingsUsageOutput',
 ];
 
+String _seriesLabel(int index, bool hasCache) =>
+    index == 1 && !hasCache ? 'conversationStatsInput' : _series[index];
+
 Color _dim(BuildContext context) =>
     Theme.of(context).colorScheme.onSurfaceVariant.withValues(alpha: .65);
 
@@ -120,8 +123,8 @@ class UsageSummary extends StatelessWidget {
       for (var index = 0; index < 3; index++)
         part(
           series[index],
-          context.tr(_series[index]),
-          tokens?.parts[index],
+          context.tr(_seriesLabel(index, tokens?.cache != null)),
+          index == 0 ? tokens?.cache : tokens?.parts[index],
           shares[index],
         ),
       part(
@@ -196,16 +199,18 @@ class UsageSummary extends StatelessWidget {
                   value: overview.hit == null
                       ? unknown
                       : '${overview.hit!.round()}%',
-                  footer: Padding(
-                    padding: const EdgeInsets.only(top: 8),
-                    child: LinearProgressIndicator(
-                      value: (overview.hit ?? 0) / 100,
-                      minHeight: 4,
-                      borderRadius: BorderRadius.circular(2),
-                      color: series[0],
-                      backgroundColor: colors.surfaceContainerHigh,
-                    ),
-                  ),
+                  footer: overview.hit == null
+                      ? null
+                      : Padding(
+                          padding: const EdgeInsets.only(top: 8),
+                          child: LinearProgressIndicator(
+                            value: overview.hit! / 100,
+                            minHeight: 4,
+                            borderRadius: BorderRadius.circular(2),
+                            color: series[0],
+                            backgroundColor: colors.surfaceContainerHigh,
+                          ),
+                        ),
                 ),
                 right: _Metric(
                   label: context.tr('requests'),
@@ -430,6 +435,9 @@ class UsageTrend extends StatelessWidget {
       unit == UsageUnit.halfHour ? report['recent'] : report['days'],
     );
     final buckets = usageBuckets(points, unit, offset);
+    final hasCache = !buckets.any(
+      (bucket) => bucket.tokens != null && bucket.tokens!.cache == null,
+    );
     final year = range == UsageRange.year
         ? usageHeatmap(objects(report['days']), offset)
         : null;
@@ -456,7 +464,7 @@ class UsageTrend extends StatelessWidget {
                     ),
                     const SizedBox(width: 5),
                     Text(
-                      context.tr(_series[index]),
+                      context.tr(_seriesLabel(index, hasCache)),
                       style: _muted(context, TypeScale.caption),
                     ),
                   ],
@@ -570,7 +578,7 @@ class _TrendChart extends StatelessWidget {
                           ),
                           TextSpan(
                             text:
-                                '${context.tr(_series[index])} ${tokens == null ? unknown : compact(tokens.parts[index])}',
+                                '${context.tr(_seriesLabel(index, tokens?.cache != null))} ${compact(index == 0 ? tokens?.cache : tokens?.parts[index]) ?? unknown}',
                             style: TextStyle(
                               fontWeight: FontWeight.w400,
                               color: scheme.onSurface,

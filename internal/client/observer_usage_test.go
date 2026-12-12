@@ -11,10 +11,10 @@ import (
 func TestUsageSummaryMergesIncompleteTokenResponses(t *testing.T) {
 	var sources []usageSource
 	for index, metrics := range []protocol.UsageMetrics{
-		{Responses: 2, IncompleteTokenResponses: 1, Tokens: &protocol.ConversationUsage{Input: 4, Output: 3}},
+		{Responses: 2, IncompleteTokenResponses: 1, CacheReadResponses: 1, Tokens: &protocol.ConversationUsage{Input: 4, Output: 3}},
 		{Responses: 3, IncompleteTokenResponses: 3},
 		{Responses: 1, Tokens: &protocol.ConversationUsage{}},
-		{Responses: 2, IncompleteTokenResponses: 1, Tokens: &protocol.ConversationUsage{Input: 7, Output: 1}},
+		{Responses: 2, IncompleteTokenResponses: 1, CacheReadResponses: 1, Tokens: &protocol.ConversationUsage{Input: 7, Output: 1}},
 	} {
 		node := protocol.NodeID{byte(index + 1)}
 		report := &protocol.UsageReport{
@@ -29,7 +29,7 @@ func TestUsageSummaryMergesIncompleteTokenResponses(t *testing.T) {
 	if err != nil || summary == nil || len(summary.Days) != 1 || len(summary.Recent) != 1 {
 		t.Fatalf("unexpected merged usage summary: %+v, %v", summary, err)
 	}
-	want := protocol.UsageMetrics{Responses: 8, IncompleteTokenResponses: 5, Tokens: &protocol.ConversationUsage{Input: 11, Output: 4}}
+	want := protocol.UsageMetrics{Responses: 8, IncompleteTokenResponses: 5, CacheReadResponses: 2, Tokens: &protocol.ConversationUsage{Input: 11, Output: 4}}
 	for name, got := range map[string]protocol.UsageMetrics{"totals": summary.Totals, "day": summary.Days[0].Metrics, "recent": summary.Recent[0].Metrics} {
 		if !reflect.DeepEqual(got, want) {
 			t.Errorf("%s metrics = %+v, want %+v", name, got, want)

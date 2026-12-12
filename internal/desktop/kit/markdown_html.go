@@ -2,7 +2,6 @@ package kit
 
 import (
 	"strings"
-	"sync"
 
 	htmltomarkdown "github.com/JohannesKaufmann/html-to-markdown/v2"
 	"github.com/egoist/mygo/ui"
@@ -26,10 +25,19 @@ type htmlChunk struct {
 	imageSizes map[string][2]float32
 }
 
-var (
-	htmlChunksMu sync.Mutex
-	htmlChunks   = map[string][]htmlChunk{} // by the block's HTML
-)
+// Each mounted block owns only its current conversion. A process-wide cache
+// would keep closed documents (including inline image data) alive.
+type htmlBlockCache struct {
+	source string
+	chunks []htmlChunk
+}
+
+func (cache *htmlBlockCache) convert(source string) []htmlChunk {
+	if cache.source != source {
+		cache.source, cache.chunks = source, splitHTML(source)
+	}
+	return cache.chunks
+}
 
 // htmlBlock builds an HTML block of the document o shows.
 func htmlBlock(o *markdown.Options) func(c *ui.Context, source string) {
@@ -39,8 +47,10 @@ func htmlBlock(o *markdown.Options) func(c *ui.Context, source string) {
 	return func(c *ui.Context, source string) {
 		copyNestedOptions(c, inner, o)
 		copyNestedOptions(c, centred, o)
-		ui.Column(c).FillWidth().Children(func() {
-			for i, chunk := range chunksOf(source) {
+		block := ui.Column(c).FillWidth()
+		cache := ui.Local(block, "html-block", func() htmlBlockCache { return htmlBlockCache{} })
+		block.Children(func() {
+			for i, chunk := range cache.convert(source) {
 				opts := inner
 				if chunk.centred {
 					opts = centred
@@ -82,22 +92,8 @@ func copyNestedOptions(c *ui.Context, inner, o *markdown.Options) {
 	inner.OnLink = func(dest string) { openDocumentLink(c, o, dest) }
 }
 
-// chunksOf splits an HTML block into runs of its top-level nodes, centred
+// splitHTML splits an HTML block into runs of its top-level nodes, centred
 // or not, each converted to Markdown once.
-func chunksOf(source string) []htmlChunk {
-	htmlChunksMu.Lock()
-	defer htmlChunksMu.Unlock()
-	if chunks, ok := htmlChunks[source]; ok {
-		return chunks
-	}
-	if len(htmlChunks) > 256 {
-		clear(htmlChunks)
-	}
-	chunks := splitHTML(source)
-	htmlChunks[source] = chunks
-	return chunks
-}
-
 func splitHTML(source string) []htmlChunk {
 	body := &html.Node{Type: html.ElementNode, Data: "body", DataAtom: atom.Body}
 	nodes, err := html.ParseFragment(strings.NewReader(source), body)

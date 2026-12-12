@@ -26,7 +26,8 @@ type writeJob struct {
 func (job *writeJob) run(connection *sql.Conn) (err error) {
 	defer func() {
 		if recover() != nil {
-			err = &protocol.Fault{Code: protocol.ErrorCodeInternal, Message: "storage write failed unexpectedly"}
+			fault := &protocol.Fault{Code: protocol.ErrorCodeInternal, Message: "storage write failed unexpectedly"}
+			err = &commandFailure{stage: "transaction", cause: "storage_panic", error: logging.WrapStack(fault)}
 		}
 	}()
 	return job.callback(connection)

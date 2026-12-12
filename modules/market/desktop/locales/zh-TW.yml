@@ -11,6 +11,7 @@ market_kind: 市集類型
 market_search_plugins: "搜尋外掛"
 market_search_skills: "搜尋技能"
 market_search_themes: "搜尋主題"
+market_categories: "所有分類"
 market_all: "全部"
 market_installed_only: "只看已安裝"
 market_no_themes: "沒有符合的主題"

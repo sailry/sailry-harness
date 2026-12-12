@@ -4,6 +4,7 @@ import (
 	"fmt"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/sailry/sailry-harness/internal/desktop/panel"
 	"github.com/sailry/sailry-harness/internal/desktop/panes"
 )
 
@@ -18,16 +19,26 @@ type WorkspacePane struct {
 	Exists func(*App, string) bool
 	Title  func(*App, *ui.Context, string) string
 	Render func(*App, *ui.Context, string)
-	Close  func(*App, string)
-	Split  func(*App, string) (string, bool)
+	// HeaderTitle can supply an identity distinct from the workspace tab title.
+	HeaderTitle   func(*App, *ui.Context, string)
+	HeaderActions func(*App, *ui.Context, string, float32)
+	Project       func(*App, string) *panel.Project
+	Close         func(*App, string)
+	Split         func(*App, string) (string, bool)
 }
 
 func (a *Assembly) RegisterWorkspacePane(pane WorkspacePane) {
-	if pane.Kind == "" || pane.Kind == panes.Session || pane.Icon == nil || pane.Exists == nil || pane.Title == nil || pane.Render == nil || pane.Close == nil {
-		panic(fmt.Sprintf("shell: workspace pane %q requires a module kind, icon, existence check, title, renderer and close action", pane.Kind))
-	}
 	if a.HasWorkspacePane(pane.Kind) {
 		panic(fmt.Sprintf("shell: duplicate workspace pane %q", pane.Kind))
+	}
+	a.SetWorkspacePane(pane)
+}
+
+// SetWorkspacePane replaces the pane together with its native page when a
+// product reconfigures an existing module during assembly.
+func (a *Assembly) SetWorkspacePane(pane WorkspacePane) {
+	if pane.Kind == "" || pane.Kind == panes.Session || pane.Icon == nil || pane.Exists == nil || pane.Title == nil || pane.Render == nil || pane.Close == nil {
+		panic(fmt.Sprintf("shell: workspace pane %q requires a module kind, icon, existence check, title, renderer and close action", pane.Kind))
 	}
 	if a.workspacePanes == nil {
 		a.workspacePanes = make(map[panes.Kind]*WorkspacePane)

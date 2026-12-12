@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 	"unicode/utf8"
 
 	"github.com/egoist/mygo/ui"
@@ -150,7 +151,7 @@ func TestEditorContracts(t *testing.T) {
 				t.Fatalf("supported document rejected: %q", source)
 			}
 		}
-		for _, source := range []string{"| a | b |\n| - | - |\n| c | d |", "```go\npackage main\n```", "<div>content</div>", "word[^note]\n\n[^note]: definition", "3. third", "first\nsecond", "![image](a.png)", "[link](https://example.com \"title\")"} {
+		for _, source := range []string{"| a | b |\n| - | - |\n| c | d |", "```go\npackage main\n```", "<div>content</div>", "# Title\n\n~~~\nhello\n~~~\n\n~~~\nsecond\n~~~", "    hello\n\n~~~\nsecond\n~~~", "word[^note]\n\n[^note]: definition", "3. third", "first\nsecond", "![image](a.png)", "[link](https://example.com \"title\")"} {
 			if richMarkdownSafe(source) {
 				t.Fatalf("lossy codec admitted: %q", source)
 			}
@@ -373,4 +374,168 @@ func editorFixture(path, source string) *Project {
 	pr.SetFile(path, source)
 	pr.SetFileWritable(path, true)
 	return pr
+}
+
+func TestStackedEditorTitle(t *testing.T) {
+	const path = "cmd/main.go"
+	pr := editorFixture(path, "package main")
+	tt := ui.NewTester(func(c *ui.Context) {
+		theme.Apply(c, "", theme.Dark)
+		ui.Column(c).Fill().Children(func() {
+			pr.fileView(c, path, true, nil, func() {}, func(_ *Project, c *ui.Context, _ bool, _ func(string)) {
+				ui.Box(c).Height(150)
+			})
+		})
+	}, 420, 700)
+	tt.SetLocale("en")
+	for _, width := range []int{420, 900, 380} {
+		tt.SetSize(width, 700)
+		for range 4 {
+			tt.Frame()
+		}
+		save, ok := tt.AccessByRole(ui.RoleButton, i18n.In("en", "files_save"))
+		if !ok {
+			t.Fatal("missing editor toolbar")
+		}
+		if width >= stackBelow {
+			if !tt.HasText(path) || save.Bounds.Y > barHeight {
+				t.Errorf("wide editor lost its footer path or toolbar: %v", save.Bounds)
+			}
+			continue
+		}
+		title, ok := tt.Find("main.go")
+		if !ok || title.Y < 150+27 || title.X+title.W > save.Bounds.X || title.Y > save.Bounds.Y+save.Bounds.H || title.Y+title.H < save.Bounds.Y {
+			t.Errorf("stacked editor at %v: title %v and save control %v", width, title, save.Bounds)
+		}
+	}
+}
+
+func TestStackedFileDrawerMotion(t *testing.T) {
+	empty := true
+	side := float32(sideWidth)
+	tt := ui.NewTester(func(c *ui.Context) {
+		theme.Apply(c, "", theme.Dark)
+		ui.Column(c).Fill().Children(func() {
+			pair(c, "files", &side, filesLeast, empty, func(_, _ bool) {
+				ui.Text(c, "Document")
+			}, func(bool) {
+				ui.Box(c).Grow(1).Role(ui.RoleList).Label("Tree")
+			})
+		})
+	}, 400, 700)
+	height := func(delta time.Duration) float32 {
+		tt.Advance(delta)
+		tt.Frame()
+		tree, ok := tt.AccessByRole(ui.RoleList, "Tree")
+		if !ok {
+			t.Fatal("tree disappeared")
+		}
+		return tree.Bounds.H
+	}
+	full := height(time.Second)
+	empty = false
+	height(0)
+	opening := height(60 * time.Millisecond)
+	open := height(time.Second)
+	empty = true
+	height(0)
+	closing := height(60 * time.Millisecond)
+	if end := height(time.Second); !(open < opening && opening < full && open < closing && closing < full && end == full) {
+		t.Fatalf("tree heights: %v > %v > %v < %v < %v", full, opening, open, closing, end)
+	}
+	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+	empty = false
+	if got := height(0); got != open {
+		t.Fatalf("reduced motion height %v, want %v", got, open)
+	}
+}
+
+func TestSharedFileCardClose(t *testing.T) {
+	const name = "notes.md"
+	pr := editorFixture(name, "Original")
+	s := NewSample(pr.Data)
+	s.Sync(pr)
+	tab := Tab{Kind: Files, ID: name}
+	s.Show(tab)
+	s.SharedItem = func(*Project, Tab) bool { return true }
+	s.close(tab, true)
+	s.Sync(pr)
+	if s.Active != (Tab{Kind: Files}) || len(s.Tabs) != 1 || pr.Files.File() != name {
+		t.Fatalf("closed shared file: active=%v tabs=%v project=%q", s.Active, s.Tabs, pr.Files.File())
+	}
+	s.Show(tab)
+	s.Sync(pr)
+	if s.Active != tab || len(s.Tabs) != 1 {
+		t.Fatalf("reopened shared file: active=%v tabs=%v", s.Active, s.Tabs)
+	}
+}
+
+func TestMarkdownEditorResizesWithoutEditing(t *testing.T) {
+	const path, draft = "notes.md", "# Notes\n\n1. **First**\n   - Nested list with `code`"
+	pr := editorFixture(path, draft)
+	tt := ui.NewTester(func(c *ui.Context) {
+		theme.Apply(c, "", theme.Dark)
+		ui.Column(c).Fill().Children(func() { pr.liveFileEditor(c, path, true) })
+	}, 1280, 580)
+	tt.SetLocale("en")
+	for _, width := range []int{1280, 430, 330, 1280} {
+		tt.SetSize(width, 580)
+		for range 4 {
+			tt.Frame()
+		}
+		field, ok := tt.AccessByRole(ui.RoleTextField, "Rich text")
+		if b := field.Bounds; !ok || b.W != min(880, float32(width)-32) || b.X*2+b.W != float32(width) {
+			t.Fatalf("editor bounds at %d: %v", width, b)
+		}
+		if source, ok := tt.Find(i18n.In("en", "content_source")); !ok || source.X+source.W > float32(width) {
+			t.Fatalf("source switch clipped at %d: %v", width, source)
+		}
+		if got, dirty := pr.FileDraft(path); dirty || got != draft {
+			t.Fatalf("resizing changed draft: %q (dirty %v)", got, dirty)
+		}
+	}
+}
+
+func TestStackedMarkdownClose(t *testing.T) {
+	const name = "notes/a-long-markdown-document-name.md"
+	pr := editorFixture(name, "Original")
+	s := NewSample(pr.Data)
+	s.Sync(pr)
+	tab := Tab{Kind: Files, ID: name}
+	s.Show(tab)
+	tt := ui.NewTester(func(c *ui.Context) {
+		theme.Apply(c, "", theme.Dark)
+		ui.Column(c).Fill().Children(func() {
+			RenderFilePanelResource(c, s, s.Active, func(_ *Project, c *ui.Context, _ bool, _ func(string)) { ui.Box(c).Height(120) })
+		})
+	}, 432, 700)
+	for _, lang := range []string{"en", "zh-CN"} {
+		tt.SetLocale(lang)
+		for _, width := range []int{430, 330, 520} {
+			tt.SetSize(width, 700)
+			for range 4 {
+				tt.Frame()
+			}
+			closeButton, ok := tt.AccessByRole(ui.RoleButton, i18n.In(lang, "close"))
+			if !ok || closeButton.Bounds.X+closeButton.Bounds.W > float32(width) {
+				t.Fatalf("missing close button at %d", width)
+			}
+			source, ok := tt.Find(i18n.In(lang, "content_source"))
+			if !ok || source.X+source.W > closeButton.Bounds.X {
+				t.Fatalf("%s %d: source %v overlaps close %v", lang, width, source, closeButton.Bounds)
+			}
+		}
+	}
+	pr.FileChanged(name, "Unsaved")
+	if err := tt.Click(i18n.In("zh-CN", "close")); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if pr.closing == nil || s.Active != tab {
+		t.Fatal("closing the card bypassed draft confirmation")
+	}
+	s.cancelEditorClose()
+	if draft, dirty := pr.FileDraft(name); !dirty || draft != "Unsaved" {
+		t.Fatalf("cancel lost draft: %q", draft)
+	}
 }

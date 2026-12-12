@@ -44,7 +44,7 @@ func TestOverviewCardCustomBodyCloseDoesNotPanic(t *testing.T) {
 	tt := uitest.Fast(func(c *ui.Context) {
 		theme.Apply(c, "", theme.Dark)
 		kit.SetPreferences(c, kit.Preferences{})
-		OverviewCard(c, &state, o, 400)
+		OverviewPanel(c, &state, o)
 	}, 480, 480, "en")
 	tt.Frame()
 	if err := tt.Click("Dismiss card"); err != nil {

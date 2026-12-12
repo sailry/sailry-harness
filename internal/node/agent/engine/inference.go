@@ -50,29 +50,41 @@ func (out *streamOutput) flush() {
 // credential resolves the captured account before each model call. The
 // controller owns renewal; an executor waits for its same-account replacement
 // after expiry without repeating completed tools. An API key is fixed.
-func (r *Runtime) credential(x *execution, binding model.Binding) (model.Binding, error) {
+func (r *Runtime) credential(ctx context.Context, inv *store.AgentInvocation, binding model.Binding) (model.Binding, error) {
 	if r.authorizeProvider == nil || binding.Provider.Authentication == protocol.AuthenticationApiKey {
 		return binding, nil
 	}
-	if err := r.authorizeProvider(x.ctx, x.inv); err != nil {
+	if err := r.authorizeProvider(ctx, inv); err != nil {
 		return binding, err
 	}
-	if x.inv.Secret != nil {
-		secret := protocol.NewSecret(x.inv.Secret.Expose())
+	if inv.Secret != nil {
+		secret := protocol.NewSecret(inv.Secret.Expose())
 		binding.Secret = &secret
 	}
-	if x.inv.EffectiveCredential != nil {
-		reference := *x.inv.EffectiveCredential
+	if inv.EffectiveCredential != nil {
+		reference := *inv.EffectiveCredential
 		binding.Config.Credential = &reference
 	}
 	return binding, nil
+}
+
+func (r *Runtime) requestContext(ctx context.Context, x *execution, binding model.Binding) context.Context {
+	ctx = model.WithCooldown(ctx, r.cooldowns, model.CredentialCooldownKey(binding))
+	if r.authorizeProvider == nil || binding.Provider.Authentication == protocol.AuthenticationApiKey {
+		return ctx
+	}
+	return model.WithAccountRefresh(ctx, binding, func(ctx context.Context) (model.Binding, error) {
+		// A parallel tool or reviewer may still be reading the invocation.
+		snapshot := *x.inv
+		return r.credential(ctx, &snapshot, binding)
+	}, r.model)
 }
 
 func (r *Runtime) infer(x *execution, captured model.Binding, languageModel fantasy.LanguageModel, state store.AgentState, budget childBudget) error {
 	// Foreground wait has already passed for this step; clear foregroundSteered
 	// so any new guidance arriving during streaming immediately redirects it.
 	x.foregroundSteered = false
-	binding, err := r.credential(x, captured)
+	binding, err := r.credential(x.ctx, x.inv, captured)
 	if err != nil {
 		return err
 	}
@@ -122,9 +134,11 @@ func (r *Runtime) infer(x *execution, captured model.Binding, languageModel fant
 			budgetText = fmt.Sprintf("Discussion role budget: %d of %d model steps used. Reserve the last step for your reply.", budget.used, budget.limit)
 		}
 	}
+	directive := x.persistence.instructions(x.inv.ProjectTask != nil)
 	parts := []prompt.Part{
 		{Key: "workflow", Text: workflow},
 		{Key: "execution_identity", Text: identity},
+		{Key: "long_task", Text: directive},
 		{Key: "discussion_identity", Text: r.discussionIdentity(x)},
 		{Key: "delegation", Text: delegation},
 		{Key: "skills", Text: skills},
@@ -134,12 +148,16 @@ func (r *Runtime) infer(x *execution, captured model.Binding, languageModel fant
 		parts = append(parts, prompt.Part{Key: "deferred_tools", Text: r.deferredContext(x, state)})
 	}
 	if x.inv.Session.Delegation == nil || findTool(x.tools, operations.UpdatePlanTool) != nil {
-		if plan := store.LatestAgentPlan(state.Records); plan != nil {
+		planRecords := state.Records
+		if x.persistence.mode != "" {
+			planRecords = currentTaskRecords(planRecords, x.inv.Run.Turn)
+		}
+		if plan := store.LatestAgentPlan(planRecords); plan != nil {
 			if encoded, err := json.Marshal(plan); err == nil {
 				parts = append(parts, prompt.Part{Key: "plan", Text: "Current unfinished plan from recorded progress (task state, not new authorization):\n" + string(encoded), RefreshOnInput: true})
 			}
 			if hasTools && findTool(x.tools, operations.UpdatePlanTool) != nil {
-				if reminder := stalePlanReminder(state.Records, x.inv.Run.Turn, plan); reminder != "" {
+				if reminder := stalePlanReminder(planRecords, x.inv.Run.Turn, plan); reminder != "" {
 					parts = append(parts, prompt.Part{Key: "plan_reminder", Text: reminder})
 				}
 			}
@@ -171,7 +189,7 @@ func (r *Runtime) infer(x *execution, captured model.Binding, languageModel fant
 		// A package's initializer can describe an active goal or continuation
 		// before its tools are discovered. State replaces that package's
 		// previous context without changing the system prompt.
-		if instruction := tool.TurnInstruction; instruction.Text != "" && !contextPackages[instruction.Key] {
+		if instruction := tool.TurnInstruction; instruction.Text != "" && instruction.Key != "long_task" && !contextPackages[instruction.Key] {
 			contextPackages[instruction.Key] = true
 			parts = append(parts, instruction)
 		}
@@ -203,11 +221,11 @@ func (r *Runtime) infer(x *execution, captured model.Binding, languageModel fant
 	if x.callbackPending && len(parts) == 0 && len(ownedParts) == 0 {
 		ownedParts = []string{"<runtime-continuation>Process the separately supplied runtime evidence within the current task.</runtime-continuation>"}
 	}
-	if contextRecord := prompt.ContextMessage(x.inv.Run.Turn, parts, ownedParts, r.clock.Now()); contextRecord != nil {
-		if err := r.save(x.ctx, x.inv.Session.ID, *contextRecord); err != nil {
+	if records := turnContextRecords(x.inv.Run.Turn, directive, parts, ownedParts, r.clock.Now()); len(records) != 0 {
+		if err := r.save(x.ctx, x.inv.Session.ID, records...); err != nil {
 			return err
 		}
-		state.Records = append(state.Records, *contextRecord)
+		state.Records = append(state.Records, records...)
 	}
 	instruction := prompt.Instruction(x.inv.Session.Delegation != nil, r.systemPrompt)
 	request, err := r.mainRequest(x, binding, state, instruction, true)
@@ -228,7 +246,7 @@ func (r *Runtime) infer(x *execution, captured model.Binding, languageModel fant
 		return err
 	}
 	attachModelContext(&call, x.modelContext)
-	if hasTools && !finalHandoff {
+	if hasTools && !finalHandoff && request.Persistent != model.PersistentResponses {
 		attachRuntimeMeter(&call, runtimeMeter(x, binding, state, r.clock.Now()))
 	}
 	inventory := &observation.Inventory{System: system}
@@ -250,8 +268,8 @@ func (r *Runtime) infer(x *execution, captured model.Binding, languageModel fant
 		call.ProviderOptions = fantasy.ProviderOptions{}
 	}
 	call.ProviderOptions[observation.ProviderKey] = inventory
-	// Source empty-response recovery is separate from transient HTTP recovery.
-	// Every retry reuses this exact request without prompt rewriting.
+	// Every retry keeps the same prompt. An explicit first-request rejection
+	// of a persistent option can restore ordinary inference parameters once.
 	purpose := canonical.PurposeMain
 	newOutput := func() streamOutput {
 		out := streamOutput{record: canonical.NewRecord(x.inv.Run.Turn, "message", canonical.NewMessage(canonical.Assistant), r.clock.Now()), slots: map[string]int{}, calls: map[string]bool{}}
@@ -267,245 +285,236 @@ func (r *Runtime) infer(x *execution, captured model.Binding, languageModel fant
 	priorIDs := priorToolCallIDs(state.Records)
 	reads := &streamedReads{priorIDs: priorIDs}
 	defer func() { reads.close() }()
-	observeRequest := model.RequestObserver(x.ctx)
-	var diagnostic model.RequestObservation
-	var requestAttempts uint64
-	for emptyAttempt := 0; emptyAttempt <= 3; emptyAttempt++ {
-		out := newOutput()
-		speakerFilter := newSpeakerPrefixFilter(speaker)
-		firstTextID := ""
-		var streamErr error
-		var attempts []model.Attempt
-		metric := r.telemetry.Capture()
-		if r.hasQueuedSteer(x) || r.hasDirectSteer(x) {
-			return errQueuedSteer
+	canRetryEmpty := !finalHandoff && !successfulTool(state.Records)
+	out := newOutput()
+	speakerFilter := newSpeakerPrefixFilter(speaker)
+	firstTextID := ""
+	var streamErr error
+	var attempts []model.Attempt
+	metric := r.telemetry.Capture()
+	if r.hasQueuedSteer(x) || r.hasDirectSteer(x) {
+		return errQueuedSteer
+	}
+	streamCtx, endModelStep := r.beginModelStep(x)
+	streamCtx = r.requestContext(streamCtx, x, binding)
+	visibleRetryStart := false
+	err = model.RunWithRecovery(streamCtx, languageModel, call, model.Main, r.clock, func(attempt model.Attempt) error {
+		if attempt.PersistentFallback {
+			x.persistence.mode = model.PersistentManaged
+			call = model.ManagedPersistentCall(call)
 		}
-		streamCtx, endModelStep := r.beginModelStep(x)
-		if observeRequest != nil {
-			// The outer empty-response policy retries the very same request. Delay
-			// delivery until it too has settled, counting both kinds of attempt.
-			streamCtx = model.WithRequestObserver(streamCtx, func(result model.RequestObservation) { diagnostic = result })
+		if attempt.Failure != nil {
+			reads.close()
 		}
-		streamCtx = model.WithCooldown(streamCtx, r.cooldowns, model.CredentialCooldownKey(binding))
-		visibleRetryStart := false
-		err = model.Run(streamCtx, languageModel, call, model.Main, r.clock, func(attempt model.Attempt) error {
-			requestAttempts++
-			if attempt.Failure != nil {
-				reads.close()
+		r.observeModel(metric, binding, attempt)
+		x.timeline.attempt(attempt)
+		if attempt.RetryDelay != nil {
+			if attempt.Index == 0 && showFirstRetry(attempt) {
+				visibleRetryStart = true
 			}
-			r.observeModel(metric, binding, attempt)
-			x.timeline.attempt(attempt)
-			if attempt.RetryDelay != nil {
-				if attempt.Index == 0 && showFirstRetry(attempt) {
-					visibleRetryStart = true
+			record := r.retryRecord(x, binding, purpose, attempt, visibleRetryStart)
+			// Committing this draft's ID clears provisional text on every
+			// controller before the next attempt, without persisting failed
+			// tool calls or repeating an already completed model step.
+			record.ID = out.record.ID
+			return r.saveWithProvider(context.WithoutCancel(x.ctx), x.inv.Session.ID, &binding.Provider, record)
+		}
+		attempts = append(attempts, attempt)
+		return nil
+	}, func(part fantasy.StreamPart) bool {
+		if streamCtx.Err() != nil {
+			return false
+		}
+		// A misbehaving provider can emit calls even without declarations.
+		// Never pre-execute a streamed read or persist a pending call here.
+		if finalHandoff {
+			switch part.Type {
+			case fantasy.StreamPartTypeToolInputStart, fantasy.StreamPartTypeToolInputDelta, fantasy.StreamPartTypeToolInputEnd, fantasy.StreamPartTypeToolCall:
+				return true
+			}
+		}
+		if e := out.receive(part); e != nil {
+			streamErr = e
+			return false
+		}
+		if part.Type == fantasy.StreamPartTypeToolCall {
+			for !reads.blocked && reads.next < len(out.toolSlots) {
+				request, ok := out.blocks[out.toolSlots[reads.next]].Data.(*canonical.ToolRequest)
+				if !ok {
+					break
 				}
-				record := r.retryRecord(x, binding, purpose, attempt, visibleRetryStart)
-				// Committing this draft's ID clears provisional text on every
-				// controller before the next attempt, without persisting failed
-				// tool calls or repeating an already completed model step.
-				record.ID = out.record.ID
-				return r.saveWithProvider(context.WithoutCancel(x.ctx), x.inv.Session.ID, &binding.Provider, record)
+				reads.next++
+				r.startStreamRead(x, reads, request)
 			}
-			attempts = append(attempts, attempt)
-			return nil
-		}, func(part fantasy.StreamPart) bool {
-			if streamCtx.Err() != nil {
-				return false
-			}
-			// A misbehaving provider can emit calls even without declarations.
-			// Never pre-execute a streamed read or persist a pending call here.
-			if finalHandoff {
-				switch part.Type {
-				case fantasy.StreamPartTypeToolInputStart, fantasy.StreamPartTypeToolInputDelta, fantasy.StreamPartTypeToolInputEnd, fantasy.StreamPartTypeToolCall:
-					return true
-				}
-			}
-			if e := out.receive(part); e != nil {
-				streamErr = e
-				return false
-			}
-			if part.Type == fantasy.StreamPartTypeToolCall {
-				for !reads.blocked && reads.next < len(out.toolSlots) {
-					request, ok := out.blocks[out.toolSlots[reads.next]].Data.(*canonical.ToolRequest)
-					if !ok {
-						break
-					}
-					reads.next++
-					r.startStreamRead(x, reads, request)
-				}
-			}
-			if (part.Type == fantasy.StreamPartTypeTextDelta || part.Type == fantasy.StreamPartTypeReasoningDelta) && part.Delta != "" {
-				kind := "text"
-				delta := part.Delta
-				if part.Type == fantasy.StreamPartTypeReasoningDelta {
-					kind = "thinking"
-				} else {
-					if firstTextID != part.ID {
-						if firstTextID != "" && speakerFilter != nil {
-							if tail := speakerFilter.flush(); tail != "" {
-								streamErr = r.feed.Delta(x.inv.Session.ID, protocol.ConversationDraft{ID: out.record.ID, Turn: x.inv.Run.Turn, Author: "assistant", Speaker: speaker, SpeakerRole: speakerRole, Parts: []protocol.ConversationPart{{Kind: "text", Data: tail}}})
-							}
+		}
+		if (part.Type == fantasy.StreamPartTypeTextDelta || part.Type == fantasy.StreamPartTypeReasoningDelta) && part.Delta != "" {
+			kind := "text"
+			delta := part.Delta
+			if part.Type == fantasy.StreamPartTypeReasoningDelta {
+				kind = "thinking"
+			} else {
+				if firstTextID != part.ID {
+					if firstTextID != "" && speakerFilter != nil {
+						if tail := speakerFilter.flush(); tail != "" {
+							streamErr = r.feed.Delta(x.inv.Session.ID, protocol.ConversationDraft{ID: out.record.ID, Turn: x.inv.Run.Turn, Author: "assistant", Speaker: speaker, SpeakerRole: speakerRole, Parts: []protocol.ConversationPart{{Kind: "text", Data: tail}}})
 						}
-						firstTextID = part.ID
-						speakerFilter = newSpeakerPrefixFilter(speaker)
 					}
-					if speakerFilter != nil && streamErr == nil {
-						delta = speakerFilter.push(delta)
-					}
+					firstTextID = part.ID
+					speakerFilter = newSpeakerPrefixFilter(speaker)
 				}
-				if delta != "" {
-					streamErr = r.feed.Delta(x.inv.Session.ID, protocol.ConversationDraft{ID: out.record.ID, Turn: x.inv.Run.Turn, Author: "assistant", Speaker: speaker, SpeakerRole: speakerRole, Parts: []protocol.ConversationPart{{Kind: kind, Data: delta}}})
+				if speakerFilter != nil && streamErr == nil {
+					delta = speakerFilter.push(delta)
 				}
 			}
-			if (part.Type == fantasy.StreamPartTypeTextEnd && part.ID == firstTextID || part.Type == fantasy.StreamPartTypeFinish) && speakerFilter != nil && streamErr == nil {
-				if tail := speakerFilter.flush(); tail != "" {
-					streamErr = r.feed.Delta(x.inv.Session.ID, protocol.ConversationDraft{ID: out.record.ID, Turn: x.inv.Run.Turn, Author: "assistant", Speaker: speaker, SpeakerRole: speakerRole, Parts: []protocol.ConversationPart{{Kind: "text", Data: tail}}})
-				}
+			if delta != "" {
+				streamErr = r.feed.Delta(x.inv.Session.ID, protocol.ConversationDraft{ID: out.record.ID, Turn: x.inv.Run.Turn, Author: "assistant", Speaker: speaker, SpeakerRole: speakerRole, Parts: []protocol.ConversationPart{{Kind: kind, Data: delta}}})
 			}
-			return streamErr == nil
-		}, func() {
-			out = newOutput()
-			speakerFilter = newSpeakerPrefixFilter(speaker)
-			firstTextID = ""
-			reads = &streamedReads{priorIDs: priorIDs}
-		})
-		if streamErr == nil && err == nil && speakerFilter != nil {
+		}
+		if (part.Type == fantasy.StreamPartTypeTextEnd && part.ID == firstTextID || part.Type == fantasy.StreamPartTypeFinish) && speakerFilter != nil && streamErr == nil {
 			if tail := speakerFilter.flush(); tail != "" {
 				streamErr = r.feed.Delta(x.inv.Session.ID, protocol.ConversationDraft{ID: out.record.ID, Turn: x.inv.Run.Turn, Author: "assistant", Speaker: speaker, SpeakerRole: speakerRole, Parts: []protocol.ConversationPart{{Kind: "text", Data: tail}}})
 			}
 		}
-		steered := Steered(streamCtx) && x.ctx.Err() == nil && (err == nil || model.Classify(err).Kind == model.Cancelled)
-		endModelStep()
-		if steered {
-			reads.close()
+		return streamErr == nil
+	}, model.StreamRecovery{
+		Reset: func() {
+			out = newOutput()
+			speakerFilter = newSpeakerPrefixFilter(speaker)
+			firstTextID = ""
+			reads = &streamedReads{priorIDs: priorIDs}
+		},
+		Empty: func() bool {
+			if !canRetryEmpty || out.record.Metadata.Runtime.Inference.Persistent != nil {
+				return false
+			}
+			out.flush()
+			return out.empty(speaker)
+		},
+	})
+	if failure, ok := err.(*model.Failure); ok && failure.EmptyResponse {
+		// Preserve the explicit empty-reply notice once recovery is spent.
+		err = nil
+	}
+	if streamErr == nil && err == nil && speakerFilter != nil {
+		if tail := speakerFilter.flush(); tail != "" {
+			streamErr = r.feed.Delta(x.inv.Session.ID, protocol.ConversationDraft{ID: out.record.ID, Turn: x.inv.Run.Turn, Author: "assistant", Speaker: speaker, SpeakerRole: speakerRole, Parts: []protocol.ConversationPart{{Kind: "text", Data: tail}}})
 		}
-		if streamErr != nil {
-			err = streamErr
-		}
-		out.order()
-		if speaker != "" {
-			for i := range out.blocks {
-				if out.blocks[i].Kind != "text" {
-					continue
-				}
-				if tc, ok := out.blocks[i].Data.(*canonical.TextContent); ok && tc != nil {
-					tc.Text = canonical.StripSpeakerTag(tc.Text)
-				}
+	}
+	steered := Steered(streamCtx) && x.ctx.Err() == nil && (err == nil || model.Classify(err).Kind == model.Cancelled)
+	endModelStep()
+	if steered {
+		reads.close()
+	}
+	if streamErr != nil {
+		err = streamErr
+	}
+	out.order()
+	if speaker != "" {
+		for i := range out.blocks {
+			if out.blocks[i].Kind != "text" {
+				continue
 			}
-		}
-		x.names.restore(out.blocks)
-		if err == nil {
-			out.separateRepeatedCalls(state.Records)
-		}
-		empty := out.empty()
-		var billing []canonical.Record
-		for _, attempt := range attempts {
-			billing = append(billing, r.observationRecord(x, binding, purpose, attempt))
-		}
-		retryEmpty := !finalHandoff && empty && err == nil && !out.limited && !successfulTool(state.Records)
-		if retryEmpty {
-			diagnostic = model.RequestObservation{Failure: model.InvalidResponse}
-		}
-		if x.ctx.Err() != nil || steered || !retryEmpty || emptyAttempt == 3 {
-			if observeRequest != nil && diagnostic.Failure != "" && x.ctx.Err() == nil && !steered && (err == nil || model.Classify(err).RequestObserved()) {
-				diagnostic.Attempts = requestAttempts
-				diagnostic.Outcome = model.RequestRecovered
-				if retryEmpty || err != nil {
-					diagnostic.Outcome = model.RequestFailed
-				}
-				observeRequest(diagnostic)
-			}
-			finish := canonical.Completed
-			if x.ctx.Err() != nil || steered {
-				finish = canonical.Interrupted
-			} else if err != nil {
-				finish = canonical.Failed
-			}
-			message := canonical.NewMessage(canonical.Assistant)
-			message.Sources = out.sources
-			message.PartCount = uint64(len(out.blocks))
-			for _, block := range out.blocks {
-				// A response whose stream failed or was steered mid-flight never
-				// requested its tools: the source reader emits calls only after
-				// a completed stream.
-				if block.Data != nil && (err == nil && !steered || block.Kind != "tool_request") {
-					message.Content = append(message.Content, x.historyBlock(block))
-				}
-			}
-			message.Model = &binding.Config.Model
-			message.Finish = &finish
-			out.record.Metadata.Runtime.OutputLimitReached = out.limited
-			if !finalHandoff && empty && err == nil && x.ctx.Err() == nil && !steered && !out.limited {
-				if successfulTool(state.Records) {
-					out.record.Metadata.Runtime.UserVisible = false
-				} else {
-					message.Content = []canonical.Block{canonical.Text(0, "The model returned an empty response. Please resend your message to continue.")}
-					out.record.Metadata.Presentation = nil
-					message.PartCount = 1
-					out.record.Metadata.Runtime.Notes = &canonical.OperationNotes{EmptyResponse: true}
-				}
-			}
-			out.record.Data = &message
-			keepReply := len(message.Content) > 0 || !steered && (out.finished || out.limited)
-			if len(billing) > 0 && keepReply {
-				last := billing[len(billing)-1]
-				billing = billing[:len(billing)-1]
-				message.Usage = last.Message().Usage
-				out.record.Metadata.Execution = last.Metadata.Execution
-			}
-			if finalHandoff && err == nil && !steered && x.ctx.Err() == nil {
-				if keepReply {
-					if empty {
-						out.record.Metadata.Runtime.AgentVisible, out.record.Metadata.Runtime.UserVisible = false, false
-					}
-					billing = append(billing, out.record)
-				}
-				// Publish the handoff and its partial status in one transaction.
-				if e := r.saveWithProvider(x.ctx, x.inv.Session.ID, &binding.Provider, append(billing, r.childTurnLimitNote(x))...); e != nil {
-					return e
-				}
-				return errChildHandedOff
-			}
-			if len(billing) > 0 {
-				if e := r.saveWithProvider(context.WithoutCancel(x.ctx), x.inv.Session.ID, &binding.Provider, billing...); e != nil {
-					return e
-				}
-			}
-			if keepReply {
-				if e := r.saveWithProvider(context.WithoutCancel(x.ctx), x.inv.Session.ID, &binding.Provider, out.record); e != nil {
-					return e
-				}
-			}
-			if x.ctx.Err() != nil {
-				return x.ctx.Err()
-			}
-			if steered {
-				return errQueuedSteer
-			}
-			if err != nil {
-				failure := model.Classify(err)
-				code := string(failure.Kind)
-				failed := canonical.NewMessage(canonical.Assistant)
-				failed.Error = &canonical.ResponseError{Code: &code, Message: failure.Message, RetryExhausted: failure.Exhausted, RetryWaitExhausted: failure.WaitExhausted}
-				failed.Finish = &finish
-				record := canonical.NewRecord(x.inv.Run.Turn, "message", failed, r.clock.Now())
-				record.Provenance.Author = "assistant"
-				runtime := canonical.DefaultRuntime()
-				runtime.AgentVisible = false
-				record.Metadata.Runtime = &runtime
-				x.failedInferenceRecord, x.inferenceCause = record.ID, err
-				return r.save(x.ctx, x.inv.Session.ID, record)
-			}
-			if reads.adopt(out.blocks) {
-				x.streamReads, reads = reads, nil
-			}
-			return nil
-		}
-		if len(billing) > 0 {
-			if e := r.saveWithProvider(context.WithoutCancel(x.ctx), x.inv.Session.ID, &binding.Provider, billing...); e != nil {
-				return e
+			if tc, ok := out.blocks[i].Data.(*canonical.TextContent); ok && tc != nil {
+				tc.Text = canonical.StripSpeakerTag(tc.Text)
 			}
 		}
+	}
+	x.names.restore(out.blocks)
+	if err == nil {
+		out.separateRepeatedCalls(state.Records)
+	}
+	empty := out.empty("")
+	if err == nil && !steered && !empty && x.persistence.mode == model.PersistentResponses && out.record.Metadata.Runtime.Inference.Persistent == nil {
+		// A response without replay state cannot safely start a second native budget.
+		x.persistence.mode = model.PersistentManaged
+	}
+	var billing []canonical.Record
+	for _, attempt := range attempts {
+		billing = append(billing, r.observationRecord(x, binding, purpose, attempt))
+	}
+	finish := canonical.Completed
+	if x.ctx.Err() != nil || steered {
+		finish = canonical.Interrupted
+	} else if err != nil {
+		finish = canonical.Failed
+	}
+	message := canonical.NewMessage(canonical.Assistant)
+	message.Sources = out.sources
+	message.PartCount = uint64(len(out.blocks))
+	for _, block := range out.blocks {
+		// A response whose stream failed or was steered mid-flight never
+		// requested its tools: the source reader emits calls only after
+		// a completed stream.
+		if block.Data != nil && (err == nil && !steered || block.Kind != "tool_request") {
+			message.Content = append(message.Content, x.historyBlock(block))
+		}
+	}
+	message.Model = &binding.Config.Model
+	message.Finish = &finish
+	out.record.Metadata.Runtime.OutputLimitReached = out.limited
+	if !finalHandoff && empty && err == nil && x.ctx.Err() == nil && !steered && !out.limited {
+		if successfulTool(state.Records) {
+			out.record.Metadata.Runtime.UserVisible = false
+		} else {
+			message.Content = []canonical.Block{canonical.Text(0, "The model returned an empty response. Please resend your message to continue.")}
+			out.record.Metadata.Presentation = nil
+			message.PartCount = 1
+			out.record.Metadata.Runtime.Notes = &canonical.OperationNotes{EmptyResponse: true}
+		}
+	}
+	out.record.Data = &message
+	keepReply := len(message.Content) > 0 || !steered && (out.finished || out.limited)
+	if len(billing) > 0 && keepReply {
+		last := billing[len(billing)-1]
+		billing = billing[:len(billing)-1]
+		message.Usage = last.Message().Usage
+		out.record.Metadata.Execution = last.Metadata.Execution
+	}
+	if finalHandoff && err == nil && !steered && x.ctx.Err() == nil {
+		if keepReply {
+			if empty {
+				out.record.Metadata.Runtime.AgentVisible, out.record.Metadata.Runtime.UserVisible = false, false
+			}
+			billing = append(billing, out.record)
+		}
+		// Publish the handoff and its partial status in one transaction.
+		if e := r.saveWithProvider(x.ctx, x.inv.Session.ID, &binding.Provider, append(billing, r.childTurnLimitNote(x))...); e != nil {
+			return e
+		}
+		return errChildHandedOff
+	}
+	if len(billing) > 0 {
+		if e := r.saveWithProvider(context.WithoutCancel(x.ctx), x.inv.Session.ID, &binding.Provider, billing...); e != nil {
+			return e
+		}
+	}
+	if keepReply {
+		if e := r.saveWithProvider(context.WithoutCancel(x.ctx), x.inv.Session.ID, &binding.Provider, out.record); e != nil {
+			return e
+		}
+	}
+	if x.ctx.Err() != nil {
+		return x.ctx.Err()
+	}
+	if steered {
+		return errQueuedSteer
+	}
+	if err != nil {
+		failure := model.Classify(err)
+		code := string(failure.Kind)
+		failed := canonical.NewMessage(canonical.Assistant)
+		failed.Error = &canonical.ResponseError{Code: &code, Message: failure.Message, RetryExhausted: failure.Exhausted, RetryWaitExhausted: failure.WaitExhausted}
+		failed.Finish = &finish
+		record := canonical.NewRecord(x.inv.Run.Turn, "message", failed, r.clock.Now())
+		record.Provenance.Author = "assistant"
+		runtime := canonical.DefaultRuntime()
+		runtime.AgentVisible = false
+		record.Metadata.Runtime = &runtime
+		x.failedInferenceRecord, x.inferenceCause = record.ID, err
+		return r.save(x.ctx, x.inv.Session.ID, record)
+	}
+	if reads.adopt(out.blocks) {
+		x.streamReads, reads = reads, nil
 	}
 	return nil
 }
@@ -574,6 +583,9 @@ func (out *streamOutput) flushSlot(id, kind string) {
 }
 
 func (out *streamOutput) receive(part fantasy.StreamPart) error {
+	if replay := model.StreamPersistent(part); replay != nil && out.record.Metadata.Runtime != nil && out.record.Metadata.Runtime.Inference != nil {
+		out.record.Metadata.Runtime.Inference.Persistent = replay
+	}
 	if sources, ok := model.StreamSources(part); ok {
 		out.sources = sources
 	}
@@ -646,14 +658,18 @@ func (out *streamOutput) separateRepeatedCalls(records []canonical.Record) {
 	}
 }
 
-func (out *streamOutput) empty() bool {
+func (out *streamOutput) empty(speaker string) bool {
 	if out.limited {
 		return false
 	}
 	for _, block := range out.blocks {
 		switch value := block.Data.(type) {
 		case *canonical.TextContent:
-			if strings.TrimSpace(value.Text) != "" {
+			text := value.Text
+			if speaker != "" {
+				text = canonical.StripSpeakerTag(text)
+			}
+			if strings.TrimSpace(text) != "" {
 				return false
 			}
 		case *canonical.Thinking:
@@ -885,5 +901,5 @@ func (r *Runtime) mainRequest(x *execution, binding model.Binding, state store.A
 	if err = r.toolMediaAssets(x.ctx, binding, projected, assets); err != nil {
 		return model.Request{}, err
 	}
-	return model.Request{System: system, Records: projected, SpeakerLabels: groupChatSpeakerLabels(x.inv, projected), Tools: tools, ToolSchemas: schemas, Assets: assets, Delegated: x.inv.Session.Delegation != nil}, nil
+	return model.Request{Persistent: x.persistence.mode, System: system, Records: projected, SpeakerLabels: groupChatSpeakerLabels(x.inv, projected), Tools: tools, ToolSchemas: schemas, Assets: assets, Delegated: x.inv.Session.Delegation != nil}, nil
 }

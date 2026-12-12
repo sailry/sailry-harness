@@ -393,6 +393,11 @@ func queueProjectTaskWork(ctx context.Context, db *sql.Conn, node protocol.NodeI
 	draft := protocol.DefaultConversationStart()
 	draft.Project, draft.Worktree, draft.Title, draft.Message.Text = &work.Project, &work.Worktree, work.Title, work.Message
 	draft.Config, draft.Team, draft.Role = config, work.Team, work.Role
+	message, err := agentInput(request.Command)
+	if err != nil {
+		return protocol.QueuedTurn{}, nil, err
+	}
+	draft.Message.LongTask = message.LongTask
 	draft.Silent = true
 	if work.Role != nil && work.SourceGroup != nil {
 		if team, err := readUserConfiguration[protocol.TeamProfile](ctx, db, "teams", work.SourceGroup.String()); err == nil && team != nil {
@@ -475,12 +480,17 @@ func startBoardProjectTask(ctx context.Context, db *sql.Conn, node protocol.Node
 	return protocol.Output{Kind: "project_task_work", Data: work}, events, err
 }
 
-// Older Nodes recorded a lone available role as the executor. The original
-// dispatch or the founding turn's explicit selection identifies a real Bot.
+// Older Nodes recorded a lone available role as the executor. A later handoff
+// can instead explicitly select a different role in the bound work session.
+// Old handoffs could leave the previous model flag set alongside that role.
 const projectTaskWorkBody = `CASE WHEN w.turn IS NOT NULL AND json_extract(w.body,'$.role.id') IS NOT NULL
 	AND json_extract(w.body,'$.role.id') IS NOT json_extract(w.input,'$.role.id')
 	AND NOT EXISTS(SELECT 1 FROM turns t WHERE t.id=w.turn AND json_extract(t.roles,'$.selected_role')=json_extract(w.body,'$.role.id'))
-	THEN json_set(json_remove(w.body,'$.role'),'$.model_executor',json('true')) ELSE w.body END`
+	THEN CASE WHEN EXISTS(SELECT 1 FROM sessions s JOIN session_revisions r ON r.session=s.id AND r.revision=s.revision
+		WHERE s.id=w.session AND s.owner=w.owner AND s.project=w.project AND json_extract(r.roles,'$.selected_role')=json_extract(w.body,'$.role.id'))
+		THEN json_remove(w.body,'$.model_executor')
+		ELSE json_set(json_remove(w.body,'$.role'),'$.model_executor',json('true')) END
+	ELSE w.body END`
 
 const projectTaskWorkAccess = ` FROM project_task_work w LEFT JOIN projects p ON p.id=w.project
 	WHERE w.owner=?1 AND (w.project IS NULL OR ((p.visibility='shared' OR p.owner=?1)

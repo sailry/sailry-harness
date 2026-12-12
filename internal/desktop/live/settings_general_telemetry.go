@@ -1,6 +1,8 @@
 package live
 
 import (
+	"time"
+
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/kit"
@@ -45,18 +47,47 @@ func (r *Runtime) resetTelemetry() {
 		kit.Toast(c, outcome, i18n.T(c, key))
 		if value, valid := detail[protocol.TelemetrySettings](output.Data); err == nil && valid && output.Kind == "telemetry_settings" {
 			m.Revision = value.Revision
+			r.App.Settings.RecentDiagnostic = nil
 		}
 	})
 }
 
+// Keep a single explicit action bound to the displayed failure, not a mutable
+// "latest" lookup that might switch incidents while the user clicks.
+func (r *Runtime) rememberDiagnostic(err error) {
+	ref := kit.IncidentReference(err)
+	if ref == "" || !r.App.Settings.Telemetry.Saved.Errors {
+		return
+	}
+	at, target := time.Now(), r.controller.Target()
+	r.App.Settings.RecentDiagnostic = func() (time.Time, func()) {
+		if time.Since(at) >= 15*time.Minute || r.controller.Target() != target {
+			return time.Time{}, nil
+		}
+		return at, func() {
+			if r.controller.Target() == target {
+				r.sendDiagnostic(&protocol.IncidentDiagnostics{ReportRef: ref})
+			}
+		}
+	}
+}
+
 func (r *Runtime) sendDiagnostics() {
+	r.sendDiagnostic(nil)
+}
+
+func (r *Runtime) sendDiagnostic(selected *protocol.IncidentDiagnostics) {
 	m := &r.App.Settings.Telemetry
 	if m.Pending {
 		return
 	}
 	m.Pending = true
 	r.App.Settings.SetBusy(settings.BusyDiagnostics, true)
-	r.execute(protocol.Command{Kind: "send_diagnostics"}, func(c *ui.Context, output protocol.Output, err error) {
+	command := protocol.Command{Kind: "send_diagnostics"}
+	if selected != nil {
+		command.Data = selected
+	}
+	r.execute(command, func(c *ui.Context, output protocol.Output, err error) {
 		m.Pending = false
 		r.App.Settings.SetBusy(settings.BusyDiagnostics, false)
 		if err == nil && output.Kind != "diagnostics_sent" {

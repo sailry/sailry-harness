@@ -7,6 +7,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/client"
+	"github.com/sailry/sailry-harness/internal/desktop/composer"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/preferences"
 	"github.com/sailry/sailry-harness/internal/desktop/shell"
@@ -586,14 +587,14 @@ func TestMountedBotSlashNewResolvesUpdatedRoleModelAndActionableNotice(t *testin
 	for time.Now().Before(deadline) {
 		r2.workers.Wait()
 		w2.Frame()
-		if w2.HasText(i18n.In("zh-CN", "composer_notice_select_model")) {
+		if w2.HasText(i18n.In("zh-CN", "composer_select_model")) {
 			break
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
 
-	if !w2.HasText(i18n.In("zh-CN", "composer_notice_select_model")) {
-		t.Fatalf("expected missing-model notice for Bot with deleted model (connected=%v ready=%v models=%d): %v", r2.controller.Connected(), r2.modelProjection.ready, len(r2.models()), w2.Texts())
+	if w2.HasText(i18n.In("zh-CN", "composer_notice_select_model")) || !w2.HasText(i18n.In("zh-CN", "composer_select_model")) {
+		t.Fatalf("expected only an inline model action for Bot with deleted model (connected=%v ready=%v models=%d): %v", r2.controller.Connected(), r2.modelProjection.ready, len(r2.models()), w2.Texts())
 	}
 	if err := w2.Click(i18n.In("zh-CN", "composer_select_model")); err != nil {
 		t.Fatalf("click select model notice button: %v", err)
@@ -602,5 +603,98 @@ func TestMountedBotSlashNewResolvesUpdatedRoleModelAndActionableNotice(t *testin
 	w2.Frame()
 	if r2.App.Settings.Floating == nil || !r2.App.Settings.Floating.Current() {
 		t.Fatalf("clicking Select Model on hidden-picker Bot notice did not open floating Bot editor: floating=%+v", r2.App.Settings.Floating)
+	}
+}
+
+func TestMountedBotComposerModelSelectionSyncsToRoleProfile(t *testing.T) {
+	snapshot := conversationDefaultsSnapshot()
+	if len(snapshot.Providers) < 2 || len(snapshot.Providers[0].Models) == 0 || len(snapshot.Providers[1].Models) == 0 {
+		t.Fatal("conversationDefaultsSnapshot needs at least 2 providers with models")
+	}
+	firstProv := snapshot.Providers[0]
+	secondProv := snapshot.Providers[1]
+	firstModel := firstProv.Models[0].ID
+	secondModel := secondProv.Models[0].ID
+
+	botID := protocol.RoleID{77}
+	snapshot.Roles = []protocol.RoleProfile{{
+		ID:       botID,
+		Revision: 3,
+		Key:      "coder-bot",
+		Name:     "Coder",
+		Model: &protocol.RoleModel{
+			Provider: firstProv.ID,
+			Model:    firstModel,
+		},
+	}}
+
+	source := &conversationTestTransport{snapshot: snapshot}
+	controller := client.New(source)
+	if err := controller.Start(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = controller.Close() })
+	r, err := NewWithAssembly(t.Context(), controller, preferences.Open(filepath.Join(t.TempDir(), "prefs.json")), shell.Assembly{EnableProjects: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { r.workers.Wait(); _ = r.Close() })
+
+	mounted := &windowDockedConversation{
+		runtime: r,
+		spec: view.ConversationSpec{
+			Draft: &view.ConversationDraft{
+				Role: botID,
+			},
+			Match:             func(view.Session) bool { return false },
+			HideModeControls:  true,
+			HideModelControls: false,
+		},
+	}
+	defer mounted.close()
+
+	w := ui.NewTester(func(c *ui.Context) {
+		r.drain(c)
+		ui.Column(c).Fill().Children(func() { mounted.render(c) })
+		r.finishFrame()
+	}, 720, 480)
+	w.SetLocale("en")
+	w.Frame()
+	w.Frame()
+
+	if mounted.draft == nil {
+		t.Fatal("expected mounted Bot draft")
+	}
+	comp := r.App.Composer(mounted.draft.ID)
+	choice := comp.MemberModels[botID.String()]
+	if choice == nil || choice.Model != modelKey(firstProv.ID, firstModel) {
+		t.Fatalf("initial Bot MemberModel = %+v, want %q", choice, modelKey(firstProv.ID, firstModel))
+	}
+
+	// Simulate picking the second provider's model via SaveRoleModel (the exact callback used by composer.State.pick).
+	r.saveRoleModel(botID.String(), &composer.MemberModel{
+		Overridden: true,
+		Model:      modelKey(secondProv.ID, secondModel),
+	})
+	r.workers.Wait()
+	w.Frame()
+
+	var savedPutRole *protocol.CommandPutRolePayload
+	source.mu.Lock()
+	for _, req := range source.requests {
+		if req.Command.Kind == "put_role" {
+			if p, ok := req.Command.Data.(protocol.CommandPutRolePayload); ok {
+				cp := p
+				savedPutRole = &cp
+			}
+		}
+	}
+	source.mu.Unlock()
+	if savedPutRole == nil {
+		t.Fatal("selecting a model in Bot chat did not send put_role")
+	}
+	if savedPutRole.Role.ID != botID || savedPutRole.Role.Model == nil ||
+		savedPutRole.Role.Model.Provider != secondProv.ID || savedPutRole.Role.Model.Model != secondModel {
+		t.Fatalf("put_role payload = %+v, want provider=%s model=%s", savedPutRole.Role.Model, secondProv.ID, secondModel)
 	}
 }

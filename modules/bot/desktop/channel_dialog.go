@@ -109,7 +109,7 @@ func (d *channelDialogState) openEdit(ch bot.ChannelConfig) {
 
 func channelStackField(c *ui.Context, key, label string, body func()) {
 	pal := theme.Of(c)
-	ui.Column(c.Key(key)).FillWidth().Gap(6).Children(func() {
+	ui.Column(c.Key(key)).FillWidth().Gap(kit.FormLabelGap).Children(func() {
 		ui.Text(c.Key("lbl"), label).FontSize(kit.RowFont).TextColor(pal.HeadingInk())
 		body()
 	})
@@ -374,7 +374,7 @@ func (p *controller) renderChannelDialog(c *ui.Context) {
 	kit.Dialog(c.Key("bot-channel-dialog"), &open, func() {
 		kit.DialogHeader(c, heading)
 		ui.Scroll(c.Key("scroll")).FillWidth().MaxHeight(maxBodyH).Children(func() {
-			ui.Column(c.Key("fields")).FillWidth().Gap(12).Children(func() {
+			ui.Column(c.Key("fields")).FillWidth().Gap(kit.FormFieldGap).Children(func() {
 				driverLabel := i18n.T(c, "bot_channel_driver")
 				channelStackField(c, "driver", driverLabel, func() {
 					el, changed := kit.SelectField(c.Key("driver-sel"), "bot-channel-driver", &d.driver, kit.SelectProps{

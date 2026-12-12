@@ -26,7 +26,7 @@ func richMarkdownSafe(source string) bool {
 			return ast.WalkContinue, nil
 		}
 		switch value := node.(type) {
-		case *ast.Document, *ast.Text, *ast.String, *ast.Emphasis, *ast.ListItem, *ast.Blockquote, *ast.Heading, *ast.CodeSpan, *ast.CodeBlock, *ast.AutoLink:
+		case *ast.Document, *ast.Text, *ast.String, *ast.Emphasis, *ast.ListItem, *ast.Blockquote, *ast.Heading, *ast.CodeSpan, *ast.AutoLink:
 		case *ast.Paragraph, *ast.TextBlock:
 			safe = node.Lines().Len() <= 1
 		case *ast.List:
@@ -35,8 +35,16 @@ func richMarkdownSafe(source string) bool {
 			safe = len(value.Title) == 0
 		case *ast.Image:
 			safe = false
-		case *ast.FencedCodeBlock:
-			safe = len(value.Language(data)) == 0
+		case *ast.CodeBlock, *ast.FencedCodeBlock:
+			// The rich-text writer merges consecutive code paragraphs into one fence.
+			switch node.PreviousSibling().(type) {
+			case *ast.CodeBlock, *ast.FencedCodeBlock:
+				safe = false
+			default:
+				if fence, ok := node.(*ast.FencedCodeBlock); ok {
+					safe = len(fence.Language(data)) == 0
+				}
+			}
 		default:
 			safe = node.Kind().String() == "Strikethrough" || node.Kind().String() == "TaskCheckBox"
 		}

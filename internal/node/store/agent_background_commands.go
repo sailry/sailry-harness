@@ -108,17 +108,27 @@ func admitContinuation(ctx context.Context, db *sql.Conn, node, caller protocol.
 		}
 		return protocol.Output{}, nil, continuationRefused(code, *refusal, message, nil)
 	}
-	if input.After != nil {
-		run, e := visibleAgentRun(ctx, db, session.ID, *input.After)
-		if e != nil {
-			return protocol.Output{}, nil, e
-		}
+	// A long task owns all of its retries. An after-turn callback may
+	// observe completion, but cannot restart it or extend its deadline.
+	if input.After != nil || !input.User {
 		var latest string
-		if e = db.QueryRowContext(ctx, "SELECT t.id FROM turns t JOIN agent_runs a ON a.turn=t.id WHERE t.session=?1 ORDER BY t.rowid DESC LIMIT 1", session.ID.String()).Scan(&latest); e != nil && !errors.Is(e, sql.ErrNoRows) {
+		var longTask bool
+		e := db.QueryRowContext(ctx, `SELECT t.id,coalesce(json_extract(cast(a.input AS TEXT),'$.long_task'),0)
+			FROM turns t JOIN agent_runs a ON a.turn=t.id WHERE t.session=?1 ORDER BY t.rowid DESC LIMIT 1`, session.ID.String()).Scan(&latest, &longTask)
+		if e != nil && !errors.Is(e, sql.ErrNoRows) {
 			return protocol.Output{}, nil, e
 		}
-		if run.Origin != nil || run.Status != protocol.ConversationStatusCompleted || latest != input.After.String() {
-			return protocol.Output{}, nil, continuationRefused(protocol.ErrorCodeConflict, protocol.ConversationContinuationRefusalStale, "continuation source is no longer current", nil)
+		if !input.User && longTask {
+			return protocol.Output{}, nil, continuationRefused(protocol.ErrorCodeConflict, protocol.ConversationContinuationRefusalStale, "long task is already settled", nil)
+		}
+		if input.After != nil {
+			run, e := visibleAgentRun(ctx, db, session.ID, *input.After)
+			if e != nil {
+				return protocol.Output{}, nil, e
+			}
+			if run.Origin != nil || run.Status != protocol.ConversationStatusCompleted || latest != input.After.String() {
+				return protocol.Output{}, nil, continuationRefused(protocol.ErrorCodeConflict, protocol.ConversationContinuationRefusalStale, "continuation source is no longer current", nil)
+			}
 		}
 	}
 	chain, err := ReadAutomaticChain(ctx, db, session.ID)

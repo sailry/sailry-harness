@@ -28,18 +28,12 @@ func TestPanelBelongsToPane(t *testing.T) {
 		tt.Frame()
 		settle(tt)
 	}
-	// tab clicks a workspace tab: the leftmost header button of its title, as
-	// the details column's own tabs follow the workspace tabs.
+	// Only the workspace tabs live in the header. A panel tab in the
+	// card below can have the same name.
 	tab := func(title string) {
 		t.Helper()
-		var b ui.AccessInfo
-		for _, info := range tt.AccessAll() {
-			r := info.Bounds
-			if info.Role == ui.RoleButton && info.Name == title && r.W > 0 && r.Y+r.H <= HeaderHeight && (b.Bounds.W == 0 || r.X < b.Bounds.X) {
-				b = info
-			}
-		}
-		if b.Bounds.W == 0 {
+		b, ok := headerButton(tt, title)
+		if !ok {
 			t.Fatalf("no header tab %q: %q", title, tt.Texts())
 		}
 		tt.ClickAt(b.Bounds.X+b.Bounds.W/2, b.Bounds.Y+b.Bounds.H/2)

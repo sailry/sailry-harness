@@ -68,7 +68,7 @@ func ReadPluginConnectionAdmitted(ctx context.Context, db *sql.Conn, profile str
 			if auth.Kind != "mcp_oauth" {
 				return false
 			}
-			method, valid := dispatchValue[protocol.PluginConnectorAuthMcpOauthPayload](auth.Data)
+			method, valid := protocol.DataAs[protocol.PluginConnectorAuthMcpOauthPayload](auth.Data)
 			return valid && method.Server == server
 		}) {
 			connector = candidate.ID
@@ -205,7 +205,7 @@ func pluginConnectionTargets(ctx context.Context, db *sql.Conn, profile string, 
 		}
 		switch server.Kind {
 		case "stdio":
-			value, valid := dispatchValue[protocol.PluginMcpServerStdioPayload](server.Data)
+			value, valid := protocol.DataAs[protocol.PluginMcpServerStdioPayload](server.Data)
 			if !valid {
 				return nil, invalid("invalid connector MCP server")
 			}
@@ -214,13 +214,13 @@ func pluginConnectionTargets(ctx context.Context, db *sql.Conn, profile string, 
 			var address string
 			var headers []string
 			if server.Kind == "sse" {
-				value, valid := dispatchValue[protocol.PluginMcpServerSsePayload](server.Data)
+				value, valid := protocol.DataAs[protocol.PluginMcpServerSsePayload](server.Data)
 				if !valid {
 					return nil, invalid("invalid connector MCP URL")
 				}
 				address, headers = value.Url, slices.Sorted(maps.Keys(value.Headers))
 			} else {
-				value, valid := dispatchValue[protocol.PluginMcpServerHttpPayload](server.Data)
+				value, valid := protocol.DataAs[protocol.PluginMcpServerHttpPayload](server.Data)
 				if !valid {
 					return nil, invalid("invalid connector MCP URL")
 				}

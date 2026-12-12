@@ -273,7 +273,7 @@ func (c storageClient) handleRun(ctx context.Context, input protocol.CommandRunS
 	}
 	// The KV fence also catches source snapshots that changed the local view
 	// without updating this execution Node's handler.
-	handlers, err := c.listHandlers(ctx)
+	handlers, err := moduleapi.ListDispatchHandlers(ctx, c.dispatch)
 	if err != nil {
 		return protocol.DispatchJob{}, err
 	}
@@ -349,7 +349,7 @@ func (c storageClient) handleRuntime(ctx context.Context) (protocol.ScheduledTas
 	status := map[string]protocol.ScheduledTaskRunState{}
 	var before *uint64
 	for {
-		page, err := c.listJobs(ctx, before, 100)
+		page, err := moduleapi.ListDispatchJobs(ctx, c.dispatch, before, 100)
 		if err != nil {
 			return protocol.ScheduledTaskRuntime{}, err
 		}
@@ -438,7 +438,7 @@ func (c storageClient) handleHistory(ctx context.Context, input protocol.Command
 		if input.Handler != nil {
 			pageLimit = 100
 		}
-		page, err := c.listJobs(ctx, before, pageLimit)
+		page, err := moduleapi.ListDispatchJobs(ctx, c.dispatch, before, pageLimit)
 		if err != nil {
 			return protocol.ScheduledTaskHistory{}, err
 		}
@@ -446,7 +446,7 @@ func (c storageClient) handleHistory(ctx context.Context, input protocol.Command
 			if input.Handler != nil && job.Handler != *input.Handler {
 				continue
 			}
-			receipt, err := c.readJobResult(ctx, job.ID)
+			receipt, err := moduleapi.ReadDispatchResult(ctx, c.dispatch, job.ID)
 			if err != nil {
 				return protocol.ScheduledTaskHistory{}, err
 			}

@@ -74,9 +74,7 @@ func NewACP(binding Binding, capture ACPCapture) (fantasy.LanguageModel, error) 
 	return &acpModel{binding: binding, capture: capture}, nil
 }
 
-// acpStallTimeout is how long an ACP agent may stay silent. The agent runs its
-// own tools inside one prompt turn, so a long command can leave the session
-// quiet longer than a model stream's stallTimeout.
+// acpStallTimeout is how long a prompt can wait for the next agent update.
 const acpStallTimeout = 600 * time.Second
 
 func (model *acpModel) Provider() string { return "sailry-plugin" }
@@ -1136,10 +1134,9 @@ func (model *acpModel) stream(ctx context.Context, request protocol.PluginModelA
 			abandon()
 			return ctx.Err()
 		case <-stall.C:
-			keep = false
-			return &Failure{Kind: Network, Message: fmt.Sprintf("Model stream sent no data for %d seconds", int(model.capture.stall.Seconds()))}
+			abandon()
+			return stallError{idle: model.capture.stall}
 		case <-wake:
-			stall.Reset(model.capture.stall)
 			if open, err := deliver(drain()); err != nil || !open {
 				abandon()
 				return err
@@ -1148,6 +1145,7 @@ func (model *acpModel) stream(ctx context.Context, request protocol.PluginModelA
 				abandon()
 				return model.finishTruncated(parser, acpPrompted{}, emit)
 			}
+			stall.Reset(model.capture.stall)
 		case finished := <-done:
 			if finished.err != nil {
 				keep = false

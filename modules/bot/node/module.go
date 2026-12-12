@@ -51,6 +51,7 @@ func (m module) DirectoryDiscussions() []store.DirectoryDiscussion {
 			Namespace:             m.cfg.namespace,
 			Kind:                  bot.BotDeskAssociation,
 			Directory:             store.DirectoryRole,
+			MultiSession:          true,
 			FullConversationTools: true,
 			ResolveTaskOwner:      m.cfg.resolveTaskOwner,
 		},
@@ -58,6 +59,7 @@ func (m module) DirectoryDiscussions() []store.DirectoryDiscussion {
 			Namespace:             m.cfg.namespace,
 			Kind:                  bot.SquadDeskAssociation,
 			Directory:             store.DirectoryTeam,
+			MultiSession:          true,
 			FullConversationTools: true,
 			ResolveTaskOwner:      m.cfg.resolveTaskOwner,
 			ResolveGroupTaskOwner: m.cfg.resolveGroupOwner,
@@ -172,6 +174,17 @@ func (m module) turnOriginAllowed(inv *store.AgentInvocation) bool {
 	return false
 }
 
+// ResolveLiveContact revalidates the current speaker against the live directory
+// for product operations that outlive tool discovery.
+func ResolveLiveContact(ctx context.Context, host moduleapi.Host, inv *store.AgentInvocation, namespace string, allow TurnOriginMatcher) (ContactInfo, bool, error) {
+	cfg := defaultConfig()
+	WithAssociationNamespace(namespace)(&cfg)
+	if allow != nil {
+		WithTurnOriginMatcher(allow)(&cfg)
+	}
+	return (module{cfg: cfg}).resolveLiveContact(ctx, host, inv)
+}
+
 func (m module) resolveLiveContact(ctx context.Context, host moduleapi.Host, inv *store.AgentInvocation) (ContactInfo, bool, error) {
 	if inv == nil || host == nil {
 		return ContactInfo{}, false, nil
@@ -247,7 +260,8 @@ func (m module) resolveLiveContact(ctx context.Context, host moduleapi.Host, inv
 		if team.ID.String() != a.ID {
 			continue
 		}
-		if team.Lead != nil && (roles.SelectedRole == (protocol.RoleID{}) || !slices.Contains(team.Members, roles.SelectedRole)) {
+		if (team.Lead != nil && roles.SelectedRole == (protocol.RoleID{})) ||
+			(roles.SelectedRole != (protocol.RoleID{}) && !slices.Contains(team.Members, roles.SelectedRole)) {
 			return ContactInfo{}, false, nil
 		}
 		speaker := ""
@@ -294,7 +308,18 @@ func ContactExecutionPermission(host moduleapi.Host, target string) protocol.Per
 	return protocol.PermissionSmart
 }
 
-// EnsureContactSession returns the active Bot or Group desk session for target
+// DefaultDirectorySession finds the oldest available local discussion without
+// creating one. Older module hosts support a single active discussion.
+func DefaultDirectorySession(ctx context.Context, host moduleapi.Host, namespace, kind, identity string) (protocol.SessionID, error) {
+	if h, ok := host.(interface {
+		DefaultDirectorySession(context.Context, string, string, string) (protocol.SessionID, error)
+	}); ok {
+		return h.DefaultDirectorySession(ctx, namespace, kind, identity)
+	}
+	return host.LatestDirectorySession(ctx, namespace, kind, identity)
+}
+
+// EnsureContactSession returns the default Bot or Group desk session for target
 // ("role:<uuid>" or "team:<uuid>"), creating one via the registered "bot"
 // module host if none exists yet.
 func EnsureContactSession(ctx context.Context, host moduleapi.Host, target string) (protocol.SessionID, error) {

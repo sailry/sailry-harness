@@ -243,7 +243,7 @@ func (c storageClient) handleHistory(ctx context.Context, handler string) (proto
 	items := []protocol.DispatchJob{}
 	var before *uint64
 	for {
-		page, err := c.listJobs(ctx, before, 100)
+		page, err := moduleapi.ListDispatchJobs(ctx, c.dispatch, before, 100)
 		if err != nil {
 			return protocol.ReminderHistory{}, err
 		}
@@ -252,7 +252,7 @@ func (c storageClient) handleHistory(ctx context.Context, handler string) (proto
 				continue
 			}
 			if job.Status == protocol.DispatchStatusCompleted {
-				receipt, err := c.readJobResult(ctx, job.ID)
+				receipt, err := moduleapi.ReadDispatchResult(ctx, c.dispatch, job.ID)
 				if err != nil {
 					return protocol.ReminderHistory{}, err
 				}

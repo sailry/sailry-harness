@@ -64,6 +64,7 @@ type State struct {
 	spans                []textSpan         // the turn being built's text boxes, for its selection pill
 	area                 map[string]ui.Rect // each conversation's list above its dock: what shows of it
 	docks                map[string]*dock   // what floats over each conversation's end (Docked)
+	recentDocks          []dockSize         // measurements only, newest first
 	md                   markdown.Options   // the replies' (kit.Markdown fills the rest)
 	mdBase               *markdown.Theme
 	mdSize               float32
@@ -362,23 +363,80 @@ func View(c *ui.Context, s *State, id string, turns []Turn, sess *Session, actio
 	Docked(c, s, id, turns, sess, actions, nil)
 }
 
-// dock is what floats over a transcript's end: its element, for its height
-// as the last frame laid it out, and the check that the frame left that
-// much room, bound once.
-type dock struct {
-	box     ui.Handle
-	c       *ui.Context
-	reserve float32
-	check   func(*ui.Painter, ui.Rect)
+// A transcript's list and UI bindings are released on unmount. Keep only
+// a bounded set of measured heights to place the last turn on the first
+// frame after switching conversations.
+const recentDockLimit = 16
+
+const switchGrace = 100 * time.Millisecond
+
+type dockKey struct {
+	slot            string
+	split, embedded bool
 }
 
-// settle asks for another frame when the dock was laid out at another height
-// than the list left room for, so the end rests on the dock in the frame
-// after it grew or shrank.
-func (d *dock) settle(*ui.Painter, ui.Rect) {
-	if h := d.box.Bounds(d.c).H - d.reserve; h > 0.5 || h < -0.5 {
+type dockSize struct {
+	key         dockKey
+	height      float32
+	provisional bool
+}
+
+func (s *State) dockReserve(key dockKey) float32 {
+	var fallback float32
+	for _, size := range s.recentDocks {
+		if size.key == key {
+			return size.height
+		}
+		// A first visit may borrow the previous height in the same layout.
+		if fallback == 0 && !size.provisional && size.key.split == key.split && size.key.embedded == key.embedded {
+			fallback = size.height
+		}
+	}
+	return fallback
+}
+
+func (s *State) rememberDock(size dockSize) {
+	if size.height <= 0 {
+		return
+	}
+	recent := s.recentDocks
+	for i, prev := range recent {
+		if prev.key == size.key {
+			// The loading dock can be missing session-specific controls. Only
+			// use its measurement until we have seen the complete composer.
+			if size.provisional && !prev.provisional {
+				return
+			}
+			copy(recent[1:i+1], recent[:i])
+			recent[0] = size
+			return
+		}
+	}
+	if len(recent) < recentDockLimit {
+		recent = append(recent, dockSize{})
+	}
+	copy(recent[1:], recent)
+	recent[0] = size
+	s.recentDocks = recent
+}
+
+type dock struct {
+	c            *ui.Context
+	state        *State
+	key          dockKey
+	showLoaderAt time.Time
+	reserve      float32
+	check        func(*ui.Painter, ui.Rect)
+}
+
+// Record the actual sheet height after layout. An estimate only applies to
+// the first frame, even when a composer intentionally shrinks to zero.
+func (d *dock) settle(_ *ui.Painter, r ui.Rect) {
+	d.state.rememberDock(dockSize{key: d.key, height: r.H, provisional: !d.showLoaderAt.IsZero()})
+	if h := r.H - d.reserve; h > 0.5 || h < -0.5 {
 		d.c.Invalidate()
 	}
+	d.reserve = r.H
 }
 
 // Docked is View with below, the composer and what goes with it, floating
@@ -390,14 +448,14 @@ func (d *dock) settle(*ui.Painter, ui.Rect) {
 // column the dock lets the pointer through: the wheel and presses there are
 // the transcript's. The turns fade out as they reach the dock and do not
 // show behind it (fadeUnder), so the dock needs no sheet of its own. A
-// session still loading has below under its loader.
+// session still loading keeps the same dock below its loader.
 func Docked(c *ui.Context, s *State, id string, turns []Turn, sess *Session, actions Actions, below func()) {
 	docked(c, s, id, id, turns, sess, actions, below)
 }
 
 // DockedSlot is Docked with an explicit UI slot key separate from the canonical
 // session id, allowing a docked panel to display the same session alongside the
-// main conversation pane without sharing a MyGo ListState or dock handle.
+// main conversation pane without sharing a MyGo ListState or dock measurement.
 func DockedSlot(c *ui.Context, s *State, slot, id string, turns []Turn, sess *Session, actions Actions, below func()) {
 	if slot == "" {
 		slot = id
@@ -516,50 +574,63 @@ func docked(c *ui.Context, s *State, slot, id string, turns []Turn, sess *Sessio
 			return func(tip ui.Element) {
 				t := c.Theme()
 				kit.Floating(c, tip).Radius(theme.Of(c).Radius).
-					MaxWidth(t.Space(80)).Padding(t.Space(1.25), t.Space(2)).FontSize(t.FontSize-1).
+					MaxWidth(t.Space(80)).Padding(t.Space(1.25), t.Space(2)).FontSize(t.FontSize).
 					Margin(0, 0, t.Space(1.5), 0).
 					Children(func() { ui.Text(c, tipText) })
 			}
 		}
 	}
-	if sess != nil && sess.Loading {
+	waiting := sess != nil && sess.Loading
+	if waiting {
 		s.navigated = nil
-		loading(c)
-		if below != nil {
-			below()
+		if below == nil {
+			loading(c)
+			return
 		}
-		return
-	}
-	var d *dock
-	var reserve float32
-	if below != nil {
-		d = s.docks[slot]
-		if d == nil {
-			d = &dock{}
-			d.check = d.settle
-			s.docks[slot] = d
-		}
-		reserve = d.box.Bounds(c).H
-		d.c, d.reserve = c, reserve
-	}
-	n := len(turns)
-	// A lost or recovering connection is told after the last turn, where the
-	// next reply would come; a session without turns has it over the list.
-	if n == 0 {
+	} else if len(turns) == 0 {
 		banner(c, sess)
 	}
 	// The dock is not in the box that watches the transcript's presses: a
 	// press on it is one the transcript does not see.
 	pane := ui.Box(c.Key(slot)).Grow(1)
-	if d == nil {
+	if below == nil {
 		s.transcript(c, pane, slot, id, turns, sess, actions, 0)
 	} else {
-		pane.DrawOver(d.check).Children(func() {
-			s.transcript(c, ui.Box(c.Key("transcript")).Fill(), slot, id, turns, sess, actions, reserve)
-			ui.Column(c.Key("dock")).Absolute().Left(0).Right(s.Aside).Bottom(0).PassThrough().Bind(&d.box).Children(func() {
+		key := dockKey{slot: slot, split: s.Split, embedded: slot != id}
+		d := s.docks[slot]
+		if waiting {
+			// A loading view has no transcript. Keep its measurement binding
+			// local to the pane so leaving it cannot orphan a mounted dock.
+			d = ui.Local(pane, "loading-dock", func() dock {
+				return dock{showLoaderAt: c.Now().Add(switchGrace)}
+			})
+		} else if d == nil {
+			d = &dock{}
+			s.docks[slot] = d
+		}
+		if d.check == nil || d.key != key {
+			d.key, d.reserve = key, s.dockReserve(key)
+			d.check = d.settle
+		}
+		d.c, d.state = c, s
+		pane.Children(func() {
+			if waiting {
+				// A quick switch should not flash a spinner between two transcripts.
+				if delay := d.showLoaderAt.Sub(c.Now()); delay > 0 && len(turns) == 0 {
+					c.After(delay)
+				} else {
+					ui.Column(c.Key("loader")).Fill().Padding(0, s.Aside, d.reserve, 0).Children(func() { loading(c) })
+				}
+			} else {
+				s.transcript(c, ui.Box(c.Key("transcript")).Fill(), slot, id, turns, sess, actions, d.reserve)
+			}
+			ui.Column(c.Key("dock")).Absolute().Left(0).Right(s.Aside).Bottom(0).PassThrough().DrawOver(d.check).Children(func() {
 				ui.Column(c.Key("sheet")).FillWidth().MaxWidth(theme.ContentWidth).Margin(0, ui.Auto).Children(below)
 			})
 		})
+		if waiting {
+			return
+		}
 	}
 	s.viewer(c, id, actions, sess)
 	s.confirmRewind(c, id, actions)
@@ -575,6 +646,21 @@ func (s *State) transcript(c *ui.Context, pane ui.Element, slot, id string, turn
 	s.pressOf(slot).watch(pane)
 	pane.Children(func() {
 		l, n := s.bindTranscript(c, slot, id, turns, sess, actions), len(turns)
+		s.navigated = nil
+		// A watched conversation can publish its newest page just before
+		// recovering the saved row. Avoid flashing the tail in between. A
+		// missing bookmark must not delay reading when no request follows.
+		if !s.built[slot] && slot == id && sess != nil && sess.Older > 0 && s.HasTranscriptAnchor(id) {
+			until := ui.Local(pane, "restore-until", func() time.Time { return c.Now().Add(switchGrace) })
+			if delay := until.Sub(c.Now()); delay > 0 {
+				c.After(delay)
+				return
+			}
+			if sess.LoadingOlder {
+				ui.Column(c.Key("loader")).Fill().Padding(0, s.Aside, reserve, 0).Children(func() { loading(c) })
+				return
+			}
+		}
 		wasVisible := l.olderVisible
 		l.olderVisible = false
 		if sess != nil && sess.Older > 0 && n > 0 && l.olderTurn == turns[0].ID {
@@ -591,18 +677,21 @@ func (s *State) transcript(c *ui.Context, pane ui.Element, slot, id string, turn
 		}
 		l.olderRetry = false
 		// What shows of the transcript is the list above the dock.
-		list := ui.List(c, &l.layout, n, l.row).TrackScroll(&l.scroll).Fill().Padding(0, s.Aside, reserve, 0).Role(ui.RoleLog).Draw(l.paint)
+		// ScrollTo anchors the row at the start. Shift the content origin
+		// for that first layout so a partially visible row paints in place.
+		// Equal trailing space keeps the scroll extent unchanged.
+		inset := l.restoreInset
+		list := ui.List(c, &l.layout, n, l.row).TrackScroll(&l.scroll).Fill().Padding(-inset, s.Aside, reserve+inset, 0).Role(ui.RoleLog).Draw(l.paint)
 		if l.latest != nil || l.jumping || l.olderVisible && sess.OlderFailed && !sess.LoadingOlder {
 			list.HandleInput(l.input)
 		}
 		area := list.Bounds()
-		fadeUnder(list, area, reserve)
+		fadeUnder(c, list, area, reserve, l.scroll.Y > 0.5)
 		area.H = max(area.H-reserve, 0)
 		s.area[slot] = area
 
 		// A delegated session's transcript, the child panel's (no session), is
 		// read-only and has no navigation. The pane builds it (Navigation).
-		s.navigated = nil
 		if sess != nil && n > 0 && !s.Split {
 			s.navigated = l
 		}
@@ -632,13 +721,26 @@ const dockFade = 24
 // the rest of it.
 // The strip at the trailing edge stays whole: the scroll bar runs the pane's
 // height, beside the dock.
-func fadeUnder(list ui.Element, area ui.Rect, reserve float32) {
-	if reserve <= 0 || area.H <= reserve || area.W <= scrollStrip {
+func fadeUnder(c *ui.Context, list ui.Element, area ui.Rect, reserve float32, scrolled bool) {
+	// Bounds are from the previous frame and empty on remount. Use the
+	// effect's live paint bounds immediately, so turns do not flash under
+	// the dock before the first measurement arrives.
+	if (reserve <= 0 && !scrolled) || area.H > 0 && (area.H <= reserve || area.W <= scrollStrip) {
 		return
+	}
+	// A plain history or child pane only needs the top strip. Avoid copying
+	// the whole viewport on each scroll. Theme packages can paint artwork
+	// behind the turns, so keep their true alpha mask.
+	if reserve <= 0 {
+		if palette := theme.Of(c); palette.Variant == nil {
+			fill := palette.Sidebar
+			list.DrawOver(func(p *ui.Painter, box ui.Rect) { paintHeaderFade(p, box, fill) })
+			return
+		}
 	}
 	// Keep the source layer when only the controls over the transcript change.
 	// MyGo redraws it when the list's scene changes, including scroll and animation.
-	list.Effect(dockFadeEffect{reserve: reserve}).Cache()
+	list.Effect(dockFadeEffect{reserve: reserve, scrolled: scrolled}).Cache()
 }
 
 // scrollStrip is the width at the list's trailing edge the fade leaves
@@ -1390,7 +1492,7 @@ func (s *State) blocks(c *ui.Context, turn string, blocks []Block, continuing, s
 					scrollBox.TrackScroll(*st)
 					kit.ScrollFadeMask(scrollBox, (*st).Y, (*st).MaxY, 120, 0.12)
 					scrollBox.Children(func() {
-						ui.Text(c, b.Text).FontSize(size - 1).LineHeight(1.55).TextColor(p.MutedForeground)
+						ui.Text(c, b.Text).FontSize(size).LineHeight(1.55).TextColor(p.MutedForeground)
 					})
 				})
 			case ToolsBlock:

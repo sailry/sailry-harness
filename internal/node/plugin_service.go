@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"log/slog"
 	"reflect"
+	"slices"
 	"sync"
 	"time"
 
@@ -233,6 +234,13 @@ func moduleCanRetirePlugin(info protocol.PluginInfo) bool {
 		info.Origin.Kind == "online" && info.UpdateSource != nil && info.UpdateSource.Kind == "official")
 }
 
+// Check the installation source both while planning and when applying the
+// retirement. A user may replace an official copy with a local one meanwhile.
+func canRetireInstallation(info protocol.PluginInfo) bool {
+	return moduleCanRetirePlugin(info) && (info.Origin.Kind == "bundled" ||
+		slices.Contains(plugins.RetiredOfficial(), info.Summary.Name))
+}
+
 func (node *Node) initializeUserPlugins(ctx context.Context, user protocol.User, startup bool) error {
 	ctx = node.pluginContext(ctx)
 	plan, err := node.prepareUserPlugins(ctx, user, startup)
@@ -348,7 +356,7 @@ func (node *Node) prepareUserPlugins(ctx context.Context, user protocol.User, st
 			continue
 		}
 		retiredNames[name] = true
-		if current, hasCurrent := installed[name]; hasCurrent && current.Origin != nil && current.Origin.Kind == "bundled" {
+		if current, hasCurrent := installed[name]; hasCurrent && canRetireInstallation(current) {
 			plan.retirements = append(plan.retirements, name)
 			retiredPlanned[name] = true
 		}
@@ -417,7 +425,7 @@ func applyUserPluginPlan(ctx context.Context, db *sql.Conn, plan userPluginPlan)
 		if err != nil {
 			return nil, err
 		}
-		if current == nil || current.Origin == nil || current.Origin.Kind != "bundled" {
+		if current == nil || !canRetireInstallation(*current) {
 			continue
 		}
 		// Preserve explicit user enable/disable choices when retiring a

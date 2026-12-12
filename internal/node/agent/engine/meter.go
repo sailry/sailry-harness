@@ -50,6 +50,9 @@ func runtimeMeter(x *execution, binding model.Binding, state store.AgentState, n
 	if !x.startedAt.IsZero() && now.After(x.startedAt) {
 		fmt.Fprintf(&b, " | elapsed: %ds", int(now.Sub(x.startedAt).Seconds()))
 	}
+	if x.persistence.localClock() {
+		fmt.Fprintf(&b, " | remaining: %ds", max(0, int64(x.persistence.deadline.Sub(now)/time.Second)))
+	}
 	if x.exploreStreak >= 2 {
 		fmt.Fprintf(&b, " | read_streak: %d", x.exploreStreak)
 	}

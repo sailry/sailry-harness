@@ -36,19 +36,8 @@ Json model(String id, {bool reasoning = false}) => {
 
 void main() {
   group('labels', () {
-    test("formats endpoints models and token counts", () {
+    test("formats models and token counts", () {
       for (final (actual, expected, reason) in <(Object?, Object?, String)>[
-        (
-          endpointHost('https://api.deepseek.com/v1'),
-          'api.deepseek.com',
-          "endpoint host keeps ports",
-        ),
-        (
-          endpointHost('http://localhost:11434'),
-          'localhost:11434',
-          "endpoint host keeps ports",
-        ),
-        (endpointHost('not a url'), 'not a url', "endpoint host keeps ports"),
         (tokenLabel(400000), '400K', "token counts are compact"),
         (tokenLabel(1000000), '1M', "token counts are compact"),
         (tokenLabel(1500000), '1.5M', "token counts are compact"),

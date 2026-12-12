@@ -113,6 +113,9 @@ type part struct {
 	marker    string
 	endpoint  string
 	validator *validator
+	// A checkpoint from another mirror remains intact until this endpoint
+	// accepts a fresh transfer. Never send the other mirror's validator.
+	foreign bool
 }
 
 // partName is the partial download of one pinned file; its checkpoint is the
@@ -127,6 +130,11 @@ func (value *checkpoint) usable(size, stored uint64) bool {
 	return value != nil && value.Version == 1 && value.Received <= size && value.Received <= stored && value.Validator.valid()
 }
 
+func (download Download) endpoint() string {
+	address := sha256.Sum256([]byte(download.URL.String()))
+	return hex.EncodeToString(address[:])
+}
+
 func openPart(ctx context.Context, root *os.Root, download Download) (*part, error) {
 	specification := download.File
 	name := partName(specification)
@@ -137,8 +145,7 @@ func openPart(ctx context.Context, root *os.Root, download Download) (*part, err
 	if err := target(root, marker); err != nil {
 		return nil, err
 	}
-	address := sha256.Sum256([]byte(download.URL.String()))
-	endpoint := hex.EncodeToString(address[:])
+	endpoint := download.endpoint()
 	file, err := root.OpenFile(name, os.O_RDWR|os.O_CREATE, 0o600)
 	if err != nil {
 		return nil, storage(err)
@@ -155,7 +162,9 @@ func openPart(ctx context.Context, root *os.Root, download Download) (*part, err
 	saved := readCheckpoint(root, marker)
 	// Bytes continue only under the checkpoint that describes them: another
 	// address, such as a changed mirror, starts over.
-	if !saved.usable(specification.Size, uint64(info.Size())) || saved.Endpoint != endpoint {
+	usable := saved.usable(specification.Size, uint64(info.Size()))
+	foreign := usable && saved.Received > 0 && saved.Endpoint != endpoint
+	if !usable || saved.Endpoint != endpoint {
 		saved = nil
 	}
 	var received uint64
@@ -181,6 +190,10 @@ func openPart(ctx context.Context, root *os.Root, download Download) (*part, err
 		remaining -= uint64(count)
 	}
 	value := &part{file: file, received: received, hash: digest, root: root, name: name, marker: marker, endpoint: endpoint}
+	if foreign {
+		value.foreign = true
+		return value, nil
+	}
 	if saved != nil && hex.EncodeToString(digest.Sum(nil)) != saved.SHA256 {
 		value.received, value.hash = 0, sha256.New()
 	}
@@ -235,7 +248,7 @@ func (value *part) reset() error {
 	if _, err := value.file.Seek(0, io.SeekStart); err != nil {
 		return storage(err)
 	}
-	value.received, value.hash, value.validator = 0, sha256.New(), nil
+	value.received, value.hash, value.validator, value.foreign = 0, sha256.New(), nil, false
 	return nil
 }
 

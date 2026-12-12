@@ -28,11 +28,14 @@ func BundledDefaults() []DefaultPackage {
 	return []DefaultPackage{}
 }
 
-// RetiredBundled names packages the application once bundled and now provides
-// itself. Startup removes a bundled installation of one; the removal record
-// and the captured versions stay, so earlier turns still resolve.
+// RetiredOfficial packages have been discontinued for both verified online
+// and bundled installations. A manually sourced package still owns its name.
+func RetiredOfficial() []string { return []string{"goals", "activity-board"} }
+
+// RetiredBundled excludes retired packages from new bundled and catalog
+// installs. Earlier turns still resolve their captured versions.
 func RetiredBundled() []string {
-	return []string{"media", "progress", "code", "web-search", "external-browser", "browser", "computer", "memory", "scheduled-tasks", "reminders", "provider-status", "statistics"}
+	return append(RetiredOfficial(), "media", "progress", "code", "web-search", "external-browser", "browser", "computer", "memory", "scheduled-tasks", "reminders", "provider-status", "statistics")
 }
 
 func manifestCatalogEntry(manifest Manifest, runtimes ...Runtime) protocol.PluginCatalogEntry {

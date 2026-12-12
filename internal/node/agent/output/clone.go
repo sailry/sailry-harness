@@ -195,6 +195,10 @@ func cloneMetadata(src canonical.Metadata) canonical.Metadata {
 				ProviderSession: clonePtr(src.Runtime.Inference.ProviderSession),
 				ReplayPrefix:    src.Runtime.Inference.ReplayPrefix,
 			}
+			if replay := src.Runtime.Inference.Persistent; replay != nil {
+				rt.Inference.Persistent = clonePtr(replay)
+				rt.Inference.Persistent.Output = cloneOptionalRaw(replay.Output)
+			}
 		}
 		if src.Runtime.Notes != nil {
 			notes := &canonical.OperationNotes{
@@ -205,8 +209,9 @@ func cloneMetadata(src canonical.Metadata) canonical.Metadata {
 			}
 			if src.Runtime.Notes.Context != nil {
 				pc := &canonical.PromptContext{
-					State:    src.Runtime.Notes.Context.State,
-					Retained: cloneOptionalSlice(src.Runtime.Notes.Context.Retained),
+					LongTaskDirective: src.Runtime.Notes.Context.LongTaskDirective,
+					State:             src.Runtime.Notes.Context.State,
+					Retained:          cloneOptionalSlice(src.Runtime.Notes.Context.Retained),
 				}
 				if len(src.Runtime.Notes.Context.Parts) != 0 {
 					pc.Parts = maps.Clone(src.Runtime.Notes.Context.Parts)

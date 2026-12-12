@@ -87,8 +87,6 @@ func TestNodeTurnDiagnostics(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer closeLog()
-			// Start lumberjack's rotation worker outside the synctest bubble.
-			logging.Emit(slog.LevelDebug)
 
 			synctest.Test(t, func(t *testing.T) {
 				ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute)

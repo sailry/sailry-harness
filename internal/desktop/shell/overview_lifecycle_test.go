@@ -1,6 +1,7 @@
 package shell
 
 import (
+	"slices"
 	"testing"
 	"time"
 
@@ -58,30 +59,26 @@ func TestOverviewLifecycle(t *testing.T) {
 	t.Run("first click stays open while an empty inventory loads", func(t *testing.T) {
 		f := newOverviewLifecycleFixture(t, 1000)
 		entry := f.app.overviews["overview-session"]
-		if entry == nil || entry.state.Docked || len(f.opened) != 0 {
-			t.Fatalf("initial overview state = %+v, visibility notifications %v", entry, f.opened)
+		if entry == nil || !entry.state.Docked || len(f.opened) != 0 {
+			t.Fatalf("unexpected initial state: %v, inventory notifications %v", entry, f.opened)
 		}
-		button, ok := headerButton(f.tester, i18n.In("en", "chat_assets_title"))
-		if !ok {
-			t.Fatal("the narrow conversation has no overview button")
-		}
-		f.tester.ClickAt(button.Bounds.X+button.Bounds.W/2, button.Bounds.Y+button.Bounds.H/2)
-		f.settle()
-		if f.app.overviews["overview-session"] != entry || !entry.state.Open() || entry.state.Docked || len(f.opened) != 1 || !f.opened[0] {
-			t.Fatalf("first click lost its popover: entry %+v, visibility notifications %v", entry, f.opened)
+		clickOverviewHeader(t, f.tester)
+		if f.app.overviews["overview-session"] != entry || !entry.inPanel || entry.state.Open() || len(f.opened) != 1 || !f.opened[0] {
+			t.Fatalf("first click lost its tab: entry %+v, notifications %v", entry, f.opened)
 		}
 		f.loading, f.complete = false, true
 		f.settle()
-		if !entry.state.Open() || entry.state.Docked || len(f.opened) != 1 {
+		if !entry.inPanel || entry.state.Open() || len(f.opened) != 1 {
 			t.Fatalf("empty inventory changed the presentation: entry %+v, visibility notifications %v", entry, f.opened)
 		}
-		if !f.tester.HasText(i18n.In("en", "chat_assets_waiting")) {
-			t.Fatal("the open popover does not show its empty inventory")
+		if !f.tester.HasText(i18n.In("en", "chat_assets_no_output")) || !f.tester.HasText(i18n.In("en", "chat_assets_no_sources")) {
+			t.Fatal("the open panel does not show its empty inventory")
 		}
 	})
 
 	t.Run("empty inventory keeps its card and layout while loading", func(t *testing.T) {
 		f := newOverviewLifecycleFixture(t, 1800)
+		clickOverviewHeader(t, f.tester)
 		entry := f.app.overviews["overview-session"]
 		if entry == nil || !entry.state.Docked || len(f.opened) != 1 || !f.opened[0] {
 			t.Fatalf("initial card state = %+v, visibility notifications %v", entry, f.opened)
@@ -101,8 +98,23 @@ func TestOverviewLifecycle(t *testing.T) {
 		}
 	})
 
+	t.Run("folding the panel releases its read once", func(t *testing.T) {
+		f := newOverviewLifecycleFixture(t, 1280)
+		f.complete = true
+		for range 2 {
+			f.app.togglePanel()
+			f.settle()
+			f.app.togglePanel()
+			f.settle()
+		}
+		if !slices.Equal(f.opened, []bool{true, false, true, false}) {
+			t.Fatalf("folding the panel restarted the inventory: %v", f.opened)
+		}
+	})
+
 	t.Run("leaving a visible overview closes its owner", func(t *testing.T) {
 		f := newOverviewLifecycleFixture(t, 1800)
+		clickOverviewHeader(t, f.tester)
 		f.app.Page = SettingsPage
 		f.settle()
 		if _, exists := f.app.overviews["overview-session"]; exists {
@@ -115,6 +127,7 @@ func TestOverviewLifecycle(t *testing.T) {
 
 	t.Run("sweeping a removed owner uses the callback that opened it", func(t *testing.T) {
 		f := newOverviewLifecycleFixture(t, 1800)
+		clickOverviewHeader(t, f.tester)
 		f.app.Hooks.Overview = func(*ui.Context, *viewmodel.Conversation) *composer.Overview {
 			return &composer.Overview{}
 		}

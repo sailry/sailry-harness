@@ -346,7 +346,7 @@ func (r *Runtime) scopedConversation(c *ui.Context, cv *viewmodel.Conversation, 
 			if ctx.HideModelPicker || ctx.SelectModel == nil {
 				notice := &composer.TrayNotice{
 					Text:    i18n.T(c, "composer_notice_no_model"),
-					Warning: true,
+					Warning: true, ModelHint: true,
 				}
 				if ctx.SelectModel != nil || (ctx.ModelPickerHooks != nil && ctx.ModelPickerHooks.OnEmptyClick != nil) {
 					notice.ActionLabel = i18n.T(c, "composer_manage_models")
@@ -366,7 +366,7 @@ func (r *Runtime) scopedConversation(c *ui.Context, cv *viewmodel.Conversation, 
 				Text:        i18n.T(c, "composer_notice_select_model"),
 				ActionLabel: i18n.T(c, "composer_select_model"),
 				OnAction:    func() { comp.OpenModelList() },
-				Warning:     true,
+				Warning:     true, ModelHint: true,
 			}
 		}
 	}
@@ -431,7 +431,7 @@ func (r *Runtime) scopedConversation(c *ui.Context, cv *viewmodel.Conversation, 
 	}
 	ctx.Stale = func(reference composer.Reference) bool { return staleReference(ctx, reference) }
 	r.bindComposerAttachments(actions)
-	ctx.AboveSlot = r.followUpSlot(cv, comp, ctx)
+	ctx.AboveSlot = nil
 	return ctx, actions
 }
 
@@ -790,6 +790,7 @@ func (r *Runtime) entityMentionPages() []composer.Reference {
 
 func conversationInput(m composer.Message) protocol.ConversationInput {
 	input := protocol.DefaultConversationInput()
+	input.LongTask = m.LongTask
 	input.Text = m.Text
 	for _, attachment := range m.Attachments {
 		if id, err := protocol.ParseAttachmentID(attachment.ID); err == nil {
@@ -1168,7 +1169,8 @@ func (x *conversationActions) finishSubmission(output protocol.Output, draftSess
 		files = x.restore.Attachments
 	}
 	x.r.attachmentsCommitted(files)
-	if composerFingerprint(x.comp) == x.restoreDraft {
+	unchanged := composerFingerprint(x.comp) == x.restoreDraft
+	if unchanged {
 		x.comp.Draft = ""
 		x.comp.References = nil
 		x.comp.Attachments = nil

@@ -114,6 +114,11 @@ plugins_install: インストール
 plugins_information: 情報
 composer: 何を達成したいかを説明してください
 composer_attachment: 添付ファイルを追加
+composer_long_task: 長時間タスク
+composer_long_task_active: 完了すると自動で終了します。途中で終了するには停止を押してください。
+composer_long_task_driver: オフにするまで %{driver} で実行
+composer_long_task_on: オフにするまで有効
+composer_long_task_unavailable: 待機中の会話、実行モード、ツール対応モデルが必要です
 send: 送信
 chat_stop: 停止
 composer_select_model: モデルを選択
@@ -655,12 +660,12 @@ composer_mode_flagship: 協働
 composer_mode_code_description: コードやファイル、資料を扱い、幅広い作業に対応
 composer_mode_plan_description: プロジェクトや方針を計画し、コード実行やファイル書き込みは行いません
 composer_mode_flagship_description: 複数エージェントでコードやファイルを扱い、リファクタリングや整理に対応
-composer_permission_ask: いつも聞く
 composer_permission_smart: スマート権限
+composer_permission_smart_description: 通常・サンドボックス内の操作を自動承認し、リスクのある編集やコマンドは確認する
+composer_permission_ask: いつも聞く
 composer_permission_project: プロジェクトアクセス
 composer_permission_full: フルアクセス
 composer_permission_ask_description: ファイルを編集したりコマンドを実行する前に確認する(E)
-composer_permission_smart_description: 通常・サンドボックス内の操作を自動承認し、リスクのある編集やコマンドは確認する
 composer_permission_project_description: プロジェクトファイルを自動的に編集します。コマンドを実行する前に確認します
 composer_permission_full_description: プロジェクトの外部を含むファイルを編集し、コマンドを自動的に実行します
 composer_host_local: ローカル
@@ -929,18 +934,12 @@ sandbox_settings_conflict: コマンドサンドボックスの設定が変更�
 sandbox_settings_failed: コマンドサンドボックスの設定を読み込みまたは保存できませんでした
 sandbox_settings_saved: 保存済み
 sandbox_settings_unknown: コマンドサンドボックスの設定の保存を確認できませんでした。再読み込みしてください
-settings_prompt_suggestions: 返信後に候補を表示
-settings_prompt_suggestions_description: 返信のあと直近のやり取りから次の質問を提案
-settings_suggestion_model: 候補のモデル
-settings_suggestion_model_follow: 会話のモデルに従う
-suggestion_settings_failed: 候補の設定を読み込みまたは保存できませんでした
-suggestion_settings_conflict: 候補の設定が変更されました。再読み込みしてください
-suggestion_settings_unknown: 候補の設定の保存を確認できませんでした。再読み込みしてください
 session_order_created: 作成日時
 session_order_updated: 更新日時
 session_order_recent: 最近の更新
 session_order_name: 名前
 sidebar_sort: 並べ替え
+sidebar_toggle_two_line: 2行表示を切り替え
 settings_about_description: アプリケーションのバージョンとビルド情報
 settings_backup_description: データとバックアップを管理
 settings_build: ビルドタイプ
@@ -1040,6 +1039,7 @@ telemetry_metrics_description: 匿名の機能使用回数
 telemetry_reset_action: リセット
 telemetry_saved: プライバシー設定を保存しました
 telemetry_send_action: 診断情報を送信
+telemetry_send_incident: '%{time} のエラーを報告'
 telemetry_support: サポート
 telemetry_title: 診断とプライバシー
 telemetry_unknown: 結果は不明です。再読み込みして確認してください
@@ -1424,6 +1424,7 @@ pane_drag: 分割するにはドラッグ
 pane_group: 分割グループ %{number}
 pane_restore: Restore
 pane_limit: A split holds %{count} panes at most
+pane_too_narrow: 分割するにはウィンドウの幅を広げてください
 workspace_tab_keep: 開いたままにする
 workspace_tab_release: 固定を解除
 workspace_tab_unsplit: 分割を解除
@@ -1834,6 +1835,9 @@ telemetry_diagnostics_failed: 診断情報の送信を確認できませんで�
 settings_build_debug: 開発
 settings_build_release: リリース
 updates_source_unready: 更新ソースが設定されていません
+updates_check_failed: 更新を確認できませんでした
+updates_access_denied: 更新サーバーへのアクセスが拒否されました
+updates_rate_limited: 更新リクエストが多すぎます。しばらくしてから再試行してください
 updates_manifest_invalid: メタデータの更新が不正です
 updates_signature_invalid: 更新署名が無効です
 updates_digest_invalid: 更新パッケージが損傷しています
@@ -1966,6 +1970,11 @@ queue_draft_present: 入力欄に下書きがあります
 tool_read_skill_resource: スキルリソースを読み込む
 tool_session_title: セッションのタイトルを設定
 queue_read: 表示
+sidebar_workspace: ワークスペース
+sidebar_local_host: ローカルホスト
+chat_assets_current: 現在のセッション
+chat_assets_project: プロジェクトのセッション
+chat_assets_usage: コンテキスト使用量
 chat_assets_title: アクティビティ
 chat_assets_activity: Bot
 chat_assets_changes: 変更

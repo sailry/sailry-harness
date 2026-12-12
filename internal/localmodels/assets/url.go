@@ -7,6 +7,24 @@ import (
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
+func validAddress(address *url.URL) bool {
+	return address != nil && address.Scheme == "https" && address.Hostname() != "" && address.User == nil && address.Fragment == ""
+}
+
+// Downloads preserves the exact repository, revision and hashes selected by
+// the user. A custom mirror only replaces the permitted origin.
+func Downloads(files []protocol.ModelsAsset, mirror *string) ([]Download, error) {
+	downloads := make([]Download, 0, len(files))
+	for _, asset := range files {
+		address, err := URL(asset, mirror)
+		if err != nil {
+			return nil, err
+		}
+		downloads = append(downloads, Download{File: File{Name: asset.Name, Size: asset.Bytes, SHA256: asset.Sha256}, URL: address})
+	}
+	return downloads, nil
+}
+
 // URL is the immutable address of one pinned asset. A mirror replaces only the
 // Hugging Face origin.
 func URL(asset protocol.ModelsAsset, mirror *string) (*url.URL, error) {

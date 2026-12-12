@@ -65,7 +65,41 @@ type ConversationIdentity struct {
 	Avatar      func(*ui.Context, float32)
 }
 
+// SetModelControl lets a mount place the native model controls in a custom
+// popover. The renderer and any model-specific notice are frame-local.
+// Other notices stay in the tray. Nil restores the stock chip.
+func (s *ConversationSpec) SetModelControl(draw func(c *ui.Context, label, draft string, compact bool, open *bool, width float32, hint *ComposerNotice, controls func(*ui.Context))) {
+	s.ModelControl = draw
+}
+
+// SetModelPicker replaces the direct model list inside SetModelControl.
+// The controls callback invokes draw only while rendering the picker. Options
+// are a snapshot. Use its frame-local callbacks to change the active composer.
+// Fixed recipients and member editors retain the native controls.
+func (s *ConversationSpec) SetModelPicker(draw func(*ui.Context, kit.ModelSelectProps)) {
+	s.ModelPicker = draw
+}
+
+// SetModelNotice routes a mount's model-specific guidance through its model
+// control when available. The same guidance stays visible on other surfaces.
+func (s *ConversationSpec) SetModelNotice(get func(*ui.Context) *ComposerNotice) {
+	if get == nil {
+		s.ComposerNotice = nil
+		return
+	}
+	s.ComposerNotice = func(c *ui.Context) *ComposerNotice {
+		if n := get(c); n != nil {
+			hint := *n
+			hint.ModelHint = true
+			return &hint
+		}
+		return nil
+	}
+}
+
 type ConversationSpec struct {
+	ModelPicker  func(*ui.Context, kit.ModelSelectProps)
+	ModelControl func(c *ui.Context, label, draft string, compact bool, open *bool, width float32, hint *ComposerNotice, controls func(*ui.Context))
 	// ResourcePanelScope opts this transcript into its module page's shared
 	// right panel. It returns the expected WorkspaceSlots.PanelScope on the
 	// UI thread. An empty or mismatched scope does not admit scoped resources.
@@ -124,6 +158,8 @@ type ConversationSpec struct {
 	// DefaultSpeaker, if given, supplies the default assistant name and avatar
 	// for replies in this mount that have no explicit addressed speaker.
 	DefaultSpeaker func() ConversationIdentity
+	// WelcomeTargetID opts a module draft into the shared destination picker.
+	WelcomeTargetID string
 	// HideWelcomeShortcuts omits development prompt cards from this mount's
 	// empty conversation without replacing its identity or native composer.
 	HideWelcomeShortcuts bool
@@ -251,8 +287,10 @@ type ConversationOverview struct {
 
 // PanelTabSpec registers a dynamic module-owned tab in the window's right panel.
 type PanelTabSpec struct {
-	Kind string
-	Key  string
+	// OwnsInset lets a full-width scroll view inset its content only.
+	OwnsInset bool
+	Kind      string
+	Key       string
 	// Title is the static fallback tab title when TitleFunc is nil or returns empty.
 	Title string
 	// TitleFunc, when non-nil, is evaluated live on every frame for the tab title.
@@ -308,13 +346,14 @@ type SendMessageRequest struct {
 	OnSettled  func(bool)
 }
 
-// ComposerNotice describes a status strip stacked directly onto the top edge
-// of the composer surface, using the queue tray's tucked layout.
+// ComposerNotice describes guidance in the toolbar or above the composer.
 type ComposerNotice struct {
 	Text        string
 	ActionLabel string
 	OnAction    func()
 	Warning     bool
+	// ModelHint uses the inline model control when available.
+	ModelHint bool
 }
 
 // ConversationPrompt is a starter a mount offers over its empty
@@ -348,9 +387,31 @@ type ConversationSource struct {
 	Open  func()
 }
 
+// DraftTransfer moves only unsent input between two writable native drafts.
+// Execution settings and permissions always remain with the destination.
+type DraftTransfer interface {
+	MoveInputTo(DraftTransfer) bool
+	ProductAttachmentKeys() ([]string, bool)
+}
+
+// ProductAttachmentKeys reports the product-owned cards still in the
+// current draft, including uploads. An unavailable mount is not an empty
+// draft. This exposes neither local paths nor unrelated user attachments.
+func (v Conversation) ProductAttachmentKeys() ([]string, bool) {
+	if v.Transfer == nil {
+		return nil, false
+	}
+	return v.Transfer.ProductAttachmentKeys()
+}
+
+func (v Conversation) MoveDraftTo(dst Conversation) bool {
+	return v.Transfer != nil && dst.Transfer != nil && v.Transfer.MoveInputTo(dst.Transfer)
+}
+
 type Conversation struct {
-	Render func(*ui.Context)
-	Header func(*ui.Context, string)
+	Transfer DraftTransfer
+	Render   func(*ui.Context)
+	Header   func(*ui.Context, string)
 	// SelectedSession reports the current history selection, or zero for a
 	// draft or an as-yet unselected mount. Call on the UI thread.
 	SelectedSession func() protocol.SessionID
@@ -359,6 +420,9 @@ type Conversation struct {
 	// mount shows its draft and returns false. Only unpinned mounts can focus.
 	// Call on the UI thread.
 	FocusSession func(protocol.SessionID) bool
+	// StartNewSession starts a fresh unsent draft in an unpinned mount and
+	// focuses its composer. Call on the UI thread.
+	StartNewSession func()
 	// ResumeConversation leaves read-only history for the continuous mount's
 	// current conversation or retained draft. Call on the UI thread.
 	ResumeConversation func()

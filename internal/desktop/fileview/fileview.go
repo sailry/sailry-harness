@@ -158,7 +158,7 @@ func Content(c *ui.Context, v *View, key string, f conversation.File, cb Callbac
 	ui.Scroll(c.Key("artifact-" + key)).Grow(1).MinHeight(0).Children(func() {
 		switch f.Kind {
 		case conversation.MarkdownFile:
-			ui.Column(c).Padding(16, 20).Children(func() { kit.Markdown(c, f.Text, kit.MarkdownProps{Options: cb.Markdown}) })
+			ui.Column(c).Padding(16, 20).Children(func() { kit.Markdown(c, f.Text, kit.MarkdownProps{Variant: kit.MarkdownFile, Options: cb.Markdown}) })
 		case conversation.ImageFile:
 			ui.Box(c).FillWidth().Padding(16).Center().Children(func() {
 				if f.Image == nil || f.Image.Source == nil {
@@ -180,9 +180,16 @@ func Content(c *ui.Context, v *View, key string, f conversation.File, cb Callbac
 // Dialog opens pictures in the shared image viewer and other files in a
 // preview over the page. Escape, the backdrop and the close button close it.
 func Dialog(c *ui.Context, key any, v *View, f conversation.File, open *bool, cb Callbacks) {
+	// The owner may stop drawing immediately after dismissal, so release the
+	// editor and gallery on the closing frame, including Escape and backdrop.
+	defer func() {
+		if !*open {
+			v.editor = nil
+			v.images = kit.Viewer[conversation.Image]{}
+		}
+	}()
 	if f.Kind == conversation.ImageFile && (f.State == conversation.PreviewReady || f.State == conversation.PreviewLoading) {
 		if !*open {
-			v.images.Open = false
 			return
 		}
 		image := conversation.Image{ID: f.ID, Name: f.Name()}

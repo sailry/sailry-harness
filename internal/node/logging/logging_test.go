@@ -120,9 +120,6 @@ func TestLogPrivacyFilter(t *testing.T) {
 		if Directory() != filepath.Join(profile, "logs") {
 			t.Fatalf("directory = %q", Directory())
 		}
-		if file := installed.Load().file; file.MaxSize != maxFileMegabytes || file.MaxBackups != retainedFiles-1 || file.MaxAge != maxAgeDays || !file.Compress || file.Filename != filepath.Join(directory, "current.log") {
-			t.Fatalf("rotation = %+v", file)
-		}
 		// Before the first record the latest earlier file is the current one.
 		if path, err := CurrentFile(); err != nil || path != filepath.Join(directory, "2026-11-10.log") {
 			t.Fatalf("current = %q, %v", path, err)

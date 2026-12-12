@@ -2,11 +2,11 @@ package statisticsdesktop
 
 import (
 	"fmt"
-	"math"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/sailry/sailry-harness/internal/desktop/conversation"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
@@ -67,20 +67,6 @@ func formatExactTime(ms int64, loc *time.Location) string {
 		at.Hour(), at.Minute(), at.Second(), at.Nanosecond()/1_000_000, zone)
 }
 
-// requestCacheHit returns the floored whole-percent cache hit rate, or false
-// when input or cached count is absent or input is zero.
-func requestCacheHit(input, cached *uint64) (int, bool) {
-	if input == nil || cached == nil || *input == 0 {
-		return 0, false
-	}
-	c := min(*cached, *input)
-	r, ok := ratioPercent(c, *input)
-	if !ok {
-		return 0, false
-	}
-	return int(math.Floor(r)), true
-}
-
 func isLateStart(firstTokenUs *uint64) bool {
 	return firstTokenUs != nil && *firstTokenUs > slowFirstTokenUs
 }
@@ -121,13 +107,13 @@ func formatRequestRows(items []protocol.UsageRequest, t translateFunc, now time.
 			v := req.Tokens.Output
 			outputPtr = &v
 		}
-		if req.Tokens.CachedInput > 0 || req.CachedInputReported {
+		if (req.Tokens.CachedInput > 0 || req.CachedInputReported) && (inputPtr == nil || req.Tokens.CachedInput <= *inputPtr) {
 			v := req.Tokens.CachedInput
 			cachedPtr = &v
 		}
 		reasoning := req.Tokens.Reasoning
 
-		rate, hasRate := requestCacheHit(inputPtr, cachedPtr)
+		rate, hasRate := conversation.CacheHitRate(inputPtr, cachedPtr)
 		lowCache := hasRate && rate < lowCacheThreshold
 
 		cacheTipLines := []string{fmt.Sprintf("%s: %s", t("usage_column_cached"), exactUint(cachedPtr))}
@@ -165,7 +151,7 @@ func formatRequestRows(items []protocol.UsageRequest, t translateFunc, now time.
 		rateText := unknown
 		cachedCell := requestCell{text: unknown, tone: toneMuted, tooltip: strings.Join(cacheTipLines, "\n")}
 		if hasRate {
-			rateText = fmt.Sprintf("%d%%", rate)
+			rateText = conversation.CacheHitLabel(rate)
 			tone := toneNormal
 			if lowCache {
 				tone = toneWarning

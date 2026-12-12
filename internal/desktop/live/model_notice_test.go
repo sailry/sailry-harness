@@ -7,6 +7,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/client"
+	"github.com/sailry/sailry-harness/internal/desktop/composer"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/preferences"
 	"github.com/sailry/sailry-harness/internal/desktop/shell"
@@ -14,6 +15,28 @@ import (
 	"github.com/sailry/sailry-harness/internal/protocol"
 	providersdesktop "github.com/sailry/sailry-harness/modules/providers/desktop"
 )
+
+func TestMountedModelControlKeepsSpecificModelAction(t *testing.T) {
+	var got *view.ComposerNotice
+	var spec view.ConversationSpec
+	spec.SetModelControl(func(_ *ui.Context, _, _ string, _ bool, _ *bool, _ float32, hint *view.ComposerNotice, _ func(*ui.Context)) {
+		got = hint
+	})
+	notice := &view.ComposerNotice{Text: "Select a Bot model", ModelHint: true, OnAction: func() {}}
+	ctx := &composer.Context{HideModelPicker: true, Notice: notice, SelectModel: func() {}}
+	bindMountedModelControl(nil, ctx, &spec, true)
+	ctx.ModelControl(nil, "", "", false, nil, 0, nil)
+	if got != notice || ctx.Notice != nil {
+		t.Fatal("the custom model control must own the Bot action even with an empty catalog")
+	}
+	notice.ModelHint = false
+	ctx.Notice = notice
+	bindMountedModelControl(nil, ctx, &spec, true)
+	ctx.ModelControl(nil, "", "", false, nil, 0, nil)
+	if got != nil || ctx.Notice != notice {
+		t.Fatal("unrelated guidance must remain in the tray")
+	}
+}
 
 func TestExistingSessionAutoSelectsDefaultModelAndHidesTopBanner(t *testing.T) {
 	// Case 1: existing session with no bound model + available provider model

@@ -11,6 +11,7 @@ market_kind: 市场类型
 market_search_plugins: "搜索插件"
 market_search_skills: "搜索技能"
 market_search_themes: "搜索主题"
+market_categories: "全部分类"
 market_all: "全部"
 market_installed_only: "只看已安装"
 market_no_themes: "暂无匹配主题"

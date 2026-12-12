@@ -80,12 +80,24 @@ func TestRecordFailureReportRef(t *testing.T) {
 	fault := protocol.Fault{Code: protocol.ErrorCodeUnavailable, Message: "private path", ReportRef: ref}
 	owned := fault
 	owned.ReportOwned = true
+	incident := owned
+	incident.ReportIncident = true
 	delivered := func(kind string, fault protocol.Fault, completion bool) error {
 		var node protocol.NodeID
 		controller := client.New(link.NewLocal(node, node, diagnosticHandler{fault: fault, completion: completion}))
 		t.Cleanup(func() { _ = controller.Close() })
 		_, err := controller.Do(t.Context(), protocol.Command{Kind: kind})
 		return err
+	}
+	offline := incident
+	offline.Details = &protocol.FaultDetails{Kind: "network"}
+	if IncidentReference(delivered("write_file", incident, true)) != ref ||
+		IncidentReference(delivered("write_file", incident, false)) != ref ||
+		IncidentReference(delivered("write_file", owned, true)) != "" ||
+		IncidentReference(delivered("write_file", offline, true)) != "" ||
+		IncidentReference(delivered("write_file", fault, false)) != "" ||
+		IncidentReference(&link.FaultError{Fault: incident}) != "" {
+		t.Fatal("only a delivered, owned, unexpected failure should offer diagnostics")
 	}
 	for _, test := range []struct {
 		name      string
@@ -99,6 +111,7 @@ func TestRecordFailureReportRef(t *testing.T) {
 		{"client completion", "desktop", "write_file", fmt.Errorf("save: %w", delivered("write_file", fault, true)), slog.LevelWarn, ref},
 		{"legacy read", "desktop", "provider_query_failed", delivered("discover_models", fault, true), slog.LevelError, ref},
 		{"owned read", "desktop", "provider_query_failed", delivered("discover_models", owned, true), slog.LevelWarn, ref},
+		{"owned incident", "desktop", "write_file", delivered("write_file", incident, true), slog.LevelWarn, ref},
 		{"legacy peer without reference", "desktop", "write_file", delivered("write_file", protocol.Fault{Code: fault.Code}, true), slog.LevelError, nil},
 		{"invalid peer reference", "desktop", "write_file", delivered("write_file", protocol.Fault{Code: fault.Code, ReportRef: "private/path", ReportOwned: true}, true), slog.LevelError, nil},
 		{"ownership without reference", "desktop", "write_file", delivered("write_file", protocol.Fault{Code: fault.Code, ReportOwned: true}, true), slog.LevelError, nil},

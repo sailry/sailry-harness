@@ -16,7 +16,7 @@ func TestGuideRaceReporting(t *testing.T) {
 	c, endpoint := control(true, false)
 	defer c.Close()
 	fields := logging.Fields{"area": "command", "operation": "guide_queued_turn", "phase": "failed", "code": "conflict", "reason_code": "recipient_stopping", "detail": plantedPath, "request": plantedSecret}
-	for range queueBurstCount - 1 {
+	for range burstCount - 1 {
 		c.Record(slog.LevelWarn, fields)
 	}
 	c.reports.Wait()
@@ -27,7 +27,7 @@ func TestGuideRaceReporting(t *testing.T) {
 	c.Configure(protocol.TelemetrySettings{InstallationID: id})
 	c.Record(slog.LevelWarn, fields)
 	c.Configure(protocol.TelemetrySettings{Errors: true, InstallationID: id})
-	for range queueBurstCount - 1 {
+	for range burstCount - 1 {
 		c.Record(slog.LevelWarn, fields)
 	}
 	c.reports.Wait()
@@ -45,13 +45,13 @@ func TestGuideRaceReporting(t *testing.T) {
 	assertClean(t, "queue burst", events[0])
 
 	at := time.Now().Add(5 * time.Minute)
-	for n := 1; n <= queueBurstCount; n++ {
-		if c.queueBurstLocked(fields, at) != (n == queueBurstCount) {
+	for n := 1; n <= burstCount; n++ {
+		if c.queueBurstLocked(fields, at) != (n == burstCount) {
 			t.Fatalf("new window: unexpected threshold at %d", n)
 		}
 	}
 	fields["reason_code"] = "recipient_not_task"
-	for range queueBurstCount {
+	for range burstCount {
 		if c.queueBurstLocked(fields, at) {
 			t.Fatal("invalid recipient was counted as a race")
 		}

@@ -79,7 +79,7 @@ func Breadcrumbs(c *ui.Context, key any, segments []string, disabled bool, onSel
 				if i == 0 && seg == "/" {
 					ui.Icon(c, icons.HardDrive).FontSize(13).Shrink(0).TextColor(tone)
 				}
-				ui.Text(c, seg).FontSize(13).TextColor(tone).MinWidth(0).SingleLine()
+				ui.Text(c, seg).FontSize(kit.RowFont).TextColor(tone).MinWidth(0).SingleLine()
 			})
 			if onSelect != nil {
 				b.OnClick(func() { onSelect(idx) })

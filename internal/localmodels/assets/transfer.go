@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"os"
 	"time"
 
 	"github.com/shirou/gopsutil/v4/disk"
@@ -32,13 +33,16 @@ func Client(transport http.RoundTripper) *http.Client {
 // are kept, partial files resume from their checkpoint, and every published
 // file matches its pinned size and SHA-256.
 func Prepare(ctx context.Context, client *http.Client, directory string, downloads []Download, notify func(Progress)) error {
+	return prepare(ctx, client, directory, downloads, notify, nil)
+}
+
+func prepare(ctx context.Context, client *http.Client, directory string, downloads []Download, notify func(Progress), route func(*os.Root, int) []Download) error {
 	if ctx.Err() != nil {
 		return ErrCancelled
 	}
 	files := make([]File, 0, len(downloads))
 	for _, download := range downloads {
-		address := download.URL
-		if address.Scheme != "https" || address.Hostname() == "" || address.User != nil || address.Fragment != "" {
+		if !validAddress(download.URL) {
 			return ErrInvalidAsset
 		}
 		files = append(files, download.File)
@@ -57,8 +61,8 @@ func Prepare(ctx context.Context, client *http.Client, directory string, downloa
 	phase := Inspecting
 	report := func(done uint64) { notify(progress(phase, done, total, transferred, time.Since(started))) }
 	report(completed)
-	for _, download := range downloads {
-		specification := download.File
+	for index := range downloads {
+		specification := downloads[index].File
 		if ctx.Err() != nil {
 			return ErrCancelled
 		}
@@ -82,6 +86,13 @@ func Prepare(ctx context.Context, client *http.Client, directory string, downloa
 				report(completed)
 				return nil
 			}
+			// Choose a mirror only for the first missing file, with its
+			// checkpoint protected by the same lock as the transfer.
+			if route != nil {
+				downloads = route(root, index)
+				route = nil
+			}
+			download := downloads[index]
 			partial, err := openPart(ctx, root, download)
 			if err != nil {
 				return err
@@ -105,7 +116,9 @@ func Prepare(ctx context.Context, client *http.Client, directory string, downloa
 					return storage(syncErr)
 				}
 				if err != nil {
-					if errors.Is(err, ErrInvalidAsset) || partial.received == 0 {
+					if partial.foreign {
+						_ = partial.file.Close()
+					} else if errors.Is(err, ErrInvalidAsset) || partial.received == 0 {
 						if discardErr := partial.discard(); discardErr != nil {
 							return discardErr
 						}
@@ -210,9 +223,6 @@ func receive(ctx context.Context, client *http.Client, item Download, partial *p
 			switch {
 			case response.StatusCode == http.StatusPartialContent && resuming && ranged(response, partial.received, size) && partial.validator.matches(response):
 			case response.StatusCode == http.StatusOK:
-				if err := partial.reset(); err != nil {
-					return false, err
-				}
 				if response.ContentLength >= 0 && uint64(response.ContentLength) != size {
 					return false, ErrInvalidAsset
 				}
@@ -229,6 +239,11 @@ func receive(ctx context.Context, client *http.Client, item Download, partial *p
 			}
 			if encoding := response.Header.Get("Content-Encoding"); encoding != "" && encoding != "identity" {
 				return false, ErrInvalidAsset
+			}
+			if response.StatusCode == http.StatusOK {
+				if err := partial.reset(); err != nil {
+					return false, err
+				}
 			}
 			partial.headers(response)
 			if err := partial.checkpoint(); err != nil {

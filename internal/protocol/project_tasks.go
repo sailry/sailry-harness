@@ -30,11 +30,13 @@ type StartProjectTaskInput struct {
 	// SourcePermission is the execution policy selected by the paired desktop
 	// for this task, independently of the dispatching conversation's permission.
 	SourcePermission *Permission `json:"source_permission,omitempty"`
+	// SourceLongTask is captured by the dispatcher, never chosen by a tool.
+	SourceLongTask bool `json:"source_long_task,omitempty"`
 }
 
 // HasSourceSettings reports whether this dispatch carries desktop-authorized settings.
 func (input StartProjectTaskInput) HasSourceSettings() bool {
-	return input.SourceModel != nil || input.SourcePermission != nil
+	return input.SourceModel != nil || input.SourcePermission != nil || input.SourceLongTask
 }
 
 // RequestsIsolatedWorktree makes the selected worktree the source for a new checkout.

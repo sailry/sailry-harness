@@ -85,9 +85,16 @@ func (a *App) ActiveTerminal() string {
 // panelProject is the project of the shown panel's pane in the preview: the
 // sample terminal's own, or the selected conversation's.
 func (a *App) panelProject() *viewmodel.Project {
-	target := a.ActiveWorkspacePane()
-	if target.Kind == "" {
-		return a.Data.ProjectOf(a.Sidebar.Selected)
+	return a.panelProjectFor(a.PanelTarget())
+}
+
+func (a *App) panelProjectFor(target panes.Target) *viewmodel.Project {
+	if target.Kind == "" || target.Kind == panes.Session {
+		sid := target.ID
+		if sid == "" {
+			sid = a.Sidebar.Selected
+		}
+		return a.Data.ProjectOf(sid)
 	}
 	if t := a.workspaceTerminal(target.ID); target.Kind == panes.Terminal && t != nil {
 		for _, pr := range a.Data.Projects {

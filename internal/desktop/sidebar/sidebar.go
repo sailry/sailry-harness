@@ -5,6 +5,7 @@ package sidebar
 import (
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -20,10 +21,10 @@ import (
 
 // Layout metrics.
 const (
-	rowHeight = 28
-	indent    = 30 // conversation rows under a project
-	guideX    = 16 // the status slot's center, from the row's left edge
-	rowGap    = 2  // between rows, so two highlighted rows stay apart
+	rowHeight    = kit.SidebarChildHeight
+	rowGap       = 4
+	treeIndent   = kit.SidebarChildInset
+	pinnedIndent = 12
 )
 
 // State is the sidebar's part of the app state.
@@ -41,6 +42,8 @@ type State struct {
 	// names and whose metrics it shows; the runtime sets it. Empty falls back
 	// to the local host.
 	FooterHost string
+	// HostConnection reports the monitor's connection status when known.
+	HostConnection func(id string) (connected, known bool)
 	// ManageHosts opens Settings → Remote connections from the footer's host
 	// menu; nil leaves the entry out.
 	ManageHosts func()
@@ -50,6 +53,7 @@ type State struct {
 	ProjectRowBadge    func(*ui.Context, *viewmodel.Project) string
 	ProjectMenuActions func(*ui.Context, *ui.Menu, *viewmodel.Project)
 	Sections           func(*ui.Context) []Section
+	NewChatHint        string // shortcut shown on the workspace pencil while the modifier is held
 	NewSessionEntries  func(*ui.Context) []NewSessionEntry
 	// Terminal is the project terminal the workspace shows, whose row is
 	// selected instead of a conversation's; the shell sets it.
@@ -57,6 +61,7 @@ type State struct {
 	terminalName string // localized fallback used by display and range selection
 	Preview      bool
 	Archived     bool // show archived sessions across the sidebar, without changing selection
+	TwoLine      bool // show 2-line conversation previews in the Projects section
 	// Sort is the order of the projects and of the conversations in the
 	// chats and in each project, as a Sort: the session order preference,
 	// which the sort menu sets. New gives the sidebar its own, SortUpdated;
@@ -81,6 +86,9 @@ type State struct {
 	renaming         string // the conversation renamed in place
 	draft            string // its title as typed
 	drawn            bool   // its input has been built this frame
+	secRenameKey     string // the contributed section row renamed in place
+	secRenameText    string
+	secRenameFocus   bool
 	renameKind       rowKind
 	renameTarget     *viewmodel.Conversation
 	renamePending    bool
@@ -247,31 +255,36 @@ func Navigation(c *ui.Context, s *State) {
 	kit.SidebarPane{
 		Key: "sessions",
 		Header: func() {
-			s.newSessionButton(c, i18n.T(c, "conversation"))
+			s.workspaceHeader(c)
 		},
 		Footer: func() {
 			s.footer(c)
 		},
-	}.Draw(c, func() {
+	}.DrawGrouped(c, func() {
 		var sections []Section
 		if s.Sections != nil {
 			sections = s.Sections(c)
 		}
-		s.sections(c, sections, true)
-		// Hosts are not a group: the rail's host button names the current one and opens
-		// its monitor (Settings → Remote connections lists every device).
-		if pinned := s.pinned(); len(pinned) > 0 {
-			section(c, s, "pinned", i18n.T(c, "sidebar_pinned"), nil, func() {
-				ui.Column(c).Gap(rowGap).Children(func() {
-					limited(c, s, "pinned", pinned, func(cv *preview.Conversation) {
-						s.conversation(c, cv, rowPinned)
+		pinned := s.pinned()
+		if len(sections) > 0 || len(pinned) > 0 {
+			// Leave most of the sidebar for projects even with long Bot threads.
+			ui.Column(c.Key("session-groups")).MaxHeightPercent(45).Shrink(0).Gap(14).Children(func() {
+				s.sections(c, sections, true)
+				if len(pinned) > 0 {
+					section(c, s, "pinned", i18n.T(c, "sidebar_pinned"), nil, func() {
+						ui.Column(c).Gap(rowGap).Children(func() {
+							limited(c, s, "pinned", pinnedIndent, pinned, func(cv *preview.Conversation) {
+								s.conversation(c, cv, rowPinned)
+							})
+						})
 					})
-				})
+				}
+				s.sections(c, sections, false)
 			})
+			ui.Box(c.Key("project-divider")).Height(1).Shrink(0).MarginX(12).Background(theme.Of(c).WorkspaceBorder()).PassThrough()
 		}
-		s.sections(c, sections, false)
 		section(c, s, "projects", i18n.T(c, "projects"), &add{label: "project_add", run: func() { s.OpenEditor(nil) }}, func() {
-			ui.Column(c).Gap(rowGap).Children(func() {
+			ui.Column(c).Gap(kit.SidebarRowGap).Children(func() {
 				for _, pr := range s.projects() {
 					s.project(c, pr)
 				}
@@ -280,8 +293,7 @@ func Navigation(c *ui.Context, s *State) {
 	})
 }
 
-// footerHost is the host the rail's host button names: the runtime's,
-// else the local one, else the first.
+// footerHost prefers the open monitor, then the session's host, then the local one.
 func (s *State) footerHost() (viewmodel.Host, bool) {
 	if s.Data == nil || s.Data.Workspace == nil || len(s.Data.Workspace.Hosts) == 0 {
 		return viewmodel.Host{}, false
@@ -307,7 +319,10 @@ func (s *State) hostTitle(c *ui.Context, host viewmodel.Host) string {
 	if title == "" {
 		title = host.ID
 	}
-	if s.Preview || title == "local_host_name" {
+	if host.Local && title == "local_host_name" {
+		return i18n.T(c, "sidebar_local_host")
+	}
+	if s.Preview {
 		title = i18n.T(c, title)
 	}
 	return title
@@ -323,31 +338,46 @@ func (s *State) openHost(id string) {
 	}
 }
 
-// HostButton is the rail's host control, size DIP square: the current
-// host's platform mark. With one host and no Remote connections it opens
-// that host's monitor; otherwise it opens a menu of hosts, ending with
-// Remote connections, to its right. It draws nothing before hosts load.
-func (s *State) HostButton(c *ui.Context, size float32) {
-	current, ok := s.footerHost()
-	if !ok {
-		return
-	}
+// hostButton opens the only monitor directly, or lists the available
+// monitors and the settings shortcut in a menu above the footer.
+func (s *State) hostButton(c *ui.Context, current viewmodel.Host) {
+	p := theme.Of(c)
 	title := s.hostTitle(c, current)
 	selected := current.ID == s.SelectedHost
-	look := func(b ui.Element) {
-		kit.IconLookPlaced(c, b, icons.Platform(current.Platform), title, "", size, selected, kit.Right)
-		if selected {
-			b.AccessSelected(true)
+	var status string
+	dot := p.MutedForeground
+	if s.HostConnection != nil {
+		if connected, known := s.HostConnection(current.ID); known {
+			status = i18n.T(c, "resource_offline")
+			if connected {
+				status, dot = i18n.T(c, "live_connected"), p.Success
+			}
 		}
+	}
+	look := func(b ui.Element) {
+		b.Background(p.Surface)
+		kit.GhostLook(c, b, selected).Label(title).FillWidth().Height(37).PaddingX(10).Gap(9).Radius(p.RadiusLg).TextColor(p.MutedForeground)
+		if selected {
+			b.AccessSelected(true).Background(p.SidebarAccent).TextColor(p.SidebarAccentForeground)
+		}
+		b.Children(func() {
+			ui.Icon(c, icons.Monitor).FontSize(16).Shrink(0)
+			ui.Text(c, title).FontSize(kit.RowFont).Grow(1).Shrink(1).MinWidth(0).SingleLine().Ellipsis("…")
+			if status != "" {
+				b.Description(status)
+				ui.Box(c.Key("status")).Size(6, 6).Shrink(0).Radius(3).Background(dot)
+				ui.Text(c, status).FontSize(kit.RowFont).SingleLine().Shrink(0)
+			}
+		})
 	}
 	hosts := s.Data.Workspace.Hosts
 	if len(hosts) == 1 && s.ManageHosts == nil {
-		b := ui.ButtonBase(c.Key("rail-host"))
+		b := ui.ButtonBase(c.Key("sidebar-host"))
 		look(b)
 		b.OnClick(func() { s.openHost(current.ID) })
 		return
 	}
-	kit.MenuButton(c.Key("rail-host"), "rail-host", look, func(m *kit.Menu) {
+	kit.MenuButton(c.Key("sidebar-host"), "sidebar-host", look, func(m *kit.Menu) {
 		for _, h := range hosts {
 			id := h.ID
 			if m.Item(s.hostTitle(c, h)).Icon(icons.Platform(h.Platform)).Checked(id == current.ID).Chosen() {
@@ -360,16 +390,16 @@ func (s *State) HostButton(c *ui.Context, size float32) {
 				s.ManageHosts()
 			}
 		}
-	}, kit.MenuOptions{At: ui.AnchorBottomEnd, Self: ui.AnchorBottomStart})
+	}, kit.MenuOptions{At: ui.AnchorTopStart, Self: ui.AnchorBottomStart, Match: true, MaxHeight: 360})
 }
 
-// add is a group header's "+" button.
+// add is a group header's "+" button and optional leading header actions.
 type add struct {
 	label     string // i18n key, or the label itself when localized
 	run       func()
 	localized bool
 	menu      []SessionMenuEntry
-	extra     func(*ui.Context)
+	extra     func(ui.Color)
 }
 
 // groupIcons are the theme's icon.group.* slots of the groups; pinned
@@ -413,7 +443,7 @@ func section(c *ui.Context, s *State, key, title string, plus *add, body func())
 			}
 			if plus.extra != nil {
 				ui.Row(c.Key("header-actions")).Gap(8).AlignItems(ui.Center).Children(func() {
-					plus.extra(c)
+					plus.extra(muted)
 					renderAdd()
 				})
 				return
@@ -421,7 +451,7 @@ func section(c *ui.Context, s *State, key, title string, plus *add, body func())
 			renderAdd()
 		}
 	}
-	group.Draw(c, body)
+	group.DrawScrollable(c, key == "projects", body)
 }
 
 // sortMenu is the projects' sort button: a menu of the orders with a fill
@@ -444,41 +474,56 @@ func (s *State) sortMenu(c *ui.Context, color ui.Color) {
 		if m.Item(i18n.T(c, "sidebar_sessions_archived")).Checked(s.Archived).Chosen() {
 			s.Archived = true
 		}
+		m.Separator()
+		if m.Item(i18n.T(c, "sidebar_toggle_two_line")).Checked(s.TwoLine).Chosen() {
+			s.TwoLine = !s.TwoLine
+		}
 	}, kit.MenuOptions{Fill: true})
 }
 
 // limited applies one expansion toggle to the entire group.
-func limited[T any](c *ui.Context, s *State, key string, list []T, row func(T)) {
+func limited[T any](c *ui.Context, s *State, key string, indent float32, list []T, row func(T)) {
 	n, more := Window(len(list), s.more[key])
 	for i := range n {
 		row(list[i])
 	}
 	if more {
-		p := theme.Of(c)
-		label := i18n.T(c, "sidebar_sessions_more")
-		if s.more[key] {
-			label = i18n.T(c, "sidebar_sessions_less")
-		}
-		kit.Ghost(c.Key(key+"/more"), label, false).FillWidth().Height(28).PaddingStart(indent).Justify(ui.Start).
-			TextColor(p.MutedForeground.Alpha(0.7)).Children(func() {
-			ui.Text(c, label).FontSize(kit.RowFont).SingleLine()
-		}).OnClick(func() { s.more[key] = !s.more[key] })
+		s.moreButton(c, key, indent)
 	}
+}
+
+func (s *State) moreButton(c *ui.Context, key string, indent float32) {
+	label, arrow := i18n.T(c, "sidebar_sessions_more"), icons.ChevronDown
+	if s.more[key] {
+		label, arrow = i18n.T(c, "sidebar_sessions_less"), icons.ChevronUp
+	}
+	kit.Ghost(c.Key(key+"/more"), label, false).FillWidth().Height(rowHeight).PaddingStart(indent).Gap(8).Justify(ui.Start).
+		TextColor(theme.Of(c).MutedForeground).Children(func() {
+		ui.Icon(c, arrow).FontSize(kit.IconFont).Shrink(0)
+		ui.Text(c, label).FontSize(kit.RowFont).SingleLine().Shrink(1).MinWidth(0).Ellipsis("…")
+	}).OnClick(func() { s.more[key] = !s.more[key] })
 }
 
 // project is a project row and, while it is open, its conversations hanging
 // from the tree guide. They grow in and out as it opens and closes. Its
 // right-click menu is the system's.
 func (s *State) project(c *ui.Context, pr *preview.Project) {
-	s.DirectoryProject(c, pr, false, nil, func() {
-		limited(c, s, pr.Host+"/"+pr.ID, s.projectRows(pr), func(row projectRow) {
-			if row.conversation != nil {
-				s.conversation(c, row.conversation, rowTree)
-			} else {
-				s.terminal(c, *row.terminal, row.title)
-			}
-		})
-	})
+	rows := s.projectRows(pr)
+	var children func()
+	if len(rows) > 0 {
+		children = func() {
+			kit.SidebarTree(c, func() {
+				limited(c, s, pr.Host+"/"+pr.ID, treeIndent, rows, func(row projectRow) {
+					if row.conversation != nil {
+						s.conversation(c, row.conversation, rowTree)
+					} else {
+						s.terminal(c, *row.terminal, row.title)
+					}
+				})
+			})
+		}
+	}
+	s.DirectoryProject(c, pr, false, nil, children)
 }
 
 // ProjectDirectory draws local inventory folders, sharing the conversation
@@ -635,8 +680,7 @@ func projectStatus(pr *preview.Project) preview.Status {
 }
 
 // projectStatusDot draws the project's aggregate active status dot centered
-// inside a 14x14 slot so its center aligns with the sidebar header icon
-// buttons and the row's hover chevron.
+// inside a 14x14 slot next to the disclosure chevron.
 func projectStatusDot(c *ui.Context, pr *preview.Project) string {
 	p := theme.Of(c)
 	var tone ui.Color
@@ -674,7 +718,7 @@ func RowKey(cv *preview.Conversation) any { return rowKey{cv.Node, cv.ID} }
 
 type rowKey struct{ node, id string }
 
-// conversation is a session row: its status, title and age, and on hover a
+// conversation shows a title and either status or age, and on hover a
 // pin and an archive button. Double-clicking the title edits it in place.
 // Its right-click menu is the system's and its details show in a hover card.
 // It drags onto the workspace to open in a split, wearing the drag preview's look.
@@ -699,7 +743,17 @@ func (s *State) conversation(c *ui.Context, cv *preview.Conversation, kind rowKi
 		})
 	}
 	hovered := b.Hovered()
-	text := kit.SidebarRowLook(c, b, s.rows.Has(position.key) && !s.SectionShown, cv.Status == preview.Running, editing, indent)
+	indent := float32(pinnedIndent)
+	if kind == rowTree {
+		indent = treeIndent
+	}
+	selected := s.rows.Has(position.key) && !s.SectionShown
+	text := kit.SidebarRowLook(c, b, selected, cv.Status == preview.Running, editing, indent)
+	b.Height(rowHeight)
+	twoLine := s.TwoLine && !editing
+	if twoLine {
+		b.Height(kit.SidebarDetailRowHeight).AlignItems(ui.Center)
+	}
 	if !editing {
 		b.Drag(panes.Drag{Target: panes.Target{Kind: panes.Session, ID: cv.ID}, Node: cv.Node})
 		switch {
@@ -718,22 +772,17 @@ func (s *State) conversation(c *ui.Context, cv *preview.Conversation, kind rowKi
 		}
 		b.OnClick(func() { s.clickRow(cv, position, b.ClickModifiers()) })
 	}
-	b.TextColor(text).Children(func() {
-		if cv.Offline {
-			ui.Icon(c, icons.Network).FontSize(12).Label(i18n.T(c, "resource_offline")).TextColor(p.MutedForeground).
-				Absolute().Left(guideX - 6).Top(rowHeight/2 - 6).PassThrough()
-		} else {
-			status(c, cv.Status)
-		}
+	// Both row densities use the same title, hover actions and trailing slot.
+	titleLine := func() {
 		if editing {
 			s.renameTitle(c, cv, text)
-		} else {
-			name := kit.Level(c, ui.Text(c.Key("title"), title).FontSize(kit.RowFont).SingleLine().Grow(1).Shrink(1), 14, title)
-			if !cv.Archived && b.DoubleClicked() && !selectingRows(c.Modifiers()|b.ClickModifiers()) && name.Hovered() {
-				s.startRename(cv, kind)
-			}
+			return
 		}
-		if s.nonMainWorktree(cv) {
+		name := kit.Level(c, ui.Text(c.Key("title"), title).FontSize(kit.RowFont).SingleLine().Ellipsis("…").Grow(1).Shrink(1).MinWidth(0), kit.RowFont, title)
+		if !cv.Archived && b.DoubleClicked() && !selectingRows(c.Modifiers()|b.ClickModifiers()) && name.Hovered() {
+			s.startRename(cv, kind)
+		}
+		if !cv.Offline && s.nonMainWorktree(cv) {
 			ui.Icon(c, icons.Network).FontSize(14).TextColor(p.MutedForeground).Label(cv.Worktree)
 		}
 		if hovered {
@@ -752,18 +801,37 @@ func (s *State) conversation(c *ui.Context, cv *preview.Conversation, kind rowKi
 				OnClick(func() { s.archive(c, cv) })
 			return
 		}
-		if kind == rowPinned {
+		if kind == rowPinned && !twoLine {
 			if pr := s.Data.ProjectHolding(cv); pr != nil {
-				ui.Text(c, pr.Name).FontSize(kit.CaptionFont).SingleLine().MaxWidth(80).TextColor(p.MutedForeground)
+				ui.Text(c, pr.Name).FontSize(kit.RowFont).SingleLine().MaxWidth(80).TextColor(p.MutedForeground)
 			}
 		}
-		if cv.Status != preview.Running {
-			now := preview.Now
-			if s.Actions != nil {
-				now = c.Now()
-			}
-			ui.Text(c, ageAt(c, cv.Updated, now)).FontSize(kit.CaptionFont).SingleLine().TextColor(p.MutedForeground.Alpha(0.6))
+		if cv.Offline {
+			ui.Icon(c, icons.Network).FontSize(14).Shrink(0).Label(i18n.T(c, "resource_offline")).TextColor(p.MutedForeground)
+			return
 		}
+		now := preview.Now
+		if s.Actions != nil {
+			now = c.Now()
+		}
+		SessionIndicator(c, cv.Status, cv.Updated, now)
+	}
+	if !twoLine {
+		b.TextColor(text).Children(titleLine)
+		return
+	}
+	b.TextColor(text).Children(func() {
+		ui.Column(c.Key("two-line")).Grow(1).Shrink(1).MinWidth(0).Gap(2).Children(func() {
+			ui.Row(c.Key("top")).FillWidth().Gap(6).AlignItems(ui.Center).Children(titleLine)
+			if subIcon, subText := s.conversationSubtitle(c, cv, kind); subText != "" {
+				ui.Row(c.Key("sub")).FillWidth().Gap(4).AlignItems(ui.Center).Children(func() {
+					if subIcon != nil {
+						ui.Icon(c, subIcon).FontSize(11).TextColor(p.MutedForeground.Alpha(0.7)).Shrink(0)
+					}
+					ui.Text(c.Key("sub-text"), subText).FontSize(kit.RowFont).SingleLine().Ellipsis("…").TextColor(p.MutedForeground.Alpha(0.78))
+				})
+			}
+		})
 	})
 }
 
@@ -909,14 +977,61 @@ func (s *State) details(c *ui.Context, row ui.Element, cv *preview.Conversation)
 	})
 }
 
-// status puts the conversation's status mark in the 12x12 slot on the
-// elbow.
-func status(c *ui.Context, st preview.Status) {
-	StatusMark(c, st).Absolute().Left(guideX - 6).Top(rowHeight/2 - 6).PassThrough()
+// SessionIndicator is the shared trailing slot for project and contact
+// sessions. A live status takes the place of the timestamp.
+func SessionIndicator(c *ui.Context, status viewmodel.Status, updated, now time.Time) {
+	p := theme.Of(c)
+	if status == viewmodel.Idle {
+		if age := ageAt(c, updated, now); age != "" {
+			ui.Text(c.Key("age"), age).FontSize(kit.BadgeFont).FontFeatures("tnum").SingleLine().Shrink(0).TextColor(p.SecondaryInk())
+		}
+		return
+	}
+	ui.Box(c.Key("status")).Size(20, 20).Shrink(0).Center().PassThrough().Children(func() {
+		switch status {
+		case viewmodel.Running:
+			kit.BusyIn(c, p.Primary).Label(i18n.T(c, "activity_running"))
+		case viewmodel.Waiting:
+			kit.StatusDot(c, kit.Caution, i18n.T(c, "activity_waiting")).Size(6, 6)
+		case viewmodel.Unread:
+			kit.StatusDot(c, kit.Info, i18n.T(c, "notification_unread")).Size(6, 6)
+		}
+	})
 }
 
-// StatusMark is a conversation's state in a 12x12 slot, a row's and a
-// tab's alike: the loader, in the theme's primary color and named as running, while it runs,
+func (s *State) conversationSubtitle(c *ui.Context, cv *preview.Conversation, kind rowKind) (*ui.SVG, string) {
+	if br := strings.TrimSpace(cv.Worktree); br != "" {
+		return icons.GitBranch, br
+	}
+	if kind == rowPinned {
+		if pr := s.Data.ProjectHolding(cv); pr != nil && strings.TrimSpace(pr.Name) != "" {
+			return icons.Folder, pr.Name
+		}
+	}
+	if cv.Archived {
+		return icons.Archive, i18n.T(c, "sidebar_sessions_archived")
+	}
+	for i := len(cv.Turns) - 1; i >= 0; i-- {
+		turn := cv.Turns[i]
+		for j := len(turn.Reply.Blocks) - 1; j >= 0; j-- {
+			if txt := strings.Join(strings.Fields(turn.Reply.Blocks[j].Text), " "); txt != "" {
+				return icons.Chat, txt
+			}
+		}
+		if txt := strings.Join(strings.Fields(turn.User), " "); txt != "" {
+			return icons.Chat, txt
+		}
+	}
+	switch cv.Status {
+	case preview.Running:
+		return icons.Chat, i18n.T(c, "activity_running")
+	case preview.Waiting:
+		return icons.Chat, i18n.T(c, "activity_waiting")
+	}
+	return icons.Chat, i18n.T(c, "conversation")
+}
+
+// StatusMark is a tab's 12x12 status slot: the loader while it runs,
 // the status dot in its tone while it waits or is unread, and a small dim
 // dot at rest. One that does not run has no loader and asks for no frame.
 func StatusMark(c *ui.Context, st preview.Status) ui.Element {

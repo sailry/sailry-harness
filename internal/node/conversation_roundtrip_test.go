@@ -208,8 +208,6 @@ func TestAgentRoundTrip(t *testing.T) {
 	provider.Models = []protocol.ConversationModel{selected}
 	secret := protocol.NewSecret("fixture-key")
 	do(protocol.Command{Kind: "save_provider", Data: protocol.CommandSaveProviderPayload{Provider: provider, Secret: &secret}})
-	// The request counts below are the turns' own, without follow-up suggestions.
-	do(protocol.Command{Kind: "save_suggestion_settings", Data: protocol.ConversationSuggestionSettings{Enabled: false}})
 	config := protocol.DefaultSessionConfig()
 	config.Provider, config.Model = provider.ID, selected.ID
 	config.Mode, config.Permission = protocol.WorkModeCode, protocol.PermissionProject

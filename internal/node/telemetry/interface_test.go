@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/jonboulle/clockwork"
+	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
 func TestNativeProbeAnnotatesEveryHangOutcome(t *testing.T) {
@@ -209,5 +210,125 @@ func TestWatchdogExtendAllowsBoundedWarmupAndStillDetectsDeadlock(t *testing.T) 
 	}
 	if traces() != 1 {
 		t.Fatal("deadlock past grace window did not report a hang")
+	}
+}
+
+func TestWatchdogFollowUp(t *testing.T) {
+	for _, tc := range []struct {
+		name                              string
+		recoverEarly, withdraw, stopEarly bool
+	}{
+		{name: "still blocked"},
+		{name: "already recovered", recoverEarly: true},
+		{name: "withdrawn consent", withdraw: true},
+		{name: "closing between samples", stopEarly: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c, remote := control(true, false)
+			defer c.Close()
+			dir, clock := t.TempDir(), clockwork.NewFakeClock()
+			held := make(chan func(), 4)
+			w := NewWatchdog(WatchdogOptions{
+				Directory: dir, Clock: clock, Control: c,
+				Ping: func(done func()) { held <- done },
+			})
+			defer w.Close()
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			w.Visible(true)
+			w.Touch()
+			tick := func() {
+				t.Helper()
+				if err := clock.BlockUntilContext(ctx, 1); err != nil {
+					t.Fatal(err)
+				}
+				clock.Advance(watchInterval)
+				if err := clock.BlockUntilContext(ctx, 1); err != nil {
+					t.Fatal(err)
+				}
+			}
+			tick()
+			var done func()
+			select {
+			case done = <-held:
+			case <-ctx.Done():
+				t.Fatal(ctx.Err())
+			}
+			for range int(HangAfter / watchInterval) {
+				tick()
+			}
+			if tc.withdraw {
+				c.Configure(protocol.TelemetrySettings{Errors: false})
+				c.Configure(protocol.TelemetrySettings{Errors: true})
+			}
+			if tc.recoverEarly {
+				done()
+			}
+			if !tc.stopEarly {
+				tick()
+				if !tc.recoverEarly {
+					done()
+				}
+				tick()
+			}
+			w.Close()
+			c.Close()
+			local, err := os.ReadFile(filepath.Join(dir, HangFile))
+			if err != nil {
+				t.Fatal(err)
+			}
+			assertReduced(t, local)
+			persistent := !tc.recoverEarly && !tc.stopEarly
+			follow := []byte("heartbeat.follow_up\n")
+			_, extra, found := bytes.Cut(local, follow)
+			if found != persistent || found && (!bytes.HasPrefix(extra, []byte("goroutine 1 ")) || bytes.Count(extra, []byte("goroutine ")) != 1) {
+				t.Fatal("a persistent hang should add exactly one interface goroutine")
+			}
+			if !tc.stopEarly {
+				duration := "heartbeat.recovered_ms:6000"
+				if tc.recoverEarly {
+					duration = "heartbeat.recovered_ms:5000"
+				}
+				if bytes.Count(local, []byte(duration)) != 1 {
+					t.Fatalf("missing %s", duration)
+				}
+			}
+			_, reports := remote.sent()
+			if tc.withdraw {
+				if len(reports) != 0 {
+					t.Fatal("a new consent scope received the earlier hang")
+				}
+				return
+			}
+			if len(reports) != 1 || bytes.Contains(reports[0], follow) != persistent {
+				t.Fatal("expected a single report with the applicable samples")
+			}
+			assertClean(t, "hang report", reports[0])
+		})
+	}
+}
+
+func TestInterfaceStackComponent(t *testing.T) {
+	for _, tc := range []struct{ module, component string }{
+		{"github.com/egoist/mygo/internal/gpu/metal", "metal"},
+		{"github.com/egoist/mygo/internal/windows", "windows"},
+		{"turso.tech/database/tursogo", "turso"},
+		{"example.org/user/package", ""},
+	} {
+		t.Run(tc.module, func(t *testing.T) {
+			c, remote := control(true, false)
+			raw := "goroutine 1 [running]:\n" + tc.module + ".wait(0xff)\n\t" + plantedPath + ":231 +0x1c4\n"
+			c.report("hang", reduce([]byte(raw)))
+			c.Close()
+			_, reports := remote.sent()
+			if len(reports) != 1 {
+				t.Fatalf("got %d reports", len(reports))
+			}
+			assertClean(t, "hang report", reports[0])
+			event := productReportEvent(t, reports[0])
+			if got, _ := event.Contexts["sailry"]["stack_component"].(string); got != tc.component {
+				t.Fatalf("component = %q, want %q", got, tc.component)
+			}
+		})
 	}
 }

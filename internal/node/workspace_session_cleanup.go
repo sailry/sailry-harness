@@ -113,35 +113,43 @@ func (node *Node) removeUnusedWorktree(tree protocol.Worktree) bool {
 		return false
 	}
 	path := capture.Worktree.Path
-	removed, err := remove(ctx, capture, func() { node.transfers.Remove(path) })
-	if err != nil {
-		until := node.keptWorktrees.remember(tree.ID, time.Now())
-		slog.Info("managed worktree kept", "worktree", tree.ID.String(), "path", path, "reason", err, "auto_cleanup_not_before", until)
-		return false
-	}
-	if !removed {
-		return false
-	}
-	node.watches.remove(path)
-	// The commit and its frame are ordered with every other publication.
+	// Check and remove under the same writer that binds sessions. The
+	// workspace lock alone does not serialize session creation or moves.
 	unlock := node.agent.LockPublication()
+	defer unlock()
+	var removed bool
+	var removalErr error
 	err = node.profile.Store.Node.Write(ctx, func(db *sql.Conn) error {
+		unused, err := store.ManagedWorktreeUnused(ctx, db, tree)
+		if err != nil || !unused {
+			return err
+		}
+		removed, removalErr = remove(ctx, capture, func() { node.transfers.Remove(path) })
+		if removalErr != nil || !removed {
+			return removalErr
+		}
 		changes, err := store.FinishRemovedWorktree(ctx, db, tree.ID)
 		if err == nil {
 			_, err = store.RecordEvents(ctx, db, node.ID(), changes)
 		}
 		return err
 	})
-	if err == nil {
-		node.publish()
+	if removalErr != nil {
+		until := node.keptWorktrees.remember(tree.ID, time.Now())
+		slog.Info("managed worktree kept", "worktree", tree.ID.String(), "path", path, "reason", removalErr, "auto_cleanup_not_before", until)
+		return false
 	}
-	unlock()
+	if !removed {
+		return false
+	}
+	node.watches.remove(path)
 	if err != nil {
 		if ctx.Err() == nil {
 			slog.Error("removed worktree was not recorded", "worktree", tree.ID.String(), "error", err)
 		}
 		return false
 	}
+	node.publish()
 	return true
 }
 

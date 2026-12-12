@@ -313,3 +313,30 @@ func TestPruneSessionsClearsPeerStatsAndUpdatesRevision(t *testing.T) {
 		t.Fatalf("peerStatsRev = %d, want 1", r.peerStatsRev)
 	}
 }
+
+func TestBotCacheCoverage(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		inventory, history := liveChildFixture()
+		r, _, _ := childTestRuntime(t, inventory, history)
+		sessions := []protocol.Session{inventory.Sessions[0], inventory.Sessions[0]}
+		a, b := meterStatistics(), meterStatistics()
+		a.Usage.Input, a.Usage.CachedInput = 100, 60
+		b.Usage.Input, b.Usage.CachedInput = 50, 0
+		loaded := []*protocol.ConversationStatistics{a, b}
+		merged := r.aggregateBotContextStats(sessions, loaded, 2)
+		if merged.Input == nil || *merged.Input != 150 || merged.Cached == nil || *merged.Cached != 60 {
+			t.Fatalf("explicit zero did not contribute to total input: %+v", merged)
+		}
+		if r.aggregateBotContextStats(sessions[:1], loaded[:1], 2).Cached != nil {
+			t.Fatal("showed group cache reads before all runs loaded")
+		}
+		a.Observations.CacheRead = nil
+		if r.aggregateBotContextStats(sessions, loaded, 2).Cached != nil {
+			t.Fatal("latest run masked missing cache reads in a sibling")
+		}
+		a.Observations.CacheRead = pointer(uint64(101))
+		if r.aggregateBotContextStats(sessions, loaded, 2).Cached != nil {
+			t.Fatal("invalid read was hidden by aggregating inputs")
+		}
+	})
+}

@@ -127,7 +127,7 @@ func ConnectionCommand(ctx context.Context, db *sql.Conn, turn protocol.TurnID, 
 	if action.TimeoutMs != nil {
 		timeout = *action.TimeoutMs
 	}
-	if id, valid := dispatchValue[protocol.DatabaseID](target.Data); valid && target.Kind == "database" {
+	if id, valid := protocol.DataAs[protocol.DatabaseID](target.Data); valid && target.Kind == "database" {
 		profile, err := ReadDatabase(ctx, db, id)
 		if err != nil {
 			return protocol.Command{}, err
@@ -143,7 +143,7 @@ func ConnectionCommand(ctx context.Context, db *sql.Conn, turn protocol.TurnID, 
 		}
 		return protocol.Command{}, denied
 	}
-	if id, valid := dispatchValue[protocol.SshID](target.Data); valid && target.Kind == "ssh" {
+	if id, valid := protocol.DataAs[protocol.SshID](target.Data); valid && target.Kind == "ssh" {
 		profile, err := readUserConfiguration[protocol.SshProfile](ctx, db, "ssh_profiles", id.String())
 		if err != nil {
 			return protocol.Command{}, err
@@ -229,15 +229,15 @@ func ConnectionCreated(ctx context.Context, db *sql.Conn, turn protocol.TurnID, 
 		}
 		switch kind {
 		case "database":
-			command, issued := dispatchValue[protocol.CommandSaveDatabasePayload](request.Command.Data)
-			saved, completed := dispatchValue[protocol.DatabaseProfile](outcome.Ok.Data)
+			command, issued := protocol.DataAs[protocol.CommandSaveDatabasePayload](request.Command.Data)
+			saved, completed := protocol.DataAs[protocol.DatabaseProfile](outcome.Ok.Data)
 			if *binding.Operation == protocol.ToolOperationSaveDatabaseConnection && request.Command.Kind == "save_database" && issued && completed && command.ExpectedRevision == 0 &&
 				command.Profile.ID.String() == identity && saved.ID.String() == identity && saved.Revision == 1 && sameConnectionSharing(sharing, saved.Sharing) {
 				return true, nil
 			}
 		case "ssh":
-			command, issued := dispatchValue[protocol.CommandSaveSshPayload](request.Command.Data)
-			saved, completed := dispatchValue[protocol.SshProfile](outcome.Ok.Data)
+			command, issued := protocol.DataAs[protocol.CommandSaveSshPayload](request.Command.Data)
+			saved, completed := protocol.DataAs[protocol.SshProfile](outcome.Ok.Data)
 			if *binding.Operation == protocol.ToolOperationSaveSshConnection && request.Command.Kind == "save_ssh" && issued && completed && command.ExpectedRevision == 0 &&
 				command.Profile.ID.String() == identity && saved.ID.String() == identity && saved.Revision == 1 && sameConnectionSharing(sharing, saved.Sharing) {
 				return true, nil
@@ -297,7 +297,7 @@ func ConnectionStatuses(ctx context.Context, db *sql.Conn, turn protocol.TurnID,
 			return nil, err
 		}
 		missing := false
-		if id, valid := dispatchValue[protocol.DatabaseID](target.Data); valid && target.Kind == "database" {
+		if id, valid := protocol.DataAs[protocol.DatabaseID](target.Data); valid && target.Kind == "database" {
 			profile, err := ReadDatabase(ctx, db, id)
 			if err != nil {
 				return nil, err

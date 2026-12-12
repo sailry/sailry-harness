@@ -11,6 +11,7 @@ market_kind: Marktplatztyp
 market_search_plugins: "Plugins suchen"
 market_search_skills: "Skills suchen"
 market_search_themes: "Designs suchen"
+market_categories: "Alle Kategorien"
 market_all: "Alle"
 market_installed_only: "Nur installierte"
 market_no_themes: "Keine passenden Designs"

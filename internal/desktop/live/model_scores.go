@@ -84,6 +84,7 @@ func (r *Runtime) projectModel(p protocol.ConversationProvider, m protocol.Conve
 		priority = p.Priority
 	}
 	v := composer.Model{
+		NoTools:       !m.Tools,
 		ID:            id,
 		Name:          name,
 		CanonicalID:   canon.ID,
@@ -97,6 +98,12 @@ func (r *Runtime) projectModel(p protocol.ConversationProvider, m protocol.Conve
 		Locked:        m.Locked,
 		Priority:      priority,
 		ManagedSource: p.ManagedSource,
+	}
+	switch nodeproviders.PersistentModeFor(p, &m) {
+	case nodeproviders.PersistentCodex:
+		v.LongTaskDriver = "Codex"
+	case nodeproviders.PersistentResponses:
+		v.LongTaskDriver = "OpenAI Responses"
 	}
 	for _, e := range m.Efforts {
 		v.Efforts = append(v.Efforts, effortName(e))

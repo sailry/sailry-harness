@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"unicode"
+	"weak"
 
 	"github.com/egoist/mygo"
 	"github.com/sailry/sailry-harness/internal/client"
@@ -20,8 +21,21 @@ import (
 func bindConversation(ctx context.Context, entry *desktopWindow, speech *reader.Service, pause func() func()) {
 	runtime := entry.live
 	runtime.SetReaderActive(speech.Active)
+	// The application reader can outlive the window that started playback.
+	owner := weak.Make(runtime)
+	failed := func() {
+		if r := owner.Value(); r != nil {
+			r.ReportReaderFailure()
+		}
+	}
+	started := func(model bool) {
+		if r := owner.Value(); r != nil {
+			r.CountReadAloud(model)
+		}
+	}
 	runtime.SetReadAloud(func(session, turn, text string) {
-		if err := speech.Toggle(turn, text, runtime.ReportReaderFailure); err != nil {
+		speech.OnStarted(started)
+		if err := speech.Toggle(turn, text, failed); err != nil {
 			runtime.ReportReaderFailure()
 		}
 	})

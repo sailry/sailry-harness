@@ -140,14 +140,19 @@ func testSidebarShowMore(t *testing.T) {
 	if tt.HasText(hidden) {
 		t.Fatal("rows past the limit show before Show more")
 	}
-	// The chats' toggle is the last: the Chats group follows the projects.
+	// The last toggle belongs to the projects viewport.
 	var more ui.AccessInfo
+	var viewport ui.Rect
 	for _, info := range tt.AccessAll() {
+		if b := info.Bounds; info.Role == ui.RoleScroll && b.X >= RailWidth && b.X < RailWidth+NavWidth && b.H > 0 {
+			viewport = b
+		}
 		if info.Role == ui.RoleButton && info.Name == "Show more" && info.Bounds.X >= RailWidth && info.Bounds.X < RailWidth+NavWidth {
 			more = info
 		}
 	}
-	tt.Scroll(more.Bounds.X+more.Bounds.W/2, 300, 0, more.Bounds.Y-300)
+	y := viewport.Y + viewport.H/2
+	tt.Scroll(viewport.X+viewport.W/2, y, 0, more.Bounds.Y-y)
 	tt.Frame()
 	for _, info := range tt.AccessAll() {
 		if info.Role == ui.RoleButton && info.Name == "Show more" && info.Bounds.X >= RailWidth && info.Bounds.X < RailWidth+NavWidth {
@@ -466,8 +471,7 @@ func TestSettingsNavigation(t *testing.T) {
 		t.Error("the switch did not turn the plugin off")
 	}
 	// Without a card selected the fold toggle has nothing to show. A card
-	// opens the plugin's details in the right column, titled in the header,
-	// with no title row or close button of their own; the toggle shuts them.
+	// opens the plugin's titled details in the right card. The toggle shuts them.
 	if fold, ok := headerButton(tt, i18n.In("en", "details")); !ok || !fold.Disabled {
 		t.Errorf("the fold toggle with nothing selected is %+v", fold)
 	}
@@ -479,8 +483,8 @@ func TestSettingsNavigation(t *testing.T) {
 	tt.Frame()
 	snapshot(t, tt, "plugin-details-light")
 	title, _ := tt.Find(i18n.In("en", "market_plugin_details"))
-	if title.Y+title.H > HeaderHeight || title.X != 1280-a.PanelWidth+12 {
-		t.Errorf("the details' title is at %v, want in the header over the column", title)
+	if !inPanelStrip(title, 1280-cardGap-a.PanelWidth) || title.X != 1280-cardGap-a.PanelWidth+1+14 {
+		t.Errorf("the details' title is at %v, want inside the right card", title)
 	}
 	if _, ok := tt.AccessByRole(ui.RoleButton, i18n.In("en", "close")); ok {
 		t.Error("the details keep a close button")
@@ -578,6 +582,9 @@ func TestWelcome(t *testing.T) {
 	cv := newChat(t, a, tt)
 	if !tt.HasText(i18n.In("en", "welcome_title")) {
 		t.Fatalf("no welcome: %q", tt.Texts())
+	}
+	if title, ok := mainHeaderTitle(tt, a.Data.Projects[0].Name, RailWidth+NavWidth); ok {
+		t.Fatalf("new session still shows the project breadcrumb at %v", title)
 	}
 	clickButton(t, tt, i18n.In("en", "welcome_review"))
 	if got, want := a.Composer(cv.ID).Draft, i18n.In("en", "welcome_review_prompt"); got != want {
@@ -683,7 +690,7 @@ func TestAppearancePackages(t *testing.T) {
 	// The header's fold toggle is named Details too: the page is under it.
 	listed := tt.HasText(pkg.Release)
 	for _, info := range tt.AccessAll() {
-		listed = listed || info.Name == i18n.In("en", "appearance_details") && info.Bounds.Y >= HeaderHeight
+		listed = listed || info.Name == i18n.In("en", "appearance_details") && info.Bounds.Y >= HeaderHeight+mainHeaderHeight
 	}
 	if listed {
 		t.Errorf("the page still lists the details: %q", tt.Texts())

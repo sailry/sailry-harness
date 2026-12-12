@@ -132,6 +132,9 @@ func (r *Runtime) saveTelemetry() {
 		}
 		if value, valid := detail[protocol.TelemetrySettings](output.Data); valid && output.Kind == "telemetry_settings" {
 			m.Saved, m.Revision = settings.Telemetry{Errors: value.Errors, Metrics: value.Metrics}, value.Revision
+			if !value.Errors {
+				r.App.Settings.RecentDiagnostic = nil
+			}
 		}
 	})
 }

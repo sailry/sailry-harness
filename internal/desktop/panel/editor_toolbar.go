@@ -2,6 +2,7 @@ package panel
 
 import (
 	"fmt"
+	"path/filepath"
 	"runtime"
 	"strings"
 
@@ -135,7 +136,7 @@ func fitEditorControls(groups [][]editorControl, room float32) ([][]editorContro
 	}
 	return split(entries[:count]), split(entries[count:])
 }
-func (pr *Project) editorToolbar(c *ui.Context, path string, markdown, notebook bool) {
+func (pr *Project) editorToolbar(c *ui.Context, path string, markdown, notebook, stacked bool) bool {
 	item := pr.Files.item(path)
 	state := item.documentState()
 	// Only a Markdown file's controls show the format at the caret; reading it
@@ -169,59 +170,103 @@ func (pr *Project) editorToolbar(c *ui.Context, path string, markdown, notebook 
 		}
 	}
 	palette := theme.Of(c)
-	bar := ui.Row(c.Key("toolbar")).Height(barHeight).Shrink(0).PaddingX(8).Gap(4).BorderWidth(0, 0, 1, 0).BorderColor(palette.Border)
-	reserved := float32(24 + 32)
+	bar := ui.Row(c.Key("toolbar")).Height(barHeight).Shrink(0).Margin(0, 8).Gap(4)
+	if stacked {
+		bar.Height(44).MarginEnd(40)
+	} else {
+		bar.BorderWidth(0, 0, 1, 0).BorderColor(palette.WorkspaceBorder())
+	}
+	reserved := float32(8 + 32)
+	var history []editorControl
 	if !preview {
 		reserved += 10 + 2*32
+		undo, redo := item.editor != nil && item.editor.Buffer.CanUndo(), item.editor != nil && item.editor.Buffer.CanRedo()
+		if markdown && item.source == 0 && state.richSafe && state.rich != nil {
+			undo, redo = state.rich.CanUndo(), state.rich.CanRedo()
+		}
+		history = []editorControl{control("undo", "files_undo", icons.Undo, false), control("redo", "files_redo", icons.Redo, false)}
+		history[0].disabled = history[0].disabled || !undo
+		history[1].disabled = history[1].disabled || !redo
 	}
 	if markdown {
 		reserved += 10 + 132 + 32
 	}
+	var modes []string
 	if markdown || notebook {
-		reserved += 10 + 74
+		label := "content_document"
+		if notebook {
+			label = "content_preview"
+		}
+		modes = []string{i18n.T(c, label), i18n.T(c, "content_source")}
+		reserved += 16 + kit.SegmentedWidth(c, modes, kit.SegmentedProps{})
 	}
 	room := bar.LayoutBounds().W - reserved
-	if bar.LayoutBounds().W <= 0 {
+	compact := markdown && room < 32 && (stacked || bar.LayoutBounds().W > 0)
+	if compact {
+		// Keep the view switch and close button reachable on narrow cards.
+		room += 10 + 132 + 32
+		groups[0] = append([]editorControl{control("bold", "files_bold", icons.EditorBold, format.bold)}, groups[0]...)
+	}
+	if (stacked || compact) && room < 32 && len(history) > 0 {
+		groups = append([][]editorControl{history}, groups...)
+		history = nil
+		room += 10 + 2*32
+	}
+	if stacked || compact {
+		room = max(0, room)
+	} else if bar.LayoutBounds().W <= 0 {
 		room = -1
 	}
+	// Keep space for overflow. On tighter toolbars the path stays in the footer.
+	const titleWidth = 94
+	titled := stacked && room >= titleWidth+32
+	if titled {
+		room -= titleWidth
+	}
 	visible, hidden := fitEditorControls(groups, room)
-	bar.Children(func() {
-		kit.IconButtonHint(c.Key("save"), icons.Save, i18n.T(c, "files_save"), editorShortcut("save"), 28, false).KeepFocus().Disabled(!pr.fileWritable(item) || !item.dirty || state.saving).OnClick(func() { pr.saveEditor(c, path) })
-		if !preview {
-			separator(c)
-			undo, redo := item.editor != nil && item.editor.Buffer.CanUndo(), item.editor != nil && item.editor.Buffer.CanRedo()
-			if markdown && item.source == 0 && state.richSafe && state.rich != nil {
-				undo, redo = state.rich.CanUndo(), state.rich.CanRedo()
+	blockMenu := func(menu *kit.Menu) {
+		for _, block := range []string{"paragraph", "heading1", "heading2", "heading3", "heading4", "heading5", "heading6", "code", "callout"} {
+			if block == "code" {
+				menu.Separator()
 			}
-			kit.IconButtonHint(c.Key("undo"), icons.Undo, i18n.T(c, "files_undo"), editorShortcut("undo"), 28, false).KeepFocus().Disabled(!pr.fileWritable(item) || !undo).OnClick(func() { pr.runEditorAction(c, path, "undo") })
-			kit.IconButtonHint(c.Key("redo"), icons.Redo, i18n.T(c, "files_redo"), editorShortcut("redo"), 28, false).KeepFocus().Disabled(!pr.fileWritable(item) || !redo).OnClick(func() { pr.runEditorAction(c, path, "redo") })
+			choice := menu.Item(editorBlockLabel(c, block)).Shortcut(editorShortcut("block:" + block)).Checked(format.block == block).Disabled(!pr.fileWritable(item))
+			if choice.Chosen() {
+				pr.runEditorAction(c, path, "block:"+block)
+			}
 		}
-		if markdown {
+	}
+	bar.Children(func() {
+		if titled {
+			title := ui.Row(c.Key("filename")).Grow(1).Shrink(1).MinWidth(0).PaddingStart(6).Gap(7).AlignItems(ui.Center).ContextMenu(pr.editorPathMenu(c, path))
+			kit.Tooltip(c, title, path)
+			title.Children(func() {
+				ui.Icon(c, icons.File).FontSize(kit.IconFont).TextColor(palette.Primary).Shrink(0)
+				ui.Text(c, filepath.Base(path)).FontSize(kit.RowFont).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0)
+			})
+		}
+		kit.IconButtonHint(c.Key("save"), icons.Save, i18n.T(c, "files_save"), editorShortcut("save"), 28, false).KeepFocus().Disabled(!pr.fileWritable(item) || !item.dirty || state.saving).OnClick(func() { pr.saveEditor(c, path) })
+		if len(history) > 0 {
+			separator(c)
+			for _, cmd := range history {
+				pr.editorControl(c, path, cmd)
+			}
+		}
+		if markdown && !compact {
 			separator(c)
 			kit.MenuButton(c.Key("block"), "file-block-menu", func(button ui.Element) {
 				kit.GhostLook(c, button, false).Row().Height(28).MinWidth(100).Gap(4).PaddingX(8).Disabled(!pr.fileWritable(item)).Children(func() {
 					ui.Text(c, editorBlockLabel(c, format.block)).FontSize(kit.CaptionFont)
 					ui.Icon(c, icons.ChevronDown).FontSize(12)
 				})
-			}, func(menu *kit.Menu) {
-				for _, block := range []string{"paragraph", "heading1", "heading2", "heading3", "heading4", "heading5", "heading6", "code", "callout"} {
-					if block == "code" {
-						menu.Separator()
-					}
-					choice := menu.Item(editorBlockLabel(c, block)).Shortcut(editorShortcut("block:" + block)).Checked(format.block == block).Disabled(!pr.fileWritable(item))
-					if choice.Chosen() {
-						pr.runEditorAction(c, path, "block:"+block)
-					}
-				}
-			})
+			}, blockMenu)
 			pr.editorControl(c, path, control("bold", "files_bold", icons.EditorBold, format.bold))
 		}
 		// A Markdown file's find group stands at the bar's end, after the one
 		// spacer, with no divider before it.
-		spaced := false
+		spaced := titled
 		for gi, group := range visible {
 			switch {
-			case markdown && gi == 2:
+			case markdown && gi == 2 && !spaced:
 				ui.Spacer(c)
 				spaced = true
 			case !markdown || gi > 0:
@@ -234,10 +279,13 @@ func (pr *Project) editorToolbar(c *ui.Context, path string, markdown, notebook 
 		if !spaced {
 			ui.Spacer(c)
 		}
-		if len(hidden) > 0 {
+		if compact || len(hidden) > 0 {
 			kit.MenuButton(c.Key("more"), "file-more-menu", func(button ui.Element) {
 				kit.IconLook(c, button, icons.EllipsisVertical, i18n.T(c, "files_more"), "", 28, false)
 			}, func(menu *kit.Menu) {
+				if compact {
+					menu.Submenu(editorBlockLabel(c, format.block), blockMenu).Disabled(!pr.fileWritable(item))
+				}
 				for gi, group := range hidden {
 					if gi > 0 {
 						menu.Separator()
@@ -252,15 +300,12 @@ func (pr *Project) editorToolbar(c *ui.Context, path string, markdown, notebook 
 				}
 			})
 		}
-		if markdown || notebook {
+		if modes != nil {
 			separator(c)
-			label := "content_document"
-			if notebook {
-				label = "content_preview"
-			}
-			kit.Segmented(c, "view", &item.source, []string{i18n.T(c, label), i18n.T(c, "content_source")}, kit.SegmentedProps{})
+			kit.Segmented(c, "view", &item.source, modes, kit.SegmentedProps{})
 		}
 	})
+	return titled
 }
 func (pr *Project) editorControl(c *ui.Context, path string, item editorControl) {
 	if item.menu {

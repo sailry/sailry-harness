@@ -192,6 +192,7 @@ func TestProjectTaskScopedToolArguments(t *testing.T) {
 		{protocol.ToolOperationStartProjectTask, false, true, false,
 			[]string{fmt.Sprintf(`{"project":%q,"message":"Run this task"}`, project)},
 			[]string{`{"message":"Run this task"}`, fmt.Sprintf(`{"project":%q,"message":"Run this task","source_session":%q}`, project, session),
+				fmt.Sprintf(`{"project":%q,"message":"Run this task","source_long_task":true}`, project),
 				fmt.Sprintf(`{"project":%q,"message":"Run this task","source_model":{"provider":%q,"model":"selected"}}`, project, protocol.NewProviderID()),
 				fmt.Sprintf(`{"project":%q,"message":"Run this task","owner":%q}`, project, session)}},
 		{protocol.ToolOperationCreateProjectTodo, false, true, false,

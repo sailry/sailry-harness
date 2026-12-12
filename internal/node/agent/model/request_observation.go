@@ -49,7 +49,7 @@ func (r *requestObservation) record(attempt Attempt) {
 	r.failure, r.status = attempt.Failure.Kind, 0
 	r.responseFormat = attempt.Failure.ResponseFormat()
 	r.upstreamClass = attempt.Failure.UpstreamClass()
-	if attempt.Status != nil && *attempt.Status >= 100 && *attempt.Status <= 599 {
+	if !attempt.Failure.EmptyResponse && attempt.Status != nil && *attempt.Status >= 100 && *attempt.Status <= 599 {
 		r.status = *attempt.Status
 	}
 }

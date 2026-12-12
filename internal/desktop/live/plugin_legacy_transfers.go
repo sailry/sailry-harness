@@ -92,7 +92,7 @@ func (host *legacyFileHost) transferOperations() {
 
 func (host *legacyFileHost) publishTransfers() {
 	workspace := host.workspace
-	if host.transferRevision == workspace.transferRevision && host.transfers.changed != nil {
+	if host.transferRevision == workspace.transferRevision && host.transfers.read() != nil {
 		return
 	}
 	host.transferRevision = workspace.transferRevision
@@ -254,6 +254,10 @@ func (transfer *legacyTransfer) stage(stage string, err error) {
 	v.CanReplace = stage == "exists" && transfer.expected != nil
 	v.CanCheck = stage == "uncertain" && transfer.request != nil
 	v.CanCancel = stage == "ready" || stage == "exists" || transfer.cancel != nil && (stage == "preparing" || stage == "transferring")
+	// A dismissed background transfer must reappear if it needs a decision.
+	if stage == "exists" || v.CanCheck {
+		transfer.hidden = false
+	}
 	if stage == "done" {
 		v.Published = true
 	}
@@ -289,6 +293,9 @@ func (host *legacyFileHost) transferAction(ctx context.Context, args []json.RawM
 		v := &job.value
 		switch action.Kind {
 		case "dismiss":
+			if v.CanCheck {
+				return nil, pluginNativeFault(protocol.ErrorCodeInvalidRequest, "check the transfer result before closing it")
+			}
 			switch v.Stage {
 			case "ready", "exists":
 				return nil, pluginNativeFault(protocol.ErrorCodeInvalidRequest, "cancel the prepared transfer before closing it")

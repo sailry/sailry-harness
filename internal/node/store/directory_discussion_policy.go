@@ -30,6 +30,9 @@ type DirectoryDiscussion struct {
 	Namespace string
 	Kind      string
 	Directory string
+	// MultiSession keeps older discussions active on a new user start.
+	// Background deliveries use the earliest active one as the default.
+	MultiSession bool
 	// FullConversationTools opts this directory discussion into the ordinary
 	// conversation toolset (shell/command tools, HTML documents & previews,
 	// web-search, browser, memory, reminders, scheduled tasks, builtins, MCP,

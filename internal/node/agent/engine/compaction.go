@@ -8,7 +8,9 @@ import (
 	"errors"
 	"log/slog"
 	"slices"
+	"strconv"
 	"strings"
+	"time"
 
 	"charm.land/fantasy"
 	"github.com/sailry/sailry-harness/internal/node/agent/canonical"
@@ -284,7 +286,7 @@ func (r *Runtime) summarize(x *execution, binding model.Binding, route model.Rou
 		progress, _ := json.Marshal(map[string]any{"type": "compacting", "started_ms": r.clock.Now().UnixMilli()})
 		_ = r.feed.Delta(x.inv.Session.ID, protocol.ConversationDraft{ID: summaryID, Turn: x.inv.Run.Turn, Author: "sailry", Parts: []protocol.ConversationPart{{Kind: "resource", Data: json.RawMessage(progress)}}})
 	}
-	binding, err := r.credential(x, binding)
+	binding, err := r.credential(x.ctx, x.inv, binding)
 	if err != nil {
 		hideCompacting()
 		return err
@@ -302,9 +304,28 @@ func (r *Runtime) summarize(x *execution, binding model.Binding, route model.Rou
 		requestText += "\n\nUser focus for the handoff:\n" + x.inv.Message.Text
 	}
 	var attempts compactionAttempts
+	// Native, in-place and smaller transcript requests can all serve the
+	// same checkpoint. Settle their diagnostics once, like empty replies in
+	// inference. Keep the billing and retry records for every attempt.
+	requestCtx := x.ctx
+	observeRequest := model.RequestObserver(requestCtx)
+	var diagnostic model.RequestObservation
+	var requestAttempts uint64
+	if observeRequest != nil {
+		requestCtx = model.WithRequestObserver(requestCtx, func(result model.RequestObservation) { diagnostic = result })
+	}
+	finishRequest := func(outcome model.RequestOutcome) {
+		if observeRequest != nil && diagnostic.Failure != "" && x.ctx.Err() == nil {
+			diagnostic.Attempts, diagnostic.Outcome = requestAttempts, outcome
+			observeRequest(diagnostic)
+		}
+	}
 	// A compaction that ends without a summary leaves its billed attempts and
 	// one record saying where and why it stopped; a stopped turn is no failure.
 	failed := func(stage protocol.ConversationCompactionStage, reason protocol.ConversationCompactionReason, failure error) error {
+		if f, ok := errors.AsType[*model.Failure](failure); ok && f.RequestObserved() {
+			finishRequest(model.RequestFailed)
+		}
 		hideCompacting()
 		var records []canonical.Record
 		for _, attempt := range attempts {
@@ -325,6 +346,7 @@ func (r *Runtime) summarize(x *execution, binding model.Binding, route model.Rou
 	var lastRetryRequest string
 	var visibleRetryStart bool
 	observe := func(attempt model.Attempt) error {
+		requestAttempts++
 		x.timeline.attempt(attempt)
 		if attempt.RequestID != lastRetryRequest {
 			lastRetryRequest = attempt.RequestID
@@ -343,12 +365,13 @@ func (r *Runtime) summarize(x *execution, binding model.Binding, route model.Rou
 	}
 	collect := func(part fantasy.StreamPart) bool { return stream.receive(part) && x.ctx.Err() == nil }
 	save := func(summaryBinding model.Binding, rendered string, files []canonical.CompactedFile, native *canonical.NativeCompaction) error {
+		finishRequest(model.RequestRecovered)
 		return r.saveCompaction(x, state, plan, summaryID, summaryBinding, rendered, files, native, stream.usage, attempts)
 	}
 
 	if plan.native {
 		current = binding
-		compacted, ok, err := r.nativeCompaction(x, binding, route, state, selection, requestText, observe)
+		compacted, ok, err := r.nativeCompaction(requestCtx, x, binding, route, state, selection, requestText, observe)
 		if err != nil {
 			return failed(protocol.ConversationCompactionStageRequest, compactionReason(err), err)
 		}
@@ -371,7 +394,7 @@ func (r *Runtime) summarize(x *execution, binding model.Binding, route model.Rou
 	// rendered handoff is smaller and cheaper.
 	if keepRecent && (route.Session && route.Resident || systemBytes == 0 && servedFromCache(binding, state.Records)) {
 		current = binding
-		summary, ok, err := r.inPlaceSummary(x, binding, state, selection.Tail, requestText, uint64(selected.Context), uint64(output), cap, observe, collect, stream)
+		summary, ok, err := r.inPlaceSummary(requestCtx, x, binding, state, selection.Tail, requestText, uint64(selected.Context), uint64(output), cap, observe, collect, stream)
 		if err != nil {
 			return failed(protocol.ConversationCompactionStageRequest, compactionReason(err), err)
 		}
@@ -419,7 +442,7 @@ func (r *Runtime) summarize(x *execution, binding model.Binding, route model.Rou
 		if err != nil {
 			return err
 		}
-		return model.Run(model.WithCooldown(x.ctx, r.cooldowns, model.CredentialCooldownKey(summaryBinding)), languageModel, call, model.SummaryPurpose, r.clock, observe, collect, nil)
+		return model.Run(r.requestContext(requestCtx, x, summaryBinding), languageModel, call, model.SummaryPurpose, r.clock, observe, collect, nil)
 	}
 	err = run(system)
 	const maxCompactionShrinks = 4
@@ -511,19 +534,28 @@ func compactedFiles(summary handoff.Summary) []canonical.CompactedFile {
 	return files
 }
 
+const nativeGatewayCooldown = 5 * time.Minute
+
 // nativeCompaction asks the route to compact the summarized prefix itself.
 // ok is false when the route has no native compaction, rejected it or
 // returned nothing usable, and Sailry's own handoff should be written
 // instead; err ends the compaction as a failure the handoff would meet too.
 // The model package remembers a rejection of the feature for the provider
-// revision and route; transient failures follow the retry rules and are not.
-func (r *Runtime) nativeCompaction(x *execution, binding model.Binding, route model.Route, state store.AgentState, selection handoff.Selection, requestText string, observe func(model.Attempt) error) (model.Compacted, bool, error) {
+// revision and route. Gateway failures only pause native requests temporarily.
+func (r *Runtime) nativeCompaction(requestCtx context.Context, x *execution, binding model.Binding, route model.Route, state store.AgentState, selection handoff.Selection, requestText string, observe func(model.Attempt) error) (model.Compacted, bool, error) {
 	// A user's focus for a manual compaction is part of Sailry's handoff
 	// request; a provider's summary prompt would replace or drop it.
 	if route.Native == "" || requestText != handoff.Request {
 		return model.Compacted{}, false, nil
 	}
 	if model.NativeRejected(binding, route.Native) {
+		return model.Compacted{}, false, nil
+	}
+	// A relay may serve ordinary requests but fail on its compact endpoint.
+	// Keep this cooldown separate from credential throttling so the fallback
+	// summary and regular turns can proceed immediately.
+	key := "native\x00" + binding.Provider.ID.String() + "\x00" + strconv.FormatUint(binding.Provider.Revision, 10) + "\x00" + route.Native
+	if _, paused := r.cooldowns.Until(key, r.clock.Now()); paused {
 		return model.Compacted{}, false, nil
 	}
 	languageModel, err := r.model(x.ctx, binding)
@@ -551,7 +583,7 @@ func (r *Runtime) nativeCompaction(x *execution, binding model.Binding, route mo
 	if err != nil {
 		return model.Compacted{}, false, err
 	}
-	compacted, err := model.CompactNative(model.WithCooldown(x.ctx, r.cooldowns, model.CredentialCooldownKey(binding)), languageModel, binding, call, r.clock, observe)
+	compacted, err := model.CompactNative(r.requestContext(requestCtx, x, binding), languageModel, binding, call, r.clock, observe)
 	switch {
 	case err == nil:
 		nativeOutcome(binding, route, "native", nil)
@@ -567,6 +599,10 @@ func (r *Runtime) nativeCompaction(x *execution, binding model.Binding, route mo
 	// this request as well; a provider error or outage does not.
 	if compactionStops(x, err) {
 		return model.Compacted{}, false, err
+	}
+	if model.Classify(err).Kind == model.Unavailable {
+		now := r.clock.Now()
+		r.cooldowns.Observe(key, now.Add(nativeGatewayCooldown), now)
 	}
 	nativeOutcome(binding, route, "failed", err)
 	return model.Compacted{}, false, nil
@@ -587,12 +623,12 @@ func compactionStops(x *execution, err error) bool {
 // nativeOutcome records whether a route compacted natively or fell back to
 // Sailry's handoff, the only place that choice is observable after the fact.
 func nativeOutcome(binding model.Binding, route model.Route, outcome string, err error) {
-	attrs := []slog.Attr{slog.String("area", "agent"), slog.String("operation", "native_compaction"), slog.String("outcome", outcome),
-		slog.String("provider", binding.Provider.ID.String()), slog.String("method", route.Native), slog.String("model", binding.Config.Model)}
+	attrs := []slog.Attr{slog.String("area", "agent"), slog.String("operation", "native_compaction"), slog.String("execution_outcome", outcome),
+		slog.String("provider", binding.Provider.ID.String()), slog.String("request_mode", route.Native), slog.String("model", binding.Config.Model)}
 	level := slog.LevelInfo
 	if err != nil {
 		level = slog.LevelWarn
-		attrs = append(attrs, slog.String("exception", err.Error()))
+		attrs = append(attrs, slog.String("reason", string(model.Classify(err).Kind)))
 	}
 	logging.Emit(level, attrs...)
 }
@@ -773,7 +809,7 @@ func compactionReason(err error) protocol.ConversationCompactionReason {
 // when this request cannot produce a usable handoff and the rendered
 // transcript should be tried instead; err reports a failure that the
 // transcript request would meet as well.
-func (r *Runtime) inPlaceSummary(x *execution, binding model.Binding, state store.AgentState, tail []canonical.Record, requestText string, contextLimit, outputLimit, cap uint64, observe func(model.Attempt) error, collect func(fantasy.StreamPart) bool, stream *summaryStream) (handoff.Summary, bool, error) {
+func (r *Runtime) inPlaceSummary(requestCtx context.Context, x *execution, binding model.Binding, state store.AgentState, tail []canonical.Record, requestText string, contextLimit, outputLimit, cap uint64, observe func(model.Attempt) error, collect func(fantasy.StreamPart) bool, stream *summaryStream) (handoff.Summary, bool, error) {
 	instructions := handoff.InPlace(contextLimit, outputLimit, tail)
 	if requestText != handoff.Request {
 		instructions += strings.TrimPrefix(requestText, handoff.Request)
@@ -806,7 +842,7 @@ func (r *Runtime) inPlaceSummary(x *execution, binding model.Binding, state stor
 		return handoff.Summary{}, false, err
 	}
 	stream.reset()
-	err = model.Run(model.WithCooldown(x.ctx, r.cooldowns, model.CredentialCooldownKey(binding)), languageModel, call, model.SummaryPurpose, r.clock, observe, collect, nil)
+	err = model.Run(r.requestContext(requestCtx, x, binding), languageModel, call, model.SummaryPurpose, r.clock, observe, collect, nil)
 	if err != nil {
 		// A request that spent its retries would spend them again on the transcript.
 		if compactionStops(x, err) {

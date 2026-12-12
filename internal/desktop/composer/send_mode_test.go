@@ -75,3 +75,38 @@ func TestRunningSendModeKeys(t *testing.T) {
 		}
 	})
 }
+
+func TestLongTaskQueueAndGuidanceUseTheirOwnModel(t *testing.T) {
+	for _, name := range []string{"default", "swapped"} {
+		t.Run(name, func(t *testing.T) {
+			uitest.Parallel(t)
+			ctx := &composer.Context{EnterQueuesWhenRunning: name == "swapped", LongTaskMode: new(true)}
+			tt, s, actions := recipientComposer(t, ctx)
+			queue, guide := ui.KeyTab, ui.KeyEnter
+			if ctx.EnterQueuesWhenRunning {
+				queue, guide = guide, queue
+			}
+			s.Running = true
+			ctx.Models[0].NoTools = true
+			tt.Frame()
+			tt.Type("guidance")
+			tt.Frame()
+			recipientKey(tt, queue)
+			if len(actions.queued) != 0 || s.Draft != "guidance" {
+				t.Fatal("queued a normal turn despite the long task preference")
+			}
+			recipientKey(tt, guide)
+			if len(actions.guided) != 1 || actions.guided[0].LongTask || actions.guided[0].Text != "guidance" {
+				t.Fatalf("guidance changed or depended on the next model: %+v", actions.guided)
+			}
+			ctx.Models[0].NoTools = false
+			tt.Frame()
+			tt.Type("next turn")
+			tt.Frame()
+			recipientKey(tt, queue)
+			if len(actions.queued) != 1 || !actions.queued[0].LongTask || !*ctx.LongTaskMode {
+				t.Fatalf("queued turn lost the preference: %+v", actions.queued)
+			}
+		})
+	}
+}

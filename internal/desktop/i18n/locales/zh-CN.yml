@@ -114,6 +114,11 @@ plugins_install: 安装
 plugins_information: 信息
 composer: 描述你想完成的任务…
 composer_attachment: 添加附件
+composer_long_task: 长任务
+composer_long_task_active: 完成后自动结束，可点右侧停止按钮提前结束。
+composer_long_task_driver: 由 %{driver} 执行，点击关闭
+composer_long_task_on: 已开启，点击关闭
+composer_long_task_unavailable: 需要空闲会话、执行模式和支持工具的模型
 send: 发送
 chat_stop: 停止
 composer_select_model: 选择模型
@@ -655,12 +660,12 @@ composer_mode_flagship: 协作
 composer_mode_code_description: 处理代码、文件和资料，适合大多数任务
 composer_mode_plan_description: 规划项目与方案，不运行代码或写入文件
 composer_mode_flagship_description: 多代理协作处理代码和文件，适合重构与整理
-composer_permission_ask: 每次询问
 composer_permission_smart: 智能权限
+composer_permission_smart_description: 权限由 AI 自动审核
+composer_permission_ask: 每次询问
 composer_permission_project: 项目权限
 composer_permission_full: 完全权限
 composer_permission_ask_description: 修改文件和执行命令前询问
-composer_permission_smart_description: 权限由 AI 自动审核
 composer_permission_project_description: 自动修改项目文件，执行命令前询问
 composer_permission_full_description: 自动修改文件和执行命令
 composer_host_local: 本地
@@ -929,18 +934,12 @@ sandbox_settings_conflict: 命令沙箱设置已更改，请重新加载
 sandbox_settings_failed: 无法读取或保存命令沙箱设置
 sandbox_settings_saved: 已保存
 sandbox_settings_unknown: 无法确认是否已保存命令沙箱设置，请重新加载查看
-settings_prompt_suggestions: 提示词建议
-settings_prompt_suggestions_description: 新会话随机展示预设提示词，并在每次回复后轻量预测下一步提问
-settings_suggestion_model: 建议模型
-settings_suggestion_model_follow: 跟随会话模型
-suggestion_settings_failed: 无法读取或保存建议设置
-suggestion_settings_conflict: 建议设置已更改，请重新加载
-suggestion_settings_unknown: 无法确认是否已保存建议设置，请重新加载查看
 session_order_created: 创建时间
 session_order_updated: 更新时间
 session_order_recent: 最近更新
 session_order_name: 名称
 sidebar_sort: 排序
+sidebar_toggle_two_line: 切换双行显示
 settings_about_description: 应用版本与构建信息
 settings_backup_description: 管理数据与备份
 settings_build: 构建类型
@@ -1040,6 +1039,7 @@ telemetry_metrics_description: 匿名功能使用次数
 telemetry_reset_action: 重置
 telemetry_saved: 隐私设置已保存
 telemetry_send_action: 发送诊断信息
+telemetry_send_incident: 上报 %{time} 的错误
 telemetry_support: 支持
 telemetry_title: 诊断与隐私
 telemetry_unknown: 结果未知，请重新加载确认
@@ -1424,6 +1424,7 @@ pane_drag: 拖动分屏
 pane_group: 分屏组 %{number}
 pane_restore: 还原
 pane_limit: 分屏最多 %{count} 个窗格
+pane_too_narrow: 空间不足，拉宽窗口后再分屏
 workspace_tab_keep: 固定
 workspace_tab_release: 取消固定
 workspace_tab_unsplit: 解除分屏
@@ -1834,6 +1835,9 @@ telemetry_diagnostics_failed: 未能确认诊断信息已送达
 settings_build_debug: 开发版
 settings_build_release: 发布版
 updates_source_unready: 更新源尚未配置
+updates_check_failed: 检查更新失败
+updates_access_denied: 更新服务器拒绝访问
+updates_rate_limited: 更新请求过于频繁，请稍后再试
 updates_manifest_invalid: 更新信息无效
 updates_signature_invalid: 更新签名无效
 updates_digest_invalid: 更新包已损坏
@@ -1966,6 +1970,11 @@ queue_draft_present: 输入框已有草稿
 tool_read_skill_resource: 读取技能资源
 tool_session_title: 设置会话标题
 queue_read: 查看
+sidebar_workspace: 工作空间
+sidebar_local_host: 本地主机
+chat_assets_current: 当前会话
+chat_assets_project: 项目会话
+chat_assets_usage: 上下文用量
 chat_assets_title: 活动
 chat_assets_activity: 助手
 chat_assets_changes: 变更
@@ -1973,12 +1982,12 @@ chat_assets_waiting: 暂无进度或变更
 chat_assets_fold: 收起
 chat_assets_unfold: 展开
 chat_assets_progress: 进度
-chat_assets_output: 输出
+chat_assets_output: 产物
 chat_assets_sources: 来源
-chat_assets_no_activity: 无助手
-chat_assets_no_progress: 无任务
-chat_assets_no_output: 无输出
-chat_assets_no_sources: 无来源
+chat_assets_no_activity: 暂无助手
+chat_assets_no_progress: 暂无任务进度
+chat_assets_no_output: 暂无产物
+chat_assets_no_sources: 暂无来源
 chat_assets_failed: 资源与产物加载失败
 chat_assets_more: 查看更早
 chat_assets_all: 全部

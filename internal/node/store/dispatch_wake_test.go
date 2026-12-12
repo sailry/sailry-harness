@@ -346,6 +346,10 @@ func TestWakePublishDedupeRetryAndRecovery(t *testing.T) {
 		if _, err := FinishDispatch(ctx, db, boardWork.Job, errors.New("temp error 1"), 1600); err != nil {
 			return err
 		}
+		// Losing the commit acknowledgement replays settlement, never the work.
+		if events, err := FinishDispatchAttempt(ctx, db, boardWork.Job, boardWork.Wake.Attempt, errors.New("temp error 1"), 1650); err != nil || len(events) != 0 {
+			return fmt.Errorf("settling an already requeued attempt: events=%v err=%v", events, err)
+		}
 		// Because boardWork is now queued with not_before_ms = 61_600, ev3 (not_before_ms=NULL) can run!
 		// Finish ev3 cleanly first so we isolate boardWork's retry behavior.
 		nextBatch, _, err := DispatchTick(ctx, db, node, 1700, false)
@@ -368,6 +372,9 @@ func TestWakePublishDedupeRetryAndRecovery(t *testing.T) {
 			return fmt.Errorf("attempt 2 mismatch: %+v err=%v", retry2.Work, err)
 		}
 
+		if events, err := FinishDispatchAttempt(ctx, db, boardWork.Job, boardWork.Wake.Attempt, nil, 61_650); err != nil || len(events) != 0 {
+			return fmt.Errorf("stale settlement changed next attempt: events=%v err=%v", events, err)
+		}
 		// Fail attempt 2 -> backoff 5m (not_before_ms = 61_700 + 300_000 = 361_700).
 		if _, err := FinishDispatch(ctx, db, retry2.Work[0].Job, errors.New("temp error 2"), 61_700); err != nil {
 			return err

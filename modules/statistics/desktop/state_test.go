@@ -12,7 +12,7 @@ import (
 func TestSummaryOverviewAndPartialHitRate(t *testing.T) {
 	// Complete metrics: hit rate computed.
 	complete := protocol.UsageMetrics{
-		Responses: 4,
+		Responses: 4, CacheReadResponses: 4,
 		Tokens: &protocol.ConversationUsage{
 			Input:       1000,
 			Output:      500,
@@ -69,15 +69,15 @@ func TestTrendBucketsAxisAndIncompleteExclusion(t *testing.T) {
 		{
 			StartMs: wed,
 			Metrics: protocol.UsageMetrics{
-				Responses: 1,
-				Tokens:    &protocol.ConversationUsage{Input: 1000, Output: 200, CachedInput: 400},
+				Responses: 1, CacheReadResponses: 1,
+				Tokens: &protocol.ConversationUsage{Input: 1000, Output: 200, CachedInput: 400},
 			},
 		},
 		{
 			StartMs: thu,
 			Metrics: protocol.UsageMetrics{
-				Responses: 1,
-				Tokens:    &protocol.ConversationUsage{Input: 500, Output: 300, CachedInput: 100},
+				Responses: 1, CacheReadResponses: 1,
+				Tokens: &protocol.ConversationUsage{Input: 500, Output: 300, CachedInput: 100},
 			},
 		},
 		{
@@ -172,13 +172,13 @@ func TestBreakdownProviderAggregationAndUnassignedMerge(t *testing.T) {
 		{
 			Group: protocol.UsageGroup{
 				Key:     protocol.UsageKey{Kind: "model", Data: protocol.UsageKeyModelPayload{Provider: provA, Model: "gpt-5"}},
-				Metrics: protocol.UsageMetrics{Responses: 2, Tokens: &protocol.ConversationUsage{Input: 600, Output: 400, CachedInput: 300}},
+				Metrics: protocol.UsageMetrics{Responses: 2, CacheReadResponses: 2, Tokens: &protocol.ConversationUsage{Input: 600, Output: 400, CachedInput: 300}},
 			},
 		},
 		{
 			Group: protocol.UsageGroup{
 				Key:     protocol.UsageKey{Kind: "model", Data: protocol.UsageKeyModelPayload{Provider: provA, Model: "gpt-5-mini"}},
-				Metrics: protocol.UsageMetrics{Responses: 1, Tokens: &protocol.ConversationUsage{Input: 300, Output: 200, CachedInput: 100}},
+				Metrics: protocol.UsageMetrics{Responses: 1, CacheReadResponses: 1, Tokens: &protocol.ConversationUsage{Input: 300, Output: 200, CachedInput: 100}},
 			},
 		},
 	}
@@ -187,6 +187,14 @@ func TestBreakdownProviderAggregationAndUnassignedMerge(t *testing.T) {
 	provRows := buildBreakdown(modelGroups, "provider", names, tr)
 	if len(provRows) != 1 || provRows[0].name != "OpenAI" || provRows[0].total != 1500 || provRows[0].responses != 3 {
 		t.Fatalf("provider breakdown = %+v", provRows)
+	}
+
+	if !provRows[0].hasHit || provRows[0].hit != 400.0*100/900 {
+		t.Fatal("provider hit rate must be weighted by input tokens")
+	}
+	modelGroups[1].Group.Metrics.CacheReadResponses = 0
+	if buildBreakdown(modelGroups, "provider", names, tr)[0].hasHit {
+		t.Fatal("provider combined reported and unreported cache reads")
 	}
 
 	// Project mode merges all session groups into one Unassigned row.
@@ -343,5 +351,45 @@ func TestUsageStateFiltersPaginationAndRouting(t *testing.T) {
 	// Stale generation reply must be ignored.
 	if st.accept(usageViewState{connected: true}, gen-1) {
 		t.Fatal("stale generation should be rejected")
+	}
+}
+
+func TestCacheCoverageAcrossSurfaces(t *testing.T) {
+	tr := testT(t, "en")
+	for _, tc := range []struct {
+		input, read, covered uint64
+		want                 string
+	}{
+		{12, 8, 1, "67%"}, {12, 0, 1, "0.0%"}, {1000, 25, 1, "2.5%"},
+		{12, 0, 0, "—"}, {12, 13, 1, "—"},
+	} {
+		tokens := protocol.ConversationUsage{Input: tc.input, CachedInput: tc.read}
+		stats := protocol.ConversationStatistics{Usage: &tokens, Responses: 1}
+		if tc.covered == 1 {
+			stats.Observations.CacheRead = &tokens.CachedInput
+		}
+		metric, ok := findMetric(buildComposerMetrics(true, &stats, tr), "statistics:composer_cache")
+		req := protocol.UsageRequest{Tokens: tokens, CachedInputReported: tc.covered == 1, CacheWrite: u64(3)}
+		row := formatRequestRows([]protocol.UsageRequest{req}, tr, time.Time{}, time.UTC)[0]
+		if !ok || metric.Value != tc.want || row.cells[4].text != tc.want {
+			t.Errorf("%+v: composer=%q row=%q", tc, metric.Value, row.cells[4].text)
+		}
+		if tc.want == "—" && (metric.Rows[0].Value != "—" || metric.Rows[1].Value != "—") {
+			t.Error("invented cached or uncached token counts")
+		}
+	}
+	mixed := protocol.UsageMetrics{Responses: 2, CacheReadResponses: 1, Tokens: &protocol.ConversationUsage{Input: 150, Output: 30, CachedInput: 60}}
+	overview := computeOverview(mixed)
+	if overview.hasHit || overview.cacheKnown || overview.total != 180 {
+		t.Fatalf("mixed coverage: %+v", overview)
+	}
+	day := protocol.UsagePoint{Metrics: mixed}
+	bar := buildTrend([]protocol.UsagePoint{day}, nil, "day", 0, tr).buckets[0]
+	if bar.rowValues[0] != "—" || bar.rowLabels[1] != "Input" || bar.footerVal != "180" {
+		t.Fatalf("mixed coverage trend: %+v", bar)
+	}
+	mixed.CacheReadResponses = 2
+	if got := computeOverview(mixed); !got.hasHit || got.hit != 40 {
+		t.Fatalf("complete coverage: %+v", got)
 	}
 }

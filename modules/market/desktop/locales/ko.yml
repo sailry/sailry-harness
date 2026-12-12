@@ -11,6 +11,7 @@ market_kind: 마켓 유형
 market_search_plugins: "플러그인 검색"
 market_search_skills: "스킬 검색"
 market_search_themes: "테마 검색"
+market_categories: "모든 카테고리"
 market_all: "전체"
 market_installed_only: "설치된 항목만"
 market_no_themes: "일치하는 테마가 없습니다"

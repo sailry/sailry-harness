@@ -127,15 +127,15 @@ func (p *Palette) Series(i int) ui.Color {
 	return c
 }
 
-// Window material opacities: defaults keep the main panel at 83.5% (30%
-// transparency) and the outer sidebar material at 72.5% (50% transparency).
+// The content columns and the outer band both start at the sidebar's
+// material opacity. Appearance can adjust them independently.
 const (
-	PanelOpacity   = 0.835
 	SidebarOpacity = 0.725
+	PanelOpacity   = SidebarOpacity
 )
 
 // Surfaces are the window materials' opacities, 0 to 1, that the Appearance
-// page's transparency sliders set: the main panel's and the outer sidebar
+// page's transparency sliders set: the columns' and the outer window
 // band's; and Blur, 0 to 1, how much the columns blur a theme's window art (0
 // none, 1 PaneBlurMax DIP).
 type Surfaces struct{ Main, Sidebar, Blur float32 }
@@ -151,6 +151,14 @@ func (p *Palette) Radius2xl() float32 { return p.Radius * 2.5 }
 
 // palette overlays a package's colors on the neutral theme, key by key.
 func palette(pkg *Package, dark bool) *Palette {
+	p := basePalette(pkg, dark)
+	if pkg == Builtin {
+		p.workspaceColors()
+	}
+	return p
+}
+
+func basePalette(pkg *Package, dark bool) *Palette {
 	p := &Palette{Dark: dark, Package: pkg, Variant: pkg.Variant(dark), Radius: 8, RadiusLg: 12}
 	set := map[string]bool{}
 	for k, v := range neutral(dark) {
@@ -441,6 +449,9 @@ func (p *Palette) SidebarItem(selected, hovered bool) ui.Color {
 	if selected && p.SidebarAccent.A > 0 {
 		return p.SidebarAccent
 	}
+	if hovered && p.Dark && p.Variant == nil {
+		return p.Tokens.FillQuaternary
+	}
 	if !p.Dark {
 		switch {
 		case selected && hovered:
@@ -464,12 +475,12 @@ func (p *Palette) SidebarItem(selected, hovered bool) ui.Color {
 	return p.SidebarForeground.Alpha(a)
 }
 
-// Selected is the neutral fill of the chosen row of a list that marks its
-// choice by the fill alone, as the model picker's: Active laid over Hover.
-// It is therefore stronger than Hover, the fill of the row under the
-// pointer, in every theme, including a package whose Active alone is
-// fainter than its Hover.
+// Selected uses the host surface in built-in dark schemes. Package themes
+// can have a fainter Active than Hover, so composite the two there.
 func (p *Palette) Selected() ui.Color {
+	if p.Dark && p.Variant == nil {
+		return p.SelectionAccent()
+	}
 	top, under := float32(p.Active.A)/255, float32(p.Hover.A)/255
 	alpha := top + under*(1-top)
 	if alpha <= 0 {
@@ -481,6 +492,19 @@ func (p *Palette) Selected() ui.Color {
 	}
 	fill.A = uint8(alpha*255 + 0.5)
 	return fill
+}
+
+// SelectionAccent returns the unified neutral grayscale fill for checked menu
+// items and selected picker rows, clearly visible in dark mode and subtle in
+// light mode.
+func (p *Palette) SelectionAccent() ui.Color {
+	if p.Dark {
+		if p.Variant == nil {
+			return p.Surface
+		}
+		return p.Foreground.Alpha(0.14)
+	}
+	return p.Foreground.Alpha(0.115)
 }
 
 // Floating is the opaque fill of popovers and dialogs, the package's
@@ -514,6 +538,12 @@ func (p *Palette) Separator() ui.Color {
 		return p.Border
 	}
 	return p.Border.Alpha(0.5)
+}
+
+// WorkspaceBorder keeps card outlines, tree guides and section dividers
+// at the same low contrast against the shared sidebar fill.
+func (p *Palette) WorkspaceBorder() ui.Color {
+	return p.Sidebar.Mix(p.Border.Over(p.Sidebar), 0.45)
 }
 
 // build maps the palette onto MyGo's widget tokens, so built-in controls

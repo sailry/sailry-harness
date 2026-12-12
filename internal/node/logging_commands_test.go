@@ -63,6 +63,12 @@ func TestCommandLogClassification(t *testing.T) {
 	if class := commandObservation(protocol.Command{Kind: "call_host_handler", Data: protocol.HostHandlerCall{Handler: "save"}}); class != changing {
 		t.Errorf("a host handler mutation is observed as %d", class)
 	}
+	if class := commandObservation(protocol.Command{Kind: protocol.CallNativeModule, Data: &protocol.NativeModuleCall{Action: "list", ReadOnly: true}}); class != slow {
+		t.Errorf("a native module read is observed as %d", class)
+	}
+	if class := commandObservation(protocol.Command{Kind: protocol.CallNativeModule, Data: &protocol.NativeModuleCall{Action: "save"}}); class != changing {
+		t.Errorf("a native module mutation is observed as %d", class)
+	}
 	if class := commandObservation(protocol.Command{Kind: "unregistered_command"}); class != changing {
 		t.Errorf("an unknown command is observed as %d, want a full record", class)
 	}
@@ -267,6 +273,15 @@ func secretCommandKinds(t *testing.T) map[string]bool {
 		}
 		commands[kind] = payload
 	}
+	// Only the selected-incident variant carries data. Audit that payload
+	// under the canonical non-durable command, including any future fields.
+	base, baseOK := commands["send_diagnostics"].(*ast.Ident)
+	selected, selectedOK := commands["send_incident_diagnostics"].(*ast.Ident)
+	if !baseOK || base.Name != "nil" || !selectedOK || selected.Name != "IncidentDiagnostics" {
+		t.Fatal("unexpected diagnostic command payloads")
+	}
+	commands["send_diagnostics"] = selected
+	delete(commands, "send_incident_diagnostics")
 	// Wire-only variants share the canonical command's admission and log policy.
 	for alias, kind := range map[string]string{
 		"start_session_with_role": "start_session", "start_directory_session": "start_session",

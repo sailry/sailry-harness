@@ -1,0 +1,43 @@
+composer_permission_smart: Intelligente Berechtigungen
+composer_permission_smart_description: Routine- und Sandbox-Aktionen automatisch genehmigen; vor riskanten Änderungen oder Befehlen fragen
+backup_clean_storage: Speicher bereinigen und Datenbank komprimieren
+backup_clean_storage_action: Bereinigen
+backup_clean_storage_done: Speicher bereinigt, %{size} freigegeben
+backup_clean_storage_worktrees: '%{count} unbenutzte Arbeitsbäume entfernt'
+backup_clean_storage_nothing: Speicher ist bereits sauber
+backup_clean_storage_failed: Speicherbereinigung fehlgeschlagen
+settings_message_send_mode: Nachrichtenversand
+settings_message_send_mode_description: Während einer Antwort reiht Tab ein und Enter steuert; beim Wechsel tauschen beide Tasten
+message_send_mode_tab: Tab
+message_send_mode_enter: Enter
+skills_install_failed: Skill-Installation fehlgeschlagen
+provider_login_plugin_disabled: Das Anmelde-Plugin ist deaktiviert; aktivieren Sie es unter Plugins und versuchen Sie es erneut
+provider_login_plugin_unavailable: Das Anmelde-Plugin ist nicht installiert; installieren Sie es unter Plugins und versuchen Sie es erneut
+appearance_color_schemes: Farbschema
+appearance_scheme_default: Standard
+appearance_scheme_ocean: Ozean
+appearance_scheme_nord: Nord
+appearance_scheme_everforest: Everforest
+appearance_scheme_warm_paper: Warmes Papier
+appearance_scheme_catppuccin: Catppuccin
+appearance_scheme_rose_pine: Rosé Pine
+appearance_scheme_tokyo_night: Tokyo Night
+appearance_scheme_graphite: Graphit
+appearance_background: Eigener Hintergrund
+appearance_background_choose: Bild wählen
+appearance_background_change: Bild ändern
+appearance_background_clear: Entfernen
+appearance_background_empty: Kein eigenes Hintergrundbild gewählt
+appearance_background_auto_dim: Im Dunkelmodus automatisch abdunkeln
+appearance_background_auto_dim_detail: Helle Hintergründe im Dunkelmodus automatisch abdunkeln
+appearance_background_dim: Abdunkelung im Dunkelmodus
+appearance_background_opacity: Bilddeckkraft
+appearance_background_saved: Hintergrundbild aktualisiert
+appearance_background_invalid: Bild konnte nicht geladen werden; PNG, JPG oder WebP verwenden
+appearance_scheme_gruvbox: Gruvbox
+appearance_scheme_solarized: Solarized
+appearance_scheme_dracula: Dracula
+appearance_scheme_kanagawa: Kanagawa
+appearance_scheme_one_dark: One Dark
+appearance_scheme_ayu: Ayu
+appearance_scheme_github: GitHub

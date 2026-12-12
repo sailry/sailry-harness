@@ -40,3 +40,16 @@ func TestReservedKeys(t *testing.T) {
 		t.Errorf("rebinding a reserved shortcut: %q, reserved %v", got, k.Reserved(toggle))
 	}
 }
+
+func TestPanelToggleRespectsSavedBinding(t *testing.T) {
+	k := NewKeys()
+	toggle, _ := find("panel.toggle")
+	k.SetOverrides(map[string]string{"sidebar.toggle": "secondary-d"})
+	if _, ok := k.Bound(toggle); ok {
+		t.Fatal("new panel default displaced an existing binding")
+	}
+	k.SetOverrides(map[string]string{"panel.toggle": "secondary-alt-b"})
+	if k.Effective(toggle) != (Chord{ui.Cmd | ui.Alt, ui.KeyB}) {
+		t.Fatal("lost explicit custom panel key")
+	}
+}

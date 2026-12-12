@@ -2,3 +2,4 @@ pane_group: 分割群組 %{number}
 workspace_tab_keep: 固定
 workspace_tab_release: 取消固定
 workspace_tab_unsplit: 取消分割
+pane_too_narrow: 空間不足，請加寬視窗後再分割

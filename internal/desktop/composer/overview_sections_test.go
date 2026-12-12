@@ -17,14 +17,13 @@ import (
 )
 
 func overviewSectionTester(s *composer.OverviewState, o *composer.Overview) *ui.Tester {
-	var hidden bool
 	return uitest.Fast(func(c *ui.Context) {
 		theme.Apply(c, "", theme.Dark)
 		ui.Column(c).Fill().Padding(24).AlignItems(ui.End).Background(theme.Of(c).Background).Children(func() {
 			if s.Docked {
-				composer.OverviewCard(c, s, o, 740)
+				composer.OverviewPanel(c, s, o)
 			} else {
-				composer.OverviewButton(c, s, o, 32, &hidden)
+				composer.OverviewButton(c, s, o, 32)
 			}
 		})
 	}, 420, 870, "en")
@@ -91,7 +90,12 @@ func TestOverviewSectionDisclosure(t *testing.T) {
 						t.Fatalf("folded %q: heading %+v (found %v), row %q present %v", folded, h, ok, section.row, row)
 					}
 				}
-				for _, text := range []string{status, "5s", "1/2", "+7", "−3"} {
+				for _, text := range []string{status, "5s"} {
+					if _, ok := tt.Access(text); ok != popover {
+						t.Errorf("folded %q: unexpected status visibility for %q: %v", folded, text, ok)
+					}
+				}
+				for _, text := range []string{"1/2", "+7", "−3"} {
 					if _, ok := tt.Access(text); !ok {
 						t.Errorf("folded %q: lost status or tally %q", folded, text)
 					}
@@ -125,18 +129,24 @@ func TestOverviewSectionDisclosure(t *testing.T) {
 					t.Fatalf("folding %q did not hide only its rows: %q", item.heading, tt.Texts())
 				}
 				click(item.heading)
-				if !tt.HasText(item.row) || tt.HasText(all) || tt.HasText(summary) {
+				_, hasAll := tt.AccessByRole(ui.RoleButton, all)
+				_, hasSummary := tt.AccessByRole(ui.RoleButton, summary)
+				if !tt.HasText(item.row) || hasAll || hasSummary {
 					t.Fatalf("reopening %q lost its list expansion: %q", item.heading, tt.Texts())
 				}
 			}
 
 			output, sources := en("chat_assets_output"), en("chat_assets_sources")
-			click(output)
+			click(sources)
 			tt.Key(0, ui.KeyTab)
-			if !tt.Focused(sources) {
-				t.Fatal("Tab did not skip the folded output rows")
+			if !tt.Focused(output) {
+				t.Fatal("Tab did not skip the folded source rows")
 			}
 			tt.Key(ui.Shift, ui.KeyTab)
+			if !tt.Focused(sources) {
+				t.Fatal("Shift-Tab did not return to the source heading")
+			}
+			click(output)
 			for _, key := range []ui.Key{ui.KeyEnter, ui.KeySpace, ui.KeyEnter} {
 				before, _ := tt.AccessByRole(ui.RoleButton, output)
 				tt.Key(0, key)
@@ -220,7 +230,11 @@ func TestOverviewChildRowsAndChangesFold(t *testing.T) {
 	}
 	click(all)
 	last := fmt.Sprintf("pkg/file%02d.go", files-1)
-	if tt.HasText(all) || !tt.HasText(outputAll) || tt.HasText("Last artifact") {
+	hasButton := func(label string) bool {
+		_, ok := tt.AccessByRole(ui.RoleButton, label)
+		return ok
+	}
+	if hasButton(all) || !hasButton(outputAll) || tt.HasText("Last artifact") {
 		t.Fatalf("showing the changes whole changed another section: %q", tt.Texts())
 	}
 	tt.Scroll(200, 400, 0, 1000000)
@@ -231,7 +245,7 @@ func TestOverviewChildRowsAndChangesFold(t *testing.T) {
 		t.Fatalf("no fold row after the last change at the scrolled end: last %+v, fold %+v (found %v)", end, b, folds)
 	}
 	press(b.Bounds)
-	if tt.HasText("file39.go") || !tt.HasText("file00.go") || !tt.HasText(outputAll) {
+	if tt.HasText("file39.go") || !tt.HasText("file00.go") || !hasButton(outputAll) {
 		t.Fatalf("folding did not return the changes to their first rows: %q", tt.Texts())
 	}
 	if _, ok := tt.AccessByRole(ui.RoleButton, fold); ok {
@@ -245,7 +259,7 @@ func TestOverviewChildRowsAndChangesFold(t *testing.T) {
 	// The keyboard shows the list whole again from the focused row.
 	tt.Key(0, ui.KeyEnter)
 	tt.Frame()
-	if !tt.HasText("file39.go") || tt.HasText(all) {
+	if !tt.HasText("file39.go") || hasButton(all) {
 		t.Fatalf("Enter did not show the changes whole: %q", tt.Texts())
 	}
 	if change != "" || s.Open() {
@@ -365,19 +379,18 @@ func TestOverviewChangeLineColumnsAligned(t *testing.T) {
 		}
 		return b.X + b.W
 	}
-	// All +added counts (total + every file row, including add-only build_fig.py)
-	// must share the exact same right edge.
+	// Align paired counts. A lone count uses the full trailing edge.
 	wantAddRight := rightEdge("+211")
-	for _, label := range []string{"+115", "+43", "+53"} {
+	for _, label := range []string{"+115", "+53"} {
 		if got := rightEdge(label); got != wantAddRight {
 			t.Fatalf("added column %q right edge = %.1f, want %.1f", label, got, wantAddRight)
 		}
 	}
-	// All −removed counts (total + rows with deletions) must share the exact same right edge.
+
 	wantRemRight := rightEdge("−104")
-	for _, label := range []string{"−49", "−55"} {
+	for _, label := range []string{"−49", "+43", "−55"} {
 		if got := rightEdge(label); got != wantRemRight {
-			t.Fatalf("removed column %q right edge = %.1f, want %.1f", label, got, wantRemRight)
+			t.Fatalf("trailing count %q right edge = %.1f, want %.1f", label, got, wantRemRight)
 		}
 	}
 }

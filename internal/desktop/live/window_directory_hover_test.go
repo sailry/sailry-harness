@@ -33,7 +33,8 @@ func TestWindowDirectoryFolderPixels(t *testing.T) {
 		source := &terminalTabsTestNode{pluginViewTestNode: pluginViewTestNode{snapshot: snap, updates: make(chan protocol.Update)}}
 		r, services, _ := newWindowServicesFixture(t, source, nil)
 		*r.App.Sidebar.Sort = int(sidebar.SortName)
-		for _, pr := range r.App.Data.Projects {
+		// The sidebar omits drafts and may hold a filtered copy of the project.
+		for _, pr := range r.App.Sidebar.Data.Projects {
 			pr.Conversations = []*viewmodel.Conversation{{Node: pr.Host, ID: pr.Name + "-session", Title: pr.Name + " conversation", Updated: time.Date(2024, 1, 1, 0, 0, 0, 0, time.UTC)}}
 		}
 		native := false
@@ -119,6 +120,9 @@ func TestWindowDirectoryFolderPixels(t *testing.T) {
 			click("Atlas")
 			tt.Move(1, 2)
 			settle()
+			if a, _ := tt.Access("Atlas"); !a.Expanded {
+				t.Fatalf("folder failed to reopen in view %d, collapsed %v", side, r.App.Sidebar.Collapsed())
+			}
 		}
 		for state := range 3 {
 			a, b := captures[0][state], captures[1][state]
@@ -130,20 +134,28 @@ func TestWindowDirectoryFolderPixels(t *testing.T) {
 		if idle.RGBAAt(95, 4) == hover.RGBAAt(95, 4) || idle.RGBAAt(95, 4) != closed.RGBAAt(95, 4) {
 			t.Errorf("folder hover/leave background: %v %v %v", idle.RGBAAt(95, 4), hover.RGBAAt(95, 4), closed.RGBAAt(95, 4))
 		}
-		// Rightmost disclosure chevron appears only while hovered.
-		hasGlyph := func(im *image.RGBA) bool {
-			bg := im.RGBAAt(im.Bounds().Dx()-21, 5)
-			for y := 9; y < 20; y++ {
-				for x := im.Bounds().Dx() - 20; x < im.Bounds().Dx()-8; x++ {
-					if im.RGBAAt(x, y) != bg {
+		// The disclosure stays visible. Hover adds a new-session action
+		// immediately to its left, without shifting the chevron.
+		hasGlyph := func(im *image.RGBA, inset int) bool {
+			center := im.Bounds().Dy() / 2
+			x := im.Bounds().Dx() - inset
+			bg := im.RGBAAt(x, 5)
+			for y := center - 6; y < center+6; y++ {
+				for col := x - 6; col < x+6; col++ {
+					if im.RGBAAt(col, y) != bg {
 						return true
 					}
 				}
 			}
 			return false
 		}
-		if hasGlyph(idle) || !hasGlyph(hover) || hasGlyph(closed) {
-			t.Fatal("unexpected disclosure chevron visibility")
+		for _, row := range []*image.RGBA{idle, hover, closed} {
+			if !hasGlyph(row, 15) {
+				t.Fatal("missing disclosure chevron on the right edge")
+			}
+			if hasGlyph(row, 42) != (row == hover) {
+				t.Fatal("the new-session action should appear only on hover")
+			}
 		}
 		if path := os.Getenv("SAILRY_PROJECT_FOLDER_COMPARISON"); path != "" {
 			w, h := sections[0][0].Bounds().Dx(), sections[0][0].Bounds().Dy()

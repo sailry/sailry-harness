@@ -16,14 +16,14 @@ import (
 func startSession(ctx context.Context, db *sql.Conn, node protocol.NodeID, profile string, caller protocol.NodeID, request protocol.Request) (protocol.Output, []protocol.Event, error) {
 	draft := *request.Command.Data.(*protocol.ConversationStart)
 	if err := validateAgentInput(draft.Message); err != nil {
-		return protocol.Output{}, nil, err
+		return protocol.Output{}, nil, commandFailed("session_prepare", err)
 	}
 	return startSessionDraft(ctx, db, node, profile, caller, request, draft, false)
 }
 
 func startSessionDraft(ctx context.Context, db *sql.Conn, node protocol.NodeID, profile string, caller protocol.NodeID, request protocol.Request, draft protocol.ConversationStart, projectWork bool) (protocol.Output, []protocol.Event, error) {
 	if err := checkConversationWritable(ctx, draft.Association); err != nil {
-		return protocol.Output{}, nil, err
+		return protocol.Output{}, nil, commandFailed("session_prepare", err)
 	}
 	if draft.UseExplicitConfig && request.Plugin != nil {
 		return protocol.Output{}, nil, fault(protocol.ErrorCodePermissionDenied, "the selected configuration requires a native controller")
@@ -32,33 +32,33 @@ func startSessionDraft(ctx context.Context, db *sql.Conn, node protocol.NodeID, 
 		return protocol.Output{}, nil, fault(protocol.ErrorCodePermissionDenied, "role selection requires a native controller")
 	}
 	if err := validateModuleAgentInput(draft.Message); err != nil {
-		return protocol.Output{}, nil, err
+		return protocol.Output{}, nil, commandFailed("session_prepare", err)
 	}
 	if err := bindDirectoryDraft(ctx, db, &draft); err != nil {
-		return protocol.Output{}, nil, err
+		return protocol.Output{}, nil, commandFailed("session_prepare", err)
 	}
 	if request.Plugin != nil && (draft.Association.IsGroupChat() || draft.Project == nil && draft.Association.IsSailryBotDiscussionFor(draft.Silent)) {
 		return protocol.Output{}, nil, fault(protocol.ErrorCodePermissionDenied, "discussion associations require a native controller")
 	}
 	if err := prepareStartAssociation(&draft); err != nil {
-		return protocol.Output{}, nil, err
+		return protocol.Output{}, nil, commandFailed("session_prepare", err)
 	}
 	if draft.Association.IsDirectoryDiscussion() {
 		if projectWork || request.Plugin != nil {
 			return protocol.Output{}, nil, invalid("a contact discussion requires a native owner")
 		}
 		if _, err := prepareContactStart(ctx, db, &draft, false); err != nil {
-			return protocol.Output{}, nil, err
+			return protocol.Output{}, nil, commandFailed("session_prepare", err)
 		}
 	}
 	if draft.Association != nil && draft.Association.Members != nil {
 		if err := validateGroupChatMembers(ctx, db, *draft.Association.Members); err != nil {
-			return protocol.Output{}, nil, err
+			return protocol.Output{}, nil, commandFailed("session_prepare", err)
 		}
 	}
 	roles, err := captureStartSessionRoles(ctx, db, node, draft)
 	if err != nil {
-		return protocol.Output{}, nil, err
+		return protocol.Output{}, nil, commandFailed("session_roles", err)
 	}
 	var effective protocol.SessionConfig
 	if projectWork {
@@ -74,48 +74,48 @@ func startSessionDraft(ctx context.Context, db *sql.Conn, node protocol.NodeID, 
 		}
 	}
 	if err != nil {
-		return protocol.Output{}, nil, err
+		return protocol.Output{}, nil, commandFailed("session_config", err)
 	}
 	if draft.Silent {
 		effective.Silent = true
 	}
 	output, _, err := createSession(ctx, db, node, profile, protocol.CommandCreateSessionPayload{Project: draft.Project, Worktree: draft.Worktree, Config: &effective}, roles)
 	if err != nil {
-		return protocol.Output{}, nil, err
+		return protocol.Output{}, nil, commandFailed("session_create", err)
 	}
 	session := output.Data.(protocol.Session)
 	var archivedEvents []protocol.Event
 	if draft.Association != nil {
 		if err = insertSessionAssociation(ctx, db, session.ID, *draft.Association); err != nil {
-			return protocol.Output{}, nil, err
+			return protocol.Output{}, nil, commandFailed("session_association", err)
 		}
 		session.Association = draft.Association
 		if draft.Association.IsDirectoryDiscussion() {
 			archivedEvents, err = archivePreviousDirectorySessions(ctx, db, draft.Association, session.ID)
 			if err != nil {
-				return protocol.Output{}, nil, err
+				return protocol.Output{}, nil, commandFailed("session_association", err)
 			}
 		}
 	}
 	if draft.Title != "" || request.Plugin != nil {
 		output, _, err = renameSession(ctx, db, protocol.CommandRenameSessionPayload{Session: session.ID, ExpectedRevision: session.Revision, Title: draft.Title})
 		if err != nil {
-			return protocol.Output{}, nil, err
+			return protocol.Output{}, nil, commandFailed("session_rename", err)
 		}
 		session = output.Data.(protocol.Session)
 	}
 	if request.Plugin == nil {
 		if err = adoptDraftAttachments(ctx, db, caller, session.Worktree, draft.Message.Attachments); err != nil {
-			return protocol.Output{}, nil, err
+			return protocol.Output{}, nil, commandFailed("session_attachments", err)
 		}
 	}
 	turn, err := insertTaskReplies(ctx, db, node, caller, request, session, draft.Message, true)
 	if err != nil {
-		return protocol.Output{}, nil, err
+		return protocol.Output{}, nil, commandFailed("session_queue", err)
 	}
 	session, err = ReadSession(ctx, db, session.ID)
 	if err != nil {
-		return protocol.Output{}, nil, err
+		return protocol.Output{}, nil, commandFailed("session_read", err)
 	}
 	return protocol.Output{Kind: "queued_turn", Data: turn}, append(archivedEvents, protocol.Event{Kind: "task_started", Data: protocol.EventTaskStartedPayload{Session: &session, Turn: turn}}), nil
 }

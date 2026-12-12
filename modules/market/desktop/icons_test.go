@@ -84,8 +84,8 @@ func TestDeclaredPackageIcons(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	// where is the box of the icon tile: the leading 44 DIPs of the card's
-	// summary button, or the 64 before the details' title.
+	// where is the box of the icon tile: the 36 DIP tile and 4 DIP margins
+	// inside a card padded by 16 DIPs, or the 64 before the details' title.
 	where := func(title string) ui.Rect {
 		t.Helper()
 		if page == 2 {
@@ -99,7 +99,7 @@ func TestDeclaredPackageIcons(t *testing.T) {
 		if !found {
 			t.Fatalf("no %q card: %q", title, tt.Texts())
 		}
-		return ui.Rect{X: card.Bounds.X - 4, Y: card.Bounds.Y, W: 44, H: card.Bounds.H}
+		return ui.Rect{X: card.Bounds.X + 12, Y: card.Bounds.Y, W: 44, H: card.Bounds.H}
 	}
 	// area is a box of the window in the last frame's pixels.
 	area := func(at ui.Rect) (*image.RGBA, image.Rectangle) {

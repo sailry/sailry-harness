@@ -29,7 +29,7 @@ func TestPluginWorkspace(t *testing.T) {
 		}
 		resource, shown := tester.Find("Resource tree")
 		content, present := tester.Find("Workspace content")
-		if !shown || !present || resource.X < RailWidth || resource.X >= RailWidth+280 || content.X < RailWidth+280 {
+		if !shown || !present || resource.X < RailWidth || resource.X >= RailWidth+280 || content.X < RailWidth+280+cardGap+1 {
 			t.Fatalf("resource=%v content=%v, want the application sidebar", resource, content)
 		}
 		tester.Key(ui.Cmd, ui.KeyB)
@@ -42,7 +42,7 @@ func TestPluginWorkspace(t *testing.T) {
 		if !a.NavShown() || !tester.HasText("Resource tree") {
 			t.Fatal("the header toggle did not restore the resource tree")
 		}
-		edge := float32(RailWidth + 280 + 1)
+		edge := float32(RailWidth + 280 + cardGap/2)
 		tester.Press(edge, 200)
 		tester.Move(edge+40, 200)
 		tester.Release(edge+40, 200)

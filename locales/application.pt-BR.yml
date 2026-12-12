@@ -969,6 +969,11 @@ welcome_plan_detail: "Esclarecer metas e etapas"
 welcome_plan_prompt: "Ajude-me a fazer um plano passo-a-passo para o próximo trabalho de desenvolvimento"
 composer_connection_preview: "Desconectado · Visualização da interface do usuário"
 composer_attachment: "Adicionar anexo"
+composer_long_task: "Tarefa longa"
+composer_long_task_active: "Termina automaticamente ao concluir. Use Parar para encerrar antes."
+composer_long_task_driver: "Ativo com %{driver} até ser desativado"
+composer_long_task_on: "Ativo até ser desativado"
+composer_long_task_unavailable: "Requer conversa inativa, modo de execução e um modelo com ferramentas"
 composer_attach_example: "Adicionar anexo de visualização"
 composer_example_file: "README.md · Visualizar anexo"
 composer_select_model: "Selecione o modelo"
@@ -2139,6 +2144,9 @@ updates_installing: "Instalando"
 updates_restart_needed: "Reiniciar é necessário"
 updates_current: "%{app} está atualizado"
 updates_completed: "%{app} foi atualizado"
+updates_check_failed: "Não foi possível verificar se há atualizações"
+updates_access_denied: "O servidor de atualizações negou o acesso"
+updates_rate_limited: "Muitas solicitações de atualização. Tente novamente mais tarde."
 updates_source_unready: "A fonte de atualização não está configurada"
 updates_network_failed: "Não foi possível baixar a atualização; tente novamente"
 updates_manifest_invalid: "Os metadados de atualização são inválidos"
@@ -2173,6 +2181,11 @@ updates_later: "Mais tarde"
 updates_view: "Ver"
 updates_recovery_failed: "Rascunho de recuperação não pôde ser concluído"
 updates_profile_inside: "O perfil de dados está dentro de %{app}; mova-o antes de atualizar"
+sidebar_workspace: Espaço de trabalho
+sidebar_local_host: Host local
+chat_assets_current: Sessão atual
+chat_assets_usage: Uso do contexto
+chat_assets_project: Sessão do projeto
 chat_assets_title: "Atividade"
 chat_assets_activity: "Bots"
 chat_assets_progress: "Progresso"
@@ -2436,7 +2449,7 @@ activity_board_empty: "Nenhuma atividade encontrada"
 activity_all_projects: "Ver todos os projetos"
 activity_no_project: "Conversas"
 sessions_unassigned: "Conversas"
-composer_no_project: "Conversas"
+composer_no_project: Sem projetos
 composer_workspace_no_project: "Sem projeto"
 activity_waiting: "Precisa de atenção"
 activity_completed: "Concluído"
@@ -2568,6 +2581,7 @@ composer_execution_host: Host de execução
 session_order_recent: Atualizadas recentemente
 session_order_name: Nome
 sidebar_sort: Ordenar
+sidebar_toggle_two_line: Alternar visualização em duas linhas
 provider_login_callback_placeholder: Se o login não retornar automaticamente, cole o código ou a URL de retorno
 knowledge_collections: Coleções
 mcp_show_secret: Mostrar credencial

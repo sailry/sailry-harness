@@ -89,7 +89,7 @@ func queueLabel(c *ui.Context, q Queued) string {
 func (s *State) noticeTray(c *ui.Context, ctx *Context) {
 	p := theme.Of(c)
 	const gap float32 = 8
-	shown := ctx.Notice != nil && strings.TrimSpace(ctx.Notice.Text) != ""
+	shown := ctx.Notice != nil && !ctx.inlineModelHint() && strings.TrimSpace(ctx.Notice.Text) != ""
 	queueShown := len(ctx.Queue) > 0 || s.queue.editing != "" || ctx.Outgoing != nil
 	inset := float32(18)
 	if queueShown {
@@ -130,14 +130,15 @@ func (s *State) noticeTray(c *ui.Context, ctx *Context) {
 				borderColor = p.Warning.Alpha(0.28)
 				textColor = p.Warning.Mix(p.Foreground, ink)
 			}
-			tray := ui.Column(c.Key("notice")).Absolute().Left(inset).Right(inset).Bottom(gap).Padding(4).Radius(p.RadiusLg).Border(1, borderColor)
-			tray = kit.Frost(c, tray, fill, kit.SurfaceTint)
+			tray := ui.Column(c.Key("notice")).Absolute().Left(inset).Right(inset).Bottom(gap)
+			tray = kit.Frost(c, tray.Padding(4).Radius(p.RadiusLg).Border(1, borderColor), fill, kit.SurfaceTint)
 			tray.Bind(&s.noticeBox).Label(notice.Text).Transition(trayMotion).DrawOver(func(*ui.Painter, ui.Rect) {
 				if d := room() - held; d > 0.5 || d < -0.5 {
 					c.Invalidate()
 				}
 			}).Children(func() {
-				ui.Row(c.Key("notice-row")).FillWidth().MinWidth(0).Height(32).PaddingX(10).Gap(8).AlignItems(ui.Center).Children(func() {
+				row := ui.Row(c.Key("notice-row")).FillWidth().MinWidth(0).Height(32).Gap(8).AlignItems(ui.Center)
+				row.PaddingX(10).Children(func() {
 					if notice.Warning {
 						ui.Box(c.Key("icon")).Size(20, 20).Center().Shrink(0).Children(func() {
 							ui.Icon(c, icons.TriangleAlert).FontSize(14).TextColor(textColor)
@@ -217,10 +218,13 @@ func (s *State) queueTray(c *ui.Context, ctx *Context, actions Actions) {
 			if !shown {
 				return
 			}
-			fill := surfaceFill(p)
-			if !p.Dark {
-				fill = fill.Alpha(0.75)
+			// The tray and the neutral input overlap. Tint only the tray,
+			// including its single-message and editing states.
+			tint := float32(0.10)
+			if p.Dark {
+				tint = 0.18
 			}
+			fill := p.Primary.Alpha(tint).Over(p.Sidebar)
 			folds := waiting(ctx) > 1
 			open := !folds || s.queueOpen || q.editing != ""
 			tray := ui.Column(c.Key("queue")).Absolute().Left(8).Right(8).Bottom(0).Padding(4, 4, 4+tuck, 4).Radius(r, r, below, below)
@@ -244,7 +248,7 @@ func (s *State) queueTray(c *ui.Context, ctx *Context, actions Actions) {
 				}
 				body.Children(func() {
 					if folds {
-						ui.Divider(c.Key("queue-line")).Background(p.Border)
+						ui.Divider(c.Key("queue-line")).Background(p.Primary.Alpha(0.18))
 					}
 					if q.editing != "" {
 						s.queueEditor(c, ctx, actions)

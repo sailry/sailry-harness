@@ -9,6 +9,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/icons"
+	"github.com/sailry/sailry-harness/internal/desktop/kit"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
 )
 
@@ -352,7 +353,7 @@ func (binding *NativeBinding) renderTreeContent(view *ui.Context, item nativeTre
 		}
 		badges.Children(func() {
 			for _, badge := range decoration.Badges {
-				nativeText(view, badge.Text).FontSize(12).TextColor(nativeTone(view, badge.Tone))
+				nativeText(view, badge.Text).FontSize(kit.BadgeFont).TextColor(nativeTone(view, badge.Tone))
 			}
 		})
 	}

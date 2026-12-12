@@ -64,12 +64,12 @@ func testSessionResources(t *testing.T) {
 		t.Fatalf("a live draft lists %v", got)
 	}
 	// Terminal starts another terminal every time; Browser shows its page.
-	s.TerminalActions = &TerminalActions{Create: func() { s.Show(Tab{Terminal, fmt.Sprint(s.pages + 1)}) }}
+	s.TerminalActions = &TerminalActions{Create: func() { s.Show(Tab{Kind: Terminal, ID: fmt.Sprint(s.pages + 1)}) }}
 	s.Open(Terminal)
 	s.Open(Browser)
 	s.Open(Terminal)
 	s.Open(Browser)
-	if want := []Tab{{Terminal, "1"}, {Browser, "2"}, {Terminal, "3"}}; !slices.Equal(s.Tabs, want) || s.Active != want[1] {
+	if want := []Tab{{Kind: Terminal, ID: "1"}, {Kind: Browser, ID: "2"}, {Kind: Terminal, ID: "3"}}; !slices.Equal(s.Tabs, want) || s.Active != want[1] {
 		t.Fatalf("opened %v, active %v", s.Tabs, s.Active)
 	}
 	// Closing a live terminal's tab asks first, then ends its shell: the
@@ -78,7 +78,7 @@ func testSessionResources(t *testing.T) {
 	s.TerminalActions.Close = func(id string) { closed = append(closed, id) }
 	tt := ui.NewTester(func(c *ui.Context) { View(c, s, nil, kit.KeyText) }, 560, 600)
 	tt.SetLocale("en")
-	if s.Close(Tab{Terminal, "3"}); len(s.Tabs) != 3 || len(closed) != 0 {
+	if s.Close(Tab{Kind: Terminal, ID: "3"}); len(s.Tabs) != 3 || len(closed) != 0 {
 		t.Fatalf("a terminal tab closed unasked: %v, %v", s.Tabs, closed)
 	}
 	tt.Frame()
@@ -89,7 +89,7 @@ func testSessionResources(t *testing.T) {
 	if len(closed) != 0 || tt.HasText("Close terminal") {
 		t.Fatalf("Cancel closed %v", closed)
 	}
-	s.Close(Tab{Terminal, "3"})
+	s.Close(Tab{Kind: Terminal, ID: "3"})
 	tt.Frame()
 	if err := tt.Click("Close"); err != nil {
 		t.Fatal(err)
@@ -100,11 +100,11 @@ func testSessionResources(t *testing.T) {
 	}
 	// Another conversation's tabs take the strip, and come back.
 	mine, shown := slices.Clone(s.Tabs), s.Active
-	s.Mount([]Tab{{Browser, "9"}}, Tab{})
-	if !slices.Equal(s.Tabs, []Tab{{Browser, "9"}}) || s.Active != (Tab{Browser, "9"}) {
+	s.Mount([]Tab{{Kind: Browser, ID: "9"}}, Tab{})
+	if !slices.Equal(s.Tabs, []Tab{{Kind: Browser, ID: "9"}}) || s.Active != (Tab{Kind: Browser, ID: "9"}) {
 		t.Fatalf("mounted %v, active %v", s.Tabs, s.Active)
 	}
-	if s.New(Browser); s.Active != (Tab{Browser, "10"}) {
+	if s.New(Browser); s.Active != (Tab{Kind: Browser, ID: "10"}) {
 		t.Fatalf("a new page beside a mounted one is %v", s.Active)
 	}
 	s.Mount(mine, shown)
@@ -126,7 +126,7 @@ func testSessionResources(t *testing.T) {
 	s.Data.Documents = []viewmodel.Document{{ID: "one", Title: "One"}, {ID: "two", Title: "Two"}}
 	s.Show(blank)
 	s.nameDocument()
-	first := Tab{Documents, "one"}
+	first := Tab{Kind: Documents, ID: "one"}
 	if !slices.Equal(s.Tabs, []Tab{first, {Kind: History}}) || s.Active != first {
 		t.Fatalf("the first document did not take the tab: %v, active %v", s.Tabs, s.Active)
 	}
@@ -153,7 +153,7 @@ func testSessionResources(t *testing.T) {
 	}
 	s.Open(Changes)
 	s.Sync(pr)
-	diff := Tab{Changes, "a.go"}
+	diff := Tab{Kind: Changes, ID: "a.go"}
 	if !slices.Equal(s.Tabs, []Tab{diff}) {
 		t.Fatalf("Git did not open on the first change: %v", s.Tabs)
 	}
@@ -184,13 +184,13 @@ func testEmptyStates(t *testing.T) {
 	}{
 		{"History", Tab{Kind: History}, nil, "panel_history_empty"},
 		{"Documents", Tab{Kind: Documents}, nil, "panel_documents_empty"},
-		{"a document that is gone", Tab{Documents, "gone"}, nil, "panel_documents_empty"},
+		{"a document that is gone", Tab{Kind: Documents, ID: "gone"}, nil, "panel_documents_empty"},
 		{"Files without a project", Tab{Kind: Files}, nil, "resource_project_empty"},
 		{"Git without a project", Tab{Kind: Changes}, nil, "resource_project_empty"},
 		{"Files without a file", Tab{Kind: Files}, live, "file_empty"},
-		{"a browser without a page owner", Tab{Browser, "1"}, nil, "unavailable"},
-		{"an artifact that is gone", Tab{Artifact, "gone"}, nil, "artifact_preview_failed"},
-		{"a subagent without a renderer", Tab{Subagent, "gone"}, nil, "chat_child_unavailable"},
+		{"a browser without a page owner", Tab{Kind: Browser, ID: "1"}, nil, "unavailable"},
+		{"an artifact that is gone", Tab{Kind: Artifact, ID: "gone"}, nil, "artifact_preview_failed"},
+		{"a subagent without a renderer", Tab{Kind: Subagent, ID: "gone"}, nil, "chat_child_unavailable"},
 	} {
 		s.Tabs, s.Active, pr = []Tab{row.tab}, row.tab, row.project
 		tt.Frame()
@@ -222,7 +222,7 @@ func testOpenedAddsOnce(t *testing.T) {
 }
 
 func testClosedChoosesNext(t *testing.T) {
-	files, changes, page := Tab{Kind: Files}, Tab{Kind: Changes}, Tab{Browser, "1"}
+	files, changes, page := Tab{Kind: Files}, Tab{Kind: Changes}, Tab{Kind: Browser, ID: "1"}
 	tabs := []Tab{files, changes, page}
 	if out, active := Closed(tabs, page, files); active != files || len(out) != 2 {
 		t.Errorf("closing another kept %v, %v", active, out)
@@ -274,7 +274,7 @@ func testFlatTabs(t *testing.T) {
 	s := NewSample(preview.Load().Workspace)
 	s.Open(Files)
 	s.Open(Changes)
-	s.Show(Tab{"file", "a.go"})
+	s.Show(Tab{Kind: "file", ID: "a.go"})
 	s.Open(Browser)
 	s.New(Browser)
 	s.Open(Files)
@@ -309,29 +309,29 @@ func testItemTabs(t *testing.T) {
 	s := NewSample(w)
 	s.Sync(one)
 	s.Open(Files)
-	s.Show(Tab{Files, "a.go"})
-	s.Show(Tab{Files, "b.go"})
-	if want := []Tab{{Files, "b.go"}}; !slices.Equal(s.Tabs, want) || !s.passes(want[0]) {
+	s.Show(Tab{Kind: Files, ID: "a.go"})
+	s.Show(Tab{Kind: Files, ID: "b.go"})
+	if want := []Tab{{Kind: Files, ID: "b.go"}}; !slices.Equal(s.Tabs, want) || !s.passes(want[0]) {
 		t.Fatalf("passing tabs %v", s.Tabs)
 	}
-	s.Show(Tab{Files, "sailry-go/README.md"})
-	keep, _ := s.keeper(Tab{Files, "sailry-go/README.md"})
+	s.Show(Tab{Kind: Files, ID: "sailry-go/README.md"})
+	keep, _ := s.keeper(Tab{Kind: Files, ID: "sailry-go/README.md"})
 	keep()
-	s.Show(Tab{Files, "a.go"})
+	s.Show(Tab{Kind: Files, ID: "a.go"})
 	one.keep(Files, "a.go")
-	s.Show(Tab{Files, "b.go"})
+	s.Show(Tab{Kind: Files, ID: "b.go"})
 	one.keep(Files, "b.go")
 	s.Open(Changes)
 	s.Sync(one)
-	readme, diff := Tab{Files, "sailry-go/README.md"}, Tab{Changes, w.Changes[0].Path}
-	if want := []Tab{readme, {Files, "a.go"}, {Files, "b.go"}, diff}; !slices.Equal(s.Tabs, want) || s.Active != diff {
+	readme, diff := Tab{Kind: Files, ID: "sailry-go/README.md"}, Tab{Kind: Changes, ID: w.Changes[0].Path}
+	if want := []Tab{readme, {Kind: Files, ID: "a.go"}, {Kind: Files, ID: "b.go"}, diff}; !slices.Equal(s.Tabs, want) || s.Active != diff {
 		t.Fatalf("tabs %v, active %v", s.Tabs, s.Active)
 	}
 	if !slices.Equal(one.Files.Open(), []string{"sailry-go/README.md", "a.go", "b.go"}) || one.Files.File() != "b.go" {
 		t.Fatalf("the project's files %v, shown %q", one.Files.Open(), one.Files.File())
 	}
 	// Closing a tab closes the item; one closed on the page drops its tab.
-	s.Close(Tab{Files, "a.go"})
+	s.Close(Tab{Kind: Files, ID: "a.go"})
 	one.Files.Close("b.go")
 	s.Sync(one)
 	if want := []Tab{readme, diff}; !slices.Equal(s.Tabs, want) || one.Files.File() != "sailry-go/README.md" {
@@ -341,11 +341,11 @@ func testItemTabs(t *testing.T) {
 	two := ps.Of("two")
 	two.Files.Show("c.go")
 	s.Sync(two)
-	if want := []Tab{{Files, "c.go"}}; !slices.Equal(s.Tabs, want) || s.Active != want[0] {
+	if want := []Tab{{Kind: Files, ID: "c.go"}}; !slices.Equal(s.Tabs, want) || s.Active != want[0] {
 		t.Fatalf("project two: tabs %v, active %v", s.Tabs, s.Active)
 	}
 	s.Sync(nil)
-	s.Close(Tab{Files, "c.go"})
+	s.Close(Tab{Kind: Files, ID: "c.go"})
 	s.Sync(two)
 	if len(s.Tabs) != 0 || !slices.Equal(two.Files.Open(), []string{"c.go"}) {
 		t.Fatalf("closing an unavailable tab changed the editor or restored the tab: files %v, tabs %v", two.Files.Open(), s.Tabs)

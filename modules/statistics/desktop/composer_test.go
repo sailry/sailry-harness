@@ -94,6 +94,7 @@ func TestComposerMetricsCompleteSession(t *testing.T) {
 			Responses:    6,
 		},
 		Observations: protocol.ConversationObservationSummary{
+			CacheRead: u64(7500),
 			Latency: protocol.ConversationObservationLatency{
 				FirstTokenUs: u64(450_000), // 450.0 ms
 			},

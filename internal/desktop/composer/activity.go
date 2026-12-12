@@ -2,7 +2,6 @@ package composer
 
 import (
 	"fmt"
-	"path"
 	"strconv"
 	"strings"
 	"time"
@@ -150,9 +149,9 @@ type Command struct {
 
 // activity is the State's part for the strip: which popovers are open.
 type activity struct {
-	changes, progress, commands, children bool
-	badges                                map[string]*bool
-	command                               string // the command row open
+	progress, commands, children bool
+	badges                       map[string]*bool
+	command                      string // the command row open
 }
 
 // activity builds the strip: min_h_7, px_4, gap_2, inset from the surface
@@ -160,11 +159,6 @@ type activity struct {
 func (s *State) activity(c *ui.Context, ctx *Context, actions Actions) {
 	a := ctx.Activity
 	ui.Row(c.Key("activity")).FillWidth().MinHeight(28).PaddingX(16).Gap(8).Wrap().AlignItems(ui.Center).Children(func() {
-		if a.Changes != nil {
-			s.gitChanges(c, *a.Changes, actions)
-		} else {
-			s.act.changes = false
-		}
 		if a.ResourceBadge != nil {
 			s.badge(c, *a.ResourceBadge, actions)
 		}
@@ -192,44 +186,6 @@ func (s *State) activity(c *ui.Context, ctx *Context, actions Actions) {
 			s.in.choices, s.in.fields = nil, nil
 		}
 	})
-}
-
-// gitChanges is the worktree's +added −removed; it opens the totals and
-// the files changed last, each opening its diff in the panel.
-func (s *State) gitChanges(c *ui.Context, ch Changes, actions Actions) {
-	p := theme.Of(c)
-	name := "Git +" + strconv.Itoa(ch.Added) + " -" + strconv.Itoa(ch.Removed)
-	b := chip(c.Key("git-changes"), name, s.act.changes, func() {
-		ui.Icon(c, icons.Network).FontSize(14)
-		ui.Row(c).Gap(8).Children(func() {
-			chipText(c, "+"+strconv.Itoa(ch.Added)).TextColor(p.Success)
-			chipText(c, "-"+strconv.Itoa(ch.Removed)).TextColor(p.Danger)
-		})
-	}).HasPopup(ui.PopupDialog).OnClick(func() { s.act.changes = !s.act.changes })
-	placeStart(kit.Popover(c, b, &s.act.changes, func() {
-		// The files' count leads; the totals end the line, over the rows'.
-		ui.Row(c.Key("totals")).Gap(8).Padding(6, 4, 8, 4).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, i18n.T(c, "directory_count_files", "count", ch.Files)).FontSize(kit.RowFont).SingleLine().TextColor(p.MutedForeground)
-			ui.Spacer(c)
-			ui.Textf(c, "+%d", ch.Added).FontSize(kit.RowFont).SingleLine().TextColor(p.Success)
-			ui.Textf(c, "-%d", ch.Removed).FontSize(kit.RowFont).SingleLine().TextColor(p.Danger)
-		})
-		for _, f := range ch.Recent {
-			dir, base := path.Split(f.Path)
-			kit.Ghost(c.Key(f.Path), f.Path, false).FillWidth().Height(32).PaddingX(4).Gap(8).Children(func() {
-				ui.Icon(c, icons.File).FontSize(14).TextColor(p.MutedForeground)
-				ui.Row(c).Grow(1).MinWidth(0).Gap(6).AlignItems(ui.Center).Children(func() {
-					ui.Text(c, base).FontSize(kit.RowFont).SingleLine().Shrink(0).MaxWidth(200).TextColor(p.Foreground)
-					ui.Text(c, strings.TrimSuffix(dir, "/")).FontSize(kit.CaptionFont).SingleLine().Shrink(1).MinWidth(0).TextColor(p.MutedForeground)
-				})
-				ui.Textf(c, "+%d", f.Added).FontSize(kit.CaptionFont).SingleLine().TextColor(p.Success)
-				ui.Textf(c, "-%d", f.Removed).FontSize(kit.CaptionFont).SingleLine().TextColor(p.Danger)
-			}).OnClick(func() {
-				s.act.changes = false
-				actions.OpenChange(f.Path)
-			})
-		}
-	}), b, 384, 8, 0)
 }
 
 // tone is a segment's color.

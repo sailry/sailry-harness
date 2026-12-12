@@ -297,7 +297,7 @@ func testDatabaseProfiles(t *testing.T) {
 				if err != nil {
 					return err
 				}
-				target, valid := dispatchValue[protocol.DatabaseConnectionSshPayload](operation.Profile.Connection.Data)
+				target, valid := protocol.DataAs[protocol.DatabaseConnectionSshPayload](operation.Profile.Connection.Data)
 				if !valid || target.Database != selected || !operation.Profile.ReadOnly || operation.Query == nil || operation.Query.RowLimit != 100 {
 					return fmt.Errorf("prepared query lost its selection or limits")
 				}
@@ -305,7 +305,7 @@ func testDatabaseProfiles(t *testing.T) {
 				if err != nil {
 					return err
 				}
-				target, valid = dispatchValue[protocol.DatabaseConnectionSshPayload](saved.Connection.Data)
+				target, valid = protocol.DataAs[protocol.DatabaseConnectionSshPayload](saved.Connection.Data)
 				if !valid || target.Database != "app" || saved.ReadOnly {
 					return fmt.Errorf("a prepared operation changed the saved profile")
 				}
@@ -707,11 +707,11 @@ func testConnectionWorkspaces(t *testing.T) {
 			timeout := uint64(1000)
 			query := ConnectionAction{Kind: ConnectionQuery, Sql: "SELECT 1", RowLimit: 10, TimeoutMs: &timeout}
 			command, err := ConnectionCommand(ctx, db, turn, owner, &databaseTarget, query, captured)
-			if input, valid := dispatchValue[protocol.CommandQueryDatabasePayload](command.Data); err != nil || command.Kind != "query_database" || !valid || input.Profile != database.ID || input.ExpectedRevision != 1 {
+			if input, valid := protocol.DataAs[protocol.CommandQueryDatabasePayload](command.Data); err != nil || command.Kind != "query_database" || !valid || input.Profile != database.ID || input.ExpectedRevision != 1 {
 				return fmt.Errorf("the captured global database returned %v, %v", command, err)
 			}
 			command, err = ConnectionCommand(ctx, db, turn, owner, &sharedSshTarget, ConnectionAction{Kind: ConnectionRun, Command: "true"}, captured)
-			if input, valid := dispatchValue[protocol.CommandRunSshPayload](command.Data); err != nil || command.Kind != "run_ssh" || !valid || input.Profile != sharedSsh.ID || input.ExpectedRevision != sharedSsh.Revision {
+			if input, valid := protocol.DataAs[protocol.CommandRunSshPayload](command.Data); err != nil || command.Kind != "run_ssh" || !valid || input.Profile != sharedSsh.ID || input.ExpectedRevision != sharedSsh.Revision {
 				return fmt.Errorf("the captured global SSH connection returned %v, %v", command, err)
 			}
 			if _, err := ConnectionCommand(ctx, db, turn, owner, &sshTarget, ConnectionAction{Kind: ConnectionRun}, captured); !providerFixtureFault(err, protocol.ErrorCodePermissionDenied) {
@@ -747,7 +747,7 @@ func testConnectionWorkspaces(t *testing.T) {
 				return err
 			}
 			input := saved.Data.(*protocol.CommandSaveDatabasePayload)
-			target, valid := dispatchValue[protocol.DatabaseConnectionSqlitePayload](input.Profile.Connection.Data)
+			target, valid := protocol.DataAs[protocol.DatabaseConnectionSqlitePayload](input.Profile.Connection.Data)
 			if saved.Kind != "save_database" || input.ExpectedRevision != 0 || input.Password != nil || input.Profile.Sharing != nil || !input.Profile.ReadOnly ||
 				!valid || target.Path != filepath.Join(root, "data", "scratch.db") {
 				return fmt.Errorf("created connection command changed: %+v", input.Profile)

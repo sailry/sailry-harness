@@ -1,0 +1,43 @@
+composer_permission_smart: Умные разрешения
+composer_permission_smart_description: Автоматически одобрять обычные и изолированные действия; спрашивать перед рискованными правками и командами
+backup_clean_storage: Очистить хранилище и сжать базу данных
+backup_clean_storage_action: Очистить
+backup_clean_storage_done: Хранилище очищено, освобождено %{size}
+backup_clean_storage_worktrees: 'Удалено неиспользуемых деревьев: %{count}'
+backup_clean_storage_nothing: Хранилище уже очищено
+backup_clean_storage_failed: Не удалось очистить хранилище
+settings_message_send_mode: Способ отправки
+settings_message_send_mode_description: Во время ответа Tab ставит в очередь, а Enter направляет; переключение меняет клавиши местами
+message_send_mode_tab: Tab
+message_send_mode_enter: Enter
+skills_install_failed: Не удалось установить навык
+provider_login_plugin_disabled: Плагин входа отключен; включите его в разделе «Плагины» и повторите попытку
+provider_login_plugin_unavailable: Плагин входа не установлен; установите его в разделе «Плагины» и повторите попытку
+appearance_color_schemes: Цветовая схема
+appearance_scheme_default: По умолчанию
+appearance_scheme_ocean: Океан
+appearance_scheme_nord: Nord
+appearance_scheme_everforest: Everforest
+appearance_scheme_warm_paper: Тёплая бумага
+appearance_scheme_catppuccin: Catppuccin
+appearance_scheme_rose_pine: Rosé Pine
+appearance_scheme_tokyo_night: Tokyo Night
+appearance_scheme_graphite: Графит
+appearance_background: Пользовательский фон
+appearance_background_choose: Выбрать изображение
+appearance_background_change: Сменить изображение
+appearance_background_clear: Очистить
+appearance_background_empty: Пользовательский фон не выбран
+appearance_background_auto_dim: Автозатемнение в тёмной теме
+appearance_background_auto_dim_detail: Автоматически затемнять светлый фон в тёмной теме
+appearance_background_dim: Затемнение в тёмной теме
+appearance_background_opacity: Непрозрачность изображения
+appearance_background_saved: Фоновое изображение обновлено
+appearance_background_invalid: Не удалось загрузить изображение; используйте PNG, JPG или WebP
+appearance_scheme_gruvbox: Gruvbox
+appearance_scheme_solarized: Solarized
+appearance_scheme_dracula: Dracula
+appearance_scheme_kanagawa: Kanagawa
+appearance_scheme_one_dark: One Dark
+appearance_scheme_ayu: Ayu
+appearance_scheme_github: GitHub

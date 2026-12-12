@@ -82,7 +82,7 @@ func (builtinModule) ToolsForTurn(ctx context.Context, host moduleapi.Host, inv 
 			Instruction:  catalog.Instructions,
 			PluginGate:   "browser",
 			PrepareArgs:  prepareBuiltin(action),
-			FormatResult: formatBuiltinResult,
+			FormatResult: formatBrowserResult,
 		})
 		if err != nil {
 			return nil, err
@@ -145,7 +145,7 @@ func uint32Positive(v any) (uint32, bool) {
 	return 0, false
 }
 
-func formatBuiltinResult(_ context.Context, res engine.ToolResult) engine.ToolResult {
+func formatBrowserResult(_ context.Context, res engine.ToolResult) engine.ToolResult {
 	if res.Failure != nil {
 		return res
 	}
@@ -213,7 +213,7 @@ func (externalModule) ToolsForTurn(ctx context.Context, host moduleapi.Host, inv
 			Instruction:  catalog.Instructions,
 			Close:        closeStopped,
 			PrepareArgs:  prepareExternal(action),
-			FormatResult: formatExternalResult,
+			FormatResult: formatBrowserResult,
 		})
 		if err != nil {
 			return nil, err
@@ -255,16 +255,4 @@ func prepareExternal(action string) func(context.Context, json.RawMessage) (json
 		}
 		return json.Marshal(map[string]any{"action": action, "arguments": json.RawMessage(raw)})
 	}
-}
-
-func formatExternalResult(_ context.Context, res engine.ToolResult) engine.ToolResult {
-	if res.Failure != nil {
-		return res
-	}
-	if m, ok := res.Value.(map[string]any); ok {
-		if data, exists := m["data"]; exists {
-			res.Value = data
-		}
-	}
-	return res
 }

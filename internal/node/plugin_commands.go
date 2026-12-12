@@ -178,7 +178,7 @@ func (node *Node) preparePluginCommand(ctx context.Context, caller protocol.Node
 		return prepared, err
 	case *protocol.CommandInstallBundledPluginPayload:
 		if slices.Contains(plugins.RetiredBundled(), input.Name) {
-			err = connectionFault(protocol.ErrorCodeNotFound, "the package's tools are now provided by the application")
+			err = connectionFault(protocol.ErrorCodeNotFound, "the bundled package has been retired")
 		} else {
 			info, err = manager.InstallBundled(ctx, input.Name)
 		}

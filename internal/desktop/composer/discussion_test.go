@@ -287,3 +287,55 @@ func TestPickerKeySyncsSlashCompactBeforeStaleNewSession(t *testing.T) {
 		t.Fatalf("draft not cleared after /compact: %q", state.Draft)
 	}
 }
+
+func TestLongTaskStaysEnabledUntilSwitchedOff(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		discussion bool
+		width      int
+	}{{"project", false, 760}, {"bot", true, 360}} {
+		t.Run(tc.name, func(t *testing.T) {
+			uitest.Parallel(t)
+			tt, s, ctx, actions := discussionComposer(t, tc.discussion, tc.width)
+			label := i18n.In("en", "composer_long_task")
+			if hasButton(tt, label) {
+				t.Fatal("long tasks appeared without product opt-in")
+			}
+			ctx.LongTaskMode = new(bool)
+			s.Mode = Code
+			tt.Frame()
+			tt.Frame()
+			clickModelControl(t, tt, ui.RoleButton, label)
+			if !ctx.longTaskEnabled() || s.Reply(ctx.Models, "reply").LongTask {
+				t.Fatal("only a composer submission can request a long task")
+			}
+			for _, text := range []string{"first", "next"} {
+				if err := tt.Click(i18n.In("en", "composer")); err != nil {
+					t.Fatal(err)
+				}
+				tt.Type(text)
+				tt.Frame()
+				tt.Key(0, ui.KeyEnter)
+				tt.Frame()
+			}
+			if len(actions.sent) != 2 || !actions.sent[0].LongTask || !actions.sent[1].LongTask || !ctx.longTaskEnabled() {
+				t.Fatalf("unexpected sends: %+v", actions.sent)
+			}
+			s.KeepFailedDraft(actions.sent[0], true)
+			if !ctx.longTaskEnabled() || s.Draft != "first" {
+				t.Fatal("failed draft lost its policy")
+			}
+			for i := range ctx.Models {
+				ctx.Models[i].NoTools = true
+			}
+			if s.deliverable(ctx) {
+				t.Fatal("model change silently downgraded the message")
+			}
+			tt.Frame()
+			clickModelControl(t, tt, ui.RoleButton, label)
+			if ctx.longTaskEnabled() || !s.deliverable(ctx) {
+				t.Fatal("could not opt out after model change")
+			}
+		})
+	}
+}

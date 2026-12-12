@@ -1579,7 +1579,9 @@ class HostConnection extends ChangeNotifier {
         if (_accessEnded(code)) {
           _loseAccess();
         } else {
-          _applyDirectorySnapshot();
+          // Directory updates merge when they arrive. Preserve snapshot identity
+          // for telemetry-only views so they stay on transportListenable.
+          if (!identical(prevSnapshot, snapshot)) _applyDirectorySnapshot();
           // Only a confirmed view is worth showing at the next start.
           if (connected &&
               !isDemo &&

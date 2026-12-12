@@ -17,7 +17,7 @@ func databaseBinding(ctx context.Context, db *sql.Conn, connection protocol.Data
 	if connection.Kind != "ssh" {
 		return binding, nil
 	}
-	target, valid := dispatchValue[protocol.DatabaseConnectionSshPayload](connection.Data)
+	target, valid := protocol.DataAs[protocol.DatabaseConnectionSshPayload](connection.Data)
 	if !valid {
 		return binding, invalid("invalid database connection")
 	}

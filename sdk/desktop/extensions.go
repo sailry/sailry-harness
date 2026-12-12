@@ -7,6 +7,8 @@ import (
 )
 
 type (
+	WelcomeTarget          = shell.WelcomeTarget
+	WelcomeStarter         = shell.WelcomeStarter
 	WelcomeContext         = shell.WelcomeContext
 	WelcomeRenderer        = shell.WelcomeRenderer
 	WelcomeModalContext    = shell.WelcomeModalContext

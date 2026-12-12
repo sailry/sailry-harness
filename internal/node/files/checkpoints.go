@@ -22,7 +22,7 @@ func CheckpointReceipt(file protocol.ConversationCheckpointFile) protocol.Conver
 	case "unknown":
 		return protocol.ConversationCheckpointReceiptUncertain
 	case "completed":
-		result, ok := changePayload[protocol.Result[protocol.Output, protocol.Fault]](file.Outcome.Data)
+		result, ok := protocol.DataAs[protocol.Result[protocol.Output, protocol.Fault]](file.Outcome.Data)
 		if !ok {
 			return protocol.ConversationCheckpointReceiptAbsent
 		}
@@ -37,12 +37,12 @@ func CheckpointReceipt(file protocol.ConversationCheckpointFile) protocol.Conver
 		}
 		switch result.Ok.Kind {
 		case "file_written":
-			written, ok := changePayload[protocol.FileWritten](result.Ok.Data)
+			written, ok := protocol.DataAs[protocol.FileWritten](result.Ok.Data)
 			if ok && written.Path == file.Path && written.Revision == file.After.Revision && written.Size == file.After.Size {
 				return protocol.ConversationCheckpointReceiptWritten
 			}
 		case "file_changes":
-			changes, ok := changePayload[protocol.FileChanges](result.Ok.Data)
+			changes, ok := protocol.DataAs[protocol.FileChanges](result.Ok.Data)
 			if ok {
 				for _, item := range changes.Files {
 					if item.Path != file.Path {

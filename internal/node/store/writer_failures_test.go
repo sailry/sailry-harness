@@ -84,6 +84,9 @@ func TestWriterPanicStaysWithCaller(t *testing.T) {
 	if fault, ok := errors.AsType[*protocol.Fault](err); !ok || fault.Code != protocol.ErrorCodeInternal || fault.Message != "storage write failed unexpectedly" {
 		t.Fatalf("panicking callback did not return a safe fault: %v", err)
 	}
+	if CommandFailureCause(err) != "storage_panic" || len(logging.StackPCs(err)) == 0 || strings.Contains(err.Error(), "private panic payload") {
+		t.Fatalf("writer lost safe panic diagnostics: %v", err)
+	}
 	if err := handle.Write(t.Context(), func(*sql.Conn) error { return nil }); err != nil {
 		t.Fatalf("writer did not recover after rolling back the callback: %v", err)
 	}

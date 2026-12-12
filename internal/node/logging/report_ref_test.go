@@ -1,8 +1,11 @@
 package logging
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
@@ -23,5 +26,22 @@ func TestRemoteReportRef(t *testing.T) {
 		if (safe["report_ref"] == ref) != (phase == Failed) || safe["request"] != nil || safe["detail"] != nil {
 			t.Errorf("%s fields = %v", phase, safe)
 		}
+	}
+}
+
+func TestIncidentTailHonorsCutoffForContext(t *testing.T) {
+	t.Parallel()
+	const ref = "e11525db-c4b2-45ff-9b82-ff23c41f1b15"
+	path := filepath.Join(t.TempDir(), "host.log")
+	data := "2026-11-11T07:09:09Z INFO host area=command phase=completed\n" +
+		"2026-11-11T07:09:10Z ERROR host area=command phase=failed report_ref=" + ref + "\n" +
+		"2026-11-11T07:09:11Z WARN host area=command phase=failed\n"
+	if err := os.WriteFile(path, []byte(data), 0600); err != nil {
+		t.Fatal(err)
+	}
+	since := time.Date(2026, 11, 11, 7, 9, 10, 0, time.UTC)
+	tail, err := IncidentTail(path, ref, since)
+	if err != nil || strings.Contains(string(tail), "07:09:09") || strings.Count(string(tail), "\n") != 2 {
+		t.Fatalf("unexpected incident context %s, %v", tail, err)
 	}
 }

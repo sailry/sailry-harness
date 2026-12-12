@@ -969,6 +969,11 @@ welcome_plan_detail: "Aclarar metas y pasos"
 welcome_plan_prompt: "Ayúdame a hacer un plan paso a paso para el próximo trabajo de desarrollo"
 composer_connection_preview: "Desconectado · Vista previa de interfaz de usuario"
 composer_attachment: "Añadir archivo adjunto"
+composer_long_task: "Tarea larga"
+composer_long_task_active: "Finaliza al completarse. Pulsa Detener para terminar antes."
+composer_long_task_driver: "Activo con %{driver} hasta que lo desactives"
+composer_long_task_on: "Activo hasta que lo desactives"
+composer_long_task_unavailable: "Requiere una conversación inactiva, el modo de ejecución y un modelo con herramientas"
 composer_attach_example: "Añadir adjunto de vista previa"
 composer_example_file: "README.md · Vista previa del archivo adjunto"
 composer_select_model: "Selecciona el modelo"
@@ -2139,6 +2144,9 @@ updates_installing: "Instalación"
 updates_restart_needed: "Se requiere reinicio"
 updates_current: "%{app} está actualizado"
 updates_completed: "%{app} fue actualizado"
+updates_check_failed: "No se pudieron buscar actualizaciones"
+updates_access_denied: "El servidor de actualizaciones denegó el acceso"
+updates_rate_limited: "Demasiadas solicitudes de actualización. Inténtalo más tarde."
 updates_source_unready: "El origen de actualización no está configurado"
 updates_network_failed: "No se pudo descargar la actualización; inténtelo de nuevo"
 updates_manifest_invalid: "Los metadatos de actualización no son válidos"
@@ -2173,6 +2181,11 @@ updates_later: "Más tarde"
 updates_view: "Ver"
 updates_recovery_failed: "El borrador de recuperación no pudo completarse"
 updates_profile_inside: "El perfil de datos está dentro de %{app}; muévalo antes de actualizar"
+sidebar_workspace: Espacio de trabajo
+sidebar_local_host: Host local
+chat_assets_current: Sesión actual
+chat_assets_usage: Uso del contexto
+chat_assets_project: Sesión de proyecto
 chat_assets_title: "Actividad"
 chat_assets_activity: "Bots"
 chat_assets_progress: "Progreso"
@@ -2436,7 +2449,7 @@ activity_board_empty: "No hay actividad"
 activity_all_projects: "Todos los proyectos"
 activity_no_project: "Chats"
 sessions_unassigned: "Chats"
-composer_no_project: "Chats"
+composer_no_project: Sin proyectos
 composer_workspace_no_project: "Sin proyecto"
 activity_waiting: "Necesita atención"
 activity_completed: "Completado"
@@ -2568,6 +2581,7 @@ composer_execution_host: Host de ejecución
 session_order_recent: Actualizadas recientemente
 session_order_name: Nombre
 sidebar_sort: Ordenar
+sidebar_toggle_two_line: Alternar vista de dos líneas
 provider_login_callback_placeholder: Si el inicio de sesión no vuelve automáticamente, pega el código o la URL de retorno
 knowledge_collections: Colecciones
 mcp_show_secret: Mostrar credencial

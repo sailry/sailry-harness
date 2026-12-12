@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"log/slog"
+	"maps"
 	"net/http"
 	"path"
 	"path/filepath"
@@ -15,6 +16,7 @@ import (
 	"github.com/getsentry/sentry-go"
 	"github.com/google/uuid"
 	"github.com/sailry/sailry-harness/internal/node/logging"
+	"github.com/sailry/sailry-harness/internal/protocol"
 	"lukechampine.com/blake3"
 )
 
@@ -233,8 +235,17 @@ func (c *Control) eventLocked(kind string, fields logging.Fields, trace *sentry.
 	message, level := "runtime.diagnostics:requested", sentry.LevelInfo
 	if kind != "diagnostic" {
 		message, level = text("area", "runtime")+"."+text("operation", "operation")+":"+text("code", "internal"), sentry.LevelError
-		if reason := text("configuration_reason", ""); reason != "" {
-			message += ":" + reason
+		if stage := text("stage", ""); stage != "" && (fields["area"] == "command" || fields["operation"] == "appearance_save_failed") {
+			message += ":" + stage
+		}
+		// Use only the same bounded classifications we use for grouping.
+		for _, key := range []string{"configuration_reason", "reason_code", "reason", "cause_code", "upstream_error_class"} {
+			if value := text(key, ""); value != "" && value != text("code", "") {
+				message += ":" + value
+			}
+		}
+		if kind == "model_recovery" {
+			message += ":recovered"
 		}
 		if origin := text("origin_operation", ""); origin != "" && origin != text("operation", "") {
 			message += ":" + origin
@@ -251,7 +262,7 @@ func (c *Control) eventLocked(kind string, fields logging.Fields, trace *sentry.
 	}
 	hash := blake3.New(32, nil)
 	hash.Write([]byte(kind))
-	for _, key := range []string{"area", "code", "operation", "origin_operation", "tool", "stage", "reason", "command_stage", "configuration_reason", "reason_code", "cause_code", "package", "plugin_version"} {
+	for _, key := range []string{"area", "code", "operation", "origin_operation", "tool", "stage", "reason", "command_stage", "configuration_reason", "reason_code", "cause_code", "upstream_error_class", "package", "plugin_version"} {
 		if value, found := fields[key]; found {
 			encoded, _ := json.Marshal(value)
 			hash.Write([]byte(key))
@@ -260,7 +271,7 @@ func (c *Control) eventLocked(kind string, fields logging.Fields, trace *sentry.
 	}
 	// Frames group by function, not line, so an unchanged failure keeps its
 	// group when a release moves the code around it.
-	if trace != nil && fields["reason_code"] == nil {
+	if trace != nil && fields["reason_code"] == nil && fields["reason"] == nil && fields["cause_code"] == nil {
 		for _, frame := range trace.Frames {
 			hash.Write([]byte(frame.Module + frame.Function + frame.Filename))
 			hash.Write([]byte{0})
@@ -284,6 +295,9 @@ func (c *Control) eventLocked(kind string, fields logging.Fields, trace *sentry.
 		{"origin_operation", "sailry.origin_operation"},
 		{"tool", "sailry.tool"},
 		{"stage", "sailry.stage"},
+		{"reason", "sailry.reason"},
+		{"command_stage", "sailry.command_stage"},
+		{"retry_outcome", "sailry.retry_outcome"},
 		{"cause_code", "sailry.cause_code"},
 		{"response_format", "sailry.response_format"},
 		{"upstream_error_class", "sailry.upstream_error_class"},
@@ -310,7 +324,7 @@ func (c *Control) eventLocked(kind string, fields logging.Fields, trace *sentry.
 	return event
 }
 
-const queueBurstCount = 10
+const burstCount = 10
 
 // One expected guide race is a warning. Report the threshold crossing only
 // once per cause per five-minute window, without counting individual users.
@@ -325,16 +339,39 @@ func (c *Control) queueBurstLocked(fields logging.Fields, now time.Time) bool {
 	default:
 		return false
 	}
-	if c.queueRaces == nil {
-		c.queueRaces = make(map[string]limit)
+	return c.burstLocked(reason, now)
+}
+
+// Only closed sets of queue and model reasons may allocate counters.
+func (c *Control) burstLocked(reason string, now time.Time) bool {
+	if c.bursts == nil {
+		c.bursts = make(map[string]limit)
 	}
-	entry := c.queueRaces[reason]
+	entry := c.bursts[reason]
 	if entry.start.IsZero() || now.Sub(entry.start) >= 5*time.Minute {
 		entry = limit{start: now}
 	}
 	entry.count++
-	c.queueRaces[reason] = entry
-	return entry.count == queueBurstCount
+	c.bursts[reason] = entry
+	return entry.count == burstCount
+}
+
+// Keep one copy of consecutive identical warnings. A breadcrumb must never
+// carry a reference that links a later, unrelated report to this delivery.
+func (c *Control) rememberLocked(safe logging.Fields, now time.Time) {
+	delete(safe, "report_ref")
+	if len(safe) == 0 {
+		return
+	}
+	last := len(c.breadcrumbs) - 1
+	if last >= 0 && maps.Equal(c.breadcrumbs[last].fields, safe) {
+		c.breadcrumbs[last].at = now.UTC()
+		return
+	}
+	c.breadcrumbs = append(c.breadcrumbs, breadcrumb{at: now.UTC(), fields: safe})
+	if len(c.breadcrumbs) > keptBreadcrumbs {
+		c.breadcrumbs = c.breadcrumbs[1:]
+	}
 }
 
 // Record receives the log's warnings and errors. While error reports are
@@ -354,30 +391,43 @@ func (c *Control) RecordWithTrace(level slog.Level, fields logging.Fields, pcs [
 		return
 	}
 	safe := logging.Remote(fields)
-	recovered := modelRecovery(safe)
-	if level < slog.LevelError && !(level == slog.LevelWarn && (recovered || c.queueBurstLocked(safe, time.Now()))) {
-		if len(safe) > 0 {
-			c.breadcrumbs = append(c.breadcrumbs, breadcrumb{at: time.Now().UTC(), fields: safe})
-			if len(c.breadcrumbs) > keptBreadcrumbs {
-				c.breadcrumbs = c.breadcrumbs[len(c.breadcrumbs)-keptBreadcrumbs:]
-			}
+	if safe["code"] == string(protocol.ErrorCodeCancelled) || safe["reason_code"] == "model_not_configured" {
+		c.mu.Unlock()
+		return
+	}
+	now := time.Now()
+	reason, _ := safe["configuration_reason"].(string)
+	switch {
+	case modelRecovery(safe):
+		// Remote only retains an outcome together with a known reason.
+		if !c.burstLocked(safe["reason_code"].(string), now) {
+			c.rememberLocked(safe, now)
+			c.mu.Unlock()
+			return
 		}
+		safe["count"] = uint64(burstCount)
+	case level == slog.LevelWarn && c.queueBurstLocked(safe, now):
+		safe["count"] = uint64(burstCount)
+	case level < slog.LevelError || protocol.ConfigurationReason(reason).Expected():
+		c.rememberLocked(safe, now)
+		c.mu.Unlock()
+		return
+	case safe["phase"] != logging.Failed:
 		c.mu.Unlock()
 		return
 	}
-	if phase, _ := fields["phase"].(string); phase != logging.Failed && !recovered {
+	// Saturation is common when the collector is offline. Drop before
+	// symbolizing stacks or copying the breadcrumb history under the lock.
+	if c.inFlight >= reportsInFlight {
 		c.mu.Unlock()
 		return
-	}
-	if level < slog.LevelError && !recovered {
-		safe["count"] = uint64(queueBurstCount)
 	}
 	trace := stackFromPCs(pcs)
 	if trace == nil || len(trace.Frames) == 0 {
 		trace = stack(sentry.NewStacktrace())
 	}
 	event := c.eventLocked(operationKind(safe), safe, trace)
-	if !c.admitLocked(event.Fingerprint[0], time.Now()) || c.inFlight >= reportsInFlight {
+	if !c.admitLocked(event.Fingerprint[0], now) {
 		c.mu.Unlock()
 		return
 	}
@@ -418,8 +468,24 @@ func operationKind(fields logging.Fields) string {
 // carries requests, responses, prompts or file contents. The two switches do
 // not gate it: only the environment's opt-outs and a missing endpoint do.
 func (c *Control) Diagnostics(ctx context.Context) error {
+	return c.diagnostics(ctx, "")
+}
+
+// IncidentDiagnostics requires a selected error from this consent epoch.
+func (c *Control) IncidentDiagnostics(ctx context.Context, ref string) error {
+	if !logging.ValidReportRef(ref) {
+		return unavailable()
+	}
+	return c.diagnostics(ctx, ref)
+}
+
+func (c *Control) diagnostics(ctx context.Context, ref string) error {
 	c.mu.Lock()
 	permitted, scope := c.permittedLocked() && c.dsn != "" && !c.closing, c.identityScope
+	since := c.errorsSince
+	if ref != "" {
+		permitted, scope = permitted && c.errorsLocked(), c.errorScope
+	}
 	c.mu.Unlock()
 	if !permitted {
 		return unavailable()
@@ -428,7 +494,17 @@ func (c *Control) Diagnostics(ctx context.Context) error {
 	if err != nil {
 		return unavailable()
 	}
-	tail, err := logging.Tail(current)
+	var tail []byte
+	var fields logging.Fields
+	if ref == "" {
+		tail, err = logging.Tail(current)
+	} else {
+		if cutoff := time.Now().Add(-15 * time.Minute); cutoff.After(since) {
+			since = cutoff
+		}
+		tail, err = logging.IncidentTail(current, ref, since)
+		fields = logging.Fields{"report_ref": ref}
+	}
 	if err != nil {
 		return unavailable()
 	}
@@ -437,7 +513,7 @@ func (c *Control) Diagnostics(ctx context.Context) error {
 		c.mu.Unlock()
 		return unavailable()
 	}
-	event := c.eventLocked("diagnostic", nil, nil)
+	event := c.eventLocked("diagnostic", fields, nil)
 	c.mu.Unlock()
 	event.Attachments = []*sentry.Attachment{{Filename: "diagnostics.jsonl", ContentType: "application/x-ndjson", Payload: tail}}
 	ctx, cancel := context.WithCancel(ctx)

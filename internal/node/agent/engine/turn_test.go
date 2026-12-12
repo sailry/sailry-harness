@@ -107,6 +107,9 @@ func TestOneRequestPerStep(t *testing.T) {
 			}
 			f.start()
 			turn := f.submit("Task")
+			if scenario == "bounded empty responses" {
+				f.advanceRetries(3)
+			}
 			status := protocol.ConversationStatusCompleted
 			if scenario == "partial failure" || scenario == "failed stream with a tool call" || scenario == "turn panic" {
 				status = protocol.ConversationStatusFailed

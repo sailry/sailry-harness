@@ -76,7 +76,6 @@ require (
 	golang.org/x/text v0.44.0
 	google.golang.org/genai v1.76.0
 	google.golang.org/protobuf v1.36.12
-	gopkg.in/natefinch/lumberjack.v2 v2.2.1
 	lukechampine.com/blake3 v1.4.1
 	modernc.org/sqlite v1.62.0
 	rsc.io/qr v0.2.0

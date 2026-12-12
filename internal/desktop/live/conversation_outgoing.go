@@ -15,10 +15,11 @@ import (
 // input belongs to the composer, not to this local turn.
 type conversationOutgoing struct {
 	composer.Queued
-	input   conversation.Turn
-	request protocol.RequestID
-	turn    protocol.TurnID
-	restore func(*ui.Context, error) bool
+	input    conversation.Turn
+	longTask bool
+	request  protocol.RequestID
+	turn     protocol.TurnID
+	restore  func(*ui.Context, error) bool
 }
 
 func (x *conversationActions) stageOutgoing(message composer.Message) *conversationOutgoing {
@@ -52,7 +53,7 @@ func (x *conversationActions) stageOutgoing(message composer.Message) *conversat
 			input.Files = append(input.Files, file)
 		}
 	}
-	pending := &conversationOutgoing{input: input, restore: func(c *ui.Context, err error) bool {
+	pending := &conversationOutgoing{input: input, longTask: message.LongTask, restore: func(c *ui.Context, err error) bool {
 		if x.restore == nil || x.restoreDraft == composerFingerprint(x.comp) {
 			return false
 		}

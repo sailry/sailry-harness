@@ -24,7 +24,7 @@ func saveDispatchSchedule(ctx context.Context, db *sql.Conn, packageName string,
 		return protocol.DispatchSchedule{}, err
 	}
 	if schedule.Timing.Kind == "weekly" {
-		value, ok := dispatchValue[protocol.DispatchTimingWeeklyPayload](schedule.Timing.Data)
+		value, ok := protocol.DataAs[protocol.DispatchTimingWeeklyPayload](schedule.Timing.Data)
 		if !ok {
 			return protocol.DispatchSchedule{}, invalid("schedule timing is invalid")
 		}

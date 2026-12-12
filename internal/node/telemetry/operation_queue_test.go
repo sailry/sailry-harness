@@ -307,7 +307,9 @@ func TestOperationReportConsentInFlight(t *testing.T) {
 				receiveOperation(t, remote.timers) // Launch's usage window, not an operation retry.
 			}
 			fields := modelRequestFields("recovered", "model_network", 2, 0)
-			c.Record(slog.LevelWarn, fields)
+			for range burstCount {
+				c.Record(slog.LevelWarn, fields)
+			}
 			request := receiveOperation(t, remote.started)
 
 			switch changed {

@@ -389,7 +389,7 @@ func (r *Runtime) renderPluginHeaderFilter(view *ui.Context, mounted *pluginMoun
 		r.emitPluginHeader(mounted, string(body))
 	}
 	if filter.Segmented {
-		if kit.Segmented(current, "segments", &state.selected, labels, kit.SegmentedProps{Size: kit.SizeSmall}).
+		if kit.Segmented(current, "segments", &state.selected, labels, kit.SegmentedProps{}).
 			Label(filter.Label).Disabled(filter.Disabled).Changed() && state.selected >= 0 && state.selected < len(values) {
 			emit(values[state.selected])
 		}

@@ -32,6 +32,8 @@ var knownBuiltinTools = map[string]bool{
 	"call_tool":                true,
 	"spawn_agent":              true,
 	"wait_agent":               true,
+	clockTimeTool:              true,
+	clockSleepTool:             true,
 	"guide_agent":              true,
 	"list_subagents":           true,
 	"stop_agent":               true,

@@ -92,6 +92,7 @@ func (r *Runtime) applyPreferences() {
 		m.ViewZoom = max(0, slices.Index(preferences.ViewZoomLevels, *d.ViewZoom))
 	}
 	a.Surfaces = d.Materials()
+	a.LongTaskMode = d.LongTaskMode
 	a.Messages.WelcomeCompact = d.WelcomeCompact != nil && *d.WelcomeCompact
 	r.lastMaterials = [3]float32{a.Surfaces.Main, a.Surfaces.Sidebar, a.Surfaces.Blur}
 	m.Keys.SetOverrides(nil)
@@ -187,6 +188,7 @@ func (r *Runtime) savePreferences() {
 	}
 	setChoice(&d.ThemeEffects, a.Effects, true)
 	setChoice(&d.WelcomeSeen, a.Welcome.Seen, true)
+	d.LongTaskMode = a.LongTaskMode
 	setChoice(&d.WelcomeCompact, a.Messages.WelcomeCompact, false)
 	// Every window of the profile shows the interface size last chosen in
 	// one of them.
@@ -195,7 +197,7 @@ func (r *Runtime) savePreferences() {
 	now := [3]float32{a.Surfaces.Main, a.Surfaces.Sidebar, a.Surfaces.Blur}
 	if now != r.lastMaterials {
 		if d.Surfaces == nil {
-			d.Surfaces = &preferences.Surfaces{Main: 83.5}
+			d.Surfaces = &preferences.Surfaces{Main: now[0] * 100}
 		}
 		if now[0] != r.lastMaterials[0] {
 			d.Surfaces.Main = now[0] * 100

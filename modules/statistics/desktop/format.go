@@ -85,14 +85,6 @@ func formatExactUSD(micros uint64) string {
 	return fmt.Sprintf("%d.%06d", micros/1_000_000, micros%1_000_000)
 }
 
-func formatCacheHit(usage *protocol.ConversationUsage) (string, bool) {
-	if usage == nil || usage.Input == 0 {
-		return "", false
-	}
-	pct := math.Round(100 * float64(usage.CachedInput) / float64(usage.Input))
-	return fmt.Sprintf("%.0f%%", pct), true
-}
-
 func formatSpeed(throughput *protocol.UsageGeneration) (string, bool) {
 	if throughput == nil || throughput.ElapsedUs == 0 {
 		return "", false

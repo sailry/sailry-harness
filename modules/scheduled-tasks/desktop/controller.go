@@ -3,7 +3,6 @@ package scheduledtasksdesktop
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"maps"
 	"reflect"
@@ -522,62 +521,18 @@ func (ctrl *controller) executionNodeOf(task protocol.ScheduledTask) protocol.No
 	return ctrl.services.Node
 }
 
-func (ctrl *controller) executeCommand(ctx context.Context, node protocol.NodeID, cmd protocol.Command) (protocol.Output, error) {
-	req, err := ctrl.prepareCommand(node, cmd)
-	if err != nil {
-		return protocol.Output{}, err
-	}
-	if ctrl.services.ExecuteOn != nil {
-		return ctrl.services.ExecuteOn(ctx, node, req)
-	}
-	if ctrl.services.Execute != nil {
-		return ctrl.services.Execute(ctx, req)
-	}
-	return protocol.Output{}, &protocol.Fault{Code: protocol.ErrorCodeUnavailable, Message: "execution service unavailable"}
-}
-
-func (ctrl *controller) prepareCommand(node protocol.NodeID, cmd protocol.Command) (protocol.Request, error) {
-	if ctrl.services.PrepareOn != nil {
-		return ctrl.services.PrepareOn(node, cmd)
-	}
-	if ctrl.services.Prepare != nil {
-		req := ctrl.services.Prepare(cmd)
-		if req.ID == (protocol.RequestID{}) {
-			return protocol.Request{}, &protocol.Fault{Code: protocol.ErrorCodeUnavailable, Message: "request preparation unavailable"}
-		}
-		return req, nil
-	}
-	return protocol.Request{}, &protocol.Fault{Code: protocol.ErrorCodeUnavailable, Message: "request preparation unavailable"}
-}
-
-func (ctrl *controller) settleRequest(ctx context.Context, node protocol.NodeID, req protocol.Request) (protocol.Output, error) {
-	if ctrl.services.SettleOn != nil {
-		return ctrl.services.SettleOn(ctx, node, req)
-	}
-	if ctrl.services.Settle != nil {
-		return ctrl.services.Settle(ctx, req)
-	}
-	if ctrl.services.ExecuteOn != nil {
-		return ctrl.services.ExecuteOn(ctx, node, req)
-	}
-	if ctrl.services.Execute != nil {
-		return ctrl.services.Execute(ctx, req)
-	}
-	return protocol.Output{}, &protocol.Fault{Code: protocol.ErrorCodeUnavailable, Message: "settlement service unavailable"}
-}
-
 func (ctrl *controller) fetchAllTasks(ctx context.Context, node protocol.NodeID) ([]protocol.ScheduledTaskEntry, error) {
 	var all []protocol.ScheduledTaskEntry
 	var after *string
 	for {
-		out, err := ctrl.executeCommand(ctx, node, protocol.Command{
+		out, err := viewapi.ExecuteCommand(ctx, &ctrl.services, node, protocol.Command{
 			Kind: "list_scheduled_tasks",
 			Data: &protocol.CommandListScheduledTasksPayload{After: after},
 		})
 		if err != nil {
 			return nil, err
 		}
-		page, ok := decodeOutput[protocol.ScheduledTaskPage](out)
+		page, ok := protocol.DataAs[protocol.ScheduledTaskPage](out.Data)
 		if !ok {
 			return nil, fmt.Errorf("unexpected list_scheduled_tasks output %q", out.Kind)
 		}
@@ -592,11 +547,11 @@ func (ctrl *controller) fetchAllTasks(ctx context.Context, node protocol.NodeID)
 }
 
 func (ctrl *controller) fetchRuntime(ctx context.Context, node protocol.NodeID) (protocol.ScheduledTaskRuntime, error) {
-	out, err := ctrl.executeCommand(ctx, node, protocol.Command{Kind: "read_scheduled_task_runtime"})
+	out, err := viewapi.ExecuteCommand(ctx, &ctrl.services, node, protocol.Command{Kind: "read_scheduled_task_runtime"})
 	if err != nil {
 		return protocol.ScheduledTaskRuntime{}, err
 	}
-	rt, ok := decodeOutput[protocol.ScheduledTaskRuntime](out)
+	rt, ok := protocol.DataAs[protocol.ScheduledTaskRuntime](out.Data)
 	if !ok {
 		return protocol.ScheduledTaskRuntime{}, fmt.Errorf("unexpected read_scheduled_task_runtime output %q", out.Kind)
 	}
@@ -609,7 +564,7 @@ func (ctrl *controller) fetchHistory(ctx context.Context, node protocol.NodeID, 
 	for range pages {
 		handler := taskID
 		execNode := node
-		out, err := ctrl.executeCommand(ctx, node, protocol.Command{
+		out, err := viewapi.ExecuteCommand(ctx, &ctrl.services, node, protocol.Command{
 			Kind: "read_scheduled_task_history",
 			Data: &protocol.CommandReadScheduledTaskHistoryPayload{
 				Before:        before,
@@ -621,7 +576,7 @@ func (ctrl *controller) fetchHistory(ctx context.Context, node protocol.NodeID, 
 		if err != nil {
 			return nil, false, err
 		}
-		page, ok := decodeOutput[protocol.ScheduledTaskHistory](out)
+		page, ok := protocol.DataAs[protocol.ScheduledTaskHistory](out.Data)
 		if !ok {
 			return nil, false, fmt.Errorf("unexpected read_scheduled_task_history output %q", out.Kind)
 		}
@@ -1064,7 +1019,7 @@ func (ctrl *controller) startMutation(target protocol.NodeID, cmd protocol.Comma
 		ctrl.wake()
 		return
 	}
-	req, err := ctrl.prepareCommand(target, cmd)
+	req, err := viewapi.PrepareCommand(&ctrl.services, target, cmd)
 	if err != nil {
 		ctrl.pushToastLocked(kit.Failed, "scheduled_tasks_execution_unavailable")
 		ctrl.mu.Unlock()
@@ -1086,7 +1041,7 @@ func (ctrl *controller) startMutation(target protocol.NodeID, cmd protocol.Comma
 	ctrl.wake()
 
 	ctrl.runAsync(func() {
-		_, settleErr := ctrl.settleRequest(ctx, target, req)
+		_, settleErr := viewapi.SettleRequest(ctx, &ctrl.services, target, req)
 		ctrl.finishMutation(gen, pending, settleErr)
 	})
 }
@@ -1112,55 +1067,9 @@ func (ctrl *controller) retryPending() {
 	ctrl.wake()
 
 	ctrl.runAsync(func() {
-		err := ctrl.resolveOrReplay(ctx, pending.target, pending.request)
+		err := viewapi.ResolveOrReplay(ctx, &ctrl.services, pending.target, pending.request)
 		ctrl.finishMutation(gen, pending, err)
 	})
-}
-
-func (ctrl *controller) resolveOrReplay(ctx context.Context, target protocol.NodeID, req protocol.Request) error {
-	if ctrl.services.ResolveOn != nil {
-		receipt, err := ctrl.services.ResolveOn(ctx, target, req)
-		if err != nil {
-			return err
-		}
-		switch receipt.State {
-		case "applied":
-			return nil
-		case "failed":
-			if receipt.Fault != nil {
-				return receipt.Fault
-			}
-			return &protocol.Fault{Code: protocol.ErrorCodeInternal, Message: "request failed"}
-		case "pending", "unknown":
-			return &protocol.Fault{Code: protocol.ErrorCodeOutcomeUnknown, Message: "request outcome is still unknown"}
-		case "absent", "replayable":
-			_, err := ctrl.settleRequest(ctx, target, req)
-			return err
-		}
-	}
-	if ctrl.services.OutcomeOn != nil {
-		outcome, err := ctrl.services.OutcomeOn(ctx, target, req)
-		if err != nil {
-			return err
-		}
-		switch outcome.Kind {
-		case "completed":
-			if res, ok := decodeOutcomeResult(outcome.Data); ok {
-				if res.Err != nil {
-					return res.Err
-				}
-				return nil
-			}
-			return nil
-		case "admitted", "unknown":
-			return &protocol.Fault{Code: protocol.ErrorCodeOutcomeUnknown, Message: "request outcome is still unknown"}
-		case "not_admitted", "unrecorded", "replayable":
-			_, err := ctrl.settleRequest(ctx, target, req)
-			return err
-		}
-	}
-	_, err := ctrl.settleRequest(ctx, target, req)
-	return err
 }
 
 func (ctrl *controller) finishMutation(gen uint64, pending *pendingMutation, err error) {
@@ -1182,7 +1091,7 @@ func (ctrl *controller) finishMutation(gen uint64, pending *pendingMutation, err
 	}
 
 	code := kit.FaultCode(err)
-	if isUncertainError(err, code) {
+	if viewapi.IsUncertainError(err, code) {
 		key := "scheduled_tasks_unknown"
 		if code == protocol.ErrorCodeUnavailable {
 			key = "scheduled_tasks_execution_unavailable"
@@ -1469,42 +1378,6 @@ func (ctrl *controller) slots() shell.WorkspaceSlots {
 		DetailsHeader:       ctrl.renderDetailsHeader,
 		Details:             ctrl.renderDetailsBody,
 	}
-}
-
-func decodeOutput[T any](out protocol.Output) (T, bool) {
-	var zero T
-	switch v := out.Data.(type) {
-	case T:
-		return v, true
-	case *T:
-		if v != nil {
-			return *v, true
-		}
-	}
-	return zero, false
-}
-
-func decodeOutcomeResult(data any) (protocol.Result[protocol.Output, protocol.Fault], bool) {
-	switch v := data.(type) {
-	case protocol.Result[protocol.Output, protocol.Fault]:
-		return v, true
-	case *protocol.Result[protocol.Output, protocol.Fault]:
-		if v != nil {
-			return *v, true
-		}
-	}
-	return protocol.Result[protocol.Output, protocol.Fault]{}, false
-}
-
-func isUncertainError(err error, code protocol.ErrorCode) bool {
-	if errors.Is(err, context.Canceled) {
-		return true
-	}
-	switch code {
-	case "", protocol.ErrorCodeUnavailable, protocol.ErrorCodeBusy, protocol.ErrorCodeOutcomeUnknown, protocol.ErrorCodeInternal, protocol.ErrorCodeCancelled:
-		return true
-	}
-	return false
 }
 
 func canonicalTaskSnapshot(task protocol.ScheduledTask) protocol.ScheduledTask {

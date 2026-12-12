@@ -118,6 +118,41 @@ func (r *Runtime) selectedRuntime() *Runtime {
 	return root.conversationRuntime(cv, root.App.Composer(cv.ID))
 }
 
+// panelRuntime resolves the Node runtime for the right panel's active tab
+// owner (which may differ from the focused pane in a multi-pane split).
+func (r *Runtime) panelRuntime() *Runtime {
+	root := r.localRuntime()
+	if node, _, shown := root.App.ProjectOwner(); shown {
+		return root.runtimeFor(node)
+	}
+	target := root.App.PanelTarget()
+	if target.Kind != "" && target.Kind != panes.Session {
+		if target.Kind != panes.Terminal {
+			return nil
+		}
+		if b := root.terminalBinding; b != nil && b.LiveTerminalInfo != nil {
+			if ownerID, _, ok := b.LiveTerminalInfo(target.ID); ok {
+				if owner := root.runtimeFor(ownerID.String()); owner != nil {
+					return owner
+				}
+			}
+		}
+		return root
+	}
+	sid := target.ID
+	if sid == "" {
+		sid = root.App.Sidebar.Selected
+	}
+	cv := root.App.Data.Find(sid)
+	if cv == nil {
+		cv = root.App.SelectedConversation()
+	}
+	if cv == nil {
+		return root
+	}
+	return root.conversationRuntime(cv, root.App.Composer(cv.ID))
+}
+
 func (r *Runtime) SessionClient(sessionID string) (*client.Client, bool) {
 	root := r.localRuntime()
 	cv := root.App.Data.Find(sessionID)

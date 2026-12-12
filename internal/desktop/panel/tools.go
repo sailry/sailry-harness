@@ -240,7 +240,7 @@ func screen(c *ui.Context, lines viewmodel.Screen) {
 			for i, line := range lines {
 				spans := make([]ui.Span, len(line))
 				for j, span := range line {
-					spans[j] = ui.Span{Text: span.Text, Font: "monospace", Size: 13, Color: tones[span.Tone]}
+					spans[j] = ui.Span{Text: span.Text, Font: "monospace", Size: kit.RowFont, Color: tones[span.Tone]}
 				}
 				if i < len(lines)-1 {
 					ui.RichText(c, spans...)

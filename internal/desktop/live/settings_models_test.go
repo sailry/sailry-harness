@@ -22,6 +22,23 @@ import (
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
+func TestLibrarySearchPreservesHubProbe(t *testing.T) {
+	app := shell.NewLive(&viewmodel.Data{Workspace: &viewmodel.Workspace{}})
+	r := &Runtime{ctx: t.Context(), App: app}
+	lib := &r.localModels.library
+	lib.probingHub = true
+	// An unknown kind keeps this test local. Starting and closing a search
+	// must not lose track of the default hub probe still running.
+	r.searchLibrary(r, settings.LibraryRequest{Open: true, Kind: "fixture"})
+	if !lib.probingHub {
+		t.Fatal("a new search dropped the active hub probe")
+	}
+	r.libraryFrame(nil)
+	if !lib.probingHub || lib.owner != nil {
+		t.Fatal("closing the library dropped the active hub probe or kept its search")
+	}
+}
+
 func TestLocalModelProjectionRetainsMissingDecisionChoiceUntilCleared(t *testing.T) {
 	missing := "Previously selected model"
 	for _, availability := range []string{"available", "unavailable"} {

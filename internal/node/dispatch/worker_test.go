@@ -41,7 +41,7 @@ func TestDispatchSettlement(test *testing.T) {
 					effects.Add(1)
 					return results[work.Job]
 				},
-				Finished: func(_ context.Context, job protocol.JobID, result error) error {
+				Finished: func(_ context.Context, job protocol.JobID, _ int, result error) error {
 					if result != results[job] {
 						test.Error("settlement changed the completed callback result")
 					}
@@ -106,7 +106,7 @@ func TestDispatchSettlement(test *testing.T) {
 					return Batch{Work: []Work{{Job: protocol.NewJobID()}, {Job: protocol.NewJobID()}, {Job: protocol.NewJobID()}}}, nil
 				},
 				Execute: func(context.Context, Work) error { effects.Add(1); return nil },
-				Finished: func(context.Context, protocol.JobID, error) error {
+				Finished: func(context.Context, protocol.JobID, int, error) error {
 					writes.Add(1)
 					return errors.New("fixture storage failure")
 				},
@@ -138,7 +138,7 @@ func TestDispatchWakeup(test *testing.T) {
 	finished := make(chan struct{}, 1)
 	var reads atomic.Int32
 	next := int64(1500)
-	work := Work{Job: protocol.NewJobID(), Completion: protocol.DispatchCompletionCommand}
+	work := Work{Job: protocol.NewJobID(), Wake: &WakeWork{Attempt: 2}}
 	runner := Runner{
 		Clock: clock, Wake: wake,
 		Tick: func(_ context.Context, recovering bool) (Batch, error) {
@@ -158,8 +158,8 @@ func TestDispatchWakeup(test *testing.T) {
 			executed <- actual
 			return nil
 		},
-		Finished: func(_ context.Context, job protocol.JobID, result error) error {
-			if job != work.Job || result != nil {
+		Finished: func(_ context.Context, job protocol.JobID, attempt int, result error) error {
+			if job != work.Job || attempt != 2 || result != nil {
 				test.Error("callback completion changed its immutable owner")
 			}
 			finished <- struct{}{}
@@ -251,7 +251,7 @@ func TestDispatchWallClock(test *testing.T) {
 					return Batch{Work: []Work{{Job: protocol.NewJobID(), Completion: protocol.DispatchCompletionCommand}}}, nil
 				},
 				Execute:  func(context.Context, Work) error { executed <- struct{}{}; return nil },
-				Finished: func(context.Context, protocol.JobID, error) error { return nil },
+				Finished: func(context.Context, protocol.JobID, int, error) error { return nil },
 			}
 			done := make(chan struct{})
 			go func() {

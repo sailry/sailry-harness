@@ -347,3 +347,88 @@ func TestPostTaskDeliveryRefreshesDirectoryGroupRoster(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestMultiSessionDirectoryDefaultLifecycle(t *testing.T) {
+	storage, node, base, _, now := agentHistoryFixture(t, protocol.WorkModeCode)
+	rule := DirectoryDiscussionRegistration{DirectoryDiscussion: DirectoryDiscussion{Namespace: "native-product", Kind: "designer", Directory: DirectoryRole, MultiSession: true}, Module: "fixture"}
+	ctx := WithDirectoryDiscussions(t.Context(), DirectoryDiscussions{{rule.Namespace, rule.Kind}: rule})
+	if err := storage.Node.Write(ctx, func(db *sql.Conn) error {
+		_, role, err := putGroupRecipient(ctx, db, "design", base.Config)
+		if err != nil {
+			return err
+		}
+		a := protocol.ConversationAssociation{Namespace: rule.Namespace, Kind: rule.Kind, ID: role.ID.String()}
+		ensure := func() (protocol.SessionID, error) {
+			draft := protocol.DefaultConversationStart()
+			draft.Association = &a
+			id, _, err := StartModuleSession(ctx, db, node, storage.Profile, rule.Module, draft, "same-key", now)
+			return id, err
+		}
+		first, err := ensure()
+		if err != nil {
+			return err
+		}
+		draft := protocol.DefaultConversationStart()
+		draft.Association = &a
+		draft.Message.Text = "A different topic"
+		out, err := queueFixtureCommand(ctx, db, storage, node, "start_session", &draft, now)
+		if err != nil {
+			return err
+		}
+		second := out.Data.(protocol.QueuedTurn).Session
+		if first == second {
+			return errors.New("user start reused the first session")
+		}
+		if latest, err := LatestDirectorySession(ctx, db, a.Namespace, a.Kind, a.ID); err != nil || latest != second {
+			return fmt.Errorf("latest: %v %v", latest, err)
+		}
+		for _, archived := range []bool{true, false} {
+			session, err := ReadSession(ctx, db, first)
+			if err != nil || session.Archived == archived {
+				return fmt.Errorf("unexpected archive state: %v %v", session.Archived, err)
+			}
+			if _, _, err := archiveSession(ctx, db, protocol.CommandSetSessionArchivedPayload{Session: first, ExpectedRevision: session.Revision, Archived: archived}); err != nil {
+				return err
+			}
+			want := first
+			if archived {
+				post := TaskDeliveryPost{Session: first, DedupKey: "late", Text: "Report", RequireActive: true}
+				var f *protocol.Fault
+				if _, _, _, _, err := PostTaskDelivery(ctx, db, node, post, now); !errors.As(err, &f) || f.Code != protocol.ErrorCodeNotFound {
+					return fmt.Errorf("stale delivery did not signal a missing target: %v", err)
+				}
+				want = second
+			}
+			if got, err := ensure(); err != nil || got != want {
+				return fmt.Errorf("archived=%v default=%v want %v: %v", archived, got, want, err)
+			}
+		}
+		for _, id := range []protocol.SessionID{first, second} {
+			session, err := ReadSession(ctx, db, id)
+			if err != nil {
+				return err
+			}
+			if _, _, err := removeSession(ctx, db, id, session.Revision); err != nil {
+				return err
+			}
+			if id == first {
+				if got, err := ensure(); err != nil || got != second {
+					return fmt.Errorf("after deletion: %v %v", got, err)
+				}
+			}
+		}
+		if got, err := DefaultDirectorySession(ctx, db, a.Namespace, a.Kind, a.ID); err != nil || got != (protocol.SessionID{}) {
+			return fmt.Errorf("no default expected: %v %v", got, err)
+		}
+		fresh, err := ensure()
+		if err != nil || fresh == first || fresh == second || fresh == (protocol.SessionID{}) {
+			return fmt.Errorf("expected fresh default: %v %v", fresh, err)
+		}
+		if again, err := ensure(); err != nil || again != fresh {
+			return fmt.Errorf("duplicate default: %v %v", again, err)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+}

@@ -535,6 +535,9 @@ func (s *State) rows(c *ui.Context, ctx *Context) []Reference {
 	switch {
 	case len(st.path) > 0:
 		page := st.path[len(st.path)-1]
+		if page.Kind == Page && page.ID == "reasoning" && s.nativeLongTask(ctx, s.Chosen(ctx.Models)) {
+			return nil
+		}
 		if len(st.path) == 1 && (isRosterPage(page) || isProjectsPage(page) || isEntityPage(page)) {
 			// These listings can change while their page is open.
 			if i := slices.IndexFunc(ctx.References, func(r Reference) bool { return refKey(r) == refKey(page) }); i >= 0 {
@@ -558,8 +561,12 @@ func (s *State) rows(c *ui.Context, ctx *Context) []Reference {
 		list = append(list, page.Children...)
 	case st.at.marker == '/':
 		list = ctx.Commands
-		if ctx.modeHidden() || ctx.HideModelPicker {
+		persistent := s.nativeLongTask(ctx, s.Chosen(ctx.Models))
+		if ctx.modeHidden() || ctx.HideModelPicker || persistent {
 			list = slices.DeleteFunc(slices.Clone(list), func(r Reference) bool {
+				if persistent && (r.Kind == EffortCommand || r.Kind == Page && r.ID == "reasoning") {
+					return true
+				}
 				if ctx.modeHidden() && r.Kind == ModeCommand {
 					return true
 				}
@@ -914,10 +921,13 @@ func (s *State) choose(c *ui.Context, ctx *Context, actions Actions, r Reference
 		}
 		s.replace("")
 	case ModelCommand:
-		s.Model, s.Effort = r.Insert, float64(defaultEffort(modelOf(ctx, r.Insert)))
+		if r.Insert != s.Model || !s.nativeLongTask(ctx, s.Chosen(ctx.Models)) {
+			s.Model, s.Effort = r.Insert, float64(defaultEffort(modelOf(ctx, r.Insert)))
+		}
 		s.replace("")
 	case EffortCommand:
-		if i := slices.Index(efforts(s.Chosen(ctx.Models)), r.Insert); i >= 0 {
+		model := s.Chosen(ctx.Models)
+		if i := slices.Index(efforts(model), r.Insert); i >= 0 && !s.nativeLongTask(ctx, model) {
 			s.Effort = float64(i)
 		}
 		s.replace("")

@@ -114,6 +114,11 @@ plugins_install: Install
 plugins_information: Information
 composer: Describe what you want to accomplish…
 composer_attachment: Add attachment
+composer_long_task: Long task
+composer_long_task_active: Ends automatically when done. Use Stop to end early.
+composer_long_task_driver: On with %{driver} until switched off
+composer_long_task_on: On until switched off
+composer_long_task_unavailable: Requires an idle conversation, execution mode and a model with tools
 send: Send
 chat_stop: Stop
 composer_select_model: Select model
@@ -655,12 +660,12 @@ composer_mode_flagship: Collaborate
 composer_mode_code_description: Handle code, files and information for most tasks
 composer_mode_plan_description: Plan projects and solutions without running code or writing files
 composer_mode_flagship_description: Multiple agents work on code and files, suited to refactoring and organization
-composer_permission_ask: Ask every time
 composer_permission_smart: Smart permissions
+composer_permission_smart_description: Permissions reviewed automatically by AI
+composer_permission_ask: Ask every time
 composer_permission_project: Project access
 composer_permission_full: Full access
 composer_permission_ask_description: Ask before editing files or running commands
-composer_permission_smart_description: Permissions reviewed automatically by AI
 composer_permission_project_description: Auto-edit project files; ask before commands
 composer_permission_full_description: Auto-edit files and run commands
 composer_host_local: Local
@@ -929,18 +934,12 @@ sandbox_settings_conflict: Command sandbox settings changed; reload to continue
 sandbox_settings_failed: Could not load or save command sandbox settings
 sandbox_settings_saved: Saved
 sandbox_settings_unknown: Saving command sandbox settings could not be confirmed; reload to check
-settings_prompt_suggestions: Prompt suggestions
-settings_prompt_suggestions_description: Show random starter prompts and suggest what to ask next after each reply
-settings_suggestion_model: Suggestion model
-settings_suggestion_model_follow: Follow conversation model
-suggestion_settings_failed: Could not load or save suggestion settings
-suggestion_settings_conflict: Suggestion settings changed; reload to continue
-suggestion_settings_unknown: Saving suggestion settings could not be confirmed; reload to check
 session_order_created: Created
 session_order_updated: Updated
 session_order_recent: Recently updated
 session_order_name: Name
 sidebar_sort: Sort
+sidebar_toggle_two_line: Toggle two-line view
 settings_about_description: App version and build information
 settings_backup_description: Manage data and backups
 settings_build: Build type
@@ -1040,6 +1039,7 @@ telemetry_metrics_description: Anonymous feature counts
 telemetry_reset_action: Reset
 telemetry_saved: Privacy settings saved
 telemetry_send_action: Send diagnostics
+telemetry_send_incident: Report error at %{time}
 telemetry_support: Support
 telemetry_title: Diagnostics and privacy
 telemetry_unknown: The result is unknown. Reload to check
@@ -1424,6 +1424,7 @@ pane_drag: Drag to split
 pane_group: Split group %{number}
 pane_restore: Restore
 pane_limit: A split holds %{count} panes at most
+pane_too_narrow: Widen the window to split the pane
 workspace_tab_keep: Keep open
 workspace_tab_release: Stop keeping open
 workspace_tab_unsplit: Unsplit
@@ -1834,6 +1835,9 @@ telemetry_diagnostics_failed: Could not confirm diagnostic delivery
 settings_build_debug: Development
 settings_build_release: Release
 updates_source_unready: The update source is not configured
+updates_check_failed: Could not check for updates
+updates_access_denied: Update server denied access
+updates_rate_limited: Too many update requests. Try again later.
 updates_manifest_invalid: Update metadata is invalid
 updates_signature_invalid: The update signature is invalid
 updates_digest_invalid: The update package is damaged
@@ -1966,6 +1970,11 @@ queue_draft_present: Composer has a draft
 tool_read_skill_resource: Read skill resource
 tool_session_title: Set session title
 queue_read: Read
+sidebar_workspace: Workspace
+sidebar_local_host: Local host
+chat_assets_current: Current session
+chat_assets_project: Project session
+chat_assets_usage: Context usage
 chat_assets_title: Activity
 chat_assets_activity: Bots
 chat_assets_changes: Changes

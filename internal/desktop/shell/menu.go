@@ -3,6 +3,7 @@ package shell
 import (
 	"cmp"
 	"strings"
+	"weak"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
@@ -24,11 +25,13 @@ import (
 func (a *App) Menu(lang string, send func(id string)) []*mygo.MenuItem {
 	name := cmp.Or(a.Settings.DisplayProductName(lang), a.translations.In(lang, "app"))
 	t := func(key string) string { return a.translations.In(lang, key, "app", name) }
+	// The native menu may remain installed after the last window closes.
+	owner := weak.Make(a)
 	a.menuKeys = nil
 	item := func(label, id string) *mygo.MenuItem {
 		it := &mygo.MenuItem{ID: id, Label: t(label), Click: func(*mygo.MenuItem, *mygo.Window) { send(id) }}
 		if s, ok := shortcutOf(id); ok {
-			key := menuKey{item: it, shortcut: s, chord: a.Settings.Keys.Effective(s)}
+			key := menuKey{item: it, shortcut: s, chord: a.windowChord(s)}
 			it.Accelerator = key.accelerator()
 			a.menuKeys = append(a.menuKeys, key)
 		}
@@ -53,7 +56,7 @@ func (a *App) Menu(lang string, send func(id string)) []*mygo.MenuItem {
 	if !a.Preview {
 		save.Disabled = !a.fileSaveEnabled
 		save.Click = func(*mygo.MenuItem, *mygo.Window) {
-			if a.fileSaveEnabled {
+			if app := owner.Value(); app != nil && app.fileSaveEnabled {
 				send("file.save")
 			}
 		}
@@ -134,6 +137,10 @@ func (a *App) Menu(lang string, send func(id string)) []*mygo.MenuItem {
 		{Label: t("menu_view"), Submenu: view},
 		{Label: t("menu_window"), Submenu: []*mygo.MenuItem{
 			{ID: WindowMinimize, Label: t("menu_minimize"), Accelerator: Accelerator(ui.Super, ui.KeyM), Click: func(_ *mygo.MenuItem, w *mygo.Window) {
+				a := owner.Value()
+				if a == nil {
+					return
+				}
 				a.minimizeWindow = nil
 				if w != nil {
 					a.minimizeWindow = w.Minimize
@@ -169,7 +176,7 @@ func (k menuKey) accelerator() string {
 func (a *App) syncMenuKeys() {
 	for i := range a.menuKeys {
 		k := &a.menuKeys[i]
-		if now := a.Settings.Keys.Effective(k.shortcut); now != k.chord {
+		if now := a.windowChord(k.shortcut); now != k.chord {
 			k.chord = now
 			k.item.SetAccelerator(k.accelerator())
 		}

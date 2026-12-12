@@ -30,13 +30,6 @@ String modelLabel(Json model) {
   return name.isEmpty ? text(model['id']) : name;
 }
 
-/// Host and port of an endpoint, or the raw value when it is not a URL.
-String endpointHost(String endpoint) {
-  final uri = Uri.tryParse(endpoint.trim());
-  if (uri == null || uri.host.isEmpty) return endpoint.trim();
-  return uri.hasPort ? '${uri.host}:${uri.port}' : uri.host;
-}
-
 /// Compact token count, such as 128K or 1M.
 String tokenLabel(int tokens) {
   String compact(double value) => value == value.roundToDouble()

@@ -68,3 +68,11 @@ func (value TelemetryUpdate) MarshalJSON() ([]byte, error) {
 	encoded := plain(value)
 	return json.Marshal(encoded)
 }
+
+// IncidentDiagnostics selects a single delivered error for a manual report.
+// Older hosts must reject this variant instead of sending a generic log tail.
+type IncidentDiagnostics struct {
+	ReportRef string `json:"report_ref"`
+}
+
+const incidentDiagnosticsKind = "send_incident_diagnostics"

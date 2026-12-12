@@ -242,7 +242,7 @@ func ResolveMentionedTaskProject(input *protocol.StartProjectTaskInput, refs []p
 		if ref.Target.Kind != "project_ref" {
 			continue
 		}
-		id, ok := dispatchValue[protocol.ProjectID](ref.Target.Data)
+		id, ok := protocol.DataAs[protocol.ProjectID](ref.Target.Data)
 		if !ok || id != input.Project {
 			continue
 		}
@@ -305,7 +305,7 @@ func sameProjectTaskInput(a, b protocol.StartProjectTaskInput) bool {
 	return sameTaskPointer(a.ExecutionNode, b.ExecutionNode) && a.Project == b.Project && a.Title == b.Title && a.Message == b.Message && a.Mode == b.Mode && a.Isolation == b.Isolation && sameTaskPointer(a.Task, b.Task) &&
 		sameTaskPointer(a.Item, b.Item) && sameTaskPointer(a.Revision, b.Revision) &&
 		sameTaskPointer(a.Worktree, b.Worktree) && sameTaskPointer(a.Role, b.Role) &&
-		sameTaskPointer(a.ParentTask, b.ParentTask) && sameTaskPointer(a.SourceGroup, b.SourceGroup) && reflect.DeepEqual(a.SourceModel, b.SourceModel) && sameTaskPointer(a.SourcePermission, b.SourcePermission) &&
+		sameTaskPointer(a.ParentTask, b.ParentTask) && sameTaskPointer(a.SourceGroup, b.SourceGroup) && reflect.DeepEqual(a.SourceModel, b.SourceModel) && sameTaskPointer(a.SourcePermission, b.SourcePermission) && a.SourceLongTask == b.SourceLongTask &&
 		(a.Team == nil && b.Team == nil || a.Team != nil && b.Team != nil && a.Team.ID == b.Team.ID && sameTaskPointer(a.Team.Revision, b.Team.Revision))
 }
 
@@ -528,6 +528,14 @@ func CreateProjectTodo(ctx context.Context, db *sql.Conn, source protocol.Sessio
 	return work, nil, err
 }
 
+type longTaskDispatchKey struct{}
+
+// WithLongTaskDispatch marks the executor's first input only. Do not carry
+// discussion options, model overrides or permissions through this setting.
+func WithLongTaskDispatch(ctx context.Context) context.Context {
+	return context.WithValue(ctx, longTaskDispatchKey{}, true)
+}
+
 // StartProjectTask admits a normal project conversation and its first turn in
 // the caller's write transaction. The claimed approval supplies the request ID.
 func StartProjectTask(ctx context.Context, db *sql.Conn, node protocol.NodeID, profile string, source protocol.SessionID, parent protocol.TurnID, approval protocol.ApprovalID, requestID protocol.RequestID, input protocol.StartProjectTaskInput) (protocol.ProjectTaskProgress, []protocol.Event, error) {
@@ -545,6 +553,7 @@ func StartProjectTaskBound(ctx context.Context, db *sql.Conn, node protocol.Node
 	}
 	draft := protocol.DefaultConversationStart()
 	draft.Project, draft.Worktree, draft.Title, draft.Message.Text = &input.Project, input.Worktree, input.Title, input.Message
+	draft.Message.LongTask, _ = ctx.Value(longTaskDispatchKey{}).(bool)
 	if err = validateAgentInput(draft.Message); err != nil {
 		return result, nil, err
 	}

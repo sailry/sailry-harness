@@ -87,7 +87,7 @@ func MetricsPanel(c *ui.Context, s *State, h *Host) {
 					fact(c, d.Mount, Percent(percent), ui.Color{})
 					ui.Progress(c.Key("capacity"), percent/100).FillWidth().Height(4).Label(d.Mount).TextColor(t.capacity(percent))
 					ui.Text(c, d.FileSystem+" · "+Bytes(float64(space))+" / "+Bytes(float64(d.Total))).
-						FontSize(12).SingleLine().TextColor(p.MutedForeground)
+						FontSize(kit.RowFont).SingleLine().TextColor(p.MutedForeground)
 				})
 			}
 		})

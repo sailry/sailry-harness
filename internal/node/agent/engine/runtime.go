@@ -75,10 +75,6 @@ type Options struct {
 	// turn may execute before halting cleanly with a turn-limit note. Zero or
 	// negative values disable the limit (the default).
 	MaxModelSteps int
-	// FollowUps lets a completed main turn request its follow-up
-	// suggestions, one extra model request beside the queue, when the
-	// turn's user has them on.
-	FollowUps bool
 	// PrepareIsolatedWorktree provisions and registers an isolated Git worktree
 	// for a subagent spawned with isolate=true.
 	PrepareIsolatedWorktree func(ctx context.Context, project protocol.ProjectID, sourceWorktree protocol.WorktreeID, label string) (IsolatedWorktree, error)
@@ -111,7 +107,6 @@ type Runtime struct {
 	stopCommands            func(protocol.SessionID)
 	stopTransient           func(protocol.SessionID)
 	maxModelSteps           uint32
-	followUps               bool
 	prepareIsolatedWorktree func(context.Context, protocol.ProjectID, protocol.WorktreeID, string) (IsolatedWorktree, error)
 	nativeSkills            []operations.NativeSkillPackage
 	db                      *store.Handle
@@ -236,6 +231,7 @@ type execution struct {
 	compactFocus          string
 	compactRequests       int
 	stopGateAttempts      int
+	persistence           longTask
 }
 
 func New(db *store.Handle, node protocol.NodeID, profile string, frames *feed.Hub, publish func(), options Options) *Runtime {
@@ -257,7 +253,7 @@ func New(db *store.Handle, node protocol.NodeID, profile string, frames *feed.Hu
 	base = store.WithToolPresentation(base, options.ToolPresentation)
 	base = model.WithRequestObserver(base, options.RequestObserver)
 	ctx, cancel := context.WithCancel(base)
-	r := &Runtime{systemPrompt: strings.TrimSpace(options.SystemPrompt), telemetry: options.Telemetry, working: options.Working, stopCommands: options.StopCommands, stopTransient: options.StopTransient, maxModelSteps: maxSteps, followUps: options.FollowUps, nativeSkills: options.NativeSkills, python: options.Python, validateWorktree: options.ValidateWorktree, attachment: options.Attachment, attachmentBytes: options.AttachmentBytes, db: db, node: node, profile: profile, feed: frames, publish: publish, clock: options.Clock, model: options.Model, cooldowns: options.Cooldowns, authorizeProvider: options.AuthorizeProvider, tools: options.Tools, toolsForTurn: options.ToolsForTurn, modelContextForTurn: options.ModelContextForTurn, hooksForTurn: options.HooksForTurn, afterTurn: options.AfterTurn, turnCompletion: options.TurnCompletion, onApprovalPending: options.OnApprovalPending, ctx: ctx, cancel: cancel, done: make(chan struct{}), wake: make(chan struct{}, 1), active: map[protocol.TurnID]*execution{}, children: map[protocol.TurnID]*delegatedChild{}, activity: make(chan struct{}), statistics: map[protocol.SessionID]statisticsFlight{}, stateIndex: map[protocol.SessionID]*list.Element{}}
+	r := &Runtime{systemPrompt: strings.TrimSpace(options.SystemPrompt), telemetry: options.Telemetry, working: options.Working, stopCommands: options.StopCommands, stopTransient: options.StopTransient, maxModelSteps: maxSteps, nativeSkills: options.NativeSkills, python: options.Python, validateWorktree: options.ValidateWorktree, attachment: options.Attachment, attachmentBytes: options.AttachmentBytes, db: db, node: node, profile: profile, feed: frames, publish: publish, clock: options.Clock, model: options.Model, cooldowns: options.Cooldowns, authorizeProvider: options.AuthorizeProvider, tools: options.Tools, toolsForTurn: options.ToolsForTurn, modelContextForTurn: options.ModelContextForTurn, hooksForTurn: options.HooksForTurn, afterTurn: options.AfterTurn, turnCompletion: options.TurnCompletion, onApprovalPending: options.OnApprovalPending, ctx: ctx, cancel: cancel, done: make(chan struct{}), wake: make(chan struct{}, 1), active: map[protocol.TurnID]*execution{}, children: map[protocol.TurnID]*delegatedChild{}, activity: make(chan struct{}), statistics: map[protocol.SessionID]statisticsFlight{}, stateIndex: map[protocol.SessionID]*list.Element{}}
 	r.claimTaskChanged = options.ClaimTaskChanged
 	r.loadRoutedFollowUp = options.LoadRoutedFollowUp
 	r.prepareIsolatedWorktree = options.PrepareIsolatedWorktree
@@ -402,9 +398,9 @@ func (r *Runtime) run() {
 				break
 			}
 			parent, parentTools := r.startClaimedChild(inv)
-			ctx, cancel := context.WithCancel(WithTurnSession(store.WithCapturedUser(store.WithUser(parent, inv.User), inv.StorageUser), inv.Session.ID))
+			ctx, cancel, persistence := longTaskContext(WithTurnSession(store.WithCapturedUser(store.WithUser(parent, inv.User), inv.StorageUser), inv.Session.ID), inv, r.clock.Now())
 			ctx, trace := r.responsesHistory.Start(ctx, inv.Session.ID, inv.Run.Turn)
-			x := &execution{inv: inv, ctx: ctx, cancel: cancel, done: make(chan struct{}), wake: make(chan struct{}, 1), guidance: make(chan struct{}, 1), parentTools: parentTools}
+			x := &execution{inv: inv, ctx: ctx, cancel: cancel, persistence: persistence, done: make(chan struct{}), wake: make(chan struct{}, 1), guidance: make(chan struct{}, 1), parentTools: parentTools}
 			// A turn has one owner. A claim that finds an earlier owner waits
 			// for it in its worker instead of taking its place.
 			r.mu.Lock()

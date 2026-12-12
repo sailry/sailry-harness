@@ -63,13 +63,13 @@ func ExecuteDatabaseCommand(ctx context.Context, db *sql.Conn, command protocol.
 		profiles, err := ListDatabases(ctx, db)
 		return protocol.Output{Kind: "database_profiles", Data: profiles}, nil, err
 	case "save_database":
-		input, valid := dispatchValue[protocol.CommandSaveDatabasePayload](command.Data)
+		input, valid := protocol.DataAs[protocol.CommandSaveDatabasePayload](command.Data)
 		if !valid {
 			break
 		}
 		return saveDatabase(ctx, db, input)
 	case "remove_database":
-		input, valid := dispatchValue[protocol.CommandRemoveDatabasePayload](command.Data)
+		input, valid := protocol.DataAs[protocol.CommandRemoveDatabasePayload](command.Data)
 		if !valid {
 			break
 		}
@@ -192,7 +192,7 @@ func validateDatabaseProfile(profile protocol.DatabaseProfile, password *protoco
 			}
 			return nil
 		case "socket":
-			target, valid := dispatchValue[protocol.DatabaseConnectionSocketPayload](profile.Connection.Data)
+			target, valid := protocol.DataAs[protocol.DatabaseConnectionSocketPayload](profile.Connection.Data)
 			if valid {
 				return validateDatabaseNetwork(target.Engine, target.Port, target.Database, target.Username, password)
 			}
@@ -204,7 +204,7 @@ func validateDatabaseProfile(profile protocol.DatabaseProfile, password *protoco
 func validateDatabaseConnection(connection protocol.DatabaseConnection, password *protocol.Secret) error {
 	switch connection.Kind {
 	case "sqlite":
-		target, valid := dispatchValue[protocol.DatabaseConnectionSqlitePayload](connection.Data)
+		target, valid := protocol.DataAs[protocol.DatabaseConnectionSqlitePayload](connection.Data)
 		if !valid {
 			break
 		}
@@ -216,7 +216,7 @@ func validateDatabaseConnection(connection protocol.DatabaseConnection, password
 		}
 		return nil
 	case "network":
-		target, valid := dispatchValue[protocol.DatabaseConnectionNetworkPayload](connection.Data)
+		target, valid := protocol.DataAs[protocol.DatabaseConnectionNetworkPayload](connection.Data)
 		if !valid {
 			break
 		}
@@ -225,7 +225,7 @@ func validateDatabaseConnection(connection protocol.DatabaseConnection, password
 		}
 		return validateDatabaseNetwork(target.Engine, target.Port, target.Database, target.Username, password)
 	case "ssh":
-		target, valid := dispatchValue[protocol.DatabaseConnectionSshPayload](connection.Data)
+		target, valid := protocol.DataAs[protocol.DatabaseConnectionSshPayload](connection.Data)
 		if !valid {
 			break
 		}
@@ -234,7 +234,7 @@ func validateDatabaseConnection(connection protocol.DatabaseConnection, password
 		}
 		return validateDatabaseNetwork(target.Engine, target.Port, target.Database, target.Username, password)
 	case "socket":
-		target, valid := dispatchValue[protocol.DatabaseConnectionSocketPayload](connection.Data)
+		target, valid := protocol.DataAs[protocol.DatabaseConnectionSocketPayload](connection.Data)
 		if !valid {
 			break
 		}
@@ -273,7 +273,7 @@ func databaseTunnelProfile(ctx context.Context, db *sql.Conn, connection protoco
 	if connection.Kind != "ssh" {
 		return nil, nil
 	}
-	target, valid := dispatchValue[protocol.DatabaseConnectionSshPayload](connection.Data)
+	target, valid := protocol.DataAs[protocol.DatabaseConnectionSshPayload](connection.Data)
 	if !valid {
 		return nil, invalid("invalid database connection")
 	}

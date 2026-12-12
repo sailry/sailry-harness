@@ -92,7 +92,7 @@ func (pr *Project) DocumentEditor(path string, writable bool, lines int) (Docume
 }
 
 func (pr *Project) RenderDocumentEditor(c *ui.Context, path string, writable func() bool, save func()) {
-	pr.renderFileEditor(c, path, true, writable, save)
+	pr.renderFileEditor(c, path, true, false, writable, save)
 	pr.ActionDialog(c)
 }
 

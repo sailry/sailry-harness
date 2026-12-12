@@ -129,6 +129,12 @@ func enqueueDispatch(ctx context.Context, db *sql.Conn, reference *protocol.Plug
 			return protocol.DispatchJob{}, err
 		}
 		if busy {
+			// A reminder edit can replace a one-shot occurrence while the old
+			// delivery is in flight. The old callback validates its captured value
+			// and skips stale versions. Keep the new occurrence due until it exits.
+			if owner == NativeRemindersNamespace && handler.Callback.Command != nil && handler.Callback.Command.Kind == "deliver_reminder" {
+				return protocol.DispatchJob{}, fault(protocol.ErrorCodeBusy, "a previous reminder delivery is still running")
+			}
 			job.Status, job.FinishedMs = protocol.DispatchStatusCancelled, &timestamp
 			job.Error = &protocol.Fault{Code: protocol.ErrorCodeBusy, Message: "scheduled occurrence was skipped: the previous run has not finished"}
 		}

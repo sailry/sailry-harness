@@ -36,8 +36,15 @@ var (
 	ErrConflict = errors.New("speech model source is registered with other files")
 )
 
-// recommendedSource is the pinned revision of the recommended model.
+// recommendedSource is the pinned revision of the recommended model on Hugging Face.
 const recommendedSource = "https://huggingface.co/csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17/resolve/2365baeacb507f821a0c8120fcee3d484dba7a07"
+
+// recommendedModelScopeSource is the pinned ModelScope mirror of the exact same
+// SenseVoice INT8 files (verified byte-for-byte SHA-256 match).
+const (
+	recommendedModelScopeRepo     = "pengzhendong/sherpa-onnx-sense-voice-zh-en-ja-ko-yue"
+	recommendedModelScopeRevision = "73eca47697f980daa3d16112404174b6b950b514"
+)
 
 // recommendedFiles are the recommended SenseVoice INT8 model's files.
 var recommendedFiles = []assets.File{
@@ -91,6 +98,7 @@ type Options struct {
 }
 
 type job struct {
+	done      chan struct{}
 	cancel    context.CancelFunc
 	cancelled bool
 	state     State
@@ -508,10 +516,30 @@ func files(definition *protocol.ModelsDefinition) []assets.File {
 	return list
 }
 
-func recommendedDownloads() ([]assets.Download, error) {
+func recommendedDownloads(hub protocol.ModelsHub, mirror *string) ([]assets.Download, error) {
 	downloads := make([]assets.Download, 0, len(recommendedFiles))
 	for _, file := range recommendedFiles {
-		address, err := url.Parse(recommendedSource + "/" + file.Name)
+		var address *url.URL
+		var err error
+		if mirror != nil && strings.TrimSpace(*mirror) != "" {
+			base := strings.TrimRight(strings.TrimSpace(*mirror), "/")
+			raw := strings.Replace(recommendedSource, "https://huggingface.co", base, 1) + "/" + file.Name
+			address, err = url.Parse(raw)
+		} else if hub == protocol.ModelsHubModelScope {
+			address, err = assets.URL(protocol.ModelsAsset{
+				Source: protocol.ModelsSource{
+					Hub:        protocol.ModelsHubModelScope,
+					Repository: recommendedModelScopeRepo,
+					Revision:   recommendedModelScopeRevision,
+				},
+				Path:   file.Name,
+				Name:   file.Name,
+				Bytes:  file.Size,
+				Sha256: file.SHA256,
+			}, nil)
+		} else {
+			address, err = url.Parse(recommendedSource + "/" + file.Name)
+		}
 		if err != nil {
 			return nil, speech.ErrInvalidModel
 		}

@@ -93,7 +93,10 @@ func TestRejectCommandExpectedClassifications(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			fields = nil
 			span := logging.NewQuery("command", slog.String("operation", test.kind))
-			rejectCommand(span, test.kind, test.fault, false)
+			delivered := rejectCommand(span, test.kind, test.fault, false)
+			if !delivered.ReportOwned || delivered.ReportIncident != (test.want == slog.LevelError) || fields["report_ref"] != delivered.ReportRef {
+				t.Fatalf("unexpected delivery %+v for %v", delivered, fields)
+			}
 			if level != test.want || fields["phase"] != logging.Failed || fields["code"] != string(test.fault.Code) {
 				t.Fatalf("logged %v %v, want %v with failed/%s", level, fields, test.want, test.fault.Code)
 			}

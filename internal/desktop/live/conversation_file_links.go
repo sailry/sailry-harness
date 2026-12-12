@@ -396,8 +396,7 @@ func (r *Runtime) openLinkWorkspaceFile(target shell.LinkTarget, tree protocol.W
 				return
 			}
 			project.prepareFileEditor(relative, line)
-			app.RevealConversationPanel()
-			app.Panel.Show(panel.Tab{Kind: destination.Panel, ID: relative})
+			app.ShowConversationTab(target.Session, panel.Tab{Kind: destination.Panel, ID: relative})
 		})
 	case destination.Page != "" && destination.Panel == "":
 		project, err := r.showLinkWorkspacePage(destination.Page, target, tree)

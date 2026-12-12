@@ -194,9 +194,58 @@ func TestNormalizeProjectTaskArgumentsStripsRoleAndTeamPrefixes(t *testing.T) {
 	}
 }
 
-func TestReadRoleContextWindowInTeamAndRebindProjectTaskWork(t *testing.T) {
+func TestSessionHandoffSwitchModelExecutorToRole(t *testing.T) {
 	t.Parallel()
 	storage, node, base, _, now := agentHistoryFixture(t, protocol.WorkModeCode)
+	ctx := t.Context()
+	if err := storage.Node.Write(ctx, func(db *sql.Conn) error {
+		owner, err := LocalUser(ctx, db)
+		if err != nil {
+			return err
+		}
+		project, err := projectTaskFixtureProject(t, ctx, db, owner, protocol.ProjectVisibilityPrivate)
+		if err != nil {
+			return err
+		}
+		_, role, err := putGroupRecipient(ctx, db, "worker", base.Config)
+		if err != nil {
+			return err
+		}
+		draft := protocol.DefaultConversationStart()
+		draft.Project, draft.Config, draft.Execution = &project.ID, &base.Config, protocol.ConversationExecutionModel
+		session, _, err := StartModuleSession(ctx, db, node, storage.Profile, "mod/tasks", draft, "", now)
+		if err != nil {
+			return err
+		}
+		work := protocol.ProjectTaskWork{
+			ID: protocol.NewRequestID(), Project: project.ID, Session: &session,
+			State: protocol.ProjectTaskWorkInProgress, ModelExecutor: true,
+		}
+		body, err := encode(work)
+		if err != nil {
+			return err
+		}
+		if _, err := db.ExecContext(ctx, `INSERT INTO project_task_work(id,owner,project,session,input,body) VALUES(?1,?2,?3,?4,X'7B7D',?5)`,
+			work.ID.String(), owner.ID.String(), project.ID.String(), session.String(), body); err != nil {
+			return err
+		}
+		ref := protocol.RoleReference{ID: role.ID, Revision: role.Revision}
+		if _, _, err := SwitchModuleSessionBot(ctx, db, node, "mod/tasks", SessionBotSwitch{Session: session, Role: ref}); err != nil {
+			return err
+		}
+		got, err := readProjectTaskWorkForSession(ctx, db, owner.ID, session)
+		if err != nil || got == nil || got.ID != work.ID || got.Role == nil || *got.Role != ref || got.ModelExecutor || got.Team != nil {
+			return fmt.Errorf("switched task executor: %+v %v", got, err)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestReadRoleContextWindowInTeamAndRebindProjectTaskWork(t *testing.T) {
+	t.Parallel()
+	storage, node, base, dispatch, now := agentHistoryFixture(t, protocol.WorkModeCode)
 	ctx := t.Context()
 
 	err := storage.Node.Write(ctx, func(db *sql.Conn) error {
@@ -268,15 +317,17 @@ func TestReadRoleContextWindowInTeamAndRebindProjectTaskWork(t *testing.T) {
 			}
 		}
 		work := protocol.ProjectTaskWork{
-			ID:          workID,
-			Project:     projID,
-			Session:     &prevSess,
-			SourceGroup: &team.ID,
-			State:       protocol.ProjectTaskWorkSubmitted,
+			ModelExecutor: true,
+			Turn:          &dispatch,
+			ID:            workID,
+			Project:       projID,
+			Session:       &prevSess,
+			SourceGroup:   &team.ID,
+			State:         protocol.ProjectTaskWorkSubmitted,
 		}
 		workBody, _ := encode(work)
-		if _, err := db.ExecContext(ctx, `INSERT INTO project_task_work(id,owner,project,session,input,body) VALUES(?1,?2,?3,?4,X'7B7D',?5)`,
-			workID.String(), local.ID.String(), projID.String(), prevSess.String(), workBody); err != nil {
+		if _, err := db.ExecContext(ctx, `INSERT INTO project_task_work(id,owner,project,session,input,body,turn) VALUES(?1,?2,?3,?4,X'7B7D',?5,?6)`,
+			workID.String(), local.ID.String(), projID.String(), prevSess.String(), workBody, dispatch.String()); err != nil {
 			return err
 		}
 		nextDraft := protocol.DefaultConversationStart()
@@ -288,12 +339,40 @@ func TestReadRoleContextWindowInTeamAndRebindProjectTaskWork(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		if err := RebindProjectTaskWorkSession(ctx, db, "mod/tasks", prevSess, nextSess, &protocol.RoleReference{ID: memberRole.ID, Revision: memberRole.Revision}, protocol.WorktreeID{}); err != nil {
+		another, _, err := StartModuleSession(ctx, db, node, storage.Profile, "mod/tasks", nextDraft, "", now)
+		if err != nil {
 			return err
 		}
+		wrongRole := &protocol.RoleReference{ID: leadRole.ID, Revision: leadRole.Revision}
+		if err := RebindProjectTaskWorkSession(ctx, db, "mod/tasks", prevSess, nextSess, wrongRole, protocol.WorktreeID{}); err == nil {
+			return fmt.Errorf("accepted a role outside the destination roster")
+		}
+		if err := RebindProjectTaskWorkSession(ctx, db, "mod/tasks", prevSess, nextSess, nextDraft.Role, protocol.WorktreeID{}); err != nil {
+			return err
+		}
+		// A lost reply may retry the same binding. A second destination must
+		// never get a successful reply for the now-stale previous session.
+		if err := RebindProjectTaskWorkSession(ctx, db, "mod/tasks", prevSess, nextSess, nextDraft.Role, protocol.WorktreeID{}); err != nil {
+			return fmt.Errorf("replay rebind: %w", err)
+		}
+		if err := RebindProjectTaskWorkSession(ctx, db, "mod/tasks", prevSess, another, nextDraft.Role, protocol.WorktreeID{}); err == nil {
+			return fmt.Errorf("accepted a stale handoff to a different session")
+		}
+		if err := RebindProjectTaskWorkSession(ctx, db, "mod/tasks", another, nextSess, nextDraft.Role, protocol.WorktreeID{}); err == nil {
+			return fmt.Errorf("replayed a handoff from a different session")
+		}
 		rebound, err := readProjectTaskWorkForSession(ctx, db, local.ID, nextSess)
-		if err != nil || rebound == nil || rebound.ID != workID || rebound.SourceGroup == nil || *rebound.SourceGroup != team.ID {
+		if err != nil || rebound == nil || rebound.ID != workID || rebound.SourceGroup == nil || *rebound.SourceGroup != team.ID ||
+			rebound.ModelExecutor || rebound.Team != nil || rebound.Role == nil || *rebound.Role != *nextDraft.Role {
 			return fmt.Errorf("rebound project_task_work = (%+v, %v), want workID=%s sourceGroup=%s", rebound, err, workID, team.ID)
+		}
+		// Old handoffs retained both the new role and the old model flag.
+		if _, err := db.ExecContext(ctx, `UPDATE project_task_work SET body=json_set(body,'$.model_executor',json('true')) WHERE id=?1`, workID.String()); err != nil {
+			return err
+		}
+		page, err := ListProjectTaskWork(ctx, db, protocol.ListProjectTaskWorkInput{Task: &workID}, nil)
+		if err != nil || len(page.Tasks) != 1 || page.Tasks[0].ModelExecutor || page.Tasks[0].Role == nil || *page.Tasks[0].Role != *nextDraft.Role {
+			return fmt.Errorf("recovered handoff: %+v %v", page.Tasks, err)
 		}
 		return nil
 	})

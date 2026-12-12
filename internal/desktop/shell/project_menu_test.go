@@ -20,17 +20,13 @@ import (
 func visibleSidebarRow(t *testing.T, tt *ui.Tester, label string) ui.AccessInfo {
 	t.Helper()
 	var viewport ui.Rect
-	for _, info := range tt.AccessAll() {
-		if b := info.Bounds; info.Role == ui.RoleScroll && b.X >= RailWidth && b.X < RailWidth+NavWidth && b.W > 0 && b.H > 0 {
-			viewport = b
-			break
-		}
-	}
-	if viewport.H == 0 {
-		t.Fatal("no sidebar scroll viewport")
-	}
+	// Each group has its own viewport. The access tree visits the scroll
+	// container before the rows it owns.
 	find := func() (ui.AccessInfo, bool) {
 		for _, info := range tt.AccessAll() {
+			if b := info.Bounds; info.Role == ui.RoleScroll && b.X >= RailWidth && b.X < RailWidth+NavWidth && b.W > 0 && b.H > 0 {
+				viewport = b
+			}
 			if b := info.Bounds; info.Name == label && (info.Role == ui.RoleButton || info.Role == ui.RoleDisclosure) && b.X >= viewport.X && b.X < viewport.X+viewport.W {
 				return info, true
 			}
@@ -589,7 +585,9 @@ func TestProjectMenu(t *testing.T) {
 		a.Sidebar.Selected = name + "/flaky-test"
 		settle(tt)
 		openLauncher := func() {
-			clickPanelToggle(t, tt)
+			// The title bar opens context for existing sessions. The panel
+			// shortcut still opens the launcher when no tab is selected.
+			tt.Key(ui.Cmd, ui.KeyD)
 			settle(tt)
 			if !a.PanelOpen || len(a.Panel.Tabs) != 0 || a.Panel.Active != (panel.Tab{}) {
 				t.Fatalf("no empty launcher: panel open %v, tabs %v, active %v", a.PanelOpen, a.Panel.Tabs, a.Panel.Active)

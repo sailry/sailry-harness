@@ -47,13 +47,14 @@ type Runner struct {
 	Wake     <-chan struct{}
 	Tick     func(context.Context, bool) (Batch, error)
 	Execute  func(context.Context, Work) error
-	Finished func(context.Context, protocol.JobID, error) error
+	Finished func(context.Context, protocol.JobID, int, error) error
 	Report   func(error)
 }
 
 type completedWork struct {
-	job    protocol.JobID
-	result error
+	job     protocol.JobID
+	attempt int
+	result  error
 }
 
 func (runner Runner) Serve(ctx context.Context) {
@@ -76,7 +77,7 @@ func (runner Runner) Serve(ctx context.Context) {
 			// Keep the completed effect's owner until its end is durable. A
 			// failed write uses the tick's existing retry wait below; only
 			// Finished repeats, never Execute.
-			err = runner.Finished(ctx, ending.job, ending.result)
+			err = runner.Finished(ctx, ending.job, ending.attempt, ending.result)
 			if err == nil {
 				ending = nil
 			}
@@ -105,9 +106,13 @@ func (runner Runner) Serve(ctx context.Context) {
 			running.Add(1)
 			go func() {
 				defer running.Done()
+				var attempt int
+				if work.Wake != nil {
+					attempt = work.Wake.Attempt
+				}
 				result := runner.Execute(ctx, work)
 				select {
-				case completed <- completedWork{job: work.Job, result: result}:
+				case completed <- completedWork{job: work.Job, attempt: attempt, result: result}:
 				case <-ctx.Done():
 				}
 			}()

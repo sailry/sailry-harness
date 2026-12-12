@@ -10,6 +10,7 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/kit"
 	"github.com/sailry/sailry-harness/internal/desktop/sidebar"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
+	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
@@ -21,6 +22,9 @@ func TestWindowProjectNavigationSharesSidebar(t *testing.T) {
 		snapshot.Projects = []protocol.Project{{ID: id, Name: "Atlas", Path: "/fixture/atlas", Appearance: protocol.DefaultProjectsAppearance()}}
 		source := &terminalTabsTestNode{pluginViewTestNode: pluginViewTestNode{snapshot: snapshot, updates: make(chan protocol.Update)}}
 		r, services, _ := newWindowServicesFixture(t, source, nil)
+		// An empty project has no disclosure. Exercise sharing with a visible child.
+		pr := r.App.Sidebar.Data.Projects[0]
+		pr.Conversations = []*viewmodel.Conversation{{Node: pr.Host, ID: "session", Title: "Conversation in Atlas"}}
 		selected, filtered, native, activated := false, false, false, 0
 		tt := ui.NewTester(func(c *ui.Context) {
 			theme.Apply(c, "", theme.Dark)
@@ -65,8 +69,8 @@ func TestWindowProjectNavigationSharesSidebar(t *testing.T) {
 			tt.RightClickAt(a.Bounds.X+16, a.Bounds.Y+a.Bounds.H/2)
 			return slices.Clone(tt.Menu())
 		}
-		// The project follows the 26px group header directly.
-		if bounds := row("Atlas").Bounds; bounds.Y != 26 || bounds.H != 28 {
+		// The first project follows the 32 DIP header and 2 DIP group inset.
+		if bounds := row("Atlas").Bounds; bounds.Y != 32+2 || bounds.H != kit.SidebarParentHeight {
 			t.Fatalf("project bounds after the group header: %+v", bounds)
 		}
 		click("Atlas")
@@ -76,7 +80,7 @@ func TestWindowProjectNavigationSharesSidebar(t *testing.T) {
 			t.Fatalf("activation count %d, project %+v, children %v", activated, row("Atlas"), tt.Texts())
 		}
 		click("Atlas")
-		if row("Atlas").Expanded || tt.HasText("Studio document") || !slices.Equal(r.App.Prefs().Collapsed, []string{id.String()}) {
+		if project := row("Atlas"); project.Expanded || project.Bounds.H != kit.SidebarParentHeight || tt.HasText("Studio document") || !slices.Equal(r.App.Prefs().Collapsed, []string{id.String()}) {
 			t.Fatal("collapse did not reach native preferences")
 		}
 		filtered = true

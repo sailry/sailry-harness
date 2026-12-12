@@ -15,6 +15,7 @@ var (
 	GitBranch        = icons.GitBranch
 	Hash             = icons.Hash
 	Maximize         = icons.Maximize
+	Minimize         = icons.Minimize
 	RotateCw         = icons.RotateCw
 	Undo             = icons.Undo
 	User             = icons.User

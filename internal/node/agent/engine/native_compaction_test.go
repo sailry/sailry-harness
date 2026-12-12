@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/sailry/sailry-harness/internal/node/agent/canonical"
 	"github.com/sailry/sailry-harness/internal/node/agent/model"
@@ -200,6 +201,9 @@ func TestAnthropicNativeCompaction(t *testing.T) {
 			writeSSE(writer, anthropicText("Done"))
 		})
 		f.r.systemPrompt = "Assist with library cataloging."
+		x.ctx = model.WithRequestObserver(x.ctx, func(result model.RequestObservation) {
+			t.Errorf("successful compaction reported %+v", result)
+		})
 		if err := compactNow(t, f, x, binding); err != nil {
 			t.Fatal(err)
 		}
@@ -320,6 +324,8 @@ func TestAnthropicNativeCompaction(t *testing.T) {
 			}
 			writeSSE(writer, anthropicText(inPlaceHandoff))
 		})
+		var diagnostics []model.RequestObservation
+		x.ctx = model.WithRequestObserver(x.ctx, func(result model.RequestObservation) { diagnostics = append(diagnostics, result) })
 		done := make(chan error, 1)
 		go func() { done <- compactNow(t, f, x, binding) }()
 		clock := f.r.clock.(*manualClock)
@@ -340,6 +346,27 @@ func TestAnthropicNativeCompaction(t *testing.T) {
 		}
 		if calls := len(provider.all(compacting)); calls != 2 {
 			t.Fatalf("native compaction was sent %d times, want one resend", calls)
+		}
+		if len(diagnostics) != 1 || diagnostics[0].Outcome != model.RequestRecovered || diagnostics[0].Attempts != 3 || diagnostics[0].Status != http.StatusBadGateway {
+			t.Fatalf("gateway fallback diagnostics = %+v", diagnostics)
+		}
+		advanceRetryWaits(t, f)
+		addExchange(t, f, "Second request")
+		if err := compactNow(t, f, x, binding); err != nil {
+			t.Fatal(err)
+		}
+		if calls := len(provider.all(compacting)); calls != 2 {
+			t.Fatalf("another summary retried the failing gateway during cooldown: %d calls", calls)
+		}
+		clock.mu.Lock()
+		clock.now = clock.now.Add(5 * time.Minute)
+		clock.mu.Unlock()
+		addExchange(t, f, "Third request")
+		if err := compactNow(t, f, x, binding); err != nil {
+			t.Fatal(err)
+		}
+		if calls := len(provider.all(compacting)); calls != 4 {
+			t.Fatalf("native compaction did not resume after cooldown: %d calls", calls)
 		}
 	})
 	t.Run("a rate limit waits as other requests do", func(t *testing.T) {

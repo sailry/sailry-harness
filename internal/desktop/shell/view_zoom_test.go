@@ -1,6 +1,8 @@
 package shell
 
 import (
+	"fmt"
+	"image/color"
 	"slices"
 	"testing"
 
@@ -96,8 +98,8 @@ func TestViewZoomAdaptsSidebar(t *testing.T) {
 	panelX, _ := handleCenter(t, tt, details)
 	main := a.mainLayoutWidth
 	saved := a.prefs()
-	// The body starts with a one-DIP left outline before its columns.
-	if want := float32(RailWidth+1) + saved.NavWidth; !near(navX, want) {
+	// The resize handle bisects the gap between the two cards.
+	if want := float32(RailWidth+cardGap/2) + saved.NavWidth; !near(navX, want) {
 		t.Fatalf("100%% sidebar edge %v, want %v", navX, want)
 	}
 	lastEdge := navX
@@ -117,7 +119,7 @@ func TestViewZoomAdaptsSidebar(t *testing.T) {
 			t.Errorf("%d%%: rail button %+v is not centered in %v window DIPs", level, button.Bounds, wantRail)
 		}
 		x, _ := handleCenter(t, tt, nav)
-		limit := navX + 56 + (wantRail - RailWidth) + (z - 1)
+		limit := navX + 56 + (wantRail - RailWidth)
 		if i > 0 && x <= lastEdge || i == 0 && !near(x, navX) || x > limit && !near(x, limit) {
 			t.Errorf("%d%%: sidebar edge %v, previous %v, at 100%% %v", level, x, lastEdge, navX)
 		}
@@ -125,7 +127,7 @@ func TestViewZoomAdaptsSidebar(t *testing.T) {
 		if x, _ := handleCenter(t, tt, details); !near(x, panelX) {
 			t.Errorf("%d%%: the panel's edge at %v, at 100%% %v", level, x, panelX)
 		}
-		if want := main - (x - navX); !near(a.mainLayoutWidth*z, want) {
+		if want := main - (x - navX) - 2*(z-1); !near(a.mainLayoutWidth*z, want) {
 			t.Errorf("%d%%: the conversation %v window DIPs wide, want %v", level, a.mainLayoutWidth*z, want)
 		}
 		if p := a.prefs(); p.NavWidth != saved.NavWidth || p.PanelWidth != saved.PanelWidth || !a.PanelOpen {
@@ -152,7 +154,7 @@ func TestViewZoomAdaptsSidebar(t *testing.T) {
 	narrowW := 720 + a.PanelWidth
 	tt.SetSize(int(narrowW), 820)
 	settle(tt)
-	if got, _ := handleCenter(t, tt, nav); !near(got, narrowW-MainMin-a.PanelWidth) || !near(a.mainLayoutWidth*seen[0], MainMin) {
+	if got, _ := handleCenter(t, tt, nav); !near(got, narrowW-MainMin-a.PanelWidth-2.5*cardGap-2*seen[0]) || !near(a.mainLayoutWidth*seen[0], MainMin) {
 		t.Errorf("the zoom allowance must yield at the main minimum: edge %v, main %v", got, a.mainLayoutWidth*seen[0])
 	}
 
@@ -175,12 +177,113 @@ func TestViewZoomAdaptsSidebar(t *testing.T) {
 	settle(tt)
 	fitEdge, _ := handleCenter(t, tt, nav)
 	fitDetails, _ := handleCenter(t, tt, details)
-	if !near(fitEdge-(seen[0]-1), baseEdge) || !near(fitDetails, baseDetails) || !near(a.mainLayoutWidth*seen[0]+seen[0]-1, baseMain) {
+	// Only the main card's two scaled borders take extra space from navigation.
+	if !near(baseDetails, 1024-1.5*cardGap-PanelMin) || !near(baseMain, MainMin) ||
+		!near(fitEdge, baseEdge-2*(seen[0]-1)) || !near(fitDetails, baseDetails) || !near(a.mainLayoutWidth*seen[0], baseMain) {
 		t.Errorf("zoom consumed the main or details area in a narrow window: nav %v→%v, details %v→%v, main %v→%v",
 			baseEdge, fitEdge, baseDetails, fitDetails, baseMain, a.mainLayoutWidth*seen[0])
 	}
 	if a.panes.Displayed() != group || !slices.Equal(group.Sizes, shares) || !near(a.NavWidth, saved.NavWidth+40) {
 		t.Fatal("narrow zoom changed the saved width or split shares")
+	}
+}
+
+// Derive both gutters from the transcript rather than the handles' own
+// labels. The hover, pointer hit and actual drag must use the same strip.
+func TestCardResizeGutters(t *testing.T) {
+	a, tt, seen := zoomTester(t)
+	tt.Key(ui.Cmd, ui.KeyP)
+	a.PanelWidth = 400
+	for _, tc := range []struct {
+		width, zoom int
+		scale       float32
+	}{{1280, 0, 1}, {1440, len(preferences.ViewZoomLevels) - 1, 2}} {
+		tt.SetSize(tc.width, 820)
+		tt.SetScale(tc.scale)
+		a.Settings.ViewZoom = tc.zoom
+		settle(tt)
+		z := seen[0]
+		for _, side := range []struct {
+			key string
+			dir float32
+		}{{"sidebar_toggle", 1}, {"details", -1}} {
+			log, _ := conversationLayoutRects(t, tt)
+			x := log.X - z - cardGap/2
+			if side.dir < 0 {
+				x = log.X + log.W + z + cardGap/2
+			}
+			label := i18n.In("en", side.key)
+			center, y := handleCenter(t, tt, label)
+			if !near(center, x) {
+				t.Fatalf("%s at zoom %v: center %v, want %v", label, z, center, x)
+			}
+			// Both borders and the entire space between them are draggable.
+			// The adjacent content keeps its own pointer targets.
+			border := cardGap/2 + z/2
+			for _, offset := range []float32{-border - z, border + z, -border, -cardGap/2 + 1, 0, cardGap/2 - 1, border} {
+				tt.Move(x+offset, y-80)
+				if got, want := tt.Cursor() == ui.CursorResizeEW, offset >= -border && offset <= border; got != want {
+					t.Fatalf("%s at zoom %v: resize cursor %v at offset %v", label, z, got, offset)
+				}
+			}
+			at := func(dx, dy float32) color.RGBA {
+				return tt.Image().RGBAAt(int((x+dx)*tc.scale), int((y+dy)*tc.scale))
+			}
+			gutter := at(-4, 0)
+			if at(0, 0) == gutter || at(0, -80) != gutter {
+				t.Fatalf("%s at zoom %v: hover grip not short and centered", label, z)
+			}
+			tt.Move(1, 1)
+			if at(0, 0) != gutter {
+				t.Fatalf("%s at zoom %v: grip remains visible after hover", label, z)
+			}
+			start := x - side.dir*border
+			tt.Press(start, y-80)
+			tt.Move(start+side.dir*12, y-80)
+			tt.Release(start+side.dir*12, y-80)
+			settle(tt)
+			if edge, _ := handleCenter(t, tt, label); !near(edge, x+side.dir*12) {
+				t.Fatalf("%s at zoom %v: dragging from border moved %v to %v", label, z, x, edge)
+			}
+		}
+	}
+}
+
+// A narrow window can temporarily compress navigation. Dragging the
+// splitter must start at its visible position, even with a larger saved width.
+func TestFittedSidebarDrag(t *testing.T) {
+	for i, level := range preferences.ViewZoomLevels {
+		t.Run(fmt.Sprintf("%d%%", level), func(t *testing.T) {
+			a, tt, _ := zoomTester(t)
+			a.Settings.ViewZoom = i
+			a.NavWidth, a.PanelWidth = 280, 420
+			tt.Key(ui.Cmd, ui.KeyP)
+			tt.SetSize(1024, 820)
+			settle(tt)
+			nav := i18n.In("en", "sidebar_toggle")
+			x, y := handleCenter(t, tt, nav)
+			width := x - RailWidth - cardGap/2
+			main := a.mainLayoutWidth * float32(level) / 100
+			if width >= 280 || a.NavWidth != 280 || !near(main, MainMin) {
+				t.Fatalf("expected a compressed sidebar, got %v saved %v, main %v", width, a.NavWidth, main)
+			}
+			drag := func(dx float32) float32 {
+				t.Helper()
+				tt.Press(x, y)
+				tt.Move(x+dx/2, y)
+				tt.Move(x+dx, y)
+				tt.Release(x+dx, y)
+				settle(tt)
+				edge, _ := handleCenter(t, tt, nav)
+				return edge
+			}
+			if edge := drag(10); !near(edge, x) || a.NavWidth != 280 {
+				t.Fatalf("a blocked drag moved the edge %v to %v or changed the saved width to %v", x, edge, a.NavWidth)
+			}
+			if edge := drag(-10); !near(edge, x-10) || !near(a.NavWidth, width-10) {
+				t.Fatalf("dragging left 10 from %v moved the edge to %v and saved width %v", x, edge, a.NavWidth)
+			}
+		})
 	}
 }
 

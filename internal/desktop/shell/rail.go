@@ -158,18 +158,18 @@ func (a *App) openFeature(c *ui.Context, id string) {
 // settings at the bottom. The frame gives its width in content DIPs.
 func (a *App) rail(c *ui.Context, width float32) {
 	ui.Column(c.Key("rail")).Width(width).Shrink(0).Padding(8, 0).Gap(8).AlignItems(ui.Center).Children(func() {
-		for _, id := range a.features {
-			f, ok := a.lookupFeature(id)
-			if !ok || a.unpinned[id] {
-				continue
-			}
+		position := 0
+		for f := range a.pinnedFeatures {
 			label := i18n.T(c, f.Label)
 			btn := railChosen(c, kit.IconButtonPlaced(c.Key(f.ID), f.Icon, label, RailButton, a.feature() == f.ID, kit.Right), a.feature() == f.ID).OnClick(func() { a.openFeature(c, f.ID) })
-			if page := a.pageForFeature(f.ID); page != nil && a.pageRailUnread(c, page.Page) > 0 {
+			if hint := a.railHint(position); hint != "" {
+				kit.ShortcutBadge(c, btn, hint)
+			} else if page := a.pageForFeature(f.ID); page != nil && a.pageRailUnread(c, page.Page) > 0 {
 				drawRailDot(c, btn)
 			}
+			position++
 		}
-		a.moreButton(c)
+		a.moreButton(c, a.railHint(position))
 		ui.Spacer(c)
 		railSlotCtx := RailSlotContext{
 			ButtonSize:   RailButton,
@@ -181,7 +181,6 @@ func (a *App) rail(c *ui.Context, width float32) {
 				slot.Render(c.Key("rail-slot-"+slot.ID), railSlotCtx)
 			}
 		}
-		a.Sidebar.HostButton(c, RailButton)
 		if transfers.Visible(a.installs) {
 			// Only the preview plays a retry itself; a live queue retries
 			// through its RetryAction, and offers no Retry without one.
@@ -213,12 +212,14 @@ type featureDrag struct{ id string }
 // moreButton is More: every feature in a popover to its right, each opening
 // it, with a pin that keeps it on the rail; rows drag to reorder, Market
 // staying last.
-func (a *App) moreButton(c *ui.Context) {
+func (a *App) moreButton(c *ui.Context, hint string) {
 	p := theme.Of(c)
 	label := i18n.T(c, "features_all")
 	b := railChosen(c, kit.IconButtonPlaced(c.Key("more"), icons.EllipsisVertical, label, RailButton, a.more, kit.Right), a.more).OnClick(func() { a.more = !a.more })
 	b.HasPopup(ui.PopupMenu).Expanded(a.more)
-	if a.moreHasUnread(c) {
+	if hint != "" {
+		kit.ShortcutBadge(c, b, hint)
+	} else if a.moreHasUnread(c) {
 		drawRailDot(c, b)
 	}
 	panel := kit.Popover(c, b, &a.more, func() {

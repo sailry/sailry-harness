@@ -34,8 +34,8 @@ func notice(c *ui.Context) { kit.PreviewNotice(c) }
 type Shortcut func(mods ui.Modifiers, key ui.Key) string
 
 // View builds the panel's content, the tab host's body: the active tab's
-// item, or the launcher. Its tabs are not a row of the panel: the window's
-// header shows them over the panel (Strip). pr is the shown project's state,
+// item, or the launcher. The host places Strip above the content.
+// pr is the shown project's state,
 // nil when the conversation has none; keys writes the launcher's shortcuts.
 func View(c *ui.Context, s *State, pr *Project, keys Shortcut) {
 	s.Sync(pr)
@@ -52,7 +52,12 @@ func View(c *ui.Context, s *State, pr *Project, keys Shortcut) {
 		return
 	}
 	t := s.Active
-	ui.Column(c.Key(t)).Grow(1).MinHeight(0).Children(func() {
+	// The file browser stays mounted as its document slides in and out.
+	host := t
+	if t.Kind == Files {
+		host.ID = ""
+	}
+	ui.Column(c.Key(host)).Grow(1).MinHeight(0).Children(func() {
 		if mt := s.moduleTabs[t]; mt != nil {
 			if mt.Render != nil {
 				mt.Render(c)
@@ -65,7 +70,7 @@ func View(c *ui.Context, s *State, pr *Project, keys Shortcut) {
 		}
 		switch t.Kind {
 		case Files:
-			pr.fileView(c, t.ID, s.owns(t), nil, nil)
+			pr.fileView(c, t.ID, s.owns(t), nil, nil, nil)
 		case Changes:
 			RenderProjectResource(c, s, t)
 		case History:
@@ -113,11 +118,12 @@ func (s *State) look(c *ui.Context, t Tab) (*ui.SVG, string) {
 	case Files, Changes:
 		if t.ID != "" {
 			icon, label := itemLook(c, t.Kind, t.ID)
-			if t.Kind == Files && s.pr != nil {
-				label = s.pr.fileTabLabel(t.ID, label)
-			}
-			if t.Kind == Changes && s.pr != nil {
-				label = s.pr.gitDocumentLabel(t.ID, label)
+			if pr := s.projectOf(t); pr != nil {
+				if t.Kind == Files {
+					label = pr.fileTabLabel(t.ID, label)
+				} else {
+					label = pr.gitDocumentLabel(t.ID, label)
+				}
 			}
 			return icon, label
 		}
@@ -185,23 +191,28 @@ func itemLook(c *ui.Context, k Kind, path string) (*ui.SVG, string) {
 
 // DocumentTabs draws the project's open file or diff tabs.
 func (pr *Project) DocumentTabs(c *ui.Context, k Kind) {
-	p := theme.Of(c)
-	ui.Row(c.Key("items")).Height(barHeight).Shrink(0).PaddingX(8).BorderWidth(0, 0, 1, 0).BorderColor(p.Border).Children(func() {
-		ui.ScrollHorizontal(c.Key("tabs")).Grow(1).Shrink(1).MinWidth(0).Scrollbars(false).Children(func() {
-			ui.Row(c).Gap(4).Height(barHeight).Children(func() {
-				for _, path := range pr.items(k) {
-					icon, label := itemLook(c, k, path)
-					if k == Files {
-						label = pr.fileTabLabel(path, label)
-					}
-					if k == Changes {
-						label = pr.gitDocumentLabel(path, label)
-					}
-					tab(c, path, tabLook{icon: icon, label: label, active: path == pr.shown(k), passing: pr.passes(k, path)},
-						func() { pr.show(k, path) }, func() { pr.close(k, path) },
-						func() { pr.keep(k, path) }, func() { pr.release(k, path) })
+	items := pr.items(k)
+	if len(items) == 0 {
+		return
+	}
+	kit.StripDivider(c, "documents")
+	ui.ScrollHorizontal(c.Key("tabs")).Grow(1).Shrink(1).MinWidth(0).Height(kit.StripTabHeight).Scrollbars(false).Children(func() {
+		ui.Row(c).Gap(kit.StripGap).AlignItems(ui.Center).Children(func() {
+			for i, path := range items {
+				if i > 0 {
+					kit.StripDivider(c, "divider-"+path)
 				}
-			})
+				icon, label := itemLook(c, k, path)
+				if k == Files {
+					label = pr.fileTabLabel(path, label)
+				}
+				if k == Changes {
+					label = pr.gitDocumentLabel(path, label)
+				}
+				tab(c, path, tabLook{icon: icon, label: label, active: path == pr.shown(k), passing: pr.passes(k, path)},
+					func() { pr.show(k, path) }, func() { pr.close(k, path) },
+					func() { pr.keep(k, path) }, func() { pr.release(k, path) })
+			}
 		})
 	})
 }
@@ -212,6 +223,8 @@ type tabLook struct {
 	icon                  *ui.SVG
 	label, tip            string
 	active, busy, passing bool
+	ownerDot              bool
+	ownerFocused          bool
 	menu                  func(*ui.Menu)
 }
 
@@ -252,6 +265,18 @@ func tab(c *ui.Context, key any, l tabLook, show, close, keep, release func()) {
 			close()
 		}
 	})
+	if l.ownerDot && !l.busy {
+		p := theme.Of(c)
+		dotColor := p.MutedForeground.Alpha(0.45)
+		if l.ownerFocused {
+			dotColor = p.Primary
+		}
+		status := func() {
+			ui.Box(c.Key("owner-dot")).Size(6, 6).Radius(3).Background(dotColor).Shrink(0)
+		}
+		kit.StripTabBodyWith(c, b, l.icon, status, l.label, hovered, i18n.T(c, "close"), close).OnClick(show)
+		return
+	}
 	kit.StripTabBody(c, b, l.icon, l.label, l.active, hovered, l.busy, i18n.T(c, "close"), close).OnClick(show)
 }
 
@@ -262,7 +287,7 @@ func tab(c *ui.Context, key any, l tabLook, show, close, keep, release func()) {
 // as MyGo binds a ScrollState to one container per build.
 func (pr *Project) view(c *ui.Context, k Kind, path string, own bool, open, reveal func(path string)) {
 	if k == Files {
-		pr.fileView(c, path, own, nil, nil)
+		pr.fileView(c, path, own, nil, nil, nil)
 		return
 	}
 	if pr == nil {
@@ -272,8 +297,8 @@ func (pr *Project) view(c *ui.Context, k Kind, path string, own bool, open, reve
 	box := ui.Column(c.Key("git")).Grow(1).MinHeight(0)
 	pr.GitKeys(c, box)
 	box.Children(func() {
-		pair(c, "changes", &pr.Git.side, gitLeast,
-			func(narrow bool) { pr.gitDiff(c, path, narrow) },
+		pair(c, "changes", &pr.Git.side, gitLeast, false,
+			func(narrow, _ bool) { pr.gitDiff(c, path, narrow) },
 			func(stacked bool) { pr.GitRepository(c, own, stacked, open, reveal) })
 	})
 	pr.GitDialogs(c)
@@ -283,7 +308,7 @@ func resourceProjectPrompt(c *ui.Context, kind Kind) {
 	kit.Result(c, kit.ResultProps{Icon: ResourceOf(kind).Icon, Title: i18n.T(c, "resource_project_empty")}).Grow(1).Justify(ui.Center)
 }
 
-func (pr *Project) fileView(c *ui.Context, path string, own bool, open func(string), tree func(*Project, *ui.Context, bool, func(string))) {
+func (pr *Project) fileView(c *ui.Context, path string, own bool, open func(string), closeFile func(), tree func(*Project, *ui.Context, bool, func(string))) {
 	switch {
 	case pr == nil:
 		resourceProjectPrompt(c, Files)
@@ -292,19 +317,35 @@ func (pr *Project) fileView(c *ui.Context, path string, own bool, open func(stri
 			pr.FileEditor(c, path, own)
 		})
 	default:
-		pair(c, "files", &pr.Files.side, filesLeast,
-			func(bool) { pr.FileEditor(c, path, own) }, func(bool) { tree(pr, c, own, open) })
+		pair(c, "files", &pr.Files.side, filesLeast, path == "",
+			func(_, stacked bool) {
+				ui.Column(c.Key(path)).Grow(1).MinWidth(0).MinHeight(0).Children(func() {
+					if stacked {
+						fileCard(c, closeFile, func() { pr.fileEditor(c, path, own, true) })
+						return
+					}
+					pr.FileEditor(c, path, own)
+				})
+			}, func(bool) { tree(pr, c, own, open) })
 	}
 }
 
 // FileEditor shows a file using the project's shared editor state.
 func (pr *Project) FileEditor(c *ui.Context, path string, own bool) {
+	pr.fileEditor(c, path, own, false)
+}
+
+func (pr *Project) fileEditor(c *ui.Context, path string, own, stacked bool) {
 	if item := pr.Files.items[path]; item != nil && item.preview != nil {
-		item.preview.draw(c, &item.preview.view)
+		item.preview.draw(c, &item.preview.view, stacked)
 		return
 	}
 	if path != "" {
 		pr.readFile(path)
+	}
+	if stacked && pr.Actions != nil {
+		pr.renderFileEditor(c, path, own, true, nil, nil)
+		return
 	}
 	pr.filePreview(c, path, own)
 }
@@ -330,8 +371,8 @@ func scroll(s *ui.ScrollState, own bool) *ui.ScrollState {
 	return s
 }
 
-// Strip builds the panel's tabs into the host's row, the header segment over
-// the panel: every open item is a 28 DIP tab up to 180 wide with its icon and
+// Strip builds the panel's tabs above its content. Each open item is a
+// 28 DIP tab up to 180 wide with its icon and
 // title, the active one in tab_active, a close button showing on hover; they
 // scroll sideways, and past four tabs a chevron lists them all. "+" opens
 // another resource or document. The tabs take only their own width, so the
@@ -347,23 +388,33 @@ func Strip(c *ui.Context, s *State, pr *Project, keys Shortcut) {
 		ui.Row(c).Gap(kit.StripGap).Height(barHeight).AlignItems(ui.Center).Children(func() {
 			for i, t := range s.Tabs {
 				if i > 0 {
-					kit.StripDivider(c, "divider-"+string(t.Kind)+t.ID)
+					kit.StripDivider(c, "divider-"+t.Owner+"/"+string(t.Kind)+t.ID)
 				}
 				icon, label := s.look(c, t)
 				tip := ""
 				if f, ok := s.artifacts[t.ID]; ok && t.Kind == Artifact {
 					tip = f.Path
 				}
+				var ownerDot, ownerFocused bool
+				if s.TabOwner != nil {
+					if ownerLabel, focused := s.TabOwner(c, t); ownerLabel != "" {
+						ownerDot, ownerFocused = true, focused
+						if tip != "" {
+							tip = tip + "\n" + ownerLabel
+						} else {
+							tip = label + "\n" + ownerLabel
+						}
+					}
+				}
 				keep, release := s.keeper(t)
-				tab(c, t, tabLook{icon: icon, label: label, tip: tip, active: t == s.Active, busy: s.busy(t), passing: s.passes(t), menu: s.tabMenu(c, t)},
+				tab(c, t, tabLook{icon: icon, label: label, tip: tip, active: t == s.Active, busy: s.busy(t), passing: s.passes(t), ownerDot: ownerDot, ownerFocused: ownerFocused, menu: s.tabMenu(c, t)},
 					func() {
 						s.Show(t)
 						if s.Focus != nil {
 							s.Focus(c)
 						}
 					}, func() {
-						// The button that closed is in the header: the focus
-						// goes to the panel, where ⌘W closes the next tab.
+						// Return focus to the panel so ⌘W closes the next tab.
 						s.Close(t)
 						if s.Focus != nil {
 							s.Focus(c)
@@ -380,7 +431,13 @@ func Strip(c *ui.Context, s *State, pr *Project, keys Shortcut) {
 		}, func(m *kit.Menu) {
 			for _, t := range s.Tabs {
 				_, label := s.look(c, t)
-				if m.Item(label).Checked(t == s.Active).Chosen() {
+				item := m.Item(label).Checked(t == s.Active)
+				if s.TabOwner != nil {
+					if ownerLabel, _ := s.TabOwner(c, t); ownerLabel != "" {
+						item.Description(ownerLabel)
+					}
+				}
+				if item.Chosen() {
 					s.Show(t)
 					if s.Focus != nil {
 						s.Focus(c)
@@ -454,23 +511,18 @@ func kbd(c *ui.Context, text string) {
 // toolbar is a column's 40 DIP bar under the strip.
 func toolbar(c *ui.Context, key string, children func()) {
 	p := theme.Of(c)
-	ui.Row(c.Key(key)).Height(barHeight).Shrink(0).PaddingX(8).Gap(4).BorderWidth(0, 0, 1, 0).BorderColor(p.Border).Children(children)
+	ui.Row(c.Key(key)).Height(barHeight).Shrink(0).Margin(0, 8).Gap(4).BorderWidth(0, 0, 1, 0).BorderColor(p.WorkspaceBorder()).Children(children)
 }
 
 func separator(c *ui.Context) {
-	ui.Box(c).Width(1).Height(16).Margin(0, 4).Background(theme.Of(c).Border)
-}
-
-// status is a column's 32 DIP footer: the path, and what goes after it.
-func status(c *ui.Context, path string, after func(), system ...func()) {
-	statusBar(c, path, 12, after, system...)
+	ui.Box(c).Width(1).Height(16).Margin(0, 4).Background(theme.Of(c).WorkspaceBorder())
 }
 
 // diffStatus is a diff's footer: the path, the change's +N −M, and at the
 // far end the window's diff layout as one icon button (diffToggle). Every
 // view of a diff ends with it, a document of several diffs once.
 func diffStatus(c *ui.Context, path string, narrow bool, counts func(), system ...func()) {
-	statusBar(c, path, 4, func() {
+	status(c, path, func() {
 		counts()
 		diffToggle(c, narrow)
 	}, system...)
@@ -504,11 +556,18 @@ func diffToggle(c *ui.Context, narrow bool) {
 	b.Children(func() { ui.Icon(c, icon).FontSize(15) }).OnClick(func() { *split = !*split })
 }
 
-// statusBar is status ending end DIPs before the column's edge.
-func statusBar(c *ui.Context, path string, end float32, after func(), system ...func()) {
+// File and diff footers share a single inset, including the separator.
+func fileFooter(c *ui.Context, divider bool) ui.Element {
 	p := theme.Of(c)
-	ui.Row(c.Key("footer")).Height(footer).Shrink(0).PaddingStart(12).PaddingEnd(end).Gap(12).BorderWidth(1, 0, 0, 0).BorderColor(p.Border).
-		TextColor(p.MutedForeground).Children(func() {
+	bar := ui.Row(c.Key("footer")).Height(footer).Shrink(0).MarginX(documentLayoutOf(c).inset).Gap(12).TextColor(p.MutedForeground)
+	if divider {
+		bar.BorderWidth(1, 0, 0, 0).BorderColor(p.WorkspaceBorder())
+	}
+	return bar
+}
+
+func status(c *ui.Context, path string, after func(), system ...func()) {
+	fileFooter(c, true).Children(func() {
 		ui.Text(c, path).FontSize(kit.CaptionFont).SingleLine().Grow(1).Shrink(1).ContextMenu(func(m *ui.Menu) {
 			if m.Item(i18n.T(c, "files_copy_path")).Chosen() {
 				c.WriteClipboard(path)
@@ -595,7 +654,7 @@ func (pr *Project) filePreview(c *ui.Context, path string, own bool) {
 			if pr.Actions != nil && v.loaded {
 				text = v.draft + v.suffix
 			}
-			ui.Column(c).PaddingX(16).Children(func() { kit.Markdown(c, text, kit.MarkdownProps{}) })
+			ui.Column(c).PaddingX(16).Children(func() { kit.Markdown(c, text, kit.MarkdownProps{Variant: kit.MarkdownFile}) })
 			return
 		}
 		text := f.Text
@@ -616,9 +675,9 @@ func (pr *Project) filePreview(c *ui.Context, path string, own bool) {
 		lang = "Go Module"
 	}
 	status(c, f.Path, func() {
-		ui.Text(c, i18n.T(c, "files_cursor_position", "line", 1, "column", 1)).FontSize(kit.CaptionFont).SingleLine()
-		ui.Text(c, "UTF-8").FontSize(kit.CaptionFont).SingleLine()
-		ui.Text(c, lang).FontSize(kit.CaptionFont).SingleLine()
+		ui.Text(c, i18n.T(c, "files_cursor_position", "line", 1, "column", 1)).FontSize(kit.BadgeFont).SingleLine()
+		ui.Text(c, "UTF-8").FontSize(kit.BadgeFont).SingleLine()
+		ui.Text(c, lang).FontSize(kit.BadgeFont).SingleLine()
 	})
 }
 
@@ -643,8 +702,8 @@ func (pr *Project) RenderChangeDiff(c *ui.Context, path string, narrow bool, act
 	}
 	metadata := ch.Diff
 	counts := func() {
-		ui.Textf(c, "+%d", ch.Added).FontSize(kit.CaptionFont).TextColor(p.Success)
-		ui.Textf(c, "−%d", ch.Removed).FontSize(kit.CaptionFont).TextColor(p.Danger)
+		ui.Textf(c, "+%d", ch.Added).FontSize(kit.BadgeFont).FontFeatures("tnum").TextColor(p.Success)
+		ui.Textf(c, "−%d", ch.Removed).FontSize(kit.BadgeFont).FontFeatures("tnum").TextColor(p.Danger)
 	}
 	system := func() { pr.ApplyFileAction(c, FileAction{Kind: "files_open_system", Paths: []string{ch.Path}}) }
 	if metadata.Scope == pr.Git.scope && metadata.Binary {
@@ -789,7 +848,7 @@ func (s *State) document(c *ui.Context, id string) {
 			continue
 		}
 		if !s.liveDocument(c, d.ID) {
-			ui.Scroll(c.Key(d.ID)).Grow(1).Padding(16).Children(func() { kit.Markdown(c, d.Text, kit.MarkdownProps{}) })
+			ui.Scroll(c.Key(d.ID)).Grow(1).Padding(16).Children(func() { kit.Markdown(c, d.Text, kit.MarkdownProps{Variant: kit.MarkdownFile}) })
 		}
 		status(c, d.Path, nil)
 		return

@@ -11,7 +11,6 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/composer"
 	"github.com/sailry/sailry-harness/internal/desktop/conversation"
 	"github.com/sailry/sailry-harness/internal/desktop/icons"
-	"github.com/sailry/sailry-harness/internal/desktop/kit"
 )
 
 // The composer's preview data: the model picker's families, scores and
@@ -61,7 +60,7 @@ func Composer(d *Data, c *Conversation, worktree string) *composer.Context {
 		Models: d.Models, Families: Families, Teams: Teams, Interactions: c.Waiting, Queue: c.Queue,
 	}
 	for _, p := range d.Projects {
-		pr := composer.Project{ID: p.ID, Name: p.Name, Host: p.Host}
+		pr := composer.Project{ID: p.ID, Name: p.Name, Host: p.Host, Icon: p.Icon, Color: p.Color}
 		for _, w := range p.Worktrees {
 			pr.Worktrees = append(pr.Worktrees, composer.Worktree{Branch: w.Branch, Main: w.Main})
 		}
@@ -386,22 +385,33 @@ func (v *Voice) Advance(d *composer.Dictation, now time.Time) (changing, done bo
 	return false, false
 }
 
-// activity is the strip over c's composer: the worktree's Git changes
-// (the Git page's), the plugins' badges, the running turn's progress and
-// subagents, and the background commands.
-func activity(d *Data, c *Conversation, repo composer.Repository) composer.Activity {
-	a := composer.Activity{Badges: c.Badges, Commands: c.Commands, Connected: c.Session.Connection == conversation.Connected}
-	if repo.Kind == composer.Git && d.ProjectOf(c.ID) != nil {
-		ch := &composer.Changes{Files: len(d.Workspace.Changes)}
-		for _, f := range d.Workspace.Changes {
-			ch.Added += f.Added
-			ch.Removed += f.Removed
-			// The preview's changes are in the order they were made last.
-			if len(ch.Recent) < composer.RecentChanges {
-				ch.Recent = append(ch.Recent, composer.ChangedFile{Path: f.Path, Status: f.Status, Added: f.Added, Removed: f.Removed})
-			}
+// GitChanges returns the worktree's Git totals and recent changed files for c,
+// or nil when c is not in a Git project or has no changes.
+func GitChanges(d *Data, c *Conversation) *composer.Changes {
+	if d == nil || c == nil || d.Workspace == nil || len(d.Workspace.Changes) == 0 {
+		return nil
+	}
+	pr := d.ProjectOf(c.ID)
+	if pr == nil || pr.ID == "notes" {
+		return nil
+	}
+	ch := &composer.Changes{Files: len(d.Workspace.Changes)}
+	for _, f := range d.Workspace.Changes {
+		ch.Added += f.Added
+		ch.Removed += f.Removed
+		if len(ch.Recent) < composer.RecentChanges {
+			ch.Recent = append(ch.Recent, composer.ChangedFile{Path: f.Path, Status: f.Status, Added: f.Added, Removed: f.Removed})
 		}
-		a.Changes = ch
+	}
+	return ch
+}
+
+// activity is the strip over c's composer: the plugins' badges, the running
+// turn's progress and subagents, and the background commands.
+func activity(d *Data, c *Conversation, repo composer.Repository) composer.Activity {
+	a := composer.Activity{Commands: c.Commands, Connected: c.Session.Connection == conversation.Connected}
+	if repo.Kind == composer.Git && d.ProjectOf(c.ID) != nil {
+		a.Changes = GitChanges(d, c)
 	}
 	if !c.Running() {
 		return a
@@ -431,15 +441,6 @@ func background() []composer.Command {
 		{ID: "cmd-serve", Command: "npx vite --port 5173", Started: start.Add(-12 * time.Minute), Ports: []int{5173},
 			Output: "VITE v6.0.0  ready in 312 ms\n\n➜  Local:   http://localhost:5173/"},
 	}
-}
-
-// goal is the goals plugin's Status badge as the demo's goals have it
-// (goalStatus): Running · 12m, the counters as its tooltip, and the panel
-// with the objective, Pause and End.
-func goal() composer.StatusBadge {
-	objective := "Port the composer's activity strip and keep the benchmarks within budget"
-	return goalStatus("goal.running", kit.Info, composer.Text{Label: "12m"}, composer.Text{Label: objective}, objective,
-		"3 / 25", "12m", "96.4k", "pause", "end")
 }
 
 // Overview is c's session overview: the last turn's subagents, task progress

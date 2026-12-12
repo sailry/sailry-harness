@@ -17,7 +17,7 @@ func TestExplicitEditorTakesFocusWithoutTree(t *testing.T) {
 	pr.SetFile("a.py", source)
 	pr.SetFileWritable("a.py", true)
 	s := NewSample(data)
-	s.Show(Tab{Files, "a.py"})
+	s.Show(Tab{Kind: Files, ID: "a.py"})
 	split, share := false, float32(0)
 	tt := ui.NewTesterWith(func(c *ui.Context) {
 		theme.Apply(c, "", theme.Dark)

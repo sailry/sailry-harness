@@ -68,7 +68,7 @@ func (node *Node) attachHostSnapshot(ctx context.Context, snapshot *protocol.Sna
 func (node *Node) hostTools(ctx context.Context) []protocol.HostTool {
 	node.hostEnv.mu.Lock()
 	if node.hostEnv.ready {
-		result := cloneHostTools(node.hostEnv.cached)
+		result := protocol.CloneHostTools(node.hostEnv.cached)
 		node.hostEnv.mu.Unlock()
 		return result
 	}
@@ -79,7 +79,7 @@ func (node *Node) hostTools(ctx context.Context) []protocol.HostTool {
 
 	node.hostEnv.mu.Lock()
 	if node.hostEnv.ready {
-		result := cloneHostTools(node.hostEnv.cached)
+		result := protocol.CloneHostTools(node.hostEnv.cached)
 		node.hostEnv.mu.Unlock()
 		return result
 	}
@@ -107,7 +107,7 @@ func (node *Node) probeAndCacheHostTools(ctx context.Context) []protocol.HostToo
 	tools := probeHostTools(probeCtx, node.environment)
 	if probeCtx.Err() == nil {
 		node.hostEnv.mu.Lock()
-		node.hostEnv.cached = cloneHostTools(tools)
+		node.hostEnv.cached = protocol.CloneHostTools(tools)
 		node.hostEnv.ready = true
 		node.hostEnv.mu.Unlock()
 	}
@@ -226,27 +226,4 @@ func firstNonEmptyLine(text string) string {
 		return trimmed
 	}
 	return ""
-}
-
-func cloneHostTools(tools []protocol.HostTool) []protocol.HostTool {
-	if len(tools) == 0 {
-		return nil
-	}
-	out := make([]protocol.HostTool, len(tools))
-	for i, tool := range tools {
-		cloned := protocol.HostTool{
-			Name:      tool.Name,
-			Available: tool.Available,
-		}
-		if tool.Path != nil {
-			path := *tool.Path
-			cloned.Path = &path
-		}
-		if tool.Version != nil {
-			version := *tool.Version
-			cloned.Version = &version
-		}
-		out[i] = cloned
-	}
-	return out
 }

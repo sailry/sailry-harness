@@ -7,20 +7,6 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// linear is an sRGB color's linear components.
-func linear(c ui.Color) [3]float64 {
-	var out [3]float64
-	for i, v := range [3]uint8{c.R, c.G, c.B} {
-		f := float64(v) / 255
-		if f <= 0.04045 {
-			out[i] = f / 12.92
-		} else {
-			out[i] = math.Pow((f+0.055)/1.055, 2.4)
-		}
-	}
-	return out
-}
-
 // oklab is linear RGB in OKLab, where a distance is a perceived difference.
 func oklab(c [3]float64) [3]float64 {
 	l := math.Cbrt(0.4122214708*c[0] + 0.5363325363*c[1] + 0.0514459929*c[2])
@@ -35,19 +21,6 @@ func oklab(c [3]float64) [3]float64 {
 
 func distance(a, b [3]float64) float64 {
 	return math.Sqrt((a[0]-b[0])*(a[0]-b[0]) + (a[1]-b[1])*(a[1]-b[1]) + (a[2]-b[2])*(a[2]-b[2]))
-}
-
-// contrast is the WCAG contrast ratio of two opaque colors.
-func contrast(a, b ui.Color) float64 {
-	luminance := func(c ui.Color) float64 {
-		l := linear(c)
-		return 0.2126*l[0] + 0.7152*l[1] + 0.0722*l[2]
-	}
-	hi, lo := luminance(a), luminance(b)
-	if hi < lo {
-		hi, lo = lo, hi
-	}
-	return (hi + 0.05) / (lo + 0.05)
 }
 
 // Without red or green vision, as Machado, Oliveira and Fernandes (2009)

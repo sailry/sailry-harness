@@ -37,6 +37,20 @@ func RecordWarning(area, operation string, err error, attrs ...slog.Attr) {
 	recordFailure(slog.LevelWarn, area, operation, failureFault(err), err, attrs)
 }
 
+// IncidentReference selects a Node failure for an optional diagnostic.
+// The Host still validates the matching ERROR record and consent window.
+func IncidentReference(err error) string {
+	ref, owned := client.DeliveredReport(err)
+	if !owned || !logging.ValidReportRef(ref) {
+		return ""
+	}
+	fault := failureFault(err)
+	if !fault.ReportOwned || !fault.ReportIncident || expectedRefusal(fault) || (fault.Code != protocol.ErrorCodeInternal && fault.Code != protocol.ErrorCodeUnavailable) {
+		return ""
+	}
+	return ref
+}
+
 func expectedRefusal(fault protocol.Fault) bool {
 	switch fault.Code {
 	case protocol.ErrorCodeConflict, protocol.ErrorCodeRevisionConflict, protocol.ErrorCodeOutcomeUnknown:

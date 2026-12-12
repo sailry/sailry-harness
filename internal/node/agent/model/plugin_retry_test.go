@@ -1,20 +1,104 @@
 package model
 
 import (
+	"context"
 	"errors"
 	"io"
 	"net/http"
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"charm.land/fantasy"
+	"github.com/sailry/sailry-harness/internal/node/agent/clock"
+	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
 type failedPluginBody struct{}
 
 func (failedPluginBody) Read([]byte) (int, error) { return 0, errors.New("fixture read failed") }
 func (failedPluginBody) Close() error             { return nil }
+
+func TestPluginStallSharesRetryBudget(t *testing.T) {
+	t.Parallel()
+	for _, test := range []struct {
+		name   string
+		status int
+	}{
+		{"waiting for headers", 0},
+		{"reading a stream", http.StatusOK},
+		{"reading an error", http.StatusServiceUnavailable},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				const prepare = `export function prepare(input) { return {method:"POST",url:input.endpoint+"/messages",body:"{}"}; }`
+				requests := 0
+				model, binding, _ := pluginFixture(t, prepare, func(req *http.Request) (*http.Response, error) {
+					requests++
+					defer req.Body.Close()
+					if test.status == 0 {
+						<-req.Context().Done()
+						return nil, req.Context().Err()
+					}
+					reader, writer := io.Pipe()
+					context.AfterFunc(req.Context(), func() { writer.CloseWithError(req.Context().Err()) })
+					return &http.Response{StatusCode: test.status, Header: http.Header{"Retry-After": {"4"}}, Body: reader}, nil
+				})
+				call, err := BuildCall(binding, Request{System: "fixture"})
+				if err != nil {
+					t.Fatal(err)
+				}
+				var attempts []Attempt
+				started := time.Now()
+				err = Run(t.Context(), model, call, Main, clock.System{}, func(a Attempt) error {
+					attempts = append(attempts, a)
+					return nil
+				}, nil, nil)
+				failure := Classify(err)
+				if failure == nil || failure.Kind != Network || !failure.StreamStalled() || !failure.WaitExhausted || requests != 1 || len(attempts) != 1 || attempts[0].RetryDelay != nil {
+					t.Fatalf("requests=%d attempts=%d failure=%+v", requests, len(attempts), failure)
+				}
+				if time.Since(started) != retryWaitBudget || failure.streamIdle != retryWaitBudget {
+					t.Fatalf("stall=%v elapsed=%v", failure.streamIdle, time.Since(started))
+				}
+				if test.status != 0 && (failure.status == nil || *failure.status != uint16(test.status) || !slices.Equal(failure.retryAfter, []string{"4"})) {
+					t.Fatal("stalled body lost the HTTP response hints")
+				}
+			})
+		})
+	}
+}
+
+func TestPluginStallExcludesLocalWork(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		model, _, _ := pluginFixture(t, "", func(req *http.Request) (*http.Response, error) {
+			reader, writer := io.Pipe()
+			context.AfterFunc(req.Context(), func() { reader.CloseWithError(req.Context().Err()) })
+			go func() {
+				defer writer.Close()
+				_, _ = writer.Write([]byte("ab"))
+			}()
+			return &http.Response{StatusCode: http.StatusOK, Body: reader}, nil
+		})
+		prepared := protocol.DefaultPluginModelAdapterWirePrepared()
+		prepared.Url = "https://example.test/v1"
+		response, err := model.send(t.Context(), prepared, pluginRequestBytes)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer response.Body.Close()
+		for _, want := range []byte("ab") {
+			time.Sleep(retryWaitBudget + time.Second)
+			var buf [1]byte
+			if _, err := io.ReadFull(response.Body, buf[:]); err != nil || buf[0] != want {
+				t.Fatalf("read after local work: got %q, want %q, error=%v", buf[0], want, err)
+			}
+		}
+	})
+}
 
 func TestPluginRetryHintsAcrossResponseFailures(t *testing.T) {
 	t.Parallel()

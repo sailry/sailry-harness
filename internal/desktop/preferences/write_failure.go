@@ -24,15 +24,19 @@ func WriteFailure(err error) (stage, reason string) {
 	if !errors.As(err, &failure) || failure == nil {
 		return "", ""
 	}
+	return failure.stage, FileFailureReason(failure.err)
+}
+
+// FileFailureReason classifies file operations without exposing a path.
+func FileFailureReason(err error) string {
 	switch {
-	case errors.Is(failure.err, os.ErrPermission):
-		reason = "permission_denied"
-	case errors.Is(failure.err, os.ErrNotExist):
-		reason = "not_found"
-	case errors.Is(failure.err, os.ErrExist):
-		reason = "already_exists"
+	case errors.Is(err, os.ErrPermission):
+		return "permission_denied"
+	case errors.Is(err, os.ErrNotExist):
+		return "not_found"
+	case errors.Is(err, os.ErrExist):
+		return "already_exists"
 	default:
-		reason = writeFailureReason(failure.err)
+		return writeFailureReason(err)
 	}
-	return failure.stage, reason
 }

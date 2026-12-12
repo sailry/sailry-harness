@@ -9,7 +9,6 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/conversation"
-	"github.com/sailry/sailry-harness/internal/desktop/fileview"
 	"github.com/sailry/sailry-harness/internal/desktop/icons"
 	"github.com/sailry/sailry-harness/internal/desktop/preview"
 )
@@ -92,8 +91,16 @@ const Overflow = 4
 // the item to open); History has one tab (ID ""); a document is by its
 // ID, a browser page and a terminal by a number.
 type Tab struct {
-	Kind Kind   `json:"kind"`
-	ID   string `json:"id,omitempty"`
+	// Owner disambiguates matching paths in a merged strip only. Parked
+	// panels and persisted tabs always use the original unqualified path.
+	Owner string `json:"-"`
+	Kind  Kind   `json:"kind"`
+	ID    string `json:"id,omitempty"`
+}
+
+func (t Tab) Unscoped() Tab {
+	t.Owner = ""
+	return t
 }
 
 // Opened adds t to the tabs, at the end, unless it is open already.
@@ -165,7 +172,15 @@ type State struct {
 	Worktree bool
 	// Scope names the active native module panel scope (e.g. a Bot or Group
 	// chat page), empty on the conversation page.
-	Scope         string
+	Scope string
+	// ResolveTab scopes an explicit open in a split. TabProject keeps
+	// project-local operations on the workspace owning the given tab.
+	ResolveTab func(Tab) Tab
+	TabProject func(Tab) *Project
+	// OpenRelated opens a file or diff from the currently shown project.
+	OpenRelated func(Tab)
+	// TabOwner labels the split pane that owns the tab and reports focus.
+	TabOwner      func(c *ui.Context, t Tab) (label string, focused bool)
 	closing       Tab // tab waiting for confirmation
 	closingEditor *editorCloseRequest
 	Data          *preview.Workspace
@@ -189,7 +204,6 @@ type State struct {
 	pages             int                          // browser pages and terminals opened, for their IDs
 	artifacts         map[string]conversation.File // the conversation files previewed, by ID
 	artifactCallbacks ArtifactCallbacks
-	view              fileview.View     // the previewed file's own state
 	children          map[string]string // the subagent sessions open, their titles by ID
 	pagesOf           map[string]*page  // the browser tabs' addresses and history, by ID
 	focusAddress      string            // browser tab waiting to focus its address
@@ -213,6 +227,7 @@ type State struct {
 
 // ModuleTab is a dynamic tab registered by a native desktop module.
 type ModuleTab struct {
+	OwnsInset         bool
 	Title             string
 	TitleFunc         func() string
 	Icon              *ui.SVG
@@ -298,6 +313,12 @@ func (s *State) CloseModuleTab(t Tab) bool {
 		}
 	}
 	return true
+}
+
+// ActiveOwnsInset reports whether the current module insets its own content.
+func (s *State) ActiveOwnsInset() bool {
+	mt := s.moduleTabs[s.Active]
+	return mt != nil && mt.OwnsInset
 }
 
 // IsModuleTab reports whether t is a dynamic module-owned tab.
@@ -389,8 +410,18 @@ func (s *State) New(k Kind) {
 	}
 }
 
+func (s *State) projectOf(t Tab) *Project {
+	if s.TabProject != nil {
+		return s.TabProject(t)
+	}
+	return s.pr
+}
+
 // Show shows t, opening its tab if needed.
 func (s *State) Show(t Tab) {
+	if s.ResolveTab != nil {
+		t = s.ResolveTab(t)
+	}
 	if !s.ValidTab(t) {
 		return
 	}
@@ -399,10 +430,14 @@ func (s *State) Show(t Tab) {
 	}
 	// A file or diff opens in the passing tab, in the place of the one
 	// that passed before.
-	if item(t.Kind) && t.ID != "" && s.pr != nil {
-		old := Tab{t.Kind, *s.pr.passingOf(t.Kind)}
-		s.pr.show(t.Kind, t.ID)
-		if i := slices.Index(s.Tabs, old); old.ID != "" && i >= 0 && !slices.Contains(s.pr.items(t.Kind), old.ID) && !slices.Contains(s.Tabs, t) {
+	if pr := s.projectOf(t); pr == nil && s.TabProject != nil && item(t.Kind) {
+		// This owner has not been mounted yet. Restore its items on the
+		// next bind, even if the sibling shares the same project.
+		s.bound = nil
+	} else if item(t.Kind) && t.ID != "" && pr != nil {
+		old := Tab{Kind: t.Kind, ID: *pr.passingOf(t.Kind)}
+		pr.show(t.Kind, t.ID)
+		if i := slices.Index(s.Tabs, old); old.ID != "" && i >= 0 && s.projectOf(old) == pr && !slices.Contains(pr.items(t.Kind), old.ID) && !slices.Contains(s.Tabs, t) {
 			s.Tabs = slices.Clone(s.Tabs)
 			s.Tabs[i] = t
 			s.tabHistory = slices.DeleteFunc(s.tabHistory, func(o Tab) bool { return o == old })
@@ -420,15 +455,16 @@ func (s *State) Show(t Tab) {
 // kept. A terminal, a browser page and the others are opened on purpose and
 // kept.
 func (s *State) passes(t Tab) bool {
-	return item(t.Kind) && s.pr != nil && s.pr.passes(t.Kind, t.ID)
+	pr := s.projectOf(t)
+	return item(t.Kind) && pr != nil && pr.passes(t.Kind, t.ID)
 }
 
 // keeper is t's keep and release, nil for a tab that is always kept.
 func (s *State) keeper(t Tab) (keep, release func()) {
-	if !item(t.Kind) || s.pr == nil || t.ID == "" {
+	pr := s.projectOf(t)
+	if !item(t.Kind) || pr == nil || t.ID == "" {
 		return nil, nil
 	}
-	pr := s.pr
 	return func() { pr.keep(t.Kind, t.ID) }, func() { pr.release(t.Kind, t.ID) }
 }
 
@@ -508,6 +544,9 @@ func (s *State) keepProjectTabs() {
 
 func (s *State) keepProjectTab(t Tab) {
 	pr := s.bound
+	if s.TabProject != nil {
+		pr = s.projectOf(t)
+	}
 	if pr == nil || !item(t.Kind) || t.ID == "" {
 		return
 	}
@@ -549,6 +588,10 @@ func (t Tab) Valid() bool {
 // Close closes t's tab, or lets its resource confirm an asynchronous close.
 // It reports whether a tab is left.
 func (s *State) Close(t Tab) bool {
+	return s.close(t, false)
+}
+
+func (s *State) close(t Tab, keepTree bool) bool {
 	if !slices.Contains(s.Tabs, t) {
 		return len(s.Tabs) > 0
 	}
@@ -556,19 +599,39 @@ func (s *State) Close(t Tab) bool {
 		s.closing = t
 		return true
 	}
-	if pr := s.pr; item(t.Kind) && t.ID != "" {
+	remove := func() {
+		if keepTree && s.Active == t {
+			// Closing the last document from its card leaves the browser open.
+			// Do this only after any unsaved changes have been resolved.
+			next := Tab{Kind: Files}
+			for _, other := range s.Tabs {
+				if other != t && other.Kind == Files && s.projectOf(other) == s.projectOf(t) {
+					next = other.Unscoped()
+				}
+			}
+			s.showRelated(next)
+		}
+		s.remove(t)
+	}
+	if pr := s.projectOf(t); item(t.Kind) && t.ID != "" {
 		switch {
 		case pr == nil || s.SharedItem != nil && s.SharedItem(pr, t):
 			s.keepProjectTab(t)
-			s.ignored = Opened(s.ignored, t)
+			s.ignored = Opened(s.ignored, t.Unscoped())
 		case t.Kind == Files:
 			previous := pr.closing
 			if pr.requestEditorClose(t.ID, func() {
 				s.closingEditor = nil
 				pr.Files.Close(t.ID)
-				s.remove(t)
+				remove()
 			}) {
 				if previous == nil {
+					// The action dialog belongs to the file's project. Bring a
+					// background workspace into view before awaiting its reply.
+					if s.pr != pr {
+						s.Show(t)
+						s.BindProject(pr)
+					}
 					s.closingEditor = pr.closing
 				}
 				return true
@@ -578,7 +641,7 @@ func (s *State) Close(t Tab) bool {
 			pr.Git.Close(t.ID)
 		}
 	}
-	s.remove(t)
+	remove()
 	return len(s.Tabs) > 0
 }
 
@@ -588,9 +651,6 @@ func (s *State) remove(t Tab) {
 	}
 	s.closeTab(t)
 	s.DiscardTabChrome(t)
-	if t.Kind == Subagent {
-		delete(s.children, t.ID)
-	}
 	if len(s.Tabs) == 0 && s.OnEmpty != nil {
 		s.OnEmpty()
 	}
@@ -618,7 +678,7 @@ func (s *State) nameDocument() {
 	if i < 0 || len(s.Data.Documents) == 0 {
 		return
 	}
-	first := Tab{Documents, s.Data.Documents[0].ID}
+	first := Tab{Kind: Documents, ID: s.Data.Documents[0].ID}
 	if slices.Contains(s.Tabs, first) {
 		s.Tabs = slices.Delete(slices.Clone(s.Tabs), i, i+1)
 	} else {
@@ -648,19 +708,22 @@ func (s *State) BindProject(pr *Project) {
 		s.cancelEditorClose()
 	}
 	s.pr = pr
-	if pr == nil || s.bound == pr {
+	if pr == nil {
+		return
+	}
+	if s.bound == pr {
 		return
 	}
 	if s.isolated {
 		s.ignored = projectTabs(pr)
 	}
-	if s.bound == nil {
+	if s.bound == nil || s.TabProject != nil {
 		for _, t := range s.Tabs {
-			if item(t.Kind) && t.ID != "" {
+			if item(t.Kind) && t.ID != "" && s.projectOf(t) == pr {
 				pr.retain(t)
 			}
 		}
-		if item(s.Active.Kind) && s.Active.ID != "" && slices.Contains(s.Tabs, s.Active) {
+		if item(s.Active.Kind) && s.Active.ID != "" && slices.Contains(s.Tabs, s.Active) && s.projectOf(s.Active) == pr {
 			pr.show(s.Active.Kind, s.Active.ID)
 		}
 	}
@@ -672,7 +735,7 @@ func projectTabs(pr *Project) []Tab {
 	if pr != nil {
 		for _, k := range []Kind{Files, Changes} {
 			for _, id := range pr.items(k) {
-				tabs = append(tabs, Tab{k, id})
+				tabs = append(tabs, Tab{Kind: k, ID: id})
 			}
 		}
 	}
@@ -686,33 +749,45 @@ func (s *State) Sync(pr *Project) {
 	if pr == nil {
 		return
 	}
-	var tabs []Tab
+	// Build the strip once. Opened clones its input to protect parked strips,
+	// but this frame owns the temporary slice until it publishes the result.
+	tabs := make([]Tab, 0, len(s.Tabs))
+	seen := make(map[Tab]bool, len(s.Tabs))
+	add := func(t Tab) {
+		if !seen[t] {
+			seen[t] = true
+			tabs = append(tabs, t)
+		}
+	}
 	for _, t := range s.Tabs {
 		if !s.ValidTab(t) {
 			continue
 		}
-		if item(t.Kind) {
-			if t.ID == "" && pr.shown(t.Kind) != "" {
-				id := pr.shown(t.Kind)
-				pr.show(t.Kind, id)
+		if item(t.Kind) && s.projectOf(t) == pr {
+			// A file still visible in another strip must not reopen over
+			// the empty tree after the local document card closes.
+			shown := t
+			shown.ID = pr.shown(t.Kind)
+			if t.ID == "" && shown.ID != "" && (t.Kind != Files || !slices.Contains(s.ignored, shown.Unscoped()) || slices.Contains(s.Tabs, shown)) {
+				pr.show(t.Kind, shown.ID)
 				if s.Active == t {
-					s.Active = Tab{t.Kind, id}
+					s.Active = shown
 				}
-				t.ID = id
+				t = shown
 			}
 			if t.ID != "" && !slices.Contains(pr.items(t.Kind), t.ID) {
 				continue
 			}
 		}
-		tabs = Opened(tabs, t)
+		add(t)
 	}
 	for _, k := range []Kind{Files, Changes} {
 		if !s.ValidTab(Tab{Kind: k}) {
 			continue
 		}
 		for _, id := range pr.items(k) {
-			if t := (Tab{k, id}); !slices.Contains(s.ignored, t) {
-				tabs = Opened(tabs, t)
+			if t := (Tab{Kind: k, ID: id}); !slices.Contains(s.ignored, t) && s.projectOf(t) == pr {
+				add(t)
 			}
 		}
 	}

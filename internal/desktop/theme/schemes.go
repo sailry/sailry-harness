@@ -29,7 +29,6 @@ var colorSchemes = []ColorScheme{
 			"title_bar.border":                 "#dbe3ee",
 			"sidebar.background":               "#f1f5f9",
 			"sidebar.border":                   "#dbe3ee",
-			"sidebar.accent.background":        "#2563eb1a",
 			"popover.background":               "#ffffff",
 			"group_box.background":             "#eef3f9",
 			"border":                           "#dce4ef",
@@ -47,8 +46,6 @@ var colorSchemes = []ColorScheme{
 			"link":                             "#1d4ed8",
 			"ring":                             "#2563eb",
 			"selection.background":             "#2563eb26",
-			"tab.active.background":            "#ffffff",
-			"tab.active.foreground":            "#0f172a",
 		},
 		dark: map[string]string{
 			"background":                       "#0f172a",
@@ -56,7 +53,6 @@ var colorSchemes = []ColorScheme{
 			"title_bar.border":                 "#1e293b",
 			"sidebar.background":               "#111c33",
 			"sidebar.border":                   "#1e2d4a",
-			"sidebar.accent.background":        "#60a5fa24",
 			"popover.background":               "#162036",
 			"group_box.background":             "#ffffff0d",
 			"border":                           "#1e2d4a",
@@ -74,8 +70,6 @@ var colorSchemes = []ColorScheme{
 			"link":                             "#60a5fa",
 			"ring":                             "#60a5fa",
 			"selection.background":             "#60a5fa33",
-			"tab.active.background":            "#1e293b",
-			"tab.active.foreground":            "#f1f5f9",
 		},
 	},
 	{
@@ -87,7 +81,6 @@ var colorSchemes = []ColorScheme{
 			"title_bar.border":                 "#d0d7e3",
 			"sidebar.background":               "#e5e9f0",
 			"sidebar.border":                   "#d0d7e3",
-			"sidebar.accent.background":        "#5e81ac22",
 			"popover.background":               "#f7f9fc",
 			"group_box.background":             "#e2e7f0",
 			"border":                           "#d3dae6",
@@ -105,8 +98,6 @@ var colorSchemes = []ColorScheme{
 			"link":                             "#4c6f9b",
 			"ring":                             "#5e81ac",
 			"selection.background":             "#5e81ac2a",
-			"tab.active.background":            "#f7f9fc",
-			"tab.active.foreground":            "#2e3440",
 		},
 		dark: map[string]string{
 			"background":                       "#2e3440",
@@ -114,7 +105,6 @@ var colorSchemes = []ColorScheme{
 			"title_bar.border":                 "#3b4252",
 			"sidebar.background":               "#272d38",
 			"sidebar.border":                   "#3b4252",
-			"sidebar.accent.background":        "#88c0d024",
 			"popover.background":               "#3b4252",
 			"group_box.background":             "#ffffff0b",
 			"border":                           "#434c5e",
@@ -132,8 +122,6 @@ var colorSchemes = []ColorScheme{
 			"link":                             "#88c0d0",
 			"ring":                             "#88c0d0",
 			"selection.background":             "#88c0d033",
-			"tab.active.background":            "#3b4252",
-			"tab.active.foreground":            "#eceff4",
 		},
 	},
 	{
@@ -145,7 +133,6 @@ var colorSchemes = []ColorScheme{
 			"title_bar.border":                 "#dfd9be",
 			"sidebar.background":               "#f4f0d9",
 			"sidebar.border":                   "#dfd9be",
-			"sidebar.accent.background":        "#3a946a1f",
 			"popover.background":               "#fffbef",
 			"group_box.background":             "#f0ebd2",
 			"border":                           "#e1dbc1",
@@ -163,8 +150,6 @@ var colorSchemes = []ColorScheme{
 			"link":                             "#2f7d58",
 			"ring":                             "#3a946a",
 			"selection.background":             "#3a946a26",
-			"tab.active.background":            "#fffbef",
-			"tab.active.foreground":            "#3c4841",
 		},
 		dark: map[string]string{
 			"background":                       "#232a2e",
@@ -172,7 +157,6 @@ var colorSchemes = []ColorScheme{
 			"title_bar.border":                 "#343f44",
 			"sidebar.background":               "#1e2529",
 			"sidebar.border":                   "#343f44",
-			"sidebar.accent.background":        "#a7c08024",
 			"popover.background":               "#2d353b",
 			"group_box.background":             "#ffffff0b",
 			"border":                           "#3a454b",
@@ -190,8 +174,6 @@ var colorSchemes = []ColorScheme{
 			"link":                             "#a7c080",
 			"ring":                             "#a7c080",
 			"selection.background":             "#a7c08030",
-			"tab.active.background":            "#343f44",
-			"tab.active.foreground":            "#e6dcc4",
 		},
 	},
 	{
@@ -203,7 +185,6 @@ var colorSchemes = []ColorScheme{
 			"title_bar.border":                 "#e2d8ca",
 			"sidebar.background":               "#f3ece2",
 			"sidebar.border":                   "#e2d8ca",
-			"sidebar.accent.background":        "#c25e001c",
 			"popover.background":               "#fffcf8",
 			"group_box.background":             "#efe7dc",
 			"border":                           "#e5dcd0",
@@ -221,8 +202,6 @@ var colorSchemes = []ColorScheme{
 			"link":                             "#b45309",
 			"ring":                             "#c25e00",
 			"selection.background":             "#c25e0024",
-			"tab.active.background":            "#fffcf8",
-			"tab.active.foreground":            "#292524",
 		},
 		dark: map[string]string{
 			"background":                       "#1c1917",
@@ -230,7 +209,6 @@ var colorSchemes = []ColorScheme{
 			"title_bar.border":                 "#2e2925",
 			"sidebar.background":               "#171412",
 			"sidebar.border":                   "#2e2925",
-			"sidebar.accent.background":        "#f59e0b24",
 			"popover.background":               "#26221f",
 			"group_box.background":             "#ffffff0b",
 			"border":                           "#332d29",
@@ -248,8 +226,6 @@ var colorSchemes = []ColorScheme{
 			"link":                             "#fbbf24",
 			"ring":                             "#f59e0b",
 			"selection.background":             "#f59e0b30",
-			"tab.active.background":            "#2e2925",
-			"tab.active.foreground":            "#f5f5f4",
 		},
 	},
 	{
@@ -261,7 +237,6 @@ var colorSchemes = []ColorScheme{
 			"title_bar.border":                 "#d3d8e2",
 			"sidebar.background":               "#e6e9ef",
 			"sidebar.border":                   "#d3d8e2",
-			"sidebar.accent.background":        "#8839ef1d",
 			"popover.background":               "#fafbfd",
 			"group_box.background":             "#e4e8f0",
 			"border":                           "#d7dce6",
@@ -279,8 +254,6 @@ var colorSchemes = []ColorScheme{
 			"link":                             "#7629da",
 			"ring":                             "#8839ef",
 			"selection.background":             "#8839ef24",
-			"tab.active.background":            "#fafbfd",
-			"tab.active.foreground":            "#4c4f69",
 		},
 		dark: map[string]string{
 			"background":                       "#1e1e2e",
@@ -288,7 +261,6 @@ var colorSchemes = []ColorScheme{
 			"title_bar.border":                 "#313244",
 			"sidebar.background":               "#181825",
 			"sidebar.border":                   "#313244",
-			"sidebar.accent.background":        "#cba6f724",
 			"popover.background":               "#26263a",
 			"group_box.background":             "#ffffff0b",
 			"border":                           "#313244",
@@ -306,8 +278,6 @@ var colorSchemes = []ColorScheme{
 			"link":                             "#cba6f7",
 			"ring":                             "#cba6f7",
 			"selection.background":             "#cba6f733",
-			"tab.active.background":            "#313244",
-			"tab.active.foreground":            "#cdd6f4",
 		},
 	},
 	{
@@ -319,7 +289,6 @@ var colorSchemes = []ColorScheme{
 			"title_bar.border":                 "#e2d6cc",
 			"sidebar.background":               "#f2e9e1",
 			"sidebar.border":                   "#e2d6cc",
-			"sidebar.accent.background":        "#b4637a1f",
 			"popover.background":               "#fffaf3",
 			"group_box.background":             "#efe5dc",
 			"border":                           "#e4d8ce",
@@ -337,8 +306,6 @@ var colorSchemes = []ColorScheme{
 			"link":                             "#b4637a",
 			"ring":                             "#b4637a",
 			"selection.background":             "#b4637a26",
-			"tab.active.background":            "#fffaf3",
-			"tab.active.foreground":            "#575279",
 		},
 		dark: map[string]string{
 			"background":                       "#191724",
@@ -346,7 +313,6 @@ var colorSchemes = []ColorScheme{
 			"title_bar.border":                 "#2c2940",
 			"sidebar.background":               "#161420",
 			"sidebar.border":                   "#2c2940",
-			"sidebar.accent.background":        "#eb6f9224",
 			"popover.background":               "#26233a",
 			"group_box.background":             "#ffffff0b",
 			"border":                           "#312e47",
@@ -364,8 +330,6 @@ var colorSchemes = []ColorScheme{
 			"link":                             "#ebbcba",
 			"ring":                             "#eb6f92",
 			"selection.background":             "#eb6f9230",
-			"tab.active.background":            "#26233a",
-			"tab.active.foreground":            "#e0def4",
 		},
 	},
 	{
@@ -377,7 +341,6 @@ var colorSchemes = []ColorScheme{
 			"title_bar.border":                 "#cbceda",
 			"sidebar.background":               "#dfe1e8",
 			"sidebar.border":                   "#cbceda",
-			"sidebar.accent.background":        "#2e7de91e",
 			"popover.background":               "#f5f6fa",
 			"group_box.background":             "#dde0e8",
 			"border":                           "#cfd2dc",
@@ -395,8 +358,6 @@ var colorSchemes = []ColorScheme{
 			"link":                             "#1f6ad4",
 			"ring":                             "#2e7de9",
 			"selection.background":             "#2e7de926",
-			"tab.active.background":            "#f5f6fa",
-			"tab.active.foreground":            "#343b58",
 		},
 		dark: map[string]string{
 			"background":                       "#1a1b26",
@@ -404,7 +365,6 @@ var colorSchemes = []ColorScheme{
 			"title_bar.border":                 "#292e42",
 			"sidebar.background":               "#16161e",
 			"sidebar.border":                   "#292e42",
-			"sidebar.accent.background":        "#7aa2f724",
 			"popover.background":               "#24283b",
 			"group_box.background":             "#ffffff0b",
 			"border":                           "#2f3549",
@@ -422,8 +382,6 @@ var colorSchemes = []ColorScheme{
 			"link":                             "#7aa2f7",
 			"ring":                             "#7aa2f7",
 			"selection.background":             "#7aa2f733",
-			"tab.active.background":            "#292e42",
-			"tab.active.foreground":            "#c0caf5",
 		},
 	},
 	{
@@ -435,7 +393,6 @@ var colorSchemes = []ColorScheme{
 			"title_bar.border":                 "#dcdce0",
 			"sidebar.background":               "#efefef",
 			"sidebar.border":                   "#dcdce0",
-			"sidebar.accent.background":        "#18181b14",
 			"popover.background":               "#ffffff",
 			"group_box.background":             "#ececef",
 			"border":                           "#dfdfe3",
@@ -453,8 +410,6 @@ var colorSchemes = []ColorScheme{
 			"link":                             "#27272a",
 			"ring":                             "#52525b",
 			"selection.background":             "#18181b1f",
-			"tab.active.background":            "#ffffff",
-			"tab.active.foreground":            "#18181b",
 		},
 		dark: map[string]string{
 			"background":                       "#121214",
@@ -462,7 +417,6 @@ var colorSchemes = []ColorScheme{
 			"title_bar.border":                 "#242428",
 			"sidebar.background":               "#0e0e10",
 			"sidebar.border":                   "#242428",
-			"sidebar.accent.background":        "#e4e4e71a",
 			"popover.background":               "#1c1c20",
 			"group_box.background":             "#ffffff0a",
 			"border":                           "#27272c",
@@ -480,8 +434,6 @@ var colorSchemes = []ColorScheme{
 			"link":                             "#e4e4e7",
 			"ring":                             "#a1a1aa",
 			"selection.background":             "#e4e4e729",
-			"tab.active.background":            "#27272c",
-			"tab.active.foreground":            "#f4f4f5",
 		},
 	},
 	{
@@ -493,7 +445,6 @@ var colorSchemes = []ColorScheme{
 			"title_bar.border":                 "#d5c4a1",
 			"sidebar.background":               "#f2e5bc",
 			"sidebar.border":                   "#d5c4a1",
-			"sidebar.accent.background":        "#af3a031f",
 			"popover.background":               "#fff9e2",
 			"group_box.background":             "#ebdbb2",
 			"border":                           "#d5c4a1",
@@ -511,8 +462,6 @@ var colorSchemes = []ColorScheme{
 			"link":                             "#d65d0e",
 			"ring":                             "#af3a03",
 			"selection.background":             "#af3a0324",
-			"tab.active.background":            "#fff9e2",
-			"tab.active.foreground":            "#3c3836",
 		},
 		dark: map[string]string{
 			"background":                       "#282828",
@@ -520,7 +469,6 @@ var colorSchemes = []ColorScheme{
 			"title_bar.border":                 "#3c3836",
 			"sidebar.background":               "#222222",
 			"sidebar.border":                   "#3c3836",
-			"sidebar.accent.background":        "#fe801924",
 			"popover.background":               "#32302f",
 			"group_box.background":             "#ffffff0b",
 			"border":                           "#3c3836",
@@ -538,8 +486,6 @@ var colorSchemes = []ColorScheme{
 			"link":                             "#fabd2f",
 			"ring":                             "#fe8019",
 			"selection.background":             "#fe801930",
-			"tab.active.background":            "#3c3836",
-			"tab.active.foreground":            "#fbf1c7",
 		},
 	},
 	{
@@ -551,7 +497,6 @@ var colorSchemes = []ColorScheme{
 			"title_bar.border":                 "#ddd6c1",
 			"sidebar.background":               "#eee8d5",
 			"sidebar.border":                   "#ddd6c1",
-			"sidebar.accent.background":        "#268bd21f",
 			"popover.background":               "#fffbf0",
 			"group_box.background":             "#ebe4cf",
 			"border":                           "#ddd6c1",
@@ -569,8 +514,6 @@ var colorSchemes = []ColorScheme{
 			"link":                             "#2aa198",
 			"ring":                             "#268bd2",
 			"selection.background":             "#268bd224",
-			"tab.active.background":            "#fffbf0",
-			"tab.active.foreground":            "#073642",
 		},
 		dark: map[string]string{
 			"background":                       "#002b36",
@@ -578,7 +521,6 @@ var colorSchemes = []ColorScheme{
 			"title_bar.border":                 "#0f3f4c",
 			"sidebar.background":               "#04313d",
 			"sidebar.border":                   "#0f3f4c",
-			"sidebar.accent.background":        "#2aa19826",
 			"popover.background":               "#073642",
 			"group_box.background":             "#ffffff0b",
 			"border":                           "#144b5a",
@@ -596,8 +538,6 @@ var colorSchemes = []ColorScheme{
 			"link":                             "#268bd2",
 			"ring":                             "#2aa198",
 			"selection.background":             "#2aa19833",
-			"tab.active.background":            "#073642",
-			"tab.active.foreground":            "#fdf6e3",
 		},
 	},
 	{
@@ -609,7 +549,6 @@ var colorSchemes = []ColorScheme{
 			"title_bar.border":                 "#dcdce2",
 			"sidebar.background":               "#efefea",
 			"sidebar.border":                   "#dcdce2",
-			"sidebar.accent.background":        "#7c3aed1f",
 			"popover.background":               "#ffffff",
 			"group_box.background":             "#ecece8",
 			"border":                           "#dcdce2",
@@ -627,8 +566,6 @@ var colorSchemes = []ColorScheme{
 			"link":                             "#7c3aed",
 			"ring":                             "#7c3aed",
 			"selection.background":             "#7c3aed24",
-			"tab.active.background":            "#ffffff",
-			"tab.active.foreground":            "#282a36",
 		},
 		dark: map[string]string{
 			"background":                       "#282a36",
@@ -636,7 +573,6 @@ var colorSchemes = []ColorScheme{
 			"title_bar.border":                 "#3b3e50",
 			"sidebar.background":               "#21222c",
 			"sidebar.border":                   "#3b3e50",
-			"sidebar.accent.background":        "#bd93f926",
 			"popover.background":               "#313444",
 			"group_box.background":             "#ffffff0b",
 			"border":                           "#44475a",
@@ -654,8 +590,6 @@ var colorSchemes = []ColorScheme{
 			"link":                             "#ff79c6",
 			"ring":                             "#bd93f9",
 			"selection.background":             "#bd93f933",
-			"tab.active.background":            "#383a4d",
-			"tab.active.foreground":            "#f8f8f2",
 		},
 	},
 	{
@@ -667,7 +601,6 @@ var colorSchemes = []ColorScheme{
 			"title_bar.border":                 "#d2c48a",
 			"sidebar.background":               "#e7dba0",
 			"sidebar.border":                   "#d2c48a",
-			"sidebar.accent.background":        "#4d699b22",
 			"popover.background":               "#f9f4cf",
 			"group_box.background":             "#e5da9f",
 			"border":                           "#d5c78a",
@@ -685,8 +618,6 @@ var colorSchemes = []ColorScheme{
 			"link":                             "#5e857a",
 			"ring":                             "#4d699b",
 			"selection.background":             "#4d699b26",
-			"tab.active.background":            "#f9f4cf",
-			"tab.active.foreground":            "#545464",
 		},
 		dark: map[string]string{
 			"background":                       "#1f1f28",
@@ -694,7 +625,6 @@ var colorSchemes = []ColorScheme{
 			"title_bar.border":                 "#2f2f3f",
 			"sidebar.background":               "#1a1a22",
 			"sidebar.border":                   "#2f2f3f",
-			"sidebar.accent.background":        "#7e9cd826",
 			"popover.background":               "#2a2a37",
 			"group_box.background":             "#ffffff0b",
 			"border":                           "#363646",
@@ -712,8 +642,6 @@ var colorSchemes = []ColorScheme{
 			"link":                             "#957fb8",
 			"ring":                             "#7e9cd8",
 			"selection.background":             "#7e9cd833",
-			"tab.active.background":            "#2a2a37",
-			"tab.active.foreground":            "#dcd7ba",
 		},
 	},
 	{
@@ -725,7 +653,6 @@ var colorSchemes = []ColorScheme{
 			"title_bar.border":                 "#dbdbdc",
 			"sidebar.background":               "#f0f0f1",
 			"sidebar.border":                   "#dbdbdc",
-			"sidebar.accent.background":        "#4078f21e",
 			"popover.background":               "#ffffff",
 			"group_box.background":             "#ededef",
 			"border":                           "#dbdbdc",
@@ -743,8 +670,6 @@ var colorSchemes = []ColorScheme{
 			"link":                             "#4078f2",
 			"ring":                             "#4078f2",
 			"selection.background":             "#4078f224",
-			"tab.active.background":            "#ffffff",
-			"tab.active.foreground":            "#383a42",
 		},
 		dark: map[string]string{
 			"background":                       "#282c34",
@@ -752,7 +677,6 @@ var colorSchemes = []ColorScheme{
 			"title_bar.border":                 "#363b45",
 			"sidebar.background":               "#23272e",
 			"sidebar.border":                   "#363b45",
-			"sidebar.accent.background":        "#61afef24",
 			"popover.background":               "#2f343e",
 			"group_box.background":             "#ffffff0b",
 			"border":                           "#3b4048",
@@ -770,8 +694,6 @@ var colorSchemes = []ColorScheme{
 			"link":                             "#56b6c2",
 			"ring":                             "#61afef",
 			"selection.background":             "#61afef30",
-			"tab.active.background":            "#323842",
-			"tab.active.foreground":            "#d7dae0",
 		},
 	},
 	{
@@ -783,7 +705,6 @@ var colorSchemes = []ColorScheme{
 			"title_bar.border":                 "#e1e4e8",
 			"sidebar.background":               "#f3f4f5",
 			"sidebar.border":                   "#e1e4e8",
-			"sidebar.accent.background":        "#e68a001f",
 			"popover.background":               "#ffffff",
 			"group_box.background":             "#f0f1f3",
 			"border":                           "#e1e4e8",
@@ -801,8 +722,6 @@ var colorSchemes = []ColorScheme{
 			"link":                             "#d97706",
 			"ring":                             "#e68a00",
 			"selection.background":             "#e68a0024",
-			"tab.active.background":            "#ffffff",
-			"tab.active.foreground":            "#3f444a",
 		},
 		dark: map[string]string{
 			"background":                       "#1f2430",
@@ -810,7 +729,6 @@ var colorSchemes = []ColorScheme{
 			"title_bar.border":                 "#2d3444",
 			"sidebar.background":               "#1b202b",
 			"sidebar.border":                   "#2d3444",
-			"sidebar.accent.background":        "#ffcc6624",
 			"popover.background":               "#262c3a",
 			"group_box.background":             "#ffffff0b",
 			"border":                           "#32394a",
@@ -828,8 +746,6 @@ var colorSchemes = []ColorScheme{
 			"link":                             "#ffa759",
 			"ring":                             "#ffcc66",
 			"selection.background":             "#ffcc662e",
-			"tab.active.background":            "#2b3242",
-			"tab.active.foreground":            "#e6e7e2",
 		},
 	},
 	{
@@ -841,7 +757,6 @@ var colorSchemes = []ColorScheme{
 			"title_bar.border":                 "#d0d7de",
 			"sidebar.background":               "#f6f8fa",
 			"sidebar.border":                   "#d0d7de",
-			"sidebar.accent.background":        "#0969da1c",
 			"popover.background":               "#ffffff",
 			"group_box.background":             "#f6f8fa",
 			"border":                           "#d0d7de",
@@ -859,8 +774,6 @@ var colorSchemes = []ColorScheme{
 			"link":                             "#0969da",
 			"ring":                             "#0969da",
 			"selection.background":             "#0969da24",
-			"tab.active.background":            "#ffffff",
-			"tab.active.foreground":            "#1f2328",
 		},
 		dark: map[string]string{
 			"background":                       "#0d1117",
@@ -868,7 +781,6 @@ var colorSchemes = []ColorScheme{
 			"title_bar.border":                 "#21262d",
 			"sidebar.background":               "#0a0e14",
 			"sidebar.border":                   "#21262d",
-			"sidebar.accent.background":        "#58a6ff24",
 			"popover.background":               "#161b22",
 			"group_box.background":             "#ffffff0a",
 			"border":                           "#30363d",
@@ -886,8 +798,6 @@ var colorSchemes = []ColorScheme{
 			"link":                             "#79c0ff",
 			"ring":                             "#58a6ff",
 			"selection.background":             "#58a6ff33",
-			"tab.active.background":            "#1f242c",
-			"tab.active.foreground":            "#f0f6fc",
 		},
 	},
 }
@@ -918,14 +828,10 @@ func paletteForScheme(scheme ColorScheme, dark bool) *Palette {
 	if scheme.ID == "" {
 		return palette(Builtin, dark)
 	}
-	p := palette(Builtin, dark)
+	p := basePalette(Builtin, dark)
 	overrides := scheme.colors(dark)
 	for k, hex := range overrides {
 		col := ui.Hex(hex)
-		if k == "sidebar.accent.background" {
-			p.SidebarAccent = col
-			continue
-		}
 		if f := fields[k]; f != nil {
 			*f(p) = col
 		}
@@ -948,5 +854,6 @@ func paletteForScheme(scheme ColorScheme, dark bool) *Palette {
 		p.Link = p.Primary
 	}
 	p.Popover = p.Popover.Alpha(0.95)
+	p.workspaceSelection()
 	return p
 }

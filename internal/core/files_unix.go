@@ -53,5 +53,6 @@ func renameFileBetween(source *os.Root, from string, target *os.Root, to string)
 		return err
 	}
 	defer targetDirectory.Close()
-	return unix.Renameat(int(sourceDirectory.Fd()), from, int(targetDirectory.Fd()), to)
+	// Admission cannot reserve a vacant destination. Enforce it at publication.
+	return renameExclusive(int(sourceDirectory.Fd()), from, int(targetDirectory.Fd()), to)
 }

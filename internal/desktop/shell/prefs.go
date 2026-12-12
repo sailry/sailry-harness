@@ -27,7 +27,7 @@ import (
 type Prefs struct {
 	NavWidth float32 `json:"navWidth"`
 	NavOpen  bool    `json:"navOpen"`
-	// OverviewHidden hides the activity card in a wide conversation pane.
+	// OverviewHidden is retained for profiles shared with older versions.
 	OverviewHidden bool        `json:"overviewHidden,omitempty"`
 	PanelWidth     float32     `json:"panelWidth"`
 	PanelOpen      bool        `json:"panelOpen"`
@@ -202,7 +202,11 @@ func (a *App) prefs() Prefs {
 		DiffSplit: a.DiffSplit, ListShare: a.ListShare,
 	}
 	p.PanelTab = savedPanelTab(p.PanelTabs, a.Panel.Active)
-	if a.keepsPanel(a.panels.mounted) {
+	if a.panels.splitMounted {
+		// In split mode every member's own tabs live in p.Panels; do not
+		// duplicate the merged strip into the standalone PanelTabs fields.
+		p.PanelOf, p.PanelTabs, p.PanelTab = "", nil, panel.Tab{}
+	} else if a.keepsPanel(a.panels.mounted) {
 		p.PanelOf = a.panels.mounted
 	} else if a.panels.mounted != "" {
 		// An unsent chat's panel does not outlive the window.

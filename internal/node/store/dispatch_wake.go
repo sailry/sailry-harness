@@ -165,7 +165,7 @@ func SetNativeWakeSchedule(ctx context.Context, db *sql.Conn, namespace string, 
 	}
 	timing := input.Timing
 	if timing.Kind == "weekly" {
-		value, ok := dispatchValue[protocol.DispatchTimingWeeklyPayload](timing.Data)
+		value, ok := protocol.DataAs[protocol.DispatchTimingWeeklyPayload](timing.Data)
 		if !ok {
 			return WakeSchedule{}, nil, invalid("schedule timing is invalid")
 		}

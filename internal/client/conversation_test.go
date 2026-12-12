@@ -487,3 +487,55 @@ func TestConversationChildFrameOutsideLoadedHistory(t *testing.T) {
 		t.Fatal("a child without its call on a complete page was accepted")
 	}
 }
+
+func TestConversationChildSettlesDuringPagination(t *testing.T) {
+	t.Parallel()
+	for _, status := range []protocol.ConversationStatus{"completed", "failed", "cancelled"} {
+		t.Run(string(status), func(t *testing.T) {
+			s := conversationFixture()
+			run := s.Page.Runs[0]
+			s.Page.Entries[0].Sequence = 100
+			s.Page.Entries[0].Author = "assistant"
+			s.Missing = []protocol.TurnID{run.Turn}
+			child := protocol.ConversationChild{
+				Run:    protocol.ConversationRun{Session: protocol.SessionID{2}, Turn: protocol.TurnID{2}, Sequence: 2, Revision: 1, Kind: "task", Status: "running"},
+				Origin: protocol.Delegation{Session: s.Page.Session, Turn: run.Turn, Entry: "aged-call"},
+			}
+			call := protocol.ConversationEntry{ID: "aged-call", Sequence: 10, Turn: run.Turn, Author: "assistant", Parts: []protocol.ConversationPart{{Kind: "tool_call", Data: protocol.ConversationPartToolCallPayload{Name: "spawn_agent", Summary: &protocol.ToolDetailSummary{}}}}}
+			p := NewConversationProjection(s.Node, s.Page.Session, 1)
+			if _, err := p.Apply(1, protocol.Update{Kind: "conversation_snapshot", Data: s}); err != nil {
+				t.Fatal(err)
+			}
+			transport := &clientTransport{}
+			transport.dispatch = func(request protocol.Request) (link.Admission, error) {
+				if request.Command.Kind != "read_turn" {
+					t.Fatal(request.Command.Kind)
+				}
+				older := protocol.ConversationTurnHistory{Sequence: s.Sequence, Revision: 1, Run: run, Children: []protocol.ConversationChild{child}, Entries: []protocol.ConversationEntry{call}}
+				child.Run.Status = status
+				if got, err := p.Apply(1, conversationFrame(*p.snapshot, "child", child)); err != nil || got != Applied {
+					t.Fatal(err)
+				}
+				if got, err := p.Apply(1, conversationFrame(s, "child", older.Children[0])); err != nil || got != Ignored {
+					t.Fatalf("old child frame: %v %v", got, err)
+				}
+				done := make(chan link.Response, 1)
+				done <- link.Response{Output: protocol.Output{Kind: "turn_history", Data: older}}
+				return link.Admission{Receipt: protocol.Receipt{ID: request.ID}, Completion: done}, nil
+			}
+			c := New(transport)
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			done := make(chan struct{})
+			close(done)
+			c.conversations = map[protocol.SessionID]*conversationWatch{s.Page.Session: {session: s.Page.Session, projection: p, ctx: ctx, cancel: cancel, done: done, signal: make(chan struct{})}}
+			defer c.Close()
+			if err := c.LoadOlderConversation(ctx, s.Page.Session); err != nil {
+				t.Fatal(err)
+			}
+			if len(p.snapshot.Page.Children) != 1 || p.snapshot.Page.Children[0].Run.Status != status || p.pagingChildren != nil {
+				t.Fatalf("stale child after pagination: %+v", p.snapshot.Page.Children)
+			}
+		})
+	}
+}

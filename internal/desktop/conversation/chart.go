@@ -270,15 +270,10 @@ func (d *dataChart) describe(i int) string {
 // colors in its series order.
 func seriesColor(p *theme.Palette, i int) ui.Color { return p.Series(i) }
 
-// A chart's text follows the message text size as its caption does
-// (textSize), keeping what it was apart from 14: axis labels, axis titles
-// and an xychart's legend are three DIPs smaller, a pie's legend two, on
-// rows six higher than their text. The plot's height and the room its axes
-// take grow in proportion (chartScale), so a larger text leaves the marks
-// the same share of the chart. The tip over a mark is a tooltip and keeps
-// Kit's 12.
-func axisFont(size float32) float32   { return size - 3 }
-func legendFont(size float32) float32 { return size - 2 }
+// Axis and legend labels follow the message size down to the regular UI
+// minimum. Scale the plot and its margins together for larger text.
+func axisFont(size float32) float32   { return max(kit.RowFont, size-3) }
+func legendFont(size float32) float32 { return max(kit.RowFont, size-2) }
 func legendRow(size float32) float32  { return size + 6 }
 func chartScale(size float32) float32 { return size / 14 }
 

@@ -40,6 +40,8 @@ func (label SpeakerLabel) text(content string) string {
 }
 
 type Request struct {
+	// Persistent selects a one-turn behavior for primary inference only.
+	Persistent      PersistentMode
 	System          string
 	Records         []canonical.Record
 	SpeakerLabels   map[string]SpeakerLabel

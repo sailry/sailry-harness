@@ -18,3 +18,7 @@ func fileNativeVersion(file *os.File, metadata fs.FileInfo) (any, any, error) {
 	}
 	return created, []any{stat.Mode, stat.Ctim.Sec, stat.Ctim.Nsec}, nil
 }
+
+func renameExclusive(src int, from string, dst int, to string) error {
+	return unix.Renameat2(src, from, dst, to, unix.RENAME_NOREPLACE)
+}

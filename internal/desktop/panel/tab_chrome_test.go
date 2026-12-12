@@ -1,6 +1,11 @@
 package panel
 
-import "testing"
+import (
+	"strconv"
+	"testing"
+
+	"github.com/sailry/sailry-harness/internal/desktop/conversation"
+)
 
 func TestBrowserTabChromeLifetime(t *testing.T) {
 	s := NewSample(nil)
@@ -56,5 +61,30 @@ func TestTerminalTabChromeLifetime(t *testing.T) {
 	s.Close(tab)
 	if s.terms[tab.ID] != nil {
 		t.Fatal("closing a preview terminal retained its chrome")
+	}
+}
+
+func TestPreviewTabChromeLifetime(t *testing.T) {
+	s := NewSample(nil)
+	parked := conversation.File{ID: "parked", Text: "draft"}
+	s.ShowArtifact(parked)
+	s.Mount(nil, Tab{})
+	parked.Text = "updated"
+	s.UpdateArtifact(parked)
+	for i := range 128 {
+		id := strconv.Itoa(i)
+		file := conversation.File{ID: id, Text: "file contents"}
+		s.ShowArtifact(file)
+		s.ShowChild(id, "child")
+		if i%2 == 0 {
+			s.Close(Tab{Kind: Artifact, ID: id})
+			s.Close(Tab{Kind: Subagent, ID: id})
+		} else {
+			s.Clear()
+		}
+		s.UpdateArtifact(file)
+	}
+	if len(s.artifacts) != 1 || len(s.children) != 0 || s.artifacts[parked.ID] != parked {
+		t.Fatalf("retained %d artifacts and %d child titles, want only the updated parked preview", len(s.artifacts), len(s.children))
 	}
 }

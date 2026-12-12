@@ -95,6 +95,5 @@ func (p *workspaceProject) showItem(kind panel.Kind, id string) {
 	if root.showingResourcePage() || root.selectedRuntime().selectedWorkspace() != p {
 		return
 	}
-	app.RevealConversationPanel()
-	app.Panel.Show(panel.Tab{Kind: kind, ID: id})
+	app.ShowConversationTab(app.PanelTarget().ID, panel.Tab{Kind: kind, ID: id})
 }

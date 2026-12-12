@@ -46,6 +46,8 @@ var fields = []struct {
 	{"duration_us", public}, {"first_token_us", local}, {"bytes", local}, {"count", public}, {"durable", local},
 	{"elapsed_us", public}, {"last_content_us", local},
 	{"retry_outcome", local}, {"attempts", local}, {"http_status", local},
+	{"response_format", local}, {"upstream_error_class", local}, {"output_bytes_bucket", local},
+	{"has_fence", local}, {"has_brace", local}, {"has_heading", local},
 }
 
 var known = func() map[string]bool {
@@ -69,17 +71,21 @@ func collect(record slog.Record) Fields {
 		}
 		switch value := attr.Value.Resolve(); value.Kind() {
 		case slog.KindString:
-			text := []rune(strings.Map(func(r rune) rune {
+			// Do not allocate a rune slice proportional to a provider's error body.
+			var text [256]rune
+			n := 0
+			for _, r := range value.String() {
 				if unicode.IsControl(r) {
-					return -1
+					continue
 				}
-				return r
-			}, value.String()))
-			if len(text) > 256 {
-				text = text[:256]
+				text[n] = r
+				n++
+				if n == len(text) {
+					break
+				}
 			}
-			if len(text) > 0 {
-				out[attr.Key] = string(text)
+			if n > 0 {
+				out[attr.Key] = string(text[:n])
 			}
 		case slog.KindInt64:
 			out[attr.Key] = value.Int64()
@@ -216,7 +222,12 @@ func Remote(values Fields) Fields {
 				safe["stage"], safe["reason"] = stage, reason
 			}
 		} else if safe["area"] == "desktop" {
-			if safe["operation"] == "preferences_save_failed" {
+			if safe["operation"] == "appearance_save_failed" {
+				reason, _ := values["reason"].(string)
+				if themeInstallDiagnostic(stage, reason) && safe["code"] != string(protocol.ErrorCodeCancelled) {
+					safe["stage"], safe["reason"] = stage, reason
+				}
+			} else if safe["operation"] == "preferences_save_failed" {
 				reason, _ := values["reason"].(string)
 				if preferencesWriteDiagnostic(stage, reason) && safe["code"] != string(protocol.ErrorCodeCancelled) {
 					safe["stage"], safe["reason"] = stage, reason
@@ -238,6 +249,35 @@ func Remote(values Fields) Fields {
 			}
 			if tool, _ := values["tool"].(string); validRemoteTool(tool) {
 				safe["tool"] = tool
+			}
+		}
+		if safe["area"] == "command" && safe["code"] != string(protocol.ErrorCodeCancelled) {
+			if safe["operation"] == "plugin_command" {
+				// Only fixed service categories leave the process, never a plugin
+				// name, handler, action string or arbitrary source kind.
+				switch values["source_kind"] {
+				case "request_plugin_http", "request_provider_http":
+					safe["stage"] = "plugin_http"
+				case "read_plugin_view", "read_plugin_settings", "read_plugin_mcp", "read_plugin_connection":
+					safe["stage"] = "plugin_resources"
+				case "generate_plugin_text", "resolve_plugin_model":
+					safe["stage"] = "plugin_model"
+				case "read_plugin_secret", "list_plugin_keys", "search_plugin_values":
+					safe["stage"] = "plugin_storage"
+				}
+				// A retry has only the normalized category.
+				switch stage {
+				case "plugin_http", "plugin_resources", "plugin_model", "plugin_storage":
+					safe["stage"] = stage
+				}
+			}
+			switch stage {
+			case "authorization", "receipt_lookup", "receipt_admit", "transaction", "record_events", "receipt_complete", "command_execute":
+				safe["stage"] = stage
+			case "session_roles", "session_config", "session_create", "session_association", "session_attachments", "session_queue", "session_read", "session_rename", "session_prepare":
+				if safe["operation"] == "start_session" || safe["operation"] == "start_project_task" {
+					safe["stage"] = stage
+				}
 			}
 		}
 		if safe["area"] == "command" && (safe["operation"] == "check_ssh" || safe["operation"] == "install_host" || safe["operation"] == "open_ssh_terminal" || safe["operation"] == "run_ssh" || safe["operation"] == "transfer_ssh") {
@@ -338,13 +378,32 @@ func boundedInteger(value any, minimum, maximum uint64) (uint64, bool) {
 	return number, number >= minimum && number <= maximum
 }
 
+func themeInstallDiagnostic(stage, reason string) bool {
+	switch stage {
+	case "validate_selection", "validate_manifest", "validate_snapshot":
+		return reason == "invalid_package"
+	case "verify_digest":
+		return reason == "checksum_mismatch"
+	case "download":
+		return reason == "source_unavailable" || reason == "timeout"
+	case "create_profile", "open_profile", "create_staging", "write", "backup", "publish", "restore":
+		return fileFailureReason(reason)
+	}
+	return false
+}
+
 func preferencesWriteDiagnostic(stage, reason string) bool {
 	switch stage {
 	case "create_directory", "create_temp", "write", "sync", "close", "replace":
-		switch reason {
-		case "permission_denied", "not_found", "already_exists", "no_space", "file_locked", "other":
-			return true
-		}
+		return fileFailureReason(reason)
+	}
+	return false
+}
+
+func fileFailureReason(reason string) bool {
+	switch reason {
+	case "permission_denied", "not_found", "already_exists", "no_space", "file_locked", "other":
+		return true
 	}
 	return false
 }
@@ -392,6 +451,19 @@ const (
 // final mebibyte, each reduced by Remote, one JSON object per line. An empty
 // path gives an empty attachment.
 func Tail(path string) ([]byte, error) {
+	return tail(path, "", time.Time{})
+}
+
+// IncidentTail includes only a short window surrounding a specific error the
+// user chose. Never fall back to sending the full log if the record expired.
+func IncidentTail(path, ref string, since time.Time) ([]byte, error) {
+	if !ValidReportRef(ref) || path == "" {
+		return nil, ErrUnavailable
+	}
+	return tail(path, ref, since)
+}
+
+func tail(path, ref string, since time.Time) ([]byte, error) {
 	if path == "" {
 		return []byte{}, nil
 	}
@@ -417,12 +489,31 @@ func Tail(path string) ([]byte, error) {
 		_, text, _ = strings.Cut(text, "\n")
 	}
 	lines := strings.Split(strings.TrimSuffix(text, "\n"), "\n")
-	if len(lines) > tailLines {
+	if ref != "" {
+		found := false
+		for i := len(lines) - 1; i >= 0; i-- {
+			if !strings.Contains(lines[i], ref) {
+				continue
+			}
+			row, ok := parse(strings.TrimSuffix(lines[i], "\r"), since)
+			if !ok || row["level"] != "ERROR" || row["report_ref"] != ref || row["area"] != "command" {
+				continue
+			}
+			lines = lines[max(0, i-50):min(len(lines), i+21)]
+			found = true
+			break
+		}
+		if !found {
+			return nil, ErrUnavailable
+		}
+	} else if len(lines) > tailLines {
 		lines = lines[len(lines)-tailLines:]
 	}
 	out := []byte{}
 	for _, entry := range lines {
-		if values, valid := parse(strings.TrimSuffix(entry, "\r")); valid {
+		if values, valid := parse(strings.TrimSuffix(entry, "\r"), since); valid {
+			// The selected reference belongs to the report context only.
+			delete(values, "report_ref")
 			encoded, err := json.Marshal(values)
 			if err != nil {
 				continue
@@ -434,12 +525,12 @@ func Tail(path string) ([]byte, error) {
 }
 
 // parse reads a line this package wrote. Anything else is not a record.
-func parse(entry string) (Fields, bool) {
+func parse(entry string, since time.Time) (Fields, bool) {
 	header := strings.SplitN(entry, " ", 4)
 	if len(header) < 3 {
 		return nil, false
 	}
-	if _, err := time.Parse(time.RFC3339Nano, header[0]); err != nil {
+	if at, err := time.Parse(time.RFC3339Nano, header[0]); err != nil || at.Before(since) {
 		return nil, false
 	}
 	level := header[1]
@@ -487,8 +578,6 @@ func parse(entry string) (Fields, bool) {
 		}
 	}
 	values = Remote(values)
-	// Manual log tails do not link other deliveries to this diagnostic.
-	delete(values, "report_ref")
 	values["level"], values["timestamp"] = level, header[0]
 	return values, true
 }

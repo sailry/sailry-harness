@@ -121,9 +121,9 @@ func TestPaletteOverlaysNeutral(t *testing.T) {
 	if n.Link != LobeTokens(true).Link || n.SwitchThumb != n.Background {
 		t.Error("built-in: link uses Lobe Link token and switch thumb falls back to background")
 	}
-	if n.Background != ui.Hex("#161616") || n.TitleBar != ui.Hex("#080808") ||
-		n.Sidebar != ui.Hex("#161616") || n.Primary != LobeTokens(true).Primary {
-		t.Errorf("built-in dark palette does not match Lobe MyGo tokens: bg=%v title=%v sidebar=%v primary=%v",
+	if n.Background != n.Tokens.BgElevated || n.TitleBar != n.Tokens.BgContainer ||
+		n.Sidebar != n.Background || n.Primary != LobeTokens(true).Primary {
+		t.Errorf("built-in dark palette does not match the workspace colors: bg=%v title=%v sidebar=%v primary=%v",
 			n.Background, n.TitleBar, n.Sidebar, n.Primary)
 	}
 	if n.Primary != n.LinkInk() || n.Info != n.Primary {
@@ -131,9 +131,9 @@ func TestPaletteOverlaysNeutral(t *testing.T) {
 			n.Primary, n.Info, n.LinkInk())
 	}
 	nl := palette(Builtin, false)
-	if nl.Background != LobeTokens(false).BgContainer || nl.TitleBar != LobeTokens(false).BgLayout ||
-		nl.Sidebar != LobeTokens(false).BgLayout || nl.Primary != LobeTokens(false).Primary {
-		t.Errorf("built-in light palette does not match Lobe MyGo tokens: bg=%v title=%v sidebar=%v primary=%v",
+	if nl.Background != LobeTokens(false).BgContainer || nl.TitleBar != nl.Tokens.BgLayout ||
+		nl.Sidebar != white || nl.Primary != LobeTokens(false).Primary {
+		t.Errorf("built-in light palette does not match the workspace colors: bg=%v title=%v sidebar=%v primary=%v",
 			nl.Background, nl.TitleBar, nl.Sidebar, nl.Primary)
 	}
 	if n.Variant != nil {
@@ -187,5 +187,27 @@ func TestSetInstalled(t *testing.T) {
 	SetInstalled([]*Package{added})
 	if Widget("added", false) != kept || Find("coast") != Builtin || Widget("coast", true) != builtin {
 		t.Fatal("a staying package lost its look or a removed release stayed")
+	}
+}
+
+func TestWorkspaceSelectionUsesNavigationAccent(t *testing.T) {
+	for _, dark := range []bool{false, true} {
+		for _, scheme := range colorSchemes {
+			p := paletteForScheme(scheme, dark)
+			if p.TabActive != p.SelectionAccent() || p.TabActiveText != p.Foreground {
+				t.Fatalf("scheme %q dark=%v changed the tab surface", scheme.ID, dark)
+			}
+			if p.SidebarAccent.A == 0 || p.SidebarItem(true, false) != p.SidebarAccent ||
+				p.SidebarItem(true, true) != p.SidebarAccent || p.SidebarItem(false, true) == p.SidebarAccent ||
+				p.SidebarAccent != p.Primary.Alpha(float32(p.SidebarAccent.A)/255) {
+				t.Fatalf("scheme %q dark=%v has inconsistent navigation selection", scheme.ID, dark)
+			}
+			for _, surface := range []ui.Color{p.Sidebar, p.TitleBar} {
+				bg := p.SidebarAccent.Over(surface)
+				if ratio := contrast(p.SidebarAccentForeground, bg); ratio < 4.5 {
+					t.Errorf("scheme %q dark=%v selected label contrast %.2f, foreground %v, fill %v", scheme.ID, dark, ratio, p.SidebarAccentForeground, bg)
+				}
+			}
+		}
 	}
 }

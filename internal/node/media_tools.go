@@ -18,6 +18,7 @@ import (
 	"github.com/sailry/sailry-harness/internal/core"
 	"github.com/sailry/sailry-harness/internal/link"
 	"github.com/sailry/sailry-harness/internal/node/agent/canonical"
+	"github.com/sailry/sailry-harness/internal/node/agent/clock"
 	"github.com/sailry/sailry-harness/internal/node/agent/engine"
 	"github.com/sailry/sailry-harness/internal/node/agent/model"
 	"github.com/sailry/sailry-harness/internal/node/agent/operations"
@@ -275,7 +276,10 @@ func (node *Node) mediaTool(inv *store.AgentInvocation, spec operations.MediaSpe
 		var result engine.ToolResult
 		switch input := action.Data.(type) {
 		case *protocol.MediaActionInspectPayload:
-			result, err = node.inspectMedia(ctx, inv, binding, *input)
+			inspectCtx := model.WithAccountRefresh(ctx, binding, func(ctx context.Context) (model.Binding, error) {
+				return node.mediaBinding(ctx, inv, route)
+			}, node.newModel)
+			result, err = node.inspectMedia(inspectCtx, inv, binding, *input)
 		case *protocol.MediaActionImagePayload:
 			result, err = node.generateMedia(ctx, inv, binding, route, kind, input.Prompt, input.Path, "")
 		case *protocol.MediaActionVideoPayload:
@@ -413,76 +417,54 @@ func (node *Node) inspectMedia(ctx context.Context, inv *store.AgentInvocation, 
 	if err != nil {
 		return engine.ToolResult{}, err
 	}
-	cooldownKey := model.CredentialCooldownKey(binding)
-	if err := node.cooldowns.Wait(ctx, nil, cooldownKey); err != nil {
-		return visionStreamFault(err, false), nil
-	}
-	operation, cancel := context.WithCancel(ctx)
-	defer cancel()
-	timer := time.AfterFunc(mediaInspectIdle, cancel)
-	defer timer.Stop()
-	stream, err := languageModel.Stream(operation, call)
-	if err != nil {
-		node.cooldowns.ObserveFailure(cooldownKey, model.Classify(err), time.Now())
-		return visionStreamFault(err, ctx.Err() == nil && operation.Err() != nil), nil
-	}
+	// Only the read-only vision request may be replayed. Its text is private
+	// until the stream completes, and the answer limit applies while reading.
+	operation := model.WithCooldown(ctx, node.cooldowns, model.CredentialCooldownKey(binding))
+	operation = model.WithStreamIdle(operation, mediaInspectIdle)
 	var text strings.Builder
 	var usage canonical.Usage
-	finished := false
-	for part := range stream {
-		if operation.Err() != nil {
-			break
+	tooLarge := false
+	err = model.RunWithRecovery(operation, languageModel, call, model.Main, clock.System{}, func(attempt model.Attempt) error {
+		usage = attempt.Usage
+		return nil
+	}, func(part fantasy.StreamPart) bool {
+		if ctx.Err() != nil {
+			return false
 		}
-		timer.Reset(mediaInspectIdle)
-		switch part.Type {
-		case fantasy.StreamPartTypeTextDelta:
+		if part.Type == fantasy.StreamPartTypeTextDelta {
+			if len(part.Delta) > mediaAnswerBytes-text.Len() {
+				tooLarge = true
+				return false
+			}
 			text.WriteString(part.Delta)
-		case fantasy.StreamPartTypeError:
-			node.cooldowns.ObserveFailure(cooldownKey, model.Classify(part.Error), time.Now())
-			return visionStreamFault(part.Error, false), nil
-		case fantasy.StreamPartTypeFinish:
-			finished = true
 		}
-		if reported := model.PartUsage(part); reported.Input != nil || reported.Output != nil || reported.Total != nil {
-			usage = reported
-		}
-		if text.Len() > mediaAnswerBytes {
-			return engine.ToolResult{}, mediaFault(protocol.ErrorCodeUnavailable, "vision model response exceeds the size limit")
-		}
-	}
+		return true
+	}, model.StreamRecovery{
+		Reset: text.Reset,
+		Empty: func() bool { return strings.TrimSpace(text.String()) == "" },
+	})
 	if ctx.Err() != nil {
 		return engine.ToolResult{}, mediaFault(protocol.ErrorCodeCancelled, "media request was cancelled")
 	}
-	if operation.Err() != nil {
-		result := workspaceToolFault(mediaFault(protocol.ErrorCodeUnavailable, "vision model request timed out"))
-		return result.WithModelFailure(&model.Failure{Kind: model.Network}), nil
+	if tooLarge {
+		return engine.ToolResult{}, mediaFault(protocol.ErrorCodeUnavailable, "vision model response exceeds the size limit")
 	}
-	if !finished || strings.TrimSpace(text.String()) == "" {
-		err := mediaFault(protocol.ErrorCodeUnavailable, "vision model returned no text")
-		if !finished {
-			return workspaceToolFault(err).WithModelFailure(&model.Failure{Kind: model.InvalidResponse}), nil
+	if err != nil {
+		failure := model.Classify(err)
+		if failure.EmptyResponse {
+			failure.Message = "vision model returned no text"
+		} else if failure.StreamStalled() {
+			failure.Message = "vision model request timed out"
 		}
-		return engine.ToolResult{}, err
+		return engine.ToolResult{Failure: model.Fault(failure)}.WithModelFailure(failure), nil
+	}
+	if strings.TrimSpace(text.String()) == "" {
+		return engine.ToolResult{}, mediaFault(protocol.ErrorCodeUnavailable, "vision model returned no text")
 	}
 	if err := node.recordMediaUsage(ctx, inv, binding, protocol.MediaKindVision, usage); err != nil {
 		return engine.ToolResult{}, err
 	}
 	return engine.ToolResult{Value: map[string]any{"text": text.String(), "provider": binding.Provider.Name, "model": binding.Config.Model}}, nil
-}
-
-func visionStreamFault(err error, timedOut bool) engine.ToolResult {
-	if err == nil {
-		return engine.ToolResult{}
-	}
-	if fault, ok := errors.AsType[*protocol.Fault](err); ok {
-		return engine.ToolResult{Failure: model.Fault(fault)}
-	}
-	failure := model.Classify(err)
-	result := engine.ToolResult{Failure: model.Fault(failure)}
-	if timedOut && failure.Kind == model.Cancelled {
-		failure.Kind = model.Network
-	}
-	return result.WithModelFailure(failure)
 }
 
 // recordMediaUsage counts the call under the provider and model that ran it.

@@ -228,7 +228,6 @@ func (r *Runtime) carryConversationPresentations(previous *viewmodel.Data) {
 			continue
 		}
 		cv.Turns, cv.Session, cv.Waiting, cv.Queue, cv.Animating = old.Turns, old.Session, old.Waiting, old.Queue, old.Animating
-		cv.FollowUps, cv.FollowUpTurn = old.FollowUps, old.FollowUpTurn
 		old.Turns, old.Queue = nil, nil
 		old.Waiting, old.Animating = composer.Interactions{}, false
 		delete(r.conversationPresentations, old)
@@ -305,7 +304,6 @@ func (r *Runtime) projectConversation(cv *viewmodel.Conversation, id protocol.Se
 	}
 	v := &p.view
 	cv.Turns, cv.Session, cv.Waiting, cv.Queue = v.Turns, v.Session, v.Waiting, v.Queue
-	cv.FollowUps, cv.FollowUpTurn = v.FollowUps, v.FollowUpTurn
 	cv.Session.LoadingOlder, cv.Session.OlderFailed = state.LoadingOlder, state.OlderErr != nil
 	if p.state.Snapshot.Statistics != statistics {
 		cv.Session.Usage = conversationUsage(statistics)

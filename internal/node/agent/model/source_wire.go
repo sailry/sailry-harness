@@ -239,9 +239,16 @@ func encodeSourceFields(kind string, body map[string]any, order []string, call f
 			continue
 		}
 		written[key] = true
-		prepared, err := sourceValue(kind, key, value, call)
-		if err != nil {
-			return nil, err
+		// The typed input DTO would discard timing items and output metadata
+		// required for stateless continuation. Ordinary and downgraded requests
+		// retain their original encoding.
+		prepared := value
+		if key != "input" || kind != "responses" || persistentOptions(call) == nil || !hasPersistentClock(body) {
+			var err error
+			prepared, err = sourceValue(kind, key, value, call)
+			if err != nil {
+				return nil, err
+			}
 		}
 		output.WriteString(separator)
 		separator = ","
@@ -322,12 +329,23 @@ func sourceTools(kind string, value any, call fantasy.Call) (any, error) {
 		if err := decodeSource(value, &result); err != nil {
 			return nil, err
 		}
+		clock := len(result) > 0 && result[len(result)-1].Type == "clock" && persistentOptions(call) != nil
+		if clock {
+			result = result[:len(result)-1]
+		}
 		for i := range result {
 			var err error
 			result[i].Parameters, err = declarationSchema(call, result[i].Name, result[i].Parameters, "responses")
 			if err != nil {
 				return nil, err
 			}
+		}
+		if clock {
+			tools := make([]any, len(result), len(result)+1)
+			for i, tool := range result {
+				tools[i] = tool
+			}
+			return append(tools, map[string]any{"type": "clock"}), nil
 		}
 		return result, nil
 	case "google":

@@ -358,23 +358,32 @@ func (profile *Profile) Install(ctx context.Context, snapshot Snapshot, expected
 			profile.notify()
 		}
 	}()
+	if snapshot.Package == nil {
+		return failedInstall("validate_manifest", errors.New("theme package is missing"))
+	}
 	if err := snapshot.Package.validate(); err != nil {
-		return err
+		return failedInstall("validate_manifest", err)
 	}
 	verified, err := snapshotFiles(snapshot.Files)
-	if err != nil || verified.Digest != snapshot.Digest {
-		return errors.New("theme snapshot changed")
+	if err != nil {
+		return failedInstall("validate_snapshot", err)
+	}
+	if verified.Digest != snapshot.Digest {
+		return failedInstall("verify_digest", errors.New("theme snapshot changed"))
 	}
 	if err := os.MkdirAll(profile.Root, 0700); err != nil {
-		return err
+		return failedInstall("create_profile", err)
 	}
 	info, err := os.Lstat(profile.Root)
-	if err != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
-		return errors.New("theme profile is not an ordinary directory")
+	if err != nil {
+		return failedInstall("open_profile", err)
+	}
+	if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
+		return failedInstall("open_profile", errors.New("theme profile is not an ordinary directory"))
 	}
 	root, err := os.OpenRoot(profile.Root)
 	if err != nil {
-		return err
+		return failedInstall("open_profile", err)
 	}
 	defer root.Close()
 	id := snapshot.Package.ID
@@ -384,19 +393,19 @@ func (profile *Profile) Install(ctx context.Context, snapshot Snapshot, expected
 	}
 	stage, err := os.MkdirTemp(profile.Root, ".staging-")
 	if err != nil {
-		return err
+		return failedInstall("create_staging", err)
 	}
 	defer os.RemoveAll(stage)
 	for name, body := range snapshot.Files {
 		if !fs.ValidPath(name) || strings.Contains(name, "\\") {
-			return errors.New("theme snapshot path is invalid")
+			return failedInstall("validate_snapshot", errors.New("theme snapshot path is invalid"))
 		}
 		target := filepath.Join(stage, filepath.FromSlash(name))
 		if err := os.MkdirAll(filepath.Dir(target), 0700); err != nil {
-			return err
+			return failedInstall("create_staging", err)
 		}
 		if err := os.WriteFile(target, body, 0600); err != nil {
-			return err
+			return failedInstall("write", err)
 		}
 	}
 	if err := ctx.Err(); err != nil {
@@ -406,23 +415,23 @@ func (profile *Profile) Install(ctx context.Context, snapshot Snapshot, expected
 	if expected != nil {
 		backupDirectory, err := os.MkdirTemp(profile.Root, ".replacing-")
 		if err != nil {
-			return err
+			return failedInstall("backup", err)
 		}
 		if err := os.Remove(backupDirectory); err != nil {
-			return err
+			return failedInstall("backup", err)
 		}
 		backup = filepath.Base(backupDirectory)
 		if err := root.Rename(id, backup); err != nil {
-			return err
+			return failedInstall("backup", err)
 		}
 	}
 	if err := root.Rename(filepath.Base(stage), id); err != nil {
 		if backup != "" {
 			if restoreErr := root.Rename(backup, id); restoreErr != nil {
-				return errors.Join(ErrPublication, err, restoreErr)
+				return failedInstall("restore", errors.Join(ErrPublication, err, restoreErr))
 			}
 		}
-		return err
+		return failedInstall("publish", err)
 	}
 	if backup != "" {
 		_ = os.RemoveAll(filepath.Join(profile.Root, backup))

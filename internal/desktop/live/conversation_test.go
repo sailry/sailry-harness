@@ -746,6 +746,110 @@ func (t *conversationTestTransport) admitStart(request protocol.Request) protoco
 	return protocol.Output{Kind: "queued_turn", Data: turn}
 }
 
+type interruptedTurnTransport struct {
+	conversationTestTransport
+	interruption protocol.ErrorCode
+	attempts     []protocol.RequestID
+}
+
+func (t *interruptedTurnTransport) Dispatch(ctx context.Context, request protocol.Request) (link.Admission, error) {
+	if request.Command.Durable() {
+		t.attempts = append(t.attempts, request.ID)
+		if t.interruption != "" {
+			return link.Admission{}, &protocol.Fault{Code: t.interruption, Message: "fixture could not open the command stream"}
+		}
+	}
+	return t.conversationTestTransport.Dispatch(ctx, request)
+}
+
+func TestTurnRetryAcrossLinkFailures(t *testing.T) {
+	session := protocol.SessionID{1}
+	input := protocol.ConversationInput{Text: "Keep the original request"}
+	commands := []protocol.Command{
+		{Kind: "submit_turn", Data: protocol.CommandSubmitTurnPayload{Session: session, ExpectedRevision: 1, Message: input}},
+		{Kind: "queue_turn", Data: protocol.CommandQueueTurnPayload{Session: session, ExpectedRevision: 1, Message: input}},
+		{Kind: "guide_turn", Data: protocol.CommandGuideTurnPayload{Recipient: protocol.TurnID{2}, ExpectedRevision: 1, Message: input}},
+	}
+	for _, command := range commands {
+		t.Run(command.Kind, func(t *testing.T) {
+			transport := &interruptedTurnTransport{}
+			transport.snapshot.Node = protocol.NodeID{1}
+			transport.failure = protocol.ErrorCodeOutcomeUnknown
+			var inspected []protocol.RequestID
+			var result protocol.Result[protocol.Output, protocol.Fault]
+			transport.handle = func(request protocol.Request) (link.Response, bool) {
+				if request.Command.Kind != "inspect_request" {
+					return link.Response{}, false
+				}
+				query, _ := detail[protocol.CommandInspectRequestPayload](request.Command.Data)
+				inspected = append(inspected, query.ID)
+				outcome := protocol.RequestOutcome{Kind: "admitted"}
+				switch len(inspected) {
+				case 2:
+					return link.Response{Fault: &protocol.Fault{Code: protocol.ErrorCodeUnavailable}}, true
+				case 4:
+					outcome = protocol.RequestOutcome{Kind: "completed", Data: result}
+				}
+				return link.Response{Output: protocol.Output{Kind: "request_outcome", Data: protocol.OutputRequestOutcomePayload{ID: query.ID, Outcome: outcome}}}, true
+			}
+			controller := client.New(transport)
+			defer controller.Close()
+			r := &Runtime{ctx: t.Context(), controller: controller, busy: map[string]bool{}, uncertain: map[string]protocol.Request{}}
+			cv := &viewmodel.Conversation{ID: session.String()}
+			x := &conversationActions{r: r, cv: cv, comp: composer.New(cv.ID)}
+			x.comp.Draft = input.Text
+			tester := ui.NewTester(func(c *ui.Context) { drainRuntimeQueue(r, c) }, 320, 240)
+			var output protocol.Output
+			send := func() (protocol.RequestID, error) {
+				var failure error
+				id := x.turn(command, func(out protocol.Output, err error) { output, failure = out, err })
+				r.workers.Wait()
+				tester.Frame()
+				return id, failure
+			}
+			first, err := send()
+			if !client.Retained(err) || first == (protocol.RequestID{}) {
+				t.Fatalf("initial lost reply = %v, %v", first, err)
+			}
+			for _, code := range []protocol.ErrorCode{protocol.ErrorCodeUnavailable, protocol.ErrorCodeBusy} {
+				transport.interruption = code
+				if id, err := send(); id != first || !client.Retained(err) || r.turnRetries[cv.ID].request != first {
+					t.Fatalf("interrupted retry (%s) lost request %v: %v, %v", code, first, id, err)
+				}
+			}
+			if command.Kind == "guide_turn" {
+				result.Ok = &protocol.Output{Kind: "queued_turn", Data: protocol.QueuedTurn{ID: protocol.TurnID{3}, Request: first, Session: session}}
+			} else {
+				result.Err = &protocol.Fault{Code: protocol.ErrorCodeUnavailable, Message: "stored refusal"}
+				if command.Kind == "queue_turn" {
+					// Settle receives another lost reply and finds the stored
+					// refusal itself. Do not inspect that final result twice.
+					transport.interruption = ""
+				}
+			}
+			id, err := send()
+			if id != first || len(r.turnRetries)+len(r.uncertain) != 0 {
+				t.Fatalf("stored result did not release the request: %v, %v", id, err)
+			}
+			if result.Err != nil {
+				if faultCode(err) != result.Err.Code || faultMessage(err) != result.Err.Message {
+					t.Fatalf("lost stored refusal: %v", err)
+				}
+			} else if queued, ok := detail[protocol.QueuedTurn](output.Data); err != nil || !ok || queued.Request != first {
+				t.Fatalf("lost stored admission: %v, %v", output, err)
+			}
+			want := []protocol.RequestID{first, first, first, first}
+			if !slices.Equal(transport.attempts, want) || !slices.Equal(inspected, want) {
+				t.Fatalf("attempts = %v, inspections = %v", transport.attempts, inspected)
+			}
+			transport.interruption, transport.failure = "", ""
+			if id, err := send(); id == first || id == (protocol.RequestID{}) || err != nil {
+				t.Fatalf("new send after settlement = %v, %v", id, err)
+			}
+		})
+	}
+}
+
 func TestComposerSendRouting(t *testing.T) {
 	t.Run("first run without a provider", firstRun)
 	t.Run("questions and approvals in the window", interactionKinds)

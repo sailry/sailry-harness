@@ -8,6 +8,7 @@ import (
 	"os"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/sailry/sailry-harness/internal/node/moduleapi"
 	"github.com/sailry/sailry-harness/internal/node/store"
@@ -118,4 +119,53 @@ func TestStartupSweepReclaimsUnusedManagedWorktrees(t *testing.T) {
 	if _, err := os.Stat(active.Path); err != nil {
 		t.Fatalf("active managed worktree was removed: %v", err)
 	}
+}
+
+func TestSweepRechecksSessionReferencesAfterTakingPathLock(t *testing.T) {
+	module := serviceTestWorkspaceModule{
+		serviceTestModule: "sweep-fixture",
+		bind: func(*moduleapi.WorkspaceRuntime) (moduleapi.WorkspaceBindings, error) {
+			return moduleapi.WorkspaceBindings{RemoveUnusedWorktree: func(_ context.Context, capture store.ProjectWorktree, beforeRemove func()) (bool, error) {
+				beforeRemove()
+				err := os.Remove(capture.Worktree.Path)
+				return err == nil, err
+			}}, nil
+		},
+	}
+	node := serviceTestNode(t, moduleapi.Assembly{Modules: []moduleapi.Module{module}})
+	project := acceptanceDo[protocol.Project](t, node, protocol.Command{Kind: "register_project", Data: protocol.CommandRegisterProjectPayload{Name: "Sweep fixture", Path: t.TempDir()}})
+	config := sessionConfigFixture(t, node)
+	unused := recordWorkspaceFixture(t, node, project.ID, t.TempDir())
+	release := sync.OnceFunc(node.locks.roots(unused.Path))
+	defer release()
+	key := workspacePath{name: workspaceFileKey(unused.Path, ""), root: true}
+	node.locks.mu.Lock()
+	original := node.locks.held[key]
+	node.locks.mu.Unlock()
+	done := make(chan uint32, 1)
+	go func() { done <- node.sweepUnusedManagedWorktrees(node.ctx) }()
+	acceptanceEventually(t, "sweeper waiting for checkout", func() bool {
+		node.locks.mu.Lock()
+		defer node.locks.mu.Unlock()
+		return node.locks.held[key] != original
+	})
+	session := acceptanceDo[protocol.Session](t, node, protocol.Command{Kind: "create_session", Data: protocol.CommandCreateSessionPayload{Project: &project.ID, Worktree: &unused.ID, Config: &config}})
+	release()
+	select {
+	case removed := <-done:
+		if removed != 0 {
+			t.Fatalf("removed %d assigned checkouts", removed)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("sweep blocked")
+	}
+	if _, err := os.Stat(unused.Path); err != nil {
+		t.Fatal(err)
+	}
+	for _, tree := range snapshotFixture(t, node).Worktrees {
+		if tree.ID == session.Worktree {
+			return
+		}
+	}
+	t.Fatal("newly assigned worktree missing from catalog")
 }

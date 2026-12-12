@@ -275,7 +275,10 @@ func toned(c *ui.Context, b ui.Element, open bool, tone ui.Color) ui.Element {
 	case b.Hovered():
 		wash *= 1.75
 	}
-	b = kit.Frost(c, b, tone.Alpha(wash).Over(composerFill(p)), kit.SurfaceTint)
+	// Over keeps the base alpha. Resolve the translucent composer surface
+	// first so its low opacity does not attenuate the status tint a second time.
+	base := composerFill(p).Over(kit.Opaque(p.Background))
+	b = kit.Frost(c, b, tone.Alpha(wash).Over(base), kit.SurfaceTint)
 	return b.Border(1, tone.Alpha(0.4)).TextColor(tone.Mix(p.Foreground, ink))
 }
 

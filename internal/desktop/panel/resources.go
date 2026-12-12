@@ -142,6 +142,12 @@ func (s *State) releaseTab(tab Tab, reason TabRelease) {
 			return
 		}
 	}
+	switch tab.Kind {
+	case Artifact:
+		delete(s.artifacts, tab.ID)
+	case Subagent:
+		delete(s.children, tab.ID)
+	}
 	if resource, ok := s.resource(tab.Kind); ok && resource.Release != nil {
 		resource.Release(s, tab, reason)
 	}
@@ -179,13 +185,26 @@ func (s *State) ValidTab(tab Tab) bool {
 	return exists
 }
 
+func (s *State) showRelated(tab Tab) {
+	if s.OpenRelated != nil {
+		s.OpenRelated(tab)
+		return
+	}
+	s.Show(tab)
+}
+
 // RenderProjectResource uses the existing shared file or diff tab body.
 func RenderProjectResource(c *ui.Context, s *State, tab Tab) {
-	s.pr.view(c, tab.Kind, tab.ID, s.owns(tab), func(path string) { s.Show(Tab{tab.Kind, path}) },
-		func(path string) { s.Show(Tab{Files, path}) })
+	s.pr.view(c, tab.Kind, tab.ID, s.owns(tab), func(path string) { s.showRelated(Tab{Kind: tab.Kind, ID: path}) },
+		func(path string) { s.showRelated(Tab{Kind: Files, ID: path}) })
 }
 
 // RenderFilePanelResource pairs the shared editor with the product's tree.
 func RenderFilePanelResource(c *ui.Context, s *State, tab Tab, tree func(*Project, *ui.Context, bool, func(string))) {
-	s.pr.fileView(c, tab.ID, s.owns(tab), func(path string) { s.Show(Tab{Kind: Files, ID: path}) }, tree)
+	s.pr.fileView(c, tab.ID, s.owns(tab), func(path string) { s.showRelated(Tab{Kind: Files, ID: path}) }, func() {
+		s.close(tab, true)
+		if s.Focus != nil {
+			s.Focus(c)
+		}
+	}, tree)
 }

@@ -855,28 +855,6 @@ instructions are never truncated or summarized: when their offline token estimat
 already fills the captured model's context window, the turn reports that capacity
 problem before inference instead of attempting an ineffective history compaction.
 
-Follow-up suggestions are a per-user Node setting (personal setting
-`suggestions`, `read_suggestion_settings` and `save_suggestion_settings`,
-revision `suggestion_settings_revision` in the snapshot), on by default with
-no suggestion model. While it is on, a completed main task turn the user
-started makes one more model request beside the queue: neither the turn nor
-its successor waits for it, and a failure is only logged. Notices, package
-continuations, turns a module, wake or external channel admitted, delegated
-children, archived sessions and turns without a visible reply request none,
-nor does a Node whose model transports a test replaced. The request reads
-only the turn's user message and final reply, about 4 KiB, asks for a JSON
-array of up to three short prompts the user might send next in the user's
-language, and has 20 seconds including retries. It uses the chosen suggestion
-model, or else the turn's captured provider, model and resolved credential,
-at the model's lowest offered effort; an agent program answers in an agent
-session of its own. The Node keeps at most three distinct single-line
-prompts of up to 60 characters and stores them as the turn's
-`ConversationRun.suggestions` only while that turn is still the session's
-latest run, guidance it joined aside, and the session is active. It then
-publishes the run on the conversation feed. Model context, canonical history,
-`read_session`, transcripts, exports and channel deliveries never read them,
-and the request records no usage.
-
 Compaction merges the previous summary and older messages into one bounded text
 handoff, retaining recent complete exchanges and tool-call/result groups in their
 original records. The retained tail targets at most 20,000 estimated tokens or
@@ -1810,13 +1788,8 @@ Its `Prompts` are starters drawn as capsules over the composer while the
 conversation has no turns. Up to three show as given. From a longer list
 every `ConversationPrompt.Pinned` prompt shows first, in order, and a random
 choice of the others fills up to three, kept until another conversation or
-draft shows. After a reply, every live conversation, docked mounts and
-project conversations alike, draws the latest run's follow-up suggestions in
-the same capsules while that completed turn ends the transcript, nothing
-runs, is queued or is being sent, and the editor is empty. Choosing a capsule
-fills and focuses the editor and never sends. Settings › Conversation shows
-the settings host's suggestion switch and, while it is on, its optional
-suggestion model.
+draft shows. Choosing a starter fills and focuses the editor without sending.
+
 `sdk/native/node.ProjectTaskProposalReader` lists pending dispatch approvals
 for the module's own tool and accessible projects. Its
 `sdk/native/protocol.ProjectTaskProposal` records the originating session and
@@ -2303,18 +2276,29 @@ that reaches its deadline can return `busy` with `deadline_exceeded`. Node logs 
 A `read_plugin_callback` refused by the Node's shared callback limit returns
 `busy` before running the handler. Node logs this capacity refusal as a warning.
 
-Model diagnostics describe one logical inference request, not every transport attempt.
-A successful first attempt and caller cancellation produce no error report. Success
-after retry is one handled warning; a final failure, including a first-attempt
-non-retryable failure, is one error. The classification contains only the failure
-category, outcome, attempt count and optional HTTP status. Usage metrics are not
-required. A failed asynchronous turn is observed after durable settlement, unless
-its cause was already observed at the request or panic boundary. Neither reporting
-nor its delivery retries replay model calls or tools.
+A plugin callback propagating an already classified inner failure shares its
+reference and records a local warning. Independent callback failures still
+produce their own reports. A replayed terminal refusal is also a local warning.
+An unknown outcome remains eligible for reporting. Fast successful polling
+reads and routine terminal input, resize and appearance changes under 100 ms
+skip detailed logging. Durable admission and receipts are unchanged.
+
+Model diagnostics describe one logical inference request across retries and
+compaction fallbacks for the same checkpoint. A successful first attempt or
+caller cancellation produces no error report. A recovery leaves a breadcrumb.
+Only the tenth recovery for a reason in a five-minute window triggers a warning
+report. A final failure remains eligible immediately. Diagnostics can include
+the failure category, retry outcome, attempt count, HTTP status, response format
+and upstream error class. An asynchronous turn reports its failure after durable
+settlement unless the request or panic boundary already observed it. Reporting
+and delivery retries never replay model calls or tools.
 
 Desktop and headless Host keep fatal traces in their own log directories. On the
 next launch only a reduced trace is eligible for reporting. Crashes use the
-faulting goroutine; the interface hang watchdog still selects the UI goroutine.
+faulting goroutine. After five seconds without a heartbeat the watchdog saves
+a local trace. If the same heartbeat is still pending on the next eligible tick,
+it adds a second UI stack sample to the single hang report. A stack component
+identifies a frame seen during the hang, without assigning blame.
 
 Two Sentry groups need more evidence than their titles provide:
 
@@ -2350,9 +2334,24 @@ receipt. The optional `report_owned` delivery marker means Node classified the
 outcome, not that a collector received an event. With older Hosts, controller
 reads still use the previous Desktop reporting policy. Match that value to the Desktop failure to trace one delivery. It is
 not a request, session or user ID, is not reused on redelivery and is not part
-of the Sentry grouping fingerprint. Stack frames enter the fingerprint by module,
-function and file, not line, so a release does not regroup an unchanged failure. Only allowlisted fields leave the log;
-fault text, paths, credentials and conversation contents do not.
+of the Sentry grouping fingerprint. Command failures can retain the original stack and
+typed storage cause across protocol conversion. Theme installation records
+the failing step and a bounded reason. A classified reason or cause takes
+precedence over stack variations for grouping. Otherwise stack frames enter
+the fingerprint by module, function and file. Only allowlisted fields leave
+the log. Fault text, paths, credentials and conversation contents stay local.
+
+With error reporting enabled, a user can attach diagnostics for a recent
+command failure from Settings. The Host requires a matching command error
+in the last MiB of the active log within fifteen minutes and the current
+consent window. The attachment contains up to 50 preceding records and 20
+following records within that window. Only the report context includes the
+selected reference. Missing or expired selections fail without sending the
+generic tail. Generic diagnostics and breadcrumbs omit all report references.
+
+After a release, compare the top ten unresolved Sentry groups for each product
+and release by stage, reason and retry outcome. Check that final failures
+remain visible and distinguish event totals from affected users.
 
 Only a failed automatic **operation report** can enter the retry queue; Node
 never replays the command. Selected transient network errors and HTTP 408, 429,

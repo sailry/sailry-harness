@@ -63,7 +63,6 @@ func (r *Runtime) prepareConversationWith(id protocol.SessionID, state client.Co
 	p := &preparedConversation{state: state, language: language, view: viewmodel.Conversation{ID: id.String()}, blank: state.HasBlankHistoryTurn()}
 	v := &p.view
 	v.Turns, v.Session, v.Waiting, v.Queue, p.clocks = projectTranscript(state, language)
-	v.FollowUps, v.FollowUpTurn = latestFollowUps(state.Snapshot.Page.Runs)
 	r.enrichDetails(v, state, language)
 	r.enrichQueue(v, state.Snapshot.Page.Queue)
 	// Pure streaming draft deltas leave Page.Entries and Page.Runs untouched;
@@ -177,6 +176,12 @@ func (r *Runtime) startConversationFeed(id protocol.SessionID, language string) 
 			if !ok || ctx.Err() != nil {
 				<-lane
 				return
+			}
+			// The mounted cache already represents the initial loading state.
+			// Publishing it again would gate the first real page on another UI frame.
+			if previousPrepared == nil && state.Loading && !state.Connected && !state.Removed && state.Err == nil {
+				<-lane
+				continue
 			}
 			same := sameTranscriptSource(state, previous) && locale == previousLocale && request == previousRequest
 			p := &preparedConversation{state: state}

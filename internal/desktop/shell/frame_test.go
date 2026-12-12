@@ -21,13 +21,33 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
 )
 
+func inPanelBand(b ui.Rect, left float32) bool {
+	return b.W > 0 && b.X >= left && b.Y >= 0 && b.Y+b.H <= HeaderHeight
+}
+
+// Static details headings stay inside the right card.
+func inPanelStrip(b ui.Rect, left float32) bool {
+	return b.W > 0 && b.X >= left+1 && b.Y >= HeaderHeight+1 && b.Y+b.H <= HeaderHeight+1+panelStripHeight
+}
+
+func panelStripButton(t *testing.T, tt *ui.Tester, name string) (ui.AccessInfo, bool) {
+	t.Helper()
+	center, _ := handleCenter(t, tt, i18n.In("en", "details"))
+	for _, info := range tt.AccessAll() {
+		if info.Role == ui.RoleButton && info.Name == name && !info.Offscreen && info.Bounds.H == 28 && inPanelBand(info.Bounds, center+cardGap/2) {
+			return info, true
+		}
+	}
+	return ui.AccessInfo{}, false
+}
+
 func TestPanelOpensWithShortcutsAndTabs(t *testing.T) {
 	a, tt := newTester(t)
-	tt.Key(ui.Cmd|ui.Alt, ui.KeyB)
+	tt.Key(ui.Cmd, ui.KeyD)
 	tt.Advance(time.Second)
 	tt.Frame()
 	if !a.PanelOpen || !tt.HasText(i18n.In("en", "resource_browser")) {
-		t.Fatalf("⌘⌥B did not open the launcher: %q", tt.Texts())
+		t.Fatalf("⌘D did not open the launcher: %q", tt.Texts())
 	}
 	snapshot(t, tt, "panel-launcher")
 	tt.Key(ui.Cmd, ui.KeyP)
@@ -45,7 +65,7 @@ func TestPanelOpensWithShortcutsAndTabs(t *testing.T) {
 	keepShown := func() {
 		t.Helper()
 		for _, info := range tt.AccessAll() {
-			if b := info.Bounds; info.Role == ui.RoleButton && info.Checked && b.Y+b.H <= HeaderHeight && b.X >= 1280-a.PanelWidth {
+			if b := info.Bounds; info.Role == ui.RoleButton && info.Checked && inPanelBand(b, 1280-cardGap-a.PanelWidth) {
 				tt.RightClickAt(b.X+b.W/2, b.Y+b.H/2)
 				tt.Frame()
 				if err := tt.ChooseMenuItem(i18n.In("en", "workspace_tab_keep")); err != nil {
@@ -76,9 +96,8 @@ func TestPanelOpensWithShortcutsAndTabs(t *testing.T) {
 	}
 	// Choosing a tab shows its item and its kind's side list, whose
 	// selection stays the tree's own, as the files plugin's explorer.
-	// The tabs share the band over the panel with the session status: idle,
-	// the four tabs all show in it.
-	a.PanelWidth = 560
+	// At this width all four tabs fit in the panel strip.
+	a.PanelWidth = 650
 	setRuns(a, false)
 	tt.Frame()
 	click(t, tt, "README.md")
@@ -137,30 +156,14 @@ func TestPanelOpensWithShortcutsAndTabs(t *testing.T) {
 	snapshot(t, tt, "panel-terminal")
 	// A tab's close button closes it, the shown one and one behind it: the
 	// button floats at the tab's end as the tab is hovered.
-	closeTab := func(title string) {
-		t.Helper()
-		for _, info := range tt.AccessAll() {
-			if info.Role != ui.RoleButton || info.Name != title || info.Bounds.H != 28 || info.Bounds.Y+info.Bounds.H > HeaderHeight || info.Bounds.X < 1280-a.PanelWidth {
-				continue
-			}
-			x, y := info.Bounds.X+info.Bounds.W-14, info.Bounds.Y+info.Bounds.H/2
-			tt.Move(x, y)
-			tt.Frame()
-			tt.ClickAt(x, y)
-			tt.Frame()
-			tt.Frame()
-			return
-		}
-		t.Fatalf("no tab %q in the strip: %q", title, tt.Texts())
-	}
 	terminal := a.Panel.Active
 	prev := a.Panel.Tabs[len(a.Panel.Tabs)-2]
-	closeTab(i18n.In("en", "terminal"))
+	clickPanelTabClose(t, tt, i18n.In("en", "terminal"))
 	if len(a.Panel.Tabs) != 7 || slices.Contains(a.Panel.Tabs, terminal) || a.Panel.Active != prev {
 		t.Fatalf("the close button left the shown tab: %v, active %v (want %v)", a.Panel.Tabs, a.Panel.Active, prev)
 	}
 	behind := a.Panel.Tabs[len(a.Panel.Tabs)-2]
-	closeTab("Phase 3 plan")
+	clickPanelTabClose(t, tt, "Phase 3 plan")
 	if len(a.Panel.Tabs) != 6 || slices.Contains(a.Panel.Tabs, behind) || a.Panel.Active != prev {
 		t.Fatalf("the close button left a tab behind the shown one: %v, active %v (want %v)", a.Panel.Tabs, a.Panel.Active, prev)
 	}
@@ -190,11 +193,11 @@ func TestPanelLauncherCentred(t *testing.T) {
 	for _, lang := range []string{"en", "zh-CN"} {
 		_, tt := newTester(t)
 		tt.SetLocale(lang)
-		tt.Key(ui.Cmd|ui.Alt, ui.KeyB)
+		tt.Key(ui.Cmd, ui.KeyD)
 		tt.Advance(time.Second)
 		tt.Frame()
 		// The launcher has no title: its rows are centred between the header
-		// and the window's bottom edge.
+		// and the bottom of the card.
 		for _, r := range panel.Resources[4:] {
 			if _, listed := row(tt, lang, r); listed {
 				t.Fatalf("%s: the launcher lists %s", lang, r.Label)
@@ -206,14 +209,14 @@ func TestPanelLauncherCentred(t *testing.T) {
 			t.Fatalf("%s: launcher rows %v %v: %+v %+v", lang, ok, found, head.Bounds, tail.Bounds)
 		}
 		first, last := head.Bounds.Y, tail.Bounds.Y+tail.Bounds.H
-		above, below := first-HeaderHeight, 820-last
+		above, below := first-HeaderHeight-1, 820-cardGap-1-last
 		if above < 80 || above-below > 2 || below-above > 2 {
 			t.Fatalf("%s: the rows are not vertically centred: %v above, %v below", lang, above, below)
 		}
 	}
 	for _, r := range panel.Resources[:4] {
 		a, tt := newTester(t)
-		tt.Key(ui.Cmd|ui.Alt, ui.KeyB)
+		tt.Key(ui.Cmd, ui.KeyD)
 		tt.Advance(time.Second)
 		tt.Frame()
 		button, ok := row(tt, "en", r)
@@ -244,6 +247,28 @@ func sessionsShown(tt *ui.Tester) bool {
 		}
 	}
 	return hasNew && hasAdd
+}
+
+func inMainHeader(b ui.Rect) bool {
+	return b.W > 0 && b.X >= RailWidth+1 && b.Y >= HeaderHeight+1 && b.Y+b.H <= HeaderHeight+1+mainHeaderHeight
+}
+
+func mainHeaderButton(tt *ui.Tester, name string) (ui.AccessInfo, bool) {
+	for _, info := range tt.AccessAll() {
+		if info.Role == ui.RoleButton && info.Name == name && inMainHeader(info.Bounds) {
+			return info, true
+		}
+	}
+	return ui.AccessInfo{}, false
+}
+
+func mainHeaderTitle(tt *ui.Tester, title string, left float32) (ui.Rect, bool) {
+	for _, info := range tt.AccessAll() {
+		if info.Name == title && inMainHeader(info.Bounds) && info.Bounds.X >= left {
+			return info.Bounds, true
+		}
+	}
+	return ui.Rect{}, false
 }
 
 // headerButton finds a button of the header's band by its name, apart from
@@ -289,7 +314,7 @@ func testSideColumns(t *testing.T) {
 		if got := sessionsShown(tt); got != p.sessions {
 			t.Errorf("%s: session sidebar shown %v, want %v", p.name, got, p.sessions)
 		}
-		if shown && (button.Bounds.X < RailWidth+NavWidth+11 || button.Bounds.X > RailWidth+NavWidth+13) {
+		if shown && (button.Bounds.X < RailWidth+NavWidth+cardGap+11 || button.Bounds.X > RailWidth+NavWidth+cardGap+13) {
 			t.Errorf("%s: the page starts at %v on its first frame, want past the open column", p.name, button.Bounds.X)
 		}
 		if !a.NavOpen {
@@ -336,8 +361,8 @@ func testSideColumns(t *testing.T) {
 		t.Fatal("the Files page has no selected project")
 	}
 	selected := a.Sidebar.Selected
-	switcher, ok := tt.Access(i18n.In("en", "projects"))
-	if !ok {
+	switcher, ok := tt.AccessByRole(ui.RoleMenuButton, i18n.In("en", "projects"))
+	if !ok || switcher.Bounds.Y+switcher.Bounds.H > HeaderHeight {
 		t.Fatalf("the Files page has no project menu: %q", tt.Texts())
 	}
 	tt.ClickAt(switcher.Bounds.X+switcher.Bounds.W/2, switcher.Bounds.Y+switcher.Bounds.H/2)
@@ -500,7 +525,7 @@ func TestSidebarToggleAndPrefs(t *testing.T) {
 		tt.Frame()
 		tt.Frame()
 		after := grip(tt)
-		if after.Y != before.Y-60 || a.ListShare >= panel.ListShare {
+		if !near(after.Y, before.Y-60) || a.ListShare >= panel.ListShare {
 			t.Fatalf("dragging up 60 moved the handle from %v to %v, share %v", before.Y, after.Y, a.ListShare)
 		}
 		dir := t.TempDir()
@@ -918,14 +943,15 @@ func TestHeaderClearsTrafficLights(t *testing.T) {
 	if !ok || b.Bounds.X < trafficLights {
 		t.Fatalf("the sidebar toggle starts at %v under the lights", b.Bounds)
 	}
-	// The lights' room is kept once: the header starts one padding past it.
-	if b.Bounds.X != trafficLights+12 {
-		t.Errorf("the sidebar toggle starts at %v, want %v", b.Bounds.X, trafficLights+12)
+	name, visible := tt.Find(i18n.In("en", "app"))
+	if !visible || name.X < trafficLights || name.X+name.W > b.Bounds.X {
+		t.Fatalf("collapsed header: product name %v, toggle %v", name, b.Bounds)
 	}
 	tt.SetTitleBar(ui.TitleBar{})
 	tt.Frame()
-	if b, _ := tt.Access(i18n.In("en", "sidebar_toggle")); b.Bounds.X >= trafficLights {
-		t.Errorf("in full screen the toggle still starts at %v", b.Bounds.X)
+	full, ok := tt.Access(i18n.In("en", "sidebar_toggle"))
+	if !ok || !layoutNear(b.Bounds.X-full.Bounds.X, trafficLights-12) {
+		t.Errorf("unexpected full screen inset: %v -> %v", b.Bounds, full.Bounds)
 	}
 	t.Run("icon buttons", testIconButtons)
 	t.Run("header split", testHeaderSplit)
@@ -1011,13 +1037,8 @@ func still(tt *ui.Tester) {
 	settle(tt)
 }
 
-// The header is two regions that meet at the right panel's left edge. The
-// fold toggle alone is fixed at the far right in both states; the session
-// status, then the page's own actions end the main region, left of the
-// split; the band's divider is the column's; the panel's tabs and the
-// details' titles show in the band over the column, which has no strip row,
-// title row or close button of its own; the fold toggle is disabled with
-// nothing to show.
+// Shared status and the panel toggle stay in the window header. Page controls and details
+// titles belong inside the cards they describe.
 func testHeaderSplit(t *testing.T) {
 	a, tt := newTester(t)
 	// The band's buttons are told from the transcript's by where they are,
@@ -1044,8 +1065,7 @@ func testHeaderSplit(t *testing.T) {
 		}
 		return false
 	}
-	// The page's own action here is the preview tag, the last of the main
-	// region.
+	// The preview tag precedes the panel toggle.
 	tag := func() ui.Rect {
 		t.Helper()
 		r, ok := tt.Find(en("preview"))
@@ -1059,7 +1079,7 @@ func testHeaderSplit(t *testing.T) {
 		// MyGo reports the window buttons' room at the right on Windows and
 		// Linux: the cluster ends 12 before it.
 		tt.SetTitleBar(ui.TitleBar{Height: 32, Right: inset})
-		want := 1280 - inset - 12 - HeaderButton
+		bandEnd := 1280 - inset - 12
 		if got := HeaderInsets(ui.TitleBar{Right: inset}); got != 12+inset {
 			t.Errorf("inset %v: the header keeps %v clear", inset, got)
 		}
@@ -1068,76 +1088,62 @@ func testHeaderSplit(t *testing.T) {
 			for _, open := range []bool{false, true} {
 				a.PanelOpen = open
 				still(tt)
-				split = 1280 - a.PanelWidth
+				split = 1280 - cardGap - a.PanelWidth
 				name := fmt.Sprintf("inset %v, running %v, open %v", inset, running, open)
+				right := float32(1280 - cardGap - 1)
+				if open {
+					right = split - cardGap - 1
+				}
+				want := bandEnd - HeaderButton
 				f := fold()
-				if f.Bounds.X != want || f.Bounds.Y != (HeaderHeight-HeaderButton)/2 || f.Disabled {
+				if f.Bounds.X != want || f.Bounds.Y != (HeaderHeight-HeaderButton)/2 || f.Disabled || buttons(tt, en("details")) != 1 {
 					t.Errorf("%s: the fold toggle is %+v, want x %v", name, f, want)
 				}
 				st, shown := status(tt)
 				if shown != running {
 					t.Fatalf("%s: session status shown %v", name, shown)
 				}
-				// The main region's end: the session status, Find and the
-				// overview, each one gap before the next, then the page's
-				// tag. The status is the main region's in both states, with
-				// no doubled gap where it is absent.
-				find, found := headerButton(tt, en("chat_search"))
-				overview, ok := headerButton(tt, en("chat_assets_title"))
+				for _, key := range []string{"chat_search", "chat_assets_title"} {
+					if button, found := headerButton(tt, en(key)); found {
+						t.Errorf("%s: page action %q leaked into the window header at %v", name, key, button.Bounds)
+					}
+				}
+				find, found := mainHeaderButton(tt, en("chat_search"))
+				overview, ok := mainHeaderButton(tt, en("chat_assets_title"))
 				if !found || !ok {
-					t.Fatalf("%s: the band lacks Find (%v) or the overview (%v)", name, found, ok)
+					t.Fatalf("%s: the card lacks Find (%v) or the overview (%v)", name, found, ok)
+				}
+				if find.Bounds.Y != HeaderHeight+1+(mainHeaderHeight-HeaderButton)/2 || overview.Bounds.Y != find.Bounds.Y || overview.Bounds.X != end(find.Bounds)+4 || end(overview.Bounds) != right-14 {
+					t.Errorf("%s: misplaced card actions: Find %v, overview %v, toggle %v", name, find.Bounds, overview.Bounds, f.Bounds)
 				}
 				g := tag()
-				if running && end(st) != find.Bounds.X-ButtonGap {
-					t.Errorf("%s: the session status %v does not end one gap before Find %v", name, st, find.Bounds)
+				if running && end(st) != g.X-ButtonGap || end(g) != f.Bounds.X-ButtonGap {
+					t.Errorf("%s: status %v and preview %v should precede toggle %v", name, st, g, f.Bounds)
 				}
-				if overview.Bounds.X != end(find.Bounds)+ButtonGap || g.X != end(overview.Bounds)+ButtonGap {
-					t.Errorf("%s: the main region does not end with Find %v, the overview %v and the tag %v", name, find.Bounds, overview.Bounds, g)
+				if line := headerLine(tt, split); line >= 0 {
+					t.Errorf("%s: the unified band leaves a divider at %v", name, line)
 				}
-				line := headerLine(tt, split)
-				if !open {
-					// The far-right cluster is the fold toggle alone, one
-					// gap after the main region: no other button of the
-					// band is right of the region's end.
-					if end(g) != f.Bounds.X-ButtonGap {
-						t.Errorf("%s: the page's actions end at %v, the fold toggle starts at %v", name, end(g), f.Bounds.X)
+				if open {
+					if col := lineAt(tt, split-3, split+3, HeaderHeight+40, 700); col != split {
+						t.Errorf("%s: the card's edge is at %v, want %v", name, col, split)
 					}
-					// The transcript scrolls on under the band: its messages'
-					// own actions there are not the band's.
-					transcript := map[string]bool{en("message_copy"): true, en("message_edit"): true}
-					for _, info := range tt.AccessAll() {
-						if b := info.Bounds; info.Role == ui.RoleButton && b.W > 0 && b.Y >= 0 && b.Y+b.H <= HeaderHeight && b.X >= end(g) && info.Name != en("details") && !transcript[info.Name] {
-							t.Errorf("%s: %q at %v is beside the fold toggle", name, info.Name, b)
-						}
-					}
-					if line >= 0 {
-						t.Errorf("%s: the closed panel leaves a divider at %v", name, line)
-					}
-					continue
-				}
-				if end(g) != split-12 {
-					t.Errorf("%s: the page's actions end at %v, want 12 before the split at %v", name, end(g), split)
-				}
-				if col := lineAt(tt, split-40, split+40, HeaderHeight+40, 700); line != split || col != split {
-					t.Errorf("%s: the band's divider is at %v, the column's at %v, want %v", name, line, col, split)
 				}
 			}
 		}
 	}
 	tt.SetTitleBar(ui.TitleBar{})
 	setRuns(a, true)
-	// The divider follows the column as it is resized.
+	// The card follows its saved width without dividing the title band.
 	a.PanelOpen, a.PanelWidth = true, 480
 	still(tt)
-	if line, col := headerLine(tt, 800), lineAt(tt, 700, 900, HeaderHeight+40, 700); line != 800 || col != 800 {
-		t.Errorf("resized: the band's divider is at %v, the column's at %v, want 800", line, col)
+	split = 1280 - cardGap - a.PanelWidth
+	if line, col := headerLine(tt, split), lineAt(tt, split-3, split+3, HeaderHeight+40, 700); line >= 0 || col != split {
+		t.Errorf("resized: the band has divider %v, the card starts at %v, want %v", line, col, split)
 	}
 	a.PanelWidth = PanelWidth
 	still(tt)
-	split = 1280 - a.PanelWidth
-	// The panel's tabs show in the band over the panel: tabs, "+", the fold
-	// toggle, the session status staying in the main region; the column
-	// starts with the tab's content, not a second strip.
+	split = 1280 - cardGap - a.PanelWidth
+	// The panel tabs and their menus share the window header.
 	tt.Key(ui.Cmd, ui.KeyP)
 	still(tt)
 	for _, k := range []panel.Kind{panel.History, panel.Browser, panel.Terminal, panel.Documents} {
@@ -1150,74 +1156,55 @@ func testHeaderSplit(t *testing.T) {
 	names := map[string]bool{}
 	for _, info := range tt.AccessAll() {
 		b := info.Bounds
-		if info.Offscreen || info.Role != ui.RoleButton || b.W == 0 || b.Y+b.H > HeaderHeight || b.X < split || info.Name == en("details") || info.Name == en("close") ||
-			strings.Contains(info.Name, " · ") {
+		if info.Offscreen || info.Role != ui.RoleButton || !inPanelBand(b, split) || info.Name == en("close") {
 			continue
 		}
 		tabs = append(tabs, b)
 		names[info.Name] = true
 	}
-	// The tabs that do not fit beside the toggle scroll.
+	// The tabs that do not fit beside the menus scroll.
 	if len(tabs) < 2 || len(tabs) > len(a.Panel.Tabs) {
-		t.Fatalf("the band shows %d tabs of %v: %q", len(tabs), a.Panel.Tabs, tt.Texts())
+		t.Fatalf("the card shows %d tabs of %v: %q", len(tabs), a.Panel.Tabs, tt.Texts())
 	}
 	for _, info := range tt.AccessAll() {
-		if b := info.Bounds; !info.Offscreen && info.Role == ui.RoleButton && names[info.Name] && b.W > 0 && b.X >= split && b.Y >= HeaderHeight && b.Y < HeaderHeight+40 {
-			t.Errorf("the tab %q shows in a strip under the band at %v", info.Name, b)
+		if b := info.Bounds; !info.Offscreen && info.Role == ui.RoleButton && names[info.Name] && inPanelStrip(b, split) {
+			t.Errorf("the tab %q is repeated inside the card at %v", info.Name, b)
 		}
 	}
 	plus, ok := tt.AccessByRole(ui.RoleMenuButton, en("details"))
 	all, found := tt.AccessByRole(ui.RoleMenuButton, en("navigation_tabs"))
+	if !ok || !found || !inPanelBand(plus.Bounds, split) || !inPanelBand(all.Bounds, split) {
+		t.Fatalf("the tabs' menus are not inside the panel: %+v %+v", plus.Bounds, all.Bounds)
+	}
+	if tabs[0].X != split+1+kit.PanelInset || !(end(tabs[0]) <= all.Bounds.X && end(all.Bounds) <= plus.Bounds.X) || end(plus.Bounds) != fold().Bounds.X-ButtonGap {
+		t.Errorf("the panel does not align tabs, overflow and add: %v %v %v", tabs[0], all.Bounds, plus.Bounds)
+	}
 	st, shown := status(tt)
-	f := fold()
-	if !ok || !found || plus.Bounds.Y+plus.Bounds.H > HeaderHeight || all.Bounds.Y+all.Bounds.H > HeaderHeight {
-		t.Fatalf("the tabs' menus are not in the band: %+v %+v", plus.Bounds, all.Bounds)
+	if !shown || end(st) != tag().X-ButtonGap || end(tag()) != tabs[0].X-ButtonGap || end(fold().Bounds) != 1280-HeaderInsets(ui.TitleBar{}) {
+		t.Errorf("the panel strip displaced status %v, preview %v or toggle %v", st, tag(), fold().Bounds)
 	}
-	if tabs[0].X != split+8 || !(end(tabs[0]) <= all.Bounds.X && end(all.Bounds) <= plus.Bounds.X && end(plus.Bounds) <= f.Bounds.X) {
-		t.Errorf("the band over the panel is not tabs, +, toggle: %v %v %v %v", tabs[0], all.Bounds, plus.Bounds, f.Bounds)
-	}
-	// The session status is the main region's, left of Find, and nothing is
-	// between the "+" and the fold toggle.
-	if find, ok := headerButton(tt, en("chat_search")); !shown || !ok || end(st) != find.Bounds.X-ButtonGap || end(find.Bounds) > split {
-		t.Errorf("the session status %v (shown %v) is not one gap before Find %v in the main region", st, shown, find.Bounds)
-	}
-	for _, info := range tt.AccessAll() {
-		// Scrolled-out tabs retain their layout bounds in the access tree.
-		if b := info.Bounds; !info.Offscreen && b.W > 0 && b.Y+b.H <= HeaderHeight && b.X >= end(plus.Bounds) && b.X < f.Bounds.X && info.Role == ui.RoleButton {
-			t.Errorf("%q at %v is between the tabs' + and the fold toggle", info.Name, b)
-		}
-	}
-	top := float32(820)
-	for _, info := range tt.AccessAll() {
-		if b := info.Bounds; b.W > 0 && b.H > 0 && b.X >= split && b.Y >= HeaderHeight {
-			top = min(top, b.Y)
-		}
-	}
-	if top >= HeaderHeight+40 {
-		t.Errorf("the panel's content starts at %v, under a strip's room", top)
-	}
-	// A tab chosen in the band takes ⌘W, and its close button closes it.
+	// A panel tab chosen in the header takes ⌘W, and its close button closes it.
 	n := len(a.Panel.Tabs)
 	tt.ClickAt(tabs[1].X+12, tabs[1].Y+tabs[1].H/2)
 	still(tt)
 	if a.Panel.Active != a.Panel.Tabs[1] {
-		t.Fatalf("the band's tab did not show: %v", a.Panel.Active)
+		t.Fatalf("the card's tab did not show: %v", a.Panel.Active)
 	}
 	tt.Key(ui.Cmd, ui.KeyW)
 	still(tt)
 	if len(a.Panel.Tabs) != n-1 {
-		t.Errorf("⌘W after choosing a tab in the band left %d of %d tabs", len(a.Panel.Tabs), n)
+		t.Errorf("⌘W after choosing a tab in the card left %d of %d tabs", len(a.Panel.Tabs), n)
 	}
 	// The toggle is the panel's close control.
 	clickButton(t, tt, en("details"))
 	still(tt)
-	if a.PanelOpen || headerLine(tt, split) >= 0 {
+	if _, visible := tt.AccessByRole(ui.RoleMenuButton, en("details")); a.PanelOpen || visible {
 		t.Error("the fold toggle did not close the panel")
 	}
 	shot(t, tt, "en-conversation-panel-closed")
 
 	// The host page: its summary column is closed until the toggle opens
-	// it, then the metrics' title shows in the band, none in the column.
+	// it, then the metrics title appears in the right card.
 	a.openHost("remote", false)
 	still(tt)
 	if _, shown := tt.Find(en("metrics_title")); shown || a.Metrics {
@@ -1226,27 +1213,26 @@ func testHeaderSplit(t *testing.T) {
 	clickButton(t, tt, en("details"))
 	still(tt)
 	title, ok := tt.Find(en("metrics_title"))
-	if !ok || title.Y+title.H > HeaderHeight || title.X != split+12 {
-		t.Errorf("the metrics' title is at %v, want in the band at %v", title, split+12)
+	if !ok || !inPanelStrip(title, split) || title.X != split+1+14 {
+		t.Errorf("the metrics' title is at %v, want in the right card at %v", title, split+1+14)
 	}
 	if f := fold(); f.Disabled {
 		t.Errorf("the host page's toggle is %+v", f)
 	}
-	if headerLine(tt, split) != split {
-		t.Error("the host page's band has no divider at the split")
+	if headerLine(tt, split) >= 0 {
+		t.Error("the host page's band has a divider at the split")
 	}
 
 	// A page without a right column: the toggle shows disabled.
 	for _, page := range []Page{ActivityPage, SettingsPage, MarketPage} {
 		a.Navigate(page)
 		still(tt)
-		if f := fold(); !f.Disabled || f.Bounds.X != 1280-12-HeaderButton {
+		if f := fold(); !f.Disabled || end(f.Bounds) != 1280-HeaderInsets(ui.TitleBar{}) {
 			t.Errorf("page %q with nothing to show: the toggle is %+v", page, f)
 		}
 	}
-	// The Market: selecting a card opens its details, titled in the band,
-	// with no title row or close button of their own; the toggle closes
-	// them and is disabled again.
+	// Selecting a Market item opens its titled details card. The toggle
+	// closes it and is disabled again.
 	card := a.Settings.Packages[0].Name
 	for _, info := range tt.AccessAll() {
 		if b := info.Bounds; info.Role == ui.RoleButton && strings.Contains(info.Name, card) && b.Y >= HeaderHeight && b.W > 100 {
@@ -1259,8 +1245,8 @@ func testHeaderSplit(t *testing.T) {
 		t.Fatalf("the card opened no details: %q", tt.Texts())
 	}
 	title, ok = tt.Find(en("market_plugin_details"))
-	if !ok || title.Y+title.H > HeaderHeight || title.X != split+12 {
-		t.Errorf("the details' title is at %v, want in the band at %v", title, split+12)
+	if !ok || !inPanelStrip(title, split) || title.X != split+1+14 {
+		t.Errorf("the details' title is at %v, want in the right card at %v", title, split+1+14)
 	}
 	if below(ui.RoleButton, en("close"), split) {
 		t.Error("the details keep a close button")
@@ -1277,10 +1263,10 @@ func testHeaderSplit(t *testing.T) {
 	a.Settings.Open(settings.Media)
 	a.Navigate(SettingsPage)
 	still(tt)
-	if f := fold(); !f.Disabled || f.Bounds.X != 1280-12-HeaderButton {
+	if f := fold(); !f.Disabled || end(f.Bounds) != 1280-HeaderInsets(ui.TitleBar{}) {
 		t.Errorf("the media settings: the toggle is %+v", f)
 	}
-	// A tab opened from the band's "+" is recorded as opened
+	// A tab opened from the panel's "+" is recorded as opened
 	// (panel.State.TakeOpened), as one opened any other way.
 	a.Navigate(ConversationPage)
 	a.PanelOpen = true
@@ -1293,8 +1279,8 @@ func testHeaderSplit(t *testing.T) {
 	still(tt)
 	a.Panel.TakeOpened()
 	plus, ok = tt.AccessByRole(ui.RoleMenuButton, en("details"))
-	if !ok || plus.Bounds.Y+plus.Bounds.H > HeaderHeight {
-		t.Fatalf("no + in the band: %+v", plus)
+	if !ok || !inPanelBand(plus.Bounds, 1280-cardGap-a.PanelWidth) {
+		t.Fatalf("no + in the panel: %+v", plus)
 	}
 	tt.ClickAt(plus.Bounds.X+plus.Bounds.W/2, plus.Bounds.Y+plus.Bounds.H/2)
 	still(tt)
@@ -1373,42 +1359,21 @@ func headerFrames(t *testing.T) {
 	shot(t, tt, "narrow-window")
 }
 
-// The header's icon buttons are one Kit button: 28 square, centred in the
-// band, 8 from their neighbours, with one hover fill; the rail's are 36
-// square, 8 apart. A details toggle that cannot act is disabled.
+// Both panel toggles use the same Kit button, centered in the window header.
+// The rail buttons are 36 square, 8 apart.
 func testIconButtons(t *testing.T) {
 	a, tt := newTester(t)
 	toggle, _ := headerButton(tt, i18n.In("en", "sidebar_toggle"))
 	details, _ := headerButton(tt, i18n.In("en", "details"))
 	t.Logf("header buttons: toggle %v, details %v", toggle.Bounds, details.Bounds)
 	for name, b := range map[string]ui.Rect{"toggle": toggle.Bounds, "details": details.Bounds} {
-		if b.W != HeaderButton || b.H != HeaderButton || b.Y != (HeaderHeight-HeaderButton)/2 {
-			t.Errorf("%s is %v, want %v square centred in the %v band", name, b, HeaderButton, HeaderHeight)
+		wantY := float32((HeaderHeight - HeaderButton) / 2)
+		if b.W != HeaderButton || b.H != HeaderButton || b.Y != wantY {
+			t.Errorf("%s is %v, want %v square at y=%v", name, b, HeaderButton, wantY)
 		}
 	}
-	if got := 1280 - (details.Bounds.X + details.Bounds.W); got != 12 {
-		t.Errorf("details ends %v from the edge, want 12", got)
-	}
-	// Their neighbours are one gap away: the title after the toggle, the
-	// preview tag before details.
-	var trail, tag ui.Rect
-	for _, info := range tt.AccessAll() {
-		b := info.Bounds
-		if b.Y+b.H > HeaderHeight || b.W == 0 {
-			continue
-		}
-		if b.X >= toggle.Bounds.X+toggle.Bounds.W && (trail.W == 0 || b.X < trail.X) {
-			trail = b
-		}
-		if end := b.X + b.W; end <= details.Bounds.X && end > tag.X+tag.W {
-			tag = b
-		}
-	}
-	if got := trail.X - (toggle.Bounds.X + toggle.Bounds.W); got != ButtonGap {
-		t.Errorf("the title starts %v after the toggle, want %v", got, ButtonGap)
-	}
-	if got := details.Bounds.X - (tag.X + tag.W); got != ButtonGap {
-		t.Errorf("details starts %v after the preview tag, want %v", got, ButtonGap)
+	if got := 1280 - (details.Bounds.X + details.Bounds.W); got != HeaderInsets(ui.TitleBar{}) {
+		t.Errorf("details ends %v from the edge, want %v", got, HeaderInsets(ui.TitleBar{}))
 	}
 	// One hover fill: the same box, and so the same number of pixels, on
 	// each, and nothing outside it.

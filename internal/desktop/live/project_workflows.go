@@ -109,8 +109,7 @@ func (r *Runtime) workflowConversation(cv *viewmodel.Conversation, comp *compose
 			if p == nil || p.owner.Project == nil {
 				return shell.WorkflowWorkspace{}, false
 			}
-			r.App.RevealConversationPanel()
-			r.App.Panel.Show(panel.Tab{Kind: panel.Changes, ID: ":changes"})
+			r.App.ShowConversationTab(cv.ID, panel.Tab{Kind: panel.Changes, ID: ":changes"})
 			if comp == nil {
 				comp = r.App.Composer(cv.ID)
 			}

@@ -1,8 +1,8 @@
 package botdesktop
 
 import (
-	"encoding/json"
-	"fmt"
+	"cmp"
+	"slices"
 	"strings"
 	"time"
 
@@ -10,8 +10,14 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/icons"
 	"github.com/sailry/sailry-harness/internal/desktop/kit"
+	"github.com/sailry/sailry-harness/internal/desktop/panes"
+	"github.com/sailry/sailry-harness/internal/desktop/shell"
+	"github.com/sailry/sailry-harness/internal/desktop/sidebar"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
+	"github.com/sailry/sailry-harness/internal/desktop/viewapi"
+	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
 	"github.com/sailry/sailry-harness/internal/protocol"
+	bot "github.com/sailry/sailry-harness/modules/bot/service"
 )
 
 const (
@@ -46,230 +52,19 @@ func formatBotTimestamp(c *ui.Context, at int64) string {
 	return t.Format("01/02")
 }
 
-func stripInlineMarkdown(s string) string {
-	var b strings.Builder
-	b.Grow(len(s))
-	atLineStart := true
-	for i := 0; i < len(s); {
-		if atLineStart {
-			j := i
-			for j < len(s) && s[j] == '#' {
-				j++
-			}
-			if j > i && j < len(s) && s[j] == ' ' {
-				i = j + 1
-				atLineStart = false
-				continue
-			}
-			atLineStart = false
-		}
-		if s[i] == '\n' {
-			b.WriteByte(' ')
-			i++
-			atLineStart = true
-			continue
-		}
-		// Copy inline code spans verbatim without stripping * or _ inside them.
-		if s[i] == '`' {
-			if end := strings.IndexByte(s[i+1:], '`'); end >= 0 {
-				b.WriteString(s[i+1 : i+1+end])
-				i = i + 1 + end + 1
-				continue
-			}
-			i++
-			continue
-		}
-		// Markdown link or image: [label](url) / ![alt](url) with balanced brackets/parens.
-		linkStart := i
-		if s[i] == '!' && i+1 < len(s) && s[i+1] == '[' {
-			linkStart = i + 1
-		}
-		if s[linkStart] == '[' {
-			depth := 0
-			closeBracket := -1
-			for k := linkStart; k < len(s) && s[k] != '\n'; k++ {
-				if s[k] == '[' {
-					depth++
-				} else if s[k] == ']' {
-					depth--
-					if depth == 0 {
-						closeBracket = k
-						break
-					}
-				}
-			}
-			if closeBracket > linkStart && closeBracket+1 < len(s) && s[closeBracket+1] == '(' {
-				pDepth := 0
-				closeParen := -1
-				for k := closeBracket + 1; k < len(s) && s[k] != '\n'; k++ {
-					if s[k] == '(' {
-						pDepth++
-					} else if s[k] == ')' {
-						pDepth--
-						if pDepth == 0 {
-							closeParen = k
-							break
-						}
-					}
-				}
-				if closeParen > closeBracket+1 {
-					b.WriteString(stripInlineMarkdown(s[linkStart+1 : closeBracket]))
-					i = closeParen + 1
-					continue
-				}
-			}
-		}
-		if (s[i] == '*' || s[i] == '~') && i+1 < len(s) && s[i+1] == s[i] {
-			i += 2
-			continue
-		}
-		b.WriteByte(s[i])
-		i++
-	}
-	return b.String()
-}
-
-func extractAskBlockPreview(raw string) string {
-	lines := strings.Split(strings.ReplaceAll(raw, "\r\n", "\n"), "\n")
-	var out []string
-	for i := 0; i < len(lines); i++ {
-		trimmed := strings.TrimSpace(lines[i])
-		if strings.HasPrefix(trimmed, "```") {
-			lang := strings.ToLower(strings.TrimSpace(strings.TrimLeft(trimmed, "`")))
-			if lang == "sailry-ask" || lang == "sailry-task-ask" {
-				end := -1
-				for j := i + 1; j < len(lines); j++ {
-					if strings.HasPrefix(strings.TrimSpace(lines[j]), "```") {
-						end = j
-						break
-					}
-				}
-				if end > i {
-					var ask struct {
-						Question string `json:"question"`
-					}
-					body := strings.TrimSpace(strings.Join(lines[i+1:end], "\n"))
-					if json.Unmarshal([]byte(body), &ask) == nil && strings.TrimSpace(ask.Question) != "" {
-						out = append(out, strings.TrimSpace(ask.Question))
-					}
-					i = end
-					continue
-				}
-			}
-		}
-		out = append(out, lines[i])
-	}
-	return strings.Join(out, "\n")
-}
-
-func normalizePreviewText(raw string) string {
-	s := strings.TrimSpace(stripInlineMarkdown(extractAskBlockPreview(raw)))
-	if s == "" {
-		return ""
-	}
-	return strings.Join(strings.Fields(s), " ")
-}
-
 func (p *controller) contactPreview(c *ui.Context, contact ContactView) string {
 	if contact.SessionID != (protocol.SessionID{}) {
 		if entry, ok := p.sessionPreviews[contact.SessionID]; ok && entry.text != "" {
 			return entry.text
 		}
 	}
-	if s := normalizePreviewText(contact.SessionTitle); s != "" && !strings.EqualFold(s, strings.TrimSpace(contact.Name)) {
+	if s := kit.ConversationPreview(contact.SessionTitle); s != "" && !strings.EqualFold(s, strings.TrimSpace(contact.Name)) {
 		return s
 	}
-	if s := normalizePreviewText(contact.Description); s != "" {
+	if s := kit.ConversationPreview(contact.Description); s != "" {
 		return s
 	}
 	return i18n.T(c, "bot_chat_start_hint")
-}
-
-func (p *controller) refreshSessionPreviews() {
-	if p.closed || !p.connected() || p.services.PrepareOn == nil || p.services.ExecuteOn == nil || p.services.Async == nil || p.services.Post == nil {
-		return
-	}
-	byNode := make(map[protocol.NodeID][]ContactView)
-	reqFP := make(map[protocol.SessionID]string)
-	for _, contact := range p.contacts {
-		if contact.SessionID == (protocol.SessionID{}) {
-			continue
-		}
-		if cached, ok := p.sessionPreviews[contact.SessionID]; ok && cached.fp == contact.SessionFP {
-			continue
-		}
-		byNode[contact.Node] = append(byNode[contact.Node], contact)
-		reqFP[contact.SessionID] = contact.SessionFP
-	}
-	if len(byNode) == 0 {
-		return
-	}
-	services := p.services
-	ctx := p.ctx
-	services.Async(func() {
-		fetched := make(map[protocol.SessionID]string)
-		succeeded := make(map[protocol.SessionID]bool)
-		for nodeID, list := range byNode {
-			for start := 0; start < len(list); start += 8 {
-				end := min(start+8, len(list))
-				ids := make([]protocol.SessionID, 0, end-start)
-				for _, ct := range list[start:end] {
-					ids = append(ids, ct.SessionID)
-				}
-				req, err := services.PrepareOn(nodeID, protocol.Command{
-					Kind: "read_activity",
-					Data: &protocol.CommandReadActivityPayload{Sessions: ids},
-				})
-				if err != nil {
-					continue
-				}
-				out, err := services.ExecuteOn(ctx, nodeID, req)
-				if err != nil || out.Kind != "activity" {
-					continue
-				}
-				for _, sid := range ids {
-					succeeded[sid] = true
-				}
-				var previews []protocol.ActivityPreview
-				switch v := out.Data.(type) {
-				case []protocol.ActivityPreview:
-					previews = v
-				default:
-					if raw, merr := json.Marshal(out.Data); merr == nil {
-						_ = json.Unmarshal(raw, &previews)
-					}
-				}
-				for _, item := range previews {
-					if item.Text != nil {
-						if txt := normalizePreviewText(*item.Text); txt != "" {
-							fetched[item.Session] = txt
-						}
-					}
-				}
-			}
-		}
-		if len(succeeded) == 0 {
-			return
-		}
-		services.Post(func(*ui.Context) {
-			if p.closed {
-				return
-			}
-			changed := false
-			for sid := range succeeded {
-				cur := p.sessionPreviews[sid]
-				cur.fp = reqFP[sid]
-				if txt, ok := fetched[sid]; ok && cur.text != txt {
-					cur.text = txt
-					changed = true
-				}
-				p.sessionPreviews[sid] = cur
-			}
-			if changed {
-				p.invalidate()
-			}
-		})
-	})
 }
 
 func contactDisplayName(c *ui.Context, ct ContactView) string {
@@ -292,6 +87,393 @@ func renderContactAvatar(c *ui.Context, ct ContactView, size float32, motion kit
 		icon = kit.BotAvatarFor(ct.ID)
 	}
 	kit.BotAvatarMoving(c, icon, size, motion)
+}
+
+func sessionLastActivity(s viewapi.Session) int64 {
+	var at int64
+	if run := s.Activity.Run; run != nil {
+		if run.StartedMs != nil {
+			at = max(at, *run.StartedMs)
+		}
+		if run.FinishedMs != nil {
+			at = max(at, *run.FinishedMs)
+		}
+	}
+	return at
+}
+
+func botSessionTitleIsGeneric(c *ui.Context, ct ContactView, title string) bool {
+	if title == "" {
+		return true
+	}
+	if name := strings.TrimSpace(ct.Name); name != "" && strings.EqualFold(title, name) {
+		return true
+	}
+	if disp := strings.TrimSpace(contactDisplayName(c, ct)); disp != "" && strings.EqualFold(title, disp) {
+		return true
+	}
+	if ct.Kind == "group" && ct.ID == bot.DefaultGroupID && strings.EqualFold(title, "Default group") {
+		return true
+	}
+	return false
+}
+
+func (p *controller) botSessionTitle(c *ui.Context, ct ContactView, s viewapi.Session) (string, bool) {
+	raw := kit.ConversationPreview(s.Activity.Title)
+	if !botSessionTitleIsGeneric(c, ct, raw) {
+		return raw, false
+	}
+	if entry, ok := p.sessionPreviews[s.ID]; ok && entry.text != "" {
+		return entry.text, true
+	}
+	return i18n.T(c, "conversation"), false
+}
+
+func (p *controller) runSessionCommand(node protocol.NodeID, cmd protocol.Command) {
+	if p.closed || !p.connected() || p.services.PrepareOn == nil || p.services.ExecuteOn == nil || p.services.Async == nil {
+		return
+	}
+	services := p.services
+	ctx := p.ctx
+	services.Async(func() {
+		req, err := services.PrepareOn(node, cmd)
+		if err != nil {
+			return
+		}
+		_, _ = services.ExecuteOn(ctx, node, req)
+	})
+}
+
+// Both sidebar layouts use the same status priority. Keep the exact
+// waiting count in the accessible description without sizing a row to it.
+func contactIndicator(c *ui.Context, ct ContactView, badge SidebarBadge) (kit.Tone, string) {
+	switch {
+	case badge.Failed:
+		return kit.Negative, i18n.T(c, "activity_failed")
+	case badge.WaitingCount > 0:
+		return kit.Caution, i18n.T(c, "bot_badge_waiting", "count", badge.WaitingCount)
+	case ct.Replying || badge.Running:
+		return kit.Info, i18n.T(c, "activity_running")
+	case ct.Unread:
+		return kit.Info, i18n.T(c, "notification_unread")
+	}
+	return kit.Neutral, ""
+}
+
+func (p *controller) sidebarSections(c *ui.Context) []shell.SidebarSection {
+	pal := theme.Of(c)
+	dlg := channelDialogOf(c)
+	openEditor := func(kind string) func() {
+		return func() {
+			if p.services.OpenRosterEditor != nil {
+				p.services.OpenRosterEditor(p.activeNode(), kind, "")
+			}
+		}
+	}
+
+	addMenu := []shell.SidebarMenuEntry{
+		{Label: i18n.T(c, "bot_contact_new_bot"), Run: openEditor("bot")},
+		{Label: i18n.T(c, "bot_contact_new_group"), Run: openEditor("group")},
+		{Label: i18n.T(c, "bot_contact_template"), Run: openEditor("market-bots")},
+	}
+	if len(p.cfg.createMenuItems) > 0 {
+		active, _ := p.selectedContact()
+		sctx := p.slotContext(active)
+		for _, fn := range p.cfg.createMenuItems {
+			for _, item := range fn(c, sctx) {
+				it := item
+				addMenu = append(addMenu, shell.SidebarMenuEntry{
+					Label: it.Label,
+					Run: func() {
+						if it.OnClick != nil {
+							it.OnClick(sctx)
+						}
+					},
+				})
+			}
+		}
+	}
+
+	contacts := p.sortedContacts(c)
+	rows := make([]shell.SidebarSectionRow, 0, len(contacts))
+	for _, contact := range contacts {
+		ct := contact
+		badge := p.contactBadge(c, ct)
+		motion := kit.BotIdle
+		switch {
+		case ct.Replying || badge.Running:
+			motion = kit.BotWorking
+		case ct.Unread || badge.WaitingCount > 0:
+			motion = kit.BotUnread
+		}
+		tone, description := contactIndicator(c, ct, badge)
+		var trailing func(*ui.Context)
+		if ct.Pinned || description != "" || badge.Trailing != nil {
+			trailing = func(c *ui.Context) {
+				ui.Row(c.Key("trail")).Gap(4).AlignItems(ui.Center).Shrink(0).Children(func() {
+					if ct.Pinned {
+						ui.Icon(c.Key("pin"), icons.Pin).FontSize(12).TextColor(pal.SecondaryInk()).Shrink(0)
+					}
+					if badge.Trailing != nil {
+						badge.Trailing(c)
+					}
+					if description != "" {
+						// Align the dot with the hover action that replaces it.
+						ui.Box(c.Key("status")).Size(20, 20).Center().Shrink(0).Children(func() {
+							kit.StatusDot(c, tone, description).Size(6, 6)
+						})
+					}
+				})
+			}
+		}
+
+		var menu []shell.SidebarMenuEntry
+		if p.connected() {
+			pinLabel := i18n.T(c, "bot_contact_pin")
+			if ct.Pinned {
+				pinLabel = i18n.T(c, "bot_contact_unpin")
+			}
+			menu = append(menu,
+				shell.SidebarMenuEntry{
+					Label: pinLabel,
+					Run:   func() { p.toggleContactPinned(ct.Key) },
+				},
+				shell.SidebarMenuEntry{
+					Label: i18n.T(c, "bot_channel_add"),
+					Run: func() {
+						p.selectContact(ct.Node, ct.Key)
+						dlg.openNew(ct.Key)
+					},
+				},
+			)
+		}
+		if !ct.Builtin && ct.ID != "" && p.services.OpenRosterEditor != nil {
+			editKind, deleteKind := "bot", "delete-bot"
+			if ct.Kind == "group" {
+				editKind, deleteKind = "group", "delete-group"
+			}
+			menu = append(menu,
+				shell.SidebarMenuEntry{
+					Label: i18n.T(c, "bot_contact_edit"),
+					Run:   func() { p.services.OpenRosterEditor(ct.Node, editKind, ct.ID) },
+				},
+				shell.SidebarMenuEntry{
+					Label:  i18n.T(c, "bot_contact_delete"),
+					Danger: true,
+					Run:    func() { p.services.OpenRosterEditor(ct.Node, deleteKind, ct.ID) },
+				},
+			)
+		}
+
+		contactSelected := p.selectedKey == ct.Key && p.activeNode() == ct.Node
+		var activeSID protocol.SessionID
+		if conv, ok := p.conversations[convKey{node: ct.Node, key: ct.Key}]; ok && conv.SelectedSession != nil {
+			activeSID = conv.SelectedSession()
+		} else if len(ct.Sessions) > 0 {
+			activeSID = ct.SessionID
+		}
+
+		sourceSessions := ct.Sessions
+		if p.sidebarArchived {
+			sourceSessions = ct.ArchivedSessions
+		}
+		orderedSessions := slices.Clone(sourceSessions)
+		slices.SortFunc(orderedSessions, func(a, b viewapi.Session) int {
+			switch p.sidebarSort {
+			case 1: // created
+				return cmp.Compare(b.CreationOrder, a.CreationOrder)
+			case 2: // name
+				ta, _ := p.botSessionTitle(c, ct, a)
+				tb, _ := p.botSessionTitle(c, ct, b)
+				if d := strings.Compare(strings.ToLower(ta), strings.ToLower(tb)); d != 0 {
+					return d
+				}
+				return cmp.Compare(b.CreationOrder, a.CreationOrder)
+			default: // updated
+				la, lb := sessionLastActivity(a), sessionLastActivity(b)
+				if la != lb {
+					return cmp.Compare(lb, la)
+				}
+				return cmp.Compare(b.CreationOrder, a.CreationOrder)
+			}
+		})
+
+		children := make([]shell.SidebarSectionRow, 0, len(orderedSessions))
+		childMatched := false
+		for _, sess := range orderedSessions {
+			s := sess
+			sessTitle, _ := p.botSessionTitle(c, ct, s)
+			sessSelected := contactSelected && activeSID == s.ID
+			if sessSelected {
+				childMatched = true
+			}
+			running := false
+			if run := s.Activity.Run; run != nil {
+				switch run.Status {
+				case protocol.ConversationStatusRunning, protocol.ConversationStatusStopping, protocol.ConversationStatusQueued:
+					running = true
+				}
+			}
+			waiting := s.Activity.Waiting != nil
+			unread := s.Activity.Attention.Unread
+			busy := running || waiting
+			status := viewmodel.Idle
+			switch {
+			case waiting:
+				status = viewmodel.Waiting
+			case running:
+				status = viewmodel.Running
+			case unread:
+				status = viewmodel.Unread
+			}
+			var updated time.Time
+			if ts := sessionLastActivity(s); ts > 0 {
+				updated = time.UnixMilli(ts)
+			}
+			nodeID := ct.Node
+			titleForMenu := sessTitle
+			children = append(children, shell.SidebarSectionRow{
+				Key:   s.ID.String(),
+				Title: sessTitle,
+				Trailing: func(c *ui.Context) {
+					sidebar.SessionIndicator(c, status, updated, c.Now())
+				},
+				Selected: sessSelected,
+				Running:  running,
+				Open: func() {
+					p.selectSidebarContact(ct, s.ID)
+				},
+				Drag: &panes.Drag{
+					Target: panes.Target{Kind: PaneKind, ID: encodeBotPaneID(ct.Node, ct.Key, s.ID)},
+				},
+				OnRename: func(nextTitle string) {
+					p.runSessionCommand(nodeID, protocol.Command{
+						Kind: "rename_session",
+						Data: protocol.CommandRenameSessionPayload{Session: s.ID, ExpectedRevision: s.Revision, Title: nextTitle},
+					})
+				},
+				MenuBuilder: func(c *ui.Context, m *ui.Menu, actions shell.SidebarSectionRowActions) {
+					if s.Archived {
+						if m.Item(i18n.T(c, "backup_unarchive")).Chosen() {
+							p.runSessionCommand(nodeID, protocol.Command{
+								Kind: "set_session_archived",
+								Data: protocol.CommandSetSessionArchivedPayload{Session: s.ID, ExpectedRevision: s.Revision, Archived: false},
+							})
+						}
+						if m.Item(i18n.T(c, "session_delete")).Chosen() {
+							actions.ConfirmDelete(titleForMenu, func() {
+								p.runSessionCommand(nodeID, protocol.Command{
+									Kind: "remove_session",
+									Data: protocol.CommandRemoveSessionPayload{Session: s.ID, ExpectedRevision: s.Revision},
+								})
+							})
+						}
+						return
+					}
+					if m.Item(i18n.T(c, "workspace_rename")).Chosen() {
+						actions.StartRename()
+					}
+					readKey := "session_mark_unread"
+					if unread {
+						readKey = "session_mark_read"
+					}
+					if m.Item(i18n.T(c, readKey)).Disabled(busy).Chosen() {
+						p.runSessionCommand(nodeID, protocol.Command{
+							Kind: "set_session_read",
+							Data: protocol.CommandSetSessionReadPayload{Session: s.ID, ExpectedRevision: s.Activity.Attention.Revision, Read: unread},
+						})
+					}
+					m.Separator()
+					if m.Item(i18n.T(c, "workspace_archive")).Disabled(busy).Chosen() {
+						p.runSessionCommand(nodeID, protocol.Command{
+							Kind: "set_session_archived",
+							Data: protocol.CommandSetSessionArchivedPayload{Session: s.ID, ExpectedRevision: s.Revision, Archived: true},
+						})
+					}
+					if m.Item(i18n.T(c, "session_delete")).Chosen() {
+						actions.ConfirmDelete(titleForMenu, func() {
+							p.runSessionCommand(nodeID, protocol.Command{
+								Kind: "remove_session",
+								Data: protocol.CommandRemoveSessionPayload{Session: s.ID, ExpectedRevision: s.Revision},
+							})
+						})
+					}
+					m.Separator()
+					m.Submenu(i18n.T(c, "content_copy"), func(m *ui.Menu) {
+						if m.Item(i18n.T(c, "workspace_copy_title")).Chosen() {
+							c.WriteClipboard(titleForMenu)
+						}
+						if m.Item(i18n.T(c, "session_copy_id")).Chosen() {
+							c.WriteClipboard(s.ID.String())
+						}
+					})
+				},
+			})
+		}
+
+		rows = append(rows, shell.SidebarSectionRow{
+			Key:   ct.Node.String() + "/" + ct.Key,
+			Title: contactDisplayName(c, ct),
+			Leading: func(c *ui.Context) {
+				renderContactAvatar(c, ct, 24, motion)
+			},
+			Trailing:    trailing,
+			Description: description,
+			Selected:    contactSelected && !childMatched,
+			Unread:      ct.Unread || badge.WaitingCount > 0,
+			Open: func() {
+				p.selectSidebarContact(ct, protocol.SessionID{})
+			},
+			Drag: &panes.Drag{
+				Target: panes.Target{Kind: PaneKind, ID: encodeBotPaneID(ct.Node, ct.Key, protocol.SessionID{})},
+			},
+			Menu:        menu,
+			Collapsible: true,
+			DefaultOpen: false,
+			AddLabel:    i18n.T(c, "workspace_new_session"),
+			Add: func() {
+				p.startNewContactSession(ct.Node, ct.Key)
+			},
+			Children:   children,
+			ChildLimit: 5,
+		})
+	}
+
+	return []shell.SidebarSection{{
+		Key:        "bots",
+		Title:      i18n.T(c, "bot_page_title"),
+		AddLabel:   i18n.T(c, "bot_contact_add"),
+		AddInPlace: true,
+		AddMenu:    addMenu,
+		HeaderActions: func(c *ui.Context, muted ui.Color) {
+			label := i18n.T(c, "sidebar_sort")
+			kit.MenuButton(c.Key("bot-sort"), "bot-sidebar-sort", func(b ui.Element) {
+				kit.IconLook(c, b, icons.ListFilter, label, "", 20, false).TextColor(muted)
+			}, func(m *kit.Menu) {
+				if m.Item(i18n.T(c, "session_order_recent")).Checked(p.sidebarSort == 0).Chosen() {
+					p.sidebarSort = 0
+				}
+				if m.Item(i18n.T(c, "session_order_created")).Checked(p.sidebarSort == 1).Chosen() {
+					p.sidebarSort = 1
+				}
+				if m.Item(i18n.T(c, "session_order_name")).Checked(p.sidebarSort == 2).Chosen() {
+					p.sidebarSort = 2
+				}
+				m.Separator()
+				if m.Item(i18n.T(c, "sidebar_sessions_active")).Checked(!p.sidebarArchived).Chosen() {
+					p.sidebarArchived = false
+				}
+				if m.Item(i18n.T(c, "sidebar_sessions_archived")).Checked(p.sidebarArchived).Chosen() {
+					p.sidebarArchived = true
+				}
+			}, kit.MenuOptions{Fill: true})
+		},
+		Empty: func(c *ui.Context) {
+			kit.EmptyBox(c, "empty", i18n.T(c, "bot_sidebar_empty"))
+		},
+		Limit: p.cfg.sidebarLimit,
+		Rows:  rows,
+	}}
 }
 
 func (p *controller) renderSidebar(c *ui.Context) {
@@ -410,7 +592,7 @@ func (p *controller) renderSidebar(c *ui.Context) {
 					row.Background(pal.Foreground.Alpha(0.04))
 				}
 				row.OnClick(func() {
-					p.selectContact(ct.Node, ct.Key)
+					p.selectSidebarContact(ct, protocol.SessionID{})
 				})
 				row.ContextMenu(func(m *ui.Menu) {
 					if m.Item(pinLabel).Disabled(!p.connected()).Chosen() {
@@ -448,43 +630,12 @@ func (p *controller) renderSidebar(c *ui.Context) {
 					case rowHovered:
 						under = pal.Background.Mix(pal.Foreground, 0.04)
 					}
-					warnFg := pal.Foreground
-					if pal.Dark {
-						warnFg = pal.Background
-					}
+					tone, description := contactIndicator(c, ct, badge)
+					row.Description(description)
 					ui.Box(c.Key("avatar-wrap")).Size(40, 40).Shrink(0).Children(func() {
 						renderContactAvatar(c, ct, 40, motion)
-						switch {
-						case badge.Failed:
-							ui.Box(c.Key("fail-badge")).Size(16, 16).Radius(8).
-								Background(pal.Danger).Border(1.5, under).Center().
-								Absolute().Top(-2).Right(-2).Children(func() {
-								ui.Text(c.Key("t"), "!").FontSize(kit.CaptionFont).TextColor(pal.DangerForeground).SingleLine()
-							})
-						case badge.WaitingCount == 1:
-							ui.Box(c.Key("wait-badge")).Height(18).Padding(0, 5).Radius(9).
-								Background(pal.Warning).Border(1.5, under).Center().
-								Absolute().Top(-4).Right(-4).Children(func() {
-								ui.Text(c.Key("t"), i18n.T(c, "bot_badge_waiting")).FontSize(kit.CaptionFont).TextColor(warnFg).SingleLine()
-							})
-						case badge.WaitingCount > 1:
-							countLabel := fmt.Sprintf("%d", badge.WaitingCount)
-							if badge.WaitingCount > 99 {
-								countLabel = "99+"
-							}
-							ui.Box(c.Key("wait-count-badge")).MinWidth(18).Height(18).Padding(0, 4).Radius(9).
-								Background(pal.Warning).Border(1.5, under).Center().
-								Absolute().Top(-4).Right(-4).Children(func() {
-								ui.Text(c.Key("t"), countLabel).FontSize(kit.CaptionFont).FontFeatures("tnum").TextColor(warnFg).SingleLine()
-							})
-						case ct.Unread:
-							ui.Box(c.Key("unread-badge")).Size(10, 10).Radius(5).
-								Background(pal.Danger).Border(1.5, under).
-								Absolute().Top(-1).Right(-1)
-						case ct.Replying || badge.Running:
-							ui.Box(c.Key("run-badge")).Size(10, 10).Radius(5).
-								Background(pal.Primary).Border(1.5, under).
-								Absolute().Top(-1).Right(-1)
+						if description != "" {
+							kit.StatusRing(c, tone, under).Label(description).Absolute().Top(-1).Right(-1)
 						}
 					})
 					ui.Column(c.Key("meta")).Grow(1).MinWidth(0).Gap(kit.TitleGap).Children(func() {
@@ -495,7 +646,7 @@ func (p *controller) renderSidebar(c *ui.Context) {
 								ui.Icon(c.Key("pin"), icons.Pin).FontSize(12).TextColor(pal.SecondaryInk()).Shrink(0)
 							}
 							if ts := formatBotTimestamp(c, ct.LastActivity); ts != "" {
-								ui.Text(c.Key("ts"), ts).FontSize(kit.CaptionFont).FontFeatures("tnum").TextColor(pal.SecondaryInk()).SingleLine().Shrink(0)
+								ui.Text(c.Key("ts"), ts).FontSize(kit.RowFont).FontFeatures("tnum").TextColor(pal.SecondaryInk()).SingleLine().Shrink(0)
 							}
 							if badge.Trailing != nil {
 								badge.Trailing(c)
@@ -515,4 +666,50 @@ func (p *controller) renderSidebar(c *ui.Context) {
 			}
 		})
 	})
+}
+
+func (p *controller) sortedContacts(c *ui.Context) []ContactView {
+	contacts := slices.Clone(p.contacts)
+	slices.SortFunc(contacts, func(a, b ContactView) int {
+		if a.Pinned != b.Pinned {
+			if a.Pinned {
+				return -1
+			}
+			return 1
+		}
+		switch p.sidebarSort {
+		case 1: // created
+			if d := cmp.Compare(b.CreationOrder, a.CreationOrder); d != 0 {
+				return d
+			}
+		case 2: // name
+			if d := strings.Compare(strings.ToLower(contactDisplayName(c, a)), strings.ToLower(contactDisplayName(c, b))); d != 0 {
+				return d
+			}
+		default: // updated
+			if d := cmp.Compare(b.LastActivity, a.LastActivity); d != 0 {
+				return d
+			}
+		}
+		return strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name))
+	})
+
+	return contacts
+}
+
+func (p *controller) welcomeTargets(c *ui.Context, node string) []shell.WelcomeTarget {
+	var targets []shell.WelcomeTarget
+	for _, ct := range p.sortedContacts(c) {
+		if node != "" && ct.Node.String() != node {
+			continue
+		}
+		targets = append(targets, shell.WelcomeTarget{
+			ID:     encodeBotPaneID(ct.Node, ct.Key, protocol.SessionID{}),
+			Group:  ct.Kind == "group",
+			Label:  contactDisplayName(c, ct),
+			Avatar: func(c *ui.Context, size float32) { renderContactAvatar(c, ct, size, kit.BotIdle) },
+			Open:   func() { p.startNewContactSession(ct.Node, ct.Key) },
+		})
+	}
+	return targets
 }

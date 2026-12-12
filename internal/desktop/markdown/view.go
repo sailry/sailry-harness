@@ -1170,7 +1170,7 @@ func (st *viewState) footnotes(c *ui.Context) {
 			st.scrollTo = -1
 		}
 		row.Children(func() {
-			ui.Text(c, itoa(num)+".").TextColor(th.Muted).FontSize(th.em(0.875)).Width(th.em(1.6)).Shrink(0).Unselectable()
+			ui.Text(c, itoa(num)+".").TextColor(th.Muted).FontSize(th.FontSize).Width(th.em(1.6)).Shrink(0).Unselectable()
 			ui.Column(c).Grow(1).Shrink(1).MinWidth(0).TextColor(th.Muted).Children(func() { st.blocks(c, i, false, base) })
 		})
 	}

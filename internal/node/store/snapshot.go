@@ -104,11 +104,6 @@ func Snapshot(ctx context.Context, db *sql.Conn, node protocol.NodeID) (protocol
 	} else if settings != nil {
 		value.ExternalBrowserSettingsRevision = settings.Revision
 	}
-	if settings, err := readPersonalSetting[protocol.ConversationSuggestionSettings](ctx, db, "suggestions"); err != nil {
-		return value, err
-	} else if settings != nil {
-		value.SuggestionSettingsRevision = settings.Revision
-	}
 	if rev, err := ReadMemoryRevision(ctx, db); err != nil {
 		return value, err
 	} else {

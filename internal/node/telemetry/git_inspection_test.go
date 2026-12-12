@@ -31,7 +31,7 @@ func TestGitInspectionOperationReport(t *testing.T) {
 		t.Fatal("invalid Sentry envelope")
 	}
 	fields := event.Contexts["sailry"]
-	if event.Message != "desktop.inspect_git:unavailable" || fields["stage"] != "parse_status" ||
+	if event.Message != "desktop.inspect_git:unavailable:unsupported_path_encoding" || fields["stage"] != "parse_status" ||
 		fields["reason"] != "unsupported_path_encoding" || fields["report_ref"] != ref {
 		t.Fatalf("Git inspection report = %q, %v", event.Message, fields)
 	}

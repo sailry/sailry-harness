@@ -44,6 +44,8 @@ func conversationCount(a *App) int {
 // beside the new draft, and Cmd+T opens another tab.
 func testPaneKeysFreshFromDraft(t *testing.T) {
 	a, tt := newTester(t)
+	tt.SetSize(1440, 820)
+	tt.Frame()
 	click(t, tt, i18n.In("en", "composer"))
 	tt.Key(ui.Cmd, ui.KeyN)
 	tt.Frame()
@@ -427,4 +429,52 @@ func TestViewZoomKeysReserved(t *testing.T) {
 			t.Errorf("Cmd+= after the dialog: %d", a.Settings.ViewZoom)
 		}
 	})
+}
+
+func TestSplitNeedsRoomBeforeCreatingDraft(t *testing.T) {
+	a, tt := newFastTester(t)
+	tt.SetSize(1180, 820)
+	tt.Frame()
+	click(t, tt, i18n.In("en", "composer"))
+	tt.Key(ui.Cmd, ui.KeyN)
+	tt.Frame()
+	tt.Frame()
+	group := a.panes.Displayed()
+	if group == nil || len(group.Targets()) != 2 {
+		t.Fatalf("expected two panes, got %v", group)
+	}
+	before, active := conversationCount(a), a.panes.Active
+	tt.Key(ui.Cmd, ui.KeyN)
+	tt.Frame()
+	if a.panes.Displayed() != group || conversationCount(a) != before || a.panes.Active != active || a.Sidebar.Selected != active.ID {
+		t.Fatal("a rejected split created a draft or changed the focused pane")
+	}
+	if !tt.HasText(i18n.In("en", "pane_too_narrow")) {
+		t.Fatal("missing width notice")
+	}
+	tt.SetSize(1540, 820)
+	tt.Frame()
+	tt.Key(ui.Cmd, ui.KeyN)
+	tt.Frame()
+	tt.Frame()
+	if conversationCount(a) != before+1 || len(a.panes.Displayed().Targets()) != 3 {
+		t.Fatal("a wider window did not allow another split")
+	}
+	// Shrinking or restoring a crowded layout must keep the existing panes.
+	tt.SetSize(1180, 820)
+	for range 3 {
+		tt.Frame()
+	}
+	if len(a.panes.Displayed().Targets()) != 3 {
+		t.Fatal("shrinking the window removed a pane")
+	}
+	var handles []ui.Rect
+	for _, entry := range tt.AccessAll() {
+		if entry.Role == ui.RoleSplitter && entry.Bounds.H > entry.Bounds.W {
+			handles = append(handles, entry.Bounds)
+		}
+	}
+	if len(handles) != 2 || handles[1].X-handles[0].X < MainMin+cardGap-1 {
+		t.Fatalf("the restored split squeezed the middle pane: %v", handles)
+	}
 }

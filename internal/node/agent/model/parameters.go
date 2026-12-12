@@ -14,11 +14,13 @@ import (
 const parametersKey = "sailry.parameters"
 
 type callParameters struct {
-	Body      map[string]any
-	Raw       map[string]json.RawMessage
-	Order     []string
-	Remove    []string
-	Developer bool
+	Body       map[string]any
+	Raw        map[string]json.RawMessage
+	Order      []string
+	Remove     []string
+	Developer  bool
+	Persistent *persistentRequest `json:"-"`
+	managed    *persistentFallback
 }
 
 func (*callParameters) Options() {}

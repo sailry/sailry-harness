@@ -430,10 +430,6 @@ func TestControllerLoginExplicitRecoveryContinuesAfterCompletedTool(t *testing.T
 	}}
 	node.modelFactory = func(context.Context, model.Binding) (fantasy.LanguageModel, error) { return script, nil }
 	if err := node.profile.Store.Node.Write(ctx, func(db *sql.Conn) error {
-		// The model counts below are the turn's own, without follow-up suggestions.
-		if _, _, err := store.SaveSuggestionSettings(ctx, db, protocol.ConversationSuggestionSettings{Enabled: false}); err != nil {
-			return err
-		}
 		run, err := store.ReadAgentRun(ctx, db, invocation.Run.Turn)
 		if err != nil {
 			return err

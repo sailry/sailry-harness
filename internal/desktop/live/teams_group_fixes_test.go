@@ -187,9 +187,9 @@ func TestDirectoryGroupComposerSyncsSettingsModelEdits(t *testing.T) {
 	firstModelID := modelKey(provider, "first-model")
 	updatedModelID := modelKey(provider, "updated-model")
 
-	makeSnap := func(modelName string, teamRev uint64) protocol.Snapshot {
-		snap := protocol.DefaultSnapshot()
-		snap.Node = protocol.NodeID{1}
+	local, source, _ := settingsPageFixture(t, protocol.NodeID{1}, true)
+	publish := func(modelName string, teamRev uint64) {
+		snap := local.Snapshot()
 		snap.Roles = []protocol.RoleProfile{{ID: roleID, Key: "assistant", Name: "Assistant", Revision: 1}}
 		snap.Teams = []protocol.TeamProfile{{
 			ID:       teamID,
@@ -219,15 +219,10 @@ func TestDirectoryGroupComposerSyncsSettingsModelEdits(t *testing.T) {
 				},
 			},
 		}}
-		return snap
+		publishSettingsPageSnapshot(t, local, source, snap)
 	}
-
-	local1 := client.New(&conversationTestTransport{snapshot: makeSnap("first-model", 1)})
-	if err := local1.Start(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = local1.Close() })
-	r, _ := mountSettingsPageFixture(t, local1, shell.Assemble(teamsdesktop.Register))
+	publish("first-model", 1)
+	r, _ := mountSettingsPageFixture(t, local, shell.Assemble(teamsdesktop.Register))
 	r.initTeams()
 
 	cv := &viewmodel.Conversation{ID: sessionID.String()}
@@ -246,12 +241,7 @@ func TestDirectoryGroupComposerSyncsSettingsModelEdits(t *testing.T) {
 	}
 
 	// Simulate editing the group's member model in Settings -> Groups.
-	local2 := client.New(&conversationTestTransport{snapshot: makeSnap("updated-model", 2)})
-	if err := local2.Start(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = local2.Close() })
-	r.controller = local2
+	publish("updated-model", 2)
 	r.snapshotRead = false
 	r.projectTeamComposer(cv, comp, ctx, "en")
 	if got := comp.MemberModels[roleID.String()]; got == nil || got.Model != updatedModelID {

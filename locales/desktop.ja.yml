@@ -1,0 +1,43 @@
+composer_permission_smart: スマート権限
+composer_permission_smart_description: 通常・サンドボックス内の操作を自動承認し、リスクのある編集やコマンドは確認する
+backup_clean_storage: ストレージの整理とデータベース圧縮
+backup_clean_storage_action: 整理する
+backup_clean_storage_done: ストレージを整理し、%{size} を解放しました
+backup_clean_storage_worktrees: 未使用のワークツリーを %{count} 件削除しました
+backup_clean_storage_nothing: 整理できる不要データはありません
+backup_clean_storage_failed: ストレージの整理に失敗しました
+settings_message_send_mode: メッセージ送信方法
+settings_message_send_mode_description: 応答中はデフォルトで Tab でキュー送信、Enter で即時ガイドします。切り替えると入れ替わります
+message_send_mode_tab: Tab
+message_send_mode_enter: Enter
+skills_install_failed: スキルのインストールに失敗しました
+provider_login_plugin_disabled: サインインプラグインが無効です。プラグインで有効にしてもう一度お試しください
+provider_login_plugin_unavailable: サインインプラグインがインストールされていません。プラグインからインストールしてもう一度お試しください
+appearance_color_schemes: カラースキーム
+appearance_scheme_default: デフォルト
+appearance_scheme_ocean: オーシャン
+appearance_scheme_nord: ノード
+appearance_scheme_everforest: エバーフォレスト
+appearance_scheme_warm_paper: ウォームペーパー
+appearance_scheme_catppuccin: キャットプッチーノ
+appearance_scheme_rose_pine: ロゼパイン
+appearance_scheme_tokyo_night: トウキョウナイト
+appearance_scheme_graphite: グラファイト
+appearance_background: カスタム背景画像
+appearance_background_choose: 画像を選択
+appearance_background_change: 画像を変更
+appearance_background_clear: クリア
+appearance_background_empty: カスタム背景画像が選択されていません
+appearance_background_auto_dim: ダークモードで自動減光
+appearance_background_auto_dim_detail: ダークモード時に明るい背景を自動で暗くします
+appearance_background_dim: ダークモード減光
+appearance_background_opacity: 画像の不透明度
+appearance_background_saved: 背景画像を更新しました
+appearance_background_invalid: 画像を読み込めませんでした（PNG、JPG、WebP対応）
+appearance_scheme_gruvbox: Gruvbox
+appearance_scheme_solarized: Solarized
+appearance_scheme_dracula: Dracula
+appearance_scheme_kanagawa: 神奈川
+appearance_scheme_one_dark: One Dark
+appearance_scheme_ayu: Ayu
+appearance_scheme_github: GitHub

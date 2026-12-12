@@ -10,6 +10,9 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/composer"
 	"github.com/sailry/sailry-harness/internal/desktop/conversation"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
+	"github.com/sailry/sailry-harness/internal/desktop/icons"
+	"github.com/sailry/sailry-harness/internal/desktop/kit"
+	"github.com/sailry/sailry-harness/internal/desktop/theme"
 	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
 )
 
@@ -65,24 +68,15 @@ func TestConversationWidthDuringNavigation(t *testing.T) {
 	a, tt := conversationLayoutFixture(t, width)
 	for _, open := range []bool{false, true} {
 		before, _ := conversationLayoutRects(t, tt)
-		cardRight := func() float32 {
-			t.Helper()
-			card, ok := tt.AccessByRole(ui.RoleComplementary, i18n.In("en", "chat_assets_title"))
-			if !ok {
-				t.Fatal("the activity column disappeared during sidebar motion")
-			}
-			return card.Bounds.X + card.Bounds.W
-		}
-		edge := cardRight()
 		beforeCenter := before.X + before.W/2
 		a.NavOpen = open
 		tt.Frame()
 		start, startInput := conversationLayoutRects(t, tt)
-		wantWidth := float32(width - RailWidth - 1)
+		wantWidth := float32(width - RailWidth - cardGap - 2)
 		wantLeft := float32(RailWidth + 1)
 		if open {
-			wantWidth -= NavWidth
-			wantLeft += NavWidth
+			wantWidth -= NavWidth + cardGap
+			wantLeft += NavWidth + cardGap
 		}
 		if !layoutNear(a.mainLayoutWidth, wantWidth) {
 			t.Fatalf("navigation open %v starts at main layout width %.1f, want destination %.1f", open, a.mainLayoutWidth, wantWidth)
@@ -93,20 +87,16 @@ func TestConversationWidthDuringNavigation(t *testing.T) {
 		if !layoutNear(start.X+start.W/2, beforeCenter) || !layoutNear(startInput.X+startInput.W/2, beforeCenter) {
 			t.Fatalf("navigation open %v jumped the content center from %.1f: list %v, composer %v", open, beforeCenter, start, startInput)
 		}
-		if !layoutNear(cardRight(), edge) {
-			t.Fatal("sidebar motion moved the activity card away from the right edge")
-		}
+
 		tt.Advance(60 * time.Millisecond)
 		middle, middleInput := conversationLayoutRects(t, tt)
 		if !layoutNear(a.mainLayoutWidth, wantWidth) || !layoutNear(middleInput.W, startInput.W) {
 			t.Fatalf("navigation open %v reflowed while moving: main %.1f, list %v -> %v, composer %v -> %v", open, a.mainLayoutWidth, start, middle, startInput, middleInput)
 		}
-		if !layoutNear(cardRight(), edge) {
-			t.Fatal("the activity card drifted during sidebar motion")
-		}
+
 		tt.Advance(time.Second)
 		end, endInput := conversationLayoutRects(t, tt)
-		if !layoutNear(end.W, wantWidth) || !layoutNear(end.X, wantLeft) || !layoutNear(end.X+end.W, float32(width)) || !layoutNear(endInput.W, startInput.W) {
+		if !layoutNear(end.W, wantWidth) || !layoutNear(end.X, wantLeft) || !layoutNear(end.X+end.W, float32(width-cardGap-1)) || !layoutNear(endInput.W, startInput.W) {
 			t.Fatalf("navigation open %v ended at list %v and composer %v", open, end, endInput)
 		}
 		startCenter, middleCenter, endCenter := start.X+start.W/2, middle.X+middle.W/2, end.X+end.W/2
@@ -116,22 +106,15 @@ func TestConversationWidthDuringNavigation(t *testing.T) {
 	}
 }
 
-// Window resizing follows the supplied width immediately, including crossing
-// the card/popover boundary. It adds no trailing content-width animation.
+// Window resizing follows the supplied card width without a trailing animation.
 func TestConversationWindowResizeIsImmediate(t *testing.T) {
 	a, tt := conversationLayoutFixture(t, 1850)
 	for _, width := range []int{1500, 1320, 1700, 1850} {
 		tt.SetSize(width, 820)
 		list, input := conversationLayoutRects(t, tt)
-		mainWidth := float32(width - RailWidth - 1 - NavWidth)
-		// Beside the activity card (overviewPlace's middle tier) the
-		// content centers in what the card's band leaves.
-		var aside float32
-		if mainWidth >= overviewPairMin && mainWidth < overviewSideMin {
-			aside = overviewSide
-		}
-		wantCenter := float32(RailWidth+1+NavWidth) + (mainWidth-aside)/2
-		if !layoutNear(a.mainLayoutWidth, mainWidth) || !layoutNear(list.W, mainWidth) || !layoutNear(list.X+list.W, float32(width)) || !layoutNear(input.X+input.W/2, wantCenter) {
+		mainWidth := float32(width - RailWidth - 2 - NavWidth - 2*cardGap)
+		wantCenter := float32(RailWidth+1+NavWidth+cardGap) + mainWidth/2
+		if !layoutNear(a.mainLayoutWidth, mainWidth) || !layoutNear(list.W, mainWidth) || !layoutNear(list.X+list.W, float32(width-cardGap-1)) || !layoutNear(input.X+input.W/2, wantCenter) {
 			t.Fatalf("window width %d did not apply immediately: main %.1f, list %v, composer %v; want full viewport %.1f with content centered %.1f", width, a.mainLayoutWidth, list, input, mainWidth, wantCenter)
 		}
 		tt.Advance(300 * time.Millisecond)
@@ -142,8 +125,7 @@ func TestConversationWindowResizeIsImmediate(t *testing.T) {
 	}
 }
 
-// The activity card fits in the centered content's right margin, while the
-// transcript's own scrollbar remains reachable at the main pane's far edge.
+// The transcript scrollbar stays at the main card's edge with or without a panel.
 func TestConversationScrollViewportBesideActivity(t *testing.T) {
 	for _, panelOpen := range []bool{false, true} {
 		t.Run(fmt.Sprintf("details_%t", panelOpen), func(t *testing.T) {
@@ -165,16 +147,15 @@ func TestConversationScrollViewportBesideActivity(t *testing.T) {
 			tt.Advance(time.Second)
 			tt.Frame()
 			list, input := conversationLayoutRects(t, tt)
-			right := float32(width)
+			right := float32(width - cardGap - 1)
 			if panelOpen {
-				right -= a.PanelWidth
+				right -= a.PanelWidth + cardGap
 			}
 			if !layoutNear(list.X+list.W, right) || !layoutNear(list.W, a.mainLayoutWidth) {
 				t.Fatalf("activity narrowed the transcript viewport %v; want right edge %.1f and width %.1f", list, right, a.mainLayoutWidth)
 			}
-			card, ok := tt.AccessByRole(ui.RoleComplementary, i18n.In("en", "chat_assets_title"))
-			if !ok || !layoutNear(card.Bounds.X+card.Bounds.W, right-overviewCardInset-8) {
-				t.Fatalf("activity card does not stay inside the right edge: %v", card.Bounds)
+			if _, ok := tt.AccessByRole(ui.RoleComplementary, i18n.In("en", "chat_assets_title")); ok {
+				t.Fatal("activity must not float over the transcript")
 			}
 			if !layoutNear(input.X+input.W/2, list.X+list.W/2) {
 				t.Fatalf("composer %v is not centered in the full viewport %v", input, list)
@@ -183,8 +164,7 @@ func TestConversationScrollViewportBesideActivity(t *testing.T) {
 			if !state.AtEnd() {
 				t.Fatal("the scroll fixture did not start at its end")
 			}
-			// Reveal the native scrollbar, then page up on its track past the
-			// activity card. This must scroll the transcript, not the card.
+			// Reveal the transcript scrollbar and page up on its track.
 			x, y := right-5, list.Y+24
 			tt.Move(x, y)
 			tt.Advance(300 * time.Millisecond)
@@ -194,5 +174,122 @@ func TestConversationScrollViewportBesideActivity(t *testing.T) {
 				t.Fatal("the transcript scrollbar at the main pane's far right did not page the conversation")
 			}
 		})
+	}
+}
+
+func TestSwitchConversationRestoresPanelWithoutSlide(t *testing.T) {
+	a, tt := conversationLayoutFixture(t, 1440)
+	first := a.Sidebar.Selected
+	next := *a.Data.Find(first)
+	next.ID, next.Title = "layout-second", "Second conversation"
+	a.Data.Unassigned = append(a.Data.Unassigned, &next)
+	a.PanelOpen = true
+	still(tt)
+	for _, id := range []string{next.ID, first, next.ID} {
+		a.OpenConversation(id)
+		tt.Frame()
+		list, input := conversationLayoutRects(t, tt)
+		if a.PanelOpen != (id == first) {
+			t.Fatalf("session %s inherited the other panel", id)
+		}
+		still(tt)
+		after, settled := conversationLayoutRects(t, tt)
+		if !layoutNear(list.X, after.X) || !layoutNear(input.X, settled.X) || !layoutNear(input.W, settled.W) {
+			t.Fatalf("session %s moved after switching: %v -> %v, %v -> %v", id, list, after, input, settled)
+		}
+	}
+}
+
+// Exercise the product title bar, including its supplied logo, on both
+// sides of the window. Folding a column must not reset the other one.
+func TestProductConversationColumns(t *testing.T) {
+	a, tt := newTester(t)
+	a.Messages.Logo = icons.Logo(nil)
+	usage := a.SelectedConversation().Session.Usage
+	usage.Window, usage.Context = 272000, 0.14
+	first := a.Sidebar.Selected
+	a.OpenConversation(themeChat)
+	a.OpenConversation(first)
+	tt.SetLocale("zh-CN")
+	tt.SetSize(1440, 900)
+	tt.SetTitleBar(ui.TitleBar{Left: 80})
+	a.Mode = theme.Dark
+	still(tt)
+	button := func(key string) ui.Rect {
+		t.Helper()
+		b, ok := headerButton(tt, i18n.In("zh-CN", key))
+		if !ok || b.Disabled {
+			t.Fatalf("missing header action %q", key)
+		}
+		return b.Bounds
+	}
+	press := func(key string) {
+		t.Helper()
+		b := button(key)
+		tt.ClickAt(b.X+b.W/2, b.Y+b.H/2)
+		still(tt)
+	}
+	press("details")
+	if !a.PanelOpen || a.Panel.Active.Kind != overviewKind || a.Panel.Active.ID != a.Sidebar.Selected {
+		t.Fatalf("first open missed the current conversation: %v", a.Panel.Active)
+	}
+	for _, id := range []string{themeChat, first} {
+		if b, ok := headerButton(tt, a.Data.Find(id).Title); !ok || b.Checked != (id == first) {
+			t.Fatalf("workspace tab %q lost its place or selection when opening the panel", id)
+		}
+	}
+	tt.Move(1, 1)
+	still(tt)
+	for _, key := range []string{"sidebar_workspace", "chat_assets_current", "chat_assets_usage"} {
+		if !tt.HasText(i18n.In("zh-CN", key)) {
+			t.Fatalf("missing %s", key)
+		}
+	}
+	// The context tab shares the window band with the fold button.
+	if b := button("reference_group_context"); !inPanelBand(b, 1440-cardGap-a.PanelWidth) || !layoutNear(b.Y+b.H/2, HeaderHeight/2) {
+		t.Errorf("context tab outside the details header: %v", b)
+	}
+	// The sidebar and conversation headings share the next centerline.
+	wantCenter := float32(HeaderHeight + 1 + kit.PanelHeaderHeight/2)
+	for _, key := range []string{"conversation", "chat_search"} {
+		found := false
+		for _, info := range tt.AccessAll() {
+			b := info.Bounds
+			if info.Role != ui.RoleButton || info.Name != i18n.In("zh-CN", key) || b.Y < HeaderHeight || b.Y >= HeaderHeight+kit.PanelHeaderHeight || b.X < RailWidth {
+				continue
+			}
+			found = true
+			if !layoutNear(b.Y+b.H/2, wantCenter) {
+				t.Errorf("header control %s at %v, want center %v", key, b, wantCenter)
+			}
+		}
+		if !found {
+			t.Errorf("missing panel header control %s", key)
+		}
+	}
+	snapshot(t, tt, "harness-dark")
+	a.Mode = theme.Light
+	tt.SetTitleBar(ui.TitleBar{Right: 138})
+	still(tt)
+	for _, info := range tt.AccessAll() {
+		if b := info.Bounds; info.Role == ui.RoleButton && b.Y >= 0 && b.Y+b.H <= HeaderHeight && b.X+b.W > 1440-138 {
+			t.Fatalf("%q overlaps the system buttons: %v", info.Name, b)
+		}
+	}
+	if b := button("details"); b.X+b.W != 1440-HeaderInsets(ui.TitleBar{Right: 138}) {
+		t.Fatalf("the system buttons displaced the details toggle: %v", b)
+	}
+	snapshot(t, tt, "harness-light")
+	press("sidebar_toggle")
+	tt.Move(1, 1)
+	tt.SetTitleBar(ui.TitleBar{Left: 80})
+	still(tt)
+	if b := button("sidebar_toggle"); b.X < 80+28 || a.NavOpen || !a.PanelOpen {
+		t.Fatalf("collapsed navigation overlaps the product mark or changed the panel: %v", b)
+	}
+	snapshot(t, tt, "harness-collapsed")
+	press("details")
+	if a.PanelOpen || a.NavOpen || len(a.Panel.Tabs) != 1 {
+		t.Fatal("folding the panel lost its tab or expanded navigation")
 	}
 }

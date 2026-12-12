@@ -223,10 +223,10 @@ func relocateRestored(ctx context.Context, db *sql.Conn, original, target string
 		var path string
 		switch source.Kind {
 		case "file":
-			value, _ := dispatchValue[protocol.KnowledgeSourceFilePayload](source.Data)
+			value, _ := protocol.DataAs[protocol.KnowledgeSourceFilePayload](source.Data)
 			path = value.Path
 		case "directory":
-			value, _ := dispatchValue[protocol.KnowledgeSourceDirectoryPayload](source.Data)
+			value, _ := protocol.DataAs[protocol.KnowledgeSourceDirectoryPayload](source.Data)
 			path = value.Path
 		default:
 			continue

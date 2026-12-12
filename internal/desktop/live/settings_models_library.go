@@ -5,12 +5,14 @@ import (
 	"fmt"
 	"slices"
 
+	"github.com/egoist/mygo/netproxy"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/client"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/kit"
 	"github.com/sailry/sailry-harness/internal/desktop/settings"
 	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
+	"github.com/sailry/sailry-harness/internal/localmodels/assets"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
@@ -32,6 +34,7 @@ type modelLibraryState struct {
 	versions   map[string][]protocol.ModelsVersion
 	resolving  map[string]bool
 	generation uint64
+	probingHub bool
 	ctx        context.Context
 	cancel     context.CancelFunc
 }
@@ -42,13 +45,31 @@ type modelLibraryState struct {
 func (r *Runtime) libraryFrame(owner *Runtime) {
 	lib := &r.localModels.library
 	m := r.App.Settings
+	if !m.DefaultHubReady {
+		if cached, ok := assets.FastestHubCached(); ok {
+			m.DefaultHub = libraryHubIndex(cached)
+			m.DefaultHubReady = true
+		} else if !lib.probingHub {
+			lib.probingHub = true
+			if !r.async(func() {
+				hub := assets.ProbeFastestHub(r.ctx, assets.Client(netproxy.Transport()))
+				r.enqueue(func(*ui.Context) {
+					r.App.Settings.DefaultHub = libraryHubIndex(hub)
+					r.App.Settings.DefaultHubReady = true
+					r.localModels.library.probingHub = false
+				})
+			}) {
+				lib.probingHub = false
+			}
+		}
+	}
 	request := m.LibraryRequest()
 	if !request.Open || owner == nil {
 		if lib.owner != nil {
 			if lib.cancel != nil {
 				lib.cancel()
 			}
-			*lib = modelLibraryState{generation: lib.generation + 1}
+			*lib = modelLibraryState{generation: lib.generation + 1, probingHub: lib.probingHub}
 		}
 		return
 	}
@@ -66,7 +87,7 @@ func (r *Runtime) searchLibrary(owner *Runtime, request settings.LibraryRequest)
 	if lib.cancel != nil {
 		lib.cancel()
 	}
-	*lib = modelLibraryState{request: request, owner: owner, generation: lib.generation + 1,
+	*lib = modelLibraryState{request: request, owner: owner, generation: lib.generation + 1, probingHub: lib.probingHub,
 		details: map[string]protocol.ModelsDefinition{}, versions: map[string][]protocol.ModelsVersion{}, resolving: map[string]bool{}}
 	lib.ctx, lib.cancel = context.WithCancel(owner.ctx)
 	r.App.Settings.LibraryLoad.Loaded = false
@@ -697,6 +718,13 @@ func libraryHubKey(hub protocol.ModelsHub) string {
 		return "model_library_modelscope"
 	}
 	return "model_library_huggingface"
+}
+
+func libraryHubIndex(hub protocol.ModelsHub) int {
+	if hub == protocol.ModelsHubModelScope {
+		return 1
+	}
+	return 0
 }
 
 // libraryKindKey is the kind's i18n key (settings.Models*).

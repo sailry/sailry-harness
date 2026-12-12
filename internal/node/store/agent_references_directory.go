@@ -32,6 +32,11 @@ type agentDirectoryPage struct {
 	NextBefore *uint64               `json:"next_before"`
 }
 
+// Scope candidates before pagination and before hashing the directory.
+// Unrelated conversations must neither consume a page nor invalidate its cursor.
+const historyContactPredicate = ` AND (?6='' OR s.id=?4 OR s.id IN (
+ SELECT session FROM session_associations WHERE directory=?6 AND namespace=?7 AND kind=?8 AND identity=?9))`
+
 func readAgentDirectory(ctx context.Context, db *sql.Conn, node protocol.NodeID, source protocol.Session, options agentReferenceList) ([]byte, error) {
 	limit := uint16(20)
 	if options.Limit != nil {
@@ -48,7 +53,7 @@ func readAgentDirectory(ctx context.Context, db *sql.Conn, node protocol.NodeID,
 		return nil, fault(protocol.ErrorCodeRevisionConflict, "session directory changed")
 	}
 	if options.Before != nil {
-		if err = referenceCursorSession(ctx, db, *options.Before, source.Project); err != nil {
+		if err = referenceCursorSession(ctx, db, *options.Before, source); err != nil {
 			return nil, err
 		}
 	}
@@ -64,7 +69,11 @@ func readAgentDirectory(ctx context.Context, db *sql.Conn, node protocol.NodeID,
 	if err != nil {
 		return nil, err
 	}
-	rows, err := db.QueryContext(ctx, "SELECT rowid,id,worktree,state,history_revision FROM sessions WHERE project IS ?1 AND state!='removed' AND rowid<?2 AND (?3 OR id!=?4) AND (project IS NOT NULL OR coalesce(owner,(SELECT id FROM users WHERE local=1))=?5) ORDER BY rowid DESC LIMIT 257", project, before, options.IncludeCurrent, source.ID.String(), user.ID.String())
+	a := historyContact(source)
+	rows, err := db.QueryContext(ctx, `SELECT s.rowid,s.id,s.worktree,s.state,s.history_revision FROM sessions s
+ WHERE s.project IS ?1 AND s.state!='removed' AND s.rowid<?2 AND (?3 OR s.id!=?4)
+ AND (s.project IS NOT NULL OR coalesce(s.owner,(SELECT id FROM users WHERE local=1))=?5)`+historyContactPredicate+`
+ ORDER BY s.rowid DESC LIMIT 257`, project, before, options.IncludeCurrent, source.ID.String(), user.ID.String(), a.Directory, a.Namespace, a.Kind, a.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -138,12 +147,13 @@ func agentDirectoryRevision(ctx context.Context, db *sql.Conn, source protocol.S
 	if err != nil {
 		return "", err
 	}
+	a := historyContact(source)
 	rows, err := db.QueryContext(ctx, `SELECT s.rowid,s.id,s.worktree,s.state,s.history_revision,
  (SELECT body FROM agent_state WHERE owner=s.id AND key=?3),
  (SELECT a.body FROM conversation_turns h JOIN turns t ON t.id=h.turn JOIN agent_runs a ON a.turn=t.id
  WHERE h.session=s.id ORDER BY (json_extract(a.body,'$.status') IN ('running','stopping')) DESC,
  (json_extract(a.body,'$.status')='queued'),t.rowid DESC LIMIT 1)
- FROM sessions s WHERE s.project IS ?1 AND (?2 OR s.id!=?4) AND (s.project IS NOT NULL OR coalesce(s.owner,(SELECT id FROM users WHERE local=1))=?5) ORDER BY s.rowid`, project, include, sessionTitleKey, source.ID.String(), user.ID.String())
+ FROM sessions s WHERE s.project IS ?1 AND (?2 OR s.id!=?4) AND (s.project IS NOT NULL OR coalesce(s.owner,(SELECT id FROM users WHERE local=1))=?5)`+historyContactPredicate+` ORDER BY s.rowid`, project, include, sessionTitleKey, source.ID.String(), user.ID.String(), a.Directory, a.Namespace, a.Kind, a.ID)
 	if err != nil {
 		return "", err
 	}

@@ -5,6 +5,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
+	"github.com/sailry/sailry-harness/internal/desktop/kit"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
 )
 
@@ -84,6 +85,30 @@ func TestReplyFailureStaysAboveActionsOutsideWork(t *testing.T) {
 					t.Fatal("opening work lost the original tool output or provider failure")
 				}
 			})
+		}
+	}
+}
+
+func TestDiagnosticUsesMessageSize(t *testing.T) {
+	state := New()
+	d := Diagnostic{Title: "Failure", Fields: [][2]string{{"code", "unavailable"}}, Detail: "HTTP 409"}
+	for _, size := range []uint8{kit.RowFont, 18} {
+		var want float32
+		tt := ui.NewTester(func(c *ui.Context) {
+			theme.Apply(c, "", theme.Dark)
+			kit.SetPreferences(c, kit.Preferences{MessageTextSize: size})
+			want, _ = c.MeasureText(0, ui.Span{Text: "code", Size: float32(size)})
+			state.diagnostic(c, &d)
+		}, 600, 200)
+		tt.Frame()
+		key, ok := tt.Find("code")
+		if !ok || key.W < want-1 || key.W > want+1 {
+			t.Errorf("field at size %d has width %v, want %v", size, key.W, want)
+		}
+		value, field := tt.Find("unavailable")
+		detail, message := tt.Find(d.Detail)
+		if !field || !message || value.H < float32(size) || detail.H < 1.5*float32(size)-1 {
+			t.Errorf("diagnostic at size %d: value %v, detail %v", size, value, detail)
 		}
 	}
 }

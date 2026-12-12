@@ -160,9 +160,17 @@ type ConversationDiscoveryCapabilities struct {
 	Efforts       *[]Effort                          `json:"efforts"`
 	DefaultEffort *Effort                            `json:"default_effort"`
 	Anthropic     *ConversationAnthropicCapabilities `json:"anthropic,omitempty"`
+	// Persistent is present only when account discovery advertised this mode.
+	Persistent *ConversationPersistentCapabilities `json:"persistent,omitempty"`
 	// Options are what a plugin adapter's discovery recorded about the model
 	// for its own prepare, which receives them in its request options.
 	Options map[string]json.RawMessage `json:"options,omitempty"`
+}
+
+// ConversationPersistentCapabilities records the optional time budget of a
+// persistent turn. A zero budget means the account supplied no duration.
+type ConversationPersistentCapabilities struct {
+	BudgetSeconds uint32 `json:"budget_seconds,omitempty"`
 }
 
 // ConversationAnthropicCapabilities records the request modes reported by the Models API.

@@ -364,9 +364,11 @@ func firstRun(t *testing.T) {
 	}
 
 	// New session over the draft keeps that one draft and creates nothing.
-	if err := tester.Click(text("conversation")); err != nil {
-		t.Fatal(err)
+	newChat, found := tester.AccessByRole(ui.RoleButton, text("conversation"))
+	if b := newChat.Bounds; !found || b.X < shell.RailWidth || b.X+b.W > shell.RailWidth+r.App.NavWidth || b.Y <= shell.HeaderHeight {
+		t.Fatalf("no New session button in the sidebar: %+v", newChat)
 	}
+	tester.ClickAt(newChat.Bounds.X+newChat.Bounds.W/2, newChat.Bounds.Y+newChat.Bounds.H/2)
 	settle()
 	if r.App.Sidebar.Selected != draft || len(r.App.Data.Unassigned) != 1 || count("create_session") != 0 || len(controller.Snapshot().Sessions) != 0 {
 		t.Fatalf("New session stacked a draft or created a session: selected %q, %d conversations", r.App.Sidebar.Selected, len(r.App.Data.Unassigned))
@@ -431,7 +433,13 @@ func firstRun(t *testing.T) {
 		t.Fatalf("the conversation page redrew %d times and sent %v while idle", frames, sent()[before:])
 	}
 
-	// A draft with input survives navigation; once emptied and deselected, it leaves no trace.
+	// New session keeps a tab, which protects even an empty draft. Release
+	// the tab before testing whether the input alone survives navigation.
+	tester.Key(ui.Cmd, ui.KeyW)
+	settle()
+	if len(r.App.Prefs().Tabs) != 0 || r.App.Sidebar.Selected != draft || comp.Draft != "hello" {
+		t.Fatal("closing the last tab changed the active draft or retained its tab")
+	}
 	r.App.Navigate(shell.SettingsPage)
 	settle()
 	if r.App.Data.Find(draft) == nil || comp.Draft != "hello" {
@@ -585,6 +593,8 @@ func firstRunChinese(t *testing.T, r *Runtime, tester *ui.Tester, catalog *i18n.
 		settle()
 	}
 
+	// Release the previous shortcut before checking translated copy.
+	tester.HoldModifiers(0)
 	tester.SetLocale("zh-CN")
 	r.App.Navigate(shell.ConversationPage)
 	r.App.Sidebar.NewChat()
@@ -642,30 +652,19 @@ func firstRunChinese(t *testing.T, r *Runtime, tester *ui.Tester, catalog *i18n.
 		}
 		header = append(header, info)
 	}
-	names := func() (all []string) {
-		for _, info := range header {
-			all = append(all, info.Name)
-		}
-		return
+	if len(header) != 2 || header[0].Name != zh("sidebar_toggle") || header[1].Name != zh("details") {
+		t.Fatalf("unexpected draft window buttons: %+v", header)
 	}
-	if !slices.Equal(names(), []string{zh("sidebar_toggle"), zh("details")}) {
-		t.Fatalf("the header's buttons are %q", names())
+	if b := header[0].Bounds; b.W != shell.HeaderButton || b.H != shell.HeaderButton || b.Y != (shell.HeaderHeight-shell.HeaderButton)/2 {
+		t.Errorf("the navigation toggle is misplaced: %v", b)
 	}
-	for index, info := range header {
-		if info.Bounds.W != shell.HeaderButton || info.Bounds.H != shell.HeaderButton || info.Bounds.Y != header[0].Bounds.Y {
-			t.Errorf("header button %q is %v, want %v square at %v", info.Name, info.Bounds, shell.HeaderButton, header[0].Bounds.Y)
-		}
-		// The title lies between the navigation's toggle and the rest.
-		if index > 0 && header[index-1].Name != zh("sidebar_toggle") {
-			if gap := info.Bounds.X - (header[index-1].Bounds.X + header[index-1].Bounds.W); gap != shell.ButtonGap {
-				t.Errorf("%q starts %v after %q, want %v", info.Name, gap, header[index-1].Name, shell.ButtonGap)
-			}
-		}
+	details := button(zh("details"))
+	if b := details.Bounds; b.W != shell.HeaderButton || b.H != shell.HeaderButton || b.Y != (shell.HeaderHeight-shell.HeaderButton)/2 || b.X < tab.Bounds.X+tab.Bounds.W {
+		t.Errorf("the details toggle is outside the window header: %v", b)
 	}
 	shots("first-run-draft")
 
 	// New session over the draft stays enabled and puts the caret back.
-	details := button(zh("details"))
 	click(details)
 	if tester.Focused(zh("composer")) {
 		t.Fatal("the editor kept the focus when the details opened")

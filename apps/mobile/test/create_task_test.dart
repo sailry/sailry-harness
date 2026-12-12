@@ -139,7 +139,9 @@ void main() {
     addTearDown(foreign.dispose);
     addTearDown(unassigned.dispose);
     expect(draft.worktree?['id'], 'tree-linked');
-    expect(foreign.worktree?['id'], 'tree-a');
+    expect(foreign.worktree, isNull);
+    await foreign.send(message: 'Wrong project');
+    expect(requested, isNull);
     expect(unassigned.worktree, isNull);
     host.notifyListeners();
     expect(draft.worktree?['id'], 'tree-linked');
@@ -147,6 +149,53 @@ void main() {
     expect(requested!['project'], 'project-a');
     expect(requested!['worktree'], 'tree-linked');
   });
+
+  test(
+    'a missing workspace blocks sending until restored or reselected',
+    () async {
+      for (final restore in [true, false]) {
+        final requests = <Map<String, dynamic>>[];
+        final host = HostConnection.test(
+          id: 'host',
+          label: 'Host',
+          snapshot: snapshot('a'),
+          command: startAndRead(requests.add),
+        );
+        addTearDown(host.dispose);
+        final main = {'id': 'tree-a', 'project': 'project-a'};
+        final linked = {'id': 'tree-linked', 'project': 'project-a'};
+        final draft = CreationDraft(
+          host,
+          initialProject: 'project-a',
+          initialWorktree: restore ? 'tree-linked' : null,
+        );
+        addTearDown(draft.dispose);
+        draft.input.text = 'Use my workspace';
+        if (restore) expect(draft.worktree, isNull);
+        host.snapshot['worktrees'] = [linked, main];
+        host.notifyListeners();
+        if (!restore) draft.selectWorktree(linked);
+        host.snapshot['worktrees'] = [main, linked];
+        host.notifyListeners();
+        expect(draft.worktree?['id'], 'tree-linked');
+        host.snapshot['worktrees'] = [main];
+        host.notifyListeners();
+        host.notifyListeners();
+        expect(draft.worktree, isNull);
+        await draft.send(message: draft.input.text);
+        expect(requests, isEmpty);
+        expect(draft.input.text, 'Use my workspace');
+        if (restore) {
+          host.snapshot['worktrees'] = [main, linked];
+          host.notifyListeners();
+        } else {
+          draft.selectWorktree(main);
+        }
+        await draft.send(message: draft.input.text);
+        expect(requests.single['worktree'], restore ? 'tree-linked' : 'tree-a');
+      }
+    },
+  );
 
   test('Chats selection survives host refresh and clears worktree', () {
     final host = HostConnection.test(

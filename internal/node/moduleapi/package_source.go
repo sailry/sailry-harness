@@ -71,11 +71,14 @@ type ProjectTaskStopHost interface {
 
 // TurnCompletionEvent carries the outcome and final assistant reply of an ended turn.
 type TurnCompletionEvent struct {
-	Session   protocol.SessionID
-	Turn      protocol.TurnID
-	Status    protocol.ConversationStatus
-	ReplyText string
-	Error     string
+	// Origin is captured from the admitted run, never from message text.
+	OriginModule string `json:"-"`
+	OriginLabel  string `json:"-"`
+	Session      protocol.SessionID
+	Turn         protocol.TurnID
+	Status       protocol.ConversationStatus
+	ReplyText    string
+	Error        string
 }
 
 // SessionTranscriptEntry is a bounded, read-only excerpt of one visible

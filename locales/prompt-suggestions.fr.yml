@@ -1,7 +1,0 @@
-settings_prompt_suggestions: "Suggestions de messages"
-settings_prompt_suggestions_description: "Suggère quoi demander ensuite après chaque réponse"
-settings_suggestion_model: "Modèle des suggestions"
-settings_suggestion_model_follow: "Modèle de la conversation"
-suggestion_settings_failed: "Impossible de charger ou d’enregistrer les réglages des suggestions"
-suggestion_settings_conflict: "Les réglages des suggestions ont changé ; rechargez-les"
-suggestion_settings_unknown: "L’enregistrement n’a pas pu être confirmé ; rechargez pour vérifier"

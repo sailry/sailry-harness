@@ -969,6 +969,11 @@ welcome_plan_detail: "Clarifier les objectifs et les étapes"
 welcome_plan_prompt: "Aidez-moi à faire un plan étape par étape pour les travaux de développement à venir"
 composer_connection_preview: "· Aperçu de l'interface utilisateur"
 composer_attachment: "Ajouter une pièce jointe"
+composer_long_task: "Tâche longue"
+composer_long_task_active: "Fin automatique une fois la tâche terminée. Utilisez Arrêter pour interrompre la tâche."
+composer_long_task_driver: "Actif avec %{driver} jusqu’à désactivation"
+composer_long_task_on: "Actif jusqu’à désactivation"
+composer_long_task_unavailable: "Nécessite une conversation inactive, le mode exécution et un modèle avec outils"
 composer_attach_example: "Ajouter un aperçu"
 composer_example_file: "README.md · Prévisualiser la pièce jointe"
 composer_select_model: "Sélectionner un modèle"
@@ -2139,6 +2144,9 @@ updates_installing: "Installation"
 updates_restart_needed: "Redémarrage requis"
 updates_current: "%{app} est à jour"
 updates_completed: "%{app} a été mis à jour"
+updates_check_failed: "Échec de la recherche de mises à jour"
+updates_access_denied: "Accès refusé par le serveur de mise à jour"
+updates_rate_limited: "Trop de demandes de mise à jour. Réessayez plus tard."
 updates_source_unready: "La source de mise à jour n'est pas configurée"
 updates_network_failed: "Impossible de télécharger la mise à jour"
 updates_manifest_invalid: "Les métadonnées de mise à jour sont invalides"
@@ -2173,6 +2181,11 @@ updates_later: "Plus tard"
 updates_view: "Afficher"
 updates_recovery_failed: "Le projet de récupération n'a pas pu être complété"
 updates_profile_inside: "Le profil de données est à l'intérieur de %{app}; déplacez-le avant la mise à jour"
+sidebar_workspace: Espace de travail
+sidebar_local_host: Hôte local
+chat_assets_current: Session actuelle
+chat_assets_usage: Contexte utilisé
+chat_assets_project: Session de projet
 chat_assets_title: "Activité"
 chat_assets_activity: "Bots"
 chat_assets_progress: "Progression"
@@ -2436,7 +2449,7 @@ activity_board_empty: "Aucune activité"
 activity_all_projects: "Tous les projets"
 activity_no_project: "Chats"
 sessions_unassigned: "Chats"
-composer_no_project: "Chats"
+composer_no_project: Aucun projet
 composer_workspace_no_project: "Aucun projet"
 activity_waiting: "Besoin d'attention"
 activity_completed: "Achevée"
@@ -2568,6 +2581,7 @@ composer_execution_host: Hôte d’exécution
 session_order_recent: Mises à jour récentes
 session_order_name: Nom
 sidebar_sort: Trier
+sidebar_toggle_two_line: Basculer l’affichage sur deux lignes
 provider_login_callback_placeholder: Si la connexion ne revient pas automatiquement, collez le code ou l’URL de rappel
 knowledge_collections: Collections
 mcp_show_secret: Afficher l’identifiant

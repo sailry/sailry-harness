@@ -68,6 +68,9 @@ func BuildCall(binding Binding, request Request) (fantasy.Call, error) {
 		call.Tools = append(call.Tools, tool)
 	}
 	params := requestParameters(binding, &call)
+	if !request.Delegated && request.Persistent != "" && request.Persistent == PersistentModeFor(binding) {
+		params.configurePersistent(binding, &call, request.Persistent)
+	}
 	call.ProviderOptions[parametersKey] = params
 	cache := cacheOptions(binding)
 	if request.System != "" {
@@ -82,6 +85,17 @@ func BuildCall(binding Binding, request Request) (fantasy.Call, error) {
 	}
 	for _, record := range records {
 		record = request.audienceRecord(record)
+		if record.Turn == binding.Turn {
+			if params.managed != nil {
+				if m := record.Message(); record.Checkpoint() != nil || m != nil && m.Role == canonical.Assistant {
+					params.managed = nil
+				}
+			}
+			if params.Persistent != nil && !params.Persistent.accept(record, len(call.Prompt)) {
+				// A handoff or unavailable replay cannot start another deadline.
+				params.Persistent = nil
+			}
+		}
 		if native, ok := nativeMessage(binding, record); ok {
 			call.Prompt = append(call.Prompt, native)
 			continue
@@ -152,6 +166,8 @@ func BuildCall(binding Binding, request Request) (fantasy.Call, error) {
 				}
 				if label, ok := request.SpeakerLabels[record.ID]; ok && label.Block == block.Index {
 					value.Text = label.text(value.Text)
+				} else if !request.Delegated && longTaskDirective(&binding, &record, message, value.Text) {
+					current.Role = "developer"
 				}
 				current.Content = append(current.Content, fantasy.TextPart{Text: value.Text})
 			case "thinking":
@@ -521,6 +537,11 @@ func agentVisible(record canonical.Record, changes map[string]bool) bool {
 func keepReasoning(binding Binding, record canonical.Record) bool {
 	if runtime := record.Metadata.Runtime; runtime != nil && runtime.Inference != nil {
 		inference := runtime.Inference
+		if inference.Persistent != nil {
+			// Encrypted reasoning from a persistent response is replayed only
+			// as part of the complete original output on its bound turn.
+			return false
+		}
 		return inference.Provider == "sailry:"+binding.Provider.ID.String() && (inference.RequestedModel == binding.Config.Model || inference.ResolvedModel != nil && *inference.ResolvedModel == binding.Config.Model)
 	}
 	if execution := record.Metadata.Execution; execution != nil && execution.Source != nil {

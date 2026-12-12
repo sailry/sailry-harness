@@ -54,6 +54,8 @@ func TestMountedSendAdmissionFrames(t *testing.T) {
 			r.snapshotCopy.Sessions = []protocol.Session{session}
 			r.snapshotCopy.Providers = []protocol.ConversationProvider{{ID: session.Config.Provider, Enabled: true, Models: []protocol.ConversationModel{model}}}
 			comp := r.App.Composer(cv.ID)
+			longTask := !tc.history
+			r.App.LongTaskMode = longTask || tc.busy
 			r.composerBases = make(map[*composer.State]protocol.SessionConfig)
 			r.applyComposer(comp, session.Config)
 			models := []composer.Model{{ID: comp.Model, Name: model.ID}}
@@ -86,7 +88,7 @@ func TestMountedSendAdmissionFrames(t *testing.T) {
 				r.projectWatchedConversation(c, cv, id, state)
 				comp.Running = cv.Running()
 				x := &conversationActions{r: r, c: c, cv: cv, comp: comp}
-				ctx = &composer.Context{Models: models, Queue: cv.Queue, Activity: composer.Activity{Connected: true}}
+				ctx = &composer.Context{LongTaskMode: &r.App.LongTaskMode, Models: models, Queue: cv.Queue, Activity: composer.Activity{Connected: true}}
 				r.projectComposerQueue(x, ctx)
 				ui.Column(c).Fill().Children(func() {
 					conversation.Docked(c, r.App.Messages, cv.ID, cv.Turns, &cv.Session, x, func() { composer.View(c, comp, ctx, x) })
@@ -130,20 +132,27 @@ func TestMountedSendAdmissionFrames(t *testing.T) {
 			if req.Command.Kind != tc.command {
 				t.Fatalf("editor sent %q, want %q", req.Command.Kind, tc.command)
 			}
+			if tc.command == "submit_turn" {
+				submit, ok := detail[protocol.CommandSubmitTurnPayload](req.Command.Data)
+				if !ok || submit.Message.LongTask != longTask {
+					t.Fatal("submission did not preserve long task selection")
+				}
+			}
 			if tc.command == "guide_turn" {
 				guide, ok := detail[protocol.CommandGuideTurnPayload](req.Command.Data)
-				if !ok || guide.Recipient != owner {
+				if !ok || guide.Recipient != owner || guide.Message.LongTask {
 					t.Fatalf("guidance sent to %v, want %v", guide.Recipient, owner)
 				}
 			} else if tc.command == "queue_turn" {
 				queued, ok := detail[protocol.CommandQueueTurnPayload](req.Command.Data)
-				if !ok || !queued.AutoStart {
+				if !ok || !queued.AutoStart || !queued.Message.LongTask {
 					t.Fatalf("Tab during a run must queue an automatically starting turn: %+v", req.Command.Data)
 				}
 			}
 
 			// Render the first frame of every publication, including the frames
 			// with only the run preview or the canonical entry before Joined.
+			wantLongTask := longTask
 			parentActive := tc.busy
 			check := func(stage string, rows int, localTray, admittedTray bool) {
 				t.Helper()
@@ -151,6 +160,10 @@ func TestMountedSendAdmissionFrames(t *testing.T) {
 				field, ok := tt.AccessByRole(ui.RoleTextField, editor)
 				if !ok || !field.Focused || field.Bounds.H <= 0 || r.App.Composer(cv.ID) != comp {
 					t.Fatalf("%s: composer hidden, unfocused or remounted: %+v", stage, field)
+				}
+				_, toggle := tt.AccessByRole(ui.RoleButton, i18n.In(locale, "composer_long_task"))
+				if ctx.ActiveLongTask != wantLongTask || toggle == wantLongTask {
+					t.Fatalf("%s: unexpected long task indicator, want %v, got %v: %v", stage, wantLongTask, ctx.ActiveLongTask, tt.Texts())
 				}
 				if log, ok := tt.AccessByRole(ui.RoleLog, ""); !ok || log.Bounds.H <= 0 || r.App.Messages.List(cv.ID) != list {
 					t.Fatalf("%s: transcript hidden or remounted", stage)
@@ -226,6 +239,8 @@ func TestMountedSendAdmissionFrames(t *testing.T) {
 					publish("run", parent)
 					waiting("parent finished", false)
 				}
+				run.LongTask = r.App.LongTaskMode
+				wantLongTask = run.LongTask
 				run.Status, run.StartedMs = protocol.ConversationStatusRunning, new(int64(3000))
 				publish("run", run)
 				check("claimed before input with stale queue", base+1, false, false)
@@ -241,7 +256,56 @@ func TestMountedSendAdmissionFrames(t *testing.T) {
 				check("queue removal", base, false, false)
 			} else {
 				check("queue removal", base+1, false, false)
+				if longTask {
+					if !r.App.LongTaskMode {
+						t.Fatal("task admission cleared the long task preference")
+					}
+					run.Status, run.FinishedMs = protocol.ConversationStatusCompleted, new(int64(4000))
+					publish("run", run)
+					wantLongTask = false
+					check("completed", base+1, false, false)
+					if !r.App.LongTaskMode || !tt.HasText(i18n.In(locale, "composer_long_task")) {
+						t.Fatal("completion cleared the long task toggle")
+					}
+				}
 			}
 		})
+	}
+}
+
+// Reopening a running session has neither the original draft nor an outgoing
+// overlay. The run still owns its long task flag after input becomes history.
+func TestLongTaskFromSessionSnapshot(t *testing.T) {
+	id := protocol.SessionID{1}
+	snapshot := protocol.DefaultConversationSnapshot()
+	snapshot.Node, snapshot.Sequence = protocol.NodeID{1}, 10
+	snapshot.Page = cacheTestPage(id, 1, "Review")
+	run := &snapshot.Page.Runs[0]
+	run.Status, run.FinishedMs, run.LongTask = protocol.ConversationStatusRunning, nil, true
+	r, cv, transport, publish := watchCallbackTranscript(t, snapshot)
+	cacheTestFrame(t, r, cv, id)
+	comp := r.App.Composer(cv.ID)
+	x := &conversationActions{r: r, cv: cv, comp: comp}
+	ctx := &composer.Context{LongTaskMode: &r.App.LongTaskMode}
+	r.projectComposerQueue(x, ctx)
+	if !ctx.ActiveLongTask || r.App.LongTaskMode {
+		t.Fatal("an active long task should be visible without arming the draft")
+	}
+	x.Stop()
+	r.workers.Wait()
+	select {
+	case cmd := <-transport.commands:
+		if cmd != "stop_turn" {
+			t.Fatalf("unexpected stop command %q", cmd)
+		}
+	default:
+		t.Fatal("Stop did not target the running turn")
+	}
+	stopped := *run
+	stopped.Status, stopped.FinishedMs = protocol.ConversationStatusCancelled, new(int64(4000))
+	publish("run", stopped)
+	r.projectComposerQueue(x, ctx)
+	if ctx.ActiveLongTask || r.App.LongTaskMode {
+		t.Fatal("cancelled task remained active")
 	}
 }

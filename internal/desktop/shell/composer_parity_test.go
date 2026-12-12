@@ -67,11 +67,10 @@ func composerWith(t *testing.T, width int, prepare func(*composer.State, *compos
 
 func zh(key string, args ...any) string { return i18n.In("zh-CN", key, args...) }
 
-// overviewOpen reports whether conversation id's overview popover is open:
-// each conversation shown keeps its own.
+// overviewOpen reports visibility in either presentation.
 func overviewOpen(a *App, id string) bool {
 	o := a.overviews[id]
-	return o != nil && o.state.Open()
+	return o != nil && (o.state.Open() || o.inPanel)
 }
 
 // button is the enabled or disabled button named name, clicked at its centre.
@@ -385,6 +384,8 @@ func headerParity(t *testing.T) {
 	}
 	// The overview: the turn's subagents, its progress, outputs and sources.
 	pressButton(t, tt, zh("chat_assets_title"))
+	tt.Advance(300 * time.Millisecond)
+	tt.Frame()
 	for _, key := range []string{"chat_assets_activity", "chat_assets_progress", "chat_assets_output", "chat_assets_sources"} {
 		if !tt.HasText(zh(key)) {
 			t.Fatalf("the overview has no %s: %q", key, tt.Texts())

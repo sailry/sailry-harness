@@ -269,7 +269,19 @@ func composerParityCommands(t *testing.T) {
 	if len(sent("list_conversation_assets")) != 0 {
 		t.Fatal("the inventory was read before the overview opened")
 	}
-	press(text("chat_assets_title"), 0)
+	showOverview := func(open bool) {
+		t.Helper()
+		if open {
+			press(text("chat_assets_title"), 0)
+		} else {
+			press(text("details"), 0)
+		}
+		read := r.overviews[session]
+		if r.App.PanelOpen != open || read == nil || read.open != open {
+			t.Fatalf("overview toggle: panel open %v, inventory open %v, want %v", r.App.PanelOpen, read != nil && read.open, open)
+		}
+	}
+	showOverview(true)
 	reads := sent("list_conversation_assets")
 	if len(reads) != 1 {
 		t.Fatalf("opening the overview sent %d list_conversation_assets", len(reads))
@@ -277,10 +289,9 @@ func composerParityCommands(t *testing.T) {
 	if payload := reads[0].Command.Data.(protocol.CommandListConversationAssetsPayload); payload.Session != session || payload.Query.Limit != overviewLimit || payload.Query.Before != nil {
 		t.Fatalf("list_conversation_assets payload %+v", payload)
 	}
-	// The sections with rows show, each once; one without, as the
-	// subagents here, does not.
-	if tester.HasText(text("chat_assets_activity")) {
-		t.Fatalf("the overview shows the empty subagents: %q", tester.Texts())
+	// Empty sections keep their heading and placeholder alongside populated ones.
+	if !tester.HasText(text("chat_assets_activity")) || !tester.HasText(text("chat_assets_no_activity")) {
+		t.Fatalf("the overview lacks the empty subagents placeholder: %q", tester.Texts())
 	}
 	for _, want := range []string{text("chat_assets_output"), "out/report.md", text("chat_assets_sources"), "guide.md", text("chat_assets_more")} {
 		if !tester.HasText(want) {
@@ -310,27 +321,25 @@ func composerParityCommands(t *testing.T) {
 		t.Fatalf("the earlier page: %q", tester.Texts())
 	}
 	// Closed and opened again with nothing new, it reads nothing.
-	tester.Key(0, ui.KeyEscape)
-	settle()
-	press(text("chat_assets_title"), 0)
+	showOverview(false)
+	showOverview(true)
 	if len(sent("list_conversation_assets")) != 2 {
 		t.Errorf("reopening a current overview read the inventory again: %d reads", len(sent("list_conversation_assets")))
 	}
-	tester.Key(0, ui.KeyEscape)
-	settle()
+	showOverview(false)
 	// A read that fails says so and offers Retry.
 	state := r.overviews[session]
 	state.loaded, state.groups, state.before = false, nil, nil
 	assetsFail = true
-	press(text("chat_assets_title"), 0)
-	if !tester.HasText(text("chat_assets_failed")) {
-		t.Fatalf("no failure toast: %q", tester.Texts())
+	showOverview(true)
+	if !state.failed || !tester.HasText(text("chat_assets_failed")) {
+		t.Fatalf("no overview load failure: %q", tester.Texts())
 	}
 	assetsFail = false
 	before := len(sent("list_conversation_assets"))
 	var retry ui.AccessInfo
 	for _, e := range tester.AccessAll() {
-		if e.Role == ui.RoleButton && e.Name == text("chat_retry") {
+		if e.Role == ui.RoleButton && e.Name == text("chat_retry") && !e.Disabled && !e.Offscreen && e.Bounds.X >= 1280-r.App.PanelWidth {
 			retry = e
 		}
 	}
@@ -340,11 +349,10 @@ func composerParityCommands(t *testing.T) {
 	shot("parity-live-overview-failed")
 	tester.ClickAt(retry.Bounds.X+retry.Bounds.W/2, retry.Bounds.Y+retry.Bounds.H/2)
 	settle()
-	if len(sent("list_conversation_assets")) != before+1 || !tester.HasText("out/report.md") {
+	if len(sent("list_conversation_assets")) != before+1 || state.failed || !state.loaded || !tester.HasText("out/report.md") {
 		t.Fatalf("Retry: %d reads, texts %q", len(sent("list_conversation_assets"))-before, tester.Texts())
 	}
-	tester.Key(0, ui.KeyEscape)
-	settle()
+	showOverview(false)
 
 	// ⌘L focuses the composer, ⇧⌘M opens the model controls and ⌘. stops
 	// the running turn.

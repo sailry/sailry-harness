@@ -18,8 +18,8 @@ import (
 // (read-only but in file tabs), editor.DiffView for changes. Their look comes only from the
 // editor's Theme, editor.DefaultTheme with the app theme's slots.
 
-// codeFont is Kit's mono text: 13 DIPs.
-var codeFont = ui.Font{Family: "monospace", Size: 13}
+// codeFont is Kit's mono text at the standard row size.
+var codeFont = ui.Font{Family: "monospace", Size: RowFont}
 
 // codeLine is Kit's code line height, a multiple of the size: 1.6
 // (content diff view).
@@ -171,6 +171,9 @@ func Code(c *ui.Context, box ui.Element, text string, o CodeOptions) ui.Element 
 	var native ui.Element
 	box.Children(func() {
 		native = editor.View(c, v.st).FillWidth()
+		if native.FocusWithin() {
+			*ui.Local(c.Root(), codeFocusKey{}, func() bool { return false }) = true
+		}
 		if o.Fill {
 			native.Grow(1).MinHeight(0)
 		}
@@ -204,7 +207,7 @@ func CodeBlock(c *ui.Context, b *markdown.CodeBlockView) {
 		Radius(p.Radius).Clip().Children(func() {
 		ui.Row(c).AlignItems(ui.Center).Padding(4, 6, 4, 12).Background(p.Foreground.Alpha(0.03)).
 			BorderWidth(0, 0, 1, 0).BorderColor(p.Separator()).Children(func() {
-			Level(c, ui.Text(c, b.Language).FontSize(CaptionFont).TextColor(p.MutedForeground).Unselectable(), 12, b.Language)
+			Level(c, ui.Text(c, b.Language).FontSize(CaptionFont).TextColor(p.MutedForeground).Unselectable(), CaptionFont, b.Language)
 			ui.Spacer(c)
 			IconButton(c.Key("copy"), icons.Copy, i18n.T(c, "content_copy"), 24, false).TextColor(p.MutedForeground).
 				Disabled(b.Open).OnClick(func() {
@@ -254,6 +257,14 @@ func Diff(c *ui.Context, box ui.Element, old, new string, o DiffOptions) {
 		d := &editor.DiffState{Old: editor.NewBuffer(old), New: editor.NewBuffer(new), Layout: editor.DiffUnified,
 			Indicators: editor.DiffClassic, FitContent: o.Fit, NoScrollbars: o.Fit, NoLineNumbers: o.NoNumbers,
 			Font: codeFont, LineHeight: codeLine}
+		d.RenderSeparator = func(c *ui.Context, sep ui.Element, s *editor.DiffSeparator) {
+			// The editor reserves its scrollbar track even when all lines fit.
+			// Keep the track reachable only where there is a thumb to drag.
+			if d.LineTop(editor.DiffNew, d.New.LineCount()) <= d.ViewportHeight() {
+				sep.Right(0)
+			}
+			editor.DefaultSeparator(c, sep, s)
+		}
 		d.Old.SetLanguage(o.Language)
 		d.New.SetLanguage(o.Language)
 		return diffView{d: d, old: old, new: new}
@@ -301,6 +312,17 @@ func Diff(c *ui.Context, box ui.Element, old, new string, o DiffOptions) {
 type diffSplit struct {
 	bound *bool
 	own   bool
+}
+
+type codeFocusKey struct{}
+
+// TakeCodeFocus reports whether a code editor owned the focus in the last
+// frame. The window leaves its local editing shortcuts to the editor.
+func TakeCodeFocus(c *ui.Context) bool {
+	focused := ui.Local(c.Root(), codeFocusKey{}, func() bool { return false })
+	was := *focused
+	*focused = false
+	return was
 }
 
 type diffSplitKey struct{}

@@ -6,6 +6,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
+	"github.com/sailry/sailry-harness/internal/desktop/kit"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
 )
 
@@ -207,7 +208,7 @@ func settingsNavigation(view *ui.Context, state *State, page PluginPage, selecte
 	}
 	button.Children(func() {
 		ui.Icon(view, page.Icon).FontSize(16)
-		ui.Text(view, page.Label).FontSize(14).SingleLine()
+		ui.Text(view, page.Label).FontSize(kit.RowFont).SingleLine()
 		if page.Section == About && state.Updater.Attention() {
 			ui.Spacer(view)
 			ui.Box(view.Key("update")).Size(6, 6).Radius(3).Background(palette.Danger).Shrink(0)

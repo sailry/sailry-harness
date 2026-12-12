@@ -25,7 +25,7 @@ func SupportsMutation(kind string) bool {
 // MutateEntries receives independently captured source and destination roots.
 func MutateEntries(ctx context.Context, source, root string, command protocol.Command, access core.FileAccess) (protocol.Output, error) {
 	if command.Kind == "manage_files" {
-		action, ok := changePayload[protocol.FileBrowserAction](command.Data)
+		action, ok := protocol.DataAs[protocol.FileBrowserAction](command.Data)
 		if !ok {
 			return protocol.Output{}, invalid("invalid file browser action")
 		}
@@ -110,19 +110,19 @@ func BrowserTargets(action protocol.FileBrowserAction) ([]BrowserTarget, error) 
 	var paths []string
 	switch action.Kind {
 	case "create_directory":
-		v, ok := changePayload[protocol.FileBrowserActionCreateDirectoryPayload](action.Data)
+		v, ok := protocol.DataAs[protocol.FileBrowserActionCreateDirectoryPayload](action.Data)
 		if !ok {
 			return nil, invalid("invalid browser action")
 		}
 		paths = []string{v.Path}
 	case "rename":
-		v, ok := changePayload[protocol.FileBrowserActionRenamePayload](action.Data)
+		v, ok := protocol.DataAs[protocol.FileBrowserActionRenamePayload](action.Data)
 		if !ok {
 			return nil, invalid("invalid browser action")
 		}
 		paths = []string{v.From, v.To}
 	case "transfer":
-		v, ok := changePayload[protocol.FileBrowserActionTransferPayload](action.Data)
+		v, ok := protocol.DataAs[protocol.FileBrowserActionTransferPayload](action.Data)
 		if !ok || len(v.Paths) < 1 || len(v.Paths) > 100 {
 			return nil, invalid("select between one and one hundred entries")
 		}
@@ -141,7 +141,7 @@ func BrowserTargets(action protocol.FileBrowserAction) ([]BrowserTarget, error) 
 			paths = append(paths, path, filepath.Join(destination, source.Name))
 		}
 	case "trash":
-		v, ok := changePayload[protocol.FileBrowserActionTrashPayload](action.Data)
+		v, ok := protocol.DataAs[protocol.FileBrowserActionTrashPayload](action.Data)
 		if !ok || len(v.Paths) < 1 || len(v.Paths) > 100 {
 			return nil, invalid("select between one and one hundred entries")
 		}
@@ -201,16 +201,16 @@ func Manage(ctx context.Context, action protocol.FileBrowserAction) ([]protocol.
 	var paths []string
 	switch action.Kind {
 	case "create_directory":
-		v, _ := changePayload[protocol.FileBrowserActionCreateDirectoryPayload](action.Data)
+		v, _ := protocol.DataAs[protocol.FileBrowserActionCreateDirectoryPayload](action.Data)
 		paths = []string{v.Path}
 	case "rename":
-		v, _ := changePayload[protocol.FileBrowserActionRenamePayload](action.Data)
+		v, _ := protocol.DataAs[protocol.FileBrowserActionRenamePayload](action.Data)
 		paths = []string{v.From}
 	case "transfer":
-		v, _ := changePayload[protocol.FileBrowserActionTransferPayload](action.Data)
+		v, _ := protocol.DataAs[protocol.FileBrowserActionTransferPayload](action.Data)
 		paths = v.Paths
 	case "trash":
-		v, _ := changePayload[protocol.FileBrowserActionTrashPayload](action.Data)
+		v, _ := protocol.DataAs[protocol.FileBrowserActionTrashPayload](action.Data)
 		paths = v.Paths
 	}
 	out := []protocol.FileBrowserOutcome{}
@@ -245,7 +245,7 @@ func browserApply(ctx context.Context, action protocol.FileBrowserAction, path s
 	case "trash":
 		return nil, fs.Trash(source.Name)
 	case "rename":
-		v, _ := changePayload[protocol.FileBrowserActionRenamePayload](action.Data)
+		v, _ := protocol.DataAs[protocol.FileBrowserActionRenamePayload](action.Data)
 		target, err := browserSplit(v.To)
 		if err != nil {
 			return nil, err
@@ -259,7 +259,7 @@ func browserApply(ctx context.Context, action protocol.FileBrowserAction, path s
 		text := filepath.Join(target.Root, target.Name)
 		return &text, err
 	case "transfer":
-		v, _ := changePayload[protocol.FileBrowserActionTransferPayload](action.Data)
+		v, _ := protocol.DataAs[protocol.FileBrowserActionTransferPayload](action.Data)
 		target, err := filepath.EvalSymlinks(v.Destination)
 		if err != nil {
 			return nil, err

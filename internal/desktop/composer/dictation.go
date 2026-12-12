@@ -47,8 +47,12 @@ func (s *State) ReplaceDictation(start, end int, text string) bool {
 func (s *State) dictation(c *ui.Context, ctx *Context, actions Actions) {
 	d := &s.Dictation
 	label := [...]string{"dictation_start", "dictation_preparing", "dictation_finish", "dictation_transcribing"}[d.Phase]
-	b := kit.GhostLook(c, ui.ButtonBase(c.Key("dictation")), d.Phase == Recording).Label(i18n.T(c, label)).
-		Tooltip(i18n.T(c, label)).Size(32, 32).Radius(16).Disabled(ctx.Readonly).AccessSelected(d.Phase == Recording)
+	hint := i18n.T(c, label)
+	if d.Phase == PreparingSpeech && d.Preparation != "" {
+		hint = d.Preparation
+	}
+	b := kit.GhostLook(c, ui.ButtonBase(c.Key("dictation")), d.Phase == Recording).Label(hint).
+		Tooltip(hint).Size(32, 32).Radius(16).Disabled(ctx.Readonly).AccessSelected(d.Phase == Recording)
 	b.Children(func() {
 		switch d.Phase {
 		case Idle:

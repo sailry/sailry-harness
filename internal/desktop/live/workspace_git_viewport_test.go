@@ -220,7 +220,7 @@ func TestWorkspaceStatusRefreshKeepsLiveTranscripts(t *testing.T) {
 	has := func(label string) bool { _, ok := tester.Access(label); return ok }
 	wait("initial parent and badges", func() bool {
 		cv := views()[0]
-		return cv != nil && len(cv.Turns) == count && has("Git +9 -2") && has("Plugin 1")
+		return cv != nil && len(cv.Turns) == count && tester.HasText("+9") && tester.HasText("-2") && has("Plugin 1")
 	})
 	r.openLiveChild(views()[0], child.String())
 	wait("child tab", func() bool { return views()[1] != nil && len(views()[1].Turns) == count })
@@ -274,7 +274,7 @@ func TestWorkspaceStatusRefreshKeepsLiveTranscripts(t *testing.T) {
 		transport.mu.Unlock()
 		// Bypass only the quiet-refresh floor; the Client receives the real update.
 		transport.repository.updates <- protocol.Update{Kind: "files_changed", Data: protocol.UpdateFilesChangedPayload{Node: snapshot.Node, Worktree: tree, References: additions}}
-	}, func() bool { return has("Git +1157 -2") }, -1)
+	}, func() bool { return tester.HasText("+1157") && tester.HasText("-2") }, -1)
 	replay("plugin status", func() { pushBadge("Plugin 2048") }, func() bool { return has("Plugin 2048") }, -1)
 	childRun := childChat.Page.Runs[count-1]
 	const text = "The active child reply keeps growing."

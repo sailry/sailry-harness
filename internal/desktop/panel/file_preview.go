@@ -7,7 +7,7 @@ import (
 
 type fileDocumentPreview struct {
 	view    fileview.View
-	draw    func(*ui.Context, *fileview.View)
+	draw    func(*ui.Context, *fileview.View, bool)
 	suspend func()
 }
 
@@ -25,7 +25,7 @@ func (item *fileItem) closePreview() {
 	}
 }
 
-func (pr *Project) ShowFilePreview(path string, draw func(*ui.Context, *fileview.View), suspend func()) {
+func (pr *Project) ShowFilePreview(path string, draw func(*ui.Context, *fileview.View, bool), suspend func()) {
 	pr.Files.Show(path)
 	item := pr.Files.item(path)
 	item.closePreview()

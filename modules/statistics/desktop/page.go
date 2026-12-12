@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/sailry/sailry-harness/internal/desktop/conversation"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/icons"
 	"github.com/sailry/sailry-harness/internal/desktop/kit"
@@ -403,6 +404,11 @@ func (r *usagePageRenderer) renderSummary(c *ui.Context, data *usageData, t tran
 				return formatCompact(ov.parts[idx]), share
 			}
 			cVal, cShare := partText(0)
+			inputLabel := t(tokenSeries[1].labelKey)
+			if !ov.cacheKnown {
+				cVal, cShare = unknown, ""
+				inputLabel = t("usage_column_input")
+			}
 			uVal, uShare := partText(1)
 			oVal, oShare := partText(2)
 			rVal := unknown
@@ -412,7 +418,7 @@ func (r *usagePageRenderer) renderSummary(c *ui.Context, data *usageData, t tran
 			ui.Column(c.Key("usage-parts")).FillWidth().Gap(6).Margin(12, 0, 0, 0).Children(func() {
 				ui.Row(c.Key("row-0")).FillWidth().Gap(14).Children(func() {
 					legendCell("cache", p.Chart[tokenSeries[0].colorIdx], t(tokenSeries[0].labelKey), cVal, cShare, true)
-					legendCell("input", p.Chart[tokenSeries[1].colorIdx], t(tokenSeries[1].labelKey), uVal, uShare, true)
+					legendCell("input", p.Chart[tokenSeries[1].colorIdx], inputLabel, uVal, uShare, true)
 				})
 				ui.Row(c.Key("row-1")).FillWidth().Gap(14).Children(func() {
 					legendCell("output", p.Chart[tokenSeries[2].colorIdx], t(tokenSeries[2].labelKey), oVal, oShare, true)
@@ -439,7 +445,7 @@ func (r *usagePageRenderer) renderSummary(c *ui.Context, data *usageData, t tran
 
 	hitVal := unknown
 	if ov.hasHit {
-		hitVal = fmt.Sprintf("%.0f%%", math.Round(ov.hit))
+		hitVal = conversation.CacheHitLabel(ov.hit)
 	}
 	speedVal := unknown
 	if ov.hasSpeed {
@@ -453,13 +459,9 @@ func (r *usagePageRenderer) renderSummary(c *ui.Context, data *usageData, t tran
 
 	renderHit := func() {
 		var under func()
-		if !partialTokens {
-			hitPct := 0.0
-			if ov.hasHit {
-				hitPct = ov.hit
-			}
+		if ov.hasHit {
 			under = func() {
-				ui.Progress(c.Key("usage-hit-bar"), min(max(hitPct, 0), 100)/100).
+				ui.Progress(c.Key("usage-hit-bar"), ov.hit/100).
 					Width(96).Height(4).TextColor(p.Chart[2]).Label(t("usage_hit_rate"))
 			}
 		}
@@ -711,7 +713,7 @@ func (r *usagePageRenderer) renderBreakdown(c *ui.Context, host usagePageHost, s
 							ui.Text(c, unknown).FontSize(kit.RowFont).SingleLine().TextColor(p.MutedForeground)
 						})
 					} else {
-						hitStr := fmt.Sprintf("%.0f%%", math.Round(item.hit))
+						hitStr := conversation.CacheHitLabel(item.hit)
 						cell.Tooltip(hitStr).Children(func() {
 							ui.Text(c, hitStr).FontSize(kit.RowFont).SingleLine().FontFeatures("tnum")
 						})

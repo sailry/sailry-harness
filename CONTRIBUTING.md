@@ -289,12 +289,14 @@ artifacts are for verification, not distribution:
   and Mobile adapter packages and saves its own `go-cache` role.
 - Go setup and cache handling share local actions. Full Go jobs and Mobile jobs
   use separate module cache scopes so Mobile builds never overwrite the full
-  module cache, and compiler caches rotate weekly instead of growing across
-  commits. Each test job restores its own target's Turso runtime from a cache
-  keyed by `native/turso` build inputs, or builds it, without waiting for other
-  platforms; the checksum recorded with that build detects a damaged cache
-  entry. One writer per operating system saves the test compiler cache even
-  after a test failure; cancelled runs and pull requests do not save it. Mobile
+  module cache. The iOS job caches the bridge compiler's simulator and device
+  directories under `.runtime/native/gocache`. Mobile compiler keys include the
+  native build scripts and toolchain configuration. Each test job restores its
+  own target's Turso runtime from a cache keyed by `native/turso` build inputs,
+  or builds it without waiting for other platforms. A checksum recorded at
+  build time detects damaged cache entries. Test lanes can save compiler
+  work after a test failure. Exact cache
+  hits, cancelled runs and pull requests skip compiler cache writes. Mobile
   jobs install and cache the Flutter version named in
   `apps/mobile/.flutter-version`, Pub packages, Gradle dependencies and the
   Android toolchain through local actions.
@@ -316,8 +318,8 @@ artifacts are for verification, not distribution:
   run each package's whole suite. Each leg verifies its native artifact and
   runs the Link tests against local peers and a private relay.
 
-New commits cancel obsolete pull-request and branch-push CI runs. Manual
-integration checks keep their own runs.
+New commits cancel obsolete pull-request CI runs. Main and manual runs leave
+active checks running. Manual integration checks use a separate concurrency group.
 
 The Relay repository tests and deploys its pairing service. `website.yml`
 asks the website repository to rebuild when the documents it reads change on
@@ -381,12 +383,12 @@ a canonical `vMAJOR.MINOR.PATCH` tag (optionally with a SemVer prerelease suffix
 and a matching nonempty `CHANGELOG.md` entry. The tag does not need to match the
 reference Desktop or Flutter app versions.
 
-The workflow publishes the entry directly with `gh release create --verify-tag`,
-not as a draft. It marks prereleases and leaves any existing release untouched.
-Library releases do not take GitHub's Latest badge, so historical
-`/releases/latest/download` links keep pointing to the packaged release. Go's
-`@latest` resolves module tags independently. The workflow does not sign builds,
-upload assets or publish application update feeds.
+The workflow publishes the entry directly with `gh release create --verify-tag`.
+It marks prereleases and leaves any existing release untouched.
+Stable versions take GitHub's Latest badge. Use an explicit packaged tag for
+historical asset downloads. Go's `@latest` resolves module tags independently.
+The workflow does not sign builds, upload assets or publish application update
+feeds.
 
 [Sailry Code](https://github.com/sailry/sailry-code) is a separate product and
 owns its installers and update feeds. The one-time `v0.3.0` handoff may carry

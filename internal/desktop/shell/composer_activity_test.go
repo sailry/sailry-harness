@@ -74,7 +74,9 @@ func TestActivityStrip(t *testing.T) {
 	if !tt.HasText(i18n.In("en", "preview_notice")) {
 		t.Errorf("stopping a command does not say it is a preview: %q", tt.Texts())
 	}
-	open("Goal", "Port the composer's activity strip and keep the benchmarks within budget", "composer-activity-goal")
+	if _, found := tt.AccessByRole(ui.RoleButton, "Goal"); found {
+		t.Fatal("the preview still offers the retired Goals plugin")
+	}
 	open(i18n.In("en", "composer_subagent_one")+running, "Measure scroll frames", "composer-activity-subagents")
 	open(i18n.In("en", "task_progress"), "Run the benchmarks", "composer-activity-progress")
 
@@ -93,26 +95,28 @@ func TestActivityStrip(t *testing.T) {
 	}
 	snapshot(t, tt, "composer-activity-services")
 
-	// An idle conversation in a repository: the Git badge alone.
+	// An idle conversation in a repository shows +added/-removed beside the
+	// header Overview button (no floating Git capsule in the activity strip).
 	click(t, tt, "Port the neutral theme tokens")
 	tt.Frame()
 	if !tt.HasText(git[0]) || tt.HasText("12m") || tt.HasText(terminals) {
-		t.Fatalf("the idle conversation's strip: %q", tt.Texts())
+		t.Fatalf("the idle conversation's header diff: %q", tt.Texts())
 	}
-	badge, _ := tt.Find(git[0]) // the rail has a Git button too
-	// The badge opens its totals and the files changed last, not the
-	// panel; a file opens its diff.
-	tt.ClickAt(badge.X+badge.W/2, badge.Y+badge.H/2)
-	tt.Advance(time.Second)
-	tt.Frame()
-	if a.PanelOpen && a.Panel.Active.Kind == "git" {
-		t.Errorf("the Git badge opens the Git panel")
+	if _, hasOldChip := tt.AccessByRole(ui.RoleButton, fmt.Sprintf("Git +%d -%d", added, removed)); hasOldChip {
+		t.Fatalf("floating Git capsule must not be shown in the activity strip")
 	}
-	files := i18n.In("en", "directory_count_files", "count", len(a.Data.Workspace.Changes))
-	if !tt.HasText(files) {
-		t.Fatalf("the Git badge's popover does not show %q: %q", files, tt.Texts())
-	}
+	badge, _ := tt.Find(git[0])
+	// Clicking the header Overview button with +added -removed toggles the
+	// overview card/popover showing changed files; clicking a file opens its diff.
 	first := a.Data.Workspace.Changes[0].Path
+	if !tt.HasText(first) {
+		tt.ClickAt(badge.X+badge.W/2, badge.Y+badge.H/2)
+		tt.Advance(time.Second)
+		tt.Frame()
+	}
+	if a.PanelOpen && a.Panel.Active.Kind == "git" {
+		t.Errorf("toggling the overview button must not open the Git panel directly")
+	}
 	snapshot(t, tt, "composer-activity-git")
 	clickButton(t, tt, first)
 	if !a.PanelOpen || a.Panel.Active.Kind != "git" || a.Panel.Active.ID != first {

@@ -43,6 +43,7 @@ const (
 	DiffAdded          = viewmodel.Added
 	DiffRemoved        = viewmodel.Removed
 	WorkspaceBarHeight = panel.WorkspaceBarHeight
+	GitRowInset        = panel.GitRowInset
 	WorkspaceRowHeight = panel.WorkspaceRowHeight
 	WorkspaceSideWidth = panel.WorkspaceSideWidth
 	RecentChanges      = composer.RecentChanges
@@ -58,8 +59,9 @@ func DiffHunkFingerprint(hunk WorkspaceHunk) string { return viewmodel.DiffHunkF
 func WorkspacePair(c *ui.Context, key string, side *float32, least float32, document, details func(bool)) {
 	panel.WorkspacePair(c, key, side, least, document, details)
 }
-func NarrowDiff(width float32) bool             { return panel.NarrowDiff(width) }
-func DiffSplit(c *ui.Context, narrow bool) bool { return panel.DiffSplit(c, narrow) }
+func GitFileList(c *ui.Context, id string) ui.Element { return panel.GitFileList(c, id) }
+func NarrowDiff(width float32) bool                   { return panel.NarrowDiff(width) }
+func DiffSplit(c *ui.Context, narrow bool) bool       { return panel.DiffSplit(c, narrow) }
 func DiffStatus(c *ui.Context, path string, narrow bool, counts func()) {
 	panel.DiffStatus(c, path, narrow, counts)
 }

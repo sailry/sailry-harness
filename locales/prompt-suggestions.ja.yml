@@ -1,7 +1,0 @@
-settings_prompt_suggestions: "返信後に候補を表示"
-settings_prompt_suggestions_description: "返信のあと直近のやり取りから次の質問を提案"
-settings_suggestion_model: "候補のモデル"
-settings_suggestion_model_follow: "会話のモデルに従う"
-suggestion_settings_failed: "候補の設定を読み込みまたは保存できませんでした"
-suggestion_settings_conflict: "候補の設定が変更されました。再読み込みしてください"
-suggestion_settings_unknown: "候補の設定の保存を確認できませんでした。再読み込みしてください"

@@ -214,14 +214,14 @@ func readAgentUsage(ctx context.Context, db *sql.Conn, node protocol.NodeID, que
 				generation = tokens.DecodeGeneration(&elapsed, &first, row.reasoningStreamed)
 			}
 			throughput := usageThroughput(stored.Output, row.elapsedRaw, row.firstRaw, row.mediaRaw)
-			if e = addUsageMetrics(&report.Totals, complete, cost, generation, throughput); e != nil {
+			if e = addUsageMetrics(&report.Totals, complete, stored.CacheRead, cost, generation, throughput); e != nil {
 				return e
 			}
-			if e = addUsageMetrics(&group.Metrics, complete, cost, generation, throughput); e != nil {
+			if e = addUsageMetrics(&group.Metrics, complete, stored.CacheRead, cost, generation, throughput); e != nil {
 				return e
 			}
 			day := int((usageFloor(ms, 86400000, offset) - report.Days[0].StartMs) / 86400000)
-			if e = addUsageMetrics(&report.Days[day].Metrics, complete, cost, generation, throughput); e != nil {
+			if e = addUsageMetrics(&report.Days[day].Metrics, complete, stored.CacheRead, cost, generation, throughput); e != nil {
 				return e
 			}
 			if complete != nil {
@@ -229,7 +229,7 @@ func readAgentUsage(ctx context.Context, db *sql.Conn, node protocol.NodeID, que
 			}
 			if ms >= recentStart {
 				bucket := int((usageFloor(ms, 1800000, offset) - report.Recent[0].StartMs) / 1800000)
-				if e = addUsageMetrics(&report.Recent[bucket].Metrics, complete, cost, generation, throughput); e != nil {
+				if e = addUsageMetrics(&report.Recent[bucket].Metrics, complete, stored.CacheRead, cost, generation, throughput); e != nil {
 					return e
 				}
 				if complete != nil {
@@ -1118,7 +1118,7 @@ func usageThroughput(output *uint64, elapsed, first sql.NullInt64, media sql.Nul
 	return &protocol.UsageGeneration{ElapsedUs: uint64(elapsed.Int64), OutputTokens: *output, Responses: 1}
 }
 
-func addUsageMetrics(target *protocol.UsageMetrics, tokens *protocol.ConversationUsage, cost *protocol.UsageCost, generation, throughput *protocol.UsageGeneration) error {
+func addUsageMetrics(target *protocol.UsageMetrics, tokens *protocol.ConversationUsage, cacheRead *uint64, cost *protocol.UsageCost, generation, throughput *protocol.UsageGeneration) error {
 	target.Responses++
 	if tokens == nil {
 		target.IncompleteTokenResponses++
@@ -1128,7 +1128,10 @@ func addUsageMetrics(target *protocol.UsageMetrics, tokens *protocol.Conversatio
 		}
 		target.Tokens.Input += tokens.Input
 		target.Tokens.Output += tokens.Output
-		target.Tokens.CachedInput += tokens.CachedInput
+		if cacheRead != nil && *cacheRead <= tokens.Input {
+			target.CacheReadResponses++
+			target.Tokens.CachedInput += *cacheRead
+		}
 		target.Tokens.Reasoning += tokens.Reasoning
 	}
 	if !protocol.AddUsageGeneration(&target.Generation, generation) || !protocol.AddUsageGeneration(&target.Throughput, throughput) {

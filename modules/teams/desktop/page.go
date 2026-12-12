@@ -520,14 +520,40 @@ func teamRows(c *ui.Context, m *page) {
 	})
 }
 
+// Keep the stored identifiers visible when a channel is no longer available.
+func (m *page) roleModelDetails(c *ui.Context, r viewmodel.Role) (channel, name, effort string) {
+	if r.Model == "" {
+		return "", i18n.T(c, "role_inherit"), ""
+	}
+	channel, name, ok := strings.Cut(r.Model, "/")
+	if !ok || name == "" {
+		return "", r.Model, r.Effort
+	}
+	effort = r.Effort
+	if label, model := m.roleChannelModel(r.Model); model != nil {
+		if label != "" {
+			channel = label
+		}
+		if model.Name != "" {
+			name = model.Name
+		}
+		if effort == "" && len(model.Efforts) > 0 {
+			effort = i18n.T(c, "role_effort_inherit")
+		}
+	}
+	return channel, name, effort
+}
+
 // roleRows lists each Bot with its model and a unified vertical menu.
 func roleRows(c *ui.Context, m *page) {
 	t := func(k string, a ...any) string { return i18n.T(c, k, a...) }
+	p := theme.Of(c)
 	kit.Card(c, func() {
 		for i := range m.Roles {
 			r := m.Roles[i]
 			busy := m.roleDeleting == r.ID
-			var tags []string
+			channel, model, effort := m.roleModelDetails(c, r)
+			tags := []string{channel}
 			if len(r.BotSkills) > 0 {
 				tags = append(tags, t("market_bot_skills_count", "count", len(r.BotSkills)))
 			}
@@ -541,7 +567,18 @@ func roleRows(c *ui.Context, m *page) {
 				m.roleEdit = roleEditor{open: true, role: r}
 			}
 			kit.Entry(c, r.ID, func() {
-				row := kit.MediaRow(c, r.Name, m.modelSummary(c, r.Model, "role_inherit"), func() { kit.RoleAvatar(c, r.ID, r.Avatar, kit.TileSize) }, func() { kit.Tags(c, tags...) })
+				row := kit.MediaRecord(c, r.Name, func() {
+					kit.RoleAvatar(c, r.ID, r.Avatar, kit.TileSize)
+				}, func() {
+					kit.Tags(c, tags...)
+				}, func() {
+					ui.Row(c).FillWidth().MinWidth(0).Gap(8).AlignItems(ui.Center).Children(func() {
+						ui.Text(c, model).FontSize(kit.RowFont).TextColor(p.MutedForeground).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0)
+						if effort != "" {
+							ui.Text(c, effort).FontSize(kit.RowFont).TextColor(p.SecondaryInk()).SingleLine().Shrink(0)
+						}
+					})
+				})
 				if !r.ConfigurationReadOnly && !busy {
 					row.Cursor(ui.CursorPointer).OnClick(open)
 				}

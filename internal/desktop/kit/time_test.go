@@ -49,3 +49,32 @@ func TestFormatDuration(t *testing.T) {
 		}
 	}
 }
+
+func TestCombineLocalDateTime(t *testing.T) {
+	loc, err := time.LoadLocation("America/New_York")
+	if err != nil {
+		t.Fatal(err)
+	}
+	date := time.Date(2026, time.March, 8, 12, 0, 0, 0, loc)
+	clock := func(hour int) time.Time { return time.Date(2026, time.January, 1, hour, 30, 0, 0, loc) }
+	at := time.Date(2026, time.March, 8, 3, 30, 0, 0, loc).UnixMilli()
+	for _, tc := range []struct {
+		name           string
+		day, clock     time.Time
+		original, want int64
+		ok             bool
+	}{
+		{"missing date", time.Time{}, clock(1), 0, 0, false},
+		{"missing time", date, time.Time{}, 0, 0, false},
+		{"spring gap", date, clock(2), 0, 0, false},
+		{"fall overlap", time.Date(2026, time.November, 1, 12, 0, 0, 0, loc), clock(1), 0, 0, false},
+		{"after transition", date, clock(3), at - 1, at, true},
+		{"unchanged milliseconds", date, clock(3), at + 999, at + 999, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got, ok := CombineLocalDateTime(tc.day, tc.clock, tc.original, loc); got != tc.want || ok != tc.ok {
+				t.Fatalf("got (%d, %v), want (%d, %v)", got, ok, tc.want, tc.ok)
+			}
+		})
+	}
+}

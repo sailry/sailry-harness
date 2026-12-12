@@ -10,7 +10,6 @@ import (
 	"database/sql"
 	_ "embed"
 	"encoding/json"
-	"errors"
 	"strconv"
 	"sync"
 
@@ -104,26 +103,6 @@ func isJSONNull(raw json.RawMessage) bool {
 	return bytes.Equal(bytes.TrimSpace(raw), []byte("null"))
 }
 
-func toolError(err error) engine.ToolResult {
-	var f *protocol.Fault
-	code := string(protocol.ErrorCodeInvalidRequest)
-	msg := err.Error()
-	if errors.As(err, &f) {
-		code = string(f.Code)
-		msg = f.Message
-	}
-	return engine.ToolResult{
-		ReturnedError: true,
-		Value: map[string]any{
-			"isError": true,
-			"error": map[string]any{
-				"code":    code,
-				"message": msg,
-			},
-		},
-	}
-}
-
 func formatToolEntry(entry protocol.ReminderEntry) map[string]any {
 	var rev any
 	if entry.Revision != nil {
@@ -149,11 +128,11 @@ func formatToolEntry(entry protocol.ReminderEntry) map[string]any {
 func execRemindersTool(ctx context.Context, client storageClient, scopeProject *protocol.ProjectID, call canonical.ToolRequest) engine.ToolResult {
 	var raw map[string]json.RawMessage
 	if err := json.Unmarshal(call.Arguments, &raw); err != nil || raw == nil {
-		return toolError(fault(protocol.ErrorCodeInvalidRequest, "Invalid reminder action or arguments"))
+		return moduleapi.DispatchToolError(fault(protocol.ErrorCodeInvalidRequest, "Invalid reminder action or arguments"))
 	}
 	var action string
 	if err := json.Unmarshal(raw["action"], &action); err != nil {
-		return toolError(fault(protocol.ErrorCodeInvalidRequest, "Invalid reminder action or arguments"))
+		return moduleapi.DispatchToolError(fault(protocol.ErrorCodeInvalidRequest, "Invalid reminder action or arguments"))
 	}
 	allowed := map[string]map[string]bool{
 		"list":   {"action": true, "after": true, "completed": true},
@@ -163,11 +142,11 @@ func execRemindersTool(ctx context.Context, client storageClient, scopeProject *
 	}
 	fields, ok := allowed[action]
 	if !ok {
-		return toolError(fault(protocol.ErrorCodeInvalidRequest, "Invalid reminder action or arguments"))
+		return moduleapi.DispatchToolError(fault(protocol.ErrorCodeInvalidRequest, "Invalid reminder action or arguments"))
 	}
 	for k := range raw {
 		if !fields[k] {
-			return toolError(fault(protocol.ErrorCodeInvalidRequest, "Invalid reminder action or arguments"))
+			return moduleapi.DispatchToolError(fault(protocol.ErrorCodeInvalidRequest, "Invalid reminder action or arguments"))
 		}
 	}
 
@@ -178,20 +157,20 @@ func execRemindersTool(ctx context.Context, client storageClient, scopeProject *
 		if v, has := raw["after"]; has && !isJSONNull(v) {
 			var s string
 			if err := json.Unmarshal(v, &s); err != nil {
-				return toolError(fault(protocol.ErrorCodeInvalidRequest, "Invalid reminder ID"))
+				return moduleapi.DispatchToolError(fault(protocol.ErrorCodeInvalidRequest, "Invalid reminder ID"))
 			}
 			after = &s
 		}
 		if v, has := raw["completed"]; has {
 			var b bool
 			if isJSONNull(v) || json.Unmarshal(v, &b) != nil {
-				return toolError(fault(protocol.ErrorCodeInvalidRequest, "Invalid reminder completion filter"))
+				return moduleapi.DispatchToolError(fault(protocol.ErrorCodeInvalidRequest, "Invalid reminder completion filter"))
 			}
 			completed = &b
 		}
 		page, err := client.page(ctx, after, completed, scopeProject, true)
 		if err != nil {
-			return toolError(err)
+			return moduleapi.DispatchToolError(err)
 		}
 		items := make([]map[string]any, 0, len(page.Items))
 		for _, item := range page.Items {
@@ -202,28 +181,28 @@ func execRemindersTool(ctx context.Context, client storageClient, scopeProject *
 	case "create":
 		titleRaw, has := raw["title"]
 		if !has || isJSONNull(titleRaw) {
-			return toolError(fault(protocol.ErrorCodeInvalidRequest, "Reminder title is required"))
+			return moduleapi.DispatchToolError(fault(protocol.ErrorCodeInvalidRequest, "Reminder title is required"))
 		}
 		var title, message string
 		var completed bool
 		var dueMs *int64
 		if err := json.Unmarshal(titleRaw, &title); err != nil {
-			return toolError(fault(protocol.ErrorCodeInvalidRequest, "Reminder title is required"))
+			return moduleapi.DispatchToolError(fault(protocol.ErrorCodeInvalidRequest, "Reminder title is required"))
 		}
 		if v, has := raw["message"]; has {
 			if isJSONNull(v) || json.Unmarshal(v, &message) != nil {
-				return toolError(fault(protocol.ErrorCodeInvalidRequest, "Invalid reminder content or time"))
+				return moduleapi.DispatchToolError(fault(protocol.ErrorCodeInvalidRequest, "Invalid reminder content or time"))
 			}
 		}
 		if v, has := raw["completed"]; has {
 			if isJSONNull(v) || json.Unmarshal(v, &completed) != nil {
-				return toolError(fault(protocol.ErrorCodeInvalidRequest, "Invalid reminder content or time"))
+				return moduleapi.DispatchToolError(fault(protocol.ErrorCodeInvalidRequest, "Invalid reminder content or time"))
 			}
 		}
 		if v, has := raw["due_ms"]; has && !isJSONNull(v) {
 			var ms int64
 			if err := json.Unmarshal(v, &ms); err != nil {
-				return toolError(fault(protocol.ErrorCodeInvalidRequest, "Invalid reminder content or time"))
+				return moduleapi.DispatchToolError(fault(protocol.ErrorCodeInvalidRequest, "Invalid reminder content or time"))
 			}
 			dueMs = &ms
 		}
@@ -236,15 +215,15 @@ func execRemindersTool(ctx context.Context, client storageClient, scopeProject *
 			DueMs:     dueMs,
 		}, 0, nil, scopeProject, true)
 		if err != nil {
-			return toolError(err)
+			return moduleapi.DispatchToolError(err)
 		}
 		outputs, err := client.transaction(ctx, ops)
 		if err != nil {
-			return toolError(err)
+			return moduleapi.DispatchToolError(err)
 		}
 		written, err := extractWrittenEntry(outputs, item.ID)
 		if err != nil || !written.Present {
-			return toolError(fault(protocol.ErrorCodeOutcomeUnknown, "Reminder outcome is unavailable"))
+			return moduleapi.DispatchToolError(fault(protocol.ErrorCodeOutcomeUnknown, "Reminder outcome is unavailable"))
 		}
 		rev := written.Revision
 		return engine.ToolResult{Value: formatToolEntry(protocol.ReminderEntry{Reminder: item, Revision: &rev})}
@@ -252,7 +231,7 @@ func execRemindersTool(ctx context.Context, client storageClient, scopeProject *
 	case "update":
 		id, rev, err := parseIDAndRevision(raw)
 		if err != nil {
-			return toolError(err)
+			return moduleapi.DispatchToolError(err)
 		}
 		hasChange := false
 		for _, k := range []string{"title", "message", "completed", "due_ms"} {
@@ -262,21 +241,21 @@ func execRemindersTool(ctx context.Context, client storageClient, scopeProject *
 			}
 		}
 		if !hasChange {
-			return toolError(fault(protocol.ErrorCodeInvalidRequest, "Reminder update requires a change"))
+			return moduleapi.DispatchToolError(fault(protocol.ErrorCodeInvalidRequest, "Reminder update requires a change"))
 		}
 		old, err := client.read(ctx, id)
 		if err != nil {
-			return toolError(err)
+			return moduleapi.DispatchToolError(err)
 		}
 		if !old.present {
-			return toolError(fault(protocol.ErrorCodeNotFound, "Reminder is unavailable"))
+			return moduleapi.DispatchToolError(fault(protocol.ErrorCodeNotFound, "Reminder is unavailable"))
 		}
 		if !sameProject(old.value.Project, scopeProject) {
-			return toolError(fault(protocol.ErrorCodePermissionDenied, "Reminder belongs to another project"))
+			return moduleapi.DispatchToolError(fault(protocol.ErrorCodePermissionDenied, "Reminder belongs to another project"))
 		}
 		target, err := client.executionNode(ctx, old.value)
 		if err != nil {
-			return toolError(err)
+			return moduleapi.DispatchToolError(err)
 		}
 		local := client.host.LocalNodeID()
 		if !sameNode(target, local) {
@@ -285,21 +264,21 @@ func execRemindersTool(ctx context.Context, client storageClient, scopeProject *
 				Data: &protocol.CommandReadReminderPayload{ID: id},
 			})
 			if err != nil {
-				return toolError(err)
+				return moduleapi.DispatchToolError(err)
 			}
 			current, ok := unwrapReminderEntry(out.Data)
 			if !ok || current.Revision == nil {
-				return toolError(fault(protocol.ErrorCodeNotFound, "Reminder is unavailable"))
+				return moduleapi.DispatchToolError(fault(protocol.ErrorCodeNotFound, "Reminder is unavailable"))
 			}
 			if !sameProject(current.Reminder.Project, scopeProject) {
-				return toolError(fault(protocol.ErrorCodePermissionDenied, "Reminder belongs to another project"))
+				return moduleapi.DispatchToolError(fault(protocol.ErrorCodePermissionDenied, "Reminder belongs to another project"))
 			}
 			if *current.Revision != rev {
-				return toolError(fault(protocol.ErrorCodeRevisionConflict, "Reminder changed"))
+				return moduleapi.DispatchToolError(fault(protocol.ErrorCodeRevisionConflict, "Reminder changed"))
 			}
 			updated, err := applyReminderPatch(current.Reminder, raw)
 			if err != nil {
-				return toolError(err)
+				return moduleapi.DispatchToolError(err)
 			}
 			updated.ExecutionNode = &target
 			expectedVal := current.Reminder
@@ -312,29 +291,29 @@ func execRemindersTool(ctx context.Context, client storageClient, scopeProject *
 				},
 			})
 			if err != nil {
-				return toolError(err)
+				return moduleapi.DispatchToolError(err)
 			}
 			saved, ok := unwrapReminderEntry(savedOut.Data)
 			if !ok {
-				return toolError(fault(protocol.ErrorCodeOutcomeUnknown, "Reminder outcome is unavailable"))
+				return moduleapi.DispatchToolError(fault(protocol.ErrorCodeOutcomeUnknown, "Reminder outcome is unavailable"))
 			}
 			return engine.ToolResult{Value: formatToolEntry(saved)}
 		}
 		updated, err := applyReminderPatch(old.value, raw)
 		if err != nil {
-			return toolError(err)
+			return moduleapi.DispatchToolError(err)
 		}
 		item, ops, err := client.saveOperations(ctx, updated, rev, nil, scopeProject, true)
 		if err != nil {
-			return toolError(err)
+			return moduleapi.DispatchToolError(err)
 		}
 		outputs, err := client.transaction(ctx, ops)
 		if err != nil {
-			return toolError(err)
+			return moduleapi.DispatchToolError(err)
 		}
 		written, err := extractWrittenEntry(outputs, item.ID)
 		if err != nil || !written.Present {
-			return toolError(fault(protocol.ErrorCodeOutcomeUnknown, "Reminder outcome is unavailable"))
+			return moduleapi.DispatchToolError(fault(protocol.ErrorCodeOutcomeUnknown, "Reminder outcome is unavailable"))
 		}
 		writtenRev := written.Revision
 		return engine.ToolResult{Value: formatToolEntry(protocol.ReminderEntry{Reminder: item, Revision: &writtenRev})}
@@ -342,21 +321,21 @@ func execRemindersTool(ctx context.Context, client storageClient, scopeProject *
 	case "delete":
 		id, rev, err := parseIDAndRevision(raw)
 		if err != nil {
-			return toolError(err)
+			return moduleapi.DispatchToolError(err)
 		}
 		old, err := client.read(ctx, id)
 		if err != nil {
-			return toolError(err)
+			return moduleapi.DispatchToolError(err)
 		}
 		if !old.present {
-			return toolError(fault(protocol.ErrorCodeNotFound, "Reminder is unavailable"))
+			return moduleapi.DispatchToolError(fault(protocol.ErrorCodeNotFound, "Reminder is unavailable"))
 		}
 		if !sameProject(old.value.Project, scopeProject) {
-			return toolError(fault(protocol.ErrorCodePermissionDenied, "Reminder belongs to another project"))
+			return moduleapi.DispatchToolError(fault(protocol.ErrorCodePermissionDenied, "Reminder belongs to another project"))
 		}
 		target, err := client.executionNode(ctx, old.value)
 		if err != nil {
-			return toolError(err)
+			return moduleapi.DispatchToolError(err)
 		}
 		local := client.host.LocalNodeID()
 		if !sameNode(target, local) {
@@ -365,17 +344,17 @@ func execRemindersTool(ctx context.Context, client storageClient, scopeProject *
 				Data: &protocol.CommandReadReminderPayload{ID: id},
 			})
 			if err != nil {
-				return toolError(err)
+				return moduleapi.DispatchToolError(err)
 			}
 			current, ok := unwrapReminderEntry(out.Data)
 			if !ok || current.Revision == nil {
-				return toolError(fault(protocol.ErrorCodeNotFound, "Reminder is unavailable"))
+				return moduleapi.DispatchToolError(fault(protocol.ErrorCodeNotFound, "Reminder is unavailable"))
 			}
 			if !sameProject(current.Reminder.Project, scopeProject) {
-				return toolError(fault(protocol.ErrorCodePermissionDenied, "Reminder belongs to another project"))
+				return moduleapi.DispatchToolError(fault(protocol.ErrorCodePermissionDenied, "Reminder belongs to another project"))
 			}
 			if *current.Revision != rev {
-				return toolError(fault(protocol.ErrorCodeRevisionConflict, "Reminder changed"))
+				return moduleapi.DispatchToolError(fault(protocol.ErrorCodeRevisionConflict, "Reminder changed"))
 			}
 			expectedVal := current.Reminder
 			if _, err := client.host.ForwardModuleCommand(ctx, target, protocol.Command{
@@ -386,21 +365,21 @@ func execRemindersTool(ctx context.Context, client storageClient, scopeProject *
 					ExpectedValue: &expectedVal,
 				},
 			}); err != nil {
-				return toolError(err)
+				return moduleapi.DispatchToolError(err)
 			}
 			return engine.ToolResult{Value: map[string]any{"id": id, "removed": true}}
 		}
 		ops, err := client.removeOperations(ctx, id, rev, nil, scopeProject, true)
 		if err != nil {
-			return toolError(err)
+			return moduleapi.DispatchToolError(err)
 		}
 		outputs, err := client.transaction(ctx, ops)
 		if err != nil {
-			return toolError(err)
+			return moduleapi.DispatchToolError(err)
 		}
 		removed, err := extractWrittenEntry(outputs, id)
 		if err != nil || removed.Present {
-			return toolError(fault(protocol.ErrorCodeOutcomeUnknown, "Reminder outcome is unavailable"))
+			return moduleapi.DispatchToolError(fault(protocol.ErrorCodeOutcomeUnknown, "Reminder outcome is unavailable"))
 		}
 		return engine.ToolResult{Value: map[string]any{
 			"id":       id,
@@ -408,7 +387,7 @@ func execRemindersTool(ctx context.Context, client storageClient, scopeProject *
 			"removed":  true,
 		}}
 	}
-	return toolError(fault(protocol.ErrorCodeInvalidRequest, "Invalid reminder action or arguments"))
+	return moduleapi.DispatchToolError(fault(protocol.ErrorCodeInvalidRequest, "Invalid reminder action or arguments"))
 }
 
 func parseIDAndRevision(raw map[string]json.RawMessage) (string, uint64, error) {

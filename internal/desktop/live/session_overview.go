@@ -92,6 +92,9 @@ func (r *Runtime) sessionOverview(c *ui.Context, cv *viewmodel.Conversation) *co
 	}
 	read := r.overviewReadFor(session.ID)
 	view := &composer.Overview{Session: true}
+	if catalog := r.composerCatalogs[cv.ID]; catalog != nil && catalog.meter.valid {
+		view.Usage = catalog.meter.stats
+	}
 	connected := r.controller.Connected()
 	var worktreeProject *workspaceProject
 	if r.workspace != nil && session.Worktree != (protocol.WorktreeID{}) {
@@ -127,6 +130,9 @@ func (r *Runtime) sessionOverview(c *ui.Context, cv *viewmodel.Conversation) *co
 	}
 	if worktreeProject != nil {
 		view.Changes = worktreeProject.overviewChanges(session.ID)
+		if worktreeProject.git.Changes != nil {
+			view.GitChanges = worktreeProject.git.Changes()
+		}
 	}
 	// The current turn is the one running, or the last that started.
 	current := -1

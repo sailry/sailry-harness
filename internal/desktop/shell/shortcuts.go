@@ -46,7 +46,21 @@ var CloseFocused = Shortcut{ID: "close", Label: "menu_close_tab", Mods: ui.Cmd, 
 
 // binding is a shortcut on the key the user gave it; false when turned
 // off.
-func (a *App) binding(s Shortcut) (Shortcut, bool) { return a.Settings.Keys.Bound(s) }
+func (a *App) binding(s Shortcut) (Shortcut, bool) {
+	ch := a.windowChord(s)
+	s.Mods, s.Key = ch.Mods, ch.Key
+	return s, s.Key != 0
+}
+
+// The native menu takes its accelerator before the focused pane. Yield
+// Cmd+D in both dispatch paths when it splits a pane or selects a match.
+func (a *App) windowChord(s Shortcut) settings.Chord {
+	ch := a.Settings.Keys.Effective(s)
+	if a.localCmdD && s.ID == "panel.toggle" && ch.Mods == ui.Cmd && ch.Key == ui.KeyD {
+		return settings.Chord{}
+	}
+	return ch
+}
 
 func panelOpenShortcut(resource panel.Resource) Shortcut {
 	return Shortcut{ID: settings.PanelShortcutID(string(resource.Kind)), Label: resource.Label, Mods: resource.Mods, Key: resource.Key}
@@ -101,12 +115,19 @@ func (a *App) shortcuts(c *ui.Context) {
 	a.keyed = ""
 	a.modal = kit.TakeModal(c)
 	kit.SweepMenus(c)
+	a.localCmdD = kit.TakeCodeFocus(c)
+	if t := a.panes.Active; a.Page == ConversationPage {
+		if pane := a.workspacePane(t.Kind); pane != nil && pane.Split != nil && c.FocusWithin(*a.panes.handle(t)) {
+			a.localCmdD = true
+		}
+	}
 	a.syncMenuKeys()
 	if a.Settings.Keys.Recording() && (a.Page != SettingsPage || a.Settings.Section != settings.Shortcuts) {
 		// The recorder is not in the window: however the page was left, the
 		// recording ends with it rather than taking the window's keys.
 		a.Settings.Keys.Cancel()
 	}
+	a.railShortcuts(c)
 	if a.Settings.Keys.Recording() {
 		for _, id := range sent {
 			if s, ok := shortcutOf(id); ok {
@@ -185,7 +206,8 @@ func (a *App) closeFocused(c *ui.Context) {
 		a.mainPane.Focus(c)
 	case a.PanelOpen && a.panelFocused(c):
 		a.closeTab(c)
-	case a.workspaceSlots().Close != nil && c.FocusWithin(a.workspaceHeaderPane):
+	case a.workspaceSlots().Close != nil && c.FocusWithin(a.workspaceHeaderPane),
+		(a.workspaceSlots().Close != nil || a.documentPage()) && c.FocusWithin(a.workspaceTabsPane):
 		a.closePageTab(c)
 	case c.FocusWithin(a.mainPane):
 		switch {
@@ -242,6 +264,11 @@ func (a *App) run(c *ui.Context, id string) {
 		if !a.projectsEnabled {
 			return
 		}
+		// When the pencil is marked, its key invokes that exact action.
+		if a.Sidebar.NewChatHint != "" && a.showsConversationNavigation() {
+			a.Sidebar.NewChat()
+			return
+		}
 		// From the focused conversation the new one splits off to its
 		// right; otherwise open a new session in the active project, or
 		// open Add project when none is selected.
@@ -283,7 +310,7 @@ func (a *App) run(c *ui.Context, id string) {
 	case "panel.toggle":
 		// The shortcut changes the layout choice even when the conversation's
 		// panel is not shown on this page. It never closes conversation tabs.
-		if !a.togglePageDetails() && a.panelOwner() == a.panels.mounted {
+		if !a.togglePageDetails() && a.panelMounted() {
 			a.PanelOpen = !a.PanelOpen
 		}
 	case "conversation.previous", "conversation.next":

@@ -36,3 +36,13 @@ func TestInterfaceReportsPauseAndExtendHelpers(t *testing.T) {
 	}
 	reports.extend(firstFrameGrace)()
 }
+
+func TestReportListenersReleasedOnce(t *testing.T) {
+	var suspend, resume int
+	reports := &interfaceReports{offSuspend: func() { suspend++ }, offResume: func() { resume++ }}
+	reports.close()
+	reports.close()
+	if suspend != 1 || resume != 1 || reports.offSuspend != nil || reports.offResume != nil {
+		t.Fatal("power callbacks outlived their owner")
+	}
+}

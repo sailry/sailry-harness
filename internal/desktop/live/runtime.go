@@ -561,10 +561,12 @@ func (r *Runtime) wake() {
 		r.parent.wake()
 		return
 	}
-	if update != nil {
-		update(func() {})
-	} else if invalidate != nil {
+	// MyGo coalesces invalidations. Update posts a separate main-thread
+	// callback for every call, even when a worker only needs a redraw.
+	if invalidate != nil {
 		invalidate()
+	} else if update != nil {
+		update(func() {})
 	}
 }
 func (r *Runtime) changed() {
@@ -646,7 +648,7 @@ func (r *Runtime) drain(c *ui.Context) {
 			}
 		}
 	}
-	owner := r.selectedRuntime()
+	owner := r.panelRuntime()
 	if owner != r {
 		r.clearWorkspaceSelection()
 	}
@@ -666,7 +668,6 @@ func (r *Runtime) drain(c *ui.Context) {
 	r.App.Panel.Worktree = selectedWorkspaceWorktree(owner) != (protocol.WorktreeID{})
 	r.nodeSettingsFrame()
 	r.workspaceSettingsFrame()
-	r.suggestionSettingsFrame()
 	if b := r.terminalBinding; b != nil && b.Frame != nil {
 		b.Frame(c)
 	}
@@ -1164,10 +1165,20 @@ func (r *Runtime) executeObserved(scope string, command protocol.Command, prepar
 	}
 	if !r.async(func() {
 		output, err := r.controller.Settle(r.ctx, request)
+		if exists && r.ctx.Err() == nil && interruptedReplay(request, err) {
+			if resolution, lookupErr := r.controller.Resolve(r.ctx, request); lookupErr == nil {
+				output, err = resolution.Result()
+			} else {
+				err = client.WithCommand(request.Command, fileActionFault(protocol.ErrorCodeOutcomeUnknown, "the original request could not be confirmed"))
+			}
+		}
 		deliver(func(c *ui.Context) {
 			delete(r.busy, key)
 			r.commandRevision++
 			code := faultCode(err)
+			if err != nil && command.Kind != "send_diagnostics" {
+				r.rememberDiagnostic(err)
+			}
 			if client.Retained(err) || code == protocol.ErrorCodeUnavailable && !client.Released(err) && (strings.HasPrefix(scope, "teams/") || strings.HasPrefix(scope, "session-team/")) {
 				r.uncertain[key] = request
 			} else {
@@ -1180,6 +1191,20 @@ func (r *Runtime) executeObserved(scope string, command protocol.Command, prepar
 		return protocol.RequestID{}
 	}
 	return request.ID
+}
+
+// A refusal to open a new stream says nothing about the first dispatch.
+// Settle also returns stored failures with these codes. Only transport errors
+// carry the delivered command, so a stored refusal stays final.
+func interruptedReplay(request protocol.Request, err error) bool {
+	if err == nil || !request.Command.Durable() || client.Released(err) || client.DeliveredCommand(err) == "" {
+		return false
+	}
+	switch faultCode(err) {
+	case "", protocol.ErrorCodeUnavailable, protocol.ErrorCodeBusy:
+		return true
+	}
+	return false
 }
 
 // forgetCommand drops the request kept for an unscoped command whose outcome

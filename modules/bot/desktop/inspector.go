@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -12,18 +13,15 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/icons"
 	"github.com/sailry/sailry-harness/internal/desktop/kit"
+	"github.com/sailry/sailry-harness/internal/desktop/shell"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
 	"github.com/sailry/sailry-harness/internal/desktop/viewapi"
+	"github.com/sailry/sailry-harness/internal/protocol"
 	bot "github.com/sailry/sailry-harness/modules/bot/service"
 )
 
 const (
 	contactMemoryLimit = 5
-	membersTabOrder    = 20
-	cardPadX           = 16
-	cardAvatarSize     = 30
-	cardAvatarGap      = 10
-	cardBodyInsetX     = 8
 )
 
 func (p *controller) clearContactMemories() {
@@ -35,6 +33,13 @@ func (p *controller) clearContactMemories() {
 
 func (p *controller) syncContactMemories() {
 	contact, ok := p.selectedContact()
+	if a := p.windowApp; a != nil && a.Page == shell.ConversationPage {
+		if owner := a.PanelTarget(); owner.Kind == PaneKind {
+			node, key, _, valid := parseBotPaneID(owner.ID)
+			contact, ok = p.contactByKey[key]
+			ok = ok && valid && contact.Node == node
+		}
+	}
 	if !ok || contact.Kind != "bot" || p.closed || !p.connected() ||
 		p.services.ReadMemories == nil || p.services.Async == nil || p.services.Post == nil {
 		p.clearContactMemories()
@@ -112,11 +117,7 @@ func (p *controller) renderContactProfile(c *ui.Context) {
 				renderContactAvatar(c, ct, 44, kit.BotIdle)
 				ui.Column(c.Key("who")).Grow(1).Shrink(1).MinWidth(0).Gap(kit.TitleGap).Children(func() {
 					ui.Text(c.Key("name"), ct.Name).FontSize(kit.DialogTitleFont).TextColor(pal.PopoverForeground).SingleLine().Ellipsis("…")
-					kind := i18n.T(c, "bot_profile_kind_bot")
-					if isGroup {
-						kind = i18n.T(c, "bot_profile_kind_group", "count", len(ct.Members))
-					}
-					ui.Text(c.Key("kind"), kind).FontSize(kit.RowFont).TextColor(pal.MutedForeground).SingleLine()
+					renderContactKind(c, ct)
 				})
 			})
 			if ct.Description != "" {
@@ -159,7 +160,7 @@ func (p *controller) renderContactProfile(c *ui.Context) {
 									ui.Column(c.Key("t")).Grow(1).Shrink(1).MinWidth(0).Gap(kit.TitleGap).Children(func() {
 										ui.Text(c.Key("n"), mem.Name).FontSize(kit.RowFont).TextColor(pal.Foreground).SingleLine().Ellipsis("…")
 										if mem.Description != "" {
-											ui.Text(c.Key("d"), mem.Description).FontSize(kit.CaptionFont).TextColor(pal.HeadingInk()).SingleLine().Ellipsis("…")
+											ui.Text(c.Key("d"), mem.Description).FontSize(kit.RowFont).TextColor(pal.HeadingInk()).SingleLine().Ellipsis("…")
 										}
 									})
 								})
@@ -176,8 +177,26 @@ func (p *controller) renderContactProfile(c *ui.Context) {
 	}
 }
 
+func renderContactKind(c *ui.Context, ct ContactView) {
+	muted := theme.Of(c).MutedForeground
+	if ct.Kind != "group" {
+		ui.Text(c.Key("kind"), i18n.T(c, "bot_profile_kind_bot")).FontSize(kit.RowFont).TextColor(muted).SingleLine()
+		return
+	}
+	count := len(ct.Members)
+	ui.Row(c.Key("kind")).AlignItems(ui.Center).Gap(6).MinWidth(0).
+		Label(i18n.T(c, "bot_profile_kind_group", "count", count)).Children(func() {
+		ui.Text(c, i18n.T(c, "bot_profile_group_members")).FontSize(kit.RowFont).TextColor(muted).SingleLine().Shrink(1).MinWidth(0)
+		kit.Tag(c.Key("count"), strconv.Itoa(count)).Shrink(0)
+	})
+}
+
 func (p *controller) contactOverview(c *ui.Context, ct ContactView) *viewapi.ConversationOverview {
-	sctx := p.slotContext(ct)
+	return p.contactOverviewFor(c, p.slotContext(ct), p.conversations[convKey{node: ct.Node, key: ct.Key}])
+}
+
+func (p *controller) contactOverviewFor(c *ui.Context, sctx SlotContext, mounted viewapi.Conversation) *viewapi.ConversationOverview {
+	ct := sctx.Contact
 	var extraSections []InspectorSection
 	sectionBadge := 0
 	for _, fn := range p.cfg.inspectorSections {
@@ -212,7 +231,7 @@ func (p *controller) contactOverview(c *ui.Context, ct ContactView) *viewapi.Con
 		Badge:     meta.Badge,
 		Attention: meta.Attention,
 		Render: func(c *ui.Context, closePopover func()) {
-			p.renderInspectorCard(c, ct, extraSections, meta.EmptyLabel, closePopover)
+			p.renderInspectorPanel(c, sctx, mounted, extraSections, meta.EmptyLabel, closePopover)
 		},
 	}
 }
@@ -227,271 +246,236 @@ func (p *controller) boundChannelsFor(contactKey string) []bot.ChannelConfig {
 	return bound
 }
 
-type cardTabState struct {
-	tab int
+// The contact's latest session is not necessarily the one mounted in this
+// pane. A draft has no selected session and shows only contact defaults.
+func inspectorSession(ct ContactView, mounted viewapi.Conversation) *viewapi.Session {
+	if mounted.SelectedSession != nil {
+		id := mounted.SelectedSession()
+		if id == (protocol.SessionID{}) {
+			return nil
+		}
+		for i := range ct.Sessions {
+			if ct.Sessions[i].ID == id {
+				return &ct.Sessions[i]
+			}
+		}
+	}
+	return nil
 }
 
-func (p *controller) renderInspectorCard(c *ui.Context, ct ContactView, extra []InspectorSection, emptyLabel string, closePopover func()) {
+func inspectorHeading(c *ui.Context, key string) ui.Element {
+	return ui.Text(c.Key("heading"), i18n.T(c, key)).FontSize(kit.RowFont).TextColor(theme.Of(c).Foreground)
+}
+
+func (p *controller) renderInspectorPanel(c *ui.Context, sctx SlotContext, mounted viewapi.Conversation, extra []InspectorSection, emptyLabel string, closePopover func()) {
+	ct := sctx.Contact
+	session := inspectorSession(ct, mounted)
+	c = c.Key("bot-inspector").Key(ct.Node.String()).Key(ct.Key)
+	if session != nil {
+		c = c.Key(session.ID.String())
+	}
 	pal := theme.Of(c)
-	dlg := channelDialogOf(c)
-	isGroup := ct.Kind == "group"
-	closeThen := func(run func()) func() {
-		return func() {
-			if closePopover != nil {
-				closePopover()
-			}
-			run()
-		}
+	group := ct.Kind == "group"
+	settingsKey, kind := "bot_card_bot_settings", "bot"
+	if group {
+		settingsKey, kind = "bot_card_group_settings", "group"
 	}
-
-	root := ui.Column(c.Key("bot-inspector-" + ct.Key)).FillWidth().MinHeight(0)
-	st := ui.Local(root, "tab", func() cardTabState { return cardTabState{} })
-
-	root.Children(func() {
-		// Header: avatar centered beside name + model + single-line description, with vertical "..." menu.
-		ui.Row(c.Key("head")).FillWidth().Shrink(0).Padding(14, 12, 10, cardPadX).Gap(cardAvatarGap).AlignItems(ui.Center).Children(func() {
-			renderContactAvatar(c, ct, cardAvatarSize, kit.BotIdle)
-			ui.Column(c.Key("info")).Grow(1).MinWidth(0).Gap(kit.TitleGap).Children(func() {
-				ui.Row(c.Key("title-row")).FillWidth().MinWidth(0).Gap(6).AlignItems(ui.Center).Children(func() {
-					ui.Text(c.Key("name"), contactDisplayName(c, ct)).FontSize(kit.RowFont).TextColor(pal.Foreground).
-						SingleLine().Ellipsis("…").Shrink(0)
-					if ct.ModelName != "" {
-						ui.Text(c.Key("model"), ct.ModelName).FontSize(kit.RowFont).TextColor(pal.Description()).
-							SingleLine().Ellipsis("…").Shrink(1).MinWidth(0)
-					}
-				})
-				if ct.Description != "" {
-					desc := ui.Text(c.Key("desc"), ct.Description).FontSize(kit.RowFont).TextColor(pal.Description()).
-						SingleLine().Ellipsis("…").FillWidth()
-					kit.Tooltip(c, desc, ct.Description)
-				}
-			})
-			menuID := "bot-card-menu-" + ct.Key
-			moreTip := i18n.T(c, "more")
-			addChannelLabel := i18n.T(c, "bot_channel_add")
-			settingsLabel := i18n.T(c, "bot_card_bot_settings")
-			editKind := "bot"
-			if isGroup {
-				settingsLabel = i18n.T(c, "bot_card_group_settings")
-				editKind = "group"
-			}
-			kit.MenuButton(c.Key("actions"), menuID, func(b ui.Element) {
-				open := kit.MenuOpen(c, menuID)
-				kit.IconLook(c, b, icons.EllipsisVertical, moreTip, "", 28, open)
-				b.TextColor(pal.HeadingInk())
-			}, func(m *kit.Menu) {
-				if m.Item(addChannelLabel).Icon(icons.Network).Disabled(!p.connected()).Chosen() {
-					closeThen(func() { dlg.openNew(ct.Key) })()
-				}
-				if !ct.Builtin && ct.ID != "" && p.services.OpenRosterEditor != nil {
-					if m.Item(settingsLabel).Icon(icons.Settings2).Chosen() {
-						closeThen(func() { p.services.OpenRosterEditor(ct.Node, editKind, ct.ID) })()
-					}
-				}
-			})
-		})
-
-		if isGroup {
-			p.renderGroupInspectorBody(c, ct, extra, st, closePopover)
-		} else {
-			p.renderBotInspectorBody(c, ct, extra, emptyLabel, closePopover)
+	edit := func() {
+		if closePopover != nil {
+			closePopover()
 		}
-	})
-}
-
-type groupTab struct {
-	id     string
-	title  string
-	order  int
-	render func(c *ui.Context, closePopover func())
-}
-
-func (p *controller) renderGroupInspectorBody(c *ui.Context, ct ContactView, extra []InspectorSection, st *cardTabState, closePopover func()) {
-	tabs := []groupTab{
-		{
-			id:    "members",
-			title: i18n.T(c, "bot_card_tab_members"),
-			order: membersTabOrder,
-			render: func(c *ui.Context, closePopover func()) {
-				p.renderGroupMembersAndChannels(c, ct, closePopover)
+		p.services.OpenRosterEditor(ct.Node, kind, ct.ID)
+	}
+	editable := p.services.OpenRosterEditor != nil && ct.ID != "" && !ct.Builtin
+	sections := slices.Clone(extra)
+	if group {
+		people := InspectorSection{ID: "members", Title: i18n.T(c, "bot_card_tab_members"), Order: 20, Count: len(ct.Members), Render: func(c *ui.Context, close func()) {
+			p.renderMembers(c, sctx, close)
+		}}
+		if editable {
+			people.Actions = func(c *ui.Context, _ func()) {
+				kit.IconButton(c.Key("edit"), icons.Plus, i18n.T(c, settingsKey), 24, false).TextColor(pal.MutedForeground).OnClick(edit)
+			}
+		}
+		sections = append(sections, people)
+	}
+	if p.cfg.inspectorChannels {
+		bound := p.boundChannelsFor(ct.Key)
+		sections = append(sections, InspectorSection{ID: "channels", Title: i18n.T(c, "bot_channel_add"), Order: 40, Count: len(bound),
+			Actions: func(c *ui.Context, close func()) {
+				dlg := channelDialogOf(c)
+				kit.IconButton(c.Key("add"), icons.Plus, i18n.T(c, "bot_channel_add"), 24, false).TextColor(pal.MutedForeground).Disabled(!p.connected()).OnClick(func() {
+					if close != nil {
+						close()
+					}
+					dlg.openNew(ct.Key)
+				})
 			},
-		},
-	}
-	for _, sec := range extra {
-		if !sec.Tab || sec.Render == nil {
-			continue
-		}
-		s := sec
-		tabs = append(tabs, groupTab{
-			id:     s.ID,
-			title:  s.Title,
-			order:  s.Order,
-			render: s.Render,
-		})
-	}
-	slices.SortStableFunc(tabs, func(a, b groupTab) int {
-		return cmp.Compare(a.order, b.order)
-	})
-
-	if st.tab < 0 || st.tab >= len(tabs) {
-		st.tab = 0
-	}
-	if len(tabs) > 1 {
-		labels := make([]string, len(tabs))
-		for i, t := range tabs {
-			labels[i] = t.title
-		}
-		ui.Row(c.Key("tabs")).FillWidth().Shrink(0).Padding(0, cardPadX, 6, cardPadX).Children(func() {
-			kit.Segmented(c.Key("seg"), "bot-card-tabs-"+ct.Key, &st.tab, labels, kit.SegmentedProps{Block: true}).FillWidth()
-		})
-	}
-
-	ui.Scroll(c.Key("body")).FillWidth().Shrink(1).MinHeight(0).Padding(0, cardBodyInsetX, 10, cardBodyInsetX).Children(func() {
-		ui.Column(c.Key("sections")).FillWidth().Gap(4).Children(func() {
-			if len(tabs) > 0 && tabs[st.tab].render != nil {
-				tabs[st.tab].render(c, closePopover)
-			}
-		})
-	})
-}
-
-func (p *controller) renderBotInspectorBody(c *ui.Context, ct ContactView, extra []InspectorSection, emptyLabel string, closePopover func()) {
-	bound := p.boundChannelsFor(ct.Key)
-	hasMemories := p.contactMemories != nil && p.contactMemories.done && !p.contactMemories.failed && len(p.contactMemories.entries) > 0
-
-	var visibleSections []InspectorSection
-	for _, sec := range extra {
-		if sec.GroupOnly || sec.Empty || sec.Render == nil {
-			continue
-		}
-		visibleSections = append(visibleSections, sec)
-	}
-	slices.SortStableFunc(visibleSections, func(a, b InspectorSection) int {
-		return cmp.Compare(a.Order, b.Order)
-	})
-
-	ui.Scroll(c.Key("body")).FillWidth().Shrink(1).MinHeight(0).Padding(0, cardBodyInsetX, 10, cardBodyInsetX).Children(func() {
-		ui.Column(c.Key("sections")).FillWidth().Gap(8).Children(func() {
-			if len(visibleSections) == 0 && len(bound) == 0 && !hasMemories {
-				label := strings.TrimSpace(emptyLabel)
-				if label == "" {
-					label = i18n.T(c, "bot_card_empty")
+			Render: func(c *ui.Context, close func()) {
+				if len(bound) == 0 {
+					kit.SidebarEmptyRow(c, i18n.T(c, "bot_channel_empty"))
+					return
 				}
-				ui.Box(c.Key("empty-wrap")).FillWidth().Padding(4, 8).Children(func() {
-					kit.EmptyBox(c, "empty", label)
+				kit.InspectorList(c, len(bound), 2, func(c *ui.Context, i int) { p.renderChannelRow(c, bound[i], close) })
+			}})
+	}
+	slices.SortStableFunc(sections, func(a, b InspectorSection) int { return cmp.Compare(a.Order, b.Order) })
+	kit.InspectorScroll(c).Children(func() {
+		ui.Column(c.Key("sections")).FillWidth().MinWidth(0).Gap(8).Children(func() {
+			ui.Row(c.Key("head")).FillWidth().Padding(2, 6, 6, 6).Gap(12).AlignItems(ui.Center).Children(func() {
+				renderContactAvatar(c, ct, 40, kit.BotIdle)
+				ui.Column(c.Key("identity")).Grow(1).Shrink(1).MinWidth(0).Gap(kit.TitleGap).Children(func() {
+					name := contactDisplayName(c, ct)
+					title := ui.Text(c.Key("name"), name).FontSize(15).TextColor(pal.Foreground).FillWidth().SingleLine().Ellipsis("…")
+					kit.Tooltip(c, title, cmp.Or(ct.Description, name))
+					p.renderInspectorMeta(c, ct, session)
 				})
-				return
+				if editable {
+					kit.IconButton(c.Key("settings"), icons.Settings2, i18n.T(c, settingsKey), 28, false).TextColor(pal.MutedForeground).OnClick(edit)
+				}
+			})
+			for _, sec := range sections {
+				if sec.Render == nil || sec.GroupOnly && !group {
+					continue
+				}
+				sc := c.Key("section-" + sec.ID)
+				kit.InspectorDivider(sc, sec.ID)
+				g := kit.SidebarGroup{Key: sec.ID, Title: sec.Title, Count: sec.Count}
+				if sec.Actions != nil {
+					g.Actions = func(ui.Color) { sec.Actions(sc, closePopover) }
+				}
+				g.Draw(sc, func() {
+					kit.SidebarTree(sc, func() {
+						if sec.Empty && sec.Actions == nil && emptyLabel != "" {
+							kit.SidebarEmptyRow(sc, emptyLabel)
+							return
+						}
+						sec.Render(sc, closePopover)
+					})
+				})
 			}
-			for _, sec := range visibleSections {
-				sec.Render(c, closePopover)
-			}
-			if len(bound) > 0 {
-				p.renderBoundChannelsSection(c, ct, bound, closePopover)
-			}
-			if hasMemories {
+			if mem := p.contactMemories; !group && mem != nil && mem.target == ct.Key && mem.node == ct.Node {
 				p.renderContactMemorySection(c, ct, closePopover)
 			}
 		})
 	})
 }
 
-func (p *controller) renderGroupMembersAndChannels(c *ui.Context, ct ContactView, closePopover func()) {
+func (p *controller) renderInspectorMeta(c *ui.Context, ct ContactView, session *viewapi.Session) {
 	pal := theme.Of(c)
-	bound := p.boundChannelsFor(ct.Key)
-
-	ui.Column(c.Key("members-section")).FillWidth().Gap(4).Padding(4, 8).Children(func() {
-		ui.Row(c.Key("hdr")).FillWidth().AlignItems(ui.Center).Children(func() {
-			ui.Text(c.Key("t"), i18n.T(c, "bot_contact_members")).FontSize(kit.RowFont).TextColor(pal.HeadingInk()).Grow(1)
-		})
-		for _, mem := range ct.Members {
-			m := mem
-			row := ui.ButtonBase(c.Key("mem-"+m.Key)).Label(m.Name).FillWidth().Padding(6, 8).Radius(pal.Radius).Gap(10).
-				AlignItems(ui.Center).Cursor(ui.CursorPointer).OnClick(func() {
-				if closePopover != nil {
-					closePopover()
-				}
-				if conv, ok := p.conversations[convKey{node: ct.Node, key: ct.Key}]; ok && conv.InsertMention != nil {
-					conv.InsertMention("role", m.ID)
-				}
-			})
-			if row.Hovered() {
-				row.Background(pal.Hover)
+	model := ct.ModelName
+	if session != nil && session.Config.Model != "" && (model == "" || session.Config.Model != p.roleDetails[ct.Key].Model) {
+		model = resolveModelDisplayName(&protocol.Snapshot{Providers: session.Roles.Providers}, &protocol.RoleModel{Provider: session.Config.Provider, Model: session.Config.Model})
+	}
+	ui.Row(c.Key("meta")).FillWidth().Gap(6).AlignItems(ui.Center).TextColor(pal.MutedForeground).Children(func() {
+		if ct.Kind == "group" {
+			renderContactKind(c, ct)
+		} else {
+			label := cmp.Or(model, i18n.T(c, "bot_profile_kind_bot"))
+			name := ui.Text(c, label).FontSize(kit.RowFont).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0)
+			kit.Tooltip(c, name, label)
+		}
+		for _, opt := range permissionOptions {
+			if opt.value != p.contactPermission(ct.Key) {
+				continue
 			}
-			row.Children(func() {
-				kit.BotAvatarMoving(c, cmp.Or(m.Icon, kit.BotAvatarFor(m.ID)), 28, kit.BotIdle)
-				ui.Column(c.Key("info")).Grow(1).MinWidth(0).Gap(kit.TitleGap).Children(func() {
-					ui.Text(c.Key("n"), m.Name).FontSize(kit.RowFont).TextColor(pal.Foreground).SingleLine().Ellipsis("…")
-					if m.Description != "" {
-						ui.Text(c.Key("d"), m.Description).FontSize(kit.CaptionFont).TextColor(pal.Description()).SingleLine().Ellipsis("…")
-					}
-				})
-			})
-		}
-		for _, ch := range bound {
-			p.renderChannelRow(c, ct, ch, closePopover)
+			ui.Box(c).Width(1).Height(12).MarginX(2).Background(pal.Border)
+			ui.Icon(c, opt.icon).FontSize(14)
+			ui.Text(c, i18n.T(c, opt.labelKey)).FontSize(kit.RowFont).SingleLine()
+			break
 		}
 	})
 }
 
-func (p *controller) renderBoundChannelsSection(c *ui.Context, ct ContactView, bound []bot.ChannelConfig, closePopover func()) {
+func (p *controller) renderMembers(c *ui.Context, sctx SlotContext, close func()) {
+	ct := sctx.Contact
 	pal := theme.Of(c)
-	dlg := channelDialogOf(c)
-	ui.Column(c.Key("channels-section")).FillWidth().Gap(4).Padding(4, 8).Children(func() {
-		ui.Row(c.Key("hdr")).FillWidth().AlignItems(ui.Center).Children(func() {
-			ui.Text(c.Key("t"), i18n.T(c, "bot_channel_external")).FontSize(kit.RowFont).TextColor(pal.HeadingInk()).Grow(1)
-			kit.IconButton(c.Key("add-ch"), icons.Plus, i18n.T(c, "bot_channel_add"), 20, false).
-				TextColor(pal.HeadingInk()).Disabled(!p.connected()).OnClick(func() {
-				if closePopover != nil {
-					closePopover()
-				}
-				dlg.openNew(ct.Key)
-			})
+	team := p.teamDetails[ct.Key]
+	if len(ct.Members) == 0 {
+		kit.SidebarEmptyRow(c, i18n.T(c, "bot_group_members_needed"))
+		return
+	}
+	kit.InspectorList(c, len(ct.Members), 3, func(c *ui.Context, i int) {
+		m := ct.Members[i]
+		row := ui.ButtonBase(c.Key(m.Key)).Label(m.Name).FillWidth().Height(34).PaddingX(8).Radius(pal.Radius).Gap(10).AlignItems(ui.Center).Cursor(ui.CursorPointer)
+		row.OnClick(func() {
+			if close != nil {
+				close()
+			}
+			if sctx.Mention != nil {
+				sctx.Mention("role", m.ID)
+			}
 		})
-		for _, ch := range bound {
-			p.renderChannelRow(c, ct, ch, closePopover)
+		if row.Hovered() {
+			row.Background(pal.Hover)
 		}
+		id, _ := protocol.ParseRoleID(m.ID)
+		model := team.MemberModels[id]
+		if model == p.roleDetails[m.Key].Model {
+			model = p.contactByKey[m.Key].ModelName
+		}
+		if detail := cmp.Or(m.Description, model); detail != "" {
+			kit.Tooltip(c, row, detail)
+		}
+		row.Children(func() {
+			kit.BotAvatarMoving(c, cmp.Or(m.Icon, kit.BotAvatarFor(m.ID)), 22, kit.BotIdle)
+			ui.Text(c, m.Name).FontSize(kit.RowFont).TextColor(pal.Foreground).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
+			if team.Lead != nil && id == *team.Lead {
+				ui.Icon(c, icons.Crown).FontSize(14).TextColor(pal.Primary)
+				ui.Text(c, i18n.T(c, "bot_card_lead")).FontSize(kit.RowFont).TextColor(pal.Primary).SingleLine()
+			} else {
+				ui.Text(c, i18n.T(c, "bot_member_role")).FontSize(kit.RowFont).TextColor(pal.SecondaryInk()).SingleLine()
+			}
+		})
 	})
 }
 
-func (p *controller) renderChannelRow(c *ui.Context, _ ContactView, ch bot.ChannelConfig, closePopover func()) {
+func (p *controller) renderChannelRow(c *ui.Context, channel bot.ChannelConfig, closePopover func()) {
 	pal := theme.Of(c)
 	dlg := channelDialogOf(c)
-	channel := ch
-	platform := i18n.T(c, "bot_channel_driver_"+channel.Driver)
+	platform, _ := i18n.Lookup(c, "bot_channel_driver_"+channel.Driver)
+	platform = cmp.Or(platform, channel.PackageID, channel.Driver)
 	title := cmp.Or(strings.TrimSpace(channel.Name), platform)
-	ui.Row(c.Key("ch-"+channel.ID)).FillWidth().Padding(6, 8).Radius(pal.Radius).Gap(10).AlignItems(ui.Center).Children(func() {
+	edit := func() {
+		if closePopover != nil {
+			closePopover()
+		}
+		dlg.openEdit(channel)
+	}
+	configLabel := i18n.T(c, "bot_contact_configure")
+	deleteLabel := i18n.T(c, "bot_contact_delete")
+	kit.InspectorActionRow(c, "bot-ch-more-"+channel.ID, title, configLabel, !p.connected(), edit, func() {
 		p.renderChannelMark(c, channel)
-		ui.Column(c.Key("info")).Grow(1).MinWidth(0).Children(func() {
-			ui.Text(c.Key("n"), title).FontSize(kit.RowFont).TextColor(pal.Foreground).SingleLine().Ellipsis("…")
-			ui.Row(c.Key("d")).Gap(8).AlignItems(ui.Center).MinWidth(0).Children(func() {
-				ui.Text(c.Key("plat"), platform).FontSize(kit.CaptionFont).TextColor(pal.MutedForeground).SingleLine().Ellipsis("…")
-				ui.Text(c.Key("ext"), i18n.T(c, "bot_channel_external")).FontSize(kit.CaptionFont).TextColor(pal.MutedForeground).SingleLine()
-				if !channel.Enabled {
-					ui.Text(c.Key("dis"), i18n.T(c, "bot_channel_disabled")).FontSize(kit.CaptionFont).TextColor(pal.MutedForeground).SingleLine()
+		name := ui.Text(c, title).FontSize(kit.RowFont).TextColor(pal.Foreground).Grow(1).MinWidth(0).SingleLine().Ellipsis("…")
+		kit.Tooltip(c, name, title)
+		if !channel.Enabled {
+			platform = i18n.T(c, "bot_channel_disabled")
+		}
+		if platform != title {
+			ui.Text(c, platform).FontSize(kit.RowFont).TextColor(pal.MutedForeground).SingleLine().MaxWidth(100).Ellipsis("…")
+		}
+		if channel.Enabled {
+			tone := pal.SecondaryInk()
+			for _, st := range p.channelStatuses {
+				if st.ChannelKey == channel.ChannelKey() && st.ConnectionKey == channel.ID && st.Connected {
+					tone = pal.Success
+					break
 				}
-			})
-		})
-		configLabel := i18n.T(c, "bot_contact_configure")
-		deleteLabel := i18n.T(c, "bot_contact_delete")
-		kit.MenuButton(c.Key("more"), "bot-ch-more-"+channel.ID, func(b ui.Element) {
-			kit.IconLook(c, b.Disabled(!p.connected()), icons.EllipsisVertical, configLabel, "", 24, false)
-			b.TextColor(pal.HeadingInk())
-		}, func(m *kit.Menu) {
-			if m.Item(configLabel).Chosen() {
-				if closePopover != nil {
-					closePopover()
-				}
-				dlg.openEdit(channel)
 			}
-			m.Separator()
-			if m.Item(deleteLabel).Danger().Chosen() {
-				if closePopover != nil {
-					closePopover()
-				}
-				target := channel
-				dlg.deleting = &target
+			ui.Box(c.Key("status")).Size(6, 6).Radius(3).Background(tone).Shrink(0)
+		}
+	}, func(m *kit.Menu) {
+		if m.Item(configLabel).Chosen() {
+			edit()
+		}
+		m.Separator()
+		if m.Item(deleteLabel).Danger().Chosen() {
+			if closePopover != nil {
+				closePopover()
 			}
-		}, kit.MenuOptions{At: ui.AnchorBottomEnd, Self: ui.AnchorTopEnd})
+			target := channel
+			dlg.deleting = &target
+		}
 	})
 }
 
@@ -502,25 +486,7 @@ func (p *controller) renderChannelMark(c *ui.Context, ch bot.ChannelConfig) {
 	if glyph == nil {
 		glyph = icons.Network
 	}
-	ui.Box(c.Key("mark")).Size(28, 28).Radius(14).Background(pal.Secondary).Center().Shrink(0).Children(func() {
-		ui.Icon(c.Key("glyph"), glyph).FontSize(14).TextColor(pal.MutedForeground)
-		if !ch.Enabled {
-			return
-		}
-		connected := false
-		for _, st := range p.channelStatuses {
-			if st.ChannelKey == ch.ChannelKey() && st.ConnectionKey == ch.ID {
-				connected = st.Connected
-				break
-			}
-		}
-		tone := pal.Description()
-		if connected {
-			tone = pal.Success
-		}
-		ui.Box(c.Key("status")).Absolute().Right(-1).Bottom(-1).Size(9, 9).Radius(4.5).
-			Background(tone).Border(2, pal.Background)
-	})
+	ui.Icon(c.Key("glyph"), glyph).FontSize(18).TextColor(pal.MutedForeground).Shrink(0)
 }
 
 func (p *controller) deleteChannel(ch bot.ChannelConfig, done func(error)) {
@@ -555,20 +521,21 @@ func (p *controller) renderContactMemorySection(c *ui.Context, ct ContactView, c
 			p.services.OpenMemory(ct.Node, viewapi.MemoryFilter{Bot: &botID, Entry: entry})
 		}
 	}
-	ui.Column(c.Key("memory-section")).FillWidth().Gap(4).Padding(4, 8).Children(func() {
-		ui.Row(c.Key("hdr")).FillWidth().AlignItems(ui.Center).Children(func() {
-			ui.Text(c.Key("t"), i18n.T(c, "bot_contact_memory")).FontSize(kit.RowFont).TextColor(pal.HeadingInk()).Grow(1)
+	kit.InspectorDivider(c, "memory")
+	kit.InspectorRows(c, "memory-section").Children(func() {
+		kit.InspectorHeading(c).Children(func() {
+			inspectorHeading(c, "bot_contact_memory").Grow(1)
 			if run := openMem(""); run != nil {
 				btn := ui.ButtonBase(c.Key("all")).Label(i18n.T(c, "bot_contact_memory_all")).Cursor(ui.CursorPointer).OnClick(run)
 				btn.Children(func() {
-					ui.Text(c.Key("lbl"), i18n.T(c, "bot_contact_memory_all")).FontSize(kit.RowFont).TextColor(pal.Primary)
+					ui.Text(c.Key("lbl"), i18n.T(c, "bot_contact_memory_all")).FontSize(kit.RowFont).TextColor(pal.MutedForeground)
 				})
 			}
 		})
 		for _, entry := range data.entries {
 			ent := entry
 			detail := i18n.T(c, "bot_contact_memory_updated", "when", time.UnixMilli(ent.UpdatedAtMs).Local().Format("2006-01-02 15:04"))
-			row := ui.ButtonBase(c.Key("mem-entry-"+ent.ID)).Label(ent.Title).FillWidth().Padding(6, 8).Radius(pal.Radius).
+			row := ui.ButtonBase(c.Key("mem-entry-" + ent.ID)).Label(ent.Title).FillWidth().Padding(6).Radius(pal.Radius).
 				Cursor(ui.CursorPointer)
 			if run := openMem(ent.ID); run != nil {
 				row.OnClick(run)
@@ -578,8 +545,8 @@ func (p *controller) renderContactMemorySection(c *ui.Context, ct ContactView, c
 			}
 			row.Children(func() {
 				ui.Column(c.Key("info")).FillWidth().Gap(kit.TitleGap).Children(func() {
-					ui.Text(c.Key("title"), ent.Title).FontSize(kit.RowFont).TextColor(pal.Foreground).SingleLine().Ellipsis("…")
-					ui.Text(c.Key("detail"), detail).FontSize(kit.CaptionFont).TextColor(pal.MutedForeground).SingleLine().Ellipsis("…")
+					ui.Text(c.Key("title"), ent.Title).FontSize(kit.RowFont).TextColor(pal.Foreground).MaxLines(2).Ellipsis("…")
+					ui.Text(c.Key("detail"), detail).FontSize(kit.RowFont).TextColor(pal.MutedForeground).SingleLine().Ellipsis("…")
 				})
 			})
 		}

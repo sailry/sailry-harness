@@ -27,10 +27,3 @@ Future<void> pickSettingsHost(BuildContext context, AppSession session) async {
     session.selectHost(selected);
   }
 }
-
-Widget settingsError(String? error) => error == null
-    ? const SizedBox.shrink()
-    : Padding(
-        padding: const EdgeInsets.symmetric(vertical: 12),
-        child: Semantics(liveRegion: true, child: Text(error)),
-      );

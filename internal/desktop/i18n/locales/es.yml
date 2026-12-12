@@ -114,6 +114,11 @@ plugins_install: Instalar
 plugins_information: Información
 composer: Describe lo que quieres lograr…
 composer_attachment: Añadir archivo adjunto
+composer_long_task: Tarea larga
+composer_long_task_active: Finaliza al completarse. Pulsa Detener para terminar antes.
+composer_long_task_driver: Activo con %{driver} hasta que lo desactives
+composer_long_task_on: Activo hasta que lo desactives
+composer_long_task_unavailable: Requiere una conversación inactiva, el modo de ejecución y un modelo con herramientas
 send: Enviar
 chat_stop: Detener
 composer_select_model: Selecciona el modelo
@@ -655,12 +660,12 @@ composer_mode_flagship: Colaboración
 composer_mode_code_description: Trabaja con código, archivos e información para la mayoría de las tareas
 composer_mode_plan_description: Planifica proyectos y soluciones sin ejecutar código ni escribir archivos
 composer_mode_flagship_description: Varios agentes trabajan con código y archivos, ideal para refactorizar y organizar
-composer_permission_ask: Pregunta cada vez
 composer_permission_smart: Permisos inteligentes
+composer_permission_smart_description: Aprobar automáticamente acciones rutinarias y en sandbox; preguntar antes de ediciones o comandos riesgosos
+composer_permission_ask: Pregunta cada vez
 composer_permission_project: Acceso al proyecto
 composer_permission_full: Acceso completo
 composer_permission_ask_description: Preguntar antes de editar archivos o ejecutar comandos
-composer_permission_smart_description: Aprobar automáticamente acciones rutinarias y en sandbox; preguntar antes de ediciones o comandos riesgosos
 composer_permission_project_description: Editar archivos de proyecto automáticamente; preguntar antes de ejecutar comandos
 composer_permission_full_description: Edite archivos y ejecute comandos automáticamente, incluso fuera del proyecto
 composer_host_local: Local
@@ -929,18 +934,12 @@ sandbox_settings_conflict: La configuración del entorno aislado cambió; vuelve
 sandbox_settings_failed: No se pudo cargar o guardar la configuración del entorno aislado
 sandbox_settings_saved: Guardado
 sandbox_settings_unknown: No se pudo confirmar el guardado; vuelve a cargar para comprobarlo
-settings_prompt_suggestions: Sugerencias de mensajes
-settings_prompt_suggestions_description: Sugiere qué preguntar después de cada respuesta
-settings_suggestion_model: Modelo de sugerencias
-settings_suggestion_model_follow: Modelo de la conversación
-suggestion_settings_failed: No se pudo cargar o guardar la configuración de sugerencias
-suggestion_settings_conflict: La configuración de sugerencias cambió; vuelve a cargarla
-suggestion_settings_unknown: No se pudo confirmar el guardado; vuelve a cargar para comprobarlo
 session_order_created: Creación
 session_order_updated: Actualización
 session_order_recent: Actualizadas recientemente
 session_order_name: Nombre
 sidebar_sort: Ordenar
+sidebar_toggle_two_line: Alternar vista de dos líneas
 settings_about_description: Versión de la aplicación e información de compilación
 settings_backup_description: Gestionar datos y copias de seguridad
 settings_build: Tipo de construcción
@@ -1040,6 +1039,7 @@ telemetry_metrics_description: Recuentos anónimos de funciones
 telemetry_reset_action: Restablecer
 telemetry_saved: Ajustes de privacidad guardados
 telemetry_send_action: Enviar diagnóstico
+telemetry_send_incident: Informar del error de las %{time}
 telemetry_support: Soporte
 telemetry_title: Diagnóstico y privacidad
 telemetry_unknown: Resultado desconocido. Recarga para comprobarlo
@@ -1424,6 +1424,7 @@ pane_drag: Arrastrar para dividir
 pane_group: Grupo dividido %{number}
 pane_restore: Restore
 pane_limit: A split holds %{count} panes at most
+pane_too_narrow: Amplía la ventana para dividir el panel
 workspace_tab_keep: Mantener abierta
 workspace_tab_release: No mantener abierta
 workspace_tab_unsplit: Quitar división
@@ -1834,6 +1835,9 @@ telemetry_diagnostics_failed: No se pudo confirmar el envío del diagnóstico
 settings_build_debug: Desarrollo
 settings_build_release: Release
 updates_source_unready: El origen de actualización no está configurado
+updates_check_failed: No se pudieron buscar actualizaciones
+updates_access_denied: El servidor de actualizaciones denegó el acceso
+updates_rate_limited: Demasiadas solicitudes de actualización. Inténtalo más tarde.
 updates_manifest_invalid: Los metadatos de actualización no son válidos
 updates_signature_invalid: La firma de actualización no es válida
 updates_digest_invalid: El paquete de actualización está dañado
@@ -1966,6 +1970,11 @@ queue_draft_present: El editor contiene un borrador
 tool_read_skill_resource: Recurso de habilidad de lectura
 tool_session_title: Establecer título de sesión
 queue_read: Leer
+sidebar_workspace: Espacio de trabajo
+sidebar_local_host: Host local
+chat_assets_current: Sesión actual
+chat_assets_project: Sesión de proyecto
+chat_assets_usage: Uso del contexto
 chat_assets_title: Actividad
 chat_assets_activity: Bots
 chat_assets_changes: Cambios

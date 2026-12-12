@@ -702,6 +702,15 @@ func checkMemoryKindScope(summary memorySummary, previous *storedEntry) error {
 	return failFault(protocol.ErrorCodeInvalidRequest, "global memory requires a user preference or feedback")
 }
 
+// Group turns can recall shared user preferences and project facts.
+// Only the group's own entries can be modified from that conversation.
+func (s storageClient) checkGroupWrite(sum memorySummary) error {
+	if groupOwner(s.bot) && !sameID(s.bot, sum.Bot) {
+		return failFault(protocol.ErrorCodePermissionDenied, "a group may only modify its own memories")
+	}
+	return nil
+}
+
 func (s storageClient) putOperations(ctx context.Context, input memoryEntry, expectedRev int64, project *string) ([]protocol.PluginTransactionOperation, error) {
 	return stableRead(func() ([]protocol.PluginTransactionOperation, error) {
 		if err := validateEntry(input); err != nil {
@@ -746,6 +755,9 @@ func (s storageClient) putOperations(ctx context.Context, input memoryEntry, exp
 			if !sameID(previous.Summary.Project, input.Summary.Project) || s.inv != nil && !sameOwnership(previous.Summary, input.Summary) {
 				return nil, failFault(protocol.ErrorCodeInvalidRequest, "memory scope cannot be changed")
 			}
+		}
+		if err := s.checkGroupWrite(input.Summary); err != nil {
+			return nil, err
 		}
 		if err := checkMemoryKindScope(input.Summary, previous); err != nil {
 			return nil, err
@@ -832,6 +844,9 @@ func (s storageClient) removeOperations(ctx context.Context, id string, expected
 		if err := checkExpectedEntry(stored, expectedRev); err != nil {
 			return nil, err
 		}
+		if err := s.checkGroupWrite(previous.Summary); err != nil {
+			return nil, err
+		}
 		target, err := s.ownedPage(ctx, h, previous.BodyPage)
 		if err != nil {
 			return nil, err
@@ -900,6 +915,9 @@ func (s storageClient) mergeOperations(ctx context.Context, input memoryEntry, s
 		}
 		previous, err := parseStoredEntry(targetRec)
 		if err != nil {
+			return nil, err
+		}
+		if err := s.checkGroupWrite(previous.Summary); err != nil {
 			return nil, err
 		}
 		if previous.Summary.Archived {

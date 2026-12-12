@@ -1922,6 +1922,12 @@ func (h nodeModuleHost) PutTeam(ctx context.Context, team protocol.TeamProfile, 
 }
 
 func (h nodeModuleHost) LatestDirectorySession(ctx context.Context, namespace, kind, identity string) (protocol.SessionID, error) {
+	return h.directorySession(ctx, namespace, kind, identity, store.LatestDirectorySession)
+}
+func (h nodeModuleHost) DefaultDirectorySession(ctx context.Context, namespace, kind, identity string) (protocol.SessionID, error) {
+	return h.directorySession(ctx, namespace, kind, identity, store.DefaultDirectorySession)
+}
+func (h nodeModuleHost) directorySession(ctx context.Context, namespace, kind, identity string, lookup func(context.Context, *sql.Conn, string, string, string) (protocol.SessionID, error)) (protocol.SessionID, error) {
 	if h.node == nil || h.moduleID == "" {
 		return protocol.SessionID{}, &protocol.Fault{Code: protocol.ErrorCodePermissionDenied, Message: "module identity is required"}
 	}
@@ -1931,7 +1937,7 @@ func (h nodeModuleHost) LatestDirectorySession(ctx context.Context, namespace, k
 	var id protocol.SessionID
 	err := h.node.profile.Store.Node.Read(ctx, func(db *sql.Conn) error {
 		var err error
-		id, err = store.LatestDirectorySession(ctx, db, namespace, kind, identity)
+		id, err = lookup(ctx, db, namespace, kind, identity)
 		return err
 	})
 	return id, err

@@ -1,7 +1,6 @@
 package shell
 
 import (
-	"math"
 	"slices"
 	"strconv"
 	"testing"
@@ -11,7 +10,7 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/composer"
 	"github.com/sailry/sailry-harness/internal/desktop/conversation"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
-	"github.com/sailry/sailry-harness/internal/desktop/theme"
+	"github.com/sailry/sailry-harness/internal/desktop/preview"
 	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
 )
 
@@ -33,87 +32,88 @@ func overviewLayoutFixture(t *testing.T, width int) (*App, *ui.Tester) {
 	return a, tt
 }
 
-func TestOverviewToggleKeepsConversationCentered(t *testing.T) {
-	f := newOverviewLifecycleFixture(t, 1800)
-	f.loading, f.complete = false, true
-	f.settle()
-	before, input := overviewLayout(t, f.tester)
-	if !layoutNear(input.X+input.W/2, before.X+before.W/2) {
-		t.Fatalf("the visible activity card moved the composer off the pane's center: %v, %v", before, input)
-	}
-	for _, hidden := range []bool{true, false, true} {
-		clickOverviewHeader(t, f.tester)
-		if f.app.OverviewHidden != hidden || f.app.overviews["overview-session"].state.Open() {
-			t.Fatalf("the wide activity button did not toggle its card to hidden=%v", hidden)
-		}
-		_, card := f.tester.AccessByRole(ui.RoleComplementary, i18n.In("en", "chat_assets_title"))
-		if card == hidden {
-			t.Fatalf("activity visibility does not match hidden=%v", hidden)
-		}
-		after, afterInput := overviewLayout(t, f.tester)
-		if after != before || afterInput != input {
-			t.Fatalf("toggling activity shifted the conversation: %v -> %v, %v -> %v", before, after, input, afterInput)
-		}
-	}
-	if !slices.Equal(f.opened, []bool{true, false, true, false}) {
-		t.Fatalf("activity toggle notified its inventory owner %v", f.opened)
-	}
-	prefs := f.app.prefs()
-	restored := NewLive(f.app.Data)
-	restored.SetPrefs(prefs)
-	if !restored.OverviewHidden {
-		t.Fatal("the activity button's visibility choice was not restored")
-	}
-	f.tester.SetSize(1000, 820)
-	settleOverviewLayout(t, f.tester)
-	clickOverviewHeader(t, f.tester)
-	if !f.app.OverviewHidden || !f.app.overviews["overview-session"].state.Open() {
-		t.Fatal("the narrow activity button changed the wide choice or failed to open its popover")
-	}
-	f.tester.SetSize(1800, 820)
-	settleOverviewLayout(t, f.tester)
-	if _, card := f.tester.AccessByRole(ui.RoleComplementary, i18n.In("en", "chat_assets_title")); card || !f.app.OverviewHidden {
-		t.Fatal("returning to a wide pane lost the explicit hidden choice")
+func TestOverviewUsesSharedPanel(t *testing.T) {
+	for _, width := range []int{1000, 1700, 2100} {
+		t.Run(strconv.Itoa(width), func(t *testing.T) {
+			a, tt := overviewLayoutFixture(t, width)
+			before, _ := overviewLayout(t, tt)
+			overviewHasToggle(t, tt)
+			if a.PanelOpen || tt.HasText("Fixture output") {
+				t.Fatal("the overview appeared without opening the right panel")
+			}
+			clickOverviewHeader(t, tt)
+			log, input := overviewLayout(t, tt)
+			card := overviewLayoutCard(t, tt)
+			if !a.PanelOpen || a.Panel.Active.Kind != overviewKind || a.Panel.Active.ID != "overview-layout" || a.overviews["overview-layout"].state.Open() {
+				t.Fatalf("the header failed to open only the selected session's panel tab: %+v", a.Panel.Active)
+			}
+			if !layoutNear(log.W, a.mainLayoutWidth) || !layoutNear(input.X+input.W/2, log.X+log.W/2) || log.X+log.W >= card.X || card.X+card.W > float32(width) || card.H < log.H/2 {
+				t.Fatalf("layout mismatch: transcript %v, input %v, overview %v", log, input, card)
+			}
+			if !tt.HasText("Fixture output") || tt.HasText(i18n.In("en", "chat_assets_waiting")) {
+				t.Fatalf("missing inventory: %q", tt.Texts())
+			}
+			snapshot(t, tt, "overview-column-"+strconv.Itoa(width))
+			clickOverviewHeader(t, tt)
+			after, _ := overviewLayout(t, tt)
+			if a.PanelOpen || before != after || tt.HasText("Fixture output") {
+				t.Fatalf("closing the overview did not restore the viewport: %v -> %v", before, after)
+			}
+			clickOverviewHeader(t, tt)
+			if !a.PanelOpen || len(a.Panel.Tabs) != 1 || !tt.HasText("Fixture output") {
+				t.Fatal("reopening the overview lost the panel or duplicated the tab")
+			}
+		})
 	}
 }
 
-// The activity card's three tiers: a popover below overviewPairMin with the
-// conversation centered in the pane; beside the conversation, the two
-// centered together, up to overviewSideMin; in the pane's right margin with
-// the conversation centered past it. No crossing rewraps the content or
-// narrows the scrolling list, and none changes the visibility choice.
-func TestOverviewBreakpoints(t *testing.T) {
-	pair, side := int(RailWidth+1+overviewPairMin), int(RailWidth+1+overviewSideMin)
-	a, tt := overviewLayoutFixture(t, side)
-	var previousInput ui.Rect
-	previousWide := true
-	for index, width := range []int{pair - 1, pair, pair + 1, side - 1, side, side + 1, pair - 1} {
-		tt.SetSize(width, 820)
-		log, input := overviewLayout(t, tt)
-		var aside float32
-		if width >= pair && width < side {
-			aside = overviewSide
+func TestOverviewUsesCompactFallbackOnlyWhenPanelCannotFit(t *testing.T) {
+	f := newOverviewLifecycleFixture(t, 700)
+	f.complete = true
+	clickOverviewHeader(t, f.tester)
+	if f.app.PanelOpen || !f.app.overviews["overview-session"].state.Open() || !f.tester.HasText(i18n.In("en", "chat_assets_waiting")) {
+		t.Fatal("a window too narrow for the panel lost access to its activity")
+	}
+	f.tester.SetSize(1380, 820)
+	f.settle()
+	if f.app.overviews["overview-session"].state.Open() || !slices.Equal(f.opened, []bool{true, false}) {
+		t.Fatalf("the compact presentation did not release its owner: %v", f.opened)
+	}
+	clickOverviewHeader(t, f.tester)
+	for _, width := range []int{1800, 1300, 700, 1800} {
+		f.tester.SetSize(width, 820)
+		f.settle()
+		log, input := overviewLayout(t, f.tester)
+		_, visible := f.tester.AccessByRole(ui.RoleComplementary, i18n.In("en", "chat_assets_title"))
+		if visible != f.app.overviewFits || !layoutNear(input.X+input.W/2, log.X+log.W/2) || !layoutNear(f.app.mainLayoutWidth, log.W) {
+			t.Fatalf("width %d: incorrect placement, overview %v, log %v, input %v", width, visible, log, input)
 		}
-		if !layoutNear(input.X+input.W/2, log.X+(log.W-aside)/2) || !layoutNear(log.X+log.W, float32(width)) {
-			t.Fatalf("width %d placed the content or the scrolling list wrong: %v, %v", width, log, input)
-		}
-		cardInfo, card := tt.AccessByRole(ui.RoleComplementary, i18n.In("en", "chat_assets_title"))
-		if card != (width >= pair) || a.OverviewHidden {
-			t.Fatalf("width %d did not adapt activity without changing its visibility choice", width)
-		}
-		if card && (cardInfo.Bounds.X < input.X+input.W || cardInfo.Bounds.X+cardInfo.Bounds.W > float32(width)) {
-			t.Fatalf("width %d: the activity card %v overlaps the composer %v or leaves the pane", width, cardInfo.Bounds, input)
-		}
-		// Only a pair narrower than overviewPairFull narrows the content;
-		// every other crossing keeps its width.
-		narrowed := width >= pair && width < int(RailWidth+1+overviewPairFull)
-		if narrowed && input.W > previousInput.W+1 {
-			t.Fatalf("width %d: the content did not give up width for the card: %.1f", width, input.W)
-		}
-		if index > 0 && !narrowed && previousWide && !layoutNear(previousInput.W, input.W) {
-			t.Fatalf("width %d rewrapped content: composer width %.1f -> %.1f", width, previousInput.W, input.W)
-		}
-		previousInput, previousWide = input, !narrowed
+	}
+	if !slices.Equal(f.opened, []bool{true, false, true, false, true}) {
+		t.Fatalf("resizing leaked or restarted the visible read: %v", f.opened)
+	}
+}
+
+func TestOverviewResumesInOwnSession(t *testing.T) {
+	a, tt := newTester(t)
+	tt.Advance(time.Second)
+	clickOverviewHeader(t, tt)
+	if a.Panel.Active.ID != preview.Big {
+		t.Fatalf("unexpected overview owner: %v", a.Panel.Active)
+	}
+	a.OpenConversation(themeChat)
+	settle(tt)
+	if a.PanelOpen || overviewOpen(a, preview.Big) {
+		t.Fatal("activity leaked to a different session")
+	}
+	clickOverviewHeader(t, tt)
+	if a.Panel.Active.ID != themeChat {
+		t.Fatalf("second owner = %v", a.Panel.Active)
+	}
+	a.OpenConversation(preview.Big)
+	settle(tt)
+	if a.Panel.Active.ID != preview.Big || !overviewOpen(a, preview.Big) || overviewOpen(a, themeChat) {
+		t.Fatal("the parked tab failed to resolve the remounted session")
 	}
 }
 
@@ -153,7 +153,7 @@ func overviewLayoutCard(t *testing.T, tt *ui.Tester) ui.Rect {
 
 func overviewHasToggle(t *testing.T, tt *ui.Tester) {
 	t.Helper()
-	if _, found := headerButton(tt, i18n.In("en", "chat_assets_title")); !found {
+	if _, found := mainHeaderButton(tt, i18n.In("en", "chat_assets_title")); !found {
 		t.Fatal("the wide conversation has no activity toggle in the header")
 	}
 	for _, entry := range tt.AccessAll() {
@@ -165,121 +165,11 @@ func overviewHasToggle(t *testing.T, tt *ui.Tester) {
 
 func clickOverviewHeader(t *testing.T, tt *ui.Tester) {
 	t.Helper()
-	button, found := headerButton(tt, i18n.In("en", "chat_assets_title"))
+	button, found := mainHeaderButton(tt, i18n.In("en", "chat_assets_title"))
 	if !found {
 		t.Fatalf("the header has no overview button: %q", tt.Texts())
 	}
 	tt.ClickAt(button.Bounds.X+button.Bounds.W/2, button.Bounds.Y+button.Bounds.H/2)
-	settleOverviewLayout(t, tt)
-}
-
-// The activity card fits beside fully centered content at wide sizes and
-// never narrows the transcript's scroll viewport.
-func TestOverviewDocksWhereItFits(t *testing.T) {
-	for _, width := range []int{1700, 2100} {
-		t.Run(strconv.Itoa(width), func(t *testing.T) {
-			a, tt := overviewLayoutFixture(t, width)
-			log, input := overviewLayout(t, tt)
-			card := overviewLayoutCard(t, tt)
-			if math.Abs(float64(a.mainLayoutWidth-log.W)) > 0.5 || math.Abs(float64(card.W-composer.OverviewWidth)) > 0.5 || math.Abs(float64(log.X+log.W-float32(width))) > 0.5 {
-				t.Fatalf("main width %v has scroll viewport %v and card %v; the viewport must reach the window's right edge", a.mainLayoutWidth, log, card)
-			}
-			contentRight := log.X + (log.W+theme.ContentWidth)/2
-			if math.Abs(float64(log.X+log.W/2-input.X-input.W/2)) > 0.5 {
-				t.Fatalf("the composer %v is not centered in the full viewport %v", input, log)
-			}
-			if input.X+input.W > contentRight || card.X < contentRight || card.X+card.W > log.X+log.W || card.H > overviewCardMax+8 {
-				t.Fatalf("the card %v overlaps the content or lies outside the viewport %v; composer %v", card, log, input)
-			}
-			if !tt.HasText("Fixture output") || tt.HasText(i18n.In("en", "chat_assets_waiting")) {
-				t.Fatalf("the card does not show its inventory: %q", tt.Texts())
-			}
-			overviewHasToggle(t, tt)
-			snapshot(t, tt, "overview-column-"+strconv.Itoa(width))
-		})
-	}
-}
-
-func TestOverviewPopoverAndDirectResize(t *testing.T) {
-	a, tt := overviewLayoutFixture(t, 1000)
-	var notifications []bool
-	a.Hooks.Overview = func(*ui.Context, *viewmodel.Conversation) *composer.Overview {
-		return &composer.Overview{
-			Session: true, Output: []composer.OverviewAsset{{ID: "output", Name: "Fixture output"}},
-			Opened: func(open bool) { notifications = append(notifications, open) },
-		}
-	}
-	tt.Frame()
-	log, input := overviewLayout(t, tt)
-	if _, found := tt.AccessByRole(ui.RoleComplementary, i18n.In("en", "chat_assets_title")); found {
-		t.Fatal("the narrow conversation keeps an overview column")
-	}
-	if math.Abs(float64(log.W-a.mainLayoutWidth)) > 0.5 {
-		t.Fatalf("the narrow transcript %v does not fill its main column %v", log, a.mainLayoutWidth)
-	}
-	if math.Abs(float64(log.X+log.W/2-input.X-input.W/2)) > 0.5 {
-		t.Fatalf("the narrow composer %v is not centered in its viewport %v", input, log)
-	}
-	clickOverviewHeader(t, tt)
-	if !a.overviews["overview-layout"].state.Open() || !tt.HasText("Fixture output") {
-		t.Fatalf("the first click did not retain the overview popover: %q", tt.Texts())
-	}
-	opened, openedInput := overviewLayout(t, tt)
-	if opened != log || openedInput != input {
-		t.Fatalf("opening the popover moved the transcript: %v, %v", opened, openedInput)
-	}
-	clickOverviewHeader(t, tt)
-	if a.overviews["overview-layout"].state.Open() {
-		t.Fatal("the second click did not close the popover")
-	}
-	clickOverviewHeader(t, tt)
-	if !a.overviews["overview-layout"].state.Open() {
-		t.Fatal("the closed popover could not reopen")
-	}
-	if !slices.Equal(notifications, []bool{true, false, true}) {
-		t.Fatalf("opening and closing the popover notified its owner %v", notifications)
-	}
-
-	// A window resize lays out at its destination immediately. Advancing past
-	// the former 200 ms aside animation must not move either column again.
-	for _, width := range []int{1700, 2100, 1700, 1000} {
-		tt.SetSize(width, 820)
-		tt.Frame()
-		immediate, immediateInput := overviewLayout(t, tt)
-		if width >= 1700 {
-			card := overviewLayoutCard(t, tt)
-			overviewHasToggle(t, tt)
-			if card.X < immediate.X+(immediate.W+theme.ContentWidth)/2 {
-				t.Fatalf("resizing to %d overlapped the overview and transcript", width)
-			}
-		}
-		if math.Abs(float64(a.mainLayoutWidth-immediate.W)) > 0.5 || math.Abs(float64(immediate.X+immediate.W-float32(width))) > 0.5 {
-			t.Fatalf("resizing to %d left a narrowed scroll viewport %v; main width %v", width, immediate, a.mainLayoutWidth)
-		}
-		if math.Abs(float64(immediate.X+immediate.W/2-immediateInput.X-immediateInput.W/2)) > 0.5 {
-			t.Fatalf("resizing to %d left composer %v outside the content center of viewport %v", width, immediateInput, immediate)
-		}
-		settleOverviewLayout(t, tt)
-		settled, settledInput := overviewLayout(t, tt)
-		if immediate != settled || immediateInput != settledInput {
-			t.Fatalf("resizing to %d lagged: transcript %v -> %v, composer %v -> %v", width, immediate, settled, immediateInput, settledInput)
-		}
-		entry := a.overviews["overview-layout"]
-		if width >= 1700 {
-			if entry.state.Open() || !entry.state.Docked || !slices.Equal(notifications, []bool{true, false, true}) {
-				t.Fatalf("the automatic overview column changed ownership: %+v, %v", entry, notifications)
-			}
-		} else {
-			if entry.state.Docked || entry.state.Open() || !slices.Equal(notifications, []bool{true, false, true, false}) {
-				t.Fatalf("narrowing did not close the column owner: %+v, %v", entry, notifications)
-			}
-			if _, found := tt.AccessByRole(ui.RoleComplementary, i18n.In("en", "chat_assets_title")); found {
-				t.Fatal("narrowing kept the overview column")
-			}
-			clickOverviewHeader(t, tt)
-			if !entry.state.Open() || !slices.Equal(notifications, []bool{true, false, true, false, true}) {
-				t.Fatalf("the first click after narrowing did not open the popover: %+v, %v", entry, notifications)
-			}
-		}
-	}
+	settle(tt)
+	settle(tt)
 }

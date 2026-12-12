@@ -127,6 +127,6 @@ func showMermaid(c *ui.Context, box ui.Element, src, title string, size float32,
 // caption is the one small muted line above a visual.
 func caption(c *ui.Context, text string, size float32) {
 	if text != "" {
-		ui.Text(c.Key("caption"), text).FontSize(size - 2).TextColor(theme.Of(c).MutedForeground)
+		ui.Text(c.Key("caption"), text).FontSize(size).TextColor(theme.Of(c).MutedForeground)
 	}
 }

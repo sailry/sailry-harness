@@ -47,7 +47,7 @@ func TestResourceWorkspaceDetails(t *testing.T) {
 		if toggle, ok := headerButton(tester, details); !ok || toggle.Disabled {
 			t.Fatalf("page %v has no active Shell details toggle: %+v", page.page, toggle)
 		}
-		if bounds := row(page.role, page.row).Bounds; bounds.X < 1280-state.Width {
+		if bounds := row(page.role, page.row).Bounds; bounds.X < 1280-cardGap-state.Width+1 || bounds.X+bounds.W > 1280-cardGap-1 {
 			t.Fatalf("page %v list is outside the Shell column: %+v", page.page, bounds)
 		}
 		entry := row(page.role, page.row).Bounds
@@ -57,6 +57,13 @@ func TestResourceWorkspaceDetails(t *testing.T) {
 		if page.page == FilesPage && project.Files.File() != "sailry-go/go.mod" || page.page == GitPage && project.Git.Change() != page.row {
 			t.Fatalf("page %v did not open the selected document", page.page)
 		}
+		label := "go.mod"
+		if page.page == GitPage {
+			label = page.row
+		}
+		if tab := row(ui.RoleButton, label); tab.Bounds.Y+tab.Bounds.H > HeaderHeight || !tab.Checked {
+			t.Fatalf("page %v document tab %q was not active in the Shell header", page.page, label)
+		}
 		clickButton(t, tester, details)
 		settle(tester)
 		if !state.Folded {
@@ -65,13 +72,13 @@ func TestResourceWorkspaceDetails(t *testing.T) {
 		if _, exists := tester.AccessByRole(page.role, page.row); exists {
 			t.Fatalf("page %v kept a resource list inside its main content", page.page)
 		}
-		tester.Key(ui.Cmd|ui.Alt, ui.KeyB)
+		tester.Key(ui.Cmd, ui.KeyD)
 		settle(tester)
 		if state.Folded {
 			t.Fatalf("page %v shortcut did not reveal its details", page.page)
 		}
 		row(page.role, page.row)
-		edge := float32(1280) - state.Width
+		edge := float32(1280-cardGap-cardGap/2) - state.Width
 		delta := state.Width - page.width
 		tester.Press(edge, 200)
 		tester.Move(edge+delta, 200)
@@ -80,7 +87,7 @@ func TestResourceWorkspaceDetails(t *testing.T) {
 		if state.Width != page.width {
 			t.Fatalf("page %v Shell resize saved %v, want %v", page.page, state.Width, page.width)
 		}
-		if bounds := row(page.role, page.row).Bounds; bounds.X < 1280-page.width {
+		if bounds := row(page.role, page.row).Bounds; bounds.X < 1280-cardGap-page.width+1 || bounds.X+bounds.W > 1280-cardGap-1 {
 			t.Fatalf("page %v list did not follow the resized column: %+v", page.page, bounds)
 		}
 		entry = row(page.role, page.row).Bounds
@@ -93,6 +100,12 @@ func TestResourceWorkspaceDetails(t *testing.T) {
 		}
 		a.RevealDetails()
 		still(tester)
+		clickButton(t, tester, label)
+		tester.Key(ui.Cmd, ui.KeyW)
+		still(tester)
+		if _, open := headerButton(tester, label); open || a.Page != page.page || state.Folded {
+			t.Fatalf("closing %q from the tab strip changed page %v or its details", label, page.page)
+		}
 	}
 	for _, page := range pages {
 		a.Navigate(page.page)

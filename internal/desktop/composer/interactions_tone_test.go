@@ -62,8 +62,10 @@ func TestInteractionCapsuleTones(t *testing.T) {
 					}
 					return
 				}
-				if (lean > 0) != (tc.lean == warm) {
-					t.Fatalf("wash %v over %v leans the wrong way", got, ground)
+				// Both tones must lie outside the neutral tolerance so that
+				// rounding or dithering alone cannot satisfy the check.
+				if lean*tc.lean <= 3 {
+					t.Fatalf("wash %v over %v has insufficient tint in direction %d", got, ground, tc.lean)
 				}
 			})
 		}

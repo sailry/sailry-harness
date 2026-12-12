@@ -60,6 +60,18 @@ func (a *App) sample(c *ui.Context, h *host.Host) {
 	h.Metrics = x.metrics
 }
 
+// sidebarHostConnection reads the same live projection as the monitor. A
+// directory entry alone does not establish that the host is connected.
+func (a *App) sidebarHostConnection(id string) (connected, known bool) {
+	if h := a.hosts[id]; h != nil && (h.Live || a.Preview || a.Demo()) {
+		return !h.Offline, true
+	}
+	if a.Preview || a.Demo() {
+		return true, true
+	}
+	return false, false
+}
+
 // OpenHost opens a device monitor without changing the selected conversation.
 func (a *App) OpenHost(id string) {
 	for _, device := range a.Data.Hosts {

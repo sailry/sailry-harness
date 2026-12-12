@@ -11,14 +11,13 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/icons"
 	"github.com/sailry/sailry-harness/internal/desktop/kit"
-	"github.com/sailry/sailry-harness/internal/desktop/theme"
 )
 
 func (pr *Project) liveFileEditor(c *ui.Context, path string, own bool) {
-	pr.renderFileEditor(c, path, own, nil, nil)
+	pr.renderFileEditor(c, path, own, false, nil, nil)
 }
 
-func (pr *Project) renderFileEditor(c *ui.Context, path string, own bool, allowWrite func() bool, save func()) {
+func (pr *Project) renderFileEditor(c *ui.Context, path string, own, stacked bool, allowWrite func() bool, save func()) {
 	item := pr.Files.items[path]
 	if path == "" || item == nil || !item.loaded && !item.dirty {
 		empty(c, icons.File, "file_empty")
@@ -58,29 +57,43 @@ func (pr *Project) renderFileEditor(c *ui.Context, path string, own bool, allowW
 		state.richOriginal, state.richCanonical = item.draft, state.rich.Text().Markdown()
 		state.richVersion = state.rich.Version()
 	}
+	titled := false
 	if allowWrite == nil {
-		pr.editorToolbar(c, path, markdown, notebook)
+		titled = pr.editorToolbar(c, path, markdown, notebook, stacked)
 	}
 	switch {
 	case notebook && item.source == 0:
 		pr.notebookEditorPreview(c, path, own)
 	case markdown && item.source == 0 && state.richSafe:
-		ui.Column(c.Key("document")).Bind(state.focusFor(own)).Disabled(!own || pr.documentsLocked()).Grow(1).MinHeight(0).Padding(12, 16).Children(func() {
-			options := richtext.EditorOptions{ReadOnly: !writable(), OnLinkCommand: func() {
-				if writable() {
-					pr.runEditorAction(c, path, "link")
-				}
-			}, OnKey: key}
+		ui.Column(c.Key("document")).Bind(state.focusFor(own)).Disabled(!own || pr.documentsLocked()).
+			Grow(1).MinHeight(0).FillWidth().MaxWidth(912).AlignSelf(ui.Center).Padding(12, 16).Children(func() {
+			typography := richtext.Theme{ParagraphSpacing: 0.55}
+			for i := range typography.Headings {
+				typography.Headings[i] = richtext.HeadingStyle{LineHeight: 1.35, Top: 0.8, Bottom: 0.4}
+			}
+			options := richtext.EditorOptions{
+				Font:     ui.Font{Size: kit.MarkdownBodyFont, LineHeight: 1.75},
+				Theme:    &typography,
+				ReadOnly: !writable(),
+				OnKey:    key,
+				OnLinkCommand: func() {
+					if writable() {
+						pr.runEditorAction(c, path, "link")
+					}
+				},
+			}
 			if richtext.EditorBase(c.Key(path), state.rich, options).Grow(1).MinHeight(0).Changed() && writable() {
 				pr.syncRichDraft(path)
 			}
 		})
 	case markdown && item.source == 0:
-		props := kit.MarkdownProps{}
+		props := kit.MarkdownProps{Variant: kit.MarkdownFile}
 		if pr.Actions != nil && pr.Actions.DocumentMarkdown != nil {
 			props.Options = pr.Actions.DocumentMarkdown(path)
 		}
-		ui.Scroll(c.Key("document")).Bind(state.focusFor(own)).TrackScroll(scroll(&item.text, own)).Grow(1).MinHeight(0).Padding(12, 16).Children(func() { kit.Markdown(c, item.draft+item.suffix, props) })
+		ui.Scroll(c.Key("document")).Bind(state.focusFor(own)).TrackScroll(scroll(&item.text, own)).Grow(1).MinHeight(0).Padding(12, 16).Children(func() {
+			ui.Column(c).FillWidth().MaxWidth(880).AlignSelf(ui.Center).Children(func() { kit.Markdown(c, item.draft+item.suffix, props) })
+		})
 	default:
 		ui.Scroll(c.Key("text")).Bind(state.focusFor(own)).Disabled(!own || pr.documentsLocked()).TrackScroll(scroll(&item.text, own)).Grow(1).MinHeight(0).Padding(12, 0).Children(func() {
 			kit.Code(c, ui.Column(c.Key(path)), item.draft, kit.CodeOptions{Language: editor.LanguageFor(path), Numbers: true, Editable: writable(), Changed: func(text string) {
@@ -112,7 +125,7 @@ func (pr *Project) renderFileEditor(c *ui.Context, path string, own bool, allowW
 		})
 	}
 	if allowWrite == nil {
-		pr.editorFooter(c, path, markdown)
+		pr.editorFooter(c, path, markdown, stacked, titled)
 	}
 }
 func editorPrimaryModifier() ui.Modifiers {
@@ -166,7 +179,7 @@ func (pr *Project) syncRichDraft(path string) {
 		pr.FileChanged(path, text)
 	}
 }
-func (pr *Project) editorFooter(c *ui.Context, path string, markdown bool) {
+func (pr *Project) editorFooter(c *ui.Context, path string, markdown, stacked, titled bool) {
 	item := pr.Files.item(path)
 	state := item.documentState()
 	line, column := 1, 1
@@ -184,27 +197,34 @@ func (pr *Project) editorFooter(c *ui.Context, path string, markdown bool) {
 	if value := editor.LanguageFor(path); value != nil {
 		language = value.Name
 	}
-	palette := theme.Of(c)
-	ui.Row(c.Key("footer")).Height(footer).Shrink(0).PaddingX(12).Gap(12).BorderWidth(1, 0, 0, 0).BorderColor(palette.Border).TextColor(palette.MutedForeground).Children(func() {
-		ui.Text(c, path).FontSize(kit.CaptionFont).SingleLine().Grow(1).Shrink(1).ContextMenu(func(menu *ui.Menu) {
-			if menu.Item(i18n.T(c, "files_copy_path")).Chosen() {
-				c.WriteClipboard(path)
-			}
-			if menu.Item(i18n.T(c, "files_open_system")).Chosen() {
-				pr.ApplyFileAction(c, FileAction{Kind: "files_open_system", Paths: []string{path}})
-			}
-		})
-		if state.saving {
-			ui.Text(c, i18n.T(c, "files_saving")).FontSize(kit.CaptionFont).SingleLine()
-		} else if state.changed {
-			ui.Text(c, i18n.T(c, "files_changed_on_disk")).FontSize(kit.CaptionFont).SingleLine()
-		} else if state.partial {
-			ui.Text(c, i18n.T(c, "files_content_partial")).FontSize(kit.CaptionFont).SingleLine()
+	fileFooter(c, !stacked).Children(func() {
+		if titled {
+			ui.Spacer(c)
+		} else {
+			ui.Text(c, path).FontSize(kit.BadgeFont).SingleLine().Grow(1).Shrink(1).ContextMenu(pr.editorPathMenu(c, path))
 		}
-		ui.Text(c, i18n.T(c, "files_cursor_position", "line", line, "column", column)).FontSize(kit.CaptionFont).SingleLine()
-		ui.Text(c, "UTF-8").FontSize(kit.CaptionFont).SingleLine()
+		if state.saving {
+			ui.Text(c, i18n.T(c, "files_saving")).FontSize(kit.BadgeFont).SingleLine()
+		} else if state.changed {
+			ui.Text(c, i18n.T(c, "files_changed_on_disk")).FontSize(kit.BadgeFont).SingleLine()
+		} else if state.partial {
+			ui.Text(c, i18n.T(c, "files_content_partial")).FontSize(kit.BadgeFont).SingleLine()
+		}
+		ui.Text(c, i18n.T(c, "files_cursor_position", "line", line, "column", column)).FontSize(kit.BadgeFont).SingleLine()
+		ui.Text(c, "UTF-8").FontSize(kit.BadgeFont).SingleLine()
 		if language != "" {
-			ui.Text(c, language).FontSize(kit.CaptionFont).SingleLine()
+			ui.Text(c, language).FontSize(kit.BadgeFont).SingleLine()
 		}
 	})
+}
+
+func (pr *Project) editorPathMenu(c *ui.Context, path string) func(*ui.Menu) {
+	return func(menu *ui.Menu) {
+		if menu.Item(i18n.T(c, "files_copy_path")).Chosen() {
+			c.WriteClipboard(path)
+		}
+		if menu.Item(i18n.T(c, "files_open_system")).Chosen() {
+			pr.ApplyFileAction(c, FileAction{Kind: "files_open_system", Paths: []string{path}})
+		}
+	}
 }

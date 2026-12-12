@@ -139,7 +139,7 @@ func TestDispatchTiming(test *testing.T) {
 							return Batch{Work: []Work{{Job: protocol.NewJobID(), Completion: protocol.DispatchCompletionCommand}}, NextMs: cursor}, nil
 						},
 						Execute:  func(context.Context, Work) error { return nil },
-						Finished: func(context.Context, protocol.JobID, error) error { return nil },
+						Finished: func(context.Context, protocol.JobID, int, error) error { return nil },
 					}
 					done := make(chan struct{})
 					go func() {

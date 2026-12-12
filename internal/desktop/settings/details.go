@@ -3,6 +3,7 @@ package settings
 import (
 	"fmt"
 
+	format "github.com/egoist/mygo/i18n"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/icons"
@@ -167,6 +168,7 @@ func botDetails(c *ui.Context, s *State, d *Detail) {
 		return
 	}
 	facts(c, [][2]string{
+		{t("appearance_identifier"), bot.ID},
 		{t("market_details_version"), "v" + bot.Version},
 		{t("market_bot_private_skills"), fmt.Sprintf("%d", len(bot.Skills))},
 	})
@@ -194,6 +196,13 @@ func botDetails(c *ui.Context, s *State, d *Detail) {
 	}
 }
 
+// compactCount is a count in the locale's short compact notation with at
+// most one fraction digit: 950, 1.2K, 12.3K and 4.4M in English, 1.2万 and
+// 3.4亿 in Simplified Chinese, 1.2萬 in Traditional Chinese.
+func compactCount(locale string, n uint64) string {
+	return format.FormatNumber(i18n.Match(locale), n, format.NumberOptions{Notation: format.CompactShort, MaxFractionDigits: 1})
+}
+
 func skillDetails(c *ui.Context, s *State, d *Detail) {
 	skill := s.Skill(d.ID)
 	if skill != nil {
@@ -204,7 +213,25 @@ func skillDetails(c *ui.Context, s *State, d *Detail) {
 		return
 	}
 	if skill != nil {
-		facts(c, [][2]string{{i18n.T(c, "market_details_source"), SkillSource(c, skill)}})
+		rows := [][2]string{{i18n.T(c, "market_details_source"), SkillSource(c, skill)}}
+		// Installed skills may not carry the catalog's optional counts.
+		for _, entry := range s.MarketSkills {
+			if entry.ID != skill.ID {
+				continue
+			}
+			for _, stat := range []struct {
+				key   string
+				count *uint64
+			}{{"market_installs", entry.Installs}, {"market_stars", entry.Stars}} {
+				if stat.count != nil {
+					if label, ok := i18n.Lookup(c, stat.key); ok {
+						rows = append(rows, [2]string{label, compactCount(c.Locale(), *stat.count)})
+					}
+				}
+			}
+			break
+		}
+		facts(c, rows)
 	}
 	if d.failure != "" {
 		kit.Result(c.Key("document-failed"), kit.ResultProps{Status: kit.ResultError, Title: i18n.T(c, d.failure), SubTitle: d.reason, Card: true, Extra: func() {
@@ -276,7 +303,7 @@ func facts(c *ui.Context, rows [][2]string) {
 		for i, r := range rows {
 			ui.Row(c.Key(i)).Gap(12).Padding(10, 12).Children(func() {
 				ui.Text(c, r[0]).FontSize(kit.RowFont).Width(96).Shrink(0).TextColor(p.MutedForeground)
-				ui.Text(c, r[1]).FontSize(kit.RowFont).Grow(1).Shrink(1).Selectable()
+				ui.Text(c, r[1]).FontSize(kit.RowFont).Grow(1).Shrink(1).MinWidth(0).Selectable()
 			})
 		}
 	})

@@ -7,33 +7,39 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
 )
 
-func TestShellBorderFollowsTransparency(t *testing.T) {
-	a := &App{}
-	base := ui.Hex("#2e2925")
-
-	tt := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c, "", theme.Dark)
-		a.translucent = false
-		if got := a.shellBorder(c, base, 0.45); got != base {
-			t.Fatalf("opaque shellBorder = %+v, want %+v", got, base)
+// Sample the straight top edge and clear inset above each column's controls.
+// Distinct container and window opacities catch a separate sidebar material.
+func TestWorkspacePaneColors(t *testing.T) {
+	const width = 1440
+	a, tt := conversationLayoutFixture(t, width)
+	a.PanelOpen = true
+	a.Surfaces.Main, a.Surfaces.Sidebar = 0.82, 0.55
+	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+	for _, dark := range []bool{true, false} {
+		tt.SetDark(dark)
+		a.Mode = theme.System
+		for _, scheme := range []string{"", "ocean"} {
+			a.ColorScheme = scheme
+			p := theme.SchemeLook(scheme, dark)
+			border := p.WorkspaceBorder()
+			for _, vibrant := range []bool{false, true} {
+				tt.SetVibrancy(vibrant)
+				still(tt)
+				img := tt.Image()
+				nav := RailWidth + 60
+				bg := img.RGBAAt(nav, HeaderHeight+4)
+				if !vibrant && (bg.R != p.Sidebar.R || bg.G != p.Sidebar.G || bg.B != p.Sidebar.B) {
+					t.Fatalf("sidebar fill %v, want %v", bg, p.Sidebar)
+				}
+				for _, x := range []int{nav, nav + NavWidth + cardGap, width - cardGap - int(a.PanelWidth) + 60} {
+					if got := img.RGBAAt(x, HeaderHeight+4); got != bg {
+						t.Fatalf("dark=%v scheme=%q vibrancy=%v column at %d has fill %v, sidebar %v", dark, scheme, vibrant, x, got, bg)
+					}
+					if line := img.RGBAAt(x, HeaderHeight); border.A == 255 && (line.R != border.R || line.G != border.G || line.B != border.B) {
+						t.Fatalf("column at %d has border %v, want divider color %v", x, line, border)
+					}
+				}
+			}
 		}
-
-		a.translucent = true
-		hi := a.shellBorder(c, base, 1.0)
-		lo := a.shellBorder(c, base, 0.45)
-		if !(hi.A > lo.A && lo.A > 0) {
-			t.Fatalf("translucent built-in border alpha did not scale: hi=%d lo=%d", hi.A, lo.A)
-		}
-
-		p := theme.Of(c)
-		orig := p.Variant
-		p.Variant = &theme.Variant{}
-		defer func() { p.Variant = orig }()
-		pkgCol := a.shellBorder(c, base, 0.5)
-		wantPkg := base.Alpha(0.5)
-		if pkgCol != wantPkg {
-			t.Fatalf("external package shellBorder = %+v, want %+v", pkgCol, wantPkg)
-		}
-	}, 400, 300)
-	tt.Frame()
+	}
 }

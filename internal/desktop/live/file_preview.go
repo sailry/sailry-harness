@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"sync"
 	"unicode/utf8"
 
 	"github.com/egoist/mygo/ui"
@@ -85,12 +86,28 @@ func (r *Runtime) openFilePreviewWithCallbacks(path string, callbacks fileview.C
 	file.State = conversation.PreviewLoading
 	preview.file = file
 	if !root.async(func() {
+		// A fast stream may report every chunk while the window is hidden.
+		// Keep only the latest progress until the next frame consumes it.
+		var mu sync.Mutex
+		var latest float64
+		var queued bool
 		data, err := read(ctx, func(copied, size uint64) {
-			if size == 0 {
+			if size == 0 || ctx.Err() != nil {
 				return
 			}
-			share := float64(copied) / float64(size)
+			mu.Lock()
+			latest = float64(copied) / float64(size)
+			if queued {
+				mu.Unlock()
+				return
+			}
+			queued = true
+			mu.Unlock()
 			root.enqueue(func(*ui.Context) {
+				mu.Lock()
+				share := latest
+				queued = false
+				mu.Unlock()
 				if root.filePreview == preview && preview.open && ctx.Err() == nil {
 					preview.view.Progress = share
 				}

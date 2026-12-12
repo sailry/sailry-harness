@@ -38,6 +38,7 @@ type contextMeterCache struct {
 	hasChildren bool
 	peerKey     uint64
 	comp        *composer.State
+	stats       *conversation.ContextStats
 	indicator   func(*ui.Context)
 }
 
@@ -124,6 +125,7 @@ func (r *Runtime) projectContextMeter(cv *viewmodel.Conversation, comp *composer
 		hasChildren: hasChildren,
 		peerKey:     peerKey,
 		comp:        comp,
+		stats:       stats,
 		indicator:   indicator,
 	}
 	comp.Indicator = indicator
@@ -590,6 +592,10 @@ func (r *Runtime) aggregateBotContextStats(sessions []protocol.Session, protos [
 		runCount = len(protos)
 	}
 	base.RunCount = runCount
+	cacheComplete := runCount == len(protos)
+	if !cacheComplete {
+		base.Cached = nil
+	}
 	if len(protos) == 1 {
 		return base
 	}
@@ -614,6 +620,7 @@ func (r *Runtime) aggregateBotContextStats(sessions []protocol.Session, protos [
 
 	for i, s := range protos {
 		if s == nil {
+			cacheComplete = false
 			continue
 		}
 		sess := sessions[i]
@@ -637,6 +644,8 @@ func (r *Runtime) aggregateBotContextStats(sessions []protocol.Session, protos [
 		if cs.Cached != nil {
 			totalCached += *cs.Cached
 			hasCached = true
+		} else if s.Responses > 0 || cs.Input != nil {
+			cacheComplete = false
 		}
 		if cs.Reasoning != nil {
 			totalReasoning += *cs.Reasoning
@@ -692,7 +701,8 @@ func (r *Runtime) aggregateBotContextStats(sessions []protocol.Session, protos [
 	if hasOutput {
 		base.Output = &totalOutput
 	}
-	if hasCached {
+	base.Cached = nil
+	if hasCached && cacheComplete {
 		base.Cached = &totalCached
 	}
 	if hasReasoning {
@@ -786,8 +796,8 @@ func contextStats(s *protocol.ConversationStatistics, model string, limit uint32
 	}
 	if u := s.Usage; u != nil {
 		d.Input, d.Output = &u.Input, &u.Output
-		if o.CacheRead != nil && s.IncompleteTokenResponses == 0 {
-			d.Cached = &u.CachedInput
+		if o.CacheRead != nil && *o.CacheRead <= u.Input && s.IncompleteTokenResponses == 0 {
+			d.Cached = o.CacheRead
 		}
 	}
 	if len(o.Recent) > 0 {
@@ -796,7 +806,7 @@ func contextStats(s *protocol.ConversationStatistics, model string, limit uint32
 			last := attempts[len(attempts)-1]
 			if u := last.Usage; u != nil {
 				d.CurrentInput = &u.Input
-				if last.CacheReported {
+				if last.CacheReported && u.CachedInput <= u.Input {
 					d.CurrentCached = &u.CachedInput
 				}
 			}

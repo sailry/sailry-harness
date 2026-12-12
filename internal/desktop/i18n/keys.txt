@@ -121,6 +121,11 @@ plugins_information
 # Conversation
 composer
 composer_attachment
+composer_long_task
+composer_long_task_active
+composer_long_task_driver
+composer_long_task_on
+composer_long_task_unavailable
 send
 chat_stop
 composer_select_model
@@ -948,18 +953,12 @@ sandbox_settings_conflict
 sandbox_settings_failed
 sandbox_settings_saved
 sandbox_settings_unknown
-settings_prompt_suggestions
-settings_prompt_suggestions_description
-settings_suggestion_model
-settings_suggestion_model_follow
-suggestion_settings_failed
-suggestion_settings_conflict
-suggestion_settings_unknown
 session_order_created
 session_order_updated
 session_order_recent
 session_order_name
 sidebar_sort
+sidebar_toggle_two_line
 settings_about_description
 settings_backup_description
 settings_build
@@ -1059,6 +1058,7 @@ telemetry_metrics_description
 telemetry_reset_action
 telemetry_saved
 telemetry_send_action
+telemetry_send_incident
 telemetry_support
 telemetry_title
 telemetry_unknown
@@ -1444,6 +1444,7 @@ pane_drag
 pane_group
 pane_restore
 pane_limit
+pane_too_narrow
 workspace_tab_keep
 workspace_tab_release
 workspace_tab_unsplit
@@ -1854,6 +1855,9 @@ telemetry_diagnostics_failed
 settings_build_debug
 settings_build_release
 updates_source_unready
+updates_check_failed
+updates_access_denied
+updates_rate_limited
 updates_manifest_invalid
 updates_signature_invalid
 updates_digest_invalid
@@ -1986,6 +1990,11 @@ queue_draft_present
 tool_read_skill_resource
 tool_session_title
 queue_read
+sidebar_workspace
+sidebar_local_host
+chat_assets_current
+chat_assets_project
+chat_assets_usage
 chat_assets_title
 chat_assets_activity
 chat_assets_changes

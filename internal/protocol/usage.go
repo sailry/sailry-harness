@@ -213,6 +213,9 @@ type UsageMetrics struct {
 
 	// IncompleteTokenResponses counts responses left out of the Tokens subtotal.
 	IncompleteTokenResponses uint64 `json:"incomplete_token_responses,omitempty"`
+	// CacheReadResponses counts complete token samples with a valid cache
+	// read count, including explicit zeros. Older peers leave coverage unknown.
+	CacheReadResponses uint64 `json:"cache_read_responses,omitempty"`
 }
 
 func DefaultUsageMetrics() UsageMetrics {

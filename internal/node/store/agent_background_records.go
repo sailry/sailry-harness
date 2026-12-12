@@ -212,7 +212,7 @@ func ConsumeChildBackground(ctx context.Context, db *sql.Conn, parent protocol.T
 	}
 	changed := false
 	for _, record := range records {
-		kind, ok := processStatusData[protocol.ConversationBackgroundKindAgentPayload](record.Task.Kind.Data)
+		kind, ok := protocol.DataAs[protocol.ConversationBackgroundKindAgentPayload](record.Task.Kind.Data)
 		if !ok || kind.Turn != run.Turn || record.Task.Session != owner.Session || record.Task.State == protocol.ConversationBackgroundStateRunning || record.Task.State == protocol.ConversationBackgroundStateConsumed || record.Task.State == protocol.ConversationBackgroundStateDismissed {
 			continue
 		}

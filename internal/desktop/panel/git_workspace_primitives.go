@@ -12,7 +12,7 @@ const WorkspaceRowHeight = rowHeight
 const WorkspaceSideWidth = sideWidth
 
 func WorkspacePair(c *ui.Context, key string, side *float32, least float32, document, details func(bool)) {
-	pair(c, key, side, least, document, details)
+	pair(c, key, side, least, false, func(narrow, _ bool) { document(narrow) }, details)
 }
 func NarrowDiff(width float32) bool             { return width < diffSplitMin }
 func DiffSplit(c *ui.Context, narrow bool) bool { return diffSplit(c, narrow) }

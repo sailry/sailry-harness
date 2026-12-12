@@ -189,7 +189,7 @@ func TestBackgroundCallbackSettlesFrozenBatch(t *testing.T) {
 		if command.Notice.Outcome != protocol.ConversationBackgroundOutcomeTimedOut || command.Stdout == nil || *command.Stdout != "command stdout" || command.Stderr == nil || *command.Stderr != "command stderr" || command.ElapsedMs == nil || *command.ElapsedMs != 12 {
 			return errors.New("callback lost command timeout evidence")
 		}
-		child, ok := processStatusData[protocol.ConversationBackgroundKindAgentPayload](failed.Notice.Kind.Data)
+		child, ok := protocol.DataAs[protocol.ConversationBackgroundKindAgentPayload](failed.Notice.Kind.Data)
 		if !ok || child.Turn != failureTurn || failed.Notice.Outcome != protocol.ConversationBackgroundOutcomeFailed || failed.ErrorCode == nil || *failed.ErrorCode != protocol.ErrorCodeOutcomeUnknown || failed.Notice.Summary == nil || *failed.Notice.Summary != reason || succeeded.Response == nil || *succeeded.Response != "child response" {
 			return errors.New("callback lost the exact child failure or success")
 		}

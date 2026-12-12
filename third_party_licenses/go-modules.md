@@ -265,7 +265,6 @@ In the **Linked into** column, D is Desktop, H is Host and M is Mobile.
 | `google.golang.org/grpc` | v1.85.0 | Apache-2.0 | `LICENSE`, `NOTICE.txt` | D H |
 | `google.golang.org/protobuf` | v1.36.12 | BSD-3-Clause | `LICENSE`, `PATENTS` | D H |
 | `gopkg.in/ini.v1` | v1.67.3 | Apache-2.0 | `LICENSE` | D H |
-| `gopkg.in/natefinch/lumberjack.v2` | v2.2.1 | MIT | `LICENSE` | D H |
 | `gopkg.in/warnings.v0` | v0.1.2 | BSD-2-Clause | `LICENSE` | D H |
 | `lukechampine.com/blake3` | v1.4.1 | MIT | `LICENSE` | D H M |
 | `modernc.org/libc` | v1.80.1 | BSD-3-Clause, MIT | `LICENSE`, `LICENSE-3RD-PARTY.md` | D H |

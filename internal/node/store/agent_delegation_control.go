@@ -215,7 +215,7 @@ func ConsumeStoppedChildren(ctx context.Context, db *sql.Conn, parent protocol.T
 			return nil, err
 		}
 		for _, record := range records {
-			if kind, ok := processStatusData[protocol.ConversationBackgroundKindAgentPayload](record.Task.Kind.Data); !ok || kind.Turn != turn {
+			if kind, ok := protocol.DataAs[protocol.ConversationBackgroundKindAgentPayload](record.Task.Kind.Data); !ok || kind.Turn != turn {
 				continue
 			}
 			record.Task.State = protocol.ConversationBackgroundStateConsumed

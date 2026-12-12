@@ -61,6 +61,24 @@ func (p *controller) teamHasModel(meta teamMeta) bool {
 	return false
 }
 
+func (p *controller) contactComposerNotice(c *ui.Context, ct ContactView) *viewapi.ComposerNotice {
+	ready, msgKey, actionKey, editorKind := p.contactReadiness(ct)
+	if ready || msgKey == "" {
+		return nil
+	}
+	notice := &viewapi.ComposerNotice{
+		Text:    i18n.T(c, msgKey),
+		Warning: true, ModelHint: actionKey == "bot_choose_model",
+	}
+	if p.services.OpenRosterEditor != nil && ct.ID != "" && actionKey != "" {
+		notice.ActionLabel = i18n.T(c, actionKey)
+		notice.OnAction = func() {
+			p.services.OpenRosterEditor(ct.Node, editorKind, ct.ID)
+		}
+	}
+	return notice
+}
+
 func (p *controller) contactReadiness(ct ContactView) (bool, string, string, string) {
 	if ct.Kind == "bot" {
 		meta, ok := p.roleDetails[ct.Key]
@@ -153,9 +171,12 @@ func (p *controller) mountConversation(ct ContactView) viewapi.Conversation {
 		Draft:                &draft,
 		Association:          assoc,
 		ProjectMentions:      p.cfg.projectMentions,
+		HideNewSession:       p.cfg.sidebarEmbed,
+		HideHistory:          p.cfg.sidebarEmbed,
+		WelcomeTargetID:      encodeBotPaneID(ct.Node, ct.Key, protocol.SessionID{}),
 		HideWelcomeShortcuts: true,
 		HideModeControls:     true,
-		HideModelControls:    true,
+		HideModelControls:    ct.Kind != "bot",
 		HideTurnMenus:        true,
 		HideTurnChanges:      true,
 		ExecutorMentions:     assoc.Kind != bot.SquadDeskAssociation,
@@ -213,23 +234,7 @@ func (p *controller) mountConversation(ct ContactView) viewapi.Conversation {
 			ready, _, _, _ := p.contactReadiness(ct)
 			return ready
 		},
-		ComposerNotice: func(c *ui.Context) *viewapi.ComposerNotice {
-			ready, msgKey, actionKey, editorKind := p.contactReadiness(ct)
-			if ready || msgKey == "" {
-				return nil
-			}
-			notice := &viewapi.ComposerNotice{
-				Text:    i18n.T(c, msgKey),
-				Warning: true,
-			}
-			if p.services.OpenRosterEditor != nil && ct.ID != "" && actionKey != "" {
-				notice.ActionLabel = i18n.T(c, actionKey)
-				notice.OnAction = func() {
-					p.services.OpenRosterEditor(ct.Node, editorKind, ct.ID)
-				}
-			}
-			return notice
-		},
+		ComposerNotice: func(c *ui.Context) *viewapi.ComposerNotice { return p.contactComposerNotice(c, ct) },
 		Permission: func() protocol.Permission {
 			return p.contactPermission(ct.Key)
 		},

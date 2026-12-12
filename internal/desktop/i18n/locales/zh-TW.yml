@@ -114,6 +114,11 @@ plugins_install: 安裝
 plugins_information: 資訊
 composer: 描述你想完成的任務…
 composer_attachment: 新增附件
+composer_long_task: 長任務
+composer_long_task_active: 完成後自動結束，可點右側停止按鈕提前結束。
+composer_long_task_driver: 由 %{driver} 執行，按一下關閉
+composer_long_task_on: 已開啟，按一下關閉
+composer_long_task_unavailable: 需要閒置對話、執行模式和支援工具的模型
 send: 傳送
 chat_stop: 停止
 composer_select_model: 選擇模型
@@ -655,12 +660,12 @@ composer_mode_flagship: 協作
 composer_mode_code_description: 處理程式碼、檔案和資料，適合大多數任務
 composer_mode_plan_description: 規劃專案與方案，不執行程式碼或寫入檔案
 composer_mode_flagship_description: 多代理協作處理程式碼和檔案，適合重構與整理
-composer_permission_ask: 每次詢問
 composer_permission_smart: 智慧權限
+composer_permission_smart_description: 權限由 AI 自動審核
+composer_permission_ask: 每次詢問
 composer_permission_project: 專案權限
 composer_permission_full: 完全權限
 composer_permission_ask_description: 修改檔案和執行命令前詢問
-composer_permission_smart_description: 權限由 AI 自動審核
 composer_permission_project_description: 自動修改專案檔案，執行命令前詢問
 composer_permission_full_description: 自動修改檔案和執行命令
 composer_host_local: 本地
@@ -929,18 +934,12 @@ sandbox_settings_conflict: 命令沙箱設定已變更，請重新載入
 sandbox_settings_failed: 無法讀取或儲存命令沙箱設定
 sandbox_settings_saved: 已儲存
 sandbox_settings_unknown: 無法確認是否已儲存命令沙箱設定，請重新載入查看
-settings_prompt_suggestions: 提示詞建議
-settings_prompt_suggestions_description: 新會話隨機顯示預設提示詞，並在每次回覆後輕量預測下一步提問
-settings_suggestion_model: 建議模型
-settings_suggestion_model_follow: 跟隨會話模型
-suggestion_settings_failed: 無法讀取或儲存建議設定
-suggestion_settings_conflict: 建議設定已變更，請重新載入
-suggestion_settings_unknown: 無法確認是否已儲存建議設定，請重新載入查看
 session_order_created: 建立時間
 session_order_updated: 更新時間
 session_order_recent: 最近更新
 session_order_name: 名稱
 sidebar_sort: 排序
+sidebar_toggle_two_line: 切換雙行顯示
 settings_about_description: 應用版本與構建資訊
 settings_backup_description: 管理資料與備份
 settings_build: 構建型別
@@ -1040,6 +1039,7 @@ telemetry_metrics_description: 匿名功能使用次數
 telemetry_reset_action: 重設
 telemetry_saved: 隱私設定已儲存
 telemetry_send_action: 傳送診斷資訊
+telemetry_send_incident: 回報 %{time} 的錯誤
 telemetry_support: 支援
 telemetry_title: 診斷與隱私
 telemetry_unknown: 結果未知，請重新載入確認
@@ -1424,6 +1424,7 @@ pane_drag: 拖動分屏
 pane_group: 分割群組 %{number}
 pane_restore: Restore
 pane_limit: A split holds %{count} panes at most
+pane_too_narrow: 空間不足，請加寬視窗後再分割
 workspace_tab_keep: 固定
 workspace_tab_release: 取消固定
 workspace_tab_unsplit: 取消分割
@@ -1834,6 +1835,9 @@ telemetry_diagnostics_failed: 無法確認診斷資訊已送達
 settings_build_debug: 開發版
 settings_build_release: 釋出版
 updates_source_unready: 更新源尚未配置
+updates_check_failed: 檢查更新失敗
+updates_access_denied: 更新伺服器拒絕存取
+updates_rate_limited: 更新請求過於頻繁，請稍後再試
 updates_manifest_invalid: 更新資訊無效
 updates_signature_invalid: 更新簽名無效
 updates_digest_invalid: 更新包已損壞
@@ -1966,6 +1970,11 @@ queue_draft_present: 輸入框已有草稿
 tool_read_skill_resource: 讀取技能資源
 tool_session_title: 設定會話標題
 queue_read: 查看
+sidebar_workspace: 工作空間
+sidebar_local_host: 本機主機
+chat_assets_current: 目前工作階段
+chat_assets_project: 專案工作階段
+chat_assets_usage: 上下文用量
 chat_assets_title: 活動
 chat_assets_activity: 助手
 chat_assets_changes: 變更
@@ -1975,10 +1984,10 @@ chat_assets_unfold: 展開
 chat_assets_progress: 進度
 chat_assets_output: 輸出
 chat_assets_sources: 來源
-chat_assets_no_activity: 無助手
-chat_assets_no_progress: 無任務
-chat_assets_no_output: 無輸出
-chat_assets_no_sources: 無來源
+chat_assets_no_activity: 暫無助手
+chat_assets_no_progress: 暫無任務進度
+chat_assets_no_output: 暫無產物
+chat_assets_no_sources: 暫無來源
 chat_assets_failed: 資源與產物載入失敗
 chat_assets_more: 檢視更早
 chat_assets_all: 全部

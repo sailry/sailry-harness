@@ -51,12 +51,16 @@ func FileDocument(c *ui.Context, project *panel.Project) {
 			return true
 		})
 	}
-	project.DocumentTabs(c, panel.Files)
 	project.FileEditor(c, project.Files.File(), true)
 }
 
 func fileResourceChoices(project *panel.Project, c *ui.Context, _ bool, open func(string)) {
-	if project.Actions != nil || project.Data.Files == nil {
+	if project.Actions != nil {
+		// A narrow live panel shows only its tree root until a file opens.
+		ui.Text(c, project.FileDirectory.Name)
+		return
+	}
+	if project.Data.Files == nil {
 		return
 	}
 	for _, name := range []string{"README.md", "go.mod"} {

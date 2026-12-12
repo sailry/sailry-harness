@@ -226,7 +226,7 @@ func testSidebarGroups(t *testing.T) {
 	}
 	// The orders, then the active or archived sessions to list.
 	if want := []string{zh("session_order_recent") + " true", zh("session_order_created") + " false", zh("session_order_name") + " false",
-		zh("sidebar_sessions_active") + " true", zh("sidebar_sessions_archived") + " false"}; !slices.Equal(items, want) {
+		zh("sidebar_sessions_active") + " true", zh("sidebar_sessions_archived") + " false", zh("sidebar_toggle_two_line") + " false"}; !slices.Equal(items, want) {
 		t.Fatalf("the sort menu is %q, want %q", items, want)
 	}
 	tt.Key(0, ui.KeyEscape)

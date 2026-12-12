@@ -152,9 +152,9 @@ func ReadDispatchTurn(ctx context.Context, db *sql.Conn, node protocol.NodeID, p
 		return protocol.TurnID{}, err
 	}
 	if outcome.Kind == "completed" {
-		result, ok := dispatchValue[protocol.Result[protocol.Output, protocol.Fault]](outcome.Data)
+		result, ok := protocol.DataAs[protocol.Result[protocol.Output, protocol.Fault]](outcome.Data)
 		if ok && result.Ok != nil && result.Ok.Kind == "queued_turn" {
-			turn, ok := dispatchValue[protocol.QueuedTurn](result.Ok.Data)
+			turn, ok := protocol.DataAs[protocol.QueuedTurn](result.Ok.Data)
 			if ok {
 				return turn.ID, nil
 			}
@@ -406,6 +406,13 @@ func readDispatchInvocation(ctx context.Context, db *sql.Conn, identity string) 
 }
 
 func FinishDispatch(ctx context.Context, db *sql.Conn, identity protocol.JobID, result error, timestamp int64) ([]protocol.Event, error) {
+	return FinishDispatchAttempt(ctx, db, identity, 0, result, timestamp)
+}
+
+// FinishDispatchAttempt settles a claimed callback. A native wake reuses its
+// job ID across attempts, so an old completion must never finish a newer one.
+// A zero attempt is used by ordinary callbacks and recovery under the writer.
+func FinishDispatchAttempt(ctx context.Context, db *sql.Conn, identity protocol.JobID, claimed int, result error, timestamp int64) ([]protocol.Event, error) {
 	_, hasUser := UserFromContext(ctx)
 	_, hasCaptured := CapturedUserFromContext(ctx)
 	if !hasUser || !hasCaptured {
@@ -431,6 +438,19 @@ func FinishDispatch(ctx context.Context, db *sql.Conn, identity protocol.JobID, 
 	job, err := dispatchRequired[protocol.DispatchJob](ctx, db, "dispatch_jobs", owner, "id", identity.String())
 	if err != nil {
 		return nil, err
+	}
+	if wakeKind == wakeJobKindModule {
+		if claimed > 0 && claimed < attempt {
+			return nil, nil
+		}
+		if claimed > attempt {
+			return nil, fault(protocol.ErrorCodeConflict, "wake attempt has not started")
+		}
+		// The end write committed but its acknowledgement was lost. Keep the
+		// original backoff even when the retry deadline has already passed.
+		if job.Status == protocol.DispatchStatusQueued && attempt > 0 && job.Error != nil && result != nil {
+			return nil, nil
+		}
 	}
 	if job.Status != protocol.DispatchStatusRunning {
 		switch job.Status {
@@ -590,7 +610,7 @@ func recoverDispatchJobs(ctx context.Context, db *sql.Conn, node protocol.NodeID
 				if result.Ok == nil || result.Ok.Kind != "queued_turn" {
 					outcome = invalid("turn callback did not admit a turn")
 				} else {
-					turn, ok := dispatchValue[protocol.QueuedTurn](result.Ok.Data)
+					turn, ok := protocol.DataAs[protocol.QueuedTurn](result.Ok.Data)
 					if !ok {
 						return nil, nil, fault(protocol.ErrorCodeInternal, "stored turn admission is invalid")
 					}

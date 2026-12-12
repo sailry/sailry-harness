@@ -14,6 +14,9 @@ updates_installing: "正在安装"
 updates_restart_needed: "需要重启"
 updates_current: "%{app} 已是最新版本"
 updates_completed: "%{app} 已更新"
+updates_check_failed: "检查更新失败"
+updates_access_denied: "更新服务器拒绝访问"
+updates_rate_limited: "更新请求过于频繁，请稍后再试"
 updates_source_unready: "更新源尚未配置"
 updates_network_failed: "更新下载失败，请重试"
 updates_manifest_invalid: "更新信息无效"
@@ -1113,6 +1116,11 @@ welcome_plan_detail: 理清目标与步骤
 welcome_plan_prompt: 请帮我为接下来的开发工作制定分步骤的计划
 composer_connection_preview: 未连接 · UI 预览
 composer_attachment: 添加附件
+composer_long_task: "长任务"
+composer_long_task_active: "完成后自动结束，可点右侧停止按钮提前结束。"
+composer_long_task_driver: "由 %{driver} 执行，点击关闭"
+composer_long_task_on: "已开启，点击关闭"
+composer_long_task_unavailable: "需要空闲会话、执行模式和支持工具的模型"
 composer_attach_example: 添加示例附件
 composer_example_file: README.md · 示例附件
 composer_select_model: 选择模型
@@ -1146,7 +1154,7 @@ composer_mode_plan_description: "规划项目与方案，不运行代码或写�
 composer_mode_flagship: "协作"
 composer_mode_flagship_description: "多代理协作处理代码和文件，适合重构与整理"
 composer_context: 上下文 —
-composer_no_project: 对话
+composer_no_project: 暂无项目
 composer_workspace_no_project: 无项目
 composer_execution_host: 执行端
 composer_branch_none: 无 worktree
@@ -1160,7 +1168,7 @@ composer_permission_project: 项目权限
 composer_permission_full: 完全权限
 composer_permission_ask_description: 修改文件和执行命令前询问
 composer_permission_project_description: 自动修改项目文件，执行命令前询问
-composer_permission_full_description: 自动修改文件和执行命令，可影响项目外文件
+composer_permission_full_description: 自动修改文件和执行命令
 composer_metric_unknown: —
 composer_tokens: "Token"
 composer_token_usage: Token
@@ -1398,6 +1406,7 @@ session_order_updated: 更新时间
 session_order_recent: 最近更新
 session_order_name: 名称
 sidebar_sort: 排序
+sidebar_toggle_two_line: 切换双行显示
 settings_terminal: 终端
 settings_security: 安全
 settings_plugins: 插件

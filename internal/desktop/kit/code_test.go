@@ -113,3 +113,24 @@ func TestCodeWrap(t *testing.T) {
 		}
 	}
 }
+
+func TestDiffSeparatorUsesAvailableWidth(t *testing.T) {
+	uitest.Parallel(t)
+	before := strings.Repeat("unchanged\n", 6) + "*.test\n/app-desktop\n/app-desktop.exe\n"
+	tt := uitest.Fast(func(c *ui.Context) {
+		theme.Apply(c, "", theme.Dark)
+		Diff(c, ui.Column(c).Fill(), before, before+"plans/\n", DiffOptions{})
+	}, 600, 300, "en")
+	tt.Frame()
+	sep, ok := tt.AccessByRole(ui.RoleGroup, "6 unmodified lines")
+	if !ok || sep.Bounds.W != 600 {
+		t.Fatalf("short diff reserved scrollbar space: %v, found %t", sep.Bounds, ok)
+	}
+	tt.SetSize(600, 70)
+	tt.Frame()
+	tt.Frame()
+	sep, ok = tt.AccessByRole(ui.RoleGroup, "6 unmodified lines")
+	if !ok || sep.Bounds.W >= 600 {
+		t.Fatalf("scrollable diff covered scrollbar: %v, found %t", sep.Bounds, ok)
+	}
+}

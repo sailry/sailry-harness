@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/sailry/sailry-harness/internal/desktop/theme"
 )
 
 func TestDockFade(t *testing.T) {
@@ -12,7 +13,7 @@ func TestDockFade(t *testing.T) {
 	tester := ui.NewTester(func(c *ui.Context) {
 		ui.Box(c).Fill().Background(ui.RGB(255, 255, 255)).Children(func() {
 			list := ui.Box(c).Width(width).Height(height).Background(ui.RGB(255, 0, 0))
-			fadeUnder(list, list.Bounds(), reserve)
+			fadeUnder(c, list, list.Bounds(), reserve, true)
 		})
 	}, 440, 360)
 	tester.Frame()
@@ -25,6 +26,7 @@ func TestDockFade(t *testing.T) {
 			x, y  float32
 			green int
 		}{
+			{20, 0, 255}, {20, headerFade, 0}, {width - scrollStrip + 2, 0, 0},
 			// Whole above the dock, fading under its top, gone below that.
 			{20, end - 4, 0},
 			{20, end + dockFade/2, 128},
@@ -55,7 +57,7 @@ func TestDockFade(t *testing.T) {
 							}
 						})
 						if masked {
-							fadeUnder(list, list.Bounds(), reserve)
+							fadeUnder(c, list, list.Bounds(), reserve, true)
 						}
 					})
 				}, 440, 360)
@@ -75,4 +77,47 @@ func TestDockFade(t *testing.T) {
 			}
 		}
 	})
+}
+
+// Compare a read-only transcript with the reference alpha mask used over
+// the composer. The top of the first turn and the scroll strip stay whole.
+func TestHistoryHeaderFade(t *testing.T) {
+	const width = 120
+	for _, mode := range []theme.Mode{theme.Light, theme.Dark} {
+		for _, scheme := range []string{"", "nord"} {
+			for _, scale := range []float32{1, 1.5, 2} {
+				scrolled := false
+				tt := ui.NewTester(func(c *ui.Context) {
+					theme.ApplyWithScheme(c, "", scheme, mode)
+					palette := theme.Of(c)
+					ui.Row(c).Fill().Background(palette.Sidebar).Children(func() {
+						for _, reserve := range []float32{0, 20} {
+							row := ui.Box(c).Size(width, 120).Background(palette.Foreground)
+							fadeUnder(c, row, row.Bounds(), reserve, scrolled)
+						}
+					})
+				}, 2*width, 120)
+				tt.SetScale(scale)
+				for _, moved := range []bool{false, true, false} {
+					scrolled = moved
+					tt.Frame()
+					img := tt.Image()
+					full := img.RGBAAt(8, int(30*scale))
+					if got := img.RGBAAt(int((width-scrollStrip+1)*scale), 0); got != full {
+						t.Fatalf("mode %v at %gx, scroll bar tinted: %v", mode, scale, got)
+					}
+					if got := img.RGBAAt(8, 0); scrolled && got == full || !scrolled && got != full {
+						t.Fatalf("mode %v at %gx, scrolled=%v, first row: %v", mode, scale, scrolled, got)
+					}
+					for y := 0; y <= int((headerFade+1)*scale); y++ {
+						got, want := img.RGBAAt(8, y), img.RGBAAt(int(width*scale)+8, y)
+						// The sampled gradient approximates the reference curve.
+						if d := int(got.G) - int(want.G); d < -10 || d > 10 {
+							t.Fatalf("mode %v at %gx, y=%d, faded %v, reference %v", mode, scale, y, got, want)
+						}
+					}
+				}
+			}
+		}
+	}
 }

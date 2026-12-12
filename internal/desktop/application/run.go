@@ -43,8 +43,10 @@ type Options struct {
 	// ComposerPlaceholder optionally overrides the default composer input
 	// placeholder across conversations (empty return falls back to Harness default).
 	ComposerPlaceholder func(*ui.Context) string
-	Identity            identity.Desktop
-	Assembly            shell.Assembly
+	// LongTasks enables the long task toggle in supported composers.
+	LongTasks bool
+	Identity  identity.Desktop
+	Assembly  shell.Assembly
 	// AssemblyForProfile optionally builds the live Desktop assembly from the
 	// actual opened profile directory (including isolated --demo profiles).
 	// When omitted or outside a live Node profile, Assembly is used instead.
@@ -137,7 +139,7 @@ func runInterface(ctx context.Context, cancel context.CancelFunc, config Options
 	crychic.Setup()
 	if backend.Node != nil {
 		// A schedule that became due during sleep fires at the wake.
-		mygo.Power.OnResume(backend.Node.CheckSchedules)
+		defer mygo.Power.OnResume(backend.Node.CheckSchedules)()
 	}
 	var notifier *live.Notifier
 	if backend.Client != nil && !options.Demo {
@@ -198,11 +200,17 @@ func runInterface(ctx context.Context, cancel context.CancelFunc, config Options
 	var refreshCommands func()
 	refreshCommands = func() {
 		if active == nil {
+			system.apply(nil, nil, nil)
 			return
 		}
 		entry := active
 		lang := i18n.Match(mygo.App.Locale())
-		mygo.App.SetMenu(mygo.NewMenu(entry.app.Menu(lang, func(id string) { entry.app.Do(id); entry.window.Invalidate() })))
+		mygo.App.SetMenu(mygo.NewMenu(entry.app.Menu(lang, func(id string) {
+			if current := active; current != nil {
+				current.app.Do(id)
+				current.window.Invalidate()
+			}
+		})))
 		if options.Demo {
 			return // do not take global shortcuts away from the regular desktop
 		}
@@ -271,6 +279,7 @@ func runInterface(ctx context.Context, cancel context.CancelFunc, config Options
 		applyProduct(app, product, name)
 		app.Messages.DefaultCards = slices.Clone(config.WelcomeCards)
 		app.ComposerPlaceholder = config.ComposerPlaceholder
+		app.LongTasks = config.LongTasks
 		app.OnMode = func(mode theme.Mode) {
 			mygo.Theme.SetSource(map[theme.Mode]mygo.ThemeSource{theme.System: mygo.ThemeSystem, theme.Light: mygo.ThemeLight, theme.Dark: mygo.ThemeDark}[mode])
 		}
@@ -320,13 +329,12 @@ func runInterface(ctx context.Context, cancel context.CancelFunc, config Options
 			runtime.SetInvalidate(entry.window.Invalidate)
 			runtime.SetUpdate(entry.window.Update)
 			if speech == nil {
-				speech = reader.New(entry.window.Update, func() {
+				speech = reader.New(mygo.App.WhenReady, func() {
 					for _, candidate := range windows {
 						candidate.window.Invalidate()
 					}
 				})
 				speech.SetSynthesizer(backend.Client.SynthesizeSpeech)
-				speech.OnStarted(runtime.CountReadAloud)
 			}
 			bindConversation(ctx, entry, speech, backend.reports.pause)
 			bindFiles(entry, backend.Client.Target(), backend.reports.pause)
@@ -423,7 +431,7 @@ func runInterface(ctx context.Context, cancel context.CancelFunc, config Options
 			}
 			for index, candidate := range windows {
 				if candidate == entry {
-					windows = append(windows[:index], windows[index+1:]...)
+					windows = slices.Delete(windows, index, index+1)
 					break
 				}
 			}
@@ -460,6 +468,16 @@ func runInterface(ctx context.Context, cancel context.CancelFunc, config Options
 		}}
 	}
 	var composition error
+	var listeners []func()
+	listen := func(off func()) { listeners = append(listeners, off) }
+	defer func() {
+		for _, off := range listeners {
+			off()
+		}
+		if speech != nil {
+			_ = speech.Close()
+		}
+	}()
 	mygo.App.WhenReady(func() {
 		windowPrefs.directory, _ = mygo.App.Path(mygo.PathUserData)
 		if backend.Preferences != nil {
@@ -496,18 +514,18 @@ func runInterface(ctx context.Context, cancel context.CancelFunc, config Options
 			})
 			notifier.SetUpdate(mygo.App.WhenReady)
 			if noticeTray != nil {
-				mygo.App.OnQuit(func() {
+				listen(mygo.App.OnQuit(func() {
 					cancel()
 					noticeTray.remove()
-				})
+				}))
 			}
 		}
 		if updates != nil && updates.Service != nil {
 			updates.Service.Startup()
 		}
 		// Another launch of the default profile hands over to this one.
-		mygo.App.OnSecondInstance(func([]string, string) { raiseWindow() })
-		mygo.App.OnNotificationClick(func(id string) {
+		listen(mygo.App.OnSecondInstance(func([]string, string) { raiseWindow() }))
+		listen(mygo.App.OnNotificationClick(func(id string) {
 			if noticeTray != nil {
 				id = noticeTray.logicalID(id)
 				if id == "" {
@@ -517,13 +535,13 @@ func runInterface(ctx context.Context, cancel context.CancelFunc, config Options
 			if entry := raiseWindow(); entry != nil && entry.live != nil {
 				entry.live.OpenNotice(id)
 			}
-		})
-		mygo.App.OnBeforeQuit(func(e *mygo.QuitEvent) {
+		}))
+		listen(mygo.App.OnBeforeQuit(func(e *mygo.QuitEvent) {
 			if guard.beforeQuit(e.SessionEnding) {
 				e.PreventDefault()
 			}
-		})
-		mygo.App.OnWillQuit(func(*mygo.QuitEvent) {
+		}))
+		listen(mygo.App.OnWillQuit(func(*mygo.QuitEvent) {
 			if speech != nil {
 				if err := speech.Close(); err != nil {
 					log.Printf("reader shutdown: %v", err)
@@ -544,7 +562,7 @@ func runInterface(ctx context.Context, cancel context.CancelFunc, config Options
 			if err := backend.Close(); err != nil {
 				log.Printf("Node shutdown: %v", err)
 			}
-		})
+		}))
 	})
 	if err := mygo.App.Run(); err != nil {
 		return err

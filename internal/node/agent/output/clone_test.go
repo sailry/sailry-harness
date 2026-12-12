@@ -98,7 +98,7 @@ func TestCloneRecordMatchesJSONRoundTripAndIsolatesMutations(t *testing.T) {
 					Notes: &canonical.OperationNotes{
 						DeliveredSubagent:  str("sub-1"),
 						CancelledSubagents: []string{"sub-2"},
-						Context:            &canonical.PromptContext{State: "ok", Parts: map[string]string{"a": "b"}, Retained: []string{"r"}},
+						Context:            &canonical.PromptContext{LongTaskDirective: "digest", State: "ok", Parts: map[string]string{"a": "b"}, Retained: []string{"r"}},
 					},
 					Logs: []string{"log1"},
 				},

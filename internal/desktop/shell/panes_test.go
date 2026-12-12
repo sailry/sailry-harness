@@ -71,17 +71,19 @@ func paneRows(tt *ui.Tester) []map[string]ui.Rect {
 }
 
 // Find and the overview are one conversation's. Alone, the conversation has
-// them in the band. In a split the band has none: each conversation's pane
+// them in the main card. In a split each conversation's pane
 // has its own in its header, before the drag handle and the close button,
 // acting on that pane's conversation with its own search bar and overview
-// popover; ⌘F is the focused pane's, and a terminal pane has none.
+// tab; ⌘F is the focused pane's, and a terminal pane has none.
 func testPaneActions(t *testing.T) {
 	find, overview := i18n.In("en", "chat_search"), i18n.In("en", "chat_assets_title")
 	enlarge, drag, shut := i18n.In("en", "shortcut_pane_enlarge"), i18n.In("en", "pane_drag"), i18n.In("en", "close")
 	a, tt := newTester(t)
+	tt.SetSize(1560, 820)
+	tt.Frame()
 	for _, name := range []string{find, overview} {
-		if _, ok := headerButton(tt, name); !ok || buttons(tt, name) != 1 {
-			t.Fatalf("alone: %q in the band %v, %d in the window", name, ok, buttons(tt, name))
+		if _, ok := mainHeaderButton(tt, name); !ok || buttons(tt, name) != 1 {
+			t.Fatalf("alone: %q in the card %v, %d in the window", name, ok, buttons(tt, name))
 		}
 	}
 	splitTwo(t, a, tt)
@@ -97,9 +99,13 @@ func testPaneActions(t *testing.T) {
 	if len(rows) != 2 {
 		t.Fatalf("%d pane headers, want 2", len(rows))
 	}
+	details := i18n.In("en", "details")
+	if _, ok := headerButton(tt, details); !ok || buttons(tt, details) != 1 {
+		t.Fatalf("the split has %d details toggles", buttons(tt, details))
+	}
 	for i, row := range rows {
 		f, o, e, d, x := row[find], row[overview], row[enlarge], row[drag], row[shut]
-		if f.W != 28 || f.H != 28 || o.W != 28 || o.H != 28 || e.W != 28 || e.H != 28 || o.X != f.X+f.W+4 || e.X != o.X+o.W+4 || d.X != e.X+e.W+4 || x.X != d.X+d.W+4 {
+		if f.W != 28 || f.H != 28 || o.W < 28 || o.H != 28 || e.W != 28 || e.H != 28 || o.X != f.X+f.W+4 || e.X != o.X+o.W+4 || d.X != e.X+e.W+4 || x.X != d.X+d.W+4 {
 			t.Errorf("pane %d: header actions out of order: Find %v, Overview %v, Enlarge %v, Drag %v, Close %v", i, f, o, e, d, x)
 		}
 	}
@@ -120,6 +126,9 @@ func testPaneActions(t *testing.T) {
 	press(rows[1][find])
 	if big, theme := open(); big || !theme {
 		t.Fatalf("the second pane's Find: the first's bar open %v, its own %v", big, theme)
+	}
+	if after := paneRows(tt)[0][find]; after != rows[0][find] {
+		t.Errorf("focus moved the first Find button from %v to %v", rows[0][find], after)
 	}
 	press(paneRows(tt)[0][find])
 	if big, theme := open(); !big || !theme {
@@ -154,31 +163,35 @@ func testPaneActions(t *testing.T) {
 		a.Messages.CloseSearch()
 		tt.Frame()
 	}
-	// A pane's overview is its conversation's own popover.
+	// A pane opens its own activity tab in the merged right panel.
 	press(paneRows(tt)[1][overview])
+	tt.Advance(time.Second)
+	tt.Frame()
+	if a.Panel.Active.Kind != overviewKind || a.Panel.Active.ID != themeChat || a.activePanelTabOwner() != themeChat {
+		t.Fatalf("wrong tab for second pane: %v", a.Panel.Active)
+	}
 	if overviewOpen(a, preview.Big) || !overviewOpen(a, themeChat) {
 		t.Fatalf("the second pane's overview: the first's open %v, its own %v", overviewOpen(a, preview.Big), overviewOpen(a, themeChat))
 	}
-	// The press that opens the first pane's is outside the second's, which
-	// MyGo's popover closes for; the first's opens all the same.
+	// The first pane selects its own tab without removing the other one.
 	press(paneRows(tt)[0][overview])
-	if !overviewOpen(a, preview.Big) {
+	if !overviewOpen(a, preview.Big) || overviewOpen(a, themeChat) || len(a.Panel.Tabs) != 2 || a.activePanelTabOwner() != preview.Big {
 		t.Fatal("the first pane's overview did not open")
 	}
-	// Closing a pane leaves the conversation alone: its actions are the
-	// band's again, and the closed pane's popover is forgotten.
+	// Closing a pane returns the conversation actions to the main card
+	// and releases the closed pane's inventory.
 	press(paneRows(tt)[1][shut])
 	tt.Frame()
 	if a.panes.Displayed() != nil {
 		t.Fatal("the second pane's close did not leave the split")
 	}
 	for _, name := range []string{find, overview} {
-		if _, ok := headerButton(tt, name); !ok || buttons(tt, name) != 1 {
-			t.Errorf("alone again: %q in the band %v, %d in the window", name, ok, buttons(tt, name))
+		if _, ok := mainHeaderButton(tt, name); !ok || buttons(tt, name) != 1 {
+			t.Errorf("alone again: %q in the card %v, %d in the window", name, ok, buttons(tt, name))
 		}
 	}
 	if _, kept := a.overviews[themeChat]; kept {
-		t.Error("the closed pane's overview popover is kept")
+		t.Error("the closed pane's overview is kept")
 	}
 	// A terminal pane has neither: three panes, two conversations.
 	a, tt = newTester(t)
@@ -204,8 +217,8 @@ func testPaneWithoutTurns(t *testing.T) {
 		t.Fatalf("no new chat without turns: %q", empty)
 	}
 	tt.Frame()
-	if _, ok := headerButton(tt, find); ok {
-		t.Error("a conversation without a turn has Find in the band")
+	if buttons(tt, find) != 0 || buttons(tt, overview) != 0 {
+		t.Error("a conversation without a turn has Find or overview")
 	}
 	if !a.panes.Drop(session(preview.Big), session(empty), panes.Right) {
 		t.Fatal("drop")
@@ -327,8 +340,17 @@ func TestPanePointer(t *testing.T) {
 				handle = e
 			}
 		}
-		if handle.Bounds.H == 0 {
-			t.Fatal("no split handle")
+		if handle.Bounds.H == 0 || !layoutNear(handle.Bounds.W, cardGap) {
+			t.Fatalf("unexpected gap between the side-by-side cards: %v", handle.Bounds)
+		}
+		stacked := false
+		for _, e := range tt.AccessAll() {
+			if e.Role == ui.RoleSplitter && e.Bounds.W > e.Bounds.H {
+				stacked = stacked || layoutNear(e.Bounds.H, cardGap)
+			}
+		}
+		if !stacked {
+			t.Fatal("missing resize gutter between the stacked cards")
 		}
 		x, y := handle.Bounds.X+handle.Bounds.W/2, handle.Bounds.Y+handle.Bounds.H/2
 		tt.Move(x, y)
@@ -638,6 +660,8 @@ func TestPanesPersist(t *testing.T) {
 
 func TestTerminalSplitKeys(t *testing.T) {
 	a, tt := newTester(t)
+	tt.SetSize(1440, 820)
+	tt.Frame()
 	term := splitThree(t, a, tt)
 	// A click in the terminal pane's body gives it the focus.
 	r, ok := tt.Find("Terminal UI preview with project and worktree ownership; no PTY or shell is started")

@@ -10,7 +10,9 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/conversation"
 	"github.com/sailry/sailry-harness/internal/desktop/fileview"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
+	"github.com/sailry/sailry-harness/internal/desktop/kit"
 	"github.com/sailry/sailry-harness/internal/desktop/panel"
+	"github.com/sailry/sailry-harness/internal/desktop/theme"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
@@ -26,7 +28,7 @@ func (p *workspaceProject) openDocumentPreview(relative string) {
 		initialKind = conversation.DocumentFile
 	}
 	var preview *worktreeDocumentPreview
-	p.panel.ShowFilePreview(relative, func(c *ui.Context, view *fileview.View) {
+	p.panel.ShowFilePreview(relative, func(c *ui.Context, view *fileview.View, stacked bool) {
 		if preview == nil {
 			preview = &worktreeDocumentPreview{
 				file:   conversation.File{ID: id, Path: relative, Kind: initialKind, State: conversation.PreviewLoading},
@@ -35,7 +37,7 @@ func (p *workspaceProject) openDocumentPreview(relative string) {
 			r.readWorktreeDocument(descriptor, preview)
 		}
 		current := preview
-		current.draw(c, view, r, func() {
+		current.draw(c, view, r, stacked, func() {
 			file := descriptor
 			file.revision = current.revision
 			r.openExternalAttachment(file, false)
@@ -60,7 +62,7 @@ type worktreeDocumentPreview struct {
 	digest      string
 }
 
-func (p *worktreeDocumentPreview) draw(c *ui.Context, view *fileview.View, r *Runtime, open func()) {
+func (p *worktreeDocumentPreview) draw(c *ui.Context, view *fileview.View, r *Runtime, stacked bool, open func()) {
 	file := p.file
 	callbacks := fileview.Callbacks{
 		OpenExternal: open, Markdown: p.images.options(),
@@ -79,11 +81,27 @@ func (p *worktreeDocumentPreview) draw(c *ui.Context, view *fileview.View, r *Ru
 		},
 	}
 	ui.Column(c.Key(file.ID)).Grow(1).MinHeight(0).Children(func() {
-		ui.Row(c.Key("toolbar")).Height(36).PaddingX(8).AlignItems(ui.Center).Label(i18n.T(c, "content_preview")).Children(func() {
-			fileview.Title(c, file)
+		bar := ui.Row(c.Key("toolbar")).Height(36).Shrink(0).PaddingX(8).Gap(4).AlignItems(ui.Center).Label(i18n.T(c, "content_preview"))
+		if stacked {
+			bar.Height(44).PaddingStart(14).PaddingEnd(40)
+		}
+		bar.Children(func() {
+			if stacked {
+				ui.Row(c.Key("filename")).Grow(1).MinWidth(0).Gap(7).AlignItems(ui.Center).Children(func() {
+					ui.Icon(c, conversation.FileIcon(file)).FontSize(kit.IconFont).TextColor(theme.Of(c).Primary).Shrink(0)
+					ui.Text(c, file.Name()).FontSize(kit.RowFont).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0).Tooltip(file.Path)
+				})
+			} else {
+				fileview.Title(c, file)
+			}
 			fileview.Tools(c, file, callbacks)
 		})
-		fileview.Content(c, view, file.ID, file, callbacks)
+		content := func() { fileview.Content(c, view, file.ID, file, callbacks) }
+		if stacked {
+			ui.Column(c.Key("preview")).Grow(1).MinHeight(0).MinWidth(0).Margin(0, 8, 8, 8).Radius(theme.Of(c).Radius).Clip().Children(content)
+		} else {
+			content()
+		}
 	})
 }
 

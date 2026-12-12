@@ -65,6 +65,7 @@ func panelTabs(t *testing.T) {
 		Back: func(id string) { r.browserStep(id, -1) }, Forward: func(id string) { r.browserStep(id, 1) }, Reload: func(id string) { r.browserStep(id, 0) }}
 	r.App.Mode = theme.Dark
 	const width, height = 1280, 820
+	const stripTop, stripBottom = 0, shell.HeaderHeight
 	// Opaque surfaces: the software renderer spends the test's time on the
 	// translucent ones otherwise.
 	options := ui.TesterOptions{Dark: true, Preferences: ui.Preferences{ReduceTransparency: true}}
@@ -108,7 +109,7 @@ func panelTabs(t *testing.T) {
 	}
 	// left is the panel's left edge; body is the middle of the active tab's
 	// body, under the header and any toolbar.
-	left := func() float32 { return width - app.PanelWidth }
+	left := func() float32 { return width - 10 - app.PanelWidth }
 	inPanel := func(info ui.AccessInfo) bool { return info.Bounds.X >= left() }
 	// row is a launcher row, a button of the panel 40 DIPs high.
 	row := func(key string) (ui.AccessInfo, bool) {
@@ -119,11 +120,11 @@ func panelTabs(t *testing.T) {
 		}
 		return ui.AccessInfo{}, false
 	}
-	// strip is a tab of the strip, a button 28 DIPs high in the header's
-	// segment over the panel.
+	// The tab strip shares the shell header with the panel toggle.
+	inStrip := func(b ui.Rect) bool { return b.Y >= stripTop && b.Y+b.H <= stripBottom }
 	strip := func(title string) (ui.AccessInfo, bool) {
 		for _, info := range tester.AccessAll() {
-			if info.Role == ui.RoleButton && info.Name == title && inPanel(info) && info.Bounds.H == 28 && info.Bounds.Y+info.Bounds.H <= shell.HeaderHeight {
+			if info.Role == ui.RoleButton && info.Name == title && inPanel(info) && info.Bounds.H == 28 && inStrip(info.Bounds) {
 				return info, true
 			}
 		}
@@ -145,7 +146,7 @@ func panelTabs(t *testing.T) {
 	// shown reports whether the panel's body shows want.
 	shown := func(want string) bool {
 		for _, info := range tester.AccessAll() {
-			if inPanel(info) && info.Bounds.Y > shell.HeaderHeight && strings.Contains(info.Name, want) {
+			if inPanel(info) && info.Bounds.Y >= stripBottom && strings.Contains(info.Name, want) {
 				return true
 			}
 		}
@@ -253,7 +254,7 @@ func panelTabs(t *testing.T) {
 		add, found := ui.AccessInfo{}, false
 		for _, info := range tester.AccessAll() {
 			// The header's details toggle has the same name and is a plain button.
-			if info.Role == ui.RoleMenuButton && info.Name == text("details") && inPanel(info) && info.Bounds.Y+info.Bounds.H <= shell.HeaderHeight {
+			if info.Role == ui.RoleMenuButton && info.Name == text("details") && inPanel(info) && inStrip(info.Bounds) {
 				add, found = info, true
 			}
 		}
@@ -311,7 +312,7 @@ func panelTabs(t *testing.T) {
 	if !strings.HasPrefix(draft, "draft/") || len(controller.Snapshot().Sessions) != 0 {
 		t.Fatalf("a new profile did not open on a draft: %q", draft)
 	}
-	tester.Key(ui.Cmd|ui.Alt, ui.KeyB)
+	tester.Key(ui.Cmd, ui.KeyD)
 	tester.Advance(time.Second)
 	settle()
 	if !app.PanelOpen || !app.Panel.Live || app.Panel.Session {
@@ -437,7 +438,7 @@ func panelTabs(t *testing.T) {
 		})
 	}
 	closes("session Browser", text("browser_empty"), browser)
-	closes("session Files", text("file_empty"), openKind(panel.Files))
+	closes("session Files", filepath.Base(folder), openKind(panel.Files))
 	closes("session file", "README.md", show(panel.Tab{Kind: panel.Files, ID: "README.md"}))
 	workspace := r.workspace.projects[session.Worktree]
 	diff := panel.Tab{Kind: panel.Changes, ID: "README.md"}

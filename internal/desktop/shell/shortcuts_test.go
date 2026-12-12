@@ -55,7 +55,7 @@ func testCloseTabInFocusedPanel(t *testing.T) {
 	}
 	// The focus is back in the conversation, where ⌘W closes its tab, not
 	// the panel.
-	tt.Key(ui.Cmd|ui.Alt, ui.KeyB)
+	tt.Key(ui.Cmd, ui.KeyD)
 	settle(tt)
 	tt.Key(ui.Cmd, ui.KeyW)
 	tt.Frame()
@@ -78,9 +78,9 @@ func testCloseTabFromPanelHeaderTabClick(t *testing.T) {
 	// Focus the composer first so focus is outside the panel, then click the
 	// Files tab in the header and immediately dispatch native-menu Close Tab.
 	click(t, tt, i18n.In("en", "composer"))
-	filesTab, ok := headerButton(tt, i18n.In("en", "files"))
+	filesTab, ok := panelStripButton(t, tt, i18n.In("en", "files"))
 	if !ok {
-		filesTab, ok = headerButton(tt, "README.md")
+		filesTab, ok = panelStripButton(t, tt, "README.md")
 	}
 	if !ok {
 		t.Fatalf("missing Files tab in panel header; tabs=%v", a.Panel.Tabs)
@@ -131,7 +131,7 @@ func testCloseTabFromPanelHeaderTabClick(t *testing.T) {
 	settle(modTester)
 
 	clickButton(t, modTester, "Main area")
-	alphaTab, ok := headerButton(modTester, "Task Alpha")
+	alphaTab, ok := panelStripButton(t, modTester, "Task Alpha")
 	if !ok {
 		t.Fatal("missing Task Alpha tab in module panel header")
 	}
@@ -308,7 +308,7 @@ func TestMenu(t *testing.T) {
 		"Edit": {{"Undo", cmd(ui.Cmd, ui.KeyZ)}, {"Redo", cmd(ui.Cmd|ui.Shift, ui.KeyZ)}, {"Cut", cmd(ui.Cmd, ui.KeyX)},
 			{"Copy", cmd(ui.Cmd, ui.KeyC)}, {"Paste", cmd(ui.Cmd, ui.KeyV)}, {"Select All", cmd(ui.Cmd, ui.KeyA)}},
 		"View": {{"Search", cmd(ui.Cmd, ui.KeyK)}, {"Find in Conversation", cmd(ui.Cmd, ui.KeyF)},
-			{"Toggle Sidebar", cmd(ui.Cmd, ui.KeyB)}, {"Toggle Details", cmd(ui.Cmd|ui.Alt, ui.KeyB)},
+			{"Toggle Sidebar", cmd(ui.Cmd, ui.KeyB)}, {"Toggle Details", cmd(ui.Cmd, ui.KeyD)},
 			{"Toggle Full Screen", cmd(ui.Ctrl|ui.Super, ui.KeyF)},
 			{"Projects", ""}, {"Activity board", ""}, {"Files", ""}, {"Git", ""}, {"Bots", ""}, {"Scheduled tasks", ""}, {"Reminders", ""}, {"Usage", ""}, {"Market", ""}},
 		"Window": {{"Minimize", cmd(ui.Super, ui.KeyM)}, {"Zoom", ""}, {"Bring All to Front", ""}},

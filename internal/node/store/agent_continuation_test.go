@@ -15,7 +15,7 @@ import (
 
 func TestPluginContinuationAdmission(t *testing.T) {
 	t.Parallel()
-	for _, scenario := range []string{"direct", "transaction", "changed private revision", "disabled owner", "undeclared action", "restart", "disabled while running", "replaced while running", "removed while running"} {
+	for _, scenario := range []string{"direct", "long task", "transaction", "changed private revision", "disabled owner", "undeclared action", "restart", "disabled while running", "replaced while running", "removed while running"} {
 		t.Run(scenario, func(t *testing.T) {
 			t.Parallel()
 			storage, node, session, previous, now := agentHistoryFixture(t, protocol.WorkModeCode)
@@ -28,6 +28,15 @@ func TestPluginContinuationAdmission(t *testing.T) {
 				}
 				if _, _, err := FinishTurn(ctx, db, previous, protocol.ConversationStatusCompleted, nil, now); err != nil {
 					return err
+				}
+				if scenario == "long task" {
+					body, err := encode(protocol.ConversationInput{Text: "Recorded request", LongTask: true})
+					if err != nil {
+						return err
+					}
+					if _, err = db.ExecContext(ctx, "UPDATE agent_runs SET input=?2 WHERE turn=?1", previous.String(), body); err != nil {
+						return err
+					}
 				}
 				info := pluginTestInfo("continuation-fixture", 'c')
 				extension := protocol.DefaultPluginExtension()
@@ -68,6 +77,12 @@ func TestPluginContinuationAdmission(t *testing.T) {
 					output, _, err = ExecutePluginStorageCommand(ctx, db, node, storage.Profile, node, request)
 				} else {
 					output, _, err = ExecuteBackgroundCommand(ctx, db, node, node, request, now)
+				}
+				if scenario == "long task" {
+					if !providerFixtureFault(err, protocol.ErrorCodeConflict) {
+						return fmt.Errorf("plugin reopened a settled long task: %v", err)
+					}
+					return nil
 				}
 				if scenario == "undeclared action" {
 					if !providerFixtureFault(err, protocol.ErrorCodePermissionDenied) {

@@ -39,6 +39,7 @@ session_order_updated: Updated
 session_order_recent: Recently updated
 session_order_name: Name
 sidebar_sort: Sort
+sidebar_toggle_two_line: Toggle two-line view
 tool_write_file: Write file
 tool_list_directory: Browse directory
 tool_search_files: Search files
@@ -197,7 +198,7 @@ activity_board_empty: No activity
 activity_all_projects: All projects
 activity_no_project: Chats
 sessions_unassigned: Chats
-composer_no_project: Chats
+composer_no_project: No projects
 composer_workspace_no_project: No project
 composer_execution_host: Executor
 activity_waiting: Needs attention

@@ -191,6 +191,10 @@ func readOperation(root *os.Root, name, scope string) *pendingOperation {
 		}
 	}
 	item.Fields = logging.Remote(item.Fields)
+	// Old per-recovery warnings and malformed recoveries are not bursts.
+	if item.Fields["phase"] != logging.Failed && (!modelRecovery(item.Fields) || item.Fields["count"] != int64(burstCount)) {
+		return nil
+	}
 	return &item
 }
 

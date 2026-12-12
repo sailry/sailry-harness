@@ -290,7 +290,7 @@ func (binding *NativeBinding) renderTable(view *ui.Context, element NativeElemen
 	// Keep any optional alternate-row tint whisper-light so data stays primary.
 	stripeColor := theme.Of(view).Foreground.Alpha(0.018)
 	state.list.HeaderCell = func(cell ui.Element, _ int) {
-		cell.Hidden(!header).FontSize(12).TextColor(theme.Of(view).MutedForeground)
+		cell.Hidden(!header).FontSize(kit.RowFont).TextColor(theme.Of(view).MutedForeground)
 	}
 	result := ui.Column(view).Fill().MinWidth(0)
 	if len(columns) > 0 {
@@ -420,7 +420,7 @@ func (binding *NativeBinding) renderTableLine(view *ui.Context, line nativeTable
 				if icon := nativeIcon(line.BadgeIcon); icon != nil {
 					ui.Icon(view, icon).Size(12, 12)
 				} else {
-					nativeText(view, line.Badge).FontSize(12).TextColor(palette.MutedForeground)
+					nativeText(view, line.Badge).FontSize(kit.BadgeFont).TextColor(palette.MutedForeground)
 				}
 			})
 		}

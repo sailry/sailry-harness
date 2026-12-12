@@ -32,7 +32,7 @@ var Registry = []Shortcut{
 	{ID: "folder.open", Label: "menu_open_folder", Mods: ui.Cmd, Key: ui.KeyO},
 	{ID: "app.search", Label: "search", Mods: ui.Cmd, Key: ui.KeyK},
 	{ID: "sidebar.toggle", Label: "sidebar_toggle", Mods: ui.Cmd, Key: ui.KeyB},
-	{ID: "panel.toggle", Label: "shortcut_inspector", Mods: ui.Cmd | ui.Alt, Key: ui.KeyB},
+	{ID: "panel.toggle", Label: "shortcut_inspector", Mods: ui.Cmd, Key: ui.KeyD},
 	{ID: "host.refresh", Label: "shortcut_sync", Mods: ui.Cmd | ui.Shift, Key: ui.KeyR},
 	{ID: "conversation.previous", Label: "shortcut_previous_conversation", Mods: ui.Cmd | ui.Shift, Key: ui.KeyBracketLeft},
 	{ID: "conversation.next", Label: "shortcut_next_conversation", Mods: ui.Cmd | ui.Shift, Key: ui.KeyBracketRight},
@@ -150,6 +150,15 @@ func (k *Keys) Reserved(s Shortcut) bool {
 	ch := k.Chord(s)
 	if set {
 		return fixed(ch)
+	}
+	// A saved binding from before the panel moved to Cmd+D wins over
+	// the new default, just as an explicit panel binding does.
+	if s.ID == "panel.toggle" {
+		for _, saved := range k.set {
+			if saved == ch {
+				return true
+			}
+		}
 	}
 	// A resource default may overlap a command scoped to the conversation
 	// pane. It may not take a window-reserved key.

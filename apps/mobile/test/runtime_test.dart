@@ -1333,6 +1333,49 @@ void main() {
   });
 
   group('workstream 4 runtime optimizations', () {
+    test('telemetry leaves a routed directory snapshot unchanged', () async {
+      final queue = _QueueUpdates();
+      final host = HostConnection.test(
+        id: 'entry/target',
+        label: 'Target',
+        connection: Channel()..pendingWatch = Future.value(queue),
+        metadata: {
+          'resource_source': {
+            'revision': 44,
+            'projects': [
+              {'id': 'directory'},
+            ],
+            'worktrees': [],
+          },
+        },
+      )..info = {'name': 'Target'};
+      final watching = host.watch();
+      addTearDown(() async {
+        await host.close();
+        await watching;
+        host.dispose();
+      });
+      queue.push('{"connected":true,"snapshot":{"cursor":44}}');
+      await Future<void>.delayed(Duration.zero);
+      final before = host.snapshot;
+      expect(before['projects'], [
+        {'id': 'directory'},
+      ]);
+      var changes = 0;
+      host.addListener(() => changes++);
+      queue.push(
+        '{"connected":true,"snapshot_unchanged":true,"connection":{"rtt_ms":123}}',
+      );
+      await Future<void>.delayed(Duration.zero);
+      expect(host.transport['rtt_ms'], 123);
+      expect(host.snapshot, same(before));
+      expect(changes, 0);
+      queue.push('{"connected":true,"snapshot":{"cursor":45,"projects":[]}}');
+      await Future<void>.delayed(Duration.zero);
+      expect(host.snapshot['projects'], isEmpty);
+      expect(changes, 1);
+    });
+
     test(
       'watch decodes large views off the UI thread and preserves snapshot on snapshot_unchanged',
       () async {

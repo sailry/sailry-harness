@@ -65,7 +65,7 @@ func TestSingleWorkspaceTitleAndTabTransitions(t *testing.T) {
 		if _, ok := headerButton(tt, title); ok {
 			t.Fatalf("a single entry still has a tab: %q", title)
 		}
-		if bounds, ok := tt.Find(title); !ok || bounds.Y+bounds.H > HeaderHeight {
+		if bounds, ok := mainHeaderTitle(tt, title, RailWidth+NavWidth+cardGap+1); !ok || bounds.X != RailWidth+NavWidth+cardGap+1+16 {
 			t.Fatalf("single entry has no header title: %q at %+v", title, bounds)
 		}
 	}
@@ -89,6 +89,9 @@ func TestSingleWorkspaceTitleAndTabTransitions(t *testing.T) {
 		if _, ok := headerButton(tt, title); !ok {
 			t.Fatalf("multiple entries lost the tab %q", title)
 		}
+	}
+	if _, ok := mainHeaderTitle(tt, second.Title, RailWidth+NavWidth+cardGap+1); !ok {
+		t.Fatalf("selected tab %q lost its title in the main card", second.Title)
 	}
 	snapshot(t, tt, "workspace-multiple-tabs")
 	button, _ := headerButton(tt, second.Title)
@@ -116,7 +119,7 @@ func TestSingleWorkspaceTitleAndTabTransitions(t *testing.T) {
 	a.Data.Projects = []*viewmodel.Project{{ID: "project", Name: "Project", Conversations: []*viewmodel.Conversation{first}}}
 	frame()
 	for _, title := range []string{"Project", first.Title} {
-		if bounds, ok := tt.Find(title); !ok || bounds.Y+bounds.H > HeaderHeight {
+		if _, ok := mainHeaderTitle(tt, title, RailWidth+NavWidth+cardGap+1); !ok {
 			t.Fatalf("single project conversation lost its breadcrumb: %q", title)
 		}
 	}
@@ -231,12 +234,17 @@ func TestWorkspaceGroupReturnAndRemovedFocus(t *testing.T) {
 	if a.panes.Active != session("b") || a.Sidebar.Selected != "b" || a.panes.Displayed() != first {
 		t.Fatalf("one saved group: active %v, selected %q, original tree displayed %t", a.panes.Active, a.Sidebar.Selected, a.panes.Displayed() == first)
 	}
-	// With only the shown split left, its combined title replaces the tab.
+	// The last split keeps only its individual pane titles.
 	if _, ok := headerButton(tt, i18n.In("en", "pane_group", "number", 1)); ok {
 		t.Fatal("one shown split still has a tab")
 	}
-	if title, ok := tt.Find("Conversation a · Conversation b"); !ok || title.Y+title.H > HeaderHeight {
-		t.Fatalf("one shown split lost its title: %+v", title)
+	if title, ok := tt.Find("Conversation a · Conversation b"); ok && title.Y+title.H <= HeaderHeight {
+		t.Fatalf("the window header duplicates the pane titles at %v", title)
+	}
+	for _, name := range []string{"Conversation a", "Conversation b"} {
+		if _, ok := mainHeaderTitle(tt, name, RailWidth+NavWidth+cardGap+1); !ok {
+			t.Fatalf("the split lost its pane title %q", name)
+		}
 	}
 	// Remove the remembered pane while the group is inactive.
 	if !a.panes.Drop(session("a"), session("c"), panes.Bottom) {
@@ -683,7 +691,7 @@ func TestHeaderTabsDragToSplit(t *testing.T) {
 			{ID: "a", Title: "Conversation a"}, {ID: "b", Title: "Conversation b"},
 		},
 	}}}, TestHarnessAssembly())
-	tt := ui.NewTesterWith(a.View, 1280, 820, opaque)
+	tt := ui.NewTesterWith(a.View, 1360, 820, opaque)
 	tt.SetLocale("en")
 	tt.SetScale(0.25)
 	frame := func() { tt.Frame(); tt.Frame() }
@@ -709,18 +717,18 @@ func TestHeaderTabsDragToSplit(t *testing.T) {
 	if !slices.Equal(a.panes.order, order) || a.panes.Active != session("a") {
 		t.Fatalf("sidebar drop on header changed order or focus: %v, %v", a.panes.order, a.panes.Active)
 	}
-	dragTo(t, tt, header("Conversation b"), 1150, 400, nil)
+	dragTo(t, tt, header("Conversation b"), 1230, 400, nil)
 	if got := a.panes.Members(session("a")); !slices.Equal(got, []panes.Target{session("a"), session("b")}) {
 		t.Fatalf("dropped conversation tab: %v", got)
 	}
 	a.OpenWorkspaceTerminal(term.ID, "Shell")
 	frame()
-	dragTo(t, tt, header(i18n.In("en", "pane_group", "number", 1)), 1150, 400, nil)
+	dragTo(t, tt, header(i18n.In("en", "pane_group", "number", 1)), 1230, 400, nil)
 	if a.panes.Group(term) >= 0 || len(a.panes.Groups) != 1 || a.panes.Active != term {
 		t.Fatalf("group tab dropped onto terminal: groups %v, active %v", a.panes.Groups, a.panes.Active)
 	}
 	pressWorkspaceGroup(t, tt, 1)
-	dragTo(t, tt, header("Shell"), 1150, 400, nil)
+	dragTo(t, tt, header("Shell"), 1230, 400, nil)
 	if got := a.panes.Members(term); !slices.Equal(got, []panes.Target{session("a"), session("b"), term}) || a.panes.Active != term {
 		t.Fatalf("dropped terminal tab: group %v, active %v", got, a.panes.Active)
 	}

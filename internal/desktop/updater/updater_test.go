@@ -35,7 +35,11 @@ func TestUpdaterStateMapping(t *testing.T) {
 		{name: "release still uploading", current: "1.0.0", channel: Stable, releases: []fixtureRelease{{version: "1.1.0", missingAsset: true}},
 			check: expectation{kind: Idle, notice: "updates_current"}},
 		{name: "source refuses", current: "1.0.0", channel: Stable, releases: stable, status: http.StatusInternalServerError,
-			check: expectation{kind: Idle, notice: "updates_source_unready", failure: "updates_source_unready"}},
+			check: expectation{kind: Idle, notice: "updates_check_failed", failure: "updates_check_failed"}},
+		{name: "metadata forbidden", current: "1.0.0", channel: Stable, releases: stable, status: http.StatusForbidden,
+			check: expectation{kind: Idle, notice: "updates_access_denied", failure: "updates_access_denied"}},
+		{name: "metadata throttled", current: "1.0.0", channel: Stable, releases: stable, status: http.StatusTooManyRequests,
+			check: expectation{kind: Idle, notice: "updates_rate_limited", failure: "updates_rate_limited"}},
 		{name: "untrusted catalog", current: "1.0.0", channel: Stable, releases: []fixtureRelease{{version: "1.1.0", foreignCatalog: true}},
 			check: expectation{kind: Idle, notice: "updates_signature_invalid", failure: "updates_signature_invalid"}},
 		{name: "assets outside the release", current: "1.0.0", channel: Stable, releases: []fixtureRelease{{version: "1.1.0", mismatchedAssets: true}},
@@ -264,5 +268,23 @@ func TestUpdaterQuietCheckSuccessKeepsShownFailure(t *testing.T) {
 				t.Fatalf("requested check success = state:%+v failure:%v, want nil failure", state, f)
 			}
 		})
+	}
+}
+
+func TestMetadataForbiddenRateLimit(t *testing.T) {
+	req, err := http.NewRequest(http.MethodGet, "https://example.test/releases?secret=data", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res := &http.Response{Request: req, StatusCode: http.StatusForbidden, Header: make(http.Header)}
+	res.Header.Set("X-RateLimit-Remaining", "0")
+	res.Header.Set("X-RateLimit-Reset", "1800000000")
+	if got := metadataFailure(res); got.Key != "updates_rate_limited" || got.Detail != "example.test returned HTTP 403 for update metadata. Rate limit resets at 2027-01-15T08:00:00Z" {
+		t.Fatal(got)
+	}
+	res.Header.Del("X-RateLimit-Remaining")
+	res.Header.Set("Retry-After", "60")
+	if got := metadataFailure(res); got.Key != "updates_rate_limited" || got.Detail != "example.test returned HTTP 403 for update metadata. Retry after 60 seconds" {
+		t.Fatal(got)
 	}
 }

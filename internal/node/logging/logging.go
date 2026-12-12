@@ -17,7 +17,6 @@ import (
 	"time"
 
 	"github.com/sailry/sailry-harness/internal/core"
-	"gopkg.in/natefinch/lumberjack.v2"
 )
 
 // Bounded at ~7-25 MiB per application while retaining up to two weeks of
@@ -41,7 +40,7 @@ var ErrUnavailable = errors.New("logging is unavailable")
 type installation struct {
 	directory   string
 	application string
-	file        *lumberjack.Logger
+	file        *rotatingFile
 	lease       *os.File
 	previous    *slog.Logger
 	mu          sync.Mutex
@@ -99,9 +98,13 @@ func Install(profile, application string) (func(), error) {
 	}
 	rotateLegacy := err == nil && info.Size() > maxFileMegabytes*1024*1024
 	value := &installation{directory: directory, application: application, lease: lease, previous: slog.Default(),
-		file: &lumberjack.Logger{Filename: path, MaxSize: maxFileMegabytes, MaxBackups: retainedFiles - 1, MaxAge: maxAgeDays, Compress: true}}
+		file: newRotatingFile(path)}
 	if rotateLegacy {
-		_ = value.file.Rotate()
+		if err := value.file.rotate(); err != nil {
+			_ = value.file.Close()
+			_ = lease.Close()
+			return nil, ErrUnavailable
+		}
 	}
 	installed.Store(value)
 	// Replacing the default handler routes the log package into slog, and
@@ -119,6 +122,7 @@ func Install(profile, application string) (func(), error) {
 		}
 		slog.SetDefault(value.previous)
 		installed.Store(nil)
+		report.Store(nil)
 		value.mu.Lock()
 		_ = value.file.Close()
 		failures := value.errors
@@ -258,8 +262,12 @@ func (h *handler) Handle(ctx context.Context, record slog.Record) error {
 	if record.Level < slog.LevelDebug {
 		return nil
 	}
+	receive := report.Load()
+	if installed.Load() != h.owner {
+		return nil
+	}
 	values := collect(record)
-	if receive := report.Load(); receive != nil && record.Level >= slog.LevelWarn {
+	if receive != nil && record.Level >= slog.LevelWarn {
 		(*receive)(record.Level, values, extractStackPCs(record))
 	}
 	at := record.Time
@@ -274,6 +282,9 @@ func (h *handler) Handle(ctx context.Context, record slog.Record) error {
 func (value *installation) write(text string) error {
 	value.mu.Lock()
 	defer value.mu.Unlock()
+	if installed.Load() != value {
+		return ErrUnavailable
+	}
 	if value.failed {
 		value.errors++
 		return ErrUnavailable

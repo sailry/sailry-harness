@@ -15,6 +15,8 @@ import (
 // TaskDeliveryPost describes a signed, idempotent canonical assistant message
 // posted to an existing conversation without queueing or invoking a model.
 type TaskDeliveryPost struct {
+	// RequireActive distinguishes a stale destination from a duplicate receipt.
+	RequireActive  bool
 	ExternalSender *protocol.ConversationExternalSender
 	Session        protocol.SessionID
 	DedupKey       string
@@ -85,6 +87,16 @@ func deliveryTurnRoles(ctx context.Context, db *sql.Conn, node protocol.NodeID, 
 // LatestDirectorySession returns the newest active owner session bound to
 // (namespace, kind, identity), or zero if no active discussion exists yet.
 func LatestDirectorySession(ctx context.Context, db *sql.Conn, namespace, kind, identity string) (protocol.SessionID, error) {
+	return directorySession(ctx, db, namespace, kind, identity, false)
+}
+
+// DefaultDirectorySession follows creation order, independent of renames,
+// recent activity, manual sorting or the currently displayed session.
+func DefaultDirectorySession(ctx context.Context, db *sql.Conn, namespace, kind, identity string) (protocol.SessionID, error) {
+	return directorySession(ctx, db, namespace, kind, identity, true)
+}
+
+func directorySession(ctx context.Context, db *sql.Conn, namespace, kind, identity string, oldest bool) (protocol.SessionID, error) {
 	if namespace == "" || kind == "" || identity == "" {
 		return protocol.SessionID{}, nil
 	}
@@ -92,11 +104,15 @@ func LatestDirectorySession(ctx context.Context, db *sql.Conn, namespace, kind, 
 	if err != nil {
 		return protocol.SessionID{}, err
 	}
+	order := "s.rowid DESC"
+	if oldest {
+		order = "s.rowid ASC"
+	}
 	var raw string
 	err = db.QueryRowContext(ctx, `SELECT s.id FROM sessions s
 		JOIN session_associations a ON a.session=s.id
 		WHERE s.owner=?1 AND s.state='active' AND s.project IS NULL AND a.namespace=?2 AND a.kind=?3 AND a.identity=?4
-		ORDER BY s.rowid DESC LIMIT 1`, local.ID.String(), namespace, kind, identity).Scan(&raw)
+		AND (?5=0 OR a.channel IS NULL) ORDER BY `+order+` LIMIT 1`, local.ID.String(), namespace, kind, identity, oldest).Scan(&raw)
 	if errors.Is(err, sql.ErrNoRows) {
 		return protocol.SessionID{}, nil
 	}
@@ -117,12 +133,15 @@ func PostTaskDelivery(ctx context.Context, db *sql.Conn, node protocol.NodeID, p
 	session, err := ReadSession(ctx, db, post.Session)
 	if err != nil {
 		var f *protocol.Fault
-		if errors.As(err, &f) && f.Code == protocol.ErrorCodeNotFound {
+		if !post.RequireActive && errors.As(err, &f) && f.Code == protocol.ErrorCodeNotFound {
 			return false, protocol.ConversationRun{}, protocol.ConversationEntry{}, nil, nil
 		}
 		return false, protocol.ConversationRun{}, protocol.ConversationEntry{}, nil, err
 	}
 	if session.Archived {
+		if post.RequireActive {
+			return false, protocol.ConversationRun{}, protocol.ConversationEntry{}, nil, fault(protocol.ErrorCodeNotFound, "delivery destination is no longer active")
+		}
 		return false, protocol.ConversationRun{}, protocol.ConversationEntry{}, nil, nil
 	}
 	eventID := "task-delivery:" + dedupKey

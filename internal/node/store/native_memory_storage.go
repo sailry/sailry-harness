@@ -148,7 +148,7 @@ var NativeMemoryStorageInfo = sync.OnceValue(func() protocol.PluginInfo {
 								"properties": {
 									"id": {"type": "string", "pattern": "^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$"},
 									"project": {"type": ["string", "null"]},
-									"bot": {"type": ["string", "null"], "pattern": "^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$"},
+									"bot": {"type": ["string", "null"], "pattern": "^(group:)?[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$"},
 									"title": {"type": "string", "minLength": 1},
 									"kind": {"enum": ["user", "feedback", "project", "reference"]},
 									"archived": {"type": "boolean"},

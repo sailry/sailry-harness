@@ -114,6 +114,11 @@ plugins_install: Installer
 plugins_information: Informations
 composer: Décrivez ce que vous voulez accomplir…
 composer_attachment: Ajouter une pièce jointe
+composer_long_task: Tâche longue
+composer_long_task_active: Fin automatique une fois la tâche terminée. Utilisez Arrêter pour interrompre la tâche.
+composer_long_task_driver: Actif avec %{driver} jusqu’à désactivation
+composer_long_task_on: Actif jusqu’à désactivation
+composer_long_task_unavailable: Nécessite une conversation inactive, le mode exécution et un modèle avec outils
 send: Envoyer
 chat_stop: Arrêter
 composer_select_model: Sélectionner un modèle
@@ -655,12 +660,12 @@ composer_mode_flagship: Collaboration
 composer_mode_code_description: Traiter le code, les fichiers et les informations pour la plupart des tâches
 composer_mode_plan_description: Planifier des projets et des solutions sans exécuter de code ni écrire de fichiers
 composer_mode_flagship_description: Plusieurs agents pour le code et les fichiers, adaptés à la refactorisation et à l'organisation
-composer_permission_ask: Demander à chaque fois
 composer_permission_smart: Permissions intelligentes
+composer_permission_smart_description: Approuver automatiquement les actions courantes et en bac à sable; demander avant les modifications ou commandes risquées
+composer_permission_ask: Demander à chaque fois
 composer_permission_project: Accès au projet
 composer_permission_full: Un accès complet
 composer_permission_ask_description: Demander avant d'éditer des fichiers ou d'exécuter des commandes
-composer_permission_smart_description: Approuver automatiquement les actions courantes et en bac à sable; demander avant les modifications ou commandes risquées
 composer_permission_project_description: Modifier les fichiers de projet automatiquement; demander avant d'exécuter des commandes
 composer_permission_full_description: Modifier des fichiers et exécuter des commandes automatiquement, y compris en dehors du projet
 composer_host_local: Local
@@ -929,18 +934,12 @@ sandbox_settings_conflict: Les réglages du bac à sable ont changé ; rechargez
 sandbox_settings_failed: Impossible de charger ou d’enregistrer les réglages du bac à sable
 sandbox_settings_saved: Enregistré
 sandbox_settings_unknown: L’enregistrement n’a pas pu être confirmé ; rechargez pour vérifier
-settings_prompt_suggestions: Suggestions de messages
-settings_prompt_suggestions_description: Suggère quoi demander ensuite après chaque réponse
-settings_suggestion_model: Modèle des suggestions
-settings_suggestion_model_follow: Modèle de la conversation
-suggestion_settings_failed: Impossible de charger ou d’enregistrer les réglages des suggestions
-suggestion_settings_conflict: Les réglages des suggestions ont changé ; rechargez-les
-suggestion_settings_unknown: L’enregistrement n’a pas pu être confirmé ; rechargez pour vérifier
 session_order_created: Création
 session_order_updated: Mise à jour
 session_order_recent: Mises à jour récentes
 session_order_name: Nom
 sidebar_sort: Trier
+sidebar_toggle_two_line: Basculer l’affichage sur deux lignes
 settings_about_description: Informations sur la version et la compilation de l'application
 settings_backup_description: Gérer les données et les sauvegardes
 settings_build: Type de construction
@@ -1040,6 +1039,7 @@ telemetry_metrics_description: Compteurs anonymes des fonctions
 telemetry_reset_action: Réinitialiser
 telemetry_saved: Paramètres de confidentialité enregistrés
 telemetry_send_action: Envoyer un diagnostic
+telemetry_send_incident: Signaler l’erreur de %{time}
 telemetry_support: Assistance
 telemetry_title: Diagnostic et confidentialité
 telemetry_unknown: Résultat inconnu. Rechargez pour vérifier
@@ -1424,6 +1424,7 @@ pane_drag: Faites glisser pour diviser
 pane_group: Groupe divisé %{number}
 pane_restore: Restore
 pane_limit: A split holds %{count} panes at most
+pane_too_narrow: Élargissez la fenêtre pour scinder le volet
 workspace_tab_keep: Garder ouvert
 workspace_tab_release: Ne plus garder ouvert
 workspace_tab_unsplit: Annuler la division
@@ -1834,6 +1835,9 @@ telemetry_diagnostics_failed: L’envoi du diagnostic n’a pas pu être confirm
 settings_build_debug: Développement
 settings_build_release: Release
 updates_source_unready: La source de mise à jour n'est pas configurée
+updates_check_failed: Échec de la recherche de mises à jour
+updates_access_denied: Accès refusé par le serveur de mise à jour
+updates_rate_limited: Trop de demandes de mise à jour. Réessayez plus tard.
 updates_manifest_invalid: Les métadonnées de mise à jour sont invalides
 updates_signature_invalid: La signature de mise à jour est invalide
 updates_digest_invalid: Le package de mise à jour est endommagé
@@ -1966,6 +1970,11 @@ queue_draft_present: Le champ contient un brouillon
 tool_read_skill_resource: Lire la ressource de compétence
 tool_session_title: Définir le titre de la session
 queue_read: Lire
+sidebar_workspace: Espace de travail
+sidebar_local_host: Hôte local
+chat_assets_current: Session actuelle
+chat_assets_project: Session de projet
+chat_assets_usage: Contexte utilisé
 chat_assets_title: Activité
 chat_assets_activity: Bots
 chat_assets_changes: Modifications
@@ -2345,15 +2354,15 @@ appearance_scheme_tokyo_night: Tokyo Night
 appearance_scheme_graphite: Graphite
 appearance_background: Arrière-plan personnalisé
 appearance_background_choose: Choisir une image
-appearance_background_change: 'Changer l''image'
+appearance_background_change: Changer l'image
 appearance_background_clear: Effacer
-appearance_background_empty: 'Aucune image d''arrière-plan sélectionnée'
+appearance_background_empty: Aucune image d'arrière-plan sélectionnée
 appearance_background_auto_dim: Assombrir automatiquement en mode sombre
 appearance_background_auto_dim_detail: Assombrit automatiquement les fonds clairs en mode sombre
 appearance_background_dim: Assombrissement en mode sombre
-appearance_background_opacity: 'Opacité de l''image'
-appearance_background_saved: 'Image d''arrière-plan mise à jour'
-appearance_background_invalid: 'Impossible de charger l''image ; utilisez PNG, JPG ou WebP'
+appearance_background_opacity: Opacité de l'image
+appearance_background_saved: Image d'arrière-plan mise à jour
+appearance_background_invalid: Impossible de charger l'image ; utilisez PNG, JPG ou WebP
 appearance_scheme_gruvbox: Gruvbox
 appearance_scheme_solarized: Solarized
 appearance_scheme_dracula: Dracula

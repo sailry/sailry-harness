@@ -23,6 +23,19 @@ class ReleaseWorkflowTests(unittest.TestCase):
             with self.subTest(package=path):
                 self.assertTrue(any((ROOT / path).glob("*.go")), f"Missing Harness package: {path}")
 
+    def test_ios_cache_tracks_the_bridge_and_skips_exact_hit_saves(self):
+        cache = (ROOT / ".github/actions/go-cache/action.yml").read_text()
+        bridge = (ROOT / "cmd/sailry-mobile/build.sh").read_text()
+        self.assertIn('gocache="$root/.runtime/native/gocache/$slice"', bridge)
+        self.assertIn('GOCACHE="$gocache"', bridge)
+        self.assertIn('if [ "$GO_CACHE_ROLE" = mobile-ios ]', cache)
+        self.assertIn('build=$GITHUB_WORKSPACE/.runtime/native/gocache', cache)
+        self.assertIn("inputs.build-hit != 'true'", cache)
+        self.assertIn("inputs.modules-scope == 'mobile'", cache)
+        self.assertIn("cmd/sailry-mobile/*.sh", cache)
+        self.assertIn(".github/actions/android/action.yml", cache)
+        self.assertIn("steps.paths.outputs.role", cache)
+
     def test_library_notes_use_only_the_tagged_entry(self):
         changelog = "## [1.2.3](url)\n\n- Stable release.\n\n## [1.2.3-rc.1](url)\n\n- Preview.\n"
         self.assertEqual(release_notes("v1.2.3", changelog), "- Stable release.")

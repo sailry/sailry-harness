@@ -164,7 +164,7 @@ func (binding *NativeBinding) renderHeatmap(view *ui.Context, source *heatmapSou
 					continue
 				}
 				lastColumn = cell.Column
-				label := nativeText(view, cell.Label).FontSize(10).TextColor(palette.MutedForeground).Absolute().Top(4)
+				label := nativeText(view, cell.Label).FontSize(kit.RowFont).TextColor(palette.MutedForeground).Absolute().Top(4)
 				if cell.Column == source.Columns-1 {
 					label.Right(0)
 				} else {

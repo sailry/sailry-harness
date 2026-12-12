@@ -1,3 +1,8 @@
+sidebar_workspace: 工作空間
+sidebar_local_host: 本機主機
+chat_assets_current: 目前工作階段
+chat_assets_usage: 上下文用量
+chat_assets_project: 專案工作階段
 chat_assets_title: "活動"
 live_read_busy: "等待主機回應"
 approval_busy: "審批處理中"
@@ -6,10 +11,10 @@ chat_assets_activity: "助手"
 chat_assets_progress: "進度"
 chat_assets_output: "輸出"
 chat_assets_sources: "來源"
-chat_assets_no_activity: "無助手"
-chat_assets_no_progress: "無任務"
-chat_assets_no_output: "無輸出"
-chat_assets_no_sources: "無來源"
+chat_assets_no_activity: "暫無助手"
+chat_assets_no_progress: "暫無任務進度"
+chat_assets_no_output: "暫無產物"
+chat_assets_no_sources: "暫無來源"
 chat_assets_all: "全部"
 chat_assets_resources: "資源"
 chat_assets_artifacts: "產物"
@@ -110,6 +115,9 @@ updates_installing: "正在安裝"
 updates_restart_needed: "需要重啟"
 updates_current: "%{app} 已是最新版本"
 updates_completed: "%{app} 已更新"
+updates_check_failed: "檢查更新失敗"
+updates_access_denied: "更新伺服器拒絕存取"
+updates_rate_limited: "更新請求過於頻繁，請稍後再試"
 updates_source_unready: "更新源尚未配置"
 updates_network_failed: "更新下載失敗，請重試"
 updates_manifest_invalid: "更新資訊無效"
@@ -1183,6 +1191,11 @@ welcome_plan_detail: "理清目標與步驟"
 welcome_plan_prompt: "請幫我為接下來的開發工作制定分步驟的計劃"
 composer_connection_preview: "未連線 · UI 預覽"
 composer_attachment: "新增附件"
+composer_long_task: "長任務"
+composer_long_task_active: "完成後自動結束，可點右側停止按鈕提前結束。"
+composer_long_task_driver: "由 %{driver} 執行，按一下關閉"
+composer_long_task_on: "已開啟，按一下關閉"
+composer_long_task_unavailable: "需要閒置對話、執行模式和支援工具的模型"
 composer_attach_example: "新增示例附件"
 composer_example_file: "README.md · 示例附件"
 composer_select_model: "選擇模型"
@@ -1216,7 +1229,7 @@ composer_mode_plan_description: "規劃專案與方案，不執行程式碼或�
 composer_mode_flagship: "協作"
 composer_mode_flagship_description: "多代理協作處理程式碼和檔案，適合重構與整理"
 composer_context: "上下文 —"
-composer_no_project: "對話"
+composer_no_project: 暫無專案
 composer_workspace_no_project: "無專案"
 composer_branch_none: "無分支"
 composer_host_local: "本地"
@@ -1229,7 +1242,7 @@ composer_permission_project: "專案權限"
 composer_permission_full: "完全權限"
 composer_permission_ask_description: "修改檔案和執行命令前詢問"
 composer_permission_project_description: "自動修改專案檔案，執行命令前詢問"
-composer_permission_full_description: "自動修改檔案和執行命令，可影響專案外檔案"
+composer_permission_full_description: 自動修改檔案和執行命令
 composer_metric_unknown: "—"
 composer_tokens: Token
 composer_token_usage: "Token"
@@ -2568,6 +2581,7 @@ composer_execution_host: 執行端
 session_order_recent: 最近更新
 session_order_name: 名稱
 sidebar_sort: 排序
+sidebar_toggle_two_line: 切換雙行顯示
 provider_login_callback_placeholder: "若未自動返回，請貼上授權碼或回呼 URL"
 knowledge_collections: 集合
 mcp_show_secret: 顯示憑據

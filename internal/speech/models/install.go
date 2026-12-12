@@ -15,15 +15,20 @@ import (
 // registered model. Starting a model that is already downloading does
 // nothing; one in use is ErrBusy and an unregistered one ErrMissing.
 func (m *Manager) Start(id *protocol.ModelID, mirror *string) error {
+	_, err := m.start(id, mirror)
+	return err
+}
+
+func (m *Manager) start(id *protocol.ModelID, mirror *string) (*job, error) {
 	key := name(id)
 	m.mu.Lock()
 	if m.active[key] > 0 {
 		m.mu.Unlock()
-		return ErrBusy
+		return nil, ErrBusy
 	}
 	if current := m.jobs[key]; current != nil && current.state.Status == Downloading {
 		m.mu.Unlock()
-		return nil
+		return current, nil
 	}
 	var definition *protocol.ModelsDefinition
 	if id != nil {
@@ -34,40 +39,80 @@ func (m *Manager) Start(id *protocol.ModelID, mirror *string) error {
 		}
 		if definition == nil {
 			m.mu.Unlock()
-			return ErrMissing
+			return nil, ErrMissing
 		}
 	}
 	ctx, cancel := context.WithCancel(m.ctx)
-	m.jobs[key] = &job{cancel: cancel, state: State{Status: Downloading}}
+	download := &job{cancel: cancel, state: State{Status: Downloading}, done: make(chan struct{})}
+	m.jobs[key] = download
 	m.workers.Add(1)
 	m.mu.Unlock()
 	m.changed()
 	go func() {
 		defer m.workers.Done()
+		defer close(download.done)
 		defer cancel()
 		m.finish(id, m.install(ctx, id, definition, mirror), ctx)
 	}()
-	return nil
+	return download, nil
+}
+
+// PrepareCapture verifies the selected model off the UI thread. It shares
+// the settings install job, so cancelling a wait never cancels a shared transfer.
+func (m *Manager) PrepareCapture(ctx context.Context, id *protocol.ModelID) (*Capture, error) {
+	lease, err := m.Capture(id)
+	if err == nil {
+		if lease.Ready() {
+			return lease, nil
+		}
+		lease.Release()
+	} else if !errors.Is(err, ErrMissing) {
+		return nil, err
+	}
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
+	download, err := m.start(id, nil)
+	if err != nil {
+		return nil, err
+	}
+	select {
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	case <-download.done:
+	}
+	if download.state.Err != nil {
+		return nil, download.state.Err
+	}
+	if download.state.Status != Installed {
+		return nil, assets.ErrCancelled
+	}
+	return m.Capture(id)
 }
 
 // install acquires and validates the model's files.
 func (m *Manager) install(ctx context.Context, id *protocol.ModelID, definition *protocol.ModelsDefinition, mirror *string) error {
-	downloads, err := recommendedDownloads()
+	path := m.path(id)
+	report := func(progress assets.Progress) { m.progress(id, progress) }
+	var primary []assets.Download
+	var err error
 	if definition != nil {
-		downloads, err = nil, nil
-		for _, asset := range definition.Assets {
-			address, invalid := assets.URL(asset, mirror)
-			if invalid != nil {
-				return speech.ErrInvalidModel
-			}
-			downloads = append(downloads, assets.Download{File: assets.File{Name: asset.Name, Size: asset.Bytes, SHA256: asset.Sha256}, URL: address})
-		}
+		primary, err = assets.Downloads(definition.Assets, mirror)
+	} else {
+		primary, err = recommendedDownloads(protocol.ModelsHubHuggingFace, mirror)
 	}
 	if err != nil {
-		return err
+		return speech.ErrInvalidModel
 	}
-	path := m.path(id)
-	if err := assets.Prepare(ctx, m.client, path, downloads, func(progress assets.Progress) { m.progress(id, progress) }); err != nil {
+	if definition == nil && (mirror == nil || *mirror == "") {
+		alternate, err := recommendedDownloads(protocol.ModelsHubModelScope, nil)
+		if err != nil {
+			return err
+		}
+		if err := assets.PrepareMirrored(ctx, m.client, path, primary, alternate, report); err != nil {
+			return err
+		}
+	} else if err := assets.Prepare(ctx, m.client, path, primary, report); err != nil {
 		return err
 	}
 	if ctx.Err() != nil {

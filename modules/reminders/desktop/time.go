@@ -203,33 +203,7 @@ func FormatRelative(ms, nowMs int64, t Translate) string {
 
 // CombineLocalDateTime merges date and time picker values into an unambiguous local millisecond timestamp.
 func CombineLocalDateTime(datePart, timePart time.Time, original int64, loc *time.Location) (int64, bool) {
-	if datePart.IsZero() || timePart.IsZero() {
-		return 0, false
-	}
-	l := localLoc(loc)
-	year, month, day := datePart.In(l).Date()
-	hour, minute, second := timePart.In(l).Clock()
-	wall := time.Date(year, month, day, hour, minute, second, 0, time.UTC)
-	possible := map[int64]bool{}
-	for _, observed := range []time.Time{wall.Add(-48 * time.Hour), wall, wall.Add(48 * time.Hour)} {
-		_, offset := observed.In(l).Zone()
-		at := wall.Add(-time.Duration(offset) * time.Second).In(l)
-		cy, cm, cd := at.Date()
-		ch, cmin, cs := at.Clock()
-		if cy == year && cm == month && cd == day && ch == hour && cmin == minute && cs == second {
-			possible[at.UnixMilli()] = true
-		}
-	}
-	if len(possible) != 1 {
-		return 0, false
-	}
-	for at := range possible {
-		if original > 0 && time.UnixMilli(original).Truncate(time.Second).UnixMilli() == at {
-			return original, true
-		}
-		return at, true
-	}
-	return 0, false
+	return kit.CombineLocalDateTime(datePart, timePart, original, loc)
 }
 
 // ValidateDueMs allows an unchanged past due_ms when editing an existing reminder,

@@ -37,13 +37,21 @@ runs:
       if: ${{ !cancelled() && (inputs.phase == 'save' || steps.setup.outcome == 'success') }}
       shell: bash
       working-directory: ${{ github.workspace }}
+      env:
+        MOBILE_INPUTS: ${{ inputs.modules-scope == 'mobile' && hashFiles('cmd/sailry-mobile/*.sh', '.github/actions/android/action.yml', '.github/workflows/ci.yml') || '' }}
       run: |
         unset GOROOT
         export GOTOOLCHAIN=go1.27.3 CGO_ENABLED=0
         # setup-go exports GOTOOLCHAIN=local, so the keys name the Go that runs.
-        # Weekly build epochs bound GOCACHE size instead of snowballing across commits.
-        printf 'modules=%s\nbuild=%s\ngo=%s\nepoch=%s\n' \
-          "$(go env GOMODCACHE)" "$(go env GOCACHE)" "$(go env GOVERSION)" "$(date -u +%G-W%V)" >> "$GITHUB_OUTPUT"
+        build=$(go env GOCACHE)
+        if [ "$GO_CACHE_ROLE" = mobile-ios ]; then
+          # cmd/sailry-mobile/build.sh sets GOCACHE to a directory per iOS slice.
+          build=$GITHUB_WORKSPACE/.runtime/native/gocache
+        fi
+        role=$GO_CACHE_ROLE
+        if [ -n "$MOBILE_INPUTS" ]; then role=$role-$MOBILE_INPUTS; fi
+        printf 'modules=%s\nbuild=%s\ngo=%s\nepoch=%s\nrole=%s\n' \
+          "$(go env GOMODCACHE)" "$build" "$(go env GOVERSION)" "$(date -u +%G-W%V)" "$role" >> "$GITHUB_OUTPUT"
     - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
       id: modules
       if: inputs.phase == 'restore'
@@ -58,11 +66,11 @@ runs:
       if: inputs.phase == 'restore'
       with:
         path: ${{ steps.paths.outputs.build }}
-        key: go-build-v3-${{ runner.os }}-${{ runner.arch }}-${{ steps.paths.outputs.go }}-${{ env.GO_CACHE_ROLE }}-${{ hashFiles('go.sum') }}-${{ steps.paths.outputs.epoch }}-${{ github.run_id }}
+        key: go-build-v3-${{ runner.os }}-${{ runner.arch }}-${{ steps.paths.outputs.go }}-${{ steps.paths.outputs.role }}-${{ hashFiles('go.sum') }}-${{ steps.paths.outputs.epoch }}-${{ github.run_id }}
         restore-keys: |
-          go-build-v3-${{ runner.os }}-${{ runner.arch }}-${{ steps.paths.outputs.go }}-${{ env.GO_CACHE_ROLE }}-${{ hashFiles('go.sum') }}-${{ steps.paths.outputs.epoch }}-
-          go-build-v3-${{ runner.os }}-${{ runner.arch }}-${{ steps.paths.outputs.go }}-${{ env.GO_CACHE_ROLE }}-${{ hashFiles('go.sum') }}-
-          go-build-v3-${{ runner.os }}-${{ runner.arch }}-${{ steps.paths.outputs.go }}-${{ env.GO_CACHE_ROLE }}-
+          go-build-v3-${{ runner.os }}-${{ runner.arch }}-${{ steps.paths.outputs.go }}-${{ steps.paths.outputs.role }}-${{ hashFiles('go.sum') }}-${{ steps.paths.outputs.epoch }}-
+          go-build-v3-${{ runner.os }}-${{ runner.arch }}-${{ steps.paths.outputs.go }}-${{ steps.paths.outputs.role }}-${{ hashFiles('go.sum') }}-
+          go-build-v3-${{ runner.os }}-${{ runner.arch }}-${{ steps.paths.outputs.go }}-${{ steps.paths.outputs.role }}-
     # Composite actions have no post hook. Callers explicitly save under
     # !cancelled(), so a failed assertion does not discard valid compiler work.
     # Pull requests restore the branch caches and leave the shared quota alone.
@@ -72,7 +80,7 @@ runs:
         path: ${{ steps.paths.outputs.modules }}
         key: go-modules-v3-${{ inputs.modules-scope }}-${{ runner.os }}-${{ runner.arch }}-${{ steps.paths.outputs.go }}-${{ hashFiles('go.sum') }}
     - uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
-      if: ${{ !cancelled() && inputs.phase == 'save' && github.event_name != 'pull_request' && inputs.save-build == 'true' && steps.paths.outcome == 'success' }}
+      if: ${{ !cancelled() && inputs.phase == 'save' && github.event_name != 'pull_request' && inputs.save-build == 'true' && inputs.build-hit != 'true' && steps.paths.outcome == 'success' }}
       with:
         path: ${{ steps.paths.outputs.build }}
-        key: go-build-v3-${{ runner.os }}-${{ runner.arch }}-${{ steps.paths.outputs.go }}-${{ env.GO_CACHE_ROLE }}-${{ hashFiles('go.sum') }}-${{ steps.paths.outputs.epoch }}-${{ github.run_id }}
+        key: go-build-v3-${{ runner.os }}-${{ runner.arch }}-${{ steps.paths.outputs.go }}-${{ steps.paths.outputs.role }}-${{ hashFiles('go.sum') }}-${{ steps.paths.outputs.epoch }}-${{ github.run_id }}

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math"
 
+	"github.com/sailry/sailry-harness/internal/desktop/conversation"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
@@ -25,7 +26,14 @@ func tokenCoverage(m protocol.UsageMetrics) tokenCoverageInfo {
 	}
 }
 
+// A missing counter from an older host cannot establish full coverage.
+func cacheComplete(m protocol.UsageMetrics) bool {
+	return m.Responses > 0 && m.CacheReadResponses == m.Responses &&
+		m.IncompleteTokenResponses == 0 && m.Tokens != nil && m.Tokens.CachedInput <= m.Tokens.Input
+}
+
 type overviewSummary struct {
+	cacheKnown   bool
 	hasTotal     bool
 	total        uint64
 	hasParts     bool
@@ -54,6 +62,10 @@ func computeOverview(totals protocol.UsageMetrics) overviewSummary {
 	}
 	if p, ok := tokenParts(cov.tokens); ok {
 		out.hasParts = true
+		out.cacheKnown = cacheComplete(totals)
+		if !out.cacheKnown {
+			p[0], p[1] = 0, cov.tokens.Input
+		}
 		out.parts = p
 		out.total = p[0] + p[1] + p[2]
 		out.hasTotal = true
@@ -62,8 +74,8 @@ func computeOverview(totals protocol.UsageMetrics) overviewSummary {
 		}
 		out.hasReasoning = true
 		out.reasoning = cov.tokens.Reasoning
-		if cov.reported == cov.responses {
-			out.hit, out.hasHit = ratioPercent(p[0], cov.tokens.Input)
+		if out.cacheKnown {
+			out.hit, out.hasHit = conversation.CacheHitRate(&cov.tokens.Input, &cov.tokens.CachedInput)
 		}
 	}
 	out.speed, out.hasSpeed = formatSpeed(totals.Throughput)

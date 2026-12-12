@@ -1,0 +1,43 @@
+composer_permission_smart: 智能权限
+composer_permission_smart_description: 权限由 AI 自动审核
+backup_clean_storage: 清理缓存与压缩数据库
+backup_clean_storage_action: 立即清理
+backup_clean_storage_done: 已清理存储，释放 %{size}
+backup_clean_storage_worktrees: 已清理 %{count} 个闲置工作树
+backup_clean_storage_nothing: 当前没有可清理的冗余数据
+backup_clean_storage_failed: 清理存储失败
+settings_message_send_mode: 消息发送方式
+settings_message_send_mode_description: 回复进行中默认 Tab 排队发送、Enter 引导，切换后两者互换
+message_send_mode_tab: Tab
+message_send_mode_enter: Enter
+skills_install_failed: 技能安装失败
+provider_login_plugin_disabled: 对应的登录插件已禁用，请在插件中启用后重试
+provider_login_plugin_unavailable: 未安装对应的登录插件，请先在插件中安装后重试
+appearance_color_schemes: 色彩主题
+appearance_scheme_default: 默认中性
+appearance_scheme_ocean: 晴空钴蓝
+appearance_scheme_nord: 北欧极光
+appearance_scheme_everforest: 苍林护眼
+appearance_scheme_warm_paper: 暖纸琥珀
+appearance_scheme_catppuccin: 暮紫星夜
+appearance_scheme_rose_pine: 绯松玫瑰
+appearance_scheme_tokyo_night: 东京霓虹
+appearance_scheme_graphite: 极简石墨
+appearance_background: 自定义背景图
+appearance_background_choose: 选择图片
+appearance_background_change: 更换图片
+appearance_background_clear: 清除
+appearance_background_empty: 未选择自定义背景图
+appearance_background_auto_dim: 暗色自动压暗
+appearance_background_auto_dim_detail: 深色模式下自动压暗背景，保持文字清晰可读
+appearance_background_dim: 暗色压暗强度
+appearance_background_opacity: 背景不透明度
+appearance_background_saved: 背景图已更新
+appearance_background_invalid: 无法加载图片，请选择 PNG、JPG 或 WebP 格式
+appearance_scheme_gruvbox: 复古暖棕
+appearance_scheme_solarized: 日光护眼
+appearance_scheme_dracula: 德古拉紫
+appearance_scheme_kanagawa: 浮世浪青
+appearance_scheme_one_dark: 原子靛蓝
+appearance_scheme_ayu: 柑橘晨光
+appearance_scheme_github: 极客海蓝

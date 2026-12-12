@@ -5,6 +5,7 @@
 import 'dart:convert';
 import 'dart:math' as math;
 
+import '../usage_cache.dart';
 import '../usage_throughput.dart';
 import 'live.dart';
 
@@ -93,23 +94,38 @@ String? amount(int? micros) => micros == null
     ? null
     : '${micros ~/ 1000000}.${(micros % 1000000 ~/ 10000).toString().padLeft(2, '0')}';
 
-/// Disjoint token parts: cached input capped at input, uncached input and output.
+/// Keep the full input total even when its cached portion is unknown.
 class TokenStack {
   const TokenStack(this.cache, this.input, this.output);
-  static TokenStack? from(Object? tokens) {
+  static TokenStack? from(Map<String, dynamic> metrics) {
+    final tokens = metrics['tokens'];
     if (tokens is! Map) return null;
-    final input = integer(tokens['input']);
-    final cache = math.min(input, integer(tokens['cached_input']));
-    return TokenStack(cache, input - cache, integer(tokens['output']));
+    final responses = metrics['responses'];
+    final cache =
+        responses is int &&
+            responses > 0 &&
+            metrics['cache_read_responses'] == responses
+        ? reportedCacheTokens(
+            tokens['input'],
+            tokens['cached_input'],
+            metrics['incomplete_token_responses'],
+          )
+        : null;
+    return TokenStack(
+      cache,
+      integer(tokens['input']),
+      integer(tokens['output']),
+    );
   }
 
-  final int cache;
+  final int? cache;
   final int input;
   final int output;
-  int get total => cache + input + output;
-  List<int> get parts => [cache, input, output];
+  int get total => input + output;
+  List<int> get parts => [cache ?? 0, input - (cache ?? 0), output];
+  double? get hit => ratio(cache, input);
   TokenStack operator +(TokenStack other) => TokenStack(
-    cache + other.cache,
+    cache == null || other.cache == null ? null : cache! + other.cache!,
     input + other.input,
     output + other.output,
   );
@@ -118,7 +134,7 @@ class TokenStack {
 /// Token composition, cache hit rate, speed and estimated cost for one report.
 class UsageOverview {
   factory UsageOverview(Map<String, dynamic> totals) {
-    final tokens = TokenStack.from(totals['tokens']);
+    final tokens = TokenStack.from(totals);
     final responses = integer(totals['responses']);
     final cost = totals['cost'] is Map ? object(totals['cost']) : null;
     final priced = integer(cost?['responses']);
@@ -127,9 +143,7 @@ class UsageOverview {
       reasoning: totals['tokens'] is Map
           ? integer(object(totals['tokens'])['reasoning'])
           : null,
-      hit: tokens == null
-          ? null
-          : ratio(tokens.cache, tokens.cache + tokens.input),
+      hit: tokens?.hit,
       responses: responses,
       speed: readThroughput(totals['throughput'])?.rate,
       cost: cost == null ? null : amount(integer(cost['usd_micros'])),
@@ -161,8 +175,9 @@ class UsageOverview {
 
   int? get total => tokens?.total;
   List<double?> get shares => [
-    for (final part in tokens?.parts ?? const [null, null, null])
-      ratio(part, total),
+    ratio(tokens?.cache, total),
+    ratio(tokens?.parts[1], total),
+    ratio(tokens?.output, total),
   ];
 }
 
@@ -205,9 +220,9 @@ List<UsageBucket> usageBuckets(
               offset * _minute
         : milliseconds;
     final metrics = object(point['metrics']);
-    final tokens =
-        TokenStack.from(metrics['tokens']) ??
-        (integer(metrics['responses']) == 0 ? const TokenStack(0, 0, 0) : null);
+    final tokens = metrics['responses'] == 0
+        ? const TokenStack(0, 0, 0)
+        : TokenStack.from(metrics);
     final bucket = buckets[start];
     if (bucket == null) {
       buckets[start] = UsageBucket(_wall(start, offset), date, date, tokens);
@@ -338,17 +353,15 @@ class UsageRow {
   /// Provider name for model rows.
   final String? note;
   int responses = 0;
-  Map<String, int>? _tokens;
+  TokenStack? _tokens;
+  bool _missingTokens = false;
   int? _usd;
   int _priced = 0;
   double? share;
 
-  TokenStack? get tokens => TokenStack.from(_tokens);
+  TokenStack? get tokens => _tokens;
   int? get total => tokens?.total;
-  double? get hit {
-    final value = tokens;
-    return value == null ? null : ratio(value.cache, value.cache + value.input);
-  }
+  double? get hit => _missingTokens ? null : tokens?.hit;
 
   /// Estimated cost; '+' marks rows where only some responses are priced.
   String? get cost =>
@@ -356,15 +369,12 @@ class UsageRow {
 
   void _add(Map<String, dynamic> metrics) {
     responses += integer(metrics['responses']);
-    if (metrics['tokens'] case final Map<String, dynamic> tokens) {
-      final sum = _tokens ??= {
-        'input': 0,
-        'output': 0,
-        'cached_input': 0,
-        'reasoning': 0,
-      };
-      for (final key in sum.keys.toList()) {
-        sum[key] = sum[key]! + integer(tokens[key]);
+    if (metrics['responses'] != 0) {
+      final sample = TokenStack.from(metrics);
+      if (sample == null) {
+        _missingTokens = true;
+      } else {
+        _tokens = _tokens == null ? sample : _tokens! + sample;
       }
     }
     if (metrics['cost'] case final Map<String, dynamic> cost) {

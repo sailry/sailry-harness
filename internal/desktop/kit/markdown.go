@@ -55,7 +55,13 @@ const (
 	// Chat is for replies: 14 DIP text on 24 DIP lines, emphasis in
 	// primary, code blocks on a 3.5% foreground tint.
 	Chat
+	// MarkdownFile is the reading view of a Markdown file.
+	MarkdownFile
+	markdownVariantCount
 )
+
+// MarkdownBodyFont keeps file previews and rich editing at the same size.
+const MarkdownBodyFont = 16
 
 // MarkdownProps are how Markdown shows its source.
 type MarkdownProps struct {
@@ -98,7 +104,7 @@ func Markdown(c *ui.Context, src string, p MarkdownProps) ui.Element {
 		if p.OnLink != nil || p.DecorateLink != nil {
 			o = &markdown.Options{OnLink: p.OnLink}
 		} else {
-			shared := *ui.Local(c.Root(), sharedMarkdownOptionsKey{}, func() *[2]markdown.Options { return new([2]markdown.Options) })
+			shared := *ui.Local(c.Root(), sharedMarkdownOptionsKey{}, func() *[markdownVariantCount]markdown.Options { return new([markdownVariantCount]markdown.Options) })
 			o = &shared[p.Variant]
 		}
 	} else if p.OnLink != nil {
@@ -128,7 +134,7 @@ func Markdown(c *ui.Context, src string, p MarkdownProps) ui.Element {
 			return func(tip ui.Element) {
 				t := c.Theme()
 				Floating(c, tip).Radius(theme.Of(c).Radius).
-					MaxWidth(t.Space(80)).Padding(t.Space(1.25), t.Space(2)).FontSize(t.FontSize-1).
+					MaxWidth(t.Space(80)).Padding(t.Space(1.25), t.Space(2)).FontSize(t.FontSize).
 					Margin(0, 0, t.Space(1.5), 0).
 					Children(func() { ui.Text(c, tipText) })
 			}
@@ -155,10 +161,10 @@ func Markdown(c *ui.Context, src string, p MarkdownProps) ui.Element {
 	BindMermaid(o, nil)
 	// A document's HTML blocks show rendered (markdown_html.go); a reply's
 	// show as their source.
-	if p.Variant == Document && o.HTML == nil {
+	if p.Variant != Chat && o.HTML == nil {
 		o.HTML = htmlBlock(o)
 	}
-	if p.Variant == Document && o.LoadImage != nil && o.Block == nil {
+	if p.Variant != Chat && o.LoadImage != nil && o.Block == nil {
 		o.Block = documentImageBlock(o)
 	}
 	// A reply's tables span the message with rounded corners
@@ -210,6 +216,10 @@ func markdownThemeForPalette(p *theme.Palette, v MarkdownVariant, defaultTheme f
 		th = chatTheme(p)
 	} else {
 		th = defaultTheme()
+		if th != nil && v == MarkdownFile {
+			th.FontSize = MarkdownBodyFont
+			th.LineHeight = 1.75
+		}
 		if th != nil && p != nil {
 			link := p.LinkInk()
 			th.Link = link
@@ -251,13 +261,13 @@ func chatTheme(p *theme.Palette) *markdown.Theme {
 	return &markdown.Theme{
 		FontSize:                14,
 		LineHeight:              24.0 / 14,
-		CodeSize:                13.0 / 14, // ems: Kit's 13 DIP mono size
+		CodeSize:                1, // Match the surrounding message size.
 		CodeLineHeight:          18 / 12.5,
 		Text:                    assistant(p),
 		Muted:                   p.MutedForeground,
 		Link:                    link,
 		LinkHover:               linkHoverInk(p, link),
-		LinkBackground:          link.Alpha(0.12),
+		LinkBackground:          link.Alpha(0.06),
 		LinkHoverBackground:     link.Alpha(0.24),
 		LinkRadius:              6,
 		LinkPaddingX:            5,
@@ -271,7 +281,7 @@ func chatTheme(p *theme.Palette) *markdown.Theme {
 		FileLinkHoverBorder:     p.Foreground.Alpha(0.24),
 		Strong:                  strong,
 		StrongWeight:            400,
-		StrongBackground:        strong.Alpha(0.12),
+		StrongBackground:        strong.Alpha(0.06),
 		StrongRadius:            5,
 		StrongPaddingX:          4,
 		StrongPaddingY:          0.5,

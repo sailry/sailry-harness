@@ -112,6 +112,18 @@ func newFixture(t testing.TB, m *scriptedModel, tools ...Tool) *engineFixture {
 	return newFixtureWithTimeout(t, m, 15*time.Second, tools...)
 }
 
+func (f *engineFixture) advanceRetries(n int) {
+	f.t.Helper()
+	for i := range n {
+		select {
+		case wait := <-f.r.clock.(*manualClock).waits:
+			close(wait.advance)
+		case <-f.ctx.Done():
+			f.t.Fatalf("retry %d of %d did not start", i+1, n)
+		}
+	}
+}
+
 func newFixtureWithTimeout(t testing.TB, m *scriptedModel, timeout time.Duration, tools ...Tool) *engineFixture {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), timeout)

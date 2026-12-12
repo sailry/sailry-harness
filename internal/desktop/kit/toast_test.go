@@ -93,6 +93,52 @@ func toastStatus(window *ui.Tester) (ui.AccessInfo, bool) {
 	return ui.AccessInfo{}, false
 }
 
+func TestToastStackOnlyInterceptsVisibleToasts(t *testing.T) {
+	uitest.Parallel(t)
+	shown, clicks := false, 0
+	window := uitest.Fast(func(c *ui.Context) {
+		theme.Apply(c, "", theme.Light)
+		ui.ButtonBase(c.Key("behind")).Fill().OnClick(func() { clicks++ })
+		if !shown {
+			shown = true
+			for _, title := range []string{"First", "Second"} {
+				c.AddToast(ui.Toast{ID: title, Title: title, Timeout: 3 * time.Second})
+			}
+		}
+		ToastHost(c)
+	}, 600, 400, "en")
+	window.Advance(time.Second)
+	front, ok := window.Find("Second")
+	if !ok {
+		t.Fatal("the newest toast did not appear")
+	}
+	y := front.Y + front.H/2
+	// Both points are inside the centered stack's width but outside the
+	// two short toasts. They must reach the controls below the overlay.
+	for _, x := range []float32{120, 480} {
+		window.ClickAt(x, y)
+	}
+	if clicks != 2 {
+		t.Fatalf("the transparent margins passed through %d of 2 clicks", clicks)
+	}
+	window.Move(300, y)
+	window.Advance(time.Second)
+	first, ok := window.Find("First")
+	if !ok || first.Y <= front.Y+front.H {
+		t.Fatalf("hover did not expand the stack: first %v, second %v", first, front)
+	}
+	window.ClickAt(300, y)
+	window.Advance(4 * time.Second)
+	if clicks != 2 || !window.HasText("First") || !window.HasText("Second") {
+		t.Fatalf("a visible toast passed through a click or expired while hovered: clicks %d, texts %q", clicks, window.Texts())
+	}
+	window.Move(480, y)
+	window.Advance(4 * time.Second)
+	if window.HasText("First") || window.HasText("Second") {
+		t.Fatal("the transparent margin paused toast expiry")
+	}
+}
+
 func TestToastStaysAboveNestedDialogs(t *testing.T) {
 	uitest.Parallel(t)
 	for _, sample := range []struct {

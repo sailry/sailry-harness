@@ -6,6 +6,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
+	"github.com/sailry/sailry-harness/internal/desktop/kit"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
 )
 
@@ -104,6 +105,16 @@ func TestFinishFramePreservesPixelAnchorAndRailKeys(t *testing.T) {
 	s := New()
 	sess := &Session{}
 	shown := true
+	const anchor = 12
+	label := fmt.Sprintf("Message %02d", anchor+1)
+	var paints []float32
+	sess.RenderTurnResult = func(c *ui.Context, turnID string) {
+		if turnID == label {
+			ui.Box(c).Height(1).FillWidth().Draw(func(_ *ui.Painter, rect ui.Rect) {
+				paints = append(paints, rect.Y)
+			})
+		}
+	}
 	turns := make([]Turn, 36)
 	for i := range turns {
 		id := fmt.Sprintf("Message %02d", i)
@@ -113,6 +124,7 @@ func TestFinishFramePreservesPixelAnchorAndRailKeys(t *testing.T) {
 		defer s.FinishFrame()
 		theme.Apply(c, "", theme.Light)
 		ui.Column(c).Fill().Children(func() {
+			ui.Box(c).Height(kit.PanelHeaderHeight)
 			if shown {
 				Docked(c, s, "conversation", turns, sess, still{}, func() { ui.Box(c).Height(40) })
 				Navigation(c, s)
@@ -121,10 +133,8 @@ func TestFinishFramePreservesPixelAnchorAndRailKeys(t *testing.T) {
 	}, 1100, 440, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
 	tt.SetLocale("en")
 	layout := s.List("conversation")
-	const anchor = 12
 	layout.ScrollTo(anchor, ui.Start)
 	tt.Frame()
-	label := turns[anchor+1].User // completely visible even with a partial first row
 	yOfLabel := func() float32 {
 		t.Helper()
 		r, ok := tt.Find(label)
@@ -142,6 +152,10 @@ func TestFinishFramePreservesPixelAnchorAndRailKeys(t *testing.T) {
 		t.Fatalf("expected a partially scrolled first row %d, got row %d at Y %.1f (from %.1f)", anchor, first, y, alignedY)
 	}
 	key := layout.Key(first)
+	if len(paints) == 0 {
+		t.Fatal("missing reference position")
+	}
+	wantPaint := paints[len(paints)-1]
 
 	shown = false
 	tt.Frame()
@@ -160,6 +174,9 @@ func TestFinishFramePreservesPixelAnchorAndRailKeys(t *testing.T) {
 	if s.anchors["conversation"].turn != key {
 		t.Fatal("the newest page discarded the bookmark before its history arrived")
 	}
+	if tt.HasText(turns[len(turns)-1].User) {
+		t.Error("the newest page flashed before the saved turn arrived")
+	}
 	sess.LoadingOlder, shown = true, false
 	tt.Frame()
 	if s.lists["conversation"] != nil || s.anchors["conversation"].turn != key {
@@ -167,7 +184,16 @@ func TestFinishFramePreservesPixelAnchorAndRailKeys(t *testing.T) {
 	}
 	shown, sess.LoadingOlder = true, false
 	turns, sess.Older = full, 0
+	paints = nil
 	tt.Frame()
+	if len(paints) == 0 {
+		t.Fatal("missing restored row")
+	}
+	for _, pos := range paints {
+		if pos < wantPaint-0.5 || pos > wantPaint+0.5 {
+			t.Fatalf("restored paint positions %v, want %.1f from first frame", paints, wantPaint)
+		}
+	}
 	layout = s.List("conversation")
 	first, _ = layout.Visible()
 	if layout == old || first != anchor+2 || layout.Key(first) != key || layout.AtEnd() {

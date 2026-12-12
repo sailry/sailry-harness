@@ -138,7 +138,7 @@ func (s *State) fileCard(c *ui.Context, key string, f File, actions Actions) {
 				})
 				ui.Column(c).Grow(1).MinWidth(0).Gap(4).Children(func() {
 					ui.Text(c, f.Name()).FontSize(size).SingleLine()
-					ui.Text(c, Kind(c, f)).FontSize(size - 2).SingleLine().TextColor(p.MutedForeground)
+					ui.Text(c, Kind(c, f)).FontSize(size).SingleLine().TextColor(p.MutedForeground)
 				})
 			})
 			kit.IconButton(c.Key("open"), icons.ExternalLink, i18n.T(c, "artifact_open"), 28, false).OnClick(open)
@@ -345,7 +345,7 @@ func (s *State) searchResult(c *ui.Context, id string) {
 							}
 							ui.Row(c.Key(i)).Gap(8).MinWidth(0).Children(func() {
 								if numbered {
-									ui.Text(c, fmt.Sprint(i+1)).FontSize(size - 2).Shrink(0).TextColor(p.MutedForeground)
+									ui.Text(c, fmt.Sprint(i+1)).FontSize(size).Shrink(0).TextColor(p.MutedForeground)
 								}
 								if ui.Link(c, title, "").FontSize(size).SingleLine().Shrink(1).MinWidth(0).Clicked() {
 									visit(src.URI)
@@ -475,7 +475,7 @@ func marker(c *ui.Context, m *Marker) {
 			ui.Row(c.Key("row")).Shrink(0).AlignItems(ui.Center).Gap(6).
 				Padding(3, 10).Radius(999).Border(1, p.Border.Alpha(0.55)).Background(p.Foreground.Alpha(0.03)).Children(func() {
 				ui.Icon(c.Key("icon"), glyph).FontSize(12).TextColor(glyphTone).Shrink(0)
-				ui.Text(c.Key("label"), label).FontSize(max(12, size-1)).TextColor(p.MutedForeground).SingleLine()
+				ui.Text(c.Key("label"), label).FontSize(size).TextColor(p.MutedForeground).SingleLine()
 			})
 			ui.Box(c.Key("rule")).Height(1).Grow(1).Background(p.Border.Alpha(0.45))
 		})
@@ -594,7 +594,7 @@ func (s *State) compaction(c *ui.Context, t *Turn) {
 
 func diffBadge(c *ui.Context, added, removed int) {
 	p := theme.Of(c)
-	size := textSize(c) - 2
+	size := textSize(c)
 	ui.Row(c).Gap(6).Shrink(0).Children(func() {
 		if added > 0 || removed == 0 {
 			ui.Text(c, fmt.Sprintf("+%d", added)).Font("monospace").FontSize(size).TextColor(p.Success)

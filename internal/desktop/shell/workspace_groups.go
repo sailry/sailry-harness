@@ -262,18 +262,17 @@ func (a *App) workspaceGroupWidth(c *ui.Context, room float32) float32 {
 	}
 	width := float32(len(tabs)-1) * (2*kit.StripGap + 1)
 	for _, t := range tabs {
-		w, _ := c.MeasureText(0, ui.Span{Text: t.title, Size: 14})
+		w, _ := c.MeasureText(0, ui.Span{Text: t.title, Size: kit.RowFont})
 		width += min(w+tabChrome, groupTabMax)
 	}
 	return min(width, max(room, 0))
 }
 
 // groupTabMax is a tab's widest; tabChrome what a tab adds to its text:
-// the padding, and its split mark, status mark or icon with the gap beside
-// it, a status mark's 12 counted as an icon's 14.
+// the padding and one split icon, resource icon or session status.
 const (
 	groupTabMax = 220
-	tabChrome   = 8 + 8 + 14 + 6 + kit.StripTabTextPadding
+	tabChrome   = 8 + 8 + kit.IconFont + 6 + kit.StripTabTextPadding
 )
 
 // groupTitle names a split group by its panes' titles, in order.
@@ -394,14 +393,14 @@ func (a *App) aloneTab(c *ui.Context, b ui.Element, t headerTab, tabs []headerTa
 		b.Italic()
 	}
 	close := func() { a.closeHeaderTab(c, t, tabs) }
-	lead := func() {
-		if resource != nil {
-			ui.Icon(c, resource.Icon).FontSize(14).Shrink(0)
-		} else if cv := a.paneSession(t.alone); cv != nil {
-			sidebar.StatusMark(c, cv.Status)
-		}
+	var icon *ui.SVG
+	var status func()
+	if resource != nil {
+		icon = resource.Icon
+	} else if cv := a.paneSession(t.alone); cv != nil {
+		status = func() { sidebar.StatusMark(c, cv.Status) }
 	}
-	kit.StripTabBodyWith(c, b, lead, t.title, t.shown, hovered, i18n.T(c, "close"), close)
+	kit.StripTabBodyWith(c, b, icon, status, t.title, hovered, i18n.T(c, "close"), close)
 	kit.Tooltip(c, b, t.title)
 	if resource != nil && b.DoubleClicked() {
 		a.panes.Keep(t.alone)

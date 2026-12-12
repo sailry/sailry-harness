@@ -1,7 +1,0 @@
-settings_prompt_suggestions: "提示詞建議"
-settings_prompt_suggestions_description: "新會話隨機顯示預設提示詞，並在每次回覆後輕量預測下一步提問"
-settings_suggestion_model: "建議模型"
-settings_suggestion_model_follow: "跟隨會話模型"
-suggestion_settings_failed: "無法讀取或儲存建議設定"
-suggestion_settings_conflict: "建議設定已變更，請重新載入"
-suggestion_settings_unknown: "無法確認是否已儲存建議設定，請重新載入查看"

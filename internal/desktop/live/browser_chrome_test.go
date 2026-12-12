@@ -20,6 +20,7 @@ import (
 	"github.com/sailry/sailry-harness/internal/client"
 	"github.com/sailry/sailry-harness/internal/desktop/composer"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
+	"github.com/sailry/sailry-harness/internal/desktop/kit"
 	"github.com/sailry/sailry-harness/internal/desktop/panel"
 	"github.com/sailry/sailry-harness/internal/desktop/preferences"
 	"github.com/sailry/sailry-harness/internal/desktop/shell"
@@ -91,6 +92,7 @@ func browserChrome(t *testing.T) {
 		Settings: func() { configured++ },
 	}
 	r.App.Mode = theme.Dark
+	const inset = 10 + 1 // gutter and card border
 	width, height := 1280, 820
 	options := ui.TesterOptions{Dark: true, Preferences: ui.Preferences{ReduceTransparency: true}}
 	tester := ui.NewTesterWith(r.App.View, width, height, options)
@@ -123,7 +125,7 @@ func browserChrome(t *testing.T) {
 	// control is a control of the tab's chrome or body, under the header.
 	control := func(role ui.Role, name string) (ui.AccessInfo, bool) {
 		for _, info := range tester.AccessAll() {
-			if info.Role == role && info.Name == name && info.Bounds.Y >= shell.HeaderHeight && info.Bounds.X >= float32(width)-app.PanelWidth-1 {
+			if info.Role == role && info.Name == name && info.Bounds.Y >= shell.HeaderHeight && info.Bounds.X >= float32(width)-inset-app.PanelWidth {
 				return info, true
 			}
 		}
@@ -159,7 +161,7 @@ func browserChrome(t *testing.T) {
 		return false
 	}
 	// body is the tab's body: the panel's column under the 40 DIP toolbar
-	// and, while the page loads, its 2 DIP bar, down to the window's edge.
+	// and, while the page loads, its 2 DIP bar, down to the card's inner edge.
 	// The toolbar spans the column, 8 DIPs of padding around its first and
 	// last buttons.
 	body := func() ui.Rect {
@@ -170,7 +172,7 @@ func browserChrome(t *testing.T) {
 			top += 2
 		}
 		left, right := first.Bounds.X-8, last.Bounds.X+last.Bounds.W+8
-		return ui.Rect{X: left, Y: top, W: right - left, H: float32(height) - top}
+		return ui.Rect{X: left, Y: top, W: right - left, H: float32(height) - inset - top}
 	}
 	// frame is the box the window gave the page's native view, found from
 	// inside the body outwards to a quarter of a DIP.
@@ -197,22 +199,22 @@ func browserChrome(t *testing.T) {
 		top, bottom := edge(y, -8, vertical), edge(y, float32(height)+8, vertical)
 		return ui.Rect{X: left, Y: top, W: right - left, H: bottom - top}, true
 	}
-	// fills checks that the page's element is exactly the body and that the
-	// window placed the native view there. The panel's resize handle lies
-	// over the first DIPs of the left edge and keeps the pointer there, so
-	// the view takes it from just inside that edge.
+	// The browser and its native view share the tab's inset body. The
+	// resize grip occupies the gutter, clear of both.
 	fills := func(when string) {
 		t.Helper()
 		got, placed := frame()
 		want := body()
-		// While the panel slides, its column keeps its width and leaves by
-		// the window's edge, which clips the page with it.
-		sliding := want.X+want.W > float32(width)+1
-		want.W = min(want.W, float32(width)-want.X)
+		// The page stays inside the same horizontal inset as other tabs.
+		edge := float32(width) - inset - kit.PanelInset
+		sliding := want.X+want.W > edge+1
+		if sliding {
+			want.W = min(want.W, float32(width)-inset+1-want.X)
+		}
 		// Within a device pixel: the layout lands on whole pixels, which at
 		// a fractional scale are not whole DIPs.
 		near := func(a, b float32) bool { return a-b < 1 && b-a < 1 }
-		if !placed || got.X < want.X-1 || got.X > want.X+4 || !near(got.Y, want.Y) || !near(got.X+got.W, want.X+want.W) || !near(got.Y+got.H, want.Y+want.H) {
+		if !placed || !near(got.X, want.X) || !near(got.Y, want.Y) || !near(got.X+got.W, want.X+want.W) || !near(got.Y+got.H, want.Y+want.H) {
 			t.Fatalf("%s: the page's frame is %+v (placed %v), the tab's body %+v", when, got, placed, want)
 		}
 		element := false
@@ -222,8 +224,17 @@ func browserChrome(t *testing.T) {
 		if !element && !sliding {
 			t.Fatalf("%s: no element of the frame is the tab's body %+v", when, want)
 		}
-		if !near(want.X+want.W, float32(width)) || want.W < 200 {
-			t.Fatalf("%s: the tab's body %+v does not reach the window's edge at %d", when, want, width)
+		if !sliding {
+			// Read the actual edge. A narrow window clamps the saved width.
+			left := float32(0)
+			for _, info := range tester.AccessAll() {
+				if b := info.Bounds; info.Name == text("details") && b.H > 200 && b.W < 20 {
+					left = b.X + b.W + kit.PanelInset
+				}
+			}
+			if !near(want.X, left) || !near(want.X+want.W, edge) || want.W < 200 {
+				t.Fatalf("%s: the tab's body %+v should span %v to %v", when, want, left, edge)
+			}
 		}
 	}
 
@@ -243,7 +254,7 @@ func browserChrome(t *testing.T) {
 		tester.ClickAt(closeBtn.Bounds.X+closeBtn.Bounds.W/2, closeBtn.Bounds.Y+closeBtn.Bounds.H/2)
 		settle()
 	}
-	tester.Key(ui.Cmd|ui.Alt, ui.KeyB)
+	tester.Key(ui.Cmd, ui.KeyD)
 	tester.Advance(time.Second)
 	settle()
 	if !app.PanelOpen || !app.Panel.Live {
@@ -264,7 +275,7 @@ func browserChrome(t *testing.T) {
 	var buttons []string
 	for _, info := range tester.AccessAll() {
 		if (info.Role == ui.RoleButton || info.Role == ui.RoleMenuButton) && info.Bounds.Y < first.Bounds.Y+first.Bounds.H && info.Bounds.Y+info.Bounds.H > first.Bounds.Y &&
-			info.Bounds.X >= float32(width)-app.PanelWidth-1 {
+			info.Bounds.X >= float32(width)-inset-app.PanelWidth {
 			buttons = append(buttons, info.Name)
 		}
 	}
@@ -362,7 +373,7 @@ func browserChrome(t *testing.T) {
 	// asked where: those frames are counted, not measured.
 	measured, inert := 0, 0
 	for _, open := range []bool{false, true} {
-		tester.Key(ui.Cmd|ui.Alt, ui.KeyB)
+		tester.Key(ui.Cmd, ui.KeyD)
 		for range 40 {
 			tester.Advance(16 * time.Millisecond)
 			tester.Frame()

@@ -11,6 +11,7 @@ market_kind: Market type
 market_search_plugins: "Search plugins"
 market_search_skills: "Search skills"
 market_search_themes: "Search themes"
+market_categories: "All categories"
 market_all: "All"
 market_installed_only: "Installed only"
 market_no_themes: "No matching themes"

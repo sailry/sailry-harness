@@ -2,15 +2,18 @@ package live
 
 import (
 	"errors"
+	"fmt"
 	"slices"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/sailry/sailry-harness/internal/desktop/composer"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/kit"
 	"github.com/sailry/sailry-harness/internal/desktop/preferences"
 	"github.com/sailry/sailry-harness/internal/desktop/settings"
 	"github.com/sailry/sailry-harness/internal/desktop/shell"
 	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
+	"github.com/sailry/sailry-harness/internal/localmodels/assets"
 	"github.com/sailry/sailry-harness/internal/protocol"
 	"github.com/sailry/sailry-harness/internal/speech/capture"
 	"github.com/sailry/sailry-harness/internal/speech/models"
@@ -41,7 +44,13 @@ type dictationPage struct {
 // ID and comes first; it is selected while the preference names none.
 // Without a manager it is the only row, not installed.
 func speechModels(selected *protocol.ModelID, manager *models.Manager) ([]viewmodel.LocalModel, int) {
-	rows := []viewmodel.LocalModel{{Status: viewmodel.ModelMissing}}
+	rows := []viewmodel.LocalModel{{
+		Status:  viewmodel.ModelMissing,
+		Repo:    "csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17",
+		Version: "2024-07-17",
+		License: "FunASR-1.1",
+		Size:    "228.5 MiB",
+	}}
 	if manager != nil {
 		if state, known := manager.RecommendedState(); known {
 			rows[0].Status, rows[0].Percent = speechStatus(state)
@@ -274,6 +283,9 @@ func (r *Runtime) dictationFrame(c *ui.Context) {
 	state := &root.dictation
 	page := &state.page
 	m := root.App.Settings
+	if s := state.active; s != nil {
+		s.checkDraft(c)
+	}
 	root.speechToasts(c)
 	if root.App.Page != shell.SettingsPage || m.Section != settings.Dictation || root.Preferences == nil {
 		page.visible = false
@@ -374,6 +386,19 @@ func (r *Runtime) checkSpeechModel() {
 	}
 }
 
+func speechInstallHint(c *ui.Context, p assets.Progress) string {
+	switch p.Phase {
+	case assets.Downloading:
+		return fmt.Sprintf("%s %.0f%%", i18n.T(c, "installation_downloading"), p.Percent)
+	case assets.Validating:
+		return i18n.T(c, "installation_validating")
+	case assets.Installing:
+		return i18n.T(c, "installation_installing")
+	default:
+		return i18n.T(c, "installation_inspecting")
+	}
+}
+
 // speechToasts reports the downloads that ended since the last frame:
 // installed, or the failure. A cancelled download says nothing.
 func (r *Runtime) speechToasts(c *ui.Context) {
@@ -389,6 +414,18 @@ func (r *Runtime) speechToasts(c *ui.Context) {
 		current[entry.Record.ID.String()] = entry.State
 	}
 	page := &state.page
+	// An inline install reports progress and errors through its own composer.
+	if s := state.active; s != nil && !s.ended && s.view.Phase == composer.PreparingSpeech {
+		id := ""
+		if s.model != nil {
+			id = s.model.String()
+		}
+		s.view.Preparation = ""
+		if now := current[id]; now.Status == models.Downloading {
+			s.view.Preparation = speechInstallHint(c, now.Progress)
+		}
+		delete(current, id)
+	}
 	for id, now := range current {
 		if page.statuses[id] != models.Downloading || now.Status == models.Downloading {
 			continue

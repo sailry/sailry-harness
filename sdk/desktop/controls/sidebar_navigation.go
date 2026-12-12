@@ -12,12 +12,27 @@ type SidebarPane = kit.SidebarPane
 // SidebarGroup draws a native collapsible title and optional actions.
 type SidebarGroup = kit.SidebarGroup
 
+// SidebarTree indents a group of child rows with the session tree guide.
+func SidebarTree(c *ui.Context, children func()) { kit.SidebarTree(c, children) }
+
+// SidebarTreeGuide uses the same guide inside a native tree item group.
+func SidebarTreeGuide(c *ui.Context, center float32) { kit.SidebarTreeGuide(c, center) }
+
+// SidebarSearch draws a full-width filter with an inset clear and close action.
+func SidebarSearch(c *ui.Context, query *string, open *bool, label, placeholder, closeLabel string) {
+	kit.SidebarSearch(c, query, open, label, placeholder, closeLabel)
+}
+
+// SidebarEmptyRow aligns a non-interactive hint with the child labels.
+func SidebarEmptyRow(c *ui.Context, text string) { kit.SidebarEmptyRow(c, text) }
+
 // SidebarFolderRow draws a generic collapsible folder row with optional
 // badge, hover actions, context menu, and indented children.
 type SidebarFolderRow = kit.SidebarFolderRow
 
 // SidebarListRow draws a selectable flat or nested sidebar row with optional
-// leading mark, 12px detail line, hover-aware trailing slot, and context menu.
+// leading mark, detail line, hover-aware trailing slot, and context menu.
+// DrawConnection uses the shared single-line layout with a trailing status dot.
 type SidebarListRow = kit.SidebarListRow
 
 // SidebarProjectRow draws a generic project row. For an inventory project,
@@ -56,4 +71,17 @@ func SidebarDetailEntry(c *ui.Context, key, title, detail string, selected, nest
 // at the head of its navigation. The caller binds OnClick.
 func NewSessionButton(c *ui.Context, key any, label string) ui.Element {
 	return kit.NewSessionButton(c, key, label)
+}
+
+// InspectorScroll places the scrollbar outside the shared content gutter.
+func InspectorScroll(c *ui.Context) ui.Element { return kit.InspectorScroll(c) }
+
+// InspectorList shows a limited set of rows with a local expansion control.
+func InspectorList(c *ui.Context, count, limit int, row func(*ui.Context, int)) {
+	kit.InspectorList(c, count, limit, row)
+}
+
+// InspectorActionRow shares one hover surface between a row and its menu.
+func InspectorActionRow(c *ui.Context, id, title, menuLabel string, disabled bool, open func(), content func(), menu func(*Menu)) {
+	kit.InspectorActionRow(c, id, title, menuLabel, disabled, open, content, menu)
 }

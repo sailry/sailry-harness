@@ -10,13 +10,13 @@ func First(timing protocol.DispatchTiming, timestamp int64) (int64, error) {
 	var first int64
 	switch timing.Kind {
 	case "once":
-		value, ok := timingValue[protocol.DispatchTimingOncePayload](timing.Data)
+		value, ok := protocol.DataAs[protocol.DispatchTimingOncePayload](timing.Data)
 		if !ok {
 			return 0, invalid("schedule timing is invalid")
 		}
 		first = value.AtMs
 	case "every":
-		value, ok := timingValue[protocol.DispatchTimingEveryPayload](timing.Data)
+		value, ok := protocol.DataAs[protocol.DispatchTimingEveryPayload](timing.Data)
 		if !ok {
 			return 0, invalid("schedule timing is invalid")
 		}
@@ -29,7 +29,7 @@ func First(timing protocol.DispatchTiming, timestamp int64) (int64, error) {
 		}
 		first = value.AnchorMs
 	case "weekly":
-		value, ok := timingValue[protocol.DispatchTimingWeeklyPayload](timing.Data)
+		value, ok := protocol.DataAs[protocol.DispatchTimingWeeklyPayload](timing.Data)
 		if !ok {
 			return 0, invalid("schedule timing is invalid")
 		}
@@ -63,7 +63,7 @@ func Occurrence(schedule protocol.DispatchSchedule, timestamp int64) (int64, *in
 	case "once":
 		return first, nil, nil
 	case "every":
-		value, ok := timingValue[protocol.DispatchTimingEveryPayload](schedule.Timing.Data)
+		value, ok := protocol.DataAs[protocol.DispatchTimingEveryPayload](schedule.Timing.Data)
 		if !ok {
 			return 0, nil, invalid("schedule timing is invalid")
 		}
@@ -78,7 +78,7 @@ func Occurrence(schedule protocol.DispatchSchedule, timestamp int64) (int64, *in
 		next := latest + interval
 		return latest, &next, nil
 	case "weekly":
-		value, ok := timingValue[protocol.DispatchTimingWeeklyPayload](schedule.Timing.Data)
+		value, ok := protocol.DataAs[protocol.DispatchTimingWeeklyPayload](schedule.Timing.Data)
 		if !ok {
 			return 0, nil, invalid("schedule timing is invalid")
 		}
@@ -97,17 +97,4 @@ func timingInterval(milliseconds uint64) (int64, error) {
 		return 0, invalid("schedule interval must be positive and representable")
 	}
 	return int64(milliseconds), nil
-}
-
-func timingValue[Value any](input any) (Value, bool) {
-	switch value := input.(type) {
-	case Value:
-		return value, true
-	case *Value:
-		if value != nil {
-			return *value, true
-		}
-	}
-	var empty Value
-	return empty, false
 }

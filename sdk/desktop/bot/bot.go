@@ -41,15 +41,18 @@ func Register(opts ...Option) shell.Module {
 
 // Option constructors.
 var (
-	WithAssociationNamespace = botdesktop.WithAssociationNamespace
-	WithProjectMentions      = botdesktop.WithProjectMentions
-	WithSidebarItemDecorator = botdesktop.WithSidebarItemDecorator
-	WithCreateMenuItems      = botdesktop.WithCreateMenuItems
-	WithHeaderActions        = botdesktop.WithHeaderActions
-	WithAboveChatSlot        = botdesktop.WithAboveChatSlot
-	WithInspectorSections    = botdesktop.WithInspectorSections
-	WithOverviewMeta         = botdesktop.WithOverviewMeta
-	WithProfileStats         = botdesktop.WithProfileStats
-	WithPromptStarters       = botdesktop.WithPromptStarters
-	WithDeepLinkHandler      = botdesktop.WithDeepLinkHandler
+	WithAssociationNamespace  = botdesktop.WithAssociationNamespace
+	WithProjectMentions       = botdesktop.WithProjectMentions
+	WithSidebarEmbed          = botdesktop.WithSidebarEmbed
+	WithSidebarItemDecorator  = botdesktop.WithSidebarItemDecorator
+	WithCreateMenuItems       = botdesktop.WithCreateMenuItems
+	WithHeaderActions         = botdesktop.WithHeaderActions
+	WithAboveChatSlot         = botdesktop.WithAboveChatSlot
+	WithInspectorSections     = botdesktop.WithInspectorSections
+	WithInspectorChannels     = botdesktop.WithInspectorChannels
+	WithOpenInspectorOnSelect = botdesktop.WithOpenInspectorOnSelect
+	WithOverviewMeta          = botdesktop.WithOverviewMeta
+	WithProfileStats          = botdesktop.WithProfileStats
+	WithPromptStarters        = botdesktop.WithPromptStarters
+	WithDeepLinkHandler       = botdesktop.WithDeepLinkHandler
 )

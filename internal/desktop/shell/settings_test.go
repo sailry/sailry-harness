@@ -178,7 +178,7 @@ func TestShortcutRecorder(t *testing.T) {
 	// panel's; ⌘B leaves the sidebar's saved choice there.
 	open, panel := a.NavOpen, a.PanelOpen
 	tt.Key(ui.Cmd, ui.KeyB)
-	tt.Key(ui.Cmd|ui.Alt, ui.KeyB)
+	tt.Key(ui.Cmd, ui.KeyD)
 	a.Do("page:files")
 	tt.Frame()
 	if a.PanelOpen == panel || a.NavOpen != open || a.Page != FilesPage {

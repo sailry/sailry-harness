@@ -3,17 +3,19 @@ package model
 import (
 	"bytes"
 	"context"
-	"io"
 	"net"
 	"net/http"
 	"net/url"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/sailry/sailry-harness/internal/link"
 	"github.com/sailry/sailry-harness/internal/protocol"
 	"golang.org/x/net/http/httpguts"
 )
+
+const pluginStallTimeout = 600 * time.Second
 
 func pluginAddress(value string) (*url.URL, error) {
 	address, err := url.Parse(value)
@@ -142,21 +144,27 @@ func (model *pluginModel) send(ctx context.Context, prepared protocol.PluginMode
 		return nil, &Failure{Kind: InvalidRequest, Message: "model request method is invalid"}
 	}
 	owner, cancel := context.WithCancel(ctx)
-	timer := time.AfterFunc(600*time.Second, cancel)
 	request, err := http.NewRequestWithContext(owner, method, target.String(), bytes.NewBufferString(body))
 	if err != nil {
-		timer.Stop()
 		cancel()
 		return nil, &Failure{Kind: InvalidRequest, Message: "model request is invalid"}
 	}
 	request.Header = headers
 	captureDispatch(request.Context())
+	stalled := &atomic.Bool{}
+	timer := time.AfterFunc(pluginStallTimeout, func() { stalled.Store(true); cancel() })
 	response, err := model.client.Do(request)
-	if err != nil {
-		timer.Stop()
+	headersInTime := timer.Stop()
+	if err != nil || !headersInTime {
 		cancel()
+		if response != nil && response.Body != nil {
+			response.Body.Close()
+		}
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
+		}
+		if !headersInTime {
+			return nil, stallError{idle: pluginStallTimeout}
 		}
 		if response == nil {
 			if failure := certificateVerificationFailure(err, model.capture.Secrets...); failure != nil {
@@ -165,29 +173,8 @@ func (model *pluginModel) send(ctx context.Context, prepared protocol.PluginMode
 		}
 		return nil, &Failure{Kind: Network, Message: "model connection failed", tcpDialTimeout: response == nil && isTCPDialTimeout(err)}
 	}
-	response.Body = &pluginResponseBody{ReadCloser: response.Body, timer: timer, cancel: cancel}
+	response.Body = &stallBody{ReadCloser: response.Body, limit: pluginStallTimeout, timer: timer, cancel: cancel, stalled: stalled}
 	return response, nil
-}
-
-type pluginResponseBody struct {
-	io.ReadCloser
-	timer  *time.Timer
-	cancel context.CancelFunc
-}
-
-func (body *pluginResponseBody) Read(buffer []byte) (int, error) {
-	body.timer.Reset(600 * time.Second)
-	count, err := body.ReadCloser.Read(buffer)
-	if count > 0 {
-		body.timer.Reset(600 * time.Second)
-	}
-	return count, err
-}
-
-func (body *pluginResponseBody) Close() error {
-	body.timer.Stop()
-	body.cancel()
-	return body.ReadCloser.Close()
 }
 
 func (model *pluginModel) public(value string) error {

@@ -16,15 +16,18 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
 )
 
-// Overview is the session's activity, which a conversation's header button
-// opens as a popover or, where the transcript leaves room beside it, shows
-// as a column (OverviewColumn): how the current turn goes, its task
+// Overview supplies the session activity shown in the right panel or the
+// compact fallback: how the current turn goes, its task
 // progress and subagents, the files the session changed, and its outputs
 // and sources, which the Host lists a page at a time.
 type Overview struct {
 	// Session is false on a draft, which has nothing to list: the button
 	// is disabled.
 	Session bool
+	// Usage is the same window snapshot as the composer meter.
+	Usage                          *conversation.ContextStats
+	sessionName, model, permission string
+	project                        *Project
 	// Turn tells there is a current turn: Status is how it goes and Elapsed
 	// how long it ran.
 	Turn     bool
@@ -37,6 +40,8 @@ type Overview struct {
 	Active bool
 	// Changes are the files the session's turns changed, each once.
 	Changes []OverviewChange
+	// GitChanges are the worktree's live Git totals and recent changed files.
+	GitChanges *Changes
 	// Output and Sources are the rows read so far. Citations are the
 	// current turn's cited pages, after the read sources.
 	Output, Sources []OverviewAsset
@@ -75,7 +80,19 @@ type OverviewChange struct {
 // empty reports whether the overview has nothing to show but its status.
 func (o *Overview) empty() bool {
 	return len(o.Children)+len(o.Steps)+len(o.Changes)+len(o.Output)+len(o.Sources)+len(o.Citations) == 0 &&
+		(o.GitChanges == nil || len(o.GitChanges.Recent) == 0) &&
 		!o.Loading && !o.Failed
+}
+
+func overviewDiffTotals(o *Overview) (added, removed int) {
+	if len(o.Changes) == 0 && o.GitChanges != nil {
+		return o.GitChanges.Added, o.GitChanges.Removed
+	}
+	for _, ch := range o.Changes {
+		added += ch.Added
+		removed += ch.Removed
+	}
+	return added, removed
 }
 
 // OverviewChild is a subagent of the current turn: Status is an i18n key,
@@ -126,16 +143,29 @@ func (s *OverviewState) sync(o *Overview) {
 	}
 }
 
-// OverviewButton toggles the activity card in a wide pane and opens the
-// popover in a narrow pane. The card's visibility is a window preference.
-func OverviewButton(c *ui.Context, s *OverviewState, o *Overview, size float32, hidden *bool) {
-	available := OverviewCardShown(o)
-	if !available || s.Docked {
+// OverviewButton keeps activity accessible on hosts without a details panel.
+func OverviewButton(c *ui.Context, s *OverviewState, o *Overview, size float32) {
+	s.Docked = false
+	if !OverviewCardShown(o) {
 		s.open = false
 	}
-	if !s.Docked {
+	s.sync(o)
+	overviewButton(c, s, o, size, s.open, func() { s.open = !s.open })
+}
+
+// OverviewPanelButton shares the overview badge and change totals with the
+// compact trigger. The panel owns selection and controls its own visibility.
+func OverviewPanelButton(c *ui.Context, s *OverviewState, o *Overview, size float32, shown bool, toggle func()) {
+	s.Docked = true
+	if s.open {
+		s.open = false
 		s.sync(o)
 	}
+	overviewButton(c, s, o, size, shown, toggle)
+}
+
+func overviewButton(c *ui.Context, s *OverviewState, o *Overview, size float32, shown bool, toggle func()) {
+	available := OverviewCardShown(o)
 	title := o.Title
 	if title == "" {
 		title = i18n.T(c, "chat_assets_title")
@@ -144,39 +174,45 @@ func OverviewButton(c *ui.Context, s *OverviewState, o *Overview, size float32, 
 	if icon == nil {
 		icon = icons.Tasks
 	}
-	shown := s.open
-	docked := s.Docked
-	if docked {
-		shown = !*hidden
-	}
-	toggle := func() {
-		if docked {
-			*hidden = !*hidden
-		} else {
-			s.open = !s.open
-		}
-	}
 	var trigger ui.Element
-	if o.Badge > 0 {
+	// Header counts belong to the worktree. Session checkpoints only
+	// describe the changes section inside the overview.
+	var added, removed int
+	if git := o.GitChanges; git != nil {
+		added, removed = git.Added, git.Removed
+	}
+	hasDiff := added > 0 || removed > 0
+	if o.Badge > 0 || hasDiff {
 		p := theme.Of(c)
 		bg := ui.Color{}
 		fg := p.MutedForeground
 		if shown {
-			bg = p.Hover
+			bg = p.SelectionAccent()
 			fg = p.Foreground
 		}
-		btn := ui.ButtonBase(c.Key("overview")).Height(size).PaddingX(8).Gap(5).Radius(8).
+		btn := ui.ButtonBase(c.Key("overview")).Height(size).PaddingX(8).Gap(6).Radius(8).
 			AlignItems(ui.Center).Cursor(ui.CursorPointer).Background(bg).TextColor(fg).
 			Label(title).Tooltip(title).Disabled(!available).OnClick(toggle)
+		if hasDiff {
+			btn.Description(fmt.Sprintf("+%d -%d", added, removed))
+		}
 		if !shown && btn.Hovered() {
 			btn.Background(p.Hover)
 		}
 		btn.Children(func() {
 			ui.Icon(c, icon).FontSize(14).Shrink(0)
-			if o.Attention {
-				kit.Badge(c.Key("count"), strconv.Itoa(o.Badge), kit.Caution)
-			} else {
-				ui.Text(c, strconv.Itoa(o.Badge)).FontSize(kit.CaptionFont).SingleLine().Shrink(0)
+			if o.Badge > 0 {
+				if o.Attention {
+					kit.Badge(c.Key("count"), strconv.Itoa(o.Badge), kit.Caution)
+				} else {
+					kit.Tag(c.Key("count"), strconv.Itoa(o.Badge)).Shrink(0)
+				}
+			}
+			if hasDiff {
+				ui.Row(c.Key("diff")).Gap(6).AlignItems(ui.Center).Shrink(0).Children(func() {
+					ui.Textf(c, "+%d", added).FontSize(kit.BadgeFont).FontFeatures("tnum").SingleLine().TextColor(p.Success)
+					ui.Textf(c, "-%d", removed).FontSize(kit.BadgeFont).FontFeatures("tnum").SingleLine().TextColor(p.Danger)
+				})
 			}
 		})
 		trigger = btn
@@ -193,7 +229,7 @@ func OverviewButton(c *ui.Context, s *OverviewState, o *Overview, size float32, 
 			})
 		}
 	}
-	if docked {
+	if s.Docked {
 		return
 	}
 	trigger.HasPopup(ui.PopupDialog)
@@ -219,52 +255,46 @@ func OverviewButton(c *ui.Context, s *OverviewState, o *Overview, size float32, 
 
 func overviewShadow(c *ui.Context, el ui.Element) ui.Element {
 	if theme.Of(c).Dark {
-		return el.NoShadow().Shadow(0, 4, 12, 0, ui.RGBA(0, 0, 0, 0.22))
+		return el.NoShadow().Shadow(0, 4, 12, 0, theme.Of(c).Tokens.BgMask.Alpha(0.22))
 	}
-	return el.NoShadow().Shadow(0, 3, 10, 0, ui.RGBA(0, 0, 0, 0.07))
+	return el.NoShadow().Shadow(0, 3, 10, 0, theme.Of(c).Tokens.BgMask.Alpha(0.07))
 }
 
 // OverviewCardShown reports whether the overview is a session's, which has
-// a card wherever there is room for one, its place fixed: with nothing to
-// list yet it says so in one line under its head.
+// a card wherever there is room for one, even before its first activity.
 func OverviewCardShown(o *Overview) bool { return o != nil && (o.Session || o.CustomBody != nil) }
 
-// OverviewWidth is the overview's width, as a popover and as a card.
+// OverviewWidth is the compact popover's width.
 const OverviewWidth = 320
 
 // overviewRows is how many rows a long section lists before a row that
 // shows it whole.
 const overviewRows = 3
 
-// OverviewCard is the activity card beside a wide transcript. Its header
-// shows the current turn's status, or the activity title before a turn.
-// The sections scroll within maxHeight only past it. Only a session has a
-// card (OverviewCardShown). It tells the owner it shows as the popover's
-// opening does, so the inventory is read for it.
-func OverviewCard(c *ui.Context, s *OverviewState, o *Overview, maxHeight float32) {
+// OverviewPanel draws only the content. The owning tab supplies the surface,
+// bounds and scrolling contract for a custom body.
+func OverviewPanel(c *ui.Context, s *OverviewState, o *Overview) {
+	if !OverviewCardShown(o) {
+		return
+	}
 	if !s.was {
 		s.was = true
+		s.more = false
 		if o.Opened != nil {
 			o.Opened(true)
 		}
-	}
-	if !OverviewCardShown(o) {
-		return
 	}
 	title := o.Title
 	if title == "" {
 		title = i18n.T(c, "chat_assets_title")
 	}
-	card := overviewShadow(c, kit.Floating(c, ui.Column(c.Key("overview-card"))).Width(OverviewWidth).Shrink(0).Clip().Radius(16).
-		Border(1, theme.Of(c).Border).Role(ui.RoleComplementary).Label(title))
-	card.Children(func() {
+	ui.Column(c.Key("overview-panel")).Fill().MinHeight(0).MinWidth(0).Clip().
+		Role(ui.RoleComplementary).Label(title).Children(func() {
 		if o.CustomBody != nil {
-			ui.Column(c.Key("overview-custom")).FillWidth().MaxHeight(maxHeight).Clip().Children(func() {
-				o.CustomBody(c, func() {})
-			})
+			o.CustomBody(c, func() {})
 			return
 		}
-		ui.Scroll(c.Key("overview-body")).FillWidth().MaxHeight(maxHeight).Padding(14, 12, 12, 12).
+		kit.InspectorScroll(c.Key("overview-body")).
 			Children(func() { s.body(c, o, false) })
 	})
 }
@@ -280,39 +310,46 @@ func OverviewClosed(s *OverviewState, o *Overview) {
 	}
 }
 
-// body is the overview: the current turn's status, then each section that
-// has rows, its count beside its name; a session with nothing yet says
-// what will show. popover closes the popover as a row opens what it names.
+// The popover keeps the compact run status. The docked panel starts with
+// the session identity and lets the transcript own the run status.
 func (s *OverviewState) body(c *ui.Context, o *Overview, popover bool) {
 	p := theme.Of(c)
-	ui.Column(c.Key("overview")).FillWidth().MinWidth(0).Gap(10).Children(func() {
-		// A quiet head, then every part a muted heading over a few rows,
-		// summed up where they are many, the parts set apart by a rule
-		// inset to the text.
-		rule := func(key string) {
-			ui.Row(c.Key("rule-" + key)).FillWidth().PaddingX(6).Children(func() {
-				ui.Box(c).FillWidth().Height(1).Background(p.Border)
-			})
+	gap, height := kit.InspectorGap, float32(36)
+	if popover {
+		gap, height = 8, 30
+	}
+	ui.Column(c.Key("overview")).FillWidth().MinWidth(0).Gap(gap).Children(func() {
+		if popover {
+			s.head(c, o)
+		} else if o.sessionName != "" {
+			o.sessionInfo(c)
 		}
-		s.head(c, o)
-		if o.empty() {
-			// One quiet line: what will come, not instructions.
-			ui.Column(c.Key("empty")).FillWidth().Padding(16, 12).Gap(8).AlignItems(ui.Center).
-				Radius(p.Radius).Border(1, kit.DashedBorder(p)).BorderStyle(ui.BorderDashed).
-				TextColor(p.MutedForeground).Children(func() {
-				ui.Icon(c, icons.Tasks).FontSize(18)
-				ui.Text(c, i18n.T(c, "chat_assets_waiting")).FontSize(kit.RowFont).TextAlign(ui.Center)
-			})
+		if !popover {
+			kit.InspectorDivider(c, "usage")
+			if o.Usage != nil && o.Usage.Tokens != nil {
+				ui.Column(c.Key("usage")).FillWidth().PaddingX(6).Children(func() {
+					conversation.ContextOverview(c, o.Usage)
+				})
+			} else {
+				kit.InspectorHeading(c).Children(func() {
+					ui.Text(c, i18n.T(c, "chat_assets_usage")).FontSize(kit.RowFont).TextColor(p.Foreground).MinWidth(0).Shrink(1)
+					ui.Text(c, i18n.T(c, "meter_state_unknown")).FontSize(kit.RowFont).TextColor(p.SecondaryInk()).Shrink(0)
+				})
+			}
+		}
+		if popover && o.empty() {
+			ui.Text(c.Key("empty"), i18n.T(c, "chat_assets_waiting")).PaddingX(6).
+				FontSize(kit.RowFont).TextColor(p.MutedForeground)
 			return
 		}
 		section := func(key, label string, trailing func(), rows func()) {
-			rule(key)
+			kit.InspectorDivider(c, key)
 			open := !s.folded[key]
-			ui.Column(c.Key(key)).FillWidth().MinWidth(0).Gap(2).Children(func() {
-				ui.Row(c.Key("heading")).FillWidth().Height(28).Gap(8).PaddingX(6).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
+			kit.InspectorRows(c, key).Children(func() {
+				kit.InspectorHeading(c).Children(func() {
 					title := i18n.T(c, label)
 					toggle := ui.ButtonBase(c.Key("title")).Label(title).Expanded(open).FillHeight().Shrink(1).MinWidth(0).Gap(4).
-						Justify(ui.Start).Cursor(ui.CursorPointer).TextColor(p.MutedForeground)
+						Justify(ui.Start).Cursor(ui.CursorPointer).TextColor(p.Foreground)
 					hovered := toggle.Hovered()
 					toggle.Children(func() {
 						ui.Text(c, title).FontSize(kit.RowFont).SingleLine().Shrink(1).MinWidth(0)
@@ -339,8 +376,21 @@ func (s *OverviewState) body(c *ui.Context, o *Overview, popover bool) {
 				}
 			})
 		}
+		// Keep docked sections in place even before the session has activity.
+		// The compact popover only lists populated sections.
+		placeholder := func(key, heading, empty string, icon *ui.SVG) {
+			if popover {
+				return
+			}
+			section(key, heading, nil, func() {
+				ui.Row(c.Key("empty")).FillWidth().MinWidth(0).MinHeight(32).PaddingX(6).Gap(8).AlignItems(ui.Center).TextColor(p.SecondaryInk()).Children(func() {
+					ui.Icon(c, icon).FontSize(kit.IconFont).Shrink(0)
+					ui.Text(c, i18n.T(c, empty)).FontSize(kit.RowFont).Shrink(1).MinWidth(0)
+				})
+			})
+		}
 		ghost := func(key, name string, content func()) ui.Element {
-			return kit.Ghost(c.Key(key), name, false).FillWidth().MinWidth(0).Height(30).PaddingX(6).Gap(10).Justify(ui.Start).
+			return kit.Ghost(c.Key(key), name, false).FillWidth().MinWidth(0).Height(height).PaddingX(6).Gap(9).Justify(ui.Start).
 				Children(content)
 		}
 		// A row opens what it names, closing the popover; expand lists a
@@ -362,7 +412,7 @@ func (s *OverviewState) body(c *ui.Context, o *Overview, popover bool) {
 			})
 		}
 		name := func(text string) ui.Element {
-			return ui.Text(c, text).FontSize(kit.RowFont).SingleLine().Grow(1).Shrink(1).MinWidth(0)
+			return ui.Text(c, text).FontSize(kit.RowFont).SingleLine().Ellipsis("…").Grow(1).Shrink(1).MinWidth(0)
 		}
 		// capped lists a section's first rows, then a row showing it whole.
 		// A foldable section shown whole ends in a row folding it back, so a
@@ -382,10 +432,11 @@ func (s *OverviewState) body(c *ui.Context, o *Overview, popover bool) {
 			}
 			switch {
 			case shown < n:
-				all := i18n.T(c, "chat_assets_all") + " " + strconv.Itoa(n)
-				b := expand("all-"+key, all, key, func() {
+				label, count := i18n.T(c, "chat_assets_all"), strconv.Itoa(n)
+				b := expand("all-"+key, label+" "+count, key, func() {
 					ui.Icon(c, icons.ChevronDown).FontSize(15).Shrink(0)
-					name(all)
+					ui.Text(c, label).FontSize(kit.RowFont).SingleLine().Shrink(1).MinWidth(0)
+					kit.Tag(c.Key("count"), count).Shrink(0)
 				}).TextColor(p.MutedForeground)
 				if refolded {
 					b.AutoFocus().ScrollIntoView()
@@ -403,7 +454,7 @@ func (s *OverviewState) body(c *ui.Context, o *Overview, popover bool) {
 		}
 		tally := func(text string) func() {
 			return func() {
-				ui.Text(c, text).FontSize(kit.CaptionFont).FontFeatures("tnum").SingleLine().Shrink(0).TextColor(p.MutedForeground)
+				kit.Tag(c.Key("count"), text).FontFeatures("tnum").Shrink(0)
 			}
 		}
 		if n := len(o.Steps); n > 0 {
@@ -420,6 +471,8 @@ func (s *OverviewState) body(c *ui.Context, o *Overview, popover bool) {
 					conversation.QuietSteps(c, o.Steps, o.Active)
 				})
 			})
+		} else {
+			placeholder("progress", "chat_assets_progress", "chat_assets_no_progress", icons.ListChecks)
 		}
 		if n := len(o.Children); n > 0 {
 			section("activity", "chat_assets_activity", nil, func() {
@@ -446,7 +499,7 @@ func (s *OverviewState) body(c *ui.Context, o *Overview, popover bool) {
 								})
 							}
 						})
-						name(summary)
+						kit.Tag(c.Key("count"), fmt.Sprintf("%d/%d", done, n)).FontFeatures("tnum").Shrink(0)
 						if running {
 							kit.BusySized(c, 12)
 						}
@@ -470,21 +523,39 @@ func (s *OverviewState) body(c *ui.Context, o *Overview, popover bool) {
 					}
 				}
 			})
+		} else {
+			placeholder("activity", "chat_assets_activity", "chat_assets_no_activity", icons.Users)
 		}
-		if len(o.Changes) > 0 {
-			added, removed := 0, 0
-			for _, ch := range o.Changes {
-				added, removed = added+ch.Added, removed+ch.Removed
+		fileIcon := func(icon *ui.SVG, ink ui.Color) {
+			if icon == nil {
+				icon = icons.File
 			}
-			cols := changeLineColumns(added, removed)
-			section("changes", "chat_assets_changes", func() { lines(c, added, removed, cols) }, func() {
-				capped("changes", len(o.Changes), true, func(i int) {
-					ch := o.Changes[i]
-					file := path.Base(ch.Path)
+			ui.Box(c).Size(22, 22).Shrink(0).Radius(p.Radius).Center().Background(ink.Alpha(0.13)).Children(func() {
+				ui.Icon(c, icon).FontSize(14).TextColor(ink)
+			})
+		}
+		changes := o.Changes
+		if len(changes) > 0 || o.GitChanges != nil && len(o.GitChanges.Recent) > 0 {
+			added, removed := overviewDiffTotals(o)
+			n := len(changes)
+			if n == 0 {
+				n = len(o.GitChanges.Recent)
+			}
+			cols := kit.MeasureChangeColumns(c, added, removed)
+			section("changes", "chat_assets_changes", func() { cols.Draw(c, added, removed) }, func() {
+				capped("changes", n, true, func(i int) {
+					var ch OverviewChange
+					if len(changes) > 0 {
+						ch = changes[i]
+					} else {
+						f := o.GitChanges.Recent[i]
+						ch = OverviewChange{Path: f.Path, Added: f.Added, Removed: f.Removed}
+					}
+					file := overviewFileName(ch.Path)
 					b := row("change-"+ch.Path, ch.Path, func() {
-						ui.Icon(c, icons.File).FontSize(16).Shrink(0).TextColor(p.MutedForeground)
+						fileIcon(icons.File, p.Primary)
 						name(file)
-						lines(c, ch.Added, ch.Removed, cols)
+						cols.Draw(c, ch.Added, ch.Removed)
 					}, func() {
 						if o.OpenChange != nil {
 							o.OpenChange(ch.Turn, ch.Path)
@@ -495,30 +566,30 @@ func (s *OverviewState) body(c *ui.Context, o *Overview, popover bool) {
 					}
 				})
 			})
+		} else {
+			placeholder("changes", "chat_assets_changes", "git_no_changes", icons.GitBranch)
 		}
-		asset := func(a OverviewAsset) {
+		asset := func(a OverviewAsset, ink ui.Color) {
 			label := a.Label
 			if label == "" {
-				label = a.Name
+				label = overviewFileName(a.Name)
 			}
 			b := row("asset-"+a.ID, a.Name, func() {
-				ui.Icon(c, a.Icon).FontSize(15).Shrink(0).TextColor(p.MutedForeground)
+				fileIcon(a.Icon, ink)
 				name(label)
+				ui.Icon(c, icons.ChevronRight).FontSize(14).Shrink(0).TextColor(p.MutedForeground)
 			}, func() { o.OpenAsset(a.ID) })
 			if label != a.Name {
 				kit.Tooltip(c, b, a.Name)
 			}
 		}
-		if len(o.Output) > 0 {
-			section("output", "chat_assets_output", nil, func() {
-				capped("output", len(o.Output), false, func(i int) { asset(o.Output[i]) })
-			})
-		}
+		// An unread page can still contain the first source or output.
+		inventoryComplete := !o.Loading && !o.Failed && !o.More
 		if n := len(o.Sources) + len(o.Citations); n > 0 {
 			section("sources", "chat_assets_sources", nil, func() {
 				capped("sources", n, false, func(i int) {
 					if i < len(o.Sources) {
-						asset(o.Sources[i])
+						asset(o.Sources[i], p.MutedForeground)
 						return
 					}
 					i -= len(o.Sources)
@@ -528,15 +599,24 @@ func (s *OverviewState) body(c *ui.Context, o *Overview, popover bool) {
 						label = source.URI
 					}
 					b := row("source-"+strconv.Itoa(i), label, func() {
-						ui.Icon(c, icons.Globe).FontSize(16).Shrink(0).TextColor(p.MutedForeground)
+						fileIcon(icons.Globe, p.Info)
 						name(label)
 						if host := siteOf(source.URI); host != "" && host != label {
-							ui.Text(c, host).FontSize(kit.CaptionFont).SingleLine().Shrink(1).MinWidth(0).MaxWidth(120).TextColor(p.MutedForeground)
+							ui.Text(c, host).FontSize(kit.RowFont).SingleLine().Shrink(1).MinWidth(0).MaxWidth(120).TextColor(p.MutedForeground)
 						}
 					}, func() { o.OpenSource(source.URI) })
 					kit.Tooltip(c, b, source.URI)
 				})
 			})
+		} else if inventoryComplete {
+			placeholder("sources", "chat_assets_sources", "chat_assets_no_sources", icons.Globe)
+		}
+		if len(o.Output) > 0 {
+			section("output", "chat_assets_output", nil, func() {
+				capped("output", len(o.Output), false, func(i int) { asset(o.Output[i], p.Success) })
+			})
+		} else if inventoryComplete {
+			placeholder("output", "chat_assets_output", "chat_assets_no_output", icons.Package)
 		}
 		// Only the Host's inventory waits for its read; what the transcript
 		// holds shows at once.
@@ -560,6 +640,13 @@ func (s *OverviewState) body(c *ui.Context, o *Overview, popover bool) {
 			})
 		}
 	})
+}
+
+func overviewFileName(name string) string {
+	if name == "" || strings.Contains(name, "://") {
+		return name
+	}
+	return path.Base(strings.ReplaceAll(name, `\`, "/"))
 }
 
 // head is the overview's quiet first line: the current turn's mark, state
@@ -589,48 +676,10 @@ func (s *OverviewState) head(c *ui.Context, o *Overview) {
 			}
 			ui.Text(c, state).FontSize(kit.RowFont).SingleLine().Grow(1).Shrink(1).MinWidth(0)
 			if o.Turn && o.Elapsed > 0 {
-				ui.Text(c, conversation.Elapsed(o.Elapsed)).FontSize(kit.CaptionFont).FontFeatures("tnum").SingleLine().Shrink(0).
+				ui.Text(c, conversation.Elapsed(o.Elapsed)).FontSize(kit.RowFont).FontFeatures("tnum").SingleLine().Shrink(0).
 					TextColor(p.MutedForeground)
 			}
 		})
-	})
-}
-
-type lineColumns struct {
-	addW, remW float32
-}
-
-func changeLineColumns(totalAdd, totalRem int) lineColumns {
-	colW := func(n int) float32 {
-		if n <= 0 {
-			return 0
-		}
-		return float32(len(strconv.Itoa(n))*8 + 10)
-	}
-	return lineColumns{addW: colW(totalAdd), remW: colW(totalRem)}
-}
-
-// lines are a change's line counts, added in the success color and removed
-// in the danger color, in right-aligned tabular columns at CaptionFont (12px).
-func lines(c *ui.Context, added, removed int, cols lineColumns) {
-	p := theme.Of(c)
-	ui.Row(c.Key("lines")).Gap(6).AlignItems(ui.Center).Shrink(0).Children(func() {
-		if cols.addW > 0 {
-			text := ""
-			if added > 0 {
-				text = "+" + strconv.Itoa(added)
-			}
-			ui.Text(c, text).FontSize(kit.CaptionFont).FontFeatures("tnum").SingleLine().
-				Width(cols.addW).TextAlign(ui.End).TextColor(p.Success)
-		}
-		if cols.remW > 0 {
-			text := ""
-			if removed > 0 {
-				text = "−" + strconv.Itoa(removed)
-			}
-			ui.Text(c, text).FontSize(kit.CaptionFont).FontFeatures("tnum").SingleLine().
-				Width(cols.remW).TextAlign(ui.End).TextColor(p.Danger)
-		}
 	})
 }
 

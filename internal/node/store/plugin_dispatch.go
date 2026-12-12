@@ -19,7 +19,7 @@ func checkPluginDispatchTargets(ctx context.Context, db *sql.Conn, scope protoco
 	var topic string
 	switch action.Kind {
 	case "enqueue":
-		input, valid := dispatchValue[protocol.DispatchCommandEnqueuePayload](action.Data)
+		input, valid := protocol.DataAs[protocol.DispatchCommandEnqueuePayload](action.Data)
 		if !valid {
 			return invalid("invalid dispatch enqueue")
 		}
@@ -29,13 +29,13 @@ func checkPluginDispatchTargets(ctx context.Context, db *sql.Conn, scope protoco
 		}
 		handlers = append(handlers, handler)
 	case "publish":
-		input, valid := dispatchValue[protocol.DispatchCommandPublishPayload](action.Data)
+		input, valid := protocol.DataAs[protocol.DispatchCommandPublishPayload](action.Data)
 		if !valid {
 			return invalid("invalid dispatch publication")
 		}
 		topic = input.Topic
 	case "save_schedule":
-		input, valid := dispatchValue[protocol.DispatchSchedule](action.Data)
+		input, valid := protocol.DataAs[protocol.DispatchSchedule](action.Data)
 		if !valid {
 			return invalid("invalid dispatch schedule")
 		}

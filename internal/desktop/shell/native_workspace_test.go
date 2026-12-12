@@ -27,6 +27,7 @@ func TestNativeWorkspaceSlots(t *testing.T) {
 				Close:  func(*ui.Context) { closes++ },
 			}
 			if active {
+				slots.Tabs = func(c *ui.Context) { ui.Button(c, "Fixture document") }
 				slots.Navigation = func(c *ui.Context) { ui.Text(c, "Fixture files") }
 				slots.Details = func(c *ui.Context) { ui.Text(c, "Fixture session") }
 				slots.DetailsHeader = func(c *ui.Context) { ui.Text(c, "Fixture session heading") }
@@ -47,14 +48,16 @@ func TestNativeWorkspaceSlots(t *testing.T) {
 	tester := ui.NewTesterWith(a.View, 1280, 820, opaque)
 	tester.SetLocale("en")
 	still(tester)
-	if a.HasNavigation() || a.hasDetails() || !tester.HasText("Fixture actions") || !tester.HasText("Fixture tab") {
+	tab, hasTab := headerButton(tester, "Fixture tab")
+	actions, hasActions := tester.Find("Fixture actions")
+	if a.HasNavigation() || a.hasDetails() || !hasActions || !hasTab || actions.Y+actions.H > HeaderHeight || actions.X < tab.Bounds.X+tab.Bounds.W {
 		t.Fatal("the landing page did not show the header without resource columns")
 	}
 	active = true
 	still(tester)
 	files, shown := tester.Find("Fixture files")
 	main, mainShown := tester.Find("Fixture PTY")
-	if !shown || !mainShown || !a.NavShown() || files.X < RailWidth || main.X < RailWidth+280 || sessionsShown(tester) {
+	if !shown || !mainShown || !a.NavShown() || files.X < RailWidth || main.X < RailWidth+280+cardGap+1 || sessionsShown(tester) {
 		t.Fatalf("resource navigation %v and terminal %v did not share the shell columns", files, main)
 	}
 	if tester.HasText("Fixture session") || a.pluginWorkspacePrefs().Width != 360 {
@@ -64,7 +67,7 @@ func TestNativeWorkspaceSlots(t *testing.T) {
 	settle(tester)
 	panel, panelShown := tester.Find("Fixture session")
 	heading, headingShown := tester.Find("Fixture session heading")
-	if !panelShown || !headingShown || panel.X < 1280-360 || heading.Y >= HeaderHeight || panel.Y < HeaderHeight {
+	if !panelShown || !headingShown || panel.X != 1280-cardGap-360+1 || heading.X != 1280-cardGap-360+1+14 || !inPanelStrip(heading, 1280-cardGap-360) || panel.Y != HeaderHeight+1+panelStripHeight {
 		t.Fatalf("details %v and header %v were not drawn in their shell slots", panel, heading)
 	}
 	tester.Key(ui.Cmd, ui.KeyB)
@@ -76,6 +79,12 @@ func TestNativeWorkspaceSlots(t *testing.T) {
 	settle(tester)
 	if !a.NavShown() || !tester.HasText("Fixture files") {
 		t.Fatal("the shell navigation toggle did not restore the files")
+	}
+	if _, ok := headerButton(tester, "Fixture document"); !ok {
+		t.Fatal("the workspace document was not in the Shell tab strip")
+	}
+	if _, ok := headerButton(tester, "Fixture tab"); !ok {
+		t.Fatal("the workspace title did not stay in the Shell strip")
 	}
 	clickButton(t, tester, "Fixture PTY")
 	tester.Key(ui.Cmd, ui.KeyW)
@@ -94,9 +103,21 @@ func TestNativeWorkspaceSlots(t *testing.T) {
 	if closes != 3 || a.Page != route {
 		t.Fatal("consecutive Close Tab after closing a header tab did not keep focus in the workspace")
 	}
+	clickButton(t, tester, "Fixture document")
+	a.Do(CloseFocused.ID)
+	tester.Frame()
+	if closes != 4 || a.Page != route {
+		t.Fatal("Close Tab from the window strip missed the workspace action")
+	}
+	clickButton(t, tester, "Fixture document")
+	tester.Key(ui.Cmd, ui.KeyW)
+	tester.Frame()
+	if closes != 5 || a.Page != route {
+		t.Fatal("the tab shortcut missed the workspace action")
+	}
 	a.Navigate(ConversationPage)
 	still(tester)
-	if tester.HasText("Fixture files") || tester.HasText("Fixture session") || tester.HasText("Fixture tab") {
+	if tester.HasText("Fixture document") || tester.HasText("Fixture files") || tester.HasText("Fixture session") || tester.HasText("Fixture tab") {
 		t.Fatal("leaving the native route kept its slots")
 	}
 }
@@ -120,7 +141,7 @@ func TestNativeWorkspaceHideDetailsToggle(t *testing.T) {
 
 	slots.HideDetailsToggle = true
 	still(tester)
-	if _, ok := headerButton(tester, details); ok {
+	if buttons(tester, details) != 0 {
 		t.Fatal("the details toggle was still rendered for an opted-in workspace without details")
 	}
 
@@ -128,7 +149,7 @@ func TestNativeWorkspaceHideDetailsToggle(t *testing.T) {
 	slots.DetailsHeader = func(c *ui.Context) { ui.Text(c, "Fixture details heading") }
 	a.RevealDetails()
 	still(tester)
-	if _, ok := headerButton(tester, details); ok {
+	if buttons(tester, details) != 0 {
 		t.Fatal("the details toggle was still rendered with the details panel open")
 	}
 	if !tester.HasText("Fixture details body") || !tester.HasText("Fixture details heading") {

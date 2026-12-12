@@ -52,11 +52,11 @@ func exportPlugins(ctx context.Context, db *sql.Conn, _ protocol.NodeID, documen
 			if info.Origin != nil {
 				switch info.Origin.Kind {
 				case "registry":
-					if origin, ok := dispatchValue[protocol.PluginOriginRegistryPayload](info.Origin.Data); ok {
+					if origin, ok := protocol.DataAs[protocol.PluginOriginRegistryPayload](info.Origin.Data); ok {
 						entry.Registry = &origin.Source
 					}
 				case "online":
-					if origin, ok := dispatchValue[protocol.PluginOriginOnlinePayload](info.Origin.Data); ok {
+					if origin, ok := protocol.DataAs[protocol.PluginOriginOnlinePayload](info.Origin.Data); ok {
 						entry.Repository = &origin
 						entry.RepositorySkill = info.Skill != nil
 					}

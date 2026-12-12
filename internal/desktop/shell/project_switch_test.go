@@ -3,6 +3,8 @@ package shell
 import (
 	"testing"
 
+	"github.com/egoist/mygo/ui"
+
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/preview"
 )
@@ -33,16 +35,17 @@ func TestProjectPageSwitchesProject(t *testing.T) {
 			a.Navigate(FilesPage)
 			settle(tt)
 			if test.noChatProject && !tt.HasText(i18n.In("en", "shell_sessions")) {
-				t.Fatalf("the Files breadcrumb has no chat fallback: %q", tt.Texts())
+				t.Fatalf("the Files tab strip has no chat fallback: %q", tt.Texts())
 			}
 
 			openMenu := func() {
 				t.Helper()
-				b, ok := tt.Access(i18n.In("en", "projects"))
-				if !ok {
+				menu, ok := tt.AccessByRole(ui.RoleMenuButton, i18n.In("en", "projects"))
+				b := menu.Bounds
+				if !ok || b.Y+b.H > HeaderHeight {
 					t.Fatalf("no project switcher: %q", tt.Texts())
 				}
-				tt.ClickAt(b.Bounds.X+b.Bounds.W/2, b.Bounds.Y+b.Bounds.H/2)
+				tt.ClickAt(b.X+b.W/2, b.Y+b.H/2)
 				tt.Frame()
 			}
 			openMenu()

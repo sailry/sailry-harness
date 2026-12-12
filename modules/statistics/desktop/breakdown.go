@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/sailry/sailry-harness/internal/desktop/conversation"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
@@ -27,22 +28,23 @@ type usageCatalogNames struct {
 }
 
 type breakdownItem struct {
-	id        string
-	name      string
-	note      string
-	provider  string
-	responses uint64
-	reported  uint64
-	tokens    *protocol.ConversationUsage
-	hasTotal  bool
-	total     uint64
-	hasHit    bool
-	hit       float64
-	hasShare  bool
-	share     float64
-	hasCost   bool
-	cost      string
-	costData  *protocol.UsageCost
+	id           string
+	name         string
+	note         string
+	provider     string
+	responses    uint64
+	reported     uint64
+	tokens       *protocol.ConversationUsage
+	hasTotal     bool
+	total        uint64
+	hasHit       bool
+	missingCache bool
+	hit          float64
+	hasShare     bool
+	share        float64
+	hasCost      bool
+	cost         string
+	costData     *protocol.UsageCost
 }
 
 func estimateTextWidth(text string) int {
@@ -249,6 +251,9 @@ func buildBreakdown(groups []scopedUsageGroup, mode string, names usageCatalogNa
 			byID[ident.id] = row
 		}
 		cov := tokenCoverage(sg.Group.Metrics)
+		if cov.responses > 0 && !cacheComplete(sg.Group.Metrics) {
+			row.missingCache = true
+		}
 		row.responses += cov.responses
 		row.reported += cov.reported
 		if cov.tokens != nil {
@@ -276,8 +281,8 @@ func buildBreakdown(groups []scopedUsageGroup, mode string, names usageCatalogNa
 			row.hasTotal = true
 			row.total = p[0] + p[1] + p[2]
 			knownSum += row.total
-			if row.reported == row.responses {
-				row.hit, row.hasHit = ratioPercent(p[0], row.tokens.Input)
+			if !row.missingCache && row.responses > 0 {
+				row.hit, row.hasHit = conversation.CacheHitRate(&row.tokens.Input, &row.tokens.CachedInput)
 			}
 		}
 		if row.costData != nil {

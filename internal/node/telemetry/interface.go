@@ -2,6 +2,7 @@ package telemetry
 
 import (
 	"bytes"
+	"io"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -208,8 +209,16 @@ func trace(reduced []byte, wanted string) (class string, frames *sentry.Stacktra
 // report sends one interface failure while error reports are on, under the
 // same hourly limit as every other report. kind is "hang" or "crash".
 func (c *Control) report(kind string, reduced []byte) {
+	if send := c.prepareReport(kind, reduced); send != nil {
+		send(reduced)
+	}
+}
+
+// Snapshot the original timestamp, stack, breadcrumbs and consent before the
+// follow-up. A later opt-in must never authorize an earlier hang.
+func (c *Control) prepareReport(kind string, reduced []byte) func([]byte) {
 	if c == nil {
-		return
+		return nil
 	}
 	wanted := ""
 	if kind == "hang" {
@@ -224,34 +233,50 @@ func (c *Control) report(kind string, reduced []byte) {
 	c.mu.Lock()
 	if !c.errorsLocked() || c.closing {
 		c.mu.Unlock()
-		return
+		return nil
 	}
 	area := "interface"
 	if c.application == "host" && kind == "crash" {
 		area = "host"
 	}
 	event := c.eventLocked(kind, logging.Fields{"area": area, "operation": kind, "code": class}, frames)
-	if !c.admitLocked(event.Fingerprint[0], time.Now()) || c.inFlight >= reportsInFlight {
-		c.mu.Unlock()
-		return
+	// These are observed stack components, not inferred causes. They are
+	// intentionally excluded from the grouping key.
+	for _, frame := range frames.Frames {
+		switch frame.Module {
+		case "github.com/egoist/mygo/internal/gpu/metal", "github.com/egoist/mygo/internal/gpu/d3d11", "github.com/egoist/mygo/internal/gpu/gl":
+			event.Contexts["sailry"]["stack_component"] = filepath.Base(frame.Module)
+		case "github.com/egoist/mygo/internal/windows":
+			event.Contexts["sailry"]["stack_component"] = "windows"
+		case "turso.tech/database/tursogo":
+			event.Contexts["sailry"]["stack_component"] = "turso"
+		}
 	}
-	event.Attachments = []*sentry.Attachment{{Filename: "goroutines.txt", ContentType: "text/plain", Payload: reduced}}
-	c.inFlight++
-	c.reports.Add(1)
 	scope := c.errorScope
 	c.mu.Unlock()
-	go func() {
-		defer c.reports.Done()
+	return func(payload []byte) {
 		c.mu.Lock()
-		allowed := c.errorsLocked() && scope.Err() == nil
-		c.mu.Unlock()
-		if allowed {
-			c.send(scope, event)
+		if c.closing || scope.Err() != nil || c.inFlight >= reportsInFlight || !c.admitLocked(event.Fingerprint[0], time.Now()) {
+			c.mu.Unlock()
+			return
 		}
-		c.mu.Lock()
-		c.inFlight--
+		event.Attachments = []*sentry.Attachment{{Filename: "goroutines.txt", ContentType: "text/plain", Payload: payload}}
+		c.inFlight++
+		c.reports.Add(1)
 		c.mu.Unlock()
-	}()
+		go func() {
+			defer c.reports.Done()
+			c.mu.Lock()
+			allowed := c.errorsLocked() && scope.Err() == nil
+			c.mu.Unlock()
+			if allowed {
+				c.send(scope, event)
+			}
+			c.mu.Lock()
+			c.inFlight--
+			c.mu.Unlock()
+		}()
+	}
 }
 
 // Crash is the reduced trace of the fatal panic that ended the previous run.
@@ -267,7 +292,16 @@ type Crash struct{ reduced []byte }
 func CatchCrashes(directory string) (*Crash, error) {
 	output := filepath.Join(directory, crashOutput)
 	var crash *Crash
-	if raw, err := os.ReadFile(output); err == nil && len(raw) > 0 {
+	// Bound recovery memory even when the runtime wrote a very large dump.
+	var raw []byte
+	if previous, err := os.Open(output); err == nil {
+		raw, err = io.ReadAll(io.LimitReader(previous, stackLimit))
+		_ = previous.Close()
+		if err != nil {
+			return nil, err
+		}
+	}
+	if len(raw) > 0 {
 		crash = &Crash{reduced: reduce(raw)}
 		if err := os.WriteFile(filepath.Join(directory, CrashFile), crash.reduced, 0o600); err != nil {
 			return nil, err
@@ -325,13 +359,14 @@ type Watchdog struct {
 	touched   time.Time
 	// pending is when the unanswered heartbeat was asked for, or when the
 	// measurement last restarted.
-	pending  time.Time
-	waiting  bool
-	reported bool
-	graceSeq uint64
-	grace    map[uint64]time.Time
-	stop     chan struct{}
-	done     sync.WaitGroup
+	pending   time.Time
+	waiting   bool
+	hungSince time.Time     // start of the heartbeat that crossed HangAfter
+	recovered time.Duration // elapsed heartbeat time, drained on the watchdog thread
+	graceSeq  uint64
+	grace     map[uint64]time.Time
+	stop      chan struct{}
+	done      sync.WaitGroup
 }
 
 // NewWatchdog returns a stopped watchdog; Touch starts it.
@@ -455,6 +490,44 @@ func (w *Watchdog) watch() {
 	defer w.done.Done()
 	clock := w.options.Clock
 	last := clock.Now()
+	var followUp func([]byte)
+	flush := func(sample bool) {
+		w.mu.Lock()
+		elapsed := w.recovered
+		w.recovered = 0
+		sample = followUp != nil && sample && w.waiting && !w.closed && w.visible &&
+			!w.suspended && w.paused == 0 && !w.inGraceLocked(clock.Now())
+		w.mu.Unlock()
+
+		var supplement []byte
+		if sample {
+			supplement = mainSample()
+			// The UI might have resumed while the runtime stopped the world.
+			w.mu.Lock()
+			if !w.waiting {
+				supplement = nil
+				elapsed, w.recovered = w.recovered, 0
+			}
+			w.mu.Unlock()
+		}
+		if elapsed > 0 {
+			supplement = append(supplement, "heartbeat.recovered_ms:"...)
+			supplement = strconv.AppendInt(supplement, elapsed.Milliseconds(), 10)
+			supplement = append(supplement, '\n')
+		}
+		if len(supplement) != 0 {
+			// Never recreate a deleted trace or block the UI on disk writes.
+			if f, err := os.OpenFile(filepath.Join(w.options.Directory, HangFile), os.O_APPEND|os.O_WRONLY, 0); err == nil {
+				_, _ = f.Write(supplement)
+				_ = f.Close()
+			}
+		}
+		if followUp != nil {
+			followUp(supplement)
+			followUp = nil
+		}
+	}
+	defer flush(false)
 	for {
 		timer := clock.NewTimer(watchInterval)
 		select {
@@ -469,6 +542,7 @@ func (w *Watchdog) watch() {
 		now := clock.Now()
 		stalled := now.Sub(last) >= 2*watchInterval
 		last = now
+		flush(!stalled)
 
 		w.mu.Lock()
 		if w.closed {
@@ -490,13 +564,17 @@ func (w *Watchdog) watch() {
 			w.mu.Unlock()
 			go w.options.Ping(func() {
 				w.mu.Lock()
-				w.waiting, w.reported = false, false
+				w.waiting = false
+				if !w.hungSince.IsZero() {
+					w.recovered = clock.Now().Sub(w.hungSince)
+					w.hungSince = time.Time{}
+				}
 				w.mu.Unlock()
 			})
-		case !w.reported && !w.inGraceLocked(now) && now.Sub(w.pending) >= HangAfter:
-			w.reported = true
+		case w.hungSince.IsZero() && !w.inGraceLocked(now) && now.Sub(w.pending) >= HangAfter:
+			w.hungSince = w.pending
 			w.mu.Unlock()
-			w.hang()
+			followUp = w.hang()
 			// Writing the trace took time the interface is not charged for.
 			last = clock.Now()
 		default:
@@ -505,10 +583,12 @@ func (w *Watchdog) watch() {
 	}
 }
 
-// hang keeps and reports every goroutine's reduced trace.
-func (w *Watchdog) hang() {
+// hang saves the trace immediately. The next tick completes the one report
+// with a second sample only when the same heartbeat is still pending.
+func (w *Watchdog) hang() func([]byte) {
 	buffer := make([]byte, stackLimit)
 	reduced := reduce(buffer[:runtime.Stack(buffer, true)])
+	send := w.options.Control.prepareReport("hang", reduced)
 	if probe := w.options.ProbeNativeWindow; probe != nil {
 		status := "native_window.unavailable\n"
 		if replied, measured := probe(); measured {
@@ -531,5 +611,26 @@ func (w *Watchdog) hang() {
 	}
 	// A trace that cannot be kept is still reported.
 	_ = os.WriteFile(filepath.Join(w.options.Directory, HangFile), reduced, 0o600)
-	w.options.Control.report("hang", reduced)
+	if send != nil {
+		return func(supplement []byte) { send(append(reduced, supplement...)) }
+	}
+	// A follow-up is still useful locally when telemetry is off.
+	return func([]byte) {}
+}
+
+// mainSample retains only the interface goroutine. Taking another full
+// attachment would duplicate unrelated goroutines and increase report size.
+func mainSample() []byte {
+	buffer := make([]byte, stackLimit)
+	raw := buffer[:runtime.Stack(buffer, true)]
+	const header = "goroutine 1 "
+	if !bytes.HasPrefix(raw, []byte(header)) {
+		start := bytes.Index(raw, []byte("\n"+header))
+		if start < 0 {
+			return nil
+		}
+		raw = raw[start+1:]
+	}
+	main, _, _ := bytes.Cut(raw, []byte("\n\n"))
+	return append([]byte("\nheartbeat.follow_up\n"), reduce(main)...)
 }

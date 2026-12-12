@@ -23,7 +23,8 @@ type transcriptList struct {
 	frame        transcriptFrame
 	paintTop     float32
 	painted      transcriptAnchor
-	restore      transcriptAnchor
+	restoreRow   int
+	restoreInset float32
 	latest       context.CancelFunc
 	jumping      bool
 	mounted      bool
@@ -53,7 +54,7 @@ func (s *State) List(id string) *ui.ListState {
 	l := s.listOf(id)
 	l.cancelLatest()
 	delete(s.anchors, id)
-	l.restore = transcriptAnchor{}
+	l.restoreInset = 0
 	return &l.layout
 }
 
@@ -180,7 +181,7 @@ func (l *transcriptList) jumpToLatest() {
 	l.cancelLatest()
 	if l.slotKey == "" || l.slotKey == id {
 		delete(s.anchors, id)
-		l.restore = transcriptAnchor{}
+		l.restoreInset = 0
 	}
 	l.layout.ScrollToEnd()
 	l.jumping = true
@@ -240,7 +241,7 @@ func (s *State) restoreTranscript(l *transcriptList) {
 	for row := range f.turns {
 		if f.turns[row].ID == place.turn {
 			l.layout.ScrollTo(row, ui.Start)
-			l.restore = place
+			l.restoreRow, l.restoreInset = row, place.inset
 			delete(s.anchors, f.id)
 			return
 		}
@@ -253,6 +254,19 @@ func (s *State) restoreTranscript(l *transcriptList) {
 
 func (l *transcriptList) beginPaint(_ *ui.Painter, rect ui.Rect) {
 	l.paintTop = rect.Y
+	// Transfer the temporary content shift to the list's pixel offset for
+	// the next layout. The row and its neighbours stay in the same place.
+	if l.restoreInset > 0 {
+		if first, _ := l.layout.Visible(); first > l.restoreRow {
+			// Reflow or a collapsed reply can make the old offset fall
+			// outside the row. Keep the saved turn in view in that case.
+			l.layout.ScrollTo(l.restoreRow, ui.Start)
+		} else {
+			l.scroll.Y = min(l.scroll.Y+l.restoreInset, l.scroll.MaxY)
+		}
+		l.restoreInset = 0
+		l.frame.c.Invalidate()
+	}
 }
 
 func (l *transcriptList) paintRow(turn string, rect ui.Rect) {
@@ -261,14 +275,6 @@ func (l *transcriptList) paintRow(turn string, rect ui.Rect) {
 	inset := l.paintTop - rect.Y
 	if inset >= -0.5 && inset < rect.H {
 		l.painted = transcriptAnchor{turn: turn, inset: max(0, inset)}
-	}
-	if l.restore.turn == turn {
-		adjust := min(l.restore.inset, max(0, rect.H-1)) - max(0, inset)
-		l.restore = transcriptAnchor{}
-		if adjust > 0.5 && l.scroll.Y < l.scroll.MaxY {
-			l.scroll.Y = min(l.scroll.Y+adjust, l.scroll.MaxY)
-			l.frame.c.Invalidate()
-		}
 	}
 }
 

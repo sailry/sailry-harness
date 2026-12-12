@@ -128,6 +128,7 @@ func TestEqualDataMatchesDeepEqualAndAllocatesZero(t *testing.T) {
 		"SidebarMetrics":  func(d *Data) { d.SidebarMetrics = false },
 		"ViewZoom":        func(d *Data) { d.ViewZoom = u16Ptr(125) },
 		"WelcomeCompact":  func(d *Data) { d.WelcomeCompact = boolPtr(false) },
+		"LongTaskMode":    func(d *Data) { d.LongTaskMode = true },
 		"MessageSendMode": func(d *Data) { d.MessageSendMode = strPtr("tab_queue") },
 		"DismissedHints":  func(d *Data) { (*d.DismissedHints)["ssh_import"] = false },
 		"DemoMode":        func(d *Data) { d.DemoMode = true },

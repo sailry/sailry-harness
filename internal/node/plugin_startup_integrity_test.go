@@ -273,6 +273,9 @@ func TestStartupRestoresExactBundledPackages(t *testing.T) {
 		t.Fatal(err)
 	}
 	assembly = hostassembly.Harness()
+	// Keep the settings fixture explicitly bundled. A standard installation
+	// retires this legacy package instead of trying to restore its files.
+	assembly.BundledDefaults = []plugins.DefaultPackage{{Name: missing, Enabled: true}}
 	restarted := start()
 	for _, expected := range []protocol.PluginSummary{unavailable, damaged} {
 		if err := restarted.plugins.manager.VerifyPackage(ctx, protocol.PluginReference{Name: expected.Name, Digest: expected.Digest}); err != nil {

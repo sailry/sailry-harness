@@ -216,6 +216,74 @@ func (fixture *acpFixture) prompt(index int) string {
 
 const acpUser = `[{"role":"user","parts":[{"kind":"text","text":"hi"}]}]`
 
+func TestACPStallRecovery(t *testing.T) {
+	t.Parallel()
+	const idle = 500 * time.Millisecond
+	for _, test := range []struct {
+		name   string
+		chunks []string
+		reset  bool
+		tools  int
+	}{
+		{"no output", nil, true, 0},
+		{"provisional output", []string{"partial"}, true, 0},
+		{"delivered output", []string{"partial"}, false, 0},
+		{"delivered tool call", []string{`<tool_call>{"name":"read","arguments":{}}</tool_call>`}, false, 1},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			fixture := acpFixtureModel(t, "meta,resume", []acpFixtureReply{
+				{Chunks: test.chunks, Hang: true}, {Chunks: []string{"recovered"}},
+			}, func(capture *ACPCapture) { capture.stall = idle })
+			request := acpRequest(t, "", acpUser, "read")
+			call := fantasy.Call{ProviderOptions: fantasy.ProviderOptions{pluginRequestKey: &pluginCallRequest{Body: mustJSON(t, request)}}}
+			// Leave enough time for one backoff, or one silent prompt.
+			timer := &policyClock{}
+			cooldowns := NewCooldowns()
+			now := timer.Now()
+			cooldowns.Observe("agent", now.Add(retryWaitBudget-idle), now)
+			ctx := WithCooldown(t.Context(), cooldowns, "agent")
+			var attempts []Attempt
+			var text string
+			tools := 0
+			var reset func()
+			if test.reset {
+				reset = func() { text = "" }
+			}
+			err := Run(ctx, fixture.model, call, Main, timer, func(a Attempt) error {
+				attempts = append(attempts, a)
+				return nil
+			}, func(part fantasy.StreamPart) bool {
+				if part.Type == fantasy.StreamPartTypeTextDelta {
+					text += part.Delta
+				} else if part.Type == fantasy.StreamPartTypeToolCall {
+					tools++
+				}
+				return true
+			}, reset)
+			if len(attempts) == 0 || !attempts[0].Failure.StreamStalled() || attempts[0].Failure.streamIdle != idle {
+				t.Fatalf("missing ACP stall duration, attempts=%d error=%v", len(attempts), err)
+			}
+			if len(fixture.received("session/cancel")) != 1 {
+				t.Fatal("the stalled prompt did not receive a cancellation")
+			}
+			if tools != test.tools {
+				t.Fatalf("delivered %d tool calls, want %d", tools, test.tools)
+			}
+			if len(test.chunks) != 0 && test.reset {
+				if err != nil || len(attempts) != 2 || text != "recovered" || len(fixture.received("initialize")) != 1 || len(fixture.received("session/new")) != 2 || fixture.prompt(0) != fixture.prompt(1) {
+					t.Fatalf("provisional reply was not replaced in a fresh session: text=%q attempts=%d error=%v", text, len(attempts), err)
+				}
+				return
+			}
+			failure := Classify(err)
+			if failure == nil || failure.Kind != Network || failure.WaitExhausted != (len(test.chunks) == 0) || len(attempts) != 1 || attempts[0].RetryDelay != nil || len(fixture.received("session/prompt")) != 1 {
+				t.Fatalf("unexpected ACP replay: attempts=%d failure=%+v", len(attempts), failure)
+			}
+		})
+	}
+}
+
 func TestACPRoute(t *testing.T) {
 	t.Parallel()
 	t.Run("streams a plain reply with reasoning and usage", func(t *testing.T) {

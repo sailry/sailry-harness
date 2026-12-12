@@ -1,3 +1,8 @@
+sidebar_workspace: Workspace
+sidebar_local_host: Local host
+chat_assets_current: Current session
+chat_assets_usage: Context usage
+chat_assets_project: Project session
 chat_assets_title: Activity
 chat_assets_activity: "Bots"
 chat_assets_progress: Progress

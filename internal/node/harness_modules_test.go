@@ -18,6 +18,7 @@ import (
 	"github.com/jonboulle/clockwork"
 	hostassembly "github.com/sailry/sailry-harness/internal/assembly/host"
 	"github.com/sailry/sailry-harness/internal/node/agent/model"
+	dispatcher "github.com/sailry/sailry-harness/internal/node/dispatch"
 	"github.com/sailry/sailry-harness/internal/node/plugins"
 	"github.com/sailry/sailry-harness/internal/node/process"
 	"github.com/sailry/sailry-harness/internal/node/providers"
@@ -396,6 +397,78 @@ func TestHarnessProviderStatusAccountUsage(t *testing.T) {
 	}))
 	if apiResp.Fault == nil || apiResp.Fault.Code != protocol.ErrorCodePermissionDenied {
 		t.Fatalf("expected permission_denied for api_key provider, got %+v", apiResp)
+	}
+}
+
+func TestReminderEditedDuringDelivery(t *testing.T) {
+	t.Parallel()
+	clock := clockwork.NewFakeClockAt(time.Now().Truncate(time.Second))
+	owner := startHarnessModuleNode(t, clock, nil)
+	ctx := owner.pluginContext(t.Context())
+	due := clock.Now().Add(10 * time.Minute).UnixMilli()
+	rem := protocol.Reminder{ID: protocol.NewScheduleID().String(), Title: "Original meeting", DueMs: &due}
+	save := func(rev uint64) protocol.ReminderEntry {
+		return commandFixture(t, owner, protocol.Command{Kind: "save_reminder", Data: &protocol.CommandSaveReminderPayload{Reminder: rem, Revision: rev}}).Data.(protocol.ReminderEntry)
+	}
+	// Claim the original without advancing the runner's clock. The second
+	// tick observes the replacement while the first is still in flight.
+	tick := func() dispatcher.Batch {
+		var batch dispatcher.Batch
+		if err := owner.profile.Store.Node.Write(ctx, func(db *sql.Conn) error {
+			var err error
+			batch, _, err = store.DispatchTick(ctx, db, owner.ID(), due, false)
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		return batch
+	}
+	saved := save(0)
+	// The runner installs its due timer after startup recovery. Claiming
+	// before then lets recovery mistake the test's live job for an orphan.
+	ready, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	if err := clock.BlockUntilContext(ready, 1); err != nil {
+		t.Fatalf("scheduler did not arm the reminder: %v", err)
+	}
+	first := tick()
+	if len(first.Work) != 1 {
+		t.Fatalf("missing initial callback: %+v", first)
+	}
+	rem.Title = "Updated meeting"
+	save(*saved.Revision)
+	if busy := tick(); len(busy.Work) != 0 || busy.NextMs == nil {
+		t.Fatalf("edited reminder lost its pending schedule: %+v", busy)
+	}
+	clock.Advance(10 * time.Minute)
+	work := first.Work[0]
+	if err := owner.executeDispatchCallback(ctx, work); err != nil {
+		t.Fatal(err)
+	}
+	if err := owner.finishDispatch(ctx, work.Job, 0, nil); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		owner.CheckSchedules()
+		var notices []protocol.NotificationNotice
+		if err := owner.profile.Store.Node.Read(ctx, func(db *sql.Conn) error {
+			var err error
+			notices, err = store.ReadNotifications(ctx, db)
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if len(notices) > 0 {
+			if len(notices) != 1 || notices[0].Content.Title != rem.Title {
+				t.Fatalf("expected only the latest reminder: %+v", notices)
+			}
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("edited reminder never delivered")
+		}
+		time.Sleep(time.Millisecond * 10)
 	}
 }
 

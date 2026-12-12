@@ -48,7 +48,7 @@ func TestDispatchRetainsExecutionNodeAndQueuedCallback(t *testing.T) {
 		if len(batch.Work) != 1 || batch.Work[0].Request.Target != fixture.node {
 			return fmt.Errorf("queued callback moved to another Node: %+v", batch.Work)
 		}
-		input, ok := dispatchValue[protocol.CommandReadPluginValuePayload](batch.Work[0].Request.Command.Data)
+		input, ok := protocol.DataAs[protocol.CommandReadPluginValuePayload](batch.Work[0].Request.Command.Data)
 		if !ok || input.Key != "fixture" {
 			return fmt.Errorf("queued callback changed with its handler")
 		}

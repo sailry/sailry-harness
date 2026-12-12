@@ -11,6 +11,7 @@ market_kind: Type de marché
 market_search_plugins: "Rechercher des plugins"
 market_search_skills: "Rechercher des compétences"
 market_search_themes: "Rechercher des thèmes"
+market_categories: "Toutes les catégories"
 market_all: "Tous"
 market_installed_only: "Installés uniquement"
 market_no_themes: "Aucun thème correspondant"

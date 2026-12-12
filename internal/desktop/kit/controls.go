@@ -1,6 +1,7 @@
 package kit
 
 import (
+	"strings"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -20,16 +21,20 @@ func Ghost(c *ui.Context, label string, selected bool) ui.Element {
 func GhostLook(c *ui.Context, b ui.Element, selected bool) ui.Element {
 	p := theme.Of(c)
 	b.Radius(p.Radius).Center().TextColor(p.Foreground)
+	fill := p.Active
+	if selected && p.Dark && p.Variant == nil && !b.Pressed() {
+		fill = p.SelectionAccent()
+	}
 	if !b.IsDisabled() {
 		b.Cursor(ui.CursorPointer)
 		switch {
 		case b.Pressed() || selected:
-			b.Background(p.Active)
+			b.Background(fill)
 		case b.Hovered():
 			b.Background(p.Hover)
 		}
 	} else if selected {
-		b.Background(p.Active)
+		b.Background(fill)
 	}
 	return b
 }
@@ -103,7 +108,11 @@ func PrimaryLook(c *ui.Context, b ui.Element, disabled bool) ui.Element {
 // Tag is Kit's small Tag: a rounded label in the emphasis color at 12%.
 func Tag(c *ui.Context, text string) ui.Element {
 	p := theme.Of(c)
-	return ui.Text(c, text).FontSize(CaptionFont).SingleLine().Padding(2, 7).Radius(999).
+	tag := ui.Text(c, text).FontSize(BadgeFont).SingleLine().Padding(2, 7)
+	if digits := strings.TrimSuffix(text, "+"); digits != "" && strings.Trim(digits, "0123456789") == "" {
+		tag.FontSize(CountFont).FontFeatures("tnum").Padding(1, 5)
+	}
+	return tag.Radius(999).
 		Background(p.Primary.Alpha(0.12)).TextColor(p.Primary)
 }
 
@@ -231,7 +240,7 @@ func (t Tone) color(p *theme.Palette) ui.Color {
 // Badge is a Tag in a tone: the tone's color on 12% of it.
 func Badge(c *ui.Context, text string, tone Tone) ui.Element {
 	col := tone.color(theme.Of(c))
-	return ui.Text(c, text).FontSize(CaptionFont).SingleLine().Padding(2, 7).Radius(999).
+	return ui.Text(c, text).FontSize(BadgeFont).SingleLine().Padding(2, 7).Radius(999).
 		Background(col.Alpha(0.12)).TextColor(col)
 }
 
@@ -274,4 +283,18 @@ func StatusDot(c *ui.Context, tone Tone, label string) ui.Element {
 // ring of the color under it, so it stands apart from the mark.
 func StatusRing(c *ui.Context, tone Tone, under ui.Color) ui.Element {
 	return ui.Box(c).Size(10, 10).Shrink(0).Radius(5).Background(tone.color(theme.Of(c))).Border(1, under)
+}
+
+// ShortcutBadge overlays a key at the top right without changing the button's hit area.
+func ShortcutBadge(c *ui.Context, button ui.Element, label string) {
+	if label == "" {
+		return
+	}
+	p := theme.Of(c)
+	button.Children(func() {
+		ui.Row(c.Key("shortcut-badge")).Absolute().Right(-3).Top(-2).MinWidth(14).Height(14).PaddingX(2).Center().
+			Radius(4).Background(p.Foreground).PassThrough().Children(func() {
+			ui.Text(c, label).SingleLine().FontSize(CountFont).TextColor(p.Background).PassThrough()
+		})
+	})
 }

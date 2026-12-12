@@ -1,0 +1,43 @@
+composer_permission_smart: 스마트 권한
+composer_permission_smart_description: 일반 및 샌드박스 작업을 자동 승인하고, 위험한 편집이나 명령 전에 묻기
+backup_clean_storage: 저장소 정리 및 데이터베이스 압축
+backup_clean_storage_action: 정리
+backup_clean_storage_done: 저장소를 정리해 %{size}를 확보했습니다
+backup_clean_storage_worktrees: 미사용 워크트리 %{count}개를 제거했습니다
+backup_clean_storage_nothing: 정리할 불필요한 데이터가 없습니다
+backup_clean_storage_failed: 저장소 정리에 실패했습니다
+settings_message_send_mode: 메시지 전송 방식
+settings_message_send_mode_description: 응답 중 기본값은 Tab 대기열 전송, Enter 즉시 안내이며 전환하면 서로 바뀝니다
+message_send_mode_tab: Tab
+message_send_mode_enter: Enter
+skills_install_failed: 스킬 설치 실패
+provider_login_plugin_disabled: 로그인 플러그인이 비활성화되어 있습니다. 플러그인에서 활성화한 후 다시 시도하십시오
+provider_login_plugin_unavailable: 로그인 플러그인이 설치되어 있지 않습니다. 플러그인에서 설치한 후 다시 시도하십시오
+appearance_color_schemes: 색상 테마
+appearance_scheme_default: 기본
+appearance_scheme_ocean: 오션
+appearance_scheme_nord: 노드
+appearance_scheme_everforest: 에버포레스트
+appearance_scheme_warm_paper: 웜 페이퍼
+appearance_scheme_catppuccin: 캣푸친
+appearance_scheme_rose_pine: 로제 파인
+appearance_scheme_tokyo_night: 도쿄 나이트
+appearance_scheme_graphite: 그래파이트
+appearance_background: 사용자 지정 배경 이미지
+appearance_background_choose: 이미지 선택
+appearance_background_change: 이미지 변경
+appearance_background_clear: 지우기
+appearance_background_empty: 선택된 사용자 지정 배경 이미지가 없습니다
+appearance_background_auto_dim: 다크 모드 자동 어둡게
+appearance_background_auto_dim_detail: 다크 모드에서 밝은 배경을 자동으로 어둡게 조정합니다
+appearance_background_dim: 다크 모드 어둡기
+appearance_background_opacity: 이미지 불투명도
+appearance_background_saved: 배경 이미지가 업데이트되었습니다
+appearance_background_invalid: 이미지를 불러올 수 없습니다. PNG, JPG 또는 WebP를 사용하세요
+appearance_scheme_gruvbox: Gruvbox
+appearance_scheme_solarized: Solarized
+appearance_scheme_dracula: Dracula
+appearance_scheme_kanagawa: Kanagawa
+appearance_scheme_one_dark: One Dark
+appearance_scheme_ayu: Ayu
+appearance_scheme_github: GitHub

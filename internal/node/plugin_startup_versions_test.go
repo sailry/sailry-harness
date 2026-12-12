@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/sailry/sailry-harness/internal/node/plugins"
@@ -50,6 +51,79 @@ func TestRetiredProgressKeepsCapturedPackage(t *testing.T) {
 		return nil
 	}); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestRetiredMarketplaceInstallations(t *testing.T) {
+	t.Parallel()
+	for _, row := range []struct {
+		name, origin string
+		retired      bool
+	}{
+		{"goals", "bundled", true},
+		{"goals", "official", true},
+		{"activity-board", "official", true},
+		{"goals", "directory", false},
+		{"activity-board", "online", false},
+		{"progress", "official", false}, // Only the bundled version was retired.
+	} {
+		t.Run(row.name+"/"+row.origin, func(t *testing.T) {
+			node := bundledFixtureNode(t)
+			ctx := node.pluginContext(t.Context())
+			info := trustPackageFixture(t, node, row.name, "0.1.0", "")
+			switch row.origin {
+			case "bundled":
+				info.Origin = &protocol.PluginOrigin{Kind: "bundled"}
+			case "official", "online":
+				repo := "https://example.test/other.git"
+				if row.origin == "official" {
+					repo = plugins.OfficialRepository + ".git"
+				}
+				info.Origin = &protocol.PluginOrigin{Kind: "online", Data: protocol.PluginOriginOnlinePayload{
+					Source: protocol.PluginSkillsResolved{Repository: repo, GitRef: "main", Commit: strings.Repeat("a", 40)},
+					Path:   row.name,
+				}}
+				info.UpdateSource = info.Origin
+				if row.origin == "official" {
+					info.UpdateSource = &protocol.PluginOrigin{Kind: "official"}
+				}
+			}
+			saved := recordTrustPackage(t, node, ctx, info, 0)
+			ref := plugins.PackageReference(saved)
+			var user protocol.User
+			if err := node.profile.Store.Node.Write(ctx, func(db *sql.Conn) error {
+				var err error
+				user, err = store.LocalUser(ctx, db)
+				if err != nil {
+					return err
+				}
+				_, err = store.WritePluginValue(ctx, db, ref, "history", []byte(`["saved"]`), 0, nil)
+				return err
+			}); err != nil {
+				t.Fatal(err)
+			}
+			for range 2 {
+				if err := node.InitializeUserPlugins(ctx, user); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := node.profile.Store.Node.Read(ctx, func(db *sql.Conn) error {
+				current, err := store.ReadPlugin(ctx, db, row.name)
+				if err != nil {
+					return err
+				}
+				if (current == nil) != row.retired || current != nil && !reflect.DeepEqual(current.Summary, saved.Summary) {
+					return fmt.Errorf("unexpected inventory after retirement for %s from %s", row.name, row.origin)
+				}
+				value, err := store.ReadPluginValue(ctx, db, ref, "history")
+				if err != nil || string(value.Value) != `["saved"]` {
+					return fmt.Errorf("history no longer resolves for captured %s: %v", row.name, err)
+				}
+				return nil
+			}); err != nil {
+				t.Fatal(err)
+			}
+		})
 	}
 }
 
