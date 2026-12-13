@@ -438,7 +438,7 @@ const marketRowHeight = 82
 // above it, so activation never also opens details.
 func cardBody(c *ui.Context, el ui.Element, title string, open func()) ui.Element {
 	p := theme.Of(c)
-	card := kit.Frost(c, el.MinWidth(0).Radius(p.RadiusLg), p.Surface, kit.CardTint)
+	card := kit.CardSurface(c, el.MinWidth(0).Radius(p.RadiusLg))
 	if card.Hovered() {
 		card.Background(p.Hover)
 	}

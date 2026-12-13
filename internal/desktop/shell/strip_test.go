@@ -78,8 +78,7 @@ func stripButtons(tt *ui.Tester) (sessions, more int, box ui.Rect) {
 	return sessions, more, box
 }
 
-// The shared activity strip keeps its position independently of the
-// conversation's actions and panel width.
+// The shared activity strip ends at the main column's trailing controls.
 func testStripPlace(t *testing.T) {
 	a, tt := newTester(t)
 	end := func(r ui.Rect) float32 { return r.X + r.W }
@@ -87,7 +86,11 @@ func testStripPlace(t *testing.T) {
 		t.Helper()
 		_, _, box := stripButtons(tt)
 		tag, present := tt.Find(i18n.In("en", "preview"))
-		if !present || tag.Y+tag.H > HeaderHeight || box.W == 0 || end(box) != tag.X-ButtonGap || end(tag) != 1280-HeaderInsets(ui.TitleBar{})-HeaderButton-ButtonGap {
+		boundary := 1280 - HeaderInsets(ui.TitleBar{}) - HeaderButton
+		if a.PanelOpen {
+			boundary = 1280 - cardGap*1.5 - a.PanelWidth
+		}
+		if !present || tag.Y+tag.H > HeaderHeight || box.W == 0 || end(box) != tag.X-ButtonGap || end(tag) != boundary-ButtonGap {
 			t.Errorf("misplaced strip %v and preview %v", box, tag)
 		}
 		for _, key := range []string{"chat_search", "chat_assets_title"} {

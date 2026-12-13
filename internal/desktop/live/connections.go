@@ -53,7 +53,7 @@ type wslDistributions struct {
 }
 
 func (r *Runtime) initConnectionActions() {
-	if r.parent != nil {
+	if r.parent != nil || !r.App.RemoteHostsEnabled() {
 		return
 	}
 	if r.connections == nil {

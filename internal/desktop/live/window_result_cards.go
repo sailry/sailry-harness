@@ -1,15 +1,59 @@
 package live
 
 import (
+	"time"
+
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/composer"
 	view "github.com/sailry/sailry-harness/internal/desktop/viewapi"
+	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
 type mountedResult struct {
 	key  string
 	card view.ActionCard
+}
+
+// The tool observer publishes after the transcript frame, sometimes after
+// fetching details. Keep the loading dock until the first result layout can
+// include those rows. Once visible, never gate streaming or history updates.
+func (m *windowDockedConversation) awaitingFirstResults(c *ui.Context, body ui.Element, cv *viewmodel.Conversation) bool {
+	tools := m.spec.Tools
+	if tools == nil || m.tools == nil || cv.Session.Loading || len(cv.Turns) == 0 || m.session == (protocol.SessionID{}) {
+		return false
+	}
+	if m.readOnlyHistory {
+		if tools.PresentReadOnly == nil {
+			return false
+		}
+	} else if tools.Present == nil && tools.PresentRunning == nil && tools.PresentApproval == nil {
+		return false
+	}
+	until := ui.Local(body, "first-results", func() time.Time {
+		// A tool can be hidden in the transcript and still produce a card.
+		page := m.runtime.conversationCache[m.session].state.Snapshot.Page
+		for _, entry := range page.Entries {
+			for _, part := range entry.Parts {
+				if part.Kind == "tool_call" || part.Kind == "tool_result" {
+					// A slow or unavailable detail must not block the transcript.
+					return c.Now().Add(250 * time.Millisecond)
+				}
+			}
+		}
+		return time.Time{}
+	})
+	if until.IsZero() {
+		return false
+	}
+	if m.resultSession != m.session || m.resultReadOnly != m.readOnlyHistory {
+		if left := until.Sub(c.Now()); left > 0 {
+			c.After(left)
+			return true
+		}
+	}
+	*until = time.Time{}
+	return false
 }
 
 func (m *windowDockedConversation) projectResults(history view.ConversationToolHistory, present func(view.ConversationToolCall) *view.ActionCard) {
@@ -26,6 +70,9 @@ func (m *windowDockedConversation) projectResults(history view.ConversationToolH
 		switch {
 		case call.Sequence != nil && present != nil:
 			card = present(call)
+		case call.Sequence == nil && call.State == "running" && call.Approval == "" && history.Connected &&
+			!m.readOnlyHistory && !m.spec.ReadOnly && m.spec.Tools != nil && m.spec.Tools.PresentRunning != nil:
+			card = m.spec.Tools.PresentRunning(call)
 		case call.Sequence == nil && call.Approval != "" && !m.readOnlyHistory && !m.spec.ReadOnly && m.spec.Tools != nil && m.spec.Tools.PresentApproval != nil:
 			card = m.spec.Tools.PresentApproval(call, m.toolDecision(call.Approval, composer.Allow), m.toolDecision(call.Approval, composer.Deny))
 		}

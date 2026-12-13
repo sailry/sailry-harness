@@ -229,8 +229,12 @@ func TestCardResizeGutters(t *testing.T) {
 			at := func(dx, dy float32) color.RGBA {
 				return tt.Image().RGBAAt(int((x+dx)*tc.scale), int((y+dy)*tc.scale))
 			}
-			gutter := at(-4, 0)
-			if at(0, 0) == gutter || at(0, -80) != gutter {
+			// The cards' shadows darken the sides of the gutter.
+			// Compare the same centerline before and during hover.
+			tt.Move(1, 1)
+			gutter := at(0, 0)
+			tt.Move(x, y-80)
+			if at(0, 0) == gutter || at(0, -80) != gutter || at(-4, 0) != at(-4, -80) {
 				t.Fatalf("%s at zoom %v: hover grip not short and centered", label, z)
 			}
 			tt.Move(1, 1)

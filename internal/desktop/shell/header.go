@@ -35,8 +35,7 @@ func (a *App) header(c *ui.Context, f frame) {
 		brand := max(left, lead+min(w, 180)+12)
 		ui.Row(c.Key("brand")).Width(brand).Height(HeaderHeight).PaddingStart(lead).PaddingEnd(12).ClipX().Children(func() {
 			ui.Text(c, name).FontSize(kit.RowFont).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0).TextColor(p.SidebarForeground)
-			ui.Box(c.Key("divider")).Absolute().Right(0).Top((HeaderHeight-dividerHeight)/2).Size(1, dividerHeight).
-				Background(p.WorkspaceBorder())
+			headerDivider(c).Right(0)
 		})
 		pad := float32(12)
 		module := ui.Row(c.Key("module")).Grow(1).MinWidth(0).Height(HeaderHeight).PaddingStart(pad).PaddingEnd(end).Gap(ButtonGap)
@@ -48,11 +47,13 @@ func (a *App) header(c *ui.Context, f frame) {
 			if showDetails {
 				known += HeaderButton + ButtonGap
 			}
-			// Align the strip with the visible details column. Window controls
-			// and the fold button take their space from its trailing end.
+			// Align the divider with the middle of the moving resize gutter.
+			// This reservation also keeps main actions over the main pane when
+			// the details column has no tabs.
 			panelRoom := float32(0)
-			if f.showsPanel && a.PanelOpen && (a.Page == ConversationPage || a.nativePanelActive()) && len(a.Panel.Tabs) > 0 {
-				panelRoom = max(0, f.panelW*f.details+f.gap-1-kit.PanelInset-end-known)
+			stripWidth := f.panelW + 1.5*f.gap - end - known
+			if f.details > .001 {
+				panelRoom = max(0, (f.panelW+f.gap/2)*f.details+f.gap-end-known)
 				if panelRoom > 0 {
 					known += panelRoom + ButtonGap
 				}
@@ -98,12 +99,22 @@ func (a *App) header(c *ui.Context, f frame) {
 				})
 			}
 			if panelRoom > 0 {
-				row := ui.Row(c.Key("panel-tabs")).Width(panelRoom).Height(HeaderHeight).Shrink(0).Gap(4).
-					AlignItems(ui.Center).ClipX().Bind(&a.panelHeaderPane)
-				if row.Shortcut(CloseFocused.Mods, CloseFocused.Key) && !c.ShortcutRepeated() {
-					a.closeTab(c)
+				row := ui.Row(c.Key("panel-tabs")).Width(panelRoom).Height(HeaderHeight).Shrink(0).
+					AlignItems(ui.Center).ClipX()
+				tabs := (a.Page == ConversationPage || a.hasNativePanel()) && len(a.Panel.Tabs) > 0
+				if tabs {
+					row.Bind(&a.panelHeaderPane)
+					if row.Shortcut(CloseFocused.Mods, CloseFocused.Key) && !c.ShortcutRepeated() {
+						a.closeTab(c)
+					}
 				}
-				row.Children(func() { panel.Strip(c, a.Panel, a.detailsProject(), kit.KeyText) })
+				row.Children(func() {
+					headerDivider(c).Left(0)
+					if tabs {
+						ui.Row(c.Key("panel-strip")).Width(stripWidth).Shrink(0).Gap(4).PaddingStart(f.gap/2 + 1 + kit.PanelInset).
+							AlignItems(ui.Center).Children(func() { panel.Strip(c, a.Panel, a.detailsProject(), kit.KeyText) })
+					}
+				})
 			}
 			if showDetails {
 				a.detailsButton(c, HeaderButton, f.fitted, f.showsPanel)
@@ -285,7 +296,9 @@ func (a *App) sweepOverviews() {
 			continue
 		}
 		// Release the old owner's inventory before mounting its successor.
-		if o.inPanel && (!a.PanelOpen || !a.ShowsPanelHost(o.host) || a.Panel.Active != overviewTab(o.host)) {
+		// During a fold the same body is still drawn. finishOverviews
+		// releases it once, on the first frame without that body.
+		if o.inPanel && (!a.ShowsPanelHost(o.host) || a.Panel.Active != overviewTab(o.host)) {
 			composer.OverviewClosed(&o.state, o.observed)
 		}
 		o.shown = false
@@ -511,6 +524,11 @@ func (a *App) trail(c *ui.Context) {
 // sidebar's edge and over the panel's: both in the title bar's border colour.
 const dividerHeight = 16
 
+func headerDivider(c *ui.Context) ui.Element {
+	return ui.Box(c.Key("divider")).Absolute().Top((HeaderHeight-dividerHeight)/2).
+		Size(1, dividerHeight).Background(theme.Of(c).WorkspaceBorder()).PassThrough()
+}
+
 // projectSwitcher selects a Files and Git workspace without moving the chat.
 func (a *App) projectSwitcher(c *ui.Context, current *preview.Project) {
 	p := theme.Of(c)
@@ -546,6 +564,9 @@ func (a *App) projectSwitcher(c *ui.Context, current *preview.Project) {
 					hostName = a.hostName(c, host.Name)
 					break
 				}
+			}
+			if !a.RemoteHostsEnabled() {
+				hostName = ""
 			}
 			if project.Offline {
 				if hostName != "" {

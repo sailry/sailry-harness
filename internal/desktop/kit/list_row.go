@@ -168,7 +168,7 @@ func listRowText(c *ui.Context, p *theme.Palette, o ListRowProps) {
 // between them, their fills cut to its corners.
 func ListGroup(c *ui.Context, key any, rows func()) ui.Element {
 	p := theme.Of(c)
-	return Frost(c, ui.Column(c.Key(key)).FillWidth().MinWidth(0).Border(1, p.Border).Radius(p.RadiusLg).Clip(), p.Surface, CardTint).
+	return CardSurface(c, ui.Column(c.Key(key)).FillWidth().MinWidth(0).Border(1, p.Border).Radius(p.RadiusLg).Clip()).
 		TextColor(p.SurfaceForeground).Children(func() {
 		ui.Column(c).FillWidth().MinWidth(0).Dividers(1, p.Separator()).Children(rows)
 	})

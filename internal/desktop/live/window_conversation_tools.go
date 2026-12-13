@@ -41,7 +41,9 @@ func (mounted *windowDockedConversation) observeTools(available bool) {
 	r, observer := mounted.runtime, mounted.tools
 	var session protocol.SessionID
 	var prefix string
-	if available && !r.App.DemoOn() && mounted.session != (protocol.SessionID{}) {
+	// A released feed can still be present in the Client until its worker
+	// exits. Do not republish its cards or carry detail reads into a new watch.
+	if available && !r.App.DemoOn() && mounted.session != (protocol.SessionID{}) && r.conversationWatches[mounted.session] != nil {
 		if current, ok := r.sessionWithID(mounted.session); ok && !r.sessionHidden(current.ID) && (mounted.match(current) || mounted.readOnlyHistory && mounted.listedReadOnlyHistory(current.ID)) {
 			session = current.ID
 			binding := current.Config.Assistant

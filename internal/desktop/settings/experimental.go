@@ -10,11 +10,13 @@ import (
 // Desktop's memory map. Developer demo and acceptance runs are started from
 // the command line.
 func experimental(c *ui.Context, m *Model) {
-	kit.Group(c, "experimental", "", "", nil, func() {
-		kit.Card(c, func() {
-			kit.SwitchRow(c, "metrics", i18n.T(c, "settings_sidebar_metrics"), "", &m.SidebarMetrics)
+	if !m.HideHosts {
+		kit.Group(c, "experimental", "", "", nil, func() {
+			kit.Card(c, func() {
+				kit.SwitchRow(c, "metrics", i18n.T(c, "settings_sidebar_metrics"), "", &m.SidebarMetrics)
+			})
 		})
-	})
+	}
 	if len(m.Memory) == 0 {
 		return
 	}

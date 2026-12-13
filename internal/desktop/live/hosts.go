@@ -259,7 +259,7 @@ func (r *Runtime) projectHosts(d *viewmodel.Data) {
 			order = append(order, id)
 		}
 	}
-	if r.resourceCatalog != nil {
+	if r.App.RemoteHostsEnabled() && r.resourceCatalog != nil {
 		for _, source := range r.resourceCatalog.Sources {
 			id := source.Node.String()
 			if slices.Contains(order, id) || restrictedResourceSource(source) {
@@ -461,6 +461,9 @@ func (r *Runtime) hostsFrame(c *ui.Context) {
 	}
 	if r.hostsNeedProject(r.App.Data) {
 		r.projectHosts(r.App.Data)
+	}
+	if !r.App.RemoteHostsEnabled() {
+		return
 	}
 	now := c.Now()
 	selected := ""

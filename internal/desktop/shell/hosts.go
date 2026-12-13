@@ -85,6 +85,9 @@ func (a *App) OpenHost(id string) {
 // openHost shows one host monitor, with
 // its update dialog open when update is set.
 func (a *App) openHost(id string, update bool) {
+	if !a.RemoteHostsEnabled() {
+		return
+	}
 	a.Host = id
 	a.Navigate(HostPage)
 	if update {

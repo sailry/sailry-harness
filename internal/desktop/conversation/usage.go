@@ -148,13 +148,8 @@ func UsageCard(c *ui.Context, item ui.Element, figures ...Metric) {
 	useQuotaTiles := allStandard && hasMeterRows(figures)
 	ui.TooltipBase(c, item, func(card ui.Element) {
 		kit.Anchored(card, item, kit.CardLayer)
-		styled := kit.Floating(c, card).AttachTo(item, ui.AnchorTopEnd, ui.AnchorBottomEnd).Margin(0, 0, 6, 0).Padding(14, 16).
+		kit.Floating(c, card).AttachTo(item, ui.AnchorTopEnd, ui.AnchorBottomEnd).Margin(0, 0, 6, 0).Padding(14, 16).
 			Width(usageCardWidth(c, figures)).AttachedOrigin().Transition(kit.TipMotion(kit.Top))
-		if p.Dark {
-			styled.NoShadow().Shadow(0, 4, 14, 0, ui.RGBA(0, 0, 0, 0.24))
-		} else {
-			styled.NoShadow().Shadow(0, 3, 12, 0, ui.RGBA(0, 0, 0, 0.08))
-		}
 		card.Children(func() {
 			if useQuotaTiles {
 				renderQuotaPopoverBody(c, figures)

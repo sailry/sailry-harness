@@ -177,6 +177,9 @@ func (r *Runtime) backupSettingsFrame(c *ui.Context) {
 }
 
 func (r *Runtime) backupHostName(c *ui.Context, owner *Runtime) string {
+	if r.App != nil && !r.App.RemoteHostsEnabled() {
+		return ""
+	}
 	if owner == r {
 		return i18n.T(c, localHostNameKey)
 	}

@@ -2,6 +2,7 @@ package conversation
 
 import (
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
@@ -68,5 +69,86 @@ func TestTurnResultFallbackOnInputOnlyTurn(t *testing.T) {
 
 	if !tt.HasText("仅输入回合卡片") {
 		t.Fatalf("expected fallback RenderTurnResult on InputOnly turn: %v", tt.Texts())
+	}
+}
+
+func TestLiveResultKeepsCompletedReplySpacing(t *testing.T) {
+	s := New()
+	sess := &Session{RenderTurnResult: func(c *ui.Context, id string) { ui.Text(c, "Result") }}
+	turn := Turn{ID: "t", User: "Request", Reply: Reply{Status: Running, Blocks: []Block{{Text: "Answer"}}}}
+	tt := ui.NewTester(func(c *ui.Context) {
+		theme.Apply(c, "", theme.Dark)
+		s.turn(c, "session", 0, &turn, 1, sess, still{})
+	}, 720, 560)
+	gap := func() float32 {
+		tt.Frame()
+		reply, a := tt.Find("Answer")
+		result, b := tt.Find("Result")
+		if !a || !b {
+			t.Fatal(tt.Texts())
+		}
+		return result.Y - reply.Y - reply.H
+	}
+	live := gap()
+	turn.Reply.Status = Completed
+	if done := gap(); live != done || live > workGap {
+		t.Fatalf("live gap %v, completed %v", live, done)
+	}
+}
+
+func TestTurnResultOutsideWorkDisclosure(t *testing.T) {
+	s := New()
+	sess := &Session{RenderTurnResult: func(c *ui.Context, id string) { ui.Text(c, "Result") }}
+	turn := Turn{ID: "t", User: "Request", Reply: Reply{Status: Running, Phase: WaitingChildren, Waiting: 1, Blocks: []Block{{Kind: ReasoningBlock, Text: "Intermediate reasoning"}, {Kind: TextBlock, Text: "Answer"}}}}
+	tt := ui.NewTester(func(c *ui.Context) {
+		theme.Apply(c, "", theme.Dark)
+		s.turn(c, "session", 0, &turn, 1, sess, still{})
+	}, 720, 560)
+	tt.SetLocale("en")
+	tt.Frame()
+	header, h := tt.Find(i18n.In("en", "chat_running"))
+	phase, p := tt.Find(i18n.In("en", "turn_waiting_child"))
+	if !h || !p || phase.Y >= header.Y+header.H || header.Y >= phase.Y+phase.H {
+		t.Fatalf("status %v, phase %v: %v", header, phase, tt.Texts())
+	}
+	for _, open := range []bool{true, false, true} {
+		s.setWork("session", "work-t", open)
+		tt.Frame()
+		if !tt.HasText("Result") || !tt.HasText("Answer") || tt.HasText(i18n.In("en", "turn_reasoning")) != open {
+			t.Fatalf("open=%v: %v", open, tt.Texts())
+		}
+	}
+}
+
+// The initial model activity belongs on its own line. Once the first
+// output arrives it leaves no empty row ahead of the turn result.
+func TestModelPhaseBelowStatus(t *testing.T) {
+	for _, phase := range []Phase{PhaseNone, Thinking, AwaitingResponse, Generating} {
+		s := New()
+		turn := Turn{ID: "t", User: "Request", Reply: Reply{Status: Running, Phase: phase, Elapsed: 5 * time.Second}}
+		tt := ui.NewTester(func(c *ui.Context) {
+			theme.Apply(c, "", theme.Dark)
+			s.turn(c, "session", 0, &turn, 1, &Session{}, still{})
+		}, 360, 300)
+		tt.SetLocale("zh-CN")
+		tt.Frame()
+		label := "turn_thinking"
+		if phase == AwaitingResponse {
+			label = "turn_awaiting_response"
+		} else if phase == Generating {
+			label = "turn_generating"
+		}
+		header, h := tt.Find(i18n.In("zh-CN", "chat_running"))
+		elapsed, e := tt.Find("5s")
+		activity, a := tt.Find(i18n.In("zh-CN", label))
+		if !h || !e || !a || header.Y != elapsed.Y || activity.Y < header.Y+header.H {
+			t.Fatalf("phase %v: header %v, elapsed %v, activity %v: %v", phase, header, elapsed, activity, tt.Texts())
+		}
+		turn.Reply.Blocks = []Block{{Kind: TextBlock, Text: "OK"}}
+		tt.Frame()
+		answer, ok := tt.Find("OK")
+		if !ok || tt.HasText(i18n.In("zh-CN", label)) || answer.Y > activity.Y+activity.H {
+			t.Fatalf("phase %v left space ahead of reply: %v %v", phase, answer, tt.Texts())
+		}
 	}
 }

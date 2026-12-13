@@ -229,7 +229,7 @@ func (a *App) enlargedPane(c *ui.Context) {
 	h := w.handle(t)
 	col := ui.Column(c.Key("enlarged")).Absolute().Top(enlargedInset).Left(enlargedInset).Right(enlargedInset).Bottom(enlargedInset).
 		ZIndex(3).MinWidth(0).MinHeight(0).AlignItems(ui.Stretch).Clip()
-	kit.Frost(c, col.Radius(p.RadiusLg).Border(1, p.SidebarBorder), p.Background, kit.SurfaceTint)
+	kit.Frost(c, kit.PaneRim(p, col.Radius(p.RadiusLg)), p.Background, kit.SurfaceTint)
 	a.pane(c, col, h, true, func() {
 		if w.Group(t) >= 0 {
 			a.closePane(c, t)

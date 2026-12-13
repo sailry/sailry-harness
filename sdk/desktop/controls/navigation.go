@@ -12,9 +12,10 @@ type NavigationTabsProps = kit.NavigationTabsProps
 type NavigationDot = kit.NavigationDot
 
 const (
-	NoDot   = kit.NoDot
-	DotRest = kit.DotRest
-	DotInfo = kit.DotInfo
+	NoDot      = kit.NoDot
+	DotRest    = kit.DotRest
+	DotInfo    = kit.DotInfo
+	DotWaiting = kit.DotWaiting
 )
 
 func NavigationTabs(c *ui.Context, tabs []NavigationTab, props NavigationTabsProps) ui.Element {

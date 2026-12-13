@@ -47,15 +47,18 @@ type Assembly struct {
 	ConfigureThemeSources     func(*theme.SourceRegistry)
 	ModelPickerHooks          *kit.ModelPickerHooks
 	SSHHostInstall            bool
-	Locales                   []fs.FS
-	panelResources            []panelRegistration
-	workspacePanes            map[panes.Kind]*WorkspacePane
-	composerReferences        map[ComposerReference]bool
-	entityReferences          []EntityReferenceProvider
-	markdownBlocks            map[string]MarkdownBlockRenderer
-	linkDecorations           map[string]linkDecorationEntry
-	linkHandlers              linkHandlers
-	appActions                appActionRegistry
+	// DisableRemoteHosts keeps the local node but disables peer networking,
+	// host management and monitoring. Existing assemblies default to enabled.
+	DisableRemoteHosts bool
+	Locales            []fs.FS
+	panelResources     []panelRegistration
+	workspacePanes     map[panes.Kind]*WorkspacePane
+	composerReferences map[ComposerReference]bool
+	entityReferences   []EntityReferenceProvider
+	markdownBlocks     map[string]MarkdownBlockRenderer
+	linkDecorations    map[string]linkDecorationEntry
+	linkHandlers       linkHandlers
+	appActions         appActionRegistry
 }
 
 // ComposerProviderTarget describes one model provider used by the active
@@ -455,9 +458,16 @@ func (a *App) installPages(assembly Assembly) {
 	a.installAppActions(assembly)
 	a.installLinkHandlers(assembly)
 	a.metricContributions = slices.Clone(assembly.MetricContributions)
-	a.sshHostInstall = assembly.SSHHostInstall
+	a.Sidebar.HideHosts = assembly.DisableRemoteHosts
+	a.Settings.HideHosts = assembly.DisableRemoteHosts
+	a.sshHostInstall = assembly.SSHHostInstall && !assembly.DisableRemoteHosts
 	a.translations = i18n.New(assembly.Locales...)
-	a.Settings.SetNativePages(assembly.SettingsPages)
+	pages := assembly.SettingsPages
+	if assembly.DisableRemoteHosts {
+		a.Settings.ConnectionActions = nil
+		pages = slices.DeleteFunc(slices.Clone(pages), func(p settings.NativePage) bool { return p.Section == settings.Connections })
+	}
+	a.Settings.SetNativePages(pages)
 	a.Settings.ExecutionSettings = settings.BindExecutionSettings(assembly.ExecutionSettings, settings.ExecutionSettingHost{Preview: a.Preview})
 	if assembly.ProviderUI != nil && a.Settings.HasSection(settings.Providers) {
 		a.ProviderUI = assembly.ProviderUI(a.Settings)
@@ -548,6 +558,11 @@ func (a *App) pageForFeature(id string) *NativePage {
 
 // NativePageEnabled reports whether the assembly contributed this page.
 func (a *App) NativePageEnabled(p Page) bool { return a.nativePage(p) != nil }
+
+// RemoteHostsEnabled reports whether this window supports host management.
+func (a *App) RemoteHostsEnabled() bool {
+	return a != nil && (a.Sidebar == nil || !a.Sidebar.HideHosts)
+}
 
 // SSHHostInstallEnabled reports whether the assembly enables SSH host installation.
 func (a *App) SSHHostInstallEnabled() bool { return a != nil && a.sshHostInstall }
@@ -734,7 +749,9 @@ func (a *App) hasPage(p Page) bool {
 	switch p {
 	case ConversationPage, ProjectPage:
 		return a.projectsEnabled
-	case SettingsPage, HostPage, PluginPage:
+	case HostPage:
+		return a.RemoteHostsEnabled()
+	case SettingsPage, PluginPage:
 		return true
 	default:
 		return a.nativePage(p) != nil

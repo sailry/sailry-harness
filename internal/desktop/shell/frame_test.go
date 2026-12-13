@@ -966,6 +966,26 @@ func headerLine(tt *ui.Tester, x float32) float32 {
 	return -1
 }
 
+// paneEdgeAt finds the first column of the pane fill after the shadow.
+// Measure the same straight edge at both ends, clear of the rounded corners.
+func paneEdgeAt(tt *ui.Tester, split float32) float32 {
+	img := tt.Image()
+	scale := float32(img.Bounds().Dx()) / 1280
+	for x := split - 3; x < split+3; x++ {
+		edge := true
+		for _, y := range []float32{HeaderHeight + 40, 700} {
+			at := func(dx float32) uint8 { return img.RGBAAt(int((x+dx+.5)*scale), int(y*scale)).R }
+			if at(-1) >= at(0) || at(0) != at(1) || at(1) != at(2) {
+				edge = false
+			}
+		}
+		if edge {
+			return x
+		}
+	}
+	return -1
+}
+
 // lineAt finds the one vertical line between from and to that shows on both
 // rows y0 and y1.
 func lineAt(tt *ui.Tester, from, to, y0, y1 float32) float32 {
@@ -1117,14 +1137,18 @@ func testHeaderSplit(t *testing.T) {
 					t.Errorf("%s: misplaced card actions: Find %v, overview %v, toggle %v", name, find.Bounds, overview.Bounds, f.Bounds)
 				}
 				g := tag()
-				if running && end(st) != g.X-ButtonGap || end(g) != f.Bounds.X-ButtonGap {
-					t.Errorf("%s: status %v and preview %v should precede toggle %v", name, st, g, f.Bounds)
+				boundary := f.Bounds.X
+				if open {
+					boundary = split - cardGap/2
 				}
-				if line := headerLine(tt, split); line >= 0 {
-					t.Errorf("%s: the unified band leaves a divider at %v", name, line)
+				if running && end(st) != g.X-ButtonGap || end(g) != boundary-ButtonGap {
+					t.Errorf("%s: status %v and preview %v should precede %v", name, st, g, boundary)
+				}
+				if line := headerLine(tt, split-cardGap/2); (line >= 0) != open {
+					t.Errorf("%s: unexpected panel divider at %v", name, line)
 				}
 				if open {
-					if col := lineAt(tt, split-3, split+3, HeaderHeight+40, 700); col != split {
+					if col := paneEdgeAt(tt, split); col != split {
 						t.Errorf("%s: the card's edge is at %v, want %v", name, col, split)
 					}
 				}
@@ -1133,11 +1157,11 @@ func testHeaderSplit(t *testing.T) {
 	}
 	tt.SetTitleBar(ui.TitleBar{})
 	setRuns(a, true)
-	// The card follows its saved width without dividing the title band.
+	// The divider follows the middle of the gutter when resized.
 	a.PanelOpen, a.PanelWidth = true, 480
 	still(tt)
 	split = 1280 - cardGap - a.PanelWidth
-	if line, col := headerLine(tt, split), lineAt(tt, split-3, split+3, HeaderHeight+40, 700); line >= 0 || col != split {
+	if line, col := headerLine(tt, split-cardGap/2), paneEdgeAt(tt, split); line != split-cardGap/2 || col != split {
 		t.Errorf("resized: the band has divider %v, the card starts at %v, want %v", line, col, split)
 	}
 	a.PanelWidth = PanelWidth
@@ -1180,7 +1204,7 @@ func testHeaderSplit(t *testing.T) {
 		t.Errorf("the panel does not align tabs, overflow and add: %v %v %v", tabs[0], all.Bounds, plus.Bounds)
 	}
 	st, shown := status(tt)
-	if !shown || end(st) != tag().X-ButtonGap || end(tag()) != tabs[0].X-ButtonGap || end(fold().Bounds) != 1280-HeaderInsets(ui.TitleBar{}) {
+	if !shown || end(st) != tag().X-ButtonGap || end(tag()) != split-cardGap/2-ButtonGap || end(fold().Bounds) != 1280-HeaderInsets(ui.TitleBar{}) {
 		t.Errorf("the panel strip displaced status %v, preview %v or toggle %v", st, tag(), fold().Bounds)
 	}
 	// A panel tab chosen in the header takes ⌘W, and its close button closes it.

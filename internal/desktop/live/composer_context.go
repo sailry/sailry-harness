@@ -90,6 +90,9 @@ func (r *Runtime) composerProjects() []composer.Project {
 }
 
 func (r *Runtime) composerHosts(c *ui.Context) []composer.Host {
+	if r.App != nil && !r.App.RemoteHostsEnabled() {
+		return nil
+	}
 	root := r.localRuntime()
 	canonical := root.canonicalHosts()
 	hosts := make([]composer.Host, 0, len(canonical))

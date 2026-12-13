@@ -195,8 +195,8 @@ func (card ActionCard) renderDataCard(c *ui.Context) {
 		card.renderRows(c.Key("rows-only"), p, true)
 		return
 	}
-	box := kit.Frost(c, ui.Column(c.Key("data-card")).FillWidth().MinWidth(0).Padding(12).Gap(8).Radius(10).
-		Border(1, p.Border), p.Surface, kit.CardTint)
+	box := kit.CardSurface(c, ui.Column(c.Key("data-card")).FillWidth().MinWidth(0).Padding(12).Gap(8).Radius(10).
+		Border(1, p.Border))
 	box.Children(func() {
 		if card.Image != nil {
 			ui.Box(c.Key("hero")).FillWidth().MaxHeight(180).Radius(8).Clip().Background(p.Muted).Children(func() {
@@ -314,7 +314,7 @@ func (card ActionCard) renderDataCard(c *ui.Context) {
 func (card ActionCard) renderRows(c *ui.Context, p *theme.Palette, standalone bool) {
 	var box ui.Element
 	if standalone {
-		box = kit.Frost(c, ui.Column(c).FillWidth().MinWidth(0).Radius(10).Border(1, p.Border).Clip(), p.Surface, kit.CardTint)
+		box = kit.CardSurface(c, ui.Column(c).FillWidth().MinWidth(0).Radius(10).Border(1, p.Border).Clip())
 	} else {
 		box = ui.Column(c).FillWidth().MinWidth(0).Radius(8).Border(1, p.Border).Background(p.Background.Alpha(0.45)).Clip()
 	}

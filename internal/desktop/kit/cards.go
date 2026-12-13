@@ -20,7 +20,7 @@ func Grid(c *ui.Context, cards func()) ui.Element {
 // actions shown only then; open and actions may be nil.
 func ResourceCard(c *ui.Context, key any, title, description string, tile func(), open func(), actions func(hovered bool)) {
 	p := theme.Of(c)
-	card := Frost(c, ui.Row(c.Key(key)).MinWidth(0).Gap(12).Padding(12, 16).Radius(p.RadiusLg).Border(1, p.Border).Transition(controlHover), p.Surface, CardTint)
+	card := CardSurface(c, ui.Row(c.Key(key)).MinWidth(0).Gap(12).Padding(12, 16).Radius(p.RadiusLg).Border(1, p.Border).Transition(controlHover))
 	hovered := card.Hovered() || card.FocusWithin()
 	if hovered && open != nil {
 		card.Background(p.Hover).Border(1, p.Foreground.Alpha(0.16))

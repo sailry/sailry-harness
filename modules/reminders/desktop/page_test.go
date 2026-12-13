@@ -468,7 +468,7 @@ func TestRemindersUIAndDetailsAndDeleteConfirm(t *testing.T) {
 
 	// Trigger OS-native delete confirmation.
 	clickEnabledButton("Delete")
-	if len(confirms) != 1 || confirms[0].Title != "Delete reminder?" || !containsSubstr(confirms[0].Message, "Call dentist") {
+	if len(confirms) != 1 || confirms[0].Title != "Delete reminder" || !containsSubstr(confirms[0].Message, "Call dentist") {
 		t.Fatalf("unexpected delete confirmation: %+v", confirms)
 	}
 	confirmAnswer(1)

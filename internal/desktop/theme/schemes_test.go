@@ -50,6 +50,26 @@ func TestColorSchemesLightAndDarkPalettes(t *testing.T) {
 	}
 }
 
+func TestColorSchemeWorkspaceDepth(t *testing.T) {
+	for _, dark := range []bool{false, true} {
+		minimum := 1.06
+		if dark {
+			minimum = 1.14
+		}
+		for _, scheme := range ColorSchemes() {
+			p := SchemeLook(scheme.ID, dark)
+			// The window band must recede even without vibrancy or a rim.
+			if p.Background != p.Sidebar || contrast(p.Background, white) >= contrast(p.TitleBar, white) || contrast(p.Background, p.TitleBar) < minimum {
+				t.Errorf("%q dark=%v: band %v, pane %v, frost base %v", scheme.ID, dark, p.TitleBar, p.Sidebar, p.Background)
+			}
+			if contrast(p.Foreground, p.Background) < 4.5 || contrast(p.MutedForeground, p.Background) < 4.5 ||
+				contrast(p.SecondaryInk(), p.Background) < 3 || contrast(p.HeadingInk(), p.Background) <= contrast(p.SecondaryInk(), p.Background) {
+				t.Errorf("%q dark=%v: indistinct text tiers on %v", scheme.ID, dark, p.Background)
+			}
+		}
+	}
+}
+
 func TestApplyWithScheme(t *testing.T) {
 	var gotDark bool
 	var gotPrimary ui.Color

@@ -71,6 +71,18 @@ func Opaque(c ui.Color) ui.Color {
 	return c
 }
 
+// CardSurface frames grouped rows and resource cards. Keep the one DIP
+// border in layout, including when the ring is only visible on selection.
+func CardSurface(c *ui.Context, el ui.Element) ui.Element {
+	p := theme.Of(c)
+	if !p.Dark && p.Variant == nil {
+		el.BorderColor(ui.Color{})
+		fill := p.Surface.Over(p.Background)
+		return lightShadow(p, el.Background(fill))
+	}
+	return Frost(c, el, p.Surface, CardTint)
+}
+
 // Frost gives el a backdrop blur of SurfaceBlur toned by base instead
 // of a flat background: the composer's surface and its queue tray and
 // the surface cards (settings cards, resource and market cards, lists),

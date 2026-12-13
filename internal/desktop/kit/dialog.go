@@ -194,12 +194,17 @@ func dialog(c *ui.Context, open *bool, closer bool, o DialogOptions, fn func()) 
 			veil = 0.25
 		}
 		back.Background(p.Backdrop().Alpha(veil * dim))
+		// Inset edge treatments do not occupy the old border's layout slot.
+		rim := float32(0)
+		if p.Variant == nil {
+			rim = 1
+		}
 		if o.Bleed {
 			back.Justify(ui.Center)
-			panel.Padding(0).Gap(0).MaxWidth(w - 48).MaxHeight(h - 48).Clip()
+			panel.Padding(rim).Gap(0).MaxWidth(w - 48).MaxHeight(h - 48).Clip()
 		} else {
 			back.Justify(ui.Start).Padding(h/10, 0, 0, 0)
-			panel.Padding(dialogPadding).Gap(dialogGap).MaxWidth(w - 40).MaxHeight(h*0.9 - 20)
+			panel.Padding(dialogPadding + rim).Gap(dialogGap).MaxWidth(w - 40).MaxHeight(h*0.9 - 20)
 		}
 		FloatingDialog(c, panel).Scale(scale, scale).Opacity(shown)
 		fn()

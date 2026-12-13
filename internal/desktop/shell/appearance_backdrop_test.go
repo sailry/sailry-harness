@@ -35,7 +35,16 @@ func TestWorkspacePaneColors(t *testing.T) {
 					if got := img.RGBAAt(x, HeaderHeight+4); got != bg {
 						t.Fatalf("dark=%v scheme=%q vibrancy=%v column at %d has fill %v, sidebar %v", dark, scheme, vibrant, x, got, bg)
 					}
-					if line := img.RGBAAt(x, HeaderHeight); border.A == 255 && (line.R != border.R || line.G != border.G || line.B != border.B) {
+					line := img.RGBAAt(x, HeaderHeight)
+					if p.Dark && p.Variant == nil {
+						if line != img.RGBAAt(nav, HeaderHeight) || line.R <= bg.R || line.G <= bg.G || line.B <= bg.B {
+							t.Fatalf("column at %d has inconsistent upper rim %v over %v", x, line, bg)
+						}
+					} else if !p.Dark && p.Variant == nil {
+						if line != bg {
+							t.Fatalf("column at %d has an extra edge %v over %v", x, line, bg)
+						}
+					} else if border.A == 255 && (line.R != border.R || line.G != border.G || line.B != border.B) {
 						t.Fatalf("column at %d has border %v, want divider color %v", x, line, border)
 					}
 				}

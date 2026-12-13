@@ -96,7 +96,7 @@ func TestMountedComposerModelPendingAndErrorAreNotEmpty(t *testing.T) {
 		name, label string
 		err         error
 	}{
-		{"projection pending", "正在加载模型…", nil},
+		{"projection pending", "正在加载模型", nil},
 		{"reconnecting", "正在连接", &protocol.Fault{Code: protocol.ErrorCodeBusy, Message: "retry"}},
 		{"node fault", "不可用", &protocol.Fault{Code: protocol.ErrorCodeInternal, Message: "cannot read snapshot"}},
 		{"transport error", "不可用", errors.New("cannot read snapshot")},

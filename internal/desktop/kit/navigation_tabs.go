@@ -26,6 +26,7 @@ const (
 	NoDot NavigationDot = iota
 	DotRest
 	DotInfo
+	DotWaiting
 )
 
 type NavigationTabsProps struct {
@@ -35,6 +36,13 @@ type NavigationTabsProps struct {
 	Select, Close        func(string)
 	// Keep hears a double click on a tab.
 	Keep func(string)
+	// Move places the dragged tab before or after the target tab.
+	Move func(id, target string, after bool)
+}
+
+type navigationTabDrag struct {
+	strip *ui.ScrollState
+	id    string
 }
 
 func NavigationTabs(c *ui.Context, tabs []NavigationTab, props NavigationTabsProps) ui.Element {
@@ -46,6 +54,12 @@ func NavigationTabs(c *ui.Context, tabs []NavigationTab, props NavigationTabsPro
 	// wheel, whose turns move them left and right.
 	scroll := ui.ScrollHorizontal(c).FillWidth().Scrollbars(false)
 	at := ui.Local(scroll, "navigation-tabs-scroll", func() ui.ScrollState { return ui.ScrollState{} })
+	last := ui.Local(scroll, "revealed", func() string { return "" })
+	reveal := *last != props.Selected
+	if w := scroll.LayoutBounds().W; w > 0 {
+		*last = props.Selected
+		width = min(width, w)
+	}
 	scroll.TrackScroll(at).HandleInput(func(ev ui.InputEvent) bool {
 		if ev.Kind != ui.InputScroll || ev.DX != 0 || ev.DY == 0 || at.MaxX <= 0 {
 			return false
@@ -64,7 +78,10 @@ func NavigationTabs(c *ui.Context, tabs []NavigationTab, props NavigationTabsPro
 				if index > 0 {
 					StripDivider(c, "divider-"+tab.ID)
 				}
-				button, hovered := StripTab(c, tab.ID, tab.Label, active, width)
+				button, hovered := stripTab(c, tab.ID, tab.Label, active, reveal, width)
+				if props.Move != nil && !props.Disabled {
+					navigationTabReorder(c, button, navigationTabDrag{at, tab.ID}, props.Move)
+				}
 				label := tab.CloseLabel
 				if label == "" {
 					label = props.CloseLabel
@@ -72,7 +89,15 @@ func NavigationTabs(c *ui.Context, tabs []NavigationTab, props NavigationTabsPro
 				var close func()
 				if tab.Closable && !tab.CloseDisabled && props.Close != nil {
 					close = func() { props.Close(tab.ID) }
+					if !props.Disabled && label != "" {
+						button.ContextMenu(func(m *ui.Menu) {
+							if m.Item(label).Chosen() {
+								close()
+							}
+						})
+					}
 				}
+				Tooltip(c, button, tab.Label)
 				button.Disabled(props.Disabled)
 				if tab.Preview {
 					button.Italic()
@@ -94,12 +119,37 @@ func NavigationTabs(c *ui.Context, tabs []NavigationTab, props NavigationTabsPro
 	})
 }
 
+func navigationTabReorder(c *ui.Context, b ui.Element, tab navigationTabDrag, move func(string, string, bool)) {
+	b.Drag(tab)
+	if b.Dragging() {
+		b.Opacity(.5)
+	}
+	x, _, in := b.PointerPosition()
+	after := x >= b.Bounds().W/2
+	if v, ok := ui.Drop[navigationTabDrag](b); ok && in && v.strip == tab.strip && v.id != tab.id {
+		move(v.id, tab.id, after)
+	}
+	if v, ok := ui.DragOver[navigationTabDrag](b); ok && in && v.strip == tab.strip && v.id != tab.id {
+		ink := theme.Of(c).Primary
+		b.DrawOver(func(pt *ui.Painter, r ui.Rect) {
+			if after {
+				r.X += r.W - 2
+			}
+			pt.Fill(ui.Rect{X: r.X, Y: r.Y + 4, W: 2, H: r.H - 8}, ink, 1)
+		})
+	}
+}
+
 // navigationDot is a tab's status dot in the slot a session's tab gives its
 // mark (sidebar.StatusMark): at rest a small dim dot, else the 8 DIP dot.
 func navigationDot(c *ui.Context, dot NavigationDot) {
 	ui.Box(c).Size(12, 12).Shrink(0).Center().Children(func() {
-		if dot == DotInfo {
-			ui.Box(c).Size(8, 8).Shrink(0).Radius(4).Background(Info.color(theme.Of(c)))
+		if dot == DotInfo || dot == DotWaiting {
+			tone := Info
+			if dot == DotWaiting {
+				tone = Caution
+			}
+			ui.Box(c).Size(8, 8).Shrink(0).Radius(4).Background(tone.color(theme.Of(c)))
 			return
 		}
 		ui.Box(c).Size(6, 6).Shrink(0).Radius(3).Background(theme.Of(c).MutedForeground.Alpha(0.45))

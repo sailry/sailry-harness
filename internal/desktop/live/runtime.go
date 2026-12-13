@@ -1413,8 +1413,12 @@ func (r *Runtime) removeProject(p *viewmodel.Project) {
 		if err == nil {
 			kit.Toast(c, kit.Done, i18n.T(c, "project_removed"))
 			if node, project, shown := root.App.ProjectOwner(); shown && node == p.Host && project == p.ID {
-				root.App.Host = p.Host
-				root.App.Navigate(shell.HostPage)
+				if root.App.RemoteHostsEnabled() {
+					root.App.Host = p.Host
+					root.App.Navigate(shell.HostPage)
+				} else {
+					root.App.Navigate(root.App.HomePage())
+				}
 			}
 			return
 		}

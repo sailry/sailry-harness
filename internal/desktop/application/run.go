@@ -117,6 +117,7 @@ func Run(args []string, config Options) (failure error) {
 	mygo.App.SetLanguages(i18n.Languages...)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
+	options.disableRemoteHosts = config.Assembly.DisableRemoteHosts
 	backend, err := openBackend(ctx, options, product, config.Host)
 	if err != nil {
 		return reportStartFailure(name, err)
@@ -256,6 +257,8 @@ func runInterface(ctx context.Context, cancel context.CancelFunc, config Options
 	liveAssembly := config.Assembly
 	if !options.Preview && config.AssemblyForProfile != nil && backend.Path != "" {
 		liveAssembly = config.AssemblyForProfile(backend.Path)
+		// The network policy is fixed before the profile is opened.
+		liveAssembly.DisableRemoteHosts = config.Assembly.DisableRemoteHosts
 	}
 	var openWindow func(string) error
 	openWindow = func(sessionID string) error {

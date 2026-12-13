@@ -166,10 +166,6 @@ func (ctrl *controller) renderTaskCard(c *ui.Context, item TaskItem, nowMs int64
 	if panelTaskID == item.Task.ID {
 		openTab = panelTab
 	}
-	borderColor := p.Border
-	if openTab != "" {
-		borderColor = p.Ring
-	}
 
 	ctrl.mu.Lock()
 	projName := ctrl.projectNameLocked(item.Task.Project, t)
@@ -179,13 +175,12 @@ func (ctrl *controller) renderTaskCard(c *ui.Context, item TaskItem, nowMs int64
 	timeLine := taskCardTimeText(item, nowMs, ctrl.loc, t)
 	schedSummary := FormatScheduleSummary(item.Task.Timing, nowMs, ctrl.loc, t)
 
-	card := kit.Frost(
-		c,
+	card := kit.CardSurface(c,
 		ui.Row(c.Key("task-card-"+item.Task.ID)).FillWidth().MinWidth(0).Gap(12).Padding(12, 16).
-			Radius(p.RadiusLg).Border(1, borderColor).AlignItems(ui.Center),
-		p.Surface,
-		kit.CardTint,
-	)
+			Radius(p.RadiusLg).Border(1, p.Border).AlignItems(ui.Center))
+	if openTab != "" {
+		card.BorderColor(p.Ring)
+	}
 	card.Children(func() {
 		// Left summary: Name + schedule summary + project/host metadata.
 		// The name with its schedule (and host, among several) as tags after

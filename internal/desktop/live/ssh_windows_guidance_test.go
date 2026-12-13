@@ -30,7 +30,7 @@ func TestSSHWindowsPairingGuidance(t *testing.T) {
 			t.Fatalf("Windows guidance was replaced by a generic or duplicated failure: %+v", failure)
 		}
 		for language, want := range map[string]string{
-			"en":    "On Windows, install and open Sailry Desktop, then add the host using its pairing code.",
+			"en":    "On Windows, install and open Sailry Desktop, then add the host using its pairing code",
 			"zh-CN": "请在 Windows 主机安装并打开 Sailry 桌面版，再使用配对码添加",
 		} {
 			if got := i18n.In(language, failure.Title); got != want {

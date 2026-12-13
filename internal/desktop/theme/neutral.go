@@ -12,7 +12,9 @@ func (p *Palette) workspaceColors() {
 	p.TitleBar, p.Background, p.Border = t.BgLayout, t.BgContainer, t.Border
 	p.MutedForeground = t.TextSecondary
 	if p.Dark {
-		p.TitleBar, p.Background = t.BgContainer, t.BgElevated
+		// A quieter outer band separates the panes without a heavy outline.
+		p.TitleBar = t.BgContainer.Mix(t.BgLayout, .15)
+		p.Background = t.FillQuaternary.Over(t.BgElevated)
 		p.Border = t.FillSecondary.Over(p.Background)
 		p.MutedForeground = t.TextSecondary.Mix(t.TextTertiary, 0.25)
 	}

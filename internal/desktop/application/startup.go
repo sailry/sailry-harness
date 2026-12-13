@@ -31,6 +31,7 @@ import (
 )
 
 type startupOptions struct {
+	disableRemoteHosts  bool
 	Preview             bool
 	Demo                bool
 	DemoLang            string
@@ -194,7 +195,9 @@ func openBackend(ctx context.Context, options startupOptions, product identity.D
 		nodeOptions.SeedDefaultRoster = true
 		nodeOptions.DefaultRosterLocale = startupLocale(backend.Preferences.Data.Language)
 		nodeOptions.MCP = &mcp.Options{Warm: true}
-		nodeOptions.Network = startupScope(options.Relays)
+		if !options.disableRemoteHosts {
+			nodeOptions.Network = startupScope(options.Relays)
+		}
 	}
 	backend.Node, err = node.StartWithOptions(ctx, path, nodeOptions)
 	if err != nil {
@@ -216,7 +219,7 @@ func openBackend(ctx context.Context, options startupOptions, product identity.D
 	if err = backend.Client.Start(ctx); err != nil {
 		return nil, err
 	}
-	if !options.Demo {
+	if nodeOptions.Network != nil && !options.Demo {
 		backend.Network = live.NewNetwork(ctx, backend.Client, backend.Node.Link())
 	}
 	return backend, nil

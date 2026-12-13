@@ -175,6 +175,7 @@ type Model struct {
 	PermissionActions *PermissionActions
 	// General.
 	Language       int // of Languages
+	HideHosts      bool
 	SidebarMetrics bool
 	// Memory is this Desktop's memory by class, projected by the live
 	// runtime while Experimental shows; nil hides its map.

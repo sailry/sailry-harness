@@ -29,6 +29,7 @@ const (
 
 // State is the sidebar's part of the app state.
 type State struct {
+	HideHosts    bool
 	Data         *viewmodel.Data
 	Actions      *Actions
 	Sample       Sample

@@ -249,15 +249,8 @@ func overviewButton(c *ui.Context, s *OverviewState, o *Overview, size float32, 
 		if o.CustomBody != nil {
 			pad = 0
 		}
-		overviewShadow(c, panel.AttachTo(trigger, ui.AnchorBottomEnd, ui.AnchorTopEnd).Padding(pad).Width(OverviewWidth).Label(title))
+		panel.AttachTo(trigger, ui.AnchorBottomEnd, ui.AnchorTopEnd).Padding(pad).Width(OverviewWidth).Label(title)
 	}
-}
-
-func overviewShadow(c *ui.Context, el ui.Element) ui.Element {
-	if theme.Of(c).Dark {
-		return el.NoShadow().Shadow(0, 4, 12, 0, theme.Of(c).Tokens.BgMask.Alpha(0.22))
-	}
-	return el.NoShadow().Shadow(0, 3, 10, 0, theme.Of(c).Tokens.BgMask.Alpha(0.07))
 }
 
 // OverviewCardShown reports whether the overview is a session's, which has

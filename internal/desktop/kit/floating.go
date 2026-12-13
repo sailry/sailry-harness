@@ -5,14 +5,8 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
 )
 
-// Floating paints a floating panel (menus, selects, popovers, dialogs,
-// toasts, tooltips and hover cards) in the one look they share: frost, a
-// backdrop blur of FloatingBlur DIP (it samples the elements painted under
-// the panel in the same frame: overlays paint above the content in one
-// scene) over the opaque popover color, toned by that color again at
-// FloatingTint (FloatingTintLight at least in light mode), at the large radius, in the popover's text color, with a
-// 1 DIP edge a step off that surface. No background or shadow. It is the
-// one place their surface is set.
+// Floating paints the shared material, rim and shadow for menus, selects,
+// popovers, toasts, tooltips and hover cards.
 func Floating(c *ui.Context, el ui.Element) ui.Element {
 	return FloatingWithTint(c, el, FloatingTint)
 }
@@ -22,8 +16,7 @@ func FloatingWithTint(c *ui.Context, el ui.Element, tint float32) ui.Element {
 	return floatingSurface(c, el, tint, false)
 }
 
-// FloatingDialog paints a modal dialog surface: deeper in dark mode than small
-// popovers because DialogTint already covers more of the dimmed backdrop.
+// FloatingDialog gives modal panels a deeper shadow than small popovers.
 func FloatingDialog(c *ui.Context, el ui.Element) ui.Element {
 	return floatingSurface(c, el, DialogTint, true)
 }
@@ -33,7 +26,9 @@ func floatingSurface(c *ui.Context, el ui.Element, tint float32, dialog bool) ui
 	bg := Opaque(p.Background)
 	surface := p.Floating().Over(bg)
 	if p.Dark {
-		if dialog {
+		if p.Variant == nil {
+			surface = RaisedFill(p, tint)
+		} else if dialog {
 			surface = surface.Mix(bg, DialogDarkDepth)
 		} else {
 			surface = surface.Mix(Opaque(p.Foreground), FloatingLift)
@@ -42,18 +37,76 @@ func floatingSurface(c *ui.Context, el ui.Element, tint float32, dialog bool) ui
 		tint = max(tint, FloatingTintLight)
 	}
 	m := frost{blur: FloatingBlur, base: surface, tint: surface.Alpha(tint)}
-	el = m.on(c, el.Radius(p.RadiusLg)).TextColor(p.PopoverForeground).Border(1, floatingEdge(p))
-	switch {
-	case p.Dark && dialog:
-		el.Shadow(0, 14, 36, 0, ui.RGBA(0, 0, 0, 0.55))
-	case p.Dark:
-		el.Shadow(0, 8, 24, 0, ui.RGBA(0, 0, 0, 0.42))
-	case dialog:
+	el = m.on(c, el.Radius(p.RadiusLg)).TextColor(p.PopoverForeground)
+	if p.Variant != nil {
+		el.Border(1, floatingEdge(p))
+	} else if p.Dark {
+		darkRim(p, el)
+	}
+	if p.Dark {
+		return darkShadow(p, el, dialog)
+	}
+	if p.Variant == nil {
+		return Raised(p, el)
+	}
+	if dialog {
 		el.Shadow(0, 12, 32, 0, ui.RGBA(0, 0, 0, 0.14))
-	default:
+	} else {
 		el.Shadow(0, 6, 20, 0, ui.RGBA(0, 0, 0, 0.10))
 	}
 	return el
+}
+
+// RaisedFill keeps the same contrast against a dark pane for the composer
+// and floating panels, even though their frost tints differ.
+func RaisedFill(p *theme.Palette, tint float32) ui.Color {
+	return p.Tokens.FillTertiary.Alpha(.4 / max(.4, tint)).Over(Opaque(p.Background))
+}
+
+// Window panes, the composer and popovers share a fine inner rim. Both
+// highlights land in the same half DIP along the top, including the arc.
+func darkRim(p *theme.Palette, el ui.Element) ui.Element {
+	light := p.Tokens.TextBase
+	return el.InsetShadow(0, 0, 0, .5, light.Alpha(.048)).
+		InsetShadow(0, .5, 0, 0, light.Alpha(.07))
+}
+
+// PaneRim holds the same inset in both modes. The light pane ends at
+// its fill. Its shadow falls entirely in the gutter.
+func PaneRim(p *theme.Palette, el ui.Element) ui.Element {
+	if p.Variant != nil {
+		return el.Border(1, p.WorkspaceBorder())
+	}
+	el.Padding(1)
+	if p.Dark {
+		return darkRim(p, el)
+	}
+	return lightShadow(p, el)
+}
+
+// Let the two fills meet directly at the top and sides. A tiny vertical
+// offset puts the contact shadow below the surface, without an outline.
+func lightShadow(p *theme.Palette, el ui.Element) ui.Element {
+	return el.Shadow(0, .51, 0, 0, Opaque(p.Backdrop()).Alpha(.025))
+}
+
+// Raised gives floating surfaces and the composer an extra degree of depth.
+func Raised(p *theme.Palette, el ui.Element) ui.Element {
+	if !p.Dark {
+		return lightShadow(p, el).Shadow(0, 1, 1.5, -.5, p.Backdrop().Alpha(.065))
+	}
+	return darkShadow(p, darkRim(p, el), false)
+}
+
+// Keep the contact shadow close to the rim. Dialogs use a wider falloff
+// in place of the regular shadow so their shadows never accumulate.
+func darkShadow(p *theme.Palette, el ui.Element, dialog bool) ui.Element {
+	ink := Opaque(p.Backdrop())
+	el.Shadow(0, 1, 4, -1, ink.Alpha(.10))
+	if dialog {
+		return el.Shadow(0, 10, 28, -5, ink.Alpha(.24))
+	}
+	return el.Shadow(0, 5, 16, -3, ink.Alpha(.16))
 }
 
 // floatingEdge is a step off the frost: lighter in dark mode, darker in

@@ -127,7 +127,7 @@ func testTextSize(t *testing.T) {
 	outline := map[float32]float64{} // the first row's icon, top to bottom
 	for _, size := range []float32{12, 14, 18} {
 		s := New()
-		// Waiting on a child keeps the phase row below earlier output.
+		// Waiting on a child puts the phase beside the status.
 		turns := []Turn{{ID: "turn", User: user, Reply: Reply{Status: Running, Phase: WaitingChildren, Waiting: 1, Blocks: []Block{
 			{Kind: ToolsBlock, Calls: []Call{{ID: "a", Name: "shell", Label: first, Icon: "circle-check", Detail: "MAKE TEST", Code: true, Output: &Output{Text: "ok"}}}},
 			{Kind: TextBlock, Text: between},
@@ -155,7 +155,7 @@ func testTextSize(t *testing.T) {
 			t.Fatalf("size %v: the turn shows %q", size, tt.Texts())
 		}
 		// A call's row is the smallest button around its label; the phase's
-		// mark is the progress indicator below the rows.
+		// mark is the progress indicator alongside the status.
 		var rows [2]ui.Rect
 		var mark ui.Rect
 		for _, a := range tt.AccessAll() {
@@ -166,7 +166,7 @@ func testTextSize(t *testing.T) {
 					rows[i] = b
 				}
 			}
-			if a.Role == ui.RoleProgress && b.Y > other.Y {
+			if a.Role == ui.RoleProgress && b.Y < label.Y {
 				mark = b
 			}
 		}
@@ -213,7 +213,10 @@ func testTextSize(t *testing.T) {
 		}
 
 		// Top to bottom, none reaches the next.
-		order := []ui.Rect{header.Bounds, rows[0], text, rows[1], mark}
+		if mark.X < header.Bounds.X+header.Bounds.W || math.Abs(float64(mark.Y+mark.H/2-header.Bounds.Y-header.Bounds.H/2)) > 0.5 {
+			t.Errorf("size %v: phase %v must sit beside the header %v", size, mark, header.Bounds)
+		}
+		order := []ui.Rect{header.Bounds, rows[0], text, rows[1]}
 		for i := 1; i < len(order); i++ {
 			if above, below := order[i-1], order[i]; above.Y+above.H > below.Y+0.01 {
 				t.Errorf("size %v: row %d ends at %v, past the next one's top at %v", size, i-1, above.Y+above.H, below.Y)

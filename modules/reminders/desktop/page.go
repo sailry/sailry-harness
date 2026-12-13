@@ -204,23 +204,18 @@ func (ctrl *controller) renderReminderRow(c *ui.Context, item ReminderItem, nowM
 	if panelID == item.Reminder.ID {
 		openTab = panelTab
 	}
-	borderColor := p.Border
-	if openTab != "" {
-		borderColor = p.Ring
-	}
 	late := IsOverdue(item.Reminder, nowMs)
 
 	ctrl.mu.Lock()
 	projName := ctrl.projectNameLocked(item.Reminder.Project, t)
 	ctrl.mu.Unlock()
 
-	card := kit.Frost(
-		c,
+	card := kit.CardSurface(c,
 		ui.Row(c.Key("reminder-row-"+item.Reminder.ID)).FillWidth().MinWidth(0).Gap(12).Padding(12, 16).
-			Radius(p.RadiusLg).Border(1, borderColor).AlignItems(ui.Center),
-		p.Surface,
-		kit.CardTint,
-	)
+			Radius(p.RadiusLg).Border(1, p.Border).AlignItems(ui.Center))
+	if openTab != "" {
+		card.BorderColor(p.Ring)
+	}
 	card.Children(func() {
 		// Completion checkbox.
 		completed := item.Reminder.Completed

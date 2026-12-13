@@ -45,7 +45,14 @@ func ModalList(c *ui.Context, key any, heading, count, empty string, n int, rows
 			}
 			return
 		}
-		ui.Column(c.Key("frame")).Background(p.Muted.Alpha(0.5)).Border(1, p.Border).Radius(p.RadiusLg).Dividers(1, p.Border).ClipX().Children(rows)
+		// Clip both axes so the end rows' hover and press fills follow the frame.
+		frame := ui.Column(c.Key("frame")).Border(1, p.Border).Radius(p.RadiusLg).Dividers(1, p.Border).Clip()
+		if !p.Dark && p.Variant == nil {
+			kit.CardSurface(c, frame)
+		} else {
+			frame.Background(p.Muted.Alpha(.5))
+		}
+		frame.Children(rows)
 	})
 }
 

@@ -610,7 +610,7 @@ func TestBotAskMarkdownBlockImmediateSend(t *testing.T) {
 	}
 	tt.ClickAt(otherBtn.Bounds.X+otherBtn.Bounds.W/2, otherBtn.Bounds.Y+otherBtn.Bounds.H/2)
 	tt.Frame()
-	if _, hasInput := tt.Access("Enter your reply…"); !hasInput {
+	if _, hasInput := tt.Access("Enter your reply"); !hasInput {
 		t.Fatalf("selecting Other should reveal inline reply input: %v", tt.Texts())
 	}
 

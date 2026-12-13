@@ -406,45 +406,49 @@ func colorSchemes(c *ui.Context, look Look) {
 	p := theme.Of(c)
 	dark := p.Dark
 	kit.Group(c, "color-schemes", i18n.T(c, "appearance_color_schemes"), "", nil, func() {
-		cols := 4
-		if w, _ := c.Size(); w > 0 {
-			if w < 520 {
-				cols = 2
-			} else if w < 720 {
-				cols = 3
-			}
+		const gap, minWidth = 18, 140
+		grid := ui.Grid(c.Key("scheme-grid")).Gap(gap).FillWidth()
+		// The sidebar and zoom can leave only a fraction of the window for settings.
+		w := grid.LayoutBounds().W
+		if w == 0 {
+			w, _ = c.Size()
 		}
-		ui.Grid(c.Key("scheme-grid")).Columns(cols).Gap(8).FillWidth().Children(func() {
+		cols := max(1, min(4, int((w+gap)/(minWidth+gap))))
+		grid.Columns(cols).Children(func() {
 			for _, sc := range theme.ColorSchemes() {
 				scheme := sc
 				preview := theme.SchemeLook(scheme.ID, dark)
 				label := i18n.T(c, scheme.LabelKey)
 				selected := (look.Theme == nil || *look.Theme == "") && *look.ColorScheme == scheme.ID
-				border := p.Border
+				tile := ui.ButtonBase(c.Key("scheme-" + scheme.ID)).Label(label).AccessSelected(selected).
+					FillWidth().MinWidth(0).Cursor(ui.CursorPointer)
+				fill := p.Surface.Over(p.Background)
+				edge, weight := p.Foreground.Alpha(.075), float32(1)
+				if tile.Hovered() || tile.Pressed() {
+					fill = p.Hover.Over(fill)
+					edge = p.Foreground.Alpha(.18)
+				}
 				if selected {
-					border = p.Primary
+					edge, weight = p.Primary, 2
+				} else if tile.FocusVisible() {
+					edge, weight = p.Ring, 2
 				}
-				card := kit.Frost(c, ui.ButtonBase(c.Key("scheme-"+scheme.ID)).Label(label).FillWidth().MinWidth(0).
-					Radius(p.Radius).Border(1, border).Clip().Cursor(ui.CursorPointer), p.Surface, kit.CardTint)
-				if card.Hovered() && !selected {
-					card.Background(p.Hover)
-				}
-				card.Children(func() {
-					ui.Column(c).FillWidth().Children(func() {
-						// Minimal two-tone surface preview with a clean accent and text bar.
-						ui.Row(c.Key("mini")).FillWidth().Height(38).Background(preview.Background).AlignItems(ui.Stretch).PassThrough().Children(func() {
-							ui.Box(c.Key("sb")).Width(26).FillHeight().Background(preview.Sidebar).BorderWidth(0, 1, 0, 0).BorderColor(preview.SidebarBorder)
-							ui.Column(c.Key("pane")).Grow(1).MinWidth(0).Padding(9, 10).Gap(5).Justify(ui.Center).Children(func() {
-								ui.Box(c.Key("accent")).Width(24).Height(6).Radius(3).Background(preview.Primary)
-								ui.Box(c.Key("line")).Width(44).MaxWidthPercent(75).Height(4).Radius(2).Background(preview.Foreground.Alpha(0.22))
-							})
+				// The preview and its caption share one clipped button. A painted
+				// ring keeps both parts still on hover, focus and selection.
+				tile.Radius(p.RadiusLg).Clip().Background(fill).DrawOver(func(pt *ui.Painter, r ui.Rect) {
+					pt.Stroke(r, edge, p.RadiusLg, weight)
+				}).Children(func() {
+					ui.Column(c).FillWidth().MinWidth(0).PassThrough().Children(func() {
+						ui.Box(c.Key("mini")).FillWidth().Height(96).Draw(func(pt *ui.Painter, bounds ui.Rect) {
+							drawSchemePreview(pt, bounds, preview)
 						})
-						ui.Box(c.Key("sep")).FillWidth().Height(1).Background(p.Separator())
-						ui.Row(c.Key("footer")).FillWidth().Padding(6, 8).Gap(6).AlignItems(ui.Center).Children(func() {
-							ui.Text(c, label).FontSize(kit.CaptionFont).SingleLine().Ellipsis("…").Grow(1).Shrink(1).MinWidth(0).TextColor(p.SurfaceForeground)
-							if selected {
-								ui.Icon(c, icons.Check).FontSize(12).TextColor(p.Primary).Shrink(0)
-							}
+						ui.Row(c.Key("footer")).FillWidth().MinHeight(42).Padding(8, 12).Gap(6).AlignItems(ui.Center).Children(func() {
+							ui.Text(c, label).FontSize(kit.RowFont).SingleLine().Ellipsis("…").Grow(1).Shrink(1).MinWidth(0).TextColor(p.Foreground)
+							ui.Box(c).Size(16, 16).Shrink(0).Center().Children(func() {
+								if selected {
+									ui.Icon(c, icons.CircleCheck).FontSize(16).TextColor(p.Primary)
+								}
+							})
 						})
 					})
 				}).OnClick(func() {
@@ -460,6 +464,32 @@ func colorSchemes(c *ui.Context, look Look) {
 			}
 		})
 	})
+}
+
+// Use the same rail and pane as the live workspace, independent of the
+// current scheme. The button clips the top corners of the preview.
+func drawSchemePreview(pt *ui.Painter, r ui.Rect, p *theme.Palette) {
+	if r.W < 72 || r.H < 64 {
+		return
+	}
+	pt.Fill(r, p.TitleBar, 0)
+	side := r.W * 0.29
+	ink := p.SidebarForeground
+	for i, width := range []float32{0.67, 1, 0.83} {
+		pt.Fill(ui.Rect{X: r.X + 9, Y: r.Y + 13 + float32(i)*10, W: (side - 17) * width, H: 4.5}, ink.Alpha(0.19), 3)
+	}
+	pane := ui.Rect{X: r.X + side, Y: r.Y + 7, W: r.W - side - 7, H: r.H - 14}
+	pt.Shadow(pane, 7, 0, 1, 3, 0, p.Backdrop().Alpha(0.10))
+	pt.Fill(pane, p.Sidebar, 7)
+	if p.Dark {
+		pt.Stroke(pane, p.Tokens.TextBase.Alpha(.06), 7, .5)
+	}
+	x, w := pane.X+9, pane.W-18
+	pt.Fill(ui.Rect{X: x, Y: pane.Y + 11, W: w * 0.58, H: 5}, p.Foreground.Alpha(0.40), 3)
+	pt.Fill(ui.Rect{X: x, Y: pane.Y + 21, W: w * 0.83, H: 4}, p.Foreground.Alpha(0.14), 2)
+	input := ui.Rect{X: x, Y: pane.Y + pane.H - 27, W: w, H: 18}
+	pt.Fill(input, p.Foreground.Alpha(0.055), 6)
+	pt.Fill(ui.Rect{X: x + w - 13, Y: input.Y + 4.5, W: 9, H: 9}, p.Primary, 4.5)
 }
 
 func customBackground(c *ui.Context, look Look) {

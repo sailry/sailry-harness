@@ -172,7 +172,7 @@ func (r *Runtime) bindReferenceLinks() error {
 		return err
 	}
 	if err := register("host", func(_ *ui.Context, target shell.LinkTarget, _ shell.LinkActions) error {
-		if r.runtimeFor(target.Node.String()) == nil {
+		if !r.App.RemoteHostsEnabled() || r.runtimeFor(target.Node.String()) == nil {
 			return unavailableLink()
 		}
 		r.App.Host = target.Node.String()

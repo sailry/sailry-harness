@@ -1252,6 +1252,8 @@ func (s *State) replyPart(c *ui.Context, t *Turn, blocks []Block, mark string, a
 		parts := cachedPartitionReply(col, blocks, stripSpeaker, workOpen)
 		active := r.Status.Active()
 		live := latest && active && r.Status != Unsynced
+		phaseVisible := live && showPhase(r, parts)
+		modelLine := r.Status == Running && modelPhase(r.Phase)
 		shimmerTools := r.Status == Running || r.Status == Stopping
 		gap := float32(8)
 		if parts.hasWork {
@@ -1306,7 +1308,14 @@ func (s *State) replyPart(c *ui.Context, t *Turn, blocks []Block, mark string, a
 								ui.Icon(c, chevron).FontSize(rowIcon(size) - 2).Shrink(0)
 							}).OnClick(func() { s.setWork(session, workKey, !workOpen) })
 						}
+						if phaseVisible && !modelLine {
+							phaseRow(c, r, t.ID, actions)
+						}
 					})
+					// Model activity occupies the first answer line only until output arrives.
+					if phaseVisible && modelLine {
+						phaseRow(c, r, t.ID, actions)
+					}
 					if parts.hasWork && workOpen {
 						ui.Column(c.Key("work-body")).Gap(workGap).Children(func() {
 							s.blocks(c, workKey, parts.work, live && len(parts.answer) == 0 && len(parts.failures) == 0, shimmerTools, r.Phase, actions)
@@ -1325,14 +1334,6 @@ func (s *State) replyPart(c *ui.Context, t *Turn, blocks []Block, mark string, a
 			}
 			if latest && !active && r.Changes != nil && !s.hideTurnChanges {
 				s.changes(c, t.ID, r.Changes, actions)
-			}
-			if live && showPhase(r, parts) {
-				phaseRow(c, r, t.ID, actions)
-			} else if live {
-				// The phase row comes and goes with every call, question and
-				// streamed block; its place stays for the whole run so a
-				// transcript resting on its end moves only when content grows.
-				ui.Box(c.Key("phase")).Height(rowHeight(textSize(c)))
 			}
 			if len(parts.failures) > 0 {
 				ui.Column(c.Key("errors")).Gap(workGap).Children(func() {
@@ -1531,7 +1532,11 @@ func (s *State) blocks(c *ui.Context, turn string, blocks []Block, continuing, s
 	}
 }
 
-// The tail reports the parent's current phase, not the last activity in its
+func modelPhase(ph Phase) bool {
+	return ph == PhaseNone || ph == Thinking || ph == AwaitingResponse || ph == Generating
+}
+
+// Report the parent's current phase, not the last activity in its
 // history. A background child has its own status independent of the parent.
 func showPhase(r *Reply, parts replySections) bool {
 	if r.Status == Stopping || r.Phase == WaitingUser || r.Phase == ExecutingTool {
@@ -1543,7 +1548,7 @@ func showPhase(r *Reply, parts replySections) bool {
 	// The model's own progress shows only until the reply's first output:
 	// between later steps the row would flash for a moment at each one.
 	// Compaction and waiting on children remain distinct states.
-	if (r.Phase == AwaitingResponse || r.Phase == Thinking || r.Phase == Generating || r.Phase == PhaseNone) && r.Status == Running &&
+	if modelPhase(r.Phase) && r.Status == Running &&
 		(parts.hasWork || len(parts.answer)+len(parts.failures) > 0) {
 		return false
 	}
@@ -1598,8 +1603,7 @@ func showPhase(r *Reply, parts replySections) bool {
 	return true
 }
 
-// phaseRow is the active run's last row: the phase's mark (kit.Indicator)
-// and what the run does.
+// phaseRow draws the indicator and label together in either placement.
 func phaseRow(c *ui.Context, r *Reply, turn string, actions Actions) {
 	p := theme.Of(c)
 	var label string
@@ -1627,17 +1631,20 @@ func phaseRow(c *ui.Context, r *Reply, turn string, actions Actions) {
 	mark := Indicator(r.Phase)
 	// A run queued behind another has no phase yet: it waits.
 	if r.Status == Queued {
-		label, mark = i18n.T(c, "turn_queued"), kit.Waiting
+		mark = kit.Waiting
 	}
 	// One band across the row, past the indicator.
 	sw := &kit.Sweep{}
 	size := textSize(c)
-	row := ui.Row(c.Key("phase")).Gap(8).Height(rowHeight(size))
+	row := ui.Row(c.Key("phase")).Gap(8).Height(rowHeight(size)).AlignItems(ui.Center).MinWidth(0).Shrink(1)
 	row.Children(func() {
 		kit.Indicator(c, mark, rowIcon(size))
+		if r.Status == Queued { // The status already names the queue.
+			return
+		}
 		// Laid out as the sweep draws it (kit.Sweep.Text): a RichText.
 		span := ui.Span{Text: label, Size: size, Color: p.MutedForeground}
-		sw.Text(c, levelSpan(c, ui.RichText(c, span).SingleLine(), span, size, false), span)
+		sw.Text(c, levelSpan(c, ui.RichText(c, span).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0), span, size, false), span)
 		if r.Phase == WaitingController && r.LoginRecovery {
 			kit.Secondary(c.Key("resume-login"), i18n.T(c, "controller_login_restore")).
 				OnClick(func() { actions.ResumeLogin(turn) })

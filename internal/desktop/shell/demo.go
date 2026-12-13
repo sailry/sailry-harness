@@ -172,6 +172,7 @@ func (a *App) enterDemo(locale string) {
 	a.demo = &demoMode{parked: own, locale: locale, usage: preview.DemoUsage(d, locale, time.Now)}
 	side := sidebar.New(d, preview.DemoStart)
 	side.Sort = own.sidebar.Sort
+	side.HideHosts = own.sidebar.HideHosts
 	side.Preview = true
 	side.Sample = sidebar.Sample{Overview: a.demoProject, OpenHost: a.OpenHost}
 	shown := panel.New(d.Workspace)
@@ -251,6 +252,16 @@ func (a *App) sampleComposer(cv *viewmodel.Conversation, comp *composer.State) *
 		ctx = preview.DemoComposer(a.Data, cv, comp.Worktree)
 	} else {
 		ctx = preview.Composer(a.Data, cv, comp.Worktree)
+	}
+	if !a.RemoteHostsEnabled() {
+		ctx.Hosts = nil
+		for i := range ctx.References {
+			ref := &ctx.References[i]
+			if ref.ID == "context" {
+				ref.Children = slices.DeleteFunc(ref.Children, func(child composer.Reference) bool { return child.ID == "host" })
+			}
+		}
+		ctx.References = slices.DeleteFunc(ctx.References, func(ref composer.Reference) bool { return ref.ID == "context" && len(ref.Children) == 0 })
 	}
 	if !a.HasComposerReference(ComposerReferenceDatabases) || !a.HasComposerReference(ComposerReferenceSSH) {
 		ctx.References = slices.DeleteFunc(ctx.References, func(ref composer.Reference) bool {

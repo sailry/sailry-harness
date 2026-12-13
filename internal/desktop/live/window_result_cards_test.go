@@ -96,3 +96,39 @@ func TestOnlyCurrentWritableMountPresentsPendingApprovals(t *testing.T) {
 	m.readOnlyHistory, m.closed = false, true
 	cancel()
 }
+
+func TestRunningCardIsReplacedByResult(t *testing.T) {
+	m := &windowDockedConversation{session: protocol.SessionID{1}}
+	m.spec.Tools = &view.ConversationToolObserver{PresentRunning: func(call view.ConversationToolCall) *view.ActionCard {
+		return &view.ActionCard{Title: "Generating"}
+	}}
+	history := view.ConversationToolHistory{Session: &m.session, Connected: true, Calls: []view.ConversationToolCall{{Turn: "t", Key: "c", State: "running"}}}
+	project := func(want string) {
+		t.Helper()
+		m.projectResults(history, func(view.ConversationToolCall) *view.ActionCard { return &view.ActionCard{Title: "Ready"} })
+		got := m.results["t"]
+		if want == "" && len(got) == 0 {
+			return
+		}
+		if len(got) != 1 || got[0].key != "c" || got[0].card.Title != want {
+			t.Fatalf("expected %q, got %+v", want, got)
+		}
+	}
+	project("Generating")
+	m.readOnlyHistory = true
+	project("")
+	m.readOnlyHistory = false
+	history.Connected = false
+	project("")
+	history.Connected = true
+	call := &history.Calls[0]
+	call.Approval = "pending"
+	project("")
+	call.Approval = ""
+	for _, call.State = range []string{"waiting", "interrupted", "cancelled"} {
+		project("")
+	}
+	call.State = "returned"
+	call.Sequence = new("42")
+	project("Ready")
+}

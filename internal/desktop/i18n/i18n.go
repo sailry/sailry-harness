@@ -75,9 +75,23 @@ func load(source fs.FS, module bool) map[string]map[string]string {
 				}
 			}
 		}
+		// Apply the UI copy rule before substitutions. A chat title, a
+		// path or any other value supplied at run time is never trimmed.
+		for key, text := range m {
+			m[key] = interfaceCopy(text)
+		}
 		out[lang] = m
 	}
 	return out
+}
+
+func interfaceCopy(text string) string {
+	// Keep standalone symbols (including an overflow button) intact.
+	trimmed := strings.TrimRight(text, ".!?。！？…")
+	if trimmed == text || strings.TrimSpace(trimmed) == "" {
+		return text
+	}
+	return strings.TrimRight(trimmed, " \u00a0\u202f")
 }
 
 // Match returns the supported catalog for a BCP 47 or system locale tag.

@@ -521,7 +521,7 @@ func (a *App) View(c *ui.Context) {
 				}
 				// On the conversation standing alone ⌘W closes its tab, when
 				// it has one; its pane keys work with or without.
-				a.pane(c, main, &a.mainPane, a.closable() || a.tabClosable(), func() {
+				a.pane(c, main, &a.mainPane, a.closable() || a.tabClosable() || a.workspaceSlots().Close != nil, func() {
 					if !a.closePageTab(c) && !a.ClosePage() {
 						a.closeShownTab(c)
 					}
@@ -533,7 +533,10 @@ func (a *App) View(c *ui.Context) {
 					if !split {
 						a.mainHeader(c)
 					}
-					content := ui.Column(c.Key("page-content")).Grow(1).MinHeight(0).MinWidth(0).AlignItems(ui.Stretch).Clip()
+					content := ui.Column(c.Key("page-content")).Grow(1).MinHeight(0).MinWidth(0).AlignItems(ui.Stretch)
+					if !split {
+						content.Clip()
+					}
 					a.mainColumn(c, content, f)
 				})
 				a.details(c, f)
@@ -557,11 +560,20 @@ func (a *App) contentCard(c *ui.Context, el ui.Element) ui.Element {
 	return kit.Draws(a.surface(c, el), kit.Backdrop(c, "background.content"))
 }
 
+// The pane itself clips its contents. Only clip the slot while the pane
+// slides, otherwise the horizontal part of its shadow is cut off.
+func paneSlot(c *ui.Context, width, open float32) ui.Element {
+	slot := ui.Row(c).Width(width * open).Shrink(0).AlignItems(ui.Stretch)
+	if open < 1 {
+		slot.ClipX()
+	}
+	return slot
+}
+
 func (a *App) surface(c *ui.Context, el ui.Element) ui.Element {
 	p := theme.Of(c)
-	return kit.Pane(c, el, a.surfaceFill, a.frosted, a.Surfaces.Blur*theme.PaneBlurMax).
-		Radius(p.RadiusLg+p.Radius/2).Clip().
-		Border(1, p.WorkspaceBorder())
+	el = kit.Pane(c, el, a.surfaceFill, a.frosted, a.Surfaces.Blur*theme.PaneBlurMax)
+	return kit.PaneRim(p, el.Radius(p.RadiusLg+p.Radius/2).Clip())
 }
 
 // frame is where the columns are in this frame: how open each is, from 0
@@ -734,7 +746,7 @@ func (a *App) nav(c *ui.Context, f frame) {
 	a.Sidebar.ProjectRowBadge, a.Sidebar.ProjectMenuActions = a.projectRowBadge, a.projectMenuActions
 	a.Sidebar.SectionShown = a.sidebarShown()
 	a.Sidebar.Preview = a.Preview || a.Demo()
-	ui.Row(c.Key("nav")).Width(f.navWidth * f.nav).Shrink(0).ClipX().AlignItems(ui.Stretch).Children(func() {
+	paneSlot(c.Key("nav"), f.navWidth, f.nav).Children(func() {
 		col := a.surface(c, ui.Column(c.Key("content")).Width(f.navWidth).Shrink(0))
 		kit.Draws(col, kit.Backdrop(c, "background.sidebar")).Children(func() {
 			if a.Page == SettingsPage {
@@ -801,7 +813,9 @@ func (a *App) details(c *ui.Context, f frame) {
 			}
 		}
 	}
-	ui.Row(c.Key("details")).Width(f.panelW * f.details).Shrink(0).ClipX().Justify(ui.End).AlignItems(ui.Stretch).Children(func() {
+	// Keep the leading edge attached to the moving gutter. Clip the trailing
+	// edge as the full-size panel slides out of the window.
+	paneSlot(c.Key("details"), f.panelW, f.details).Justify(ui.Start).Children(func() {
 		col := a.surface(c, ui.Column(c.Key("content")).Width(f.panelW).Shrink(0))
 		a.pane(c, col, &a.panelPane, true, func() {
 			if a.extensionDetails() {
@@ -848,7 +862,7 @@ func (a *App) details(c *ui.Context, f frame) {
 				host.MetricsPanel(c, st, h)
 				return
 			}
-			if (a.Page == ConversationPage || a.nativePanelActive()) && a.PanelOpen {
+			if (a.Page == ConversationPage || a.hasNativePanel()) && (a.PanelOpen || len(a.Panel.Tabs) > 0) {
 				pr := a.detailsProject()
 				// Full-width scroll views inset their content, keeping the
 				// scrollbar at the card edge.
@@ -1017,11 +1031,12 @@ func (a *App) nativePanelActive() bool {
 }
 
 func (a *App) wideNativePanel() bool {
-	return a.nativePanelActive() && a.pluginDetailsWide
+	// The owner still supplies its width while its panel is folding.
+	return a.pluginDetailsWide && a.hasNativePanel()
 }
 
 func (a *App) scopedNativePanelWidth() bool {
-	return a.nativePanelActive() && !a.pluginDetailsWide && (a.nativeWorkspace.DefaultDetailsRatio > 0 || a.nativeWorkspace.DefaultDetailsWidth > 0)
+	return !a.pluginDetailsWide && (a.nativeWorkspace.DefaultDetailsRatio > 0 || a.nativeWorkspace.DefaultDetailsWidth > 0) && a.hasNativePanel()
 }
 
 func (a *App) panelWidthCustomized() bool {

@@ -111,6 +111,9 @@ func (a *App) catalog(c *ui.Context, folder string) []Group {
 		}
 		return []Group{{Choices: list}}
 	case "hosts":
+		if !a.RemoteHostsEnabled() {
+			return nil
+		}
 		var list []Choice
 		for _, h := range a.Data.Hosts {
 			list = append(list, Choice{ID: h.ID, Label: a.hostName(c, h.Name), Icon: icons.Platform(h.Platform), Selected: h.ID == a.Host, run: func() {
@@ -151,10 +154,10 @@ func (a *App) catalog(c *ui.Context, folder string) []Group {
 			Choice{ID: "projects", Label: t("projects"), Icon: icons.Folder, Folder: "projects"},
 		)
 	}
-	root = append(root,
-		Choice{ID: "hosts", Label: t("hosts"), Icon: icons.Cpu, Folder: "hosts"},
-		Choice{ID: "settings", Label: t("settings"), Icon: icons.Settings, Folder: "settings"},
-	)
+	if a.RemoteHostsEnabled() {
+		root = append(root, Choice{ID: "hosts", Label: t("hosts"), Icon: icons.Cpu, Folder: "hosts"})
+	}
+	root = append(root, Choice{ID: "settings", Label: t("settings"), Icon: icons.Settings, Folder: "settings"})
 	for _, id := range a.features {
 		f, exists := a.lookupFeature(id)
 		if !exists {

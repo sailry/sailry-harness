@@ -17,6 +17,10 @@ type ConversationToolObserver struct {
 	// Present maps a retained, completed tool call into native result blocks
 	// below its own turn in the mounted transcript. Nil omits the card.
 	Present func(ConversationToolCall) *ActionCard
+	// PresentRunning optionally supplies an inline card while a tool is
+	// executing. The result replaces it at the same call key. Never used
+	// for approvals, disconnected sessions or read-only history.
+	PresentRunning func(ConversationToolCall) *ActionCard
 	// PresentApproval may replace a pending tool result with actions for its
 	// original one-time approval. A decision never applies to another session.
 	PresentApproval func(call ConversationToolCall, confirm, cancel func()) *ActionCard

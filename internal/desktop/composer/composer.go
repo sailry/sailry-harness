@@ -459,6 +459,9 @@ func surfaceFill(p *theme.Palette) ui.Color {
 // composerFill is the surface's fill under the theme variant's composer
 // color, shared by the capsules above it so both read as one material.
 func composerFill(p *theme.Palette) ui.Color {
+	if p.Dark && p.Variant == nil {
+		return kit.RaisedFill(p, kit.SurfaceTint)
+	}
 	fill := surfaceFill(p)
 	if v := p.Variant; v != nil {
 		fill = v.Composer.Background.Or(fill)
@@ -475,9 +478,8 @@ func (s *State) surface(c *ui.Context, ctx *Context, actions Actions, submit fun
 	radius := p.Radius2xl()
 	surface := ui.Column(c.Key(s)).OnUnmount(s.view.close).FillWidth().Padding(12).Gap(8)
 	if p.Variant == nil {
-		fill = p.Tokens.FillSecondary.Over(p.Background)
-		if p.Dark {
-			fill = p.Tokens.FillTertiary.Over(p.Background)
+		if !p.Dark {
+			fill = p.Tokens.FillSecondary.Over(p.Background)
 		}
 		if surface.FocusWithin() {
 			fill = fill.Mix(p.Primary, .035)
@@ -512,11 +514,7 @@ func (s *State) surface(c *ui.Context, ctx *Context, actions Actions, submit fun
 			surface.Draw(func(pt *ui.Painter, r ui.Rect) { kit.Corners(pt, r, v, "composer") })
 		}
 	} else {
-		shade := float32(.14)
-		if p.Dark {
-			shade = .34
-		}
-		surface.Shadow(0, 10, 24, -9, p.Backdrop().Alpha(shade))
+		kit.Raised(p, surface)
 	}
 	if beam := kit.BorderBeamLevel(surface, s.Running && s.Thinking && !ctx.Readonly); beam > 0 {
 		dark := p.Dark

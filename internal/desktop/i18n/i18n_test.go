@@ -253,3 +253,19 @@ func TestBindUsesWindowAssembly(t *testing.T) {
 		t.Fatalf("clearing the assembly retained %q", first)
 	}
 }
+
+func TestInterfaceCopyKeepsSubstitutions(t *testing.T) {
+	for have, want := range map[string]string{
+		"Saving…": "Saving", "Open...": "Open", "Version 1.2.3": "Version 1.2.3",
+		"Save changes?": "Save changes", "Confirm\u202f?": "Confirm", "…": "…",
+		"Loading failed. Retry!": "Loading failed. Retry",
+	} {
+		if got := interfaceCopy(have); got != want {
+			t.Errorf("interfaceCopy(%q) = %q, want %q", have, got, want)
+		}
+	}
+	c := &Catalog{messages: map[string]map[string]string{"en": {"label": interfaceCopy("Remove %{name}?")}}}
+	if got := c.In("en", "label", "name", "notes..."); got != "Remove notes..." {
+		t.Errorf("substitution was altered: %q", got)
+	}
+}

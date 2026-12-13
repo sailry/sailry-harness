@@ -16,6 +16,9 @@ type Metrics struct {
 
 // The current host stays below the scrolling navigation and optional metrics.
 func (s *State) footer(c *ui.Context) {
+	if s.HideHosts {
+		return
+	}
 	current, ok := s.footerHost()
 	if !ok && s.Metrics == nil {
 		return

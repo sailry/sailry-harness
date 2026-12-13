@@ -51,7 +51,8 @@ func DockSplit(c *ui.Context, vertical bool, gap float32, sizes, minimums []floa
 				changed = true
 				copy(sizes, shares)
 			}
-			slot := ui.Column(c.Key(keys[i])).Basis(0).Grow(shares[i]).Shrink(1).MinWidth(0).MinHeight(0).AlignItems(ui.Stretch).Clip()
+			// Each pane clips at its own radius. Leave its shadow in the gap.
+			slot := ui.Column(c.Key(keys[i])).Basis(0).Grow(shares[i]).Shrink(1).MinWidth(0).MinHeight(0).AlignItems(ui.Stretch)
 			if !vertical {
 				slot.MinWidth(minimums[i])
 			}

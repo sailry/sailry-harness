@@ -145,7 +145,7 @@ func (h *windowViewHost) mountConversation(spec view.ConversationSpec) view.Conv
 	if !mounted.resourceAvailable() {
 		return view.Conversation{}
 	}
-	if spec.Tools != nil && (spec.Tools.Publish != nil || spec.Tools.Present != nil || spec.Tools.PresentApproval != nil || spec.Tools.PresentReadOnly != nil) {
+	if spec.Tools != nil && (spec.Tools.Publish != nil || spec.Tools.Present != nil || spec.Tools.PresentRunning != nil || spec.Tools.PresentApproval != nil || spec.Tools.PresentReadOnly != nil) {
 		observer := *spec.Tools
 		publish := observer.Publish
 		observer.Publish = func(history view.ConversationToolHistory) {
@@ -153,7 +153,7 @@ func (h *windowViewHost) mountConversation(spec view.ConversationSpec) view.Conv
 			if mounted.readOnlyHistory {
 				present = observer.PresentReadOnly
 			}
-			if present != nil || observer.PresentApproval != nil {
+			if present != nil || observer.PresentRunning != nil || observer.PresentApproval != nil {
 				mounted.projectResults(history, present)
 				mounted.runtime.wake()
 			}
@@ -991,7 +991,10 @@ func (mounted *windowDockedConversation) renderSurface(c *ui.Context, composerOn
 			}
 			return &local
 		}
-		if mounted.resultSession != (protocol.SessionID{}) && mounted.resultSession.String() == target.ID && len(mounted.results) != 0 {
+		if mounted.awaitingFirstResults(c, body, target) {
+			local := ensureLocal()
+			local.Session.Loading, local.Turns = true, nil
+		} else if mounted.resultSession != (protocol.SessionID{}) && mounted.resultSession.String() == target.ID && len(mounted.results) != 0 {
 			ensureLocal().Session.RenderTurnResult = mounted.renderResults
 		}
 		if mounted.spec.DefaultSpeaker != nil {
@@ -1130,6 +1133,9 @@ func (mounted *windowDockedConversation) renderReadOnlyHistory(c *ui.Context) {
 		delete(r.conversationPresentations, cv)
 	}).Children(func() {
 		r.projectDockedHistory(history.ctx, c, id, cv, history.messages)
+		if mounted.awaitingFirstResults(c, body, cv) {
+			return
+		}
 		if mounted.resultSession == id && len(mounted.results) != 0 {
 			cv.Session.RenderTurnResult = mounted.renderResults
 		} else {

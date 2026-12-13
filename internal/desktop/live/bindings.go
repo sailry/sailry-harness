@@ -248,6 +248,9 @@ func (r *Runtime) SetNetwork(network *Network) {
 		r.unsubscribeNetwork()
 		r.unsubscribeNetwork = nil
 	}
+	if r.App != nil && !r.App.RemoteHostsEnabled() {
+		network = nil
+	}
 	r.network = network
 	if r.bindings == nil {
 		r.bindings = map[string]*Runtime{}

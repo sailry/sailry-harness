@@ -96,6 +96,9 @@ func (a *App) projectView(c *ui.Context) {
 					badge := ui.Text(c, i18n.T(c, "resource_offline")).FontSize(kit.RowFont).TextColor(palette.MutedForeground)
 					kit.Tooltip(c, badge, i18n.T(c, "resource_offline_action"))
 				}
+				if !a.RemoteHostsEnabled() {
+					return
+				}
 				for _, host := range a.Data.Hosts {
 					if host.ID == project.Host {
 						ui.Text(c, a.hostName(c, host.Name)).FontSize(kit.RowFont).SingleLine().Shrink(1).TextColor(palette.MutedForeground)

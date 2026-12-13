@@ -634,7 +634,7 @@ func TestScheduledTasksUIAndDetailsAndDeleteConfirm(t *testing.T) {
 
 	// Trigger OS-native delete confirmation and confirm.
 	clickEnabledButton("Delete")
-	if len(confirms) != 1 || confirms[0].Title != "Delete task?" || !containsSubstr(confirms[0].Message, "Weekly Audit") {
+	if len(confirms) != 1 || confirms[0].Title != "Delete task" || !containsSubstr(confirms[0].Message, "Weekly Audit") {
 		t.Fatalf("unexpected delete confirmation: %+v", confirms)
 	}
 	confirmAnswer(1)

@@ -197,6 +197,9 @@ func Destination(path, name string) string {
 
 // hostLabel is a host's name as the editor and the picker's toasts show it.
 func (s *State) hostLabel(c *ui.Context, h preview.Host) string {
+	if s.HideHosts {
+		return ""
+	}
 	// The preview's hosts and the local one are named by i18n keys; a
 	// device's own name shows as it is.
 	if s.Actions == nil || h.Name == "local_host_name" {
@@ -270,19 +273,21 @@ func (s *State) editorDialog(c *ui.Context) {
 						PlaceholderColor(p.MutedForeground).Label(i18n.T(c, "project_name")).Disabled(e.Pending)
 				})
 			})
-			kit.Field(c, "host", i18n.T(c, "project_host"), "", func() {
-				before := e.host
-				b, _ := kit.Select(c.Key("select"), "project-host", i18n.T(c, "project_host"), &e.host, hosts, e.Project != nil || e.Pending, hostIDs)
-				b.FillWidth()
-				if e.host != before {
-					// A path belongs to the host it was chosen on.
-					e.Path, e.other = "", ""
-					if e.Project == nil && !s.hostCanClone(e.host) {
-						e.resetToLocal(false)
+			if !s.HideHosts {
+				kit.Field(c, "host", i18n.T(c, "project_host"), "", func() {
+					before := e.host
+					b, _ := kit.Select(c.Key("select"), "project-host", i18n.T(c, "project_host"), &e.host, hosts, e.Project != nil || e.Pending, hostIDs)
+					b.FillWidth()
+					if e.host != before {
+						// A path belongs to the host it was chosen on.
+						e.Path, e.other = "", ""
+						if e.Project == nil && !s.hostCanClone(e.host) {
+							e.resetToLocal(false)
+						}
+						e.suggestName()
 					}
-					e.suggestName()
-				}
-			})
+				})
+			}
 			kit.Field(c, "visibility", i18n.T(c, "project_visibility"), "", func() {
 				b, _ := kit.Select(c.Key("select"), "project-visibility", i18n.T(c, "project_visibility"), &e.Visibility,
 					[]string{i18n.T(c, "project_visibility_private"), i18n.T(c, "project_visibility_shared")}, e.Pending,

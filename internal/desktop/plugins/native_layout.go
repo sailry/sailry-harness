@@ -103,7 +103,7 @@ func (binding *NativeBinding) renderLayout(view *ui.Context, element NativeEleme
 			}
 			if nativeProp(props, "loading", false) {
 				// The reference's loading card: two skeleton lines.
-				kit.Frost(view, ui.Column(view).FillWidth().Padding(24, 16).Gap(12).Radius(palette.RadiusLg).Border(1, palette.Border), palette.Surface, kit.CardTint).Children(func() {
+				kit.CardSurface(view, ui.Column(view).FillWidth().Padding(24, 16).Gap(12).Radius(palette.RadiusLg).Border(1, palette.Border)).Children(func() {
 					kit.Skeleton(view, kit.SkeletonProps{Width: 160, Height: 16})
 					kit.Skeleton(view, kit.SkeletonProps{Width: 256, Height: 16, Secondary: true})
 				})
@@ -115,7 +115,7 @@ func (binding *NativeBinding) renderLayout(view *ui.Context, element NativeEleme
 		}), nil
 	case "CardRow":
 		// A card row keeps the application's row metrics.
-		return kit.Frost(view, ui.Row(view).FillWidth().MinWidth(0).MinHeight(kit.RowMinHeight).Padding(kit.RowPad, 16).Gap(12).Radius(palette.RadiusLg).Border(1, palette.Border), palette.Surface, kit.CardTint).Children(children), nil
+		return kit.CardSurface(view, ui.Row(view).FillWidth().MinWidth(0).MinHeight(kit.RowMinHeight).Padding(kit.RowPad, 16).Gap(12).Radius(palette.RadiusLg).Border(1, palette.Border)).Children(children), nil
 	case "CardColumn":
 		// The reference's column widths: w_32 and w_48 metadata, a w_12
 		// control, a title that takes the rest from min_w_24.

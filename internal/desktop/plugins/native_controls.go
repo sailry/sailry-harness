@@ -86,7 +86,7 @@ func (binding *NativeBinding) renderControl(view *ui.Context, element NativeElem
 			// frosted surface and radius of a CardRow; the ghost's hover and
 			// pressed fills tone it.
 			palette := theme.Of(view)
-			kit.Frost(view, row.Border(1, palette.Border).Padding(12).Radius(palette.RadiusLg), palette.Surface, kit.CardTint)
+			kit.CardSurface(view, row.Border(1, palette.Border).Padding(12).Radius(palette.RadiusLg))
 		}
 		row.Children(children)
 		row.OnClick(func() { binding.emit("control", map[string]any{"id": identity, "click_count": 1}) })

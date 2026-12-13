@@ -641,7 +641,10 @@ func (r *Runtime) rememberConfig(config protocol.SessionConfig, team string) {
 
 func (r *Runtime) references(cv *viewmodel.Conversation, comp *composer.State, offered []composer.Model, models []composer.Reference, roster recipientScope, projectMentions bool) ([]composer.Reference, []composer.Reference) {
 	snapshot := r.snapshot()
-	locations := []composer.Reference{{ID: "host", Kind: composer.Location, Label: "local_host_name", Key: true, Icon: icons.Monitor}}
+	var locations []composer.Reference
+	if r.App.RemoteHostsEnabled() {
+		locations = append(locations, composer.Reference{ID: "host", Kind: composer.Location, Label: "local_host_name", Key: true, Icon: icons.Monitor})
+	}
 	for _, project := range snapshot.Projects {
 		if project.ID.String() == comp.Project {
 			path := comp.Worktree
@@ -656,10 +659,13 @@ func (r *Runtime) references(cv *viewmodel.Conversation, comp *composer.State, o
 			break
 		}
 	}
-	refs := []composer.Reference{{ID: "context", Kind: composer.Page, Label: "reference_context", Key: true, Group: "reference_group_context", Icon: icons.Folder, Children: locations}}
+	var refs []composer.Reference
+	if len(locations) > 0 {
+		refs = append(refs, composer.Reference{ID: "context", Kind: composer.Page, Label: "reference_context", Key: true, Group: "reference_group_context", Icon: icons.Folder, Children: locations})
+	}
 	if projectMentions {
 		page := projectMentionPage(snapshot.Projects)
-		if r.parent == nil && r.resourceCatalog != nil {
+		if r.App.RemoteHostsEnabled() && r.parent == nil && r.resourceCatalog != nil {
 			for _, source := range r.resourceCatalog.Sources {
 				if source.Node == r.controller.Target() || restrictedResourceSource(source) {
 					continue
