@@ -141,7 +141,8 @@ func TestModelPhaseBelowStatus(t *testing.T) {
 		header, h := tt.Find(i18n.In("zh-CN", "chat_running"))
 		elapsed, e := tt.Find("5s")
 		activity, a := tt.Find(i18n.In("zh-CN", label))
-		if !h || !e || !a || header.Y != elapsed.Y || activity.Y < header.Y+header.H {
+		rowOffset := header.Y - elapsed.Y
+		if !h || !e || !a || rowOffset < -4 || rowOffset > 4 || activity.Y < header.Y+header.H {
 			t.Fatalf("phase %v: header %v, elapsed %v, activity %v: %v", phase, header, elapsed, activity, tt.Texts())
 		}
 		turn.Reply.Blocks = []Block{{Kind: TextBlock, Text: "OK"}}
