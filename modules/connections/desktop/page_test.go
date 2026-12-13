@@ -49,7 +49,7 @@ func TestConnectionRelayLabelsOnlyShowMeasuredLatency(t *testing.T) {
 	if _, ok := tt.AccessByRole(ui.RoleMenuItemCheckBox, "Direct only (LAN)"); !ok {
 		t.Errorf("selected menu option does not show the plain name: %q", tt.Texts())
 	}
-	for _, label := range []string{"China (Tencent Cloud) · 41 ms", "Custom", "Pending relay"} {
+	for _, label := range []string{"China (Tencent Cloud)  41 ms", "Custom", "Pending relay"} {
 		if _, ok := tt.AccessByRole(ui.RoleMenuItem, label); !ok {
 			t.Errorf("missing menu option %q: %q", label, tt.Texts())
 		}
@@ -453,15 +453,29 @@ func TestDevicePairingEntryRoles(t *testing.T) {
 	tt.SetSize(480, 640)
 	tt.SetLocale("en")
 	s.ConnectPhone()
-	s.Share = settings.ShareState{Kind: "ready", PhoneQR: "sailry://pair?role=remote&code=001234"}
+	s.Share = settings.ShareState{Kind: "ready", Code: "001234", PhoneQR: "sailry://pair?role=remote&code=001234"}
 	frame()
 	if !s.Sharing() || tt.HasText("001234") || !tt.HasText(testCatalog.In("en", "pairing_refresh_hint")) {
 		t.Fatalf("unexpected phone invitation: %q", tt.Texts())
+	}
+	if !tt.HasText(testCatalog.In("en", "pairing_phone_scan_hint")) || !tt.HasText("0") || !tt.HasText("4") {
+		t.Fatalf("phone code and scan option must appear together: %q", tt.Texts())
+	}
+	tt.SetClipboard("")
+	if err := tt.Click(testCatalog.In("en", "menu_copy")); err != nil || tt.Clipboard() != "001234" {
+		t.Fatalf("copy phone pairing code: %q, %v", tt.Clipboard(), err)
 	}
 	tt.SetLocale("zh-CN")
 	frame()
 	snapshot(t, "phone-qr", tt)
 	tt.SetLocale("en")
+	for _, kind := range []string{"retrying", "checking", "failed"} {
+		s.Share.Kind = kind
+		frame()
+		if tt.HasText("4") || tt.HasText(testCatalog.In("en", "pairing_phone_scan_hint")) || tt.HasText(testCatalog.In("en", "pairing_refresh_hint")) {
+			t.Fatalf("stale pairing invitation during %s: %q", kind, tt.Texts())
+		}
+	}
 	s.AddHost()
 	frame()
 	if s.Sharing() || !tt.HasText(testCatalog.In("en", "host_pairing_mode")) || !tt.HasText(testCatalog.In("en", "pairing_connect")) {
@@ -482,5 +496,26 @@ func snapshot(t *testing.T, name string, tt *ui.Tester) {
 	defer file.Close()
 	if err := png.Encode(file, tt.Image()); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestRelayChoicesNeverUseRawAddressesAsLabels(t *testing.T) {
+	for _, addr := range []string{"https://relay.example:4001", "/dns4/relay.example/tcp/4001", "192.0.2.1:4001", "relay.example", "West (relay.example)", "relay.example 33 ms", "[2001:db8::4]:4001"} {
+		index, address := 1, ""
+		choices := []settings.RelayChoice{{Label: "U.S. West"}, {Label: addr}, {Custom: true}}
+		tt := ui.NewTester(func(c *ui.Context) {
+			i18n.Bind(c, testCatalog)
+			ui.Column(c).Fill().Children(func() { connectionRelayFields(c, &index, &address, nil, choices, false, true) })
+		}, 420, 320)
+		tt.SetLocale("en")
+		tt.Frame()
+		if tt.HasText(addr) || !tt.HasText(testCatalog.In("en", "pairing_relay_selected")) {
+			t.Errorf("raw server visible: %q", tt.Texts())
+		}
+		index = 0
+		tt.Frame()
+		if !tt.HasText("U.S. West") {
+			t.Errorf("named relay hidden: %q", tt.Texts())
+		}
 	}
 }

@@ -3,6 +3,7 @@ package desktop
 import (
 	"runtime"
 	"slices"
+	"strings"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
@@ -38,7 +39,28 @@ func installable(draft settings.ConnectionDraft) bool {
 // relayOptions are the connection servers: the public network, the named
 // relays, and a custom address.
 func relayOptions(c *ui.Context, relays []string) []string {
-	return append(append([]string{i18n.T(c, "pairing_relay_direct")}, relays...), i18n.T(c, "pairing_relay_custom"))
+	options := []string{i18n.T(c, "pairing_relay_direct")}
+	for _, label := range relays {
+		options = append(options, relayName(c, label))
+	}
+	return append(options, i18n.T(c, "pairing_relay_custom"))
+}
+
+func relayName(c *ui.Context, label string) string {
+	label = strings.TrimSpace(label)
+	if label == "" {
+		return i18n.T(c, "pairing_relay_selected")
+	}
+	// Presets can carry a hostname alongside a region or a latency.
+	for _, field := range strings.Fields(label) {
+		field = strings.Trim(field, "()")
+		if strings.Contains(field, "://") || strings.HasPrefix(field, "/") ||
+			strings.Contains(field, ":") && !strings.HasSuffix(field, ":") ||
+			strings.Contains(field, ".") && !strings.HasSuffix(field, ".") {
+			return i18n.T(c, "pairing_relay_selected")
+		}
+	}
+	return label
 }
 
 // relayFields are relay::controls: the server, and its address when
@@ -336,22 +358,19 @@ func invitation(c *ui.Context, m *settings.Model, phone bool) {
 	}
 	panel(func() {
 		ready := m.Live && m.Share.Kind == "ready" && len(m.Share.Code) == 6
-		if !phone {
+		if phone && ready && m.Share.PhoneQR != "" {
+			width, _ := c.Size()
+			kit.QRCode(c, "phone-qr", m.Share.PhoneQR, min(184, max(96, width-150)))
+			ui.Text(c.Key("scan-hint"), i18n.T(c, "pairing_phone_scan_hint")).FontSize(kit.RowFont).TextColor(p.BodyInk()).TextAlign(ui.Center)
+		}
+		if !phone || ready {
+			code := ""
+			if ready {
+				code = m.Share.Code
+			}
 			ui.ButtonBase(c.Key("copy")).Label(i18n.T(c, "menu_copy")).Disabled(!ready).AlignSelf(ui.Stretch).Padding(0).
-				OnClick(func() { c.WriteClipboard(m.Share.Code) }).Children(func() {
-				ui.Row(c.Key("digits")).FillWidth().MinWidth(0).Gap(8).Children(func() {
-					for i := range 6 {
-						digit, color := "–", p.MutedForeground
-						if ready {
-							digit, color = m.Share.Code[i:i+1], p.Foreground
-						}
-						// The original 48-wide cells share spare room and can shrink on narrow windows.
-						ui.Row(c.Key(i)).Grow(1).Basis(48).Shrink(1).MinWidth(0).Height(56).AlignItems(ui.Center).Justify(ui.Center).Radius(p.RadiusLg).
-							Background(c.Theme().Surface).Border(1, p.Input).Children(func() {
-							ui.Text(c, digit).FontSize(24).FontFeatures("tnum").TextColor(color)
-						})
-					}
-				})
+				OnClick(func() { c.WriteClipboard(code) }).Children(func() {
+				kit.DisplayOTP(c, "digits", code)
 			})
 		}
 		switch {
@@ -363,14 +382,8 @@ func invitation(c *ui.Context, m *settings.Model, phone bool) {
 					m.ConnectionActions.RetryShare()
 				}
 			})
-		case phone && m.Share.PhoneQR != "":
-			kit.QRCode(c, "phone-qr", m.Share.PhoneQR, 184)
-			ui.Column(c.Key("phone-caption")).FillWidth().Gap(4).AlignItems(ui.Center).Children(func() {
-				ui.Text(c.Key("scan-hint"), i18n.T(c, "pairing_phone_scan_hint")).FontSize(kit.RowFont).TextColor(p.BodyInk()).TextAlign(ui.Center)
-				ui.Text(c.Key("refresh-hint"), i18n.T(c, "pairing_refresh_hint")).FontSize(kit.RowFont).TextColor(p.SecondaryInk()).TextAlign(ui.Center)
-			})
-		case !phone && ready:
-			ui.Text(c, i18n.T(c, "pairing_refresh_hint")).FontSize(kit.RowFont).TextColor(p.SecondaryInk())
+		case ready:
+			ui.Text(c.Key("refresh-hint"), i18n.T(c, "pairing_refresh_hint")).FontSize(kit.RowFont).TextColor(p.SecondaryInk()).TextAlign(ui.Center)
 		default:
 			key := "pairing_preparing"
 			if m.Share.Kind == "checking" {
@@ -426,9 +439,11 @@ func connectionRelayFields(c *ui.Context, relay *int, address *string, relays []
 		label := choice.Label
 		if choice.LabelKey != "" {
 			label = i18n.T(c, choice.LabelKey)
+		} else {
+			label = relayName(c, label)
 		}
 		if !choice.Pending && choice.Millis != nil {
-			label += " · " + i18n.T(c, "usage_duration_ms", "value", *choice.Millis)
+			label += "  " + i18n.T(c, "usage_duration_ms", "value", *choice.Millis)
 		}
 		options[index] = label
 	}

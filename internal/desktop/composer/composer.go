@@ -475,7 +475,7 @@ func (s *State) surface(c *ui.Context, ctx *Context, actions Actions, submit fun
 	radius := p.Radius2xl()
 	surface := ui.Column(c.Key(s)).OnUnmount(s.view.close).FillWidth().Padding(12).Gap(8)
 	if p.Variant == nil {
-		fill = p.Floating()
+		fill = p.Tokens.FillSecondary.Over(p.Background)
 		if p.Dark {
 			fill = p.Tokens.FillTertiary.Over(p.Background)
 		}

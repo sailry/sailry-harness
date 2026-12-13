@@ -64,8 +64,13 @@ func (r *Runtime) newConnectionPicker(controller *client.Client, editor *setting
 		controller: controller, editor: editor, ctx: ctx, cancel: cancel,
 		choices: []connectionChoice{{id: "direct", selection: &protocol.NetworkSelection{Kind: "direct"}}, {id: "custom"}},
 	}
-	index, address := 0, picker.restoreCustom(selected)
-	if address != "" {
+	index, address := 0, ""
+	if editor == nil && selected != nil && selected.Kind == "custom" {
+		// A saved route can match a named preset once the catalog arrives.
+		// Keep it usable without ever filling the editable address field.
+		picker.choices = append(picker.choices[:1], connectionChoice{id: "saved", selection: selected}, connectionChoice{id: "custom"})
+		index = 1
+	} else if address = picker.restoreCustom(selected); address != "" {
 		index = 1
 	}
 	picker.setDraft(r.App.Settings.Model, index, address)
@@ -410,7 +415,7 @@ func (r *Runtime) acceptConnectionCatalog(picker *connectionPicker, presets []pr
 				break
 			}
 		}
-		if chosen == 0 && (choice.id == selected.id || selected.id == "custom") && sameConnectionNetwork(choice.selection, selected.selection) {
+		if chosen == 0 && (choice.id == selected.id || selected.id == "custom" || selected.id == "saved") && sameConnectionNetwork(choice.selection, selected.selection) {
 			chosen = len(choices)
 		}
 		if restored && sameConnectionNetwork(choice.selection, picker.customPin) {
@@ -422,7 +427,9 @@ func (r *Runtime) acceptConnectionCatalog(picker *connectionPicker, presets []pr
 	}
 	if chosen == 0 && selected.id != "direct" {
 		chosen = len(choices)
-		if selected.id != "custom" {
+		if selected.id != "custom" && picker.editor == nil {
+			choices = append(choices, connectionChoice{id: "saved", selection: selected.selection, pending: selected.pending, millis: selected.millis})
+		} else if selected.id != "custom" {
 			// An unlisted route remains the user's selection, not a new preset.
 			address = picker.restoreCustom(selected.selection)
 		}

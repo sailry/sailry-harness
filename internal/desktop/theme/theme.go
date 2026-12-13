@@ -458,6 +458,8 @@ func (p *Palette) SidebarItem(selected, hovered bool) ui.Color {
 			return p.Selected()
 		case selected:
 			return p.Active
+		case hovered && p.Variant == nil:
+			return p.Tokens.FillTertiary
 		case hovered:
 			return p.Hover
 		}

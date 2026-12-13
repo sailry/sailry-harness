@@ -75,12 +75,18 @@ func (owner *connection) transfer(ctx context.Context, runtime *Runtime, handle 
 			return nil, invalid("invalid download descriptor")
 		}
 		stream, size, revision = descriptor.Stream, descriptor.Attachment.Spec.Size, descriptor.Attachment.Spec.Revision
+		if thumbnail := descriptor.Thumbnail; thumbnail != nil {
+			size, revision = thumbnail.Size, thumbnail.Revision
+		}
 	case "download_file":
 		var descriptor protocol.FileDownload
 		if err := json.Unmarshal([]byte(values.Download), &descriptor); err != nil {
 			return nil, invalid("invalid download descriptor")
 		}
 		stream, size, revision = descriptor.Stream, descriptor.Size, descriptor.Revision
+		if thumbnail := descriptor.Thumbnail; thumbnail != nil {
+			size, revision = thumbnail.Size, thumbnail.Revision
+		}
 	}
 	lifetime, cancel, detach := runtime.lifetime(ctx, handle)
 	detach()

@@ -45,7 +45,7 @@ func TestMobileConversationHistoryCompletion(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 	node, session := protocol.NodeID{1}, protocol.SessionID{1}
-	large := strings.Repeat("Unicode 世界, \"quotes\", \\ and \n", 2048)
+	large := strings.Repeat("Unicode world 🌍, \"quotes\", \\ and \n", 2048)
 	page := func(turn protocol.TurnID, sequence uint64, text string) protocol.ConversationPage {
 		page := protocol.DefaultConversationPage()
 		page.Session, page.Revision = session, 1

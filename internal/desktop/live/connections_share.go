@@ -50,6 +50,20 @@ func phonePairingQR(code, origin string) string {
 	return (&url.URL{Scheme: "sailry", Host: "pair", RawQuery: query.Encode()}).String()
 }
 
+func connectionShareView(role link.PairingRole, origin string, value link.ShareState) settings.ShareState {
+	share := settings.ShareState{Kind: value.Kind}
+	if value.Kind == "ready" {
+		if len(value.Code) != 6 || strings.Trim(value.Code, "0123456789") != "" {
+			return settings.ShareState{Kind: "failed"}
+		}
+		share.Code = value.Code
+		if role == link.PairingRemote {
+			share.PhoneQR = phonePairingQR(value.Code, origin)
+		}
+	}
+	return share
+}
+
 func (r *Runtime) startConnectionShare(delay time.Duration, retry bool) {
 	state := r.connections
 	if state == nil || !r.connectionsOpen() || !r.App.Settings.Sharing() {
@@ -196,14 +210,7 @@ func (r *Runtime) shareOnNetwork(ctx context.Context, selected protocol.NetworkS
 				}
 				model := r.App.Settings.Model
 				previous := model.Share.Kind
-				model.Share = settings.ShareState{Kind: value.Kind}
-				if value.Kind == "ready" {
-					if role == link.PairingRemote {
-						model.Share.PhoneQR = phonePairingQR(value.Code, origin)
-					} else {
-						model.Share.Code = value.Code
-					}
-				}
+				model.Share = connectionShareView(role, origin, value)
 				switch value.Kind {
 				case "retrying":
 					if previous != "retrying" {
