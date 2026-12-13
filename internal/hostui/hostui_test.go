@@ -94,12 +94,12 @@ func TestBuildMenuItemsStructureAndLocalization(t *testing.T) {
 		t.Fatalf("unexpected offline host submenu: %+v", offlineRow)
 	}
 
-	if shareItem := byID["share"]; shareItem == nil || shareItem.Label != "分享…" {
+	if shareItem := byID["share"]; shareItem == nil || shareItem.Label != "分享" {
 		t.Fatalf("missing share menu item: %+v", shareItem)
 	} else {
 		shareItem.Click(shareItem, nil)
 	}
-	if permItem := byID["permissions"]; permItem == nil || permItem.Label != "权限引导 (2/3)…" {
+	if permItem := byID["permissions"]; permItem == nil || permItem.Label != "权限引导 (2/3)" {
 		t.Fatalf("missing permissions menu item: %+v", permItem)
 	} else {
 		permItem.Click(permItem, nil)
