@@ -837,9 +837,11 @@ func composerModels(t *testing.T) {
 		if comp.Team != team.ID {
 			t.Errorf("team selection = %q, want %q", comp.Team, team.ID)
 		}
-		// Reopen the unified picker on Groups via the centered team title and verify the chosen group row uses the picker's selected fill.
+		// The team title opens Models first. Returning to Groups must retain the selection.
 		pressButton(t, tt, team.Name)
-		tt.Frame()
+		rest(tt)
+		modelRow(t, tt, "Claude Opus 5.5")
+		clickRest(tt, brandTile(t, tt, zh("composer_rail_groups")))
 		tt.Move(2, 2)
 		rest(tt)
 		p := probe{t, tt}
