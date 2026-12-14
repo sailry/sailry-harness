@@ -55,10 +55,11 @@ type Overview struct {
 	// way.
 	Opened func(open bool)
 	// Load reads the next page (more) or the page that failed.
-	Load       func(more bool)
-	OpenChild  func(id string)
-	OpenAsset  func(id string)
-	OpenSource func(uri string)
+	Load             func(more bool)
+	OpenChild        func(id string)
+	OpenAsset        func(id string)
+	ResolveThumbnail func(id string) *conversation.Image
+	OpenSource       func(uri string)
 	// OpenChange reviews a changed file in the turn that changed it last.
 	OpenChange func(turn, path string)
 
@@ -109,13 +110,23 @@ type OverviewChild struct {
 // source file's last element, with the path as its tooltip).
 type OverviewAsset struct {
 	ID, Name, Label string
+	Picture         bool
+	Thumbnail       *conversation.Image
+	Time            string
 	Icon            *ui.SVG
 }
 
 // OverviewState is the overview's own state, as a popover or a column.
 type OverviewState struct {
+	overviewDetail
+	listView, usageOpen bool
+	hasGroups, anyOpen  bool
+	foldCommand         *bool
+
 	open, was bool
 	more      bool // the read that failed was for a further page
+	// Docked disclosures survive switching tabs and unmounting the panel.
+	disclosures map[string]*bool
 	// folded hides a section without forgetting whether it was shown whole.
 	folded map[string]bool
 	// all are the sections shown whole past their first rows.
@@ -283,12 +294,23 @@ func OverviewPanel(c *ui.Context, s *OverviewState, o *Overview) {
 	}
 	ui.Column(c.Key("overview-panel")).Fill().MinHeight(0).MinWidth(0).Clip().
 		Role(ui.RoleComplementary).Label(title).Children(func() {
-		if o.CustomBody != nil {
-			o.CustomBody(c, func() {})
-			return
-		}
-		kit.InspectorScroll(c.Key("overview-body")).
-			Children(func() { s.body(c, o, false) })
+		s.buildGroups(c, func() {
+			if o.CustomBody != nil {
+				o.CustomBody(c, func() {})
+				return
+			}
+			if !s.showDetail(c, o) {
+				ui.Scroll(c.Key("overview-body")).TrackScroll(&s.scroll).Grow(1).Basis(0).FillWidth().MinHeight(0).PaddingX(OverviewInset).Scrollbars(false).
+					Children(func() { s.body(c, o, false) })
+			}
+			ui.Column(c.Key("usage")).FillWidth().Shrink(0).PaddingX(OverviewInset).Children(func() {
+				footer := ui.Column(c.Key("footer")).FillWidth().MinWidth(0).BorderWidth(1, 0, 0, 0).BorderColor(theme.Of(c).Separator()).Padding(12, 0, 22, 0)
+				if compactOverview(c) {
+					footer.Padding(7, 0, 16, 0)
+				}
+				footer.Children(func() { conversation.ContextMeterDisclosure(c, o.Usage, &s.usageOpen) })
+			})
+		})
 	})
 }
 
@@ -307,35 +329,58 @@ func OverviewClosed(s *OverviewState, o *Overview) {
 // the session identity and lets the transcript own the run status.
 func (s *OverviewState) body(c *ui.Context, o *Overview, popover bool) {
 	p := theme.Of(c)
-	gap, height := kit.InspectorGap, float32(36)
+	height, gap := float32(37), float32(0)
 	if popover {
-		gap, height = 8, 30
+		height, gap = 30, 8
 	}
-	ui.Column(c.Key("overview")).FillWidth().MinWidth(0).Gap(gap).Children(func() {
+	body := ui.Column(c.Key("overview")).FillWidth().MinWidth(0).Gap(gap)
+	contentWidth := body.LayoutBounds().W
+	body.Children(func() {
 		if popover {
 			s.head(c, o)
 		} else if o.sessionName != "" {
 			o.sessionInfo(c)
-		}
-		if !popover {
-			kit.InspectorDivider(c, "usage")
-			if o.Usage != nil && o.Usage.Tokens != nil {
-				ui.Column(c.Key("usage")).FillWidth().PaddingX(6).Children(func() {
-					conversation.ContextOverview(c, o.Usage)
-				})
-			} else {
-				kit.InspectorHeading(c).Children(func() {
-					ui.Text(c, i18n.T(c, "chat_assets_usage")).FontSize(kit.RowFont).TextColor(p.Foreground).MinWidth(0).Shrink(1)
-					ui.Text(c, i18n.T(c, "meter_state_unknown")).FontSize(kit.RowFont).TextColor(p.SecondaryInk()).Shrink(0)
-				})
-			}
 		}
 		if popover && o.empty() {
 			ui.Text(c.Key("empty"), i18n.T(c, "chat_assets_waiting")).PaddingX(6).
 				FontSize(kit.RowFont).TextColor(p.MutedForeground)
 			return
 		}
-		section := func(key, label string, trailing func(), rows func()) {
+		section := func(key, label string, count int, progress string, trailing func(), rows func()) {
+			if !popover {
+				if s.disclosures == nil {
+					s.disclosures = make(map[string]*bool)
+				}
+				if s.disclosures[key] == nil {
+					s.disclosures[key] = new(key != "sources")
+				}
+				group := kit.SidebarGroup{Key: key, Title: i18n.T(c, label), Count: count, Open: s.disclosures[key]}
+				var badge func(ui.Element)
+				if progress != "" {
+					draw := trailing
+					badge = func(button ui.Element) {
+						button.Description(progress)
+						draw()
+					}
+					trailing = nil
+				}
+				if trailing != nil {
+					group.Actions = func(ui.Color) {
+						if key != "output" || *group.Open {
+							trailing()
+						}
+					}
+				}
+				if key == "sources" {
+					group.Actions = func(ui.Color) {
+						if !*group.Open {
+							sourceStack(c, o)
+						}
+					}
+				}
+				overviewSection(c.Key("section-"+key), group, false, badge, rows)
+				return
+			}
 			kit.InspectorDivider(c, key)
 			open := !s.folded[key]
 			kit.InspectorRows(c, key).Children(func() {
@@ -369,27 +414,24 @@ func (s *OverviewState) body(c *ui.Context, o *Overview, popover bool) {
 				}
 			})
 		}
-		// Keep docked sections in place even before the session has activity.
-		// The compact popover only lists populated sections.
-		placeholder := func(key, heading, empty string, icon *ui.SVG) {
-			if popover {
-				return
-			}
-			section(key, heading, nil, func() {
-				ui.Row(c.Key("empty")).FillWidth().MinWidth(0).MinHeight(32).PaddingX(6).Gap(8).AlignItems(ui.Center).TextColor(p.SecondaryInk()).Children(func() {
-					ui.Icon(c, icon).FontSize(kit.IconFont).Shrink(0)
-					ui.Text(c, i18n.T(c, empty)).FontSize(kit.RowFont).Shrink(1).MinWidth(0)
-				})
-			})
-		}
 		ghost := func(key, name string, content func()) ui.Element {
-			return kit.Ghost(c.Key(key), name, false).FillWidth().MinWidth(0).Height(height).PaddingX(6).Gap(9).Justify(ui.Start).
-				Children(content)
+			b := ui.ButtonBase(c.Key(key)).Label(name).Cursor(ui.CursorPointer).FillWidth().MinWidth(0).Height(height).PaddingX(6).Gap(9).Justify(ui.Start).AlignItems(ui.Center)
+			if !popover {
+				b.PaddingX(0).Gap(10)
+			}
+			return kit.InspectorLabel(c, b).Children(content)
 		}
 		// A row opens what it names, closing the popover; expand lists a
 		// section whole and keeps it open.
 		row := func(key, name string, content func(), click func()) ui.Element {
-			return ghost(key, name, content).OnClick(func() {
+			var b ui.Element
+			if popover {
+				b = ghost(key, name, content)
+			} else {
+				b = kit.InspectorButton(c.Key(key), name).Height(height).Gap(10).Children(content)
+			}
+			b.TextColor(p.BodyInk())
+			return b.OnClick(func() {
 				if popover {
 					s.open = false
 				}
@@ -411,13 +453,19 @@ func (s *OverviewState) body(c *ui.Context, o *Overview, popover bool) {
 		// A foldable section shown whole ends in a row folding it back, so a
 		// long list scrolled to its end need not be scrolled back up; the row
 		// showing it whole then takes the focus and comes into view.
+		outputLimit := overviewRows
 		capped := func(key string, n int, foldable bool, item func(i int)) {
 			shown := n
-			if n > overviewRows && !s.all[key] {
-				shown = overviewRows
-			}
-			for i := range shown {
-				item(i)
+			if item == nil {
+				shown = s.gallery(c, o, n)
+				outputLimit = shown
+			} else {
+				if !s.all[key] {
+					shown = min(n, overviewRows)
+				}
+				for i := range shown {
+					item(i)
+				}
 			}
 			refolded := s.refolded == key
 			if refolded {
@@ -426,28 +474,25 @@ func (s *OverviewState) body(c *ui.Context, o *Overview, popover bool) {
 			switch {
 			case shown < n:
 				label, count := i18n.T(c, "chat_assets_all"), strconv.Itoa(n)
+				if !popover {
+					label = i18n.T(c, "chat_assets_show_more")
+				}
 				b := expand("all-"+key, label+" "+count, key, func() {
 					ui.Icon(c, icons.ChevronDown).FontSize(15).Shrink(0)
 					ui.Text(c, label).FontSize(kit.RowFont).SingleLine().Shrink(1).MinWidth(0)
-					kit.Tag(c.Key("count"), count).Shrink(0)
-				}).TextColor(p.MutedForeground)
+				})
 				if refolded {
 					b.AutoFocus().ScrollIntoView()
 				}
-			case foldable && n > overviewRows:
+			case foldable && s.all[key]:
 				fold := i18n.T(c, "chat_assets_fold")
 				ghost("fold-"+key, fold, func() {
 					ui.Icon(c, icons.ChevronUp).FontSize(15).Shrink(0)
 					name(fold)
-				}).TextColor(p.MutedForeground).OnClick(func() {
+				}).OnClick(func() {
 					delete(s.all, key)
 					s.refolded = key
 				})
-			}
-		}
-		tally := func(text string) func() {
-			return func() {
-				kit.Tag(c.Key("count"), text).FontFeatures("tnum").Shrink(0)
 			}
 		}
 		if n := len(o.Steps); n > 0 {
@@ -457,21 +502,25 @@ func (s *OverviewState) body(c *ui.Context, o *Overview, popover bool) {
 					done++
 				}
 			}
-			section("progress", "chat_assets_progress", tally(fmt.Sprintf("%d/%d", done, n)), func() {
-				// The steps' marks stand under the heading's text, as the
-				// other sections' rows do; the tally tells how far it is.
-				ui.Column(c.Key("steps")).FillWidth().MinWidth(0).PaddingX(6).Children(func() {
-					conversation.QuietSteps(c, o.Steps, o.Active)
+			progress := fmt.Sprintf("%d/%d", done, n)
+			section("progress", "chat_assets_progress", 0, progress, func() {
+				tag := kit.Tag(c.Key("count"), progress).FontFeatures("tnum").Shrink(0)
+				if !popover && done == n && o.Status != conversation.Cancelled && o.Status != conversation.Failed {
+					tag.Background(p.Success.Alpha(0.12)).TextColor(p.Success).Radius(5)
+					ui.Spacer(c)
+					ui.Text(c, i18n.T(c, "activity_completed")).FontSize(kit.RowFont).SingleLine().TextColor(p.Success).Shrink(0)
+				}
+			}, func() {
+				ui.Column(c.Key("steps")).FillWidth().MinWidth(0).Children(func() {
+					conversation.QuietSteps(c, o.Steps, o.Active, o.Status == conversation.Cancelled)
 				})
 			})
-		} else {
-			placeholder("progress", "chat_assets_progress", "chat_assets_no_progress", icons.ListChecks)
 		}
 		if n := len(o.Children); n > 0 {
-			section("activity", "chat_assets_activity", nil, func() {
+			section("activity", "chat_assets_activity", n, "", nil, func() {
 				// One line of their avatars and how many finished, which
 				// opens the list.
-				if !s.all["activity"] {
+				if popover && !s.all["activity"] {
 					done, running := 0, false
 					for _, k := range o.Children {
 						// A child that neither runs nor waits has ended,
@@ -507,7 +556,9 @@ func (s *OverviewState) body(c *ui.Context, o *Overview, popover bool) {
 					b := row("child-"+k.ID, label, func() {
 						kit.ChildAvatarState(c, k.ID, k.Avatar, 16, k.Running)
 						name(label)
-						if k.Completed {
+						if !popover && k.Running && k.Status != "" {
+							ui.Text(c, i18n.T(c, k.Status)).FontSize(kit.RowFont).SingleLine().TextColor(p.Primary).Shrink(0)
+						} else if k.Completed {
 							ui.Icon(c, icons.Check).FontSize(16).Shrink(0).TextColor(p.Success)
 						}
 					}, func() { o.OpenChild(k.ID) })
@@ -516,8 +567,15 @@ func (s *OverviewState) body(c *ui.Context, o *Overview, popover bool) {
 					}
 				}
 			})
-		} else {
-			placeholder("activity", "chat_assets_activity", "chat_assets_no_activity", icons.Users)
+		}
+		if !popover && len(o.Output) > 0 {
+			label := "chat_assets_output"
+			if o.Status == conversation.Cancelled {
+				label = "chat_assets_generated"
+			}
+			section("output", label, len(o.Output), "", func() { s.galleryActions(c) }, func() {
+				capped("output", len(o.Output), true, nil)
+			})
 		}
 		fileIcon := func(icon *ui.SVG, ink ui.Color) {
 			if icon == nil {
@@ -535,7 +593,7 @@ func (s *OverviewState) body(c *ui.Context, o *Overview, popover bool) {
 				n = len(o.GitChanges.Recent)
 			}
 			cols := kit.MeasureChangeColumns(c, added, removed)
-			section("changes", "chat_assets_changes", func() { cols.Draw(c, added, removed) }, func() {
+			section("changes", "chat_assets_changes", n, "", func() { cols.Draw(c, added, removed) }, func() {
 				capped("changes", n, true, func(i int) {
 					var ch OverviewChange
 					if len(changes) > 0 {
@@ -546,8 +604,12 @@ func (s *OverviewState) body(c *ui.Context, o *Overview, popover bool) {
 					}
 					file := overviewFileName(ch.Path)
 					b := row("change-"+ch.Path, ch.Path, func() {
-						fileIcon(icons.File, p.Primary)
+						ui.Image(c, icons.FileTypeIcon(ch.Path)).Size(19, 17).Fit(ui.Contain).Shrink(0)
 						name(file)
+						if !popover && file != ch.Path && contentWidth > 298 {
+							dir := path.Dir(strings.ReplaceAll(ch.Path, "\\", "/"))
+							ui.Text(c, dir).FontSize(kit.RowFont).SingleLine().Ellipsis("…").MaxWidth(90).Shrink(1).MinWidth(0).TextColor(p.SecondaryInk())
+						}
 						cols.Draw(c, ch.Added, ch.Removed)
 					}, func() {
 						if o.OpenChange != nil {
@@ -559,8 +621,6 @@ func (s *OverviewState) body(c *ui.Context, o *Overview, popover bool) {
 					}
 				})
 			})
-		} else {
-			placeholder("changes", "chat_assets_changes", "git_no_changes", icons.GitBranch)
 		}
 		asset := func(a OverviewAsset, ink ui.Color) {
 			label := a.Label
@@ -568,19 +628,31 @@ func (s *OverviewState) body(c *ui.Context, o *Overview, popover bool) {
 				label = overviewFileName(a.Name)
 			}
 			b := row("asset-"+a.ID, a.Name, func() {
-				fileIcon(a.Icon, ink)
+				if popover {
+					fileIcon(a.Icon, ink)
+				} else {
+					overviewThumbnail(c, o, a, ui.Box(c.Key("source")).Size(42, 27).Shrink(0).Radius(4))
+				}
 				name(label)
 				ui.Icon(c, icons.ChevronRight).FontSize(14).Shrink(0).TextColor(p.MutedForeground)
-			}, func() { o.OpenAsset(a.ID) })
+			}, func() {
+				if !popover {
+					s.openDetail(o, a, true)
+				} else if o.OpenAsset != nil {
+					o.OpenAsset(a.ID)
+				}
+			})
+			if !popover {
+				b.Height(44)
+				s.restoreAsset(b, a.ID)
+			}
 			if label != a.Name {
 				kit.Tooltip(c, b, a.Name)
 			}
 		}
-		// An unread page can still contain the first source or output.
-		inventoryComplete := !o.Loading && !o.Failed && !o.More
 		if n := len(o.Sources) + len(o.Citations); n > 0 {
-			section("sources", "chat_assets_sources", nil, func() {
-				capped("sources", n, false, func(i int) {
+			section("sources", "chat_assets_sources", n, "", nil, func() {
+				capped("sources", n, !popover, func(i int) {
 					if i < len(o.Sources) {
 						asset(o.Sources[i], p.MutedForeground)
 						return
@@ -595,21 +667,17 @@ func (s *OverviewState) body(c *ui.Context, o *Overview, popover bool) {
 						fileIcon(icons.Globe, p.Info)
 						name(label)
 						if host := siteOf(source.URI); host != "" && host != label {
-							ui.Text(c, host).FontSize(kit.RowFont).SingleLine().Shrink(1).MinWidth(0).MaxWidth(120).TextColor(p.MutedForeground)
+							ui.Text(c, host).FontSize(kit.RowFont).SingleLine().Shrink(1).MinWidth(0).MaxWidth(120).TextColor(p.SecondaryInk())
 						}
 					}, func() { o.OpenSource(source.URI) })
 					kit.Tooltip(c, b, source.URI)
 				})
 			})
-		} else if inventoryComplete {
-			placeholder("sources", "chat_assets_sources", "chat_assets_no_sources", icons.Globe)
 		}
-		if len(o.Output) > 0 {
-			section("output", "chat_assets_output", nil, func() {
+		if popover && len(o.Output) > 0 {
+			section("output", "chat_assets_output", 0, "", nil, func() {
 				capped("output", len(o.Output), false, func(i int) { asset(o.Output[i], p.Success) })
 			})
-		} else if inventoryComplete {
-			placeholder("output", "chat_assets_output", "chat_assets_no_output", icons.Package)
 		}
 		// Only the Host's inventory waits for its read; what the transcript
 		// holds shows at once.
@@ -622,14 +690,16 @@ func (s *OverviewState) body(c *ui.Context, o *Overview, popover bool) {
 				ui.Text(c, i18n.T(c, "chat_assets_failed")).FontSize(kit.RowFont).Grow(1).Shrink(1).MinWidth(0).TextColor(p.MutedForeground)
 				kit.Secondary(c, i18n.T(c, "chat_retry")).Height(28).OnClick(func() { o.Load(s.more) })
 			})
-		case o.More && s.all["output"] || o.More && s.all["sources"] || o.More && len(o.Output)+len(o.Sources) <= overviewRows:
+		case o.More && s.all["output"] || o.More && s.all["sources"] || o.More && len(o.Output) <= outputLimit && len(o.Sources)+len(o.Citations) <= overviewRows:
 			more := i18n.T(c, "chat_assets_more")
-			ghost("more", more, func() {
-				ui.Icon(c, icons.ChevronDown).FontSize(15).Shrink(0)
-				name(more)
-			}).TextColor(p.MutedForeground).OnClick(func() {
-				s.more = true
-				o.Load(true)
+			ui.Column(c.Key("paging")).FillWidth().Children(func() {
+				ghost("more", more, func() {
+					ui.Icon(c, icons.ChevronDown).FontSize(15).Shrink(0)
+					name(more)
+				}).OnClick(func() {
+					s.more = true
+					o.Load(true)
+				})
 			})
 		}
 	})

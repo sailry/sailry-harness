@@ -46,6 +46,7 @@ type FileView struct {
 type fileItem struct {
 	preview             *fileDocumentPreview
 	base, draft, suffix string
+	joinedDraft         string // draft with its suffix, if already available
 	loaded, dirty       bool
 	writable            bool
 	editor              *editor.State

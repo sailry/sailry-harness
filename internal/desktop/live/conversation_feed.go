@@ -3,6 +3,7 @@ package live
 import (
 	"context"
 	"sync/atomic"
+	"time"
 
 	"github.com/sailry/sailry-harness/internal/client"
 	"github.com/sailry/sailry-harness/internal/desktop/conversation"
@@ -114,7 +115,8 @@ func (r *Runtime) startConversationFeed(id protocol.SessionID, language string) 
 	}
 	lane := root.conversationLane
 	watch := r.controller.WatchRecentConversation
-	if r.App.Messages.HasTranscriptAnchor(id.String()) {
+	restore := r.App.Messages.HasTranscriptAnchor(id.String())
+	if restore {
 		watch = r.controller.WatchConversation
 	}
 	ctx, cancel := context.WithCancel(r.ctx)
@@ -156,6 +158,7 @@ func (r *Runtime) startConversationFeed(id protocol.SessionID, language string) 
 		var previousLocale *string
 		var previousRequest uint64
 		var previousPrepared *preparedConversation
+		initial := !restore
 		for ctx.Err() == nil {
 			select {
 			case <-ctx.Done():
@@ -183,6 +186,19 @@ func (r *Runtime) startConversationFeed(id protocol.SessionID, language string) 
 				<-lane
 				continue
 			}
+			// A fitted page of tool events can collapse to less than one screen.
+			// Complete one partial turn before publishing the first rows, rather
+			// than waiting for the top marker to paint and move the plan twice.
+			if initial && locale != nil && state.Connected && !state.Loading {
+				initial = false
+				if needsOpeningHistory(state) {
+					<-lane
+					previous = state // Share immutable entries when merging the earlier slice.
+					r.primeOpeningHistory(ctx, state)
+					feed.refresh()
+					continue
+				}
+			}
 			same := sameTranscriptSource(state, previous) && locale == previousLocale && request == previousRequest
 			p := &preparedConversation{state: state}
 			if !same && locale != nil {
@@ -206,6 +222,53 @@ func (r *Runtime) startConversationFeed(id protocol.SessionID, language string) 
 			}
 		}
 	})
+}
+
+// Only prefetch when the newest page consists of one incomplete logical
+// turn. A normal page, a saved reading position and subsequent updates keep
+// their existing paging policy. Joined guidance does not add a visible row.
+func needsOpeningHistory(state client.ConversationState) bool {
+	if state.LoadingOlder || state.OlderErr != nil || len(state.Snapshot.Missing) == 0 {
+		return false
+	}
+	var owner protocol.TurnID
+	for _, run := range state.Snapshot.Page.Runs {
+		if run.Joined != nil {
+			continue
+		}
+		if owner != (protocol.TurnID{}) {
+			return false
+		}
+		owner = run.Turn
+	}
+	if owner == (protocol.TurnID{}) {
+		return false
+	}
+	for _, run := range state.Snapshot.Page.Runs {
+		if run.Joined != nil && *run.Joined != owner {
+			return false
+		}
+	}
+	return true
+}
+
+// Do not hold the shared preparation lane during I/O. A slow host can still
+// show its available tail; the single outstanding read lives with this mount.
+func (r *Runtime) primeOpeningHistory(ctx context.Context, state client.ConversationState) {
+	done := make(chan struct{})
+	if !r.async(func() {
+		defer close(done)
+		_ = r.controller.PrimeConversationTurn(ctx, state)
+	}) {
+		return
+	}
+	timer := time.NewTimer(80 * time.Millisecond)
+	defer timer.Stop()
+	select {
+	case <-done:
+	case <-ctx.Done():
+	case <-timer.C:
+	}
 }
 
 func sameTranscriptSource(a, b client.ConversationState) bool {

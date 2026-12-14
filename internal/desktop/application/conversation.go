@@ -15,10 +15,11 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/exporter"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/reader"
+	"github.com/sailry/sailry-harness/internal/identity"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
-func bindConversation(ctx context.Context, entry *desktopWindow, speech *reader.Service, pause func() func()) {
+func bindConversation(ctx context.Context, entry *desktopWindow, speech *reader.Service, pause func() func(), product identity.Desktop) {
 	runtime := entry.live
 	runtime.SetReaderActive(speech.Active)
 	// The application reader can outlive the window that started playback.
@@ -50,9 +51,12 @@ func bindConversation(ctx context.Context, entry *desktopWindow, speech *reader.
 			runtime.ReportExport(err)
 			return
 		}
-		title := "Sailry"
+		lang := i18n.Match(mygo.App.Locale())
+		brand := product
+		brand.Name = entry.app.Settings.DisplayProductName(lang)
+		title := brand.Name
 		for _, candidate := range controller.Snapshot().Sessions {
-			if candidate.ID == session {
+			if candidate.ID == session && strings.TrimSpace(candidate.Activity.Title) != "" {
 				title = candidate.Activity.Title
 				break
 			}
@@ -67,18 +71,7 @@ func bindConversation(ctx context.Context, entry *desktopWindow, speech *reader.
 			format = exporter.PNG
 			key = "conversation_export_image"
 		}
-		name := strings.Map(func(r rune) rune {
-			if unicode.IsControl(r) || strings.ContainsRune(`/\:*?"<>|`, r) {
-				return '-'
-			}
-			return r
-		}, title)
-		name = strings.TrimSpace(name)
-		if name == "" || name == "." || name == ".." {
-			name = "Sailry"
-		}
-		name = string([]rune(name)[:min(len([]rune(name)), 120)])
-		lang := i18n.Match(mygo.App.Locale())
+		name := conversationFilename(title, brand.Name, i18n.In(lang, "conversation_export"))
 		resume := callPause(pause)
 		destination, err := mygo.Dialog.Save(mygo.SaveDialogOptions{Parent: entry.window, Title: i18n.In(lang, "conversation_export"), DefaultPath: name + "." + format.Extension(), Filters: []mygo.FileFilter{{Name: i18n.In(lang, key), Extensions: []string{format.Extension()}}}, CreateDirectories: true})
 		resume()
@@ -130,7 +123,7 @@ func bindConversation(ctx context.Context, entry *desktopWindow, speech *reader.
 
 			var data []byte
 			if err == nil {
-				data, err = exporter.Render(ctx, entry.window, document, assets, files, format)
+				data, err = exporter.RenderForProduct(ctx, entry.window, document, assets, files, format, brand)
 			}
 			if err == nil {
 				err = saveConversationAssets(ctx, destination, data, assets, files, format)
@@ -215,4 +208,22 @@ func saveConversationAssets(ctx context.Context, destination string, data []byte
 		_ = os.RemoveAll(published)
 	}
 	return err
+}
+
+// Treat product and session titles as untrusted filenames alike.
+func conversationFilename(candidates ...string) string {
+	for _, candidate := range candidates {
+		name := strings.Map(func(r rune) rune {
+			if unicode.IsControl(r) || strings.ContainsRune(`/\:*?"<>|`, r) {
+				return '-'
+			}
+			return r
+		}, candidate)
+		name = strings.TrimSpace(name)
+		if name != "" && name != "." && name != ".." {
+			runes := []rune(name)
+			return string(runes[:min(len(runes), 120)])
+		}
+	}
+	return "conversation"
 }

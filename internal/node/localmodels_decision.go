@@ -1,20 +1,21 @@
+//go:build sailry_with_decision && !sailry_no_decision
+
 package node
 
 import (
 	"context"
 	"errors"
 
-	"github.com/sailry/sailry-harness/internal/link"
 	"github.com/sailry/sailry-harness/internal/localmodels"
 	"github.com/sailry/sailry-harness/internal/localmodels/decision"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
-// decisionCapability is the decision runtime of this build. It runs on the
+// registerDecision installs the decision runtime of this build. It runs on the
 // pinned llama.cpp runtime packaged beside the executable and is unavailable
 // without it; there is no fallback runtime or model.
-func decisionCapability() localmodels.Capability {
-	return localmodels.Capability{
+func registerDecision(caps localmodels.Capabilities) {
+	caps[protocol.ModelsKindDecision] = localmodels.Capability{
 		Load: func(resource localmodels.Resource, validating bool) (localmodels.Engine, error) {
 			engine, err := decision.Load(resource.Definition, resource.Directory, validating)
 			if err != nil {
@@ -90,22 +91,4 @@ func (node *Node) decide(ctx context.Context, request *protocol.DecisionRequest)
 		return protocol.Output{}, err
 	}
 	return protocol.Output{Kind: "decision", Data: *answered}, nil
-}
-
-// dispatchDecision runs one decision that stops with its caller and with
-// the Node. Decisions are not durable.
-func (node *Node) dispatchDecision(ctx context.Context, request protocol.Request) (link.Admission, error) {
-	if err := node.begin(); err != nil {
-		return link.Admission{}, err
-	}
-	completion := make(chan link.Response, 1)
-	go func() {
-		defer node.work.Done()
-		defer close(completion)
-		operation, cancel := context.WithCancel(ctx)
-		defer cancel()
-		defer context.AfterFunc(node.ctx, cancel)()
-		completion <- response(node.decide(operation, request.Command.Data.(*protocol.DecisionRequest)))
-	}()
-	return link.Admission{Receipt: protocol.Receipt{ID: request.ID}, Completion: completion}, nil
 }

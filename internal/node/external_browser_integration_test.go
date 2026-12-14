@@ -1,4 +1,4 @@
-//go:build integration && !windows
+//go:build integration && !windows && !sailry_no_browser
 
 package node
 
@@ -60,6 +60,9 @@ func TestExternalBrowserNodeIntegration(t *testing.T) {
 	profile = filepath.Join(profile, "profile")
 	environment := process.NewEnvironment([]string{"PATH=/usr/bin:/bin"})
 	node, err := StartWithOptions(t.Context(), profile, Options{
+		externalBrowser: func(opts *externalbrowser.Options) {
+			opts.DisableAttach, opts.Headless = true, true
+		},
 		Assembly: hostassembly.Harness(), Environment: &environment, Model: func(context.Context, model.Binding) (fantasy.LanguageModel, error) { return worker, nil },
 		Process: process.Options{After: func(time.Duration) <-chan time.Time { return make(chan time.Time) }, Run: func(context.Context, process.Launch, func(protocol.ProcessOutputOutputStream, []byte), <-chan []byte) (protocol.ProcessCompletion, error) {
 			return protocol.ProcessCompletion{}, errors.New("browser integration must not launch a process through the process service")

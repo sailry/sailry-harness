@@ -34,6 +34,7 @@ import (
 	"github.com/sailry/sailry-harness/internal/link"
 	"github.com/sailry/sailry-harness/internal/node"
 	"github.com/sailry/sailry-harness/internal/protocol"
+	projectsdesktop "github.com/sailry/sailry-harness/modules/projects/desktop"
 )
 
 // packageCount writes a count in the composer metric's compact format.
@@ -110,7 +111,7 @@ func TestDemoMode(t *testing.T) {
 	}
 	reference := packageReference(statistics.Summary)
 	assembly := desktop.Harness()
-	assembly.EnableProjects = true
+	projectsdesktop.Register(&assembly)
 	assembly.DefaultPage = shell.ConversationPage
 	testassembly.RegisterTerminalFixture(&assembly)
 	r, err := NewWithAssembly(ctx, controller, preferences.ForStartup(profile), assembly)
@@ -737,8 +738,8 @@ func TestDemoMode(t *testing.T) {
 			}
 		}
 		// The performance indicator moved here from General.
-		if _, ok := tester.AccessByRole(ui.RoleSwitch, text("settings_sidebar_metrics")); !ok {
-			t.Errorf("Experimental has no performance indicator switch: %q", tester.Texts())
+		if _, ok := tester.AccessByRole(ui.RoleSwitch, text("settings_sidebar_metrics")); ok != r.App.DeviceManagementEnabled() {
+			t.Errorf("unexpected Experimental performance indicator switch visibility: %q", tester.Texts())
 		}
 		r.App.Settings.Open(settings.General)
 		settle()

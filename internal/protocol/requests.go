@@ -209,6 +209,7 @@ func (command Command) Durable() bool {
 		"list_media_models",
 		"read_media_settings",
 		"synthesize_speech",
+		"read_ai_settings", "run_ai",
 		"count_feature",
 		"search_models",
 		"read_model_versions",

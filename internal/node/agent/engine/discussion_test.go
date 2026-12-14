@@ -10,7 +10,6 @@ import (
 	"testing"
 
 	"github.com/sailry/sailry-harness/internal/node/agent/canonical"
-	"github.com/sailry/sailry-harness/internal/node/hooks"
 	"github.com/sailry/sailry-harness/internal/node/store"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
@@ -47,7 +46,7 @@ func TestLegacyBotPlanAndFullDoNotControlTools(t *testing.T) {
 	}
 	// Project dispatch approval is resolved by the authenticated source actor.
 	f.ctx = store.WithUser(f.ctx, actor)
-	f.r.hooksForTurn = func(context.Context, *store.AgentInvocation) *hooks.Binding {
+	f.r.hooksForTurn = func(context.Context, *store.AgentInvocation) HookBinding {
 		boundHooks.Add(1)
 		return nil
 	}

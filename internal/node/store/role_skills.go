@@ -14,6 +14,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/sailry/sailry-harness/internal/node/plugins"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
@@ -247,6 +248,9 @@ func ReadRoleSkill(ctx context.Context, db *sql.Conn, roleID protocol.RoleID, sk
 // ReadRoleSkillSummaries loads lightweight private skill summaries for a batch
 // of roles in one SQL query, sorted deterministically by skill_id.
 func ReadRoleSkillSummaries(ctx context.Context, db *sql.Conn, roleIDs []protocol.RoleID) (map[protocol.RoleID][]protocol.RoleSkillSummary, error) {
+	if !plugins.SkillsEnabled {
+		return nil, nil
+	}
 	result := make(map[protocol.RoleID][]protocol.RoleSkillSummary, len(roleIDs))
 	if len(roleIDs) == 0 {
 		return result, nil
@@ -688,6 +692,10 @@ func InstallMarketBot(
 	saved, err := putRole(ctx, db, role, expectedRevision)
 	if err != nil {
 		return protocol.RoleProfile{}, nil, err
+	}
+	// Leave any saved private skills untouched when installing the Bot without skill support.
+	if !plugins.SkillsEnabled {
+		return saved, []protocol.Event{{Kind: "role_changed", Data: saved}}, nil
 	}
 	localizedSkills := make([]protocol.RoleSkill, 0, len(entry.Skills))
 	for _, sk := range entry.Skills {

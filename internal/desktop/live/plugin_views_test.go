@@ -26,6 +26,7 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
 	"github.com/sailry/sailry-harness/internal/link"
 	"github.com/sailry/sailry-harness/internal/protocol"
+	projects "github.com/sailry/sailry-harness/modules/projects/desktop"
 )
 
 type pluginViewTestNode struct {
@@ -115,7 +116,7 @@ func pluginViewFixture(t testing.TB, source *pluginViewTestNode) *Runtime {
 	root := &Runtime{
 		ctx: ctx, cancel: cancel, controller: controller, packages: newPackageState(),
 		busy: map[string]bool{}, uncertain: map[string]protocol.Request{},
-		App: shell.NewLive(data), Preferences: preferences.Open(filepath.Join(t.TempDir(), "preferences.json")),
+		App: shell.NewLiveWithAssembly(data, shell.Assemble(projects.Register)), Preferences: preferences.Open(filepath.Join(t.TempDir(), "preferences.json")),
 	}
 	for _, draft := range data.Unassigned {
 		root.App.Composer(draft.ID).Host = controller.Target().String()

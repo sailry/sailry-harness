@@ -1,8 +1,11 @@
+//go:build !sailry_no_computer
+
 package live
 
 import (
 	"cmp"
 	"context"
+	"errors"
 	"strings"
 	"sync"
 	"time"
@@ -31,6 +34,11 @@ type computerPanelState struct {
 	unsubMirror func()
 	unsubPause  func()
 
+	owner          string
+	saved          map[string]computerTarget
+	generation     uint64
+	targetCtx      context.Context
+	cancelTarget   context.CancelFunc
 	visible        bool
 	closed         bool
 	local          bool
@@ -41,12 +49,17 @@ type computerPanelState struct {
 	lastTurnKey    string
 	dismissedTurn  string
 	windows        []computer.WindowInfo
+	windowChoices  []panel.ComputerWindow
 	selectedID     string
 	selectedApp    string
 	frame          *ui.Bitmap
+	frameKey       computer.CaptureKey
 	frameWidth     int
 	frameHeight    int
 	frameError     string
+	windowGone     bool
+	frameID        string
+	frameApp       string
 	aiActive       bool
 	aiPaused       bool
 	lastActiveAt   time.Time
@@ -56,7 +69,11 @@ type computerPanelState struct {
 	highlightUntil time.Time
 	highlightUser  bool
 
+	// Keep the earliest requested poll, even when an action completes
+	// during capture. Only one helper can run at a time.
 	pollTimer *time.Timer
+	pollDue   time.Time
+	capture   func(context.Context, computer.Invocation, string, string, computer.CaptureKey) (computer.Frame, error)
 }
 
 // SetComputerLocal connects the local Node's computer-use screen gate, mirror,
@@ -83,6 +100,7 @@ func (r *Runtime) SetComputerLocal(screen *computer.Screen, mirror *computer.Mir
 	}
 	st.screen = screen
 	st.mirror = mirror
+	st.capture = mirror.CaptureWindowSince
 	st.invocation = inv
 	if screen != nil {
 		st.aiPaused = screen.Paused()
@@ -95,7 +113,7 @@ func (r *Runtime) SetComputerLocal(screen *computer.Screen, mirror *computer.Mir
 	}
 	if mirror != nil {
 		st.unsubMirror = mirror.Subscribe(func() {
-			r.onComputerActivity(mirror.CurrentActivity())
+			r.enqueue(func(*ui.Context) { r.syncComputerActivity(mirror) })
 		})
 	}
 	st.mu.Unlock()
@@ -106,6 +124,7 @@ func (r *Runtime) bindPanelComputer() {
 	r.computerPanel = &computerPanelState{}
 	r.App.Panel.ComputerActions = &panel.ComputerActions{
 		State:          r.computerPanelSnapshot,
+		Current:        r.currentComputerTarget,
 		RefreshWindows: r.computerPanelRefreshWindows,
 		SelectWindow:   r.computerPanelSelectWindow,
 		ClickAt:        r.computerPanelClickAt,
@@ -125,6 +144,7 @@ func (r *Runtime) computerPanelBeforeFrame() {
 	if st == nil {
 		return
 	}
+	r.syncComputerOwner()
 	local, enabled, _, _ := r.computerPanelLocalEnabled()
 	st.mu.Lock()
 	wasEligible := st.local && (st.enabled || st.aiActive)
@@ -139,7 +159,7 @@ func (r *Runtime) computerPanelBeforeFrame() {
 	if shouldResume {
 		r.scheduleComputerCapture(20 * time.Millisecond)
 	}
-	visible := r.App.PanelOpen && r.App.Panel.Active.Kind == panel.Computer
+	visible := st.owner != "" && r.App.PanelOpen && r.App.Panel.Active.Kind == panel.Computer && r.App.PanelHostOwnsTab(r.App.CapturePanelHost(st.owner), panel.Tab{Kind: panel.Computer})
 	r.computerPanelSetVisible(visible)
 }
 
@@ -151,6 +171,7 @@ func (r *Runtime) closePanelComputer() {
 	st.mu.Lock()
 	st.closed = true
 	st.visible = false
+	st.windows, st.windowChoices, st.saved = nil, nil, nil
 	st.stopCaptureLocked()
 	if st.unsubMirror != nil {
 		st.unsubMirror()
@@ -166,6 +187,13 @@ func (r *Runtime) closePanelComputer() {
 // The UI thread owns the bitmap. Invalidate a queued result as well as a
 // capture still running, even when the panel reopens before delivery.
 func (st *computerPanelState) stopCaptureLocked() {
+	st.generation++
+	if st.cancelTarget != nil {
+		st.cancelTarget()
+		st.targetCtx, st.cancelTarget = nil, nil
+	}
+	st.listing = false
+	st.pollDue = time.Time{}
 	if st.pollTimer != nil {
 		st.pollTimer.Stop()
 		st.pollTimer = nil
@@ -174,6 +202,11 @@ func (st *computerPanelState) stopCaptureLocked() {
 		st.captureCancel()
 		st.captureCancel = nil
 	}
+	st.clearFrameLocked()
+}
+
+func (st *computerPanelState) clearFrameLocked() {
+	st.frameKey = computer.CaptureKey{}
 	releaseAttachmentBitmap(st.frame)
 	st.frame, st.frameWidth, st.frameHeight = nil, 0, 0
 }
@@ -209,6 +242,9 @@ func (r *Runtime) computerPanelLocalEnabled() (local, enabled, available, needsS
 }
 
 func (r *Runtime) activeComputerOwner() *Runtime {
+	if r.App.Data == nil || r.App.Sidebar == nil {
+		return nil
+	}
 	if cv := r.App.Data.Find(r.App.Sidebar.Selected); cv != nil && cv.Node != "" {
 		return r.runtimeFor(cv.Node)
 	}
@@ -221,31 +257,30 @@ func (r *Runtime) computerPanelSnapshot() panel.ComputerSnapshot {
 	if st == nil {
 		return panel.ComputerSnapshot{Local: local, Enabled: enabled, Available: available, NeedsScreenPermission: needsScreenPerm}
 	}
+	owner := r.computerSession()
 	st.mu.Lock()
 	defer st.mu.Unlock()
-	wins := make([]panel.ComputerWindow, 0, len(st.windows))
-	for _, w := range st.windows {
-		wins = append(wins, panel.ComputerWindow{
-			ID:        w.ID,
-			App:       w.App,
-			Title:     w.Title,
-			Width:     int(w.Bounds.Width),
-			Height:    int(w.Bounds.Height),
-			Minimized: w.Minimized,
-		})
+	if st.owner == "" || st.owner != owner || !local || st.closed {
+		return panel.ComputerSnapshot{Local: local}
+	}
+	if st.frame != nil && (st.frameID != st.selectedID || st.frameApp != st.selectedApp) {
+		st.clearFrameLocked()
 	}
 	return panel.ComputerSnapshot{
+		Generation:            st.generation,
 		Available:             available && st.invocation != nil,
 		Enabled:               enabled || st.aiActive,
 		Local:                 local,
 		NeedsScreenPermission: needsScreenPerm,
-		Windows:               wins,
+		Windows:               st.windowChoices,
 		SelectedWindowID:      st.selectedID,
 		SelectedApp:           st.selectedApp,
 		Frame:                 st.frame,
 		FrameWidth:            st.frameWidth,
 		FrameHeight:           st.frameHeight,
 		FrameError:            st.frameError,
+		WindowGone:            st.windowGone,
+		Listing:               st.listing,
 		AIActive:              st.aiActive,
 		AIPaused:              st.aiPaused,
 		ActionPulseAt:         st.actionPulseAt,
@@ -256,16 +291,17 @@ func (r *Runtime) computerPanelSnapshot() panel.ComputerSnapshot {
 	}
 }
 
-func (r *Runtime) onComputerActivity(act computer.Activity) {
+func (r *Runtime) applyComputerActivity(act computer.Activity, allowOpen bool) {
 	st := r.computerPanel
 	if st == nil {
 		return
 	}
 	st.mu.Lock()
-	if st.closed {
+	if st.closed || st.owner == "" || st.owner != act.SessionID {
 		st.mu.Unlock()
 		return
 	}
+	oldID, oldApp := st.selectedID, st.selectedApp
 	turnKey := cmp.Or(act.TurnID, act.SessionID)
 	if turnKey != "" && turnKey != st.lastTurnKey {
 		st.lastTurnKey = turnKey
@@ -276,37 +312,34 @@ func (r *Runtime) onComputerActivity(act computer.Activity) {
 	if act.Active {
 		st.actionPulseAt = st.lastActiveAt
 	}
-	if !st.manualPin {
+	if !st.manualPin && (!st.windowGone || act.Active) {
 		if act.WindowID != "" && act.WindowID != st.selectedID {
-			st.selectedID = act.WindowID
-			if act.App != "" {
-				st.selectedApp = act.App
+			st.windowGone, st.frameError = false, ""
+			st.selectedID, st.selectedApp = act.WindowID, act.App
+			if w, ok := r.selectedComputerWindowLocked(st); ok && st.selectedApp == "" {
+				st.selectedApp = w.App
 			}
-		} else if act.App != "" && !strings.EqualFold(act.App, st.selectedApp) {
+		} else if act.WindowID == "" && act.App != "" && !strings.EqualFold(act.App, st.selectedApp) {
+			st.windowGone, st.frameError = false, ""
 			st.selectedApp = act.App
 			st.selectedID = ""
+			r.reconcileSelectedWindowLocked(st)
 		}
 	}
-	shouldAutoOpen := act.Active && shouldAutoOpenComputerTool(act.Tool) && turnKey != "" && st.dismissedTurn != turnKey
+	if oldID != st.selectedID || oldApp != st.selectedApp {
+		st.stopCaptureLocked()
+	}
+	shouldAutoOpen := allowOpen && act.Active && shouldAutoOpenComputerTool(act.Tool) && turnKey != "" && st.dismissedTurn != turnKey
 	needRefresh := (act.App != "" || act.WindowID != "") && !hasWindowMatchLocked(st, act.WindowID, act.App)
 	visible := st.visible
 	st.mu.Unlock()
 
 	if shouldAutoOpen {
-		r.enqueue(func(*ui.Context) {
-			if !r.App.CanHostModulePanel() {
-				return
-			}
-			if r.App.Page == shell.ConversationPage && act.SessionID != "" && r.App.Sidebar.Selected != act.SessionID {
-				return
-			}
-			if !r.App.PanelOpen || r.App.Panel.Active.Kind != panel.Computer {
-				r.App.RevealPanel()
-				r.App.Panel.Show(panel.Tab{Kind: panel.Computer})
-			}
-		})
+		if r.App.CanHostModulePanel() && r.computerSession() == act.SessionID && !visible {
+			r.App.OpenScopedPanel(r.App.CapturePanelHost(act.SessionID), func(p *panel.State) { p.Show(panel.Tab{Kind: panel.Computer}) })
+		}
 	}
-	if needRefresh {
+	if needRefresh && visible {
 		r.computerPanelRefreshWindows()
 	}
 	if visible || shouldAutoOpen {
@@ -329,7 +362,7 @@ func hasWindowMatchLocked(st *computerPanelState, windowID, app string) bool {
 		return false
 	}
 	for _, w := range st.windows {
-		if windowID != "" && w.ID == windowID {
+		if windowID != "" && w.ID == windowID && (app == "" || strings.EqualFold(w.App, app)) {
 			return true
 		}
 		if windowID == "" && app != "" && strings.EqualFold(w.App, app) {
@@ -354,10 +387,7 @@ func (r *Runtime) computerPanelSetVisible(visible bool) {
 	if !visible {
 		st.stopCaptureLocked()
 		if wasVisible && st.aiActive {
-			if cur := st.mirror; cur != nil {
-				act := cur.CurrentActivity()
-				st.dismissedTurn = cmp.Or(act.TurnID, act.SessionID)
-			}
+			st.dismissedTurn = st.lastTurnKey
 		}
 		st.mu.Unlock()
 		return
@@ -382,23 +412,58 @@ func (r *Runtime) scheduleComputerCapture(delay time.Duration) {
 	if st.closed || !st.visible {
 		return
 	}
+	due := time.Now().Add(delay)
+	if st.pollDue.IsZero() || due.Before(st.pollDue) {
+		st.pollDue = due
+	} else if st.pollTimer != nil {
+		return
+	}
+	if st.captureCancel != nil {
+		return // Completion arms the earliest pending poll.
+	}
 	if st.pollTimer != nil {
 		st.pollTimer.Stop()
 	}
-	st.pollTimer = time.AfterFunc(delay, r.computerPanelCaptureOnce)
+	var timer *time.Timer
+	timer = time.AfterFunc(time.Until(st.pollDue), func() {
+		st.mu.Lock()
+		if st.pollTimer != timer {
+			st.mu.Unlock()
+			return
+		}
+		r.startComputerCaptureLocked(st)
+	})
+	st.pollTimer = timer
 }
 
-func (r *Runtime) nextComputerPollInterval() time.Duration {
-	st := r.computerPanel
-	if st == nil {
-		return computerMirrorIdleInterval
-	}
-	st.mu.Lock()
-	defer st.mu.Unlock()
+// A slow helper may already have spent the whole active interval on a
+// changed frame. Keep a short gap rather than adding another full interval.
+// Conversely, let a slow, unchanged idle target rest for up to one extra
+// interval. Explicit activity always preempts this delay via pollDue.
+func (st *computerPanelState) nextPollLocked(elapsed time.Duration, unchanged bool) time.Duration {
 	if st.aiActive || time.Since(st.lastActiveAt) < computerMirrorActiveWindow {
-		return computerMirrorActiveInterval
+		if unchanged {
+			return computerMirrorActiveInterval
+		}
+		return max(computerMirrorActiveInterval/4, computerMirrorActiveInterval-elapsed)
+	}
+	if unchanged && elapsed > computerMirrorActiveInterval {
+		return computerMirrorIdleInterval + min(elapsed, computerMirrorIdleInterval)
 	}
 	return computerMirrorIdleInterval
+}
+
+// Snapshots for the tab title, busy indicator and canvas share one immutable
+// projection. Rebuild only when a fresh window catalog arrives.
+func (st *computerPanelState) setWindowsLocked(wins []computer.WindowInfo) {
+	st.windows = wins
+	st.windowChoices = make([]panel.ComputerWindow, len(wins))
+	for i, w := range wins {
+		st.windowChoices[i] = panel.ComputerWindow{
+			ID: w.ID, App: w.App, Title: w.Title, Minimized: w.Minimized,
+			Width: int(w.Bounds.Width), Height: int(w.Bounds.Height),
+		}
+	}
 }
 
 func (r *Runtime) computerPanelRefreshWindows() {
@@ -407,11 +472,13 @@ func (r *Runtime) computerPanelRefreshWindows() {
 		return
 	}
 	st.mu.Lock()
-	if st.closed || st.listing || st.mirror == nil || st.invocation == nil {
+	if st.listing || !st.canInteractLocked() {
 		st.mu.Unlock()
 		return
 	}
 	st.listing = true
+	ctx := st.contextLocked(r.ctx)
+	requestedID, requestedApp := st.selectedID, st.selectedApp
 	mirror := st.mirror
 	invFn := st.invocation
 	st.mu.Unlock()
@@ -420,70 +487,81 @@ func (r *Runtime) computerPanelRefreshWindows() {
 	if !r.async(func() {
 		defer func() {
 			st.mu.Lock()
-			st.listing = false
+			if ctx.Err() == nil {
+				st.listing = false
+			}
 			st.mu.Unlock()
 			r.wake()
 		}()
 		inv, err := invFn()
-		if err != nil {
-			st.mu.Lock()
-			st.frameError = err.Error()
+		var wins []computer.WindowInfo
+		if err == nil && ctx.Err() == nil {
+			wins, err = mirror.ListWindows(ctx, inv)
+		}
+		st.mu.Lock()
+		if ctx.Err() != nil {
 			st.mu.Unlock()
 			return
 		}
-		wins, err := mirror.ListWindows(r.ctx, inv)
-		st.mu.Lock()
 		if err != nil {
 			st.frameError = err.Error()
 		} else {
-			st.windows = wins
-			st.frameError = ""
-			r.reconcileSelectedWindowLocked(st)
+			st.setWindowsLocked(wins)
+			if st.selectedID == requestedID && st.selectedApp == requestedApp {
+				st.frameError = ""
+				r.reconcileSelectedWindowLocked(st)
+			}
 		}
-		visible := st.visible && !st.closed
+		resume := st.visible && !st.closed && st.selectedID != "" && hasWindowMatchLocked(st, st.selectedID, st.selectedApp)
 		st.mu.Unlock()
-		if visible {
+		if resume {
 			r.scheduleComputerCapture(20 * time.Millisecond)
 		}
 	}) {
 		st.mu.Lock()
-		st.listing = false
+		if ctx.Err() == nil {
+			st.listing = false
+		}
 		st.mu.Unlock()
 	}
 }
 
 func (r *Runtime) reconcileSelectedWindowLocked(st *computerPanelState) {
-	if len(st.windows) == 0 {
+	// Refreshing the list must not silently switch to another window when
+	// the selected target closes, even if the same app has more windows.
+	if st.windowGone {
 		return
 	}
 	if st.selectedID != "" {
 		for _, w := range st.windows {
-			if w.ID == st.selectedID {
+			if w.ID == st.selectedID && (st.selectedApp == "" || strings.EqualFold(st.selectedApp, w.App)) {
 				st.selectedApp = w.App
 				return
 			}
 		}
+		st.selectedID, st.selectedApp, st.windowGone = "", "", true
+		return
 	}
-	if st.selectedApp != "" {
-		for _, w := range st.windows {
-			if strings.EqualFold(w.App, st.selectedApp) && !w.Minimized {
-				st.selectedID = w.ID
-				st.selectedApp = w.App
+	if len(st.windows) == 0 {
+		return
+	}
+	// Never guess a target from the first OS window or an ambiguous app.
+	if st.selectedApp == "" {
+		return
+	}
+	var match *computer.WindowInfo
+	for i := range st.windows {
+		w := &st.windows[i]
+		if strings.EqualFold(w.App, st.selectedApp) && !w.Minimized {
+			if match != nil {
 				return
 			}
+			match = w
 		}
 	}
-	// Default to the first visible non-Sailry window if available.
-	for _, w := range st.windows {
-		if !w.Minimized && !strings.Contains(strings.ToLower(w.App), "sailry") {
-			st.selectedID = w.ID
-			st.selectedApp = w.App
-			return
-		}
+	if match != nil {
+		st.selectedID, st.selectedApp = match.ID, match.App
 	}
-	w := st.windows[0]
-	st.selectedID = w.ID
-	st.selectedApp = w.App
 }
 
 func (r *Runtime) computerPanelSelectWindow(windowID string) {
@@ -492,7 +570,14 @@ func (r *Runtime) computerPanelSelectWindow(windowID string) {
 		return
 	}
 	st.mu.Lock()
+	if !st.canInteractLocked() || windowID == "" || !hasWindowMatchLocked(st, windowID, "") {
+		st.mu.Unlock()
+		return
+	}
+	st.stopCaptureLocked()
 	st.selectedID = windowID
+	st.selectedApp = ""
+	st.windowGone = false
 	st.manualPin = true
 	st.frameError = ""
 	for _, w := range st.windows {
@@ -513,29 +598,61 @@ func (r *Runtime) computerPanelCaptureOnce() {
 		return
 	}
 	st.mu.Lock()
+	r.startComputerCaptureLocked(st)
+}
+
+// startComputerCaptureLocked consumes the timer under the lock and unlocks
+// before invoking the helper. A replaced timer cannot start a stale capture.
+func (r *Runtime) startComputerCaptureLocked(st *computerPanelState) {
+	if st.pollTimer != nil {
+		st.pollTimer.Stop()
+		st.pollTimer = nil
+	}
+	st.pollDue = time.Time{}
 	if st.closed || !st.visible || st.captureCancel != nil || st.mirror == nil || st.invocation == nil || !st.local || (!st.enabled && !st.aiActive) {
 		st.mu.Unlock()
 		return
 	}
 	winID, app := st.selectedID, st.selectedApp
-	if winID == "" && app == "" {
+	if winID == "" || st.listing || st.owner != "" && !hasWindowMatchLocked(st, winID, app) {
+		// An empty list is a valid result, not a reason to spawn another
+		// list-windows process every 20 ms. Refresh on activity or request.
 		st.mu.Unlock()
-		r.computerPanelRefreshWindows()
 		return
 	}
 	ctx, cancel := context.WithCancel(r.ctx)
 	st.captureCancel = cancel
-	mirror := st.mirror
+	previous := st.frameKey
+	capture := st.capture
 	invFn := st.invocation
 	st.mu.Unlock()
 
 	if !r.async(func() {
 		var frame computer.Frame
+		started := time.Now()
 		inv, err := invFn()
 		if err == nil && ctx.Err() == nil {
-			frame, err = mirror.CaptureWindow(ctx, inv, winID, app)
+			frame, err = capture(ctx, inv, winID, app, previous)
 		}
 		if ctx.Err() != nil {
+			return
+		}
+		elapsed := time.Since(started)
+		// An identical frame needs neither the UI queue nor a redraw.
+		if err == nil && frame.Unchanged {
+			st.mu.Lock()
+			if ctx.Err() != nil {
+				st.mu.Unlock()
+				return
+			}
+			cancel()
+			st.captureCancel = nil
+			delay := st.nextPollLocked(elapsed, true)
+			if st.frameKey != previous || winID != st.selectedID || app != st.selectedApp {
+				delay = 10 * time.Millisecond
+			}
+			st.mu.Unlock()
+			r.scheduleComputerCapture(delay)
 			return
 		}
 		// Close waits for workers on the UI thread, so the worker must
@@ -554,9 +671,19 @@ func (r *Runtime) computerPanelCaptureOnce() {
 				return
 			}
 			if err != nil {
+				elapsed = 0 // Do not accelerate retries on failure.
 				st.frameError = err.Error()
+				st.stopCaptureLocked()
+				if errors.Is(err, computer.ErrWindowNotFound) {
+					st.selectedID, st.selectedApp, st.windowGone = "", "", true
+					st.mu.Unlock()
+					r.computerPanelRefreshWindows()
+					return
+				}
 			} else if frame.Image != nil {
 				st.frameError = ""
+				st.frameKey = frame.Key
+				st.frameID, st.frameApp = winID, app
 				st.frameWidth, st.frameHeight = frame.Width, frame.Height
 				if st.frame == nil {
 					st.frame = ui.NewBitmap(frame.Image)
@@ -564,13 +691,16 @@ func (r *Runtime) computerPanelCaptureOnce() {
 					st.frame.Update(frame.Image)
 				}
 			}
+			delay := st.nextPollLocked(elapsed, false)
 			st.mu.Unlock()
-			r.scheduleComputerCapture(r.nextComputerPollInterval())
+			r.scheduleComputerCapture(delay)
 		})
 	}) {
-		cancel()
 		st.mu.Lock()
-		st.captureCancel = nil
+		if ctx.Err() == nil {
+			st.captureCancel = nil
+		}
+		cancel()
 		st.mu.Unlock()
 	}
 }
@@ -590,12 +720,12 @@ func (r *Runtime) computerPanelClickAt(normX, normY float64) {
 		return
 	}
 	st.mu.Lock()
-	if st.closed || st.mirror == nil || st.invocation == nil {
+	if !st.canInteractLocked() {
 		st.mu.Unlock()
 		return
 	}
 	win, ok := r.selectedComputerWindowLocked(st)
-	if !ok {
+	if !ok || st.frame == nil || st.frameID != win.ID || st.frameApp != st.selectedApp {
 		st.mu.Unlock()
 		return
 	}
@@ -605,6 +735,7 @@ func (r *Runtime) computerPanelClickAt(normX, normY float64) {
 	st.highlightUser = true
 	st.lastActiveAt = time.Now()
 	st.actionPulseAt = st.lastActiveAt
+	ctx := st.contextLocked(r.ctx)
 	mirror := st.mirror
 	invFn := st.invocation
 	st.mu.Unlock()
@@ -617,18 +748,33 @@ func (r *Runtime) computerPanelClickAt(normX, normY float64) {
 			return
 		}
 		// Refresh window bounds before clicking so moved windows stay accurate.
-		if wins, listErr := mirror.ListWindows(r.ctx, inv); listErr == nil {
-			for _, fresh := range wins {
-				if fresh.ID == win.ID {
-					win = fresh
-					break
-				}
-			}
-			st.mu.Lock()
-			st.windows = wins
-			st.mu.Unlock()
+		if ctx.Err() != nil {
+			return
 		}
-		if err := mirror.ClickWindow(r.ctx, inv, win, normX, normY); err != nil {
+		wins, listErr := mirror.ListWindows(ctx, inv)
+		if ctx.Err() != nil {
+			return
+		}
+		if listErr != nil {
+			r.Report(listErr)
+			return
+		}
+		st.mu.Lock()
+		if ctx.Err() != nil || !st.canInteractLocked() || st.selectedID != win.ID || st.frame == nil || st.frameID != win.ID || st.frameApp != win.App {
+			st.mu.Unlock()
+			return
+		}
+		st.setWindowsLocked(wins)
+		fresh, found := r.selectedComputerWindowLocked(st)
+		if !found || fresh.App != win.App || fresh.Minimized {
+			st.selectedID, st.selectedApp, st.windowGone = "", "", true
+			st.mu.Unlock()
+			r.wake()
+			return
+		}
+		win = fresh
+		st.mu.Unlock()
+		if err := mirror.ClickWindow(ctx, inv, win, normX, normY); err != nil && ctx.Err() == nil {
 			r.Report(err)
 			return
 		}
@@ -642,25 +788,29 @@ func (r *Runtime) computerPanelFocusWindow() {
 		return
 	}
 	st.mu.Lock()
-	if st.closed || st.mirror == nil || st.invocation == nil {
+	if !st.canInteractLocked() {
 		st.mu.Unlock()
 		return
 	}
 	winID, app := st.selectedID, st.selectedApp
+	if winID == "" || st.listing || !hasWindowMatchLocked(st, winID, app) {
+		st.mu.Unlock()
+		return
+	}
+	ctx := st.contextLocked(r.ctx)
 	mirror := st.mirror
 	invFn := st.invocation
 	st.mu.Unlock()
-	if winID == "" && app == "" {
-		return
-	}
-
 	r.async(func() {
 		inv, err := invFn()
 		if err != nil {
 			r.Report(err)
 			return
 		}
-		if err := mirror.FocusWindow(r.ctx, inv, winID, app); err != nil {
+		if ctx.Err() != nil {
+			return
+		}
+		if err := mirror.FocusWindow(ctx, inv, winID, app); err != nil && ctx.Err() == nil {
 			r.Report(err)
 		}
 	})

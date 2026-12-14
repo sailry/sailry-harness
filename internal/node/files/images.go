@@ -8,7 +8,6 @@ import (
 	"github.com/sailry/sailry-harness/internal/core"
 	"github.com/sailry/sailry-harness/internal/protocol"
 	_ "golang.org/x/image/bmp"
-	xdraw "golang.org/x/image/draw"
 	_ "golang.org/x/image/webp"
 	"image"
 	"image/color"
@@ -133,7 +132,7 @@ func prepareImage(data []byte) (protocol.ImageFacts, *protocol.ImageFacts, []byt
 		scale := float64(side) / float64(longest)
 		w, h := max(1, int(float64(bounds.Dx())*scale)), max(1, int(float64(bounds.Dy())*scale))
 		resized := image.NewNRGBA(image.Rect(0, 0, w, h))
-		xdraw.BiLinear.Scale(resized, resized.Bounds(), decoded, bounds, draw.Src, nil)
+		scalePrepared(resized, decoded)
 		mime, encoded, e := encodePreparedImage(resized, format)
 		if e != nil {
 			return facts, nil, nil, invalid("image could not be encoded")
@@ -165,7 +164,7 @@ func EncodePreparedImage(source image.Image) (string, []byte, uint32, uint32, er
 		if w == bounds.Dx() && h == bounds.Dy() {
 			draw.Draw(resized, resized.Bounds(), source, bounds.Min, draw.Src)
 		} else {
-			xdraw.BiLinear.Scale(resized, resized.Bounds(), source, bounds, draw.Src, nil)
+			scalePrepared(resized, source)
 		}
 		mime, encoded, err := encodePreparedImage(resized, "png")
 		if err != nil {
@@ -179,42 +178,41 @@ func EncodePreparedImage(source image.Image) (string, []byte, uint32, uint32, er
 }
 
 func encodePreparedImage(resized *image.NRGBA, format string) (string, []byte, error) {
-	encodeJPEG := func() ([]byte, error) {
+	encodeJPEG := func(isOpaque bool) ([]byte, error) {
 		var buf bytes.Buffer
-		opaque := image.NewRGBA(resized.Bounds())
-		draw.Draw(opaque, opaque.Bounds(), image.NewUniform(color.White), image.Point{}, draw.Src)
-		draw.Draw(opaque, opaque.Bounds(), resized, image.Point{}, draw.Over)
+		// Opaque NRGBA already has identical premultiplied bytes. JPEG
+		// encoding only reads the source, so no second frame is needed.
+		opaque := &image.RGBA{Pix: resized.Pix, Stride: resized.Stride, Rect: resized.Rect}
+		if !isOpaque {
+			opaque = image.NewRGBA(resized.Bounds())
+			draw.Draw(opaque, opaque.Bounds(), image.NewUniform(color.White), image.Point{}, draw.Src)
+			draw.Draw(opaque, opaque.Bounds(), resized, image.Point{}, draw.Over)
+		}
 		if err := jpeg.Encode(&buf, opaque, &jpeg.Options{Quality: 85}); err != nil {
 			return nil, err
 		}
 		return buf.Bytes(), nil
 	}
 	if format == "jpeg" {
-		data, err := encodeJPEG()
+		data, err := encodeJPEG(resized.Opaque())
 		return "image/jpeg", data, err
 	}
 	var pngBuf bytes.Buffer
 	if err := png.Encode(&pngBuf, resized); err != nil {
 		return "", nil, err
 	}
-	if pngBuf.Len() > sentImageBytes || !hasTransparentPixel(resized) && (format == "webp" || pngBuf.Len() > pngPreferMaxBytes) {
-		if jpegData, err := encodeJPEG(); err == nil {
+	if format == "webp" || pngBuf.Len() > pngPreferMaxBytes {
+		isOpaque := resized.Opaque()
+		if !isOpaque && pngBuf.Len() <= sentImageBytes {
+			return "image/png", pngBuf.Bytes(), nil
+		}
+		if jpegData, err := encodeJPEG(isOpaque); err == nil {
 			if pngBuf.Len() > sentImageBytes || len(jpegData)*100 <= pngBuf.Len()*85 {
 				return "image/jpeg", jpegData, nil
 			}
 		}
 	}
 	return "image/png", pngBuf.Bytes(), nil
-}
-
-func hasTransparentPixel(img *image.NRGBA) bool {
-	pix := img.Pix
-	for i := 3; i < len(pix); i += 4 {
-		if pix[i] != 0xff {
-			return true
-		}
-	}
-	return false
 }
 
 // minimumImageSide is where reduction stops: a smaller image is not legible.

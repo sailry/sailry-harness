@@ -301,23 +301,31 @@ func queueHalt(page protocol.ConversationPage) protocol.ConversationQueuePause {
 // window started, is said once when its conversation is opened and nothing
 // is said at startup for the conversations that stay closed.
 func (r *Runtime) haltBegan(id string, halt protocol.ConversationQueuePause) bool {
+	if halt == "" {
+		delete(r.queueHalts, id)
+		return false
+	}
 	seen := r.queueHalts[id]
 	if r.queueHalts == nil {
 		r.queueHalts = map[string]protocol.ConversationQueuePause{}
 	}
 	r.queueHalts[id] = halt
-	return halt != seen && halt != ""
+	return halt != seen
 }
 
 // usageFailureBegan records whether a conversation's statistics are failed
 // and reports whether that began since the last read.
 func (r *Runtime) usageFailureBegan(id string, failed bool) bool {
+	if !failed {
+		delete(r.usageFailed, id)
+		return false
+	}
 	seen := r.usageFailed[id]
 	if r.usageFailed == nil {
 		r.usageFailed = map[string]bool{}
 	}
 	r.usageFailed[id] = failed
-	return failed && !seen
+	return !seen
 }
 
 // reportUsage says once that the Node could not refresh the conversation's

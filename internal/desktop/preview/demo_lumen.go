@@ -23,7 +23,7 @@ func (b *demo) review() *Conversation {
 	first.Reply = done(cv.Completed, 372)
 	first.Reply.Blocks = []cv.Block{
 		{Kind: cv.ChildrenBlock, Children: []cv.Child{
-			{ID: first.ID + "/visual", Title: b.t("review.child.visual"), Model: DemoModel, Effort: "high", Status: cv.ChildCompleted, Avatar: "avatar-cat"},
+			{ID: first.ID + "/visual", Bot: "visual", Title: b.t("review.child.visual"), Model: DemoModel, Effort: "high", Status: cv.ChildCompleted, Avatar: "avatar-cat"},
 			{ID: first.ID + "/a11y", Turn: first.ID + "/a11y/run", Title: b.t("review.child.a11y"), Model: demoFast, Effort: "low",
 				Status: cv.ChildFailed, Error: "The checkout test account is unavailable."},
 			{ID: first.ID + "/copy", Title: b.t("review.child.copy"), Model: demoFast, Effort: "low", Status: cv.ChildInterrupted},
@@ -152,6 +152,9 @@ func (b *demo) metrics() *Conversation {
 	benchmark := cv.Citation{URI: "https://lumen.example/blog/b2b-activation-benchmarks", Title: b.t("metrics.source.benchmark")}
 	guide := cv.Citation{URI: "https://lumen.example/docs/metrics/retention", Title: b.t("metrics.source.guide")}
 	write := b.call(report.ID, "write", "writing", "reports/metrics-week-45.md")
+	published := cv.File{ID: report.ID + "/report", Path: "reports/metrics-week-45.md", Mime: "text/markdown", Size: 6 << 10, Kind: cv.MarkdownFile, Text: b.t("metrics.report"), Editable: true, Document: true, Exportable: true}
+	write.Publication = published.ID
+	write.Output = &cv.Output{Publications: []cv.File{published}}
 	report.Reply = done(cv.Completed, 127)
 	report.Reply.Blocks = []cv.Block{
 		{Kind: cv.SearchBlock, Sources: []cv.Citation{benchmark, guide}, Suggestions: []cv.Citation{
@@ -161,7 +164,7 @@ func (b *demo) metrics() *Conversation {
 		tools(write),
 		text(answer),
 		{Kind: cv.FilesBlock, Files: []cv.File{
-			{ID: report.ID + "/report", Path: "reports/metrics-week-45.md", Mime: "text/markdown", Size: 6 << 10, Kind: cv.MarkdownFile, Text: b.t("metrics.report"), Editable: true, Document: true, Exportable: true},
+			published,
 			{ID: report.ID + "/board", Path: "exports/metrics-board.html", Mime: "text/html", Size: 1 << 10, Kind: cv.CodeFile, Text: boardHTML, Document: true, Exportable: true, Interactive: true},
 			{ID: report.ID + "/sql", Path: "queries/retention.sql", Mime: "application/sql", Size: 1 << 10, Kind: cv.CodeFile, Text: retentionSQL, Editable: true},
 			{ID: report.ID + "/csv", Path: "data/events-week-45.csv", Mime: "text/csv", Size: 2 << 10, Kind: cv.TextFile, Text: eventsCSV},
@@ -189,6 +192,7 @@ func (b *demo) metrics() *Conversation {
 	// the workspace and a file's card (Embed).
 	look := b.user(id+"/2", "metrics.2.user")
 	shot := cv.Call{ID: look.ID + "/shot", Name: "screenshot", Label: b.t("tool.screenshot"), Icon: "globe", Detail: "https://app.lumen.example/dashboards/weekly", Code: true}
+	shot.EarlyPreview = true
 	shot.Output = &cv.Output{Images: []cv.Image{
 		{ID: "demo-shot-dashboard", Name: "dashboard.png", Width: pics[1].Width, Height: pics[1].Height, Source: pics[1].Source, Reference: shot.ID + "/0"},
 		{ID: "demo-shot-mobile", Name: "dashboard-mobile.png", Missing: true, Reference: shot.ID + "/1"},

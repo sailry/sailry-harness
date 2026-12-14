@@ -79,13 +79,8 @@ func (r *Runtime) session(id string) (protocol.Session, bool) {
 	if err != nil {
 		return pending, admitted
 	}
-	for _, s := range r.snapshot().Sessions {
-		if s.ID == sessionID {
-			if admitted && pending.Revision > s.Revision {
-				return pending, true
-			}
-			return s, true
-		}
+	if s, ok := r.snapshotSession(sessionID); ok && (!admitted || pending.Revision <= s.Revision) {
+		return s, true
 	}
 	return pending, admitted
 }
@@ -221,6 +216,13 @@ func (r *Runtime) scopedConversation(c *ui.Context, cv *viewmodel.Conversation, 
 			r.saveConversationPresentation(cv, saved)
 		}
 	}
+	// A custom welcome page may remount the empty editor at a different
+	// position when the first transcript arrives. Only its transient text
+	// field is pending. Model, team and reference actions stay available.
+	ctx.AwaitingWelcome = cv.Session.Loading && idErr == nil && r.App != nil && r.App.WelcomeRenderer != nil &&
+		r.App.Page == shell.ConversationPage && draft == nil && len(cv.Turns) == 0 &&
+		r.conversationFeeds[id] != nil && r.conversationCache[id].generation == 0 &&
+		comp.Draft == "" && len(comp.Attachments) == 0 && len(comp.References) == 0
 	r.projectComposerModels(c, cv, comp, ctx)
 	if unsentDraft(cv) {
 		ctx.Readonly = false
@@ -351,22 +353,8 @@ func (r *Runtime) scopedConversation(c *ui.Context, cv *viewmodel.Conversation, 
 	if !ctx.SingleModel && !ctx.Readonly && !comp.Running && ctx.Notice == nil && r.controller.Connected() && r.modelProjection.ready {
 		if len(ctx.Models) == 0 {
 			if ctx.HideModelPicker || ctx.SelectModel == nil {
-				notice := &composer.TrayNotice{
-					Text:    i18n.T(c, "composer_notice_no_model"),
-					Warning: true, ModelHint: true,
-				}
-				if ctx.SelectModel != nil || (ctx.ModelPickerHooks != nil && ctx.ModelPickerHooks.OnEmptyClick != nil) {
-					notice.ActionLabel = i18n.T(c, "composer_manage_models")
-					notice.OnAction = func() {
-						if ctx.ModelPickerHooks != nil && ctx.ModelPickerHooks.OnEmptyClick != nil && ctx.ModelPickerHooks.OnEmptyClick(c) {
-							return
-						}
-						if ctx.SelectModel != nil {
-							ctx.SelectModel()
-						}
-					}
-				}
-				ctx.Notice = notice
+				notice := ctx.EmptyModelHint(c)
+				ctx.Notice = &notice
 			}
 		} else if err != nil {
 			ctx.Notice = &composer.TrayNotice{
@@ -399,6 +387,7 @@ func (r *Runtime) scopedConversation(c *ui.Context, cv *viewmodel.Conversation, 
 	}
 	r.projectWorkspaceComposer(cv, comp, ctx)
 	r.projectComposerFiles(cv, comp, ctx)
+	comp.AddReferenceChildren(r.sessionReferenceChildren(cv.ID))
 	r.projectConnectionReferences(cv, comp, ctx)
 	r.projectCommands(cv.ID, comp, &ctx.Activity)
 	r.projectTeamComposer(cv, comp, ctx, c.Locale())
@@ -439,6 +428,7 @@ func (r *Runtime) scopedConversation(c *ui.Context, cv *viewmodel.Conversation, 
 	ctx.Stale = func(reference composer.Reference) bool { return staleReference(ctx, reference) }
 	r.bindComposerAttachments(actions)
 	ctx.AboveSlot = nil
+	r.localRuntime().App.BindComposerControls(ctx)
 	return ctx, actions
 }
 
@@ -689,20 +679,8 @@ func (r *Runtime) references(cv *viewmodel.Conversation, comp *composer.State, o
 			refs = append(refs, page)
 		}
 	}
-	var sessions []composer.Reference
-	current, _ := protocol.ParseSessionID(cv.ID)
-	project, projectErr := protocol.ParseProjectID(comp.Project)
-	for _, s := range r.filterRemovedSessions(snapshot.Sessions) {
-		if s.ID == current || s.Archived {
-			continue
-		}
-		same := s.Project == nil && comp.Project == "" || s.Project != nil && projectErr == nil && *s.Project == project
-		if same {
-			sessions = append(sessions, composer.Reference{ID: s.ID.String(), Kind: composer.Session, Label: s.Activity.Title, Icon: icons.Chat})
-		}
-	}
-	if len(sessions) > 0 {
-		refs = append(refs, composer.Reference{ID: "sessions", Kind: composer.Page, Label: "reference_sessions", Key: true, Group: "reference_group_context", Icon: icons.Chat, Children: sessions})
+	if page, ok := sessionReferencePage(r.filterRemovedSessions(snapshot.Sessions), cv.ID, comp.Project, false); ok {
+		refs = append(refs, page)
 	}
 	var efforts []composer.Reference
 	chosen := comp.Chosen(offered)

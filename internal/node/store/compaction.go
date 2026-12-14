@@ -4,27 +4,13 @@ import (
 	"context"
 	"database/sql"
 
+	"github.com/sailry/sailry-harness/internal/node/contract"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
-type CompactionPolicy struct {
-	Percent    uint8
-	UseDefault bool
-}
+type CompactionPolicy = contract.CompactionPolicy
 
-// DefaultMaxAutoCompactionTokens caps percentage-based auto-compaction on
-// large-window models (such as 1M-context models) so long-running sessions
-// compact at whichever threshold is reached first: the percentage trigger or
-// 400k tokens. Explicit per-model CompactionTokens overrides still take effect.
-const DefaultMaxAutoCompactionTokens uint64 = 400_000
-
-func (policy CompactionPolicy) WindowTrigger(contextLimit uint32) uint64 {
-	trigger := uint64(contextLimit) * uint64(policy.Percent) / 100
-	if trigger > 0 && policy.Percent < 100 && trigger > DefaultMaxAutoCompactionTokens {
-		return DefaultMaxAutoCompactionTokens
-	}
-	return trigger
-}
+const DefaultMaxAutoCompactionTokens = contract.DefaultMaxAutoCompactionTokens
 
 func readCompactionPolicy(ctx context.Context, db *sql.Conn) (CompactionPolicy, error) {
 	settings, err := ReadCompaction(ctx, db)

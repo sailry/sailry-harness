@@ -66,6 +66,8 @@ type windowDockedConversation struct {
 	resourceSource  *conversationResourceSource
 	project         *protocol.ProjectID
 	session, viewed protocol.SessionID
+	// Association discovery alone must not authorize product attachment edits.
+	explicitSession bool
 	readOnlyHistory bool
 	draft           *viewmodel.Conversation
 	draftID         string
@@ -140,7 +142,7 @@ func (h *windowViewHost) mountConversation(spec view.ConversationSpec) view.Conv
 	}
 	mounted := &windowDockedConversation{
 		runtime: r, node: node, spec: spec, project: project, resource: resource,
-		session: spec.Session, readOnlyHistory: fixed && spec.ReadOnly,
+		session: spec.Session, explicitSession: fixed, readOnlyHistory: fixed && spec.ReadOnly,
 	}
 	if !mounted.resourceAvailable() {
 		return view.Conversation{}
@@ -216,6 +218,7 @@ func (h *windowViewHost) mountConversation(spec view.ConversationSpec) view.Conv
 			return mounted.pickAttachments(h, mode, done)
 		}
 		result.ReplaceProductAttachments = mounted.replaceProductAttachments
+		result.ReplaceSessionProductAttachments = mounted.replaceSessionProductAttachments
 		result.ReadyAttachments = mounted.readyAttachments
 		result.FillPrompt = mounted.fillPrompt
 		result.AppendPrompt = func(text string) bool { return mounted.stagePrompt(text, true) }
@@ -534,6 +537,7 @@ func (mounted *windowDockedConversation) focusSession(id protocol.SessionID) boo
 	}
 	if mounted.canFocusSession(id) {
 		mounted.showSession(id, false)
+		mounted.explicitSession = true
 		return true
 	}
 	if mounted.listedReadOnlyHistory(id) {
@@ -564,6 +568,7 @@ func (mounted *windowDockedConversation) showSession(id protocol.SessionID, read
 		mounted.releaseDraft()
 	}
 	mounted.session, mounted.viewed = id, protocol.SessionID{}
+	mounted.explicitSession = false
 	mounted.readOnlyHistory = readOnlyHistory
 	mounted.runtime.wake()
 }
@@ -909,6 +914,7 @@ func (mounted *windowDockedConversation) renderSurface(c *ui.Context, composerOn
 						mounted.releaseDraft()
 						if mounted.session == (protocol.SessionID{}) {
 							mounted.session = session.ID
+							mounted.explicitSession = true
 						}
 						r.wake()
 					}
@@ -1421,6 +1427,7 @@ func (mounted *windowDockedConversation) projectScope(target *viewmodel.Conversa
 }
 
 func (mounted *windowDockedConversation) newDraft(previous *composer.State) {
+	mounted.explicitSession = false
 	mounted.readOnlyHistory, mounted.unconfirmedDraft = false, false
 	r := mounted.runtime
 	if mounted.draft != nil {

@@ -19,6 +19,7 @@ import (
 // knowledgeState is a Node's collections as the page shows them. acting
 // are the collections with a pause or an update under way.
 type knowledgeState struct {
+	embedding   bool
 	unavailable map[protocol.NodeID]bool
 	collections []protocol.KnowledgeCollection
 	acting      map[string]bool
@@ -26,6 +27,19 @@ type knowledgeState struct {
 	reading     bool
 	stale       bool
 	failed      bool
+}
+
+// BindKnowledgeEmbedding opts a window into local model reads only when the
+// knowledge module contributes the embedding library.
+func (r *Runtime) BindKnowledgeEmbedding() settings.WindowBinding {
+	r.knowledge.embedding = true
+	return settings.WindowBinding{Close: func() { r.knowledge.embedding = false }}
+}
+
+func (s *knowledgeState) refresh() {
+	if !s.reading {
+		s.failed, s.stale = false, true
+	}
 }
 
 // knowledgeFrame reads the controller's combined catalog and projects each
@@ -37,6 +51,17 @@ func (r *Runtime) knowledgeFrame(m *settings.Model, entered bool) {
 	}
 	if !s.reading && (!s.known || s.stale) && !s.failed {
 		r.readCollections()
+	}
+	m.CollectionsLoading, m.CollectionsFailed = s.reading, s.failed
+	m.CollectionsPartial = false
+	for _, unavailable := range s.unavailable {
+		if unavailable {
+			m.CollectionsPartial = true
+			break
+		}
+	}
+	if m.RefreshCollections == nil {
+		m.RefreshCollections = s.refresh
 	}
 	m.Collections = knowledgeViews(s.collections, s.acting, s.unavailable, func(x protocol.KnowledgeCollection) bool {
 		return collectionWritable(r.collectionRuntime(x.Node), x.OwnerUser)

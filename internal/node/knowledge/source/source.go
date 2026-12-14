@@ -12,7 +12,7 @@ import (
 	"unicode"
 
 	"github.com/sailry/sailry-harness/internal/node/knowledge"
-	"github.com/sailry/sailry-harness/internal/office"
+	"github.com/sailry/sailry-harness/internal/node/knowledge/contract"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
@@ -57,10 +57,7 @@ type Entry struct {
 
 // OCR reads images and scanned PDF pages. Signature identifies the selected
 // model, or is zero when OCR is not configured.
-type OCR struct {
-	Signature func() ([32]byte, error)
-	Parts     func(ctx context.Context, name string, data []byte) ([]office.Part, error)
-}
+type OCR = contract.OCR
 
 func newFault(code protocol.ErrorCode, message string) error {
 	return &protocol.Fault{Code: code, Message: message}

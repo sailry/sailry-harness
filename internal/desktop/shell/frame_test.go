@@ -813,7 +813,7 @@ func TestKnowledgeViewer(t *testing.T) {
 	snapshot(t, tt, "knowledge")
 	click(t, tt, i18n.In("en", "knowledge_next"))
 	tt.Frame()
-	if a.reading.page != 1 {
+	if a.reading.Page != 1 {
 		t.Error("Next did not page")
 	}
 	t.Run("live knowledge viewer", testLiveKnowledge)
@@ -1234,19 +1234,22 @@ func testHeaderSplit(t *testing.T) {
 	if _, shown := tt.Find(en("metrics_title")); shown || a.Metrics {
 		t.Error("the host page opened with its summary column")
 	}
-	clickButton(t, tt, en("details"))
-	still(tt)
-	title, ok := tt.Find(en("metrics_title"))
-	if !ok || !inPanelStrip(title, split) || title.X != split+1+14 {
-		t.Errorf("the metrics' title is at %v, want in the right card at %v", title, split+1+14)
+	if a.DeviceManagementEnabled() {
+		clickButton(t, tt, en("details"))
+		still(tt)
+		title, ok := tt.Find(en("metrics_title"))
+		if !ok || !inPanelStrip(title, split) || title.X != split+1+14 {
+			t.Errorf("the metrics' title is at %v, want in the right card at %v", title, split+1+14)
+		}
+		if f := fold(); f.Disabled {
+			t.Errorf("the host page's toggle is %+v", f)
+		}
+		if headerLine(tt, split) >= 0 {
+			t.Error("the host page's band has a divider at the split")
+		}
+	} else if !fold().Disabled {
+		t.Error("the host page offers an absent metrics panel")
 	}
-	if f := fold(); f.Disabled {
-		t.Errorf("the host page's toggle is %+v", f)
-	}
-	if headerLine(tt, split) >= 0 {
-		t.Error("the host page's band has a divider at the split")
-	}
-
 	// A page without a right column: the toggle shows disabled.
 	for _, page := range []Page{ActivityPage, SettingsPage, MarketPage} {
 		a.Navigate(page)
@@ -1268,7 +1271,7 @@ func testHeaderSplit(t *testing.T) {
 	if a.Settings.Details == nil {
 		t.Fatalf("the card opened no details: %q", tt.Texts())
 	}
-	title, ok = tt.Find(en("market_plugin_details"))
+	title, ok := tt.Find(en("market_plugin_details"))
 	if !ok || !inPanelStrip(title, split) || title.X != split+1+14 {
 		t.Errorf("the details' title is at %v, want in the right card at %v", title, split+1+14)
 	}

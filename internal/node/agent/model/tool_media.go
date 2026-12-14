@@ -208,7 +208,7 @@ func toolFiles(message fantasy.Message) []fantasy.FilePart {
 }
 
 func dataURL(file fantasy.FilePart) string {
-	return "data:" + file.MediaType + ";base64," + base64.StdEncoding.EncodeToString(file.Data)
+	return base64.EncodeDataURL(file.MediaType, file.Data)
 }
 
 // toolMediaParts projects a stored MCP result's images for the bound model and

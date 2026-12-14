@@ -1,46 +1,41 @@
 // Package desktop selects the modules shipped with Harness.
 package desktop
 
-import (
-	"github.com/sailry/sailry-harness/internal/desktop/shell"
-	botdesktop "github.com/sailry/sailry-harness/modules/bot/desktop"
-	browser "github.com/sailry/sailry-harness/modules/browser/desktop"
-	computer "github.com/sailry/sailry-harness/modules/computer/desktop"
-	connections "github.com/sailry/sailry-harness/modules/connections/desktop"
-	connectors "github.com/sailry/sailry-harness/modules/connectors/desktop"
-	decision "github.com/sailry/sailry-harness/modules/decision/desktop"
-	hooks "github.com/sailry/sailry-harness/modules/hooks/desktop"
-	knowledge "github.com/sailry/sailry-harness/modules/knowledge/desktop"
-	market "github.com/sailry/sailry-harness/modules/market/desktop"
-	media "github.com/sailry/sailry-harness/modules/media/desktop"
-	memory "github.com/sailry/sailry-harness/modules/memory/desktop"
-	ocr "github.com/sailry/sailry-harness/modules/ocr/desktop"
-	providerstatusdesktop "github.com/sailry/sailry-harness/modules/provider-status/desktop"
-	providers "github.com/sailry/sailry-harness/modules/providers/desktop"
-	remindersdesktop "github.com/sailry/sailry-harness/modules/reminders/desktop"
-	runtime "github.com/sailry/sailry-harness/modules/runtime/desktop"
-	scheduledtasksdesktop "github.com/sailry/sailry-harness/modules/scheduled-tasks/desktop"
-	skills "github.com/sailry/sailry-harness/modules/skills/desktop"
-	statisticsdesktop "github.com/sailry/sailry-harness/modules/statistics/desktop"
-	teams "github.com/sailry/sailry-harness/modules/teams/desktop"
-	websearch "github.com/sailry/sailry-harness/modules/web-search/desktop"
-)
+import "github.com/sailry/sailry-harness/internal/desktop/shell"
 
 // HarnessModules returns the ordered desktop modules shipped with Harness.
 // It defaults to Bot without Projects so products such as Sailry Work assemble
 // with zero Projects UI, while Sailry Code explicitly adds modules/projects.
 func HarnessModules() []shell.Module {
-	return []shell.Module{
-		func(a *shell.Assembly) { a.DefaultPage = botdesktop.PageID },
-		botdesktop.Register(),
-		scheduledtasksdesktop.Register, remindersdesktop.Register, statisticsdesktop.Register,
-		market.Register,
-		providerstatusdesktop.Register,
-		providers.Register, connectors.Register, teams.Register, skills.Register,
-		knowledge.Register, memory.Register, media.Register, decision.Register,
-		websearch.Register, browser.Register, computer.Register,
-		connections.Register, hooks.Register, runtime.Register, ocr.Register,
-	}
+	return append(botModules(), SupplementalModules()...)
+}
+
+// SupplementalModules supplies the rest of the desktop preset in registration
+// order. Products can choose a landing page and register a configured Bot once.
+func SupplementalModules() []shell.Module {
+	var modules []shell.Module
+	modules = appendScheduledTasks(modules)
+	modules = appendReminders(modules)
+	modules = appendStatistics(modules)
+	modules = appendMarket(modules)
+	modules = appendProviderStatus(modules)
+	modules = appendProviders(modules)
+	modules = appendConnectors(modules)
+	modules = appendTeams(modules)
+	modules = appendSkills(modules)
+	modules = appendKnowledge(modules)
+	modules = appendMemory(modules)
+	modules = appendMedia(modules)
+	modules = appendSpeech(modules)
+	modules = appendDecision(modules)
+	modules = appendWebSearch(modules)
+	modules = appendBrowser(modules)
+	modules = appendComputer(modules)
+	modules = appendConnections(modules)
+	modules = appendHooks(modules)
+	modules = appendRuntime(modules)
+	modules = appendOcr(modules)
+	return modules
 }
 
 // Harness returns the module contributions for an official Desktop window.

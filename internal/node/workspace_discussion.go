@@ -37,6 +37,9 @@ func (node *Node) discussionTools(ctx context.Context, inv *store.AgentInvocatio
 		if err != nil {
 			return nil, err
 		}
+		for i := range project {
+			project[i].TraceModule = module.ID()
+		}
 		if directory {
 			return project, nil
 		}

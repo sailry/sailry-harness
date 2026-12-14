@@ -203,10 +203,10 @@ func (h nodeModuleHost) PluginWebSocketStatuses() []moduleapi.PluginWebSocketSta
 }
 
 func (h nodeModuleHost) Events() *moduleapi.EventBus {
-	if h.node == nil || h.node.plugins == nil {
+	if h.node == nil {
 		return nil
 	}
-	return h.node.plugins.events
+	return h.node.domainEvents
 }
 
 func (h nodeModuleHost) NotifyPluginWorkSourceDelivery(ctx context.Context, pkg, sourceID string) error {

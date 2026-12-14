@@ -31,10 +31,9 @@ func failedMark(c *ui.Context, size float32) {
 }
 
 // countMark follows a tool's row that stands for n calls of it.
-func countMark(c *ui.Context, size float32, n int) {
-	p := theme.Of(c)
+func countMark(c *ui.Context, size float32, n int, color ui.Color) {
 	// A count ticks in place, as a counter does.
-	ui.Text(c.Key("count"), fmt.Sprintf("×%d", n)).FontSize(size).SingleLine().Shrink(0).TextColor(p.Description()).Transition(rowGlide)
+	ui.Text(c.Key("count"), fmt.Sprintf("×%d", n)).FontSize(size).SingleLine().Shrink(0).TextColor(color).Transition(rowGlide)
 }
 
 // linkedRows lays out a run of tool rows, each after the first joined to
@@ -65,12 +64,16 @@ func connector(c *ui.Context) {
 // conciseTools draws calls for concise display (State.CompactDisplay): each
 // run of consecutive calls, whatever their tools, is one row that sums up
 // its work ("Explored: read 5 files, searched 3 times"); a terminal call (a
-// question, a plan review) keeps a row of its own. No row opens, and
-// nothing nests.
+// question, a plan review) keeps a row of its own. Only publications open
+// so a user can inspect a deliverable without leaving concise display.
 func (s *State) conciseTools(c *ui.Context, calls []Call) {
 	runs := conciseSegments(calls)
 	s.linkedRows(c, len(runs), func(i int) string { return runs[i][0].ID }, func(i int) {
 		run := runs[i]
+		if len(run) == 1 && previewableOutput(run[0]) {
+			s.row(c, run[0])
+			return
+		}
 		if len(run) == 1 && run[0].Terminal {
 			head := run[0]
 			head.wrap = false
@@ -86,34 +89,39 @@ func (s *State) conciseTools(c *ui.Context, calls []Call) {
 // non-pending calls share one expandable summary row, while terminal,
 // standalone, and pending-approval calls keep rows of their own.
 func detailedSegments(calls []Call) [][]Call {
+	return callSegments(calls, func(call *Call) bool { return groupable(*call) && !call.Pending })
+}
+
+// Rows borrow the frame's immutable calls. Cap each segment at its own end so
+// appending to one row can never overwrite a following row or approval.
+func callSegments(calls []Call, joinable func(*Call) bool) [][]Call {
 	var runs [][]Call
-	for _, call := range calls {
-		canGroup := groupable(call) && !call.Pending
-		if n := len(runs); n > 0 && canGroup {
-			prev := runs[n-1][0]
-			if groupable(prev) && !prev.Pending {
-				runs[n-1] = append(runs[n-1], call)
-				continue
-			}
+	start := 0
+	for i := range calls {
+		if joinable(&calls[i]) {
+			continue
 		}
-		runs = append(runs, []Call{call})
+		if start < i {
+			runs = append(runs, calls[start:i:i])
+		}
+		runs = append(runs, calls[i:i+1:i+1])
+		start = i + 1
+	}
+	if start < len(calls) {
+		runs = append(runs, calls[start:len(calls):len(calls)])
 	}
 	return runs
+}
+
+func previewableOutput(call Call) bool {
+	return call.Output != nil && (len(call.Output.Publications) != 0 || call.EarlyPreview && len(call.Output.Images) != 0)
 }
 
 // conciseSegments splits calls into runs of consecutive calls, a terminal
 // call standing alone. A run keeps its first call, so a growing turn adds
 // to its last row rather than adding rows.
 func conciseSegments(calls []Call) [][]Call {
-	var runs [][]Call
-	for _, call := range calls {
-		if n := len(runs); n > 0 && !call.Terminal && !runs[n-1][0].Terminal {
-			runs[n-1] = append(runs[n-1], call)
-			continue
-		}
-		runs = append(runs, []Call{call})
-	}
-	return runs
+	return callSegments(calls, func(call *Call) bool { return !call.Terminal && !previewableOutput(*call) })
 }
 
 // conciseKind is what a call did, for a concise row's sum.
@@ -129,7 +137,7 @@ const (
 
 // conciseKindOf sorts a call by the core tool it is, a command by its
 // terminal icon too; any other tool sums under its own name.
-func conciseKindOf(call Call) conciseKind {
+func conciseKindOf(call *Call) conciseKind {
 	switch {
 	case call.Name == "read_file" || call.Name == "read_skill_resource":
 		return conciseRead
@@ -148,7 +156,7 @@ func conciseKindOf(call Call) conciseKind {
 // were read; searches, commands and other calls count each time.
 type conciseTally struct {
 	kind  conciseKind
-	call  Call // the first call of an other tool, for its name
+	call  *Call // borrowed from this frame for the tool's name
 	count int
 }
 
@@ -156,35 +164,46 @@ type conciseTally struct {
 // the run only looked: it read, searched or listed and changed nothing.
 func conciseTallies(run []Call) (tallies []conciseTally, explore bool) {
 	explore = true
-	at := map[string]int{}
-	seen := map[string]bool{}
-	for _, call := range run {
+	// One-based positions preserve first-use order without formatting a key
+	// per call. Reads and listings have distinct input namespaces.
+	var positions [conciseOther]int
+	type labelKey struct{ name, label, key string }
+	others := make(map[labelKey]int)
+	files, dirs := make(map[string]bool), make(map[string]bool)
+	for i := range run {
+		call := &run[i]
 		kind := conciseKindOf(call)
-		key := fmt.Sprint(kind)
-		if kind == conciseOther {
-			key = strings.Join([]string{call.Name, call.Label, call.LabelKey}, "\x00")
-		}
 		if kind == conciseCommand || kind == conciseOther {
 			explore = false
 		}
-		i, ok := at[key]
-		if !ok {
-			i = len(tallies)
-			at[key] = i
-			tallies = append(tallies, conciseTally{kind: kind, call: call})
-		}
-		if kind == conciseRead || kind == conciseList {
-			if call.Detail != "" {
-				if input := key + "\x00" + call.Detail; seen[input] {
-					continue
-				} else {
-					seen[input] = true
-				}
+		if (kind == conciseRead || kind == conciseList) && call.Detail != "" {
+			seen := files
+			if kind == conciseList {
+				seen = dirs
 			}
-			tallies[i].count++
-			continue
+			if seen[call.Detail] {
+				continue
+			}
+			seen[call.Detail] = true
 		}
-		tallies[i].count++
+		var pos int
+		if kind == conciseOther {
+			key := labelKey{call.Name, call.Label, call.LabelKey}
+			pos = others[key]
+			if pos == 0 {
+				others[key] = len(tallies) + 1
+			}
+		} else {
+			pos = positions[kind]
+			if pos == 0 {
+				positions[kind] = len(tallies) + 1
+			}
+		}
+		if pos == 0 {
+			tallies = append(tallies, conciseTally{kind: kind, call: call, count: 1})
+		} else {
+			tallies[pos-1].count++
+		}
 	}
 	return tallies, explore
 }
@@ -194,17 +213,18 @@ func conciseTallies(run []Call) (tallies []conciseTally, explore bool) {
 func conciseSummary(c *ui.Context, run []Call) Call {
 	tallies, explore := conciseTallies(run)
 	head := Call{ID: run[0].ID, Icon: "settings-2", steady: true}
-	for _, call := range run {
-		head.Running = head.Running || call.Running
-		head.AwaitingModel = head.AwaitingModel || awaitingModel(call)
+	for i := range run {
+		if run[i].Running || run[i].AwaitingModel && awaitingModel(run[i]) {
+			head.Running = true
+			break
+		}
 	}
 	last := run[len(run)-1]
 	head.Failed, head.Warning, head.Pending = last.Failed, flagged(last), last.Pending
 	// Between its calls a working run awaits the model: it stays running,
 	// so its mark turns on until the run settles rather than blinking to
 	// the tool's icon and back with each call.
-	busy := head.Running || head.AwaitingModel
-	head.Running, head.AwaitingModel = busy, false
+	busy := head.Running
 	switch {
 	case explore && busy:
 		head.Label = i18n.T(c, "tool_summary_exploring")
@@ -246,7 +266,7 @@ func conciseSummary(c *ui.Context, run []Call) Call {
 
 // metaMark follows a settled row's detail with what its output held: the
 // results a search found, or the lines it read.
-func metaMark(c *ui.Context, call Call, size float32) {
+func metaMark(c *ui.Context, call Call, size float32, color ui.Color) {
 	var text string
 	switch {
 	case call.Hits > 0:
@@ -256,7 +276,7 @@ func metaMark(c *ui.Context, call Call, size float32) {
 	default:
 		return
 	}
-	ui.Text(c.Key("meta"), text).FontSize(size).SingleLine().Shrink(0).TextColor(theme.Of(c).Description()).Transition(rowGlide)
+	ui.Text(c.Key("meta"), text).FontSize(size).SingleLine().Shrink(0).TextColor(color).Transition(rowGlide)
 }
 
 // flowEase settles motion gently: quick to start, long to come to rest.

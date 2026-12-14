@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Share this tab</title>
+<style>
+body { font: 14px system-ui; width: 340px; padding: 12px; color-scheme: light dark }
+p { overflow-wrap: anywhere }
+input[type=text] { box-sizing: border-box; width: 100%; padding: 6px }
+button { font: inherit; padding: 5px 12px }
+</style>
+<p id="status" role="status">Checking this tab…</p>
+<form hidden>
+  <p>Only paste a code from your own Sailry conversation. That conversation will be able to read visible text on this page for up to 10 minutes. Switching tabs or navigating stops sharing.</p>
+  <label>Pairing code<input type="text" required pattern="[a-f0-9]{32}" autocomplete="off" spellcheck="false"></label>
+  <p><label><input type="checkbox"> Also allow clicks, typing and scrolling. These can make changes on the site.</label></p>
+  <button>Share this tab</button>
+</form>
+<button id="stop" hidden>Stop sharing</button>
+<script src="popup.js"></script>
+</html>

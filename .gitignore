@@ -46,6 +46,6 @@ __pycache__/
 *.py[cod]
 *.log
 
-# Generated docviewer web build staging (embedded artifact is bundle.tar.gz).
+# Generated docviewer web build staging (embedded artifact is bundle.zip).
 /internal/desktop/docviewer/web/dist/
 /internal/desktop/docviewer/web/public/file-viewer/

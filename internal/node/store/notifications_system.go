@@ -9,7 +9,7 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/sailry/sailry-harness/internal/link"
+	link "github.com/sailry/sailry-harness/internal/link/contract"
 	"github.com/sailry/sailry-harness/internal/node/agent/canonical"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )

@@ -112,28 +112,32 @@ func testSSHHostInstall(t *testing.T) {
 		// by the identity it was listed with, one request at a time; a
 		// process the Node always refuses is never asked for.
 		stop := root.hostActions(local.view.ID).StopProcess
-		answers["stop_host_process"] = link.Response{Output: protocol.Output{Kind: "host_process_signalled", Data: protocol.OutputHostProcessSignalledPayload{Pid: 41, StartedAtSecs: 9}}}
-		stop(host.Process{Name: "node", PID: 41, Started: 9}, true)
-		if !local.view.Stopping {
-			t.Fatal("a sent stop request is not pending")
-		}
-		stop(host.Process{Name: "node", PID: 41, Started: 9}, true)
-		stop(host.Process{Name: "launchd", PID: 1, Started: 9}, true)
-		settle()
-		signals := source.sent("stop_host_process")
-		if len(signals) != 1 || local.view.Stopping {
-			t.Fatalf("stop requests: %d sent, pending %v", len(signals), local.view.Stopping)
-		}
-		if signal, _ := detail[protocol.CommandStopHostProcessPayload](signals[0].Data); signal != (protocol.CommandStopHostProcessPayload{Pid: 41, StartedAtSecs: 9, Force: true}) {
-			t.Fatalf("the stop request: %+v", signal)
-		}
-		// A refused request ends too, and the next is a request to end.
-		answers["stop_host_process"] = fault(protocol.ErrorCodeConflict)
-		stop(host.Process{Name: "node", PID: 41, Started: 9}, false)
-		settle()
-		signals = source.sent("stop_host_process")
-		if signal, _ := detail[protocol.CommandStopHostProcessPayload](signals[len(signals)-1].Data); len(signals) != 2 || signal.Force || local.view.Stopping {
-			t.Fatalf("a refused stop request: %d sent, %+v, pending %v", len(signals), signal, local.view.Stopping)
+		if root.App.DeviceManagementEnabled() {
+			answers["stop_host_process"] = link.Response{Output: protocol.Output{Kind: "host_process_signalled", Data: protocol.OutputHostProcessSignalledPayload{Pid: 41, StartedAtSecs: 9}}}
+			stop(host.Process{Name: "node", PID: 41, Started: 9}, true)
+			if !local.view.Stopping {
+				t.Fatal("a sent stop request is not pending")
+			}
+			stop(host.Process{Name: "node", PID: 41, Started: 9}, true)
+			stop(host.Process{Name: "launchd", PID: 1, Started: 9}, true)
+			settle()
+			signals := source.sent("stop_host_process")
+			if len(signals) != 1 || local.view.Stopping {
+				t.Fatalf("stop requests: %d sent, pending %v", len(signals), local.view.Stopping)
+			}
+			if signal, _ := detail[protocol.CommandStopHostProcessPayload](signals[0].Data); signal != (protocol.CommandStopHostProcessPayload{Pid: 41, StartedAtSecs: 9, Force: true}) {
+				t.Fatalf("the stop request: %+v", signal)
+			}
+			// A refused request ends too, and the next is a request to end.
+			answers["stop_host_process"] = fault(protocol.ErrorCodeConflict)
+			stop(host.Process{Name: "node", PID: 41, Started: 9}, false)
+			settle()
+			signals = source.sent("stop_host_process")
+			if signal, _ := detail[protocol.CommandStopHostProcessPayload](signals[len(signals)-1].Data); len(signals) != 2 || signal.Force || local.view.Stopping {
+				t.Fatalf("a refused stop request: %d sent, %+v, pending %v", len(signals), signal, local.view.Stopping)
+			}
+		} else if stop != nil {
+			t.Fatal("process control is still registered")
 		}
 		// The header's line names this computer's platform from its Node's
 		// facts, and the running build's version and protocol after it. The

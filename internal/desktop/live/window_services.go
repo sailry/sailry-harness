@@ -19,7 +19,6 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/kit"
 	"github.com/sailry/sailry-harness/internal/desktop/panel"
 	"github.com/sailry/sailry-harness/internal/desktop/preview"
-	"github.com/sailry/sailry-harness/internal/desktop/theme"
 	view "github.com/sailry/sailry-harness/internal/desktop/viewapi"
 	"github.com/sailry/sailry-harness/internal/link"
 	"github.com/sailry/sailry-harness/internal/protocol"
@@ -79,7 +78,7 @@ func (h *windowViewHost) services() view.Services {
 		beforeFrame: func() { h.syncState(false) },
 		close:       h.close,
 	})
-	return view.Services{
+	services := view.Services{
 		Node: controller.Target(), Connected: func() bool { return h.open() && controller.Connected() },
 		Next: h.next, Post: h.post, Wake: r.wake,
 		Async: func(work func()) bool { return work != nil && h.open() && r.async(work) },
@@ -143,18 +142,17 @@ func (h *windowViewHost) services() view.Services {
 			}
 			(*r.Preferences.Data.DismissedHints)[key] = true
 		},
-		OnChange:       h.onChange,
-		Usage:          h.usageServices(),
-		ProjectActions: h.projectActions(),
-		TerminalLaunch: func(c *ui.Context) any {
-			return protocol.SshTerminalLaunch{Viewport: protocol.TerminalViewport{Columns: 80, Rows: 24}, Appearance: pluginNativeAppearance(theme.Of(c))}
-		},
-		MountTerminal: h.mountTerminal, MountConversation: h.mountConversation,
-		PickFiles: h.pickFiles, PickFilesOf: h.pickFilesOf, PickFolder: h.pickFolder, PickDestination: h.pickDestination, PickSecret: h.pickSecret,
+		OnChange:          h.onChange,
+		Usage:             h.usageServices(),
+		ProjectActions:    h.projectActions(),
+		MountConversation: h.mountConversation,
+		PickFiles:         h.pickFiles, PickFilesOf: h.pickFilesOf, PickFolder: h.pickFolder, PickDestination: h.pickDestination, PickSecret: h.pickSecret,
 		WriteClipboard: h.writeClipboard, Preview: h.preview,
 		OpenSource: h.openSource, OpenDestination: h.openDestination,
 		Upload: h.upload, Download: h.download, ReleaseStream: h.releaseStream,
 	}
+	h.installTerminalServices(&services)
+	return services
 }
 
 func (h *windowViewHost) unread(page string) int {

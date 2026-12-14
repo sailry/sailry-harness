@@ -27,7 +27,7 @@ func (r *Runtime) conversationPanelsFrame() {
 			}
 		}
 	}
-	settled := r.terminalOwnersSettled()
+	settled := r.workspaceOwnersSettled()
 	for _, id := range app.PanelConversations() {
 		if id == app.Sidebar.Selected || strings.HasPrefix(id, "page/") {
 			continue

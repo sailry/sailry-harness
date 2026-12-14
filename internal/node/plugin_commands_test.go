@@ -10,6 +10,7 @@ import (
 
 	"github.com/sailry/sailry-harness/internal/node/installations"
 	"github.com/sailry/sailry-harness/internal/node/logging"
+	"github.com/sailry/sailry-harness/internal/node/plugins"
 	"github.com/sailry/sailry-harness/internal/node/tasks"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
@@ -59,6 +60,11 @@ func TestPluginCommandTerminalObservation(t *testing.T) {
 		{protocol.Command{Kind: "read_plugin", Data: protocol.CommandReadPluginPayload{Name: "missing"}}, protocol.ErrorCodeNotFound, 0},
 	} {
 		t.Run(test.command.Kind, func(t *testing.T) {
+			stage := "completion"
+			// A disabled command is rejected at admission before the absent manager runs.
+			if !plugins.SkillsEnabled && test.command.Kind == "search_skill_catalog" {
+				test.code, stage = protocol.ErrorCodeNotConfigured, "admission"
+			}
 			request := protocol.NewRequest(node.ID(), test.command)
 			result := dispatchFixture(t, node, node.ID(), request)
 			if result.Fault == nil || result.Fault.Code != test.code {
@@ -72,7 +78,7 @@ func TestPluginCommandTerminalObservation(t *testing.T) {
 				fields := matching[0]
 				if fields["operation"] != test.command.Kind || fields["code"] != string(test.code) ||
 					!logging.ValidReportRef(result.Fault.ReportRef) || fields["report_ref"] != result.Fault.ReportRef ||
-					fields["phase"] != logging.Failed || fields["command_stage"] != "completion" || fields["exception"] != nil || fields["detail"] != nil {
+					fields["phase"] != logging.Failed || fields["command_stage"] != stage || fields["exception"] != nil || fields["detail"] != nil {
 					t.Fatalf("terminal fields = %v", fields)
 				}
 			}

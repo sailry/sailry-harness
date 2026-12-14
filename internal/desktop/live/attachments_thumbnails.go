@@ -113,7 +113,11 @@ func (r *Runtime) loadAttachmentThumbnail(ctx context.Context, edge int, load fu
 		r.enqueue(func(*ui.Context) {
 			defer release()
 			state.thumbnailPixels -= reserved
-			if accept(thumbnail, err) && thumbnail != nil {
+			if !accept(thumbnail, err) {
+				state.releaseThumbnail(thumbnail)
+				return
+			}
+			if thumbnail != nil {
 				thumbnail.pixels = thumbnail.budgetPixels()
 				state.thumbnailPixels += thumbnail.pixels
 			}

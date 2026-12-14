@@ -348,6 +348,11 @@ export async function readonlyWrite(){return completeRequest(setValue("value",0,
 			}
 		})
 		t.Run("Host process signal keeps the listed identity", func(t *testing.T) {
+			if !reopened.modules.DeviceManagementEnabled() {
+				_, err := reopened.Dispatch(t.Context(), reopened.ID(), protocol.NewRequest(reopened.ID(), protocol.Command{Kind: "stop_host_process", Data: protocol.CommandStopHostProcessPayload{Pid: 1, StartedAtSecs: 1}}))
+				requireModuleUnavailable(t, err)
+				return
+			}
 			signal := func(pid uint32, started uint64, force bool, scope *protocol.PluginContext) *protocol.Fault {
 				request := protocol.NewRequest(reopened.ID(), protocol.Command{Kind: "stop_host_process", Data: protocol.CommandStopHostProcessPayload{Pid: pid, StartedAtSecs: started, Force: force}})
 				request.Plugin = scope
@@ -410,6 +415,12 @@ export async function readonlyWrite(){return completeRequest(setValue("value",0,
 			}
 		})
 		t.Run("connector CLI keeps the Node's search path and home", func(t *testing.T) {
+			if !connectorsCompiled {
+				if _, err := reopened.runConnectorCLI(t.Context(), protocol.PluginConnectorAuthLocalCliPayload{}, nil); err == nil {
+					t.Fatal("disabled connector CLI accepted a launch")
+				}
+				return
+			}
 			if runtime.GOOS == "windows" {
 				t.Skip("the fixture commands are shell scripts")
 			}

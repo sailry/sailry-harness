@@ -155,11 +155,7 @@ func (r *Runtime) checkedChildOrigin(scope childTabScope) (protocol.Conversation
 	return protocol.ConversationChild{}, false
 }
 
-func childTitle(page *protocol.ConversationPage, child protocol.ConversationChild, locale string) string {
-	name, title := "", ""
-	if child.Name != nil && strings.TrimSpace(*child.Name) != "" {
-		name = *child.Name
-	}
+func childTaskTitle(page *protocol.ConversationPage, child protocol.ConversationChild) string {
 	if page != nil {
 		for _, entry := range page.Entries {
 			if entry.ID != child.Origin.Entry || entry.Turn != child.Origin.Turn || child.Origin.Index >= uint64(len(entry.Parts)) {
@@ -168,13 +164,21 @@ func childTitle(page *protocol.ConversationPage, child protocol.ConversationChil
 			part := entry.Parts[child.Origin.Index]
 			if part.Kind == "tool_call" {
 				if call, ok := detail[protocol.ConversationPartToolCallPayload](part.Data); ok && call.Summary != nil && call.Summary.Title != nil && strings.TrimSpace(*call.Summary.Title) != "" {
-					title = *call.Summary.Title
+					return *call.Summary.Title
 				}
 			}
 			break
 		}
 	}
-	if title != "" {
+	return ""
+}
+
+func childTitle(page *protocol.ConversationPage, child protocol.ConversationChild, locale string) string {
+	name := ""
+	if child.Name != nil && strings.TrimSpace(*child.Name) != "" {
+		name = *child.Name
+	}
+	if title := childTaskTitle(page, child); title != "" {
 		if name != "" && child.Origin.Role != nil {
 			return name + " " + title
 		}
@@ -271,7 +275,6 @@ func (r *Runtime) openLiveChild(parent *viewmodel.Conversation, id string) {
 				return
 			}
 			r.admittedSessions[id] = current
-			r.teams.childParents[id] = parentID
 			target.Listed = listed
 			scope.target = target
 			tabs := &r.localRuntime().teams.childScopes.tabs
@@ -279,6 +282,7 @@ func (r *Runtime) openLiveChild(parent *viewmodel.Conversation, id string) {
 				*tabs = map[childTabKey]childTabScope{}
 			}
 			r.localRuntime().pruneClosedChildTabs()
+			r.teams.childParents[id] = parentID
 			(*tabs)[key] = scope
 			r.App.OpenChildPanelTab(id, liveChildTitle(&fresh.Snapshot.Page, target, c.Locale()))
 		})
@@ -305,7 +309,17 @@ func (r *Runtime) pruneClosedChildTabs() {
 		}
 	}
 	for _, id := range removed {
-		if !r.App.HasPanelTab(panel.Tab{Kind: panel.Subagent, ID: id}) && r.App.Data.Find(id) == nil {
+		if r.App.HasPanelTab(panel.Tab{Kind: panel.Subagent, ID: id}) {
+			continue
+		}
+		// The composer grant belongs to open tabs, not the Node inventory.
+		delete(r.teams.childParents, id)
+		for _, bound := range r.bindings {
+			if bound.teams != nil {
+				delete(bound.teams.childParents, id)
+			}
+		}
+		if r.App.Data.Find(id) == nil {
 			r.releaseDraftComposer(id)
 		}
 	}

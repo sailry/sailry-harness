@@ -354,10 +354,11 @@ func (a *App) mainColumn(c *ui.Context, main ui.Element, f frame) {
 			// While the details pane closes, the wider transcript slides behind the
 			// sidebar. Keep its paint and pointer targets inside the main column.
 			a.dockPane(c, main.ClipX(), dest, func() {
-				// Layout once at the destination width. The surrounding columns
-				// slide, while the transcript moves without invalidating row heights.
+				// Keep the destination width and move only the left margin. A
+				// fractional transform here makes the nested scroll and rounded
+				// pane clips rasterize a pane-sized mask as the sidebar slides.
 				ui.Column(c.Key("conversation-page")).Width(f.mainWidth).Shrink(0).Grow(1).MinHeight(0).
-					Translate(f.mainShift, 0).Children(func() { a.page(c) })
+					MarginLeft(f.mainShift).Children(func() { a.page(c) })
 			})
 			return
 		}

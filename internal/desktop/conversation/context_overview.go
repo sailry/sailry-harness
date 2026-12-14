@@ -3,32 +3,97 @@ package conversation
 import (
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
+	"github.com/sailry/sailry-harness/internal/desktop/icons"
 	"github.com/sailry/sailry-harness/internal/desktop/kit"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
 )
 
 // ContextOverview shows current occupancy in a narrow details column.
 func ContextOverview(c *ui.Context, d *ContextStats) {
-	if d == nil || d.Tokens == nil {
-		return
+	if d != nil && d.Tokens != nil {
+		ContextMeterDisclosure(c, d, nil)
 	}
+}
+
+// ContextMeterDisclosure keeps the meter visible while its breakdown is folded.
+// A nil open pointer requests the always-expanded, noninteractive view.
+func ContextMeterDisclosure(c *ui.Context, d *ContextStats, open *bool) {
 	p := theme.Of(c)
-	usage := tokenLabel(d.Tokens, d.Estimated)
-	if d.Limit > 0 {
-		usage += " / " + Count(int(d.Limit))
-	}
-	parts := currentContextParts(d)
-	ui.Column(c.Key("context-usage")).FillWidth().MinWidth(0).Gap(10).Children(func() {
-		ui.Row(c.Key("heading")).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
-			title := i18n.T(c, "chat_assets_usage")
-			heading := ui.Text(c, title).FontSize(kit.RowFont).TextColor(p.Foreground).Grow(1).Shrink(1).MinWidth(0).SingleLine().Ellipsis("…")
-			kit.Tooltip(c, heading, title)
-			ui.Text(c, usage).FontSize(kit.RowFont).FontFeatures("tnum").TextColor(p.MutedForeground).Shrink(0).SingleLine()
-			if d.Limit > 0 {
-				ui.Text(c, percentLabel(d.percent())).FontSize(kit.RowFont).FontFeatures("tnum").TextColor(p.Foreground).Shrink(0).SingleLine()
-			}
-		})
+	title := i18n.T(c, "chat_assets_usage")
+	usage := i18n.T(c, "meter_state_unknown")
+	var parts []ContextPart
+	known := d != nil && d.Tokens != nil
+	if known {
+		usage = tokenLabel(d.Tokens, d.Estimated)
 		if d.Limit > 0 {
+			usage += " / " + Count(int(d.Limit))
+		}
+		parts = currentContextParts(d)
+	}
+	ui.Column(c.Key("context-usage")).FillWidth().MinWidth(0).Gap(8).Children(func() {
+		hasLimit := known && d.Limit > 0
+		disclose := open != nil && (hasLimit || len(parts) > 0)
+		heading := func() {
+			row := ui.Row(c.Key("heading")).FillWidth().MinWidth(0).Gap(6).AlignItems(ui.Center)
+			if open != nil {
+				row.Height(32).Gap(8)
+			}
+			if !disclose {
+				row.TextColor(p.HeadingInk())
+			}
+			row.Children(func() {
+				label := func() ui.Element {
+					text := ui.Text(c, title).FontSize(kit.RowFont).Shrink(1).MinWidth(0).SingleLine().Ellipsis("…")
+					kit.Tooltip(c, text, title)
+					return text
+				}
+				if disclose {
+					ui.Row(c.Key("title")).Grow(1).Basis(0).MinWidth(20).Gap(6).AlignItems(ui.Center).Children(func() {
+						label()
+						arrow := icons.ChevronUp
+						if *open {
+							arrow = icons.ChevronDown
+						}
+						ui.Icon(c, arrow).FontSize(14).Shrink(0).TextColor(p.SecondaryInk())
+					})
+				} else {
+					label().Grow(1)
+				}
+				value := ui.Text(c, usage).FontSize(kit.RowFont).FontFeatures("tnum").TextColor(p.SecondaryInk()).SingleLine().Ellipsis("…").MinWidth(0).Shrink(1)
+				kit.Tooltip(c, value, usage)
+				if hasLimit {
+					ui.Text(c, percentLabel(d.percent())).FontSize(kit.RowFont).FontFeatures("tnum").TextColor(p.Primary).Shrink(0).SingleLine()
+				}
+			})
+		}
+		if disclose {
+			button := ui.ButtonBase(c.Key("toggle")).Column().FillWidth().MinWidth(0).Gap(5).Radius(p.Radius).
+				Role(ui.RoleDisclosure).Label(title).Expanded(*open).Cursor(ui.CursorPointer).OnClick(func() { *open = !*open })
+			kit.InspectorLabel(c, button).Children(func() {
+				heading()
+				if hasLimit {
+					ui.Row(c.Key("track")).FillWidth().Height(5).Radius(2.5).Clip().Background(p.Muted).Children(func() {
+						if *d.Tokens > 0 {
+							ui.Box(c.Key("used")).WidthPercent(float32(min(100, d.percent()))).FillHeight().Radius(2.5).Background(p.Primary)
+						}
+					})
+				}
+			})
+			if !*open {
+				return
+			}
+			if left := d.remaining(d.Limit); left != nil {
+				ui.Row(c.Key("remaining")).FillWidth().MinWidth(0).Gap(8).AlignItems(ui.Center).TextColor(p.SecondaryInk()).Children(func() {
+					ui.Text(c, i18n.T(c, "meter_tokens")).FontSize(kit.RowFont).Grow(1).MinWidth(0).SingleLine().Ellipsis("…")
+					text := i18n.T(c, "meter_left", "count", tokenLabel(left, d.Estimated))
+					value := ui.Text(c, text).FontSize(kit.RowFont).FontFeatures("tnum").SingleLine().MinWidth(0).Ellipsis("…")
+					kit.Tooltip(c, value, text)
+				})
+			}
+		} else {
+			heading()
+		}
+		if open == nil && hasLimit {
 			ui.Row(c.Key("track")).FillWidth().Height(8).Radius(4).Clip().Background(p.Muted).Children(func() {
 				if *d.Tokens == 0 {
 					return

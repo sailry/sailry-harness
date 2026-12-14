@@ -30,9 +30,12 @@ func TestOverviewCardWithNothingToList(t *testing.T) {
 	if _, ok := tt.AccessByRole(ui.RoleComplementary, i18n.In("en", "chat_assets_title")); !ok {
 		t.Fatalf("no card: %q", tt.Texts())
 	}
-	for _, key := range []string{"meter_state_unknown", "chat_assets_no_progress", "chat_assets_no_activity", "git_no_changes", "chat_assets_no_sources", "chat_assets_no_output"} {
-		if !tt.HasText(i18n.In("en", key)) {
-			t.Errorf("missing placeholder %s: %q", key, tt.Texts())
+	if !tt.HasText(i18n.In("en", "meter_state_unknown")) {
+		t.Fatalf("missing usage state: %q", tt.Texts())
+	}
+	for _, key := range []string{"chat_assets_no_progress", "chat_assets_no_activity", "git_no_changes", "chat_assets_no_sources", "chat_assets_no_output"} {
+		if tt.HasText(i18n.In("en", key)) {
+			t.Errorf("unexpected placeholder %s: %q", key, tt.Texts())
 		}
 	}
 	for _, inventory := range []composer.Overview{{Loading: true}, {Failed: true}, {More: true}} {
@@ -47,8 +50,8 @@ func TestOverviewCardWithNothingToList(t *testing.T) {
 	o.Output = []composer.OverviewAsset{{ID: "output", Name: "fixture.html"}}
 	o.Changes = []composer.OverviewChange{{Path: "main.go", Added: 1}}
 	tt.Frame()
-	if !tt.HasText("fixture.html") || !tt.HasText("main.go") || tt.HasText(i18n.In("en", "chat_assets_no_output")) || tt.HasText(i18n.In("en", "git_no_changes")) || !tt.HasText(i18n.In("en", "chat_assets_no_sources")) {
-		t.Fatalf("only populated sections should replace placeholders: %q", tt.Texts())
+	if _, ok := tt.AccessByRole(ui.RoleButton, "fixture.html"); !ok || !tt.HasText("main.go") || tt.HasText(i18n.In("en", "chat_assets_no_output")) || tt.HasText(i18n.In("en", "git_no_changes")) || tt.HasText(i18n.In("en", "chat_assets_sources")) {
+		t.Fatalf("only populated sections should appear: %q", tt.Texts())
 	}
 }
 
@@ -160,31 +163,42 @@ func TestSessionOverviewUsesCurrentChoicesAndChanges(t *testing.T) {
 	state := &composer.OverviewState{}
 	tt := uitest.Fast(func(c *ui.Context) {
 		theme.Apply(c, "", theme.Dark)
-		o.BindSession(c, s, ctx, "Session")
+		o.BindSession(c, s, ctx, "My project\uff1aSession")
 		ui.Column(c).Fill().Children(func() {
 			composer.OverviewPanelButton(c, state, o, 28, true, func() {})
 			composer.OverviewPanel(c, state, o)
 		})
 	}, 320, 780, "en")
-	if !tt.HasText("Selected model") || !tt.HasText("My project") || !tt.HasText(i18n.In("en", "composer_permission_smart")) || !tt.HasText("+63") || !tt.HasText("+19") {
+	if !tt.HasText("Selected model") || !tt.HasText("Session") || !tt.HasText(i18n.In("en", "composer_permission_smart")) || !tt.HasText("+63") || !tt.HasText("+19") {
 		t.Fatalf("wrong session details: %q", tt.Texts())
 	}
-	title, titleOK := tt.Find("Session")
-	project, projectOK := tt.Find("My project")
-	if !titleOK || !projectOK || title.X != project.X || project.Y < title.Y+title.H {
-		t.Fatalf("session title and project must share a text column: %v, %v", title, project)
+	project, hasProject := tt.Find("My project")
+	session, hasSession := tt.Find("Session")
+	if !hasProject || !hasSession || project.Y >= session.Y || project.X != session.X || tt.HasText(i18n.In("en", "chat_assets_project")) {
+		t.Fatalf("unexpected container metadata: %q", tt.Texts())
 	}
-	prev := float32(-1)
-	for _, name := range []string{"file.go", "report.md", "report.html"} {
+	output, ok := tt.AccessByRole(ui.RoleButton, "results/report.html")
+	if !ok {
+		t.Fatal("missing output tile")
+	}
+	if tt.HasText("report.md") {
+		t.Fatal("sources should start collapsed")
+	}
+	if err := tt.Click(i18n.In("en", "chat_assets_sources") + " 1"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	prev := output.Bounds.Y
+	for _, name := range []string{"file.go", "report.md"} {
 		row, ok := tt.Find(name)
 		if !ok || row.Y <= prev {
-			t.Fatalf("expected changes, sources and outputs in order: %q", tt.Texts())
+			t.Fatalf("expected outputs, changes and sources in order: %q", tt.Texts())
 		}
 		prev = row.Y
 	}
 	s.Project, s.Model, ctx.HideDevelopment = "", "missing", true
 	tt.Frame()
-	if !tt.HasText(i18n.In("en", "composer_no_model")) || tt.HasText("My project") || tt.HasText("Selected model") || tt.HasText("Other model") || tt.HasText(i18n.In("en", "composer_permission_smart")) {
+	if _, stale := tt.Find("My project"); stale || !tt.HasText("My project\uff1aSession") || !tt.HasText(i18n.In("en", "composer_no_model")) || tt.HasText("Selected model") || tt.HasText("Other model") || tt.HasText(i18n.In("en", "composer_permission_smart")) {
 		t.Fatalf("stale session details: %q", tt.Texts())
 	}
 }
@@ -210,5 +224,32 @@ func TestOverviewHeaderTracksWorktreeAcrossSessions(t *testing.T) {
 	tt.Frame()
 	if tt.HasText("+402") || tt.HasText("+7") {
 		t.Fatalf("clean worktree shows stale counts: %q", tt.Texts())
+	}
+}
+
+func TestDockedContextMeterAndStoppedOutput(t *testing.T) {
+	uitest.Parallel(t)
+	usage := &conversation.ContextStats{Tokens: new(uint64(2000)), Limit: 10000}
+	usage.Steps = []conversation.ContextStep{{Tokens: usage.Tokens, Parts: []conversation.ContextPart{{Key: "meter_user", Tokens: usage.Tokens}}}}
+	o := &composer.Overview{Session: true, Usage: usage, Status: conversation.Cancelled,
+		Steps:  []conversation.Step{{Text: "Verify report", State: conversation.StepInProgress}},
+		Output: []composer.OverviewAsset{{ID: "result", Name: "report.md"}},
+	}
+	state := &composer.OverviewState{Docked: true}
+	tt := overviewSectionTester(state, o)
+	label := i18n.In("en", "chat_assets_usage")
+	part := i18n.In("en", "meter_user")
+	for _, expanded := range []bool{false, true, false} {
+		meter, ok := tt.AccessByRole(ui.RoleDisclosure, label)
+		if !ok || meter.Expanded != expanded || tt.HasText(part) != expanded || !tt.HasText("20%") || !tt.HasText(i18n.In("en", "chat_assets_generated")) || !tt.HasText(i18n.In("en", "turn_cancelled")) {
+			t.Fatalf("expanded=%v, unexpected stopped session details: %q", expanded, tt.Texts())
+		}
+		tt.ClickAt(meter.Bounds.X+12, meter.Bounds.Y+meter.Bounds.H/2)
+		tt.Frame()
+	}
+	usage.Steps = nil
+	tt.Frame()
+	if meter, ok := tt.AccessByRole(ui.RoleDisclosure, label); !ok || !meter.Expanded || tt.HasText(part) || !tt.HasText("20%") || !tt.HasText(i18n.In("en", "meter_left", "count", "8k")) {
+		t.Fatalf("stale meter details: %q", tt.Texts())
 	}
 }

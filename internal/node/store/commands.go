@@ -57,6 +57,9 @@ func ExecuteCommand(ctx context.Context, db *sql.Conn, node, caller protocol.Nod
 		return notificationCommand(ctx, db, request.Command)
 	case "report_diagnostic":
 		return reportDiagnostic(ctx, db, request, time.Now().UnixMilli())
+	case "save_ai_settings":
+		value, err := SaveAISettings(ctx, db, *request.Command.Data.(*protocol.AISettings))
+		return protocol.Output{Kind: "ai_settings", Data: value}, nil, err
 	case "save_media_settings":
 		return saveMediaSettings(ctx, db, *request.Command.Data.(*protocol.MediaSettings))
 	case "save_computer_settings":

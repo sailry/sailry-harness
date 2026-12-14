@@ -26,6 +26,9 @@ const (
 )
 
 func isBotSkillToolName(name string) bool {
+	if !skillsEnabled {
+		return false
+	}
 	return name == loadBotSkillTool || name == readBotSkillResourceTool
 }
 
@@ -88,6 +91,9 @@ func filterEnabledBotSkills(skills []protocol.RoleSkillSummary) []protocol.RoleS
 }
 
 func (r *Runtime) resolveBotSkillSummaries(ctx context.Context, role *protocol.RoleProfile) []protocol.RoleSkillSummary {
+	if !skillsEnabled {
+		return nil
+	}
 	if role == nil {
 		return nil
 	}
@@ -116,6 +122,9 @@ func (r *Runtime) resolveBotSkillSummaries(ctx context.Context, role *protocol.R
 // enabled whenever any roster member owns private skills preserves a stable
 // tools[] surface across speaker switches in group chats.
 func (r *Runtime) discussionHasBotSkills(x *execution) bool {
+	if !skillsEnabled {
+		return false
+	}
 	if len(x.botSkills) > 0 {
 		return true
 	}
@@ -159,6 +168,9 @@ func (r *Runtime) discussionHasBotSkills(x *execution) bool {
 }
 
 func formatBotSkillCatalog(skills []protocol.RoleSkillSummary) string {
+	if !skillsEnabled {
+		return ""
+	}
 	if len(skills) == 0 {
 		return ""
 	}
@@ -187,6 +199,9 @@ func appendRolePolicyBlock(base, addition string) string {
 }
 
 func (r *Runtime) botSkillTools(x *execution) []Tool {
+	if !skillsEnabled {
+		return nil
+	}
 	loadTool := jsonTool(
 		loadBotSkillTool,
 		"Load the complete SKILL.md guidance for one of this Bot's own private skills listed in <bot-skills>. Isolated to the active Bot; returns skill content and available resource paths. Grants no command or filesystem permission.",

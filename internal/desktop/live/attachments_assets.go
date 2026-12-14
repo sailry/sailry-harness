@@ -68,13 +68,33 @@ func sentAttachmentImages(turn *conversation.Turn) {
 	turn.Files = files
 }
 
+func publishedResult(summary *protocol.ToolDetailSummary) bool {
+	return summary != nil && summary.Published && summary.HasDetails && summary.Failure == nil && (summary.Error == nil || *summary.Error == "")
+}
+
 func (r *Runtime) projectConversationAssets(cv *viewmodel.Conversation, state client.ConversationState, parts []attachmentPart) {
 	if r.attachments == nil {
 		return
 	}
+	var calls map[string]*conversation.Call
 	for index := range cv.Turns {
 		sentAttachmentImages(&cv.Turns[index])
 		cv.Turns[index].Reply.Blocks = slices.DeleteFunc(cv.Turns[index].Reply.Blocks, func(block conversation.Block) bool { return strings.HasPrefix(block.Label, "publication/") })
+		for _, block := range cv.Turns[index].Reply.Blocks {
+			for i := range block.Calls {
+				call := &block.Calls[i]
+				if call.Publication == "" {
+					continue
+				}
+				if calls == nil {
+					calls = make(map[string]*conversation.Call)
+				}
+				calls[call.Publication] = call
+				if call.Output != nil {
+					call.Output.Publications = nil
+				}
+			}
+		}
 	}
 	page := state.Snapshot.Page
 	type owner struct {
@@ -95,7 +115,7 @@ func (r *Runtime) projectConversationAssets(cv *viewmodel.Conversation, state cl
 			continue
 		}
 		result, ok := detail[protocol.ConversationPartToolResultPayload](part.Data)
-		if !ok || result.Summary == nil || !result.Summary.Published || !result.Summary.HasDetails {
+		if !ok || !publishedResult(result.Summary) {
 			continue
 		}
 		if owners == nil {
@@ -113,7 +133,8 @@ func (r *Runtime) projectConversationAssets(cv *viewmodel.Conversation, state cl
 		if !ok {
 			continue
 		}
-		if _, ok := positions[location.turn]; !ok {
+		position, ok := positions[location.turn]
+		if !ok {
 			continue
 		}
 		ref := protocol.ToolDetailReference{Session: page.Session, Turn: entry.Turn, Entry: entry.ID, Index: uint64(pi), Call: result.ID, Revision: result.Summary.Revision}
@@ -134,9 +155,30 @@ func (r *Runtime) projectConversationAssets(cv *viewmodel.Conversation, state cl
 			}
 			items = publication.items
 		}
+		// The tool keeps its own version even if a later call replaces it.
+		// Only a clicked disclosure opens a preview; no thumbnail is requested here.
+		call := calls[toolCallKey(entry.ID, uint64(pi))]
+		if call != nil && len(items) > 0 {
+			if call.Output == nil {
+				call.Output = &conversation.Output{}
+			}
+			for _, item := range items {
+				call.Output.Publications = append(call.Output.Publications, item.file)
+			}
+		}
+		// A joined run may finish before the displayed reply. Disconnection,
+		// cancellation in progress and continuation are not delivery boundaries.
+		status := cv.Turns[position].Reply.Status
+		deliver := status == conversation.Completed || status == conversation.Cancelled
 		for index := len(items) - 1; index >= 0; index-- {
 			item := items[index]
-			dedupe := location.turn + "/file/" + item.descriptor.path
+			source := attachmentKey(cv.ID, item.file.ID)
+			r.attachments.files[source] = item.descriptor
+			r.trackTranscriptAttachment(page.Session, source)
+			if !deliver {
+				continue
+			}
+			dedupe := location.turn + "/file/" + item.descriptor.worktree.String() + "/" + item.descriptor.path
 			if item.descriptor.artifact != nil {
 				dedupe = location.turn + "/document/" + item.descriptor.artifact.ID.String()
 			}
@@ -144,9 +186,6 @@ func (r *Runtime) projectConversationAssets(cv *viewmodel.Conversation, state cl
 				continue
 			}
 			seen[dedupe] = true
-			source := attachmentKey(cv.ID, item.file.ID)
-			r.attachments.files[source] = item.descriptor
-			r.trackTranscriptAttachment(page.Session, source)
 			if artifact := item.descriptor.artifact; artifact != nil && artifact.Kind == protocol.ArtifactKindPreview {
 				item.file.Image = &conversation.Image{ID: item.file.ID, Name: item.file.Name()}
 			}
@@ -236,7 +275,7 @@ func projectPublishedItems(ref protocol.ToolDetailReference, worktree protocol.W
 		switch block.Kind {
 		case "file":
 			file, ok := detail[protocol.ToolContentFile](block.Data)
-			if !ok {
+			if !ok || strings.TrimSpace(file.Path) == "" {
 				continue
 			}
 			kind := attachmentFileKind(file.Path, file.Mime)
@@ -247,7 +286,7 @@ func projectPublishedItems(ref protocol.ToolDetailReference, worktree protocol.W
 			items = append(items, item)
 		case "artifact":
 			value, ok := detail[protocol.ToolContentBlockArtifactPayload](block.Data)
-			if !ok {
+			if !ok || value.Artifact.ID == (protocol.ArtifactID{}) || value.Artifact.Revision == 0 {
 				continue
 			}
 			artifact := value.Artifact

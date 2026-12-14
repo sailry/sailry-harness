@@ -263,26 +263,26 @@ func (r *Runtime) ptcRunCall(
 	}
 	// Enforce target tool schema and inherited delegation parentSchema before
 	// hooks, Prepare, or Execute so pipeline arguments cannot bypass bounds.
-	if target.schema != nil {
+	if schemasFor(target).Local != nil {
 		if vRes := validateToolArguments(target, req); vRes.Failure != nil {
 			return nil, fmt.Errorf("%s", vRes.Failure.Message)
 		}
-	} else if target.parentSchema != nil {
+	} else if schemasFor(target).Parent != nil {
 		var decoded any
 		if err := json.Unmarshal(req.Arguments, &decoded); err != nil {
 			return nil, fmt.Errorf("invalid tool arguments")
 		}
-		if target.parentSchema.Validate(decoded) != nil {
+		if schemasFor(target).Parent.Validate(decoded) != nil {
 			return nil, fmt.Errorf("tool arguments exceed the parent turn capture")
 		}
 	}
 
-	if err := x.hooks.Before(ctx, name, callID); err != nil {
+	if err := x.turnHooks().Before(ctx, name, callID); err != nil {
 		return nil, err
 	}
 	succeeded := false
 	defer func() {
-		if fb := x.hooks.AfterWithFeedback(ctx, name, callID, succeeded); fb != "" {
+		if fb := x.turnHooks().AfterWithFeedback(ctx, name, callID, succeeded); fb != "" {
 			feedbacks.add(name, fb)
 		}
 	}()
@@ -329,7 +329,7 @@ func (r *Runtime) ptcRunForEach(
 		return nil, fmt.Errorf("for_each input has %d items (max %d); filter or limit first", len(items), maxPTCForEachItems)
 	}
 	concurrency := maxPTCConcurrency
-	if target := findTool(x.tools, strings.TrimSpace(step.Tool)); target != nil && (!target.Concurrent || x.hooks.WrapsTool(target.Definition.Name)) {
+	if target := findTool(x.tools, strings.TrimSpace(step.Tool)); target != nil && (!target.Concurrent || x.turnHooks().WrapsTool(target.Definition.Name)) {
 		concurrency = 1
 	}
 	feCtx, feCancel := context.WithCancel(ctx)

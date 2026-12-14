@@ -109,12 +109,16 @@ func (g SidebarGroup) header(c *ui.Context, group, row ui.Element) ui.Collapsibl
 	var parts ui.CollapsibleParts
 	row.Height(32).Shrink(0).AlignItems(ui.Center).Children(func() {
 		parts = ui.CollapsibleBase(c, g.Open)
+		ink := p.HeadingInk()
+		if parts.Trigger.Hovered() || parts.Trigger.FocusVisible() {
+			ink = p.BodyInk()
+		}
 		parts.Trigger.Grow(1).Shrink(1).MinWidth(0).Height(32).PaddingX(8).Gap(6).Radius(p.Radius).Cursor(ui.CursorPointer).TextColor(muted).Children(func() {
 			ui.Icon(c, icons.ChevronDown).FontSize(12).Rotate(-90 * (1 - parts.Progress()))
 			if g.Art != "" && HasArtIcon(c, g.Art) {
 				ArtIcon(c, g.Art, nil, 14, ui.Color{})
 			}
-			Level(c, ui.Text(c, g.Title).FontSize(RowFont).SingleLine().Shrink(1).MinWidth(0).Ellipsis("…"), RowFont, g.Title)
+			Level(c, ui.Text(c, g.Title).TextColor(ink).FontSize(RowFont).SingleLine().Shrink(1).MinWidth(0).Ellipsis("…"), RowFont, g.Title)
 			if g.Count > 0 {
 				Tag(c.Key("count"), strconv.Itoa(g.Count)).Background(p.Muted).TextColor(muted).Shrink(0)
 			}
@@ -136,12 +140,20 @@ func (g SidebarGroup) header(c *ui.Context, group, row ui.Element) ui.Collapsibl
 	return parts
 }
 
-// SidebarTree keeps the guide outside each child selection. The guide
-// sits under the parent glyph with a small gap before the row highlight.
+const sidebarTreeGuideCenter = 17
+
+// SidebarTreeInset aligns child rows and paging controls in both sidebars.
+const SidebarTreeInset = sidebarTreeGuideCenter + 6
+
+// SidebarTreeRows provides the shared indentation and spacing without a guide.
+func SidebarTreeRows(c *ui.Context) ui.Element {
+	return ui.Column(c.Key("session-tree")).Margin(SidebarRowGap, 0, 4, 0).Gap(SidebarRowGap).PaddingStart(SidebarTreeInset)
+}
+
+// SidebarTree keeps the navigation guide under the parent glyph.
 func SidebarTree(c *ui.Context, children func()) {
-	const guide = 17
-	ui.Column(c.Key("session-tree")).Margin(SidebarRowGap, 0, 4, 0).Gap(SidebarRowGap).PaddingStart(guide + 6).Children(func() {
-		SidebarTreeGuide(c, guide)
+	SidebarTreeRows(c).Children(func() {
+		SidebarTreeGuide(c, sidebarTreeGuideCenter)
 		children()
 	})
 }
@@ -406,7 +418,7 @@ func (r SidebarProjectRow) Draw(c *ui.Context, children func()) {
 				r.Select()
 			})
 		}
-		b.Label(r.Title).Height(SidebarParentHeight).PaddingX(8).Gap(10).Radius(p.Radius).Cursor(ui.CursorPointer).Background(p.SidebarItem(r.Selected, hovered)).TextColor(p.SidebarForeground)
+		b.Label(r.Title).Height(SidebarParentHeight).PaddingX(8).Gap(10).Radius(p.Radius).Cursor(ui.CursorPointer).Background(p.SidebarItem(r.Selected, hovered)).TextColor(p.BodyInk())
 		if r.Selected {
 			b.AccessSelected(true).TextColor(p.SidebarAccentForeground)
 		}

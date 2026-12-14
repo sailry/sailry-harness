@@ -439,15 +439,17 @@ func TestConversationAssetStoredToolFormats(t *testing.T) {
 		value  string
 		slot   string
 		hidden bool
+		failed bool
 		items  []string
 	}{
 		{name: "direct", value: wrapped, items: []string{"file"}},
+		{name: "failed result with a file and image", failed: true, value: `{"inline_data":[{"data":null}],"sailry_content":` + imageContent + `}`, slot: "/inline_data/0/data"},
 		{name: "escaped block kind", value: strings.Replace(wrapped, `"file"`, `"f\u0069le"`, 1), items: []string{"file"}},
 		{name: "JSON structured", value: `{"structuredContent":` + wrapped + `}`, items: []string{"file"}},
 		{name: "JSON output", value: `{"output":` + wrapped + `}`, items: []string{"file"}},
 		{name: "MCP structured", format: canonical.MCP, value: `{"structuredContent":` + wrapped + `}`, items: []string{"file"}},
 		{name: "MCP structured output", format: canonical.MCP, value: `{"structuredContent":{"output":` + wrapped + `}}`, items: []string{"file"}},
-		{name: "MCP error output", format: canonical.MCPError, value: `{"output":` + wrapped + `}`, items: []string{"file"}},
+		{name: "MCP error output stays in tool details", format: canonical.MCPError, value: `{"output":` + wrapped + `}`},
 		{name: "JSON structured null falls back", value: `{"structuredContent":{"sailry_content":null},"output":` + wrapped + `}`, items: []string{"file"}},
 		{name: "JSON direct null takes precedence", value: `{"sailry_content":null,"output":` + wrapped + `}`},
 		{name: "MCP structured null takes precedence", format: canonical.MCP, value: `{"structuredContent":null,"output":` + wrapped + `}`},
@@ -479,6 +481,9 @@ func TestConversationAssetStoredToolFormats(t *testing.T) {
 				return err
 			}
 			response := &canonical.ToolResponse{ID: fmt.Sprint(i), Name: "fixture_publish", Status: canonical.ToolSuccess, Format: test.format, Revision: fmt.Sprintf("%x", blake3.Sum256(revision)), Result: payload}
+			if test.failed {
+				response.Status = canonical.ToolErrorStatus
+			}
 			message := canonical.NewMessage(canonical.User, canonical.Block{Kind: "tool_response", Data: response})
 			record := canonical.NewRecord(turn, "message", &message, now)
 			record.Provenance.Author = "tool"

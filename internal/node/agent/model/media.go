@@ -43,6 +43,10 @@ const (
 	MediaVideos MediaChannel = "videos"
 	// MediaSpeech is the OpenAI-compatible POST /audio/speech endpoint.
 	MediaSpeech MediaChannel = "speech"
+	// Music uses a dedicated endpoint. This internal route never enters the
+	// four persisted media assignments or the wire MediaKind enum.
+	MediaMusic MediaChannel       = "music"
+	MusicKind  protocol.MediaKind = "music"
 )
 
 const (
@@ -54,7 +58,7 @@ const (
 	// MediaVideoPoll is the production interval between video job reads.
 	MediaVideoPoll = 5 * time.Second
 
-	mediaImageDeadline  = 240 * time.Second
+	mediaImageDeadline  = 600 * time.Second
 	mediaVideoDeadline  = 540 * time.Second
 	mediaSpeechDeadline = 120 * time.Second
 	mediaJSONBytes      = 1 << 20
@@ -102,39 +106,15 @@ func MediaChannelFor(kind protocol.MediaKind, provider protocol.ConversationProv
 			return MediaVideos, true
 		}
 	case protocol.MediaKindSpeech:
-		if slices.Contains(entry.Generates, protocol.MediaGenerationSpeech) && keyed && compatible {
+		if keyed && compatible && !entry.MusicOnly() && slices.Contains(entry.Generates, protocol.MediaGenerationSpeech) {
 			return MediaSpeech, true
+		}
+	case MusicKind:
+		if keyed && compatible && entry.DeclaresOutput("music") {
+			return MediaMusic, true
 		}
 	}
 	return "", false
-}
-
-// ModelSupportsMusic reports whether entry declares music output capability.
-func ModelSupportsMusic(entry protocol.ConversationModel) bool {
-	for _, out := range entry.Outputs {
-		if strings.EqualFold(strings.TrimSpace(out), "music") {
-			return true
-		}
-	}
-	return false
-}
-
-// ModelSupportsSpeechTTS reports whether entry can synthesize spoken speech
-// (excluding music-only models that declare "music" without "speech"/"tts").
-func ModelSupportsSpeechTTS(entry protocol.ConversationModel) bool {
-	if !slices.Contains(entry.Generates, protocol.MediaGenerationSpeech) {
-		return false
-	}
-	if !ModelSupportsMusic(entry) {
-		return true
-	}
-	for _, out := range entry.Outputs {
-		switch strings.ToLower(strings.TrimSpace(out)) {
-		case "speech", "tts":
-			return true
-		}
-	}
-	return false
 }
 
 // MediaOutput is one generated asset and the usage its provider reported.

@@ -1,12 +1,14 @@
 package live
 
 import (
+	"strings"
 	"time"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/client"
 	"github.com/sailry/sailry-harness/internal/desktop/composer"
 	"github.com/sailry/sailry-harness/internal/desktop/conversation"
+	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
@@ -215,7 +217,19 @@ func transcriptChild(page *protocol.ConversationPage, child protocol.Conversatio
 	case "cancelled":
 		status = conversation.ChildCancelled
 	}
-	view := conversation.Child{ID: child.Run.Session.String(), Turn: child.Run.Turn.String(), Title: childTitle(page, child, locale), Status: status}
+	view := conversation.Child{ID: child.Run.Session.String(), Turn: child.Run.Turn.String(), Title: childTaskTitle(page, child), Status: status}
+	// Keep the task and the captured Bot separate in transcript rows only.
+	if child.Name != nil {
+		name := strings.TrimSpace(*child.Name)
+		if child.Origin.Role != nil {
+			view.Bot = name
+		} else if view.Title == "" {
+			view.Title = name
+		}
+	}
+	if view.Title == "" {
+		view.Title = i18n.In(locale, "chat_child")
+	}
 	if child.Run.Error != nil {
 		view.Error = child.Run.Error.Message
 	}

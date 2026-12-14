@@ -8,7 +8,7 @@ import (
 
 func personalSettingKind(kind string) bool {
 	switch kind {
-	case "media", "compaction", "search", "terminal", "computer", "external_browser", "suggestions":
+	case "media", "compaction", "search", "terminal", "computer", "external_browser", "suggestions", "ai":
 		return true
 	}
 	return false

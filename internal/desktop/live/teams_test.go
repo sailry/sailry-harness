@@ -16,7 +16,6 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
 	"github.com/sailry/sailry-harness/internal/link"
 	"github.com/sailry/sailry-harness/internal/protocol"
-	providersdesktop "github.com/sailry/sailry-harness/modules/providers/desktop"
 )
 
 func TestTeamsProjection(t *testing.T) {
@@ -112,8 +111,8 @@ func TestTeamsProjection(t *testing.T) {
 	})
 	t.Run("an older settings read does not lower the revision held", func(t *testing.T) {
 		controller, _, _ := settingsPageFixture(t, protocol.NodeID{1}, true)
-		r, settle := mountSettingsPageFixture(t, controller, shell.Assemble(providersdesktop.Register))
-		r.openNodeSettings(settings.Providers)
+		r, settle := mountSettingsPageFixture(t, controller, shell.Assembly{})
+		r.openNodeSettings(settings.Conversation)
 		settle()
 		field := &r.App.Settings.Concurrency
 		r.acceptTeamRead(protocol.TeamSettings{Revision: 5, ChildConcurrency: 4})

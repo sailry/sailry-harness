@@ -672,6 +672,7 @@ func (st *viewState) sameResolved(i int, p *para) bool {
 
 type linkPill struct {
 	el     ui.Element
+	bounds ui.Rect
 	bg     ui.Color
 	border ui.Color
 	radius float32
@@ -703,16 +704,31 @@ func (st *viewState) paragraph(c *ui.Context, i int, base spanStyle) ui.Element 
 		})
 	}
 	if len(pills) > 0 {
+		// Exit transitions repaint a copy after the build pass expires. Keep
+		// only paragraph-relative geometry once the layout has committed.
+		paragraph := el
 		el.Draw(func(pa *ui.Painter, box ui.Rect) {
-			eb := el.LayoutBounds()
+			if paragraph.Valid() {
+				eb := paragraph.LayoutBounds()
+				for i := range pills {
+					pill := &pills[i]
+					if pill.el.Valid() {
+						pill.bounds = pill.el.LayoutBounds()
+						pill.bounds.X -= eb.X
+						pill.bounds.Y -= eb.Y
+					}
+					pill.el = ui.Element{}
+				}
+				paragraph = ui.Element{}
+			}
 			for _, pill := range pills {
-				lb := pill.el.LayoutBounds()
+				lb := pill.bounds
 				if lb.W <= 0 || lb.H <= 0 || lb.H > pill.lineH*1.45 {
 					continue
 				}
 				pillH := pill.size*1.32 + 2*pill.padY
-				rx := box.X + (lb.X - eb.X)
-				ry := box.Y + (lb.Y - eb.Y)
+				rx := box.X + lb.X
+				ry := box.Y + lb.Y
 				pillY := ry + (lb.H-pillH)/2
 				rect := ui.Rect{X: rx, Y: pillY, W: lb.W, H: pillH}
 				pa.Fill(rect, pill.bg, pill.radius)

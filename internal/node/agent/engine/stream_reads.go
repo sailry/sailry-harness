@@ -89,7 +89,7 @@ func (r *Runtime) startStreamRead(x *execution, reads *streamedReads, request *c
 	}
 	tool := findTool(x.tools, call.Name)
 	if call.Error != nil || tool == nil || !tool.ReadOnly || !tool.Concurrent || tool.Approval ||
-		tool.Confirm != nil || tool.ObserveHistory != nil || tool.Delegation || x.hooks.WrapsTool(call.Name) {
+		tool.Confirm != nil || tool.ObserveHistory != nil || tool.Delegation || x.turnHooks().WrapsTool(call.Name) {
 		reads.blocked = true
 		return
 	}
@@ -175,7 +175,9 @@ func (r *Runtime) startStreamRead(x *execution, reads *streamedReads, request *c
 				job.stopActivity()
 			}
 		}()
+		finished := x.trace.Begin("tool", traceOwner(tool))
 		job.result = tool.Execute(ctx, call)
+		finished(job.result.Failure != nil || job.result.Error || job.result.ReturnedError)
 	}()
 }
 

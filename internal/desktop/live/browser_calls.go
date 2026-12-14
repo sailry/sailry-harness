@@ -112,6 +112,9 @@ func browserSleep(ctx context.Context, duration time.Duration) bool {
 // lives on the Node. ctx ends with the call (ServeBrowser), which bounds
 // every step and a wait whose own timeout is longer.
 func (r *Runtime) executeBrowserCall(ctx context.Context, owner *Runtime, call protocol.BrowserCall) protocol.BrowserResult {
+	if !browserToolsCompiled {
+		return browserFailure(protocol.ErrorCodeUnavailable, "browser automation is unavailable in this build")
+	}
 	if uint64(time.Now().UnixMilli()) >= call.ExpiresAtMs || ctx.Err() != nil {
 		return browserFailure(protocol.ErrorCodeCancelled, "browser call expired")
 	}

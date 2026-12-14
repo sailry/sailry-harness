@@ -52,14 +52,17 @@ func (node *Node) initAuth(ctx context.Context) error {
 	control := &authControls{
 		entries: map[protocol.RequestID]*authEntry{}, effects: map[protocol.RequestID]func(bool){},
 		renewals: map[protocol.CredentialID]*authRenewal{}, changed: make(chan struct{}),
-		cli: map[protocol.PluginConnectorID]connectorCachedCLI{}, resources: map[[32]byte]*providerDocument{},
-		consents: map[protocol.RequestID]store.ConnectorLoginCapture{},
-		client:   authorization.HTTPClient(),
+		resources: map[[32]byte]*providerDocument{},
+		client:    authorization.HTTPClient(),
+	}
+	if connectorsCompiled {
+		control.cli = map[protocol.PluginConnectorID]connectorCachedCLI{}
+		control.consents = map[protocol.RequestID]store.ConnectorLoginCapture{}
 	}
 	if err := node.profile.Store.Node.Write(ctx, func(db *sql.Conn) error {
 		var err error
 		control.host, err = store.OAuthHost(ctx, db)
-		if err == nil {
+		if err == nil && connectorsCompiled {
 			err = store.RecoverConnectorLogins(ctx, db)
 		}
 		if err == nil {

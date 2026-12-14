@@ -328,6 +328,9 @@ func conversationAssetItems(ctx context.Context, db *sql.Conn, record canonical.
 						}
 					}
 				case *canonical.ToolResponse:
+					if value.Status != canonical.ToolSuccess || value.Format == canonical.MCPError {
+						continue
+					}
 					if path, ok := generatedImageAssetFile(value); ok {
 						targets.file(path)
 						break
@@ -353,7 +356,7 @@ func conversationAssetItems(ctx context.Context, db *sql.Conn, record canonical.
 	}
 	for _, block := range message.Content {
 		response, ok := block.Data.(*canonical.ToolResponse)
-		if !ok || !conversationAssetResultMayContain(response.Result.Value, `"sailry_content"`) {
+		if !ok || response.Status != canonical.ToolSuccess || response.Format == canonical.MCPError || !conversationAssetResultMayContain(response.Result.Value, `"sailry_content"`) {
 			continue
 		}
 		// Only file and artifact blocks contribute targets here. Preserve the full

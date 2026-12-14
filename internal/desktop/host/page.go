@@ -19,15 +19,16 @@ import (
 // when force is set, after the page's confirmation; nil where no Node is
 // asked (the preview), which leaves the menu's two items disabled.
 type Actions struct {
-	Revoke      func()
-	StopProcess func(process Process, force bool)
-	OpenSession func(id string)
-	Update      func(Update)
-	OpenPort    func(Port)
-	ClosePort   func(Port)
-	CreatePort  func(remote, local string, completed func(bool))
-	ReplacePort func(previous Port, remote, local string, completed func(bool))
-	Dialogs     func(*ui.Context)
+	HideDeviceMetrics bool
+	Revoke            func()
+	StopProcess       func(process Process, force bool)
+	OpenSession       func(id string)
+	Update            func(Update)
+	OpenPort          func(Port)
+	ClosePort         func(Port)
+	CreatePort        func(remote, local string, completed func(bool))
+	ReplacePort       func(previous Port, remote, local string, completed func(bool))
+	Dialogs           func(*ui.Context)
 }
 
 // State is the page's UI state: its dialogs and their drafts, and the
@@ -69,7 +70,9 @@ func Page(c *ui.Context, s *State, h *Host, act Actions) {
 	ui.Scroll(c.Key("host-" + h.ID)).Grow(1).MinHeight(0).Children(func() {
 		ui.Column(c.Key("content")).FillWidth().MaxWidth(Width).Margin(0, ui.Auto).Padding(24).Gap(sectionGap).Children(func() {
 			header(c, s, h, act)
-			monitor(c, s, h, act)
+			if !act.HideDeviceMetrics {
+				monitor(c, s, h, act)
+			}
 			activity(c, h, act)
 		})
 	})
@@ -77,7 +80,9 @@ func Page(c *ui.Context, s *State, h *Host, act Actions) {
 	updateDialog(c, s, h, act)
 	portDialogs(c, s, h, act)
 	revokeDialog(c, s, h, act)
-	processDialogs(c, s, h, act)
+	if !act.HideDeviceMetrics {
+		processDialogs(c, s, h, act)
+	}
 	if act.Dialogs != nil {
 		act.Dialogs(c)
 	}
@@ -147,13 +152,15 @@ func header(c *ui.Context, s *State, h *Host, act Actions) {
 			})
 		})
 		ui.Row(c.Key("facts")).Wrap().GapX(24).GapY(8).AlignItems(ui.Center).Children(func() {
-			processes := dash
-			if h.Metrics != nil && h.Metrics.ProcessCount >= 0 && h.MetricsError == "" {
-				processes = strconv.Itoa(h.Metrics.ProcessCount)
+			if !act.HideDeviceMetrics {
+				processes := dash
+				if h.Metrics != nil && h.Metrics.ProcessCount >= 0 && h.MetricsError == "" {
+					processes = strconv.Itoa(h.Metrics.ProcessCount)
+				}
+				headerFact(c, i18n.T(c, "host_uptime"), uptime(c, h.Runtime.Uptime))
+				headerFact(c, i18n.T(c, "host_node_uptime"), uptime(c, h.Runtime.NodeUptime))
+				headerFact(c, i18n.T(c, "metrics_processes"), processes)
 			}
-			headerFact(c, i18n.T(c, "host_uptime"), uptime(c, h.Runtime.Uptime))
-			headerFact(c, i18n.T(c, "host_node_uptime"), uptime(c, h.Runtime.NodeUptime))
-			headerFact(c, i18n.T(c, "metrics_processes"), processes)
 			ui.Row(c.Key("actions")).Gap(8).Wrap().Justify(ui.End).Children(func() {
 				portsHeader(c, s, h, act)
 				// The header offers the update only once there is one to

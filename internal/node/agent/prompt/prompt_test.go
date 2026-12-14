@@ -102,7 +102,7 @@ func TestCollaborateWorkflowUsesAvailableDelegation(t *testing.T) {
 	available := Workflow(protocol.WorkModeFlagship, false, true)
 	unavailable := Workflow(protocol.WorkModeFlagship, false, false)
 	child := Workflow(protocol.WorkModeFlagship, true, false)
-	for _, phrase := range []string{"spawn_agent", "role roster is active", "team rules allow it", "Delegate substantive work by default", "single specialist slice", "Parallelize ready independent work", "reuse an idle child"} {
+	for _, phrase := range []string{"spawn_agent", "role roster is active", "team rules allow it", "Delegate substantive work by default", "single specialist slice", "proactively use spawn_agent in parallel", "reuse an idle child"} {
 		if !strings.Contains(available, phrase) {
 			t.Errorf("flagship workflow is missing %q", phrase)
 		}
@@ -115,6 +115,27 @@ func TestCollaborateWorkflowUsesAvailableDelegation(t *testing.T) {
 	}
 	if !strings.Contains(child, "report to the parent") || strings.Contains(child, "spawn_agent") {
 		t.Fatalf("workflow did not retain the child boundary: %q", child)
+	}
+}
+
+func TestIndependentRequestsUseAvailableParentDelegation(t *testing.T) {
+	t.Parallel()
+	for _, mode := range []protocol.WorkMode{protocol.WorkModeCode, protocol.WorkModeFlagship, protocol.WorkModePlan} {
+		active := Workflow(mode, false, true)
+		for _, phrase := range []string{
+			"while work is running", "in one message or across messages", "proactively use spawn_agent in parallel",
+			"ready, unassigned work", "permissions, budgets and concurrency limits", "Continue unrelated work without waiting",
+			"clarifications, corrections and dependent steps", "guide_agent", "don't duplicate child work",
+		} {
+			if strings.Count(active, phrase) != 1 {
+				t.Errorf("%s workflow should contain %q once", mode, phrase)
+			}
+		}
+		for _, restricted := range []string{Workflow(mode, false, false), Workflow(mode, true, false), Workflow(mode, true, true)} {
+			if strings.Contains(restricted, "spawn_agent") || strings.Contains(restricted, "guide_agent") {
+				t.Errorf("%s advertised delegation in restricted workflow: %s", mode, restricted)
+			}
+		}
 	}
 }
 

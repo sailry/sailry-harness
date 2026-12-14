@@ -173,7 +173,7 @@ func renderBotAskMarkdownBlock(c *ui.Context, node protocol.NodeID, raw string) 
 				})
 				if st != nil && st.selected == otherIdx {
 					ui.TextAreaBase(c.Key("other-input"), &st.custom).
-						FillWidth().Label(otherPlaceholder).Placeholder(otherPlaceholder).PlaceholderColor(pal.MutedForeground).
+						FillWidth().Label(otherPlaceholder).Placeholder(otherPlaceholder).PlaceholderColor(pal.HeadingInk()).
 						Lines(2, 4).FontSize(kit.RowFont).Padding(8, 10).Radius(pal.Radius).Border(1, pal.Border).
 						Disabled(!canWrite)
 				}

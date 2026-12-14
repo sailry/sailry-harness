@@ -4,10 +4,9 @@ import (
 	"context"
 	"database/sql"
 
+	"github.com/sailry/sailry-harness/internal/node/admission"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
-
-type capturedUserKey struct{}
 
 // InitializeIdentity fixes the owner of legacy unprefixed storage namespaces.
 // Its identity stays stable when the local administrator flag moves in a merge.
@@ -25,14 +24,11 @@ func LegacyStorageUser(ctx context.Context, db *sql.Conn) (protocol.UserID, erro
 }
 
 // WithCapturedUser retains the immutable storage principal of admitted work.
-// CurrentUser remains the canonical actor for authorization after a user merge.
 func WithCapturedUser(ctx context.Context, user protocol.UserID) context.Context {
-	return context.WithValue(ctx, capturedUserKey{}, user)
+	return admission.WithCapturedUser(ctx, user)
 }
-
 func CapturedUserFromContext(ctx context.Context) (protocol.UserID, bool) {
-	user, ok := ctx.Value(capturedUserKey{}).(protocol.UserID)
-	return user, ok
+	return admission.CapturedUserFromContext(ctx)
 }
 
 func CapturedUser(ctx context.Context, db *sql.Conn) (protocol.UserID, error) {

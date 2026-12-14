@@ -80,7 +80,7 @@ func devices(c *ui.Context, m *settings.Model, execution bool) {
 				}
 			})
 			row.Children(func() {
-				system, release := deviceFacts(d)
+				system, release := deviceFacts(d, i18n.T(c, "app"))
 				var badge func()
 				if release != "" {
 					badge = func() { kit.Tags(c, release) }
@@ -161,7 +161,7 @@ func deviceShortID(id string) string { return id[:min(8, len(id))] }
 
 // deviceFacts is what a device reported of itself: its system with the
 // version when known, and its Sailry release; either may be "".
-func deviceFacts(d viewmodel.Device) (string, string) {
+func deviceFacts(d viewmodel.Device, app string) (string, string) {
 	system := map[string]string{"macos": "macOS", "windows": "Windows", "linux": "Linux", "ios": "iOS", "android": "Android"}[d.Platform]
 	if system != "" && d.OS != "" {
 		system += " " + d.OS
@@ -169,7 +169,7 @@ func deviceFacts(d viewmodel.Device) (string, string) {
 	if d.Version == "" {
 		return system, ""
 	}
-	return system, "Sailry " + d.Version
+	return system, app + " " + d.Version
 }
 
 // deviceStatus is the status label's key: the route of an online remote

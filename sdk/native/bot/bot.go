@@ -7,7 +7,7 @@ import (
 
 	botnode "github.com/sailry/sailry-harness/modules/bot/node"
 	botservice "github.com/sailry/sailry-harness/modules/bot/service"
-	native "github.com/sailry/sailry-harness/sdk/native/node"
+	native "github.com/sailry/sailry-harness/sdk/native/node/api"
 	"github.com/sailry/sailry-harness/sdk/native/protocol"
 )
 

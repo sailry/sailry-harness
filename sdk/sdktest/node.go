@@ -8,7 +8,7 @@ import (
 	"github.com/sailry/sailry-harness/internal/node/agent/model"
 	nodemcp "github.com/sailry/sailry-harness/internal/node/mcp"
 	"github.com/sailry/sailry-harness/internal/protocol"
-	native "github.com/sailry/sailry-harness/sdk/native/node"
+	native "github.com/sailry/sailry-harness/sdk/native/node/runtime"
 )
 
 type Access = node.TestAccess

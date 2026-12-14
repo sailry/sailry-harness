@@ -3,17 +3,11 @@ package link
 import (
 	"context"
 
+	"github.com/sailry/sailry-harness/internal/link/contract"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
-// HostRemovalAttempt retains the exact remote self-revocation request even
-// after local trust is removed. It is diagnostic history, never a retry worker.
-type HostRemovalAttempt struct {
-	Request protocol.Request `json:"request"`
-	State   string           `json:"state"`
-	Fault   *protocol.Fault  `json:"fault,omitempty"`
-	Active  bool             `json:"active"`
-}
+type HostRemovalAttempt = contract.HostRemovalAttempt
 
 type HostRemovalStore interface {
 	PrepareHostRemoval(context.Context, protocol.NodeID, protocol.Request) (HostRemovalAttempt, error)
@@ -57,9 +51,7 @@ func (link *Link) HostRemovals(ctx context.Context) ([]HostRemovalAttempt, error
 	return store.HostRemovals(ctx)
 }
 
-func ValidHostRemovalState(state string) bool {
-	return state == "pending" || state == "unknown" || state == "completed" || state == "failed"
-}
+func ValidHostRemovalState(state string) bool { return contract.ValidHostRemovalState(state) }
 
 func validHostRemoval(attempt HostRemovalAttempt, host, self protocol.NodeID) bool {
 	if !attempt.Active || !ValidHostRemovalState(attempt.State) || attempt.Request.Version != protocol.VERSION || attempt.Request.Target != host || attempt.Request.ID == (protocol.RequestID{}) || attempt.Request.Command.Kind != "identity" || attempt.Request.Plugin != nil {

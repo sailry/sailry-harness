@@ -44,7 +44,8 @@ func TestAuthorizationFixedPortCallback(t *testing.T) {
 			presentation := &protocol.PluginModelAuthPresentation{Kind: "script", Data: protocol.PluginModelAuthPresentationScriptPayload{Callback: &declaration}}
 			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 			defer cancel()
-			redirect, returned, manual, err := localAuthorization(ctx, presentation, "zh-CN")
+			catalog := i18n.New().WithProductName(func(string) string { return "A <Demo>" })
+			redirect, returned, manual, err := localAuthorization(ctx, presentation, "zh-CN", catalog)
 			if err != nil || redirect == nil || returned == nil || manual {
 				t.Fatalf("fixed callback: redirect=%v listener=%v manual=%v error=%v", redirect, returned != nil, manual, err)
 			}
@@ -64,7 +65,7 @@ func TestAuthorizationFixedPortCallback(t *testing.T) {
 				t.Fatalf("callback response: %d", response.StatusCode)
 			}
 			if response.Header.Get("Content-Type") != "text/html; charset=utf-8" || response.Header.Get("Cache-Control") != "no-store" ||
-				!strings.Contains(string(body), i18n.In("zh-CN", "authorization_callback_return")) || strings.Contains(string(body), "fixture-code") || strings.Contains(string(body), "fixture-proof") {
+				!strings.Contains(string(body), "<title>A &lt;Demo&gt;</title>") || !strings.Contains(string(body), i18n.In("zh-CN", "authorization_callback_return", "app", "A &lt;Demo&gt;")) || strings.Contains(string(body), "fixture-code") || strings.Contains(string(body), "fixture-proof") {
 				t.Fatal("callback did not return a private, localized browser landing page")
 			}
 			select {
@@ -94,7 +95,7 @@ func TestAuthorizationOccupiedCallbackPort(t *testing.T) {
 			presentation := &protocol.PluginModelAuthPresentation{Kind: "script", Data: protocol.PluginModelAuthPresentationScriptPayload{Callback: &declaration}}
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
-			address, returned, fallback, err := localAuthorization(ctx, presentation, "en")
+			address, returned, fallback, err := localAuthorization(ctx, presentation, "en", i18n.New())
 			if manual {
 				if err != nil || address != nil || returned != nil || !fallback {
 					t.Fatalf("occupied callback did not retain pasted fallback: redirect=%v listener=%v manual=%v error=%v", address, returned != nil, fallback, err)
@@ -110,7 +111,7 @@ func TestAuthorizationPasteOnlyCallback(t *testing.T) {
 	redirect := "https://accounts.example.test/returned"
 	declaration := protocol.PluginModelAuthCallback{Path: "/callback", RedirectUri: &redirect, Manual: true}
 	presentation := &protocol.PluginModelAuthPresentation{Kind: "script", Data: protocol.PluginModelAuthPresentationScriptPayload{Callback: &declaration}}
-	address, returned, manual, err := localAuthorization(t.Context(), presentation, "en")
+	address, returned, manual, err := localAuthorization(t.Context(), presentation, "en", i18n.New())
 	if err != nil || address != nil || returned != nil || !manual {
 		t.Fatalf("paste-only callback changed: redirect=%v listener=%v manual=%v error=%v", address, returned != nil, manual, err)
 	}

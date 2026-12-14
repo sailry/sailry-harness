@@ -1092,6 +1092,7 @@ authorization_reopen
 authorization_refresh
 authorization_retry
 authorization_cancel
+settings_compaction_threshold
 compaction_settings_failed
 compaction_settings_conflict
 compaction_settings_unknown
@@ -1144,6 +1145,7 @@ teams_settings_failed
 teams_settings_conflict
 teams_settings_unknown
 teams_concurrency
+teams_concurrency_description
 teams_roles
 team_deleted
 teams_role_deleted
@@ -1975,6 +1977,7 @@ chat_model_request_rejected
 chat_model_request_unavailable
 chat_model_response_incomplete
 chat_model_unauthorized
+chat_model_quota_wait
 chat_model_usage_exhausted
 chat_model_usage_not_included
 chat_response_invalid
@@ -1993,6 +1996,9 @@ queue_read
 sidebar_workspace
 sidebar_local_host
 chat_assets_current
+chat_assets_bot
+chat_assets_group
+chat_assets_generated
 chat_assets_project
 chat_assets_usage
 chat_assets_title
@@ -2001,6 +2007,10 @@ chat_assets_changes
 chat_assets_waiting
 chat_assets_fold
 chat_assets_unfold
+chat_assets_fold_all
+chat_assets_unfold_all
+chat_assets_show_more
+chat_assets_back
 chat_assets_progress
 chat_assets_output
 chat_assets_sources
@@ -2397,3 +2407,24 @@ appearance_scheme_kanagawa
 appearance_scheme_one_dark
 appearance_scheme_ayu
 appearance_scheme_github
+# AI capabilities and voice chat
+media_image_understanding
+media_image_generation
+media_video_generation
+ai_dimension
+ai_off
+ai_embedding
+ai_rerank
+ai_transcription
+ai_background
+ai_plugin
+voice_chat_start
+voice_chat_stop
+voice_chat_submit
+voice_chat_interrupt
+voice_chat_listening
+voice_chat_thinking
+voice_chat_speaking
+voice_chat_failed
+voice_chat_unavailable
+dictation_api_missing

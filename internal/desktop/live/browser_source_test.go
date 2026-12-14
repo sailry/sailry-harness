@@ -27,6 +27,9 @@ import (
 
 func browserSourceFixture(t *testing.T, pages ...shell.NativePage) (*Runtime, protocol.SessionID, protocol.SessionID) {
 	t.Helper()
+	if !browserToolsCompiled {
+		t.Skip("requires the interactive browser")
+	}
 	snapshot := protocol.DefaultSnapshot()
 	snapshot.Node = protocol.NodeID{1}
 	first := protocol.DefaultSession()

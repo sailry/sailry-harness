@@ -59,6 +59,9 @@ func RecoverCredentialRenewals(ctx context.Context, db *sql.Conn, node protocol.
 				}
 			}
 		}
+		if !ConnectorsEnabled {
+			continue
+		}
 		connections, err := connectorRecords(owner, db)
 		if err != nil {
 			return err

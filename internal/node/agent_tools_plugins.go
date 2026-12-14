@@ -19,13 +19,20 @@ const maxInstalledPlugins = 64
 // own managers.
 func featurePlugin(info protocol.PluginInfo) error {
 	if info.Skill != nil || info.McpSource != nil {
+		if !plugins.SkillsEnabled {
+			return connectionFault(protocol.ErrorCodeInvalidRequest, "standalone packages are unavailable through the plugin manager")
+		}
 		return connectionFault(protocol.ErrorCodeInvalidRequest, "use manage_skills or manage_mcp for standalone packages")
 	}
 	return nil
 }
 
 func pluginManagerSummary(info protocol.PluginInfo) map[string]any {
-	return map[string]any{"summary": info.Summary, "origin": info.Origin, "update_source": info.UpdateSource, "skills": info.Skills, "mcp": info.Mcp, "issues": info.Issues}
+	summary := map[string]any{"summary": info.Summary, "origin": info.Origin, "update_source": info.UpdateSource, "mcp": info.Mcp, "issues": info.Issues}
+	if plugins.SkillsEnabled {
+		summary["skills"] = info.Skills
+	}
+	return summary
 }
 
 type pluginManagerAction struct {
@@ -345,9 +352,13 @@ func (node *Node) pluginManager(inv *store.AgentInvocation) agentTool {
 			objectSchema(map[string]any{"name": name, "expected_revision": revision, "force": flag}, "name", "expected_revision"),
 			objectSchema(map[string]any{"name": name, "expected_revision": revision}, "name", "expected_revision"),
 		})
+	managers := "Standalone MCP servers use their own manager."
+	if plugins.SkillsEnabled {
+		managers = "Standalone skills and MCP servers use their own managers."
+	}
 	return agentTool{
 		name:        "manage_plugins",
-		description: "Manage feature plugins on this execution Node. Use action=list, search, inspect, check_updates, install, update or uninstall. Search explicitly selects the real official or third_party catalog, not installed-name filtering. Inspect Git sources before installation and use their exact resolved commit/path/name; bundled installation uses the embedded package. Update checks do not install; update explicitly applies only a newer SemVer candidate and preserves existing configuration and enabled choices. Uploaded/directory packages without reusable provenance require a new explicit source selection in the existing package UI. Standalone skills and MCP servers use their own managers. Never provide credentials. Existing turns retain captured resources. Do not replay uncertain mutations. In Code mode this mixed-action tool uses the ordinary confirmation policy for all calls.",
+		description: "Manage feature plugins on this execution Node. Use action=list, search, inspect, check_updates, install, update or uninstall. Search explicitly selects the real official or third_party catalog, not installed-name filtering. Inspect Git sources before installation and use their exact resolved commit/path/name; bundled installation uses the embedded package. Update checks do not install; update explicitly applies only a newer SemVer candidate and preserves existing configuration and enabled choices. Uploaded/directory packages without reusable provenance require a new explicit source selection in the existing package UI. " + managers + " Never provide credentials. Existing turns retain captured resources. Do not replay uncertain mutations. In Code mode this mixed-action tool uses the ordinary confirmation policy for all calls.",
 		parameters:  parameters, readOnly: plan, lost: pluginInventoryLost, prepare: prepare, project: project,
 	}
 }

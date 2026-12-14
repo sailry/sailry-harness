@@ -1,8 +1,8 @@
 # agent-desktop
 
-Sailry uses unmodified official agent-desktop **v1.4.0** release executables from
-https://github.com/vercel-labs/agent-desktop/releases/tag/v1.4.0, built by the
-upstream release workflow from commit `43d839c169979447d3f2773193fc99e41ee7fcde`.
+Sailry uses unmodified official agent-desktop **v1.4.1** release executables from
+https://github.com/vercel-labs/agent-desktop/releases/tag/v1.4.1, built by the
+upstream release workflow from commit `e00ed7ab4b53e5dbbe2a01600783b33ca97fbd29`.
 The locked archive and member identities are in
 `native/agent-desktop.lock.json`. agent-desktop is distributed under the
 Apache-2.0 license retained in

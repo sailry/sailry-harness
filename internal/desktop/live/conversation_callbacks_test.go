@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"slices"
 	"testing"
 	"time"
 
@@ -263,6 +264,8 @@ func TestCallbackActivityStaysAtOriginalRows(t *testing.T) {
 				Sequence: uint64(i + 2), Revision: 1, Kind: "task", Status: "running"},
 		})
 	}
+	page.Children[1].Name = new("Review Bot")
+	page.Children[1].Origin.Role = &protocol.RoleID{1}
 	r, cv, _, frame := watchCallbackTranscript(t, snapshot)
 	tester := transcriptActivityTester(&cv.Turns)
 	tester.SetLocale("en")
@@ -289,7 +292,10 @@ func TestCallbackActivityStaysAtOriginalRows(t *testing.T) {
 	if !tester.HasText(commandInput) || !tester.HasText(commandReceipt) || tester.HasText(i18n.In("en", "background_running")) || !tester.HasText("log.txt") {
 		t.Fatalf("the command cannot be inspected: %q", tester.Texts())
 	}
-	click(i18n.In("en", "subagent_count", "completed", 0, "total", 2) + ", " + i18n.In("en", "chat_running") + " 2")
+	click(i18n.In("en", "subagent_count", "completed", 0, "total", 2))
+	if texts := tester.Texts(); !slices.Contains(texts, "Second worker") || !slices.Contains(texts, "Review Bot") || slices.Contains(texts, i18n.In("en", "chat_running")) {
+		t.Fatalf("child task and captured Bot were not shown separately: %q", tester.Texts())
+	}
 
 	task.State, task.Outcome, task.ExitCode = protocol.ConversationBackgroundStatePending, new(protocol.ConversationBackgroundOutcomeFailed), new(int32(7))
 	task.Summary, task.FinishedMs, task.Revision = new(stderr), new(int64(2000)), 2

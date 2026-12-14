@@ -1,3 +1,5 @@
+//go:build !sailry_no_browser
+
 package node
 
 import (

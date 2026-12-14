@@ -68,18 +68,19 @@ func (p *controller) selectSessionPreviews() {
 	if len(p.contacts) == 0 {
 		return
 	}
-	add := func(s viewapi.Session) {
-		if s.ID == (protocol.SessionID{}) || len(wanted) >= sessionPreviewLimit {
+	add := func(s *viewapi.Session) {
+		if s == nil || s.ID == (protocol.SessionID{}) || len(wanted) >= sessionPreviewLimit {
 			return
 		}
 		if wanted == nil {
 			wanted = make(map[protocol.SessionID]sessionPreviewVersion)
 			p.previewWanted = wanted
 		}
-		wanted[s.ID] = previewVersion(s)
+		wanted[s.ID] = previewVersion(*s)
 	}
 	recent := func(ct ContactView) {
-		for _, s := range ct.Sessions[:min(5, len(ct.Sessions))] {
+		for i := range min(5, len(ct.Sessions)) {
+			s := &ct.Sessions[i]
 			if s.ID != ct.SessionID {
 				add(s)
 			}

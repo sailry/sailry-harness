@@ -208,14 +208,11 @@ func (r *Runtime) libraryHeld(owner *Runtime) func(protocol.ModelsItem) (library
 	if owner.packages != nil {
 		tasks = owner.packages.tasks
 	}
-	manager := r.localRuntime().dictation.manager
+	dictation := &r.localRuntime().dictation
 	return func(item protocol.ModelsItem) (libraryHolding, bool) {
 		kind := modelFormatKind(item.Format)
 		if kind == protocol.ModelsKindSpeech {
-			if manager == nil {
-				return libraryHolding{}, false
-			}
-			return speechHeld(manager.Entries(), item)
+			return dictation.held(item)
 		}
 		model, registered := registeredModel(owner.localModels.models, item)
 		if !registered {

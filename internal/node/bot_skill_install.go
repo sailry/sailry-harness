@@ -10,6 +10,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/sailry/sailry-harness/internal/node/plugins"
 	"github.com/sailry/sailry-harness/internal/node/store"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
@@ -85,6 +86,9 @@ func sanitizeRoleSkillID(candidates ...string) string {
 }
 
 func (node *Node) prepareRoleSkillInstall(ctx context.Context, input *protocol.InstallRoleSkill) (protocol.RoleSkill, error) {
+	if !plugins.SkillsEnabled {
+		return protocol.RoleSkill{}, plugins.SkillsUnavailable()
+	}
 	if input == nil || input.Role == (protocol.RoleID{}) {
 		return protocol.RoleSkill{}, &protocol.Fault{Code: protocol.ErrorCodeInvalidRequest, Message: "role id is required"}
 	}

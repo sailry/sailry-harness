@@ -330,7 +330,11 @@ func fileReferences(w *window) error {
 		return err
 	}
 	offered := 0
-	w.app.Messages.Embed = func(_, target, _ string, _ bool) (conversation.Embed, bool) {
+	w.app.Messages.Embed = func(_, target, _ string, image bool) (conversation.Embed, bool) {
+		// The resolver can inspect standalone links. Source files stay links.
+		if target == "export.py" && !image {
+			return conversation.Embed{}, false
+		}
 		offered++
 		return conversation.Embed{File: &conversation.File{ID: "incorrect/reference", Path: target}}, true
 	}

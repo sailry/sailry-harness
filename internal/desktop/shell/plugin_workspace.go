@@ -109,7 +109,9 @@ func (a *App) clampPluginDetails(width, window, navigation float32) float32 {
 	}
 	if a.scopedNativePanelWidth() {
 		if width <= 0 {
-			if a.pluginDetailsRatio > 0 && a.pluginDetailsRatio < 1 {
+			if tabWidth := a.Panel.ActiveDefaultWidth(room); tabWidth > 0 {
+				width = tabWidth
+			} else if a.pluginDetailsRatio > 0 && a.pluginDetailsRatio < 1 {
 				width = room * a.pluginDetailsRatio
 			} else {
 				width = a.pluginDetailsDefault

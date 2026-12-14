@@ -10,36 +10,12 @@ import (
 	"unicode/utf8"
 
 	"github.com/sailry/sailry-harness/internal/node/agent/canonical"
+	"github.com/sailry/sailry-harness/internal/node/contract"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
-type ApprovalBinding struct {
-	Owner                 protocol.PluginReference  `json:"owner"`
-	Module                string                    `json:"module,omitempty"`
-	Tool                  string                    `json:"tool"`
-	Operation             *protocol.ToolOperation   `json:"operation"`
-	ArtifactPackage       *protocol.PluginReference `json:"artifact_package,omitempty"`
-	DiscussionDocument    bool                      `json:"discussion_document,omitempty"`
-	DiscussionProject     bool                      `json:"discussion_project,omitempty"`
-	DiscussionAllowed     bool                      `json:"discussion_allowed,omitempty"`
-	ProjectTaskPolicy     bool                      `json:"project_task_policy,omitempty"`
-	AllowStandingApproval bool                      `json:"allow_standing_approval,omitempty"`
-	// StandingOperation and StandingProject let a module's custom write tool
-	// (no Operation of its own) match the module's standing grant for that
-	// operation in that fixed project.
-	StandingOperation *protocol.ToolOperation `json:"standing_operation,omitempty"`
-	StandingProject   *protocol.ProjectID     `json:"standing_project,omitempty"`
-}
+type ApprovalBinding = contract.ApprovalBinding
 
-func (v *ApprovalBinding) UnmarshalJSON(data []byte) error {
-	type plain ApprovalBinding
-	var x plain
-	if err := protocol.DecodeObject(data, &x, []string{"owner", "tool"}, true); err != nil {
-		return err
-	}
-	*v = ApprovalBinding(x)
-	return nil
-}
 func locateAgentCall(ctx context.Context, db *sql.Conn, turn protocol.TurnID, identity canonical.ToolIdentity) (string, uint64, *canonical.ToolRequest, error) {
 	if identity.ID == nil || *identity.ID == "" {
 		return "", 0, nil, invalid("tool call identity is missing")

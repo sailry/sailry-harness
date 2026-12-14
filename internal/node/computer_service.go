@@ -1,6 +1,9 @@
+//go:build !sailry_no_computer
+
 package node
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -155,7 +158,9 @@ func (node *Node) ComputerInvocation() (computer.Invocation, error) {
 	return node.nativeComputerInvocation()
 }
 
-func extractComputerToolHint(args map[string]any, result *sdk.CallToolResult) (app, windowID string) {
+// MCP transport success alone does not mean an action completed.
+// Missing or conflicting helper receipts fail closed.
+func computerToolOutcome(args map[string]any, result *sdk.CallToolResult) (app, windowID string, data json.RawMessage) {
 	if args != nil {
 		if v, ok := args["app"].(string); ok {
 			app = strings.TrimSpace(v)
@@ -165,7 +170,7 @@ func extractComputerToolHint(args map[string]any, result *sdk.CallToolResult) (a
 		}
 	}
 	if result == nil {
-		return app, windowID
+		return app, windowID, nil
 	}
 	for _, content := range result.Content {
 		tc, ok := content.(*sdk.TextContent)
@@ -173,34 +178,32 @@ func extractComputerToolHint(args map[string]any, result *sdk.CallToolResult) (a
 			continue
 		}
 		var env struct {
-			Data map[string]any `json:"data"`
+			OK   bool            `json:"ok"`
+			Data json.RawMessage `json:"data"`
 		}
-		if json.Unmarshal([]byte(tc.Text), &env) != nil || env.Data == nil {
+		if data != nil || json.Unmarshal([]byte(tc.Text), &env) != nil || !env.OK || len(env.Data) == 0 {
+			return app, windowID, nil
+		}
+		data = env.Data
+		if app != "" && windowID != "" {
 			continue
 		}
-		if app == "" {
-			if v, ok := env.Data["app"].(string); ok && strings.TrimSpace(v) != "" {
-				app = strings.TrimSpace(v)
-			} else if v, ok := env.Data["app_name"].(string); ok && strings.TrimSpace(v) != "" {
-				app = strings.TrimSpace(v)
-			}
+		// Hints are optional. Do not materialize the full accessibility tree
+		// or mistake a non-object payload for an unsuccessful call.
+		var hint struct {
+			App      string `json:"app"`
+			AppName  string `json:"app_name"`
+			WindowID string `json:"window_id"`
+			Window   struct {
+				ID      string `json:"id"`
+				AppName string `json:"app_name"`
+			} `json:"window"`
 		}
-		if windowID == "" {
-			if v, ok := env.Data["window_id"].(string); ok && strings.TrimSpace(v) != "" {
-				windowID = strings.TrimSpace(v)
-			} else if w, ok := env.Data["window"].(map[string]any); ok {
-				if v, ok := w["id"].(string); ok && strings.TrimSpace(v) != "" {
-					windowID = strings.TrimSpace(v)
-				}
-				if app == "" {
-					if v, ok := w["app_name"].(string); ok && strings.TrimSpace(v) != "" {
-						app = strings.TrimSpace(v)
-					}
-				}
-			}
-		}
+		_ = json.Unmarshal(env.Data, &hint)
+		app = cmp.Or(app, strings.TrimSpace(hint.App), strings.TrimSpace(hint.AppName), strings.TrimSpace(hint.Window.AppName))
+		windowID = cmp.Or(windowID, strings.TrimSpace(hint.WindowID), strings.TrimSpace(hint.Window.ID))
 	}
-	return app, windowID
+	return app, windowID, data
 }
 
 func (node *Node) stopNativeComputerOverlay() {
@@ -298,3 +301,13 @@ func (node *Node) retainComputerOverlay(name string, contexts ...context.Context
 		node.computerOverlay.Retain(owner, nil)
 	}()
 }
+
+const computerCompiled = true
+
+type computerState struct {
+	computerOverlay computer.Overlay
+	computerScreen  computer.Screen
+	computerMirror  computer.Mirror
+}
+
+func (node *Node) shutdownComputerOverlay() { node.computerOverlay.Shutdown() }

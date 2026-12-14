@@ -276,8 +276,9 @@ func TestExtensions(t *testing.T) {
 	// A details dialog's Close, pressed with the pointer, closes it.
 	t.Run("details close", func(t *testing.T) {
 		m := NewModel(preview.SettingsData())
+		m.Speech = []preview.LocalModel{{Status: preview.ModelInstalled}}
 		tt := ui.NewTesterWith(func(c *ui.Context) {
-			dictation(c, m)
+			testModelLibrary(c, m)
 			libraryDialogs(c, m)
 		}, 1100, 900, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
 		tt.SetLocale("en")
@@ -350,6 +351,7 @@ func TestExtensions(t *testing.T) {
 	t.Run("model library", func(t *testing.T) {
 		en := func(key string) string { return i18n.In("en", key) }
 		m := NewModel(preview.SettingsData())
+		m.Speech = []preview.LocalModel{{Status: preview.ModelInstalled}}
 		m.Live = true
 		var calls []string
 		m.ModelActions = &ModelActions{
@@ -369,7 +371,7 @@ func TestExtensions(t *testing.T) {
 		}
 		tt := ui.NewTesterWith(func(c *ui.Context) {
 			m.library.open = false
-			dictation(c, m)
+			testModelLibrary(c, m)
 			libraryDialogs(c, m)
 		}, 1100, 900, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
 		tt.SetLocale("en")
@@ -949,4 +951,11 @@ func TestModelText(t *testing.T) {
 			t.Errorf("modelText(%q, %q) = %q, %q", c.name, c.repo, title, tags)
 		}
 	}
+}
+
+func testModelLibrary(c *ui.Context, m *Model) {
+	ModelLibraryList(c, m, ModelList{
+		Kind: ModelsSpeech, Title: i18n.T(c, "dictation_local_model"), FallbackName: i18n.T(c, "dictation_model_name"),
+		Models: m.Speech, Selected: &m.SpeechModel, Tab: &m.SpeechTab, Query: &m.SpeechQuery,
+	})
 }

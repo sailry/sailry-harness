@@ -27,6 +27,12 @@ func (pluginProductModule) ToolsForTurn(context.Context, moduleapi.Host, *store.
 	return nil, nil
 }
 
+type catalogProductModule struct{ pluginProductModule }
+
+func (catalogProductModule) Catalog() []moduleapi.ToolMeta {
+	return []moduleapi.ToolMeta{{Name: "read_file"}}
+}
+
 type replacingProductModule struct {
 	id       string
 	replaces []string
@@ -44,8 +50,8 @@ func (replacingProductModule) ToolsForTurn(context.Context, moduleapi.Host, *sto
 func TestPluginProductUsesAvailableModuleServices(t *testing.T) {
 	t.Parallel()
 	assembly := moduleapi.Assembly{Modules: []moduleapi.Module{
-		pluginProductModule("files"), pluginProductModule("ssh"), pluginProductModule("databases"),
-		pluginProductModule("git"), pluginProductModule("worktrees"), pluginProductModule("terminal"),
+		catalogProductModule{"files"}, pluginProductModule("ssh"), pluginProductModule("databases"),
+		pluginProductModule("git"), pluginProductModule("worktrees"), pluginProductModule("terminal"), pluginProductModule("no-runtime"),
 	}}
 	owner := &Node{productID: "code", ctx: context.Background(), modules: assembly}
 	runtime := owner.pluginRuntime()
@@ -72,7 +78,7 @@ func TestPluginProductDefaultsAndBackgroundAdmission(t *testing.T) {
 		{"incompatible default", []plugins.DefaultPackage{{Name: "files", Enabled: true}, {Name: "ssh", Enabled: true}}, 1},
 	} {
 		t.Run(scenario.name, func(t *testing.T) {
-			assembly := moduleapi.Assembly{BundledDefaults: scenario.defaults, BundledPackages: pluginFixtureBundles(), Modules: []moduleapi.Module{pluginProductModule("files"), pluginProductModule("ssh")}}
+			assembly := moduleapi.Assembly{BundledDefaults: scenario.defaults, BundledPackages: pluginFixtureBundles(), Modules: []moduleapi.Module{catalogProductModule{"files"}, pluginProductModule("ssh")}}
 			owner, err := StartWithOptions(t.Context(), filepath.Join(t.TempDir(), "profile"), Options{ProductID: "code", Assembly: assembly, MCP: fixtureMCPOptions()})
 			if err != nil {
 				t.Fatal(err)
@@ -168,7 +174,7 @@ func TestStartupAutoUninstallsPluginSupersededByNativeModule(t *testing.T) {
 		Assembly: moduleapi.Assembly{
 			BundledDefaults: []plugins.DefaultPackage{{Name: "files", Enabled: true}},
 			BundledPackages: pluginFixtureBundles(),
-			Modules:         []moduleapi.Module{pluginProductModule("files")},
+			Modules:         []moduleapi.Module{catalogProductModule{"files"}},
 		},
 		MCP: fixtureMCPOptions(),
 	})

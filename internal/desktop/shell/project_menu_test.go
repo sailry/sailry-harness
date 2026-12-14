@@ -249,28 +249,28 @@ func TestProjectMenu(t *testing.T) {
 		}
 		// A search filters the rows; one that matches nothing shows the
 		// empty state inside the card, and so does a tab without records.
-		a.overview.search = pr.Conversations[0].Title
+		a.overview.Search = pr.Conversations[0].Title
 		settle(tt)
 		if got := rows(); len(got) != 1 || got[0].Name != pr.Conversations[0].Title {
 			t.Fatalf("the search left %d rows", len(got))
 		}
-		a.overview.search = "no such record"
+		a.overview.Search = "no such record"
 		settle(tt)
 		if len(rows()) != 0 || !tt.HasText(en("connection_search_empty")) {
 			t.Fatalf("no empty search state: %q", tt.Texts())
 		}
-		a.overview.search = ""
+		a.overview.Search = ""
 		click(t, tt, en("project_archived"))
 		settle(tt)
 		if got := rows(); len(got) != 1 || got[0].Name != archived.Title || !archived.Archived {
 			t.Fatalf("the archive tab did not isolate the archived session: %v", got)
 		}
-		a.overview.search = pr.Conversations[0].Title
+		a.overview.Search = pr.Conversations[0].Title
 		settle(tt)
 		if len(rows()) != 0 || !tt.HasText(en("connection_search_empty")) {
 			t.Fatalf("an active session matched the archive search: %q", tt.Texts())
 		}
-		a.overview.search = ""
+		a.overview.Search = ""
 		settle(tt)
 		row := rows()[0]
 		tt.RightClickAt(row.Bounds.X+row.Bounds.W/2, row.Bounds.Y+row.Bounds.H/2)

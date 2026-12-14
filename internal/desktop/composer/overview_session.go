@@ -1,6 +1,8 @@
 package composer
 
 import (
+	"strings"
+
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/icons"
@@ -24,34 +26,39 @@ func (o *Overview) BindSession(c *ui.Context, s *State, ctx *Context, title stri
 }
 
 func (o *Overview) sessionInfo(c *ui.Context) {
-	p := theme.Of(c)
+	title, description := o.sessionName, ""
 	pr := o.project
-	ui.Row(c.Key("session")).FillWidth().MinWidth(0).PaddingX(6).Gap(kit.RowIconGap).AlignItems(ui.Center).Children(func() {
-		if pr != nil {
-			kit.ProjectGlyph(c, pr.Icon, pr.Color, 32)
-		} else {
-			ui.Icon(c, icons.MessagesSquare).FontSize(kit.RowIcon).Shrink(0).TextColor(p.MutedForeground)
-		}
-		ui.Column(c.Key("details")).Grow(1).Basis(0).MinWidth(0).Gap(kit.TitleGap).Children(func() {
-			t := ui.Text(c, o.sessionName).FillWidth().FontSize(15).TextColor(p.Foreground).SingleLine().Ellipsis("…")
-			kit.Tooltip(c, t, o.sessionName)
-			if pr == nil || pr.Name == "" {
-				return
+	if pr != nil && pr.Name != "" {
+		title, description = pr.Name, o.sessionName
+		if suffix, ok := strings.CutPrefix(description, title); ok {
+			suffix = strings.TrimSpace(suffix)
+			if strings.HasPrefix(suffix, ":") || strings.HasPrefix(suffix, "\uFF1A") {
+				description = strings.TrimSpace(strings.TrimLeft(suffix, ":\uFF1A"))
 			}
-			ui.Row(c.Key("metadata")).FillWidth().MinWidth(0).Gap(5).AlignItems(ui.Center).TextColor(p.MutedForeground).Children(func() {
-				project := ui.Text(c, pr.Name).Shrink(1).MinWidth(0).SingleLine().Ellipsis("…").FontSize(kit.RowFont)
-				kit.Tooltip(c, project, pr.Name)
-				ui.Icon(c, icons.MessagesSquare).FontSize(kit.IconFont).MarginStart(8).Shrink(0)
-				ui.Text(c, i18n.T(c, "chat_assets_project")).Shrink(0).SingleLine().FontSize(kit.RowFont)
-			})
+		}
+	}
+	OverviewHeader(c, title, description, OverviewProject, func() {
+		if pr == nil {
+			ui.Icon(c, icons.MessagesSquare).FontSize(40).Shrink(0).TextColor(theme.Of(c).MutedForeground)
+		} else {
+			kit.ProjectOverviewGlyph(c, pr.Icon, pr.Color)
+		}
+	}, func() {
+		p := theme.Of(c)
+		ui.Row(c.Key("meta")).FillWidth().MinWidth(0).Gap(8).AlignItems(ui.Center).TextColor(p.MutedForeground).Children(func() {
+			ui.Icon(c, icons.Cpu).FontSize(15).Shrink(0)
+			model := o.model
+			if model == "" {
+				model = i18n.T(c, "composer_no_model")
+			}
+			label := ui.Text(c, model).FontSize(kit.RowFont).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0)
+			kit.Tooltip(c, label, model)
+			if o.permission != "" {
+				ui.Box(c).Width(1).Height(13).MarginX(6).Shrink(0).Background(p.Border)
+				ui.Icon(c, icons.Shield).FontSize(15).Shrink(0)
+				permission := ui.Text(c, o.permission).FontSize(kit.RowFont).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0)
+				kit.Tooltip(c, permission, o.permission)
+			}
 		})
-	})
-	kit.InspectorDivider(c, "current")
-	kit.InspectorRows(c, "current").Children(func() {
-		kit.InspectorHeading(c).Children(func() {
-			ui.Text(c, i18n.T(c, "chat_assets_current")).FontSize(kit.RowFont).TextColor(p.Foreground)
-		})
-		kit.InspectorValue(c, icons.Cpu, "meter_model", o.model, i18n.T(c, "composer_no_model"))
-		kit.InspectorValue(c, icons.Shield, "settings_permissions", o.permission)
-	})
+	}, nil)
 }

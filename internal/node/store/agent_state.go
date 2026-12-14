@@ -10,43 +10,13 @@ import (
 	"strings"
 
 	"github.com/sailry/sailry-harness/internal/node/agent/canonical"
+	"github.com/sailry/sailry-harness/internal/node/contract"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
-type AgentInstruction struct {
-	Text     string   `json:"text"`
-	AnyTools []string `json:"any_tools"`
-}
-type AgentInvocation struct {
-	User                 protocol.User
-	StorageUser          protocol.UserID
-	ChildRole            *protocol.RoleProfile
-	Hooks                protocol.HooksSettings
-	Session              protocol.Session
-	Worktree             protocol.Worktree
-	Run                  protocol.ConversationRun
-	Turn                 protocol.QueuedTurn
-	Caller               protocol.NodeID
-	Message              protocol.ConversationInput
-	Provider             *protocol.ConversationProvider
-	Secret               *protocol.Secret
-	EffectiveCredential  *protocol.CredentialRef
-	AuthorizationFailure *protocol.Fault
-	Instructions         []AgentInstruction
-	Compaction           CompactionPolicy
-	// Media holds the per-purpose model assignments frozen at admission.
-	Media MediaCapture
-	// Assistant is the declaration frozen by the turn's assistant binding.
-	Assistant *protocol.PluginConversationDeclaration
-	// ProjectTask is present only for the owner of the dispatched work session.
-	ProjectTask *protocol.ProjectTaskWork
-	// ConnectionTargets bounds the existing profiles reachable by this turn.
-	// A delegated turn starts with its parent's capture, including an empty one.
-	ConnectionTargets []protocol.ConnectionResource
-	// FullConversationTools is true when the session's DirectoryDiscussion
-	// registration opted into the full ordinary conversation toolset.
-	FullConversationTools bool
-}
+type AgentInstruction = contract.AgentInstruction
+type AgentInvocation = contract.AgentInvocation
+
 type AgentState struct {
 	Session protocol.Session
 	// Records are shared with every state extended from this one: read-only.

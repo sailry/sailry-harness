@@ -564,7 +564,8 @@ func build(p *Palette) *ui.Theme {
 	t.SurfacePressed = p.Active
 	t.Border = p.Input
 	t.Text = p.Foreground
-	t.TextMuted = p.MutedForeground
+	// MyGo uses TextMuted as the default input placeholder.
+	t.TextMuted = p.HeadingInk()
 	// MyGo fills checked switches, sliders and selected rows with Accent:
 	// Kit's emphasis (primary) colors those. Sailry's filled buttons are
 	// ButtonPrimary, which does not use it.

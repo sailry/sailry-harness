@@ -9,11 +9,34 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
 )
 
-// collections are the accessible collections on the Knowledge page: each one's state, and pausing, resuming and updating it.
-// A host without collections shows no group.
+// collections keeps the last usable rows visible during refreshes and outages.
 func collections(c *ui.Context, s *settings.State) {
-	if len(s.Collections) == 0 {
-		return
+	empty := len(s.Collections) == 0
+	if empty || s.CollectionsFailed || s.CollectionsPartial {
+		result := kit.ResultProps{Card: true, Icon: icons.BookOpen}
+		action := "settings_retry"
+		switch {
+		case s.CollectionsLoading:
+			result.Title = i18n.T(c, "knowledge_collections_loading")
+		case s.CollectionsFailed:
+			result.Status, result.Icon = kit.ResultError, nil
+			result.Title = i18n.T(c, "knowledge_collections_failed")
+		case s.CollectionsPartial:
+			result.Title = i18n.T(c, "knowledge_collections_partial")
+		default:
+			result.Title = i18n.T(c, "knowledge_collections_empty")
+			result.SubTitle = i18n.T(c, "knowledge_collections_hint")
+			action = "refresh"
+		}
+		if !s.CollectionsLoading && s.RefreshCollections != nil {
+			result.Extra = func() {
+				kit.Secondary(c.Key("refresh"), i18n.T(c, action)).OnClick(s.RefreshCollections)
+			}
+		}
+		kit.Result(c.Key("collection-status"), result)
+		if empty {
+			return
+		}
 	}
 	kit.Group(c, "collections", i18n.T(c, "knowledge_collections"), "", nil, func() {
 		kit.Card(c, func() {

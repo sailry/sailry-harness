@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/sailry/sailry-harness/internal/node/agent/canonical"
+	"github.com/sailry/sailry-harness/internal/node/agent/toolapi"
 	"github.com/sailry/sailry-harness/internal/node/store"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
@@ -35,6 +36,9 @@ func (r *Runtime) usableRoles(x *execution) []protocol.RoleProfile {
 }
 
 func (r *Runtime) missingRoleSkills(x *execution, role protocol.RoleProfile) []string {
+	if !skillsEnabled {
+		return nil
+	}
 	var skills map[string]protocol.PluginSkill
 	if x.resources != nil {
 		skills = x.resources.Skills()
@@ -53,7 +57,6 @@ func spawnDescriptionFor(x *execution, usable []protocol.RoleProfile) string {
 	if len(usable) > 0 {
 		return delegationDescriptions["spawn_agent"]
 	}
-	const paragraph1 = "Delegate a bounded multi-step task when authorized; handle tiny lookups or edits directly. Send independent spawns together. Foreground children in Flagship overlap parent work by default; set overlap=false only if the very next parent step immediately blocks on the result (outside Flagship, set overlap=true to opt in). Completed overlapping results arrive automatically—do not re-fetch an un-truncated completion with wait_agent. Detached background children complete as later notices. Extra children queue at the concurrency limit. Keep the returned session and turn IDs."
 	roleSentence := "No team roles are configured for this turn; omit role so new children run with this turn's model."
 	if x.inv.Turn.Roles.Team != nil || strings.TrimSpace(x.inv.Turn.Roles.Instructions) != "" {
 		roleSentence = "No roles from the captured team are available for new children in this turn; omit role to use this turn's model only if the team instructions allow delegation without a role."
@@ -63,7 +66,7 @@ func spawnDescriptionFor(x *execution, usable []protocol.RoleProfile) string {
 	paragraph2 := "Give each child its goal, disjoint scope, known path:line facts, expected output, and stop condition (keep child verification scoped to its own touched files/package; run broader or full-suite checks once after integration). " +
 		roleSentence +
 		" Children inherit the worktree, mode, model settings, and permissions and cannot delegate. Use guide_agent for follow-ups; to continue an idle child with spawn_agent, pass its exact session ID and omit role. Do not restart user-stopped or cancelled children unless asked."
-	return paragraph1 + "\n\n" + paragraph2
+	return spawnGuidance + "\n\n" + paragraph2
 }
 
 func (r *Runtime) delegationTools(x *execution) []Tool {
@@ -196,7 +199,7 @@ func (r *Runtime) stopChild(x *execution, call canonical.ToolRequest) ToolResult
 		}
 		value := map[string]any{"session": state.Run.Session, "turn": state.Run.Turn, "status": state.Run.Status}
 		if !childPending(state.Run) {
-			return ToolResult{Value: value, Collect: &collectedChild{session: args.Session, turn: state.Run.Turn}}
+			return ToolResult{Value: value, Collect: toolapi.CollectChild(args.Session, state.Run.Turn)}
 		}
 		select {
 		case <-x.ctx.Done():
@@ -570,7 +573,7 @@ func (r *Runtime) waitChild(x *execution, call canonical.ToolRequest) ToolResult
 					meta = &entries
 				}
 			}
-			return ToolResult{Value: value, Meta: meta, Collect: &collectedChild{session: args.Session, turn: state.Run.Turn}}
+			return ToolResult{Value: value, Meta: meta, Collect: toolapi.CollectChild(args.Session, state.Run.Turn)}
 		}
 		value := map[string]any{"session": state.Run.Session, "turn": state.Run.Turn, "status": state.Run.Status}
 		if state.Paused && state.Run.Status == protocol.ConversationStatusQueued {

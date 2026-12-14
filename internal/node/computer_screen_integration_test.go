@@ -1,4 +1,4 @@
-//go:build integration
+//go:build integration && !sailry_no_computer
 
 package node
 
@@ -23,7 +23,6 @@ import (
 type screenQueueModel struct {
 	fantasy.LanguageModel
 	first, second, files *harnessToolScript
-	release              <-chan struct{}
 }
 
 func (m *screenQueueModel) Stream(ctx context.Context, call fantasy.Call) (fantasy.StreamResponse, error) {
@@ -42,19 +41,6 @@ func (m *screenQueueModel) Stream(ctx context.Context, call fantasy.Call) (fanta
 			}
 		}
 	}
-	if script == m.first {
-		for _, message := range call.Prompt {
-			for _, part := range message.Content {
-				if result, ok := fantasy.AsMessagePart[fantasy.ToolResultPart](part); ok && strings.HasPrefix(result.ToolCallID, "harness-call-") {
-					select {
-					case <-ctx.Done():
-						return nil, ctx.Err()
-					case <-m.release:
-					}
-				}
-			}
-		}
-	}
 	return script.Stream(ctx, call)
 }
 
@@ -66,12 +52,16 @@ func TestScreenWaitsAcrossAgentTurnsWhileFileToolsRun(t *testing.T) {
 	helpers, helper := buildComputerHelper(t)
 	t.Setenv("SAILRY_HELPERS_DIR", helpers)
 	helperGrants(t, helper, "granted", "granted")
-	gate := make(chan struct{})
+	// Keep the first transport call in flight. The screen lease is released
+	// as soon as the helper returns, even if the model is still thinking.
+	gate := filepath.Join(filepath.Dir(helper), "snapshot-w-101.hold")
+	if err := os.WriteFile(gate, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
 	modelScript := &screenQueueModel{
-		first:   &harnessToolScript{calls: [][2]string{{"desktop_snapshot", `{"ref_id":"first"}`}}},
-		second:  &harnessToolScript{calls: [][2]string{{"desktop_snapshot", `{"ref_id":"second"}`}}},
-		files:   &harnessToolScript{calls: [][2]string{{"run_command", `{"command":"cat fixture.txt","timeout_ms":5000}`}}},
-		release: gate,
+		first:  &harnessToolScript{calls: [][2]string{{"desktop_snapshot", `{"window_id":"w-101"}`}}},
+		second: &harnessToolScript{calls: [][2]string{{"desktop_snapshot", `{"ref_id":"second"}`}}},
+		files:  &harnessToolScript{calls: [][2]string{{"run_command", `{"command":"cat fixture.txt","timeout_ms":5000}`}}},
 	}
 	n, err := StartWithOptions(ctx, filepath.Join(t.TempDir(), "profile"), Options{
 		Assembly: hostassembly.Harness(),
@@ -81,6 +71,7 @@ func TestScreenWaitsAcrossAgentTurnsWhileFileToolsRun(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer n.Stop(context.Background())
+	defer os.Remove(gate)
 	defer cancel()
 	enableNativeComputer(t, n)
 	root := t.TempDir()
@@ -119,7 +110,7 @@ func TestScreenWaitsAcrossAgentTurnsWhileFileToolsRun(t *testing.T) {
 		return slices.ContainsFunc(history.Page.Runs, func(r protocol.ConversationRun) bool { return r.Status == protocol.ConversationStatusCompleted })
 	}
 	first := start("FIRST-SCREEN")
-	wait("the first screen call", func() bool { return len(helperCalls(t, helper, "tool desktop_snapshot first")) == 1 })
+	wait("the first screen call", func() bool { return len(helperCalls(t, helper, "tool desktop_snapshot w-101")) == 1 })
 	second := start("SECOND-SCREEN")
 	wait("the second turn's queue notice", func() bool {
 		sub, err := n.subscribeConversation(ctx, second.ID)
@@ -146,9 +137,11 @@ func TestScreenWaitsAcrossAgentTurnsWhileFileToolsRun(t *testing.T) {
 	if !strings.Contains(output, "parallel file read verified") || len(helperCalls(t, helper, "tool desktop_snapshot second")) != 0 {
 		t.Fatalf("unexpected parallel command output or premature screen call: %s", output)
 	}
-	close(gate)
+	if err := os.Remove(gate); err != nil {
+		t.Fatal(err)
+	}
 	wait("both settled turns", func() bool { return complete(second.ID) && complete(first.ID) })
-	if calls := helperCalls(t, helper, "tool desktop_snapshot "); !slices.Equal(calls, []string{"tool desktop_snapshot first", "tool desktop_snapshot second"}) {
+	if calls := helperCalls(t, helper, "tool desktop_snapshot "); !slices.Equal(calls, []string{"tool desktop_snapshot w-101", "tool desktop_snapshot second"}) {
 		t.Fatal(calls)
 	}
 }

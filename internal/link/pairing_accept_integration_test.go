@@ -1,4 +1,4 @@
-//go:build integration
+//go:build integration && !sailry_no_remote
 
 package link
 

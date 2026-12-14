@@ -73,6 +73,18 @@ func TestBrowserPanelFollowsAssembly(t *testing.T) {
 				if r.browser.documents == nil || r.attachments.native.DocumentView == nil || !s.ValidTab(panel.Tab{Kind: panel.Documents}) {
 					t.Fatal("the shared document WebView did not survive assembly")
 				}
+				if !browserToolsCompiled {
+					r.frameNativeWindowResources()
+					synctest.Wait()
+					if s.BrowserActions != nil || r.panelBrowserAvailable() || len(source.subscribed) != 0 || r.browser.tabs != nil {
+						t.Fatal("disabled browser started actions, tabs or subscriptions")
+					}
+					res := r.executeBrowserCall(t.Context(), r, protocol.BrowserCall{})
+					if res.Err == nil || res.Err.Code != protocol.ErrorCodeUnavailable {
+						t.Fatalf("disabled browser call: %+v", res)
+					}
+					return
+				}
 				if (s.BrowserActions != nil) != shown {
 					t.Fatal("Browser actions disagree with the assembly")
 				}

@@ -59,7 +59,7 @@ settings_terminal: 터미널
 settings_connections: 기기
 settings_permissions: 권한
 settings_backup: 데이터
-settings_about: Sailry 정보
+settings_about: '%{app} 정보'
 appearance_mode: 테마 모드
 appearance_system: 시스템
 appearance_light: 라이트
@@ -901,7 +901,7 @@ model_library_source: 소스
 pairing_relay_custom: 사용자 지정
 pairing_relay_direct: 직접 연결만 (LAN)
 permission_check: 확인
-permission_disk_help: Sailry이 누락된 경우 + 를 사용하여 추가하거나 앱을 목록으로 드래그하십시오
+permission_disk_help: '%{app}이 누락된 경우 + 를 사용하여 추가하거나 앱을 목록으로 드래그하십시오'
 permission_full_disk: 전체 디스크 액세스
 permission_granted: 허용됨
 permission_not_needed: 필요하지 않음
@@ -921,7 +921,7 @@ permission_remote: 실행 장치에 대한 액세스 허용
 permission_partial: 일부 허용됨
 permission_unavailable: 이 장치에서 사용할 수 없음
 permission_failed: 권한 확인 실패
-permission_app_unavailable: 설치된 Sailry 앱을 사용하여 액세스 권한 부여
+permission_app_unavailable: 설치된 %{app} 앱을 사용하여 액세스 권한 부여
 plugins_check_updates: 업데이트 확인
 power_prevent_sleep: 절전 방지
 power_prevent_sleep_description: 화면은 꺼질 수 있습니다
@@ -947,7 +947,7 @@ settings_command_sandbox: 명령 샌드박스
 settings_command_sandbox_description: 모든 세션의 다음 명령부터 적용
 settings_connections_description: 실행 기기와 휴대폰 관리
 settings_connectors_description: 서비스 연결 관리
-settings_conversation_description: 대화 메시지 표시 방법 조절하기
+settings_conversation_description: 대화 실행, 개인 지침 및 메시지 표시 방식 설정
 settings_custom_prompt: 사용자 지정 지침
 settings_custom_prompt_description: 이 호스트의 모든 세션에서 다음 대화 차례부터 적용됩니다
 settings_custom_prompt_placeholder: 어시스턴트가 따를 지침 입력
@@ -956,7 +956,7 @@ settings_custom_prompt_conflict: 이 호스트의 지침이 변경되었습니�
 settings_custom_prompt_unknown: 사용자 지정 지침의 저장 여부를 확인할 수 없습니다.
 settings_decision: 판단
 settings_decision_description: 로컬 판단 모델 설정
-settings_dictation_description: 메시지 초안에 로컬로 쓰기
+settings_dictation_description: 음성을 초안에 텍스트로 입력
 settings_empty: 항목 없음
 settings_execution: 실행
 settings_general_description: 알림 및 장치 페어링 서비스 관리
@@ -990,7 +990,7 @@ settings_notify_failed: 작업 실패 알림
 settings_notify_system: 시스템 알림Comment
 settings_ocr: OCR
 settings_ocr_description: 텍스트 인식 설정
-settings_permissions_description: Sailry님의 시스템 접속
+settings_permissions_description: '%{app}님의 시스템 접속'
 settings_runtime: 실행 환경
 settings_runtime_description: 데스크톱 런타임 설정
 settings_save: 저장
@@ -1002,7 +1002,7 @@ settings_teams_description: 봇과 그룹 관리
 settings_terminal_description: 터미널 환경 및 디스플레이
 settings_toast_description: 앱 내 알림이 표시되는 기간
 settings_toast_duration: 알림 기간
-shortcut_activate: Sailry 표시
+shortcut_activate: '%{app} 표시'
 shortcut_clear: 단축키 지우기
 shortcut_conflict: 단축키가 기존 동작과 충돌함
 shortcut_disabled: 설정되지 않음
@@ -1012,7 +1012,7 @@ shortcut_record: 단축키 누르기
 shortcut_reset: 기본값으로 초기화
 shortcut_selection: 선택한 텍스트 사용
 shortcut_unavailable: 단축키를 사용할 수 없음
-shortcut_reserved: Sailry now uses this key. Choose another
+shortcut_reserved: '%{app} now uses this key. Choose another'
 shortcut_pane_split: New conversation beside
 shortcut_pane_tab: New conversation tab
 shortcut_pane_enlarge: Enlarge conversation
@@ -1073,6 +1073,7 @@ authorization_reopen: 다시 열기
 authorization_refresh: 새로 고침
 authorization_retry: 다시 시도
 authorization_cancel: 취소
+settings_compaction_threshold: 압축 임계값
 compaction_settings_failed: 압축 설정을 저장할 수 없습니다
 compaction_settings_conflict: 압축 설정이 변경되었습니다. 다시 시도하세요
 compaction_settings_unknown: 저장 결과를 확인하지 못했습니다. 다시 시도하세요
@@ -1125,6 +1126,7 @@ teams_settings_failed: 동시 실행 수를 저장하지 못했습니다
 teams_settings_conflict: 설정이 변경되었습니다. 다시 불러와 저장하세요
 teams_settings_unknown: 저장 결과를 알 수 없습니다. 다시 시도해 확인하세요
 teams_concurrency: 봇 동시 실행 수
+teams_concurrency_description: 대화별 동시에 실행할 하위 에이전트의 최대 수
 teams_roles: 봇
 team_deleted: 그룹을 삭제했습니다
 teams_role_deleted: 봇을 삭제했습니다
@@ -1145,7 +1147,7 @@ market_local: 로컬
 market_details_formats: 다른 형식
 market_install: 설치
 market_update: 업데이트
-plugins_update_sailry: Sailry 업데이트
+plugins_update_sailry: '%{app} 업데이트'
 market_details_overview: 개요
 market_details_contents: 기능
 market_details_permissions: 권한
@@ -1187,7 +1189,7 @@ plugins_settings_title: 플러그인 설정
 plugins_failed: 플러그인 작업 실패
 plugins_settings_conflict: 설정이 변경되었습니다. 다시 불러오기
 plugins_unknown: 결과가 확인되지 않았습니다. 원래 요청을 다시 확인하십시오
-plugins_requires_sailry: Sailry %{version} 필요
+plugins_requires_sailry: '%{app} %{version} 필요'
 plugins_up_to_date: 플러그인이 최신 상태입니다
 plugins_updates_found: 플러그인 업데이트 %{count}개 사용 가능
 plugins_update_all: 모두 업데이트
@@ -1315,7 +1317,7 @@ metrics_worker: 미리 보기 작업자
 metrics_indexer: 인덱서 미리보기
 metrics_loading: 메트릭을 기다리는 중(미리보기)
 metrics_error: 메트릭을 사용할 수 없음 (미리보기)
-host_node_uptime: Sailry 실행 시간
+host_node_uptime: '%{app} 실행 시간'
 host_sampling: 샘플을 기다리는 중
 host_sampling_failed: 호스트 데이터가 업데이트되지 않음
 host_metric_unavailable: 데이터 없음
@@ -1496,7 +1498,7 @@ provider_query_failed: 쿼리 실패; 다시 시도하십시오
 provider_discovered: 업데이트된 모델
 provider_login_models_failed: 연결되었지만 모델을 사용할 수 없습니다. 모델을 다시 업데이트하십시오
 authorization_callback_received: Authorization response received
-authorization_callback_return: Return to Sailry to check the sign-in result. You can close this tab.
+authorization_callback_return: Return to %{app} to check the sign-in result. You can close this tab.
 provider_revision_changed: 설정이 변경되었습니다. 편집기를 다시 엽니다
 provider_save_failed: 저장 실패; 다시 시도하십시오
 provider_save_unconfirmed: The save could not be confirmed. Check the selected hosts before trying again.
@@ -1635,7 +1637,7 @@ host_install_failed: 호스트를 추가할 수 없음
 host_install_installing: 호스트 설치 중
 host_install_pairing: 페어링
 host_install_unknown: 설치 결과 확인되지 않음; 호스트를 확인하고 다시 시도하십시오
-host_ssh_windows_pairing: Windows에서는 Sailry 데스크톱을 설치하고 연 다음 페어링 코드로 호스트를 추가하세요.
+host_ssh_windows_pairing: Windows에서는 %{app} 데스크톱을 설치하고 연 다음 페어링 코드로 호스트를 추가하세요.
 model_effort: 사고
 host_network_conflict: 네트워크 설정이 변경되었습니다. 다시 시도하세요
 host_network_failed: 네트워크를 변경할 수 없습니다
@@ -1857,8 +1859,8 @@ updates_install_uncertain: 설치 결과가 확인되지 않았으며 원래 앱
 updates_receipt_failed: 업데이트가 설치되었으며 복구 세부 정보를 저장할 수 없습니다
 updates_profile_inside: 데이터 프로파일이 %{app} 안에 있습니다. 업데이트하기 전에 이동하십시오
 compatibility_update_unavailable: 이 버전은 아직 자동 업데이트할 수 없습니다
-settings_media: 미디어 모델
-settings_media_description: 이미지, 오디오 및 비디오 작업에 대한 모델 관리
+settings_media: AI 기능
+settings_media_description: 기능별 모델 선택
 provider_cap_vision: 비전
 provider_cap_image: 이미지 생성
 provider_cap_video: 비디오 생성
@@ -1871,7 +1873,7 @@ provider_cap_can: 지원
 media_image: 이미지
 media_video: 동영상
 media_speech: 음성
-media_load_failed: 미디어 모델을 읽을 수 없음
+media_load_failed: AI 기능을 불러오지 못했습니다
 market_load_more: 더 불러오기
 panel_history_empty: 아직 기록이 없습니다
 panel_documents_empty: 아직 문서가 없습니다
@@ -1885,7 +1887,7 @@ files_unsaved_description: 닫기 전에 변경 사항을 저장할까요?
 files_unsaved_discard: 버리기
 files_save_all: 모두 저장
 app_exit: 종료
-app_exit_confirm: Sailry 종료
+app_exit_confirm: '%{app} 종료'
 app_exit_description: 실행 중인 로컬 작업과 터미널이 중지됩니다
 updates_save_first: 열린 문서를 업데이트하기 전에 저장하기
 notification_details: 세부 정보
@@ -1955,6 +1957,7 @@ chat_model_request_rejected: 요청이 거부됨
 chat_model_request_unavailable: 모델 요청을 준비할 수 없음
 chat_model_response_incomplete: 모델 응답이 완료되지 않음
 chat_model_unauthorized: 모델 자격 증명이 거부되었습니다
+chat_model_quota_wait: 사용 한도 재설정 대기 중
 chat_model_usage_exhausted: 사용량 한도에 도달함
 chat_model_usage_not_included: 계정에 포함되지 않은 서비스
 chat_response_invalid: 모델 응답을 분석할 수 없음
@@ -1972,7 +1975,10 @@ tool_session_title: 세션 제목 설정
 queue_read: 보기
 sidebar_workspace: 작업 공간
 sidebar_local_host: 로컬 호스트
-chat_assets_current: 현재 세션
+chat_assets_current: 세션 컨텍스트
+chat_assets_bot: 봇 컨텍스트
+chat_assets_group: 그룹 컨텍스트
+chat_assets_generated: 생성된 결과물
 chat_assets_project: 프로젝트 세션
 chat_assets_usage: 컨텍스트 사용량
 chat_assets_title: 활동
@@ -1981,8 +1987,12 @@ chat_assets_changes: 변경
 chat_assets_waiting: 아직 진행 상황이나 변경 사항이 없습니다
 chat_assets_fold: 접기
 chat_assets_unfold: 펼치기
-chat_assets_progress: 진행 상황
-chat_assets_output: 출력
+chat_assets_fold_all: 모든 그룹 접기
+chat_assets_unfold_all: 모든 그룹 펼치기
+chat_assets_show_more: 더 보기
+chat_assets_back: 컨텍스트로 돌아가기
+chat_assets_progress: 작업 진행 상황
+chat_assets_output: 세션 결과물
 chat_assets_sources: 출처
 chat_assets_no_activity: 봇 없음
 chat_assets_no_progress: 작업 없음
@@ -2043,9 +2053,9 @@ backup_last: 마지막 백업
 backup_last_done: 완료됨
 backup_last_skipped: '%{count}개 항목 건너뜀'
 backup_restart_restored: 복원된 프로필로 재시작
-backup_restart_consequence: Sailry가 복원된 프로필로 재시작됩니다. 현재 데이터 폴더는 날짜가 붙은 이름으로 그 옆에 보존됩니다
+backup_restart_consequence: '%{app}가 복원된 프로필로 재시작됩니다. 현재 데이터 폴더는 날짜가 붙은 이름으로 그 옆에 보존됩니다'
 backup_restart_invalid: 복원된 프로필을 사용할 수 없으며 변경된 내용은 없습니다
-backup_restart_failed: Sailry가 복원된 프로필로 전환할 수 없음
+backup_restart_failed: '%{app}가 복원된 프로필로 전환할 수 없음'
 host_version_older: Host 버전이 이전 버전입니다. Host를 업데이트하세요
 host_version_newer: Host 버전이 더 최신입니다. 데스크톱을 업데이트하세요
 host_version_unknown: Host 버전을 확인할 수 없습니다. Host를 업데이트하세요
@@ -2370,3 +2380,23 @@ appearance_scheme_kanagawa: Kanagawa
 appearance_scheme_one_dark: One Dark
 appearance_scheme_ayu: Ayu
 appearance_scheme_github: GitHub
+media_image_understanding: 이미지 이해
+media_image_generation: 이미지 생성
+media_video_generation: 비디오 생성
+ai_dimension: 벡터 차원
+ai_off: 끄기
+ai_embedding: 임베딩
+ai_rerank: 재정렬
+ai_transcription: 음성 인식
+ai_background: 백그라운드 색인 시 문서 전송 허용
+ai_plugin: 플러그인의 판단 요청 허용
+voice_chat_start: 음성 대화 시작
+voice_chat_stop: 음성 대화 종료
+voice_chat_submit: 지금 보내기
+voice_chat_interrupt: 중단
+voice_chat_listening: 듣는 중
+voice_chat_thinking: 생각 중
+voice_chat_speaking: 말하는 중
+voice_chat_failed: 음성 대화 실패
+voice_chat_unavailable: 먼저 음성 인식 및 합성을 설정하세요
+dictation_api_missing: 먼저 음성 인식을 설정하세요

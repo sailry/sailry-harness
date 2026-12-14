@@ -107,12 +107,20 @@ func (a *App) addHost() {
 	a.Settings.AddHost()
 }
 
+// A peer may omit monitoring while keeping host connections and forwards.
+func (a *App) hasDeviceMonitor() bool {
+	h := a.hosts[a.Host]
+	return a.DeviceManagementEnabled() && (h == nil || !h.MonitorUnavailable)
+}
+
 // hostView is the host page in the main column: a running session opens
 // its conversation. The page is the host's monitor, so
 // the preview's first sample plays while it shows.
 func (a *App) hostView(c *ui.Context) {
 	h, st := a.hostPage()
-	a.sample(c, h)
+	if a.hasDeviceMonitor() {
+		a.sample(c, h)
+	}
 	host.Page(c, st, h, a.hostActions())
 }
 
@@ -123,6 +131,10 @@ func (a *App) hostActions() host.Actions {
 	actions := host.Actions{}
 	if a.Hooks.HostActions != nil {
 		actions = a.Hooks.HostActions(a.Host)
+	}
+	if !a.hasDeviceMonitor() {
+		actions.HideDeviceMetrics = true
+		actions.StopProcess = nil
 	}
 	if actions.OpenSession == nil {
 		node := a.Host

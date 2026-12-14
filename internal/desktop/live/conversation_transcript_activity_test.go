@@ -222,11 +222,7 @@ func TestTranscriptDelegationBatchesReplayInPlace(t *testing.T) {
 		}
 	}
 	count := func(done, total int) string {
-		label := i18n.In("zh-CN", "subagent_count", "completed", done, "total", total)
-		if running := total - done; running > 0 {
-			label += ", " + fmt.Sprintf("%s %d", i18n.In("zh-CN", "chat_running"), running)
-		}
-		return label
+		return i18n.In("zh-CN", "subagent_count", "completed", done, "total", total)
 	}
 	thinking := i18n.In("zh-CN", "turn_awaiting_response")
 	first := batch("first", 10, 2)

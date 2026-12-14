@@ -583,7 +583,7 @@ func (ctrl *controller) renderEditorDialog(c *ui.Context, t Translate) {
 					} else if ed.config != nil {
 						storedName = ed.config.Model
 					}
-					kit.ModelSelect(c.Key("model-select"), kit.ModelSelectProps{
+					kit.ModelSelect(c.Key("model-select"), kit.ModelSelectProps{Placement: "scheduled-task",
 						Label:       t("scheduled_tasks_model"),
 						Placeholder: t("scheduled_tasks_model_placeholder"),
 						Models:      modelOpts,

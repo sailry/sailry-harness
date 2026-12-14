@@ -315,9 +315,7 @@ func (link *Link) publishConnection(slot *outgoingSlot, address EndpointAddress,
 	if previous != nil && previous != connection {
 		_ = previous.Close(0, "peer address changed")
 	}
-	if conn, ok := connection.(*libp2pConnection); ok {
-		link.watchLAN(slot.ctx, conn, listeners)
-	}
+	link.watchConnectionLAN(slot.ctx, connection, listeners)
 }
 
 func (link *Link) compatible(info PeerInfo) error {

@@ -667,7 +667,7 @@ func (s *State) ask(c *ui.Context, q *Ask, actions Actions) {
 				})
 				if q.Other || len(q.Options) == 0 {
 					ui.TextAreaBase(c.Key("answer"), &in.text).Label(i18n.T(c, "interaction_input")).
-						Placeholder(i18n.T(c, "interaction_input")).PlaceholderColor(p.MutedForeground).
+						Placeholder(i18n.T(c, "interaction_input")).PlaceholderColor(p.HeadingInk()).
 						Lines(1, 4).FontSize(14).Padding(8).Radius(p.Radius).Border(1, p.Border).
 						Disabled(locked || len(q.Options) > 0 && !in.other)
 				}

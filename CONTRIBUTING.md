@@ -81,7 +81,9 @@ go run ./cmd/sailry-desktop --data-dir .runtime/profiles/desktop
 ```
 
 The helper directory points source runs at the staged computer-use helper
-because `go run` places its executable in a temporary directory. Store tests
+because `go run` places its executable in a temporary directory. For microphone
+input, `just desktop desktop` prepares capture and builds beside the library
+under `.runtime/native/<goos>-<goarch>/` using the same data directory. Store tests
 and source runs need the FTS-enabled Turso library. `just native` prepares
 the Turso library using its pinned Rust toolchain. Source builds
 check `.runtime/native/<goos>-<goarch>/` from the working directory and the
@@ -425,6 +427,14 @@ come from their native build on the target or the CI native job with
 `-artifacts <dir>`; `-bundle <dir>` copies the shipped set and `-host`
 leaves out the speech and capture libraries.
 
+Desktop includes the microphone capture library. Neither default package
+ships local inference engines or model weights. The optional build tags
+`sailry_with_onnx` and `sailry_with_decision` enable the legacy local engines.
+Use the same tags for the application, the [profile tool](cmd/harness/README.md)
+and both invocations of `native/fetch`. Only an explicit group selection or
+a matching opt-in build stages those libraries. Desktop packaging isolates
+earlier target-specific resources during staging and restores them on exit.
+
 The reference Desktop package is described by `cmd/sailry-desktop/mygo.json`;
 its version matches the executable's product version (`link.CurrentProductVersion()`,
 set from `Identity.Version` via `link.SetProductVersion`).
@@ -469,8 +479,8 @@ go run ./native/fetch -seal .runtime/package/out/darwin-arm64/Sailry.app   # the
 `go run ./native/fetch -seal <path> [-sign <identity>] [-host]` is the step
 after signing. Signing a macOS application rewrites its libraries, so the
 upstream pins no longer describe them. The step writes `native-seal.json` (size
-and SHA-256 of the ONNX Runtime, sherpa-onnx, Turso and capture libraries as
-shipped), rewrites `llama-runtime.json` and the file list of
+and SHA-256 of Turso, capture and any selected inference libraries as
+shipped), rewrites `llama-runtime.json` when present and the file list of
 `python/python-runtime.json` from the signed files, and signs the bundle again
 without `--deep` so the code signature covers these records. The loaders use
 the seal in place of the upstream pins only in `Contents/Resources` of the

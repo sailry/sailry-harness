@@ -98,11 +98,14 @@ func Skeleton(c *ui.Context, p SkeletonProps) ui.Element {
 		radius = h / 2
 	}
 	a := p.Animation
-	if c.Preferences().ReduceMotion {
+	if activityStill(c) {
 		a = SkeletonStatic
 	}
 	band := pal.Hover
 	return e.Draw(func(pt *ui.Painter, r ui.Rect) {
+		if visible := visibleMotionRect(pt, r); visible.W <= 0 || visible.H <= 0 {
+			return
+		}
 		switch a {
 		case SkeletonFade:
 			pt.AnimationFrameRate(FPS)

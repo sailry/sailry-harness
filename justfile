@@ -13,6 +13,8 @@ goos := if os() == "macos" { "darwin" } else { os() }
 goarch := if arch() == "aarch64" { "arm64" } else if arch() == "x86_64" { "amd64" } else { arch() }
 native := justfile_directory() / ".runtime/native" / goos + "-" + goarch
 turso := if os() == "macos" { "libturso_sync_sdk_kit.dylib" } else if os() == "windows" { "turso_sync_sdk_kit.dll" } else { "libturso_sync_sdk_kit.so" }
+capture := if os() == "macos" { "libsailry-capture.dylib" } else if os() == "windows" { "sailry-capture.dll" } else { "libsailry-capture.so" }
+desktop_binary := native / if os() == "windows" { "sailry-desktop.exe" } else { "sailry-desktop" }
 profiles := justfile_directory() / ".runtime/profiles"
 relay := justfile_directory() / "../sailry-relay"
 
@@ -30,7 +32,9 @@ demo:
 
 # Run Harness Desktop with its default data, separate dev data for "dev", or a named test profile.
 desktop name="": native
-    SAILRY_PPROF="${SAILRY_PPROF-127.0.0.1:6061}" SAILRY_HELPERS_DIR={{ quote(native / "helpers") }} go run ./cmd/sailry-desktop {{ if name == "" { "" } else if name == "dev" { "--data-dir " + quote(home_directory() / ".sailry-harness-dev") } else if name =~ '^[A-Za-z0-9_-][A-Za-z0-9_.-]*$' { "--data-dir " + quote(profiles / name) } else { error("Expected a single profile name") } }}
+    [[ "${GOFLAGS:-}" == *sailry_no_speech* ]] || test -f {{ quote(native / capture) }} || sh native/capture/build.sh || echo "Could not prepare microphone capture" >&2
+    go build -o {{ quote(desktop_binary) }} ./cmd/sailry-desktop
+    SAILRY_PPROF="${SAILRY_PPROF-127.0.0.1:6061}" SAILRY_HELPERS_DIR={{ quote(native / "helpers") }} {{ quote(desktop_binary) }} {{ if name == "" { "" } else if name == "dev" { "--data-dir " + quote(home_directory() / ".sailry-harness-dev") } else if name =~ '^[A-Za-z0-9_-][A-Za-z0-9_.-]*$' { "--data-dir " + quote(profiles / name) } else { error("Expected a single profile name") } }}
 
 # Build and run Host against the fixed profile .runtime/profiles/<name>; extra arguments are Host options such as --internet.
 host name="host" *options: native

@@ -11,3 +11,8 @@ knowledge_collection_failures: '%{count} nicht indexiert · %{reason}'
 knowledge_pause: Pausieren
 knowledge_resume: Fortsetzen
 knowledge_update: Aktualisieren
+knowledge_collections_empty: "Noch keine Sammlungen"
+knowledge_collections_hint: "Hier können Sie die Indizierung von Sammlungen verfolgen, pausieren oder aktualisieren, die ein Plugin erstellt hat."
+knowledge_collections_loading: "Sammlungen werden geladen…"
+knowledge_collections_failed: "Sammlungen konnten nicht geladen werden"
+knowledge_collections_partial: "Einige Hosts sind nicht verfügbar"

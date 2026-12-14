@@ -10,6 +10,7 @@ import (
 	"slices"
 	"sync"
 
+	"github.com/sailry/sailry-harness/internal/kernel"
 	"github.com/sailry/sailry-harness/internal/node/moduleapi"
 	"github.com/sailry/sailry-harness/internal/node/store"
 	"github.com/sailry/sailry-harness/internal/protocol"
@@ -24,56 +25,120 @@ type profileModuleServiceEntry struct {
 type profileModuleServices struct {
 	mu       sync.RWMutex // Services may start recovery workers during open.
 	byModule map[string]moduleapi.ModuleService
+	byTopic  map[string]moduleapi.TopicHandler
 	order    []profileModuleServiceEntry
 }
 
-func (n *Node) openModuleServices() error {
-	seen := make(map[string]bool)
-	seenWake := make(map[string]bool)
-	for _, m := range n.modules.Modules {
-		id := m.ID()
-		if seen[id] {
-			return fmt.Errorf("duplicate native module %q", id)
+// A native module may depend on other modules, register scoped contributions,
+// or start work after its profile service is available. Existing modules only
+// need their ModuleServiceProvider implementation.
+func orderNativeModules(modules []moduleapi.Module) ([]moduleapi.Module, error) {
+	byID := make(map[string]moduleapi.Module, len(modules))
+	graph := make([]kernel.Module, 0, len(modules))
+	wakeOwners := map[string]string{}
+	for _, m := range modules {
+		if m == nil {
+			return nil, errors.New("nil native module")
 		}
-		seen[id] = true
+		id := m.ID()
+		if _, ok := byID[id]; ok {
+			return nil, fmt.Errorf("duplicate native module %q", id)
+		}
+		byID[id] = m
+		def := kernel.Module{ID: id}
+		if declaration, ok := m.(interface{ Depends() []string }); ok {
+			def.Requires = declaration.Depends()
+		}
+		graph = append(graph, def)
 		if wake, ok := m.(moduleapi.WakeProvider); ok {
 			ns := wake.WakeNamespace()
 			if err := store.ValidateDispatchName(ns); err != nil {
-				return fmt.Errorf("invalid wake namespace %q for native module %q: %w", ns, id, err)
+				return nil, fmt.Errorf("invalid wake namespace %q for native module %q: %w", ns, id, err)
 			}
-			if seenWake[ns] {
-				return fmt.Errorf("duplicate wake namespace %q", ns)
+			if owner, ok := wakeOwners[ns]; ok {
+				return nil, fmt.Errorf("duplicate wake namespace %q in %s and %s", ns, owner, id)
 			}
-			seenWake[ns] = true
+			wakeOwners[ns] = id
 		}
-		provider, ok := m.(moduleapi.ModuleServiceProvider)
-		if !ok {
-			continue
-		}
-		service, err := provider.OpenModuleService(moduleapi.WithCallEnvironment(n.ctx, n.moduleHostFor(m), ""), n.profile.Ownership.Path)
-		if err != nil {
-			return fmt.Errorf("open native module %q: %w", id, err)
-		}
-		if service == nil {
-			return fmt.Errorf("native module %q opened a nil service", id)
-		}
-		n.profileServices.mu.Lock()
-		if n.profileServices.byModule == nil {
-			n.profileServices.byModule = make(map[string]moduleapi.ModuleService)
-		}
-		n.profileServices.byModule[id] = service
-		n.profileServices.order = append(n.profileServices.order, profileModuleServiceEntry{moduleID: id, service: service})
-		n.profileServices.mu.Unlock()
 	}
-	return nil
+	ordered, err := kernel.Order(graph)
+	if err != nil {
+		return nil, err
+	}
+	result := make([]moduleapi.Module, 0, len(ordered))
+	for _, def := range ordered {
+		result = append(result, byID[def.ID])
+	}
+	return result, nil
+}
+
+func (n *Node) openModuleServices() error {
+	defs := make([]kernel.Module, 0, len(n.modules.Modules))
+	topics := map[string]string{}
+	for _, m := range n.modules.Modules {
+		def := kernel.Module{ID: m.ID()}
+		if d, ok := m.(interface{ Depends() []string }); ok {
+			def.Requires = d.Depends()
+		}
+		if v, ok := m.(interface{ ValidateModule(*kernel.Kit) error }); ok {
+			def.Validate = v.ValidateModule
+		}
+		if r, ok := m.(interface{ RegisterModule(*kernel.Scope) error }); ok {
+			def.Register = r.RegisterModule
+		}
+		def.Boot = func(scope *kernel.Scope) error {
+			if provider, ok := m.(moduleapi.ModuleServiceProvider); ok {
+				service, err := provider.OpenModuleService(moduleapi.WithCallEnvironment(scope.Context(), n.moduleHostFor(m), ""), n.profile.Ownership.Path)
+				if err != nil {
+					return fmt.Errorf("open native module %q: %w", m.ID(), err)
+				}
+				if service == nil {
+					return fmt.Errorf("native module %q opened a nil service", m.ID())
+				}
+				scope.Defer(service.Close)
+				handler, _ := service.(moduleapi.TopicHandler)
+				var kinds []string
+				if handler != nil {
+					kinds = handler.RegisteredTopics()
+					for _, topic := range kinds {
+						if topic == "" {
+							return fmt.Errorf("empty subscription topic in %s", m.ID())
+						}
+						if owner, exists := topics[topic]; exists {
+							return fmt.Errorf("duplicate subscription topic %q in %s and %s", topic, owner, m.ID())
+						}
+						topics[topic] = m.ID()
+					}
+				}
+				n.profileServices.mu.Lock()
+				if n.profileServices.byModule == nil {
+					n.profileServices.byModule = make(map[string]moduleapi.ModuleService)
+					n.profileServices.byTopic = make(map[string]moduleapi.TopicHandler)
+				}
+				for _, topic := range kinds {
+					n.profileServices.byTopic[topic] = handler
+				}
+				n.profileServices.byModule[m.ID()] = service
+				n.profileServices.order = append(n.profileServices.order, profileModuleServiceEntry{moduleID: m.ID(), service: service})
+				n.profileServices.mu.Unlock()
+			}
+			if boot, ok := m.(interface{ BootModule(*kernel.Scope) error }); ok {
+				return boot.BootModule(scope)
+			}
+			return nil
+		}
+		defs = append(defs, def)
+	}
+	var err error
+	n.lifecycle, err = kernel.StartWithEvents(n.ctx, n.domainEvents, defs...)
+	return err
 }
 
 func (n *Node) closeModuleServices() error {
-	var err error
-	for i := len(n.profileServices.order) - 1; i >= 0; i-- {
-		err = errors.Join(err, n.profileServices.order[i].service.Close())
+	if n.lifecycle == nil {
+		return nil
 	}
-	return err
+	return n.lifecycle.Close()
 }
 
 func (host nodeModuleHost) ModuleService(module string) (moduleapi.ModuleService, bool) {
@@ -103,6 +168,8 @@ func (n *Node) notifyProjectTaskWorkReported(ctx context.Context, work protocol.
 }
 
 func (n *Node) hasProjectTaskObserver() bool {
+	n.profileServices.mu.RLock()
+	defer n.profileServices.mu.RUnlock()
 	return slices.ContainsFunc(n.profileServices.order, func(entry profileModuleServiceEntry) bool {
 		_, ok := entry.service.(moduleapi.ProjectTaskWorkObserver)
 		return ok
@@ -226,4 +293,65 @@ func (h nativeModuleHandler) ExecuteCommand(ctx context.Context, host moduleapi.
 		return protocol.Output{}, nil, &protocol.Fault{Code: protocol.ErrorCodeInternal, Message: err.Error()}
 	}
 	return protocol.Output{Kind: protocol.NativeModuleResultKind, Data: &result}, events, nil
+}
+
+// moduleRoutes records native contributions alongside the shared event bus.
+func (n *Node) moduleRoutes() []kernel.Route {
+	var routes []kernel.Route
+	for _, m := range n.modules.Modules {
+		add := func(kind, name string) { routes = append(routes, kernel.Route{Kind: kind, Name: name, Owner: m.ID()}) }
+		if h, ok := m.(moduleapi.CommandHandler); ok {
+			for kind := range h.RegisteredCommands() {
+				add("command", kind)
+			}
+		}
+		if w, ok := m.(moduleapi.WakeProvider); ok {
+			add("wake", w.WakeNamespace())
+		}
+		// Only report contracts declared by assembled modules. Registration
+		// does not authorize an inference request or probe model availability.
+		if n.moduleActive(m) {
+			if feature, ok := m.(moduleapi.AICapabilityProvider); ok {
+				add("provider", "AICapabilityProvider")
+				for _, k := range feature.AICapabilities() {
+					add("capability", string(k))
+				}
+			} else if feature, ok := m.(moduleapi.OCRProvider); ok && feature.ProvidesOCR() {
+				add("capability", string(protocol.AIOCR))
+			}
+			if _, ok := m.(moduleapi.AISpecProvider); ok {
+				add("provider", "AISpecProvider")
+			}
+			if a, ok := m.(moduleapi.AIAdapter); ok {
+				add("provider", "AIAdapter")
+				if manifest, _, valid := aiManifest(m.ID(), a); valid {
+					for _, k := range manifest.Capabilities {
+						if n.hasAICapability(k) {
+							add("driver", string(k))
+						}
+					}
+				}
+			}
+		}
+		if _, ok := m.(moduleapi.OCRPageProvider); ok {
+			add("provider", "OCRPageProvider")
+		}
+		if _, ok := m.(moduleapi.TranscriptionProvider); ok {
+			add("provider", "TranscriptionProvider")
+		}
+		if _, ok := m.(moduleapi.EmbeddingProvider); ok {
+			add("provider", "EmbeddingProvider")
+		}
+		if _, ok := m.(moduleapi.DecisionProvider); ok {
+			add("provider", "DecisionProvider")
+		}
+		if service, ok := (nodeModuleHost{node: n}).ModuleService(m.ID()); ok {
+			if h, ok := service.(moduleapi.TopicHandler); ok {
+				for _, name := range h.RegisteredTopics() {
+					add("topic", name)
+				}
+			}
+		}
+	}
+	return routes
 }

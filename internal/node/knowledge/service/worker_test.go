@@ -80,7 +80,7 @@ func TestWorker(t *testing.T) {
 		// The reader fails the way the Node's does for an undecodable image.
 		recognized, corrupt := 0, true
 		fixture.service.options.OCR = &source.OCR{
-			Signature: func() ([32]byte, error) { return [32]byte{1}, nil },
+			Signature: func(context.Context) ([32]byte, error) { return [32]byte{1}, nil },
 			Parts: func(_ context.Context, name string, _ []byte) ([]office.Part, error) {
 				recognized++
 				if corrupt {

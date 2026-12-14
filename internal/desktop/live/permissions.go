@@ -19,6 +19,7 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/settings"
 	"github.com/sailry/sailry-harness/internal/desktop/shell"
 	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
+	"github.com/sailry/sailry-harness/internal/localmodels/features"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
@@ -158,7 +159,10 @@ func permissionCards(goos string, local protocol.NodeID, entries []permissionEnt
 		}
 		return card
 	}
-	cards := []permissionCard{native(protocol.PermissionsKindFullDisk), native(protocol.PermissionsKindAccessibility), native(protocol.PermissionsKindMicrophone)}
+	cards := []permissionCard{native(protocol.PermissionsKindFullDisk), native(protocol.PermissionsKindAccessibility)}
+	if features.Capture {
+		cards = append(cards, native(protocol.PermissionsKindMicrophone))
+	}
 	for index := range entries {
 		entry := &entries[index]
 		target, connected := device(*entry)
@@ -329,6 +333,11 @@ func (r *Runtime) permissionsFrame() {
 		state.cards = permissionCards(state.probe.goos, local, entries, func(entry permissionEntry) (protocol.NodeID, bool) {
 			return entry.owner.controller.Target(), scope.connected
 		}, state.cards)
+		if root.App.Settings.HideMicrophone {
+			state.cards = slices.DeleteFunc(state.cards, func(card permissionCard) bool {
+				return card.subject == permissionApp && card.kind == protocol.PermissionsKindMicrophone
+			})
+		}
 		refresh = true
 	}
 	if refresh {

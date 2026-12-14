@@ -65,6 +65,89 @@ func TestResultBodyTracksPresentationWithoutReplayingTheTool(t *testing.T) {
 	}
 }
 
+func TestGeneratedMediaRowsFollowTurnAndPresentationOrder(t *testing.T) {
+	m := &windowDockedConversation{session: protocol.SessionID{1}, readOnlyHistory: true}
+	history := view.ConversationToolHistory{Session: &m.session}
+	for _, item := range []struct{ turn, key, kind string }{
+		{"first", "a", "image"}, {"first", "b", "image"},
+		{"first", "note", ""}, {"first", "c", "image"},
+		{"first", "d", "video"}, {"first", "e", "video"},
+		{"first", "f", "other"}, {"first", "g", "other"},
+		{"first", "h", "image"}, {"second", "i", "image"},
+	} {
+		history.Calls = append(history.Calls, view.ConversationToolCall{Turn: item.turn, Key: item.key, Name: item.kind, Sequence: new("1")})
+	}
+	bounds := make(map[string]ui.Rect)
+	m.projectResults(history, func(call view.ConversationToolCall) *view.ActionCard {
+		return &view.ActionCard{GeneratedMedia: call.Name, Body: func(c *ui.Context) {
+			ui.Box(c).Size(32, 32).Draw(func(_ *ui.Painter, r ui.Rect) { bounds[call.Key] = r })
+		}}
+	})
+	window := ui.NewTester(func(c *ui.Context) {
+		ui.Column(c).Fill().Children(func() {
+			m.renderResults(c, "first")
+			m.renderResults(c, "second")
+		})
+	}, 640, 500)
+	window.Frame()
+	var bottom float32
+	for _, row := range [][]string{{"a", "b"}, {"note"}, {"c"}, {"d", "e"}, {"f"}, {"g"}, {"h"}, {"i"}} {
+		y := bounds[row[0]].Y
+		var right float32
+		for _, key := range row {
+			r := bounds[key]
+			if r.H == 0 || r.Y != y || r.Y < bottom || r.X < right {
+				t.Fatalf("unexpected layout for %q in row %v: %v", key, row, bounds)
+			}
+			right = r.X + r.W
+		}
+		bottom = y + bounds[row[0]].H
+	}
+}
+
+func TestGeneratedMediaRowKeepsCallIdentityWhileStreaming(t *testing.T) {
+	m := &windowDockedConversation{session: protocol.SessionID{1}}
+	ids := make(map[string]uint64)
+	present := func(call view.ConversationToolCall) *view.ActionCard {
+		return &view.ActionCard{GeneratedMedia: "image", Body: func(c *ui.Context) {
+			ids[call.Key] = ui.Text(c.Key("stage"), call.State).ID()
+		}}
+	}
+	m.spec.Tools = &view.ConversationToolObserver{PresentRunning: present}
+	history := view.ConversationToolHistory{Session: &m.session, Connected: true, Calls: []view.ConversationToolCall{
+		{Turn: "t", Key: "a", State: "running"},
+	}}
+	window := ui.NewTester(func(c *ui.Context) { m.renderResults(c, "t") }, 640, 200)
+	refresh := func() {
+		clear(ids)
+		m.projectResults(history, present)
+		window.Frame()
+	}
+	refresh()
+	a := ids["a"]
+	history.Calls = append(history.Calls, view.ConversationToolCall{Turn: "t", Key: "b", State: "running"})
+	refresh()
+	b := ids["b"]
+	if a == 0 || a != ids["a"] || b == 0 || b == a {
+		t.Fatalf("appending a call changed the first stage or shared its state: %d, %v", a, ids)
+	}
+	history.Calls[0].State, history.Calls[0].Sequence = "ready", new("1")
+	refresh()
+	if ids["a"] != a || ids["b"] != b || !window.HasText("ready") || !window.HasText("running") {
+		t.Fatalf("completion did not replace the running card in place: %v, %v", ids, window.Texts())
+	}
+	history.Calls[1].Key = "replacement"
+	refresh()
+	if ids["a"] != a || ids["replacement"] == b || ids["replacement"] == 0 {
+		t.Fatalf("a different call inherited the previous stage: %v", ids)
+	}
+	history.Calls[0].Key = "new-row"
+	refresh()
+	if ids["new-row"] == a || ids["new-row"] == 0 {
+		t.Fatalf("a different row inherited the previous stage: %v", ids)
+	}
+}
+
 func TestOnlyCurrentWritableMountPresentsPendingApprovals(t *testing.T) {
 	m := &windowDockedConversation{session: protocol.SessionID{1}}
 	var confirm, cancel func()

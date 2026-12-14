@@ -11,10 +11,11 @@ import (
 
 // reportStartFailure shows why the Desktop cannot start in a native message,
 // the only thing this process shows, and returns the failure for the log.
-func reportStartFailure(name string, failure error) error {
+func reportStartFailure(catalog *i18n.Catalog, failure error) error {
 	mygo.App.SetLanguages(i18n.Languages...)
 	mygo.App.WhenReady(func() {
-		message, detail := startFailureCopy(i18n.MatchPreferred(mygo.App.PreferredLanguages()...), name, failure)
+		lang := i18n.MatchPreferred(mygo.App.PreferredLanguages()...)
+		message, detail := startFailureCopy(lang, catalog.In(lang, "app"), failure)
 		_, _ = mygo.Dialog.Message(mygo.MessageOptions{Type: mygo.MessageError, Message: message, Detail: detail})
 		mygo.App.Quit()
 	})

@@ -11,3 +11,8 @@ knowledge_collection_failures: "%{count} 项未索引 · %{reason}"
 knowledge_pause: 暂停
 knowledge_resume: 继续
 knowledge_update: 更新
+knowledge_collections_empty: "暂无集合"
+knowledge_collections_hint: "插件创建集合后，可在这里查看索引进度、暂停或更新索引。"
+knowledge_collections_loading: "正在加载集合…"
+knowledge_collections_failed: "无法加载集合"
+knowledge_collections_partial: "部分主机不可用"

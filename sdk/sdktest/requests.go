@@ -3,7 +3,7 @@ package sdktest
 import (
 	"github.com/sailry/sailry-harness/internal/client"
 	"github.com/sailry/sailry-harness/internal/link"
-	native "github.com/sailry/sailry-harness/sdk/native/node"
+	native "github.com/sailry/sailry-harness/sdk/native/node/runtime"
 )
 
 type LinkAdmission = link.Admission

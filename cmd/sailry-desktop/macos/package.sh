@@ -88,7 +88,13 @@ if test -n "${APPLE_SIGNING_KEYCHAIN:-}"; then
   security list-keychains -d user -s "$APPLE_SIGNING_KEYCHAIN" ${previous[@]+"${previous[@]}"}
 fi
 
-rm -f -- "$resources/libsailry_iroh.dylib"
+source "$harness_root/native/desktop-resources.sh"
+prepare_desktop_resources
+cleanup_resources() {
+  if test -n "${APPLE_SIGNING_KEYCHAIN:-}"; then restore; fi
+  restore_desktop_resources
+}
+trap cleanup_resources EXIT
 go -C "$harness_root" run ./native/fetch -target "$platform" ${artifacts[@]+"${artifacts[@]}"} -bundle "$resources"
 # Pinned MyGo reaches the helper app's main executable before its sibling.
 # Intel's unsigned sibling must be signed before codesign validates that app.

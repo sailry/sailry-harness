@@ -71,8 +71,8 @@ func TestOverviewLifecycle(t *testing.T) {
 		if !entry.inPanel || entry.state.Open() || len(f.opened) != 1 {
 			t.Fatalf("empty inventory changed the presentation: entry %+v, visibility notifications %v", entry, f.opened)
 		}
-		if !f.tester.HasText(i18n.In("en", "chat_assets_no_output")) || !f.tester.HasText(i18n.In("en", "chat_assets_no_sources")) {
-			t.Fatal("the open panel does not show its empty inventory")
+		if !f.tester.HasText(i18n.In("en", "chat_assets_usage")) || f.tester.HasText(i18n.In("en", "chat_assets_output")) || f.tester.HasText(i18n.In("en", "chat_assets_sources")) {
+			t.Fatal("the empty panel lost its meter or showed unpopulated sections")
 		}
 	})
 

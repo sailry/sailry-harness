@@ -94,12 +94,12 @@ func crawlAllowed() []struct{ path, reason string } {
 }
 
 var crawlSections = []settings.Section{settings.General, settings.Appearance, settings.Conversation, settings.Shortcuts, settings.Dictation,
-	settings.Providers, settings.Connectors, settings.Teams, settings.Plugins, settings.Skills, settings.Knowledge, settings.Decision,
+	settings.Providers, settings.Media, settings.Connectors, settings.Teams, settings.Plugins, settings.Skills, settings.Knowledge, settings.Decision,
 	settings.Terminal, settings.Connections, settings.Hooks, settings.Runtime, settings.OCR, settings.Permissions, settings.Backup, settings.About}
 
 // crawlPluginPages are the settings pages the bundled plugins contribute, by
 // their label.
-var crawlPluginPages = []string{"Media models", "Memory", "Browser"}
+var crawlPluginPages = []string{"Memory", "Browser"}
 
 type crawlTransport struct {
 	link.Transport

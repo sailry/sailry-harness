@@ -249,3 +249,53 @@ func TestRefreshAccountAfterCooldown(t *testing.T) {
 		})
 	}
 }
+
+func TestAccountQuotaReset(t *testing.T) {
+	t.Parallel()
+	now := time.Unix(1800000000, 0)
+	for _, tc := range []struct {
+		name, body   string
+		long, cancel bool
+		want         time.Duration
+	}{
+		{"reset timestamp", `{"error":{"type":"usage_limit_reached","resets_at":1800001800}}`, true, false, 30 * time.Minute},
+		{"reset delay", `{"error":{"code":"usage_limit_reached","resets_in_seconds":1200}}`, true, false, 20 * time.Minute},
+		{"ordinary request budget", `{"error":{"type":"usage_limit_reached","resets_in_seconds":1200}}`, false, false, 0},
+		{"no reset", `{"error":{"code":"insufficient_quota"}}`, true, false, 0},
+		{"past reset", `{"error":{"type":"usage_limit_reached","resets_at":1799999900}}`, true, false, 0},
+		{"after task deadline", `{"error":{"type":"usage_limit_reached","resets_in_seconds":3700}}`, true, false, 0},
+		{"stop during pause", `{"error":{"type":"usage_limit_reached","resets_in_seconds":1200}}`, true, true, 20 * time.Minute},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			timer := &policyClock{now: now}
+			if tc.cancel {
+				timer.cancel = cancel
+			}
+			recovery := StreamRecovery{}
+			if tc.long {
+				recovery.QuotaDeadline = now.Add(time.Hour)
+			}
+			rejected := fantasy.StreamPart{Type: fantasy.StreamPartTypeError, Error: &fantasy.ProviderError{StatusCode: 429, ResponseBody: []byte(tc.body)}}
+			fake := &policyModel{responses: [][]fantasy.StreamPart{{rejected}, {textPart("back"), finishPart()}}}
+			err := RunWithRecovery(ctx, fake, fantasy.Call{}, Main, timer, nil, nil, recovery)
+			if tc.want == 0 {
+				if err == nil || Classify(err).Kind != Quota || fake.calls != 1 || len(timer.delays) != 0 {
+					t.Fatalf("err=%v calls=%d waits=%v", err, fake.calls, timer.delays)
+				}
+				return
+			}
+			if len(timer.delays) != 1 || timer.delays[0] < tc.want-time.Second || timer.delays[0] > tc.want {
+				t.Fatalf("waits=%v, want %v", timer.delays, tc.want)
+			}
+			if tc.cancel {
+				if err == nil || Classify(err).Kind != Cancelled || fake.calls != 1 {
+					t.Fatalf("cancelled: err=%v calls=%d", err, fake.calls)
+				}
+			} else if err != nil || fake.calls != 2 {
+				t.Fatalf("resume: err=%v calls=%d", err, fake.calls)
+			}
+		})
+	}
+}

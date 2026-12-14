@@ -5,6 +5,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/composer"
+	"github.com/sailry/sailry-harness/internal/desktop/kit"
 	view "github.com/sailry/sailry-harness/internal/desktop/viewapi"
 	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
 	"github.com/sailry/sailry-harness/internal/protocol"
@@ -89,8 +90,30 @@ func (m *windowDockedConversation) renderResults(c *ui.Context, turn string) {
 	if m.closed || m.resultSession != m.session || m.resultReadOnly != m.readOnlyHistory {
 		return
 	}
-	for _, result := range m.results[turn] {
-		result.card.Render(c.Key(result.key))
+	for results := m.results[turn]; len(results) > 0; {
+		first := &results[0]
+		kind := first.card.GeneratedMedia
+		if kind != "image" && kind != "video" {
+			first.card.Render(c.Key(first.key))
+			results = results[1:]
+			continue
+		}
+		n := 1
+		for n < len(results) && results[n].card.GeneratedMedia == kind {
+			n++
+		}
+		// Anchor even a single card to the first call as the row grows.
+		row := results[:n]
+		key := "generated-media:" + turn + ":" + kind + ":" + first.key
+		// Own both keys here: the kit and card body can set their own root keys.
+		ui.Column(c.Key(key)).FillWidth().MinWidth(0).Shrink(0).Children(func() {
+			kit.GeneratedMediaRow(c, kind, n, func(c *ui.Context, i int) {
+				ui.Column(c.Key(row[i].key)).FillWidth().MinWidth(0).AlignItems(ui.Start).Children(func() {
+					row[i].card.Render(c)
+				})
+			})
+		})
+		results = results[n:]
 	}
 }
 

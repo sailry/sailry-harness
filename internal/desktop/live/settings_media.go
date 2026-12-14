@@ -2,6 +2,7 @@ package live
 
 import (
 	"fmt"
+	"maps"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
@@ -10,7 +11,7 @@ import (
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
-// Settings › Media models: the model the Node Settings shows uses for
+// Settings › AI capabilities: the model the Node Settings shows uses for
 // vision and for generating images, video and speech. The assignments and
 // the models offered are read again whenever the providers or the
 // assignments change, and a choice saves all four at the revision read.
@@ -33,10 +34,11 @@ type mediaSaveKey struct {
 func (r *Runtime) BindMediaSettings() settings.WindowBinding {
 	m := r.App.Settings
 	return settings.WindowBinding{
-		Blocked: func(string) { m.Media = settings.Stored[[4]string]{Pending: true} },
+		Blocked: func(string) { m.AI = nil; m.Media = settings.Stored[[4]string]{Pending: true} },
 		Mount: func(target settings.PageTarget) settings.PageBinding {
 			owner := r.runtimeFor(target.Node)
 			owner.media.seen = ""
+			m.AI = nil
 			m.Media = settings.Stored[[4]string]{}
 			m.SaveMedia = func() {
 				if target.Current() {
@@ -48,8 +50,12 @@ func (r *Runtime) BindMediaSettings() settings.WindowBinding {
 			follow := func() {
 				source, revision := owner.controller.ProviderRevision(), owner.snapshot().MediaSettings.Revision
 				if !seen || providers != source || assignments != revision {
+					sourceChanged := !seen || providers != source
 					seen, providers, assignments = true, source, revision
 					owner.followMedia(owner.snapshot())
+					if m.AI == nil || sourceChanged {
+						owner.readAICapabilities(target)
+					}
 				}
 			}
 			return settings.PageBinding{
@@ -62,6 +68,7 @@ func (r *Runtime) BindMediaSettings() settings.WindowBinding {
 				Close: func() {
 					m.Media, m.MediaOptions, m.MediaUnavailable = settings.Stored[[4]string]{}, nil, [4]bool{}
 					m.SaveMedia = nil
+					m.AI = nil
 				},
 			}
 		},
@@ -201,7 +208,9 @@ func mediaKey(binding protocol.MediaBinding) string {
 // and an unknown outcome are toasts and keep the choices as the draft; the
 // assignments are then read again, so that the next choice saves at the
 // Node's revision.
-func (r *Runtime) saveMedia() {
+func (r *Runtime) saveMedia() { r.saveMediaThen(nil) }
+
+func (r *Runtime) saveMediaThen(done func()) {
 	field := &r.App.Settings.Media
 	page := r.currentSettingsPage(settings.Media)
 	if page == nil || field.Pending {
@@ -242,6 +251,66 @@ func (r *Runtime) saveMedia() {
 		field.Draft = field.Saved
 		if value.Revision >= field.Revision {
 			r.projectMedia(value, nil, false)
+			if done != nil && field.Saved == key.bindings {
+				done()
+			}
 		}
+	})
+}
+
+// Keep the editor tied to the managed Node and this mount, even across a
+// disconnect or a provider update while the settings request is in flight.
+func (r *Runtime) readAICapabilities(target settings.PageTarget) {
+	providers := r.controller.ProviderRevision()
+	r.async(func() {
+		out, err := r.controller.Do(target.Context, protocol.Command{Kind: "read_ai_settings"})
+		r.enqueue(func(c *ui.Context) {
+			if !target.Current() || providers != r.controller.ProviderRevision() {
+				return
+			}
+			v, ok := detail[protocol.AISettings](out.Data)
+			if err != nil || !ok || out.Kind != "ai_settings" {
+				if err != nil {
+					r.reportKeys(c, err, "media_load_failed", "media_load_failed", "media_load_failed")
+				}
+				return
+			}
+			m := r.App.Settings
+			if m.AI != nil && m.AI.Saved.Revision > v.Revision {
+				return
+			}
+			a := &settings.AIEditor{}
+			a.Update(v, r.snapshot().Providers)
+			m.AI = a
+			a.UseMedia = func(k protocol.AICapability) {
+				if !target.Current() || m.AI != a || a.Pending {
+					return
+				}
+				r.saveMediaThen(func() {
+					next := protocol.AISettings{Revision: a.Saved.Revision, Bindings: maps.Clone(a.Saved.Bindings)}
+					delete(next.Bindings, k)
+					a.Save(next)
+				})
+			}
+			a.Save = func(input protocol.AISettings) {
+				if !target.Current() || m.AI != a || a.Pending {
+					return
+				}
+				a.Pending = true
+				r.saveSetting(protocol.Command{Kind: "save_ai_settings", Data: input}, settings.MediaMessages, func(saved protocol.Output, ok bool) {
+					if !target.Current() || m.AI != a {
+						return
+					}
+					a.Pending = false
+					next, valid := detail[protocol.AISettings](saved.Data)
+					if !ok || !valid || saved.Kind != "ai_settings" {
+						r.readAICapabilities(target)
+						return
+					}
+					next.Capabilities, next.Specs, next.Drivers = a.Saved.Capabilities, a.Saved.Specs, a.Saved.Drivers
+					a.Update(next, r.snapshot().Providers)
+				})
+			}
+		})
 	})
 }

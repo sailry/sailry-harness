@@ -252,6 +252,14 @@ func TestSDKTruncatedStreamsRetryTheSameRequestAndResetOutput(t *testing.T) {
 	} {
 		cases = append(cases, streamCase{name, "responses", prefixes["responses"] + "data: " + event + "\n\n", interrupted, Unavailable})
 	}
+	const timeout = "Upstream response stream timed out"
+	for name, event := range map[string]string{
+		"timeout unavailable": `{"type":"response.failed","response":{"error":{"code":"unavailable","message":"` + timeout + `"}}}`,
+		"timeout message":     `{"type":"error","message":"` + timeout + `"}`,
+	} {
+		cases = append(cases, streamCase{name, "responses", prefixes["responses"] + "data: " + event + "\n\n", timeout, Unavailable})
+	}
+	cases = append(cases, streamCase{"timeout code", "responses", prefixes["responses"] + `data: {"type":"error","code":"upstream_stream_timeout","message":"Timeout"}` + "\n\n", "Timeout", Unavailable})
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			kind := tc.kind

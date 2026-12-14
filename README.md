@@ -73,6 +73,7 @@ See the [architecture guide](ARCHITECTURE.md) for ownership boundaries, storage,
 
 Downstream products use the public [`sdk/`](sdk/) and [`apps/mobile/`](apps/mobile/) packages. Packages under `internal/` are not public APIs.
 
+- [Modular applications](docs/modules.md) covers the minimal GUI, interchangeable runtimes, lifecycle and dependency checks.
 - **[Go Desktop](sdk/desktop/):** assemble native desktop apps, pages, panels, and settings.
 - **[Go Node](sdk/native/node/) and [Host](sdk/host/):** register agent tools and assemble a headless Host.
 - **[Flutter mobile](apps/mobile/):** build Android and iOS controllers with product-specific views.

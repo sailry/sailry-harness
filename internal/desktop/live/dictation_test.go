@@ -1,3 +1,5 @@
+//go:build sailry_with_onnx && !sailry_no_speech && !sailry_no_onnx
+
 package live
 
 import (
@@ -19,10 +21,12 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/sailry/sailry-harness/internal/assembly/desktop"
 	"github.com/sailry/sailry-harness/internal/client"
 	"github.com/sailry/sailry-harness/internal/desktop/composer"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/preferences"
+	"github.com/sailry/sailry-harness/internal/desktop/settings"
 	"github.com/sailry/sailry-harness/internal/desktop/shell"
 	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
 	"github.com/sailry/sailry-harness/internal/protocol"
@@ -626,3 +630,127 @@ func walkDictation(t *testing.T) {
 type roundTrip func(*http.Request) (*http.Response, error)
 
 func (f roundTrip) RoundTrip(request *http.Request) (*http.Response, error) { return f(request) }
+
+func TestSpeechPreferences(t *testing.T) {
+	stored := preferences.Default()
+	if stored.DictationModel() != nil || stored.DictationLanguage() != "auto" || stored.DictationMicrophone() != nil {
+		t.Fatalf("default dictation preferences = %+v", stored.Dictation)
+	}
+	speech, chosen := speechModels(stored.DictationModel(), nil)
+	if len(speech) != 1 || speech[0].ID != "" || chosen != 0 {
+		t.Fatalf("speech models = %+v, selected %d", speech, chosen)
+	}
+	id, microphone := protocol.NewModelID(), "usb"
+	picked, valid := speechSelection(id.String())
+	if !valid || picked == nil || *picked != id {
+		t.Fatalf("speech selection = %v, %v", picked, valid)
+	}
+	if none, valid := speechSelection(""); !valid || none != nil {
+		t.Fatalf("recommended speech selection = %v, %v", none, valid)
+	}
+	if _, valid := speechSelection("s1"); valid {
+		t.Fatal("a Node model ID is taken for a speech model")
+	}
+	stored.Dictation = &preferences.Dictation{Microphone: &microphone, Language: "chinese", Model: picked}
+	if _, chosen := speechModels(stored.DictationModel(), nil); chosen != -1 {
+		t.Fatalf("an unlisted speech model is selected at %d", chosen)
+	}
+	if stored.DictationLanguage() != "chinese" || *stored.DictationMicrophone() != "usb" || *stored.DictationModel() != id {
+		t.Fatalf("dictation preferences = %+v", stored.Dictation)
+	}
+	encoded, err := json.Marshal(stored.Dictation)
+	if err != nil || string(encoded) != `{"microphone":"usb","language":"chinese","model":"`+id.String()+`"}` {
+		t.Fatalf("dictation preferences encode as %s, %v", encoded, err)
+	}
+
+}
+
+// checkSpeechLibrary covers the library's speech models, which the
+// controller holds: a hub result takes the state of the registered model
+// from its source, a definition with other files for a registered source is
+// refused, and a removal deletes the files and gives dictation back the
+// recommended model.
+func checkSpeechLibrary(t *testing.T) {
+	directory := filepath.Join(t.TempDir(), "desktop")
+	id := protocol.NewModelID()
+	source := protocol.ModelsSource{Hub: protocol.ModelsHubHuggingFace, Repository: "org/voice", Revision: "0123456789abcdef0123456789abcdef01234567"}
+	definition := protocol.ModelsDefinition{Source: source, Name: "Voice", License: "mit", Format: protocol.ModelsFormat{Kind: "sense_voice", Data: &protocol.ModelsFormatSenseVoicePayload{}}}
+	files := filepath.Join(directory, "models", "speech", id.String())
+	if err := os.MkdirAll(files, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"model.onnx", "tokens.txt"} {
+		content := []byte("fixture " + name)
+		sum := sha256.Sum256(content)
+		definition.Assets = append(definition.Assets, protocol.ModelsAsset{Source: source, Path: name, Name: name, Bytes: uint64(len(content)), Sha256: hex.EncodeToString(sum[:])})
+		if err := os.WriteFile(filepath.Join(files, name), content, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	index, err := json.Marshal([]models.Record{{ID: id, Installed: true, Definition: definition}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(directory, "models", "speech.json"), index, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	manager, err := models.Open(ctx, models.Options{Directory: directory, Transport: roundTrip(func(*http.Request) (*http.Response, error) {
+		return nil, errors.New("no network in tests")
+	})})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := &Runtime{ctx: ctx, cancel: cancel, App: shell.NewLiveWithAssembly(&viewmodel.Data{Workspace: &viewmodel.Workspace{}}, desktop.Harness()),
+		Preferences: preferences.Open(filepath.Join(directory, "preferences.json"))}
+	r.dictation.manager = manager
+	defer func() {
+		if err := r.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
+	r.Preferences.Data.Dictation = &preferences.Dictation{Language: "english", Model: &id}
+
+	item := protocol.ModelsItem{Source: protocol.ModelsSource{Hub: source.Hub, Repository: source.Repository, Revision: "main"}, Name: "Voice", Format: definition.Format}
+	held := r.libraryHeld(r)
+	holding, registered := held(item)
+	if !registered || holding.id != id.String() || holding.status != viewmodel.ModelInstalled {
+		t.Fatalf("held speech model = %+v, %v", holding, registered)
+	}
+	other := item
+	other.Source.Revision = "fedcba9876543210fedcba9876543210fedcba98"
+	if _, registered := held(other); registered {
+		t.Fatal("another commit counts as the registered model")
+	}
+	rows := libraryRows([]protocol.ModelsItem{item}, nil, nil, held)
+	if rows[0].Status != viewmodel.ModelInstalled || rows[0].License != "mit" || !rows[0].Current || rows[0].Kind != settings.ModelsSpeech {
+		t.Fatalf("speech library row = %+v", rows[0])
+	}
+	managed, selected := speechModels(&id, manager)
+	if len(managed) != 2 || selected != 1 || managed[0].Removable || !managed[1].Removable || managed[1].Version != source.Revision || managed[1].License != "mit" {
+		t.Fatalf("speech rows = %+v, selected %d", managed, selected)
+	}
+
+	// The same source with other files is refused and registers nothing.
+	conflict := definition
+	conflict.Assets = slices.Clone(definition.Assets)
+	conflict.Assets[0].Bytes++
+	r.addSpeechModel(conflict)
+	if entries := manager.Entries(); len(entries) != 1 {
+		t.Fatalf("a conflicting definition left %d models", len(entries))
+	}
+
+	r.deleteSpeechModel(id.String())
+	if entries := manager.Entries(); len(entries) != 0 {
+		t.Fatalf("the removal left %+v", entries)
+	}
+	if _, err := os.Stat(files); !os.IsNotExist(err) {
+		t.Fatalf("the removal left the files: %v", err)
+	}
+	if r.Preferences.Data.DictationModel() != nil {
+		t.Fatal("dictation still names the removed model")
+	}
+	if _, registered := r.libraryHeld(r)(item); registered {
+		t.Fatal("the removed model is still held")
+	}
+}

@@ -48,7 +48,7 @@ func (pr *Project) editorCloseDialog(c *ui.Context) {
 		pr.finishEditorClose(request)
 	case 2:
 		request.saving = true
-		pr.Actions.SaveFile(c, request.path, item.draft+item.suffix)
+		pr.Actions.SaveFile(c, request.path, item.draftText())
 	}
 	if !request.open && !state.saving && pr.closing == request {
 		pr.closing = nil

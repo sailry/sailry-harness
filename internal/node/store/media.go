@@ -7,23 +7,15 @@ import (
 	"strings"
 
 	"github.com/sailry/sailry-harness/internal/node/agent/model"
+	"github.com/sailry/sailry-harness/internal/node/contract"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
 // mediaKinds lists the purposes a model can be assigned to, in display order.
 var mediaKinds = []protocol.MediaKind{protocol.MediaKindVision, protocol.MediaKindImage, protocol.MediaKindVideo, protocol.MediaKindSpeech}
 
-// MediaAssignment is one purpose's binding as captured when a turn was admitted.
-type MediaAssignment struct {
-	Model string `json:"model"`
-	// Provider is absent when the bound model could not run at admission. The
-	// purpose then has no model; it never falls back to another one.
-	Provider *protocol.ConversationProvider `json:"provider,omitempty"`
-}
-
-// MediaCapture holds the assigned purposes only. An absent purpose follows
-// the conversation model.
-type MediaCapture map[protocol.MediaKind]MediaAssignment
+type MediaAssignment = contract.MediaAssignment
+type MediaCapture = contract.MediaCapture
 
 // ReadMediaSettings returns the saved bindings and names every bound purpose
 // whose model cannot run now.
@@ -45,13 +37,68 @@ func ReadMediaSettings(ctx context.Context, db *sql.Conn) (protocol.MediaSetting
 	return *saved, nil
 }
 
+// CapturePinnedSpeech checks both routing layers in the same read as the
+// provider capture. No credentials or unrelated media models are resolved.
+func CapturePinnedSpeech(ctx context.Context, db *sql.Conn, expected protocol.SpeechBindingPin) (MediaCapture, error) {
+	ai, err := ReadAISettings(ctx, db)
+	if err != nil {
+		return nil, err
+	}
+	conflict := func() error { return fault(protocol.ErrorCodeRevisionConflict, "speech configuration changed") }
+	if _, bound := ai.Bindings[protocol.AISpeech]; bound || ai.Revision != expected.AIRevision {
+		return nil, conflict()
+	}
+	media, err := readPersonalSetting[protocol.MediaSettings](ctx, db, "media")
+	if err != nil {
+		return nil, err
+	}
+	if media == nil || media.Revision != expected.MediaRevision {
+		return nil, conflict()
+	}
+	b := media.Bindings[protocol.MediaKindSpeech]
+	if b == nil || b.Provider != expected.Provider || b.Model != expected.Model {
+		return nil, conflict()
+	}
+	provider, _, err := MediaProvider(ctx, db, protocol.MediaKindSpeech, *b)
+	if err != nil {
+		return nil, err
+	}
+	if provider == nil || provider.ID != expected.Provider || provider.Revision != expected.ProviderRevision {
+		return nil, conflict()
+	}
+	return MediaCapture{protocol.MediaKindSpeech: {Model: b.Model, Provider: provider}}, nil
+}
+
 // CaptureMedia freezes the per-purpose assignments for one admitted turn.
 func CaptureMedia(ctx context.Context, db *sql.Conn) (MediaCapture, error) {
 	saved, err := readPersonalSetting[protocol.MediaSettings](ctx, db, "media")
-	if err != nil || saved == nil {
-		return MediaCapture{}, err
+	if err != nil {
+		return nil, err
 	}
-	return captureMedia(ctx, db, *saved)
+	capture := MediaCapture{}
+	if saved != nil {
+		capture, err = captureMedia(ctx, db, *saved)
+		if err != nil {
+			return nil, err
+		}
+	}
+	ai, err := ReadAISettings(ctx, db)
+	if err != nil {
+		return nil, err
+	}
+	for _, kind := range []protocol.MediaKind{protocol.MediaKindVision, protocol.MediaKindImage, protocol.MediaKindVideo} {
+		k := protocol.AICapability(kind)
+		b, ok := ai.Bindings[k]
+		if !ok {
+			continue
+		}
+		assignment := MediaAssignment{Model: b.Model, AIRevision: &ai.Revision}
+		if p, err := CaptureAIProvider(ctx, db, k, b); err == nil {
+			assignment.Provider = &p
+		}
+		capture[kind] = assignment
+	}
+	return capture, nil
 }
 
 func captureMedia(ctx context.Context, db *sql.Conn, settings protocol.MediaSettings) (MediaCapture, error) {
@@ -161,18 +208,15 @@ func MediaModels(ctx context.Context, db *sql.Conn) ([]protocol.MediaCandidate, 
 // DefaultManagedMediaBinding returns the highest-priority enabled managed
 // provider model that can run kind, or nil when no managed model matches.
 func DefaultManagedMediaBinding(ctx context.Context, db *sql.Conn, kind protocol.MediaKind) (*protocol.MediaBinding, error) {
-	return defaultManagedMediaBinding(ctx, db, kind, func(entry protocol.ConversationModel) bool {
-		return kind != protocol.MediaKindSpeech || model.ModelSupportsSpeechTTS(entry)
-	})
+	return defaultManagedMediaBinding(ctx, db, kind)
 }
 
-// DefaultManagedMusicBinding returns the highest-priority enabled managed
-// provider model that declares music generation capability.
+// DefaultManagedMusicBinding uses the music endpoint independently of TTS.
 func DefaultManagedMusicBinding(ctx context.Context, db *sql.Conn) (*protocol.MediaBinding, error) {
-	return defaultManagedMediaBinding(ctx, db, protocol.MediaKindSpeech, model.ModelSupportsMusic)
+	return defaultManagedMediaBinding(ctx, db, model.MusicKind)
 }
 
-func defaultManagedMediaBinding(ctx context.Context, db *sql.Conn, kind protocol.MediaKind, match func(protocol.ConversationModel) bool) (*protocol.MediaBinding, error) {
+func defaultManagedMediaBinding(ctx context.Context, db *sql.Conn, kind protocol.MediaKind) (*protocol.MediaBinding, error) {
 	listed, err := providerList(ctx, db)
 	if err != nil {
 		return nil, err
@@ -188,7 +232,7 @@ func defaultManagedMediaBinding(ctx context.Context, db *sql.Conn, kind protocol
 			continue
 		}
 		for _, entry := range captured.Models {
-			if entry.Locked || (match != nil && !match(entry)) {
+			if entry.Locked {
 				continue
 			}
 			if _, supported := model.MediaChannelFor(kind, captured, entry); !supported {

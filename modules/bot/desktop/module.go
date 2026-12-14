@@ -1,7 +1,6 @@
 package botdesktop
 
 import (
-	"cmp"
 	"context"
 	"encoding/hex"
 	"encoding/json"
@@ -42,12 +41,17 @@ func Register(opts ...Option) shell.Module {
 			opt(&cfg)
 		}
 	}
+	targets := cfg.sidebarEmbed
+	if cfg.welcomeTargets != nil {
+		targets = *cfg.welcomeTargets
+	}
 	return func(assembly *shell.Assembly) {
 		router := &botLinkRouter{cfg: cfg}
 		paneHost := newBotPaneHost()
 		page := shell.NativePage{
-			Page:     PageID,
-			HideRail: cfg.sidebarEmbed,
+			Page:                     PageID,
+			HideRail:                 cfg.sidebarEmbed,
+			StandaloneWithoutSidebar: cfg.sidebarEmbed,
 			Feature: shell.Feature{
 				ID:            string(PageID),
 				Icon:          botIcon,
@@ -59,7 +63,12 @@ func Register(opts ...Option) shell.Module {
 				if !ok {
 					return shell.WindowBinding{}
 				}
-				ctrl := newController(window.Context, services, window.Visible, cfg, router)
+				windowConfig := cfg
+				if !window.ProjectsEnabled {
+					windowConfig.sidebarEmbed = false
+					windowConfig.projectMentions = false
+				}
+				ctrl := newController(window.Context, services, window.Visible, windowConfig, router)
 				ctrl.paneHost = paneHost
 				ctrl.windowApp = window.App
 				paneHost.attach(window.App, ctrl)
@@ -73,8 +82,10 @@ func Register(opts ...Option) shell.Module {
 					Close:           ctrl.close,
 					WorkspaceTarget: ctrl.workspaceTarget,
 				}
-				if cfg.sidebarEmbed {
+				if cfg.sidebarSection {
 					binding.SidebarSections = ctrl.sidebarSections
+				}
+				if targets {
 					binding.WelcomeTargets = ctrl.welcomeTargets
 				}
 				return binding
@@ -279,13 +290,15 @@ type controller struct {
 	sidebarQuery    string
 	sidebarSort     int // 0=updated, 1=created, 2=name
 	sidebarArchived bool
+	sidebarCache    sidebarRowCache
 	selectedNode    protocol.NodeID
 	selectedKey     string
 	profileKey      string
 
 	contacts     []ContactView
 	contactByKey map[string]ContactView
-	sessions     map[protocol.SessionID]viewapi.Session
+	catalog      contactCatalog
+	sessions     map[protocol.SessionID]*viewapi.Session
 	roleDetails  map[string]roleMeta
 	teamDetails  map[string]teamMeta
 	memoryRev    uint64
@@ -322,7 +335,7 @@ func newController(parent context.Context, services viewapi.Services, visible fu
 		router:             router,
 		selectedNode:       services.Node,
 		contactByKey:       make(map[string]ContactView),
-		sessions:           make(map[protocol.SessionID]viewapi.Session),
+		sessions:           make(map[protocol.SessionID]*viewapi.Session),
 		roleDetails:        make(map[string]roleMeta),
 		teamDetails:        make(map[string]teamMeta),
 		contactPermissions: make(map[string]protocol.Permission),
@@ -355,6 +368,7 @@ func (p *controller) close() {
 	}
 	p.closed = true
 	p.resetSessionPreviews()
+	p.resetCatalog()
 	if p.router != nil {
 		p.router.detach(p)
 	}
@@ -426,12 +440,6 @@ func (p *controller) sync() {
 		return
 	}
 	p.rebuildCatalog()
-	if active := p.activeNode(); active != p.stateNode {
-		p.stateNode = active
-		p.stateLoaded = false
-		p.stateRetryAt = time.Time{}
-		clear(p.pinnedContacts)
-	}
 	if !p.stateLoaded && !p.stateLoading && p.connected() && !time.Now().Before(p.stateRetryAt) {
 		p.refreshBotState()
 	}
@@ -456,18 +464,22 @@ func resolveModelDisplayName(snap *protocol.Snapshot, rm *protocol.RoleModel) st
 		return ""
 	}
 	if snap != nil {
-		for _, prov := range snap.Providers {
+		for i := range snap.Providers {
+			prov := &snap.Providers[i]
 			if prov.ID != rm.Provider {
 				continue
 			}
-			for _, m := range prov.Models {
+			for j := range prov.Models {
+				m := &prov.Models[j]
 				if m.ID == modelID && m.DisplayName != nil && strings.TrimSpace(*m.DisplayName) != "" {
 					return strings.TrimSpace(*m.DisplayName)
 				}
 			}
 		}
-		for _, prov := range snap.Providers {
-			for _, m := range prov.Models {
+		for i := range snap.Providers {
+			prov := &snap.Providers[i]
+			for j := range prov.Models {
+				m := &prov.Models[j]
 				if m.ID == modelID && m.DisplayName != nil && strings.TrimSpace(*m.DisplayName) != "" {
 					return strings.TrimSpace(*m.DisplayName)
 				}
@@ -483,287 +495,24 @@ func resolveModelDisplayName(snap *protocol.Snapshot, rm *protocol.RoleModel) st
 func (p *controller) rebuildCatalog() {
 	defer p.refreshSessionPreviews()
 	nodeID := p.activeNode()
+	// Node-local pins must be reset before projecting the new node, including
+	// when openSession drives a rebuild outside the normal sync path.
+	if nodeID != p.stateNode {
+		p.stateNode = nodeID
+		p.stateLoaded = false
+		p.stateRetryAt = time.Time{}
+		clear(p.pinnedContacts)
+	}
 	var snap *protocol.Snapshot
 	if p.services.Snapshot != nil {
 		snap, _ = p.services.Snapshot(nodeID)
 	}
-	clear(p.contacts)
-	p.contacts = p.contacts[:0]
-	clear(p.contactByKey)
-	clear(p.sessions)
-	clear(p.roleDetails)
-	clear(p.teamDetails)
 	if snap == nil {
+		p.resetCatalog()
 		return
 	}
-	p.memoryRev = snap.MemoryRevision
+	p.syncCatalog(nodeID, snap)
 
-	roleByID := make(map[protocol.RoleID]protocol.RoleProfile, len(snap.Roles))
-	for _, r := range snap.Roles {
-		roleByID[r.ID] = r
-		key := "role:" + r.ID.String()
-		model := ""
-		if r.Model != nil {
-			model = r.Model.Model
-		}
-		skills := slices.Clone(r.Skills)
-		for _, skill := range r.BotSkills {
-			if skill.Enabled != nil && !*skill.Enabled {
-				continue
-			}
-			if name := cmp.Or(skill.Name, skill.ID); name != "" && !slices.Contains(skills, name) {
-				skills = append(skills, name)
-			}
-		}
-		p.roleDetails[key] = roleMeta{
-			Skills:      skills,
-			Model:       model,
-			Description: strings.TrimSpace(r.Description),
-		}
-	}
-
-	type deskActivity struct {
-		last          int64
-		creationOrder uint64
-		current       *viewapi.Session
-		sessions      []viewapi.Session
-		archived      []viewapi.Session
-		replying      bool
-	}
-	desks := make(map[string]deskActivity)
-	for i := range snap.Sessions {
-		s := snap.Sessions[i]
-		p.sessions[s.ID] = s
-		if s.Project != nil || s.Delegation != nil {
-			continue
-		}
-		target := p.deskRecipient(s)
-		if target == "" {
-			continue
-		}
-		info := desks[target]
-		if s.CreationOrder > info.creationOrder {
-			info.creationOrder = s.CreationOrder
-		}
-		if !s.Archived {
-			info.sessions = append(info.sessions, s)
-			if info.current == nil || s.CreationOrder > info.current.CreationOrder {
-				cp := s
-				info.current = &cp
-			}
-		} else {
-			info.archived = append(info.archived, s)
-		}
-		if run := s.Activity.Run; run != nil {
-			if !s.Archived && (run.Status == protocol.ConversationStatusRunning || run.Status == protocol.ConversationStatusQueued) {
-				info.replying = true
-			}
-			if run.StartedMs != nil {
-				info.last = max(info.last, *run.StartedMs)
-			}
-			if run.FinishedMs != nil {
-				info.last = max(info.last, *run.FinishedMs)
-			}
-		}
-		desks[target] = info
-	}
-	for target, info := range desks {
-		sortByActivity := func(a, b viewapi.Session) int {
-			la, lb := sessionLastActivity(a), sessionLastActivity(b)
-			if la != lb {
-				return cmp.Compare(lb, la)
-			}
-			return cmp.Compare(b.CreationOrder, a.CreationOrder)
-		}
-		slices.SortFunc(info.sessions, sortByActivity)
-		slices.SortFunc(info.archived, sortByActivity)
-		desks[target] = info
-	}
-
-	for _, r := range snap.Roles {
-		key := "role:" + r.ID.String()
-		icon := ""
-		if r.Appearance != nil {
-			icon = r.Appearance.Icon
-		}
-		c := ContactView{
-			Key:         key,
-			ID:          r.ID.String(),
-			Kind:        "bot",
-			Name:        strings.TrimSpace(r.Name),
-			ModelName:   resolveModelDisplayName(snap, r.Model),
-			Icon:        icon,
-			Description: strings.TrimSpace(r.Description),
-			Node:        nodeID,
-		}
-		if desk, found := desks[key]; found {
-			c.LastActivity = desk.last
-			c.CreationOrder = desk.creationOrder
-			c.Replying = desk.replying
-			c.Sessions = desk.sessions
-			c.ArchivedSessions = desk.archived
-			if desk.current != nil {
-				p.applySessionMeta(&c, *desk.current)
-			}
-		}
-		if pinnedAt, ok := p.pinnedContacts[key]; ok {
-			c.Pinned = true
-			c.PinnedAt = pinnedAt
-		}
-		p.contacts = append(p.contacts, c)
-		p.contactByKey[key] = c
-	}
-
-	for _, t := range snap.Teams {
-		key := "team:" + t.ID.String()
-		meta := teamMeta{
-			Description:  strings.TrimSpace(t.Description),
-			Lead:         t.Lead,
-			Members:      slices.Clone(t.Members),
-			MemberModels: make(map[protocol.RoleID]string, len(t.Members)),
-		}
-		if t.Model != nil {
-			meta.Model = strings.TrimSpace(t.Model.Model)
-		}
-		var avatars []string
-		var members []MemberView
-		for _, mid := range t.Members {
-			role, ok := roleByID[mid]
-			if !ok {
-				continue
-			}
-			icon := ""
-			if role.Appearance != nil {
-				icon = role.Appearance.Icon
-			}
-			if icon == "" {
-				icon = kit.BotAvatarFor(role.ID.String())
-			}
-			avatars = append(avatars, icon)
-			if ov, ok := t.MemberModels[mid]; ok && strings.TrimSpace(ov.Model) != "" {
-				meta.MemberModels[mid] = strings.TrimSpace(ov.Model)
-			} else if role.Model != nil && strings.TrimSpace(role.Model.Model) != "" {
-				meta.MemberModels[mid] = strings.TrimSpace(role.Model.Model)
-			}
-			members = append(members, MemberView{
-				Key:         "role:" + role.ID.String(),
-				ID:          role.ID.String(),
-				Name:        strings.TrimSpace(role.Name),
-				Icon:        icon,
-				Description: strings.TrimSpace(role.Description),
-			})
-		}
-		p.teamDetails[key] = meta
-		c := ContactView{
-			Key:           key,
-			ID:            t.ID.String(),
-			Kind:          "group",
-			Name:          strings.TrimSpace(t.Name),
-			ModelName:     resolveModelDisplayName(snap, t.Model),
-			Description:   strings.TrimSpace(t.Description),
-			MemberAvatars: avatars,
-			Members:       members,
-			Node:          nodeID,
-		}
-		if desk, found := desks[key]; found {
-			c.LastActivity = desk.last
-			c.CreationOrder = desk.creationOrder
-			c.Replying = desk.replying
-			c.Sessions = desk.sessions
-			c.ArchivedSessions = desk.archived
-			if desk.current != nil {
-				p.applySessionMeta(&c, *desk.current)
-			}
-		}
-		if pinnedAt, ok := p.pinnedContacts[key]; ok {
-			c.Pinned = true
-			c.PinnedAt = pinnedAt
-		}
-		p.contacts = append(p.contacts, c)
-		p.contactByKey[key] = c
-	}
-
-	if len(snap.Roles) > 0 {
-		key := bot.DefaultGroupContactKey
-		meta := teamMeta{
-			Members:      make([]protocol.RoleID, 0, len(snap.Roles)),
-			MemberModels: make(map[protocol.RoleID]string, len(snap.Roles)),
-		}
-		avatars := make([]string, 0, len(snap.Roles))
-		members := make([]MemberView, 0, len(snap.Roles))
-		for _, role := range snap.Roles {
-			meta.Members = append(meta.Members, role.ID)
-			icon := ""
-			if role.Appearance != nil {
-				icon = role.Appearance.Icon
-			}
-			if icon == "" {
-				icon = kit.BotAvatarFor(role.ID.String())
-			}
-			avatars = append(avatars, icon)
-			if role.Model != nil && strings.TrimSpace(role.Model.Model) != "" {
-				meta.MemberModels[role.ID] = strings.TrimSpace(role.Model.Model)
-			}
-			members = append(members, MemberView{
-				Key:         "role:" + role.ID.String(),
-				ID:          role.ID.String(),
-				Name:        strings.TrimSpace(role.Name),
-				Icon:        icon,
-				Description: strings.TrimSpace(role.Description),
-			})
-		}
-		p.teamDetails[key] = meta
-		c := ContactView{
-			Key:           key,
-			ID:            bot.DefaultGroupID,
-			Kind:          "group",
-			Name:          i18n.In("en", "team_default"),
-			MemberAvatars: avatars,
-			Members:       members,
-			Node:          nodeID,
-			Builtin:       true,
-		}
-		if desk, found := desks[key]; found {
-			c.LastActivity = desk.last
-			c.CreationOrder = desk.creationOrder
-			c.Replying = desk.replying
-			c.Sessions = desk.sessions
-			c.ArchivedSessions = desk.archived
-			if desk.current != nil {
-				p.applySessionMeta(&c, *desk.current)
-			}
-		}
-		if pinnedAt, ok := p.pinnedContacts[key]; ok {
-			c.Pinned = true
-			c.PinnedAt = pinnedAt
-		}
-		p.contacts = append(p.contacts, c)
-		p.contactByKey[key] = c
-	}
-
-	slices.SortFunc(p.contacts, func(a, b ContactView) int {
-		if a.Pinned != b.Pinned {
-			if a.Pinned {
-				return -1
-			}
-			return 1
-		}
-		if c := cmp.Compare(b.LastActivity, a.LastActivity); c != 0 {
-			return c
-		}
-		if a.Pinned && b.Pinned {
-			if c := cmp.Compare(b.PinnedAt, a.PinnedAt); c != 0 {
-				return c
-			}
-		}
-		if a.Kind != b.Kind {
-			if a.Kind == "bot" {
-				return -1
-			}
-			return 1
-		}
-		return strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name))
-	})
 	for ck, conv := range p.conversations {
 		if ck.node != nodeID {
 			continue
@@ -777,50 +526,61 @@ func (p *controller) rebuildCatalog() {
 	}
 }
 
-func (p *controller) applySessionMeta(c *ContactView, s viewapi.Session) {
-	if s.ID == (protocol.SessionID{}) {
-		return
-	}
-	c.SessionID = s.ID
-	c.SessionTitle = strings.TrimSpace(s.Activity.Title)
-	if run := s.Activity.Run; run != nil {
-		if run.StartedMs != nil {
-			c.LastActivity = max(c.LastActivity, *run.StartedMs)
-		}
-		if run.FinishedMs != nil {
-			c.LastActivity = max(c.LastActivity, *run.FinishedMs)
-		}
-		if run.Status == protocol.ConversationStatusRunning || run.Status == protocol.ConversationStatusQueued {
-			c.Replying = true
-		}
-	}
-	c.Unread = s.Activity.Attention.Unread
-	if !c.Unread && p.services.Unread != nil {
-		c.Unread = p.services.Unread(s.ID.String()) > 0
-	}
-	c.SessionFP = previewFingerprint(s)
-}
-
 func (p *controller) deskRecipient(s viewapi.Session) string {
-	a := s.Association
-	if a == nil || a.Namespace != p.cfg.namespace || a.Members != nil || s.Project != nil ||
-		s.Delegation != nil || s.Config.Resource != nil || s.Config.Assistant != nil {
+	if d := p.catalogDesk(&s); d != nil {
+		return d.contact.Key
+	}
+	// Navigation can target another node or precede the first catalog sync.
+	if !p.isDeskSession(&s) {
 		return ""
 	}
-	switch a.Kind {
-	case bot.BotDeskAssociation:
-		if len(s.Roles.Profiles) == 1 && s.Roles.Team == nil && s.Roles.Profiles[0].ID.String() == a.ID {
-			return "role:" + a.ID
-		}
-	case bot.SquadDeskAssociation:
-		if a.ID == bot.DefaultGroupID && s.Roles.Team == nil && s.Roles.Execution == protocol.ConversationExecutionTeam {
+	a := s.Association
+	if a.Kind == bot.BotDeskAssociation && s.Roles.Profiles[0].ID.String() == a.ID {
+		return "role:" + a.ID
+	}
+	if a.Kind == bot.SquadDeskAssociation {
+		if s.Roles.Team == nil {
 			return bot.DefaultGroupContactKey
 		}
-		if s.Roles.Team != nil && s.Roles.Team.ID.String() == a.ID {
+		if s.Roles.Team.ID.String() == a.ID {
 			return "team:" + a.ID
 		}
 	}
 	return ""
+}
+
+func (p *controller) isDeskSession(s *viewapi.Session) bool {
+	a := s.Association
+	if a == nil || a.Namespace != p.cfg.namespace || a.Members != nil || s.Project != nil ||
+		s.Delegation != nil || s.Config.Resource != nil || s.Config.Assistant != nil {
+		return false
+	}
+	switch a.Kind {
+	case bot.BotDeskAssociation:
+		return len(s.Roles.Profiles) == 1 && s.Roles.Team == nil
+	case bot.SquadDeskAssociation:
+		return s.Roles.Team != nil || (a.ID == bot.DefaultGroupID && s.Roles.Execution == protocol.ConversationExecutionTeam)
+	}
+	return false
+}
+
+func (p *controller) catalogDesk(s *viewapi.Session) *catalogDesk {
+	if !p.isDeskSession(s) {
+		return nil
+	}
+	a := s.Association
+	var desk *catalogDesk
+	if a.Kind == bot.BotDeskAssociation {
+		desk = p.catalog.roles[s.Roles.Profiles[0].ID]
+	} else if s.Roles.Team != nil {
+		desk = p.catalog.teams[s.Roles.Team.ID]
+	} else {
+		return p.catalog.builtin
+	}
+	if desk == nil || desk.contact.ID != a.ID {
+		return nil
+	}
+	return desk
 }
 
 func (p *controller) selectedContact() (ContactView, bool) {
@@ -914,7 +674,7 @@ func (p *controller) openSession(node, sessionID string) bool {
 	}
 	if sid, err := protocol.ParseSessionID(sessionID); err == nil {
 		if s, ok := p.sessions[sid]; ok {
-			if key := p.deskRecipient(s); key != "" {
+			if key := p.deskRecipient(*s); key != "" {
 				p.selectContactSession(targetNode, key, sid)
 				return true
 			}

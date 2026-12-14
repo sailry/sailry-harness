@@ -11,8 +11,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/sailry/sailry-harness/internal/link"
+	link "github.com/sailry/sailry-harness/internal/link/contract"
 	"github.com/sailry/sailry-harness/internal/node/admission"
+	"github.com/sailry/sailry-harness/internal/node/contract"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
@@ -129,42 +130,7 @@ var startProjectTaskFields = map[string]struct{}{
 // "role:<uuid>") decode cleanly as bare UUIDs while preserving unknown keys so
 // strict tool argument validation still rejects unexpected fields.
 func NormalizeProjectTaskArguments(raw json.RawMessage) json.RawMessage {
-	var obj map[string]json.RawMessage
-	if json.Unmarshal(raw, &obj) != nil || obj == nil {
-		return raw
-	}
-	changed := false
-	for _, spec := range [2]struct{ key, prefix string }{{"role", "role:"}, {"team", "team:"}} {
-		field, ok := obj[spec.key]
-		if !ok {
-			continue
-		}
-		var ref map[string]json.RawMessage
-		if json.Unmarshal(field, &ref) != nil || ref == nil {
-			continue
-		}
-		var id string
-		if rawID, hasID := ref["id"]; !hasID || json.Unmarshal(rawID, &id) != nil {
-			continue
-		}
-		if trimmed, stripped := strings.CutPrefix(strings.TrimSpace(id), spec.prefix); stripped && trimmed != "" {
-			if enc, err := json.Marshal(trimmed); err == nil {
-				ref["id"] = enc
-				if refEnc, err := json.Marshal(ref); err == nil {
-					obj[spec.key] = refEnc
-					changed = true
-				}
-			}
-		}
-	}
-	if !changed {
-		return raw
-	}
-	out, err := json.Marshal(obj)
-	if err != nil {
-		return raw
-	}
-	return out
+	return contract.NormalizeProjectTaskArguments(raw)
 }
 
 // normalizeStoredStartProjectTaskArguments normalizes role/team prefixes and

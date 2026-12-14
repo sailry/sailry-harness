@@ -6,9 +6,9 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/sailry/sailry-harness/internal/node/agent/engine"
+	"github.com/sailry/sailry-harness/internal/node/agent/toolapi"
+	"github.com/sailry/sailry-harness/internal/node/contract"
 	"github.com/sailry/sailry-harness/internal/node/moduleapi"
-	"github.com/sailry/sailry-harness/internal/node/store"
 	"github.com/sailry/sailry-harness/internal/protocol"
 	bot "github.com/sailry/sailry-harness/modules/bot/service"
 )
@@ -45,12 +45,12 @@ func (m module) ID() string                    { return ModuleID }
 func (m module) ReplacesPlugins() []string     { return nil }
 func (m module) ProvidesDiscussionTools() bool { return true }
 
-func (m module) DirectoryDiscussions() []store.DirectoryDiscussion {
-	return []store.DirectoryDiscussion{
+func (m module) DirectoryDiscussions() []contract.DirectoryDiscussion {
+	return []contract.DirectoryDiscussion{
 		{
 			Namespace:             m.cfg.namespace,
 			Kind:                  bot.BotDeskAssociation,
-			Directory:             store.DirectoryRole,
+			Directory:             contract.DirectoryRole,
 			MultiSession:          true,
 			FullConversationTools: true,
 			ResolveTaskOwner:      m.cfg.resolveTaskOwner,
@@ -58,7 +58,7 @@ func (m module) DirectoryDiscussions() []store.DirectoryDiscussion {
 		{
 			Namespace:             m.cfg.namespace,
 			Kind:                  bot.SquadDeskAssociation,
-			Directory:             store.DirectoryTeam,
+			Directory:             contract.DirectoryTeam,
 			MultiSession:          true,
 			FullConversationTools: true,
 			ResolveTaskOwner:      m.cfg.resolveTaskOwner,
@@ -79,12 +79,12 @@ func (m module) OpenModuleService(ctx context.Context, profilePath string) (modu
 	return openBotService(ctx, profilePath, m.cfg)
 }
 
-func (m module) ToolsForTurn(ctx context.Context, host moduleapi.Host, inv *store.AgentInvocation) ([]engine.Tool, error) {
+func (m module) ToolsForTurn(ctx context.Context, host moduleapi.Host, inv *contract.AgentInvocation) ([]toolapi.Tool, error) {
 	contact, ok, err := m.resolveLiveContact(ctx, host, inv)
 	if err != nil || !ok {
 		return nil, err
 	}
-	var tools []engine.Tool
+	var tools []toolapi.Tool
 	for _, tc := range m.cfg.toolContributors {
 		contributed, err := tc.ToolsForContact(ctx, host, inv, contact)
 		if err != nil {
@@ -95,7 +95,7 @@ func (m module) ToolsForTurn(ctx context.Context, host moduleapi.Host, inv *stor
 	return tools, nil
 }
 
-func (m module) ModelContextForTurn(ctx context.Context, host moduleapi.Host, inv *store.AgentInvocation) ([]string, error) {
+func (m module) ModelContextForTurn(ctx context.Context, host moduleapi.Host, inv *contract.AgentInvocation) ([]string, error) {
 	contact, ok, err := m.resolveLiveContact(ctx, host, inv)
 	if err != nil || !ok {
 		return nil, err
@@ -159,7 +159,7 @@ func (m module) matchesAssociation(a *protocol.ConversationAssociation) bool {
 		(a.Kind == bot.BotDeskAssociation || a.Kind == bot.SquadDeskAssociation)
 }
 
-func (m module) turnOriginAllowed(inv *store.AgentInvocation) bool {
+func (m module) turnOriginAllowed(inv *contract.AgentInvocation) bool {
 	if inv == nil || inv.Run.TurnOrigin == nil {
 		return true
 	}
@@ -176,7 +176,7 @@ func (m module) turnOriginAllowed(inv *store.AgentInvocation) bool {
 
 // ResolveLiveContact revalidates the current speaker against the live directory
 // for product operations that outlive tool discovery.
-func ResolveLiveContact(ctx context.Context, host moduleapi.Host, inv *store.AgentInvocation, namespace string, allow TurnOriginMatcher) (ContactInfo, bool, error) {
+func ResolveLiveContact(ctx context.Context, host moduleapi.Host, inv *contract.AgentInvocation, namespace string, allow TurnOriginMatcher) (ContactInfo, bool, error) {
 	cfg := defaultConfig()
 	WithAssociationNamespace(namespace)(&cfg)
 	if allow != nil {
@@ -185,7 +185,7 @@ func ResolveLiveContact(ctx context.Context, host moduleapi.Host, inv *store.Age
 	return (module{cfg: cfg}).resolveLiveContact(ctx, host, inv)
 }
 
-func (m module) resolveLiveContact(ctx context.Context, host moduleapi.Host, inv *store.AgentInvocation) (ContactInfo, bool, error) {
+func (m module) resolveLiveContact(ctx context.Context, host moduleapi.Host, inv *contract.AgentInvocation) (ContactInfo, bool, error) {
 	if inv == nil || host == nil {
 		return ContactInfo{}, false, nil
 	}
@@ -292,7 +292,7 @@ func ExternalChannelOrigin(pkg string) moduleapi.TurnOrigin {
 
 // IsExternalChannelTurn reports whether inv was initiated by an external IM
 // channel managed by Harness modules/bot.
-func IsExternalChannelTurn(inv *store.AgentInvocation) bool {
+func IsExternalChannelTurn(inv *contract.AgentInvocation) bool {
 	if inv == nil || inv.Run.TurnOrigin == nil {
 		return false
 	}

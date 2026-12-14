@@ -53,6 +53,9 @@ func emptySegment() transcriptSegment {
 
 func projectGuidance(page protocol.ConversationPage) map[string]string {
 	value := map[string]string{}
+	if len(page.Queue.Items) == 0 && !slices.ContainsFunc(page.Runs, func(r protocol.ConversationRun) bool { return r.Guidance != nil }) {
+		return value
+	}
 	canonical := map[protocol.TurnID]bool{}
 	for _, entry := range page.Entries {
 		if entry.Author == "user" {
@@ -200,8 +203,8 @@ func visibleTranscriptRun(sources transcriptSources, run protocol.ConversationRu
 	return false
 }
 
-func turnInputs(entries []protocol.ConversationEntry, run protocol.ConversationRun) []TranscriptInput {
-	value := []TranscriptInput{}
+func turnInputs(entries []*protocol.ConversationEntry, run protocol.ConversationRun) []TranscriptInput {
+	value := make([]TranscriptInput, 0, len(entries))
 
 	for _, entry := range entries {
 		if run.Notice && entry.ExternalSender == nil {
@@ -271,27 +274,35 @@ func turnInputs(entries []protocol.ConversationEntry, run protocol.ConversationR
 // guidance that was consumed later ahead of the assistant's earlier output.
 func TranscriptInputs(page protocol.ConversationPage) map[protocol.TurnID][]TranscriptInput {
 	guidance := projectGuidance(page)
-	entries := map[protocol.TurnID][]protocol.ConversationEntry{}
-	for _, entry := range page.Entries {
+	entries := make(map[protocol.TurnID][]*protocol.ConversationEntry, min(len(page.Runs), len(page.Entries)))
+	for i := range page.Entries {
+		entry := &page.Entries[i]
 		if entry.Author == "user" {
 			entries[entry.Turn] = append(entries[entry.Turn], entry)
 		}
 	}
-	known := map[protocol.TurnID]bool{}
+	var known map[protocol.TurnID]bool
+	inputs := make(map[protocol.TurnID][]TranscriptInput, len(page.Runs))
 	for _, run := range page.Runs {
-		known[run.Turn] = true
-	}
-	inputs := map[protocol.TurnID][]TranscriptInput{}
-	for _, run := range page.Runs {
-		if run.Continuation != nil || guidance[run.Turn.String()] == "pending" {
+		if run.Continuation != nil || len(guidance) != 0 && guidance[run.Turn.String()] == "pending" {
 			continue
 		}
 		owner := run.Turn
+		if run.Joined != nil && known == nil {
+			known = make(map[protocol.TurnID]bool, len(page.Runs))
+			for i := range page.Runs {
+				known[page.Runs[i].Turn] = true
+			}
+		}
 		if run.Joined != nil && known[*run.Joined] {
 			owner = *run.Joined
 		}
 		if source := turnInputs(entries[run.Turn], run); !run.Notice || len(source) > 0 {
-			inputs[owner] = append(inputs[owner], source...)
+			if len(inputs[owner]) == 0 && len(source) > 0 {
+				inputs[owner] = source
+			} else {
+				inputs[owner] = append(inputs[owner], source...)
+			}
 		}
 	}
 	for owner, group := range inputs {

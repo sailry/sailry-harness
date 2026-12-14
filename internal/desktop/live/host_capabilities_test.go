@@ -236,21 +236,24 @@ func TestHostCapabilitiesPropagationAndEditorGating(t *testing.T) {
 		r.workers.Wait()
 		tester.Frame()
 
-		awaitWindowValue(t, changeCh)
+		if r.App.DeviceManagementEnabled() {
+			awaitWindowValue(t, changeCh)
 
-		var got view.NodeInfo
-		if nodes := services.Nodes(); len(nodes) != 1 {
-			t.Fatalf("Nodes() after inspect_host = %+v", nodes)
-		} else {
-			got = nodes[0]
+			var got view.NodeInfo
+			if nodes := services.Nodes(); len(nodes) != 1 {
+				t.Fatalf("Nodes() after inspect_host = %+v", nodes)
+			} else {
+				got = nodes[0]
+			}
+			if !got.CanClone || len(got.Tools) != 1 || !got.Tools[0].Available || got.Tools[0].Path == nil || *got.Tools[0].Path != gitPath {
+				t.Fatalf("Nodes()[0] after inspect_host = %+v", got)
+			}
+			if len(r.App.Data.Hosts) != 1 || !r.App.Data.Hosts[0].CanClone {
+				t.Fatalf("App.Data.Hosts after inspect_host = %+v", r.App.Data.Hosts)
+			}
+		} else if state.infoPending || state.info != nil {
+			t.Fatal("inspected the host with device management disabled")
 		}
-		if !got.CanClone || len(got.Tools) != 1 || !got.Tools[0].Available || got.Tools[0].Path == nil || *got.Tools[0].Path != gitPath {
-			t.Fatalf("Nodes()[0] after inspect_host = %+v", got)
-		}
-		if len(r.App.Data.Hosts) != 1 || !r.App.Data.Hosts[0].CanClone {
-			t.Fatalf("App.Data.Hosts after inspect_host = %+v", r.App.Data.Hosts)
-		}
-
 		// Subsequent Snapshot update changing ProjectSources updates Nodes() and fires OnChange.
 		updated := snap
 		updated.Cursor++

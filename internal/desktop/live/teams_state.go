@@ -188,9 +188,9 @@ func (r *Runtime) projectRoster(m *settings.Model) {
 
 // followTeamSettings reads the team settings again when the Node reports
 // newer ones, as another controller's save is. A save under way or in doubt
-// waits. The Models page holds the child concurrency these settings carry.
+// waits. The Conversation page shows the child concurrency.
 func (r *Runtime) followTeamSettings() {
-	if r.teams == nil || r.currentSettingsPage(settings.Providers) == nil {
+	if r.teams == nil || r.currentSettingsPage(settings.Conversation) == nil {
 		return
 	}
 	if r.snapshot().TeamSettingsRevision > r.teams.observed && !r.teams.reading && !r.App.Settings.Concurrency.Pending && r.teams.settingsUnknown == nil {
@@ -334,7 +334,7 @@ func roleModelView(model *protocol.RoleModel) (string, string) {
 }
 
 func (r *Runtime) readTeamSettings() {
-	page := r.currentSettingsPage(settings.Providers)
+	page := r.currentSettingsPage(settings.Conversation)
 	if page == nil || r.teams == nil || r.teams.reading {
 		return
 	}
@@ -366,7 +366,7 @@ func (r *Runtime) readTeamSettings() {
 // answered before a save whose result was accepted since.
 func (r *Runtime) acceptTeamRead(value protocol.TeamSettings) {
 	field := &r.App.Settings.Concurrency
-	if r.currentSettingsPage(settings.Providers) == nil || r.teams == nil || field.Pending || r.teams.settingsUnknown != nil || value.Revision < field.Revision {
+	if r.currentSettingsPage(settings.Conversation) == nil || r.teams == nil || field.Pending || r.teams.settingsUnknown != nil || value.Revision < field.Revision {
 		return
 	}
 	r.App.Settings.ConcurrencyReadOnly = value.Source != nil
@@ -379,8 +379,8 @@ func (r *Runtime) acceptTeamRead(value protocol.TeamSettings) {
 
 func (r *Runtime) saveConcurrency() {
 	m := &r.App.Settings.Concurrency
-	page := r.currentSettingsPage(settings.Providers)
-	if page == nil || r.teams == nil || m.Pending {
+	page := r.currentSettingsPage(settings.Conversation)
+	if page == nil || r.teams == nil || m.Pending || m.Saved == 0 || r.App.Settings.ConcurrencyReadOnly {
 		return
 	}
 	value := protocol.TeamSettings{Revision: m.Revision, ChildConcurrency: uint64(m.Draft)}
@@ -394,7 +394,7 @@ func (r *Runtime) saveConcurrency() {
 		state.settingsSaving = map[protocol.TeamSettings]func() bool{}
 	}
 	_, pending := state.settingsSaving[value]
-	state.settingsSaving[value] = page.target.Current
+	state.settingsSaving[value] = page.retained
 	if pending {
 		return
 	}

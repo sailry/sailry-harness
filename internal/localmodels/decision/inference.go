@@ -3,8 +3,8 @@ package decision
 import (
 	"math"
 	"slices"
-	"strconv"
 
+	"github.com/sailry/sailry-harness/internal/localmodels/questions"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
@@ -19,38 +19,18 @@ type query struct {
 	name         string
 	kind         string
 	instructions string
-	levels       []string
+	prepared     questions.Question
 	options      []option
 }
 
 func newQuery(name string, question protocol.DecisionQuestion, algorithm Algorithm) *query {
-	instructions, binary, choices, levels, _ := content(question)
-	result := &query{name: name, kind: question.Kind, instructions: instructions, levels: levels}
-	switch question.Kind {
-	case "noul":
-		for _, key := range []string{"false", "true"} {
-			item := option{key: key}
-			if description, present := binary[key]; present {
-				item.description = &description
-			}
-			result.options = append(result.options, item)
-		}
-		if algorithm == OpenJev {
-			slices.Reverse(result.options)
-		}
-	case "choice":
-		keys := make([]string, 0, len(choices))
-		for key := range choices {
-			keys = append(keys, key)
-		}
-		slices.Sort(keys)
-		for _, key := range keys {
-			result.options = append(result.options, option{key: key, description: choices[key]})
-		}
-	case "score":
-		for index, description := range levels {
-			result.options = append(result.options, option{key: strconv.Itoa(index), description: &description})
-		}
+	prepared := questions.Describe(name, question)
+	if algorithm == OpenJev && question.Kind == "noul" {
+		slices.Reverse(prepared.Options)
+	}
+	result := &query{name: name, kind: question.Kind, instructions: prepared.Instructions, prepared: prepared}
+	for _, item := range prepared.Options {
+		result.options = append(result.options, option{key: item.Key, description: item.Description})
 	}
 	return result
 }
@@ -108,48 +88,14 @@ func (q *query) answer(metadata *Metadata, scores []float32) (protocol.DecisionA
 		probabilities[index] = math.Exp((logit - maximum) / float64(temperature))
 		sum += probabilities[index]
 	}
-	best := 0
 	for index := range probabilities {
 		probabilities[index] /= sum
-		if probabilities[index] > probabilities[best] {
-			best = index
-		}
 	}
-	switch q.kind {
-	case "noul":
-		for index, item := range q.options {
-			if item.key == "true" {
-				return protocol.DecisionAnswer{Kind: "noul", Data: protocol.DecisionAnswerNoulPayload{
-					Noul: float32(probabilities[index]),
-				}}, nil
-			}
-		}
-		return protocol.DecisionAnswer{}, native("binary option is missing")
-	case "choice":
-		confidence := 1.0
-		if count >= 2 {
-			uniform := 1 / float64(count)
-			confidence = max((probabilities[best]-uniform)/(1-uniform), 0)
-		}
-		mapped := make(map[string]float32, count)
-		for index, item := range q.options {
-			mapped[item.key] = float32(probabilities[index])
-		}
-		return protocol.DecisionAnswer{Kind: "choice", Data: protocol.DecisionAnswerChoicePayload{
-			Choice: q.options[best].key, Probabilities: mapped, Confidence: float32(confidence),
-		}}, nil
+	result, err := questions.Answer(q.prepared, probabilities)
+	if err != nil {
+		return protocol.DecisionAnswer{}, native(err.Error())
 	}
-	score, distance, uniform := 0.0, 0.0, 0.0
-	levels := make([]float32, count)
-	for index, probability := range probabilities {
-		score += float64(index) * probability
-		distance += probability * math.Abs(float64(index-best))
-		uniform += math.Abs(float64(index)-float64(count-1)/2) / float64(count)
-		levels[index] = float32(probability)
-	}
-	return protocol.DecisionAnswer{Kind: "score", Data: protocol.DecisionAnswerScorePayload{
-		Score: float32(score), Legend: q.levels, Probabilities: levels, Confidence: float32(max(1-distance/uniform, 0)),
-	}}, nil
+	return result, nil
 }
 
 // laya rebuilds a prompt within the trained head budgets and returns the

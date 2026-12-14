@@ -1,3 +1,5 @@
+//go:build !sailry_no_remote
+
 package link
 
 // The inspection has already closed its stream. A missing reply identifies

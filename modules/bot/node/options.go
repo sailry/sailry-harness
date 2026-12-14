@@ -6,9 +6,9 @@ import (
 	"context"
 	"strings"
 
-	"github.com/sailry/sailry-harness/internal/node/agent/engine"
+	"github.com/sailry/sailry-harness/internal/node/agent/toolapi"
+	"github.com/sailry/sailry-harness/internal/node/contract"
 	"github.com/sailry/sailry-harness/internal/node/moduleapi"
-	"github.com/sailry/sailry-harness/internal/node/store"
 	"github.com/sailry/sailry-harness/internal/protocol"
 	bot "github.com/sailry/sailry-harness/modules/bot/service"
 )
@@ -33,12 +33,12 @@ type ContactInfo struct {
 // PromptContributor injects additional transient system prompt sections for a
 // Bot or Group conversation turn (for example, Sailry Code's project-task
 // dispatch rules and project charter summary).
-type PromptContributor func(ctx context.Context, host moduleapi.Host, inv *store.AgentInvocation, contact ContactInfo) ([]string, error)
+type PromptContributor func(ctx context.Context, host moduleapi.Host, inv *contract.AgentInvocation, contact ContactInfo) ([]string, error)
 
 // ToolContributor registers additional native tools for Bot/Group turns.
 type ToolContributor interface {
 	Catalog() []moduleapi.ToolMeta
-	ToolsForContact(ctx context.Context, host moduleapi.Host, inv *store.AgentInvocation, contact ContactInfo) ([]engine.Tool, error)
+	ToolsForContact(ctx context.Context, host moduleapi.Host, inv *contract.AgentInvocation, contact ContactInfo) ([]toolapi.Tool, error)
 }
 
 // MentionCandidate describes one @ or # mention target contributed by a product module.
@@ -66,7 +66,7 @@ type IMCommandHandler func(ctx context.Context, host moduleapi.Host, channel bot
 
 // TurnOriginMatcher reports whether an invocation's TurnOrigin is authorized to
 // run inside a Bot/Group contact conversation.
-type TurnOriginMatcher func(inv *store.AgentInvocation) bool
+type TurnOriginMatcher func(inv *contract.AgentInvocation) bool
 
 // TurnCompletionObserver receives completed-turn notifications observed by
 // modules/bot (for example turns queued via QueueContactTurn).
@@ -87,7 +87,7 @@ type config struct {
 	turnCompletionObs   []TurnCompletionObserver
 	channelAdapters     []moduleapi.ChannelAdapter
 	resolveTaskOwner    func(protocol.ProjectTaskOwnerSelection, protocol.ProjectTaskOwnerSelection) (protocol.ProjectTaskOwnerSelection, error)
-	resolveGroupOwner   func(store.GroupTaskAssignment) (protocol.ProjectTaskOwnerSelection, error)
+	resolveGroupOwner   func(contract.GroupTaskAssignment) (protocol.ProjectTaskOwnerSelection, error)
 }
 
 func defaultConfig() config {
@@ -147,7 +147,7 @@ func WithPermissionProvider(fn PermissionProvider) Option {
 // the Bot/Group DirectoryDiscussions registered by modules/bot.
 func WithTaskOwnerResolver(
 	contactFn func(protocol.ProjectTaskOwnerSelection, protocol.ProjectTaskOwnerSelection) (protocol.ProjectTaskOwnerSelection, error),
-	groupFn func(store.GroupTaskAssignment) (protocol.ProjectTaskOwnerSelection, error),
+	groupFn func(contract.GroupTaskAssignment) (protocol.ProjectTaskOwnerSelection, error),
 ) Option {
 	return func(c *config) {
 		c.resolveTaskOwner = contactFn

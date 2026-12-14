@@ -29,6 +29,13 @@ func TestUpstreamUsageMissingRecoveryDoesNotReplayTools(t *testing.T) {
 	checkModelFailureRecovery(t, &fantasy.ProviderError{StatusCode: 200, ResponseBody: raw}, model.Unavailable, diagnostic, model.MainRetries)
 }
 
+func TestUpstreamStreamTimeoutRecoveryDoesNotReplayTools(t *testing.T) {
+	t.Parallel()
+	const diagnostic = "Upstream response stream timed out"
+	raw := []byte(`{"type":"response.failed","response":{"error":{"code":"unavailable","message":"` + diagnostic + `"}}}`)
+	checkModelFailureRecovery(t, &fantasy.ProviderError{StatusCode: 200, ResponseBody: raw}, model.Unavailable, diagnostic, model.MainRetries)
+}
+
 func TestHTTP2ProtocolRecoveryDoesNotReplayTools(t *testing.T) {
 	t.Parallel()
 	reset := http2.StreamError{StreamID: 1, Code: http2.ErrCodeProtocol, Cause: errors.New("received from peer")}

@@ -2,7 +2,6 @@
 package model
 
 import (
-	"context"
 	"encoding/json"
 	"net/url"
 	"reflect"
@@ -11,7 +10,7 @@ import (
 	"strings"
 
 	"charm.land/fantasy"
-	"github.com/sailry/sailry-harness/internal/link"
+	link "github.com/sailry/sailry-harness/internal/link/contract"
 	"github.com/sailry/sailry-harness/internal/node/agent/canonical"
 	"github.com/sailry/sailry-harness/internal/node/agent/compact"
 	"github.com/sailry/sailry-harness/internal/node/providers"
@@ -129,20 +128,6 @@ func Capture(provider protocol.ConversationProvider, config protocol.SessionConf
 		}
 	}
 	return result, nil
-}
-func New(ctx context.Context, binding Binding) (fantasy.LanguageModel, error) {
-	config, err := transportBinding(binding)
-	if err != nil {
-		return nil, err
-	}
-	if binding.Provider.Api == protocol.ConversationModelApiAzureAi {
-		config, err = foundryBinding(ctx, binding, config)
-		if err != nil {
-			return nil, err
-		}
-	}
-	discoverContext(ctx, binding, config)
-	return newSDK(ctx, config)
 }
 func Scope(binding Binding) canonical.ModelSource {
 	return canonical.ModelSource{ID: binding.Provider.ID, Name: binding.Provider.Name, API: binding.Provider.Api, Authentication: binding.Provider.Authentication, Model: binding.Config.Model}

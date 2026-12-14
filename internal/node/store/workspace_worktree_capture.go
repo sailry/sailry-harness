@@ -5,14 +5,11 @@ import (
 	"database/sql"
 	"errors"
 
+	"github.com/sailry/sailry-harness/internal/node/contract"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
-// ProjectWorktree contains only durable resource identity, not filesystem observations.
-type ProjectWorktree struct {
-	Worktree protocol.Worktree
-	Project  protocol.Project
-}
+type ProjectWorktree = contract.ProjectWorktree
 
 func ReadProjectWorktree(ctx context.Context, db *sql.Conn, id protocol.WorktreeID) (ProjectWorktree, error) {
 	result := ProjectWorktree{}

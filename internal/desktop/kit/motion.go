@@ -23,6 +23,12 @@ const FPS = 60
 
 const sweepPeriod = 1500 * time.Millisecond
 
+// Progress still moves in a visible, unfocused window. MyGo rebuilds the
+// view when the window is hidden or shown again.
+func activityStill(c *ui.Context) bool {
+	return c.Preferences().ReduceMotion || c.WindowHidden()
+}
+
 func visibleMotionRect(p *ui.Painter, r ui.Rect) ui.Rect {
 	v := p.Visible()
 	x, y := max(r.X, v.X), max(r.Y, v.Y)
@@ -162,7 +168,7 @@ func (s *Sweep) Frame(row ui.Element) {
 // the theme's font and size as its base style, so the text and band use
 // the same baseline. Without a Frame, the band crosses e alone.
 func (s *Sweep) Text(c *ui.Context, e ui.Element, span ui.Span) ui.Element {
-	if c.Preferences().ReduceMotion || span.Text == "" {
+	if activityStill(c) || span.Text == "" {
 		return e
 	}
 	s.labels++
@@ -263,7 +269,7 @@ func AgentColor(c *ui.Context, id string) ui.Color {
 func Agent(c *ui.Context, id string, color ui.Color, turning bool, size float32) ui.Element {
 	shape, _ := identity(id)
 	svg := agentDesigns[shape]
-	if !turning || c.Preferences().ReduceMotion {
+	if !turning || activityStill(c) {
 		return ui.Icon(c, svg).FontSize(size).TextColor(color).Shrink(0)
 	}
 	return ui.Box(c).Size(size, size).Shrink(0).Draw(func(pt *ui.Painter, r ui.Rect) {

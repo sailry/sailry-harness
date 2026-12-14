@@ -1,7 +1,7 @@
 reader_read: "朗讀"
 reader_stop: "停止朗讀"
 reader_failed: "無法朗讀"
-shortcut_activate: "顯示 Sailry"
+shortcut_activate: "顯示 %{app}"
 shortcut_selection: "使用選取文字"
 shortcut_previous_conversation: "上一個對話"
 shortcut_next_conversation: "下一個對話"

@@ -175,3 +175,40 @@ func TestLiteralScanReusesMemory(t *testing.T) {
 		t.Fatalf("canceled scan: %v", err)
 	}
 }
+
+func TestLiteralValidationAtEveryByteInWord(t *testing.T) {
+	t.Parallel()
+	for at := range 16 {
+		for value := range 256 {
+			line := bytes.Repeat([]byte("A"), 16)
+			line[at] = byte(value)
+			var want error
+			switch {
+			case value >= 128:
+				want = errLiteralFallback
+			case value == 127 || value < 32 && value != '\t' && value != '\r' && value != '\f':
+				want = core.ErrBinaryText
+			}
+			if end, err := validateLiteral(line); end != 0 || err != want {
+				t.Fatalf("byte %x at %d: got (%d, %v), want (0, %v)", value, at, end, err, want)
+			}
+		}
+		line := []byte(strings.Repeat("a", at) + "界" + strings.Repeat("b", 16))
+		if end, err := validateLiteral(line); err != nil || end != at+len("界") {
+			t.Fatalf("rune at %d: end=%d err=%v", at, end, err)
+		}
+	}
+}
+
+func TestLiteralRepeatedPrefixesPreserveOverlappingMatches(t *testing.T) {
+	t.Parallel()
+	for _, needle := range []string{"AAAAB", "aaaab", "A", "ABabC", "Ks", "a.b"} {
+		s := newLiteralSearch(protocol.FileSearch{Query: needle})
+		re := regexp.MustCompile("(?i)" + regexp.QuoteMeta(needle))
+		for _, line := range []string{"aaaaaaaaB", "aaaaaaaab", "abababaBABaBc", "a.a.a.a.a.B", "aaaaaa", "Kſ", "界Ａa", ""} {
+			if got := s.contains([]byte(line), !ascii(line)); got != re.MatchString(line) {
+				t.Fatalf("needle %q line %q: got %t", needle, line, got)
+			}
+		}
+	}
+}

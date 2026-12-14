@@ -63,6 +63,11 @@ type selectionTestWindow struct {
 
 func selectionWindow(t *testing.T, snapshot protocol.Snapshot) selectionTestWindow {
 	t.Helper()
+	return selectionWindowWithAssembly(t, snapshot, desktop.Full())
+}
+
+func selectionWindowWithAssembly(t *testing.T, snapshot protocol.Snapshot, assembly shell.Assembly) selectionTestWindow {
+	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	t.Cleanup(cancel)
 	source := &selectionTestTransport{
@@ -84,7 +89,7 @@ func selectionWindow(t *testing.T, snapshot protocol.Snapshot) selectionTestWind
 	}
 	prefs := preferences.Open(filepath.Join(t.TempDir(), "desktop", "preferences.json"))
 	prefs.Data.WelcomeSeen = new(true)
-	r, err := NewWithAssembly(ctx, controller, prefs, desktop.Full())
+	r, err := NewWithAssembly(ctx, controller, prefs, assembly)
 	if err != nil {
 		t.Fatal(err)
 	}

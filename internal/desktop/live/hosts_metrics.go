@@ -14,6 +14,21 @@ import (
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
+// A Node without a monitor rejects both probes. Remember the capability
+// until reconnect so an open host page never retries it every second.
+func (state *liveHost) disableMonitor() {
+	state.view.MonitorUnavailable = true
+	state.info, state.infoSnapTools, state.infoError = nil, nil, ""
+	state.view.Metrics, state.view.MetricsError = nil, ""
+	state.sample, state.metrics, state.metricsError = nil, nil, ""
+	if state.metricsCancel != nil {
+		state.metricsCancel()
+		state.metricsCancel = nil
+	}
+	state.metricsEpoch++
+	state.metricsDemand, state.metricsPending = false, false
+}
+
 func (r *Runtime) hostMetricsFrame(c *ui.Context, state *liveHost, demand, detailed bool) {
 	if state.owner == nil || !state.owner.controller.Connected() {
 		state.view.Metrics = nil
@@ -60,6 +75,10 @@ func (r *Runtime) readHostMetrics(state *liveHost, detailed bool) {
 			}
 			state.metricsPending, state.metricsCancel = false, nil
 			state.metricsNext = c.Now().Add(time.Second)
+			if faultCode(err) == protocol.ErrorCodeNotConfigured {
+				state.disableMonitor()
+				return
+			}
 			if err != nil {
 				state.view.Metrics = nil
 				state.view.MetricsError = err.Error()
@@ -138,7 +157,7 @@ func hostMetrics(sample protocol.HostMetricsSample) *host.Metrics {
 }
 
 func (r *Runtime) projectSidebarMetrics(id string, enabled bool) {
-	if !enabled {
+	if h := r.hosts[id]; !enabled || h != nil && h.view.MonitorUnavailable {
 		r.App.Sidebar.Metrics = nil
 		return
 	}

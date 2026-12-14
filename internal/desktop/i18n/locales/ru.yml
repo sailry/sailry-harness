@@ -59,7 +59,7 @@ settings_terminal: Терминал
 settings_connections: Устройства
 settings_permissions: Разрешения
 settings_backup: Данные
-settings_about: О Sailry
+settings_about: О %{app}
 appearance_mode: Режим темы
 appearance_system: Система
 appearance_light: Светлая
@@ -901,7 +901,7 @@ model_library_source: Источник
 pairing_relay_custom: Пользовательский
 pairing_relay_direct: Только прямое соединение (LAN)
 permission_check: Проверить
-permission_disk_help: Если Sailry отсутствует, добавьте его с помощью + или перетащите приложение в список
+permission_disk_help: Если %{app} отсутствует, добавьте его с помощью + или перетащите приложение в список
 permission_full_disk: Полный доступ к диску
 permission_granted: Разрешено
 permission_not_needed: Не требуется
@@ -921,7 +921,7 @@ permission_remote: Разрешить доступ на устройстве в�
 permission_partial: Частично разрешено
 permission_unavailable: Недоступно на этом устройстве
 permission_failed: Не удалось проверить разрешение
-permission_app_unavailable: Используйте установленное приложение Sailry для предоставления доступа
+permission_app_unavailable: Используйте установленное приложение %{app} для предоставления доступа
 plugins_check_updates: Проверка обновлений
 power_prevent_sleep: Предотвращать сон
 power_prevent_sleep_description: Экран по-прежнему может выключаться
@@ -947,7 +947,7 @@ settings_command_sandbox: Песочница команд
 settings_command_sandbox_description: Применяется к следующим командам во всех сеансах
 settings_connections_description: Управление исполнителями и телефонами
 settings_connectors_description: Управление подключениями к сервисам
-settings_conversation_description: Настройка отображения сообщений в разговоре
+settings_conversation_description: Настройте выполнение задач, личные инструкции и отображение сообщений
 settings_custom_prompt: Пользовательские инструкции
 settings_custom_prompt_description: Применяются к следующим запросам во всех сеансах на этом узле
 settings_custom_prompt_placeholder: Введите инструкции для помощника
@@ -956,7 +956,7 @@ settings_custom_prompt_conflict: Инструкции на узле измени
 settings_custom_prompt_unknown: Не удалось подтвердить сохранение инструкций.
 settings_decision: Решения
 settings_decision_description: Настройка локальных моделей принятия решений
-settings_dictation_description: Переписать локально в черновой текст сообщения
+settings_dictation_description: Преобразование речи в черновик
 settings_empty: Нет пунктов
 settings_execution: Выполнение
 settings_general_description: Управление уведомлениями и службой парирования устройств
@@ -990,7 +990,7 @@ settings_notify_failed: Уведомления о сбоях задач
 settings_notify_system: Уведомления системы
 settings_ocr: OCR
 settings_ocr_description: Настройка распознавания текста
-settings_permissions_description: Системный доступ Sailry
+settings_permissions_description: Системный доступ %{app}
 settings_runtime: Среда выполнения
 settings_runtime_description: Среда выполнения компьютера
 settings_save: Сохранить
@@ -1002,7 +1002,7 @@ settings_teams_description: Управление ботами и группам�
 settings_terminal_description: Терминальная среда и дисплей
 settings_toast_description: Как долго уведомления в приложении остаются видимыми
 settings_toast_duration: Продолжительность уведомления
-shortcut_activate: Показать Sailry
+shortcut_activate: Показать %{app}
 shortcut_clear: Очистить ярлык
 shortcut_conflict: Конфликты ярлыков с существующим действием
 shortcut_disabled: Не установлено
@@ -1012,7 +1012,7 @@ shortcut_record: Нажмите ярлык
 shortcut_reset: Сброс по умолчанию
 shortcut_selection: Использовать выделенный текст
 shortcut_unavailable: Ярлык недоступен
-shortcut_reserved: Sailry now uses this key. Choose another
+shortcut_reserved: '%{app} now uses this key. Choose another'
 shortcut_pane_split: New conversation beside
 shortcut_pane_tab: New conversation tab
 shortcut_pane_enlarge: Enlarge conversation
@@ -1073,6 +1073,7 @@ authorization_reopen: Открыть снова
 authorization_refresh: Обновить
 authorization_retry: Повторить
 authorization_cancel: Отмена
+settings_compaction_threshold: Порог сжатия
 compaction_settings_failed: Не удалось сохранить настройки сжатия
 compaction_settings_conflict: Настройки сжатия изменились. Повторите попытку
 compaction_settings_unknown: Сохранение не подтверждено. Повторите попытку
@@ -1125,6 +1126,7 @@ teams_settings_failed: Не удалось сохранить параллели
 teams_settings_conflict: Настройки изменились; загрузите и сохраните снова
 teams_settings_unknown: Результат сохранения неизвестен; повторите для проверки
 teams_concurrency: Параллельные боты
+teams_concurrency_description: Максимум одновременно работающих субагентов на разговор
 teams_roles: Боты
 team_deleted: Группа удалена
 teams_role_deleted: Бот удалён
@@ -1145,7 +1147,7 @@ market_local: Локальный
 market_details_formats: Другие форматы
 market_install: Установить
 market_update: Обновить
-plugins_update_sailry: Обновить Sailry
+plugins_update_sailry: Обновить %{app}
 market_details_overview: Обзор
 market_details_contents: Возможности
 market_details_permissions: Разрешения
@@ -1187,7 +1189,7 @@ plugins_settings_title: Настройка плагина
 plugins_failed: Операция с плагином не удалась
 plugins_settings_conflict: Конфигурация изменена; перезагрузка
 plugins_unknown: Результат не подтвержден; повторите проверку первоначального запроса
-plugins_requires_sailry: Требуется Sailry %{version}
+plugins_requires_sailry: Требуется %{app} %{version}
 plugins_up_to_date: Плагины обновлены
 plugins_updates_found: 'Доступно обновлений плагинов: %{count}'
 plugins_update_all: Обновить все
@@ -1315,7 +1317,7 @@ metrics_worker: Предварительный просмотр
 metrics_indexer: Индексатор предварительного просмотра
 metrics_loading: Ожидание показателей (предварительный просмотр)
 metrics_error: Метрики недоступны (предварительный просмотр)
-host_node_uptime: Работа Sailry
+host_node_uptime: Работа %{app}
 host_sampling: Ожидание образца
 host_sampling_failed: Данные хоста не обновлены
 host_metric_unavailable: Данные отсутствуют
@@ -1496,7 +1498,7 @@ provider_query_failed: Запрос не удался; попробуйте ещ
 provider_discovered: Обновленные модели
 provider_login_models_failed: Подключено, но модели недоступны; повторите попытку обновления моделей
 authorization_callback_received: Authorization response received
-authorization_callback_return: Return to Sailry to check the sign-in result. You can close this tab.
+authorization_callback_return: Return to %{app} to check the sign-in result. You can close this tab.
 provider_revision_changed: Изменена конфигурация; переоткройте редактор
 provider_save_failed: Сохранить не удалось; попробуйте снова
 provider_save_unconfirmed: The save could not be confirmed. Check the selected hosts before trying again.
@@ -1635,7 +1637,7 @@ host_install_failed: Не удалось добавить хост
 host_install_installing: Установка хоста
 host_install_pairing: Сопряжение
 host_install_unknown: Результат установки не подтвержден; проверьте хост и повторите попытку
-host_ssh_windows_pairing: В Windows установите и откройте Sailry Desktop, затем добавьте хост по его коду сопряжения.
+host_ssh_windows_pairing: В Windows установите и откройте %{app} Desktop, затем добавьте хост по его коду сопряжения.
 model_effort: Мышление
 host_network_conflict: Настройки сети изменились; повторите попытку
 host_network_failed: Не удалось изменить сеть
@@ -1857,8 +1859,8 @@ updates_install_uncertain: Результат установки не подтв
 updates_receipt_failed: Обновление было установлено; не удалось сохранить данные восстановления
 updates_profile_inside: Профиль данных находится внутри %{app}; переместите его перед обновлением
 compatibility_update_unavailable: Эта версия пока недоступна для автоматического обновления
-settings_media: Фотомодели СМИ
-settings_media_description: Управление моделями для изображений, аудио и видео задач
+settings_media: Функции ИИ
+settings_media_description: Выберите модель для каждой функции
 provider_cap_vision: Видение
 provider_cap_image: Генерация изображений
 provider_cap_video: Генерация видео
@@ -1871,7 +1873,7 @@ provider_cap_can: Умеет
 media_image: Изображение
 media_video: Видео
 media_speech: Речь
-media_load_failed: Не удалось прочитать медиамодели
+media_load_failed: Не удалось загрузить функции ИИ
 market_load_more: Загрузить ещё
 panel_history_empty: Истории пока нет
 panel_documents_empty: Документов пока нет
@@ -1885,7 +1887,7 @@ files_unsaved_description: Сохранить изменения перед за
 files_unsaved_discard: Отбросить
 files_save_all: Сохранить все
 app_exit: Выйти
-app_exit_confirm: Выйти из Sailry
+app_exit_confirm: Выйти из %{app}
 app_exit_description: Локальные запущенные задания и терминалы будут остановлены
 updates_save_first: Сохранение открытых документов перед обновлением
 notification_details: Подробности
@@ -1955,6 +1957,7 @@ chat_model_request_rejected: Запрос отклонён
 chat_model_request_unavailable: Не удалось подготовить запрос к модели
 chat_model_response_incomplete: Ответ модели не завершён
 chat_model_unauthorized: Учётные данные модели отклонены
+chat_model_quota_wait: Ожидание восстановления лимита
 chat_model_usage_exhausted: Достигнут лимит использования
 chat_model_usage_not_included: Это использование не включено в аккаунт
 chat_response_invalid: Не удалось проанализировать ответ модели
@@ -1972,7 +1975,10 @@ tool_session_title: Задать название сеанса
 queue_read: Читать
 sidebar_workspace: Рабочее пространство
 sidebar_local_host: Локальный хост
-chat_assets_current: Текущий сеанс
+chat_assets_current: Контекст сеанса
+chat_assets_bot: Контекст бота
+chat_assets_group: Контекст группы
+chat_assets_generated: Созданные результаты
 chat_assets_project: Сеанс проекта
 chat_assets_usage: Контекст
 chat_assets_title: Активность
@@ -1981,8 +1987,12 @@ chat_assets_changes: Изменения
 chat_assets_waiting: Пока нет прогресса и изменений
 chat_assets_fold: Свернуть
 chat_assets_unfold: Развернуть
-chat_assets_progress: Прогресс
-chat_assets_output: Результаты
+chat_assets_fold_all: Свернуть все группы
+chat_assets_unfold_all: Развернуть все группы
+chat_assets_show_more: Показать ещё
+chat_assets_back: Вернуться к контексту
+chat_assets_progress: Ход выполнения задач
+chat_assets_output: Результаты сеанса
 chat_assets_sources: Источники
 chat_assets_no_activity: Нет ботов
 chat_assets_no_progress: Нет задач
@@ -2043,9 +2053,9 @@ backup_last: Последняя резервная копия
 backup_last_done: Завершено
 backup_last_skipped: 'Пропущено элементов: %{count}'
 backup_restart_restored: Перезапустить с восстановленным профилем
-backup_restart_consequence: Sailry перезапустится с восстановленным профилем. Текущая папка данных сохранится рядом под именем с датой
+backup_restart_consequence: '%{app} перезапустится с восстановленным профилем. Текущая папка данных сохранится рядом под именем с датой'
 backup_restart_invalid: Восстановленный профиль нельзя использовать; ничего не изменено
-backup_restart_failed: Sailry не удалось переключиться на восстановленный профиль
+backup_restart_failed: '%{app} не удалось переключиться на восстановленный профиль'
 host_version_older: Host устарел; обновите Host
 host_version_newer: Host новее; обновите Desktop
 host_version_unknown: Не удалось проверить версию Host; обновите Host
@@ -2370,3 +2380,23 @@ appearance_scheme_kanagawa: Kanagawa
 appearance_scheme_one_dark: One Dark
 appearance_scheme_ayu: Ayu
 appearance_scheme_github: GitHub
+media_image_understanding: Понимание изображений
+media_image_generation: Генерация изображений
+media_video_generation: Генерация видео
+ai_dimension: Размерность вектора
+ai_off: Выкл.
+ai_embedding: Векторизация
+ai_rerank: Переранжирование
+ai_transcription: Распознавание речи
+ai_background: Разрешить отправку документов при фоновой индексации
+ai_plugin: Разрешить запросы от плагинов
+voice_chat_start: Начать голосовой чат
+voice_chat_stop: Завершить голосовой чат
+voice_chat_submit: Отправить сейчас
+voice_chat_interrupt: Прервать
+voice_chat_listening: Слушаю
+voice_chat_thinking: Думаю
+voice_chat_speaking: Говорю
+voice_chat_failed: Ошибка голосового чата
+voice_chat_unavailable: Настройте распознавание и синтез речи
+dictation_api_missing: Настройте распознавание речи

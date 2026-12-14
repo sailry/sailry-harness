@@ -102,6 +102,7 @@ func projectTranscript(state client.ConversationState, language string) ([]conve
 	session := conversation.Session{Loading: state.Loading, LoadingOlder: state.LoadingOlder, OlderFailed: state.OlderErr != nil, Usage: conversationUsage(snapshot.Statistics)}
 	if page.NextBefore != nil || len(snapshot.Missing) > 0 {
 		session.Older = 20
+		session.FillOnOpen = state.Connected
 	}
 	// The Client reconnects quietly and reports only an interruption that
 	// lasts: an observation without an error is being opened, not recovered.
@@ -149,16 +150,19 @@ func projectTranscript(state client.ConversationState, language string) ([]conve
 	}
 	owners := turnOwners(runs)
 	inputs := client.TranscriptInputs(page)
-	nonUserEntries := make(map[protocol.TurnID]bool, len(page.Entries))
-	for i := range page.Entries {
-		if page.Entries[i].Author != "user" {
-			nonUserEntries[page.Entries[i].Turn] = true
-		}
-	}
+	var nonUserEntries map[protocol.TurnID]bool
 	contRuns := map[protocol.TurnID]*protocol.ConversationContinuation{}
 	originRuns := map[protocol.TurnID]*protocol.TurnOrigin{}
 	for i := range page.Runs {
 		if page.Runs[i].Continuation != nil {
+			if page.Runs[i].Status == "continued" && nonUserEntries == nil {
+				nonUserEntries = make(map[protocol.TurnID]bool)
+				for j := range page.Entries {
+					if page.Entries[j].Author != "user" {
+						nonUserEntries[page.Entries[j].Turn] = true
+					}
+				}
+			}
 			if _, exists := contRuns[page.Runs[i].Turn]; !exists {
 				contRuns[page.Runs[i].Turn] = page.Runs[i].Continuation
 			}
@@ -176,7 +180,7 @@ func projectTranscript(state client.ConversationState, language string) ([]conve
 	}
 	var turns []conversation.Turn
 	var clocks transcriptClocks
-	positions := map[protocol.TurnID]int{}
+	positions := make(map[protocol.TurnID]int, len(runs))
 	for _, r := range runs {
 		if owners[r.Turn] != r.Turn {
 			continue
@@ -191,6 +195,9 @@ func projectTranscript(state client.ConversationState, language string) ([]conve
 		}
 		if r.Status == "continued" && r.Continuation != nil && !nonUserEntries[r.Turn] {
 			continue
+		}
+		if turns == nil {
+			turns = make([]conversation.Turn, 0, len(runs))
 		}
 		t := conversation.Turn{ID: r.Turn.String(), Reply: conversation.Reply{Status: runStatus(r.Status), Notice: r.Notice}}
 		if r.StartedMs != nil {
@@ -288,7 +295,7 @@ func projectTranscript(state client.ConversationState, language string) ([]conve
 		}
 		t := &turns[position]
 		t.User = ""
-		plainValues := make([]client.TranscriptInput, 0, len(values))
+		plainValues := values[:0] // private to this projection; filter in place
 		for _, value := range values {
 			if value.Origin != nil && value.Message.ExternalSender == nil {
 				if value.Canonical {
@@ -335,7 +342,7 @@ func projectTranscript(state client.ConversationState, language string) ([]conve
 				// input here on the first frame that can actually display it.
 				delete(waiting, value.Turn)
 			}
-			input := conversation.Input{ID: value.Turn.String(), User: value.Message.Text, ExternalSender: value.Message.ExternalSender}
+			input := conversation.Input{ID: t.ID, User: value.Message.Text, ExternalSender: value.Message.ExternalSender}
 			if value.TimestampMs != 0 {
 				input.Sent = time.UnixMilli(value.TimestampMs)
 			} else {
@@ -371,6 +378,9 @@ func projectTranscript(state client.ConversationState, language string) ([]conve
 			}
 			if !segmented {
 				continue
+			}
+			if value.Turn != owner {
+				input.ID = value.Turn.String()
 			}
 			if value.Turn == owner {
 				t.Segments[0].Inputs = append(t.Segments[0].Inputs, input)
@@ -548,6 +558,7 @@ func projectTranscript(state client.ConversationState, language string) ([]conve
 	}
 	calls := map[string]*conversation.Call{}
 	for ti := range turns {
+		texts[ti].flush(&turns[ti].Reply)
 		firstProgress := -1
 		retries := map[string]int{}
 		var boundaries []int
@@ -582,6 +593,7 @@ func projectTranscript(state client.ConversationState, language string) ([]conve
 				segment.From = boundaries[segment.From]
 			}
 		}
+		clear(turns[ti].Reply.Blocks[len(blocks):])
 		turns[ti].Reply.Blocks = blocks
 		for bi := range turns[ti].Reply.Blocks {
 			for ci := range turns[ti].Reply.Blocks[bi].Calls {
@@ -608,9 +620,12 @@ func projectTranscript(state client.ConversationState, language string) ([]conve
 			}
 		}
 	}
-	entryIndex := make(map[string]*protocol.ConversationEntry, len(page.Entries))
-	for i := range page.Entries {
-		entryIndex[page.Entries[i].ID] = &page.Entries[i]
+	var entryIndex map[string]*protocol.ConversationEntry
+	if len(page.Approvals)+len(page.Questions)+len(parents) > 0 {
+		entryIndex = make(map[string]*protocol.ConversationEntry, len(page.Entries))
+		for i := range page.Entries {
+			entryIndex[page.Entries[i].ID] = &page.Entries[i]
+		}
 	}
 	var interactions composer.Interactions
 	for _, a := range page.Approvals {
@@ -1023,9 +1038,10 @@ func segmentFrom(turn *conversation.Turn) int {
 // Adjacent text can span canonical entries and a live draft. Accumulate it
 // for this projection only, without recopying the full prefix for every part.
 type transcriptText struct {
-	block   int
-	builder strings.Builder
-	runes   int
+	block     int
+	source    protocol.TurnID
+	fragments []string
+	runes     int
 }
 
 func roleIDString(id *protocol.RoleID) string {
@@ -1035,23 +1051,31 @@ func roleIDString(id *protocol.RoleID) string {
 	return id.String()
 }
 
-func (text *transcriptText) append(reply *conversation.Reply, value, speaker, speakerRole, turn string, from int) {
-	text.runes += utf8.RuneCountInString(value)
-	n := len(reply.Blocks)
-	if n <= from || reply.Blocks[n-1].Kind != conversation.TextBlock || reply.Blocks[n-1].Label != speaker || reply.Blocks[n-1].SpeakerRole != speakerRole || reply.Blocks[n-1].SourceTurn != turn {
-		reply.Blocks = append(reply.Blocks, conversation.Block{Kind: conversation.TextBlock, Text: value, Label: speaker, SpeakerRole: speakerRole, SourceTurn: turn})
-		text.builder.Reset()
+// Join a fragmented answer once. Builder growth otherwise repeatedly copies
+// the same prefix and keeps an oversized final buffer in the transcript.
+func (text *transcriptText) flush(reply *conversation.Reply) {
+	if len(text.fragments) == 0 {
 		return
 	}
-	block := &reply.Blocks[n-1]
-	if text.builder.Len() == 0 || text.block != n-1 {
-		text.builder.Reset()
-		text.builder.Grow(len(block.Text) + len(value))
-		text.builder.WriteString(block.Text)
-		text.block = n - 1
+	reply.Blocks[text.block].Text = strings.Join(text.fragments, "")
+	text.fragments = nil
+}
+
+func (text *transcriptText) append(reply *conversation.Reply, value, speaker, speakerRole string, turn protocol.TurnID, from int) {
+	text.runes += utf8.RuneCountInString(value)
+	n := len(reply.Blocks)
+	if n <= from || reply.Blocks[n-1].Kind != conversation.TextBlock || reply.Blocks[n-1].Label != speaker || reply.Blocks[n-1].SpeakerRole != speakerRole || text.source != turn || n-1 != text.block {
+		text.flush(reply)
+		text.source, text.block = turn, n
+		reply.Blocks = append(reply.Blocks, conversation.Block{Kind: conversation.TextBlock, Text: value, Label: speaker, SpeakerRole: speakerRole, SourceTurn: turn.String()})
+		return
 	}
-	text.builder.WriteString(value)
-	block.Text = text.builder.String()
+	if len(text.fragments) == 0 {
+		first := reply.Blocks[n-1].Text
+		text.fragments = []string{first, value}
+		return
+	}
+	text.fragments = append(text.fragments, value)
 }
 
 func isStandaloneToolCall(name string, grouping protocol.ToolGrouping) bool {
@@ -1074,7 +1098,7 @@ func projectParts(reply *conversation.Reply, text *transcriptText, parts []proto
 			continue
 		case "text":
 			if value, ok := detail[string](part.Data); ok && value != "" {
-				text.append(reply, value, speaker, speakerRole, turn.String(), from)
+				text.append(reply, value, speaker, speakerRole, turn, from)
 			}
 		case "compaction":
 			if text, ok := detail[string](part.Data); ok {
@@ -1132,7 +1156,7 @@ func projectParts(reply *conversation.Reply, text *transcriptText, parts []proto
 					matches := pending[key]
 					delete(pending, key)
 					if len(matches) == 1 && matches[0].Name == result.Name {
-						if matches[0].Hidden && !toolDiagnostics(result.Summary) {
+						if matches[0].Hidden && !toolDiagnostics(result.Summary) && !publishedResult(result.Summary) {
 							continue
 						}
 						// A hidden activity's failure still has the original call's
@@ -1171,12 +1195,16 @@ func projectParts(reply *conversation.Reply, text *transcriptText, parts []proto
 				projected.ID = call.ID
 				projected.Standalone, projected.Terminal = call.Standalone, terminalInteraction(result.Name)
 				*call = projected
+				if publishedResult(result.Summary) {
+					call.Publication = toolCallKey(entry, uint64(index))
+				}
 				call.Running = false
 				if result.Summary != nil && result.Summary.Task != nil {
 					started[call.ID] = *result.Summary.Task
 				} else if toolBatch != nil && matched && !call.Terminal && len(launches[call.ID]) == 0 && !toolDiagnostics(result.Summary) {
 					*toolBatch = append(*toolBatch, call)
 				}
+				call.EarlyPreview = result.Name == "generate_image" && reply.Status != conversation.Completed
 				// The pictures a tool returned show under its output.
 				for _, image := range result.Images {
 					if call.Output == nil {
@@ -1510,6 +1538,9 @@ func projectResource(reply *conversation.Reply, data any, compacting *time.Time)
 		// The Node numbers its quiet first resend 0, which shows no row.
 		if json.Unmarshal(raw, &r) == nil && (r.Fallback || r.Attempt > 0) {
 			v := &conversation.Retry{Attempt: int(r.Attempt)}
+			if !r.Fallback && r.Code != nil && *r.Code == "quota" {
+				v.Reason = "chat_model_quota_wait"
+			}
 			if !r.Fallback {
 				v.Request = resource.ID
 			}

@@ -8,6 +8,7 @@ import (
 	"slices"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/sailry/sailry-harness/internal/desktop/composer"
 	"github.com/sailry/sailry-harness/internal/desktop/conversation"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/icons"
@@ -18,6 +19,8 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/sidebar"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
 	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
+	"github.com/sailry/sailry-harness/internal/device"
+	"github.com/sailry/sailry-harness/internal/kernel"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
@@ -33,6 +36,7 @@ type Assembly struct {
 	// modules/projects/desktop.Register.
 	EnableProjects            bool
 	WorkspacePages            []NativePage
+	WindowModules             []kernel.Module
 	SettingsPages             []settings.NativePage
 	ExecutionSettings         []settings.ExecutionSettingFactory
 	Permissions               []PermissionContribution
@@ -41,24 +45,32 @@ type Assembly struct {
 	MetricContributions       []MetricContribution
 	ProviderUI                func(*settings.State) ProviderUI
 	TerminalRuntime           func(TerminalRuntimeHost) TerminalRuntimeBinding
+	CitationRenderer          func(*ui.Context, *CitationView)
+	ProjectOverviewRenderer   ProjectOverviewRenderer
 	WelcomeRenderer           WelcomeRenderer
 	WelcomeModalRenderer      WelcomeModalRenderer
 	RailBottomSlots           []RailBottomSlot
 	ConfigureThemeSources     func(*theme.SourceRegistry)
 	ModelPickerHooks          *kit.ModelPickerHooks
+	ModelPickerRenderer       kit.ModelPickerRenderer
 	SSHHostInstall            bool
 	// DisableRemoteHosts keeps the local node but disables peer networking,
 	// host management and monitoring. Existing assemblies default to enabled.
 	DisableRemoteHosts bool
-	Locales            []fs.FS
-	panelResources     []panelRegistration
-	workspacePanes     map[panes.Kind]*WorkspacePane
-	composerReferences map[ComposerReference]bool
-	entityReferences   []EntityReferenceProvider
-	markdownBlocks     map[string]MarkdownBlockRenderer
-	linkDecorations    map[string]linkDecorationEntry
-	linkHandlers       linkHandlers
-	appActions         appActionRegistry
+	// DisableDeviceManagement omits resource monitoring and process control
+	// while retaining host connections, port forwarding and updates.
+	DisableDeviceManagement bool
+	Locales                 []fs.FS
+	panelResources          []panelRegistration
+	workspacePanes          map[panes.Kind]*WorkspacePane
+	composerEnd             []composer.EndControl
+	composerDefaults        []composer.EndControl
+	composerReferences      map[ComposerReference]bool
+	entityReferences        []EntityReferenceProvider
+	markdownBlocks          map[string]MarkdownBlockRenderer
+	linkDecorations         map[string]linkDecorationEntry
+	linkHandlers            linkHandlers
+	appActions              appActionRegistry
 }
 
 // ComposerProviderTarget describes one model provider used by the active
@@ -139,9 +151,12 @@ type NativePage struct {
 	Page Page
 	// HideRail exposes this route only through the shared sidebar and direct navigation.
 	HideRail bool
-	Feature  Feature
-	Render   func(*ui.Context, *App)
-	Usage    protocol.FeatureUse
+	// StandaloneWithoutSidebar restores this page's own rail and navigation
+	// when the shared conversation sidebar is not installed.
+	StandaloneWithoutSidebar bool
+	Feature                  Feature
+	Render                   func(*ui.Context, *App)
+	Usage                    protocol.FeatureUse
 	// ReplacesLegacyViews also replaces the official LegacyPackage's non-navigation
 	// workspace views and contributions. Package settings and history remain available.
 	ReplacesLegacyViews bool
@@ -174,6 +189,8 @@ type NativePage struct {
 
 // WindowContext is passed only to pages registered in this live window.
 type WindowContext struct {
+	// Kit is shared by page and metric bindings in this window, when configured.
+	Kit     *kernel.Kit
 	Context context.Context
 	App     *App
 	Visible func() bool
@@ -451,8 +468,12 @@ func (a *App) syncNativeWorkspace() {
 }
 
 func (a *App) installPages(assembly Assembly) {
+	a.citationRenderer = assembly.CitationRenderer
+	a.projectRenderer = assembly.ProjectOverviewRenderer
 	a.workspacePanes = maps.Clone(assembly.workspacePanes)
 	a.installComposerReferences(assembly)
+	a.composerEnd = slices.Clone(assembly.composerEnd)
+	a.Settings.HideMicrophone = !slices.ContainsFunc(a.composerEnd, func(c composer.EndControl) bool { return c.ID == composer.DictationID || c.ID == composer.VoiceChatID })
 	a.installMarkdownBlocks(assembly)
 	a.installLinkDecorations(assembly)
 	a.installAppActions(assembly)
@@ -460,9 +481,13 @@ func (a *App) installPages(assembly Assembly) {
 	a.metricContributions = slices.Clone(assembly.MetricContributions)
 	a.Sidebar.HideHosts = assembly.DisableRemoteHosts
 	a.Settings.HideHosts = assembly.DisableRemoteHosts
+	a.Settings.HideDeviceMetrics = assembly.DisableDeviceManagement || !device.Available
 	a.sshHostInstall = assembly.SSHHostInstall && !assembly.DisableRemoteHosts
-	a.translations = i18n.New(assembly.Locales...)
+	a.translations = i18n.New(assembly.Locales...).WithProductName(a.Settings.DisplayProductName)
 	pages := assembly.SettingsPages
+	if a.Settings.HideMicrophone {
+		pages = slices.DeleteFunc(slices.Clone(pages), func(p settings.NativePage) bool { return p.Section == settings.Dictation })
+	}
 	if assembly.DisableRemoteHosts {
 		a.Settings.ConnectionActions = nil
 		pages = slices.DeleteFunc(slices.Clone(pages), func(p settings.NativePage) bool { return p.Section == settings.Connections })
@@ -487,6 +512,9 @@ func (a *App) installPages(assembly Assembly) {
 		}})
 	}
 	for _, p := range assembly.WorkspacePages {
+		if p.StandaloneWithoutSidebar && !a.projectsEnabled {
+			p.HideRail = false
+		}
 		if p.Page == "" || p.Feature.ID == "" || p.Render == nil && p.BindWindow == nil {
 			panic(fmt.Sprintf("shell: native page %q requires a page ID, rail ID, and renderer", p.Page))
 		}
@@ -564,6 +592,12 @@ func (a *App) RemoteHostsEnabled() bool {
 	return a != nil && (a.Sidebar == nil || !a.Sidebar.HideHosts)
 }
 
+// DeviceManagementEnabled reports whether this window can inspect system
+// resources and control processes on a host.
+func (a *App) DeviceManagementEnabled() bool {
+	return device.Available && a.RemoteHostsEnabled() && (a.Settings == nil || !a.Settings.HideDeviceMetrics)
+}
+
 // SSHHostInstallEnabled reports whether the assembly enables SSH host installation.
 func (a *App) SSHHostInstallEnabled() bool { return a != nil && a.sshHostInstall }
 
@@ -587,6 +621,12 @@ func (a *App) activeWindowBinding() WindowBinding {
 // BindWindow supplies the live context after the window's services are ready.
 // Fixture windows never acquire live resources.
 func (a *App) BindWindow(ctx context.Context) {
+	a.BindWindowWithKit(ctx, nil)
+}
+
+// BindWindowWithKit makes the live window's services available to each binding.
+// The caller owns the kit and closes it after the bindings have been released.
+func (a *App) BindWindowWithKit(ctx context.Context, kit *kernel.Kit) {
 	if a.Preview || a.windowBound {
 		return
 	}
@@ -601,6 +641,7 @@ func (a *App) BindWindow(ctx context.Context) {
 		supportsDemo := page.SupportsDemo
 		targetPage := page.Page
 		a.nativeWindowBindings[targetPage] = page.BindWindow(WindowContext{
+			Kit:     kit,
 			Context: ctx,
 			App:     a,
 			Visible: func() bool {
@@ -617,6 +658,7 @@ func (a *App) BindWindow(ctx context.Context) {
 			continue
 		}
 		a.metricBindings = append(a.metricBindings, contribution.Bind(WindowContext{
+			Kit:     kit,
 			Context: ctx,
 			App:     a,
 			Visible: func() bool {
@@ -629,6 +671,7 @@ func (a *App) BindWindow(ctx context.Context) {
 
 // CloseWindowBindings releases the per-window callbacks registered by BindWindow.
 func (a *App) CloseWindowBindings() {
+	a.modelSelections.Cancel()
 	for _, entry := range a.overviews {
 		entry.close()
 	}

@@ -438,6 +438,11 @@ type Conversation struct {
 	// resolves to a draft. An empty batch clears only the product files.
 	// An admission error keeps existing cards; uploads report on their cards.
 	ReplaceProductAttachments func([]ProductAttachment) error
+	// ReplaceSessionProductAttachments applies the same batch rules to the
+	// editable session pinned, explicitly focused or created by this mount.
+	// Capture SelectedSession before loading files and pass that nonzero ID
+	// on the UI thread. Never selects a session or falls back to a draft.
+	ReplaceSessionProductAttachments func(protocol.SessionID, []ProductAttachment) error
 	// ReadyAttachments is an ordered, all-or-nothing snapshot for submission.
 	ReadyAttachments func() ([]ComposerAttachment, bool)
 	// FillPrompt replaces the current editor text and requests focus. UI thread

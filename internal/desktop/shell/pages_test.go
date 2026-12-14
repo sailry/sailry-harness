@@ -90,7 +90,7 @@ func TestRailOpensPages(t *testing.T) {
 				{ID: "remote-node", Name: "Remote host"},
 			}},
 		}
-		app := NewLive(data)
+		app := NewLiveWithAssembly(data, projectTestAssembly())
 		app.NavOpen = false
 		app.Sidebar.Selected = "local-session"
 		var drafted *viewmodel.Project
@@ -129,14 +129,14 @@ func TestRailOpensPages(t *testing.T) {
 			t.Fatalf("the archive tab has wrong records: %q", tester.Texts())
 		}
 		for _, query := range []string{"ARCHIVED", "WORKTREES/ARCHIVE"} {
-			app.overview.search = query
+			app.overview.Search = query
 			tester.Frame()
 			if !tester.HasText("Archived remote session") || tester.HasText("Remote session") {
 				t.Fatalf("query %q has wrong records: %q", query, tester.Texts())
 			}
 		}
 		clickButton(t, tester, "Archived remote session")
-		if opened != remote.Conversations[1] || !opened.Archived || app.overview.pending || app.Page != ProjectPage {
+		if opened != remote.Conversations[1] || !opened.Archived || app.overview.Pending || app.Page != ProjectPage {
 			t.Fatalf("record opening lost its capture or failed-state page: opened=%v page=%v", opened, app.Page)
 		}
 		// An archived record's menu restores it; a session's own menu is
@@ -161,7 +161,7 @@ func TestRailOpensPages(t *testing.T) {
 		if restored != remote.Conversations[1] {
 			t.Fatalf("Unarchive restored %v", restored)
 		}
-		app.overview.search = ""
+		app.overview.Search = ""
 		settle(tester)
 		click(t, tester, i18n.In("en", "workspace_sessions"))
 		settle(tester)
@@ -191,7 +191,7 @@ func TestRailOpensPages(t *testing.T) {
 		if got := tester.Clipboard(); got != remote.Path {
 			t.Fatalf("Copy path wrote %q", got)
 		}
-		app.overview.search = "missing"
+		app.overview.Search = "missing"
 		tester.Frame()
 		if !tester.HasText(i18n.In("en", "connection_search_empty")) || tester.HasText("Archived remote session") {
 			t.Fatalf("missing query did not show the empty result: %q", tester.Texts())

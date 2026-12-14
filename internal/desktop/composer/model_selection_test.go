@@ -117,3 +117,46 @@ func TestMountedPickerHonorsFilteredFeatures(t *testing.T) {
 		t.Fatal("filtered effort or speed was selectable")
 	}
 }
+
+func TestMountedModelPickerRejectsPreviousDraft(t *testing.T) {
+	var window kit.ModelSelectionWindow
+	var data kit.ModelSelectProps
+	state := New("a")
+	state.OpenModelPicker()
+	ctx := &Context{
+		Models:      []Model{{ID: "a"}, {ID: "b"}},
+		ModelPicker: func(_ *ui.Context, props kit.ModelSelectProps) { data = props },
+	}
+	draft := "first"
+	tt := ui.NewTester(func(c *ui.Context) {
+		window.BeginFrame(c, "workspace", draft, nil)
+		defer window.FinishFrame()
+		if state.ModelPickerOpen() {
+			state.drawModelPicker(c, ctx)
+		}
+	}, 400, 200)
+	tt.Frame()
+	if data.SelectionContext == nil {
+		t.Fatal("composer did not share the window picker")
+	}
+	previous := data
+	draft = "next"
+	tt.Frame()
+	if state.ModelPickerOpen() || previous.SelectionContext.Err() == nil {
+		t.Fatal("old draft retained a live picker")
+	}
+	state.OpenModelPicker()
+	tt.Frame()
+	previous.OnChange("b", "")
+	if state.Model != "a" {
+		t.Fatal("late result changed the current model")
+	}
+	data.OnChange("b", "")
+	if state.Model != "b" {
+		t.Fatal("current picker could not change the model")
+	}
+	window.Cancel()
+	if data.SelectionContext.Err() == nil {
+		t.Fatal("closing the window retained the active request")
+	}
+}

@@ -18,6 +18,7 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/icons"
 	"github.com/sailry/sailry-harness/internal/desktop/kit"
 	"github.com/sailry/sailry-harness/internal/desktop/preview"
+	"github.com/sailry/sailry-harness/modules/speech/desktop/controls"
 )
 
 // sent records what a composer built alone sends; its other actions are not
@@ -54,6 +55,7 @@ func composerAlone(t *testing.T, locale string, width int, prepare func(*compose
 	actions := &sent{}
 	tt := ui.NewTesterWith(func(c *ui.Context) {
 		ctx := preview.Composer(a.Data, cv, comp.Worktree)
+		ctx.EndControls = []composer.EndControl{controls.DictationControl()}
 		ctx.Interactions, ctx.Queue = composer.Interactions{}, nil
 		if prepare != nil {
 			prepare(comp, ctx)

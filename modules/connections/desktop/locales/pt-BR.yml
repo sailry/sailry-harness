@@ -12,7 +12,7 @@ form_passphrase_hint: "Senha da chave privada (opcional)"
 host_install: "Instalar e conectar"
 host_pairing_mode: "Código de pareamento"
 host_ssh_mode: Instalar via SSH
-host_install_hint: Instale o Sailry em um servidor e conecte
+host_install_hint: Instale o %{app} em um servidor e conecte
 host_ssh_agent_hint: Usar as chaves carregadas no agente SSH deste computador
 ssh_authentication: "Autenticação"
 pairing_connect: "Conecte o dispositivo"

@@ -719,6 +719,14 @@ func RowKey(cv *preview.Conversation) any { return rowKey{cv.Node, cv.ID} }
 
 type rowKey struct{ node, id string }
 
+func sessionTitle(c *ui.Context, title string, selected bool) ui.Element {
+	name := ui.Text(c.Key("title"), title).FontSize(kit.RowFont).SingleLine().Ellipsis("…").Grow(1).Shrink(1).MinWidth(0)
+	if !selected {
+		name.TextColor(theme.Of(c).SecondaryInk())
+	}
+	return kit.Level(c, name, kit.RowFont, title)
+}
+
 // conversation shows a title and either status or age, and on hover a
 // pin and an archive button. Double-clicking the title edits it in place.
 // Its right-click menu is the system's and its details show in a hover card.
@@ -779,7 +787,7 @@ func (s *State) conversation(c *ui.Context, cv *preview.Conversation, kind rowKi
 			s.renameTitle(c, cv, text)
 			return
 		}
-		name := kit.Level(c, ui.Text(c.Key("title"), title).FontSize(kit.RowFont).SingleLine().Ellipsis("…").Grow(1).Shrink(1).MinWidth(0), kit.RowFont, title)
+		name := sessionTitle(c, title, selected)
 		if !cv.Archived && b.DoubleClicked() && !selectingRows(c.Modifiers()|b.ClickModifiers()) && name.Hovered() {
 			s.startRename(cv, kind)
 		}
@@ -829,7 +837,7 @@ func (s *State) conversation(c *ui.Context, cv *preview.Conversation, kind rowKi
 					if subIcon != nil {
 						ui.Icon(c, subIcon).FontSize(11).TextColor(p.MutedForeground.Alpha(0.7)).Shrink(0)
 					}
-					ui.Text(c.Key("sub-text"), subText).FontSize(kit.RowFont).SingleLine().Ellipsis("…").TextColor(p.MutedForeground.Alpha(0.78))
+					ui.Text(c.Key("sub-text"), subText).FontSize(kit.RowFont).SingleLine().Ellipsis("…").TextColor(p.SecondaryInk())
 				})
 			}
 		})

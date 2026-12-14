@@ -1,3 +1,5 @@
+//go:build !sailry_no_remote
+
 package link
 
 import (
@@ -8,13 +10,6 @@ import (
 
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
-
-type ShareState struct {
-	Kind        string          `json:"kind"`
-	Code        string          `json:"code,omitempty"`
-	ExpiresAtMS uint64          `json:"expires_at_ms,omitempty"`
-	Fault       *protocol.Fault `json:"fault,omitempty"`
-}
 
 type ShareSession struct {
 	link    *Link

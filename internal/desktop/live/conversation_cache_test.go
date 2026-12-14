@@ -77,12 +77,118 @@ func cacheTestFrame(t *testing.T, r *Runtime, cv *viewmodel.Conversation, id pro
 	return state
 }
 
+// A long tool-heavy turn can fill the entry budget while compacting to
+// only a few rows. The first visible frame must not publish that short tail
+// and move its plan when the earlier entries arrive.
+func TestConversationFeedSwitchPartialTurnFirstFrame(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r, source, cv, id := cacheTestRuntime(t)
+		r.conversationWatches[id]()
+		synctest.Wait()
+		snapshot := source.conversations[id]
+		run := snapshot.Page.Runs[0]
+		snapshot.Missing = []protocol.TurnID{run.Turn}
+		progress := func(text string) protocol.ConversationPart {
+			return protocol.ConversationPart{Kind: "tool_call", Data: protocol.ConversationPartToolCallPayload{Name: "update_plan", Summary: &protocol.ToolDetailSummary{Progress: &protocol.ConversationProgress{Steps: []protocol.ConversationProgressStep{{Description: text, State: "in_progress"}}}}}}
+		}
+		prefix := []protocol.ConversationEntry{snapshot.Page.Entries[0], {ID: "early-plan", Turn: run.Turn, Author: "assistant", Sequence: 4, Parts: []protocol.ConversationPart{
+			progress("Earlier plan"), {Kind: "text", Data: "Earlier context"},
+		}}}
+		snapshot.Page.Entries = snapshot.Page.Entries[1:]
+		snapshot.Page.Entries[0].Sequence = 5
+		snapshot.Page.Entries[0].Parts = append(snapshot.Page.Entries[0].Parts, progress("Current plan"))
+		joined := cacheTestPage(id, 3, "More guidance").Runs[0]
+		joined.Joined = &run.Turn
+		snapshot.Page.Runs = append(snapshot.Page.Runs, joined)
+		source.conversations[id] = snapshot
+		reads := 0
+		source.handle = func(request protocol.Request) (link.Response, bool) {
+			if request.Command.Kind != "read_turn" {
+				return link.Response{}, false
+			}
+			reads++
+			query, ok := detail[protocol.CommandReadTurnPayload](request.Command.Data)
+			if !ok || query.Turn != run.Turn || query.Before == nil || *query.Before != snapshot.Page.Entries[0].Sequence {
+				return link.Response{Fault: &protocol.Fault{Code: protocol.ErrorCodeInvalidRequest}}, true
+			}
+			return link.Response{Output: protocol.Output{Kind: "turn_history", Data: protocol.ConversationTurnHistory{
+				Sequence: snapshot.Sequence, Revision: snapshot.Page.Revision, Run: run, Entries: prefix,
+				Approvals: []protocol.ConversationApproval{}, Questions: []protocol.ConversationQuestion{}, Children: []protocol.ConversationChild{},
+			}}}, true
+		}
+		for visit := 1; visit <= 2; visit++ {
+			r.startConversationFeed(id, "en")
+			synctest.Wait()
+			first := cacheTestFrame(t, r, cv, id)
+			if reads != visit || len(first.Snapshot.Missing) != 0 || len(cv.Turns) != 1 || cv.Turns[0].User != "Latest input" {
+				t.Fatalf("visit %d first frame published a partial turn: reads=%d missing=%v", visit, reads, first.Snapshot.Missing)
+			}
+			blocks := cv.Turns[0].Reply.Blocks
+			if len(blocks) < 2 || blocks[0].Kind != conversation.ProgressBlock || len(blocks[0].Steps) != 1 || blocks[0].Steps[0].Text != "Current plan" || !strings.Contains(blocks[1].Text, "Earlier context") {
+				t.Fatalf("first frame misplaced the latest plan: %+v", blocks)
+			}
+			synctest.Wait()
+			settled := cacheTestFrame(t, r, cv, id)
+			if !settled.SameViewTranscript(first) || reads != visit {
+				t.Fatal("a later frame changed the initial transcript or paged again")
+			}
+			r.conversationWatches[id]()
+			r.beginConversationFrame()
+			r.finishConversationFrame()
+			synctest.Wait()
+		}
+	})
+}
+
+func TestConversationFeedSlowOpeningHistory(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r, source, cv, id := cacheTestRuntime(t)
+		r.conversationWatches[id]()
+		synctest.Wait()
+		snapshot := source.conversations[id]
+		snapshot.Missing = []protocol.TurnID{snapshot.Page.Runs[0].Turn}
+		snapshot.Page.Entries = snapshot.Page.Entries[1:]
+		source.conversations[id] = snapshot
+		proceed := make(chan struct{})
+		reads := 0
+		source.handle = func(request protocol.Request) (link.Response, bool) {
+			if request.Command.Kind != "read_turn" {
+				return link.Response{}, false
+			}
+			reads++
+			<-proceed
+			return link.Response{Fault: &protocol.Fault{Code: protocol.ErrorCodeUnavailable}}, true
+		}
+		r.startConversationFeed(id, "en")
+		defer r.conversationWatches[id]()
+		synctest.Wait()
+		if len(r.conversationLane) != 0 || r.conversationFeeds[id].latest.Load() != nil || reads != 1 {
+			t.Fatal("opening history blocked other sessions or published before the fast path finished")
+		}
+		time.Sleep(100 * time.Millisecond)
+		synctest.Wait()
+		state := cacheTestFrame(t, r, cv, id)
+		if !state.LoadingOlder || len(cv.Turns) == 0 || len(cv.Turns[0].Reply.Blocks) == 0 {
+			t.Fatal("slow paging hid the available tail")
+		}
+		close(proceed)
+		synctest.Wait()
+		if last := cacheTestFrame(t, r, cv, id); last.OlderErr == nil || reads != 1 {
+			t.Fatalf("failed initial read was dropped or repeated: reads=%d err=%v", reads, last.OlderErr)
+		}
+	})
+}
+
 func TestConversationFrameCachePagination(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		r, source, cv, id := cacheTestRuntime(t)
 		first := cacheTestFrame(t, r, cv, id)
 		retained := &cv.Turns[0]
+		facts := r.conversationCache[id].controls
 		second := cacheTestFrame(t, r, cv, id)
+		if facts == nil || facts != r.conversationCache[id].controls || len(facts.turns) != 1 {
+			t.Fatal("unchanged frame lost its control facts")
+		}
 		if &first.Snapshot.Page.Runs[0] != &second.Snapshot.Page.Runs[0] || retained != &cv.Turns[0] {
 			t.Fatal("an unchanged frame recopied or reprojected completed history")
 		}
@@ -113,6 +219,9 @@ func TestConversationFrameCachePagination(t *testing.T) {
 		}
 		synctest.Wait()
 		after := cacheTestFrame(t, r, cv, id)
+		if updated := r.conversationCache[id].controls; updated == nil || updated == facts || len(updated.turns) != 2 {
+			t.Fatal("pagination retained stale control facts")
+		}
 		if &after.Snapshot.Page.Entries[2].Parts[0] != &first.Snapshot.Page.Entries[0].Parts[0] {
 			t.Fatal("prepending history recopied an existing message body")
 		}

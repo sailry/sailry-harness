@@ -389,6 +389,9 @@ func validateAgentReferences(ctx context.Context, db *sql.Conn, session protocol
 // package the turn freezes that an agent can use, or a compile-time native
 // module skill.
 func validateReferencedPlugin(ctx context.Context, db *sql.Conn, session protocol.Session, name string, skill *string, captured []protocol.PluginReference) error {
+	if skill != nil && !plugins.SkillsEnabled {
+		return plugins.SkillsUnavailable()
+	}
 	if skill != nil && hasNativeSkill(ctx, name, *skill) {
 		return nil
 	}

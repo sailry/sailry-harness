@@ -55,7 +55,8 @@ var commandPolicies = func() map[string]commandPolicy {
 	add(accessManageProject, ordinaryCommand, `update_project remove_project`)
 	// A configuration transfer is personal; its machine settings are included
 	// and applied only for a machine administrator.
-	add(accessPersonal, ordinaryCommand, `call_host_handler export_configuration`)
+	add(accessPersonal, ordinaryCommand, `call_host_handler export_configuration read_ai_settings run_ai`)
+	add(accessPersonal, configurationWrite, "save_ai_settings")
 	add(accessPersonal, configurationWrite, `import_configuration`)
 	add(accessCollection, ordinaryCommand, `snapshot read_project_catalog read_resource_catalog read_activity_catalog list_associated_sessions list_project_task_work read_usage`)
 	add(accessMachine, ordinaryCommand, `browse_files manage_files read_power_settings save_power_settings read_telemetry_settings save_telemetry_settings reset_telemetry_identity send_diagnostics report_diagnostic read_network_settings save_network_settings probe_network list_network_presets read_sandbox_settings save_sandbox_settings read_hooks save_hooks read_personal_instructions save_personal_instructions read_python_settings save_python_settings read_local_models read_local_model_settings save_local_model_settings register_local_model install_local_model delete_local_model refresh_local_model cancel_local_model list_backups clean_storage read_backup_settings save_backup_settings export_backup upload_backup download_backup restore_backup restore_backup_file inspect_host read_host_metrics stop_host_process install_host read_host_install install_wsl_host read_wsl_host_install cancel_wsl_host_install list_wsl_distributions read_computer_permissions request_computer_permission read_computer_settings save_computer_settings decide`)

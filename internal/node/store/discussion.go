@@ -6,17 +6,13 @@ import (
 	"errors"
 	"strings"
 
+	"github.com/sailry/sailry-harness/internal/node/contract"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
 // DiscussionOnly retains the existing group policy and also covers native
 // Bot conversations that are not group chats. It does not route recipients.
-func DiscussionOnly(session protocol.Session) bool {
-	if session.Association.IsSailryBotDiscussionFor(session.Config.Silent) {
-		return session.IsSailryBotDiscussion()
-	}
-	return session.Association.IsGroupChat()
-}
+func DiscussionOnly(session protocol.Session) bool { return contract.DiscussionOnly(session) }
 
 // IsDiscussionDocumentBinding distinguishes the native, current-session
 // document path from workspace or package tools with the same operation.
@@ -137,67 +133,13 @@ func BotRecipientRoster(association *protocol.ConversationAssociation, roles pro
 // BotRecipientRosterFor resolves a Bot recipient roster, including silent
 // internal module discussions when silent is true.
 func BotRecipientRosterFor(association *protocol.ConversationAssociation, silent bool, roles protocol.RoleSnapshot) (*protocol.RoleProfile, bool) {
-	if !association.IsSailryBotDiscussionFor(silent) || association.IsGroupChat() || association.ID == "sailry" {
-		return nil, true
-	}
-	if association.IsDirectoryDiscussion() {
-		if roles.Execution != protocol.ConversationExecutionTeam {
-			return nil, false
-		}
-		if association.Directory == DirectoryRole {
-			if roles.Team == nil && len(roles.Profiles) == 1 && roles.Profiles[0].ID.String() == association.ID {
-				return &roles.Profiles[0], true
-			}
-		} else if roles.Team != nil && roles.Team.ID.String() == association.ID {
-			// A squad answers as itself, never as one of its members.
-			return nil, true
-		}
-		return nil, false
-	}
-	if association.Kind == protocol.BotAssociationKind {
-		// An owner-created Bot always answers on the model itself.
-		return nil, roles.Execution == protocol.ConversationExecutionModel && roles.Team == nil && len(roles.Profiles) == 0
-	}
-	if association.Kind == protocol.ProjectLeadAssociationKind ||
-		(!association.IsSailryBotDiscussion() && silent && association.IsSilentNativeDiscussion() &&
-			!strings.HasPrefix(association.ID, "team:") && !strings.HasPrefix(association.ID, "role:")) {
-		switch roles.Execution {
-		case protocol.ConversationExecutionModel:
-			return nil, roles.Team == nil && len(roles.Profiles) == 0
-		case protocol.ConversationExecutionTeam:
-			if roles.Team != nil {
-				return nil, true
-			}
-			if len(roles.Profiles) == 1 {
-				return &roles.Profiles[0], true
-			}
-			return nil, false
-		default:
-			return nil, false
-		}
-	}
-	kind, id, _ := strings.Cut(association.ID, ":")
-	if roles.Execution != protocol.ConversationExecutionTeam {
-		return nil, false
-	}
-	if kind == "team" {
-		return nil, roles.Team != nil && roles.Team.ID.String() == id
-	}
-	if roles.Team == nil && len(roles.Profiles) == 1 && roles.Profiles[0].ID.String() == id {
-		return &roles.Profiles[0], true
-	}
-	return nil, false
+	return contract.BotRecipientRosterFor(association, silent, roles)
 }
 
 // IsTeamBotDiscussion reports a projectless Sailry Bot discussion bound to a
 // specific team (association ID "team:<id>" or a project lead with a captured
 // team roster).
-func IsTeamBotDiscussion(session protocol.Session) bool {
-	return session.IsSailryBotDiscussion() && !session.Association.IsGroupChat() &&
-		(strings.HasPrefix(session.Association.ID, "team:") || session.Association.Kind == protocol.ProjectLeadAssociationKind ||
-			(!session.Association.IsSailryBotDiscussion() && session.Config.Silent && session.Association.IsSilentNativeDiscussion())) &&
-		session.Roles.Team != nil
-}
+func IsTeamBotDiscussion(session protocol.Session) bool { return contract.IsTeamBotDiscussion(session) }
 
 func botTurnConfig(config protocol.SessionConfig, association *protocol.ConversationAssociation, roles protocol.RoleSnapshot) protocol.SessionConfig {
 	return botTurnConfigWith(discussionConfig(config), association, roles)

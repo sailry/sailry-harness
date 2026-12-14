@@ -19,7 +19,7 @@ func TestProjectArchiveTabs(t *testing.T) {
 	data := &viewmodel.Data{Projects: []*viewmodel.Project{project}, Workspace: &viewmodel.Workspace{
 		Hosts: []viewmodel.Host{{ID: "local", Name: "MacBook Pro", Local: true}},
 	}}
-	a := NewLive(data)
+	a := NewLiveWithAssembly(data, projectTestAssembly())
 	var opened *viewmodel.Conversation
 	a.OpenProject(project, ProjectActions{
 		VisibleSession: func(cv *viewmodel.Conversation) bool { return cv != assistant },
@@ -66,7 +66,7 @@ func TestProjectArchiveTabs(t *testing.T) {
 	// rendering the records do not mutate archive status themselves.
 	tt.ClickAt(entry.Bounds.X+entry.Bounds.W/2, entry.Bounds.Y+entry.Bounds.H/2)
 	settle(tt)
-	if opened != archived || !archived.Archived || a.overview.pending {
+	if opened != archived || !archived.Archived || a.overview.Pending {
 		t.Fatal("the archived row did not preserve its captured open action")
 	}
 }
@@ -80,7 +80,7 @@ func TestProjectTerminalsTab(t *testing.T) {
 	data := &viewmodel.Data{Projects: []*viewmodel.Project{project}, Workspace: &viewmodel.Workspace{
 		Hosts: []viewmodel.Host{{ID: "local", Name: "MacBook Pro", Local: true}},
 	}}
-	a := NewLive(data)
+	a := NewLiveWithAssembly(data, projectTestAssembly())
 	terminals := []ProjectTerminal{{ID: "mobile", Title: "zsh", Path: "/Projects/sailry"}}
 	var opened string
 	a.OpenProject(project, ProjectActions{

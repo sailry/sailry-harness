@@ -1,7 +1,6 @@
 package node
 
 import (
-	"bytes"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -15,18 +14,14 @@ import (
 	"unicode/utf8"
 
 	"charm.land/fantasy"
-	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/sailry/sailry-harness/internal/core"
 	"github.com/sailry/sailry-harness/internal/link"
 	"github.com/sailry/sailry-harness/internal/node/admission"
 	"github.com/sailry/sailry-harness/internal/node/agent/canonical"
 	"github.com/sailry/sailry-harness/internal/node/agent/engine"
 	"github.com/sailry/sailry-harness/internal/node/agent/operations"
-	"github.com/sailry/sailry-harness/internal/node/computer"
-	"github.com/sailry/sailry-harness/internal/node/externalbrowser"
 	"github.com/sailry/sailry-harness/internal/node/files"
 	"github.com/sailry/sailry-harness/internal/node/host"
-	"github.com/sailry/sailry-harness/internal/node/mcp"
 	"github.com/sailry/sailry-harness/internal/node/moduleapi"
 	"github.com/sailry/sailry-harness/internal/node/plugins"
 	"github.com/sailry/sailry-harness/internal/node/store"
@@ -44,6 +39,7 @@ type nodeModuleHost struct {
 }
 
 var (
+	_ moduleapi.ModuleDB            = (*store.Handle)(nil)
 	_ moduleapi.Host                = nodeModuleHost{}
 	_ moduleapi.MediaHost           = nodeModuleHost{}
 	_ moduleapi.CapabilityMediaHost = nodeModuleHost{}
@@ -261,258 +257,7 @@ func (h nodeModuleHost) ReadSSHProfile(ctx context.Context, id protocol.SshID, r
 }
 
 func (h nodeModuleHost) BrowserAvailable(inv *store.AgentInvocation) bool {
-	return h.node.browsers.available(inv.Caller)
-}
-
-func (h nodeModuleHost) ExternalBrowserAvailable() bool {
-	return h.node.externalBrowser.Available()
-}
-
-func (h nodeModuleHost) ExternalBrowserEnabled(ctx context.Context) (bool, error) {
-	var enabled bool
-	err := h.node.profile.Store.Node.Read(ctx, func(db *sql.Conn) error {
-		settings, err := store.ReadExternalBrowserSettings(ctx, db)
-		if err != nil {
-			return err
-		}
-		enabled = settings.Enabled
-		return nil
-	})
-	return enabled, err
-}
-
-func (h nodeModuleHost) checkExternalBrowserEnabled(ctx context.Context) error {
-	installed, pluginEnabled, err := h.PluginInstalled(ctx, "external-browser")
-	if err != nil {
-		return err
-	}
-	if installed {
-		if !pluginEnabled {
-			return &protocol.Fault{Code: protocol.ErrorCodeNotConfigured, Message: "plugin is disabled"}
-		}
-		return nil
-	}
-	enabled, err := h.ExternalBrowserEnabled(ctx)
-	if err != nil {
-		return err
-	}
-	if !enabled {
-		return &protocol.Fault{Code: protocol.ErrorCodeNotConfigured, Message: "external browser is disabled"}
-	}
-	return nil
-}
-
-func (h nodeModuleHost) checkComputerEnabled(ctx context.Context) error {
-	installed, pluginEnabled, err := h.PluginInstalled(ctx, "computer")
-	if err != nil {
-		return err
-	}
-	if installed {
-		if !pluginEnabled {
-			return &protocol.Fault{Code: protocol.ErrorCodeNotConfigured, Message: "plugin is disabled"}
-		}
-		return nil
-	}
-	enabled, err := h.ComputerEnabled(ctx)
-	if err != nil {
-		return err
-	}
-	if !enabled {
-		return &protocol.Fault{Code: protocol.ErrorCodeNotConfigured, Message: "computer use is disabled"}
-	}
-	return nil
-}
-
-func (h nodeModuleHost) ComputerEnabled(ctx context.Context) (bool, error) {
-	var settings protocol.ComputerSettings
-	err := h.node.profile.Store.Node.Read(ctx, func(db *sql.Conn) error {
-		var readErr error
-		settings, readErr = store.ReadComputerSettings(ctx, db)
-		return readErr
-	})
-	if err != nil {
-		return false, err
-	}
-	if !settings.Enabled {
-		return false, nil
-	}
-	// When enabled by default (never explicitly saved) and the bundled helper
-	// is not staged on this build/host, gracefully skip attaching computer tools
-	// instead of failing ordinary chat turns.
-	if settings.Revision == 0 {
-		if ok, _ := h.node.nativeComputerAvailable(); !ok {
-			return false, nil
-		}
-	}
-	return true, nil
-}
-
-func (h nodeModuleHost) ConnectComputerMCP(ctx context.Context, inv *store.AgentInvocation, catalog moduleapi.CatalogSpec) ([]engine.Tool, error) {
-	if ctx.Err() != nil {
-		return nil, &protocol.Fault{Code: protocol.ErrorCodeCancelled, Message: "MCP startup was cancelled"}
-	}
-	ctx = store.WithUser(ctx, inv.User)
-	if err := h.checkComputerEnabled(ctx); err != nil {
-		return nil, err
-	}
-	nativeLaunch, err := h.node.nativeComputerInvocation()
-	if err != nil {
-		return nil, err
-	}
-	userID := inv.StorageUser.String()
-	if inv.StorageUser == (protocol.UserID{}) {
-		userID = "local"
-	}
-	owner := userID + "\x00" + nativeComputerOverlayOwner
-	session, attached := h.node.computerOverlay.Attach(owner, true, nativeLaunch)
-	env := make(map[string]string, len(nativeLaunch.Env)+1)
-	for k, v := range nativeLaunch.Env {
-		env[k] = v
-	}
-	if attached {
-		env[computer.SessionVariable] = session
-	}
-	cmd, args := computer.Disclaim(nativeLaunch.Command, []string{"mcp"})
-	keepImages := uint64(3)
-	prepared := mcp.Configuration{
-		User:   userID,
-		Server: "desktop",
-		Launch: mcp.Launch{
-			Kind:        "stdio",
-			Command:     cmd,
-			Args:        args,
-			Directory:   nativeLaunch.Directory,
-			Env:         env,
-			Environment: nativeLaunch.Environment,
-		},
-		Options: protocol.PluginMcpOptions{
-			Exclusive:  true,
-			KeepImages: &keepImages,
-			Reuse:      false,
-		},
-		Validate: func(ctx context.Context) error {
-			return h.checkComputerEnabled(store.WithUser(ctx, inv.User))
-		},
-	}
-	lease, err := h.node.plugins.mcp.Acquire(ctx, prepared)
-	if err != nil {
-		return nil, err
-	}
-	descriptors, err := lease.ListCached(ctx)
-	if err != nil {
-		return nil, errors.Join(err, lease.Close())
-	}
-	var closeOnce sync.Once
-	var closeErr error
-	screenTask := h.node.computerScreen.Task(computerTaskLabel(inv))
-	closeLease := func() error {
-		closeOnce.Do(func() {
-			h.node.computerMirror.ClearActive(inv.Session.ID.String())
-			screenTask.Finish()
-			closeErr = lease.Close()
-		})
-		return closeErr
-	}
-	specsByName := make(map[string]moduleapi.ToolSpec, len(catalog.Tools))
-	for _, spec := range catalog.Tools {
-		specsByName[spec.Name] = spec
-	}
-	var tools []engine.Tool
-	for _, descriptor := range descriptors {
-		spec, allowed := specsByName[descriptor.Name]
-		if !allowed || !spec.Available(inv) {
-			continue
-		}
-		body, err := json.Marshal(descriptor.InputSchema)
-		if err != nil {
-			return nil, errors.Join(err, closeLease())
-		}
-		var schema map[string]any
-		if json.Unmarshal(body, &schema) != nil || schema["type"] != "object" {
-			return nil, errors.Join(&protocol.Fault{Code: protocol.ErrorCodeInvalidRequest, Message: "MCP tool input schema must describe an object"}, closeLease())
-		}
-		readOnly := descriptor.Annotations != nil && descriptor.Annotations.ReadOnlyHint
-		desc := descriptor.Description
-		if spec.Description != "" {
-			desc = spec.Description
-		}
-		descriptorName := descriptor.Name
-		tool := engine.Tool{
-			Definition:    fantasy.FunctionTool{Name: spec.Name, Description: desc, InputSchema: schema},
-			SchemaJSON:    body,
-			ReadOnly:      readOnly,
-			Concurrent:    readOnly,
-			Deferred:      !spec.Initial,
-			Approval:      !readOnly,
-			Binding:       &store.ApprovalBinding{Module: h.moduleID, Tool: spec.Name},
-			MCPAuthority:  lease.AuthorityKey(),
-			Instruction:   strings.TrimSpace(catalog.Instructions),
-			SearchLabels:  spec.SearchLabels(),
-			LegacyPackage: spec.LegacyPackage,
-			LegacyServer:  spec.LegacyServer,
-			LegacyName:    spec.LegacyName,
-			Close:         closeLease,
-		}
-		tool.Execute = func(ctx context.Context, call canonical.ToolRequest) engine.ToolResult {
-			var arguments map[string]any
-			if json.Unmarshal(call.Arguments, &arguments) != nil {
-				return workspaceToolFault(&protocol.Fault{Code: protocol.ErrorCodeInvalidRequest, Message: "invalid MCP tool arguments"})
-			}
-			release, err := screenTask.Acquire(ctx, func(owner string) func() { return h.node.computerWait(inv, owner) })
-			if err != nil {
-				if errors.Is(err, computer.ErrScreenTimeout) {
-					return workspaceToolFault(&protocol.Fault{Code: protocol.ErrorCodeBusy, Message: err.Error()})
-				}
-				return workspaceToolFault(&protocol.Fault{Code: protocol.ErrorCodeCancelled, Message: "waiting for the executor screen was cancelled"})
-			}
-			hintApp, hintWindow := extractComputerToolHint(arguments, nil)
-			activityToken := h.node.computerMirror.BeginActivity(computer.Activity{
-				SessionID: inv.Session.ID.String(),
-				TurnID:    inv.Run.Turn.String(),
-				Tool:      spec.Name,
-				App:       hintApp,
-				WindowID:  hintWindow,
-				Label:     spec.Name,
-				Mutating:  !readOnly,
-			})
-			result, err := lease.CallTracked(ctx, descriptorName, arguments, readOnly, func(ctx context.Context, request *sdk.ElicitRequest) (*sdk.ElicitResult, error) {
-				return h.node.agent.Elicit(ctx, inv.Run.Turn, call, request)
-			}, release)
-			doneApp, doneWindow := extractComputerToolHint(arguments, result)
-			h.node.computerMirror.EndActivity(activityToken, doneApp, doneWindow)
-			if err != nil {
-				return workspaceToolFault(err)
-			}
-			boundToolImages(result)
-			remaining := keepImages
-			result.Content = slices.DeleteFunc(result.Content, func(content sdk.Content) bool {
-				if _, image := content.(*sdk.ImageContent); !image {
-					return false
-				}
-				if remaining == 0 {
-					return true
-				}
-				remaining--
-				return false
-			})
-			return engine.ToolResult{Value: result, Format: canonical.MCP, Error: result.IsError}
-		}
-		tools = append(tools, tool)
-	}
-	if len(tools) == 0 {
-		return nil, closeLease()
-	}
-	return tools, nil
-}
-
-func (h nodeModuleHost) ExternalBrowserCloseOnCancel(ctx context.Context, session protocol.SessionID) func() error {
-	var closing sync.Once
-	return func() error {
-		if ctx.Err() != nil {
-			closing.Do(func() { h.node.externalBrowser.Close(session) })
-		}
-		return nil
-	}
+	return browserCompiled && h.node.browsers.available(inv.Caller)
 }
 
 func (h nodeModuleHost) PluginCaptured(inv *store.AgentInvocation, name string) (protocol.PluginReference, bool) {
@@ -1266,6 +1011,9 @@ func (h nodeModuleHost) buildConnectionTool(inv *store.AgentInvocation, owner pr
 }
 
 func (h nodeModuleHost) BrowserTool(inv *store.AgentInvocation, cfg moduleapi.BrowserToolConfig) (engine.Tool, error) {
+	if !browserCompiled {
+		return engine.Tool{}, browserUnavailable()
+	}
 	return h.buildBrowserTool(inv, protocol.PluginReference{}, cfg, func(ctx context.Context) error {
 		return h.pluginGateEnabled(ctx, cfg.PluginGate)
 	})
@@ -1388,108 +1136,6 @@ func (h nodeModuleHost) buildBrowserTool(inv *store.AgentInvocation, owner proto
 			tracker.cleanup(h.node.ctx, &h.node.browsers, inv.Caller, inv.Session.ID)
 			return nil
 		}
-	}
-	return tool, nil
-}
-
-func (h nodeModuleHost) ExternalBrowserTool(inv *store.AgentInvocation, cfg moduleapi.ExternalBrowserToolConfig) (engine.Tool, error) {
-	return h.buildExternalBrowserTool(inv, protocol.PluginReference{}, cfg, h.checkExternalBrowserEnabled)
-}
-
-func (h nodeModuleHost) buildExternalBrowserTool(inv *store.AgentInvocation, owner protocol.PluginReference, cfg moduleapi.ExternalBrowserToolConfig, check func(context.Context) error) (engine.Tool, error) {
-	spec := cfg.Spec
-	var schema map[string]any
-	if err := json.Unmarshal(spec.Parameters, &schema); err != nil {
-		return engine.Tool{}, err
-	}
-	op := spec.Operation
-	readOnly := op == protocol.ToolOperationReadExternalBrowser
-	var mu sync.Mutex
-	calls := map[string]*protocol.Request{}
-	tool := engine.Tool{
-		Definition:    fantasy.FunctionTool{Name: spec.Name, Description: spec.Description, InputSchema: schema},
-		SchemaJSON:    spec.Parameters,
-		ReadOnly:      readOnly,
-		Deferred:      !spec.Initial,
-		Approval:      !readOnly,
-		Binding:       &store.ApprovalBinding{Owner: owner, Module: h.moduleID, Tool: spec.Name, Operation: &op},
-		LegacyPackage: spec.LegacyPackage,
-		LegacyName:    spec.LegacyName,
-		Instruction:   strings.TrimSpace(cfg.Instruction),
-		SearchLabels:  spec.SearchLabels(),
-		Close:         cfg.Close,
-	}
-	tool.ReleasePrepared = releasePrepared(&mu, calls)
-	tool.Prepare = func(ctx context.Context, call canonical.ToolRequest) error {
-		args := call.Arguments
-		if cfg.PrepareArgs != nil {
-			var err error
-			args, err = cfg.PrepareArgs(ctx, args)
-			if err != nil {
-				return err
-			}
-		}
-		var input struct {
-			Action    protocol.ExternalBrowserAction `json:"action"`
-			Arguments json.RawMessage                `json:"arguments"`
-		}
-		decoder := json.NewDecoder(bytes.NewReader(args))
-		decoder.DisallowUnknownFields()
-		if decoder.Decode(&input) != nil || input.Arguments == nil {
-			return &protocol.Fault{Code: protocol.ErrorCodeInvalidRequest, Message: "invalid browser tool arguments"}
-		}
-		if input.Action.ReadOnly() != readOnly {
-			return &protocol.Fault{Code: protocol.ErrorCodePermissionDenied, Message: "browser action does not match the declared operation"}
-		}
-		if _, err := externalbrowser.Validate(input.Action, input.Arguments); err != nil {
-			return err
-		}
-		request := protocol.NewRequest(h.node.ID(), protocol.Command{Kind: "use_external_browser", Data: &protocol.CommandUseExternalBrowserPayload{
-			Session: inv.Session.ID, Worktree: inv.Run.Worktree, Action: input.Action, Arguments: input.Arguments}})
-		mu.Lock()
-		calls[call.ID] = &request
-		mu.Unlock()
-		return nil
-	}
-	if !readOnly {
-		tool.ConfigureApproval = func(ctx context.Context, db *sql.Conn, call canonical.ToolRequest, value protocol.ConversationApproval) (protocol.ConversationApproval, error) {
-			mu.Lock()
-			current := calls[call.ID]
-			mu.Unlock()
-			if current == nil {
-				return value, errors.New("native tool was not prepared")
-			}
-			return store.ConfigureWorkspaceApproval(ctx, db, inv.Run.Turn, value, op, current.Command, nil)
-		}
-		tool.Approved = func(call canonical.ToolRequest, _ protocol.ApprovalID, request protocol.RequestID) {
-			mu.Lock()
-			defer mu.Unlock()
-			if current := calls[call.ID]; current != nil {
-				current.ID = request
-			}
-		}
-	}
-	tool.Execute = func(ctx context.Context, call canonical.ToolRequest) engine.ToolResult {
-		mu.Lock()
-		current := calls[call.ID]
-		delete(calls, call.ID)
-		mu.Unlock()
-		if current == nil {
-			return workspaceToolFault(errors.New("native tool was not prepared"))
-		}
-		input := current.Command.Data.(*protocol.CommandUseExternalBrowserPayload)
-		output, err := h.node.externalBrowser.Execute(ctx, externalbrowser.Call{
-			Request: current.ID, Session: input.Session, Root: inv.Worktree.Path, Action: input.Action, Arguments: input.Arguments,
-			Check: check,
-		})
-		if err != nil {
-			return workspaceToolFault(err)
-		}
-		res := engine.ToolResult{Value: map[string]any{"kind": output.Kind, "data": output.Data}}
-		if cfg.FormatResult != nil {
-			res = cfg.FormatResult(ctx, res)
-		}
-		return res
 	}
 	return tool, nil
 }
@@ -2786,7 +2432,7 @@ func (node *Node) moduleTools(ctx context.Context, inv *store.AgentInvocation) (
 	}
 	owner, hasOwner := node.directoryDiscussions.Lookup(inv.Session.Association)
 	for _, module := range node.modules.Modules {
-		if !node.moduleActive(module) {
+		if !node.moduleToolsEnabled(module) {
 			continue
 		}
 		modHost := node.moduleHostFor(module)
@@ -2804,6 +2450,7 @@ func (node *Node) moduleTools(ctx context.Context, inv *store.AgentInvocation) (
 			return nil, err
 		}
 		for index := range built {
+			built[index].TraceModule = module.ID()
 			if claimed[built[index].LegacyPackage] {
 				// A captured package keeps its aliases even when a particular tool
 				// is not available in this context. The native name stays available.

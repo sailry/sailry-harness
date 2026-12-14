@@ -129,3 +129,17 @@ func TestDelegatedChildRetryControls(t *testing.T) {
 		t.Fatalf("cancelled child turn became retryable: %+v", ctl)
 	}
 }
+
+func TestQuotaPauseProjectsResetWait(t *testing.T) {
+	turn := protocol.TurnID{1}
+	snapshot := protocol.DefaultConversationSnapshot()
+	snapshot.Page.Runs = []protocol.ConversationRun{{Turn: turn, Kind: "task", Status: "running"}}
+	snapshot.Page.Entries = []protocol.ConversationEntry{{ID: "1", Turn: turn, Author: "assistant",
+		Parts: []protocol.ConversationPart{{Kind: "resource", Data: json.RawMessage(`{"type":"model_retry","id":"request","attempt":1,"code":"quota","limit":10,"delay_ms":900000}`)}},
+	}}
+	turns, _, _, _ := Conversation(client.ConversationState{Connected: true, Snapshot: snapshot})
+	blocks := turns[0].Reply.Blocks
+	if len(blocks) != 1 || blocks[0].Retry == nil || blocks[0].Retry.Reason != "chat_model_quota_wait" || blocks[0].Retry.Stopped {
+		t.Fatalf("missing active quota pause: %+v", blocks)
+	}
+}

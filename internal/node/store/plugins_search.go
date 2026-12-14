@@ -9,8 +9,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/sailry/sailry-harness/internal/node/knowledge"
 	"github.com/sailry/sailry-harness/internal/node/plugins"
+	knowledge "github.com/sailry/sailry-harness/internal/node/searchtext"
 	"github.com/sailry/sailry-harness/internal/protocol"
 	"lukechampine.com/blake3"
 )

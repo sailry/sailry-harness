@@ -71,11 +71,7 @@ type ProviderActions struct {
 	Remove         func(node, id string, revision uint64)
 	ReadKey        func(node, id string, done func(string))
 	RefreshCatalog func()
-	SaveCompaction func()
-	// SaveConcurrency saves the selected Node's child concurrency, which
-	// the Models page shows beside the compaction threshold.
-	SaveConcurrency func()
-	SignIn          func(node, id string)
+	SignIn         func(node, id string)
 	// SyncModels discovers and saves models in place for an existing channel.
 	SyncModels func(node, id string)
 	// Usage is what the provider slot holds for the channel, nil where no

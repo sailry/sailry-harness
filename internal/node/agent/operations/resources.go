@@ -49,6 +49,9 @@ type NativeSkillPackage struct {
 // modules unless an installed plugin with the same package name is already
 // captured in this turn.
 func (r *Resources) AddNativeSkills(packages []NativeSkillPackage) {
+	if !plugins.SkillsEnabled {
+		return
+	}
 	if r == nil {
 		return
 	}
@@ -89,7 +92,10 @@ func CaptureResources(ctx context.Context, profile string, references []protocol
 		if err != nil {
 			return nil, err
 		}
-		captured := Package{Reference: reference, Requirements: info.Requirements, Skills: info.Skills, directory: directory, standalone: info.Skill != nil}
+		captured := Package{Reference: reference, Requirements: info.Requirements, directory: directory, standalone: info.Skill != nil}
+		if plugins.SkillsEnabled {
+			captured.Skills = info.Skills
+		}
 		captured.read = func(ctx context.Context, name string, limit int) ([]byte, error) {
 			return manager.ReadResource(ctx, reference, name, limit)
 		}
@@ -105,6 +111,9 @@ func CaptureResources(ctx context.Context, profile string, references []protocol
 }
 
 func (r *Resources) Skills() map[string]protocol.PluginSkill {
+	if !plugins.SkillsEnabled {
+		return nil
+	}
 	values := map[string]protocol.PluginSkill{}
 	for _, p := range r.packages {
 		for _, skill := range p.Skills {
@@ -115,6 +124,9 @@ func (r *Resources) Skills() map[string]protocol.PluginSkill {
 }
 
 func (r *Resources) Python(ctx context.Context, key string, manager *python.Manager) (*python.Ready, error) {
+	if !plugins.SkillsEnabled {
+		return nil, plugins.SkillsUnavailable()
+	}
 	owner, _, _ := strings.Cut(key, ":")
 	index := slices.IndexFunc(r.packages, func(value Package) bool { return value.Reference.Name == owner })
 	if index < 0 || manager == nil {
@@ -149,6 +161,9 @@ func (r *Resources) Python(ctx context.Context, key string, manager *python.Mana
 }
 
 func (r *Resources) Catalog(child bool) (string, error) {
+	if !plugins.SkillsEnabled {
+		return "", nil
+	}
 	var lines []string
 	for key, skill := range r.Skills() {
 		lines = append(lines, key+" — "+skill.Description)
@@ -169,6 +184,9 @@ func (r *Resources) Catalog(child bool) (string, error) {
 }
 
 func (r *Resources) Read(ctx context.Context, key, relative string) (SkillText, error) {
+	if !plugins.SkillsEnabled {
+		return SkillText{}, plugins.SkillsUnavailable()
+	}
 	if err := ctx.Err(); err != nil {
 		return SkillText{}, err
 	}

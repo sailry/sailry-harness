@@ -1,6 +1,14 @@
 package live
 
-import view "github.com/sailry/sailry-harness/internal/desktop/viewapi"
+import (
+	view "github.com/sailry/sailry-harness/internal/desktop/viewapi"
+	"github.com/sailry/sailry-harness/internal/kernel"
+)
+
+type windowLifecycle struct {
+	windowKit             *kernel.Kit
+	nativeWindowResources []nativeWindowResource
+}
 
 type nativeWindowResource struct {
 	beforeFrame func()
@@ -8,9 +16,18 @@ type nativeWindowResource struct {
 	close       func()
 }
 
-func (r *Runtime) bindNativeWindow() {
+func (r *Runtime) bindNativeWindow(modules []kernel.Module) error {
 	host := &windowViewHost{runtime: r}
-	r.App.BindWindow(view.WithServices(r.ctx, host.services()))
+	ctx := view.WithServices(r.ctx, host.services())
+	if len(modules) > 0 {
+		kit, err := kernel.Start(ctx, modules...)
+		if err != nil {
+			return err
+		}
+		r.windowKit = kit
+	}
+	r.App.BindWindowWithKit(ctx, r.windowKit)
+	return nil
 }
 
 func (r *Runtime) frameNativeWindowResources() {
@@ -29,9 +46,9 @@ func (r *Runtime) finishNativeWindowResources() {
 	}
 }
 
-func (r *Runtime) closeNativeWindow() {
+func (r *Runtime) closeNativeWindow() error {
 	if r.parent != nil {
-		return
+		return nil
 	}
 	if r.App != nil {
 		r.App.CloseWindowBindings()
@@ -43,4 +60,10 @@ func (r *Runtime) closeNativeWindow() {
 			resource.close()
 		}
 	}
+
+	if kit := r.windowKit; kit != nil {
+		r.windowKit = nil
+		return kit.Close()
+	}
+	return nil
 }

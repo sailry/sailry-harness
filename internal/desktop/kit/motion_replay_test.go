@@ -403,3 +403,67 @@ func BenchmarkMotionReplay(b *testing.B) {
 		}
 	}
 }
+
+// A visible activity mark keeps moving when focus passes to another window.
+// Minimizing and restoring the window must work without regaining focus.
+func TestActivityMotionVisibility(t *testing.T) {
+	uitest.Parallel(t)
+	for _, sample := range []struct {
+		name string
+		draw func(*ui.Context)
+	}{
+		{"loader", func(c *ui.Context) { Loader(c, 16) }},
+		{"busy", func(c *ui.Context) { Busy(c) }},
+		{"busy-sized", func(c *ui.Context) { BusySized(c, 16) }},
+		{"working", func(c *ui.Context) { Indicator(c, Working, 16) }},
+		{"thinking", func(c *ui.Context) { Indicator(c, Searching, 16) }},
+		{"composing", func(c *ui.Context) { Indicator(c, Composing, 16) }},
+		{"waiting", func(c *ui.Context) { Indicator(c, Waiting, 16) }},
+		{"sweep", func(c *ui.Context) { Shimmer(c, "Working", 14, theme.Of(c).Foreground) }},
+		{"agent", func(c *ui.Context) { Identicon(c, "agent-7", true, 16) }},
+		{"ring", func(c *ui.Context) { Ring(c, 0, true, 0, "loading") }},
+		{"skeleton", func(c *ui.Context) { Skeleton(c, SkeletonProps{Width: 60, Height: 16}) }},
+	} {
+		t.Run(sample.name, func(t *testing.T) {
+			paints, clipped := 0, false
+			tt := uitest.New(func(c *ui.Context) {
+				theme.Apply(c, "", theme.Dark)
+				ui.Column(c).Fill().Clip().Children(func() {
+					witnessPaints(c, &paints)
+					if clipped {
+						// Touch the viewport edge, within MyGo's paint margin.
+						ui.Box(c).Height(36).Shrink(0)
+					}
+					ui.Row(c).Shrink(0).Children(func() { sample.draw(c) })
+				})
+			}, 140, 36, 1, "en", ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
+			check := func(state string, wantMotion bool) {
+				t.Helper()
+				paints = 0
+				tt.Advance(2 * time.Second)
+				if (paints > 0) != wantMotion || !wantMotion && tt.FramePending() {
+					t.Errorf("%s: paints=%d pending=%t, want motion=%t", state, paints, tt.FramePending(), wantMotion)
+				}
+			}
+			check("active", true)
+			tt.SetWindowActive(false)
+			check("inactive", true)
+			tt.SetWindowHidden(true)
+			check("hidden", false)
+			tt.SetWindowHidden(false)
+			check("shown while inactive", true)
+			tt.SetPreferences(ui.Preferences{ReduceMotion: true, ReduceTransparency: true})
+			check("reduced motion", false)
+			tt.SetPreferences(ui.Preferences{ReduceTransparency: true})
+			check("motion restored", true)
+			clipped = true
+			tt.Frame()
+			check("clipped", false)
+			clipped = false
+			tt.Frame()
+			check("back in view", true)
+			tt.SetWindowActive(true)
+			check("reactivated", true)
+		})
+	}
+}

@@ -14,6 +14,9 @@ func (hubs *Hubs) Search(ctx context.Context, search *protocol.ModelsSearch, mir
 	if err := ValidateSearch(search); err != nil {
 		return page, err
 	}
+	if err := requireCompiled(search.Kind); err != nil {
+		return page, err
+	}
 	hub, err := hubs.open(search.Hub, mirror)
 	if err != nil {
 		return page, err
@@ -91,6 +94,9 @@ func (hubs *Hubs) Resolve(ctx context.Context, kind protocol.ModelsKind, source 
 	if err := ValidateSource(source); err != nil {
 		return nil, err
 	}
+	if err := requireCompiled(kind); err != nil {
+		return nil, err
+	}
 	hub, err := hubs.open(source.Hub, mirror)
 	if err != nil {
 		return nil, err
@@ -105,6 +111,9 @@ func (hubs *Hubs) RefreshOCR(ctx context.Context, previous *protocol.ModelsDefin
 	}
 	if Kind(previous.Format) != protocol.ModelsKindOcr {
 		return nil, invalid("OCR model format required")
+	}
+	if err := requireCompiled(protocol.ModelsKindOcr); err != nil {
+		return nil, err
 	}
 	hub, err := hubs.open(previous.Source.Hub, mirror)
 	if err != nil {

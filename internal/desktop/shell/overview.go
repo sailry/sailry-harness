@@ -88,16 +88,34 @@ func (a *App) openOverview(key string) bool {
 	host := entry.host
 	// A parked tab retains only identifiers. Rendering resolves the current
 	// frame's actions and data after the owning transcript has been built.
+	resolve := func() *overviewPopover {
+		current := a.overviews[key]
+		if current == nil || current.host != host || !a.ShowsPanelHost(host) || !composer.OverviewCardShown(current.observed) {
+			return nil
+		}
+		return current
+	}
 	mt := panel.ModuleTab{
 		Title: entry.title, Icon: icons.ChartPie,
+		DefaultWidth: PanelMin,
+		HeaderActions: func(c *ui.Context) {
+			// The strip precedes the transcript, which republishes the overview
+			// later in this frame. Use the last group state of this host only.
+			if current := resolve(); a.overviewFits && current != nil {
+				current.state.GroupButton(c.Key(host.key))
+			}
+		},
 		Render: func(c *ui.Context) {
-			current := a.overviews[key]
 			if !a.overviewFits {
 				return
 			}
-			if current == nil || !current.shown || current.host != host || !a.ShowsPanelHost(host) || !composer.OverviewCardShown(current.observed) {
+			current := resolve()
+			if current == nil || !current.shown {
 				// A retained tab can outlive a disconnected module. Never reuse a
 				// stale body or dispatch its actions to the newly selected page.
+				if current != nil {
+					c.Invalidate() // Drop the previous header action on the next sweep.
+				}
 				kit.EmptyBox(c, "overview-unavailable", i18n.T(c, "unavailable"))
 				return
 			}

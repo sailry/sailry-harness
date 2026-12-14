@@ -183,6 +183,8 @@ func auditPluginPages(t *testing.T, runtime *Runtime, do func(context.Context, p
 	tester.SetDark(true)
 	runtime.App.Mode = theme.Dark
 	settle("package locale zh-CN", func() bool { return runtime.packageLocale() == "zh-CN" })
+	// Keep every service menu inside the viewport for the bounds audit.
+	tester.SetSize(1280, 1000)
 	runtime.App.Settings.Open(settings.Search)
 	runtime.App.Navigate(shell.SettingsPage)
 	rest()
@@ -294,13 +296,18 @@ func auditSearchSettings(t *testing.T, ctx context.Context, runtime *Runtime, te
 	if pitch := fallback.Y - service.Y; pitch < kit.RowMinHeight || pitch >= kit.RowMinHeight+1 {
 		t.Errorf("search settings: rows %v and %v are not %v apart", service, fallback, float32(kit.RowMinHeight))
 	}
-	// Each described row is as high as its own two lines: a detail mixing
-	// scripts is a fraction higher than one in a single script.
-	exa, quota, tinyfish, key, tavily := find("Exa"), find("匿名额度"), find("TinyFish"), find("需要 API 密钥 · 免费额度"), find("Tavily")
+	// Quotas are tags on the title line. Only the key requirement is a description.
+	exa, quota := find("Exa"), find("匿名额度")
+	tinyfish, free, key, tavily := find("TinyFish"), find("免费额度"), find("需要 API 密钥"), find("Tavily")
 	near := func(got, want float32) bool { return got > want-0.01 && got < want+0.01 }
-	if !near(quota.Y-exa.Y-exa.H, kit.TitleGap) || !near(tinyfish.Y-exa.Y, 2*kit.RowPad+exa.H+kit.TitleGap+quota.H) ||
-		!near(key.Y-tinyfish.Y-tinyfish.H, kit.TitleGap) || !near(tavily.Y-tinyfish.Y, 2*kit.RowPad+tinyfish.H+kit.TitleGap+key.H) || exa.H != service.H {
-		t.Errorf("search settings: service rows Exa %v, its detail %v, TinyFish %v, its detail %v, Tavily %v are off the row metrics", exa, quota, tinyfish, key, tavily)
+	inline := func(title, tag ui.Rect) bool {
+		return tag.X >= title.X+title.W && near(title.Y+title.H/2, tag.Y+tag.H/2)
+	}
+	heading := max(tinyfish.H, free.H)
+	if !inline(exa, quota) || !inline(tinyfish, free) || exa.H != service.H ||
+		!near(tinyfish.Y-exa.Y, (kit.RowMinHeight+heading)/2+kit.RowPad) ||
+		!near(key.Y-tinyfish.Y-(tinyfish.H+heading)/2, kit.TitleGap) || !near(tavily.Y-key.Y-key.H, 2*kit.RowPad+(heading-tavily.H)/2) {
+		t.Errorf("search settings: unexpected title, quota or detail positions: Exa %v %v, TinyFish %v %v %v, Tavily %v", exa, quota, tinyfish, free, key, tavily)
 	}
 	// One handle and one overflow icon button per service, with no arrow
 	// buttons or visible text labels on the overflow controls.
@@ -376,12 +383,8 @@ func auditSearchSettings(t *testing.T, ctx context.Context, runtime *Runtime, te
 	save("core-general")
 }
 
-// auditContextRing shows a session's context meter, the core's, in
-// Chinese: directly left of the model chip, with an accessible title and
-// state, a summary on hover that can be pinned and expanded, and no meter on
-// a draft. The local package contributes no extra context ring. It is
-// a step of TestPluginUIIntegration; SAILRY_UI_SHOTS receives the light and
-// the dark frame of the summary and of the details.
+// auditContextRing checks the footer meter, its click-to-open summary,
+// the expanded details and the transition between sessions and drafts.
 func auditContextRing(t *testing.T, runtime *Runtime, tester *ui.Tester, session string, wait func(string, func() bool)) {
 	t.Helper()
 	// metered says the selected conversation's composer is given the meter;
@@ -427,14 +430,11 @@ func auditContextRing(t *testing.T, runtime *Runtime, tester *ui.Tester, session
 	if chip.Name == "" {
 		t.Fatalf("no model chip: %q", tester.Texts())
 	}
-	if meter.Bounds.H > 24 || meter.Bounds.W > kit.RingSize+8 {
-		t.Errorf("the meter is %v, want the Kit ring within the toolbar's 24", meter.Bounds)
+	if meter.Bounds.H != 24 || meter.Bounds.W != kit.RingSize+16 {
+		t.Errorf("unexpected footer meter size: %v", meter.Bounds)
 	}
-	if gap := chip.Bounds.X - (meter.Bounds.X + meter.Bounds.W); gap < 0 || gap > 12 {
-		t.Errorf("the meter ends %v before the model chip, want it directly left", gap)
-	}
-	if middle, row := meter.Bounds.Y+meter.Bounds.H/2, chip.Bounds.Y+chip.Bounds.H/2; middle < row-2 || middle > row+2 {
-		t.Errorf("the meter's middle %v is off the model chip's %v", middle, row)
+	if gap := meter.Bounds.Y - (chip.Bounds.Y + chip.Bounds.H); gap < 0 || gap > 32 {
+		t.Errorf("the meter %v is not in the footer below the model chip %v", meter.Bounds, chip.Bounds)
 	}
 	showDetails := i18n.In("zh-CN", "meter_show_details")
 	hideDetails := i18n.In("zh-CN", "meter_hide_details")
@@ -443,9 +443,10 @@ func auditContextRing(t *testing.T, runtime *Runtime, tester *ui.Tester, session
 		t.Fatal("the meter summary was open before hovering")
 	}
 	tester.Move(x, y)
-	wait("the meter summary opens on hover", func() bool {
-		return tester.HasText(i18n.In("zh-CN", "meter_window_limit")) && tester.HasText(showDetails)
-	})
+	tester.Advance(time.Second)
+	if tester.HasText(showDetails) {
+		t.Fatal("hovering opened a click-only meter")
+	}
 	settle := func() {
 		for range 4 {
 			tester.Advance(80 * time.Millisecond)
@@ -456,8 +457,8 @@ func auditContextRing(t *testing.T, runtime *Runtime, tester *ui.Tester, session
 	tester.Move(1, 1)
 	settle()
 	details, ok := tester.AccessByRole(ui.RoleButton, showDetails)
-	if !ok {
-		t.Fatalf("clicking the hovered meter did not pin its summary: %q", tester.Texts())
+	if !ok || !tester.HasText(i18n.In("zh-CN", "meter_state_unknown")) {
+		t.Fatalf("clicking the meter did not open the summary: %q", tester.Texts())
 	}
 	shoot := func(name string) {
 		dir := os.Getenv("SAILRY_UI_SHOTS")

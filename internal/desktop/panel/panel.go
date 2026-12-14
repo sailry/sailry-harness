@@ -446,6 +446,9 @@ func Strip(c *ui.Context, s *State, pr *Project, keys Shortcut) {
 			}
 		})
 	}
+	if tab := s.moduleTabs[s.Active]; tab != nil && tab.HeaderActions != nil {
+		tab.HeaderActions(c.Key("tab-actions"))
+	}
 	if !slices.ContainsFunc(s.ResourceList(), func(r Resource) bool { return s.Offers(r.Kind) }) {
 		return
 	}
@@ -652,7 +655,7 @@ func (pr *Project) filePreview(c *ui.Context, path string, own bool) {
 		if md && v.source == 0 {
 			text := f.Text
 			if pr.Actions != nil && v.loaded {
-				text = v.draft + v.suffix
+				text = v.draftText()
 			}
 			ui.Column(c).PaddingX(16).Children(func() { kit.Markdown(c, text, kit.MarkdownProps{Variant: kit.MarkdownFile}) })
 			return

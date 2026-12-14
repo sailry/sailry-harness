@@ -71,11 +71,16 @@ func TestConversationSwitchDoesNotWaitForPreparation(t *testing.T) {
 		r.conversationLane = make(chan struct{}, 1)
 		r.conversationLane <- struct{}{}
 		selected := first
+		var pending bool
 		tester := ui.NewTester(func(c *ui.Context) {
 			r.beginConversationFrame()
 			if selected != (protocol.SessionID{}) {
 				cv := r.App.Data.Find(selected.String())
-				r.conversation(c, cv, r.App.Composer(cv.ID))
+				ctx, _ := r.conversation(c, cv, r.App.Composer(cv.ID))
+				if ctx.Readonly {
+					t.Fatal("loading disabled the whole composer")
+				}
+				pending = ctx.AwaitingWelcome
 			}
 			r.finishFrame()
 			r.finishConversationFrame()
@@ -87,6 +92,10 @@ func TestConversationSwitchDoesNotWaitForPreparation(t *testing.T) {
 		if s, _ := controller.Conversation(first); !s.Connected || len(s.Snapshot.Page.Entries) != 1025 {
 			t.Fatal("first source was not loaded")
 		}
+		if pending {
+			t.Fatal("an assembly without a custom welcome locked its editor")
+		}
+		r.App.WelcomeRenderer = func(*ui.Context, shell.WelcomeContext) bool { return false }
 		old := r.conversationFeeds[first]
 		selected = second
 		tester.Frame()
@@ -95,9 +104,22 @@ func TestConversationSwitchDoesNotWaitForPreparation(t *testing.T) {
 		if cv == nil || !cv.Session.Loading || len(cv.Turns) != 0 || r.conversationFeeds[first] != nil || old.latest.Load() != nil {
 			t.Fatal("switch waited for or reused the previous preparation")
 		}
+		if !pending {
+			t.Fatal("temporary footer accepted input before the first publication")
+		}
+		comp := r.App.Composer(cv.ID)
+		comp.Draft = "saved draft"
+		tester.Frame()
+		if pending || comp.Draft != "saved draft" {
+			t.Fatal("loading blocked an existing draft")
+		}
+		comp.Draft = ""
 		<-r.conversationLane
 		synctest.Wait()
 		tester.Frame()
+		if pending {
+			t.Fatal("composer did not unlock with the first publication")
+		}
 		if cv.Session.Loading || len(cv.Turns) != 1 || cv.Turns[0].User != second.String() || len(cv.Turns[0].Reply.Blocks) != 1 || cv.Turns[0].Reply.Blocks[0].Text != strings.Repeat("x", 128*1024) {
 			t.Fatal("new mount did not receive its complete prepared transcript")
 		}

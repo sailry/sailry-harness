@@ -37,9 +37,10 @@ const (
 
 // mediaRoute is the model one media purpose runs on for one turn.
 type mediaRoute struct {
-	provider protocol.ConversationProvider
-	model    string
-	channel  model.MediaChannel
+	aiRevision *uint64
+	provider   protocol.ConversationProvider
+	model      string
+	channel    model.MediaChannel
 	// assigned is false when the purpose follows the conversation model.
 	assigned bool
 }
@@ -53,6 +54,9 @@ func routeMedia(inv *store.AgentInvocation, kind protocol.MediaKind) (mediaRoute
 	provider, name, assigned := inv.Provider, inv.Turn.Config.Model, false
 	if assignment, bound := inv.Media[kind]; bound {
 		provider, name, assigned = assignment.Provider, assignment.Model, true
+		if provider != nil && assignment.AIRevision != nil {
+			return mediaRoute{provider: *provider, model: name, assigned: true, aiRevision: assignment.AIRevision}, true
+		}
 	}
 	if provider == nil {
 		return mediaRoute{}, false
@@ -95,7 +99,7 @@ func (node *Node) mediaTools(inv *store.AgentInvocation) ([]engine.Tool, error) 
 		}
 		kind, _ := mediaOperationKind(spec.Operation)
 		route, offered := routeMedia(inv, kind)
-		if !offered {
+		if !offered || route.aiRevision != nil && !node.hasAICapability(protocol.AICapability(kind)) {
 			continue
 		}
 		tool, err := node.mediaTool(inv, spec, kind, route)
@@ -269,13 +273,25 @@ func (node *Node) mediaTool(inv *store.AgentInvocation, spec operations.MediaSpe
 			return workspaceToolFault(errors.New("native tool was not prepared"))
 		}
 		action := current.request.Command.Data.(*protocol.CommandUseMediaPayload).Action
-		binding, err := node.mediaBinding(ctx, inv, route)
+		var binding model.Binding
+		var err error
+		if route.aiRevision != nil {
+			// runAI owns credential resolution. Keep only attribution for the usage log.
+			binding.Provider = route.provider
+			binding.Config = store.MediaConfig(route.provider.ID, route.model)
+		} else {
+			binding, err = node.mediaBinding(ctx, inv, route)
+		}
 		if err != nil {
 			return workspaceToolFault(mediaModelFault(err))
 		}
 		var result engine.ToolResult
 		switch input := action.Data.(type) {
 		case *protocol.MediaActionInspectPayload:
+			if route.aiRevision != nil {
+				result, err = node.inspectWithDriver(ctx, inv, binding, *input, route.aiRevision)
+				break
+			}
 			inspectCtx := model.WithAccountRefresh(ctx, binding, func(ctx context.Context) (model.Binding, error) {
 				return node.mediaBinding(ctx, inv, route)
 			}, node.newModel)
@@ -554,6 +570,8 @@ func (node *Node) generateMedia(ctx context.Context, inv *store.AgentInvocation,
 	defer done()
 	var output model.MediaOutput
 	switch {
+	case route.aiRevision != nil:
+		output, err = node.generateWithDriver(ctx, protocol.AIRequest{Capability: protocol.AICapability(kind), ExpectedRevision: route.aiRevision, Text: prompt, Job: job})
 	case kind != protocol.MediaKindVideo:
 		output, err = model.GenerateImage(ctx, binding, route.channel, prompt)
 	case job != "":
@@ -620,10 +638,30 @@ func (node *Node) synthesizeSpeech(ctx context.Context, input protocol.CommandSy
 			return protocol.Output{}, mediaFault(protocol.ErrorCodeInvalidRequest, "speech voice is invalid")
 		}
 	}
+	if input.Expected == nil && node.hasAICapability(protocol.AISpeech) {
+		s, err := node.inferenceSettings(ctx)
+		if err != nil {
+			return protocol.Output{}, err
+		}
+		if b, ok := s.Bindings[protocol.AISpeech]; ok {
+			if input.Voice == nil {
+				voice = ""
+			}
+			out, err := node.runAI(ctx, protocol.AIRequest{Capability: protocol.AISpeech, Text: input.Text, Voice: voice, ExpectedRevision: &s.Revision}, false)
+			if err != nil {
+				return protocol.Output{}, err
+			}
+			return protocol.Output{Kind: "speech", Data: protocol.SpeechAudio{DataBase64: base64.StdEncoding.EncodeToString(out.Data), MediaType: out.MIME, Provider: b.Provider, Model: out.Model}}, nil
+		}
+	}
 	var capture store.MediaCapture
 	err := node.profile.Store.Node.Read(ctx, func(db *sql.Conn) error {
 		var err error
-		capture, err = store.CaptureMedia(ctx, db)
+		if input.Expected != nil {
+			capture, err = store.CapturePinnedSpeech(ctx, db, *input.Expected)
+		} else {
+			capture, err = store.CaptureMedia(ctx, db)
+		}
 		return err
 	})
 	if err != nil {

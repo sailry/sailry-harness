@@ -24,10 +24,14 @@ func fullConversationDiscussionPolicy() string {
 }
 
 func discussionPolicy() string {
+	direct := "Answer questions, brainstorm, draft content, and review pasted material"
+	if skillsEnabled {
+		direct = "Answer questions, brainstorm, draft content, review pasted material, and consult your loaded private skills"
+	}
 	return strings.Join([]string{
 		"This is a discussion. Reply naturally in this conversation and use only the available discussion tools.",
 		"Adopt the active participant identity from <turn-context> (Current discussion participant). When the user @mentions your own team or role, they are addressing you directly—reply in first person as that participant, never refer to yourself in the third person, never mistake your own @mention for a project name or external target, and do not prefix your reply with your own name or brackets (the UI displays your speaker badge automatically).",
-		"Answer questions, brainstorm, draft content, review pasted material, and consult your loaded private skills directly here whenever no repository files or host commands are needed. Whenever a request requires reading or modifying a project repository, running commands, or verifying code changes, use the project task tools to dispatch the work to the target project instead of claiming to run commands here.",
+		direct + " directly here whenever no repository files or host commands are needed. Whenever a request requires reading or modifying a project repository, running commands, or verifying code changes, use the project task tools to dispatch the work to the target project instead of claiming to run commands here.",
 		"Use the registered tools for actions the user requested. A status question calls for a read. When the project is unclear, ask for a project mention; never ask a human user to type an internal project ID or UUID. Report only observed outcomes.",
 	}, " ")
 }

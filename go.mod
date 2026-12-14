@@ -22,14 +22,14 @@ require (
 	github.com/caelyreth/untie/contrib/mygo v0.5.0
 	github.com/cenkalti/backoff/v5 v5.0.3
 	github.com/cespare/xxhash/v2 v2.3.0
-	github.com/chromedp/cdproto v0.159.0
-	github.com/chromedp/chromedp v0.23.0
+	github.com/chromedp/cdproto v0.161.7
+	github.com/chromedp/chromedp v0.24.8
 	github.com/coder/acp-go-sdk v0.13.5
 	github.com/creack/pty/v2 v2.0.1
 	github.com/dicebear/dicebear-go/v10 v10.7.0
 	github.com/dlclark/regexp2 v1.11.0
 	github.com/ebitengine/purego v0.11.3
-	github.com/egoist/mygo v0.11.1
+	github.com/egoist/mygo v0.11.2-0.20261213140746-f94f6f9d7fe4
 	github.com/firede/limu v0.5.0
 	github.com/fsnotify/fsnotify v1.10.1
 	github.com/gabriel-vasile/mimetype v1.4.16

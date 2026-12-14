@@ -114,7 +114,9 @@ jobs:
           set -euo pipefail
           unset GOROOT
           export GOTOOLCHAIN=go1.27.3 CGO_ENABLED=0
-          go test ./internal/archcheck
+          # go list in the architecture and minimal profile tests sees
+          # production packages outside the test binary's own imports.
+          go test -count=1 ./internal/archcheck ./cmd/harness ./native/fetch ./internal/buildprofile
       # The integration tag adds files and removes none, so one pass per OS also
       # compiles the integration tests that no routine job runs. Run at most two
       # OS passes at a time to avoid 4-way CPU/GOCACHE thrashing on 4-vCPU runners.
@@ -174,6 +176,20 @@ jobs:
       - uses: ./.github/actions/turso
       - name: Test
         run: bash .github/scripts/test.sh '${{ matrix.lane }}'
+      - name: Optional Node and Desktop modules
+        if: matrix.lane == 'linux-0'
+        run: |
+          set -euo pipefail
+          unset GOROOT
+          export GOTOOLCHAIN=go1.27.3 CGO_ENABLED=0 GOFLAGS=-mod=readonly
+          local_tags=sailry_with_onnx,sailry_with_decision
+          go build -tags "$local_tags" ./cmd/sailry-desktop ./cmd/sailry-host
+          go test -tags "$local_tags" -count=1 -run '^Test(CompiledLocalModels|ProfileGroups|Resolve)$' ./internal/node ./native/fetch ./internal/buildprofile
+          tags=$(go run ./cmd/harness modules --omit all --tags)
+          go build -tags "$tags" ./cmd/sailry-desktop ./cmd/sailry-host
+          go test -tags "$tags" -count=1 \
+            -run '^Test(NativeNodeIntegration|NoRemoteTransport|OptionalCommands|DisabledConnectors|CompiledLocalModels|SkillsDisabledNode|SkillsDisabledRuntime|AccountModelWithCoreProtocols|ManagedModelProviderSyncResolveAndRemove|DisabledAutomation)$' \
+            ./internal/link ./internal/node ./internal/node/agent/engine ./sdk/runtime/native
       - name: Render PDF under macOS Hardened Runtime
         if: runner.os == 'macOS'
         run: |

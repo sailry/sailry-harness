@@ -271,7 +271,7 @@ func TestVerificationGateExit2TriggersSelfRepairAndSettlesOnce(t *testing.T) {
 	}}
 	f := newFixture(t, m)
 	var calls int
-	f.r.hooksForTurn = func(ctx context.Context, inv *store.AgentInvocation) *hooks.Binding {
+	f.r.hooksForTurn = func(ctx context.Context, inv *store.AgentInvocation) HookBinding {
 		return hooks.New(hooks.Capture{
 			Admitted: true,
 			Turn:     inv.Run.Turn,
@@ -419,7 +419,7 @@ func TestConcurrentSessionsSubagentsAndHooksRace(t *testing.T) {
 	})
 	f := newFixtureWithTimeout(t, nil, 60*time.Second, readTool)
 	f.r.model = func(context.Context, model.Binding) (fantasy.LanguageModel, error) { return bm, nil }
-	f.r.hooksForTurn = func(ctx context.Context, inv *store.AgentInvocation) *hooks.Binding {
+	f.r.hooksForTurn = func(ctx context.Context, inv *store.AgentInvocation) HookBinding {
 		return hooks.New(hooks.Capture{
 			Admitted: true,
 			Turn:     inv.Run.Turn,

@@ -3,8 +3,9 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "test": "node --test pdf-zoom.test.mjs pdf-stress.test.mjs",
     "copy-assets": "file-viewer-copy-assets ./public/file-viewer --renderers pdf,office-word-openxml,office-presentation,office-presentation-binary,spreadsheet-openxml,apple-pages,apple-numbers,apple-keynote,office-hangul,office-wordperfect,chm --clean --confirm",
-    "build": "vite build && COPYFILE_DISABLE=1 tar -czf ../bundle.tar.gz -C dist ."
+    "build": "vite build && cd dist && zip -q -X -r - . > ../../bundle.zip"
   },
   "dependencies": {
     "@file-viewer/capability-pdf-identity-repair": "3.3.7",

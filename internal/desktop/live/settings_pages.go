@@ -28,6 +28,7 @@ type liveSettingsTarget struct {
 }
 
 func (r *Runtime) bindSettingsPages(pages []settings.NativePage) {
+	r.settingsPages = append(r.settingsPages, liveSettingsPage{section: settings.Conversation, window: r.bindConversationSettings()})
 	seen := make(map[settings.Section]bool, len(pages))
 	for _, page := range pages {
 		if !seen[page.Section] && page.BindWindow != nil && r.App.Settings.HasNativePage(page.Section) {
@@ -42,7 +43,7 @@ func (r *Runtime) settingsSectionVisible(section settings.Section) bool {
 }
 
 func (p *liveSettingsPage) visible(r *Runtime) bool {
-	return r.ctx.Err() == nil && !r.App.DemoOn() && r.App.Settings.HasNativePage(p.section) &&
+	return r.ctx.Err() == nil && !r.App.DemoOn() && (p.section == settings.Conversation || r.App.Settings.HasNativePage(p.section)) &&
 		(r.settingsSectionVisible(p.section) || p.window.AlsoVisible != nil && p.window.AlsoVisible())
 }
 

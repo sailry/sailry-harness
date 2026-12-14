@@ -10,12 +10,15 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/settings"
 	"github.com/sailry/sailry-harness/internal/desktop/shell"
 	"github.com/sailry/sailry-harness/internal/protocol"
+	knowledgedesktop "github.com/sailry/sailry-harness/modules/knowledge/desktop"
+	projects "github.com/sailry/sailry-harness/modules/projects/desktop"
 	"github.com/sailry/sailry-harness/sdk/desktop/native"
 )
 
 func Full() shell.Assembly {
 	assembly := harness.Harness()
-	assembly.EnableProjects = true
+	knowledgedesktop.Settings()(&assembly)
+	projects.Register(&assembly)
 	assembly.DefaultPage = shell.ConversationPage
 	basePages := assembly.WorkspacePages
 	assembly.WorkspacePages = nil

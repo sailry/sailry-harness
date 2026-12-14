@@ -63,7 +63,7 @@ func (st *viewState) table(c *ui.Context, i int, base spanStyle) ui.Element {
 		}
 	}
 	ts.widths = append(ts.widths[:0], widths...)
-	frame := ui.Column(c).AlignSelf(ui.Stretch).MinWidth(0).Border(1, th.TableBorder).Radius(th.em(0.3)).Clip()
+	frame := ui.Column(c).AlignSelf(ui.Stretch).MinWidth(0).Border(1, th.TableBorder).Radius(th.TableRadius).Clip()
 	innerW := frame.LayoutBounds().W - 2
 	if innerW <= 0 {
 		if !ts.laidOut {

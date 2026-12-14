@@ -645,6 +645,9 @@ func (s *State) transcript(c *ui.Context, pane ui.Element, slot, id string, turn
 	kit.Draws(pane, kit.Backdrop(c, "conversation"))
 	s.pressOf(slot).watch(pane)
 	pane.Children(func() {
+		// Only the main slot restores a session bookmark. Embedded slots
+		// measure their own viewport even when the main slot has an anchor.
+		opening := !s.built[slot] && (slot != id || !s.HasTranscriptAnchor(id))
 		l, n := s.bindTranscript(c, slot, id, turns, sess, actions), len(turns)
 		s.navigated = nil
 		// A watched conversation can publish its newest page just before
@@ -661,17 +664,38 @@ func (s *State) transcript(c *ui.Context, pane ui.Element, slot, id string, turn
 				return
 			}
 		}
+		// A fitted history page can shrink to a handful of rows after tool
+		// grouping. Measure it before its first paint, not after showing a
+		// short tail. Never gate a bookmark or an already visible transcript.
+		if opening && n > 0 && sess != nil && sess.Older > 0 && sess.FillOnOpen {
+			l.openingSince = c.Now()
+		}
+		// Read last frame's geometry before ui.List builds the new first row.
+		measured := false
 		wasVisible := l.olderVisible
 		l.olderVisible = false
-		if sess != nil && sess.Older > 0 && n > 0 && l.olderTurn == turns[0].ID {
+		filling := !l.openingSince.IsZero()
+		remeasure := filling && sess != nil && l.wasLoading && !sess.LoadingOlder
+		if filling && sess != nil {
+			l.wasLoading = sess.LoadingOlder
+			if sess.LoadingOlder || n > 0 && l.olderTurn != turns[0].ID {
+				l.openingRead = false
+			}
+		}
+		if !remeasure && sess != nil && sess.Older > 0 && n > 0 && l.olderTurn == turns[0].ID {
 			// MyGo builds rows outside the viewport, and one turn can be much taller
 			// than the entire pane. Request history only when its marker is on screen.
 			area := s.area[slot]
 			first, last := l.layout.Visible()
 			marker := l.olderMarker.Bounds(c)
-			l.olderVisible = first == 0 && last >= first && area.H > 0 && marker.H > 0 &&
-				marker.Y < area.Y+area.H && marker.Y+marker.H > area.Y
-			if l.olderVisible && !sess.LoadingOlder && (!sess.OlderFailed || !wasVisible || l.olderRetry) {
+			measured = last >= first && area.H > 0 && (first > 0 || marker.H > 0)
+			l.olderVisible = measured && first == 0 && marker.Y < area.Y+area.H && marker.Y+marker.H > area.Y
+			request := !sess.OlderFailed || !wasVisible || l.olderRetry
+			if filling {
+				request = !l.openingRead && !sess.OlderFailed
+			}
+			if l.olderVisible && !sess.LoadingOlder && request {
+				l.openingRead = filling
 				actions.LoadOlder()
 			}
 		}
@@ -682,6 +706,28 @@ func (s *State) transcript(c *ui.Context, pane ui.Element, slot, id string, turn
 		// Equal trailing space keeps the scroll extent unchanged.
 		inset := l.restoreInset
 		list := ui.List(c, &l.layout, n, l.row).TrackScroll(&l.scroll).Fill().Padding(-inset, s.Aside, reserve+inset, 0).Role(ui.RoleLog).Draw(l.paint)
+		if filling {
+			elapsed := c.Now().Sub(l.openingSince)
+			// Even a stalled host must leave the available messages readable.
+			const maxFill = 2 * time.Second
+			first, _ := l.layout.Visible()
+			filled := first > 0 || measured && !l.olderVisible
+			canFill := n > 0 && sess != nil && sess.Older > 0 && !sess.OlderFailed && sess.Connection == Connected
+			if !canFill || elapsed >= maxFill || filled && !sess.LoadingOlder {
+				l.openingSince = time.Time{}
+			} else {
+				list.Invisible()
+				if opening || remeasure {
+					c.Invalidate()
+				}
+				if elapsed < switchGrace {
+					c.After(switchGrace - elapsed)
+				} else {
+					c.After(maxFill - elapsed)
+					ui.Column(c.Key("loader")).Absolute().Top(0).Left(0).Right(s.Aside).Bottom(reserve).Children(func() { loading(c) })
+				}
+			}
+		}
 		if l.latest != nil || l.jumping || l.olderVisible && sess.OlderFailed && !sess.LoadingOlder {
 			list.HandleInput(l.input)
 		}
@@ -1253,7 +1299,6 @@ func (s *State) replyPart(c *ui.Context, t *Turn, blocks []Block, mark string, a
 		active := r.Status.Active()
 		live := latest && active && r.Status != Unsynced
 		phaseVisible := live && showPhase(r, parts)
-		modelLine := r.Status == Running && modelPhase(r.Phase)
 		// Once a reply has started, model work can continue between visible tool
 		// calls. Keep that state at the end of the answer instead of leaving the
 		// transcript looking idle after its last streamed text.
@@ -1312,17 +1357,14 @@ func (s *State) replyPart(c *ui.Context, t *Turn, blocks []Block, mark string, a
 								ui.Icon(c, chevron).FontSize(rowIcon(size) - 2).Shrink(0)
 							}).OnClick(func() { s.setWork(session, workKey, !workOpen) })
 						}
-						if phaseVisible && !modelLine && r.Phase != WaitingChildren {
-							phaseRow(c, r, t.ID, actions)
-						}
 					})
-					// Model and child-wait activity occupy their own line below the status.
-					if phaseVisible && (modelLine || r.Phase == WaitingChildren) {
+					// Keep every phase outside the status and disclosure row.
+					if phaseVisible {
 						phaseRow(c, r, t.ID, actions)
 					}
 					if parts.hasWork && workOpen {
 						ui.Column(c.Key("work-body")).Gap(workGap).Children(func() {
-							s.blocks(c, workKey, parts.work, live && len(parts.answer) == 0 && len(parts.failures) == 0, shimmerTools, r.Phase, actions)
+							s.blocks(c, workKey, parts.work, live && len(parts.answer) == 0 && len(parts.failures) == 0, shimmerTools, false, r.Phase, actions)
 						})
 					}
 				})
@@ -1333,7 +1375,7 @@ func (s *State) replyPart(c *ui.Context, t *Turn, blocks []Block, mark string, a
 					answer = markBlocks(answer, mark)
 				}
 				ui.Column(c.Key("answer")).Gap(workGap).Children(func() {
-					s.blocks(c, key, answer, live, shimmerTools, r.Phase, actions)
+					s.blocks(c, key, answer, live, shimmerTools, r.Status == Completed, r.Phase, actions)
 				})
 				if trailingModelLine {
 					phaseRow(c, r, t.ID, actions)
@@ -1344,7 +1386,7 @@ func (s *State) replyPart(c *ui.Context, t *Turn, blocks []Block, mark string, a
 			}
 			if len(parts.failures) > 0 {
 				ui.Column(c.Key("errors")).Gap(workGap).Children(func() {
-					s.blocks(c, key+"-errors", parts.failures, false, false, PhaseNone, actions)
+					s.blocks(c, key+"-errors", parts.failures, false, false, false, PhaseNone, actions)
 				})
 			}
 			if latest && renderResult != nil {
@@ -1465,7 +1507,7 @@ func (s *State) speaker(c *ui.Context, name, role string, size float32) {
 // run: a standalone call (a subagent's spawn) starts a block of its own, yet
 // it still links to, and in concise display merges with, the calls beside
 // it. A run keeps its first block's key, so the blocks after it stay put.
-func (s *State) blocks(c *ui.Context, turn string, blocks []Block, continuing, shimmerTools bool, phase Phase, actions Actions) {
+func (s *State) blocks(c *ui.Context, turn string, blocks []Block, continuing, shimmerTools, allowEmbeds bool, phase Phase, actions Actions) {
 	p := theme.Of(c)
 	size := textSize(c)
 	for i := 0; i < len(blocks); i++ {
@@ -1488,7 +1530,7 @@ func (s *State) blocks(c *ui.Context, turn string, blocks []Block, continuing, s
 				}
 				streaming := continuing && last && phase == Generating
 				text := streamSource(c, row, b.Text, streaming)
-				s.span(s.replyMarkdown(c, row, b.SourceTurn, text, streaming), 0, 0, 0)
+				s.span(s.replyMarkdown(c, row, b.SourceTurn, text, streaming, allowEmbeds), 0, 0, 0)
 			case ReasoningBlock:
 				if s.CompactDisplay {
 					return

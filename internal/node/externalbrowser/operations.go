@@ -1132,6 +1132,10 @@ func closeWindow(ctx context.Context, session *session, _ map[string]any) (map[s
 	}
 	bound, cancel := bind(ctx, session.ctx, scriptTimeout)
 	defer cancel()
+	if !session.attached {
+		// Keep descendants selectable after their opener closes.
+		_, _ = session.pages(bound)
+	}
 	if _, err := chromedp.CallBrowser(bound, target.CloseTarget, target.CloseTargetParams{TargetID: closing.id}); err != nil {
 		return nil, failed("Failed to close window", err)
 	}
@@ -1139,7 +1143,11 @@ func closeWindow(ctx context.Context, session *session, _ map[string]any) (map[s
 	closing.cancel()
 	delete(session.windows, closing.id)
 	session.current = nil
-	// The next remaining page becomes current, as a user would see it.
+	delete(session.ownedTargets, closing.id)
+	if session.attached {
+		return map[string]any{"success": true, "message": "Window closed; explicitly select another session tab"}, nil
+	}
+	// Only the managed browser follows the next remaining page.
 	if infos, err := session.pages(bound); err == nil {
 		for _, info := range infos {
 			if info.TargetID != closing.id && session.switchTo(bound, string(info.TargetID)) == nil {

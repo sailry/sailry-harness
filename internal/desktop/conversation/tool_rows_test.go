@@ -35,7 +35,7 @@ func TestToolRowsKeepExecutionInput(t *testing.T) {
 			tester := ui.NewTester(func(c *ui.Context) {
 				theme.Apply(c, "", theme.Light)
 				palette := theme.Of(c)
-				status, danger, warning = rowColor(palette, call), palette.Danger, palette.Warning
+				status, danger, warning = rowColor(palette, call, false), palette.Danger, palette.Warning
 				state.row(c, call)
 			}, 900, 300)
 			tester.SetLocale("zh-CN")

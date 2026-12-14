@@ -30,6 +30,7 @@ import (
 	"github.com/sailry/sailry-harness/internal/node/process"
 	"github.com/sailry/sailry-harness/internal/node/store"
 	"github.com/sailry/sailry-harness/internal/protocol"
+	ocrnode "github.com/sailry/sailry-harness/modules/ocr/node"
 )
 
 // agentToolScript is a fake model whose calls for each request come from the
@@ -122,6 +123,12 @@ func TestAgentManagementTools(t *testing.T) {
 	script := &agentToolScript{}
 	environment := process.NewEnvironment([]string{"PATH=/usr/bin:/bin"})
 	assembly := hostassembly.Harness()
+	// Exercise the legacy management tools even in the API-only preset.
+	for i, m := range assembly.Modules {
+		if m.ID() == "ocr" {
+			assembly.Modules[i] = ocrnode.Module()
+		}
+	}
 	var processMu sync.Mutex
 	var processCalls []process.Launch
 	node, err := StartWithOptions(t.Context(), filepath.Join(t.TempDir(), "profile"), Options{

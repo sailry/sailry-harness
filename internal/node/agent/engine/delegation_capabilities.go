@@ -52,7 +52,7 @@ func captureInheritedTools(tools []Tool) inheritedTools {
 				}
 			}
 			allowed[name] = inheritedTool{
-				binding: tool.Binding, authority: tool.MCPAuthority, schema: tool.schema, schemaJSON: rawSchema, flow: tool.Flow,
+				binding: tool.Binding, authority: tool.MCPAuthority, schema: schemasFor(&tool).Local, schemaJSON: rawSchema, flow: tool.Flow,
 				readOnly: tool.ReadOnly, approval: tool.Approval, confirm: tool.Confirm != nil, deferred: tool.Deferred,
 			}
 		}
@@ -130,7 +130,7 @@ func (allowed inheritedTools) restrict(tools []Tool) []Tool {
 			parent.confirm && !tool.Approval && tool.Confirm == nil
 	})
 	for i := range tools {
-		tools[i].parentSchema = allowed[tools[i].Definition.Name].schema
+		schemasFor(&tools[i]).Parent = allowed[tools[i].Definition.Name].schema
 	}
 	return tools
 }

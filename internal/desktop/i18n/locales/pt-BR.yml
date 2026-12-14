@@ -59,7 +59,7 @@ settings_terminal: Terminal
 settings_connections: Dispositivos
 settings_permissions: Permissões
 settings_backup: Dados
-settings_about: Sobre o Sailry
+settings_about: Sobre o %{app}
 appearance_mode: Modo de tema
 appearance_system: Sistema
 appearance_light: Claro
@@ -901,7 +901,7 @@ model_library_source: Fonte
 pairing_relay_custom: Personalizado
 pairing_relay_direct: Somente conexão direta (LAN)
 permission_check: Verificar
-permission_disk_help: Se Sailry estiver faltando, adicione-o com + ou arraste o aplicativo para a lista
+permission_disk_help: Se %{app} estiver faltando, adicione-o com + ou arraste o aplicativo para a lista
 permission_full_disk: Acesso total ao disco
 permission_granted: Permitido
 permission_not_needed: Não é necessário
@@ -921,7 +921,7 @@ permission_remote: Permitir acesso no dispositivo de execução
 permission_partial: Parcialmente autorizado
 permission_unavailable: Indisponível neste dispositivo
 permission_failed: Falha ao verificar permissão
-permission_app_unavailable: Use o aplicativo Sailry instalado para conceder acesso
+permission_app_unavailable: Use o aplicativo %{app} instalado para conceder acesso
 plugins_check_updates: Verificar as atualizações
 power_prevent_sleep: Impedir suspensão
 power_prevent_sleep_description: A tela ainda pode apagar
@@ -947,7 +947,7 @@ settings_command_sandbox: Sandbox de comandos
 settings_command_sandbox_description: Aplica-se aos próximos comandos de todas as sessões
 settings_connections_description: Gerenciar executores e telefones
 settings_connectors_description: Gerenciar conexões de serviços
-settings_conversation_description: Ajustar como as mensagens de conversa são exibidas
+settings_conversation_description: Configure a execução, as instruções pessoais e a exibição de mensagens
 settings_custom_prompt: Instruções personalizadas
 settings_custom_prompt_description: Aplicam-se às próximas interações de todas as sessões neste host
 settings_custom_prompt_placeholder: Insira instruções para o assistente
@@ -956,7 +956,7 @@ settings_custom_prompt_conflict: As instruções neste host mudaram. Seu rascunh
 settings_custom_prompt_unknown: Não foi possível confirmar se as instruções foram salvas.
 settings_decision: Decisões
 settings_decision_description: Configurar modelos de decisão locais
-settings_dictation_description: Transcrever localmente no rascunho da mensagem
+settings_dictation_description: Transcrever no rascunho
 settings_empty: Nenhum item encontrado
 settings_execution: Execução
 settings_general_description: Gerenciar notificações e serviço de emparelhamento de dispositivos
@@ -990,7 +990,7 @@ settings_notify_failed: Notificações de falha de tarefa
 settings_notify_system: Notificações do sistema
 settings_ocr: OCR
 settings_ocr_description: Configurar reconhecimento de texto
-settings_permissions_description: Acesso ao sistema de Sailry
+settings_permissions_description: Acesso ao sistema de %{app}
 settings_runtime: Ambiente de execução
 settings_runtime_description: Ambiente de execução do desktop
 settings_save: Salvar
@@ -1002,7 +1002,7 @@ settings_teams_description: Gerencie bots e grupos
 settings_terminal_description: Ambiente e exibição do terminal
 settings_toast_description: Por quanto tempo as notificações no aplicativo permanecem visíveis
 settings_toast_duration: Duração da notificação
-shortcut_activate: Mostrar Sailry
+shortcut_activate: Mostrar %{app}
 shortcut_clear: Limpar o atalho
 shortcut_conflict: Conflitos de atalho com uma ação existente
 shortcut_disabled: Não definido
@@ -1012,7 +1012,7 @@ shortcut_record: Pressione o atalho
 shortcut_reset: Redefinir para padrão
 shortcut_selection: Usar texto selecionado
 shortcut_unavailable: Atalho não disponível
-shortcut_reserved: Sailry now uses this key. Choose another
+shortcut_reserved: '%{app} now uses this key. Choose another'
 shortcut_pane_split: New conversation beside
 shortcut_pane_tab: New conversation tab
 shortcut_pane_enlarge: Enlarge conversation
@@ -1073,6 +1073,7 @@ authorization_reopen: Abrir novamente
 authorization_refresh: Atualizar
 authorization_retry: Tentar novamente
 authorization_cancel: Cancelar
+settings_compaction_threshold: Limite de compactação
 compaction_settings_failed: Não foi possível salvar as configurações de compactação
 compaction_settings_conflict: As configurações de compactação mudaram. Tente novamente
 compaction_settings_unknown: Salvamento não confirmado. Tente novamente
@@ -1125,6 +1126,7 @@ teams_settings_failed: Não foi possível salvar a concorrência
 teams_settings_conflict: As configurações mudaram; recarregue e salve novamente
 teams_settings_unknown: Resultado desconhecido; tente novamente para verificar
 teams_concurrency: Concorrência de bots
+teams_concurrency_description: Máximo de subagentes simultâneos por conversa
 teams_roles: Bots
 team_deleted: Grupo excluído
 teams_role_deleted: Bot excluído
@@ -1145,7 +1147,7 @@ market_local: Local
 market_details_formats: Outros formatos
 market_install: Instalar
 market_update: Atualizar
-plugins_update_sailry: Atualizar Sailry
+plugins_update_sailry: Atualizar %{app}
 market_details_overview: Visão geral
 market_details_contents: Recursos
 market_details_permissions: Permissões
@@ -1187,7 +1189,7 @@ plugins_settings_title: Configuração do plugin
 plugins_failed: Operação de plugin falhou
 plugins_settings_conflict: Configuração alterada; recarregar
 plugins_unknown: Resultado não confirmado; tente novamente para verificar a solicitação original
-plugins_requires_sailry: Requer Sailry %{version}
+plugins_requires_sailry: Requer %{app} %{version}
 plugins_up_to_date: Os plugins estão atualizados
 plugins_updates_found: '%{count} atualizações de plugins disponíveis'
 plugins_update_all: Atualizar tudo
@@ -1315,7 +1317,7 @@ metrics_worker: Pré-visualização do trabalhador
 metrics_indexer: Preview indexer
 metrics_loading: À espera de métricas (visualização)
 metrics_error: Métricas indisponíveis (visualização)
-host_node_uptime: Tempo do Sailry
+host_node_uptime: Tempo do %{app}
 host_sampling: Esperando para a amostra
 host_sampling_failed: Dados do host não atualizados
 host_metric_unavailable: Não há dados
@@ -1496,7 +1498,7 @@ provider_query_failed: Consulta falhou; tente novamente
 provider_discovered: Modelos atualizados
 provider_login_models_failed: Conectado, mas os modelos não estão disponíveis; tente atualizar os modelos novamente
 authorization_callback_received: Authorization response received
-authorization_callback_return: Return to Sailry to check the sign-in result. You can close this tab.
+authorization_callback_return: Return to %{app} to check the sign-in result. You can close this tab.
 provider_revision_changed: Configuração alterada; reabrir o editor
 provider_save_failed: Salvar falhou; tente novamente
 provider_save_unconfirmed: The save could not be confirmed. Check the selected hosts before trying again.
@@ -1635,7 +1637,7 @@ host_install_failed: Não foi possível adicionar host
 host_install_installing: Instalando Host
 host_install_pairing: Pareamento
 host_install_unknown: Resultado da instalação não confirmado; verifique o host e tente novamente
-host_ssh_windows_pairing: No Windows, instale e abra o Sailry Desktop e depois adicione o host com o código de emparelhamento.
+host_ssh_windows_pairing: No Windows, instale e abra o %{app} Desktop e depois adicione o host com o código de emparelhamento.
 model_effort: Pensamento
 host_network_conflict: As configurações de rede mudaram; tente novamente
 host_network_failed: Não foi possível alterar a rede
@@ -1857,8 +1859,8 @@ updates_install_uncertain: O resultado da instalação não está confirmado; o 
 updates_receipt_failed: A atualização foi instalada; não foi possível salvar os detalhes da recuperação
 updates_profile_inside: O perfil de dados está dentro de %{app}; mova-o antes de atualizar
 compatibility_update_unavailable: Esta versão ainda não está disponível para atualização automática
-settings_media: Modelos de mídia
-settings_media_description: Gerencie modelos para tarefas de imagem, áudio e vídeo
+settings_media: Recursos de IA
+settings_media_description: Escolha um modelo para cada recurso
 provider_cap_vision: Visão
 provider_cap_image: Geração de imagem
 provider_cap_video: Geração de vídeo
@@ -1871,7 +1873,7 @@ provider_cap_can: Pode
 media_image: Imagem
 media_video: Vídeo
 media_speech: Voz
-media_load_failed: Não foi possível ler os modelos de mídia
+media_load_failed: Falha ao carregar recursos de IA
 market_load_more: Carregar mais
 panel_history_empty: Ainda sem histórico
 panel_documents_empty: Ainda sem documentos
@@ -1885,7 +1887,7 @@ files_unsaved_description: Salvar as alterações antes de fechar?
 files_unsaved_discard: Descartar
 files_save_all: Salvar tudo
 app_exit: Sair
-app_exit_confirm: Sair do Sailry
+app_exit_confirm: Sair do %{app}
 app_exit_description: Tarefas e terminais locais em execução serão interrompidos
 updates_save_first: Salvar documentos abertos antes de atualizar
 notification_details: Detalhes
@@ -1955,6 +1957,7 @@ chat_model_request_rejected: Solicitação rejeitada
 chat_model_request_unavailable: Não foi possível preparar a solicitação do modelo
 chat_model_response_incomplete: Resposta do modelo incompleta
 chat_model_unauthorized: Credenciais do modelo recusadas
+chat_model_quota_wait: Aguardando a renovação da cota
 chat_model_usage_exhausted: Limite de uso atingido
 chat_model_usage_not_included: Este uso não está incluído na conta
 chat_response_invalid: Não foi possível analisar a resposta do modelo
@@ -1972,7 +1975,10 @@ tool_session_title: Definir título da sessão
 queue_read: Ler
 sidebar_workspace: Espaço de trabalho
 sidebar_local_host: Host local
-chat_assets_current: Sessão atual
+chat_assets_current: Contexto da sessão
+chat_assets_bot: Contexto do bot
+chat_assets_group: Contexto do grupo
+chat_assets_generated: Resultados gerados
 chat_assets_project: Sessão do projeto
 chat_assets_usage: Uso do contexto
 chat_assets_title: Atividade
@@ -1981,8 +1987,12 @@ chat_assets_changes: Alterações
 chat_assets_waiting: Ainda sem progresso nem alterações
 chat_assets_fold: Recolher
 chat_assets_unfold: Expandir
-chat_assets_progress: Progresso
-chat_assets_output: Resultados
+chat_assets_fold_all: Recolher todos os grupos
+chat_assets_unfold_all: Expandir todos os grupos
+chat_assets_show_more: Mostrar mais
+chat_assets_back: Voltar ao contexto
+chat_assets_progress: Progresso das tarefas
+chat_assets_output: Resultados da sessão
 chat_assets_sources: Fontes
 chat_assets_no_activity: Sem bots
 chat_assets_no_progress: Sem tarefas
@@ -2043,9 +2053,9 @@ backup_last: Último backup
 backup_last_done: Concluído
 backup_last_skipped: '%{count} itens ignorados'
 backup_restart_restored: Reiniciar com o perfil restaurado
-backup_restart_consequence: O Sailry reinicia com o perfil restaurado. A pasta de dados atual é mantida ao lado com um nome datado
+backup_restart_consequence: O %{app} reinicia com o perfil restaurado. A pasta de dados atual é mantida ao lado com um nome datado
 backup_restart_invalid: O perfil restaurado não pode ser usado; nada foi alterado
-backup_restart_failed: O Sailry não conseguiu mudar para o perfil restaurado
+backup_restart_failed: O %{app} não conseguiu mudar para o perfil restaurado
 host_version_older: Host é mais antigo; atualize o Host
 host_version_newer: Host é mais recente; atualize o Desktop
 host_version_unknown: Não foi possível verificar a versão do Host; atualize o Host
@@ -2370,3 +2380,23 @@ appearance_scheme_kanagawa: Kanagawa
 appearance_scheme_one_dark: One Dark
 appearance_scheme_ayu: Ayu
 appearance_scheme_github: GitHub
+media_image_understanding: Compreensão da imagem
+media_image_generation: Geração de imagem
+media_video_generation: Geração de vídeo
+ai_dimension: Dimensões do vetor
+ai_off: Desativado
+ai_embedding: Vetorização
+ai_rerank: Reclassificação
+ai_transcription: Transcrição
+ai_background: Permitir envio de documentos ao indexar em segundo plano
+ai_plugin: Permitir solicitações de plugins
+voice_chat_start: Iniciar conversa por voz
+voice_chat_stop: Encerrar conversa por voz
+voice_chat_submit: Enviar agora
+voice_chat_interrupt: Interromper
+voice_chat_listening: Ouvindo
+voice_chat_thinking: Pensando
+voice_chat_speaking: Falando
+voice_chat_failed: Falha na conversa por voz
+voice_chat_unavailable: Configure a transcrição e a síntese de voz
+dictation_api_missing: Configure a transcrição

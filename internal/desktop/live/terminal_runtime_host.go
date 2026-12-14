@@ -1,3 +1,5 @@
+//go:build !sailry_no_terminal
+
 package live
 
 import (
@@ -9,22 +11,6 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
-
-func (r *Runtime) allRuntimes() []*Runtime {
-	root := r.localRuntime()
-	owners := []*Runtime{root}
-	for _, owner := range root.bindings {
-		owners = append(owners, owner)
-	}
-	return owners
-}
-
-func selectedWorkspaceWorktree(owner *Runtime) protocol.WorktreeID {
-	if owner == nil || !owner.controller.Connected() || owner.workspace == nil {
-		return protocol.WorktreeID{}
-	}
-	return owner.workspace.selected
-}
 
 func (r *Runtime) terminalDisplayPreference() shell.TerminalDisplay {
 	if r.Preferences == nil {
@@ -82,21 +68,6 @@ func (r *Runtime) terminalNodeHost(owner *Runtime) *shell.TerminalNodeHost {
 	}
 }
 
-func (r *Runtime) terminalOwnersSettled() bool {
-	if !r.controller.Connected() {
-		return false
-	}
-	if r.network == nil {
-		return true
-	}
-	for _, peer := range r.network.snapshot() {
-		if peer.inspecting || peer.controller != nil && (!peer.controller.Connected() || r.bindings[peer.address.ID.String()] == nil) {
-			return false
-		}
-	}
-	return true
-}
-
 func (r *Runtime) bindTerminalRuntime(factory func(shell.TerminalRuntimeHost) shell.TerminalRuntimeBinding) {
 	if factory == nil {
 		return
@@ -120,7 +91,7 @@ func (r *Runtime) bindTerminalRuntime(factory func(shell.TerminalRuntimeHost) sh
 		Owner: func(id protocol.NodeID) *shell.TerminalNodeHost {
 			return root.terminalNodeHost(root.runtimeFor(id.String()))
 		},
-		OwnersSettled: root.terminalOwnersSettled,
+		OwnersSettled: root.workspaceOwnersSettled,
 		ManagedSettingsNode: func() *shell.TerminalNodeHost {
 			return root.terminalNodeHost(root.managedSettingsNode())
 		},

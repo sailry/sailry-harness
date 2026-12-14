@@ -5,6 +5,7 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/application"
 	"github.com/sailry/sailry-harness/internal/desktop/preferences"
 	"github.com/sailry/sailry-harness/internal/desktop/shell"
+	"github.com/sailry/sailry-harness/sdk/kernel"
 )
 
 type Options = application.Options
@@ -40,3 +41,9 @@ func Assemble(modules ...Module) Assembly { return shell.Assemble(modules...) }
 
 // Run owns the native application lifecycle and must run on the main goroutine.
 func Run(args []string, options Options) error { return application.Run(args, options) }
+
+// WindowModules starts an isolated service graph for each live window.
+// Page and metric bindings can resolve these services from WindowContext.Kit.
+func WindowModules(modules ...kernel.Module) Module {
+	return func(a *Assembly) { a.WindowModules = append(a.WindowModules, modules...) }
+}

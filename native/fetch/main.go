@@ -2,8 +2,14 @@
 // .runtime/native/<goos>-<goarch>/, the layout the production loaders read
 // beside the executable. Run it from the repository root:
 //
-//	go run ./native/fetch [-target goos/goarch] [-artifacts dir] [-bundle dir] [-host]
-//	go run ./native/fetch -seal path [-target goos/goarch] [-host] [-sign identity]
+//	go run ./native/fetch [-target goos/goarch] [-artifacts dir] [-bundle dir] [-host] [-groups list]
+//	go run ./native/fetch -seal path [-target goos/goarch] [-host] [-groups list] [-sign identity]
+//
+// -groups defaults to the active build profile. Supply a comma-
+// separated subset, e.g. -groups turso,helper, or none. Speech includes
+// ONNX. Windows native libraries include the app-local CRT. Use the same
+// groups for staging and sealing and start with a fresh bundle directory.
+// Unselected files already present in the development cache are preserved.
 //
 // Downloads come only from the official release URLs in the lock files under
 // native/ and internal/localmodels/decision, are checked against their pinned
@@ -107,6 +113,8 @@ func main() {
 	artifacts := flag.String("artifacts", "", "directory of the CI native job's libraries and their SHA256SUMS")
 	bundle := flag.String("bundle", "", "directory that receives a copy of the shipped files")
 	host := flag.Bool("host", false, "stage what sailry-host ships: no speech or capture library")
+	omit := flag.String("omit", "", "exclude optional modules from the full Node preset, as in harness modules")
+	selection := flag.String("groups", "default", "default profile, all (including local engines), none, or a comma-separated subset of onnx,speech,llama,helper,python,turso,capture")
 	sealed := flag.String("seal", "", "packaged directory or signed macOS .app to seal instead of staging")
 	identity := flag.String("sign", "-", "with -seal of a macOS .app: the identity that signed it")
 	entitlements := flag.String("entitlements", "cmd/sailry-desktop/macos/app.entitlements.plist", "with -seal of a macOS .app: its entitlements")
@@ -119,21 +127,18 @@ func main() {
 		fail(errors.New("run from the repository root"))
 	}
 	goos, goarch, _ := strings.Cut(*platform, "/")
+	groups, err := profileGroups(*selection, *omit, *host, goos)
+	fail(err)
+	if groups == 0 {
+		return
+	}
 	run := &stage{goos: goos, triple: triple, output: filepath.Join(".runtime", "native", goos+"-"+goarch)}
 	if *sealed != "" {
-		fail(run.seal(*sealed, *platform, *host, *identity, *entitlements))
+		fail(run.seal(*sealed, *platform, groups, *identity, *entitlements))
 		return
 	}
 	fail(os.MkdirAll(run.output, 0o755))
-	fail(run.onnx(*host))
-	fail(run.llama())
-	fail(run.helper())
-	fail(run.python())
-	fail(run.windowsCRT(*artifacts))
-	fail(run.built(tursoLibrary(goos), "sh native/turso/build.sh", *artifacts))
-	if !*host {
-		fail(run.built(captureLibrary(goos), "sh native/capture/build.sh, on Windows see native/capture/README.md", *artifacts))
-	}
+	fail(run.stageGroups(groups, *artifacts))
 	if *bundle != "" {
 		for _, name := range run.shipped {
 			// Trees are replaced whole so no earlier file stays in the package.
@@ -364,12 +369,12 @@ func (run *stage) ship(name, version string, body []byte) {
 	fmt.Printf("%-34s %-10s %s\n", name, version, digest(body))
 }
 
-func (run *stage) onnx(host bool) error {
+func (run *stage) onnx(runtimeOnly bool) error {
 	lock, asset, err := run.load("native/onnxruntime.lock.json")
 	if err != nil {
 		return err
 	}
-	if host {
+	if runtimeOnly {
 		asset.Files = slices.DeleteFunc(asset.Files, func(file pinned) bool { return file.Role == "speech" })
 	}
 	content, err := members(asset, false)
@@ -651,7 +656,7 @@ func copyTree(source, destination string) error {
 
 // seal records the shipped native libraries of a packaged directory or a
 // signed macOS application in the package seal.
-func (run *stage) seal(location, platform string, host bool, identity, entitlements string) error {
+func (run *stage) seal(location, platform string, groups assetGroups, identity, entitlements string) error {
 	directory, app := location, run.goos == "darwin" && strings.HasSuffix(filepath.Clean(location), ".app")
 	if app {
 		if runtime.GOOS != "darwin" {
@@ -659,15 +664,14 @@ func (run *stage) seal(location, platform string, host bool, identity, entitleme
 		}
 		directory = filepath.Join(location, "Contents", "Resources")
 	}
-	_, asset, err := run.load("native/onnxruntime.lock.json")
-	if err != nil {
-		return err
+	var names []string
+	if groups&turso != 0 {
+		names = append(names, tursoLibrary(run.goos))
 	}
-	names := []string{tursoLibrary(run.goos)}
-	if !host {
+	if groups&capture != 0 {
 		names = append(names, captureLibrary(run.goos))
 	}
-	if run.goos == "windows" {
+	if groups&windowsCRT != 0 {
 		crt, err := shipped.ReadWindowsCRT(directory)
 		if err != nil {
 			return err
@@ -678,9 +682,15 @@ func (run *stage) seal(location, platform string, host bool, identity, entitleme
 		names = append(names, shipped.WindowsCRTManifest)
 		names = append(names, crt.Files...)
 	}
-	for _, file := range asset.Files {
-		if !host || file.Role != "speech" {
-			names = append(names, file.Name)
+	if groups&onnx != 0 {
+		_, asset, err := run.load("native/onnxruntime.lock.json")
+		if err != nil {
+			return err
+		}
+		for _, file := range asset.Files {
+			if groups&speech != 0 || file.Role != "speech" {
+				names = append(names, file.Name)
+			}
 		}
 	}
 	slices.Sort(names)
@@ -702,16 +712,22 @@ func (run *stage) seal(location, platform string, host bool, identity, entitleme
 	// Only signing a macOS application rewrites shipped files; elsewhere
 	// both manifests keep their staged content and the loaders keep the
 	// upstream lock.
-	if app {
+	if app && groups&llama != 0 {
 		if err := run.sealLlama(directory); err != nil {
 			return err
 		}
+	}
+	if app && groups&python != 0 {
 		if err := sealPython(filepath.Join(directory, "python")); err != nil {
 			return err
 		}
 	}
-	if err := writeJSON(filepath.Join(directory, shipped.SealName), seal); err != nil {
-		return err
+	// A helper-only or manifest-only package has no shared libraries to
+	// record. An empty seal would be rejected by shipped.Read.
+	if len(seal.Files) != 0 {
+		if err := writeJSON(filepath.Join(directory, shipped.SealName), seal); err != nil {
+			return err
+		}
 	}
 	for _, file := range seal.Files {
 		fmt.Printf("%-34s %-10s %s\n", file.Name, "sealed", file.SHA256)

@@ -146,6 +146,8 @@ type config struct {
 	inspectorChannels     bool
 	openInspectorOnSelect bool
 	sidebarEmbed          bool
+	sidebarSection        bool
+	welcomeTargets        *bool
 	sidebarLimit          int
 	sidebarDecorators     []SidebarItemDecorator
 	createMenuItems       []CreateMenuContributor
@@ -183,12 +185,27 @@ func WithProjectMentions(enabled bool) Option {
 }
 
 // WithSidebarEmbed embeds the Bots & Groups list into the shared conversation
-// sidebar as a collapsible section instead of a standalone rail page
-// (NativePage.HideRail = true). limit caps initially visible rows before a
-// Show more / Show less toggle (0 shows all; negative values default to 5).
+// sidebar and enables welcome targets by default. The standalone page
+// remains accessible in windows without the shared sidebar.
 func WithSidebarEmbed(limit int) Option {
 	return func(c *config) {
 		c.sidebarEmbed = true
+		WithSidebarSection(limit)(c)
+	}
+}
+
+// WithWelcomeTargets independently controls whether contacts appear in the
+// new-session destination picker. It overrides the default of WithSidebarEmbed.
+func WithWelcomeTargets(enabled bool) Option {
+	return func(c *config) { c.welcomeTargets = &enabled }
+}
+
+// WithSidebarSection contributes a collapsible contact list without hiding
+// the standalone page or enabling welcome targets. Zero shows all contacts,
+// and a negative limit uses the default of five.
+func WithSidebarSection(limit int) Option {
+	return func(c *config) {
+		c.sidebarSection = true
 		if limit < 0 {
 			limit = 5
 		}

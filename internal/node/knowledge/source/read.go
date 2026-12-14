@@ -12,7 +12,7 @@ import (
 	"lukechampine.com/blake3"
 
 	"github.com/sailry/sailry-harness/internal/core"
-	"github.com/sailry/sailry-harness/internal/localmodels/ocr"
+	"github.com/sailry/sailry-harness/internal/localmodels/raster"
 	"github.com/sailry/sailry-harness/internal/office"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
@@ -74,10 +74,10 @@ func read(ctx context.Context, file *target, path string, reuse func(string, Sta
 		return nil, invalid("knowledge source modification time predates the epoch")
 	}
 	extension := strings.ToLower(strings.TrimPrefix(filepath.Ext(file.name), "."))
-	image := ocr.Supported(file.name)
+	image := raster.Supported(file.name)
 	stat := Stat{Size: uint64(before.Size()), ModifiedSeconds: uint64(modified.Unix()), ModifiedNanos: uint32(modified.Nanosecond())}
 	if reader != nil && (extension == "pdf" || image) {
-		if stat.Extractor, err = reader.Signature(); err != nil {
+		if stat.Extractor, err = reader.Signature(ctx); err != nil {
 			return nil, err
 		}
 	}

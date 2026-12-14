@@ -546,3 +546,37 @@ func (t *browserBackgroundTracker) cleanup(parentCtx context.Context, registry *
 		}
 	})
 }
+
+// browserScope checks that a browser command names a conversation of this
+// Node together with that conversation's worktree, and returns the worktree
+// root.
+func (node *Node) browserScope(ctx context.Context, id protocol.SessionID, worktree protocol.WorktreeID, plugin bool) (string, error) {
+	var session protocol.Session
+	if err := node.profile.Store.Node.Read(ctx, func(db *sql.Conn) error {
+		var err error
+		session, err = store.ReadSession(ctx, db, id)
+		return err
+	}); err != nil {
+		return "", nodeFault(err)
+	}
+	if session.Worktree != worktree {
+		return "", &protocol.Fault{Code: protocol.ErrorCodePermissionDenied, Message: "resource session belongs to another worktree"}
+	}
+	root, err := node.workspaceRoot(ctx, worktree, plugin)
+	return root, nodeFault(err)
+}
+
+// pluginEnabled refuses a browser tool of a package the user disabled or
+// removed after the turn captured it.
+func (node *Node) pluginEnabled(ctx context.Context, name string) error {
+	return node.profile.Store.Node.Read(ctx, func(db *sql.Conn) error {
+		current, err := store.ReadPlugin(ctx, db, name)
+		if err != nil {
+			return err
+		}
+		if current == nil || !current.Summary.Enabled {
+			return &protocol.Fault{Code: protocol.ErrorCodeNotConfigured, Message: "plugin is disabled"}
+		}
+		return nil
+	})
+}

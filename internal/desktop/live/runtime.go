@@ -41,7 +41,7 @@ type Runtime struct {
 	hostController
 	workspaceController
 
-	nativeWindowResources       []nativeWindowResource
+	windowLifecycle
 	conversationResourceSources map[*conversationResourceSource]struct{}
 
 	// demoModels is the model each demo conversation's composer is set to,
@@ -182,7 +182,7 @@ type Runtime struct {
 	modelCatalogEntered        bool
 	modelCatalogLoading        bool
 	modelProjection            modelProjection
-	snapshotMu                 sync.Mutex
+	snapshotIndex              sessionSnapshotIndex
 	snapshotCopy               protocol.Snapshot
 	snapshotRevision           uint64
 	snapshotRead               bool
@@ -237,18 +237,56 @@ func (r *Runtime) snapshot() protocol.Snapshot {
 	return snapshot
 }
 
+// The same lock protects the runtime snapshot, its revision and derived indexes.
+type sessionSnapshotIndex struct {
+	mu       sync.Mutex
+	sessions map[protocol.SessionID]int
+}
+
 // snapshotAt also returns the Client revision the read-only snapshot belongs
 // to, which identifies it to whatever is derived from it.
 func (r *Runtime) snapshotAt() (protocol.Snapshot, uint64) {
 	revision := r.controller.Revision()
-	r.snapshotMu.Lock()
-	defer r.snapshotMu.Unlock()
+	r.snapshotIndex.mu.Lock()
+	defer r.snapshotIndex.mu.Unlock()
+	r.refreshSnapshotLocked(revision)
+	return r.snapshotCopy, r.snapshotRevision
+}
+
+func (r *Runtime) refreshSnapshotLocked(revision uint64) {
 	if !r.snapshotRead || revision != r.snapshotRevision {
 		r.snapshotCopy, r.snapshotRevision = r.controller.ReadSnapshot()
+		r.snapshotIndex.sessions = nil
 		r.snapshotRead = true
-		revision = r.snapshotRevision
 	}
-	return r.snapshotCopy, revision
+}
+
+// snapshotSession shares a lazy index across lookups of the same immutable
+// revision. Keep only offsets: an old index must never pin session payloads.
+func (r *Runtime) snapshotSession(id protocol.SessionID) (protocol.Session, bool) {
+	revision := r.controller.Revision()
+	r.snapshotIndex.mu.Lock()
+	defer r.snapshotIndex.mu.Unlock()
+	r.refreshSnapshotLocked(revision)
+	sessions := r.snapshotCopy.Sessions
+	if len(sessions) < 32 {
+		for i := range sessions {
+			if sessions[i].ID == id {
+				return sessions[i], true
+			}
+		}
+		return protocol.Session{}, false
+	}
+	if r.snapshotIndex.sessions == nil {
+		r.snapshotIndex.sessions = make(map[protocol.SessionID]int, len(sessions))
+		for i := len(sessions) - 1; i >= 0; i-- {
+			r.snapshotIndex.sessions[sessions[i].ID] = i
+		}
+	}
+	if i, ok := r.snapshotIndex.sessions[id]; ok {
+		return sessions[i], true
+	}
+	return protocol.Session{}, false
 }
 
 // projectedNotices returns the cached viewmodel notices for this controller,
@@ -290,6 +328,7 @@ func (r *Runtime) conversationState(id protocol.SessionID) (client.ConversationS
 			copied.composer = nil
 		}
 		if !sameTranscriptSource(current, previous) {
+			copied.controls = nil
 			r.conversationVersion++
 			copied.generation = r.conversationVersion
 		}
@@ -439,7 +478,9 @@ func NewWithAssembly(ctx context.Context, controller *client.Client, prefs *pref
 	r.initPluginViews()
 	r.App.Hooks.PluginOverlays = r.renderPluginOverlays
 	r.App.Hooks.PluginTitle = r.renderPluginTitle
-	r.bindNativeWindow()
+	if err := r.bindNativeWindow(assembly.WindowModules); err != nil {
+		return nil, errors.Join(err, r.Close())
+	}
 	r.bindSettingsPages(assembly.SettingsPages)
 	// A Client event may arrive between the first snapshot and subscription.
 	// Project its latest state on the first frame even if no later event arrives.
@@ -518,7 +559,7 @@ func (r *Runtime) Close() error {
 	for _, release := range r.conversationWatches {
 		release()
 	}
-	r.closeNativeWindow()
+	windowErr := r.closeNativeWindow()
 	r.closeDocuments()
 	r.closePluginViews()
 	r.closePluginStatus()
@@ -541,12 +582,8 @@ func (r *Runtime) Close() error {
 	r.cancel()
 	r.workers.Wait()
 	r.observers.Wait()
-	if r.dictation.manager != nil {
-		// A speech download ends with the context and leaves no partial
-		// write behind the closed window.
-		r.dictation.manager.Wait()
-	}
-	return nil
+	r.waitSpeechDownloads()
+	return windowErr
 }
 
 func (r *Runtime) wake() {
@@ -682,7 +719,6 @@ func (r *Runtime) drain(c *ui.Context) {
 	r.pluginCardsFrame(c)
 	r.networkFrame(c)
 	r.frameNativeWindowResources()
-	r.documentFrame()
 	r.aboutFrame(c)
 	r.ensureConversationSelection()
 	r.attentionFrame()
@@ -726,6 +762,7 @@ func (r *Runtime) acknowledge(id string) {
 }
 
 func (r *Runtime) afterFrame() {
+	r.documentFrame()
 	for _, bound := range r.bindings {
 		bound.finishFrame()
 		bound.finishConversationFrame()

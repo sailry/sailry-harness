@@ -7,7 +7,7 @@ import (
 	"errors"
 	"math"
 
-	"github.com/sailry/sailry-harness/internal/node/hooks"
+	hooks "github.com/sailry/sailry-harness/internal/node/hooks/settings"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 

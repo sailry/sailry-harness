@@ -1,3 +1,5 @@
+//go:build sailry_with_onnx && !sailry_no_speech && !sailry_no_onnx
+
 package live
 
 import (
@@ -32,6 +34,7 @@ import (
 // dictationState is the local runtime's dictation: the speech-model
 // manager, the dictation that runs and what Settings › Dictation shows.
 type dictationState struct {
+	api     voiceInputState
 	manager *models.Manager
 	failed  bool // the speech-model index could not be read
 	active  *dictationSession
@@ -181,12 +184,20 @@ func (r *Runtime) dictationNotice(c *ui.Context, key string) {
 func (x *conversationActions) Dictate(d *composer.Dictation, command composer.DictationCommand) {
 	root := x.r.localRuntime()
 	state := &root.dictation
+	if command >= composer.StartVoiceChat || d.Chat != nil {
+		if command == composer.StartVoiceChat && state.active != nil {
+			root.dictationNotice(x.c, "dictation_busy")
+			return
+		}
+		x.apiDictate(d, command)
+		return
+	}
 	switch command {
 	case composer.StartDictation:
 		if x.readonly() || d.Phase != composer.Idle {
 			return
 		}
-		if state.active != nil {
+		if state.active != nil || state.api.active != nil {
 			root.dictationNotice(x.c, "dictation_busy")
 			return
 		}

@@ -69,7 +69,7 @@ func TestForegroundChildCompletionHookSettlement(t *testing.T) {
 			if row.exitCode != 0 {
 				outcome = protocol.ProcessOutcome{Kind: "exited", Data: row.exitCode}
 			}
-			f.r.hooksForTurn = func(ctx context.Context, inv *store.AgentInvocation) *hooks.Binding {
+			f.r.hooksForTurn = func(ctx context.Context, inv *store.AgentInvocation) HookBinding {
 				return hooks.New(hooks.Capture{Admitted: true, Turn: inv.Run.Turn, Stop: ctx, Settings: inv.Hooks,
 					Claim: func(ctx context.Context, turn protocol.TurnID, phase protocol.HooksPhase, ordinal uint64) error {
 						return f.db.Node.Write(ctx, func(db *sql.Conn) error { return store.ClaimHook(ctx, db, turn, phase, ordinal) })
@@ -207,7 +207,7 @@ func TestParentSettlementRetriesChildWrites(t *testing.T) {
 				return nil
 			}
 			f.r.tools = []Tool{probe}
-			f.r.hooksForTurn = func(ctx context.Context, inv *store.AgentInvocation) *hooks.Binding {
+			f.r.hooksForTurn = func(ctx context.Context, inv *store.AgentInvocation) HookBinding {
 				return hooks.New(hooks.Capture{
 					Admitted: true,
 					Turn:     inv.Run.Turn,

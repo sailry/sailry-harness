@@ -303,14 +303,14 @@ func TestRunToolPipelineValidatesSchemaAndParentSchema(t *testing.T) {
 		},
 	)
 	var err error
-	scopedRead.schema, err = compileToolSchema("scoped_read", scopedRead.SchemaJSON, scopedRead.Definition.InputSchema)
+	schemasFor(&scopedRead).Local, err = compileToolSchema("scoped_read", scopedRead.SchemaJSON, scopedRead.Definition.InputSchema)
 	if err != nil {
 		t.Fatal(err)
 	}
 	parentRaw := json.RawMessage(`{"type":"object","properties":{"path":{"type":"string","pattern":"^allowed/"}}}`)
 	var parentParsed map[string]any
 	_ = json.Unmarshal(parentRaw, &parentParsed)
-	scopedRead.parentSchema, err = compileToolSchema("scoped_read_parent", parentRaw, parentParsed)
+	schemasFor(&scopedRead).Parent, err = compileToolSchema("scoped_read_parent", parentRaw, parentParsed)
 	if err != nil {
 		t.Fatal(err)
 	}

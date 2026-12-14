@@ -90,10 +90,28 @@ func (pr *Project) readDiff(path, scope string) {
 		pr.Actions.ReadDiff(path, scope)
 	}
 }
+
+// Reuse the loaded or saved bytes. Only join an edited draft when a caller
+// needs the trailing line endings, not on every preview frame or keystroke.
+func (item *fileItem) draftText() string {
+	if item.suffix == "" {
+		return item.draft
+	}
+	if item.joinedDraft == "" {
+		item.joinedDraft = item.draft + item.suffix
+	}
+	return item.joinedDraft
+}
+
+func (item *fileItem) draftMatches(text string) bool {
+	n := len(item.draft)
+	return len(text) == n+len(item.suffix) && text[:n] == item.draft && text[n:] == item.suffix
+}
+
 func (pr *Project) SetFile(path, text string) {
 	item := pr.Files.item(path)
 	if !item.loaded || !item.dirty {
-		item.base = text
+		item.base, item.joinedDraft = text, text
 		item.draft = strings.TrimRight(text, "\r\n")
 		item.suffix = text[len(item.draft):]
 		item.loaded = true
@@ -105,13 +123,15 @@ func (pr *Project) SetFile(path, text string) {
 }
 func (pr *Project) SavedFile(path, text string) {
 	item := pr.Files.item(path)
-	if item.draft+item.suffix != text {
+	if !item.draftMatches(text) {
 		item.base = text
 		item.dirty = true
 		return
 	}
 	item.dirty = false
-	item.base = text
+	item.base, item.joinedDraft = text, text
+	// Keep the editor's split, but stop pinning the previous file via its suffix.
+	item.draft, item.suffix = text[:len(item.draft)], text[len(item.draft):]
 	item.loaded = true
 	if file := findFile(pr.Data.Files, path); file != nil {
 		file.Text = text
@@ -133,7 +153,7 @@ func (pr *Project) FileDraft(path string) (string, bool) {
 		return "", false
 	}
 	pr.syncDocument(path, item)
-	return item.draft + item.suffix, item.dirty
+	return item.draftText(), item.dirty
 }
 func (pr *Project) FileOpen(path string) { pr.Files.Show(path); pr.readFile(path) }
 func (pr *Project) DiffOpen(path, scope string) {
@@ -147,7 +167,11 @@ func (pr *Project) FileChanged(path, text string) {
 	}
 	item := pr.Files.item(path)
 	item.draft = text
-	item.dirty = text+item.suffix != item.base
+	item.joinedDraft = ""
+	item.dirty = !item.draftMatches(item.base)
+	if !item.dirty {
+		item.joinedDraft = item.base
+	}
 	if item.editor != nil {
 		item.editorVersion = item.editor.Buffer.Version()
 	}

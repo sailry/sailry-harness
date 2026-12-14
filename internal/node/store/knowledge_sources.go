@@ -12,7 +12,7 @@ import (
 	"strings"
 	"unicode"
 
-	"github.com/sailry/sailry-harness/internal/node/knowledge"
+	knowledge "github.com/sailry/sailry-harness/internal/node/knowledge/contract"
 	"github.com/sailry/sailry-harness/internal/node/plugins"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )

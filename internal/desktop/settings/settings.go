@@ -54,10 +54,7 @@ var Groups = []struct {
 	Title string
 	Items []Item
 }{
-	{"settings_group_app", []Item{
-		{General, icons.Settings}, {Appearance, icons.Palette}, {Conversation, icons.Chat},
-		{Shortcuts, icons.Command}, {Dictation, icons.Microphone},
-	}},
+	{"settings_group_app", []Item{{General, icons.Settings}, {Appearance, icons.Palette}, {Conversation, icons.Chat}, {Shortcuts, icons.Command}}},
 	{"settings_group_ai", []Item{
 		{Plugins, icons.Gallery},
 	}},
@@ -69,8 +66,9 @@ var Groups = []struct {
 
 // State holds the current settings section and the window's settings view model.
 type State struct {
-	Section Section
-	Query   string // the providers' search
+	HideMicrophone bool
+	Section        Section
+	Query          string // the providers' search
 	// Details is the extension details page shown in the right column, nil for
 	// none.
 	Details     *Detail
@@ -194,8 +192,6 @@ func builtInPage(c *ui.Context, s *State, section Section, look Look) {
 		conversation(c, s.Model)
 	case Shortcuts:
 		shortcuts(c, &s.Keys)
-	case Dictation:
-		dictation(c, s.Model)
 	case Plugins:
 		plugins(c, s)
 	case Permissions:

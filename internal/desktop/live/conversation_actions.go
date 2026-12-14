@@ -400,32 +400,42 @@ func (x *conversationActions) controls(turn protocol.TurnID) conversation.Contro
 // fork menu; the rest wait for a connected, idle conversation.
 func (x *conversationActions) pageControls() func(protocol.TurnID) conversation.Controls {
 	session, state, ok := x.viewState()
-	if facts := x.r.conversationCache[session.ID].controls; ok && facts != nil {
+	if facts := x.r.conversationCache[session.ID].controls; ok && facts != nil && (x.r.conversationCopies != nil || x.r.conversationFeeds[session.ID] != nil) {
 		return x.controlsWith(session, facts, true)
 	}
 	return x.controlsFrom(session, state, ok)
 }
 
+type turnControlFacts struct {
+	ended, sent, editable bool
+}
+
 type conversationControlFacts struct {
-	busy                  bool
-	head                  protocol.TurnID
-	ended, sent, editable map[protocol.TurnID]bool
+	busy  bool
+	head  protocol.TurnID
+	turns map[protocol.TurnID]turnControlFacts
 	// headRetryable reports a failed or interrupted latest run.
 	headRetryable bool
 }
 
 func controlFacts(page protocol.ConversationPage) *conversationControlFacts {
-	ended, sent, editable := map[protocol.TurnID]bool{}, map[protocol.TurnID]bool{}, map[protocol.TurnID]bool{}
-	for _, run := range page.Runs {
-		ended[run.Turn] = run.Status != protocol.ConversationStatusQueued && run.Status != protocol.ConversationStatusRunning && run.Status != protocol.ConversationStatusStopping
-		editable[run.Turn] = run.Kind == protocol.ConversationRunKindTask && run.Joined == nil && !run.Notice
-		if input := run.Input; input != nil && (input.Message.Text != "" || len(input.Message.References) > 0 || len(input.Message.Attachments) > 0) {
-			sent[run.Turn] = true
+	turns := make(map[protocol.TurnID]turnControlFacts, len(page.Runs))
+	for i := range page.Runs {
+		run := &page.Runs[i]
+		input := run.Input
+		turns[run.Turn] = turnControlFacts{
+			ended:    run.Status != protocol.ConversationStatusQueued && run.Status != protocol.ConversationStatusRunning && run.Status != protocol.ConversationStatusStopping,
+			editable: run.Kind == protocol.ConversationRunKindTask && run.Joined == nil && !run.Notice,
+			sent:     input != nil && (input.Message.Text != "" || len(input.Message.References) > 0 || len(input.Message.Attachments) > 0),
 		}
 	}
-	for _, entry := range page.Entries {
+	for i := range page.Entries {
+		entry := &page.Entries[i]
 		if entry.Author == "user" && len(entry.Parts) > 0 {
-			sent[entry.Turn] = true
+			if facts, found := turns[entry.Turn]; found && !facts.sent {
+				facts.sent = true
+				turns[entry.Turn] = facts
+			}
 		}
 	}
 	var head protocol.TurnID
@@ -435,7 +445,7 @@ func controlFacts(page protocol.ConversationPage) *conversationControlFacts {
 		head = latest.Turn
 		headRetryable = latest.Status == protocol.ConversationStatusFailed || latest.Status == protocol.ConversationStatusInterrupted
 	}
-	return &conversationControlFacts{pageBusy(page), head, ended, sent, editable, headRetryable}
+	return &conversationControlFacts{pageBusy(page), head, turns, headRetryable}
 }
 
 func (x *conversationActions) controlsFrom(session protocol.Session, state protocol.ConversationSnapshot, ok bool) func(protocol.TurnID) conversation.Controls {
@@ -466,12 +476,12 @@ func (x *conversationActions) controlsWith(session protocol.Session, f *conversa
 	blocked := !x.r.controller.Connected() || operating || replacing && edit.pending
 	movable := session.Delegation == nil && len(x.comp.Attachments) == 0 && !f.busy
 	return func(turn protocol.TurnID) conversation.Controls {
-		_, found := f.ended[turn]
+		facts, found := f.turns[turn]
 		return conversation.Controls{
-			NoEdit:     blocked || f.busy || !f.editable[turn] || !f.sent[turn],
-			NoFork:     blocked || !f.ended[turn],
+			NoEdit:     blocked || f.busy || !facts.editable || !facts.sent,
+			NoFork:     blocked || !facts.ended,
 			NoRewind:   blocked || f.busy || !found || f.head == turn,
-			NoWorktree: blocked || !f.ended[turn] || !movable,
+			NoWorktree: blocked || !facts.ended || !movable,
 			Busy:       operating && pending == turn,
 		}
 	}

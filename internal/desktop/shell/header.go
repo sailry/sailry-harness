@@ -435,7 +435,7 @@ func (a *App) detailsButton(c *ui.Context, size float32, fitted, shown bool) {
 // the conversation's panel, the host's metrics, a selected extension's
 // details over Settings and the Market, or workspace resource details.
 func (a *App) hasDetails() bool {
-	return a.Page == ConversationPage || a.hasNativePanel() || a.Page == HostPage || a.extensionDetails() || a.workspaceDetails()
+	return a.Page == ConversationPage || a.hasNativePanel() || a.Page == HostPage && a.hasDeviceMonitor() || a.extensionDetails() || a.workspaceDetails()
 }
 
 // panelHeader renders the title supplied by pages with a dedicated details view.
@@ -445,7 +445,7 @@ func (a *App) panelHeader(c *ui.Context) {
 	switch {
 	case a.extensionDetails():
 		title = settings.DetailsTitle(c, a.Settings)
-	case a.Page == HostPage:
+	case a.Page == HostPage && a.hasDeviceMonitor():
 		title = i18n.T(c, "metrics_title")
 	default:
 		draw = a.workspaceSlots().DetailsHeader

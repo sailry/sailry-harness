@@ -12,7 +12,7 @@ form_passphrase_hint: "Пароль для закрытого ключа (нео
 host_install: "Установка и подключение"
 host_pairing_mode: "Код сопряжения"
 host_ssh_mode: Установка через SSH
-host_install_hint: Установите Sailry на сервер и подключитесь
+host_install_hint: Установите %{app} на сервер и подключитесь
 host_ssh_agent_hint: Использовать ключи, загруженные в SSH-агент этого компьютера
 ssh_authentication: "Аутентификация"
 pairing_connect: "Подключить устройство"

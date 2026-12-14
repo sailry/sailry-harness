@@ -18,6 +18,7 @@ type ComputerWindow struct {
 
 // ComputerSnapshot is the current UI snapshot rendered by the Computer right-sidebar tab.
 type ComputerSnapshot struct {
+	Generation            uint64
 	Available             bool
 	Enabled               bool
 	Local                 bool
@@ -29,6 +30,8 @@ type ComputerSnapshot struct {
 	FrameWidth            int
 	FrameHeight           int
 	FrameError            string
+	WindowGone            bool
+	Listing               bool
 	AIActive              bool
 	AIPaused              bool
 	ActionPulseAt         time.Time
@@ -49,6 +52,7 @@ type ComputerCanvasView struct {
 
 // ComputerActions connects the Computer right-sidebar tab to the live desktop mirror.
 type ComputerActions struct {
+	Current        func(generation uint64) bool
 	State          func() ComputerSnapshot
 	RefreshWindows func()
 	SelectWindow   func(windowID string)

@@ -84,6 +84,27 @@ func PaneRim(p *theme.Palette, el ui.Element) ui.Element {
 	return lightShadow(p, el)
 }
 
+// WorkspaceRim is for a large workspace pane with a fixed corner radius.
+// Keep ordinary PaneRim for other radii and for custom and dark themes.
+func WorkspaceRim(p *theme.Palette, el ui.Element) ui.Element {
+	radius := p.RadiusLg + p.Radius/2
+	el.Radius(radius).Clip()
+	if p.Variant != nil || p.Dark {
+		return PaneRim(p, el)
+	}
+	el.Padding(1)
+	// This contact shadow has no blur or horizontal offset. Only the
+	// bottom edge and rounded corners can cast it. Limit rasterization to
+	// this strip rather than evaluating coverage over the entire pane on
+	// each scroll. Keep the original box for pixel snapping and curvature.
+	ink := Opaque(p.Backdrop()).Alpha(.025)
+	return el.DrawOver(func(pt *ui.Painter, box ui.Rect) {
+		depth := min(box.H, radius*2+2)
+		strip := ui.Rect{X: box.X, Y: box.Y + box.H - depth, W: box.W, H: depth + 2}
+		pt.Clip(strip, 0, func() { pt.Shadow(box, radius, 0, .51, 0, 0, ink) })
+	})
+}
+
 // Let the two fills meet directly at the top and sides. A tiny vertical
 // offset puts the contact shadow below the surface, without an outline.
 func lightShadow(p *theme.Palette, el ui.Element) ui.Element {

@@ -286,7 +286,7 @@ func (binding *NativeBinding) renderModelPopup(view *ui.Context, identity string
 		option.DefaultEffort = level(model["default_effort"])
 		offered = append(offered, option)
 	}
-	selection := kit.ModelSelectProps{
+	selection := kit.ModelSelectProps{Placement: "plugin",
 		Label: nativeProp(props, "label", ""), Placeholder: nativeProp(props, "placeholder", ""), Models: offered,
 		Effort: level(props["effort"]), Disabled: nativeProp(props, "disabled", false),
 		OnChange: func(model, effort string) {

@@ -1,3 +1,5 @@
+//go:build !sailry_no_browser
+
 package live
 
 import (
@@ -19,6 +21,8 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/settings"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
+
+const browserToolsCompiled = true
 
 type browserSettingsState struct {
 	extLoaded        bool

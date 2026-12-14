@@ -170,6 +170,9 @@ func discoverImportedSkills(files map[string][]byte) ([]protocol.PluginSkillsCan
 }
 
 func (manager *Manager) DiscoverSkillImport(ctx context.Context, data []byte, stream protocol.StreamID, format protocol.PluginSkillsArchiveFormat, kind protocol.PluginUploadSource) (protocol.PluginSkillsImportDiscovery, error) {
+	if !SkillsEnabled {
+		return protocol.PluginSkillsImportDiscovery{}, SkillsUnavailable()
+	}
 	if kind != protocol.PluginUploadSourceDirectory && kind != protocol.PluginUploadSourceArchive {
 		return protocol.PluginSkillsImportDiscovery{}, packageFault("invalid skill import source")
 	}
@@ -182,6 +185,9 @@ func (manager *Manager) DiscoverSkillImport(ctx context.Context, data []byte, st
 }
 
 func (manager *Manager) DiscoverSkillUpload(ctx context.Context, reader io.ReaderAt, size int64, stream protocol.StreamID, format protocol.PluginSkillsArchiveFormat, kind protocol.PluginUploadSource) (protocol.PluginSkillsImportDiscovery, error) {
+	if !SkillsEnabled {
+		return protocol.PluginSkillsImportDiscovery{}, SkillsUnavailable()
+	}
 	if size <= 0 || size > MaxPackageBytes {
 		return protocol.PluginSkillsImportDiscovery{}, packageFault("skill archive exceeds its size limit")
 	}
@@ -196,6 +202,9 @@ func (manager *Manager) DiscoverSkillUpload(ctx context.Context, reader io.Reade
 }
 
 func (manager *Manager) InstallSkillUpload(ctx context.Context, reader io.ReaderAt, size int64, format protocol.PluginSkillsArchiveFormat, source protocol.PluginSkillsImported, name string) (protocol.PluginInfo, error) {
+	if !SkillsEnabled {
+		return protocol.PluginInfo{}, SkillsUnavailable()
+	}
 	if size <= 0 || size > MaxPackageBytes {
 		return protocol.PluginInfo{}, packageFault("skill archive exceeds its size limit")
 	}
@@ -210,6 +219,9 @@ func (manager *Manager) InstallSkillUpload(ctx context.Context, reader io.Reader
 }
 
 func (manager *Manager) InstallSkillImport(ctx context.Context, data []byte, format protocol.PluginSkillsArchiveFormat, source protocol.PluginSkillsImported, name string) (protocol.PluginInfo, error) {
+	if !SkillsEnabled {
+		return protocol.PluginInfo{}, SkillsUnavailable()
+	}
 	if source.Digest != SkillImportDigest(data) || source.Path != "" && !resourcePath(source.Path) ||
 		source.Kind != protocol.PluginUploadSourceDirectory && source.Kind != protocol.PluginUploadSourceArchive {
 		return protocol.PluginInfo{}, &protocol.Fault{Code: protocol.ErrorCodeRevisionConflict, Message: "skill import changed; discover it again"}
@@ -289,6 +301,9 @@ func skillSnapshotFault(err error, fallback string) error {
 }
 
 func (manager *Manager) SnapshotSkills(ctx context.Context, directory, workingDirectory string) ([]byte, protocol.PluginSkillsArchiveFormat, protocol.PluginUploadSource, error) {
+	if !SkillsEnabled {
+		return nil, "", "", SkillsUnavailable()
+	}
 	source, err := manager.source(directory, workingDirectory)
 	if err != nil {
 		return nil, "", "", skillSnapshotFault(err, "invalid skill source path")
@@ -392,6 +407,9 @@ func excludedSkillSnapshotPath(name string) bool {
 }
 
 func (manager *Manager) ReadSkillDocument(ctx context.Context, source protocol.PluginSkillsDocumentSource) (protocol.PluginSkillsDocument, error) {
+	if !SkillsEnabled {
+		return protocol.PluginSkillsDocument{}, SkillsUnavailable()
+	}
 	var data []byte
 	var err error
 	switch source.Kind {

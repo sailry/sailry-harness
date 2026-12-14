@@ -68,21 +68,13 @@ func (r *Runtime) localModelsFrame() {
 	m := root.App.Settings
 	settingsPage := root.App.Page == shell.SettingsPage
 	if settingsPage && m.Section == settings.Dictation && root.Preferences != nil {
-		if m.ModelActions == nil {
-			m.ModelActions = root.modelActions()
-		}
-		m.Speech, m.SpeechModel = speechModels(root.Preferences.Data.DictationModel(), root.speechManager())
-		// The library searches and resolves through the controller's local
-		// Node; what it installs and removes is the controller's.
-		owner := root.settingsOwner()
-		if owner != state.shown {
-			m.CloseModelDialogs()
-		}
-		state.shown = owner
-		root.libraryFrame(owner)
+		root.projectDictation()
 	}
 	visible := settingsPage && m.HasNativePage(m.Section) &&
 		(m.Section == settings.OCR || m.Section == settings.Knowledge || m.Section == settings.Decision)
+	if state.knowledge && (!visible || m.Section != settings.Knowledge) {
+		m.RefreshCollections = nil
+	}
 	if !visible {
 		state.visible, state.knowledge = false, false
 		return
@@ -105,7 +97,11 @@ func (r *Runtime) localModelsFrame() {
 	if m.ModelActions == nil {
 		m.ModelActions = root.modelActions()
 	}
+	collectionsOnly := state.knowledge && !root.knowledge.embedding
 	if owner == nil {
+		if collectionsOnly {
+			return
+		}
 		projectLocalModels(m.Model, &localModelState{}, nil)
 		root.libraryFrame(nil)
 		return
@@ -116,6 +112,10 @@ func (r *Runtime) localModelsFrame() {
 	}
 	if !s.watching && !s.unwatched {
 		owner.watchLocalModels()
+	}
+	// The shared stream includes collection changes even without a local model library.
+	if collectionsOnly {
+		return
 	}
 	if !s.reading && !s.saving && (!s.known || s.stale) && !s.failed {
 		owner.readLocalModels()

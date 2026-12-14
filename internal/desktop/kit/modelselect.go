@@ -1,6 +1,7 @@
 package kit
 
 import (
+	"context"
 	"slices"
 	"strings"
 	"unicode"
@@ -112,6 +113,7 @@ type ModelPickerSlotContext struct {
 // footers, empty states, locked-model handlers, and custom model ordering
 // into every ModelSelect and ModelPickerPanel.
 type ModelPickerHooks struct {
+	selectionEpoch  func() uint64
 	HeaderSlot      func(c *ui.Context, ctx ModelPickerSlotContext)
 	FooterSlot      func(c *ui.Context, ctx ModelPickerSlotContext)
 	EmptySlot       func(c *ui.Context, ctx ModelPickerSlotContext) bool
@@ -133,6 +135,10 @@ type TeamOption struct {
 
 // ModelSelectProps is what a ModelSelect shows and reports.
 type ModelSelectProps struct {
+	// SelectionOwner distinguishes drafts that reuse a form. SelectionContext
+	// can cancel an active picker when the originating task ends.
+	SelectionOwner     string
+	SelectionContext   context.Context
 	Label, Placeholder string
 	// None labels the choice of no model (Model ""), e.g. "未设置模型"; "" omits it.
 	None   string
@@ -184,6 +190,7 @@ type ModelPickerState struct {
 
 // ModelPickerPanelProps configures the shared compact Scheme 1 model picker body.
 type ModelPickerPanelProps struct {
+	Selection     *ModelSelection
 	Label         string
 	None          string
 	Models        []ModelOption
@@ -224,6 +231,13 @@ func ModelSelect(c *ui.Context, o ModelSelectProps) ui.Element {
 	p := theme.Of(c)
 	b := ui.ButtonBase(c)
 	st := ui.Local(b, modelSelectKey{}, func() modelSelectState { return modelSelectState{} })
+	if o.Disabled || o.ReadOnly {
+		st.open = false
+	}
+	var selection *ModelSelection
+	if st.open {
+		selection = TrackModelSelection(c, &st.open, ModelSelectionRequest{Context: o.SelectionContext, Owner: o.SelectionOwner, Placement: o.Placement, Model: o.Model, Effort: o.Effort, Kinds: o.Kinds, Anchor: b.Bounds(), Hooks: o.Hooks})
+	}
 	chosen, listed := o.find(o.Model)
 	var chosenRole *RoleOption
 	if o.SelectedRole != "" {
@@ -308,7 +322,7 @@ func ModelSelect(c *ui.Context, o ModelSelectProps) ui.Element {
 			selectChevron(c, st.open)
 		}
 	}).OnClick(func() {
-		if o.ReadOnly {
+		if o.ReadOnly || o.Disabled {
 			return
 		}
 		expanded := map[string]bool{}
@@ -333,6 +347,7 @@ func ModelSelect(c *ui.Context, o ModelSelectProps) ui.Element {
 	})
 	panel := Popover(c, b, &st.open, func() {
 		ModelPickerPanel(c, &st.picker, ModelPickerPanelProps{
+			Selection:     selection,
 			Label:         o.Label,
 			None:          o.None,
 			Models:        o.Models,
@@ -356,6 +371,9 @@ func ModelSelect(c *ui.Context, o ModelSelectProps) ui.Element {
 					o.OnChange(model, effort)
 				}
 				if close {
+					if selection != nil {
+						selection.Complete(ModelSelectionResult{Model: model, Effort: effort})
+					}
 					st.open = false
 				}
 			},
@@ -588,7 +606,9 @@ func (o ModelPickerPanelProps) speedToggle(c *ui.Context, m ModelOption, change 
 		if m.ID != o.SelectedModel {
 			change(m.ID, o.carried(m), false)
 		}
-		o.OnSpeedChange(next)
+		if o.Selection == nil || o.Selection.Active() {
+			o.OnSpeedChange(next)
+		}
 	})
 }
 
@@ -732,10 +752,7 @@ func splitSummaryInline(summary string) (name, effort string) {
 	return summary, ""
 }
 
-// ModelPickerPanel renders the unified Scheme 1 picker body inside any popover
-// (used by both kit.ModelSelect and composer.State.modelPicker).
-func ModelPickerPanel(c *ui.Context, st *ModelPickerState, o ModelPickerPanelProps) {
-	p := theme.Of(c)
+func (o ModelPickerPanelProps) eligibleModels() []ModelOption {
 	eligible := make([]ModelOption, 0, len(o.Models))
 	for _, m := range o.Models {
 		if modelMatchesKinds(m, o.Kinds) {
@@ -743,8 +760,18 @@ func ModelPickerPanel(c *ui.Context, st *ModelPickerState, o ModelPickerPanelPro
 		}
 	}
 	if o.Hooks != nil && o.Hooks.TransformModels != nil {
-		eligible = o.Hooks.TransformModels(eligible)
+		eligible = o.Hooks.TransformModels(copyModels(eligible))
 	}
+	return eligible
+}
+
+// ModelPickerPanel hosts a replacement or the shared built-in picker.
+func ModelPickerPanel(c *ui.Context, st *ModelPickerState, o ModelPickerPanelProps) {
+	eligible := o.eligibleModels()
+	if renderReplacement(c, o, eligible) {
+		return
+	}
+	p := theme.Of(c)
 	slotCtx := ModelPickerSlotContext{
 		Placement:     o.Placement,
 		HasModels:     len(eligible) > 0,
@@ -754,7 +781,7 @@ func ModelPickerPanel(c *ui.Context, st *ModelPickerState, o ModelPickerPanelPro
 	}
 	chosen, listed := findModelOption(eligible, o.SelectedModel)
 	change := func(model, effort string, close bool) {
-		if o.OnSelectModel != nil {
+		if o.OnSelectModel != nil && (o.Selection == nil || o.Selection.Active()) {
 			o.OnSelectModel(model, effort, close)
 		}
 	}
@@ -888,11 +915,11 @@ func ModelPickerPanel(c *ui.Context, st *ModelPickerState, o ModelPickerPanelPro
 				if field.Submitted() {
 					switch {
 					case st.Brand == ModelRailRoles && firstRoleID != "":
-						if o.OnSelectRole != nil {
+						if o.OnSelectRole != nil && (o.Selection == nil || o.Selection.Active()) {
 							o.OnSelectRole(firstRoleID)
 						}
 					case st.Brand == ModelRailTeams && firstTeamID != "":
-						if o.OnSelectTeam != nil {
+						if o.OnSelectTeam != nil && (o.Selection == nil || o.Selection.Active()) {
 							o.OnSelectTeam(firstTeamID)
 						}
 					case len(groups) > 0 && len(groups[0].Entries) > 0:
@@ -978,7 +1005,7 @@ func ModelPickerPanel(c *ui.Context, st *ModelPickerState, o ModelPickerPanelPro
 							})
 						}
 					}).OnClick(func() {
-						if o.OnSelectRole != nil {
+						if o.OnSelectRole != nil && (o.Selection == nil || o.Selection.Active()) {
 							o.OnSelectRole(r.ID)
 						}
 					})
@@ -1017,7 +1044,7 @@ func ModelPickerPanel(c *ui.Context, st *ModelPickerState, o ModelPickerPanelPro
 							ui.Text(c, tm.Summary).FontSize(CaptionFont).SingleLine().Ellipsis("…").MaxWidth(110).Shrink(0).TextColor(p.MutedForeground)
 						}
 					}).OnClick(func() {
-						if o.OnSelectTeam != nil {
+						if o.OnSelectTeam != nil && (o.Selection == nil || o.Selection.Active()) {
 							o.OnSelectTeam(tm.ID)
 						}
 					})

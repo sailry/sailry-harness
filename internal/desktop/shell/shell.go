@@ -86,9 +86,12 @@ type App struct {
 	LongTaskMode         bool
 	WelcomeRenderer      WelcomeRenderer
 	WelcomeModalRenderer WelcomeModalRenderer
+	WelcomeMark          *ui.SVG
+	HideBranding         bool
 	RailBottomSlots      []RailBottomSlot
 	ThemeSources         *theme.SourceRegistry
 	ModelPickerHooks     *kit.ModelPickerHooks
+	modelSelections      kit.ModelSelectionWindow
 	// frosted is whether this frame's theme has window art, which the
 	// columns blur (kit.Pane).
 	frosted     bool
@@ -210,6 +213,7 @@ type App struct {
 
 	nativePages          []NativePage
 	workspacePanes       map[panes.Kind]*WorkspacePane
+	composerEnd          []composer.EndControl
 	composerReferences   map[ComposerReference]bool
 	entityReferences     []EntityReferenceProvider
 	markdownBlocks       map[string]MarkdownBlockRenderer
@@ -238,13 +242,15 @@ type App struct {
 	// live window writes back as it found it (Prefs).
 	previewRail struct{ features, unpinned []string }
 	// previewOrder is the preview's session order in that file, kept likewise.
-	previewOrder string
-	more         bool // the rail's More popover
-	search       search
-	reading      *reading
-	shown        string // the conversation selected when a project page opened
-	before       Page   // the page Settings opened over, which its rail button goes back to
-	overview     *projectOverview
+	previewOrder     string
+	more             bool // the rail's More popover
+	search           search
+	citationRenderer func(*ui.Context, *CitationView)
+	reading          *CitationView
+	projectRenderer  ProjectOverviewRenderer
+	shown            string // the conversation selected when a project page opened
+	before           Page   // the page Settings opened over, which its rail button goes back to
+	overview         *ProjectOverview
 	// The panes that take the focus: the main column, where the
 	// conversation or a page shows, and the right panel (pane).
 	mainPane, panelPane, panelHeaderPane ui.Handle
@@ -456,6 +462,8 @@ func (a *App) View(c *ui.Context) {
 	a.MountPanel()
 	a.followSelection()
 	a.followPanes()
+	a.modelSelections.BeginFrame(c, string(a.Page), a.FocusedConversation(), a.ModelPickerHooks)
+	defer a.modelSelections.FinishFrame()
 	a.SyncNativePages()
 	a.syncNativeWorkspace()
 	a.handOverFocus(c)
@@ -573,7 +581,7 @@ func paneSlot(c *ui.Context, width, open float32) ui.Element {
 func (a *App) surface(c *ui.Context, el ui.Element) ui.Element {
 	p := theme.Of(c)
 	el = kit.Pane(c, el, a.surfaceFill, a.frosted, a.Surfaces.Blur*theme.PaneBlurMax)
-	return kit.PaneRim(p, el.Radius(p.RadiusLg+p.Radius/2).Clip())
+	return kit.WorkspaceRim(p, el)
 }
 
 // frame is where the columns are in this frame: how open each is, from 0
@@ -667,7 +675,7 @@ func (a *App) frame(c *ui.Context, root ui.Element) frame {
 	}
 	// A narrow window may borrow space from the list, but must never
 	// overwrite its saved width or a module's minimum navigation width.
-	wanted := a.Page == ConversationPage && a.PanelOpen || a.nativePanelActive() || a.Page == HostPage && a.Metrics || a.extensionDetails() ||
+	wanted := a.Page == ConversationPage && a.PanelOpen || a.nativePanelActive() || a.Page == HostPage && a.hasDeviceMonitor() && a.Metrics || a.extensionDetails() ||
 		a.workspaceDetails() && !a.pluginWorkspacePrefs().Folded
 	f.fitted = PanelFits(f.window, a.clampNavigation(NavMin)*navTarget, f.panelW)
 	f.showsPanel = wanted && f.fitted
@@ -857,9 +865,11 @@ func (a *App) details(c *ui.Context, f frame) {
 				return
 			}
 			if a.Page == HostPage {
-				h, st := a.hostPage()
-				a.sample(c, h)
-				host.MetricsPanel(c, st, h)
+				if a.hasDeviceMonitor() {
+					h, st := a.hostPage()
+					a.sample(c, h)
+					host.MetricsPanel(c, st, h)
+				}
 				return
 			}
 			if (a.Page == ConversationPage || a.hasNativePanel()) && (a.PanelOpen || len(a.Panel.Tabs) > 0) {
@@ -1063,7 +1073,7 @@ func (a *App) togglePageDetails() bool {
 	case a.workspaceDetails():
 		state := a.pluginWorkspacePrefs()
 		state.Folded = !state.Folded
-	case a.Page == HostPage:
+	case a.Page == HostPage && a.hasDeviceMonitor():
 		a.Metrics = !a.Metrics
 	default:
 		return false
@@ -1240,6 +1250,7 @@ func (a *App) conversation(c *ui.Context, cv *preview.Conversation, focus ui.Han
 	} else if a.Hooks.Conversation != nil {
 		ctx, act = a.Hooks.Conversation(c, cv, comp)
 	}
+	a.BindComposerControls(ctx)
 	if a.keyed != "" && cv.ID == a.Sidebar.Selected {
 		switch a.keyed {
 		case "conversation.stop":

@@ -1410,7 +1410,7 @@ func TestTurnEndHookStatus(t *testing.T) {
 			f := newFixture(t, &scriptedModel{scripts: scripts})
 			var mu sync.Mutex
 			var statuses []string
-			f.r.hooksForTurn = func(ctx context.Context, inv *store.AgentInvocation) *hooks.Binding {
+			f.r.hooksForTurn = func(ctx context.Context, inv *store.AgentInvocation) HookBinding {
 				return hooks.New(hooks.Capture{
 					Admitted: true,
 					Turn:     inv.Run.Turn,

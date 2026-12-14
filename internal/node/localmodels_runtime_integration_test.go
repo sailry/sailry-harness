@@ -1,4 +1,4 @@
-//go:build integration
+//go:build integration && sailry_with_onnx && !sailry_no_onnx && !sailry_no_ocr
 
 package node
 

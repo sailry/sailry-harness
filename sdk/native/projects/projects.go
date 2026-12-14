@@ -4,7 +4,7 @@ package projects
 
 import (
 	projectsnode "github.com/sailry/sailry-harness/modules/projects/node"
-	"github.com/sailry/sailry-harness/sdk/native/node"
+	node "github.com/sailry/sailry-harness/sdk/native/node/api"
 )
 
 // Module returns the compile-time native Node module for Projects and

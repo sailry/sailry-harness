@@ -27,6 +27,7 @@ type composerCatalog struct {
 	referencesGen        uint64
 	references, commands []composer.Reference
 	groupTeams           []composer.Reference
+	sessionRows          []composer.Reference // populated when a large picker opens
 	modelCommands        []composer.Reference
 	filesRefKey          composerFilesReferencesKey
 	filesRefGen          uint64
@@ -432,6 +433,7 @@ func (r *Runtime) scopedCatalogReferences(cv *viewmodel.Conversation, comp *comp
 		catalog.referencesGen++
 		references, commands := r.references(cv, comp, catalog.models, catalog.modelCommands, recipients, projectMentions)
 		catalog.groupTeams = nil
+		catalog.sessionRows = nil
 		if recipients.group && r.teams != nil {
 			catalog.groupTeams = groupTeamReferences(r.snapshot().Teams, r.snapshot().Roles, recipients.members)
 		}

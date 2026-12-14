@@ -1,7 +1,6 @@
 // Package externalbrowser owns the external Chromium/Chrome browser sessions of
-// one Node. When a local Chrome/Edge/Brave/Arc exposes CDP remote debugging it
-// attaches directly without disturbing the user's browser process; otherwise it
-// launches a visible local browser with a shared persistent profile.
+// one Node. Existing user tabs require explicit extension pairing. Ordinary
+// sessions use dedicated CDP or AppleScript tabs, or a managed browser.
 package externalbrowser
 
 import (
@@ -43,8 +42,7 @@ type Options struct {
 	// Headless forces headless mode when launching a managed browser. When
 	// false, desktop hosts launch a visible window.
 	Headless bool
-	// DisableAttach skips probing running local browsers for CDP remote
-	// debugging endpoints.
+	// DisableAttach disables extension pairing and both CDP and AppleScript probes.
 	DisableAttach bool
 }
 
@@ -91,6 +89,9 @@ type slot struct {
 	session *session
 	// starting reserves one of the Node's browsers while this one launches.
 	starting bool
+	// Stay fail-closed after disconnect, expiry, eviction or cancellation.
+	// Only an explicit close allows ordinary browser startup again.
+	tabOnly bool
 	// users counts the calls that hold or wait for lock. At zero the lock is
 	// free, which is what lets an idle browser be closed without waiting.
 	users int
@@ -137,7 +138,7 @@ func (browsers *Browsers) Sessions() []protocol.SessionID {
 }
 
 func (browsers *Browsers) Execute(ctx context.Context, call Call) (protocol.Output, error) {
-	executable, err := browsers.Browser()
+	executable, err := browsers.BrowserFor(call.Session, call.Action, call.Arguments)
 	if err != nil {
 		return protocol.Output{}, err
 	}
@@ -212,8 +213,14 @@ func (browsers *Browsers) operate(operation context.Context, slot *slot, call Ca
 	}
 	// Only a call that did not come back in time, a stopped turn or a
 	// stopping Node gets here. The browser's state is unknown, so it goes.
-	slot.session.close(false)
+	// Wake a blocked native messaging read immediately. CDP workers already
+	// observe cancellation. Let them finish touching the session's window
+	// maps before cleanup enumerates those maps and closes their targets.
+	if slot.session.tab != nil {
+		slot.session.tab.close()
+	}
 	<-done
+	slot.session.close(false)
 	browsers.mu.Lock()
 	slot.session = nil
 	browsers.mu.Unlock()
@@ -231,6 +238,15 @@ func (browsers *Browsers) output(value map[string]any) protocol.Output {
 // run executes one operation and shapes its bounded result.
 func (browsers *Browsers) run(ctx context.Context, session *session, call Call, arguments map[string]any) (map[string]any, error) {
 	node := browsers.options.Node
+	if session.tab != nil {
+		result, err := session.tab.execute(ctx, call.Action, arguments)
+		if err != nil {
+			return nil, err
+		}
+		remaining := resultBytes
+		bounded, truncated := bound(result, &remaining)
+		return map[string]any{"execution_node": node, "result": bounded, "truncated": truncated}, nil
+	}
 	switch call.Action {
 	case protocol.ExternalBrowserActionDownloads:
 		return session.downloads(node)
@@ -298,7 +314,7 @@ func (browsers *Browsers) release(id protocol.SessionID, current *slot, held boo
 		return
 	}
 	if current.session == nil {
-		if browsers.sessions[id] == current {
+		if !current.tabOnly && browsers.sessions[id] == current {
 			delete(browsers.sessions, id)
 		}
 		return
@@ -354,6 +370,14 @@ func (browsers *Browsers) acquire(ctx context.Context, id protocol.SessionID, ex
 		return nil, false, err
 	}
 	browsers.mu.Lock()
+	if executable == pairTab && (current.session != nil || current.tabOnly) {
+		browsers.mu.Unlock()
+		return fail(tabDenied("close the current browser session before requesting another tab"))
+	}
+	if (executable == continueTab) != current.tabOnly {
+		browsers.mu.Unlock()
+		return fail(tabDenied("browser binding changed; retry explicitly"))
+	}
 	if current.session != nil && current.session.ctx.Err() != nil {
 		// The browser exited on its own; its files are reclaimed here.
 		exited := current.session
@@ -369,6 +393,10 @@ func (browsers *Browsers) acquire(ctx context.Context, id protocol.SessionID, ex
 	if browsers.ctx.Err() != nil {
 		browsers.mu.Unlock()
 		return fail(fault(protocol.ErrorCodeUnavailable, "execution Node is shutting down"))
+	}
+	if current.tabOnly {
+		browsers.mu.Unlock()
+		return fail(tabDenied(tabExpired))
 	}
 	// A new browser takes one of the Node's places while this lock still
 	// holds the count, so two sessions never take the last one together.
@@ -395,6 +423,7 @@ func (browsers *Browsers) acquire(ctx context.Context, id protocol.SessionID, ex
 		closing = browsers.detach(idlest)
 	}
 	current.starting = true
+	current.tabOnly = executable == pairTab
 	browsers.mu.Unlock()
 	if closing != nil {
 		closing.close(true)
@@ -405,7 +434,13 @@ func (browsers *Browsers) acquire(ctx context.Context, id protocol.SessionID, ex
 		timeout = defaultStartupTimeout
 	}
 	launchCtx, cancelLaunch := context.WithTimeout(ctx, timeout)
-	started, err := browsers.launch(launchCtx, id, executable)
+	var started *session
+	var err error
+	if executable == pairTab {
+		started, err = browsers.startTab()
+	} else {
+		started, err = browsers.launch(launchCtx, id, executable)
+	}
 	launchTimedOut := errors.Is(launchCtx.Err(), context.DeadlineExceeded) && ctx.Err() == nil
 	cancelLaunch()
 	browsers.mu.Lock()
@@ -432,12 +467,25 @@ func (browsers *Browsers) Close(id protocol.SessionID) { browsers.end(id, false)
 func (browsers *Browsers) Remove(id protocol.SessionID) { browsers.end(id, true) }
 
 func (browsers *Browsers) end(id protocol.SessionID, forget bool) {
-	// The slot is held while the profile goes, so no browser starts on it.
 	current := browsers.retain(id)
+	// An outstanding tab request holds the slot while reading the native
+	// reply. Revoke its port before waiting for the slot, so an unresponsive
+	// page cannot delay Stop. Only the slot holder removes the session.
+	browsers.mu.Lock()
+	var grant *tabGrant
+	if current.session != nil {
+		grant = current.session.tab
+	}
+	browsers.mu.Unlock()
+	if grant != nil {
+		grant.close()
+	}
+	// The slot is held while the profile goes, so no browser starts on it.
 	<-current.lock
 	browsers.mu.Lock()
 	running := current.session
 	current.session = nil
+	current.tabOnly = false
 	browsers.mu.Unlock()
 	if running != nil {
 		running.close(true)

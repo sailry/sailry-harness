@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/sailry/sailry-harness/internal/node/plugins"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
@@ -51,7 +52,7 @@ func NewMarketSourceRegistry() *MarketSourceRegistry {
 func (r *MarketSourceRegistry) Register(spec MarketSourceSpec) {
 	id := strings.TrimSpace(spec.Descriptor.ID)
 	kind := spec.Descriptor.Kind
-	if id == "" || !kind.Valid() {
+	if id == "" || !kind.Valid() || !plugins.SkillsEnabled && kind == protocol.MarketKindSkills {
 		return
 	}
 	spec.Descriptor.ID = id
@@ -73,7 +74,7 @@ func (r *MarketSourceRegistry) Register(spec MarketSourceSpec) {
 
 // Replace replaces all sources for kind with specs.
 func (r *MarketSourceRegistry) Replace(kind protocol.MarketKind, specs ...MarketSourceSpec) {
-	if !kind.Valid() {
+	if !kind.Valid() || !plugins.SkillsEnabled && kind == protocol.MarketKindSkills {
 		return
 	}
 	r.mu.Lock()

@@ -10,7 +10,7 @@ import (
 
 func TestBundleReadyAndServer(t *testing.T) {
 	if !BundleReady() {
-		t.Fatal("BundleReady() = false, expected embedded index.html in bundle.tar.gz")
+		t.Fatal("BundleReady() = false, expected embedded index.html in bundle.zip")
 	}
 	srv, err := Start()
 	if err != nil {

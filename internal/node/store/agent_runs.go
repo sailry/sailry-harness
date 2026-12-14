@@ -474,14 +474,6 @@ func ClaimNext(ctx context.Context, db *sql.Conn, now time.Time, held ...protoco
 	}
 }
 
-// IsLongTask is shared by run publication and the execution policy. A
-// discussion may forward a request to a worker without running it itself.
-func (inv *AgentInvocation) IsLongTask() bool {
-	return inv.Message.LongTask && inv.Provider != nil && inv.Run.Kind == protocol.ConversationRunKindTask &&
-		!inv.Run.Notice && inv.Run.Continuation == nil && inv.Session.Delegation == nil &&
-		inv.Turn.Config.Mode != protocol.WorkModePlan && !DiscussionOnly(inv.Session)
-}
-
 func claimAgentInvocation(ctx context.Context, db *sql.Conn, turn protocol.TurnID, now time.Time) (*AgentInvocation, []protocol.Event, error) {
 	origin, err := OriginalTurnUser(ctx, db, turn)
 	if err != nil {

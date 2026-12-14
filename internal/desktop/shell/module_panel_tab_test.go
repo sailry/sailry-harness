@@ -350,9 +350,10 @@ func TestOverviewTabFollowsNativePanelScope(t *testing.T) {
 				Render: func(c *ui.Context) { ui.Text(c, "Conversation") },
 				Slots: func() WorkspaceSlots {
 					return WorkspaceSlots{
-						PanelScope:         func() string { return scope },
-						Navigation:         func(*ui.Context) {},
-						MinNavigationWidth: 252, MinDetailsWidth: 360,
+						DefaultDetailsRatio: 0.35,
+						PanelScope:          func() string { return scope },
+						Navigation:          func(*ui.Context) {},
+						MinNavigationWidth:  252, MinDetailsWidth: 360,
 						Header: func(c *ui.Context) {
 							key, text := scope, body
 							a.RenderOverviewButton(c, key, &composer.Overview{
@@ -383,6 +384,14 @@ func TestOverviewTabFollowsNativePanelScope(t *testing.T) {
 	settle(tt)
 	if !tt.HasText(body) || a.Panel.Active != overviewTab(a.CapturePanelHost(scope)) || !slices.Equal(events, []string{"+contactA"}) {
 		t.Fatalf("initial tab %v, callbacks %v, texts %v", a.Panel.Active, events, tt.Texts())
+	}
+	for _, window := range []float32{1280, 1650, 2100} {
+		if got := a.clampPluginDetails(a.pluginWorkspacePrefs().Width, window, NavWidth); got != 360 {
+			t.Fatalf("contact context width at %v = %v, want 360", window, got)
+		}
+	}
+	if got := a.clampPluginDetails(520, 1650, NavWidth); got != 520 {
+		t.Fatalf("manual contact context width = %v, want 520", got)
 	}
 	scope, body = "contactB", "Second body"
 	settle(tt)

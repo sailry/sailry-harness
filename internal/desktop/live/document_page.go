@@ -51,6 +51,11 @@ const documentShim = `(()=>{const host=window.parent;` +
 // navigate. Only the relay outside the frame hears what it posts. It names
 // its encoding, which a copy opened from disk has no other way to declare.
 func documentPage(frame string, plain bool, mount documentMount) string {
+	before, after := documentWrapper(plain, mount)
+	return before + frame + after
+}
+
+func documentWrapper(plain bool, mount documentMount) (string, string) {
 	// The page shows on the app's background in its light or dark scheme
 	// while its frame loads, and a page without a renderer keeps it.
 	page, scheme := "white", "light"
@@ -67,7 +72,7 @@ func documentPage(frame string, plain bool, mount documentMount) string {
 		background, inner = page, scheme
 	}
 	return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; frame-src about: 'self'; img-src data: blob:; font-src data:; connect-src 'none'; form-action 'none'; object-src 'none'; base-uri 'none'"><style>html{background:` + page + `;color-scheme:` + scheme + `}html,body{margin:0;width:100%;height:100%;overflow:hidden}iframe{border:0;width:100%;height:100%;color-scheme:` + inner + `;background:` +
-		background + `}</style></head><body><iframe id="document" sandbox="allow-scripts" srcdoc="` + frame + `"></iframe><script>` + documentRelay + `</script></body></html>`
+		background + `}</style></head><body><iframe id="document" sandbox="allow-scripts" srcdoc="`, `"></iframe><script>` + documentRelay + `</script></body></html>`
 }
 
 // documentMount is what the renderer's mount receives besides the fragment.
@@ -84,16 +89,52 @@ type documentMount struct {
 // with its styles, the declared libraries and scripts, and the mount of the
 // sanitized fragment. A document without a renderer shows its fragment.
 func documentFrame(content protocol.ArtifactContent, mount documentMount) (string, error) {
+	return documentHTML(content, mount, "", "")
+}
+
+// Escape directly into the wrapper. A large local file would otherwise have
+// separate full-size copies for the dark style, escaped frame and final page.
+const frameEscapeChars = "<>&\"'"
+
+var frameEntities = func() (entities [256]string) {
+	for _, c := range []byte(frameEscapeChars) {
+		entities[c] = html.EscapeString(string(c))
+	}
+	return entities
+}()
+
+func plainDocumentHTML(raw string, dark bool, prefix, suffix string) string {
+	// Leave the doctype first and let explicit document styles win.
+	style := ""
+	if dark {
+		style = "&lt;style&gt;:where(:root){color-scheme:dark}&lt;/style&gt;"
+	}
+	size := len(raw) + len(prefix) + len(style) + len(suffix)
+	for _, c := range []byte(frameEscapeChars) {
+		size += strings.Count(raw, string(c)) * (len(frameEntities[c]) - 1)
+	}
+	var page strings.Builder
+	page.Grow(size)
+	page.WriteString(prefix)
+	start := 0
+	for i := 0; i < len(raw); i++ {
+		if entity := frameEntities[raw[i]]; entity != "" {
+			page.WriteString(raw[start:i])
+			page.WriteString(entity)
+			start = i + 1
+		}
+	}
+	page.WriteString(raw[start:])
+	page.WriteString(style)
+	page.WriteString(suffix)
+	return page.String()
+}
+
+// Embedded libraries are already escaped in documentLibrary.
+func documentHTML(content protocol.ArtifactContent, mount documentMount, prefix, suffix string) (string, error) {
 	view := content.View
 	if view == nil || content.Artifact.Kind != protocol.ArtifactKindDocument {
-		page := content.Html
-		// Without a declared scheme of its own a page keeps its light
-		// defaults on a dark app. The rule has no specificity, so any the
-		// page sets wins, and comes last, so the doctype still leads.
-		if mount.Dark {
-			page += `<style>:where(:root){color-scheme:dark}</style>`
-		}
-		return html.EscapeString(page), nil
+		return plainDocumentHTML(content.Html, mount.Dark, prefix, suffix), nil
 	}
 	var head strings.Builder
 	head.WriteString(`<meta http-equiv="Content-Security-Policy" content="` + documentPolicy + `">`)
@@ -117,14 +158,14 @@ func documentFrame(content protocol.ArtifactContent, mount documentMount) (strin
 	}
 	// The shim comes first, then the libraries, whose escaped text every
 	// document shares, then the package's scripts and the mount.
-	var frame strings.Builder
-	frame.WriteString(html.EscapeString(before + documentScript(documentShim)))
+	parts := make([]string, 0, len(view.Libraries)+4)
+	parts = append(parts, prefix, html.EscapeString(before+documentScript(documentShim)))
 	for _, library := range view.Libraries {
 		script, err := documentLibrary(library)
 		if err != nil {
 			return "", err
 		}
-		frame.WriteString(script)
+		parts = append(parts, script)
 	}
 	var tail strings.Builder
 	for _, script := range view.Scripts {
@@ -133,8 +174,8 @@ func documentFrame(content protocol.ArtifactContent, mount documentMount) (strin
 	// encoding/json escapes <, > and &, so the input cannot close its script.
 	tail.WriteString(documentScript(`window.sailryDocumentReady=Promise.resolve().then(()=>window.sailryDocument.mount(` + string(input) + `));` +
 		`window.sailryDocumentReady.catch(()=>window.sailryDocumentPost?.({kind:'render_error'}));`))
-	frame.WriteString(html.EscapeString(tail.String() + after))
-	return frame.String(), nil
+	parts = append(parts, html.EscapeString(tail.String()+after), suffix)
+	return strings.Join(parts, ""), nil
 }
 
 var scriptClose = regexp.MustCompile(`(?i)</script`)
@@ -221,9 +262,10 @@ func documentFile(content protocol.ArtifactContent, mount documentMount) string 
 	if content.View == nil || content.Artifact.Kind != protocol.ArtifactKindDocument {
 		return content.Html
 	}
-	frame, err := documentFrame(content, mount)
+	before, after := documentWrapper(false, mount)
+	page, err := documentHTML(content, mount, before, after)
 	if err != nil {
 		return content.Html
 	}
-	return documentPage(frame, false, mount)
+	return page
 }

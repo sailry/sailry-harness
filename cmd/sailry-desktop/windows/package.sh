@@ -34,7 +34,9 @@ resources=$package_root/$desktop/resources/windows-amd64
 installer=$out/Sailry-$triple-setup.exe
 portable=$out/Sailry-$triple.zip
 
-rm -f -- "$resources/sailry_iroh.dll"
+source "$harness_root/native/desktop-resources.sh"
+prepare_desktop_resources
+trap restore_desktop_resources EXIT
 go -C "$harness_root" run ./native/fetch -target "$platform" -artifacts "$artifacts" -bundle "$resources"
 GOOS=windows GOARCH=amd64 go -C "$harness_root" build -trimpath -ldflags="-s -w -H=windowsgui" -o "$resources/sailry-update.exe" ./internal/desktop/updater/cmd/windows-install
 go build -o .runtime/package/bin/mygo github.com/egoist/mygo/cmd/mygo
@@ -83,7 +85,7 @@ mv "$out/sailry-setup-$version-amd64.exe" "$installer"
 
 # The portable archive is the application directory under the name Sailry.
 stage=$(mktemp -d "${TMPDIR:-/tmp}/sailry-portable-XXXXXX")
-trap 'rm -rf -- "$stage"' EXIT
+trap 'rm -rf -- "$stage"; restore_desktop_resources' EXIT
 mkdir "$stage/Sailry"
 (cd "$out" && find . -mindepth 1 -maxdepth 1 ! -name '*.zip' ! -name "Sailry-$triple-setup.exe" -exec cp -R {} "$stage/Sailry/" \;)
 portable=$(cd "$out" && pwd)/Sailry-$triple.zip

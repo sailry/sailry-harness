@@ -9,6 +9,7 @@ import (
 	"charm.land/fantasy"
 	"github.com/sailry/sailry-harness/internal/node/agent/canonical"
 	"github.com/sailry/sailry-harness/internal/node/agent/operations"
+	"github.com/sailry/sailry-harness/internal/node/agent/toolapi"
 	"github.com/sailry/sailry-harness/internal/node/store"
 	"lukechampine.com/blake3"
 )
@@ -41,18 +42,8 @@ type dispatched struct {
 }
 
 // MCPToolName is the name an MCP tool is offered under when it is unique.
-func MCPToolName(server, tool string) string {
-	return "mcp__" + toolLabel(server) + "__" + toolLabel(tool)
-}
-
-func toolLabel(label string) string {
-	return strings.Map(func(character rune) rune {
-		if character >= 'a' && character <= 'z' || character >= 'A' && character <= 'Z' || character >= '0' && character <= '9' || character == '_' || character == '-' {
-			return character
-		}
-		return '_'
-	}, label)
-}
+func MCPToolName(server, tool string) string { return toolapi.MCPToolName(server, tool) }
+func toolLabel(label string) string          { return toolapi.ToolLabel(label) }
 
 func providerToolName(name string) bool {
 	return name != "" && len(name) <= maxToolName && toolLabel(name) == name

@@ -99,25 +99,24 @@ func TestGroupedToolColorFollowsLastCallAndRetainsActiveState(t *testing.T) {
 	for _, test := range cases {
 		t.Run(test.name, func(t *testing.T) {
 			var concise Call
+			kind := toolKindHead(toolKindRuns(test.run)[0])
 			var conciseColor, kindColor, failedRowColor, muted, danger ui.Color
 			tester := ui.NewTester(func(c *ui.Context) {
 				theme.Apply(c, "", theme.Light)
 				p := theme.Of(c)
-				muted, danger = p.MutedForeground, p.Danger
+				muted, danger = p.SecondaryInk(), p.Danger
 				concise = conciseSummary(c, test.run)
-				conciseColor = rowColor(p, concise)
-				kind := toolKindHead(test.run)
-				kindColor = rowColor(p, kind)
+				conciseColor = rowColor(p, concise, false)
+				kindColor = rowColor(p, kind, false)
 				for _, call := range test.run {
 					if call.Failed {
-						failedRowColor = rowColor(p, call)
+						failedRowColor = rowColor(p, call, false)
 						break
 					}
 				}
 			}, 640, 180)
 			tester.SetLocale("en")
 			tester.Frame()
-			kind := toolKindHead(test.run)
 			for name, got := range map[string]Call{"concise": concise, "same-tool": kind} {
 				if got.Failed != test.failed || got.Running != test.running {
 					t.Errorf("%s summary = %+v, want failed=%v running=%v", name, got, test.failed, test.running)

@@ -190,32 +190,15 @@ func Code(c *ui.Context, box ui.Element, text string, o CodeOptions) ui.Element 
 	return native
 }
 
-// CodeBlock is the Markdown hook (Options.CodeBlock) for code in
-// messages and documents: the language and Copy over MyGo's incremental,
-// highlighted Markdown body. Copy is an icon button, named by
-// its tooltip, in place of MyGo's CopyButton, which has the icon and a
-// text: it copies the block's code and confirms with the app's toast, as
-// its other copy buttons, and waits for a block still being written to
-// close, as MyGo's.
+// CodeBlock uses the shared Markdown card with the desktop copy action.
 func CodeBlock(c *ui.Context, b *markdown.CodeBlockView) {
-	p := theme.Of(c)
-	tint := float32(0.035)
-	if p.Dark {
-		tint = 0.05
-	}
-	ui.Column(c).AlignSelf(ui.Stretch).Background(p.Background.Mix(p.Foreground, tint)).Border(1, p.Border).
-		Radius(p.Radius).Clip().Children(func() {
-		ui.Row(c).AlignItems(ui.Center).Padding(4, 6, 4, 12).Background(p.Foreground.Alpha(0.03)).
-			BorderWidth(0, 0, 1, 0).BorderColor(p.Separator()).Children(func() {
-			Level(c, ui.Text(c, b.Language).FontSize(CaptionFont).TextColor(p.MutedForeground).Unselectable(), CaptionFont, b.Language)
-			ui.Spacer(c)
-			IconButton(c.Key("copy"), icons.Copy, i18n.T(c, "content_copy"), 24, false).TextColor(p.MutedForeground).
-				Disabled(b.Open).OnClick(func() {
-				c.WriteClipboard(b.Code())
-				Copied(c)
-			})
+	b.Card(c, func(c *ui.Context) ui.Element {
+		btn := ui.ButtonBase(c).Disabled(b.Open)
+		IconLook(c, btn, icons.Copy, i18n.T(c, "content_copy"), "", markdown.CodeCopySize, false)
+		return btn.TextColor(theme.Of(c).MutedForeground).OnClick(func() {
+			c.WriteClipboard(b.Code())
+			Copied(c)
 		})
-		b.Body(c)
 	})
 }
 

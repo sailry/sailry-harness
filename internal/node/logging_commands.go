@@ -77,7 +77,7 @@ var transientCommands = func() map[string]observation {
 			"read_power_settings", "read_telemetry_settings", "send_diagnostics", "read_network_settings", "list_network_presets", "probe_network",
 			"read_sandbox_settings", "list_standing_approvals", "read_search_settings", "read_backup_settings", "export_configuration", "configuration_sync", "check_project_task_follow_up", "read_project_task_follow_up", "list_backups", "clean_storage", "read_python_settings", "read_installations",
 			"decide", "read_local_model_settings", "read_local_models", "refresh_local_model", "list_shells", "read_plugin_secret",
-			"list_media_models", "read_media_settings", "synthesize_speech", "search_models", "read_model_versions", "resolve_model", "query_knowledge",
+			"list_media_models", "read_media_settings", "synthesize_speech", "read_ai_settings", "run_ai", "search_models", "read_model_versions", "resolve_model", "query_knowledge",
 			"read_knowledge_citation", "list_knowledge_collections", "read_resource_catalog", "inspect_terminal", "inspect_request", "list_credentials", "browse_database",
 			"test_database", "inspect_host", "read_host_metrics", "read_plugin_memory", "read_computer_permissions", "read_computer_settings", "read_external_browser_settings", "read_memory_catalog", "read_memory_entry", "read_provider_account_usage", "list_scheduled_tasks", "read_scheduled_task", "read_scheduled_task_runtime", "read_scheduled_task_history", "list_reminders", "read_reminder", "read_reminder_history", "browse_files",
 			"read_file", "fetch_web",

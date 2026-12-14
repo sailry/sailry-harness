@@ -11,3 +11,8 @@ knowledge_collection_failures: '%{count} sin indexar · %{reason}'
 knowledge_pause: Pausar
 knowledge_resume: Reanudar
 knowledge_update: Actualizar
+knowledge_collections_empty: "Aún no hay colecciones"
+knowledge_collections_hint: "Cuando un complemento cree una colección, podrás ver el progreso de la indexación, pausarla o actualizar el índice aquí."
+knowledge_collections_loading: "Cargando colecciones…"
+knowledge_collections_failed: "No se pudieron cargar las colecciones"
+knowledge_collections_partial: "Algunos equipos no están disponibles"

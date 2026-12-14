@@ -124,6 +124,50 @@ func TestTurnResultOutsideWorkDisclosure(t *testing.T) {
 	}
 }
 
+func TestPhaseOutsideTimedDisclosure(t *testing.T) {
+	for _, locale := range []string{"zh-CN", "en"} {
+		s := New()
+		turn := Turn{ID: "t", User: "Request", Reply: Reply{
+			Status: Running, Phase: Compacting, Elapsed: 110 * time.Second, PhaseElapsed: 92 * time.Second,
+			Blocks: []Block{{Kind: ReasoningBlock, Text: "Intermediate reasoning"}},
+		}}
+		tt := ui.NewTester(func(c *ui.Context) {
+			theme.Apply(c, "", theme.Dark)
+			s.turn(c, "session", 0, &turn, 1, &Session{}, still{})
+		}, 360, 420)
+		tt.SetLocale(locale)
+		for _, open := range []bool{true, false, true} {
+			s.setWork("session", "work-t", open)
+			tt.Frame()
+			header, h := tt.Find(i18n.In(locale, "chat_running"))
+			elapsed, e := tt.Find(Elapsed(turn.Reply.Elapsed))
+			label := i18n.In(locale, "turn_compacting") + " " + Elapsed(turn.Reply.PhaseElapsed)
+			phase, p := tt.Find(label)
+			count := 0
+			for _, text := range tt.Texts() {
+				if text == label {
+					count++
+				}
+			}
+			if !h || !e || !p || count != 1 || phase.Y < max(header.Y+header.H, elapsed.Y+elapsed.H) || tt.HasText(i18n.In(locale, "turn_reasoning")) != open {
+				t.Fatalf("open=%v: header %v, elapsed %v, phase %v: %v", open, header, elapsed, phase, tt.Texts())
+			}
+		}
+		turn.Reply.Phase = WaitingController
+		tt.Frame()
+		phase, p := tt.Find(i18n.In(locale, "turn_waiting_controller"))
+		header, h := tt.Find(i18n.In(locale, "chat_running"))
+		if !h || !p || phase.Y < header.Y+header.H {
+			t.Fatal(tt.Texts())
+		}
+		turn.Reply.Status, turn.Reply.Phase = Completed, Compacting
+		tt.Frame()
+		if tt.HasText(i18n.In(locale, "turn_compacting") + " " + Elapsed(turn.Reply.PhaseElapsed)) {
+			t.Fatal(tt.Texts())
+		}
+	}
+}
+
 func TestWaitingChildrenBelowTimedStatusWithoutAnswer(t *testing.T) {
 	for _, waiting := range []int{1, 2} {
 		s := New()

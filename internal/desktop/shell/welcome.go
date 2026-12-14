@@ -37,7 +37,7 @@ func (a *App) welcome(c *ui.Context) {
 		if a.ProviderUI == nil || !a.Settings.HasSection(settings.Providers) {
 			return
 		}
-		onboarding.View(c, &a.Welcome, productName, func() {
+		onboarding.View(c, &a.Welcome, productName, a.WelcomeMark, a.HideBranding, func() {
 			a.ProviderUI.Picker(c, func() {
 				a.Welcome.Open, a.Welcome.Seen = false, true
 				a.Navigate(SettingsPage)

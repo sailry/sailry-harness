@@ -1,6 +1,7 @@
 package kit
 
 import (
+	"bytes"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
@@ -37,6 +38,49 @@ func TestFloatingDepth(t *testing.T) {
 			}
 			if delta := at(64, 48) - at(168, 48); delta < -2 || delta > 2 {
 				t.Errorf("%q at %dx, panel and composer fills differ by %d", scheme, scale, delta)
+			}
+		}
+	}
+}
+
+func TestPaneRimMatchesContactShadow(t *testing.T) {
+	uitest.Parallel(t)
+	for _, scale := range []float32{1, 1.25, 1.5, 2} {
+		for _, clipped := range []bool{false, true} {
+			draw := func(optimized bool) []byte {
+				tt := uitest.New(func(c *ui.Context) {
+					theme.Apply(c, "", theme.Light)
+					p := theme.Of(c)
+					ui.Row(c).Fill().Background(p.TitleBar).Padding(12).Children(func() {
+						box := ui.Box(c).Fill().Radius(p.RadiusLg).Background(p.Background)
+						if clipped {
+							box.Radius(p.RadiusLg + p.Radius/2).Clip()
+						}
+						if optimized {
+							if clipped {
+								WorkspaceRim(p, box)
+							} else {
+								PaneRim(p, box)
+							}
+						} else {
+							lightShadow(p, box.Padding(1))
+						}
+					})
+				}, 240, 180, scale, "en", uitest.Quiet)
+				return bytes.Clone(tt.Image().Pix)
+			}
+			got, want := draw(true), draw(false)
+			for i, v := range got {
+				if v == want[i] {
+					continue
+				}
+				x, y := i/4%int(240*scale), i/4/int(240*scale)
+				// Painting the shadow after the fill changes the blend on
+				// antialiased corner pixels only. Keep straight edges exact.
+				corner := (x < int(38*scale) || x >= int(202*scale)) && (y < int(38*scale) || y >= int(142*scale))
+				if !clipped || !corner || max(v, want[i])-min(v, want[i]) > 2 {
+					t.Fatalf("scale=%v clipped=%v at %d,%d: got %d want %d", scale, clipped, x, y, v, want[i])
+				}
 			}
 		}
 	}

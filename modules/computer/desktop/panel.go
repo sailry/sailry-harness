@@ -34,6 +34,10 @@ func computerPanelBusy(s *panel.State, _ panel.Tab) bool {
 	return s.ComputerActions.State().AIActive
 }
 
+func currentComputerTarget(act *panel.ComputerActions, snap panel.ComputerSnapshot) bool {
+	return act.Current == nil || act.Current(snap.Generation)
+}
+
 func computerPanelTabMenu(c *ui.Context, m *ui.Menu, s *panel.State, _ panel.Tab) {
 	if s == nil || s.ComputerActions == nil || s.ComputerActions.State == nil {
 		return
@@ -43,32 +47,53 @@ func computerPanelTabMenu(c *ui.Context, m *ui.Menu, s *panel.State, _ panel.Tab
 	t := func(key string) string { return i18n.T(c, key) }
 
 	if len(snap.Windows) > 0 {
-		appCount := map[string]int{}
-		for _, w := range snap.Windows {
-			appCount[strings.ToLower(strings.TrimSpace(w.App))]++
-		}
-		for _, w := range snap.Windows {
-			w := w
-			label := formatWindowMenuLabel(w, appCount[strings.ToLower(strings.TrimSpace(w.App))] > 1)
-			if m.Item(label).Checked(w.ID == snap.SelectedWindowID).Chosen() {
-				if act.SelectWindow != nil {
-					act.SelectWindow(w.ID)
-				}
+		for _, option := range computerWindowOptions(snap.Windows) {
+			if m.Item(option.Label).Checked(option.Value == snap.SelectedWindowID).Chosen() && act.SelectWindow != nil && currentComputerTarget(act, snap) {
+				act.SelectWindow(option.Value)
 			}
 		}
 		m.Separator()
 	}
 	if act.RefreshWindows != nil {
-		if m.Item(t("computer_panel_refresh")).Chosen() {
+		if m.Item(t("computer_panel_refresh")).Chosen() && currentComputerTarget(act, snap) {
 			act.RefreshWindows()
 		}
 	}
-	if act.FocusWindow != nil && (snap.SelectedWindowID != "" || snap.SelectedApp != "") {
+	if act.FocusWindow != nil && snap.SelectedWindowID != "" && currentComputerTarget(act, snap) {
 		if m.Item(t("computer_panel_take_over")).Chosen() {
 			act.FocusWindow()
 		}
 	}
 	m.Separator()
+}
+
+// Keep the quick picker and the tab menu consistent. Never merge distinct
+// targets just because the OS returned the same app or window title.
+func computerWindowOptions(windows []panel.ComputerWindow) []kit.SelectOption {
+	apps := make(map[string]int)
+	for _, w := range windows {
+		apps[strings.ToLower(strings.TrimSpace(w.App))]++
+	}
+	options := make([]kit.SelectOption, 0, len(windows))
+	seen := make(map[string]bool)
+	counts := make(map[string]int)
+	for _, w := range windows {
+		if w.ID == "" || seen[w.ID] {
+			continue
+		}
+		seen[w.ID] = true
+		label := formatWindowMenuLabel(w, apps[strings.ToLower(strings.TrimSpace(w.App))] > 1)
+		counts[label]++
+		options = append(options, kit.SelectOption{Value: w.ID, Label: label})
+	}
+	ordinal := make(map[string]int)
+	for i, option := range options {
+		if counts[option.Label] > 1 {
+			ordinal[option.Label]++
+			options[i].Label = fmt.Sprintf("%s (%d)", option.Label, ordinal[option.Label])
+		}
+	}
+	return options
 }
 
 func formatWindowMenuLabel(w panel.ComputerWindow, showTitle bool) string {
@@ -163,42 +188,42 @@ func renderComputerCanvas(c *ui.Context, p *theme.Palette, t func(string) string
 	canvas := ui.Box(c.Key("computer-canvas")).Fill().MinHeight(0).MinWidth(0).Clip()
 
 	if snap.Frame == nil {
-		var extra func()
-		if len(snap.Windows) > 0 && act.SelectWindow != nil {
-			extra = func() {
-				ui.Row(c.Key("window-picks")).Gap(6).Justify(ui.Center).Children(func() {
-					limit := min(len(snap.Windows), 4)
-					for i := 0; i < limit; i++ {
-						w := snap.Windows[i]
-						label := formatWindowMenuLabel(w, false)
-						kit.Secondary(c.Key("pick-"+w.ID), label).Height(28).OnClick(func() {
-							act.SelectWindow(w.ID)
+		message := ""
+		switch {
+		case snap.WindowGone:
+			message = t("computer_panel_window_gone")
+		case snap.FrameError != "":
+			message = t("computer_panel_preview_failed")
+		case snap.Listing || snap.SelectedWindowID != "" || snap.SelectedApp != "":
+			message = t("computer_panel_waiting_title")
+		case len(snap.Windows) == 0:
+			message = t("computer_panel_empty")
+		}
+		canvas.Center().Children(func() {
+			ui.Column(c.Key("window-picker")).FillWidth().MaxWidth(300).Padding(16).Gap(14).AlignItems(ui.Center).Children(func() {
+				if message != "" {
+					ui.Text(c, message).FontSize(kit.RowFont).TextColor(p.SecondaryInk())
+				}
+				ui.Row(c.Key("window-actions")).FillWidth().Justify(ui.Center).AlignItems(ui.Center).Gap(6).Children(func() {
+					if len(snap.Windows) > 0 && act.SelectWindow != nil {
+						label := t("computer_panel_pick")
+						chosen := ""
+						trigger, changed := kit.SelectField(c.Key("window-select"), "computer-window", &chosen, kit.SelectProps{
+							Label: label, Placeholder: label, Options: computerWindowOptions(snap.Windows),
+						})
+						trigger.Grow(1).MinWidth(0)
+						if changed && currentComputerTarget(act, snap) {
+							act.SelectWindow(chosen)
+						}
+					}
+					if act.RefreshWindows != nil {
+						kit.IconButton(c.Key("refresh-windows"), icons.RotateCw, t("computer_panel_refresh"), 32, false).Disabled(snap.Listing).OnClick(func() {
+							if currentComputerTarget(act, snap) {
+								act.RefreshWindows()
+							}
 						})
 					}
 				})
-			}
-		}
-		if reason := strings.TrimSpace(snap.FrameError); reason != "" {
-			canvas.Children(func() {
-				ui.Column(c.Key("preview-message")).FillWidth().Padding(12).Gap(8).Children(func() {
-					ui.Text(c, reason).FillWidth().FontSize(kit.RowFont).TextColor(p.MutedForeground)
-					if extra != nil {
-						extra()
-					}
-				})
-			})
-			return
-		}
-		canvas.Center().Children(func() {
-			desc := t("computer_panel_waiting_desc")
-			if len(snap.Windows) > 0 && snap.SelectedWindowID == "" {
-				desc = t("computer_panel_pick_desc")
-			}
-			kit.Result(c, kit.ResultProps{
-				Icon:     icons.Monitor,
-				Title:    t("computer_panel_waiting_title"),
-				SubTitle: desc,
-				Extra:    extra,
 			})
 		})
 		return
@@ -238,7 +263,7 @@ func renderComputerCanvas(c *ui.Context, p *theme.Palette, t func(string) string
 				return
 			}
 			v.DragDist = 0
-			if act.ClickAt == nil {
+			if act.ClickAt == nil || !currentComputerTarget(act, snap) {
 				return
 			}
 			px, py, ok := canvas.PointerPosition()
@@ -310,7 +335,11 @@ func renderComputerControls(c *ui.Context, p *theme.Palette, t func(string) stri
 					pauseIcon = icons.Play
 					pauseLabel = t("computer_panel_resume")
 				}
-				kit.IconButton(c.Key("toggle-pause"), pauseIcon, pauseLabel, 24, false).OnClick(act.TogglePause)
+				kit.IconButton(c.Key("toggle-pause"), pauseIcon, pauseLabel, 24, false).OnClick(func() {
+					if currentComputerTarget(act, snap) {
+						act.TogglePause()
+					}
+				})
 			}
 		})
 }

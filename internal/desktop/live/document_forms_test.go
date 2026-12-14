@@ -89,6 +89,10 @@ func TestDocumentFrameComposesPackageRenderer(t *testing.T) {
 	if err != nil || !strings.Contains(frame, html.EscapeString("<script>"+documentShim+"</script><script>")) || len(frame) < 1<<20 {
 		t.Fatalf("declared library is not inlined after the shim: %d bytes, %v", len(frame), err)
 	}
+	if page := documentFile(content, documentMount{}); page != documentPage(frame, false, documentMount{}) {
+		t.Fatal("wrapped page changed the escaped renderer or sandbox")
+	}
+
 }
 
 // TestDocumentEventIdentity covers events of another revision, document or
@@ -190,6 +194,51 @@ func TestDocumentFormDraft(t *testing.T) {
 	for _, fields := range []string{`[]`, `[{"name":"a","values":["x"],"extra":1}]`, `[{"name":"a","values":[]},{"name":"a","values":[]}]`, `[{"name":"-a","values":[]}]`} {
 		if _, err := documentFormDraft(documentFormEvent(content, "draft", "decisions", fields)); err == nil {
 			t.Fatalf("draft %s accepted", fields)
+		}
+	}
+}
+
+func BenchmarkDocumentPageLibraries(b *testing.B) {
+	content := documentFormContent()
+	content.View = &protocol.ArtifactViewContent{
+		Template:  "<!doctype html><html><head></head><body></body></html>",
+		Libraries: []protocol.ArtifactLibrary{protocol.ArtifactLibraryEcharts, protocol.ArtifactLibraryMermaid, protocol.ArtifactLibraryMathjax},
+	}
+	if len(documentFile(content, documentMount{})) < 1<<20 {
+		b.Fatal("document libraries are unavailable")
+	}
+	b.ReportAllocs()
+	for b.Loop() {
+		documentFile(content, documentMount{})
+	}
+}
+
+func TestPlainPreviewHTML(t *testing.T) {
+	for _, dark := range []bool{false, true} {
+		mount := documentMount{Dark: dark}
+		prefix, suffix := documentWrapper(true, mount)
+		for _, raw := range []string{"", "plain", "<!doctype html><img src='a&b' alt=\"π\">", "</iframe><script>window.parent</script>", strings.Repeat(documentFormFixture, 1024)} {
+			want := raw
+			if dark {
+				want += `<style>:where(:root){color-scheme:dark}</style>`
+			}
+			got, err := documentHTML(protocol.ArtifactContent{Html: raw}, mount, prefix, suffix)
+			if err != nil || got != prefix+html.EscapeString(want)+suffix {
+				t.Fatalf("plain preview changed (dark=%t, %d bytes): %v", dark, len(raw), err)
+			}
+		}
+	}
+}
+
+func BenchmarkPlainPreviewHTML(b *testing.B) {
+	mount := documentMount{Dark: true}
+	prefix, suffix := documentWrapper(true, mount)
+	content := protocol.ArtifactContent{Html: strings.Repeat(documentFormFixture, 4096)}
+	b.ReportAllocs()
+	b.SetBytes(int64(len(content.Html)))
+	for b.Loop() {
+		if out, err := documentHTML(content, mount, prefix, suffix); err != nil || len(out) < len(content.Html) {
+			b.Fatal(err)
 		}
 	}
 }

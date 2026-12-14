@@ -11,3 +11,8 @@ knowledge_collection_failures: '%{count} 件未インデックス · %{reason}'
 knowledge_pause: 一時停止
 knowledge_resume: 再開
 knowledge_update: 更新
+knowledge_collections_empty: "コレクションはまだありません"
+knowledge_collections_hint: "プラグインがコレクションを作成すると、ここでインデックスの進捗確認、一時停止、更新ができます。"
+knowledge_collections_loading: "コレクションを読み込んでいます…"
+knowledge_collections_failed: "コレクションを読み込めませんでした"
+knowledge_collections_partial: "一部のホストを利用できません"

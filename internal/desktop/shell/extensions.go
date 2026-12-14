@@ -33,10 +33,13 @@ type WelcomeContext struct {
 	Compact        bool
 	Effects        bool // The appearance preference for animated theme effects.
 	// A non-empty TargetID identifies the module that owns this draft.
-	TargetID    string
-	Targets     []WelcomeTarget
+	TargetID string
+	Targets  []WelcomeTarget
+	// OpenProject is nil when the Projects workspace is unavailable.
 	OpenProject func()
-	Starters    []WelcomeStarter
+	// PageAction returns nil for an unregistered page.
+	PageAction func(string) func()
+	Starters   []WelcomeStarter
 	// RenderWithStarters embeds the native composer with a flush starter strip
 	// and a stable footer area across project and module drafts.
 	RenderWithStarters func(height float32, draw func(*ui.Context))
@@ -102,6 +105,7 @@ func (a *App) installExtensions(assembly Assembly) {
 	}
 	a.ThemeSources = reg
 	a.ModelPickerHooks = assembly.ModelPickerHooks
+	a.modelSelections.Renderer = assembly.ModelPickerRenderer
 	if a.Settings != nil && a.Settings.Model != nil {
 		a.Settings.Model.ModelPickerHooks = assembly.ModelPickerHooks
 	}
@@ -115,6 +119,17 @@ func (a *App) PopulateWelcomeTargets(c *ui.Context, w *WelcomeContext) {
 		if binding.WelcomeTargets != nil && (!a.DemoOn() || page.SupportsDemo) {
 			w.Targets = append(w.Targets, binding.WelcomeTargets(c, w.NodeID)...)
 		}
+	}
+	w.PageAction = func(id string) func() {
+		page := Page(id)
+		if !a.hasPage(page) {
+			return nil
+		}
+		return func() { a.Navigate(page) }
+	}
+	w.OpenProject = nil
+	if !a.projectsEnabled {
+		return
 	}
 	w.OpenProject = func() {
 		a.Navigate(ConversationPage)

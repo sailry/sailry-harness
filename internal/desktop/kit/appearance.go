@@ -1,6 +1,8 @@
 package kit
 
 import (
+	"fmt"
+
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/icons"
@@ -94,4 +96,56 @@ func AppearancePicker(c *ui.Context, icon, color *string, disabled bool) ui.Elem
 		})
 	})
 	return b
+}
+
+// ProjectOverviewGlyph uses the theme accent for the default folder. The
+// editor persists "folder" and "none" even for untouched projects.
+func ProjectOverviewGlyph(c *ui.Context, icon, color string) {
+	p := theme.Of(c)
+	ink := p.Primary
+	if color != "" && color != "none" {
+		ink = ProjectColor(c, color)
+	}
+	if icon != "" && icon != "folder" {
+		ui.Box(c).Size(49, 49).Radius(p.RadiusLg).Center().Shrink(0).Background(ink.Alpha(0.12)).Children(func() {
+			ui.Icon(c, icons.Project(icon)).FontSize(32).TextColor(ink)
+		})
+		return
+	}
+	shade := p.Foreground
+	if p.Dark {
+		shade = p.Background
+	}
+	light := p.Tokens.TextLightSolid
+	// Retain just the current palette in this window, including across tabs.
+	type folderArt struct {
+		ink, shade, light ui.Color
+		image             *ui.SVG
+	}
+	art := ui.Local(c.Root(), "kit.project-overview-folder", func() folderArt { return folderArt{} })
+	if art.image == nil || art.ink != ink || art.shade != shade || art.light != light {
+		*art = folderArt{ink, shade, light, overviewFolder(ink, shade, light)}
+	}
+	ui.Image(c, art.image).Size(49, 49).Shrink(0).Fit(ui.Contain)
+}
+
+func overviewFolder(ink, shade, light ui.Color) *ui.SVG {
+	tint := func(amount float32) string { return svgHex(ink.Mix(light, amount)) }
+	tone := func(amount float32) string { return svgHex(ink.Mix(shade, amount)) }
+	return ui.MustParseSVG([]byte(fmt.Sprintf(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 56 56">
+<defs>
+<linearGradient id="a" x2=".3" y2="1">
+<stop stop-color="%s"/>
+<stop offset="1" stop-color="%s"/>
+</linearGradient>
+<linearGradient id="b" x2="0" y2="1">
+<stop stop-color="%s"/>
+<stop offset="1" stop-color="%s"/>
+</linearGradient>
+</defs>
+<path d="M3 14Q3 9 9 9H20C25 9 24 14 30 14H46Q52 14 52 20V41Q52 47 46 47H9Q3 47 3 41Z" fill="url(#a)" stroke="%s"/>
+<path d="M9 22V19Q9 17 13 17H43Q47 17 47 21V23Z" fill="%s"/>
+<path d="M3 25Q3 20 9 20H48Q54 20 53 26L51 42Q50 47 45 47H11Q6 47 5 42Z" fill="url(#b)" stroke="%s" stroke-width=".8"/>
+<path d="M17 34H23L26 28L30 40L34 32L36 34H40" fill="none" stroke="%s" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>`, tint(0.23), tone(0.43), tint(0.06), tone(0.28), tint(0.21), tint(0.73), tint(0.28), tint(0.94))))
 }

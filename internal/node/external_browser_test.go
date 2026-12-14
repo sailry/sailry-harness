@@ -1,3 +1,5 @@
+//go:build !sailry_no_browser
+
 package node
 
 import (
@@ -7,6 +9,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -139,6 +142,28 @@ func TestExternalBrowserRouting(t *testing.T) {
 			t.Fatalf("close output = %s %s", output.Kind, body)
 		}
 	}
+
+	t.Run("single tab pairing requires extension confirmation", func(t *testing.T) {
+		if runtime.GOOS != "darwin" && runtime.GOOS != "linux" {
+			t.Skip("requires a supported native host platform")
+		}
+		session := create("worker", protocol.WorkModeCode)
+		output, fault := use(session.ID, session.Worktree, protocol.ExternalBrowserActionSwitchWindow, `{"handle":"active-tab"}`, nil)
+		if fault != nil {
+			t.Fatal(fault)
+		}
+		body, err := json.Marshal(output.Data)
+		if err != nil || !strings.Contains(string(body), `"pair_code"`) {
+			t.Fatal("missing pairing prompt")
+		}
+		_, fault = use(session.ID, session.Worktree, protocol.ExternalBrowserActionPageInfo, `{}`, nil)
+		refused(fault, protocol.ErrorCodePermissionDenied, "explicit authorization")
+		output, fault = use(session.ID, session.Worktree, protocol.ExternalBrowserActionCloseSession, `{}`, nil)
+		if fault != nil {
+			t.Fatal(fault)
+		}
+		closed(output)
+	})
 
 	t.Run("public command", func(t *testing.T) {
 		session := create("worker", protocol.WorkModeCode)

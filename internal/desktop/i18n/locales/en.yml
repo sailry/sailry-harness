@@ -901,7 +901,7 @@ model_library_source: Source
 pairing_relay_custom: Custom
 pairing_relay_direct: Direct only (LAN)
 permission_check: Check
-permission_disk_help: If Sailry is missing, add it with + or drag the app into the list
+permission_disk_help: If %{app} is missing, add it with + or drag the app into the list
 permission_full_disk: Full Disk Access
 permission_granted: Authorized
 permission_not_needed: Not needed
@@ -921,7 +921,7 @@ permission_remote: Allow access on the execution device
 permission_partial: Partially authorized
 permission_unavailable: Unavailable on this device
 permission_failed: Permission check failed
-permission_app_unavailable: Use the installed Sailry app to grant access
+permission_app_unavailable: Use the installed %{app} app to grant access
 plugins_check_updates: Check updates
 power_prevent_sleep: Prevent sleep
 power_prevent_sleep_description: The display can still turn off
@@ -947,7 +947,7 @@ settings_command_sandbox: Command sandbox
 settings_command_sandbox_description: Applies to subsequent commands in all sessions
 settings_connections_description: Manage executors and phones
 settings_connectors_description: Manage service connections
-settings_conversation_description: Adjust how conversation messages are displayed
+settings_conversation_description: Configure conversation execution, personal instructions and message display
 settings_custom_prompt: Custom prompt
 settings_custom_prompt_description: Applies to future turns in all sessions on this host
 settings_custom_prompt_placeholder: Enter instructions for the assistant
@@ -956,7 +956,7 @@ settings_custom_prompt_conflict: The custom prompt changed on this host. Your dr
 settings_custom_prompt_unknown: The custom prompt save could not be confirmed.
 settings_decision: Decisions
 settings_decision_description: Configure local decision models
-settings_dictation_description: Transcribe locally into the message draft
+settings_dictation_description: Transcribe speech into the message draft
 settings_empty: No items
 settings_execution: Execution
 settings_general_description: Manage notifications and device pairing service
@@ -990,7 +990,7 @@ settings_notify_failed: Task failure notifications
 settings_notify_system: System notifications
 settings_ocr: OCR
 settings_ocr_description: Configure text recognition
-settings_permissions_description: Sailry's system access
+settings_permissions_description: '%{app}''s system access'
 settings_runtime: Runtime
 settings_runtime_description: Desktop runtime settings
 settings_save: Save
@@ -1002,7 +1002,7 @@ settings_teams_description: Bots and groups
 settings_terminal_description: Terminal environment and display
 settings_toast_description: How long in-app notifications remain visible
 settings_toast_duration: Notification duration
-shortcut_activate: Show Sailry
+shortcut_activate: Show %{app}
 shortcut_clear: Clear shortcut
 shortcut_conflict: Shortcut conflicts with an existing action
 shortcut_disabled: Not set
@@ -1012,7 +1012,7 @@ shortcut_record: Press shortcut
 shortcut_reset: Reset to default
 shortcut_selection: Use selected text
 shortcut_unavailable: Shortcut unavailable
-shortcut_reserved: Sailry now uses this key. Choose another
+shortcut_reserved: '%{app} now uses this key. Choose another'
 shortcut_pane_split: New conversation beside
 shortcut_pane_tab: New conversation tab
 shortcut_pane_enlarge: Enlarge conversation
@@ -1073,6 +1073,7 @@ authorization_reopen: Reopen
 authorization_refresh: Refresh
 authorization_retry: Retry
 authorization_cancel: Cancel
+settings_compaction_threshold: Compaction threshold
 compaction_settings_failed: Could not save compaction settings
 compaction_settings_conflict: Compaction settings changed. Retry
 compaction_settings_unknown: Save result unconfirmed. Retry
@@ -1125,6 +1126,7 @@ teams_settings_failed: Could not save concurrency
 teams_settings_conflict: Settings changed; reload and save again
 teams_settings_unknown: Save outcome unknown; retry to check
 teams_concurrency: Child concurrency
+teams_concurrency_description: Maximum running subagents per conversation
 teams_roles: Bots
 team_deleted: Group deleted
 teams_role_deleted: Bot deleted
@@ -1145,7 +1147,7 @@ market_local: Local
 market_details_formats: Other formats
 market_install: Install
 market_update: Update
-plugins_update_sailry: Update Sailry
+plugins_update_sailry: Update %{app}
 market_details_overview: Overview
 market_details_contents: Contents
 market_details_permissions: Permissions
@@ -1187,7 +1189,7 @@ plugins_settings_title: Plugin configuration
 plugins_failed: Plugin operation failed
 plugins_settings_conflict: Configuration changed; reload
 plugins_unknown: Result unconfirmed; retry to check the original request
-plugins_requires_sailry: Requires Sailry %{version}
+plugins_requires_sailry: Requires %{app} %{version}
 plugins_up_to_date: Plugins are up to date
 plugins_updates_found: '%{count} plugin updates available'
 plugins_update_all: Update all
@@ -1315,7 +1317,7 @@ metrics_worker: Preview worker
 metrics_indexer: Preview indexer
 metrics_loading: Waiting for metrics (preview)
 metrics_error: Metrics unavailable (preview)
-host_node_uptime: Sailry uptime
+host_node_uptime: '%{app} uptime'
 host_sampling: Waiting for sample
 host_sampling_failed: Host data not updated
 host_metric_unavailable: No data
@@ -1496,7 +1498,7 @@ provider_query_failed: Query failed; try again
 provider_discovered: Models updated
 provider_login_models_failed: Connected, but models are unavailable; retry updating models
 authorization_callback_received: Authorization response received
-authorization_callback_return: Return to Sailry to check the sign-in result. You can close this tab.
+authorization_callback_return: Return to %{app} to check the sign-in result. You can close this tab.
 provider_revision_changed: Configuration changed; reopen the editor
 provider_save_failed: Save failed; try again
 provider_save_unconfirmed: The save could not be confirmed. Check the selected hosts before trying again.
@@ -1635,7 +1637,7 @@ host_install_failed: Could not add host
 host_install_installing: Installing Host
 host_install_pairing: Pairing
 host_install_unknown: Install result unconfirmed; check host and retry
-host_ssh_windows_pairing: On Windows, install and open Sailry Desktop, then add the host using its pairing code.
+host_ssh_windows_pairing: On Windows, install and open %{app} Desktop, then add the host using its pairing code.
 model_effort: Thinking
 host_network_conflict: Network settings changed; retry
 host_network_failed: Could not change network
@@ -1857,8 +1859,8 @@ updates_install_uncertain: The installation outcome is unconfirmed; the original
 updates_receipt_failed: The update was installed; could not save recovery details
 updates_profile_inside: The data profile is inside %{app}; move it before updating
 compatibility_update_unavailable: This version is not available for automatic update yet
-settings_media: Media models
-settings_media_description: Manage models for image, audio and video tasks
+settings_media: AI capabilities
+settings_media_description: Choose a model for each capability
 provider_cap_vision: Vision
 provider_cap_image: Image generation
 provider_cap_video: Video generation
@@ -1871,7 +1873,7 @@ provider_cap_can: Can
 media_image: Image
 media_video: Video
 media_speech: Speech
-media_load_failed: Could not read media models
+media_load_failed: Could not load AI capabilities
 market_load_more: Load more
 panel_history_empty: No history yet
 panel_documents_empty: No documents yet
@@ -1885,7 +1887,7 @@ files_unsaved_description: Save changes before closing?
 files_unsaved_discard: Discard
 files_save_all: Save all
 app_exit: Quit
-app_exit_confirm: Quit Sailry
+app_exit_confirm: Quit %{app}
 app_exit_description: Local running tasks and terminals will stop
 updates_save_first: Save open documents before updating
 notification_details: Details
@@ -1955,6 +1957,7 @@ chat_model_request_rejected: Request rejected
 chat_model_request_unavailable: Could not prepare model request
 chat_model_response_incomplete: Model response incomplete
 chat_model_unauthorized: Model credentials were rejected
+chat_model_quota_wait: Waiting for quota to reset
 chat_model_usage_exhausted: Usage limit reached
 chat_model_usage_not_included: Usage is not included in this account
 chat_response_invalid: Could not parse model response
@@ -1972,7 +1975,10 @@ tool_session_title: Set session title
 queue_read: Read
 sidebar_workspace: Workspace
 sidebar_local_host: Local host
-chat_assets_current: Current session
+chat_assets_current: Session context
+chat_assets_bot: Bot context
+chat_assets_group: Group context
+chat_assets_generated: Generated outputs
 chat_assets_project: Project session
 chat_assets_usage: Context usage
 chat_assets_title: Activity
@@ -1981,8 +1987,12 @@ chat_assets_changes: Changes
 chat_assets_waiting: No progress or changes yet
 chat_assets_fold: Collapse
 chat_assets_unfold: Expand
-chat_assets_progress: Progress
-chat_assets_output: Output
+chat_assets_fold_all: Collapse all groups
+chat_assets_unfold_all: Expand all groups
+chat_assets_show_more: Show more
+chat_assets_back: Back to context
+chat_assets_progress: Task progress
+chat_assets_output: Session outputs
 chat_assets_sources: Sources
 chat_assets_no_activity: No Bots
 chat_assets_no_progress: No tasks
@@ -2043,9 +2053,9 @@ backup_last: Last backup
 backup_last_done: Completed
 backup_last_skipped: '%{count} items skipped'
 backup_restart_restored: Restart with restored profile
-backup_restart_consequence: Sailry restarts on the restored profile. The current data folder is kept beside it under a dated name
+backup_restart_consequence: '%{app} restarts on the restored profile. The current data folder is kept beside it under a dated name'
 backup_restart_invalid: The restored profile cannot be used; nothing was changed
-backup_restart_failed: Sailry could not switch to the restored profile
+backup_restart_failed: '%{app} could not switch to the restored profile'
 host_version_older: Host is older; update Host
 host_version_newer: Host is newer; update Desktop
 host_version_unknown: Cannot verify Host version; update Host
@@ -2370,3 +2380,23 @@ appearance_scheme_kanagawa: Kanagawa
 appearance_scheme_one_dark: One Dark
 appearance_scheme_ayu: Ayu
 appearance_scheme_github: GitHub
+media_image_understanding: Image understanding
+media_image_generation: Image generation
+media_video_generation: Video generation
+ai_dimension: Vector dimensions
+ai_off: "Off"
+ai_embedding: Embeddings
+ai_rerank: Reranking
+ai_transcription: Transcription
+ai_background: Allow background indexing to send documents
+ai_plugin: Allow requests from plugins
+voice_chat_start: Start voice chat
+voice_chat_stop: End voice chat
+voice_chat_submit: Send now
+voice_chat_interrupt: Interrupt
+voice_chat_listening: Listening
+voice_chat_thinking: Thinking
+voice_chat_speaking: Speaking
+voice_chat_failed: Voice chat failed
+voice_chat_unavailable: Configure transcription and speech first
+dictation_api_missing: Configure transcription first

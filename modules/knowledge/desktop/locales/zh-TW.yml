@@ -11,3 +11,8 @@ knowledge_collection_failures: '%{count} 項未索引 · %{reason}'
 knowledge_pause: 暫停
 knowledge_resume: 繼續
 knowledge_update: 更新
+knowledge_collections_empty: "尚無集合"
+knowledge_collections_hint: "外掛程式建立集合後，可在這裡查看索引進度、暫停或更新索引。"
+knowledge_collections_loading: "正在載入集合…"
+knowledge_collections_failed: "無法載入集合"
+knowledge_collections_partial: "部分主機無法使用"

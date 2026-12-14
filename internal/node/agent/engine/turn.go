@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/sailry/sailry-harness/internal/core"
+	"github.com/sailry/sailry-harness/internal/kernel"
 	"github.com/sailry/sailry-harness/internal/node/agent/canonical"
 	"github.com/sailry/sailry-harness/internal/node/agent/model"
 	"github.com/sailry/sailry-harness/internal/node/agent/prompt"
@@ -45,6 +46,11 @@ func (r *Runtime) execute(x *execution) {
 		defer r.working()()
 	}
 	x.timeline = newTimeline(r.clock)
+	x.trace = kernel.OpenTurnTrace(x.inv.Run.Turn.String())
+	defer x.trace.Close()
+	finishTrace := x.trace.Begin("turn", "native")
+	completed := false
+	defer func() { finishTrace(!completed) }()
 	var err error
 	if store.RoutedFollowUpTurn(x.inv.Run) {
 		if r.loadRoutedFollowUp == nil || x.inv.AuthorizationFailure != nil {
@@ -102,7 +108,7 @@ func (r *Runtime) execute(x *execution) {
 		if status != protocol.ConversationStatusCompleted {
 			hookStatus = "failed"
 		}
-		if hookErr := x.hooks.Complete(x.ctx, hookStatus); hookErr != nil && (x.ctx.Err() == nil || !turnEndHookCancelled(hookErr)) {
+		if hookErr := x.turnHooks().Complete(x.ctx, hookStatus); hookErr != nil && (x.ctx.Err() == nil || !turnEndHookCancelled(hookErr)) {
 			status = protocol.ConversationStatusFailed
 			cause, failure = wrapTurnStage("hooks", "", hookErr), model.Fault(hookErr)
 		}
@@ -233,6 +239,7 @@ func (r *Runtime) execute(x *execution) {
 		// notifier reaches it. Its successor still waits on publication.
 		r.stopTurnCommands(run.Session, x)
 	}
+	completed = run.Status == protocol.ConversationStatusCompleted
 	recordTurnFailure(run, cause)
 	r.observeTurn(run, x.inv.Turn.Config.Mode, child != nil || x.inv.Session.Delegation != nil && *x.inv.Session.Delegation != nil)
 	if successor != nil {
@@ -240,6 +247,7 @@ func (r *Runtime) execute(x *execution) {
 	} else {
 		r.stopChildCommands(x, run)
 	}
+	delivered := x.trace.Begin("publish", "native")
 	r.publish()
 	if reviewEntry != nil {
 		r.feed.Publish(run.Session, protocol.ConversationChange{Kind: "entry", Data: *reviewEntry})
@@ -249,6 +257,7 @@ func (r *Runtime) execute(x *execution) {
 	}
 	r.feed.Publish(run.Session, protocol.ConversationChange{Kind: "run", Data: run})
 	r.RefreshCommitted(run.Session)
+	delivered(false)
 	if x.inv.Session.Delegation != nil && *x.inv.Session.Delegation != nil {
 		parent := (*x.inv.Session.Delegation).Session
 		if successor != nil {
@@ -398,17 +407,30 @@ func (r *Runtime) turn(x *execution) error {
 			return wrapTurnStage("model_capture", "", err)
 		}
 	}
+	selected := x.trace.Begin("select", "native")
 	languageModel, err := r.model(x.ctx, binding)
+	selected(err != nil)
 	if err != nil {
 		return wrapTurnStage("model_resolve", "", err)
 	}
 	x.sessionRoute = model.RouteOf(languageModel, inv.Session.ID).Session
-	if err = r.captureTools(x); err != nil {
+	catalog := x.trace.Begin("catalog", "native")
+	err = r.captureTools(x)
+	catalog(err != nil)
+	if err != nil {
 		return wrapTurnStage("tools", "", err)
 	}
 	state, err := r.load(x.ctx, inv.Session.ID)
 	if err != nil {
 		return wrapTurnStage("history", "", err)
+	}
+	promptDone := x.trace.Begin("prompt", "native")
+	if x.trace != nil {
+		defer func() {
+			if promptDone != nil {
+				promptDone(true)
+			}
+		}()
 	}
 	policy := prompt.Policy(inv.Turn.Config.Mode, inv.Turn.Config.Permission, inv.Session.Delegation != nil)
 	discussion := store.DiscussionOnly(inv.Session)
@@ -470,6 +492,8 @@ func (r *Runtime) turn(x *execution) error {
 			return wrapTurnStage("prompt", "", err)
 		}
 	}
+	promptDone(false)
+	promptDone = nil
 	var initial []canonical.Record
 	if delta := prompt.Changes(state.Context, policy, environment, personal, guides); delta != nil {
 		record := canonical.NewRecord(inv.Run.Turn, "configuration", &canonical.Configuration{Context: *delta}, r.clock.Now())
@@ -664,8 +688,8 @@ func (r *Runtime) turn(x *execution) error {
 				}
 			}
 			const maxStopGateRetries = 2
-			if inv.Run.Kind == protocol.ConversationRunKindTask && inv.Session.Delegation == nil && !childLimited && x.hooks.HasTurnEnd() && x.stopGateAttempts < maxStopGateRetries {
-				feedback, hookErr := x.hooks.VerifyStop(x.ctx)
+			if inv.Run.Kind == protocol.ConversationRunKindTask && inv.Session.Delegation == nil && !childLimited && x.turnHooks().HasTurnEnd() && x.stopGateAttempts < maxStopGateRetries {
+				feedback, hookErr := x.turnHooks().VerifyStop(x.ctx)
 				if hookErr != nil {
 					return wrapTurnStage("hooks", "", hookErr)
 				}
@@ -725,7 +749,10 @@ func (r *Runtime) turn(x *execution) error {
 			}
 		}
 		x.modelSteps++
-		if err = r.infer(x, binding, languageModel, state, budget); err != nil {
+		inferred := x.trace.Begin("model", "native")
+		err = r.infer(x, binding, languageModel, state, budget)
+		inferred(err != nil && !errors.Is(err, errChildHandedOff) && !errors.Is(err, errQueuedSteer))
+		if err != nil {
 			if errors.Is(err, errChildHandedOff) {
 				return nil
 			}

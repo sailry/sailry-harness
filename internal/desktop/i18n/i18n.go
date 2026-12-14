@@ -24,10 +24,18 @@ var files embed.FS
 
 // Catalog contains the shared translations and the translations for an assembly.
 type Catalog struct {
-	messages map[string]map[string]string
+	messages    map[string]map[string]string
+	productName func(string) string
 }
 
 var shared = &Catalog{messages: load(files, false)}
+
+// WithProductName returns a window-local view of the same messages. The
+// resolver receives a supported locale. An empty name keeps the catalog
+// default. Neither the source catalog nor other windows are changed.
+func (c *Catalog) WithProductName(resolve func(string) string) *Catalog {
+	return &Catalog{messages: c.messages, productName: resolve}
+}
 
 // New adds the supplied module catalogs to the shared catalog. Each source
 // embeds locales/<language>.yml and must define its keys in English.
@@ -188,12 +196,40 @@ func (c *Catalog) Lookup(lang, key string, args ...any) (string, bool) {
 			return "", false
 		}
 	}
+	if key == "app" || strings.Contains(s, "%{app}") {
+		name := c.messages[lang]["app"]
+		if c.productName != nil {
+			if resolved := strings.TrimSpace(c.productName(lang)); resolved != "" {
+				name = resolved
+			}
+		}
+		for i := 0; i+1 < len(args); i += 2 {
+			if args[i] == "app" {
+				name = fmt.Sprint(args[i+1])
+				break
+			}
+		}
+		if key == "app" {
+			return name, true
+		}
+		// Substitute into the template only. Names, paths and user text can
+		// themselves contain placeholders and must never be interpreted as copy.
+		parts := strings.Split(s, "%{app}")
+		for i := range parts {
+			parts[i] = substitute(parts[i], args)
+		}
+		return strings.Join(parts, name), true
+	}
+	return substitute(s, args), true
+}
+
+func substitute(s string, args []any) string {
 	for i := 0; i+1 < len(args); i += 2 {
 		// A few reference strings name their values {name}, without %.
 		name, v := fmt.Sprint(args[i]), fmt.Sprint(args[i+1])
 		s = strings.ReplaceAll(strings.ReplaceAll(s, "%{"+name+"}", v), "{"+name+"}", v)
 	}
-	return s, true
+	return s
 }
 
 // Keys returns the keys of a shared catalog.

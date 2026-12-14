@@ -19,14 +19,14 @@ import (
 
 	"github.com/sailry/sailry-harness/internal/link"
 	"github.com/sailry/sailry-harness/internal/node/agent/canonical"
-	"github.com/sailry/sailry-harness/internal/node/agent/engine"
 	"github.com/sailry/sailry-harness/internal/node/agent/operations"
 	"github.com/sailry/sailry-harness/internal/node/agent/prompt"
+	"github.com/sailry/sailry-harness/internal/node/agent/toolapi"
+	"github.com/sailry/sailry-harness/internal/node/contract"
 	"github.com/sailry/sailry-harness/internal/node/files"
 	"github.com/sailry/sailry-harness/internal/node/host"
 	"github.com/sailry/sailry-harness/internal/node/mcp"
 	"github.com/sailry/sailry-harness/internal/node/plugins"
-	"github.com/sailry/sailry-harness/internal/node/store"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
@@ -111,8 +111,8 @@ func LoadCatalog(raw []byte) (CatalogSpec, error) {
 }
 
 // Available reports whether this tool can be offered in the captured turn.
-func (s ToolSpec) Available(inv *store.AgentInvocation) bool {
-	if store.DiscussionOnly(inv.Session) && !inv.FullConversationTools && !store.GroupChatOperation(s.Operation) {
+func (s ToolSpec) Available(inv *contract.AgentInvocation) bool {
+	if contract.DiscussionOnly(inv.Session) && !inv.FullConversationTools && !contract.GroupChatOperation(s.Operation) {
 		return false
 	}
 	if len(s.Platforms) > 0 && !slices.Contains(s.Platforms, runtime.GOOS) {
@@ -178,7 +178,7 @@ type WorkspaceToolConfig struct {
 	TurnInstruction prompt.Part
 	ContextParts    []string
 	PrepareArgs     func(ctx context.Context, args json.RawMessage) (json.RawMessage, error)
-	FormatResult    func(ctx context.Context, args json.RawMessage, result engine.ToolResult) engine.ToolResult
+	FormatResult    func(ctx context.Context, args json.RawMessage, result toolapi.ToolResult) toolapi.ToolResult
 }
 
 // ScopedToolConfig configures one native tool backed by a scoped Node operation.
@@ -306,7 +306,7 @@ type ConnectionToolConfig struct {
 	TurnInstruction prompt.Part
 	Captured        []protocol.ConnectionResource
 	PrepareArgs     func(ctx context.Context, args json.RawMessage) (json.RawMessage, error)
-	FormatResult    func(ctx context.Context, preparedArgs json.RawMessage, result engine.ToolResult) engine.ToolResult
+	FormatResult    func(ctx context.Context, preparedArgs json.RawMessage, result toolapi.ToolResult) toolapi.ToolResult
 }
 
 // BrowserToolConfig configures one built-in controller browser tool.
@@ -315,7 +315,7 @@ type BrowserToolConfig struct {
 	Instruction  string
 	PluginGate   string
 	PrepareArgs  func(ctx context.Context, args json.RawMessage) (json.RawMessage, error)
-	FormatResult func(ctx context.Context, result engine.ToolResult) engine.ToolResult
+	FormatResult func(ctx context.Context, result toolapi.ToolResult) toolapi.ToolResult
 }
 
 // ExternalBrowserToolConfig configures one managed Chromium browser tool.
@@ -324,11 +324,11 @@ type ExternalBrowserToolConfig struct {
 	Instruction  string
 	Close        func() error
 	PrepareArgs  func(ctx context.Context, args json.RawMessage) (json.RawMessage, error)
-	FormatResult func(ctx context.Context, result engine.ToolResult) engine.ToolResult
+	FormatResult func(ctx context.Context, result toolapi.ToolResult) toolapi.ToolResult
 }
 
 // Host exposes narrowly scoped Node execution services to native modules.
-type TaskDeliveryPost = store.TaskDeliveryPost
+type TaskDeliveryPost = contract.TaskDeliveryPost
 
 // ModuleDB exposes a dedicated Turso/SQLite database handle owned by a native
 // module under <profile>/storage/modules/<namespace>.turso.
@@ -338,32 +338,30 @@ type ModuleDB interface {
 	WriteSequence() uint64
 }
 
-var _ ModuleDB = (*store.Handle)(nil)
-
 // ToolHost exposes agent tool construction, local model/connection discovery,
 // browser/computer capabilities, and plugin inspection to native modules.
 type ToolHost interface {
-	WorkspaceTool(inv *store.AgentInvocation, cfg WorkspaceToolConfig) (engine.Tool, error)
-	ScopedTool(inv *store.AgentInvocation, cfg ScopedToolConfig) (engine.Tool, error)
-	ConnectionTool(inv *store.AgentInvocation, cfg ConnectionToolConfig) (engine.Tool, error)
-	BrowserTool(inv *store.AgentInvocation, cfg BrowserToolConfig) (engine.Tool, error)
-	ExternalBrowserTool(inv *store.AgentInvocation, cfg ExternalBrowserToolConfig) (engine.Tool, error)
+	WorkspaceTool(inv *contract.AgentInvocation, cfg WorkspaceToolConfig) (toolapi.Tool, error)
+	ScopedTool(inv *contract.AgentInvocation, cfg ScopedToolConfig) (toolapi.Tool, error)
+	ConnectionTool(inv *contract.AgentInvocation, cfg ConnectionToolConfig) (toolapi.Tool, error)
+	BrowserTool(inv *contract.AgentInvocation, cfg BrowserToolConfig) (toolapi.Tool, error)
+	ExternalBrowserTool(inv *contract.AgentInvocation, cfg ExternalBrowserToolConfig) (toolapi.Tool, error)
 
-	RunWorkspaceOperation(ctx context.Context, inv *store.AgentInvocation, op protocol.ToolOperation, args json.RawMessage) (protocol.Output, error)
+	RunWorkspaceOperation(ctx context.Context, inv *contract.AgentInvocation, op protocol.ToolOperation, args json.RawMessage) (protocol.Output, error)
 	ListLocalModels(ctx context.Context, kind protocol.ModelsKind) ([]protocol.ModelsLocalModel, error)
 
-	ConnectionCatalog(ctx context.Context, inv *store.AgentInvocation) (store.ConnectionCatalog, error)
-	CaptureConnectionTargets(inv *store.AgentInvocation, targets []protocol.ConnectionResource)
+	ConnectionCatalog(ctx context.Context, inv *contract.AgentInvocation) (contract.ConnectionCatalog, error)
+	CaptureConnectionTargets(inv *contract.AgentInvocation, targets []protocol.ConnectionResource)
 
-	BrowserAvailable(inv *store.AgentInvocation) bool
+	BrowserAvailable(inv *contract.AgentInvocation) bool
 	ExternalBrowserAvailable() bool
 	ExternalBrowserEnabled(ctx context.Context) (bool, error)
 	ExternalBrowserCloseOnCancel(ctx context.Context, session protocol.SessionID) func() error
 
 	ComputerEnabled(ctx context.Context) (bool, error)
-	ConnectComputerMCP(ctx context.Context, inv *store.AgentInvocation, catalog CatalogSpec) ([]engine.Tool, error)
+	ConnectComputerMCP(ctx context.Context, inv *contract.AgentInvocation, catalog CatalogSpec) ([]toolapi.Tool, error)
 
-	PluginCaptured(inv *store.AgentInvocation, name string) (protocol.PluginReference, bool)
+	PluginCaptured(inv *contract.AgentInvocation, name string) (protocol.PluginReference, bool)
 	PluginInstalled(ctx context.Context, name string) (installed bool, enabled bool, err error)
 	// EnabledPackageNamesForAction lists compatible installed packages for this user.
 	EnabledPackageNamesForAction(ctx context.Context, action string) ([]string, error)
@@ -372,15 +370,15 @@ type ToolHost interface {
 	// (DiscussionAllowed, one-time approval) be approved by the calling
 	// module's active standing grant for operation in project, consuming one
 	// use, instead of prompting. Without a matching grant it still prompts.
-	AllowStandingApproval(tool engine.Tool, operation protocol.ToolOperation, project protocol.ProjectID) (engine.Tool, error)
+	AllowStandingApproval(tool toolapi.Tool, operation protocol.ToolOperation, project protocol.ProjectID) (toolapi.Tool, error)
 }
 
 // StorageHost exposes plugin key/value storage, dispatch jobs, and dedicated
 // per-module Turso/SQLite databases to native modules.
 type StorageHost interface {
-	PluginStorageGet(ctx context.Context, inv *store.AgentInvocation, namespace, key string) (protocol.PluginStorageEntry, error)
-	PluginStorageSearch(ctx context.Context, inv *store.AgentInvocation, namespace string, query protocol.PluginStorageSearch) (protocol.PluginStorageSearchPage, error)
-	PluginStorageTransaction(ctx context.Context, inv *store.AgentInvocation, namespace string, ops []protocol.PluginTransactionOperation) ([]protocol.Output, error)
+	PluginStorageGet(ctx context.Context, inv *contract.AgentInvocation, namespace, key string) (protocol.PluginStorageEntry, error)
+	PluginStorageSearch(ctx context.Context, inv *contract.AgentInvocation, namespace string, query protocol.PluginStorageSearch) (protocol.PluginStorageSearchPage, error)
+	PluginStorageTransaction(ctx context.Context, inv *contract.AgentInvocation, namespace string, ops []protocol.PluginTransactionOperation) ([]protocol.Output, error)
 	ConfigureStorageApproval(ctx context.Context, db *sql.Conn, turn protocol.TurnID, value protocol.ConversationApproval) (protocol.ConversationApproval, error)
 
 	// Controller-scoped storage helpers for native module commands (outside an agent turn).
@@ -392,15 +390,15 @@ type StorageHost interface {
 	StopDispatchTurn(ctx context.Context, namespace string, job protocol.JobID) error
 
 	// Turn-scoped list/dispatch helpers for native module agent tools.
-	PluginStorageListKeys(ctx context.Context, inv *store.AgentInvocation, namespace, prefix string, after *string, limit uint16) (protocol.PluginStoragePage, error)
-	PluginStorageDispatch(ctx context.Context, inv *store.AgentInvocation, namespace string, action protocol.DispatchCommand) (protocol.DispatchOutput, error)
+	PluginStorageListKeys(ctx context.Context, inv *contract.AgentInvocation, namespace, prefix string, after *string, limit uint16) (protocol.PluginStoragePage, error)
+	PluginStorageDispatch(ctx context.Context, inv *contract.AgentInvocation, namespace string, action protocol.DispatchCommand) (protocol.DispatchOutput, error)
 
 	// OpenModuleDB opens a dedicated Turso/SQLite database for namespace under
 	// <profile>/storage/modules/<namespace>.turso.
 	OpenModuleDB(ctx context.Context, namespace string) (ModuleDB, error)
 	// PrepareDatabaseOperation resolves a saved database profile and credential
 	// for an external database command.
-	PrepareDatabaseOperation(ctx context.Context, command protocol.Command) (store.DatabaseOperation, error)
+	PrepareDatabaseOperation(ctx context.Context, command protocol.Command) (contract.DatabaseOperation, error)
 }
 
 // TurnHost exposes session/project access, turn orchestration, notifications,
@@ -566,7 +564,13 @@ type SchemaExtension interface {
 // inference call, including turns where no tools are available. This data
 // never becomes a conversation record.
 type ModelContextProvider interface {
-	ModelContextForTurn(context.Context, Host, *store.AgentInvocation) ([]string, error)
+	ModelContextForTurn(context.Context, Host, *contract.AgentInvocation) ([]string, error)
+}
+
+// OCRProvider enables authorized page recognition on the module host.
+// The implementation and model are still selected by the Node.
+type OCRProvider interface {
+	ProvidesOCR() bool
 }
 
 // DiscussionToolProvider identifies a native Node module whose tools should be
@@ -578,7 +582,7 @@ type DiscussionToolProvider interface {
 // DirectoryDiscussionProvider declares the native association kinds whose
 // private conversations use a role or team from the owner's directory.
 type DirectoryDiscussionProvider interface {
-	DirectoryDiscussions() []store.DirectoryDiscussion
+	DirectoryDiscussions() []contract.DirectoryDiscussion
 }
 
 // ConversationHistoryProvider identifies a module's retired conversation kinds.
@@ -592,11 +596,12 @@ type Module interface {
 	ID() string
 	ReplacesPlugins() []string
 	Catalog() []ToolMeta
-	ToolsForTurn(ctx context.Context, host Host, inv *store.AgentInvocation) ([]engine.Tool, error)
+	ToolsForTurn(ctx context.Context, host Host, inv *contract.AgentInvocation) ([]toolapi.Tool, error)
 }
 
 // Assembly selects the compile-time Node modules and optional services.
 type Assembly struct {
+	index *index
 	// SystemPrompt replaces the default product instructions for main and
 	// delegated turns. An empty value selects the Harness default.
 	SystemPrompt string
@@ -607,6 +612,14 @@ type Assembly struct {
 	// DisableManagementRoutes excludes the shared hooks and remote host/runtime
 	// administration commands from this product. Existing assemblies retain them.
 	DisableManagementRoutes bool
+	// The individual switches leave sibling management capabilities intact.
+	// DisableManagementRoutes still disables every group for legacy hosts.
+	DisableHooks                bool
+	DisableConnectionManagement bool
+	DisableRuntimeManagement    bool
+	// DisableDeviceManagement removes system inspection, resource metrics
+	// and process control independently of peer networking and automation.
+	DisableDeviceManagement bool
 	// ConfigureMarketSources lets downstream products customize, replace, or add
 	// plugin, skill, and bot market sources before the Node serves requests.
 	ConfigureMarketSources func(*MarketSourceRegistry)
@@ -638,22 +651,22 @@ func (a Assembly) ReadOnlyConversation(association protocol.ConversationAssociat
 
 // DirectoryDiscussions resolves the immutable product contributions at startup.
 // Only one module may authorize a private association.
-func (a Assembly) DirectoryDiscussions() (store.DirectoryDiscussions, error) {
-	rules := store.DirectoryDiscussions{}
+func (a Assembly) DirectoryDiscussions() (contract.DirectoryDiscussions, error) {
+	rules := contract.DirectoryDiscussions{}
 	for _, mod := range a.Modules {
 		provider, ok := mod.(DirectoryDiscussionProvider)
 		if !ok {
 			continue
 		}
 		for _, rule := range provider.DirectoryDiscussions() {
-			if !protocol.IsNativeDiscussionNamespace(rule.Namespace) || rule.Kind == "" || (rule.Directory != store.DirectoryRole && rule.Directory != store.DirectoryTeam) {
+			if !protocol.IsNativeDiscussionNamespace(rule.Namespace) || rule.Kind == "" || (rule.Directory != contract.DirectoryRole && rule.Directory != contract.DirectoryTeam) {
 				return nil, fmt.Errorf("invalid directory discussion for module %q", mod.ID())
 			}
 			key := [2]string{rule.Namespace, rule.Kind}
 			if _, duplicate := rules[key]; duplicate {
 				return nil, fmt.Errorf("multiple modules declare directory discussion %q/%q", rule.Namespace, rule.Kind)
 			}
-			rules[key] = store.DirectoryDiscussionRegistration{DirectoryDiscussion: rule, Module: mod.ID()}
+			rules[key] = contract.DirectoryDiscussionRegistration{DirectoryDiscussion: rule, Module: mod.ID()}
 		}
 	}
 	return rules, nil
@@ -661,6 +674,9 @@ func (a Assembly) DirectoryDiscussions() (store.DirectoryDiscussions, error) {
 
 // NativeSkillPackages returns the skill trees contributed by assembled modules.
 func (a Assembly) NativeSkillPackages() []operations.NativeSkillPackage {
+	if !plugins.SkillsEnabled {
+		return nil
+	}
 	byPkg := map[string]*operations.NativeSkillPackage{}
 	var order []string
 	for _, m := range a.Modules {
@@ -702,6 +718,9 @@ func (a Assembly) SchemaDDL() []string {
 
 // NativeSkills returns the protocol-facing metadata of all built-in module skills.
 func (a Assembly) NativeSkills() []protocol.NativeSkill {
+	if !plugins.SkillsEnabled {
+		return nil
+	}
 	var out []protocol.NativeSkill
 	for _, m := range a.Modules {
 		provider, ok := m.(SkillProvider)
@@ -725,6 +744,10 @@ func (a Assembly) CommandHandlerFor(kind string) CommandHandler {
 // CommandModuleFor returns both the assembled Module and CommandHandler owning
 // the given protocol command kind, if any.
 func (a Assembly) CommandModuleFor(kind string) (Module, CommandHandler) {
+	if a.index != nil {
+		e := a.index.commands[kind]
+		return e.owner, e.handler
+	}
 	for _, m := range a.Modules {
 		if handler, ok := m.(CommandHandler); ok {
 			if _, registered := handler.RegisteredCommands()[kind]; registered {
@@ -749,6 +772,10 @@ func (a Assembly) ReplacesPlugin(name string) bool {
 // LookupTool resolves presentation metadata for a canonical module tool name or
 // its legacy plugin/MCP alias.
 func (a Assembly) LookupTool(name string) (ToolMeta, bool) {
+	if a.index != nil {
+		meta, ok := a.index.tools[name]
+		return meta, ok
+	}
 	for _, m := range a.Modules {
 		for _, meta := range m.Catalog() {
 			if meta.Name == name || (meta.LegacyPackage != "" && meta.LegacyAlias() == name) {
@@ -759,7 +786,7 @@ func (a Assembly) LookupTool(name string) (ToolMeta, bool) {
 				if legacyName == "" {
 					legacyName = meta.Name
 				}
-				if engine.MCPToolName(meta.LegacyServer, legacyName) == name {
+				if toolapi.MCPToolName(meta.LegacyServer, legacyName) == name {
 					return meta, true
 				}
 			}
@@ -768,16 +795,16 @@ func (a Assembly) LookupTool(name string) (ToolMeta, bool) {
 	return ToolMeta{}, false
 }
 
-// BuildCustomTool constructs an engine.Tool directly from a ToolSpec and custom
+// BuildCustomTool constructs an toolapi.Tool directly from a ToolSpec and custom
 // execution hooks (used by modules such as code-index workflows, OCR listing,
 // and memory).
-func BuildCustomTool(spec ToolSpec, instruction string, execute func(context.Context, canonical.ToolRequest) engine.ToolResult) (engine.Tool, error) {
+func BuildCustomTool(spec ToolSpec, instruction string, execute func(context.Context, canonical.ToolRequest) toolapi.ToolResult) (toolapi.Tool, error) {
 	var schema map[string]any
 	if err := json.Unmarshal(spec.Parameters, &schema); err != nil {
-		return engine.Tool{}, err
+		return toolapi.Tool{}, err
 	}
-	tool := engine.Tool{
-		Definition:    engine.FunctionTool(spec.Name, spec.Description, schema),
+	tool := toolapi.Tool{
+		Definition:    toolapi.FunctionTool(spec.Name, spec.Description, schema),
 		SchemaJSON:    spec.Parameters,
 		ReadOnly:      spec.ReadOnly,
 		Concurrent:    spec.Concurrent,
@@ -792,7 +819,7 @@ func BuildCustomTool(spec ToolSpec, instruction string, execute func(context.Con
 		Execute:       execute,
 	}
 	if spec.DiscussionAllowed {
-		tool.Binding = &store.ApprovalBinding{
+		tool.Binding = &contract.ApprovalBinding{
 			Tool:              spec.Name,
 			DiscussionAllowed: true,
 		}

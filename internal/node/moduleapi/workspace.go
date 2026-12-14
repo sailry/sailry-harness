@@ -3,8 +3,8 @@ package moduleapi
 import (
 	"context"
 
+	"github.com/sailry/sailry-harness/internal/node/contract"
 	"github.com/sailry/sailry-harness/internal/node/process"
-	"github.com/sailry/sailry-harness/internal/node/store"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
@@ -33,7 +33,7 @@ type WorkspaceCommandScope interface {
 	Root() string
 	ProtectEntry(path string) error
 	Changed()
-	CaptureWorktree(protocol.WorktreeID) (store.ProjectWorktree, error)
+	CaptureWorktree(protocol.WorktreeID) (contract.ProjectWorktree, error)
 	RegisterWorktree(value protocol.Worktree, adopt bool) (protocol.Output, error)
 	RemoveWorktree(id protocol.WorktreeID, remove func(path string) error) (protocol.Output, error)
 }
@@ -67,8 +67,8 @@ type WorkspaceBindings struct {
 	RepositoryWatch         *RepositoryWatch
 	CaptureBoundary         func(root string) (string, error)
 	StageTurnHunk           func(context.Context, string, protocol.ConversationCheckpointHunkSelection, func(string) (string, error)) (protocol.Output, error)
-	RemoveUnusedWorktree    func(context.Context, store.ProjectWorktree, func()) (bool, error)
-	PrepareIsolatedWorktree func(context.Context, store.ProjectWorktree, protocol.WorktreeID, string) (PreparedWorktree, error)
+	RemoveUnusedWorktree    func(context.Context, contract.ProjectWorktree, func()) (bool, error)
+	PrepareIsolatedWorktree func(context.Context, contract.ProjectWorktree, protocol.WorktreeID, string) (PreparedWorktree, error)
 }
 
 // IsEmpty reports whether no workspace command, watch, or lifecycle hook was bound.

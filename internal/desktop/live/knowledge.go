@@ -8,7 +8,7 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/kit"
 	"github.com/sailry/sailry-harness/internal/desktop/shell"
-	"github.com/sailry/sailry-harness/internal/node/knowledge"
+	knowledge "github.com/sailry/sailry-harness/internal/node/knowledge/contract"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 

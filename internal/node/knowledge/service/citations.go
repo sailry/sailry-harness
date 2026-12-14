@@ -51,7 +51,13 @@ func (service *Service) Citation(ctx context.Context, request protocol.Request, 
 		return none, err
 	}
 	choice := service.options.Choice()
-	indexed, err := service.index.citation(ctx, service.binding(stored, choice), input)
+	binding := service.binding(stored, choice)
+	if model := stored.Collection.Progress.Model; model != nil && stored.Collection.Definition.Model == nil {
+		if dim, ok := store.KnowledgeEmbeddingDimension(*model); ok {
+			binding.remoteModel(*model, dim)
+		}
+	}
+	indexed, err := service.index.citation(ctx, binding, input)
 	if err != nil {
 		if code := code(err); code == protocol.ErrorCodeRevisionConflict || code == protocol.ErrorCodeNotFound {
 			service.Refresh()

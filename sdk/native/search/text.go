@@ -1,6 +1,6 @@
 package search
 
-import "github.com/sailry/sailry-harness/internal/node/knowledge"
+import knowledge "github.com/sailry/sailry-harness/internal/node/searchtext"
 
 func Field(text string) string { return knowledge.Field(text) }
 

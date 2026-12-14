@@ -18,6 +18,7 @@ import (
 	"github.com/jonboulle/clockwork"
 	"github.com/sailry/sailry-harness/internal/core"
 	"github.com/sailry/sailry-harness/internal/identity"
+	"github.com/sailry/sailry-harness/internal/kernel"
 	"github.com/sailry/sailry-harness/internal/link"
 	"github.com/sailry/sailry-harness/internal/localmodels"
 	"github.com/sailry/sailry-harness/internal/memory"
@@ -25,11 +26,8 @@ import (
 	"github.com/sailry/sailry-harness/internal/node/agent/engine"
 	"github.com/sailry/sailry-harness/internal/node/agent/feed"
 	"github.com/sailry/sailry-harness/internal/node/agent/model"
-	"github.com/sailry/sailry-harness/internal/node/computer"
-	"github.com/sailry/sailry-harness/internal/node/externalbrowser"
 	"github.com/sailry/sailry-harness/internal/node/files"
 	"github.com/sailry/sailry-harness/internal/node/host"
-	knowledgeservice "github.com/sailry/sailry-harness/internal/node/knowledge/service"
 	"github.com/sailry/sailry-harness/internal/node/mcp"
 	"github.com/sailry/sailry-harness/internal/node/moduleapi"
 	"github.com/sailry/sailry-harness/internal/node/plugins"
@@ -48,6 +46,10 @@ import (
 
 // Node owns one profile, admitted operations and their committed event feed.
 type Node struct {
+	externalBrowserState
+	computerState
+	domainEvents     *kernel.EventBus
+	lifecycle        *kernel.Kit
 	headless         bool
 	accessMu         sync.Mutex
 	accessObservers  map[*accessObservation]struct{}
@@ -61,19 +63,18 @@ type Node struct {
 	networkUpdate    sync.Mutex
 	networkDirectory *networkDirectory
 	networkProbes    *networkProbes
-	hostSampler      *host.Sampler
+	hostSampler      deviceManager
 	hostInstalls     *host.Installations
 	hostEnv          hostEnvironment
 	wsl              *wsl.Service
 	ports            *ports.Service
 	browsers         browserRegistry
-	externalBrowser  *externalbrowser.Browsers
 	localModels      *localModelControls
 	power            *power.Service
 	telemetry        *telemetry.Control
 	logs             bool
-	knowledge        *knowledgeservice.Service
-	knowledgeAdjust  func(*knowledgeservice.Options) // replaces model capabilities in tests
+	knowledge        *knowledgeService
+	knowledgeAdjust  func(*knowledgeOptions) // replaces model capabilities in tests
 	cancel           context.CancelFunc
 	web              *workspaceWeb
 	transfers        *files.Transfers
@@ -82,9 +83,6 @@ type Node struct {
 	modules          moduleapi.Assembly
 	productID        string
 	projectRoot      string // canonical project-directory boundary, if configured
-	computerOverlay  computer.Overlay
-	computerScreen   computer.Screen
-	computerMirror   computer.Mirror
 	environment      process.Environment
 	processAfter     func(time.Duration) <-chan time.Time
 	locks            workspaceLocks
@@ -198,7 +196,9 @@ type Options struct {
 	Power       power.Backend
 	Telemetry   telemetry.Options
 	Assembly    moduleapi.Assembly
-	knowledge   func(*knowledgeservice.Options)
+	knowledge   func(*knowledgeOptions)
+
+	externalBrowser func(*externalBrowserOptions) // isolate managed-browser integration tests
 }
 
 func Start(ctx context.Context, path string) (*Node, error) {
@@ -212,7 +212,22 @@ func StartWithOptions(ctx context.Context, path string, options Options) (*Node,
 	if !plugins.ValidateName(options.ProductID) {
 		return nil, &protocol.Fault{Code: protocol.ErrorCodeInvalidRequest, Message: "invalid execution product ID"}
 	}
-	options.Assembly.Modules = slices.Clone(options.Assembly.Modules)
+	if !link.RemoteAvailable {
+		if options.Network != nil {
+			return nil, moduleUnavailable("remote")
+		}
+		options.Assembly.DisableConnectionManagement = true
+	}
+	// Resolve dependencies before opening a profile or running any migrations.
+	ordered, err := orderNativeModules(options.Assembly.Modules)
+	if err != nil {
+		return nil, err
+	}
+	options.Assembly.Modules = ordered
+	options.Assembly, err = moduleapi.Compile(options.Assembly)
+	if err != nil {
+		return nil, err
+	}
 	options.Assembly.BundledDefaults = slices.Clone(options.Assembly.BundledDefaults)
 	discussions, err := options.Assembly.DirectoryDiscussions()
 	if err != nil {
@@ -257,7 +272,7 @@ func StartWithOptions(ctx context.Context, path string, options Options) (*Node,
 		return nil, err
 	}
 	nodeContext, cancel := context.WithCancel(context.WithoutCancel(ctx))
-	value := &Node{headless: options.Headless, cancel: cancel, profile: profile, ctx: nodeContext, modules: options.Assembly, productID: options.ProductID, knowledgeAdjust: options.knowledge, closed: make(chan struct{}), stopDone: make(chan struct{}), subscribers: make(map[*events]struct{})}
+	value := &Node{domainEvents: kernel.NewEventBus(), headless: options.Headless, cancel: cancel, profile: profile, ctx: nodeContext, modules: options.Assembly, productID: options.ProductID, knowledgeAdjust: options.knowledge, closed: make(chan struct{}), stopDone: make(chan struct{}), subscribers: make(map[*events]struct{})}
 	if options.Network != nil {
 		value.syncRuntime = &configurationSyncWorker{changed: make(chan struct{}, 1), peers: make(chan struct{}, 1), workers: map[protocol.NodeID]*syncPeerWorker{}}
 	}
@@ -299,8 +314,7 @@ func StartWithOptions(ctx context.Context, path string, options Options) (*Node,
 	}
 	value.feed = feed.New(value.ID())
 	value.ports = ports.New(nodeContext, ports.Options{})
-	value.externalBrowser = externalbrowser.New(externalbrowser.Options{Profile: profile.Ownership.Path, Node: value.ID(), Changed: func(root string) { value.watches.changed(root, nil) }})
-	value.removeExternalBrowserProfiles(ctx)
+	value.initExternalBrowser(ctx, options)
 	value.networkDirectory = &networkDirectory{}
 	value.networkProbes = &networkProbes{permits: make(chan struct{}, 4), now: time.Now}
 	value.initHost(options)
@@ -383,6 +397,7 @@ func StartWithOptions(ctx context.Context, path string, options Options) (*Node,
 	if value.modules.ConfigureManagedModels != nil {
 		value.modules.ConfigureManagedModels(value.managedModelHost())
 	}
+	value.lifecycle.Capture("node", value.moduleRoutes)
 	return value, nil
 }
 
@@ -458,7 +473,7 @@ func (node *Node) shutdown(grace time.Duration) {
 		{"resource projections", quiet(node.clearResourceProjections)},
 		{"knowledge index", quiet(node.knowledge.Close)},
 		{"local models", quiet(node.closeLocalModels)},
-		{"external browsers", quiet(node.externalBrowser.Shutdown)},
+		{"external browsers", quiet(node.shutdownExternalBrowser)},
 		{"requests in flight", quiet(node.work.Wait)},
 		{"native module services", node.closeModuleServices},
 		{"speech recognizer", quiet(node.speech.close)},
@@ -571,6 +586,24 @@ func (node *Node) admitCommand(ctx context.Context, caller protocol.NodeID, requ
 		trace.capture("authorization", err)
 		return link.Admission{}, nodeFault(err)
 	}
+	if !connectorsCompiled && connectorCommand(request.Command.Kind) {
+		return link.Admission{}, connectorsUnavailable()
+	}
+	if !plugins.SkillsEnabled && skillCommand(request.Command.Kind) {
+		return link.Admission{}, plugins.SkillsUnavailable()
+	}
+	if !browserCompiled {
+		switch request.Command.Kind {
+		case "use_browser", "complete_browser", "use_external_browser", "read_external_browser_settings", "save_external_browser_settings":
+			return link.Admission{}, browserUnavailable()
+		}
+	}
+	if !computerCompiled {
+		switch request.Command.Kind {
+		case "read_computer_permissions", "request_computer_permission", "read_computer_settings", "save_computer_settings":
+			return link.Admission{}, computerUnavailable()
+		}
+	}
 	if input, ok := request.Command.Data.(*protocol.StartProjectTaskInput); ok && input.ExecutionNode != nil && *input.ExecutionNode != node.ID() {
 		return node.admitRoutedProjectTask(ctx, caller, request, encoded)
 	}
@@ -610,6 +643,21 @@ func (node *Node) admitCommand(ctx context.Context, caller protocol.NodeID, requ
 	}
 	if node.handlesWorkspaceCommand(request.Command.Kind) {
 		return node.dispatchWorkspace(ctx, caller, request, encoded)
+	}
+	switch request.Command.Kind {
+	case "read_ai_settings", "save_ai_settings", "run_ai":
+		if request.Plugin != nil {
+			return link.Admission{}, permissionDenied()
+		}
+		if request.Command.Kind == "run_ai" {
+			return node.dispatchAI(ctx, request)
+		}
+		if request.Command.Kind == "save_ai_settings" {
+			v, _ := request.Command.Data.(*protocol.AISettings)
+			if err := node.validateAIChanges(ctx, v); err != nil {
+				return link.Admission{}, err
+			}
+		}
 	}
 	if request.Command.Kind == "decide" {
 		return node.dispatchDecision(ctx, request)
@@ -692,6 +740,9 @@ func (node *Node) admitCommand(ctx context.Context, caller protocol.NodeID, requ
 		node.admitting.Unlock()
 		if err != nil {
 			return link.Admission{}, nodeFault(err)
+		}
+		if result.Fault == nil && request.Command.Kind == "save_ai_settings" {
+			node.invalidateInference()
 		}
 		if result.Fault == nil && request.Command.Kind == "save_computer_settings" {
 			if cfg, ok := result.Output.Data.(protocol.ComputerSettings); ok && !cfg.Enabled {
@@ -791,9 +842,9 @@ func supportedCommand(kind string) bool {
 	}
 	switch kind {
 	case "snapshot", "inspect_request", "read_session", "list_associated_sessions", "read_power_settings", "read_telemetry_settings", "read_plugin_version", "read_activity_catalog", "read_activity", "read_bot_catalog", "list_market_sources",
-		"read_media_settings", "list_media_models", "read_computer_settings", "read_external_browser_settings":
+		"read_ai_settings", "read_media_settings", "list_media_models", "read_computer_settings", "read_external_browser_settings":
 		return true
-	case "register_project", "report_diagnostic", "save_media_settings", "save_computer_settings", "save_external_browser_settings", "install_market_bot", "install_role_skill":
+	case "register_project", "report_diagnostic", "save_ai_settings", "save_media_settings", "save_computer_settings", "save_external_browser_settings", "install_market_bot", "install_role_skill":
 		return true
 	case "deliver_background", "continue_turn":
 		return true
@@ -909,6 +960,17 @@ func (node *Node) read(ctx context.Context, caller protocol.NodeID, request prot
 			value, err := store.ReadTelemetry(ctx, db)
 			output = protocol.Output{Kind: "telemetry_settings", Data: value}
 			return err
+		case "read_ai_settings":
+			value, err := store.ReadAISettings(ctx, db)
+			value.Capabilities = node.aiCapabilities()
+			value.Drivers = node.aiDrivers(value.Capabilities)
+			for _, kind := range value.Capabilities {
+				if spec, ok := node.aiSpec(kind); ok {
+					value.Specs = append(value.Specs, spec)
+				}
+			}
+			output = protocol.Output{Kind: "ai_settings", Data: value}
+			return err
 		case "read_media_settings":
 			value, err := store.ReadMediaSettings(ctx, db)
 			output = protocol.Output{Kind: "media_settings", Data: value}
@@ -923,8 +985,7 @@ func (node *Node) read(ctx context.Context, caller protocol.NodeID, request prot
 		case "read_external_browser_settings":
 			value, err := store.ReadExternalBrowserSettings(ctx, db)
 			if err == nil {
-				_, browserErr := node.externalBrowser.Browser()
-				value.Available = browserErr == nil
+				value.Available = node.externalBrowserReady()
 			}
 			output = protocol.Output{Kind: "external_browser_settings", Data: value}
 			return err
@@ -1009,7 +1070,7 @@ func (node *Node) run(lane *commandLane) {
 		if prepareErr == nil && job.request.Command.Kind == "install_market_bot" {
 			job.marketBot, prepareErr = node.prepareMarketBot(ctx, job.request.Command.Data.(*protocol.InstallMarketBot))
 		}
-		if prepareErr == nil && job.request.Command.Kind == "install_role_skill" {
+		if plugins.SkillsEnabled && prepareErr == nil && job.request.Command.Kind == "install_role_skill" {
 			job.roleSkill, prepareErr = node.prepareRoleSkillInstall(ctx, job.request.Command.Data.(*protocol.InstallRoleSkill))
 		}
 		// Slow project preparation runs unlocked. Recording the roots excludes
@@ -1186,7 +1247,7 @@ func (node *Node) executeCommand(ctx context.Context, job commandJob, prepared s
 						reportMarketInstall(spec.ReportInstall, input.BotID)
 					}
 				}
-			case job.request.Command.Kind == "install_role_skill":
+			case plugins.SkillsEnabled && job.request.Command.Kind == "install_role_skill":
 				input := job.request.Command.Data.(*protocol.InstallRoleSkill)
 				output, changes, operationErr = store.ExecuteTeamCommandAt(ctx, db, protocol.Command{
 					Kind: "put_role_skill",
@@ -1246,8 +1307,7 @@ func (node *Node) executeCommand(ctx context.Context, job commandJob, prepared s
 				}
 			case protocol.ExternalBrowserSettings:
 				if job.request.Command.Kind == "save_external_browser_settings" {
-					_, browserErr := node.externalBrowser.Browser()
-					value.Available = browserErr == nil
+					value.Available = node.externalBrowserReady()
 					output.Data = value
 				}
 			}

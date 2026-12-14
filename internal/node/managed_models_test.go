@@ -208,6 +208,12 @@ func TestManagedMediaModelResolvesCapabilities(t *testing.T) {
 	if err != nil || musicRoute.model != "music-top" {
 		t.Fatalf("default music route = (%q, %v), want music-top", musicRoute.model, err)
 	}
+	if _, err := host.moduleMediaRoute(t.Context(), protocol.MediaKindSpeech, managed.ID.String()+"/music-top"); err == nil {
+		t.Fatal("music-only model accepted for spoken synthesis")
+	}
+	if musicRoute.channel != model.MediaMusic {
+		t.Fatalf("wrong music channel %q", musicRoute.channel)
+	}
 	// Explicit TTS-only ref must be rejected for music routing.
 	if _, err := host.moduleMusicRoute(t.Context(), managed.ID.String()+"/tts-voice"); err == nil {
 		t.Fatal("expected TTS-only model ref to be rejected by moduleMusicRoute")

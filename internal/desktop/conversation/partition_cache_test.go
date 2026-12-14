@@ -127,3 +127,38 @@ func TestCachedPartitionReplyReusesAndInvalidatesOnMutation(t *testing.T) {
 		t.Fatalf("folded partition = %+v", got)
 	}
 }
+
+func TestGroupedChildrenRefreshAfterSessionDetailsArrive(t *testing.T) {
+	blocks := []Block{
+		{Kind: ChildrenBlock, Children: []Child{{ID: "first", Status: ChildRunning}}},
+		{Kind: ChildrenBlock, Children: []Child{{ID: "second", Status: ChildRunning}}},
+		{Kind: TextBlock, Text: "In progress"},
+	}
+	var cache replyPartitionCache
+	children := func() []Child {
+		t.Helper()
+		p := cache.partition(blocks, "", true)
+		if len(p.work) != 1 || len(p.work[0].Children) != 2 {
+			t.Fatal("expected two launches in one group")
+		}
+		return p.work[0].Children
+	}
+	first := children()
+	if &first[0] != &children()[0] {
+		t.Fatal("unchanged children rebuilt the group")
+	}
+	// The child session can arrive after the parent's launch events.
+	second := &blocks[1].Children[0]
+	second.Model = "Review model"
+	if children()[1] != *second {
+		t.Fatal("late model did not reach the grouped row")
+	}
+	second.Bot, second.Avatar = "Reviewer", "review"
+	if children()[1] != *second {
+		t.Fatal("late Bot identity did not reach the grouped row")
+	}
+	second.Status = ChildCompleted
+	if children()[1] != *second {
+		t.Fatal("group retained a completed child's running state")
+	}
+}

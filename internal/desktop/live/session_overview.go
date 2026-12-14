@@ -3,9 +3,11 @@ package live
 import (
 	"context"
 	"fmt"
+	"maps"
 	"math"
 	"path"
 	"strings"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/composer"
@@ -42,9 +44,23 @@ type overviewRead struct {
 	// an older one's result.
 	generation uint64
 	cancel     context.CancelFunc
+
+	// Thumbnail descriptors live only as long as this inventory. The shared
+	// image cache owns the pixels and cancels reads when a tile leaves view.
+	thumbnails map[string]func()
+	projection *overviewProjection
+}
+
+func (o *overviewRead) clearThumbnails() {
+	for _, release := range o.thumbnails {
+		release()
+	}
+	o.thumbnails = nil
+	o.projection = nil
 }
 
 func (o *overviewRead) cancelRead() {
+	o.clearThumbnails()
 	if o.cancel != nil {
 		o.cancel()
 		o.cancel = nil
@@ -59,6 +75,7 @@ func (o *overviewRead) current() bool {
 }
 
 func (o *overviewRead) discardInventory() {
+	o.clearThumbnails()
 	o.loaded, o.groups, o.before, o.checkpoint = false, nil, nil, ""
 	o.loadedRevision, o.loadedInventory = 0, 0
 }
@@ -96,12 +113,14 @@ func (r *Runtime) sessionOverview(c *ui.Context, cv *viewmodel.Conversation) *co
 		view.Usage = catalog.meter.stats
 	}
 	connected := r.controller.Connected()
+	var runs []protocol.ConversationRun
 	var worktreeProject *workspaceProject
 	if r.workspace != nil && session.Worktree != (protocol.WorktreeID{}) {
 		worktreeProject = r.workspace.projects[session.Worktree]
 	}
 	if state, ready := r.conversationState(session.ID); ready {
 		page := &state.Snapshot.Page
+		runs = page.Runs
 		roles := r.snapshot().Roles
 		for target := range r.liveChildren(state) {
 			child := target.Child
@@ -151,6 +170,7 @@ func (r *Runtime) sessionOverview(c *ui.Context, cv *viewmodel.Conversation) *co
 	}
 	if current >= 0 {
 		turn := cv.Turns[current]
+		view.Status = turn.Reply.Status
 		view.Active = connected && turn.Reply.Status.Active()
 		seen := map[string]bool{}
 		cite := func(list []conversation.Citation) {
@@ -184,14 +204,15 @@ func (r *Runtime) sessionOverview(c *ui.Context, cv *viewmodel.Conversation) *co
 		}
 		cite(turn.Reply.Citations)
 	}
-	rows := overviewAssets(read.groups)
-	for _, row := range rows {
-		if row.group.Kind == protocol.ConversationAssetsKindArtifact {
-			view.Output = append(view.Output, row.view)
-		} else {
-			view.Sources = append(view.Sources, row.view)
-		}
+	var delivery overviewDelivery
+	if len(read.groups) != 0 {
+		delivery = overviewDeliveryFor(runs, session.Activity.Run, cv.Turns, current)
 	}
+	if len(read.thumbnails) > 0 && r.attachments != nil {
+		read.pruneThumbnails(r.attachments.imageSessions[cv.ID])
+	}
+	projection := read.projectAssets(delivery)
+	view.Output, view.Sources = projection.output, projection.sources
 	view.Loading, view.Failed, view.More = read.loading && !read.refreshing, read.failed, read.loaded && read.before != nil
 	view.Opened = func(open bool) {
 		read.open = open
@@ -211,15 +232,21 @@ func (r *Runtime) sessionOverview(c *ui.Context, cv *viewmodel.Conversation) *co
 	view.Load = func(more bool) { r.loadOverview(session.ID, read, more) }
 	view.OpenChild = func(id string) { r.openLiveChild(cv, id) }
 	view.OpenSource = func(uri string) { r.openChatLink(c, cv.ID, uri) }
+	view.ResolveThumbnail = func(id string) *conversation.Image {
+		if !read.open || r.overviews[session.ID] != read || r.attachments == nil || read.projection != projection {
+			return nil
+		}
+		if row := projection.byID[id]; row != nil && row.picture {
+			return r.overviewThumbnail(read, session.ID, row)
+		}
+		return nil
+	}
 	view.OpenAsset = func(id string) {
-		if r.overviews[session.ID] != read {
+		if r.overviews[session.ID] != read || read.projection != projection {
 			return
 		}
-		for _, row := range overviewAssets(read.groups) {
-			if row.view.ID == id {
-				r.openOverviewAsset(session, row)
-				return
-			}
+		if row := projection.byID[id]; row != nil {
+			r.openOverviewAsset(session, *row)
 		}
 	}
 	return view
@@ -292,11 +319,16 @@ func (r *Runtime) loadOverviewPage(session protocol.SessionID, read *overviewRea
 }
 
 func (o *overviewRead) applyPage(page protocol.ConversationAssetsPage, more bool) {
+	if more {
+		o.projection = nil
+	} else if !page.Delta || len(page.Groups) > 0 {
+		o.clearThumbnails()
+	}
 	o.checkpoint = page.Checkpoint
 	if page.Delta {
 		if len(page.Groups) != 0 {
 			limit := max(overviewLimit, len(o.groups))
-			keep := min(len(o.groups), limit-len(page.Groups))
+			keep := min(len(o.groups), max(0, limit-len(page.Groups)))
 			groups := append(page.Groups, o.groups[:keep]...)
 			if keep < len(o.groups) {
 				cursor := groups[len(groups)-1].Sequence
@@ -354,18 +386,104 @@ func (r *Runtime) readConversationAssets(ctx context.Context, session protocol.S
 
 // overviewAsset is a row of the inventory with what it opens.
 type overviewAsset struct {
-	view   composer.OverviewAsset
-	group  protocol.ConversationAssetsGroup
-	target protocol.ConversationAssetsTarget
+	view    composer.OverviewAsset
+	group   protocol.ConversationAssetsGroup
+	target  protocol.ConversationAssetsTarget
+	picture bool
 }
 
-// overviewAssets are the inventory's rows, the newest occurrence of each
-// target: outputs and sources apart, and files of different worktrees apart.
-// groups are newest first.
+type overviewDelivery struct {
+	joined map[protocol.TurnID]protocol.TurnID
+	hidden map[protocol.TurnID]bool
+}
+
+// Joined runs publish under their displayed reply. Restrict only turns we
+// know about; older inventory pages can predate the loaded transcript.
+func overviewDeliveryFor(runs []protocol.ConversationRun, summary *protocol.ConversationRun, turns []conversation.Turn, current int) overviewDelivery {
+	d := overviewDelivery{hidden: make(map[protocol.TurnID]bool)}
+	if summary != nil && (summary.Status == protocol.ConversationStatusRunning || summary.Status == protocol.ConversationStatusStopping) {
+		d.hidden[summary.Turn] = true
+	}
+	for i := range runs {
+		run := &runs[i]
+		if run.Joined != nil {
+			if d.joined == nil {
+				d.joined = make(map[protocol.TurnID]protocol.TurnID)
+			}
+			d.joined[run.Turn] = *run.Joined
+			continue
+		}
+		if run.Status == protocol.ConversationStatusCompleted || run.Status == protocol.ConversationStatusCancelled {
+			delete(d.hidden, run.Turn)
+		} else {
+			d.hidden[run.Turn] = true
+		}
+	}
+	// Unsynced still has no observed end, even with live indicators off.
+	if current >= 0 {
+		turn := &turns[current]
+		if turn.Reply.Status != conversation.Completed && turn.Reply.Status != conversation.Cancelled {
+			if id, err := protocol.ParseTurnID(turn.ID); err == nil {
+				d.hidden[id] = true
+			}
+		}
+	}
+	return d
+}
+
+// The asset inventory changes on paging or delivery, not on animation frames.
+// A projection also identifies the inventory that issued each click callback.
+type overviewProjection struct {
+	delivery        overviewDelivery
+	byID            map[string]*overviewAsset
+	output, sources []composer.OverviewAsset
+}
+
+func (o *overviewRead) projectAssets(delivery overviewDelivery) *overviewProjection {
+	if p := o.projection; p != nil && maps.Equal(p.delivery.joined, delivery.joined) && maps.Equal(p.delivery.hidden, delivery.hidden) {
+		return p
+	}
+	rows := visibleOverviewAssets(o.groups, delivery)
+	p := &overviewProjection{delivery: delivery, byID: make(map[string]*overviewAsset, len(rows))}
+	for i := range rows {
+		row := &rows[i]
+		p.byID[row.view.ID] = row
+		if row.group.Kind == protocol.ConversationAssetsKindArtifact {
+			p.output = append(p.output, row.view)
+		} else {
+			p.sources = append(p.sources, row.view)
+		}
+	}
+	o.projection = p
+	return p
+}
+
 func overviewAssets(groups []protocol.ConversationAssetsGroup) []overviewAsset {
+	return visibleOverviewAssets(groups, overviewDelivery{})
+}
+
+// Keep the Host's newest-first window intact: a terminal event need not
+// change its checkpoint. Sources are session-wide; only delivered outputs
+// are distinct per turn, even when two turns published the same path.
+func visibleOverviewAssets(groups []protocol.ConversationAssetsGroup, delivery overviewDelivery) []overviewAsset {
+	type assetKey struct {
+		kind               protocol.ConversationAssetsKind
+		turn               protocol.TurnID
+		worktree, identity string
+	}
 	var rows []overviewAsset
-	seen := map[string]bool{}
+	seen := map[assetKey]bool{}
 	for _, group := range groups {
+		var turn protocol.TurnID
+		if group.Kind == protocol.ConversationAssetsKindArtifact {
+			turn = group.Turn
+			if owner, ok := delivery.joined[turn]; ok {
+				turn = owner
+			}
+			if delivery.hidden[turn] {
+				continue
+			}
+		}
 		for index, target := range group.Items {
 			name, mime, identity := "", "", ""
 			worktree := group.Worktree.String()
@@ -398,14 +516,18 @@ func overviewAssets(groups []protocol.ConversationAssetsGroup) []overviewAsset {
 			default:
 				continue
 			}
-			key := string(group.Kind) + "\x00" + worktree + "\x00" + identity
+			key := assetKey{group.Kind, turn, worktree, identity}
 			if seen[key] {
 				continue
 			}
 			seen[key] = true
-			row := overviewAsset{group: group, target: target}
-			row.view = composer.OverviewAsset{ID: fmt.Sprintf("%d-%d", group.Sequence, index), Name: name,
-				Icon: conversation.FileIcon(conversation.File{Kind: attachmentFileKind(name, mime)})}
+			kind := attachmentFileKind(name, mime)
+			row := overviewAsset{group: group, target: target, picture: target.Kind != "document" && kind == conversation.ImageFile}
+			row.view = composer.OverviewAsset{ID: fmt.Sprintf("%d-%d", group.Sequence, index), Name: name, Picture: row.picture,
+				Icon: conversation.FileIcon(conversation.File{Kind: kind})}
+			if group.Kind == protocol.ConversationAssetsKindArtifact && group.TimestampMs > 0 {
+				row.view.Time = time.UnixMilli(group.TimestampMs).Format("15:04")
+			}
 			if group.Kind == protocol.ConversationAssetsKindResource {
 				// A source shows its last element, its path as the tooltip.
 				row.view.Label = path.Base(strings.ReplaceAll(name, "\\", "/"))
@@ -416,12 +538,9 @@ func overviewAssets(groups []protocol.ConversationAssetsGroup) []overviewAsset {
 	return rows
 }
 
-// openOverviewAsset opens pictures in the image viewer, other attachments,
-// documents and output files in the panel, and source files in Files.
-func (r *Runtime) openOverviewAsset(session protocol.Session, row overviewAsset) {
-	id := "overview/" + row.view.ID
-	file := conversation.File{ID: id, Path: row.view.Name}
-	descriptor := attachmentDescriptor{session: session.ID, worktree: row.group.Worktree, name: row.view.Name}
+func (row *overviewAsset) file(session protocol.SessionID) (conversation.File, attachmentDescriptor) {
+	file := conversation.File{ID: "overview/" + row.view.ID, Path: row.view.Name}
+	descriptor := attachmentDescriptor{session: session, worktree: row.group.Worktree, name: row.view.Name}
 	switch row.target.Kind {
 	case "attachment":
 		value, _ := detail[protocol.Attachment](row.target.Data)
@@ -441,16 +560,60 @@ func (r *Runtime) openOverviewAsset(session protocol.Session, row overviewAsset)
 		file.Mime, file.Kind, file.Size = "text/html", conversation.MarkdownFile, int64(min(value.Size, math.MaxInt64))
 	case "file":
 		value, _ := detail[protocol.ConversationAssetsTargetFilePayload](row.target.Data)
-		if row.group.Kind == protocol.ConversationAssetsKindResource && attachmentFileKind(value.Path, "") != conversation.ImageFile {
-			r.openWorkspaceFile(session.ID, row.group.Worktree, value.Path)
-			return
-		}
 		descriptor.path = value.Path
+	}
+	file.Mime = descriptor.mime
+	return file, descriptor
+}
+
+// Gallery cards have fixed dimensions. Once the shared image cache has
+// evicted a card, its private descriptor and layout facts can go too.
+func (o *overviewRead) pruneThumbnails(cache *attachmentImageState) {
+	for key, release := range o.thumbnails {
+		if cache == nil || cache.images[key] == nil && cache.loading[key] == nil && !cache.failed[key] && !cache.missing[key] && !cache.visible[key] {
+			release()
+			delete(o.thumbnails, key)
+		}
+	}
+}
+
+func (r *Runtime) overviewThumbnail(read *overviewRead, session protocol.SessionID, row *overviewAsset) *conversation.Image {
+	if !row.picture {
+		return nil
+	}
+	owner := session.String()
+	id := "thumbnail/overview/" + row.view.ID
+	key := attachmentKey(owner, id)
+	if read.thumbnails == nil {
+		read.thumbnails = make(map[string]func())
+	}
+	if read.thumbnails[key] == nil {
+		state := r.attachments
+		_, descriptor := row.file(session)
+		state.files[key] = descriptor
+		read.thumbnails[key] = func() {
+			delete(state.files, key)
+			if cache := state.imageSessions[owner]; cache != nil && state == r.attachments {
+				delete(cache.visible, key)
+				r.resolveAttachmentImage(cache, key, false)
+			}
+		}
+	}
+	image := r.resolveConversationImage(owner, conversation.Image{ID: id, Name: row.view.Name})
+	return &image
+}
+
+// openOverviewAsset opens pictures in the image viewer, other attachments,
+// documents and output files in the panel, and source files in Files.
+func (r *Runtime) openOverviewAsset(session protocol.Session, row overviewAsset) {
+	file, descriptor := row.file(session.ID)
+	if row.target.Kind == "file" && row.group.Kind == protocol.ConversationAssetsKindResource && !row.picture {
+		r.openWorkspaceFile(session.ID, row.group.Worktree, file.Path)
+		return
 	}
 	if r.attachments == nil {
 		return
 	}
-	file.Mime = descriptor.mime
-	r.attachments.files[attachmentKey(session.ID.String(), id)] = descriptor
+	// The preview captures the descriptor directly and owns its lifetime.
 	r.openCapturedFilePreview(session.ID.String(), file, descriptor)
 }

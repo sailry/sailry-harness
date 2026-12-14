@@ -1,3 +1,5 @@
+//go:build !sailry_no_terminal
+
 package live
 
 import (
@@ -5,6 +7,7 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/icons"
 	"github.com/sailry/sailry-harness/internal/desktop/kit"
+	"github.com/sailry/sailry-harness/internal/desktop/theme"
 	view "github.com/sailry/sailry-harness/internal/desktop/viewapi"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
@@ -69,4 +72,15 @@ func (h *windowViewHost) mountTerminal(id protocol.TerminalID, allows func(proto
 			},
 		}),
 	}
+}
+
+func (h *windowViewHost) installTerminalServices(services *view.Services) {
+	binding := h.runtime.localRuntime().terminalBinding
+	if binding == nil || binding.MountEmbedded == nil {
+		return
+	}
+	services.TerminalLaunch = func(c *ui.Context) any {
+		return protocol.SshTerminalLaunch{Viewport: protocol.TerminalViewport{Columns: 80, Rows: 24}, Appearance: pluginNativeAppearance(theme.Of(c))}
+	}
+	services.MountTerminal = h.mountTerminal
 }

@@ -11,8 +11,8 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/kit"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
 	"github.com/sailry/sailry-harness/internal/desktop/viewapi"
-	"github.com/sailry/sailry-harness/internal/localmodels/ocr"
 	"github.com/sailry/sailry-harness/internal/office"
+	"github.com/sailry/sailry-harness/internal/pdfrender"
 )
 
 const (
@@ -38,7 +38,7 @@ type Document struct {
 func ReadDocument(ctx context.Context, name string, data []byte) (Document, error) {
 	var document Document
 	if strings.HasSuffix(strings.ToLower(name), ".pdf") {
-		pdf, err := ocr.OpenPDF(ctx, data)
+		pdf, err := pdfrender.OpenPDF(ctx, data)
 		if err != nil {
 			return Document{}, err
 		}

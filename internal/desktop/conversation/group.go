@@ -400,8 +400,20 @@ func blocksSignature(blocks []Block) uint64 {
 		}
 		h = mixU64(h, uint64(uintptr(unsafe.Pointer(b.Question))))
 		h = mixU64(h, uint64(len(b.Children)))
-		if len(b.Children) > 0 {
-			h = mixU64(h, uint64(uintptr(unsafe.Pointer(&b.Children[0]))))
+		// Compact copies consecutive launches into one group. The live session
+		// can enrich the original children in place after the first frame.
+		for j := range b.Children {
+			child := &b.Children[j]
+			h = mixStringHeader(h, child.ID)
+			h = mixStringHeader(h, child.Turn)
+			h = mixStringHeader(h, child.Title)
+			h = mixStringHeader(h, child.Bot)
+			h = mixStringHeader(h, child.Model)
+			h = mixStringHeader(h, child.Effort)
+			h = mixStringHeader(h, child.Avatar)
+			h = mixStringHeader(h, child.Error)
+			h = mixU64(h, uint64(child.Status))
+			h = mixBool(h, child.Unsynced)
 		}
 		h = mixU64(h, uint64(len(b.Steps)))
 		if len(b.Steps) > 0 {
@@ -467,6 +479,9 @@ func blocksSignature(blocks []Block) uint64 {
 			if c.BackgroundDetail != nil {
 				flags |= 1 << 18
 			}
+			if c.EarlyPreview {
+				flags |= 1 << 19
+			}
 			h = mixU64(h, flags)
 			h = mixU64(h, uint64(uintptr(unsafe.Pointer(c.Output))))
 			if out := c.Output; out != nil {
@@ -477,6 +492,7 @@ func blocksSignature(blocks []Block) uint64 {
 				h = mixU64(h, uint64(len(out.Paths)))
 				h = mixU64(h, uint64(len(out.Notices)))
 				h = mixU64(h, uint64(len(out.Images)))
+				h = mixU64(h, uint64(len(out.Publications)))
 				h = mixU64(h, uint64(uintptr(unsafe.Pointer(out.Diff))))
 				h = mixU64(h, uint64(uintptr(unsafe.Pointer(out.Table))))
 			}

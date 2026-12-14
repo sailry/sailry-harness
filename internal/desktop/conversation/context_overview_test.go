@@ -68,3 +68,78 @@ func TestContextOverview(t *testing.T) {
 		t.Fatal("unmeasured occupancy was shown")
 	}
 }
+
+func TestContextMeterDisclosure(t *testing.T) {
+	open := false
+	d := &conversation.ContextStats{Tokens: amount(159_800), Limit: 400_000, Threshold: 300_000}
+	d.Steps = []conversation.ContextStep{{Tokens: d.Tokens, Parts: []conversation.ContextPart{
+		{Key: "meter_system", Tokens: amount(70_000), Chart: 1},
+		{Key: "meter_user", Tokens: amount(89_800), Chart: 2},
+	}}}
+	tt := uitest.New(func(c *ui.Context) {
+		theme.Apply(c, "", theme.Dark)
+		ui.Column(c).Fill().Children(func() { conversation.ContextMeterDisclosure(c, d, &open) })
+	}, 320, 200, 1, "zh-CN", uitest.Quiet)
+	title := i18n.In("zh-CN", "chat_assets_usage")
+	left := i18n.In("zh-CN", "meter_left", "count", "240.2k")
+	part := i18n.In("zh-CN", "meter_system")
+	for _, width := range []int{320, 240} {
+		tt.SetSize(width, 200)
+		for _, expanded := range []bool{false, true} {
+			meter, ok := tt.AccessByRole(ui.RoleDisclosure, title)
+			if !ok || meter.Expanded != expanded || tt.HasText(left) != expanded || tt.HasText(part) != expanded {
+				t.Fatalf("expanded=%v: meter=%+v texts=%q", expanded, meter, tt.Texts())
+			}
+			labels := []string{"159.8k / 400k", "40%"}
+			if expanded {
+				labels = append(labels, left, "≈ 70k", "≈ 89.8k")
+			}
+			for _, label := range labels {
+				if b, ok := tt.Find(label); !ok || b.X < 0 || b.X+b.W > float32(width)+0.5 {
+					t.Fatalf("width %d: missing or clipped %q at %+v, texts %q", width, label, b, tt.Texts())
+				}
+			}
+			// The full 5-DIP bar belongs to the disclosure. Category colors
+			// appear only in the details, leaving the used portion solid.
+			y := int(meter.Bounds.Y+meter.Bounds.H) - 3
+			img := tt.Image()
+			used := img.RGBAAt(width/10, y)
+			if used != img.RGBAAt(width*3/10, y) || used == img.RGBAAt(width/2, y) ||
+				used != img.RGBAAt(width/10, y-2) || used == img.RGBAAt(width/10, y-3) {
+				t.Fatalf("unexpected track at y=%d width=%d", y, width)
+			}
+			tt.ClickAt(float32(width/2), float32(y))
+			tt.Frame()
+		}
+	}
+}
+
+func TestContextMeterDisclosureAvailability(t *testing.T) {
+	open := true
+	d := &conversation.ContextStats{Tokens: amount(1500), Limit: 1000}
+	tt := uitest.Fast(func(c *ui.Context) {
+		theme.Apply(c, "", theme.Dark)
+		ui.Column(c).Fill().Children(func() { conversation.ContextMeterDisclosure(c, d, &open) })
+	}, 240, 200, "en")
+	title := i18n.In("en", "chat_assets_usage")
+	check := func(disclose bool, label string) {
+		t.Helper()
+		tt.Frame()
+		_, ok := tt.AccessByRole(ui.RoleDisclosure, title)
+		if ok != disclose || !tt.HasText(label) {
+			t.Fatalf("disclose=%v label=%q: texts=%q", disclose, label, tt.Texts())
+		}
+	}
+	check(true, i18n.In("en", "meter_left", "count", "0"))
+	d.Estimated, d.Tokens = true, amount(200)
+	check(true, i18n.In("en", "meter_left", "count", "≈ 800"))
+	d.Limit = 0
+	check(false, "≈ 200")
+	d.Steps = []conversation.ContextStep{{Tokens: d.Tokens, Estimated: true, Parts: []conversation.ContextPart{{Key: "meter_user", Tokens: amount(150)}}}}
+	check(true, "≈ 150")
+	if tt.HasText(i18n.In("en", "meter_tokens")) {
+		t.Fatal("unknown limit retained a remaining balance")
+	}
+	d.Tokens = nil
+	check(false, i18n.In("en", "meter_state_unknown"))
+}

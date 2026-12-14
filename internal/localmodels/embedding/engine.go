@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/sailry/sailry-harness/internal/localmodels/embedding/api"
 	"github.com/sailry/sailry-harness/internal/localmodels/embedding/tokenizer"
 	"github.com/sailry/sailry-harness/internal/localmodels/onnx"
 	"github.com/sailry/sailry-harness/internal/protocol"
@@ -23,13 +24,14 @@ const MaxInputTokens = 512
 // never truncated.
 var ErrTooLong = fmt.Errorf("embedding input exceeds the %d-token window", MaxInputTokens)
 
-// Input selects the prefix a definition prescribes for a text.
-type Input uint8
+type Input = api.Input
 
 const (
-	Query Input = iota
-	Document
+	Query    = api.Query
+	Document = api.Document
 )
+
+var _ api.Encoder = (*Engine)(nil)
 
 // Engine is one loaded embedding model. It is not safe for concurrent use.
 type Engine struct {

@@ -16,6 +16,7 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/shell"
 	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
 	"github.com/sailry/sailry-harness/internal/link"
+	"github.com/sailry/sailry-harness/internal/localmodels/features"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
@@ -87,40 +88,44 @@ func TestPermissionsMapping(t *testing.T) {
 		}
 	}
 
+	grants := []string{"sailry full_disk permission_unknown", "sailry accessibility permission_unknown"}
+	if features.Capture {
+		grants = append(grants, "sailry microphone permission_unknown")
+	}
+	own := len(grants)
 	t.Run("cards", func(t *testing.T) {
 		entries := []permissionEntry{helper(accessibility, true, true), helper(screen, true, true), helper(accessibility, true, true)}
 		cards := permissionCards("darwin", local, entries, on(local, true), nil)
-		if !reflect.DeepEqual(statuses(cards), []string{
-			"sailry full_disk permission_unknown", "sailry accessibility permission_unknown", "sailry microphone permission_unknown",
+		if !reflect.DeepEqual(statuses(cards), append(grants,
 			"dev.sailry.computer accessibility permission_unknown", "dev.sailry.computer screen_recording permission_unknown",
-		}) {
+		)) {
 			t.Fatal(statuses(cards))
 		}
-		if cards[0].request || !cards[0].opensSettings() || !cards[1].request || !cards[3].request || !cards[3].check || !cards[3].settings || cards[3].entry == nil {
+		if cards[0].request || !cards[0].opensSettings() || !cards[1].request || !cards[own].request || !cards[own].check || !cards[own].settings || cards[own].entry == nil {
 			t.Fatal(cards)
 		}
 		// Known statuses survive a rebind; another device's grants are only read.
 		set(cards, "dev.sailry.computer", screen, "permission_granted")
 		cards = permissionCards("darwin", local, entries[:2], on(local, false), cards)
-		if cards[4].status != "permission_granted" || cards[4].check || cards[4].request {
-			t.Fatal(cards[4])
+		if cards[own+1].status != "permission_granted" || cards[own+1].check || cards[own+1].request {
+			t.Fatal(cards[own+1])
 		}
 		cards = permissionCards("darwin", local, entries[:2], on(remote, true), nil)
-		if !cards[3].check || cards[3].request || cards[3].settings || cards[3].device != remote {
-			t.Fatal(cards[3])
+		if !cards[own].check || cards[own].request || cards[own].settings || cards[own].device != remote {
+			t.Fatal(cards[own])
 		}
 		state := permissionState{cards: cards}
-		if system, host := state.cardsFor(false), state.cardsFor(true); len(system) != 3 || len(host) != 2 || len(permissionRequests(host, accessibility)) != 0 {
+		if system, host := state.cardsFor(false), state.cardsFor(true); len(system) != own || len(host) != 2 || len(permissionRequests(host, accessibility)) != 0 {
 			t.Fatalf("local grants and the selected host's read-only grants overlap: %+v %+v", system, host)
 		}
 		// A grant without a check handler is this process's own, or another device's.
 		cards = permissionCards("darwin", local, []permissionEntry{helper(screen, false, false)}, on(local, true), nil)
-		if cards[3].entry != nil || !cards[3].check || !cards[3].request || cards[3].subject != "dev.sailry.computer" {
-			t.Fatal(cards[3])
+		if cards[own].entry != nil || !cards[own].check || !cards[own].request || cards[own].subject != "dev.sailry.computer" {
+			t.Fatal(cards[own])
 		}
 		cards = permissionCards("darwin", local, []permissionEntry{helper(screen, false, false)}, on(remote, true), nil)
-		if cards[3].status != "permission_remote" || cards[3].actionable() {
-			t.Fatal(cards[3])
+		if cards[own].status != "permission_remote" || cards[own].actionable() {
+			t.Fatal(cards[own])
 		}
 		cards = permissionCards("linux", local, nil, on(local, true), nil)
 		for _, card := range cards {
@@ -138,7 +143,7 @@ func TestPermissionsMapping(t *testing.T) {
 			}
 			return values
 		}
-		if len(permissionRows(cards)) != 4 || permissionRows(cards)[0].Resource != "permission_full_disk" {
+		if len(permissionRows(cards)) != own+1 || permissionRows(cards)[0].Resource != "permission_full_disk" {
 			t.Fatal(permissionRows(cards))
 		}
 		// Full Disk Access is given only in the system's settings.
@@ -159,7 +164,7 @@ func TestPermissionsMapping(t *testing.T) {
 			t.Fatal(row)
 		}
 		set(cards, permissionApp, microphone, "permission_denied")
-		if row := rows()["permission_microphone"]; row.Status != "permission_denied" || !row.Settings {
+		if row, present := rows()["permission_microphone"]; present != features.Capture || present && (row.Status != "permission_denied" || !row.Settings) {
 			t.Fatal(row)
 		}
 		set(cards, "dev.sailry.computer", screen, "permission_unavailable")

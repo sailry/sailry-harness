@@ -59,7 +59,15 @@ type liveAuthorization struct {
 	connected  bool
 }
 
-func localAuthorization(ctx context.Context, presentation *protocol.PluginModelAuthPresentation, locale string) (*string, <-chan string, bool, error) {
+func (r *Runtime) localAuthorization(ctx context.Context, presentation *protocol.PluginModelAuthPresentation, locale string) (*string, <-chan string, bool, error) {
+	catalog := i18n.New()
+	if root := r.localRuntime(); root.App != nil && root.App.Settings != nil {
+		catalog = catalog.WithProductName(root.App.Settings.DisplayProductName)
+	}
+	return localAuthorization(ctx, presentation, locale, catalog)
+}
+
+func localAuthorization(ctx context.Context, presentation *protocol.PluginModelAuthPresentation, locale string, catalog *i18n.Catalog) (*string, <-chan string, bool, error) {
 	path, port, manual, needed, localhost := "/auth/callback", uint16(0), false, false, false
 	if presentation != nil {
 		switch presentation.Kind {
@@ -101,11 +109,12 @@ func localAuthorization(ctx context.Context, presentation *protocol.PluginModelA
 	server := &http.Server{MaxHeaderBytes: 16 * 1024}
 	page := fmt.Sprintf(`<!doctype html>
 <html lang="%s">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Sailry</title></head>
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>%s</title></head>
 <body><main><h1>%s</h1><p>%s</p></main></body>
 </html>`, html.EscapeString(i18n.Match(locale)),
-		html.EscapeString(i18n.In(locale, "authorization_callback_received")),
-		html.EscapeString(i18n.In(locale, "authorization_callback_return")))
+		html.EscapeString(catalog.In(locale, "app")),
+		html.EscapeString(catalog.In(locale, "authorization_callback_received")),
+		html.EscapeString(catalog.In(locale, "authorization_callback_return")))
 	server.Handler = http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 		writer.Header().Set("Cache-Control", "no-store")
 		writer.Header().Set("Referrer-Policy", "no-referrer")
@@ -267,7 +276,7 @@ func (r *Runtime) startProviderLoginFor(id string, recovery *controllerLoginReco
 		presentation = entry.Login
 	}
 	ctx, cancel := context.WithCancel(r.ctx)
-	redirect, returned, manual, err := localAuthorization(ctx, presentation, r.packageLocale())
+	redirect, returned, manual, err := r.localAuthorization(ctx, presentation, r.packageLocale())
 	if err != nil {
 		cancel()
 		r.providerLoginFinished(provider.ID, false)

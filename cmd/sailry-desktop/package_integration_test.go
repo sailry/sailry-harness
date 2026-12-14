@@ -17,14 +17,12 @@ import (
 	hostassembly "github.com/sailry/sailry-harness/internal/assembly/host"
 	"github.com/sailry/sailry-harness/internal/core"
 	"github.com/sailry/sailry-harness/internal/link"
-	"github.com/sailry/sailry-harness/internal/localmodels/decision"
-	"github.com/sailry/sailry-harness/internal/localmodels/onnx"
+	"github.com/sailry/sailry-harness/internal/localmodels/features"
 	"github.com/sailry/sailry-harness/internal/node"
 	"github.com/sailry/sailry-harness/internal/node/computer"
 	"github.com/sailry/sailry-harness/internal/node/mcp"
 	"github.com/sailry/sailry-harness/internal/node/python"
 	"github.com/sailry/sailry-harness/internal/shipped"
-	"github.com/sailry/sailry-harness/internal/speech"
 	"github.com/sailry/sailry-harness/internal/speech/capture"
 	"github.com/sailry/sailry-harness/internal/turso"
 )
@@ -70,7 +68,7 @@ func TestPackagedNativeLayout(t *testing.T) {
 	if os.Getenv("SAILRY_PACKAGE_PROBE") != "1" {
 		t.Skip("set SAILRY_PACKAGE_PROBE=1 and run beside the packaged executable")
 	}
-	directory, err := onnx.Directory()
+	directory, err := shipped.Directory()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -117,18 +115,30 @@ func TestPackagedNativeLayout(t *testing.T) {
 			t.Fatalf("Turso FTS: count=%d, error=%v", count, err)
 		}
 	})
-	if err := onnx.Initialize(); err != nil {
-		t.Errorf("onnxruntime: %v", err)
+
+	if features.Capture {
+		if err := capture.Load(directory, core.Release()); err != nil {
+			t.Errorf("capture: %v", err)
+		}
 	}
-	if err := speech.Initialize(); err != nil {
-		t.Errorf("sherpa-onnx: %v", err)
-	}
-	if err := capture.Load(directory, core.Release()); err != nil {
-		t.Errorf("capture: %v", err)
-	}
-	if err := decision.Available(); err != nil {
-		t.Errorf("llama.cpp runtime: %v", err)
-	}
+	t.Run("Excluded inference assets", func(t *testing.T) {
+		var patterns []string
+		if !features.Decision {
+			patterns = append(patterns, "*llama*", "*ggml*", "*.gguf")
+		}
+		if !features.ONNX {
+			patterns = append(patterns, "*onnxruntime*", "*.onnx")
+		}
+		if !features.Speech {
+			patterns = append(patterns, "*sherpa*")
+		}
+		for _, pattern := range patterns {
+			if paths, err := filepath.Glob(filepath.Join(directory, pattern)); err != nil || len(paths) != 0 {
+				t.Errorf("unexpected assets matching %s: %v, %v", pattern, paths, err)
+			}
+		}
+	})
+
 	if helper, err := computer.Executable(); err != nil {
 		t.Errorf("computer helper: %v", err)
 	} else {

@@ -1,3 +1,5 @@
+//go:build !sailry_no_remote
+
 package link
 
 import (
@@ -23,7 +25,6 @@ import (
 	"golang.org/x/net/idna"
 )
 
-const DefaultPairingService = "https://sailry.link.dux.plus"
 const maxPairingResponse = 12 * 1024
 const pairingRetryDelay = 500 * time.Millisecond
 

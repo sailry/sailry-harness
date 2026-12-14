@@ -24,7 +24,7 @@ func TestSubagentListingTool(t *testing.T) {
 		if err := json.Unmarshal([]byte(invalid), &args); err != nil {
 			t.Fatal(err)
 		}
-		if err := tool.schema.Validate(args); err == nil {
+		if err := schemasFor(tool).Local.Validate(args); err == nil {
 			t.Errorf("schema accepted %s", invalid)
 		}
 	}

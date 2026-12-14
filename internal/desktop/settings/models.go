@@ -12,64 +12,40 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
 )
 
-// dictation is the microphone's access, the microphone and the language, and
-// the speech models.
-func dictation(c *ui.Context, m *Model) {
-	p := theme.Of(c)
-	kit.Group(c, "input", i18n.T(c, "dictation_input"), "", nil, func() {
-		kit.Card(c, func() {
-			kit.WideRow(c, "access", i18n.T(c, "dictation_access"), i18n.T(c, "dictation_access_hint"), func() {
-				if m.MicrophoneGranted {
-					ui.Text(c, i18n.T(c, "dictation_access_granted")).FontSize(kit.RowFont).TextColor(p.MutedForeground)
-					return
-				}
-				// Asking the system for the microphone is the system's
-				// prompt, which the preview does not raise.
-				kit.Secondary(c.Key("authorize"), i18n.T(c, "permission_request")).OnClick(func() {
-					m.RunModelAction(c, func(a *ModelActions) {
-						if a.Microphone != nil {
-							a.Microphone()
-						}
-					})
-				})
-			})
-			mics := append([]string{i18n.T(c, "dictation_microphone_default")}, m.Microphones...)
-			title := i18n.T(c, "dictation_microphone_label")
-			kit.WideRow(c, "microphone", title, "", func() { pick(c, "select", title, &m.Microphone, mics, false).Fill() })
-			title = i18n.T(c, "dictation_language")
-			kit.WideRow(c, "language", title, "", func() {
-				pick(c, "select", title, &m.SpeechLanguage, labels(c, []string{"dictation_language_auto", "dictation_language_chinese", "dictation_language_english"}), false).Fill()
-			})
-		})
-	})
-	// The speech models in the page's Installed and Available tabs, as the
-	// other model pages show theirs: Available is the recommended models
-	// and the hub's.
+// ModelList binds the Installed and Available tabs to a module's model list.
+type ModelList struct {
+	Kind, Title, FallbackName string
+	Models                    []preview.LocalModel
+	Selected, Tab             *int
+	Query                     *string
+}
+
+func ModelLibraryList(c *ui.Context, m *Model, list ModelList) {
 	kit.Group(c, "models", "", "", nil, func() {
-		libraryBar(c, m, ModelsSpeech, i18n.T(c, "dictation_local_model"), &m.SpeechTab, &m.SpeechQuery)
-		q := strings.ToLower(strings.TrimSpace(m.SpeechQuery))
+		libraryBar(c, m, list.Kind, list.Title, list.Tab, list.Query)
+		q := strings.ToLower(strings.TrimSpace(*list.Query))
 		var shown []int
 		repos := map[string]bool{}
-		for i, x := range m.Speech {
+		for i, x := range list.Models {
 			installed := x.Status == preview.ModelInstalled
 			if !installed {
 				repos[x.Repo] = true
 			}
-			if m.SpeechTab == 0 && installed || m.SpeechTab == 1 && !installed && (q == "" || strings.Contains(strings.ToLower(x.Name+" "+x.Repo), q)) {
+			if *list.Tab == 0 && installed || *list.Tab == 1 && !installed && (q == "" || strings.Contains(strings.ToLower(x.Name+" "+x.Repo), q)) {
 				shown = append(shown, i)
 			}
 		}
 		rows := func() {
 			for _, i := range shown {
-				x := &m.Speech[i]
+				x := &list.Models[i]
 				name := x.Name
 				if x.ID == "" {
-					name = i18n.T(c, "dictation_model_name")
+					name = list.FallbackName
 				}
-				modelRow(c, m, ModelsSpeech, x, name, i == m.SpeechModel, false, func() { m.SpeechModel = i }, func() { m.info = &modelInfo{name, ModelsSpeech, *x} })
+				modelRow(c, m, list.Kind, x, name, i == *list.Selected, false, func() { *list.Selected = i }, func() { m.info = &modelInfo{name, list.Kind, *x} })
 			}
 		}
-		if m.SpeechTab == 1 {
+		if *list.Tab == 1 {
 			if len(shown) > 0 {
 				kit.Card(c, rows)
 			}
@@ -82,7 +58,7 @@ func dictation(c *ui.Context, m *Model) {
 		}
 		kit.Card(c, rows)
 	})
-	m.followModel(m.Speech)
+	m.followModel(list.Models)
 	modelDetails(c, m)
 }
 
@@ -123,7 +99,7 @@ func LocalModelLibrary(c *ui.Context, m *Model, lm *LocalModels, title, label, e
 			}
 			t := i18n.T(c, label)
 			kit.WideRow(c, "model", t, "", func() {
-				kit.ModelSelect(c.Key("select"), kit.ModelSelectProps{Label: t, None: i18n.T(c, none), Models: models, Model: chosen,
+				kit.ModelSelect(c.Key("select"), kit.ModelSelectProps{Placement: "local-model", Label: t, None: i18n.T(c, none), Models: models, Model: chosen,
 					Stored: lm.Missing, Disabled: locked || !decision && !lm.Enabled.Draft,
 					OnChange: func(id, _ string) {
 						if lm.Model = -1; id != "" {

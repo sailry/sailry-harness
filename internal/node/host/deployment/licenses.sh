@@ -109,8 +109,14 @@ fi
 # Notices and locks of the prebuilt runtimes shipped beside the executable.
 mkdir -p "$task_output/source-notices"
 cp "$task_root/internal/node/providers/data/LICENSE.models.dev" "$task_output/source-notices/"
-cp "$task_root"/native/*-LICENSE "$task_root"/native/*.lock.json \
-  "$task_root/internal/localmodels/decision/llama-runtime.lock.json" "$task_output/source-notices/"
+cp "$task_root"/native/agent-desktop{.lock.json,-LICENSE} "$task_root/native/python-runtime.lock.json" "$task_output/source-notices/"
+task_native=$(dirname "$task_output")
+if test -f "$task_native/llama-runtime.json"; then
+  cp "$task_root/native/llama-LICENSE" "$task_root/internal/localmodels/decision/llama-runtime.lock.json" "$task_output/source-notices/"
+fi
+if compgen -G "$task_native/*onnxruntime*" >/dev/null; then
+  cp "$task_root"/native/onnxruntime{.lock.json,-LICENSE} "$task_output/source-notices/"
+fi
 cp "$task_root/native/turso/LICENSE-Turso" "$task_output/source-notices/turso-LICENSE"
 cp "$task_root/native/turso/SOURCE" "$task_output/source-notices/turso-SOURCE"
 cp "$task_root/native/turso/Cargo.lock" "$task_output/source-notices/turso-Cargo.lock"

@@ -198,6 +198,15 @@ func TestMediaTools(t *testing.T) {
 		submitted, reads := len(requests["/v1/videos"]), len(requests[request.URL.Path])
 		mu.Unlock()
 		switch request.URL.Path {
+		case "/v1/extension":
+			switch input["action"] {
+			case "image":
+				_ = json.NewEncoder(writer).Encode(protocol.AIResult{MIME: "image/png", Data: picture.Bytes()})
+			case "vision":
+				_ = json.NewEncoder(writer).Encode(protocol.AIResult{Text: "extension saw the image"})
+			default:
+				http.Error(writer, "unsupported action", 400)
+			}
 		case "/v1/videos":
 			_, _ = fmt.Fprintf(writer, `{"id":"video_%d","status":"queued"}`, submitted)
 		case "/v1/videos/video_1":
@@ -234,6 +243,11 @@ func TestMediaTools(t *testing.T) {
 		{{"paint", tool("generate_image"), `{"prompt":"A red square","file_name":"square.png"}`}},
 		{{"look", tool("inspect_image"), `{"prompt":"What is this?","path":"assets/generated/square.png"}`}},
 	}}
+	extension := &mediaScript{results: map[string]string{}, steps: [][][3]string{
+		{discover},
+		{{"draw-extra", tool("generate_image"), `{"prompt":"A square","file_name":"extra.png"}`}},
+		{{"see-extra", tool("inspect_image"), `{"prompt":"Describe","path":"assets/generated/extra.png"}`}},
+	}}
 	planner := &mediaScript{results: map[string]string{}, steps: [][][3]string{
 		{discover},
 		{{"paint", tool("generate_image"), `{"prompt":"A blue circle","file_name":"circle.png"}`}},
@@ -262,6 +276,7 @@ func TestMediaTools(t *testing.T) {
 	environment := process.NewEnvironment([]string{"PATH=/usr/bin:/bin"})
 	profile := filepath.Join(t.TempDir(), "profile")
 	options := Options{
+		Assembly:    aiTestAssembly(&aiAdapterFixture{serviceTestModule: "media-adapter", path: "/extension"}),
 		Environment: &environment, Model: func(_ context.Context, binding model.Binding) (fantasy.LanguageModel, error) {
 			mu.Lock()
 			bound = append(bound, binding.Config.Model)
@@ -269,6 +284,8 @@ func TestMediaTools(t *testing.T) {
 			switch binding.Config.Model {
 			case "plain":
 				return painter, nil
+			case "extension":
+				return extension, nil
 			case "planner":
 				return planner, nil
 			case "bare":
@@ -377,7 +394,7 @@ func TestMediaTools(t *testing.T) {
 	provider.ID, provider.Name, provider.Enabled = protocol.NewProviderID(), "Media fixture", true
 	provider.Api, provider.Authentication, provider.Endpoint, provider.DefaultModel = protocol.ConversationModelApiChatCompletions, protocol.AuthenticationApiKey, server.URL+"/v1", "plain"
 	provider.BillingRateBps = new(uint32(15_000))
-	for _, id := range []string{"plain", "planner", "bare", "asker", "filmer", "twin", "eyes", "painter", "voice"} {
+	for _, id := range []string{"plain", "planner", "bare", "asker", "filmer", "twin", "eyes", "painter", "voice", "extension"} {
 		entry := protocol.DefaultConversationModel()
 		entry.ID, entry.Context, entry.Output, entry.Tools, entry.CustomCapabilities = id, 32000, 8000, true, true
 		switch id {
@@ -750,6 +767,24 @@ func TestMediaTools(t *testing.T) {
 		}
 	})
 
+	t.Run("registered driver owns generation and inspection", func(t *testing.T) {
+		s := protocol.DefaultAISettings()
+		for _, k := range []protocol.AICapability{protocol.AIVision, protocol.AIImage} {
+			s.Bindings[k] = protocol.AIBinding{Provider: provider.ID, Model: "external", Adapter: "module:media-adapter", Options: `{"language":"en"}`}
+		}
+		saved := commandFixture(t, node, protocol.Command{Kind: "save_ai_settings", Data: &s}).Data.(protocol.AISettings)
+		defer func() {
+			commandFixture(t, node, protocol.Command{Kind: "save_ai_settings", Data: &protocol.AISettings{Revision: saved.Revision}})
+		}()
+		before := len(seen("/v1/images/generations"))
+		run(t, "extension", protocol.WorkModeCode)
+		extension.mu.Lock()
+		defer extension.mu.Unlock()
+		data, err := os.ReadFile(filepath.Join(root, "assets", "generated", "extra.png"))
+		if err != nil || !bytes.Equal(data, picture.Bytes()) || !strings.Contains(extension.results["see-extra"], "extension saw the image") || len(seen("/v1/extension")) != 2 || len(seen("/v1/images/generations")) != before {
+			t.Fatalf("extension media dispatch: %v, results %v", err, extension.results)
+		}
+	})
 	t.Run("speech synthesis", func(t *testing.T) {
 		speak := func(text string, voice *string) (protocol.Output, *protocol.Fault) {
 			value := dispatchFixture(t, node, node.ID(), protocol.NewRequest(node.ID(), protocol.Command{Kind: "synthesize_speech", Data: protocol.CommandSynthesizeSpeechPayload{Text: text, Voice: voice}}))

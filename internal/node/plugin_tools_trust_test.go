@@ -325,6 +325,13 @@ func TestNativeFeatureGatesIgnoreThirdPartyNames(t *testing.T) {
 			}},
 	} {
 		t.Run(row.name, func(t *testing.T) {
+			if row.name == "computer" && !computerCompiled || row.name == "external-browser" && !browserCompiled {
+				err := row.check(nodeModuleHost{}, t.Context())
+				if f, ok := err.(*protocol.Fault); !ok || f.Code != protocol.ErrorCodeUnavailable {
+					t.Fatalf("disabled build exposed %s: %v", row.name, err)
+				}
+				return
+			}
 			node := moduleFixtureNode(t, row.name)
 			host, ctx := nodeModuleHost{node: node}, node.pluginContext(t.Context())
 			if row.disable != nil {

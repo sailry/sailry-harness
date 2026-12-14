@@ -9,15 +9,21 @@ import (
 )
 
 // assistantBuiltins are the native tools an assistant declaration may name.
-var assistantBuiltins = []string{
-	"ask_user", "set_session_title", operations.UpdatePlanTool,
-	"list_sessions", "read_session", "search_session", "read_tool_output", "manage_context", "run_tool_pipeline",
-	"load_skill", "read_skill_resource", "manage_skills", "manage_mcp", "manage_plugins",
-	"spawn_agent", "guide_agent", "wait_agent", "stop_agent", "list_subagents",
-	"list_agents", "add_agent", "edit_agent", "delete_agent", "apply_agents",
-	"list_teams", "add_team", "edit_team", "delete_team", "apply_team",
-	"inspect_image", "generate_image", "generate_video",
-}
+var assistantBuiltins = func() []string {
+	names := []string{
+		"ask_user", "set_session_title", operations.UpdatePlanTool,
+		"list_sessions", "read_session", "search_session", "read_tool_output", "manage_context", "run_tool_pipeline",
+		"manage_mcp", "manage_plugins",
+		"spawn_agent", "guide_agent", "wait_agent", "stop_agent", "list_subagents",
+		"list_agents", "add_agent", "edit_agent", "delete_agent", "apply_agents",
+		"list_teams", "add_team", "edit_team", "delete_team", "apply_team",
+		"inspect_image", "generate_image", "generate_video",
+	}
+	if skillsEnabled {
+		names = append(names, "load_skill", "read_skill_resource", "manage_skills")
+	}
+	return names
+}()
 
 // applyAssistant adds the frozen assistant's context and offers its preferred
 // tools on the first request. Other captured tools keep normal discovery.
@@ -72,6 +78,10 @@ func (r *Runtime) applyAssistant(x *execution) error {
 			x.tools[index].Deferred = false
 		}
 	}
-	x.assistantContext = declaration.Context + "\n\nAssistant runtime capabilities\nAssistant tool selectors prioritize initial tools; they do not restrict the ordinary conversation catalog or skills. A bound resource is the default target, and runtime checks determine which targets and operations the captured mode, caller and permissions allow."
+	catalog := "ordinary conversation catalog"
+	if skillsEnabled {
+		catalog += " or skills"
+	}
+	x.assistantContext = declaration.Context + "\n\nAssistant runtime capabilities\nAssistant tool selectors prioritize initial tools; they do not restrict the " + catalog + ". A bound resource is the default target, and runtime checks determine which targets and operations the captured mode, caller and permissions allow."
 	return nil
 }

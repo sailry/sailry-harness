@@ -1,7 +1,7 @@
 reader_read: "読み上げ"
 reader_stop: "読み上げを停止"
 reader_failed: "読み上げできません"
-shortcut_activate: "Sailry を表示"
+shortcut_activate: "%{app} を表示"
 shortcut_selection: "選択した文字を使用"
 shortcut_previous_conversation: "前の会話"
 shortcut_next_conversation: "次の会話"

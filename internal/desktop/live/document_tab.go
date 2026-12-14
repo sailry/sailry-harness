@@ -43,7 +43,8 @@ func (p *documentTabPreview) close() {
 	cancel := p.cancel
 	p.cancel = nil
 	img := p.file.Image
-	p.file.Image = nil
+	p.file = conversation.File{}
+	p.view = fileview.View{}
 	p.raw = nil
 	p.doc = fileview.Document{}
 	p.hasFallback = false
@@ -78,19 +79,23 @@ func (h *windowViewHost) openDocumentTab(spec view.DocumentTabSpec) bool {
 	if fileview.IsRichDocument(name) {
 		limit = uint64(fileview.DocumentLimit)
 	}
+	// Keep source buffers and reader closures out of the long-lived renderer.
+	read, openExternal, icon := spec.Read, spec.OpenExternal, spec.Icon
+	inline := read == nil
+	oversized := inline && uint64(len(spec.Data)) > limit
 	var inlineData []byte
-	if spec.Read == nil {
+	if inline && !oversized {
 		inlineData = bytes.Clone(spec.Data)
 	}
 	readBytes := func(ctx context.Context, progress func(copied, total uint64)) ([]byte, error) {
-		if spec.Read != nil {
-			data, err := spec.Read(ctx, limit, progress)
+		if read != nil {
+			data, err := read(ctx, limit, progress)
 			if err == nil && uint64(len(data)) > limit {
 				return nil, errPreviewLarge
 			}
 			return data, err
 		}
-		if uint64(len(inlineData)) > limit {
+		if oversized {
 			return nil, errPreviewLarge
 		}
 		return inlineData, nil
@@ -101,7 +106,7 @@ func (h *windowViewHost) openDocumentTab(spec view.DocumentTabSpec) bool {
 			return
 		}
 		if !root.App.CanHostModulePanel() {
-			root.openFilePreviewWithCallbacks(name, fileview.Callbacks{OpenExternal: spec.OpenExternal}, readBytes)
+			root.openFilePreviewWithCallbacks(name, fileview.Callbacks{OpenExternal: openExternal}, readBytes)
 			return
 		}
 
@@ -138,7 +143,7 @@ func (h *windowViewHost) openDocumentTab(spec view.DocumentTabSpec) bool {
 			Kind:  "document",
 			Key:   key,
 			Title: title,
-			Icon:  cmp.Or(spec.Icon, icons.FileText),
+			Icon:  cmp.Or(icon, icons.FileText),
 			BusyFunc: func() bool {
 				state.mu.Lock()
 				busy := !state.closed && state.file.State == conversation.PreviewLoading
@@ -155,7 +160,7 @@ func (h *windowViewHost) openDocumentTab(spec view.DocumentTabSpec) bool {
 				state.mu.Unlock()
 
 				callbacks := fileview.Callbacks{
-					OpenExternal: spec.OpenExternal,
+					OpenExternal: openExternal,
 				}
 				if curFile.State == conversation.PreviewReady && len(raw) > 0 {
 					if callbacks.OpenExternal == nil && root.canOpenLocalBytes() {
@@ -167,7 +172,7 @@ func (h *windowViewHost) openDocumentTab(spec view.DocumentTabSpec) bool {
 				}
 				if curFile.Kind == conversation.DocumentFile && curFile.State == conversation.PreviewReady {
 					callbacks.Render = func(c *ui.Context, f conversation.File) bool {
-						if root.richDocumentView(c, richDocumentSource{id: tabID, name: f.Name(), digest: digest, data: raw}) {
+						if root.richDocumentView(c, richDocumentSource{id: tabID, name: f.Name(), digest: digest, data: raw, immutable: inline}) {
 							return true
 						}
 						if hasFallback {

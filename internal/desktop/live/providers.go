@@ -50,7 +50,6 @@ func (r *Runtime) refreshModelCatalog() {
 		}
 		r.App.Settings.SetBusy(settings.BusyCatalog, false)
 		if ok {
-			r.fetchCompaction()
 			root := r.localRuntime()
 			if root.App != nil {
 				root.App.RefreshProviderUsage(r.controller.Target().String())
@@ -139,56 +138,6 @@ func samePresetPackages(a, b []protocol.PluginSummary) bool {
 		return x.Name == y.Name && x.Digest == y.Digest && x.SettingsRevision == y.SettingsRevision &&
 			x.Enabled == y.Enabled && x.Compatibility.Kind == y.Compatibility.Kind
 	})
-}
-
-// fetchCompaction reads the Node's compaction threshold off the UI thread.
-// A draft the user holds stays; only the saved value and revision move, and
-// never back to an older revision.
-func (r *Runtime) fetchCompaction() {
-	page := r.currentSettingsPage(settings.Providers)
-	if page == nil || !r.localRuntime().settingsSectionVisible(settings.Providers) {
-		return
-	}
-	r.async(func() {
-		result, err := r.controller.Do(page.target.Context, protocol.Command{Kind: "read_compaction_settings"})
-		r.enqueue(func(c *ui.Context) {
-			if !page.target.Current() || !r.localRuntime().settingsSectionVisible(settings.Providers) {
-				return
-			}
-			if err != nil {
-				r.reportKeys(c, err, "compaction_settings_load_failed", "compaction_settings_conflict", "compaction_settings_load_failed")
-				return
-			}
-			if value, ok := detail[protocol.ConversationCompactionSettings](result.Data); ok {
-				field := &r.App.Settings.Compaction
-				// A read the Node answered before a save can arrive after the
-				// save's answer; the older revision does not replace the newer.
-				if !field.Pending && value.Revision >= field.Revision {
-					pristine := field.Draft == field.Saved
-					field.Saved = float64(value.Percent)
-					if pristine {
-						field.Draft = field.Saved
-					}
-					field.Revision = value.Revision
-				}
-			}
-		})
-	})
-}
-
-// followCompaction reads the threshold again when the Node reports a
-// revision newer than the one the pages hold, as another controller's save
-// is. A save under way or a draft waits, as in the reference.
-func (r *Runtime) followCompaction() {
-	field := &r.App.Settings.Compaction
-	revision := r.snapshot().CompactionSettingsRevision
-	if field.Pending || field.Draft != field.Saved || revision == r.compactionObserved {
-		return
-	}
-	r.compactionObserved = revision
-	if field.Revision < revision {
-		r.fetchCompaction()
-	}
 }
 
 // presetBrand is the family an entry belongs to: its declared brand, else

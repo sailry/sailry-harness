@@ -115,6 +115,7 @@ func (b *demo) staging() *Conversation {
 	c.Waiting.Question = &composer.Ask{ID: tail.ID + "/ask", Prompt: b.t("staging.ask.prompt"),
 		Options: strings.Split(b.t("staging.ask.options"), "\n"), Disabled: true}
 	c.Session.Older, c.Session.OlderFailed = 12, true
+	c.Session.FillOnOpen = true
 	c.Session.Connection = cv.Reconnecting
 	c.Session.Diagnostic = &cv.Diagnostic{Title: b.t("staging.diagnostic"), Fields: [][2]string{
 		{"host", "staging-2"}, {"status", "503"}, {"type", "upstream_unavailable"}, {"request", "req_8f41c2…"},

@@ -1,12 +1,15 @@
 sidebar_workspace: Workspace
 sidebar_local_host: Local host
-chat_assets_current: Current session
+chat_assets_current: Session context
+chat_assets_bot: Bot context
+chat_assets_group: Group context
+chat_assets_generated: Generated outputs
 chat_assets_usage: Context usage
 chat_assets_project: Project session
 chat_assets_title: Activity
 chat_assets_activity: "Bots"
-chat_assets_progress: Progress
-chat_assets_output: Output
+chat_assets_progress: Task progress
+chat_assets_output: Session outputs
 chat_assets_sources: Sources
 chat_assets_no_activity: "No Bots"
 chat_assets_no_progress: No tasks

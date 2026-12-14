@@ -346,7 +346,7 @@ func (s *State) toolbar(c *ui.Context, valid, wide bool) {
 			AlignItems(ui.Center).Children(func() {
 			ui.Icon(c, icons.Search).FontSize(14).TextColor(p.MutedForeground)
 			ui.TextInputBase(c.Key("input"), &s.filter).Grow(1).FontSize(kit.RowFont).Placeholder(i18n.T(c, "directory_filter")).
-				Label(i18n.T(c, "directory_filter")).PlaceholderColor(p.MutedForeground).Disabled(!valid)
+				Label(i18n.T(c, "directory_filter")).PlaceholderColor(p.HeadingInk()).Disabled(!valid)
 			if s.filter != "" {
 				kit.IconButton(c.Key("clear"), icons.Close, i18n.T(c, "directory_filter"), 20, false).OnClick(func() { s.filter = "" })
 			}

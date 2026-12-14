@@ -12,7 +12,7 @@ form_passphrase_hint: 私钥口令（可选）
 host_install: 安装并连接
 host_pairing_mode: "配对码"
 host_ssh_mode: "SSH 安装"
-host_install_hint: "在服务器上安装 Sailry 并连接"
+host_install_hint: "在服务器上安装 %{app} 并连接"
 host_ssh_agent_hint: "使用此电脑 SSH Agent 中已加载的密钥登录"
 ssh_authentication: 认证方式
 pairing_connect: "连接设备"

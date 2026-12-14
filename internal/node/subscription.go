@@ -6,7 +6,6 @@ import (
 	"sync"
 
 	"github.com/sailry/sailry-harness/internal/link"
-	"github.com/sailry/sailry-harness/internal/node/moduleapi"
 	"github.com/sailry/sailry-harness/internal/node/store"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
@@ -41,6 +40,9 @@ func (node *Node) subscribe(ctx context.Context, caller protocol.NodeID, topic p
 	if topic.Kind == "terminal" {
 		return nil, moduleUnavailable("terminal")
 	}
+	if !connectorsCompiled && (topic.Kind == "connector_login" || topic.Kind == "connections") {
+		return nil, connectorsUnavailable()
+	}
 	if topic.Kind == "provider_login" || topic.Kind == "connector_login" || topic.Kind == "connections" {
 		return node.subscribeAuth(ctx, caller, topic)
 	}
@@ -51,6 +53,9 @@ func (node *Node) subscribe(ctx context.Context, caller protocol.NodeID, topic p
 		return node.subscribeScopedInstallations(ctx, caller, topic)
 	}
 	if topic.Kind == "browser" {
+		if !browserCompiled {
+			return nil, browserUnavailable()
+		}
 		return node.browsers.subscribe(caller)
 	}
 	if topic.Kind == "python" {
@@ -92,21 +97,14 @@ func (node *Node) subscribe(ctx context.Context, caller protocol.NodeID, topic p
 
 func (node *Node) subscribeModuleTopic(ctx context.Context, caller protocol.NodeID, topic protocol.Topic) (link.Subscription, bool, error) {
 	node.profileServices.mu.RLock()
-	entries := append([]profileModuleServiceEntry(nil), node.profileServices.order...)
+	handler := node.profileServices.byTopic[topic.Kind]
 	node.profileServices.mu.RUnlock()
-	for _, entry := range entries {
-		handler, ok := entry.service.(moduleapi.TopicHandler)
-		if !ok {
-			continue
-		}
-		for _, kind := range handler.RegisteredTopics() {
-			if kind == topic.Kind {
-				sub, err := handler.SubscribeTopic(ctx, caller, topic)
-				return sub, true, err
-			}
-		}
+	if handler == nil {
+		return nil, false, nil
 	}
-	return nil, false, nil
+	sub, err := handler.SubscribeTopic(ctx, caller, topic)
+	return sub, true, err
+
 }
 
 func (node *Node) subscribeNodeResume(ctx context.Context, resume protocol.NodeResumeTopic) (link.Subscription, error) {

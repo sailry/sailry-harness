@@ -20,12 +20,30 @@ import (
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
+func skillPluginCommand(kind string) bool {
+	switch kind {
+	case "search_skill_catalog", "discover_skills", "discover_registry_skill", "install_registry_skill", "install_skill", "read_skill_document", "discover_skill_upload", "discover_local_skills", "install_skill_upload":
+		return true
+	}
+	return false
+}
+
+func skillCommand(kind string) bool {
+	switch kind {
+	case "install_role_skill", "read_role_skills", "put_role_skill", "remove_role_skill", "set_role_skill_enabled":
+		return true
+	}
+	return skillPluginCommand(kind)
+}
+
 func pluginCommand(kind string) bool {
+	if skillPluginCommand(kind) {
+		return plugins.SkillsEnabled
+	}
 	switch kind {
 	case "list_plugins", "read_plugin", "read_plugin_version", "read_plugin_settings", "read_plugin_secret", "save_plugin_settings", "set_plugin_enabled", "remove_plugin",
 		"install_plugin", "install_plugin_source", "install_catalog_plugin", "set_plugin_pinned", "install_bundled_plugin", "install_plugin_upload", "upload_plugin", "inspect_plugin_upload",
-		"search_plugin_catalog", "search_skill_catalog", "read_catalog_plugin", "read_catalog_plugin_info", "inspect_plugin_source", "check_plugin_update", "check_plugin_updates",
-		"discover_skills", "discover_registry_skill", "install_registry_skill", "install_skill", "read_skill_document", "discover_skill_upload", "discover_local_skills", "install_skill_upload",
+		"search_plugin_catalog", "read_catalog_plugin", "read_catalog_plugin_info", "inspect_plugin_source", "check_plugin_update", "check_plugin_updates",
 		"read_plugin_value", "write_plugin_value", "write_indexed_plugin_value", "remove_plugin_value", "list_plugin_keys", "search_plugin_values",
 		"read_plugin_conversation_value", "write_plugin_conversation_value", "remove_plugin_conversation_value", "plugin_transaction",
 		"call_plugin", "read_plugin_callback", "cancel_plugin_call", "request_plugin_http", "dispatch", "stop_dispatch_turn",
@@ -150,6 +168,9 @@ type pluginPreparation struct {
 }
 
 func (node *Node) preparePluginCommand(ctx context.Context, caller protocol.NodeID, request protocol.Request, report installations.Report) (pluginPreparation, error) {
+	if !plugins.SkillsEnabled && skillPluginCommand(request.Command.Kind) {
+		return pluginPreparation{}, plugins.SkillsUnavailable()
+	}
 	var prepared pluginPreparation
 	if request.Command.Kind == "plugin_transaction" {
 		if err := node.renewCommandProvider(ctx, request); err != nil {
@@ -448,6 +469,9 @@ func (node *Node) mutatePluginCommand(ctx context.Context, db *sql.Conn, caller 
 }
 
 func (node *Node) readPluginCommand(ctx context.Context, caller protocol.NodeID, request protocol.Request) (protocol.Output, error) {
+	if !plugins.SkillsEnabled && skillPluginCommand(request.Command.Kind) {
+		return protocol.Output{}, plugins.SkillsUnavailable()
+	}
 	if input, ok := request.Command.Data.(*protocol.CommandReadPluginViewPayload); ok {
 		return node.readPluginView(ctx, *input)
 	}
@@ -457,7 +481,7 @@ func (node *Node) readPluginCommand(ctx context.Context, caller protocol.NodeID,
 	if request.Command.Kind == "list_plugin_models" || request.Command.Kind == "resolve_plugin_model" {
 		return node.pluginModelCatalog(ctx, request)
 	}
-	if request.Command.Kind == "search_plugin_values" {
+	if knowledgeAvailable && request.Command.Kind == "search_plugin_values" {
 		page, err := node.knowledge.SearchStorage(ctx, request)
 		return protocol.Output{Kind: "plugin_search", Data: page}, err
 	}

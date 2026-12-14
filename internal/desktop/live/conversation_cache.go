@@ -301,6 +301,12 @@ func (r *Runtime) projectConversation(cv *viewmodel.Conversation, id protocol.Se
 		r.conversationCache[id] = copied
 	} else {
 		p = r.prepareConversation(id, state, language)
+		// Synchronous watches have no feed publication. Retain the same
+		// immutable facts for this generation, never the mutable view.
+		if copied.ok && copied.generation != 0 && r.conversationCopies != nil {
+			copied.controls = p.controls
+			r.conversationCopies[id] = copied
+		}
 	}
 	v := &p.view
 	cv.Turns, cv.Session, cv.Waiting, cv.Queue = v.Turns, v.Session, v.Waiting, v.Queue

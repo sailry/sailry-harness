@@ -109,7 +109,7 @@ func (node *Node) pluginTools(ctx context.Context, invocation *store.AgentInvoca
 				continue
 			}
 			server, exists := configuration.Servers[entry.Name]
-			if !exists {
+			if !exists || (!computerCompiled && computerServer(server)) {
 				continue
 			}
 			candidates = append(candidates, pluginMCPBinding{info: info, settings: settings, server: entry.Name, configuration: server})

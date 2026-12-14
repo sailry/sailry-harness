@@ -9,6 +9,7 @@ import (
 	"reflect"
 	"slices"
 
+	"github.com/sailry/sailry-harness/internal/node/contract"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
@@ -57,23 +58,7 @@ func readInputRecipient(input protocol.ConversationInput) (inputRecipient, error
 }
 
 func readInputRoles(input protocol.ConversationInput) ([]protocol.RoleReference, error) {
-	var roles []protocol.RoleReference
-	seen := map[protocol.RoleID]bool{}
-	for _, reference := range input.References {
-		if reference.Target.Kind != "agent" {
-			continue
-		}
-		role, ok := protocol.DataAs[protocol.RoleReference](reference.Target.Data)
-		if !ok || role.ID == (protocol.RoleID{}) || role.Revision == 0 || role.Revision > math.MaxInt64 {
-			return nil, invalid("agent recipient requires a role ID and revision")
-		}
-		if seen[role.ID] {
-			return nil, invalid("references require distinct targets and bounded labels")
-		}
-		seen[role.ID] = true
-		roles = append(roles, role)
-	}
-	return roles, nil
+	return contract.ReadInputRoles(input)
 }
 
 func allowMultiAgentRecipients(session protocol.Session) bool {

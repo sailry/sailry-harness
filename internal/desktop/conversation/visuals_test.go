@@ -551,12 +551,11 @@ func diagramFailed(tt *ui.Tester) bool {
 	return tt.HasText("Diagram failed")
 }
 
-// coded counts the code blocks of mermaid source in the window, by their
-// headers.
+// coded counts Mermaid source cards by their accessible language.
 func coded(tt *ui.Tester) int {
 	n := 0
-	for _, text := range tt.Texts() {
-		if text == "mermaid" {
+	for _, node := range tt.AccessAll() {
+		if node.Role == ui.RoleGroup && node.Name == "Code, mermaid" {
 			n++
 		}
 	}
@@ -691,7 +690,7 @@ func checkDiagrams(t *testing.T) {
 				if pictures(tt) != 0 || diagramFailed(tt) {
 					t.Errorf("%d pictures, failed %v: %q", pictures(tt), diagramFailed(tt), tt.Texts())
 				}
-				// A long block's header is above the window.
+				// A long block can start above the window.
 				if !tc.long && (coded(tt) != 1 || !tt.HasText("Done.")) {
 					t.Errorf("%d code blocks: %q", coded(tt), tt.Texts())
 				}

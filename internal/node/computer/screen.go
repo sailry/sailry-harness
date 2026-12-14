@@ -15,12 +15,14 @@ const (
 
 var ErrScreenTimeout = errors.New("timed out after 10 minutes waiting for the executor screen")
 
-// Screen is shared by all users and turns on a Node. Admission is FIFO between
-// turns. Calls from the owning turn may reuse it until settlement or idle expiry.
+// Screen is shared by all users and turns on a Node. Operations queue in
+// conflict order; a request for an unrelated window can bypass a blocked one.
+// Whole-turn reservations retain their original exclusive, idle-expiring gate.
 type Screen struct {
 	mu             sync.Mutex
 	owner          *ScreenTask
-	active         int
+	active         int // operations on the whole-turn reservation
+	running        []*screenWaiter
 	idle           *time.Timer
 	queue          []*screenWaiter
 	paused         bool
@@ -57,9 +59,7 @@ func (screen *Screen) SetPaused(paused bool) {
 			close(screen.pauseCh)
 			screen.pauseCh = nil
 		}
-		if screen.owner == nil && len(screen.queue) > 0 {
-			screen.advance()
-		}
+		screen.advance()
 	}
 	listeners := make([]func(bool), 0, len(screen.pauseListeners))
 	for _, fn := range screen.pauseListeners {
@@ -91,7 +91,27 @@ func (screen *Screen) OnPauseChange(fn func(bool)) func() {
 	}
 }
 
+// Zero means a single exclusive operation. Never infer a window from a
+// display name or the last session to use the screen.
+type screenAccess struct {
+	window  string
+	read    bool
+	reserve bool
+}
+
+func (a screenAccess) conflicts(b screenAccess) bool {
+	if a.window == "" || b.window == "" {
+		return true
+	}
+	return a.window == b.window && !(a.read && b.read)
+}
+
+// Bound simultaneous helper calls (particularly large image replies).
+const maxScreenCalls = 8
+
 type screenWaiter struct {
+	access  screenAccess
+	blocker string
 	task    *ScreenTask
 	ctx     context.Context
 	ready   chan struct{}
@@ -101,10 +121,11 @@ type screenWaiter struct {
 
 // ScreenTask has the lifetime of one captured computer tool set for a turn.
 type ScreenTask struct {
-	screen *Screen
-	label  string
-	closed bool          // guarded by screen.mu
-	doneCh chan struct{} // closed under screen.mu when task.closed becomes true
+	screen  *Screen
+	label   string
+	windows windowInventory // guarded by screen.mu
+	closed  bool            // guarded by screen.mu
+	doneCh  chan struct{}   // closed under screen.mu when task.closed becomes true
 }
 
 func (screen *Screen) Task(label string) *ScreenTask {
@@ -114,6 +135,10 @@ func (screen *Screen) Task(label string) *ScreenTask {
 // Acquire returns the release for this operation. notify scopes a transient
 // conversation notice to the time actually spent waiting for another turn.
 func (task *ScreenTask) Acquire(ctx context.Context, notify func(string) func()) (func(), error) {
+	return task.acquire(ctx, screenAccess{reserve: true}, notify)
+}
+
+func (task *ScreenTask) acquire(ctx context.Context, access screenAccess, notify func(string) func()) (func(), error) {
 	screen := task.screen
 	for {
 		screen.mu.Lock()
@@ -135,16 +160,20 @@ func (task *ScreenTask) Acquire(ctx context.Context, notify func(string) func())
 			return nil, context.Canceled
 		}
 	}
-	if screen.owner == nil || screen.owner == task {
-		screen.activate(task)
+	w := &screenWaiter{task: task, access: access}
+	w.checkWindow()
+	if blocker := screen.blockedBy(w, screen.queue); blocker == nil {
+		screen.grant(w)
 		screen.mu.Unlock()
-		return sync.OnceFunc(task.done), nil
+		return sync.OnceFunc(w.release), nil
+	} else {
+		w.blocker = blocker.label
 	}
 	wait, cancel := context.WithTimeoutCause(ctx, screenWait, ErrScreenTimeout)
 	defer cancel()
-	w := &screenWaiter{task: task, ctx: wait, ready: make(chan struct{}), changed: make(chan struct{}, 1)}
+	w.ctx, w.ready, w.changed = wait, make(chan struct{}), make(chan struct{}, 1)
 	screen.queue = append(screen.queue, w)
-	label := screen.owner.label
+	label := w.blocker
 	screen.mu.Unlock()
 	var hide func()
 	defer func() {
@@ -168,20 +197,18 @@ waiting:
 				hide = nil
 			}
 			screen.mu.Lock()
-			if w.granted || task.closed || (screen.owner == nil && !screen.paused) {
+			if w.granted || task.closed {
 				screen.mu.Unlock()
 				break waiting
 			}
-			label = ""
-			if screen.owner != nil {
-				label = screen.owner.label
-			}
+			label = w.blocker
 			screen.mu.Unlock()
 		}
 	}
 	screen.mu.Lock()
 	if !w.granted {
 		screen.queue = slices.DeleteFunc(screen.queue, func(item *screenWaiter) bool { return item == w })
+		screen.advance()
 		screen.mu.Unlock()
 		if err := context.Cause(wait); err != nil {
 			return nil, err
@@ -191,17 +218,62 @@ waiting:
 	closed := task.closed
 	screen.mu.Unlock()
 	if closed {
-		task.done()
+		w.release()
 		return nil, context.Canceled
 	}
 	if err := context.Cause(wait); err != nil {
-		task.done()
+		w.release()
 		return nil, err
 	}
-	return sync.OnceFunc(task.done), nil
+	return sync.OnceFunc(w.release), nil
 }
 
-// activate and advance run under the screen mutex.
+// All scheduler decisions run under screen.mu. A queued exclusive call is a
+// fence: later readers must not keep it waiting indefinitely.
+func (screen *Screen) blockedBy(w *screenWaiter, earlier []*screenWaiter) *ScreenTask {
+	if screen.owner != nil {
+		if w.access.reserve && screen.owner == w.task {
+			return nil
+		}
+		return screen.owner
+	}
+	for _, active := range screen.running {
+		if active.access.conflicts(w.access) {
+			return active.task
+		}
+	}
+	if len(screen.running) >= maxScreenCalls {
+		return screen.running[0].task
+	}
+	for _, queued := range earlier {
+		if queued.access.conflicts(w.access) {
+			return queued.task
+		}
+	}
+	return nil
+}
+
+func (screen *Screen) grant(w *screenWaiter) {
+	w.granted = true
+	if w.access.reserve {
+		screen.activate(w.task)
+	} else {
+		screen.running = append(screen.running, w)
+	}
+}
+
+func (w *screenWaiter) release() {
+	if w.access.reserve {
+		w.task.done()
+		return
+	}
+	screen := w.task.screen
+	screen.mu.Lock()
+	screen.running = slices.DeleteFunc(screen.running, func(item *screenWaiter) bool { return item == w })
+	screen.advance()
+	screen.mu.Unlock()
+}
+
 func (screen *Screen) activate(task *ScreenTask) {
 	if screen.idle != nil {
 		screen.idle.Stop()
@@ -211,27 +283,43 @@ func (screen *Screen) activate(task *ScreenTask) {
 	screen.active++
 }
 
-func (screen *Screen) advance() {
-	screen.owner = nil
-	if screen.paused {
-		return
+// A queued observation may outlive its inventory. Downgrade before each
+// admission decision so expired targets become exclusive in queue order.
+func (w *screenWaiter) checkWindow() {
+	if id := w.access.window; id != "" && (!w.task.windows.ids[id] || !time.Now().Before(w.task.windows.until)) {
+		w.access = screenAccess{}
 	}
-	screen.queue = slices.DeleteFunc(screen.queue, func(w *screenWaiter) bool {
-		switch {
-		case w.task.closed || w.ctx.Err() != nil:
-		case screen.owner == nil || screen.owner == w.task:
-			screen.activate(w.task)
-			w.granted = true
-		default:
+}
+
+func (screen *Screen) advance() {
+	pending := screen.queue[:0]
+	for _, w := range screen.queue {
+		if w.task.closed || w.ctx.Err() != nil {
+			close(w.ready)
+			continue
+		}
+		w.checkWindow()
+		blocker := screen.blockedBy(w, pending)
+		if !screen.paused && blocker == nil {
+			screen.grant(w)
+			close(w.ready)
+			continue
+		}
+		label := ""
+		if blocker != nil && !screen.paused {
+			label = blocker.label
+		}
+		if w.blocker != label {
+			w.blocker = label
 			select {
 			case w.changed <- struct{}{}:
 			default:
 			}
-			return false
 		}
-		close(w.ready)
-		return true
-	})
+		pending = append(pending, w)
+	}
+	clear(screen.queue[len(pending):])
+	screen.queue = pending
 }
 
 func (task *ScreenTask) done() {
@@ -243,6 +331,7 @@ func (task *ScreenTask) done() {
 		return
 	}
 	if task.closed {
+		screen.owner = nil
 		screen.advance()
 		return
 	}
@@ -254,6 +343,7 @@ func (task *ScreenTask) done() {
 		defer screen.mu.Unlock()
 		if screen.idle == timer {
 			screen.idle = nil
+			screen.owner = nil
 			screen.advance()
 		}
 	})
@@ -268,25 +358,17 @@ func (task *ScreenTask) Finish() {
 	defer screen.mu.Unlock()
 	if !task.closed {
 		task.closed = true
+		task.windows = windowInventory{}
 		if task.doneCh != nil {
 			close(task.doneCh)
 		}
 	}
-	if screen.owner == task {
-		if screen.active == 0 {
-			if screen.idle != nil {
-				screen.idle.Stop()
-				screen.idle = nil
-			}
-			screen.advance()
+	if screen.owner == task && screen.active == 0 {
+		if screen.idle != nil {
+			screen.idle.Stop()
+			screen.idle = nil
 		}
-		return
+		screen.owner = nil
 	}
-	screen.queue = slices.DeleteFunc(screen.queue, func(w *screenWaiter) bool {
-		if w.task != task {
-			return false
-		}
-		close(w.ready)
-		return true
-	})
+	screen.advance()
 }

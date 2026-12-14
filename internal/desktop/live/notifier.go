@@ -39,6 +39,7 @@ type Notifier struct {
 	deliver       func(id, title, body, session string)
 	present       func(*viewmodel.Notice) bool
 	locale        func() string
+	catalog       *i18n.Catalog
 	closed        bool
 }
 
@@ -106,6 +107,13 @@ func (n *Notifier) SetPresent(f func(*viewmodel.Notice) bool) {
 	n.mu.Unlock()
 }
 func (n *Notifier) SetLocale(f func() string) { n.mu.Lock(); n.locale = f; n.mu.Unlock() }
+
+// SetCatalog uses the host's localized identity for system notifications.
+func (n *Notifier) SetCatalog(catalog *i18n.Catalog) {
+	n.mu.Lock()
+	n.catalog = catalog
+	n.mu.Unlock()
+}
 func (n *Notifier) Close() {
 	n.mu.Lock()
 	if n.closed {
@@ -252,7 +260,7 @@ func (n *Notifier) flush() {
 		n.mu.Unlock()
 		return
 	}
-	held, list, deliver, present, locale := n.held, n.pending, n.deliver, n.present, n.locale
+	held, list, deliver, present, locale, catalog := n.held, n.pending, n.deliver, n.present, n.locale, n.catalog
 	n.held, n.pending = nil, nil
 	n.mu.Unlock()
 	flags := n.prefs.Data.Notifications
@@ -288,7 +296,7 @@ func (n *Notifier) flush() {
 		if locale != nil {
 			language = i18n.Match(locale())
 		}
-		title, body := noticeText(projected, language)
+		title, body := localizedNoticeText(projected, language, catalog)
 		n.mu.Lock()
 		if n.sent == nil {
 			n.sent = map[string]client.Notice{}
@@ -302,6 +310,13 @@ func (n *Notifier) flush() {
 // noticeText is what a notice says in a language. A package's heading goes
 // above the notice's own title, which then leads the body.
 func noticeText(notice *viewmodel.Notice, language string) (title, body string) {
+	return localizedNoticeText(notice, language, nil)
+}
+
+func localizedNoticeText(notice *viewmodel.Notice, language string, catalog *i18n.Catalog) (title, body string) {
+	if catalog == nil {
+		catalog = i18n.New()
+	}
 	title, body = notice.Title, notice.Message
 	if heading := shell.NoticeHeading(notice, language); heading != "" {
 		parts := []string{}
@@ -313,7 +328,10 @@ func noticeText(notice *viewmodel.Notice, language string) (title, body string) 
 		return heading, strings.Join(parts, "\n")
 	}
 	if notice.TitleKey != "" {
-		title = i18n.In(language, notice.TitleKey)
+		title = catalog.In(language, notice.TitleKey)
+	}
+	if strings.TrimSpace(title) == "" {
+		title = catalog.In(language, "app")
 	}
 	return title, body
 }

@@ -1,7 +1,6 @@
 package settings
 
 import (
-	"strings"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -9,6 +8,7 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/kit"
 	"github.com/sailry/sailry-harness/internal/desktop/preview"
 	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
+	"github.com/sailry/sailry-harness/internal/identity"
 )
 
 // The settings' view model: the boundary between the pages and their
@@ -152,31 +152,31 @@ type Model struct {
 	ManagedNode  string
 	ManagedHosts func() []ProviderHost
 	// Live keeps later-phase controls unavailable and routes saves to the Client.
-	Live                bool
-	SavePower           func()
-	SaveSandbox         func()
-	SaveHooks           func(HookSettings) bool
-	HooksContext        func() (HookTarget, bool)
-	HooksSandboxed      func() bool
-	ConcurrencyReadOnly bool
-	TeamActions         *TeamActions
-	ModelPickerHooks    *kit.ModelPickerHooks
-	SaveTelemetry       func()
-	ResetTelemetry      func()
-	SendDiagnostics     func()
-	RecentDiagnostic    func() (time.Time, func())
-	SaveTerminal        func()
-	ProviderActions     ProviderActions
-	ConnectorActions    *ConnectorActions
-	PackageActions      *PackageActions
-	AppearanceActions   *AppearanceActions
-	ModelActions        *ModelActions
+	Live              bool
+	SavePower         func()
+	SaveSandbox       func()
+	SaveHooks         func(HookSettings) bool
+	HooksContext      func() (HookTarget, bool)
+	HooksSandboxed    func() bool
+	TeamActions       *TeamActions
+	ModelPickerHooks  *kit.ModelPickerHooks
+	SaveTelemetry     func()
+	ResetTelemetry    func()
+	SendDiagnostics   func()
+	RecentDiagnostic  func() (time.Time, func())
+	SaveTerminal      func()
+	ProviderActions   ProviderActions
+	ConnectorActions  *ConnectorActions
+	PackageActions    *PackageActions
+	AppearanceActions *AppearanceActions
+	ModelActions      *ModelActions
 	// PermissionActions are the live permissions page's; the preview has none.
 	PermissionActions *PermissionActions
 	// General.
-	Language       int // of Languages
-	HideHosts      bool
-	SidebarMetrics bool
+	Language          int // of Languages
+	HideHosts         bool
+	HideDeviceMetrics bool
+	SidebarMetrics    bool
 	// Memory is this Desktop's memory by class, projected by the live
 	// runtime while Experimental shows; nil hides its map.
 	Memory []kit.TreemapGroup
@@ -190,12 +190,17 @@ type Model struct {
 	Telemetry               Stored[Telemetry]
 
 	// Conversation.
-	Sandbox           Stored[bool]
-	ExecutionSettings []ExecutionSetting
-	SessionOrder      int     // 0 created, 1 updated, 2 name: a sidebar.Sort
-	MessageDisplay    int     // 0 detailed, 1 compact
-	MessageSendMode   int     // 0 tab_queue (Tab queues, Enter guides), 1 enter_queue (Enter queues, Tab guides)
-	TextSize          float64 // 12..18, a pixel a step; DefaultTextSize unless chosen
+	Compaction          Stored[float64]
+	SaveCompaction      func()
+	Concurrency         Stored[float64]
+	SaveConcurrency     func()
+	ConcurrencyReadOnly bool
+	Sandbox             Stored[bool]
+	ExecutionSettings   []ExecutionSetting
+	SessionOrder        int     // 0 created, 1 updated, 2 name: a sidebar.Sort
+	MessageDisplay      int     // 0 detailed, 1 compact
+	MessageSendMode     int     // 0 tab_queue (Tab queues, Enter guides), 1 enter_queue (Enter queues, Tab guides)
+	TextSize            float64 // 12..18, a pixel a step; DefaultTextSize unless chosen
 	// ViewZoom is the interface size, an index of preferences.ViewZoomLevels:
 	// 0 for 100%.
 	ViewZoom        int
@@ -217,20 +222,18 @@ type Model struct {
 	info              *modelInfo // the model whose details show
 	dropping          *modelInfo // the model whose removal is asked
 
-	// Providers (settings/providers): the channels, the directory's
-	// brands, the catalog, the compaction threshold and the family
-	// filter ("" for all).
+	// Providers: the channels, brands, catalog and family filter ("" for all).
 	Channels       []preview.Channel
 	ChannelsByNode map[string][]preview.Channel
 	Brands         []preview.Brand
 	Catalog        preview.Catalog
-	Compaction     Stored[float64]
 	Family         string
 	// Media models: the model each of viewmodel.MediaKinds uses, by its
 	// MediaOption.Key, "" following the conversation model; the models
 	// offered; and the saved choices that can no longer run. SaveMedia sends
 	// the draft at its revision.
 	Media            Stored[[4]string]
+	AI               *AIEditor
 	MediaOptions     []viewmodel.MediaOption
 	MediaUnavailable [4]bool
 	SaveMedia        func()
@@ -243,7 +246,6 @@ type Model struct {
 
 	Teams            []preview.Team
 	Roles            []preview.Role
-	Concurrency      Stored[float64]
 	TeamPageState    TeamPageState
 	TeamChannels     []preview.Channel
 	TeamModelOptions []kit.ModelOption
@@ -320,8 +322,12 @@ type Model struct {
 	Knowledge         LocalModels // embedding models (knowledge-settings)
 	LocalModelsStatus string
 	// Collections span the controller's own and directly connected Nodes.
-	Collections []viewmodel.KnowledgeCollection
-	Decision    LocalModels // decision models
+	Collections        []viewmodel.KnowledgeCollection
+	CollectionsLoading bool
+	CollectionsFailed  bool
+	CollectionsPartial bool
+	RefreshCollections func()
+	Decision           LocalModels // decision models
 
 	// Permissions.
 	Permissions             []preview.Permission
@@ -371,19 +377,7 @@ func (m *Model) DisplayProductName(lang string) string {
 	if m == nil {
 		return ""
 	}
-	if len(m.LocalizedProductNames) > 0 {
-		if raw := strings.TrimSpace(lang); raw != "" {
-			if name := strings.TrimSpace(m.LocalizedProductNames[raw]); name != "" {
-				return name
-			}
-			if matched := i18n.Match(raw); matched != "" {
-				if name := strings.TrimSpace(m.LocalizedProductNames[matched]); name != "" {
-					return name
-				}
-			}
-		}
-	}
-	return strings.TrimSpace(m.ProductName)
+	return (identity.Desktop{Name: m.ProductName, LocalizedNames: m.LocalizedProductNames}).NameForLocale(lang)
 }
 
 // Languages are the language choices.
@@ -404,17 +398,18 @@ func NewModel(d *preview.Settings) *Model {
 	td := preview.TeamsData()
 	ex := preview.ExtensionsData()
 	m := &Model{
-		Channels: pr.Channels, Brands: pr.Brands, Catalog: pr.Catalog, Compaction: stored(pr.Compaction),
+		Channels: pr.Channels, Brands: pr.Brands, Catalog: pr.Catalog,
 		Media: stored([4]string{}), MediaOptions: pr.Media,
 		Services: cn.Services, ConnTypes: cn.Types, ConnAccounts: cn.Accounts,
-		Teams: td.Teams, Roles: td.Roles, Concurrency: stored(td.Concurrency),
+		Teams: td.Teams, Roles: td.Roles,
 		Packages: ex.Packages, SkillList: ex.Skills, Themes: ex.Themes, Library: ex.Library,
 		MarketCatalog: MarketCatalog{MarketPlugins: ex.Catalog, MarketSkills: ex.Market},
 		Notify:        [4]bool{true, true, true, true}, Toast: 1,
 		Power:                stored(d.PreventSleep),
 		Telemetry:            stored(Telemetry{Errors: d.Errors, Metrics: d.Metrics}),
 		PersonalInstructions: &PersonalInstructions{Known: true},
-		Sandbox:              stored(d.Sandbox), TextSize: DefaultTextSize, SessionOrder: 1,
+		Compaction:           stored(d.Compaction), Concurrency: stored(d.Concurrency),
+		Sandbox: stored(d.Sandbox), TextSize: DefaultTextSize, SessionOrder: 1,
 		Keys:        NewKeys(),
 		Microphones: d.Microphones, Speech: d.Speech,
 		Host:   stored(TerminalHost{Env: d.Env}),

@@ -9,9 +9,11 @@ import (
 
 	"github.com/MoeForge/moego/base64"
 	"github.com/sailry/sailry-harness/internal/localmodels"
-	"github.com/sailry/sailry-harness/internal/localmodels/ocr"
+	"github.com/sailry/sailry-harness/internal/localmodels/raster"
 	"github.com/sailry/sailry-harness/internal/node/files"
+	"github.com/sailry/sailry-harness/internal/node/moduleapi"
 	"github.com/sailry/sailry-harness/internal/office"
+	"github.com/sailry/sailry-harness/internal/pdfrender"
 	"github.com/sailry/sailry-harness/internal/protocol"
 	"lukechampine.com/blake3"
 )
@@ -44,7 +46,7 @@ func (node *Node) inspectDocumentOptions(ctx context.Context, name string, data 
 		if err != nil {
 			return protocol.DefaultOfficeInspection(), err
 		}
-		parts, err = node.scannedParts(ctx, data, parts, localmodels.Interactive)
+		parts, err = node.scannedParts(ctx, data, parts, moduleapi.OCRRequest{})
 		if err != nil {
 			return protocol.DefaultOfficeInspection(), err
 		}
@@ -71,7 +73,7 @@ func (node *Node) renderPDFPages(ctx context.Context, name string, data []byte, 
 	if !office.IsPDF(name, data) {
 		return out, &protocol.Fault{Code: protocol.ErrorCodeInvalidRequest, Message: "PDF: page image rendering is only supported for PDF documents"}
 	}
-	document, err := ocr.OpenPDF(ctx, data)
+	document, err := pdfrender.OpenPDF(ctx, data)
 	if err != nil {
 		return out, &protocol.Fault{Code: protocol.ErrorCodeInvalidRequest, Message: fmt.Sprintf("PDF: %v", err)}
 	}
@@ -126,7 +128,7 @@ func (node *Node) renderPDFPages(ctx context.Context, name string, data []byte, 
 			return out, &protocol.Fault{Code: protocol.ErrorCodeCancelled, Message: "PDF page rendering was cancelled"}
 		}
 		rendered, err := document.RenderImage(int(page-1), protocol.MAX_IMAGE_SIDE)
-		if errors.Is(err, ocr.ErrPageSize) {
+		if errors.Is(err, pdfrender.ErrPageSize) {
 			return out, &protocol.Fault{Code: protocol.ErrorCodeInvalidRequest, Message: fmt.Sprintf("PDF: %v", err)}
 		}
 		if err != nil {
@@ -150,74 +152,15 @@ func (node *Node) renderPDFPages(ctx context.Context, name string, data []byte, 
 
 // documentParts extracts the parts of a document; lane orders its OCR work.
 func (node *Node) documentParts(ctx context.Context, name string, data []byte, lane localmodels.Lane) ([]office.Part, error) {
-	if ocr.Supported(name) {
-		return node.imageParts(ctx, data, lane)
+	if raster.Supported(name) {
+		return node.imageParts(ctx, data, moduleapi.OCRRequest{Background: lane == localmodels.Background})
 	}
 	parts, err := office.Parts(name, data)
 	if err != nil {
 		return nil, err
 	}
 	if office.IsPDF(name, data) {
-		return node.scannedParts(ctx, data, parts, lane)
-	}
-	return parts, nil
-}
-
-// scannedParts fills the pages of a PDF that have no text with recognized
-// text. Without a configured OCR model the pages stay as extracted.
-func (node *Node) scannedParts(ctx context.Context, data []byte, parts []office.Part, lane localmodels.Lane) ([]office.Part, error) {
-	blank := func(part office.Part) bool { return strings.TrimSpace(part.Text) == "" }
-	scanned := false
-	for _, part := range parts {
-		scanned = scanned || blank(part)
-	}
-	if !scanned {
-		return parts, nil
-	}
-	resource, err := node.ocrResource(ctx)
-	if notConfigured(err) {
-		return parts, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	document, err := ocr.OpenPDF(ctx, data)
-	if err != nil {
-		return nil, ocrFailure(err)
-	}
-	defer document.Close()
-	total := document.Pages()
-	for index := range parts {
-		if !blank(parts[index]) {
-			continue
-		}
-		pageIdx := index
-		if parts[index].Position.Kind == "page" {
-			if payload, ok := parts[index].Position.Data.(protocol.KnowledgePositionPagePayload); ok && payload.Page > 0 {
-				pageIdx = int(payload.Page - 1)
-			}
-		}
-		if pageIdx < 0 || pageIdx >= total {
-			return nil, &protocol.Fault{Code: protocol.ErrorCodeInvalidRequest, Message: "PDF page count changed during extraction"}
-		}
-		if ctx.Err() != nil {
-			return nil, ocrCancelled()
-		}
-		image, err := document.Render(pageIdx)
-		if errors.Is(err, ocr.ErrPageSize) {
-			return nil, &protocol.Fault{Code: protocol.ErrorCodeInvalidRequest, Message: err.Error()}
-		}
-		if err != nil {
-			return nil, ocrFailure(err)
-		}
-		text, err := node.recognize(ctx, resource, image, lane)
-		if notConfigured(err) {
-			return parts, nil
-		}
-		if err != nil {
-			return nil, err
-		}
-		parts[index].Text = text
+		return node.scannedParts(ctx, data, parts, moduleapi.OCRRequest{Background: lane == localmodels.Background})
 	}
 	return parts, nil
 }

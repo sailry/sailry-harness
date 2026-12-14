@@ -13,8 +13,18 @@ import (
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
+// deviceManager is optional. Connection setup and ordinary host operations
+// remain available without mounting a system monitor.
+type deviceManager interface {
+	Inspect(context.Context, protocol.NodeID) (protocol.HostInfo, error)
+	Sample(context.Context, protocol.NodeID, bool) (protocol.HostMetricsSample, error)
+	StopProcess(context.Context, uint32, uint64, bool) error
+}
+
 func (node *Node) initHost(options Options) {
-	node.hostSampler = host.NewSampler()
+	if node.modules.DeviceManagementEnabled() {
+		node.hostSampler = newDeviceManager()
+	}
 	var deployment host.DeploymentOptions
 	if options.HostDeployment != nil {
 		deployment = *options.HostDeployment
@@ -36,27 +46,15 @@ func hostCommand(kind string) bool {
 // that share the Host admission path. It performs remote work and must be
 // called outside any store writer.
 func (node *Node) dispatchResource(ctx context.Context, caller protocol.NodeID, request protocol.Request) (bool, protocol.Output, error) {
-	if sshResourceCommand(request.Command.Kind) {
+	kind := request.Command.Kind
+	if sshResourceCommand(kind) || databaseCommand(kind) {
 		if err := node.checkCommandModule(request.Command); err != nil {
 			return true, protocol.Output{}, err
 		}
-		handler := node.modules.CommandHandlerFor(request.Command.Kind)
+		mod, handler := node.modules.CommandModuleFor(kind)
 		if handler == nil {
-			return true, protocol.Output{}, moduleUnavailable("ssh")
+			return true, protocol.Output{}, moduleUnavailable(kind)
 		}
-		mod, _ := handler.(moduleapi.Module)
-		output, _, err := handler.ExecuteCommand(ctx, node.moduleHostFor(mod), caller, request)
-		return true, output, err
-	}
-	if databaseCommand(request.Command.Kind) {
-		if err := node.checkCommandModule(request.Command); err != nil {
-			return true, protocol.Output{}, err
-		}
-		handler := node.modules.CommandHandlerFor(request.Command.Kind)
-		if handler == nil {
-			return true, protocol.Output{}, moduleUnavailable("databases")
-		}
-		mod, _ := handler.(moduleapi.Module)
 		output, _, err := handler.ExecuteCommand(ctx, node.moduleHostFor(mod), caller, request)
 		return true, output, err
 	}
@@ -219,14 +217,13 @@ func (node *Node) runHost(ctx context.Context, caller protocol.NodeID, request p
 		return output, err
 	}
 	if input, ok := request.Command.Data.(*protocol.CommandStopHostProcessPayload); ok {
-		err := host.StopProcess(ctx, input.Pid, input.StartedAtSecs, input.Force)
+		err := node.hostSampler.StopProcess(ctx, input.Pid, input.StartedAtSecs, input.Force)
 		return protocol.Output{Kind: "host_process_signalled", Data: protocol.OutputHostProcessSignalledPayload{Pid: input.Pid, StartedAtSecs: input.StartedAtSecs}}, err
 	}
-	handler := node.modules.CommandHandlerFor(request.Command.Kind)
+	mod, handler := node.modules.CommandModuleFor(request.Command.Kind)
 	if handler == nil {
-		return protocol.Output{}, moduleUnavailable("ssh")
+		return protocol.Output{}, moduleUnavailable(request.Command.Kind)
 	}
-	mod, _ := handler.(moduleapi.Module)
 	output, _, err := handler.ExecuteCommand(ctx, node.moduleHostFor(mod), caller, request)
 	return output, err
 }

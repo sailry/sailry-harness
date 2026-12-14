@@ -223,7 +223,7 @@ func panelTabs(t *testing.T) {
 			// ⌘W closes with it.
 			app.PanelOpen = true
 			settle()
-			if _, listed := row("resource_browser"); !listed {
+			if _, listed := row(panel.ResourceOf(panel.Files).Label); !listed {
 				t.Fatalf("%s: closing the last tab by %s did not return to the launcher: %q", name, by, tester.Texts())
 			}
 		}
@@ -233,6 +233,9 @@ func panelTabs(t *testing.T) {
 	// offered is what a conversation lists: the reference's four kinds,
 	// never History or Documents, and a terminal needs a worktree.
 	offered := func(kind panel.Kind, session, terminal bool) bool {
+		if kind == panel.Browser {
+			return browserToolsCompiled
+		}
 		if kind == panel.Terminal {
 			return terminal
 		}
@@ -323,7 +326,9 @@ func panelTabs(t *testing.T) {
 	// The reported case: History opened on the draft, then its close button.
 	closes("draft History", text("panel_history_empty"), show(panel.Tab{Kind: panel.History}))
 	closes("draft Documents", text("panel_documents_empty"), show(panel.Tab{Kind: panel.Documents}))
-	closes("draft Browser", text("browser_empty"), browser)
+	if browserToolsCompiled {
+		closes("draft Browser", text("browser_empty"), browser)
+	}
 	closes("draft Files", text("resource_project_empty"), openKind(panel.Files))
 	closes("draft Git", text("resource_project_empty"), openKind(panel.Changes))
 	closes("draft Artifact", "Code editor", artifact)
@@ -437,7 +442,9 @@ func panelTabs(t *testing.T) {
 			return app.Panel.Active
 		})
 	}
-	closes("session Browser", text("browser_empty"), browser)
+	if browserToolsCompiled {
+		closes("session Browser", text("browser_empty"), browser)
+	}
 	closes("session Files", filepath.Base(folder), openKind(panel.Files))
 	closes("session file", "README.md", show(panel.Tab{Kind: panel.Files, ID: "README.md"}))
 	workspace := r.workspace.projects[session.Worktree]

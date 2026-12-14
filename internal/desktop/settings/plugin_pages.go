@@ -55,8 +55,6 @@ func (section Section) navigationOrder() uint16 {
 		return 300
 	case Shortcuts:
 		return 400
-	case Dictation:
-		return 500
 	case Experimental:
 		// After every page of its group but About, which ends the navigation.
 		return 65000

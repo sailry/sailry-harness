@@ -85,3 +85,11 @@ func InspectorList(c *ui.Context, count, limit int, row func(*ui.Context, int)) 
 func InspectorActionRow(c *ui.Context, id, title, menuLabel string, disabled bool, open func(), content func(), menu func(*Menu)) {
 	kit.InspectorActionRow(c, id, title, menuLabel, disabled, open, content, menu)
 }
+
+// InspectorButton aligns an action with the context panel's content edges.
+func InspectorButton(c *ui.Context, title string) ui.Element { return kit.InspectorButton(c, title) }
+
+// InspectorStatusRow floats a menu over the status without resizing the title.
+func InspectorStatusRow(c *ui.Context, id, title, menuLabel string, disabled bool, open func(), content, status func(), menu func(*Menu)) {
+	kit.InspectorStatusRow(c, id, title, menuLabel, disabled, open, content, status, menu)
+}

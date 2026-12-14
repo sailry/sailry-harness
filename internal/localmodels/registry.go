@@ -262,7 +262,7 @@ func (registry *Registry) Start() error {
 	registry.mu.Lock()
 	unverified := map[string]*protocol.ModelsDefinition{}
 	for id, definition := range registry.definitions {
-		if registry.verified[id] == nil {
+		if registry.inspectable(definition) && registry.verified[id] == nil {
 			unverified[id] = definition
 		}
 	}
@@ -306,6 +306,9 @@ func (registry *Registry) sweep() {
 	registry.mu.Unlock()
 	stale := registry.clock.Now().Add(-assets.PartRetention)
 	for id, definition := range definitions {
+		if !registry.inspectable(definition) {
+			continue
+		}
 		if path, err := directory(root, id, definition); err == nil {
 			assets.Sweep(path, files(definition), stale)
 		}
@@ -358,7 +361,7 @@ func (registry *Registry) inspect(include func(string, *protocol.ModelsDefinitio
 	var pending []observation
 	registry.mu.Lock()
 	for id, definition := range registry.definitions {
-		if include(id, definition) && !registry.removing[id] {
+		if registry.inspectable(definition) && include(id, definition) && !registry.removing[id] {
 			pending = append(pending, observation{id: id, definition: definition, cached: registry.verified[id]})
 		}
 	}

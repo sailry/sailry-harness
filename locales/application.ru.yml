@@ -1233,12 +1233,12 @@ settings_security: "Безопасность"
 settings_plugins: "Плагины"
 settings_mcp: "MCP"
 settings_providers: "Модели"
-settings_media: "Фотомодели СМИ"
+settings_media: "Функции ИИ"
 settings_agents: "Субагенты"
 settings_skills: "Навыки"
 settings_connections: "Устройства"
 settings_shortcuts: "Горячие клавиши"
-settings_about: "О Sailry"
+settings_about: "О %{app}"
 plugins_settings_description: "Управление параметрами этого плагина"
 settings_general_description: "Управление уведомлениями и службой парирования устройств"
 settings_appearance_description: "Настройка темы и внешнего вида окна"
@@ -1247,7 +1247,7 @@ settings_terminal_description: "Терминальная среда и дисп�
 settings_security_description: "Управление командами и доступом к изоляции исполняющего Node"
 settings_mcp_description: "Просмотр и настройка серверов MCP для сеансов"
 settings_providers_description: "Управление поставщиками сеансов, проверкой подлинности и моделями"
-settings_media_description: "Управление моделями для изображений, аудио и видео задач"
+settings_media_description: "Выберите модель для каждой функции"
 settings_agents_description: "Настройка моделей субагентов и подсказок"
 settings_skills_description: "Управление навыками, доступными для сеансов"
 settings_connections_description: "Управление исполнителями и телефонами"
@@ -1466,7 +1466,7 @@ host_sampling: "Ожидание образца"
 host_sampling_failed: "Данные хоста не обновлены"
 host_disk_read: "Чтение"
 host_disk_write: "Запись"
-host_node_uptime: "Работа Sailry"
+host_node_uptime: "Работа %{app}"
 host_cores: "Ядер: %{count}"
 host_load: "Нагрузка"
 host_core: "Ядро %{index} · %{value}"
@@ -2047,12 +2047,12 @@ computer_permissions_refresh: "Проверьте еще раз"
 permission_request: "Запрос доступа"
 permission_title: "Системный доступ"
 settings_permissions: "Разрешения"
-settings_permissions_description: "Системный доступ Sailry"
+settings_permissions_description: "Системный доступ %{app}"
 permission_full_disk: "Полный доступ к диску"
 permission_continue: "Продолжить"
-permission_disk_help: "Если Sailry отсутствует, добавьте его с помощью + или перетащите приложение в список"
+permission_disk_help: "Если %{app} отсутствует, добавьте его с помощью + или перетащите приложение в список"
 permission_show_app: "Показать приложение"
-permission_app_unavailable: "Используйте установленное приложение Sailry для предоставления доступа"
+permission_app_unavailable: "Используйте установленное приложение %{app} для предоставления доступа"
 permission_screen: "Запись экрана"
 permission_accessibility: "Доступность"
 permission_microphone: "Микрофон"
@@ -2089,7 +2089,7 @@ dictation_failed: "Транскрипция не удалась; повтори�
 dictation_cancelled: "Отменено"
 dictation_empty: "Нет распознавания речи"
 settings_dictation: "Голосовой ввод"
-settings_dictation_description: "Переписать локально в черновой текст сообщения"
+settings_dictation_description: "Преобразование речи в черновик"
 dictation_input: "Ввод"
 dictation_microphone_label: "Микрофон"
 dictation_microphone_default: "Система по умолчанию"
@@ -2123,7 +2123,7 @@ composer_timed_responses: "Своевременные ответы"
 composer_timed_output: "Сроки проведения мероприятий"
 composer_back: "Назад"
 app_exit: "Выйти"
-app_exit_confirm: "Выйти из Sailry"
+app_exit_confirm: "Выйти из %{app}"
 app_exit_description: "Локальные запущенные задания и терминалы будут остановлены"
 files_open_failed: "Не удалось открыть файл"
 files_remote_directory: "Не удается открыть удаленную папку локально"
@@ -2183,13 +2183,16 @@ updates_recovery_failed: "Не удалось завершить подгото�
 updates_profile_inside: "Профиль данных находится внутри %{app}; переместите его перед обновлением"
 sidebar_workspace: Рабочее пространство
 sidebar_local_host: Локальный хост
-chat_assets_current: Текущий сеанс
+chat_assets_current: Контекст сеанса
+chat_assets_bot: Контекст бота
+chat_assets_group: Контекст группы
+chat_assets_generated: Созданные результаты
 chat_assets_usage: Контекст
 chat_assets_project: Сеанс проекта
 chat_assets_title: "Активность"
 chat_assets_activity: "Боты"
-chat_assets_progress: "Прогресс"
-chat_assets_output: "Результаты"
+chat_assets_progress: Ход выполнения задач
+chat_assets_output: Результаты сеанса
 chat_assets_sources: "Источники"
 chat_assets_no_activity: "Нет ботов"
 chat_assets_no_progress: "Нет задач"
@@ -2299,7 +2302,7 @@ skills_compatibility: "Совместимость"
 skills_repository: "Репозиторий Git"
 skills_repository_hint: "URL репозитория"
 settings_conversation: "Разговор"
-settings_conversation_description: "Настройка отображения сообщений в разговоре"
+settings_conversation_description: "Настройте выполнение задач, личные инструкции и отображение сообщений"
 settings_custom_prompt: "Пользовательские инструкции"
 settings_custom_prompt_description: "Применяются к следующим запросам во всех сеансах на этом узле"
 settings_custom_prompt_placeholder: "Введите инструкции для помощника"
@@ -2556,6 +2559,8 @@ tool_raw_result: "Показать исходный результат"
 
 compaction_settings_load_failed: "Не удалось загрузить настройки сжатия"
 compaction_settings_conflict: "Настройки сжатия изменились. Повторите попытку"
+settings_compaction_threshold: "Порог сжатия"
+teams_concurrency_description: "Максимум одновременно работающих субагентов на разговор"
 compaction_settings_failed: "Не удалось сохранить настройки сжатия"
 compaction_settings_unknown: "Сохранение не подтверждено. Повторите попытку"
 project_archived: В архиве
@@ -2639,13 +2644,13 @@ git_switch_confirm: Переключиться на %{branch}
 git_switch_confirm_action: Переключить
 git_switch_confirm_detail: Сеансы, терминалы и открытые файлы этого рабочего дерева перейдут на эту ветку.
 reference_load_failed: Не удалось загрузить ссылки
-host_ssh_windows_pairing: В Windows установите и откройте Sailry Desktop, затем добавьте хост по его коду сопряжения.
+host_ssh_windows_pairing: В Windows установите и откройте %{app} Desktop, затем добавьте хост по его коду сопряжения.
 provider_cap_understands: Понимает
 provider_cap_can: Умеет
 media_image: Изображение
 media_video: Видео
 media_speech: Речь
-media_load_failed: Не удалось прочитать медиамодели
+media_load_failed: "Не удалось загрузить функции ИИ"
 panel_history_empty: Истории пока нет
 panel_documents_empty: Документов пока нет
 host_check_status: Проверить состояние
@@ -2678,9 +2683,9 @@ backup_last: Последняя резервная копия
 backup_last_done: Завершено
 backup_last_skipped: 'Пропущено элементов: %{count}'
 backup_restart_restored: Перезапустить с восстановленным профилем
-backup_restart_consequence: Sailry перезапустится с восстановленным профилем. Текущая папка данных сохранится рядом под именем с датой
+backup_restart_consequence: "%{app} перезапустится с восстановленным профилем. Текущая папка данных сохранится рядом под именем с датой"
 backup_restart_invalid: Восстановленный профиль нельзя использовать; ничего не изменено
-backup_restart_failed: Sailry не удалось переключиться на восстановленный профиль
+backup_restart_failed: "%{app} не удалось переключиться на восстановленный профиль"
 port_count: 'Портов: %{count}'
 queue_messages_one: 1 сообщение в очереди
 queue_messages_count: 'Сообщений в очереди: %{count}'
@@ -2698,3 +2703,20 @@ tool_summary_other: "%{label} ×%{count}"
 tool_summary_separator: ", "
 connections_phone_code: "Это код для телефона. Отсканируйте его телефоном."
 connections_sync_error: "Не удалось синхронизировать исполнитель «%{name}»: %{reason}"
+ai_dimension: "Размерность вектора"
+ai_off: "Выкл."
+ai_embedding: "Векторизация"
+ai_rerank: "Переранжирование"
+ai_transcription: "Распознавание речи"
+ai_background: "Разрешить отправку документов при фоновой индексации"
+ai_plugin: "Разрешить запросы от плагинов"
+voice_chat_start: "Начать голосовой чат"
+voice_chat_stop: "Завершить голосовой чат"
+voice_chat_submit: "Отправить сейчас"
+voice_chat_interrupt: "Прервать"
+voice_chat_listening: "Слушаю"
+voice_chat_thinking: "Думаю"
+voice_chat_speaking: "Говорю"
+voice_chat_failed: "Ошибка голосового чата"
+voice_chat_unavailable: "Настройте распознавание и синтез речи"
+dictation_api_missing: "Настройте распознавание речи"

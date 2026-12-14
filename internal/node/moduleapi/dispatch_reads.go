@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 
-	"github.com/sailry/sailry-harness/internal/node/agent/engine"
+	"github.com/sailry/sailry-harness/internal/node/agent/toolapi"
 
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
@@ -79,7 +79,7 @@ func IsDispatchHidden(err error) bool {
 }
 
 // DispatchToolError returns the error payload used by scheduling tools.
-func DispatchToolError(err error) engine.ToolResult {
+func DispatchToolError(err error) toolapi.ToolResult {
 	var f *protocol.Fault
 	code := string(protocol.ErrorCodeInvalidRequest)
 	msg := err.Error()
@@ -87,7 +87,7 @@ func DispatchToolError(err error) engine.ToolResult {
 		code = string(f.Code)
 		msg = f.Message
 	}
-	return engine.ToolResult{
+	return toolapi.ToolResult{
 		ReturnedError: true,
 		Value: map[string]any{
 			"isError": true,

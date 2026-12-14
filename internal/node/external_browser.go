@@ -1,3 +1,5 @@
+//go:build !sailry_no_browser
+
 package node
 
 import (
@@ -16,25 +18,6 @@ import (
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
-// browserScope checks that a browser command names a conversation of this
-// Node together with that conversation's worktree, and returns the worktree
-// root.
-func (node *Node) browserScope(ctx context.Context, id protocol.SessionID, worktree protocol.WorktreeID, plugin bool) (string, error) {
-	var session protocol.Session
-	if err := node.profile.Store.Node.Read(ctx, func(db *sql.Conn) error {
-		var err error
-		session, err = store.ReadSession(ctx, db, id)
-		return err
-	}); err != nil {
-		return "", nodeFault(err)
-	}
-	if session.Worktree != worktree {
-		return "", &protocol.Fault{Code: protocol.ErrorCodePermissionDenied, Message: "resource session belongs to another worktree"}
-	}
-	root, err := node.workspaceRoot(ctx, worktree, plugin)
-	return root, nodeFault(err)
-}
-
 // dispatchExternalBrowser admits a managed browser operation durably and runs
 // it against the session's browser on this Node. A plugin call made for a
 // turn stops with that turn; every other call stops with the Node.
@@ -43,7 +26,7 @@ func (node *Node) dispatchExternalBrowser(ctx context.Context, caller protocol.N
 	if !ok {
 		return link.Admission{}, &protocol.Fault{Code: protocol.ErrorCodeInvalidRequest, Message: "invalid external browser operation"}
 	}
-	if _, err := node.externalBrowser.Browser(); err != nil {
+	if _, err := node.externalBrowser.BrowserFor(input.Session, input.Action, input.Arguments); err != nil {
 		return link.Admission{}, err
 	}
 	if _, err := externalbrowser.Validate(input.Action, input.Arguments); err != nil {
@@ -170,21 +153,6 @@ func (node *Node) externalBrowserTools(ctx context.Context, inv *store.AgentInvo
 	return tools, nil
 }
 
-// pluginEnabled refuses a browser tool of a package the user disabled or
-// removed after the turn captured it.
-func (node *Node) pluginEnabled(ctx context.Context, name string) error {
-	return node.profile.Store.Node.Read(ctx, func(db *sql.Conn) error {
-		current, err := store.ReadPlugin(ctx, db, name)
-		if err != nil {
-			return err
-		}
-		if current == nil || !current.Summary.Enabled {
-			return &protocol.Fault{Code: protocol.ErrorCodeNotConfigured, Message: "plugin is disabled"}
-		}
-		return nil
-	})
-}
-
 // externalBrowserEvents follows conversations that end. A removed
 // conversation loses its browser and its browser profile, which holds its
 // website sign-ins; an archived one loses only its running browser.
@@ -232,4 +200,24 @@ func (node *Node) removeExternalBrowserProfiles(ctx context.Context) {
 			node.externalBrowser.Remove(session)
 		}
 	}
+}
+
+const browserCompiled = true
+
+type externalBrowserOptions = externalbrowser.Options
+type externalBrowserState struct{ externalBrowser *externalbrowser.Browsers }
+
+func (node *Node) initExternalBrowser(ctx context.Context, options Options) {
+	opts := externalbrowser.Options{Profile: node.profile.Ownership.Path, Node: node.ID(), Changed: func(root string) { node.watches.changed(root, nil) }}
+	if options.externalBrowser != nil {
+		options.externalBrowser(&opts)
+	}
+	node.externalBrowser = externalbrowser.New(opts)
+	node.removeExternalBrowserProfiles(ctx)
+}
+
+func (node *Node) shutdownExternalBrowser() { node.externalBrowser.Shutdown() }
+func (node *Node) externalBrowserReady() bool {
+	_, err := node.externalBrowser.Browser()
+	return err == nil
 }

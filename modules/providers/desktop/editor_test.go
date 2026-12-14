@@ -557,15 +557,8 @@ func TestProviderEditor(t *testing.T) {
 		tt.SetLocale("en")
 		tt.Frame()
 		tt.Advance(time.Second)
-		outputs := testCatalog.In("en", "provider_cap_output")
-		texts, outputGroups := tt.Texts(), 0
-		for _, text := range texts {
-			if text == outputs {
-				outputGroups++
-			}
-		}
-		if outputGroups != 1 || !slices.Contains(texts, "Text, Audio") {
-			t.Fatalf("native outputs for hosted and unknown models were wrong: %q", texts)
+		if texts := tt.Texts(); slices.Contains(texts, "Native outputs") || slices.Contains(texts, "Text, Audio") {
+			t.Fatalf("catalog outputs leaked into editable controls: %q", texts)
 		}
 		// boxes are a model's six, in the form's order.
 		in := func(group, name string) string { return testCatalog.In("en", group) + " " + testCatalog.In("en", name) }
@@ -630,7 +623,7 @@ func TestProviderEditor(t *testing.T) {
 			t.Fatalf("save: %q, %d drafts", problem, len(saved))
 		}
 		first, second := saved[0].Channel.Models[0], saved[0].Channel.Models[1]
-		if !first.CustomCapabilities || !first.Vision || !first.Tools || !first.Reasoning || !slices.Equal(first.Generates, []string{viewmodel.GenerateSpeech, viewmodel.GenerateImageTool}) {
+		if !slices.Equal(first.Outputs, []string{"text", "audio"}) || !first.CustomCapabilities || !first.Vision || !first.Tools || !first.Reasoning || !slices.Equal(first.Generates, []string{viewmodel.GenerateSpeech, viewmodel.GenerateImageTool}) {
 			t.Errorf("saved hosted model %+v", first)
 		}
 		if !second.CustomCapabilities || second.Vision || second.Tools || !slices.Equal(second.Generates, []string{viewmodel.GenerateImage, viewmodel.GenerateVideo}) {

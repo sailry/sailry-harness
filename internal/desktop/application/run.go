@@ -31,7 +31,7 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
 	"github.com/sailry/sailry-harness/internal/identity"
 	"github.com/sailry/sailry-harness/internal/link"
-	"github.com/sailry/sailry-harness/internal/node/computer"
+	"github.com/sailry/sailry-harness/internal/node/computerlaunch"
 	"github.com/sailry/sailry-harness/internal/node/logging"
 	"github.com/sailry/sailry-harness/internal/node/moduleapi"
 )
@@ -79,7 +79,7 @@ func Run(args []string, config Options) (failure error) {
 			return fmt.Errorf("desktop: invalid welcome card in slot %d", i+1)
 		}
 	}
-	computer.Trampoline()
+	computerlaunch.Trampoline()
 	if config.Identity.Version != "" {
 		link.SetProductVersion(config.Identity.Version)
 	}
@@ -92,13 +92,7 @@ func Run(args []string, config Options) (failure error) {
 	}
 	configureMyGo(mygo.App, config)
 	product := config.Identity
-	name := product.Name
-	if name == "" {
-		name = product.Release.Package.Name
-	}
-	if name == "" {
-		name = mygo.App.Name()
-	}
+	name := cmp.Or(product.NameForLocale(""), mygo.App.Name())
 	if options.AcceptanceUI {
 		return runAcceptanceUI(options, config.Assembly)
 	}
@@ -117,10 +111,13 @@ func Run(args []string, config Options) (failure error) {
 	mygo.App.SetLanguages(i18n.Languages...)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
+	config.Assembly.DisableRemoteHosts = config.Assembly.DisableRemoteHosts || !link.RemoteAvailable
+	config.Assembly.DisableDeviceManagement = config.Assembly.DisableDeviceManagement || !config.Host.DeviceManagementEnabled()
+	config.Host.DisableDeviceManagement = config.Assembly.DisableDeviceManagement
 	options.disableRemoteHosts = config.Assembly.DisableRemoteHosts
 	backend, err := openBackend(ctx, options, product, config.Host)
 	if err != nil {
-		return reportStartFailure(name, err)
+		return reportStartFailure(productCatalog(product, name), err)
 	}
 	if options.Demo {
 		defer func() { failure = errors.Join(failure, backend.Close()) }()
@@ -136,6 +133,7 @@ func Run(args []string, config Options) (failure error) {
 
 func runInterface(ctx context.Context, cancel context.CancelFunc, config Options, options startupOptions, name string, backend *desktopBackend) error {
 	product := config.Identity
+	catalog := productCatalog(product, name)
 	mygo.App.SetLanguages(i18n.Languages...)
 	crychic.Setup()
 	if backend.Node != nil {
@@ -193,7 +191,7 @@ func runInterface(ctx context.Context, cancel context.CancelFunc, config Options
 	}
 	var restart *profileRestart
 	if backend.Client != nil && !options.Demo {
-		restart = newProfileRestart(backend, func() {
+		restart = newProfileRestart(backend, catalog, func() {
 			guard.passing = true
 			mygo.App.Relaunch()
 		})
@@ -240,7 +238,7 @@ func runInterface(ctx context.Context, cancel context.CancelFunc, config Options
 	applyPreferences := func() {
 		if backend.Preferences != nil {
 			mygo.App.SetLocale(preferenceLocale(backend.Preferences.Data.Language))
-			locTitle := cmp.Or(product.NameForLocale(i18n.Match(mygo.App.Locale())), name)
+			locTitle := catalog.In(mygo.App.Locale(), "app")
 			for _, candidate := range windows {
 				if candidate.window != nil {
 					candidate.window.SetTitle(locTitle)
@@ -259,6 +257,7 @@ func runInterface(ctx context.Context, cancel context.CancelFunc, config Options
 		liveAssembly = config.AssemblyForProfile(backend.Path)
 		// The network policy is fixed before the profile is opened.
 		liveAssembly.DisableRemoteHosts = config.Assembly.DisableRemoteHosts
+		liveAssembly.DisableDeviceManagement = liveAssembly.DisableDeviceManagement || config.Assembly.DisableDeviceManagement
 	}
 	var openWindow func(string) error
 	openWindow = func(sessionID string) error {
@@ -272,9 +271,6 @@ func runInterface(ctx context.Context, cancel context.CancelFunc, config Options
 			}
 			entry.live = runtime
 			runtime.SetNetwork(backend.Network)
-			if backend.Node != nil {
-				runtime.SetComputerLocal(backend.Node.ComputerScreen(), backend.Node.ComputerMirror(), backend.Node.ComputerInvocation)
-			}
 			runtime.SetLogFolder(logging.Directory())
 			entry.app = entry.live.App
 		}
@@ -316,7 +312,7 @@ func runInterface(ctx context.Context, cancel context.CancelFunc, config Options
 			}
 		}
 		present := nativeConfirmations(entry, backend.reports.pause)
-		windowTitle := cmp.Or(product.NameForLocale(i18n.Match(mygo.App.Locale())), name)
+		windowTitle := catalog.In(mygo.App.Locale(), "app")
 		entry.window = mygo.NewWindow(mygo.WindowOptions{
 			Title: windowTitle, Width: 1280, Height: 820, MinWidth: 1024, MinHeight: 768,
 			StateKey: "main", TitleBarStyle: mygo.TitleBarHidden,
@@ -339,7 +335,7 @@ func runInterface(ctx context.Context, cancel context.CancelFunc, config Options
 				})
 				speech.SetSynthesizer(backend.Client.SynthesizeSpeech)
 			}
-			bindConversation(ctx, entry, speech, backend.reports.pause)
+			bindConversation(ctx, entry, speech, backend.reports.pause, product)
 			bindFiles(entry, backend.Client.Target(), backend.reports.pause)
 			runtime.SetWebViewWindow(entry.window)
 			runtime.SetOpenService(func(address string) {
@@ -464,7 +460,7 @@ func runInterface(ctx context.Context, cancel context.CancelFunc, config Options
 		return active
 	}
 	if runtime.GOOS == "windows" && notifier != nil {
-		noticeTray = &windowsNoticeTray{applicationID: product.Release.Package.ID, name: name, openWindow: func() {
+		noticeTray = &windowsNoticeTray{applicationID: product.Release.Package.ID, catalog: catalog, openWindow: func() {
 			if entry := raiseWindow(); entry != nil {
 				entry.window.Invalidate()
 			}
@@ -494,6 +490,7 @@ func runInterface(ctx context.Context, cancel context.CancelFunc, config Options
 		}
 		if notifier != nil {
 			notifier.SetLocale(mygo.App.Locale)
+			notifier.SetCatalog(catalog)
 			// A focused window shows the notice itself; the system
 			// notification is for an application in the background.
 			notifier.SetPresent(func(notice *viewmodel.Notice) bool {
@@ -580,11 +577,24 @@ func configureMyGo(app *mygo.Application, config Options) {
 	app.SetVersion(config.Identity.Version)
 }
 
+// Keep display copy separate from the native bundle and single-instance identity.
+func productCatalog(product identity.Desktop, fallback string) *i18n.Catalog {
+	product.LocalizedNames = maps.Clone(product.LocalizedNames)
+	return i18n.New().WithProductName(func(lang string) string { return cmp.Or(product.NameForLocale(lang), fallback) })
+}
+
 func applyProduct(app *shell.App, product identity.Desktop, name string) {
 	app.Settings.ProductName, app.Settings.Version, app.Settings.Website = name, product.Version, product.Website
 	app.Settings.LocalizedProductNames = maps.Clone(product.LocalizedNames)
 	app.Website, app.Feedback = product.Website, product.Feedback
-	app.Messages.Logo = icons.Logo(product.WelcomeLogo)
+	app.HideBranding = product.HideBranding
+	app.Messages.Logo, app.WelcomeMark = nil, nil
+	if !product.HideBranding {
+		app.Messages.Logo = icons.Logo(product.WelcomeLogo)
+		if len(product.WelcomeLogo) > 0 {
+			app.WelcomeMark = app.Messages.Logo
+		}
+	}
 }
 
 func preferenceLocale(language *string) string {

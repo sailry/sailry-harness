@@ -2,6 +2,7 @@ package live
 
 import (
 	"context"
+	"slices"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -181,8 +182,8 @@ func TestSettingsPageContributions(t *testing.T) {
 		reads   []string
 		shown   func(*settings.State) bool
 	}{
-		{settings.Providers, []string{"list_channel_presets", "list_credentials", "read_compaction_settings", "read_team_settings"}, func(m *settings.State) bool {
-			return len(m.Channels) == 1 && m.Compaction.Revision == 1 && m.Concurrency.Revision == 1 && m.Concurrency.Saved == 4
+		{settings.Providers, []string{"list_channel_presets", "list_credentials"}, func(m *settings.State) bool {
+			return len(m.Channels) == 1
 		}},
 		{settings.Teams, nil, func(m *settings.State) bool {
 			return len(m.Roles) == 1 && len(m.Teams) == 1 &&
@@ -199,6 +200,7 @@ func TestSettingsPageContributions(t *testing.T) {
 			return m.PythonVersion == "3.12.13" && m.PackageActions.SavePython != nil
 		}},
 	}
+	harness := desktop.Harness()
 	browser := shell.Assemble(browserdesktop.Register)
 	settingsOnly := shell.Assembly{SettingsPages: browser.SettingsPages, Locales: browser.Locales}
 	browser.SettingsPages = nil
@@ -208,7 +210,13 @@ func TestSettingsPageContributions(t *testing.T) {
 		want     func(settings.Section) bool
 	}{
 		{"empty", shell.Assembly{}, func(settings.Section) bool { return false }},
-		{"Harness", desktop.Harness(), func(settings.Section) bool { return true }},
+		{"Harness", harness, func(section settings.Section) bool {
+			switch section {
+			case settings.Providers, settings.Computer, settings.Browser, settings.Connectors, settings.Hooks:
+				return slices.ContainsFunc(harness.SettingsPages, func(page settings.NativePage) bool { return page.Section == section })
+			}
+			return true
+		}},
 		{"combo without providers", shell.Assemble(connectordesktop.Register, memorydesktop.Register), func(section settings.Section) bool {
 			return section == settings.Connectors || section == settings.Memory
 		}},
@@ -248,6 +256,9 @@ func TestSettingsPageContributions(t *testing.T) {
 				// A stale route with the old section key must not wake an omitted page.
 				m.Section = page.section
 				settle()
+				if page.section == settings.Browser && !browserToolsCompiled {
+					want = false
+				}
 				if want != page.shown(m) {
 					t.Fatalf("the %s projection did not match the assembly", page.section)
 				}
@@ -278,6 +289,16 @@ func TestSettingsPageContributions(t *testing.T) {
 					}
 				}
 			}
+			if transport.count("read_compaction_settings") != 0 || transport.count("read_team_settings") != 0 {
+				t.Fatal("a contributed page read the conversation limits")
+			}
+			m.Open(settings.Conversation)
+			settle()
+			if m.Compaction.Saved != 80 || m.Concurrency.Saved != 4 || m.SaveCompaction == nil || m.SaveConcurrency == nil {
+				t.Fatal("core conversation limits depend on a settings contribution")
+			}
+			m.Open(settings.General)
+			settle()
 			if got := transport.opened.Load(); got > 1 || (got != 0) != fixture.want(settings.Connectors) {
 				t.Fatalf("connections subscriptions = %d", got)
 			}
@@ -293,7 +314,7 @@ func TestSettingsPageContributions(t *testing.T) {
 			if transport.count("read_local_model_settings") != 0 || transport.count("list_knowledge_collections") != 0 {
 				t.Fatal("a stale route started an omitted local model or knowledge settings read")
 			}
-			if fixture.name == "Browser settings only" {
+			if fixture.name == "Browser settings only" && browserToolsCompiled {
 				m.ManagedNode = "offline-host"
 				m.Open(settings.Browser)
 				settle()

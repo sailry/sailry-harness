@@ -18,6 +18,7 @@ import (
 
 	"github.com/Masterminds/semver/v3"
 	"github.com/egoist/mygo/netproxy"
+	"github.com/sailry/sailry-harness/internal/node/plugins"
 	"github.com/sailry/sailry-harness/internal/node/store"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
@@ -165,6 +166,9 @@ func ValidateBotCatalog(listing protocol.BotCatalogListing) error {
 			if strings.TrimSpace(code) == "" || strings.TrimSpace(loc.Name) == "" || strings.TrimSpace(loc.Description) == "" || strings.TrimSpace(loc.Instructions) == "" {
 				return fmt.Errorf("bot catalog entry %s locale %q is incomplete", entry.ID, code)
 			}
+		}
+		if !plugins.SkillsEnabled {
+			continue
 		}
 		seenSkill := make(map[string]bool, len(entry.Skills))
 		for _, skill := range entry.Skills {

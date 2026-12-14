@@ -6,6 +6,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/sailry/sailry-harness/internal/node/plugins"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
@@ -29,10 +30,10 @@ func ReadTeamSettings(ctx context.Context, db *sql.Conn) (protocol.TeamSettings,
 	return *stored, nil
 }
 func SupportsTeamRead(kind string) bool {
-	return kind == "list_roles" || kind == "list_teams" || kind == "read_team_settings" || kind == "read_role_skills"
+	return kind == "list_roles" || kind == "list_teams" || kind == "read_team_settings" || plugins.SkillsEnabled && kind == "read_role_skills"
 }
 func SupportsTeamCommand(kind string) bool {
-	return kind == "install_team_template" || kind == "put_role" || kind == "remove_role" || kind == "put_team" || kind == "remove_team" || kind == "save_team_settings" || kind == "put_role_skill" || kind == "remove_role_skill" || kind == "set_role_skill_enabled"
+	return kind == "install_team_template" || kind == "put_role" || kind == "remove_role" || kind == "put_team" || kind == "remove_team" || kind == "save_team_settings" || plugins.SkillsEnabled && (kind == "put_role_skill" || kind == "remove_role_skill" || kind == "set_role_skill_enabled")
 }
 func ReadTeamCommand(ctx context.Context, db *sql.Conn, command protocol.Command) (protocol.Output, error) {
 	switch command.Kind {
@@ -46,6 +47,9 @@ func ReadTeamCommand(ctx context.Context, db *sql.Conn, command protocol.Command
 		value, err := ReadTeamSettings(ctx, db)
 		return protocol.Output{Kind: "team_settings", Data: value}, err
 	case "read_role_skills":
+		if !plugins.SkillsEnabled {
+			return protocol.Output{}, plugins.SkillsUnavailable()
+		}
 		input := command.Data.(*protocol.ReadRoleSkills)
 		value, err := ReadRoleSkills(ctx, db, input.Role)
 		return protocol.Output{Kind: "role_skills", Data: value}, err
@@ -66,12 +70,21 @@ func ExecuteTeamCommandAt(ctx context.Context, db *sql.Conn, command protocol.Co
 		value, err := putRole(ctx, db, v.Role, v.ExpectedRevision)
 		return protocol.Output{Kind: "role", Data: value}, []protocol.Event{{Kind: "role_changed", Data: value}}, err
 	case *protocol.PutRoleSkill:
+		if !plugins.SkillsEnabled {
+			return protocol.Output{}, nil, plugins.SkillsUnavailable()
+		}
 		value, err := putRoleSkill(ctx, db, v, now)
 		return protocol.Output{Kind: "role", Data: value}, []protocol.Event{{Kind: "role_changed", Data: value}}, err
 	case *protocol.RemoveRoleSkill:
+		if !plugins.SkillsEnabled {
+			return protocol.Output{}, nil, plugins.SkillsUnavailable()
+		}
 		value, err := removeRoleSkill(ctx, db, v)
 		return protocol.Output{Kind: "role", Data: value}, []protocol.Event{{Kind: "role_changed", Data: value}}, err
 	case *protocol.SetRoleSkillEnabled:
+		if !plugins.SkillsEnabled {
+			return protocol.Output{}, nil, plugins.SkillsUnavailable()
+		}
 		value, err := setRoleSkillEnabled(ctx, db, v)
 		return protocol.Output{Kind: "role", Data: value}, []protocol.Event{{Kind: "role_changed", Data: value}}, err
 	case *protocol.CommandPutTeamPayload:

@@ -19,6 +19,7 @@ func (r *Runtime) projectControls(c *ui.Context, cv *viewmodel.Conversation, com
 	controls := x.pageControls()
 	unassembled := r.localRuntime().worktreeActions.ForkTurn == nil
 	shown := false
+	connected := r.controller.Connected()
 	for i := range cv.Turns {
 		turn := &cv.Turns[i]
 		turn.Editing = nil
@@ -28,7 +29,7 @@ func (r *Runtime) projectControls(c *ui.Context, cv *viewmodel.Conversation, com
 			continue
 		}
 		turn.Controls = controls(id)
-		turn.Controls.NoExport = !r.controller.Connected()
+		turn.Controls.NoExport = !connected
 		turn.Controls.HideWorktree = unassembled
 		if editing && edit.Turn == id {
 			shown = true
@@ -36,11 +37,12 @@ func (r *Runtime) projectControls(c *ui.Context, cv *viewmodel.Conversation, com
 		}
 	}
 	// A published document exports while its Node answers.
-	connected := r.controller.Connected()
 	for i := range cv.Turns {
-		for _, block := range cv.Turns[i].Reply.Blocks {
-			for f := range block.Files {
-				block.Files[f].Exportable = block.Files[f].Document && connected
+		blocks := cv.Turns[i].Reply.Blocks
+		for j := range blocks {
+			files := blocks[j].Files
+			for f := range files {
+				files[f].Exportable = files[f].Document && connected
 			}
 		}
 	}

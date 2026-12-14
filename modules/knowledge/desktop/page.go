@@ -17,10 +17,15 @@ func Page() settings.NativePage {
 	}
 }
 
+type embeddingHost interface {
+	BindKnowledgeEmbedding() settings.WindowBinding
+}
+
 // PageWithEmbedding adds the local embedding model library above collections
 // on the same settings route.
 func PageWithEmbedding() settings.NativePage {
 	page := Page()
+	page.BindWindow = settings.BindWindow(embeddingHost.BindKnowledgeEmbedding)
 	page.Render = func(c *ui.Context, s *settings.State) {
 		settings.LocalModelLibrary(c, s.Model, &s.Knowledge, "knowledge_settings", "knowledge_default_model", "", "knowledge_keyword_only")
 		collections(c, s)

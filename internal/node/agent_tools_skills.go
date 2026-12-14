@@ -1,3 +1,5 @@
+//go:build !sailry_no_skills
+
 package node
 
 import (
@@ -9,6 +11,10 @@ import (
 	"github.com/sailry/sailry-harness/internal/node/store"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
+
+func (node *Node) appendSkillManager(tools []agentTool, inv *store.AgentInvocation) []agentTool {
+	return append(tools, node.skillManager(inv))
+}
 
 const skillInventoryLost = "skill inventory response is unavailable"
 

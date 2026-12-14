@@ -901,7 +901,7 @@ model_library_source: 來源
 pairing_relay_custom: 自定義
 pairing_relay_direct: 直連（區域網路）
 permission_check: 檢查
-permission_disk_help: 若列表中沒有 Sailry，點選 + 新增或將應用拖入列表
+permission_disk_help: 若列表中沒有 %{app}，點選 + 新增或將應用拖入列表
 permission_full_disk: 完全磁碟訪問
 permission_granted: 已允許
 permission_not_needed: 無需授權
@@ -921,7 +921,7 @@ permission_remote: 請在執行裝置上授權
 permission_partial: 部分授權
 permission_unavailable: 此裝置不可用
 permission_failed: 權限檢查失敗
-permission_app_unavailable: 請使用已安裝的 Sailry 應用授權
+permission_app_unavailable: 請使用已安裝的 %{app} 應用授權
 plugins_check_updates: 檢查更新
 power_prevent_sleep: 防止休眠
 power_prevent_sleep_description: 螢幕仍可關閉
@@ -947,7 +947,7 @@ settings_command_sandbox: 命令沙箱
 settings_command_sandbox_description: 套用至所有會話的後續命令
 settings_connections_description: 管理執行端和手機
 settings_connectors_description: 管理服務連線
-settings_conversation_description: 調整會話訊息的顯示方式
+settings_conversation_description: 設定會話執行、個人指令與訊息顯示方式
 settings_custom_prompt: 自訂提示詞
 settings_custom_prompt_description: 適用於此主機上的所有後續對話回合
 settings_custom_prompt_placeholder: 輸入希望助理遵循的指示
@@ -956,7 +956,7 @@ settings_custom_prompt_conflict: 主機上的自訂提示詞已變更，已保�
 settings_custom_prompt_unknown: 無法確認是否已儲存自訂提示詞
 settings_decision: 決策
 settings_decision_description: 設定本機決策模型
-settings_dictation_description: 在本機識別語音，結果填入訊息草稿
+settings_dictation_description: 辨識語音並填入訊息草稿
 settings_empty: 暫無內容
 settings_execution: 執行
 settings_general_description: 管理通知偏好和裝置配對服務
@@ -990,7 +990,7 @@ settings_notify_failed: 任務失敗通知
 settings_notify_system: 系統通知
 settings_ocr: OCR
 settings_ocr_description: 設定文字辨識
-settings_permissions_description: Sailry 的系統訪問權限
+settings_permissions_description: '%{app} 的系統訪問權限'
 settings_runtime: 執行環境
 settings_runtime_description: 桌面執行環境
 settings_save: 儲存
@@ -1002,7 +1002,7 @@ settings_teams_description: 管理助手和群組
 settings_terminal_description: 終端環境與顯示偏好
 settings_toast_description: 應用內提示訊息保持顯示的時間
 settings_toast_duration: 提示顯示時長
-shortcut_activate: 顯示 Sailry
+shortcut_activate: 顯示 %{app}
 shortcut_clear: 清除快捷鍵
 shortcut_conflict: 快捷鍵與現有操作衝突
 shortcut_disabled: 未設定
@@ -1012,7 +1012,7 @@ shortcut_record: 按下快捷鍵
 shortcut_reset: 恢復預設
 shortcut_selection: 使用選取文字
 shortcut_unavailable: 快捷鍵不可用
-shortcut_reserved: Sailry now uses this key. Choose another
+shortcut_reserved: '%{app} now uses this key. Choose another'
 shortcut_pane_split: New conversation beside
 shortcut_pane_tab: New conversation tab
 shortcut_pane_enlarge: Enlarge conversation
@@ -1073,6 +1073,7 @@ authorization_reopen: 重新開啟
 authorization_refresh: 重新整理
 authorization_retry: 重試
 authorization_cancel: 取消
+settings_compaction_threshold: 壓縮閾值
 compaction_settings_failed: 無法儲存壓縮設定
 compaction_settings_conflict: 壓縮設定已變更，請重試
 compaction_settings_unknown: 儲存結果未確認，請重試
@@ -1125,6 +1126,7 @@ teams_settings_failed: 無法儲存並行數
 teams_settings_conflict: 設定已變更，請重新載入後儲存
 teams_settings_unknown: 儲存結果未知，請重試確認
 teams_concurrency: 助手並行數
+teams_concurrency_description: 每個對話同時執行的子智能體上限
 teams_roles: 助手
 team_deleted: 已刪除群組
 teams_role_deleted: 已刪除助手
@@ -1145,7 +1147,7 @@ market_local: 本地
 market_details_formats: 其他格式
 market_install: 安裝
 market_update: 更新
-plugins_update_sailry: 更新 Sailry
+plugins_update_sailry: 更新 %{app}
 market_details_overview: 概覽
 market_details_contents: 功能
 market_details_permissions: 權限
@@ -1187,7 +1189,7 @@ plugins_settings_title: 外掛配置
 plugins_failed: 外掛操作失敗
 plugins_settings_conflict: 配置已變化，請重新讀取
 plugins_unknown: 結果未確認，請重試查詢原請求
-plugins_requires_sailry: 需要 Sailry %{version}
+plugins_requires_sailry: 需要 %{app} %{version}
 plugins_up_to_date: 外掛已是最新
 plugins_updates_found: '%{count} 個外掛可更新'
 plugins_update_all: 全部更新
@@ -1315,7 +1317,7 @@ metrics_worker: 示例工作程序
 metrics_indexer: 示例索引程序
 metrics_loading: 等待指標（示例）
 metrics_error: 指標暫不可用（示例）
-host_node_uptime: Sailry 執行
+host_node_uptime: '%{app} 執行'
 host_sampling: 等待取樣
 host_sampling_failed: 主機資料未更新
 host_metric_unavailable: 暫無資料
@@ -1496,7 +1498,7 @@ provider_query_failed: 查詢失敗，請重試
 provider_discovered: 模型已更新
 provider_login_models_failed: 已連線，但模型暫不可用，請重試更新模型
 authorization_callback_received: Authorization response received
-authorization_callback_return: Return to Sailry to check the sign-in result. You can close this tab.
+authorization_callback_return: Return to %{app} to check the sign-in result. You can close this tab.
 provider_revision_changed: 配置已變化，請重新開啟編輯
 provider_save_failed: 儲存失敗，請重試
 provider_save_unconfirmed: The save could not be confirmed. Check the selected hosts before trying again.
@@ -1635,7 +1637,7 @@ host_install_failed: 無法新增主機
 host_install_installing: 安裝主機服務
 host_install_pairing: 正在配對
 host_install_unknown: 安裝結果未確認，請檢查主機後重試
-host_ssh_windows_pairing: 在 Windows 上請安裝並開啟 Sailry 桌面版，再使用配對碼新增主機。
+host_ssh_windows_pairing: 在 Windows 上請安裝並開啟 %{app} 桌面版，再使用配對碼新增主機。
 model_effort: 思考
 host_network_conflict: 網路設定已變更，請重試
 host_network_failed: 無法切換網路
@@ -1857,8 +1859,8 @@ updates_install_uncertain: 安裝結果尚未確認，原應用已保留
 updates_receipt_failed: 更新已安裝，但無法儲存恢復資訊
 updates_profile_inside: 資料目錄位於 %{app} 應用內，請移出後再更新
 compatibility_update_unavailable: 此版本暫不可自動更新
-settings_media: 媒體模型
-settings_media_description: 管理影像、音訊和影片任務使用的模型
+settings_media: AI 能力
+settings_media_description: 為每項能力選擇模型
 provider_cap_vision: 識圖
 provider_cap_image: 生圖
 provider_cap_video: 生影片
@@ -1871,7 +1873,7 @@ provider_cap_can: 支援
 media_image: 圖片
 media_video: 影片
 media_speech: 語音
-media_load_failed: 無法讀取媒體模型
+media_load_failed: 無法讀取 AI 能力設定
 market_load_more: 載入更多
 panel_history_empty: 尚無歷史記錄
 panel_documents_empty: 尚無文件
@@ -1885,7 +1887,7 @@ files_unsaved_description: 關閉前要儲存變更嗎？
 files_unsaved_discard: 捨棄
 files_save_all: 全部儲存
 app_exit: 退出
-app_exit_confirm: 退出 Sailry
+app_exit_confirm: 退出 %{app}
 app_exit_description: 本機正在執行的任務和終端將停止
 updates_save_first: 請先儲存開啟的文件
 notification_details: 詳情
@@ -1955,6 +1957,7 @@ chat_model_request_rejected: 請求遭拒
 chat_model_request_unavailable: 無法準備模型請求
 chat_model_response_incomplete: 模型回應未完成
 chat_model_unauthorized: 模型憑證被拒絕
+chat_model_quota_wait: 額度已用盡，等待恢復
 chat_model_usage_exhausted: 用量額度已用盡
 chat_model_usage_not_included: 帳戶未包含此服務
 chat_response_invalid: 無法解析模型響應
@@ -1972,7 +1975,10 @@ tool_session_title: 設定會話標題
 queue_read: 查看
 sidebar_workspace: 工作空間
 sidebar_local_host: 本機主機
-chat_assets_current: 目前工作階段
+chat_assets_current: 工作階段上下文
+chat_assets_bot: Bot 上下文
+chat_assets_group: 群組上下文
+chat_assets_generated: 已產生的成果
 chat_assets_project: 專案工作階段
 chat_assets_usage: 上下文用量
 chat_assets_title: 活動
@@ -1981,8 +1987,12 @@ chat_assets_changes: 變更
 chat_assets_waiting: 暫無進度或變更
 chat_assets_fold: 收合
 chat_assets_unfold: 展開
-chat_assets_progress: 進度
-chat_assets_output: 輸出
+chat_assets_fold_all: 收合所有群組
+chat_assets_unfold_all: 展開所有群組
+chat_assets_show_more: 顯示更多
+chat_assets_back: 返回上下文
+chat_assets_progress: 任務進度
+chat_assets_output: 工作階段成果
 chat_assets_sources: 來源
 chat_assets_no_activity: 暫無助手
 chat_assets_no_progress: 暫無任務進度
@@ -2043,9 +2053,9 @@ backup_last: 上次備份
 backup_last_done: 已完成
 backup_last_skipped: 已略過 %{count} 項
 backup_restart_restored: 使用還原的資料重新啟動
-backup_restart_consequence: Sailry 將使用還原的資料重新啟動，目前的資料資料夾會以加上日期的名稱保留在旁邊
+backup_restart_consequence: '%{app} 將使用還原的資料重新啟動，目前的資料資料夾會以加上日期的名稱保留在旁邊'
 backup_restart_invalid: 還原的資料無法使用，未做任何變更
-backup_restart_failed: Sailry 無法切換到還原的資料
+backup_restart_failed: '%{app} 無法切換到還原的資料'
 host_version_older: Host 版本較舊，請更新 Host
 host_version_newer: Host 版本較新，請更新桌面端
 host_version_unknown: 無法確認 Host 版本，請更新 Host
@@ -2370,3 +2380,23 @@ appearance_scheme_kanagawa: 浮世浪青
 appearance_scheme_one_dark: 原子靛藍
 appearance_scheme_ayu: 柑橘晨光
 appearance_scheme_github: 極客海藍
+media_image_understanding: 圖片理解
+media_image_generation: 圖片生成
+media_video_generation: 影片生成
+ai_dimension: 向量維度
+ai_off: 關閉
+ai_embedding: 向量化
+ai_rerank: 重新排序
+ai_transcription: 語音辨識
+ai_background: 允許背景索引傳送文件
+ai_plugin: 允許外掛發出決策請求
+voice_chat_start: 開始語音對話
+voice_chat_stop: 結束語音對話
+voice_chat_submit: 立即傳送
+voice_chat_interrupt: 中斷
+voice_chat_listening: 聆聽中
+voice_chat_thinking: 思考中
+voice_chat_speaking: 播報中
+voice_chat_failed: 語音對話失敗
+voice_chat_unavailable: 請先設定語音辨識和語音合成
+dictation_api_missing: 請先設定語音辨識

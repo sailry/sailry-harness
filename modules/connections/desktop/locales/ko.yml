@@ -12,7 +12,7 @@ form_passphrase_hint: "개인 키 암호 (선택 사항)"
 host_install: "설치 및 연결"
 host_pairing_mode: "페어링 코드"
 host_ssh_mode: SSH로 설치
-host_install_hint: 서버에 Sailry를 설치하고 연결
+host_install_hint: 서버에 %{app}를 설치하고 연결
 host_ssh_agent_hint: 이 컴퓨터의 SSH 에이전트에 로드된 키 사용
 ssh_authentication: "인증"
 pairing_connect: "장치 연결"

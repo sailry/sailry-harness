@@ -1233,12 +1233,12 @@ settings_security: "Sicherheit"
 settings_plugins: "Plugins"
 settings_mcp: "MCP"
 settings_providers: "Modelle"
-settings_media: "Medienmodell"
+settings_media: "KI-Funktionen"
 settings_agents: "Unteragenten"
 settings_skills: "Skills"
 settings_connections: "Geräte"
 settings_shortcuts: "Tastaturbefehle und Kurzbefehle"
-settings_about: "Über Sailry"
+settings_about: "Über %{app}"
 plugins_settings_description: "Verwalten Sie die Optionen dieses Plugins"
 settings_general_description: "Verwalten von Benachrichtigungen und Gerätekopplungsdienst"
 settings_appearance_description: "Design und Fensterdarstellung anpassen"
@@ -1247,7 +1247,7 @@ settings_terminal_description: "Terminalumgebung und -anzeige"
 settings_security_description: "Verwalten der Ausführung Node Befehl und Isolierung Zugriff"
 settings_mcp_description: "MCP Server für Sitzungen anzeigen und konfigurieren"
 settings_providers_description: "Verwalten von Sitzungsanbietern, Authentifizierung und Modellen"
-settings_media_description: "Verwalten von Modellen für Bild-, Audio- und Videoaufgaben"
+settings_media_description: "Modell für jede Funktion auswählen"
 settings_agents_description: "Konfigurieren von Unteragent-Modellen und Eingabeaufforderungen"
 settings_skills_description: "Verwalten von Skills, die für Sitzungen verfügbar sind"
 settings_connections_description: "Ausführungsgeräte und Smartphones verwalten"
@@ -1466,7 +1466,7 @@ host_sampling: "Warten auf Probe"
 host_sampling_failed: "Hostdaten nicht aktualisiert"
 host_disk_read: "Lesen"
 host_disk_write: "Schreiben"
-host_node_uptime: "Sailry-Laufzeit"
+host_node_uptime: "%{app}-Laufzeit"
 host_cores: "%{count} Kerne"
 host_load: "Last"
 host_core: "Kern %{index} · %{value}"
@@ -2047,12 +2047,12 @@ computer_permissions_refresh: "Überprüfen Sie erneut"
 permission_request: "Zugang anfordern"
 permission_title: "Systemzugriff"
 settings_permissions: "Berechtigungen"
-settings_permissions_description: "Sailry's Systemzugriff"
+settings_permissions_description: "%{app}'s Systemzugriff"
 permission_full_disk: "Vollständiger Festplattenzugriff"
 permission_continue: "Weiter"
-permission_disk_help: "Wenn Sailry fehlt, füge es mit + hinzu oder ziehe die App in die Liste"
+permission_disk_help: "Wenn %{app} fehlt, füge es mit + hinzu oder ziehe die App in die Liste"
 permission_show_app: "App anzeigen"
-permission_app_unavailable: "Verwenden Sie die installierte Sailry-App, um Zugriff zu gewähren"
+permission_app_unavailable: "Verwenden Sie die installierte %{app}-App, um Zugriff zu gewähren"
 permission_screen: "Bildschirmaufnahme"
 permission_accessibility: "Barrierefreiheit"
 permission_microphone: "Mikrofon"
@@ -2089,7 +2089,7 @@ dictation_failed: "Transkription fehlgeschlagen; versuchen Sie es erneut"
 dictation_cancelled: "Abgebrochen"
 dictation_empty: "Keine Sprache erkannt"
 settings_dictation: "Spracheingabe"
-settings_dictation_description: "Lokal in den Nachrichtenentwurf transkribieren"
+settings_dictation_description: "Sprache in den Entwurf übertragen"
 dictation_input: "Eingabe"
 dictation_microphone_label: "Mikrofon"
 dictation_microphone_default: "System-Standard"
@@ -2123,7 +2123,7 @@ composer_timed_responses: "Zeitgesteuerte Antworten"
 composer_timed_output: "Zeitgesteuerte Ausgabe"
 composer_back: "Zurück"
 app_exit: "Beenden"
-app_exit_confirm: "Sailry beenden"
+app_exit_confirm: "%{app} beenden"
 app_exit_description: "Lokal laufende Aufgaben und Terminals werden gestoppt"
 files_open_failed: "Die Datei konnte nicht geöffnet werden"
 files_remote_directory: "Ein entfernter Ordner kann nicht lokal geöffnet werden"
@@ -2183,13 +2183,16 @@ updates_recovery_failed: "Entwurfswiederherstellung konnte nicht abgeschlossen w
 updates_profile_inside: "Das Datenprofil befindet sich in %{app}; verschieben Sie es vor dem Aktualisieren"
 sidebar_workspace: Arbeitsbereich
 sidebar_local_host: Lokaler Host
-chat_assets_current: Aktuelle Sitzung
+chat_assets_current: Sitzungskontext
+chat_assets_bot: Bot-Kontext
+chat_assets_group: Gruppenkontext
+chat_assets_generated: Erstellte Ergebnisse
 chat_assets_usage: Kontextnutzung
 chat_assets_project: Projektsitzung
 chat_assets_title: "Aktivität"
 chat_assets_activity: "Bots"
-chat_assets_progress: "Fortschritt"
-chat_assets_output: "Ausgabe"
+chat_assets_progress: Aufgabenfortschritt
+chat_assets_output: Sitzungsergebnisse
 chat_assets_sources: "Quellen"
 chat_assets_no_activity: "Keine Bots"
 chat_assets_no_progress: "Keine Aufgaben"
@@ -2299,7 +2302,7 @@ skills_compatibility: "Kompatibilität"
 skills_repository: "Git-Repository"
 skills_repository_hint: "Repository-URL"
 settings_conversation: "Unterhaltung"
-settings_conversation_description: "Anpassen der Anzeige von Unterhaltungsnachrichten"
+settings_conversation_description: "Ausführung, persönliche Anweisungen und Nachrichtenanzeige festlegen"
 settings_custom_prompt: "Eigene Anweisungen"
 settings_custom_prompt_description: "Gelten für künftige Anfragen in allen Sitzungen auf diesem Host"
 settings_custom_prompt_placeholder: "Anweisungen für den Assistenten eingeben"
@@ -2556,6 +2559,8 @@ tool_raw_result: "Rohes Ergebnis anzeigen"
 
 compaction_settings_load_failed: "Komprimierungseinstellungen konnten nicht geladen werden"
 compaction_settings_conflict: "Komprimierungseinstellungen geändert. Erneut versuchen"
+settings_compaction_threshold: "Komprimierungsschwelle"
+teams_concurrency_description: "Maximal gleichzeitig laufende Unteragenten pro Unterhaltung"
 compaction_settings_failed: "Komprimierungseinstellungen konnten nicht gespeichert werden"
 compaction_settings_unknown: "Speicherergebnis unbestätigt. Erneut versuchen"
 project_archived: Archiviert
@@ -2639,13 +2644,13 @@ git_switch_confirm: Zu %{branch} wechseln
 git_switch_confirm_action: Wechseln
 git_switch_confirm_detail: Sitzungen, Terminals und geöffnete Dateien in diesem Worktree wechseln alle auf diesen Branch.
 reference_load_failed: Referenzen konnten nicht geladen werden
-host_ssh_windows_pairing: Unter Windows Sailry Desktop installieren und öffnen, dann den Host mit seinem Kopplungscode hinzufügen.
+host_ssh_windows_pairing: Unter Windows %{app} Desktop installieren und öffnen, dann den Host mit seinem Kopplungscode hinzufügen.
 provider_cap_understands: Versteht
 provider_cap_can: Kann
 media_image: Bild
 media_video: Video
 media_speech: Sprache
-media_load_failed: Medienmodelle konnten nicht gelesen werden
+media_load_failed: "KI-Funktionen konnten nicht geladen werden"
 panel_history_empty: Noch kein Verlauf
 panel_documents_empty: Noch keine Dokumente
 host_check_status: Status prüfen
@@ -2678,9 +2683,9 @@ backup_last: Letzte Sicherung
 backup_last_done: Abgeschlossen
 backup_last_skipped: '%{count} Elemente übersprungen'
 backup_restart_restored: Mit wiederhergestelltem Profil neu starten
-backup_restart_consequence: Sailry startet mit dem wiederhergestellten Profil neu. Der aktuelle Datenordner bleibt daneben unter einem datierten Namen erhalten
+backup_restart_consequence: "%{app} startet mit dem wiederhergestellten Profil neu. Der aktuelle Datenordner bleibt daneben unter einem datierten Namen erhalten"
 backup_restart_invalid: Das wiederhergestellte Profil ist nicht verwendbar; es wurde nichts geändert
-backup_restart_failed: Sailry konnte nicht zum wiederhergestellten Profil wechseln
+backup_restart_failed: "%{app} konnte nicht zum wiederhergestellten Profil wechseln"
 port_count: '%{count} Ports'
 queue_messages_one: 1 Nachricht in der Warteschlange
 queue_messages_count: '%{count} Nachrichten in der Warteschlange'
@@ -2698,3 +2703,20 @@ tool_summary_other: "%{label} ×%{count}"
 tool_summary_separator: ", "
 connections_phone_code: "Dieser Code ist für ein Smartphone. Bitte mit dem Smartphone scannen."
 connections_sync_error: "Synchronisierung von „%{name}“ fehlgeschlagen: %{reason}"
+ai_dimension: "Vektordimensionen"
+ai_off: "Aus"
+ai_embedding: "Einbettungen"
+ai_rerank: "Neusortierung"
+ai_transcription: "Spracherkennung"
+ai_background: "Dokumente zur Hintergrundindizierung senden"
+ai_plugin: "Anfragen von Plugins erlauben"
+voice_chat_start: "Sprachchat starten"
+voice_chat_stop: "Sprachchat beenden"
+voice_chat_submit: "Jetzt senden"
+voice_chat_interrupt: "Unterbrechen"
+voice_chat_listening: "Höre zu"
+voice_chat_thinking: "Denke nach"
+voice_chat_speaking: "Spreche"
+voice_chat_failed: "Sprachchat fehlgeschlagen"
+voice_chat_unavailable: "Bitte Spracherkennung und Sprachausgabe einrichten"
+dictation_api_missing: "Bitte Spracherkennung einrichten"

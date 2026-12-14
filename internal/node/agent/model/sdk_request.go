@@ -560,18 +560,6 @@ func chatImage(file fantasy.FilePart) map[string]any {
 	return map[string]any{"type": "image_url", "image_url": map[string]any{"url": dataURL(file)}}
 }
 
-func toolText(output fantasy.ToolResultOutputContent) string {
-	switch value := output.(type) {
-	case fantasy.ToolResultOutputContentText:
-		return value.Text
-	case fantasy.ToolResultOutputContentError:
-		if value.Error != nil {
-			return value.Error.Error()
-		}
-	}
-	return ""
-}
-
 func toolName(messages fantasy.Prompt, id string) string {
 	for index := len(messages) - 1; index >= 0; index-- {
 		for _, part := range messages[index].Content {

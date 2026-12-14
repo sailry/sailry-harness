@@ -241,6 +241,16 @@ func markdownThemeForPalette(p *theme.Palette, v MarkdownVariant, defaultTheme f
 			th.CodeMarginX = 3
 		}
 	}
+	if th != nil && p != nil {
+		tint := float32(0.035)
+		if p.Dark {
+			tint = 0.05
+		}
+		th.CodeBlockBackground = p.Background.Mix(p.Foreground, tint)
+		th.CodeBlockBorder = p.Separator()
+		th.CodeBlockRadius = p.RadiusLg
+		th.TableRadius = p.RadiusLg
+	}
 	wth := weak.Make(th)
 	if _, owned := markdownOwn.LoadOrStore(wth, struct{}{}); !owned && th != nil {
 		runtime.AddCleanup(th, func(w weak.Pointer[markdown.Theme]) { markdownOwn.Delete(w) }, wth)
@@ -253,8 +263,7 @@ func markdownThemeForPalette(p *theme.Palette, v MarkdownVariant, defaultTheme f
 	return actual.(*markdown.Theme)
 }
 
-// chatTheme is the reply's look: 14 DIP text on 24 DIP lines, code blocks on
-// a 3.5% foreground tint.
+// chatTheme uses 14 DIP text on 24 DIP lines.
 func chatTheme(p *theme.Palette) *markdown.Theme {
 	link := p.LinkInk()
 	strong := strongInk(p)
@@ -291,11 +300,8 @@ func chatTheme(p *theme.Palette) *markdown.Theme {
 		CodePaddingX:            4,
 		CodePaddingY:            0.5,
 		CodeMarginX:             3,
-		CodeBlockBackground:     p.Foreground.Alpha(0.035),
-		CodeBlockBorder:         p.Border,
-		CodeBlockRadius:         p.Radius,
 		Mark:                    p.Warning.Alpha(0.35),
-		CodeBlockPadding:        12.0 / 14, // ems; the reference pads 12 x 10
+		CodeBlockPadding:        12.0 / 14, // 12 DIP on all sides
 		Rule:                    p.Border,
 		TableBorder:             p.Border,
 		QuoteBar:                p.Border,

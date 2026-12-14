@@ -11,3 +11,8 @@ knowledge_collection_failures: 'Не проиндексировано: %{count} 
 knowledge_pause: Приостановить
 knowledge_resume: Продолжить
 knowledge_update: Обновить
+knowledge_collections_empty: "Коллекций пока нет"
+knowledge_collections_hint: "Когда плагин создаст коллекцию, здесь можно будет следить за индексацией, приостанавливать её и обновлять индекс."
+knowledge_collections_loading: "Загрузка коллекций…"
+knowledge_collections_failed: "Не удалось загрузить коллекции"
+knowledge_collections_partial: "Некоторые хосты недоступны"

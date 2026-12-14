@@ -21,7 +21,9 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
 	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
 	"github.com/sailry/sailry-harness/internal/link"
+	"github.com/sailry/sailry-harness/internal/localmodels/features"
 	"github.com/sailry/sailry-harness/internal/protocol"
+	knowledgedesktop "github.com/sailry/sailry-harness/modules/knowledge/desktop"
 )
 
 // TestSettingsTarget drives the Node-owned settings pages over several Nodes
@@ -55,6 +57,8 @@ func TestSettingsTarget(t *testing.T) {
 		// children, sleep allowed, sandbox and code index on; the remote
 		// one revision 2, 70 %, 5 children, sleep prevented, both off.
 		revision := uint64(index + 1)
+		compaction := protocol.ConversationCompactionSettings{Revision: revision, Percent: uint8(60 + 10*index)}
+		teamSettings := protocol.TeamSettings{Revision: revision, ChildConcurrency: uint64(4 + index)}
 		snapshot.PowerSettingsRevision, snapshot.SandboxSettingsRevision, snapshot.TeamSettingsRevision = revision, revision, revision
 		info := protocol.DefaultPluginInfo()
 		info.Summary.Name, info.Summary.Digest, info.Summary.Revision = "fixture", "fixture-digest", revision
@@ -89,17 +93,19 @@ func TestSettingsTarget(t *testing.T) {
 				if external[index] != 0 {
 					return output("compaction_settings", protocol.ConversationCompactionSettings{Revision: external[index], Percent: 85})
 				}
-				return output("compaction_settings", protocol.ConversationCompactionSettings{Revision: revision, Percent: uint8(60 + 10*index)})
+				return output("compaction_settings", compaction)
 			case "save_compaction_settings":
 				input, _ := detail[protocol.ConversationCompactionSettings](request.Command.Data)
 				input.Revision++
-				return output("compaction_settings", input)
+				compaction = input
+				return output("compaction_settings", compaction)
 			case "read_team_settings":
-				return output("team_settings", protocol.TeamSettings{Revision: revision, ChildConcurrency: uint64(4 + index)})
+				return output("team_settings", teamSettings)
 			case "save_team_settings":
 				input, _ := detail[protocol.TeamSettings](request.Command.Data)
 				input.Revision++
-				return output("team_settings", input)
+				teamSettings = input
+				return output("team_settings", teamSettings)
 			case "read_plugin":
 				return output("plugin", info)
 			case "set_plugin_enabled":
@@ -190,6 +196,7 @@ func TestSettingsTarget(t *testing.T) {
 		defer controllers[index].Close()
 	}
 	assembly := desktop.Harness()
+	knowledgedesktop.Settings()(&assembly)
 	assembly.EnableProjects = true
 	assembly.DefaultPage = shell.ConversationPage
 	testassembly.RegisterExecutionFixture(&assembly)
@@ -287,13 +294,19 @@ func TestSettingsTarget(t *testing.T) {
 			t.Errorf("code index shows %+v, want Node %d's", value, index)
 		}
 	}
-	reads := []string{"read_power_settings", "list_channel_presets", "read_compaction_settings", "read_team_settings", "read_media_settings", "read_sandbox_settings", "read_execution_fixture"}
+	reads := []string{"read_power_settings", "read_compaction_settings", "read_team_settings", "read_media_settings", "read_sandbox_settings", "read_execution_fixture"}
 
 	root.workspaceSettingsFrame()
 	settle()
 	t.Run("the pages open on the local Node", func(t *testing.T) {
 		held(t, 0)
-		openSection(settings.Providers)
+		if m.HasSection(settings.Providers) {
+			openSection(settings.Providers)
+			if count(0, "list_channel_presets") == 0 || count(0, "read_compaction_settings") != 0 || count(0, "read_team_settings") != 0 {
+				t.Fatal("the model catalog must load channel presets without reading conversation settings")
+			}
+		}
+		openSection(settings.Conversation)
 		if m.Compaction.Revision != 1 || m.Compaction.Saved != 60 || m.Compaction.Draft != 60 {
 			t.Errorf("local compaction = %+v", m.Compaction)
 		}
@@ -305,14 +318,14 @@ func TestSettingsTarget(t *testing.T) {
 			t.Errorf("local media models = %+v", m.Media)
 		}
 		for _, kind := range reads {
-			if count(0, kind) == 0 || kind != "list_channel_presets" && count(1, kind) != 0 {
+			if count(0, kind) == 0 || count(1, kind) != 0 {
 				t.Errorf("%s was read %d times locally and %d times on the other host", kind, count(0, kind), count(1, kind))
 			}
 		}
 	})
 
 	t.Run("monitoring another host retains the local drafts", func(t *testing.T) {
-		openSection(settings.Providers)
+		openSection(settings.Conversation)
 		m.Compaction.Draft = 95
 		before := sent(1)
 		show(nodes[1].String())
@@ -336,28 +349,40 @@ func TestSettingsTarget(t *testing.T) {
 		m.Power.Draft = true
 		m.SavePower()
 		settle()
-		openSection(settings.Providers)
+		openSection(settings.Conversation)
 		m.Compaction.Draft = 75
-		m.ProviderActions.SaveCompaction()
+		m.SaveCompaction()
 		settle()
 		if m.Compaction.Revision != 2 || m.Compaction.Saved != 75 {
 			t.Errorf("compaction save = %+v", m.Compaction)
 		}
 		m.Concurrency.Draft = 2
-		m.ProviderActions.SaveConcurrency()
+		m.SaveConcurrency()
 		settle()
 		if m.Concurrency.Revision != 2 || m.Concurrency.Saved != 2 {
 			t.Errorf("concurrency save = %+v", m.Concurrency)
 		}
-		m.ProviderActions.RefreshCatalog()
-		settle()
+		if m.HasSection(settings.Providers) {
+			openSection(settings.Providers)
+			m.ProviderActions.RefreshCatalog()
+			settle()
+			if count(0, "refresh_model_catalog") != 1 || count(1, "refresh_model_catalog") != 0 {
+				t.Fatal("model catalog did not refresh on the selected host")
+			}
+		}
 		openSection(settings.Teams)
 		m.TeamActions.SaveRole(viewmodel.Role{Key: "review", Name: "Review"}, func(kit.Outcome) {})
 		settle()
 		openSection(settings.Media)
 		m.SaveMedia()
 		settle()
+		if m.Compaction.Saved != 0 || m.Concurrency.Saved != 0 || m.SaveCompaction != nil || m.SaveConcurrency != nil {
+			t.Fatal("closing Conversation retained its limits or save actions")
+		}
 		openSection(settings.Conversation)
+		if m.Compaction.Draft != 75 || m.Concurrency.Draft != 2 || m.Compaction.Revision != 2 || m.Concurrency.Revision != 2 {
+			t.Fatalf("reopened Conversation did not load saved limits: %+v, %+v", m.Compaction, m.Concurrency)
+		}
 		m.Sandbox.Draft = false
 		m.SaveSandbox()
 		codeSetting(t).SaveEnabled(false)
@@ -365,7 +390,7 @@ func TestSettingsTarget(t *testing.T) {
 		openSection(settings.Connectors)
 		m.ConnectorActions.SaveMCP(settings.MCPDraft{Name: "fixture", Server: viewmodel.ConnectorServer{Command: "run"}}, func(bool) {})
 		settle()
-		for _, kind := range []string{"save_power_settings", "save_compaction_settings", "save_team_settings", "save_media_settings", "save_sandbox_settings", "save_execution_fixture", "put_role", "refresh_model_catalog", "install_mcp"} {
+		for _, kind := range []string{"save_power_settings", "save_compaction_settings", "save_team_settings", "save_media_settings", "save_sandbox_settings", "save_execution_fixture", "put_role", "install_mcp"} {
 			if count(0, kind) != 1 {
 				t.Errorf("%s reached local Node %d times", kind, count(0, kind))
 			}
@@ -430,7 +455,7 @@ func TestSettingsTarget(t *testing.T) {
 	t.Run("offline monitor keeps local configuration available", func(t *testing.T) {
 		show("offline-host")
 		settle()
-		if root.shownSettings() != root || !m.ProviderActions.Available() || m.SaveSandbox == nil {
+		if root.shownSettings() != root || m.HasSection(settings.Providers) && !m.ProviderActions.Available() || m.SaveSandbox == nil {
 			t.Fatal("offline monitor disabled local settings")
 		}
 		before := count(0, "save_power_settings")
@@ -443,7 +468,7 @@ func TestSettingsTarget(t *testing.T) {
 	})
 
 	t.Run("another controller's compaction save is followed", func(t *testing.T) {
-		openSection(settings.Providers)
+		openSection(settings.Conversation)
 		previousRevision := m.Compaction.Revision
 		transports[0].mu.Lock()
 		external[0] = 4
@@ -479,28 +504,28 @@ func TestSettingsTarget(t *testing.T) {
 	})
 	t.Run("an explicit target reads and saves child concurrency only on that Node", func(t *testing.T) {
 		root.App.Page = shell.SettingsPage
-		m.Open(settings.Providers)
+		m.Open(settings.Conversation)
 		m.ManagedNode = nodes[1].String()
 		root.nodeSettingsFrame()
 		settle()
-		if remote.currentSettingsPage(settings.Providers) == nil || m.Concurrency.Revision != 2 || m.Concurrency.Saved != 5 {
+		if remote.currentSettingsPage(settings.Conversation) == nil || m.Concurrency.Revision != 2 || m.Concurrency.Saved != 5 {
 			t.Fatalf("remote concurrency settings = %+v", m.Concurrency)
 		}
 		beforeLocal, beforeRemote := count(0, "save_team_settings"), count(1, "save_team_settings")
 		m.Concurrency.Draft = 8
-		m.ProviderActions.SaveConcurrency()
+		m.SaveConcurrency()
 		settle()
 		if count(0, "save_team_settings") != beforeLocal || count(1, "save_team_settings") != beforeRemote+1 {
 			t.Fatal("explicit host save went to another Node")
 		}
 
-		save := m.ProviderActions.SaveConcurrency
+		save := m.SaveConcurrency
 		m.ManagedNode = "offline-host"
 		root.nodeSettingsFrame()
 		settle()
 		save()
 		settle()
-		if root.settingsPage(settings.Providers) != nil || count(0, "save_team_settings") != beforeLocal || count(1, "save_team_settings") != beforeRemote+1 {
+		if root.settingsPage(settings.Conversation) != nil || count(0, "save_team_settings") != beforeLocal || count(1, "save_team_settings") != beforeRemote+1 {
 			t.Fatal("unavailable host save used another Node")
 		}
 	})
@@ -527,10 +552,10 @@ func TestSettingsTarget(t *testing.T) {
 			t.Fatalf("local package list picked up the remote change: %+v", m.Packages)
 		}
 	})
-	t.Run("model and machine settings share the selected host", func(t *testing.T) {
+	t.Run("conversation limits and machine settings share the selected host", func(t *testing.T) {
 		root.App.Page = shell.SettingsPage
 		m.ManagedNode = nodes[1].String()
-		m.Open(settings.Providers)
+		m.Open(settings.Conversation)
 		root.nodeSettingsFrame()
 		root.workspaceSettingsFrame()
 		settle()
@@ -539,15 +564,11 @@ func TestSettingsTarget(t *testing.T) {
 		}
 		before := count(0, "save_compaction_settings")
 		m.Compaction.Draft = 78
-		m.ProviderActions.SaveCompaction()
+		m.SaveCompaction()
 		settle()
 		if count(1, "save_compaction_settings") != 1 || count(0, "save_compaction_settings") != before || m.Compaction.Saved != 78 {
-			t.Fatal("compaction save did not remain on the host selected in Models")
+			t.Fatal("compaction save did not remain on the selected host")
 		}
-		m.Open(settings.Conversation)
-		root.nodeSettingsFrame()
-		root.workspaceSettingsFrame()
-		settle()
 		code := codeSetting(t)
 		heldMachine := m.ExecutionSettingsStatus == "" && m.Sandbox.Revision == 2 && code.Revision == 2
 		if !heldMachine {
@@ -572,6 +593,12 @@ func TestSettingsTarget(t *testing.T) {
 		}
 		m.Open(settings.Decision)
 		root.localModelsFrame()
+		if !features.Decision {
+			if m.Section == settings.Decision || count(1, "save_local_model_settings") != 0 {
+				t.Fatal("omitted decision page still active")
+			}
+			return
+		}
 		settle()
 		root.localModelsFrame()
 		if m.Decision.Enabled.Revision != 2 || m.Decision.Enabled.Pending {
@@ -619,13 +646,16 @@ func TestSettingsTarget(t *testing.T) {
 		if !ok || liveActions.r != remote {
 			t.Fatal("the fixture draft did not execute on the remote host")
 		}
-		if ctx.SelectModel == nil || !liveActions.CanManageTeams() {
+		if (ctx.SelectModel != nil) != m.HasSection(settings.Providers) || !liveActions.CanManageTeams() {
 			t.Fatal("the assembled settings links are unavailable")
 		}
 		for _, link := range []struct {
 			section settings.Section
 			open    func()
 		}{{settings.Providers, ctx.SelectModel}, {settings.Teams, actions.ManageTeams}} {
+			if link.open == nil {
+				continue
+			}
 			root.App.Navigate(shell.ConversationPage)
 			root.App.Host, m.ManagedNode = nodes[2].String(), nodes[2].String()
 			link.open()
@@ -643,7 +673,9 @@ func TestSettingsTarget(t *testing.T) {
 		root.App.Navigate(shell.ConversationPage)
 		m.ManagedNode = nodes[2].String()
 		section := m.Section
-		ctx.SelectModel()
+		if ctx.SelectModel != nil {
+			ctx.SelectModel()
+		}
 		actions.ManageTeams()
 		if root.App.Page != shell.ConversationPage || m.Section != section || m.ManagedNode != nodes[2].String() {
 			t.Fatalf("an unavailable link changed navigation: page %s, section %s, host %q", root.App.Page, m.Section, m.ManagedNode)
@@ -685,19 +717,22 @@ func TestSettingsTarget(t *testing.T) {
 			t.Fatal("host switch discarded the local prompt")
 		}
 		showHost(nodes[2].String())
+		if m.Compaction.Saved != 80 || m.Concurrency.Saved != 6 || m.SaveCompaction == nil || m.SaveConcurrency == nil {
+			t.Fatal("personal conversation limits were hidden on a non-administrator host")
+		}
 		if m.PersonalInstructions != nil || count(2, "read_personal_instructions") != 0 {
 			t.Fatal("machine instructions exposed without permission")
 		}
 	})
-	t.Run("temporary provider outage keeps the editor binding", func(t *testing.T) {
+	t.Run("temporary host outage keeps the conversation settings binding", func(t *testing.T) {
 		root.App.Navigate(shell.SettingsPage)
-		m.Open(settings.Providers)
+		m.Open(settings.Conversation)
 		m.ManagedNode = nodes[1].String()
 		root.nodeSettingsFrame()
 		settle()
-		binding := root.settingsPage(settings.Providers)
+		binding := root.settingsPage(settings.Conversation)
 		m.Compaction.Draft = 82
-		m.ProviderActions.SaveCompaction()
+		m.SaveCompaction()
 		remote.workers.Wait()
 		if !m.Compaction.Pending {
 			t.Fatal("the fixture did not leave the save completion queued")
@@ -709,10 +744,10 @@ func TestSettingsTarget(t *testing.T) {
 			return controllers[1].Refresh(t.Context())
 		}
 		if err := refresh(protocol.ErrorCodeUnavailable); faultCode(err) != protocol.ErrorCodeUnavailable {
-			t.Fatalf("could not simulate a provider host outage: %v", err)
+			t.Fatalf("could not simulate a host outage: %v", err)
 		}
 		root.nodeSettingsFrame()
-		if root.settingsPage(settings.Providers) != binding || m.ProviderActions.Available() {
+		if root.settingsPage(settings.Conversation) != binding || m.SaveCompaction != nil || m.SaveConcurrency != nil {
 			t.Fatal("the outage reset the editor binding or left its actions available")
 		}
 		settle()
@@ -723,7 +758,7 @@ func TestSettingsTarget(t *testing.T) {
 			t.Fatal(err)
 		}
 		root.nodeSettingsFrame()
-		if root.settingsPage(settings.Providers) != binding || !m.ProviderActions.Available() {
+		if root.settingsPage(settings.Conversation) != binding || m.SaveCompaction == nil || m.SaveConcurrency == nil {
 			t.Fatal("the same returning host did not retain its editor binding")
 		}
 		settle()
@@ -731,7 +766,7 @@ func TestSettingsTarget(t *testing.T) {
 			t.Fatalf("could not simulate permission loss: %v", err)
 		}
 		root.nodeSettingsFrame()
-		if root.settingsPage(settings.Providers) != nil || binding.target.Context.Err() == nil || m.ProviderActions.Available() {
+		if root.settingsPage(settings.Conversation) != nil || binding.target.Context.Err() == nil || m.SaveCompaction != nil || m.SaveConcurrency != nil {
 			t.Fatal("permission loss retained the editor binding")
 		}
 	})
@@ -828,7 +863,7 @@ func TestPowerAndTeamSettingsFollowSaveBinding(t *testing.T) {
 		}
 
 		app.Page = shell.SettingsPage
-		m.Open(settings.Providers)
+		m.Open(settings.Conversation)
 		r.syncSettingsPages()
 		m.Concurrency = settings.Stored[float64]{Revision: 3, Saved: 4, Draft: 5}
 		old := write("save_team_settings", r.saveConcurrency)
@@ -923,10 +958,13 @@ func TestGlobalSettingsFramesIgnoreMonitoredHost(t *testing.T) {
 		root.App.Settings.Section = settings.OCR
 		root.localModelsFrame()
 		root.App.Settings.Section = settings.General
-		if root.backupSettings.shown != root || root.localModels.shown != root || remote.packageOwner() != root {
+		if root.backupSettings.shown != root || remote.packageOwner() != root || features.OCR && root.localModels.shown != root {
 			t.Fatal("a global configuration frame followed the device monitor")
 		}
-		if root.App.Settings.Backup.Draft.Directory != "/draft/backup" || root.App.Settings.OCR.Enabled.Revision != 5 {
+		if !features.OCR && root.localModels.shown != nil {
+			t.Fatal("stale OCR route opened a model registry")
+		}
+		if root.App.Settings.Backup.Draft.Directory != "/draft/backup" || features.OCR && root.App.Settings.OCR.Enabled.Revision != 5 {
 			t.Fatal("backup or model configuration was replaced by monitor navigation")
 		}
 	}

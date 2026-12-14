@@ -119,8 +119,12 @@ func (d *documentView) stale(source documentSource, dark bool) bool {
 func (d *documentView) close() {
 	if d.stop != nil {
 		d.stop()
+		d.stop = nil
 	}
-	d.view.Destroy()
+	if d.view != nil && !d.view.IsDestroyed() {
+		d.view.Destroy()
+	}
+	d.source = documentSource{}
 }
 
 // documentOptions is the page a session document renders in: untrusted, so it
@@ -169,6 +173,8 @@ func (r *Runtime) documentMount(c *ui.Context, source documentSource) documentMo
 	return mount
 }
 
+// Sweep after this build marks visible pages. Waiting for the next build
+// leaves the last hidden page running indefinitely in an idle window.
 func (r *Runtime) documentFrame() {
 	if state := r.browser; state != nil {
 		for id, document := range state.documents {
@@ -188,6 +194,22 @@ func (r *Runtime) documentFrame() {
 				continue
 			}
 			doc.shown = false
+		}
+		// Failed and unavailable views have no live entry to release their keys.
+		for id := range state.docFailed {
+			if !state.docSeen[id] {
+				delete(state.docFailed, id)
+			}
+		}
+		for id := range state.docDigests {
+			if !state.docSeen[id] {
+				delete(state.docDigests, id)
+			}
+		}
+		clear(state.docSeen)
+		if len(state.docViews) == 0 && state.docServer != nil {
+			_ = state.docServer.Close()
+			state.docServer = nil
 		}
 	}
 }
@@ -211,7 +233,7 @@ func (r *Runtime) documentView(c *ui.Context, source documentSource) bool {
 		// The WebView is made, or loads the new revision, before the next
 		// frame builds.
 		root.enqueue(func(*ui.Context) {
-			if !documentSourceAlive(source) {
+			if root.ctx.Err() != nil || root.browser != state || !state.available || state.window == nil || state.window.IsDestroyed() || !documentSourceAlive(source) {
 				return
 			}
 			document := state.documents[id]
@@ -237,9 +259,14 @@ func (r *Runtime) documentView(c *ui.Context, source documentSource) bool {
 					event.PreventDefault()
 				}
 			})
-			// Shown until the frame that follows decides.
-			document = &documentView{view: view, shown: true}
-			page.OnDidFinishLoad(func() { root.enqueue(func(*ui.Context) { root.relayDocument(document) }) })
+			document = &documentView{view: view}
+			page.OnDidFinishLoad(func() {
+				root.enqueue(func(*ui.Context) {
+					if root.browser == state && state.documents[id] == document {
+						root.relayDocument(document)
+					}
+				})
+			})
 			root.loadDocument(document, source, mount)
 			state.documents[id] = document
 		})
@@ -270,17 +297,20 @@ func (r *Runtime) loadDocument(document *documentView, source documentSource, mo
 
 func (document *documentView) compose(source documentSource, mount documentMount) (string, error) {
 	content := source.content
-	frame, err := documentFrame(content, mount)
-	document.plain = content.View == nil || err != nil
+	document.plain = content.View == nil
+	before, after := documentWrapper(document.plain, mount)
+	page, err := documentHTML(content, mount, before, after)
 	if err != nil {
 		content.View = nil
-		frame, _ = documentFrame(content, mount)
+		document.plain = true
+		frame, _ := documentFrame(content, mount)
+		page = documentPage(frame, true, mount)
 	}
 	theme, _ := json.Marshal(mount.Theme)
 	document.source, document.writable, document.theme = source, mount.Writable, string(theme)
 	document.dark = mount.Dark
 	document.lastPalette, document.lastFontSize = nil, 0
-	return documentPage(frame, document.plain, mount), err
+	return page, err
 }
 
 // relayDocument takes the events the loaded page posts until it loads

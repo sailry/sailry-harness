@@ -1,7 +1,7 @@
 reader_read: "Прочитать вслух"
 reader_stop: "Остановить чтение"
 reader_failed: "Не удалось прочитать"
-shortcut_activate: "Показать Sailry"
+shortcut_activate: "Показать %{app}"
 shortcut_selection: "Использовать выделенный текст"
 shortcut_previous_conversation: "Предыдущий разговор"
 shortcut_next_conversation: "Следующий разговор"

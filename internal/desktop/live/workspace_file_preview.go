@@ -70,7 +70,7 @@ func (p *worktreeDocumentPreview) draw(c *ui.Context, view *fileview.View, r *Ru
 			if htmlFile(file.Path) {
 				return r.documentView(c, documentSource{content: p.html, page: file.ID})
 			}
-			if r.richDocumentView(c, richDocumentSource{id: file.ID, name: file.Name(), digest: p.digest, data: p.raw}) {
+			if r.richDocumentView(c, richDocumentSource{id: file.ID, name: file.Name(), digest: p.digest, data: p.raw, immutable: true}) {
 				return true
 			}
 			if p.hasFallback {
@@ -136,8 +136,11 @@ func (r *Runtime) readWorktreeDocument(descriptor attachmentDescriptor, preview 
 					if !utf8.Valid(sink.data) {
 						err = fmt.Errorf("HTML preview is not UTF-8 text")
 					} else {
-						text, err = htmltomarkdown.ConvertString(string(sink.data))
-						fragment = preview.images.inlineHTML(string(sink.data))
+						html := string(sink.data)
+						text, err = htmltomarkdown.ConvertString(html)
+						if err == nil && ctx.Err() == nil {
+							fragment = preview.images.inlineHTML(html)
+						}
 					}
 				} else {
 					raw = sink.data

@@ -86,10 +86,12 @@ func composerParityCommands(t *testing.T) {
 				return group
 			}
 			if query.Before == nil {
-				// A full page: an output, then sources, one of them twice.
-				page.Groups = append(page.Groups, file(60, protocol.ConversationAssetsKindArtifact, "out/report.md"),
-					file(59, protocol.ConversationAssetsKindResource, "docs/guide.md", "docs/guide.md"))
-				for sequence := uint64(58); len(page.Groups) < int(query.Limit); sequence-- {
+				// A historical delivery remains visible while a new one is pending.
+				delivered := file(58, protocol.ConversationAssetsKindArtifact, "out/report.md")
+				delivered.Turn = protocol.TurnID{9}
+				page.Groups = append(page.Groups, file(60, protocol.ConversationAssetsKindArtifact, "out/pending.md"),
+					file(59, protocol.ConversationAssetsKindResource, "docs/guide.md", "docs/guide.md"), delivered)
+				for sequence := uint64(57); len(page.Groups) < int(query.Limit); sequence-- {
 					page.Groups = append(page.Groups, file(sequence, protocol.ConversationAssetsKindResource, "docs/guide.md"))
 				}
 				page.NextBefore = &earlier
@@ -289,10 +291,19 @@ func composerParityCommands(t *testing.T) {
 	if payload := reads[0].Command.Data.(protocol.CommandListConversationAssetsPayload); payload.Session != session || payload.Query.Limit != overviewLimit || payload.Query.Before != nil {
 		t.Fatalf("list_conversation_assets payload %+v", payload)
 	}
-	// Empty sections keep their heading and placeholder alongside populated ones.
-	if !tester.HasText(text("chat_assets_activity")) || !tester.HasText(text("chat_assets_no_activity")) {
-		t.Fatalf("the overview lacks the empty subagents placeholder: %q", tester.Texts())
+	// A session without live helpers has no assistant section.
+	if tester.HasText(text("chat_assets_activity")) || tester.HasText(text("chat_assets_no_activity")) {
+		t.Fatalf("the overview shows an empty subagents section: %q", tester.Texts())
 	}
+	if tester.HasText("out/pending.md") {
+		t.Fatal("overview exposed a running turn's output")
+	}
+	sources, ok := tester.AccessByRole(ui.RoleDisclosure, text("chat_assets_sources")+" 1")
+	if !ok || sources.Expanded {
+		t.Fatalf("expected a collapsed source: %q", tester.Texts())
+	}
+	tester.ClickAt(sources.Bounds.X+10, sources.Bounds.Y+sources.Bounds.H/2)
+	settle()
 	for _, want := range []string{text("chat_assets_output"), "out/report.md", text("chat_assets_sources"), "guide.md", text("chat_assets_more")} {
 		if !tester.HasText(want) {
 			t.Fatalf("the overview lacks %q: %q", want, tester.Texts())

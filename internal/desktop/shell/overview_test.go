@@ -10,6 +10,7 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/composer"
 	"github.com/sailry/sailry-harness/internal/desktop/conversation"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
+	"github.com/sailry/sailry-harness/internal/desktop/panel"
 	"github.com/sailry/sailry-harness/internal/desktop/preview"
 	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
 )
@@ -44,6 +45,9 @@ func TestOverviewUsesSharedPanel(t *testing.T) {
 			clickOverviewHeader(t, tt)
 			log, input := overviewLayout(t, tt)
 			card := overviewLayoutCard(t, tt)
+			if a.PanelWidth != 360 {
+				t.Fatalf("session context width = %v, want 360", a.PanelWidth)
+			}
 			if !a.PanelOpen || a.Panel.Active.Kind != overviewKind || a.Panel.Active.ID != "overview-layout" || a.overviews["overview-layout"].state.Open() {
 				t.Fatalf("the header failed to open only the selected session's panel tab: %+v", a.Panel.Active)
 			}
@@ -114,6 +118,67 @@ func TestOverviewResumesInOwnSession(t *testing.T) {
 	settle(tt)
 	if a.Panel.Active.ID != preview.Big || !overviewOpen(a, preview.Big) || overviewOpen(a, themeChat) {
 		t.Fatal("the parked tab failed to resolve the remounted session")
+	}
+}
+
+func TestOverviewGroupButtonFollowsActivePanel(t *testing.T) {
+	a, tt := overviewLayoutFixture(t, 1440)
+	first := a.Sidebar.Selected
+	second := *a.Data.Find(first)
+	second.ID, second.Title = "overview-other", "Second session"
+	a.Data.Unassigned = append(a.Data.Unassigned, &second)
+	a.Hooks.Overview = func(_ *ui.Context, cv *viewmodel.Conversation) *composer.Overview {
+		return &composer.Overview{
+			Session: true,
+			Output:  []composer.OverviewAsset{{ID: "output", Name: cv.ID + ".png"}},
+			Changes: []composer.OverviewChange{{Path: cv.ID + ".go", Added: 1}},
+		}
+	}
+	fold, unfold := i18n.In("en", "chat_assets_fold_all"), i18n.In("en", "chat_assets_unfold_all")
+	check := func(id string, expanded bool) ui.Rect {
+		t.Helper()
+		still(tt)
+		want, other := fold, unfold
+		if !expanded {
+			want, other = unfold, fold
+		}
+		b, found := panelStripButton(t, tt, want)
+		if !found || b.Disabled || a.Panel.Active.ID != id || tt.HasText(other) {
+			t.Fatalf("missing active %q for %s in %v: %q", want, id, a.Panel.Active, tt.Texts())
+		}
+		if tt.HasText(id+".png") != expanded || tt.HasText(id+".go") != expanded {
+			t.Fatalf("expected both groups expanded=%v for %s: %q", expanded, id, tt.Texts())
+		}
+		return b.Bounds
+	}
+	press := func(b ui.Rect) { tt.ClickAt(b.X+b.W/2, b.Y+b.H/2) }
+	clickOverviewHeader(t, tt)
+	press(check(first, true))
+	press(check(first, false))
+	check(first, true)
+	overview := a.Panel.Active
+	a.OpenModulePanelTab(panel.Tab{Kind: "fixture", ID: "other"}, panel.ModuleTab{
+		Title: "Other", Render: func(c *ui.Context) { ui.Text(c, "Other panel") },
+	})
+	still(tt)
+	if !tt.HasText("Other panel") || tt.HasText(fold) || tt.HasText(unfold) {
+		t.Fatal("a different panel tab inherited the overview action")
+	}
+	a.Panel.Show(overview)
+	press(check(first, true))
+	check(first, false)
+	a.OpenConversation(second.ID)
+	still(tt)
+	if tt.HasText(fold) || tt.HasText(unfold) {
+		t.Fatal("a new conversation inherited the previous header action")
+	}
+	clickOverviewHeader(t, tt)
+	press(check(second.ID, true))
+	check(second.ID, false)
+	a.Navigate(SettingsPage)
+	still(tt)
+	if tt.HasText(fold) || tt.HasText(unfold) {
+		t.Fatal("settings inherited a conversation action")
 	}
 }
 

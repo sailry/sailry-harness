@@ -1233,12 +1233,12 @@ settings_security: "セキュリティ"
 settings_plugins: "プラグイン"
 settings_mcp: "MCP"
 settings_providers: "モデル"
-settings_media: "メディアモデル"
+settings_media: "AI 機能"
 settings_agents: "サブエージェント"
 settings_skills: "スキル"
 settings_connections: "デバイス"
 settings_shortcuts: "キーボードショートカット"
-settings_about: "Sailry について"
+settings_about: "%{app} について"
 plugins_settings_description: "このプラグインのオプションを管理"
 settings_general_description: "通知とデバイスペアリングサービスの管理Name"
 settings_appearance_description: "テーマとウィンドウの外観を調整Name"
@@ -1247,7 +1247,7 @@ settings_terminal_description: "ターミナル環境と表示"
 settings_security_description: "実行 Node コマンドと隔離アクセスを管理"
 settings_mcp_description: "セッション用の MCP サーバを表示・設定"
 settings_providers_description: "セッションプロバイダ、認証、モデルの管理Name"
-settings_media_description: "画像、オーディオ、ビデオタスクのモデルを管理します"
+settings_media_description: "機能ごとにモデルを選択"
 settings_agents_description: "サブエージェントモデルとプロンプトを設定Name"
 settings_skills_description: "セッションに利用可能なスキルを管理"
 settings_connections_description: "実行端末とスマートフォンを管理"
@@ -1466,7 +1466,7 @@ host_sampling: "サンプルを待っています"
 host_sampling_failed: "ホストデータが更新されていません"
 host_disk_read: "読み込み"
 host_disk_write: "書き込み"
-host_node_uptime: "Sailry 稼働時間"
+host_node_uptime: "%{app} 稼働時間"
 host_cores: "%{count} コア"
 host_load: "負荷"
 host_core: "コア %{index} · %{value}"
@@ -2047,12 +2047,12 @@ computer_permissions_refresh: "もう一度チェック"
 permission_request: "アクセス要求"
 permission_title: "システムアクセス"
 settings_permissions: "権限"
-settings_permissions_description: "Sailryのシステムアクセス"
+settings_permissions_description: "%{app}のシステムアクセス"
 permission_full_disk: "フルディスクアクセス"
 permission_continue: "続ける"
-permission_disk_help: "Sailry が欠けている場合は、+ で追加するか、アプリケーションをリストにドラッグします"
+permission_disk_help: "%{app} が欠けている場合は、+ で追加するか、アプリケーションをリストにドラッグします"
 permission_show_app: "アプリを表示"
-permission_app_unavailable: "アクセスを許可するためにインストールされている Sailry アプリを使う"
+permission_app_unavailable: "アクセスを許可するためにインストールされている %{app} アプリを使う"
 permission_screen: "スクリーン録画"
 permission_accessibility: "アクセシビリティ"
 permission_microphone: "マイク"
@@ -2089,7 +2089,7 @@ dictation_failed: "転写に失敗しました。やり直します"
 dictation_cancelled: "キャンセル済み"
 dictation_empty: "音声が認識されません"
 settings_dictation: "音声入力"
-settings_dictation_description: "メッセージの草稿にローカルに書き込む"
+settings_dictation_description: "音声を下書きに文字起こし"
 dictation_input: "入力"
 dictation_microphone_label: "マイク"
 dictation_microphone_default: "システムデフォルト"
@@ -2123,7 +2123,7 @@ composer_timed_responses: "タイミング応答"
 composer_timed_output: "タイムアウト"
 composer_back: "戻る"
 app_exit: "終了"
-app_exit_confirm: "Sailry を終了"
+app_exit_confirm: "%{app} を終了"
 app_exit_description: "ローカルで実行中のタスクとターミナルが停止しますName"
 files_open_failed: "ファイルを開けません"
 files_remote_directory: "リモートフォルダをローカルで開けません"
@@ -2183,13 +2183,16 @@ updates_recovery_failed: "草案の回復を完了できませんでした"
 updates_profile_inside: "データプロファイルは %{app} の中にあります。更新する前に移動してください"
 sidebar_workspace: ワークスペース
 sidebar_local_host: ローカルホスト
-chat_assets_current: 現在のセッション
+chat_assets_current: セッションのコンテキスト
+chat_assets_bot: Bot のコンテキスト
+chat_assets_group: グループのコンテキスト
+chat_assets_generated: 生成済みの成果物
 chat_assets_usage: コンテキスト使用量
 chat_assets_project: プロジェクトのセッション
 chat_assets_title: "アクティビティ"
 chat_assets_activity: "Bot"
-chat_assets_progress: "進捗"
-chat_assets_output: "出力"
+chat_assets_progress: タスクの進捗
+chat_assets_output: セッションの成果物
 chat_assets_sources: "ソース"
 chat_assets_no_activity: "Bot なし"
 chat_assets_no_progress: "タスクなし"
@@ -2299,7 +2302,7 @@ skills_compatibility: "互換性"
 skills_repository: "Git リポジトリ"
 skills_repository_hint: "リポジトリ URL"
 settings_conversation: "会話"
-settings_conversation_description: "会話メッセージの表示方法を調整します"
+settings_conversation_description: "会話の実行設定、個人用の指示、メッセージの表示方法を調整します"
 settings_custom_prompt: "カスタム指示"
 settings_custom_prompt_description: "このホスト上のすべてのセッションの次のターンから適用されます"
 settings_custom_prompt_placeholder: "アシスタントへの指示を入力"
@@ -2556,6 +2559,8 @@ tool_raw_result: "元の結果を表示"
 
 compaction_settings_load_failed: "圧縮設定を読み込めませんでした"
 compaction_settings_conflict: "圧縮設定が変更されました。再試行してください"
+settings_compaction_threshold: "圧縮しきい値"
+teams_concurrency_description: "会話ごとに同時実行できるサブエージェントの上限"
 compaction_settings_failed: "圧縮設定を保存できませんでした"
 compaction_settings_unknown: "保存結果を確認できません。再試行してください"
 project_archived: アーカイブ済み
@@ -2639,13 +2644,13 @@ git_switch_confirm: '%{branch} に切り替え'
 git_switch_confirm_action: 切り替え
 git_switch_confirm_detail: このワークツリーのセッション、ターミナル、開いているファイルはすべてこのブランチに移ります。
 reference_load_failed: 参照を読み込めませんでした
-host_ssh_windows_pairing: Windows では Sailry Desktop をインストールして開き、ペアリングコードでホストを追加してください。
+host_ssh_windows_pairing: Windows では %{app} Desktop をインストールして開き、ペアリングコードでホストを追加してください。
 provider_cap_understands: 理解
 provider_cap_can: 対応
 media_image: 画像
 media_video: 動画
 media_speech: 音声
-media_load_failed: メディアモデルを読み込めませんでした
+media_load_failed: "AI 機能を読み込めません"
 panel_history_empty: 履歴はまだありません
 panel_documents_empty: ドキュメントはまだありません
 host_check_status: 状態を確認
@@ -2678,9 +2683,9 @@ backup_last: 前回のバックアップ
 backup_last_done: 完了
 backup_last_skipped: '%{count} 件をスキップしました'
 backup_restart_restored: 復元したプロファイルで再起動
-backup_restart_consequence: Sailry は復元したプロファイルで再起動します。現在のデータフォルダは日付付きの名前で隣に保持されます
+backup_restart_consequence: "%{app} は復元したプロファイルで再起動します。現在のデータフォルダは日付付きの名前で隣に保持されます"
 backup_restart_invalid: 復元したプロファイルは使用できません。何も変更されていません
-backup_restart_failed: Sailry は復元したプロファイルに切り替えられませんでした
+backup_restart_failed: "%{app} は復元したプロファイルに切り替えられませんでした"
 port_count: '%{count} 個のポート'
 queue_messages_one: 1 件のメッセージがキューにあります
 queue_messages_count: '%{count} 件のメッセージがキューにあります'
@@ -2698,3 +2703,20 @@ tool_summary_other: "%{label} %{count} 回"
 tool_summary_separator: "、"
 connections_phone_code: "これはスマートフォン用のコードです。スマートフォンで読み取ってください。"
 connections_sync_error: "実行端末「%{name}」の同期に失敗しました：%{reason}"
+ai_dimension: "ベクトル次元"
+ai_off: "オフ"
+ai_embedding: "埋め込み"
+ai_rerank: "再ランキング"
+ai_transcription: "音声認識"
+ai_background: "バックグラウンド索引で文書送信を許可"
+ai_plugin: "プラグインからの判断要求を許可"
+voice_chat_start: "音声会話を開始"
+voice_chat_stop: "音声会話を終了"
+voice_chat_submit: "今すぐ送信"
+voice_chat_interrupt: "中断"
+voice_chat_listening: "聞き取り中"
+voice_chat_thinking: "思考中"
+voice_chat_speaking: "読み上げ中"
+voice_chat_failed: "音声会話に失敗しました"
+voice_chat_unavailable: "音声認識と音声合成を設定してください"
+dictation_api_missing: "音声認識を設定してください"

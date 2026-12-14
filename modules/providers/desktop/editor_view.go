@@ -690,8 +690,8 @@ func (d *modelDraft) setInput(kind string, on bool) {
 	x.Vision = x.AcceptsInput("image")
 }
 
-// capabilityForm shows the native output metadata beside the editable
-// input, function and generation tags. Manual tags survive catalog refresh.
+// capabilityForm edits inputs, functions and generation routes. The catalog
+// owns native outputs independently of these overrides.
 func capabilityForm(c *ui.Context, d *modelDraft, api string) {
 	p := theme.Of(c)
 	t := func(k string) string { return i18n.T(c, k) }
@@ -763,20 +763,6 @@ func capabilityForm(c *ui.Context, d *modelDraft, api string) {
 						input(kind)
 					}
 				})
-				var outputs []string
-				id := strings.TrimSpace(d.id)
-				if x.ID == id || d.catalog != nil && d.catalog.ID == id {
-					for _, kind := range x.Outputs {
-						if key := inputLabels[kind]; key != "" {
-							outputs = append(outputs, t(key))
-						}
-					}
-				}
-				if len(outputs) != 0 {
-					group("provider_cap_output", "", func() {
-						ui.Text(c.Key("native"), strings.Join(outputs, ", ")).FontSize(kit.RowFont).TextColor(p.PopoverForeground)
-					})
-				}
 				group("provider_cap_functions", "", func() {
 					check("provider_cap_functions", "tools", "provider_cap_tools", &x.Tools)
 					check("provider_cap_functions", "reasoning", "provider_cap_reasoning", &x.Reasoning)

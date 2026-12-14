@@ -10,6 +10,7 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/settings"
 	"github.com/sailry/sailry-harness/internal/desktop/shell"
 	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
+	"github.com/sailry/sailry-harness/internal/localmodels/features"
 	botdesktop "github.com/sailry/sailry-harness/modules/bot/desktop"
 	browser "github.com/sailry/sailry-harness/modules/browser/desktop"
 	computer "github.com/sailry/sailry-harness/modules/computer/desktop"
@@ -84,16 +85,28 @@ func TestNativeSettingsPageAssembly(t *testing.T) {
 						return false
 					}
 					for _, section := range sections {
-						if app.Settings.HasSection(section) != variant.settings {
-							t.Errorf("section %q availability, want %t", section, variant.settings)
+						available := variant.settings
+						// Explicit registration still supports custom settings assemblies.
+						if variant.name == "default" {
+							switch section {
+							case settings.Knowledge:
+								available = false
+							case settings.Decision:
+								available = features.Decision
+							case settings.OCR:
+								available = features.OCR
+							}
+						}
+						if app.Settings.HasSection(section) != available {
+							t.Errorf("section %q availability, want %t", section, available)
 						}
 						label := i18n.In("en", string(section))
-						if navButton(label) != variant.settings {
-							t.Errorf("section %q navigation, want %t", section, variant.settings)
+						if navButton(label) != available {
+							t.Errorf("section %q navigation, want %t", section, available)
 						}
 						app.Settings.Open(section)
 						want := settings.General
-						if variant.settings {
+						if available {
 							want = section
 						}
 						if got := app.Settings.Section; got != want {
@@ -118,7 +131,7 @@ func TestKnowledgeModuleAssembly(t *testing.T) {
 		assembly  shell.Assembly
 		embedding bool
 	}{
-		{"default", desktop.Harness(), true},
+		{"explicit", shell.Assemble(knowledge.Module()), features.ONNX},
 		{"collections-only", shell.Assemble(knowledge.Module(knowledge.CollectionsOnly)), false},
 	} {
 		t.Run(test.name, func(t *testing.T) {

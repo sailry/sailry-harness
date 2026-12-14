@@ -18,6 +18,33 @@ import (
 // batch bounds the texts of one embedding call.
 const batch = 4
 
+// RemoteEmbedding is an authenticated route for one owner and one immutable
+// embedding space. It is never used for collections pinned to a local model.
+type RemoteEmbedding struct {
+	Owner     protocol.UserID
+	Model     string
+	Dimension int
+	Encode    func(context.Context, []string, bool) ([][]float32, error)
+}
+
+func (remote *RemoteEmbedding) applies(stored store.KnowledgeStored) bool {
+	return remote != nil && stored.Collection.Definition.Model == nil && stored.Capture.User != nil && *stored.Capture.User == remote.Owner
+}
+
+// embeddingRoute keeps the encoder and model used for one batch together.
+type embeddingRoute struct {
+	model  string
+	choice protocol.ModelsLocalChoice
+	remote *RemoteEmbedding
+}
+
+func (service *Service) encode(ctx context.Context, route embeddingRoute, texts []string, query bool) ([][]float32, error) {
+	if route.remote != nil {
+		return route.remote.Encode(ctx, texts, query)
+	}
+	return service.options.Encode(ctx, route.model, route.choice, texts, query)
+}
+
 // Options connects the service to the Node that owns it.
 type Options struct {
 	Node protocol.NodeID
@@ -33,6 +60,8 @@ type Options struct {
 	Progress func(ctx context.Context, id protocol.KnowledgeID, generation uint64, progress protocol.KnowledgeProgress) error
 	// Root resolves the current directory of a captured worktree.
 	Root func(ctx context.Context, worktree protocol.WorktreeID) (string, error)
+	// RemoteEmbedding resolves a user's optional background-authorized encoder.
+	RemoteEmbedding func(context.Context) (*RemoteEmbedding, error)
 	// Choice is the saved embedding selection.
 	Choice func() protocol.ModelsLocalChoice
 	// Dimension is the vector size of a registered embedding model and the
@@ -164,6 +193,12 @@ func (service *Service) binding(stored store.KnowledgeStored, choice protocol.Mo
 	return binding
 }
 
+// Remote routes use UTF-8 character bounds for splitting. Changing that
+// policy invalidates the vectors independently of the model revision.
+func (binding *Binding) remoteModel(model string, dimension int) {
+	binding.Model, binding.Identity, binding.Dimension = model, "utf8-v1", dimension
+}
+
 func nonzero(vector []float32) bool {
 	return slices.ContainsFunc(vector, func(value float32) bool { return value != 0 })
 }
@@ -189,6 +224,8 @@ func (service *Service) prepare(ctx context.Context, request protocol.Request, q
 	choice := service.options.Choice()
 	var models []string
 	identities := map[string]string{}
+	var remote *RemoteEmbedding
+	resolved := false
 	for _, stored := range allowed {
 		if len(query.Collections) != 0 && !slices.Contains(query.Collections, stored.Collection.ID) {
 			continue
@@ -198,6 +235,23 @@ func (service *Service) prepare(ctx context.Context, request protocol.Request, q
 		}
 		result.collections[stored.Collection.ID] = stored
 		binding := service.binding(stored, choice)
+		if query.Mode != protocol.KnowledgeModeKeyword && !binding.Paused && stored.Collection.Definition.Model == nil {
+			if !resolved && service.options.RemoteEmbedding != nil {
+				remote, err = service.options.RemoteEmbedding(ctx)
+				if err != nil {
+					return result, err
+				}
+				resolved = true
+			}
+			if remote.applies(stored) {
+				// Do not send a query for a model that has no matching index yet.
+				if progress := stored.Collection.Progress; progress.Chunks > 0 && progress.Model != nil && *progress.Model == remote.Model {
+					binding.remoteModel(remote.Model, remote.Dimension)
+				} else {
+					binding.Model = ""
+				}
+			}
+		}
 		result.bindings = append(result.bindings, binding)
 		status := stored.Collection.Progress.Status
 		result.indexing = result.indexing || status == protocol.KnowledgeStatusPending || status == protocol.KnowledgeStatusIndexing
@@ -211,7 +265,11 @@ func (service *Service) prepare(ctx context.Context, request protocol.Request, q
 		return result, nil
 	}
 	for _, model := range models {
-		vectors, err := service.options.Encode(ctx, model, choice, []string{query.Query}, true)
+		route := embeddingRoute{model: model, choice: choice}
+		if remote != nil && remote.Model == model {
+			route.remote = remote
+		}
+		vectors, err := service.encode(ctx, route, []string{query.Query}, true)
 		if err != nil {
 			if code(err) == protocol.ErrorCodeNotConfigured {
 				continue

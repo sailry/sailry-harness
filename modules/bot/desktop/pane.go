@@ -129,7 +129,7 @@ func (h *botPaneHost) workspacePane() shell.WorkspacePane {
 			}
 			if sessionID != (protocol.SessionID{}) {
 				if sess, ok := ctrl.sessions[sessionID]; ok {
-					if title, _ := ctrl.botSessionTitle(c, ct, sess); title != "" {
+					if title, _ := ctrl.botSessionTitle(c, ct, *sess); title != "" {
 						return title
 					}
 				}

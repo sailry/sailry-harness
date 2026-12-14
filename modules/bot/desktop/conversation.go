@@ -173,7 +173,7 @@ func (p *controller) mountConversation(ct ContactView) viewapi.Conversation {
 		ProjectMentions:      p.cfg.projectMentions,
 		HideNewSession:       p.cfg.sidebarEmbed,
 		HideHistory:          p.cfg.sidebarEmbed,
-		WelcomeTargetID:      encodeBotPaneID(ct.Node, ct.Key, protocol.SessionID{}),
+		WelcomeTargetID:      welcomeTargetID(ct),
 		HideWelcomeShortcuts: true,
 		HideModeControls:     true,
 		HideModelControls:    ct.Kind != "bot",

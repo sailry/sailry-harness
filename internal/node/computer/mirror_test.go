@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"image"
 	"image/color"
 	"image/png"
@@ -12,6 +13,61 @@ import (
 	"slices"
 	"testing"
 )
+
+// Exercise the same response path as a real preview without capturing user data.
+func benchmarkScreenshot(b *testing.B) []byte {
+	img := image.NewRGBA(image.Rect(0, 0, 1920, 1080))
+	for y := range 1080 {
+		for x := range 1920 {
+			img.SetRGBA(x, y, color.RGBA{uint8(x / 8), uint8(y / 4), uint8((x * y) >> 9), 255})
+		}
+	}
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, img); err != nil {
+		b.Fatal(err)
+	}
+	return []byte(`{"ok":true,"data":{"format":"png","width":1920,"height":1080,"data":"` + base64.StdEncoding.EncodeToString(buf.Bytes()) + `"}}`)
+}
+
+func BenchmarkMirrorCapture(b *testing.B) {
+	body := benchmarkScreenshot(b)
+	m := &Mirror{run: func(context.Context, Invocation, []string, int64) ([]byte, bool, error) { return body, true, nil }}
+	b.ReportAllocs()
+	for b.Loop() {
+		frame, err := m.CaptureWindow(b.Context(), Invocation{}, "target", "app")
+		if err != nil || frame.Image == nil {
+			b.Fatalf("capture: %v", err)
+		}
+	}
+}
+
+func BenchmarkMirrorUnchanged(b *testing.B) {
+	body := benchmarkScreenshot(b)
+	m := &Mirror{run: func(context.Context, Invocation, []string, int64) ([]byte, bool, error) { return body, true, nil }}
+	first, err := m.CaptureWindow(b.Context(), Invocation{}, "target", "app")
+	if err != nil {
+		b.Fatal(err)
+	}
+	b.ReportAllocs()
+	for b.Loop() {
+		frame, err := m.CaptureWindowSince(b.Context(), Invocation{}, "target", "app", first.Key)
+		if err != nil || !frame.Unchanged || frame.Image != nil {
+			b.Fatalf("repeated capture: %v", err)
+		}
+	}
+}
+
+func TestMirrorMissingWindowClassification(t *testing.T) {
+	m := &Mirror{run: func(context.Context, Invocation, []string, int64) ([]byte, bool, error) {
+		return []byte(`{"ok":false,"error":{"code":"WINDOW_NOT_FOUND","message":"Window 'w-99369' was not found"}}`), false, nil
+	}}
+	if _, err := m.CaptureWindow(t.Context(), Invocation{}, "w-99369", ""); !errors.Is(err, ErrWindowNotFound) {
+		t.Fatalf("missing window was not classified: %v", err)
+	}
+	if _, err := parseEnvelope([]byte(`{"ok":false,"error":{"code":"OTHER","message":"WINDOW_NOT_FOUND"}}`)); err == nil || errors.Is(err, ErrWindowNotFound) {
+		t.Fatalf("unexpected missing window classification: %v", err)
+	}
+}
 
 func TestMirrorListCaptureAndActions(t *testing.T) {
 	img := image.NewRGBA(image.Rect(0, 0, 4, 2))
@@ -96,6 +152,21 @@ func TestMirrorListCaptureAndActions(t *testing.T) {
 			t.Fatalf("command[%d] = %v, want %v", i, seen[i], want[i])
 		}
 	}
+	if next, err := m.CaptureWindowSince(t.Context(), Invocation{}, "w-main", "Safari", frame.Key); err != nil || !next.Unchanged || next.Image != nil || len(seen) != len(want)+1 {
+		t.Fatalf("expected live capture without redundant image: %+v %v", next, err)
+	}
+	if next, err := m.CaptureWindowSince(t.Context(), Invocation{}, "w-other", "Safari", frame.Key); err != nil || next.Unchanged || next.Image == nil {
+		t.Fatalf("changed target reused image: %+v %v", next, err)
+	}
+	img.Set(0, 0, color.White)
+	pngBuf.Reset()
+	if err := png.Encode(&pngBuf, img); err != nil {
+		t.Fatal(err)
+	}
+	b64 = base64.StdEncoding.EncodeToString(pngBuf.Bytes())
+	if next, err := m.CaptureWindowSince(t.Context(), Invocation{}, "w-main", "Safari", frame.Key); err != nil || next.Unchanged || next.Image == nil || next.Key == frame.Key {
+		t.Fatalf("changed pixels were dropped: %+v %v", next, err)
+	}
 }
 
 func TestMirrorActivitySubscription(t *testing.T) {
@@ -112,6 +183,46 @@ func TestMirrorActivitySubscription(t *testing.T) {
 	act := m.CurrentActivity()
 	if act.App != "Safari" || act.WindowID != "w1" || act.Active {
 		t.Fatalf("expected app/window preserved across same session completion: %+v", act)
+	}
+}
+
+func TestMirrorSessionActivity(t *testing.T) {
+	var m Mirror
+	a := m.BeginActivity(Activity{SessionID: "a", WindowID: "one"})
+	b := m.BeginActivity(Activity{SessionID: "b", WindowID: "two"})
+	if got := m.SessionActivity("a"); !got.Active || got.WindowID != "one" {
+		t.Fatal(got)
+	}
+	m.EndActivity(b, "Browser", "two")
+	if got := m.SessionActivity("b"); got.Active || got.WindowID != "two" {
+		t.Fatal(got)
+	}
+	m.EndActivity(a, "Other", "one")
+	if got := m.SessionActivity("b"); got.Active || got.WindowID != "two" || got.App != "Browser" {
+		t.Fatal(got)
+	}
+	if got := m.SessionActivity("a"); got.Active || got.WindowID != "" {
+		t.Fatal(got)
+	}
+}
+
+func TestMirrorClearTurnDoesNotClearSuccessor(t *testing.T) {
+	var m Mirror
+	old := m.BeginActivity(Activity{SessionID: "a", TurnID: "old", WindowID: "one"})
+	next := m.BeginActivity(Activity{SessionID: "a", TurnID: "next", WindowID: "two"})
+	other := m.BeginActivity(Activity{SessionID: "b", TurnID: "other", WindowID: "three"})
+	m.ClearTurn("a", "old")
+	m.EndActivity(old, "stale", "one")
+	if a := m.SessionActivity("a"); !a.Active || a.WindowID != "two" || len(m.activeTokens) != 2 {
+		t.Fatal(a)
+	}
+	m.EndActivity(next, "", "")
+	if m.SessionActivity("a").Active || !m.SessionActivity("b").Active {
+		t.Fatal("session activity leaked")
+	}
+	m.EndActivity(other, "", "")
+	if len(m.activeTokens) != 0 || m.CurrentActivity().Active {
+		t.Fatal("activity not released")
 	}
 }
 

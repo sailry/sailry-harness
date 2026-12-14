@@ -100,6 +100,13 @@ func (s *Server) AllowedOrigin(rawURL string) bool {
 
 // Register exposes a cloned copy of data under a unique, unguessable loopback URL until release is called.
 func (s *Server) Register(name string, data []byte) (docURL string, release func()) {
+	return s.RegisterImmutable(name, bytes.Clone(data))
+}
+
+// RegisterImmutable shares an application-owned, immutable document with the
+// viewer until release. In-flight requests may still read it after release.
+// Use Register for caller-owned buffers that might be reused.
+func (s *Server) RegisterImmutable(name string, data []byte) (docURL string, release func()) {
 	var raw [16]byte
 	if _, err := rand.Read(raw[:]); err != nil {
 		panic(fmt.Errorf("docviewer: crypto/rand failed: %w", err))
@@ -109,9 +116,8 @@ func (s *Server) Register(name string, data []byte) (docURL string, release func
 	if baseName == "" || baseName == "." || baseName == ".." || baseName == "/" {
 		baseName = "document"
 	}
-	cloned := bytes.Clone(data)
 	s.mu.Lock()
-	s.docs[key] = servedDoc{name: baseName, data: cloned, modTime: time.Now()}
+	s.docs[key] = servedDoc{name: baseName, data: data, modTime: time.Now()}
 	s.mu.Unlock()
 	docURL = s.baseURL + "/doc/" + key + "/" + url.PathEscape(baseName)
 	var once sync.Once
@@ -183,8 +189,7 @@ func (s *Server) serveAsset(w http.ResponseWriter, r *http.Request, rel string) 
 	if clean == "" || clean == "." {
 		clean = "index.html"
 	}
-	files := loadBundle()
-	data, ok := files[clean]
+	data, ok := bundle.get(clean)
 	if !ok {
 		http.NotFound(w, r)
 		return

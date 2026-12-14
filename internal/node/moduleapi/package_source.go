@@ -4,7 +4,7 @@ import (
 	"context"
 	"encoding/json"
 
-	"github.com/sailry/sailry-harness/internal/node/store"
+	"github.com/sailry/sailry-harness/internal/node/contract"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
@@ -175,10 +175,10 @@ type WorkspaceRequestHost interface {
 }
 
 // SessionContextStats summarizes a session's context usage and run state.
-type SessionContextStats = store.SessionContextStats
+type SessionContextStats = contract.SessionContextStats
 
 // SessionBotSwitch describes an in-place Bot switch on an idle session.
-type SessionBotSwitch = store.SessionBotSwitch
+type SessionBotSwitch = contract.SessionBotSwitch
 
 // SessionHandoffHost is an optional Host capability allowing trusted local
 // native modules to inspect session context footprint and switch an idle

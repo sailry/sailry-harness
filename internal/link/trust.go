@@ -4,38 +4,18 @@ import (
 	"context"
 	"errors"
 
+	"github.com/sailry/sailry-harness/internal/link/contract"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
-// PeerDirection describes which endpoint may call the other's execution service.
-type PeerDirection string
+type PeerDirection = contract.PeerDirection
+type PeerTrust = contract.PeerTrust
 
 const (
-	DirectionController PeerDirection = "controller"
-	DirectionHost       PeerDirection = "host"
-	DirectionBoth       PeerDirection = "both"
+	DirectionController = contract.DirectionController
+	DirectionHost       = contract.DirectionHost
+	DirectionBoth       = contract.DirectionBoth
 )
-
-func (direction PeerDirection) Valid() bool {
-	return direction == DirectionController || direction == DirectionHost || direction == DirectionBoth
-}
-
-func (direction PeerDirection) AllowsInbound() bool {
-	return direction == DirectionController || direction == DirectionBoth
-}
-
-func (direction PeerDirection) AllowsOutbound() bool {
-	return direction == DirectionHost || direction == DirectionBoth
-}
-
-// PeerTrust is one persisted relationship. Both is retained for legacy pairings
-// or two independently accepted invitations in opposite directions.
-type PeerTrust struct {
-	ID        protocol.NodeID `json:"id"`
-	Direction PeerDirection   `json:"direction"`
-	Legacy    bool            `json:"legacy,omitempty"`
-	HasNode   *bool           `json:"has_node,omitempty"`
-}
 
 func mergeDirection(current, added PeerDirection) PeerDirection {
 	if current == "" || current == added {

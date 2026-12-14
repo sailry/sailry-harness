@@ -1,3 +1,5 @@
+//go:build !sailry_no_knowledge
+
 package node
 
 import (
@@ -20,17 +22,6 @@ import (
 	"github.com/sailry/sailry-harness/internal/node/store"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
-
-// knowledgeOperation reports a knowledge tool. The Node binds these to the
-// ordinary knowledge commands with the ownership captured for the turn.
-func knowledgeOperation(operation protocol.ToolOperation) bool {
-	switch operation {
-	case protocol.ToolOperationKnowledgeQuery, protocol.ToolOperationKnowledgeRead, protocol.ToolOperationKnowledgeCollections,
-		protocol.ToolOperationKnowledgeCreate, protocol.ToolOperationKnowledgeRebuild, protocol.ToolOperationKnowledgeRemove:
-		return true
-	}
-	return false
-}
 
 func knowledgeArguments(err error) error {
 	return &protocol.Fault{Code: protocol.ErrorCodeInvalidRequest, Message: "invalid native operation arguments: " + err.Error()}

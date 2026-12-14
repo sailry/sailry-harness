@@ -43,7 +43,7 @@ type stage struct {
 	panelOpen  bool
 	panelWidth float32
 	shown      string
-	overview   *projectOverview
+	overview   *ProjectOverview
 	resource   ResourceTarget
 }
 

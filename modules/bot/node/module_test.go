@@ -6,9 +6,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sailry/sailry-harness/internal/node/agent/engine"
+	"github.com/sailry/sailry-harness/internal/node/agent/toolapi"
+	"github.com/sailry/sailry-harness/internal/node/contract"
 	"github.com/sailry/sailry-harness/internal/node/moduleapi"
-	"github.com/sailry/sailry-harness/internal/node/store"
 	"github.com/sailry/sailry-harness/internal/protocol"
 	bot "github.com/sailry/sailry-harness/modules/bot/service"
 )
@@ -30,7 +30,7 @@ type stubToolContributor struct {
 }
 
 func (s *stubToolContributor) Catalog() []moduleapi.ToolMeta { return s.metas }
-func (s *stubToolContributor) ToolsForContact(_ context.Context, _ moduleapi.Host, _ *store.AgentInvocation, _ ContactInfo) ([]engine.Tool, error) {
+func (s *stubToolContributor) ToolsForContact(_ context.Context, _ moduleapi.Host, _ *contract.AgentInvocation, _ ContactInfo) ([]toolapi.Tool, error) {
 	s.called = true
 	return nil, nil
 }
@@ -60,7 +60,7 @@ func TestModuleDirectoryDiscussionsAndHooks(t *testing.T) {
 	}
 	mod := Module(
 		WithAssociationNamespace("sailry-code"),
-		WithPromptContributor(func(_ context.Context, _ moduleapi.Host, _ *store.AgentInvocation, contact ContactInfo) ([]string, error) {
+		WithPromptContributor(func(_ context.Context, _ moduleapi.Host, _ *contract.AgentInvocation, contact ContactInfo) ([]string, error) {
 			return []string{"EXTRA:" + contact.Kind + ":" + contact.Key}, nil
 		}),
 		WithToolContributor(tc),
@@ -93,7 +93,7 @@ func TestModuleDirectoryDiscussionsAndHooks(t *testing.T) {
 		teams: []protocol.TeamProfile{{ID: teamID, Name: "Core Team", Members: []protocol.RoleID{roleID}, Lead: &roleID}},
 	}
 
-	inv := &store.AgentInvocation{
+	inv := &contract.AgentInvocation{
 		Session: protocol.Session{
 			Association: &protocol.ConversationAssociation{
 				Namespace: "sailry-code",
@@ -131,7 +131,7 @@ func TestResolveLiveContactRejectsRemovedSpeakerAfterLeadCleared(t *testing.T) {
 	lead, member := protocol.NewRoleID(), protocol.NewRoleID()
 	team := protocol.TeamProfile{ID: protocol.NewTeamID(), Members: []protocol.RoleID{lead, member}, Lead: &lead}
 	host := &fakeHost{teams: []protocol.TeamProfile{team}}
-	inv := &store.AgentInvocation{Session: protocol.Session{
+	inv := &contract.AgentInvocation{Session: protocol.Session{
 		Association: &protocol.ConversationAssociation{Namespace: "sailry-code", Kind: bot.SquadDeskAssociation, ID: team.ID.String()},
 	}}
 	inv.Turn.Roles.Team = &protocol.TeamReference{ID: team.ID}

@@ -59,12 +59,13 @@ func Workflow(mode protocol.WorkMode, child, delegation bool) string {
 	instruction := text("direct")
 	if child {
 		instruction = "Complete the delegated scope and report to the parent. Delegated children cannot create or control other agents."
-	} else if delegation && mode == protocol.WorkModeFlagship {
-		instruction = text("direct") + "\n\n" + text("flagship")
 	} else if delegation {
-		instruction = text("direct") + "\n\n" +
-			"Delegate on demand for 2+ independent workstreams or heavy isolated investigation. " +
-			"Keep parallel scopes disjoint (`overlap: true`) and don't duplicate child work."
+		instruction += "\n\n" + text("delegation")
+		if mode == protocol.WorkModeFlagship {
+			instruction += "\n\n" + text("flagship")
+		} else {
+			instruction += " Also delegate heavy isolated investigation when useful."
+		}
 	} else {
 		instruction = text("direct") + "\n\nDelegation is unavailable in this turn. Complete the task directly within the available capabilities."
 	}

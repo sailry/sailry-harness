@@ -194,7 +194,7 @@ func (a *App) Do(id string) {
 // file opens, known the frame it opens in, or any modal dialog Kit built
 // in the last frame (a.modal), wherever in the window it was opened.
 func (a *App) dialog() bool {
-	return a.modal || a.search.open || a.reading != nil && a.reading.open || a.Sidebar.Editing() || a.Welcome.Open || a.selected.open
+	return a.modal || a.search.open || a.citationRenderer != nil && a.reading != nil && a.reading.Open || a.Sidebar.Editing() || a.Welcome.Open || a.selected.open
 }
 
 // closeFocused is Close Tab of the menu: ⌘W of the pane the focus is in

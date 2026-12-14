@@ -33,10 +33,13 @@ type ringPaths struct {
 // meter's gauge.
 func RingSized(c *ui.Context, size, stroke float32, percent float64, loading bool, tone Tone, label string) ui.Element {
 	color := tone.color(theme.Of(c))
-	still := c.Preferences().ReduceMotion
+	still := activityStill(c)
 	box := ui.Box(c).Size(size, size).Shrink(0).Label(label)
 	paths := ui.Local(box, "ring", func() ringPaths { return ringPaths{} })
 	return box.Draw(func(pt *ui.Painter, r ui.Rect) {
+		if visible := visibleMotionRect(pt, r); visible.W <= 0 || visible.H <= 0 {
+			return
+		}
 		p := paths
 		if p == nil {
 			p = &ringPaths{}

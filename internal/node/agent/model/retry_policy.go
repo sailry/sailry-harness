@@ -26,6 +26,7 @@ type retryPolicy struct {
 	httpRetried    bool
 	originDeadline time.Time
 	retryAt        time.Time
+	quotaDeadline  time.Time
 	watchReplay    bool
 	// nativeResends counts the provider errors of a native compaction, which
 	// share its quick resend whatever waits came between them.
@@ -130,6 +131,18 @@ func (policy *retryPolicy) next(ctx context.Context, attempt Attempt, now time.T
 		delay = min(policy.schedule.NextBackOff(), policy.schedule.MaxInterval)
 	}
 	hint := retryHint(attempt.Failure, now)
+	if attempt.Failure.quotaWindow {
+		// A spent account without a reset time must not spin. The user
+		// can resume it explicitly when the account is available again.
+		if hint <= 0 {
+			return 0, false
+		}
+		if !policy.quotaDeadline.IsZero() {
+			delay = max(delay, hint)
+			policy.retryAt = now.Add(delay)
+			return delay, policy.retryAt.Before(policy.quotaDeadline) && policy.fits(ctx, attempt, now, delay)
+		}
+	}
 	delay = max(delay, hint)
 	gatewayRetry := attempt.Status != nil && *attempt.Status == http.StatusServiceUnavailable && attempt.Failure.Retryable()
 	policy.retryAt = time.Time{}
@@ -157,6 +170,10 @@ func (policy *retryPolicy) wait(ctx context.Context, timer clock.Clock, attempt 
 	}
 	if err := ctx.Err(); err != nil {
 		return false, err
+	}
+	if attempt.Failure.quotaWindow && !policy.quotaDeadline.IsZero() {
+		now := timer.Now()
+		return now.Before(policy.quotaDeadline) && policy.fits(ctx, attempt, now, 0), nil
 	}
 	policy.waited += delay
 	return policy.fits(ctx, attempt, timer.Now(), 0), nil
@@ -298,7 +315,7 @@ func (policy *retryPolicy) waitConcurrencySlot(ctx context.Context, timer clock.
 }
 
 func retryHint(failure *Failure, now time.Time) time.Duration {
-	var delay time.Duration
+	delay := max(failure.quotaDelay, failure.quotaReset.Sub(now))
 	for _, raw := range failure.retryAfter {
 		value := strings.TrimSpace(raw)
 		seconds, err := strconv.ParseUint(value, 10, 64)

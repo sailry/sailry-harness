@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 
+	"github.com/sailry/sailry-harness/internal/node/plugins"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
@@ -15,7 +16,7 @@ type nativeSkillsContextKey struct{}
 // WithNativeSkills attaches a per-Node native skills lookup to ctx for
 // turn-reference admission and snapshot projection.
 func WithNativeSkills(ctx context.Context, lookup NativeSkillsLookup) context.Context {
-	if lookup == nil {
+	if !plugins.SkillsEnabled || lookup == nil {
 		return ctx
 	}
 	return context.WithValue(ctx, nativeSkillsContextKey{}, lookup)

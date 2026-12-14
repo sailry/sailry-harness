@@ -405,9 +405,10 @@ func (r *Runtime) sessionWithID(id protocol.SessionID) (protocol.Session, bool) 
 	if len(r.admittedSessions) != 0 {
 		return r.session(id.String())
 	}
-	for _, session := range r.snapshot().Sessions {
-		if session.ID == id {
-			return session, true
+	sessions := r.snapshot().Sessions
+	for i := range sessions {
+		if sessions[i].ID == id {
+			return sessions[i], true
 		}
 	}
 	return protocol.Session{}, false

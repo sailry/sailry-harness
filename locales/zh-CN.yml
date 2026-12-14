@@ -1387,7 +1387,7 @@ message_text_large: 稍大
 message_text_extra_large: 特大
 settings_appearance: 外观
 settings_conversation: 会话
-settings_conversation_description: 调整会话消息的显示方式
+settings_conversation_description: 设置会话执行、个人指令和消息显示方式
 settings_custom_prompt: "自定义提示词"
 settings_custom_prompt_description: "适用于此主机上的所有后续对话轮次"
 settings_custom_prompt_placeholder: "输入希望助手遵循的指令"
@@ -1412,7 +1412,7 @@ settings_security: 安全
 settings_plugins: 插件
 settings_mcp: MCP
 settings_providers: "模型"
-settings_media: 媒体模型
+settings_media: "AI 能力"
 settings_agents: 子智能体
 settings_skills: 技能
 settings_connections: "设备"
@@ -1427,7 +1427,7 @@ settings_security_description: 管理执行节点的命令与隔离权限
 settings_plugins_description: 管理已安装插件
 settings_mcp_description: 查看与配置可供会话使用的 MCP 工具服务
 settings_providers_description: 管理会话使用的供应商、认证和模型
-settings_media_description: 管理图像、音频和视频任务使用的模型
+settings_media_description: "为每项能力选择模型"
 settings_agents_description: 配置子智能体的模型和提示词
 settings_skills_description: 管理可供会话使用的技能
 settings_connections_description: "管理执行端和手机"
@@ -1646,7 +1646,7 @@ host_sampling: 等待采样
 host_sampling_failed: 主机数据未更新
 host_disk_read: "读取"
 host_disk_write: "写入"
-host_node_uptime: "Sailry 运行"
+host_node_uptime: "%{app} 运行"
 host_cores: "%{count} 核"
 host_load: "负载"
 host_core: "核心 %{index} · %{value}"
@@ -2135,7 +2135,7 @@ host_install_pairing: 正在配对
 host_install_failed: 添加失败
 host_added: 主机已添加
 host_install_unknown: 安装结果未确认，请检查主机后重试
-host_ssh_windows_pairing: 请在 Windows 主机安装并打开 Sailry 桌面版，再使用配对码添加
+host_ssh_windows_pairing: 请在 Windows 主机安装并打开 %{app} 桌面版，再使用配对码添加
 
 db_catalog_failed: 加载失败，收起后重试
 db_data: 数据
@@ -2248,7 +2248,7 @@ shortcut_disabled: 未设置
 shortcut_reset: 恢复默认
 shortcut_invalid: 快捷键格式不正确
 shortcut_conflict: 快捷键与现有操作冲突
-shortcut_reserved: Sailry 已占用此快捷键，请另选
+shortcut_reserved: "%{app} 已占用此快捷键，请另选"
 shortcut_pane_split: 在旁边新建会话
 shortcut_pane_tab: 新建会话标签页
 shortcut_pane_enlarge: 放大会话
@@ -2341,12 +2341,12 @@ computer_permissions_refresh: 重新检测
 permission_request: 请求授权
 permission_title: 系统权限
 settings_permissions: 权限
-settings_permissions_description: Sailry 的系统访问权限
+settings_permissions_description: "%{app} 的系统访问权限"
 permission_full_disk: 完全磁盘访问
 permission_continue: 继续
-permission_disk_help: 若列表中没有 Sailry，点击 + 添加或将应用拖入列表
+permission_disk_help: 若列表中没有 %{app}，点击 + 添加或将应用拖入列表
 permission_show_app: 显示应用
-permission_app_unavailable: 请使用已安装的 Sailry 应用授权
+permission_app_unavailable: 请使用已安装的 %{app} 应用授权
 permission_screen: 屏幕录制
 permission_accessibility: 辅助功能
 permission_microphone: 麦克风
@@ -2406,7 +2406,7 @@ dictation_failed: 语音识别失败，请重试
 dictation_cancelled: 已取消
 dictation_empty: 未识别到语音
 settings_dictation: 语音输入
-settings_dictation_description: 在本机识别语音，结果填入消息草稿
+settings_dictation_description: "识别语音并填入消息草稿"
 dictation_input: 输入
 dictation_microphone_label: 麦克风
 dictation_microphone_default: 系统默认
@@ -2444,7 +2444,7 @@ composer_timed_output: 测速输出
 composer_back: 返回
 
 app_exit: 退出
-app_exit_confirm: 退出 Sailry
+app_exit_confirm: 退出 %{app}
 app_exit_description: 本机正在运行的任务和终端将停止
 tool_session_title: 设置会话标题
 
@@ -2590,6 +2590,8 @@ tool_raw_result: "查看原始结果"
 
 compaction_settings_load_failed: "无法读取压缩设置"
 compaction_settings_conflict: "压缩设置已更改，请重试"
+settings_compaction_threshold: "压缩阈值"
+teams_concurrency_description: "每个会话同时运行的子智能体上限"
 compaction_settings_failed: "无法保存压缩设置"
 compaction_settings_unknown: "保存结果未确认，请重试"
 workspace_action_failed: "工作区操作失败"
@@ -2643,7 +2645,7 @@ provider_cap_can: 支持
 media_image: 图片
 media_video: 视频
 media_speech: 语音
-media_load_failed: 无法读取媒体模型
+media_load_failed: "无法读取 AI 能力配置"
 panel_history_empty: 暂无历史
 panel_documents_empty: 暂无文档
 host_check_status: 检查状态
@@ -2679,9 +2681,9 @@ backup_last: 上次备份
 backup_last_done: 已完成
 backup_last_skipped: "已跳过 %{count} 项"
 backup_restart_restored: 使用恢复的数据重启
-backup_restart_consequence: Sailry 将使用恢复的数据重启，当前数据目录会以带日期的名称保留在其旁边
+backup_restart_consequence: "%{app} 将使用恢复的数据重启，当前数据目录会以带日期的名称保留在其旁边"
 backup_restart_invalid: 恢复的数据无法使用，未做任何更改
-backup_restart_failed: Sailry 无法切换到恢复的数据
+backup_restart_failed: "%{app} 无法切换到恢复的数据"
 git_copy_commit_id: 复制提交 ID
 git_cherry_pick_confirm: 将此提交应用到当前分支
 git_diff_side_by_side: 并排
@@ -2708,3 +2710,20 @@ tool_summary_separator: "，"
 connections_phone_code: "这是手机的连接码，请在手机上扫码"
 connections_sync_error: "执行端「%{name}」同步失败：%{reason}"
 chat_screen_wait: "执行端的屏幕正被「{owner}」使用，排队中"
+ai_dimension: "向量维度"
+ai_off: "关闭"
+ai_embedding: "向量化"
+ai_rerank: "重排序"
+ai_transcription: "语音识别"
+ai_background: "允许后台索引向渠道发送文档"
+ai_plugin: "允许插件发起决策请求"
+voice_chat_start: "开始语音对话"
+voice_chat_stop: "结束语音对话"
+voice_chat_submit: "立即发送"
+voice_chat_interrupt: "打断"
+voice_chat_listening: "正在听"
+voice_chat_thinking: "正在思考"
+voice_chat_speaking: "正在播报"
+voice_chat_failed: "语音对话失败"
+voice_chat_unavailable: "请先配置语音识别和语音合成"
+dictation_api_missing: "请先配置语音识别"

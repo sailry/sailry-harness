@@ -12,7 +12,7 @@ form_passphrase_hint: "秘密鍵パスフレーズ (オプション)"
 host_install: "インストールと接続"
 host_pairing_mode: "ペアリングコード"
 host_ssh_mode: SSH でインストール
-host_install_hint: サーバーに Sailry をインストールして接続
+host_install_hint: サーバーに %{app} をインストールして接続
 host_ssh_agent_hint: このコンピューターの SSH エージェントに読み込まれた鍵を使用
 ssh_authentication: "認証"
 pairing_connect: "デバイスを接続"

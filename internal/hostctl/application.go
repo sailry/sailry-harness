@@ -8,10 +8,9 @@ import (
 	"runtime"
 	"syscall"
 
-	"github.com/sailry/sailry-harness/internal/hostui"
 	"github.com/sailry/sailry-harness/internal/identity"
 	"github.com/sailry/sailry-harness/internal/link"
-	"github.com/sailry/sailry-harness/internal/node/computer"
+	"github.com/sailry/sailry-harness/internal/node/computerlaunch"
 	"github.com/sailry/sailry-harness/internal/node/moduleapi"
 )
 
@@ -25,21 +24,29 @@ type Options struct {
 }
 
 // Run owns process signal handling and runs the Host CLI until shutdown.
-func Run(args []string, config Options) (int, error) {
-	computer.Trampoline()
-	allowGUI := config.Stdin == nil && config.Stdout == nil && config.Stderr == nil
+func Run(args []string, config Options, tray *Tray) (int, error) {
+	computerlaunch.Trampoline()
+	if tray != nil && (config.Stdin != nil || config.Stdout != nil || config.Stderr != nil) {
+		tray = &Tray{}
+	}
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
-	return run(ctx, args, config, allowGUI, cancel)
+	return run(ctx, args, config, tray, cancel)
 }
 
 // RunContext leaves cancellation and signal handling with the caller.
 func RunContext(ctx context.Context, args []string, config Options) (int, error) {
-	computer.Trampoline()
-	return run(ctx, args, config, false, func() {})
+	computerlaunch.Trampoline()
+	return run(ctx, args, config, &Tray{}, func() {})
 }
 
-func run(ctx context.Context, args []string, config Options, allowGUI bool, restoreSignals func()) (int, error) {
+// RunHeadlessContext rejects tray commands before opening the profile.
+func RunHeadlessContext(ctx context.Context, args []string, config Options) (int, error) {
+	computerlaunch.Trampoline()
+	return run(ctx, args, config, nil, func() {})
+}
+
+func run(ctx context.Context, args []string, config Options, tray *Tray, restoreSignals func()) (int, error) {
 	if config.Identity.Version != "" {
 		link.SetProductVersion(config.Identity.Version)
 	}
@@ -52,13 +59,13 @@ func run(ctx context.Context, args []string, config Options, allowGUI bool, rest
 	if config.Stderr == nil {
 		config.Stderr = os.Stderr
 	}
-	autoTray := allowGUI && (runtime.GOOS == "darwin" || runtime.GOOS == "windows") &&
-		nonInteractiveGUIStdin(config.Stdin) && hostui.Available(runtime.GOOS, os.Getenv)
+	autoTray := tray.enabled() && (runtime.GOOS == "darwin" || runtime.GOOS == "windows") &&
+		nonInteractiveGUIStdin(config.Stdin) && tray.Available(runtime.GOOS, os.Getenv)
 	return RunCLI(ctx, args, config.Stdin, config.Stdout, config.Stderr, CLIHandlers{
 		Identity: config.Identity,
 		AutoTray: autoTray,
 		Service: func(ctx context.Context, args []string) (int, error) {
-			return runHostService(ctx, args, config, allowGUI, restoreSignals)
+			return runHostService(ctx, args, config, tray, restoreSignals)
 		},
 		Acceptance: config.Acceptance,
 	})

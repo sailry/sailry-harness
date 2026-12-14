@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"encoding/binary"
 	"errors"
 	"io"
 	"regexp"
@@ -223,6 +224,19 @@ func (s *literalSearch) longLine(ctx context.Context, part []byte, needMatch boo
 // validateLiteral returns the end offset of the last non-ASCII rune, or zero.
 func validateLiteral(line []byte) (nonASCIIEnd int, err error) {
 	for i := 0; i < len(line); i++ {
+		// Skip eight printable ASCII bytes together. The high bits detect
+		// non-ASCII, subtraction catches bytes below space and addition DEL.
+		const high = 0x8080808080808080
+		for len(line)-i >= 8 && line[i] >= ' ' && line[i] < utf8.RuneSelf {
+			word := binary.LittleEndian.Uint64(line[i:])
+			if (word|(word-0x2020202020202020)|(word+0x0101010101010101))&high != 0 {
+				break
+			}
+			i += 8
+		}
+		if i == len(line) {
+			break
+		}
 		b := line[i]
 		switch {
 		case b < ' ' && b != '\t' && b != '\r' && b != '\f' || b == 0x7f:
@@ -241,29 +255,53 @@ func validateLiteral(line []byte) (nonASCIIEnd int, err error) {
 }
 
 func (s *literalSearch) contains(line []byte, nonASCII bool) bool {
-	if s.fold {
-		if nonASCII && s.matchWidth > len(s.needle) {
-			if s.unicodeRE == nil {
-				// The bounded, quoted ASCII literal uses the same simple-fold
-				// matching as the decoded path, without rereading the file.
-				s.unicodeRE = regexp.MustCompile("(?i)" + regexp.QuoteMeta(string(s.needle)))
-			}
-			return s.unicodeRE.Match(line)
+	if len(line) < len(s.needle) {
+		return false
+	}
+	if !s.fold || len(s.needle) == 0 {
+		return bytes.Contains(line, s.needle)
+	}
+	if nonASCII && s.matchWidth > len(s.needle) {
+		if s.unicodeRE == nil {
+			// The bounded, quoted ASCII literal uses the same simple-fold
+			// matching as the decoded path, without rereading the file.
+			s.unicodeRE = regexp.MustCompile("(?i)" + regexp.QuoteMeta(string(s.needle)))
 		}
-		for i, b := range line {
-			if lowerASCII(b) == b {
-				continue
-			}
-			if s.folded == nil {
-				s.folded = make([]byte, boundedReadChunkSize+s.matchWidth+utf8.UTFMax)
-			}
-			folded := s.folded[:len(line)]
-			copy(folded, line[:i])
-			for j, b := range line[i:] {
-				folded[i+j] = lowerASCII(b)
-			}
-			return bytes.Contains(folded, s.needle)
+		return s.unicodeRE.Match(line)
+	}
+	// Try a few matching prefixes without copying or folding the line.
+	// A repeated prefix falls back to a linear scan for long needles.
+	const maxAttempts = 4
+	attempts := 0
+	for i, b := range line[:len(line)-len(s.needle)+1] {
+		if lowerASCII(b) != s.needle[0] || len(s.needle) > 1 && lowerASCII(line[i+1]) != s.needle[1] {
+			continue
 		}
+		if bytes.EqualFold(line[i:i+len(s.needle)], s.needle) {
+			return true
+		}
+		attempts++
+		if attempts == maxAttempts {
+			return s.containsFolded(line[i+1:])
+		}
+	}
+	return false
+}
+
+func (s *literalSearch) containsFolded(line []byte) bool {
+	for i, b := range line {
+		if lowerASCII(b) == b {
+			continue
+		}
+		if s.folded == nil {
+			s.folded = make([]byte, boundedReadChunkSize+s.matchWidth+utf8.UTFMax)
+		}
+		folded := s.folded[:len(line)]
+		copy(folded, line[:i])
+		for j, b := range line[i:] {
+			folded[i+j] = lowerASCII(b)
+		}
+		return bytes.Contains(folded, s.needle)
 	}
 	return bytes.Contains(line, s.needle)
 }

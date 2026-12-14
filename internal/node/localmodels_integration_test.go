@@ -1,4 +1,4 @@
-//go:build integration
+//go:build integration && sailry_with_onnx && !sailry_no_onnx && !sailry_no_ocr
 
 package node
 
@@ -33,6 +33,7 @@ import (
 	"github.com/sailry/sailry-harness/internal/client"
 	"github.com/sailry/sailry-harness/internal/link"
 	"github.com/sailry/sailry-harness/internal/localmodels"
+	"github.com/sailry/sailry-harness/internal/localmodels/features"
 	"github.com/sailry/sailry-harness/internal/localmodels/ocr"
 	"github.com/sailry/sailry-harness/internal/localmodels/onnx"
 	"github.com/sailry/sailry-harness/internal/node/agent/model"
@@ -1357,6 +1358,9 @@ func decisionDifference(t *testing.T, actual, expected any) float64 {
 // the documented fault without a runtime, with the switch off and with no
 // model selected. It must run before any test that stages the runtime.
 func TestLocalModelDecision(t *testing.T) {
+	if !features.Decision {
+		t.Skip("requires sailry_with_decision")
+	}
 	requests, golden := decisionRequests(t)
 	if _, err := os.Stat(filepath.Join(executableDirectory(t), "llama-runtime.json")); err == nil {
 		t.Fatal("the decision runtime is already beside the test binary; the missing-runtime case cannot run")
@@ -1440,6 +1444,9 @@ func TestLocalModelDecision(t *testing.T) {
 // the idle period and reloaded by the next call, and interactive commands
 // run before queued background work.
 func TestLocalModelScheduler(t *testing.T) {
+	if !features.Decision {
+		t.Skip("requires sailry_with_decision")
+	}
 	requests, golden := decisionRequests(t)
 	stageDecisionRuntime(t)
 	hub := newModelHub(t)

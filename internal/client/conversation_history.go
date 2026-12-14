@@ -70,13 +70,13 @@ func (c *Client) readConversationTurn(ctx context.Context, session protocol.Sess
 // LoadOlderConversation coalesces repeated requests and completes the oldest
 // partial turn before requesting the next twenty logical turns.
 func (c *Client) LoadOlderConversation(ctx context.Context, session protocol.SessionID) error {
-	return c.loadOlderConversation(ctx, session, turnHistoryPageLimit, false)
+	return c.loadOlderConversation(ctx, session, turnHistoryPageLimit, false, nil)
 }
 
 // LoadBlankConversationTurn restores one turn omitted entirely from a fitted
 // page. It leaves partially loaded turns and earlier pages for scrolling.
 func (c *Client) LoadBlankConversationTurn(ctx context.Context, session protocol.SessionID) error {
-	return c.loadOlderConversation(ctx, session, turnHistoryPageLimit, true)
+	return c.loadOlderConversation(ctx, session, turnHistoryPageLimit, true, nil)
 }
 
 // HasBlankHistoryTurn reports a displayed run whose entries were omitted
@@ -101,7 +101,13 @@ func (w *conversationWatch) cancelOlderRead() {
 	w.state.LoadingOlder = false
 }
 
-func (c *Client) loadOlderConversation(ctx context.Context, session protocol.SessionID, turnLimit uint16, blank bool) error {
+// PrimeConversationTurn only extends the observed partial turn. A concurrent
+// page load or a reopened watch must not turn this into a previous-page read.
+func (c *Client) PrimeConversationTurn(ctx context.Context, observed ConversationState) error {
+	return c.loadOlderConversation(ctx, observed.Snapshot.Page.Session, turnHistoryPageLimit, false, &observed)
+}
+
+func (c *Client) loadOlderConversation(ctx context.Context, session protocol.SessionID, turnLimit uint16, blank bool, observed *ConversationState) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -117,6 +123,12 @@ func (c *Client) loadOlderConversation(ctx context.Context, session protocol.Ses
 	}
 	snapshot := w.projection.snapshot
 	partial := missingConversationTurn(*snapshot, blank)
+	if observed != nil && (observed.entryEpoch == nil || observed.entryEpoch != w.projection.entryEpoch ||
+		partial == nil || w.state.OlderErr != nil || !slices.Equal(snapshot.Missing, observed.Snapshot.Missing) ||
+		!sameCursor(earliestEntry(*snapshot, *partial), earliestEntry(observed.Snapshot, *partial))) {
+		c.conversationMu.Unlock()
+		return nil
+	}
 	if blank && partial == nil {
 		c.conversationMu.Unlock()
 		return nil
@@ -427,6 +439,10 @@ func conversationOwnerSequence(page protocol.ConversationPage, run protocol.Conv
 		}
 	}
 	return run.Sequence
+}
+
+func sameCursor(a, b *uint64) bool {
+	return a == b || a != nil && b != nil && *a == *b
 }
 
 func earliestEntry(s protocol.ConversationSnapshot, turn protocol.TurnID) *uint64 {

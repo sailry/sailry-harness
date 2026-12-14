@@ -56,12 +56,6 @@ func (r *Runtime) BindProviderSettings() settings.WindowBinding {
 		ReadKey: r.readManagedProviderKey,
 		Remove:  r.removeManagedProvider,
 		Enable:  r.enableManagedProvider,
-		SaveCompaction: func() {
-			withSelected(func(owner *Runtime) { owner.saveCompaction() })
-		},
-		SaveConcurrency: func() {
-			withSelected(func(owner *Runtime) { owner.saveConcurrency() })
-		},
 		SignIn: func(node, id string) {
 			if owner := r.providerOwner(node); owner != nil {
 				owner.initProviders()
@@ -82,8 +76,6 @@ func (r *Runtime) BindProviderSettings() settings.WindowBinding {
 	clear := func() {
 		m.Channels, m.ChannelsByNode, m.Brands = nil, nil, nil
 		m.Catalog = viewmodel.Catalog{}
-		m.Compaction = settings.Stored[float64]{}
-		m.Concurrency, m.ConcurrencyReadOnly = settings.Stored[float64]{}, false
 		m.SetBusy(settings.BusyCatalog, false)
 		if r.App.ProviderUI != nil {
 			var next string
@@ -101,9 +93,6 @@ func (r *Runtime) BindProviderSettings() settings.WindowBinding {
 		Blocked:      func(string) { clear() },
 		Mount: func(target settings.PageTarget) settings.PageBinding {
 			owner := r.runtimeFor(target.Node)
-			if owner.teams == nil {
-				owner.initTeams()
-			}
 			r.resetProviderReadFailures()
 			var entered, projected bool
 			var delivered uint64
@@ -115,13 +104,6 @@ func (r *Runtime) BindProviderSettings() settings.WindowBinding {
 						projected, delivered = true, r.delivered
 					}
 					if visible {
-						if !entered {
-							owner.compactionObserved = owner.snapshot().CompactionSettingsRevision
-							owner.fetchCompaction()
-							owner.readTeamSettings()
-						}
-						owner.followCompaction()
-						owner.followTeamSettings()
 						owner.followModelCatalog()
 					} else {
 						owner.modelCatalogEntered = false
@@ -131,10 +113,6 @@ func (r *Runtime) BindProviderSettings() settings.WindowBinding {
 				Recover: func() {
 					projected = false
 					r.resetProviderReadFailures()
-					if entered {
-						owner.fetchCompaction()
-						owner.readTeamSettings()
-					}
 				},
 				Close: func() {
 					owner.modelCatalogEntered = false
@@ -144,7 +122,6 @@ func (r *Runtime) BindProviderSettings() settings.WindowBinding {
 							delete(node.providerDraftBases, key)
 						}
 					})
-					owner.teams.settingsUnknown = nil
 					clear()
 				},
 			}

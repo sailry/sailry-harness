@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"github.com/sailry/sailry-harness/internal/localmodels/features"
 	"testing"
 	"time"
 
@@ -37,11 +38,36 @@ func TestKnowledgeCollections(t *testing.T) {
 	}, 900, 700)
 	tt.SetLocale("en")
 
-	t.Run("no collections show no group", func(t *testing.T) {
+	t.Run("empty, loading and failed collections", func(t *testing.T) {
+		refreshes := 0
+		m.RefreshCollections = func() { refreshes++ }
 		tt.Frame()
-		if tt.HasText(en("knowledge_collections")) {
-			t.Fatalf("an empty host shows the group: %q", tt.Texts())
+		if !tt.HasText(en("knowledge_collections_empty")) || !tt.HasText(en("knowledge_collections_hint")) {
+			t.Fatalf("empty host: %q", tt.Texts())
 		}
+		clickButton(t, tt, en("refresh"))
+		m.CollectionsLoading = true
+		tt.Frame()
+		if _, ok := tt.AccessByRole(ui.RoleButton, en("refresh")); ok || !tt.HasText(en("knowledge_collections_loading")) || tt.HasText(en("knowledge_collections_empty")) {
+			t.Fatalf("loading host: %q", tt.Texts())
+		}
+		m.CollectionsLoading, m.CollectionsFailed = false, true
+		tt.Frame()
+		if !tt.HasText(en("knowledge_collections_failed")) || tt.HasText(en("knowledge_collections_empty")) {
+			t.Fatalf("failed host: %q", tt.Texts())
+		}
+		clickButton(t, tt, en("settings_retry"))
+		m.Collections = []viewmodel.KnowledgeCollection{{ID: "notes", Name: "Notes"}}
+		m.CollectionsFailed, m.CollectionsPartial = false, true
+		tt.Frame()
+		if !tt.HasText(en("knowledge_collections_partial")) || !tt.HasText("Notes") {
+			t.Fatalf("partial catalog: %q", tt.Texts())
+		}
+		clickButton(t, tt, en("settings_retry"))
+		if refreshes != 3 {
+			t.Fatalf("refresh requests = %d", refreshes)
+		}
+		m.CollectionsPartial = false
 	})
 
 	t.Run("rows say what each collection is doing", func(t *testing.T) {
@@ -126,6 +152,12 @@ func TestKnowledgeEmbeddingContribution(t *testing.T) {
 	tt.Frame()
 	model, hasModel := tt.AccessByRole(ui.RoleButton, en("knowledge_default_model"))
 	group, hasGroup := tt.AccessByRole(ui.RoleText, en("knowledge_collections"))
+	if !features.ONNX {
+		if hasModel || !hasGroup || s.LibraryRequest().Open {
+			t.Fatal("disabled embedding library still visible or collections lost")
+		}
+		return
+	}
 	if !hasModel || !hasGroup || model.Bounds.Y >= group.Bounds.Y {
 		t.Fatalf("embedding controls must appear before collections: %q", tt.Texts())
 	}

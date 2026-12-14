@@ -62,6 +62,9 @@ type ActionCard struct {
 	Buttons       []CardButton
 	Chips         ChipStrip
 	Media         MediaGrid
+	// GeneratedMedia groups consecutive "image" or "video" results of the
+	// same kind within a turn. Leave it empty for an ordinary card.
+	GeneratedMedia string
 	// Icon, when set, leads the card in a tile tinted by the title: what
 	// kind of product it is, as a document, a table or a web page.
 	Icon *ui.SVG

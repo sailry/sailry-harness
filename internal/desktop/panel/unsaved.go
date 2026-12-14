@@ -59,7 +59,7 @@ func (pr *Project) SaveUnsaved(c *ui.Context) bool {
 			saved = false
 			continue
 		}
-		pr.Actions.SaveFile(c, path, item.draft+item.suffix)
+		pr.Actions.SaveFile(c, path, item.draftText())
 	}
 	return saved
 }

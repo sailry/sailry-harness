@@ -64,6 +64,17 @@ func TestSettingsSkeletons(t *testing.T) {
 	}
 	a.Settings.CloseDetails()
 
+	// Exercise the optional model library explicitly. The default knowledge
+	// page can host collections alone when local inference is omitted.
+	pages := TestHarnessAssembly().SettingsPages
+	for i := range pages {
+		if pages[i].Section == settings.Knowledge {
+			pages[i].Render = func(c *ui.Context, s *settings.State) {
+				settings.LocalModelLibrary(c, s.Model, &s.Knowledge, "knowledge_settings", "knowledge_default_model", "", "knowledge_keyword_only")
+			}
+		}
+	}
+	a.Settings.SetNativePages(pages)
 	a.Navigate(SettingsPage)
 	a.Settings.Open(settings.Knowledge)
 	tt.Frame()

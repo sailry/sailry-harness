@@ -91,20 +91,28 @@ func (st *viewState) codeBlock(c *ui.Context, i int) ui.Element {
 	return DefaultCodeBlock(c, cb)
 }
 
-// DefaultCodeBlock builds a code block as views do without hooks: a box
-// with the language and a copy button above the highlighted code.
+// DefaultCodeBlock shows highlighted code with an icon-only copy action.
 func DefaultCodeBlock(c *ui.Context, b *CodeBlockView) ui.Element {
+	return b.Card(c, b.CopyButton)
+}
+
+// CodeCopySize is the space reserved for a code card's copy button in DIPs.
+const CodeCopySize = 24
+
+// Card keeps the action outside the horizontal scroller. Reserving its space
+// even while hidden keeps long lines visible and wrapping stable on hover.
+func (b *CodeBlockView) Card(c *ui.Context, copyButton func(*ui.Context) ui.Element) ui.Element {
 	th := &b.st.th
-	box := ui.Column(c).Direction(ui.LeftToRight).Background(th.CodeBlockBackground).Border(1, th.CodeBlockBorder).Radius(th.CodeBlockRadius).AlignSelf(ui.Stretch).Clip()
-	box.Role(ui.RoleGroup).Label(codeLabel(b.Language))
+	const inset = 8
+	box := ui.Column(c).Direction(ui.LeftToRight).AlignSelf(ui.Stretch).MinWidth(0).
+		Background(th.CodeBlockBackground).Border(1, th.CodeBlockBorder).Radius(th.CodeBlockRadius).Clip().
+		MinHeight(2*inset + CodeCopySize).Role(ui.RoleGroup).Label(codeLabel(b.Language))
 	return box.Children(func() {
-		head := ui.Row(c).AlignItems(ui.Center).Padding(th.em(0.35), th.em(0.4), 0, th.em(th.CodeBlockPadding))
-		head.Children(func() {
-			ui.Text(c, b.Language).FontSize(th.FontSize).TextColor(th.Muted).Unselectable()
-			ui.Spacer(c)
-			b.CopyButton(c)
-		})
-		b.Body(c)
+		b.Body(c).MarginRight(inset + CodeCopySize)
+		btn := copyButton(c.Key("copy")).Absolute().Top(inset).Right(inset)
+		if !box.Hovered() && !btn.FocusVisible() {
+			btn.Opacity(0)
+		}
 	})
 }
 
@@ -128,18 +136,18 @@ func (b *CodeBlockView) CopyButton(c *ui.Context) ui.Element {
 	cs := st.codeState(b.Index)
 	copied := !cs.copiedAt.IsZero() && c.Now().Sub(cs.copiedAt) < 2*time.Second
 	tx := localized(c.Locale())
-	btn := ui.ButtonBase(c).Padding(th.em(0.2), th.em(0.45)).Radius(5).Gap(th.em(0.3)).Label(tx.copyCode).Disabled(b.Open)
-	if btn.Hovered() && !b.Open {
+	btn := ui.ButtonBase(c).Size(CodeCopySize, CodeCopySize).Radius(5).Center().Label(tx.copyCode).Disabled(b.Open)
+	if btn.Hovered() {
 		btn.Background(th.Text.Alpha(0.08))
 	}
+	icon := copyIcon
+	if copied {
+		icon = checkIcon
+		btn.Label(tx.copied)
+	}
 	btn.Children(func() {
-		icon, label := copyIcon, tx.copy
-		if copied {
-			icon, label = checkIcon, tx.copied
-		}
 		size := th.em(0.95)
 		ui.Icon(c, icon).Size(size, size).TextColor(th.Muted)
-		ui.Text(c, label).FontSize(th.FontSize).TextColor(th.Muted)
 	})
 	if btn.Clicked() {
 		c.WriteClipboard(b.Code())
@@ -167,7 +175,7 @@ func (b *CodeBlockView) Body(c *ui.Context) ui.Element {
 	// editors.
 	outer.Direction(ui.LeftToRight).AlignSelf(ui.Stretch).Font(th.CodeFont).FontSize(th.em(th.CodeSize)).LineHeight(th.CodeLineHeight)
 	return outer.Children(func() {
-		col := ui.Column(c).Padding(th.em(0.25), pad, pad, pad)
+		col := ui.Column(c).Padding(pad)
 		if !st.o.WrapCode {
 			col.Shrink(0)
 		}

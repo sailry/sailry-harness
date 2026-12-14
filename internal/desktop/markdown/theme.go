@@ -27,7 +27,7 @@ type Theme struct {
 	LineHeight, CodeLineHeight float32
 
 	// Text colors text, Muted what is secondary (list markers, quotes,
-	// a code block's language, footnotes), Link links, and Strong strong
+	// a code block's copy icon, footnotes), Link links, and Strong strong
 	// text, the Text color when zero by default.
 	Text, Muted, Link, Strong Color
 	// StrongWeight is the weight of strong text: 600.
@@ -93,10 +93,10 @@ type Theme struct {
 	// its header row, and TableStripe that of every other row (none by
 	// default). TableCellPadding is the room in cells, in ems: 0.6 across
 	// and 0.4 down. TableMaxColumn is how wide a column grows before its
-	// cells wrap, in ems: 24.
+	// cells wrap, in ems: 24. TableRadius rounds the outer frame in DIPs.
 	TableBorder, TableHeader, TableStripe Color
 	TableCellPadding                      [2]float32
-	TableMaxColumn                        float32
+	TableMaxColumn, TableRadius           float32
 
 	// Mark is the background of text marked with <mark>.
 	Mark Color
@@ -153,6 +153,7 @@ func DefaultTheme(t *ui.Theme) *Theme {
 		CodeBlockRadius:     t.Radius + 2,
 		CodeBlockPadding:    0.85,
 		CodeColors:          editor.DefaultTheme(t),
+		TableRadius:         t.Radius + 2,
 		TableBorder:         t.Border,
 		TableHeader:         t.Text.Alpha(0.04),
 		TableCellPadding:    [2]float32{0.6, 0.4},
@@ -239,6 +240,7 @@ func resolve(th *Theme, def *Theme) Theme {
 	if out.CodeColors == nil {
 		out.CodeColors = def.CodeColors
 	}
+	f(&out.TableRadius, def.TableRadius)
 	c(&out.TableBorder, def.TableBorder)
 	c(&out.TableHeader, def.TableHeader)
 	f(&out.TableCellPadding[0], def.TableCellPadding[0])

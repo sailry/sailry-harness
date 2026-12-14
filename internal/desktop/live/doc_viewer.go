@@ -16,11 +16,12 @@ import (
 )
 
 type richDocumentSource struct {
-	id       string
-	name     string
-	digest   string
-	data     []byte
-	resource *conversationResourceSource
+	id        string
+	name      string
+	digest    string
+	data      []byte
+	immutable bool
+	resource  *conversationResourceSource
 }
 
 type richDocumentPayload struct {
@@ -178,6 +179,10 @@ func (r *Runtime) richDocumentView(c *ui.Context, source richDocumentSource) boo
 		return false
 	}
 	id := source.id
+	if state.docSeen == nil {
+		state.docSeen = make(map[string]bool)
+	}
+	state.docSeen[id] = true
 	if state.docFailed != nil && state.docFailed[id] == source.digest {
 		return false
 	}
@@ -235,7 +240,11 @@ func (r *Runtime) richDocumentView(c *ui.Context, source richDocumentSource) boo
 			if current != nil && current.view != nil && !current.view.IsDestroyed() && current.digest == source.digest && current.name == source.name {
 				return
 			}
-			docURL, release := srv.Register(source.name, source.data)
+			register := srv.Register
+			if source.immutable {
+				register = srv.RegisterImmutable
+			}
+			docURL, release := register(source.name, source.data)
 			viewerURL := srv.ViewerURL(docURL, source.name, themeName, locale, bg, themeJSON)
 			if current != nil && current.view != nil && !current.view.IsDestroyed() {
 				if current.release != nil {
@@ -287,7 +296,6 @@ func (r *Runtime) richDocumentView(c *ui.Context, source richDocumentSource) boo
 				viewerURL:        viewerURL,
 				resource:         source.resource,
 				release:          release,
-				shown:            true,
 				loadGen:          1,
 				dark:             dark,
 				locale:           locale,

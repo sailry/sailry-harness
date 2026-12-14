@@ -108,3 +108,32 @@ func BenchmarkSearch(b *testing.B) {
 		})
 	}
 }
+
+// Each worker owns a search, sharing only the workspace with other sessions.
+func BenchmarkSearchParallel(b *testing.B) {
+	root, files := filesFixture(b)
+	const count = 16
+	body := strings.Repeat("func (s *Session) RenderConversation(ctx context.Context) error { return nil }\n", 768) + "var ExportSummary = true\n"
+	for i := range count {
+		if err := os.WriteFile(filepath.Join(root, fmt.Sprintf("file-%02d.go", i)), []byte(body), 0o600); err != nil {
+			b.Fatal(err)
+		}
+	}
+	for _, mode := range []string{"fold", "exact"} {
+		b.Run(mode, func(b *testing.B) {
+			input := protocol.FileSearch{Query: "ExportSummary", CaseSensitive: mode == "exact", Mode: protocol.SearchModeContent, Limit: count}
+			ctx := b.Context()
+			b.SetBytes(int64(count * len(body)))
+			b.ReportAllocs()
+			b.RunParallel(func(pb *testing.PB) {
+				for pb.Next() {
+					out, err := Search(ctx, files, input)
+					if err != nil || out.ScannedFiles != count || len(out.Matches) != count || out.Skipped != 0 || out.Truncated {
+						b.Errorf("search returned %d rows, skipped %d: %v", len(out.Matches), out.Skipped, err)
+						return
+					}
+				}
+			})
+		})
+	}
+}

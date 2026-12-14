@@ -128,8 +128,8 @@ func (h *nodeManagedModelHost) SyncManagedProvider(ctx context.Context, spec mod
 				if !slices.Contains(generates, protocol.MediaGenerationVideo) {
 					generates = append(generates, protocol.MediaGenerationVideo)
 				}
-			case "audio", "speech", "music":
-				if !slices.Contains(generates, protocol.MediaGenerationSpeech) {
+			case "audio", "speech", "tts":
+				if !cm.MusicOnly() && !slices.Contains(generates, protocol.MediaGenerationSpeech) {
 					generates = append(generates, protocol.MediaGenerationSpeech)
 				}
 			}

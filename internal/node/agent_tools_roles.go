@@ -8,6 +8,7 @@ import (
 	"strconv"
 
 	"github.com/sailry/sailry-harness/internal/node/agent/operations"
+	"github.com/sailry/sailry-harness/internal/node/plugins"
 	"github.com/sailry/sailry-harness/internal/node/store"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
@@ -15,8 +16,14 @@ import (
 const catalogLost = "catalog response is unavailable"
 
 var (
-	agentFields = []string{"key", "name", "instructions", "description", "read_only", "model", "max_turns", "skills", "appearance"}
-	teamFields  = []string{"key", "name", "description", "instructions", "model", "members", "appearance"}
+	agentFields = func() []string {
+		fields := []string{"key", "name", "instructions", "description", "read_only", "model", "max_turns", "appearance"}
+		if plugins.SkillsEnabled {
+			fields = append(fields, "skills")
+		}
+		return fields
+	}()
+	teamFields = []string{"key", "name", "description", "instructions", "model", "members", "appearance"}
 )
 
 // catalogRevision reads an exact positive decimal-string revision.
@@ -101,7 +108,10 @@ func (node *Node) catalogTools(inv *store.AgentInvocation, includeSessionApply b
 	nullable := map[string]any{"type": []any{"object", "null"}}
 	agent := func(identity bool) map[string]any {
 		properties := map[string]any{"key": text, "name": text, "instructions": text, "description": text, "read_only": map[string]any{"type": "boolean"},
-			"model": nullable, "max_turns": map[string]any{"type": []any{"integer", "null"}, "minimum": 1}, "skills": map[string]any{"type": "array", "items": text}, "appearance": nullable}
+			"model": nullable, "max_turns": map[string]any{"type": []any{"integer", "null"}, "minimum": 1}, "appearance": nullable}
+		if plugins.SkillsEnabled {
+			properties["skills"] = map[string]any{"type": "array", "items": text}
+		}
 		if identity {
 			properties["id"], properties["expected_revision"] = text, revision
 		}

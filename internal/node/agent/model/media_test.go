@@ -373,12 +373,14 @@ func TestMediaDrivers(t *testing.T) {
 		})
 		_, err = GenerateVideo(t.Context(), binding, "a wave", time.Millisecond)
 		failure(err, InvalidResponse)
-		// A local stop reports cancellation and keeps the accepted job.
+		// Stop on the first poll: only then has the client accepted the job ID.
+		// A wall-clock timer can race the initial POST on a busy machine.
+		stopped, stop := context.WithCancel(t.Context())
+		defer stop()
 		handle("GET /v1/videos/video_1", func(writer http.ResponseWriter, _ *http.Request) {
+			stop()
 			_, _ = writer.Write([]byte(`{"id":"video_1","status":"in_progress"}`))
 		})
-		stopped, stop := context.WithCancel(t.Context())
-		time.AfterFunc(20*time.Millisecond, stop)
 		output, err = GenerateVideo(stopped, binding, "a wave", time.Millisecond)
 		if failure(err, Cancelled); output.Job != "video_1" {
 			t.Fatalf("stopped video job = %q", output.Job)

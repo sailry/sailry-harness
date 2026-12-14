@@ -21,7 +21,7 @@ func (manager *Manager) CheckUpdate(ctx context.Context, current protocol.Plugin
 	report := protocol.DefaultPluginUpdatesReport()
 	report.Current = current.Summary
 	report.Current.Compatibility = InfoCompatibility(current, RuntimeFromContext(ctx))
-	if current.Summary.Pinned {
+	if current.Summary.Pinned || !SkillsEnabled && current.Skill != nil {
 		return report, nil
 	}
 	if current.Skill == nil && (current.Summary.Version == nil || !validPackageVersion(*current.Summary.Version)) {
@@ -71,7 +71,7 @@ func (manager *Manager) CheckUpdate(ctx context.Context, current protocol.Plugin
 			return report, err
 		}
 		source := protocol.PluginSkillsSource{Repository: origin.Source.Repository, GitRef: &origin.Source.GitRef, Path: &origin.Path}
-		if current.Skill != nil {
+		if SkillsEnabled && current.Skill != nil {
 			// An official skill selected at an immutable revision does not
 			// follow a branch. Preserve existing captures even if that old
 			// revision is no longer offered for a new installation.
@@ -84,6 +84,9 @@ func (manager *Manager) CheckUpdate(ctx context.Context, current protocol.Plugin
 			err, candidate = inspectErr, selection.Info
 		}
 	case "registry":
+		if !SkillsEnabled {
+			return report, nil
+		}
 		var origin protocol.PluginOriginRegistryPayload
 		if err := decodePackageData(source.Data, &origin); err != nil {
 			return report, err

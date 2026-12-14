@@ -7,14 +7,12 @@ import (
 	"encoding/json"
 	"strings"
 
+	"github.com/sailry/sailry-harness/internal/node/contract"
 	"github.com/sailry/sailry-harness/internal/node/plugins"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
-type ModuleConfigurationValue struct {
-	Value json.RawMessage              `json:"value"`
-	Index *protocol.PluginStorageIndex `json:"index,omitempty"`
-}
+type ModuleConfigurationValue = contract.ModuleConfigurationValue
 
 type ModuleConfigurationStore struct {
 	ctx     context.Context

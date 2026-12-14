@@ -239,6 +239,11 @@ func TestHostSnapshotProjectSourcesAndInspectHost(t *testing.T) {
 			t.Fatalf("expected cached snapshot before inspect_host refresh, got git=%+v", gitTool)
 		}
 
+		if !owner.modules.DeviceManagementEnabled() {
+			_, err := owner.Dispatch(t.Context(), owner.ID(), protocol.NewRequest(owner.ID(), protocol.Command{Kind: "inspect_host"}))
+			requireModuleUnavailable(t, err)
+			return
+		}
 		inspectResp := dispatchFixture(t, owner, owner.ID(), protocol.NewRequest(owner.ID(), protocol.Command{Kind: "inspect_host"}))
 		if inspectResp.Fault != nil {
 			t.Fatal(inspectResp.Fault)

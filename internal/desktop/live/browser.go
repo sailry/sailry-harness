@@ -38,6 +38,7 @@ type browserState struct {
 	docServerFailed bool
 	docViews        map[string]*richDocView
 	docFailed       map[string]string
+	docSeen         map[string]bool
 	docDigests      map[string]cachedDocDigest
 	sources         map[string]documentSource
 	// drafts are the unsent form answers of document revisions, by form,
@@ -143,6 +144,9 @@ func (r *Runtime) watchBrowserNavigation() {
 }
 
 func (r *Runtime) bindPanelBrowser() {
+	if !browserToolsCompiled {
+		return
+	}
 	r.browserPanel = true
 	r.App.Panel.SetCreateResource(func(panel.Kind) bool {
 		if r.browser != nil {
@@ -291,6 +295,7 @@ func (r *Runtime) closeDocuments() {
 		}
 		state.docServerFailed = false
 		clear(state.docFailed)
+		clear(state.docSeen)
 		clear(state.docDigests)
 		clear(state.sources)
 		clear(state.drafts)
@@ -738,7 +743,7 @@ func (r *Runtime) browserPage(id string) panel.BrowserPage {
 }
 
 func (r *Runtime) panelBrowserAvailable() bool {
-	return r.browser != nil && r.browser.available && r.App.Panel.RegisteredResource(panel.Browser)
+	return browserToolsCompiled && r.browser != nil && r.browser.available && r.App.Panel.RegisteredResource(panel.Browser)
 }
 
 func (r *Runtime) browserNavigate(id, address string) bool {

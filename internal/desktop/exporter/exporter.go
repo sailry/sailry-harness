@@ -23,6 +23,7 @@ import (
 	"github.com/MoeForge/moego/base64"
 	"github.com/egoist/mygo"
 	"github.com/sailry/sailry-harness/internal/client"
+	"github.com/sailry/sailry-harness/internal/identity"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
@@ -93,6 +94,11 @@ func serve(w http.ResponseWriter, r *http.Request) {
 // Render performs no save or user feedback. files contains authenticated asset
 // bytes keyed by client.ExportAttachmentName. Call it off the UI thread.
 func Render(ctx context.Context, parent *mygo.Window, document client.ExportDocument, assets string, files map[string][]byte, format Format) ([]byte, error) {
+	return RenderForProduct(ctx, parent, document, assets, files, format, identity.DefaultDesktop())
+}
+
+// RenderForProduct uses the display name captured in the window's active locale.
+func RenderForProduct(ctx context.Context, parent *mygo.Window, document client.ExportDocument, assets string, files map[string][]byte, format Format, product identity.Desktop) ([]byte, error) {
 	if ctx.Err() != nil {
 		return nil, &protocol.Fault{Code: protocol.ErrorCodeCancelled, Message: "conversation export was cancelled"}
 	}
@@ -100,7 +106,7 @@ func Render(ctx context.Context, parent *mygo.Window, document client.ExportDocu
 		return nil, exportError("conversation export exceeds 64 MiB")
 	}
 	if format == Markdown {
-		return []byte(document.Content + "\n---\n\n[Sailry](https://sailry.dev)\n"), nil
+		return []byte(document.Content + exportFooter(product, Markdown)), nil
 	}
 	if format != HTML && format != PNG {
 		return nil, exportError("export format is invalid")
@@ -141,7 +147,7 @@ func Render(ctx context.Context, parent *mygo.Window, document client.ExportDocu
 		}
 		local["/"+assets+"/"+name] = bytes.Clone(data)
 	}
-	content, err := decorate(document.Content, assets, format)
+	content, err := decorate(document.Content, assets, format, product)
 	if err != nil {
 		return nil, err
 	}
@@ -214,7 +220,7 @@ func renderContextError(err error) error {
 	}
 	return exportError("conversation export timed out")
 }
-func decorate(content, assets string, format Format) (string, error) {
+func decorate(content, assets string, format Format, product identity.Desktop) (string, error) {
 	if !strings.Contains(content, "</head>") || !strings.Contains(content, "</body>") {
 		return "", exportError("export document is invalid")
 	}
@@ -222,9 +228,7 @@ func decorate(content, assets string, format Format) (string, error) {
 	for _, name := range []string{"bridge.js", "config.js", "mathjax.js", "fonts.js", "mermaid.js", "echarts.js", "prepare.js"} {
 		scripts.WriteString(`<script crossorigin="anonymous" src="` + assets + `/` + name + `"></script>`)
 	}
-	logo, _ := resources.ReadFile("assets/sailry-mark.svg")
-	qr, _ := resources.ReadFile("assets/sailry-site-qr.svg")
-	footer := `<footer style="margin-top:40px;padding:28px;background:#f3f4f6;display:flex;align-items:center;gap:18px"><img alt="Sailry" width="60" height="60" src="data:image/svg+xml;base64,` + base64.StdEncoding.EncodeToString(logo) + `"><div style="flex:1"><strong style="font-size:24px">Sailry</strong><br><a href="https://sailry.dev" style="color:#596273;text-decoration:none">sailry.dev</a></div><img alt="https://sailry.dev" width="112" height="112" style="background:#fff" src="data:image/svg+xml;base64,` + base64.StdEncoding.EncodeToString(qr) + `"></footer>`
+	footer := exportFooter(product, format)
 	capture := `<script crossorigin="anonymous" src="` + assets + `/static.js"></script>`
 	if format == PNG {
 		capture = `<script crossorigin="anonymous" src="` + assets + `/html2canvas.js"></script><script crossorigin="anonymous" src="` + assets + `/capture.js"></script>`

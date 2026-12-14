@@ -196,3 +196,28 @@ func TestChildAvatarStateRunningAndMuted(t *testing.T) {
 		t.Fatalf("expected inactive Bauhaus avatar to be grayscale, maxChroma=%d", chroma)
 	}
 }
+
+func TestSmallIdleAvatarOnlyAnimatesOnHover(t *testing.T) {
+	motion := BotIdle
+	view := ui.NewTester(func(c *ui.Context) {
+		BotAvatarMoving(c, "bot-clover-default", 24, motion)
+	}, 120, 80)
+	check := func(animate bool) {
+		t.Helper()
+		view.Frame()
+		view.Advance(100 * time.Millisecond)
+		if view.FramePending() != animate {
+			t.Fatalf("motion=%v pending=%v, want %v", motion, view.FramePending(), animate)
+		}
+	}
+	view.Move(100, 70)
+	check(false)
+	view.Move(12, 12)
+	check(true)
+	view.Move(100, 70)
+	check(false)
+	motion = BotWorking
+	check(true)
+	motion = BotUnread
+	check(true)
+}

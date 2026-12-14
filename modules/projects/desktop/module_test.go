@@ -6,19 +6,12 @@ import (
 
 	"github.com/sailry/sailry-harness/internal/desktop/shell"
 	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
-	memorydesktop "github.com/sailry/sailry-harness/modules/memory/desktop"
 )
 
-func TestRegisterEnablesProjectsAndMemoryKindScope(t *testing.T) {
+func TestRegisterEnablesProjects(t *testing.T) {
 	assembly := shell.Assemble(Register)
 	if !assembly.EnableProjects {
 		t.Fatal("Register did not set Assembly.EnableProjects")
-	}
-	if !memorydesktop.IsKindRegistered("project") {
-		t.Fatal("Register did not register \"project\" memory kind")
-	}
-	if !memorydesktop.IsScopeRegistered("project") {
-		t.Fatal("Register did not register \"project\" memory scope")
 	}
 	app := shell.NewLiveWithAssembly(&viewmodel.Data{Workspace: &viewmodel.Workspace{}}, assembly)
 	if !app.ProjectsEnabled() {

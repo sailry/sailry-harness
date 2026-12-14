@@ -35,6 +35,27 @@ func (m *windowDockedConversation) replaceProductAttachments(files []view.Produc
 		x.comp.AttachmentEditsLocked() || x.comp.Host != x.cv.Node || (m.project != nil && x.comp.Project != m.project.String()) {
 		return errors.New("conversation draft cannot accept attachments")
 	}
+	return stageProductAttachments(x, files)
+}
+
+func (m *windowDockedConversation) replaceSessionProductAttachments(id protocol.SessionID, files []view.ProductAttachment) error {
+	// Check the mount before resolving a target: a stale request must not
+	// select matching history, create a replacement draft or change focus.
+	if id == (protocol.SessionID{}) || m.session != id || !m.explicitSession || m.spec.ReadOnly || m.readOnlyHistory ||
+		!m.available() || !m.canFocusSession(id) {
+		return errors.New("conversation cannot accept attachments")
+	}
+	// Existing composers hold display/location defaults (including paths or
+	// branch names), not authoritative scope IDs. canFocusSession checks the
+	// session's project and association; uploadAttachment uses its worktree.
+	x := m.attachmentTarget(nil)
+	if x == nil || m.session != id || x.cv.ID != id.String() || x.cv == m.draft || x.comp.AttachmentEditsLocked() {
+		return errors.New("conversation cannot accept attachments")
+	}
+	return stageProductAttachments(x, files)
+}
+
+func stageProductAttachments(x *conversationActions, files []view.ProductAttachment) error {
 	previous := make(map[string]*composer.Attachment)
 	manual := len(x.comp.Attachments)
 	for _, card := range x.comp.Attachments {

@@ -272,6 +272,19 @@ func currentFile(parent *os.Root, name string, limit uint64, control fileControl
 	return file, revision, nil
 }
 
+// RevisionBuffer preserves the transfer read size while giving BLAKE3 room
+// for its last SIMD batch. Without spare capacity each partial batch in a
+// large file hash allocates a padded copy. Only pass bytes read to Write.
+func RevisionBuffer(size uint64) []byte {
+	const batch = 16 * 1024
+	const chunk = protocol.FILE_TRANSFER_CHUNK_BYTES
+	if size < chunk {
+		// Leave room to detect a source growing past its expected end.
+		return make([]byte, int(size)+1)
+	}
+	return make([]byte, chunk, chunk+batch)
+}
+
 func fileContentRevision(file *os.File, limit uint64, control fileControl) (string, error) {
 	before, err := file.Stat()
 	if err != nil {
@@ -282,12 +295,12 @@ func fileContentRevision(file *os.File, limit uint64, control fileControl) (stri
 	}
 	hash := blake3.New(32, nil)
 	var total int64
-	var buffer [protocol.FILE_TRANSFER_CHUNK_BYTES]byte
+	buffer := RevisionBuffer(uint64(before.Size()))
 	for {
 		if err := control.check(); err != nil {
 			return "", err
 		}
-		count, err := file.Read(buffer[:])
+		count, err := file.Read(buffer)
 		total += int64(count)
 		if total > before.Size() {
 			return "", fileConflict()

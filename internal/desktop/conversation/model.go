@@ -381,8 +381,12 @@ const (
 // Call is a tool call as the backend projected it: the label, icon and
 // detail are already resolved from the tool's declaration.
 type Call struct {
-	ID   string
-	Name string
+	// Publication identifies the result part even when ID names the tool call.
+	Publication string
+	// EarlyPreview exposes generated pictures inside a disclosure before delivery.
+	EarlyPreview bool
+	ID           string
+	Name         string
 	// Label is the tool's label from its declaration; LabelKey, used when
 	// Label is empty, is the i18n key of a built-in tool's (tool_load_skill).
 	Label, LabelKey string
@@ -456,6 +460,8 @@ type Output struct {
 	Failure     string
 	ToolFailure bool
 	Notices     []string
+	// Publications are revision-bound links inside the open tool disclosure.
+	Publications []File
 	// Images are the pictures the tool returned, as thumbnails that open the
 	// image viewer.
 	Images []Image
@@ -537,6 +543,7 @@ const (
 // this execution's transcript row even if the session is reused.
 type Child struct {
 	ID, Turn, Title string
+	Bot             string
 	Model, Effort   string
 	Status          ChildStatus
 	Error           string
@@ -651,6 +658,9 @@ type Session struct {
 	Older        int
 	LoadingOlder bool
 	OlderFailed  bool
+	// FillOnOpen opts live, paged transcripts into measuring before display.
+	// Static views can show a history marker without a paging backend.
+	FillOnOpen bool `json:"-"`
 	// Loading is the first page loading: no turns to show yet.
 	Loading bool
 	// ReadOnly is a session the user cannot write to: Quote is disabled.

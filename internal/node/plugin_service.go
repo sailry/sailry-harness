@@ -49,7 +49,6 @@ type pluginControls struct {
 	// programs are the running programs of package adapters.
 	programs      *program.Pool
 	ws            *plugins.WebSocketSupervisor
-	events        *moduleapi.EventBus
 	warm          chan struct{}
 	installations *installations.Queue
 	mu            sync.Mutex
@@ -69,13 +68,12 @@ func (node *Node) initPlugins(configured *mcp.Options) {
 	if configured != nil {
 		options = *configured
 	}
-	bus := moduleapi.NewEventBus()
+	bus := node.domainEvents
 	controls := &pluginControls{
 		manager:       plugins.NewManager(node.profile.Ownership.Path, node.modules.BundledPackages),
 		memory:        plugins.NewMemoryTracker(),
 		mcp:           mcp.New(context.WithoutCancel(node.ctx), options),
 		programs:      program.NewPool(programLimit, programIdle),
-		events:        bus,
 		installations: installations.New(node.tasks, node.ID(), node.closed),
 		invocations:   map[protocol.RequestID]*pluginInvocation{},
 	}
@@ -104,7 +102,7 @@ func (node *Node) initPlugins(configured *mcp.Options) {
 			return nil
 		}
 		return node.notifyPluginWorkSourceDelivery(ctx, ev.Package, ev.SourceID)
-	}, moduleapi.ListenerName("plugin.work_source.delivery"), moduleapi.Isolate())
+	}, moduleapi.ListenerName("plugin.work_source.delivery"), moduleapi.ListenerOwner("plugins"), moduleapi.Isolate())
 	controls.installations.Working = node.power.Hold
 	if options.Warm {
 		controls.warm = make(chan struct{}, 1)
@@ -533,7 +531,7 @@ func (node *Node) closePlugins() error {
 	node.plugins.ws.Close()
 	node.plugins.programs.Close()
 	node.plugins.manager.Close()
-	node.computerOverlay.Shutdown()
+	node.shutdownComputerOverlay()
 	return err
 }
 

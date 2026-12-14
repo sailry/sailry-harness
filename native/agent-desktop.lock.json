@@ -1,127 +1,127 @@
 {
   "version": 1,
-  "release": "1.4.0",
+  "release": "1.4.1",
   "repository": "https://github.com/vercel-labs/agent-desktop",
-  "revision": "43d839c169979447d3f2773193fc99e41ee7fcde",
-  "source": "https://github.com/vercel-labs/agent-desktop/releases/download/v1.4.0/",
+  "revision": "e00ed7ab4b53e5dbbe2a01600783b33ca97fbd29",
+  "source": "https://github.com/vercel-labs/agent-desktop/releases/download/v1.4.1/",
   "targets": {
     "aarch64-apple-darwin": {
       "platform": "macos",
       "arch": "arm64",
-      "archive": "agent-desktop-v1.4.0-aarch64-apple-darwin.tar.gz",
-      "size": 2422801,
-      "sha256": "39f611c44c6e1b3619356bc081f535030b3e096df7e8a39994eb9667417a6fb2",
+      "archive": "agent-desktop-v1.4.1-aarch64-apple-darwin.tar.gz",
+      "size": 2556171,
+      "sha256": "2954c39e95c9091092f3a7422be3c996cb272022dcc4e1bbe4ebb2263f61c038",
       "executable": "agent-desktop",
       "files": [
         {
           "name": "agent-desktop",
           "member": "agent-desktop",
-          "size": 4139616,
-          "sha256": "66bd2ee63fcf7a8dfe489ee001aeb44e6b1b75831412038daa7dfa0011c8ee0b"
+          "size": 4405136,
+          "sha256": "be27bc095b059e6214b17eb81f0caac1547ff6a523a805dd6c98117b273696ca"
         },
         {
           "name": "agent-desktop-macos-helper",
           "member": "agent-desktop-macos-helper",
-          "size": 546928,
-          "sha256": "e0b0bfdc0d6ed061ffc6566debd5cf8fadb5ab1deed5e6f450fd94698c8eff80"
+          "size": 547040,
+          "sha256": "e140f59473406a56dda02a81921171df4b8b7cd49bb1b983f38e95eeae32d30d"
         }
       ]
     },
     "x86_64-apple-darwin": {
       "platform": "macos",
       "arch": "x86_64",
-      "archive": "agent-desktop-v1.4.0-x86_64-apple-darwin.tar.gz",
-      "size": 2571051,
-      "sha256": "4ebddfbb7f0bb46d6ae08a46f30a02a14943cef0a6bbdefcc5aa9508018c59f6",
+      "archive": "agent-desktop-v1.4.1-x86_64-apple-darwin.tar.gz",
+      "size": 2703959,
+      "sha256": "d8d0b4705f353ac666c4ce775c72d2d196c16d63514aa75a36b6a903b9f77710",
       "executable": "agent-desktop",
       "files": [
         {
           "name": "agent-desktop",
           "member": "agent-desktop",
-          "size": 4921692,
-          "sha256": "72778add97bb73854656ff19f8df4640c06d9b60eb998dcb20727c1cd4f76b6a"
+          "size": 5218052,
+          "sha256": "76649153d05146e70ba6237b1ead598a94a8901b34b4ea5a140cd74d01a10ea8"
         },
         {
           "name": "agent-desktop-macos-helper",
           "member": "agent-desktop-macos-helper",
-          "size": 571964,
-          "sha256": "cd1693591ab41da08a8b9101fd2490ebe3aa992964956f5652316014edcd8301"
+          "size": 572084,
+          "sha256": "44179e85d401e902031bc316e0d11711ab7bc7273f4f8e3b63235d73e799c140"
         }
       ]
     },
     "x86_64-pc-windows-msvc": {
       "platform": "windows",
       "arch": "amd64",
-      "archive": "agent-desktop-v1.4.0-x86_64-pc-windows-msvc.tar.gz",
-      "size": 1919932,
-      "sha256": "d06458d3780ff3e39816940d863e3e81cb3b5150ce35d9da482b36f0f832dcad",
+      "archive": "agent-desktop-v1.4.1-x86_64-pc-windows-msvc.tar.gz",
+      "size": 2068172,
+      "sha256": "6eedf935ad62b73bd8fe2ce029d870694455f9a0b26bc5a548d4e0eebf8a0f7d",
       "executable": "agent-desktop.exe",
       "files": [
         {
           "name": "agent-desktop.exe",
           "member": "agent-desktop.exe",
-          "size": 4177920,
-          "sha256": "0a07be6eb122c0a27e3a21e559fe060feedf78178facb98ea8d55db7d2a9f8ff"
+          "size": 4483584,
+          "sha256": "48a53a92809ea506985ae67d3961327474670964899307e0657ca65ae811192c"
         }
       ]
     },
     "aarch64-pc-windows-msvc": {
       "platform": "windows",
       "arch": "arm64",
-      "archive": "agent-desktop-v1.4.0-aarch64-pc-windows-msvc.tar.gz",
-      "size": 1863031,
-      "sha256": "acc9a548e0363799fb23db382f8347b2bc8f7942bbd000cd97942ab724658bb7",
+      "archive": "agent-desktop-v1.4.1-aarch64-pc-windows-msvc.tar.gz",
+      "size": 1998095,
+      "sha256": "7e8962f55c58cd52e21363bd3b45cf41073bdc53f80df59ce340a3d8c6e6c1b2",
       "executable": "agent-desktop.exe",
       "files": [
         {
           "name": "agent-desktop.exe",
           "member": "agent-desktop.exe",
-          "size": 3632128,
-          "sha256": "c2e8870c4a29e51ce9b631ef122c7c610b742d826a0ede1a099bd4ea0c8f6ccb"
+          "size": 3905536,
+          "sha256": "20c929c511868b163767cc45fa8f7ba4a4bcf4ca5b30f0fcb985b304f1959c33"
         }
       ]
     },
     "x86_64-unknown-linux-gnu": {
       "platform": "linux",
       "arch": "x86_64",
-      "archive": "agent-desktop-v1.4.0-x86_64-unknown-linux-gnu.tar.gz",
-      "size": 3649117,
-      "sha256": "f602cc8c33374a99bdb03d9af3ebe1abc36b0216d18c6914cb780960139cf6f3",
+      "archive": "agent-desktop-v1.4.1-x86_64-unknown-linux-gnu.tar.gz",
+      "size": 4732321,
+      "sha256": "c23fe4e4bcc59dc3775482a623c73c7984c62b2f8dd0ffdec0a92e6bebff6605",
       "executable": "agent-desktop",
       "files": [
         {
           "name": "agent-desktop",
           "member": "agent-desktop",
-          "size": 7582368,
-          "sha256": "08faed0c1d4fc770c51bacc99fe4190d9ca842e1a0deeee0acdd662e67c81542"
+          "size": 8762240,
+          "sha256": "61f4dd15c39f6532d4ae3eba46b36d8d98b3c910f9d0343533283697691180fb"
         },
         {
           "name": "agent-desktop-linux-clipboard-owner",
           "member": "agent-desktop-linux-clipboard-owner",
-          "size": 586512,
-          "sha256": "8d8f63fe7f5eb54c2b91cb2f4e1ab18470dbf705a37672c6c851c8f82e140f9b"
+          "size": 1958880,
+          "sha256": "0c4fc0496ecd38701068edc269b4438e64611ca60316f006006b048aa4057da3"
         }
       ]
     },
     "aarch64-unknown-linux-gnu": {
       "platform": "linux",
       "arch": "aarch64",
-      "archive": "agent-desktop-v1.4.0-aarch64-unknown-linux-gnu.tar.gz",
-      "size": 3509254,
-      "sha256": "40132c7eb6d9e4393137ba6a6700848c3114966cd75fea45618bbd72e0be898d",
+      "archive": "agent-desktop-v1.4.1-aarch64-unknown-linux-gnu.tar.gz",
+      "size": 4570503,
+      "sha256": "f249f9fe0ed4018eca51803b10d59a97daf9187c18c86d6b7d395b39f7dadc06",
       "executable": "agent-desktop",
       "files": [
         {
           "name": "agent-desktop",
           "member": "agent-desktop",
-          "size": 6099464,
-          "sha256": "6d3a2c5057cdcd16b8e3087f791df7e7d9e58bb0e7f2fcf68d5e0581c9cd9d31"
+          "size": 7025400,
+          "sha256": "95559a1c18bd18a6b7474e057c90182eef3bc69ab623f21b8642e324751a7f7a"
         },
         {
           "name": "agent-desktop-linux-clipboard-owner",
           "member": "agent-desktop-linux-clipboard-owner",
-          "size": 512640,
-          "sha256": "e6acd6eef44326edf1ff25032ae1d004a9052cb8d3b155c84a24b47147a5dff3"
+          "size": 1659728,
+          "sha256": "b21bcff8474dc74861ce8f66aecbc8c5b6b8b9b7639fa21a2e462fff6ed2df5e"
         }
       ]
     }

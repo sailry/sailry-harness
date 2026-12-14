@@ -49,29 +49,31 @@ func (node *Node) marketSourceRegistry() *moduleapi.MarketSourceRegistry {
 			},
 			CatalogURL: plugins.OfficialCatalogURL,
 		})
-		// Default built-in skill sources: Chinese defaults to SkillHub, other locales default to skills.sh.
-		reg.Register(moduleapi.MarketSourceSpec{
-			Descriptor: protocol.MarketSourceDescriptor{
-				ID:             MarketSourceSkillhub,
-				Kind:           protocol.MarketKindSkills,
-				Label:          "SkillHub",
-				DefaultLocales: []string{"zh"},
-				Priority:       10,
-				BuiltIn:        true,
-				Origin:         "official",
-			},
-		})
-		reg.Register(moduleapi.MarketSourceSpec{
-			Descriptor: protocol.MarketSourceDescriptor{
-				ID:             MarketSourceSkillsSh,
-				Kind:           protocol.MarketKindSkills,
-				Label:          "skills.sh",
-				DefaultLocales: []string{"*"},
-				Priority:       20,
-				BuiltIn:        true,
-				Origin:         "official",
-			},
-		})
+		if plugins.SkillsEnabled {
+			// Default built-in skill sources: Chinese defaults to SkillHub, other locales default to skills.sh.
+			reg.Register(moduleapi.MarketSourceSpec{
+				Descriptor: protocol.MarketSourceDescriptor{
+					ID:             MarketSourceSkillhub,
+					Kind:           protocol.MarketKindSkills,
+					Label:          "SkillHub",
+					DefaultLocales: []string{"zh"},
+					Priority:       10,
+					BuiltIn:        true,
+					Origin:         "official",
+				},
+			})
+			reg.Register(moduleapi.MarketSourceSpec{
+				Descriptor: protocol.MarketSourceDescriptor{
+					ID:             MarketSourceSkillsSh,
+					Kind:           protocol.MarketKindSkills,
+					Label:          "skills.sh",
+					DefaultLocales: []string{"*"},
+					Priority:       20,
+					BuiltIn:        true,
+					Origin:         "official",
+				},
+			})
+		}
 		// Default built-in bots source: Official only.
 		reg.Register(moduleapi.MarketSourceSpec{
 			Descriptor: protocol.MarketSourceDescriptor{
@@ -116,6 +118,9 @@ func (node *Node) pluginDeclaredMarketSources(ctx context.Context) []moduleapi.M
 			continue
 		}
 		for _, decl := range info.Extension.MarketSources {
+			if !plugins.SkillsEnabled && decl.Kind == protocol.MarketKindSkills {
+				continue
+			}
 			id := strings.TrimSpace(decl.ID)
 			catalogURL := strings.TrimSpace(decl.CatalogURL)
 			u, err := url.Parse(catalogURL)
@@ -216,6 +221,9 @@ func (node *Node) searchPluginCatalog(ctx context.Context, input *protocol.Comma
 }
 
 func (node *Node) searchSkillCatalog(ctx context.Context, input *protocol.CommandSearchSkillCatalogPayload) (protocol.PluginSkillcatalogPage, error) {
+	if !plugins.SkillsEnabled {
+		return protocol.PluginSkillcatalogPage{}, plugins.SkillsUnavailable()
+	}
 	sourceID := strings.TrimSpace(input.SourceID)
 	if sourceID != "" {
 		spec, ok := node.resolveMarketSource(ctx, protocol.MarketKindSkills, sourceID)

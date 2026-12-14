@@ -13,7 +13,7 @@ import (
 	"github.com/sailry/sailry-harness/internal/link"
 	"github.com/sailry/sailry-harness/internal/node/knowledge"
 	"github.com/sailry/sailry-harness/internal/protocol"
-	knowledgedesktop "github.com/sailry/sailry-harness/modules/knowledge/desktop"
+	"github.com/sailry/sailry-harness/modules/knowledge/desktop/citations"
 )
 
 func TestKnowledgeConversationLinkFollowsSourceNode(t *testing.T) {
@@ -62,7 +62,7 @@ func TestKnowledgeConversationLinkFollowsSourceNode(t *testing.T) {
 				data := &viewmodel.Data{Workspace: &viewmodel.Workspace{}, Unassigned: []*viewmodel.Conversation{{ID: session, Node: remote.String()}}}
 				var assembly shell.Assembly
 				if test.registered {
-					assembly = shell.Assemble(knowledgedesktop.Module())
+					assembly = shell.Assemble(citations.Register)
 				}
 				root.App = shell.NewLiveWithAssembly(data, assembly)
 				bound.parent, bound.App = root, root.App

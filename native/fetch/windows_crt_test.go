@@ -90,7 +90,11 @@ func TestWindowsCRTSeal(t *testing.T) {
 		}
 	}
 	for _, host := range []bool{false, true} {
-		if err := run.seal(directory, "windows/amd64", host, "", ""); err != nil {
+		groups, err := selectGroups("all", host, "windows")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := run.seal(directory, "windows/amd64", groups, "", ""); err != nil {
 			t.Fatal(err)
 		}
 		seal, err := shipped.Read(directory, "windows/amd64")
@@ -112,7 +116,7 @@ func TestWindowsCRTSeal(t *testing.T) {
 	if err := os.Remove(filepath.Join(directory, "vcruntime140_1.dll")); err != nil {
 		t.Fatal(err)
 	}
-	if err := run.seal(directory, "windows/amd64", false, "", ""); err == nil {
+	if err := run.seal(directory, "windows/amd64", windowsCRT, "", ""); err == nil {
 		t.Fatal("sealed an incomplete CRT")
 	}
 }

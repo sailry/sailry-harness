@@ -7,42 +7,29 @@ import (
 	"slices"
 
 	"github.com/sailry/sailry-harness/internal/core"
+	"github.com/sailry/sailry-harness/internal/node/contract"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
 // connectionIdentity returns a comparable kind and identifier. Resource data
 // is a value in constructed commands and a pointer after decoding.
 func connectionIdentity(resource protocol.ConnectionResource) (string, string, bool) {
-	switch resource.Kind {
-	case "database":
-		if id, valid := protocol.DataAs[protocol.DatabaseID](resource.Data); valid {
-			return resource.Kind, id.String(), true
-		}
-	case "ssh":
-		if id, valid := protocol.DataAs[protocol.SshID](resource.Data); valid {
-			return resource.Kind, id.String(), true
-		}
-	}
-	return "", "", false
+	return contract.ConnectionIdentity(resource)
 }
 
 func sameConnection(left, right protocol.ConnectionResource) bool {
-	leftKind, leftID, leftValid := connectionIdentity(left)
-	rightKind, rightID, rightValid := connectionIdentity(right)
-	return leftValid && rightValid && leftKind == rightKind && leftID == rightID
+	return contract.SameConnection(left, right)
 }
 
 func containsConnection(resources []protocol.ConnectionResource, target protocol.ConnectionResource) bool {
-	return slices.ContainsFunc(resources, func(candidate protocol.ConnectionResource) bool { return sameConnection(candidate, target) })
+	return contract.ContainsConnection(resources, target)
 }
 
 func databaseResource(id protocol.DatabaseID) protocol.ConnectionResource {
-	return protocol.ConnectionResource{Kind: "database", Data: id}
+	return contract.DatabaseResource(id)
 }
 
-func sshResource(id protocol.SshID) protocol.ConnectionResource {
-	return protocol.ConnectionResource{Kind: "ssh", Data: id}
-}
+func sshResource(id protocol.SshID) protocol.ConnectionResource { return contract.SshResource(id) }
 
 // connectionSharing returns the saved sharing rule of a resource and whether
 // the resource exists.

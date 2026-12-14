@@ -92,7 +92,7 @@ func (pr *Project) renderFileEditor(c *ui.Context, path string, own, stacked boo
 			props.Options = pr.Actions.DocumentMarkdown(path)
 		}
 		ui.Scroll(c.Key("document")).Bind(state.focusFor(own)).TrackScroll(scroll(&item.text, own)).Grow(1).MinHeight(0).Padding(12, 16).Children(func() {
-			ui.Column(c).FillWidth().MaxWidth(880).AlignSelf(ui.Center).Children(func() { kit.Markdown(c, item.draft+item.suffix, props) })
+			ui.Column(c).FillWidth().MaxWidth(880).AlignSelf(ui.Center).Children(func() { kit.Markdown(c, item.draftText(), props) })
 		})
 	default:
 		ui.Scroll(c.Key("text")).Bind(state.focusFor(own)).Disabled(!own || pr.documentsLocked()).TrackScroll(scroll(&item.text, own)).Grow(1).MinHeight(0).Padding(12, 0).Children(func() {
@@ -163,7 +163,7 @@ func (pr *Project) editorKey(c *ui.Context, path string, key ui.Key, mods ui.Mod
 func (pr *Project) saveEditor(c *ui.Context, path string) {
 	item := pr.Files.item(path)
 	if pr.fileWritable(item) && item.loaded && item.dirty && !item.documentState().saving && !item.documentState().partial && pr.Actions != nil && pr.Actions.SaveFile != nil {
-		pr.Actions.SaveFile(c, path, item.draft+item.suffix)
+		pr.Actions.SaveFile(c, path, item.draftText())
 	}
 }
 func (pr *Project) syncRichDraft(path string) {

@@ -2,6 +2,7 @@ package model
 
 import (
 	"bytes"
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -11,11 +12,14 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"sync/atomic"
 	"testing"
+	"time"
 
+	"github.com/egoist/mygo/netproxy"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
@@ -107,6 +111,44 @@ func TestStudioInputMediaHTTPFixture(t *testing.T) {
 		}
 		return binding
 	}
+	t.Run("edit deadline and parent cancellation", func(t *testing.T) {
+		// Inspect the outgoing request before dialing. A server-side context
+		// does not carry the client's deadline. Keep this subtest serial.
+		transport := netproxy.Transport()
+		proxy := transport.Proxy
+		defer func() { transport.Proxy = proxy }()
+		for _, shorter := range []bool{false, true} {
+			parent := t.Context()
+			if shorter {
+				var stop context.CancelFunc
+				parent, stop = context.WithTimeout(parent, time.Minute)
+				defer stop()
+			}
+			ctx, cancel := context.WithCancel(parent)
+			defer cancel()
+			start := time.Now()
+			transport.Proxy = func(req *http.Request) (*url.URL, error) {
+				deadline, ok := req.Context().Deadline()
+				if req.URL.Path != "/v1/images/edits" || !ok {
+					t.Fatalf("missing edit request deadline: %s", req.URL.Path)
+				}
+				if want, limited := parent.Deadline(); limited {
+					if !deadline.Equal(want) {
+						t.Errorf("deadline %v, want parent deadline %v", deadline, want)
+					}
+				} else if deadline.Before(start.Add(10*time.Minute)) || deadline.After(time.Now().Add(10*time.Minute)) {
+					t.Errorf("edit deadline %v, want 600 seconds", deadline.Sub(start))
+				}
+				cancel()
+				return nil, context.Canceled
+			}
+			_, err := EditReferenceImage(ctx, bind("gpt-image-1"), "replace", sourcePath, maskPath)
+			var failure *Failure
+			if !errors.As(err, &failure) || failure.Kind != Cancelled {
+				t.Fatalf("parent cancellation not propagated: %v", err)
+			}
+		}
+	})
 	edit, err := EditReferenceImage(t.Context(), bind("gpt-image-1"), "replace", sourcePath, maskPath)
 	if err != nil || !bytes.Equal(edit, source) {
 		t.Fatalf("edit output: %v", err)

@@ -94,6 +94,9 @@ func standaloneSkillEntries(files map[string][]byte, skill protocol.PluginSkill,
 }
 
 func (manager *Manager) DiscoverRepositorySkills(ctx context.Context, source protocol.PluginSkillsSource) (protocol.PluginSkillsDiscovery, error) {
+	if !SkillsEnabled {
+		return protocol.PluginSkillsDiscovery{}, SkillsUnavailable()
+	}
 	selectedSkill := ""
 	if address, err := url.Parse(source.Repository); err == nil && address.Scheme == "https" && address.Host == "skills.sh" && address.User == nil && address.RawQuery == "" && address.Fragment == "" {
 		parts := strings.Split(strings.Trim(address.Path, "/"), "/")
@@ -168,6 +171,9 @@ func (manager *Manager) discoverRepositorySkills(ctx context.Context, source pro
 }
 
 func (manager *Manager) InstallRepositorySkill(ctx context.Context, source protocol.PluginSkillsResolved, directory, name string) (protocol.PluginInfo, error) {
+	if !SkillsEnabled {
+		return protocol.PluginInfo{}, SkillsUnavailable()
+	}
 	if !commitHash(source.Commit) || name != StandaloneSkillName(source.Repository, directory) {
 		return protocol.PluginInfo{}, packageFault("skill identity does not match its source")
 	}

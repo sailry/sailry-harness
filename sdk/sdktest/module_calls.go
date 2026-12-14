@@ -4,7 +4,7 @@ import (
 	"context"
 
 	"github.com/sailry/sailry-harness/internal/node/moduleapi"
-	native "github.com/sailry/sailry-harness/sdk/native/node"
+	native "github.com/sailry/sailry-harness/sdk/native/node/api"
 )
 
 // WithModuleCallEnvironment returns ctx as a ModuleService.Call receives it

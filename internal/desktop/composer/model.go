@@ -16,6 +16,7 @@ import (
 // from the backend's data. The composer reads it and changes none of it;
 // conversation changes go to State and the backend through Actions.
 type Context struct {
+	EndControls []EndControl
 	// ActiveLongTask belongs to the submitted or running turn, never to the next draft.
 	ActiveLongTask bool
 	// LongTaskMode is the profile preference shared by all eligible composers.
@@ -96,6 +97,8 @@ type Context struct {
 	Last string
 	// Readonly keeps the draft from being sent: a child session's.
 	Readonly bool
+	// AwaitingWelcome marks an empty editor whose final location is unknown.
+	AwaitingWelcome bool
 	// LocationLocked keeps an admitted session on its captured project.
 	LocationLocked bool
 	// Docked is a package's assistant panel: it draws no context bar, as
@@ -479,6 +482,7 @@ const (
 // Dictation is voice input's state, which the backend moves on: the phase
 // and, while recording, the last levels of the microphone, 0 to 1.
 type Dictation struct {
+	Chat        *VoiceChat
 	Preparation string // localized installation progress while preparing
 	Phase       DictationPhase
 	Levels      []float32

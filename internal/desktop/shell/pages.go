@@ -280,7 +280,7 @@ func (a *App) RevealDetails() {
 			a.syncNativeWorkspace()
 		}
 		a.pluginWorkspacePrefs().Folded = false
-	case a.Page == HostPage:
+	case a.Page == HostPage && a.hasDeviceMonitor():
 		a.Metrics = true
 	case a.Page == ConversationPage:
 		a.RevealConversationPanel()

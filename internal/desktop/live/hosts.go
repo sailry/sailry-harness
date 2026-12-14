@@ -189,7 +189,8 @@ func (r *Runtime) ensureHost(id string, owner *Runtime, local bool) *liveHost {
 		}
 		r.hosts[id] = state
 	}
-	if state.owner != owner {
+	if state.owner != owner || state.view.MonitorUnavailable && !state.projectedConnected && owner != nil && owner.controller.Connected() {
+		state.view.MonitorUnavailable = false
 		if state.metricsCancel != nil {
 			state.metricsCancel()
 			state.metricsCancel = nil
@@ -475,15 +476,17 @@ func (r *Runtime) hostsFrame(c *ui.Context) {
 	}
 	// Keep the snapshot-backed host and project directory in all products.
 	// Background management probes belong to the assembled Connections UI.
-	management := r.App.Settings.HasNativePage(settings.Connections)
+	monitor := r.App.DeviceManagementEnabled()
+	management := monitor && r.App.Settings.HasNativePage(settings.Connections)
 	footer := management && r.App.Settings.SidebarMetrics && r.App.NavShown()
 	for id, state := range r.hosts {
 		// The host's page is its monitor: it samples in detail while it
 		// shows, as the reference's bind_host_monitor, whether or not the
 		// summary column is open.
-		detailed := r.App.Page == shell.HostPage && r.App.Host == id
-		demand := detailed || footer && selected == id
-		if state.owner != nil && (management && state.info == nil || detailed) {
+		enabled := monitor && !state.view.MonitorUnavailable
+		detailed := enabled && r.App.Page == shell.HostPage && r.App.Host == id
+		demand := detailed || enabled && footer && selected == id
+		if state.owner != nil && (enabled && management && state.info == nil || detailed) {
 			if !state.infoPending && !now.Before(state.infoNext) {
 				r.readHostInfo(state)
 			}
@@ -491,7 +494,9 @@ func (r *Runtime) hostsFrame(c *ui.Context) {
 				c.After(30 * time.Second)
 			}
 		}
-		r.hostMetricsFrame(c, state, demand, detailed)
+		if enabled || state.metricsDemand {
+			r.hostMetricsFrame(c, state, demand, detailed)
+		}
 		if state.install != nil {
 			r.sshFrame(c, state.install)
 		}
@@ -508,7 +513,7 @@ func (r *Runtime) hostsFrame(c *ui.Context) {
 }
 
 func (r *Runtime) readHostInfo(state *liveHost) {
-	if state.owner == nil || state.infoPending {
+	if !r.App.DeviceManagementEnabled() || state.view.MonitorUnavailable || state.owner == nil || state.infoPending {
 		return
 	}
 	state.infoPending = true
@@ -525,7 +530,9 @@ func (r *Runtime) readHostInfo(state *liveHost) {
 				return
 			}
 			state.infoPending, state.infoNext = false, c.Now().Add(30*time.Second)
-			if err != nil {
+			if faultCode(err) == protocol.ErrorCodeNotConfigured {
+				state.disableMonitor()
+			} else if err != nil {
 				state.infoError = err.Error()
 			} else {
 				state.info, state.infoSnapTools, state.infoError = &info, snapTools, ""
@@ -542,7 +549,7 @@ func (r *Runtime) hostActions(id string) host.Actions {
 	if state := root.hosts[id]; state != nil && !state.view.Local && root.connections != nil && root.connections.endpoint != nil {
 		actions.Revoke = func() { root.revokeHost(state) }
 	}
-	if state := root.hosts[id]; state != nil {
+	if state := root.hosts[id]; root.App.DeviceManagementEnabled() && state != nil && !state.view.MonitorUnavailable {
 		actions.StopProcess = func(process host.Process, force bool) { root.stopHostProcess(state, process, force) }
 	}
 	actions.Dialogs = func(c *ui.Context) {
@@ -572,7 +579,7 @@ func (r *Runtime) revokeHost(state *liveHost) {
 // never sent again.
 func (r *Runtime) stopHostProcess(state *liveHost, process host.Process, force bool) {
 	owner := state.owner
-	if owner == nil || state.view.Stopping || !process.Stoppable() {
+	if !r.App.DeviceManagementEnabled() || state.view.MonitorUnavailable || owner == nil || state.view.Stopping || !process.Stoppable() {
 		return
 	}
 	state.view.Stopping = true

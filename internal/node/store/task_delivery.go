@@ -9,21 +9,11 @@ import (
 	"time"
 
 	"github.com/sailry/sailry-harness/internal/node/agent/canonical"
+	"github.com/sailry/sailry-harness/internal/node/contract"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
-// TaskDeliveryPost describes a signed, idempotent canonical assistant message
-// posted to an existing conversation without queueing or invoking a model.
-type TaskDeliveryPost struct {
-	// RequireActive distinguishes a stale destination from a duplicate receipt.
-	RequireActive  bool
-	ExternalSender *protocol.ConversationExternalSender
-	Session        protocol.SessionID
-	DedupKey       string
-	Speaker        string
-	SpeakerRole    *protocol.RoleID
-	Text           string
-}
+type TaskDeliveryPost = contract.TaskDeliveryPost
 
 func cloneOptionalRoleID(id *protocol.RoleID) *protocol.RoleID {
 	if id == nil || *id == (protocol.RoleID{}) {

@@ -199,7 +199,20 @@ func RecordKnowledgeProgress(ctx context.Context, db *sql.Conn, id protocol.Know
 		return false, fault(protocol.ErrorCodeRevisionConflict, "knowledge collection generation changed")
 	}
 	model := stored.Collection.Definition.Model
-	if model == nil {
+	if model == nil && progress.Model != nil && !localmodels.ValidID(*progress.Model) {
+		user, ok := UserFromContext(ctx)
+		if !ok || stored.Capture.User == nil || *stored.Capture.User != user.ID {
+			return false, knowledgeDenied("knowledge embedding owner changed")
+		}
+		settings, err := ReadAISettings(ctx, db)
+		if err != nil {
+			return false, err
+		}
+		binding := settings.Bindings[protocol.AIEmbedding]
+		if selected := KnowledgeEmbeddingID(ctx, binding); selected != "" {
+			model = &selected
+		}
+	} else if model == nil {
 		settings, err := ReadLocalModelSettings(ctx, db)
 		if err != nil {
 			return false, err

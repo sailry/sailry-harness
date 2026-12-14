@@ -2,7 +2,6 @@ package live
 
 import (
 	"cmp"
-	"context"
 	"strings"
 	"sync"
 
@@ -37,7 +36,7 @@ func (h *windowViewHost) openArtifact(node protocol.NodeID, session protocol.Ses
 		return false
 	}
 	root := h.runtime.localRuntime()
-	if root == nil || root.controller == nil {
+	if root == nil || root.controller == nil || root.App == nil {
 		return false
 	}
 	if node == (protocol.NodeID{}) {
@@ -48,13 +47,40 @@ func (h *windowViewHost) openArtifact(node protocol.NodeID, session protocol.Ses
 		return false
 	}
 	key := node.String() + "/" + session.String() + "/" + artifact.String()
+	tab := modulePanelTabKey("artifact", key)
+	seq := h.trackPanelTab(tab)
+	ok := h.post(func(*ui.Context) {
+		h.mu.Lock()
+		current := h.panelTabs[tab] == seq
+		h.mu.Unlock()
+		if !current {
+			return
+		}
+		if root.runtimeFor(node.String()) != owner || owner.ctx.Err() != nil {
+			h.untrackPanelTab(tab, seq)
+			return
+		}
+		// Replacing a module tab updates its callbacks in place. Retire
+		// the previous document first without moving its tab in the strip.
+		if root.App.Panel.IsModuleTab(tab) {
+			root.App.Panel.DiscardTabChrome(tab)
+		}
+		h.mountModulePanelTab(tab, seq, owner.artifactPanel(key, session, artifact, title))
+	})
+	if !ok {
+		h.untrackPanelTab(tab, seq)
+	}
+	return ok
+}
+
+func (owner *Runtime) artifactPanel(key string, session protocol.SessionID, artifact protocol.ArtifactID, title string) view.PanelTabSpec {
 	pageID := "cross-artifact/" + key
 	initialTitle := cmp.Or(strings.TrimSpace(title), "Document")
 	state := &crossArtifactPreview{
 		title:   initialTitle,
 		loading: true,
 	}
-	baseCtx := context.Background()
+	baseCtx := owner.ctx
 	if owner.attachments != nil && owner.attachments.ctx != nil {
 		baseCtx = owner.attachments.ctx
 	}
@@ -69,8 +95,11 @@ func (h *windowViewHost) openArtifact(node protocol.NodeID, session protocol.Ses
 		})
 		var loaded *protocol.ArtifactContent
 		var mdText string
+		if images.ctx.Err() != nil {
+			return
+		}
 		if err == nil {
-			if c, ok := detail[protocol.ArtifactContent](output.Data); ok && output.Kind == "artifact" {
+			if c, ok := detail[protocol.ArtifactContent](output.Data); ok && output.Kind == "artifact" && c.Artifact.ID == artifact {
 				c.Html = images.inlineHTML(c.Html)
 				loaded = &c
 				mdText, _ = htmltomarkdown.ConvertString(c.Html)
@@ -111,7 +140,7 @@ func (h *windowViewHost) openArtifact(node protocol.NodeID, session protocol.Ses
 		defer state.mu.Unlock()
 		return state.title
 	}
-	return h.openPanelTab(view.PanelTabSpec{
+	return view.PanelTabSpec{
 		Kind:      "artifact",
 		Key:       key,
 		Title:     initialTitle,
@@ -163,8 +192,11 @@ func (h *windowViewHost) openArtifact(node protocol.NodeID, session protocol.Ses
 		OnClose: func() {
 			state.mu.Lock()
 			state.closed = true
+			state.content = nil
+			state.file = conversation.File{}
+			state.view = fileview.View{}
 			state.mu.Unlock()
 			images.cancel()
 		},
-	})
+	}
 }

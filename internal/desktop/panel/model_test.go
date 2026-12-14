@@ -13,6 +13,29 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
 )
 
+func TestSyncPreservesParkedStrip(t *testing.T) {
+	a, b := Tab{Kind: Subagent, ID: "one"}, Tab{Kind: Subagent, ID: "two"}
+	invalid := Tab{Kind: "unavailable"}
+	for _, tc := range []struct{ in, want []Tab }{
+		{[]Tab{a, b}, []Tab{a, b}},
+		{[]Tab{a, b, b}, []Tab{a, b}},
+		{[]Tab{a, invalid, a, b}, []Tab{a, b}},
+		{[]Tab{invalid}, nil},
+	} {
+		parked := slices.Clone(tc.in)
+		s := &State{Tabs: parked, Active: parked[0]}
+		pr := &Project{}
+		s.Sync(pr)
+		s.Sync(pr)
+		if !slices.Equal(s.Tabs, tc.want) || !slices.Equal(parked, tc.in) || len(s.syncSeen) != 0 {
+			t.Fatalf("got %v, parked %v, want %v", s.Tabs, parked, tc.want)
+		}
+		if len(s.Tabs) != 0 && &s.Tabs[0] == &parked[0] && !slices.Equal(tc.in, tc.want) {
+			t.Fatal("changed strip aliases parked tabs")
+		}
+	}
+}
+
 // TestTabsModel groups the pure tab and history model; each case keeps its own fixture.
 func TestTabsModel(t *testing.T) {
 	t.Run("OpenedAddsOnce", testOpenedAddsOnce)

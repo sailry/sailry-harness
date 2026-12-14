@@ -40,12 +40,15 @@ func auditSessionOverview(t *testing.T, runtime *Runtime, tester *ui.Tester, ses
 		}
 		return read != nil && read.open && read.loaded && !read.loading
 	})
-	// The docked inventory keeps empty sections visible. The small
+	// The docked inventory keeps the meter and hides empty sections. The small
 	// popover uses one summary line instead.
 	if _, docked := tester.AccessByRole(ui.RoleComplementary, text("chat_assets_title")); docked {
-		for _, key := range []string{"chat_assets_no_progress", "chat_assets_no_activity", "git_no_changes", "chat_assets_no_output", "chat_assets_no_sources"} {
-			if !tester.HasText(text(key)) {
-				t.Fatalf("missing empty section %s: %q", key, tester.Texts())
+		if !tester.HasText(text("chat_assets_usage")) {
+			t.Fatal("missing context usage")
+		}
+		for _, key := range []string{"chat_assets_progress", "chat_assets_activity", "chat_assets_output", "chat_assets_sources"} {
+			if _, found := tester.AccessByRole(ui.RoleDisclosure, text(key)); found {
+				t.Fatalf("unexpected empty section %s: %q", key, tester.Texts())
 			}
 		}
 	} else if !tester.HasText(text("chat_assets_waiting")) {

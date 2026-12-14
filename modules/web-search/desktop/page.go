@@ -247,7 +247,7 @@ func renderEditor(c *ui.Context, s *settings.State, st *pageState) {
 		kit.DialogHeader(c, title)
 		if st.driver == "model" {
 			kit.Field(c, "model", t("search_model_name"), "", func() {
-				kit.ModelSelect(c.Key("select"), kit.ModelSelectProps{
+				kit.ModelSelect(c.Key("select"), kit.ModelSelectProps{Placement: "web-search",
 					Label:       t("search_model_name"),
 					None:        t("search_model_follow"),
 					Models:      m.ModelOptions,

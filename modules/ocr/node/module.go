@@ -27,6 +27,7 @@ type module struct{}
 // Module returns the native Node module providing OCR model management tools.
 func Module() moduleapi.Module { return module{} }
 
+func (module) ProvidesOCR() bool         { return true }
 func (module) ID() string                { return "ocr" }
 func (module) ReplacesPlugins() []string { return nil }
 

@@ -13,12 +13,6 @@ import (
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
-// Image limits accepted by Recognize.
-const (
-	MaxImagePixels = 40_000_000
-	MaxImageSide   = 16_384
-)
-
 // ErrCancelled reports a recognition stopped by its caller.
 var ErrCancelled = errors.New("OCR cancelled")
 

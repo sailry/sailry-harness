@@ -1,0 +1,11 @@
+{
+  "manifest_version": 3,
+  "name": "Sailry: Share this tab",
+  "version": "1.0.0",
+  "minimum_chrome_version": "106",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAnS5HN+y0vx3axb4l0Tx9FjUKX1pVXKlKhS5fUfv+O6HuT/yMh9RkqtaEN4U3fp01wowBjpog4LnaMtvbeQCTG2hNfcJ+v5Eah7q4teE6iomVpF8XlbobKTfPU+KJu5YXqcnP6DJwy6IS3ROL6dUoEpsUVKcfj7vG9U6H4VG43Uu4SDoIvNI0RgZA2qC/vT5A5CfLbHkHqqMqE4ma3JVGu0CQ3Q3TGnWJAEcLoANhnwDrHARSze/c/HWCxcSx4uDvXVDwWmNRInledRiN5qi7TeORaqKcmfEvHSgOYy2wzd5OgCy1znnSBL2vlljwIZxSE+Bhs9sBLLaFs8EgjfA+FQIDAQAB",
+  "permissions": ["activeTab", "scripting", "nativeMessaging"],
+  "action": {"default_popup": "popup.html"},
+  "background": {"service_worker": "worker.js"},
+  "incognito": "not_allowed"
+}

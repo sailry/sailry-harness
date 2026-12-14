@@ -1,6 +1,6 @@
 // Command computerhelper stands in for the packaged computer helper in the
 // B13 integration tests. It answers `permissions [--request]` with the
-// helper's JSON envelope, refuses `session` commands and serves two
+// helper's JSON envelope, refuses `session` commands and serves synthetic
 // `desktop_*` tools over MCP stdio. It never touches the screen, the pointer,
 // the keyboard or the system's privacy settings: its grants are the content
 // of state.json beside the executable, and every invocation and tool call is
@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -38,6 +39,32 @@ func record(line string) {
 	}
 	defer file.Close()
 	fmt.Fprintln(file, line)
+}
+
+// A test may arm a barrier beside its private helper executable. Keep the
+// synchronization out of tool arguments so snapshots use only window_id.
+func waitAtBarrier(ctx context.Context, name, window string) error {
+	if (name != "desktop_snapshot" && name != "desktop_mouse_click") || window != "w-101" {
+		return nil
+	}
+	path := filepath.Join(directory(), "snapshot-w-101")
+	for entered := false; ; entered = true {
+		if _, err := os.Stat(path + ".hold"); os.IsNotExist(err) {
+			return nil
+		} else if err != nil {
+			return err
+		}
+		if !entered {
+			if err := os.WriteFile(path+".entered", nil, 0o600); err != nil {
+				return err
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(5 * time.Millisecond):
+		}
+	}
 }
 
 func main() {
@@ -80,17 +107,39 @@ func main() {
 	case "mcp":
 		server := sdk.NewServer(&sdk.Implementation{Name: "computer-helper-fixture", Version: "1"}, nil)
 		type input struct {
-			Ref string `json:"ref_id,omitempty"`
+			Ref      string `json:"ref_id,omitempty"`
+			WindowID string `json:"window_id,omitempty"`
+			XY       string `json:"xy,omitempty"`
+			WindowXY string `json:"window_xy,omitempty"`
 		}
-		tool := func(name string, readOnly bool) {
-			sdk.AddTool(server, &sdk.Tool{Name: name, Description: "Fixture " + name, Annotations: &sdk.ToolAnnotations{ReadOnlyHint: readOnly}},
-				func(_ context.Context, _ *sdk.CallToolRequest, value input) (*sdk.CallToolResult, any, error) {
-					record("tool " + name + " " + value.Ref)
-					return &sdk.CallToolResult{Content: []sdk.Content{&sdk.TextContent{Text: "fixture:" + name + ":" + value.Ref}}}, nil, nil
+		tool := func(name string, hints *sdk.ToolAnnotations) {
+			sdk.AddTool(server, &sdk.Tool{Name: name, Description: "Fixture " + name, Annotations: hints},
+				func(ctx context.Context, _ *sdk.CallToolRequest, value input) (*sdk.CallToolResult, any, error) {
+					target := value.Ref
+					if target == "" {
+						target = value.WindowID
+					}
+					record("tool " + name + " " + target)
+					if err := waitAtBarrier(ctx, name, value.WindowID); err != nil {
+						return nil, nil, err
+					}
+					body, _ := json.Marshal(map[string]any{"ok": true, "data": map[string]string{"receipt": "fixture:" + name + ":" + target}})
+					if name == "desktop_list_windows" {
+						body = []byte(`{"ok":true,"data":[{"id":"w-101"},{"id":"w-102"}]}`)
+					}
+					if value.Ref == "stale" {
+						body = []byte(`{"ok":false,"error":{"code":"STALE_REF"}}`)
+					}
+					return &sdk.CallToolResult{Content: []sdk.Content{&sdk.TextContent{Text: string(body)}}}, nil, nil
 				})
 		}
-		tool("desktop_snapshot", true)
-		tool("desktop_click", false)
+		// The pinned native helper omits annotations even for observations.
+		tool("desktop_list_windows", nil)
+		tool("desktop_find", nil)
+		tool("desktop_mouse_click", nil)
+		tool("desktop_snapshot", &sdk.ToolAnnotations{ReadOnlyHint: true})
+		tool("desktop_click", nil)
+		tool("desktop_get", nil)
 		if err := server.Run(context.Background(), &sdk.StdioTransport{}); err != nil {
 			os.Exit(1)
 		}

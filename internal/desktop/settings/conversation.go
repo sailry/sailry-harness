@@ -22,6 +22,9 @@ type PersonalInstructions struct {
 
 func conversation(c *ui.Context, m *Model) {
 	kit.Group(c, "execution", i18n.T(c, "settings_execution"), "", nil, func() {
+		// These settings belong to the user, even on a host where only
+		// administrators can manage the execution environment.
+		kit.Card(c, func() { conversationLimits(c, m) })
 		if m.ExecutionSettingsStatus != "" {
 			settingsTargetStatus(c, m.ExecutionSettingsStatus)
 			return
@@ -47,6 +50,40 @@ func conversation(c *ui.Context, m *Model) {
 			kit.SegmentedRow(c, "send-mode", i18n.T(c, "settings_message_send_mode"), i18n.T(c, "settings_message_send_mode_description"),
 				&m.MessageSendMode, i18n.T(c, "message_send_mode_tab"), i18n.T(c, "message_send_mode_enter"))
 		})
+	})
+}
+
+func conversationLimits(c *ui.Context, m *Model) {
+	slider := func(label string, field *Stored[float64], low, high, step float64, format string, readOnly bool, save func()) {
+		// Both limits are positive. Zero means the host has not supplied a value.
+		if m.Live && field.Saved == 0 {
+			ui.Text(c, i18n.T(c, "unavailable")).FontSize(kit.RowFont).TextColor(theme.Of(c).MutedForeground)
+			return
+		}
+		ui.Row(c).Width(240).Gap(12).Children(func() {
+			shown := min(high, max(low, field.Draft))
+			disabled := readOnly || field.Pending || m.Live && save == nil
+			if ui.StepSlider(c.Key("slider"), &shown, low, high, step).Label(label).Grow(1).Disabled(disabled).Changed() {
+				field.Draft = shown
+				if m.Live {
+					save()
+				} else {
+					field.Commit()
+				}
+			}
+			if m.Live && field.Pending {
+				kit.Busy(c)
+			}
+			ui.Textf(c, format, field.Draft).FontSize(kit.RowFont).Width(40).TextAlign(ui.End)
+		})
+	}
+	compaction := i18n.T(c, "settings_compaction_threshold")
+	kit.Row(c, "compaction", compaction, "", func() {
+		slider(compaction, &m.Compaction, 50, 95, 5, "%.0f%%", false, m.SaveCompaction)
+	})
+	concurrency := i18n.T(c, "teams_concurrency")
+	kit.Row(c, "concurrency", concurrency, i18n.T(c, "teams_concurrency_description"), func() {
+		slider(concurrency, &m.Concurrency, 1, 16, 1, "%.0f", m.ConcurrencyReadOnly, m.SaveConcurrency)
 	})
 }
 

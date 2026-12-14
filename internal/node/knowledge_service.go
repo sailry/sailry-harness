@@ -1,3 +1,5 @@
+//go:build !sailry_no_knowledge
+
 package node
 
 import (
@@ -6,22 +8,20 @@ import (
 	"slices"
 
 	"github.com/jonboulle/clockwork"
-	"lukechampine.com/blake3"
 
 	"github.com/sailry/sailry-harness/internal/link"
 	"github.com/sailry/sailry-harness/internal/localmodels"
-	"github.com/sailry/sailry-harness/internal/localmodels/embedding"
+	embedding "github.com/sailry/sailry-harness/internal/localmodels/embedding/api"
 	"github.com/sailry/sailry-harness/internal/node/admission"
 	knowledgeservice "github.com/sailry/sailry-harness/internal/node/knowledge/service"
-	"github.com/sailry/sailry-harness/internal/node/knowledge/source"
 	"github.com/sailry/sailry-harness/internal/node/store"
-	"github.com/sailry/sailry-harness/internal/office"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
-func knowledgeCommand(kind string) bool {
-	return protocol.KnowledgeCommand(kind)
-}
+type knowledgeService = knowledgeservice.Service
+type knowledgeOptions = knowledgeservice.Options
+
+const knowledgeAvailable = true
 
 // initKnowledge registers the semantic storage collections of the enabled
 // packages and starts the retrieval service.
@@ -39,6 +39,9 @@ func (node *Node) initKnowledge(ctx context.Context) error {
 		return err
 	}
 	options := node.knowledgeOptions()
+	if err := node.configureKnowledgeEmbedding(&options); err != nil {
+		return err
+	}
 	if node.knowledgeAdjust != nil {
 		node.knowledgeAdjust(&options)
 	}
@@ -113,8 +116,8 @@ func (node *Node) refreshKnowledgeStorage(command protocol.Command, changes []pr
 	node.knowledge.Refresh()
 }
 
-// knowledgeOptions connects the retrieval service to the profile. Embedding
-// and OCR run through the local model scheduler.
+// knowledgeOptions connects the retrieval service to the profile. The local
+// scheduler supplies the default encoder before any native override.
 func (node *Node) knowledgeOptions() knowledgeservice.Options {
 	registry := node.localModels.registry
 	return knowledgeservice.Options{
@@ -185,7 +188,11 @@ func (node *Node) knowledgeOptions() knowledgeservice.Options {
 				input, lane = embedding.Query, localmodels.Interactive
 			}
 			return localmodels.Execute(ctx, registry, resource, lane, func(_ context.Context, engine any) ([][]float32, error) {
-				vectors, err := engine.(*embedding.Engine).Encode(input, texts)
+				encoder, ok := engine.(embedding.Encoder)
+				if !ok {
+					return nil, &protocol.Fault{Code: protocol.ErrorCodeUnavailable, Message: "embedding encoder unavailable"}
+				}
+				vectors, err := encoder.Encode(input, texts)
 				return vectors, embeddingFailure(err)
 			})
 		},
@@ -199,25 +206,15 @@ func (node *Node) knowledgeOptions() knowledgeservice.Options {
 				return nil, err
 			}
 			return localmodels.Execute(ctx, registry, resource, localmodels.Background, func(_ context.Context, engine any) ([][2]int, error) {
-				offsets, err := engine.(*embedding.Engine).Offsets(text)
+				encoder, ok := engine.(embedding.Encoder)
+				if !ok {
+					return nil, &protocol.Fault{Code: protocol.ErrorCodeUnavailable, Message: "embedding encoder unavailable"}
+				}
+				offsets, err := encoder.Offsets(text)
 				return offsets, embeddingFailure(err)
 			})
 		},
-		OCR: &source.OCR{
-			Signature: func() ([32]byte, error) {
-				resource, err := node.ocrResource(node.ctx)
-				if notConfigured(err) {
-					return [32]byte{}, nil
-				}
-				if err != nil {
-					return [32]byte{}, err
-				}
-				return blake3.Sum256([]byte(resource.ID)), nil
-			},
-			Parts: func(ctx context.Context, name string, data []byte) ([]office.Part, error) {
-				return node.documentParts(ctx, name, data, localmodels.Background)
-			},
-		},
+		OCR: node.knowledgeOCR(),
 		Sources: func(ctx context.Context, stored store.KnowledgeStored, after *string) (page store.KnowledgeStoragePage, err error) {
 			err = node.profile.Store.Node.Read(ctx, func(db *sql.Conn) error {
 				ctx, err = store.KnowledgeExecutionContext(ctx, db, stored)

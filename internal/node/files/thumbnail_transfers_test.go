@@ -238,3 +238,42 @@ func BenchmarkAttachmentThumbnailTransfer(b *testing.B) {
 		})
 	}
 }
+
+func TestPreviewSourceRevisionAtReadBoundaries(t *testing.T) {
+	const chunk = protocol.FILE_TRANSFER_CHUNK_BYTES
+	data := make([]byte, 2*chunk+1)
+	for i := range data {
+		data[i] = byte(i*31 + i/1024)
+	}
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	fs, err := core.OpenFiles(root, core.ManualFiles)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer fs.Close()
+	for _, size := range []int{0, 1, 1023, 1024, 1025, 16383, 16384, 16385, chunk - 1, chunk, chunk + 1, 2 * chunk, 2*chunk + 1} {
+		const name = "preview.bin"
+		if err := os.WriteFile(filepath.Join(root, name), data[:size], 0600); err != nil {
+			t.Fatal(err)
+		}
+		stamp, err := fs.SourceRevision(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		file, err := fs.Open(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := hashOpenFile(t.Context(), file, uint64(size))
+		file.Close()
+		if err != nil || got != revision(data[:size]) {
+			t.Fatalf("size %d: digest %s, err %v", size, got, err)
+		}
+		if err := fs.VerifySource(t.Context(), name, got, stamp); err != nil {
+			t.Fatalf("size %d: %v", size, err)
+		}
+	}
+}

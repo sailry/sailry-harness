@@ -5,18 +5,18 @@ package decision
 import (
 	"errors"
 	"io/fs"
-	"strings"
 
+	"github.com/sailry/sailry-harness/internal/localmodels/questions"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
-// Request bounds of the decision protocol.
+// Keep the public bounds shared with providers in builds without llama.cpp.
 const (
-	MaxQuestions         = 16
-	MaxOptions           = 16
-	MaxStateBytes        = 16 * 1024
-	MaxInstructionsBytes = 1024
-	MaxOptionBytes       = 256
+	MaxQuestions         = questions.MaxQuestions
+	MaxOptions           = questions.MaxOptions
+	MaxStateBytes        = questions.MaxStateBytes
+	MaxInstructionsBytes = questions.MaxInstructionsBytes
+	MaxOptionBytes       = questions.MaxOptionBytes
 )
 
 // Kind classifies an Error.
@@ -81,74 +81,7 @@ func Available() error {
 	return err
 }
 
-func bounded(value string, limit int) bool {
-	return len(value) <= limit && !strings.ContainsRune(value, 0)
-}
-
-// content reads a question decoded as a pointer or built as a value.
-func content(question protocol.DecisionQuestion) (instructions string, binary map[string]string, choices map[string]*string, levels []string, known bool) {
-	switch data := question.Data.(type) {
-	case *protocol.DecisionQuestionNoulPayload:
-		return content(protocol.DecisionQuestion{Kind: question.Kind, Data: *data})
-	case *protocol.DecisionQuestionChoicePayload:
-		return content(protocol.DecisionQuestion{Kind: question.Kind, Data: *data})
-	case *protocol.DecisionQuestionScorePayload:
-		return content(protocol.DecisionQuestion{Kind: question.Kind, Data: *data})
-	case protocol.DecisionQuestionNoulPayload:
-		return data.Instructions, data.Criteria, nil, nil, question.Kind == "noul"
-	case protocol.DecisionQuestionChoicePayload:
-		return data.Instructions, nil, data.Criteria, nil, question.Kind == "choice"
-	case protocol.DecisionQuestionScorePayload:
-		return data.Instructions, nil, nil, data.Criteria, question.Kind == "score"
-	}
-	return "", nil, nil, nil, false
-}
-
-// ValidateRequest checks the protocol bounds of a request. The model
-// identity belongs to the registry and is not checked here.
+// ValidateRequest checks request bounds before loading the local engine.
 func ValidateRequest(request *protocol.DecisionRequest) error {
-	fault := func(message string) error {
-		return &protocol.Fault{Code: protocol.ErrorCodeInvalidRequest, Message: message}
-	}
-	if !bounded(request.State, MaxStateBytes) || len(request.Questions) == 0 || len(request.Questions) > MaxQuestions {
-		return fault("invalid decision request")
-	}
-	for id, question := range request.Questions {
-		if id == "" || !bounded(id, 128) {
-			return fault("invalid decision question identity")
-		}
-		instructions, binary, choices, levels, known := content(question)
-		switch {
-		case !known:
-			return fault("invalid decision request")
-		case question.Kind == "noul":
-			for key, value := range binary {
-				if key != "false" && key != "true" || !bounded(value, MaxOptionBytes) {
-					return fault("invalid binary decision criteria")
-				}
-			}
-		case question.Kind == "choice":
-			if len(choices) == 0 || len(choices) > MaxOptions {
-				return fault("invalid decision choices")
-			}
-			for key, value := range choices {
-				if key == "" || !bounded(key, MaxOptionBytes) || value != nil && !bounded(*value, MaxOptionBytes) {
-					return fault("invalid decision choices")
-				}
-			}
-		default:
-			if len(levels) < 2 || len(levels) > 10 {
-				return fault("invalid decision score criteria")
-			}
-			for _, value := range levels {
-				if !bounded(value, MaxOptionBytes) {
-					return fault("invalid decision score criteria")
-				}
-			}
-		}
-		if strings.TrimSpace(instructions) == "" || !bounded(instructions, MaxInstructionsBytes) {
-			return fault("invalid decision instructions")
-		}
-	}
-	return nil
+	return questions.ValidateRequest(request)
 }

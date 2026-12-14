@@ -1,6 +1,8 @@
 package kit
 
 import (
+	"time"
+
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/icons"
@@ -11,7 +13,31 @@ import (
 const PanelInset = 14
 
 // InspectorGap separates sections in a context panel.
-const InspectorGap float32 = 14
+const InspectorGap float32 = 8
+
+var inspectorEase = ui.CubicBezier(.25, .1, .25, 1)
+
+// InspectorLabel keeps disclosure targets transparent in all input modes.
+func InspectorLabel(c *ui.Context, b ui.Element) ui.Element {
+	p := theme.Of(c)
+	if b.Hovered() || b.FocusVisible() {
+		return b.TextColor(p.BodyInk())
+	}
+	return b.TextColor(p.HeadingInk())
+}
+
+// InspectorChevron rotates in place so the section label never shifts.
+func InspectorChevron(c *ui.Context, open bool) {
+	arrow := ui.Icon(c, icons.ChevronRight).FontSize(14).Shrink(0)
+	var angle float32
+	if open {
+		angle = 90
+	}
+	if !c.Preferences().ReduceMotion {
+		angle = arrow.AnimateWith("angle", angle, 150*time.Millisecond, inspectorEase)
+	}
+	arrow.Rotate(angle)
+}
 
 // InspectorScroll keeps context panels aligned under the shared tab strip.
 func InspectorScroll(c *ui.Context) ui.Element {
@@ -23,7 +49,7 @@ func InspectorScroll(c *ui.Context) ui.Element {
 // InspectorDivider separates sections without introducing a second surface.
 func InspectorDivider(c *ui.Context, key string) {
 	ui.Row(c.Key("rule-" + key)).FillWidth().PaddingX(6).Children(func() {
-		ui.Box(c).FillWidth().Height(1).Background(theme.Of(c).WorkspaceBorder())
+		ui.Box(c).FillWidth().Height(1).Background(theme.Of(c).WorkspaceBorder().Alpha(0.4))
 	})
 }
 
@@ -47,7 +73,7 @@ func InspectorValue(c *ui.Context, icon *ui.SVG, key, value string, placeholder 
 			return
 		}
 		value = placeholder[0]
-		ink = p.SecondaryInk()
+		ink = p.HeadingInk()
 	}
 	ui.Row(c.Key(key)).FillWidth().MinHeight(34).Padding(6).Gap(8).AlignItems(ui.Center).Children(func() {
 		ui.Icon(c, icon).FontSize(IconFont).TextColor(p.MutedForeground).Shrink(0)
@@ -79,10 +105,8 @@ func InspectorList(c *ui.Context, count, limit int, row func(*ui.Context, int)) 
 		}
 		pal := theme.Of(c)
 		b := ui.ButtonBase(c.Key("more")).Label(label).FillWidth().Height(SidebarChildHeight).PaddingX(8).Gap(6).
-			Justify(ui.Start).AlignItems(ui.Center).Radius(pal.Radius).TextColor(pal.MutedForeground).Cursor(ui.CursorPointer)
-		if b.Hovered() {
-			b.Background(pal.Hover)
-		}
+			Justify(ui.Start).AlignItems(ui.Center).Radius(pal.Radius).Cursor(ui.CursorPointer)
+		InspectorLabel(c, b)
 		b.OnClick(func() { *expanded = !*expanded }).Children(func() {
 			ui.Icon(c, chevron).FontSize(12)
 			ui.Text(c, label).FontSize(RowFont).SingleLine()
@@ -90,21 +114,55 @@ func InspectorList(c *ui.Context, count, limit int, row func(*ui.Context, int)) 
 	})
 }
 
+// Give the hover surface room in the panel gutter without moving either
+// edge of the content away from the section heading and divider.
+const inspectorRowPad = 7
+
+func inspectorSurface(c *ui.Context, row ui.Element) ui.Element {
+	return row.AlignSelf(ui.Stretch).MinWidth(0).MarginX(-inspectorRowPad).PaddingX(inspectorRowPad).Radius(theme.Of(c).Radius)
+}
+
+// InspectorButton draws a full-width action aligned with the section content.
+func InspectorButton(c *ui.Context, title string) ui.Element {
+	b := inspectorSurface(c, ui.ButtonBase(c)).Label(title).Height(44).Gap(11).AlignItems(ui.Center).Justify(ui.Start).Cursor(ui.CursorPointer)
+	if b.Hovered() || b.FocusVisible() {
+		b.Background(theme.Of(c).Hover)
+	}
+	return b
+}
+
 // InspectorActionRow keeps the open and menu targets in one hover surface.
-// Keep the menu focusable and the content stable as the pointer moves.
 func InspectorActionRow(c *ui.Context, id, title, menuLabel string, disabled bool, open func(), content func(), menu func(*Menu)) {
+	InspectorStatusRow(c, id, title, menuLabel, disabled, open, content, nil, menu)
+}
+
+// InspectorStatusRow replaces the trailing status with a floating menu on
+// hover or keyboard focus. The status keeps its measured width in both states.
+func InspectorStatusRow(c *ui.Context, id, title, menuLabel string, disabled bool, open func(), content, status func(), menu func(*Menu)) {
 	pal := theme.Of(c)
-	row := ui.Row(c.Key(id)).FillWidth().Height(36).PaddingX(4).Radius(pal.Radius).AlignItems(ui.Center).Gap(4)
+	row := inspectorSurface(c, ui.Row(c.Key(id))).Height(44).AlignItems(ui.Center)
 	row.Children(func() {
-		body := ui.ButtonBase(c.Key("open")).Label(title).Grow(1).MinWidth(0).Height(36).PaddingStart(4).Gap(8).Justify(ui.Start).AlignItems(ui.Center).Disabled(disabled).Cursor(ui.CursorPointer).OnClick(open)
-		body.Children(content)
+		body := ui.ButtonBase(c.Key("open")).Label(title).Grow(1).Basis(0).MinWidth(0).Height(44).Gap(11).Justify(ui.Start).AlignItems(ui.Center).Disabled(disabled).Cursor(ui.CursorPointer).OnClick(open)
+		var tail ui.Element
+		body.Children(func() {
+			content()
+			if status != nil {
+				tail = ui.Row(c.Key("status-slot")).AlignItems(ui.Center).Gap(7).MinWidth(0).Shrink(0).MaxWidthPercent(57).Children(status)
+			}
+		})
 		MenuButton(c.Key("more"), id, func(btn ui.Element) {
-			visible := row.Hovered() || row.FocusWithin() || body.Hovered() || btn.Hovered() || MenuOpen(c, id)
-			IconLook(c, btn.Disabled(disabled), icons.EllipsisVertical, menuLabel, "", 24, false)
+			visible := !disabled && (row.Hovered() || body.FocusVisible() || btn.FocusVisible() || body.Hovered() || btn.Hovered() || MenuOpen(c, id))
+			IconLook(c, btn.Disabled(disabled), icons.EllipsisVertical, menuLabel, "", 30, false)
+			if !visible || status != nil {
+				btn.Absolute().Right(inspectorRowPad).Top(7)
+			}
 			if visible {
 				row.Background(pal.Hover)
+				if status != nil {
+					tail.Opacity(0).PassThrough()
+				}
 			} else {
-				btn.Opacity(0)
+				btn.Opacity(0).PassThrough()
 			}
 		}, menu, MenuOptions{At: ui.AnchorBottomEnd, Self: ui.AnchorTopEnd})
 	})

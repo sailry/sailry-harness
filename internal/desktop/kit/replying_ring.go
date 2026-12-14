@@ -36,9 +36,34 @@ func ringStops(hexes []string) []ui.GradientStop {
 // period. glint lays a still highlight at its top left, so the colors seem
 // to flow under glass.
 func SpectrumRing(c *ui.Context, key string, d, width float32, period time.Duration, glint bool) ui.Element {
-	ring := ui.Box(c.Key(key)).Size(d, d).Radius(d/2).Shrink(0).Border(width, ui.Color{}).PassThrough()
-	turn := ring.Loop("turn", period, ui.Linear) * 360
-	ring.BorderConicGradient(ui.ConicGradient{Stops: spectrumStops(theme.Of(c).Dark), Angle: turn})
+	ring := ui.Box(c.Key(key)).Size(d, d).Shrink(0).PassThrough()
+	// A view-level loop would rebuild the transcript and sidebar on every tick.
+	still := activityStill(c)
+	stops := spectrumStops(theme.Of(c).Dark)
+	period = max(period, time.Millisecond)
+	type motion struct {
+		start  time.Time
+		bounds ui.Rect
+		width  float32
+		path   ui.Path
+	}
+	now := c.Now()
+	state := ui.Local(ring, "turn", func() motion { return motion{start: now} })
+	ring.Draw(func(p *ui.Painter, r ui.Rect) {
+		if visible := visibleMotionRect(p, r); visible.W <= 0 || visible.H <= 0 {
+			return
+		}
+		if r != state.bounds || width != state.width {
+			state.path.Reset().Circle(r.X+r.W/2, r.Y+r.H/2, (min(r.W, r.H)-width)/2)
+			state.bounds, state.width = r, width
+		}
+		var angle float32
+		if !still {
+			angle = float32(p.Now().Sub(state.start)%period) / float32(period) * 360
+			p.AnimationFrame()
+		}
+		p.StrokePathConicGradient(&state.path, width, ui.ConicGradient{Stops: stops, Angle: angle})
+	})
 	if glint {
 		ui.Box(c.Key(key+"-glint")).Absolute().Top(0).Left(0).Size(d, d).Radius(d/2).Border(width, ui.Color{}).PassThrough().
 			BorderLinearGradient(ui.LinearGradient{Angle: 160, Stops: []ui.GradientStop{{Color: white.Alpha(0.8), At: 0}, {Color: white.Alpha(0), At: 0.4}}})

@@ -13,3 +13,7 @@ func Modules() []desktop.Module { return harnessdesktop.HarnessModules() }
 
 // Assembly returns the default Harness desktop assembly.
 func Assembly() desktop.Assembly { return harnessdesktop.Harness() }
+
+// SupplementalModules returns the preset without Bot or a default page.
+// Register a configured Bot before these modules to retain its slot.
+func SupplementalModules() []desktop.Module { return harnessdesktop.SupplementalModules() }

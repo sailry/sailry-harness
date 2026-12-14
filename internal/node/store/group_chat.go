@@ -5,13 +5,13 @@ import (
 	"database/sql"
 	"encoding/json"
 
+	"github.com/sailry/sailry-harness/internal/node/contract"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
 // GroupChatOperation is the native scoped operation allowlist for discussion.
 func GroupChatOperation(operation protocol.ToolOperation) bool {
-	return operation == protocol.ToolOperationStartProjectTask || operation == protocol.ToolOperationReadProjectTask ||
-		operation == protocol.ToolOperationCreateProjectTodo || operation == protocol.ToolOperationAssignProjectTaskOwner
+	return contract.GroupChatOperation(operation)
 }
 
 func discussionConfig(config protocol.SessionConfig) protocol.SessionConfig {

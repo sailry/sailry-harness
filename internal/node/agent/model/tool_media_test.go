@@ -1,15 +1,85 @@
 package model
 
 import (
+	"bytes"
 	"encoding/base64"
 	"encoding/json"
 	"strings"
 	"testing"
 	"time"
 
+	"charm.land/fantasy"
 	"github.com/sailry/sailry-harness/internal/node/agent/canonical"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
+
+func TestMediaDataURL(t *testing.T) {
+	for _, n := range []int{0, 1, 2, 3, 4, 65537} {
+		file := fantasy.FilePart{MediaType: "image/png", Data: make([]byte, n)}
+		for i := range file.Data {
+			file.Data[i] = byte(i)
+		}
+		want := "data:image/png;base64," + base64.StdEncoding.EncodeToString(file.Data)
+		if dataURL(file) != want {
+			t.Fatalf("data URL changed for %d bytes", n)
+		}
+	}
+}
+
+func TestResponseInputWire(t *testing.T) {
+	output := func(id string, parts ...any) map[string]any {
+		return map[string]any{"type": "function_call_output", "call_id": id, "output": parts}
+	}
+	image := map[string]any{"type": "input_image", "detail": "auto", "image_url": "data:image/png;base64,+/8="}
+	input := []any{
+		map[string]any{"type": "message", "role": "user", "content": "a < b && c"},
+		output("one", map[string]any{"type": "input_text", "text": "<captured>"}, image),
+		output("native", map[string]any{"value": json.RawMessage(`1.000`)}),
+		map[string]any{"type": "function_call_output", "status": "completed", "call_id": "two", "output": []any{image}},
+		output("three", image, image),
+	}
+	before := claudeJSON(input)
+	var original []sourceResponseItem
+	if err := decodeSource(input, &original); err != nil {
+		t.Fatal(err)
+	}
+	want := append([]byte(`{"input":`), claudeJSON(original)...)
+	want = append(want, `,"stream":true}`...)
+	body := map[string]any{"input": input, "stream": true}
+	got, err := encodeSourceFields("responses", body, []string{"input", "stream"}, fantasy.Call{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(got, want) {
+		t.Fatalf("encoded input = %s, want %s", got, want)
+	}
+	if !bytes.Equal(claudeJSON(input), before) {
+		t.Fatal("encoding changed the original input")
+	}
+}
+
+func BenchmarkResponsesToolImage(b *testing.B) {
+	file := fantasy.FilePart{MediaType: "image/png", Data: make([]byte, 1<<20)}
+	call := fantasy.Call{Prompt: []fantasy.Message{
+		{Role: fantasy.MessageRoleUser, Content: []fantasy.MessagePart{fantasy.TextPart{Text: "Look at the page"}}},
+		{Role: fantasy.MessageRoleTool, Content: []fantasy.MessagePart{
+			fantasy.ToolResultPart{ToolCallID: "call", Output: fantasy.ToolResultOutputContentText{Text: "captured"}},
+			file,
+		}},
+	}}
+	config := transportConfig{Kind: "responses", Model: "test"}
+	b.ReportAllocs()
+	b.SetBytes(int64(len(file.Data)))
+	for b.Loop() {
+		body, err := requestJSON(config, call)
+		if err != nil {
+			b.Fatal(err)
+		}
+		if _, err := sourceRequestBytes(config, call, body); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
 
 // TestToolResultMedia holds every wire to the same rule: an image a tool
 // returned reaches a vision model as an image and never as base64 text.

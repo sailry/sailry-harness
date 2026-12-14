@@ -63,7 +63,8 @@ func (r *Runtime) projectModels() {
 func (r *Runtime) projectModel(p protocol.ConversationProvider, m protocol.ConversationModel) composer.Model {
 	canon := nodeproviders.LookupCanonicalModel(m.ID)
 	name := canon.Name
-	if name == "" || name == canon.ID {
+	// Account catalogs can give a known model a product-specific name.
+	if p.ManagedSource != "" || name == "" || name == canon.ID {
 		if m.DisplayName != nil && *m.DisplayName != "" {
 			name = *m.DisplayName
 		} else if name == "" {

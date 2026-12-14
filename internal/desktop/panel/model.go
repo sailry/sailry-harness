@@ -187,6 +187,7 @@ type State struct {
 	Tabs          []Tab
 	Active        Tab
 	tabHistory    []Tab
+	syncSeen      map[Tab]bool
 	opened        []Kind // kinds of the tabs opened since TakeOpened
 	// Paged is the resource a page of the same project shows, "" for
 	// none: that page owns the resource's scrolling (Page).
@@ -227,6 +228,8 @@ type State struct {
 
 // ModuleTab is a dynamic tab registered by a native desktop module.
 type ModuleTab struct {
+	// HeaderActions draws controls for the active tab before the resource menu.
+	HeaderActions     func(*ui.Context)
 	OwnsInset         bool
 	Title             string
 	TitleFunc         func() string
@@ -334,6 +337,9 @@ func New(w *preview.Workspace) *State {
 func NewSample(w *preview.Workspace) *State {
 	state := New(w)
 	resources := slices.Clone(Resources)
+	if !terminalEnabled {
+		resources = slices.DeleteFunc(resources, func(r Resource) bool { return r.Kind == Terminal })
+	}
 	for i := range resources {
 		r := &resources[i]
 		switch r.Kind {
@@ -749,15 +755,28 @@ func (s *State) Sync(pr *Project) {
 	if pr == nil {
 		return
 	}
-	// Build the strip once. Opened clones its input to protect parked strips,
-	// but this frame owns the temporary slice until it publishes the result.
-	tabs := make([]Tab, 0, len(s.Tabs))
-	seen := make(map[Tab]bool, len(s.Tabs))
+	// Reuse the unchanged prefix without ever writing into a parked strip.
+	// Only materialize a replacement on the first difference.
+	var tabs []Tab
+	matched := 0
+	seen := s.syncSeen
+	if seen == nil {
+		seen = make(map[Tab]bool, len(s.Tabs))
+	}
 	add := func(t Tab) {
-		if !seen[t] {
-			seen[t] = true
-			tabs = append(tabs, t)
+		if seen[t] {
+			return
 		}
+		seen[t] = true
+		if tabs == nil {
+			if matched < len(s.Tabs) && s.Tabs[matched] == t {
+				matched++
+				return
+			}
+			tabs = make([]Tab, matched, max(matched+1, len(s.Tabs)))
+			copy(tabs, s.Tabs[:matched])
+		}
+		tabs = append(tabs, t)
 	}
 	for _, t := range s.Tabs {
 		if !s.ValidTab(t) {
@@ -791,7 +810,16 @@ func (s *State) Sync(pr *Project) {
 			}
 		}
 	}
-	if !slices.Equal(tabs, s.Tabs) {
+	if len(seen) <= 512 && len(s.Tabs) <= 512 {
+		clear(seen)
+		s.syncSeen = seen
+	} else {
+		s.syncSeen = nil
+	}
+	if tabs == nil && matched != len(s.Tabs) {
+		tabs = slices.Clone(s.Tabs[:matched])
+	}
+	if tabs != nil {
 		if !slices.Contains(tabs, s.Active) {
 			_, s.tabHistory, s.Active = ClosedWithHistory(s.Tabs, s.tabHistory, s.Active, s.Active)
 			if !slices.Contains(tabs, s.Active) && len(tabs) > 0 {

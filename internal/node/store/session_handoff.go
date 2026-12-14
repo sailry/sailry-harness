@@ -7,27 +7,12 @@ import (
 	"errors"
 	"time"
 
+	"github.com/sailry/sailry-harness/internal/node/contract"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
-// SessionContextStats summarizes a session's current context footprint and
-// lifecycle state for Bot handoff decisions.
-type SessionContextStats struct {
-	ContextTokens uint64
-	ContextLimit  uint32
-	Compacted     bool
-	Running       bool
-	Archived      bool
-}
-
-// SessionBotSwitch describes an in-place Bot (role) switch on an idle session,
-// with optional mode override and idle worktree switch.
-type SessionBotSwitch struct {
-	Session  protocol.SessionID
-	Role     protocol.RoleReference
-	Mode     protocol.WorkMode
-	Worktree protocol.WorktreeID
-}
+type SessionContextStats = contract.SessionContextStats
+type SessionBotSwitch = contract.SessionBotSwitch
 
 func sessionHasActiveRun(session protocol.Session) bool {
 	run := session.Activity.Run

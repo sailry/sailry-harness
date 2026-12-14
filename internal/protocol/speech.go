@@ -2,10 +2,21 @@ package protocol
 
 import "encoding/json"
 
+// SpeechBindingPin ties a continuous call to its original read-aloud
+// assignment. It can only restrict selection, never choose a new account.
+type SpeechBindingPin struct {
+	AIRevision       uint64     `json:"ai_revision"`
+	MediaRevision    uint64     `json:"media_revision"`
+	Provider         ProviderID `json:"provider"`
+	ProviderRevision uint64     `json:"provider_revision"`
+	Model            string     `json:"model"`
+}
+
 // CommandSynthesizeSpeechPayload asks the assigned speech model to read text aloud.
 type CommandSynthesizeSpeechPayload struct {
-	Text  string  `json:"text"`
-	Voice *string `json:"voice,omitempty"`
+	Text     string            `json:"text"`
+	Voice    *string           `json:"voice,omitempty"`
+	Expected *SpeechBindingPin `json:"expected,omitempty"`
 }
 
 func DefaultCommandSynthesizeSpeechPayload() CommandSynthesizeSpeechPayload {

@@ -3,8 +3,11 @@ package live
 import (
 	"testing"
 
+	"github.com/sailry/sailry-harness/internal/desktop/settings"
+	"github.com/sailry/sailry-harness/internal/desktop/shell"
 	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
 	"github.com/sailry/sailry-harness/internal/protocol"
+	knowledgedesktop "github.com/sailry/sailry-harness/modules/knowledge/desktop"
 )
 
 // checkKnowledgeViews covers the pure half of the Knowledge page's
@@ -61,5 +64,36 @@ func checkKnowledgeViews(t *testing.T) {
 	state.accept(collections[3])
 	if state.collections[0].Revision != 4 {
 		t.Fatalf("an older answer replaced revision 4: %+v", state.collections[0])
+	}
+}
+
+func TestKnowledgeCollectionsOnlyReadsCatalogWithoutModelLibrary(t *testing.T) {
+	controller, transport, _ := settingsPageFixture(t, protocol.NodeID{1}, true)
+	r, settle := mountSettingsPageFixture(t, controller, shell.Assemble(knowledgedesktop.Module(knowledgedesktop.CollectionsOnly)))
+	r.App.Navigate(shell.SettingsPage)
+	m := r.App.Settings
+	m.Open(settings.Knowledge)
+	settle()
+	if m.RefreshCollections == nil || m.ModelActions == nil || m.ModelActions.CollectionPause == nil || m.ModelActions.CollectionUpdate == nil {
+		t.Fatal("collection controls were not bound")
+	}
+	before := transport.count("read_resource_catalog")
+	if before == 0 || m.CollectionsLoading {
+		t.Fatalf("catalog reads = %d, loading = %v", before, m.CollectionsLoading)
+	}
+	r.knowledge.failed = true
+	r.knowledgeFrame(m.Model, false)
+	if !m.CollectionsFailed {
+		t.Fatal("missing catalog failure")
+	}
+	m.RefreshCollections()
+	settle()
+	if transport.count("read_resource_catalog") <= before || transport.count("read_local_model_settings") != 0 || r.localModels.reading {
+		t.Fatal("retry must load the catalog without local models")
+	}
+	m.Open(settings.General)
+	settle()
+	if m.RefreshCollections != nil {
+		t.Fatal("hidden collection page retained its refresh action")
 	}
 }

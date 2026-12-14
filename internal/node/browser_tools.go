@@ -26,7 +26,7 @@ func (node *Node) browserTools(ctx context.Context, inv *store.AgentInvocation) 
 	// Only the controller that started the turn has a browser to drive. A
 	// turn started by Mobile, a Host or a schedule has none, and tools that
 	// could only answer "disconnected" are not offered.
-	if !node.browsers.available(inv.Caller) {
+	if !browserCompiled || !node.browsers.available(inv.Caller) {
 		return nil, nil
 	}
 	var infos []protocol.PluginInfo

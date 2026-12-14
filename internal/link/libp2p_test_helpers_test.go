@@ -1,3 +1,5 @@
+//go:build !sailry_no_remote
+
 package link
 
 func libp2pTestIdentity(first byte) Identity {

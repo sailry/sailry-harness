@@ -1,6 +1,7 @@
 package live
 
 import (
+	"encoding/hex"
 	"encoding/json"
 	"strings"
 
@@ -179,19 +180,26 @@ func branchLabel(branch, head *string) string {
 	value := workspaceString(head)
 	return value[:min(7, len(value))]
 }
+
 func (r *Runtime) projectWorkspaceLocations() {
 	snapshot := r.snapshot()
+	var host [2 * len(snapshot.Node)]byte
+	hex.Encode(host[:], snapshot.Node[:])
 	readLocations := r.localRuntime().projectLocations
 	for _, tree := range snapshot.Worktrees {
 		delete(r.workspace.admitted, tree.ID)
 	}
 	for _, project := range r.App.Data.Projects {
-		if project.Host != "" && project.Host != snapshot.Node.String() {
+		if project.Host != "" && project.Host != string(host[:]) {
+			continue
+		}
+		id, err := protocol.ParseProjectID(project.ID)
+		if err != nil {
 			continue
 		}
 		var main *workspaceProject
 		for _, tree := range snapshot.Worktrees {
-			if tree.Project != nil && tree.Project.String() == project.ID && tree.Main {
+			if tree.Main && tree.Project != nil && *tree.Project == id {
 				main = r.workspaceFor(tree)
 				break
 			}
@@ -199,52 +207,73 @@ func (r *Runtime) projectWorkspaceLocations() {
 		if main == nil {
 			continue
 		}
-		for i := range project.Worktrees {
-			if project.Worktrees[i].Branch == "" {
-				project.Worktrees[i].Branch = project.Worktrees[i].Path
-			}
-		}
 		if readLocations != nil && !main.locationsLoaded {
 			main.locationsLoaded = true
 			readLocations(main.projectLocationReader())
 		}
-		if len(main.worktrees.Entries) > 0 {
-			project.Worktrees = nil
-			for _, tree := range main.worktrees.Entries {
-				label := branchLabel(tree.Branch, tree.Head)
-				if label == "" {
-					label = tree.Path
-				}
-				project.Worktrees = append(project.Worktrees, viewmodel.Worktree{Branch: label, Path: tree.Path, Main: tree.Main})
-				if tree.Main {
-					project.Branch = label
-				}
-			}
-		}
-		for _, tree := range project.Worktrees {
-			for _, cv := range project.Conversations {
-				if cv.WorktreePath == tree.Path {
-					cv.Worktree = tree.Branch
-				}
-			}
-		}
+
+		// A live status takes precedence even for a path not yet listed.
+		labels := make(map[string]string)
+		var mainStatus bool
 		for _, cached := range r.workspace.projects {
-			if cached.owner.Project != nil && cached.owner.Project.String() == project.ID && cached.statusKnown {
-				label := branchLabel(cached.status.Branch, cached.status.Head)
-				for i := range project.Worktrees {
-					if project.Worktrees[i].Path == cached.owner.Path {
-						project.Worktrees[i].Branch = label
-					}
-				}
-				if cached.owner.Main {
-					project.Branch = label
-				}
-				for _, cv := range project.Conversations {
-					if cv.WorktreePath == cached.owner.Path {
-						cv.Worktree = label
-					}
-				}
+			if !cached.statusKnown || cached.owner.Project == nil || *cached.owner.Project != id {
+				continue
 			}
+			label := branchLabel(cached.status.Branch, cached.status.Head)
+			labels[cached.owner.Path] = label
+			if cached.owner.Main {
+				project.Branch, mainStatus = label, true
+			}
+		}
+		projectWorktreeLabels(project, main.worktrees.Entries, labels, mainStatus)
+	}
+}
+
+// Compare final labels before replacing the worktrees. The previous slice
+// may still be shared by another view, so never edit it in place.
+func projectWorktreeLabels(project *viewmodel.Project, entries []protocol.GitWorktree, labels map[string]string, mainStatus bool) {
+	previous := project.Worktrees
+	n := len(entries)
+	if n == 0 {
+		n = len(previous)
+	}
+	var next []viewmodel.Worktree
+	if n != len(previous) {
+		next = make([]viewmodel.Worktree, n)
+	}
+	for i := range n {
+		var row viewmodel.Worktree
+		if len(entries) == 0 {
+			row = previous[i]
+		} else {
+			tree := &entries[i]
+			row = viewmodel.Worktree{Branch: branchLabel(tree.Branch, tree.Head), Path: tree.Path, Main: tree.Main}
+		}
+		if label, ok := labels[row.Path]; ok {
+			row.Branch = label
+		} else {
+			if row.Branch == "" {
+				row.Branch = row.Path
+			}
+			labels[row.Path] = row.Branch
+		}
+		if row.Main && len(entries) != 0 && !mainStatus {
+			project.Branch = row.Branch
+		}
+		if next == nil && row != previous[i] {
+			next = make([]viewmodel.Worktree, n)
+			copy(next, previous[:i])
+		}
+		if next != nil {
+			next[i] = row
+		}
+	}
+	if next != nil {
+		project.Worktrees = next
+	}
+	for _, cv := range project.Conversations {
+		if label, ok := labels[cv.WorktreePath]; ok {
+			cv.Worktree = label
 		}
 	}
 }

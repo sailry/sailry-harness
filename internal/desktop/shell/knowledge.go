@@ -11,7 +11,6 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/kit"
 	"github.com/sailry/sailry-harness/internal/desktop/preview"
 	"github.com/sailry/sailry-harness/internal/desktop/sidebar"
-	"github.com/sailry/sailry-harness/internal/desktop/theme"
 )
 
 // Source is a knowledge citation's identity
@@ -40,13 +39,12 @@ func ParseSource(link string) (Source, bool) {
 	return Source{Collection: u.Host, Chunk: chunk, Revision: q.Get("revision"), Node: q.Get("node")}, true
 }
 
-// reading is the knowledge viewer's state: the citation and its page, or the
-// page a live controller read.
-type reading struct {
-	open bool
-	cite preview.Citation
-	page int
-	live *Reading
+// CitationView holds a window's current source. The module supplies the dialog.
+type CitationView struct {
+	Open     bool
+	Citation preview.Citation
+	Page     int
+	Live     *Reading
 }
 
 // Reading is one page of a citation read from its Node. The controller owns
@@ -60,23 +58,23 @@ type Reading struct {
 }
 
 // ShowKnowledge opens the viewer on a page read from a Node.
-func (a *App) ShowKnowledge(r *Reading) { a.reading = &reading{open: true, live: r} }
+func (a *App) ShowKnowledge(r *Reading) { a.reading = &CitationView{Open: true, Live: r} }
 
 // CloseKnowledge releases a restricted projection, including text held by a
 // callback that still refers to the old page.
 func (a *App) CloseKnowledge() {
-	if a.reading != nil && a.reading.live != nil {
-		*a.reading.live = Reading{}
+	if a.reading != nil && a.reading.Live != nil {
+		*a.reading.Live = Reading{}
 	}
 	a.reading = nil
 }
 
 // Reading is the live page the viewer shows, nil once it is closed.
 func (a *App) Reading() *Reading {
-	if a.reading == nil || !a.reading.open {
+	if a.reading == nil || !a.reading.Open {
 		return nil
 	}
-	return a.reading.live
+	return a.reading.Live
 }
 
 // OpenKnowledge opens a knowledge link of a conversation on its Node.
@@ -122,6 +120,10 @@ func (a *App) openKnowledge(c *ui.Context, node, link string) {
 		}
 		return
 	}
+	if a.citationRenderer == nil {
+		kit.Toast(c, kit.Failed, i18n.T(c, "unavailable"))
+		return
+	}
 	source, ok := ParseSource(link)
 	if !ok {
 		kit.Toast(c, kit.Failed, i18n.T(c, "knowledge_citation_invalid"))
@@ -133,60 +135,23 @@ func (a *App) openKnowledge(c *ui.Context, node, link string) {
 	}
 	for _, ct := range a.Data.Citations {
 		if ct.Link == link {
-			a.reading = &reading{open: true, cite: ct}
+			a.reading = &CitationView{Open: true, Citation: ct}
 			return
 		}
 	}
 	kit.Toast(c, kit.Failed, i18n.T(c, "knowledge_citation_invalid"))
 }
 
-// knowledge is the knowledge source viewer: a dialog up to 800 wide with the
-// page's title, where it is from, its text, and Previous, Next and Close. The
-// preview pages through its citation in memory.
-func (a *App) knowledge(c *ui.Context) {
-	r := a.reading
-	if r == nil || !r.open {
-		return
-	}
-	p := theme.Of(c)
-	w, h := c.Size()
-	ct := r.cite
-	path, text := ct.Path, ""
-	first, last := r.page == 0, r.page >= len(ct.Pages)-1
-	previous, next := func() { r.page-- }, func() { r.page++ }
-	if live := r.live; live != nil {
-		ct.Title, path, text = live.Title, live.Path, live.Text
-		first, last = live.Unavailable || live.Pending || live.First, live.Unavailable || live.Pending || live.Last
-		previous, next = func() { live.Turn(false) }, func() { live.Turn(true) }
-	} else {
-		text = ct.Pages[r.page]
-	}
-	title := i18n.T(c, "knowledge_source")
-	kit.Dialog(c.Key("knowledge"), &r.open, func() {
-		kit.DialogHeader(c, title)
-		ui.Text(c, ct.Title).FontSize(kit.RowFont)
-		if path != "" {
-			ui.Text(c, path).FontSize(kit.RowFont).TextColor(p.MutedForeground)
-		}
-		if r.live != nil && r.live.Unavailable {
-			ui.Text(c, i18n.T(c, "knowledge_citation_unavailable")).FontSize(kit.CaptionFont).TextColor(p.MutedForeground)
-		}
-		ui.Scroll(c.Key("text")).MaxHeight(max(160, h-260)).Padding(12).Radius(p.Radius).Background(p.Muted).Children(func() {
-			ui.Text(c, text).FontSize(kit.CaptionFont).Font("monospace").PreserveSpaces().Selectable()
-		})
-		kit.DialogFooter(c, func() {
-			kit.Secondary(c.Key("previous"), i18n.T(c, "knowledge_previous")).Disabled(first).OnClick(previous)
-			kit.Secondary(c.Key("next"), i18n.T(c, "knowledge_next")).Disabled(last).OnClick(next)
-			kit.Secondary(c.Key("close"), i18n.T(c, "knowledge_close")).OnClick(func() { r.open = false })
-		})
-	}).Width(min(800, w-48)).Label(title)
-}
-
 // overlays are the window-level dialogs and viewers, independent of the page.
 func (a *App) overlays(c *ui.Context) {
 	sidebar.Dialogs(c, a.Sidebar)
 	a.searchOverlay(c)
-	a.knowledge(c)
+	if r := a.reading; r != nil && r.Open && a.citationRenderer != nil {
+		a.citationRenderer(c, r)
+		if !r.Open && a.reading == r {
+			a.CloseKnowledge()
+		}
+	}
 	a.downloadDialog(c)
 	a.welcome(c)
 	a.selectionDialog(c)

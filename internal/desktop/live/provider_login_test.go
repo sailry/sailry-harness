@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/sailry/sailry-harness/internal/client"
+	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/settings"
 	"github.com/sailry/sailry-harness/internal/desktop/shell"
 	"github.com/sailry/sailry-harness/internal/protocol"
@@ -127,7 +128,7 @@ func TestAuthorizationProjectionAndCallbacks(t *testing.T) {
 		}
 		ctx, cancel := context.WithCancel(t.Context())
 		defer cancel()
-		redirect, returned, manual, err := localAuthorization(ctx, callbackPresentation(), "en")
+		redirect, returned, manual, err := localAuthorization(ctx, callbackPresentation(), "en", i18n.New())
 		if err != nil || redirect == nil || returned == nil || manual {
 			t.Fatalf("controller callback listener: %v", err)
 		}

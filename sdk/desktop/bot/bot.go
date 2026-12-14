@@ -44,6 +44,8 @@ var (
 	WithAssociationNamespace  = botdesktop.WithAssociationNamespace
 	WithProjectMentions       = botdesktop.WithProjectMentions
 	WithSidebarEmbed          = botdesktop.WithSidebarEmbed
+	WithSidebarSection        = botdesktop.WithSidebarSection
+	WithWelcomeTargets        = botdesktop.WithWelcomeTargets
 	WithSidebarItemDecorator  = botdesktop.WithSidebarItemDecorator
 	WithCreateMenuItems       = botdesktop.WithCreateMenuItems
 	WithHeaderActions         = botdesktop.WithHeaderActions

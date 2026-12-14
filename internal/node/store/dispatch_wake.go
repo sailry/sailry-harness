@@ -11,31 +11,19 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/sailry/sailry-harness/internal/node/contract"
 	dispatcher "github.com/sailry/sailry-harness/internal/node/dispatch"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
-// WakeMissedPolicy controls what happens when a module wake schedule fires late
-// after the Node was stopped or asleep.
-type WakeMissedPolicy string
+type WakeMissedPolicy = contract.WakeMissedPolicy
 
 const (
-	WakeMissedSkip     WakeMissedPolicy = "skip"
-	WakeMissedCoalesce WakeMissedPolicy = "coalesce"
+	WakeMissedSkip     = contract.WakeMissedSkip
+	WakeMissedCoalesce = contract.WakeMissedCoalesce
 )
 
-// WakeSchedule describes one module-owned durable wake schedule stored in the
-// module's native dispatch namespace.
-type WakeSchedule struct {
-	Key      string // module-chosen, e.g. "brief/<project>"
-	Revision uint64
-	Enabled  bool
-	Topic    string
-	Payload  json.RawMessage
-	Timing   protocol.DispatchTiming // reuse once/every/weekly
-	Missed   WakeMissedPolicy        // "skip" | "coalesce" (default coalesce: one catch-up run)
-	NextMs   *int64                  // read-only
-}
+type WakeSchedule = contract.WakeSchedule
 
 const (
 	wakeJobKindModule = "module"

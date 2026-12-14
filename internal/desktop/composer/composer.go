@@ -543,18 +543,19 @@ func (s *State) surface(c *ui.Context, ctx *Context, actions Actions, submit fun
 			ctx.TopSlot(c.Key("native-top"))
 		}
 		s.attachments(c, actions)
+		s.endCaptions(c, ctx, actions)
 		s.input(c, ctx, actions, submit)
 		s.toolbar(c, ctx, actions, submit)
 	})
 	return surface
 }
 
-// placeholder is the empty draft's color: the package's, else muted.
+// placeholder is the empty draft's color: the package's, else the standalone second tier.
 func placeholder(p *theme.Palette) ui.Color {
 	if v := p.Variant; v != nil {
-		return v.Composer.Placeholder.Or(p.MutedForeground)
+		return v.Composer.Placeholder.Or(p.HeadingInk())
 	}
-	return p.MutedForeground
+	return p.HeadingInk()
 }
 
 // input is the draft: Enter sends, or guides the running reply, and in an
@@ -570,7 +571,7 @@ func (s *State) input(c *ui.Context, ctx *Context, actions Actions, submit func(
 	}
 	area := ui.TextAreaBase(c.Key("draft"), &s.Draft).Label(i18n.T(c, "composer")).Placeholder(placeholderText).
 		PlaceholderColor(placeholder(p)).Lines(2, 6).FontSize(14).LineHeight(1.5).PaddingX(4).TextColor(p.Foreground).
-		ReadOnly(ctx.Readonly).TrackLines(&s.draftLines)
+		ReadOnly(ctx.Readonly || ctx.AwaitingWelcome).TrackLines(&s.draftLines)
 	if ctx.EditorMinHeight > 0 {
 		area.MinHeight(ctx.EditorMinHeight)
 	}
@@ -767,7 +768,7 @@ func (s *State) longTaskControl(c *ui.Context, ctx *Context) {
 	case !ctx.modeHidden() && s.Team == "":
 		driver := s.Chosen(ctx.Models).LongTaskDriver
 		if driver == "" {
-			driver = "Sailry"
+			driver = i18n.T(c, "app")
 		}
 		hint = i18n.T(c, "composer_long_task_driver", "driver", driver)
 	}
@@ -869,6 +870,7 @@ func (s *State) toolbar(c *ui.Context, ctx *Context, actions Actions, submit fun
 						}
 					}
 				}
+				s.trackModelSelection(c, ctx, ui.Rect{})
 				ctx.ModelControl(c, name, s.Draft, s.inlineToolbarCompact(), &s.picker, s.popoverWidth(c, 12), render)
 				if !s.picker {
 					s.layer = layerMain
@@ -890,8 +892,8 @@ func (s *State) toolbar(c *ui.Context, ctx *Context, actions Actions, submit fun
 				s.Meter.Simple = true
 				s.Indicator(c)
 			}
-			s.dictation(c, ctx, actions)
-			if s.Running || s.Dictation.Phase == Idle {
+			s.endControls(c, ctx, actions)
+			if s.Dictation.Chat == nil && (s.Running || s.Dictation.Phase == Idle) {
 				s.sendButton(c, ctx, submit, actions.Stop)
 			}
 		})
@@ -926,7 +928,7 @@ func (s *State) sendButton(c *ui.Context, ctx *Context, submit func() bool, stop
 	tip := i18n.T(c, "send")
 	if blocked && !s.Running {
 		if len(ctx.Models) == 0 {
-			tip = i18n.T(c, "composer_notice_no_model")
+			tip = ctx.noModelText(c)
 		} else if s.Chosen(ctx.Models).ID == "" {
 			tip = i18n.T(c, "composer_notice_select_model")
 		}

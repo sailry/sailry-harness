@@ -1,4 +1,5 @@
 import { defineConfig, type Plugin } from 'vite';
+import { pdfZoomPlugin } from './pdf-zoom.mjs';
 
 function sailrySpreadsheetThemePlugin(): Plugin {
   return {
@@ -166,7 +167,7 @@ function sailryNeutralizeSlatePlugin(): Plugin {
 
 export default defineConfig({
   base: './',
-  plugins: [sailrySpreadsheetThemePlugin(), sailryDocxDarkBasePlugin(), sailryNeutralizeSlatePlugin()],
+  plugins: [pdfZoomPlugin(), sailrySpreadsheetThemePlugin(), sailryDocxDarkBasePlugin(), sailryNeutralizeSlatePlugin()],
   build: {
     outDir: 'dist',
     emptyOutDir: true,

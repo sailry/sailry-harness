@@ -31,7 +31,7 @@ type Guide struct {
 // (AGENTS.md, Removed UI). picker draws the providers' picker
 // (settings.ProviderPicker), whose choice continues in Settings ›
 // Providers. Closing it in any way marks it seen.
-func View(c *ui.Context, g *Guide, name string, picker func()) {
+func View(c *ui.Context, g *Guide, name string, mark *ui.SVG, hideBranding bool, picker func()) {
 	if !g.Open {
 		return
 	}
@@ -42,7 +42,13 @@ func View(c *ui.Context, g *Guide, name string, picker func()) {
 		ui.Scroll(c.Key("guide")).Grow(1).Shrink(1).Children(func() {
 			ui.Column(c.Key("banner")).FillWidth().AlignItems(ui.Center).Padding(34, 36, 28, 36).Radius(p.RadiusLg, p.RadiusLg, 0, 0).
 				LinearGradient(theme.Welcome.Banner).Children(func() {
-				ui.Icon(c, icons.SailryMark).FontSize(56).TextColor(theme.Welcome.Text)
+				if !hideBranding {
+					if mark != nil {
+						ui.Image(c, mark).Size(56, 56).Fit(ui.Contain)
+					} else {
+						ui.Icon(c, icons.SailryMark).FontSize(56).TextColor(theme.Welcome.Text)
+					}
+				}
 				ui.Text(c, title).FontSize(24).TextAlign(ui.Center).Margin(14, 0, 0, 0).TextColor(theme.Welcome.Text)
 				ui.Text(c, i18n.T(c, "onboarding_description")).FontSize(kit.RowFont).TextAlign(ui.Center).Margin(6, 0, 0, 0).TextColor(theme.Welcome.Text)
 			})

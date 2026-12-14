@@ -207,6 +207,10 @@ func (s *State) files(c *ui.Context, key string, list []File, actions Actions) {
 // even grid. The user's own picture of unknown size holds a still 48-DIP
 // placeholder until its size is known.
 func (s *State) thumbnails(c *ui.Context, key string, list []Image, end bool) {
+	s.imageList(c, key, list, end, false)
+}
+
+func (s *State) imageList(c *ui.Context, key string, list []Image, end, generated bool) {
 	// A picture that cannot show is a line of text, not an empty frame.
 	resolve, session := s.resolveImage, s.renderSession
 	shown := make([]Image, 0, len(list))
@@ -223,42 +227,45 @@ func (s *State) thumbnails(c *ui.Context, key string, list []Image, end bool) {
 		}
 		shown = append(shown, im)
 	}
-	row := ui.Row(c.Key(key)).Wrap().Gap(8)
-	if end {
-		row.Justify(ui.End)
-	}
-	if len(shown) > 0 {
-		tile := float32(0)
-		switch {
-		case len(shown) == 2:
-			tile = 160
-		case len(shown) > 2:
-			tile = 112
+	propsFor := func(im Image) kit.ImageProps {
+		props := kit.ImageProps{Alt: im.Name, QuietLoading: end}
+		if resolve != nil && im.Source == nil {
+			props.SourceInView = func() ui.ImageSource { return resolve(session, im).Source }
+			props.OpenWhileLoading = im.OriginalRevision != ""
 		}
-		kit.ImageGroup(c, row, s.viewOf(session), shown, func(_ int, im Image) (ui.ImageSource, kit.ImageProps) {
-			props := kit.ImageProps{Alt: im.Name, QuietLoading: end}
-			if resolve != nil && im.Source == nil {
-				props.SourceInView = func() ui.ImageSource { return resolve(session, im).Source }
-				props.OpenWhileLoading = im.OriginalRevision != ""
-			}
-			if tile > 0 {
-				props.Size = tile
-				return im.Source, props
-			}
-			w, h := float32(im.Width), float32(im.Height)
-			if (w <= 0 || h <= 0) && im.Source != nil {
-				w, h = ui.ImageSize(im.Source)
-			}
-			if w <= 0 || h <= 0 {
-				w, h = thumbMax, thumbMax
-				if end {
-					w, h = 48, 48
-				}
-			}
-			k := min(1, thumbMax/max(w, h))
-			props.Width, props.Height = w*k, h*k
-			return im.Source, props
+		return props
+	}
+	if generated && len(shown) > 1 {
+		viewer := s.viewOf(session)
+		kit.GeneratedMediaRow(c.Key(key), "image", len(shown), func(c *ui.Context, i int) {
+			im := shown[i]
+			props := propsFor(im)
+			props.Fill = true
+			props.OnOpen = func() { viewer.Show(shown, i) }
+			w, h := thumbnailSize(im, false)
+			kit.Image(c, im.Source, props).FillWidth().MaxWidthPercent(100).AspectRatio(w / h)
 		})
+	} else {
+		row := ui.Row(c.Key(key)).Wrap().Gap(8)
+		if end {
+			row.Justify(ui.End)
+		}
+		if len(shown) > 0 {
+			kit.ImageGroup(c, row, s.viewOf(session), shown, func(_ int, im Image) (ui.ImageSource, kit.ImageProps) {
+				props := propsFor(im)
+				switch len(shown) {
+				case 1:
+					w, h := thumbnailSize(im, end)
+					k := min(1, thumbMax/max(w, h))
+					props.Width, props.Height = w*k, h*k
+				case 2:
+					props.Size = 160
+				default:
+					props.Size = 112
+				}
+				return im.Source, props
+			})
+		}
 	}
 	for i := range missing {
 		ui.Text(c.Key(struct {
@@ -266,6 +273,20 @@ func (s *State) thumbnails(c *ui.Context, key string, list []Image, end bool) {
 			Index int
 		}{key, i}), i18n.T(c, "chat_image_missing")).FontSize(textSize(c)).TextColor(theme.Of(c).MutedForeground)
 	}
+}
+
+func thumbnailSize(im Image, end bool) (w, h float32) {
+	w, h = float32(im.Width), float32(im.Height)
+	if (w <= 0 || h <= 0) && im.Source != nil {
+		w, h = ui.ImageSize(im.Source)
+	}
+	if w <= 0 || h <= 0 {
+		if end {
+			return 48, 48
+		}
+		return thumbMax, thumbMax
+	}
+	return w, h
 }
 
 // visual is a VisualBlock: the chart or diagram of its Mermaid source in
@@ -374,6 +395,8 @@ func (s *State) retry(c *ui.Context, key string, r *Retry, active bool) {
 	label := ""
 	waitExhausted := r.Stopped && r.Reason == "chat_model_retry_wait_exhausted"
 	switch {
+	case r.Reason == "chat_model_quota_wait" && active && !r.Stopped:
+		label = i18n.T(c, r.Reason)
 	case r.Exhausted:
 		label = i18n.T(c, "chat_model_retry_exhausted")
 	case waitExhausted:
@@ -387,7 +410,7 @@ func (s *State) retry(c *ui.Context, key string, r *Retry, active bool) {
 	}
 	head := Call{Label: label, Icon: "network", Running: active && !r.Stopped, Warning: r.Exhausted || r.Stopped}
 	// Exhausted attempts and waiting limits are already named in the label.
-	if r.Reason != "" && !r.Exhausted && !waitExhausted {
+	if r.Reason != "" && r.Reason != "chat_model_quota_wait" && !r.Exhausted && !waitExhausted {
 		head.Detail = i18n.T(c, r.Reason)
 	}
 	if r.Detail == "" {

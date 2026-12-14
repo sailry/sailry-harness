@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"image"
-	"image/draw"
 	"image/jpeg"
 	"image/png"
 	"io"
@@ -12,7 +11,6 @@ import (
 	"time"
 
 	"github.com/sailry/sailry-harness/internal/protocol"
-	xdraw "golang.org/x/image/draw"
 	_ "golang.org/x/image/tiff"
 )
 
@@ -201,7 +199,7 @@ func makeThumbnail(ctx context.Context, data []byte, edge int) ([]byte, error) {
 	side := min(longest, edge)
 	w, h := max(1, width*side/longest), max(1, height*side/longest)
 	resized := image.NewNRGBA(image.Rect(0, 0, w, h))
-	xdraw.BiLinear.Scale(resized, resized.Bounds(), decoded, bounds, draw.Src, nil)
+	scalePrepared(resized, decoded)
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}

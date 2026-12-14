@@ -102,7 +102,9 @@ func BotAvatarMoving(c *ui.Context, avatar string, size float32, motion BotMotio
 	default:
 		opts.State = BotStateDefault
 	}
-	return BotAvatarCustom(c, opts)
+	// An idle list of contacts should not keep the entire window repainting.
+	// Larger portraits and working or unread indicators retain their motion.
+	return botAvatarCustom(c, opts, motion == BotIdle && size <= 32)
 }
 
 // BotAvatarRadius is the corner radius of an avatar frame drawn at size.

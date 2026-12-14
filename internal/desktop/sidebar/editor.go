@@ -270,7 +270,7 @@ func (s *State) editorDialog(c *ui.Context) {
 				box.Children(func() {
 					kit.AppearancePicker(c.Key("appearance"), &e.Icon, &e.Color, e.Pending)
 					ui.TextInputBase(c.Key("input"), &e.Name).Grow(1).FontSize(14).Placeholder(i18n.T(c, "project_name_placeholder")).
-						PlaceholderColor(p.MutedForeground).Label(i18n.T(c, "project_name")).Disabled(e.Pending)
+						PlaceholderColor(p.HeadingInk()).Label(i18n.T(c, "project_name")).Disabled(e.Pending)
 				})
 			})
 			if !s.HideHosts {
@@ -319,7 +319,7 @@ func (s *State) editorDialog(c *ui.Context) {
 				}
 				box.Children(func() {
 					ui.TextInputBase(c.Key("input"), &e.Path).Grow(1).FontSize(14).Placeholder(i18n.T(c, "project_path_placeholder")).
-						PlaceholderColor(p.MutedForeground).Label(label).Disabled(e.Pending)
+						PlaceholderColor(p.HeadingInk()).Label(label).Disabled(e.Pending)
 					// The demo browses the sample catalog, as the preview does.
 					kit.IconButton(c.Key("browse"), icons.FolderOpen, i18n.T(c, "directory_title"), 28, false).
 						Disabled(e.Pending).OnClick(func() { s.browse(c, false) })

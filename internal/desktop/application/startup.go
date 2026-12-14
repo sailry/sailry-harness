@@ -195,7 +195,7 @@ func openBackend(ctx context.Context, options startupOptions, product identity.D
 		nodeOptions.SeedDefaultRoster = true
 		nodeOptions.DefaultRosterLocale = startupLocale(backend.Preferences.Data.Language)
 		nodeOptions.MCP = &mcp.Options{Warm: true}
-		if !options.disableRemoteHosts {
+		if !options.disableRemoteHosts && link.RemoteAvailable {
 			nodeOptions.Network = startupScope(options.Relays)
 		}
 	}

@@ -2,6 +2,7 @@ package kit
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -168,6 +169,52 @@ func TestMarkdownPreservesExplicitReveal(t *testing.T) {
 	}
 }
 
+func TestMarkdownCodeCard(t *testing.T) {
+	const code = `fmt.Println("a long line of code that wraps in a narrow reply")`
+	options := markdown.Options{WrapCode: true}
+	tt := uitest.New(func(c *ui.Context) {
+		theme.Apply(c, "", theme.Dark)
+		ui.Column(c).Fill().Background(theme.Of(c).Background).Padding(16).Children(func() {
+			Markdown(c, "```go\n"+code+"\n```", MarkdownProps{Variant: Chat, Options: &options})
+		})
+	}, 320, 180, 1, "en", uitest.Quiet)
+	bounds := func(role ui.Role, name string) ui.Rect {
+		t.Helper()
+		el, ok := tt.AccessByRole(role, name)
+		if !ok {
+			t.Fatalf("missing %q in %q", name, tt.Texts())
+		}
+		return el.Bounds
+	}
+	card := bounds(ui.RoleGroup, "Code, go")
+	body := bounds(ui.RoleText, code)
+	button := bounds(ui.RoleButton, i18n.In("en", "content_copy"))
+	if body.Y-card.Y > RowFont || button.X < body.X+body.W || button.Y > body.Y || button.X+button.W > card.X+card.W {
+		t.Fatalf("expected code and copy side by side without a header: card %v, body %v, button %v", card, body, button)
+	}
+	// The unhovered button must blend completely into the card. Check the
+	// painted icon separately from its always-present accessibility node.
+	check := func(visible bool) {
+		t.Helper()
+		if bounds(ui.RoleGroup, "Code, go") != card || bounds(ui.RoleText, code) != body {
+			t.Fatal("revealing the copy action moved the card or reflowed the code")
+		}
+		_, rows := inkRows(tt.Image(), 1, button)
+		if ink := slices.Max(rows) > 0; ink != visible {
+			t.Fatalf("copy icon visible = %v, want %v", ink, visible)
+		}
+	}
+	check(false)
+	tt.Move(body.X+4, body.Y+4)
+	check(true)
+	tt.Move(button.X+button.W/2, button.Y+button.H/2)
+	check(true)
+	tt.Move(0, 0)
+	check(false)
+	tt.Key(0, ui.KeyTab)
+	check(true)
+}
+
 func TestMarkdownStreamingFence(t *testing.T) {
 	uitest.Parallel(t)
 	for _, tc := range []struct {
@@ -209,6 +256,11 @@ func TestMarkdownStreamingFence(t *testing.T) {
 			if !ok || !button.Disabled || !tt.HasText(strings.TrimSuffix(code, "\n")) {
 				t.Fatal("the open fence lost its body or enabled copying before it closed")
 			}
+			tt.ClickAt(button.Bounds.X+button.Bounds.W/2, button.Bounds.Y+button.Bounds.H/2)
+			if tt.Clipboard() != "" || tt.HasText(i18n.In("en", "content_copied")) {
+				t.Fatal("clicking the disabled copy action copied an unfinished fence")
+			}
+			tt.Move(0, 0)
 			if _, ok := tt.AccessByRole(ui.RoleTextField, "Code editor"); ok {
 				t.Fatal("the streaming fence rebuilt a separate editor instead of using native Markdown chunks")
 			}

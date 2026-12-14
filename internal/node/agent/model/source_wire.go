@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"slices"
 	"sort"
+	"unicode/utf8"
 
 	"charm.land/fantasy"
 )
@@ -183,6 +184,57 @@ func decodeSource(value any, target any) error {
 	return json.Unmarshal(raw, target)
 }
 
+// Tool image outputs are already lists of string maps, exactly the shape
+// decoding into Output (any) would produce. Keep their data URLs out of the
+// intermediate JSON round trip. Native items and overrides can have other
+// shapes and must still go through the normal decoder.
+func sourceResponseInput(value any) ([]sourceResponseItem, error) {
+	items, _ := value.([]any)
+	var compact []any
+	var skipped []int
+	for i, raw := range items {
+		item, _ := raw.(map[string]any)
+		if len(item) != 3 || item["type"] != "function_call_output" {
+			continue
+		}
+		callID, ok := item["call_id"].(string)
+		parts, _ := item["output"].([]any)
+		if !ok || !stringMapParts(parts) {
+			continue
+		}
+		if compact == nil {
+			compact = slices.Clone(items)
+			value = compact
+		}
+		compact[i] = map[string]any{"type": "function_call_output", "call_id": callID}
+		skipped = append(skipped, i)
+	}
+	var result []sourceResponseItem
+	if err := decodeSource(value, &result); err != nil {
+		return nil, err
+	}
+	for _, i := range skipped {
+		result[i].Output = items[i].(map[string]any)["output"]
+	}
+	return result, nil
+}
+
+func stringMapParts(parts []any) bool {
+	for _, raw := range parts {
+		part, ok := raw.(map[string]any)
+		if !ok {
+			return false
+		}
+		for key, value := range part {
+			s, ok := value.(string)
+			if !ok || !utf8.ValidString(key) || !utf8.ValidString(s) {
+				return false
+			}
+		}
+	}
+	return len(parts) > 0
+}
+
 func sourceRequestBytes(config transportConfig, call fantasy.Call, body map[string]any) ([]byte, error) {
 	var prefix, suffix []string
 	switch config.Kind {
@@ -252,9 +304,10 @@ func encodeSourceFields(kind string, body map[string]any, order []string, call f
 		}
 		output.WriteString(separator)
 		separator = ","
-		output.Write(claudeJSON(key))
+		writeClaudeJSON(&output, key)
 		output.WriteByte(':')
-		output.Write(claudeJSON(prepared))
+		// Encode into the request buffer to avoid copying large media fields.
+		writeClaudeJSON(&output, prepared)
 	}
 	output.WriteByte('}')
 	return output.Bytes(), nil
@@ -284,9 +337,7 @@ func sourceValue(kind, key string, value any, call fantasy.Call) (any, error) {
 		return result, err
 	case "input":
 		if kind == "responses" {
-			var result []sourceResponseItem
-			err := decodeSource(value, &result)
-			return result, err
+			return sourceResponseInput(value)
 		}
 	case "messages":
 		if kind == "anthropic" {

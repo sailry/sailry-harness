@@ -3,6 +3,7 @@ package markdown
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown/parser"
@@ -439,5 +440,48 @@ func TestLinkInteractiveFalseAndSuppressDefaultTooltip(t *testing.T) {
 	tt.Frame()
 	if clicked != 1 {
 		t.Fatalf("clicking non-interactive link triggered OnLink (%d), want 1", clicked)
+	}
+}
+
+func TestLinkPillsSurviveParagraphExit(t *testing.T) {
+	shown := true
+	o := &Options{
+		Theme: &Theme{FontSize: 14, LinkBackground: ui.Hex("#3355cc"), LinkPaddingX: 4},
+		LinkIcon: func(_ string, size float32) (InlineObject, bool) {
+			return InlineObject{Width: size, Height: size}, true
+		},
+	}
+	tt := ui.NewTester(func(c *ui.Context) {
+		ui.Column(c).Fill().Children(func() {
+			if shown {
+				ui.Column(c.Key("reply")).FillWidth().Transition(ui.ElementTransition{
+					Duration: 200 * time.Millisecond, Exit: &ui.Motion{Opacity: 0.5},
+				}).Children(func() {
+					View(c, "See [one](https://example.com/1) and [two](https://example.com/2)", o)
+				})
+			}
+		})
+	}, 420, 120)
+	tt.Frame()
+	tt.Frame()
+	link, ok := tt.AccessByRole(ui.RoleLink, "two")
+	if !ok {
+		t.Fatal("missing second link")
+	}
+	x, y := int(link.Bounds.X+2), int(link.Bounds.Y+link.Bounds.H/2)
+	check := func() {
+		t.Helper()
+		if px := tt.Image().RGBAAt(x, y); px.B <= px.R {
+			t.Fatalf("missing link background at %d,%d: %v", x, y, px)
+		}
+	}
+	check()
+	shown = false
+	tt.Frame()
+	tt.Advance(50 * time.Millisecond)
+	check()
+	tt.Advance(250 * time.Millisecond)
+	if px := tt.Image().RGBAAt(x, y); px.B > px.R {
+		t.Fatalf("link background survived removal: %v", px)
 	}
 }

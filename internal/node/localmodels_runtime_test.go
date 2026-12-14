@@ -17,6 +17,7 @@ import (
 	"testing"
 
 	"github.com/sailry/sailry-harness/internal/localmodels"
+	"github.com/sailry/sailry-harness/internal/localmodels/features"
 	"github.com/sailry/sailry-harness/internal/node/process"
 	"github.com/sailry/sailry-harness/internal/office"
 	"github.com/sailry/sailry-harness/internal/protocol"
@@ -114,7 +115,11 @@ func TestLocalModelRuntime(t *testing.T) {
 	for _, kind := range []protocol.ModelsKind{protocol.ModelsKindEmbedding, protocol.ModelsKindOcr} {
 		t.Run("unavailable "+string(kind), func(t *testing.T) {
 			err := registry.Capabilities().Ensure(kind)
-			if code(err) != protocol.ErrorCodeUnavailable || !strings.Contains(err.Error(), "ONNX Runtime file is unavailable") {
+			want := "ONNX Runtime file is unavailable"
+			if !features.ONNX || kind == protocol.ModelsKindOcr && !features.OCR {
+				want = "runtime is unavailable"
+			}
+			if code(err) != protocol.ErrorCodeUnavailable || !strings.Contains(err.Error(), want) {
 				t.Fatalf("Ensure = %v", err)
 			}
 		})
@@ -134,6 +139,9 @@ func TestLocalModelRuntime(t *testing.T) {
 	}
 	for _, test := range inspections {
 		t.Run(test.name, func(t *testing.T) {
+			if !features.OCR && test.file != "notes.txt" {
+				test.code, test.message = protocol.ErrorCodeUnavailable, "OCR is unavailable"
+			}
 			_, err := node.inspectDocument(t.Context(), test.file, test.data, 0)
 			if code(err) != test.code || !strings.Contains(err.Error(), test.message) {
 				t.Fatalf("inspectDocument error = %v, want %s %q", err, test.code, test.message)
@@ -272,6 +280,12 @@ func TestLocalModelRuntime(t *testing.T) {
 			t.Fatal(err)
 		}
 		_, err := node.inspectDocument(t.Context(), "scan.png", picture.Bytes(), 0)
+		if !features.OCR {
+			if code(err) != protocol.ErrorCodeUnavailable {
+				t.Fatalf("disabled OCR returned %v", err)
+			}
+			return
+		}
 		if code(err) != protocol.ErrorCodeNotConfigured || !strings.Contains(err.Error(), "OCR is disabled") {
 			t.Fatalf("inspectDocument error = %v", err)
 		}

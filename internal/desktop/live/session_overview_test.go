@@ -29,6 +29,69 @@ func applyOverviewCallbacks(r *Runtime, c *ui.Context) {
 	}
 }
 
+func TestSessionOverviewDefersOnlyCurrentOutputs(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r, _, cv, id := cacheTestRuntime(t)
+		state := cacheTestFrame(t, r, cv, id)
+		current, prior, joined := protocol.TurnID{81}, protocol.TurnID{80}, protocol.TurnID{82}
+		groups := []protocol.ConversationAssetsGroup{
+			overviewFixtureAsset(5, "report.pdf"), overviewFixtureAsset(4, "report.pdf"),
+			overviewFixtureAsset(3, "input.md"), overviewFixtureAsset(2, "report.pdf"),
+			overviewFixtureAsset(1, "input.md"),
+		}
+		for i := range groups {
+			groups[i].Turn = current
+			if i >= 3 {
+				groups[i].Turn = prior
+			}
+			if i == 2 || i == 4 {
+				groups[i].Kind = protocol.ConversationAssetsKindResource
+			}
+		}
+		groups[0].Turn = joined
+		read := &overviewRead{groups: groups, loaded: true, revision: state.Snapshot.Page.Revision, loadedRevision: state.Snapshot.Page.Revision, inventory: state.InventoryVersion, loadedInventory: state.InventoryVersion}
+		r.overviews = map[protocol.SessionID]*overviewRead{id: read}
+		cv.Turns = []conversation.Turn{{ID: current.String()}}
+		for _, step := range []struct {
+			status    protocol.ConversationStatus
+			reply     conversation.RunStatus
+			delivered bool
+		}{
+			{protocol.ConversationStatusRunning, conversation.Running, false},
+			{protocol.ConversationStatusStopping, conversation.Stopping, false},
+			{"", conversation.Unsynced, false},
+			{protocol.ConversationStatusFailed, conversation.Failed, false},
+			{protocol.ConversationStatusInterrupted, conversation.Interrupted, false},
+			{protocol.ConversationStatusCancelled, conversation.Cancelled, true},
+			{protocol.ConversationStatusCompleted, conversation.Completed, true},
+		} {
+			state.Snapshot.Page.Runs = nil
+			if step.status != "" {
+				state.Snapshot.Page.Runs = []protocol.ConversationRun{{Turn: current, Status: step.status}}
+			}
+			state.Snapshot.Page.Runs = append(state.Snapshot.Page.Runs, protocol.ConversationRun{Turn: joined, Joined: &current, Status: protocol.ConversationStatusCompleted})
+			cv.Turns[0].Reply.Status = step.reply
+			r.beginConversationFrame()
+			r.conversationVersion++
+			r.conversationCopies[id] = conversationCopy{state: state, ok: true, generation: r.conversationVersion}
+			view := r.sessionOverview(nil, cv)
+			if view.Status != step.reply {
+				t.Fatalf("overview status %v, want %v", view.Status, step.reply)
+			}
+			if len(view.Sources) != 1 || view.Sources[0].ID != "3-0" || len(read.groups) != 5 {
+				t.Fatalf("%v: lost sources or retained inventory: %+v", step, view.Sources)
+			}
+			if step.delivered {
+				if len(view.Output) != 2 || view.Output[0].ID != "5-0" || view.Output[1].ID != "2-0" {
+					t.Fatalf("%v: expected latest publication per turn: %+v", step, view.Output)
+				}
+			} else if len(view.Output) != 1 || view.Output[0].ID != "2-0" {
+				t.Fatalf("%v: expected only the previous publication: %+v", step, view.Output)
+			}
+		}
+	})
+}
+
 func TestOverviewIncrementalWindow(t *testing.T) {
 	var read overviewRead
 	groups := make([]protocol.ConversationAssetsGroup, overviewLimit)
@@ -464,4 +527,49 @@ func TestWorkspaceOverviewChangesPrefersDedicatedWorktreeGitAndFallsBackToCheckp
 	if len(got) != 2 || got[0].Path != "pkg/old.go" || got[1].Path != "pkg/new.go" {
 		t.Fatalf("main worktree leaked unrelated git changes = %+v", got)
 	}
+}
+
+func TestOverviewThumbnailBoundToInventory(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r, source, settle := readRecoveryFixture(t)
+		session := protocol.SessionID{1}
+		r.conversationSeen = map[protocol.SessionID]bool{session: true}
+		picture := overviewFixtureAsset(2, "picture.png")
+		picture.TimestampMs = time.Date(2026, 12, 14, 22, 18, 0, 0, time.Local).UnixMilli()
+		rows := overviewAssets([]protocol.ConversationAssetsGroup{picture, overviewFixtureAsset(1, "note.md")})
+		if rows[0].view.Time != "22:18" || rows[1].view.Time != "" {
+			t.Fatalf("timestamps %v, %v", rows[0].view.Time, rows[1].view.Time)
+		}
+		source.image = cardPNG(t, 160, 96)
+		reads := 0
+		respond := source.handle
+		source.handle = func(request protocol.Request) (link.Response, bool) {
+			if request.Command.Kind != "download_file" {
+				return respond(request)
+			}
+			reads++
+			input, ok := detail[protocol.CommandDownloadFilePayload](request.Command.Data)
+			if !ok || input.Worktree != picture.Worktree || input.ThumbnailEdge != attachmentThumbnailEdge || input.Path != "picture.png" {
+				t.Errorf("thumbnail request: %+v", request.Command.Data)
+			}
+			body := cardThumbnailDownload(picture.Worktree, input.Path, protocol.StreamID{1}, source.image)
+			return link.Response{Output: protocol.Output{Kind: "file_download", Data: body}}, true
+		}
+		read := r.overviewReadFor(session)
+		if r.overviewThumbnail(read, session, &rows[1]) != nil || len(read.thumbnails) != 0 {
+			t.Fatal("a non-image requested a thumbnail")
+		}
+		r.overviewThumbnail(read, session, &rows[0])
+		settle()
+		got := r.overviewThumbnail(read, session, &rows[0])
+		if got == nil || got.Width != 160 || got.Height != 96 || got.Source == nil || reads != 1 {
+			t.Fatalf("thumbnail=%+v reads=%d", got, reads)
+		}
+		read.cancelRead()
+		r.pruneAttachmentImages()
+		r.pruneAttachmentImages()
+		if _, ok := r.attachments.files[attachmentKey(session.String(), got.ID)]; ok || len(read.thumbnails) != 0 || r.retainedThumbnailPixels() != 0 {
+			t.Fatal("closing the overview retained the thumbnail or its descriptor")
+		}
+	})
 }

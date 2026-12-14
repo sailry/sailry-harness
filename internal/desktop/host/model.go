@@ -33,6 +33,8 @@ type Host struct {
 	Runtime  Runtime
 	// Update is nil for a host that does not update from here (this one).
 	Update *Update
+	// MonitorUnavailable is set when the connected Node omits system monitoring.
+	MonitorUnavailable bool
 	// Metrics is nil while the first sample loads; MetricsError says why
 	// it failed.
 	Metrics      *Metrics

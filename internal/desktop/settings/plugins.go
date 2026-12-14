@@ -753,7 +753,7 @@ func PluginModelField(c *ui.Context, fields []preview.Setting, f *preview.Settin
 			effort = &fields[i]
 		}
 	}
-	props := kit.ModelSelectProps{Label: label, Placeholder: i18n.T(c, "composer_select_model"), Models: models,
+	props := kit.ModelSelectProps{Placement: "plugin-settings", Label: label, Placeholder: i18n.T(c, "composer_select_model"), Models: models,
 		Model: f.Value, Disabled: disabled, OnChange: func(id, _ string) { f.Value = id }}
 	if effort != nil {
 		// A level the chosen model does not take, as the schemas' "none",

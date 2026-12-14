@@ -13,6 +13,7 @@ import (
 type windowsNoticeTray struct {
 	applicationID string
 	name          string
+	catalog       *i18n.Catalog
 	native        *mygo.Tray
 	language      string
 	latest        string
@@ -21,10 +22,18 @@ type windowsNoticeTray struct {
 
 func (t *windowsNoticeTray) balloonID() string { return t.applicationID + ".notification" }
 
+func (t *windowsNoticeTray) displayName(language string) string {
+	if t.catalog != nil {
+		return t.catalog.In(language, "app")
+	}
+	return t.name
+}
+
 func (t *windowsNoticeTray) menu(language string) *mygo.Menu {
+	name := t.displayName(language)
 	return mygo.NewMenu([]*mygo.MenuItem{
-		{Label: t.name, Click: func(*mygo.MenuItem, *mygo.Window) { t.openWindow() }},
-		{Label: i18n.In(language, "menu_quit", "app", t.name), Role: mygo.RoleQuit},
+		{Label: name, Click: func(*mygo.MenuItem, *mygo.Window) { t.openWindow() }},
+		{Label: i18n.In(language, "menu_quit", "app", name), Role: mygo.RoleQuit},
 	})
 }
 
@@ -36,6 +45,7 @@ func (t *windowsNoticeTray) configure(enabled bool, language string) error {
 	if t.native != nil {
 		if language != t.language {
 			t.native.SetMenu(t.menu(language))
+			t.native.SetToolTip(t.displayName(language))
 			t.language = language
 		}
 		return nil
@@ -49,7 +59,7 @@ func (t *windowsNoticeTray) configure(enabled bool, language string) error {
 	if err != nil {
 		return err
 	}
-	tray, err := mygo.NewTray(mygo.TrayOptions{ID: t.applicationID + ".tray", ToolTip: t.name, Menu: t.menu(language)})
+	tray, err := mygo.NewTray(mygo.TrayOptions{ID: t.applicationID + ".tray", ToolTip: t.displayName(language), Menu: t.menu(language)})
 	if err != nil {
 		return err
 	}

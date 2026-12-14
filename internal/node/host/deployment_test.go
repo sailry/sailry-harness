@@ -7,7 +7,6 @@ import (
 	"runtime"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/sailry/sailry-harness/internal/link"
 	"github.com/sailry/sailry-harness/internal/protocol"
@@ -83,19 +82,6 @@ func TestSSHInstallationContracts(t *testing.T) {
 	finish()
 	if _, err := owner.Read(node, request.ID, nil); err == nil {
 		t.Fatal("completed installation retained active progress")
-	}
-	for _, row := range []struct {
-		bytes    uint64
-		interval time.Duration
-		expected uint64
-	}{
-		{100, time.Second, 100},
-		{100, 2 * time.Second, 50},
-		{100, 0, 0},
-	} {
-		if actual := bytesPerSecond(row.bytes, row.interval); actual != row.expected {
-			t.Fatalf("rate=%d expected=%d", actual, row.expected)
-		}
 	}
 	paths := DeploymentOptions{ProgramRoot: "/program", Profile: "/profile", ServicePath: "/service", CommandPath: "/command"}
 	for _, row := range []struct {

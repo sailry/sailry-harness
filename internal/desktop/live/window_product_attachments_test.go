@@ -191,6 +191,90 @@ func TestMountedProductAttachmentsRejectWholeBatch(t *testing.T) {
 	settle()
 }
 
+func TestMountedProductAttachmentsSelectedSession(t *testing.T) {
+	project, tree := protocol.ProjectID{3}, protocol.WorktreeID{4}
+	key := view.ConversationAssociation{Namespace: "fixture", Kind: "template", ID: "shared"}
+	snapshot := protocol.DefaultSnapshot()
+	path := t.TempDir()
+	snapshot.Projects = []protocol.Project{{ID: project, Path: path}}
+	snapshot.Worktrees = []protocol.Worktree{{ID: tree, Project: &project, Path: path, Main: true}}
+	a := protocol.DefaultSession()
+	a.ID, a.Project, a.Worktree, a.Association = protocol.SessionID{1}, &project, tree, &key
+	b := a
+	b.ID = protocol.SessionID{2}
+	snapshot.Sessions = []protocol.Session{a, b}
+	r, host, source, settle := productAttachmentFixture(t, snapshot, nil)
+	mount := host.mountConversation(view.ConversationSpec{Project: project.String(), Association: &key})
+	defer mount.Close()
+	files := []view.ProductAttachment{{Key: "poster", Name: "poster.png", Data: []byte("poster")}}
+	replace := mount.ReplaceSessionProductAttachments
+	if replace == nil || replace(a.ID, files) == nil || mount.SelectedSession() != (protocol.SessionID{}) {
+		t.Fatal("an attachment request selected history")
+	}
+	if mount.ReplaceProductAttachments(files) == nil || replace(mount.SelectedSession(), files) == nil {
+		t.Fatal("automatically discovered history accepted a batch")
+	}
+	if !mount.FocusSession(a.ID) || mount.ReplaceProductAttachments(files) == nil {
+		t.Fatal("focused history must not accept the draft API")
+	}
+	comp := r.App.Composer(a.ID.String())
+	comp.Host, comp.Project, comp.Worktree = "", "", path
+	if err := replace(a.ID, files); err != nil {
+		t.Fatal(err)
+	}
+	settle()
+	refs, ok := mount.ReadyAttachments()
+	if !ok || len(refs) != 1 || refs[0].Worktree != tree || refs[0].Node != r.controller.Target() {
+		t.Fatalf("wrong session upload: %+v ready=%t", refs, ok)
+	}
+	first := comp.Attachments[0]
+	if replace(protocol.SessionID{}, nil) == nil || replace(b.ID, files) == nil || replace(a.ID, []view.ProductAttachment{{Key: "bad"}}) == nil {
+		t.Fatal("invalid batch accepted")
+	}
+	comp.SetAttachmentCallbacks(&composer.AttachmentCallbacks{Locked: func() bool { return true }})
+	if replace(a.ID, nil) == nil {
+		t.Fatal("locked composer accepted removal")
+	}
+	comp.SetAttachmentCallbacks(nil)
+	if !mount.FocusSession(b.ID) || replace(a.ID, files) == nil || mount.SelectedSession() != b.ID {
+		t.Fatal("stale batch changed selection or reached another session")
+	}
+	if len(r.App.Composer(b.ID.String()).Attachments) != 0 || len(comp.Attachments) != 1 || comp.Attachments[0] != first {
+		t.Fatal("rejected requests changed cards")
+	}
+	mount.StartNewSession()
+	if replace(b.ID, files) == nil || mount.SelectedSession() != (protocol.SessionID{}) {
+		t.Fatal("session batch reached a draft")
+	}
+	locked := host.mountConversation(view.ConversationSpec{Session: a.ID, ReadOnly: true})
+	defer locked.Close()
+	if locked.ReplaceSessionProductAttachments != nil {
+		t.Fatal("read-only session exposed attachment editing")
+	}
+	history := host.mountConversation(view.ConversationSpec{Association: &key, Match: func(view.Session) bool { return false }, ReadOnlyHistory: func(view.Session) bool { return true }})
+	defer history.Close()
+	if !history.FocusSession(a.ID) || history.ReplaceSessionProductAttachments(a.ID, nil) == nil {
+		t.Fatal("read-only history accepted removal")
+	}
+	filtered := host.mountConversation(view.ConversationSpec{Session: a.ID, Match: func(view.Session) bool { return false }})
+	defer filtered.Close()
+	if filtered.ReplaceSessionProductAttachments(a.ID, nil) == nil || len(comp.Attachments) != 1 {
+		t.Fatal("out-of-scope session accepted a replacement")
+	}
+	fixed := host.mountConversation(view.ConversationSpec{Session: a.ID, Project: project.String()})
+	if err := fixed.ReplaceSessionProductAttachments(a.ID, nil); err != nil {
+		t.Fatal(err)
+	}
+	settle()
+	if len(comp.Attachments) != 0 || source.uploaded.String() != "poster" {
+		t.Fatal("unexpected upload or retained session attachment")
+	}
+	fixed.Close()
+	if fixed.ReplaceSessionProductAttachments(a.ID, files) == nil {
+		t.Fatal("closed session accepted a batch")
+	}
+}
+
 func TestMountedProductAttachmentsCloseDuringPublish(t *testing.T) {
 	project, other := protocol.ProjectID{3}, protocol.ProjectID{4}
 	key := view.ConversationAssociation{Namespace: "fixture", Kind: "template", ID: "draft"}

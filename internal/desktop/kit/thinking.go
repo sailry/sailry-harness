@@ -47,7 +47,7 @@ func ThinkingOf(phase string) Thinking {
 // tracing a rounded square while the run is queued (loading.Trace); a dot
 // held still for no known phase (loading.Pulse, paused).
 func Indicator(c *ui.Context, st Thinking, size float32) ui.Element {
-	o := loading.Options{Size: size, Color: theme.Of(c).MutedForeground}
+	o := loading.Options{Paused: activityStill(c), Size: size, Color: theme.Of(c).MutedForeground}
 	switch st {
 	case Working:
 		// The plugin requests frames inside Draw. Clip its own ink box so

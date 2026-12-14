@@ -170,13 +170,24 @@ func (r *Runtime) showCapturedPreview(file conversation.File, descriptor attachm
 			}
 		}
 	}
+	state := r.attachments
 	r.async(func() {
+		// A queued UI completion still owns an original bitmap. Keep it
+		// under the same window-wide limit as the viewer and gallery.
+		var release func()
+		if preview != nil {
+			if ctx.Err() != nil || !state.takeImageSlot(ctx) {
+				return
+			}
+			release = state.finishImageSlotOnClose()
+		}
 		loaded, content, richDoc, err := r.readAttachmentPreview(ctx, descriptor, file)
 		if content != nil && err == nil && document != nil {
 			content.Html = document.inlineHTML(content.Html)
 		}
 		r.enqueue(func(c *ui.Context) {
 			if preview != nil {
+				defer release()
 				root := r.localRuntime()
 				if root.filePreview != preview || !preview.open || ctx.Err() != nil || !r.resourceSourceAlive(source) {
 					if loaded.Image != file.Image {
@@ -329,6 +340,9 @@ func (r *Runtime) readAttachmentPreview(ctx context.Context, descriptor attachme
 	if file.Kind == conversation.ImageFile {
 		data, _, err := r.readAttachmentImage(ctx, descriptor)
 		if err != nil {
+			return file, nil, nil, err
+		}
+		if err := ctx.Err(); err != nil {
 			return file, nil, nil, err
 		}
 		bitmap, err := decodeAttachmentBitmap(data)
@@ -605,7 +619,7 @@ func (r *Runtime) renderArtifactPreview(c *ui.Context, file conversation.File) b
 		if viewID == "" {
 			viewID = file.ID
 		}
-		if r.richDocumentView(c, richDocumentSource{id: viewID, name: rich.name, digest: rich.digest, data: rich.data, resource: source}) {
+		if r.richDocumentView(c, richDocumentSource{id: viewID, name: rich.name, digest: rich.digest, data: rich.data, immutable: true, resource: source}) {
 			return true
 		}
 		if rich.hasFallback {

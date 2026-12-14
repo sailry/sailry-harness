@@ -121,6 +121,9 @@ func TestWindowServicesReleaseOnLeaving(t *testing.T) {
 			},
 		}
 	})
+	if services.MountTerminal != nil || services.TerminalLaunch != nil {
+		t.Fatal("unregistered terminal advertised services")
+	}
 	r.terminalBinding = &shell.TerminalRuntimeBinding{
 		MountEmbedded: func(ctx context.Context, _ protocol.NodeID, id protocol.TerminalID, do func(context.Context, protocol.Command) (protocol.Output, error), _ func(protocol.TerminalInfo) bool) (func(*ui.Context, bool, *string), func(), func(), func() bool) {
 			opCtx, cancel := context.WithCancel(ctx)
@@ -129,6 +132,13 @@ func TestWindowServicesReleaseOnLeaving(t *testing.T) {
 			}()
 			return func(*ui.Context, bool, *string) {}, cancel, cancel, func() bool { return false }
 		},
+	}
+	(&windowViewHost{runtime: r}).installTerminalServices(&services)
+	if services.MountTerminal == nil {
+		if services.TerminalLaunch != nil {
+			t.Fatal("terminal launch advertised without an embedded terminal")
+		}
+		return
 	}
 	terminal = services.MountTerminal(protocol.TerminalID{1}, func(view.TerminalInfo) bool { return true })
 	conversation = services.MountConversation(fixtureConversationSpec(profile))

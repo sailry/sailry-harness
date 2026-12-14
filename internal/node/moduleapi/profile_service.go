@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 
 	"github.com/sailry/sailry-harness/internal/link"
-	"github.com/sailry/sailry-harness/internal/node/store"
+	"github.com/sailry/sailry-harness/internal/node/contract"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
@@ -51,7 +51,7 @@ type TopicHandler interface {
 // need to tear down live resources belonging to a project before its removal
 // commits.
 type ProjectRemovalHook interface {
-	BeforeProjectRemoved(ctx context.Context, plan store.ProjectRemoval) (closed bool, err error)
+	BeforeProjectRemoved(ctx context.Context, plan contract.ProjectRemoval) (closed bool, err error)
 }
 
 // CommandObserver is an optional capability for native ModuleServices that

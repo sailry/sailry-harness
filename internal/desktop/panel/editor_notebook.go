@@ -15,7 +15,7 @@ import (
 func (pr *Project) notebookEditorPreview(c *ui.Context, path string, own bool) {
 	item := pr.Files.item(path)
 	state := item.documentState()
-	draft := item.draft + item.suffix
+	draft := item.draftText()
 	if pr.Actions.ReadNotebook != nil && (!state.notebookRequested || state.notebookDraft != draft) {
 		state.notebookRequested, state.notebookDraft = true, draft
 		pr.Actions.ReadNotebook(path, 0)

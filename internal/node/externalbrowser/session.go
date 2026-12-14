@@ -8,7 +8,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/chromedp/cdproto/browser"
+	"github.com/chromedp/cdproto/cdp"
 	"github.com/chromedp/cdproto/page"
 	"github.com/chromedp/cdproto/target"
 	"github.com/chromedp/chromedp"
@@ -40,9 +40,39 @@ type sharedBrowser struct {
 	attached    bool
 	profile     string
 	group       *processGroup
+	downloads   *managedDownloads
 	refs        int
 	rootInUse   bool
 	closing     sync.Once
+}
+
+// Hold the launch lock through final cleanup. Otherwise a replacement can
+// start on the same profile while shutdown is still removing its processes.
+func (sb *sharedBrowser) release(usesRoot, graceful bool) {
+	browsers := sb.browsers
+	if browsers == nil {
+		sb.shutdown(graceful)
+		return
+	}
+	browsers.sharedMu.Lock()
+	defer browsers.sharedMu.Unlock()
+	browsers.mu.Lock()
+	if usesRoot {
+		sb.rootInUse = false
+	}
+	sb.refs--
+	last := sb.refs == 0
+	if last && browsers.shared == sb {
+		browsers.shared = nil
+	}
+	browsers.mu.Unlock()
+	if last {
+		sb.shutdown(graceful)
+	}
+}
+
+func (sb *sharedBrowser) stoppingManagedBrowser() bool {
+	return !sb.attached && sb.browsers != nil && sb.browsers.ctx != nil && sb.browsers.ctx.Err() != nil
 }
 
 func (sb *sharedBrowser) shutdown(graceful bool) {
@@ -62,7 +92,12 @@ func (sb *sharedBrowser) shutdown(graceful bool) {
 			return
 		}
 		if graceful && sb.rootCtx != nil && sb.rootCtx.Err() == nil {
-			limited, cancel := context.WithTimeout(sb.rootCtx, 5*time.Second)
+			timeout := 5 * time.Second
+			if sb.stoppingManagedBrowser() {
+				// Leave time for process cleanup and the remaining Node services.
+				timeout = 2 * time.Second
+			}
+			limited, cancel := context.WithTimeout(sb.rootCtx, timeout)
 			_ = chromedp.Cancel(limited)
 			cancel()
 		}
@@ -80,6 +115,9 @@ func (sb *sharedBrowser) shutdown(graceful bool) {
 				allocated.Allocator.Wait()
 			}
 		}
+		if sb.downloads != nil {
+			sb.downloads.close()
+		}
 		if sb.profile != "" {
 			deadline := time.Now().Add(3 * time.Second)
 			for killProcessesUsing(sb.profile) > 0 && time.Now().Before(deadline) {
@@ -95,6 +133,7 @@ type session struct {
 	cancel      context.CancelFunc
 	shared      *sharedBrowser
 	appleScript *appleScriptSession
+	tab         *tabGrant
 	usesRoot    bool
 	attached    bool
 	profile     string // user data directory (managed mode)
@@ -176,7 +215,7 @@ func (browsers *Browsers) tryAttachCDP(ctx context.Context) *sharedBrowser {
 	if wsURL == "" {
 		return nil
 	}
-	allocCtx, allocCancel := remote.NewAllocator(browsers.processes, wsURL, remote.NoModifyURL, remote.WithDialTimeout(3*time.Second))
+	allocCtx, allocCancel := remote.NewAllocator(browsers.processes, wsURL, remote.WithDialTimeout(3*time.Second))
 	rootCtx, rootCancel := chromedp.NewContext(allocCtx, chromedp.WithDetachOnCancel())
 	ready := make(chan error, 1)
 	go func() {
@@ -347,6 +386,10 @@ func (browsers *Browsers) acquireManaged(ctx context.Context, executable string)
 		group:       group,
 		refs:        1,
 	}
+	if err := sb.configureDownloads(ctx); err != nil {
+		sb.shutdown(false)
+		return failed(err)
+	}
 	browsers.mu.Lock()
 	if browsers.shared != nil && browsers.shared.rootCtx.Err() == nil {
 		browsers.shared.refs++
@@ -358,25 +401,6 @@ func (browsers *Browsers) acquireManaged(ctx context.Context, executable string)
 	browsers.shared = sb
 	browsers.mu.Unlock()
 	return sb, true, absent == nil, nil
-}
-
-func pickAttachedPageTarget(infos []*target.Info, fallback target.ID) target.ID {
-	var anyPage target.ID
-	for _, info := range infos {
-		if info.Type != "page" {
-			continue
-		}
-		if anyPage == "" {
-			anyPage = info.TargetID
-		}
-		if strings.HasPrefix(info.URL, "http://") || strings.HasPrefix(info.URL, "https://") {
-			return info.TargetID
-		}
-	}
-	if anyPage != "" {
-		return anyPage
-	}
-	return fallback
 }
 
 func (browsers *Browsers) start(ctx context.Context, id protocol.SessionID, executable string) (*session, error) {
@@ -409,47 +433,21 @@ func (browsers *Browsers) start(ctx context.Context, id protocol.SessionID, exec
 			return nil, err
 		}
 	}
-	releaseShared := func() {
-		browsers.mu.Lock()
-		shared.refs--
-		shouldClose := shared.refs <= 0
-		if shouldClose && browsers.shared == shared {
-			browsers.shared = nil
-		}
-		browsers.mu.Unlock()
-		if shouldClose {
-			shared.shutdown(false)
-		}
-	}
 	tempRoot, err := core.Temporary(browsers.options.Profile)
 	if err != nil {
-		releaseShared()
+		shared.release(false, false)
 		return nil, err
 	}
 	temporary, err := os.MkdirTemp(tempRoot, "browser-"+id.String()+"-")
 	if err != nil {
-		releaseShared()
+		shared.release(false, false)
 		return failed(err)
 	}
 	downloads := filepath.Join(temporary, "downloads")
 	if err := os.Mkdir(downloads, 0o700); err != nil {
 		_ = os.RemoveAll(temporary)
-		releaseShared()
+		shared.release(false, false)
 		return failed(err)
-	}
-	if !shared.attached {
-		dlCtx, dlCancel := context.WithTimeout(shared.rootCtx, 10*time.Second)
-		stopCancel := context.AfterFunc(ctx, dlCancel)
-		_, dlErr := chromedp.CallBrowser(dlCtx, browser.SetDownloadBehavior, browser.SetDownloadBehaviorParams{
-			Behavior: browser.SetDownloadBehaviorBehaviorAllow, DownloadPath: downloads,
-		})
-		stopCancel()
-		dlCancel()
-		if dlErr != nil {
-			_ = os.RemoveAll(temporary)
-			releaseShared()
-			return failed(dlErr)
-		}
 	}
 	started := &session{
 		ctx:          shared.rootCtx,
@@ -478,37 +476,17 @@ func (browsers *Browsers) start(ctx context.Context, id protocol.SessionID, exec
 	browsers.mu.Unlock()
 
 	if shared.attached {
-		// Open a dedicated background tab so the user's active tab and window
-		// focus are never disturbed. Fall back to attaching an existing tab
-		// only if creating a background tab fails.
-		if _, err = started.openWithContext(ctx, false); err != nil && claimRoot && ctx.Err() == nil {
-			started.usesRoot = true
-			probeCtx, cancelProbe := context.WithCancel(shared.rootCtx)
-			stopProbe := context.AfterFunc(ctx, cancelProbe)
-			infos, _ := chromedp.Targets(probeCtx)
-			stopProbe()
-			cancelProbe()
-			chosen := pickAttachedPageTarget(infos, "")
-			if chosen != "" && ctx.Err() == nil {
-				tabCtx, tabCancel := chromedp.NewContext(shared.rootCtx, chromedp.WithTargetID(chosen), chromedp.WithDetachOnCancel())
-				stopDo := context.AfterFunc(ctx, tabCancel)
-				err = chromedp.Do(tabCtx)
-				if !stopDo() && err == nil {
-					err = ctx.Err()
-				}
-				if err == nil {
-					err = started.adopt(&window{id: chosen, ctx: tabCtx, cancel: tabCancel})
-				} else {
-					tabCancel()
-				}
-			}
-		}
+		// Failure to create a dedicated page never grants access to existing tabs.
+		_, err = started.openWithContext(ctx, false)
 	} else {
 		if claimRoot && initialTarget != "" {
 			started.usesRoot = true
+			started.ownedTargets[initialTarget] = true
 			err = started.adopt(&window{id: initialTarget, ctx: shared.rootCtx, cancel: func() {}})
 		} else {
-			_, err = started.openWithContext(ctx, false)
+			// Keep managed sessions in separate windows so one session's
+			// active tab cannot suppress animation frames in another.
+			_, err = started.openWithContext(ctx, true)
 		}
 	}
 	if claimRoot && !started.usesRoot {
@@ -533,47 +511,40 @@ func (browsers *Browsers) start(ctx context.Context, id protocol.SessionID, exec
 // browser process and pre-existing tabs are never closed.
 func (session *session) close(graceful bool) {
 	session.closing.Do(func() {
+		if session.tab != nil {
+			session.tab.close()
+			return
+		}
 		if session.appleScript != nil {
 			session.appleScript.close()
 			return
 		}
-		for id, w := range session.windows {
+		if session.shared != nil && session.shared.downloads != nil {
+			session.shared.downloads.forget(session.temporary)
+		}
+		// Node shutdown closes the managed browser as a whole. Closing its
+		// last page first can race Chromium's own shutdown and stall Browser.close.
+		// Attached browsers always need explicit cleanup of our pages.
+		if session.shared != nil && session.shared.rootCtx != nil && session.shared.rootCtx.Err() == nil && !session.shared.stoppingManagedBrowser() {
+			// A popup can outlive its opener even when never selected.
+			// Discover descendants before closing any of their openers.
+			closeCtx, cancel := context.WithTimeout(session.shared.rootCtx, 2*time.Second)
+			if !session.attached {
+				_, _ = session.pages(closeCtx)
+			}
+			for id := range session.ownedTargets {
+				_, _ = chromedp.CallBrowser(closeCtx, target.CloseTarget, target.CloseTargetParams{TargetID: id})
+			}
+			cancel()
+		}
+		for _, w := range session.windows {
 			w.leave(0)
-			if session.ownedTargets[id] {
-				if session.shared != nil && session.shared.rootCtx != nil && session.shared.rootCtx.Err() == nil {
-					closeCtx, cancel := context.WithTimeout(session.shared.rootCtx, 2*time.Second)
-					_, _ = chromedp.CallBrowser(closeCtx, target.CloseTarget, target.CloseTargetParams{TargetID: id})
-					cancel()
-				}
-				if w.cancel != nil {
-					w.cancel()
-				}
-			} else if w.cancel != nil && w.ctx != session.ctx {
+			if w.cancel != nil && w.ctx != session.ctx {
 				w.cancel()
 			}
 		}
 		if session.shared != nil {
-			browsers := session.shared.browsers
-			var toShutdown *sharedBrowser
-			if browsers != nil {
-				browsers.mu.Lock()
-				if session.usesRoot {
-					session.shared.rootInUse = false
-				}
-				session.shared.refs--
-				if session.shared.refs <= 0 {
-					if browsers.shared == session.shared {
-						browsers.shared = nil
-					}
-					toShutdown = session.shared
-				}
-				browsers.mu.Unlock()
-			} else {
-				toShutdown = session.shared
-			}
-			if toShutdown != nil {
-				toShutdown.shutdown(graceful)
-			}
+			session.shared.release(session.usesRoot, graceful)
 		} else if session.cancel != nil {
 			session.cancel()
 		}
@@ -585,7 +556,22 @@ func (session *session) close(graceful bool) {
 
 // adopt registers a page target, makes it current and answers its dialogs.
 func (session *session) adopt(opened *window) error {
+	var downloads *managedDownloads
+	if session.shared != nil {
+		downloads = session.shared.downloads
+	}
+	if downloads != nil {
+		downloads.frame(cdp.FrameID(opened.id), session.temporary)
+	}
 	err := chromedp.Listen(opened.ctx, func(event any) {
+		if downloads != nil {
+			switch e := event.(type) {
+			case *page.EventFrameAttached:
+				downloads.frame(e.FrameID, session.temporary)
+			case *page.EventFrameDetached:
+				downloads.frame(e.FrameID, "")
+			}
+		}
 		dialog, ok := event.(*page.EventJavascriptDialogOpening)
 		if !ok {
 			return
@@ -608,20 +594,53 @@ func (session *session) adopt(opened *window) error {
 	return nil
 }
 
-// pages lists the page targets of the browser, including the ones a page
-// opened itself.
+// pages includes script-opened pages only in the managed browser. On an
+// attached browser only this session's explicitly created tabs are in scope.
 func (session *session) pages(ctx context.Context) ([]*target.Info, error) {
 	infos, err := chromedp.Targets(ctx)
 	if err != nil {
 		return nil, err
 	}
+	return session.ownedPages(infos), nil
+}
+
+func (session *session) ownedPages(infos []*target.Info) []*target.Info {
+	if !session.attached {
+		// A shared login profile does not imply shared page ownership.
+		// Follow Chrome's opener links even if a nested popup is listed
+		// first. Drop closed targets on every successful refresh.
+		children := make(map[target.ID][]target.ID)
+		live := make(map[target.ID]bool)
+		var pending []target.ID
+		for _, info := range infos {
+			if info.Type != "page" {
+				continue
+			}
+			if session.ownedTargets[info.TargetID] || (info.OpenerID != "" && session.ownedTargets[info.OpenerID]) {
+				live[info.TargetID] = true
+				pending = append(pending, info.TargetID)
+			} else if info.OpenerID != "" {
+				children[info.OpenerID] = append(children[info.OpenerID], info.TargetID)
+			}
+		}
+		for len(pending) > 0 {
+			last := len(pending) - 1
+			opener := pending[last]
+			pending = pending[:last]
+			for _, id := range children[opener] {
+				live[id] = true
+				pending = append(pending, id)
+			}
+		}
+		session.ownedTargets = live
+	}
 	var listed []*target.Info
 	for _, info := range infos {
-		if info.Type == "page" {
+		if info.Type == "page" && session.ownedTargets[info.TargetID] {
 			listed = append(listed, info)
 		}
 	}
-	return listed, nil
+	return listed
 }
 
 // open creates a page target and switches to it. When attached to a user's
@@ -638,13 +657,14 @@ func (session *session) openWithContext(callCtx context.Context, separate bool) 
 	if err := callCtx.Err(); err != nil {
 		return nil, err
 	}
-	if session.attached && !separate {
-		bg := true
+	if session.attached {
+		bg := !separate
 		callOpCtx, cancelCallOp := context.WithCancel(session.ctx)
 		stopCallOp := context.AfterFunc(callCtx, cancelCallOp)
 		created, err := chromedp.CallBrowser(callOpCtx, target.CreateTarget, target.CreateTargetParams{
 			URL:        "about:blank",
 			Background: &bg,
+			NewWindow:  &separate,
 		})
 		stopCallOp()
 		cancelCallOp()
@@ -681,6 +701,7 @@ func (session *session) openWithContext(callCtx context.Context, separate bool) 
 		if err := callCtx.Err(); err != nil {
 			return nil, err
 		}
+		return nil, unavailable("failed to create a dedicated browser target")
 	}
 	if err := callCtx.Err(); err != nil {
 		return nil, err
@@ -710,6 +731,9 @@ func (session *session) openWithContext(callCtx context.Context, separate bool) 
 // switchTo makes a page target current by handle, attaching to it when a
 // page opened it.
 func (session *session) switchTo(ctx context.Context, handle string) error {
+	if !session.ownedTargets[target.ID(handle)] && (session.attached || session.windows[target.ID(handle)] != nil) {
+		return fault(protocol.ErrorCodePermissionDenied, "only this session's own CDP tabs can be selected")
+	}
 	if known := session.windows[target.ID(handle)]; known != nil && known.ctx.Err() == nil {
 		session.current = known
 		return nil

@@ -3,6 +3,7 @@ package computer
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	_ "embed"
 	"encoding/json"
 	"errors"
@@ -37,21 +38,28 @@ const cursorScale = 0.5
 
 var cursorHotspot = map[string]int{"x": 12, "y": 10}
 
-// Overlay owns one cursor-overlay session per helper home. The overlay never
-// moves the physical pointer. A failed step leaves the launch headless.
+// Overlay manages persistent and session-scoped cursors in helper homes.
+// It never moves the physical pointer. A failed step leaves the launch headless.
 type Overlay struct {
 	once     sync.Once
 	lock     chan struct{}
 	stop     context.Context
 	shutdown context.CancelFunc
-	homes    map[string]*overlayHome
+	homes    map[overlayKey]*overlayHome
 	// run executes one helper session command and returns its response line
 	// and whether the helper exited successfully.
 	run func(ctx context.Context, invocation Invocation, args []string) ([]byte, bool, error)
 }
 
+// Persistent Attach uses only path, as before. Scoped launches also key on
+// the permission principal (pack) and the caller's stable session ID (owner).
+type overlayKey struct {
+	path, pack, owner string
+}
+
 type overlayHome struct {
 	pack       string
+	users      int
 	invocation Invocation
 	session    string
 	ready      bool
@@ -62,7 +70,7 @@ func (overlay *Overlay) init() {
 	overlay.once.Do(func() {
 		overlay.lock = make(chan struct{}, 1)
 		overlay.stop, overlay.shutdown = context.WithCancel(context.Background())
-		overlay.homes = map[string]*overlayHome{}
+		overlay.homes = map[overlayKey]*overlayHome{}
 		if overlay.run == nil {
 			overlay.run = func(ctx context.Context, invocation Invocation, args []string) ([]byte, bool, error) {
 				return execute(ctx, invocation, args, true)
@@ -75,13 +83,32 @@ func (overlay *Overlay) init() {
 // keeps a session the launch already declares and starts none for a launch
 // without a helper home.
 func (overlay *Overlay) Attach(pack string, allowed bool, launch Invocation) (string, bool) {
+	session, _ := overlay.attach(pack, allowed, launch, "")
+	return session, session != ""
+}
+
+// AttachSession leases a cursor for one helper launch. owner must be a stable
+// session identifier, not a turn or call ID. Only overlapping launches for
+// that session, package and home share a cursor. Always defer release, even
+// when attachment fails; it is non-nil and safe to call more than once.
+func (overlay *Overlay) AttachSession(pack string, allowed bool, launch Invocation, owner string) (string, bool, func()) {
+	if strings.TrimSpace(owner) == "" {
+		return "", false, noOverlay
+	}
+	session, release := overlay.attach(pack, allowed, launch, owner)
+	return session, session != "", release
+}
+
+func noOverlay() {}
+
+func (overlay *Overlay) attach(pack string, allowed bool, launch Invocation, owner string) (string, func()) {
 	overlay.init()
 	if _, declared := launch.Env[SessionVariable]; declared {
-		return "", false
+		return "", noOverlay
 	}
-	path, found := launch.Env[homeVariable]
-	if !found {
-		return "", false
+	path := launch.Env[homeVariable]
+	if strings.TrimSpace(path) == "" {
+		return "", noOverlay
 	}
 	timer := time.NewTimer(overlayDeadline)
 	defer timer.Stop()
@@ -89,44 +116,61 @@ func (overlay *Overlay) Attach(pack string, allowed bool, launch Invocation) (st
 	case overlay.lock <- struct{}{}:
 	case <-timer.C:
 		report("lock", "TIMEOUT")
-		return "", false
+		return "", noOverlay
+	case <-overlay.stop.Done():
+		return "", noOverlay
 	}
 	defer func() { <-overlay.lock }()
 	if overlay.stop.Err() != nil {
-		return "", false
+		return "", noOverlay
 	}
-	home := overlay.homes[path]
+	key := overlayKey{path: path}
+	if owner != "" {
+		key.pack, key.owner = pack, owner
+	}
+	home := overlay.homes[key]
 	if !allowed {
 		if home != nil {
-			overlay.end(home)
+			overlay.retire(key, home)
 		}
-		return "", false
+		return "", noOverlay
 	}
-	if home == nil {
-		home = &overlayHome{pack: pack}
-		overlay.homes[path] = home
+	if owner == "" {
+		if home == nil {
+			home = &overlayHome{pack: pack}
+			overlay.homes[key] = home
+		}
+		home.invocation = launch
 	}
-	home.invocation = launch
-	if home.session != "" && !home.ready {
-		overlay.end(home)
-		if home.session != "" {
-			return "", false
+	if home != nil && home.session != "" {
+		if home.ready && active(path, home.session) {
+			return overlay.join(key, home)
+		}
+		if !home.ready {
+			overlay.retire(key, home)
+			if home.session != "" {
+				return "", noOverlay
+			}
 		}
 	}
-	if home.session != "" && active(path, home.session) {
-		return home.session, true
-	}
-	home.session, home.ready = "", false
-	if !home.collected {
+	name := "sailry"
+	if owner != "" {
+		// Never collect a shared home's history or sweep by a shared name.
+		// The random tag identifies only this start, without disclosing owner.
+		delete(overlay.homes, key)
+		home = &overlayHome{pack: pack, invocation: launch.without(SessionVariable)}
+		name += "-" + rand.Text()
+	} else if !home.collected {
 		home.collected = true
 		if _, code := overlay.command(home, "session", "gc", "--ended"); code != "" {
 			report("gc", code)
 		}
 	}
+	home.session, home.ready = "", false
 	if overlay.stop.Err() != nil {
-		return "", false
+		return "", noOverlay
 	}
-	data, code := overlay.command(home, "session", "start", "--no-trace", "--name", "sailry")
+	data, code := overlay.command(home, "session", "start", "--no-trace", "--name", name)
 	session := ""
 	if code == "" {
 		session, code = sessionID(data)
@@ -134,18 +178,67 @@ func (overlay *Overlay) Attach(pack string, allowed bool, launch Invocation) (st
 	if code != "" {
 		report("start", code)
 		if code == "TIMEOUT" || code == "CANCELLED" {
-			overlay.sweep(home)
+			overlay.sweep(home, path, name)
 		}
-		return "", false
+		return "", noOverlay
+	}
+	if overlay.tracked(path, session) {
+		report("start", "DUPLICATE_SESSION")
+		return "", noOverlay
 	}
 	home.session = session
+	overlay.homes[key] = home
 	if code := configure(path, session); code != "" {
 		report("configure", code)
-		overlay.end(home)
-		return "", false
+		overlay.retire(key, home)
+		return "", noOverlay
+	}
+	if overlay.stop.Err() != nil {
+		overlay.retire(key, home)
+		return "", noOverlay
 	}
 	home.ready = true
-	return session, true
+	return overlay.join(key, home)
+}
+
+func (overlay *Overlay) tracked(path, session string) bool {
+	for key, home := range overlay.homes {
+		if key.path == path && home.session == session {
+			return true
+		}
+	}
+	return false
+}
+
+func (overlay *Overlay) join(key overlayKey, home *overlayHome) (string, func()) {
+	if key.owner == "" {
+		return home.session, noOverlay
+	}
+	home.users++
+	return home.session, sync.OnceFunc(func() {
+		overlay.lock <- struct{}{}
+		defer func() { <-overlay.lock }()
+		// Revocation or an externally ended session can replace this lease
+		// while its helper is still returning. Never release its successor.
+		if overlay.homes[key] != home {
+			return
+		}
+		home.users--
+		if home.users == 0 {
+			overlay.retire(key, home)
+		}
+	})
+}
+
+func (overlay *Overlay) retire(key overlayKey, home *overlayHome) {
+	if key.owner != "" {
+		// Keep failed ends for retry, but never lend a retired cursor again.
+		home.ready = false
+	}
+	overlay.end(home)
+	if key.owner != "" && home.session == "" {
+		delete(overlay.homes, key)
+	}
 }
 
 // Tracks reports whether a package has an overlay session.
@@ -167,7 +260,7 @@ func (overlay *Overlay) Retain(pack string, allowed []string) {
 	overlay.init()
 	overlay.lock <- struct{}{}
 	defer func() { <-overlay.lock }()
-	for _, home := range overlay.homes {
+	for key, home := range overlay.homes {
 		if pack != "" && pack != home.pack {
 			continue
 		}
@@ -176,7 +269,7 @@ func (overlay *Overlay) Retain(pack string, allowed []string) {
 			kept = kept || name == home.pack
 		}
 		if !kept {
-			overlay.end(home)
+			overlay.retire(key, home)
 		}
 	}
 }
@@ -189,9 +282,9 @@ func (overlay *Overlay) RetainSuffix(suffix string) {
 	overlay.init()
 	overlay.lock <- struct{}{}
 	defer func() { <-overlay.lock }()
-	for _, home := range overlay.homes {
+	for key, home := range overlay.homes {
 		if strings.HasSuffix(home.pack, suffix) {
-			overlay.end(home)
+			overlay.retire(key, home)
 		}
 	}
 }
@@ -207,6 +300,11 @@ func (overlay *Overlay) Shutdown() {
 		ending.Go(func() { overlay.end(home) })
 	}
 	ending.Wait()
+	for key, home := range overlay.homes {
+		if home.session == "" {
+			delete(overlay.homes, key)
+		}
+	}
 }
 
 func (overlay *Overlay) end(home *overlayHome) {
@@ -221,7 +319,7 @@ func (overlay *Overlay) end(home *overlayHome) {
 }
 
 // sweep ends this owner's unrecorded sessions after an interrupted start.
-func (overlay *Overlay) sweep(home *overlayHome) {
+func (overlay *Overlay) sweep(home *overlayHome, path, startedName string) {
 	data, code := overlay.command(home, "session", "list")
 	if code != "" {
 		report("list", code)
@@ -230,16 +328,18 @@ func (overlay *Overlay) sweep(home *overlayHome) {
 	var listed struct {
 		Sessions []map[string]json.RawMessage `json:"sessions"`
 	}
-	_ = json.Unmarshal(data, &listed)
+	if json.Unmarshal(data, &listed) != nil {
+		return
+	}
 	var ending sync.WaitGroup
 	for _, entry := range listed.Sessions {
 		var name string
-		if json.Unmarshal(entry["name"], &name) != nil || name != "sailry" || !null(entry["ended_at"]) {
+		if json.Unmarshal(entry["name"], &name) != nil || name != startedName || !null(entry["ended_at"]) {
 			continue
 		}
 		body, _ := json.Marshal(entry)
 		id, code := sessionID(body)
-		if code != "" || id == home.session {
+		if code != "" || overlay.tracked(path, id) {
 			continue
 		}
 		ending.Go(func() {

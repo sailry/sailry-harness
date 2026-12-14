@@ -1,8 +1,11 @@
 package preview
 
 import (
-	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
+	"slices"
 	"time"
+
+	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
+	"github.com/sailry/sailry-harness/internal/localmodels/features"
 )
 
 // The settings pages' preview data: what a Node and the app would report
@@ -48,6 +51,8 @@ type Settings struct {
 	Errors       bool // telemetry: error reports
 	Metrics      bool // telemetry: usage metrics
 	Sandbox      bool
+	Compaction   float64 // percent
+	Concurrency  float64
 	Env          []EnvVar
 	Shells       []Shell
 	Devices      []Device
@@ -69,8 +74,9 @@ type Settings struct {
 
 // SettingsData builds the settings' dataset, fresh each call.
 func SettingsData() *Settings {
-	return &Settings{
+	data := &Settings{
 		Version: "0.1.0", Errors: true, Metrics: true, Sandbox: true,
+		Compaction: 80, Concurrency: 4,
 		Env:    []EnvVar{{Key: "EDITOR", Value: "nvim"}, {Key: "LANG", Value: "en_US.UTF-8"}},
 		Shells: []Shell{{}, {Path: "/bin/zsh"}, {Path: "/bin/bash"}, {Path: "/opt/homebrew/bin/fish"}},
 		Devices: []Device{
@@ -126,4 +132,18 @@ func SettingsData() *Settings {
 		},
 		Sessions: 12,
 	}
+	if !features.Speech {
+		data.Speech = nil
+	}
+	if !features.Capture {
+		data.Microphones = nil
+		data.Permissions = slices.DeleteFunc(data.Permissions, func(p Permission) bool { return p.Resource == "permission_microphone" })
+	}
+	if !features.OCR {
+		data.OCR, data.OCRCatalog = nil, nil
+	}
+	if !features.Decision {
+		data.Decision = nil
+	}
+	return data
 }

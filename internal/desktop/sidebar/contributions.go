@@ -236,7 +236,7 @@ func (s *State) sectionRow(c *ui.Context, sectionKey string, row SectionRow, nes
 					}
 					return
 				}
-				name := kit.Level(c, ui.Text(c.Key("title"), row.Title).FontSize(kit.RowFont).SingleLine().Ellipsis("…").Grow(1).Shrink(1).MinWidth(0), kit.RowFont, row.Title)
+				name := sessionTitle(c, row.Title, row.Selected)
 				if row.OnRename != nil && b.DoubleClicked() && name.Hovered() {
 					s.secRenameKey = itemKey
 					s.secRenameText = row.Title
@@ -278,7 +278,7 @@ func (s *State) sectionRow(c *ui.Context, sectionKey string, row SectionRow, nes
 			b.OnClick(row.Open)
 		}
 		b.Label(row.Title).Description(row.Description).Height(kit.SidebarParentHeight).PaddingX(8).Gap(9).Radius(p.Radius).Cursor(ui.CursorPointer).
-			Background(p.SidebarItem(row.Selected, hovered)).TextColor(p.SidebarForeground)
+			Background(p.SidebarItem(row.Selected, hovered)).TextColor(p.BodyInk())
 		if row.Selected {
 			b.AccessSelected(true).TextColor(p.SidebarAccentForeground)
 		}

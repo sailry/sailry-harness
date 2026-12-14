@@ -751,7 +751,10 @@ type botSim struct {
 	baseYaw     float64
 	lastNow     time.Time
 	scratch     ui.Path
-	frontClip   ui.Path
+	features    [3]ui.Path
+	palette     botSlicePalette
+	rest        *botRestPaths
+	lastRest    ui.Rect
 }
 
 func newBotSim(seed uint32, state BotAvatarState) *botSim {
@@ -1270,6 +1273,47 @@ func rgOnSphere(x, y, yaw, pitch float64) rgSpherePt {
 	}
 }
 
+// The animation moves the geometry, not the far-to-near shading.
+type botSlicePalette struct {
+	body   ui.Color
+	shadow float64
+	colors [rgSlices]ui.Color
+}
+
+func (p *botSlicePalette) forBody(bodyColor ui.Color, shadow float64) *[rgSlices]ui.Color {
+	if p.body == bodyColor && p.shadow == shadow && shadow > 0 {
+		return &p.colors
+	}
+	p.body, p.shadow = bodyColor, shadow
+	fh, fs, fl := shadeHSL(bodyColor, -0.3*shadow, 0.05*shadow)
+	nh, ns, nl := shadeHSL(bodyColor, -0.12*shadow, 0.03*shadow)
+	nearColor := hslToColor(nh, ns, nl)
+	sliceColors := &p.colors
+	for j := range rgSlices {
+		t := float64(j) / float64(rgSlices-1)
+		switch {
+		case j == rgSlices-1:
+			sliceColors[j] = bodyColor
+		case t > 0.6:
+			sliceColors[j] = nearColor
+		default:
+			u := t / 0.6
+			sliceColors[j] = hslToColor(fh+(nh-fh)*u, fs+(ns-fs)*u, fl+(nl-fl)*u)
+		}
+	}
+
+	return sliceColors
+}
+
+// A stationary front-facing body has identical outlines at equal depths
+// in front of and behind the center. Keep one set on the mounted avatar,
+// preserving all 17 fill operations and their antialiased edges.
+type botRestPaths struct {
+	shape string
+	rect  ui.Rect
+	paths [rgSlices/2 + 1]ui.Path
+}
+
 func drawRuneglowFlat(pt *ui.Painter, r ui.Rect, sim *botSim, pose botPose, shape string, bodyColor, ink ui.Color, face BotAvatarFace, depth, shadow float64) {
 	ensureParsedShapes()
 	preset, ok := runeglowPresets[shape]
@@ -1286,25 +1330,7 @@ func drawRuneglowFlat(pt *ui.Painter, r ui.Rect, sim *botSim, pose botPose, shap
 	S := box / 100.0
 	halfDepth := rgHalfDepth * depth
 	capScale := 1 - (1-rgCap)*0.5
-
-	// Compute flat slice colors (far -> near -> cap).
-	fh, fs, fl := shadeHSL(bodyColor, -0.3*shadow, 0.05*shadow)
-	nh, ns, nl := shadeHSL(bodyColor, -0.12*shadow, 0.03*shadow)
-	nearColor := hslToColor(nh, ns, nl)
-	var sliceColors [rgSlices]ui.Color
-	for j := range rgSlices {
-		t := float64(j) / float64(rgSlices-1)
-		switch {
-		case j == rgSlices-1:
-			sliceColors[j] = bodyColor
-		case t > 0.6:
-			sliceColors[j] = nearColor
-		default:
-			u := t / 0.6
-			sliceColors[j] = hslToColor(fh+(nh-fh)*u, fs+(ns-fs)*u, fl+(nl-fl)*u)
-		}
-	}
-
+	sliceColors := sim.palette.forBody(bodyColor, shadow)
 	cy0, sy0 := math.Cos(pose.yaw), math.Sin(pose.yaw)
 	cp0, sp0 := math.Cos(pose.pitch), math.Sin(pose.pitch)
 	facing := cy0 * cp0
@@ -1326,7 +1352,15 @@ func drawRuneglowFlat(pt *ui.Painter, r ui.Rect, sim *botSim, pose botPose, shap
 		order = -1
 	}
 
-	drawSolid := func(ps parsedShape, hd float64) {
+	// FillPath builds an atlas mask even if the entire path is outside
+	// the clip. Test control bounds only near a clip edge; the box alone
+	// cannot cull an avatar as a hop or antenna can extend beyond it.
+	v := pt.Visible()
+	margin := 2 / pt.Scale()
+	checkClip := r.X < v.X || r.Y < v.Y || r.X+r.W > v.X+v.W || r.Y+r.H > v.Y+v.H
+	var frontMat affine2D
+	front := &sim.scratch
+	drawSolid := func(ps parsedShape, hd float64, rest *botRestPaths) bool {
 		for j := range rgSlices {
 			k := j
 			if order < 0 {
@@ -1337,45 +1371,154 @@ func drawRuneglowFlat(pt *ui.Painter, r ui.Rect, sim *botSim, pose botPose, shap
 			m0, m1, m3 := cy*sc, sy0*sp0*sc, cp*sc
 			e := z*sy0*hd - 50*m0
 			fo := -z*cy*sp0*hd - 50*m1 - 50*m3
-			mat := mulAffine(body, affine2D{m0, m1, 0, m3, e, fo})
-			buildTransformedPath(&sim.scratch, ps, mat)
-			pt.FillPath(&sim.scratch, sliceColors[j])
+			frontMat = mulAffine(body, affine2D{m0, m1, 0, m3, e, fo})
+			if rest != nil {
+				front = &rest.paths[min(j, rgSlices-1-j)]
+			}
+			if rest == nil || j <= rgSlices/2 && (rest.rect != r || rest.shape != shape) {
+				buildTransformedPath(front, ps, frontMat)
+			}
+			if checkClip {
+				b := front.Bounds()
+				if b.X+b.W+margin < v.X || b.Y+b.H+margin < v.Y || b.X-margin > v.X+v.W || b.Y-margin > v.Y+v.H {
+					if j == rgSlices-1 {
+						return false
+					}
+					continue
+				}
+			}
+			pt.FillPath(front, sliceColors[j])
 		}
+		return true // the cap is visible
 	}
 
 	// Thin parts (antennae) drawn first behind body.
 	for _, part := range parsedParts[shape] {
-		drawSolid(part, halfDepth*0.4)
+		drawSolid(part, halfDepth*0.4, nil)
 	}
-	drawSolid(bodyPath, halfDepth)
+	rest := sim.rest
+	if rest != nil && pose != restBotPose(BotStateDefault) {
+		rest = nil
+	}
+	capVisible := drawSolid(bodyPath, halfDepth, rest)
+	if rest != nil {
+		rest.rect, rest.shape = r, shape
+	}
 
 	// Face on the front cap.
-	if face == BotFaceNone || facing <= -0.2 {
+	if !capVisible || face == BotFaceNone || facing <= -0.2 {
 		return
 	}
-	zf := 1.0
-	if facing < 0 {
-		zf = -1
-	}
-	sf := rgProfile(zf, capScale)
-	fm0, fm1, fm3 := cy*sf, sy0*sp0*sf, cp*sf
-	fe := zf*sy0*halfDepth - 50*fm0
-	ffo := -zf*cy*sp0*halfDepth - 50*fm1 - 50*fm3
-	frontMat := mulAffine(body, affine2D{fm0, fm1, 0, fm3, fe, ffo})
-	buildTransformedPath(&sim.frontClip, bodyPath, frontMat)
-
+	// The last body slice is the front cap in either draw order. Keep it
+	// intact for clipping while preparing the face's separate paths.
 	faceMat := mulAffine(body, affine2D{
 		preset.FaceScale, 0, 0, preset.FaceScale,
 		preset.FaceX - 50, preset.FaceY - 50,
 	})
 	faceScaleScreen := math.Hypot(faceMat[0], faceMat[1])
 
-	pt.ClipPath(&sim.frontClip, func() {
-		drawRuneglowFace(pt, &sim.scratch, pose, face, ink, faceMat, faceScaleScreen)
-	})
+	features := buildRuneglowFace(&sim.features, pose, face, ink, faceMat, faceScaleScreen)
+	if features.count == 0 {
+		return
+	}
+	if box*float64(pt.Scale()) <= 2048 && features.inside(bodyPath, frontMat, pt.Scale()) {
+		features.draw(pt)
+	} else {
+		pt.ClipPath(front, func() { features.draw(pt) })
+	}
 }
 
-func drawRuneglowFace(pt *ui.Painter, scratch *ui.Path, pose botPose, face BotAvatarFace, ink ui.Color, faceMat affine2D, faceScaleScreen float64) {
+type botFeature struct {
+	path  *ui.Path
+	width float32
+	color ui.Color
+}
+
+type botFeatures struct {
+	paths [3]botFeature
+	count int
+}
+
+func (f *botFeatures) draw(pt *ui.Painter) {
+	for _, feature := range f.paths[:f.count] {
+		if feature.width == 0 {
+			pt.FillPath(feature.path, feature.color)
+		} else {
+			pt.StrokePath(feature.path, feature.width, feature.color)
+		}
+	}
+}
+
+// inside proves that clipping cannot affect the face. Each flattened curve
+// stays in the convex hull of its controls. If that hull misses the padded
+// face box, replacing the curve by its chord preserves winding throughout
+// the box. This also handles holes and overlapping subpaths; checking just
+// the corners against the outline would not.
+func (f *botFeatures) inside(body parsedShape, m affine2D, scale float32) bool {
+	x0, y0 := float32(math.MaxFloat32), float32(math.MaxFloat32)
+	x1, y1 := -x0, -y0
+	sum0, sum1, diff0, diff1 := x0, x1, x0, x1
+	for _, feature := range f.paths[:f.count] {
+		r := feature.path.Bounds()
+		half := feature.width / 2
+		x0, y0 = min(x0, r.X-half), min(y0, r.Y-half)
+		x1, y1 = max(x1, r.X+r.W+half), max(y1, r.Y+r.H+half)
+		// Project the round stroke and its control box onto both diagonals.
+		d := half * math.Sqrt2
+		sum0, sum1 = min(sum0, r.X+r.Y-d), max(sum1, r.X+r.W+r.Y+r.H+d)
+		diff0, diff1 = min(diff0, r.X-r.Y-r.H-d), max(diff1, r.X+r.W-r.Y+d)
+	}
+	// Leave room for quarter-pixel path snapping, antialiasing and linear
+	// sampling of both masks. Fall back outside ordinary device coordinates.
+	if !(scale > 0 && max(-x0, -y0, x1, y1)*scale < 65536) {
+		return false
+	}
+	pad := 3.5 / scale
+	x0, y0, x1, y1 = x0-pad, y0-pad, x1+pad, y1+pad
+	sum0, sum1, diff0, diff1 = sum0-2*pad, sum1+2*pad, diff0-2*pad, diff1+2*pad
+	// Cast from a point in the first feature, inside all four intervals.
+	origin := f.paths[0].path.Bounds()
+	x, y := origin.X, origin.Y
+	var ax, ay, sx, sy float32
+	winding := 0
+	for _, s := range body {
+		bx, by := m.pt(s.x, s.y)
+		switch s.kind {
+		case opMove:
+			sx, sy, ax, ay = bx, by, bx, by
+			continue
+		case opClose:
+			bx, by = sx, sy
+		}
+		cx, cy, dx, dy := ax, ay, bx, by
+		if s.kind == opCube {
+			cx, cy = m.pt(s.x1, s.y1)
+			dx, dy = m.pt(s.x2, s.y2)
+		}
+		if max(ay, by, cy, dy) >= y0 && min(ay, by, cy, dy) <= y1 && max(ax, bx, cx, dx) >= x0 {
+			// A quarter circle's control box reaches its center. Also test
+			// the two diagonal axes before falling back to a mask.
+			if min(ax, bx, cx, dx) <= x1 &&
+				max(ax+ay, bx+by, cx+cy, dx+dy) >= sum0 && min(ax+ay, bx+by, cx+cy, dx+dy) <= sum1 &&
+				max(ax-ay, bx-by, cx-cy, dx-dy) >= diff0 && min(ax-ay, bx-by, cx-cy, dx-dy) <= diff1 {
+				return false
+			}
+			if (ay > y) != (by > y) {
+				cross := (bx-ax)*(y-ay) - (by-ay)*(x-ax)
+				if by > ay && cross > 0 {
+					winding++
+				} else if by < ay && cross < 0 {
+					winding--
+				}
+			}
+		}
+		ax, ay = bx, by
+	}
+	return winding != 0
+}
+
+func buildRuneglowFace(paths *[3]ui.Path, pose botPose, face BotAvatarFace, ink ui.Color, faceMat affine2D, faceScaleScreen float64) botFeatures {
+	var features botFeatures
 	wd, ww, ws := pose.w[0], pose.w[1], pose.w[2]
 	ey := 1.0
 	if face == BotFaceMouth {
@@ -1425,7 +1568,7 @@ func drawRuneglowFace(pt *ui.Painter, scratch *ui.Path, pose botPose, face BotAv
 		sx, sy := math.Max(0.02, q.sx), math.Max(0.02, q.sy)
 		em := mulAffine(faceMat, affine2D{sx, 0, 0, sy, q.x, q.y})
 
-		scratch.Reset().Cap(ui.RoundCap).Join(ui.RoundJoin)
+		scratch := paths[features.count].Reset().Cap(ui.RoundCap).Join(ui.RoundJoin)
 		px, py := em.pt(-x0, y0)
 		scratch.MoveTo(px, py)
 		for step := 1; step <= rgEyeSteps; step++ {
@@ -1440,7 +1583,8 @@ func drawRuneglowFace(pt *ui.Painter, scratch *ui.Path, pose botPose, face BotAv
 		if strokeW < 1 {
 			strokeW = 1
 		}
-		pt.StrokePath(scratch, strokeW, ink.Alpha(alpha))
+		features.paths[features.count] = botFeature{scratch, strokeW, ink.Alpha(alpha)}
+		features.count++
 	}
 
 	if face == BotFaceMouth {
@@ -1471,7 +1615,7 @@ func drawRuneglowFace(pt *ui.Painter, scratch *ui.Path, pose botPose, face BotAv
 			cx := (4.0 / 3.0) * t0 * mCos
 			cy := (4.0 / 3.0) * t0 * mSin
 
-			scratch.Reset()
+			scratch := paths[features.count].Reset()
 			x0, y0 := mm.pt(ltx, lty)
 			scratch.MoveTo(x0, y0)
 			c1x, c1y := mm.pt(-hw+a*hw, yt-t0)
@@ -1491,9 +1635,11 @@ func drawRuneglowFace(pt *ui.Painter, scratch *ui.Path, pose botPose, face BotAv
 			ex, eyPt = mm.pt(ltx, lty)
 			scratch.CubeTo(c1x, c1y, c2x, c2y, ex, eyPt)
 			scratch.Close()
-			pt.FillPath(scratch, ink.Alpha(alpha))
+			features.paths[features.count] = botFeature{scratch, 0, ink.Alpha(alpha)}
+			features.count++
 		}
 	}
+	return features
 }
 
 type botSimKey struct {
@@ -1510,6 +1656,10 @@ func hashAvatarSeed(s string) uint32 {
 
 // BotAvatarCustom renders a customizable Runeglow Flat animated bot avatar.
 func BotAvatarCustom(c *ui.Context, opts BotAvatarOptions) ui.Element {
+	return botAvatarCustom(c, opts, false)
+}
+
+func botAvatarCustom(c *ui.Context, opts BotAvatarOptions, animateOnHover bool) ui.Element {
 	shape := opts.Shape
 	preset, ok := runeglowPresets[shape]
 	if !ok {
@@ -1571,11 +1721,19 @@ func BotAvatarCustom(c *ui.Context, opts BotAvatarOptions) ui.Element {
 		})
 	}
 
-	paused := opts.Paused
+	paused := opts.Paused || activityStill(c) || animateOnHover && !box.Hovered()
 	box.Draw(func(pt *ui.Painter, r ui.Rect) {
 		var pose botPose
-		if paused || pt.Preferences().ReduceMotion {
+		if paused {
+			sim.lastNow = time.Time{}
 			pose = restBotPose(state)
+			// Scrolling past an avatar once should not allocate cached paths.
+			if state == BotStateDefault && sim.rest == nil {
+				if sim.lastRest == r {
+					sim.rest = &botRestPaths{}
+				}
+				sim.lastRest = r
+			}
 		} else {
 			now := pt.Now()
 			if !sim.lastNow.IsZero() {

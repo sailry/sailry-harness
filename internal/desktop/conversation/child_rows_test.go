@@ -2,6 +2,7 @@ package conversation
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -40,19 +41,85 @@ func TestSingleChildUsesCompactClickableActivityRow(t *testing.T) {
 	}
 }
 
-func TestSingleChildLongTitleKeepsStatusOnscreen(t *testing.T) {
+func TestChildRowFitsIdentityBeforeTruncation(t *testing.T) {
+	for _, status := range []ChildStatus{ChildRunning, ChildCompleted} {
+		s := New()
+		k := Child{ID: "child", Model: "gpt-6.3-astra", Status: status}
+		title := i18n.In("zh-CN", "chat_child")
+		var titleWidth, modelWidth float32
+		tt := ui.NewTester(func(c *ui.Context) {
+			theme.Apply(c, "", theme.Dark)
+			titleWidth, _ = c.MeasureText(0, ui.Span{Text: title, Size: textSize(c)})
+			modelWidth, _ = c.MeasureText(0, ui.Span{Text: k.Model, Size: textSize(c)})
+			s.children(c, []Child{k}, &childRowActions{})
+		}, 444, 100)
+		tt.SetLocale("zh-CN")
+		tt.Frame()
+		name, ok := tt.Find(title)
+		model, found := tt.Find(k.Model)
+		gap := model.X - name.X - titleWidth
+		if !ok || !found || gap < 5 || gap > 7 || model.W+0.5 < modelWidth {
+			t.Fatalf("status=%v name=%v gap=%.2f model=%v want width=%.2f", status, name, gap, model, modelWidth)
+		}
+		if status == ChildCompleted {
+			state := i18n.In("zh-CN", "turn_completed")
+			row, ok := tt.AccessByRole(ui.RoleButton, title+", "+k.Model+", "+state)
+			if !ok || !strings.Contains(row.Description, state) || slices.Contains(tt.Texts(), state) {
+				t.Fatalf("completed status belongs in the accessible label and tooltip: %+v %q", row, tt.Texts())
+			}
+		}
+	}
+}
+
+func TestSingleChildLongTitleKeepsModelOnscreen(t *testing.T) {
 	s := New()
-	child := Child{ID: "child-long", Title: "Investigate the complete repository tree and report all findings", Status: ChildRunning}
+	child := Child{ID: "child-long", Title: "Investigate the complete repository tree and report all findings", Model: "long-child-model-identifier", Status: ChildRunning}
 	tt := ui.NewTester(func(c *ui.Context) {
 		theme.Apply(c, "", theme.Light)
 		s.children(c, []Child{child}, &childRowActions{})
 	}, 240, 160)
 	tt.SetLocale("en")
 	tt.Frame()
-	row, ok := tt.AccessByRole(ui.RoleButton, child.Title+", "+i18n.In("en", "chat_running"))
-	status, hasStatus := tt.Find(i18n.In("en", "chat_running"))
-	if !ok || !hasStatus || row.Bounds.W <= 0 || row.Bounds.X+row.Bounds.W > 240 || status.X+status.W > 240 || status.Y < row.Bounds.Y || status.Y+status.H > row.Bounds.Y+row.Bounds.H {
-		t.Fatalf("long title displaced the single-line status offscreen: row=%v status=%v text=%q", row.Bounds, status, tt.Texts())
+	running := i18n.In("en", "chat_running")
+	row, ok := tt.AccessByRole(ui.RoleButton, child.Title+", "+child.Model+", "+running)
+	model, hasModel := tt.Find(child.Model)
+	if !ok || !hasModel || model.W <= 0 || row.Bounds.X+row.Bounds.W > 240 || model.X+model.W > 240 || model.Y < row.Bounds.Y || model.Y+model.H > row.Bounds.Y+row.Bounds.H || slices.Contains(tt.Texts(), running) {
+		t.Fatalf("long title displaced the single-line model: row=%v model=%v text=%q", row.Bounds, model, tt.Texts())
+	}
+}
+
+func TestChildIdentityAndState(t *testing.T) {
+	for _, tc := range []struct {
+		child Child
+		key   string
+		want  string
+	}{
+		{Child{Model: "worker", Effort: "high"}, "chat_running", "worker"},
+		{Child{Bot: "Reviewer", Model: "worker"}, "chat_running", "Reviewer"},
+		{Child{Bot: "Reviewer", Status: ChildFailed, Error: "Permission denied"}, "turn_failed", "Reviewer"},
+		{Child{Model: "worker", Unsynced: true}, "chat_status_unsynced", "worker"},
+		{Child{Model: "  ", Effort: "high"}, "chat_running", ""},
+	} {
+		s := New()
+		tc.child.ID, tc.child.Title = "child", "Inspect files"
+		tt := ui.NewTester(func(c *ui.Context) {
+			theme.Apply(c, "", theme.Light)
+			s.children(c, []Child{tc.child}, &childRowActions{})
+		}, 360, 160)
+		tt.SetLocale("zh-CN")
+		tt.Frame()
+		state := i18n.In("zh-CN", tc.key)
+		label := tc.child.Title
+		if tc.want != "" {
+			label += ", " + tc.want
+			if !slices.Contains(tt.Texts(), tc.want) {
+				t.Fatalf("missing child identity %q: %q", tc.want, tt.Texts())
+			}
+		}
+		button, ok := tt.AccessByRole(ui.RoleButton, label+", "+state)
+		if !ok || slices.Contains(tt.Texts(), state) != (tc.key != "chat_running") || tt.HasText("high") || !strings.Contains(button.Description, state) || !strings.Contains(button.Description, tc.child.Error) {
+			t.Fatalf("incorrect child state or tooltip: %+v %q", button, tt.Texts())
+		}
 	}
 }
 
@@ -79,8 +146,8 @@ func TestChildActivityRowsShowQueuedRunningAndFailureStates(t *testing.T) {
 			tt.SetLocale("en")
 			tt.Frame()
 			state := i18n.In("en", tc.key)
-			if !tt.HasText(state) {
-				t.Fatalf("child row hid %q: %q", state, tt.Texts())
+			if slices.Contains(tt.Texts(), state) != (tc.status != ChildRunning && tc.status != ChildCompleted) {
+				t.Fatalf("unexpected inline state for child without identity: %q", tt.Texts())
 			}
 			button, ok := tt.AccessByRole(ui.RoleButton, child.Title+", "+state)
 			if !ok {
@@ -97,7 +164,7 @@ func TestChildActivityRowsShowQueuedRunningAndFailureStates(t *testing.T) {
 	}
 }
 
-func TestChildGroupSummaryShowsQueuedAndRunningCounts(t *testing.T) {
+func TestChildGroupSummaryOmitsRunningCount(t *testing.T) {
 	s := New()
 	kids := []Child{
 		{ID: "run", Title: "Review files", Status: ChildRunning},
@@ -112,10 +179,12 @@ func TestChildGroupSummaryShowsQueuedAndRunningCounts(t *testing.T) {
 	tt.SetLocale("en")
 	tt.Frame()
 	visible := strings.Join(tt.Texts(), " ")
+	if strings.Contains(visible, i18n.In("en", "chat_running")) {
+		t.Fatalf("group repeated the running count: %q", visible)
+	}
 	for _, want := range []string{
 		i18n.In("en", "subagent_count", "completed", 1, "total", 4),
 		fmt.Sprintf("%s 1", i18n.In("en", "turn_failed")),
-		fmt.Sprintf("%s 1", i18n.In("en", "chat_running")),
 		fmt.Sprintf("%s 1", i18n.In("en", "turn_queued")),
 	} {
 		if !strings.Contains(visible, want) {
@@ -140,7 +209,6 @@ func TestChildGroupSummaryTruncatesAndKeepsFullStateInTooltip(t *testing.T) {
 	full := strings.Join([]string{
 		i18n.In("en", "subagent_count", "completed", 0, "total", 3),
 		fmt.Sprintf("%s 1", i18n.In("en", "turn_failed")),
-		fmt.Sprintf("%s 1", i18n.In("en", "chat_running")),
 		fmt.Sprintf("%s 1", i18n.In("en", "turn_queued")),
 	}, ", ")
 	count, ok := tt.Find(full)

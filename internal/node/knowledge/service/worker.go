@@ -209,6 +209,17 @@ func (service *Service) sweep(ctx context.Context, watches *watches) error {
 func (service *Service) collection(ctx context.Context, stored store.KnowledgeStored, choice protocol.ModelsLocalChoice, installed map[string]bool, watches *watches, previous, found *failures) error {
 	index := service.index
 	binding := service.binding(stored, choice)
+	var remote *RemoteEmbedding
+	if service.options.RemoteEmbedding != nil && stored.Collection.Definition.Model == nil && stored.Capture.User != nil {
+		candidate, err := service.options.RemoteEmbedding(ctx)
+		if err != nil {
+			return err
+		}
+		if candidate.applies(stored) {
+			remote = candidate
+			binding.remoteModel(remote.Model, remote.Dimension)
+		}
+	}
 	if err := index.Bind(ctx, binding); err != nil {
 		return err
 	}
@@ -226,9 +237,10 @@ func (service *Service) collection(ctx context.Context, stored store.KnowledgeSt
 		})
 	}
 	model := ""
-	if installed[binding.Model] {
+	if remote != nil || installed[binding.Model] {
 		model = binding.Model
 	}
+	route := embeddingRoute{model: model, choice: choice, remote: remote}
 	progress := protocol.KnowledgeProgress{Status: protocol.KnowledgeStatusIndexing, Generation: binding.Generation}
 	if model != "" {
 		progress.Model = &model
@@ -244,7 +256,7 @@ func (service *Service) collection(ctx context.Context, stored store.KnowledgeSt
 	}
 	selected := store.ReadKnowledgeSource(definition.Source)
 	if selected.Kind == "storage" {
-		return service.storage(ctx, stored, binding, model, choice, progress, report)
+		return service.storage(ctx, stored, binding, route, progress, report)
 	}
 	var root, watched string
 	var err error
@@ -391,7 +403,7 @@ func (service *Service) collection(ctx context.Context, stored store.KnowledgeSt
 			}
 		case matches(entry.Document.Path):
 			document := entry.Document
-			reason, err := service.publish(ctx, stored, selected, root, binding, model, choice, document, starting)
+			reason, err := service.publish(ctx, stored, selected, root, binding, route, document, starting)
 			if err != nil {
 				return err
 			}
@@ -432,9 +444,9 @@ func (service *Service) collection(ctx context.Context, stored store.KnowledgeSt
 // publish chunks, embeds and replaces one extracted document. It returns
 // the reason when this document could not be indexed and an error when the
 // collection cannot continue.
-func (service *Service) publish(ctx context.Context, stored store.KnowledgeStored, selected store.KnowledgeSource, root string, binding Binding, model string, choice protocol.ModelsLocalChoice, document *source.Document, starting func() error) (string, error) {
+func (service *Service) publish(ctx context.Context, stored store.KnowledgeStored, selected store.KnowledgeSource, root string, binding Binding, route embeddingRoute, document *source.Document, starting func() error) (string, error) {
 	index := service.index
-	indexed := Document{Locator: document.Path, Revision: document.Revision, ModifiedMs: document.ModifiedMs, Embedded: model != "", Tags: stored.Collection.Definition.Tags}
+	indexed := Document{Locator: document.Path, Revision: document.Revision, ModifiedMs: document.ModifiedMs, Embedded: route.model != "", Tags: stored.Collection.Definition.Tags}
 	unchanged, err := index.Unchanged(ctx, binding, indexed)
 	if err != nil {
 		return "", err
@@ -445,7 +457,7 @@ func (service *Service) publish(ctx context.Context, stored store.KnowledgeStore
 		}
 		var parts []Part
 		for _, part := range document.Parts {
-			encoded, err := service.parts(ctx, model, choice, part)
+			encoded, err := service.parts(ctx, route, part)
 			if err != nil {
 				if cancelled := indexingCancelled(ctx); cancelled != nil {
 					return "", cancelled
@@ -522,11 +534,11 @@ func (service *Service) unchanged(ctx context.Context, selected store.KnowledgeS
 
 // parts chunks one positioned text and embeds its chunks when a model is
 // installed. Without a model every character is one token.
-func (service *Service) parts(ctx context.Context, model string, choice protocol.ModelsLocalChoice, part source.Part) ([]Part, error) {
+func (service *Service) parts(ctx context.Context, route embeddingRoute, part source.Part) ([]Part, error) {
 	var offsets [][2]int
 	var err error
-	if model != "" {
-		if offsets, err = service.options.Offsets(ctx, model, choice, part.Text); err != nil {
+	if route.model != "" && route.remote == nil {
+		if offsets, err = service.options.Offsets(ctx, route.model, route.choice, part.Text); err != nil {
 			return nil, err
 		}
 	}
@@ -554,7 +566,7 @@ func (service *Service) parts(ctx context.Context, model string, choice protocol
 			}}
 		}
 	}
-	if model == "" {
+	if route.model == "" {
 		return parts, nil
 	}
 	for start := 0; start < len(parts); start += batch {
@@ -566,7 +578,7 @@ func (service *Service) parts(ctx context.Context, model string, choice protocol
 		for position, part := range group {
 			texts[position] = part.Text
 		}
-		vectors, err := service.options.Encode(ctx, model, choice, texts, false)
+		vectors, err := service.encode(ctx, route, texts, false)
 		if err != nil {
 			return nil, err
 		}

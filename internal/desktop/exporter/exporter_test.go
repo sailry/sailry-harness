@@ -9,12 +9,14 @@ import (
 	"image/png"
 	"strings"
 	"testing"
+
+	"github.com/sailry/sailry-harness/internal/identity"
 )
 
 func TestExportRendering(t *testing.T) {
 	t.Parallel()
 	t.Run("offline assets and bridge isolation", func(t *testing.T) {
-		body, err := decorate("<!doctype html><html><head></head><body>Answer</body></html>", "assets", PNG)
+		body, err := decorate("<!doctype html><html><head></head><body>Answer</body></html>", "assets", PNG, identity.DefaultDesktop())
 		if err != nil {
 			t.Fatal(err)
 		}

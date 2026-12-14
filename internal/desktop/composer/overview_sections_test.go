@@ -35,7 +35,7 @@ func TestOverviewSectionDisclosure(t *testing.T) {
 	en := func(key string) string { return i18n.In("en", key) }
 	status := en("chat_running")
 	summary := i18n.In("en", "subagent_count", "completed", 1, "total", 1)
-	all := en("chat_assets_all") + " 4"
+
 	sections := []struct{ heading, row string }{
 		{en("chat_assets_progress"), step},
 		{en("chat_assets_activity"), summary},
@@ -51,6 +51,21 @@ func TestOverviewSectionDisclosure(t *testing.T) {
 			uitest.Parallel(t)
 			s := &composer.OverviewState{Docked: tc.docked}
 			popover := !tc.docked
+			sections := slices.Clone(sections)
+			all := en("chat_assets_all") + " 5"
+			if tc.docked {
+				all = en("chat_assets_show_more") + " 5"
+				sections[1].row = child
+				for i, n := range []int{0, 1, 1, 5, 1} {
+					if n > 0 {
+						sections[i].heading += fmt.Sprintf(" %d", n)
+					}
+				}
+			}
+			role := ui.RoleDisclosure
+			if popover {
+				role = ui.RoleButton
+			}
 			var opened []bool
 			var asset string
 			o := &composer.Overview{
@@ -62,6 +77,7 @@ func TestOverviewSectionDisclosure(t *testing.T) {
 					{ID: "first", Name: first, Icon: icons.File},
 					{ID: "second", Name: "Second artifact", Icon: icons.File},
 					{ID: "third", Name: "Third artifact", Icon: icons.File},
+					{ID: "fourth", Name: "Fourth artifact", Icon: icons.File},
 					{ID: "last", Name: last, Icon: icons.File},
 				},
 				Citations: []conversation.Citation{{Title: "Example source", URI: "https://example.com"}},
@@ -79,12 +95,14 @@ func TestOverviewSectionDisclosure(t *testing.T) {
 			if popover {
 				click(en("chat_assets_title"))
 				tt.Advance(200 * time.Millisecond)
+			} else {
+				click(sections[4].heading)
 			}
 			check := func(folded string) {
 				t.Helper()
 				for _, section := range sections {
 					want := section.heading != folded
-					h, ok := tt.AccessByRole(ui.RoleButton, section.heading)
+					h, ok := tt.AccessByRole(role, section.heading)
 					_, row := tt.Access(section.row)
 					if !ok || !h.Focusable || h.Expanded != want || row != want {
 						t.Fatalf("folded %q: heading %+v (found %v), row %q present %v", folded, h, ok, section.row, row)
@@ -96,7 +114,13 @@ func TestOverviewSectionDisclosure(t *testing.T) {
 					}
 				}
 				for _, text := range []string{"1/2", "+7", "−3"} {
-					if _, ok := tt.Access(text); !ok {
+					if !popover && text == "1/2" {
+						h, _ := tt.AccessByRole(role, sections[0].heading)
+						if h.Description != text {
+							t.Errorf("progress description = %q, want %q", h.Description, text)
+						}
+					}
+					if _, ok := tt.Find(text); !ok {
 						t.Errorf("folded %q: lost status or tally %q", folded, text)
 					}
 				}
@@ -115,43 +139,52 @@ func TestOverviewSectionDisclosure(t *testing.T) {
 				check("")
 			}
 
-			if tt.HasText(last) || tt.HasText(child) {
+			hasRow := func(name string) bool {
+				_, ok := tt.Access(name)
+				return ok
+			}
+			if hasRow(last) || tt.HasText(child) != tc.docked {
 				t.Fatalf("the cap or subagent summary was bypassed: %q", tt.Texts())
 			}
 			click(all)
-			click(summary)
+			if popover {
+				click(summary)
+			}
 			for _, item := range []struct{ heading, row, other string }{
-				{en("chat_assets_output"), last, child},
-				{en("chat_assets_activity"), child, last},
+				{sections[3].heading, last, child},
+				{sections[1].heading, child, last},
 			} {
 				click(item.heading)
-				if tt.HasText(item.row) || !tt.HasText(item.other) {
+				if hasRow(item.row) || !hasRow(item.other) {
 					t.Fatalf("folding %q did not hide only its rows: %q", item.heading, tt.Texts())
 				}
 				click(item.heading)
 				_, hasAll := tt.AccessByRole(ui.RoleButton, all)
 				_, hasSummary := tt.AccessByRole(ui.RoleButton, summary)
-				if !tt.HasText(item.row) || hasAll || hasSummary {
+				if !hasRow(item.row) || hasAll || hasSummary {
 					t.Fatalf("reopening %q lost its list expansion: %q", item.heading, tt.Texts())
 				}
 			}
 
-			output, sources := en("chat_assets_output"), en("chat_assets_sources")
-			click(sources)
+			output, preceding := sections[3].heading, sections[4].heading
+			if tc.docked {
+				preceding = sections[1].heading
+			}
+			click(preceding)
 			tt.Key(0, ui.KeyTab)
 			if !tt.Focused(output) {
-				t.Fatal("Tab did not skip the folded source rows")
+				t.Fatal("Tab did not skip the folded rows")
 			}
 			tt.Key(ui.Shift, ui.KeyTab)
-			if !tt.Focused(sources) {
-				t.Fatal("Shift-Tab did not return to the source heading")
+			if !tt.Focused(preceding) {
+				t.Fatal("Shift-Tab did not return to the folded heading")
 			}
 			click(output)
 			for _, key := range []ui.Key{ui.KeyEnter, ui.KeySpace, ui.KeyEnter} {
-				before, _ := tt.AccessByRole(ui.RoleButton, output)
+				before, _ := tt.AccessByRole(role, output)
 				tt.Key(0, key)
-				after, _ := tt.AccessByRole(ui.RoleButton, output)
-				if !after.Focused || after.Expanded == before.Expanded || tt.HasText(last) != after.Expanded || s.Open() != popover {
+				after, _ := tt.AccessByRole(role, output)
+				if !after.Focused || after.Expanded == before.Expanded || hasRow(last) != after.Expanded || s.Open() != popover {
 					t.Fatalf("keyboard disclosure lost focus, rows or visibility: %+v -> %+v", before, after)
 				}
 			}
@@ -182,7 +215,8 @@ func TestOverviewChildRowsAndChangesFold(t *testing.T) {
 			{ID: "1", Name: "First artifact", Icon: icons.File},
 			{ID: "2", Name: "Second artifact", Icon: icons.File},
 			{ID: "3", Name: "Third artifact", Icon: icons.File},
-			{ID: "4", Name: "Last artifact", Icon: icons.File},
+			{ID: "4", Name: "Fourth artifact", Icon: icons.File},
+			{ID: "5", Name: "Last artifact", Icon: icons.File},
 		},
 		OpenChild:  func(id string) { child = id },
 		OpenAsset:  func(string) {},
@@ -206,10 +240,9 @@ func TestOverviewChildRowsAndChangesFold(t *testing.T) {
 		tt.Frame()
 	}
 
-	// Subagent rows show no status text; their tooltips keep it accessible.
-	click(i18n.In("en", "subagent_count", "completed", 1, "total", 2))
-	if !tt.HasText("Planner") || !tt.HasText("Reviewer") || tt.HasText(working) {
-		t.Fatalf("subagent rows show a status text or lost their names: %q", tt.Texts())
+	// Docked assistants expose their active status without a second disclosure.
+	if !tt.HasText("Planner") || !tt.HasText("Reviewer") || !tt.HasText(working) {
+		t.Fatalf("subagent rows lost status or names: %q", tt.Texts())
 	}
 	planner, ok := tt.AccessByRole(ui.RoleButton, "Planner")
 	if !ok || planner.Description != working {
@@ -224,7 +257,7 @@ func TestOverviewChildRowsAndChangesFold(t *testing.T) {
 	}
 
 	// Changes shown whole end in a fold row; Output stays capped.
-	fold, all, outputAll := en("chat_assets_fold"), en("chat_assets_all")+fmt.Sprintf(" %d", files), en("chat_assets_all")+" 4"
+	fold, all, outputAll := en("chat_assets_fold"), en("chat_assets_show_more")+fmt.Sprintf(" %d", files), en("chat_assets_show_more")+" 5"
 	if _, ok := tt.AccessByRole(ui.RoleButton, fold); ok {
 		t.Fatal("a capped list shows a fold row")
 	}
@@ -234,7 +267,7 @@ func TestOverviewChildRowsAndChangesFold(t *testing.T) {
 		_, ok := tt.AccessByRole(ui.RoleButton, label)
 		return ok
 	}
-	if hasButton(all) || !hasButton(outputAll) || tt.HasText("Last artifact") {
+	if hasButton(all) || !hasButton(outputAll) || hasButton("Last artifact") {
 		t.Fatalf("showing the changes whole changed another section: %q", tt.Texts())
 	}
 	tt.Scroll(200, 400, 0, 1000000)
@@ -274,23 +307,23 @@ func TestOverviewSectionChevron(t *testing.T) {
 	const scale = 2
 	tt.SetScale(scale)
 	title := i18n.In("en", "chat_assets_progress")
-	h, ok := tt.AccessByRole(ui.RoleButton, title)
+	h, ok := tt.AccessByRole(ui.RoleDisclosure, title)
 	tally, counted := tt.Find("1/1")
 	if !ok || !counted {
 		t.Fatalf("no progress heading or tally: %q", tt.Texts())
 	}
 	r := h.Bounds
-	// Measure the ink in the slot after the title rather than comparing full snapshots.
+	// The leading tree arrow stays visible without hover in both states.
 	ink := func() image.Rectangle {
 		t.Helper()
-		current, _ := tt.AccessByRole(ui.RoleButton, title)
+		current, _ := tt.AccessByRole(ui.RoleDisclosure, title)
 		count, _ := tt.Find("1/1")
 		if current.Bounds != r || count != tally {
 			t.Fatalf("the title or tally moved: %v -> %v, %v -> %v", r, current.Bounds, tally, count)
 		}
 		img := tt.Image()
 		const slot = 14
-		x0, y0 := int(scale*(r.X+r.W-slot)), int(scale*(r.Y+(r.H-slot)/2))
+		x0, y0 := int(scale*r.X), int(scale*(r.Y+(r.H-slot)/2))
 		bg := int(img.RGBAAt(x0, y0).R)
 		var drawn image.Rectangle
 		for y := y0; y < y0+scale*slot; y++ {
@@ -302,8 +335,8 @@ func TestOverviewSectionChevron(t *testing.T) {
 		}
 		return drawn
 	}
-	if got := ink(); !got.Empty() {
-		t.Fatalf("the expanded chevron is visible without hover: %v", got)
+	if got := ink(); got.Dx() <= got.Dy() {
+		t.Fatalf("missing expanded tree chevron: %v", got)
 	}
 	tt.Move(r.X+r.W/2, r.Y+r.H/2)
 	if got := ink(); got.Dx() <= got.Dy() {
@@ -314,8 +347,8 @@ func TestOverviewSectionChevron(t *testing.T) {
 		t.Fatalf("folding under hover did not show a right chevron: %v", got)
 	}
 	tt.Move(0, 0)
-	if got := ink(); !got.Empty() {
-		t.Fatalf("the folded chevron is visible without hover: %v", got)
+	if got := ink(); got.Dy() <= got.Dx() {
+		t.Fatalf("missing folded tree chevron: %v", got)
 	}
 }
 
@@ -339,7 +372,7 @@ func TestOverviewMoreRowMatchesExpandRow(t *testing.T) {
 		Load: func(more bool) { loaded = append(loaded, more) },
 	}
 	tt := overviewSectionTester(&composer.OverviewState{Docked: true}, o)
-	allRow, ok := tt.AccessByRole(ui.RoleButton, en("chat_assets_all")+" 4")
+	allRow, ok := tt.AccessByRole(ui.RoleButton, en("chat_assets_show_more")+" 4")
 	if !ok {
 		t.Fatalf("no expand row: %q", tt.Texts())
 	}
@@ -391,6 +424,83 @@ func TestOverviewChangeLineColumnsAligned(t *testing.T) {
 	for _, label := range []string{"−49", "+43", "−55"} {
 		if got := rightEdge(label); got != wantRemRight {
 			t.Fatalf("trailing count %q right edge = %.1f, want %.1f", label, got, wantRemRight)
+		}
+	}
+}
+
+func TestOverviewDisclosureContrast(t *testing.T) {
+	uitest.Parallel(t)
+	for _, mode := range []theme.Mode{theme.Light, theme.Dark} {
+		state := &composer.OverviewState{Docked: true}
+		o := &composer.Overview{Session: true, Steps: []conversation.Step{{Text: "Check layout", State: conversation.StepCompleted}}, Changes: []composer.OverviewChange{{Path: "README.md", Added: 1}}}
+		tt := uitest.New(func(c *ui.Context) {
+			theme.Apply(c, "", mode)
+			ui.Column(c).Fill().Background(theme.Of(c).Background).Children(func() { composer.OverviewPanel(c, state, o) })
+		}, 400, 420, 1, "en", uitest.Quiet)
+		tt.Frame()
+		title := i18n.In("en", "chat_assets_progress")
+		label, ok := tt.Find(title)
+		if !ok {
+			t.Fatalf("missing progress: %q", tt.Texts())
+		}
+		heading, ok := tt.AccessByRole(ui.RoleDisclosure, title)
+		if !ok {
+			t.Fatal("missing progress disclosure")
+		}
+		r := heading.Bounds
+		x, y := int(r.X+r.W*0.62), int(r.Y+r.H/2)
+		bg := tt.Image().RGBAAt(x, y)
+		contrast := func() int {
+			img := tt.Image()
+			peak := 0
+			for y := int(label.Y); y < int(label.Y+label.H); y++ {
+				for x := int(label.X); x < int(label.X+label.W); x++ {
+					d := int(img.RGBAAt(x, y).R) - int(bg.R)
+					peak = max(peak, d, -d)
+				}
+			}
+			return peak
+		}
+		label.X += 23
+		tally, ok := tt.Find("1/1")
+		if !ok {
+			t.Fatal("missing progress tally")
+		}
+		label.W = tally.X - label.X - 5
+		idle := contrast()
+		tt.Move(float32(x), float32(y))
+		tt.Frame()
+		if hover := contrast(); hover <= idle || tt.Image().RGBAAt(x, y) != bg {
+			t.Fatalf("mode %d: hover should increase text contrast only (%d -> %d)", mode, idle, hover)
+		}
+	}
+}
+
+func TestOverviewChangeHoverPadding(t *testing.T) {
+	uitest.Parallel(t)
+	o := &composer.Overview{Session: true, Changes: []composer.OverviewChange{{Path: "demo.go", Added: 21, Removed: 4}}}
+	state := &composer.OverviewState{Docked: true}
+	tt := uitest.New(func(c *ui.Context) {
+		theme.Apply(c, "", theme.Dark)
+		ui.Column(c).Fill().Background(theme.Of(c).Background).Children(func() { composer.OverviewPanel(c, state, o) })
+	}, 360, 260, 1, "en", uitest.Quiet)
+	tt.Frame()
+	row, ok := tt.AccessByRole(ui.RoleButton, "demo.go")
+	if !ok {
+		t.Fatal("no change row")
+	}
+	b := row.Bounds
+	y := int(b.Y + b.H/2)
+	idle := tt.Image().RGBAAt(18, y)
+	tt.Move(132, float32(y))
+	tt.Frame()
+	current, _ := tt.AccessByRole(ui.RoleButton, "demo.go")
+	if current.Bounds != b || b.X != composer.OverviewInset-7 || b.W != 360-2*b.X {
+		t.Fatalf("uneven padding or moving hit target: %v -> %v", b, current.Bounds)
+	}
+	for _, x := range []int{18, 341} {
+		if tt.Image().RGBAAt(x, y) == idle {
+			t.Fatalf("missing hover gutter at x=%d", x)
 		}
 	}
 }

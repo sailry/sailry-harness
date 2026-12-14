@@ -1,6 +1,9 @@
 sidebar_workspace: 工作空間
 sidebar_local_host: 本機主機
-chat_assets_current: 目前工作階段
+chat_assets_current: 工作階段上下文
+chat_assets_bot: Bot 上下文
+chat_assets_group: 群組上下文
+chat_assets_generated: 已產生的成果
 chat_assets_usage: 上下文用量
 chat_assets_project: 專案工作階段
 chat_assets_title: "活動"
@@ -8,8 +11,8 @@ live_read_busy: "等待主機回應"
 approval_busy: "審批處理中"
 notification_details: "詳情"
 chat_assets_activity: "助手"
-chat_assets_progress: "進度"
-chat_assets_output: "輸出"
+chat_assets_progress: 任務進度
+chat_assets_output: 工作階段成果
 chat_assets_sources: "來源"
 chat_assets_no_activity: "暫無助手"
 chat_assets_no_progress: "暫無任務進度"
@@ -1458,7 +1461,7 @@ message_text_large: "稍大"
 message_text_extra_large: "特大"
 settings_appearance: "外觀"
 settings_conversation: "會話"
-settings_conversation_description: "調整會話訊息的顯示方式"
+settings_conversation_description: "設定會話執行、個人指令與訊息顯示方式"
 settings_custom_prompt: "自訂提示詞"
 settings_custom_prompt_description: "適用於此主機上的所有後續對話回合"
 settings_custom_prompt_placeholder: "輸入希望助理遵循的指示"
@@ -1479,7 +1482,7 @@ settings_security: "安全"
 settings_plugins: "外掛"
 settings_mcp: "MCP"
 settings_providers: "模型"
-settings_media: "媒體模型"
+settings_media: "AI 能力"
 settings_agents: "子智能體"
 settings_skills: "技能"
 settings_connections: "裝置"
@@ -1494,7 +1497,7 @@ settings_security_description: "管理執行 Node 的命令與隔離權限"
 settings_plugins_description: "管理已安裝外掛"
 settings_mcp_description: "檢視與配置可供會話使用的 MCP 工具服務"
 settings_providers_description: "管理會話使用的供應商、認證和模型"
-settings_media_description: "管理影像、音訊和影片任務使用的模型"
+settings_media_description: "為每項能力選擇模型"
 settings_agents_description: "配置子智能體的模型和提示詞"
 settings_skills_description: "管理可供會話使用的技能"
 settings_connections_description: "管理執行端和手機"
@@ -1713,7 +1716,7 @@ host_sampling: "等待取樣"
 host_sampling_failed: "主機資料未更新"
 host_disk_read: "讀取"
 host_disk_write: "寫入"
-host_node_uptime: "Sailry 執行"
+host_node_uptime: "%{app} 執行"
 host_cores: "%{count} 核"
 host_load: "負載"
 host_core: "核心 %{index} · %{value}"
@@ -2334,12 +2337,12 @@ computer_permissions_refresh: "重新檢測"
 permission_request: "請求授權"
 permission_title: "系統權限"
 settings_permissions: "權限"
-settings_permissions_description: "Sailry 的系統訪問權限"
+settings_permissions_description: "%{app} 的系統訪問權限"
 permission_full_disk: "完全磁碟訪問"
 permission_continue: "繼續"
-permission_disk_help: "若列表中沒有 Sailry，點選 + 新增或將應用拖入列表"
+permission_disk_help: "若列表中沒有 %{app}，點選 + 新增或將應用拖入列表"
 permission_show_app: "顯示應用"
-permission_app_unavailable: "請使用已安裝的 Sailry 應用授權"
+permission_app_unavailable: "請使用已安裝的 %{app} 應用授權"
 permission_screen: "螢幕錄製"
 permission_accessibility: "輔助功能"
 permission_microphone: "麥克風"
@@ -2395,7 +2398,7 @@ dictation_failed: "語音識別失敗，請重試"
 dictation_cancelled: "已取消"
 dictation_empty: "未識別到語音"
 settings_dictation: "語音輸入"
-settings_dictation_description: "在本機識別語音，結果填入訊息草稿"
+settings_dictation_description: "辨識語音並填入訊息草稿"
 dictation_input: "輸入"
 dictation_microphone_label: "麥克風"
 dictation_microphone_default: "系統預設"
@@ -2429,7 +2432,7 @@ composer_timed_responses: "測速響應"
 composer_timed_output: "測速輸出"
 composer_back: "返回"
 app_exit: "退出"
-app_exit_confirm: "退出 Sailry"
+app_exit_confirm: "退出 %{app}"
 app_exit_description: "本機正在執行的任務和終端將停止"
 tool_session_title: "設定會話標題"
 files_open_failed: "無法開啟檔案"
@@ -2556,6 +2559,8 @@ tool_raw_result: "檢視原始結果"
 
 compaction_settings_load_failed: "無法讀取壓縮設定"
 compaction_settings_conflict: "壓縮設定已變更，請重試"
+settings_compaction_threshold: "壓縮閾值"
+teams_concurrency_description: "每個對話同時執行的子智能體上限"
 compaction_settings_failed: "無法儲存壓縮設定"
 compaction_settings_unknown: "儲存結果未確認，請重試"
 project_archived: 已歸檔
@@ -2639,13 +2644,13 @@ git_switch_confirm: 切換到 %{branch}
 git_switch_confirm_action: 切換
 git_switch_confirm_detail: 使用此工作樹的會話、終端和已開啟的檔案都會切換到這個分支。
 reference_load_failed: 無法載入引用
-host_ssh_windows_pairing: 在 Windows 上請安裝並開啟 Sailry 桌面版，再使用配對碼新增主機。
+host_ssh_windows_pairing: 在 Windows 上請安裝並開啟 %{app} 桌面版，再使用配對碼新增主機。
 provider_cap_understands: 理解
 provider_cap_can: 支援
 media_image: 圖片
 media_video: 影片
 media_speech: 語音
-media_load_failed: 無法讀取媒體模型
+media_load_failed: "無法讀取 AI 能力設定"
 panel_history_empty: 尚無歷史記錄
 panel_documents_empty: 尚無文件
 host_check_status: 檢查狀態
@@ -2678,9 +2683,9 @@ backup_last: 上次備份
 backup_last_done: 已完成
 backup_last_skipped: 已略過 %{count} 項
 backup_restart_restored: 使用還原的資料重新啟動
-backup_restart_consequence: Sailry 將使用還原的資料重新啟動，目前的資料資料夾會以加上日期的名稱保留在旁邊
+backup_restart_consequence: "%{app} 將使用還原的資料重新啟動，目前的資料資料夾會以加上日期的名稱保留在旁邊"
 backup_restart_invalid: 還原的資料無法使用，未做任何變更
-backup_restart_failed: Sailry 無法切換到還原的資料
+backup_restart_failed: "%{app} 無法切換到還原的資料"
 port_count: '%{count} 個連接埠'
 queue_messages_one: 1 則訊息排隊中
 queue_messages_count: '%{count} 則訊息排隊中'
@@ -2698,3 +2703,20 @@ tool_summary_other: "%{label} %{count} 次"
 tool_summary_separator: "，"
 connections_phone_code: "這是手機連接碼，請在手機上掃碼"
 connections_sync_error: "執行端「%{name}」同步失敗：%{reason}"
+ai_dimension: "向量維度"
+ai_off: "關閉"
+ai_embedding: "向量化"
+ai_rerank: "重新排序"
+ai_transcription: "語音辨識"
+ai_background: "允許背景索引傳送文件"
+ai_plugin: "允許外掛發出決策請求"
+voice_chat_start: "開始語音對話"
+voice_chat_stop: "結束語音對話"
+voice_chat_submit: "立即傳送"
+voice_chat_interrupt: "中斷"
+voice_chat_listening: "聆聽中"
+voice_chat_thinking: "思考中"
+voice_chat_speaking: "播報中"
+voice_chat_failed: "語音對話失敗"
+voice_chat_unavailable: "請先設定語音辨識和語音合成"
+dictation_api_missing: "請先設定語音辨識"

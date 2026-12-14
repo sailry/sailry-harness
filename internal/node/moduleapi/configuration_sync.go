@@ -4,7 +4,7 @@ import (
 	"context"
 	"encoding/json"
 
-	"github.com/sailry/sailry-harness/internal/node/store"
+	"github.com/sailry/sailry-harness/internal/node/contract"
 )
 
 // ConfigurationSyncParticipant contributes one versioned JSON section to a
@@ -15,7 +15,7 @@ type ConfigurationSyncParticipant interface {
 	ApplyConfiguration(context.Context, ConfigurationWriter, json.RawMessage) error
 }
 
-type ConfigurationValue = store.ModuleConfigurationValue
+type ConfigurationValue = contract.ModuleConfigurationValue
 
 // Keys are personal to the current user and constrained to the registered module.
 type ConfigurationReader interface {

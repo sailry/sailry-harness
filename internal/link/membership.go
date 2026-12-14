@@ -7,27 +7,12 @@ import (
 	"strings"
 	"unicode"
 
+	"github.com/sailry/sailry-harness/internal/link/contract"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
-// InvitationScope is captured by the endpoint sharing the invitation. User is
-// meaningful only on a Node; it is never accepted from a pairing claimant.
-type InvitationScope struct {
-	Kind              protocol.InvitationKind
-	ConfigurationSync bool
-	User              *protocol.UserID
-}
-
-type PeerRelationship struct {
-	ID                protocol.NodeID   `json:"id"`
-	Name              string            `json:"name,omitempty"`
-	Direct            bool              `json:"direct"`
-	DirectDirection   PeerDirection     `json:"direct_direction,omitempty"`
-	MyDevice          bool              `json:"my_device"`
-	Removed           bool              `json:"removed"`
-	Sources           []protocol.NodeID `json:"sources"`
-	DirectoryRevision uint64            `json:"directory_revision"`
-}
+type InvitationScope = contract.InvitationScope
+type PeerRelationship = contract.PeerRelationship
 
 // MembershipStore extends persistent peer stores. The base interface remains
 // usable by transports that do not support identity invitations or directories.

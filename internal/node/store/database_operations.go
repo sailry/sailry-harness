@@ -6,38 +6,14 @@ import (
 	"strings"
 	"unicode"
 
+	"github.com/sailry/sailry-harness/internal/node/contract"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
-// DatabaseOperation is everything an external database operation needs after
-// the storage lease is released. It carries secrets: never log, encode or
-// return it to a controller.
-type DatabaseOperation struct {
-	Profile  protocol.DatabaseProfile
-	Password protocol.Secret
-	// Ssh is set only for an SSH-tunnelled profile.
-	Ssh   *DatabaseTunnel
-	Query *DatabaseQuery
-	// Browse is set only for browse_database.
-	Browse *DatabaseBrowse
-	// Storage is the Node profile directory external SQLite must not access.
-	Storage string
-}
-
-type DatabaseTunnel struct {
-	Profile    protocol.SshProfile
-	Credential protocol.SshCredential
-}
-
-type DatabaseQuery struct {
-	Sql       string
-	RowLimit  int
-	TimeoutMs uint64
-}
-
-type DatabaseBrowse struct {
-	Database *string
-}
+type DatabaseOperation = contract.DatabaseOperation
+type DatabaseTunnel = contract.DatabaseTunnel
+type DatabaseQuery = contract.DatabaseQuery
+type DatabaseBrowse = contract.DatabaseBrowse
 
 // PrepareDatabase validates test_database, check_database, browse_database or
 // query_database against the saved profile and reads its secret and tunnel

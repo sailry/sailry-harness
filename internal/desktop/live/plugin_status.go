@@ -136,7 +136,10 @@ func (r *Runtime) statusFeed(scope protocol.PluginUiStatusScope) *pluginStatusFe
 
 func (r *Runtime) pluginStatusAfterFrame() {
 	for key, feed := range r.pluginStatus {
-		if !pluginViewScopeExists(r, protocol.PluginContext{Worktree: feed.scope.Worktree, Session: feed.scope.Session}) {
+		// Hidden scopes can resubscribe on demand. Only an open popover or
+		// an unsettled request has local state that must survive a switch.
+		unused := !feed.seen && len(feed.open) == 0 && len(feed.pending) == 0
+		if unused || !pluginViewScopeExists(r, protocol.PluginContext{Worktree: feed.scope.Worktree, Session: feed.scope.Session}) {
 			if feed.cancel != nil {
 				feed.cancel()
 			}

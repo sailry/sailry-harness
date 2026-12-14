@@ -5,13 +5,12 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"os"
 	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
-	"unicode/utf8"
 
+	"github.com/sailry/sailry-harness/internal/node/contract"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
@@ -54,26 +53,7 @@ func PreparePaths(command protocol.Command) (PreparedPaths, error) {
 	return PreparedPaths{Path: canonical}, err
 }
 
-func WorkspaceDirectory(path string) (string, error) {
-	if !filepath.IsAbs(path) {
-		return "", invalid("worktree path must be absolute")
-	}
-	canonical, err := filepath.EvalSymlinks(path)
-	if err != nil {
-		return "", invalid("project directory is not accessible on this Node")
-	}
-	info, err := os.Stat(canonical)
-	if err != nil {
-		return "", invalid("project directory is not accessible on this Node")
-	}
-	if !info.IsDir() {
-		return "", invalid("project path is not a directory")
-	}
-	if !utf8.ValidString(canonical) {
-		return "", invalid("project path is not UTF-8")
-	}
-	return canonical, nil
-}
+func WorkspaceDirectory(path string) (string, error) { return contract.WorkspaceDirectory(path) }
 
 func validateProject(name, path string, appearance protocol.ProjectsAppearance) error {
 	if strings.TrimSpace(name) == "" || len(name) > 128 || len(path) > 4096 || !filepath.IsAbs(path) {
@@ -294,11 +274,7 @@ func updateProject(ctx context.Context, db *sql.Conn, input protocol.CommandUpda
 	return protocol.Output{Kind: "project", Data: value}, []protocol.Event{{Kind: "project_changed", Data: value}}, err
 }
 
-// ProjectRemoval lists what the Node closes before a removal is recorded.
-type ProjectRemoval struct {
-	Terminals []protocol.TerminalInfo
-	Sessions  []protocol.SessionID
-}
+type ProjectRemoval = contract.ProjectRemoval
 
 // PlanProjectRemoval validates a removal and lists the project's terminals
 // that are not closed and its sessions, whose background commands stop. A

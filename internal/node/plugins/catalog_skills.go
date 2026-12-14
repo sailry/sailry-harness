@@ -38,6 +38,9 @@ func officialSkillEntry(packageName string, skill protocol.PluginSkill, bundled 
 }
 
 func BundledSkillEntries(ctx context.Context) ([]protocol.PluginSkillcatalogEntry, error) {
+	if !SkillsEnabled {
+		return nil, SkillsUnavailable()
+	}
 	return bundledSkillEntries(ctx, nil)
 }
 
@@ -174,6 +177,9 @@ func (manager *Manager) officialSkillEntries(ctx context.Context) ([]protocol.Pl
 }
 
 func (manager *Manager) SkillCatalog(ctx context.Context, source protocol.PluginSkillcatalogSource, query string, page uint32, force bool) (protocol.PluginSkillcatalogPage, error) {
+	if !SkillsEnabled {
+		return protocol.PluginSkillcatalogPage{}, SkillsUnavailable()
+	}
 	result := protocol.DefaultPluginSkillcatalogPage()
 	result.QueryScope, result.Page = protocol.PluginSkillcatalogQueryScopeCatalog, page
 	if page == 0 || len(query) > 4096 || strings.ContainsRune(query, 0) {

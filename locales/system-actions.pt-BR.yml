@@ -1,7 +1,7 @@
 reader_read: "Ler em voz alta"
 reader_stop: "Parar leitura"
 reader_failed: "Não foi possível ler"
-shortcut_activate: "Mostrar Sailry"
+shortcut_activate: "Mostrar %{app}"
 shortcut_selection: "Usar texto selecionado"
 shortcut_previous_conversation: "Conversa anterior"
 shortcut_next_conversation: "Próxima conversa"

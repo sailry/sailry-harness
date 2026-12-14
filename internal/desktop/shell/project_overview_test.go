@@ -22,9 +22,9 @@ func TestProjectOverviewSelection(t *testing.T) {
 	archivedLast := &viewmodel.Conversation{Node: "local", ID: "archived-last", Title: "Match archived last", Archived: true}
 	project := &viewmodel.Project{ID: "project", Host: "local", Name: "Project", Path: "/project",
 		Conversations: []*viewmodel.Conversation{first, hidden, filtered, foreign, middle, last, single, archivedFirst, archivedLast}}
-	a := NewLive(&viewmodel.Data{Projects: []*viewmodel.Project{project}, Workspace: &viewmodel.Workspace{
+	a := NewLiveWithAssembly(&viewmodel.Data{Projects: []*viewmodel.Project{project}, Workspace: &viewmodel.Workspace{
 		Hosts: []viewmodel.Host{{ID: "local", Name: "Local", Local: true}},
-	}})
+	}}, projectTestAssembly())
 	a.NavOpen = false
 	var opened []*viewmodel.Conversation
 	a.OpenProject(project, ProjectActions{
@@ -94,7 +94,7 @@ func TestProjectOverviewSelection(t *testing.T) {
 	selected(first, false)
 	rowClick(ui.Cmd, first)
 
-	a.overview.search = "MATCH"
+	a.overview.Search = "MATCH"
 	settle(tt)
 	archive := i18n.In("en", "workspace_archive")
 	menuAction(first, archive, false, first)
@@ -132,4 +132,23 @@ func TestProjectOverviewSelection(t *testing.T) {
 	click(t, tt, i18n.In("en", "workspace_sessions"))
 	settle(tt)
 	selected(first, false)
+}
+
+func projectTestAssembly() Assembly {
+	return Assembly{EnableProjects: true, ProjectOverviewRenderer: TestHarnessAssembly().ProjectOverviewRenderer}
+}
+
+func TestOmittedModuleViewsStayInactive(t *testing.T) {
+	p := &viewmodel.Project{Host: "local", ID: "project"}
+	a := NewLiveWithAssembly(&viewmodel.Data{Workspace: &viewmodel.Workspace{}, Projects: []*viewmodel.Project{p}}, Assembly{})
+	before := a.Page
+	a.OpenProject(p, ProjectActions{})
+	if a.Page != before || a.overview != nil {
+		t.Fatal("absent project module took ownership of the page")
+	}
+	a.ShowKnowledge(&Reading{})
+	if a.dialog() {
+		t.Fatal("absent knowledge viewer captured window shortcuts")
+	}
+	a.CloseKnowledge()
 }

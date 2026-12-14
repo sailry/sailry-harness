@@ -146,7 +146,9 @@ func (node *Node) warmMCP(ctx context.Context, warmed map[string]string) {
 		if installed, err = store.ReadPluginInfos(ctx, db); err != nil {
 			return err
 		}
-		connections, err = store.Connections(ctx, db)
+		if connectorsCompiled {
+			connections, err = store.Connections(ctx, db)
+		}
 		return err
 	})
 	if err != nil {

@@ -22,7 +22,7 @@ type usageObserverBody struct {
 	usage     UsageMetadata
 }
 
-func observeUsage(response *http.Response, family string) *usageObserverBody {
+func observeUsage(response *http.Response, family string) usageObserver {
 	reader, writer := io.Pipe()
 	observed := &usageObserverBody{body: response.Body, writer: writer, done: make(chan struct{}), usage: UsageMetadata{Precise: true}}
 	decoder := ssestream.NewDecoder(&http.Response{Header: response.Header.Clone(), Body: reader})

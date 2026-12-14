@@ -20,7 +20,7 @@ skills_compatibility: Compatibility
 skills_repository: Git repository
 skills_repository_hint: Repository URL
 settings_conversation: Conversation
-settings_conversation_description: Adjust how conversation messages are displayed
+settings_conversation_description: Configure conversation execution, personal instructions and message display
 settings_custom_prompt: "Custom prompt"
 settings_custom_prompt_description: "Applies to future turns in all sessions on this host"
 settings_custom_prompt_placeholder: "Enter instructions for the assistant"
@@ -325,7 +325,7 @@ provider_cap_can: Can
 media_image: Image
 media_video: Video
 media_speech: Speech
-media_load_failed: Could not read media models
+media_load_failed: "Could not load AI capabilities"
 panel_history_empty: No history yet
 panel_documents_empty: No documents yet
 host_check_status: Check status
@@ -361,9 +361,9 @@ backup_last: Last backup
 backup_last_done: Completed
 backup_last_skipped: "%{count} items skipped"
 backup_restart_restored: Restart with restored profile
-backup_restart_consequence: Sailry restarts on the restored profile. The current data folder is kept beside it under a dated name
+backup_restart_consequence: "%{app} restarts on the restored profile. The current data folder is kept beside it under a dated name"
 backup_restart_invalid: The restored profile cannot be used; nothing was changed
-backup_restart_failed: Sailry could not switch to the restored profile
+backup_restart_failed: "%{app} could not switch to the restored profile"
 git_copy_commit_id: Copy commit ID
 git_cherry_pick_confirm: Apply this commit to the current branch
 git_diff_side_by_side: Side by side

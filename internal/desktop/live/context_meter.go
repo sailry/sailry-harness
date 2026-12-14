@@ -335,7 +335,8 @@ func (r *Runtime) contextPeersCacheKey(parent protocol.Session) (bool, uint64) {
 	snap := r.snapshot()
 	found := false
 	h := uint64(14695981039346656037)
-	for _, s := range snap.Sessions {
+	for i := range snap.Sessions {
+		s := &snap.Sessions[i]
 		if s.Delegation == nil || *s.Delegation == nil || (**s.Delegation).Session != parent.ID {
 			continue
 		}
@@ -354,8 +355,8 @@ func (r *Runtime) contextPeersCacheKey(parent protocol.Session) (bool, uint64) {
 		h = catalogMixBytes(h, s.ID[:])
 		h = catalogMixU64(h, s.CreationOrder)
 		h = catalogMixString(h, s.Config.Model)
-		h = catalogMixString(h, sessionPeerStatus(s))
-		rid := sessionDelegatedRole(s)
+		h = catalogMixString(h, sessionPeerStatus(*s))
+		rid := sessionDelegatedRole(*s)
 		h = catalogMixBytes(h, rid[:])
 		if r.controller != nil {
 			if pageRev, statsVer, ok := r.controller.ConversationStatisticsVersion(s.ID); ok {
@@ -391,9 +392,10 @@ func peerStatusPriority(status string) int {
 func (r *Runtime) buildContextPeers(parent protocol.Session, primaryStats *conversation.ContextStats) []conversation.ContextMeterPeer {
 	snap := r.snapshot()
 	var children []protocol.Session
-	for _, s := range snap.Sessions {
+	for i := range snap.Sessions {
+		s := &snap.Sessions[i]
 		if s.Delegation != nil && *s.Delegation != nil && (**s.Delegation).Session == parent.ID {
-			children = append(children, s)
+			children = append(children, *s)
 		}
 	}
 	if len(children) == 0 {

@@ -13,7 +13,7 @@ import (
 	"sync"
 
 	"github.com/sailry/sailry-harness/internal/core"
-	"github.com/sailry/sailry-harness/internal/node/computer"
+	"github.com/sailry/sailry-harness/internal/node/computerlaunch"
 	"github.com/sailry/sailry-harness/internal/node/mcp"
 	"github.com/sailry/sailry-harness/internal/node/plugins"
 	"github.com/sailry/sailry-harness/internal/node/python"
@@ -55,6 +55,9 @@ func (owner *mcpLaunchOwner) close() error {
 }
 
 func (node *Node) prepareMCPLaunch(ctx context.Context, info protocol.PluginInfo, settings store.ResolvedPluginSettings, name string, server protocol.PluginMcpServer) (prepared mcp.Configuration, resultErr error) {
+	if !computerCompiled && computerServer(server) {
+		return prepared, computerUnavailable()
+	}
 	user, err := node.pluginRuntimeUser(ctx)
 	if err != nil {
 		return prepared, err
@@ -125,8 +128,8 @@ func (node *Node) prepareMCPLaunch(ctx context.Context, info protocol.PluginInfo
 		launch := &prepared.Launch
 		launch.Directory = filepath.Join(basePath, filepath.FromSlash(relative))
 		launch.Command = value.Command
-		if value.Command == computer.Token {
-			if launch.Command, err = computer.Executable(); err != nil {
+		if value.Command == computerlaunch.Token {
+			if launch.Command, err = computerlaunch.Executable(); err != nil {
 				return prepared, err
 			}
 		}
@@ -151,10 +154,10 @@ func (node *Node) prepareMCPLaunch(ctx context.Context, info protocol.PluginInfo
 			launch.Env[key] = expandMCP(content, packagePath, dataPath)
 		}
 		launch.Env["PLUGIN_ROOT"], launch.Env["PLUGIN_DATA"] = packagePath, dataPath
-		if value.Command == computer.Token {
-			computer.Session(launch.Env)
+		if value.Command == computerlaunch.Token {
+			computerlaunch.Session(launch.Env)
 			if home, declared := launch.Env["AGENT_DESKTOP_HOME"]; declared {
-				if err := computer.PrepareHome(dataPath, home); err != nil {
+				if err := computerlaunch.PrepareHome(dataPath, home); err != nil {
 					return prepared, &protocol.Fault{Code: protocol.ErrorCodeUnavailable, Message: "computer helper home is unavailable"}
 				}
 			}

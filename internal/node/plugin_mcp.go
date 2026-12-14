@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/sailry/sailry-harness/internal/node/computer"
+	"github.com/sailry/sailry-harness/internal/node/computerlaunch"
 	"github.com/sailry/sailry-harness/internal/node/mcp"
 	"github.com/sailry/sailry-harness/internal/node/plugins"
 	"github.com/sailry/sailry-harness/internal/node/store"
@@ -194,7 +194,9 @@ func (node *Node) projectPluginMCP(ctx context.Context, info *protocol.PluginInf
 		if replica, err = store.ConfigurationReplica(ctx, db); err != nil {
 			return err
 		}
-		connections, err = store.Connections(ctx, db)
+		if connectorsCompiled {
+			connections, err = store.Connections(ctx, db)
+		}
 		return err
 	})
 	if err != nil {
@@ -271,7 +273,7 @@ func (node *Node) projectPluginMCP(ctx context.Context, info *protocol.PluginInf
 		var err error
 		switch {
 		case computerServer(server):
-			_, err = computer.Executable()
+			_, err = computerlaunch.Executable()
 		case replica:
 			stdio, ok := server.Data.(*protocol.PluginMcpServerStdioPayload)
 			if ok && stdio.Command != "python" && stdio.Command != "python3" {

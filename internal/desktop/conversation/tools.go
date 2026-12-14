@@ -66,14 +66,21 @@ func (s *State) toggleFor(session, key string) {
 }
 
 // rowColor is the color of a row's icon and label, first match winning.
-func rowColor(p *theme.Palette, call Call) ui.Color {
+func rowColor(p *theme.Palette, call Call, hovered bool) ui.Color {
 	switch {
 	case call.Failed:
 		return p.Danger
 	case call.Pending || flagged(call):
 		return p.Warning
 	}
-	return p.MutedForeground
+	return activityInk(p, hovered)
+}
+
+func activityInk(p *theme.Palette, hovered bool) ui.Color {
+	if hovered {
+		return p.HeadingInk()
+	}
+	return p.SecondaryInk()
 }
 
 // flagged gives denied, interrupted and unexecuted calls, and background
@@ -102,7 +109,7 @@ func backgroundFailed(b *Background) bool {
 func summary(c *ui.Context, call Call, hovered, caret, open bool, sw *kit.Sweep) {
 	p := theme.Of(c)
 	size := textSize(c)
-	color := rowColor(p, call)
+	color := rowColor(p, call, hovered)
 	quiet := !call.Failed && !call.Pending && !flagged(call)
 
 	icon := icons.ByName(call.Icon)
@@ -143,7 +150,7 @@ func summary(c *ui.Context, call Call, hovered, caret, open bool, sw *kit.Sweep)
 	// A tool's count follows its label, which its calls share, so it stays
 	// put as the detail after it changes length with each call.
 	if call.count > 1 {
-		countMark(c, size, call.count)
+		countMark(c, size, call.count, color)
 	}
 	detail, code := call.Detail, call.Code
 	if detail != "" {
@@ -175,7 +182,7 @@ func summary(c *ui.Context, call Call, hovered, caret, open bool, sw *kit.Sweep)
 		}
 	}
 	if call.count <= 1 && !call.Running && !call.AwaitingModel {
-		metaMark(c, call, size)
+		metaMark(c, call, size, color)
 	}
 	if call.Failed {
 		failedMark(c, size)
@@ -188,9 +195,6 @@ func summary(c *ui.Context, call Call, hovered, caret, open bool, sw *kit.Sweep)
 		ch := ui.Icon(c, chevron).FontSize(caretSize(size)).Shrink(0).TextColor(color)
 		if call.wrap {
 			ch.Margin((rowHeight(size)-caretSize(size))/2, 0, 0, 0)
-		}
-		if !hovered {
-			ch.Opacity(0.45)
 		}
 	}
 }
@@ -252,6 +256,33 @@ func (s *State) pathRow(c *ui.Context, path string) {
 	sw := &kit.Sweep{}
 	row.Children(func() { summary(c, call, hovered, false, false, sw) }).OnClick(func() { s.follow(c, session, pathLink(path)) })
 	sw.Frame(row)
+}
+
+// A published document may have no workspace path. Open the captured file
+// through this transcript's actions rather than treating its name as a URL.
+func (s *State) publicationLinks(c *ui.Context, files []File) {
+	slot := s.renderSlot
+	if slot == "" {
+		slot = s.renderSession
+	}
+	list := s.lists[slot]
+	if list == nil || list.frame.actions == nil {
+		return
+	}
+	actions := list.frame.actions
+	for _, file := range files {
+		row := rowSize(ui.ButtonBase(c.Key(file.ID)).Label(file.Path), textSize(c), false).Gap(8).AlignSelf(ui.Start).MaxWidthPercent(100).Justify(ui.Start).Cursor(ui.CursorPointer)
+		row.Children(func() {
+			ui.Image(c, icons.FileTypeIcon(file.Path)).Size(16, 16).Fit(ui.Contain)
+			ui.Text(c, file.Path).FontSize(textSize(c)).SingleLine().TextColor(theme.Of(c).Primary)
+		}).OnClick(func() {
+			if file.Kind == OtherFile && !file.Document {
+				actions.FileAction(file, Reveal)
+			} else {
+				actions.OpenFile(file)
+			}
+		})
+	}
 }
 
 // disclosure is a row whose body shows below it on a rail while open.
@@ -327,10 +358,11 @@ func (s *State) detailedTools(c *ui.Context, calls []Call) {
 			return
 		}
 		head := conciseSummary(c, run)
-		kinds := toolKindRuns(run)
 		s.wrapping(c, "tool-run-"+run[0].ID, false, func(hovered, open bool, sw *kit.Sweep) {
 			summary(c, head, hovered, true, open, sw)
 		}, 8, 8, func(rail ui.Element) {
+			// Only expanded summaries need their per-tool rows.
+			kinds := toolKindRuns(run)
 			// When a single-tool run grows to multiple tools while expanded,
 			// preserve any already-expanded call by opening its new kind group.
 			prevKinds := ui.Local(rail, "kind-count", func() int { return len(kinds) })
@@ -344,7 +376,7 @@ func (s *State) detailedTools(c *ui.Context, calls []Call) {
 			}
 			*prevKinds = len(kinds)
 			if len(kinds) == 1 {
-				s.callRows(c, rail, run)
+				s.callRows(c, rail, kinds[0])
 				return
 			}
 			kindKey := func(j int) string {
@@ -355,7 +387,7 @@ func (s *State) detailedTools(c *ui.Context, calls []Call) {
 			}
 			s.rows(c, rail, len(kinds), kindKey, func(j int) {
 				if kindRun := kinds[j]; len(kindRun) == 1 {
-					s.row(c, kindRun[0])
+					s.row(c, *kindRun[0])
 				} else {
 					s.kindGroup(c, kindRun)
 				}
@@ -366,7 +398,7 @@ func (s *State) detailedTools(c *ui.Context, calls []Call) {
 
 // kindGroup is a tool's row of several calls: its latest call counting the
 // others (toolKindHead), opening to every call's own row.
-func (s *State) kindGroup(c *ui.Context, run []Call) {
+func (s *State) kindGroup(c *ui.Context, run []*Call) {
 	head := toolKindHead(run)
 	s.wrapping(c, "tool-kind-"+run[0].ID, false, func(hovered, open bool, sw *kit.Sweep) {
 		summary(c, head, hovered, true, open, sw)
@@ -376,20 +408,26 @@ func (s *State) kindGroup(c *ui.Context, run []Call) {
 // toolKindRuns gathers calls by tool, whatever their inputs, in the order
 // each tool first ran: a growing turn adds to its rows rather than adding
 // rows. A terminal call (a question, a plan review) keeps a row of its own.
-func toolKindRuns(calls []Call) [][]Call {
-	var runs [][]Call
-	at := map[string]int{}
-	for _, call := range calls {
-		key := "\x00" + call.ID
-		if !call.Terminal {
-			key = strings.Join([]string{call.Name, call.Icon, call.Label, call.LabelKey}, "\x00")
-		}
-		if i, ok := at[key]; ok {
-			runs[i] = append(runs[i], call)
+func toolKindRuns(calls []Call) [][]*Call {
+	// Unlike segments, these groups can interleave. Borrow only pointers for
+	// the current frame; don't copy each call and its output into a new slice.
+	type kindKey struct{ name, icon, label, labelKey string }
+	at := make(map[kindKey]int)
+	var runs [][]*Call
+	for i := range calls {
+		call := &calls[i]
+		if call.Terminal {
+			runs = append(runs, []*Call{call})
 			continue
 		}
-		at[key] = len(runs)
-		runs = append(runs, []Call{call})
+		key := kindKey{call.Name, call.Icon, call.Label, call.LabelKey}
+		j, ok := at[key]
+		if !ok {
+			j = len(runs)
+			at[key] = j
+			runs = append(runs, nil)
+		}
+		runs[j] = append(runs[j], call)
 	}
 	return runs
 }
@@ -397,8 +435,8 @@ func toolKindRuns(calls []Call) [][]Call {
 // toolKindHead is a tool's row: its latest call, active while any call runs,
 // with its color following the latest call, and counting its distinct inputs
 // so a file read four times counts once.
-func toolKindHead(run []Call) Call {
-	head := run[len(run)-1]
+func toolKindHead(run []*Call) Call {
+	head := *run[len(run)-1]
 	head.wrap = false
 	head.Output, head.Load, head.BackgroundDetail = nil, nil, nil
 	inputs := map[string]bool{}
@@ -480,12 +518,12 @@ func (s *State) revealRow(c *ui.Context, key, icon, label string, click func()) 
 	row.Children(func() { summary(c, call, hovered, false, false, sw) }).OnClick(click)
 }
 
-func (s *State) callRows(c *ui.Context, rail ui.Element, calls []Call) {
-	s.rows(c, rail, len(calls), func(i int) string { return "tools-" + calls[i].ID }, func(i int) { s.row(c, calls[i]) })
+func (s *State) callRows(c *ui.Context, rail ui.Element, calls []*Call) {
+	s.rows(c, rail, len(calls), func(i int) string { return "tools-" + calls[i].ID }, func(i int) { s.row(c, *calls[i]) })
 }
 
 func normalizeCallOutput(call Call) Call {
-	if call.Name == "generate_image" && call.Output != nil && len(call.Output.Images) > 0 {
+	if call.Name == "generate_image" && !call.EarlyPreview && call.Output != nil && len(call.Output.Images) > 0 {
 		// Generated pictures belong in the answer and output inventory. Keep the
 		// original references for reply embeds without repeating the preview here.
 		output := *call.Output
@@ -518,6 +556,7 @@ func (s *State) row(c *ui.Context, call Call) {
 					value := *output
 					if call.Output != nil {
 						value.Images = call.Output.Images
+						value.Publications = call.Output.Publications
 					}
 					call.Output = &value
 				} else if s.revealOpen == "tools-"+call.ID {
@@ -540,7 +579,8 @@ func (s *State) row(c *ui.Context, call Call) {
 		}
 		paths := pathList(call)
 		if call.Output != nil && (paths || !bare(call)) {
-			s.output(c, call.Output, paths)
+			generated := call.Name == "generate_image" && call.EarlyPreview
+			s.renderOutput(c, call.Output, paths, generated)
 		}
 		if card != nil {
 			card(c)
@@ -589,7 +629,7 @@ func (d *disclosureDetail) Close() error {
 // bare reports an output with nothing to display below its row.
 func bare(call Call) bool {
 	o := call.Output
-	if o.Table != nil || o.Diff != nil || o.Text != "" || o.Copy != nil || len(o.Images) > 0 || len(o.Notices) > 0 {
+	if o.Table != nil || o.Diff != nil || o.Text != "" || o.Copy != nil || len(o.Images) > 0 || len(o.Publications) > 0 || len(o.Notices) > 0 {
 		return false
 	}
 	return o.Failure == ""
@@ -610,6 +650,10 @@ func (s *State) notice(c *ui.Context, text string, tone ui.Color) {
 // output builds a call's result. A path list uses the file links in place
 // of the aggregate preview, while retaining other parts of the result.
 func (s *State) output(c *ui.Context, o *Output, paths bool) {
+	s.renderOutput(c, o, paths, false)
+}
+
+func (s *State) renderOutput(c *ui.Context, o *Output, paths, generated bool) {
 	p := theme.Of(c)
 	size := textSize(c)
 	box := ui.Column(c).Gap(4)
@@ -646,13 +690,16 @@ func (s *State) output(c *ui.Context, o *Output, paths bool) {
 			})
 			s.previewToggle(c, "text-more", full, len(lines), hidden)
 		}
+		if len(o.Publications) > 0 {
+			s.publicationLinks(c, o.Publications)
+		}
 		if len(o.Images) > 0 {
-			s.thumbnails(c, "output-images", o.Images, false)
+			s.imageList(c, "output-images", o.Images, false, generated)
 		}
 		for _, n := range o.Notices {
 			s.notice(c, n, p.MutedForeground)
 		}
-		if paths {
+		if paths || len(o.Publications) > 0 && o.Copy == nil && o.Text == "" && o.Table == nil && o.Diff == nil {
 			return
 		}
 		b := kit.IconButton(c.Key("copy"), icons.Copy, i18n.T(c, "tool_copy"), 20, false).
@@ -829,7 +876,7 @@ func (s *State) steps(c *ui.Context, key string, steps []Step, active bool) {
 	ui.Column(c.Key("progress-" + key)).Children(func() {
 		plain(c, "head", head)
 		Rail(c).Padding(4, 0, 8, railPad(textSize(c))).Children(func() {
-			ui.Scroll(c).MaxHeight(320).PaddingEnd(12).Children(func() { stepRows(c, steps, active, textSize(c), false) })
+			ui.Scroll(c).MaxHeight(320).PaddingEnd(12).Children(func() { stepRows(c, steps, active, textSize(c), false, false) })
 		})
 	})
 }
@@ -838,17 +885,19 @@ func (s *State) steps(c *ui.Context, key string, steps []Step, active bool) {
 // ones struck through, the step in progress shimmering while active. The
 // composer's task capsule shows them, in Kit's 14; the transcript shows
 // them in its text size (stepRows).
-func Steps(c *ui.Context, steps []Step, active bool) { stepRows(c, steps, active, 14, false) }
+func Steps(c *ui.Context, steps []Step, active bool) { stepRows(c, steps, active, 14, false, false) }
 
 // QuietSteps are Steps for a summary that lists a whole plan at a glance
 // (the session overview): a step to a line of 32 DIPs, cut short with its
 // whole text as the tooltip, the settled ones muted but not struck through.
-func QuietSteps(c *ui.Context, steps []Step, active bool) { stepRows(c, steps, active, 14, true) }
+func QuietSteps(c *ui.Context, steps []Step, active, stopped bool) {
+	stepRows(c, steps, active, 14, true, stopped)
+}
 
 // stepRows are Steps for text of size: each row 32 DIPs at 14 for a step
 // of one line, a long step wrapping whole under its first line's icon, or
 // cut to its one line in a summary.
-func stepRows(c *ui.Context, steps []Step, active bool, size float32, summary bool) {
+func stepRows(c *ui.Context, steps []Step, active bool, size float32, summary, stopped bool) {
 	p := theme.Of(c)
 	for i, st := range steps {
 		// A pending step is an empty circle, so only a settled one shows a
@@ -901,6 +950,13 @@ func stepRows(c *ui.Context, steps []Step, active bool, size float32, summary bo
 			}
 			if summary {
 				level(c, text.SingleLine().Tooltip(st.Text), size, false, st.Text)
+				if st.State == StepInProgress && (active || stopped) {
+					key, ink := "activity_running", p.Primary
+					if stopped {
+						key, ink = "turn_cancelled", p.SecondaryInk()
+					}
+					ui.Text(c, i18n.T(c, key)).FontSize(kit.RowFont).TextColor(ink).Shrink(0).SingleLine()
+				}
 				return
 			}
 			level(c, text, size, true, st.Text)
@@ -963,7 +1019,8 @@ func (s *State) children(c *ui.Context, kids []Child, actions Actions) {
 	p := theme.Of(c)
 	size := textSize(c)
 	done, total := childCounts(kids)
-	running, queued, stopping, failed := 0, 0, 0, 0
+	queued, stopping, failed := 0, 0, 0
+	active := false
 	for _, child := range kids {
 		if child.Status == ChildFailed {
 			failed++
@@ -974,20 +1031,18 @@ func (s *State) children(c *ui.Context, kids []Child, actions Actions) {
 		}
 		switch child.Status {
 		case ChildRunning:
-			running++
+			active = true
 		case ChildQueued:
 			queued++
 		case ChildStopping:
+			active = true
 			stopping++
 		}
 	}
 	label := i18n.T(c, "subagent_count", "completed", done-failed, "total", total)
-	states := make([]string, 0, 4)
+	states := make([]string, 0, 3)
 	if failed > 0 {
 		states = append(states, fmt.Sprintf("%s %d", i18n.T(c, "turn_failed"), failed))
-	}
-	if running > 0 {
-		states = append(states, fmt.Sprintf("%s %d", i18n.T(c, "chat_running"), running))
 	}
 	if stopping > 0 {
 		states = append(states, fmt.Sprintf("%s %d", i18n.T(c, "chat_stopping"), stopping))
@@ -998,9 +1053,8 @@ func (s *State) children(c *ui.Context, kids []Child, actions Actions) {
 	if len(states) > 0 {
 		label += ", " + strings.Join(states, ", ")
 	}
-	active := running+stopping > 0
 	s.disclosure(c, "children-"+cmp.Or(kids[0].Turn, kids[0].ID), func(hovered, open bool, sw *kit.Sweep) {
-		color := p.MutedForeground
+		color := activityInk(p, hovered)
 		childStack(c, kids, size)
 		// Laid out as the sweep draws it, running or not (summary).
 		span := ui.Span{Text: label, Size: size, Color: color}
@@ -1010,10 +1064,7 @@ func (s *State) children(c *ui.Context, kids []Child, actions Actions) {
 		if active {
 			sw.Text(c, t, span)
 		}
-		ch := ui.Icon(c, map[bool]*ui.SVG{true: icons.ChevronDown, false: icons.ChevronRight}[open]).FontSize(caretSize(size)).TextColor(color).Shrink(0)
-		if !hovered {
-			ch.Opacity(0.5)
-		}
+		ui.Icon(c, map[bool]*ui.SVG{true: icons.ChevronDown, false: icons.ChevronRight}[open]).FontSize(caretSize(size)).TextColor(color).Shrink(0)
 	}, 8, 0, func() {
 		ui.Column(c).Gap(8).Children(func() {
 			for _, k := range kids {
@@ -1039,40 +1090,52 @@ func child(c *ui.Context, k Child, actions Actions) {
 		key = "chat_status_unsynced"
 	}
 	status := i18n.T(c, key)
+	identity := cmp.Or(strings.TrimSpace(k.Bot), strings.TrimSpace(k.Model))
 	accessibleLabel := title
+	if identity != "" && identity != title {
+		accessibleLabel += ", " + identity
+	}
 	if status != "" {
 		accessibleLabel += ", " + status
 	}
 	b := rowSize(ui.ButtonBase(c.Key("child-"+cmp.Or(k.Turn, k.ID))).Label(accessibleLabel), size, false).
-		Gap(8).AlignSelf(ui.Start).MaxWidthPercent(100).Justify(ui.Start).Cursor(ui.CursorPointer)
+		Gap(6).AlignSelf(ui.Start).MaxWidthPercent(100).Justify(ui.Start).Cursor(ui.CursorPointer)
 	b.Children(func() {
 		if k.Status == ChildContinued {
-			ui.Icon(c, icons.ArrowRight).FontSize(rowIcon(size)).TextColor(p.MutedForeground).Shrink(0)
+			ui.Icon(c, icons.ArrowRight).FontSize(rowIcon(size)).TextColor(p.SecondaryInk()).Shrink(0)
 		} else {
 			childAvatar(c, k, rowIcon(size))
 		}
 		if !k.Unsynced && (k.Status == ChildRunning || k.Status == ChildStopping) {
-			levelSpan(c, kit.Shimmer(c, title, size, p.Foreground).Grow(1).Shrink(1).MinWidth(0), ui.Span{Text: title, Size: size}, size, false)
+			levelSpan(c, kit.Shimmer(c, title, size, p.Foreground).Shrink(1).MinWidth(0), ui.Span{Text: title, Size: size}, size, false)
 		} else {
-			level(c, ui.Text(c, title).FontSize(size).SingleLine().Ellipsis("…").Grow(1).Shrink(1).MinWidth(0).TextColor(p.Foreground), size, false, title)
+			level(c, ui.Text(c, title).FontSize(size).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0).TextColor(p.Foreground), size, false, title)
 		}
-		statusColor := p.MutedForeground
+		if identity != "" && identity != title {
+			// Fit both labels at natural width. On narrow rows let the
+			// longer task title give up more space than the agent name.
+			label := ui.Text(c.Key("identity"), identity).FontSize(size).SingleLine().Ellipsis("…").TextColor(p.SecondaryInk()).Shrink(0.65).MinWidth(0)
+			level(c, label, size, false, identity)
+		}
+		statusColor := p.SecondaryInk()
 		switch k.Status {
-		case ChildCompleted:
-			statusColor = p.Success
 		case ChildFailed, ChildInterrupted:
 			statusColor = p.Danger
 		case ChildStopping:
 			statusColor = p.Warning
 		}
-		ui.Text(c.Key("status"), status).FontSize(size).SingleLine().TextColor(statusColor).Shrink(0)
+		if k.Status != ChildCompleted && (k.Status != ChildRunning || k.Unsynced) {
+			ui.Text(c.Key("status"), status).FontSize(size).SingleLine().TextColor(statusColor).Shrink(0)
+		}
 		if k.Status == ChildFailed || k.Status == ChildInterrupted {
 			failedMark(c, size)
 		}
 	}).OnClick(func() { actions.OpenChild(k.ID) })
-	// The model it runs on is the tooltip's, keeping the row to its task.
-	if model := strings.TrimSpace(k.Model + " " + k.Effort); model != "" {
-		status += "\n" + model
+	if bot := strings.TrimSpace(k.Bot); bot != "" && bot != title {
+		status += "\n" + bot
+	}
+	if model := strings.TrimSpace(k.Model); model != "" {
+		status += "\n" + strings.TrimSpace(model+" "+k.Effort)
 	}
 	if k.Error != "" && (k.Status == ChildFailed || k.Status == ChildInterrupted) {
 		status += "\n" + k.Error

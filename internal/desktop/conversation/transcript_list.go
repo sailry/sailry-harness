@@ -2,6 +2,7 @@ package conversation
 
 import (
 	"context"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 )
@@ -15,6 +16,9 @@ type transcriptList struct {
 	olderTurn    string
 	olderVisible bool
 	olderRetry   bool
+	openingSince time.Time
+	openingRead  bool
+	wasLoading   bool
 	row          func(int)
 	paint        func(*ui.Painter, ui.Rect)
 	jump         func()

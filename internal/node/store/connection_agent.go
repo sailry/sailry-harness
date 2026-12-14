@@ -7,36 +7,11 @@ import (
 	"errors"
 	"slices"
 
+	"github.com/sailry/sailry-harness/internal/node/contract"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
-// ConnectionCatalog is what one conversation may see of the saved database
-// and SSH profiles. Credentials stay behind the Node workers.
-type ConnectionCatalog struct {
-	Bound     *protocol.ConnectionResource
-	Databases []protocol.DatabaseProfile
-	Ssh       []protocol.SshProfile
-}
-
-func (catalog ConnectionCatalog) Resources() []protocol.ConnectionResource {
-	resources := make([]protocol.ConnectionResource, 0, len(catalog.Databases)+len(catalog.Ssh))
-	for _, profile := range catalog.Databases {
-		resources = append(resources, databaseResource(profile.ID))
-	}
-	for _, profile := range catalog.Ssh {
-		resources = append(resources, sshResource(profile.ID))
-	}
-	return resources
-}
-
-func (catalog *ConnectionCatalog) Restrict(targets []protocol.ConnectionResource) {
-	catalog.Databases = slices.DeleteFunc(catalog.Databases, func(profile protocol.DatabaseProfile) bool {
-		return !containsConnection(targets, databaseResource(profile.ID))
-	})
-	catalog.Ssh = slices.DeleteFunc(catalog.Ssh, func(profile protocol.SshProfile) bool {
-		return !containsConnection(targets, sshResource(profile.ID))
-	})
-}
+type ConnectionCatalog = contract.ConnectionCatalog
 
 func ReadConnectionCatalog(ctx context.Context, db *sql.Conn, id protocol.SessionID) (ConnectionCatalog, error) {
 	session, err := ReadSession(ctx, db, id)

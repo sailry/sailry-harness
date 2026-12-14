@@ -791,6 +791,9 @@ func normalizeRegistrySkill(data []byte, source protocol.PluginSkillsRegistryRes
 }
 
 func (manager *Manager) DiscoverRegistry(ctx context.Context, source protocol.PluginSkillsRegistrySource) (protocol.PluginSkillsRegistryDiscovery, error) {
+	if !SkillsEnabled {
+		return protocol.PluginSkillsRegistryDiscovery{}, SkillsUnavailable()
+	}
 	resolved, files, err := manager.acquireRegistry(ctx, source, nil)
 	if err != nil {
 		return protocol.PluginSkillsRegistryDiscovery{}, err
@@ -811,6 +814,9 @@ func (manager *Manager) DiscoverRegistry(ctx context.Context, source protocol.Pl
 }
 
 func (manager *Manager) RegistryDocument(ctx context.Context, source protocol.PluginSkillsRegistryResolved) (protocol.PluginSkillsDocument, error) {
+	if !SkillsEnabled {
+		return protocol.PluginSkillsDocument{}, SkillsUnavailable()
+	}
 	resolved, files, err := manager.acquireRegistry(ctx, protocol.PluginSkillsRegistrySource{Namespace: &source.Namespace, Slug: source.Slug, Version: &source.Version}, &source)
 	if err != nil {
 		return protocol.PluginSkillsDocument{}, err
@@ -828,6 +834,9 @@ func (manager *Manager) RegistryDocument(ctx context.Context, source protocol.Pl
 }
 
 func (manager *Manager) InstallRegistry(ctx context.Context, source protocol.PluginSkillsRegistryResolved, name string) (protocol.PluginInfo, error) {
+	if !SkillsEnabled {
+		return protocol.PluginInfo{}, SkillsUnavailable()
+	}
 	if name != registryPackageName(source) {
 		return protocol.PluginInfo{}, packageFault("registry skill identity does not match")
 	}

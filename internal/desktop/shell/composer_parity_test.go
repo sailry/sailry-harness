@@ -402,15 +402,11 @@ func headerParity(t *testing.T) {
 		t.Fatalf("the preview's overview is empty: %+v", overview)
 	}
 	child := overview.Children[0]
-	// The subagents show as one summary row that lists them when pressed.
-	done := 0
-	for _, k := range overview.Children {
-		if k.Completed {
-			done++
-		}
+	// The docked section exposes each assistant directly.
+	label := fmt.Sprintf("%s %d", zh("chat_assets_activity"), len(overview.Children))
+	if section, ok := tt.AccessByRole(ui.RoleDisclosure, label); !ok || !section.Expanded {
+		t.Fatalf("expected the expanded assistant section %q", label)
 	}
-	pressButton(t, tt, zh("subagent_count", "completed", done, "total", len(overview.Children)))
-	tt.Frame()
 	var row ui.AccessInfo
 	for _, e := range tt.AccessAll() {
 		if e.Role == ui.RoleButton && e.Name == child.Name {

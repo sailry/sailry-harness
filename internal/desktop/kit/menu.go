@@ -93,8 +93,24 @@ type MenuOptions struct {
 	// CheckRight and Fill are kept for callers written before checked
 	// items lost their check mark; both are ignored now that every checked
 	// item shows the selected fill.
-	CheckRight bool
-	Fill       bool
+	CheckRight   bool
+	Fill         bool
+	modelKind    ModelKind
+	currentModel string
+	modelOptions func() ModelSelectProps
+}
+
+// SetModelSelection lets a product-specific menu share cancellation with
+// regular model controls while retaining its own rows and pricing.
+func (o *MenuOptions) SetModelSelection(kind ModelKind, current string) {
+	o.modelKind, o.currentModel = kind, current
+}
+
+// SetModelPicker offers a product menu to the assembly renderer. Options
+// are requested only while open and when a replacement is installed.
+func (o *MenuOptions) SetModelPicker(kind ModelKind, current string, options func() ModelSelectProps) {
+	o.SetModelSelection(kind, current)
+	o.modelOptions = options
 }
 
 // menuOpen keys the open state of the menus, by their id, on the root.
@@ -113,6 +129,10 @@ func MenuButton(c *ui.Context, id string, look func(b ui.Element), build func(m 
 		o = options[0]
 	}
 	open := menuState(c, id)
+	var selection *ModelSelection
+	if *open && o.modelKind != "" {
+		selection = TrackModelSelection(c, open, ModelSelectionRequest{Owner: id, Placement: "menu", Model: o.currentModel, Kinds: []ModelKind{o.modelKind}})
+	}
 	parts := ui.MenuBase(c, open)
 	b := parts.Trigger
 	look(b)
@@ -123,7 +143,18 @@ func MenuButton(c *ui.Context, id string, look func(b ui.Element), build func(m 
 	build(m)
 	var ch choice
 	parts.Popup(func(panel ui.Element) {
-		layer(c, open, func() { m.draw(c, parts, panel, b, o, &ch) })
+		layer(c, open, func() {
+			placeMenu(c, panel, b, o)
+			if selection != nil && o.modelOptions != nil && HasModelPicker(c) {
+				props := o.modelOptions()
+				props.Model, props.Kinds = o.currentModel, []ModelKind{o.modelKind}
+				props.SelectionOwner, props.Placement = id, "menu"
+				if RenderModelPicker(c, open, props) {
+					return
+				}
+			}
+			m.rows(c, parts, o, &ch)
+		})
 	})
 	if ch.chosen != 0 && ch.act == nil {
 		build(&Menu{chosen: ch.chosen})
@@ -283,9 +314,7 @@ type choice struct {
 	act    func()
 }
 
-// draw fills panel with the items collected, noting in ch what was
-// chosen.
-func (m *Menu) draw(c *ui.Context, parts ui.MenuParts, panel, trigger ui.Element, o MenuOptions, ch *choice) {
+func placeMenu(c *ui.Context, panel, trigger ui.Element, o MenuOptions) {
 	_, h := c.Size()
 	at, self := o.At, o.Self
 	if at == 0 && self == 0 {
@@ -301,7 +330,6 @@ func (m *Menu) draw(c *ui.Context, parts ui.MenuParts, panel, trigger ui.Element
 	if w := trigger.LayoutBounds().W; o.Match && w > 0 {
 		panel.Width(w).MinWidth(w).MaxWidth(w)
 	}
-	m.rows(c, parts, o, ch)
 }
 
 // rows draws the menu's items in the panel being built, and its

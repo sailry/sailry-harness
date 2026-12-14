@@ -3,6 +3,7 @@ package computer
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -56,6 +57,13 @@ type Activity struct {
 	UpdatedAt time.Time
 }
 
+// CaptureKey identifies one complete helper reply for a particular target.
+// Keep only this digest, never an extra copy of the image, between polls.
+type CaptureKey struct {
+	window, app string
+	digest      [sha256.Size]byte
+}
+
 // Frame is one captured window screenshot.
 type Frame struct {
 	WindowID    string
@@ -65,6 +73,8 @@ type Frame struct {
 	Height      int
 	ScaleFactor float64
 	CapturedAt  time.Time
+	Key         CaptureKey
+	Unchanged   bool
 }
 
 // Mirror tracks live computer-use activity and drives window listing, window
@@ -75,7 +85,7 @@ type Mirror struct {
 	nextSub      uint64
 	subscribers  map[uint64]func()
 	nextToken    uint64
-	activeTokens map[uint64]string
+	activeTokens map[uint64]Activity
 	run          func(ctx context.Context, inv Invocation, args []string, limit int64) ([]byte, bool, error)
 }
 
@@ -125,13 +135,13 @@ func (m *Mirror) BeginActivity(act Activity) uint64 {
 	m.nextToken++
 	token := m.nextToken
 	if m.activeTokens == nil {
-		m.activeTokens = map[uint64]string{}
+		m.activeTokens = map[uint64]Activity{}
 	}
-	m.activeTokens[token] = act.SessionID
-	if act.App == "" && act.WindowID == "" && m.activity.SessionID == act.SessionID {
+	if act.App == "" && act.WindowID == "" && m.activity.SessionID == act.SessionID && m.activity.TurnID == act.TurnID {
 		act.App = m.activity.App
 		act.WindowID = m.activity.WindowID
 	}
+	m.activeTokens[token] = act
 	m.activity = act
 	subs := make([]func(), 0, len(m.subscribers))
 	for _, fn := range m.subscribers {
@@ -152,13 +162,13 @@ func (m *Mirror) EndActivity(token uint64, doneApp, doneWindow string) {
 		return
 	}
 	m.mu.Lock()
-	sessionID, ok := m.activeTokens[token]
+	started, ok := m.activeTokens[token]
 	if !ok {
 		m.mu.Unlock()
 		return
 	}
 	delete(m.activeTokens, token)
-	if sessionID == "" || m.activity.SessionID == sessionID {
+	if m.activity.SessionID == started.SessionID && m.activity.TurnID == started.TurnID && m.nextToken == token {
 		if doneApp != "" {
 			m.activity.App = doneApp
 		}
@@ -182,23 +192,33 @@ func (m *Mirror) EndActivity(token uint64, doneApp, doneWindow string) {
 // marks Active=false when no active calls remain, preventing stale releases
 // from clobbering newer turns.
 func (m *Mirror) ClearActive(sessionID string) {
+	m.clearActivity(func(a Activity) bool { return sessionID == "" || a.SessionID == sessionID })
+}
+
+// ClearTurn settles only this lease's turn, even if another turn in the same
+// session has already begun.
+func (m *Mirror) ClearTurn(sessionID, turnID string) {
+	m.clearActivity(func(a Activity) bool { return a.SessionID == sessionID && a.TurnID == turnID })
+}
+
+func (m *Mirror) clearActivity(matches func(Activity) bool) {
 	if m == nil {
 		return
 	}
 	m.mu.Lock()
 	changed := false
-	for tok, sid := range m.activeTokens {
-		if sessionID == "" || sid == sessionID {
+	for tok, act := range m.activeTokens {
+		if matches(act) {
 			delete(m.activeTokens, tok)
 			changed = true
 		}
 	}
 	stillActive := len(m.activeTokens) > 0
-	if !changed && (!m.activity.Active || (sessionID != "" && m.activity.SessionID != sessionID)) {
+	if !changed && (!m.activity.Active || !matches(m.activity)) {
 		m.mu.Unlock()
 		return
 	}
-	if !stillActive && (sessionID == "" || m.activity.SessionID == sessionID) {
+	if !stillActive && matches(m.activity) {
 		m.activity.Active = false
 		m.activity.UpdatedAt = time.Now()
 	} else if changed {
@@ -225,6 +245,28 @@ func (m *Mirror) CurrentActivity() Activity {
 	return m.activity
 }
 
+// SessionActivity never borrows the node-wide busy bit or a different
+// conversation's target. Retain only in-flight calls and the latest reply.
+func (m *Mirror) SessionActivity(session string) Activity {
+	if m == nil || session == "" {
+		return Activity{}
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var latest uint64
+	var act Activity
+	for token, pending := range m.activeTokens {
+		if pending.SessionID == session && token > latest {
+			act, latest = pending, token
+		}
+	}
+	if latest == 0 && m.activity.SessionID == session {
+		act = m.activity
+		act.Active = act.Active && len(m.activeTokens) == 0
+	}
+	return act
+}
+
 // Subscribe registers a listener notified whenever Activity changes.
 func (m *Mirror) Subscribe(fn func()) func() {
 	if m == nil || fn == nil {
@@ -245,6 +287,9 @@ func (m *Mirror) Subscribe(fn func()) func() {
 	}
 }
 
+// ErrWindowNotFound identifies a stale mirror target even through wrapped helper errors.
+var ErrWindowNotFound = errors.New("WINDOW_NOT_FOUND")
+
 type helperEnvelope struct {
 	OK    bool            `json:"ok"`
 	Data  json.RawMessage `json:"data"`
@@ -264,6 +309,9 @@ func parseEnvelope(body []byte) (json.RawMessage, error) {
 		return nil, fmt.Errorf("decode computer helper response: %w", err)
 	}
 	if !env.OK {
+		if env.Error != nil && env.Error.Code == "WINDOW_NOT_FOUND" {
+			return nil, fmt.Errorf("%w: %s", ErrWindowNotFound, env.Error.Message)
+		}
 		if env.Error != nil && env.Error.Message != "" {
 			return nil, fmt.Errorf("%s: %s", env.Error.Code, env.Error.Message)
 		}
@@ -331,6 +379,12 @@ type screenshotData struct {
 
 // CaptureWindow captures a single PNG frame of the requested window or app.
 func (m *Mirror) CaptureWindow(ctx context.Context, inv Invocation, windowID, app string) (Frame, error) {
+	return m.CaptureWindowSince(ctx, inv, windowID, app, CaptureKey{})
+}
+
+// CaptureWindowSince still checks the live window. When the response matches
+// the displayed frame exactly, skip JSON, base64, PNG and bitmap upload.
+func (m *Mirror) CaptureWindowSince(ctx context.Context, inv Invocation, windowID, app string, previous CaptureKey) (Frame, error) {
 	args := []string{"screenshot"}
 	trimmedID := strings.TrimSpace(windowID)
 	trimmedApp := strings.TrimSpace(app)
@@ -347,6 +401,13 @@ func (m *Mirror) CaptureWindow(ctx context.Context, inv Invocation, windowID, ap
 	body, ok, err := m.runner(ctx, inv, args, maxMirrorOutput)
 	if err != nil {
 		return Frame{}, err
+	}
+	if err := ctx.Err(); err != nil {
+		return Frame{}, err
+	}
+	key := CaptureKey{windowID, app, sha256.Sum256(body)}
+	if ok && key == previous {
+		return Frame{WindowID: windowID, App: app, Key: key, Unchanged: true, CapturedAt: time.Now()}, nil
 	}
 	data, err := parseEnvelope(body)
 	if err != nil {
@@ -380,6 +441,7 @@ func (m *Mirror) CaptureWindow(ctx context.Context, inv Invocation, windowID, ap
 		Height:      h,
 		ScaleFactor: shot.ScaleFactor,
 		CapturedAt:  time.Now(),
+		Key:         key,
 	}, nil
 }
 

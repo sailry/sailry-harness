@@ -7,9 +7,6 @@ import (
 	"time"
 
 	"charm.land/fantasy"
-	"charm.land/fantasy/providers/anthropic"
-	"charm.land/fantasy/providers/google"
-	"charm.land/fantasy/providers/openai"
 	"github.com/sailry/sailry-harness/internal/node/agent/canonical"
 	"github.com/sailry/sailry-harness/internal/node/agent/clock"
 	"github.com/sailry/sailry-harness/internal/protocol"
@@ -119,7 +116,10 @@ func Run(ctx context.Context, languageModel fantasy.LanguageModel, call fantasy.
 
 // StreamRecovery describes provisional state owned by the stream consumer.
 type StreamRecovery struct {
-	Reset func()
+	// QuotaDeadline permits a long task to pause until a declared account
+	// reset. Ordinary requests retain the transport retry wait budget.
+	QuotaDeadline time.Time
+	Reset         func()
 	// Empty certifies that a completed main response has no usable content
 	// and can be discarded. It is called only when Reset is available.
 	Empty func() bool
@@ -132,6 +132,9 @@ func RunWithRecovery(ctx context.Context, languageModel fantasy.LanguageModel, c
 	seenStream := false
 	buffered := purpose == SummaryPurpose || purpose == NativePurpose
 	schedule := newRetryPolicy()
+	if purpose == Main {
+		schedule.quotaDeadline = recovery.QuotaDeadline
+	}
 	cooldowns, cooldownKey := cooldownFromContext(ctx)
 	var observation requestObservation
 	requestID, requestStarted := protocol.NewRequestID().String(), timer.Now()
@@ -439,23 +442,7 @@ func outputPart(part fantasy.StreamPart) bool {
 		}
 		fallthrough
 	case fantasy.StreamPartTypeReasoningEnd:
-		for _, value := range part.ProviderMetadata {
-			switch metadata := value.(type) {
-			case *anthropic.ReasoningOptionMetadata:
-				if metadata.Signature != "" || metadata.RedactedData != "" {
-					return true
-				}
-			case *google.ReasoningMetadata:
-				if metadata.Signature != "" {
-					return true
-				}
-			case *openai.ResponsesReasoningMetadata:
-				if metadata.EncryptedContent != nil || len(metadata.Summary) > 0 {
-					return true
-				}
-			}
-		}
-		return false
+		return providerOutput(part)
 	}
 	return false
 }

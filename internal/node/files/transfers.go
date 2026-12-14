@@ -16,7 +16,7 @@ import (
 	"weak"
 
 	"github.com/sailry/sailry-harness/internal/core"
-	"github.com/sailry/sailry-harness/internal/link"
+	link "github.com/sailry/sailry-harness/internal/link/contract"
 	"github.com/sailry/sailry-harness/internal/memory"
 	"github.com/sailry/sailry-harness/internal/protocol"
 	"lukechampine.com/blake3"
@@ -343,7 +343,7 @@ func (t *Transfers) DownloadFile(ctx context.Context, caller protocol.NodeID, ro
 }
 func hashOpenFile(ctx context.Context, file *os.File, size uint64) (string, error) {
 	hash := blake3.New(32, nil)
-	buffer := make([]byte, protocol.FILE_TRANSFER_CHUNK_BYTES)
+	buffer := core.RevisionBuffer(size)
 	var total uint64
 	for {
 		if err := ctx.Err(); err != nil {

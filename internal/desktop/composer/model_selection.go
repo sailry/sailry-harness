@@ -7,6 +7,10 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/kit"
 )
 
+func (s *State) trackModelSelection(c *ui.Context, ctx *Context, anchor ui.Rect) *kit.ModelSelection {
+	return kit.TrackModelSelection(c, &s.picker, kit.ModelSelectionRequest{Placement: "composer", Model: s.Model, Hooks: ctx.ModelPickerHooks, Anchor: anchor})
+}
+
 // drawModelPicker is the optional data path for the lead model of a mounted
 // composer. Never turn a member edit into a change of execution target.
 func (s *State) drawModelPicker(c *ui.Context, ctx *Context) bool {
@@ -56,8 +60,12 @@ func (s *State) drawModelPicker(c *ui.Context, ctx *Context) bool {
 			props.Effort = s.EffortName(c, current)
 		}
 	}
+	selection := s.trackModelSelection(c, ctx, ui.Rect{})
+	if selection != nil {
+		props.SelectionContext = selection.Context()
+	}
 	props.OnChange = func(id, effort string) {
-		if !eligible() || selected != s.Model {
+		if !eligible() || selected != s.Model || selection != nil && !selection.Active() {
 			return
 		}
 		o, ok := offered[id]
@@ -96,7 +104,7 @@ func (s *State) drawModelPicker(c *ui.Context, ctx *Context) bool {
 	if o, ok := offered[props.Model]; ok && !o.Locked && !current.Locked && current.ID == props.Model && len(o.SpeedOptions) != 0 {
 		props.Speed = s.Features["speed"]
 		props.OnSpeedChange = func(speed string) {
-			if !eligible() || selected != s.Model {
+			if !eligible() || selected != s.Model || selection != nil && !selection.Active() {
 				return
 			}
 			for _, feature := range current.Features {
@@ -119,6 +127,8 @@ func (s *State) drawModelPicker(c *ui.Context, ctx *Context) bool {
 			}
 		}
 	}
-	ctx.ModelPicker(c, props)
+	if !kit.RenderModelPicker(c, &s.picker, props) {
+		ctx.ModelPicker(c, props)
+	}
 	return true
 }

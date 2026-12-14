@@ -11,3 +11,8 @@ knowledge_collection_failures: '%{count} non indexés · %{reason}'
 knowledge_pause: Suspendre
 knowledge_resume: Reprendre
 knowledge_update: Mettre à jour
+knowledge_collections_empty: "Aucune collection pour le moment"
+knowledge_collections_hint: "Lorsqu’un plugin crée une collection, vous pouvez suivre son indexation, la suspendre ou mettre à jour son index ici."
+knowledge_collections_loading: "Chargement des collections…"
+knowledge_collections_failed: "Impossible de charger les collections"
+knowledge_collections_partial: "Certains hôtes sont indisponibles"

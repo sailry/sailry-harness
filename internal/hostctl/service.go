@@ -12,7 +12,7 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/sailry/sailry-harness/internal/hostui"
+	"github.com/sailry/sailry-harness/internal/identity"
 	"github.com/sailry/sailry-harness/internal/link"
 	"github.com/sailry/sailry-harness/internal/localmodels"
 	"github.com/sailry/sailry-harness/internal/node"
@@ -21,21 +21,41 @@ import (
 	"github.com/sailry/sailry-harness/internal/node/telemetry"
 )
 
-func runHostService(ctx context.Context, args []string, config Options, allowGUI bool, restoreSignals func()) (int, error) {
+// Tray supplies the optional graphical companion. The command and service
+// implementation depend only on these hooks.
+type Tray struct {
+	Available func(string, func(string) string) bool
+	Supported func(string, func(string) string) bool
+	Run       func(context.Context, identity.Desktop, string, bool, *node.Node) error
+}
+
+// A nil tray denotes a headless binary. A graphical build with redirected
+// streams keeps the existing CLI semantics and suppresses its UI.
+func (t *Tray) enabled() bool { return t != nil && t.Run != nil }
+
+func runHostService(ctx context.Context, args []string, config Options, tray *Tray, restoreSignals func()) (int, error) {
 	options, help, err := parseService(args, config.Identity.DefaultProfile)
 	if err != nil {
 		return 1, err
 	}
 	if help {
 		usage := ServiceUsage
+		if tray == nil {
+			usage = strings.Replace(usage, "--tray | ", "", 1)
+		}
 		if config.Identity.DefaultProfile != "" {
 			usage = strings.Replace(usage, "~/.sailry-go", config.Identity.DefaultProfile, 1)
 		}
 		_, err := fmt.Fprintln(config.Stdout, usage)
 		return 0, err
 	}
-	if allowGUI && options.Tray != nil && *options.Tray && !hostui.Supported(runtime.GOOS, os.Getenv) {
-		return 1, errors.New("desktop tray requires a graphical session")
+	if options.Tray != nil && *options.Tray {
+		if tray == nil {
+			return 1, errors.New("tray unavailable in headless host")
+		}
+		if tray.enabled() && !tray.Supported(runtime.GOOS, os.Getenv) {
+			return 1, errors.New("desktop tray requires a graphical session")
+		}
 	}
 	if !options.explicitProfile {
 		if err := node.MigrateLegacyProfile(ctx, config.Identity.LegacyProfile, options.Profile); err != nil {
@@ -72,7 +92,7 @@ func runHostService(ctx context.Context, args []string, config Options, allowGUI
 		}
 		execution.Telemetry().ReportCrash(crash)
 	}
-	result := serve(ctx, execution, options, config, allowGUI)
+	result := serve(ctx, execution, options, config, tray)
 	// Restore default signals so another interrupt ends a stuck shutdown.
 	restoreSignals()
 	shutdown := execution.Stop(context.Background())
@@ -89,7 +109,7 @@ func runHostService(ctx context.Context, args []string, config Options, allowGUI
 	return 0, err
 }
 
-func serve(ctx context.Context, execution *node.Node, options ServiceOptions, config Options, allowGUI bool) error {
+func serve(ctx context.Context, execution *node.Node, options ServiceOptions, config Options, tray *Tray) error {
 	endpoint := execution.Link()
 	if err := endpoint.Online(ctx); err != nil {
 		return err
@@ -136,7 +156,7 @@ func serve(ctx context.Context, execution *node.Node, options ServiceOptions, co
 	if options.Bootstrap {
 		start(func() error { return Bootstrap(scoped, options.Profile, endpoint) })
 	}
-	if shouldRunTray(options, allowGUI) {
+	if shouldRunTray(options, tray) {
 		uiCtx, stopUI := context.WithCancel(ctx)
 		defer stopUI()
 		var (
@@ -153,12 +173,7 @@ func serve(ctx context.Context, execution *node.Node, options ServiceOptions, co
 				stopUI()
 			}
 		}()
-		uiErr := hostui.Run(uiCtx, hostui.Options{
-			Identity:        config.Identity,
-			Profile:         options.Profile,
-			ExplicitProfile: options.explicitProfile,
-			Node:            execution,
-		})
+		uiErr := tray.Run(uiCtx, config.Identity, options.Profile, options.explicitProfile, execution)
 		failureMu.Lock()
 		defer failureMu.Unlock()
 		if bgErr != nil {
@@ -174,12 +189,12 @@ func serve(ctx context.Context, execution *node.Node, options ServiceOptions, co
 	}
 }
 
-func shouldRunTray(options ServiceOptions, allowGUI bool) bool {
-	if !allowGUI {
+func shouldRunTray(options ServiceOptions, tray *Tray) bool {
+	if !tray.enabled() {
 		return false
 	}
 	if options.Tray != nil {
 		return *options.Tray
 	}
-	return hostui.Available(runtime.GOOS, os.Getenv)
+	return tray.Available(runtime.GOOS, os.Getenv)
 }

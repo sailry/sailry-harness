@@ -101,6 +101,9 @@ type Failure struct {
 	WaitExhausted  bool
 	retryAfter     []string
 	retryAfterMs   *uint64
+	quotaReset     time.Time
+	quotaDelay     time.Duration
+	quotaWindow    bool
 	overloaded     bool
 	tcpDialTimeout bool
 	streamIdle     time.Duration
@@ -118,6 +121,14 @@ type Failure struct {
 	concurrencyLimited bool
 	responseFormat     ResponseFormat
 	upstreamClass      UpstreamErrorClass
+}
+
+// ToolFailureKind reports only failures that still need tool diagnostics.
+func (f *Failure) ToolFailureKind() (string, bool) {
+	if f == nil || f.RequestObserved() {
+		return "", false
+	}
+	return string(f.Kind), true
 }
 
 func (f *Failure) Error() string            { return f.Message }
@@ -358,17 +369,35 @@ func Classify(err error, secrets ...protocol.Secret) *Failure {
 			f.Message += ": " + cause
 		}
 		concurrencyLimit := anyCode(codes, concurrencyLimitCodes...) || concurrencyLimitMessage(diagnostic)
+		// A stream can fail inside a successful HTTP response. Some gateways
+		// send only the diagnostic instead of a typed error event.
+		streamInterrupted := anyCode(codes, "upstream_stream_interrupted", "upstream_stream_timeout") ||
+			strings.EqualFold(strings.TrimSpace(message), "Upstream response stream was interrupted") ||
+			strings.EqualFold(strings.TrimSpace(message), "Upstream response stream timed out")
 		switch {
 		case status >= 300 && status <= 399:
 			f.Kind = InvalidRequest
 		case overflow || contextOverflowMessage(diagnostic):
 			f.Kind = ContextOverflow
-		case !invalidKey && (status == 402 || anyCode(codes, "insufficient_quota", "credits_exhausted", "billing_not_active", "quota_exceeded", "billing_hard_limit_reached", "insufficient_balance", "insufficient_credits", "payment_required") ||
+		case !invalidKey && (status == 402 || anyCode(codes, "usage_limit_reached", "insufficient_quota", "credits_exhausted", "billing_not_active", "quota_exceeded", "billing_hard_limit_reached", "insufficient_balance", "insufficient_credits", "payment_required") ||
 			strings.Contains(diagnostic, "all available accounts exhausted")):
 			// A declared balance code is checked before the authentication
 			// rule, since gateways send it with 403. A refusal stated only in
 			// prose stays a 403 and is shown with the provider's own message.
 			f.Kind = Quota
+			f.quotaWindow = status == http.StatusTooManyRequests || anyCode(codes, "usage_limit_reached")
+			if f.quotaWindow {
+				// ChatGPT can return the reset window in the error envelope
+				// even when the HTTP response has no Retry-After header.
+				for _, prefix := range [][]string{{"error"}, {"response", "error"}, nil} {
+					if seconds, err := strconv.ParseUint(jsonCode(body, append(prefix, "resets_in_seconds")...), 10, 64); err == nil && seconds > 0 {
+						f.quotaDelay = max(f.quotaDelay, retryHintDuration(seconds, time.Second))
+					}
+					if unix, err := strconv.ParseInt(jsonCode(body, append(prefix, "resets_at")...), 10, 64); err == nil && unix > 0 && unix <= 253402300799 {
+						f.quotaReset = time.Unix(unix, 0)
+					}
+				}
+			}
 		case status == 401 || status == 403 || provider.AuthError || invalidKey || anyCode(codes, "authentication_error", "unauthorized", "permission_denied"):
 			f.Kind = Authentication
 			// A 403 that names a credential failure is not an account rotation.
@@ -384,7 +413,7 @@ func Classify(err error, secrets ...protocol.Secret) *Failure {
 			f.Kind = Cancelled
 		case status >= 400 && status <= 499:
 			f.Kind = InvalidRequest
-		case anyCode(codes, "unavailable", "upstream_stream_interrupted") || strings.EqualFold(strings.TrimSpace(message), "Upstream response stream was interrupted"):
+		case anyCode(codes, "unavailable") || streamInterrupted:
 			f.Kind = Unavailable
 		case errors.Is(provider.Cause, io.ErrUnexpectedEOF) || errors.As(provider.Cause, &malformed):
 			f.Kind = InvalidResponse
@@ -413,7 +442,7 @@ func Classify(err error, secrets ...protocol.Secret) *Failure {
 			f.upstreamClass = UpstreamErrorUsageMissing
 		case f.overloaded:
 			f.upstreamClass = UpstreamErrorOverloaded
-		case anyCode(codes, "upstream_stream_interrupted") || strings.EqualFold(strings.TrimSpace(message), "Upstream response stream was interrupted"):
+		case streamInterrupted:
 			f.upstreamClass = UpstreamErrorStreamInterrupted
 		}
 	case errors.Is(err, io.ErrUnexpectedEOF) || errors.As(err, &malformed):

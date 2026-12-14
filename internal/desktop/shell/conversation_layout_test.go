@@ -240,13 +240,30 @@ func TestProductConversationColumns(t *testing.T) {
 	}
 	tt.Move(1, 1)
 	still(tt)
-	for _, key := range []string{"sidebar_workspace", "chat_assets_current", "chat_assets_usage"} {
+	for _, key := range []string{"sidebar_workspace", "chat_assets_usage"} {
 		if !tt.HasText(i18n.In("zh-CN", key)) {
 			t.Fatalf("missing %s", key)
 		}
 	}
+	// The same labels also occur in the sidebar and tabs. Check their
+	// stacked placement inside the active context panel itself.
+	left := 1440 - cardGap - a.PanelWidth
+	panelText := func(name string) ui.Rect {
+		t.Helper()
+		for _, item := range tt.AccessAll() {
+			if item.Role == ui.RoleText && item.Name == name && !item.Offscreen && item.Bounds.X >= left && item.Bounds.Y >= HeaderHeight {
+				return item.Bounds
+			}
+		}
+		t.Fatalf("missing %q in the context panel", name)
+		return ui.Rect{}
+	}
+	project, title := panelText(a.Data.ProjectOf(first).Name), panelText(a.Data.Find(first).Title)
+	if !layoutNear(project.X, title.X) || project.Y+project.H > title.Y {
+		t.Fatalf("project and session labels are not stacked: %v, %v", project, title)
+	}
 	// The context tab shares the window band with the fold button.
-	if b := button("reference_group_context"); !inPanelBand(b, 1440-cardGap-a.PanelWidth) || !layoutNear(b.Y+b.H/2, HeaderHeight/2) {
+	if b := button("reference_group_context"); !inPanelBand(b, left) || !layoutNear(b.Y+b.H/2, HeaderHeight/2) {
 		t.Errorf("context tab outside the details header: %v", b)
 	}
 	// The sidebar and conversation headings share the next centerline.
@@ -268,6 +285,12 @@ func TestProductConversationColumns(t *testing.T) {
 		}
 	}
 	snapshot(t, tt, "harness-dark")
+	press("chat_assets_fold_all")
+	button("chat_assets_unfold_all")
+	snapshot(t, tt, "harness-groups-collapsed")
+	press("chat_assets_unfold_all")
+	button("chat_assets_fold_all")
+	tt.Move(1, 1)
 	a.Mode = theme.Light
 	tt.SetTitleBar(ui.TitleBar{Right: 138})
 	still(tt)
@@ -291,5 +314,28 @@ func TestProductConversationColumns(t *testing.T) {
 	press("details")
 	if a.PanelOpen || a.NavOpen || len(a.Panel.Tabs) != 1 {
 		t.Fatal("folding the panel lost its tab or expanded navigation")
+	}
+}
+
+// The panel may reverse partway through a slide. The conversation and its
+// composer should keep moving together without a second layout at each tick.
+func TestConversationWidthDuringPreviewToggle(t *testing.T) {
+	a, tt := conversationLayoutFixture(t, 1440)
+	center := func(r ui.Rect) float32 { return r.X + r.W/2 }
+	for _, open := range []bool{true, false, true, false} {
+		_, before := conversationLayoutRects(t, tt)
+		a.PanelOpen = open
+		tt.Frame()
+		_, start := conversationLayoutRects(t, tt)
+		width := a.mainLayoutWidth
+		tt.Advance(50 * time.Millisecond)
+		list, input := conversationLayoutRects(t, tt)
+		if !layoutNear(width, a.mainLayoutWidth) || !layoutNear(start.W, input.W) {
+			t.Fatalf("open %v changed layout during slide: width %g -> %g, field %v -> %v", open, width, a.mainLayoutWidth, start, input)
+		}
+		if !layoutNear(center(before), center(start)) || !layoutNear(center(list), center(input)) ||
+			open && center(input) >= center(start) || !open && center(input) <= center(start) {
+			t.Fatalf("open %v moved the transcript and field apart: %v -> %v -> %v, list %v", open, before, start, input, list)
+		}
 	}
 }

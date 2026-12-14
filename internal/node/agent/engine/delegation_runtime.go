@@ -40,11 +40,6 @@ type delegatedChild struct {
 	connections       []protocol.ConnectionResource
 }
 
-type collectedChild struct {
-	session protocol.SessionID
-	turn    protocol.TurnID
-}
-
 type childMode uint8
 
 const (

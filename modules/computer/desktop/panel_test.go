@@ -142,24 +142,67 @@ func TestRenderComputerPanelStates(t *testing.T) {
 	}
 	assertCenter()
 	snap.Frame = nil
-	snap.FrameError = "Window is no longer available"
+	snap.FrameError = "agent-desktop screenshot failed: WINDOW_NOT_FOUND: Window 'w-99369' was not found"
+	snap.WindowGone = true
+	snap.SelectedApp, snap.SelectedWindowID = "", ""
+	snap.Windows = []panel.ComputerWindow{
+		{ID: "w-1", App: "WeChat"}, {ID: "w-2", App: "App Store", Title: "Apps"},
+		{ID: "w-3", App: "App Store"}, {ID: "w-4", App: "App Store"},
+		{ID: "w-5", App: "Notes"}, {ID: "w-5", App: "Notes"},
+	}
+	var selected string
+	state.ComputerActions.SelectWindow = func(id string) { selected = id }
+	refreshed := false
+	state.ComputerActions.RefreshWindows = func() { refreshed = true }
+	tt.SetSize(260, 500)
 	tt.Frame()
-	if !tt.HasText(snap.FrameError) || tt.HasText("Waiting for window") {
-		t.Fatal("frame error should replace the waiting state")
+	if tt.HasText(snap.FrameError) || !tt.HasText("Window is no longer available") || tt.HasText("App Store") {
+		t.Fatal("a missing window should show a short status and a collapsed picker")
+	}
+	clickButton("Refresh windows")
+	if !refreshed {
+		t.Fatal("refresh did not reach the mirror")
+	}
+	if _, ok := tt.AccessByRole(ui.RoleMenuButton, "Choose window"); !ok {
+		t.Fatal("missing window menu trigger")
+	}
+	tt.Click("Choose window")
+	tt.Frame()
+	tt.Frame()
+	for _, label := range []string{"App Store — Apps", "App Store (1)", "App Store (2)", "Notes"} {
+		if !tt.HasText(label) {
+			t.Fatalf("missing window %q", label)
+		}
+	}
+	tt.Click("App Store (2)")
+	tt.Frame()
+	if selected != "w-4" || len(computerWindowOptions(snap.Windows)) != 5 {
+		t.Fatalf("duplicate window selection: %q", selected)
+	}
+	snap.WindowGone = false
+	tt.SetLocale("zh-CN")
+	tt.Frame()
+	if !tt.HasText("暂时无法预览") || tt.HasText(snap.FrameError) {
+		t.Fatal("unexpected technical error in Chinese preview")
+	}
+	snap.FrameError, snap.Windows = "", nil
+	tt.Frame()
+	if !tt.HasText("暂无可预览的窗口") {
+		t.Fatal("missing empty state")
 	}
 }
 
-func TestComputerPanelHiddenFromMenuOpensOnDemand(t *testing.T) {
+func TestComputerPanelNotRegisteredOrRestored(t *testing.T) {
 	app := shell.NewLiveWithAssembly(&viewmodel.Data{Workspace: &viewmodel.Workspace{}}, shell.Assemble(Register))
 	if app.Panel.Offers(panel.Computer) {
 		t.Fatal("expected panel.Computer to be hidden from launcher and '+' menu")
 	}
 	tab := panel.Tab{Kind: panel.Computer}
-	if !app.Panel.ValidTab(tab) {
-		t.Fatal("expected panel.Computer to remain a valid on-demand tab")
+	if app.Panel.ValidTab(tab) {
+		t.Fatal("a saved computer mirror must not be restored")
 	}
 	app.Panel.Show(tab)
-	if app.Panel.Active != tab {
-		t.Fatalf("expected panel.Computer tab to activate on demand, got %+v", app.Panel.Active)
+	if app.Panel.Active == tab {
+		t.Fatal("unexpected computer mirror activation")
 	}
 }

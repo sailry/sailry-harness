@@ -131,11 +131,11 @@ func checkMarkdown(t *testing.T) {
 			}
 		}
 		// The display formula and the flowchart are pictures; the Go block
-		// is a code block under its language.
+		// announces its language without a visible header.
 		if _, ok := tt.AccessByRole(ui.RoleImage, "flowchart"); !ok || pictures(tt) != 2 {
 			t.Errorf("%d pictures, flowchart %v: want the formula and the flowchart", pictures(tt), ok)
 		}
-		if !slices.Contains(texts, "func main() {}") || !slices.Contains(texts, "go") {
+		if _, ok := tt.AccessByRole(ui.RoleGroup, "Code, go"); !ok || !slices.Contains(texts, "func main() {}") || slices.Contains(texts, "go") {
 			t.Errorf("the Go block is missing its highlighted body or language: %q", texts)
 		}
 	}

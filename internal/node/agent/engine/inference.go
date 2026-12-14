@@ -117,7 +117,7 @@ func (r *Runtime) infer(x *execution, captured model.Binding, languageModel fant
 		identity += fmt.Sprintf("\nTurn started (UTC): %s (%d ms)", time.UnixMilli(*started).UTC().Format(time.RFC3339Nano), *started)
 	}
 	skills := ""
-	if hasTools && findTool(x.tools, "load_skill") != nil {
+	if skillsEnabled && hasTools && findTool(x.tools, "load_skill") != nil {
 		skills = x.skillContext
 	}
 	budgetText := budget.context()
@@ -377,6 +377,7 @@ func (r *Runtime) infer(x *execution, captured model.Binding, languageModel fant
 		}
 		return streamErr == nil
 	}, model.StreamRecovery{
+		QuotaDeadline: x.persistence.deadline,
 		Reset: func() {
 			out = newOutput()
 			speakerFilter = newSpeakerPrefixFilter(speaker)
@@ -713,7 +714,7 @@ func showFirstRetry(attempt model.Attempt) bool {
 	if attempt.Failure == nil {
 		return false
 	}
-	return attempt.Failure.StreamStalled() || attempt.Finished.Sub(attempt.Started) >= visibleFirstRetryElapsed
+	return attempt.Failure.Kind == model.Quota || attempt.Failure.StreamStalled() || attempt.Finished.Sub(attempt.Started) >= visibleFirstRetryElapsed
 }
 
 // retryRecord is the observation of an attempt that waits to be sent again,

@@ -114,96 +114,6 @@ type outgoingSlot struct {
 	telemetry  *connectionTelemetry
 }
 
-func Bind(ctx context.Context, options EndpointOptions) (*Link, error) {
-	scope := options.Scope
-	var selection *protocol.NetworkSelection
-	bind := scope.Bind
-	if bind == "" && (scope.Internet || len(scope.Relays) != 0) {
-		bind = ":0"
-	}
-	if len(scope.Relays) != 0 {
-		selection = &protocol.NetworkSelection{Kind: "custom", Data: protocol.NetworkSelectionCustomPayload{Relays: append([]string{}, scope.Relays...)}}
-	} else if scope.Internet {
-		selection = &protocol.NetworkSelection{Kind: "direct"}
-	}
-	var relays []string
-	if selection != nil {
-		var err error
-		relays, err = NetworkRelayURLs(ctx, *selection)
-		if err != nil {
-			return nil, err
-		}
-	}
-	if options.Peers == nil {
-		return nil, invalidLink("peer storage is required")
-	}
-	peers, err := options.Peers.Directions(ctx)
-	if err != nil {
-		return nil, err
-	}
-	addresses, err := options.Peers.Addresses(ctx)
-	if err != nil {
-		return nil, err
-	}
-	endpoint, err := newLibp2pEndpoint(ctx, options.Identity.SecretKey(), bind, relays)
-	if err != nil {
-		return nil, err
-	}
-	lifetime, cancel := context.WithCancel(ctx)
-	link := &Link{
-		nodeID: options.Identity.ID(), endpoint: endpoint, ctx: lifetime, cancel: cancel, handler: options.Handler,
-		store: options.Peers, softwareVersion: options.SoftwareVersion, paired: options.Paired,
-		trusted: map[protocol.NodeID]bool{}, directions: map[protocol.NodeID]PeerDirection{}, addresses: map[protocol.NodeID]EndpointAddress{},
-		outgoing: map[protocol.NodeID]*outgoingSlot{}, incoming: map[peertransport.Connection]protocol.NodeID{},
-		work: make(chan func(), maxTasks), now: time.Now, timeout: context.WithTimeout,
-		selection: selection, ticks: connectionTicks,
-	}
-	if link.softwareVersion == "" {
-		link.softwareVersion = CurrentProductVersion()
-	}
-	for _, peer := range peers {
-		if !peer.Direction.Valid() || link.trusted[peer.ID] {
-			cancel()
-			_ = endpoint.Close()
-			return nil, invalidLink("invalid stored peer direction")
-		}
-		link.trusted[peer.ID] = true
-		link.directions[peer.ID] = peer.Direction
-	}
-	for _, address := range addresses {
-		if link.trusted[address.ID] {
-			link.addresses[address.ID] = cloneAddress(address)
-		}
-	}
-	if err := link.SetName(options.Name); err != nil {
-		cancel()
-		_ = endpoint.Close()
-		return nil, err
-	}
-	link.workers.Add(2)
-	go link.drive()
-	go link.driveWork()
-	return link, nil
-}
-
-func OpenController(ctx context.Context, path string, scope NetworkScope) (*Link, error) {
-	return OpenControllerWithVersion(ctx, path, scope, "")
-}
-
-func OpenControllerWithVersion(ctx context.Context, path string, scope NetworkScope, version string) (*Link, error) {
-	identity, store, err := openControllerStore(path)
-	if err != nil {
-		return nil, err
-	}
-	link, err := Bind(ctx, EndpointOptions{Identity: identity, Scope: scope, Peers: store, SoftwareVersion: version})
-	if err != nil {
-		_ = store.Close()
-		return nil, err
-	}
-	link.controller = store
-	return link, nil
-}
-
 func (link *Link) SetName(name string) error {
 	name = strings.TrimSpace(name)
 	if len([]rune(name)) > 128 || strings.ContainsFunc(name, unicode.IsControl) {
@@ -256,10 +166,8 @@ func (link *Link) NetworkChanged(ctx context.Context) error {
 			probe := livenessProbe{connection: connection}
 			reply, err := link.answers(ctx, probe.open)
 			if err == nil && reply.Endpoint != nil && len(reply.Endpoint.LANListeners) != 0 {
-				if conn, ok := connection.(*libp2pConnection); ok {
-					conn.endpoint.mu.Lock()
-					conn.wakeLANLocked(reply.Endpoint.LANListeners)
-					conn.endpoint.mu.Unlock()
+				if conn, ok := connection.(interface{ wakeLAN([]string) }); ok {
+					conn.wakeLAN(reply.Endpoint.LANListeners)
 				}
 			}
 			if err != nil && ctx.Err() == nil {
@@ -384,8 +292,10 @@ func (link *Link) drop(peer protocol.NodeID, probe *livenessProbe, reason string
 	slot.mu.Lock()
 	connection, telemetry := slot.connection, slot.telemetry
 	if probe != nil {
-		conn, libp2p := connection.(*libp2pConnection)
-		if connection != probe.connection || libp2p && conn.retainAfterProbe(probe.stream, probe.err) {
+		conn, canRetain := connection.(interface {
+			retainAfterProbe(contextStream, error) bool
+		})
+		if connection != probe.connection || canRetain && conn.retainAfterProbe(probe.stream, probe.err) {
 			slot.mu.Unlock()
 			link.mu.RUnlock()
 			return

@@ -120,7 +120,11 @@ func TestNativeModuleServiceDispatch(t *testing.T) {
 		}
 	}
 	for _, kind := range []string{"list_connector_types", "list_connections"} {
-		if r := dispatchFixture(t, n, n.ID(), protocol.NewRequest(n.ID(), protocol.Command{Kind: kind})); r.Fault != nil {
+		r := dispatchFixture(t, n, n.ID(), protocol.NewRequest(n.ID(), protocol.Command{Kind: kind}))
+		if !connectorsCompiled && r.Fault != nil && r.Fault.Code == protocol.ErrorCodeUnavailable {
+			continue
+		}
+		if !connectorsCompiled || r.Fault != nil {
 			t.Fatalf("office connector %s: %v", kind, r.Fault)
 		}
 	}
@@ -163,5 +167,31 @@ func TestNativeModuleOpenRollback(t *testing.T) {
 	_, err := StartWithOptions(t.Context(), filepath.Join(t.TempDir(), "profile"), Options{Assembly: moduleapi.Assembly{Modules: modules}, MCP: fixtureMCPOptions()})
 	if err == nil || !slices.Equal(closed, []string{"second", "first"}) {
 		t.Fatalf("rollback %v %v", err, closed)
+	}
+}
+
+// The nil embedded contracts deliberately cannot perform inference. Inspecting
+// registrations must never run a provider or check the local model inventory.
+type registeredProviders struct {
+	serviceTestModule
+	moduleapi.OCRPageProvider
+	moduleapi.TranscriptionProvider
+	moduleapi.EmbeddingProvider
+	moduleapi.DecisionProvider
+}
+
+func TestNativeModuleProviderRoutes(t *testing.T) {
+	fixture := registeredProviders{serviceTestModule: "custom"}
+	n := &Node{modules: moduleapi.Assembly{Modules: []moduleapi.Module{fixture, serviceTestModule("plain")}}}
+	var names []string
+	for _, r := range n.moduleRoutes() {
+		if r.Kind != "provider" || r.Owner != "custom" {
+			t.Fatalf("unexpected route %+v", r)
+		}
+		names = append(names, r.Name)
+	}
+	slices.Sort(names)
+	if !slices.Equal(names, []string{"DecisionProvider", "EmbeddingProvider", "OCRPageProvider", "TranscriptionProvider"}) {
+		t.Fatal(names)
 	}
 }

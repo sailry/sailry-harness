@@ -8,13 +8,11 @@ import (
 
 // TestRunCasesFixtureSuite exercises the registered ui.* fixture scenarios
 // automatically in go test so headless UI regressions are caught in CI.
-// Note: ui.file-references and ui.sessions currently need fixture updates to
-// match newer link-card and Cmd+K search behavior and are tracked separately.
 func TestRunCasesFixtureSuite(t *testing.T) {
 	selected := []string{
 		"ui.send", "ui.stream", "ui.stop", "ui.tool-output",
 		"ui.approval", "ui.question", "ui.queue", "ui.history",
-		"ui.references", "ui.width",
+		"ui.references", "ui.width", "ui.file-references", "ui.sessions",
 	}
 	report := RunCases(t.Context(), selected, nil, shell.Assembly{})
 	if len(report.Cases) != len(selected) {

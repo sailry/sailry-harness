@@ -8,7 +8,7 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/sailry/sailry-harness/internal/link"
+	link "github.com/sailry/sailry-harness/internal/link/contract"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 

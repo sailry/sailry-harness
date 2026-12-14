@@ -4,72 +4,24 @@ import (
 	"context"
 	"database/sql"
 
+	"github.com/sailry/sailry-harness/internal/node/contract"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
 const (
-	DirectoryRole = "role"
-	DirectoryTeam = "team"
+	DirectoryRole = contract.DirectoryRole
+	DirectoryTeam = contract.DirectoryTeam
 )
 
-// GroupTaskAssignment describes the live group team, coordinator, members,
-// and optional turn speaker when preparing or approving a task assignment.
-type GroupTaskAssignment struct {
-	Team      protocol.TeamSelection
-	Lead      protocol.RoleID
-	Members   []protocol.RoleReference
-	Speaker   *protocol.RoleReference
-	Requested protocol.ProjectTaskOwnerSelection
-}
+type GroupTaskAssignment = contract.GroupTaskAssignment
+type DirectoryDiscussion = contract.DirectoryDiscussion
+type DirectoryDiscussionRegistration = contract.DirectoryDiscussionRegistration
+type DirectoryDiscussions = contract.DirectoryDiscussions
 
-// DirectoryDiscussion binds a product's private native association to one
-// personal directory. ResolveTaskOwner is a pure module policy, called on
-// both preparation and use of an approval with the live participant revision.
-// ResolveGroupTaskOwner handles coordinator-led team directories when set.
-type DirectoryDiscussion struct {
-	Namespace string
-	Kind      string
-	Directory string
-	// MultiSession keeps older discussions active on a new user start.
-	// Background deliveries use the earliest active one as the default.
-	MultiSession bool
-	// FullConversationTools opts this directory discussion into the ordinary
-	// conversation toolset (shell/command tools, HTML documents & previews,
-	// web-search, browser, memory, reminders, scheduled tasks, builtins, MCP,
-	// and plugins) alongside the module's own DiscussionToolProvider tools.
-	FullConversationTools bool
-	ResolveTaskOwner      func(participant, requested protocol.ProjectTaskOwnerSelection) (protocol.ProjectTaskOwnerSelection, error)
-	ResolveGroupTaskOwner func(GroupTaskAssignment) (protocol.ProjectTaskOwnerSelection, error)
-}
-
-type DirectoryDiscussionRegistration struct {
-	DirectoryDiscussion
-	Module string
-}
-
-type DirectoryDiscussions map[[2]string]DirectoryDiscussionRegistration
 type directoryDiscussionsKey struct{}
 
 func WithDirectoryDiscussions(ctx context.Context, rules DirectoryDiscussions) context.Context {
 	return context.WithValue(ctx, directoryDiscussionsKey{}, rules)
-}
-
-func (rules DirectoryDiscussions) Lookup(a *protocol.ConversationAssociation) (DirectoryDiscussionRegistration, bool) {
-	if a == nil || !protocol.IsNativeDiscussionNamespace(a.Namespace) {
-		return DirectoryDiscussionRegistration{}, false
-	}
-	rule, ok := rules[[2]string{a.Namespace, a.Kind}]
-	return rule, ok
-}
-
-// FullConversation reports whether association a is registered with
-// FullConversationTools enabled.
-func (rules DirectoryDiscussions) FullConversation(a *protocol.ConversationAssociation) bool {
-	if a == nil || !a.IsDirectoryDiscussion() {
-		return false
-	}
-	rule, ok := rules.Lookup(a)
-	return ok && rule.Directory == a.Directory && rule.FullConversationTools
 }
 
 // FullConversationDiscussion checks whether ctx carries a DirectoryDiscussion

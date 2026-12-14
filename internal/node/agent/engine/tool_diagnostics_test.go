@@ -73,7 +73,7 @@ func TestToolExecutionDiagnostics(t *testing.T) {
 		response(append(calls[1:], finish())...)(ctx, request, yield)
 	}
 	f := newFixture(t, &scriptedModel{scripts: []script{batch, response(text("Recovered"), finish())}}, tools...)
-	f.r.hooksForTurn = func(context.Context, *store.AgentInvocation) *hooks.Binding {
+	f.r.hooksForTurn = func(context.Context, *store.AgentInvocation) HookBinding {
 		settings := protocol.DefaultHooksSettings()
 		settings.Enabled = true
 		settings.BeforeTool = &protocol.HooksScript{Enabled: true, Tools: []string{"wrapped_tool"}}

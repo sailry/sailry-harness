@@ -42,10 +42,6 @@ func For(s *settings.State) *Controller {
 	return s.NativePageState(settings.Providers, func() any { return &Controller{Model: s.Model} }).(*Controller)
 }
 
-var compactionMessages = settings.Messages{Failed: "compaction_settings_failed", Conflict: "compaction_settings_conflict", Uncertain: "compaction_settings_unknown"}
-
-var concurrencyMessages = settings.Messages{Failed: "teams_settings_failed", Conflict: "teams_settings_conflict", Uncertain: "teams_settings_unknown"}
-
 // chips is how many model IDs an expanded row shows.
 const chips = 8
 
@@ -141,8 +137,7 @@ func (m *Controller) render(c *ui.Context) {
 	}
 }
 
-// catalog is the models.dev catalog's state, the last update,
-// Update, the compaction threshold and the child concurrency.
+// catalog shows the models.dev catalog's state and update action.
 func catalog(c *ui.Context, m *Controller) {
 	p := theme.Of(c)
 	state := func(updated, bundled bool) func() {
@@ -174,56 +169,6 @@ func catalog(c *ui.Context, m *Controller) {
 			kit.Row(c, "last", i18n.T(c, "provider_catalog_last_update"), "", func() {
 				ui.Text(c, last).FontSize(kit.RowFont).TextColor(p.MutedForeground)
 			})
-			t := i18n.T(c, "provider_compaction_threshold")
-			kit.Row(c, "compaction", t, "", func() {
-				if m.Live && m.Compaction.Saved == 0 {
-					ui.Text(c, i18n.T(c, "unavailable")).FontSize(kit.RowFont).TextColor(p.MutedForeground)
-					return
-				}
-				ui.Row(c).Width(240).Gap(12).Children(func() {
-					if ui.StepSlider(c.Key("slider"), &m.Compaction.Draft, 50, 95, 5).Label(t).Disabled(m.Compaction.Pending).Grow(1).Changed() {
-						if m.Live && m.ProviderActions.SaveCompaction != nil {
-							m.ProviderActions.SaveCompaction()
-						} else {
-							settings.Report(c, m.Compaction.Commit(), compactionMessages)
-						}
-					}
-					if m.Live && m.Compaction.Pending {
-						kit.Busy(c) // the threshold is being saved
-					}
-					ui.Textf(c, "%.0f%%", m.Compaction.Draft).FontSize(kit.RowFont).Width(40).TextAlign(ui.End)
-				})
-			})
-			concurrency(c, m)
-		})
-	})
-}
-
-// concurrency is the selected Node's child concurrency: how many subagents
-// a conversation runs at once. A plugin source's value is read-only.
-func concurrency(c *ui.Context, m *Controller) {
-	t := i18n.T(c, "teams_concurrency")
-	kit.Row(c, "concurrency", t, i18n.T(c, "teams_concurrency_description"), func() {
-		// Child concurrency is at least one, so a zero means not read yet.
-		if m.Live && m.Concurrency.Saved == 0 {
-			ui.Text(c, i18n.T(c, "unavailable")).FontSize(kit.RowFont).TextColor(theme.Of(c).MutedForeground)
-			return
-		}
-		save := m.ProviderActions.SaveConcurrency
-		ui.Row(c).Width(240).Gap(12).Children(func() {
-			shown := min(16, max(1, m.Concurrency.Draft))
-			if ui.StepSlider(c.Key("slider"), &shown, 1, 16, 1).Label(t).Grow(1).Disabled(m.ConcurrencyReadOnly || m.Concurrency.Pending || m.Live && save == nil).Changed() {
-				m.Concurrency.Draft = shown
-				if m.Live && save != nil {
-					save()
-				} else {
-					settings.Report(c, m.Concurrency.Commit(), concurrencyMessages)
-				}
-			}
-			if m.Live && m.Concurrency.Pending {
-				kit.Busy(c) // the limit is being saved
-			}
-			ui.Textf(c, "%.0f", m.Concurrency.Draft).FontSize(kit.RowFont).Width(40).TextAlign(ui.End)
 		})
 	})
 }

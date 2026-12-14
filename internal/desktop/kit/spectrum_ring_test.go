@@ -1,0 +1,47 @@
+package kit
+
+import (
+	"bytes"
+	"testing"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+	"github.com/sailry/sailry-harness/internal/desktop/uitest"
+)
+
+func TestSpectrumRingRepaintsWithoutBuilding(t *testing.T) {
+	for _, reduce := range []bool{false, true} {
+		builds := 0
+		offscreen := false
+		tt := uitest.New(func(c *ui.Context) {
+			builds++
+			ui.Column(c).Fill().Clip().Children(func() {
+				if offscreen {
+					ui.Box(c).Height(100).Shrink(0)
+				}
+				SpectrumRing(c, "running", 16, 1.5, 900*time.Millisecond, false)
+			})
+		}, 80, 60, 2, "en", ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: reduce, ReduceTransparency: true}})
+		check := func(state string, visible bool) {
+			t.Helper()
+			initial := bytes.Clone(tt.Image().Pix)
+			builds = 0
+			tt.Advance(250 * time.Millisecond)
+			changed := !bytes.Equal(initial, tt.Image().Pix)
+			wantMotion := visible && !reduce
+			if builds != 0 || changed != wantMotion || tt.FramePending() != wantMotion {
+				t.Fatalf("%s: reduce=%v builds=%d changed=%v pending=%v", state, reduce, builds, changed, tt.FramePending())
+			}
+		}
+		check("active", true)
+		tt.SetWindowActive(false)
+		check("inactive", true)
+		tt.SetWindowHidden(true)
+		check("hidden", false)
+		tt.SetWindowHidden(false)
+		check("shown while inactive", true)
+		offscreen = true
+		tt.Frame()
+		check("offscreen", false)
+	}
+}

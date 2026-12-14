@@ -110,9 +110,7 @@ func (link *Link) spawn(work func()) error {
 func (link *Link) serveConnection(connection peertransport.Connection, peer protocol.NodeID) {
 	ctx, cancel := context.WithCancel(link.ctx)
 	defer cancel()
-	if conn, ok := connection.(*libp2pConnection); ok {
-		link.watchLAN(conn.ctx, conn, nil)
-	}
+	link.watchConnectionLAN(nil, connection, nil)
 	streams := make(chan struct{}, maxStreams)
 	subscriptions := make(chan struct{}, maxStreams-8)
 	var compression atomic.Bool
@@ -201,7 +199,7 @@ func (link *Link) serveRequest(ctx context.Context, peer protocol.NodeID, stream
 			compression.Store(true)
 		}
 		endpoint := link.endpointReply()
-		if ep, ok := link.endpoint.(*libp2pEndpoint); ok && relayInspectStream(stream) {
+		if ep, ok := link.endpoint.(interface{ lanListeners() []string }); ok && relayInspectStream(stream) {
 			endpoint.LANListeners = ep.lanListeners()
 			if !link.isTrusted(peer) {
 				return link.reject(ctx, stream, protocol.Fault{Code: protocol.ErrorCodePermissionDenied, Message: "peer is no longer paired"})

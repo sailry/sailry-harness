@@ -352,6 +352,23 @@ type ConversationModel struct {
 	DefaultEffort      Effort   `json:"default_effort"`
 }
 
+// DeclaresOutput also recognizes purpose tags from managed model catalogs.
+// Audio alone identifies a modality, not a particular synthesis endpoint.
+func (value ConversationModel) DeclaresOutput(kind string) bool {
+	for _, output := range value.Outputs {
+		if strings.EqualFold(strings.TrimSpace(output), kind) {
+			return true
+		}
+	}
+	return false
+}
+
+// MusicOnly excludes music models from spoken synthesis unless the channel
+// explicitly advertises both purposes.
+func (value ConversationModel) MusicOnly() bool {
+	return value.DeclaresOutput("music") && !value.DeclaresOutput("speech") && !value.DeclaresOutput("tts")
+}
+
 // ValidModelInput reports whether kind is a models.dev v1 input modality.
 func ValidModelInput(kind string) bool {
 	switch kind {

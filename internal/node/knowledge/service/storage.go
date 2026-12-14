@@ -19,7 +19,7 @@ func valuePosition(record store.KnowledgeStorageRecord) protocol.KnowledgePositi
 // storage indexes the plugin values of a storage collection. Each value is
 // one source whose revision covers the entry, its index data and the text it
 // points to, so a pass encodes only the values that changed.
-func (service *Service) storage(ctx context.Context, stored store.KnowledgeStored, binding Binding, model string, choice protocol.ModelsLocalChoice, progress protocol.KnowledgeProgress, report func(protocol.KnowledgeProgress) error) error {
+func (service *Service) storage(ctx context.Context, stored store.KnowledgeStored, binding Binding, route embeddingRoute, progress protocol.KnowledgeProgress, report func(protocol.KnowledgeProgress) error) error {
 	index := service.index
 	active, working := false, func() {}
 	defer func() { working() }()
@@ -37,7 +37,7 @@ func (service *Service) storage(ctx context.Context, stored store.KnowledgeStore
 				return err
 			}
 			document := Document{
-				Locator: record.Key, Revision: record.Identity(), Embedded: model != "",
+				Locator: record.Key, Revision: record.Identity(), Embedded: route.model != "",
 				Tags: append(slices.Clone(stored.Collection.Definition.Tags), record.Tags...),
 			}
 			progress.Sources++
@@ -56,7 +56,7 @@ func (service *Service) storage(ctx context.Context, stored store.KnowledgeStore
 						return err
 					}
 				}
-				parts, err := service.parts(ctx, model, choice, source.Part{Title: record.Title, Text: record.Body, Position: valuePosition(record)})
+				parts, err := service.parts(ctx, route, source.Part{Title: record.Title, Text: record.Body, Position: valuePosition(record)})
 				if err != nil {
 					return err
 				}

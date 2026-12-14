@@ -24,7 +24,13 @@ func TestHostPage(t *testing.T) {
 	tt.Frame()
 	tt.Advance(time.Second)
 	tt.Frame()
-	for _, s := range []string{"workspace_host_status", "host_utilization", "host_storage", "workspace_running", "port_title"} {
+	required := []string{"workspace_host_status", "workspace_running", "port_title"}
+	if a.DeviceManagementEnabled() {
+		required = append(required, "host_utilization", "host_storage")
+	} else if tt.HasText(i18n.In("en", "host_utilization")) || tt.HasText(i18n.In("en", "host_storage")) {
+		t.Fatal("monitor is visible without a device manager")
+	}
+	for _, s := range required {
 		if !tt.HasText(i18n.In("en", s)) {
 			t.Errorf("no %s: %q", s, tt.Texts())
 		}
@@ -49,19 +55,21 @@ func TestHostPage(t *testing.T) {
 	if a.Metrics || tt.HasText(i18n.In("en", "metrics_title")) {
 		t.Error("the page opened with its summary column")
 	}
-	a.togglePanel()
-	tt.Frame()
-	tt.Advance(time.Second)
-	tt.Frame()
-	if !a.Metrics || !tt.HasText(i18n.In("en", "metrics_title")) {
-		t.Errorf("the toggle did not open the summary: %q", tt.Texts())
-	}
-	a.togglePanel()
-	tt.Frame()
-	tt.Advance(time.Second)
-	tt.Frame()
-	if a.Metrics || tt.HasText(i18n.In("en", "metrics_title")) {
-		t.Error("the metrics stayed")
+	if a.DeviceManagementEnabled() {
+		a.togglePanel()
+		tt.Frame()
+		tt.Advance(time.Second)
+		tt.Frame()
+		if !a.Metrics || !tt.HasText(i18n.In("en", "metrics_title")) {
+			t.Errorf("the toggle did not open the summary: %q", tt.Texts())
+		}
+		a.togglePanel()
+		tt.Frame()
+		tt.Advance(time.Second)
+		tt.Frame()
+		if a.Metrics || tt.HasText(i18n.In("en", "metrics_title")) {
+			t.Error("the metrics stayed")
+		}
 	}
 	a.ClosePage()
 	tt.Frame()
@@ -93,8 +101,10 @@ func TestHostPage(t *testing.T) {
 	}
 
 	t.Run("device menu", testHostMenu)
-	t.Run("layout", testHostLayout)
-	t.Run("demo", testHostDemo)
+	if a.DeviceManagementEnabled() {
+		t.Run("layout", testHostLayout)
+		t.Run("demo", testHostDemo)
+	}
 	t.Run("sample links", testSampleLinks)
 }
 

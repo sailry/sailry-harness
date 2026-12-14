@@ -103,15 +103,16 @@ func switchSessions(w *window) error {
 	w.tester.Frame()
 	w.tester.Frame()
 	w.tester.Key(0, ui.KeyEnter)
-	w.tester.Type("weeknight")
 	w.tester.Frame()
-	if !w.tester.HasText("Weeknight dinner ideas") {
+	w.tester.Type("resizable sidebar")
+	w.tester.Frame()
+	if !w.tester.HasText("Resizable sidebar split") {
 		return fmt.Errorf("conversation search did not render its matching session")
 	}
 	w.tester.Key(0, ui.KeyEnter)
 	w.tester.Frame()
-	if w.app.Sidebar.Selected != "chat/recipe" {
-		return fmt.Errorf("search selected %q, want chat/recipe", w.app.Sidebar.Selected)
+	if w.app.Sidebar.Selected != "sailry-go/split" {
+		return fmt.Errorf("search selected %q, want sailry-go/split", w.app.Sidebar.Selected)
 	}
 	input, err = w.control(ui.RoleTextField, label("composer"))
 	if err != nil {
@@ -120,8 +121,8 @@ func switchSessions(w *window) error {
 	if input.Value != "" || w.app.Composer(idleSession).Draft != first {
 		return fmt.Errorf("search mixed drafts: shown %q, first session %q", input.Value, w.app.Composer(idleSession).Draft)
 	}
-	w.result.Session = "chat/recipe"
-	w.evidence("assertion", "Clicked between two sessions and retained their distinct drafts; Cmd+K search plus Enter opened chat/recipe with its empty draft")
+	w.result.Session = "sailry-go/split"
+	w.evidence("assertion", "Clicked between two sessions and retained their distinct drafts; Cmd+K search plus Enter opened sailry-go/split with its empty draft")
 	return nil
 }
 

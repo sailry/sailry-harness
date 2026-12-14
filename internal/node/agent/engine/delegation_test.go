@@ -297,7 +297,7 @@ func TestDelegationHandoff(t *testing.T) {
 			release := make(chan struct{})
 			var released sync.Once
 			unblock := func() { released.Do(func() { close(release) }) }
-			f.r.hooksForTurn = func(_ context.Context, inv *store.AgentInvocation) *hooks.Binding {
+			f.r.hooksForTurn = func(_ context.Context, inv *store.AgentInvocation) HookBinding {
 				if inv.Run.Turn != child.turn {
 					return nil
 				}
@@ -720,7 +720,7 @@ func TestParentEndSettlesChildren(t *testing.T) {
 			f := newFixture(t, language)
 			releaseClosing := make(chan struct{})
 			if closing {
-				f.r.hooksForTurn = func(_ context.Context, inv *store.AgentInvocation) *hooks.Binding {
+				f.r.hooksForTurn = func(_ context.Context, inv *store.AgentInvocation) HookBinding {
 					if inv.Session.ID != f.session.ID {
 						return nil
 					}
@@ -1348,7 +1348,7 @@ func TestSpawnSchemaAndRoleValidation(t *testing.T) {
 			t.Fatalf("unexpected description: %q", spawn.Definition.Description)
 		}
 		for _, args := range []string{`{"task":"Inspect logs"}`, `{"task":"Inspect logs","role":null}`, `{"task":"Inspect logs","role":"  "}`, `{"task":"Inspect logs","role":"coder"}`} {
-			if err := spawn.schema.Validate(decodeJSON(t, args)); err != nil {
+			if err := schemasFor(spawn).Local.Validate(decodeJSON(t, args)); err != nil {
 				t.Fatalf("schema rejected %s before role handling: %v", args, err)
 			}
 		}
@@ -1387,7 +1387,7 @@ func TestSpawnSchemaAndRoleValidation(t *testing.T) {
 			`{"task":"Inherit model","role":null}`,
 			`{"task":"Omit role"}`,
 		} {
-			if err := spawn.schema.Validate(decodeJSON(t, valid)); err != nil {
+			if err := schemasFor(spawn).Local.Validate(decodeJSON(t, valid)); err != nil {
 				t.Fatalf("schema rejected valid input %s: %v", valid, err)
 			}
 		}
@@ -1396,7 +1396,7 @@ func TestSpawnSchemaAndRoleValidation(t *testing.T) {
 			`{"task":"Missing skill","role":"research"}`,
 			`{"task":"Empty role","role":""}`,
 		} {
-			if err := spawn.schema.Validate(decodeJSON(t, args)); err != nil {
+			if err := schemasFor(spawn).Local.Validate(decodeJSON(t, args)); err != nil {
 				t.Fatalf("schema intercepted role diagnosis for %s: %v", args, err)
 			}
 		}

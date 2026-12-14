@@ -225,6 +225,7 @@ func (s *State) profileModelMenu(c *ui.Context, ctx *Context) {
 			}
 		})
 	}
+	selection := s.trackModelSelection(c, ctx, b.Bounds())
 	wasOpen := ui.Local(b, profileModelOpenKey{}, func() bool { return false })
 	if s.picker && !*wasOpen {
 		s.initProfileModelPicker(selected)
@@ -234,6 +235,7 @@ func (s *State) profileModelMenu(c *ui.Context, ctx *Context) {
 		_, wh := c.Size()
 		maxList := min(float32(300), max(120, wh-220))
 		kit.ModelPickerPanel(c, &s.modelPickerState, kit.ModelPickerPanelProps{
+			Selection:     selection,
 			Label:         i18n.T(c, "composer_model_settings"),
 			Models:        profileModelOptions(ctx.Models),
 			SelectedModel: selected.ID,
@@ -247,6 +249,9 @@ func (s *State) profileModelMenu(c *ui.Context, ctx *Context) {
 					s.Model, s.Effort, s.Features = id, 0, nil
 				}
 				if close {
+					if selection != nil {
+						selection.Complete(kit.ModelSelectionResult{Model: id})
+					}
 					s.picker = false
 				}
 			},
@@ -260,6 +265,33 @@ func (s *State) profileModelMenu(c *ui.Context, ctx *Context) {
 	*wasOpen = s.picker
 }
 
+func (ctx *Context) noModelText(c *ui.Context) string {
+	if ctx.SelectModel == nil {
+		return i18n.T(c, "composer_no_model")
+	}
+	return i18n.T(c, "composer_notice_no_model")
+}
+
+// EmptyModelHint offers provider setup only when the desktop registered it.
+// An account hook can still handle an empty catalog on its own.
+func (ctx *Context) EmptyModelHint(c *ui.Context) TrayNotice {
+	hint := TrayNotice{Text: ctx.noModelText(c), Warning: true, ModelHint: true}
+	if ctx.SelectModel != nil {
+		hint.ActionLabel, hint.OnAction = i18n.T(c, "composer_manage_models"), ctx.SelectModel
+	}
+	if hooks := ctx.ModelPickerHooks; hooks != nil && hooks.OnEmptyClick != nil {
+		if ctx.SelectModel == nil {
+			hint.ActionLabel = i18n.T(c, "composer_no_model")
+		}
+		hint.OnAction = func() {
+			if !hooks.OnEmptyClick(c) && ctx.SelectModel != nil {
+				ctx.SelectModel()
+			}
+		}
+	}
+	return hint
+}
+
 func profileModelPlaceholder(c *ui.Context, ctx *Context, inline bool) {
 	key := "unavailable"
 	switch ctx.ProfileModels {
@@ -269,21 +301,16 @@ func profileModelPlaceholder(c *ui.Context, ctx *Context, inline bool) {
 		key = "composer_models_loading"
 	case ProfileModelsEmpty:
 		key = "composer_no_model"
-		if ctx.SelectModel != nil || (ctx.ModelPickerHooks != nil && ctx.ModelPickerHooks.OnEmptyClick != nil) {
+		if hint := ctx.EmptyModelHint(c); hint.OnAction != nil {
 			label := i18n.T(c, key)
 			button := kit.Ghost(c.Key("no-model"), label, false).Height(32).PaddingX(8).Radius(16)
 			if inline {
 				button.MaxWidth(96).MinWidth(0).Shrink(1)
 			}
-			kit.Tooltip(c, button, i18n.T(c, "composer_manage_models"))
-			button.Gap(6).Children(func() { modelHintLabel(c, label) }).OnClick(func() {
-				if ctx.ModelPickerHooks != nil && ctx.ModelPickerHooks.OnEmptyClick != nil && ctx.ModelPickerHooks.OnEmptyClick(c) {
-					return
-				}
-				if ctx.SelectModel != nil {
-					ctx.SelectModel()
-				}
-			})
+			if ctx.SelectModel != nil {
+				kit.Tooltip(c, button, hint.ActionLabel)
+			}
+			button.Gap(6).Children(func() { modelHintLabel(c, label) }).OnClick(hint.OnAction)
 			return
 		}
 	}
@@ -297,6 +324,9 @@ func profileModelPlaceholder(c *ui.Context, ctx *Context, inline bool) {
 // affordance. The tooltip carries the specific reason for the blocked send.
 func (s *State) modelHintButton(c *ui.Context, ctx *Context, hint TrayNotice, narrow bool) ui.Element {
 	p := theme.Of(c)
+	if len(ctx.Models) == 0 && hint.OnAction == nil && hint.ActionLabel == "" {
+		return ui.Text(c.Key("no-model"), hint.Text).FontSize(kit.RowFont).SingleLine().TextColor(p.MutedForeground)
+	}
 	if hint.ActionLabel == "" {
 		hint.ActionLabel = i18n.T(c, "composer_select_model")
 	}
@@ -328,22 +358,15 @@ func (s *State) modelChip(c *ui.Context, ctx *Context, actions Actions) {
 	narrow := s.width > 0 && s.width < compactWidth
 	width := float32(chipWidth)
 	if len(ctx.Models) == 0 || ctx.inlineModelHint() {
-		hint := TrayNotice{Text: i18n.T(c, "composer_notice_no_model"), ActionLabel: i18n.T(c, "composer_select_model")}
+		var hint TrayNotice
 		if ctx.inlineModelHint() {
 			hint = *ctx.Notice
-		}
-		if len(ctx.Models) == 0 && (ctx.SelectModel != nil || (ctx.ModelPickerHooks != nil && ctx.ModelPickerHooks.OnEmptyClick != nil)) {
-			hint.OnAction = func() {
-				if ctx.ModelPickerHooks != nil && ctx.ModelPickerHooks.OnEmptyClick != nil && ctx.ModelPickerHooks.OnEmptyClick(c) {
-					return
-				}
-				if ctx.SelectModel != nil {
-					ctx.SelectModel()
-				}
+		} else {
+			hint = ctx.EmptyModelHint(c)
+			if hint.OnAction == nil {
+				return
 			}
-		}
-		if hint.OnAction == nil && len(ctx.Models) == 0 && !ctx.inlineModelHint() {
-			return
+			hint.ActionLabel = i18n.T(c, "composer_select_model")
 		}
 		if len(ctx.Models) > 0 {
 			switch {
@@ -484,6 +507,7 @@ func (s *State) modelChip(c *ui.Context, ctx *Context, actions Actions) {
 }
 
 func (s *State) modelPopover(c *ui.Context, chip ui.Element, ctx *Context, actions Actions) {
+	s.trackModelSelection(c, ctx, chip.Bounds())
 	panel := kit.Popover(c, chip, &s.picker, func() { s.controls(c, ctx, actions) })
 	if panel != (ui.Element{}) {
 		panel.AttachTo(chip, ui.AnchorTopEnd, ui.AnchorBottomEnd).Margin(0, 0, 8, 0).Padding(12).Width(s.popoverWidth(c, 12))
@@ -1180,6 +1204,7 @@ func (s *State) modelPicker(c *ui.Context, ctx *Context, models []Model, choice 
 	_, wh := c.Size()
 	maxList := max(120, min(pickerHeight, wh-pickerReserve)-140)
 	kit.ModelPickerPanel(c, &s.modelPickerState, kit.ModelPickerPanelProps{
+		Selection:     s.trackModelSelection(c, ctx, ui.Rect{}),
 		Label:         i18n.T(c, "composer_model_settings"),
 		Models:        options,
 		Roles:         roles,

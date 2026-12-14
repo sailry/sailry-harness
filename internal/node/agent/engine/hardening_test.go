@@ -48,7 +48,7 @@ func TestToolScopedHookPreservesReadConcurrency(t *testing.T) {
 		response(text("Done"), finish()),
 	}}
 	fixture := newFixture(t, model, read)
-	fixture.r.hooksForTurn = func(_ context.Context, _ *store.AgentInvocation) *hooks.Binding {
+	fixture.r.hooksForTurn = func(_ context.Context, _ *store.AgentInvocation) HookBinding {
 		return hooks.New(hooks.Capture{
 			Settings: hookSettings,
 			Admitted: true,

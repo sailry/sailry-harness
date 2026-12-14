@@ -42,10 +42,9 @@ type Catalog = viewmodel.Catalog
 
 // Providers is the providers page's dataset.
 type Providers struct {
-	Channels   []Channel
-	Brands     []Brand
-	Catalog    Catalog
-	Compaction float64 // the threshold, percent
+	Channels []Channel
+	Brands   []Brand
+	Catalog  Catalog
 	// Media are the enabled channels' models the media settings offer.
 	Media []viewmodel.MediaOption
 }
@@ -54,7 +53,7 @@ type Providers struct {
 func ProvidersData() *Providers {
 	efforts := []string{"low", "medium", "high"}
 	d := &Providers{
-		Catalog: Catalog{Updated: true, Last: "2026-11-08 09:30"}, Compaction: 80,
+		Catalog: Catalog{Updated: true, Last: "2026-11-08 09:30"},
 		Channels: []Channel{
 			{ID: "anthropic", Name: "Anthropic", Brand: "anthropic", Method: "claude-login", API: "Anthropic Messages", Auth: AuthOAuth,
 				Enabled: true, SignedIn: true, Account: "dev@example.com", Quota: &Quota{FiveHour: 62, SevenDay: 81},
@@ -220,15 +219,13 @@ type Team = viewmodel.Team
 
 // TeamSet is the teams page's dataset.
 type TeamSet struct {
-	Teams       []Team
-	Roles       []Role
-	Concurrency float64
+	Teams []Team
+	Roles []Role
 }
 
 // TeamsData builds the teams' dataset, fresh each call.
 func TeamsData() *TeamSet {
 	return &TeamSet{
-		Concurrency: 4,
 		Roles: []Role{
 			{ID: "explore", Key: "explore", Name: "Explore code", Description: "Read the current project's code and report findings", ReadOnly: true, Avatar: "avatar-fox"},
 			{ID: "research", Key: "research", Name: "Web research", Description: "Investigate public web sources", ReadOnly: true, Avatar: "avatar-owl"},

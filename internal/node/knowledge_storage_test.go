@@ -1,3 +1,5 @@
+//go:build !sailry_no_knowledge
+
 package node
 
 import (

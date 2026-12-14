@@ -271,12 +271,17 @@ func encodeClaude(body map[string]any) ([]byte, error) {
 
 func claudeJSON(value any) []byte {
 	var encoded bytes.Buffer
-	encoder := json.NewEncoder(&encoded)
+	writeClaudeJSON(&encoded, value)
+	return encoded.Bytes()
+}
+
+func writeClaudeJSON(encoded *bytes.Buffer, value any) {
+	encoder := json.NewEncoder(encoded)
 	encoder.SetEscapeHTML(false)
 	if err := encoder.Encode(value); err != nil {
 		panic(err)
 	}
-	return bytes.TrimSuffix(encoded.Bytes(), []byte{'\n'})
+	encoded.Truncate(encoded.Len() - 1) // Remove Encode's trailing newline.
 }
 
 func orderedClaude(body map[string]any) ([]byte, error) {

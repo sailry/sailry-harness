@@ -10,13 +10,10 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
 )
 
-// A reply's table spans the message: MyGo's sizes a table to its cells and
-// rounds it by a fraction of an em, so Chat draws its own in the Block
-// hook. Columns share the width by how much text they hold, each at least
-// markdownTableColumnMin, and wrap their cells; every cell is a nested
-// view sharing the reply's selection, so links, code and emphasis stay.
+// A reply's table spans the message. Columns share the width according to
+// their content, each at least markdownTableColumnMin wide. Nested views
+// keep links, code, emphasis and the reply's selection in wrapped cells.
 const (
-	markdownTableRadius    = 8
 	markdownTableColumnMin = 56
 	// markdownTableWeightCap keeps one long cell from starving the others.
 	markdownTableWeightCap = 40
@@ -81,7 +78,11 @@ func markdownTable(c *ui.Context, d *parser.Document, i int, o *markdown.Options
 		rows = append(rows, row)
 		headers = append(headers, d.Block(r).Header)
 	}
-	grid := ui.Column(c.Key(b.Start)).FillWidth().MinWidth(0).Border(1, th.TableBorder).Radius(markdownTableRadius).Clip().Role(ui.RoleTable)
+	radius := th.TableRadius
+	if radius == 0 {
+		radius = p.RadiusLg
+	}
+	grid := ui.Column(c.Key(b.Start)).FillWidth().MinWidth(0).Border(1, th.TableBorder).Radius(radius).Clip().Role(ui.RoleTable)
 	opts := ui.Local(grid, "cells", func() markdownTableOptions { return markdownTableOptions{} })
 	opts.sync(o)
 	grid.Children(func() {

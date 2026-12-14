@@ -73,10 +73,10 @@ and third_party_licenses/loading-dev-MIT.txt.
 
 Offline document preview
 Desktop embeds flyfish-dev/file-viewer (@file-viewer/* v3.3.7, Apache-2.0,
-https://github.com/flyfish-dev/file-viewer) with build-time theme and palette
-modifications in internal/desktop/docviewer/web/vite.config.ts, along with
+https://github.com/flyfish-dev/file-viewer) with build-time theme, palette and
+PDF redraw modifications in internal/desktop/docviewer/web/, along with
 @fontsource-variable/noto-sans-sc (SIL OFL-1.1) and transitive vendor libraries
-bundled in internal/desktop/docviewer/bundle.tar.gz. Provenance, modification
+bundled in internal/desktop/docviewer/bundle.zip. Provenance, modification
 notices, and retained licenses are in third_party_licenses/file-viewer.md,
 third_party_licenses/file-viewer-Apache-2.0.txt, and
 third_party_licenses/noto-sans-sc-OFL-1.1.txt.
@@ -86,8 +86,9 @@ html2canvas, Apache ECharts, MathJax and Mermaid retain their licenses and
 source checksums in internal/desktop/exporter/assets/.
 
 Local decision inference
-Sailry bundles unmodified official llama.cpp b11756 shared libraries and their ggml
-runtime dependencies from https://github.com/ggml-org/llama.cpp.
+Builds with sailry_with_decision bundle official llama.cpp b11756 shared
+libraries and their ggml runtime dependencies from
+https://github.com/ggml-org/llama.cpp.
 Pinned archive and member checksums are in
 internal/localmodels/decision/llama-runtime.lock.json.
 The original MIT license is retained in native/llama-LICENSE and provenance in
@@ -95,15 +96,15 @@ third_party_licenses/llama.md. The Windows OpenMP runtime retains its license
 in third_party_licenses/llvm-OpenMP-LICENSE.
 
 ONNX Runtime and sherpa-onnx
-Local embedding, OCR and speech load the shared libraries pinned in
+Builds with sailry_with_onnx use the local inference libraries pinned in
 native/onnxruntime.lock.json. The ONNX Runtime MIT license is retained in
 native/onnxruntime-LICENSE.
 
 agent-desktop
 -------------
-The computer-use helper uses unmodified official agent-desktop v1.4.0 release
+The computer-use helper uses unmodified official agent-desktop v1.4.1 release
 executables (Apache-2.0) from https://github.com/vercel-labs/agent-desktop,
-built from commit 43d839c169979447d3f2773193fc99e41ee7fcde. Archive and member
+built from commit e00ed7ab4b53e5dbbe2a01600783b33ca97fbd29. Archive and member
 checksums are recorded in native/agent-desktop.lock.json. Provenance is in
 third_party_licenses/agent-desktop.md and the license text in
 native/agent-desktop-LICENSE.

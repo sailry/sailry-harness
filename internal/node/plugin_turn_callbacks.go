@@ -55,8 +55,10 @@ func (node *Node) turnCompletion(ctx context.Context, inv *store.AgentInvocation
 		}
 	}
 	trackProjectTask := inv.ProjectTask != nil && !discussion
+	publish := !discussion && node.domainEvents.HasListeners(moduleapi.EventTurnCompleted)
+	shouldObserve := len(observers) > 0 || trackProjectTask || publish
 	notifyModules := func(obsCtx context.Context, run protocol.ConversationRun) {
-		if len(observers) == 0 && !trackProjectTask {
+		if !shouldObserve {
 			return
 		}
 		userCtx := store.WithCapturedUser(store.WithUser(obsCtx, inv.User), inv.StorageUser)
@@ -76,7 +78,7 @@ func (node *Node) turnCompletion(ctx context.Context, inv *store.AgentInvocation
 				}
 			}
 		}
-		if len(observers) == 0 {
+		if len(observers) == 0 && !publish {
 			return
 		}
 		errMsg := ""
@@ -99,11 +101,10 @@ func (node *Node) turnCompletion(ctx context.Context, inv *store.AgentInvocation
 		for _, entry := range observers {
 			entry.obs.OnTurnCompleted(userCtx, node.moduleHostFor(entry.mod), ev)
 		}
-		if !discussion && node.plugins != nil && node.plugins.events != nil {
-			_ = node.plugins.events.Emit(userCtx, moduleapi.EventTurnCompleted, ev)
+		if publish {
+			_ = node.domainEvents.Emit(userCtx, moduleapi.EventTurnCompleted, ev)
 		}
 	}
-	shouldObserve := len(observers) > 0 || trackProjectTask
 	if discussion || len(inv.Turn.Plugins) == 0 {
 		if !shouldObserve {
 			return engine.TurnCompletion{}

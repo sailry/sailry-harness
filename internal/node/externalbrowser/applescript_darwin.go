@@ -66,8 +66,7 @@ func execOsaScript(ctx context.Context, script string, args ...string) (string, 
 }
 
 // probeAppleScriptBrowser returns the first running macOS Chromium browser
-// that has at least one window and has "Allow JavaScript from Apple Events"
-// enabled. It never activates or focuses the browser.
+// that has at least one window. Test JavaScript only on our own new tab.
 func probeAppleScriptBrowser(ctx context.Context) string {
 	const script = `on run argv
 	set appName to item 1 of argv
@@ -78,7 +77,6 @@ func probeAppleScriptBrowser(ctx context.Context) string {
 		if (count of windows) = 0 then
 			return ""
 		end if
-		execute active tab of front window javascript "1"
 		return appName
 	end tell
 end run`
@@ -110,6 +108,10 @@ func startAppleScriptSession(ctx context.Context, app string, clock clockwork.Cl
 	as.windowID = winID
 	as.tabID = tabID
 	as.ownedTabs[winID+":"+tabID] = true
+	if _, err := as.evalJS(ctx, `function(){return true;}`, nil); err != nil {
+		as.close()
+		return nil, err
+	}
 	return as, nil
 }
 
@@ -122,7 +124,7 @@ func (as *appleScriptSession) createBackgroundTab(ctx context.Context) (string, 
 		end if
 		set w to front window
 		set origIdx to active tab index of w
-		set newTab to make new tab at end of tabs of w
+		set newTab to make new tab at end of tabs of w with properties {URL:"about:blank"}
 		set wId to (id of w) as text
 		set tId to (id of newTab) as text
 		try
@@ -656,10 +658,8 @@ return {success:true};
 		repeat with w in windows
 			set wId to (id of w) as text
 			repeat with t in tabs of w
-				set tId to (id of t) as text
-				set tUrl to URL of t
-				set tTitle to title of t
-				set out to out & wId & ":" & tId & tab & tUrl & tab & tTitle & linefeed
+				set handle to wId & ":" & ((id of t) as text)
+				if argv contains handle then set out to out & handle & linefeed
 			end repeat
 		end repeat
 		return out
@@ -667,26 +667,20 @@ return {success:true};
 end run`
 		callCtx, cancel := context.WithTimeout(ctx, appleScriptRunTimeout)
 		defer cancel()
-		raw, err := as.runScript(callCtx, script, as.app)
+		args := []string{as.app}
+		for key := range as.ownedTabs {
+			args = append(args, key)
+		}
+		raw, err := as.runScript(callCtx, script, args...)
 		if err != nil {
 			return nil, unavailable(err.Error())
 		}
 		var windows []map[string]any
 		currentHandle := as.windowID + ":" + as.tabID
-		for _, line := range strings.Split(strings.TrimSpace(raw), "\n") {
-			if line == "" {
-				continue
+		for _, handle := range strings.Split(strings.TrimSpace(raw), "\n") {
+			if as.ownedTabs[handle] {
+				windows = append(windows, map[string]any{"handle": handle, "current": handle == currentHandle})
 			}
-			cols := strings.SplitN(line, "\t", 3)
-			handle := cols[0]
-			u, title := "", ""
-			if len(cols) > 1 {
-				u = cols[1]
-			}
-			if len(cols) > 2 {
-				title = cols[2]
-			}
-			windows = append(windows, map[string]any{"handle": handle, "url": u, "title": title, "current": handle == currentHandle})
 		}
 		return map[string]any{"success": true, "windows": windows, "current": currentHandle}, nil
 
@@ -705,12 +699,20 @@ end run`
 		if err != nil {
 			return nil, err
 		}
-		parts := strings.SplitN(strings.TrimSpace(handle), ":", 2)
+		if !as.ownedTabs[handle] {
+			return nil, fault(protocol.ErrorCodePermissionDenied, "only this session's own AppleScript tabs can be selected")
+		}
+		parts := strings.SplitN(handle, ":", 2)
 		if len(parts) != 2 || parts[0] == "" || parts[1] == "" {
 			return nil, invalid("invalid window handle: " + handle)
 		}
+		previousWindow, previousTab := as.windowID, as.tabID
 		as.windowID, as.tabID = parts[0], parts[1]
 		u, title := as.pageMeta(ctx)
+		if u == "" {
+			as.windowID, as.tabID = previousWindow, previousTab
+			return nil, unavailable("selected session tab is no longer available")
+		}
 		return map[string]any{"success": true, "handle": handle, "url": u, "title": title}, nil
 
 	case protocol.ExternalBrowserActionCloseWindow:
@@ -739,15 +741,8 @@ end run`
 		defer cancel()
 		_, _ = as.runScript(callCtx, script, as.app, as.windowID, as.tabID)
 		delete(as.ownedTabs, handle)
-		// Switch to another owned tab if one exists.
+		// Require an explicit selection before the next page operation.
 		as.windowID, as.tabID = "", ""
-		for remaining := range as.ownedTabs {
-			parts := strings.SplitN(remaining, ":", 2)
-			if len(parts) == 2 {
-				as.windowID, as.tabID = parts[0], parts[1]
-				break
-			}
-		}
 		return map[string]any{"success": true, "remaining": strconv.Itoa(len(as.ownedTabs))}, nil
 
 	default:

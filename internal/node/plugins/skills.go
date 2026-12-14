@@ -13,6 +13,11 @@ import (
 const MaxSkills = 64
 const MaxSkillDocumentBytes = 128 * 1024
 
+// SkillsUnavailable returns a fresh error so command reporting can attach its own context.
+func SkillsUnavailable() error {
+	return &protocol.Fault{Code: protocol.ErrorCodeNotConfigured, Message: "skills are disabled in this build"}
+}
+
 func skillName(name string) bool {
 	if name == "" || utf8.RuneCountInString(name) > 64 || strings.HasPrefix(name, "-") || strings.HasSuffix(name, "-") || strings.Contains(name, "--") {
 		return false
@@ -49,6 +54,9 @@ func validateYAML(node *yaml.Node, depth int, count *int) bool {
 }
 
 func ParseSkill(data []byte, name string) (protocol.PluginSkill, error) {
+	if !SkillsEnabled {
+		return protocol.PluginSkill{}, SkillsUnavailable()
+	}
 	skill := protocol.DefaultPluginSkill()
 	if len(data) > MaxSkillDocumentBytes || !utf8.Valid(data) {
 		return skill, packageFault("skill document exceeds its UTF-8 size limit")
@@ -148,6 +156,9 @@ func ParseSkill(data []byte, name string) (protocol.PluginSkill, error) {
 }
 
 func DiscoverSkills(files map[string][]byte) ([]protocol.PluginSkill, []protocol.PluginIssue) {
+	if !SkillsEnabled {
+		return nil, nil
+	}
 	names := []string{}
 	for name := range files {
 		if strings.HasPrefix(name, "skills/") && strings.HasSuffix(name, "/SKILL.md") && strings.Count(name, "/") == 2 {

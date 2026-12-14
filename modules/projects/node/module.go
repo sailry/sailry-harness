@@ -1,6 +1,6 @@
 // Package projectsnode provides the compile-time native Harness Node module
-// for project workspaces. Registering it enables the "project" memory kind and
-// "project" memory scope on the Node.
+// for project workspaces. It contributes the project kind and scope when
+// memory is enabled.
 package projectsnode
 
 import (
@@ -9,7 +9,6 @@ import (
 	"github.com/sailry/sailry-harness/internal/node/agent/engine"
 	"github.com/sailry/sailry-harness/internal/node/moduleapi"
 	"github.com/sailry/sailry-harness/internal/node/store"
-	memorynode "github.com/sailry/sailry-harness/modules/memory/node"
 )
 
 const moduleID = "projects"
@@ -17,10 +16,9 @@ const moduleID = "projects"
 type module struct{}
 
 // Module returns the native Harness Node module for Projects and registers
-// the "project" memory kind and scope.
+// the "project" memory kind and scope when memory is enabled.
 func Module() moduleapi.Module {
-	memorynode.RegisterKind("project")
-	memorynode.RegisterScope("project")
+	registerProjectMemory()
 	return module{}
 }
 

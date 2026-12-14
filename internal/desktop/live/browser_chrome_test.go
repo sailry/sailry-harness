@@ -41,6 +41,9 @@ import (
 // runs as a step of TestPanelProjection. SAILRY_SNAPSHOTS names a folder that
 // takes the frames; a native page never shows in them.
 func browserChrome(t *testing.T) {
+	if !browserToolsCompiled {
+		t.Skip("requires the interactive browser")
+	}
 	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Minute)
 	defer cancel()
 	profile := filepath.Join(t.TempDir(), "profile")

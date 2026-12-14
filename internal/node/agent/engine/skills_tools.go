@@ -8,10 +8,13 @@ import (
 
 	"github.com/sailry/sailry-harness/internal/node/agent/canonical"
 	"github.com/sailry/sailry-harness/internal/node/agent/operations"
+	"github.com/sailry/sailry-harness/internal/node/plugins"
 	"github.com/sailry/sailry-harness/internal/node/python"
 	"github.com/sailry/sailry-harness/internal/node/store"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
+
+const skillsEnabled = plugins.SkillsEnabled
 
 func (r *Runtime) captureResources(x *execution) error {
 	if store.DiscussionOnly(x.inv.Session) {
@@ -53,6 +56,9 @@ func (r *Runtime) captureResources(x *execution) error {
 		x.botSkills = r.resolveBotSkillSummaries(x.ctx, role)
 		x.botSkillCatalog = formatBotSkillCatalog(x.botSkills)
 		x.rolePolicy = appendRolePolicyBlock(role.Instructions, x.botSkillCatalog)
+		if !skillsEnabled {
+			return nil
+		}
 		for _, key := range role.Skills {
 			text, err := x.resources.Read(x.ctx, key, "SKILL.md")
 			if err != nil {
@@ -65,6 +71,9 @@ func (r *Runtime) captureResources(x *execution) error {
 }
 
 func (r *Runtime) skillTools(x *execution) []Tool {
+	if !skillsEnabled {
+		return nil
+	}
 	if x.resources == nil || len(x.resources.Skills()) == 0 || x.inv.Turn.Config.Resource != nil && x.inv.Turn.Config.Assistant == nil {
 		return nil
 	}

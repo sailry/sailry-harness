@@ -16,10 +16,10 @@ func TestChatTableSpansTheReplyAndKeepsItsCells(t *testing.T) {
 	var options markdown.Options
 	tt := uitest.New(func(c *ui.Context) {
 		theme.Apply(c, "", theme.Light)
-		ui.Column(c).Fill().Padding(20).Children(func() {
+		ui.Column(c).Fill().Background(theme.Of(c).Background).Padding(20).Children(func() {
 			Markdown(c, src, MarkdownProps{Variant: Chat, Options: &options})
 		})
-	}, 720, 400, uitest.Scale, "", ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
+	}, 720, 200, 1, "", uitest.Quiet)
 	tt.Frame()
 	table, ok := tt.AccessByRole(ui.RoleTable, "")
 	if !ok {
@@ -28,6 +28,18 @@ func TestChatTableSpansTheReplyAndKeepsItsCells(t *testing.T) {
 	// The window's 720 less the column's padding on either side.
 	if got, want := table.Bounds.W, float32(720-2*20); got < want-1 || got > want+1 {
 		t.Fatalf("the table is %v wide in a %v wide reply", got, want)
+	}
+	// Both the frame and the tinted header must follow the rounded corners.
+	img := tt.Image()
+	bg := img.RGBAAt(0, 0)
+	r := table.Bounds
+	for _, x := range []int{int(r.X), int(r.X+r.W) - 1} {
+		if img.RGBAAt(x, int(r.Y+r.H/2)) == bg || img.RGBAAt(x, int(r.Y)) != bg || img.RGBAAt(x, int(r.Y+r.H)-1) != bg {
+			t.Fatalf("expected a rounded table border at x=%d", x)
+		}
+	}
+	if img.RGBAAt(int(r.X)+2, int(r.Y)+2) != bg || img.RGBAAt(int(r.X+r.W/2), int(r.Y)+2) == bg {
+		t.Fatal("the tinted header did not clip to the rounded table frame")
 	}
 	texts := tt.Texts()
 	for _, cell := range []string{"Check", "Result", "go test", "ok", "race", "passed"} {

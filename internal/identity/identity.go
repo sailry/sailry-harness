@@ -53,7 +53,10 @@ type Desktop struct {
 	LocalizedNames map[string]string
 	// WelcomeLogo is the new session page's logo as SVG source; empty
 	// shows Sailry's ribbon.
-	WelcomeLogo    []byte
+	WelcomeLogo []byte
+	// HideBranding suppresses the built-in welcome marks and conversation
+	// export footer. Native menus and dialogs still identify the application.
+	HideBranding   bool
 	Release        DesktopRelease
 	Version        string
 	DefaultProfile string

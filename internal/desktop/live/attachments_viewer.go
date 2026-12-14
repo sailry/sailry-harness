@@ -96,6 +96,8 @@ func (r *Runtime) attachmentViewerSource(session, id, revision string, thumbnail
 			defer release()
 			if ctx.Err() == nil && cache.viewer == view {
 				view.bitmap = bitmap
+			} else {
+				releaseAttachmentBitmap(bitmap)
 			}
 		})
 	})

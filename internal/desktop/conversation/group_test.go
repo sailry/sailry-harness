@@ -348,29 +348,32 @@ func testCompact(t *testing.T) {
 	}
 }
 
-// A row's color is its own call's state alone.
+// A hover lifts ordinary tools to the second tier. Warning and failure
+// colors remain visible in either state.
 func testRowColor(t *testing.T) {
-	p := &theme.Palette{
-		MutedForeground: ui.RGBA(100, 100, 100, 1), Foreground: ui.RGBA(250, 250, 250, 1),
-		Danger: ui.RGBA(240, 40, 40, 1), Warning: ui.RGBA(240, 170, 40, 1),
-	}
-	for _, row := range []struct {
-		name string
-		call Call
-		want ui.Color
-	}{
-		{"settled", Call{}, p.MutedForeground},
-		{"running", Call{Running: true}, p.MutedForeground},
-		{"awaiting approval", Call{Pending: true}, p.Warning},
-		{"interrupted", Call{Warning: true, State: NotExecuted}, p.Warning},
-		{"tool error", Call{Error: "exit status 1", Output: &Output{Failure: "boom", ToolFailure: true}}, p.MutedForeground},
-		{"failed", Call{Failed: true}, p.Danger},
-	} {
-		t.Run(row.name, func(t *testing.T) {
-			if got := rowColor(p, row.call); got != row.want {
-				t.Fatalf("%+v has color %v, want %v", row.call, got, row.want)
-			}
-		})
+	for _, dark := range []bool{false, true} {
+		p := theme.Look("", dark)
+		for _, row := range []struct {
+			name        string
+			call        Call
+			want, hover ui.Color
+		}{
+			{"settled", Call{}, p.SecondaryInk(), p.HeadingInk()},
+			{"running", Call{Running: true}, p.SecondaryInk(), p.HeadingInk()},
+			{"awaiting approval", Call{Pending: true}, p.Warning, p.Warning},
+			{"interrupted", Call{Warning: true, State: NotExecuted}, p.Warning, p.Warning},
+			{"tool error", Call{Error: "exit status 1", Output: &Output{Failure: "boom", ToolFailure: true}}, p.SecondaryInk(), p.HeadingInk()},
+			{"failed", Call{Failed: true}, p.Danger, p.Danger},
+		} {
+			t.Run(fmt.Sprintf("dark=%t/%s", dark, row.name), func(t *testing.T) {
+				if got := rowColor(p, row.call, false); got != row.want {
+					t.Fatalf("%+v has color %v, want %v", row.call, got, row.want)
+				}
+				if got := rowColor(p, row.call, true); got != row.hover {
+					t.Fatalf("%+v has hover color %v, want %v", row.call, got, row.hover)
+				}
+			})
+		}
 	}
 }
 

@@ -8,9 +8,6 @@ import (
 	"strings"
 
 	"charm.land/fantasy"
-	"charm.land/fantasy/providers/anthropic"
-	"charm.land/fantasy/providers/google"
-	"charm.land/fantasy/providers/openai"
 	"github.com/MoeForge/moego/base64"
 	"github.com/sailry/sailry-harness/internal/node/agent/canonical"
 	"github.com/sailry/sailry-harness/internal/node/agent/output"
@@ -149,7 +146,7 @@ func BuildCall(binding Binding, request Request) (fantasy.Call, error) {
 		}
 		addRedacted := func(index uint64) {
 			for _, data := range redacted[index] {
-				current.Content = append(current.Content, fantasy.ReasoningPart{ProviderOptions: fantasy.ProviderOptions{anthropic.Name: &anthropic.ReasoningOptionMetadata{RedactedData: data}}})
+				current.Content = append(current.Content, fantasy.ReasoningPart{ProviderOptions: redactedOptions(data)})
 			}
 			delete(redacted, index)
 		}
@@ -182,23 +179,8 @@ func BuildCall(binding Binding, request Request) (fantasy.Call, error) {
 					continue
 				}
 				part := fantasy.ReasoningPart{Text: value.Text, ProviderOptions: fantasy.ProviderOptions{}}
-				if value.Signature != nil {
-					switch binding.Provider.Api.Family() {
-					case "anthropic":
-						part.ProviderOptions[anthropic.Name] = &anthropic.ReasoningOptionMetadata{Signature: *value.Signature}
-					case "responses":
-						metadata := &openai.ResponsesReasoningMetadata{EncryptedContent: value.Signature}
-						if value.Text != "" {
-							metadata.Summary = []string{value.Text}
-						}
-						part.ProviderOptions[openai.Name] = metadata
-					case "gemini":
-						decoded, err := base64.StdEncoding.DecodeString(*value.Signature)
-						if err != nil {
-							return call, &Failure{Kind: InvalidRequest, Message: "stored thought signature is invalid"}
-						}
-						part.ProviderOptions[google.Name] = &google.ReasoningMetadata{Signature: string(decoded)}
-					}
+				if err := setReasoningSignature(&part, binding, value); err != nil {
+					return call, err
 				}
 				current.Content = append(current.Content, part)
 			case "tool_request":
@@ -222,7 +204,7 @@ func BuildCall(binding Binding, request Request) (fantasy.Call, error) {
 							if err != nil {
 								return call, err
 							}
-							options[google.Name] = &google.ReasoningMetadata{Signature: string(decoded), ToolID: value.ID}
+							setToolSignature(options, string(decoded), value.ID)
 						}
 					}
 				}
@@ -549,15 +531,6 @@ func keepReasoning(binding Binding, record canonical.Record) bool {
 	}
 	return false
 }
-func cacheOptions(binding Binding) fantasy.ProviderOptions {
-	// Foundry can resolve an aliased deployment to native Claude Messages
-	// after capture. Only the Messages serializer reads these options.
-	switch binding.Provider.Api {
-	case protocol.ConversationModelApiAnthropic, protocol.ConversationModelApiAzureAi, protocol.ConversationModelApiBedrock:
-		return fantasy.ProviderOptions{anthropic.Name: &anthropic.ProviderCacheControlOptions{CacheControl: anthropic.CacheControl{Type: "ephemeral"}}}
-	}
-	return nil
-}
 func assetBytes(asset canonical.AssetRef, assets map[string][]byte) ([]byte, error) {
 	if data, ok := assets[asset.Digest]; ok {
 		return data, nil
@@ -627,4 +600,16 @@ func replacePointer(value any, pointer string, replacement any) error {
 		}
 	}
 	return nil
+}
+
+func toolText(output fantasy.ToolResultOutputContent) string {
+	switch value := output.(type) {
+	case fantasy.ToolResultOutputContentText:
+		return value.Text
+	case fantasy.ToolResultOutputContentError:
+		if value.Error != nil {
+			return value.Error.Error()
+		}
+	}
+	return ""
 }

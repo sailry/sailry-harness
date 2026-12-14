@@ -42,7 +42,7 @@ type replyMarkup struct {
 	block          func(*ui.Context, *parser.Document, int) bool
 }
 
-func (s *State) replyMarkdown(c *ui.Context, row ui.Element, turn, text string, streaming bool) ui.Element {
+func (s *State) replyMarkdown(c *ui.Context, row ui.Element, turn, text string, streaming, allowEmbeds bool) ui.Element {
 	binding := *ui.Local(row, "reply-markup", func() *replyMarkup {
 		m := &replyMarkup{}
 		m.open, m.block = m.openLink, m.embedBlock
@@ -57,7 +57,9 @@ func (s *State) replyMarkdown(c *ui.Context, row ui.Element, turn, text string, 
 	binding.bindCodeBlocks(s)
 	binding.options.OnLink = binding.open
 	binding.options.Block = nil
-	if binding.list != nil && (s.Embed != nil || binding.list.frame.session != nil && binding.list.frame.session.Embed != nil) {
+	// Only the finished answer upgrades markdown references to large cards.
+	// Work, partial replies and diagnostic text retain ordinary links.
+	if allowEmbeds && binding.list != nil && (s.Embed != nil || binding.list.frame.session != nil && binding.list.frame.session.Embed != nil) {
 		binding.options.Block = binding.block
 	}
 	return kit.Markdown(c, text, kit.MarkdownProps{Variant: kit.Chat, Animated: streaming, Options: &binding.options})

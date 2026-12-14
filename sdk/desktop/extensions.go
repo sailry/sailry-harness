@@ -19,6 +19,8 @@ type (
 	ThemeSourceRegistry    = theme.SourceRegistry
 	ModelPickerSlotContext = kit.ModelPickerSlotContext
 	ModelPickerHooks       = kit.ModelPickerHooks
+	ModelPickerRenderer    = kit.ModelPickerRenderer
+	ModelPickerView        = kit.ModelPickerView
 )
 
 // WithWelcome installs a custom welcome screen renderer on the desktop assembly.
@@ -47,4 +49,11 @@ func WithThemeSources(configure func(*ThemeSourceRegistry)) Module {
 // model handlers across the desktop's model pickers.
 func WithModelPickerHooks(hooks *ModelPickerHooks) Module {
 	return func(a *Assembly) { a.ModelPickerHooks = hooks }
+}
+
+// WithModelPicker replaces the body of model pickers in this assembly.
+// A renderer may delegate individual placements to the built-in picker.
+// Pass nil to restore all default renderers. Account hooks are independent.
+func WithModelPicker(render ModelPickerRenderer) Module {
+	return func(a *Assembly) { a.ModelPickerRenderer = render }
 }

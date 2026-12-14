@@ -54,7 +54,11 @@ func mentionIdentity(ref protocol.ConversationReference) projectMention {
 // Canonical input passes nil projectNames and keeps project mentions only in
 // its typed metadata. The model projection supplies the names it may expose.
 func inputReferenceBlock(references []protocol.ConversationReference, projectNames map[projectMention]string) canonical.Block {
-	prefix := "User-selected references (plugin and skill targets are explicit capability requests; attachment targets identify attachments of this message by id, and references sharing a label form one selection; other targets are context identifiers, not contents. Use read_file/list_directory for paths and read_session for conversations before describing them"
+	targets := "plugin"
+	if skillsEnabled {
+		targets = "plugin and skill"
+	}
+	prefix := "User-selected references (" + targets + " targets are explicit capability requests; attachment targets identify attachments of this message by id, and references sharing a label form one selection; other targets are context identifiers, not contents. Use read_file/list_directory for paths and read_session for conversations before describing them"
 	if slices.ContainsFunc(references, isRecipientReference) {
 		prefix += "; team and agent targets are @mentions addressing that team or role to reply in this turn, not projects or external resources"
 	}

@@ -16,6 +16,7 @@ import (
 	"weak"
 
 	"charm.land/fantasy"
+	"github.com/sailry/sailry-harness/internal/kernel"
 	"github.com/sailry/sailry-harness/internal/memory"
 	"github.com/sailry/sailry-harness/internal/node/agent/canonical"
 	"github.com/sailry/sailry-harness/internal/node/agent/clock"
@@ -24,7 +25,6 @@ import (
 	"github.com/sailry/sailry-harness/internal/node/agent/observation"
 	"github.com/sailry/sailry-harness/internal/node/agent/operations"
 	"github.com/sailry/sailry-harness/internal/node/agent/output"
-	"github.com/sailry/sailry-harness/internal/node/hooks"
 	"github.com/sailry/sailry-harness/internal/node/logging"
 	"github.com/sailry/sailry-harness/internal/node/plugins"
 	"github.com/sailry/sailry-harness/internal/node/python"
@@ -49,7 +49,7 @@ type Options struct {
 	Tools                []Tool
 	ModelContextForTurn  func(context.Context, *store.AgentInvocation) ([]string, error)
 	ToolsForTurn         func(context.Context, *store.AgentInvocation) ([]Tool, error)
-	HooksForTurn         func(context.Context, *store.AgentInvocation) *hooks.Binding
+	HooksForTurn         func(context.Context, *store.AgentInvocation) HookBinding
 	PluginAvailability   func(protocol.PluginReference) error
 	PluginRuntime        plugins.Runtime
 	ToolPresentation     store.ToolPresentationLookup
@@ -97,7 +97,7 @@ type Runtime struct {
 	attachmentBytes         func(context.Context, protocol.Attachment) ([]byte, error)
 	modelContextForTurn     func(context.Context, *store.AgentInvocation) ([]string, error)
 	toolsForTurn            func(context.Context, *store.AgentInvocation) ([]Tool, error)
-	hooksForTurn            func(context.Context, *store.AgentInvocation) *hooks.Binding
+	hooksForTurn            func(context.Context, *store.AgentInvocation) HookBinding
 	afterTurn               func(context.Context, *store.AgentInvocation, protocol.ConversationRun, TurnObservation)
 	turnCompletion          func(context.Context, *store.AgentInvocation) TurnCompletion
 	claimTaskChanged        func(context.Context, protocol.RequestID)
@@ -168,6 +168,7 @@ type TurnObservation struct {
 }
 
 type execution struct {
+	trace            *kernel.TurnTrace
 	observed         TurnObservation
 	observedMu       sync.Mutex
 	python           []python.Access
@@ -203,7 +204,7 @@ type execution struct {
 	operations            uint64
 	operationsDone        chan struct{}
 	attachments           map[protocol.AttachmentID]*attachmentMaterial
-	hooks                 *hooks.Binding
+	hooks                 HookBinding
 	timeline              *timeline
 	inv                   *store.AgentInvocation
 	ctx                   context.Context

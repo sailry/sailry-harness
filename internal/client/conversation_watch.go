@@ -630,7 +630,7 @@ func (c *Client) restoreConversation(ctx context.Context, w *conversationWatch, 
 				continue
 			}
 		}
-		if err := c.loadOlderConversation(ctx, w.session, turnLimit, false); err != nil {
+		if err := c.loadOlderConversation(ctx, w.session, turnLimit, false, nil); err != nil {
 			return
 		}
 	}

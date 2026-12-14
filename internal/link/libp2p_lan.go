@@ -1,7 +1,10 @@
+//go:build !sailry_no_remote
+
 package link
 
 import (
 	"context"
+	"github.com/sailry/sailry-harness/internal/link/peertransport"
 	"log/slog"
 	"net/netip"
 	"slices"
@@ -228,5 +231,20 @@ func (conn *libp2pConnection) dialLAN(ctx context.Context, listeners []string) {
 		if ok && id == conn.id {
 			slog.Debug("libp2p LAN direct path available")
 		}
+	}
+}
+
+func (conn *libp2pConnection) wakeLAN(listeners []string) {
+	conn.endpoint.mu.Lock()
+	defer conn.endpoint.mu.Unlock()
+	conn.wakeLANLocked(listeners)
+}
+
+func (link *Link) watchConnectionLAN(parent context.Context, connection peertransport.Connection, listeners []string) {
+	if conn, ok := connection.(*libp2pConnection); ok {
+		if parent == nil {
+			parent = conn.ctx
+		}
+		link.watchLAN(parent, conn, listeners)
 	}
 }
