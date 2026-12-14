@@ -345,8 +345,15 @@ func (s *State) modelChip(c *ui.Context, ctx *Context, actions Actions) {
 		if hint.OnAction == nil && len(ctx.Models) == 0 && !ctx.inlineModelHint() {
 			return
 		}
-		if hint.OnAction == nil && len(ctx.Models) > 0 {
-			hint.OnAction = s.OpenModelList
+		if len(ctx.Models) > 0 {
+			switch {
+			case ctx.FixedRecipient == (FixedRecipient{}) && s.team(ctx) != nil:
+				// Keep both the group editor and execution switch reachable when
+				// the lead's missing model replaces the normal group chip.
+				hint.OnAction = func() { s.picker, s.layer = true, layerMain }
+			case hint.OnAction == nil:
+				hint.OnAction = s.OpenModelList
+			}
 		}
 		chip := s.modelHintButton(c, ctx, hint, narrow)
 		if len(ctx.Models) > 0 {
@@ -890,7 +897,7 @@ func (s *State) teamCard(c *ui.Context, ctx *Context, team Team, scoped bool) {
 				ui.Text(c, team.Name).FontSize(kit.DialogTitleFont).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0).TextColor(p.PopoverForeground)
 				ui.Icon(c, icons.ChevronRight).FontSize(13).Shrink(0).TextColor(p.MutedForeground)
 			}).OnClick(func() {
-				s.openUnifiedPicker(s.Chosen(ctx.Models), railTeams)
+				s.openUnifiedPicker(s.Chosen(ctx.Models), "")
 			})
 		} else {
 			ui.Text(c.Key("team-name"), team.Name).FontSize(kit.DialogTitleFont).SingleLine().Ellipsis("…").MaxWidthPercent(100).TextColor(p.PopoverForeground)

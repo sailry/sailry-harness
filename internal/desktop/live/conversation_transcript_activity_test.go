@@ -222,7 +222,11 @@ func TestTranscriptDelegationBatchesReplayInPlace(t *testing.T) {
 		}
 	}
 	count := func(done, total int) string {
-		return i18n.In("zh-CN", "subagent_count", "completed", done, "total", total)
+		label := i18n.In("zh-CN", "subagent_count", "completed", done, "total", total)
+		if running := total - done; running > 0 {
+			label += ", " + fmt.Sprintf("%s %d", i18n.In("zh-CN", "chat_running"), running)
+		}
+		return label
 	}
 	thinking := i18n.In("zh-CN", "turn_awaiting_response")
 	first := batch("first", 10, 2)
@@ -376,8 +380,8 @@ func TestTranscriptParentIdlePhaseTransitions(t *testing.T) {
 		check("no new frame", "")
 	}
 	transcriptActivityShot(t, tester, "transcript-after-tool")
-	// Reasoning the transcript does not show keeps the call's sweep instead
-	// of flashing a thinking row.
+	// Hidden reasoning stays private while the call's sweep represents the
+	// model wait before visible output arrives.
 	state.Snapshot.Drafts = []protocol.ConversationDraft{{ID: "thought", Turn: turn, Author: "assistant", Parts: []protocol.ConversationPart{{Kind: "thinking", Data: "private"}}}}
 	check("hidden reasoning", "")
 	if call := turns[0].Reply.Blocks[0].Calls[0]; !call.AwaitingModel || tester.HasText("private") {
@@ -390,7 +394,10 @@ func TestTranscriptParentIdlePhaseTransitions(t *testing.T) {
 		t.Fatal("the current stream was hidden")
 	}
 	state.Snapshot.Drafts[0].Parts = append(state.Snapshot.Drafts[0].Parts, protocol.ConversationPart{Kind: "thinking", Data: "private"})
-	check("reasoning after earlier output", "")
+	check("reasoning after earlier output", "turn_awaiting_response")
+	if !tester.HasText(i18n.In("zh-CN", "turn_thinking")) {
+		t.Fatal("the active turn has no thinking row after its last streamed text")
+	}
 	if tester.HasText("private") {
 		t.Fatal("private reasoning entered the transcript")
 	}

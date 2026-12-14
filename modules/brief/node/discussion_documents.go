@@ -11,7 +11,7 @@ import (
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
-const discussionDocumentInstruction = `Use an HTML document when the user requests or accepts one. For a complex development, design or refactor plan, give the full plain-text plan in the conversation first, then offer an HTML version once and wait for acceptance. Write a fragment for the document's main content; omit the page wrapper, scripts, styles, event handlers and external resources. The returned card already delivers the document. Do not invent a file path, duplicate the card with a link or repeat the full HTML. A document does not authorize execution.`
+const discussionDocumentInstruction = `Documents only: omit page wrappers, scripts, styles, event handlers and external resources. The returned card already delivers the document; do not add a file link or repeat the HTML.`
 
 func (module) DiscussionDocumentTools(_ context.Context, host moduleapi.Host, inv *store.AgentInvocation) ([]engine.Tool, error) {
 	if !inv.Session.IsSailryBotDiscussion() {
@@ -25,7 +25,7 @@ func (module) DiscussionDocumentTools(_ context.Context, host moduleapi.Host, in
 	for _, spec := range catalog.Tools {
 		switch spec.Operation {
 		case protocol.ToolOperationWriteArtifact:
-			spec.Description = "Create or revise a sanitized HTML document requested or accepted by the user in this conversation. Supply title, optional short summary, and the HTML fragment for the main content. Omit id and expected_revision to create. To revise, read the latest document and supply its exact id and revision; if it changed, read it again and reconcile before retrying. Returns a document card, not a file."
+			spec.Description = "Create or revise a document-only sanitized HTML artifact. Supply title, optional short summary, and the HTML fragment for the main content. Omit id and expected_revision to create. To revise, read the latest document and supply its exact id and revision; if it changed, read it again and reconcile before retrying. Returns a document card, not a file."
 			spec.Parameters, err = discussionWriteParameters(spec.Parameters)
 			if err != nil {
 				return nil, err

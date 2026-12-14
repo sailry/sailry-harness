@@ -20,7 +20,3 @@ computer_panel_permission_desc: "Grant Screen Recording permission in Settings t
 computer_panel_waiting_title: "Waiting for window"
 computer_panel_waiting_desc: "Select a window above or start a desktop task to preview it here"
 computer_panel_pick_desc: "Choose an open window from the toolbar above"
-computer_panel_status_ready: "Ready"
-computer_panel_status_paused: "AI computer actions paused"
-computer_panel_status_running: "AI controlling window"
-computer_panel_status_hint: "Scroll to zoom, click to interact"

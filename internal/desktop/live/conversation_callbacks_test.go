@@ -289,7 +289,7 @@ func TestCallbackActivityStaysAtOriginalRows(t *testing.T) {
 	if !tester.HasText(commandInput) || !tester.HasText(commandReceipt) || tester.HasText(i18n.In("en", "background_running")) || !tester.HasText("log.txt") {
 		t.Fatalf("the command cannot be inspected: %q", tester.Texts())
 	}
-	click(i18n.In("en", "subagent_count", "completed", 0, "total", 2))
+	click(i18n.In("en", "subagent_count", "completed", 0, "total", 2) + ", " + i18n.In("en", "chat_running") + " 2")
 
 	task.State, task.Outcome, task.ExitCode = protocol.ConversationBackgroundStatePending, new(protocol.ConversationBackgroundOutcomeFailed), new(int32(7))
 	task.Summary, task.FinishedMs, task.Revision = new(stderr), new(int64(2000)), 2
@@ -306,8 +306,8 @@ func TestCallbackActivityStaysAtOriginalRows(t *testing.T) {
 	if state.Snapshot.Page.Revision != snapshot.Page.Revision || tester.HasText(exit) || tester.HasText(waiting) || !tester.HasText(stderr) || !tester.HasText(commandReceipt) || tester.HasText(i18n.In("en", "background_running")) {
 		t.Fatalf("activity did not update the open command in place: %q", tester.Texts())
 	}
-	button, ok := tester.AccessByRole(ui.RoleButton, "First worker")
-	if !ok || button.Description != i18n.In("en", "turn_failed")+"\n"+reason || !tester.HasText(i18n.In("en", "subagent_count", "completed", 2, "total", 2)) {
+	button, ok := tester.AccessByRole(ui.RoleButton, "First worker, "+i18n.In("en", "turn_failed"))
+	if !ok || button.Description != i18n.In("en", "turn_failed")+"\n"+reason || !tester.HasText(i18n.In("en", "subagent_count", "completed", 1, "total", 2)+", "+i18n.In("en", "turn_failed")+" 1") {
 		t.Fatalf("the open child group lost the failure and status update: %+v, %q", button, tester.Texts())
 	}
 	task.State, task.Revision = protocol.ConversationBackgroundStateConsumed, 3

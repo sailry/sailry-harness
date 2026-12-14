@@ -1,6 +1,6 @@
 ---
 name: brief
-description: Create session-owned HTML documents, reports, diagrams, demos and interactive previews requested or accepted by the user, and small preview visuals that clearly help an answer. HTML does not authorize executing a plan.
+description: Create session-owned HTML documents, reports, diagrams, demos and interactive previews. HTML is a session artifact and does not authorize executing a plan.
 metadata:
   display-name: "HTML documents"
   display-name.en: "HTML documents"
@@ -35,16 +35,9 @@ permissions; generating HTML does not grant filesystem access.
 
 ## Create a session artifact
 
-For complex development, design or refactor plans, present the full ordinary plan
-in the conversation first, then end with exactly one concise offer to create an
-HTML version and wait for the user's choice. Do not repeat the offer for that
-plan. Do not offer HTML for pure questions or simple changes, and never generate
-a document or plan HTML version automatically without acceptance. An explicit
-HTML or HTML-preview request authorizes generation directly. Choose content and
-interactions for the user's actual request, not a prescribed plan or form. Use `write_brief`
-in the main session; delegated agents can contribute analysis to their parent,
-but cannot create or revise a brief. Plan mode permits this session-owned
-document, without permitting project writes or execution.
+Only the main session can use `write_brief`. In Plan mode it creates a session
+artifact, not permission to write project files or execute the plan. For documents
+outside the shared proposal guidance, require a request or acceptance.
 
 Choose `kind=document` (the default) for structured documents, reports, diagrams
 and optional forms. One template serves these document types. Write only the HTML fragment inside
@@ -61,14 +54,9 @@ the user's previous decisions and content unless the requested change replaces t
 
 ## Proactive visuals
 
-Without a request, you may create one small `kind=preview` visual when it
-clearly helps the current answer more than text: a chart of the user's data, a
-diagram of a flow or architecture, a UI mockup, or a short interactive
-explainer. Keep the written answer complete without it and mention the visual
-in one short sentence. Skip it for simple facts, routine changes, or when the
-user prefers text. Use data from the conversation or a cited source; do not
-fabricate measurements. Create at most one per answer. Documents, reports and
-HTML versions of plans still need an explicit request or acceptance.
+Optionally add one small `kind=preview` when a mockup or interaction explains
+more than chat can. Keep the answer self-contained. Skip it for routine changes,
+simple facts or text-only requests. Use only supplied or sourced data.
 
 ## Interactive previews
 

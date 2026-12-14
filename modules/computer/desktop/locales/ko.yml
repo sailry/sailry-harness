@@ -20,7 +20,3 @@ computer_panel_permission_desc: "앱 창을 미리 보려면 설정에서 화면
 computer_panel_waiting_title: "창 대기 중"
 computer_panel_waiting_desc: "위에서 창을 선택하거나 데스크톱 작업을 시작하세요"
 computer_panel_pick_desc: "위 도구 모음에서 열린 창을 선택하세요"
-computer_panel_status_ready: "준비됨"
-computer_panel_status_paused: "AI 컴퓨터 작업 일시정지됨"
-computer_panel_status_running: "AI가 창을 제어 중"
-computer_panel_status_hint: "스크롤로 확대/축소, 클릭으로 조작"

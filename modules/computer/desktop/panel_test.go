@@ -48,6 +48,8 @@ func TestRenderComputerPanelStates(t *testing.T) {
 	defer bmp.ReleasePixels()
 
 	pausedToggled := false
+	var clicks int
+	var clickY float64
 
 	state := &panel.State{
 		Live: true,
@@ -77,6 +79,10 @@ func TestRenderComputerPanelStates(t *testing.T) {
 				}
 			},
 			TogglePause: func() { pausedToggled = true },
+			ClickAt: func(_, y float64) {
+				clicks++
+				clickY = y
+			},
 		},
 	}
 
@@ -87,12 +93,12 @@ func TestRenderComputerPanelStates(t *testing.T) {
 	tt.SetLocale("en")
 	tt.Frame()
 
-	if !tt.HasText("AI controlling window") {
-		t.Fatal("expected clean localized AI status label in status bar")
+	if tt.HasText("AI controlling window") || tt.HasText("Scroll to zoom, click to interact") {
+		t.Fatal("the preview must not reserve a status or hint row")
 	}
 	for _, hidden := range []string{"Scroll down", "Refresh windows", "Take over"} {
 		if _, ok := tt.AccessByRole(ui.RoleButton, hidden); ok {
-			t.Fatalf("button %q should not appear in the minimal bottom bar", hidden)
+			t.Fatalf("button %q should not appear over the preview", hidden)
 		}
 	}
 	clickButton := func(label string) {
@@ -104,7 +110,7 @@ func TestRenderComputerPanelStates(t *testing.T) {
 		tt.Frame()
 	}
 	if !tt.HasText("200%") {
-		t.Fatal("expected visible 200% zoom reset text in status bar")
+		t.Fatal("expected visible 200% zoom reset action")
 	}
 	clickButton("200%")
 	if state.ComputerView.Zoom != 1.0 || state.ComputerView.PanX != 0 {
@@ -113,6 +119,33 @@ func TestRenderComputerPanelStates(t *testing.T) {
 	clickButton("Pause")
 	if !pausedToggled {
 		t.Fatal("Pause click did not invoke TogglePause")
+	}
+	if clicks != 0 {
+		t.Fatal("overlay actions also clicked the mirrored window")
+	}
+	assertCenter := func() {
+		t.Helper()
+		before := clicks
+		tt.ClickAt(260, 300)
+		tt.Frame()
+		if clicks != before+1 || math.Abs(clickY-0.5) > 0.01 {
+			t.Fatalf("full-panel center: clicks=%d, y=%.3f", clicks, clickY)
+		}
+	}
+	assertCenter()
+	snap := state.ComputerActions.State()
+	snap.AIActive = false
+	state.ComputerActions.State = func() panel.ComputerSnapshot { return snap }
+	tt.Frame()
+	if tt.HasText("Scroll to zoom, click to interact") {
+		t.Fatal("idle preview shows redundant instructions")
+	}
+	assertCenter()
+	snap.Frame = nil
+	snap.FrameError = "Window is no longer available"
+	tt.Frame()
+	if !tt.HasText(snap.FrameError) || tt.HasText("Waiting for window") {
+		t.Fatal("frame error should replace the waiting state")
 	}
 }
 

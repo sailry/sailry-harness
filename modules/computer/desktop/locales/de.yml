@@ -20,7 +20,3 @@ computer_panel_permission_desc: "Erteile in den Einstellungen die Bildschirmaufn
 computer_panel_waiting_title: "Warte auf Fenster"
 computer_panel_waiting_desc: "Wähle oben ein Fenster aus oder starte eine Desktop-Aufgabe"
 computer_panel_pick_desc: "Wähle oben in der Leiste ein geöffnetes Fenster"
-computer_panel_status_ready: "Bereit"
-computer_panel_status_paused: "KI-Steuerung pausiert"
-computer_panel_status_running: "KI steuert Fenster"
-computer_panel_status_hint: "Scrollen zum Zoomen, Klicken zum Interagieren"

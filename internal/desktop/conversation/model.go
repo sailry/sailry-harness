@@ -392,10 +392,8 @@ type Call struct {
 	Code   bool
 	Error  string
 	State  RowState
-	// Failed is a failed call, the only red row: the tool could not run
-	// (unknown, invalid arguments, execution or transport error). Warning
-	// is a denied, interrupted or unexecuted call, tinted in the warning
-	// color. A tool-origin error keeps the plain row.
+	// Failed is reserved for internal tool faults. Denied, interrupted or
+	// unexecuted calls use Warning. External diagnostics keep a plain row.
 	Failed, Warning, Pending, Running bool
 	// AwaitingModel marks a call of the latest returned batch while the run
 	// waits for the model's next output: its row keeps the running sweep in
@@ -454,8 +452,7 @@ type Output struct {
 	Paths []string
 	Diff  *Diff
 	Table *Table
-	// Failure is a failed call's text, tinted danger (runtime) or, with
-	// ToolFailure, muted.
+	// Failure carries the diagnostic. ToolFailure mutes non-internal reasons.
 	Failure     string
 	ToolFailure bool
 	Notices     []string

@@ -122,13 +122,13 @@ func TestUnscopedModelPopoverKeepsTeamSwitching(t *testing.T) {
 		t.Fatal("switch footer button should be removed from team card")
 	}
 	clickModelControl(t, tt, ui.RoleButton, "Current team")
+	clickModelControl(t, tt, ui.RoleOption, "Groups")
 	clickModelControl(t, tt, ui.RoleOption, "Other team")
 	if selected != "other" || state.Team != "other" {
 		t.Fatalf("team switching no longer uses SelectTeam: %q, %q", selected, state.Team)
 	}
 	// Switching back to a standalone model clears the team selection.
 	clickModelControl(t, tt, ui.RoleButton, "Other team")
-	clickModelControl(t, tt, ui.RoleOption, i18n.In("en", "provider_all"))
 	clickModelControl(t, tt, ui.RoleOption, "Other lead model")
 	if selected != "" || state.Team != "" || state.Model != "other-lead" {
 		t.Fatalf("switching back to standalone model failed: selected=%q team=%q model=%q", selected, state.Team, state.Model)

@@ -62,17 +62,53 @@ func TestProductPromptReplacesDefaultAndRetainsRuntimeInstructions(t *testing.T)
 	}
 }
 
+func TestSharedVisualGuidanceAppliesOnceToParentAndChild(t *testing.T) {
+	t.Parallel()
+	for _, child := range []bool{false, true} {
+		instructions := Instruction(child, "Product-specific instructions.")
+		for _, phrase := range []string{"When helpful", "native `mermaid` fences", "strict-JSON `chart` fences", "avoid ASCII diagrams", `"label":"A","value":2`} {
+			if count := strings.Count(instructions, phrase); count != 1 {
+				t.Errorf("shared visual guidance %q appears %d times for child=%t", phrase, count, child)
+			}
+		}
+		if !strings.Contains(instructions, "Product-specific instructions.") {
+			t.Errorf("product instructions were lost for child=%t", child)
+		}
+	}
+	parent := text("parent")
+	for _, phrase := range []string{"proactively use write_brief for an HTML brief", "process redesigns and medium/long proposals", "summarize it in chat", "Keep simple questions and small fixes in text"} {
+		if !strings.Contains(parent, phrase) {
+			t.Errorf("parent-only HTML guidance is missing %q", phrase)
+		}
+	}
+	if strings.Contains(text("child"), "proactively use write_brief") {
+		t.Error("parent-only HTML guidance leaked into delegated-child instructions")
+	}
+}
+
+func TestPlanHTMLBriefDoesNotAuthorizeProjectWrites(t *testing.T) {
+	t.Parallel()
+	plan := text("plan")
+	if !strings.Contains(plan, "except update_plan and session-only HTML briefs when offered") ||
+		!strings.Contains(plan, "neither permits project writes or implementation") ||
+		!strings.Contains(plan, "Do not implement changes or run tools with side effects") ||
+		strings.Contains(plan, "write_brief") {
+		t.Fatalf("plan artifact clarification changed read-only boundaries: %q", plan)
+	}
+}
+
 func TestCollaborateWorkflowUsesAvailableDelegation(t *testing.T) {
 	t.Parallel()
 	available := Workflow(protocol.WorkModeFlagship, false, true)
 	unavailable := Workflow(protocol.WorkModeFlagship, false, false)
 	child := Workflow(protocol.WorkModeFlagship, true, false)
-	if !strings.Contains(available, "spawn_agent") || !strings.Contains(available, "this turn's model") ||
-		!strings.Contains(available, "only if no team is selected or the selected team's instructions allow delegation without a role") ||
-		!strings.Contains(available, "fan out ready subagents together") ||
-		!strings.Contains(available, "Handle tiny single-area lookups") ||
-		!strings.Contains(available, "Never duplicate in the parent") {
-		t.Fatalf("missing collaboration instructions: %q", available)
+	for _, phrase := range []string{"spawn_agent", "role roster is active", "team rules allow it", "Delegate substantive work by default", "single specialist slice", "Parallelize ready independent work", "reuse an idle child"} {
+		if !strings.Contains(available, phrase) {
+			t.Errorf("flagship workflow is missing %q", phrase)
+		}
+	}
+	if strings.Contains(available, "wait_agent") || strings.Contains(available, "worktrees.remove") {
+		t.Fatalf("flagship workflow retained retrieval or tool-specific guidance: %q", available)
 	}
 	if !strings.Contains(unavailable, "Delegation is unavailable") || strings.Contains(unavailable, "spawn_agent") {
 		t.Fatalf("unavailable delegation was advertised: %q", unavailable)
@@ -85,18 +121,19 @@ func TestCollaborateWorkflowUsesAvailableDelegation(t *testing.T) {
 func TestStandardWorkflowPrefersDirectExecutionOverFlagshipSwarm(t *testing.T) {
 	t.Parallel()
 	standard := Workflow(protocol.WorkModeCode, false, true)
-	if !strings.Contains(standard, "Complete focused or single-track work directly") ||
-		!strings.Contains(standard, "never duplicate or re-inspect") {
-		t.Fatalf("standard workflow missing direct-first delegation guidance: %q", standard)
+	for _, phrase := range []string{"2+ independent workstreams", "heavy isolated investigation", "disjoint", "overlap: true", "don't duplicate child work"} {
+		if strings.Count(standard, phrase) != 1 {
+			t.Errorf("standard workflow should include %q once: %q", phrase, standard)
+		}
 	}
-	if strings.Contains(standard, "Coordinate work in parallel like a swarm lead") ||
-		strings.Contains(standard, "default to delegating") {
-		t.Fatalf("standard workflow must not inject flagship swarm-lead prompt: %q", standard)
+	if strings.Contains(standard, "Delegate substantive work by default") {
+		t.Fatalf("standard workflow must remain on-demand: %q", standard)
 	}
 	flagship := Workflow(protocol.WorkModeFlagship, false, true)
-	if !strings.Contains(flagship, "Coordinate work in parallel like a swarm lead") ||
-		!strings.Contains(flagship, "do not re-search or re-inspect scope") {
-		t.Fatalf("flagship workflow missing swarm-lead or anti-duplication guidance: %q", flagship)
+	if !strings.Contains(flagship, "Delegate substantive work by default") ||
+		!strings.Contains(flagship, "single specialist slice") ||
+		strings.Contains(flagship, "Do not duplicate") || strings.Contains(flagship, "wait_agent") {
+		t.Fatalf("flagship workflow lost default delegation or retained duplicate guidance: %q", flagship)
 	}
 }
 
@@ -123,7 +160,7 @@ func TestParentProgressInstructionsAreRecipientScoped(t *testing.T) {
 					t.Errorf("parent prompt is missing %q", phrase)
 				}
 			}
-			if mode == protocol.WorkModePlan && (!strings.Contains(parent, "Do not implement changes or run tools with side effects, except to record conversation progress with update_plan when offered.") || !strings.Contains(parent, "foreground read-only workspace commands")) {
+			if mode == protocol.WorkModePlan && (!strings.Contains(parent, "Do not implement changes or run tools with side effects, except update_plan and session-only HTML briefs when offered; neither permits project writes or implementation.") || !strings.Contains(parent, "foreground read-only workspace commands")) {
 				t.Error("Plan prompt lost its read-only policy, read-only command guidance, or conversation progress exception")
 			}
 

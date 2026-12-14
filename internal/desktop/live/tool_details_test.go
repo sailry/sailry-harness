@@ -28,7 +28,7 @@ func TestProjectToolDetailKeepsCanonicalStateAndImages(t *testing.T) {
 				Running: true, Standalone: true, Terminal: true, Background: background, Output: &conversation.Output{Images: []conversation.Image{image}}}
 			summary := protocol.DefaultToolDetailSummary()
 			summary.HasDetails = true
-			summary.Failure = &protocol.ToolFailure{Origin: protocol.ToolFailureOriginRuntime}
+			summary.Failure = &protocol.ToolFailure{Origin: protocol.ToolFailureOriginRuntime, Code: new(protocol.ErrorCodeInternal)}
 			raw := json.RawMessage(`{"kind":"command_result","stdout":"fixture"}`)
 			loaded := protocol.DefaultToolDetail()
 			loaded.Result = &raw

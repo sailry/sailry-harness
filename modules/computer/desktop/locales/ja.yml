@@ -20,7 +20,3 @@ computer_panel_permission_desc: "アプリウィンドウをプレビューす�
 computer_panel_waiting_title: "ウィンドウを待機中"
 computer_panel_waiting_desc: "上からウィンドウを選択するか、デスクトップ操作を開始してください"
 computer_panel_pick_desc: "上のツールバーから開いているウィンドウを選択してください"
-computer_panel_status_ready: "準備完了"
-computer_panel_status_paused: "AI の操作を一時停止中"
-computer_panel_status_running: "AI がウィンドウを操作中"
-computer_panel_status_hint: "スクロールで拡大縮小、クリックで操作"

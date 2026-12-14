@@ -243,7 +243,7 @@ func (r *Runtime) selectedAgent(x *execution, state store.AgentState) (bool, err
 			return role.ID == selected.ID && role.Revision == selected.Revision
 		})
 		if index < 0 {
-			return false, &protocol.Fault{Code: protocol.ErrorCodeInvalidRequest, Message: "selected role is absent from the frozen roster"}
+			return false, &protocol.Fault{Code: protocol.ErrorCodeInvalidRequest, Message: "selected role is absent from this turn's frozen roster; refresh the role selection and choose an available role"}
 		}
 		role := x.inv.Turn.Roles.Profiles[index]
 		if reason := r.missingRoleRequirements(x, role).reason(); reason != "" {
@@ -377,18 +377,34 @@ func (r *Runtime) spawnChild(x *execution, call canonical.ToolRequest, arguments
 		if index := slices.IndexFunc(profiles, func(role protocol.RoleProfile) bool { return role.Key == *args.Role }); index >= 0 {
 			role := profiles[index]
 			if reason := r.missingRoleRequirements(x, role).reason(); reason != "" {
-				return invalidTool(fmt.Sprintf("role %q is unavailable in this turn because %s", role.Key, reason))
+				usable := r.usableRoles(x)
+				action := "restore the role's required capabilities"
+				if len(usable) > 0 {
+					keys := make([]string, len(usable))
+					for i, available := range usable {
+						keys[i] = available.Key
+					}
+					action = "choose an available role: " + strings.Join(keys, ", ")
+				}
+				return invalidTool(fmt.Sprintf("role %q is unavailable in this turn because %s; %s, or omit role to use this turn's model %s", role.Key, reason, action, rolelessSpawnCondition))
 			}
 		} else {
 			usable := r.usableRoles(x)
 			if len(usable) == 0 {
-				return invalidTool("this turn has no available roles; omit role to use this turn's model " + rolelessSpawnCondition)
+				if len(profiles) == 0 {
+					return invalidTool(fmt.Sprintf("role %q is unavailable because no available roles are configured for this turn; configure a team role or omit role to use this turn's model %s", *args.Role, rolelessSpawnCondition))
+				}
+				var unavailable []string
+				for _, role := range profiles {
+					unavailable = append(unavailable, fmt.Sprintf("%s (%s)", role.Key, r.missingRoleRequirements(x, role).reason()))
+				}
+				return invalidTool(fmt.Sprintf("role %q is not listed in this turn's roster, and no configured role is usable because of missing required capabilities: %s; restore a listed role's requirements or omit role to use this turn's model %s", *args.Role, strings.Join(unavailable, ", "), rolelessSpawnCondition))
 			}
 			keys := make([]string, len(usable))
 			for i, role := range usable {
 				keys[i] = role.Key
 			}
-			return invalidTool(fmt.Sprintf("role %q is not listed in this turn's roster; available roles: %s (or omit role to use this turn's model %s)", *args.Role, strings.Join(keys, ", "), rolelessSpawnCondition))
+			return invalidTool(fmt.Sprintf("role %q is not listed in this turn's roster; available roles: %s. Choose one, or omit role to use this turn's model %s", *args.Role, strings.Join(keys, ", "), rolelessSpawnCondition))
 		}
 	}
 	explicitOverlap := args.Overlap != nil && *args.Overlap

@@ -20,7 +20,3 @@ computer_panel_permission_desc: "Concede permiso de grabación de pantalla en Aj
 computer_panel_waiting_title: "Esperando ventana"
 computer_panel_waiting_desc: "Elige una ventana arriba o inicia una tarea de escritorio"
 computer_panel_pick_desc: "Elige una ventana abierta en la barra superior"
-computer_panel_status_ready: "Listo"
-computer_panel_status_paused: "Acciones de IA pausadas"
-computer_panel_status_running: "IA controlando la ventana"
-computer_panel_status_hint: "Desplaza para hacer zoom, haz clic para interactuar"

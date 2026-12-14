@@ -127,7 +127,7 @@ func testTextSize(t *testing.T) {
 	outline := map[float32]float64{} // the first row's icon, top to bottom
 	for _, size := range []float32{12, 14, 18} {
 		s := New()
-		// Waiting on a child puts the phase beside the status.
+		// Waiting on a child puts the phase below the status.
 		turns := []Turn{{ID: "turn", User: user, Reply: Reply{Status: Running, Phase: WaitingChildren, Waiting: 1, Blocks: []Block{
 			{Kind: ToolsBlock, Calls: []Call{{ID: "a", Name: "shell", Label: first, Icon: "circle-check", Detail: "MAKE TEST", Code: true, Output: &Output{Text: "ok"}}}},
 			{Kind: TextBlock, Text: between},
@@ -213,8 +213,8 @@ func testTextSize(t *testing.T) {
 		}
 
 		// Top to bottom, none reaches the next.
-		if mark.X < header.Bounds.X+header.Bounds.W || math.Abs(float64(mark.Y+mark.H/2-header.Bounds.Y-header.Bounds.H/2)) > 0.5 {
-			t.Errorf("size %v: phase %v must sit beside the header %v", size, mark, header.Bounds)
+		if mark.Y < header.Bounds.Y+header.Bounds.H {
+			t.Errorf("size %v: phase %v must sit below the header %v", size, mark, header.Bounds)
 		}
 		order := []ui.Rect{header.Bounds, rows[0], text, rows[1]}
 		for i := 1; i < len(order); i++ {

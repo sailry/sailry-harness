@@ -56,6 +56,119 @@ func TestConciseTalliesSumARunOfAnyTools(t *testing.T) {
 	}
 }
 
+func TestGroupedToolColorFollowsLastCallAndRetainsActiveState(t *testing.T) {
+	cases := []struct {
+		name    string
+		run     []Call
+		failed  bool
+		running bool
+	}{
+		{
+			name: "failure followed by success",
+			run: []Call{
+				{ID: "failed", Name: "read_file", Label: "Read", Detail: "a.go", Failed: true},
+				{ID: "success", Name: "read_file", Label: "Read", Detail: "b.go"},
+			},
+		},
+		{
+			name: "last call failed",
+			run: []Call{
+				{ID: "success", Name: "read_file", Label: "Read", Detail: "a.go"},
+				{ID: "failed", Name: "read_file", Label: "Read", Detail: "b.go", Failed: true},
+			},
+			failed: true,
+		},
+		{
+			name: "running call after failure",
+			run: []Call{
+				{ID: "failed", Name: "read_file", Label: "Read", Detail: "a.go", Failed: true},
+				{ID: "running", Name: "read_file", Label: "Read", Detail: "b.go", Running: true},
+			},
+			running: true,
+		},
+		{
+			name: "last failure while another call runs",
+			run: []Call{
+				{ID: "running", Name: "read_file", Label: "Read", Detail: "a.go", Running: true},
+				{ID: "failed", Name: "read_file", Label: "Read", Detail: "b.go", Failed: true},
+			},
+			failed:  true,
+			running: true,
+		},
+	}
+	for _, test := range cases {
+		t.Run(test.name, func(t *testing.T) {
+			var concise Call
+			var conciseColor, kindColor, failedRowColor, muted, danger ui.Color
+			tester := ui.NewTester(func(c *ui.Context) {
+				theme.Apply(c, "", theme.Light)
+				p := theme.Of(c)
+				muted, danger = p.MutedForeground, p.Danger
+				concise = conciseSummary(c, test.run)
+				conciseColor = rowColor(p, concise)
+				kind := toolKindHead(test.run)
+				kindColor = rowColor(p, kind)
+				for _, call := range test.run {
+					if call.Failed {
+						failedRowColor = rowColor(p, call)
+						break
+					}
+				}
+			}, 640, 180)
+			tester.SetLocale("en")
+			tester.Frame()
+			kind := toolKindHead(test.run)
+			for name, got := range map[string]Call{"concise": concise, "same-tool": kind} {
+				if got.Failed != test.failed || got.Running != test.running {
+					t.Errorf("%s summary = %+v, want failed=%v running=%v", name, got, test.failed, test.running)
+				}
+			}
+			wantColor := muted
+			if test.failed {
+				wantColor = danger
+			}
+			if conciseColor != wantColor || kindColor != wantColor {
+				t.Errorf("group colors concise=%v same-tool=%v, want %v", conciseColor, kindColor, wantColor)
+			}
+			if failedRowColor != danger {
+				t.Errorf("earlier failed call lost its own danger color: %v", failedRowColor)
+			}
+		})
+	}
+}
+
+func TestToolGroupKeepsEarlierFailureOnItsOwnRow(t *testing.T) {
+	state := New()
+	calls := []Call{
+		{ID: "first", Name: "read_file", Label: "Read", Detail: "first.go", Failed: true, Output: &Output{Failure: "first read failed"}},
+		{ID: "last", Name: "read_file", Label: "Read", Detail: "last.go", Output: &Output{Text: "read successfully"}},
+	}
+	tester := ui.NewTester(func(c *ui.Context) {
+		theme.Apply(c, "", theme.Light)
+		state.detailedTools(c, calls)
+	}, 800, 360)
+	tester.SetLocale("en")
+	tester.SetPreferences(ui.Preferences{ReduceMotion: true})
+	tester.Frame()
+	if !tester.HasText("Read files: 2") || tester.HasText("first read failed") {
+		t.Fatalf("folded tool group exposed the wrong state: %q", tester.Texts())
+	}
+	if err := tester.Click("Read files: 2"); err != nil {
+		t.Fatal(err)
+	}
+	tester.Frame()
+	if !tester.HasText("first.go") || !tester.HasText("last.go") {
+		t.Fatalf("expanding group hid one of its tool rows: %q", tester.Texts())
+	}
+	if err := tester.Click("first.go"); err != nil {
+		t.Fatal(err)
+	}
+	tester.Frame()
+	if !tester.HasText("first read failed") {
+		t.Fatalf("the earlier failed tool lost its own result: %q", tester.Texts())
+	}
+}
+
 func TestCompactDisplayNeitherOpensRowsNorShowsReasoning(t *testing.T) {
 	state := New()
 	state.CompactDisplay = true

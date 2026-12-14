@@ -20,7 +20,3 @@ computer_panel_permission_desc: "Accordez l'autorisation d'enregistrement d'écr
 computer_panel_waiting_title: "En attente d'une fenêtre"
 computer_panel_waiting_desc: "Choisissez une fenêtre ci-dessus ou lancez une tâche de bureau"
 computer_panel_pick_desc: "Sélectionnez une fenêtre ouverte dans la barre ci-dessus"
-computer_panel_status_ready: "Prêt"
-computer_panel_status_paused: "Actions IA en pause"
-computer_panel_status_running: "L'IA contrôle la fenêtre"
-computer_panel_status_hint: "Molette pour zoomer, cliquez pour interagir"

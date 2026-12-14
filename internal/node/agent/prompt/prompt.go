@@ -63,9 +63,8 @@ func Workflow(mode protocol.WorkMode, child, delegation bool) string {
 		instruction = text("direct") + "\n\n" + text("flagship")
 	} else if delegation {
 		instruction = text("direct") + "\n\n" +
-			"Complete focused or single-track work directly in this session without spawning subagents. " +
-			"Delegation (`spawn_agent` / `guide_agent`) is available on demand only when the task genuinely splits into 2+ large, independent workstreams or requires heavy isolated investigation that would bloat this context. " +
-			"If you delegate a slice, keep it tightly bounded (disjoint scope, known facts and locations, pass `overlap: true` when fanning out parallel slices), never duplicate or re-inspect the child's assigned scope in the parent, and treat un-truncated automatic completions as full results without calling `wait_agent`."
+			"Delegate on demand for 2+ independent workstreams or heavy isolated investigation. " +
+			"Keep parallel scopes disjoint (`overlap: true`) and don't duplicate child work."
 	} else {
 		instruction = text("direct") + "\n\nDelegation is unavailable in this turn. Complete the task directly within the available capabilities."
 	}

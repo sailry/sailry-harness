@@ -82,7 +82,7 @@ func TestHiddenToolFailuresRetainDetails(t *testing.T) {
 			}
 			raw := json.RawMessage(`{"error":"original maintenance failure"}`)
 			ProjectToolDetail(call, &summary, protocol.ToolDetail{Result: &raw})
-			if call.Output == nil || call.Output.Text != "" || call.Output.Failure != *summary.Error || call.Failed != (origin == protocol.ToolFailureOriginRuntime) || call.Warning || call.Output.ToolFailure != (origin == protocol.ToolFailureOriginTool) {
+			if call.Output == nil || call.Output.Text != "" || call.Output.Failure != *summary.Error || call.Failed || call.Warning || !call.Output.ToolFailure {
 				t.Fatalf("original failure output or status lost: %+v", call)
 			}
 		})
@@ -142,6 +142,30 @@ func TestNeutralToolOutcomesDoNotBecomeFailures(t *testing.T) {
 			ProjectToolDetail(&call, summary, protocol.ToolDetail{Result: &raw}, "en")
 			if call.Failed || call.Warning || call.State != conversation.StateNone || call.Error != "" || call.Output == nil || call.Output.Failure != "" || call.Output.Text == "" {
 				t.Fatalf("tool detail treated the outcome as a failure: %+v", call)
+			}
+		})
+	}
+}
+
+func TestExternalRuntimeToolFaultsKeepNeutralRowState(t *testing.T) {
+	for _, code := range []protocol.ErrorCode{
+		protocol.ErrorCodeUnavailable,
+		protocol.ErrorCodePermissionDenied,
+		protocol.ErrorCodeInvalidRequest,
+	} {
+		t.Run(string(code), func(t *testing.T) {
+			message := "retry after cooldown"
+			failure := &protocol.ToolFailure{Origin: protocol.ToolFailureOriginRuntime, Code: &code}
+			summary := &protocol.ToolDetailSummary{Failure: failure, Error: &message, HasDetails: true}
+			call := projectCall("web_search", summary, "en")
+			if call.Failed || call.State != conversation.StateNone || call.Error != message {
+				t.Fatalf("external fault rendered as tool failure: %+v", call)
+			}
+			raw := json.RawMessage(`{"message":"retry after cooldown"}`)
+			loaded := protocol.ToolDetail{Result: &raw}
+			ProjectToolDetail(&call, summary, loaded, "en")
+			if call.Failed || call.State != conversation.StateNone || call.Error != message || call.Output == nil || call.Output.Failure != message || !call.Output.ToolFailure {
+				t.Fatalf("detail lost neutral external fault reason: %+v", call)
 			}
 		})
 	}

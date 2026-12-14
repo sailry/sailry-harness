@@ -222,5 +222,5 @@ func capturedToolError(message *string) string {
 }
 
 func toolErrorOutput(message string, failure *protocol.ToolFailure) *conversation.Output {
-	return &conversation.Output{Failure: message, ToolFailure: failure.Origin == protocol.ToolFailureOriginTool}
+	return &conversation.Output{Failure: message, ToolFailure: !client.IsInternalToolFailure(failure)}
 }

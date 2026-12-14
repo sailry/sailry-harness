@@ -2,6 +2,7 @@ package live
 
 import (
 	"errors"
+	"strings"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
@@ -22,9 +23,32 @@ func (r *Runtime) reportKeys(c *ui.Context, err error, failed, conflict, unknown
 		return
 	}
 	outcome, key := outcomeKey(err, failed, conflict, unknown)
-	kit.Toast(c, outcome, i18n.T(c, key))
+	title := i18n.T(c, key)
+	if outcome == kit.Failed && key == failed {
+		if detail := safeFaultDetail(err); detail != "" {
+			kit.Error(c, title, detail)
+		} else {
+			kit.Toast(c, outcome, title)
+		}
+	} else {
+		kit.Toast(c, outcome, title)
+	}
 	// The failed key names the action whichever outcome was shown.
 	kit.RecordFailure("desktop", failed, outcome, err)
+}
+
+// safeFaultDetail exposes a bounded protocol reason under a generic failure
+// toast. Arbitrary local errors can contain paths or implementation details.
+func safeFaultDetail(err error) string {
+	message := strings.Join(strings.Fields(faultMessage(err)), " ")
+	if message == "" {
+		return ""
+	}
+	const maxRunes = 240
+	if len([]rune(message)) > maxRunes {
+		message = string([]rune(message)[:maxRunes-1]) + "…"
+	}
+	return message
 }
 
 // outcomeKey selects the toast for a failed action by its fault.

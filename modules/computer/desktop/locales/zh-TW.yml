@@ -20,7 +20,3 @@ computer_panel_permission_desc: "請在設定中授予螢幕錄製權限以預�
 computer_panel_waiting_title: "等待視窗畫面"
 computer_panel_waiting_desc: "在上方選擇應用視窗，或讓智慧體開始桌面操作"
 computer_panel_pick_desc: "請從上方工具列選擇一個已開啟的視窗"
-computer_panel_status_ready: "就緒"
-computer_panel_status_paused: "已暫停 AI 電腦操作"
-computer_panel_status_running: "AI 正在操作視窗"
-computer_panel_status_hint: "滾輪縮放畫面，點擊可直接互動"

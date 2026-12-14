@@ -1433,7 +1433,7 @@ func projectCall(name string, summary *protocol.ToolDetailSummary, language stri
 	failure := client.DisplayToolFailure(summary)
 	if failure != nil {
 		call.Error = toolFailure(language, summary.Error, failure)
-		call.Failed = failure.Origin == protocol.ToolFailureOriginRuntime
+		call.Failed = client.IsInternalToolFailure(failure)
 		if call.Failed {
 			call.State = conversation.StateFailed
 		}

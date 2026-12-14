@@ -1254,6 +1254,10 @@ func (s *State) replyPart(c *ui.Context, t *Turn, blocks []Block, mark string, a
 		live := latest && active && r.Status != Unsynced
 		phaseVisible := live && showPhase(r, parts)
 		modelLine := r.Status == Running && modelPhase(r.Phase)
+		// Once a reply has started, model work can continue between visible tool
+		// calls. Keep that state at the end of the answer instead of leaving the
+		// transcript looking idle after its last streamed text.
+		trailingModelLine := live && (r.Phase == PhaseNone || r.Phase == Thinking) && len(parts.answer) > 0 && !parts.runningToolVisible()
 		shimmerTools := r.Status == Running || r.Status == Stopping
 		gap := float32(8)
 		if parts.hasWork {
@@ -1308,12 +1312,12 @@ func (s *State) replyPart(c *ui.Context, t *Turn, blocks []Block, mark string, a
 								ui.Icon(c, chevron).FontSize(rowIcon(size) - 2).Shrink(0)
 							}).OnClick(func() { s.setWork(session, workKey, !workOpen) })
 						}
-						if phaseVisible && !modelLine {
+						if phaseVisible && !modelLine && r.Phase != WaitingChildren {
 							phaseRow(c, r, t.ID, actions)
 						}
 					})
-					// Model activity occupies the first answer line only until output arrives.
-					if phaseVisible && modelLine {
+					// Model and child-wait activity occupy their own line below the status.
+					if phaseVisible && (modelLine || r.Phase == WaitingChildren) {
 						phaseRow(c, r, t.ID, actions)
 					}
 					if parts.hasWork && workOpen {
@@ -1331,6 +1335,9 @@ func (s *State) replyPart(c *ui.Context, t *Turn, blocks []Block, mark string, a
 				ui.Column(c.Key("answer")).Gap(workGap).Children(func() {
 					s.blocks(c, key, answer, live, shimmerTools, r.Phase, actions)
 				})
+				if trailingModelLine {
+					phaseRow(c, r, t.ID, actions)
+				}
 			}
 			if latest && !active && r.Changes != nil && !s.hideTurnChanges {
 				s.changes(c, t.ID, r.Changes, actions)

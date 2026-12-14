@@ -405,16 +405,16 @@ func TestRemoteConversationImageActionsMatchShownPicture(t *testing.T) {
 		if !ok || embed.Image == nil {
 			t.Fatalf("chatEmbed = (%+v, %v)", embed, ok)
 		}
-		var action kit.ImageAction
-		tt := ui.NewTester(func(c *ui.Context) {
-			theme.Apply(c, "", theme.Light)
-			if ui.ButtonBase(c).Size(80, 30).Label("act").Clicked() {
-				r.attachmentImageAction(&conversationActions{r: r, c: c, cv: cv}, action, *embed.Image)
-			}
-		}, 200, 100)
-		act := func(a kit.ImageAction) {
+		act := func(action kit.ImageAction) {
 			t.Helper()
-			action = a
+			// Share the image cache, not the previous action's overlay: a failure
+			// toast can cover the only button in this small test window.
+			tt := ui.NewTester(func(c *ui.Context) {
+				theme.Apply(c, "", theme.Light)
+				if ui.ButtonBase(c).Size(80, 30).Label("act").Clicked() {
+					r.attachmentImageAction(&conversationActions{r: r, c: c, cv: cv}, action, *embed.Image)
+				}
+			}, 200, 100)
 			tt.Frame()
 			if err := tt.Click("act"); err != nil {
 				t.Fatal(err)

@@ -75,14 +75,18 @@ func TestTurnResultFallbackOnInputOnlyTurn(t *testing.T) {
 func TestLiveResultKeepsCompletedReplySpacing(t *testing.T) {
 	s := New()
 	sess := &Session{RenderTurnResult: func(c *ui.Context, id string) { ui.Text(c, "Result") }}
-	turn := Turn{ID: "t", User: "Request", Reply: Reply{Status: Running, Blocks: []Block{{Text: "Answer"}}}}
+	turn := Turn{ID: "t", User: "Request", Reply: Reply{Status: Running, Phase: Generating, Blocks: []Block{{Text: "Answer"}}}}
 	tt := ui.NewTester(func(c *ui.Context) {
 		theme.Apply(c, "", theme.Dark)
 		s.turn(c, "session", 0, &turn, 1, sess, still{})
 	}, 720, 560)
 	gap := func() float32 {
 		tt.Frame()
-		reply, a := tt.Find("Answer")
+		answerText := "Answer"
+		if turn.Reply.Status.Active() {
+			answerText = "Ans"
+		}
+		reply, a := tt.Find(answerText)
 		result, b := tt.Find("Result")
 		if !a || !b {
 			t.Fatal(tt.Texts())
@@ -108,7 +112,7 @@ func TestTurnResultOutsideWorkDisclosure(t *testing.T) {
 	tt.Frame()
 	header, h := tt.Find(i18n.In("en", "chat_running"))
 	phase, p := tt.Find(i18n.In("en", "turn_waiting_child"))
-	if !h || !p || phase.Y >= header.Y+header.H || header.Y >= phase.Y+phase.H {
+	if !h || !p || phase.Y < header.Y+header.H {
 		t.Fatalf("status %v, phase %v: %v", header, phase, tt.Texts())
 	}
 	for _, open := range []bool{true, false, true} {
@@ -116,6 +120,31 @@ func TestTurnResultOutsideWorkDisclosure(t *testing.T) {
 		tt.Frame()
 		if !tt.HasText("Result") || !tt.HasText("Answer") || tt.HasText(i18n.In("en", "turn_reasoning")) != open {
 			t.Fatalf("open=%v: %v", open, tt.Texts())
+		}
+	}
+}
+
+func TestWaitingChildrenBelowTimedStatusWithoutAnswer(t *testing.T) {
+	for _, waiting := range []int{1, 2} {
+		s := New()
+		turn := Turn{ID: "t", User: "Request", Reply: Reply{
+			Status: Running, Phase: WaitingChildren, Waiting: waiting, Elapsed: 9*time.Minute + 6*time.Second,
+		}}
+		tt := ui.NewTester(func(c *ui.Context) {
+			theme.Apply(c, "", theme.Dark)
+			s.turn(c, "session", 0, &turn, 1, &Session{}, still{})
+		}, 720, 300)
+		tt.SetLocale("en")
+		tt.Frame()
+		header, h := tt.Find(i18n.In("en", "chat_running"))
+		elapsed, e := tt.Find(Elapsed(turn.Reply.Elapsed))
+		label := "turn_waiting_child"
+		if waiting > 1 {
+			label = "turn_waiting_children"
+		}
+		phase, p := tt.Find(i18n.In("en", label, "count", waiting))
+		if !h || !e || !p || header.Y != elapsed.Y || phase.Y < header.Y+header.H || phase.Y > header.Y+header.H+rowHeight(14) {
+			t.Fatalf("waiting=%d: header %v, elapsed %v, phase %v: %v", waiting, header, elapsed, phase, tt.Texts())
 		}
 	}
 }
@@ -129,7 +158,7 @@ func TestModelPhaseBelowStatus(t *testing.T) {
 		tt := ui.NewTester(func(c *ui.Context) {
 			theme.Apply(c, "", theme.Dark)
 			s.turn(c, "session", 0, &turn, 1, &Session{}, still{})
-		}, 360, 300)
+		}, 720, 300)
 		tt.SetLocale("zh-CN")
 		tt.Frame()
 		label := "turn_thinking"
@@ -145,11 +174,16 @@ func TestModelPhaseBelowStatus(t *testing.T) {
 		if !h || !e || !a || rowOffset < -4 || rowOffset > 4 || activity.Y < header.Y+header.H {
 			t.Fatalf("phase %v: header %v, elapsed %v, activity %v: %v", phase, header, elapsed, activity, tt.Texts())
 		}
-		turn.Reply.Blocks = []Block{{Kind: TextBlock, Text: "OK"}}
+		turn.Reply.Blocks = []Block{{Kind: TextBlock, Text: "Earlier"}}
 		tt.Frame()
-		answer, ok := tt.Find("OK")
-		if !ok || tt.HasText(i18n.In("zh-CN", label)) || answer.Y > activity.Y+activity.H {
-			t.Fatalf("phase %v left space ahead of reply: %v %v", phase, answer, tt.Texts())
+		answer, ok := tt.Find("Earlier")
+		if !ok {
+			answer, ok = tt.Find("Ear")
+		}
+		activity, a = tt.Find(i18n.In("zh-CN", label))
+		wantTrailing := phase == PhaseNone || phase == Thinking
+		if !ok || wantTrailing != a || wantTrailing && activity.Y < answer.Y+answer.H {
+			t.Fatalf("phase %v trailing activity = %v at %v after answer %v: %v", phase, a, activity, answer, tt.Texts())
 		}
 	}
 }

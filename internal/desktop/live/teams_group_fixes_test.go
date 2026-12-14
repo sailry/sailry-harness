@@ -14,6 +14,78 @@ import (
 	teamsdesktop "github.com/sailry/sailry-harness/modules/teams/desktop"
 )
 
+func TestProjectTeamSwitchToModelSurvivesProjection(t *testing.T) {
+	for _, model := range []string{"shared", "different"} {
+		t.Run(model, func(t *testing.T) { checkProjectTeamSwitchToModel(t, model) })
+	}
+}
+
+func checkProjectTeamSwitchToModel(t *testing.T, model string) {
+	project, provider, team := protocol.NewProjectID(), protocol.NewProviderID(), protocol.NewTeamID()
+	session := protocol.Session{
+		ID: protocol.NewSessionID(), Revision: 3, Project: &project, Config: protocol.DefaultSessionConfig(),
+		Roles: protocol.RoleSnapshot{Execution: protocol.ConversationExecutionTeam, Team: &protocol.TeamReference{ID: team, Revision: 1}},
+	}
+	session.Config.Provider, session.Config.Model, session.Config.Permission = provider, "shared", protocol.PermissionProject
+	snap := protocol.DefaultSnapshot()
+	snap.Node = protocol.NodeID{1}
+	snap.Sessions = []protocol.Session{session}
+	snap.Teams = []protocol.TeamProfile{{ID: team, Name: "Squad", Revision: 1}}
+	shared, different := protocol.DefaultConversationModel(), protocol.DefaultConversationModel()
+	shared.ID, different.ID = "shared", "different"
+	snap.Providers = []protocol.ConversationProvider{{ID: provider, Name: "Local", Enabled: true, DefaultModel: shared.ID, Models: []protocol.ConversationModel{shared, different}}}
+	current := session
+	var writes []protocol.CommandSetSessionExecutionPayload
+	transport := &conversationTestTransport{snapshot: snap, handle: func(req protocol.Request) (link.Response, bool) {
+		switch payload := req.Command.Data.(type) {
+		case protocol.CommandSetSessionExecutionPayload:
+			if payload.ExpectedRevision != current.Revision {
+				t.Errorf("team selection expected revision %d, current %d", payload.ExpectedRevision, current.Revision)
+			}
+			writes = append(writes, payload)
+			current.Roles = protocol.RoleSnapshot{Execution: payload.Execution}
+		case protocol.CommandSetSessionConfigPayload:
+			current.Config = payload.Config
+		default:
+			return link.Response{}, false
+		}
+		current.Revision++
+		return link.Response{Output: protocol.Output{Kind: "session", Data: current}}, true
+	}}
+	local := client.New(transport)
+	if err := local.Start(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = local.Close() })
+	r, settle := mountSettingsPageFixture(t, local, shell.Assemble(teamsdesktop.Register))
+	r.initTeams()
+	cv := &viewmodel.Conversation{ID: session.ID.String(), Node: snap.Node.String()}
+	comp := r.App.Composer(cv.ID)
+	tester := ui.NewTester(func(c *ui.Context) {
+		ctx, _ := r.conversation(c, cv, comp)
+		if len(ctx.Models) != 2 {
+			t.Fatalf("expected both models to be available, got %+v", ctx.Models)
+		}
+	}, 720, 480)
+	tester.Frame()
+	// Picking the same underlying model still changes execution.
+	if comp.Team != team.String() || !comp.SelectTeam("") {
+		t.Fatalf("could not leave project team %q", comp.Team)
+	}
+	comp.Model = modelKey(provider, model)
+	// Allow the config write and the execution write to settle separately.
+	for range 3 {
+		tester.Frame()
+		settle()
+	}
+	if len(writes) != 1 || writes[0].Session != session.ID || writes[0].Execution != protocol.ConversationExecutionModel || writes[0].Team != nil || writes[0].Role != nil || len(writes[0].Models) != 0 {
+		t.Fatalf("expected a model execution write on the original session, got %+v", writes)
+	}
+	if current.Config.Model != model || comp.Team != "" || comp.Role != "" || len(comp.MemberModels) != 0 || comp.Project != project.String() || comp.Model != modelKey(provider, model) {
+		t.Fatalf("project=%q model=%q team=%q role=%q members=%d persisted=%q", comp.Project, comp.Model, comp.Team, comp.Role, len(comp.MemberModels), current.Config.Model)
+	}
+}
+
 func TestTeamCatalogPreservesLiveGroupRoster(t *testing.T) {
 	leadID := protocol.NewRoleID()
 	newMemberID := protocol.NewRoleID()

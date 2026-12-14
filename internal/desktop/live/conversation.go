@@ -315,12 +315,19 @@ func (r *Runtime) scopedConversation(c *ui.Context, cv *viewmodel.Conversation, 
 	ctx.HideModelPicker = hideModelControls
 	comp.Running, comp.Thinking = cv.Running(), cv.Thinking()
 	// Keep model controls durable without treating UI-only location edits as config.
-	teamUnsettled := r.teams != nil && r.teams.composers[cv.ID] != nil && (r.teams.composers[cv.ID].saving || r.teams.composers[cv.ID].pending != nil)
+	var teamState *teamComposer
+	if r.teams != nil {
+		teamState = r.teams.composers[cv.ID]
+	}
+	teamUnsettled := teamState != nil && (teamState.saving || teamState.pending != nil)
 	s, hasSession := r.session(cv.ID)
 	if fixedRole == (protocol.RoleID{}) && draft != nil {
 		fixedRole = draft.Role
 	}
-	if hasSession && comp.Team == "" && comp.Role == "" && s.Roles.Team != nil && s.Roles.Team.ID != (protocol.TeamID{}) {
+	// Do not reseed a project team while the user's explicit switch to model
+	// execution is waiting for the Node's revision.
+	changingExecution := teamState != nil && teamState.selecting && s.Project != nil && !isFixedRosterSession(s)
+	if hasSession && !changingExecution && comp.Team == "" && comp.Role == "" && s.Roles.Team != nil && s.Roles.Team.ID != (protocol.TeamID{}) {
 		comp.Team = s.Roles.Team.ID.String()
 	}
 	if comp.Model == "" && !ctx.Readonly && fixedRole == (protocol.RoleID{}) && comp.Role == "" && comp.Team == "" && len(ctx.Models) > 0 {

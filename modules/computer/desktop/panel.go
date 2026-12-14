@@ -146,7 +146,7 @@ func renderComputerPanel(c *ui.Context, s *panel.State, _ panel.Tab) {
 
 	ui.Column(c.Key("computer-panel")).Fill().MinHeight(0).AlignItems(ui.Stretch).Children(func() {
 		renderComputerCanvas(c, p, t, snap, act, view)
-		renderComputerStatusBar(c, p, t, snap, act, view)
+		renderComputerControls(c, p, t, snap, act, view)
 	})
 }
 
@@ -160,12 +160,7 @@ func openComputerSettingsButton(c *ui.Context, label string, onOpen func()) func
 }
 
 func renderComputerCanvas(c *ui.Context, p *theme.Palette, t func(string) string, snap panel.ComputerSnapshot, act *panel.ComputerActions, v *panel.ComputerCanvasView) {
-	backdrop := p.Muted.Alpha(0.35)
-	canvas := ui.Box(c.Key("computer-canvas")).
-		Grow(1).MinHeight(0).FillWidth().
-		Background(backdrop).
-		Clip().
-		AlignItems(ui.Center).Justify(ui.Center)
+	canvas := ui.Box(c.Key("computer-canvas")).Fill().MinHeight(0).MinWidth(0).Clip()
 
 	if snap.Frame == nil {
 		var extra func()
@@ -183,11 +178,20 @@ func renderComputerCanvas(c *ui.Context, p *theme.Palette, t func(string) string
 				})
 			}
 		}
-		canvas.Children(func() {
+		if reason := strings.TrimSpace(snap.FrameError); reason != "" {
+			canvas.Children(func() {
+				ui.Column(c.Key("preview-message")).FillWidth().Padding(12).Gap(8).Children(func() {
+					ui.Text(c, reason).FillWidth().FontSize(kit.RowFont).TextColor(p.MutedForeground)
+					if extra != nil {
+						extra()
+					}
+				})
+			})
+			return
+		}
+		canvas.Center().Children(func() {
 			desc := t("computer_panel_waiting_desc")
-			if snap.FrameError != "" {
-				desc = snap.FrameError
-			} else if len(snap.Windows) > 0 && snap.SelectedWindowID == "" {
+			if len(snap.Windows) > 0 && snap.SelectedWindowID == "" {
 				desc = t("computer_panel_pick_desc")
 			}
 			kit.Result(c, kit.ResultProps{
@@ -277,27 +281,17 @@ func renderComputerCanvas(c *ui.Context, p *theme.Palette, t func(string) string
 		})
 }
 
-func renderComputerStatusBar(c *ui.Context, p *theme.Palette, t func(string) string, snap panel.ComputerSnapshot, act *panel.ComputerActions, v *panel.ComputerCanvasView) {
-	statusText := t("computer_panel_status_ready")
-	statusColor := p.MutedForeground
-	switch {
-	case snap.AIPaused:
-		statusText = t("computer_panel_status_paused")
-		statusColor = p.Warning
-	case snap.AIActive:
-		statusText = t("computer_panel_status_running")
-		statusColor = p.Primary
-	case snap.SelectedApp != "":
-		statusText = t("computer_panel_status_hint")
+func renderComputerControls(c *ui.Context, p *theme.Palette, t func(string) string, snap panel.ComputerSnapshot, act *panel.ComputerActions, v *panel.ComputerCanvasView) {
+	zoomed := snap.Frame != nil && v.Zoom > computerMinZoom+0.01
+	canPause := (snap.AIActive || snap.AIPaused) && act.TogglePause != nil
+	if !zoomed && !canPause {
+		return
 	}
-
-	ui.Row(c.Key("computer-status")).Height(34).Shrink(0).PaddingX(10).Gap(4).
-		AlignItems(ui.Center).
-		BorderWidth(1, 0, 0, 0).BorderColor(p.Separator()).
+	// Keep the canvas and its pointer coordinates stable as controls appear.
+	ui.Row(c.Key("computer-controls")).Absolute().Right(8).Bottom(8).Gap(4).
+		AlignItems(ui.Center).Radius(p.RadiusLg).Background(p.Surface).
 		Children(func() {
-			ui.Text(c, statusText).FontSize(kit.RowFont).SingleLine().Grow(1).Shrink(1).MinWidth(0).TextColor(statusColor)
-
-			if v.Zoom > computerMinZoom+0.01 {
+			if zoomed {
 				zoomLabel := fmt.Sprintf("%d%%", int(math.Round(float64(v.Zoom*100))))
 				kit.Ghost(c.Key("reset-zoom"), zoomLabel, false).Height(24).PaddingX(6).OnClick(func() {
 					v.Zoom = computerMinZoom
@@ -309,18 +303,14 @@ func renderComputerStatusBar(c *ui.Context, p *theme.Palette, t func(string) str
 				})
 			}
 
-			if snap.AIActive || snap.AIPaused {
+			if canPause {
 				pauseIcon := icons.Pause
 				pauseLabel := t("computer_panel_pause")
 				if snap.AIPaused {
 					pauseIcon = icons.Play
 					pauseLabel = t("computer_panel_resume")
 				}
-				kit.IconButton(c.Key("toggle-pause"), pauseIcon, pauseLabel, 24, false).OnClick(func() {
-					if act.TogglePause != nil {
-						act.TogglePause()
-					}
-				})
+				kit.IconButton(c.Key("toggle-pause"), pauseIcon, pauseLabel, 24, false).OnClick(act.TogglePause)
 			}
 		})
 }

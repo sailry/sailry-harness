@@ -20,7 +20,3 @@ computer_panel_permission_desc: "Предоставьте разрешение �
 computer_panel_waiting_title: "Ожидание окна"
 computer_panel_waiting_desc: "Выберите окно выше или запустите задачу управления рабочим столом"
 computer_panel_pick_desc: "Выберите открытое окно на верхней панели"
-computer_panel_status_ready: "Готово"
-computer_panel_status_paused: "Действия ИИ на паузе"
-computer_panel_status_running: "ИИ управляет окном"
-computer_panel_status_hint: "Колёсико для масштаба, клик для взаимодействия"

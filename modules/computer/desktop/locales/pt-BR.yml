@@ -20,7 +20,3 @@ computer_panel_permission_desc: "Conceda permissão de gravação de tela em Con
 computer_panel_waiting_title: "Aguardando janela"
 computer_panel_waiting_desc: "Selecione uma janela acima ou inicie uma tarefa de desktop"
 computer_panel_pick_desc: "Escolha uma janela aberta na barra superior"
-computer_panel_status_ready: "Pronto"
-computer_panel_status_paused: "Ações da IA pausadas"
-computer_panel_status_running: "IA controlando a janela"
-computer_panel_status_hint: "Role para dar zoom, clique para interagir"

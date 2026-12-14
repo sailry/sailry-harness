@@ -84,6 +84,53 @@ func TestOpenModelPickerAndDottedCanonicalExpansion(t *testing.T) {
 	}
 }
 
+func TestTeamCardSwitchesExecutionWithoutEditingMember(t *testing.T) {
+	uitest.Parallel(t)
+	ctx := &Context{
+		Models: []Model{{ID: "lead", Name: "Lead Model"}, {ID: "solo", Name: "Solo Model"}},
+		Teams:  []Team{{ID: "group", Name: "Squad", Members: []Member{{ID: "bot", Name: "Bot"}}}},
+	}
+	state := New("lead")
+	state.Team = "group"
+	member := &MemberModel{Model: "lead"}
+	state.MemberModels = map[string]*MemberModel{"bot": member}
+	state.SelectTeam = func(id string) bool {
+		if id != "" {
+			t.Fatalf("expected to clear the team, got %q", id)
+		}
+		state.MemberModels = nil
+		return true
+	}
+	ctx.FixedRecipient.Team = state.Team
+	tester := uitest.Fast(func(c *ui.Context) {
+		theme.Apply(c, "", theme.Dark)
+		ui.Column(c).Size(640, 400).Children(func() {
+			if ctx.Notice != nil {
+				state.modelChip(c, ctx, nil)
+			} else {
+				state.controls(c, ctx, nil)
+			}
+		})
+	}, 640, 400, "en")
+	if _, ok := tester.AccessByRole(ui.RoleButton, "Squad"); ok {
+		t.Fatal("fixed group offered an execution switch")
+	}
+	ctx.FixedRecipient = FixedRecipient{}
+	ctx.Notice = &TrayNotice{Text: "Unavailable", ActionLabel: "Choose", ModelHint: true, OnAction: state.OpenModelList}
+	tester.Frame()
+	for _, name := range []string{"Choose", "Squad", "Solo Model"} {
+		row, ok := tester.Access(name)
+		if !ok {
+			t.Fatalf("missing %q: %q", name, tester.Texts())
+		}
+		tester.ClickAt(row.Bounds.X+row.Bounds.W/2, row.Bounds.Y+row.Bounds.H/2)
+		tester.Frame()
+	}
+	if state.Model != "solo" || state.Team != "" || state.member != "" || state.MemberModels != nil || member.Model != "lead" || member.Overridden {
+		t.Fatalf("model=%q team=%q member=%q choice=%+v", state.Model, state.Team, state.member, member)
+	}
+}
+
 func TestTeamChipOmitsModelInfo(t *testing.T) {
 	uitest.Parallel(t)
 	ctx := &Context{

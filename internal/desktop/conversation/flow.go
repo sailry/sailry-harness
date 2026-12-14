@@ -189,18 +189,17 @@ func conciseTallies(run []Call) (tallies []conciseTally, explore bool) {
 	return tallies, explore
 }
 
-// conciseSummary is a run's row: what it did, running while any call runs,
-// failed or flagged when any is.
+// conciseSummary is a run's row: what it did, active while any call runs,
+// with its color following the last call in execution order.
 func conciseSummary(c *ui.Context, run []Call) Call {
 	tallies, explore := conciseTallies(run)
 	head := Call{ID: run[0].ID, Icon: "settings-2", steady: true}
 	for _, call := range run {
 		head.Running = head.Running || call.Running
 		head.AwaitingModel = head.AwaitingModel || awaitingModel(call)
-		head.Failed = head.Failed || call.Failed
-		head.Warning = head.Warning || flagged(call)
-		head.Pending = head.Pending || call.Pending
 	}
+	last := run[len(run)-1]
+	head.Failed, head.Warning, head.Pending = last.Failed, flagged(last), last.Pending
 	// Between its calls a working run awaits the model: it stays running,
 	// so its mark turns on until the run settles rather than blinking to
 	// the tool's icon and back with each call.
