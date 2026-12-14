@@ -140,11 +140,13 @@ const (
 )
 
 func effectiveChildMaxTurns(x *execution) (uint32, bool) {
-	if x.inv.ChildRole != nil && x.inv.ChildRole.MaxTurns != nil {
-		return *x.inv.ChildRole.MaxTurns, true
-	}
+	// A role can also run a project task or reply directly in a discussion.
+	// Only a delegated child inherits the role's step budget and handoff cues.
 	if x.inv.Session.Delegation == nil || *x.inv.Session.Delegation == nil {
 		return 0, false
+	}
+	if x.inv.ChildRole != nil && x.inv.ChildRole.MaxTurns != nil {
+		return *x.inv.ChildRole.MaxTurns, true
 	}
 	if x.inv.Turn.Config.Mode == protocol.WorkModePlan || (x.inv.ChildRole != nil && x.inv.ChildRole.ReadOnly) {
 		return defaultReadOnlyChildMaxTurns, true
@@ -155,13 +157,6 @@ func effectiveChildMaxTurns(x *execution) (uint32, bool) {
 type childBudget struct{ used, limit uint32 }
 
 func childBudgetFor(x *execution, state store.AgentState) childBudget {
-	role := x.inv.ProjectTaskRole()
-	if role == nil && store.DiscussionOnly(x.inv.Session) {
-		role, _ = x.inv.DiscussionRole()
-	}
-	if role != nil && role.MaxTurns != nil {
-		return childBudget{used: usedChildTurns(x, state), limit: *role.MaxTurns}
-	}
 	if limit, bounded := effectiveChildMaxTurns(x); bounded {
 		return childBudget{used: usedChildTurns(x, state), limit: limit}
 	}

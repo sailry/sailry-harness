@@ -56,6 +56,7 @@ func (h nodeModuleHost) GuideModuleTurnWithPermission(ctx context.Context, req m
 			return err
 		}
 		localCtx := store.WithCapturedUser(store.WithUser(ctx, local), local.ID)
+		localCtx = store.WithProjectWorkModule(localCtx, h.moduleID)
 		turnID, recipient, guided, queue, runs, changes, err = store.GuideTaskModuleTurn(localCtx, db, h.node.ID(), h.moduleID, req.Session, req.Message, origin, req.IdempotencyKey, permission, h.Now())
 		if err != nil || len(changes) == 0 {
 			return err

@@ -1143,6 +1143,43 @@ func TestTeamRosterDescribesRolesAndAllowsGenericSpawn(t *testing.T) {
 	}
 }
 
+func TestRoleTurnLimitOnlyAppliesToDelegatedChildren(t *testing.T) {
+	t.Parallel()
+	_, x := delegationFixture(t)
+	role := protocol.RoleProfile{ID: protocol.NewRoleID(), Revision: 1, Name: "Worker", MaxTurns: new(uint32(1))}
+	ref := &protocol.RoleReference{ID: role.ID, Revision: role.Revision}
+	x.inv.Turn.Roles.Profiles = []protocol.RoleProfile{role}
+	x.inv.ProjectTask = &protocol.ProjectTaskWork{Role: ref}
+	if x.inv.ProjectTaskRole() == nil {
+		t.Fatal("fixture did not resolve the task role")
+	}
+	check := func() {
+		t.Helper()
+		b := childBudgetFor(x, store.AgentState{})
+		if b.limit != 0 || b.handoff() || b.exhausted() || b.context() != "" {
+			t.Fatalf("non-delegated turn inherited a child budget: %+v", b)
+		}
+	}
+	check()
+	x.inv.ProjectTask = nil
+	x.inv.Run.Kind = protocol.ConversationRunKindTask
+	x.inv.Session.Association = &protocol.ConversationAssociation{Namespace: "fixture", Kind: protocol.GroupChatAssociationKind, ID: "room"}
+	x.inv.Turn.Roles.ReplySpeaker = role.Name
+	x.inv.Message.References = []protocol.ConversationReference{{Label: "@Worker", Target: protocol.ConversationReferenceTarget{Kind: "agent", Data: ref}}}
+	if member, _ := x.inv.DiscussionRole(); member == nil || !store.DiscussionOnly(x.inv.Session) {
+		t.Fatal("fixture did not resolve the discussion role")
+	}
+	check()
+	x.inv.Session.Association = nil
+	x.inv.ChildRole = &role
+	check()
+	delegation := &protocol.Delegation{Session: protocol.NewSessionID(), Turn: protocol.NewTurnID(), Entry: "call"}
+	x.inv.Session.Delegation = &delegation
+	if b := childBudgetFor(x, store.AgentState{}); !b.handoff() || b.limit != 1 {
+		t.Fatalf("delegated child lost its role limit: %+v", b)
+	}
+}
+
 func TestDefaultChildTurnBudgetsAndWrapUpCue(t *testing.T) {
 	t.Parallel()
 	f, x := delegationFixture(t)

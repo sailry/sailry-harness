@@ -91,6 +91,37 @@ func TestReuseSilentModuleDiscussionRespectsOwnerAssociationAndRoster(t *testing
 	}
 }
 
+func TestProjectWorkModuleBudgetIsScopedToHostIdentity(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	storage, _, _, _, _ := agentHistoryFixture(t, protocol.WorkModeCode)
+	if err := storage.Node.Write(ctx, func(db *sql.Conn) error {
+		local, err := LocalUser(ctx, db)
+		if err != nil {
+			return err
+		}
+		now := time.Now()
+		taskCtx := WithProjectWorkModule(ctx, "work")
+		for range DefaultModuleDailyTurnLimit + 1 {
+			if err := checkAndConsumeModuleTurnBudget(taskCtx, db, local.ID, "work", now); err != nil {
+				return err
+			}
+		}
+		if err := SaveModuleTurnLimit(ctx, db, 0); err != nil {
+			return err
+		}
+		if err := checkAndConsumeModuleTurnBudget(taskCtx, db, local.ID, "other", now); !providerFixtureFault(err, protocol.ErrorCodeLimitExceeded) {
+			return fmt.Errorf("unrelated module escaped its limit: %v", err)
+		}
+		if err := checkAndConsumeModuleTurnBudget(ctx, db, local.ID, "work", now); !providerFixtureFault(err, protocol.ErrorCodeLimitExceeded) {
+			return fmt.Errorf("module name alone bypassed its limit: %v", err)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestModuleSessionAndTurnIdempotencyBudgetAndOrigin(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()

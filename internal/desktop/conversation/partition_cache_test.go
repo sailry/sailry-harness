@@ -7,6 +7,60 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
 )
 
+func TestStreamedAnswerReusesOnlyStableToolHistory(t *testing.T) {
+	blocks := []Block{
+		{Kind: ToolsBlock, Calls: []Call{{ID: "1"}}},
+		{Kind: ToolsBlock, Calls: []Call{{ID: "2", Running: true}}},
+		{Kind: TextBlock, Text: "partial"},
+	}
+	var cache replyPartitionCache
+	first := cache.partition(blocks, "", true)
+	blocks[2] = Block{Kind: TextBlock, Text: "complete", Label: "Alice"}
+	next := cache.partition(blocks, "", true)
+	if &first.work[0].Calls[0] != &next.work[0].Calls[0] || next.answer[0].Text != "complete" || next.answer[0].Label != "Alice" {
+		t.Fatal("answer update did not reuse history or missed the latest text")
+	}
+	blocks[1].Calls[0].Running = false
+	if cache.partition(blocks, "", true).runningToolVisible() {
+		t.Fatal("tool state was stale after streaming")
+	}
+	blocks[2].Text = " "
+	if len(cache.partition(blocks, "", true).answer) != 0 {
+		t.Fatal("blank tail retained the old answer")
+	}
+}
+
+func BenchmarkStreamingToolHistory(b *testing.B) {
+	blocks := make([]Block, 401)
+	for i := range 400 {
+		blocks[i] = Block{Kind: ToolsBlock, Calls: []Call{{Name: "read_file"}}}
+	}
+	for _, reuse := range []bool{false, true} {
+		name := "rebuild"
+		if reuse {
+			name = "reuse"
+		}
+		b.Run(name, func(b *testing.B) {
+			var cache replyPartitionCache
+			blocks[400] = Block{Kind: TextBlock, Text: "answer"}
+			cache.partition(blocks, "", true)
+			b.ReportAllocs()
+			text := [2]string{"answer", "answer continued"}
+			i := 0
+			for b.Loop() {
+				i ^= 1
+				blocks[400].Text = text[i]
+				if !reuse {
+					cache.valid = false
+				}
+				if len(cache.partition(blocks, "", true).answer) != 1 {
+					b.Fatal("answer missing")
+				}
+			}
+		})
+	}
+}
+
 func TestCachedPartitionReplyReusesAndInvalidatesOnMutation(t *testing.T) {
 	blocks := []Block{
 		{Kind: ToolsBlock, Calls: []Call{{ID: "c1", Name: "read", Label: "Read", Detail: "a.go"}}},

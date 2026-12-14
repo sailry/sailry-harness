@@ -103,7 +103,18 @@ func validateTurnOrigin(moduleID string, origin protocol.TurnOrigin) (protocol.T
 	return normalized, nil
 }
 
+type projectWorkModuleKey struct{}
+
+// WithProjectWorkModule marks the host-bound project work provider, never an
+// origin supplied with a request. Its ongoing work is not a daily automation.
+func WithProjectWorkModule(ctx context.Context, moduleID string) context.Context {
+	return context.WithValue(ctx, projectWorkModuleKey{}, moduleID)
+}
+
 func checkAndConsumeModuleTurnBudget(ctx context.Context, db *sql.Conn, user protocol.UserID, moduleID string, now time.Time) error {
+	if moduleID != "" && ctx.Value(projectWorkModuleKey{}) == moduleID {
+		return nil
+	}
 	limit, err := ReadModuleTurnLimit(ctx, db)
 	if err != nil {
 		return err

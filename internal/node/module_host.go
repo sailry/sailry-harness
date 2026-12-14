@@ -2427,6 +2427,9 @@ func (h nodeModuleHost) StartModuleSession(ctx context.Context, req moduleapi.Mo
 				return err
 			}
 		}
+		if h.projectWorkPolicy {
+			localCtx = store.WithProjectWorkModule(localCtx, h.moduleID)
+		}
 		sessionID, changes, err = store.StartModuleSession(localCtx, db, h.node.ID(), h.node.profile.Ownership.Path, h.moduleID, req.Start, req.IdempotencyKey, h.Now())
 		if err != nil || len(changes) == 0 {
 			return err
@@ -2478,6 +2481,9 @@ func (h nodeModuleHost) queueModuleTurn(ctx context.Context, req moduleapi.Modul
 			return err
 		}
 		localCtx := store.WithCapturedUser(store.WithUser(ctx, local), local.ID)
+		if h.projectWorkPolicy {
+			localCtx = store.WithProjectWorkModule(localCtx, h.moduleID)
+		}
 		if taskPermission != nil {
 			turnID, changes, err = store.QueueTaskModuleTurn(localCtx, db, h.node.ID(), h.moduleID, req.Session, req.Message, origin, req.IdempotencyKey, req.AutoStart, *taskPermission, h.Now())
 		} else {

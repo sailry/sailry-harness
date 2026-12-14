@@ -11,15 +11,20 @@ import (
 // a dark theme and its deeper kin in a light one, where pastels fade into
 // the page.
 var (
-	spectrumDark  = []string{"#7dd3fc", "#a5b4fc", "#f0abfc", "#fda4af", "#fde68a", "#86efac"}
-	spectrumLight = []string{"#0ea5e9", "#6366f1", "#d946ef", "#f43f5e", "#f59e0b", "#22c55e"}
+	spectrumDark   = []string{"#7dd3fc", "#a5b4fc", "#f0abfc", "#fda4af", "#fde68a", "#86efac"}
+	spectrumLight  = []string{"#0ea5e9", "#6366f1", "#d946ef", "#f43f5e", "#f59e0b", "#22c55e"}
+	darkRingStops  = ringStops(spectrumDark)
+	lightRingStops = ringStops(spectrumLight)
 )
 
 func spectrumStops(dark bool) []ui.GradientStop {
-	hexes := spectrumLight
 	if dark {
-		hexes = spectrumDark
+		return darkRingStops
 	}
+	return lightRingStops
+}
+
+func ringStops(hexes []string) []ui.GradientStop {
 	stops := make([]ui.GradientStop, 0, len(hexes)+1)
 	for i, h := range hexes {
 		stops = append(stops, ui.GradientStop{Color: ui.Hex(h), At: float32(i) / float32(len(hexes))})

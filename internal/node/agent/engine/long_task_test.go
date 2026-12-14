@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -61,6 +62,32 @@ func TestLongTaskSingleTurn(t *testing.T) {
 				t.Fatalf("unexpected long task context: %s, %v", b, err)
 			}
 		})
+	}
+}
+
+func TestLongTaskContinuesWhileMakingProgress(t *testing.T) {
+	t.Parallel()
+	const plan = `{"title":null,"steps":[{"description":"Check results","state":"pending"}]}`
+	m := &scriptedModel{scripts: []script{response(call("plan", "update_plan", plan), finish())}}
+	for i := range 10 {
+		m.scripts = append(m.scripts, response(call(fmt.Sprintf("probe-%d", i), "probe", "{}"), finish()), response(text("Pending"), finish()))
+	}
+	m.scripts = append(m.scripts, response(call("settle", "update_plan", strings.Replace(plan, "pending", "completed", 1)), finish()), response(text("Verified"), finish()))
+	f := newFixture(t, m, objectTool("probe", true, true, func(_ context.Context, req canonical.ToolRequest) ToolResult {
+		return ToolResult{Value: "verified " + req.ID}
+	}))
+	f.start()
+	in := protocol.DefaultConversationInput()
+	in.Text, in.LongTask = "Check the results", true
+	out := f.command("submit_turn", &protocol.CommandSubmitTurnPayload{Session: f.session.ID, ExpectedRevision: f.session.Revision, Message: in})
+	f.waitRun(out.Data.(protocol.QueuedTurn).ID, protocol.ConversationStatusCompleted)
+	if m.count() != len(m.scripts) {
+		t.Fatalf("stopped after %d of %d model requests", m.count(), len(m.scripts))
+	}
+	for _, request := range m.calls {
+		if strings.Contains(promptText(request), "Continuation 1 of") || strings.Contains(promptText(request), "<turn-budget>") {
+			t.Fatal("long task advertised a step cap")
+		}
 	}
 }
 

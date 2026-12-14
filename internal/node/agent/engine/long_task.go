@@ -5,7 +5,6 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"errors"
-	"fmt"
 	"time"
 
 	"github.com/sailry/sailry-harness/internal/node/agent/canonical"
@@ -16,7 +15,6 @@ import (
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
-const maxLongTaskContinuations = 8
 const maxLongTaskDuration = 24 * time.Hour
 
 var errLongTaskDeadline = errors.New("long task paused at its time limit; review progress before continuing")
@@ -24,10 +22,11 @@ var errLongTaskDeadline = errors.New("long task paused at its time limit; review
 // The active turn owns the deadline, tool ledger and all continuation attempts.
 // No new user input, session, job or plugin callback is created for a retry.
 type longTask struct {
-	mode              model.PersistentMode
-	deadline          time.Time
-	attempts, stalled int
-	evidence          map[[sha256.Size]byte]struct{}
+	mode      model.PersistentMode
+	deadline  time.Time
+	continued bool
+	stalled   int
+	evidence  map[[sha256.Size]byte]struct{}
 }
 
 func longTaskContext(parent context.Context, inv *store.AgentInvocation, now time.Time) (context.Context, context.CancelFunc, longTask) {
@@ -102,12 +101,9 @@ func (r *Runtime) continueLongTask(x *execution, records []canonical.Record) (bo
 	if p.mode != model.PersistentManaged {
 		return false, longTaskFault("long task paused with unfinished plan steps")
 	}
-	if p.attempts >= maxLongTaskContinuations {
-		return false, longTaskFault("long task paused at its continuation limit")
-	}
 	evidence, present := lastWorkReceipt(current)
 	_, seen := p.evidence[evidence]
-	if p.attempts > 0 && (!present || seen) {
+	if p.continued && (!present || seen) {
 		p.stalled++
 		if p.stalled >= 2 {
 			return false, longTaskFault("long task paused after two continuations without progress")
@@ -121,8 +117,8 @@ func (r *Runtime) continueLongTask(x *execution, records []canonical.Record) (bo
 		}
 		p.evidence[evidence] = struct{}{}
 	}
-	p.attempts++
-	note := fmt.Sprintf("This turn still has unfinished plan steps. Continue only actionable work within the original scope. If already done, settle the plan without repeating work. If blocked, request the missing input and stop. Continuation %d of %d.", p.attempts, maxLongTaskContinuations)
+	p.continued = true
+	const note = "This turn still has unfinished plan steps. Continue only actionable work within the original scope. If already done, settle the plan without repeating work. If blocked, request the missing input and stop."
 	record := prompt.ContextMessage(turn, nil, []string{note}, r.clock.Now())
 	return true, r.save(x.ctx, x.inv.Session.ID, *record)
 }

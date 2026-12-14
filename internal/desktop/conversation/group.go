@@ -296,6 +296,8 @@ type replyPartitionCache struct {
 	stripSpeaker string
 	expanded     bool
 	sig          uint64
+	streamTail   bool
+	tailSig      uint64
 	parts        replySections
 }
 
@@ -314,10 +316,31 @@ func cachedPartitionReply(owner ui.Element, blocks []Block, stripSpeaker string,
 		}
 		return partitionReply(workBlocks, expanded)
 	}
+	return cache.partition(blocks, stripSpeaker, expanded)
+}
+
+func (cache *replyPartitionCache) partition(blocks []Block, stripSpeaker string, expanded bool) replySections {
 	ptr := &blocks[0]
-	sig := blocksSignature(blocks)
-	if cache.valid && cache.blocksPtr == ptr && cache.blocksLen == len(blocks) && cache.stripSpeaker == stripSpeaker && cache.expanded == expanded && cache.sig == sig {
-		return cache.parts
+	// A nonblank final text block cannot change grouping. Reuse the compacted
+	// tool history as the answer streams, but always read the current tail.
+	last := len(blocks) - 1
+	streamTail := expanded && stripSpeaker == "" && last > 0 && blocks[last].Kind == TextBlock && strings.TrimSpace(blocks[last].Text) != ""
+	prefix := blocks
+	var tailSig uint64
+	if streamTail {
+		prefix = blocks[:last]
+		tailSig = blocksSignature(blocks[last:])
+	}
+	sig := blocksSignature(prefix)
+	if cache.valid && cache.blocksPtr == ptr && cache.blocksLen == len(blocks) && cache.stripSpeaker == stripSpeaker && cache.expanded == expanded && cache.streamTail == streamTail && cache.sig == sig {
+		if !streamTail || cache.tailSig == tailSig {
+			return cache.parts
+		}
+		if len(cache.parts.answer) == 1 {
+			cache.tailSig = tailSig
+			cache.parts.answer = blocks[last:len(blocks):len(blocks)]
+			return cache.parts
+		}
 	}
 	workBlocks := blocks
 	if stripSpeaker != "" {
@@ -331,6 +354,8 @@ func cachedPartitionReply(owner ui.Element, blocks []Block, stripSpeaker string,
 		stripSpeaker: stripSpeaker,
 		expanded:     expanded,
 		sig:          sig,
+		streamTail:   streamTail,
+		tailSig:      tailSig,
 		parts:        parts,
 	}
 	return parts
