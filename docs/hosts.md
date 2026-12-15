@@ -35,7 +35,7 @@ hides the SSH installation tab and pairs over libp2p pairing codes):
 
 - Use macOS 13+ on Apple silicon or Intel, or Linux with glibc 2.34+ on ARM64 or
   x64 for SSH installation. On Windows, install and open Desktop on the target
-  machine, then enter the code from the controlling desktop. SSH installation does not install
+  machine and choose **Settings → Devices → Share**. SSH installation does not install
   a native Windows Host; WSL remains a separate Linux installation.
 - Sailry Code resolves a stable Host version from its own releases, independently
   of the Desktop version and update channel. That release must include the
@@ -62,10 +62,15 @@ after installing native dependencies so its cached availability is checked again
 
 ## Install and pair
 
-- On the controlling desktop, open **Settings → Devices → Add executor**. Enter
-  the displayed code on the target machine with `sailry link <code>` (installed
-  Host) or `sailry-host link <code> --data-dir <profile>` (source build).
-  A second desktop can enter the code under **Join as executor**.
+- On a Linux or macOS executor, run `sailry start` if the installed Host is
+  stopped. Run `sailry share` and [choose a relay](relays.md#choose-a-relay).
+  For a source build, run `sailry-host serve --internet --data-dir <profile>`
+  and use `sailry-host share --data-dir <profile>` in another terminal.
+  On a graphical executor, use **Share** in the Host tray or in Desktop
+  under **Settings → Devices**.
+- On the controlling desktop, open **Settings → Devices → Add executor**
+  and enter the six-digit code. The code refreshes every minute until
+  a desktop connects or you press Ctrl+C. Stopping sharing leaves the Host running.
 - To connect a phone, use **Connect phone** on the desktop and scan its QR code
   in the mobile app.
 - **Install and pair over SSH (Sailry Code)**:

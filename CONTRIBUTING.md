@@ -728,8 +728,9 @@ public/private PeerID allowlists), systemd/BaoTa supervision and `daemon update`
 instructions live in [docs/relays.md](docs/relays.md) (and
 [docs/relays.zh-CN.md](docs/relays.zh-CN.md)).
 
-The desktop issues a one-minute executor PIN. Connect a running Host with
-`sailry link <code> --data-dir <profile>`. A custom service accepts
+On a running Linux or macOS Host, run `sailry share --data-dir <profile>`.
+Enter its one-minute PIN in Desktop under **Settings → Devices → Add executor**.
+To use a custom pairing service, pass
 `--pairing-service <HTTPS origin>`. A phone claims a separate desktop QR
 invitation. Both endpoints bind the authenticated claim to the invitation role.
 SSH and WSL installers use a private bootstrap ticket. Keep tickets and PINs

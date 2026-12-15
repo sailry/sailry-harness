@@ -2204,8 +2204,10 @@ commands. Cloudflare and EdgeOne pairing adapters share the ticket-exchange logi
 Host starts with an explicit profile, network configuration and opt-in pairing.
 When an SSH module is assembled (such as in Sailry Code), Add Host also installs checksum-verified assets over Node-owned SSH, starts systemd or
 launchd and pairs through a private bootstrap ticket; stock Harness hides the SSH installation tab when no SSH module is present. Products with a Host package source can deploy a Linux Host into WSL2.
-The installed `sailry` command offers an interactive menu. `sailry link <code>`
-claims an executor invitation against the running owner's private socket.
+The installed `sailry` command offers an interactive menu. On Linux and macOS,
+`sailry share` selects the Host network through the local Client and streams
+pairing states over the owner's private control socket. The Host publishes a
+`PairingHost` invitation until Desktop claims it or the CLI disconnects.
 The CLI supports service status, lifecycle, user and device management.
 
 Both published-package and local-artifact installers roll back the program,

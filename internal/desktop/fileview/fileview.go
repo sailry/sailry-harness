@@ -160,7 +160,7 @@ func Content(c *ui.Context, v *View, key string, f conversation.File, cb Callbac
 		case conversation.MarkdownFile:
 			ui.Column(c).Padding(16, 20).Children(func() { kit.Markdown(c, f.Text, kit.MarkdownProps{Variant: kit.MarkdownFile, Options: cb.Markdown}) })
 		case conversation.ImageFile:
-			ui.Box(c).FillWidth().Padding(16).Center().Children(func() {
+			ui.Box(c).FillWidth().Center().Children(func() {
 				if f.Image == nil || f.Image.Source == nil {
 					kit.Image(c, nil, kit.ImageProps{Height: 240, Alt: i18n.T(c, "chat_image_loading")})
 					return
@@ -168,9 +168,9 @@ func Content(c *ui.Context, v *View, key string, f conversation.File, cb Callbac
 				im := *f.Image
 				w, h := float32(im.Width), float32(im.Height)
 				img := kit.Image(c, im.Source, kit.ImageProps{Fill: true, Contain: true, Variant: kit.ImageBorderless, Alt: f.Path,
-					OnOpen: func() { v.images.Show([]conversation.Image{im}, 0) }}).FillWidth()
+					OnOpen: func() { v.images.Show([]conversation.Image{im}, 0) }}).FillWidth().Radius(0)
 				if w > 0 && h > 0 {
-					img.AspectRatio(w / h).MaxWidth(w)
+					img.AspectRatio(w / h)
 				}
 			})
 		}

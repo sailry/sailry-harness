@@ -87,6 +87,9 @@ func TestOpenDocumentTabInlineAndClose(t *testing.T) {
 	if !rt.App.PanelOpen || rt.App.Panel.Active != wantTab {
 		t.Fatalf("expected document tab active in right panel: open=%v active=%+v", rt.App.PanelOpen, rt.App.Panel.Active)
 	}
+	if !rt.App.Panel.ActiveOwnsInset() {
+		t.Fatal("document preview should occupy the full panel")
+	}
 	host.mu.Lock()
 	entry := host.docTabs["spec-md"]
 	host.mu.Unlock()

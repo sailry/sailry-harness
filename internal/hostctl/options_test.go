@@ -1,9 +1,12 @@
 package hostctl
 
 import (
-	"github.com/sailry/sailry-harness/internal/link"
+	"errors"
 	"reflect"
 	"testing"
+
+	"github.com/sailry/sailry-harness/internal/link"
+	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
 func TestHostServiceNetworkOptions(t *testing.T) {
@@ -31,6 +34,13 @@ func TestHostServiceNetworkOptions(t *testing.T) {
 	} {
 		t.Run(row.name, func(t *testing.T) {
 			options, help, err := ParseService(row.args)
+			if !link.RemoteAvailable && row.want != nil && len(row.want.Relays) > 0 {
+				var fault *protocol.Fault
+				if help || !errors.As(err, &fault) || fault.Code != protocol.ErrorCodeNotConfigured {
+					t.Fatalf("expected relay support to be disabled, got %v", err)
+				}
+				return
+			}
 			if help || (err == nil) != (row.want != nil) {
 				t.Fatalf("service args=%v err=%v help=%v", row.args, err, help)
 			}

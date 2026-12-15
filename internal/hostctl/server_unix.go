@@ -134,6 +134,8 @@ func (server *Server) handle(ctx context.Context, connection *net.UnixConn) erro
 	switch frame.Command {
 	case "node_hello", "node_request", "node_subscribe":
 		return serveTransport(scoped, line, connection, server.transport)
+	case "share":
+		return serveShare(scoped, line, connection, server.endpoint, server.transport)
 	case "pair":
 		return servePair(scoped, line, connection, server.endpoint, &server.pairingClaim)
 	}

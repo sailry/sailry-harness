@@ -43,7 +43,18 @@ func TestHostLauncherIdentity(t *testing.T) {
 			}
 			revoke := []string{"devices", "revoke", strings.Repeat("01", 32), "--confirm-last", "--request-id", "00000000-0000-0000-0000-000000000001"}
 			check(home, revoke, append([]string{"devices", "--data-dir", profile}, revoke[1:]...))
-			check(home, []string{"link"}, []string{"link", "--data-dir", profile})
+			check(home, []string{"share", "--relay", "auto"}, []string{"share", "--data-dir", profile, "--relay", "auto"})
+			check("", []string{"share", "--help"}, []string{"share", "--help"})
+			override := []string{"share", "--relay", "direct", "--data-dir", "/custom profile"}
+			check("", override, override)
+			check(home, []string{"link", "012345"}, []string{"link", "--data-dir", profile, "012345"})
+			for _, command := range []string{"submit", "wait"} {
+				cmd := exec.CommandContext(t.Context(), launcher, command)
+				cmd.Env = []string{"HOME=" + home, "PATH=/usr/bin:/bin"}
+				if out, err := cmd.CombinedOutput(); err == nil || !strings.Contains(string(out), "Unknown command") {
+					t.Fatalf("obsolete command %s reached the Host: %q, %v", command, out, err)
+				}
+			}
 			check(home, nil, []string{"menu", "--data-dir", profile})
 		})
 	}

@@ -82,7 +82,13 @@ func runCLI(ctx context.Context, args []string, input *bufio.Reader, stdin io.Re
 			return runService(ctx, rest, handlers)
 		}
 		return runService(ctx, append([]string{"--tray"}, rest...), handlers)
-	case "link":
+	case "share":
+		err := runShare(ctx, rest, input, interactive, stdout, stderr, handlers.Identity.DefaultProfile)
+		if err != nil {
+			return 1, err
+		}
+		return 0, nil
+	case "link": // Compatibility for scripts that still claim desktop invitations.
 		return 0, runLink(ctx, rest, input, interactive, stdout, stderr, handlers.Identity.DefaultProfile)
 	case "users", "devices":
 		return runIdentity(ctx, command, rest, stdout, handlers.Identity.DefaultProfile)
@@ -135,7 +141,7 @@ func menuArguments(command, profile string) []string {
 	switch command {
 	case "users", "devices":
 		args = append(args, "list")
-	case "link":
+	case "share":
 	default:
 		return args
 	}
@@ -148,7 +154,7 @@ func menuArguments(command, profile string) []string {
 const CLIUsage = `Usage: sailry <command>
 
 Commands:
-  link       Join a desktop using its executor pairing code
+  share      Choose a relay and show a desktop pairing code
   start      Start the installed Host service
   stop       Stop the installed Host service
   restart    Restart the installed Host service
@@ -174,7 +180,7 @@ func RunMenu(ctx context.Context, input *bufio.Reader, output io.Writer) (string
 
 func runMenu(ctx context.Context, input *bufio.Reader, output io.Writer, product identity.Desktop) (string, error) {
 	commands := []struct{ command, label string }{
-		{"link", "Join a desktop"}, {"status", "Host status"}, {"users", "Users"}, {"devices", "Devices"}, {"start", "Start Host"},
+		{"share", "Share this Host"}, {"status", "Host status"}, {"users", "Users"}, {"devices", "Devices"}, {"start", "Start Host"},
 		{"stop", "Stop Host"}, {"restart", "Restart Host"}, {"update", "Update Host"}, {"help", "Command help"},
 	}
 	if _, err := fmt.Fprintln(output, "\n"+versionLabel(product)); err != nil {

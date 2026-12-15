@@ -55,7 +55,7 @@ func pairExisting(ctx context.Context, connection *cryptossh.Client, endpoint *l
 	return link.EndpointAddress{}, failure
 }
 
-// Use the same private control request as "sailry link". Send the code only
+// Use the private control socket for re-pairing. Send the code only
 // on SSH stdin, never in a process argument, remote file or diagnostic.
 func requestExistingPair(ctx context.Context, connection *cryptossh.Client, paths DeploymentOptions, expected, controller protocol.NodeID, code string) bool {
 	if len(code) != 6 || strings.Trim(code, "0123456789") != "" {

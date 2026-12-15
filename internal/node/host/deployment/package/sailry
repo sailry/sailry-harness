@@ -24,29 +24,12 @@ task_default_profile() {
 }
 case "$task_command" in
   version) test "$#" = 0; exec "$task_root/$task_binary" --version ;;
-  users|devices)
-    # Identity commands accept positional arguments before the profile.
+  users|devices|share|link)
     for task_argument in "$@"; do
       case "$task_argument" in
-        --data-dir|--help|-h) exec "$task_root/$task_binary" "$task_command" "$@" ;;
+        --data-dir|--data-dir=*|--help|-h) exec "$task_root/$task_binary" "$task_command" "$@" ;;
       esac
     done
-    task_default_profile "$@"
-    ;;
-  link|share|submit|wait)
-    task_profile_given=false
-    task_value=false
-    for task_argument in "$@"; do
-      if "$task_value"; then task_value=false; continue; fi
-      case "$task_argument" in
-        --data-dir) task_profile_given=true; task_value=true ;;
-        --stdin|--no-wait|--help|-h) ;;
-        *) task_value=true ;;
-      esac
-    done
-    if "$task_profile_given"; then
-      exec "$task_root/$task_binary" "$task_command" "$@"
-    fi
     task_default_profile "$@"
     ;;
   update)

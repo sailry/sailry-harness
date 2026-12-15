@@ -141,6 +141,7 @@ func (owner *Runtime) artifactPanel(key string, session protocol.SessionID, arti
 		return state.title
 	}
 	return view.PanelTabSpec{
+		OwnsInset: true,
 		Kind:      "artifact",
 		Key:       key,
 		Title:     initialTitle,

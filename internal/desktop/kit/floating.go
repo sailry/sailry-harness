@@ -87,10 +87,15 @@ func PaneRim(p *theme.Palette, el ui.Element) ui.Element {
 	return lightShadow(p, el)
 }
 
+func workspaceRadius(p *theme.Palette) float32 { return p.RadiusLg + p.Radius/2 }
+
+// WorkspaceInnerRadius follows the inside edge of the one-DIP workspace rim.
+func WorkspaceInnerRadius(p *theme.Palette) float32 { return max(0, workspaceRadius(p)-1) }
+
 // WorkspaceRim is for a large workspace pane with a fixed corner radius.
 // Keep ordinary PaneRim for other radii and for custom and dark themes.
 func WorkspaceRim(p *theme.Palette, el ui.Element) ui.Element {
-	radius := p.RadiusLg + p.Radius/2
+	radius := workspaceRadius(p)
 	el.Radius(radius).Clip()
 	if p.Variant != nil || p.Dark {
 		return PaneRim(p, el)

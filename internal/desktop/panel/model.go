@@ -318,10 +318,21 @@ func (s *State) CloseModuleTab(t Tab) bool {
 	return true
 }
 
-// ActiveOwnsInset reports whether the current module insets its own content.
+// ActiveOwnsInset reports whether the tab controls its own horizontal spacing.
 func (s *State) ActiveOwnsInset() bool {
-	mt := s.moduleTabs[s.Active]
-	return mt != nil && mt.OwnsInset
+	t := s.Active
+	if mt := s.moduleTabs[t]; mt != nil {
+		return mt.OwnsInset
+	}
+	// A preview owns its viewport, including any margins inside the document.
+	switch t.Kind {
+	case Artifact, Documents:
+		return true
+	case Files:
+		pr := s.projectOf(t)
+		return pr != nil && pr.HasFilePreview(t.ID)
+	}
+	return false
 }
 
 // IsModuleTab reports whether t is a dynamic module-owned tab.

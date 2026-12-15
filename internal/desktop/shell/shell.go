@@ -879,6 +879,9 @@ func (a *App) details(c *ui.Context, f frame) {
 				body := ui.Column(c.Key("panel-body")).Grow(1).MinWidth(0).MinHeight(0).Clip()
 				if a.Panel.Active.Kind != overviewKind && !a.Panel.ActiveOwnsInset() {
 					body.Margin(0, kit.PanelInset)
+				} else {
+					// Keep edge-to-edge content inside the curved rim as well as the straight edges.
+					body.Radius(kit.WorkspaceInnerRadius(theme.Of(c)))
 				}
 				body.Children(func() { panel.View(c, a.Panel, pr, kit.KeyText) })
 			}

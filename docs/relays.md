@@ -11,9 +11,19 @@ one-minute code for an invitation and carries no application traffic.
 
 ## Choose a relay
 
-The controlling desktop publishes the invitation using its selected network.
-On the executor, enter the code with `sailry link <code>`. For an explicitly
-configured service use `sailry link <code> --pairing-service <HTTPS origin>`.
+Run `sailry share` on the running Linux or macOS Host. Press Enter to keep
+the current network, choose a numbered option, or type a relay address.
+Enter the displayed code on the controlling desktop under **Settings → Devices → Add executor**.
+
+- `--relay current` keeps the existing network. This is the default without a terminal.
+- `--relay auto` selects the preset with the lowest measured latency once.
+  If none respond, the command stops without changing the network.
+- `--relay direct` disables relays. Use `--relay <preset-id>` or
+  `--relay <address>` to select a specific preset, hostname or libp2p multiaddr.
+
+Relay changes apply to the Host and persist after sharing ends. For a source
+build, start the Host with `--internet` to enable relay selection.
+Use `--pairing-service <HTTPS origin>` when both devices use a custom pairing service.
 
 A hostname outside the directory can publish `dnsaddr=<peer-addressed multiaddr>`
 at `_dnsaddr.<hostname>` so that the short form resolves. Saved addresses do not

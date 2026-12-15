@@ -140,10 +140,11 @@ func (h *windowViewHost) openDocumentTab(spec view.DocumentTabSpec) bool {
 		}
 
 		h.openPanelTabOnUI(view.PanelTabSpec{
-			Kind:  "document",
-			Key:   key,
-			Title: title,
-			Icon:  cmp.Or(icon, icons.FileText),
+			OwnsInset: true,
+			Kind:      "document",
+			Key:       key,
+			Title:     title,
+			Icon:      cmp.Or(icon, icons.FileText),
 			BusyFunc: func() bool {
 				state.mu.Lock()
 				busy := !state.closed && state.file.State == conversation.PreviewLoading

@@ -98,7 +98,7 @@ func (p *worktreeDocumentPreview) draw(c *ui.Context, view *fileview.View, r *Ru
 		})
 		content := func() { fileview.Content(c, view, file.ID, file, callbacks) }
 		if stacked {
-			ui.Column(c.Key("preview")).Grow(1).MinHeight(0).MinWidth(0).Margin(0, 8, 8, 8).Radius(theme.Of(c).Radius).Clip().Children(content)
+			ui.Column(c.Key("preview")).Grow(1).MinHeight(0).MinWidth(0).Clip().Children(content)
 		} else {
 			content()
 		}

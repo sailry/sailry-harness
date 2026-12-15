@@ -1,11 +1,14 @@
 package shell
 
 import (
+	"image"
 	"slices"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/composer"
+	"github.com/sailry/sailry-harness/internal/desktop/conversation"
+	"github.com/sailry/sailry-harness/internal/desktop/fileview"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/icons"
 	"github.com/sailry/sailry-harness/internal/desktop/kit"
@@ -41,6 +44,68 @@ func TestModulePanelScrollUsesFullViewport(t *testing.T) {
 	full := bounds()
 	if full.X+kit.PanelInset != inset.X || full.W != inset.W+2*kit.PanelInset {
 		t.Fatalf("viewport %v should extend past both gutters of %v", full, inset)
+	}
+}
+
+func TestPreviewsUseFullPanelWidth(t *testing.T) {
+	app, project := panelLifecycleApp()
+	app.OpenConversation(firstPanelChat)
+	app.RevealConversationPanel()
+	draw := func(c *ui.Context) {
+		ui.ButtonBase(c.Key("preview-width")).Label("Preview width").FillWidth().Height(32)
+	}
+	app.Panel.SetArtifactCallbacks(panel.ArtifactCallbacks{Render: func(c *ui.Context, f conversation.File) bool {
+		if f.Kind == conversation.ImageFile {
+			return false
+		}
+		draw(c)
+		return true
+	}})
+	tt := ui.NewTesterWith(app.View, 1500, 820, opaque)
+	bounds := func() ui.Rect {
+		t.Helper()
+		still(tt)
+		button, ok := tt.AccessByRole(ui.RoleButton, "Preview width")
+		if !ok {
+			t.Fatalf("missing preview in %v", app.Panel.Active)
+		}
+		return button.Bounds
+	}
+	app.OpenModulePanelTab(panel.Tab{Kind: "fixture", ID: "ordinary"}, panel.ModuleTab{Title: "Ordinary", Icon: icons.Tasks, Render: draw})
+	inset := bounds()
+	checkFull := func(full ui.Rect) {
+		t.Helper()
+		if !near(full.X+kit.PanelInset, inset.X) || !near(full.W, inset.W+2*kit.PanelInset) {
+			t.Fatalf("preview %v should extend past both gutters of %v", full, inset)
+		}
+	}
+	for _, f := range []conversation.File{
+		{ID: "notes", Path: "notes.md", Kind: conversation.MarkdownFile},
+		{ID: "html", Path: "review.html", Kind: conversation.CodeFile},
+		{ID: "published", Path: "Review", Document: true, Mime: "text/html"},
+		{ID: "pdf", Path: "paper.pdf", Kind: conversation.DocumentFile},
+	} {
+		app.Panel.ShowArtifact(f)
+		checkFull(bounds())
+	}
+	bitmap := ui.NewBitmap(image.NewNRGBA(image.Rect(0, 0, 80, 40)))
+	defer bitmap.Update(image.NewRGBA(image.Rectangle{}))
+	app.Panel.ShowArtifact(conversation.File{ID: "picture", Path: "assets/picture.png", Kind: conversation.ImageFile, State: conversation.PreviewReady,
+		Image: &conversation.Image{ID: "picture", Width: 80, Height: 40, Source: bitmap}})
+	still(tt)
+	img, ok := tt.AccessByRole(ui.RoleButton, "assets/picture.png")
+	if !ok || !near(img.Bounds.W, 2*img.Bounds.H) {
+		t.Fatalf("expected a full-width 2:1 image, got %v", img.Bounds)
+	}
+	checkFull(img.Bounds)
+	for _, path := range []string{"page.HTM", "report.pdf"} {
+		project.ShowFilePreview(path, func(c *ui.Context, _ *fileview.View, _ bool) { draw(c) }, func() {})
+		app.Panel.Show(panel.Tab{Kind: panel.Files, ID: path})
+		checkFull(bounds())
+		project.ClearFilePreview(path)
+		if app.Panel.ActiveOwnsInset() {
+			t.Fatal("the source editor should retain its gutter")
+		}
 	}
 }
 
@@ -414,5 +479,46 @@ func TestOverviewTabFollowsNativePanelScope(t *testing.T) {
 	a.CloseWindowBindings()
 	if !slices.Equal(events, []string{"+contactA", "-contactA", "+contactB", "-contactB", "+contactA", "-contactA"}) {
 		t.Fatalf("unbalanced notifications %v", events)
+	}
+}
+
+func TestPreviewKeepsRoundedPanelRim(t *testing.T) {
+	app, _ := panelLifecycleApp()
+	app.OpenConversation(firstPanelChat)
+	app.RevealConversationPanel()
+	var fill ui.Color
+	app.Panel.SetArtifactCallbacks(panel.ArtifactCallbacks{Render: func(c *ui.Context, _ conversation.File) bool {
+		ui.ButtonBase(c.Key("page")).Label("Preview surface").Fill().Background(fill)
+		return true
+	}})
+	app.Panel.ShowArtifact(conversation.File{ID: "page", Path: "page.html", Kind: conversation.CodeFile})
+	tt := ui.NewTesterWith(app.View, 1500, 820, opaque)
+	tt.SetDark(true)
+	tt.SetScale(2)
+	still(tt)
+	page, ok := tt.AccessByRole(ui.RoleButton, "Preview surface")
+	if !ok {
+		t.Fatal("missing preview surface")
+	}
+	rect := page.Bounds
+	box := image.Rect(int(rect.X*2+0.5), int(rect.Y*2+0.5), int((rect.X+rect.W)*2+0.5), int((rect.Y+rect.H)*2+0.5))
+	// At 2x the diagonal crosses the default curved rim at pixel 7
+	// inside the content box. Pixel 10 is fully inside the preview.
+	corners := func(inset int) [4]uint8 {
+		im := tt.Image()
+		b := box.Inset(inset)
+		return [4]uint8{
+			im.RGBAAt(b.Min.X, b.Min.Y).R, im.RGBAAt(b.Max.X-1, b.Min.Y).R,
+			im.RGBAAt(b.Min.X, b.Max.Y-1).R, im.RGBAAt(b.Max.X-1, b.Max.Y-1).R,
+		}
+	}
+	rim := corners(7)
+	fill = ui.RGB(255, 255, 255)
+	still(tt)
+	if got := corners(7); got != rim {
+		t.Fatalf("preview painted over the curved rim: %v changed to %v", rim, got)
+	}
+	if got := corners(10); got != [4]uint8{255, 255, 255, 255} {
+		t.Fatalf("unexpected gap inside the preview corners: %v", got)
 	}
 }

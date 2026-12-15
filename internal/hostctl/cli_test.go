@@ -55,10 +55,10 @@ func TestHostCLIHelpVersionAndServiceFlags(t *testing.T) {
 
 func TestRunMenuSelectsDefaultAndNamedCommands(t *testing.T) {
 	t.Parallel()
-	for _, row := range []struct{ input, want string }{{"\n", "link"}, {"restart\n", "restart"}, {"0\n", ""}} {
+	for _, row := range []struct{ input, want string }{{"\n", "share"}, {"share\n", "share"}, {"restart\n", "restart"}, {"0\n", ""}} {
 		var output bytes.Buffer
 		selected, err := RunMenu(t.Context(), bufio.NewReader(strings.NewReader(row.input)), &output)
-		if err != nil || selected != row.want || !strings.Contains(output.String(), "Join a desktop") {
+		if err != nil || selected != row.want || !strings.Contains(output.String(), "Share this Host") {
 			t.Fatalf("RunMenu(%q) = %q, %v", row.input, selected, err)
 		}
 	}
@@ -78,7 +78,7 @@ func TestLinkDispatcherPreservesTerminalStateAcrossBufferedInput(t *testing.T) {
 }
 
 func TestExecutorCLIRejectsLocalTaskCommands(t *testing.T) {
-	for _, command := range []string{"submit", "wait", "share"} {
+	for _, command := range []string{"submit", "wait"} {
 		var output bytes.Buffer
 		code, err := RunCLI(t.Context(), []string{command}, strings.NewReader(""), &output, &output, CLIHandlers{})
 		if code == 0 || err == nil || !strings.Contains(err.Error(), "unknown command") {
