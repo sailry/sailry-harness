@@ -1502,8 +1502,11 @@ provider_logout_effect: Sitzungen mit diesem Konto müssen erneut angemeldet wer
 provider_logout_failed: Trennung fehlgeschlagen; versuchen Sie es erneut
 provider_logout_unknown: Trennen unbestätigt; erneut versuchen
 provider_logout_done: Getrennt
-authorization_callback_received: Authorization response received
-authorization_callback_return: Return to %{app} to check the sign-in result. You can close this tab.
+authorization_callback_received: Antwort erhalten
+authorization_callback_return: Prüfen Sie den Anmeldestatus in %{app}
+authorization_callback_cancelled: Autorisierung abgebrochen
+authorization_callback_retry: Kehren Sie zu %{app} zurück und versuchen Sie es erneut
+authorization_callback_close: Sie können diesen Tab schließen
 provider_revision_changed: Konfiguration geändert; Editor neu öffnen
 provider_save_failed: Speichern fehlgeschlagen; versuchen Sie es erneut
 provider_save_unconfirmed: The save could not be confirmed. Check the selected hosts before trying again.

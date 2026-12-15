@@ -384,6 +384,7 @@ func NewWithAssembly(ctx context.Context, controller *client.Client, prefs *pref
 		return nil, bindErr
 	}
 	controller.OnDispatch(countSaved(controller))
+	r.requireDraftTarget = assembly.RequireDraftTarget
 	r.pluginControlReplacements = slices.Clone(assembly.PluginControlReplacements)
 	r.permissions.contributions = permissionContributions(assembly.Permissions)
 	r.App.SetLocalHost(localHost(snapshot, d))

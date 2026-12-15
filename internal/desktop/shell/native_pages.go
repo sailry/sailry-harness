@@ -54,6 +54,9 @@ type Assembly struct {
 	ModelPickerHooks          *kit.ModelPickerHooks
 	ModelPickerRenderer       kit.ModelPickerRenderer
 	SSHHostInstall            bool
+	// RequireDraftTarget requires a project for new workspace conversations.
+	// Mounted conversations supply their own destination and send checks.
+	RequireDraftTarget bool
 	// DisableRemoteHosts keeps the local node but disables peer networking,
 	// host management and monitoring. Existing assemblies default to enabled.
 	DisableRemoteHosts bool

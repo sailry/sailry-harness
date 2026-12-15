@@ -147,6 +147,9 @@ func TestProviderLoopbackCallback(t *testing.T) {
 				}
 				defer response.Body.Close()
 				data, err := io.ReadAll(response.Body)
+				if want == http.StatusOK && (strings.Contains(string(data), "class=\"cancel\"") != strings.HasPrefix(query, "error=") || !strings.Contains(response.Header.Get("Content-Security-Policy"), "script-src 'nonce-")) {
+					t.Fatal("callback returned the wrong authorization state or browser policy")
+				}
 				if err != nil || response.StatusCode != want || strings.Contains(string(data), "proof") || strings.Contains(string(data), "accepted") || strings.Contains(string(data), "access_denied") {
 					t.Fatalf("unexpected callback response or disclosure: %d, err=%v", response.StatusCode, err)
 				}
@@ -190,5 +193,30 @@ func TestProviderLoopbackCallback(t *testing.T) {
 				time.Sleep(time.Millisecond)
 			}
 		})
+	}
+}
+
+func TestAuthorizationLandingPage(t *testing.T) {
+	const product = "Demo <script> & {{app}}"
+	catalog := i18n.New().WithProductName(func(string) string { return product })
+	for _, locale := range i18n.Languages {
+		for _, denied := range []bool{true, false} {
+			body, policy := authorizationPage(locale, catalog, denied)
+			heading := "authorization_callback_received"
+			if denied {
+				heading = "authorization_callback_cancelled"
+			}
+			if !strings.Contains(body, "<h1>"+catalog.In(locale, heading)+"</h1>") ||
+				strings.Count(body, "Demo &lt;script&gt; &amp; {{app}}") != 3 ||
+				strings.Contains(body, product) || !strings.Contains(body, "history.replaceState") ||
+				!strings.Contains(body, "prefers-color-scheme:dark") {
+				t.Fatalf("invalid localized landing page for %s, denied=%v", locale, denied)
+			}
+			_, part, ok := strings.Cut(body, "<script nonce=\"")
+			nonce, _, _ := strings.Cut(part, "\"")
+			if !ok || len(nonce) < 20 || strings.Count(body, "nonce=\""+nonce+"\"") != 2 || strings.Count(policy, "'nonce-"+nonce+"'") != 2 || !strings.Contains(policy, "default-src 'none'") {
+				t.Fatal("inline resources must be restricted to this response")
+			}
+		}
 	}
 }

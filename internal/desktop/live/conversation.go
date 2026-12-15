@@ -413,6 +413,18 @@ func (r *Runtime) scopedConversation(c *ui.Context, cv *viewmodel.Conversation, 
 	r.projectContextMeter(cv, comp, meterConfig)
 	r.bindSkillReferences(cv, comp)
 	actions := &conversationActions{r: r, c: c, cv: cv, comp: comp, hideModeControls: ctx.HideModeControls}
+	if unsentDraft(cv) && !dockedDraft && draft == nil && r.localRuntime().requireDraftTarget {
+		// A remembered execution team is not a conversation destination.
+		// Recheck the host's projects on delivery in case the frame is stale.
+		actions.canSend = func() bool {
+			if comp.Project == "" || comp.Host != "" && comp.Host != r.controller.Target().String() {
+				return false
+			}
+			id, err := protocol.ParseProjectID(comp.Project)
+			return err == nil && id != (protocol.ProjectID{}) && slices.ContainsFunc(r.snapshot().Projects, func(p protocol.Project) bool { return p.ID == id })
+		}
+		ctx.SendBlocked = ctx.SendBlocked || !actions.sendAllowed()
+	}
 	r.projectComposerModes(c, cv, comp, ctx)
 	r.projectComposerQueue(actions, ctx)
 	if r.App != nil {

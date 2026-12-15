@@ -3,7 +3,7 @@ package live
 import (
 	"context"
 	"fmt"
-	"html"
+	"io"
 	"net"
 	"net/http"
 	"net/url"
@@ -147,14 +147,6 @@ func localAuthorization(ctx context.Context, presentation *protocol.PluginModelA
 		loopback.redirect = redirect
 		ctx, stop = context.WithTimeout(ctx, authorization.PKCEDeadline)
 	}
-	page := fmt.Sprintf(`<!doctype html>
-<html lang="%s">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>%s</title></head>
-<body><main><h1>%s</h1><p>%s</p></main></body>
-</html>`, html.EscapeString(i18n.Match(locale)),
-		html.EscapeString(catalog.In(locale, "app")),
-		html.EscapeString(catalog.In(locale, "authorization_callback_received")),
-		html.EscapeString(catalog.In(locale, "authorization_callback_return")))
 	server.Handler = http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 		writer.Header().Set("Cache-Control", "no-store")
 		writer.Header().Set("Referrer-Policy", "no-referrer")
@@ -172,10 +164,12 @@ func localAuthorization(ctx context.Context, presentation *protocol.PluginModelA
 				return
 			}
 			accepted = true
+			page, policy := authorizationPage(locale, catalog, request.URL.Query().Get("error") == "access_denied")
+			writer.Header().Set("Content-Security-Policy", policy)
 			// Deliver the landing page before the authorization can complete
 			// and cancel this listener.
 			writer.Header().Set("Content-Length", strconv.Itoa(len(page)))
-			_, _ = writer.Write([]byte(page))
+			_, _ = io.WriteString(writer, page)
 			_ = http.NewResponseController(writer).Flush()
 			select {
 			case returned <- callback:

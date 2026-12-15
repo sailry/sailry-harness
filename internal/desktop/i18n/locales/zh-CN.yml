@@ -1502,8 +1502,11 @@ provider_logout_effect: 使用此账号的会话将需要重新登录
 provider_logout_failed: 断开失败，请重试
 provider_logout_unknown: 尚未确认断开，请重试
 provider_logout_done: 已断开
-authorization_callback_received: 已收到授权回调
-authorization_callback_return: 请返回 %{app} 查看登录结果，可以关闭此标签页
+authorization_callback_received: 已收到授权信息
+authorization_callback_return: 请返回 %{app} 查看登录结果
+authorization_callback_cancelled: 已取消授权
+authorization_callback_retry: 如需重新登录，请返回 %{app} 再试一次
+authorization_callback_close: 可以关闭此标签页
 provider_revision_changed: 配置已变化，请重新打开编辑
 provider_save_failed: 保存失败，请重试
 provider_save_unconfirmed: 保存结果无法确认，请先在所选主机上检查，再尝试保存

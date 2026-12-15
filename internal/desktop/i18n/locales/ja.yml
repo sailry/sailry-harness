@@ -1502,8 +1502,11 @@ provider_logout_effect: このアカウントを使用するセッションは�
 provider_logout_failed: 切断に失敗しました。やり直します
 provider_logout_unknown: 確認なしに切断しました。やり直します
 provider_logout_done: 切断済み
-authorization_callback_received: Authorization response received
-authorization_callback_return: Return to %{app} to check the sign-in result. You can close this tab.
+authorization_callback_received: 認証の応答を受信しました
+authorization_callback_return: '%{app} に戻ってログイン結果を確認してください'
+authorization_callback_cancelled: 認証をキャンセルしました
+authorization_callback_retry: 再度ログインするには %{app} に戻ってください
+authorization_callback_close: このタブは閉じてもかまいません
 provider_revision_changed: 設定が変更されました。エディタを再開します
 provider_save_failed: 保存に失敗しました。もう一度試してください
 provider_save_unconfirmed: The save could not be confirmed. Check the selected hosts before trying again.

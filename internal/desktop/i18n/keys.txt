@@ -1524,6 +1524,9 @@ provider_logout_unknown
 provider_logout_done
 authorization_callback_received
 authorization_callback_return
+authorization_callback_cancelled
+authorization_callback_retry
+authorization_callback_close
 provider_revision_changed
 provider_save_failed
 provider_save_unconfirmed

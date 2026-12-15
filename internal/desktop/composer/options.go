@@ -47,7 +47,7 @@ const (
 var Permissions = []choice{
 	{"composer_permission_ask", "composer_permission_ask_description", icons.ShieldQuestion, [2]ui.Color{}},
 	{"composer_permission_smart", "composer_permission_smart_description", icons.ShieldCheck, theme.Tints[0]},
-	{"composer_permission_project", "composer_permission_project_description", icons.Folder, theme.Tints[2]},
+	{"composer_permission_project", "composer_permission_project_description", icons.Shield, theme.Tints[2]},
 	{"composer_permission_full", "composer_permission_full_description", icons.ShieldAlert, theme.Tints[3]},
 }
 

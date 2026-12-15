@@ -45,6 +45,7 @@ type pluginController struct {
 // composerController owns per-conversation composer revision, permission, base,
 // and catalog projection state.
 type composerController struct {
+	requireDraftTarget   bool
 	composerRevisions    map[string]uint64
 	composerSaving       map[string]bool
 	composerWaiters      map[string][]func(bool)
