@@ -11,14 +11,12 @@ import (
 	"slices"
 	"strings"
 	"sync"
-	"time"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/composer"
 	"github.com/sailry/sailry-harness/internal/desktop/conversation"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/kit"
-	"github.com/sailry/sailry-harness/internal/desktop/transfers"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
@@ -82,119 +80,72 @@ func (r *Runtime) chooseAttachmentDestination(descriptor attachmentDescriptor) {
 		if path == "" {
 			return
 		}
-		r.enqueue(func(*ui.Context) { r.beginAttachmentDownload(descriptor, path, true, nil) })
+		r.enqueue(func(*ui.Context) { r.beginAttachmentDownload(descriptor, path, nil) })
 	})
 }
-func (r *Runtime) beginAttachmentDownload(descriptor attachmentDescriptor, path string, dialog bool, finished func(string, error)) {
+
+// A Save As ends with a toast. An external open receives the staged file
+// instead. Both transfers belong to the runtime that supplied the attachment.
+func (r *Runtime) beginAttachmentDownload(descriptor attachmentDescriptor, path string, finished func(string, error)) {
 	state := r.attachments
 	if state == nil {
 		return
 	}
-	if dialog && r.transferModalBusy(false) {
-		r.Report(fileActionFault(protocol.ErrorCodeBusy, "another file transfer dialog is open"))
-		return
-	}
-	if dialog && state.download != nil && state.download.Status != transfers.Finished {
+	if finished == nil && state.saving {
 		r.Report(fileActionFault(protocol.ErrorCodeBusy, "another download is still active"))
 		return
 	}
-	ctx, cancel := context.WithCancel(state.ctx)
-	generation := uint64(0)
-	if dialog {
-		state.downloadGeneration++
-		generation = state.downloadGeneration
-		state.downloadCancel = cancel
-		state.download = &transfers.Download{Open: true, Name: filepath.Base(descriptor.name), Destination: path, Status: transfers.Preparing}
-	}
-	r.async(func() {
-		defer cancel()
-		target, err := prepareDownloadDestination(path)
-		if err == nil {
-			defer target.close()
-			if descriptor.remoteURL != "" {
-				var data []byte
-				data, _, err = r.readRemoteImage(ctx, descriptor)
-				if err == nil {
-					if dialog {
-						size := int64(len(data))
-						r.enqueue(func(*ui.Context) {
-							if state.downloadGeneration == generation {
-								state.download.Status, state.download.Copied, state.download.Size = transfers.Publishing, size, size
-							}
-						})
-					}
-					if _, err = target.file.Write(data); err == nil {
-						err = target.publish(ctx)
-					}
-				}
-			} else {
-				var stream protocol.StreamID
-				var size uint64
-				var revision string
-				stream, size, revision, err = r.prepareAttachmentDownload(ctx, descriptor)
-				if err == nil {
-					last := time.Time{}
-					err = r.controller.Download(ctx, stream, size, revision, target.file, func(copied uint64) {
-						now := time.Now()
-						if copied != 0 && copied != size && !last.IsZero() && now.Sub(last) < 75*time.Millisecond {
-							return
-						}
-						last = now
-						if dialog {
-							r.enqueue(func(*ui.Context) {
-								if state.downloadGeneration == generation {
-									state.download.Status, state.download.Copied, state.download.Size = transfers.Receiving, int64(copied), int64(size)
-								}
-							})
-						}
-					})
-					if err == nil {
-						if dialog {
-							r.enqueue(func(*ui.Context) {
-								if state.downloadGeneration == generation {
-									state.download.Status = transfers.Publishing
-								}
-							})
-						}
-						err = target.publish(ctx)
-					}
-				}
-			}
-		}
-		result := err
+	started := r.async(func() {
+		err := r.downloadAttachment(state.ctx, descriptor, path)
 		r.enqueue(func(c *ui.Context) {
-			if dialog && state.downloadGeneration == generation {
-				state.download.Status = transfers.Finished
-				state.downloadCancel = nil
-				state.download.Error = ""
-				if result != nil {
-					state.download.Error = "files_download_failed"
-					if errors.Is(result, context.Canceled) || faultCode(result) == protocol.ErrorCodeCancelled {
-						state.download.Error = "files_download_cancelled"
-					} else if faultCode(result) == protocol.ErrorCodeRevisionConflict || faultCode(result) == protocol.ErrorCodeConflict {
-						state.download.Error = "files_download_conflict"
-					}
-				}
+			if finished == nil {
+				state.saving = false
 			}
-			if result != nil {
-				if errors.Is(result, context.Canceled) || faultCode(result) == protocol.ErrorCodeCancelled {
+			if err != nil {
+				if errors.Is(err, context.Canceled) || faultCode(err) == protocol.ErrorCodeCancelled {
 					kit.Notify(c, "", i18n.T(c, "files_download_cancelled"))
 				} else {
-					r.downloadOutcome(c, result)
+					r.downloadOutcome(c, err)
 				}
-			} else if dialog {
+			} else if finished == nil {
 				kit.Toast(c, kit.Done, i18n.T(c, "files_download_done"))
 			}
 			if finished != nil {
-				finished(path, result)
+				finished(path, err)
 			}
 		})
 	})
+	if finished == nil {
+		state.saving = started
+	}
 }
 
-func (r *Runtime) attachmentDownloadOpen() bool {
-	return r.attachments != nil && r.attachments.download != nil && r.attachments.download.Open
+func (r *Runtime) downloadAttachment(ctx context.Context, descriptor attachmentDescriptor, path string) error {
+	target, err := prepareDownloadDestination(path)
+	if err != nil {
+		return err
+	}
+	defer target.close()
+	if descriptor.remoteURL != "" {
+		data, _, err := r.readRemoteImage(ctx, descriptor)
+		if err != nil {
+			return err
+		}
+		if _, err := target.file.Write(data); err != nil {
+			return err
+		}
+	} else {
+		stream, size, revision, err := r.prepareAttachmentDownload(ctx, descriptor)
+		if err != nil {
+			return err
+		}
+		if err := r.controller.Download(ctx, stream, size, revision, target.file, nil); err != nil {
+			return err
+		}
+	}
+	return target.publish(ctx)
 }
+
 func (r *Runtime) ownedDownloadDirectory() (string, func(), error) {
 	directory, err := os.MkdirTemp("", "sailry-open-")
 	if err != nil {
@@ -244,7 +195,7 @@ func (r *Runtime) openExternalAttachment(descriptor attachmentDescriptor, reveal
 		}
 		path := filepath.Join(directory, filepath.Base(descriptor.name))
 		r.enqueue(func(*ui.Context) {
-			r.beginAttachmentDownload(descriptor, path, false, func(path string, err error) {
+			r.beginAttachmentDownload(descriptor, path, func(path string, err error) {
 				if err != nil {
 					release()
 					return

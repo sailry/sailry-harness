@@ -1485,6 +1485,7 @@ plugin_initialization_failed: プラグインを初期化できません
 git_inspection_failed: Git を確認できません
 plugin_callback_failed: プラグインの実行に失敗しました
 chat_execution_unknown: いくつかの実行結果は確認されていません
+chat_execution_recovery_hint: タスクの完了前にホストが再起動しました。操作は自動で再試行されていません。変更内容を確認してから続行してください。
 reader_failed: 読み上げできません
 conversation_exported: エクスポート済み
 conversation_export_failed: 会話のエクスポートに失敗しました

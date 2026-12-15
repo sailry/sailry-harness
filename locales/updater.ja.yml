@@ -1,1 +1,3 @@
 updates_ready: "%{version} のインストール準備ができました"
+updates_open_setup: "セットアップを開く"
+updates_setup_description: "アプリが終了し、ローカルのタスクとターミナルが停止します。ウィザードに従って更新を完了してください"

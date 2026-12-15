@@ -47,7 +47,10 @@ func floatingSurface(c *ui.Context, el ui.Element, tint float32, dialog bool) ui
 		return darkShadow(p, el, dialog)
 	}
 	if p.Variant == nil {
-		return Raised(p, el)
+		// An inset rim separates white popovers from a white document
+		// without consuming padding or shifting content on a theme change.
+		return el.InsetShadow(0, 0, 0, 1, floatingEdge(p)).
+			Shadow(0, 4, 14, -3, Opaque(p.Backdrop()).Alpha(.10))
 	}
 	if dialog {
 		el.Shadow(0, 12, 32, 0, ui.RGBA(0, 0, 0, 0.14))

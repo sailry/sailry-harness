@@ -1,1 +1,3 @@
 updates_ready: "%{version} está listo para instalar"
+updates_open_setup: "Abrir el asistente"
+updates_setup_description: "La aplicación se cerrará y se detendrán las tareas y los terminales locales. Siga el asistente para completar la actualización"

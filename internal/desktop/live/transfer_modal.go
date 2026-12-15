@@ -6,17 +6,8 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-func (r *Runtime) transferModalBusy(entry bool) bool {
-	if r.transferDialogElsewhere() {
-		return true
-	}
-	if r.workspaceUploadOpen() {
-		return true
-	}
-	if entry {
-		return r.attachments != nil && r.attachments.download != nil && r.attachments.download.Open
-	}
-	return r.workspaceTransferOpen()
+func (r *Runtime) transferModalBusy() bool {
+	return r.transferDialogElsewhere() || r.workspaceUploadOpen()
 }
 func (r *Runtime) transferDialogs(c *ui.Context) {
 	root := r.localRuntime()
@@ -45,7 +36,7 @@ func (r *Runtime) transferDialogs(c *ui.Context) {
 	}
 }
 func (r *Runtime) hasTransferDialog() bool {
-	return r.workspaceUploadOpen() || r.workspaceTransferOpen() || r.attachmentDownloadOpen()
+	return r.workspaceUploadOpen() || r.workspaceTransferOpen()
 }
 func (r *Runtime) transferDialogElsewhere() bool {
 	root := r.localRuntime()
@@ -66,7 +57,5 @@ func (r *Runtime) ownedTransferDialogs(c *ui.Context) {
 	}
 	if r.workspaceTransferOpen() {
 		r.workspaceTransferDialog(c)
-		return
 	}
-	r.attachmentDownloadDialog(c)
 }

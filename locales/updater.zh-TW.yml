@@ -1,1 +1,3 @@
 updates_ready: "%{version} 已下載，可以安裝"
+updates_open_setup: "開啟安裝精靈"
+updates_setup_description: "應用程式將結束，本機工作和終端機將停止，請依照安裝精靈的指示完成更新"

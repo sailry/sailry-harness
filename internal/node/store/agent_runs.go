@@ -8,6 +8,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/sailry/sailry-harness/internal/node/agent/canonical"
 	"github.com/sailry/sailry-harness/internal/node/agent/operations"
 	"github.com/sailry/sailry-harness/internal/node/plugins"
 	"github.com/sailry/sailry-harness/internal/protocol"
@@ -875,7 +876,39 @@ func FinishTurn(ctx context.Context, db *sql.Conn, turn protocol.TurnID, status 
 // owner "node": a run that finished earlier ended in an earlier process.
 const recoveredKey = "sailry.recovered_ms"
 
+// A native user turn saves its input before inference. If the host died
+// between claim and that save, restore the same queue item, still paused.
+// Never requeue a stop, a delegated or automatic task, or any recorded work.
+func restoreUnstartedInput(ctx context.Context, db *sql.Conn, run protocol.ConversationRun) (bool, error) {
+	if run.Status != protocol.ConversationStatusRunning || run.Kind != protocol.ConversationRunKindTask || run.Notice || run.Continuation != nil || run.TurnOrigin != nil || run.Waiting != nil {
+		return false, nil
+	}
+	var eligible bool
+	err := db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM agent_pending p JOIN requests r ON r.caller=p.caller AND r.id=p.request
+ WHERE p.turn=?1 AND p.recipient IS NULL AND CASE WHEN json_valid(r.body) THEN json_extract(r.body,'$.command.kind') IN ('submit_turn','start_session','queue_turn') ELSE 0 END
+ AND NOT EXISTS(SELECT 1 FROM agent_delegations WHERE turn=?1)
+ AND NOT EXISTS(SELECT 1 FROM project_task_work WHERE session=?2)
+ AND NOT EXISTS(SELECT 1 FROM agent_events WHERE session=?2 AND turn=?1))`, run.Turn.String(), run.Session.String()).Scan(&eligible)
+	if err != nil || !eligible {
+		return false, err
+	}
+	run.Status, run.StartedMs = protocol.ConversationStatusQueued, nil
+	if err = putAgentRun(ctx, db, run); err != nil {
+		return false, err
+	}
+	if _, err = db.ExecContext(ctx, "UPDATE agent_runs SET ready=1 WHERE turn=?1", run.Turn.String()); err != nil {
+		return false, err
+	}
+	return true, pauseQueue(ctx, db, run.Session, protocol.ConversationQueuePauseInterrupted)
+}
+
 func RecoverRuns(ctx context.Context, db *sql.Conn, now time.Time) ([]protocol.Event, error) {
+	return RecoverRunsWithTools(ctx, db, now, nil)
+}
+
+// RecoverRunsWithTools settles tool receipts in the same transaction as the
+// interrupted turn. The engine supplies only a record builder, never an executor.
+func RecoverRunsWithTools(ctx context.Context, db *sql.Conn, now time.Time, settle func(protocol.TurnID, []canonical.Record, time.Time) *canonical.Record) ([]protocol.Event, error) {
 	stamp, err := encode(now.UnixMilli())
 	if err != nil {
 		return nil, err
@@ -897,7 +930,33 @@ func RecoverRuns(ctx context.Context, db *sql.Conn, now time.Time) ([]protocol.E
 		return nil, err
 	}
 	for _, run := range runs {
-		failure := &protocol.Fault{Code: protocol.ErrorCodeOutcomeUnknown, Message: "execution was interrupted; model and tool calls were not replayed"}
+		restored, err := restoreUnstartedInput(ctx, db, run)
+		if err != nil {
+			return nil, err
+		}
+		if restored {
+			changed, err := activityEvent(ctx, db, run.Session)
+			if err != nil {
+				return nil, err
+			}
+			events = append(events, changed...)
+			continue
+		}
+		if settle != nil && run.Status != protocol.ConversationStatusQueued {
+			records, err := readBodies[canonical.Record](ctx, db, `SELECT e.body FROM conversation_events h JOIN agent_events e ON e.sequence=h.sequence
+    WHERE h.session=?1 AND e.turn=?2 AND json_extract(e.body,'$.kind') IN ('message','operation') ORDER BY h.sequence`, run.Session.String(), run.Turn.String())
+			if err != nil {
+				return nil, err
+			}
+			if receipt := settle(run.Turn, records, now); receipt != nil {
+				_, changed, err := AppendCanonical(ctx, db, run.Session, *receipt)
+				if err != nil {
+					return nil, err
+				}
+				events = append(events, changed...)
+			}
+		}
+		failure := &protocol.Fault{Code: protocol.ErrorCodeOutcomeUnknown, Message: protocol.InterruptedExecutionMessage}
 		_, changed, e := FinishTurn(ctx, db, run.Turn, protocol.ConversationStatusInterrupted, failure, now)
 		if e != nil {
 			return nil, e

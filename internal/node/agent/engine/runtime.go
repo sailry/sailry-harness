@@ -279,7 +279,7 @@ func (r *Runtime) Recover(ctx context.Context) error {
 	unlock := r.LockPublication()
 	defer unlock()
 	err := r.db.Write(ctx, func(db *sql.Conn) error {
-		changes, err := store.RecoverRuns(ctx, db, r.clock.Now())
+		changes, err := store.RecoverRunsWithTools(ctx, db, r.clock.Now(), recoveredToolReceipt)
 		if err != nil {
 			return err
 		}

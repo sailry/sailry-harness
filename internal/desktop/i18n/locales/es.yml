@@ -1485,6 +1485,7 @@ plugin_initialization_failed: No se pudo inicializar el plugin
 git_inspection_failed: No se pudo comprobar Git
 plugin_callback_failed: Falló la ejecución del plugin
 chat_execution_unknown: Algunos resultados de ejecución no están confirmados
+chat_execution_recovery_hint: El host se reinició antes de terminar la tarea. No se repitió ninguna acción. Revisa los cambios antes de continuar.
 reader_failed: No se pudo leer
 conversation_exported: Exportado
 conversation_export_failed: Error al exportar la conversación

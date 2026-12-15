@@ -97,9 +97,12 @@ func TestRunOutcomeNotices(t *testing.T) {
 	}
 	t.Run("restart_recovery_reports_the_interrupted_run", func(t *testing.T) {
 		t.Parallel()
-		storage, _, _, turn, now := agentHistoryFixture(t, protocol.WorkModeCode)
+		storage, _, session, turn, now := agentHistoryFixture(t, protocol.WorkModeCode)
 		ctx := t.Context()
 		err := storage.Node.Write(ctx, func(db *sql.Conn) error {
+			if err := queueFixtureInput(ctx, db, session.ID, turn, now); err != nil {
+				return err
+			}
 			events, err := RecoverRuns(ctx, db, now)
 			if err != nil {
 				return err

@@ -123,7 +123,13 @@ func TestReprojectedPublicationReadsOriginalWorktree(t *testing.T) {
 			}
 			return link.Response{Output: protocol.Output{Kind: "file_download", Data: d}}, true
 		}
+		gate := make(chan struct{})
 		source.openImage = func(ctx context.Context, id protocol.StreamID) (link.Stream, error) {
+			select {
+			case <-gate:
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			}
 			return transfers.Open(ctx, caller, protocol.UserID{}, id)
 		}
 		destination := filepath.Join(t.TempDir(), archive)
@@ -136,6 +142,14 @@ func TestReprojectedPublicationReadsOriginalWorktree(t *testing.T) {
 		x := &conversationActions{r: r, cv: cv, comp: &composer.State{Draft: "keep"}}
 		x.FileAction(cards[archive], conversation.Download)
 		settle()
+		if !r.attachments.saving || r.hasTransferDialog() {
+			t.Error("the save should run in the background without a progress dialog")
+		}
+		close(gate)
+		settle()
+		if r.attachments.saving || r.hasTransferDialog() {
+			t.Error("the save left an active transfer or completion dialog")
+		}
 		got, err := os.ReadFile(destination)
 		if err != nil || !bytes.Equal(got, originalZIP) {
 			t.Fatalf("saved ZIP does not match original worktree: size=%d, err=%v", len(got), err)
@@ -153,6 +167,28 @@ func TestReprojectedPublicationReadsOriginalWorktree(t *testing.T) {
 		settle()
 		if x.comp.Draft != "keep" || len(x.comp.References) != 0 {
 			t.Fatal("cross-worktree edit inserted a relative path into the current draft")
+		}
+
+		// Closing the owning runtime while Save As is waiting for bytes must
+		// discard the staging file without replacing the selected destination.
+		gate = make(chan struct{})
+		prior := []byte("keep this copy")
+		if err := os.WriteFile(destination, prior, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		x.FileAction(cards[archive], conversation.Download)
+		settle()
+		if !r.attachments.saving {
+			t.Fatal("second save did not start")
+		}
+		r.closeAttachments()
+		settle()
+		got, err = os.ReadFile(destination)
+		if err != nil || !bytes.Equal(got, prior) {
+			t.Fatalf("cancelled save changed existing file: %q, %v", got, err)
+		}
+		if entries, err := os.ReadDir(filepath.Dir(destination)); err != nil || len(entries) != 1 {
+			t.Fatalf("cancelled save left staging files: %v, %v", entries, err)
 		}
 	})
 }

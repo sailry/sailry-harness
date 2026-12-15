@@ -84,6 +84,12 @@ func (s *State) diagnostic(c *ui.Context, d *Diagnostic) {
 				kit.Copied(c)
 			})
 		})
+		// A recovery hint replaces technical details on screen only. Copy
+		// retains the original host diagnostic for support.
+		if d.RecoveryHint != "" {
+			ui.Text(c, d.RecoveryHint).Selectable().FontSize(size).LineHeight(1.5).TextColor(p.MutedForeground)
+			return
+		}
 		for i, f := range d.Fields {
 			ui.Row(c.Key(i)).Gap(8).Children(func() {
 				ui.Text(c, f[0]).FontSize(size).Shrink(0).TextColor(p.MutedForeground)

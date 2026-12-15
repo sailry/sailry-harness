@@ -1404,6 +1404,25 @@ func interruptedTool(mayHaveStarted bool) ToolResult {
 	return ToolResult{Failure: &protocol.Fault{Code: protocol.ErrorCodeOutcomeUnknown, Message: "Tool call was interrupted before completing; inspect the original operation before retrying"}}
 }
 
+// A missing result normally drops both halves from the next model request.
+// Keep admitted calls visible so a continuation can check their effects first.
+// An unadmitted request has no external effect and stays out of the prompt.
+func recoveredToolReceipt(turn protocol.TurnID, records []canonical.Record, now time.Time) *canonical.Record {
+	admitted := make(map[string]bool)
+	var blocks []canonical.Block
+	for _, call := range pendingCalls(records, admitted) {
+		if admitted[call.ID] {
+			blocks = append(blocks, responseBlock(uint64(len(blocks)), call, interruptedTool(true)))
+		}
+	}
+	if len(blocks) == 0 {
+		return nil
+	}
+	record := canonical.NewRecord(turn, "message", canonical.NewMessage(canonical.User, blocks...), now)
+	record.Provenance.Author = "tool"
+	return &record
+}
+
 // settleCalls records an interrupted result for every call the stopped or
 // failed turn left unanswered, as the source finalization does.
 func (r *Runtime) settleCalls(ctx context.Context, x *execution) error {

@@ -1,1 +1,3 @@
 updates_ready: "%{version} kann installiert werden"
+updates_open_setup: "Setup öffnen"
+updates_setup_description: "Die App wird geschlossen. Lokale Aufgaben und Terminals werden beendet. Folgen Sie dem Assistenten, um das Update abzuschließen"

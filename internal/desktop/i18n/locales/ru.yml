@@ -1485,6 +1485,7 @@ plugin_initialization_failed: Не удалось инициализироват
 git_inspection_failed: Не удалось проверить Git
 plugin_callback_failed: Ошибка выполнения плагина
 chat_execution_unknown: Некоторые результаты исполнения не подтверждены
+chat_execution_recovery_hint: Хост перезапустился до завершения задачи. Действия не повторялись автоматически. Проверьте изменения перед продолжением.
 reader_failed: Не удалось прочитать
 conversation_exported: Экспортировано
 conversation_export_failed: Не удалось экспортировать разговор

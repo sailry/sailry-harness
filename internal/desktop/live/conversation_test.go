@@ -302,6 +302,27 @@ func TestConversationProjection(t *testing.T) {
 			}
 		})
 	}
+	t.Run("restart diagnostic", func(t *testing.T) {
+		page := protocol.DefaultConversationPage()
+		page.Session = protocol.SessionID{1}
+		fault := &protocol.Fault{Code: protocol.ErrorCodeOutcomeUnknown, Message: protocol.InterruptedExecutionMessage}
+		page.Runs = []protocol.ConversationRun{{Turn: protocol.TurnID{1}, Kind: "task", Status: "interrupted", Error: fault}}
+		state := client.ConversationState{Connected: true, Snapshot: protocol.ConversationSnapshot{Page: page}}
+		seen := map[string]bool{}
+		for _, lang := range []string{"en", "zh-CN", "de", "zh-TW", "ja", "fr", "es", "pt-BR", "ru", "ko"} {
+			turns, _, _, _ := Conversation(state, lang)
+			block := turns[0].Reply.Blocks[0]
+			if block.RecoveryHint == "" || seen[block.RecoveryHint] || block.Text != fault.Message || block.Fields[0][1] != "outcome_unknown" {
+				t.Fatalf("invalid %s recovery detail: %+v", lang, block)
+			}
+			seen[block.RecoveryHint] = true
+		}
+		fault.Message = "storage commit could not be confirmed"
+		turns, _, _, _ := Conversation(state, "en")
+		if turns[0].Reply.Blocks[0].RecoveryHint != "" {
+			t.Fatal("unrelated fault attributed to restart")
+		}
+	})
 	t.Run("draft_phase_and_failed_diagnostic", func(t *testing.T) {
 		for _, row := range []struct {
 			name  string

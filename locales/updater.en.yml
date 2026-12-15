@@ -1,1 +1,3 @@
 updates_ready: "%{version} is ready to install"
+updates_open_setup: "Open setup wizard"
+updates_setup_description: "The app will close and stop local tasks and terminals. Follow the wizard to finish updating"

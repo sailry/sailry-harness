@@ -1485,6 +1485,7 @@ plugin_initialization_failed: Could not initialize plugin
 git_inspection_failed: Could not inspect Git
 plugin_callback_failed: Plugin callback failed
 chat_execution_unknown: Some execution results are unconfirmed
+chat_execution_recovery_hint: The host restarted before the task finished. No actions were retried. Check what changed before continuing.
 reader_failed: Could not read aloud
 conversation_exported: Exported
 conversation_export_failed: Conversation export failed

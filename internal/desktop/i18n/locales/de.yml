@@ -1485,6 +1485,7 @@ plugin_initialization_failed: Plugin konnte nicht initialisiert werden
 git_inspection_failed: Git konnte nicht geprüft werden
 plugin_callback_failed: Plugin-Ausführung fehlgeschlagen
 chat_execution_unknown: Einige Ausführungsergebnisse sind nicht bestätigt
+chat_execution_recovery_hint: Der Host wurde vor Abschluss der Aufgabe neu gestartet. Es wurden keine Aktionen wiederholt. Prüfen Sie die Änderungen, bevor Sie fortfahren.
 reader_failed: Vorlesen fehlgeschlagen
 conversation_exported: Exportiert
 conversation_export_failed: Export der Unterhaltung fehlgeschlagen

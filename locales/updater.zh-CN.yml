@@ -1,1 +1,3 @@
 updates_ready: "%{version} 已下载，可以安装"
+updates_open_setup: "打开安装向导"
+updates_setup_description: "应用将退出，本机任务和终端将停止，请按安装向导的提示完成更新"

@@ -1485,6 +1485,7 @@ plugin_initialization_failed: 無法初始化外掛
 git_inspection_failed: 無法檢查 Git
 plugin_callback_failed: 外掛執行失敗
 chat_execution_unknown: 部分執行結果未確認
+chat_execution_recovery_hint: 主機重新啟動時工作尚未完成，系統未自動重試，請先確認已有的變更再繼續
 reader_failed: 無法朗讀
 conversation_exported: 已匯出
 conversation_export_failed: 對話匯出失敗

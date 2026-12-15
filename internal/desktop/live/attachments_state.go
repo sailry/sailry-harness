@@ -15,7 +15,6 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/conversation"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/kit"
-	"github.com/sailry/sailry-harness/internal/desktop/transfers"
 	view "github.com/sailry/sailry-harness/internal/desktop/viewapi"
 	"github.com/sailry/sailry-harness/internal/node/logging"
 	"github.com/sailry/sailry-harness/internal/protocol"
@@ -91,9 +90,7 @@ type attachmentState struct {
 	previewDocuments       map[string]*documentPreview
 	documents              map[string]*attachmentDocumentImage
 	slots                  chan struct{}
-	download               *transfers.Download
-	downloadCancel         context.CancelFunc
-	downloadGeneration     uint64
+	saving                 bool
 	imageSessions          map[string]*attachmentImageState
 	imageConnected         bool
 	imageSlots             chan struct{}
@@ -320,16 +317,6 @@ func (r *Runtime) adoptDraftAttachments(draft string, session protocol.Session, 
 		attachment.Spec.Worktree = session.Worktree
 		r.registerConversationAttachment(session.ID.String(), attachment)
 	}
-}
-func (r *Runtime) attachmentDownloadDialog(c *ui.Context) {
-	if r.attachments == nil || r.attachments.download == nil {
-		return
-	}
-	transfers.DownloadDialog(c, r.attachments.download, func() {
-		if r.attachments.downloadCancel != nil {
-			r.attachments.downloadCancel()
-		}
-	})
 }
 func (r *Runtime) attachmentOutcome(c *ui.Context, err error) {
 	key := "files_upload_failed"

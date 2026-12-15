@@ -1588,7 +1588,7 @@ func (s *State) blocks(c *ui.Context, turn string, blocks []Block, continuing, s
 				}
 				plain(c, "limit-"+key, Call{Label: i18n.T(c, label), Icon: "triangle-alert", Warning: true})
 			case ErrorBlock:
-				s.diagnostic(c, &Diagnostic{Title: b.Label, Fields: b.Fields, Detail: b.Text})
+				s.diagnostic(c, &Diagnostic{Title: b.Label, Fields: b.Fields, Detail: b.Text, RecoveryHint: b.RecoveryHint})
 			}
 		})
 	}

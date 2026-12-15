@@ -146,7 +146,7 @@ func TestLightSurfacesKeepTheirBoundsAndCastShortShadows(t *testing.T) {
 			if v := at(start+40, 40); i != 1 && v <= ground {
 				t.Errorf("%gx: box %d should lift above backdrop: %d vs %d", scale, i, v, ground)
 			}
-			if top, fill := at(start+40, 16), at(start+40, 20); top != fill {
+			if top, fill := at(start+40, 16), at(start+40, 20); i != 2 && top != fill {
 				t.Errorf("%gx: box %d has a contrasting outline %d over %d", scale, i, top, fill)
 			}
 			// Sample adjacent device pixels, including at fractional zoom.
@@ -172,6 +172,27 @@ func TestLightSurfacesKeepTheirBoundsAndCastShortShadows(t *testing.T) {
 			tt.Frame()
 			if bounds != light {
 				t.Errorf("%gx: mode %v shifted content: %v vs %v", scale, mode, bounds, light)
+			}
+		}
+	}
+}
+
+func TestLightFloatingRimOnWhite(t *testing.T) {
+	uitest.Parallel(t)
+	for _, scale := range []float32{1, 1.25, 1.5, 2} {
+		for _, opaque := range []bool{false, true} {
+			tt := uitest.New(func(c *ui.Context) {
+				theme.Apply(c, "", theme.Light)
+				ui.Column(c).Fill().Padding(16).Background(theme.Of(c).Background).Children(func() { Floating(c, ui.Box(c).Size(80, 48)) })
+			}, 112, 80, scale, "en", ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: opaque}})
+			im := tt.Image()
+			sample := func(x, y int) int { return int(im.RGBAAt(x, y).R) }
+			x, y := int(56*scale), int(40*scale)
+			fill := sample(x, y)
+			for _, edge := range []int{sample(x, int(16*scale)), sample(x, int(64*scale)-1), sample(int(16*scale), y), sample(int(96*scale)-1, y)} {
+				if delta := fill - edge; delta < 15 || delta > 45 {
+					t.Errorf("%gx opaque=%v: edge %d over fill %d", scale, opaque, edge, fill)
+				}
 			}
 		}
 	}

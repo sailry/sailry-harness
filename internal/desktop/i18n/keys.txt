@@ -1505,6 +1505,7 @@ plugin_initialization_failed
 git_inspection_failed
 plugin_callback_failed
 chat_execution_unknown
+chat_execution_recovery_hint
 reader_failed
 conversation_exported
 conversation_export_failed

@@ -394,6 +394,9 @@ func blocksSignature(blocks []Block) uint64 {
 		h = mixStringHeader(h, b.Text)
 		h = mixStringHeader(h, b.SourceTurn)
 		h = mixStringHeader(h, b.Label)
+		if b.Kind == ErrorBlock {
+			h = mixStringHeader(h, b.RecoveryHint)
+		}
 		h = mixU64(h, uint64(len(b.Fields)))
 		if len(b.Fields) > 0 {
 			h = mixU64(h, uint64(uintptr(unsafe.Pointer(&b.Fields[0]))))

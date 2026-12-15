@@ -553,6 +553,9 @@ func projectTranscript(state client.ConversationState, language string) ([]conve
 				t.Reply.Blocks = append(t.Reply.Blocks, conversation.Block{Kind: conversation.ErrorBlock, Label: title, Text: r.Error.Message})
 			}
 			t.Reply.Blocks[index].Fields = [][2]string{{"code", string(r.Error.Code)}}
+			if r.Status == protocol.ConversationStatusInterrupted && r.Error.Code == protocol.ErrorCodeOutcomeUnknown && r.Error.Message == protocol.InterruptedExecutionMessage {
+				t.Reply.Blocks[index].RecoveryHint = i18n.In(language, "chat_execution_recovery_hint")
+			}
 		}
 	}
 	// Only calls with a later interaction or background task need a lookup.

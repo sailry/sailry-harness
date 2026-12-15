@@ -177,19 +177,20 @@ const (
 type Block struct {
 	// SourceTurn identifies the run that produced this Markdown, even when
 	// joined runs are displayed in the same transcript row.
-	SourceTurn  string `json:",omitempty"`
-	Kind        BlockKind
-	Text        string
-	Label       string      // TextBlock: its addressed speaker; ErrorBlock: its localized title
-	SpeakerRole string      `json:",omitempty"`
-	Fields      [][2]string // ErrorBlock: diagnostic fields in display order
-	Calls       []Call
-	Question    *Question
-	Children    []Child
-	Steps       []Step
-	Images      []Image
-	Files       []File
-	Sources     []Citation
+	SourceTurn   string `json:",omitempty"`
+	Kind         BlockKind
+	Text         string
+	Label        string      // TextBlock: its addressed speaker; ErrorBlock: its localized title
+	SpeakerRole  string      `json:",omitempty"`
+	RecoveryHint string      `json:",omitempty"`
+	Fields       [][2]string // ErrorBlock: diagnostic fields in display order
+	Calls        []Call
+	Question     *Question
+	Children     []Child
+	Steps        []Step
+	Images       []Image
+	Files        []File
+	Sources      []Citation
 	// Suggestions are the links of the search provider's own suggestions.
 	Suggestions []Citation
 	Retry       *Retry
@@ -731,9 +732,10 @@ const (
 // Diagnostic is a failure the session reports in detail: its heading, the
 // fields of the error in order, and the raw message.
 type Diagnostic struct {
-	Title  string
-	Fields [][2]string
-	Detail string
+	RecoveryHint string `json:",omitempty"`
+	Title        string
+	Fields       [][2]string
+	Detail       string
 }
 
 // Usage is the session's metrics in the composer's context bar

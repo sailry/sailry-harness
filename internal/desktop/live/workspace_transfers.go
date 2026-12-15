@@ -40,7 +40,7 @@ func (p *workspaceProject) startWorkspaceTransfer(c *ui.Context, commands []prot
 	if len(commands) == 0 {
 		return
 	}
-	if p.runtime.transferModalBusy(true) {
+	if p.runtime.transferModalBusy() {
 		p.workspaceError(c, protocol.ErrorCodeBusy, "another file transfer dialog is open")
 		return
 	}
@@ -284,7 +284,7 @@ func (p *workspaceProject) pendingWorkspaceOperations() []panel.PendingOperation
 		}
 		result = append(result, panel.PendingOperation{Label: transfer.view.Destination, Run: func(c *ui.Context) {
 			state := p.runtime.workspace
-			if p.runtime.transferModalBusy(true) || state.busyTransfer(transfer) {
+			if p.runtime.transferModalBusy() || state.busyTransfer(transfer) {
 				p.workspaceError(c, protocol.ErrorCodeBusy, "another file transfer dialog is open")
 				return
 			}

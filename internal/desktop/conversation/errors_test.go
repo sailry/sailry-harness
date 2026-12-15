@@ -112,3 +112,16 @@ func TestDiagnosticUsesMessageSize(t *testing.T) {
 		}
 	}
 }
+
+func TestRecoveryHintKeepsOriginalDiagnosticForCopy(t *testing.T) {
+	state := New()
+	d := Diagnostic{Title: "Interrupted", Fields: [][2]string{{"code", "outcome_unknown"}}, Detail: "Raw host detail", RecoveryHint: "Check changes first"}
+	tt := ui.NewTester(func(c *ui.Context) { theme.Apply(c, "", theme.Dark); state.diagnostic(c, &d) }, 500, 200)
+	tt.Frame()
+	_, hint := tt.Find(d.RecoveryHint)
+	_, detail := tt.Find(d.Detail)
+	_, code := tt.Find("outcome_unknown")
+	if !hint || detail || code || DiagnosticText(&d) != "Interrupted\ncode: outcome_unknown\n\nRaw host detail" {
+		t.Fatal("recovery diagnostic did not separate guidance from copy")
+	}
+}

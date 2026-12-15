@@ -275,3 +275,51 @@ func TestStalledDelivery(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestRestartBeforeFirstSaveResumesOriginalInputOnce(t *testing.T) {
+	t.Parallel()
+	storage, node, session, turn, now := agentHistoryFixture(t, protocol.WorkModeCode)
+	ctx := t.Context()
+	if err := storage.Node.Write(ctx, func(db *sql.Conn) error {
+		var queue protocol.ConversationQueue
+		for range 2 {
+			if _, err := RecoverRuns(ctx, db, now); err != nil {
+				return err
+			}
+			next, err := ReadQueue(ctx, db, session.ID)
+			if err != nil {
+				return err
+			}
+			if !next.Paused || len(next.Items) != 1 || next.Items[0].Turn != turn || !next.Items[0].Ready || queue.Revision != 0 && next.Revision != queue.Revision {
+				return fmt.Errorf("recovered queue: %+v", next)
+			}
+			queue = next
+			if inv, _, err := ClaimNext(ctx, db, now); err != nil || inv != nil {
+				return fmt.Errorf("recovery started input: %v, %v", inv, err)
+			}
+		}
+		if _, err := queueFixtureCommand(ctx, db, storage, node, "set_queue_paused", &protocol.CommandSetQueuePausedPayload{Session: session.ID, ExpectedRevision: queue.Revision, Paused: false}, now); err != nil {
+			return err
+		}
+		inv, _, err := ClaimNext(ctx, db, now)
+		if err != nil || inv == nil || inv.Run.Turn != turn || inv.Message.Text != "Fixture input" {
+			return fmt.Errorf("original input lost on resume: %v, %v", inv, err)
+		}
+		if err := queueFixtureInput(ctx, db, session.ID, turn, now); err != nil {
+			return err
+		}
+		if _, err = RecoverRuns(ctx, db, now); err != nil {
+			return err
+		}
+		q, err := ReadQueue(ctx, db, session.ID)
+		if err != nil {
+			return err
+		}
+		if len(q.Items) != 0 {
+			return errors.New("recorded input returned to the queue")
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+}

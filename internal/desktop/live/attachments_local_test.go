@@ -30,23 +30,20 @@ func TestAttachmentLocalIO(t *testing.T) {
 	// tester shares: they run before this test joins the parallel ones.
 	t.Run("remote transfer dialog retains its cancel owner", func(t *testing.T) {
 		local := &Runtime{}
-		cancelled := 0
-		remote := &Runtime{parent: local, attachments: &attachmentState{
-			download:       &transfers.Download{Open: true, Name: "remote-result.bin", Status: transfers.Receiving, Size: 10},
-			downloadCancel: func() { cancelled++ },
-		}}
+		transfer := &workspaceTransfer{view: transfers.EntryTransfer{Open: true, SourcePath: "remote-result.bin", Status: transfers.EntryRunning}}
+		remote := &Runtime{parent: local, workspace: &workspaceState{transfer: transfer}}
 		local.bindings = map[string]*Runtime{"remote": remote}
 		tester := ui.NewTester(func(c *ui.Context) {
 			theme.Apply(c, "", theme.Light)
 			local.transferDialogs(c)
 		}, 640, 480)
 		tester.Frame()
-		if !tester.HasText("remote-result.bin") || !local.transferModalBusy(true) {
+		if !tester.HasText("remote-result.bin") || !local.transferModalBusy() {
 			t.Fatal("remote transfer dialog was not presented by its window")
 		}
 		tester.Key(0, ui.KeyEscape)
 		tester.Frame()
-		if cancelled != 1 || !remote.attachments.download.Canceled {
+		if !transfer.stop || transfer.view.Open {
 			t.Fatal("remote transfer cancellation was routed to another owner")
 		}
 	})

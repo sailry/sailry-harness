@@ -762,7 +762,8 @@ func TestRestartNoReplay(t *testing.T) {
 		if inv == nil {
 			return context.Canceled
 		}
-		return nil
+		_, _, err = store.AppendCanonical(f.ctx, db, f.session.ID, inputRecord(turn, inv.Message, f.r))
+		return err
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -1834,4 +1835,59 @@ func TestTurnPhases(t *testing.T) {
 			}
 		}
 	})
+}
+
+func TestRestartPreservesAdmittedToolWithUnconfirmedResult(t *testing.T) {
+	t.Parallel()
+	m := &scriptedModel{scripts: []script{response(text("Checked"), finish())}}
+	f := newFixture(t, m)
+	first := f.submit("Task")
+	if err := f.db.Node.Write(f.ctx, func(db *sql.Conn) error {
+		now := f.r.clock.Now()
+		inv, _, err := store.ClaimNext(f.ctx, db, now)
+		if err != nil || inv == nil {
+			return errors.Join(err, context.Canceled)
+		}
+		call := canonical.ToolRequest{ID: "writing", Name: "probe", Arguments: json.RawMessage(`{}`)}
+		for _, record := range []canonical.Record{
+			inputRecord(first, inv.Message, f.r),
+			canonical.NewRecord(first, "message", canonical.NewMessage(canonical.Assistant, canonical.Block{Kind: "tool_request", Data: &call}), now),
+			f.r.executableRecord(&execution{inv: inv}, call, true),
+		} {
+			if _, _, err = store.AppendCanonical(f.ctx, db, f.session.ID, record); err != nil {
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if err := f.r.Recover(f.ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	f.start()
+	f.waitRun(first, protocol.ConversationStatusInterrupted)
+	if m.count() != 0 {
+		t.Fatal("replayed on restart")
+	}
+	f.waitRun(f.submit("Continue"), protocol.ConversationStatusCompleted)
+	var calls, results int
+	for _, message := range m.calls[0].Prompt {
+		for _, part := range message.Content {
+			switch part.GetType() {
+			case fantasy.ContentTypeToolCall:
+				calls++
+			case fantasy.ContentTypeToolResult:
+				results++
+				if !strings.Contains(fmt.Sprint(part), "inspect the original operation") {
+					t.Fatalf("missing verification instruction: %v", part)
+				}
+			}
+		}
+	}
+	if calls != 1 || results != 1 || m.count() != 1 {
+		t.Fatalf("next request saw %d calls, %d results, %d requests", calls, results, m.count())
+	}
 }
