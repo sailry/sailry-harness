@@ -698,3 +698,56 @@ func TestMountedBotComposerModelSelectionSyncsToRoleProfile(t *testing.T) {
 		t.Fatalf("put_role payload = %+v, want provider=%s model=%s", savedPutRole.Role.Model, secondProv.ID, secondModel)
 	}
 }
+
+func TestMountedBotFirstModelFromDraft(t *testing.T) {
+	snapshot := conversationDefaultsSnapshot()
+	snapshot.Providers = snapshot.Providers[:1]
+	provider := snapshot.Providers[0]
+	botID := protocol.RoleID{79}
+	snapshot.Roles = []protocol.RoleProfile{{ID: botID, Revision: 2, Key: "assistant", Name: "Assistant"}}
+	f := selectionWindowWithAssembly(t, snapshot, shell.Assembly{EnableProjects: true})
+	r := f.r
+	mounted := &windowDockedConversation{runtime: r, spec: view.ConversationSpec{
+		Draft:            &view.ConversationDraft{Role: botID},
+		Match:            func(view.Session) bool { return false },
+		HideModeControls: true,
+		CanSend:          func() bool { return false },
+	}}
+	defer mounted.close()
+	w := ui.NewTester(func(c *ui.Context) {
+		r.drain(c)
+		ui.Column(c).Fill().Children(func() { mounted.render(c) })
+		r.finishFrame()
+	}, 1080, 780)
+	w.SetLocale("en")
+	w.Frame()
+	w.Frame()
+	const draft = "Keep this draft"
+	if !mounted.fillPrompt(draft) {
+		t.Fatal("cannot fill Bot draft")
+	}
+	w.Frame()
+	click(t, w, ui.RoleButton, i18n.In("en", "composer_select_model"))
+	w.Frame()
+	w.Advance(time.Second)
+	w.Frame()
+	if !w.HasText(provider.DefaultModel) {
+		t.Fatalf("model list did not open: %q", w.Texts())
+	}
+	click(t, w, ui.RoleOption, provider.DefaultModel)
+	r.workers.Wait()
+	w.Frame()
+	comp := r.App.Composer(mounted.draft.ID)
+	if choice := comp.MemberModels[botID.String()]; choice == nil || choice.Model != modelKey(provider.ID, provider.DefaultModel) || comp.Draft != draft {
+		t.Fatalf("unexpected choice %v or draft %q", choice, comp.Draft)
+	}
+	f.source.mu.Lock()
+	defer f.source.mu.Unlock()
+	for _, req := range f.source.requests {
+		if data, ok := req.Command.Data.(protocol.CommandPutRolePayload); ok && data.Role.ID == botID &&
+			data.Role.Model != nil && data.Role.Model.Provider == provider.ID && data.Role.Model.Model == provider.DefaultModel {
+			return
+		}
+	}
+	t.Fatal("the chosen model was not sent for the selected Bot")
+}

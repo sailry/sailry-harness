@@ -295,10 +295,10 @@ func (l *transcriptList) buildRow(i int) {
 		return
 	}
 	s := f.state
-	resolveImage := s.resolveImage
-	s.resolveImage = nil
+	resolveImage, resolveVideo := s.resolveImage, s.resolveVideo
+	s.resolveImage, s.resolveVideo = nil, nil
 	if f.session != nil {
-		s.resolveImage = f.session.ResolveImage
+		s.resolveImage, s.resolveVideo = f.session.ResolveImage, f.session.ResolveVideo
 	}
 	slot, session := s.renderSlot, s.renderSession
 	s.renderSlot = l.slotKey
@@ -307,7 +307,7 @@ func (l *transcriptList) buildRow(i int) {
 	}
 	s.renderSession = f.id
 	defer func() {
-		s.renderSlot, s.renderSession, s.resolveImage = slot, session, resolveImage
+		s.renderSlot, s.renderSession, s.resolveImage, s.resolveVideo = slot, session, resolveImage, resolveVideo
 	}()
 	// Row actions can keep a turn, but must not keep the whole slice alive
 	// through a pointer into its backing array.

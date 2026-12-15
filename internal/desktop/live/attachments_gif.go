@@ -126,6 +126,13 @@ func (state *attachmentState) animateGIF(ctx context.Context, thumb *attachmentT
 	// Track the player even before the UI accepts the queued thumbnail.
 	// A closing window can discard that callback, including its cleanup.
 	player.SetLoop(repeats < 0)
+	if stop := state.trackPlayer(ctx, player, release); stop != nil {
+		thumb.player = player
+		thumb.releaseGIF = stop
+	}
+}
+
+func (state *attachmentState) trackPlayer(ctx context.Context, player *ui.VideoPlayer, release func()) func() {
 	stop := sync.OnceFunc(func() {
 		player.Close()
 		release()
@@ -134,15 +141,14 @@ func (state *attachmentState) animateGIF(ctx context.Context, thumb *attachmentT
 	if state.closed || ctx.Err() != nil {
 		state.mu.Unlock()
 		stop()
-		return
+		return nil
 	}
 	if state.players == nil {
 		state.players = make(map[*ui.VideoPlayer]func())
 	}
 	state.players[player] = stop
 	state.mu.Unlock()
-	thumb.player = player
-	thumb.releaseGIF = func() {
+	return func() {
 		state.mu.Lock()
 		delete(state.players, player)
 		state.mu.Unlock()

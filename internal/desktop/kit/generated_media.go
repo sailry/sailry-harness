@@ -50,6 +50,11 @@ func GeneratedMediaStage(c *ui.Context, width, height float32) ui.Element {
 
 const GeneratedMediaRadius = 16
 
+// GeneratedMediaCover shares the image loading and reveal treatment with video.
+func GeneratedMediaCover(c *ui.Context, stage ui.Element, loading bool) {
+	mediaCover(c, stage, GeneratedMediaRadius, loading, stage.InView())
+}
+
 // GeneratedMediaPlaceholder deliberately has no action. A failed generation
 // is not necessarily replayable and must not look like a clickable preview.
 func GeneratedMediaPlaceholder(c *ui.Context, stage ui.Element, icon *ui.SVG, label string) {

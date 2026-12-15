@@ -144,6 +144,7 @@ func (r *Runtime) scopedConversation(c *ui.Context, cv *viewmodel.Conversation, 
 		r.projectOutgoing(cv, protocol.ConversationPage{})
 	}
 	cv.Session.ResolveImage = r.resolveConversationImage
+	cv.Session.ResolveVideo = r.resolveConversationVideo
 	cv.Session.ResolveViewerImage = r.resolveConversationViewerImage
 	cv.Session.OpenTurnLink = r.openTurnChatLink
 	cv.Session.Embed = func(_, turn, dest, label string, image bool) (conversation.Embed, bool) {

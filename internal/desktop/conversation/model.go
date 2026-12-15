@@ -647,6 +647,7 @@ type Session struct {
 	RenderTurnResult func(*ui.Context, string) `json:"-"`
 	// ResolveImage belongs to the Node that owns this transcript, including child panes.
 	ResolveImage       func(session string, image Image) Image                           `json:"-"`
+	ResolveVideo       VideoResolver                                                     `json:"-"`
 	ResolveViewerImage func(session string, image Image) ui.ImageSource                  `json:"-"`
 	Embed              func(session, turn, dest, label string, image bool) (Embed, bool) `json:"-"`
 	// OpenTurnLink routes Markdown links using the Node and turn that produced the reply.

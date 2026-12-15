@@ -62,6 +62,11 @@ func (p *controller) teamHasModel(meta teamMeta) bool {
 }
 
 func (p *controller) contactComposerNotice(c *ui.Context, ct ContactView) *viewapi.ComposerNotice {
+	// Single Bots use the composer's model picker and empty-catalog setup.
+	// Groups hide those controls and still need the roster editor.
+	if ct.Kind == "bot" {
+		return nil
+	}
 	ready, msgKey, actionKey, editorKind := p.contactReadiness(ct)
 	if ready || msgKey == "" {
 		return nil

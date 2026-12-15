@@ -100,6 +100,7 @@ type State struct {
 	CompactDisplay  bool
 	ReaderActive    func(string) bool
 	resolveImage    func(string, Image) Image
+	resolveVideo    VideoResolver
 	Search          func(string, string, *uint64, func(SearchPage)) func()
 	Reveal          func(string, Match, func(int, bool)) func()
 	references      map[string]map[string][]Reference
@@ -1520,6 +1521,14 @@ func (s *State) blocks(c *ui.Context, turn string, blocks []Block, continuing, s
 				b.Calls = append(b.Calls, blocks[i].Calls...)
 			}
 		}
+		videos := s.resolveVideo != nil && videoBlock(b)
+		if videos && i+1 < len(blocks) && videoBlock(blocks[i+1]) {
+			b.Files = slices.Clone(b.Files)
+			for i+1 < len(blocks) && videoBlock(blocks[i+1]) {
+				i++
+				b.Files = append(b.Files, blocks[i].Files...)
+			}
+		}
 		last := i == len(blocks)-1
 		row := ui.Column(c.Key(key)).Transition(blockEnter)
 		row.Children(func() {
@@ -1556,7 +1565,11 @@ func (s *State) blocks(c *ui.Context, turn string, blocks []Block, continuing, s
 			case ImagesBlock:
 				s.thumbnails(c, "images", b.Images, false)
 			case FilesBlock:
-				s.files(c, "files", b.Files, actions)
+				if videos {
+					s.videoRow(c.Key(key), b.Files, actions)
+				} else {
+					s.files(c, "files", b.Files, actions)
+				}
 			case SearchBlock:
 				s.grounding(c, key, b)
 			case RetryBlock:

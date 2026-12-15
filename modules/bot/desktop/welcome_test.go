@@ -108,3 +108,20 @@ func TestIndependentSidebarAndWelcomeRegistration(t *testing.T) {
 		})
 	}
 }
+
+func TestBotWithoutModelLeavesSelectionToComposer(t *testing.T) {
+	ct := ContactView{Kind: "bot", ID: "a", Key: "role:a"}
+	p := &controller{roleDetails: map[string]roleMeta{ct.Key: {}}}
+	p.services.OpenRosterEditor = func(protocol.NodeID, string, string) bool {
+		t.Fatal("selecting a model should not edit the Bot")
+		return false
+	}
+	if ready, _, _, _ := p.contactReadiness(ct); ready {
+		t.Fatal("an unconfigured Bot must still block sending")
+	}
+	ui.NewTester(func(c *ui.Context) {
+		if n := p.contactComposerNotice(c, ct); n != nil {
+			t.Fatal("Bot notice would replace the composer's model picker or provider setup")
+		}
+	}, 800, 600).Frame()
+}

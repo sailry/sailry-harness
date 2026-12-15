@@ -675,7 +675,9 @@ func (s *State) controls(c *ui.Context, ctx *Context, actions Actions) {
 		switch s.layer {
 		case layerModels:
 			pickerModels, pickerChoice, pickerSave := models, choice, onSave
-			if s.switchingExecution {
+			// A fixed Bot always saves the pick to its role, including the
+			// first selection opened from the missing-model hint.
+			if s.switchingExecution && !scoped {
 				pickerModels, pickerChoice, pickerSave = ctx.Models, nil, nil
 			}
 			s.modelPicker(c, ctx, pickerModels, pickerChoice, pickerSave)
