@@ -1069,6 +1069,9 @@ terminal_settings_unknown
 updates_channel
 updates_channel_experience
 updates_channel_stable
+updates_mirrors
+updates_mirrors_hint
+updates_direct
 updates_check
 updates_version
 settings_notify_system_description

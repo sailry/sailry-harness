@@ -93,7 +93,7 @@ func (r *Runtime) SetUpdates(updates *Updates, focused func() bool, flush ...fun
 		m.UpdateActions = nil
 		return
 	}
-	m.UpdateActions = &settings.UpdateActions{Check: service.Check, Download: service.Download, Cancel: service.Cancel, Install: r.requestUpdateInstall, Restart: service.Restart}
+	m.UpdateActions = &settings.UpdateActions{Check: service.Check, Download: func() { service.DownloadFrom(m.Updater.Mirrors) }, MirrorHosts: service.Mirrors(), Cancel: service.Cancel, Install: r.requestUpdateInstall, Restart: service.Restart}
 
 	updates.mu.Lock()
 	updates.windows = append(slices.DeleteFunc(updates.windows, func(window *Runtime) bool {

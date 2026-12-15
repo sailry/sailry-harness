@@ -141,6 +141,7 @@ type Data struct {
 	FilePicker        *FilePicker               `json:"file_picker"`
 	Language          *string                   `json:"language"`
 	UpdateChannel     *string                   `json:"update_channel"`
+	UpdateMirrors     []string                  `json:"update_mirrors,omitempty"`
 	WelcomeSeen       *bool                     `json:"welcome_seen"`
 	SidebarMetrics    bool                      `json:"sidebar_metrics"`
 	// ViewZoom is the windows' content zoom in percent, one of

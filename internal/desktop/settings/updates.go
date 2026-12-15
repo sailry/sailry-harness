@@ -3,6 +3,7 @@ package settings
 import (
 	"cmp"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -33,6 +34,8 @@ type UpdateFailure struct{ Key, Detail string }
 
 // Updater is the About page's updater.
 type Updater struct {
+	Mirrors       []string
+	mirrorsOpen   bool
 	State         UpdateState
 	Version       string // the version available or ready
 	Notes         string // Markdown release notes of the selected release
@@ -49,7 +52,51 @@ type Updater struct {
 }
 
 // UpdateActions are the real updater's actions. Its state arrives in Updater.
-type UpdateActions struct{ Check, Download, Cancel, Install, Restart func() }
+type UpdateActions struct {
+	Check, Download, Cancel, Install, Restart func()
+	MirrorHosts                               []string
+}
+
+// Mirror choices are ordered by selection. The signed origin always remains
+// available, including when no third-party download is selected.
+func (u *Updater) mirrorPicker(c *ui.Context, hosts []string) {
+	// Profiles can outlive a mirror or be shared with a different product.
+	u.Mirrors = slices.DeleteFunc(u.Mirrors, func(host string) bool { return !slices.Contains(hosts, host) })
+	title := i18n.T(c, "updates_mirrors")
+	kit.Row(c, "mirrors", title, i18n.T(c, "updates_mirrors_hint"), func() {
+		shown := i18n.T(c, "updates_direct")
+		if len(u.Mirrors) > 0 {
+			shown = u.Mirrors[0]
+			if n := len(u.Mirrors) - 1; n > 0 {
+				shown += fmt.Sprintf(" +%d", n)
+			}
+		}
+		if u.Locked() {
+			u.mirrorsOpen = false
+		}
+		b := ui.ButtonBase(c.Key("mirror-trigger")).Label(title).Disabled(u.Locked()).OnClick(func() { u.mirrorsOpen = !u.mirrorsOpen })
+		kit.SelectTrigger(c, b, shown, false, u.mirrorsOpen).Width(192).MinWidth(0)
+		kit.Popover(c, b, &u.mirrorsOpen, func() {
+			ui.Column(c).Padding(8).Gap(12).Children(func() {
+				direct := len(u.Mirrors) == 0
+				if ui.Checkbox(c.Key("direct"), &direct, i18n.T(c, "updates_direct")).Changed() {
+					u.Mirrors = nil
+				}
+				for _, host := range hosts {
+					index := slices.Index(u.Mirrors, host)
+					selected := index >= 0
+					if ui.Checkbox(c.Key(host), &selected, host).Changed() {
+						if selected {
+							u.Mirrors = append(u.Mirrors, host)
+						} else {
+							u.Mirrors = slices.Delete(u.Mirrors, index, index+1)
+						}
+					}
+				}
+			})
+		}).AttachTo(b, ui.AnchorBottomEnd, ui.AnchorTopEnd)
+	})
+}
 
 // Attention reports a found update About has not shown yet, which the
 // rail's Settings and About's entry mark.
@@ -229,6 +276,9 @@ func updates(c *ui.Context, m *Model) {
 				pick(c, "channel", i18n.T(c, "updates_channel"), &m.Channel,
 					labels(c, []string{"updates_channel_stable", "updates_channel_experience"}), u.Locked()).Width(192)
 			})
+			if live != nil && len(live.MirrorHosts) > 0 {
+				u.mirrorPicker(c, live.MirrorHosts)
+			}
 			version := u.Version
 			switch {
 			case u.Failure != nil && (u.State == UpdateIdle || u.State == UpdateAvailable):

@@ -1050,6 +1050,9 @@ terminal_settings_unknown: 확인되지 않은 결과 저장; 재로드 및 검�
 updates_channel: 업데이트 채널
 updates_channel_experience: 체험 버전
 updates_channel_stable: 정식 버전
+updates_mirrors: 다운로드 미러
+updates_mirrors_hint: 선택한 순서대로 외부 미러를 시도한 후 GitHub에 직접 연결합니다.
+updates_direct: GitHub 직접 연결
 updates_check: 업데이트 확인
 updates_version: 버전
 settings_notify_system_description: 앱에서 시스템 알림 받기

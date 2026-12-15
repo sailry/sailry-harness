@@ -41,6 +41,7 @@ func (r *Runtime) applyPreferences() {
 		version = link.CurrentProductVersion()
 	}
 	m.Channel = updateChannel(d.UpdateChannel, version)
+	m.Updater.Mirrors = slices.Clone(d.UpdateMirrors)
 	m.TextSize = settings.DefaultTextSize
 	m.SpeechLanguage = max(0, slices.Index(preferences.DictationLanguages, d.DictationLanguage()))
 	if d.Language != nil {
@@ -163,6 +164,9 @@ func (r *Runtime) savePreferences() {
 		initial = ""
 	}
 	setChoice(&d.UpdateChannel, updateChannels[min(max(m.Channel, 0), 1)], initial)
+	if !slices.Equal(d.UpdateMirrors, m.Updater.Mirrors) {
+		d.UpdateMirrors = slices.Clone(m.Updater.Mirrors)
+	}
 	d.Terminal.FontSize, d.Terminal.FontFamily, d.Terminal.PasteProtection = uint8(m.FontSize), m.Font, m.PasteProtection
 	packageID := a.Theme
 	if packageID == "" {

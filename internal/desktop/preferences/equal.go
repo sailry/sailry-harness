@@ -45,6 +45,7 @@ func EqualData(a, b *Data) bool {
 		equalPtr(a.FilePicker, b.FilePicker) &&
 		equalPtr(a.Language, b.Language) &&
 		equalPtr(a.UpdateChannel, b.UpdateChannel) &&
+		slices.Equal(a.UpdateMirrors, b.UpdateMirrors) &&
 		equalPtr(a.WelcomeSeen, b.WelcomeSeen) &&
 		a.SidebarMetrics == b.SidebarMetrics &&
 		equalPtr(a.ViewZoom, b.ViewZoom) &&

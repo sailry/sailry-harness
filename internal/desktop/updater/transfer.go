@@ -7,6 +7,8 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
+	"slices"
 	"strconv"
 	"time"
 )
@@ -162,12 +164,56 @@ func body(ctx context.Context, client *http.Client, config *Config, source strin
 	return data, nil
 }
 
+var githubDownloads = regexp.MustCompile(`^https://github[.]com/[a-zA-Z0-9_.-]+/[a-zA-Z0-9_.-]+/releases/download$`)
+
+func selectMirrors(allowed, selected []string) []string {
+	var hosts []string
+	for _, host := range selected {
+		if slices.Contains(allowed, host) && packageComponent(host) && !slices.Contains(hosts, host) {
+			hosts = append(hosts, host)
+		}
+	}
+	return hosts
+}
+
+// Only public, versioned GitHub ZIPs are eligible. Never forward a query,
+// nonstandard path, feed, or signed URL to another host.
+func mirrorable(base string, release Release) bool {
+	return githubDownloads.MatchString(base) && packageComponent(release.Name) &&
+		packageComponent(release.Version) && release.URL == base+"/v"+release.Version+"/"+release.Name
+}
+
 // download stages the selected archive under root, verifies it against the
 // signed catalog and the publisher's keys, and extracts it for validation.
-func download(ctx context.Context, client *http.Client, config *Config, selection *Selection, root string, progress func(Progress)) (result *staged, err error) {
+func download(ctx context.Context, client *http.Client, config *Config, selection *Selection, root string, progress func(Progress), mirrors ...string) (result *staged, err error) {
 	if err := config.revalidate(selection); err != nil {
 		return nil, err
 	}
+	if mirrorable(config.Downloads, selection.Release) {
+		for _, host := range mirrors {
+			if ctx.Err() != nil {
+				return nil, cancelled()
+			}
+			// Each attempt owns its temporary directory and progress. The
+			// signed selection stays untouched through verification and install.
+			result, err = downloadAt(ctx, client, config, selection, root, progress, host)
+			if err == nil {
+				return result, nil
+			}
+			switch asFailure(err).Key {
+			case "updates_network_failed", "updates_package_invalid", "updates_digest_invalid":
+			default:
+				return nil, err
+			}
+		}
+	}
+	if ctx.Err() != nil {
+		return nil, cancelled()
+	}
+	return downloadAt(ctx, client, config, selection, root, progress, "")
+}
+
+func downloadAt(ctx context.Context, client *http.Client, config *Config, selection *Selection, root string, progress func(Progress), mirror string) (result *staged, err error) {
 	if err := os.MkdirAll(root, 0o700); err != nil {
 		return nil, ioFailure(err)
 	}
@@ -190,7 +236,15 @@ func download(ctx context.Context, client *http.Client, config *Config, selectio
 	progress(Progress{Total: release.Size})
 	request, stop := context.WithTimeout(ctx, 30*time.Minute)
 	defer stop()
-	source, err := http.NewRequestWithContext(request, http.MethodGet, release.URL, nil)
+	address := release.URL
+	var idle *time.Timer
+	if mirror != "" {
+		address = "https://" + mirror + "/" + address
+		// A stalled mirror must not block the next route for the entire download timeout.
+		idle = time.AfterFunc(20*time.Second, stop)
+		defer idle.Stop()
+	}
+	source, err := http.NewRequestWithContext(request, http.MethodGet, address, nil)
 	if err != nil {
 		return nil, invalid("invalid update URL")
 	}
@@ -213,6 +267,9 @@ func download(ctx context.Context, client *http.Client, config *Config, selectio
 	for {
 		n, readErr := response.Body.Read(buffer)
 		if n > 0 {
+			if idle != nil {
+				idle.Reset(30 * time.Second)
+			}
 			copied += uint64(n)
 			if copied > release.Size {
 				return nil, failure("updates_package_invalid", "the update asset exceeds its signed size")

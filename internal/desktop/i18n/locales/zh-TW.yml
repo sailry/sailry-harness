@@ -1050,6 +1050,9 @@ terminal_settings_unknown: 無法確認儲存結果，請重新載入核對
 updates_channel: 更新頻道
 updates_channel_experience: 體驗版
 updates_channel_stable: 正式版
+updates_mirrors: 下載節點
+updates_mirrors_hint: 依勾選順序嘗試第三方加速節點，失敗後直連 GitHub。
+updates_direct: GitHub 直連
 updates_check: 檢查更新
 updates_version: 版本
 settings_notify_system_description: 接收應用的系統通知

@@ -298,7 +298,18 @@ func (s *Service) check(required string, quiet bool) {
 }
 
 // Download stages and verifies the available release.
-func (s *Service) Download() {
+func (s *Service) Download() { s.DownloadFrom(nil) }
+
+// Mirrors lists the hosts explicitly enabled by this product.
+func (s *Service) Mirrors() []string {
+	if !githubDownloads.MatchString(s.options.Release.Downloads) {
+		return nil
+	}
+	return strings.Fields(s.options.Release.GitHubMirrors)
+}
+
+// DownloadFrom tries only selected, product-approved mirrors before the signed URL.
+func (s *Service) DownloadFrom(selected []string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.closed || s.state.Kind != Available || s.config == nil || s.selection == nil {
@@ -315,6 +326,7 @@ func (s *Service) Download() {
 	s.operation++
 	operation := s.operation
 	config, selection := *s.config, s.selection
+	mirrors := selectMirrors(s.Mirrors(), selected)
 	s.state = State{Kind: Downloading, Version: selection.Release.Version, Notes: selection.Notes, Progress: Progress{Total: selection.Release.Size}}
 	s.work.Add(1)
 	go func() {
@@ -327,7 +339,7 @@ func (s *Service) Download() {
 			}
 			s.mu.Unlock()
 			s.changed()
-		})
+		}, mirrors...)
 		s.mu.Lock()
 		switch {
 		case operation != s.operation:

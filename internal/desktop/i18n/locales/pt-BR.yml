@@ -1050,6 +1050,9 @@ terminal_settings_unknown: Salvar resultado não confirmado; recarregar e revisa
 updates_channel: Canal de atualização
 updates_channel_experience: Experiência
 updates_channel_stable: Estável
+updates_mirrors: Servidores de download
+updates_mirrors_hint: Tentar os servidores de terceiros na ordem escolhida e depois o GitHub.
+updates_direct: GitHub direto
 updates_check: Verifique se há atualizações
 updates_version: Versão
 settings_notify_system_description: Receber notificações do sistema a partir da aplicação

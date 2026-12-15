@@ -1050,6 +1050,9 @@ terminal_settings_unknown: 无法确认保存结果，请重新加载核对
 updates_channel: 更新通道
 updates_channel_experience: 体验版
 updates_channel_stable: 正式版
+updates_mirrors: 下载节点
+updates_mirrors_hint: 按勾选顺序尝试第三方加速节点，失败后直连 GitHub。
+updates_direct: GitHub 直连
 updates_check: 检查更新
 updates_version: 版本
 settings_notify_system_description: 接收应用的系统通知

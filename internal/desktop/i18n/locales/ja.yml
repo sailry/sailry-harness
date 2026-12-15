@@ -1050,6 +1050,9 @@ terminal_settings_unknown: 結果を確認せずに保存します。再読み�
 updates_channel: 更新チャネル
 updates_channel_experience: 体験版
 updates_channel_stable: 正式版
+updates_mirrors: ダウンロード先
+updates_mirrors_hint: 選択順に外部ミラーを試し、失敗した場合は GitHub に直接接続します。
+updates_direct: GitHub に直接接続
 updates_check: 更新をチェック
 updates_version: バージョン
 settings_notify_system_description: アプリケーションからシステム通知を受信

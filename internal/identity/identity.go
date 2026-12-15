@@ -38,10 +38,11 @@ type DesktopPackage struct {
 }
 
 type DesktopRelease struct {
-	Package    DesktopPackage
-	Source     string
-	Downloads  string
-	PublicKeys string // Base64 Ed25519 public keys selected at build time.
+	Package       DesktopPackage
+	Source        string
+	Downloads     string
+	GitHubMirrors string // Optional space-separated hosts for public release archives only.
+	PublicKeys    string // Base64 Ed25519 public keys selected at build time.
 }
 
 type Desktop struct {

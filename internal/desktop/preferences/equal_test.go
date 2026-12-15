@@ -60,6 +60,7 @@ func populatedData() Data {
 	d.FilePicker = &FilePicker{Grid: true, Hidden: false, LastDirectory: "/work"}
 	d.Language = strPtr("zh-CN")
 	d.UpdateChannel = strPtr("stable")
+	d.UpdateMirrors = []string{"first.example", "second.example"}
 	d.WelcomeSeen = boolPtr(true)
 	d.SidebarMetrics = true
 	d.ViewZoom = u16Ptr(110)
@@ -123,6 +124,7 @@ func TestEqualDataMatchesDeepEqualAndAllocatesZero(t *testing.T) {
 		"MessageTextSize": func(d *Data) { d.MessageTextSize = u8Ptr(16) },
 		"FilePicker":      func(d *Data) { d.FilePicker.Hidden = true },
 		"Language":        func(d *Data) { d.Language = strPtr("en") },
+		"UpdateMirrors":   func(d *Data) { d.UpdateMirrors[0] = "other.example" },
 		"UpdateChannel":   func(d *Data) { d.UpdateChannel = strPtr("experience") },
 		"WelcomeSeen":     func(d *Data) { d.WelcomeSeen = boolPtr(false) },
 		"SidebarMetrics":  func(d *Data) { d.SidebarMetrics = false },

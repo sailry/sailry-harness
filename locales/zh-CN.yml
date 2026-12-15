@@ -1,5 +1,8 @@
 app: Sailry
 updates: "更新"
+updates_mirrors: "下载节点"
+updates_mirrors_hint: "按勾选顺序尝试第三方加速节点，失败后直连 GitHub。"
+updates_direct: "GitHub 直连"
 updates_channel: "更新通道"
 updates_channel_stable: "正式版"
 updates_channel_experience: "体验版"
