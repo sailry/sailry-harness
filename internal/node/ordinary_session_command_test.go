@@ -42,6 +42,7 @@ func ordinarySessionCommandFixture(t *testing.T, script *agentToolScript, option
 	provider.Api, provider.Authentication, provider.Endpoint = protocol.ConversationModelApiChatCompletions, protocol.AuthenticationApiKey, "https://fixture.invalid/v1"
 	provider.DefaultModel = "fixture"
 	entry := protocol.DefaultConversationModel()
+	entry.CustomCapabilities = true
 	entry.ID, entry.Context, entry.Output, entry.Tools = provider.DefaultModel, 64000, 8192, true
 	provider.Models = []protocol.ConversationModel{entry}
 	secret := protocol.NewSecret("command-fixture-key")

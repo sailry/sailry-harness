@@ -33,6 +33,7 @@ var unshown = map[string]string{
 	"viewmodel.Conversation.Animating":          "set while a sent reply plays",
 	"conversation.Session.Loading":              "a moment before any content, not content",
 	"conversation.Session.LoadingOlder":         "a moment, which would keep the window redrawing",
+	"conversation.Session.ResolveVideo":         "the live player for a downloaded attachment; demo conversations use static media",
 	"conversation.Session.ResolveImage":         "the owning Node's image loader; the demo supplies its pictures directly",
 	"conversation.Session.ResolveViewerImage":   "loads an original on the owning Node; the demo already holds its full image",
 	"conversation.Block.RecoveryHint":           "only a live host restart produces an interrupted execution diagnostic",

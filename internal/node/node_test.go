@@ -359,6 +359,7 @@ func TestAdmissionSameRequestID(t *testing.T) {
 		provider.ID, provider.Name, provider.Enabled = protocol.NewProviderID(), "Media fixture", true
 		provider.Api, provider.Authentication, provider.Endpoint = protocol.ConversationModelApiChatCompletions, protocol.AuthenticationApiKey, "https://media.test/v1"
 		seeing, blind := protocol.DefaultConversationModel(), protocol.DefaultConversationModel()
+		seeing.CustomCapabilities = true
 		seeing.ID, seeing.Vision, seeing.Context, seeing.Output = "seeing", true, 128000, 4096
 		blind.ID, blind.Context, blind.Output = "blind", 128000, 4096
 		sightless, capabilities := false, protocol.DefaultConversationDiscoveryCapabilities()
