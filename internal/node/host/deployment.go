@@ -27,7 +27,7 @@ import (
 
 var ArtifactRoot string
 
-//go:embed deployment/release.sh deployment/service.sh deployment/identity.py
+//go:embed deployment/release.sh deployment/service.sh deployment/identity.py deployment/probe.sh
 var deploymentSources embed.FS
 
 var stagingPath = regexp.MustCompile(`^/tmp/sailry-bootstrap-[A-Za-z0-9]+$`)
@@ -164,13 +164,14 @@ func (owner *Installations) Execute(ctx context.Context, connection *cryptossh.C
 		return protocol.SshOutcome{}, installPreflightFailure(ctx, err)
 	}
 	version := link.CurrentProductVersion()
+	var existing *protocol.NodeID
 	published := owner.options.Release.Published()
 	if published {
 		version, err = wsl.ResolveRelease(ctx, owner.options.Release)
 		if err != nil {
 			return protocol.SshOutcome{}, installPreflightFailure(ctx, err)
 		}
-		err = owner.installRelease(ctx, connection, caller, request, expected, selection, version)
+		existing, err = owner.installRelease(ctx, connection, caller, request, expected, selection, version)
 	} else {
 		root, localErr := artifactDirectory(target)
 		if localErr != nil {
@@ -182,6 +183,9 @@ func (owner *Installations) Execute(ctx context.Context, connection *cryptossh.C
 		return protocol.SshOutcome{}, err
 	}
 	owner.Progress(caller, request, "pairing")
+	if expected == nil && existing != nil && endpoint.Direction(*existing).AllowsOutbound() {
+		expected = existing
+	}
 	if expected != nil {
 		if err := confirmUpdate(ctx, endpoint, *expected, version); err != nil {
 			return protocol.SshOutcome{}, err
@@ -191,11 +195,18 @@ func (owner *Installations) Execute(ctx context.Context, connection *cryptossh.C
 	if !published {
 		version = ""
 	}
-	address, err := pairInstalled(ctx, connection, endpoint, paths.Profile, version)
+	var address link.EndpointAddress
+	if existing != nil {
+		address, err = pairExisting(ctx, connection, endpoint, paths, *existing, version)
+	} else {
+		address, err = pairInstalled(ctx, connection, endpoint, paths.Profile, version)
+	}
 	if err != nil {
 		return protocol.SshOutcome{}, err
 	}
-	if selection != nil {
+	// The new controller may not administer an existing Host. Preserve its
+	// saved network and the connections of its other controllers.
+	if existing == nil && selection != nil {
 		if err := ConfigureNetwork(ctx, endpoint, address, request, *selection); err != nil {
 			return protocol.SshOutcome{Kind: "host_network_unconfirmed", Data: protocol.SshOutcomeHostNetworkUnconfirmedPayload{Node: address.ID, Selection: *selection}}, nil
 		}
@@ -295,66 +306,82 @@ func (owner *Installations) installLocal(ctx context.Context, connection *crypto
 	return nil
 }
 
-// releaseIdentity finds the managed program files of an installed release
-// Host and asks its bundled Python for the identity of the running Node.
-const releaseIdentity = `install_root="$HOME/.local/lib/$install_package"
-if test "$(uname -s)" = Linux && test "$(id -u)" = 0; then
-  if test -e "/usr/local/libexec/$install_package"; then install_root="/usr/local/libexec/$install_package"
-  elif ! test -L "/usr/local/bin/$install_package" || test "$(readlink "/usr/local/bin/$install_package")" != "$install_root/$install_package"; then
-    echo 'Managed Host program files are unavailable' >&2; exit 1
-  fi
-fi
-"$install_root/python/bin/python3.12" -I - "$install_root" "$HOME/$install_profile" "$install_binary" <<'SAILRY_IDENTITY'
-`
+// Probe before downloading. Only a verified installation of this package
+// can be replaced. A failed probe must never fall back to a fresh install.
+func (owner *Installations) probeRelease(ctx context.Context, connection *cryptossh.Client, expected *protocol.NodeID, version string) (*installedIdentity, error) {
+	pkg := owner.options.Release.Package()
+	add := "0"
+	if expected == nil {
+		add = "1"
+	}
+	inputs := "install_package='" + pkg.Name() + "'\ninstall_profile='" + pkg.Profile() + "'\ninstall_binary='" + pkg.Binary() + "'\ninstall_label='" + pkg.LaunchAgent() + "'\ninstall_add=" + add + "\n"
+	probe, _ := deploymentSources.ReadFile("deployment/probe.sh")
+	source, _ := deploymentSources.ReadFile("deployment/identity.py")
+	script := inputs + string(probe) + "\n" + string(source) + "\nSAILRY_IDENTITY\n"
+	body, err := commandSSH(ctx, connection, sshProbe, "sh -s -- probe", strings.NewReader(strings.ReplaceAll(script, "\r\n", "\n")))
+	if err != nil {
+		return nil, err
+	}
+	switch strings.TrimSpace(body) {
+	case "fresh":
+		if expected == nil {
+			return nil, nil
+		}
+	case "conflict":
+		return nil, &protocol.Fault{Code: protocol.ErrorCodeConflict, Message: "Existing Host files do not match this installation. Check the service and program paths."}
+	}
+	var current installedIdentity
+	if json.Unmarshal([]byte(body), &current) != nil || current.Node == (protocol.NodeID{}) {
+		return nil, unavailable("managed Host identity could not be verified")
+	}
+	if expected == nil {
+		expected = &current.Node
+	}
+	if err := validateUpdate(current, *expected, version); err != nil {
+		return nil, err
+	}
+	return &current, nil
+}
 
 // installRelease installs or updates the selected Host version from the
 // published release feed. The bootstrap verifies install-host.sh against
 // SHA256SUMS-installer; the installer verifies the target's archive against
 // SHA256SUMS-<triple>. WSL installation runs the same bootstrap.
-func (owner *Installations) installRelease(ctx context.Context, connection *cryptossh.Client, caller protocol.NodeID, request protocol.RequestID, expected *protocol.NodeID, selection *protocol.NetworkSelection, version string) error {
+func (owner *Installations) installRelease(ctx context.Context, connection *cryptossh.Client, caller protocol.NodeID, request protocol.RequestID, expected *protocol.NodeID, selection *protocol.NetworkSelection, version string) (*protocol.NodeID, error) {
 	if owner.options.isolated() {
-		return invalid("isolated Host deployment requires locally built Host artifacts")
+		return nil, invalid("isolated Host deployment requires locally built Host artifacts")
 	}
-	var installedVersion string
-	if expected != nil {
-		pkg := owner.options.Release.Package()
-		inputs := "install_package='" + pkg.Name() + "'\ninstall_profile='" + pkg.Profile() + "'\ninstall_binary='" + pkg.Binary() + "'\n"
-		source, _ := deploymentSources.ReadFile("deployment/identity.py")
-		body, err := commandSSH(ctx, connection, sshProbe, "sh -s", strings.NewReader(inputs+releaseIdentity+strings.ReplaceAll(string(source), "\r\n", "\n")+"\nSAILRY_IDENTITY\n"))
-		if err != nil {
-			return err
-		}
-		var identity installedIdentity
-		if json.Unmarshal([]byte(body), &identity) != nil {
-			return unavailable("managed Host identity could not be verified")
-		}
-		if err := validateUpdate(identity, *expected, version); err != nil {
-			return err
-		}
-		installedVersion = identity.Version
+	current, err := owner.probeRelease(ctx, connection, expected, version)
+	if err != nil {
+		return nil, err
+	}
+	if current != nil {
+		// Network flags are fresh-install only. Preserve the existing service.
+		selection = nil
+		expected = &current.Node
 	}
 	if selection != nil && selection.Kind == "custom" {
 		var custom protocol.NetworkSelectionCustomPayload
 		body, err := json.Marshal(selection.Data)
 		if err != nil || json.Unmarshal(body, &custom) != nil || len(custom.Relays) == 0 {
-			return invalid("invalid relay network selection")
+			return nil, invalid("invalid relay network selection")
 		}
 		selection = &protocol.NetworkSelection{Kind: "custom", Data: custom}
 	}
 	script, err := wsl.ReleaseScriptFor(owner.options.Release, version, expected != nil, selection)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	if installedVersion != "" {
-		quoted, err := shellQuote(installedVersion)
+	if current != nil {
+		quoted, err := shellQuote(current.Version)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		script = "export SAILRY_HOST_EXPECT_CURRENT_VERSION=" + quoted + "\n" + script
 	}
 	owner.Progress(caller, request, "installing")
 	_, err = commandSSH(ctx, connection, sshInstaller, "sh -s", strings.NewReader(script))
-	return err
+	return expected, err
 }
 
 func (owner *Installations) remotePaths(ctx context.Context, connection *cryptossh.Client) (DeploymentOptions, error) {

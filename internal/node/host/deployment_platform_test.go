@@ -240,6 +240,7 @@ func TestSSHInstallationFaults(t *testing.T) {
 	t.Cleanup(func() { ArtifactRoot = root })
 	const platform = "uname -s; uname -m"
 	const paths = "printf '%s\\n' \"$HOME\"; uname -s; id -u"
+	const probe = "sh -s -- probe"
 	const installer = "sh -s"
 	const bootstrap = "cat '/home/fixture/.sailry-host/bootstrap.ticket' 2>/dev/null"
 	successorHost := identity.SuccessorHost("example/successor")
@@ -282,15 +283,15 @@ func TestSSHInstallationFaults(t *testing.T) {
 	}{
 		{"probe exit 73", paths, "rollback", protocol.ErrorCodeUnavailable, protocol.SSHCommandNonzeroExit, []string{platform, paths}},
 		{"probe without exit", paths, "missing", protocol.ErrorCodeUnavailable, protocol.SSHCommandExitMissing, []string{platform, paths}},
-		{"exec rejected", installer, "rejected", protocol.ErrorCodeUnavailable, protocol.SSHCommandRejected, []string{platform, paths, installer}},
-		{"exec receipt lost", installer, "receipt", protocol.ErrorCodeOutcomeUnknown, protocol.SSHCommandReceiptLost, []string{platform, paths, installer}},
-		{"installer without exit", installer, "missing", protocol.ErrorCodeOutcomeUnknown, protocol.SSHCommandExitMissing, []string{platform, paths, installer}},
-		{"malformed installer result", installer, "malformed", protocol.ErrorCodeOutcomeUnknown, protocol.SSHCommandResultUnavailable, []string{platform, paths, installer}},
-		{"installer killed", installer, "signal", protocol.ErrorCodeOutcomeUnknown, protocol.SSHCommandInterrupted, []string{platform, paths, installer}},
-		{"ordinary installer failure", installer, "nonzero", protocol.ErrorCodeUnavailable, protocol.SSHCommandNonzeroExit, []string{platform, paths, installer}},
-		{"installer rollback unconfirmed", installer, "rollback", protocol.ErrorCodeOutcomeUnknown, protocol.SSHInstallRollbackUnconfirmed, []string{platform, paths, installer}},
-		{"installer output truncated", installer, "truncated", protocol.ErrorCodeOutcomeUnknown, protocol.SSHCommandOutputTruncated, []string{platform, paths, installer}},
-		{"bootstrap receipt lost after install", bootstrap, "receipt", protocol.ErrorCodeOutcomeUnknown, protocol.SSHBootstrapTicketUnavailable, []string{platform, paths, installer, bootstrap}},
+		{"exec rejected", installer, "rejected", protocol.ErrorCodeUnavailable, protocol.SSHCommandRejected, []string{platform, paths, probe, installer}},
+		{"exec receipt lost", installer, "receipt", protocol.ErrorCodeOutcomeUnknown, protocol.SSHCommandReceiptLost, []string{platform, paths, probe, installer}},
+		{"installer without exit", installer, "missing", protocol.ErrorCodeOutcomeUnknown, protocol.SSHCommandExitMissing, []string{platform, paths, probe, installer}},
+		{"malformed installer result", installer, "malformed", protocol.ErrorCodeOutcomeUnknown, protocol.SSHCommandResultUnavailable, []string{platform, paths, probe, installer}},
+		{"installer killed", installer, "signal", protocol.ErrorCodeOutcomeUnknown, protocol.SSHCommandInterrupted, []string{platform, paths, probe, installer}},
+		{"ordinary installer failure", installer, "nonzero", protocol.ErrorCodeUnavailable, protocol.SSHCommandNonzeroExit, []string{platform, paths, probe, installer}},
+		{"installer rollback unconfirmed", installer, "rollback", protocol.ErrorCodeOutcomeUnknown, protocol.SSHInstallRollbackUnconfirmed, []string{platform, paths, probe, installer}},
+		{"installer output truncated", installer, "truncated", protocol.ErrorCodeOutcomeUnknown, protocol.SSHCommandOutputTruncated, []string{platform, paths, probe, installer}},
+		{"bootstrap receipt lost after install", bootstrap, "receipt", protocol.ErrorCodeOutcomeUnknown, protocol.SSHBootstrapTicketUnavailable, []string{platform, paths, probe, installer, bootstrap}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			connection, commands := deploymentSSHExec(t, "SSH-2.0-fixture", func(command string, channel cryptossh.Channel, request *cryptossh.Request) {
@@ -321,6 +322,12 @@ func TestSSHInstallationFaults(t *testing.T) {
 					case "truncated":
 						deploymentSSHResult(channel, strings.Repeat("x", 3<<20), "", 0)
 					}
+					return
+				}
+				if command == probe {
+					_ = request.Reply(true, nil)
+					_, _ = io.Copy(io.Discard, channel)
+					deploymentSSHResult(channel, "fresh\n", "", 0)
 					return
 				}
 				if command != platform && command != paths && command != installer {

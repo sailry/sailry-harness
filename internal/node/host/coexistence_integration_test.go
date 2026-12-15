@@ -122,7 +122,15 @@ func TestHostCoexistence(t *testing.T) {
 				connection := fixtureHostSSH(t, dir, environment)
 				owner := NewInstallations(DeploymentOptions{Release: fork})
 				install = func(version string, expected *protocol.NodeID) error {
-					return owner.installRelease(t.Context(), connection, protocol.NodeID{}, protocol.RequestID{}, expected, nil, version)
+					var network *protocol.NetworkSelection
+					if expected == nil && version == second {
+						network = &protocol.NetworkSelection{Kind: "direct"}
+					}
+					existing, err := owner.installRelease(t.Context(), connection, protocol.NodeID{}, protocol.RequestID{}, expected, network, version)
+					if err == nil && (version == first && existing != nil || version == second && (existing == nil || *existing != (protocol.NodeID{7}))) {
+						t.Fatalf("unexpected previous Host for %s: %v", version, existing)
+					}
+					return err
 				}
 			}
 			if err := install(first, nil); err != nil {
@@ -160,6 +168,28 @@ func TestHostCoexistence(t *testing.T) {
 			if backup := readFixture(t, filepath.Join(home, ".local", "lib", ".fixture-previous", "fixture-host")); string(backup) != forkState.binary {
 				t.Fatal("upgrade did not preserve the previous fork executable")
 			}
+			if route.name != "wsl" {
+				// Add Host against the same release must reinstall and must not
+				// pass fresh network flags or replace the existing unit.
+				if err := install(second, nil); err != nil {
+					t.Fatal(err)
+				}
+				if got := checkFixtureHost(t, home, environment, forkName, forkAgent, second, mac); got != updated {
+					t.Fatal("reinstallation changed the managed Host")
+				}
+				var fault *protocol.Fault
+				if err := install(first, nil); !errors.As(err, &fault) || fault.Code != protocol.ErrorCodeConflict {
+					t.Fatalf("reinstallation accepted a downgrade: %v", err)
+				}
+				command := filepath.Join(home, ".local", "bin", forkName)
+				if err := os.Rename(command, command+".saved"); err != nil {
+					t.Fatal(err)
+				}
+				writeFixture(t, command, []byte("unrelated"), 0600)
+				if err := install(second, nil); !errors.As(err, &fault) || fault.Code != protocol.ErrorCodeConflict || string(readFixture(t, command)) != "unrelated" {
+					t.Fatalf("unmanaged command path was not protected: %v", err)
+				}
+			}
 			if got := string(readFixture(t, officialBackup)); got != "official backup\n" {
 				t.Fatalf("official backup changed: %q", got)
 			}
@@ -184,6 +214,11 @@ func TestHostCoexistence(t *testing.T) {
 					fmt.Fprintf(&expected, "https://github.com/%s/releases/download/v%s/%s\n", release.repo, release.version, asset)
 				}
 			}
+			if route.name != "wsl" {
+				for _, asset := range fixtureHostAssets(forkName, route.triple) {
+					fmt.Fprintf(&expected, "https://github.com/%s/releases/download/v%s/%s\n", forkRepo, second, asset)
+				}
+			}
 			if actual := string(readFixture(t, filepath.Join(dir, "downloads"))); actual != expected.String() {
 				t.Fatalf("wrong repository, release or asset selected:\n%s\nwant:\n%s", actual, expected.String())
 			}
@@ -194,7 +229,7 @@ func TestHostCoexistence(t *testing.T) {
 func fixtureHostSSH(t *testing.T, dir string, environment []string) *cryptossh.Client {
 	t.Helper()
 	connection, _ := deploymentSSHExec(t, "", func(command string, channel cryptossh.Channel, request *cryptossh.Request) {
-		if command != "sh -s" {
+		if command != "sh -s" && command != "sh -s -- probe" {
 			_ = request.Reply(false, nil)
 			return
 		}

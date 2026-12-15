@@ -4,7 +4,8 @@ eaad1b7f18e448c8c4e9e9286e19560c8a351ae1.
 package/install-host.sh   scripts/install-host.sh, adapted: failed fresh installs
                           roll back owned files; uncertain recovery preserves
                           an unknown installation outcome
-package/sailry            scripts/host-command.sh, unchanged
+package/sailry            scripts/host-command.sh, adapted: forward user and
+                          device commands with the installed Host profile
 package/service.sh        crates/node-runtime/src/ssh/install/service.sh, adapted:
                           reports owned service publication to the installer
 dependencies.jq           scripts/package/dependencies.jq, unchanged

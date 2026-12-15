@@ -15,8 +15,24 @@ fi
 task_root="$(cd "$(dirname "$task_script")" && pwd)"
 task_command="${1:-menu}"
 if test "$#" -gt 0; then shift; fi
+task_default_profile() {
+  if test -z "${HOME:-}"; then
+    echo 'HOME is unavailable; use --data-dir' >&2
+    exit 1
+  fi
+  exec "$task_root/$task_binary" "$task_command" --data-dir "$HOME/.$task_binary" "$@"
+}
 case "$task_command" in
   version) test "$#" = 0; exec "$task_root/$task_binary" --version ;;
+  users|devices)
+    # Identity commands accept positional arguments before the profile.
+    for task_argument in "$@"; do
+      case "$task_argument" in
+        --data-dir|--help|-h) exec "$task_root/$task_binary" "$task_command" "$@" ;;
+      esac
+    done
+    task_default_profile "$@"
+    ;;
   link|share|submit|wait)
     task_profile_given=false
     task_value=false
@@ -31,12 +47,7 @@ case "$task_command" in
     if "$task_profile_given"; then
       exec "$task_root/$task_binary" "$task_command" "$@"
     fi
-    if test -z "${HOME:-}"; then
-      echo 'HOME is unavailable; use --data-dir' >&2
-      exit 1
-    fi
-    task_data="$HOME/.$task_binary"
-    exec "$task_root/$task_binary" "$task_command" --data-dir "$task_data" "$@"
+    task_default_profile "$@"
     ;;
   update)
     # Use the installed, release-verified installer, not mutable remote code.
@@ -67,11 +78,7 @@ case "$task_command" in
     if test "$#" -gt 0; then
       exec "$task_root/$task_binary" menu "$@"
     fi
-    if test -z "${HOME:-}"; then
-      echo 'HOME is unavailable; use --data-dir' >&2
-      exit 1
-    fi
-    exec "$task_root/$task_binary" menu --data-dir "$HOME/.$task_binary"
+    task_default_profile
     ;;
   serve) exec "$task_root/$task_binary" serve "$@" ;;
   tray) exec "$task_root/$task_binary" tray "$@" ;;
