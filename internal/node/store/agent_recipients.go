@@ -203,7 +203,7 @@ func rejectAddressedGuidance(message protocol.ConversationInput) error {
 // captureTaskSettings routes a group chat recipient on an independent turn.
 // Neither the selected lead nor the scoped roster changes the session defaults.
 func captureTaskSettings(ctx context.Context, db *sql.Conn, node protocol.NodeID, request protocol.Request, session protocol.Session, input protocol.ConversationInput) (turnSettings, error) {
-	var directoryGroupLead bool
+	var directoryGroupSpeaker bool
 	var directoryTeamHasModel bool
 	if session.Association.IsDirectoryDiscussion() {
 		if session.Project != nil || session.Delegation != nil || request.Plugin != nil {
@@ -256,24 +256,32 @@ func captureTaskSettings(ctx context.Context, db *sql.Conn, node protocol.NodeID
 			}
 			session.Roles.ReplySpeaker = name
 		} else {
-			teamProfile, err := readUserConfiguration[protocol.TeamProfile](ctx, db, "teams", target.Team.ID.String())
-			if err != nil {
-				return turnSettings{}, err
-			}
-			if teamProfile != nil && teamProfile.Lead != nil {
-				directoryGroupLead = true
-				speakerID := *teamProfile.Lead
-				recipient, err := readInputRecipient(input)
+			// The built-in group tracks all roles and has no stored team or lead.
+			var teamProfile *protocol.TeamProfile
+			if target.Team != nil {
+				teamProfile, err = readUserConfiguration[protocol.TeamProfile](ctx, db, "teams", target.Team.ID.String())
 				if err != nil {
 					return turnSettings{}, err
 				}
-				if recipient.role.Revision != 0 {
-					speakerID = recipient.role.ID
+			}
+			recipient, err := readInputRecipient(input)
+			if err != nil {
+				return turnSettings{}, err
+			}
+			if teamProfile != nil && teamProfile.Lead != nil || isDefaultTeamDirectory(session.Association) && recipient.role.Revision != 0 {
+				directoryGroupSpeaker = true
+				speakerID := recipient.role.ID
+				if teamProfile != nil {
+					if recipient.role.Revision == 0 {
+						speakerID = *teamProfile.Lead
+					}
+					if !slices.Contains(teamProfile.Members, speakerID) {
+						return turnSettings{}, fault(protocol.ErrorCodePermissionDenied, "the selected group member is not available")
+					}
+					session.Roles, err = CaptureGroupSpeakerRoles(ctx, db, node, target.Team, teamProfile.MemberModels, speakerID)
+				} else {
+					session.Roles, err = captureSessionRoles(ctx, db, node, protocol.ConversationExecutionTeam, nil, nil, map[protocol.RoleID]bool{speakerID: true})
 				}
-				if !slices.Contains(teamProfile.Members, speakerID) {
-					return turnSettings{}, fault(protocol.ErrorCodePermissionDenied, "the selected group member is not available")
-				}
-				session.Roles, err = CaptureGroupSpeakerRoles(ctx, db, node, target.Team, teamProfile.MemberModels, speakerID)
 				if err != nil {
 					return turnSettings{}, err
 				}
@@ -439,7 +447,7 @@ func captureTaskSettings(ctx context.Context, db *sql.Conn, node protocol.NodeID
 	settings, err := captureTurnSettings(ctx, db, node, session, protocol.ConversationRunKindTask)
 	if err == nil && session.Association.IsDirectoryDiscussion() {
 		settings.turn.Roles.ReplySpeaker = session.Roles.ReplySpeaker
-		if directoryTeamHasModel || session.Association.Directory == DirectoryRole || directoryGroupLead {
+		if directoryTeamHasModel || session.Association.Directory == DirectoryRole || directoryGroupSpeaker {
 			settings.configOverride, err = encode(settings.turn.Config)
 		}
 	}

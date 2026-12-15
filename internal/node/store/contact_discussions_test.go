@@ -432,3 +432,80 @@ func TestMultiSessionDirectoryDefaultLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestDefaultGroupUsesLiveRosterAndAddressedProviders(t *testing.T) {
+	t.Parallel()
+	storage, node, base, _, now := agentHistoryFixture(t, protocol.WorkModeCode)
+	rule := DirectoryDiscussionRegistration{DirectoryDiscussion: DirectoryDiscussion{Namespace: "example-product", Kind: "team_contact", Directory: DirectoryTeam}, Module: "assistant"}
+	ctx := WithDirectoryDiscussions(t.Context(), DirectoryDiscussions{{rule.Namespace, rule.Kind}: rule})
+	if err := storage.Node.Write(ctx, func(db *sql.Conn) error {
+		_, first, err := putGroupRecipient(ctx, db, "first", base.Config)
+		if err != nil {
+			return err
+		}
+		draft := protocol.DefaultConversationStart()
+		draft.Association = &protocol.ConversationAssociation{Namespace: rule.Namespace, Kind: rule.Kind, ID: DefaultTeamContactID}
+		draft.Message.Text = "Start a discussion"
+		out, err := queueFixtureCommand(ctx, db, storage, node, "start_session", &draft, now)
+		if err != nil {
+			return err
+		}
+		start := out.Data.(protocol.QueuedTurn)
+		if start.Roles.Team != nil || start.Roles.SelectedRole != (protocol.RoleID{}) || start.Config.Provider != base.Config.Provider || start.Roles.ReplySpeaker != "Default group" {
+			return fmt.Errorf("unexpected default group routing: %+v", start.Roles)
+		}
+		cfg := base.Config
+		cfg.Provider, cfg.Model, err = addFixtureProviderModel(ctx, db, base.Config, "second")
+		if err != nil {
+			return err
+		}
+		_, second, err := putGroupRecipient(ctx, db, "second", cfg)
+		if err != nil {
+			return err
+		}
+		session, err := ReadSession(ctx, db, start.Session)
+		if err != nil {
+			return err
+		}
+		msg := protocol.ConversationInput{Text: "Compare options"}
+		for _, member := range []protocol.RoleProfile{second, first} {
+			ref := groupRecipientInput("agent", member.Name, protocol.RoleReference{ID: member.ID, Revision: member.Revision})
+			msg.References = append(msg.References, ref.References...)
+		}
+		if p, err := TaskInputProvider(ctx, db, session, msg); err != nil || p != cfg.Provider {
+			return fmt.Errorf("preflight provider = %v, want %v (%v)", p, cfg.Provider, err)
+		}
+		out, err = queueFixtureCommand(ctx, db, storage, node, "submit_turn", &protocol.CommandSubmitTurnPayload{Session: session.ID, ExpectedRevision: session.Revision, Message: msg}, now)
+		if err != nil {
+			return err
+		}
+		turn := out.Data.(protocol.QueuedTurn)
+		ids, err := pendingTurns(ctx, db, "SELECT id FROM turns WHERE session=?1 AND request=?2 ORDER BY rowid", session.ID.String(), turn.Request.String())
+		if err != nil || len(ids) != 2 {
+			return fmt.Errorf("expected two replies, got %v (%v)", ids, err)
+		}
+		for i, member := range []protocol.RoleProfile{second, first} {
+			queued, err := readQueuedMessage(ctx, db, ids[i])
+			if err != nil {
+				return err
+			}
+			roles := queued.Turn.Roles
+			if roles.Team != nil || roles.SelectedRole != member.ID || roles.ReplySpeaker != member.Name || queued.Turn.Config.Provider != member.Model.Provider || roles.GroupReplyTo == nil || *roles.GroupReplyTo != turn.ID {
+				return fmt.Errorf("unexpected member %d routing: %+v", i, roles)
+			}
+		}
+		out, err = queueFixtureCommand(ctx, db, storage, node, "submit_turn", &protocol.CommandSubmitTurnPayload{
+			Session: session.ID, ExpectedRevision: turn.Revision, Message: protocol.ConversationInput{Text: "General follow-up"},
+		}, now)
+		if err != nil {
+			return err
+		}
+		follow := out.Data.(protocol.QueuedTurn)
+		if follow.Roles.SelectedRole != (protocol.RoleID{}) || follow.Config.Provider != start.Config.Provider || follow.Roles.ReplySpeaker != start.Roles.ReplySpeaker {
+			return errors.New("addressed reply changed the default group's speaker or provider")
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
