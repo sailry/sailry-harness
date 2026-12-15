@@ -92,7 +92,7 @@ func (model *sdkModel) streamResponses(ctx context.Context, raw []byte, call fan
 			return response, err
 		}))
 	defer stream.Close()
-	texts, tools, reasoning := map[string]string{}, map[string]bool{}, map[string]bool{}
+	texts, tools, reasoning := map[string]*strings.Builder{}, map[string]bool{}, map[string]bool{}
 	callItems := map[string]map[string]any{}
 	sourceItems := map[int64]map[string]any{}
 	terminal, incomplete := false, false
@@ -157,7 +157,9 @@ func (model *sdkModel) streamResponses(ctx context.Context, raw []byte, call fan
 		}
 		eventType := wireString(value["type"])
 		response := wireObject(value["response"])
-		if tail.padded {
+		// A complete rejection remains a rejection even without the last
+		// SSE separator. Replaying it as a truncated answer can duplicate work.
+		if tail.padded && eventType != "response.failed" && eventType != "error" {
 			status := wireString(response["status"])
 			_, hasOutput := response["output"].([]any)
 			if !hasOutput || !(eventType == "response.completed" && status == "completed" || eventType == "response.incomplete" && status == "incomplete") {
@@ -171,8 +173,12 @@ func (model *sdkModel) streamResponses(ctx context.Context, raw []byte, call fan
 		switch eventType {
 		case "response.output_text.delta":
 			id := wireString(value["item_id"])
-			texts[id] += wireString(value["delta"])
-			if !emitter.emit(fantasy.StreamPart{Type: fantasy.StreamPartTypeTextDelta, ID: id, Delta: wireString(value["delta"])}) {
+			delta := wireString(value["delta"])
+			if texts[id] == nil {
+				texts[id] = &strings.Builder{}
+			}
+			texts[id].WriteString(delta)
+			if !emitter.emit(fantasy.StreamPart{Type: fantasy.StreamPartTypeTextDelta, ID: id, Delta: delta}) {
 				return
 			}
 		case "response.reasoning_summary_text.delta", "response.reasoning_text.delta":
@@ -270,26 +276,33 @@ func (model *sdkModel) streamResponses(ctx context.Context, raw []byte, call fan
 					}
 				case "message":
 					id := wireString(item["id"])
-					if _, exists := texts[id]; !exists {
-						texts[id] = ""
-					}
+					// Deltas span the entire message. Its final content entries
+					// are consecutive parts, not cumulative snapshots.
+					var final strings.Builder
 					for _, content := range wireArray(item["content"]) {
 						block := wireObject(content)
-						if block["type"] != "output_text" {
-							continue
-						}
-						text := wireString(block["text"])
-						if !strings.HasPrefix(text, texts[id]) {
-							emitter.fail(fmt.Errorf("model completed text conflicts with streamed content"))
-							return
-						}
-						if remaining := strings.TrimPrefix(text, texts[id]); remaining != "" {
-							if !emitter.emit(fantasy.StreamPart{Type: fantasy.StreamPartTypeTextDelta, ID: id, Delta: remaining}) {
+						if block["type"] == "output_text" {
+							text, ok := block["text"].(string)
+							if !ok {
+								emitter.fail(fmt.Errorf("model completed text is invalid"))
 								return
 							}
+							final.WriteString(text)
 						}
-						texts[id] = text
 					}
+					var prefix string
+					if streamed := texts[id]; streamed != nil {
+						prefix = streamed.String()
+					}
+					remaining, ok := strings.CutPrefix(final.String(), prefix)
+					if !ok {
+						emitter.fail(fmt.Errorf("model completed text conflicts with streamed content"))
+						return
+					}
+					if remaining != "" && !emitter.emit(fantasy.StreamPart{Type: fantasy.StreamPartTypeTextDelta, ID: id, Delta: remaining}) {
+						return
+					}
+					texts[id] = &final
 				}
 			}
 		}
