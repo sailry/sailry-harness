@@ -303,7 +303,10 @@ func Classify(err error, secrets ...protocol.Secret) *Failure {
 			v := uint16(status)
 			f.status = &v
 		}
-		if status != 0 || len(provider.ResponseBody) > 0 {
+		// The transport captures HTTP error bodies, but a successful stream
+		// may fail decoding without a retained diagnostic payload. Its format
+		// is then unknown even when the stream contained data.
+		if status >= http.StatusBadRequest || len(provider.ResponseBody) > 0 {
 			f.responseFormat = ClassifyResponseFormat(provider.ResponseBody)
 		}
 		var body map[string]any

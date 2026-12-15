@@ -238,3 +238,33 @@ export function decode(input) { return {state:null,deltas:input.events.map(event
 	language.(*sdkModel).client.Transport = responseTransport{base: transport, stall: stallTimeout}
 	return language, requestCall(t, provider)
 }
+
+func TestSDKStreamFailureWithoutDiagnosticBody(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, first string
+		want        RequestObservation
+	}{
+		{"invalid event", "data: {broken\n\n", RequestObservation{Outcome: RequestFailed, Attempts: 1, Failure: InvalidResponse, Status: http.StatusOK}},
+		{"no events", "", RequestObservation{Outcome: RequestRecovered, Attempts: 2, Failure: InvalidResponse, Status: http.StatusOK, UpstreamClass: UpstreamErrorTruncated}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var requests uint64
+			language, call := requestObservationModel(t, "responses", func(req *http.Request) (*http.Response, error) {
+				defer req.Body.Close()
+				requests++
+				body := tc.first
+				if requests > 1 {
+					body = string(fixture(t, "responses-text.sse"))
+				}
+				return &http.Response{StatusCode: http.StatusOK, Header: http.Header{"Content-Type": {"text/event-stream"}}, Body: io.NopCloser(strings.NewReader(body))}, nil
+			})
+			var got RequestObservation
+			ctx := WithRequestObserver(t.Context(), func(o RequestObservation) { got = o })
+			err := Run(ctx, language, call, Main, &policyClock{}, nil, nil, nil)
+			if got != tc.want || requests != tc.want.Attempts || (err != nil) != (tc.want.Outcome == RequestFailed) {
+				t.Fatalf("requests=%d, err=%v, observation=%+v, want %+v", requests, err, got, tc.want)
+			}
+		})
+	}
+}
