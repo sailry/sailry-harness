@@ -221,6 +221,7 @@ func (c *catalogController) syncWith(force, retrySources bool) {
 		}
 	}
 	if !c.visible() {
+		m.LinkedPlugin = ""
 		if c.cancel != nil && !m.MarketPaging {
 			c.searched, m.MarketLoad.Loading = false, false
 		}
@@ -232,6 +233,9 @@ func (c *catalogController) syncWith(force, retrySources bool) {
 		return
 	}
 	query := c.currentQuery()
+	if m.LinkedPlugin != "" && (m.ManagedNode != "" || query.kind != pluginCatalog || query.text != m.LinkedPlugin || query.sourceID != string(protocol.PluginCatalogSourceOfficial)) {
+		m.LinkedPlugin = ""
+	}
 	if query.kind == themeCatalog {
 		c.stop()
 		c.searched = false

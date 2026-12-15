@@ -69,6 +69,34 @@ func (m *Controller) chooseProvider(b *preview.Brand, methods []preview.Method) 
 	m.configureProvider(methods[0])
 }
 
+// OpenProviderPreset reuses the ordinary add form or reveals the saved
+// channel with its native reconnect, model update and removal menu.
+func (m *Controller) OpenProviderPreset(c *ui.Context, node, method, channel string) bool {
+	if m.provider.open || m.loginWarning.open || m.login != nil && m.login.Open || m.removing != "" {
+		return false
+	}
+	if channel != "" {
+		key := channelKey(node, channel)
+		ch := m.channel(key)
+		if ch == nil {
+			return false
+		}
+		m.query, m.family, m.expanded = "", ch.Brand, key
+		return true
+	}
+	for i := range m.Brands {
+		brand := &m.Brands[i]
+		for _, item := range brand.Methods {
+			if item.Node == node && item.ID == method && requireProviderCatalog(c, m, node) {
+				m.provider.addOn(m, node)
+				m.chooseProvider(brand, []preview.Method{localizedMethod(c, brand, item)})
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // Picker is the providers' brand picker for the welcome guide
 // (Workspace::provider_picker): a choice opens the add editor on that
 // brand or login, then runs chosen, which shows Providers. back reopens

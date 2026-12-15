@@ -150,6 +150,13 @@ the account models automatically. A [custom picker](#replace-the-model-picker)
 can use `ManagedSource` to identify them. Offer a settings action only when
 `OpenSettings` is non-nil. Use `OnEmptyClick` for account sign-in.
 
+For a package that needs application-level request signing, a trusted
+Node assembly can set `ProviderTransport`. The wrapper receives the package
+name, installed digest, optional turn ID and underlying transport for login,
+renewal, account requests, discovery and inference. Return nil for unrelated
+packages. Pin the trusted digest and validate the HTTPS origin, route and
+method on each request before signing. Keep signing keys outside the plugin.
+
 The Node currently bundles two offline snapshots derived from models.dev.
 The [catalog](../internal/node/providers/bundled_catalog.go) supplies display
 and capability defaults. The [protocol layer](../internal/node/agent/model/catalog.go)

@@ -1497,6 +1497,11 @@ provider_key_failed: 鍵を読み込めませんでした
 provider_query_failed: クエリに失敗しました。もう一度試してください
 provider_discovered: 更新されたモデル
 provider_login_models_failed: 接続しましたが、モデルは利用できません。モデルの更新をやり直します
+provider_disconnect: アカウントを切断
+provider_logout_effect: このアカウントを使用するセッションは再ログインする必要があります
+provider_logout_failed: 切断に失敗しました。やり直します
+provider_logout_unknown: 確認なしに切断しました。やり直します
+provider_logout_done: 切断済み
 authorization_callback_received: Authorization response received
 authorization_callback_return: Return to %{app} to check the sign-in result. You can close this tab.
 provider_revision_changed: 設定が変更されました。エディタを再開します
@@ -2400,3 +2405,13 @@ voice_chat_speaking: 読み上げ中
 voice_chat_failed: 音声会話に失敗しました
 voice_chat_unavailable: 音声認識と音声合成を設定してください
 dictation_api_missing: 音声認識を設定してください
+plugins_link_title: プラグインのインストール
+plugins_link_trust: 信頼できる提供元のプラグインのみをインストールしてください。このコンピューターにインストールされます。
+plugins_link_incompatible: このプラグインは現在のバージョンと互換性がありません。
+plugins_installed_success: プラグインをインストールしました
+plugins_view_load_failed: 拡張子を開けませんでした
+plugins_identifier: 識別子
+plugins_version: バージョン
+plugins_already_installed: インストール
+plugins_name: パッケージ名
+plugins_read_failed: プラグイン情報を読み込めませんでした

@@ -70,7 +70,10 @@ func saveProviderConfiguration(ctx context.Context, db *sql.Conn, saved provider
 	if saved.Provider != nil {
 		saved.Provider.Owner, saved.Provider.Shared = &owner, false
 	}
-	grants := splitProviderGrants(&saved)
+	grants, err := splitProviderGrants(ctx, db, &saved)
+	if err != nil {
+		return err
+	}
 	body, err := encode(saved)
 	if err != nil {
 		return err
@@ -212,6 +215,9 @@ func executeProviderCommand(ctx context.Context, db *sql.Conn, node protocol.Nod
 			input, err := providerPayload[protocol.CommandPutProviderPayload](command)
 			if err != nil {
 				return protocol.Output{}, nil, err
+			}
+			if input.DisconnectCredential != nil {
+				return disconnectProvider(ctx, db, node, input)
 			}
 			provider, expected = input.Provider, input.ExpectedRevision
 		}

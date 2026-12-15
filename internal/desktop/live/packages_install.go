@@ -61,6 +61,10 @@ func (r *Runtime) uploadPackage(ctx context.Context, data []byte) (protocol.Plug
 		return protocol.PluginUpload{}, err
 	}
 	defer source.reader.Close()
+	return r.uploadPackageSource(ctx, source)
+}
+
+func (r *Runtime) uploadPackageSource(ctx context.Context, source localAttachmentSource) (protocol.PluginUpload, error) {
 	out, err := r.controller.Do(ctx, protocol.Command{Kind: "upload_plugin", Data: protocol.PluginUploadSpec{Size: source.size, Revision: source.revision}})
 	if err != nil {
 		return protocol.PluginUpload{}, err

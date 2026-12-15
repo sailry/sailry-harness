@@ -33,11 +33,19 @@ func fixtureResponse(value any) *http.Response {
 func TestConnectorOAuthPKCE(t *testing.T) {
 	clock := clockwork.NewFakeClockAt(time.Unix(1000, 0))
 	callback := make(chan string, 1)
-	var challenge string
+	var challenge, proof string
+	const redirect = "http://127.0.0.1:12345/auth/callback"
+	checkProof := func(value string) {
+		t.Helper()
+		decoded, err := base64.RawURLEncoding.Strict().DecodeString(value)
+		if err != nil || len(decoded) != 32 || len(value) != 43 {
+			t.Fatal("proof must encode 32 random bytes as unpadded base64url")
+		}
+	}
 	calls := 0
 	mapping := protocol.PluginModelAuthMapping{Access: "/access_token", Extra: map[string]string{}}
 	result, err := Run(t.Context(), Input{
-		Clock: clock, Callback: callback, Redirect: "http://127.0.0.1:12345/auth/callback",
+		Clock: clock, Callback: callback, Redirect: redirect,
 		Fields: map[string]string{"client_id": "captured-client"},
 		Declaration: protocol.PluginModelAuthDeclaration{
 			Scopes: []string{"profile"}, Token: &mapping,
@@ -51,6 +59,11 @@ func TestConnectorOAuthPKCE(t *testing.T) {
 			if request.URL.String() != "https://login.example/token" || request.ParseForm() != nil {
 				t.Fatal("the declaration did not retain its token endpoint")
 			}
+			verifier := request.PostForm.Get("code_verifier")
+			checkProof(verifier)
+			if request.Method != http.MethodPost || request.Header.Get("Content-Type") != "application/x-www-form-urlencoded" || len(request.PostForm) != 5 || request.PostForm.Get("redirect_uri") != redirect || verifier == proof {
+				t.Fatal("token request did not preserve the redirect, form or independent verifier")
+			}
 			if request.Form.Get("code") != "private-code" || request.Form.Get("client_id") != "captured-client" || request.Form.Get("grant_type") != "authorization_code" || oauth2.S256ChallengeFromVerifier(request.Form.Get("code_verifier")) != challenge {
 				t.Fatal("the captured proof was not used for token exchange")
 			}
@@ -62,8 +75,14 @@ func TestConnectorOAuthPKCE(t *testing.T) {
 			if err != nil || link.Query().Get("code_challenge_method") != "S256" || link.Query().Get("scope") != "profile" {
 				t.Fatal("PKCE authorization prompt did not preserve its declared inputs")
 			}
+			if prompt.ExpiresAtMs != uint64(clock.Now().Add(5*time.Minute).UnixMilli()) || link.Query().Get("client_id") != "captured-client" || link.Query().Get("response_type") != "code" || link.Query().Get("redirect_uri") != redirect || len(link.Query()) != 7 {
+				t.Fatal("authorization URL parameters or lifetime changed")
+			}
+			proof = link.Query().Get("state")
+			checkProof(proof)
 			challenge = link.Query().Get("code_challenge")
-			callback <- "http://127.0.0.1:12345/auth/callback?code=private-code&state=" + url.QueryEscape(link.Query().Get("state"))
+			checkProof(challenge)
+			callback <- redirect + "?code=private-code&state=" + url.QueryEscape(proof)
 			return nil
 		},
 	})
@@ -158,6 +177,62 @@ func TestAuthorizationIdentity(t *testing.T) {
 			_, err = VerifyIdentity(t.Context(), client, "https://issuer.example", encoded, "client", &nonce, func() time.Time { return now })
 			if (err == nil) != entry.valid {
 				t.Fatalf("identity validation=%v expected valid=%v", err, entry.valid)
+			}
+		})
+	}
+}
+
+func TestPKCELoopbackRedirect(t *testing.T) {
+	declaration := protocol.PluginModelAuthCallback{Path: "/auth/callback"}
+	for _, redirect := range []string{
+		"http://127.0.0.1:0/auth/callback", "http://127.0.0.1:65536/auth/callback", "http://127.0.0.1:001/auth/callback",
+		"http://[127.0.0.1]:12345/auth/callback", "http://localhost:12345/auth/callback", "http://0.0.0.0:12345/auth/callback",
+		"http://example.test@127.0.0.1:12345/auth/callback", "http://127.0.0.1:12345/auth/%63allback", "http://127.0.0.1:12345/auth/callback?",
+	} {
+		if ValidateRedirect(redirect, declaration) == nil {
+			t.Errorf("accepted noncanonical redirect %q", redirect)
+		}
+	}
+}
+
+func TestPKCECallbackFailures(t *testing.T) {
+	for _, tc := range []struct {
+		name, query string
+		want        protocol.ErrorCode
+	}{
+		{"denied", "error=access_denied&state={state}", protocol.ErrorCodePermissionDenied},
+		{"wrong state on denial", "error=access_denied&state=wrong", protocol.ErrorCodeInvalidRequest},
+		{"code and error", "error=access_denied&code=test&state={state}", protocol.ErrorCodeInvalidRequest},
+		{"duplicate", "code=test&code=other&state={state}", protocol.ErrorCodeInvalidRequest},
+		{"expired", "code=test&state={state}", protocol.ErrorCodeExpired},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			const redirect = "http://127.0.0.1:12345/auth/callback"
+			clock := clockwork.NewFakeClockAt(time.Unix(1000, 0))
+			callback := make(chan string, 1)
+			_, err := Run(t.Context(), Input{Clock: clock, Callback: callback, Redirect: redirect, Fields: map[string]string{"client_id": "fixture"},
+				Declaration: protocol.PluginModelAuthDeclaration{Flow: protocol.PluginModelAuthFlow{Kind: "pkce", Data: protocol.PluginModelAuthFlowPkcePayload{
+					Authorize: "https://example.test/authorize", Redirect: protocol.PluginModelAuthRedirectLoopback,
+					Token: protocol.PluginModelAuthEndpoint{Url: "https://example.test/token", Method: protocol.PluginModelAuthMethodPost},
+				}}},
+				Client: &http.Client{Transport: fixtureTransport(func(*http.Request) (*http.Response, error) {
+					t.Fatal("invalid callback reached token exchange")
+					return nil, context.Canceled
+				})},
+				Progress: func(state protocol.ConversationLoginState) error {
+					target, err := url.Parse(state.Data.(protocol.ConversationLoginStateBrowserPayload).AuthorizationUrl)
+					if err != nil {
+						t.Fatal(err)
+					}
+					if tc.want == protocol.ErrorCodeExpired {
+						clock.Advance(5 * time.Minute)
+					}
+					callback <- redirect + "?" + strings.ReplaceAll(tc.query, "{state}", target.Query().Get("state"))
+					return nil
+				},
+			})
+			if f, ok := err.(*protocol.Fault); !ok || f.Code != tc.want {
+				t.Fatalf("want %s, got %v", tc.want, err)
 			}
 		})
 	}

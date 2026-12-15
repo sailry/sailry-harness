@@ -31,6 +31,7 @@ import (
 )
 
 type startupOptions struct {
+	pluginInstall       string
 	disableRemoteHosts  bool
 	Preview             bool
 	Demo                bool

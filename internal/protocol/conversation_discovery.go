@@ -93,8 +93,9 @@ func (value ConversationDiscoveryDraft) MarshalJSON() ([]byte, error) {
 }
 
 type ConversationDiscoveryCatalog struct {
-	Endpoint string                       `json:"endpoint"`
-	Models   []ConversationDiscoveryModel `json:"models"`
+	Authoritative bool                         `json:"authoritative,omitempty"`
+	Endpoint      string                       `json:"endpoint"`
+	Models        []ConversationDiscoveryModel `json:"models"`
 }
 
 func DefaultConversationDiscoveryCatalog() ConversationDiscoveryCatalog {

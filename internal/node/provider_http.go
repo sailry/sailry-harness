@@ -27,6 +27,30 @@ type providerDocument struct {
 	used    time.Time
 }
 
+// providerClient preserves the original redirect, timeout and renewal
+// policies. A package-specific wrapper never mutates a shared client.
+func (node *Node) providerClient(base *http.Client, ref protocol.PluginReference, turn protocol.TurnID) *http.Client {
+	wrap := node.modules.ProviderTransport
+	if wrap == nil || ref.Name == "" || ref.Digest == "" {
+		return base
+	}
+	var turnID string
+	if turn != (protocol.TurnID{}) {
+		turnID = turn.String()
+	}
+	transport := base.Transport
+	if transport == nil {
+		transport = http.DefaultTransport
+	}
+	wrapped := wrap(ref.Name, ref.Digest, turnID, transport)
+	if wrapped == nil {
+		return base
+	}
+	client := *base
+	client.Transport = wrapped
+	return &client
+}
+
 func (node *Node) providerHTTP(ctx context.Context, request protocol.Request) (protocol.Output, error) {
 	if request.Plugin == nil {
 		return protocol.Output{}, &protocol.Fault{Code: protocol.ErrorCodePermissionDenied, Message: "provider resource requires plugin provenance"}
@@ -61,7 +85,8 @@ func (node *Node) providerHTTP(ctx context.Context, request protocol.Request) (p
 		return protocol.Output{}, err
 	}
 	fetch := func() (protocol.PluginHttpResponse, error) {
-		return plugins.ExecuteHTTP(ctx, prepared, authorization.HTTPClient())
+		client := node.providerClient(authorization.HTTPClient(), request.Plugin.Package, protocol.TurnID{})
+		return plugins.ExecuteHTTP(ctx, prepared, client)
 	}
 	var value protocol.PluginHttpResponse
 	if !mutation && capture.Endpoint.CacheTtlMs != nil {

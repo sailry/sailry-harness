@@ -25,6 +25,7 @@ import (
 )
 
 type packageState struct {
+	archiveReview *pluginArchiveReview
 	// projected is what the package views were last built from by the
 	// frame: package results project themselves when they arrive.
 	projected          packageProjection

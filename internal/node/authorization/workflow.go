@@ -2,6 +2,7 @@ package authorization
 
 import (
 	"context"
+	"crypto/subtle"
 	"encoding/json"
 	"maps"
 	"net/http"
@@ -18,6 +19,9 @@ import (
 )
 
 const Deadline = 15 * time.Minute
+
+// PKCEDeadline bounds the lifetime of a browser proof and its loopback listener.
+const PKCEDeadline = 5 * time.Minute
 
 type Input struct {
 	Declaration  protocol.PluginModelAuthDeclaration
@@ -67,7 +71,11 @@ func Run(ctx context.Context, input Input) (Result, error) {
 	defer cancel()
 	done := make(chan struct{})
 	defer close(done)
-	timer := input.Clock.NewTimer(Deadline)
+	limit := Deadline
+	if input.Declaration.Flow.Kind == "pkce" {
+		limit = PKCEDeadline
+	}
+	timer := input.Clock.NewTimer(limit)
 	defer timer.Stop()
 	go func() {
 		select {
@@ -312,8 +320,12 @@ func (input *Input) callback(ctx context.Context, expires time.Time) (string, er
 	defer timer.Stop()
 	select {
 	case value, open := <-input.Callback:
-		if !open {
+		if !open || ctx.Err() != nil {
 			return "", cancelled()
+		}
+		// Both the timer and a late callback can be ready on the same tick.
+		if !input.Clock.Now().Before(expires) {
+			return "", expired()
 		}
 		return value, nil
 	case <-ctx.Done():
@@ -341,7 +353,11 @@ func ValidateRedirect(value string, declaration protocol.PluginModelAuthCallback
 		return nil
 	}
 	target, err := url.Parse(value)
-	if err != nil || target.Scheme != "http" || target.Hostname() != "127.0.0.1" && !(declaration.AllowLocalhost && target.Hostname() == "localhost") || target.Port() == "" || target.Port() == "0" || target.Path != declaration.Path || target.User != nil || target.RawQuery != "" || target.Fragment != "" || target.String() != value {
+	if err != nil || target.Scheme != "http" || target.Hostname() != "127.0.0.1" && !(declaration.AllowLocalhost && target.Hostname() == "localhost") || target.Path != declaration.Path || target.RawPath != "" || target.User != nil || target.ForceQuery || target.RawQuery != "" || target.Fragment != "" || target.String() != value {
+		return invalid()
+	}
+	port, err := strconv.ParseUint(target.Port(), 10, 16)
+	if err != nil || port == 0 || target.Host != target.Hostname()+":"+strconv.FormatUint(port, 10) {
 		return invalid()
 	}
 	if declaration.Port != nil && (target.Port() != strconv.FormatUint(uint64(*declaration.Port), 10) || declaration.RedirectUri != nil && *declaration.RedirectUri != value) {
@@ -368,7 +384,7 @@ func CallbackFields(input, redirect, expected string, allowCode bool) (map[strin
 	}
 	if strings.HasPrefix(value, "http://") || strings.HasPrefix(value, "https://") {
 		target, err := url.Parse(value)
-		if err != nil || target.Fragment != "" || decodeQuery(target.RawQuery) != nil {
+		if err != nil || strings.Contains(value, "#") || decodeQuery(target.RawQuery) != nil {
 			return nil, invalid()
 		}
 		target.RawQuery, target.ForceQuery = "", false
@@ -391,10 +407,13 @@ func CallbackFields(input, redirect, expected string, allowCode bool) (map[strin
 		return nil, invalid()
 	}
 	proof, exists := fields["state"]
-	if proof != expected && (!allowCode || exists) {
+	if (!allowCode || exists) && (expected == "" || subtle.ConstantTimeCompare([]byte(proof), []byte(expected)) != 1) {
 		return nil, invalid()
 	}
-	if _, exists := fields["error"]; exists {
+	if refusal, exists := fields["error"]; exists {
+		if _, hasCode := fields["code"]; hasCode || !bounded(refusal, 16384) || strings.ContainsFunc(refusal, unicode.IsSpace) {
+			return nil, invalid()
+		}
 		return nil, denied()
 	}
 	code := fields["code"]

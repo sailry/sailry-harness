@@ -2,7 +2,6 @@ package live
 
 import (
 	"errors"
-	"slices"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
@@ -188,7 +187,7 @@ func (r *Runtime) syncProviderModels(id string) {
 				return
 			}
 			current, ok := r.provider(id)
-			if !ok {
+			if !ok || (result.Authoritative && current.Revision != p.Revision) {
 				r.setProviderModelDiscovery(id, false, "")
 				return
 			}
@@ -196,22 +195,13 @@ func (r *Runtime) syncProviderModels(id string) {
 			if updated.Preset == nil || (updated.Preset.Source.Kind != "partner" && updated.Preset.Source.Kind != "package") {
 				updated.Binding = nil
 			}
-			updated.Models = slices.Clone(current.Models)
 			enriched := draftModels[current.ID.String()].models
-			for _, found := range result.Models {
-				if idx := slices.IndexFunc(updated.Models, func(m protocol.ConversationModel) bool { return m.ID == found.ID }); idx >= 0 {
-					updated.Models[idx] = nodeproviders.RefreshDiscoveredCapabilities(updated, updated.Models[idx], found.Capabilities)
-					continue
+			nodeproviders.ApplyDiscovery(&updated, result, func(found protocol.ConversationDiscoveryModel) protocol.ConversationModel {
+				if model, ok := enriched[found.ID]; ok {
+					return model
 				}
-				model, has := enriched[found.ID]
-				if !has {
-					model = known[found.ID]
-				}
-				updated.Models = append(updated.Models, model)
-			}
-			if len(updated.Models) > 0 && !slices.ContainsFunc(updated.Models, func(m protocol.ConversationModel) bool { return m.ID == updated.DefaultModel }) {
-				updated.DefaultModel = updated.Models[0].ID
-			}
+				return known[found.ID]
+			})
 			saveReq := r.executeObserved("sync-models-save/"+id, protocol.Command{
 				Kind: "save_provider",
 				Data: protocol.CommandSaveProviderPayload{

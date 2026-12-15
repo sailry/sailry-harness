@@ -463,6 +463,25 @@ menus) the icon declared for that place is drawn in the text color. A name
 that nothing draws shows a puzzle piece. An
 unknown `phosphor:` or `reicon:` name is not a valid navigation icon.
 
+## Website installation links
+
+A desktop product can opt into `PluginInstallScheme` and register the
+same URL scheme in its application bundle. Use a single target per link.
+An official catalog ID opens the plugin details. An HTTPS URL opens a
+local review dialog for a ZIP without requiring a catalog entry.
+
+```js
+const link = scheme + "://plugin-install?url=" + encodeURIComponent(archiveURL)
+const catalogLink = scheme + "://plugin-install?id=" + packageID
+```
+
+Use a public HTTPS address and keep the ZIP within the 128 MiB package
+limit. The app checks each redirect and shows the source, package details
+and requested permissions. The user must confirm installation or replacement
+on the local computer. The installer uses the same bytes that it inspected.
+The link cannot choose a remote host or grant permissions automatically.
+Preview, demo and isolated profiles do not register as URL handlers.
+
 ## Marketplace metadata
 
 The v1 extension may declare `category` (`development`, `documents`, `data`,
@@ -604,6 +623,49 @@ not contribute a native settings renderer. A saved channel retains its stable
 package name and preset ID. Each new turn resolves the enabled package and
 captures its exact resources and request policies. Existing turns retain their
 original capture.
+
+On a visible Desktop workspace or scripted settings page, a package with
+`models.provide` can offer a button that calls `await openProvider(presetID)`
+from `sailry/sdk`. Use an offered preset ID from this package. Desktop opens the
+local channel form with that method selected, or reveals a matching saved
+channel in Settings for sign-in, model updates and removal. The user confirms
+changes through the native controls. The promise reports navigation only.
+`await openProviderHomepage(presetID)` requests the system browser for that
+preset's fixed HTTPS `homepage`. Neither call accepts a URL or a provider ID.
+
+These pages can use `readProviderContexts()` and `nextProviderContexts(cursor)`
+from `sailry/ui` to follow enabled channels with credentials for their own
+offered presets. The result contains `{cursor, connected, providers}`. Entries
+contain `id`, `revision`, `model`, `authentication` and `preset`. Use `id` and
+`revision` for `requestProviderHttp`. Only the provider metric slot receives
+a contribution scope. A channel reference alone does not establish a valid
+session with the service.
+
+With both `models.provide` and `models.authenticate`, the visible local page
+can request `await signOutProvider(id, revision)` for its own plugin-authenticated
+channel. Desktop asks for native confirmation before disconnecting the account.
+The promise reports that the prompt was requested. Observe provider contexts for
+the result. Sign-out keeps the channel and models and removes the local grant.
+
+Public PKCE providers can opt into remote revocation with an HTTPS
+`revocation_endpoint` in the corresponding `model_auth` declaration. Use the
+same origin as the token and refresh endpoints. After confirmation, the Node
+waits for any refresh to finish and sends a form POST with `client_id` and
+`token` containing the latest refresh token. Redirects are refused. The
+endpoint must return HTTP 200. If revocation cannot be confirmed, the account
+remains connected for retry. A rejected refresh requires a new sign-in.
+
+An enabled local package can set `settings_page.account_menu` to `true`
+and provide a settings `entry` to contribute an avatar below Settings.
+The shell uses the first connected channel's account initial when available.
+Opening the avatar mounts a separate, compact instance of that entry. In
+`sailry/sdk`, `accountMenu()` returns true only in this popover. Render the
+identity, status and relevant actions there. The popover releases its view
+on close. It can call `await openAccountSettings(tab)` to open the same
+package's local settings page. Use `accountSettingsTab()` during page
+initialization to read that optional tab ID, or an empty string by default.
+The package defines its own tab IDs, limited to 128 bytes without control
+characters. A provider preset can also use `openProvider` from the menu.
 
 Presets may share a source-scoped `brand` for one channel group. Optional
 `brand_display` uses the existing navigation label, locales and icon contract;
@@ -809,7 +871,13 @@ choice to `service_tier: "priority"` and `speed: "ultrafast"` to
 
 `prepare`, `prepare_discovery` and `decode_discovery` receive `settings`: the
 installed package's resolved non-secret settings, read when the request is
-captured, or an empty object. `decode_discovery` may return
+captured, or an empty object. A plugin-authenticated model adapter can return
+`authoritative: true` alongside `models` in `decode_discovery` when the
+response lists every model available to the account. Login and channel
+refresh then remove absent models, including all models for an empty list.
+Return an error for incomplete responses. Other catalogs merge by default.
+
+`decode_discovery` may return
 `capabilities.options` for a model: at most 16 named JSON values of at most
 4096 bytes in total. Sailry saves them with the model, replaces them at the next
 discovery and passes them back in `prepare` as `options`; a provider policy of

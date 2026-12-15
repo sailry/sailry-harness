@@ -72,6 +72,25 @@ func providerEditorDialog(c *ui.Context, m *Controller) {
 	}
 }
 
+// Resolve names when drawing the picker so a locale change does not
+// require reloading the catalog or renaming any saved channels.
+func providerLabel(c *ui.Context, name string, locales map[string]string) string {
+	if c != nil && len(locales) != 0 {
+		if label := strings.TrimSpace(locales[i18n.Match(c.Locale())]); label != "" {
+			return label
+		}
+	}
+	return name
+}
+
+func localizedMethod(c *ui.Context, b *preview.Brand, x preview.Method) preview.Method {
+	if x.Name == b.Name {
+		x.Name = providerLabel(c, b.Name, b.Locales)
+	}
+	x.Name = providerLabel(c, x.Name, x.Locales)
+	return x
+}
+
 // loginLabel names an account sign-in: the account's product (ChatGPT,
 // Claude), else the method.
 func loginLabel(c *ui.Context, x preview.Method) string {
@@ -156,7 +175,10 @@ func brandPicker(c *ui.Context, m *Controller, node string, before, after func()
 				if len(methods) == 0 {
 					continue
 				}
-				x := choice{b, methods, b.Name, b.ID}
+				for j := range methods {
+					methods[j] = localizedMethod(c, b, methods[j])
+				}
+				x := choice{b, methods, providerLabel(c, b.Name, b.Locales), b.ID}
 				if access == "provider_access_login" && len(methods) == 1 {
 					x.label = loginLabel(c, methods[0])
 					if icons.Brand(methods[0].Icon) != nil {
@@ -186,8 +208,9 @@ func methodList(c *ui.Context, m *Controller) {
 	}
 	ui.Column(c.Key("methods")).Padding(12, 12, 24, 12).Children(func() {
 		ui.Row(c).Gap(12).Padding(0, 0, 16, 0).AlignItems(ui.Center).Children(func() {
-			ui.Row(c).Size(32, 32).Center().Children(func() { kit.Tile(c, e.brand.Name, icons.Brand(e.brand.ID)) })
-			ui.Text(c, e.brand.Name).FontSize(kit.PageTitleFont).SingleLine()
+			name := providerLabel(c, e.brand.Name, e.brand.Locales)
+			ui.Row(c).Size(32, 32).Center().Children(func() { kit.Tile(c, name, icons.Brand(e.brand.ID)) })
+			ui.Text(c, name).FontSize(kit.PageTitleFont).SingleLine()
 		})
 		settings.ModalList(c, "list", "", "", "", len(e.methods), func() {
 			for _, x := range e.methods {

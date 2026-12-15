@@ -193,6 +193,7 @@ func (r *renderer) render(c *ui.Context, m settings.MarketScope) {
 		}
 		r.width = min(width, marketWidth) - 2*marketInset
 		bar.Padding(16, marketInset, 0, marketInset).Children(func() { r.toolbar(c, m) })
+		r.openLinkedPlugin(c, m)
 		if r.query != m.MarketQuery {
 			r.scroll.Y = 0
 			r.query = m.MarketQuery
@@ -225,6 +226,30 @@ func (r *renderer) render(c *ui.Context, m settings.MarketScope) {
 			})
 		})
 	})
+}
+
+// Review the exact match only after the toolbar has applied its current
+// source and cleared any details inherited from an earlier scope.
+func (r *renderer) openLinkedPlugin(c *ui.Context, m settings.MarketScope) {
+	id := m.LinkedPlugin
+	if id == "" {
+		return
+	}
+	r.category, r.installed = "", false
+	if !m.MarketLoad.Loaded || m.MarketLoad.Loading {
+		return
+	}
+	m.LinkedPlugin = ""
+	if m.Offline || m.MarketFailed || m.MarketQuery != id || m.MarketKind != pluginCatalog ||
+		m.ActiveSourceID(protocol.MarketKindPlugins, c.Locale()) != string(protocol.PluginCatalogSourceOfficial) {
+		return
+	}
+	for _, row := range m.MarketPlugins {
+		if row.ID == id && row.Official {
+			m.ShowDetails(settings.DetailPlugin, id)
+			return
+		}
+	}
 }
 
 // The toolbar stays outside the scrolling viewport. The tab list keeps its

@@ -20,7 +20,8 @@ func TestPackageBrandMark(t *testing.T) {
 	}
 	entry.Preset.ID, entry.Preset.Name, entry.Preset.Brand, entry.Preset.Offered = "markless-global", "Markless International", &brand, true
 	entry.Preset.Auth.Kind = "plugin"
-	entry.Preset.BrandDisplay = &protocol.PluginDesktopNavigation{Label: "Markless", Icon: &protocol.PluginDesktopIcon{
+	entry.Preset.Locales = map[string]string{"fr": "Accès international"}
+	entry.Preset.BrandDisplay = &protocol.PluginDesktopNavigation{Label: "Markless", Locales: map[string]string{"fr": "Marque"}, Icon: &protocol.PluginDesktopIcon{
 		Kind: "Svg", Data: protocol.PluginDesktopIconSvgPayload{Svg: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 8 8"><circle cx="4" cy="4" r="4" fill="currentColor"/></svg>`},
 	}}
 	key := presetBrand(entry)
@@ -43,6 +44,9 @@ func TestPackageBrandMark(t *testing.T) {
 	brands := r.providerCatalogBrands
 	if len(brands) != 1 || brands[0].Node != node.String() || brands[0].ID != qualified || brands[0].Name != "Markless" || len(brands[0].Methods) != 1 {
 		t.Fatalf("brands = %+v", brands)
+	}
+	if brands[0].Locales["fr"] != "Marque" || brands[0].Methods[0].Locales["fr"] != "Accès international" {
+		t.Fatal("preset and brand translations must remain distinct")
 	}
 	// The collection's own mark is not replaced by a declared one.
 	before := icons.Brand("openai")

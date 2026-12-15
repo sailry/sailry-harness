@@ -6,9 +6,11 @@ import (
 	"html"
 	"net"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -16,6 +18,7 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/kit"
 	"github.com/sailry/sailry-harness/internal/desktop/settings"
+	"github.com/sailry/sailry-harness/internal/node/authorization"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
@@ -57,17 +60,49 @@ type liveAuthorization struct {
 	ctx        context.Context
 	recovery   *controllerLoginRecovery
 	connected  bool
+	loopback   *providerLoopback
 }
 
-func (r *Runtime) localAuthorization(ctx context.Context, presentation *protocol.PluginModelAuthPresentation, locale string) (*string, <-chan string, bool, error) {
+// The callback listener must be bound before the Node can construct the
+// browser URL. Only that URL can arm this attempt's one-shot listener.
+type providerLoopback struct {
+	redirect string
+	state    atomic.Pointer[string]
+}
+
+func (l *providerLoopback) arm(raw string) bool {
+	target, err := url.Parse(raw)
+	if err != nil {
+		return false
+	}
+	q, err := url.ParseQuery(target.RawQuery)
+	if err != nil || len(q["redirect_uri"]) != 1 || q.Get("redirect_uri") != l.redirect || len(q["state"]) != 1 || q.Get("state") == "" {
+		return false
+	}
+	proof := q.Get("state")
+	return l.state.CompareAndSwap(nil, &proof) || *l.state.Load() == proof
+}
+
+func (l *providerLoopback) accepts(callback string) bool {
+	proof := l.state.Load()
+	if proof == nil {
+		return false
+	}
+	// A bound denial is also a terminal result. The Node independently
+	// validates the callback and never exchanges a denial for a token.
+	_, err := authorization.CallbackFields(callback, l.redirect, *proof, false)
+	return err == nil || faultCode(err) == protocol.ErrorCodePermissionDenied
+}
+
+func (r *Runtime) localAuthorization(ctx context.Context, presentation *protocol.PluginModelAuthPresentation, locale string, loopback *providerLoopback) (*string, <-chan string, bool, error) {
 	catalog := i18n.New()
 	if root := r.localRuntime(); root.App != nil && root.App.Settings != nil {
 		catalog = catalog.WithProductName(root.App.Settings.DisplayProductName)
 	}
-	return localAuthorization(ctx, presentation, locale, catalog)
+	return localAuthorization(ctx, presentation, locale, catalog, loopback)
 }
 
-func localAuthorization(ctx context.Context, presentation *protocol.PluginModelAuthPresentation, locale string, catalog *i18n.Catalog) (*string, <-chan string, bool, error) {
+func localAuthorization(ctx context.Context, presentation *protocol.PluginModelAuthPresentation, locale string, catalog *i18n.Catalog, loopback *providerLoopback) (*string, <-chan string, bool, error) {
 	path, port, manual, needed, localhost := "/auth/callback", uint16(0), false, false, false
 	if presentation != nil {
 		switch presentation.Kind {
@@ -106,7 +141,12 @@ func localAuthorization(ctx context.Context, presentation *protocol.PluginModelA
 	redirect := "http://" + address + path
 	returned := make(chan string, 1)
 	var once sync.Once
-	server := &http.Server{MaxHeaderBytes: 16 * 1024}
+	server := &http.Server{MaxHeaderBytes: 16 * 1024, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 10 * time.Second, IdleTimeout: 5 * time.Second}
+	var stop context.CancelFunc
+	if loopback != nil {
+		loopback.redirect = redirect
+		ctx, stop = context.WithTimeout(ctx, authorization.PKCEDeadline)
+	}
 	page := fmt.Sprintf(`<!doctype html>
 <html lang="%s">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>%s</title></head>
@@ -120,7 +160,9 @@ func localAuthorization(ctx context.Context, presentation *protocol.PluginModelA
 		writer.Header().Set("Referrer-Policy", "no-referrer")
 		writer.Header().Set("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'")
 		writer.Header().Set("Content-Type", "text/html; charset=utf-8")
-		if request.Method != http.MethodGet || request.URL.Path != path || len(request.URL.RawQuery) > 16*1024 {
+		callback := redirect + "?" + request.URL.RawQuery
+		if request.Method != http.MethodGet || request.Host != address || request.URL.IsAbs() || request.URL.EscapedPath() != path ||
+			len(callback) > 16*1024 || loopback != nil && !loopback.accepts(callback) {
 			writer.WriteHeader(http.StatusBadRequest)
 			return
 		}
@@ -136,7 +178,10 @@ func localAuthorization(ctx context.Context, presentation *protocol.PluginModelA
 			_, _ = writer.Write([]byte(page))
 			_ = http.NewResponseController(writer).Flush()
 			select {
-			case returned <- redirect + "?" + request.URL.RawQuery:
+			case returned <- callback:
+				if stop != nil {
+					stop()
+				}
 			case <-ctx.Done():
 			}
 		})
@@ -144,7 +189,12 @@ func localAuthorization(ctx context.Context, presentation *protocol.PluginModelA
 			writer.WriteHeader(http.StatusConflict)
 		}
 	})
-	go func() { _ = server.Serve(listener) }()
+	go func() {
+		if stop != nil {
+			defer stop()
+		}
+		_ = server.Serve(listener)
+	}()
 	go func() {
 		<-ctx.Done()
 		_ = server.Close()
@@ -276,7 +326,13 @@ func (r *Runtime) startProviderLoginFor(id string, recovery *controllerLoginReco
 		presentation = entry.Login
 	}
 	ctx, cancel := context.WithCancel(r.ctx)
-	redirect, returned, manual, err := r.localAuthorization(ctx, presentation, r.packageLocale())
+	var loopback *providerLoopback
+	if presentation != nil && presentation.Kind == "pkce" {
+		if value, ok := detail[protocol.PluginModelAuthPresentationPkcePayload](presentation.Data); ok && value.Redirect == protocol.PluginModelAuthRedirectLoopback {
+			loopback = &providerLoopback{}
+		}
+	}
+	redirect, returned, manual, err := r.localAuthorization(ctx, presentation, r.packageLocale(), loopback)
 	if err != nil {
 		cancel()
 		r.providerLoginFinished(provider.ID, false)
@@ -285,7 +341,7 @@ func (r *Runtime) startProviderLoginFor(id string, recovery *controllerLoginReco
 		})
 		return
 	}
-	attempt := &liveAuthorization{provider: id, ctx: ctx, cancel: cancel, title: provider.Name, recovery: recovery}
+	attempt := &liveAuthorization{loopback: loopback, provider: id, ctx: ctx, cancel: cancel, title: provider.Name, recovery: recovery}
 	r.authorizations.provider = attempt
 	view := &settings.Authorization{Title: provider.Name, Flow: settings.FlowStarting, Callback: manual}
 	attempt.view = view
@@ -438,6 +494,13 @@ func (r *Runtime) applyProviderLogin(c *ui.Context, attempt *liveAuthorization, 
 		return
 	}
 	expiry, terminal := projectAuthorization(view, value.State)
+	if value.State.Kind == "browser" && attempt.loopback != nil && !attempt.loopback.arm(view.URL) {
+		view.URL, view.Flow = "", settings.FlowFailed
+		attempt.cancel()
+		r.abandonLogin("cancel_provider_login", protocol.CommandCancelProviderLoginPayload{Attempt: attempt.id}, nil)
+		r.providerLoginFinished(providerIDFromString(attempt.provider), false)
+		return
+	}
 	if providerUI := r.App.ProviderUI; value.State.Kind == "browser" && view.URL != "" && providerUI != nil && providerUI.ProviderAuthorization() == view {
 		c.OpenURL(view.URL)
 	}

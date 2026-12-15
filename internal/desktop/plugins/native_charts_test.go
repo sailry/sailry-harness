@@ -5,7 +5,9 @@ import (
 	"fmt"
 	"image"
 	"math"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
@@ -95,4 +97,81 @@ func renderTestHeatmap(binding *NativeBinding, view *ui.Context, props map[strin
 		binding.renderHeatmap(view, source)
 	}
 	return err
+}
+
+func TestLineChartBounds(t *testing.T) {
+	for _, body := range []string{
+		`{"points":[]}`,
+		`{"points":[{"value":null}]}`,
+		`{"points":[{"value":-1}]}`,
+		`{"points":[{"value":1e309}]}`,
+		`{"points":[{"value":1}],"height":95}`,
+		`{"points":[{"value":1}],"height":481}`,
+		`{"points":[{"value":1}],"color":"chart_9"}`,
+		`{"points":[` + strings.Repeat(`{"value":0},`, 256) + `{"value":0}]}`,
+	} {
+		var props map[string]json.RawMessage
+		if err := json.Unmarshal([]byte(body), &props); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := parseLineChart(props); err == nil {
+			t.Errorf("unexpectedly accepted %.120s", body)
+		}
+	}
+	source, err := parseLineChart(map[string]json.RawMessage{"points": json.RawMessage(`[{"value":0}]`)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := source.Points[0]; got.x != .5 || got.y != 0 || got.Tooltip != "0" {
+		t.Errorf("single zero should sit at baseline center: %+v", got)
+	}
+}
+
+func TestLineChart(t *testing.T) {
+	binding := NewNativeBinding(t.Context())
+	element := NativeElement{ID: 1, Module: "sailry/ui", Export: "LineChart", Props: json.RawMessage(`["trend",{"height":100,"points":[
+    {"label":"12/9","value":12},{"label":"12/10","value":64},{"label":"12/11","value":33},
+    {"label":"12/12","value":92,"tooltip":"92 samples"},{"label":"12/13","value":71},{"label":"12/14","value":41},{"label":"Today","value":100}]}]`)}
+	element.cached()
+	var renderErr error
+	tester := ui.NewTester(func(view *ui.Context) {
+		theme.Apply(view, "", theme.Dark)
+		ui.Column(view).Fill().Padding(30, 0).Background(theme.Of(view).Surface).Children(func() {
+			_, renderErr = binding.renderChart(view, element, nil, nil)
+		})
+	}, 700, 250)
+	tester.Frame()
+	if renderErr != nil {
+		t.Fatal(renderErr)
+	}
+	for _, label := range []string{"12/9", "12/12", "Today"} {
+		if !tester.HasText(label) {
+			t.Fatalf("missing label %q in %v", label, tester.Texts())
+		}
+	}
+	frame := tester.Image()
+	// The stroke and shaded area under the central peak both carry
+	// the default blue series color. The area fades toward the baseline.
+	var blueStroke bool
+	for y := 30; y < 75; y++ {
+		c := frame.RGBAAt(325, y)
+		if int(c.B)-int(c.R) > 60 {
+			blueStroke = true
+		}
+	}
+	high, low := frame.RGBAAt(325, 60), frame.RGBAAt(325, 95)
+	if !blueStroke || high.B <= low.B {
+		t.Fatalf("missing stroke or gradient: stroke=%v, high=%v, low=%v", blueStroke, high, low)
+	}
+	for _, hover := range []struct {
+		x, y  float32
+		value string
+	}{{350, 70, "92 samples"}, {676, 39, "100"}} {
+		tester.Move(hover.x, hover.y)
+		tester.Frame()
+		tester.Advance(time.Second)
+		if !tester.HasText(hover.value) {
+			t.Fatalf("missing tooltip %q: %v", hover.value, tester.Texts())
+		}
+	}
 }

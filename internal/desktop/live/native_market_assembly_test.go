@@ -34,11 +34,8 @@ func (source *nativeMarketTransport) Subscribe(ctx context.Context, topic protoc
 }
 
 func TestNativeMarketAssembly(t *testing.T) {
-	for _, includeMarket := range []bool{true, false} {
-		name := "without-market"
-		if includeMarket {
-			name = "default"
-		}
+	for _, name := range []string{"default", "without-market", "plugin-link", "missing-link", "installed-link", "switched-link"} {
+		includeMarket := name != "without-market"
 		t.Run(name, func(t *testing.T) {
 			const pluginName = "fixture-tool"
 			const pluginLabel = "Fixture Tool"
@@ -66,7 +63,10 @@ func TestNativeMarketAssembly(t *testing.T) {
 			installed.Summary.Revision, installed.Summary.Enabled = 3, true
 			snapshot := protocol.DefaultSnapshot()
 			snapshot.Node, snapshot.Projects, snapshot.Worktrees = protocol.NodeID{1}, []protocol.Project{project}, []protocol.Worktree{tree}
-			if !includeMarket {
+			if !includeMarket || name == "installed-link" {
+				if name == "installed-link" {
+					installed.Origin = nil
+				}
 				snapshot.Plugins = []protocol.PluginSummary{installed.Summary}
 			}
 			source := &nativeMarketTransport{
@@ -215,8 +215,60 @@ func TestNativeMarketAssembly(t *testing.T) {
 			}
 			market := i18n.New(marketModule.Locales).In("en", "market_title")
 			if includeMarket {
-				click(ui.RoleButton, market, false)
-				click(ui.RoleButton, pluginLabel, false)
+				switch name {
+				case "installed-link":
+					root.OpenPluginInstall(pluginName)
+					until("installed local package", func() bool { return app.Settings.Details != nil && app.Settings.Details.ID == pluginName })
+					if app.Page != shell.SettingsPage || len(requests("search_plugin_catalog")) != 0 || len(requests("install_catalog_plugin")) != 0 {
+						t.Fatal("opening an installed package consulted or replaced it from the market")
+					}
+					return
+				case "switched-link":
+					root.OpenPluginInstall(pluginName)
+					tester.Frame()
+					if app.Settings.LinkedPlugin != pluginName {
+						t.Fatal("expected an outstanding local lookup")
+					}
+					app.Settings.ManagedNode = protocol.NodeID{9}.String()
+					tester.Frame()
+					if app.Settings.LinkedPlugin != "" || app.Settings.Details != nil {
+						t.Fatal("the linked review survived a target change")
+					}
+					app.Settings.ManagedNode = ""
+					until("local search after switching back", func() bool { return len(app.Settings.MarketPlugins) > 0 })
+					if app.Settings.Details != nil || len(requests("install_catalog_plugin")) != 0 {
+						t.Fatal("a stale response reopened or installed the plugin")
+					}
+					return
+				case "plugin-link", "missing-link":
+					app.Settings.ManagedNode = protocol.NodeID{9}.String()
+					app.Settings.SelectSource(protocol.MarketKindPlugins, string(protocol.PluginCatalogSourceThirdParty))
+					id := pluginName
+					if name == "missing-link" {
+						id = "fixture"
+					}
+					root.OpenPluginInstall(id)
+					until("official search", func() bool {
+						return app.Page == shell.MarketPage && app.Settings.LinkedPlugin == "" && app.Settings.MarketLoad.Loaded
+					})
+					search := requests("search_plugin_catalog")
+					if app.Settings.ManagedNode != "" || len(search) != 1 || len(requests("install_catalog_plugin")) != 0 {
+						t.Fatal("link must only review an official plugin locally")
+					}
+					query := search[0].Command.Data.(protocol.CommandSearchPluginCatalogPayload)
+					if query.Query != id || query.SourceID != string(protocol.PluginCatalogSourceOfficial) || query.Source != protocol.PluginCatalogSourceOfficial {
+						t.Fatalf("unexpected plugin lookup %+v", query)
+					}
+					if name == "missing-link" {
+						if app.Settings.Details != nil {
+							t.Fatal("opened a partial plugin match")
+						}
+						return
+					}
+				default:
+					click(ui.RoleButton, market, false)
+					click(ui.RoleButton, pluginLabel, false)
+				}
 				tester.Advance(250 * time.Millisecond)
 				tester.Frame()
 				if app.Settings.Details == nil || app.Settings.Details.ID != pluginName {

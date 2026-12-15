@@ -14,6 +14,7 @@ import (
 
 func (r *Runtime) packageDialogs(c *ui.Context) {
 	r.skillSelectionDialog(c)
+	r.pluginArchiveDialog(c)
 	// Settings pages draw a package's configuration themselves.
 	if r.App.Page != shell.SettingsPage {
 		settings.PackageConfigurationDialog(c, r.App.Settings.Model)

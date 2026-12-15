@@ -1497,6 +1497,11 @@ provider_key_failed: Schlüssel konnte nicht gelesen werden
 provider_query_failed: Abfrage fehlgeschlagen; versuchen Sie es erneut
 provider_discovered: Die Modelle aktualisiert
 provider_login_models_failed: Verbunden, aber Modelle sind nicht verfügbar; versuchen Sie erneut, Modelle zu aktualisieren
+provider_disconnect: Konto trennen
+provider_logout_effect: Sitzungen mit diesem Konto müssen erneut angemeldet werden
+provider_logout_failed: Trennung fehlgeschlagen; versuchen Sie es erneut
+provider_logout_unknown: Trennen unbestätigt; erneut versuchen
+provider_logout_done: Getrennt
 authorization_callback_received: Authorization response received
 authorization_callback_return: Return to %{app} to check the sign-in result. You can close this tab.
 provider_revision_changed: Konfiguration geändert; Editor neu öffnen
@@ -2400,3 +2405,13 @@ voice_chat_speaking: Spreche
 voice_chat_failed: Sprachchat fehlgeschlagen
 voice_chat_unavailable: Bitte Spracherkennung und Sprachausgabe einrichten
 dictation_api_missing: Bitte Spracherkennung einrichten
+plugins_link_title: Plugin installieren
+plugins_link_trust: Installiere nur Plugins aus vertrauenswürdigen Quellen. Das Plugin wird auf diesem Computer installiert.
+plugins_link_incompatible: Dieses Plugin ist mit dieser Version nicht kompatibel.
+plugins_installed_success: Plugin installiert
+plugins_view_load_failed: Erweiterung konnte nicht geöffnet werden
+plugins_identifier: Kennung
+plugins_version: Version
+plugins_already_installed: Installiert
+plugins_name: Name des Pakets
+plugins_read_failed: Konnte Plugin-Informationen nicht lesen

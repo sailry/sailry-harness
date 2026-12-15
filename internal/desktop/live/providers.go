@@ -235,7 +235,7 @@ func (r *Runtime) applyPresets(listing protocol.ConversationPresetsListing) {
 	r.providerPresets = map[string]protocol.ConversationPresetsEntry{}
 	r.providerBrands = map[string]string{}
 	node := r.controller.Target().String()
-	bases := map[string]string{}
+	bases := map[string]protocol.PluginDesktopNavigation{}
 	for _, entry := range listing.Entries {
 		p := entry.Preset
 		brand := presetBrand(entry)
@@ -254,9 +254,9 @@ func (r *Runtime) applyPresets(listing protocol.ConversationPresetsListing) {
 			base = brand[separator+1:]
 		}
 		if p.ID == base {
-			bases[key] = p.Name
+			bases[key] = protocol.PluginDesktopNavigation{Label: p.Name, Locales: p.Locales}
 			if p.BrandDisplay != nil {
-				bases[key] = p.BrandDisplay.Label
+				bases[key] = *p.BrandDisplay
 			}
 		}
 	}
@@ -271,24 +271,24 @@ func (r *Runtime) applyPresets(listing protocol.ConversationPresetsListing) {
 			r.providerPresets[fmt.Sprintf("%s/%s:%s/%d", node, source, p.ID, i)] = entry
 		}
 		key := providerBrandKey(node, entry)
+		display, ok := bases[key]
+		if p.BrandDisplay != nil {
+			display = *p.BrandDisplay
+		} else if !ok {
+			display = protocol.PluginDesktopNavigation{Label: p.Name, Locales: p.Locales}
+		}
 		if _, named := r.providerBrands[key]; !named || p.Offered && !slices.ContainsFunc(brands, func(v viewmodel.Brand) bool { return v.ID == key }) {
-			name := p.Name
-			if p.BrandDisplay != nil {
-				name = p.BrandDisplay.Label
-			} else if base, ok := bases[key]; ok {
-				name = base
-			}
-			r.providerBrands[key] = name
+			r.providerBrands[key] = display.Label
 		}
 		if !p.Offered {
 			continue
 		}
 		index := slices.IndexFunc(brands, func(v viewmodel.Brand) bool { return v.ID == key })
 		if index < 0 {
-			brands = append(brands, viewmodel.Brand{Node: node, ID: key, Name: r.providerBrands[key]})
+			brands = append(brands, viewmodel.Brand{Node: node, ID: key, Name: display.Label, Locales: display.Locales})
 			index = len(brands) - 1
 		}
-		method := viewmodel.Method{Node: node, ID: node + "/" + source + ":" + p.ID, Name: p.Name, Icon: p.ID, Access: "provider_access_key", Auth: viewmodel.AuthKey}
+		method := viewmodel.Method{Node: node, ID: node + "/" + source + ":" + p.ID, Name: p.Name, Locales: p.Locales, Icon: p.ID, Access: "provider_access_key", Auth: viewmodel.AuthKey}
 		switch p.Auth.Kind {
 		case "builtin":
 			method.Access, method.Login = "provider_access_login", "provider_access_login"

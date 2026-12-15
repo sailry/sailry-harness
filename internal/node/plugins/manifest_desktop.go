@@ -48,6 +48,9 @@ func validateDesktopExtension(extension protocol.PluginExtension) error {
 		}
 	}
 	if settings := extension.SettingsPage; settings != nil {
+		if settings.AccountMenu && settings.Entry == nil {
+			return packageFault("plugin account menu requires a settings entry")
+		}
 		if !settings.Navigation.Valid() || settings.Entry != nil && (!namespacePath(*settings.Entry) ||
 			!strings.HasSuffix(*settings.Entry, ".js") && !strings.HasSuffix(*settings.Entry, ".mjs") ||
 			desktop == nil || !slices.Contains(desktop.Resources, *settings.Entry)) {

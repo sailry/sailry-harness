@@ -3,6 +3,7 @@ package plugins
 import (
 	"bytes"
 	"encoding/json"
+	"net/url"
 	"slices"
 	"strings"
 	"unicode"
@@ -344,6 +345,9 @@ func validateModels(extension protocol.PluginExtension) error {
 			(auth.Exchange != nil || auth.Flow.Kind == "script") && !has(protocol.PluginActionInspectCredentials) {
 			return packageFault("plugin model sign-in requires an undeclared action")
 		}
+		if auth.RevocationEndpoint != nil && !ValidProviderRevocation(auth) {
+			return packageFault("invalid public OAuth revocation endpoint")
+		}
 		if !validWarning(auth.Warning) {
 			return packageFault("invalid plugin model sign-in warning")
 		}
@@ -502,4 +506,31 @@ func validatePrograms(extension protocol.PluginExtension) error {
 		}
 	}
 	return nil
+}
+
+// ValidProviderRevocation accepts a fixed endpoint on the PKCE token origin.
+// Recheck the captured declaration before any credential leaves the Node.
+func ValidProviderRevocation(auth protocol.PluginModelAuthDeclaration) bool {
+	if auth.RevocationEndpoint == nil || auth.Flow.Kind != "pkce" || auth.Authentication != nil ||
+		auth.Client.ClientSecretSetting != nil || auth.Client.ClientID == nil && auth.Client.ClientIdSetting == nil ||
+		auth.Token == nil || auth.Token.Refresh == nil || auth.Refresh == nil {
+		return false
+	}
+	var flow protocol.PluginModelAuthFlowPkcePayload
+	raw, err := json.Marshal(auth.Flow.Data)
+	if err != nil || json.Unmarshal(raw, &flow) != nil {
+		return false
+	}
+	endpoint := *auth.RevocationEndpoint
+	u, err := url.Parse(endpoint)
+	if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.ForceQuery || strings.ContainsAny(endpoint, "#{}\\ \t\r\n") {
+		return false
+	}
+	for _, raw := range []string{flow.Token.Url, auth.Refresh.Request.Url} {
+		target, err := url.Parse(raw)
+		if err != nil || target.Scheme != "https" || target.User != nil || !strings.EqualFold(target.Host, u.Host) {
+			return false
+		}
+	}
+	return true
 }

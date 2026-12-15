@@ -48,6 +48,7 @@ func (storage *Store) Close() error {
 	}
 	if storage.Node != nil {
 		errs = append(errs, storage.Node.Close())
+		forgetProviderGrantKey(storage.NodeID)
 	}
 	return errors.Join(errs...)
 }

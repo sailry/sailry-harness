@@ -57,6 +57,9 @@ type Options struct {
 	// MyGo uses NativeName for preferences and its instance lock. An empty
 	// value keeps the name MyGo derives from the bundle or executable.
 	NativeName string
+	// PluginInstallScheme opts the packaged desktop into catalog and custom
+	// archive links. The product must also declare it in MyGo urlSchemes.
+	PluginInstallScheme string
 }
 
 type desktopWindow struct {
@@ -477,6 +480,29 @@ func runInterface(ctx context.Context, cancel context.CancelFunc, config Options
 			_ = speech.Close()
 		}
 	}()
+	pluginLinks := config.PluginInstallScheme != "" && !options.Preview && !options.Demo && options.DataDir == ""
+	if pluginLinks {
+		// The macOS bundle declares the handler. Portable desktop builds
+		// may have no installer to register the current executable.
+		if runtime.GOOS != "darwin" && mygo.App.IsPackaged() && !mygo.App.IsURLSchemeRegistered(config.PluginInstallScheme) {
+			if err := mygo.App.RegisterURLScheme(config.PluginInstallScheme); err != nil {
+				log.Printf("desktop URL registration: %v", err)
+			}
+		}
+		// MyGo delivers both launch URLs and URLs forwarded by the instance
+		// lock. Register before Run for macOS open events during startup.
+		listen(mygo.App.OnOpenURL(func(raw string) {
+			id := pluginInstallTarget(config.PluginInstallScheme, raw)
+			if id == "" {
+				return
+			}
+			mygo.App.WhenReady(func() {
+				if entry := raiseWindow(); entry != nil && entry.live != nil {
+					entry.live.OpenPluginInstall(id)
+				}
+			})
+		}))
+	}
 	mygo.App.WhenReady(func() {
 		windowPrefs.directory, _ = mygo.App.Path(mygo.PathUserData)
 		if backend.Preferences != nil {
@@ -523,8 +549,21 @@ func runInterface(ctx context.Context, cancel context.CancelFunc, config Options
 		if updates != nil && updates.Service != nil {
 			updates.Service.Startup()
 		}
-		// Another launch of the default profile hands over to this one.
-		listen(mygo.App.OnSecondInstance(func([]string, string) { raiseWindow() }))
+		// A plain development executable lacks MyGo's packaged scheme
+		// metadata. Process its arguments directly, once, without registering
+		// the temporary executable as a system URL handler.
+		plain := pluginLinks && !mygo.App.IsPackaged()
+		if plain && options.pluginInstall != "" && active != nil && active.live != nil {
+			active.live.OpenPluginInstall(options.pluginInstall)
+		}
+		listen(mygo.App.OnSecondInstance(func(args []string, _ string) {
+			entry := raiseWindow()
+			if plain && len(args) == 1 && entry != nil && entry.live != nil {
+				if id := pluginInstallTarget(config.PluginInstallScheme, args[0]); id != "" {
+					entry.live.OpenPluginInstall(id)
+				}
+			}
+		}))
 		listen(mygo.App.OnNotificationClick(func(id string) {
 			if noticeTray != nil {
 				id = noticeTray.logicalID(id)

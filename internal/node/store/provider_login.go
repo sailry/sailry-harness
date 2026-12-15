@@ -469,6 +469,14 @@ func CompleteProviderRenewal(ctx context.Context, db *sql.Conn, node protocol.No
 		saved.Provider.Authentication != renewal.Capture.Provider.Authentication || !reflect.DeepEqual(capture.Target, renewal.Capture.Target) || !renewal.Grant.SameAccount(grant) {
 		return nil, fault(protocol.ErrorCodeRevisionConflict, "provider authorization changed during renewal")
 	}
+	if grant.RenewalRejected && grant.Kind == protocol.AuthenticationPlugin && capture.Target.Declaration.RevocationEndpoint != nil {
+		changes, err := clearProviderAccount(ctx, db, node, saved, renewal.Credential)
+		if err != nil {
+			return nil, err
+		}
+		quotaChanges, err := ReconcileProviderQuotas(ctx, db, node)
+		return append(changes, quotaChanges...), err
+	}
 	grant.RenewalPending = false
 	changed := !reflect.DeepEqual(grant, renewal.Grant)
 	if grant.Record == nil && (grant.Access != renewal.Grant.Access || grant.ExpiresAtMs != renewal.Grant.ExpiresAtMs) {

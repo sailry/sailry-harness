@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"maps"
+	"strings"
 
 	"github.com/sailry/sailry-harness/internal/node/authorization"
 	"github.com/sailry/sailry-harness/internal/protocol"
@@ -50,17 +51,29 @@ func (owner oauthGrantOwner) replace(ctx context.Context, db *sql.Conn, id strin
 	return err
 }
 
-func splitProviderGrants(saved *providerConfiguration) map[string]protocol.Secret {
+func splitProviderGrants(ctx context.Context, db *sql.Conn, saved *providerConfiguration) (map[string]protocol.Secret, error) {
 	grants := map[string]protocol.Secret{}
 	saved.Authorizations = maps.Clone(saved.Authorizations)
 	for id, auth := range saved.Authorizations {
 		if auth.Key != nil && auth.Authentication != "" && auth.Authentication != protocol.AuthenticationApiKey {
-			grants[id.String()] = *auth.Key
+			value := *auth.Key
+			if usesPKCE(auth) {
+				sealed, err := sealProviderGrant(ctx, db, saved.ID, id, auth.Revision, value)
+				if err != nil {
+					return nil, err
+				}
+				value = sealed
+			}
+			grants[id.String()] = value
 			auth.Key = nil
 			saved.Authorizations[id] = auth
+		} else if auth.locked != nil && auth.Revision == auth.locked.revision {
+			// An unavailable key must not erase a held grant on an unrelated save.
+			// Explicit revocation advances the credential revision.
+			grants[id.String()] = auth.locked.sealed
 		}
 	}
-	return grants
+	return grants, nil
 }
 
 func loadProviderGrants(ctx context.Context, db *sql.Conn, saved *providerConfiguration) error {
@@ -83,6 +96,17 @@ func loadProviderGrants(ctx context.Context, db *sql.Conn, saved *providerConfig
 			entry, ok := saved.Authorizations[credential]
 			if !ok || entry.Authentication == protocol.AuthenticationApiKey {
 				return invalid("provider grant has no matching authorization")
+			}
+			if strings.HasPrefix(value.Expose(), sealedGrantPrefix) {
+				opened, err := openProviderGrant(ctx, db, saved.ID, credential, entry.Revision, value)
+				if err != nil {
+					// A profile restored on a different machine may lack its key.
+					// Quarantine only this slot, keeping other providers usable.
+					entry.locked = &lockedGrant{entry.Revision, value}
+					saved.Authorizations[credential] = entry
+					continue
+				}
+				value = opened
 			}
 			entry.Key = &value
 			saved.Authorizations[credential] = entry

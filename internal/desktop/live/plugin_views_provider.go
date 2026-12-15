@@ -396,16 +396,31 @@ func providerPluginContexts(node protocol.NodeID, connected bool, providers []pr
 // pluginNativeProviders is a provider view's channels as it last read them,
 // and the scopes its registry accepts figures for.
 type pluginNativeProviders struct {
-	mu     sync.Mutex
-	view   pluginNativeProjection
-	scopes []protocol.PluginUiProviderScope
-	set    bool
+	mu            sync.Mutex
+	view          pluginNativeProjection
+	scopes        []protocol.PluginUiProviderScope
+	set           bool
+	revision      uint64
+	credentialKey string
+	connected     bool
 }
 
-// providerOperations gives a view mounted in the provider slot its channels.
-// A view of another surface has none, and the calls answer unavailable.
+// Provider slots receive metric scopes. A package's own account pages only
+// receive public channel references for the presets they declare.
 func (state *pluginNativeState) providerOperations() {
-	if state.scope.Surface.Kind != "provider" {
+	switch state.scope.Surface.Kind {
+	case "provider":
+	case "workspace", "settings":
+		info, ok := state.packageInfo()
+		if !ok || !providesChannels(info) {
+			return
+		}
+		state.native.Operations["sailry/sdk.openProvider"] = state.openProvider
+		state.native.Operations["sailry/sdk.openProviderHomepage"] = state.openProviderHomepage
+		if slices.Contains(info.Extension.Actions, protocol.PluginActionAuthenticateModels) {
+			state.native.Operations["sailry/sdk.signOutProvider"] = state.signOutProvider
+		}
+	default:
 		return
 	}
 	state.providers = &pluginNativeProviders{view: pluginNativeProjection{changed: make(chan struct{})}}
@@ -455,6 +470,22 @@ func (state *pluginNativeState) refreshProviders() {
 	runtime := state.runtime
 	info, available := state.packageInfo()
 	credentials := ownerCredentials(runtime)
+	if state.scope.Surface.Kind != "provider" {
+		connected := available && runtime.controller.Connected() && !runtime.App.DemoOn()
+		owner.mu.Lock()
+		defer owner.mu.Unlock()
+		rev := runtime.controller.ProviderRevision()
+		var credentialKey string
+		if runtime.authorizations != nil {
+			credentialKey = runtime.authorizations.credentialKey
+		}
+		if owner.set && owner.revision == rev && owner.connected == connected && owner.credentialKey == credentialKey {
+			return
+		}
+		owner.set, owner.revision, owner.connected, owner.credentialKey = true, rev, connected, credentialKey
+		publishNativeProjection(&owner.view, accountProviderContexts(info, connected, runtime.snapshot().Providers, credentials), nil)
+		return
+	}
 	value, scopes := providerPluginContexts(runtime.controller.Target(), available && runtime.controller.Connected(), runtime.snapshot().Providers, credentials, info)
 	if !owner.set || !slices.Equal(owner.scopes, scopes) {
 		var registry *pluginContributionOwner

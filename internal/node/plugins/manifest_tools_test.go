@@ -271,3 +271,36 @@ func testToolDeclarations(t *testing.T) {
 		}
 	})
 }
+
+func TestProviderRevocationEndpoint(t *testing.T) {
+	t.Parallel()
+	var auth protocol.PluginModelAuthDeclaration
+	if err := json.Unmarshal([]byte(`{
+      "id":"account","display":{"label":"Sample"},"client":{"client_id":"test-client"},
+      "flow":{"kind":"pkce","authorize":"https://id.test/authorize","token":{"url":"https://id.test/token"},"redirect":"loopback"},
+      "token":{"access":"/access","refresh":"/refresh"},
+      "refresh":{"request":{"url":"https://id.test/token"},"token":{"access":"/access","refresh":"/refresh"}}
+    }`), &auth); err != nil {
+		t.Fatal(err)
+	}
+	ext := protocol.DefaultPluginExtension()
+	ext.Actions = []protocol.PluginAction{protocol.PluginActionAuthenticateModels}
+	ext.ModelAuth = []protocol.PluginModelAuthDeclaration{auth}
+	if err := validateModels(ext); err != nil {
+		t.Fatal(err)
+	}
+	for _, endpoint := range []string{"", "http://id.test/revoke", "https://id.test@other.test/revoke", "https://id.test:4040/revoke", "https://other.test/revoke", "https://id.test/revoke?token=x", "https://id.test/{token}", "https://id.test/revoke#fragment"} {
+		ext.ModelAuth[0].RevocationEndpoint = &endpoint
+		if validateModels(ext) == nil {
+			t.Errorf("accepted %q", endpoint)
+		}
+	}
+	ext.ModelAuth[0].RevocationEndpoint = new("https://id.test/revoke")
+	if err := validateModels(ext); err != nil {
+		t.Fatal(err)
+	}
+	ext.ModelAuth[0].Client.ClientSecretSetting = new("secret")
+	if validateModels(ext) == nil {
+		t.Fatal("accepted a confidential client")
+	}
+}

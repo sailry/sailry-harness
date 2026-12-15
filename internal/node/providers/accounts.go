@@ -89,6 +89,7 @@ func (target AccountTarget) Matches(current AccountTarget) bool {
 		target.Flow == current.Flow && target.Endpoint == current.Endpoint &&
 		reflect.DeepEqual(target.Declaration.Flow, current.Declaration.Flow) &&
 		reflect.DeepEqual(refresh(target.Declaration), refresh(current.Declaration)) &&
+		reflect.DeepEqual(target.Declaration.RevocationEndpoint, current.Declaration.RevocationEndpoint) &&
 		reflect.DeepEqual(target.Declaration.Inject, current.Declaration.Inject) &&
 		reflect.DeepEqual(target.Declaration.Scopes, current.Declaration.Scopes) &&
 		reflect.DeepEqual(clientFields(target.Fields), clientFields(current.Fields))

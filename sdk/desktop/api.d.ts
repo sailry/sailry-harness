@@ -37,6 +37,18 @@ export type ComputerPermissions = {
 export function readComputerPermissions(): Promise<ComputerPermissions>;
 /** Explicit permission guidance is allowed only on the execution device's local client. */
 export function requestComputerPermission(permission: "screen_capture" | "accessibility"): Promise<ComputerPermissions | null>;
+/** Opens the native add or management UI for this package's own offered preset. Requires models.provide. */
+export function openProvider(preset:string):Promise<void>;
+/** Opens the same preset's fixed HTTPS homepage in the system browser. */
+export function openProviderHomepage(preset:string):Promise<void>;
+/** Request native confirmation to disconnect this package's local account. Observe provider contexts for completion. */
+export function signOutProvider(provider:string,revision:string):Promise<void>;
+/** True only in the bottom rail popover of an opted-in account page. */
+export function accountMenu():boolean;
+/** The package-specific tab requested by the menu for this page mount, otherwise empty. */
+export function accountSettingsTab():string;
+/** Open this package's settings from its visible account menu. */
+export function openAccountSettings(tab?:string):Promise<void>;
 /** Execute a declared authenticated request for this package's current provider. Credentials stay on Node. */
 export function prepareProviderHttp(provider:string,revision:string,request:string,input?:Record<string,string>):string;
 export function requestProviderHttp(provider:string,revision:string,request:string,input:Record<string,string>):Promise<{status:number;headers:Record<string,string[]>;body:string}>;

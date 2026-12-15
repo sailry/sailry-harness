@@ -31,6 +31,9 @@ func hasPluginSettingsContent(info protocol.PluginInfo) bool {
 		return false
 	}
 	page := info.Extension.SettingsPage
+	if page.AccountMenu {
+		return info.Summary.Enabled && page.Entry != nil
+	}
 	return page.Entry != nil || page.EnabledControl || info.Settings != nil
 }
 
@@ -39,7 +42,9 @@ func localPluginSettings(info protocol.PluginInfo) bool {
 	if extension == nil {
 		return false
 	}
-	if desktopPlugin(info) {
+	// The account page and its rail menu share one local identity even
+	// when another Node is selected for package management.
+	if desktopPlugin(info) || extension.SettingsPage != nil && extension.SettingsPage.AccountMenu {
 		return true
 	}
 	// A browser-only custom page configures the controller's browser
@@ -190,6 +195,7 @@ func (r *Runtime) projectPluginSettings(view *ui.Context) {
 		})
 	}
 	r.App.Settings.SetPluginPages(pages)
+	r.projectPluginAccounts(settingsEntries)
 }
 
 func pluginSettingsStatus(owner *Runtime, name string) string {
@@ -284,7 +290,9 @@ func (r *Runtime) openPluginSettings(owner *Runtime, info protocol.PluginInfo) b
 	if owner != root || !hasPluginSettingsContent(info) || !owner.controller.Connected() || info.Summary.Compatibility.Kind != "compatible" {
 		return false
 	}
-	root.App.Settings.ManagedNode = ""
+	if !info.Extension.SettingsPage.AccountMenu {
+		root.App.Settings.ManagedNode = ""
+	}
 	section := pluginSettingsSection(owner, info)
 	root.projectPluginSettings(nil)
 	if root.pluginViews.settings[section].owner != owner {

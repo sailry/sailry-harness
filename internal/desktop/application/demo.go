@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -169,7 +170,35 @@ func normalizeDemoLocale(raw string) (string, bool) {
 	}
 }
 
+// Accept one local installation target. Nested HTTPS query parameters
+// must be escaped so that they cannot add options to the outer link.
+func pluginInstallTarget(scheme, raw string) string {
+	if scheme == "" || len(raw) > 25<<10 {
+		return ""
+	}
+	query, ok := strings.CutPrefix(raw, scheme+"://plugin-install?")
+	if !ok || strings.ContainsAny(query, "&#\r\n") {
+		return ""
+	}
+	if id, ok := strings.CutPrefix(query, "id="); ok && plugins.ValidateName(id) {
+		return id
+	}
+	if encoded, ok := strings.CutPrefix(query, "url="); ok {
+		if target, err := url.QueryUnescape(encoded); err == nil && plugins.ValidateInstallURL(target) {
+			return target
+		}
+	}
+	return ""
+}
+
 func prepareStartup(args []string, config Options) (startupOptions, error) {
+	// MyGo reads os.Args itself on launch and when forwarding to another
+	// instance. Consume only a standalone, valid URL for flag parsing.
+	if len(args) == 1 {
+		if id := pluginInstallTarget(config.PluginInstallScheme, args[0]); id != "" {
+			return startupOptions{pluginInstall: id}, nil
+		}
+	}
 	options, err := parseOptions(args)
 	if err != nil || !options.Demo {
 		return options, err

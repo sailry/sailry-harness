@@ -31,6 +31,7 @@ type pluginNativeState struct {
 	// assistantTools is the package's calls in the assistants it mounts.
 	assistantTools *pluginNativeAssistantTools
 	providers      *pluginNativeProviders
+	signOut        *pluginProviderSignOut
 	// operations are composerOperationsAvailable as of operationsKey.
 	operations    []protocol.ToolOperation
 	operationsKey pluginOperationsKey
@@ -89,11 +90,13 @@ func (r *Runtime) pluginNativeResourceBinding(ctx context.Context, scope protoco
 	state.artifactOperations()
 	state.composerOperations()
 	state.providerOperations()
+	state.accountOperations()
 	state.assistantToolOperations()
 	binding.Frame = func(view *ui.Context) {
 		state.setPalette(theme.Of(view))
 		state.refreshComposer()
 		state.refreshProviders()
+		state.confirmProviderSignOut(view)
 		state.refreshAssistantTools()
 	}
 	state.locationOperations()

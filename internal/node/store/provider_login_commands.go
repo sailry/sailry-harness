@@ -81,6 +81,18 @@ func TaskInputProvider(ctx context.Context, db *sql.Conn, session protocol.Sessi
 				}
 				return session.Config.Provider, nil
 			}
+			if isDefaultTeamDirectory(session.Association) {
+				if recipient.role.Revision != 0 {
+					role, err := readSelectedRole(ctx, db, recipient.role)
+					if err != nil {
+						return protocol.ProviderID{}, err
+					}
+					if role.Model != nil {
+						return role.Model.Provider, nil
+					}
+				}
+				return session.Config.Provider, nil
+			}
 			if session.Association.Directory == DirectoryTeam {
 				team, err := readUserConfiguration[protocol.TeamProfile](ctx, db, "teams", session.Association.ID)
 				if err != nil {

@@ -200,7 +200,7 @@ type family struct{ id, name string }
 
 // families are the offered brands, then the brands only a channel has (one
 // no longer offered), named by the channel.
-func (m *Controller) families() []family {
+func (m *Controller) families(c *ui.Context) []family {
 	var out []family
 	node := m.ManagedNodeID()
 	for _, b := range m.Brands {
@@ -208,7 +208,7 @@ func (m *Controller) families() []family {
 			continue
 		}
 		if !slices.ContainsFunc(out, func(f family) bool { return f.id == b.ID }) {
-			out = append(out, family{b.ID, b.Name})
+			out = append(out, family{b.ID, providerLabel(c, b.Name, b.Locales)})
 		}
 	}
 	for _, ch := range m.providerSettingsChannels() {
@@ -228,7 +228,7 @@ func (m *Controller) families() []family {
 func families(c *ui.Context, m *Controller) {
 	title := i18n.T(c, "provider_type")
 	options := []kit.SelectOption{{Label: i18n.T(c, "provider_all"), Image: icons.Settings2}}
-	for _, f := range m.families() {
+	for _, f := range m.families(c) {
 		options = append(options, kit.SelectOption{Value: f.id, Label: f.name, Image: icons.BrandColor(f.id)})
 	}
 	kit.SelectField(c.Key("families"), "setting-"+title, &m.family, kit.SelectProps{Label: title, Options: options})

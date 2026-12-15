@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io/fs"
+	"net/http"
 	"runtime"
 	"slices"
 	"strings"
@@ -626,7 +627,13 @@ type Assembly struct {
 	// ConfigureManagedModels lets downstream products register dynamic
 	// account-backed model providers and runtime credential resolvers.
 	ConfigureManagedModels func(ManagedModelHost)
-	Modules                []Module
+	// ProviderTransport optionally wraps the transport for an installed
+	// model package's authorization, named account requests and model calls.
+	// Only inference has a turn ID. Check both package and digest before
+	// granting access, then restrict signing to the intended HTTPS routes.
+	// Returning nil keeps the original transport.
+	ProviderTransport func(name, digest, turnID string, base http.RoundTripper) http.RoundTripper
+	Modules           []Module
 }
 
 // HasModule reports presence by identity, independently of service availability.

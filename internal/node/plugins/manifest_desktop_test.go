@@ -16,6 +16,8 @@ func testDesktopDeclarations(t *testing.T) {
 		{"workspace", `{"desktop":{"entry":"dev.sailry.platform/main.js","resources":["dev.sailry.platform/main.js"]}}`, true},
 		{"empty desktop", `{"desktop":{}}`, false},
 		{"settings-only entry", `{"desktop":{"resources":["dev.sailry.platform/settings.js"]},"settings_page":{"navigation":{"label":"Settings"},"entry":"dev.sailry.platform/settings.js"}}`, true},
+		{"account menu and settings without a workspace", `{"desktop":{"resources":["dev.sailry.platform/settings.js"]},"settings_page":{"navigation":{"label":"Account"},"entry":"dev.sailry.platform/settings.js","account_menu":true,"full_width":true,"placement":{"group":"app","order":50}}}`, true},
+		{"account menu without a script", `{"settings_page":{"navigation":{"label":"Account"},"account_menu":true,"enabled_control":true}}`, false},
 		{"undeclared settings entry", `{"desktop":{"entry":"dev.sailry.platform/main.js","resources":["dev.sailry.platform/main.js"]},"settings_page":{"navigation":{"label":"Settings"},"entry":"dev.sailry.platform/settings.js"}}`, false},
 		{"settings navigation without settings entry", `{"desktop":{"entry":"dev.sailry.platform/main.js","resources":["dev.sailry.platform/main.js"],"navigation":{"label":"Settings","icon":"reicon:ui/settings"},"navigation_options":{"surface":"settings"}}}`, false},
 		{"preview outside host scope", `{"scope":"desktop","actions":["files.read"],"desktop":{"entry":"dev.sailry.platform/main.js","resources":["dev.sailry.platform/main.js"],"previews":["text/plain"]}}`, false},

@@ -213,6 +213,8 @@ func (owner *Host) sdkModule() HostModule {
 		name  string
 		async bool
 	}{
+		{"openProvider", true}, {"openProviderHomepage", true}, {"signOutProvider", true},
+		{"accountMenu", false}, {"accountSettingsTab", false}, {"openAccountSettings", true},
 		{"readComputerPermissions", true}, {"requestComputerPermission", true},
 		{"readActivityCatalog", true}, {"readActivityPreviews", true}, {"nextActivityHosts", true},
 	} {

@@ -1497,6 +1497,11 @@ provider_key_failed: 无法读取密钥
 provider_query_failed: 查询失败，请重试
 provider_discovered: 模型已更新
 provider_login_models_failed: 已连接，但模型暂不可用，请重试更新模型
+provider_disconnect: 断开账号
+provider_logout_effect: 使用此账号的会话将需要重新登录
+provider_logout_failed: 断开失败，请重试
+provider_logout_unknown: 尚未确认断开，请重试
+provider_logout_done: 已断开
 authorization_callback_received: 已收到授权回调
 authorization_callback_return: 请返回 %{app} 查看登录结果，可以关闭此标签页
 provider_revision_changed: 配置已变化，请重新打开编辑
@@ -2400,3 +2405,13 @@ voice_chat_speaking: 正在播报
 voice_chat_failed: 语音对话失败
 voice_chat_unavailable: 请先配置语音识别和语音合成
 dictation_api_missing: 请先配置语音识别
+plugins_link_title: 安装插件
+plugins_link_trust: 仅安装来源可信的插件。此插件将安装到本机。
+plugins_link_incompatible: 此插件与当前版本不兼容。
+plugins_installed_success: 插件已安装
+plugins_view_load_failed: 无法打开扩展
+plugins_identifier: 标识
+plugins_version: 版本
+plugins_already_installed: 已安装
+plugins_name: 包名称
+plugins_read_failed: 无法读取插件信息

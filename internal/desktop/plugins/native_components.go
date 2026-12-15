@@ -52,7 +52,7 @@ func (binding *NativeBinding) components() []NativeComponent {
 	add("sailry/ui", "PathBar", binding.renderPath)
 	add("sailry/ui", "ResourceTree", binding.renderTree)
 	add("sailry/ui", "Picker", binding.renderPicker)
-	for _, name := range []string{"Heatmap", "StackedChart", "ProgressBar"} {
+	for _, name := range []string{"Heatmap", "LineChart", "StackedChart", "ProgressBar"} {
 		add("sailry/ui", name, binding.renderChart)
 	}
 	add("sailry/card", "Action", binding.renderCardAction)

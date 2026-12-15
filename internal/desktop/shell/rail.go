@@ -161,7 +161,7 @@ func (a *App) rail(c *ui.Context, width float32) {
 		position := 0
 		for f := range a.pinnedFeatures {
 			label := i18n.T(c, f.Label)
-			btn := railChosen(c, kit.IconButtonPlaced(c.Key(f.ID), f.Icon, label, RailButton, a.feature() == f.ID, kit.Right), a.feature() == f.ID).OnClick(func() { a.openFeature(c, f.ID) })
+			btn := RailChosen(c, kit.IconButtonPlaced(c.Key(f.ID), f.Icon, label, RailButton, a.feature() == f.ID, kit.Right), a.feature() == f.ID).OnClick(func() { a.openFeature(c, f.ID) })
 			if hint := a.railHint(position); hint != "" {
 				kit.ShortcutBadge(c, btn, hint)
 			} else if page := a.pageForFeature(f.ID); page != nil && a.pageRailUnread(c, page.Page) > 0 {
@@ -190,9 +190,9 @@ func (a *App) rail(c *ui.Context, width float32) {
 			}
 			transfers.Button(c, a.installs, &a.installsOpen, retry)
 		}
-		railChosen(c, kit.IconButtonHintPlaced(c.Key("search"), icons.Search, i18n.T(c, "search"), a.hint("app.search"), RailButton, a.search.open, kit.Right), a.search.open).
+		RailChosen(c, kit.IconButtonHintPlaced(c.Key("search"), icons.Search, i18n.T(c, "search"), a.hint("app.search"), RailButton, a.search.open, kit.Right), a.search.open).
 			OnClick(func() { a.openSearch() })
-		settings := railChosen(c, kit.IconButtonHintPlaced(c.Key("settings"), icons.Settings, i18n.T(c, "settings"), a.hint("app.settings"), RailButton, a.Page == SettingsPage, kit.Right), a.Page == SettingsPage).
+		settings := RailChosen(c, kit.IconButtonHintPlaced(c.Key("settings"), icons.Settings, i18n.T(c, "settings"), a.hint("app.settings"), RailButton, a.Page == SettingsPage, kit.Right), a.Page == SettingsPage).
 			OnClick(a.ToggleSettings)
 		// A found update marks Settings until About shows it.
 		if a.Settings.Updater.Attention() {
@@ -215,7 +215,7 @@ type featureDrag struct{ id string }
 func (a *App) moreButton(c *ui.Context, hint string) {
 	p := theme.Of(c)
 	label := i18n.T(c, "features_all")
-	b := railChosen(c, kit.IconButtonPlaced(c.Key("more"), icons.EllipsisVertical, label, RailButton, a.more, kit.Right), a.more).OnClick(func() { a.more = !a.more })
+	b := RailChosen(c, kit.IconButtonPlaced(c.Key("more"), icons.EllipsisVertical, label, RailButton, a.more, kit.Right), a.more).OnClick(func() { a.more = !a.more })
 	b.HasPopup(ui.PopupMenu).Expanded(a.more)
 	if hint != "" {
 		kit.ShortcutBadge(c, b, hint)
@@ -317,10 +317,10 @@ func featureDropLine(c *ui.Context, p *theme.Palette, after bool) {
 	})
 }
 
-// railChosen marks b, the rail's chosen destination, in the package's
+// RailChosen marks b, the rail's chosen destination, in the package's
 // navigation accent (sidebar.accent.*), as the sidebar marks its chosen row;
 // without one it keeps Kit's selected look.
-func railChosen(c *ui.Context, b ui.Element, chosen bool) ui.Element {
+func RailChosen(c *ui.Context, b ui.Element, chosen bool) ui.Element {
 	p := theme.Of(c)
 	switch {
 	case chosen && p.SidebarAccent.A > 0:

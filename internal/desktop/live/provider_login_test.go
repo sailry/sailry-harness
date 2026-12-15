@@ -128,7 +128,7 @@ func TestAuthorizationProjectionAndCallbacks(t *testing.T) {
 		}
 		ctx, cancel := context.WithCancel(t.Context())
 		defer cancel()
-		redirect, returned, manual, err := localAuthorization(ctx, callbackPresentation(), "en", i18n.New())
+		redirect, returned, manual, err := localAuthorization(ctx, callbackPresentation(), "en", i18n.New(), nil)
 		if err != nil || redirect == nil || returned == nil || manual {
 			t.Fatalf("controller callback listener: %v", err)
 		}

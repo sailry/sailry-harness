@@ -83,6 +83,12 @@ func (binding *NativeBinding) renderChart(view *ui.Context, element NativeElemen
 			return ui.Element{}, err
 		}
 		return binding.renderHeatmap(view, source), nil
+	case "LineChart":
+		source, err := chartSource(element, props, parseLineChart)
+		if err != nil {
+			return ui.Element{}, err
+		}
+		return binding.renderLineChart(view, source), nil
 	case "StackedChart":
 		source, err := chartSource(element, props, parseStackedChart)
 		if err != nil {
@@ -287,4 +293,110 @@ func (binding *NativeBinding) renderStackedChart(view *ui.Context, source *stack
 			}
 		}
 	}).Height(height).FillWidth().Gap(8)
+}
+
+type lineChartSource struct {
+	Points []struct {
+		Label   string   `json:"label"`
+		Value   *float64 `json:"value"`
+		Tooltip string   `json:"tooltip"`
+		x, y    float32
+	} `json:"points"`
+	Color  string  `json:"color"`
+	Height float32 `json:"height"`
+	ticks  []chart.Tick
+}
+
+func parseLineChart(props map[string]json.RawMessage) (*lineChartSource, error) {
+	source := lineChartSource{Color: "chart_2", Height: 148}
+	body, _ := hostJSON(props)
+	if json.Unmarshal(body, &source) != nil || len(source.Points) == 0 || len(source.Points) > 256 || source.Height < 96 || source.Height > 480 {
+		return nil, hostInvalid("invalid line chart bounds")
+	}
+	switch source.Color {
+	case "chart_1", "chart_2", "chart_3", "chart_4", "chart_5", "chart_6", "chart_7", "chart_8":
+	default:
+		return nil, hostInvalid("invalid line chart color")
+	}
+	var maximum float64
+	for _, p := range source.Points {
+		if p.Value == nil || !finiteNumber(*p.Value) || *p.Value < 0 {
+			return nil, hostInvalid("invalid line chart value")
+		}
+		maximum = max(maximum, *p.Value)
+	}
+	for index := range source.Points {
+		point := &source.Points[index]
+		point.x = .5
+		if len(source.Points) > 1 {
+			point.x = float32(index) / float32(len(source.Points)-1)
+		}
+		if maximum > 0 {
+			point.y = float32(*point.Value / maximum)
+		}
+		if point.Tooltip == "" {
+			point.Tooltip = fmt.Sprint(*point.Value)
+		}
+		if point.Label != "" {
+			source.ticks = append(source.ticks, chart.Tick{At: point.x, Label: point.Label})
+		}
+	}
+	return &source, nil
+}
+
+func (binding *NativeBinding) renderLineChart(view *ui.Context, source *lineChartSource) ui.Element {
+	palette := theme.Of(view)
+	color := nativeChartColor(view, source.Color)
+	axes := chart.Axes{Bottom: source.ticks, Label: func(_ chart.Side, t chart.Tick) {
+		nativeText(view, t.Label).NoWrap().TextColor(palette.MutedForeground)
+	}}
+	return chart.Plot(view, axes, func(area ui.Element) {
+		area.Draw(func(p *ui.Painter, r ui.Rect) {
+			var grid ui.Path
+			for _, at := range []float32{0, .5, 1} {
+				y := chart.Y(r, at)
+				grid.MoveTo(r.X, y).LineTo(r.X+r.W, y)
+			}
+			p.StrokePath(grid.Dash(0, 4, 5), 1, palette.Foreground.Alpha(.08))
+			if len(source.Points) < 2 {
+				return
+			}
+			// Horizontal tangents keep each segment between its endpoints.
+			var line ui.Path
+			y := chart.Y(r, source.Points[0].y)
+			line.MoveTo(r.X, y)
+			for i := 1; i < len(source.Points); i++ {
+				a, b := source.Points[i-1], source.Points[i]
+				mid := chart.X(r, (a.x+b.x)/2)
+				next := chart.Y(r, b.y)
+				line.CubeTo(mid, y, mid, next, chart.X(r, b.x), next)
+				y = next
+			}
+			p.StrokePath(&line, 2, color)
+			line.LineTo(r.X+r.W, r.Y+r.H).LineTo(r.X, r.Y+r.H).Close()
+			p.FillPathGradient(&line, ui.LinearGradient{From: color.Alpha(.26), To: color.Alpha(0), Angle: 180})
+		})
+		half := float32(.5) / float32(max(1, len(source.Points)-1))
+		for index, point := range source.Points {
+			size := float32(7)
+			if index == len(source.Points)-1 {
+				size = 9
+			}
+			chart.Point(view, point.x, point.y, size, size).Radius(size/2).Border(1.7, color).Background(palette.Surface)
+			// Hover anywhere in a point's column, including the outside
+			// halves of markers lying exactly on the plot boundary.
+			hit := ui.Box(view).Absolute().Top(-5).Bottom(-5)
+			if index == 0 {
+				hit.Left(-5)
+			} else {
+				hit.LeftPercent(100 * (point.x - half))
+			}
+			if index == len(source.Points)-1 {
+				hit.Right(-5)
+			} else {
+				hit.RightPercent(100 * (1 - point.x - half))
+			}
+			kit.ChartTooltip(view, hit, kit.ChartTip{Heading: point.Label, Title: point.Tooltip})
+		}
+	}).FillWidth().Height(source.Height).Padding(10, 26, 0).Gap(9)
 }

@@ -12,6 +12,7 @@ import (
 // ProviderUI is the model channels page's presentation for this window.
 type ProviderUI interface {
 	Picker(c *ui.Context, chosen, back func())
+	OpenProviderPreset(c *ui.Context, node, method, channel string) bool
 	CloseProviderEditor(nextNode string)
 	LoginDialog(*ui.Context)
 	ShowProviderAuthorization(node, id string, view *settings.Authorization)

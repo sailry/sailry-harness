@@ -178,6 +178,7 @@ type Route struct {
 // before a channel is added with it, "" for none; a sign-in's warning is
 // asked before the sign-in instead and is not here.
 type Method struct {
+	Locales                               map[string]string
 	Node, ID, Name, Access, API, Endpoint string
 	Custom, Keyed                         bool
 	Auth                                  Auth
@@ -190,6 +191,7 @@ type Method struct {
 
 // Brand is a family of channels and the methods that add one.
 type Brand struct {
+	Locales        map[string]string
 	Node, ID, Name string
 	Methods        []Method
 }

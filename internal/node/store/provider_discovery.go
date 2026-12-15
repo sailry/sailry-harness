@@ -3,7 +3,6 @@ package store
 import (
 	"context"
 	"database/sql"
-	"slices"
 
 	"github.com/sailry/sailry-harness/internal/node/providers"
 	"github.com/sailry/sailry-harness/internal/protocol"
@@ -20,13 +19,8 @@ func CompleteProviderModelDiscovery(ctx context.Context, db *sql.Conn, node prot
 	if provider.Preset == nil || (provider.Preset.Source.Kind != "partner" && provider.Preset.Source.Kind != "package") {
 		provider.Binding = nil
 	}
-	provider.Models = slices.Clone(captured.Models)
 	channel := &protocol.ConversationCatalogChannel{Endpoint: provider.Endpoint, Authentication: provider.Authentication}
-	for _, found := range catalog.Models {
-		if index := slices.IndexFunc(provider.Models, func(model protocol.ConversationModel) bool { return model.ID == found.ID }); index >= 0 {
-			provider.Models[index] = providers.RefreshDiscoveredCapabilities(provider, provider.Models[index], found.Capabilities)
-			continue
-		}
+	providers.ApplyDiscovery(&provider, catalog, func(found protocol.ConversationDiscoveryModel) protocol.ConversationModel {
 		model := protocol.DefaultConversationModel()
 		model.ID, model.DisplayName, model.Capabilities = found.ID, found.DisplayName, found.Capabilities
 		model.Context, model.Output = 128000, 16384
@@ -54,12 +48,8 @@ func CompleteProviderModelDiscovery(ctx context.Context, db *sql.Conn, node prot
 		} else {
 			model.Output = min(model.Output, model.Context)
 		}
-		model = providers.CompleteChannelModel(provider, model, reference)
-		provider.Models = append(provider.Models, model)
-	}
-	if len(provider.Models) > 0 && !slices.ContainsFunc(provider.Models, func(model protocol.ConversationModel) bool { return model.ID == provider.DefaultModel }) {
-		provider.DefaultModel = provider.Models[0].ID
-	}
+		return providers.CompleteChannelModel(provider, model, reference)
+	})
 	_, events, err := ExecuteProviderCommand(ctx, db, node, protocol.Request{Command: protocol.Command{Kind: "save_provider", Data: protocol.CommandSaveProviderPayload{
 		Provider: provider, ExpectedRevision: captured.Revision,
 	}}}, nil)

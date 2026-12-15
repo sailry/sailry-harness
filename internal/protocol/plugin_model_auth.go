@@ -31,19 +31,20 @@ func (value PluginModelAuthBinding) MarshalJSON() ([]byte, error) {
 }
 
 type PluginModelAuthDeclaration struct {
-	ID             string                             `json:"id"`
-	Authentication *Authentication                    `json:"authentication,omitempty"`
-	Display        PluginDesktopNavigation            `json:"display"`
-	Flow           PluginModelAuthFlow                `json:"flow"`
-	Client         PluginModelAuthClient              `json:"client"`
-	Scopes         []string                           `json:"scopes"`
-	Token          *PluginModelAuthMapping            `json:"token,omitempty"`
-	Inject         []PluginModelAuthInjection         `json:"inject"`
-	Refresh        *PluginModelAuthRefresh            `json:"refresh"`
-	Exchange       *PluginModelAuthTransformation     `json:"exchange"`
-	Requests       map[string]PluginModelAuthEndpoint `json:"requests"`
-	Mutations      map[string]PluginModelAuthEndpoint `json:"mutations"`
-	Warning        *PluginModelAuthWarning            `json:"warning,omitempty"`
+	RevocationEndpoint *string                            `json:"revocation_endpoint,omitempty"`
+	ID                 string                             `json:"id"`
+	Authentication     *Authentication                    `json:"authentication,omitempty"`
+	Display            PluginDesktopNavigation            `json:"display"`
+	Flow               PluginModelAuthFlow                `json:"flow"`
+	Client             PluginModelAuthClient              `json:"client"`
+	Scopes             []string                           `json:"scopes"`
+	Token              *PluginModelAuthMapping            `json:"token,omitempty"`
+	Inject             []PluginModelAuthInjection         `json:"inject"`
+	Refresh            *PluginModelAuthRefresh            `json:"refresh"`
+	Exchange           *PluginModelAuthTransformation     `json:"exchange"`
+	Requests           map[string]PluginModelAuthEndpoint `json:"requests"`
+	Mutations          map[string]PluginModelAuthEndpoint `json:"mutations"`
+	Warning            *PluginModelAuthWarning            `json:"warning,omitempty"`
 }
 
 func DefaultPluginModelAuthDeclaration() PluginModelAuthDeclaration {

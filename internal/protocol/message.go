@@ -3657,8 +3657,9 @@ func (value CommandListChannelPresetsPayload) MarshalJSON() ([]byte, error) {
 }
 
 type CommandPutProviderPayload struct {
-	Provider         ConversationProvider `json:"provider"`
-	ExpectedRevision uint64               `json:"expected_revision"`
+	DisconnectCredential *CredentialID        `json:"disconnect_credential,omitempty"`
+	Provider             ConversationProvider `json:"provider"`
+	ExpectedRevision     uint64               `json:"expected_revision"`
 }
 
 func DefaultCommandPutProviderPayload() CommandPutProviderPayload {

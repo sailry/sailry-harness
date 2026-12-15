@@ -178,7 +178,7 @@ func (node *Node) beginProviderLogin(ctx context.Context, caller protocol.NodeID
 			operation = node.plugins.memory.Context(operation, capture.Target.Package, "callback", pluginMemoryUser(operation))
 			result, err := authorization.Run(operation, authorization.Input{
 				Declaration: capture.Target.Declaration, Fields: capture.Target.Fields, Redirect: redirect, Callback: returned, Bundle: bundle,
-				Client: node.auth.client,
+				Client: node.providerClient(node.auth.client, capture.Target.Package, protocol.TurnID{}),
 				HostID: node.auth.host, Registration: registration,
 				Registered: func(ctx context.Context, client string) error {
 					return node.profile.Store.Node.Write(ctx, func(db *sql.Conn) error {
@@ -548,6 +548,7 @@ func (node *Node) runProviderRenewal(ctx context.Context, provider protocol.Conv
 	transport := &renewalTransport{base: node.auth.client.Transport}
 	client := *node.auth.client
 	client.Transport = transport
+	scopedClient := node.providerClient(&client, target.Package, protocol.TurnID{})
 	var grant providers.AccountGrant
 	if err == nil && target.Declaration.Flow.Kind == "script" {
 		var previous any
@@ -555,7 +556,7 @@ func (node *Node) runProviderRenewal(ctx context.Context, provider protocol.Conv
 		_ = json.Unmarshal(body, &previous)
 		result, operationErr := authorization.Run(ctx, authorization.Input{
 			Declaration: target.Declaration, Fields: target.Fields, Bundle: bundle, Previous: previous, HostID: node.auth.host,
-			Client: &client,
+			Client: scopedClient,
 		})
 		err = operationErr
 		if err == nil {
@@ -568,10 +569,13 @@ func (node *Node) runProviderRenewal(ctx context.Context, provider protocol.Conv
 		}
 		// The shared client has no timeout of its own.
 		operation, cancel := context.WithTimeout(ctx, authorization.Deadline)
-		status, document, operationErr := authorization.Response(operation, &client, target.Declaration.Refresh.Request, fields, false)
+		status, document, operationErr := authorization.Response(operation, scopedClient, target.Declaration.Refresh.Request, fields, false)
 		cancel()
 		err = operationErr
 		if err == nil {
+			// A package transport may serve a response without invoking the
+			// base transport. A definite rejection still ends this grant.
+			transport.sent.Store(true)
 			err = authorization.Granted(status, document)
 		}
 		if err == nil {

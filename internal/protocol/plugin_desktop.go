@@ -226,6 +226,7 @@ func (value PluginDesktopNavigation) MarshalJSON() ([]byte, error) {
 }
 
 type PluginDesktopSettings struct {
+	AccountMenu    bool                           `json:"account_menu,omitempty"`
 	FullWidth      bool                           `json:"full_width"`
 	EnabledControl bool                           `json:"enabled_control"`
 	Placement      PluginDesktopSettingsPlacement `json:"placement"`

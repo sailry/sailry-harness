@@ -70,8 +70,11 @@ type PackageCatalogNode struct {
 
 // MarketCatalog is the search and result state shared with the scoped package service.
 type MarketCatalog struct {
-	MarketKind           int // 0 plugins, 1 skills, 2 themes, 3 bots
-	MarketQuery          string
+	MarketKind  int // 0 plugins, 1 skills, 2 themes, 3 bots
+	MarketQuery string
+	// LinkedPlugin is a one-shot request to review an exact official match
+	// on the local Node. It expires on navigation or a scope change.
+	LinkedPlugin         string
 	MarketSources        map[protocol.MarketKind][]protocol.MarketSourceDescriptor
 	SelectedMarketSource map[protocol.MarketKind]string
 	UserPickedSource     map[protocol.MarketKind]bool

@@ -6,6 +6,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -45,7 +46,7 @@ func TestAuthorizationFixedPortCallback(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 			defer cancel()
 			catalog := i18n.New().WithProductName(func(string) string { return "A <Demo>" })
-			redirect, returned, manual, err := localAuthorization(ctx, presentation, "zh-CN", catalog)
+			redirect, returned, manual, err := localAuthorization(ctx, presentation, "zh-CN", catalog, nil)
 			if err != nil || redirect == nil || returned == nil || manual {
 				t.Fatalf("fixed callback: redirect=%v listener=%v manual=%v error=%v", redirect, returned != nil, manual, err)
 			}
@@ -95,7 +96,7 @@ func TestAuthorizationOccupiedCallbackPort(t *testing.T) {
 			presentation := &protocol.PluginModelAuthPresentation{Kind: "script", Data: protocol.PluginModelAuthPresentationScriptPayload{Callback: &declaration}}
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
-			address, returned, fallback, err := localAuthorization(ctx, presentation, "en", i18n.New())
+			address, returned, fallback, err := localAuthorization(ctx, presentation, "en", i18n.New(), nil)
 			if manual {
 				if err != nil || address != nil || returned != nil || !fallback {
 					t.Fatalf("occupied callback did not retain pasted fallback: redirect=%v listener=%v manual=%v error=%v", address, returned != nil, fallback, err)
@@ -111,8 +112,83 @@ func TestAuthorizationPasteOnlyCallback(t *testing.T) {
 	redirect := "https://accounts.example.test/returned"
 	declaration := protocol.PluginModelAuthCallback{Path: "/callback", RedirectUri: &redirect, Manual: true}
 	presentation := &protocol.PluginModelAuthPresentation{Kind: "script", Data: protocol.PluginModelAuthPresentationScriptPayload{Callback: &declaration}}
-	address, returned, manual, err := localAuthorization(t.Context(), presentation, "en", i18n.New())
+	address, returned, manual, err := localAuthorization(t.Context(), presentation, "en", i18n.New(), nil)
 	if err != nil || address != nil || returned != nil || !manual {
 		t.Fatalf("paste-only callback changed: redirect=%v listener=%v manual=%v error=%v", address, returned != nil, manual, err)
+	}
+}
+
+func TestProviderLoopbackCallback(t *testing.T) {
+	for _, result := range []string{"code=accepted", "error=access_denied"} {
+		t.Run(result, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+			defer cancel()
+			listener := &providerLoopback{}
+			redirect, returned, manual, err := localAuthorization(ctx, callbackPresentation(), "en", i18n.New(), listener)
+			if err != nil || redirect == nil || manual || returned == nil {
+				t.Fatalf("loopback listener did not start: %v", err)
+			}
+			target, err := url.Parse(*redirect)
+			if err != nil || target.Hostname() != "127.0.0.1" || target.Port() == "" || target.Port() == "0" || target.Path != "/auth/callback" {
+				t.Fatalf("unexpected redirect %q", *redirect)
+			}
+			browser := http.Client{Transport: &http.Transport{}, Timeout: time.Second}
+			defer browser.CloseIdleConnections()
+			request := func(host, path, query string, want int) {
+				t.Helper()
+				req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://"+target.Host+path+"?"+query, nil)
+				if err != nil {
+					t.Fatal(err)
+				}
+				req.Host = host
+				response, err := browser.Do(req)
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer response.Body.Close()
+				data, err := io.ReadAll(response.Body)
+				if err != nil || response.StatusCode != want || strings.Contains(string(data), "proof") || strings.Contains(string(data), "accepted") || strings.Contains(string(data), "access_denied") {
+					t.Fatalf("unexpected callback response or disclosure: %d, err=%v", response.StatusCode, err)
+				}
+			}
+			good := result + "&state=proof"
+			request(target.Host, target.Path, good, http.StatusBadRequest)
+			authURL := "https://example.test/authorize?state=proof&redirect_uri="
+			if listener.arm(authURL+url.QueryEscape(*redirect+"/other")) || !listener.arm(authURL+url.QueryEscape(*redirect)) || listener.arm(strings.Replace(authURL, "proof", "other", 1)+url.QueryEscape(*redirect)) {
+				t.Fatal("listener did not bind the browser proof to its redirect")
+			}
+			request("localhost:"+target.Port(), target.Path, good, http.StatusBadRequest)
+			request("example.test", target.Path, good, http.StatusBadRequest)
+			request(target.Host, "/other", good, http.StatusBadRequest)
+			request(target.Host, "/auth/%63allback", good, http.StatusBadRequest)
+			for _, malformed := range []string{
+				"state=proof", result, result + "&state=other", "code=&state=proof", "error=&state=proof",
+				good + "&state=proof", good + "&code=other", good + "&error=other", good + "&x=1&x=2", good + "&x=%XX",
+			} {
+				request(target.Host, target.Path, malformed, http.StatusBadRequest)
+			}
+			request(target.Host, target.Path, good, http.StatusOK)
+			select {
+			case got := <-returned:
+				if got != *redirect+"?"+good {
+					t.Fatal("callback altered or consumed before the valid response")
+				}
+			case <-ctx.Done():
+				t.Fatal(ctx.Err())
+			}
+			// A successful response releases the ephemeral port even if
+			// the caller has not yet ended its token request.
+			for {
+				conn, err := net.DialTimeout("tcp4", target.Host, 100*time.Millisecond)
+				if err != nil {
+					break
+				}
+				conn.Close()
+				if ctx.Err() != nil {
+					t.Fatal("callback listener outlived its result")
+				}
+				time.Sleep(time.Millisecond)
+			}
+		})
 	}
 }

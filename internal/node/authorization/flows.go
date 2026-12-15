@@ -46,17 +46,21 @@ func (input *Input) standard(ctx context.Context) (any, error) {
 			}
 		}
 		authorize, err := url.Parse(flow.Authorize)
-		if err != nil || authorize.Scheme != "https" || authorize.Host == "" || authorize.User != nil {
+		if err != nil || authorize.Scheme != "https" || authorize.Host == "" || authorize.User != nil || authorize.Fragment != "" {
+			return nil, invalid()
+		}
+		query, err := url.ParseQuery(authorize.RawQuery)
+		if err != nil {
 			return nil, invalid()
 		}
 		for _, name := range []string{"client_id", "redirect_uri", "response_type", "state", "code_challenge", "code_challenge_method", "scope"} {
-			if authorize.Query().Has(name) {
+			if query.Has(name) {
 				return nil, invalid()
 			}
 		}
 		verifier, proof := oauth2.GenerateVerifier(), oauth2.GenerateVerifier()
 		config := oauth2.Config{ClientID: fields["client_id"], RedirectURL: input.Redirect, Scopes: declaration.Scopes, Endpoint: oauth2.Endpoint{AuthURL: flow.Authorize}}
-		expires := input.Clock.Now().Add(Deadline)
+		expires := input.Clock.Now().Add(PKCEDeadline)
 		if err := input.Progress(protocol.ConversationLoginState{Kind: "browser", Data: protocol.ConversationLoginStateBrowserPayload{
 			AuthorizationUrl: config.AuthCodeURL(proof, oauth2.S256ChallengeOption(verifier)), ExpiresAtMs: uint64(expires.UnixMilli()),
 		}}); err != nil {

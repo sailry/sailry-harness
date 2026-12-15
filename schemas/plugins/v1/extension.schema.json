@@ -1524,6 +1524,12 @@
           "description": "Named durable operations. Only the Node can inject the provider grant.",
           "type": "object"
         },
+        "revocation_endpoint": {
+          "description": "Optional same-origin HTTPS endpoint for revoking the current public PKCE refresh token on confirmed sign-out.",
+          "type": "string",
+          "format": "uri",
+          "pattern": "^https://"
+        },
         "refresh": {
           "anyOf": [
             {
@@ -3541,7 +3547,20 @@
     "Settings": {
       "additionalProperties": false,
       "description": "Package-owned settings page or a shared schema form.",
+      "if": {
+        "properties": { "account_menu": { "const": true } },
+        "required": ["account_menu"]
+      },
+      "then": {
+        "properties": { "entry": { "type": "string" } },
+        "required": ["entry"]
+      },
       "properties": {
+        "account_menu": {
+          "default": false,
+          "description": "Contribute a local account menu using this page's script while the package is enabled.",
+          "type": "boolean"
+        },
         "enabled_control": {
           "default": false,
           "type": "boolean"

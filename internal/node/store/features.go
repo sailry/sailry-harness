@@ -181,6 +181,7 @@ type providerConfiguration struct {
 }
 
 type providerAuthorization struct {
+	locked         *lockedGrant
 	Authentication protocol.Authentication  `json:"authentication"`
 	Revision       uint64                   `json:"revision"`
 	Key            *protocol.Secret         `json:"key"`

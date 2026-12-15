@@ -42,6 +42,7 @@ type pluginViewFailure struct {
 }
 
 type pluginViewState struct {
+	accounts     []*pluginRailAccount
 	mounts       map[pluginMountKey]*pluginMountedView
 	registries   map[pluginScopeKey]*pluginContributionOwner
 	drafts       map[string]*viewmodel.Conversation
@@ -225,6 +226,7 @@ func (r *Runtime) initPluginViews() {
 		iconFailures:   map[string]bool{},
 		sshDirectories: desktopplugins.NewSshDirectoryCache(nil),
 	}
+	r.App.RailBottomSlots = append(r.App.RailBottomSlots, shell.RailBottomSlot{ID: "plugin-accounts", Order: 10, Render: r.renderPluginAccounts})
 	r.App.Hooks.SelectPlugin = r.selectPluginView
 	r.App.Hooks.PluginPage = r.renderPluginPage
 	r.App.Hooks.PluginHeader = r.renderPluginHeader
@@ -421,6 +423,12 @@ func (r *Runtime) pluginViewCurrent(mounted *pluginMountedView) bool {
 		!mounted.owner.controller.Connected() && !mounted.disconnected || !pluginViewScopeExists(mounted.owner, mounted.scope) {
 		return false
 	}
+	if mounted.key.role == accountMenuRole {
+		a := root.pluginViews.railAccount(mounted.scope.Package)
+		if a == nil || !a.open || root.App.DemoOn() || mounted.owner != root || !root.controller.Connected() {
+			return false
+		}
+	}
 	if mounted.key.role == "settings" && !root.pluginSettingsRetained(mounted) {
 		return false
 	}
@@ -588,7 +596,11 @@ func (r *Runtime) mountPluginView(view *ui.Context, mounted *pluginMountedView, 
 		root.startPluginView(view, mounted, bundle, root.demoStatisticsBindings(mounted, id))
 		return
 	}
-	native := mounted.owner.pluginNativeBinding(mounted.ctx, mounted.scope, mounted.key.scope.presentation)
+	presentation := mounted.key.scope.presentation
+	if mounted.key.role == accountMenuRole {
+		presentation = accountMenuRole
+	}
+	native := mounted.owner.pluginNativeBinding(mounted.ctx, mounted.scope, presentation)
 	if native == nil {
 		r.failPluginView(view, mounted, errors.New("plugin native services are unavailable"), "plugin_initialization_failed")
 		return
