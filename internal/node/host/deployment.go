@@ -352,8 +352,11 @@ func (owner *Installations) installRelease(ctx context.Context, connection *cryp
 		return nil, invalid("isolated Host deployment requires locally built Host artifacts")
 	}
 	current, err := owner.probeRelease(ctx, connection, expected, version)
+	if err == nil {
+		err = ctx.Err()
+	}
 	if err != nil {
-		return nil, err
+		return nil, installPreflightFailure(ctx, err)
 	}
 	if current != nil {
 		// Network flags are fresh-install only. Preserve the existing service.
