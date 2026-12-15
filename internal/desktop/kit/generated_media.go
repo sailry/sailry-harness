@@ -2,6 +2,7 @@ package kit
 
 import (
 	"strconv"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
@@ -53,8 +54,10 @@ const GeneratedMediaRadius = 16
 // is not necessarily replayable and must not look like a clickable preview.
 func GeneratedMediaPlaceholder(c *ui.Context, stage ui.Element, icon *ui.SVG, label string) {
 	pal := theme.Of(c)
-	stage.Background(pal.Muted).Role(ui.RoleImage).Label(label).Children(func() {
-		ui.Column(c).MaxWidthPercent(100).Gap(8).Center().Children(func() {
+	// A terminal status keeps the texture still and its explanation readable.
+	paintMosaic(c, stage, GeneratedMediaRadius, time.Time{}, true)
+	stage.Role(ui.RoleImage).Label(label).Children(func() {
+		ui.Column(c).MaxWidthPercent(100).Padding(8, 12).Radius(pal.RadiusLg).Background(pal.Surface.Alpha(.9)).Gap(8).Center().Children(func() {
 			if icon != nil {
 				ui.Icon(c, icon).FontSize(24).TextColor(pal.MutedForeground)
 			}

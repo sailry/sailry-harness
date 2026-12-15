@@ -36,7 +36,8 @@ func (s *State) older(c *ui.Context, id, turn string, sess *Session) {
 	}
 	l := s.listOf(slot)
 	l.olderTurn = turn
-	ui.Row(c.Key("older")).Bind(&l.olderMarker).Height(32).Gap(8).Justify(ui.Center).AlignItems(ui.Center).TextColor(p.MutedForeground).Children(func() {
+	ui.Row(c.Key("older")).Bind(&l.olderMarker).Absolute().Top(0).Left(padX).Right(padX).Height(turnTop).
+		Justify(ui.Center).AlignItems(ui.Center).TextColor(p.MutedForeground).Children(func() {
 		if sess.OlderFailed {
 			ui.Text(c, i18n.T(c, "chat_history_failed")).FontSize(kit.RowFont).TextColor(p.MutedForeground)
 		} else {

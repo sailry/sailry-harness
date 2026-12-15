@@ -60,3 +60,37 @@ func BenchmarkTranscriptProjectionAllocations(b *testing.B) {
 		measure(b, s, turns, len("Message"))
 	})
 }
+
+// A growing draft reprojects a long, tool-heavy turn while the user reads it.
+func BenchmarkTranscriptToolHistory(b *testing.B) {
+	for _, n := range []int{10, 128, 512} {
+		b.Run(fmt.Sprintf("%d-calls", n), func(b *testing.B) {
+			s := fragmentedSnapshot(protocol.NodeID{1}, protocol.SessionID{2}, 0, 0)
+			run := &s.Page.Runs[0]
+			run.Status, run.FinishedMs = protocol.ConversationStatusRunning, nil
+			for i := range n {
+				id := fmt.Sprintf("call_%d", i)
+				var parts []protocol.ConversationPart
+				if i%4 == 0 {
+					parts = append(parts, protocol.ConversationPart{Kind: "text", Data: "Checking files"})
+				}
+				parts = append(parts, transcriptTool(id, "read_file"))
+				result := transcriptResult(id, "read_file")
+				s.Page.Entries = append(s.Page.Entries,
+					protocol.ConversationEntry{Turn: run.Turn, ID: id, Author: "assistant", Sequence: uint64(2*i + 2), Parts: parts},
+					protocol.ConversationEntry{Turn: run.Turn, ID: "result_" + id, Author: "tool", Sequence: uint64(2*i + 3), Parts: []protocol.ConversationPart{result}},
+				)
+			}
+			s.Drafts = []protocol.ConversationDraft{{Turn: run.Turn, ID: "draft", Author: "assistant", Parts: []protocol.ConversationPart{{Kind: "text", Data: "Done"}}}}
+			state := client.ConversationState{Connected: true, Snapshot: s}
+			var turns []conversation.Turn
+			b.ReportAllocs()
+			for b.Loop() {
+				turns, _, _, _, _ = projectTranscript(state, "en")
+			}
+			if len(turns) != 1 || len(turns[0].Reply.Blocks) != n+(n+3)/4+1 || turns[0].Reply.Blocks[len(turns[0].Reply.Blocks)-1].Text != "Done" {
+				b.Fatal("unexpected projection")
+			}
+		})
+	}
+}

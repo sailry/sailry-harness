@@ -1,6 +1,7 @@
 package updater
 
 import (
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -43,6 +44,126 @@ func retryWindowsFileOp(op func() error) error {
 		delay = min(delay*2, windowsFileRetryMaxDelay)
 	}
 	return err
+}
+
+type windowsInstall struct {
+	Installed, Backup, Receipt, Bundle, Executable, Version, ProductID string
+	Arguments                                                          []string
+}
+
+// Windows replaces files in place. Check that the app directory itself
+// accepts changes before stopping the Node, even if its parent is writable.
+func newWindowsBackup(installed string, mkdirTemp func(string, string) (string, error)) (string, error) {
+	probe, err := os.CreateTemp(installed, ".sailry-update-probe-")
+	if err != nil {
+		return "", err
+	}
+	closeErr := probe.Close()
+	removeErr := retryWindowsFileOp(func() error { return os.Remove(probe.Name()) })
+	if err := errors.Join(closeErr, removeErr); err != nil {
+		return "", err
+	}
+	const prefix = ".sailry-update-backup-"
+	backup, err := mkdirTemp(filepath.Dir(installed), prefix)
+	if errors.Is(err, os.ErrPermission) {
+		// A portable app can be writable under a read-only parent. Keep
+		// incoming files and rollback copies on the installation's volume.
+		return mkdirTemp(installed, prefix)
+	}
+	return backup, err
+}
+
+// Write and validate the handoff before stopping any running work. Keep a
+// digest outside the transaction directory so the helper can check the exact
+// plan the desktop prepared, including restart arguments.
+func prepareWindowsPlan(plan windowsInstall) (string, string, error) {
+	body, err := json.Marshal(plan)
+	if err != nil {
+		return "", "", err
+	}
+	path := filepath.Join(plan.Backup, "install.json")
+	file, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	if err != nil {
+		return "", "", err
+	}
+	_, err = file.Write(body)
+	if err == nil {
+		err = file.Sync()
+	}
+	if err = errors.Join(err, file.Close()); err != nil {
+		return "", "", err
+	}
+	digest := fmt.Sprintf("%x", sha256.Sum256(body))
+	if _, err := readWindowsPlan(path, digest); err != nil {
+		return "", "", err
+	}
+	return path, digest, nil
+}
+
+// Both layouts use the same transaction tree. Only accept a direct sibling
+// or child of the resolved installation, with no redirected directories.
+func readWindowsPlan(path, digest string) (windowsInstall, error) {
+	invalid := errors.New("invalid Windows installation plan")
+	backup := filepath.Dir(path)
+	suffix, ok := strings.CutPrefix(filepath.Base(backup), ".sailry-update-backup-")
+	if !ok || suffix == "" || strings.Trim(suffix, "0123456789") != "" ||
+		!filepath.IsAbs(path) || filepath.Join(backup, "install.json") != path {
+		return windowsInstall{}, invalid
+	}
+	resolved, err := filepath.EvalSymlinks(path)
+	if err != nil || resolved != path {
+		return windowsInstall{}, invalid
+	}
+	info, err := os.Lstat(path)
+	if err != nil || !info.Mode().IsRegular() {
+		return windowsInstall{}, invalid
+	}
+	body, err := readLimited(path, 1<<20)
+	if err != nil {
+		return windowsInstall{}, err
+	}
+	if digest != "" && fmt.Sprintf("%x", sha256.Sum256(body)) != digest {
+		return windowsInstall{}, invalid
+	}
+	var plan windowsInstall
+	if err := json.Unmarshal(body, &plan); err != nil {
+		return windowsInstall{}, err
+	}
+	parent := filepath.Dir(backup)
+	if plan.Backup != backup || !filepath.IsAbs(plan.Installed) || filepath.Clean(plan.Installed) != plan.Installed ||
+		strings.EqualFold(backup, plan.Installed) || parent != filepath.Dir(plan.Installed) && parent != plan.Installed ||
+		!packageComponent(plan.Bundle) || !strings.EqualFold(plan.Executable, plan.Bundle+".exe") ||
+		!filepath.IsAbs(plan.Receipt) || filepath.Clean(plan.Receipt) != plan.Receipt || filepath.Base(plan.Receipt) != "receipt.json" {
+		return windowsInstall{}, invalid
+	}
+	for _, dir := range []string{plan.Installed, backup, filepath.Join(backup, plan.Bundle), filepath.Join(backup, "incoming"), filepath.Join(backup, "incoming", plan.Bundle)} {
+		info, err := os.Lstat(dir)
+		if err != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
+			return windowsInstall{}, invalid
+		}
+	}
+	return plan, nil
+}
+
+// A matching prefix alone does not make a directory disposable. Require
+// the helper's plan, the three transaction entries and a matching receipt.
+func confirmedWindowsBackup(backup, installed, bundle, receiptPath, version string) bool {
+	plan, err := readWindowsPlan(filepath.Join(backup, "install.json"), "")
+	if err != nil || plan.Backup != backup || plan.Installed != installed || plan.Bundle != bundle ||
+		plan.Receipt != receiptPath || plan.Version != version {
+		return false
+	}
+	entries, err := os.ReadDir(backup)
+	if err != nil || len(entries) != 3 {
+		return false
+	}
+	for _, file := range []string{"build.json", plan.Executable} {
+		info, err := os.Lstat(filepath.Join(backup, bundle, file))
+		if err != nil || !info.Mode().IsRegular() {
+			return false
+		}
+	}
+	return true
 }
 
 // A portable app can share its directory with user files. Only the incoming

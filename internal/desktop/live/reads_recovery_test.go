@@ -264,13 +264,13 @@ func TestReadRecovery(t *testing.T) {
 			r.registerConversationAttachment(session, attachment)
 			key := attachmentKey(session, attachment.ID.String())
 			cache := r.attachmentImages(session)
-			r.resolveAttachmentImage(cache, key, true)
+			r.resolveAttachmentImage(cache, key, thumbnailStill)
 			settle()
 			if reads != 1 || !cache.failed[key] || cache.loading[key] != nil || cache.missing[key] {
 				t.Fatal("a transient picture failure was left loading or marked missing")
 			}
 			for range 10 {
-				r.resolveAttachmentImage(cache, key, true)
+				r.resolveAttachmentImage(cache, key, thumbnailStill)
 			}
 			settle()
 			if reads != 1 {
@@ -279,7 +279,7 @@ func TestReadRecovery(t *testing.T) {
 			failure = ""
 			r.Refresh()
 			settle()
-			r.resolveAttachmentImage(cache, key, true)
+			r.resolveAttachmentImage(cache, key, thumbnailStill)
 			settle()
 			if reads != 2 || cache.images[key] == nil {
 				t.Fatal("refresh did not recover the picture")
@@ -287,12 +287,12 @@ func TestReadRecovery(t *testing.T) {
 			failure = protocol.ErrorCodeNotFound
 			missing := attachmentKey(session, "missing")
 			r.attachments.files[missing] = r.attachments.files[key]
-			r.resolveAttachmentImage(cache, missing, true)
+			r.resolveAttachmentImage(cache, missing, thumbnailStill)
 			settle()
 			r.Refresh()
 			settle()
-			r.resolveAttachmentImage(cache, missing, true)
-			r.resolveAttachmentImage(cache, key, true)
+			r.resolveAttachmentImage(cache, missing, thumbnailStill)
+			r.resolveAttachmentImage(cache, key, thumbnailStill)
 			settle()
 			if reads != 3 || !cache.missing[missing] || cache.images[key] == nil {
 				t.Fatal("refresh repeated a permanently missing or already loaded picture")

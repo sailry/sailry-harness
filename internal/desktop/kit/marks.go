@@ -7,10 +7,9 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// Two of loading.dev's indicators that MyGo's plugins/loading does not
-// have at the pinned version: Loop and Chevrons. They follow loading-dev's
+// These indicators follow loading-dev's
 // shapes, keyframes and timings (https://github.com/jakubkrehel/loading,
-// MIT; its notice is in third_party_licenses), as that package's marks do,
+// MIT; its notice is in third_party_licenses), as MyGo's loading marks do,
 // and behave as they do: a progress indicator of unknown length that moves
 // as long as it shows, stands still in loading.dev's pose where the desktop
 // asks for less motion, and asks for frames that only paint.
@@ -44,7 +43,7 @@ func mark(c *ui.Context, size float32, cycle time.Duration, draw func(p *ui.Pain
 		cycles := 0.0
 		if !still {
 			cycles = float64(p.Now().Sub(k.start)) / float64(cycle)
-			p.AnimationFrame()
+			p.AnimationFrameRate(activityFPS)
 		}
 		draw(p, r, &k.path, cycles, still)
 	})

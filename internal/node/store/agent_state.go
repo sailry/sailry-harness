@@ -8,6 +8,7 @@ import (
 	"errors"
 	"slices"
 	"strings"
+	"sync/atomic"
 
 	"github.com/sailry/sailry-harness/internal/node/agent/canonical"
 	"github.com/sailry/sailry-harness/internal/node/contract"
@@ -26,7 +27,39 @@ type AgentState struct {
 	Reviewed    bool
 	// sequence is the last loaded record of history revision history.
 	sequence, history uint64
+	// HistoryBytes measures stored event bodies without re-encoding them.
+	HistoryBytes uint64
+	spare        *agentStateSpare
 }
+
+// A state can have several readers and independent extensions. Only one
+// extension may use its backing array past the published read-only prefix.
+// Other extensions fall back to an ordinary copy on append.
+type agentStateSpare struct {
+	claimed atomic.Bool
+	records []canonical.Record
+}
+
+func (s *AgentState) appendRecords(records []canonical.Record) {
+	if len(records) == 0 {
+		return
+	}
+	if len(s.Records) == 0 {
+		s.Records = records
+	} else {
+		if spare := s.spare; spare != nil && len(spare.records) == len(s.Records) &&
+			&spare.records[0] == &s.Records[0] && spare.claimed.CompareAndSwap(false, true) {
+			s.Records = spare.records
+		}
+		s.Records = append(s.Records, records...)
+	}
+	s.spare = nil
+	if cap(s.Records) > len(s.Records) {
+		s.spare = &agentStateSpare{records: s.Records}
+		s.Records = slices.Clip(s.Records)
+	}
+}
+
 type AgentGuidance struct {
 	Turn    protocol.QueuedTurn
 	Message protocol.ConversationInput
@@ -54,12 +87,14 @@ func ExtendAgentState(ctx context.Context, db *sql.Conn, session protocol.Sessio
 	reused, captured := 0, false
 	if previous.Session.ID == session && previous.history == value.history {
 		value.Records, value.sequence = slices.Clip(previous.Records), previous.sequence
+		value.HistoryBytes, value.spare = previous.HistoryBytes, previous.spare
 		reused, captured = len(previous.Records), previous.Context.Captured
 	}
 	rows, err := db.QueryContext(ctx, "SELECT h.sequence,e.body FROM conversation_events h JOIN agent_events e ON e.sequence=h.sequence WHERE h.session=?1 AND h.sequence>?2 ORDER BY h.sequence", session.String(), value.sequence)
 	if err != nil {
 		return value, 0, err
 	}
+	var added []canonical.Record
 	for rows.Next() {
 		var body sql.RawBytes
 		if err = rows.Scan(&value.sequence, &body); err != nil {
@@ -79,13 +114,17 @@ func ExtendAgentState(ctx context.Context, db *sql.Conn, session protocol.Sessio
 				captured = true
 			}
 		}
-		value.Records = append(value.Records, record)
+		value.HistoryBytes += uint64(len(body))
+		added = append(added, record)
 	}
 	if err = errors.Join(rows.Err(), rows.Close()); err != nil {
 		return value, 0, err
 	}
 	value.Context, value.LoadedTools, err = LoadAgentContext(ctx, db, session)
 	value.Context.Captured = captured
+	if err == nil {
+		value.appendRecords(added)
+	}
 	return value, reused, err
 }
 

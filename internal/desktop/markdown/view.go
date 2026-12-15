@@ -101,6 +101,8 @@ type Options struct {
 	// views to show; until it has, they show its description. Without
 	// it, images show as their descriptions. FileImages loads files.
 	LoadImage func(url string) (ui.ImageSource, error)
+	// ImagePlaceholder draws unresolved images in an image-only paragraph.
+	ImagePlaceholder func(c *ui.Context, label string, count int)
 	// ImageSize, when set, returns an explicit display width and/or height in
 	// DIPs for the image at url (for example from HTML <img width height>).
 	// A zero component is derived from the other component or the image's natural size.

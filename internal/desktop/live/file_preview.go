@@ -23,6 +23,7 @@ type filePreview struct {
 	view        fileview.View
 	callbacks   fileview.Callbacks
 	cancel      context.CancelFunc
+	releaseGIF  func()
 	raw         []byte
 	digest      string
 	doc         fileview.Document
@@ -46,6 +47,9 @@ func (r *Runtime) invalidateFilePreview(worktree *protocol.WorktreeID) {
 	}
 	if preview.cancel != nil {
 		preview.cancel()
+	}
+	if preview.releaseGIF != nil {
+		preview.releaseGIF()
 	}
 	if preview.file.State == conversation.PreviewReady {
 		releasePreviewImage(preview.file.Image)

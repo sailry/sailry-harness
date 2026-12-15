@@ -6,6 +6,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/composer"
+	"github.com/sailry/sailry-harness/internal/link"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
@@ -13,7 +14,19 @@ func TestApprovalRedrawRefreshesAndReleasesDetails(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		inventory, history, details := approvalRedrawFixture(t)
 		r, source, cv := childTestRuntime(t, inventory, history)
-		source.handle = details
+		// A tester frame may run more than one layout pass. Hold the
+		// response until the loading state has actually been observed.
+		ready := make(chan struct{})
+		source.handle = func(req protocol.Request) (link.Response, bool) {
+			if req.Command.Kind == "read_tool_detail" {
+				select {
+				case <-ready:
+				case <-t.Context().Done():
+					return link.Response{}, false
+				}
+			}
+			return details(req)
+		}
 		parent := history.Page.Session
 		approval := history.Page.Approvals[0]
 		var ctx composer.Context
@@ -43,6 +56,7 @@ func TestApprovalRedrawRefreshesAndReleasesDetails(t *testing.T) {
 		if len(ctx.Interactions.Approvals) != 1 || !ctx.Interactions.Approvals[0].Loading {
 			t.Fatalf("approval should wait for its first detail: %+v", ctx.Interactions.Approvals)
 		}
+		close(ready)
 		synctest.Wait()
 		frame.Frame()
 		assertTitle("Approval details")

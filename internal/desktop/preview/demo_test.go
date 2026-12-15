@@ -35,6 +35,7 @@ var unshown = map[string]string{
 	"conversation.Session.LoadingOlder":         "a moment, which would keep the window redrawing",
 	"conversation.Session.ResolveImage":         "the owning Node's image loader; the demo supplies its pictures directly",
 	"conversation.Session.ResolveViewerImage":   "loads an original on the owning Node; the demo already holds its full image",
+	"conversation.Image.Animation":              "owned by a visible live GIF tile; demo images are static",
 	"conversation.Image.OriginalRevision":       "the revision of a thumbnail's original on a live Node",
 	"conversation.Session.RenderTurnResult":     "a mounted product supplies its turn result renderer",
 	"conversation.Session.Speakers":             "a mounted product's Bot or group chat chooses it; Chat conversations keep the default",

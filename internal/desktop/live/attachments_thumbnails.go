@@ -17,6 +17,9 @@ const (
 
 type attachmentThumbnail struct {
 	bitmap           *ui.Bitmap
+	player           *ui.VideoPlayer
+	releaseGIF       func()
+	gifPosterOnly    bool
 	svg              *ui.SVG
 	originalRevision string
 	digest           string // remote pictures: BLAKE3 of the fetched bytes
@@ -154,6 +157,10 @@ func (state *attachmentState) releaseThumbnail(thumbnail *attachmentThumbnail) {
 	}
 	state.thumbnailPixels -= thumbnail.pixels
 	thumbnail.pixels = 0
+	if thumbnail.releaseGIF != nil {
+		thumbnail.releaseGIF()
+		thumbnail.player, thumbnail.releaseGIF = nil, nil
+	}
 	releaseAttachmentBitmap(thumbnail.bitmap)
 	thumbnail.bitmap = nil
 	thumbnail.svg = nil

@@ -162,8 +162,9 @@ const (
 
 // ViewerItem is a picture as the viewer shows it.
 type ViewerItem struct {
-	Source ui.ImageSource // nil while it loads
-	Name   string
+	Source    ui.ImageSource // nil while it loads
+	Animation *ui.VideoPlayer
+	Name      string
 }
 
 var (
@@ -212,6 +213,10 @@ func ImageViewer[T any](c *ui.Context, v *Viewer[T], item func(T) ViewerItem, ac
 		var fw, fh float32 // the fitted, unturned size
 		if it.Source != nil {
 			iw, ih := ui.ImageSize(it.Source)
+			if it.Animation != nil {
+				pw, ph := it.Animation.Size()
+				iw, ih = float32(pw), float32(ph)
+			}
 			if v.Turns%2 == 1 {
 				iw, ih = ih, iw
 			}
@@ -248,7 +253,7 @@ func ImageViewer[T any](c *ui.Context, v *Viewer[T], item func(T) ViewerItem, ac
 			}
 			if it.Source == nil {
 				v.shown = ui.Rect{}
-				Skeleton(c, SkeletonProps{Width: 320, Height: 220}).Label(i18n.T(c, "chat_image_loading"))
+				Image(c, nil, ImageProps{Width: 320, Height: 220, MediaLoading: true, Alt: i18n.T(c, "chat_image_loading")})
 				return
 			}
 			bw, bh := fw, fh
@@ -263,7 +268,7 @@ func ImageViewer[T any](c *ui.Context, v *Viewer[T], item func(T) ViewerItem, ac
 			if v.FlipV {
 				sy = -sy
 			}
-			picture := ui.Image(c.Key(v.Index), it.Source).Size(bw, bh).Fit(ui.Contain).Translate(v.X, v.Y).Scale(sx, sy).
+			picture := imageFrame(c.Key(v.Index), it.Source, it.Animation).Size(bw, bh).Fit(ui.Contain).Translate(v.X, v.Y).Scale(sx, sy).
 				Rotate(float32(90 * (v.Turns % 4))).Opacity(min(1, arrival*2)).Label(it.Name)
 			v.shown = picture.Bounds()
 		})

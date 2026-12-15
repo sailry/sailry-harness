@@ -122,7 +122,7 @@ func (r *Runtime) chatEmbed(cv *viewmodel.Conversation, sourceTurn, dest, label 
 	if kind == conversation.ImageFile && r.attachmentConversationVisible(session) {
 		cache := r.attachmentImages(session)
 		key := attachmentKey(session, id)
-		r.resolveAttachmentImage(cache, key, false)
+		r.resolveAttachmentImage(cache, key, thumbnailFacts)
 		// A picture that cannot show falls back to its file's card.
 		if !cache.missing[key] {
 			picture := conversation.Image{ID: id, Name: path.Base(target.path)}

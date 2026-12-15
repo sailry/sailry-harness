@@ -215,3 +215,37 @@ func TestUsageDetailsRendersSemanticMeterTiles(t *testing.T) {
 		}
 	}
 }
+
+func TestQuotaChipWithOnlyBalance(t *testing.T) {
+	plain := Metric{Label: "Speed", Value: "45"}
+	balance := Metric{Label: "Example", Value: "0", Rows: []Row{{Label: "Credits", Value: "0"}, {Label: "Reserved", Value: "4"}}}
+	second := Metric{Label: "Second", Primary: true, Value: "32", Rows: []Row{{Label: "Credits", Value: "32"}}}
+	metrics := collectQuotaMetrics([]Metric{plain, balance, second})
+	if len(metrics) != 2 {
+		t.Fatal("expected only provider figures with details")
+	}
+	if chip, ok := pickPrimaryQuotaChip(metrics); !ok || chip.balance != "32" {
+		t.Fatalf("expected primary account balance, got %+v", chip)
+	}
+	metrics = append(metrics, Metric{Label: "Window", Rows: []Row{{Meter: true, Progress: 72, Label: "7d"}}})
+	if chip, ok := pickPrimaryQuotaChip(metrics); !ok || chip.balance != "" || chip.Percent != 72 {
+		t.Fatalf("meter lost priority %+v", chip)
+	}
+	state := &ContextMeterState{Metrics: func(*ui.Context) MetricSet { return MetricSet{Lead: []Metric{balance}} }}
+	tt := ui.NewTester(func(c *ui.Context) {
+		theme.Apply(c, "", theme.Dark)
+		ui.Column(c).Fill().Justify(ui.End).AlignItems(ui.End).Padding(24).Children(func() { ContextMeter(c, state, &ContextStats{Model: "fixture"}) })
+	}, 720, 480)
+	tt.Frame()
+	tt.Frame()
+	if err := tt.Click("Example 0"); err != nil {
+		t.Fatal(err, tt.Texts())
+	}
+	for range 4 {
+		tt.Advance(80 * time.Millisecond)
+		tt.Frame()
+	}
+	if !tt.HasText("Credits") || !tt.HasText("Reserved") || tt.HasText("0%") {
+		t.Fatalf("unexpected balance card %q", tt.Texts())
+	}
+}

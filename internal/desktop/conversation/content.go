@@ -201,7 +201,7 @@ func (s *State) files(c *ui.Context, key string, list []File, actions Actions) {
 }
 
 // thumbnails are a message's pictures: Kit's Images, rounded, wrapping, a
-// Skeleton while one loads; one opens the image viewer on the gallery of
+// mosaic while a reply loads; one opens the image viewer on the gallery of
 // them all. A single picture keeps its proportions up to 240 DIPs and is never
 // enlarged; several are equal squares, cropped to cover, so mixed sizes form an
 // even grid. The user's own picture of unknown size holds a still 48-DIP
@@ -228,9 +228,15 @@ func (s *State) imageList(c *ui.Context, key string, list []Image, end, generate
 		shown = append(shown, im)
 	}
 	propsFor := func(im Image) kit.ImageProps {
-		props := kit.ImageProps{Alt: im.Name, QuietLoading: end}
+		props := kit.ImageProps{Alt: im.Name, QuietLoading: end, MediaLoading: !end}
 		if resolve != nil && im.Source == nil {
-			props.SourceInView = func() ui.ImageSource { return resolve(session, im).Source }
+			props.SourceInView = func() (ui.ImageSource, *ui.VideoPlayer) {
+				tile := resolve(session, im)
+				if view := s.views[session]; view != nil && view.Open {
+					return tile.Source, nil
+				}
+				return tile.Source, tile.Animation
+			}
 			props.OpenWhileLoading = im.OriginalRevision != ""
 		}
 		return props
@@ -258,10 +264,8 @@ func (s *State) imageList(c *ui.Context, key string, list []Image, end, generate
 					w, h := thumbnailSize(im, end)
 					k := min(1, thumbMax/max(w, h))
 					props.Width, props.Height = w*k, h*k
-				case 2:
-					props.Size = 160
 				default:
-					props.Size = 112
+					props.Size = replyTileSize(len(shown))
 				}
 				return im.Source, props
 			})
@@ -272,6 +276,21 @@ func (s *State) imageList(c *ui.Context, key string, list []Image, end, generate
 			Key   string
 			Index int
 		}{key, i}), i18n.T(c, "chat_image_missing")).FontSize(textSize(c)).TextColor(theme.Of(c).MutedForeground)
+	}
+}
+
+func pendingReplyImage(c *ui.Context, label string, count int) {
+	kit.Image(c, nil, kit.ImageProps{Size: replyTileSize(count), MediaLoading: true, Alt: label}).MaxWidthPercent(100)
+}
+
+func replyTileSize(count int) float32 {
+	switch count {
+	case 1:
+		return thumbMax
+	case 2:
+		return 160
+	default:
+		return 112
 	}
 }
 

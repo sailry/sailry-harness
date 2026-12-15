@@ -513,6 +513,7 @@ func tallHistoryTurn(id string) conversation.Turn {
 func TestOlderPageRequiresVisibleMarker(t *testing.T) {
 	s, r := conversation.New(), &recorder{}
 	turns := []conversation.Turn{tallHistoryTurn("giant")}
+	turns[0].User = "Keep this message in place"
 	sess := &conversation.Session{Older: 20}
 	tt := ui.NewTester(func(c *ui.Context) {
 		theme.Apply(c, "", theme.Light)
@@ -533,13 +534,41 @@ func TestOlderPageRequiresVisibleMarker(t *testing.T) {
 		t.Fatal("visible start of history did not request a page")
 	}
 	asked := r.older
+	messageY := func() float32 {
+		t.Helper()
+		rect, ok := tt.Find("Keep this message in place")
+		if !ok {
+			t.Fatal("lost the visible message while loading history")
+		}
+		return rect.Y
+	}
+	before := messageY()
 	turns = append([]conversation.Turn{tallHistoryTurn("earlier")}, turns...)
-	for range 4 {
+	for frame := range 4 {
 		tt.Frame()
+		if y := messageY(); y != before {
+			t.Fatalf("history prepend moved the message from %.1f to %.1f on frame %d", before, y, frame)
+		}
 	}
 	first, _ := list.Visible()
 	if first != 1 || r.older != asked {
 		t.Fatalf("prepend lost anchor or fetched offscreen page: first=%d requests=%d, previous=%d", first, r.older, asked)
+	}
+
+	// The final page may complete the first turn without adding another row.
+	turns[0].User = "Beginning of history"
+	list.ScrollTo(0, ui.Start)
+	tt.Frame()
+	tt.Scroll(100, 200, 0, 12)
+	tt.Frame()
+	start, ok := tt.Find(turns[0].User)
+	if !ok {
+		t.Fatal("missing partially scrolled first turn")
+	}
+	sess.Older = 0
+	tt.Frame()
+	if end, ok := tt.Find(turns[0].User); !ok || end.Y != start.Y {
+		t.Fatalf("removing the history marker moved the message from %.1f to %.1f", start.Y, end.Y)
 	}
 }
 

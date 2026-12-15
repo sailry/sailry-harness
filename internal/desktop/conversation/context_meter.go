@@ -558,14 +558,7 @@ func meterFigures(c *ui.Context, set MetricSet) {
 	var plain [][]Metric
 	var lead []Metric
 	for _, m := range set.Lead {
-		meters := false
-		for _, row := range m.Rows {
-			if row.Meter {
-				meters = true
-				break
-			}
-		}
-		if !meters {
+		if !hasQuotaDetails(m) {
 			lead = append(lead, m)
 		}
 	}

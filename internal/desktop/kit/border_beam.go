@@ -94,12 +94,15 @@ func BorderBeam(pt *ui.Painter, r ui.Rect, radius, level float32, dark bool) {
 	if level <= 0 || r.W <= 1.5 || r.H <= 1.5 {
 		return
 	}
+	if visible := visibleMotionRect(pt, r); visible.W <= 0 || visible.H <= 0 {
+		return
+	}
 	var turn, hue float32
 	if !pt.Preferences().ReduceMotion {
 		t := float64(pt.Now().UnixNano()) / float64(time.Second)
 		turn = float32(math.Mod(t/BorderBeamTurn.Seconds(), 1))
 		hue = 30 * float32(math.Sin(2*math.Pi*t/12))
-		pt.AnimationFrameRate(FPS)
+		pt.AnimationFrameRate(activityFPS)
 	}
 	drawBeam(pt, r, radius, level, dark, turn, hue)
 }

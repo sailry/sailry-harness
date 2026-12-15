@@ -422,6 +422,12 @@ func TestActivityMotionVisibility(t *testing.T) {
 		{"sweep", func(c *ui.Context) { Shimmer(c, "Working", 14, theme.Of(c).Foreground) }},
 		{"agent", func(c *ui.Context) { Identicon(c, "agent-7", true, 16) }},
 		{"ring", func(c *ui.Context) { Ring(c, 0, true, 0, "loading") }},
+		{"spectrum", func(c *ui.Context) { SpectrumRing(c, "reply", 20, 1.5, 4*time.Second, true) }},
+		{"beam", func(c *ui.Context) {
+			ui.Box(c).Size(80, 18).Draw(func(p *ui.Painter, r ui.Rect) {
+				BorderBeam(p, r, 8, 1, true)
+			})
+		}},
 		{"skeleton", func(c *ui.Context) { Skeleton(c, SkeletonProps{Width: 60, Height: 16}) }},
 	} {
 		t.Run(sample.name, func(t *testing.T) {

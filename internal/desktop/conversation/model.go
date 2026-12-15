@@ -203,6 +203,7 @@ type Image struct {
 	ID, Name      string
 	Width, Height int
 	Source        ui.ImageSource
+	Animation     *ui.VideoPlayer `json:"-"`
 	Missing       bool
 	// OriginalRevision identifies the original when Source is scaled down.
 	OriginalRevision string `json:"-"`

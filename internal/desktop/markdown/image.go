@@ -70,6 +70,14 @@ func (st *viewState) image(c *ui.Context, url string) ui.ImageSource {
 func (st *viewState) images(c *ui.Context, i int) ui.Element {
 	th := &st.th
 	in := st.doc.Inlines(i)
+	count := 0
+	if st.o.ImagePlaceholder != nil {
+		for k := 0; k < len(in); k = in[k].Next {
+			if in[k].Kind == parser.Image {
+				count++
+			}
+		}
+	}
 	row := ui.Row(c).Wrap().Gap(th.em(0.5)).AlignSelf(ui.Stretch)
 	return row.Children(func() {
 		for k := 0; k < len(in); k = in[k].Next {
@@ -83,6 +91,10 @@ func (st *viewState) images(c *ui.Context, i int) ui.Element {
 				label := alt
 				if label == "" {
 					label = localized(c.Locale()).image
+				}
+				if st.o.ImagePlaceholder != nil {
+					st.o.ImagePlaceholder(c.Key(k), label, count)
+					continue
 				}
 				ph := ui.Row(c).Padding(th.em(0.5), th.em(0.75)).Radius(th.em(0.3)).Background(th.CodeBackground)
 				ph.Role(ui.RoleImage).Label(alt)

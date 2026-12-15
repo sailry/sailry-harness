@@ -121,7 +121,7 @@ func Content(c *ui.Context, v *View, key string, f conversation.File, cb Callbac
 		return
 	}
 	kit.ImageViewer(c, &v.images, func(im conversation.Image) kit.ViewerItem {
-		return kit.ViewerItem{Source: im.Source, Name: im.Name}
+		return kit.ViewerItem{Source: im.Source, Animation: im.Animation, Name: im.Name}
 	}, func(action kit.ImageAction, image conversation.Image) {
 		if cb.Image != nil {
 			cb.Image(action, image)
@@ -204,7 +204,7 @@ func Dialog(c *ui.Context, key any, v *View, f conversation.File, open *bool, cb
 			v.images.Images[0] = image
 		}
 		kit.ImageViewer(c.Key(key), &v.images, func(im conversation.Image) kit.ViewerItem {
-			return kit.ViewerItem{Source: im.Source, Name: im.Name}
+			return kit.ViewerItem{Source: im.Source, Animation: im.Animation, Name: im.Name}
 		}, func(action kit.ImageAction, image conversation.Image) {
 			if cb.Image != nil {
 				cb.Image(action, image)

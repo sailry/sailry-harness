@@ -8,6 +8,7 @@ import (
 	"image/png"
 	"testing"
 	"testing/synctest"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/conversation"
@@ -139,4 +140,107 @@ func TestFilePreviewReplacesPendingRead(t *testing.T) {
 			t.Fatal("replacing the image viewer retained its read or accepted its late result")
 		}
 	})
+}
+
+func TestOverviewGIFViewerLifetime(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r, source, settle := readRecoveryFixture(t)
+		respond := source.handle
+		source.handle = func(req protocol.Request) (link.Response, bool) {
+			if req.Command.Kind != "download_file" {
+				return respond(req)
+			}
+			in, _ := detail[protocol.CommandDownloadFilePayload](req.Command.Data)
+			if in.ThumbnailEdge != 0 {
+				t.Error("lightbox requested a static derivative")
+			}
+			d := cardThumbnailDownload(in.Worktree, in.Path, protocol.StreamID{1}, source.image)
+			d.Thumbnail = nil
+			return link.Response{Output: protocol.Output{Kind: "file_download", Data: d}}, true
+		}
+		budget := r.attachments.gifBudget
+		checkReleased := func() {
+			t.Helper()
+			if !budget.TryAcquire(gifWindowBudget) {
+				t.Fatal("viewer leaked animation memory")
+			}
+			budget.Release(gifWindowBudget)
+		}
+		open := func(path string, data []byte) {
+			source.image = data
+			row := overviewAssets([]protocol.ConversationAssetsGroup{overviewFixtureAsset(1, path)})[0]
+			r.openOverviewAsset(protocol.Session{ID: protocol.SessionID{1}}, row)
+		}
+		picture := func() *conversation.Image {
+			t.Helper()
+			settle()
+			if r.filePreview == nil || r.filePreview.file.Image == nil {
+				t.Fatal("missing viewer picture")
+			}
+			return r.filePreview.file.Image
+		}
+		data, still := chatGIF(t, 0), cardPNG(t, 20, 30)
+		open("first.gif", data)
+		first := picture()
+		if first.Animation == nil || !first.Animation.Playing() || first.Width != 640 || first.Height != 320 {
+			t.Fatal("viewer did not load the full animated picture")
+		}
+		open("second.png", still)
+		if img := picture(); first.Animation.Playing() || img.Animation != nil || img.Width != 20 || img.Height != 30 {
+			t.Fatal("switching to a static picture retained the previous player")
+		}
+		checkReleased()
+		open("stale.gif", data)
+		synctest.Wait() // The read completed, but its UI callback is still queued.
+		open("current.png", still)
+		if img := picture(); img.Animation != nil || img.Name != "current.png" {
+			t.Fatal("a stale GIF replaced the current picture")
+		}
+		checkReleased()
+		open("last.gif", data)
+		last := picture()
+		r.filePreview.open = false
+		r.renderFilePreview(nil)
+		if last.Animation == nil || last.Animation.Playing() || r.filePreview != nil {
+			t.Fatal("closing the viewer did not stop playback")
+		}
+		checkReleased()
+	})
+}
+
+func TestFilePreviewGIFPlayback(t *testing.T) {
+	r := &Runtime{ctx: t.Context()}
+	r.initAttachments()
+	defer r.closeAttachments()
+	data := chatGIF(t, 0)
+	pic, err := decodeAttachmentBitmap(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	preview, ctx := r.beginFilePreview(conversation.File{ID: "pic", Kind: conversation.ImageFile, State: conversation.PreviewReady}, fileview.Callbacks{})
+	defer r.invalidateFilePreview(nil)
+	var animation attachmentThumbnail
+	r.attachments.animateGIF(ctx, &animation, data)
+	preview.file.Image = &conversation.Image{ID: "pic", Name: "preview.gif", Source: pic, Animation: animation.player}
+	preview.releaseGIF = animation.releaseGIF
+	tt := ui.NewTester(func(c *ui.Context) {
+		theme.Apply(c, "", theme.Light)
+		r.renderFilePreview(c)
+	}, 800, 600)
+	tt.Frame()
+	tt.Advance(time.Second)
+	// The poster and first frame are black. Only playback can show white.
+	for range 16 {
+		tt.Advance(40 * time.Millisecond)
+		tt.Frame()
+		if tt.Image().RGBAAt(400, 300).R > 245 {
+			tt.Key(0, ui.KeyEscape)
+			tt.Frame()
+			if r.filePreview != nil || animation.player.Playing() {
+				t.Fatal("Escape left the player active")
+			}
+			return
+		}
+	}
+	t.Fatal("viewer did not paint the second GIF frame")
 }

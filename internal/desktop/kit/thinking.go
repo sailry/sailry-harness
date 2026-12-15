@@ -38,28 +38,19 @@ func ThinkingOf(phase string) Thinking {
 	return Breathing
 }
 
-// Indicator is the mark of what a running turn does, in a box size across,
-// in the muted color of the phase's text beside it, of loading.dev's marks
-// (MyGo's plugins/loading, and marks.go for the two it lacks): a dash going
-// round a figure of eight while the model thinks or the request waits
-// (Loop); three chevrons lighting in turn while it writes (Chevrons); the
-// loader's mark while tools or subagents run (loading.Swirl); a dash
-// tracing a rounded square while the run is queued (loading.Trace); a dot
-// held still for no known phase (loading.Pulse, paused).
+// Indicator draws the phase's mark next to its label. Active marks
+// share the paint-only schedule. With no phase, show a stationary dot.
 func Indicator(c *ui.Context, st Thinking, size float32) ui.Element {
-	o := loading.Options{Paused: activityStill(c), Size: size, Color: theme.Of(c).MutedForeground}
+	color := theme.Of(c).MutedForeground
 	switch st {
 	case Working:
-		// The plugin requests frames inside Draw. Clip its own ink box so
-		// MyGo's paint margin does not keep an offscreen spinner awake.
-		return loading.Swirl(c, o).ClipInset(0, 0, 0, 0, 0)
+		return swirl(c, size, color)
 	case Searching:
-		return Loop(c, size, o.Color)
+		return Loop(c, size, color)
 	case Composing:
-		return Chevrons(c, size, o.Color)
+		return Chevrons(c, size, color)
 	case Waiting:
-		return loading.Trace(c, o).ClipInset(0, 0, 0, 0, 0)
+		return waitingTrace(c, size, color)
 	}
-	o.Paused = true
-	return loading.Pulse(c, o)
+	return loading.Pulse(c, loading.Options{Paused: true, Size: size, Color: color})
 }

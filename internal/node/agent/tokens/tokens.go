@@ -3,27 +3,15 @@
 package tokens
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"slices"
 	"strings"
-	"sync"
 
-	"github.com/pkoukk/tiktoken-go"
-	loader "github.com/pkoukk/tiktoken-go-loader"
 	"github.com/sailry/sailry-harness/internal/node/agent/canonical"
 )
 
-var tokenizer = sync.OnceValue(func() *tiktoken.Tiktoken {
-	tiktoken.SetBpeLoader(loader.NewOfflineLoader())
-	value, err := tiktoken.GetEncoding("o200k_base")
-	if err != nil {
-		panic(err)
-	}
-	return value
-})
-
-func Text(value string) uint64 { return uint64(len(tokenizer().Encode(value, []string{"all"}, nil))) }
 func Chat(system string, records []canonical.Record) uint64 {
 	var count uint64
 	if system != "" {
@@ -50,7 +38,7 @@ func Chat(system string, records []canonical.Record) uint64 {
 					continue
 				}
 				var arguments any
-				decoder := json.NewDecoder(strings.NewReader(string(value.Arguments)))
+				decoder := json.NewDecoder(bytes.NewReader(value.Arguments))
 				decoder.UseNumber()
 				_ = decoder.Decode(&arguments)
 				args := "None"
@@ -62,12 +50,14 @@ func Chat(system string, records []canonical.Record) uint64 {
 				if value.Format == canonical.MCPError {
 					continue
 				}
+				if value.Format == canonical.JSON {
+					count += Text(string(value.Result.Value))
+					continue
+				}
 				var object map[string]any
 				_ = json.Unmarshal(value.Result.Value, &object)
 				var texts []string
-				if value.Format == canonical.JSON {
-					texts = append(texts, string(value.Result.Value))
-				} else if content, ok := object["content"].([]any); ok {
+				if content, ok := object["content"].([]any); ok {
 					for _, part := range content {
 						if part, ok := part.(map[string]any); ok && part["type"] == "text" {
 							if text, ok := part["text"].(string); ok {

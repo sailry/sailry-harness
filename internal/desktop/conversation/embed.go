@@ -57,6 +57,10 @@ func (s *State) replyMarkdown(c *ui.Context, row ui.Element, turn, text string, 
 	binding.bindCodeBlocks(s)
 	binding.options.OnLink = binding.open
 	binding.options.Block = nil
+	binding.options.ImagePlaceholder = nil
+	if streaming {
+		binding.options.ImagePlaceholder = pendingReplyImage
+	}
 	// Only the finished answer upgrades markdown references to large cards.
 	// Work, partial replies and diagnostic text retain ordinary links.
 	if allowEmbeds && binding.list != nil && (s.Embed != nil || binding.list.frame.session != nil && binding.list.frame.session.Embed != nil) {

@@ -23,8 +23,9 @@ import (
 // Layout metrics.
 const (
 	padX       = 24
-	turnGap    = 16 // user message to reply
-	turnBottom = 32 // between turns
+	turnGap    = 16           // user message to reply
+	turnTop    = 24           // also holds the history marker
+	turnBottom = 32 - turnTop // between turns
 	bubbleMax  = 440
 	userLift   = 0.06 // the user message's lift toward the text on a dark page
 	workGap    = 16   // between the blocks of a reply
@@ -795,15 +796,14 @@ const scrollStrip = 16
 
 func (s *State) turn(c *ui.Context, session string, i int, t *Turn, n int, sess *Session, actions Actions) ui.Element {
 	first, last := i == 0, i == n-1
-	top, bottom := float32(0), float32(turnBottom)
-	if first {
-		top = 24
-	}
+	// The list anchors the row's top by ID. Keep the message at the same
+	// offset when an older page moves it away from the first row.
+	bottom := float32(turnBottom)
 	if last {
 		bottom = 24
 	}
 	q, current, marked := s.highlight(session, i, t)
-	col := ui.Column(c).FillWidth().MaxWidth(theme.ContentWidth).Margin(0, ui.Auto).Padding(top, padX, bottom, padX).Gap(turnGap).Selectable()
+	col := ui.Column(c).FillWidth().MaxWidth(theme.ContentWidth).Margin(0, ui.Auto).Padding(turnTop, padX, bottom, padX).Gap(turnGap).Selectable()
 	if t.Arriving {
 		col.Transition(blockEnter)
 	}

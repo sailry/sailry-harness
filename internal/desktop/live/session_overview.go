@@ -595,11 +595,11 @@ func (r *Runtime) overviewThumbnail(read *overviewRead, session protocol.Session
 			delete(state.files, key)
 			if cache := state.imageSessions[owner]; cache != nil && state == r.attachments {
 				delete(cache.visible, key)
-				r.resolveAttachmentImage(cache, key, false)
+				r.resolveAttachmentImage(cache, key, thumbnailFacts)
 			}
 		}
 	}
-	image := r.resolveConversationImage(owner, conversation.Image{ID: id, Name: row.view.Name})
+	image := r.resolveImageTile(owner, conversation.Image{ID: id, Name: row.view.Name}, thumbnailStill)
 	return &image
 }
 

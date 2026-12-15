@@ -12,6 +12,7 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/sailry/sailry-harness/internal/core"
@@ -42,6 +43,8 @@ func (r *Runtime) stoppedStatus() protocol.ConversationStatus {
 }
 
 func (r *Runtime) execute(x *execution) {
+	releaseHistory := sync.OnceFunc(func() { r.idleState(x.inv.Session.ID) })
+	defer releaseHistory()
 	if r.working != nil {
 		defer r.working()()
 	}
@@ -125,6 +128,9 @@ func (r *Runtime) execute(x *execution) {
 	var successor *protocol.ConversationRun
 	var reviewEntry *protocol.ConversationEntry
 	var reviewQuestion *protocol.ConversationQuestion
+	// Settlement can publish a successor before this worker's observers
+	// return. Never mark the successor's snapshot idle when we unwind.
+	releaseHistory()
 	// The turn keeps its owner until its end is durable. Retries do not run
 	// the model, tools, hooks or cleanup again.
 	reported := false
@@ -773,6 +779,34 @@ func (r *Runtime) clearStateCache() {
 	clear(r.stateIndex)
 	r.stateLRU.Init()
 	r.stateMu.Unlock()
+}
+
+// Let active turns reuse their history through compaction and settlement.
+// Once a turn ends, keep only recent snapshots that fit the idle budget.
+func (r *Runtime) idleState(session protocol.SessionID) {
+	r.stateMu.Lock()
+	defer r.stateMu.Unlock()
+	elem := r.stateIndex[session]
+	if elem == nil {
+		return
+	}
+	current := elem.Value.(cachedAgentState)
+	current.idle = true
+	elem.Value = current
+	remaining := uint64(maxIdleHistoryBytes)
+	for e := r.stateLRU.Front(); e != nil; {
+		next := e.Next()
+		entry := e.Value.(cachedAgentState)
+		if entry.idle {
+			if entry.state.HistoryBytes > remaining {
+				r.stateLRU.Remove(e)
+				delete(r.stateIndex, entry.session)
+			} else {
+				remaining -= entry.state.HistoryBytes
+			}
+		}
+		e = next
+	}
 }
 
 func (r *Runtime) cachedState(session protocol.SessionID) store.AgentState {

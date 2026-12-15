@@ -147,9 +147,14 @@ type Runtime struct {
 
 const maxCachedAgentStates = 8
 
+// Limit warm history by encoded size as well as session count. Decoded
+// records can cost considerably more than the original event bodies.
+const maxIdleHistoryBytes = 16 << 20
+
 type cachedAgentState struct {
 	session protocol.SessionID
 	state   store.AgentState
+	idle    bool
 }
 
 // TurnCompletion splits a captured workflow's ordered settlement from normal

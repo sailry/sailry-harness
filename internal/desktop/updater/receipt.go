@@ -8,6 +8,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 
 	"github.com/Masterminds/semver/v3"
@@ -93,7 +94,7 @@ func readReceipt(directory, installed, running, bundle string) (string, error) {
 		return "", failure("updates_restart_failed", "the recorded update does not match the running application")
 	}
 	if value.Backup != nil {
-		cleanup(*value.Backup, installed, bundle)
+		cleanup(*value.Backup, installed, bundle, path, running)
 	}
 	return "updates_completed", nil
 }
@@ -106,8 +107,8 @@ func deref(value *string, fallback string) string {
 }
 
 // cleanup deletes the retained original only when it is provably the backup
-// this updater made beside the installed bundle.
-func cleanup(backup, installed, bundle string) {
+// this updater made for the installed bundle.
+func cleanup(backup, installed, bundle, receiptPath, running string) {
 	directory := func(path string) bool {
 		info, err := os.Lstat(path)
 		return err == nil && info.IsDir()
@@ -119,7 +120,11 @@ func cleanup(backup, installed, bundle string) {
 	}
 	resolved, err := filepath.EvalSymlinks(backup)
 	current, currentErr := filepath.EvalSymlinks(installed)
-	if err != nil || currentErr != nil || filepath.Dir(resolved) != filepath.Dir(current) || resolved == current {
+	valid := filepath.Dir(resolved) == filepath.Dir(current)
+	if runtime.GOOS == "windows" && !strings.HasSuffix(bundle, ".app") {
+		valid = resolved == backup && current == installed && confirmedWindowsBackup(backup, installed, bundle, receiptPath, running)
+	}
+	if err != nil || currentErr != nil || !valid || resolved == current {
 		log.Printf("desktop update: backup kept unverified")
 		return
 	}

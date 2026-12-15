@@ -60,7 +60,7 @@ func SpectrumRing(c *ui.Context, key string, d, width float32, period time.Durat
 		var angle float32
 		if !still {
 			angle = float32(p.Now().Sub(state.start)%period) / float32(period) * 360
-			p.AnimationFrame()
+			p.AnimationFrameRate(activityFPS)
 		}
 		p.StrokePathConicGradient(&state.path, width, ui.ConicGradient{Stops: stops, Angle: angle})
 	})

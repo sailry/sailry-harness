@@ -6,6 +6,7 @@ import (
 	"image"
 	"io"
 	"math"
+	"path/filepath"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
@@ -245,7 +246,19 @@ func (r *Runtime) readAttachmentImage(ctx context.Context, descriptor attachment
 	return data, download.originalRevision, err
 }
 
-func (r *Runtime) readAttachmentThumbnail(ctx context.Context, descriptor attachmentDescriptor) (*attachmentThumbnail, error) {
+type thumbnailRequest uint8
+
+const (
+	thumbnailFacts thumbnailRequest = iota
+	thumbnailStill
+	thumbnailPlayback
+)
+
+func (d attachmentDescriptor) gifSource() bool {
+	return strings.EqualFold(d.mime, "image/gif") || strings.EqualFold(filepath.Ext(d.name), ".gif") || strings.EqualFold(filepath.Ext(d.path), ".gif")
+}
+
+func (r *Runtime) readAttachmentThumbnail(ctx context.Context, descriptor attachmentDescriptor, request thumbnailRequest) (*attachmentThumbnail, error) {
 	if descriptor.remoteURL != "" {
 		data, media, err := r.fetchRemoteImage(ctx, descriptor.remoteURL)
 		if err != nil {
@@ -254,9 +267,18 @@ func (r *Runtime) readAttachmentThumbnail(ctx context.Context, descriptor attach
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		return decodeRemoteThumbnail(data, media)
+		thumb, err := decodeRemoteThumbnail(data, media)
+		if err == nil && request == thumbnailPlayback {
+			r.attachments.animateGIF(ctx, thumb, data)
+		}
+		return thumb, err
 	}
-	download, err := r.prepareAttachmentTransfer(ctx, descriptor, attachmentThumbnailEdge)
+	edge := uint32(attachmentThumbnailEdge)
+	// Node derivatives contain only the first frame. Request the revision-checked original for GIF tiles.
+	if request == thumbnailPlayback && descriptor.gifSource() {
+		edge = 0
+	}
+	download, err := r.prepareAttachmentTransfer(ctx, descriptor, edge)
 	if err != nil {
 		return nil, err
 	}
@@ -267,7 +289,11 @@ func (r *Runtime) readAttachmentThumbnail(ctx context.Context, descriptor attach
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	return decodeAttachmentThumbnail(data, download.originalRevision, download.derived)
+	thumb, err := decodeAttachmentThumbnail(data, download.originalRevision, download.derived)
+	if err == nil && request == thumbnailPlayback && !download.derived {
+		r.attachments.animateGIF(ctx, thumb, data)
+	}
+	return thumb, err
 }
 
 func (r *Runtime) receiveAttachmentImage(ctx context.Context, download attachmentDownloadStream) ([]byte, error) {
@@ -373,6 +399,10 @@ func (r *Runtime) draftImageAction(x *conversationActions, action kit.ImageActio
 
 // Transcript layout reads facts; an actual tile in view requests pixels.
 func (r *Runtime) resolveConversationImage(session string, image conversation.Image) conversation.Image {
+	return r.resolveImageTile(session, image, thumbnailPlayback)
+}
+
+func (r *Runtime) resolveImageTile(session string, image conversation.Image, request thumbnailRequest) conversation.Image {
 	if image.Source != nil || image.Missing || image.ID == "" {
 		return image
 	}
@@ -388,9 +418,12 @@ func (r *Runtime) resolveConversationImage(session string, image conversation.Im
 		}
 		return image
 	}
-	factsOnly := image.ThumbnailFactsOnly()
-	if thumbnail := r.resolveAttachmentImage(cache, key, !factsOnly); thumbnail != nil && !factsOnly {
+	if image.ThumbnailFactsOnly() {
+		request = thumbnailFacts
+	}
+	if thumbnail := r.resolveAttachmentImage(cache, key, request); thumbnail != nil && request != thumbnailFacts {
 		image.Source = thumbnail.source()
+		image.Animation = thumbnail.player
 	}
 	if known, ok := cache.facts[key]; ok {
 		image.Width, image.Height, image.OriginalRevision = known.width, known.height, known.revision
@@ -427,7 +460,8 @@ func (r *Runtime) attachmentImages(session string) *attachmentImageState {
 	}
 	return cache
 }
-func (r *Runtime) resolveAttachmentImage(cache *attachmentImageState, key string, visible bool) *attachmentThumbnail {
+func (r *Runtime) resolveAttachmentImage(cache *attachmentImageState, key string, request thumbnailRequest) *attachmentThumbnail {
+	visible := request != thumbnailFacts
 	if visible {
 		if cache.visible == nil {
 			cache.visible = map[string]bool{}
@@ -450,14 +484,19 @@ func (r *Runtime) resolveAttachmentImage(cache *attachmentImageState, key string
 		delete(cache.digests, key)
 	}
 	if source := cache.images[key]; source != nil {
-		return source
+		// A submitted attachment can share the composer's cached poster.
+		if request != thumbnailPlayback || !source.gifPosterOnly {
+			return source
+		}
+		state.releaseThumbnail(source)
+		delete(cache.images, key)
 	}
 	if !visible || !ok || cache.loading[key] != nil || cache.failed[key] || cache.missing[key] || descriptor.remoteURL == "" && !state.imageConnected {
 		return nil
 	}
 	ctx, cancel := context.WithCancel(cache.ctx)
 	if r.loadAttachmentThumbnail(ctx, attachmentThumbnailEdge, func(finish attachmentThumbnailResult) {
-		finish(r.readAttachmentThumbnail(ctx, descriptor))
+		finish(r.readAttachmentThumbnail(ctx, descriptor, request))
 	}, func(thumbnail *attachmentThumbnail, err error) bool {
 		if ctx.Err() != nil {
 			return false
@@ -470,6 +509,7 @@ func (r *Runtime) resolveAttachmentImage(cache *attachmentImageState, key string
 			return false
 		}
 		if err == nil {
+			thumbnail.gifPosterOnly = request == thumbnailStill && descriptor.gifSource()
 			width, height := thumbnail.size()
 			cache.facts[key] = attachmentImageFacts{width, height, thumbnail.originalRevision}
 			cache.images[key] = thumbnail
@@ -559,7 +599,7 @@ func (r *Runtime) projectDraftAttachmentImages(x *conversationActions) {
 			continue
 		}
 		attachment.Image, attachment.ImageRevision = nil, ""
-		if thumbnail := r.resolveAttachmentImage(cache, attachmentKey(x.cv.ID, attachment.ID), true); thumbnail != nil {
+		if thumbnail := r.resolveAttachmentImage(cache, attachmentKey(x.cv.ID, attachment.ID), thumbnailStill); thumbnail != nil {
 			attachment.Image, attachment.ImageRevision = thumbnail.source(), thumbnail.originalRevision
 		}
 	}

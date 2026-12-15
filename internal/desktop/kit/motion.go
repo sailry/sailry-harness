@@ -21,6 +21,10 @@ import (
 // than built from Element.Loop, which runs at the display's rate.
 const FPS = 60
 
+// MyGo paints a whole window at the fastest requested rate. Keep continuous
+// status motion on one cadence without limiting input or transitions.
+const activityFPS = 30
+
 const sweepPeriod = 1500 * time.Millisecond
 
 // Progress still moves in a visible, unfocused window. MyGo rebuilds the
@@ -224,7 +228,7 @@ func (s *Sweep) Text(c *ui.Context, e ui.Element, span ui.Span) ui.Element {
 			pt.After(sweepPeriod - elapsed + enter)
 			return
 		}
-		pt.AnimationFrameRate(FPS)
+		pt.AnimationFrameRate(activityFPS)
 		center := origin + float32(elapsed)/float32(sweepPeriod)*travel
 		label.fit(span, font, direction, r.W)
 		pt.Clip(r, 0, func() {
@@ -263,7 +267,7 @@ func AgentColor(c *ui.Context, id string) ui.Color {
 
 // Agent is an agent's procedural mark: one of eight SVG designs its ID picks,
 // drawn as an icon in color. Turning, it makes a 450 ms smoothstep revolution
-// each second (identicon::rotation), at kit.FPS, and rests under Reduce
+// each second (identicon::rotation), at activityFPS, and rests under Reduce
 // Motion. Custom drawing: MyGo's Avatar draws initials, not procedural marks,
 // and Element.Loop runs at the display's rate.
 func Agent(c *ui.Context, id string, color ui.Color, turning bool, size float32) ui.Element {
@@ -284,7 +288,7 @@ func Agent(c *ui.Context, id string, color ui.Color, turning bool, size float32)
 			pt.After(time.Second - elapsed)
 			return
 		}
-		pt.AnimationFrameRate(FPS)
+		pt.AnimationFrameRate(activityFPS)
 		t := float32(elapsed) / float32(spin)
 		turn := t * t * (3 - 2*t) * 360
 		pt.Transform(ui.Rotation(turn), r.X+r.W/2, r.Y+r.H/2, func() { pt.Icon(svg, r, color) })

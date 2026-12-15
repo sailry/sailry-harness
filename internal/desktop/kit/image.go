@@ -68,8 +68,10 @@ type ImageProps struct {
 	Loading bool
 	// QuietLoading uses a stationary, muted placeholder for transient previews.
 	QuietLoading bool
+	// MediaLoading draws the reply's mosaic until pixels arrive.
+	MediaLoading bool
 	// SourceInView resolves pixels for a sized tile only when it is in view.
-	SourceInView func() ui.ImageSource
+	SourceInView func() (ui.ImageSource, *ui.VideoPlayer)
 	// OpenWhileLoading keeps a known image actionable if its pixels are gone.
 	OpenWhileLoading bool
 	// Failed shows the placeholder picture, as when it could not load.
@@ -104,7 +106,7 @@ func Image(c *ui.Context, src ui.ImageSource, p ImageProps) ui.Element {
 	if p.QuietLoading {
 		placeholder.Animation = SkeletonStatic
 	}
-	if p.SourceInView == nil && (p.Loading || src == nil) && !p.Failed {
+	if !p.MediaLoading && p.SourceInView == nil && (p.Loading || src == nil) && !p.Failed {
 		placeholder.Width, placeholder.Height = w, h
 		s := Skeleton(c, placeholder)
 		if p.Fill {
@@ -115,7 +117,7 @@ func Image(c *ui.Context, src ui.ImageSource, p ImageProps) ui.Element {
 		}
 		return s
 	}
-	open := p.OnOpen != nil && !p.Failed && (p.SourceInView == nil || p.OpenWhileLoading)
+	open := p.OnOpen != nil && !p.Failed && (p.OpenWhileLoading || p.SourceInView == nil && src != nil && !p.Loading)
 	var root ui.Element
 	if open {
 		root = ui.ButtonBase(c).Column().Cursor(ui.CursorPointer).OnClick(p.OnOpen)
@@ -136,8 +138,10 @@ func Image(c *ui.Context, src ui.ImageSource, p ImageProps) ui.Element {
 	if !sized {
 		root.MaxWidthPercent(100)
 	}
+	var player *ui.VideoPlayer
+	inView := true
 	if p.SourceInView != nil && !p.Failed {
-		inView := root.InViewMargin()
+		inView = root.InViewMargin()
 		wasInView := ui.Local(root, "kit-image-in-view", func() bool { return false })
 		if *wasInView != inView {
 			// List rows can build after the owner's frame cleanup. Give it
@@ -146,7 +150,7 @@ func Image(c *ui.Context, src ui.ImageSource, p ImageProps) ui.Element {
 		}
 		*wasInView = inView
 		if inView {
-			src = p.SourceInView()
+			src, player = p.SourceInView()
 		}
 	}
 	loading := (p.Loading || src == nil) && !p.Failed
@@ -159,13 +163,22 @@ func Image(c *ui.Context, src ui.ImageSource, p ImageProps) ui.Element {
 			root.Border(1, pal.Border).Background(pal.Muted)
 		}
 	}
+	if p.MediaLoading && !p.Failed {
+		mediaCover(c, root, radius, loading, inView)
+		if loading {
+			if !open {
+				root.Role(ui.RoleImage)
+			}
+			return root
+		}
+	}
 	root.Children(func() {
 		if loading {
 			Skeleton(c, placeholder).Fill()
 		} else if p.Failed {
 			imageFallback(c, pal, w, h, sized)
 		} else {
-			img := ui.Image(c, src).Fit(ui.Cover)
+			img := imageFrame(c, src, player).Fit(ui.Cover)
 			if p.Contain {
 				img.Fit(ui.Contain)
 			}
@@ -180,6 +193,13 @@ func Image(c *ui.Context, src ui.ImageSource, p ImageProps) ui.Element {
 		}
 	})
 	return root
+}
+
+func imageFrame(c *ui.Context, src ui.ImageSource, player *ui.VideoPlayer) ui.Element {
+	if player != nil {
+		return ui.Video(c, player)
+	}
+	return ui.Image(c, src)
 }
 
 // imageFallback is the placeholder of a picture that could not load.

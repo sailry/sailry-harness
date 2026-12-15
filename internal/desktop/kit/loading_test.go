@@ -201,3 +201,48 @@ func loadingSheet(t *testing.T) {
 		save(tt, "loading-kit-"+name)
 	}
 }
+
+// Sample matching instants, independent of how often each version paints.
+// Allow small differences at the antialiased edges of the trimmed strokes.
+func TestActivityMarkShapes(t *testing.T) {
+	for _, mark := range []struct {
+		name      string
+		draw      func(*ui.Context, float32, ui.Color) ui.Element
+		reference func(*ui.Context, ...loading.Options) ui.Element
+	}{
+		{"working", swirl, loading.Swirl},
+		{"busy", busyRing, loading.Ring},
+		{"waiting", waitingTrace, loading.Trace},
+	} {
+		t.Run(mark.name, func(t *testing.T) {
+			const size = 16
+			ink := ui.RGB(255, 255, 255)
+			tt := ui.NewTesterWith(func(c *ui.Context) {
+				ui.Row(c).Background(ui.RGB(0, 0, 0)).Children(func() {
+					mark.draw(c.Key("kit"), size, ink)
+					mark.reference(c.Key("reference"), loading.Options{Size: size, Color: ink})
+				})
+			}, 2*size, size, ui.TesterOptions{Now: time.Unix(1, 0)})
+			tt.SetScale(2)
+			for i := range 25 {
+				if i == 24 {
+					tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+				}
+				tt.Frame()
+				img := tt.Image()
+				total, diff := 0, 0
+				for y := range size * 2 {
+					for x := range size * 2 {
+						actual, expected := int(img.RGBAAt(x, y).R), int(img.RGBAAt(x+size*2, y).R)
+						total += expected
+						diff += max(actual, expected) - min(actual, expected)
+					}
+				}
+				if total == 0 || diff > total/25 {
+					t.Fatalf("phase %d: difference %d on %d reference intensity", i, diff, total)
+				}
+				tt.Advance(100 * time.Millisecond)
+			}
+		})
+	}
+}

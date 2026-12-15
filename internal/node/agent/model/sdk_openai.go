@@ -1,8 +1,10 @@
 package model
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
@@ -329,6 +331,37 @@ func (model *sdkModel) streamResponses(ctx context.Context, raw []byte, call fan
 	emitter.emit(finish)
 }
 
+// compactRequestBytes sizes the common Responses window without copying or
+// decoding its strings. Large windows often contain many inline images.
+// Unknown extension fields still go through the same JSON encoder.
+func compactRequestBytes(request map[string]any) ([]byte, error) {
+	size := len(wireString(request["instructions"]))
+	for _, item := range wireArray(request["input"]) {
+		for key, value := range wireObject(item) {
+			size += len(key) + len(wireString(value)) + 8
+			// Content, tool outputs and reasoning summaries can be part lists.
+			for _, part := range wireArray(value) {
+				for name, field := range wireObject(part) {
+					size += len(name) + len(wireString(field)) + 8
+				}
+			}
+		}
+	}
+	if size < 64<<10 {
+		return json.Marshal(request)
+	}
+	// Avoid Marshal's full-window clone. Expose only Write: the bytes.Buffer
+	// fast path otherwise doubles the buffer to keep 25% spare at final flush.
+	// The size is a hint, so extra escaping or fields can grow it as needed.
+	size = min(size, 64<<20)
+	var buf bytes.Buffer
+	buf.Grow(size + size/16)
+	if err := jsonv2.MarshalWrite(struct{ io.Writer }{&buf}, request, json.DefaultOptionsV1()); err != nil {
+		return nil, err
+	}
+	return buf.Bytes(), nil
+}
+
 // compactResponses sends the history as `/responses/compact`, Sailry's choice
 // of when to compact instead of the server's automatic threshold. The
 // endpoint takes the window and its instructions but no tools; it is
@@ -342,7 +375,7 @@ func (model *sdkModel) compactResponses(ctx context.Context, body map[string]any
 			request[key] = value
 		}
 	}
-	raw, err := json.Marshal(request)
+	raw, err := compactRequestBytes(request)
 	if err != nil {
 		emitter.fail(err)
 		return

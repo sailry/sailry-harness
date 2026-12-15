@@ -424,11 +424,11 @@ func TestAttachmentThumbnailRequiresSourceAndStreamRevisions(t *testing.T) {
 			}
 		}
 		descriptor := attachmentDescriptor{worktree: worktree, path: "picture.png", revision: &expected}
-		if _, err := r.readAttachmentThumbnail(t.Context(), descriptor); faultCode(err) != protocol.ErrorCodeRevisionConflict || source.opens[stream] != 0 || cancelled != 1 {
+		if _, err := r.readAttachmentThumbnail(t.Context(), descriptor, thumbnailPlayback); faultCode(err) != protocol.ErrorCodeRevisionConflict || source.opens[stream] != 0 || cancelled != 1 {
 			t.Fatalf("stale source = %v, opened %v, cancelled %d", err, source.opens, cancelled)
 		}
 		current = expected
-		if _, err := r.readAttachmentThumbnail(t.Context(), descriptor); err == nil || source.opens[stream] != 1 {
+		if _, err := r.readAttachmentThumbnail(t.Context(), descriptor, thumbnailPlayback); err == nil || source.opens[stream] != 1 {
 			t.Fatalf("bad derivative digest = %v, opened %v", err, source.opens)
 		}
 		settle()

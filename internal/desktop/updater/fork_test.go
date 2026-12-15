@@ -113,6 +113,16 @@ func TestForkReleaseUsesItsOwnSourceTrustAndPackage(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(staged.directory, "contents", "FixtureDesktop", "FixtureDesktop.exe")); err != nil {
 		t.Fatal(err)
 	}
+	helper := filepath.Join(staged.directory, "contents", "FixtureDesktop", windowsHelper)
+	if err := verifyWindowsHelper(staged.archive, selected.Release.Bundle, helper); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(helper, []byte("modified helper"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := verifyWindowsHelper(staged.archive, selected.Release.Bundle, helper); err == nil || asFailure(err).Key != "updates_digest_invalid" {
+		t.Fatalf("accepted a changed Windows update helper: %v", err)
+	}
 
 	official := identity.OfficialDesktop().Release
 	official.Package = fork.Package

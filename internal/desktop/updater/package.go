@@ -76,6 +76,33 @@ func verifyArchive(archive string, release Release, keys []ed25519.PublicKey) er
 	return nil
 }
 
+// verifyWindowsHelper checks the exact executable about to run against the
+// signed ZIP. Both files remain locked through the Windows handoff.
+func verifyWindowsHelper(archive, bundle, helper string) error {
+	reader, err := zip.OpenReader(archive)
+	if err != nil {
+		return ioFailure(err)
+	}
+	defer reader.Close()
+	member, err := reader.Open(bundle + "/" + windowsHelper)
+	if err != nil {
+		return failure("updates_package_invalid", "the signed archive has no Windows update helper")
+	}
+	defer member.Close()
+	digest := sha256.New()
+	if _, err := io.Copy(digest, member); err != nil {
+		return ioFailure(err)
+	}
+	actual, _, err := measure(helper)
+	if err != nil {
+		return ioFailure(err)
+	}
+	if actual != hex.EncodeToString(digest.Sum(nil)) {
+		return failure("updates_digest_invalid", "the Windows update helper differs from the signed package")
+	}
+	return nil
+}
+
 // verifySignature checks the archive's leading signatures over the SHA-512
 // prehash of everything after them, bound to the archive's file name.
 func verifySignature(file *os.File, name string, keys []ed25519.PublicKey) bool {

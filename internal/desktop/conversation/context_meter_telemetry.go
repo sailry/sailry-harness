@@ -24,6 +24,8 @@ type quotaChipChoice struct {
 	RowLabel string
 	Label    string
 	Percent  float64
+	balance  string
+	icon     *ui.SVG
 	tier     int
 	primary  bool
 }
@@ -68,14 +70,22 @@ func renderComposerTelemetryStrip(c *ui.Context, s *ContextMeterState, d *Contex
 	})
 }
 
+// A provider can report an absolute balance with no known capacity.
+// Keep simple footer values without account details in the context summary.
+func hasQuotaDetails(m Metric) bool {
+	for _, row := range m.Rows {
+		if row.Meter || (row.Key != "reset" && strings.TrimSpace(row.Value) != "" && strings.TrimSpace(m.Value) != "") {
+			return true
+		}
+	}
+	return false
+}
+
 func collectQuotaMetrics(lead []Metric) []Metric {
 	var out []Metric
 	for _, m := range lead {
-		for _, row := range m.Rows {
-			if row.Meter {
-				out = append(out, m)
-				break
-			}
+		if hasQuotaDetails(m) {
+			out = append(out, m)
 		}
 	}
 	return out
@@ -108,6 +118,20 @@ func pickPrimaryQuotaChip(metrics []Metric) (quotaChipChoice, bool) {
 			if !found || isMoreUrgentQuota(cand, best) {
 				best = cand
 				found = true
+			}
+		}
+	}
+	if !found {
+		// Amounts from different providers cannot be compared. Prefer the
+		// selected provider, keeping the declared order for ties.
+		for _, m := range metrics {
+			if (found && !m.Primary) || !hasQuotaDetails(m) {
+				continue
+			}
+			best = quotaChipChoice{Provider: m.Label, balance: m.Value, icon: m.Icon}
+			found = true
+			if m.Primary {
+				break
 			}
 		}
 	}
@@ -201,15 +225,20 @@ func shortResetLabel(detail string) string {
 func renderQuotaChip(c *ui.Context, s *ContextMeterState, chip quotaChipChoice, metrics []Metric) {
 	p := theme.Of(c)
 	s.quotaOpen = s.ActivePopover == popoverQuota
-	pctText := quotaChipPercentLabel(chip.Percent)
-	label := fmt.Sprintf("%s %s", chip.Label, pctText)
+	pctText := chip.balance
+	label := chip.Provider
+	if pctText == "" {
+		pctText = quotaChipPercentLabel(chip.Percent)
+		label = chip.Label
+	}
+	label = strings.TrimSpace(label + " " + pctText)
 	b := ui.ButtonBase(c.Key("quota-chip")).Label(label).Height(24).PaddingX(8).Gap(5).Radius(12).Shrink(0).
 		AlignItems(ui.Center).Cursor(ui.CursorPointer)
 	if b.Hovered() || s.quotaOpen {
 		b.Background(p.Hover)
 	}
 	tip := label
-	if chip.Provider != "" {
+	if chip.balance == "" && chip.Provider != "" {
 		win := chip.RowLabel
 		if win == "" {
 			win = chip.Label
@@ -218,6 +247,15 @@ func renderQuotaChip(c *ui.Context, s *ContextMeterState, chip quotaChipChoice, 
 	}
 	kit.Tooltip(c, b, tip)
 	b.HasPopup(ui.PopupDialog).Expanded(s.quotaOpen).Children(func() {
+		if chip.balance != "" {
+			icon := chip.icon
+			if icon == nil {
+				icon = icons.Gauge
+			}
+			ui.Icon(c.Key("ico"), icon).FontSize(kit.RowFont).TextColor(p.MutedForeground).Shrink(0)
+			ui.Text(c.Key("balance"), chip.balance).FontSize(kit.RowFont).FontFeatures("tnum").SingleLine().MaxWidth(100).Ellipsis("…").TextColor(p.MutedForeground)
+			return
+		}
 		kit.Ring(c, chip.Percent, false, quotaRingTone(chip.Percent), "")
 		ui.Row(c.Key("val")).Gap(2).AlignItems(ui.Start).Children(func() {
 			ui.Text(c.Key("pct"), pctText).FontSize(kit.RowFont).FontFeatures("tnum").SingleLine().TextColor(quotaToneColor(p, chip.Percent))

@@ -181,7 +181,9 @@ func (r *Runtime) showCapturedPreview(file conversation.File, descriptor attachm
 			}
 			release = state.finishImageSlotOnClose()
 		}
-		loaded, content, richDoc, err := r.readAttachmentPreview(ctx, descriptor, file)
+		// The worker owns playback until the UI accepts this exact preview.
+		var animation attachmentThumbnail
+		loaded, content, richDoc, err := r.readAttachmentPreview(ctx, descriptor, file, &animation)
 		if content != nil && err == nil && document != nil {
 			content.Html = document.inlineHTML(content.Html)
 		}
@@ -190,6 +192,9 @@ func (r *Runtime) showCapturedPreview(file conversation.File, descriptor attachm
 				defer release()
 				root := r.localRuntime()
 				if root.filePreview != preview || !preview.open || ctx.Err() != nil || !r.resourceSourceAlive(source) {
+					if animation.releaseGIF != nil {
+						animation.releaseGIF()
+					}
 					if loaded.Image != file.Image {
 						releasePreviewImage(loaded.Image)
 					}
@@ -202,7 +207,7 @@ func (r *Runtime) showCapturedPreview(file conversation.File, descriptor attachm
 					r.downloadOutcome(c, err)
 					root.invalidateFilePreview(nil)
 				} else {
-					preview.file = loaded
+					preview.file, preview.releaseGIF = loaded, animation.releaseGIF
 				}
 				return
 			}
@@ -326,7 +331,7 @@ func (r *Runtime) invalidateDocumentPreviews(worktree *protocol.WorktreeID) {
 		}
 	}
 }
-func (r *Runtime) readAttachmentPreview(ctx context.Context, descriptor attachmentDescriptor, file conversation.File) (conversation.File, *protocol.ArtifactContent, *richDocumentPayload, error) {
+func (r *Runtime) readAttachmentPreview(ctx context.Context, descriptor attachmentDescriptor, file conversation.File, animation *attachmentThumbnail) (conversation.File, *protocol.ArtifactContent, *richDocumentPayload, error) {
 	file.State = conversation.PreviewReady
 	if descriptor.artifact != nil {
 		content, err := r.readPublishedArtifact(ctx, descriptor)
@@ -350,7 +355,8 @@ func (r *Runtime) readAttachmentPreview(ctx context.Context, descriptor attachme
 			return file, nil, nil, err
 		}
 		width, height := bitmap.Size()
-		file.Image = &conversation.Image{ID: file.ID, Name: file.Name(), Width: width, Height: height, Source: bitmap}
+		r.attachments.animateGIF(ctx, animation, data)
+		file.Image = &conversation.Image{ID: file.ID, Name: file.Name(), Width: width, Height: height, Source: bitmap, Animation: animation.player}
 		return file, nil, nil, nil
 	}
 	stream, size, digest, err := r.prepareAttachmentDownload(ctx, descriptor)

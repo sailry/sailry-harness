@@ -458,3 +458,28 @@ func TestHiddenDelegationDiagnosticKeepsChildBoundary(t *testing.T) {
 		t.Fatal("late delegation diagnostic was projected as model wait")
 	}
 }
+
+func TestTranscriptAmbiguousCallID(t *testing.T) {
+	state := client.ConversationState{Connected: true, Snapshot: fragmentedSnapshot(protocol.NodeID{1}, protocol.SessionID{1}, 0, 0)}
+	page := &state.Snapshot.Page
+	run := &page.Runs[0]
+	run.Status, run.FinishedMs = protocol.ConversationStatusRunning, nil
+	entry := func(id, author string, part protocol.ConversationPart) {
+		page.Entries = append(page.Entries, protocol.ConversationEntry{ID: id, Turn: run.Turn, Author: author, Sequence: uint64(len(page.Entries) + 1), Parts: []protocol.ConversationPart{part}})
+	}
+	entry("first", "assistant", transcriptTool("reused", "read_fixture"))
+	entry("start", "sailry", protocol.ConversationPart{Kind: "resource", Data: json.RawMessage(`{"type":"tool_started","id":"reused","name":"read_fixture"}`)})
+	entry("second", "assistant", transcriptTool("reused", "read_fixture"))
+	turns, _, _, _, _ := projectTranscript(state, "en")
+	if turns[0].Reply.Phase != conversation.ExecutingTool {
+		t.Fatal("duplicate ID discarded the existing execution")
+	}
+	entry("unpaired", "tool", transcriptResult("reused", "read_fixture"))
+	entry("third", "assistant", transcriptTool("reused", "read_fixture"))
+	entry("paired", "tool", transcriptResult("reused", "read_fixture"))
+	turns, _, _, _, _ = projectTranscript(state, "en")
+	blocks := turns[0].Reply.Blocks
+	if turns[0].Reply.Phase != conversation.AwaitingResponse || len(blocks) != 4 || blocks[2].Calls[0].ID != "unpaired/0" || blocks[3].Calls[0].ID != "third/0" || !blocks[3].Calls[0].AwaitingModel {
+		t.Fatalf("unexpected pairing after duplicate IDs: %+v", blocks)
+	}
+}

@@ -265,7 +265,8 @@ func projectTranscript(state client.ConversationState, language string) ([]conve
 		}
 	}
 	texts := make([]transcriptText, len(turns))
-	associations := map[toolPendingKey][]toolAssociation{}
+	reserveToolReplies(turns, page.Entries, owners, positions)
+	associations := toolAssociations{}
 	// Unlike composer activity, the transcript keeps every execution of a
 	// reused session at its own delegation call.
 	launches := map[string][]conversation.Child{}
@@ -511,11 +512,9 @@ func projectTranscript(state client.ConversationState, language string) ([]conve
 			}
 		}
 	}
-	for _, matches := range associations {
-		for _, match := range matches {
-			if match.Executing != nil {
-				match.Executing.Phase = conversation.ExecutingTool
-			}
+	for _, match := range associations {
+		if match.Executing != nil {
+			match.Executing.Phase = conversation.ExecutingTool
 		}
 	}
 	for owner, values := range claimedInputs {
@@ -556,7 +555,29 @@ func projectTranscript(state client.ConversationState, language string) ([]conve
 			t.Reply.Blocks[index].Fields = [][2]string{{"code", string(r.Error.Code)}}
 		}
 	}
+	// Only calls with a later interaction or background task need a lookup.
 	calls := map[string]*conversation.Call{}
+	entryIndex := map[string]*protocol.ConversationEntry{}
+	if len(page.Background) > 0 {
+		for id := range started {
+			calls[id] = nil
+		}
+	}
+	for _, a := range page.Approvals {
+		calls[toolCallKey(a.Entry, a.Index)] = nil
+		if a.State == "pending" {
+			entryIndex[a.Entry] = nil
+		}
+	}
+	for _, q := range page.Questions {
+		calls[toolCallKey(q.Entry, q.Index)] = nil
+		entryIndex[q.Entry] = nil
+	}
+	if len(parents) > 0 {
+		for _, child := range page.Children {
+			entryIndex[child.Origin.Entry] = nil
+		}
+	}
 	for ti := range turns {
 		texts[ti].flush(&turns[ti].Reply)
 		firstProgress := -1
@@ -595,10 +616,13 @@ func projectTranscript(state client.ConversationState, language string) ([]conve
 		}
 		clear(turns[ti].Reply.Blocks[len(blocks):])
 		turns[ti].Reply.Blocks = blocks
+		if len(calls) == 0 {
+			continue
+		}
 		for bi := range turns[ti].Reply.Blocks {
 			for ci := range turns[ti].Reply.Blocks[bi].Calls {
 				call := &turns[ti].Reply.Blocks[bi].Calls[ci]
-				if call.ID != "" {
+				if _, needed := calls[call.ID]; needed {
 					calls[call.ID] = call
 				}
 			}
@@ -620,11 +644,11 @@ func projectTranscript(state client.ConversationState, language string) ([]conve
 			}
 		}
 	}
-	var entryIndex map[string]*protocol.ConversationEntry
-	if len(page.Approvals)+len(page.Questions)+len(parents) > 0 {
-		entryIndex = make(map[string]*protocol.ConversationEntry, len(page.Entries))
+	if len(entryIndex) > 0 {
 		for i := range page.Entries {
-			entryIndex[page.Entries[i].ID] = &page.Entries[i]
+			if _, needed := entryIndex[page.Entries[i].ID]; needed {
+				entryIndex[page.Entries[i].ID] = &page.Entries[i]
+			}
 		}
 	}
 	var interactions composer.Interactions
@@ -844,7 +868,7 @@ func waitingConversationChildrenIndexed(snapshot protocol.ConversationSnapshot, 
 			return 0
 		}
 	}
-	pending := map[toolPendingKey][]toolAssociation{}
+	pending := toolAssociations{}
 	settled := map[string]bool{}
 	for _, entry := range page.Entries {
 		if entry.Turn != turn || entry.Author == "user" {
@@ -855,15 +879,13 @@ func waitingConversationChildrenIndexed(snapshot protocol.ConversationSnapshot, 
 			case "tool_call":
 				if call, ok := detail[protocol.ConversationPartToolCallPayload](part.Data); ok && call.ID != nil {
 					key := toolPendingKey{turn, entry.Branch, *call.ID}
-					pending[key] = append(pending[key], toolAssociation{ID: toolCallKey(entry.ID, uint64(index)), Name: call.Name})
+					pending.add(key, toolAssociation{ID: toolCallKey(entry.ID, uint64(index)), Name: call.Name})
 				}
 			case "tool_result":
 				if result, ok := detail[protocol.ConversationPartToolResultPayload](part.Data); ok && result.ID != nil {
 					key := toolPendingKey{turn, entry.Branch, *result.ID}
-					matches := pending[key]
-					delete(pending, key)
-					if len(matches) == 1 && matches[0].Name == result.Name {
-						settled[matches[0].ID] = true
+					if match, ok := pending.take(key, result.Name); ok {
+						settled[match.ID] = true
 					}
 				}
 			}
@@ -999,11 +1021,86 @@ func callAt(page protocol.ConversationPage, entry string, index uint64) *protoco
 	return nil
 }
 
+// Large tool histories are reprojected as the last draft streams. Reserve
+// space for visible calls and intervening text runs, not individual text
+// fragments, tool results or hidden calls. Other blocks can grow as usual.
+func reserveToolReplies(turns []conversation.Turn, entries []protocol.ConversationEntry, owners map[protocol.TurnID]protocol.TurnID, positions map[protocol.TurnID]int) {
+	if len(entries) < 8 || len(entries) <= 2*len(turns) {
+		return
+	}
+	// Skip text-only streams before looking up any owners.
+	for i := range entries {
+		if entries[i].Author == "tool" {
+			break
+		}
+		if i == len(entries)-1 {
+			return
+		}
+	}
+	type estimate struct {
+		blocks int
+		text   bool
+	}
+	sizes := make([]estimate, len(turns))
+	for i := range entries {
+		e := &entries[i]
+		if e.Author == "user" || e.Author == "tool" {
+			continue
+		}
+		pos, ok := positions[owners[e.Turn]]
+		if !ok {
+			continue
+		}
+		size := &sizes[pos]
+		for _, part := range e.Parts {
+			switch part.Kind {
+			case "tool_call":
+				if source, ok := detail[protocol.ConversationPartToolCallPayload](part.Data); ok && source.Presentation != protocol.ToolPresentationHidden {
+					size.blocks++
+					size.text = false
+				}
+			case "text":
+				if !size.text {
+					size.blocks++
+					size.text = true
+				}
+			}
+		}
+	}
+	for i, size := range sizes {
+		if size.blocks >= 8 {
+			if turns[i].Reply.Status.Active() {
+				size.blocks++ // Leave room for the current draft.
+			}
+			turns[i].Reply.Blocks = make([]conversation.Block, 0, size.blocks)
+		}
+	}
+}
+
+// A duplicate ID cannot pair with a result. Keep the first call's execution
+// state until the result consumes the key, without allocating a list per call.
+type toolAssociations map[toolPendingKey]toolAssociation
+
+func (pending toolAssociations) add(key toolPendingKey, call toolAssociation) {
+	if previous, exists := pending[key]; exists {
+		call = previous
+		call.Ambiguous = true
+	}
+	pending[key] = call
+}
+
+func (pending toolAssociations) take(key toolPendingKey, name string) (toolAssociation, bool) {
+	match, found := pending[key]
+	delete(pending, key)
+	return match, found && !match.Ambiguous && match.Name == name
+}
+
 type toolAssociation struct {
 	ID, Name   string
 	Hidden     bool
 	Progress   bool
 	Standalone bool
+	Ambiguous  bool
 	Block      int
 	Executing  *conversation.Reply // set by tool_started until the matching result consumes this association
 }
@@ -1090,7 +1187,7 @@ func isStandaloneToolCall(name string, grouping protocol.ToolGrouping) bool {
 	return true
 }
 
-func projectParts(reply *conversation.Reply, text *transcriptText, parts []protocol.ConversationPart, entry, speaker, speakerRole string, turn protocol.TurnID, branch string, pending map[toolPendingKey][]toolAssociation, started map[string]string, launches map[string][]conversation.Child, language string, from int, toolBatch *[]*conversation.Call) time.Time {
+func projectParts(reply *conversation.Reply, text *transcriptText, parts []protocol.ConversationPart, entry, speaker, speakerRole string, turn protocol.TurnID, branch string, pending toolAssociations, started map[string]string, launches map[string][]conversation.Child, language string, from int, toolBatch *[]*conversation.Call) time.Time {
 	var compacting time.Time
 	for index, part := range parts {
 		switch part.Kind {
@@ -1121,7 +1218,7 @@ func projectParts(reply *conversation.Reply, text *transcriptText, parts []proto
 				standalone := isStandaloneToolCall(source.Name, source.Grouping)
 				if source.ID != nil {
 					key := toolPendingKey{turn, branch, *source.ID}
-					pending[key] = append(pending[key], toolAssociation{ID: id, Name: source.Name, Hidden: hidden, Progress: progress, Standalone: standalone, Block: len(reply.Blocks)})
+					pending.add(key, toolAssociation{ID: id, Name: source.Name, Hidden: hidden, Progress: progress, Standalone: standalone, Block: len(reply.Blocks)})
 				}
 				if hidden {
 					if len(children) != 0 {
@@ -1150,33 +1247,32 @@ func projectParts(reply *conversation.Reply, text *transcriptText, parts []proto
 		case "tool_result":
 			if result, ok := detail[protocol.ConversationPartToolResultPayload](part.Data); ok {
 				var call *conversation.Call
-				id, standalone := toolCallKey(entry, uint64(index)), false
+				var id string
+				var standalone bool
 				if result.ID != nil {
 					key := toolPendingKey{turn, branch, *result.ID}
-					matches := pending[key]
-					delete(pending, key)
-					if len(matches) == 1 && matches[0].Name == result.Name {
-						if matches[0].Hidden && !toolDiagnostics(result.Summary) && !publishedResult(result.Summary) {
+					if match, ok := pending.take(key, result.Name); ok {
+						if match.Hidden && !toolDiagnostics(result.Summary) && !publishedResult(result.Summary) {
 							continue
 						}
 						// A hidden activity's failure still has the original call's
 						// identity, so revision-scoped detail loading can resolve it.
-						id, standalone = matches[0].ID, matches[0].Standalone
-						if !matches[0].Hidden && len(launches[id]) == 0 && result.Summary != nil && result.Summary.Progress != nil {
+						id, standalone = match.ID, match.Standalone
+						if !match.Hidden && len(launches[id]) == 0 && result.Summary != nil && result.Summary.Progress != nil {
 							// A pending plan becomes progress only after its validated result arrives.
-							reply.Blocks[matches[0].Block] = conversation.Block{Kind: conversation.ProgressBlock, Steps: projectSteps(*result.Summary.Progress)}
+							reply.Blocks[match.Block] = conversation.Block{Kind: conversation.ProgressBlock, Steps: projectSteps(*result.Summary.Progress)}
 							continue
 						}
-						if matches[0].Progress {
+						if match.Progress {
 							continue
 						}
-						if matches[0].Hidden && len(launches[id]) != 0 {
+						if match.Hidden && len(launches[id]) != 0 {
 							// A diagnostic reveals the call beside its original child row.
-							block := &reply.Blocks[matches[0].Block]
+							block := &reply.Blocks[match.Block]
 							block.Calls = []conversation.Call{{ID: id, Standalone: standalone}}
 							call = &block.Calls[0]
 						} else {
-							call = matches[0].projectedCall(reply)
+							call = match.projectedCall(reply)
 						}
 					}
 				}
@@ -1186,8 +1282,10 @@ func projectParts(reply *conversation.Reply, text *transcriptText, parts []proto
 						reply.Blocks = append(reply.Blocks, conversation.Block{Kind: conversation.ProgressBlock, Steps: projectSteps(*result.Summary.Progress)})
 						continue
 					}
-					value := projectCall(result.Name, result.Summary, language)
-					value.ID, value.Standalone = id, standalone
+					if id == "" {
+						id = toolCallKey(entry, uint64(index))
+					}
+					value := conversation.Call{ID: id, Standalone: standalone}
 					reply.Blocks = append(reply.Blocks, conversation.Block{Kind: conversation.ToolsBlock, Calls: []conversation.Call{value}})
 					call = &reply.Blocks[len(reply.Blocks)-1].Calls[0]
 				}
@@ -1221,12 +1319,13 @@ func projectParts(reply *conversation.Reply, text *transcriptText, parts []proto
 			if raw, ok := detail[json.RawMessage](part.Data); ok {
 				var started struct{ Type, ID, Name string }
 				if json.Unmarshal(raw, &started) == nil && started.Type == "tool_started" {
-					matches := pending[toolPendingKey{turn, branch, started.ID}]
-					if len(matches) == 1 && matches[0].Name == started.Name {
+					key := toolPendingKey{turn, branch, started.ID}
+					if match, found := pending[key]; found && !match.Ambiguous && match.Name == started.Name {
 						if reply.Status == conversation.Running {
-							matches[0].Executing = reply
+							match.Executing = reply
+							pending[key] = match
 						}
-						if call := matches[0].projectedCall(reply); call != nil {
+						if call := match.projectedCall(reply); call != nil {
 							call.Running = reply.Status.Active() && reply.Status != conversation.Unsynced
 							call.State = conversation.StateNone
 							call.Warning = false

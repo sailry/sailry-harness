@@ -19,6 +19,7 @@ import (
 	view "github.com/sailry/sailry-harness/internal/desktop/viewapi"
 	"github.com/sailry/sailry-harness/internal/node/logging"
 	"github.com/sailry/sailry-harness/internal/protocol"
+	"golang.org/x/sync/semaphore"
 )
 
 type NativeFileActions struct {
@@ -96,10 +97,12 @@ type attachmentState struct {
 	imageSessions          map[string]*attachmentImageState
 	imageConnected         bool
 	imageSlots             chan struct{}
+	gifBudget              *semaphore.Weighted
 	thumbnailPixels        int
 	thumbnailBudgetBlocked bool
 	mu                     sync.Mutex
 	closed                 bool
+	players                map[*ui.VideoPlayer]func()
 	remoteHTTP             *http.Client
 	temporary              map[string]func()
 }
@@ -109,6 +112,9 @@ func (r *Runtime) initAttachments() {
 	r.attachments = &attachmentState{ctx: ctx, cancel: cancel, items: map[*composer.Attachment]*attachmentRecord{}, files: map[string]attachmentDescriptor{}, publications: map[string]*attachmentPublication{}, previews: map[string]attachmentDescriptor{}, previewContent: map[string]protocol.ArtifactContent{}, previewRichDocs: map[string]richDocumentPayload{}, documents: map[string]*attachmentDocumentImage{}, slots: make(chan struct{}, 2), imageSessions: map[string]*attachmentImageState{}, imageSlots: make(chan struct{}, 2), temporary: map[string]func(){}}
 	if r.parent != nil && r.parent.attachments != nil {
 		r.attachments.imageSlots = r.parent.attachments.imageSlots
+		r.attachments.gifBudget = r.parent.attachments.gifBudget
+	} else {
+		r.attachments.gifBudget = semaphore.NewWeighted(gifWindowBudget)
 	}
 	if r.App != nil && r.App.Panel != nil {
 		r.bindArtifactCallbacks()
@@ -135,10 +141,15 @@ func (r *Runtime) closeAttachments() {
 	clear(state.documents)
 	state.mu.Lock()
 	state.closed = true
+	players := state.players
+	state.players = nil
 	remoteHTTP := state.remoteHTTP
 	release := state.temporary
 	state.temporary = map[string]func(){}
 	state.mu.Unlock()
+	for _, stop := range players {
+		stop()
+	}
 	if remoteHTTP != nil {
 		remoteHTTP.CloseIdleConnections()
 	}

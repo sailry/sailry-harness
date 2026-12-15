@@ -13,6 +13,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 )
@@ -25,7 +26,10 @@ func TestWindowsUpdateHandoff(t *testing.T) {
 		runWindowsUpdateFixture(t, root)
 		return
 	}
-	root := t.TempDir()
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
 	installed := filepath.Join(root, "Portable app")
 	if err := os.Mkdir(installed, 0o700); err != nil {
 		t.Fatal(err)
@@ -109,6 +113,17 @@ func TestWindowsUpdateHandoff(t *testing.T) {
 		case <-timeout.C:
 			t.Fatal("updated desktop did not confirm the receipt")
 		case <-time.After(25 * time.Millisecond):
+		}
+	}
+	for _, dir := range []string{root, installed} {
+		entries, err := os.ReadDir(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, entry := range entries {
+			if strings.HasPrefix(entry.Name(), ".sailry-update-backup-") {
+				t.Fatalf("the successor retained a confirmed backup in %q", dir)
+			}
 		}
 	}
 	for name, want := range map[string]string{"Uninstall.exe": "fixture uninstaller", "notes.txt": "local", "new.dll": "new"} {
@@ -208,13 +223,7 @@ func runWindowsUpdateFixture(t *testing.T, root string) {
 	}
 	service := New(Options{Version: "1.0.0", Stop: func() error { return nil }})
 	defer service.Close()
-	if err := config.revalidate(selection); err != nil {
-		t.Fatal(err)
-	}
-	if err := verifyArchive(signed, release, config.Keys); err != nil {
-		t.Fatal(err)
-	}
-	if stopped, err := service.handoffWindows(&staged{directory: stage, archive: signed, selection: selection}, &config, installed, cache); !stopped || err != nil {
+	if stopped, err := service.install(&staged{directory: stage, archive: signed, selection: selection}, &config, installed, cache); !stopped || err != nil {
 		t.Fatalf("handoff = %t, %v", stopped, err)
 	}
 	if err := os.RemoveAll(stage); err != nil {
