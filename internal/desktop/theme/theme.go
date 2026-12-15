@@ -645,13 +645,12 @@ func (p *Palette) LinkInk() ui.Color {
 // ContentWidth is the transcript's and the composer's maximum width.
 const ContentWidth = 800
 
-// Welcome is the welcome guide's approved peach-to-coral brand banner and the
-// white over it. Themes have no brand banner token; the reference paints
-// these two stops for the design's four, and so does this.
+// Welcome keeps the guide's foreground legible over its night sky in both themes.
 var Welcome = struct {
-	Banner ui.LinearGradient
-	Text   ui.Color
+	Banner            ui.LinearGradient
+	Text, Description ui.Color
 }{
-	Banner: ui.LinearGradient{From: ui.RGB(0xff, 0xd9, 0xcc), To: ui.RGB(0xe8, 0x68, 0x7f), Angle: 135},
-	Text:   ui.RGB(0xff, 0xff, 0xff),
+	Banner:      ui.LinearGradient{From: ui.RGB(0x10, 0x22, 0x3c), To: ui.RGB(0x1f, 0x25, 0x55), Angle: 142},
+	Text:        ui.RGB(0xff, 0xff, 0xff),
+	Description: ui.RGB(0xce, 0xda, 0xfa).Alpha(0.83),
 }

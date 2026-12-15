@@ -4,6 +4,8 @@ package onboarding
 
 import (
 	"cmp"
+	_ "embed"
+	"sync"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
@@ -23,14 +25,13 @@ type Guide struct {
 	Seen bool
 }
 
-// View is the guide: a dialog 560 wide and 85% of the window high at most,
-// without the dialog's padding or close button. The banner, 34 over 28 under,
-// holds the white mark, the title and the description over the brand
-// gradient, with a white close at its top right; the picker follows and
-// ends the guide: it has no diagnostics note and no Settings button
-// (AGENTS.md, Removed UI). picker draws the providers' picker
-// (settings.ProviderPicker), whose choice continues in Settings ›
-// Providers. Closing it in any way marks it seen.
+//go:embed aurora.svg
+var auroraSource []byte
+
+var aurora = sync.OnceValue(func() *ui.SVG { return ui.MustParseSVG(auroraSource) })
+
+// View keeps the localized product identity and picker independent of the
+// artwork. The banner grows with wrapped text inside the scrollable guide.
 func View(c *ui.Context, g *Guide, name string, mark *ui.SVG, hideBranding bool, picker func()) {
 	if !g.Open {
 		return
@@ -40,17 +41,20 @@ func View(c *ui.Context, g *Guide, name string, mark *ui.SVG, hideBranding bool,
 	title := i18n.T(c, "onboarding_title", "app", cmp.Or(name, i18n.T(c, "app")))
 	panel := kit.BareDialog(c.Key("welcome"), &g.Open, func() {
 		ui.Scroll(c.Key("guide")).Grow(1).Shrink(1).Children(func() {
-			ui.Column(c.Key("banner")).FillWidth().AlignItems(ui.Center).Padding(34, 36, 28, 36).Radius(p.RadiusLg, p.RadiusLg, 0, 0).
+			ui.Column(c.Key("banner")).FillWidth().MinHeight(180).Justify(ui.Center).AlignItems(ui.Center).
+				Padding(24, 36).Radius(p.RadiusLg, p.RadiusLg, 0, 0).
 				LinearGradient(theme.Welcome.Banner).Children(func() {
+				ui.Image(c.Key("aurora"), aurora()).Absolute().Top(0).Right(0).Bottom(0).Left(0).
+					Fit(ui.Cover).Radius(p.RadiusLg, p.RadiusLg, 0, 0).ZIndex(-1).PassThrough()
 				if !hideBranding {
 					if mark != nil {
-						ui.Image(c, mark).Size(56, 56).Fit(ui.Contain)
+						ui.Image(c, mark).Size(50, 50).Fit(ui.Contain).Margin(0, 0, 9, 0)
 					} else {
-						ui.Icon(c, icons.SailryMark).FontSize(56).TextColor(theme.Welcome.Text)
+						ui.Icon(c, icons.SailryMark).FontSize(50).Margin(0, 0, 9, 0).TextColor(theme.Welcome.Text)
 					}
 				}
-				ui.Text(c, title).FontSize(24).TextAlign(ui.Center).Margin(14, 0, 0, 0).TextColor(theme.Welcome.Text)
-				ui.Text(c, i18n.T(c, "onboarding_description")).FontSize(kit.RowFont).TextAlign(ui.Center).Margin(6, 0, 0, 0).TextColor(theme.Welcome.Text)
+				ui.Text(c, title).FontSize(24).TextAlign(ui.Center).TextColor(theme.Welcome.Text)
+				ui.Text(c, i18n.T(c, "onboarding_description")).FontSize(kit.RowFont).TextAlign(ui.Center).Margin(6, 0, 0, 0).TextColor(theme.Welcome.Description)
 			})
 			ui.Column(c.Key("picker")).FillWidth().Padding(20, 28, 26, 28).Children(picker)
 		})
