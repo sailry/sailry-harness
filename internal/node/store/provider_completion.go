@@ -82,7 +82,7 @@ func fillProviderVision(ctx context.Context, db *sql.Conn, provider *protocol.Co
 			continue
 		}
 		fillInputs := entry.Inputs == nil && !entry.CustomCapabilities
-		fillOutputs := modelID == "" && len(entry.Outputs) == 0
+		fillOutputs := modelID == "" && len(entry.Outputs) == 0 && (entry.Capabilities == nil || entry.Capabilities.Outputs == nil)
 		if !fillInputs && !fillOutputs {
 			continue
 		}
@@ -140,7 +140,8 @@ func refreshProviderMetadata(ctx context.Context, db *sql.Conn) ([]protocol.Even
 			continue
 		}
 		provider := *stored.Provider
-		provider.Models = append([]protocol.ConversationModel(nil), provider.Models...)
+		// Preserve an empty model list so a no-op refresh cannot invalidate a pending login.
+		provider.Models = slices.Clone(provider.Models)
 		if err := fillProviderMetadata(ctx, db, &provider); err != nil {
 			return nil, err
 		}

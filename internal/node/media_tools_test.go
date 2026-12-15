@@ -861,3 +861,33 @@ func TestFilterOverriddenMediaTools(t *testing.T) {
 		t.Fatalf("expected all 3 media tools when no names collide, got %d", len(unclaimed))
 	}
 }
+
+func TestMediaPluginImageRouting(t *testing.T) {
+	binding := &protocol.ConversationPresetsBinding{
+		Package: &protocol.PluginReference{Name: "fixture"},
+		Auth:    &protocol.PluginModelAuthBinding{Flow: "account"},
+		Adapter: &protocol.PluginModelAdapterBinding{Adapter: "chat", Capabilities: protocol.PluginModelAdapterCapabilities{Vision: true, Tools: true, Images: true}},
+	}
+	p := protocol.ConversationProvider{Api: protocol.ConversationModelApiPlugin, Authentication: protocol.AuthenticationPlugin, Binding: &binding, Enabled: true,
+		Models: []protocol.ConversationModel{
+			{ID: "chat", Vision: true, Tools: true, CustomCapabilities: true},
+			{ID: "image", Generates: []protocol.MediaGeneration{protocol.MediaGenerationImage}},
+		}}
+	inv := &store.AgentInvocation{Provider: &p}
+	inv.Turn.Config.Model = "chat"
+	if _, ok := routeMedia(inv, protocol.MediaKindImage); ok {
+		t.Fatal("vision alone offered image generation")
+	}
+	p.Models[0].Generates = []protocol.MediaGeneration{protocol.MediaGenerationImage}
+	if r, ok := routeMedia(inv, protocol.MediaKindImage); !ok || r.assigned || r.channel != model.MediaImages || r.model != "chat" {
+		t.Fatal("manual generation tag did not offer the tool")
+	}
+	inv.Media = store.MediaCapture{protocol.MediaKindImage: {Provider: &p, Model: "image"}}
+	if r, ok := routeMedia(inv, protocol.MediaKindImage); !ok || !r.assigned || r.channel != model.MediaImages || r.model != "image" {
+		t.Fatal("assigned image model did not take precedence")
+	}
+	binding.Adapter.Capabilities.Images = false
+	if _, ok := routeMedia(inv, protocol.MediaKindImage); ok {
+		t.Fatal("undeclared plugin endpoint offered the tool")
+	}
+}

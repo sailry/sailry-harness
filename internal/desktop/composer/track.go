@@ -8,11 +8,9 @@ import (
 )
 
 // track is the effort slider on MyGo's SliderBase (keys, dragging, the slider
-// role), drawn as the reference draws it, a 26 DIP rounded base at 16% of the
-// slider color, the fill to the thumb in the emphasis color, or a danger-to-
-// warning gradient with a moving sheen at the highest level, a dot per level
-// and a 32 DIP thumb. Custom drawing: MyGo's StepSlider has neither the
-// gradient fill nor the dots. The track is only shown for two or more levels.
+// role) with a 26 DIP rounded track, white ticks and a 32 DIP thumb.
+// The highest level uses a danger-to-warning gradient with a moving sheen.
+// MyGo's StepSlider does not support gradient fills or dots.
 func track(c *ui.Context, value *float64, steps int, highest bool) ui.Element {
 	p := theme.Of(c)
 	hi := float64(steps - 1)
@@ -24,10 +22,7 @@ func track(c *ui.Context, value *float64, steps int, highest bool) ui.Element {
 		base := ui.Rect{X: r.X + 8, Y: r.Y + 7, W: r.W - 16, H: 26}
 		inner := ui.Rect{X: base.X + 16, W: base.W - 32}
 		tx := inner.X + inner.W*frac
-		trackFill := surface.Mix(p.Slider, 0.16)
-		if p.Dark {
-			trackFill = p.Background.Alpha(0.42)
-		}
+		trackFill := surface.Mix(p.Slider, 0.48)
 		pt.Fill(base, trackFill, 13)
 		if frac > 0 {
 			pt.Clip(base, 13, func() {
@@ -54,13 +49,9 @@ func track(c *ui.Context, value *float64, steps int, highest bool) ui.Element {
 				}
 			})
 		}
-		dot := p.SliderThumb
-		if p.Dark {
-			dot = p.MutedForeground
-		}
 		for i := range steps {
 			x := inner.X + inner.W*float32(i)/float32(hi)
-			pt.Fill(ui.Rect{X: x - 2, Y: base.Y + 11, W: 4, H: 4}, dot, 2)
+			pt.Fill(ui.Rect{X: x - 2, Y: base.Y + 11, W: 4, H: 4}, theme.OnTint, 2)
 		}
 		thumb := p.SliderThumb
 		if p.Dark {

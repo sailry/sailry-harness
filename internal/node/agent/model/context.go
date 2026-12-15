@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/netproxy"
+	"github.com/sailry/sailry-harness/internal/node/providers"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
@@ -36,17 +37,18 @@ var contextCache = struct {
 	entries map[string]contextEntry
 }{entries: map[string]contextEntry{}}
 
-// ContextLimit returns the context window of the bound model: the size its
-// provider lists, else the size its server reported when the model was created,
-// else the bundled catalog's size, else 128000. It performs no I/O.
+// ContextLimit respects configured windows. Unlisted models use the same
+// automatic ceiling as discovery, including server probes and catalog fallbacks.
+// It performs no I/O.
 func ContextLimit(binding Binding) uint32 {
 	if listed := metadata(binding); listed != nil && listed.Context > 0 {
 		return listed.Context
 	}
-	if limit, _ := reportedContext(contextKey(binding)); limit > 0 {
-		return limit
+	limit, _ := reportedContext(contextKey(binding))
+	if limit == 0 {
+		limit = catalogContext(binding.Provider.Api, binding.Config.Model)
 	}
-	return catalogContext(binding.Provider.Api, binding.Config.Model)
+	return min(limit, providers.MaxAutomaticContext)
 }
 
 func contextKey(binding Binding) string {

@@ -77,6 +77,9 @@ func (r *Runtime) projectProviderDirectory(c *ui.Context, err error) {
 
 func (r *Runtime) discoverModels(editor *Runtime, d settings.ProviderDraft, done func([]viewmodel.ChannelModel)) {
 	draft := editor.providerDraft(d)
+	if prev, ok := editor.provider(d.Channel.ID); ok && prev.Revision == d.ExpectedRevision && prev.Endpoint == draft.Endpoint && prev.Api == draft.Api && prev.Authentication == draft.Authentication {
+		draft.Models = prev.Models
+	}
 	source := protocol.ConversationDiscoverySource{Kind: "draft", Data: protocol.ConversationDiscoveryDraft{Provider: draft.ID, Api: draft.Api, Endpoint: draft.Endpoint, Preset: draft.Preset, Headers: draft.Headers, Credential: draft.Credential}}
 	if draft.Authentication != protocol.AuthenticationApiKey && d.ExpectedRevision != 0 {
 		source = protocol.ConversationDiscoverySource{Kind: "saved", Data: protocol.ConversationDiscoverySourceSavedPayload{Provider: draft.ID, ExpectedRevision: d.ExpectedRevision, Oauth: draft.Oauth}}
@@ -95,23 +98,6 @@ func (r *Runtime) discoverModels(editor *Runtime, d settings.ProviderDraft, done
 		}
 		if result, ok := detail[protocol.ConversationDiscoveryCatalog](out.Data); ok {
 			known := map[string]protocol.ConversationModel{}
-			for _, m := range result.Models {
-				model := protocol.DefaultConversationModel()
-				model.ID = m.ID
-				model.DisplayName = m.DisplayName
-				model.Context = 128000
-				model.Output = 16384
-				model.Tools = true
-				model.Vision = true
-				model.Capabilities = m.Capabilities
-				if m.Context != nil {
-					model.Context = *m.Context
-				}
-				if m.Output != nil {
-					model.Output = *m.Output
-				}
-				known[model.ID] = model
-			}
 			r.finishDiscovery(draft, d.EditorGeneration, result.Models, known, editor.providerModels, done)
 			return
 		}
@@ -163,23 +149,6 @@ func (r *Runtime) syncProviderModels(id string) {
 			return
 		}
 		known := map[string]protocol.ConversationModel{}
-		for _, m := range result.Models {
-			model := protocol.DefaultConversationModel()
-			model.ID = m.ID
-			model.DisplayName = m.DisplayName
-			model.Context = 128000
-			model.Output = 16384
-			model.Tools = true
-			model.Vision = true
-			model.Capabilities = m.Capabilities
-			if m.Context != nil {
-				model.Context = *m.Context
-			}
-			if m.Output != nil {
-				model.Output = *m.Output
-			}
-			known[model.ID] = model
-		}
 		draftModels := map[string]providerDiscovery{}
 		r.finishDiscovery(latest, 1, result.Models, known, draftModels, func(models []viewmodel.ChannelModel) {
 			if models == nil {
@@ -200,7 +169,7 @@ func (r *Runtime) syncProviderModels(id string) {
 				if model, ok := enriched[found.ID]; ok {
 					return model
 				}
-				return known[found.ID]
+				return nodeproviders.DiscoveredModel(current, found, nil)
 			})
 			saveReq := r.executeObserved("sync-models-save/"+id, protocol.Command{
 				Kind: "save_provider",

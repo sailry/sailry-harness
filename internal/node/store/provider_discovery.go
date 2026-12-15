@@ -21,34 +21,11 @@ func CompleteProviderModelDiscovery(ctx context.Context, db *sql.Conn, node prot
 	}
 	channel := &protocol.ConversationCatalogChannel{Endpoint: provider.Endpoint, Authentication: provider.Authentication}
 	providers.ApplyDiscovery(&provider, catalog, func(found protocol.ConversationDiscoveryModel) protocol.ConversationModel {
-		model := protocol.DefaultConversationModel()
-		model.ID, model.DisplayName, model.Capabilities = found.ID, found.DisplayName, found.Capabilities
-		model.Context, model.Output = 128000, 16384
-		model.Tools, model.Vision = true, true
 		var reference *protocol.ConversationCatalogModel
 		if page, err := readProviderCatalog(ctx, db, protocol.ConversationCatalogQuery{Channel: channel, IDs: []string{found.ID}, Limit: 1}); err == nil && len(page.Models) > 0 {
-			ref := page.Models[0]
-			reference = &ref
-			if found.Context == nil && ref.Context != nil {
-				model.Context = *ref.Context
-			}
-			if found.Output == nil && ref.Output != nil {
-				model.Output = *ref.Output
-			}
-			if model.DisplayName == nil && ref.Name != "" {
-				name := ref.Name
-				model.DisplayName = &name
-			}
+			reference = &page.Models[0]
 		}
-		if found.Context != nil {
-			model.Context = *found.Context
-		}
-		if found.Output != nil {
-			model.Output = *found.Output
-		} else {
-			model.Output = min(model.Output, model.Context)
-		}
-		return providers.CompleteChannelModel(provider, model, reference)
+		return providers.DiscoveredModel(provider, found, reference)
 	})
 	_, events, err := ExecuteProviderCommand(ctx, db, node, protocol.Request{Command: protocol.Command{Kind: "save_provider", Data: protocol.CommandSaveProviderPayload{
 		Provider: provider, ExpectedRevision: captured.Revision,

@@ -178,6 +178,11 @@ func (value *PluginModelAdapterDialect) UnmarshalText(data []byte) error {
 }
 
 type PluginModelAdapterCapabilities struct {
+	// Opt in to native OpenAI-compatible media endpoints on the bound origin.
+	Images    bool `json:"images,omitempty"`
+	ImageTool bool `json:"image_tool,omitempty"`
+	Videos    bool `json:"videos,omitempty"`
+	Speech    bool `json:"speech,omitempty"`
 	Vision    bool `json:"vision"`
 	Files     bool `json:"files"`
 	Tools     bool `json:"tools"`

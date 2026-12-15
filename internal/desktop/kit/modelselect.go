@@ -89,7 +89,9 @@ type ModelOption struct {
 	// SpeedOptions are the model's supported speed feature options (e.g. fast, ultrafast).
 	SpeedOptions []ModelFeatureOption
 	// Badge is an optional short tag shown beside the model name (e.g. "Pro", "Free").
-	Badge string
+	Badge               string
+	BadgeTooltip        string
+	BadgeTooltipLocales map[string]string
 	// CustomIcon overrides the default brand icon when set.
 	CustomIcon *ui.SVG
 	// Locked marks a model that requires login/upgrade; clicking invokes Hooks.OnLockedClick.
@@ -535,6 +537,26 @@ func modelHoverBg(p *theme.Palette) ui.Color {
 
 func modelSelectedBg(p *theme.Palette) ui.Color {
 	return p.SelectionAccent()
+}
+
+func modelBadge(c *ui.Context, m ModelOption) {
+	if m.Badge == "" {
+		return
+	}
+	var label ui.Element
+	if m.ManagedSource != "" {
+		label = Badge(c, m.Badge, Neutral)
+	} else {
+		label = ui.Text(c, m.Badge).FontSize(BadgeFont).TextColor(theme.Of(c).MutedForeground).SingleLine()
+	}
+	label.Ellipsis("…").MaxWidth(112).Shrink(0)
+	tip := m.BadgeTooltip
+	if len(m.BadgeTooltipLocales) > 0 {
+		if localized := m.BadgeTooltipLocales[i18n.Match(c.Locale())]; localized != "" {
+			tip = localized
+		}
+	}
+	Tooltip(c, label, tip)
 }
 
 func modelRow(c *ui.Context, key any, label string, selected bool, content func()) ui.Element {
@@ -1118,9 +1140,6 @@ func ModelPickerPanel(c *ui.Context, st *ModelPickerState, o ModelPickerPanelPro
 					row.Children(func() {
 						modelMark(c, m, 15, p.MutedForeground)
 						ui.Text(c, group.Name).FontSize(RowFont).LineHeight(20.0 / 14).SingleLine().Ellipsis("…").Grow(1).Shrink(1).MinWidth(0)
-						if m.Badge != "" {
-							Badge(c, m.Badge, Neutral).Shrink(0)
-						}
 						if m.Locked {
 							ui.Icon(c, icons.Shield).FontSize(12).Shrink(0).TextColor(p.MutedForeground)
 						}
@@ -1128,6 +1147,7 @@ func ModelPickerPanel(c *ui.Context, st *ModelPickerState, o ModelPickerPanelPro
 							Badge(c, m.Provider, Neutral).Ellipsis("…").MaxWidth(128).Shrink(0)
 						}
 						o.speedToggle(c, m, change)
+						modelBadge(c.Key("badge-"+m.ID), m)
 					}).OnClick(func() { choose(m) })
 					rows[m.ID] = row
 					if first == (ui.Element{}) {
@@ -1211,9 +1231,6 @@ func ModelPickerPanel(c *ui.Context, st *ModelPickerState, o ModelPickerPanelPro
 							ui.Box(c.Key("dot")).Size(6, 6).Radius(3).Background(dotColor)
 						})
 						ui.Text(c, chLabel).FontSize(RowFont).SingleLine().Ellipsis("…").Grow(1).Shrink(1).MinWidth(0)
-						if m.Badge != "" {
-							Badge(c, m.Badge, Neutral).Shrink(0)
-						}
 						if m.Locked {
 							ui.Icon(c, icons.Shield).FontSize(12).Shrink(0).TextColor(p.MutedForeground)
 						}
@@ -1222,6 +1239,7 @@ func ModelPickerPanel(c *ui.Context, st *ModelPickerState, o ModelPickerPanelPro
 								Background(p.Foreground.Alpha(0.06)).TextColor(p.MutedForeground)
 						}
 						o.speedToggle(c, m, change)
+						modelBadge(c.Key("badge-"+m.ID), m)
 					}).OnClick(func() { choose(m) })
 					rows[m.ID] = sub
 				}

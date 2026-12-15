@@ -150,6 +150,7 @@ func parseAccountDiscovery(authentication protocol.Authentication, api protocol.
 			}
 		}
 		model := protocol.DefaultConversationDiscoveryModel()
+		readModelBadge(entry, &model)
 		idKey := "id"
 		if chatgpt {
 			idKey = "slug"
@@ -195,16 +196,16 @@ func parseAccountDiscovery(authentication protocol.Authentication, api protocol.
 					return nil, unavailable("provider reasoning default is not supported")
 				}
 			}
-			if raw := entry["input_modalities"]; len(raw) != 0 && string(raw) != "null" {
-				modalities, err := accountStrings(raw)
-				if err != nil {
-					return nil, err
-				}
-				vision := false
-				for _, modality := range modalities {
-					vision = vision || modality == "image"
-				}
-				capabilities.Vision = &vision
+			capabilities.Inputs, err = discoveryModalities(entry, nil, "input")
+			if err != nil {
+				return nil, err
+			}
+			if capabilities.Inputs != nil {
+				capabilities.Vision = new(slices.Contains(capabilities.Inputs, "image"))
+			}
+			capabilities.Outputs, err = discoveryModalities(entry, nil, "output")
+			if err != nil {
+				return nil, err
 			}
 			if authentication == protocol.AuthenticationChatGptOAuth {
 				// Persistent is a one-turn execution mode, never a saved effort.
@@ -400,23 +401,34 @@ func accountFeatures(raw json.RawMessage) ([]protocol.ConversationFeaturesFeatur
 // RefreshDiscoveredCapabilities updates the native request capabilities of a
 // saved model while preserving its configuration.
 func RefreshDiscoveredCapabilities(provider protocol.ConversationProvider, model protocol.ConversationModel, discovered *protocol.ConversationDiscoveryCapabilities) protocol.ConversationModel {
-	if discovered == nil {
-		return model
-	}
-	anthropic := provider.Api == protocol.ConversationModelApiAnthropic && discovered.Anthropic != nil
-	if !anthropic && (provider.Authentication != protocol.AuthenticationChatGptOAuth || provider.Api != protocol.ConversationModelApiResponses) {
-		return model
-	}
 	capabilities := protocol.DefaultConversationDiscoveryCapabilities()
 	if model.Capabilities != nil {
 		capabilities = *model.Capabilities
 	}
-	if anthropic {
-		capabilities.Anthropic = discovered.Anthropic
-		if discovered.Reasoning != nil {
-			capabilities.Reasoning = discovered.Reasoning
+	if discovered == nil {
+		if model.Capabilities == nil {
+			return model
 		}
+		discovered = new(protocol.DefaultConversationDiscoveryCapabilities())
+	}
+	if !model.CustomCapabilities {
+		capabilities.Vision, capabilities.Tools, capabilities.Reasoning = discovered.Vision, discovered.Tools, discovered.Reasoning
+		capabilities.Inputs, capabilities.Outputs = discovered.Inputs, discovered.Outputs
+		capabilities.ImageTool = discovered.ImageTool
+	}
+	if !model.CustomEfforts {
+		capabilities.Efforts, capabilities.DefaultEffort = discovered.Efforts, discovered.DefaultEffort
+	}
+	if discovered.Options != nil {
+		capabilities.Options = discovered.Options
+	}
+	if provider.Api == protocol.ConversationModelApiAnthropic {
+		capabilities.Anthropic = discovered.Anthropic
+	}
+	if model.Capabilities != nil || !model.CustomCapabilities || capabilities.Efforts != nil || capabilities.Anthropic != nil || capabilities.Options != nil {
 		model.Capabilities = &capabilities
+	}
+	if provider.Authentication != protocol.AuthenticationChatGptOAuth || provider.Api != protocol.ConversationModelApiResponses {
 		return model
 	}
 	if capabilities.Persistent != nil || discovered.Persistent != nil {

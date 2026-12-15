@@ -41,27 +41,21 @@ func (r *Runtime) finishDiscovery(provider protocol.ConversationProvider, genera
 				done(nil)
 				return
 			}
+			existing := make(map[string]protocol.ConversationModel, len(provider.Models))
+			for _, m := range provider.Models {
+				existing[m.ID] = m
+			}
 			models := make([]viewmodel.ChannelModel, 0, len(discovered))
 			for _, original := range discovered {
-				model := known[original.ID]
 				var reference *protocol.ConversationCatalogModel
 				if catalog, ok := metadata[original.ID]; ok {
 					reference = &catalog
-					if original.Context == nil && catalog.Context != nil {
-						model.Context = *catalog.Context
-					}
-					if original.Output == nil && catalog.Output != nil {
-						model.Output = *catalog.Output
-					}
-					if model.DisplayName == nil && catalog.Name != "" {
-						model.DisplayName = new(catalog.Name)
-					}
 				}
-				if original.Output == nil {
-					model.Output = min(model.Output, model.Context)
-				}
-				model = providers.CompleteChannelModel(provider, model, reference)
+				model := providers.DiscoveredModel(provider, original, reference)
 				known[model.ID] = model
+				if previous, ok := existing[model.ID]; ok {
+					model = providers.MergeDiscoveredModel(provider, previous, model)
+				}
 				models = append(models, channelModel(model))
 			}
 			if key := provider.ID.String(); draftModels[key].generation <= generation {
@@ -86,9 +80,7 @@ func (r *Runtime) lookupProviderModel(provider protocol.ConversationProvider, id
 				done(nil)
 				return
 			}
-			model := protocol.DefaultConversationModel()
-			model.ID, model.Context, model.Output = id, 128000, 16384
-			completed := channelModel(providers.CompleteChannelModel(provider, model, &reference))
+			completed := channelModel(providers.DiscoveredModel(provider, protocol.ConversationDiscoveryModel{ID: id}, &reference))
 			done(&completed)
 		})
 	})

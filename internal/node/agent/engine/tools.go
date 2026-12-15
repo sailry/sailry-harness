@@ -421,6 +421,14 @@ func visibleOperation(operation protocol.ToolOperation) bool {
 // deferredContext lists every captured deferred tool. Loading one does not
 // change the list, so discovery appends no repeated catalog to the history.
 func (r *Runtime) deferredContext(x *execution, state store.AgentState) string {
+	deferred := r.deferredToolNames(x, state)
+	if len(deferred) == 0 {
+		return ""
+	}
+	return "Deferred tools\n" + strings.Join(deferred, ", ") + "\nUse tool_search to load a needed tool by exact name (select:name) or search by capability, then run it with call_tool."
+}
+
+func (r *Runtime) deferredToolNames(x *execution, state store.AgentState) []string {
 	names := r.exposure(x, state)
 	var deferred []string
 	for _, tool := range x.tools {
@@ -428,11 +436,8 @@ func (r *Runtime) deferredContext(x *execution, state store.AgentState) string {
 			deferred = append(deferred, names.name(tool.Definition.Name))
 		}
 	}
-	if len(deferred) == 0 {
-		return ""
-	}
 	slices.Sort(deferred)
-	return "Deferred tools\n" + strings.Join(deferred, ", ") + "\nUse tool_search to load a needed tool by exact name (select:name) or search by capability, then run it with call_tool."
+	return deferred
 }
 
 // declarations are the same for every request of a turn and for later turns

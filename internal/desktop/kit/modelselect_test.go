@@ -699,3 +699,38 @@ func TestModelSelectSortsByReleaseDateThenAlphabetical(t *testing.T) {
 		t.Fatalf("model order = %q, want %q", got, want)
 	}
 }
+
+func TestModelPickerTrailingBadge(t *testing.T) {
+	uitest.Parallel(t)
+	st := &ModelPickerState{}
+	selected := ""
+	models := []ModelOption{{ID: "a/chat", Name: "Chat", Provider: "First", Badge: "0.3×", BadgeTooltip: "Default quote", BadgeTooltipLocales: map[string]string{"zh-CN": "Local quote"}}}
+	tt := uitest.New(func(c *ui.Context) {
+		theme.Apply(c, "", theme.Dark)
+		ModelPickerPanel(c, st, ModelPickerPanelProps{Label: "Models", Models: models, Placement: "composer", OnSelectModel: func(id, _ string, _ bool) { selected = id }})
+	}, 380, 360, 1, "zh-CN", uitest.Quiet)
+	tt.Frame()
+	b, ok := tt.Find("0.3×")
+	if !ok || b.X < 250 {
+		t.Fatalf("missing trailing badge at %v: %q", b, tt.Texts())
+	}
+	tt.Move(b.X+b.W/2, b.Y+b.H/2)
+	tt.Frame()
+	tt.Advance(time.Second)
+	tt.Frame()
+	if !tt.HasText("Local quote") {
+		t.Fatalf("missing localized tooltip: %q", tt.Texts())
+	}
+	tt.ClickAt(b.X+b.W/2, b.Y+b.H/2)
+	tt.Frame()
+	if selected != "a/chat" {
+		t.Fatalf("badge blocked selection: %q", selected)
+	}
+	tt.Move(0, 0)
+	models = append(models, ModelOption{ID: "b/chat", Name: "Chat", Provider: "Second", Badge: "0.5×"})
+	st.Expanded = map[string]bool{CanonicalModelKey(models[0]): true}
+	tt.Frame()
+	if !tt.HasText("0.3×") || !tt.HasText("0.5×") {
+		t.Fatalf("channel badges lost: %q", tt.Texts())
+	}
+}

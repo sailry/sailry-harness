@@ -960,6 +960,9 @@ func TestBotSidebarChildSessionTitlesAndRelativeAge(t *testing.T) {
 	if len(sections) != 1 || len(sections[0].Rows) != 1 {
 		t.Fatalf("unexpected sections/rows: %+v", sections)
 	}
+	if !sections[0].Rows[0].DefaultOpen {
+		t.Fatal("the first session list should be visible without a disclosure click")
+	}
 	children := sections[0].Rows[0].Children
 	if len(children) != 4 {
 		t.Fatalf("len(children) = %d, want 4", len(children))

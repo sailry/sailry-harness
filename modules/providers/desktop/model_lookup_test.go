@@ -86,8 +86,8 @@ func TestProviderModelCapabilityLookup(t *testing.T) {
 		t.Fatalf("lookup did not follow the changed ID: %+v", calls)
 	}
 	row.id = "replacement"
-	calls[1].reply(&viewmodel.ChannelModel{ID: "old", Vision: false})
-	if !row.model.Vision || row.catalog != nil {
+	calls[1].reply(&viewmodel.ChannelModel{ID: "old", Vision: true})
+	if row.model.Vision || row.catalog != nil {
 		t.Fatal("an old reply changed the replacement model")
 	}
 	settle()
@@ -95,14 +95,14 @@ func TestProviderModelCapabilityLookup(t *testing.T) {
 		t.Fatalf("lookup did not follow the replacement ID: %+v", calls)
 	}
 	box, ok := tt.AccessByRole(ui.RoleCheckBox, testCatalog.In("en", "provider_cap_input")+" "+testCatalog.In("en", "media_image"))
-	if !ok || !box.Checked {
+	if !ok || box.Checked {
 		t.Fatal("model image control was unavailable before a manual override")
 	}
 	tt.ClickAt(box.Bounds.X+box.Bounds.H/2, box.Bounds.Y+box.Bounds.H/2)
 	tt.Frame()
-	calls[2].reply(&viewmodel.ChannelModel{ID: "replacement", Vision: true, Generates: []string{viewmodel.GenerateSpeech}})
+	calls[2].reply(&viewmodel.ChannelModel{ID: "replacement", Vision: false, Generates: []string{viewmodel.GenerateSpeech}})
 	settle()
-	if !row.model.CustomCapabilities || row.model.Vision || row.model.AcceptsInput("image") || !row.model.AcceptsInput("text") ||
+	if !row.model.CustomCapabilities || !row.model.Vision || !row.model.AcceptsInput("image") || !row.model.AcceptsInput("text") ||
 		len(row.model.Generates) != 0 || len(calls) != 3 {
 		t.Fatal("an automatic result replaced manually selected capability tags")
 	}

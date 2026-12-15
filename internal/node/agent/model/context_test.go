@@ -58,10 +58,11 @@ func contextFixture(t *testing.T) {
 			want   uint32
 		}{
 			{"listed", protocol.ConversationModelApiAnthropic, "claude-sonnet-4-5", []protocol.ConversationModel{entry("claude-sonnet-4-5", 64000)}, 64000},
+			{"manual override", protocol.ConversationModelApiResponses, "manual", []protocol.ConversationModel{entry("manual", 1_000_000)}, 1_000_000},
 			{"family", protocol.ConversationModelApiResponses, "gpt-5", nil, 400000},
-			{"dated", protocol.ConversationModelApiAnthropic, "claude-sonnet-4-5-20250929", nil, catalogContext(protocol.ConversationModelApiAnthropic, "claude-sonnet-4-5")},
+			{"dated", protocol.ConversationModelApiAnthropic, "claude-sonnet-4-5-20250929", nil, min(uint32(400000), catalogContext(protocol.ConversationModelApiAnthropic, "claude-sonnet-4-5"))},
 			{"gateway prefix", protocol.ConversationModelApiChatCompletions, "openai/gpt-5", nil, 400000},
-			{"other vendor", protocol.ConversationModelApiChatCompletions, "DeepSeek-Flash", nil, catalogWindows()["deepseek-flash"]},
+			{"other vendor", protocol.ConversationModelApiChatCompletions, "DeepSeek-Flash", nil, min(uint32(400000), catalogWindows()["deepseek-flash"])},
 			{"unknown", protocol.ConversationModelApiChatCompletions, "fixture/unknown", nil, 128000},
 			{"unknown anthropic", protocol.ConversationModelApiAnthropic, "fixture", nil, 128000},
 		} {
@@ -87,6 +88,7 @@ func contextFixture(t *testing.T) {
 			want              uint32
 			requests          int
 		}{
+			{"large server allocation", "large", `{"data":[{"id":"large","meta":{"n_ctx":1050000}}]}`, 200, protocol.ConversationModelApiChatCompletions, 400000, 1},
 			{"only entry", "alias", `{"data":[{"id":"loaded","meta":{"n_ctx":32768}}]}`, 200, protocol.ConversationModelApiChatCompletions, 32768, 1},
 			{"matching entry", "second", `{"data":[{"id":"first","meta":{"n_ctx":16384}},{"id":"second","meta":{"n_ctx":8192}}]}`, 200, protocol.ConversationModelApiResponses, 8192, 1},
 			{"no entry", "missing", `{"data":[{"id":"first","meta":{"n_ctx":16384}},{"id":"second","meta":{"n_ctx":8192}}]}`, 200, protocol.ConversationModelApiChatCompletions, 128000, 1},

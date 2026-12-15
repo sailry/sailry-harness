@@ -327,15 +327,21 @@ func (value ConversationProvider) MarshalJSON() ([]byte, error) {
 }
 
 type ConversationModel struct {
-	ID               string                             `json:"id"`
-	DisplayName      *string                            `json:"display_name,omitempty"`
-	Badge            string                             `json:"badge,omitempty"`
-	Locked           bool                               `json:"locked,omitempty"`
-	Priority         int                                `json:"priority,omitempty"`
-	Context          uint32                             `json:"context"`
-	Output           uint32                             `json:"output"`
-	CompactionTokens *uint32                            `json:"compaction_tokens,omitempty"`
-	Capabilities     *ConversationDiscoveryCapabilities `json:"capabilities,omitempty"`
+	// The last automatic limits let rediscovery distinguish edits independently.
+	// Zero preserves legacy configurations whose provenance is unknown.
+	AutoContext         uint32                             `json:"auto_context,omitempty"`
+	AutoOutput          uint32                             `json:"auto_output,omitempty"`
+	ID                  string                             `json:"id"`
+	DisplayName         *string                            `json:"display_name,omitempty"`
+	Badge               string                             `json:"badge,omitempty"`
+	BadgeTooltip        string                             `json:"badge_tooltip,omitempty"`
+	BadgeTooltipLocales map[string]string                  `json:"badge_tooltip_locales,omitempty"`
+	Locked              bool                               `json:"locked,omitempty"`
+	Priority            int                                `json:"priority,omitempty"`
+	Context             uint32                             `json:"context"`
+	Output              uint32                             `json:"output"`
+	CompactionTokens    *uint32                            `json:"compaction_tokens,omitempty"`
+	Capabilities        *ConversationDiscoveryCapabilities `json:"capabilities,omitempty"`
 	// A nil list falls back to the legacy text and vision capabilities.
 	Inputs []string `json:"inputs,omitzero"`
 	// Outputs reports native output modalities from the channel's catalog.
@@ -381,7 +387,7 @@ func ValidModelInput(kind string) bool {
 // ValidModelOutput reports whether kind is a supported catalog output modality.
 func ValidModelOutput(kind string) bool {
 	switch kind {
-	case "text", "image", "video", "audio":
+	case "text", "image", "video", "audio", "music":
 		return true
 	}
 	return false
@@ -415,31 +421,36 @@ func DefaultConversationModel() ConversationModel {
 func (value *ConversationModel) UnmarshalJSON(data []byte) error {
 	// The wire pointer accepts null without relaxing the decoder's other slice fields.
 	decoded := struct {
-		ID                 string                             `json:"id"`
-		DisplayName        *string                            `json:"display_name"`
-		Badge              string                             `json:"badge"`
-		Locked             bool                               `json:"locked"`
-		Priority           int                                `json:"priority"`
-		Context            uint32                             `json:"context"`
-		Output             uint32                             `json:"output"`
-		CompactionTokens   *uint32                            `json:"compaction_tokens"`
-		Capabilities       *ConversationDiscoveryCapabilities `json:"capabilities"`
-		Inputs             *[]string                          `json:"inputs"`
-		Outputs            []string                           `json:"outputs"`
-		Vision             bool                               `json:"vision"`
-		Tools              bool                               `json:"tools"`
-		Reasoning          bool                               `json:"reasoning"`
-		Generates          []MediaGeneration                  `json:"generates"`
-		CustomCapabilities bool                               `json:"custom_capabilities"`
-		Efforts            []Effort                           `json:"efforts"`
-		CustomEfforts      bool                               `json:"custom_efforts"`
-		DefaultEffort      Effort                             `json:"default_effort"`
+		AutoContext         uint32                             `json:"auto_context"`
+		AutoOutput          uint32                             `json:"auto_output"`
+		ID                  string                             `json:"id"`
+		DisplayName         *string                            `json:"display_name"`
+		Badge               string                             `json:"badge"`
+		BadgeTooltip        string                             `json:"badge_tooltip,omitempty"`
+		BadgeTooltipLocales map[string]string                  `json:"badge_tooltip_locales,omitempty"`
+		Locked              bool                               `json:"locked"`
+		Priority            int                                `json:"priority"`
+		Context             uint32                             `json:"context"`
+		Output              uint32                             `json:"output"`
+		CompactionTokens    *uint32                            `json:"compaction_tokens"`
+		Capabilities        *ConversationDiscoveryCapabilities `json:"capabilities"`
+		Inputs              *[]string                          `json:"inputs"`
+		Outputs             []string                           `json:"outputs"`
+		Vision              bool                               `json:"vision"`
+		Tools               bool                               `json:"tools"`
+		Reasoning           bool                               `json:"reasoning"`
+		Generates           []MediaGeneration                  `json:"generates"`
+		CustomCapabilities  bool                               `json:"custom_capabilities"`
+		Efforts             []Effort                           `json:"efforts"`
+		CustomEfforts       bool                               `json:"custom_efforts"`
+		DefaultEffort       Effort                             `json:"default_effort"`
 	}{Generates: []MediaGeneration{}, Efforts: []Effort{}, DefaultEffort: Effort{Kind: "default"}}
 	if err := DecodeObject(data, &decoded, []string{"id", "context", "output"}, false); err != nil {
 		return err
 	}
 	*value = ConversationModel{
-		ID: decoded.ID, DisplayName: decoded.DisplayName, Badge: decoded.Badge, Locked: decoded.Locked, Priority: decoded.Priority, Context: decoded.Context, Output: decoded.Output,
+		AutoContext: decoded.AutoContext, AutoOutput: decoded.AutoOutput,
+		ID: decoded.ID, DisplayName: decoded.DisplayName, Badge: decoded.Badge, BadgeTooltip: decoded.BadgeTooltip, BadgeTooltipLocales: decoded.BadgeTooltipLocales, Locked: decoded.Locked, Priority: decoded.Priority, Context: decoded.Context, Output: decoded.Output,
 		CompactionTokens: decoded.CompactionTokens, Capabilities: decoded.Capabilities, Outputs: decoded.Outputs, Vision: decoded.Vision,
 		Tools: decoded.Tools, Reasoning: decoded.Reasoning, Generates: decoded.Generates, CustomCapabilities: decoded.CustomCapabilities,
 		Efforts: decoded.Efforts, CustomEfforts: decoded.CustomEfforts, DefaultEffort: decoded.DefaultEffort,

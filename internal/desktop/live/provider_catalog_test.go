@@ -229,16 +229,16 @@ func TestOAuthDiscoveryAcceptsNativeModelsWithoutPublicMetadata(t *testing.T) {
 	defer controller.Close()
 	r := &Runtime{ctx: t.Context(), controller: controller, providerModels: map[string]providerDiscovery{}}
 	const modelID = "native-only-model"
-	known := map[string]protocol.ConversationModel{modelID: {ID: modelID, Context: 500000, Output: 16384, Vision: true}}
+	known := map[string]protocol.ConversationModel{}
 	var received []viewmodel.ChannelModel
-	r.finishDiscovery(provider, 1, []protocol.ConversationDiscoveryModel{{ID: modelID}}, known, r.providerModels, func(models []viewmodel.ChannelModel) {
+	r.finishDiscovery(provider, 1, []protocol.ConversationDiscoveryModel{{ID: modelID, Context: new(uint32(500000)), Capabilities: &protocol.ConversationDiscoveryCapabilities{Vision: new(true)}}}, known, r.providerModels, func(models []viewmodel.ChannelModel) {
 		received = models
 	})
 	r.workers.Wait()
 	for _, post := range r.queue {
 		post(nil)
 	}
-	if len(received) != 1 || received[0].ID != modelID || !received[0].Vision || received[0].Context != 500000 {
+	if len(received) != 1 || received[0].ID != modelID || !received[0].Vision || received[0].Context != 400_000 || known[modelID].AutoContext != 400_000 {
 		t.Fatalf("account catalog model missing: %+v", received)
 	}
 }
@@ -388,5 +388,15 @@ func TestSyncProviderModelsAbortsOnCatalogFailureAndToastsOnSuccess(t *testing.T
 	}
 	if slices.ContainsFunc(toasts, func(toast ui.Toast) bool { return toast.Title == i18n.In("en", "authorization_connected") }) {
 		t.Fatalf("sync success emitted authorization_connected toast: %+v", toasts)
+	}
+}
+
+func TestModelBadgeProjections(t *testing.T) {
+	p := protocol.ConversationProvider{ID: protocol.NewProviderID(), Name: "Fixture", Api: protocol.ConversationModelApiPlugin}
+	m := protocol.ConversationModel{ID: "chat", Badge: "0.3×", BadgeTooltip: "Price", BadgeTooltipLocales: map[string]string{"zh-CN": "Local quote"}}
+	chat := (&Runtime{}).projectModel(p, m)
+	options := settings.ModelOptionsFromChannels([]viewmodel.Channel{{Enabled: true, ID: p.ID.String(), Name: p.Name, Models: []viewmodel.ChannelModel{channelModel(m)}}}, nil)
+	if len(options) != 1 || chat.Badge != m.Badge || chat.BadgeTooltip != "Price" || chat.BadgeTooltipLocales["zh-CN"] != "Local quote" || options[0].Badge != m.Badge || options[0].BadgeTooltip != "Price" || options[0].BadgeTooltipLocales["zh-CN"] != "Local quote" {
+		t.Fatal("model price badge lost on projection")
 	}
 }

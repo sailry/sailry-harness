@@ -7,11 +7,13 @@ import (
 )
 
 type PluginModelAdapterWireRequest struct {
-	Version         string                          `json:"version"`
-	Model           string                          `json:"model"`
-	Messages        []PluginModelAdapterWireMessage `json:"messages"`
-	System          *string                         `json:"system"`
-	Tools           []PluginModelAdapterWireTool    `json:"tools"`
+	Version  string                          `json:"version"`
+	Model    string                          `json:"model"`
+	Messages []PluginModelAdapterWireMessage `json:"messages"`
+	System   *string                         `json:"system"`
+	Tools    []PluginModelAdapterWireTool    `json:"tools"`
+	// DeferredTools lists public names available through tool search. These are not callable declarations.
+	DeferredTools   []string                        `json:"deferred_tools,omitempty"`
 	ToolChoice      PluginModelAdapterWireChoice    `json:"tool_choice"`
 	Reasoning       PluginModelAdapterWireReasoning `json:"reasoning"`
 	Features        map[string]string               `json:"features"`

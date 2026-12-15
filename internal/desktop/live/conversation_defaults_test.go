@@ -248,3 +248,45 @@ func TestFreshProjectlessDraftRetainsExecutionNode(t *testing.T) {
 		t.Fatal("fresh projectless draft switched execution Node or replaced the source draft")
 	}
 }
+
+func TestComposerDefaultsSkipMediaOnlyModels(t *testing.T) {
+	for _, row := range []struct {
+		name, preferred, want string
+		mediaOnly             bool
+	}{
+		{"media default", "photo", "chat", false},
+		{"chat default", "mixed", "mixed", false},
+		{"no chat", "photo", "", true},
+	} {
+		t.Run(row.name, func(t *testing.T) {
+			snapshot := conversationDefaultsSnapshot()
+			first, second := &snapshot.Providers[0], &snapshot.Providers[1]
+			first.Models = []protocol.ConversationModel{{ID: "photo", Outputs: []string{"image"}}}
+			first.DefaultModel = first.Models[0].ID
+			snapshot.Defaults.Config.Model = first.DefaultModel
+			second.Models = []protocol.ConversationModel{
+				{ID: "video", Outputs: []string{"video"}},
+				{ID: "photo", Outputs: []string{"image"}},
+				{ID: "speech", Outputs: []string{"audio"}},
+			}
+			second.DefaultModel = row.preferred
+			want := ""
+			if !row.mediaOnly {
+				second.Models = append(second.Models,
+					protocol.ConversationModel{ID: "chat", Outputs: []string{"text"}},
+					protocol.ConversationModel{ID: "mixed", Outputs: []string{"text", "image"}})
+				want = modelKey(second.ID, row.want)
+			}
+			prefs := preferences.Open(filepath.Join(t.TempDir(), "preferences.json"))
+			prefs.Data.Composer = &preferences.Composer{Model: &preferences.Model{Source: snapshot.Node, Provider: second.ID, Model: "video"}}
+			r := defaultsRuntime(t, snapshot, prefs)
+			for _, seed := range []func(*composer.State){r.initializeDraftComposer, r.defaultComposer, r.defaultComposerModel} {
+				c := composer.New("")
+				seed(c)
+				if c.Model != want {
+					t.Fatalf("seeded model = %q, want %q", c.Model, want)
+				}
+			}
+		})
+	}
+}

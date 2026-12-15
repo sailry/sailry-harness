@@ -70,6 +70,8 @@ func ModelOptionsFromChannels(channels []viewmodel.Channel, brandNames map[strin
 				Efforts:       slices.Clone(x.Efforts),
 				DefaultEffort: x.DefaultEffort,
 				SpeedOptions:  speedOpts,
+				Badge:         x.Badge,
+				BadgeTooltip:  x.BadgeTooltip, BadgeTooltipLocales: x.BadgeTooltipLocales,
 			})
 		}
 	}

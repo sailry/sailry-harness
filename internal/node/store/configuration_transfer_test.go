@@ -65,6 +65,7 @@ func TestConfigurationTransfer(t *testing.T) {
 	ctx := t.Context()
 	keyed := providerFixture()
 	keyed.Name = "Keyed"
+	keyed.Models[0].CustomCapabilities = true
 	keyed.Models[0].Inputs = []string{"text", "image"}
 	account := providerFixture()
 	account.Name, account.Authentication = "Account", protocol.AuthenticationCopilot

@@ -121,11 +121,15 @@ func (value ConversationDiscoveryCatalog) MarshalJSON() ([]byte, error) {
 }
 
 type ConversationDiscoveryModel struct {
-	ID           string                             `json:"id"`
-	DisplayName  *string                            `json:"display_name,omitempty"`
-	Context      *uint32                            `json:"context"`
-	Output       *uint32                            `json:"output"`
-	Capabilities *ConversationDiscoveryCapabilities `json:"capabilities"`
+	// Optional presentation metadata, scoped to this provider and model.
+	Badge               string                             `json:"badge,omitempty"`
+	BadgeTooltip        string                             `json:"badge_tooltip,omitempty"`
+	BadgeTooltipLocales map[string]string                  `json:"badge_tooltip_locales,omitempty"`
+	ID                  string                             `json:"id"`
+	DisplayName         *string                            `json:"display_name,omitempty"`
+	Context             *uint32                            `json:"context"`
+	Output              *uint32                            `json:"output"`
+	Capabilities        *ConversationDiscoveryCapabilities `json:"capabilities"`
 }
 
 func DefaultConversationDiscoveryModel() ConversationDiscoveryModel {
@@ -154,6 +158,11 @@ func (value ConversationDiscoveryModel) MarshalJSON() ([]byte, error) {
 }
 
 type ConversationDiscoveryCapabilities struct {
+	// ImageTool advertises hosted image generation through Responses, independent of native image output.
+	ImageTool bool `json:"image_tool,omitempty"`
+	// Missing lists permit catalog fallback. Explicit empty lists withdraw support.
+	Inputs        []string                           `json:"inputs,omitzero"`
+	Outputs       []string                           `json:"outputs,omitzero"`
 	Features      []ConversationFeaturesFeature      `json:"features,omitempty"`
 	Vision        *bool                              `json:"vision"`
 	Tools         *bool                              `json:"tools"`

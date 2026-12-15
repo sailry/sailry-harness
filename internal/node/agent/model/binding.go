@@ -46,6 +46,7 @@ type Request struct {
 	SpeakerLabels   map[string]SpeakerLabel
 	ReplySpeaker    *canonical.Presentation
 	Tools           []Tool
+	DeferredTools   []string
 	ToolSchemas     map[string]json.RawMessage
 	MaxOutputTokens *int64
 	Temperature     *float64

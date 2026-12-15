@@ -1,6 +1,7 @@
 package composer
 
 import (
+	"maps"
 	"slices"
 
 	"github.com/egoist/mygo/ui"
@@ -24,6 +25,7 @@ func (s *State) drawModelPicker(c *ui.Context, ctx *Context) bool {
 	options := s.pickerOptions(ctx, ctx.Models)
 	for i, m := range ctx.Models {
 		o := &options[i]
+		o.BadgeTooltipLocales = maps.Clone(o.BadgeTooltipLocales)
 		o.Efforts = slices.Clone(o.Efforts)
 		for _, feature := range m.Features {
 			if feature.ID == "speed" {

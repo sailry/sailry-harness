@@ -9,6 +9,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/composer"
+	nodeproviders "github.com/sailry/sailry-harness/internal/node/providers"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
@@ -76,24 +77,33 @@ func (r *Runtime) effectiveComposerKey(c *composer.State, session protocol.Sessi
 	return string(value)
 }
 
-func (r *Runtime) defaultComposer(c *composer.State) {
-	snapshot := r.snapshot()
-	if config := snapshot.Defaults.Config; config != nil {
-		for _, p := range snapshot.Providers {
-			if p.Enabled && r.hasLocalProviderCredential(p) && p.ID == config.Provider && slices.ContainsFunc(p.Models, func(m protocol.ConversationModel) bool { return m.ID == config.Model }) {
-				r.applyComposer(c, *config)
-				return
-			}
-		}
-	}
-	for _, p := range snapshot.Providers {
-		if !p.Enabled || !r.hasLocalProviderCredential(p) || len(p.Models) == 0 {
+// Apply the picker classification only when seeding a draft. Existing
+// sessions keep their captured model even if a later catalog reclassifies it.
+func composerChatModel(m protocol.ConversationModel) bool {
+	return nodeproviders.ClassifyModelKind(m.ID, m.Outputs) == "chat"
+}
+
+func offersChatModel(p protocol.ConversationProvider, id string) bool {
+	return slices.ContainsFunc(p.Models, func(m protocol.ConversationModel) bool {
+		return m.ID == id && composerChatModel(m)
+	})
+}
+
+func (r *Runtime) fallbackComposerModel(c *composer.State, providers []protocol.ConversationProvider) {
+	for _, p := range providers {
+		if !p.Enabled || !r.hasLocalProviderCredential(p) {
 			continue
 		}
-		model := p.Models[0]
-		if i := slices.IndexFunc(p.Models, func(m protocol.ConversationModel) bool { return m.ID == p.DefaultModel }); i >= 0 {
-			model = p.Models[i]
+		index := slices.IndexFunc(p.Models, func(m protocol.ConversationModel) bool {
+			return m.ID == p.DefaultModel && composerChatModel(m)
+		})
+		if index < 0 {
+			index = slices.IndexFunc(p.Models, composerChatModel)
 		}
+		if index < 0 {
+			continue
+		}
+		model := p.Models[index]
 		c.Model = modelKey(p.ID, model.ID)
 		c.Effort = 0
 		c.Features = nil
@@ -109,6 +119,19 @@ func (r *Runtime) defaultComposer(c *composer.State) {
 	}
 }
 
+func (r *Runtime) defaultComposer(c *composer.State) {
+	snapshot := r.snapshot()
+	if config := snapshot.Defaults.Config; config != nil {
+		for _, p := range snapshot.Providers {
+			if p.Enabled && r.hasLocalProviderCredential(p) && p.ID == config.Provider && offersChatModel(p, config.Model) {
+				r.applyComposer(c, *config)
+				return
+			}
+		}
+	}
+	r.fallbackComposerModel(c, snapshot.Providers)
+}
+
 // defaultComposerModel replaces only the selected model, effort, and features
 // with the current default model without overwriting Mode, Permission, or the
 // session's preserved composerBases (Options/Resource/Assistant).
@@ -116,7 +139,7 @@ func (r *Runtime) defaultComposerModel(c *composer.State) {
 	snapshot := r.snapshot()
 	if config := snapshot.Defaults.Config; config != nil {
 		for _, p := range snapshot.Providers {
-			if p.Enabled && r.hasLocalProviderCredential(p) && p.ID == config.Provider && slices.ContainsFunc(p.Models, func(m protocol.ConversationModel) bool { return m.ID == config.Model }) {
+			if p.Enabled && r.hasLocalProviderCredential(p) && p.ID == config.Provider && offersChatModel(p, config.Model) {
 				c.Model = modelKey(config.Provider, config.Model)
 				c.Effort = 0
 				c.Features = map[string]string{}
@@ -135,27 +158,7 @@ func (r *Runtime) defaultComposerModel(c *composer.State) {
 			}
 		}
 	}
-	for _, p := range snapshot.Providers {
-		if !p.Enabled || !r.hasLocalProviderCredential(p) || len(p.Models) == 0 {
-			continue
-		}
-		model := p.Models[0]
-		if i := slices.IndexFunc(p.Models, func(m protocol.ConversationModel) bool { return m.ID == p.DefaultModel }); i >= 0 {
-			model = p.Models[i]
-		}
-		c.Model = modelKey(p.ID, model.ID)
-		c.Effort = 0
-		c.Features = nil
-		for _, display := range r.models() {
-			if display.ID == c.Model {
-				if i := slices.Index(display.Efforts, effortName(model.DefaultEffort)); i >= 0 {
-					c.Effort = float64(i)
-				}
-				break
-			}
-		}
-		return
-	}
+	r.fallbackComposerModel(c, snapshot.Providers)
 }
 
 // The controller remembers a selection, not a provider capture. Resolve it only
@@ -172,7 +175,7 @@ func (r *Runtime) initializeDraftComposer(comp *composer.State) {
 			snapshot := r.snapshot()
 			for _, provider := range snapshot.Providers {
 				if provider.ID != model.Provider || !provider.Enabled || !r.hasLocalProviderCredential(provider) ||
-					!slices.ContainsFunc(provider.Models, func(candidate protocol.ConversationModel) bool { return candidate.ID == model.Model }) {
+					!offersChatModel(provider, model.Model) {
 					continue
 				}
 				config := protocol.DefaultSessionConfig()

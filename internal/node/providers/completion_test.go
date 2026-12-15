@@ -18,7 +18,7 @@ func TestCompleteChannelModelInputs(t *testing.T) {
 		custom, wantVision          bool
 	}{
 		{name: "exact offering", endpoint: endpoint, catalog: all, want: all, wantVision: true},
-		{name: "different model", endpoint: endpoint, referenceID: "other", catalog: all, wantVision: true},
+		{name: "different model", endpoint: endpoint, referenceID: "other", catalog: all},
 		{name: "unlisted proxy", endpoint: "https://proxy.invalid/v1", catalog: all, wantVision: true},
 		{name: "explicit empty catalog list", endpoint: endpoint, catalog: []string{}, want: []string{}},
 		{name: "native or plugin denies image", endpoint: endpoint, catalog: all, native: new(false), want: []string{"text", "video", "audio", "pdf"}},
@@ -57,7 +57,7 @@ func TestCompleteChannelModelInputs(t *testing.T) {
 func TestCatalogOutputsDoNotAdvertiseGenerationRoutes(t *testing.T) {
 	provider := protocol.ConversationProvider{Api: protocol.ConversationModelApiResponses, Endpoint: "https://api.openai.com/v1", Authentication: protocol.AuthenticationApiKey}
 	model := protocol.ConversationModel{ID: "fixture"}
-	reference := protocol.ConversationCatalogModel{ID: model.ID, Inputs: []string{"text", "image"}, Outputs: []string{"text", "audio", "audio", "future"}}
+	reference := protocol.ConversationCatalogModel{ID: model.ID, Tools: new(true), Inputs: []string{"text", "image"}, Outputs: []string{"text", "audio", "audio", "future"}}
 	got := CompleteChannelModel(provider, model, &reference)
 	if !slices.Equal(got.Outputs, []string{"text", "audio"}) || !slices.Equal(got.Generates, []protocol.MediaGeneration{protocol.MediaGenerationImageTool}) {
 		t.Fatalf("native output and media routes overlap: %+v", got)

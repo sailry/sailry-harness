@@ -416,11 +416,7 @@ func providerForm(c *ui.Context, m *Controller, e *providerEditor) {
 							return
 						}
 						e.probing = false
-						for _, x := range models {
-							if !slices.ContainsFunc(e.models, func(d modelDraft) bool { return d.id == x.ID }) {
-								e.models = append(e.models, draftsOf([]preview.ChannelModel{x})...)
-							}
-						}
+						e.mergeDiscovered(models)
 					})
 					return
 				}
@@ -438,7 +434,7 @@ func providerForm(c *ui.Context, m *Controller, e *providerEditor) {
 					return
 				}
 				// A model typed in starts with the tags a save gives it.
-				e.models = append(e.models, modelDraft{open: true, model: preview.ChannelModel{Vision: true, Tools: true}})
+				e.models = append(e.models, modelDraft{open: true})
 			})
 		})
 		settings.ModalList(c, "models", "", "", t("provider_models_empty"), len(e.models), func() {

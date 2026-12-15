@@ -234,7 +234,7 @@ func classifyOutputsKind(outputs []string) string {
 		return "image"
 	case slices.Contains(outputs, "video"):
 		return "video"
-	case slices.Contains(outputs, "audio"):
+	case slices.Contains(outputs, "audio"), slices.Contains(outputs, "music"):
 		return "audio"
 	default:
 		return "embedding"

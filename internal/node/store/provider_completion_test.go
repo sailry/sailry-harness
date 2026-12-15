@@ -109,7 +109,7 @@ func TestProviderInputsFollowCatalogWithoutReplacingOverrides(t *testing.T) {
 	}{
 		{catalog: `["text","pdf"]`, inputs: []string{"text", "pdf"}},
 		{catalog: `[]`, inputs: []string{}},
-		{vision: true}, // Same ID remains in another namespace only; no previous input list survives.
+		{}, // Same ID remains in another namespace only; no previous input list survives.
 	} {
 		events := refresh(step.catalog)
 		if len(events) != 2 || events[0].Kind != "provider_changed" || events[1].Kind != "model_catalog_changed" {
@@ -200,5 +200,19 @@ func TestManagedProviderPreservesMediaCapabilitiesAcrossCatalogRefresh(t *testin
 		return nil
 	}); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestDiscoveredCompactionBudget(t *testing.T) {
+	policy := CompactionPolicy{Percent: protocol.DefaultConversationCompactionSettings().Percent, UseDefault: true}
+	for _, tc := range []struct {
+		output  uint32
+		trigger uint64
+	}{{128_000, 272_000}, {64_000, 320_000}} {
+		m := providers.DiscoveredModel(protocol.ConversationProvider{}, protocol.ConversationDiscoveryModel{ID: "large", Context: new(uint32(1_050_000)), Output: &tc.output}, nil)
+		b := AgentCompactionBudget(m, policy)
+		if b == nil || b.ContextLimit != 400_000 || b.TriggerTokens != tc.trigger || b.OutputReserve != tc.output {
+			t.Fatalf("budget with output %d = %+v", tc.output, b)
+		}
 	}
 }

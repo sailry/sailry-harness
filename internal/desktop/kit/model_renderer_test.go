@@ -16,7 +16,7 @@ func TestReplacementPickerRoutesAndValidates(t *testing.T) {
 	var epoch uint64
 	hooks.SetSelectionEpoch(func() uint64 { return epoch })
 	models := []ModelOption{
-		{ID: "one", Efforts: []string{"high"}, SpeedOptions: []ModelFeatureOption{{ID: "fast"}}},
+		{ID: "one", BadgeTooltipLocales: map[string]string{"en": "Price"}, Efforts: []string{"high"}, SpeedOptions: []ModelFeatureOption{{ID: "fast"}}},
 		{ID: "locked", Locked: true}, {ID: "image", Kind: ModelKindImage},
 	}
 	var view ModelPickerView
@@ -34,6 +34,10 @@ func TestReplacementPickerRoutesAndValidates(t *testing.T) {
 	tt.Frame()
 	if !tt.HasText("Alternate") || view.Owner != "dialog" || len(view.Models) != 2 {
 		t.Fatal("replacement missing or unfiltered")
+	}
+	view.Models[0].BadgeTooltipLocales["en"] = "changed"
+	if models[0].BadgeTooltipLocales["en"] != "Price" {
+		t.Fatal("renderer mutated model tooltip")
 	}
 	view.Models[0].Efforts[0] = "other"
 	view.Models[0].SpeedOptions[0].ID = "bogus"

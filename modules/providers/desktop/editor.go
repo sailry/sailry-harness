@@ -123,6 +123,37 @@ func draftsOf(ms []preview.ChannelModel) []modelDraft {
 	return out
 }
 
+// Update automatic values in place without disturbing the default, expanded
+// rows or edits made since opening the form.
+func (e *providerEditor) mergeDiscovered(models []preview.ChannelModel) {
+	positions := make(map[string]int, len(e.models))
+	for i, d := range e.models {
+		positions[d.id] = i
+	}
+	for _, fresh := range draftsOf(models) {
+		i, exists := positions[fresh.id]
+		if !exists {
+			positions[fresh.id] = len(e.models)
+			e.models = append(e.models, fresh)
+			continue
+		}
+		d := &e.models[i]
+		if d.context != strconv.Itoa(d.model.Context) && d.context != "" {
+			fresh.context = d.context
+		}
+		if !slices.Equal(d.efforts, d.model.Efforts) || d.def != max(0, slices.Index(d.model.Efforts, d.model.DefaultEffort)) {
+			fresh.efforts, fresh.def = d.efforts, d.def
+		}
+		if d.model.CustomCapabilities {
+			fresh.model.CustomCapabilities = true
+			fresh.model.Tools, fresh.model.Reasoning, fresh.model.Vision = d.model.Tools, d.model.Reasoning, d.model.Vision
+			fresh.model.Inputs, fresh.model.Generates, fresh.hosted = d.model.Inputs, d.model.Generates, d.hosted
+		}
+		fresh.open, fresh.effort, fresh.effortInput = d.open, d.effort, d.effortInput
+		*d = fresh
+	}
+}
+
 func (e *providerEditor) add(m *Controller) {
 	owner := m.ManagedNodeID()
 	if m.Live && m.ManagedNode == "" && m.ProviderActions.DefaultTarget != nil {
@@ -363,7 +394,7 @@ func (e *providerEditor) seed() {
 		return
 	}
 	for _, id := range e.current().Models {
-		d := draftsOf([]preview.ChannelModel{{ID: id, Name: id, Context: 128000, Vision: true, Tools: true}})[0]
+		d := draftsOf([]preview.ChannelModel{{ID: id, Name: id, Context: 128000}})[0]
 		d.seeded = true
 		e.models = append(e.models, d)
 	}

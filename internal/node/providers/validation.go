@@ -194,6 +194,19 @@ func ValidateFeatures(api protocol.ConversationModelApi, model protocol.Conversa
 	var features []protocol.ConversationFeaturesFeature
 	if model.Capabilities != nil {
 		features = model.Capabilities.Features
+		if len(model.Capabilities.Inputs) > 5 || len(model.Capabilities.Outputs) > 5 {
+			return invalid("model modality lists exceed supported limits")
+		}
+		for _, kind := range model.Capabilities.Inputs {
+			if !protocol.ValidModelInput(kind) {
+				return invalid("model input modality is unsupported")
+			}
+		}
+		for _, kind := range model.Capabilities.Outputs {
+			if !protocol.ValidModelOutput(kind) {
+				return invalid("model output modality is unsupported")
+			}
+		}
 	}
 	ids := map[string]bool{}
 	if model.Capabilities != nil {

@@ -2,6 +2,7 @@ package kit
 
 import (
 	"context"
+	"maps"
 	"slices"
 
 	"github.com/egoist/mygo/ui"
@@ -31,6 +32,7 @@ type ModelPickerView struct {
 func copyModels(models []ModelOption) []ModelOption {
 	out := slices.Clone(models)
 	for i := range out {
+		out[i].BadgeTooltipLocales = maps.Clone(out[i].BadgeTooltipLocales)
 		out[i].Efforts = slices.Clone(out[i].Efforts)
 		out[i].SpeedOptions = slices.Clone(out[i].SpeedOptions)
 	}

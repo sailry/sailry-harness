@@ -70,6 +70,36 @@ const (
 func MediaChannelFor(kind protocol.MediaKind, provider protocol.ConversationProvider, entry protocol.ConversationModel) (MediaChannel, bool) {
 	keyed := provider.Authentication == protocol.AuthenticationApiKey
 	compatible := provider.Api == protocol.ConversationModelApiChatCompletions || provider.Api == protocol.ConversationModelApiResponses
+	if provider.Api == protocol.ConversationModelApiPlugin && kind != protocol.MediaKindVision {
+		// A model tag (including a manual one) cannot grant a new transport
+		// to a plugin. The captured adapter must opt in to this operation.
+		if !PluginBound(provider) || entry.Locked {
+			return "", false
+		}
+		bound := **provider.Binding
+		if bound.Package == nil || bound.Adapter.Adapter == "" || !keyed && (provider.Authentication != protocol.AuthenticationPlugin || bound.Auth == nil) {
+			return "", false
+		}
+		declared := bound.Adapter.Capabilities
+		switch kind {
+		case protocol.MediaKindImage:
+			if declared.Images && slices.Contains(entry.Generates, protocol.MediaGenerationImage) {
+				return MediaImages, true
+			}
+			if declared.ImageTool && slices.Contains(entry.Generates, protocol.MediaGenerationImageTool) {
+				return MediaImageTool, true
+			}
+		case protocol.MediaKindVideo:
+			if declared.Videos && slices.Contains(entry.Generates, protocol.MediaGenerationVideo) {
+				return MediaVideos, true
+			}
+		case protocol.MediaKindSpeech:
+			if declared.Speech && !entry.MusicOnly() && slices.Contains(entry.Generates, protocol.MediaGenerationSpeech) {
+				return MediaSpeech, true
+			}
+		}
+		return "", false
+	}
 	switch kind {
 	case protocol.MediaKindVision:
 		if !entry.AcceptsInput("image") {
@@ -134,6 +164,42 @@ type mediaCall struct {
 	config  transportConfig
 	client  *http.Client
 	secrets []protocol.Secret
+}
+
+// newGenerationCall grants only the selected native endpoint. Other clients
+// of newMediaCall (notably arbitrary PostAI operations) stay unavailable to
+// adapters. The normal transport resolves the captured account headers and
+// checks expiry, provider, endpoint, package and flow before sending.
+func newGenerationCall(binding Binding, kind protocol.MediaKind, channel MediaChannel) (*mediaCall, error) {
+	if binding.Provider.Api != protocol.ConversationModelApiPlugin {
+		return newMediaCall(binding)
+	}
+	model := metadata(binding)
+	if model == nil || !binding.Provider.Enabled {
+		return nil, &Failure{Kind: NotConfigured, Message: "plugin media model is unavailable"}
+	}
+	if selected, ok := MediaChannelFor(kind, binding.Provider, *model); !ok || selected != channel {
+		return nil, &Failure{Kind: Unsupported, Message: "plugin does not provide this media channel"}
+	}
+	if _, err := pluginAddress(binding.Provider.Endpoint); err != nil {
+		return nil, err
+	}
+	// Change only the local transport selection. Never convert an OAuth
+	// grant to an API key or expose its serialized record as a bearer token.
+	binding.Provider.Api = protocol.ConversationModelApiChatCompletions
+	if channel == MediaImageTool {
+		binding.Provider.Api = protocol.ConversationModelApiResponses
+	}
+	call, err := newMediaCall(binding)
+	if err != nil {
+		return nil, err
+	}
+	for name, value := range call.config.Headers {
+		if !validPluginHeader(name, value) {
+			return nil, &Failure{Kind: InvalidRequest, Message: "model credential header is invalid"}
+		}
+	}
+	return call, nil
 }
 
 func newMediaCall(binding Binding) (*mediaCall, error) {
@@ -358,7 +424,7 @@ func GenerateImage(ctx context.Context, binding Binding, channel MediaChannel, p
 // ratio and pixel dimensions to OpenAI-compatible image gateways. Sizing options
 // apply to the MediaImages channel; aspect_ratio is sent only to managed gateways.
 func GenerateImageWithOptions(ctx context.Context, binding Binding, channel MediaChannel, prompt, ratio string, width, height int) (MediaOutput, error) {
-	call, err := newMediaCall(binding)
+	call, err := newGenerationCall(binding, protocol.MediaKindImage, channel)
 	if err != nil {
 		return MediaOutput{}, err
 	}
@@ -618,7 +684,7 @@ func ResumeVideo(ctx context.Context, binding Binding, job string, poll time.Dur
 }
 
 func generateVideo(ctx context.Context, binding Binding, prompt, resume string, poll time.Duration) (MediaOutput, error) {
-	call, err := newMediaCall(binding)
+	call, err := newGenerationCall(binding, protocol.MediaKindVideo, MediaVideos)
 	if err != nil {
 		return MediaOutput{}, err
 	}
@@ -688,7 +754,7 @@ func SynthesizeSpeechWithOptions(ctx context.Context, binding Binding, text, voi
 // SynthesizeSpeechWithReference reads text aloud with optional speaking rate
 // and reference audio bytes for voice cloning when supported by the gateway.
 func SynthesizeSpeechWithReference(ctx context.Context, binding Binding, text, voice string, speed float64, refAudio []byte, refExt string) (MediaOutput, error) {
-	call, err := newMediaCall(binding)
+	call, err := newGenerationCall(binding, protocol.MediaKindSpeech, MediaSpeech)
 	if err != nil {
 		return MediaOutput{}, err
 	}

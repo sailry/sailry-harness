@@ -159,6 +159,7 @@ func profileModelOptions(models []Model) []kit.ModelOption {
 			Brand:         m.Family,
 			ReleaseDate:   m.ReleaseDate,
 			Badge:         m.Badge,
+			BadgeTooltip:  m.BadgeTooltip, BadgeTooltipLocales: m.BadgeTooltipLocales,
 			Locked:        m.Locked,
 			Priority:      m.Priority,
 			ManagedSource: m.ManagedSource,

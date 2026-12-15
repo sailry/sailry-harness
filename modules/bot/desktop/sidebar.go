@@ -479,7 +479,7 @@ func (p *controller) buildSidebarRow(c *ui.Context, in sidebarContactInput, sess
 		},
 		Menu:        menu,
 		Collapsible: true,
-		DefaultOpen: false,
+		DefaultOpen: true, // Sessions may arrive after the contact first renders.
 		AddLabel:    i18n.T(c, "workspace_new_session"),
 		Add: func() {
 			p.startNewContactSession(ct.Node, ct.Key)

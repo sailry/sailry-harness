@@ -103,6 +103,9 @@ func DiscoverPlugin(ctx context.Context, binding Binding, capture PluginCapture)
 			value := disabled
 			entry.Capabilities.Vision = &value
 		}
+		if !model.capture.Declaration.Capabilities.ImageTool {
+			entry.Capabilities.ImageTool = false
+		}
 		if !model.capture.Declaration.Capabilities.Tools {
 			value := disabled
 			entry.Capabilities.Tools = &value

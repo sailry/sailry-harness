@@ -93,7 +93,7 @@ func TestPluginModelWireParity(t *testing.T) {
 		}
 		records[1].Metadata.Execution = &canonical.Execution{Source: &source}
 		schema := json.RawMessage(`{"type":"object","properties":{"path":{"type":"string"}},"additionalProperties":false}`)
-		request := Request{System: "instructions", Records: records, Assets: map[string][]byte{"image": []byte("image")}, MaxOutputTokens: &maximum,
+		request := Request{System: "instructions", DeferredTools: []string{"extra"}, Records: records, Assets: map[string][]byte{"image": []byte("image")}, MaxOutputTokens: &maximum,
 			Tools: []Tool{{Name: "lookup", Description: "Read", InputSchema: map[string]any{"type": "object"}}}, ToolSchemas: map[string]json.RawMessage{"lookup": schema}}
 		binding.Config.Effort = protocol.Effort{Kind: "high"}
 		(**binding.Provider.Binding).Policies = []protocol.ConversationPresetsRequestPolicy{{Models: []string{"captured"}, Body: map[string]json.RawMessage{
@@ -110,7 +110,7 @@ func TestPluginModelWireParity(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if wire.Model != "captured" || wire.System == nil || *wire.System != "instructions" || len(wire.Messages) != 3 ||
+			if !reflect.DeepEqual(wire.DeferredTools, request.DeferredTools) || wire.Model != "captured" || wire.System == nil || *wire.System != "instructions" || len(wire.Messages) != 3 ||
 				wire.TopP == nil || *wire.TopP != 0.9 || !reflect.DeepEqual(wire.Stop, []string{"END"}) || len(wire.Options) != 1 ||
 				string(wire.Options["custom"]) != `"frozen"` || !bytes.Equal(wire.Tools[0].Parameters, schema) {
 				t.Fatalf("neutral request changed for %s: %+v", dialect, wire)

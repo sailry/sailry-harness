@@ -45,6 +45,12 @@ func TestProviderAccountLifecycleAndQuota(t *testing.T) {
 		if err != nil {
 			return err
 		}
+		// The initial catalog download may finish while the browser is open.
+		// A new channel has no models to update until login discovers them.
+		events, err := refreshProviderMetadata(ctx, db)
+		if err != nil || len(events) != 0 {
+			return fmt.Errorf("catalog refresh during login: %v, %d provider changes", err, len(events))
+		}
 		late := capture
 		label := "account@example.test"
 		grant := providers.AccountGrant{Kind: authentication, Access: "private-access", Refresh: "private-refresh", IDToken: "private-identity",

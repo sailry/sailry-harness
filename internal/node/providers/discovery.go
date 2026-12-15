@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/url"
 	"reflect"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -175,6 +176,16 @@ func discoverPages(ctx context.Context, client *http.Client, api protocol.Conver
 	}
 	return nil, false, unavailable("provider model pagination exceeds its limit")
 }
+
+// Read optional picker metadata independently of model capabilities.
+func readModelBadge(entry map[string]json.RawMessage, model *protocol.ConversationDiscoveryModel) {
+	if len(entry["badge"]) == 0 || json.Unmarshal(entry["badge"], &model.Badge) != nil || model.Badge == "" {
+		return
+	}
+	_ = json.Unmarshal(entry["badge_tooltip"], &model.BadgeTooltip)
+	_ = json.Unmarshal(entry["badge_tooltip_locales"], &model.BadgeTooltipLocales)
+}
+
 func parseDiscovery(api protocol.ConversationModelApi, value map[string]json.RawMessage) ([]protocol.ConversationDiscoveryModel, *string, error) {
 	key := "data"
 	if api == protocol.ConversationModelApiGemini {
@@ -205,6 +216,7 @@ func parseDiscovery(api protocol.ConversationModelApi, value map[string]json.Raw
 			idKey = "name"
 		}
 		model := protocol.DefaultConversationDiscoveryModel()
+		readModelBadge(entry, &model)
 		if json.Unmarshal(entry[idKey], &model.ID) != nil {
 			return nil, nil, unavailable("provider model identifier is missing")
 		}
@@ -229,6 +241,22 @@ func parseDiscovery(api protocol.ConversationModelApi, value map[string]json.Raw
 		model.Output, err = discoveryLimit(entry, outputKeys)
 		if err != nil {
 			return nil, nil, err
+		}
+		limits := object(entry["limit"])
+		if model.Context == nil {
+			model.Context, err = discoveryLimit(limits, []string{"context"})
+			if err != nil {
+				return nil, nil, err
+			}
+		}
+		if model.Output == nil {
+			model.Output, err = discoveryLimit(limits, []string{"output"})
+			if err != nil {
+				return nil, nil, err
+			}
+		}
+		if model.Output != nil && (*model.Output > 2147483647 || model.Context != nil && *model.Output > *model.Context) {
+			return nil, nil, unavailable("provider returned invalid model limits")
 		}
 		model.Capabilities, err = discoveryCapabilities(api, entry)
 		if err != nil {
@@ -292,44 +320,105 @@ func optionalString(raw json.RawMessage) (*string, error) {
 	}
 	return &value, nil
 }
+
+// Consult the top-level representation before nested aliases. Null is absent.
+func discoveryField(entry, nested map[string]json.RawMessage, keys ...string) json.RawMessage {
+	for _, fields := range []map[string]json.RawMessage{entry, nested} {
+		for _, key := range keys {
+			if raw := fields[key]; len(raw) > 0 && string(raw) != "null" {
+				return raw
+			}
+		}
+	}
+	return nil
+}
+
+func discoveryModalities(entry, nested map[string]json.RawMessage, kind string) ([]string, error) {
+	for _, source := range []map[string]json.RawMessage{entry, nested, object(entry["architecture"])} {
+		raw := discoveryField(source, nil, kind+"_modalities")
+		if raw == nil {
+			raw = discoveryField(object(source["modalities"]), nil, kind)
+		}
+		if raw == nil {
+			continue
+		}
+		var list []string
+		if json.Unmarshal(raw, &list) != nil || len(list) > 32 {
+			return nil, unavailable("provider model modalities are invalid")
+		}
+		result := []string{}
+		for _, v := range list {
+			v = strings.ToLower(strings.TrimSpace(v))
+			if ((kind == "input" && protocol.ValidModelInput(v)) || (kind == "output" && protocol.ValidModelOutput(v))) && !slices.Contains(result, v) {
+				result = append(result, v)
+			}
+		}
+		return result, nil
+	}
+	return nil, nil
+}
+
 func discoveryCapabilities(api protocol.ConversationModelApi, entry map[string]json.RawMessage) (*protocol.ConversationDiscoveryCapabilities, error) {
 	value := protocol.DefaultConversationDiscoveryCapabilities()
 	nested := object(entry["capabilities"])
-	for _, item := range []struct {
-		key    string
-		target **bool
-	}{{"vision", &value.Vision}, {"tool_call", &value.Tools}, {"reasoning", &value.Reasoning}} {
-		raw := entry[item.key]
-		if len(raw) == 0 || string(raw) == "null" {
-			raw = nested[item.key]
-		}
-		if len(raw) > 0 && string(raw) != "null" {
-			var flag bool
-			if json.Unmarshal(raw, &flag) != nil {
-				return nil, unavailable("provider model capability is invalid")
-			}
-			*item.target = &flag
-		}
+	var err error
+	value.Inputs, err = discoveryModalities(entry, nested, "input")
+	if err != nil {
+		return nil, err
 	}
-	if raw := entry["supported_reasoning_levels"]; len(raw) > 0 && string(raw) != "null" {
-		var choices []struct {
-			Effort string `json:"effort"`
+	value.Outputs, err = discoveryModalities(entry, nested, "output")
+	if err != nil {
+		return nil, err
+	}
+	for _, item := range []struct {
+		keys   []string
+		target **bool
+	}{
+		{[]string{"vision"}, &value.Vision}, {[]string{"tool_call", "tools", "tool_calls"}, &value.Tools}, {[]string{"reasoning"}, &value.Reasoning},
+	} {
+		raw := discoveryField(entry, nested, item.keys...)
+		if raw == nil {
+			continue
 		}
+		if raw[0] == '{' {
+			raw = discoveryField(object(raw), nil, "supported")
+			if raw == nil {
+				continue
+			}
+		}
+		if raw[0] == '[' && item.keys[0] == "tool_call" {
+			continue
+		}
+		var flag bool
+		if json.Unmarshal(raw, &flag) != nil {
+			return nil, unavailable("provider model capability is invalid")
+		}
+		*item.target = &flag
+	}
+	if value.Vision == nil && value.Inputs != nil {
+		value.Vision = new(slices.Contains(value.Inputs, "image"))
+	}
+	if raw := discoveryField(entry, nested, "supported_reasoning_levels", "reasoning_efforts"); raw != nil {
+		var choices []json.RawMessage
 		if json.Unmarshal(raw, &choices) != nil || len(choices) > 32 {
 			return nil, unavailable("provider reasoning choices are invalid")
 		}
 		efforts := []protocol.Effort{}
 		seen := map[string]bool{}
 		for _, choice := range choices {
-			if !identifier(choice.Effort, 128) {
+			var name string
+			if len(choice) > 0 && choice[0] == '{' {
+				choice = object(choice)["effort"]
+			}
+			if json.Unmarshal(choice, &name) != nil || !identifier(name, 128) {
 				return nil, unavailable("provider reasoning choice is invalid")
 			}
-			if validEffort(choice.Effort) {
-				if seen[choice.Effort] {
+			if validEffort(name) {
+				if seen[name] {
 					return nil, unavailable("provider reasoning choices are duplicated")
 				}
-				seen[choice.Effort] = true
-				efforts = append(efforts, protocol.Effort{Kind: choice.Effort})
+				seen[name] = true
+				efforts = append(efforts, protocol.Effort{Kind: name})
 			}
 		}
 		value.Efforts = &efforts
@@ -338,7 +427,7 @@ func discoveryCapabilities(api protocol.ConversationModelApi, entry map[string]j
 			value.Reasoning = &reasoning
 		}
 	}
-	if raw := entry["default_reasoning_level"]; len(raw) > 0 && string(raw) != "null" {
+	if raw := discoveryField(entry, nested, "default_reasoning_level", "default_reasoning_effort"); raw != nil {
 		var name string
 		if json.Unmarshal(raw, &name) != nil || !identifier(name, 128) {
 			return nil, unavailable("provider reasoning choice is invalid")
@@ -373,7 +462,7 @@ func discoveryCapabilities(api protocol.ConversationModelApi, entry map[string]j
 			}
 		}
 	}
-	if value.Vision == nil && value.Tools == nil && value.Reasoning == nil && value.Efforts == nil && value.DefaultEffort == nil && value.Anthropic == nil {
+	if value.Inputs == nil && value.Outputs == nil && value.Vision == nil && value.Tools == nil && value.Reasoning == nil && value.Efforts == nil && value.DefaultEffort == nil && value.Anthropic == nil {
 		return nil, nil
 	}
 	return &value, nil

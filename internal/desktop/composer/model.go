@@ -223,11 +223,13 @@ type Model struct {
 	// Family is the model's canonical brand/family slug ("openai", "anthropic", ...).
 	Family string
 	// Features are its options beyond the effort, as Fast mode.
-	Features      []Feature
-	Badge         string
-	Locked        bool
-	Priority      int
-	ManagedSource string
+	Features            []Feature
+	Badge               string
+	BadgeTooltip        string
+	BadgeTooltipLocales map[string]string
+	Locked              bool
+	Priority            int
+	ManagedSource       string
 }
 
 // Family is a group of providers on the model picker's rail: a cloud,

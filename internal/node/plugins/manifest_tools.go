@@ -435,6 +435,7 @@ func validateAdapterTransport(adapter protocol.PluginModelAdapterDeclaration, ex
 		return value != "" && len(value) <= limit && !strings.ContainsFunc(value, unicode.IsControl)
 	}
 	if adapter.Script.Entry != "" || len(adapter.Script.Resources) != 0 || len(adapter.Origins) != 0 || adapter.Capabilities.Files ||
+		adapter.Capabilities.Images || adapter.Capabilities.ImageTool || adapter.Capabilities.Videos || adapter.Capabilities.Speech ||
 		adapter.Framing != protocol.PluginModelAdapterFramingNdjson || index < 0 || !text(agent.SignIn, 256) ||
 		agent.ReplayBytes < 4096 || agent.ReplayBytes > 8*1024*1024 || agent.Concurrency != nil && (*agent.Concurrency < 1 || *agent.Concurrency > 16) || len(agent.Efforts) > 6 || len(agent.FailureMarkers) > 4 ||
 		agent.AuthMethod != nil && !text(*agent.AuthMethod, 64) {

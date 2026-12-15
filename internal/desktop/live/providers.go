@@ -646,6 +646,8 @@ func channelModel(m protocol.ConversationModel) viewmodel.ChannelModel {
 		}
 	}
 	v := viewmodel.ChannelModel{
+		Badge:        m.Badge,
+		BadgeTooltip: m.BadgeTooltip, BadgeTooltipLocales: m.BadgeTooltipLocales,
 		ID:                 m.ID,
 		Name:               displayName,
 		CanonicalID:        canon.ID,
@@ -843,7 +845,7 @@ func (r *Runtime) providerDraft(d settings.ProviderDraft) protocol.ConversationP
 	}
 	for _, model := range d.Channel.Models {
 		m := protocol.DefaultConversationModel()
-		m.Context, m.Output, m.Tools, m.Vision = 128000, 16384, true, true
+		m.Context, m.Output = 128000, 16384
 		m.ID = model.ID
 		known, discovered := discovery.models[model.ID]
 		if discovered {
@@ -851,17 +853,8 @@ func (r *Runtime) providerDraft(d settings.ProviderDraft) protocol.ConversationP
 		}
 		if i := slices.IndexFunc(old, func(v protocol.ConversationModel) bool { return v.ID == model.ID }); i >= 0 {
 			m = old[i]
-			if discovered && known.Capabilities != nil {
-				m = nodeproviders.RefreshDiscoveredCapabilities(p, m, known.Capabilities)
-				// Refresh discovered adapter options alongside account speed.
-				if known.Capabilities.Options != nil {
-					capabilities := protocol.DefaultConversationDiscoveryCapabilities()
-					if m.Capabilities != nil {
-						capabilities = *m.Capabilities
-					}
-					capabilities.Options = known.Capabilities.Options
-					m.Capabilities = &capabilities
-				}
+			if discovered {
+				m = nodeproviders.MergeDiscoveredModel(p, m, known)
 			}
 		}
 		if model.Name != "" && model.Name != model.ID {
@@ -873,6 +866,9 @@ func (r *Runtime) providerDraft(d settings.ProviderDraft) protocol.ConversationP
 		}
 		if model.Output > 0 {
 			m.Output = uint32(model.Output)
+		}
+		if !slices.EqualFunc(m.Efforts, model.Efforts, func(e protocol.Effort, name string) bool { return effortName(e) == name }) || len(model.Efforts) > 0 && effortName(m.DefaultEffort) != model.DefaultEffort {
+			m.CustomEfforts = true
 		}
 		m.Efforts = nil
 		for _, e := range model.Efforts {

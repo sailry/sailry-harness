@@ -49,3 +49,71 @@ func TestDiscoveryAccountInventory(t *testing.T) {
 		}
 	}
 }
+
+func TestAutomaticContextCeiling(t *testing.T) {
+	ref := &protocol.ConversationCatalogModel{ID: "model", Context: new(uint32(1_048_576)), Output: new(uint32(128_000))}
+	for _, p := range []protocol.ConversationProvider{
+		{Api: protocol.ConversationModelApiPlugin, Authentication: protocol.AuthenticationPlugin},
+		{Api: protocol.ConversationModelApiResponses, Authentication: protocol.AuthenticationApiKey},
+	} {
+		found := protocol.ConversationDiscoveryModel{ID: ref.ID}
+		fromCatalog := DiscoveredModel(p, found, ref)
+		if fromCatalog.Context != 400_000 || fromCatalog.Output != 128_000 || *ref.Context != 1_048_576 {
+			t.Fatalf("catalog window = %+v", fromCatalog)
+		}
+		found.Context = new(uint32(1_050_000))
+		fresh := DiscoveredModel(p, found, nil)
+		if fresh.Context != 400_000 || fresh.AutoContext != 400_000 || *found.Context != 1_050_000 {
+			t.Fatalf("native window = %+v", fresh)
+		}
+		old := fresh
+		old.Context, old.AutoContext = 1_050_000, 1_050_000
+		if m := MergeDiscoveredModel(p, old, fresh); m.Context != 400_000 {
+			t.Fatalf("refresh kept old automatic limit: %+v", m)
+		}
+		old.Context = 1_000_000
+		for range 2 {
+			old = MergeDiscoveredModel(p, old, fresh)
+			if old.Context != 1_000_000 {
+				t.Fatalf("refresh replaced manual window: %+v", old)
+			}
+		}
+		found.Context = new(uint32(96_000))
+		if small := DiscoveredModel(p, found, ref); small.Context != 96_000 || small.Output > small.Context {
+			t.Fatalf("small native window = %+v", small)
+		}
+	}
+}
+
+func TestDiscoveryBadgeRefresh(t *testing.T) {
+	rows, _, err := parseDiscovery(protocol.ConversationModelApiChatCompletions, object([]byte(`{"data":[{"id":"model","badge":"0.3×","badge_tooltip":"Quote","badge_tooltip_locales":{"zh-CN":"Local quote"}}]}`)))
+	if err != nil || len(rows) != 1 {
+		t.Fatalf("bad discovery: %v", err)
+	}
+	p := protocol.ConversationProvider{Api: protocol.ConversationModelApiPlugin, Authentication: protocol.AuthenticationPlugin}
+	m := DiscoveredModel(p, rows[0], nil)
+	m.CustomCapabilities, m.Tools = true, true
+	raw, err := json.Marshal(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var saved protocol.ConversationModel
+	if err := json.Unmarshal(raw, &saved); err != nil {
+		t.Fatal(err)
+	}
+	if saved.Badge != "0.3×" || saved.BadgeTooltip != "Quote" || saved.BadgeTooltipLocales["zh-CN"] != "Local quote" {
+		t.Fatalf("lost badge: %+v", saved)
+	}
+	next := protocol.ConversationDiscoveryModel{ID: "model", Badge: "1×"}
+	fresh := MergeDiscoveredModel(p, saved, DiscoveredModel(p, next, nil))
+	if fresh.Badge != "1×" || fresh.BadgeTooltip != "" || len(fresh.BadgeTooltipLocales) != 0 || !fresh.Tools {
+		t.Fatalf("stale quote: %+v", fresh)
+	}
+	for _, badge := range []string{"", "line\nbreak", "1234567890123456789012345678901234567890123456789"} {
+		next.Badge = badge
+		updated := MergeDiscoveredModel(p, fresh, DiscoveredModel(p, next, nil))
+		if updated.Badge != "" {
+			t.Fatalf("expired quote persisted: %q", updated.Badge)
+		}
+	}
+}

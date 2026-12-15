@@ -902,5 +902,9 @@ func (r *Runtime) mainRequest(x *execution, binding model.Binding, state store.A
 	if err = r.toolMediaAssets(x.ctx, binding, projected, assets); err != nil {
 		return model.Request{}, err
 	}
-	return model.Request{Persistent: x.persistence.mode, System: system, Records: projected, SpeakerLabels: groupChatSpeakerLabels(x.inv, projected), Tools: tools, ToolSchemas: schemas, Assets: assets, Delegated: x.inv.Session.Delegation != nil}, nil
+	var deferred []string
+	if binding.Provider.Api == protocol.ConversationModelApiPlugin && len(tools) != 0 {
+		deferred = r.deferredToolNames(x, state)
+	}
+	return model.Request{Persistent: x.persistence.mode, DeferredTools: deferred, System: system, Records: projected, SpeakerLabels: groupChatSpeakerLabels(x.inv, projected), Tools: tools, ToolSchemas: schemas, Assets: assets, Delegated: x.inv.Session.Delegation != nil}, nil
 }

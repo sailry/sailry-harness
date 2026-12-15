@@ -116,7 +116,7 @@ func (d *modelDraft) followCatalog() {
 }
 
 func (d *modelDraft) applyAutomaticCapabilities(model *viewmodel.ChannelModel) {
-	d.model.Vision, d.model.Tools, d.model.Reasoning = true, true, false
+	d.model.Vision, d.model.Tools, d.model.Reasoning = false, false, false
 	d.model.Inputs, d.model.Outputs, d.model.Generates, d.catalog, d.hosted = nil, nil, nil, nil, false
 	if model == nil {
 		return

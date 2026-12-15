@@ -694,3 +694,16 @@ func undoAfterRemove(t *testing.T, draw func(*ui.Context), field, remove string,
 }
 
 func testController() *Controller { return For(settings.New()) }
+
+func TestProviderEditorRefreshWithManualImage(t *testing.T) {
+	e := providerEditor{models: draftsOf([]preview.ChannelModel{{ID: "chat", Context: 128000, CustomCapabilities: true, Tools: true, Generates: []string{viewmodel.GenerateImage}}})}
+	e.models[0].open, e.models[0].context = true, "192000"
+	e.mergeDiscovered([]preview.ChannelModel{{ID: "chat", Context: 256000}, {ID: "image", Generates: []string{viewmodel.GenerateImage}}})
+	if len(e.models) != 2 || e.models[1].id != "image" {
+		t.Fatal("missing discovered image model")
+	}
+	d := e.models[0]
+	if !d.open || d.context != "192000" || !d.model.CustomCapabilities || !d.model.Tools || !slices.Equal(d.model.Generates, []string{viewmodel.GenerateImage}) {
+		t.Fatalf("refresh lost manual settings: %+v", d)
+	}
+}

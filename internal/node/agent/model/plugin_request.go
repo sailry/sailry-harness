@@ -91,6 +91,9 @@ func (carrier *pluginCallRequest) build(binding Binding, request Request) (proto
 	input := protocol.DefaultPluginModelAdapterWireRequest()
 	input.Version, input.Model, input.Stream, input.Session, input.Endpoint = "v1", binding.Config.Model, true, binding.Session.String(), binding.Provider.Endpoint
 	input.Features = maps.Clone(binding.Config.Features)
+	if len(request.Tools) != 0 {
+		input.DeferredTools = slices.Clone(request.DeferredTools)
+	}
 	input.ToolChoice = protocol.PluginModelAdapterWireChoice{Kind: "auto"}
 	input.Reasoning.Effort = binding.Config.Effort
 	if input.Reasoning.Effort.Kind == "default" {

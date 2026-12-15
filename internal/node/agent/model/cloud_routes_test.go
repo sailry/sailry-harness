@@ -169,7 +169,7 @@ func TestBedrockMessagesRoute(t *testing.T) {
 	if streamText(parts) == "" || parts[len(parts)-1].Type != fantasy.StreamPartTypeFinish || requests.Load() != 1 {
 		t.Errorf("Bedrock stream parts %+v after %d requests", parts, requests.Load())
 	}
-	if limit := ContextLimit(binding); limit != 1000000 {
+	if limit := ContextLimit(binding); limit != 400_000 {
 		t.Errorf("Bedrock profile context limit = %d", limit)
 	}
 }
@@ -354,7 +354,7 @@ func TestVertexGeminiRoute(t *testing.T) {
 			if int(fake.minted.Load()) != len(slicesUnique(row.tokens)) {
 				t.Errorf("minted %d tokens", fake.minted.Load())
 			}
-			if limit := ContextLimit(binding); limit != 1048576 {
+			if limit := ContextLimit(binding); limit != 400_000 {
 				t.Errorf("Vertex Gemini context limit = %d", limit)
 			}
 		})

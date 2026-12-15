@@ -96,6 +96,7 @@ func (r *Runtime) projectModel(p protocol.ConversationProvider, m protocol.Conve
 		Family:        family,
 		DefaultEffort: effortName(m.DefaultEffort),
 		Badge:         m.Badge,
+		BadgeTooltip:  m.BadgeTooltip, BadgeTooltipLocales: m.BadgeTooltipLocales,
 		Locked:        m.Locked,
 		Priority:      priority,
 		ManagedSource: p.ManagedSource,
