@@ -363,3 +363,20 @@ func QueueContactTurn(ctx context.Context, host moduleapi.Host, req moduleapi.Mo
 	}
 	return botHost.QueueModuleTurn(ctx, req)
 }
+
+// HasContactDispatchApproval checks the Bot module's own grant before queuing
+// a dispatch request. Harness must still authorize the actual tool invocation.
+func HasContactDispatchApproval(ctx context.Context, host moduleapi.Host, project protocol.ProjectID) (bool, error) {
+	svc, ok := botServiceFor(host)
+	if !ok || svc == nil || svc.host == nil || project == (protocol.ProjectID{}) {
+		return false, nil
+	}
+	grants, err := svc.host.ListStandingApprovals(ctx, &project)
+	if err != nil {
+		return false, err
+	}
+	now := svc.host.Now().UnixMilli()
+	return slices.ContainsFunc(grants, func(g protocol.StandingApproval) bool {
+		return g.Module == ModuleID && g.Operation == protocol.ToolOperationStartProjectTask && g.Active(now) && (g.Scope.Project == nil || *g.Scope.Project == project)
+	}), nil
+}

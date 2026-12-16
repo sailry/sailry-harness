@@ -34,6 +34,13 @@ type transcriptList struct {
 	mounted      bool
 }
 
+// MyGo keeps handle bindings until the window closes. Reuse only those
+// identities within this window, never the list, scroll offsets or callbacks.
+// A set becomes available after a full pass without its old transcript.
+type transcriptBindings struct {
+	layout, scroll, older ui.Handle
+}
+
 type transcriptAnchor struct {
 	turn  string
 	inset float32
@@ -75,6 +82,12 @@ func (s *State) listOf(slot string) *transcriptList {
 		return l
 	}
 	l := &transcriptList{slotKey: slot}
+	if n := len(s.spareBindings); n > 0 {
+		b := s.spareBindings[n-1]
+		s.spareBindings[n-1] = transcriptBindings{}
+		s.spareBindings = s.spareBindings[:n-1]
+		l.layout.Handle, l.scroll.Handle, l.olderMarker = b.layout, b.scroll, b.older
+	}
 	l.layout.FollowEnd, l.layout.Key = true, l.key
 	l.row, l.paint = l.buildRow, l.beginPaint
 	l.jump, l.input = l.jumpToLatest, l.handleInput
@@ -120,6 +133,13 @@ func (s *State) FinishFrame() {
 		} else {
 			s.releaseTranscript(l, mountedSessions[l.frame.id])
 			l.frame = transcriptFrame{}
+			b := transcriptBindings{l.layout.Handle, l.scroll.Handle, l.olderMarker}
+			if b != (transcriptBindings{}) {
+				b.layout.CancelFocus()
+				b.scroll.CancelFocus()
+				b.older.CancelFocus()
+				s.spareBindings = append(s.spareBindings, b)
+			}
 			l.olderMarker, l.olderTurn = ui.Handle{}, ""
 			l.olderVisible, l.olderRetry = false, false
 			l.layout, l.scroll = ui.ListState{}, ui.ScrollState{}

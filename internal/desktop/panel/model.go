@@ -38,6 +38,8 @@ type Resource struct {
 	Keystroke string
 	// Available reports whether the resource can be offered in the current state.
 	Available func(*State) bool
+	// OwnsInset lets the resource lay out its toolbar and scrollable content separately.
+	OwnsInset bool
 	// HiddenFromMenu omits the resource from the launcher and "+" menu; it opens on demand.
 	HiddenFromMenu bool
 	// Open overrides the standard open-or-focus action; New opens a fresh instance.
@@ -323,6 +325,9 @@ func (s *State) ActiveOwnsInset() bool {
 	t := s.Active
 	if mt := s.moduleTabs[t]; mt != nil {
 		return mt.OwnsInset
+	}
+	if resource, ok := s.resource(t.Kind); ok && resource.OwnsInset {
+		return true
 	}
 	// A preview owns its viewport, including any margins inside the document.
 	switch t.Kind {

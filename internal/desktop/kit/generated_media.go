@@ -60,7 +60,7 @@ func GeneratedMediaCover(c *ui.Context, stage ui.Element, loading bool) {
 func GeneratedMediaPlaceholder(c *ui.Context, stage ui.Element, icon *ui.SVG, label string) {
 	pal := theme.Of(c)
 	// A terminal status keeps the texture still and its explanation readable.
-	paintMosaic(c, stage, GeneratedMediaRadius, time.Time{}, true)
+	paintMosaic(c, stage, GeneratedMediaRadius, time.Time{}, 0)
 	stage.Role(ui.RoleImage).Label(label).Children(func() {
 		ui.Column(c).MaxWidthPercent(100).Padding(8, 12).Radius(pal.RadiusLg).Background(pal.Surface.Alpha(.9)).Gap(8).Center().Children(func() {
 			if icon != nil {

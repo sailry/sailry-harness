@@ -545,9 +545,10 @@ func queueModuleTurn(ctx context.Context, db *sql.Conn, node protocol.NodeID, mo
 	if err != nil {
 		return protocol.TurnID{}, nil, err
 	}
-	if autoStart {
-		// Supersede any stale unstarted queued turns from the same module so
-		// repeated continuation requests do not pile up in the session queue.
+	// A directory module shares one conversation across independent handoffs,
+	// channel messages and group replies. Deduplicate those by request key only.
+	// Keep superseding stale continuations in execution sessions.
+	if autoStart && !session.Association.IsDirectoryDiscussion() {
 		if _, err := CancelQueuedModuleTurns(ctx, db, session.ID, moduleID, now); err != nil {
 			return protocol.TurnID{}, nil, err
 		}

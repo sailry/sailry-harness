@@ -161,3 +161,114 @@ func TestCloneRecordMatchesJSONRoundTripAndIsolatesMutations(t *testing.T) {
 		t.Fatal("mutating cloned record corrupted canonical source")
 	}
 }
+
+func historyToolDisplay() protocol.ToolDisplay {
+	d := protocol.DefaultToolDisplay()
+	d.Label = "Read file"
+	d.Icon = &protocol.PluginDesktopIcon{Kind: "Name", Data: "file"}
+	d.Input = &protocol.ToolDisplayInput{Summary: &protocol.ToolDisplayField{Path: "path", Names: map[string]string{"path": "File"}}}
+	for i := range 24 {
+		d.Locales[string('a'+rune(i))] = "Read file"
+	}
+	return d
+}
+
+func BenchmarkHistoryToolDisplayClone(b *testing.B) {
+	meta := canonical.Metadata{Presentation: &canonical.Presentation{Displays: map[string]protocol.ToolDisplay{"read": historyToolDisplay()}}}
+	b.ReportAllocs()
+	for b.Loop() {
+		_ = cloneMetadata(meta)
+	}
+}
+
+func TestToolDisplayProjectionOwnsCopies(t *testing.T) {
+	d := historyToolDisplay()
+	d.Input.Summary.Omit = []string{"private"}
+	d.Input.Summary.ResultPath = new("actual")
+	d.Input.Summary.Format = new(protocol.ToolDisplayInputFormatCommand)
+	d.Aliases = []protocol.ToolDisplayAlias{{Path: "home", Kind: protocol.ToolDisplayAliasKindHome}}
+	d.Output = new(protocol.DefaultToolDisplayProjectionOutput())
+	d.Approval = []protocol.ToolDisplayProjectionPrompt{protocol.DefaultToolDisplayProjectionPrompt()}
+	src := canonical.Metadata{Presentation: &canonical.Presentation{Displays: map[string]protocol.ToolDisplay{"read": d, "empty": {}}}}
+	got := cloneMetadata(src).Presentation.Displays
+	if !reflect.DeepEqual(got, clone(src.Presentation.Displays)) {
+		t.Fatal("display clone changed the JSON projection")
+	}
+	projected := got["read"]
+	projected.Locales["a"] = "changed"
+	projected.Input.Summary.Names["path"] = "changed"
+	projected.Input.Summary.Omit[0] = "changed"
+	*projected.Input.Summary.ResultPath = "changed"
+	*projected.Input.Summary.Format = protocol.ToolDisplayInputFormatSession
+	projected.Aliases[0].Path = "changed"
+	projected.Approval[0].Values["added"] = protocol.ToolDisplayProjectionReference{}
+	projected.Output.Preview = new(protocol.ToolDisplayProjectionText)
+	if d.Locales["a"] != "Read file" || d.Input.Summary.Names["path"] != "File" || d.Input.Summary.Omit[0] != "private" || *d.Input.Summary.ResultPath != "actual" || *d.Input.Summary.Format != protocol.ToolDisplayInputFormatCommand || d.Aliases[0].Path != "home" || len(d.Approval[0].Values) != 0 || d.Output.Preview != nil {
+		t.Fatal("projected display mutated the stored definition")
+	}
+}
+
+func projectedToolDisplay() protocol.ToolDisplay {
+	d := historyToolDisplay()
+	value := protocol.ToolDisplayProjectionReference{Source: protocol.ToolDisplayProjectionSourceResult, Path: "data"}
+	note := protocol.PluginDesktopNavigation{Label: "Empty", Locales: map[string]string{"en": "Empty"}, Icon: &protocol.PluginDesktopIcon{Kind: "Svg", Data: protocol.PluginDesktopIconSvgPayload{Svg: "<svg/>"}}}
+	when := &protocol.ToolDisplayProjectionCondition{All: []protocol.ToolDisplayProjectionComparison{{Value: value, Item: new("name"), Equals: json.RawMessage(` { "text": "<empty>" } `)}}}
+	d.Output = &protocol.ToolDisplayProjectionOutput{
+		Preview: &protocol.ToolDisplayProjectionText{Parts: []protocol.ToolDisplayProjectionPart{{
+			Rows: &protocol.ToolDisplayProjectionRows{Value: value, Text: protocol.ToolDisplayProjectionText{Parts: []protocol.ToolDisplayProjectionPart{{Text: new("line"), Value: &value, When: when}}}},
+		}}},
+		Notices: []protocol.ToolDisplayProjectionNotice{{Message: note, When: when}},
+		Body:    &protocol.ToolDisplayProjectionBody{Text: value, Path: &value, Empty: &note, Diff: &protocol.ToolDisplayProjectionDiff{Format: protocol.ToolDisplayProjectionFormatUnified, When: when}},
+		Paths:   &protocol.ToolDisplayProjectionPaths{Value: value, Item: new("path")},
+		Table:   &protocol.ToolDisplayProjectionTable{Columns: value, Rows: value, Truncated: &value, Cell: protocol.ToolDisplayProjectionTableCell{Bytes: new(protocol.ToolDisplayProjectionTableBytesHex)}},
+	}
+	d.Approval = []protocol.ToolDisplayProjectionPrompt{{Message: note, Values: map[string]protocol.ToolDisplayProjectionReference{"file": value}, When: when}}
+	return d
+}
+
+func TestNestedToolDisplayClone(t *testing.T) {
+	src := projectedToolDisplay()
+	want := clone(src)
+	for _, original := range []protocol.ToolDisplay{src, clone(src)} {
+		got := cloneToolDisplay(original)
+		if !reflect.DeepEqual(got, want) {
+			t.Fatal("display projection changed JSON defaults or payloads")
+		}
+		*got.Icon.Data.(*string) = "changed"
+		part := got.Output.Preview.Parts[0].Rows.Text.Parts[0]
+		*part.Text = "changed"
+		part.Value.Path = "changed"
+		part.When.All[0].Equals[0] = '!'
+		got.Output.Notices[0].Message.Locales["en"] = "changed"
+		*got.Output.Body.Diff.When.All[0].Item = "changed"
+		got.Output.Body.Path.Path = "changed"
+		got.Output.Body.Empty.Icon.Data.(*protocol.PluginDesktopIconSvgPayload).Svg = "changed"
+		*got.Output.Paths.Item = "changed"
+		got.Output.Table.Truncated.Path = "changed"
+		*got.Output.Table.Cell.Bytes = "changed"
+		delete(got.Approval[0].Values, "file")
+		got.Approval[0].Message.Locales["en"] = "changed"
+		got.Approval[0].When.All[0].Equals[0] = '!'
+		if !reflect.DeepEqual(clone(original), want) {
+			t.Fatal("projected display aliases canonical data")
+		}
+	}
+}
+
+func BenchmarkWarmToolDisplayHistory(b *testing.B) {
+	records := make([]canonical.Record, 32)
+	for i := range records {
+		records[i] = resultRecord(string('a'+rune(i)), 42, canonical.JSON)
+		records[i].Metadata.Presentation = &canonical.Presentation{
+			Displays:  map[string]protocol.ToolDisplay{"read": projectedToolDisplay()},
+			Groupings: map[string]protocol.ToolGrouping{"read": protocol.ToolGroupingSequence},
+			Tools:     map[string]protocol.ToolPresentation{"read": protocol.ToolPresentationContent},
+		}
+	}
+	var cache Cache
+	cache.Project(records)
+	b.ReportAllocs()
+	for b.Loop() {
+		cache.Project(records)
+	}
+}

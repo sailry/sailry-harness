@@ -88,7 +88,7 @@ func (model *sdkModel) Stream(ctx context.Context, call fantasy.Call) (fantasy.S
 				model.compactResponses(owner, body, call, emitter)
 				return
 			}
-			model.streamResponses(owner, raw, call, emitter)
+			model.streamResponses(owner, raw, body["stream"] == true, call, emitter)
 		default:
 			model.streamChat(owner, raw, call, emitter)
 		}

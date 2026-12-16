@@ -118,6 +118,10 @@ func MatchPreferred(tags ...string) string {
 }
 
 func preferred(tag string) string {
+	// Window labels normally arrive with an already resolved catalog tag.
+	if slices.Contains(Languages, tag) {
+		return tag
+	}
 	normalized := strings.ToLower(strings.ReplaceAll(tag, "_", "-"))
 	normalized, _, _ = strings.Cut(normalized, ".")
 	parts := strings.Split(normalized, "-")

@@ -20,6 +20,28 @@ func Page() settings.NativePage {
 		Icon:    icons.Plug,
 		Order:   150,
 		Render:  render,
+		OpenEditor: func(model *settings.Model, kind, id string) bool {
+			if kind != "account" || id == "" || !model.Live {
+				return false
+			}
+			p := pageFor(model)
+			p.connector = connectorEditor{open: true, query: id, direct: true, fields: map[string]string{}}
+			return true
+		},
+		Dialogs: func(c *ui.Context, model *settings.Model) bool {
+			p := pageFor(model)
+			e := &p.connector
+			if e.open && e.kind == nil && e.direct {
+				id := e.query + "/" + e.query
+				if k := p.connType(id); k != nil && k.Enabled {
+					p.addCredentials(&preview.Service{Type: id})
+				}
+			}
+			connectorDialog(c, p)
+			connectorAuthorizationDialog(c, p)
+			a := model.ConnectorActions
+			return e.open || a != nil && (a.Authorization.Open || a.Consent != nil && a.Consent.Open)
+		},
 	}
 }
 

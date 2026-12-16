@@ -5,6 +5,10 @@ import (
 	"testing"
 	"testing/synctest"
 
+	"github.com/egoist/mygo/ui"
+	"github.com/sailry/sailry-harness/internal/desktop/preferences"
+	"github.com/sailry/sailry-harness/internal/desktop/settings"
+	"github.com/sailry/sailry-harness/internal/desktop/shell"
 	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
 	"github.com/sailry/sailry-harness/internal/link"
 	"github.com/sailry/sailry-harness/internal/protocol"
@@ -66,4 +70,57 @@ func TestSkillDetailsRetainSourceErrors(t *testing.T) {
 			t.Fatalf("the retried document body was %q", got)
 		}
 	})
+}
+
+func TestSkillSelectionDialog(t *testing.T) {
+	r := &Runtime{App: shell.NewLive(&viewmodel.Data{Workspace: &viewmodel.Workspace{}}), Preferences: preferences.Open(t.TempDir() + "/preferences.json")}
+	r.App.Settings.PackageActions = &settings.PackageActions{}
+	const internalName = "skill-762cafc99e1d6479b5ee992f81f594ef"
+	const slug = "godot-2d-movement"
+	const description = "Godot 4 CharacterBody2D movement in GDScript"
+	display := "Unity inputs"
+	r.chooseDiscoveredSkills(skillInstallation{candidates: []protocol.PluginSkillsCandidate{
+		{Name: internalName, Skill: protocol.PluginSkill{Name: slug, Description: description}},
+		{Name: "skill-other", Skill: protocol.PluginSkill{Name: "unity-input-system", DisplayName: &display, Description: "Bind actions"}},
+	}}, func(ok bool) {
+		if !ok {
+			t.Fatal("selection failed")
+		}
+	})
+	selection := r.App.Settings.PackageActions.Selection
+	var installed []int
+	selection.Install = func(indices []int, done func(bool)) { installed = indices; done(true) }
+	tt := ui.NewTesterWith(r.skillSelectionDialog, 850, 680, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true, ReduceTransparency: true}})
+	tt.SetLocale("en")
+	tt.Frame()
+	click := func(label string) {
+		t.Helper()
+		if err := tt.Click(label); err != nil {
+			t.Fatalf("%s: %v %v", label, err, tt.Texts())
+		}
+		tt.Frame()
+	}
+	if !tt.HasText(slug) || !tt.HasText(display) || tt.HasText(internalName) || tt.HasText(description) {
+		t.Fatalf("initial list: %q", tt.Texts())
+	}
+	click("Expand " + slug)
+	if !tt.HasText(description) || selection.Candidates[0].Selected {
+		t.Fatalf("expanded: %q", tt.Texts())
+	}
+	click("Collapse " + slug)
+	if tt.HasText(description) {
+		t.Fatal("description still expanded")
+	}
+	selection.Query = "INPUT-system"
+	tt.Frame()
+	if tt.HasText(slug) || !tt.HasText(display) {
+		t.Fatalf("filtered: %q", tt.Texts())
+	}
+	click("Select All")
+	selection.Query = ""
+	tt.Frame()
+	click("Install")
+	if len(installed) != 1 || installed[0] != 1 {
+		t.Fatalf("wrong source indices: %v", installed)
+	}
 }

@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/hex"
+	"image"
 	"io"
 	"mime"
 	"net/http"
@@ -49,6 +50,7 @@ type documentImage struct {
 	mime     string
 	revision string
 	source   ui.ImageSource
+	fallback func() (*ui.Bitmap, error)
 	err      error
 }
 
@@ -128,15 +130,31 @@ func (d *documentImages) options() *markdown.Options {
 }
 
 func (d *documentImages) load(reference string) (ui.ImageSource, error) {
+	var image *documentImage
 	if address, ok := remoteImageURL(reference); ok {
-		image := d.image(address, true)
+		image = d.image(address, documentImageRemote)
+	} else {
+		image = d.localImage(reference, documentImageMarkdown)
+	}
+	if image.fallback == nil {
 		return image.source, image.err
 	}
-	image := d.localImage(reference)
-	return image.source, image.err
+	bitmap, err := image.fallback()
+	if err != nil {
+		return nil, err
+	}
+	return bitmap, nil
 }
 
-func (d *documentImages) localImage(reference string) *documentImage {
+type documentImageUse uint8
+
+const (
+	documentImageMarkdown documentImageUse = iota
+	documentImageHTML
+	documentImageRemote
+)
+
+func (d *documentImages) localImage(reference string, use documentImageUse) *documentImage {
 	if !strings.HasPrefix(reference, "data:") {
 		resolved, ok := fileview.ResolveImagePath(d.origin.path, reference)
 		if !ok || d.origin.worktree == (protocol.WorktreeID{}) {
@@ -144,10 +162,11 @@ func (d *documentImages) localImage(reference string) *documentImage {
 		}
 		reference = resolved
 	}
-	return d.image(reference, false)
+	return d.image(reference, use)
 }
 
-func (d *documentImages) image(location string, remote bool) *documentImage {
+func (d *documentImages) image(location string, use documentImageUse) *documentImage {
+	remote := use == documentImageRemote
 	key := documentImageKey{origin: d.origin, path: location}
 	d.mu.Lock()
 	image := d.images[key]
@@ -191,6 +210,7 @@ func (d *documentImages) image(location string, remote bool) *documentImage {
 		image.data, image.revision, image.err = d.read(location)
 		image.mime = mime.TypeByExtension(strings.ToLower(path.Ext(location)))
 	}
+	cost := len(image.data)
 	if image.err == nil {
 		if image.mime == "" {
 			image.mime = http.DetectContentType(image.data)
@@ -205,29 +225,51 @@ func (d *documentImages) image(location string, remote bool) *documentImage {
 				}
 			}
 			image.source, image.err = svg, err
-		} else if remote {
-			image.source, image.err = decodeRemoteDocumentBitmap(image.data)
 		} else {
-			image.source, image.err = decodeAttachmentBitmap(image.data)
+			// Reserve the full raster before decoding. HTML needs only the
+			// original bytes. Native Markdown can decode them later, offline.
+			config, err := attachmentImageConfig(image.data)
+			if err == nil && remote && (config.Width > documentImageFetchEdge || config.Height > documentImageFetchEdge || config.Width > documentImageFetchPixels/config.Height) {
+				err = fileActionFault(protocol.ErrorCodeInvalidRequest, "document image dimensions exceed the fetch limit")
+			}
+			image.err = err
+			cost += config.Width * config.Height * 4
 		}
 	}
 	if d.ctx.Err() != nil {
 		image.err = d.ctx.Err()
 	}
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	cost := len(image.data)
-	if bitmap, ok := image.source.(*ui.Bitmap); ok && bitmap != nil {
-		width, height := bitmap.Size()
-		cost += width * height * 4
+	if image.err == nil {
+		d.mu.Lock()
+		if d.bytes+cost > attachmentMaximum {
+			image.err = fileActionFault(protocol.ErrorCodeInvalidRequest, "document images exceed the cache limit")
+		} else {
+			d.bytes += cost
+		}
+		d.mu.Unlock()
 	}
-	if image.err == nil && d.bytes+cost > attachmentMaximum {
-		image.err = fileActionFault(protocol.ErrorCodeInvalidRequest, "document images exceed the cache limit")
+	if image.err == nil && image.source == nil {
+		if use == documentImageHTML {
+			image.err = validateDocumentRaster(image.data)
+			if image.err == nil {
+				image.fallback = sync.OnceValues(func() (*ui.Bitmap, error) {
+					return d.decodeFallback(image.data)
+				})
+			}
+		} else {
+			image.source, image.err = ui.DecodeBitmap(image.data)
+		}
+		if d.ctx.Err() != nil {
+			image.err = d.ctx.Err()
+		}
+		if image.err != nil {
+			d.mu.Lock()
+			d.bytes -= cost
+			d.mu.Unlock()
+		}
 	}
 	if image.err != nil {
-		image.data, image.source = nil, nil
-	} else {
-		d.bytes += cost
+		image.data, image.source, image.fallback = nil, nil, nil
 	}
 	return image
 }
@@ -283,15 +325,28 @@ func fetchPublicHTTPSImage(ctx context.Context, client *http.Client, address str
 	return data, media, nil
 }
 
-func decodeRemoteDocumentBitmap(data []byte) (*ui.Bitmap, error) {
-	config, err := attachmentImageConfig(data)
-	if err != nil {
+// A header alone cannot detect a truncated PNG. Validate the complete
+// image without constructing a second full-size RGBA copy for the WebView.
+func validateDocumentRaster(data []byte) error {
+	_, _, err := image.Decode(bytes.NewReader(data))
+	return err
+}
+
+func (d *documentImages) decodeFallback(data []byte) (*ui.Bitmap, error) {
+	select {
+	case d.slots <- struct{}{}:
+		defer func() { <-d.slots }()
+	case <-d.ctx.Done():
+		return nil, d.ctx.Err()
+	}
+	if err := d.ctx.Err(); err != nil {
 		return nil, err
 	}
-	if config.Width > documentImageFetchEdge || config.Height > documentImageFetchEdge || config.Width > documentImageFetchPixels/config.Height {
-		return nil, fileActionFault(protocol.ErrorCodeInvalidRequest, "document image dimensions exceed the fetch limit")
+	bitmap, err := ui.DecodeBitmap(data)
+	if d.ctx.Err() != nil {
+		return nil, d.ctx.Err()
 	}
-	return ui.DecodeBitmap(data)
+	return bitmap, err
 }
 
 func (d *documentImages) read(relative string) ([]byte, string, error) {

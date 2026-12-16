@@ -103,7 +103,11 @@ func (p *workspaceProject) overviewChanges(session protocol.SessionID) []compose
 	if checkpoints == nil || len(checkpoints.history) == 0 {
 		return nil
 	}
-	var out []composer.OverviewChange
+	if checkpoints.overview != nil {
+		return checkpoints.overview
+	}
+	// Non-nil even when all changes were undone, so the empty result is reusable.
+	out := []composer.OverviewChange{}
 	at := map[string]int{}
 	// checkpoints.history is newest-first; iterate oldest-first so each file's
 	// Turn points to the latest turn that modified it.
@@ -132,6 +136,7 @@ func (p *workspaceProject) overviewChanges(session protocol.SessionID) []compose
 			out[pos].Removed += f.Removed
 		}
 	}
+	checkpoints.overview = out
 	return out
 }
 
@@ -327,7 +332,7 @@ func (p *workspaceProject) readCheckpointPage(session protocol.SessionID, turn p
 			return
 		}
 		checkpoints := p.sessionCheckpoints(session)
-		checkpoints.files[turn.String()] = accumulated
+		checkpoints.recordFiles(turn.String(), accumulated)
 		files := []string{}
 		for _, file := range accumulated {
 			if file.Worktree != p.owner.ID {
@@ -509,6 +514,9 @@ type workspaceCheckpoints struct {
 	files   map[string][]protocol.ConversationCheckpointFile
 	changes map[string][]conversation.ChangedFile
 	history []viewmodel.Checkpoint
+	// One read-only projection per mounted session. Drop it whenever the
+	// checkpoint order, line counts or restored files change.
+	overview []composer.OverviewChange
 }
 
 func (p *workspaceProject) sessionCheckpoints(session protocol.SessionID) *workspaceCheckpoints {
@@ -523,7 +531,13 @@ func (p *workspaceProject) sessionCheckpoints(session protocol.SessionID) *works
 	return checkpoints
 }
 
+func (c *workspaceCheckpoints) recordFiles(turn string, files []protocol.ConversationCheckpointFile) {
+	c.overview = nil
+	c.files[turn] = files
+}
+
 func (c *workspaceCheckpoints) record(checkpoint viewmodel.Checkpoint) {
+	c.overview = nil
 	checkpoint.Added, checkpoint.Removed = checkpointTotals(c.changes[checkpoint.ID])
 	for i := range c.history {
 		if c.history[i].ID == checkpoint.ID {
@@ -536,6 +550,7 @@ func (c *workspaceCheckpoints) record(checkpoint viewmodel.Checkpoint) {
 }
 
 func (c *workspaceCheckpoints) recordChanges(turn string, changes []conversation.ChangedFile) {
+	c.overview = nil
 	c.changes[turn] = changes
 	for i := range c.history {
 		if c.history[i].ID == turn {

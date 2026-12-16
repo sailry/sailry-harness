@@ -71,6 +71,51 @@ func cloneAssetRef(src canonical.AssetRef) canonical.AssetRef {
 	}
 }
 
+// Cached history shares display definitions. Projections need their own maps
+// and pointers but can reuse immutable strings, including localized labels.
+func cloneToolDisplay(src protocol.ToolDisplay) protocol.ToolDisplay {
+	dst := protocol.DefaultToolDisplay()
+	dst.Label, dst.RawResult = src.Label, src.RawResult
+	dst.Locales = cloneDisplayMap(src.Locales)
+	dst.Icon = cloneDisplayIcon(src.Icon)
+	if src.Input != nil {
+		dst.Input = &protocol.ToolDisplayInput{
+			Summary: cloneDisplayField(src.Input.Summary), Context: cloneDisplayField(src.Input.Context),
+			Target: cloneDisplayField(src.Input.Target), Content: cloneDisplayField(src.Input.Content),
+		}
+	}
+	dst.Output = cloneDisplayOutput(src.Output)
+	if len(src.Approval) != 0 {
+		dst.Approval = make([]protocol.ToolDisplayProjectionPrompt, len(src.Approval))
+		for i, prompt := range src.Approval {
+			prompt.Message = cloneDisplayMessage(prompt.Message)
+			prompt.Values = cloneDisplayMap(prompt.Values)
+			prompt.When = cloneDisplayCondition(prompt.When)
+			dst.Approval[i] = prompt
+		}
+	}
+	if len(src.Aliases) != 0 {
+		dst.Aliases = slices.Clone(src.Aliases)
+	}
+	return dst
+}
+
+func cloneDisplayField(src *protocol.ToolDisplayField) *protocol.ToolDisplayField {
+	if src == nil {
+		return nil
+	}
+	dst := protocol.DefaultToolDisplayField()
+	dst.Path, dst.Code = src.Path, src.Code
+	dst.Format, dst.ResultPath = clonePtr(src.Format), clonePtr(src.ResultPath)
+	if len(src.Omit) != 0 {
+		dst.Omit = slices.Clone(src.Omit)
+	}
+	if len(src.Names) != 0 {
+		dst.Names = maps.Clone(src.Names)
+	}
+	return &dst
+}
+
 func cloneMetadata(src canonical.Metadata) canonical.Metadata {
 	var dst canonical.Metadata
 	if src.Input != nil {
@@ -94,13 +139,16 @@ func cloneMetadata(src canonical.Metadata) canonical.Metadata {
 			SpeakerRole: clonePtr(src.Presentation.SpeakerRole),
 		}
 		if len(src.Presentation.Groupings) != 0 {
-			pres.Groupings = clone(src.Presentation.Groupings)
+			pres.Groupings = maps.Clone(src.Presentation.Groupings)
 		}
 		if len(src.Presentation.Displays) != 0 {
-			pres.Displays = clone(src.Presentation.Displays)
+			pres.Displays = make(map[string]protocol.ToolDisplay, len(src.Presentation.Displays))
+			for name, display := range src.Presentation.Displays {
+				pres.Displays[name] = cloneToolDisplay(display)
+			}
 		}
 		if len(src.Presentation.Tools) != 0 {
-			pres.Tools = clone(src.Presentation.Tools)
+			pres.Tools = maps.Clone(src.Presentation.Tools)
 		}
 		if len(src.Presentation.Delegations) != 0 {
 			delegations := slices.Clone(src.Presentation.Delegations)

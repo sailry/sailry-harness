@@ -496,6 +496,12 @@ func runInterface(ctx context.Context, cancel context.CancelFunc, config Options
 			if id == "" {
 				return
 			}
+			// The initial command line is handled explicitly after the window
+			// opens. Ignore its OnOpenURL delivery here to avoid enqueueing the
+			// same installation twice.
+			if id == options.pluginInstall {
+				return
+			}
 			mygo.App.WhenReady(func() {
 				if entry := raiseWindow(); entry != nil && entry.live != nil {
 					entry.live.OpenPluginInstall(id)
@@ -549,11 +555,11 @@ func runInterface(ctx context.Context, cancel context.CancelFunc, config Options
 		if updates != nil && updates.Service != nil {
 			updates.Service.Startup()
 		}
-		// A plain development executable lacks MyGo's packaged scheme
-		// metadata. Process its arguments directly, once, without registering
-		// the temporary executable as a system URL handler.
+		// Process the initial command-line link after the first window exists.
+		// MyGo also reports packaged URLs through OnOpenURL, which the listener
+		// above ignores for this same target.
 		plain := pluginLinks && !mygo.App.IsPackaged()
-		if plain && options.pluginInstall != "" && active != nil && active.live != nil {
+		if pluginLinks && options.pluginInstall != "" && active != nil && active.live != nil {
 			active.live.OpenPluginInstall(options.pluginInstall)
 		}
 		listen(mygo.App.OnSecondInstance(func(args []string, _ string) {

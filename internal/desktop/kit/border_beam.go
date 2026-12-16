@@ -91,6 +91,11 @@ func BorderBeamLevel(el ui.Element, running bool) float32 {
 // next frame while it shows, and keeps still where the system asks for
 // less motion.
 func BorderBeam(pt *ui.Painter, r ui.Rect, radius, level float32, dark bool) {
+	BorderBeamAtRate(pt, r, radius, level, dark, 30)
+}
+
+// BorderBeamAtRate uses the activity rate captured during view construction.
+func BorderBeamAtRate(pt *ui.Painter, r ui.Rect, radius, level float32, dark bool, fps float32) {
 	if level <= 0 || r.W <= 1.5 || r.H <= 1.5 {
 		return
 	}
@@ -98,11 +103,11 @@ func BorderBeam(pt *ui.Painter, r ui.Rect, radius, level float32, dark bool) {
 		return
 	}
 	var turn, hue float32
-	if !pt.Preferences().ReduceMotion {
+	if fps > 0 && !pt.Preferences().ReduceMotion {
 		t := float64(pt.Now().UnixNano()) / float64(time.Second)
 		turn = float32(math.Mod(t/BorderBeamTurn.Seconds(), 1))
 		hue = 30 * float32(math.Sin(2*math.Pi*t/12))
-		pt.AnimationFrameRate(activityFPS)
+		pt.AnimationFrameRate(fps)
 	}
 	drawBeam(pt, r, radius, level, dark, turn, hue)
 }

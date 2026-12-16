@@ -128,3 +128,29 @@ func TestGovernorPressureAndCooldown(t *testing.T) {
 		t.Fatalf("unexpected snapshot: %+v", snap)
 	}
 }
+
+func TestIdlePagesRequireSustainedExcessAndCooldown(t *testing.T) {
+	t.Parallel()
+	var pages idlePages
+	base := time.Date(2026, 12, 16, 1, 0, 0, 0, time.UTC)
+	for i, sample := range []struct {
+		free, goal uint64 // MiB
+		due        bool
+	}{
+		{511, 320, false},
+		{900, 0, false},
+		{900, 600, false},
+		{900, 900, false},
+		{900, 600, false},
+		{900, 600, true},
+		{900, 600, false},
+		{900, 600, false},
+	} {
+		if got := pages.due(sample.free<<20, sample.goal<<20, base.Add(time.Duration(i)*defaultInterval)); got != sample.due {
+			t.Fatalf("tick %d: release = %t, want %t", i, got, sample.due)
+		}
+	}
+	if !pages.due(900<<20, 600<<20, base.Add(5*defaultInterval+pageReleaseCooldown)) {
+		t.Fatal("sustained excess after cooldown did not release pages")
+	}
+}

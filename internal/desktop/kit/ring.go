@@ -33,7 +33,7 @@ type ringPaths struct {
 // meter's gauge.
 func RingSized(c *ui.Context, size, stroke float32, percent float64, loading bool, tone Tone, label string) ui.Element {
 	color := tone.color(theme.Of(c))
-	still := activityStill(c)
+	fps := ActivityFrameRate(c)
 	box := ui.Box(c).Size(size, size).Shrink(0).Label(label)
 	paths := ui.Local(box, "ring", func() ringPaths { return ringPaths{} })
 	return box.Draw(func(pt *ui.Painter, r ui.Rect) {
@@ -57,10 +57,10 @@ func RingSized(c *ui.Context, size, stroke float32, percent float64, loading boo
 			// The end eases round in a second, the start follows through
 			// its second half.
 			from, to = 0, 0.25
-			if !still {
+			if fps > 0 {
 				t := float64(pt.Now().UnixMilli()%1000) / 1000
 				from, to = ringEase(min(max((t-0.5)/0.5, 0), 1)), ringEase(t)
-				pt.AnimationFrameRate(activityFPS)
+				pt.AnimationFrameRate(fps)
 			}
 		}
 		if to <= from {

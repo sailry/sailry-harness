@@ -145,3 +145,9 @@ func QueueContactTurn(ctx context.Context, host native.Host, req native.ModuleTu
 func FormatIMPlainText(text string) string {
 	return botnode.FormatIMPlainText(text)
 }
+
+// HasContactDispatchApproval reports whether automatic dispatch via a Bot or
+// Group currently has a matching grant. This check does not consume the grant.
+func HasContactDispatchApproval(ctx context.Context, host native.Host, project protocol.ProjectID) (bool, error) {
+	return botnode.HasContactDispatchApproval(ctx, host, project)
+}

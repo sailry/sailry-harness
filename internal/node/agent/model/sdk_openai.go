@@ -18,6 +18,7 @@ import (
 	fantasyopenai "charm.land/fantasy/providers/openai"
 	openaisdk "github.com/openai/openai-go/v3"
 	"github.com/openai/openai-go/v3/option"
+	"github.com/openai/openai-go/v3/packages/ssestream"
 	"github.com/openai/openai-go/v3/responses"
 )
 
@@ -75,12 +76,27 @@ func (body *responsesSSEBody) Read(buffer []byte) (int, error) {
 	return count, nil
 }
 
-func (model *sdkModel) streamResponses(ctx context.Context, raw []byte, call fantasy.Call, emitter *sdkEmitter) {
+// Decode the SDK stream directly into the wire fields used by the adapter.
+// Building the generated event union first would decode every delta twice.
+type responsesEvent map[string]any
+
+func (event *responsesEvent) UnmarshalJSON(data []byte) error {
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder.UseNumber()
+	return decoder.Decode((*map[string]any)(event))
+}
+
+func (model *sdkModel) streamResponses(ctx context.Context, raw []byte, streamEnabled bool, call fantasy.Call, emitter *sdkEmitter) {
 	// The service is built without openaisdk.NewClient, which would add the
 	// OPENAI_* variables of the machine to a request for the configured provider.
 	service := responses.NewResponseService(model.openAIOptions(call)...)
 	tail := &responsesSSEBody{}
-	stream := service.NewStreaming(ctx, responses.ResponseNewParams{}, option.WithRequestBody("application/json", raw),
+	// Ask the same SDK service for the open HTTP body. NewStreaming always
+	// rewrites the entire prepared request to set stream, even when true.
+	var response *http.Response
+	opts := []option.RequestOption{
+		option.WithRequestBody("application/json", raw),
+		option.WithResponseBodyInto(&response),
 		option.WithMiddleware(func(request *http.Request, next option.MiddlewareNext) (*http.Response, error) {
 			request = withPreparedRequestObservation(request, raw)
 			response, err := next(request)
@@ -92,7 +108,14 @@ func (model *sdkModel) streamResponses(ctx context.Context, raw []byte, call fan
 				}
 			}
 			return response, err
-		}))
+		}),
+	}
+	if !streamEnabled {
+		// Match NewStreaming even when a provider override removed or changed stream.
+		opts = append(opts, option.WithJSONSet("stream", true))
+	}
+	_, err := service.New(ctx, responses.ResponseNewParams{}, opts...)
+	stream := ssestream.NewStream[responsesEvent](ssestream.NewDecoder(response), err)
 	defer stream.Close()
 	texts, tools, reasoning := map[string]*strings.Builder{}, map[string]bool{}, map[string]bool{}
 	callItems := map[string]map[string]any{}
@@ -152,11 +175,7 @@ func (model *sdkModel) streamResponses(ctx context.Context, raw []byte, call fan
 	// The terminal response carries final output and usage. Its success does
 	// not depend on the server closing the HTTP body afterward.
 	for !terminal && stream.Next() {
-		value, err := decodeSDK(stream.Current().RawJSON())
-		if err != nil {
-			emitter.fail(err)
-			return
-		}
+		value := stream.Current()
 		eventType := wireString(value["type"])
 		response := wireObject(value["response"])
 		// A complete rejection remains a rejection even without the last

@@ -7,9 +7,11 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"charm.land/fantasy"
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
@@ -80,7 +82,59 @@ func computerSequence(name string) *engine.ToolSequence {
 	return policy
 }
 
+// Computer tools are optional. A failed helper must not tear down the other
+// modules already bound for a turn. Only retry initialize, never a tool call.
 func (h nodeModuleHost) ConnectComputerMCP(ctx context.Context, inv *store.AgentInvocation, catalog moduleapi.CatalogSpec) ([]engine.Tool, error) {
+	for attempt := 1; ; attempt++ {
+		tools, err := h.connectComputerMCP(ctx, inv, catalog, attempt > 1)
+		if err == nil {
+			return tools, nil
+		}
+		if terminal := terminalMCPBindingError(err); terminal != nil {
+			return nil, terminal
+		}
+		if ctx.Err() != nil {
+			return nil, &protocol.Fault{Code: protocol.ErrorCodeCancelled, Message: "MCP startup was cancelled"}
+		}
+		if !computerStartupUnavailable(err) {
+			return nil, err
+		}
+		var fault *protocol.Fault
+		if !errors.As(err, &fault) || fault.Message != mcp.StdioHandshakeExit || attempt > 1 {
+			slog.Warn("computer tools unavailable for this turn", "attempts", attempt)
+			return nil, nil
+		}
+		// Acquire released the failed helper and its overlay lease. Recheck the
+		// feature and attach a fresh lease before trying again.
+		select {
+		case <-ctx.Done():
+			return nil, &protocol.Fault{Code: protocol.ErrorCodeCancelled, Message: "MCP startup was cancelled"}
+		case <-time.After(100 * time.Millisecond):
+		}
+	}
+}
+
+// Acquire and ListCached can join a transport fault with an independent
+// cleanup failure. Preserve any error outside the optional availability case.
+func computerStartupUnavailable(err error) bool {
+	switch e := err.(type) {
+	case *protocol.Fault:
+		return e.Code == protocol.ErrorCodeUnavailable
+	case interface{ Unwrap() []error }:
+		for _, cause := range e.Unwrap() {
+			if !computerStartupUnavailable(cause) {
+				return false
+			}
+		}
+		return len(e.Unwrap()) != 0
+	case interface{ Unwrap() error }:
+		return computerStartupUnavailable(e.Unwrap())
+	default:
+		return false
+	}
+}
+
+func (h nodeModuleHost) connectComputerMCP(ctx context.Context, inv *store.AgentInvocation, catalog moduleapi.CatalogSpec, legacyHandshake bool) ([]engine.Tool, error) {
 	if ctx.Err() != nil {
 		return nil, &protocol.Fault{Code: protocol.ErrorCodeCancelled, Message: "MCP startup was cancelled"}
 	}
@@ -132,6 +186,11 @@ func (h nodeModuleHost) ConnectComputerMCP(ctx context.Context, inv *store.Agent
 		Validate: func(ctx context.Context) error {
 			return h.checkComputerEnabled(store.WithUser(ctx, inv.User))
 		},
+	}
+	if legacyHandshake {
+		// The SDK can fall back from server/discover to initialize on a live
+		// stream. Older helpers that exit on discover need a new stream instead.
+		prepared.Launch.ProtocolVersion = "2025-11-25"
 	}
 	lease, err := h.node.plugins.mcp.Acquire(ctx, prepared)
 	if err != nil {

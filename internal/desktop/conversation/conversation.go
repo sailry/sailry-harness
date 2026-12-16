@@ -50,6 +50,7 @@ type State struct {
 	replyFooter          func(*ui.Context, string, bool)
 	lists                map[string]*transcriptList
 	boundLists           []*transcriptList
+	spareBindings        []transcriptBindings
 	anchors              map[string]transcriptAnchor
 	anchorOrder          uint64
 	open                 map[string]bool                // the disclosures open

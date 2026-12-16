@@ -15,6 +15,7 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/fileview"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/icons"
+	"github.com/sailry/sailry-harness/internal/desktop/kit"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
 	view "github.com/sailry/sailry-harness/internal/desktop/viewapi"
 	"github.com/sailry/sailry-harness/internal/protocol"
@@ -112,6 +113,11 @@ func (h *windowViewHost) openDocumentTab(spec view.DocumentTabSpec) bool {
 
 		ctx, cancel := context.WithCancel(root.ctx)
 		kind := attachmentFileKind(name, "")
+		isHTML := htmlFile(name)
+		if isHTML {
+			kind = conversation.CodeFile
+		}
+		var showSource bool
 		initialState := conversation.PreviewLoading
 		if kind == conversation.OtherFile {
 			initialState = conversation.PreviewReady
@@ -171,13 +177,22 @@ func (h *windowViewHost) openDocumentTab(spec view.DocumentTabSpec) bool {
 						callbacks.Download = func() { root.saveLocalBytes(base, raw) }
 					}
 				}
+				// Keep HTML inside the same read-only sandbox used for worktree pages.
+				// Source remains available when the platform cannot create a WebView.
+				htmlPreview := isHTML && curFile.State == conversation.PreviewReady && curFile.Kind == conversation.CodeFile &&
+					root.browser != nil && root.browser.available
+				if htmlPreview && !showSource {
+					callbacks.Render = func(c *ui.Context, f conversation.File) bool {
+						return root.documentView(c, documentSource{content: protocol.ArtifactContent{Html: f.Text}, page: tabID})
+					}
+				}
 				if curFile.Kind == conversation.DocumentFile && curFile.State == conversation.PreviewReady {
 					callbacks.Render = func(c *ui.Context, f conversation.File) bool {
 						if root.richDocumentView(c, richDocumentSource{id: tabID, name: f.Name(), digest: digest, data: raw, immutable: inline}) {
 							return true
 						}
 						if hasFallback {
-							doc.Draw(c, f.ID)
+							doc.DrawPanel(c, f.ID)
 							return true
 						}
 						return false
@@ -189,6 +204,13 @@ func (h *windowViewHost) openDocumentTab(spec view.DocumentTabSpec) bool {
 						BorderWidth(0, 0, 1, 0).BorderColor(pal.Border).
 						Label(i18n.T(c, "content_preview")).Children(func() {
 						fileview.Title(c, curFile)
+						if htmlPreview {
+							icon, label := icons.FileCode, "content_source"
+							if showSource {
+								icon, label = icons.Eye, "content_preview"
+							}
+							kit.IconButton(c.Key("html-mode"), icon, i18n.T(c, label), 32, false).OnClick(func() { showSource = !showSource })
+						}
 						fileview.Tools(c, curFile, callbacks)
 					})
 					fileview.Content(c, &state.view, tabID, curFile, callbacks)

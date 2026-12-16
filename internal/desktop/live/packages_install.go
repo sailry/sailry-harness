@@ -333,8 +333,13 @@ func (r *Runtime) chooseDiscoveredSkills(discovery skillInstallation, done func(
 		return
 	}
 	selection := &settings.SkillSelection{Open: true, Cancel: func() { r.finishSkillSource(discovery.operation, false) }}
+	locale := r.packageLocale()
 	for _, candidate := range discovery.candidates {
-		selection.Candidates = append(selection.Candidates, settings.SkillCandidate{Name: candidate.Name, Description: candidate.Skill.Description, Selected: true})
+		// The package identity stays on the source candidate for installation.
+		selection.Candidates = append(selection.Candidates, settings.SkillCandidate{
+			Name: localizedSkill(candidate.Skill, locale), Slug: candidate.Skill.Name,
+			Description: strings.TrimSpace(candidate.Skill.Description),
+		})
 	}
 	selection.Install = func(indices []int, finished func(bool)) {
 		r.finishSkillSource(discovery.operation, true)

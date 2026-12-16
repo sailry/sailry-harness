@@ -291,7 +291,8 @@ func (r *Runtime) summarize(x *execution, binding model.Binding, route model.Rou
 		hideCompacting()
 		return err
 	}
-	summaryBinding := model.Summary(binding)
+	sessionBinding := model.Summary(binding)
+	summaryBinding := sessionBinding
 	if route.Session {
 		// A transcript summary runs in an agent session of its own, so it
 		// neither replaces nor resumes the session that holds the history.
@@ -370,13 +371,13 @@ func (r *Runtime) summarize(x *execution, binding model.Binding, route model.Rou
 	}
 
 	if plan.native {
-		current = binding
-		compacted, ok, err := r.nativeCompaction(requestCtx, x, binding, route, state, selection, requestText, observe)
+		current = sessionBinding
+		compacted, ok, err := r.nativeCompaction(requestCtx, x, current, route, state, selection, requestText, observe)
 		if err != nil {
 			return failed(protocol.ConversationCompactionStageRequest, compactionReason(err), err)
 		}
 		if ok {
-			return save(binding, compacted.Summary, nil, &compacted.Native)
+			return save(current, compacted.Summary, nil, &compacted.Native)
 		}
 		current = summaryBinding
 	}
@@ -393,13 +394,13 @@ func (r *Runtime) summarize(x *execution, binding model.Binding, route model.Rou
 	// recovery, or a model that would replay a bounded transcript, the
 	// rendered handoff is smaller and cheaper.
 	if keepRecent && (route.Session && route.Resident || systemBytes == 0 && servedFromCache(binding, state.Records)) {
-		current = binding
-		summary, ok, err := r.inPlaceSummary(requestCtx, x, binding, state, selection.Tail, requestText, uint64(selected.Context), uint64(output), cap, observe, collect, stream)
+		current = sessionBinding
+		summary, ok, err := r.inPlaceSummary(requestCtx, x, current, state, selection.Tail, requestText, uint64(selected.Context), uint64(output), cap, observe, collect, stream)
 		if err != nil {
 			return failed(protocol.ConversationCompactionStageRequest, compactionReason(err), err)
 		}
 		if ok {
-			return r.compactSession(x, binding, route, save(binding, summary.Render(), compactedFiles(summary), nil))
+			return r.compactSession(x, current, route, save(current, summary.Render(), compactedFiles(summary), nil))
 		}
 		stream.reset()
 		current = summaryBinding
@@ -492,7 +493,7 @@ func (r *Runtime) summarize(x *execution, binding model.Binding, route model.Rou
 		}
 		return failed(protocol.ConversationCompactionStageSummary, reason, &model.Failure{Kind: model.InvalidResponse, Message: message})
 	}
-	return r.compactSession(x, binding, route, save(summaryBinding, summary.Render(), compactedFiles(summary), plan.carry))
+	return r.compactSession(x, sessionBinding, route, save(summaryBinding, summary.Render(), compactedFiles(summary), plan.carry))
 }
 
 func compactionSizeBucket(size int) string {
@@ -801,20 +802,15 @@ func compactionReason(err error) protocol.ConversationCompactionReason {
 	return protocol.ConversationCompactionReasonRequestFailed
 }
 
-// inPlaceSummary asks for the handoff with the main request's system prompt,
-// tools, effort and history unchanged, followed by the summary instructions,
-// so the provider can serve the conversation from its prompt cache. Thinking,
-// effort and tool choice are part of that cached prefix on some providers,
-// which is why the request keeps the turn's own configuration. ok is false
-// when this request cannot produce a usable handoff and the rendered
-// transcript should be tried instead; err reports a failure that the
-// transcript request would meet as well.
+// inPlaceSummary appends instructions to the main prompt, tools and history.
+// The lower summary effort may invalidate a provider's cached prefix. A false
+// result without an error falls back to a rendered transcript.
 func (r *Runtime) inPlaceSummary(requestCtx context.Context, x *execution, binding model.Binding, state store.AgentState, tail []canonical.Record, requestText string, contextLimit, outputLimit, cap uint64, observe func(model.Attempt) error, collect func(fantasy.StreamPart) bool, stream *summaryStream) (handoff.Summary, bool, error) {
 	instructions := handoff.InPlace(contextLimit, outputLimit, tail)
 	if requestText != handoff.Request {
 		instructions += strings.TrimPrefix(requestText, handoff.Request)
 	}
-	// The handoff needs its summary output plus room for the turn's reasoning,
+	// The handoff needs its summary output plus room for summary reasoning,
 	// not the main step's whole output limit: automatic compaction starts once
 	// history leaves less than that limit free. A thinking budget must stay
 	// below the output limit, so a budget effort keeps the main limit, as does

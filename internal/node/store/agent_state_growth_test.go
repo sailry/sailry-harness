@@ -3,8 +3,12 @@ package store
 import (
 	"database/sql"
 	"fmt"
+	"os"
+	"runtime"
+	"strings"
 	"sync"
 	"testing"
+	"weak"
 
 	"github.com/sailry/sailry-harness/internal/node/agent/canonical"
 	"github.com/sailry/sailry-harness/internal/protocol"
@@ -120,5 +124,102 @@ func TestExtendAgentStateHistoryBytes(t *testing.T) {
 		return err
 	}); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// Exercise a cold load with escaped, multi-line tool-like text.
+func BenchmarkLoadAgentStateHistory(b *testing.B) {
+	storage, _, session, turn, now := agentHistoryFixture(b, protocol.WorkModeCode)
+	ctx := b.Context()
+	const count = 128
+	text := strings.Repeat("a log line with \"quotes\" and a path\n", 256)
+	if err := storage.Node.Write(ctx, func(db *sql.Conn) error {
+		for range count {
+			msg := canonical.NewMessage(canonical.Assistant, canonical.Text(0, text))
+			record := canonical.NewRecord(turn, "message", &msg, now)
+			record.Provenance.Author = "assistant"
+			if _, _, err := AppendCanonical(ctx, db, session.ID, record); err != nil {
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
+		b.Fatal(err)
+	}
+	b.ReportAllocs()
+	if err := storage.Node.Read(ctx, func(db *sql.Conn) error {
+		for b.Loop() {
+			state, err := LoadAgentState(ctx, db, session.ID)
+			if err != nil {
+				return err
+			}
+			if len(state.Records) != count {
+				return fmt.Errorf("loaded %d records", len(state.Records))
+			}
+		}
+		return nil
+	}); err != nil {
+		b.Fatal(err)
+	}
+}
+
+// Reload a fixed history instead of appending to it. A rising post-close heap
+// then signals retained data rather than legitimate conversation growth.
+func TestAgentHistoryMemoryStress(t *testing.T) {
+	if os.Getenv("SAILRY_MEMORY_STRESS") == "" {
+		t.Skip("run the memory stress suite")
+	}
+	storage, _, session, turn, now := agentHistoryFixture(t, protocol.WorkModeCode)
+	ctx := t.Context()
+	const count = 2048
+	if err := storage.Node.Write(ctx, func(db *sql.Conn) error {
+		display := protocol.DefaultToolDisplay()
+		display.Label = "Read file"
+		for i := range 24 {
+			display.Locales[fmt.Sprint("locale-", i)] = fmt.Sprint("Read file ", i)
+		}
+		text := strings.Repeat("read \"document\" from workspace\n", 512)
+		for i := range count {
+			msg := canonical.NewMessage(canonical.Assistant, canonical.Text(0, fmt.Sprint(i, text)))
+			record := canonical.NewRecord(turn, "message", &msg, now)
+			record.Provenance.Author = "assistant"
+			record.Metadata.Presentation = &canonical.Presentation{Displays: map[string]protocol.ToolDisplay{"read": display}}
+			if _, _, err := AppendCanonical(ctx, db, session.ID, record); err != nil {
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	var baseline uint64
+	for round := range 16 {
+		var ref weak.Pointer[canonical.Record]
+		var open, closed runtime.MemStats
+		if err := storage.Node.Read(ctx, func(db *sql.Conn) error {
+			state, err := LoadAgentState(ctx, db, session.ID)
+			if err != nil {
+				return err
+			}
+			if len(state.Records) != count || state.Records[count-1].Metadata.Presentation.Displays["read"].Locales["locale-23"] != "Read file 23" {
+				return fmt.Errorf("incomplete history in round %d", round+1)
+			}
+			ref = weak.Make(&state.Records[0])
+			runtime.GC()
+			runtime.ReadMemStats(&open)
+			runtime.KeepAlive(state)
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+		runtime.GC()
+		runtime.ReadMemStats(&closed)
+		if round == 0 {
+			baseline = closed.HeapAlloc
+		}
+		t.Logf("round=%d open=%d KiB closed=%d KiB growth=%d KiB", round+1, open.HeapAlloc>>10, closed.HeapAlloc>>10, (int64(closed.HeapAlloc)-int64(baseline))/1024)
+		if ref.Value() != nil || closed.HeapAlloc > baseline+4<<20 {
+			t.Fatalf("history retained after round %d", round+1)
+		}
 	}
 }

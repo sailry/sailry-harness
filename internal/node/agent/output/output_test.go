@@ -321,3 +321,29 @@ func TestFilePreviewFitsUpTo48KiBAndPaginatesAbove(t *testing.T) {
 		}
 	})
 }
+
+func BenchmarkColdJSONResult(b *testing.B) {
+	records := []canonical.Record{resultRecord("json", map[string]any{"body": strings.Repeat("sample", 1024)}, canonical.JSON)}
+	b.ReportAllocs()
+	for b.Loop() {
+		var cache Cache
+		cache.Project(records)
+	}
+}
+
+func TestJSONProjectionKeepsOriginalOnlyWhileStructured(t *testing.T) {
+	plain := resultRecord("null", nil, canonical.JSON)
+	onlyResponse(&plain).Result.Value = json.RawMessage(" null ")
+	// The text fits alone but the combined text and structured result do not.
+	large := resultRecord("large", strings.Repeat("x", MaxBytes/2), canonical.JSON)
+	var cache Cache
+	for range 2 {
+		projected := cache.Project([]canonical.Record{plain, large})
+		if tr := onlyResponse(&projected[0]); tr.Format != canonical.JSON || string(tr.Result.Value) != " null " {
+			t.Fatal("unchanged null result lost its original wire form")
+		}
+		if tr := onlyResponse(&projected[1]); tr.Format != canonical.MCP || projectedText(projected[1]) != string(onlyResponse(&large).Result.Value) {
+			t.Fatal("removed structured value should leave the original text intact")
+		}
+	}
+}

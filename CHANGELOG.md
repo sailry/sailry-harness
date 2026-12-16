@@ -3,6 +3,14 @@
 Release entries supply the corresponding GitHub Release notes. A version is
 released only after its entry is here.
 
+## [0.5.1](https://github.com/sailry/sailry-harness/releases/tag/v0.5.1)
+
+- Let users search large skill repositories and archives, select individual skills by display name and expand descriptions on demand.
+- Use the current model's lowest supported reasoning effort for conversation summaries while preserving the regular turn setting.
+- Let delegated tasks reference images from the parent turn, with worktree and attachment ownership checks.
+- Extend connector account setup and support table sources in Feishu, Tencent Docs, DingTalk and WeCom. Expose contact approval checks for task routing.
+- Reduce memory pressure in conversation history, document previews and model requests. Recover from early exits of the optional computer helper during startup.
+
 ## [0.5.0](https://github.com/sailry/sailry-harness/releases/tag/v0.5.0)
 
 - Add long tasks to ordinary conversations. Remember the desktop preference across sessions, expose cancellable clock tools while a task is running, and use native Persistent support when the provider advertises it. Retire Goals.

@@ -21,16 +21,20 @@ import (
 // than built from Element.Loop, which runs at the display's rate.
 const FPS = 60
 
-// MyGo paints a whole window at the fastest requested rate. Keep continuous
-// status motion on one cadence without limiting input or transitions.
-const activityFPS = 30
-
 const sweepPeriod = 1500 * time.Millisecond
 
-// Progress still moves in a visible, unfocused window. MyGo rebuilds the
-// view when the window is hidden or shown again.
-func activityStill(c *ui.Context) bool {
-	return c.Preferences().ReduceMotion || c.WindowHidden()
+// ActivityFrameRate keeps looping indicators on a shared cadence. MyGo
+// repaints the window at the fastest requested rate. Keep progress visible
+// in unfocused windows without throttling user input or one-shot transitions.
+// Capture this during view construction, never from a retained paint callback.
+func ActivityFrameRate(c *ui.Context) float32 {
+	if c.Preferences().ReduceMotion || c.WindowHidden() {
+		return 0
+	}
+	if !c.WindowActive() {
+		return 15
+	}
+	return 30
 }
 
 func visibleMotionRect(p *ui.Painter, r ui.Rect) ui.Rect {
@@ -172,7 +176,8 @@ func (s *Sweep) Frame(row ui.Element) {
 // the theme's font and size as its base style, so the text and band use
 // the same baseline. Without a Frame, the band crosses e alone.
 func (s *Sweep) Text(c *ui.Context, e ui.Element, span ui.Span) ui.Element {
-	if activityStill(c) || span.Text == "" {
+	fps := ActivityFrameRate(c)
+	if fps == 0 || span.Text == "" {
 		return e
 	}
 	s.labels++
@@ -228,7 +233,7 @@ func (s *Sweep) Text(c *ui.Context, e ui.Element, span ui.Span) ui.Element {
 			pt.After(sweepPeriod - elapsed + enter)
 			return
 		}
-		pt.AnimationFrameRate(activityFPS)
+		pt.AnimationFrameRate(fps)
 		center := origin + float32(elapsed)/float32(sweepPeriod)*travel
 		label.fit(span, font, direction, r.W)
 		pt.Clip(r, 0, func() {
@@ -267,13 +272,14 @@ func AgentColor(c *ui.Context, id string) ui.Color {
 
 // Agent is an agent's procedural mark: one of eight SVG designs its ID picks,
 // drawn as an icon in color. Turning, it makes a 450 ms smoothstep revolution
-// each second (identicon::rotation), at activityFPS, and rests under Reduce
+// each second (identicon::rotation), at the activity frame rate, and rests under Reduce
 // Motion. Custom drawing: MyGo's Avatar draws initials, not procedural marks,
 // and Element.Loop runs at the display's rate.
 func Agent(c *ui.Context, id string, color ui.Color, turning bool, size float32) ui.Element {
 	shape, _ := identity(id)
 	svg := agentDesigns[shape]
-	if !turning || activityStill(c) {
+	fps := ActivityFrameRate(c)
+	if !turning || fps == 0 {
 		return ui.Icon(c, svg).FontSize(size).TextColor(color).Shrink(0)
 	}
 	return ui.Box(c).Size(size, size).Shrink(0).Draw(func(pt *ui.Painter, r ui.Rect) {
@@ -288,7 +294,7 @@ func Agent(c *ui.Context, id string, color ui.Color, turning bool, size float32)
 			pt.After(time.Second - elapsed)
 			return
 		}
-		pt.AnimationFrameRate(activityFPS)
+		pt.AnimationFrameRate(fps)
 		t := float32(elapsed) / float32(spin)
 		turn := t * t * (3 - 2*t) * 360
 		pt.Transform(ui.Rotation(turn), r.X+r.W/2, r.Y+r.H/2, func() { pt.Icon(svg, r, color) })

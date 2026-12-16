@@ -74,3 +74,7 @@ connector_guide_bitbucket: "在 Bitbucket「Personal settings → App passwords 
 connector_guide_linear: "在 Linear「Settings → Security & access → Personal API keys」创建个人 API Key 并填入下方"
 connector_guide_jira: "在 Atlassian 账户「安全 → API 令牌」创建令牌并填写 Jira 实例基础 URL；Jira Cloud Basic 认证请同时填写账户邮箱"
 connector_guide_plugin: "请按该连接器所属服务的开发者设置说明生成访问令牌或凭据并填入下方"
+connector_github_cli_empty: "未检测到 GitHub CLI 账号，请在执行端运行 gh auth login 或使用 Token"
+connector_guide_tencentdocs: "填写同一次腾讯文档授权的 Client ID、Open ID 和 Access Token"
+connector_guide_dingtable: "授予应用多维表权限，填写操作人的 Union ID"
+connector_guide_wecomtable: "授权应用访问智能表格，填写企业 ID 和应用密钥"

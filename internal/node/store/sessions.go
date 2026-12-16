@@ -18,6 +18,16 @@ import (
 const sessionTitleKey = "sailry.session_title"
 
 func ReadSession(ctx context.Context, db *sql.Conn, id protocol.SessionID) (protocol.Session, error) {
+	value, err := readSessionDefinition(ctx, db, id)
+	if err == nil {
+		value.Activity, err = readActivity(ctx, db, id)
+	}
+	return value, err
+}
+
+// The statistics budget needs the session configuration and roster, but
+// never the activity summary or its traversal of historical runs.
+func readSessionDefinition(ctx context.Context, db *sql.Conn, id protocol.SessionID) (protocol.Session, error) {
 	value := protocol.DefaultSession()
 	value.ID = id
 	var project sql.NullString
@@ -86,8 +96,7 @@ func ReadSession(ctx context.Context, db *sql.Conn, id protocol.SessionID) (prot
 		value.Delegation = &delegation
 	}
 	projectDiscussionSession(ctx, &value)
-	value.Activity, err = readActivity(ctx, db, id)
-	return value, err
+	return value, nil
 }
 
 // requireSession reports whether a session exists without loading it.

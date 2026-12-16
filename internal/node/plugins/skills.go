@@ -1,6 +1,7 @@
 package plugins
 
 import (
+	"path"
 	"slices"
 	"strings"
 	"unicode"
@@ -10,6 +11,8 @@ import (
 	"go.yaml.in/yaml/v3"
 )
 
+// MaxSkills limits one plugin package. Source discovery lists independent
+// packages and is bounded by the repository or archive capture limits.
 const MaxSkills = 64
 const MaxSkillDocumentBytes = 128 * 1024
 
@@ -153,6 +156,24 @@ func ParseSkill(data []byte, name string) (protocol.PluginSkill, error) {
 		}
 	}
 	return skill, nil
+}
+
+// Source discovery visits parents first. Check only ancestors so a large
+// catalog of sibling skills does not require a quadratic scan.
+func skipSkillDirectory(roots map[string]bool, directory string) bool {
+	if roots[""] {
+		return true
+	}
+	for dir := directory; dir != "" && dir != "." && dir != "/"; dir = path.Dir(dir) {
+		if roots[dir] {
+			return true
+		}
+		switch path.Base(dir) {
+		case ".git", "node_modules", "target", ".venv":
+			return true
+		}
+	}
+	return false
 }
 
 func DiscoverSkills(files map[string][]byte) ([]protocol.PluginSkill, []protocol.PluginIssue) {

@@ -74,7 +74,7 @@ func (p *worktreeDocumentPreview) draw(c *ui.Context, view *fileview.View, r *Ru
 				return true
 			}
 			if p.hasFallback {
-				p.document.Draw(c, file.ID)
+				p.document.DrawPanel(c, file.ID)
 				return true
 			}
 			return false

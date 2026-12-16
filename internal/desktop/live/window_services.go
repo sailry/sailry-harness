@@ -151,6 +151,7 @@ func (h *windowViewHost) services() view.Services {
 		OpenSource: h.openSource, OpenDestination: h.openDestination,
 		Upload: h.upload, Download: h.download, ReleaseStream: h.releaseStream,
 	}
+	services.OpenConnectorAccount = h.openConnectorAccount
 	h.installTerminalServices(&services)
 	return services
 }

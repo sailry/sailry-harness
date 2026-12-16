@@ -1,6 +1,7 @@
 package live
 
 import (
+	"strconv"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -572,4 +573,23 @@ func TestOverviewThumbnailBoundToInventory(t *testing.T) {
 			t.Fatal("closing the overview retained the thumbnail or its descriptor")
 		}
 	})
+}
+
+func BenchmarkSessionCheckpointOverview(b *testing.B) {
+	session := protocol.SessionID{1}
+	p := &workspaceProject{owner: protocol.Worktree{ID: protocol.WorktreeID{1}, Main: true}}
+	cp := p.sessionCheckpoints(session)
+	for i := range 128 {
+		id := strconv.Itoa(i)
+		cp.record(viewmodel.Checkpoint{ID: id})
+		cp.recordChanges(id, []conversation.ChangedFile{{Path: "main.go", Added: 1}})
+		cp.files[id] = []protocol.ConversationCheckpointFile{{Worktree: p.owner.ID, Path: "main.go"}}
+	}
+	b.ReportAllocs()
+	for b.Loop() {
+		changes := p.overviewChanges(session)
+		if len(changes) != 1 || changes[0].Added != 128 {
+			b.Fatal("incorrect checkpoint aggregation")
+		}
+	}
 }

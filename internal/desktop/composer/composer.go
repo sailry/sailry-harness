@@ -517,8 +517,8 @@ func (s *State) surface(c *ui.Context, ctx *Context, actions Actions, submit fun
 		kit.Raised(p, surface)
 	}
 	if beam := kit.BorderBeamLevel(surface, s.Running && s.Thinking && !ctx.Readonly); beam > 0 {
-		dark := p.Dark
-		over = append(over, func(pt *ui.Painter, r ui.Rect) { kit.BorderBeam(pt, r, radius, beam, dark) })
+		dark, fps := p.Dark, kit.ActivityFrameRate(c)
+		over = append(over, func(pt *ui.Painter, r ui.Rect) { kit.BorderBeamAtRate(pt, r, radius, beam, dark, fps) })
 	}
 	if len(over) > 0 {
 		surface.DrawOver(func(pt *ui.Painter, r ui.Rect) {

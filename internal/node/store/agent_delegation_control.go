@@ -538,11 +538,7 @@ func PendingGuidance(ctx context.Context, db *sql.Conn, recipient protocol.TurnI
 // locates it in the conversation; arguments are the ones that execute, which
 // such a package tool prepares.
 func GuideChild(ctx context.Context, db *sql.Conn, node protocol.NodeID, parent protocol.TurnID, identity canonical.ToolIdentity, arguments json.RawMessage, overlap bool, now time.Time) (ChildState, *AgentInvocation, []protocol.Event, error) {
-	var args struct {
-		Session *protocol.SessionID `json:"session"`
-		Message string              `json:"message"`
-		Overlap *bool               `json:"overlap"`
-	}
+	var args childGuidanceArguments
 	if operation, err := delegationOperation(ctx, db, parent, identity.Name); err != nil {
 		return ChildState{}, nil, nil, err
 	} else if operation != protocol.ToolOperationGuideAgent {

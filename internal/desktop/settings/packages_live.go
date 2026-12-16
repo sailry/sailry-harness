@@ -49,12 +49,13 @@ type PackageActions struct {
 }
 
 type SkillCandidate struct {
-	Name, Description string
-	Selected          bool
+	Name, Slug, Description string
+	Selected, Expanded      bool
 }
 
 type SkillSelection struct {
 	Open, Pending bool
+	Query         string
 	Candidates    []SkillCandidate
 	Install       func([]int, func(bool))
 	Cancel        func()

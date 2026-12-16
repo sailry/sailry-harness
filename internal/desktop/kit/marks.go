@@ -32,7 +32,7 @@ type markKey struct{}
 // mark creates a mark size across whose draw paints it cycles into its
 // motion, at rest when still.
 func mark(c *ui.Context, size float32, cycle time.Duration, draw func(p *ui.Painter, r ui.Rect, path *ui.Path, cycles float64, still bool)) ui.Element {
-	still := activityStill(c)
+	fps := ActivityFrameRate(c)
 	e := ui.Box(c).Size(size, size).Shrink(0).Role(ui.RoleProgress).Range(0, 1, -1)
 	now := c.Now()
 	k := ui.Local(e, markKey{}, func() markTimer { return markTimer{start: now} })
@@ -41,11 +41,11 @@ func mark(c *ui.Context, size float32, cycle time.Duration, draw func(p *ui.Pain
 			return
 		}
 		cycles := 0.0
-		if !still {
+		if fps > 0 {
 			cycles = float64(p.Now().Sub(k.start)) / float64(cycle)
-			p.AnimationFrameRate(activityFPS)
+			p.AnimationFrameRate(fps)
 		}
-		draw(p, r, &k.path, cycles, still)
+		draw(p, r, &k.path, cycles, fps == 0)
 	})
 	return e
 }

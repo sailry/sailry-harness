@@ -95,6 +95,11 @@ func lent(data []byte) Tolerance {
 // hand gives a nested value to its type's own decoder under the tolerance of
 // this decode.
 func (d *Decoder) hand(data []byte, target json.Unmarshaler) error {
+	if d.history != nil && d.tolerance == Authored {
+		if display, ok := target.(*ToolDisplay); ok {
+			return d.history.display(data, display)
+		}
+	}
 	if d.tolerance == Authored || len(data) == 0 {
 		return target.UnmarshalJSON(data)
 	}

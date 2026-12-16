@@ -119,7 +119,7 @@ func (manager *Manager) discoverRepositorySkills(ctx context.Context, source pro
 		return protocol.PluginSkillsDiscovery{}, err
 	}
 	candidates := []protocol.PluginSkillsCandidate{}
-	selectedDirectories := []string{}
+	roots := map[string]bool{}
 	for _, entry := range capture.entries {
 		if entry.directory || path.Base(entry.name) != "SKILL.md" {
 			continue
@@ -128,14 +128,7 @@ func (manager *Manager) discoverRepositorySkills(ctx context.Context, source pro
 		if directory == "." {
 			directory = ""
 		}
-		skip := false
-		for _, parent := range selectedDirectories {
-			skip = skip || parent == "" || strings.HasPrefix(directory, parent+"/")
-		}
-		for _, component := range strings.Split(directory, "/") {
-			skip = skip || slices.Contains([]string{".git", "node_modules", "target", ".venv"}, component)
-		}
-		if skip {
+		if skipSkillDirectory(roots, directory) {
 			continue
 		}
 		for _, issue := range capture.issues {
@@ -159,10 +152,7 @@ func (manager *Manager) discoverRepositorySkills(ctx context.Context, source pro
 		if selectedSkill == "" || selectedSkill == skill.Name {
 			candidates = append(candidates, protocol.PluginSkillsCandidate{Name: StandaloneSkillName(capture.source.Repository, fullPath), Path: fullPath, Skill: skill})
 		}
-		selectedDirectories = append(selectedDirectories, directory)
-		if len(candidates) > MaxSkills {
-			return protocol.PluginSkillsDiscovery{}, packageFault("skill repository has too many skills")
-		}
+		roots[directory] = true
 	}
 	if selectedSkill != "" && len(candidates) != 1 {
 		return protocol.PluginSkillsDiscovery{}, packageFault("skills.sh source did not select exactly one skill")

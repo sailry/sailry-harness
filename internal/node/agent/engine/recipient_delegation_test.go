@@ -87,6 +87,9 @@ func TestAddressedTeamUsesLeadModelAndInstructions(t *testing.T) {
 	if got := promptText(lead.calls[0]); !strings.Contains(got, team.Instructions) || !strings.Contains(got, draft.Message.Text) {
 		t.Fatalf("lead model request lost its capture: %s", got)
 	}
+	if strings.Contains(promptText(lead.calls[0]), squadCoordinatorPolicy) {
+		t.Fatal("a discussion recipient inherited the project squad workflow")
+	}
 	if len(lead.calls[0].Tools) != 0 {
 		t.Fatalf("group lead acquired tools without a scoped module: %+v", lead.calls[0].Tools)
 	}
@@ -665,6 +668,12 @@ func TestTeamSessionUnaddressedTurnSurvivesBrokenUnusedMemberModel(t *testing.T)
 	f.waitRun(turn.ID, protocol.ConversationStatusCompleted)
 	if main.count() != 1 {
 		t.Fatalf("expected normal unaddressed turn to succeed, main.count=%d", main.count())
+	}
+	got := promptText(main.calls[0])
+	for _, rule := range []string{"each deliverable one owner", "once its inputs are ready", "against its acceptance criteria", "one consolidated verification pass"} {
+		if strings.Count(got, rule) != 1 {
+			t.Errorf("team request should contain %q once", rule)
+		}
 	}
 }
 

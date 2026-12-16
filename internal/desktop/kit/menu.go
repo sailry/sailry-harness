@@ -364,7 +364,12 @@ func (m *Menu) rows(c *ui.Context, parts ui.MenuParts, o MenuOptions, ch *choice
 			Icon: it.icon, Tint: it.tint,
 			Checked: it.checked, Warning: it.warning, Disabled: it.disabled, Highlighted: row.Highlighted()}
 		if it.description != "" {
-			choiceLook(c, row.MaxWidth(400), described)
+			if o.Match {
+				row.FillWidth()
+			} else {
+				row.MaxWidth(400)
+			}
+			choiceLook(c, row, described)
 		} else {
 			row.Height(30)
 		}

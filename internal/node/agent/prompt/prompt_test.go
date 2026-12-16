@@ -193,7 +193,7 @@ func TestParentProgressInstructionsAreRecipientScoped(t *testing.T) {
 			if strings.Contains(child, report) || strings.Contains(child, link) || strings.Contains(child, initialPlan) || strings.Contains(child, revisePlan) {
 				t.Error("child prompt includes parent progress instructions")
 			}
-			for _, phrase := range []string{"returns to the parent agent, not the user", "assigned goal", "what remains unverified"} {
+			for _, phrase := range []string{"returns to the parent agent, not the user", "assigned goal", "what remains unverified", "which acceptance criteria you checked", "tell the parent what to check first"} {
 				if !strings.Contains(child, phrase) {
 					t.Errorf("child prompt is missing %q", phrase)
 				}

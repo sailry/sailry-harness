@@ -792,3 +792,49 @@ func TestPackageCatalogAndSources(t *testing.T) {
 		t.Fatal("forced catalog refresh hid its failure")
 	}
 }
+
+func TestLargeSkillSourceSelection(t *testing.T) {
+	if !SkillsEnabled {
+		t.Skip("skills disabled")
+	}
+	root := t.TempDir()
+	repo, err := git.PlainInit(root, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tree, err := repo.Worktree()
+	if err != nil {
+		t.Fatal(err)
+	}
+	files := map[string][]byte{}
+	for i := 0; i < 83; i++ {
+		name := fmt.Sprintf("movement-%02d", i)
+		path := "skills/" + name + "/SKILL.md"
+		doc := "---\nname: " + name + "\ndescription: Example\n---\nBody"
+		packageFixture(t, root, path, doc)
+		files[path] = []byte(doc)
+	}
+	if _, err = tree.Add("."); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = tree.Commit("Skills", &git.CommitOptions{Author: &object.Signature{Name: "Fixture", Email: "fixture@example.test", When: time.Unix(0, 0)}}); err != nil {
+		t.Fatal(err)
+	}
+	m := NewManager(t.TempDir())
+	d, err := m.DiscoverRepositorySkills(t.Context(), protocol.PluginSkillsSource{Repository: root})
+	if err != nil || len(d.Skills) != len(files) {
+		t.Fatalf("Git candidates: %d, %v", len(d.Skills), err)
+	}
+	c := d.Skills[82]
+	info, err := m.InstallRepositorySkill(t.Context(), d.Source, c.Path, c.Name)
+	if err != nil || len(info.Skills) != 1 || info.Skills[0].Name != "movement-82" {
+		t.Fatalf("last selection: %v, %v", info.Skills, err)
+	}
+	imported, err := discoverImportedSkills(files)
+	if err != nil || len(imported) != len(files) || imported[82].Skill.Name != c.Skill.Name {
+		t.Fatalf("import candidates: %d, %v", len(imported), err)
+	}
+	if _, issues := DiscoverSkills(files); len(issues) == 0 {
+		t.Fatal("single package limit was lost")
+	}
+}

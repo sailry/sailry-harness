@@ -33,6 +33,13 @@ func TestResponseInputWire(t *testing.T) {
 	image := map[string]any{"type": "input_image", "detail": "auto", "image_url": "data:image/png;base64,+/8="}
 	input := []any{
 		map[string]any{"type": "message", "role": "user", "content": "a < b && c"},
+		map[string]any{"type": "function_call", "name": "read", "call_id": "a", "arguments": `{"path":"a<&b"}`},
+		map[string]any{"type": "function_call_output", "call_id": "a", "output": "<data>\n&\t"},
+		map[string]any{"type": "function_call_output", "call_id": "b", "output": ""},
+		map[string]any{"type": "function_call_output", "call_id": "c", "output": "\xff"},
+		map[string]any{"type": "reasoning", "id": "r", "encrypted_content": "<data>", "summary": []any{map[string]any{"type": "summary_text", "text": "<&>"}}},
+		map[string]any{"type": "reasoning", "id": "r2", "encrypted_content": "", "summary": []any{}},
+		map[string]any{"type": "reasoning", "id": "r3", "encrypted_content": "abc", "summary": []any{}, "status": "completed"},
 		output("one", map[string]any{"type": "input_text", "text": "<captured>"}, image),
 		output("native", map[string]any{"value": json.RawMessage(`1.000`)}),
 		map[string]any{"type": "function_call_output", "status": "completed", "call_id": "two", "output": []any{image}},
@@ -258,4 +265,23 @@ func TestToolResultMedia(t *testing.T) {
 			t.Errorf("message roles = %v", roles)
 		}
 	})
+}
+
+func BenchmarkResponseHistoryWire(b *testing.B) {
+	var input []any
+	signature := strings.Repeat("x", 8192)
+	result := strings.Repeat("line with \"escaped\" text <a>&\n", 256)
+	for range 96 {
+		input = append(input,
+			map[string]any{"type": "reasoning", "id": "r", "encrypted_content": signature, "summary": []any{map[string]any{"type": "summary_text", "text": "details"}}},
+			map[string]any{"type": "function_call", "call_id": "id", "name": "read", "arguments": `{"path":"fixture"}`},
+			map[string]any{"type": "function_call_output", "call_id": "id", "output": result})
+	}
+	body := map[string]any{"input": input, "stream": true}
+	b.ReportAllocs()
+	for b.Loop() {
+		if _, err := encodeSourceFields("responses", body, []string{"input", "stream"}, fantasy.Call{}); err != nil {
+			b.Fatal(err)
+		}
+	}
 }

@@ -34,6 +34,9 @@ func TestSpawnGuidancePreservesSelectedTeamInstructions(t *testing.T) {
 			if spawn == nil || !strings.Contains(spawn.Definition.Description, test.description) {
 				t.Fatal("spawn description did not preserve the selected team's permission")
 			}
+			if strings.Count(spawn.Definition.Description, spawnBrief) != 1 || !strings.Contains(spawnBrief, "acceptance criteria") {
+				t.Fatal("expected one assignment brief with acceptance criteria")
+			}
 			if roster := f.r.delegationRoster(x, store.AgentState{}); !strings.Contains(roster, teamPermission) {
 				t.Fatalf("roster did not preserve the selected team's permission: %s", roster)
 			}

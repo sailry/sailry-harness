@@ -253,19 +253,20 @@ func Navigation(c *ui.Context, s *State) {
 	}
 	s.current = s.Current()
 	s.syncRows(s.rowCurrent())
+	var sections []Section
+	if s.Sections != nil {
+		sections = s.Sections(c)
+	}
+
 	kit.SidebarPane{
 		Key: "sessions",
 		Header: func() {
-			s.workspaceHeader(c)
+			s.workspaceHeader(c, sections)
 		},
 		Footer: func() {
 			s.footer(c)
 		},
 	}.DrawGrouped(c, func() {
-		var sections []Section
-		if s.Sections != nil {
-			sections = s.Sections(c)
-		}
 		pinned := s.pinned()
 		if len(sections) > 0 || len(pinned) > 0 {
 			// Leave most of the sidebar for projects even with long Bot threads.

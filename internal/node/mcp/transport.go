@@ -24,17 +24,18 @@ import (
 )
 
 type Launch struct {
-	Kind           string
-	Command        string
-	Args           []string
-	Env            map[string]string
-	Directory      string
-	URL            string
-	Headers        map[string]string
-	OAuth          auth.OAuthHandler
-	Client         *http.Client
-	Environment    []string
-	OnToolsChanged func()
+	Kind            string
+	ProtocolVersion string
+	Command         string
+	Args            []string
+	Env             map[string]string
+	Directory       string
+	URL             string
+	Headers         map[string]string
+	OAuth           auth.OAuthHandler
+	Client          *http.Client
+	Environment     []string
+	OnToolsChanged  func()
 }
 
 func (launch Launch) identity() any {
@@ -44,7 +45,7 @@ func (launch Launch) identity() any {
 			environment[name] = value
 		}
 	}
-	return []any{launch.Kind, launch.Command, launch.Args, environment, launch.Directory, launch.URL, launch.Headers, launch.Environment}
+	return []any{launch.Kind, launch.Command, launch.Args, environment, launch.Directory, launch.URL, launch.Headers, launch.Environment, launch.ProtocolVersion}
 }
 
 func Open(ctx context.Context, launch Launch, elicit func(context.Context, *sdk.ElicitRequest) (*sdk.ElicitResult, error)) (*sdk.ClientSession, error) {
@@ -93,7 +94,7 @@ func Open(ctx context.Context, launch Launch, elicit func(context.Context, *sdk.
 	default:
 		return nil, invalid("unsupported MCP transport")
 	}
-	session, err := client.Connect(ctx, transport, nil)
+	session, err := client.Connect(ctx, transport, &sdk.ClientSessionOptions{ProtocolVersion: launch.ProtocolVersion})
 	if err != nil {
 		var fault *protocol.Fault
 		if errors.As(err, &fault) {
@@ -106,6 +107,10 @@ func Open(ctx context.Context, launch Launch, elicit func(context.Context, *sdk.
 	}
 	return session, nil
 }
+
+// StdioHandshakeExit identifies a helper that terminated during initialize,
+// before any tool calls could have been sent.
+const StdioHandshakeExit = "MCP process exited before handshake completed"
 
 func classifyConnectError(kind string, err error, status int) string {
 	if err != nil {
@@ -167,7 +172,7 @@ func classifyConnectError(kind string, err error, status int) string {
 		return "MCP server protocol version is not supported"
 	}
 	if kind == "stdio" && (errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) || strings.Contains(msg, "connection closed")) {
-		return "MCP process exited before handshake completed"
+		return StdioHandshakeExit
 	}
 	return "MCP server is unavailable"
 }

@@ -1721,7 +1721,8 @@ func botAvatarCustom(c *ui.Context, opts BotAvatarOptions, animateOnHover bool) 
 		})
 	}
 
-	paused := opts.Paused || activityStill(c) || animateOnHover && !box.Hovered()
+	fps := ActivityFrameRate(c)
+	paused := opts.Paused || fps == 0 || animateOnHover && !box.Hovered()
 	box.Draw(func(pt *ui.Painter, r ui.Rect) {
 		var pose botPose
 		if paused {
@@ -1734,6 +1735,11 @@ func botAvatarCustom(c *ui.Context, opts BotAvatarOptions, animateOnHover bool) 
 				}
 				sim.lastRest = r
 			}
+		} else if visible := visibleMotionRect(pt, r); visible.W <= 0 || visible.H <= 0 {
+			// A hop or antenna can still cross the clip edge. Paint the last
+			// pose without keeping the entire window ticking offscreen.
+			sim.lastNow = time.Time{}
+			pose = sim.pose
 		} else {
 			now := pt.Now()
 			if !sim.lastNow.IsZero() {
@@ -1744,7 +1750,7 @@ func botAvatarCustom(c *ui.Context, opts BotAvatarOptions, animateOnHover bool) 
 			}
 			sim.lastNow = now
 			pose = sim.pose
-			pt.AnimationFrameRate(30)
+			pt.AnimationFrameRate(fps)
 		}
 		drawRuneglowFlat(pt, r, sim, pose, shape, bodyColor, ink, face, depth, shadow)
 	})

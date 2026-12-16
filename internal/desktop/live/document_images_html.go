@@ -37,7 +37,7 @@ func (d *documentImages) inlineHTML(source string) string {
 			// sources; decoding it again could only drop it past the cache
 			// limit, as several animated pictures would.
 			if token.DataAtom == atom.Img && attribute.Key == "src" && !strings.HasPrefix(strings.TrimSpace(attribute.Val), "data:") {
-				image := d.localImage(attribute.Val)
+				image := d.localImage(attribute.Val, documentImageHTML)
 				if image.err != nil {
 					// The browser keeps the original alt text as the placeholder.
 					continue

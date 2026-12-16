@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/sailry/sailry-harness/internal/node/agent/toolapi"
 	"github.com/sailry/sailry-harness/internal/node/contract"
@@ -271,5 +272,44 @@ func TestBotServiceActionsAndRedaction(t *testing.T) {
 	}
 	if len(snap.Channels) != 1 || len(snap.BuiltinDrivers) != len(bot.ChannelDrivers) {
 		t.Fatalf("unexpected state snapshot: %+v", snap)
+	}
+}
+
+type approvalHost struct {
+	fakeHost
+	grant protocol.StandingApproval
+}
+
+func (*approvalHost) Now() time.Time { return time.UnixMilli(100) }
+func (h *approvalHost) ListStandingApprovals(context.Context, *protocol.ProjectID) ([]protocol.StandingApproval, error) {
+	return []protocol.StandingApproval{h.grant}, nil
+}
+
+func TestHasContactDispatchApproval(t *testing.T) {
+	project, other := protocol.ProjectID{1}, protocol.ProjectID{2}
+	expired, limit := int64(99), uint64(1)
+	owner := &approvalHost{}
+	caller := &fakeHost{svc: &BotService{host: owner}}
+	for _, tc := range []struct {
+		name    string
+		modify  func(*protocol.StandingApproval)
+		allowed bool
+	}{
+		{"project", func(*protocol.StandingApproval) {}, true},
+		{"global", func(g *protocol.StandingApproval) { g.Scope.Project = nil }, true},
+		{"other project", func(g *protocol.StandingApproval) { g.Scope.Project = &other }, false},
+		{"other module", func(g *protocol.StandingApproval) { g.Module = "other" }, false},
+		{"other operation", func(g *protocol.StandingApproval) { g.Operation = protocol.ToolOperationCreateProjectTodo }, false},
+		{"expired", func(g *protocol.StandingApproval) { g.ExpiresAtMs = &expired }, false},
+		{"revoked", func(g *protocol.StandingApproval) { g.RevokedAtMs = &expired }, false},
+		{"exhausted", func(g *protocol.StandingApproval) { g.MaxUses, g.Uses = &limit, limit }, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			owner.grant = protocol.StandingApproval{Module: ModuleID, Operation: protocol.ToolOperationStartProjectTask, Scope: protocol.StandingApprovalScope{Project: &project}}
+			tc.modify(&owner.grant)
+			if ok, err := HasContactDispatchApproval(t.Context(), caller, project); err != nil || ok != tc.allowed {
+				t.Fatalf("allowed = %t, %v", ok, err)
+			}
+		})
 	}
 }

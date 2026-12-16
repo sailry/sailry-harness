@@ -232,3 +232,19 @@ func TestPreviewDialogReleasesEditorOnClose(t *testing.T) {
 		}
 	}
 }
+
+func TestDocumentPanelPageWidth(t *testing.T) {
+	bitmap := ui.NewBitmap(image.NewNRGBA(image.Rect(0, 0, 100, 120)))
+	defer bitmap.Update(image.NewRGBA(image.Rectangle{}))
+	doc := Document{pages: []*ui.Bitmap{bitmap}}
+	for _, width := range []int{360, 700} {
+		tt := ui.NewTester(func(c *ui.Context) { theme.Apply(c, "", theme.Dark); doc.DrawPanel(c, "pdf") }, width, 1000)
+		tt.SetLocale("en")
+		tt.Frame()
+		tt.Frame()
+		page, ok := tt.AccessByRole(ui.RoleImage, i18n.In("en", "artifact_preview_page", "page", "1"))
+		if !ok || page.Bounds.X != 0 || page.Bounds.W != float32(width) || page.Bounds.H != float32(width*120/100) {
+			t.Fatalf("page does not fill %d DIP: %v", width, page.Bounds)
+		}
+	}
+}

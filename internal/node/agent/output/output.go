@@ -138,7 +138,7 @@ func (cache *Cache) Project(records []canonical.Record) []canonical.Record {
 		response *canonical.ToolResponse
 		identity identity
 	}
-	sources := []source{}
+	sources := make([]source, 0, min(len(cache.entries), len(projected)))
 	for i := range projected {
 		filterAudience(&projected[i], false)
 		record := &projected[i]
@@ -253,8 +253,9 @@ func projectResponse(response *canonical.ToolResponse, visible bool, reads *file
 	slots.bounded = bound(envelope, source, tail, response.Format == canonical.JSON)
 	if _, kept := envelope["structuredContent"]; !kept {
 		slots.removedField = "/structuredContent"
-	}
-	if response.Format == canonical.JSON && reflect.DeepEqual(envelope, resultEnvelope(response)) {
+	} else if response.Format == canonical.JSON {
+		// Both preview and bound remove structuredContent when they rewrite a
+		// plain JSON result. Otherwise keep the original bytes without decoding again.
 		return
 	}
 	body := json.RawMessage(encoded(envelope))

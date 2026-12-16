@@ -170,19 +170,42 @@ func (node *Node) connectorAccountHTTP(ctx context.Context, pkg protocol.PluginR
 		return moduleapi.HTTPResponse{}, sanitizeConnectorError(err, collectConnectorSecrets(record, nil, nil))
 	}
 
-	headers, protected, err := applyConnectorHTTPInjections(callerHeaders, record, declaration, plan, grant)
-	if err != nil {
-		return moduleapi.HTTPResponse{}, sanitizeConnectorError(err, protected)
-	}
-	if headers.Get("User-Agent") == "" {
-		headers.Set("User-Agent", connectorHTTPDefaultUserAgent)
-	}
-
 	transport, customTransport := node.connectorHTTPTransport()
 	reqCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	if !customTransport {
 		reqCtx = context.WithValue(reqCtx, connectorTargetHostKey{}, targetURL.Hostname())
+	}
+
+	bitable := store.IsNativeConnectorReference(pkg) && pkg.Name == "bitable" && record.Connector == "bitable"
+	table := store.IsNativeConnectorReference(pkg) && pkg.Name == record.Connector && (pkg.Name == "tencentdocs" || pkg.Name == "dingtable" || pkg.Name == "wecomtable")
+	if table {
+		if err := node.prepareTableRequest(reqCtx, transport, &record, targetURL, req.Method, callerHeaders); err != nil {
+			return moduleapi.HTTPResponse{}, err
+		}
+	}
+	if bitable {
+		if targetOrigin != "https://open.feishu.cn" || !strings.HasPrefix(targetURL.Path, "/open-apis/bitable/v1/") {
+			return moduleapi.HTTPResponse{}, &protocol.Fault{Code: protocol.ErrorCodePermissionDenied, Message: "Bitable API required"}
+		}
+		tenant, err := feishuTenantToken(reqCtx, transport, record.Fields["app_id"], record.Secrets["token"])
+		if err != nil {
+			return moduleapi.HTTPResponse{}, err
+		}
+		// Only inject the tenant token. Keep both values in the redaction set.
+		record.Secrets = map[string]protocol.Secret{"token": tenant, "app_secret": record.Secrets["token"]}
+	}
+	headers, protected, err := applyConnectorHTTPInjections(callerHeaders, record, declaration, plan, grant)
+	if err != nil {
+		return moduleapi.HTTPResponse{}, sanitizeConnectorError(err, protected)
+	}
+	if table && pkg.Name == "wecomtable" {
+		// WeCom requires a query token. Never send it as a header too.
+		targetURL.RawQuery = url.Values{"access_token": {headers.Get("Access-Token")}}.Encode()
+		headers.Del("Access-Token")
+	}
+	if headers.Get("User-Agent") == "" {
+		headers.Set("User-Agent", connectorHTTPDefaultUserAgent)
 	}
 
 	var bodyReader io.Reader
@@ -207,6 +230,9 @@ func (node *Node) connectorAccountHTTP(ctx context.Context, pkg protocol.PluginR
 	client := &http.Client{
 		Transport: transport,
 		CheckRedirect: func(next *http.Request, via []*http.Request) error {
+			if bitable || table {
+				return http.ErrUseLastResponse
+			}
 			if len(via) > connectorHTTPMaxRedirects {
 				return &protocol.Fault{Code: protocol.ErrorCodeLimitExceeded, Message: "connector HTTP request exceeded redirect limit"}
 			}
@@ -676,4 +702,32 @@ func sanitizeConnectorError(err error, secrets []string) error {
 		return &protocol.Fault{Code: protocol.ErrorCodeUnavailable, Message: "connector HTTP request timed out"}
 	}
 	return &protocol.Fault{Code: protocol.ErrorCodeUnavailable, Message: "connector HTTP operation failed"}
+}
+
+// The app secret is only sent to Feishu's fixed token endpoint. The caller
+// and any subsequently injected requests receive no app credentials.
+func feishuTenantToken(ctx context.Context, transport http.RoundTripper, app string, secret protocol.Secret) (protocol.Secret, error) {
+	failure := &protocol.Fault{Code: protocol.ErrorCodeUnavailable, Message: "Feishu app authentication failed"}
+	if app == "" || secret.Expose() == "" {
+		return protocol.Secret{}, failure
+	}
+	body, _ := json.Marshal(map[string]string{"app_id": app, "app_secret": secret.Expose()})
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "https://open.feishu.cn/open-apis/auth/v3/tenant_access_token/internal", bytes.NewReader(body))
+	if err != nil {
+		return protocol.Secret{}, failure
+	}
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := transport.RoundTrip(req)
+	if err != nil {
+		return protocol.Secret{}, failure
+	}
+	defer resp.Body.Close()
+	var result struct {
+		Code  *int   `json:"code"`
+		Token string `json:"tenant_access_token"`
+	}
+	if resp.StatusCode != http.StatusOK || json.NewDecoder(io.LimitReader(resp.Body, 65536)).Decode(&result) != nil || result.Code == nil || *result.Code != 0 || result.Token == "" {
+		return protocol.Secret{}, failure
+	}
+	return protocol.NewSecret(result.Token), nil
 }

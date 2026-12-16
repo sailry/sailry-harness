@@ -3,6 +3,7 @@ package live
 import (
 	"encoding/hex"
 	"encoding/json"
+	"slices"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
@@ -457,9 +458,17 @@ func (r *Runtime) undoWorkspaceTurn(x *conversationActions, turn, relative strin
 // (the empty path) once every file is. It is the same after a restart, a
 // session switch and on another controller.
 func (c *workspaceCheckpoints) undone(turn string, worktree protocol.WorktreeID) map[string]bool {
+	// Most turns have no restored files. Avoid building and then deleting
+	// a map for every such turn on every overview frame.
+	files := c.files[turn]
+	if !slices.ContainsFunc(files, func(f protocol.ConversationCheckpointFile) bool {
+		return f.Worktree == worktree && f.Restored
+	}) {
+		return nil
+	}
 	var out map[string]bool
 	all := false
-	for _, file := range c.files[turn] {
+	for _, file := range files {
 		if file.Worktree != worktree {
 			continue
 		}
@@ -481,6 +490,17 @@ func (c *workspaceCheckpoints) undone(turn string, worktree protocol.WorktreeID)
 	}
 	return out
 }
+
+func (c *workspaceCheckpoints) markRestored(turn, relative string, worktree protocol.WorktreeID) {
+	for i := range c.files[turn] {
+		file := &c.files[turn][i]
+		if file.Worktree == worktree && (relative == "" || file.Path == relative) {
+			file.Restored = true
+			c.overview = nil
+		}
+	}
+}
+
 func (p *workspaceProject) restoreTurn(session protocol.SessionID, turn, relative string, done func(bool)) {
 	checkpoints := p.checkpointSessions[session]
 	commands := []protocol.Command{}
@@ -519,12 +539,7 @@ func (p *workspaceProject) restoreTurn(session protocol.SessionID, turn, relativ
 		delete(p.restoreBatches, key)
 		// The Node answered every restore; its list says the same when read again.
 		if current := p.checkpointSessions[session]; current != nil {
-			for i := range current.files[turn] {
-				file := &current.files[turn][i]
-				if file.Worktree == p.owner.ID && (relative == "" || file.Path == relative) {
-					file.Restored = true
-				}
-			}
+			current.markRestored(turn, relative, p.owner.ID)
 		}
 		p.refresh()
 	})

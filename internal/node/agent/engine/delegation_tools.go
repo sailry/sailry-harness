@@ -17,7 +17,9 @@ import (
 
 const rolelessSpawnCondition = "only if no team is selected or the selected team's instructions allow delegation without a role"
 
-const spawnSchema = `{"type":"object","additionalProperties":false,"required":["task"],"properties":{"session":{"type":"string","pattern":"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$","description":"Exact session ID of an idle child to continue; omit for a new child"},"role":{"type":["string","null"],"description":"Exact roster role key for a new child. Omit or pass null to use this turn's model ` + rolelessSpawnCondition + `. Omit when continuing an idle child."},"task":{"type":"string","description":"Goal, scope, expected result and established findings"},"title":{"type":"string","minLength":1,"description":"Short single-line label for the child"},"background":{"type":"boolean","description":"Not owned by this turn; the result arrives as a later notice"},"overlap":{"type":"boolean","description":"Continue parent work while this foreground child runs. Defaults to true in Flagship. Set false if the next parent step needs its result."},"worktree":{"type":["string","null"],"description":"Registered worktree ID for a new child; defaults to this turn's worktree"},"isolate":{"type":"boolean","description":"Create an isolated Git worktree and branch for this new child so parallel edits do not conflict with the parent or sibling children."}}}`
+const childAttachmentsSchema = `"attachments":{"type":"array","items":{"type":"string"},"maxItems":8,"uniqueItems":true,"description":"Exact attachment IDs from this turn's Attachment references to send to a same-worktree child. Include only files needed for this task. Omitted: forward IDs explicitly mentioned in the task or message. Pass [] to send none."}`
+
+const spawnSchema = `{"type":"object","additionalProperties":false,"required":["task"],"properties":{` + childAttachmentsSchema + `,"session":{"type":"string","pattern":"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$","description":"Exact session ID of an idle child to continue; omit for a new child"},"role":{"type":["string","null"],"description":"Exact roster role key for a new child. Omit or pass null to use this turn's model ` + rolelessSpawnCondition + `. Omit when continuing an idle child."},"task":{"type":"string","description":"Goal, scope, inputs, expected result, acceptance criteria and stop condition"},"title":{"type":"string","minLength":1,"description":"Short single-line label for the child"},"background":{"type":"boolean","description":"Not owned by this turn; the result arrives as a later notice"},"overlap":{"type":"boolean","description":"Continue parent work while this foreground child runs. Defaults to true in Flagship. Set false if the next parent step needs its result."},"worktree":{"type":["string","null"],"description":"Registered worktree ID for a new child; defaults to this turn's worktree"},"isolate":{"type":"boolean","description":"Create an isolated Git worktree and branch for this new child so parallel edits do not conflict with the parent or sibling children."}}}`
 const listSubagentsSchema = `{"type":"object","additionalProperties":false,"properties":{"before":{"type":"string","pattern":"^[1-9][0-9]{0,18}$","description":"Use next_before from the preceding page"},"limit":{"type":"integer","minimum":1,"maximum":50,"default":20}}}`
 
 func delegationAvailable(x *execution) bool {
@@ -63,10 +65,8 @@ func spawnDescriptionFor(x *execution, usable []protocol.RoleProfile) string {
 	} else if len(x.inv.Turn.Roles.Profiles) > 0 {
 		roleSentence = "No roles from the captured team are available for new children in this turn; omit role to use this turn's model."
 	}
-	paragraph2 := "Give each child its goal, disjoint scope, known path:line facts, expected output, and stop condition (keep child verification scoped to its own touched files/package; run broader or full-suite checks once after integration). " +
-		roleSentence +
+	return spawnGuidance + "\n\n" + spawnBrief + " " + roleSentence +
 		" Children inherit the worktree, mode, model settings, and permissions and cannot delegate. Use guide_agent for follow-ups; to continue an idle child with spawn_agent, pass its exact session ID and omit role. Do not restart user-stopped or cancelled children unless asked."
-	return spawnGuidance + "\n\n" + paragraph2
 }
 
 func (r *Runtime) delegationTools(x *execution) []Tool {
@@ -82,7 +82,7 @@ func (r *Runtime) delegationTools(x *execution) []Tool {
 		case "spawn_agent":
 			schema = spawnSchema
 		case "guide_agent":
-			schema = `{"type":"object","properties":{"session":{"type":"string"},"message":{"type":"string","minLength":1},"overlap":{"type":"boolean","description":"Continue parent work while an idle child runs its new task. Defaults to true in Flagship. Guidance to an already running child returns immediately."}},"required":["session","message"],"additionalProperties":false}`
+			schema = `{"type":"object","properties":{` + childAttachmentsSchema + `,"session":{"type":"string"},"message":{"type":"string","minLength":1},"overlap":{"type":"boolean","description":"Continue parent work while an idle child runs its new task. Defaults to true in Flagship. Guidance to an already running child returns immediately."}},"required":["session","message"],"additionalProperties":false}`
 		default:
 			schema = `{"type":"object","properties":{"session":{"type":"string"},"turn":{"type":"string","description":"Exact execution from list_subagents or a completion notice; omit for the current execution"}},"required":["session"],"additionalProperties":false}`
 		}

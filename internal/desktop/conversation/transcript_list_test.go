@@ -514,3 +514,31 @@ func TestDockedSlotOlderMarkerTriggersLoadOlder(t *testing.T) {
 		t.Fatalf("expected LoadOlder to fire for visible older marker in DockedSlot, got %d", rec.older)
 	}
 }
+
+// MyGo registers each new handle for the lifetime of its window. Switching a
+// single pane needs at most the current set and the previous frame's set.
+func TestTranscriptBindingsBoundedAcrossSessions(t *testing.T) {
+	s := New()
+	id := "first"
+	turns := []Turn{{ID: "turn", User: "Read history", InputOnly: true}}
+	sess := &Session{Older: 1, OlderFailed: true}
+	actions := &still{}
+	tt := ui.NewTester(func(c *ui.Context) {
+		defer s.FinishFrame()
+		theme.Apply(c, "", theme.Light)
+		View(c, s, id, turns, sess, actions)
+	}, 600, 400)
+	layouts, scrolls, markers := map[ui.Handle]bool{}, map[ui.Handle]bool{}, map[ui.Handle]bool{}
+	for i := range 64 {
+		id = fmt.Sprint("session-", i)
+		tt.Frame()
+		l := s.lists[id]
+		if l == nil || l.layout.Handle == (ui.Handle{}) || l.scroll.Handle == (ui.Handle{}) || l.olderMarker == (ui.Handle{}) {
+			t.Fatal("incomplete mounted transcript")
+		}
+		layouts[l.layout.Handle], scrolls[l.scroll.Handle], markers[l.olderMarker] = true, true, true
+	}
+	if len(layouts) > 2 || len(scrolls) > 2 || len(markers) > 2 {
+		t.Fatalf("single-pane handle count grew: layout=%d scroll=%d marker=%d", len(layouts), len(scrolls), len(markers))
+	}
+}

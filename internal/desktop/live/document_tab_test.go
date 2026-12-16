@@ -10,6 +10,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/conversation"
 	"github.com/sailry/sailry-harness/internal/desktop/fileview"
+	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/shell"
 	view "github.com/sailry/sailry-harness/internal/desktop/viewapi"
 	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
@@ -347,5 +348,78 @@ func TestSafePreviewBaseName(t *testing.T) {
 		if got := safePreviewBaseName(input); got != want {
 			t.Errorf("safePreviewBaseName(%q) = %q, want %q", input, got, want)
 		}
+	}
+}
+
+func TestDocumentTabHTMLPreviewAndSource(t *testing.T) {
+	rt, host, drain := newDocumentTabTestHarness(t)
+	rt.browser = &browserState{available: true, documents: map[string]*documentView{}}
+	if !host.openDocumentTab(view.DocumentTabSpec{Key: "html", Name: "report.HTM", Data: []byte("<!doctype html><h1>Report</h1>")}) {
+		t.Fatal("HTML tab unavailable")
+	}
+	drain()
+	tt := ui.NewTesterWith(rt.App.View, 1280, 820, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true, ReduceMotion: true}})
+	tt.SetLocale("en")
+	tt.Frame()
+	tt.Frame()
+	if !rt.App.Panel.ActiveOwnsInset() || tt.HasText("Code editor") {
+		t.Fatalf("HTML should start in full-width preview: %v", tt.Texts())
+	}
+	if err := tt.Click(i18n.In("en", "content_source")); err != nil {
+		t.Fatalf("source command unavailable: %v (%v)", err, tt.Texts())
+	}
+	tt.Frame()
+	tt.Frame()
+	if !tt.HasText("Code editor") {
+		t.Fatal("source editor unavailable")
+	}
+	preview, ok := tt.AccessByRole(ui.RoleButton, i18n.In("en", "content_preview"))
+	if !ok {
+		t.Fatal("preview command unavailable")
+	}
+	tt.ClickAt(preview.Bounds.X+preview.Bounds.W/2, preview.Bounds.Y+preview.Bounds.H/2)
+	tt.Frame()
+	tt.Frame()
+	if tt.HasText("Code editor") {
+		t.Fatal("HTML did not return to preview")
+	}
+	rt.browser.available = false
+	tt.Frame()
+	tt.Frame()
+	if !tt.HasText("Code editor") {
+		t.Fatal("source fallback unavailable")
+	}
+}
+
+func TestDocumentTabOnlyPreviewsReadyHTML(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		data  []byte
+		state conversation.PreviewState
+		kind  conversation.FileKind
+	}{
+		{"module.js", []byte(`const title = "<h1>Report</h1>"`), conversation.PreviewReady, conversation.CodeFile},
+		{"invalid.html", []byte{0xff, 0xfe}, conversation.PreviewReady, conversation.OtherFile},
+		{"large.html", make([]byte, fileview.Limit+1), conversation.PreviewLarge, conversation.CodeFile},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rt, host, drain := newDocumentTabTestHarness(t)
+			rt.browser = &browserState{available: true, documents: map[string]*documentView{}}
+			if !host.openDocumentTab(view.DocumentTabSpec{Key: "fixture", Name: tc.name, Data: tc.data}) {
+				t.Fatal("tab unavailable")
+			}
+			drain()
+			file := host.docTabs["fixture"].file
+			if file.State != tc.state || file.Kind != tc.kind {
+				t.Fatalf("file state %v kind %v", file.State, file.Kind)
+			}
+			tt := ui.NewTesterWith(rt.App.View, 1280, 820, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true, ReduceMotion: true}})
+			tt.SetLocale("en")
+			tt.Frame()
+			tt.Frame()
+			if _, ok := tt.AccessByRole(ui.RoleButton, i18n.In("en", "content_source")); ok {
+				t.Fatal("unexpected HTML command")
+			}
+		})
 	}
 }

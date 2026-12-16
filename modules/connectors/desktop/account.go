@@ -66,7 +66,7 @@ func connectorGuide(c *ui.Context, k *preview.ConnectorType) string {
 	}
 	for _, key := range candidates {
 		switch key {
-		case "github", "sentry", "gitlab", "gitee", "gitea", "bitbucket", "linear", "jira":
+		case "github", "sentry", "gitlab", "gitee", "gitea", "bitbucket", "linear", "jira", "tencentdocs", "dingtable", "wecomtable":
 			return i18n.T(c, "connector_guide_"+key)
 		}
 	}
@@ -253,7 +253,7 @@ func connectorDialog(c *ui.Context, m *page) {
 								})
 							})
 						} else {
-							ui.TextInput(c.Key("input"), &v).Label(title).Grow(1).Disabled(e.pending)
+							ui.TextInput(c.Key("input"), &v).Label(title).Placeholder(title).Grow(1).Disabled(e.pending)
 						}
 						if f.Help {
 							kit.Action(c.Key("help"), icons.ExternalLink, t("menu_help"), false).OnClick(func() {
@@ -350,7 +350,7 @@ func connectorDialog(c *ui.Context, m *page) {
 }
 
 // cliAccounts is the local CLI's accounts to bind, the connection's own
-// selected, once the host looked at the CLI; with none, Retry looks again.
+// selected, once the host looked at the CLI.
 // It reports whether there is an account to bind.
 func cliAccounts(c *ui.Context, m *page, e *connectorEditor, k *preview.ConnectorType, existing *preview.Service) bool {
 	t := func(key string, a ...any) string { return i18n.T(c, key, a...) }
@@ -387,17 +387,16 @@ func cliAccounts(c *ui.Context, m *page, e *connectorEditor, k *preview.Connecto
 		}
 	}
 	names := m.ConnAccounts
-	settings.ModalList(c, "accounts", t("connector_choose_account"), "", t("connector_not_connected"), len(names), func() {
+	empty := t("connector_not_connected")
+	if k.Package == "github" || k.ID == "github/github" {
+		empty = t("connector_github_cli_empty")
+	}
+	settings.ModalList(c, "accounts", t("connector_choose_account"), "", empty, len(names), func() {
 		for i, a := range names {
 			sel := i == e.account
 			settings.ListRow{Selected: &sel, OnClick: func() { e.account = i }}.Render(c, i, a)
 		}
 	}, nil)
-	if len(names) == 0 {
-		kit.TextAction(c.Key("retry"), t("chat_retry"), e.pending).AlignSelf(ui.End).OnClick(func() {
-			e.cliStarted, e.accounts = false, preview.Fetch{}
-		})
-	}
 	return len(names) > 0
 }
 

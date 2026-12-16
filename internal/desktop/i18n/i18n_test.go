@@ -269,3 +269,14 @@ func TestInterfaceCopyKeepsSubstitutions(t *testing.T) {
 		t.Errorf("substitution was altered: %q", got)
 	}
 }
+
+func BenchmarkFrameLocale(b *testing.B) {
+	b.ReportAllocs()
+	for b.Loop() {
+		for _, lang := range Languages {
+			if Match(lang) != lang {
+				b.Fatal(lang)
+			}
+		}
+	}
+}

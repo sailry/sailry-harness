@@ -20,25 +20,25 @@ type mosaicState struct {
 
 func mediaCover(c *ui.Context, box ui.Element, radius float32, loading, inView bool) {
 	st := ui.Local(box, "media-cover", func() mosaicState { return mosaicState{} })
-	still := activityStill(c)
+	fps := ActivityFrameRate(c)
 	if loading {
 		// A cached tile scrolling back into view needs no second reveal.
-		st.pending = inView && !still
+		st.pending = inView && fps > 0
 		st.ready = time.Time{}
 	} else {
 		if st.pending {
 			st.pending = false
 			st.ready = c.Now()
 		}
-		if still || st.ready.IsZero() || c.Now().Sub(st.ready) >= mediaReveal {
+		if fps == 0 || st.ready.IsZero() || c.Now().Sub(st.ready) >= mediaReveal {
 			st.ready = time.Time{}
 			return
 		}
 	}
-	paintMosaic(c, box, radius, st.ready, still)
+	paintMosaic(c, box, radius, st.ready, fps)
 }
 
-func paintMosaic(c *ui.Context, box ui.Element, radius float32, ready time.Time, still bool) {
+func paintMosaic(c *ui.Context, box ui.Element, radius float32, ready time.Time, fps float32) {
 	pal := theme.Of(c)
 	base := pal.Surface.Mix(pal.Muted, .5)
 	blue, violet, mint := theme.Tints[0][0], theme.Tints[1][0], theme.Tints[2][0]
@@ -60,8 +60,8 @@ func paintMosaic(c *ui.Context, box ui.Element, radius float32, ready time.Time,
 			}
 		}
 		t := phase
-		if !still {
-			p.AnimationFrameRate(30)
+		if fps > 0 {
+			p.AnimationFrameRate(fps)
 			t += float64(p.Now().UnixMilli()%12000) * (2 * math.Pi / 12000)
 		}
 		p.Clip(r, radius, func() {

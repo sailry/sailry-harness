@@ -27,6 +27,7 @@ type authControls struct {
 	consents           map[protocol.RequestID]store.ConnectorLoginCapture
 	client             *http.Client
 	connectorTransport http.RoundTripper
+	tableTokens        sync.Map // Native table connector name -> *tableTokenCache.
 }
 
 type authEntry struct {

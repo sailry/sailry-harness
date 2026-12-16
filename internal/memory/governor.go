@@ -3,6 +3,7 @@
 package memory
 
 import (
+	"runtime/debug"
 	"runtime/metrics"
 	"sync"
 	"time"
@@ -19,10 +20,12 @@ const (
 )
 
 const (
-	defaultInterval  = 2 * time.Minute
-	pressureCooldown = 15 * time.Second
-	highLiveBytes    = 384 << 20
-	liveGrowthBytes  = 96 << 20
+	defaultInterval     = 2 * time.Minute
+	pressureCooldown    = 15 * time.Second
+	highLiveBytes       = 384 << 20
+	liveGrowthBytes     = 96 << 20
+	retainedFreeBytes   = 512 << 20
+	pageReleaseCooldown = 15 * time.Minute
 )
 
 // Snapshot reports the latest state observed by a Governor.
@@ -215,19 +218,58 @@ func (g *Governor) Start() func() {
 	}
 }
 
+// A burst can leave more unused pages backed by the OS than the runtime
+// expects to need for the whole heap. Let the scavenger handle short spikes.
+// Only the background worker may request a release, never a UI pressure check.
+type idlePages struct {
+	large       bool
+	lastRelease time.Time
+}
+
+func (p *idlePages) due(free, goal uint64, now time.Time) bool {
+	if free < retainedFreeBytes || goal == 0 || free <= goal {
+		p.large = false
+		return false
+	}
+	if !p.large {
+		p.large = true
+		return false
+	}
+	if !p.lastRelease.IsZero() && now.Sub(p.lastRelease) < pageReleaseCooldown {
+		return false
+	}
+	p.lastRelease, p.large = now, false
+	return true
+}
+
 func (g *Governor) run(interval time.Duration, stopCh <-chan struct{}, doneCh chan<- struct{}) {
 	defer close(doneCh)
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
+	var pages idlePages
 	for {
 		select {
 		case <-stopCh:
 			return
 		case <-ticker.C:
-			if !g.CheckPressure() {
-				g.Trim(Idle)
-			}
+			g.sweep(&pages)
 		}
+	}
+}
+
+func (g *Governor) sweep(pages *idlePages) {
+	if g.CheckPressure() {
+		pages.large = false
+		return
+	}
+	g.Trim(Idle)
+	samples := [...]metrics.Sample{
+		{Name: "/memory/classes/heap/free:bytes"},
+		{Name: "/gc/heap/goal:bytes"},
+	}
+	metrics.Read(samples[:])
+	if pages.due(samples[0].Value.Uint64(), samples[1].Value.Uint64(), g.now()) {
+		debug.FreeOSMemory()
 	}
 }
 

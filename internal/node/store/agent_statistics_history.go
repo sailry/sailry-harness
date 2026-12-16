@@ -184,7 +184,7 @@ const agentStatisticsVisibleTail = `SELECT
 // do not retain a new projection from an unsuccessful transaction.
 func ReadAgentStatisticsReusing(ctx context.Context, db *sql.Conn, session protocol.SessionID, previous *AgentStatisticsHistory) (protocol.ConversationStatistics, *AgentStatisticsHistory, error) {
 	result := protocol.DefaultConversationStatistics()
-	current, err := ReadSession(ctx, db, session)
+	current, err := readSessionDefinition(ctx, db, session)
 	if err != nil {
 		return result, nil, err
 	}

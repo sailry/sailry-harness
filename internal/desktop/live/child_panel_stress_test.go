@@ -108,7 +108,14 @@ func TestChildPanelStress(t *testing.T) {
 	n := size("SAILRY_CHILD_TABS", 6, 1024)
 	rounds := size("SAILRY_CHILD_ROUNDS", 2, 255)
 	passes := size("SAILRY_CHILD_PASSES", 2, 100)
-	source, parents := childPanelFixture(t, n, rounds)
+	// Keep the number of distinct sessions fixed when checking for leaks.
+	// The normal stress test still exercises new parent and child IDs.
+	memoryStress := os.Getenv("SAILRY_MEMORY_STRESS") != ""
+	inventory := rounds
+	if memoryStress {
+		inventory = 2
+	}
+	source, parents := childPanelFixture(t, n, inventory)
 	controller := client.New(source)
 	defer controller.Close()
 	if err := controller.Start(t.Context()); err != nil {
@@ -155,7 +162,12 @@ func TestChildPanelStress(t *testing.T) {
 	open := make([]time.Duration, 0, n*rounds)
 	switches := make([]time.Duration, 0, n*rounds*passes)
 	closes := make([]time.Duration, 0, n*rounds)
-	measure := func(label string) {
+	measure := func(label string) uint64 {
+		// The fixture records every request for assertions in other tests. Do
+		// not count its unbounded log as part of the window's retained heap.
+		source.mu.Lock()
+		source.requests = nil
+		source.mu.Unlock()
 		runtime.GC()
 		runtime.GC()
 		var mem runtime.MemStats
@@ -172,8 +184,11 @@ func TestChildPanelStress(t *testing.T) {
 		if len(app.Panel.Tabs) == 0 && (views+composers+feeds+layouts != 0 || len(r.teams.childParents) != 0 || g > baselineG+4) {
 			t.Errorf("%s: closed children retained resources (baseline goroutines=%d)", label, baselineG)
 		}
+		return mem.HeapAlloc
 	}
-	for round, parent := range parents {
+	var closedHeap []uint64
+	for round := range rounds {
+		parent := parents[round%len(parents)]
 		owner := parent.String()
 		children := source.conversations[parent].Page.Children
 		app.OpenConversation(owner)
@@ -214,7 +229,7 @@ func TestChildPanelStress(t *testing.T) {
 			visit(child.Run.Session, true, i+1)
 		}
 		// Park a populated strip and restore it without re-opening its tabs.
-		other := parents[(round+1)%rounds]
+		other := parents[(round+1)%len(parents)]
 		app.OpenConversation(other.String())
 		settle("park", func() bool { return r.conversationCache[other].state.Connected && app.PanelOwner() == other.String() })
 		if len(app.Panel.Tabs) != 0 || len(app.ConversationTabs(owner)) != n || len(r.teams.childParents) != n || len(r.childConversations) != 0 {
@@ -263,7 +278,7 @@ func TestChildPanelStress(t *testing.T) {
 		for range 4 {
 			frame()
 		}
-		measure(fmt.Sprintf("round %d closed", round+1))
+		closedHeap = append(closedHeap, measure(fmt.Sprintf("round %d closed", round+1)))
 		if len(r.queueHalts) != 0 || len(r.usageFailed) != 0 || len(r.composerCatalogs) > 1 {
 			t.Fatalf("inactive state retained: halts=%d failures=%d catalogs=%d", len(r.queueHalts), len(r.usageFailed), len(r.composerCatalogs))
 		}
@@ -292,6 +307,14 @@ func TestChildPanelStress(t *testing.T) {
 		if app.PanelOpen || len(app.Panel.Tabs) != 0 || len(r.childConversations) != 0 || len(r.conversationWatches) != 1 ||
 			len(r.conversationFeeds) != 1 || len(r.conversationCache) != 1 || len(r.conversationPresentations) != 1 {
 			t.Fatal("expected only the parent to remain mounted after close")
+		}
+	}
+	if len(closedHeap) >= 8 && memoryStress {
+		// Skip the first warmup and tolerate individual noisy GC samples.
+		first, last := slices.Min(closedHeap[1:4]), slices.Min(closedHeap[len(closedHeap)-3:])
+		t.Logf("post-close heap growth=%d KiB", (int64(last)-int64(first))/1024)
+		if last > first+(2<<20) {
+			t.Errorf("post-close heap grew by more than 2 MiB across %d rounds", rounds)
 		}
 	}
 	for label, samples := range map[string][]time.Duration{"open": open, "switch": switches, "close": closes} {

@@ -74,3 +74,7 @@ connector_guide_bitbucket: "Create an API token or App password in Bitbucket Per
 connector_guide_linear: "Create a Personal API key in Linear Settings → Security & access → Personal API keys and paste it below"
 connector_guide_jira: "Create an API token in Atlassian Account Security → API tokens and enter your Jira Base URL; for Jira Cloud Basic auth, also enter your account email"
 connector_guide_plugin: "Generate an access token or credential from this service's developer settings and enter it below"
+connector_github_cli_empty: "No GitHub CLI account found. Run gh auth login on the Node or use Token"
+connector_guide_tencentdocs: "Enter Client ID, Open ID and Access Token from the same Tencent Docs authorization"
+connector_guide_dingtable: "Grant the app table access. Use the operator’s Union ID"
+connector_guide_wecomtable: "Grant the app access to the smart sheet and enter its corporate ID and secret"

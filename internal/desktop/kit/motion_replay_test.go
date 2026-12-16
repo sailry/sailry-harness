@@ -412,6 +412,7 @@ func TestActivityMotionVisibility(t *testing.T) {
 		name string
 		draw func(*ui.Context)
 	}{
+		{"avatar", func(c *ui.Context) { BotAvatarCustom(c, BotAvatarOptions{Size: 16, State: BotStateWorking}) }},
 		{"loader", func(c *ui.Context) { Loader(c, 16) }},
 		{"busy", func(c *ui.Context) { Busy(c) }},
 		{"busy-sized", func(c *ui.Context) { BusySized(c, 16) }},
@@ -424,8 +425,9 @@ func TestActivityMotionVisibility(t *testing.T) {
 		{"ring", func(c *ui.Context) { Ring(c, 0, true, 0, "loading") }},
 		{"spectrum", func(c *ui.Context) { SpectrumRing(c, "reply", 20, 1.5, 4*time.Second, true) }},
 		{"beam", func(c *ui.Context) {
+			fps := ActivityFrameRate(c)
 			ui.Box(c).Size(80, 18).Draw(func(p *ui.Painter, r ui.Rect) {
-				BorderBeam(p, r, 8, 1, true)
+				BorderBeamAtRate(p, r, 8, 1, true, fps)
 			})
 		}},
 		{"skeleton", func(c *ui.Context) { Skeleton(c, SkeletonProps{Width: 60, Height: 16}) }},
@@ -472,4 +474,30 @@ func TestActivityMotionVisibility(t *testing.T) {
 			check("reactivated", true)
 		})
 	}
+}
+
+func TestActivityFrameRateFollowsFocus(t *testing.T) {
+	var fps float32
+	tt := ui.NewTester(func(c *ui.Context) {
+		fps = ActivityFrameRate(c)
+	}, 60, 60)
+	check := func(want float32) {
+		t.Helper()
+		if fps != want {
+			t.Fatalf("activity frame rate = %g, want %g", fps, want)
+		}
+	}
+	tt.SetWindowActive(true)
+	tt.Frame()
+	check(30)
+	tt.SetWindowActive(false)
+	check(15)
+	tt.SetWindowHidden(true)
+	check(0)
+	tt.SetWindowHidden(false)
+	check(15)
+	tt.SetWindowActive(true)
+	check(30)
+	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+	check(0)
 }

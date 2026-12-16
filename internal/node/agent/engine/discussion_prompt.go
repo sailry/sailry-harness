@@ -114,7 +114,7 @@ func (r *Runtime) discussionIdentityBase(x *execution) string {
 						lines = append(lines, "Interpret the owner's intent as group coordinator: coordinate parallel work, sequential handoffs, or member input via your registered tools, or answer directly.")
 					}
 				}
-				lines = append(lines, "As coordinator, identify the user's goal, answer directly when you can, hand off or assign project work to suitable group members when needed, coordinate dependencies and collect results, and do not paraphrase or repeat a member's own delivery.")
+				lines = append(lines, "As coordinator, answer directly when you can. When assigning work, choose one owner per deliverable and state how to check it. Pass confirmed outputs to dependent tasks. Review results and report gaps without repeating a member's own delivery.")
 				lines = append(lines, "Do not prefix your reply with your name.")
 				return strings.Join(lines, "\n")
 			}

@@ -138,7 +138,7 @@ func capturedPolicyFixtures(t *testing.T) {
 			}
 		}
 		summary := Summary(binding)
-		if summary.Config.Effort.Kind != "low" || binding.Config.Effort.Kind != "high" || OutputLimit(binding, true) != 4096 {
+		if summary.Config.Effort.Kind != "none" || binding.Config.Effort.Kind != "high" || OutputLimit(binding, true) != 4096 {
 			t.Fatalf("summary policy=%+v", summary.Config.Effort)
 		}
 		// A model with nothing at or above low summarizes at its lowest effort.
@@ -348,5 +348,32 @@ func geminiCarrierRoundtrip(t *testing.T) {
 				checkValue(t, body, "contents.0.parts.0.thought", true)
 			}
 		})
+	}
+}
+
+func TestSummaryUsesLowestOfferedEffort(t *testing.T) {
+	budget := int32(6000)
+	for _, tc := range []struct {
+		efforts   []protocol.Effort
+		reasoning bool
+		want      string
+	}{
+		{[]protocol.Effort{{Kind: "high"}, {Kind: "minimal"}, {Kind: "low"}}, true, "minimal"},
+		{[]protocol.Effort{{Kind: "medium"}, {Kind: "low"}}, true, "low"},
+		{[]protocol.Effort{{Kind: "default"}, {Kind: "budget", Data: int32(0)}}, true, "default"},
+		{[]protocol.Effort{{Kind: "high"}}, false, "default"},
+		{[]protocol.Effort{{Kind: "budget", Data: &budget}}, true, "budget"},
+	} {
+		var b Binding
+		b.Config.Model = "example"
+		b.Config.Effort = protocol.Effort{Kind: "high"}
+		b.Provider.Models = []protocol.ConversationModel{{ID: "example", Output: 4096, Reasoning: tc.reasoning, Efforts: tc.efforts}}
+		got := Summary(b).Config.Effort
+		if got.Kind != tc.want || b.Config.Effort.Kind != "high" {
+			t.Fatalf("efforts=%v: got %+v, want %s", tc.efforts, got, tc.want)
+		}
+		if got.Kind == "budget" && (effortBudget(got) != 2048 || budget != 6000) {
+			t.Fatal("summary budget must be capped independently")
+		}
 	}
 }

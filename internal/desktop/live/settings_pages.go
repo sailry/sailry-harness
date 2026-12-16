@@ -42,6 +42,15 @@ func (r *Runtime) settingsSectionVisible(section settings.Section) bool {
 	return r.App.Page == shell.SettingsPage && r.App.Settings.Section == section && !r.App.DemoOn()
 }
 
+// A floating editor sharing the window model must use its requesting Node.
+func (p *liveSettingsPage) targetNode(r *Runtime) string {
+	s := r.App.Settings
+	if e := s.Floating; e != nil && e.Section == p.section && e.Model == s.Model {
+		return e.Node
+	}
+	return s.ManagedNode
+}
+
 func (p *liveSettingsPage) visible(r *Runtime) bool {
 	return r.ctx.Err() == nil && !r.App.DemoOn() && (p.section == settings.Conversation || r.App.Settings.HasNativePage(p.section)) &&
 		(r.settingsSectionVisible(p.section) || p.window.AlsoVisible != nil && p.window.AlsoVisible())
@@ -125,7 +134,7 @@ func (r *Runtime) syncSettingsPages() {
 		if p.window.Mount == nil {
 			continue
 		}
-		owner := r.runtimeFor(r.App.Settings.ManagedNode)
+		owner := r.runtimeFor(p.targetNode(r))
 		var user protocol.UserID
 		if owner != nil {
 			user = settingsTargetUser(owner)
@@ -157,7 +166,7 @@ func (r *Runtime) syncSettingsPages() {
 			active := &liveSettingsTarget{owner: owner, user: user, cancel: cancel}
 			sameBinding := func() bool {
 				return ctx.Err() == nil && p.active == active && p.visible(r) &&
-					r.runtimeFor(r.App.Settings.ManagedNode) == owner && settingsTargetUser(owner) == user
+					r.runtimeFor(p.targetNode(r)) == owner && settingsTargetUser(owner) == user
 			}
 			active.retained = func() bool {
 				status := p.status(owner)

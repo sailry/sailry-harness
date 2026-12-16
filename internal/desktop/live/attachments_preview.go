@@ -629,7 +629,7 @@ func (r *Runtime) renderArtifactPreview(c *ui.Context, file conversation.File) b
 			return true
 		}
 		if rich.hasFallback {
-			rich.fallback.Draw(c, file.ID)
+			rich.fallback.DrawPanel(c, file.ID)
 			return true
 		}
 		return false

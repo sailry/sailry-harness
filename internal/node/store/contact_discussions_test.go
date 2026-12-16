@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"testing"
 
 	"github.com/sailry/sailry-harness/internal/protocol"
@@ -283,11 +284,46 @@ func TestChannelCanRecordGroupMessagesWithoutStartingWork(t *testing.T) {
 		if _, _, err = QueueModuleTurn(ctx, db, node, "another-module", session, localHandoff, protocol.TurnOrigin{Label: "Inbox"}, "foreign-handoff", true, now); !contactAdmissionDenied(err) {
 			return fmt.Errorf("foreign module queued a local handoff turn: %v", err)
 		}
-		if _, _, err = QueueModuleTurn(ctx, db, node, rule.Module, session, localHandoff, protocol.TurnOrigin{Label: "Inbox"}, "owner-handoff", true, now); err != nil {
+		active, err := ReadSession(ctx, db, session)
+		if err != nil {
+			return err
+		}
+		user, err := queueFixtureCommand(ctx, db, storage, node, "queue_turn", &protocol.CommandQueueTurnPayload{
+			Session: session, ExpectedRevision: active.Revision, Message: protocol.ConversationInput{Text: "User request"}, AutoStart: true,
+		}, now)
+		if err != nil {
+			return err
+		}
+		local, _, err := QueueModuleTurn(ctx, db, node, rule.Module, session, localHandoff, protocol.TurnOrigin{Label: "Inbox"}, "owner-handoff", true, now)
+		if err != nil {
 			return fmt.Errorf("registered module local handoff failed: %w", err)
 		}
-		_, _, err = QueueModuleTurn(ctx, db, node, rule.Module, session, message, protocol.TurnOrigin{Label: "Channel"}, "owner-event", true, now)
-		return err
+		expected := []protocol.TurnID{local}
+		for _, key := range []string{"handoff-a", "handoff-b"} {
+			localHandoff.ExternalSender = &protocol.ConversationExternalSender{ExternalID: key}
+			turn, _, err := QueueModuleTurn(ctx, db, node, rule.Module, session, localHandoff, protocol.TurnOrigin{Label: "Inbox"}, key, true, now)
+			if err != nil {
+				return fmt.Errorf("registered module local handoff failed: %w", err)
+			}
+			expected = append(expected, turn)
+			if again, changes, err := QueueModuleTurn(ctx, db, node, rule.Module, session, localHandoff, protocol.TurnOrigin{Label: "Inbox"}, key, true, now); err != nil || again != turn || len(changes) != 0 {
+				return fmt.Errorf("handoff retry: %v, %v", again, err)
+			}
+		}
+		channel, _, err := QueueModuleTurn(ctx, db, node, rule.Module, session, message, protocol.TurnOrigin{Label: "Channel"}, "owner-event", true, now)
+		if err != nil {
+			return err
+		}
+		expected = append(expected, channel)
+		turns, err := QueuedModuleTurns(ctx, db, session, rule.Module)
+		if err != nil || !slices.Equal(turns, expected) {
+			return fmt.Errorf("contact queue = %v, want %v: %v", turns, expected, err)
+		}
+		q, err := ReadQueue(ctx, db, session)
+		if err != nil || len(q.Items) != len(expected)+1 || q.Items[0].Turn != user.Data.(protocol.QueuedTurn).ID {
+			return fmt.Errorf("owner message displaced: %+v, %v", q.Items, err)
+		}
+		return nil
 	}); err != nil {
 		t.Fatal(err)
 	}

@@ -20,13 +20,29 @@ var errTrackerProfileScope = &protocol.Fault{Code: protocol.ErrorCodePermissionD
 
 var trackerIdentityPaths = map[string]string{
 	"gitlab": "/api/v4/user", "gitee": "/user", "gitea": "/api/v1/user",
-	"bitbucket": "/user", "jira": "/rest/api/3/myself", "linear": "",
+	"bitbucket": "/user", "jira": "/rest/api/3/myself", "linear": "", "bitable": "", "dingtable": "", "wecomtable": "", "tencentdocs": "",
 }
 
 // Read the profile only on an explicit account check. Connecting a limited
 // project or repository token does not require access to the user's profile.
 func (node *Node) probeTrackerAccount(ctx context.Context, capture store.ConnectorLoginCapture, path string) (*protocol.PluginConnectorIdentity, error) {
 	pkg, record := capture.Attempt.Package, capture.Record
+	if pkg.Name == "dingtable" || pkg.Name == "wecomtable" || pkg.Name == "tencentdocs" {
+		ctx, cancel := context.WithTimeout(ctx, moduleapi.ConnectorHTTPDefaultTimeout)
+		defer cancel()
+		transport, _ := node.connectorHTTPTransport()
+		return node.probeTable(ctx, transport, record)
+	}
+	if pkg.Name == "bitable" {
+		appID := record.Fields["app_id"]
+		transport, _ := node.connectorHTTPTransport()
+		ctx, cancel := context.WithTimeout(ctx, moduleapi.ConnectorHTTPDefaultTimeout)
+		defer cancel()
+		if _, err := feishuTenantToken(ctx, transport, appID, record.Secrets["token"]); err != nil {
+			return nil, err
+		}
+		return &protocol.PluginConnectorIdentity{ID: appID, Name: appID}, nil
+	}
 	base := store.NativeConnectorBaseURL(pkg, record)
 	req := moduleapi.HTTPRequest{Method: http.MethodGet, URL: base + path, Headers: map[string]string{"Accept": "application/json"}}
 	if pkg.Name == "linear" {

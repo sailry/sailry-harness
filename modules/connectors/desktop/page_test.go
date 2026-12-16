@@ -596,7 +596,7 @@ func TestConnectors(t *testing.T) {
 	})
 	// The connector's editor: an existing OAuth connection saves its fields
 	// without authorizing again, the primary button waits for the required
-	// fields and for a save under way, and a CLI without an account retries.
+	// fields and for a save under way, and reopening the CLI checks for new accounts.
 	t.Run("connector editor", func(t *testing.T) {
 		m := pageFor(settings.NewModel(preview.SettingsData()))
 		m.Live = true
@@ -618,7 +618,7 @@ func TestConnectors(t *testing.T) {
 		}
 		m.ConnTypes = []preview.ConnectorType{
 			{ID: "hub/hub", Package: "hub", Name: "Hub", Methods: []string{"connector_oauth"}, Enabled: true, Fields: []preview.ConnectorField{{Name: "host", Title: "Host"}}},
-			{ID: "cli/cli", Package: "cli", Name: "Tool", Methods: []string{"connector_cli"}, Enabled: true},
+			{ID: "github/github", Package: "github", Name: "GitHub", Methods: []string{"connector_cli"}, Enabled: true},
 			{ID: "key/key", Package: "key", Name: "Keyed", Methods: []string{"connector_token"}, Enabled: true, Fields: []preview.ConnectorField{{Name: "token", Title: "Token", Secret: true}}},
 		}
 		m.Services = []preview.Service{{ID: "hub/hub", Type: "hub/hub", Name: "Hub", Method: "connector_oauth", Account: true, AccountOn: true, State: preview.Connected, Revision: 7, Fields: map[string]string{"host": "hub.test"}}}
@@ -662,16 +662,24 @@ func TestConnectors(t *testing.T) {
 		if save := button(t, tt, en("settings_save")); save.Disabled {
 			t.Error("Save is held with the token typed")
 		}
-		// No local account: nothing to bind until Retry finds one.
+		// No local account: reopening the editor checks again.
 		m.connector = connectorEditor{open: true, kind: &m.ConnTypes[1], fields: map[string]string{}, direct: true}
 		settle()
 		if bind := button(t, tt, en("connector_bind")); !bind.Disabled || inspected != 1 {
 			t.Fatalf("Bind disabled %v after %d inspections", bind.Disabled, inspected)
 		}
-		press(tt, button(t, tt, en("chat_retry")))
+		if !tt.HasText(en("connector_github_cli_empty")) {
+			t.Fatal(tt.Texts())
+		}
+		if _, ok := tt.AccessByRole(ui.RoleButton, en("chat_retry")); ok {
+			t.Fatal("unexpected retry action")
+		}
+		press(tt, button(t, tt, en("authorization_cancel")))
+		settle()
+		m.connector = connectorEditor{open: true, kind: &m.ConnTypes[1], fields: map[string]string{}, direct: true}
 		settle()
 		if bind := button(t, tt, en("connector_bind")); bind.Disabled || inspected != 2 || !tt.HasText("octocat") {
-			t.Errorf("after Retry: Bind disabled %v, %d inspections: %q", bind.Disabled, inspected, tt.Texts())
+			t.Errorf("after reopening: Bind disabled %v, %d inspections: %q", bind.Disabled, inspected, tt.Texts())
 		}
 	})
 	// A connector with several methods: a new connection starts on the CLI,

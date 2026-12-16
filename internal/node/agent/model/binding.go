@@ -202,32 +202,7 @@ func InPlaceOutputLimit(binding Binding, want int64) int64 {
 }
 
 func Summary(binding Binding) Binding {
-	result := binding
-	result.Config.Effort = protocol.Effort{Kind: "default"}
-	if model := metadata(binding); model != nil && model.Reasoning {
-		// A handoff is the only record of the history it replaces, so it keeps
-		// some reasoning: the lowest effort from low upward, or the model's
-		// lowest when it offers nothing at or above low.
-		const floor = 2 // effortRank of "low"
-		rank, fallback := int64(1<<62), int64(1<<62)
-		var lowest protocol.Effort
-		for _, effort := range model.Efforts {
-			value, ok := effortRank(effort)
-			if !ok {
-				continue
-			}
-			if value >= floor && value < rank {
-				rank = value
-				result.Config.Effort = effort
-			}
-			if value < fallback {
-				fallback, lowest = value, effort
-			}
-		}
-		if rank == 1<<62 && fallback != 1<<62 {
-			result.Config.Effort = lowest
-		}
-	}
+	result, _ := Lightweight(binding, 0)
 	if result.Config.Effort.Kind == "budget" {
 		budget := effortBudget(result.Config.Effort)
 		if max := OutputLimit(binding, true) / 2; budget > max {

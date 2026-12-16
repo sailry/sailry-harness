@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -13,14 +14,77 @@ import (
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
+type childGuidanceArguments struct {
+	Session     *protocol.SessionID     `json:"session"`
+	Message     string                  `json:"message"`
+	Overlap     *bool                   `json:"overlap"`
+	Attachments []protocol.AttachmentID `json:"attachments"`
+}
+
 type delegationArguments struct {
-	Session    *protocol.SessionID  `json:"session"`
-	Role       *string              `json:"role"`
-	Title      *string              `json:"title"`
-	Task       string               `json:"task"`
-	Worktree   *protocol.WorktreeID `json:"worktree"`
-	Background bool                 `json:"background"`
-	Overlap    bool                 `json:"overlap"`
+	Attachments []protocol.AttachmentID `json:"attachments"`
+	Session     *protocol.SessionID     `json:"session"`
+	Role        *string                 `json:"role"`
+	Title       *string                 `json:"title"`
+	Task        string                  `json:"task"`
+	Worktree    *protocol.WorktreeID    `json:"worktree"`
+	Background  bool                    `json:"background"`
+	Overlap     bool                    `json:"overlap"`
+}
+
+// Older prompts quote attachment IDs in the assignment itself. Only match
+// whole identifiers, never file names, paths or arbitrary conversation history.
+var childAttachmentID = regexp.MustCompile(`(?i)\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b`)
+
+func childAttachments(ctx context.Context, db *sql.Conn, parent protocol.TurnID, task string, ids []protocol.AttachmentID, explicit bool) ([]protocol.AttachmentID, error) {
+	if explicit {
+		if ids == nil || len(ids) > 8 {
+			return nil, invalid("attachments must be an array of at most eight IDs")
+		}
+		if len(ids) == 0 {
+			return nil, nil
+		}
+	} else if !childAttachmentID.MatchString(task) {
+		return nil, nil
+	}
+	// Include user guidance already joined to this execution, never queued input.
+	rows, err := db.QueryContext(ctx, `SELECT a.attachment FROM turn_attachments a JOIN agent_runs r ON r.turn=a.turn JOIN turns t ON t.id=a.turn
+ WHERE t.session=(SELECT session FROM turns WHERE id=?1) AND (a.turn=?1 OR json_extract(r.body,'$.joined')=?1)`, parent.String())
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	available := map[string]bool{}
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		available[id] = true
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if explicit {
+		for _, id := range ids {
+			if !available[id.String()] {
+				return nil, invalid("attachment is not part of the current parent turn")
+			}
+		}
+		return ids, nil
+	}
+	for _, raw := range childAttachmentID.FindAllString(task, -1) {
+		key := strings.ToLower(raw)
+		if available[key] {
+			id, err := protocol.ParseAttachmentID(key)
+			if err != nil {
+				return nil, err
+			}
+			ids = append(ids, id)
+			delete(available, key)
+		}
+	}
+	return ids, nil
 }
 
 // DelegationAvailable uses the captured turn. Any non-child conversation turn
@@ -142,15 +206,11 @@ func delegateAgent(ctx context.Context, db *sql.Conn, node protocol.NodeID, pare
 	}
 	var args delegationArguments
 	if guiding {
-		var guide struct {
-			Session protocol.SessionID `json:"session"`
-			Message string             `json:"message"`
-			Overlap *bool              `json:"overlap"`
-		}
-		if err = protocol.DecodeObject(arguments, &guide, []string{"session", "message"}, true); err != nil {
+		var guide childGuidanceArguments
+		if err = protocol.DecodeObject(arguments, &guide, []string{"session", "message"}, true); err != nil || guide.Session == nil {
 			return empty, nil, invalid("invalid child guidance arguments")
 		}
-		args.Session, args.Task = &guide.Session, guide.Message
+		args.Session, args.Task, args.Attachments = guide.Session, guide.Message, guide.Attachments
 	} else if err = protocol.DecodeObject(arguments, &args, []string{"task"}, true); err != nil {
 		return empty, nil, invalid("invalid delegation arguments")
 	}
@@ -165,6 +225,14 @@ func delegateAgent(ctx context.Context, db *sql.Conn, node protocol.NodeID, pare
 	message := protocol.ConversationInput{Text: args.Task}
 	if selected != nil {
 		message = *selected
+	} else if identity.Name == "spawn_agent" || identity.Name == "guide_agent" {
+		_, explicit := fields["attachments"]
+		message.Attachments, err = childAttachments(ctx, db, parent, args.Task, args.Attachments, explicit)
+		if err != nil {
+			return empty, nil, err
+		}
+	} else if _, ok := fields["attachments"]; ok {
+		return empty, nil, invalid("package delegation cannot forward attachments")
 	}
 	if err = validateAgentInput(message); err != nil {
 		return empty, nil, err
@@ -330,8 +398,8 @@ func delegateAgent(ctx context.Context, db *sql.Conn, node protocol.NodeID, pare
 		return empty, nil, err
 	}
 	provider = &captured
-	if selected != nil && session.Worktree != parentRun.Worktree {
-		return empty, nil, invalid("selected input cannot be delegated to another worktree")
+	if (selected != nil || len(message.Attachments) > 0) && session.Worktree != parentRun.Worktree {
+		return empty, nil, invalid("selected input and attachments require the parent worktree")
 	}
 	if created {
 		session.CreationOrder, err = NextCounter(ctx, db, CounterSessions)

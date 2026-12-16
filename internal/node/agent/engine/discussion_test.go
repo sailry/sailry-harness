@@ -693,6 +693,7 @@ func TestCoordinatorGroupDiscussionPrompts(t *testing.T) {
 		`You are replying in this turn as "Coord", the coordinator of group chat "Web Group".`,
 		`Group description: Web product group`,
 		`Group instructions: GROUP_EXTRA_INSTRUCTION`,
+		"choose one owner per deliverable",
 		`COORD_ROLE_INSTRUCTION`,
 		`Alice (alice): Frontend specialist`,
 	} {
@@ -701,6 +702,16 @@ func TestCoordinatorGroupDiscussionPrompts(t *testing.T) {
 		}
 	}
 	req2 := promptText(m.calls[1])
+	// The previous speaker's identity remains in history. Only the last
+	// discussion_identity section governs this reply.
+	start := strings.LastIndex(req2, `<context-section name="discussion_identity">`)
+	if start < 0 {
+		t.Fatal("missing current discussion identity")
+	}
+	current, _, closed := strings.Cut(req2[start:], "</context-section>")
+	if !closed || !strings.Contains(current, "ALICE_ROLE_INSTRUCTION") || strings.Contains(current, "choose one owner per deliverable") {
+		t.Fatal("group member did not receive a separate role from the coordinator")
+	}
 	for _, want := range []string{
 		`Conversation: group chat "Web Group".`,
 		`You are replying in this turn as "Alice" (key: alice), a member of group chat "Web Group".`,

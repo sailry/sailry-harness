@@ -1,10 +1,59 @@
 package live
 
-import "github.com/sailry/sailry-harness/internal/desktop/settings"
+import (
+	"github.com/sailry/sailry-harness/internal/desktop/settings"
+	"github.com/sailry/sailry-harness/internal/desktop/shell"
+	"github.com/sailry/sailry-harness/internal/protocol"
+)
+
+func (h *windowViewHost) openConnectorAccount(node protocol.NodeID, provider string, closed func()) bool {
+	if !h.open() || provider == "" {
+		return false
+	}
+	root := h.runtime.localRuntime()
+	app := root.App
+	if app.Page == shell.SettingsPage || app.DemoOn() || app.Settings.Floating != nil {
+		return false
+	}
+	owner := root
+	if node != (protocol.NodeID{}) {
+		owner = root.runtimeFor(node.String())
+	}
+	if owner == nil || !owner.controller.Connected() {
+		return false
+	}
+	origin, user, id := app.Page, settingsTargetUser(owner), owner.controller.Target().String()
+	editor := &settings.FloatingEditor{Section: settings.Connectors}
+	editor.PageTarget = settings.PageTarget{Model: app.Settings.Model, Node: id, Context: owner.ctx, Current: func() bool {
+		return h.open() && app.Settings.Floating == editor && app.Page == origin && !app.DemoOn() &&
+			root.runtimeFor(id) == owner && owner.controller.Connected() && settingsTargetUser(owner) == user
+	}}
+	editor.Close = func() {
+		if p := app.Settings.ConnectorPageState; p != nil {
+			p.CloseDialogs()
+		}
+		if closed != nil && h.open() && app.Page == origin {
+			closed()
+		}
+		root.wake()
+	}
+	if !app.Settings.OpenFloatingEditor(editor, "account", provider) {
+		return false
+	}
+	root.syncSettingsPages()
+	if owner.currentSettingsPage(settings.Connectors) == nil {
+		app.Settings.CloseFloatingEditor()
+		return false
+	}
+	root.wake()
+	return true
+}
 
 func (r *Runtime) BindConnectorSettings() settings.WindowBinding {
 	m := r.App.Settings
-	return settings.WindowBinding{Mount: func(target settings.PageTarget) settings.PageBinding {
+	return settings.WindowBinding{AlsoVisible: func() bool {
+		return m.Floating != nil && m.Floating.Section == settings.Connectors && m.Floating.Current()
+	}, Mount: func(target settings.PageTarget) settings.PageBinding {
 		owner := r.runtimeFor(target.Node)
 		if owner.authorizations == nil {
 			owner.initAuthorization()

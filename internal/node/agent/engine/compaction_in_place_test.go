@@ -88,9 +88,8 @@ func TestInPlaceCompaction(t *testing.T) {
 		if !history || request[0].Role != fantasy.MessageRoleSystem || strings.Contains(messageText(request[0]), "Conversation History") {
 			t.Fatal("the summary request did not carry the main system prompt and history")
 		}
-		// The request keeps the turn's effort: changing it would miss the cache.
-		if efforts[len(efforts)-1] != "high" {
-			t.Fatalf("in-place summary efforts=%v, want the turn's high effort", efforts)
+		if efforts[len(efforts)-1] != "none" || binding.Config.Effort.Kind != "high" {
+			t.Fatalf("in-place summary efforts=%v, want the lowest effort", efforts)
 		}
 	})
 	t.Run("a large output limit leaves room for the in-place request", func(t *testing.T) {
@@ -125,10 +124,8 @@ func TestInPlaceCompaction(t *testing.T) {
 		if !strings.Contains(messageText(m.calls[1].Prompt[0]), "Conversation History") {
 			t.Fatal("the fallback did not render the transcript")
 		}
-		// The transcript request is built for the low summary effort; the
-		// in-place attempt kept the turn's own.
-		if !slices.Equal(efforts, []string{"low", "high"}) {
-			t.Fatalf("model efforts=%v, want the low summary model and the high in-place model", efforts)
+		if !slices.Equal(efforts, []string{"none", "none"}) {
+			t.Fatalf("model efforts=%v, want the lowest effort on both attempts", efforts)
 		}
 	})
 	t.Run("an uncached conversation keeps the rendered transcript", func(t *testing.T) {

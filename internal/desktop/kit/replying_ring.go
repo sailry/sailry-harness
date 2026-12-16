@@ -38,7 +38,7 @@ func ringStops(hexes []string) []ui.GradientStop {
 func SpectrumRing(c *ui.Context, key string, d, width float32, period time.Duration, glint bool) ui.Element {
 	ring := ui.Box(c.Key(key)).Size(d, d).Shrink(0).PassThrough()
 	// A view-level loop would rebuild the transcript and sidebar on every tick.
-	still := activityStill(c)
+	fps := ActivityFrameRate(c)
 	stops := spectrumStops(theme.Of(c).Dark)
 	period = max(period, time.Millisecond)
 	type motion struct {
@@ -58,9 +58,9 @@ func SpectrumRing(c *ui.Context, key string, d, width float32, period time.Durat
 			state.bounds, state.width = r, width
 		}
 		var angle float32
-		if !still {
+		if fps > 0 {
 			angle = float32(p.Now().Sub(state.start)%period) / float32(period) * 360
-			p.AnimationFrameRate(activityFPS)
+			p.AnimationFrameRate(fps)
 		}
 		p.StrokePathConicGradient(&state.path, width, ui.ConicGradient{Stops: stops, Angle: angle})
 	})

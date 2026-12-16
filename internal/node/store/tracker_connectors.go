@@ -18,6 +18,10 @@ type trackerConnector struct {
 
 // Each synthetic package digest identifies the same connector across releases.
 var trackerConnectors = []trackerConnector{
+	{id: "tencentdocs", digest: 13, label: "Tencent Docs Smart Sheet", baseURL: "https://docs.qq.com/openapi/smartbook/v2", header: "Access-Token"},
+	{id: "dingtable", digest: 14, label: "DingTalk AI Table", baseURL: "https://api.dingtalk.com/v1.0/notable", header: "x-acs-dingtalk-access-token"},
+	{id: "wecomtable", digest: 15, label: "WeCom Smart Sheet", baseURL: "https://qyapi.weixin.qq.com/cgi-bin/wedoc/smartsheet", header: "Access-Token"},
+	{id: "bitable", digest: 12, label: "Feishu Bitable", baseURL: "https://open.feishu.cn/open-apis", header: "Authorization", prefix: "Bearer "},
 	{id: "gitlab", digest: 6, label: "GitLab", baseURL: "https://gitlab.com", header: "PRIVATE-TOKEN", customHost: true},
 	{id: "gitee", digest: 7, label: "Gitee", baseURL: "https://gitee.com/api/v5", header: "Authorization", prefix: "Bearer "},
 	{id: "gitea", digest: 8, label: "Gitea / Forgejo", header: "Authorization", prefix: "token ", customHost: true},
@@ -42,6 +46,16 @@ var trackerInfos = sync.OnceValue(func() map[string]protocol.PluginInfo {
 		decl.Accounts = protocol.PluginConnectorAccountsSingle
 		decl.Auth = []protocol.PluginConnectorAuth{{Kind: string(protocol.PluginConnectorKindSecret), Data: protocol.PluginConnectorAuthSecretPayload{Fields: []string{"token"}}}}
 		decl.Fields = []protocol.PluginConnectorField{{Name: "token", Title: "Access token", Secret: true}}
+		switch spec.id {
+		case "tencentdocs":
+			decl.Fields = []protocol.PluginConnectorField{{Name: "client_id", Title: "Client ID"}, {Name: "open_id", Title: "Open ID"}, decl.Fields[0]}
+		case "dingtable":
+			decl.Fields = []protocol.PluginConnectorField{{Name: "app_id", Title: "App Key"}, {Name: "token", Title: "App Secret", Secret: true}, {Name: "operator_id", Title: "Union ID"}}
+		case "wecomtable":
+			decl.Fields = []protocol.PluginConnectorField{{Name: "app_id", Title: "Corp ID"}, {Name: "token", Title: "App Secret", Secret: true}}
+		case "bitable":
+			decl.Fields = []protocol.PluginConnectorField{{Name: "app_id", Title: "App ID"}, {Name: "token", Title: "App Secret", Secret: true}}
+		}
 		origin := "{host}"
 		if spec.baseURL != "" {
 			u, _ := url.Parse(spec.baseURL)

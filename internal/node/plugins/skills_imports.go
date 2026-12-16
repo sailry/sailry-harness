@@ -137,20 +137,13 @@ func discoverImportedSkills(files map[string][]byte) ([]protocol.PluginSkillsCan
 		return slices.Compare(strings.Split(left, "/"), strings.Split(right, "/"))
 	})
 	result := []protocol.PluginSkillsCandidate{}
-	selected := []string{}
+	roots := map[string]bool{}
 	for _, filename := range paths {
 		directory := path.Dir(filename)
 		if directory == "." {
 			directory = ""
 		}
-		skip := false
-		for _, parent := range selected {
-			skip = skip || parent == "" || strings.HasPrefix(directory, parent+"/")
-		}
-		for _, part := range strings.Split(directory, "/") {
-			skip = skip || slices.Contains([]string{".git", "node_modules", "target", ".venv"}, part)
-		}
-		if skip {
+		if skipSkillDirectory(roots, directory) {
 			continue
 		}
 		skill, err := ParseSkill(files[filename], "")
@@ -158,10 +151,7 @@ func discoverImportedSkills(files map[string][]byte) ([]protocol.PluginSkillsCan
 			return nil, err
 		}
 		result = append(result, protocol.PluginSkillsCandidate{Name: importedSkillName(directory, skill.Name), Path: directory, Skill: skill})
-		selected = append(selected, directory)
-		if len(result) > MaxSkills {
-			return nil, packageFault("skill import contains too many skills")
-		}
+		roots[directory] = true
 	}
 	if len(result) == 0 {
 		return nil, packageFault("skill import contains no SKILL.md")

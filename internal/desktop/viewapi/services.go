@@ -656,6 +656,10 @@ type Services struct {
 	// OpenDraftAt opens an unsent conversation on this Node in the given
 	// project and worktree. Zero IDs select the Node's ordinary draft location.
 	OpenDraftAt func(protocol.NodeID, protocol.ProjectID, protocol.WorktreeID)
+	// OpenConnectorAccount binds the credentials editor to the caller's Node.
+	// On close, reload account summaries without exposing credentials to the caller.
+	OpenConnectorAccount func(node protocol.NodeID, provider string, closed func()) bool
+
 	// OpenRosterEditor opens the selected Node's Bot or squad editor over
 	// the window's current page, or its templates in Settings, on the UI
 	// thread. Use "bot" or "squad" with an empty ID to create.

@@ -28,10 +28,12 @@ import (
 // values, and raw values retained in the compact HTML-escaped form produced by
 // encoding/json. A decode of a peer's bytes relaxes this by its Tolerance.
 type Decoder struct {
-	current *source
-	parents []*source
-	spare   []*source
-	names   []byte
+	history    *HistoryDecoder
+	current    *source
+	parents    []*source
+	spare      []*source
+	names      []byte
+	stringsBuf []byte
 	// normalized is set inside an object: nested values handed to
 	// UnmarshalJSON and retained raw values use the encoding/json form.
 	normalized bool
@@ -100,7 +102,12 @@ func published(err error) error {
 // Decode decodes data, which must hold exactly one JSON value, into a target
 // whose JSON form is an object.
 func Decode(data []byte, target interface{ DecodeJSON(*Decoder) error }) error {
+	return decodeWithHistory(data, target, nil)
+}
+
+func decodeWithHistory(data []byte, target decodable, history *HistoryDecoder) error {
 	decoder := newDecoder(data)
+	decoder.history = history
 	err := target.DecodeJSON(decoder)
 	if err == nil {
 		err = decoder.finish()
@@ -172,6 +179,7 @@ func (d *Decoder) release() {
 		d.spare, d.large = nil, false
 	}
 	d.normalized, d.strict, d.tolerance, d.resume = false, false, Authored, resumption{}
+	d.history = nil
 	decoders.Put(d)
 }
 
@@ -303,11 +311,16 @@ func (d *Decoder) name(raw []byte) []byte {
 
 // unquote decodes a raw JSON string; invalid UTF-8 becomes U+FFFD as in
 // encoding/json.
-func unquote(raw []byte) string {
+func (d *Decoder) unquote(raw []byte) string {
 	if bytes.IndexByte(raw, '\\') < 0 && utf8.Valid(raw) {
 		return string(raw[1 : len(raw)-1])
 	}
-	decoded, _ := jsontext.AppendUnquote(nil, raw)
+	// Escaped logs can recur in every history record. Reuse scratch space
+	// across fields and records, but never pool an oversized payload.
+	decoded, _ := jsontext.AppendUnquote(d.stringsBuf[:0], raw)
+	if cap(decoded) <= 64<<10 {
+		d.stringsBuf = decoded[:0]
+	}
 	return string(decoded)
 }
 
@@ -364,7 +377,7 @@ func (d *Decoder) String() (string, error) {
 	}
 	switch raw[0] {
 	case '"':
-		return unquote(raw), nil
+		return d.unquote(raw), nil
 	case 'n':
 		return "", nil
 	}
@@ -581,7 +594,7 @@ func (d *Decoder) external(variants map[string]func() any) (string, any, error) 
 		if err != nil {
 			return "", nil, err
 		}
-		kind := unquote(raw)
+		kind := d.unquote(raw)
 		factory, exists := variants[kind]
 		if !exists {
 			if d.tolerance == PeerData {
@@ -605,7 +618,7 @@ func (d *Decoder) external(variants map[string]func() any) (string, any, error) 
 	if err != nil {
 		return "", nil, err
 	}
-	kind := unquote(raw)
+	kind := d.unquote(raw)
 	factory, exists := variants[kind]
 	if !exists {
 		return d.unknown(kind, start)
@@ -675,7 +688,7 @@ func (d *Decoder) tagValue() (string, error) {
 	}
 	switch raw[0] {
 	case '"':
-		return unquote(raw), nil
+		return d.unquote(raw), nil
 	case 'n':
 		return "", nil
 	}
@@ -883,7 +896,7 @@ func (d *Decoder) Tagged(base any, required []string, tag string, variants map[s
 		if err != nil {
 			return "", nil, err
 		}
-		kind = unquote(raw)
+		kind = d.unquote(raw)
 		if factory := variants[kind]; factory != nil {
 			variant = factory()
 		}
@@ -1273,7 +1286,7 @@ func kindCodec(target reflect.Type, building map[reflect.Type]*codec) func(*Deco
 			if raw[0] != '"' {
 				return mismatch(raw, target)
 			}
-			value.SetString(unquote(raw))
+			value.SetString(d.unquote(raw))
 			return nil
 		}
 	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
@@ -1427,16 +1440,16 @@ func (d *Decoder) entries(value reflect.Value, target, key reflect.Type, text bo
 		var name reflect.Value
 		if text {
 			name = reflect.New(key)
-			if err := name.Interface().(encoding.TextUnmarshaler).UnmarshalText([]byte(unquote(raw))); err != nil {
+			if err := name.Interface().(encoding.TextUnmarshaler).UnmarshalText([]byte(d.unquote(raw))); err != nil {
 				if d.tolerance != PeerData || key.Kind() != reflect.String {
 					return err
 				}
 				// An enum value the peer knows and this build does not.
-				name.Elem().SetString(unquote(raw))
+				name.Elem().SetString(d.unquote(raw))
 			}
 			name = name.Elem()
 		} else {
-			name = reflect.ValueOf(unquote(raw))
+			name = reflect.ValueOf(d.unquote(raw))
 			if key != name.Type() {
 				name = name.Convert(key)
 			}
