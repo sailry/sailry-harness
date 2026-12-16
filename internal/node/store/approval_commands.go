@@ -213,6 +213,10 @@ func containsPlugin(values []protocol.PluginReference, want protocol.PluginRefer
 	return false
 }
 func resolveApproval(ctx context.Context, db *sql.Conn, input protocol.CommandResolveApprovalPayload) (protocol.Output, []protocol.Event, error) {
+	return applyApprovalDecision(ctx, db, input, false)
+}
+
+func applyApprovalDecision(ctx context.Context, db *sql.Conn, input protocol.CommandResolveApprovalPayload, automatic bool) (protocol.Output, []protocol.Event, error) {
 	value, err := ReadApproval(ctx, db, input.Approval)
 	if err != nil {
 		return protocol.Output{}, nil, err
@@ -294,6 +298,9 @@ func resolveApproval(ctx context.Context, db *sql.Conn, input protocol.CommandRe
 	if err != nil {
 		return protocol.Output{}, nil, err
 	}
+	if automatic && input.Decision.Kind != "approve" {
+		return protocol.Output{}, nil, invalid("automatic approval requires a single call")
+	}
 	if choice != nil && (choice.Kind == "session" || choice.Kind == "prefix") {
 		if !value.CanRemember || value.Source != protocol.ConversationApprovalSourceUser {
 			return protocol.Output{}, nil, invalid("tool approval cannot be remembered")
@@ -333,6 +340,11 @@ func resolveApproval(ctx context.Context, db *sql.Conn, input protocol.CommandRe
 			}
 		}
 	}
+	if automatic {
+		value.Source = protocol.ConversationApprovalSourceTimeout
+	} else {
+		value.AutoAtMs = 0
+	}
 	value.State, value.Choice, value.Reason = state, choice, reason
 	if err = putApproval(ctx, db, value); err != nil {
 		return protocol.Output{}, nil, err
@@ -341,6 +353,36 @@ func resolveApproval(ctx context.Context, db *sql.Conn, input protocol.CommandRe
 	return protocol.Output{Kind: "approval", Data: value}, events, err
 }
 func equalString(a, b *string) bool { return a == nil && b == nil || a != nil && b != nil && *a == *b }
+
+// ScheduleTimedApproval records the deadline after tool configuration
+// and standing grants have determined whether a decision is still needed.
+func ScheduleTimedApproval(ctx context.Context, db *sql.Conn, value *protocol.ConversationApproval, at int64) error {
+	if value.State != protocol.ConversationApprovalStatePending {
+		return nil
+	}
+	value.AutoAtMs = at
+	return putApproval(ctx, db, *value)
+}
+
+// ResolveTimedApproval shares the manual decision checks. A closed
+// request wins the race and an automatic grant can only cover one call.
+func ResolveTimedApproval(ctx context.Context, db *sql.Conn, id protocol.ApprovalID, now time.Time) (protocol.ConversationApproval, []protocol.Event, error) {
+	v, err := ReadApproval(ctx, db, id)
+	if err != nil || v.State != protocol.ConversationApprovalStatePending {
+		return v, nil, err
+	}
+	if v.AutoAtMs == 0 || now.UnixMilli() < v.AutoAtMs {
+		return v, nil, invalid("approval deadline has not elapsed")
+	}
+	output, events, err := applyApprovalDecision(ctx, db, protocol.CommandResolveApprovalPayload{
+		Session: v.Session, Approval: v.ID, Decision: protocol.ConversationDecision{Kind: "approve"},
+	}, true)
+	if err != nil {
+		return v, nil, err
+	}
+	return output.Data.(protocol.ConversationApproval), events, nil
+}
+
 func ExpireApproval(ctx context.Context, db *sql.Conn, id protocol.ApprovalID) (protocol.ConversationApproval, []protocol.Event, error) {
 	value, err := ReadApproval(ctx, db, id)
 	if err != nil {

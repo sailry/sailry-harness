@@ -732,7 +732,7 @@ func truncateProjectTaskDetail(s string, maxBytes int) string {
 // CompleteProjectTaskTurn records a completed execution turn on the linked
 // project_task_work row automatically from the turn lifecycle event, without
 // requiring the executor model to invoke a separate reporting tool.
-func CompleteProjectTaskTurn(ctx context.Context, db *sql.Conn, session protocol.SessionID, run protocol.ConversationRun, replyText, commit string, now time.Time) (*protocol.ProjectTaskWork, []protocol.Event, error) {
+func CompleteProjectTaskTurn(ctx context.Context, db *sql.Conn, session protocol.SessionID, run protocol.ConversationRun, replyText, commit string, interactionExpired bool, now time.Time) (*protocol.ProjectTaskWork, []protocol.Event, error) {
 	if _, ok := UserFromContext(ctx); !ok {
 		return nil, nil, projectTaskDenied()
 	}
@@ -778,6 +778,14 @@ func CompleteProjectTaskTurn(ctx context.Context, db *sql.Conn, session protocol
 		}
 	}
 	detail := truncateProjectTaskDetail(replyText, 64*1024)
+	// A final reply after a timeout closes the conversation turn, not the
+	// linked task. Preserve explicit reports above and wait for a follow-up.
+	if run.LongTask && interactionExpired {
+		if detail == "" {
+			detail = "A question or approval timed out. Reply to continue."
+		}
+		return saveProjectTaskReport(ctx, db, work, run, protocol.ProjectTaskWorkNeedsInput, detail, "", now)
+	}
 	if detail == "" {
 		detail = "Execution turn completed."
 	}

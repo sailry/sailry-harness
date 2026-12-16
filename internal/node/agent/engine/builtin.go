@@ -58,7 +58,7 @@ func (r *Runtime) builtins(x *execution) []Tool {
 			!isBotDesk
 		if allowBlockingAsk {
 			values = append(values,
-				jsonTool("ask_user", "Ask the user one text or single/multiple-choice question, optionally allowing another answer. Put the best-supported option first and label it (Recommended). On timeout the tool returns that option as an automatic recommendation, not a user answer. Do not ask for tool permissions or confirmation of requested work; the runtime handles approvals. Answers do not grant tool permissions. Never ask for passwords or secrets: questions and answers are stored in history. Cancellation is not consent; plan acceptance requires an explicit user response.", askUserSchema, false, false, func(ctx context.Context, call canonical.ToolRequest) ToolResult {
+				jsonTool("ask_user", "Ask the user one text or single/multiple-choice question, optionally allowing another answer. Put the best-supported option first and label it (Recommended). After 120 seconds, an unanswered choice selects the first option with source automatic_recommendation. This is not user input or consent. Text questions time out without an answer. Do not ask for tool permissions or confirmation of requested work; the runtime handles approvals. Answers do not grant tool permissions. Never ask for passwords or secrets: questions and answers are stored in history. Cancellation is not consent; plan acceptance requires an explicit user response.", askUserSchema, false, false, func(ctx context.Context, call canonical.ToolRequest) ToolResult {
 					if ctx.Err() != nil || x.ctx.Err() != nil {
 						return invalidTool("question was cancelled")
 					}

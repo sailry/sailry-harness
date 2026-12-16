@@ -23,6 +23,9 @@ func (r *Runtime) LockDecision(command protocol.Command) func() {
 	r.decisions.Lock()
 	return r.decisions.Unlock
 }
+
+const interactionWait = 120 * time.Second
+
 func (r *Runtime) deadline(ctx context.Context, duration time.Duration) (<-chan struct{}, context.CancelFunc) {
 	timer, cancel := context.WithCancel(ctx)
 	expired := make(chan struct{})
@@ -79,6 +82,9 @@ func (r *Runtime) approval(x *execution, step context.Context, call canonical.To
 				return err
 			}
 			changes = append(refreshed, standingEvents...)
+		}
+		if err = store.ScheduleTimedApproval(x.ctx, db, &value, r.clock.Now().Add(interactionWait).UnixMilli()); err != nil {
+			return err
 		}
 		if tool.Binding != nil && tool.Binding.ProjectTaskPolicy && value.Source == protocol.ConversationApprovalSourceProject {
 			changes, err = store.ApprovalActivityEvents(x.ctx, db, value.Session)
@@ -143,7 +149,7 @@ func (r *Runtime) approval(x *execution, step context.Context, call canonical.To
 			r.callApprovalPending(obsCtx, inv, approval, toolName, args)
 		}()
 	}
-	expired, cancel := r.deadline(x.ctx, 300*time.Second)
+	expired, cancel := r.deadline(x.ctx, interactionWait)
 	defer cancel()
 	for value.State == protocol.ConversationApprovalStatePending {
 		select {
@@ -214,7 +220,11 @@ func (r *Runtime) settleApprovalWait(x *execution, step context.Context, id prot
 	err := r.db.Write(x.ctx, func(db *sql.Conn) error {
 		var changes []protocol.Event
 		var err error
-		value, changes, err = store.ExpireApproval(x.ctx, db, id)
+		if step.Err() == nil {
+			value, changes, err = store.ResolveTimedApproval(x.ctx, db, id, r.clock.Now())
+		} else {
+			value, changes, err = store.ExpireApproval(x.ctx, db, id)
+		}
 		if err != nil {
 			return err
 		}
@@ -223,7 +233,7 @@ func (r *Runtime) settleApprovalWait(x *execution, step context.Context, id prot
 		return err
 	})
 	if err == nil && changed {
-		if !Steered(step) {
+		if !Steered(step) && value.State == protocol.ConversationApprovalStateCancelled {
 			x.observedMu.Lock()
 			x.observed.Expired++
 			x.observedMu.Unlock()
@@ -252,6 +262,9 @@ func (r *Runtime) question(x *execution, step context.Context, call canonical.To
 		var changes []protocol.Event
 		var err error
 		value, changes, err = store.BeginQuestion(x.ctx, db, x.inv.Run.Turn, toolIdentity(call))
+		if err == nil && spec.Input.Kind == "choice" {
+			err = store.ScheduleTimedChoice(x.ctx, db, &value, r.clock.Now().Add(interactionWait).UnixMilli())
+		}
 		if err != nil {
 			return err
 		}
@@ -271,7 +284,7 @@ func (r *Runtime) question(x *execution, step context.Context, call canonical.To
 	var expired <-chan struct{}
 	if spec.Input.Kind != "plan" {
 		var cancel context.CancelFunc
-		expired, cancel = r.deadline(x.ctx, 300*time.Second)
+		expired, cancel = r.deadline(x.ctx, interactionWait)
 		defer cancel()
 	}
 	for value.State.Kind == "pending" {
@@ -305,6 +318,9 @@ func (r *Runtime) question(x *execution, step context.Context, call canonical.To
 			result["recommendations"] = []any{map[string]any{"index": 0, "option": choice.Options[0]}}
 		}
 	} else if value.State.Kind == "answered" {
+		if value.AutoAtMs > 0 {
+			result["source"] = "automatic_recommendation"
+		}
 		answer := value.State.Data.(*protocol.ConversationQuestionAnswer)
 		switch answer.Kind {
 		case "text":
@@ -343,7 +359,11 @@ func (r *Runtime) settleQuestionWait(x *execution, step context.Context, id prot
 	err := r.db.Write(x.ctx, func(db *sql.Conn) error {
 		var changes []protocol.Event
 		var err error
-		value, changes, err = settle(x.ctx, db, id)
+		if step.Err() == nil {
+			value, changes, err = store.ResolveTimedChoice(x.ctx, db, id, r.clock.Now().UnixMilli())
+		} else {
+			value, changes, err = settle(x.ctx, db, id)
+		}
 		if err != nil {
 			return err
 		}
@@ -352,7 +372,7 @@ func (r *Runtime) settleQuestionWait(x *execution, step context.Context, id prot
 		return err
 	})
 	if err == nil && changed {
-		if expired {
+		if expired && value.State.Kind == "timed_out" {
 			x.observedMu.Lock()
 			x.observed.Expired++
 			x.observedMu.Unlock()

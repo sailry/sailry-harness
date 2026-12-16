@@ -67,11 +67,13 @@ func documentWrapper(plain bool, mount documentMount) (string, string) {
 	}
 	// A renderer's frame keeps its own scheme: an iframe whose scheme
 	// differs from its page's paints an opaque backdrop behind it.
+	policy := "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; frame-src about: 'self'; img-src data: blob:; font-src data:; connect-src 'none'; form-action 'none'; object-src 'none'; base-uri 'none'"
 	background, inner := "transparent", "normal"
 	if plain {
 		background, inner = page, scheme
+		policy = exporter.PreviewPolicy
 	}
-	return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; frame-src about: 'self'; img-src data: blob:; font-src data:; connect-src 'none'; form-action 'none'; object-src 'none'; base-uri 'none'"><style>html{background:` + page + `;color-scheme:` + scheme + `}html,body{margin:0;width:100%;height:100%;overflow:hidden}iframe{border:0;width:100%;height:100%;color-scheme:` + inner + `;background:` +
+	return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="` + policy + `"><style>html{background:` + page + `;color-scheme:` + scheme + `}html,body{margin:0;width:100%;height:100%;overflow:hidden}iframe{border:0;width:100%;height:100%;color-scheme:` + inner + `;background:` +
 		background + `}</style></head><body><iframe id="document" sandbox="allow-scripts" srcdoc="`, `"></iframe><script>` + documentRelay + `</script></body></html>`
 }
 

@@ -16,6 +16,7 @@ type (
 )
 
 const (
+	ConversationApprovalSourceTimeout       = protocol.ConversationApprovalSourceTimeout
 	ConversationApprovalSourceUser          = protocol.ConversationApprovalSourceUser
 	ConversationApprovalSourceStandingGrant = protocol.ConversationApprovalSourceStandingGrant
 	ConversationApprovalStatePending        = protocol.ConversationApprovalStatePending

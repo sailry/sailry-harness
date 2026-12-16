@@ -125,7 +125,10 @@ composer_long_task
 composer_long_task_active
 composer_long_task_driver
 composer_long_task_on
-composer_long_task_unavailable
+composer_long_task_auto
+composer_long_task_busy
+composer_long_task_execution
+composer_long_task_tools
 send
 chat_stop
 composer_select_model
@@ -182,6 +185,8 @@ turn_waiting_children
 turn_waiting_controller
 approval_rejected
 approval_reject
+approval_auto_once
+question_auto_choice
 approval_allow_once
 approval_allow_session
 approval_live_count

@@ -115,10 +115,13 @@ plugins_information: 情報
 composer: 何を達成したいかを説明してください
 composer_attachment: 添付ファイルを追加
 composer_long_task: 長時間タスク
-composer_long_task_active: 完了すると自動で終了します。途中で終了するには停止を押してください。
+composer_long_task_active: 実行中、いつでも停止可能
 composer_long_task_driver: オフにするまで %{driver} で実行
 composer_long_task_on: オフにするまで有効
-composer_long_task_unavailable: 待機中の会話、実行モード、ツール対応モデルが必要です
+composer_long_task_auto: 120秒後に自動承認
+composer_long_task_busy: 応答後に利用できます
+composer_long_task_execution: 実行モードに切り替えてください
+composer_long_task_tools: ツール対応モデルを選択してください
 send: 送信
 chat_stop: 停止
 composer_select_model: モデルを選択
@@ -174,6 +177,8 @@ turn_waiting_children: '%{count} 件のエージェントを待機中'
 turn_waiting_controller: コントローラーのログイン更新を待機中
 approval_rejected: 拒否済み
 approval_reject: 拒否
+approval_auto_once: '%{seconds}秒後に今回だけ許可'
+question_auto_choice: '%{seconds}秒後に推奨を選択'
 approval_allow_once: 許可
 approval_allow_session: このセッションで許可
 approval_live_count: '%{count} 承認中'

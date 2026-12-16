@@ -4,6 +4,7 @@ import (
 	"math"
 	"strconv"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/egoist/mygo/ui"
@@ -27,7 +28,8 @@ type Interactions struct {
 
 // Approval is a call awaiting the user's decision.
 type Approval struct {
-	ID string
+	AutoAtMs int64
+	ID       string
 	// Child names the subagent session asking, "" for the conversation's.
 	Child string
 	// Title is the tool's label; Context where it acts (a path, a host).
@@ -104,6 +106,7 @@ const (
 
 // Ask is a question the model, a plan review or a connector asked.
 type Ask struct {
+	AutoAtMs   int64
 	ID, Prompt string
 	Kind       AskKind
 	Options    []string
@@ -424,6 +427,18 @@ func (s *State) questionReceipts(c *ui.Context, list []QuestionReceipt) {
 	}), trigger, 8)
 }
 
+func interactionSeconds(c *ui.Context, at int64) int {
+	if at <= 0 {
+		return 0
+	}
+	left := at - c.Now().UnixMilli()
+	if left <= 0 {
+		return 0
+	}
+	c.After(time.Duration((left-1)%1000+1) * time.Millisecond)
+	return min(120, int((left+999)/1000))
+}
+
 // approvals shows one pending request at a time; with several, a "1/2"
 // position and previous and next buttons page through them. With only
 // receipts left the capsule says so.
@@ -438,6 +453,11 @@ func (s *State) approvals(c *ui.Context, list []Approval, actions Actions) {
 	label := i18n.T(c, "approval_receipt")
 	if pending > 0 {
 		label = i18n.T(c, "approval_live_count", "count", pending)
+	}
+	if len(list) == 1 && !list[0].Receipt && !list[0].Busy {
+		if seconds := interactionSeconds(c, list[0].AutoAtMs); seconds > 0 {
+			label = i18n.T(c, "approval_auto_once", "seconds", seconds)
+		}
 	}
 	trigger := capsule(c.Key("approvals"), label, s.in.approvals).OnClick(func() { s.in.approvals = !s.in.approvals })
 	if pending > 0 {
@@ -481,6 +501,11 @@ func (s *State) approval(c *ui.Context, a Approval, actions Actions) {
 			ui.Text(c, a.Context).FontSize(kit.RowFont).SingleLine().Shrink(1).MinWidth(0).TextColor(p.MutedForeground)
 		}
 	})
+	if !a.Busy && !a.Receipt {
+		if seconds := interactionSeconds(c, a.AutoAtMs); seconds > 0 {
+			ui.Text(c, i18n.T(c, "approval_auto_once", "seconds", seconds)).FontSize(kit.RowFont).TextColor(p.Warning)
+		}
+	}
 	description := a.Description
 	if t := a.Trust; t != nil {
 		key := "approval_ssh_trust"
@@ -610,6 +635,9 @@ func (s *State) ask(c *ui.Context, q *Ask, actions Actions) {
 	}
 	locked := q.Disabled || q.Busy || q.Retry || q.Check != nil
 	label := i18n.T(c, "question_reply")
+	if seconds := interactionSeconds(c, q.AutoAtMs); seconds > 0 && !locked {
+		label = i18n.T(c, "question_auto_choice", "seconds", seconds)
+	}
 	trigger := toned(c, capsule(c.Key("question"), label, in.question), in.question, theme.Of(c).Info).OnClick(func() { in.question = !in.question })
 	place(c, kit.Popover(c, trigger, &in.question, func() {
 		_, height := c.Size()

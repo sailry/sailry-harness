@@ -63,8 +63,8 @@ simple facts or text-only requests. Use only supplied or sourced data.
 Use `kind=preview` when the request needs custom HTML/CSS/JavaScript, such as a
 demo, dashboard, filterable checklist, local counters or clickable navigation.
 Supply a complete self-contained HTML document. Inline CSS, scripts, event
-handlers, DOM updates and in-memory state are supported in this mode; document
-mode removes them. Keep the source within 512 KiB, without NUL characters.
+handlers, DOM updates, data and blob scripts, and blob workers run in this mode.
+Document mode removes custom scripts and event handlers. Keep the source within 512 KiB, without NUL characters.
 
 Preview runs in an opaque-origin sandbox, with no Node, tool, credential,
 filesystem or application form bridge. The wrapper restricts resource loading

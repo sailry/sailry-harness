@@ -211,6 +211,8 @@ approval_rejected: 已拒绝
 approval_cancelled: 已取消
 approval_approve: 允许
 approval_reject: 拒绝
+approval_auto_once: "%{seconds} 秒后允许本次"
+question_auto_choice: "%{seconds} 秒后选推荐项"
 approval_allow_once: 允许
 approval_allow_session: 本会话允许
 approval_allow_prefix: '允许前缀“%{prefix}”'
@@ -1120,10 +1122,13 @@ welcome_plan_prompt: 请帮我为接下来的开发工作制定分步骤的计�
 composer_connection_preview: 未连接 · UI 预览
 composer_attachment: 添加附件
 composer_long_task: "长任务"
-composer_long_task_active: "完成后自动结束，可点右侧停止按钮提前结束。"
+composer_long_task_active: "执行中，可随时停止"
 composer_long_task_driver: "由 %{driver} 执行，点击关闭"
 composer_long_task_on: "已开启，点击关闭"
-composer_long_task_unavailable: "需要空闲会话、执行模式和支持工具的模型"
+composer_long_task_auto: "120 秒后自动审批"
+composer_long_task_busy: "本轮结束后可开启"
+composer_long_task_execution: "请切换到执行模式"
+composer_long_task_tools: "请选支持工具的模型"
 composer_attach_example: 添加示例附件
 composer_example_file: README.md · 示例附件
 composer_select_model: 选择模型

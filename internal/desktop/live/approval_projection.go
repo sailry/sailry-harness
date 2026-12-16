@@ -10,7 +10,7 @@ import (
 )
 
 func projectApproval(approval protocol.ConversationApproval, call *protocol.ConversationPartToolCallPayload, locale string) composer.Approval {
-	view := composer.Approval{ID: approval.ID.String(), Remember: approval.CanRemember, Unrestricted: approval.Access != nil && *approval.Access == protocol.ProcessAccessUnrestricted}
+	view := composer.Approval{AutoAtMs: approval.AutoAtMs, ID: approval.ID.String(), Remember: approval.CanRemember, Unrestricted: approval.Access != nil && *approval.Access == protocol.ProcessAccessUnrestricted}
 	if approval.Prefix != nil {
 		view.Prefix = *approval.Prefix
 	}

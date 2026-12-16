@@ -396,10 +396,10 @@ func approvedProjectTask(ctx context.Context, db *sql.Conn, parent protocol.Turn
 	if err != nil {
 		return nil, err
 	}
-	userOnce := decision.Source == protocol.ConversationApprovalSourceUser && !decision.CanRemember && decision.Choice != nil && decision.Choice.Kind == "once"
+	approvedOnce := (decision.Source == protocol.ConversationApprovalSourceUser || decision.Source == protocol.ConversationApprovalSourceTimeout) && !decision.CanRemember && decision.Choice != nil && decision.Choice.Kind == "once"
 	standingGrant := decision.Source == protocol.ConversationApprovalSourceStandingGrant && !decision.CanRemember && decision.StandingGrant != nil
 	projectPolicy := binding.ProjectTaskPolicy && binding.DiscussionProject && decision.Source == protocol.ConversationApprovalSourceProject && !decision.CanRemember
-	if !userOnce && !standingGrant && !projectPolicy {
+	if !approvedOnce && !standingGrant && !projectPolicy {
 		return nil, projectTaskDenied()
 	}
 	var prepared []byte
@@ -442,7 +442,7 @@ func CheckProjectTaskBoardApproval(ctx context.Context, db *sql.Conn, turn proto
 	if err != nil {
 		return err
 	}
-	if decision.CanRemember || !(decision.Source == protocol.ConversationApprovalSourceProject || decision.Source == protocol.ConversationApprovalSourceUser && decision.Choice != nil && decision.Choice.Kind == "once") {
+	if decision.CanRemember || !(decision.Source == protocol.ConversationApprovalSourceProject || (decision.Source == protocol.ConversationApprovalSourceUser || decision.Source == protocol.ConversationApprovalSourceTimeout) && decision.Choice != nil && decision.Choice.Kind == "once") {
 		return projectTaskDenied()
 	}
 	call, err := approvalRequest(ctx, db, decision)

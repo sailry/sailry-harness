@@ -5,6 +5,8 @@ released only after its entry is here.
 
 ## [0.5.1](https://github.com/sailry/sailry-harness/releases/tag/v0.5.1)
 
+- In ordinary conversations and long tasks, automatically allow pending tool calls once after 120 seconds, including SSH trust and unrestricted access. Select the recommended choice on timeout. Manual decisions and stops take precedence. Preserve the final reply and keep linked work awaiting input when a manual decision times out. Shorten long task hints.
+- Run self-contained JavaScript bundles, embedded modules and blob workers in isolated HTML previews and thumbnails.
 - Let users search large skill repositories and archives, select individual skills by display name and expand descriptions on demand.
 - Use the current model's lowest supported reasoning effort for conversation summaries while preserving the regular turn setting.
 - Let delegated tasks reference images from the parent turn, with worktree and attachment ownership checks.

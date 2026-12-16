@@ -82,11 +82,11 @@ func TestApprovalDeadline(t *testing.T) {
 		calls     script
 		ran       int32
 	}{
-		{"approval tool", func(tool *Tool) { tool.Approval = true }, response(call("write", "write", `{}`), finish()), 0},
+		{"approval tool", func(tool *Tool) { tool.Approval = true }, response(call("write", "write", `{}`), finish()), 1},
 		{"confirmed call of a read-only tool", func(tool *Tool) {
 			tool.ReadOnly, tool.Concurrent = true, true
 			tool.Confirm = func(call canonical.ToolRequest) bool { return string(call.Arguments) == `{"save":true}` }
-		}, response(call("plain", "write", `{}`), call("write", "write", `{"save":true}`), finish()), 1},
+		}, response(call("plain", "write", `{}`), call("write", "write", `{"save":true}`), finish()), 2},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			var executions atomic.Int32
@@ -95,7 +95,7 @@ func TestApprovalDeadline(t *testing.T) {
 				return ToolResult{Value: map[string]bool{"ok": true}}
 			})
 			test.configure(&tool)
-			m := &scriptedModel{scripts: []script{test.calls, response(text("Denied"), finish())}}
+			m := &scriptedModel{scripts: []script{test.calls, response(text("Done"), finish())}}
 			f := newFixture(t, m, tool)
 			f.start()
 			turn := f.submit("Task")
@@ -103,7 +103,7 @@ func TestApprovalDeadline(t *testing.T) {
 			timer := f.r.clock.(*manualClock)
 			select {
 			case wait := <-timer.waits:
-				if wait.duration != 300*time.Second {
+				if wait.duration != 120*time.Second {
 					t.Fatalf("deadline=%s", wait.duration)
 				}
 				close(wait.advance)
@@ -123,7 +123,7 @@ func TestApprovalDeadline(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if after.State != protocol.ConversationApprovalStateCancelled {
+			if after.State != protocol.ConversationApprovalStateApproved || after.Source != protocol.ConversationApprovalSourceTimeout || after.Choice == nil || after.Choice.Kind != "once" {
 				t.Fatalf("deadline state=%s", after.State)
 			}
 		})

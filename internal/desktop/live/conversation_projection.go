@@ -1393,7 +1393,7 @@ func terminalInteraction(name string) bool {
 
 // projectAsk is the pending question as the composer asks it.
 func projectAsk(q protocol.ConversationQuestion, spec protocol.ConversationQuestionSpec) *composer.Ask {
-	ask := &composer.Ask{ID: q.ID.String(), Prompt: spec.Prompt, Other: spec.Input.Kind == "text", Declinable: spec.Input.Kind == "form" || spec.Input.Kind == "url"}
+	ask := &composer.Ask{AutoAtMs: q.AutoAtMs, ID: q.ID.String(), Prompt: spec.Prompt, Other: spec.Input.Kind == "text", Declinable: spec.Input.Kind == "form" || spec.Input.Kind == "url"}
 	switch spec.Input.Kind {
 	case "choice":
 		if choice, ok := detail[protocol.ConversationQuestionInputChoicePayload](spec.Input.Data); ok {

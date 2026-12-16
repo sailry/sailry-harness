@@ -309,12 +309,14 @@ func (value *ConversationQuestionState) UnmarshalJSON(data []byte) error {
 }
 
 type ConversationQuestion struct {
-	ID      QuestionID                `json:"id"`
-	Session SessionID                 `json:"session"`
-	Turn    TurnID                    `json:"turn"`
-	Entry   string                    `json:"entry"`
-	Index   uint64                    `json:"index"`
-	State   ConversationQuestionState `json:"state"`
+	// AutoAtMs is the host deadline for a one-shot automatic decision.
+	AutoAtMs int64                     `json:"auto_at_ms,omitempty"`
+	ID       QuestionID                `json:"id"`
+	Session  SessionID                 `json:"session"`
+	Turn     TurnID                    `json:"turn"`
+	Entry    string                    `json:"entry"`
+	Index    uint64                    `json:"index"`
+	State    ConversationQuestionState `json:"state"`
 }
 
 func DefaultConversationQuestion() ConversationQuestion {

@@ -307,6 +307,7 @@ func resolveQuestion(ctx context.Context, db *sql.Conn, node, caller protocol.No
 	if err = activeQuestionRun(ctx, db, value); err != nil {
 		return protocol.Output{}, nil, err
 	}
+	value.AutoAtMs = 0
 	value.State = state
 	if err = putQuestion(ctx, db, value); err != nil {
 		return protocol.Output{}, nil, err
@@ -314,6 +315,44 @@ func resolveQuestion(ctx context.Context, db *sql.Conn, node, caller protocol.No
 	events, err := activityEvent(ctx, db, value.Session)
 	return protocol.Output{Kind: "question", Data: value}, events, err
 }
+func ScheduleTimedChoice(ctx context.Context, db *sql.Conn, value *protocol.ConversationQuestion, at int64) error {
+	value.AutoAtMs = at
+	return putQuestion(ctx, db, *value)
+}
+
+// ask_user declares its first option as the recommendation. Preserve the
+// deadline on automatic answers so a model can distinguish them from input.
+func ResolveTimedChoice(ctx context.Context, db *sql.Conn, id protocol.QuestionID, nowMs int64) (protocol.ConversationQuestion, []protocol.Event, error) {
+	v, err := ReadQuestion(ctx, db, id)
+	if err != nil || v.State.Kind != "pending" {
+		return v, nil, err
+	}
+	if v.AutoAtMs == 0 {
+		return ExpireQuestion(ctx, db, id)
+	}
+	_, err = activeAgentRun(ctx, db, v.Turn)
+	if err != nil {
+		return v, nil, err
+	}
+	if nowMs < v.AutoAtMs {
+		return v, nil, invalid("question deadline has not elapsed")
+	}
+	spec, err := questionSpec(ctx, db, v)
+	if err != nil {
+		return v, nil, err
+	}
+	answer := &protocol.ConversationQuestionAnswer{Kind: "choices", Data: &protocol.ConversationQuestionAnswerChoicesPayload{Selected: []uint64{0}}}
+	if err = validateQuestionAnswer(spec, *answer); err != nil {
+		return v, nil, err
+	}
+	v.State = protocol.ConversationQuestionState{Kind: "answered", Data: answer}
+	if err = putQuestion(ctx, db, v); err != nil {
+		return v, nil, err
+	}
+	events, err := activityEvent(ctx, db, v.Session)
+	return v, events, err
+}
+
 func ExpireQuestion(ctx context.Context, db *sql.Conn, id protocol.QuestionID) (protocol.ConversationQuestion, []protocol.Event, error) {
 	value, err := ReadQuestion(ctx, db, id)
 	if err != nil {

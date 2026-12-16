@@ -174,3 +174,15 @@ func testBrowserCapture(t *testing.T) {
 		t.Fatal("an undecodable capture is encoded")
 	}
 }
+
+func TestPreviewScriptsStayInsideOfflineFrame(t *testing.T) {
+	page := documentPage("", true, documentMount{})
+	for _, policy := range []string{"script-src 'unsafe-inline' 'unsafe-eval' data: blob:", "worker-src blob:", "connect-src 'none'", `sandbox="allow-scripts"`} {
+		if !strings.Contains(page, policy) {
+			t.Fatalf("missing preview rule %q", policy)
+		}
+	}
+	if strings.Contains(documentPage("", false, documentMount{}), "'unsafe-eval'") {
+		t.Fatal("preview script policy leaked into document renderer")
+	}
+}

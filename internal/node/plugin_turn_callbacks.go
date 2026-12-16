@@ -57,14 +57,14 @@ func (node *Node) turnCompletion(ctx context.Context, inv *store.AgentInvocation
 	trackProjectTask := inv.ProjectTask != nil && !discussion
 	publish := !discussion && node.domainEvents.HasListeners(moduleapi.EventTurnCompleted)
 	shouldObserve := len(observers) > 0 || trackProjectTask || publish
-	notifyModules := func(obsCtx context.Context, run protocol.ConversationRun) {
+	notifyModules := func(obsCtx context.Context, run protocol.ConversationRun, observed engine.TurnObservation) {
 		if !shouldObserve {
 			return
 		}
 		userCtx := store.WithCapturedUser(store.WithUser(obsCtx, inv.User), inv.StorageUser)
 		replyText := node.readTurnFinalReply(userCtx, inv.Session.ID, run.Turn)
 		if trackProjectTask && run.Status == protocol.ConversationStatusCompleted {
-			node.completeProjectTaskTurn(userCtx, inv, run, replyText)
+			node.completeProjectTaskTurn(userCtx, inv, run, replyText, observed.Expired > 0)
 		} else if trackProjectTask && run.Status == protocol.ConversationStatusFailed {
 			var work protocol.ProjectTaskWorkPage
 			err := node.profile.Store.Node.Read(userCtx, func(db *sql.Conn) (err error) {
@@ -110,9 +110,7 @@ func (node *Node) turnCompletion(ctx context.Context, inv *store.AgentInvocation
 			return engine.TurnCompletion{}
 		}
 		return engine.TurnCompletion{
-			Observe: func(obsCtx context.Context, run protocol.ConversationRun, _ engine.TurnObservation) {
-				notifyModules(obsCtx, run)
-			},
+			Observe: notifyModules,
 		}
 	}
 	bind := func(packages []protocol.PluginInfo, alsoNotify bool) func(context.Context, protocol.ConversationRun, engine.TurnObservation) {
@@ -124,7 +122,7 @@ func (node *Node) turnCompletion(ctx context.Context, inv *store.AgentInvocation
 				node.afterTurn(ctx, inv, run, observed, packages)
 			}
 			if alsoNotify {
-				notifyModules(ctx, run)
+				notifyModules(ctx, run, observed)
 			}
 		}
 	}
@@ -147,9 +145,7 @@ func (node *Node) turnCompletion(ctx context.Context, inv *store.AgentInvocation
 		logging.Emit(slog.LevelWarn, slog.String("area", "plugins"), slog.String("phase", logging.Failed), slog.String("operation", "after_turn"), slog.String("exception", err.Error()))
 		if shouldObserve {
 			return engine.TurnCompletion{
-				Observe: func(obsCtx context.Context, run protocol.ConversationRun, _ engine.TurnObservation) {
-					notifyModules(obsCtx, run)
-				},
+				Observe: notifyModules,
 			}
 		}
 		return engine.TurnCompletion{}
@@ -157,7 +153,7 @@ func (node *Node) turnCompletion(ctx context.Context, inv *store.AgentInvocation
 	return engine.TurnCompletion{Settle: bind(settle, false), Observe: bind(observe, shouldObserve)}
 }
 
-func (node *Node) completeProjectTaskTurn(ctx context.Context, inv *store.AgentInvocation, run protocol.ConversationRun, replyText string) {
+func (node *Node) completeProjectTaskTurn(ctx context.Context, inv *store.AgentInvocation, run protocol.ConversationRun, replyText string, interactionExpired bool) {
 	if node == nil || inv == nil || inv.ProjectTask == nil {
 		return
 	}
@@ -168,7 +164,7 @@ func (node *Node) completeProjectTaskTurn(ctx context.Context, inv *store.AgentI
 	err := node.profile.Store.Node.Write(ctx, func(db *sql.Conn) error {
 		var events []protocol.Event
 		var err error
-		value, events, err = store.CompleteProjectTaskTurn(ctx, db, inv.Session.ID, run, replyText, commit, time.Now())
+		value, events, err = store.CompleteProjectTaskTurn(ctx, db, inv.Session.ID, run, replyText, commit, interactionExpired, time.Now())
 		if err != nil || len(events) == 0 || value == nil {
 			return err
 		}

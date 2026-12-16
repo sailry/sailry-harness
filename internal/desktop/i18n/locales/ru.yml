@@ -115,10 +115,13 @@ plugins_information: Информация
 composer: Опишите, чего вы хотите достичь…
 composer_attachment: Добавить приложение
 composer_long_task: Длительная задача
-composer_long_task_active: Завершится автоматически. Чтобы закончить раньше, нажмите «Остановить».
+composer_long_task_active: Выполняется. Можно остановить.
 composer_long_task_driver: Выполняет %{driver} до ручного отключения
 composer_long_task_on: Включено до ручного отключения
-composer_long_task_unavailable: Нужны свободный чат, режим выполнения и модель с инструментами
+composer_long_task_auto: Автоодобрение через 120 с
+composer_long_task_busy: Доступно после ответа
+composer_long_task_execution: Включите режим выполнения
+composer_long_task_tools: Выберите модель с инструментами
 send: Отправить
 chat_stop: Остановить
 composer_select_model: Выберите модель
@@ -174,6 +177,8 @@ turn_waiting_children: 'Ожидание агентов: %{count}'
 turn_waiting_controller: Ожидание входа на контроллере
 approval_rejected: Отклонено
 approval_reject: Отклонить
+approval_auto_once: Разрешить разово через %{seconds} с
+question_auto_choice: Выбрать рекомендацию через %{seconds} с
 approval_allow_once: Разрешить
 approval_allow_session: Разрешить для этого сеанса
 approval_live_count: '%{count} ожидает утверждения'

@@ -121,13 +121,19 @@ func TestProjectTaskTodoPromotionAndWorkScope(t *testing.T) {
 		if _, _, err := ReportProjectTaskWork(WithUser(ctx, other), db, *work.Session, *work.Turn, input, "", now); !projectTaskFaultCode(err, protocol.ErrorCodePermissionDenied) {
 			return fmt.Errorf("collaborator impersonated the worker: %v", err)
 		}
+		timedOut := inv.Run
+		timedOut.Status = protocol.ConversationStatusCompleted
+		paused, events, err := CompleteProjectTaskTurn(owned, db, *work.Session, timedOut, "Approval required.", "", true, now)
+		if err != nil || paused == nil || paused.State != protocol.ProjectTaskWorkNeedsInput || paused.Detail != "Approval required." || len(events) != 1 {
+			return fmt.Errorf("timeout did not leave work awaiting input: %+v, %v, %v", paused, events, err)
+		}
 		report, events, err := ReportProjectTaskWork(owned, db, *work.Session, *work.Turn, input, "", now)
 		if err != nil || report.State != input.State || report.Detail != input.Detail || report.Revision <= work.Revision || len(events) != 1 {
 			return fmt.Errorf("worker could not report: %+v, %v, %v", report, events, err)
 		}
 		answered := inv.Run
 		answered.Status = protocol.ConversationStatusCompleted
-		waiting, events, err := CompleteProjectTaskTurn(owned, db, *work.Session, answered, "Waiting for your answer.", "", now)
+		waiting, events, err := CompleteProjectTaskTurn(owned, db, *work.Session, answered, "Waiting for your answer.", "", false, now)
 		if err != nil || waiting == nil || waiting.State != protocol.ProjectTaskWorkNeedsInput || waiting.Revision != report.Revision || len(events) > 0 {
 			return fmt.Errorf("closing reply replaced an explicit request for input: %+v, %v", waiting, err)
 		}
@@ -204,17 +210,17 @@ func TestProjectTaskTodoPromotionAndWorkScope(t *testing.T) {
 		}
 		autoRun := autoInv.Run
 		autoRun.Status = protocol.ConversationStatusFailed
-		if ignored, evs, err := CompleteProjectTaskTurn(owned, db, *work.Session, autoRun, "failed", "", now.Add(9*time.Second)); err != nil || ignored != nil || len(evs) != 0 {
+		if ignored, evs, err := CompleteProjectTaskTurn(owned, db, *work.Session, autoRun, "failed", "", false, now.Add(9*time.Second)); err != nil || ignored != nil || len(evs) != 0 {
 			return fmt.Errorf("failed turn should not mark work submitted: %+v, %v, %v", ignored, evs, err)
 		}
 		autoRun.Status = protocol.ConversationStatusCompleted
-		autoWork, autoEvs, err := CompleteProjectTaskTurn(owned, db, *work.Session, autoRun, "Final check passed.", "", now.Add(9*time.Second))
+		autoWork, autoEvs, err := CompleteProjectTaskTurn(owned, db, *work.Session, autoRun, "Final check passed.", "", false, now.Add(9*time.Second))
 		if err != nil || autoWork == nil || autoWork.State != protocol.ProjectTaskWorkSubmitted || autoWork.Detail != "Final check passed." ||
 			autoWork.ReportTurn == nil || *autoWork.ReportTurn != autoTurn.ID || len(autoEvs) != 1 {
 			return fmt.Errorf("CompleteProjectTaskTurn did not record completed turn: %+v, %v, %v", autoWork, autoEvs, err)
 		}
 		// Replay of the same turn is idempotent.
-		replayWork, replayEvs, err := CompleteProjectTaskTurn(owned, db, *work.Session, autoRun, "Final check passed.", "", now.Add(10*time.Second))
+		replayWork, replayEvs, err := CompleteProjectTaskTurn(owned, db, *work.Session, autoRun, "Final check passed.", "", false, now.Add(10*time.Second))
 		if err != nil || replayWork == nil || replayWork.Revision != autoWork.Revision || len(replayEvs) != 0 {
 			return fmt.Errorf("CompleteProjectTaskTurn replay was not idempotent: %+v, %v, %v", replayWork, replayEvs, err)
 		}

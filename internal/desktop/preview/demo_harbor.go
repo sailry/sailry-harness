@@ -76,7 +76,7 @@ func (b *demo) rateLimit() *Conversation {
 	c.Worktree, c.WorktreePath = "feature/rate-limit", "~/Web/harbor-api-rate-limit"
 	c.Waiting = composer.Interactions{
 		Approvals: []composer.Approval{
-			{ID: write.ID, Title: b.t("tool.write"), Context: "~/Web/harbor-api-rate-limit", Remember: true, Changes: []composer.Change{
+			{ID: write.ID, AutoAtMs: time.Now().Add(2 * time.Minute).UnixMilli(), Title: b.t("tool.write"), Context: "~/Web/harbor-api-rate-limit", Remember: true, Changes: []composer.Change{
 				{Path: "internal/middleware/ratelimit.go", Kind: composer.Added, Added: 118},
 				{Path: "internal/http/router.go", Kind: composer.Modified, Added: 9, Removed: 2},
 				{Path: "internal/middleware/throttle.go", Destination: "internal/middleware/legacy_throttle.go", Kind: composer.Renamed},
@@ -90,7 +90,7 @@ func (b *demo) rateLimit() *Conversation {
 			{ID: run.ID + "/k6", Child: load, Title: b.t("tool.command"), Context: "~/Web/harbor-api-rate-limit",
 				Description: "k6 run load/bookings.js --vus 200", Code: true, Remember: true, Prefix: "k6 run"},
 		},
-		Question: &composer.Ask{ID: run.ID + "/ask", Prompt: b.t("limit.ask.prompt"),
+		Question: &composer.Ask{ID: run.ID + "/ask", AutoAtMs: time.Now().Add(2 * time.Minute).UnixMilli(), Prompt: b.t("limit.ask.prompt"),
 			Options: []string{b.t("limit.ask.ten"), b.t("limit.ask.thirty"), b.t("limit.ask.block")}, Other: true},
 	}
 	c.Queue = []composer.Queued{

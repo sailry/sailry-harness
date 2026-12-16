@@ -115,10 +115,13 @@ plugins_information: Information
 composer: Describe what you want to accomplish…
 composer_attachment: Add attachment
 composer_long_task: Long task
-composer_long_task_active: Ends automatically when done. Use Stop to end early.
+composer_long_task_active: Running. Stop anytime.
 composer_long_task_driver: On with %{driver} until switched off
 composer_long_task_on: On until switched off
-composer_long_task_unavailable: Requires an idle conversation, execution mode and a model with tools
+composer_long_task_auto: Auto-approve after 120s
+composer_long_task_busy: Available after this turn
+composer_long_task_execution: Switch to execution mode
+composer_long_task_tools: Choose a model with tools
 send: Send
 chat_stop: Stop
 composer_select_model: Select model
@@ -174,6 +177,8 @@ turn_waiting_children: Waiting for %{count} Agents
 turn_waiting_controller: Waiting for controller sign-in
 approval_rejected: Denied
 approval_reject: Deny
+approval_auto_once: Allow once in %{seconds}s
+question_auto_choice: Use recommendation in %{seconds}s
 approval_allow_once: Allow
 approval_allow_session: Allow for this session
 approval_live_count: '%{count} awaiting approval'

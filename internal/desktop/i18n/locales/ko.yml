@@ -115,10 +115,13 @@ plugins_information: 정보
 composer: 당신이 달성하고 싶은 것을 설명하십시오
 composer_attachment: 첨부 파일 추가
 composer_long_task: 장기 작업
-composer_long_task_active: 완료되면 자동으로 종료됩니다. 일찍 끝내려면 중지를 누르세요.
+composer_long_task_active: 실행 중, 언제든 중지 가능
 composer_long_task_driver: 끌 때까지 %{driver}로 실행
 composer_long_task_on: 끌 때까지 사용
-composer_long_task_unavailable: 대기 중인 대화, 실행 모드 및 도구 지원 모델이 필요합니다
+composer_long_task_auto: 120초 후 자동 승인
+composer_long_task_busy: 응답 후 사용 가능
+composer_long_task_execution: 실행 모드로 전환하세요
+composer_long_task_tools: 도구 지원 모델을 선택하세요
 send: 보내기
 chat_stop: 중지
 composer_select_model: 모델 선택
@@ -174,6 +177,8 @@ turn_waiting_children: 에이전트 %{count}개 대기 중
 turn_waiting_controller: 컨트롤러 로그인 업데이트 대기 중
 approval_rejected: 거부됨
 approval_reject: 거부
+approval_auto_once: '%{seconds}초 후 한 번 허용'
+question_auto_choice: '%{seconds}초 후 추천 항목 선택'
 approval_allow_once: 허용
 approval_allow_session: 이 세션에서 허용
 approval_live_count: '%{count} 승인 대기 중'

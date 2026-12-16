@@ -1798,7 +1798,7 @@ func TestTurnPhases(t *testing.T) {
 		f.start()
 		turn := f.submit("Task")
 		f.waitingApproval()
-		// Nobody decides: the five minutes the turn waits are not its work.
+		// Nobody decides: the two minutes the turn waits are not its work.
 		select {
 		case wait := <-timer.waits:
 			close(wait.advance)
@@ -1825,7 +1825,7 @@ func TestTurnPhases(t *testing.T) {
 		if sum := *phases.WaitingUs + *phases.OutputUs + *phases.ToolsUs + *phases.OtherUs; sum != *phases.ActiveUs {
 			t.Fatalf("the phases add up to %d of %d active", sum, *phases.ActiveUs)
 		}
-		if limit := uint64((300 * time.Second).Microseconds()); *phases.ActiveUs >= limit {
+		if limit := uint64((120 * time.Second).Microseconds()); *phases.ActiveUs >= limit {
 			t.Fatalf("the active time %d includes the wait for a decision", *phases.ActiveUs)
 		}
 		for _, record := range f.state().Records {

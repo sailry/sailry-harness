@@ -8,11 +8,16 @@ import (
 	"github.com/egoist/mygo"
 )
 
+// PreviewPolicy keeps self-contained interactive HTML in an opaque frame.
+// Bundlers may build functions, scripts and workers from in-memory resources.
+// Keep network requests and privileges out of both snapshots and live previews.
+const PreviewPolicy = "default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' data: blob:; worker-src blob:; style-src 'unsafe-inline'; frame-src about: 'self'; img-src data: blob:; font-src data:; media-src data: blob:; connect-src 'none'; form-action 'none'; object-src 'none'; base-uri 'none'"
+
 // PreviewImage captures an opaque, offline authored preview without an app bridge.
 func PreviewImage(ctx context.Context, parent *mygo.Window, source string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
 	defer cancel()
-	document := `<!doctype html><html><head><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; frame-src about: 'self'; img-src data: blob:; font-src data:; connect-src 'none'; form-action 'none'; object-src 'none'; base-uri 'none'"><style>html,body{margin:0;width:100%;height:100%;overflow:hidden}iframe{border:0;width:100%;height:100%;background:white}</style></head><body><iframe sandbox="allow-scripts" srcdoc="` + html.EscapeString(source) + `"></iframe></body></html>`
+	document := `<!doctype html><html><head><meta http-equiv="Content-Security-Policy" content="` + PreviewPolicy + `"><style>html,body{margin:0;width:100%;height:100%;overflow:hidden}iframe{border:0;width:100%;height:100%;background:white}</style></head><body><iframe sandbox="allow-scripts" srcdoc="` + html.EscapeString(source) + `"></iframe></body></html>`
 	view := mygo.NewWindow(mygo.WindowOptions{Title: "Document preview", Parent: parent, Hidden: true, Width: 960, Height: 768, UseContentSize: true, Page: mygo.PageOptions{Untrusted: true, Session: mygo.NewEphemeralSession(), DevTools: mygo.DevToolsDisabled, BackgroundThrottling: mygo.ThrottlingOff}})
 	if view == nil {
 		return nil, exportError("native document renderer could not be created")

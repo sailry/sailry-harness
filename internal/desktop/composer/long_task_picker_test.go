@@ -123,3 +123,28 @@ func TestLongTaskGeometryAcrossAdmission(t *testing.T) {
 		}
 	}
 }
+
+func TestLongTaskHintShowsOneBlocker(t *testing.T) {
+	uitest.Parallel(t)
+	s, ctx := fixedModelFixture()
+	ctx.LongTaskMode = new(false)
+	s.Mode, s.Running, ctx.Models[0].NoTools = Plan, true, true
+	var got string
+	tt := ui.NewTester(func(c *ui.Context) {
+		got = s.longTaskHint(c, ctx)
+	}, 390, 100)
+	check := func(key string) {
+		t.Helper()
+		tt.Frame()
+		if s.canRunLongTask(ctx, s.Chosen(ctx.Models)) && !s.Running || got != i18n.In("en", key) {
+			t.Fatalf("expected disabled hint %s, got %q", key, got)
+		}
+	}
+	check("composer_long_task_busy")
+	s.Running = false
+	check("composer_long_task_execution")
+	s.Mode = Code
+	check("composer_long_task_tools")
+	ctx.Models = nil
+	check("composer_select_model")
+}

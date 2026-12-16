@@ -736,14 +736,29 @@ func (s *State) input(c *ui.Context, ctx *Context, actions Actions, submit func(
 	})
 }
 
+func (s *State) longTaskHint(c *ui.Context, ctx *Context) string {
+	switch {
+	case ctx.Child || ctx.Readonly || ctx.LongTaskMode == nil:
+		return i18n.T(c, "unavailable")
+	case s.Running:
+		return i18n.T(c, "composer_long_task_busy")
+	case !ctx.modeHidden() && s.Mode == Plan:
+		return i18n.T(c, "composer_long_task_execution")
+	case len(ctx.Models) == 0:
+		return i18n.T(c, "composer_select_model")
+	default:
+		return i18n.T(c, "composer_long_task_tools")
+	}
+}
+
 func (s *State) longTaskControl(c *ui.Context, ctx *Context) {
 	label := i18n.T(c, "composer_long_task")
 	available := !s.Running && s.longTaskAvailable(ctx)
 	selected := ctx.longTaskEnabled()
 	if !selected && !ctx.ActiveLongTask {
-		hint := ""
+		hint := i18n.T(c, "composer_long_task_auto")
 		if !available {
-			hint = i18n.T(c, "composer_long_task_unavailable")
+			hint = s.longTaskHint(c, ctx)
 		}
 		kit.IconButtonHint(c, icons.Clock, label, hint, 32, false).Radius(16).Disabled(!available).
 			Shrink(0).OnClick(func() { *ctx.LongTaskMode = true })
@@ -764,7 +779,7 @@ func (s *State) longTaskControl(c *ui.Context, ctx *Context) {
 		chip.Cursor(ui.CursorDefault)
 		hint = i18n.T(c, "composer_long_task_active")
 	case !available && !s.Running:
-		hint = i18n.T(c, "composer_long_task_unavailable")
+		hint = s.longTaskHint(c, ctx)
 	case !ctx.modeHidden() && s.Team == "":
 		driver := s.Chosen(ctx.Models).LongTaskDriver
 		if driver == "" {

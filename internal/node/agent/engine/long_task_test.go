@@ -2,9 +2,11 @@ package engine
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -152,5 +154,113 @@ func TestLongTaskStopDuringContinuation(t *testing.T) {
 	f.waitRun(f.submit("Move on"), protocol.ConversationStatusCompleted)
 	if m.count() != 4 {
 		t.Fatalf("unexpected request count after stop: %d", m.count())
+	}
+}
+
+func TestInteractionDeadlineAcrossTaskModes(t *testing.T) {
+	for _, long := range []bool{false, true} {
+		for _, kind := range []string{"choice", "manual", "text", "approve", "deny", "trust", "unrestricted"} {
+			t.Run(fmt.Sprintf("%s/long=%t", kind, long), func(t *testing.T) {
+				t.Parallel()
+				var ran atomic.Int32
+				write := objectTool("write", false, false, func(context.Context, canonical.ToolRequest) ToolResult {
+					ran.Add(1)
+					return ToolResult{Value: "written"}
+				})
+				write.Approval = true
+				interaction := call("request", "write", "{}")
+				switch kind {
+				case "choice", "manual":
+					interaction = call("ask", "ask_user", `{"prompt":"Choose","input":{"kind":"choice","options":["First (Recommended)","Second"],"multiple":false}}`)
+				case "text":
+					interaction = call("ask", "ask_user", `{"prompt":"Which branch?","input":{"kind":"text","multiline":false,"max_bytes":128}}`)
+				case "trust", "unrestricted":
+					write.ConfigureApproval = func(_ context.Context, _ *sql.Conn, _ canonical.ToolRequest, a protocol.ConversationApproval) (protocol.ConversationApproval, error) {
+						if kind == "unrestricted" {
+							access := protocol.ProcessAccessUnrestricted
+							a.Access = &access
+							return a, nil
+						}
+						a.Ssh = &protocol.SshTrust{Profile: protocol.SshID{1}, Host: "example.test", Port: 22}
+						return a, nil
+					}
+				}
+				const plan = `{"title":null,"steps":[{"description":"Check results","state":"pending"}]}`
+				scripts := []script{response(interaction, finish())}
+				if kind == "text" {
+					scripts = append([]script{response(call("plan", "update_plan", plan), finish())}, scripts...)
+				}
+				const reply = "Here is the current status."
+				scripts = append(scripts, response(text(reply), finish()))
+				m := &scriptedModel{scripts: scripts}
+				f := newFixture(t, m, write)
+				f.start()
+				in := protocol.DefaultConversationInput()
+				in.Text, in.LongTask = "Check the results", long
+				out := f.command("submit_turn", &protocol.CommandSubmitTurnPayload{Session: f.session.ID, ExpectedRevision: f.session.Revision, Message: in})
+				var a protocol.ConversationApproval
+				var q protocol.ConversationQuestion
+				switch kind {
+				case "choice", "manual", "text":
+					q = f.waitingQuestion()
+					if (q.AutoAtMs > 0) != (kind != "text") {
+						t.Fatal("unexpected question deadline")
+					}
+				default:
+					a = f.waitingApproval()
+					if a.AutoAtMs <= 0 {
+						t.Fatal("unexpected approval deadline")
+					}
+				}
+				select {
+				case wait := <-f.r.clock.(*manualClock).waits:
+					if wait.duration != 120*time.Second {
+						t.Fatalf("deadline %s", wait.duration)
+					}
+					if kind == "manual" {
+						response := protocol.ConversationQuestionResponse{Kind: "answer", Data: &protocol.ConversationQuestionAnswer{Kind: "choices", Data: &protocol.ConversationQuestionAnswerChoicesPayload{Selected: []uint64{1}}}}
+						f.command("resolve_question", &protocol.CommandResolveQuestionPayload{Session: f.session.ID, Question: q.ID, Response: response})
+					}
+					if kind == "deny" {
+						f.command("resolve_approval", &protocol.CommandResolveApprovalPayload{Session: f.session.ID, Approval: a.ID, Decision: protocol.ConversationDecision{Kind: "deny"}})
+					}
+					close(wait.advance)
+				case <-f.ctx.Done():
+					t.Fatal("no interaction deadline")
+				}
+				run := f.waitRun(out.Data.(protocol.QueuedTurn).ID, protocol.ConversationStatusCompleted)
+				wantWrite := kind == "approve" || kind == "trust" || kind == "unrestricted"
+				if run.Error != nil || m.count() != len(scripts) || (wantWrite && ran.Load() != 1) || (!wantWrite && ran.Load() != 0) {
+					t.Fatalf("error %v, requests %d, writes %d", run.Error, m.count(), ran.Load())
+				}
+				mustHaveText(t, f.state().Records, reply)
+				err := f.db.Node.Read(f.ctx, func(db *sql.Conn) error {
+					if wantWrite {
+						got, err := store.ReadApproval(f.ctx, db, a.ID)
+						if err != nil || got.Source != protocol.ConversationApprovalSourceTimeout || got.Choice == nil || got.Choice.Kind != "once" {
+							return fmt.Errorf("unexpected grant: %+v, %v", got, err)
+						}
+					}
+					if kind == "choice" || kind == "manual" {
+						got, err := store.ReadQuestion(f.ctx, db, q.ID)
+						if err != nil || got.State.Kind != "answered" || (got.AutoAtMs > 0) != (kind == "choice") {
+							return fmt.Errorf("unexpected answer: %+v, %v", got, err)
+						}
+						choice := got.State.Data.(*protocol.ConversationQuestionAnswer).Data.(*protocol.ConversationQuestionAnswerChoicesPayload)
+						want := uint64(0)
+						if kind == "manual" {
+							want = 1
+						}
+						if len(choice.Selected) != 1 || choice.Selected[0] != want {
+							return fmt.Errorf("unexpected selection: %+v", choice)
+						}
+					}
+					return nil
+				})
+				if err != nil {
+					t.Fatal(err)
+				}
+			})
+		}
 	}
 }

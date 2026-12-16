@@ -47,7 +47,7 @@ func (p longTask) instructions(projectTask bool) string {
 	if p.mode == "" {
 		return ""
 	}
-	message := "Long task for this turn only. Keep the user's original scope, permissions and acceptance criteria. Work through remaining steps, verify the outcome and finish immediately once the task is complete. Never invent extra work to use the budget. Respect all stops and approval decisions. If blocked, explain the specific blocker and stop. Never replay an action whose outcome is unknown."
+	message := "Long task for this turn only. Keep the user's original scope, permissions and acceptance criteria. Work through remaining steps, verify the outcome and finish immediately once the task is complete. Never invent extra work to use the budget. Respect all stops and approval decisions. If blocked, explain the specific blocker and stop. Never replay an action whose outcome is unknown. After 120 seconds, an unanswered choice defaults to the first recommended option and pending tool approvals are granted once. An automatic recommendation is not a user statement or authorization. Never infer an answer to a free-text question."
 	if p.mode == model.PersistentManaged {
 		message += " For multi-step work, keep update_plan current when available. Leave only actionable unfinished work pending, and close the plan when verified. Do not mark unverified work complete."
 	}
@@ -91,7 +91,9 @@ func (r *Runtime) continueLongTask(x *execution, records []canonical.Record) (bo
 	expired := x.observed.Expired > 0
 	x.observedMu.Unlock()
 	if expired {
-		return false, longTaskFault("long task paused after an unanswered interaction")
+		// The model has already received the timeout and produced its reply.
+		// Keep that reply, but never force another pass on a stale plan.
+		return false, nil
 	}
 	if store.LatestAgentPlan(current) == nil {
 		return false, nil

@@ -115,10 +115,13 @@ plugins_information: Informações
 composer: Descreva o que você quer alcançar…
 composer_attachment: Adicionar anexo
 composer_long_task: Tarefa longa
-composer_long_task_active: Termina automaticamente ao concluir. Use Parar para encerrar antes.
+composer_long_task_active: Em andamento. Pare quando quiser.
 composer_long_task_driver: Ativo com %{driver} até ser desativado
 composer_long_task_on: Ativo até ser desativado
-composer_long_task_unavailable: Requer conversa inativa, modo de execução e um modelo com ferramentas
+composer_long_task_auto: Aprovação automática em 120 s
+composer_long_task_busy: Disponível após a resposta
+composer_long_task_execution: Mude para o modo de execução
+composer_long_task_tools: Escolha um modelo com ferramentas
 send: Enviar
 chat_stop: Parar
 composer_select_model: Selecione o modelo
@@ -174,6 +177,8 @@ turn_waiting_children: Aguardando %{count} agentes
 turn_waiting_controller: Aguardando o login no controlador
 approval_rejected: Negado
 approval_reject: Negar
+approval_auto_once: Permitir uma vez em %{seconds} s
+question_auto_choice: Usar recomendação em %{seconds} s
 approval_allow_once: Permitir
 approval_allow_session: Permitir nesta sessão
 approval_live_count: '%{count} aguardando aprovação'
