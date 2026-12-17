@@ -24,7 +24,10 @@ func TestHostPage(t *testing.T) {
 	tt.Frame()
 	tt.Advance(time.Second)
 	tt.Frame()
-	required := []string{"workspace_host_status", "workspace_running", "port_title"}
+	required := []string{"workspace_host_status", "port_title"}
+	if tt.HasText(i18n.In("en", "workspace_running")) || tt.HasText(i18n.In("en", "host_activity_hint")) {
+		t.Fatal("host page shows session activity")
+	}
 	if a.DeviceManagementEnabled() {
 		required = append(required, "host_utilization", "host_storage")
 	} else if tt.HasText(i18n.In("en", "host_utilization")) || tt.HasText(i18n.In("en", "host_storage")) {
@@ -202,7 +205,6 @@ func testHostLayout(t *testing.T) {
 			en("workspace_host_status"), en("remote_host_detail"), en("host_uptime"), en("host_node_uptime"),
 			en("metrics_cpu"), en("metrics_memory"), en("host_utilization"), en("metrics_network"), en("metrics_disks"),
 			en("host_storage"), en("host_process_search"), en("host_pid"),
-			en("workspace_running"),
 		}
 		texts, at := tt.Texts(), 0
 		for _, want := range order {

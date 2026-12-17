@@ -387,7 +387,7 @@ func NewWithAssembly(ctx context.Context, controller *client.Client, prefs *pref
 	r.requireDraftTarget = assembly.RequireDraftTarget
 	r.pluginControlReplacements = slices.Clone(assembly.PluginControlReplacements)
 	r.permissions.contributions = permissionContributions(assembly.Permissions)
-	r.App.SetLocalHost(localHost(snapshot, d))
+	r.App.SetLocalHost(localHost(snapshot))
 	for _, pkg := range snapshot.Plugins {
 		if nodeplugins.IsLegacyDesktopPackage(pkg.Name, pkg.Digest) {
 			r.App.InheritPackagePreferences(controller.Target().String(), pkg.Name)

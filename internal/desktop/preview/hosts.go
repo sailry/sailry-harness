@@ -7,8 +7,7 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/host"
 )
 
-// HostPages are the host pages' data over the dataset: each host's
-// running sessions, this host's runtime (its versions and
+// HostPages are the host pages' data over the dataset: this host's runtime (its versions and
 // uptimes), the paired host's update, the metrics and a port forward. The
 // paired host's runtime is unknown, as the reference's preview leaves it.
 func HostPages(d *Data) map[string]*host.Host {
@@ -18,28 +17,6 @@ func HostPages(d *Data) map[string]*host.Host {
 		x := &host.Host{ID: h.ID, Name: h.Name, Local: h.Local, Detail: "remote_host_detail", OS: "linux"}
 		if h.Local {
 			x.Detail, x.OS = "local_host_detail", "macos"
-		}
-		for _, pr := range d.Projects {
-			if pr.Host != h.ID {
-				continue
-			}
-			for _, cv := range pr.Conversations {
-				if cv.Status != Running {
-					continue
-				}
-				branch := pr.Branch
-				if cv.Worktree != "" {
-					branch = cv.Worktree
-				}
-				status, waiting := "turn_thinking", false
-				if len(cv.Waiting.Approvals) > 0 {
-					status, waiting = "approval_pending", true
-				}
-				x.Activity = append(x.Activity, host.Activity{
-					Session: cv.ID, Title: cv.Title, Location: pr.Name + " / " + branch,
-					Model: d.Models[0].Name, Status: status, Waiting: waiting,
-				})
-			}
 		}
 		used, total, cpu := uint64(3*gib), uint64(8*gib), 24.0
 		mount, fs, cores := "/preview/remote-volume", "ext4", 4

@@ -43,12 +43,9 @@ type liveHost struct {
 	sample         *protocol.HostMetricsSample
 	// metrics is the last sample as the page shows it, whose history the
 	// next one continues (host.Metrics.Follow).
-	metrics        *host.Metrics
-	install        *sshInstallation
-	update         *hostUpdate
-	active         []hostActivity
-	activeOwner    *Runtime
-	activeRevision uint64
+	metrics *host.Metrics
+	install *sshInstallation
+	update  *hostUpdate
 
 	projectedOwner         *Runtime
 	projectedRev           uint64
@@ -144,12 +141,6 @@ func (r *Runtime) hostsNeedProject(d *viewmodel.Data) bool {
 		}
 	}
 	return false
-}
-
-// hostActivity is a session that runs or waits in its Node snapshot.
-type hostActivity struct {
-	session protocol.Session
-	waiting bool
 }
 
 func (r *Runtime) initHosts() {
@@ -281,7 +272,7 @@ func (r *Runtime) projectHosts(d *viewmodel.Data) {
 	d.Hosts = nil
 	for _, id := range order {
 		state := r.hosts[id]
-		r.projectHost(state, d)
+		projectHost(state)
 		present[id] = state.view
 		name := state.view.Name
 		if state.view.Local {
@@ -366,9 +357,8 @@ func hostLinkError(err error) string {
 // hostOS is a platform's family, the one every view marks a host by.
 func hostOS(value string) string { return icons.Family(value) }
 
-func (r *Runtime) projectHost(state *liveHost, d *viewmodel.Data) {
+func projectHost(state *liveHost) {
 	view := state.view
-	view.Activity = nil
 	view.Runtime.Error = state.infoError
 	if state.linkError != "" {
 		view.Runtime.Error = state.linkError
@@ -403,48 +393,6 @@ func (r *Runtime) projectHost(state *liveHost, d *viewmodel.Data) {
 		view.Runtime.Known = true
 	}
 	view.Offline = state.owner == nil || !state.owner.controller.Connected()
-	if state.owner == nil {
-		return
-	}
-	snapshot, revision := state.owner.snapshotAt()
-	// The lanes follow from the Node snapshot alone and are found once for each.
-	if state.activeOwner != state.owner || state.activeRevision != revision {
-		state.active, state.activeOwner, state.activeRevision = nil, state.owner, revision
-		lanes := client.AggregateLanes(snapshot.Sessions)
-		for i, session := range snapshot.Sessions {
-			if session.Delegation != nil || session.Archived {
-				continue
-			}
-			if lane := lanes[i]; lane == client.LaneRunning || lane == client.LaneWaiting {
-				state.active = append(state.active, hostActivity{session: session, waiting: lane == client.LaneWaiting})
-			}
-		}
-	}
-	for _, active := range state.active {
-		session := active.session
-		if state.owner.sessionHidden(session.ID) {
-			continue
-		}
-		row := host.Activity{Session: session.ID.String(), Title: session.Activity.Title, Model: session.Config.Model, Waiting: active.waiting, Status: "activity_running"}
-		if row.Waiting {
-			row.Status = "activity_waiting"
-		}
-		if session.Project != nil {
-			for _, project := range snapshot.Projects {
-				if project.ID == *session.Project {
-					row.Location = project.Name
-					break
-				}
-			}
-		}
-		if conversation := d.Find(row.Session); conversation != nil && conversation.Node == view.ID && conversation.Worktree != "" {
-			if row.Location != "" {
-				row.Location += " / "
-			}
-			row.Location += conversation.Worktree
-		}
-		view.Activity = append(view.Activity, row)
-	}
 }
 
 // seconds is a count of seconds as a duration, the longest one for a count

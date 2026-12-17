@@ -13,7 +13,7 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
 )
 
-// Actions are what the page asks of the window: open a session. Revoke removes the
+// Actions are the host page's controls. Revoke removes the
 // host's pairing, nil for a host that has none to remove (this computer, the
 // preview's). StopProcess asks the host's Node to end a process, by force
 // when force is set, after the page's confirmation; nil where no Node is
@@ -22,7 +22,6 @@ type Actions struct {
 	HideDeviceMetrics bool
 	Revoke            func()
 	StopProcess       func(process Process, force bool)
-	OpenSession       func(id string)
 	Update            func(Update)
 	OpenPort          func(Port)
 	ClosePort         func(Port)
@@ -59,7 +58,7 @@ const Width = 1040
 
 // Page is the host's page, as the reference's live host page
 // (live/host.rs): the header with the platform, the status, the uptimes and
-// the forwards, the monitor, then the running sessions, 1040 wide at most
+// the forwards, then the monitor, 1040 wide at most
 // and centered, 14 apart. It has neither a projects section nor a runtime
 // section (AGENTS.md, Removed UI): projects are added from the sidebar, and the
 // header's line names the two versions.
@@ -73,7 +72,6 @@ func Page(c *ui.Context, s *State, h *Host, act Actions) {
 			if !act.HideDeviceMetrics {
 				monitor(c, s, h, act)
 			}
-			activity(c, h, act)
 		})
 	})
 	s.report(c, h)
@@ -213,60 +211,6 @@ func uptime(c *ui.Context, d time.Duration) string {
 		return i18n.T(c, "host_unknown")
 	}
 	return strings.Join(parts, " ")
-}
-
-// entry is a row of a section's card that opens something: its icon, its
-// content, and a chevron at the end.
-func entry(c *ui.Context, key any, label string, icon *ui.SVG, content func()) ui.Element {
-	p := theme.Of(c)
-	return ui.ButtonBase(c.Key(key)).Label(label).Padding(kit.RowPad, 0).Gap(12).MinHeight(kit.RowMinHeight).Justify(ui.Start).
-		Cursor(ui.CursorPointer).TextColor(p.SurfaceForeground).Children(func() {
-		ui.Row(c).Size(kit.RowIcon, kit.RowIcon).Shrink(0).Center().Children(func() { ui.Icon(c, icon).FontSize(18) })
-		content()
-		ui.Icon(c, icons.ChevronRight).FontSize(16).Shrink(0).TextColor(p.MutedForeground)
-	})
-}
-
-// activity is the host's running and waiting sessions, a Kit group of
-// rows: each the agent or the waiting user, the title over the location,
-// the model and the status, opening the session. A host with none has no
-// such section, as the reference's.
-func activity(c *ui.Context, h *Host, act Actions) {
-	rows := h.Activity
-	if len(rows) == 0 {
-		return
-	}
-	p := theme.Of(c)
-	description := ""
-	if !h.plain(c) {
-		description = i18n.T(c, "host_activity_hint")
-	}
-	kit.Group(c, "activity", i18n.T(c, "workspace_running"), description, nil, func() {
-		kit.Card(c, func() {
-			for _, r := range rows {
-				icon := icons.Bot
-				if r.Waiting {
-					icon = icons.CircleUser
-				}
-				entry(c, r.Session, r.Title, icon, func() {
-					ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(kit.TitleGap).Children(func() {
-						ui.Text(c, r.Title).FontSize(kit.RowFont).SingleLine()
-						if r.Location != "" {
-							ui.Text(c, r.Location).FontSize(kit.RowFont).SingleLine().TextColor(p.Description())
-						}
-					})
-					if r.Model != "" {
-						ui.Text(c, r.Model).FontSize(kit.CaptionFont).SingleLine().MaxWidth(160).Shrink(1).TextColor(p.MutedForeground)
-					}
-					tone := kit.Positive
-					if r.Waiting {
-						tone = kit.Caution
-					}
-					kit.Badge(c, i18n.T(c, r.Status), tone).Shrink(0)
-				}).OnClick(func() { act.OpenSession(r.Session) })
-			}
-		})
-	})
 }
 
 // small is Kit's small button with an icon and a label: ghost, or
