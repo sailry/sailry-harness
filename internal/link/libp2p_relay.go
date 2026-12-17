@@ -42,11 +42,15 @@ func (endpoint *libp2pEndpoint) notifyReservationsLocked() {
 	endpoint.reservationsReady = make(chan struct{})
 }
 
+func (relay *libp2pRelay) live(now time.Time) bool {
+	return relay.leg != nil && !relay.leg.IsClosed() && now.Before(relay.expires)
+}
+
 func liveLibp2pRelays(relays []*libp2pRelay) []ma.Multiaddr {
 	now := time.Now()
 	var ready []ma.Multiaddr
 	for _, relay := range relays {
-		if relay.leg != nil && !relay.leg.IsClosed() && now.Before(relay.expires) {
+		if relay.live(now) {
 			ready = append(ready, relay.spec.circuit)
 		}
 	}
@@ -204,6 +208,7 @@ func (endpoint *libp2pEndpoint) maintainRelay(ctx context.Context, relay *libp2p
 	id := relay.spec.info.ID
 	endpoint.host.ConnManager().Protect(id, libp2pRelayProtection)
 	defer endpoint.host.ConnManager().Unprotect(id, libp2pRelayProtection)
+	var outage linkOutage
 	var delay time.Duration
 	backoff := time.Second
 	for ctx.Err() == nil {
@@ -218,18 +223,28 @@ func (endpoint *libp2pEndpoint) maintainRelay(ctx context.Context, relay *libp2p
 			case <-timer.C:
 			}
 		}
-		leg, expiry, err := endpoint.reserveRelay(ctx, relay)
+		started := time.Now()
+		leg, expiry, stage, err := endpoint.reserveRelay(ctx, relay)
 		if ctx.Err() != nil {
 			return
 		}
 		endpoint.mu.Lock()
 		relay.leg, relay.expires = leg, expiry
+		// A disconnect can reach pathChanged before the new leg is stored.
+		// In that case no wake is pending: retry instead of sleeping until renewal.
+		live := err == nil && relay.live(time.Now())
 		endpoint.notifyReservationsLocked()
 		endpoint.mu.Unlock()
-		if err == nil {
+		if live {
+			outage = linkOutage{}
 			delay = max(time.Second, time.Until(expiry)/2)
 			backoff = time.Second
 		} else {
+			reason := linkFailureReason(err)
+			if err == nil {
+				reason = "closed"
+			}
+			outage.failed(ctx, "relay_reservation", stage, reason, started)
 			delay = backoff
 			backoff = min(15*time.Second, 2*backoff)
 		}
@@ -270,12 +285,12 @@ func (h *libp2pReservationHost) NewStream(ctx context.Context, id peer.ID, proto
 	return raw, nil
 }
 
-func (endpoint *libp2pEndpoint) reserveRelay(ctx context.Context, relay *libp2pRelay) (network.Conn, time.Time, error) {
+func (endpoint *libp2pEndpoint) reserveRelay(ctx context.Context, relay *libp2pRelay) (network.Conn, time.Time, string, error) {
 	endpoint.clearDialBackoff(relay.spec.info.ID)
 	scoped, cancel := context.WithTimeout(ctx, ioTimeout)
 	defer cancel()
 	if err := endpoint.host.Connect(scoped, relay.spec.info); err != nil {
-		return nil, time.Time{}, err
+		return nil, time.Time{}, "dial", err
 	}
 	h := &libp2pReservationHost{Host: endpoint.host, spec: relay.spec}
 	reservation, err := relayclient.Reserve(scoped, h, relay.spec.info)
@@ -289,13 +304,13 @@ func (endpoint *libp2pEndpoint) reserveRelay(ctx context.Context, relay *libp2pR
 		if selected && ctx.Err() == nil && h.leg != nil {
 			_ = h.leg.Close()
 		}
-		return nil, time.Time{}, scoped.Err()
+		return nil, time.Time{}, "reserve", scoped.Err()
 	}
 	if err != nil {
-		return nil, time.Time{}, err
+		return nil, time.Time{}, "reserve", err
 	}
 	if voucher := reservation.Voucher; voucher != nil && (voucher.Relay != relay.spec.info.ID || voucher.Peer != h.ID() || !voucher.Expiration.Equal(reservation.Expiration)) {
-		return nil, time.Time{}, errors.New("libp2p relay reservation voucher does not match the reservation")
+		return nil, time.Time{}, "voucher", errors.New("libp2p relay reservation voucher does not match the reservation")
 	}
-	return h.leg, reservation.Expiration, nil
+	return h.leg, reservation.Expiration, "reserve", nil
 }

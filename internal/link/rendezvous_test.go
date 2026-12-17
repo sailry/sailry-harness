@@ -254,6 +254,8 @@ func TestPairingPINRedemptionRecovery(t *testing.T) {
 		oversized   bool
 		repeat      bool
 		retry       bool
+		retryAfter  string
+		wait        time.Duration
 		code        protocol.ErrorCode
 	}{
 		{name: "first_attempt", status: 200, body: recovered},
@@ -284,6 +286,10 @@ func TestPairingPINRedemptionRecovery(t *testing.T) {
 		{name: "gone", status: 410, code: protocol.ErrorCodeNotFound},
 		{name: "conflict", status: 409, code: protocol.ErrorCodeConflict},
 		{name: "rate_limit", status: 429, code: protocol.ErrorCodeBusy},
+		{name: "short_window", status: 429, retryAfter: "3", retry: true, wait: 3 * time.Second},
+		{name: "still_limited", status: 429, retryAfter: "5", repeat: true, retry: true, wait: 5 * time.Second, code: protocol.ErrorCodeBusy},
+		{name: "long_window", status: 429, retryAfter: "6", code: protocol.ErrorCodeBusy},
+		{name: "invalid_window", status: 429, retryAfter: "-1", code: protocol.ErrorCodeBusy},
 		{name: "internal_error", status: 500, code: protocol.ErrorCodeUnavailable},
 		{name: "redirect", status: 302, code: protocol.ErrorCodeUnavailable},
 		{name: "permanent_dns", failure: &net.DNSError{IsNotFound: true}, code: protocol.ErrorCodeUnavailable},
@@ -302,7 +308,7 @@ func TestPairingPINRedemptionRecovery(t *testing.T) {
 			waits := 0
 			link.timeout = func(ctx context.Context, duration time.Duration) (context.Context, context.CancelFunc) {
 				waits++
-				if duration != 500*time.Millisecond {
+				if duration != max(500*time.Millisecond, test.wait) {
 					t.Fatalf("redemption retry wait: %s", duration)
 				}
 				waiting, cancel := context.WithCancel(ctx)
@@ -353,9 +359,13 @@ func TestPairingPINRedemptionRecovery(t *testing.T) {
 				if readFailure != nil {
 					reader = pairingInterruptedReader{Reader: reader, failure: readFailure}
 				}
+				retryAfter := test.retryAfter
+				if retryAfter == "" {
+					retryAfter = "60"
+				}
 				return &http.Response{
 					StatusCode: status, ContentLength: length, Body: io.NopCloser(reader), Request: request,
-					Header: http.Header{"Retry-After": []string{"60"}},
+					Header: http.Header{"Retry-After": []string{retryAfter}},
 				}, nil
 			})
 			ticket, err := link.redeemPIN(t.Context(), relay, requestID, "001234")

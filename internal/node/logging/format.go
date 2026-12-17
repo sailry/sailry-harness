@@ -216,6 +216,16 @@ func Remote(values Fields) Fields {
 			safe["reason_code"] = reason
 		}
 		stage, _ := values["stage"].(string)
+		if safe["area"] == "link" {
+			switch stage {
+			case "active", "dial", "reserve", "voucher", "identity", "inspect", "invitation", "publish", "redeem", "cancel":
+				safe["stage"] = stage
+			}
+			switch reason, _ := values["reason"].(string); reason {
+			case "dns", "timeout", "refused", "unreachable", "reset", "closed", "transport", "unverified", "http_429", "http_500", "http_502", "http_503", "http_504", "http_5xx":
+				safe["reason"] = reason
+			}
+		}
 		if (safe["area"] == "desktop" || safe["area"] == "command") && (safe["operation"] == "inspect_git" || safe["operation"] == "read_git_diff") {
 			reason, _ := values["reason"].(string)
 			if stage != "" && protocol.GitInspectionReason(reason).Stage() == stage && safe["code"] != string(protocol.ErrorCodeCancelled) {

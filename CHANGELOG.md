@@ -3,6 +3,12 @@
 Release entries supply the corresponding GitHub Release notes. A version is
 released only after its entry is here.
 
+## [0.5.2](https://github.com/sailry/sailry-harness/releases/tag/v0.5.2)
+
+- Keep sharing active while a disconnected relay recovers. Retry promptly when a relay connection closes during registration.
+- Honor short pairing rate-limit windows and retry a redemption once with its original request ID.
+- Distinguish relay disconnects, registration failures, peer reconnects and pairing HTTP errors in diagnostics. Suppress repeated failures and omit addresses, tickets and pairing codes.
+
 ## [0.5.1](https://github.com/sailry/sailry-harness/releases/tag/v0.5.1)
 
 - In ordinary conversations and long tasks, automatically allow pending tool calls once after 120 seconds, including SSH trust and unrestricted access. Select the recommended choice on timeout. Manual decisions and stops take precedence. Preserve the final reply and keep linked work awaiting input when a manual decision times out. Shorten long task hints.

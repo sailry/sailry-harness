@@ -103,6 +103,7 @@ type Link struct {
 }
 
 type outgoingSlot struct {
+	outage     linkOutage // guarded by dial
 	dial       chan struct{}
 	mu         sync.Mutex
 	ctx        context.Context

@@ -39,6 +39,7 @@ func (*PairingClaim) String() string   { return "PairingClaim([REDACTED])" }
 func (*PairingClaim) GoString() string { return "PairingClaim([REDACTED])" }
 
 type pairingRelay struct {
+	outage linkOutage
 	base   *url.URL
 	client *http.Client
 	now    func() time.Time
@@ -50,7 +51,10 @@ type pairingCode struct {
 	cancelToken string
 }
 
-type pairingRetryError struct{ *protocol.Fault }
+type pairingRetryError struct {
+	*protocol.Fault
+	delay time.Duration
+}
 
 func (failure *pairingRetryError) Unwrap() error { return failure.Fault }
 
@@ -195,9 +199,9 @@ func (link *Link) redeemPIN(ctx context.Context, relay *pairingRelay, request, p
 		if attempt == 1 || !errors.As(err, &retry) {
 			return "", err
 		}
-		// The relay's blanket 60-second Retry-After exhausts a one-minute
-		// claim. Recover a transient failure once with the original body.
-		waiting, release := link.timeoutContext(ctx, pairingRetryDelay)
+		// Retry once with the same claim. A short rate window may end
+		// before the PIN changes, but never wait a full PIN lifetime.
+		waiting, release := link.timeoutContext(ctx, retry.delay)
 		<-waiting.Done()
 		release()
 	}
@@ -269,31 +273,53 @@ func (relay *pairingRelay) post(ctx context.Context, path string, body any, expe
 	}
 	request.ContentLength = int64(len(encoded))
 	request.Header.Set("Content-Type", "application/json")
+	stage := "publish"
+	if path == "v1/codes/redeem" {
+		stage = "redeem"
+	}
+	if path == "v1/codes/cancel" {
+		stage = "cancel"
+	}
+	started := time.Now()
 	response, err := relay.client.Do(request)
 	if err != nil {
+		relay.outage.failed(ctx, "pairing", stage, linkFailureReason(err), started)
 		fault := &protocol.Fault{Code: protocol.ErrorCodeUnavailable, Message: "pairing service request failed"}
 		if ctx.Err() == nil && pairingNetworkRetryable(err) {
-			return &pairingRetryError{fault}
+			return &pairingRetryError{fault, pairingRetryDelay}
 		}
 		return fault
 	}
 	defer response.Body.Close()
 	if response.StatusCode != expected {
+		if response.StatusCode == http.StatusTooManyRequests || response.StatusCode >= 500 {
+			reason := "http_5xx"
+			switch response.StatusCode {
+			case 429, 500, 502, 503, 504:
+				reason = "http_" + strconv.Itoa(response.StatusCode)
+			}
+			relay.outage.failed(ctx, "pairing", stage, reason, started)
+		}
 		switch response.StatusCode {
 		case http.StatusNotFound, http.StatusGone:
 			return pairingCodeExpired()
 		case http.StatusConflict:
 			return &protocol.Fault{Code: protocol.ErrorCodeConflict, Message: "pairing request conflict"}
 		case http.StatusTooManyRequests:
-			return &protocol.Fault{Code: protocol.ErrorCodeBusy, Message: "pairing service rate limit"}
+			fault := &protocol.Fault{Code: protocol.ErrorCodeBusy, Message: "pairing service rate limit"}
+			if seconds, err := strconv.ParseUint(response.Header.Get("Retry-After"), 10, 8); err == nil && seconds > 0 && seconds <= 5 {
+				return &pairingRetryError{fault, time.Duration(seconds) * time.Second}
+			}
+			return fault
 		default:
 			fault := &protocol.Fault{Code: protocol.ErrorCodeUnavailable, Message: fmt.Sprintf("pairing service returned HTTP %d", response.StatusCode)}
 			if pairingResponseRetryable(response) {
-				return &pairingRetryError{fault}
+				return &pairingRetryError{fault, pairingRetryDelay}
 			}
 			return fault
 		}
 	}
+	relay.outage = linkOutage{}
 	if expected == http.StatusNoContent {
 		return nil
 	}
@@ -307,7 +333,7 @@ func (relay *pairingRelay) post(ctx context.Context, path string, body any, expe
 	if err != nil {
 		fault := &protocol.Fault{Code: protocol.ErrorCodeUnavailable, Message: "pairing service response failed"}
 		if ctx.Err() == nil && pairingNetworkRetryable(err) {
-			return &pairingRetryError{fault}
+			return &pairingRetryError{fault, pairingRetryDelay}
 		}
 		return fault
 	}

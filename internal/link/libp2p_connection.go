@@ -465,11 +465,12 @@ func (conn *libp2pConnection) refreshPathLocked() {
 }
 
 func (endpoint *libp2pEndpoint) pathChanged(p peer.ID, lost network.Conn) {
+	var disconnected bool
 	endpoint.mu.Lock()
-	defer endpoint.mu.Unlock()
 	if lost != nil {
 		for relay := range endpoint.reservations {
 			if relay.leg == lost {
+				disconnected = disconnected || slices.Contains(endpoint.activeRelays, relay)
 				relay.leg = nil
 				relay.refresh()
 				endpoint.notifyReservationsLocked()
@@ -480,6 +481,15 @@ func (endpoint *libp2pEndpoint) pathChanged(p peer.ID, lost network.Conn) {
 		if conn.peer == p {
 			conn.refreshPathLocked()
 		}
+	}
+	endpoint.mu.Unlock()
+	if disconnected {
+		var incident linkOutage
+		opened := lost.Stat().Opened
+		if opened.IsZero() || opened.After(time.Now()) {
+			opened = time.Now()
+		}
+		incident.failed(endpoint.ctx, "relay_disconnect", "active", "closed", opened)
 	}
 }
 

@@ -160,10 +160,12 @@ func (link *Link) connection(ctx context.Context, address EndpointAddress, execu
 			return cached, cachedInfo.Zstd, nil
 		}
 	}
+	started := time.Now()
 	scoped, cancel := link.operation(slotContext, true)
 	connection, err := link.endpoint.Connect(scoped, dialAddress, wire.NodeALPN)
 	cancel()
 	if err != nil {
+		slot.outage.failed(slotContext, "peer_reconnect", "dial", linkFailureReason(err), started)
 		return nil, false, linkNetwork(err)
 	}
 	accepted := false
@@ -176,10 +178,12 @@ func (link *Link) connection(ctx context.Context, address EndpointAddress, execu
 	certified, err := connection.Info(scoped)
 	cancel()
 	if err != nil || certified.RemoteID != address.ID || certified.ALPN != wire.NodeALPN {
+		slot.outage.failed(slotContext, "peer_reconnect", "identity", "unverified", started)
 		return nil, false, &protocol.Fault{Code: protocol.ErrorCodePermissionDenied, Message: "peer identity could not be verified"}
 	}
 	info, listeners, err := link.inspectConnection(slotContext, connection)
 	if err != nil {
+		slot.outage.failed(slotContext, "peer_reconnect", "inspect", linkFailureReason(err), started)
 		return nil, false, err
 	}
 	if execution {
@@ -204,6 +208,7 @@ func (link *Link) connection(ctx context.Context, address EndpointAddress, execu
 			return nil, false, err
 		}
 	}
+	slot.outage = linkOutage{}
 	link.publishConnection(slot, target, connection, info, certified, listeners)
 	accepted = true
 	return connection, info.Zstd, nil

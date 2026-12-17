@@ -235,7 +235,7 @@ func (c *Control) eventLocked(kind string, fields logging.Fields, trace *sentry.
 	message, level := "runtime.diagnostics:requested", sentry.LevelInfo
 	if kind != "diagnostic" {
 		message, level = text("area", "runtime")+"."+text("operation", "operation")+":"+text("code", "internal"), sentry.LevelError
-		if stage := text("stage", ""); stage != "" && (fields["area"] == "command" || fields["operation"] == "appearance_save_failed") {
+		if stage := text("stage", ""); stage != "" && (fields["area"] == "command" || fields["area"] == "link" || fields["operation"] == "appearance_save_failed") {
 			message += ":" + stage
 		}
 		// Use only the same bounded classifications we use for grouping.

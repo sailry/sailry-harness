@@ -17,6 +17,8 @@ import (
 	"github.com/sailry/sailry-harness/internal/link/peertransport"
 )
 
+func (*livenessPath) Stat() network.ConnStats { return network.ConnStats{} }
+
 type livenessPath struct {
 	network.Conn
 	addr    ma.Multiaddr

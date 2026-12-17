@@ -4,6 +4,7 @@ package link
 
 import (
 	"context"
+	"errors"
 	"io"
 	"sync"
 	"time"
@@ -128,9 +129,37 @@ func (session *ShareSession) drive() {
 
 func (session *ShareSession) shareInvitation() (bool, error) {
 	link := session.link
-	invitation, err := link.invite(session.ctx, session.scope, session.role)
-	if err != nil {
-		return true, err
+	// The relay can still be backing off when the first Online call times
+	// out. Keep the share open without issuing a ticket until it recovers.
+	var outage linkOutage
+	var invitation *Invitation
+	for session.ctx.Err() == nil {
+		started := time.Now()
+		var err error
+		invitation, err = link.invite(session.ctx, session.scope, session.role)
+		if err == nil {
+			break
+		}
+		if session.ctx.Err() != nil || link.ctx.Err() != nil {
+			break
+		}
+		fault := faultValue(err)
+		if fault.Code != protocol.ErrorCodeUnavailable {
+			return true, err
+		}
+		reason := "unreachable"
+		if time.Since(started) >= ioTimeout {
+			reason = "timeout"
+		}
+		outage.failed(session.ctx, "pairing", "invitation", reason, started)
+		session.publish(ShareState{Kind: "retrying", Fault: &fault})
+		retry, release := link.timeoutContext(session.ctx, time.Second)
+		<-retry.Done()
+		release()
+	}
+	if invitation == nil {
+		session.publish(ShareState{Kind: "closed"})
+		return true, nil
 	}
 	defer invitation.Close()
 	request, err := newPairingRequestID(link.now())
@@ -157,7 +186,12 @@ func (session *ShareSession) shareInvitation() (bool, error) {
 		if fault.Code != protocol.ErrorCodeUnavailable && fault.Code != protocol.ErrorCodeBusy {
 			return true, err
 		}
-		retry, release := link.timeoutContext(deadline, 15*time.Second)
+		delay := 15 * time.Second
+		var limited *pairingRetryError
+		if fault.Code == protocol.ErrorCodeBusy && errors.As(err, &limited) {
+			delay = limited.delay
+		}
+		retry, release := link.timeoutContext(deadline, delay)
 		<-retry.Done()
 		release()
 	}
