@@ -14,7 +14,19 @@ if ! { test "$wsl_major" -gt 2 || { test "$wsl_major" -eq 2 && test "$wsl_minor"
 fi
 test "$(cat /proc/1/comm)" = systemd || wsl_fail 'Enable systemd in this WSL2 distribution before installing Host'
 command -v systemctl >/dev/null || wsl_fail 'systemctl is unavailable'
-case "$(systemctl show --property=SystemState --value)" in running|degraded) ;; *) wsl_fail 'The systemd manager is not running' ;; esac
+# A cold WSL2 launch can start the shell before systemd finishes booting.
+wsl_wait=5
+while :; do
+  case "$(systemctl show --property=SystemState --value)" in
+    running|degraded) break ;;
+    starting|initializing)
+      test "$wsl_wait" -gt 0 || wsl_fail 'The systemd manager is still starting'
+      wsl_wait=$((wsl_wait - 1))
+      sleep 1
+      ;;
+    *) wsl_fail 'The systemd manager is not running' ;;
+  esac
+done
 for wsl_tool in curl bash tar sha256sum awk; do
   command -v "$wsl_tool" >/dev/null || wsl_fail "Required command is unavailable: $wsl_tool"
 done

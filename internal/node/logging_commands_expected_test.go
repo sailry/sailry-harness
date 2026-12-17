@@ -70,6 +70,13 @@ func TestRejectCommandExpectedClassifications(t *testing.T) {
 			want:  slog.LevelWarn,
 		},
 		{
+			name:      "WSL preflight failure",
+			kind:      "install_wsl_host",
+			fault:     &protocol.Fault{Code: protocol.ErrorCodeUnavailable, Message: "WSL preflight failed: private distribution output"},
+			want:      slog.LevelError,
+			wantStage: "wsl_preflight",
+		},
+		{
 			name:      "open ssh terminal dial failed",
 			kind:      "open_ssh_terminal",
 			fault:     &protocol.Fault{Code: protocol.ErrorCodeUnavailable, Message: "connection refused", SSHReason: protocol.SSHDialFailed},
@@ -100,8 +107,11 @@ func TestRejectCommandExpectedClassifications(t *testing.T) {
 			if level != test.want || fields["phase"] != logging.Failed || fields["code"] != string(test.fault.Code) {
 				t.Fatalf("logged %v %v, want %v with failed/%s", level, fields, test.want, test.fault.Code)
 			}
-			if test.wantStage != "" && (fields["stage"] != test.wantStage || fields["reason"] != string(test.fault.SSHReason)) {
-				t.Fatalf("ssh diagnostic fields missing: %v", fields)
+			if test.wantStage != "" && logging.Remote(fields)["stage"] != test.wantStage {
+				t.Fatalf("diagnostic stage missing: %v", fields)
+			}
+			if test.fault.SSHReason != "" && fields["reason"] != string(test.fault.SSHReason) {
+				t.Fatalf("ssh diagnostic reason missing: %v", fields)
 			}
 		})
 	}

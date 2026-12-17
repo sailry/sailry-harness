@@ -284,6 +284,10 @@ func Remote(values Fields) Fields {
 			switch stage {
 			case "authorization", "receipt_lookup", "receipt_admit", "transaction", "record_events", "receipt_complete", "command_execute":
 				safe["stage"] = stage
+			case "wsl_discovery", "wsl_preflight", "wsl_release", "wsl_install":
+				if safe["operation"] == "install_wsl_host" && safe["code"] == string(protocol.ErrorCodeUnavailable) {
+					safe["stage"] = stage
+				}
 			case "session_roles", "session_config", "session_create", "session_association", "session_attachments", "session_queue", "session_read", "session_rename", "session_prepare":
 				if safe["operation"] == "start_session" || safe["operation"] == "start_project_task" {
 					safe["stage"] = stage
