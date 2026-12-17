@@ -39,16 +39,24 @@ func TestActiveTabAuthorization(t *testing.T) {
 	discover := func(t *testing.T) []struct {
 		Code       string
 		Background bool
-	} { t.Helper(); var in, out bytes.Buffer; if err := tabbridge.Write(&in, map[string]bool{"discover": true}); err != nil {
-		t.Fatal(err)
-	}; if err := tabbridge.Host(tabbridge.Origin, &in, &out); err != nil {
-		t.Fatal(err)
-	}; var pending []struct {
-		Code       string
-		Background bool
-	}; if err := tabbridge.Read(&out, &pending); err != nil {
-		t.Fatal(err)
-	}; return pending }
+	} {
+		t.Helper()
+		var in, out bytes.Buffer
+		if err := tabbridge.Write(&in, map[string]bool{"discover": true}); err != nil {
+			t.Fatal(err)
+		}
+		if err := tabbridge.Host(tabbridge.Origin, &in, &out); err != nil {
+			t.Fatal(err)
+		}
+		var pending []struct {
+			Code       string
+			Background bool
+		}
+		if err := tabbridge.Read(&out, &pending); err != nil {
+			t.Fatal(err)
+		}
+		return pending
+	}
 	for _, control := range []bool{false, true} {
 		name := "read-only"
 		if control {
