@@ -4,5 +4,6 @@ browser_external_description: "允许智能体通过本机浏览器访问与操�
 browser_external_unavailable: "当前主机不支持浏览器扩展"
 browser_windows_site_data: "开启后，在内置浏览器登录即可保留网站数据。Chrome 和 Edge 的登录状态不会导入。"
 browser_extension_title: "本机浏览器扩展"
-browser_extension_hint: "为 Chrome 和 Edge 注册本机连接，再到扩展管理页加载此文件夹。"
+browser_extension_hint: "从 Edge 商店安装，或打开文件夹离线安装"
+browser_edge_store: "注册本机连接并打开 Edge 扩展商店"
 browser_extension_action: "注册并打开扩展文件夹"

@@ -2211,6 +2211,8 @@ browser_extension_ready: Entwicklermodus unter Erweiterungen aktivieren und dies
 browser_extension_partial: Ordner geöffnet. Lokale Registrierung für %{browser} fehlgeschlagen
 browser_extension_failed: Erweiterungsordner konnte nicht geöffnet werden. Dateirechte prüfen.
 browser_extension_registration_failed: Ordner geöffnet. Lokale Registrierung für Chrome und Edge fehlgeschlagen.
+browser_edge_registration_failed: Lokaler Host für Edge konnte nicht registriert werden
+browser_edge_store_failed: Edge-Add-ons konnten nicht geöffnet werden
 browser_chrome_empty: Dieses Profil hat keine Website Cookies
 browser_chrome_key_denied: Der Chrome-Schlüssel konnte nicht gelesen werden; überprüfen Sie den Schlüsselbundzugriff
 browser_chrome_cipher: Dieses Cookie konnte nicht entschlüsselt werden

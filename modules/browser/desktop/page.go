@@ -1,12 +1,21 @@
 package desktop
 
 import (
+	_ "embed"
+
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/icons"
 	"github.com/sailry/sailry-harness/internal/desktop/kit"
 	"github.com/sailry/sailry-harness/internal/desktop/settings"
 )
+
+// Microsoft Edge mark from Simple Icons 11.15.0 (CC0).
+//
+//go:embed edge.svg
+var edgeSVG []byte
+
+var edgeIcon = ui.MustParseSVG(edgeSVG)
 
 func Page() settings.NativePage {
 	return settings.NativePage{
@@ -87,6 +96,9 @@ func render(c *ui.Context, s *settings.State) {
 			})
 			if act != nil && act.PrepareExtension != nil && !s.DemoMode {
 				kit.Row(c, "extension", t("browser_extension_title"), t("browser_extension_hint"), func() {
+					if act.OpenEdgeStore != nil {
+						kit.IconButton(c.Key("edge"), edgeIcon, t("browser_edge_store"), 32, false).OnClick(act.OpenEdgeStore)
+					}
 					kit.IconButton(c.Key("prepare"), icons.FolderOpen, t("browser_extension_action"), 32, false).OnClick(act.PrepareExtension)
 				})
 			}

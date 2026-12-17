@@ -30,6 +30,7 @@ type BrowserSettings struct {
 // BrowserActions are the live Browser settings page callbacks.
 type BrowserActions struct {
 	PrepareExtension func()
+	OpenEdgeStore    func()
 	SetPersistent    func(bool)
 	ScanChrome       func()
 	ImportChrome     func(profileID string)

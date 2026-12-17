@@ -4,5 +4,6 @@ browser_external_description: "Ermöglicht Agenten, Webseiten in einem lokalen B
 browser_external_unavailable: "Die Browsererweiterung ist auf diesem Host nicht verfügbar"
 browser_windows_site_data: "Aktivieren und im integrierten Browser anmelden, um Websitedaten zu speichern. Anmeldungen aus Chrome und Edge werden nicht importiert."
 browser_extension_title: "Lokale Browsererweiterung"
-browser_extension_hint: "Lokalen Host für Chrome und Edge registrieren und den Ordner unter Erweiterungen laden."
+browser_extension_hint: "Über Edge-Add-ons installieren oder den Ordner zur Offlineinstallation öffnen."
+browser_edge_store: "Lokalen Host registrieren und Edge-Add-ons öffnen"
 browser_extension_action: "Registrieren und Erweiterungsordner öffnen"

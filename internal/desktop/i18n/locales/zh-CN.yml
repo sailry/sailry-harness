@@ -2211,6 +2211,8 @@ browser_extension_ready: 请在扩展管理页开启开发者模式，加载此�
 browser_extension_partial: 已打开文件夹，%{browser} 的本机连接注册失败
 browser_extension_failed: 无法打开扩展文件夹，请检查目录和文件权限
 browser_extension_registration_failed: 已打开扩展文件夹，但 Chrome 和 Edge 本机连接注册失败
+browser_edge_registration_failed: 无法为 Edge 注册本机连接
+browser_edge_store_failed: 无法打开 Edge 扩展商店
 browser_chrome_empty: 此档案没有网站 Cookie
 browser_chrome_key_denied: 无法读取 Chrome 密钥，请检查钥匙串授权
 browser_chrome_cipher: 无法解密此 Cookie

@@ -15,6 +15,12 @@ import (
 //go:embed extension/*.js extension/*.html extension/*.json extension/*.png
 var files embed.FS
 
+// EdgeStoreURL identifies the same extension authorized by the native host.
+const EdgeStoreURL = "https://microsoftedge.microsoft.com/addons/detail/sailry-browser/" + tabbridge.EdgeStoreID
+
+// RegisterEdge connects the store build without extracting an offline copy.
+func RegisterEdge() error { return tabbridge.Install("edge") }
+
 // Preparation describes the shared folder and any partial registration failure.
 type Preparation struct {
 	Path          string

@@ -2238,6 +2238,8 @@ browser_extension_ready
 browser_extension_partial
 browser_extension_failed
 browser_extension_registration_failed
+browser_edge_registration_failed
+browser_edge_store_failed
 browser_chrome_empty
 browser_chrome_key_denied
 browser_chrome_cipher

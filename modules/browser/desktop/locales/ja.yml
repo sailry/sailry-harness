@@ -4,5 +4,6 @@ browser_external_description: "エージェントがローカルのブラウザ�
 browser_external_unavailable: "このホストではブラウザ拡張機能を利用できません"
 browser_windows_site_data: "オンにしてから内蔵ブラウザにログインすると、サイトデータが保存されます。Chrome と Edge のログイン状態は引き継がれません。"
 browser_extension_title: "ローカルブラウザ拡張機能"
-browser_extension_hint: "Chrome と Edge にローカルホストを登録し、拡張機能の管理画面でフォルダを読み込みます。"
+browser_extension_hint: "Edge アドオンからインストールするか、フォルダーを開いてオフラインでインストールします。"
+browser_edge_store: "ローカルホストを登録して Edge アドオンを開く"
 browser_extension_action: "登録して拡張機能フォルダを開く"

@@ -4,5 +4,6 @@ browser_external_description: "Permet aux agents d’ouvrir et de contrôler des
 browser_external_unavailable: "L’extension du navigateur est indisponible sur cet hôte"
 browser_windows_site_data: "Activez cette option puis connectez-vous dans le navigateur intégré pour conserver les données des sites. Les sessions Chrome et Edge ne sont pas importées."
 browser_extension_title: "Extension du navigateur local"
-browser_extension_hint: "Enregistrez l’hôte local pour Chrome et Edge, puis chargez ce dossier dans Extensions."
+browser_extension_hint: "Installez depuis la boutique Edge ou ouvrez le dossier pour une installation hors ligne."
+browser_edge_store: "Enregistrer l’hôte local et ouvrir la boutique Edge"
 browser_extension_action: "Enregistrer et ouvrir le dossier de l’extension"

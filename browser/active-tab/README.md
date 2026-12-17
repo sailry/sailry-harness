@@ -4,9 +4,12 @@ External browser tools require this Manifest V3 extension. It works in a regular
 
 ## One-time setup
 
-1. In the installed desktop app, open **Settings → Browser → External browser** and enable external browser tools. Under **Local browser extension**, click the folder icon. This prepares one shared extension folder, registers the installed executable as a per-user Native Messaging host for both Chrome and Edge, and opens the folder. If registration fails for one browser, the other remains available.
-2. Open `chrome://extensions` or `edge://extensions`. If your browser policy allows it, enable developer mode, choose **Load unpacked** and select that folder. Leave the folder in place. Verify that **Sailry Browser** has ID `dkhhgkhbbkaofdlpmiekalbcolkibadp`.
-3. Use the extension in the profile where you are signed in. No remote debugging flag or separate site data import is required. The browser shows a debugger permission warning at installation. When upgrading from the old unpacked extension, load the newly extracted folder and approve the updated permissions.
+In the installed desktop app, open **Settings → Browser → External browser** and enable external browser tools. Under **Local browser extension**, choose one setup method.
+
+- **Edge icon** registers the local host for Edge and opens [Sailry Browser on Microsoft Edge Add-ons](https://microsoftedge.microsoft.com/addons/detail/sailry-browser/dhfflhebjclegfiihfcndifgiblolpbl). Install the extension in Edge. Developer mode is unnecessary.
+- **Folder icon** registers the host for Chrome and Edge, then opens the offline extension folder. Open `chrome://extensions` or `edge://extensions`. If your browser policy allows it, enable developer mode, choose **Load unpacked** and select that folder. Leave the folder in place. Verify that **Sailry Browser** has ID `dkhhgkhbbkaofdlpmiekalbcolkibadp`.
+
+Use the extension in the profile where you are signed in. No remote debugging flag or separate site data import is required. The browser shows a debugger permission warning at installation. When upgrading from the old unpacked extension, load the newly extracted folder and approve the updated permissions.
 
 For a standalone development host, build `go build -o /absolute/private/bin/sailry-tab-host ./cmd/sailry-tab-host` from the harness root with the repository toolchain. Run the installed binary with `--install chrome` or `--install edge` and load a reviewed copy of the `extension` folder. The `--manifest` option only prints registration JSON. Keep the host and extension in trusted locations. Registration preserves unrelated live hosts and edited manifests. The packaged desktop can replace the development launcher helper during explicit setup. Running setup again repairs an unchanged Sailry registration if its executable is missing. Development launchers can set `SAILRY_DEV_TAB_HOST` to the absolute path of a stable helper so that a temporary desktop build is never registered.
 

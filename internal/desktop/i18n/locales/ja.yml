@@ -2211,6 +2211,8 @@ browser_extension_ready: 拡張機能の管理画面でデベロッパーモー�
 browser_extension_partial: フォルダを開きました。%{browser} のローカルホスト登録に失敗しました
 browser_extension_failed: 拡張機能フォルダを開けません。ファイル権限を確認してください
 browser_extension_registration_failed: フォルダを開きました。Chrome と Edge のローカルホスト登録に失敗しました
+browser_edge_registration_failed: Edge のローカルホストを登録できません
+browser_edge_store_failed: Edge アドオンを開けません
 browser_chrome_empty: このプロファイルにはウェブサイトのクッキーがありません
 browser_chrome_key_denied: Chrome キーを読み込めませんでした。キーチェーンアクセスを確認してください
 browser_chrome_cipher: このクッキーを復号できませんでした
