@@ -3,16 +3,15 @@ package plugins
 import (
 	"context"
 	"io"
-	"net"
 	"net/http"
 	"net/netip"
 	"net/url"
 	"strconv"
 	"strings"
-	"syscall"
 	"time"
 	"unicode"
 
+	"github.com/sailry/sailry-harness/internal/node/web"
 	"golang.org/x/net/idna"
 )
 
@@ -50,8 +49,7 @@ func ValidateInstallURL(raw string) bool {
 }
 
 // Exclude reserved, shared and transition networks in addition to private IPs.
-// The public web fetcher uses the same ranges, but a plugin link never
-// accepts a transparent proxy's synthetic private DNS answers.
+// Literal IPs must be public even when the system uses a Fake-IP proxy.
 var installReserved = [...]netip.Prefix{
 	netip.MustParsePrefix("0.0.0.0/8"), netip.MustParsePrefix("100.64.0.0/10"),
 	netip.MustParsePrefix("192.0.0.0/24"), netip.MustParsePrefix("192.0.2.0/24"),
@@ -78,56 +76,39 @@ func publicInstallAddress(ip netip.Addr) bool {
 	return true
 }
 
-// Check the numeric destination after resolution and before connect. There is
-// no second DNS lookup and no proxy to resolve a different destination.
-func checkInstallPeer(_, address string, _ syscall.RawConn) error {
-	peer, err := netip.ParseAddrPort(address)
-	if err != nil || !publicInstallAddress(peer.Addr()) {
-		return packageFault("plugin download requires a public address")
-	}
-	local, err := net.InterfaceAddrs()
-	if err != nil {
-		return packageFault("local interface addresses are unavailable")
-	}
-	for _, addr := range local {
-		if prefix, err := netip.ParsePrefix(addr.String()); err == nil && prefix.Addr().Unmap() == peer.Addr().Unmap() {
-			return packageFault("plugin download cannot target this host")
-		}
-	}
-	return nil
-}
-
 // DownloadInstallArchive streams an untrusted package to staging. The caller
 // must discard partial output on failure and inspect it before installation.
 // The returned source URL omits signed query parameters.
 func DownloadInstallArchive(ctx context.Context, raw string, dst io.Writer) (string, error) {
-	dialer := net.Dialer{Timeout: 15 * time.Second, Control: checkInstallPeer}
-	transport := &http.Transport{
-		DialContext: dialer.DialContext, TLSHandshakeTimeout: 15 * time.Second,
-		ResponseHeaderTimeout: 30 * time.Second, MaxResponseHeaderBytes: 64 << 10,
-		DisableCompression: true, DisableKeepAlives: true,
-	}
-	defer transport.CloseIdleConnections()
-	return downloadInstallArchive(ctx, raw, dst, transport, MaxPackageBytes)
+	client := newInstallClient()
+	defer client.CloseIdleConnections()
+	return downloadInstallArchive(ctx, raw, dst, client, MaxPackageBytes)
 }
 
-func downloadInstallArchive(ctx context.Context, raw string, dst io.Writer, transport http.RoundTripper, limit int64) (string, error) {
+// Use the public web transport for every hop, including system proxies and
+// DNS placeholders returned for public hosts by transparent proxies.
+func newInstallClient() *http.Client {
+	client := web.NewPublicHTTPSClient(2*time.Minute, 5)
+	check := client.CheckRedirect
+	client.CheckRedirect = func(next *http.Request, via []*http.Request) error {
+		next.Header.Del("Referer")
+		if !ValidateInstallURL(next.URL.String()) {
+			return http.ErrUseLastResponse
+		}
+		return check(next, via)
+	}
+	return client
+}
+
+func downloadInstallArchive(ctx context.Context, raw string, dst io.Writer, client *http.Client, limit int64) (string, error) {
 	if !ValidateInstallURL(raw) || dst == nil {
 		return "", packageFault("invalid plugin download URL")
 	}
-	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
-	defer cancel()
-	client := http.Client{Transport: transport, CheckRedirect: func(next *http.Request, via []*http.Request) error {
-		next.Header.Del("Referer")
-		if len(via) > 5 || !ValidateInstallURL(next.URL.String()) {
-			return http.ErrUseLastResponse
-		}
-		return nil
-	}}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, raw, nil)
 	if err != nil {
 		return "", packageFault("invalid plugin download URL")
 	}
+	req.Header.Set("Accept-Encoding", "identity")
 	resp, err := client.Do(req)
 	if err != nil {
 		// URL errors can include the entire signed URL.
