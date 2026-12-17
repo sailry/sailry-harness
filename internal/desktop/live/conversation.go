@@ -55,6 +55,19 @@ func modelKey(provider protocol.ProviderID, model string) string {
 	return provider.String() + "/" + model
 }
 
+func (r *Runtime) preconnectModel(key string) {
+	provider, model, ok := r.composerModel(key)
+	if !ok || !r.controller.Connected() || provider.Api == protocol.ConversationModelApiPlugin {
+		return
+	}
+	hint := protocol.ModelPreconnect{Provider: provider.ID, Model: model.ID}
+	r.async(func() {
+		ctx, cancel := context.WithTimeout(r.ctx, 3*time.Second)
+		defer cancel()
+		_, _ = r.controller.Do(ctx, protocol.Command{Kind: "preconnect_model", Data: hint})
+	})
+}
+
 func effortName(e protocol.Effort) string {
 	if e.Kind == "budget" {
 		if v, ok := detail[int32](e.Data); ok {
@@ -351,6 +364,7 @@ func (r *Runtime) scopedConversation(c *ui.Context, cv *viewmodel.Conversation, 
 		ctx.SelectModel = func() { r.openNodeSettings(settings.Providers) }
 	}
 	ctx.ModelPickerHooks = r.localRuntime().App.ModelPickerHooks
+	ctx.PreconnectModel = r.preconnectModel
 	if !ctx.SingleModel && !ctx.Readonly && !comp.Running && ctx.Notice == nil && r.controller.Connected() && r.modelProjection.ready {
 		if len(ctx.Models) == 0 {
 			if ctx.HideModelPicker || ctx.SelectModel == nil {

@@ -12,10 +12,10 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/kit"
 	"github.com/sailry/sailry-harness/internal/desktop/panes"
 	"github.com/sailry/sailry-harness/internal/desktop/shell"
-	"github.com/sailry/sailry-harness/internal/desktop/sidebar"
+
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
 	"github.com/sailry/sailry-harness/internal/desktop/viewapi"
-	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
+
 	"github.com/sailry/sailry-harness/internal/protocol"
 	bot "github.com/sailry/sailry-harness/modules/bot/service"
 )
@@ -132,21 +132,6 @@ func (p *controller) resolveSessionTitle(c *ui.Context, ct ContactView, id proto
 	return i18n.T(c, "conversation"), false
 }
 
-func (p *controller) runSessionCommand(node protocol.NodeID, cmd protocol.Command) {
-	if p.closed || !p.connected() || p.services.PrepareOn == nil || p.services.ExecuteOn == nil || p.services.Async == nil {
-		return
-	}
-	services := p.services
-	ctx := p.ctx
-	services.Async(func() {
-		req, err := services.PrepareOn(node, cmd)
-		if err != nil {
-			return
-		}
-		_, _ = services.ExecuteOn(ctx, node, req)
-	})
-}
-
 // Both sidebar layouts use the same status priority. Keep the exact
 // waiting count in the accessible description without sizing a row to it.
 func contactIndicator(c *ui.Context, ct ContactView, badge SidebarBadge) (kit.Tone, string) {
@@ -233,26 +218,16 @@ func (p *controller) sidebarSections(c *ui.Context) []shell.SidebarSection {
 		}
 
 		contactSelected := p.selectedKey == ct.Key && p.activeNode() == ct.Node
-		var activeSID protocol.SessionID
-		if conv, ok := p.conversations[convKey{node: ct.Node, key: ct.Key}]; ok && conv.SelectedSession != nil {
-			activeSID = conv.SelectedSession()
-		} else if len(ct.Sessions) > 0 {
-			activeSID = ct.SessionID
-		}
-
-		sourceSessions := ct.Sessions
-		if p.sidebarArchived {
-			sourceSessions = ct.ArchivedSessions
-		}
 		in := sidebarContactInput{
 			node: ct.Node, key: ct.Key, id: ct.ID, kind: ct.Kind, name: ct.Name, locale: c.Locale(),
 			selected: contactSelected, pinned: ct.Pinned, builtin: ct.Builtin, connected: p.connected(),
 			editable: !ct.Builtin && ct.ID != "" && p.services.OpenRosterEditor != nil,
-			active:   activeSID, order: p.sidebarSort, dialog: dlg,
+			dialog:   dlg,
 		}
 		cache := &p.sidebarCache[i]
-		if p.sidebarRowChanged(cache, in, sourceSessions) {
-			cache.row = p.buildSidebarRow(c, in, cache.sessions)
+		if cache.input != in {
+			cache.input = in
+			cache.row = p.buildSidebarRow(c, in)
 		}
 		// The avatar and contributed decorations may change every frame.
 		rows[i] = cache.row
@@ -283,13 +258,6 @@ func (p *controller) sidebarSections(c *ui.Context) []shell.SidebarSection {
 				if m.Item(i18n.T(c, "session_order_name")).Checked(p.sidebarSort == 2).Chosen() {
 					p.sidebarSort = 2
 				}
-				m.Separator()
-				if m.Item(i18n.T(c, "sidebar_sessions_active")).Checked(!p.sidebarArchived).Chosen() {
-					p.sidebarArchived = false
-				}
-				if m.Item(i18n.T(c, "sidebar_sessions_archived")).Checked(p.sidebarArchived).Chosen() {
-					p.sidebarArchived = true
-				}
 			}, kit.MenuOptions{Fill: true})
 		},
 		Empty: func(c *ui.Context) {
@@ -300,7 +268,7 @@ func (p *controller) sidebarSections(c *ui.Context) []shell.SidebarSection {
 	}}
 }
 
-func (p *controller) buildSidebarRow(c *ui.Context, in sidebarContactInput, sessions []sidebarSessionInput) shell.SidebarSectionRow {
+func (p *controller) buildSidebarRow(c *ui.Context, in sidebarContactInput) shell.SidebarSectionRow {
 	ct := ContactView{Node: in.node, Key: in.key, ID: in.id, Kind: in.kind, Name: in.name, Pinned: in.pinned, Builtin: in.builtin}
 	dlg := in.dialog
 	var menu []shell.SidebarMenuEntry
@@ -341,151 +309,15 @@ func (p *controller) buildSidebarRow(c *ui.Context, in sidebarContactInput, sess
 		)
 	}
 
-	type item struct {
-		sidebarSessionInput
-		label, sortName string
-	}
-	orderedSessions := make([]item, len(sessions))
-	for i, s := range sessions {
-		label, _ := p.resolveSessionTitle(c, ct, s.id, kit.ConversationPreview(s.title))
-		orderedSessions[i] = item{sidebarSessionInput: s, label: label}
-		if in.order == 2 {
-			orderedSessions[i].sortName = strings.ToLower(label)
-		}
-	}
-	slices.SortFunc(orderedSessions, func(a, b item) int {
-		switch in.order {
-		case 1: // created
-		case 2: // name
-			if d := strings.Compare(a.sortName, b.sortName); d != 0 {
-				return d
-			}
-		default:
-			if a.updated != b.updated {
-				return cmp.Compare(b.updated, a.updated)
-			}
-		}
-		return cmp.Compare(b.created, a.created)
-	})
-	children := make([]shell.SidebarSectionRow, 0, len(orderedSessions))
-	childMatched := false
-	for _, s := range orderedSessions {
-		sessSelected := in.selected && in.active == s.id
-		childMatched = childMatched || sessSelected
-		running, waiting, unread := s.running, s.waiting, s.attention.Unread
-		busy := running || waiting
-		status := viewmodel.Idle
-		switch {
-		case waiting:
-			status = viewmodel.Waiting
-		case running:
-			status = viewmodel.Running
-		case unread:
-			status = viewmodel.Unread
-		}
-		var updated time.Time
-		if ts := s.updated; ts > 0 {
-			updated = time.UnixMilli(ts)
-		}
-		nodeID := ct.Node
-		children = append(children, shell.SidebarSectionRow{
-			Key:   s.id.String(),
-			Title: s.label,
-			Trailing: func(c *ui.Context) {
-				sidebar.SessionIndicator(c, status, updated, c.Now())
-			},
-			Selected: sessSelected,
-			Running:  running,
-			Open: func() {
-				p.selectSidebarContact(ct, s.id)
-			},
-			Drag: &panes.Drag{
-				Target: panes.Target{Kind: PaneKind, ID: encodeBotPaneID(ct.Node, ct.Key, s.id)},
-			},
-			OnRename: func(nextTitle string) {
-				p.runSessionCommand(nodeID, protocol.Command{
-					Kind: "rename_session",
-					Data: protocol.CommandRenameSessionPayload{Session: s.id, ExpectedRevision: s.revision, Title: nextTitle},
-				})
-			},
-			MenuBuilder: func(c *ui.Context, m *ui.Menu, actions shell.SidebarSectionRowActions) {
-				if s.archived {
-					if m.Item(i18n.T(c, "backup_unarchive")).Chosen() {
-						p.runSessionCommand(nodeID, protocol.Command{
-							Kind: "set_session_archived",
-							Data: protocol.CommandSetSessionArchivedPayload{Session: s.id, ExpectedRevision: s.revision, Archived: false},
-						})
-					}
-					if m.Item(i18n.T(c, "session_delete")).Chosen() {
-						actions.ConfirmDelete(s.label, func() {
-							p.runSessionCommand(nodeID, protocol.Command{
-								Kind: "remove_session",
-								Data: protocol.CommandRemoveSessionPayload{Session: s.id, ExpectedRevision: s.revision},
-							})
-						})
-					}
-					return
-				}
-				if m.Item(i18n.T(c, "workspace_rename")).Chosen() {
-					actions.StartRename()
-				}
-				readKey := "session_mark_unread"
-				if unread {
-					readKey = "session_mark_read"
-				}
-				if m.Item(i18n.T(c, readKey)).Disabled(busy).Chosen() {
-					p.runSessionCommand(nodeID, protocol.Command{
-						Kind: "set_session_read",
-						Data: protocol.CommandSetSessionReadPayload{Session: s.id, ExpectedRevision: s.attention.Revision, Read: unread},
-					})
-				}
-				m.Separator()
-				if m.Item(i18n.T(c, "workspace_archive")).Disabled(busy).Chosen() {
-					p.runSessionCommand(nodeID, protocol.Command{
-						Kind: "set_session_archived",
-						Data: protocol.CommandSetSessionArchivedPayload{Session: s.id, ExpectedRevision: s.revision, Archived: true},
-					})
-				}
-				if m.Item(i18n.T(c, "session_delete")).Chosen() {
-					actions.ConfirmDelete(s.label, func() {
-						p.runSessionCommand(nodeID, protocol.Command{
-							Kind: "remove_session",
-							Data: protocol.CommandRemoveSessionPayload{Session: s.id, ExpectedRevision: s.revision},
-						})
-					})
-				}
-				m.Separator()
-				m.Submenu(i18n.T(c, "content_copy"), func(m *ui.Menu) {
-					if m.Item(i18n.T(c, "workspace_copy_title")).Chosen() {
-						c.WriteClipboard(s.label)
-					}
-					if m.Item(i18n.T(c, "session_copy_id")).Chosen() {
-						c.WriteClipboard(s.id.String())
-					}
-				})
-			},
-		})
-	}
-
 	return shell.SidebarSectionRow{
 		Key:      ct.Node.String() + "/" + ct.Key,
 		Title:    contactDisplayName(c, ct),
-		Selected: in.selected && !childMatched,
-		Open: func() {
-			p.selectSidebarContact(ct, protocol.SessionID{})
-		},
+		Selected: in.selected,
+		Open:     func() { p.selectSidebarContact(ct) },
 		Drag: &panes.Drag{
 			Target: panes.Target{Kind: PaneKind, ID: encodeBotPaneID(ct.Node, ct.Key, protocol.SessionID{})},
 		},
-		Menu:        menu,
-		Collapsible: true,
-		DefaultOpen: true, // Sessions may arrive after the contact first renders.
-		AddLabel:    i18n.T(c, "workspace_new_session"),
-		Add: func() {
-			p.startNewContactSession(ct.Node, ct.Key)
-		},
-		Children:   children,
-		ChildLimit: 5,
+		Menu: menu,
 	}
 }
 
@@ -604,9 +436,7 @@ func (p *controller) renderSidebar(c *ui.Context) {
 				case rowHovered:
 					row.Background(pal.Foreground.Alpha(0.04))
 				}
-				row.OnClick(func() {
-					p.selectSidebarContact(ct, protocol.SessionID{})
-				})
+				row.OnClick(func() { p.selectSidebarContact(ct) })
 				row.ContextMenu(func(m *ui.Menu) {
 					if m.Item(pinLabel).Disabled(!p.connected()).Chosen() {
 						p.toggleContactPinned(ct.Key)

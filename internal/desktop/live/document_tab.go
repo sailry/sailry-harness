@@ -183,12 +183,12 @@ func (h *windowViewHost) openDocumentTab(spec view.DocumentTabSpec) bool {
 					root.browser != nil && root.browser.available
 				if htmlPreview && !showSource {
 					callbacks.Render = func(c *ui.Context, f conversation.File) bool {
-						return root.documentView(c, documentSource{content: protocol.ArtifactContent{Html: f.Text}, page: tabID})
+						return root.documentView(c, documentSource{edges: previewBottom, content: protocol.ArtifactContent{Html: f.Text}, page: tabID})
 					}
 				}
 				if curFile.Kind == conversation.DocumentFile && curFile.State == conversation.PreviewReady {
 					callbacks.Render = func(c *ui.Context, f conversation.File) bool {
-						if root.richDocumentView(c, richDocumentSource{id: tabID, name: f.Name(), digest: digest, data: raw, immutable: inline}) {
+						if root.richDocumentView(c, richDocumentSource{edges: previewBottom, id: tabID, name: f.Name(), digest: digest, data: raw, immutable: inline}) {
 							return true
 						}
 						if hasFallback {

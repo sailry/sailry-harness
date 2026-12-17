@@ -30,6 +30,9 @@ type DirectoryDiscussion struct {
 	// MultiSession keeps older discussions active on a new user start.
 	// Background deliveries use the earliest active one as the default.
 	MultiSession bool
+	// ReadOnlyHistory rotates idle conversations on a new user start and
+	// prevents restoring old transcripts as independent writable sessions.
+	ReadOnlyHistory bool
 	// FullConversationTools opts this directory discussion into the ordinary
 	// conversation toolset (shell/command tools, HTML documents & previews,
 	// web-search, browser, memory, reminders, scheduled tasks, builtins, MCP,

@@ -234,3 +234,19 @@ INSERT INTO cookies VALUES('.example.test','other','',x'763131aa','/',1,1,1,0,0,
 		}
 	})
 }
+
+func TestBrowserProfileCapabilities(t *testing.T) {
+	yes, no := true, false
+	win := browserCapabilitiesFor("windows")
+	if win.importChrome || win.keepsData("profile", nil) || !win.keepsData("profile", &yes) ||
+		win.keepsData("", &yes) || win.keepsData("profile", &no) {
+		t.Fatal("Windows must support opt-in local persistence independently of profile import")
+	}
+	mac := browserCapabilitiesFor("darwin")
+	if !mac.importChrome || !mac.keepsData("profile", nil) || mac.keepsData("profile", &no) {
+		t.Fatal("macOS import or default persistence changed")
+	}
+	if other := browserCapabilitiesFor("linux"); other.importChrome || other.keepsData("profile", &yes) {
+		t.Fatal("unsupported profiles must stay private")
+	}
+}

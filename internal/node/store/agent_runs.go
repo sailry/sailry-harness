@@ -349,8 +349,18 @@ func insertAgentTurn(ctx context.Context, db *sql.Conn, caller protocol.NodeID, 
 		if session.Archived {
 			return value, fault(protocol.ErrorCodePermissionDenied, "this conversation is read-only history")
 		}
-		if _, err := directoryRule(ctx, session.Association); err != nil {
+		rule, err := directoryRule(ctx, session.Association)
+		if err != nil {
 			return value, err
+		}
+		if rule.ReadOnlyHistory && session.Association.Channel == nil {
+			current, err := currentDirectoryDestination(ctx, db, session)
+			if err != nil {
+				return value, err
+			}
+			if !current {
+				return value, fault(protocol.ErrorCodePermissionDenied, "this conversation is read-only history")
+			}
 		}
 	}
 	if err := checkConversationWritable(ctx, session.Association); err != nil {

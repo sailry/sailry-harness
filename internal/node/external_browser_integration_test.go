@@ -1,19 +1,18 @@
-//go:build integration && !windows && !sailry_no_browser
+//go:build integration && (darwin || linux || windows) && !sailry_no_browser
 
 package node
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
-	"fmt"
-	"net/http"
-	"net/http/httptest"
-	"os"
-	"os/exec"
+	"image"
+	"image/png"
+	"io"
 	"path/filepath"
-	"strings"
 	"testing"
 	"time"
 
@@ -21,37 +20,20 @@ import (
 	hostassembly "github.com/sailry/sailry-harness/internal/assembly/host"
 	"github.com/sailry/sailry-harness/internal/node/agent/model"
 	"github.com/sailry/sailry-harness/internal/node/agent/operations"
-	"github.com/sailry/sailry-harness/internal/node/externalbrowser"
+	"github.com/sailry/sailry-harness/internal/node/externalbrowser/tabbridge"
 	"github.com/sailry/sailry-harness/internal/node/process"
 	"github.com/sailry/sailry-harness/internal/node/store"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
-// TestExternalBrowserNodeIntegration drives a real local browser through the
-// Node: the public command, a session removal, a turn stopped in the middle
-// of a browser call, and Node shutdown. It serves pages from loopback only.
+// Exercise real Node admission, extension framing and cancellation without
+// installing anything in a personal browser.
 func TestExternalBrowserNodeIntegration(t *testing.T) {
-	if externalbrowser.Installed() == "" {
-		t.Skip("no Chrome, Chromium or Edge is installed on this host; install one to run this test")
-	}
-	entered, release := make(chan struct{}, 1), make(chan struct{})
-	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
-		if request.URL.Path == "/slow" {
-			entered <- struct{}{}
-			select {
-			case <-release:
-			case <-request.Context().Done():
-			}
-		}
-		fmt.Fprint(writer, `<!doctype html><title>Fixture</title><h1 id="heading">Managed page</h1>`)
-	}))
-	defer server.Close()
-	defer close(release)
-
+	entered := make(chan struct{})
 	tool := func(name string) string { return operations.Alias("external-browser", name) }
 	worker := &mediaScript{results: map[string]string{}, steps: [][][3]string{
 		{{"discover", "tool_search", `{"query":"select:` + tool("browser_navigate") + `"}`}},
-		{{"slow", tool("browser_navigate"), `{"url":"` + server.URL + `/slow"}`}},
+		{{"slow", tool("browser_navigate"), `{"url":"https://site.test/slow"}`}},
 	}}
 	profile, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
@@ -60,9 +42,6 @@ func TestExternalBrowserNodeIntegration(t *testing.T) {
 	profile = filepath.Join(profile, "profile")
 	environment := process.NewEnvironment([]string{"PATH=/usr/bin:/bin"})
 	node, err := StartWithOptions(t.Context(), profile, Options{
-		externalBrowser: func(opts *externalbrowser.Options) {
-			opts.DisableAttach, opts.Headless = true, true
-		},
 		Assembly: hostassembly.Harness(), Environment: &environment, Model: func(context.Context, model.Binding) (fantasy.LanguageModel, error) { return worker, nil },
 		Process: process.Options{After: func(time.Duration) <-chan time.Time { return make(chan time.Time) }, Run: func(context.Context, process.Launch, func(protocol.ProcessOutputOutputStream, []byte), <-chan []byte) (protocol.ProcessCompletion, error) {
 			return protocol.ProcessCompletion{}, errors.New("browser integration must not launch a process through the process service")
@@ -77,15 +56,11 @@ func TestExternalBrowserNodeIntegration(t *testing.T) {
 			_ = node.Stop(context.Background())
 		}
 	}()
-	processes := func() string {
-		output, _ := exec.Command("pgrep", "-fl", "--", "--user-data-dir="+profile).Output()
-		return strings.TrimSpace(string(output))
-	}
 	settled := func(what string, done func() bool) {
 		t.Helper()
 		for deadline := time.Now().Add(15 * time.Second); !done(); time.Sleep(50 * time.Millisecond) {
 			if time.Now().After(deadline) {
-				t.Fatalf("%s; sessions %v; processes:\n%s", what, node.externalBrowser.Sessions(), processes())
+				t.Fatalf("%s, sessions %v", what, node.externalBrowser.Sessions())
 			}
 		}
 	}
@@ -120,22 +95,68 @@ func TestExternalBrowserNodeIntegration(t *testing.T) {
 		return data
 	}
 
-	// The public command starts the session's browser and reads the page.
-	first := create()
-	use(first, protocol.ExternalBrowserActionNavigate, `{"url":"`+server.URL+`/"}`)
-	text := use(first, protocol.ExternalBrowserActionExtractText, `{"selector":"#heading"}`)
-	if result, _ := text["result"].(map[string]any); result["text"] != "Managed page" {
-		t.Fatalf("extracted text = %v", text)
+	pair := func(session protocol.Session) (*io.PipeReader, *io.PipeWriter, chan struct{}) {
+		t.Helper()
+		out := use(session, protocol.ExternalBrowserActionSwitchWindow, `{"handle":"background-tabs"}`)
+		code := out["result"].(map[string]any)["pair_code"]
+		input, send := io.Pipe()
+		receive, output := io.Pipe()
+		done := make(chan struct{})
+		t.Cleanup(func() { send.Close(); receive.Close() })
+		go func() {
+			defer close(done)
+			defer output.Close()
+			defer input.Close()
+			_ = tabbridge.Host(tabbridge.Origin, input, output)
+		}()
+		if err := tabbridge.Write(send, map[string]any{"code": code, "control": true, "background": true}); err != nil {
+			t.Fatal(err)
+		}
+		var ack struct{ Paired bool }
+		if tabbridge.Read(receive, &ack) != nil || !ack.Paired {
+			t.Fatal("extension pairing failed")
+		}
+		return receive, send, done
 	}
-	if sessions := node.externalBrowser.Sessions(); len(sessions) != 1 || sessions[0] != first.ID || processes() == "" {
-		t.Fatalf("browser sessions = %v; processes:\n%s", sessions, processes())
+	first := create()
+	receive, send, disconnected := pair(first)
+	var pic bytes.Buffer
+	if err := png.Encode(&pic, image.NewRGBA(image.Rect(0, 0, 20, 10))); err != nil {
+		t.Fatal(err)
+	}
+	go func() {
+		var command struct {
+			ID     int
+			Action string
+		}
+		if tabbridge.Read(receive, &command) != nil || command.Action != "screenshot" {
+			send.Close()
+			return
+		}
+		_ = tabbridge.Write(send, map[string]any{"id": command.ID, "result": map[string]any{"base64_image": base64.StdEncoding.EncodeToString(pic.Bytes())}})
+	}()
+	shot := use(first, protocol.ExternalBrowserActionScreenshot, `{}`)
+	if data, ok := shot["inline_data"].([]any); !ok || len(data) != 1 || shot["result"].(map[string]any)["width"] != float64(20) {
+		t.Fatal("missing inline screenshot")
 	}
 	// Removing the conversation closes its browser.
 	commandFixture(t, node, protocol.Command{Kind: "remove_session", Data: protocol.CommandRemoveSessionPayload{Session: first.ID, ExpectedRevision: first.Revision}})
-	settled("removed session kept its browser", func() bool { return len(node.externalBrowser.Sessions()) == 0 && processes() == "" })
+	settled("removed session kept its browser", func() bool { return len(node.externalBrowser.Sessions()) == 0 })
 
 	// Stopping a turn in the middle of a browser call closes the browser.
+	select {
+	case <-disconnected:
+	case <-time.After(time.Second):
+		t.Fatal("extension port not closed")
+	}
 	second := create()
+	page, _, _ := pair(second)
+	go func() {
+		var command struct{ Action string }
+		if tabbridge.Read(page, &command) == nil && command.Action == "navigate" {
+			close(entered)
+		}
+	}()
 	commandFixture(t, node, protocol.Command{Kind: "submit_turn", Data: protocol.CommandSubmitTurnPayload{
 		Session: second.ID, ExpectedRevision: second.Revision, Message: protocol.ConversationInput{Text: "Open the slow page"},
 	}})
@@ -143,9 +164,6 @@ func TestExternalBrowserNodeIntegration(t *testing.T) {
 	case <-entered:
 	case <-time.After(60 * time.Second):
 		t.Fatalf("turn never reached the browser; results %v", worker.results)
-	}
-	if processes() == "" {
-		t.Fatal("turn reached the page without a managed browser process")
 	}
 	read := func() protocol.ConversationHistory {
 		t.Helper()
@@ -165,23 +183,19 @@ func TestExternalBrowserNodeIntegration(t *testing.T) {
 	}
 	commandFixture(t, node, protocol.Command{Kind: "stop_turn", Data: protocol.CommandStopTurnPayload{Turn: history.Page.Runs[0].Turn}})
 	settled("stopped turn kept its browser", func() bool {
-		return read().Page.Runs[0].Status == protocol.ConversationStatusCancelled && len(node.externalBrowser.Sessions()) == 0 && processes() == ""
+		return read().Page.Runs[0].Status == protocol.ConversationStatusCancelled && len(node.externalBrowser.Sessions()) == 0
 	})
 
 	// Stopping the Node closes every remaining browser.
 	third := create()
-	use(third, protocol.ExternalBrowserActionNavigate, `{"url":"`+server.URL+`/"}`)
-	if processes() == "" {
-		t.Fatal("third session has no managed browser process")
-	}
+	_, _, stopping := pair(third)
 	stopped = true
 	if err := node.Stop(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	if left := processes(); left != "" {
-		t.Fatalf("browser processes survived Node stop:\n%s", left)
-	}
-	if entries, _ := os.ReadDir(filepath.Join(profile, "tmp")); len(entries) != 0 {
-		t.Fatalf("Node stop left %d temporary entries", len(entries))
+	select {
+	case <-stopping:
+	case <-time.After(time.Second):
+		t.Fatal("extension port survived shutdown")
 	}
 }

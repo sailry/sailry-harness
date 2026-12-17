@@ -51,7 +51,7 @@ func (m module) DirectoryDiscussions() []contract.DirectoryDiscussion {
 			Namespace:             m.cfg.namespace,
 			Kind:                  bot.BotDeskAssociation,
 			Directory:             contract.DirectoryRole,
-			MultiSession:          true,
+			ReadOnlyHistory:       true,
 			FullConversationTools: true,
 			ResolveTaskOwner:      m.cfg.resolveTaskOwner,
 		},
@@ -59,7 +59,7 @@ func (m module) DirectoryDiscussions() []contract.DirectoryDiscussion {
 			Namespace:             m.cfg.namespace,
 			Kind:                  bot.SquadDeskAssociation,
 			Directory:             contract.DirectoryTeam,
-			MultiSession:          true,
+			ReadOnlyHistory:       true,
 			FullConversationTools: true,
 			ResolveTaskOwner:      m.cfg.resolveTaskOwner,
 			ResolveGroupTaskOwner: m.cfg.resolveGroupOwner,
@@ -308,7 +308,7 @@ func ContactExecutionPermission(host moduleapi.Host, target string) protocol.Per
 	return protocol.PermissionSmart
 }
 
-// DefaultDirectorySession finds the oldest available local discussion without
+// DefaultDirectorySession finds the default available local discussion without
 // creating one. Older module hosts support a single active discussion.
 func DefaultDirectorySession(ctx context.Context, host moduleapi.Host, namespace, kind, identity string) (protocol.SessionID, error) {
 	if h, ok := host.(interface {

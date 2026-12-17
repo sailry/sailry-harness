@@ -410,3 +410,48 @@ func TestMobileUnobservedConnectionPreservesInbox(t *testing.T) {
 		})
 	}
 }
+
+type preconnectTransport struct {
+	noticeTransport
+	sent []protocol.Command
+}
+
+func (p *preconnectTransport) Dispatch(_ context.Context, request protocol.Request) (link.Admission, error) {
+	p.sent = append(p.sent, request.Command)
+	done := make(chan link.Response, 1)
+	done <- link.Response{Output: protocol.Output{Kind: "model_preconnect_ack"}}
+	return link.Admission{Receipt: protocol.Receipt{ID: request.ID, Durable: request.Command.Durable()}, Completion: done}, nil
+}
+
+func TestMobilePreconnectWireRoundTrip(t *testing.T) {
+	transport := &preconnectTransport{noticeTransport: noticeTransport{node: protocol.NodeID{1}}}
+	shared := client.New(transport)
+	t.Cleanup(func() { _ = shared.Close() })
+	owner := &connection{client: shared, controller: &controller{}}
+	call := func(method, field, body string) string {
+		t.Helper()
+		input, err := json.Marshal(map[string]string{field: body})
+		if err != nil {
+			t.Fatal(err)
+		}
+		result, err := owner.invoke(t.Context(), nil, 0, method, input)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return result.(string)
+	}
+	provider := protocol.NewProviderID()
+	prepared := call("prepare", "command", `{"kind":"preconnect_model","data":{"provider":"`+provider.String()+`","model":"fixture"}}`)
+	result := call("execute", "request", prepared)
+	var response struct{ Ok protocol.Output }
+	if err := json.Unmarshal([]byte(result), &response); err != nil || response.Ok.Kind != "model_preconnect_ack" {
+		t.Fatalf("unexpected model preconnect reply: %s (%v)", result, err)
+	}
+	if len(transport.sent) != 1 || transport.sent[0].Kind != "preconnect_model" || transport.sent[0].Durable() {
+		t.Fatalf("expected one transient hint: %v", transport.sent)
+	}
+	data, ok := protocol.DataAs[protocol.ModelPreconnect](transport.sent[0].Data)
+	if !ok || data.Provider != provider || data.Model != "fixture" {
+		t.Fatalf("unexpected model preconnect command: %v", data)
+	}
+}

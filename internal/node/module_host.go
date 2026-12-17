@@ -1583,7 +1583,7 @@ func (h nodeModuleHost) directorySession(ctx context.Context, namespace, kind, i
 	var id protocol.SessionID
 	err := h.node.profile.Store.Node.Read(ctx, func(db *sql.Conn) error {
 		var err error
-		id, err = lookup(ctx, db, namespace, kind, identity)
+		id, err = lookup(store.WithDirectoryDiscussions(ctx, h.node.directoryDiscussions), db, namespace, kind, identity)
 		return err
 	})
 	return id, err

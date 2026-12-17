@@ -66,7 +66,7 @@ func implementation(name, path string) bool {
 	if name == "knowledge" && strings.HasPrefix(path, base+"internal/node/knowledge/") {
 		return path != base+"internal/node/knowledge/contract"
 	}
-	if name == "browser" && (strings.HasPrefix(path, "github.com/chromedp/") || path == base+"internal/desktop/chrome") {
+	if name == "browser" && path == base+"internal/desktop/chrome" {
 		return true
 	}
 	if name == "onnx" && (path == aliases["ocr"] || path == base+"internal/localmodels/embedding" || path == base+"internal/speech") {

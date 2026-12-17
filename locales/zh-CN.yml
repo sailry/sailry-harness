@@ -2042,6 +2042,10 @@ browser_chrome_missing: 未找到 Chrome 档案
 browser_chrome_access_denied: 无法访问 Chrome 数据，请检查“完全磁盘访问”设置
 browser_chrome_failed: 无法读取 Chrome 数据，请关闭 Chrome 后重试
 browser_chrome_schema: 暂不支持此 Chrome 数据格式
+browser_extension_ready: "请在扩展管理页开启开发者模式，加载此文件夹"
+browser_extension_partial: "已打开文件夹，%{browser} 的本机连接注册失败"
+browser_extension_failed: "无法打开扩展文件夹，请检查目录和文件权限"
+browser_extension_registration_failed: "已打开扩展文件夹，但 Chrome 和 Edge 本机连接注册失败"
 browser_chrome_empty: 此档案没有网站 Cookie
 browser_chrome_key_denied: 无法读取 Chrome 密钥，请检查钥匙串授权
 browser_chrome_cipher: 无法解密此 Cookie

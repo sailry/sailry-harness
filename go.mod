@@ -10,6 +10,7 @@ require (
 	github.com/Broderick-Westrope/pele-go v0.2.0
 	github.com/ELY-Open-Source/CrychicUI v0.0.0-20261110123803-1c55e6a884bb
 	github.com/JohannesKaufmann/html-to-markdown/v2 v2.5.2
+	github.com/Microsoft/go-winio v0.6.2
 	github.com/Masterminds/semver/v3 v3.5.0
 	github.com/MoeForge/moego v0.1.0-alpha.1
 	github.com/MoeForge/moejs v0.1.0
@@ -22,8 +23,6 @@ require (
 	github.com/caelyreth/untie/contrib/mygo v0.5.0
 	github.com/cenkalti/backoff/v5 v5.0.3
 	github.com/cespare/xxhash/v2 v2.3.0
-	github.com/chromedp/cdproto v0.161.7
-	github.com/chromedp/chromedp v0.24.8
 	github.com/coder/acp-go-sdk v0.13.5
 	github.com/creack/pty/v2 v2.0.1
 	github.com/dicebear/dicebear-go/v10 v10.7.0
@@ -92,7 +91,6 @@ require (
 	filippo.io/hpke v0.4.0 // indirect
 	filippo.io/keygen v1.0.0 // indirect
 	github.com/JohannesKaufmann/dom v0.3.1 // indirect
-	github.com/Microsoft/go-winio v0.6.2 // indirect
 	github.com/ProtonMail/go-crypto v1.4.1 // indirect
 	github.com/aws/aws-sdk-go-v2/config v1.33.12 // indirect
 	github.com/aws/aws-sdk-go-v2/credentials v1.20.12 // indirect

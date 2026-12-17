@@ -2207,6 +2207,10 @@ browser_chrome_missing: Chrome プロファイルが見つかりません
 browser_chrome_access_denied: Chrome のデータアクセスが拒否されました。フルディスクアクセスをチェックしてください
 browser_chrome_failed: Chrome のデータを読み込めませんでした。Chrome を終了してやり直してください
 browser_chrome_schema: この Chrome データフォーマットはサポートされていません
+browser_extension_ready: 拡張機能の管理画面でデベロッパーモードを有効にし、このフォルダを読み込んでください
+browser_extension_partial: フォルダを開きました。%{browser} のローカルホスト登録に失敗しました
+browser_extension_failed: 拡張機能フォルダを開けません。ファイル権限を確認してください
+browser_extension_registration_failed: フォルダを開きました。Chrome と Edge のローカルホスト登録に失敗しました
 browser_chrome_empty: このプロファイルにはウェブサイトのクッキーがありません
 browser_chrome_key_denied: Chrome キーを読み込めませんでした。キーチェーンアクセスを確認してください
 browser_chrome_cipher: このクッキーを復号できませんでした

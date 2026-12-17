@@ -16,10 +16,37 @@ import (
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
+// Native views have their own mask. Match the workspace rim only where the
+// preview touches it, keeping joins with toolbars and status strips square.
+type previewEdges uint8
+
+const (
+	previewTop previewEdges = 1 << iota
+	previewBottom
+	previewFull = previewTop | previewBottom
+)
+
+func previewWebView(c *ui.Context, key string, view ui.NativeWebView, edges previewEdges) {
+	page := ui.WebView(c.Key(key), view).Grow(1)
+	if edges == 0 {
+		return
+	}
+	radius := kit.WorkspaceInnerRadius(theme.Of(c))
+	var top, bottom float32
+	if edges&previewTop != 0 {
+		top = radius
+	}
+	if edges&previewBottom != 0 {
+		bottom = radius
+	}
+	page.Radius(top, top, bottom, bottom)
+}
+
 // documentSource is a session document as a view shows it: the revision
 // read, the runtime that read it and the conversation whose history shows
 // it. Only that conversation's own document can take form answers.
 type documentSource struct {
+	edges        previewEdges
 	content      protocol.ArtifactContent
 	owner        *Runtime
 	conversation protocol.SessionID
@@ -277,7 +304,7 @@ func (r *Runtime) documentView(c *ui.Context, source documentSource) bool {
 	}
 	document.shown = true
 	root.syncDocument(c, document)
-	ui.WebView(c.Key("document"), document.view).Grow(1)
+	previewWebView(c, "document", document.view, source.edges)
 	return true
 }
 
@@ -619,6 +646,7 @@ func (r *Runtime) sessionDocumentView(c *ui.Context, id string) bool {
 		return false
 	}
 	source, read := r.browser.sources[id]
+	source.edges = previewTop
 	return read && r.documentView(c, source)
 }
 

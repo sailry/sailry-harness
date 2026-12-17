@@ -86,7 +86,7 @@ func DefaultDirectorySession(ctx context.Context, db *sql.Conn, namespace, kind,
 	return directorySession(ctx, db, namespace, kind, identity, true)
 }
 
-func directorySession(ctx context.Context, db *sql.Conn, namespace, kind, identity string, oldest bool) (protocol.SessionID, error) {
+func directorySession(ctx context.Context, db *sql.Conn, namespace, kind, identity string, localOnly bool) (protocol.SessionID, error) {
 	if namespace == "" || kind == "" || identity == "" {
 		return protocol.SessionID{}, nil
 	}
@@ -95,14 +95,15 @@ func directorySession(ctx context.Context, db *sql.Conn, namespace, kind, identi
 		return protocol.SessionID{}, err
 	}
 	order := "s.rowid DESC"
-	if oldest {
+	rules, _ := ctx.Value(directoryDiscussionsKey{}).(DirectoryDiscussions)
+	if localOnly && !rules[[2]string{namespace, kind}].ReadOnlyHistory {
 		order = "s.rowid ASC"
 	}
 	var raw string
 	err = db.QueryRowContext(ctx, `SELECT s.id FROM sessions s
 		JOIN session_associations a ON a.session=s.id
 		WHERE s.owner=?1 AND s.state='active' AND s.project IS NULL AND a.namespace=?2 AND a.kind=?3 AND a.identity=?4
-		AND (?5=0 OR a.channel IS NULL) ORDER BY `+order+` LIMIT 1`, local.ID.String(), namespace, kind, identity, oldest).Scan(&raw)
+		AND (?5=0 OR a.channel IS NULL) ORDER BY `+order+` LIMIT 1`, local.ID.String(), namespace, kind, identity, localOnly).Scan(&raw)
 	if errors.Is(err, sql.ErrNoRows) {
 		return protocol.SessionID{}, nil
 	}
@@ -113,7 +114,8 @@ func directorySession(ctx context.Context, db *sql.Conn, namespace, kind, identi
 }
 
 // PostTaskDelivery persists a signed assistant delivery message into an
-// existing conversation and deduplicates durably by (session, DedupKey).
+// existing conversation. Signed task receipts follow a single-current
+// contact across conversation changes. Other receipts are per session.
 // It never queues a turn or calls any model.
 func PostTaskDelivery(ctx context.Context, db *sql.Conn, node protocol.NodeID, post TaskDeliveryPost, now time.Time) (bool, protocol.ConversationRun, protocol.ConversationEntry, []protocol.Event, error) {
 	dedupKey := strings.TrimSpace(post.DedupKey)
@@ -128,7 +130,18 @@ func PostTaskDelivery(ctx context.Context, db *sql.Conn, node protocol.NodeID, p
 		}
 		return false, protocol.ConversationRun{}, protocol.ConversationEntry{}, nil, err
 	}
-	if session.Archived {
+	rules, _ := ctx.Value(directoryDiscussionsKey{}).(DirectoryDiscussions)
+	a := session.Association
+	rule, registered := rules.Lookup(a)
+	singleContact := registered && rule.ReadOnlyHistory && a.Channel == nil
+	active := !session.Archived
+	if singleContact {
+		active, err = currentDirectoryDestination(ctx, db, session)
+		if err != nil {
+			return false, protocol.ConversationRun{}, protocol.ConversationEntry{}, nil, err
+		}
+	}
+	if !active {
 		if post.RequireActive {
 			return false, protocol.ConversationRun{}, protocol.ConversationEntry{}, nil, fault(protocol.ErrorCodeNotFound, "delivery destination is no longer active")
 		}
@@ -145,7 +158,18 @@ func PostTaskDelivery(ctx context.Context, db *sql.Conn, node protocol.NodeID, p
 		eventID = "external-message:" + dedupKey
 	}
 	var exists bool
-	if err := db.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM agent_events WHERE session=?1 AND id=?2)", session.ID.String(), eventID).Scan(&exists); err != nil {
+	if singleContact && post.RequireActive && post.ExternalSender == nil {
+		err = db.QueryRowContext(ctx, `SELECT EXISTS(
+			SELECT 1 FROM session_associations a JOIN sessions s ON s.id=a.session
+			JOIN agent_events e ON e.session=s.id
+			WHERE s.owner=(SELECT owner FROM sessions WHERE id=?1) AND e.id=?2
+			AND a.namespace=?3 AND a.kind=?4 AND a.identity=?5
+			AND s.project IS NULL AND a.channel IS NULL)`,
+			session.ID.String(), eventID, a.Namespace, a.Kind, a.ID).Scan(&exists)
+	} else {
+		err = db.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM agent_events WHERE session=?1 AND id=?2)", session.ID.String(), eventID).Scan(&exists)
+	}
+	if err != nil {
 		return false, protocol.ConversationRun{}, protocol.ConversationEntry{}, nil, err
 	}
 	if exists {

@@ -197,8 +197,6 @@ type Options struct {
 	Telemetry   telemetry.Options
 	Assembly    moduleapi.Assembly
 	knowledge   func(*knowledgeOptions)
-
-	externalBrowser func(*externalBrowserOptions) // isolate managed-browser integration tests
 }
 
 func Start(ctx context.Context, path string) (*Node, error) {
@@ -314,7 +312,7 @@ func StartWithOptions(ctx context.Context, path string, options Options) (*Node,
 	}
 	value.feed = feed.New(value.ID())
 	value.ports = ports.New(nodeContext, ports.Options{})
-	value.initExternalBrowser(ctx, options)
+	value.initExternalBrowser()
 	value.networkDirectory = &networkDirectory{}
 	value.networkProbes = &networkProbes{permits: make(chan struct{}, 4), now: time.Now}
 	value.initHost(options)

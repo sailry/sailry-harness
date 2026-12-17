@@ -450,6 +450,13 @@ func (h nodeModuleHost) executeProjectTaskBoard(ctx context.Context, source prot
 		// to record and broadcast the board invalidation event.
 		release()
 		release = nil
+		if observer, ok := board.(moduleapi.ProjectTaskBoardWriteObserver); ok {
+			var previous uint64
+			if call.projectAssign != nil {
+				previous = call.projectAssign.Revision
+			}
+			observer.AfterProjectTaskBoardWrite(context.WithoutCancel(ctx), value, previous)
+		}
 		_ = h.node.publishWrite(context.WithoutCancel(ctx), func(*sql.Conn) ([]protocol.Event, error) {
 			return []protocol.Event{{Kind: "project_task_work_changed", Data: protocol.EventProjectTaskWorkChangedPayload{}}}, nil
 		})

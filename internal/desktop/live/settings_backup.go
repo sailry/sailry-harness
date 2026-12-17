@@ -213,6 +213,10 @@ func backupSessions(sessions []protocol.Session, untitled string) (archived []vi
 		case session.Delegation != nil:
 		case !session.Archived:
 			active++
+		case session.Association.IsDirectoryDiscussion() && session.IsSailryBotDiscussion() &&
+			(session.Association.Kind == "bot_desk" || session.Association.Kind == "squad_desk"):
+			// The contact header owns its read-only history.
+			continue
 		default:
 			row := viewmodel.Archived{ID: session.ID.String(), Title: session.Activity.Title, Private: session.Project == nil}
 			if row.Title == "" {

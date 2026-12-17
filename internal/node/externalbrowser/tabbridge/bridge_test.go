@@ -30,3 +30,40 @@ func TestRejectInvalidNativeMessages(t *testing.T) {
 		t.Fatal("unbounded write")
 	}
 }
+
+func TestNativeArguments(t *testing.T) {
+	if !ValidInvocation([]string{Origin, "--parent-window=0"}, "windows") || !ValidInvocation([]string{Origin}, "darwin") {
+		t.Fatal("valid invocation rejected")
+	}
+	for _, args := range [][]string{nil, {"other"}, {Origin, "--parent-window=-1"}, {Origin, "--parent-window=1", "extra"}, {Origin, "--test"}} {
+		if ValidInvocation(args, "windows") {
+			t.Fatalf("accepted %q", args)
+		}
+	}
+	if ValidInvocation([]string{Origin, "--parent-window=0"}, "linux") {
+		t.Fatal("unexpected argument accepted")
+	}
+}
+
+func TestCaptureFrameLimit(t *testing.T) {
+	var frame bytes.Buffer
+	payload := []byte(`{"data":"` + strings.Repeat("a", maxBytes) + `"}`)
+	if err := binary.Write(&frame, binary.NativeEndian, uint32(len(payload))); err != nil {
+		t.Fatal(err)
+	}
+	frame.Write(payload)
+	var value map[string]string
+	if Read(bytes.NewReader(frame.Bytes()), &value) == nil {
+		t.Fatal("oversized ordinary reply accepted")
+	}
+	if err := ReadCapture(&frame, &value); err != nil || len(value["data"]) != maxBytes {
+		t.Fatal("large capture rejected", err)
+	}
+	frame.Reset()
+	if err := binary.Write(&frame, binary.NativeEndian, uint32(28<<20+1)); err != nil {
+		t.Fatal(err)
+	}
+	if err := ReadCapture(&frame, &value); err == nil || err == io.EOF {
+		t.Fatal("capture size was not checked before allocation")
+	}
+}

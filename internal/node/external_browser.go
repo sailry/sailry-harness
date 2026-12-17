@@ -5,7 +5,6 @@ package node
 import (
 	"context"
 	"database/sql"
-	"errors"
 	"sync"
 
 	"github.com/sailry/sailry-harness/internal/link"
@@ -18,16 +17,13 @@ import (
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
-// dispatchExternalBrowser admits a managed browser operation durably and runs
+// dispatchExternalBrowser admits an extension operation durably and runs
 // it against the session's browser on this Node. A plugin call made for a
 // turn stops with that turn; every other call stops with the Node.
 func (node *Node) dispatchExternalBrowser(ctx context.Context, caller protocol.NodeID, request protocol.Request, body []byte) (link.Admission, error) {
 	input, ok := request.Command.Data.(*protocol.CommandUseExternalBrowserPayload)
 	if !ok {
 		return link.Admission{}, &protocol.Fault{Code: protocol.ErrorCodeInvalidRequest, Message: "invalid external browser operation"}
-	}
-	if _, err := node.externalBrowser.BrowserFor(input.Session, input.Action, input.Arguments); err != nil {
-		return link.Admission{}, err
 	}
 	if _, err := externalbrowser.Validate(input.Action, input.Arguments); err != nil {
 		return link.Admission{}, err
@@ -73,7 +69,7 @@ func (node *Node) dispatchExternalBrowser(ctx context.Context, caller protocol.N
 	call := externalbrowser.Call{Request: request.ID, Session: input.Session, Root: root, Action: input.Action, Arguments: input.Arguments}
 	if request.Plugin != nil {
 		// Browser authority follows the package as it is now, so the decision
-		// is repeated around browser startup.
+		// is repeated before accessing the grant.
 		call.Check = func(ctx context.Context) error { return node.validatePluginRequest(ctx, caller, request) }
 	}
 	go func() {
@@ -86,10 +82,9 @@ func (node *Node) dispatchExternalBrowser(ctx context.Context, caller protocol.N
 	return result, nil
 }
 
-// externalBrowserTools binds the managed browser operations a turn's packages
+// externalBrowserTools binds the extension operations a turn's packages
 // declare. The package's host script prepares each call and formats its
-// result around these native tools. They are offered without an installed
-// browser too: each call then answers the fault that names what to install.
+// result around these native tools.
 func (node *Node) externalBrowserTools(ctx context.Context, inv *store.AgentInvocation) ([]engine.Tool, error) {
 	if !node.externalBrowser.Available() {
 		return nil, nil
@@ -153,71 +148,29 @@ func (node *Node) externalBrowserTools(ctx context.Context, inv *store.AgentInvo
 	return tools, nil
 }
 
-// externalBrowserEvents follows conversations that end. A removed
-// conversation loses its browser and its browser profile, which holds its
-// website sign-ins; an archived one loses only its running browser.
+// Release the corresponding extension grants when a conversation ends.
 func (node *Node) externalBrowserEvents(changes []protocol.Event) {
-	var removed, archived []protocol.SessionID
 	for _, change := range changes {
 		switch change.Kind {
 		case "sessions_removed":
-			sessions, _ := dispatchPayload[[]protocol.SessionID](change.Data)
-			removed = append(removed, sessions...)
-		case "session_changed":
-			if session, valid := dispatchPayload[protocol.Session](change.Data); valid && session.Archived {
-				archived = append(archived, session.ID)
+			ids, _ := dispatchPayload[[]protocol.SessionID](change.Data)
+			for _, id := range ids {
+				node.externalBrowser.Close(id)
 			}
-		}
-	}
-	if len(removed)+len(archived) == 0 {
-		return
-	}
-	// The command lock may be held here and a close waits for the session's
-	// running call, so it runs on its own. It touches only the browser
-	// owner, which outlives the Node's other services.
-	go func() {
-		for _, session := range removed {
-			node.externalBrowser.Remove(session)
-		}
-		for _, session := range archived {
-			node.externalBrowser.Close(session)
-		}
-	}()
-}
-
-// removeExternalBrowserProfiles deletes the browser profiles of conversations
-// that no longer exist: those removed while their profile could not be, or
-// by a Node that stopped before it got to it. A read that fails keeps the
-// profile for the next start.
-func (node *Node) removeExternalBrowserProfiles(ctx context.Context) {
-	for _, session := range node.externalBrowser.Profiles() {
-		err := node.profile.Store.Node.Read(ctx, func(db *sql.Conn) error {
-			_, err := store.ReadSession(ctx, db, session)
-			return err
-		})
-		var missing *protocol.Fault
-		if errors.As(err, &missing) && missing.Code == protocol.ErrorCodeNotFound {
-			node.externalBrowser.Remove(session)
+		case "session_changed":
+			if session, ok := dispatchPayload[protocol.Session](change.Data); ok && session.Archived {
+				node.externalBrowser.Close(session.ID)
+			}
 		}
 	}
 }
 
 const browserCompiled = true
 
-type externalBrowserOptions = externalbrowser.Options
 type externalBrowserState struct{ externalBrowser *externalbrowser.Browsers }
 
-func (node *Node) initExternalBrowser(ctx context.Context, options Options) {
-	opts := externalbrowser.Options{Profile: node.profile.Ownership.Path, Node: node.ID(), Changed: func(root string) { node.watches.changed(root, nil) }}
-	if options.externalBrowser != nil {
-		options.externalBrowser(&opts)
-	}
-	node.externalBrowser = externalbrowser.New(opts)
-	node.removeExternalBrowserProfiles(ctx)
+func (node *Node) initExternalBrowser() {
+	node.externalBrowser = externalbrowser.New(externalbrowser.Options{Node: node.ID(), Changed: func(root string) { node.watches.changed(root, nil) }})
 }
-
-func (node *Node) shutdownExternalBrowser() { node.externalBrowser.Shutdown() }
-func (node *Node) externalBrowserReady() bool {
-	_, err := node.externalBrowser.Browser()
-	return err == nil
-}
+func (node *Node) shutdownExternalBrowser()   { node.externalBrowser.Shutdown() }
+func (node *Node) externalBrowserReady() bool { return node.externalBrowser.Available() }

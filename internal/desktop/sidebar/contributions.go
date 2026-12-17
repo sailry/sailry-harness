@@ -106,7 +106,7 @@ func (s *State) sections(c *ui.Context, sections []Section, top bool) {
 					limit = sec.Limit
 				}
 				for _, row := range sec.Rows[:limit] {
-					s.sectionRow(c, key, row, false, top)
+					s.sectionRow(c, key, row, false)
 				}
 				if more {
 					s.moreButton(c, key, 8)
@@ -160,7 +160,7 @@ func attachSectionRowMenu(el ui.Element, entries []SessionMenuEntry) {
 	})
 }
 
-func (s *State) sectionRow(c *ui.Context, sectionKey string, row SectionRow, nested, top bool) {
+func (s *State) sectionRow(c *ui.Context, sectionKey string, row SectionRow, nested bool) {
 	itemKey := sectionKey + "/" + row.Key
 	var leading, trailing func()
 	if row.Leading != nil {
@@ -256,9 +256,7 @@ func (s *State) sectionRow(c *ui.Context, sectionKey string, row SectionRow, nes
 				openFn()
 			}
 		})
-		if top {
-			el.Height(kit.SidebarParentHeight).Gap(9)
-		}
+		el.Height(kit.SidebarParentHeight).Gap(9)
 		if row.Description != "" {
 			el.Description(row.Description)
 		}
@@ -338,7 +336,7 @@ func (s *State) sectionRow(c *ui.Context, sectionKey string, row SectionRow, nes
 						limit = row.ChildLimit
 					}
 					for _, child := range row.Children[:limit] {
-						s.sectionRow(c, itemKey, child, true, false)
+						s.sectionRow(c, itemKey, child, true)
 					}
 					if more {
 						s.moreButton(c, childKey, treeIndent)

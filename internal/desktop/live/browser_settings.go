@@ -15,6 +15,7 @@ import (
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
+	browserextension "github.com/sailry/sailry-harness/browser/active-tab"
 	"github.com/sailry/sailry-harness/internal/desktop/chrome"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/kit"
@@ -25,16 +26,17 @@ import (
 const browserToolsCompiled = true
 
 type browserSettingsState struct {
-	extLoaded        bool
-	extLoading       bool
-	extLoadFailed    bool
-	extObservedRev   uint64
-	extModel         settings.Stored[bool]
-	extAvailable     bool
-	importing        bool
-	importingProfile string
-	profiles         map[string]chrome.Profile
-	profileList      []settings.BrowserProfile
+	extLoaded          bool
+	extLoading         bool
+	extLoadFailed      bool
+	extObservedRev     uint64
+	extModel           settings.Stored[bool]
+	extAvailable       bool
+	preparingExtension bool
+	importing          bool
+	importingProfile   string
+	profiles           map[string]chrome.Profile
+	profileList        []settings.BrowserProfile
 }
 
 var externalBrowserMessages = settings.Messages{
@@ -78,11 +80,39 @@ func (r *Runtime) BindBrowserSettings() settings.WindowBinding {
 			}
 			closeProfiles := func() { local.profileList, local.profiles = nil, nil }
 			m.BrowserActions = &settings.BrowserActions{
+				PrepareExtension: func() {
+					if !current() || r.App.Demo() || local.preparingExtension {
+						return
+					}
+					local.preparingExtension = true
+					r.async(func() {
+						result, err := browserextension.Prepare()
+						r.enqueue(func(c *ui.Context) {
+							local.preparingExtension = false
+							if !current() {
+								return
+							}
+							if result.Path == "" || mygo.Shell.OpenPath(result.Path) != nil {
+								kit.Toast(c, kit.Failed, i18n.T(c, "browser_extension_failed"))
+								return
+							}
+							if err != nil {
+								kit.Toast(c, kit.Failed, i18n.T(c, "browser_extension_registration_failed"))
+								return
+							}
+							if result.FailedBrowser != "" {
+								kit.Toast(c, kit.Failed, i18n.T(c, "browser_extension_partial", "browser", result.FailedBrowser))
+								return
+							}
+							kit.Toast(c, kit.Done, i18n.T(c, "browser_extension_ready"))
+						})
+					})
+				},
 				SetPersistent: func(value bool) {
 					if !current() {
 						return
 					}
-					if !m.Browser.Supported || r.Preferences.Path == "" {
+					if !r.browserCapabilities().persist || r.Preferences.Path == "" {
 						r.enqueue(func(c *ui.Context) { kit.Toast(c, kit.Failed, i18n.T(c, "browser_store_unavailable")) })
 						return
 					}
@@ -107,12 +137,11 @@ func (r *Runtime) BindBrowserSettings() settings.WindowBinding {
 			}
 			return settings.PageBinding{
 				Follow: func() {
-					m.Browser.Supported = browserProfileSupported()
-					if r.browserSources != nil {
-						m.Browser.Supported = r.browserSources.supported
-					}
+					caps := r.browserCapabilities()
+					m.Browser.Supported = caps.importChrome
+					m.Browser.PersistenceSupported = caps.persist
 					m.Browser.Enabled = r.Preferences.Path != ""
-					m.Browser.Persistent = r.Preferences.Data.BrowserPersistent == nil || *r.Preferences.Data.BrowserPersistent
+					m.Browser.Persistent = r.browserPersistent()
 					m.Browser.Importing, m.Browser.ImportingProfile = local.importing, local.importingProfile
 					m.Browser.Profiles = local.profileList
 				},
@@ -329,17 +358,42 @@ type browserImport struct {
 // nothing, shared by every window of the process.
 var browserPrivate = sync.OnceValue(mygo.NewEphemeralSession)
 
-// browserProfileSupported reports whether this system has a browser profile
-// to keep and to import into: macOS, as in the reference implementation.
-// Elsewhere browser tabs are always private.
-func browserProfileSupported() bool { return runtime.GOOS == "darwin" }
+type browserCapabilities struct {
+	persist, importChrome, defaultPersistent bool
+}
 
-// browserPersistent reports whether browser tabs keep cookies and other
-// website data between runs: the browser_persistent preference, on by
-// default, of a profile-backed desktop.
+func browserCapabilitiesFor(os string) browserCapabilities {
+	switch os {
+	case "darwin":
+		return browserCapabilities{persist: true, importChrome: true, defaultPersistent: true}
+	case "windows":
+		return browserCapabilities{persist: true}
+	default:
+		return browserCapabilities{}
+	}
+}
+
+func (r *Runtime) browserCapabilities() browserCapabilities {
+	if sources := r.localRuntime().browserSources; sources != nil {
+		return browserCapabilities{persist: sources.supported, importChrome: sources.supported, defaultPersistent: sources.supported}
+	}
+	return browserCapabilitiesFor(runtime.GOOS)
+}
+
+// Keep previously private Windows sessions private until the user opts in.
+func (caps browserCapabilities) keepsData(path string, choice *bool) bool {
+	if !caps.persist || path == "" {
+		return false
+	}
+	if choice != nil {
+		return *choice
+	}
+	return caps.defaultPersistent
+}
+
 func (r *Runtime) browserPersistent() bool {
 	store := r.localRuntime().Preferences
-	return browserProfileSupported() && store.Path != "" && (store.Data.BrowserPersistent == nil || *store.Data.BrowserPersistent)
+	return r.browserCapabilities().keepsData(store.Path, store.Data.BrowserPersistent)
 }
 
 // browserSession is the website data store new browser tabs use: one kept on
@@ -358,7 +412,7 @@ func (r *Runtime) browserImportSources() browserSources {
 	}
 	session := root.browserSession()
 	return browserSources{
-		supported: browserProfileSupported(), profiles: chrome.Profiles, password: chromePassword,
+		supported: root.browserCapabilities().importChrome, profiles: chrome.Profiles, password: chromePassword,
 		set:  session.Cookies.Set,
 		list: func() ([]mygo.Cookie, error) { return session.Cookies.List(mygo.CookieFilter{}) },
 	}
@@ -396,10 +450,10 @@ func (state *pluginNativeState) browserOperations() {
 		if err := permit(protocol.PluginActionReadBrowser); err != nil {
 			return nil, err
 		}
-		data := state.runtime.localRuntime().Preferences.Data
+		root := state.runtime.localRuntime()
 		return pluginNativeJSON(map[string]bool{
-			"supported": state.runtime.browserImportSources().supported, "enabled": enabled(),
-			"persistent": data.BrowserPersistent == nil || *data.BrowserPersistent,
+			"supported": root.browserCapabilities().importChrome, "enabled": enabled(),
+			"persistent": root.browserPersistent(),
 		})
 	}
 	operations["sailry/ui.setBrowserPersistent"] = func(_ context.Context, arguments []json.RawMessage) (json.RawMessage, error) {
@@ -411,7 +465,7 @@ func (state *pluginNativeState) browserOperations() {
 			return nil, err
 		}
 		root := state.runtime.localRuntime()
-		if !enabled() || !root.browserImportSources().supported {
+		if !enabled() || !root.browserCapabilities().persist {
 			return nil, errBrowserImportUnavailable
 		}
 		// The frame's preference save writes it; open tabs reload in the

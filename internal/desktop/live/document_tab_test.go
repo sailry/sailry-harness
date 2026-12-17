@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/conversation"
 	"github.com/sailry/sailry-harness/internal/desktop/fileview"
@@ -421,5 +422,31 @@ func TestDocumentTabOnlyPreviewsReadyHTML(t *testing.T) {
 				t.Fatal("unexpected HTML command")
 			}
 		})
+	}
+}
+
+func TestNativePreviewPanelCorners(t *testing.T) {
+	for _, edges := range []previewEdges{previewFull, previewTop, previewBottom, 0} {
+		tt := ui.NewTester(func(c *ui.Context) {
+			ui.Column(c).Fill().Children(func() {
+				previewWebView(c, "test-page", (*mygo.WebView)(nil), edges)
+			})
+		}, 240, 160)
+		for _, scale := range []float32{1, 2} {
+			tt.SetScale(scale)
+			tt.Frame()
+			if tt.WebViewAt(120, 80) == nil {
+				t.Fatal("missing page")
+			}
+			for _, x := range []float32{1, 239} {
+				if (tt.WebViewAt(x, 1) == nil) != (edges&previewTop != 0) ||
+					(tt.WebViewAt(x, 159) == nil) != (edges&previewBottom != 0) {
+					t.Fatalf("wrong native corner mask for edges %d at x=%v scale=%v", edges, x, scale)
+				}
+				if tt.WebViewAt(x, 80) == nil {
+					t.Fatal("preview has an extra horizontal inset")
+				}
+			}
+		}
 	}
 }

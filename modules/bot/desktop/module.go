@@ -287,13 +287,13 @@ type controller struct {
 	unsubscribe      func()
 	closed           bool
 
-	sidebarQuery    string
-	sidebarSort     int // 0=updated, 1=created, 2=name
-	sidebarArchived bool
-	sidebarCache    sidebarRowCache
-	selectedNode    protocol.NodeID
-	selectedKey     string
-	profileKey      string
+	sidebarQuery string
+	sidebarSort  int // 0=updated, 1=created, 2=name
+
+	sidebarCache sidebarRowCache
+	selectedNode protocol.NodeID
+	selectedKey  string
+	profileKey   string
 
 	contacts     []ContactView
 	contactByKey map[string]ContactView
@@ -549,9 +549,20 @@ func (p *controller) deskRecipient(s viewapi.Session) string {
 	return ""
 }
 
+// Older hosts can still list multiple active discussions for a contact.
+// Only the newest one gets a composer. A newly admitted session can arrive
+// before the catalog catches up.
+func (p *controller) historyDesk(s viewapi.Session) bool {
+	if s.Archived {
+		return true
+	}
+	d := p.catalogDesk(&s)
+	return d != nil && d.current != nil && s.CreationOrder < d.current.CreationOrder
+}
+
 func (p *controller) isDeskSession(s *viewapi.Session) bool {
 	a := s.Association
-	if a == nil || a.Namespace != p.cfg.namespace || a.Members != nil || s.Project != nil ||
+	if a == nil || a.Namespace != p.cfg.namespace || a.Members != nil || a.Channel != nil || s.Project != nil ||
 		s.Delegation != nil || s.Config.Resource != nil || s.Config.Assistant != nil {
 		return false
 	}
@@ -591,11 +602,10 @@ func (p *controller) selectedContact() (ContactView, bool) {
 	return c, ok
 }
 
-func (p *controller) selectSidebarContact(ct ContactView, session protocol.SessionID) {
-	if session == (protocol.SessionID{}) {
-		p.selectContact(ct.Node, ct.Key)
-	} else {
-		p.selectContactSession(ct.Node, ct.Key, session)
+func (p *controller) selectSidebarContact(ct ContactView) {
+	p.selectContact(ct.Node, ct.Key)
+	if conv, ok := p.conversations[convKey{node: ct.Node, key: ct.Key}]; ok && conv.ResumeConversation != nil {
+		conv.ResumeConversation()
 	}
 	if p.cfg.openInspectorOnSelect {
 		p.pendingInspector = p.panelScope()

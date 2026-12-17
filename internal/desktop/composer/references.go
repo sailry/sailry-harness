@@ -921,6 +921,9 @@ func (s *State) choose(c *ui.Context, ctx *Context, actions Actions, r Reference
 		}
 		s.replace("")
 	case ModelCommand:
+		if r.Insert != s.Model && ctx.PreconnectModel != nil {
+			ctx.PreconnectModel(r.Insert)
+		}
 		if r.Insert != s.Model || !s.nativeLongTask(ctx, s.Chosen(ctx.Models)) {
 			s.Model, s.Effort = r.Insert, float64(defaultEffort(modelOf(ctx, r.Insert)))
 		}

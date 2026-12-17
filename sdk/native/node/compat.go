@@ -171,6 +171,7 @@ type (
 	ScopedToolConfig                      = api.ScopedToolConfig
 	ProjectTaskBoard                      = api.ProjectTaskBoard
 	ProjectWorkDefaultsProvider           = api.ProjectWorkDefaultsProvider
+	ProjectTaskBoardWriteObserver         = api.ProjectTaskBoardWriteObserver
 	ProjectTaskBoardStarter               = api.ProjectTaskBoardStarter
 	ProjectTaskBoardStartGuard            = api.ProjectTaskBoardStartGuard
 	ProjectTaskBoardRecorder              = api.ProjectTaskBoardRecorder

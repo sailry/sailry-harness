@@ -1,8 +1,6 @@
 package desktop
 
 import (
-	"runtime"
-
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/icons"
@@ -26,25 +24,31 @@ func render(c *ui.Context, s *settings.State) {
 	t := func(key string) string { return i18n.T(c, key) }
 
 	kit.Group(c, "browser_data", t("browser_data"), "", nil, func() {
-		if !b.Supported {
+		if !b.Supported && !b.PersistenceSupported {
 			kit.Result(c, kit.ResultProps{Title: t("browser_import_unavailable"), Card: true})
 			return
 		}
 		kit.Card(c, func() {
 			scanning := b.Importing && len(b.Profiles) == 0
-			kit.Row(c, "chrome_import", t("browser_chrome_import"), t("browser_chrome_description"), func() {
-				kit.SecondaryBusy(c.Key("scan"), t("browser_import"), scanning).
-					Disabled(!b.Enabled || b.Importing).
-					OnClick(func() {
-						if !s.Live || act == nil || act.ScanChrome == nil {
-							kit.Message(c, t("preview_notice"))
-							return
-						}
-						act.ScanChrome()
-					})
-			})
+			if b.Supported {
+				kit.Row(c, "chrome_import", t("browser_chrome_import"), t("browser_chrome_description"), func() {
+					kit.SecondaryBusy(c.Key("scan"), t("browser_import"), scanning).
+						Disabled(!b.Enabled || b.Importing).
+						OnClick(func() {
+							if !s.Live || act == nil || act.ScanChrome == nil {
+								kit.Message(c, t("preview_notice"))
+								return
+							}
+							act.ScanChrome()
+						})
+				})
+			}
+			description := "browser_data_description"
+			if !b.Supported {
+				description = "browser_windows_site_data"
+			}
 			persistent := b.Persistent
-			kit.Row(c, "persistent", t("browser_data_local"), t("browser_data_description"), func() {
+			kit.Row(c, "persistent", t("browser_data_local"), t(description), func() {
 				if ui.Switch(c.Key("switch"), &persistent).
 					Label(t("browser_data_local")).
 					Disabled(!b.Enabled || b.Importing).
@@ -81,14 +85,12 @@ func render(c *ui.Context, s *settings.State) {
 					}
 				}
 			})
-		})
-		if !b.ExternalLoaded || b.ExternalAvailable {
-			hintKey := "browser_external_connect_hint"
-			if runtime.GOOS == "darwin" {
-				hintKey = "browser_external_connect_hint_macos"
+			if act != nil && act.PrepareExtension != nil && !s.DemoMode {
+				kit.Row(c, "extension", t("browser_extension_title"), t("browser_extension_hint"), func() {
+					kit.IconButton(c.Key("prepare"), icons.FolderOpen, t("browser_extension_action"), 32, false).OnClick(act.PrepareExtension)
+				})
 			}
-			kit.Alert(c, "external_connect_hint", kit.Info, t(hintKey), nil)
-		}
+		})
 	})
 
 	open := len(b.Profiles) > 0

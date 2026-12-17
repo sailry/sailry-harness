@@ -20,7 +20,6 @@ import (
 	hostassembly "github.com/sailry/sailry-harness/internal/assembly/host"
 	"github.com/sailry/sailry-harness/internal/node/agent/model"
 	"github.com/sailry/sailry-harness/internal/node/agent/operations"
-	"github.com/sailry/sailry-harness/internal/node/externalbrowser"
 	"github.com/sailry/sailry-harness/internal/node/plugins"
 	"github.com/sailry/sailry-harness/internal/node/process"
 	"github.com/sailry/sailry-harness/internal/node/store"
@@ -28,7 +27,7 @@ import (
 	browsernode "github.com/sailry/sailry-harness/modules/browser/node"
 )
 
-// TestExternalBrowserRouting proves the Node side of the managed browser
+// TestExternalBrowserRouting proves the Node side of the external browser
 // without starting one: the public command's checks and admission, plugin
 // authority, the bundled package's tools in a real turn, approval and plan
 // mode. Every call here ends before a browser would be acquired.
@@ -58,9 +57,6 @@ func TestExternalBrowserRouting(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer node.Stop(context.Background())
-	if externalbrowser.Installed() == "" {
-		t.Skip("no Chrome, Chromium or Edge is installed on this host; every call answers not_configured")
-	}
 	var declared []string
 	for _, declaration := range browsernode.External().Catalog() {
 		declared = append(declared, declaration.Name)
@@ -117,7 +113,7 @@ func TestExternalBrowserRouting(t *testing.T) {
 			return protocol.Output{}, fault
 		}
 		if !accepted.Receipt.Durable {
-			t.Fatal("managed browser command was not admitted durably")
+			t.Fatal("external browser command was not admitted durably")
 		}
 		value := <-accepted.Completion
 		return value.Output, value.Fault
@@ -144,7 +140,7 @@ func TestExternalBrowserRouting(t *testing.T) {
 	}
 
 	t.Run("single tab pairing requires extension confirmation", func(t *testing.T) {
-		if runtime.GOOS != "darwin" && runtime.GOOS != "linux" {
+		if runtime.GOOS != "darwin" && runtime.GOOS != "linux" && runtime.GOOS != "windows" {
 			t.Skip("requires a supported native host platform")
 		}
 		session := create("worker", protocol.WorkModeCode)
@@ -316,13 +312,13 @@ func TestExternalBrowserRouting(t *testing.T) {
 				t.Fatalf("declared tool %s was not offered: %v", name, offered[1])
 			}
 		}
-		if len(declared) != 49 {
+		if len(declared) != 17 {
 			t.Fatalf("package declares %d tools", len(declared))
 		}
 		if !strings.Contains(results["local"], "external browser URLs must use HTTP or HTTPS without credentials") {
 			t.Fatalf("local URL result = %q", results["local"])
 		}
-		if !strings.Contains(results["mismatch"], "browser wait seconds must be finite and non-negative") {
+		if !strings.Contains(results["mismatch"], "invalid_request") || !strings.Contains(results["mismatch"], "seconds") {
 			t.Fatalf("negative wait result = %q", results["mismatch"])
 		}
 		// Closing is a control action: full permission approves it, and it

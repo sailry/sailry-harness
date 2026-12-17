@@ -1,4 +1,4 @@
-//go:build darwin || linux
+//go:build darwin || linux || windows
 
 package externalbrowser
 
@@ -12,7 +12,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/chromedp/cdproto/target"
 	"github.com/sailry/sailry-harness/internal/node/externalbrowser/tabbridge"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
@@ -27,18 +26,29 @@ func requireDenied(t *testing.T, err error) {
 
 func tabFixture(t *testing.T) (*Browsers, protocol.SessionID) {
 	t.Helper()
-	b := New(Options{Profile: t.TempDir()})
+	b := New(Options{})
 	t.Cleanup(b.Shutdown)
-	b.find = func() string { t.Fatal("unexpected browser discovery"); return "" }
-	b.discover = func(context.Context) string { t.Fatal("unexpected probe"); return "" }
-	b.launch = func(context.Context, protocol.SessionID, string) (*session, error) {
-		t.Fatal("unexpected fallback")
-		return nil, nil
-	}
 	return b, protocol.NewSessionID()
 }
 
 func TestActiveTabAuthorization(t *testing.T) {
+	dir := t.TempDir()
+	for _, name := range []string{"HOME", "XDG_CACHE_HOME", "LocalAppData"} {
+		t.Setenv(name, dir)
+	}
+	discover := func(t *testing.T) []struct {
+		Code       string
+		Background bool
+	} { t.Helper(); var in, out bytes.Buffer; if err := tabbridge.Write(&in, map[string]bool{"discover": true}); err != nil {
+		t.Fatal(err)
+	}; if err := tabbridge.Host(tabbridge.Origin, &in, &out); err != nil {
+		t.Fatal(err)
+	}; var pending []struct {
+		Code       string
+		Background bool
+	}; if err := tabbridge.Read(&out, &pending); err != nil {
+		t.Fatal(err)
+	}; return pending }
 	for _, control := range []bool{false, true} {
 		name := "read-only"
 		if control {
@@ -62,7 +72,7 @@ func TestActiveTabAuthorization(t *testing.T) {
 			if json.Unmarshal(out.Data.(json.RawMessage), &body) != nil || len(body.Result.Code) != 32 {
 				t.Fatal("missing pair code")
 			}
-			g := b.sessions[id].session.tab
+			g := b.sessions[id]
 			for _, action := range []protocol.ExternalBrowserAction{"page_info", "click", "switch_window"} {
 				_, err = call(action, `{}`)
 				requireDenied(t, err)
@@ -78,7 +88,11 @@ func TestActiveTabAuthorization(t *testing.T) {
 			defer output.Close()
 			done := make(chan error, 1)
 			go func() { done <- tabbridge.Host(tabbridge.Origin, input, output) }()
-			hello := map[string]any{"code": body.Result.Code, "control": control}
+			pending := discover(t)
+			if len(pending) != 1 || pending[0].Background || pending[0].Code != body.Result.Code {
+				t.Fatal("wrong pending page request")
+			}
+			hello := map[string]any{"code": pending[0].Code, "control": control}
 			if err := tabbridge.Write(send, hello); err != nil {
 				t.Fatal(err)
 			}
@@ -87,12 +101,15 @@ func TestActiveTabAuthorization(t *testing.T) {
 				t.Fatal("pair failed")
 			}
 			<-g.ready
+			if len(discover(t)) != 0 {
+				t.Fatal("paired request still discoverable")
+			}
 			var replay bytes.Buffer
 			_ = tabbridge.Write(&replay, hello)
 			if tabbridge.Host(tabbridge.Origin, &replay, io.Discard) == nil {
 				t.Fatal("replayed code accepted")
 			}
-			for _, action := range []protocol.ExternalBrowserAction{"switch_window", "close_window", "list_windows", "new_tab", "navigate", "get_cookies", "evaluate_js", "file_upload", "downloads", "switch_to_frame", "screenshot"} {
+			for _, action := range []protocol.ExternalBrowserAction{"switch_window", "close_window", "list_windows", "new_tab", "navigate", "get_cookies", "evaluate_js", "file_upload", "downloads", "switch_to_frame"} {
 				_, err = call(action, `{"handle":"other","url":"https://other.invalid"}`)
 				requireDenied(t, err)
 			}
@@ -143,7 +160,7 @@ func TestActiveTabAuthorization(t *testing.T) {
 			if _, err = call("close_session", `{}`); err != nil {
 				t.Fatal(err)
 			}
-			if len(b.sessions) != 0 {
+			if len(b.Sessions()) != 0 {
 				t.Fatal("session retained after close")
 			}
 		})
@@ -159,7 +176,7 @@ func TestActiveTabCloseInterruptsPendingReply(t *testing.T) {
 	if err := call("switch_window", `{"handle":"active-tab"}`); err != nil {
 		t.Fatal(err)
 	}
-	g := b.sessions[id].session.tab
+	g := b.sessions[id]
 	input, send := io.Pipe()
 	receive, output := io.Pipe()
 	defer input.Close()
@@ -193,61 +210,135 @@ func TestActiveTabCloseInterruptsPendingReply(t *testing.T) {
 		t.Error("host still connected after close_session")
 	}
 	requireDenied(t, <-result)
-	if err := <-closed; err != nil || len(b.sessions) != 0 {
-		t.Fatalf("close_session: %v, slots: %d", err, len(b.sessions))
+	if err := <-closed; err != nil || len(b.Sessions()) != 0 {
+		t.Fatalf("close_session: %v, slots: %d", err, len(b.Sessions()))
 	}
 }
 
-func TestActiveTabDisabledAndEvicted(t *testing.T) {
+func TestGrantLifecycle(t *testing.T) {
 	b, id := tabFixture(t)
 	pair := Call{Session: id, Action: "switch_window", Arguments: json.RawMessage(`{"handle":"active-tab"}`)}
-	b.options.DisableAttach = true
+	pair.Check = func(context.Context) error { return tabDenied("plugin revoked") }
 	_, err := b.Execute(t.Context(), pair)
 	requireDenied(t, err)
-	b.options.DisableAttach = false
-	pair.Check = func(context.Context) error { return tabDenied("plugin revoked") }
-	_, err = b.Execute(t.Context(), pair)
-	requireDenied(t, err)
-	if len(b.sessions) != 0 {
-		t.Fatal("revoked call started a session")
+	if len(b.Sessions()) != 0 {
+		t.Fatal("revoked call opened a listener")
 	}
 	pair.Check = nil
 	if _, err := b.Execute(t.Context(), pair); err != nil {
 		t.Fatal(err)
 	}
+	_, err = b.Execute(t.Context(), pair)
+	requireDenied(t, err)
 	b.mu.Lock()
-	s := b.sessions[id]
-	g := s.session.tab
-	s.used = b.clock.Now().Add(-idleTimeout)
+	g := b.sessions[id]
+	b.arm(id, g, time.Millisecond)
 	b.mu.Unlock()
-	b.expire(id, s)
-	<-g.ready
+	select {
+	case <-g.ready:
+	case <-time.After(time.Second):
+		t.Fatal("grant did not expire")
+	}
 	_, err = b.Execute(t.Context(), Call{Session: id, Action: "page_info", Arguments: json.RawMessage(`{}`)})
 	requireDenied(t, err)
-	b.Close(id)
-}
-
-func TestActiveTabDoesNotReplaceBrowser(t *testing.T) {
-	b, id := tabFixture(t)
-	current := &session{ctx: t.Context(), tab: &tabGrant{stop: func() {}}}
-	s := b.retain(id)
-	<-s.lock
-	s.session = current
-	b.release(id, s, true)
-	_, err := b.Execute(t.Context(), Call{Session: id, Action: "switch_window", Arguments: json.RawMessage(`{"handle":"active-tab"}`)})
-	requireDenied(t, err)
-	if s.session != current || s.tabOnly {
-		t.Fatal("replaced running browser")
+	if _, err := b.Execute(t.Context(), pair); err != nil {
+		t.Fatal(err)
+	}
+	b.release(id, g)
+	if len(b.Sessions()) != 1 {
+		t.Fatal("old grant closed a new session")
+	}
+	b.Shutdown()
+	if _, err := b.Execute(t.Context(), pair); err == nil {
+		t.Fatal("pairing after shutdown")
 	}
 }
 
-func TestAttachedCDPRefusesUnownedTarget(t *testing.T) {
-	other := &window{id: "other", ctx: t.Context()}
-	own := &window{id: "own", ctx: t.Context()}
-	s := &session{attached: true, current: own, windows: map[target.ID]*window{"own": own, "other": other}, ownedTargets: map[target.ID]bool{"own": true}}
-	requireDenied(t, s.switchTo(t.Context(), "other"))
-	requireDenied(t, s.switchTo(t.Context(), "unknown"))
-	if s.current != own || s.switchTo(t.Context(), "own") != nil {
-		t.Fatal("selection changed")
+func TestBackgroundTabBridge(t *testing.T) {
+	for _, tc := range []struct {
+		name              string
+		control, mismatch bool
+	}{
+		{name: "read"}, {name: "control", control: true}, {name: "mode mismatch", mismatch: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			b, id := tabFixture(t)
+			call := func(a protocol.ExternalBrowserAction, args string) error {
+				_, err := b.Execute(t.Context(), Call{Session: id, Action: a, Arguments: json.RawMessage(args)})
+				return err
+			}
+			if err := call("switch_window", `{"handle":"background-tabs"}`); err != nil {
+				t.Fatal(err)
+			}
+			g := b.sessions[id]
+			requireDenied(t, call("navigate", `{"url":"https://example.org"}`))
+			input, send := io.Pipe()
+			receive, output := io.Pipe()
+			defer input.Close()
+			defer send.Close()
+			defer receive.Close()
+			defer output.Close()
+			done := make(chan error, 1)
+			go func() { err := tabbridge.Host(tabbridge.Origin, input, output); _ = output.Close(); done <- err }()
+			if err := tabbridge.Write(send, map[string]any{"code": g.code, "control": tc.control, "background": !tc.mismatch}); err != nil {
+				t.Fatal(err)
+			}
+			var ack struct{ Paired bool }
+			err := tabbridge.Read(receive, &ack)
+			<-g.ready
+			if tc.mismatch {
+				if err == nil || ack.Paired {
+					t.Fatal("accepted incompatible mode")
+				}
+				requireDenied(t, call("snapshot", "{}"))
+				return
+			}
+			if err != nil || !ack.Paired {
+				t.Fatal("could not connect")
+			}
+			for _, action := range []protocol.ExternalBrowserAction{"get_cookies", "evaluate_js", "file_upload", "new_window"} {
+				requireDenied(t, call(action, "{}"))
+			}
+			if !tc.control {
+				requireDenied(t, call("screenshot", "{}"))
+				requireDenied(t, call("print_to_pdf", "{}"))
+				requireDenied(t, call("click", `{"ref":"e7"}`))
+			}
+			actions := []protocol.ExternalBrowserAction{"navigate", "list_windows", "switch_window", "snapshot"}
+			if tc.control {
+				actions = append(actions, "new_tab", "click", "close_window")
+			}
+			for i, action := range actions {
+				result := make(chan error, 1)
+				go func() { result <- call(action, `{"url":"https://example.org","handle":"tab","ref":"e7"}`) }()
+				var req struct {
+					ID     int
+					Action string
+				}
+				if tabbridge.Read(receive, &req) != nil || req.ID != i+1 || req.Action != string(action) {
+					t.Fatalf("unexpected message %+v", req)
+				}
+				if err := tabbridge.Write(send, map[string]any{"id": req.ID, "result": map[string]bool{"success": true}}); err != nil {
+					t.Fatal(err)
+				}
+				if err := <-result; err != nil {
+					t.Fatal(err)
+				}
+			}
+			_ = send.Close()
+			<-done
+			select {
+			case <-g.done:
+			case <-time.After(time.Second):
+				t.Fatal("idle disconnect did not release the session")
+			}
+			if len(b.Sessions()) != 0 {
+				t.Fatal("stale grant after extension disconnect")
+			}
+			requireDenied(t, call("snapshot", "{}"))
+			if err := call("close_session", "{}"); err != nil {
+				t.Fatal(err)
+			}
+		})
 	}
 }

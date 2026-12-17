@@ -68,6 +68,9 @@ func TestWindowConversationReadOnlyHistorySelection(t *testing.T) {
 		t.Fatal("explicit focus did not prefer the writable match")
 	}
 	legacyWritable = false
+	if mounted.target() != nil || !mounted.readOnlyHistory || mounted.selectedSession() != legacy {
+		t.Fatal("remote rotation did not keep the same transcript read-only")
+	}
 	if !mounted.focusSession(legacy) || !mounted.readOnlyHistory {
 		t.Fatal("explicit focus did not re-check scope")
 	}

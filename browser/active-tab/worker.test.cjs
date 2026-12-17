@@ -7,18 +7,20 @@ const fs = require('node:fs');
 const path = require('node:path');
 const source = file => fs.readFileSync(path.join(__dirname, 'extension', file), 'utf8');
 
-test('manifest pins a single host origin and no broad browser permissions', () => {
+test('manifest pins the development, Chrome and Edge store origins with debugger and optional site access', () => {
   const manifest = JSON.parse(source('manifest.json'));
   const id = crypto.createHash('sha256').update(Buffer.from(manifest.key, 'base64')).digest('hex').slice(0, 32)
     .replace(/./g, digit => String.fromCharCode(97 + parseInt(digit, 16)));
   const host = JSON.parse(execFileSync('go', ['run', './cmd/sailry-tab-host', '--manifest'], {
     cwd: path.join(__dirname, '../..'), encoding: 'utf8'
   }));
-  assert.deepEqual(host.allowed_origins, [`chrome-extension://${id}/`]);
+  assert.deepEqual(host.allowed_origins, [`chrome-extension://${id}/`, "chrome-extension://eammlaihojbccpgdlapebjilbijfcfmj/", "chrome-extension://dhfflhebjclegfiihfcndifgiblolpbl/"]);
   assert.equal(host.name, 'com.sailry.tab');
   assert.equal(host.type, 'stdio');
   assert.ok(path.isAbsolute(host.path));
-  assert.deepEqual(manifest.permissions, ['activeTab', 'scripting', 'nativeMessaging']);
+  assert.deepEqual(manifest.permissions, ['activeTab', 'scripting', 'nativeMessaging', 'debugger']);
+  assert.deepEqual(manifest.optional_host_permissions, ['https://*/*', 'http://*/*']);
+  assert.equal(manifest.incognito, 'not_allowed');
   for (const key of ['content_scripts', 'externally_connectable', 'host_permissions', 'optional_permissions']) assert.ok(!(key in manifest));
 });
 
@@ -47,6 +49,7 @@ function setup() {
   const context = vm.createContext({chrome, crypto, URL, importScripts() {},
     setTimeout(fn, ms) { timers.set(fn, ms); return fn; }, clearTimeout(fn) { timers.delete(fn); }});
   vm.runInContext(source('page.js'), context);
+  vm.runInContext(source('capture.js'), context);
   vm.runInContext(source('worker.js'), context);
   const send = msg => new Promise(resolve => chrome.runtime.onMessage.emit(msg, {id: 'extension', url: 'mock:popup.html'}, resolve));
   async function pair(control) {
@@ -191,6 +194,7 @@ test('isolated page action only uses visible, unique, current targets', () => {
   assert.equal(run('evaluate_js', {selector: 'button'}).error, 'denied');
   document.visibilityState = 'hidden';
   assert.equal(run('page_info', {}), null);
+  assert.ok(context.runPageAction(href, 'page_info', {}, 'background', true).result.success);
   document.visibilityState = 'visible';
   context.crypto = {getRandomValues(values) { return values; }};
   document.querySelectorAll = () => [button, new HTMLElement()];
@@ -199,4 +203,34 @@ test('isolated page action only uses visible, unique, current targets', () => {
   assert.equal(run('snapshot', {max_elements: 'bad'}).error, 'denied');
   context.location.href = 'https://other.test/';
   assert.equal(run('click', {selector: 'button'}), null);
+});
+
+test('current page capture requires control and the same document throughout',async()=>{
+  const {pair,port,chrome,send}=setup();
+  let attached=0,detached=0;
+  chrome.debugger={async attach(){attached++;},async detach(){detached++;},
+    async sendCommand(target,method,params){
+      assert.equal(target.tabId,4);
+      assert.equal(method,'Page.captureScreenshot');
+      assert.equal(params.captureBeyondViewport,false);
+      return {data:'pixels'};
+    }};
+  await pair(false);
+  await port.onMessage.emit({id:1,action:'screenshot',args:{}});
+  assert.equal(port.sent.at(-1).error,'denied');
+  assert.equal(attached,0);
+  await send({kind:'stop'});
+  const controlled=setup();
+  controlled.chrome.debugger=chrome.debugger;
+  await controlled.pair(true);
+  await controlled.port.onMessage.emit({id:1,action:'screenshot',args:{}});
+  assert.equal(controlled.port.sent.at(-1).result.base64_image,'pixels');
+  chrome.debugger.sendCommand=async()=>{
+    controlled.chrome.scripting.documentId='replacement';
+    return {data:'private'};
+  };
+  await controlled.port.onMessage.emit({id:2,action:'screenshot',args:{}});
+  assert.equal(controlled.port.sent.at(-1).error,'denied');
+  assert.equal(attached,2);
+  assert.equal(detached,2);
 });

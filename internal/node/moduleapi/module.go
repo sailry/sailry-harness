@@ -241,6 +241,13 @@ type ProjectTaskBoard interface {
 	CheckStart(context.Context, ProjectTaskBoardScope, protocol.RequestID) (bool, error)
 }
 
+// ProjectTaskBoardWriteObserver can publish to conversations after the node
+// releases the publication lock. The result is the board's own return value.
+// A creation has no previous revision.
+type ProjectTaskBoardWriteObserver interface {
+	AfterProjectTaskBoardWrite(ctx context.Context, result any, previousRevision uint64)
+}
+
 // ProjectTaskBoardStarter is optionally implemented by a ProjectTaskBoard so a
 // Bot can start an existing board card by (item, revision) even when the card
 // does not yet hold a work_id, without creating a duplicate card.

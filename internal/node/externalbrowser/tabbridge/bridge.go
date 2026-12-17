@@ -1,27 +1,26 @@
 // Package tabbridge connects a single browser native messaging host to a pending
-// conversation. There is no persistent endpoint, discovery or network listener.
+// conversation. There is no persistent endpoint or network listener.
 package tabbridge
 
 import (
-	"crypto/sha256"
 	"encoding/binary"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io"
 	"net"
-	"os"
-	"path/filepath"
 	"regexp"
 	"sync"
 	"time"
 )
 
 const (
-	Origin       = "chrome-extension://dkhhgkhbbkaofdlpmiekalbcolkibadp/"
-	PairTimeout  = 2 * time.Minute
-	GrantTimeout = 10 * time.Minute
-	maxBytes     = 512 << 10
+	Origin            = "chrome-extension://dkhhgkhbbkaofdlpmiekalbcolkibadp/"
+	ChromeStoreOrigin = "chrome-extension://eammlaihojbccpgdlapebjilbijfcfmj/"
+	EdgeStoreOrigin   = "chrome-extension://dhfflhebjclegfiihfcndifgiblolpbl/"
+	PairTimeout       = 2 * time.Minute
+	GrantTimeout      = 10 * time.Minute
+	BackgroundTimeout = 2 * time.Hour
+	maxBytes          = 512 << 10
 )
 
 var validCode = regexp.MustCompile(`^[0-9a-f]{32}$`)
@@ -29,11 +28,19 @@ var validCode = regexp.MustCompile(`^[0-9a-f]{32}$`)
 // Chromium prefixes JSON with a native-endian uint32 length. Apply the same
 // bounds at both ends, before allocating, including on the local socket.
 func Read(r io.Reader, v any) error {
+	return readFrame(r, v, maxBytes)
+}
+
+// Only a requested screenshot or PDF may exceed the normal frame size.
+// Allow a 20 MiB base64-encoded artifact plus the JSON envelope.
+func ReadCapture(r io.Reader, v any) error { return readFrame(r, v, 28<<20) }
+
+func readFrame(r io.Reader, v any, limit uint32) error {
 	var n uint32
 	if err := binary.Read(r, binary.NativeEndian, &n); err != nil {
 		return err
 	}
-	if n == 0 || n > maxBytes {
+	if n == 0 || n > limit {
 		return errors.New("invalid tab message size")
 	}
 	data := make([]byte, n)
@@ -58,56 +65,60 @@ func Write(w io.Writer, v any) error {
 	return err
 }
 
-// Use a short, fixed root instead of TMPDIR: the browser and Node can inherit
-// different launch environments and Darwin limits Unix socket path length.
-func directory(code string) string {
-	sum := sha256.Sum256([]byte(code))
-	return filepath.Join("/tmp", "sailry-tab-"+hex.EncodeToString(sum[:16]))
-}
-
-func Listen(code string) (*net.UnixListener, func(), error) {
+// Listen accepts one connection. Both transports use the same one-shot timeout.
+func Listen(code string, background bool) (net.Listener, func(), error) {
 	if !validCode.MatchString(code) {
 		return nil, nil, errors.New("invalid tab code")
 	}
-	dir := directory(code)
-	if err := os.Mkdir(dir, 0700); err != nil {
-		return nil, nil, err
-	}
-	listener, err := net.ListenUnix("unix", &net.UnixAddr{Name: filepath.Join(dir, "port"), Net: "unix"})
+	listener, cleanup, err := listenLocal(code)
 	if err != nil {
-		_ = os.Remove(dir)
 		return nil, nil, err
 	}
-	cleanup := sync.OnceFunc(func() {
-		_ = listener.Close()
-		_ = os.Remove(dir)
-	})
-	return listener, cleanup, nil
+	withdraw, err := announce(code, background)
+	if err != nil {
+		cleanup()
+		return nil, nil, err
+	}
+	closeAll := sync.OnceFunc(func() { withdraw(); cleanup() })
+	timer := time.AfterFunc(PairTimeout, closeAll)
+	return listener, func() { timer.Stop(); closeAll() }, nil
 }
 
 // Host runs for exactly one connectNative port. Only the first browser frame
 // can choose a rendezvous. EOF in either direction terminates the whole host.
 func Host(origin string, input io.Reader, output io.Writer) error {
-	if origin != Origin {
+	if !allowedOrigin(origin) {
 		return errors.New("unexpected extension")
 	}
 	var hello struct {
-		Code    string `json:"code"`
-		Control bool   `json:"control"`
+		Discover   bool   `json:"discover,omitempty"`
+		Code       string `json:"code"`
+		Control    bool   `json:"control"`
+		Background bool   `json:"background,omitempty"`
 	}
-	if Read(input, &hello) != nil || !validCode.MatchString(hello.Code) {
+	if Read(input, &hello) != nil {
+		return errors.New("invalid tab message")
+	}
+	if hello.Discover && hello.Code == "" && !hello.Control && !hello.Background {
+		list, err := pending()
+		if err != nil {
+			return err
+		}
+		return Write(output, list)
+	}
+	if !validCode.MatchString(hello.Code) {
 		return errors.New("invalid tab code")
 	}
-	dir := directory(hello.Code)
-	if !privateDirectory(dir) {
-		return errors.New("missing private rendezvous")
-	}
-	conn, err := net.DialTimeout("unix", filepath.Join(dir, "port"), 3*time.Second)
+	conn, err := dialLocal(hello.Code)
 	if err != nil {
 		return err
 	}
 	defer conn.Close()
-	if err := conn.SetDeadline(time.Now().Add(GrantTimeout)); err != nil {
+	duration := GrantTimeout
+	if hello.Background {
+		duration = BackgroundTimeout
+	}
+	if err := conn.SetDeadline(time.Now().Add(duration)); err != nil {
 		return err
 	}
 	if err := Write(conn, hello); err != nil {

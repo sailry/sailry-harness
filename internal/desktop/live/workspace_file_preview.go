@@ -68,9 +68,9 @@ func (p *worktreeDocumentPreview) draw(c *ui.Context, view *fileview.View, r *Ru
 		OpenExternal: open, Markdown: p.images.options(),
 		Render: func(c *ui.Context, _ conversation.File) bool {
 			if htmlFile(file.Path) {
-				return r.documentView(c, documentSource{content: p.html, page: file.ID})
+				return r.documentView(c, documentSource{edges: previewBottom, content: p.html, page: file.ID})
 			}
-			if r.richDocumentView(c, richDocumentSource{id: file.ID, name: file.Name(), digest: p.digest, data: p.raw, immutable: true}) {
+			if r.richDocumentView(c, richDocumentSource{edges: previewBottom, id: file.ID, name: file.Name(), digest: p.digest, data: p.raw, immutable: true}) {
 				return true
 			}
 			if p.hasFallback {

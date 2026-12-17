@@ -589,6 +589,9 @@ func archiveSession(ctx context.Context, db *sql.Conn, input protocol.CommandSet
 	}
 	state := "active"
 	if !input.Archived && value.Association.IsDirectoryDiscussion() {
+		if rule, err := directoryRule(ctx, value.Association); err == nil && rule.ReadOnlyHistory && value.Archived && value.Association.Channel == nil {
+			return protocol.Output{}, nil, fault(protocol.ErrorCodePermissionDenied, "contact history is read-only")
+		}
 		if _, _, _, err := contactSelection(ctx, db, value.Association); err != nil {
 			return protocol.Output{}, nil, err
 		}

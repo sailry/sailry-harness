@@ -625,7 +625,7 @@ func (r *Runtime) renderArtifactPreview(c *ui.Context, file conversation.File) b
 		if viewID == "" {
 			viewID = file.ID
 		}
-		if r.richDocumentView(c, richDocumentSource{id: viewID, name: rich.name, digest: rich.digest, data: rich.data, immutable: true, resource: source}) {
+		if r.richDocumentView(c, richDocumentSource{edges: previewFull, id: viewID, name: rich.name, digest: rich.digest, data: rich.data, immutable: true, resource: source}) {
 			return true
 		}
 		if rich.hasFallback {
@@ -646,9 +646,10 @@ func (r *Runtime) renderArtifactPreview(c *ui.Context, file conversation.File) b
 		if !htmlFile(descriptor.path) {
 			return false
 		}
-		return r.documentView(c, documentSource{content: content, page: file.ID, viewID: scopedDocumentViewID(file.ID, source), resource: source})
+		return r.documentView(c, documentSource{edges: previewFull, content: content, page: file.ID, viewID: scopedDocumentViewID(file.ID, source), resource: source})
 	}
 	return r.attachments.native.DocumentView(c, documentSource{
+		edges:        previewFull,
 		content:      content,
 		owner:        r,
 		conversation: descriptor.session,

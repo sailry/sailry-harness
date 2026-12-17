@@ -188,7 +188,7 @@ func activeContact(ctx context.Context, db *sql.Conn, a *protocol.ConversationAs
 		return protocol.SessionID{}, err
 	}
 	var id string
-	err = db.QueryRowContext(ctx, `SELECT s.id FROM session_associations a JOIN sessions s ON s.id=a.session WHERE a.namespace=?1 AND a.kind=?2 AND a.identity=?3 AND s.owner=?4 AND s.project IS NULL AND s.state='active' ORDER BY s.rowid DESC LIMIT 1`, a.Namespace, a.Kind, a.ID, user.ID.String()).Scan(&id)
+	err = db.QueryRowContext(ctx, `SELECT s.id FROM session_associations a JOIN sessions s ON s.id=a.session WHERE a.namespace=?1 AND a.kind=?2 AND a.identity=?3 AND s.owner=?4 AND s.project IS NULL AND a.channel IS NULL AND s.state='active' ORDER BY s.rowid DESC LIMIT 1`, a.Namespace, a.Kind, a.ID, user.ID.String()).Scan(&id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return protocol.SessionID{}, nil
 	}
@@ -196,6 +196,16 @@ func activeContact(ctx context.Context, db *sql.Conn, a *protocol.ConversationAs
 		return protocol.SessionID{}, err
 	}
 	return protocol.ParseSessionID(id)
+}
+
+// Check the destination in the write transaction. A resolver may have read
+// the old conversation just before a switch, or found multiple active rows.
+func currentDirectoryDestination(ctx context.Context, db *sql.Conn, session protocol.Session) (bool, error) {
+	if session.Archived {
+		return false, nil
+	}
+	current, err := activeContact(ctx, db, session.Association)
+	return current == session.ID, err
 }
 
 // archivePreviousDirectorySessions enforces single-session directories.
@@ -214,7 +224,7 @@ func archivePreviousDirectorySessions(ctx context.Context, db *sql.Conn, a *prot
 	}
 	rows, err := db.QueryContext(ctx, `SELECT s.id FROM session_associations a
 		JOIN sessions s ON s.id=a.session
-		WHERE a.namespace=?1 AND a.kind=?2 AND a.identity=?3 AND s.owner=?4 AND s.project IS NULL AND s.state='active' AND s.id!=?5
+		WHERE a.namespace=?1 AND a.kind=?2 AND a.identity=?3 AND s.owner=?4 AND s.project IS NULL AND a.channel IS NULL AND s.state='active' AND s.id!=?5
 		ORDER BY s.rowid ASC`, a.Namespace, a.Kind, a.ID, user.ID.String(), keep.String())
 	if err != nil {
 		return nil, err
@@ -243,6 +253,18 @@ func archivePreviousDirectorySessions(ctx context.Context, db *sql.Conn, a *prot
 		prev, err := ReadSession(ctx, db, sid)
 		if err != nil {
 			return nil, err
+		}
+		if rule.ReadOnlyHistory {
+			// Use the normal archive checks in the same writer transaction.
+			// A pending turn, approval or background task must stay reachable.
+			_, ev, err := archiveSession(ctx, db, protocol.CommandSetSessionArchivedPayload{
+				Session: sid, ExpectedRevision: prev.Revision, Archived: true,
+			})
+			if err != nil {
+				return nil, err
+			}
+			events = append(events, ev...)
+			continue
 		}
 		if _, err := db.ExecContext(ctx, "UPDATE sessions SET state='archived' WHERE id=?1", sid.String()); err != nil {
 			return nil, err

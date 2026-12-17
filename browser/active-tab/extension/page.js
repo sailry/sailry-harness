@@ -1,6 +1,6 @@
 // Serialized by executeScript. No evaluated code, page globals or subframes.
-function runPageAction(href, action, args, generation) {
-  const valid = () => window.top === window && document.visibilityState === 'visible' && location.href === href;
+function runPageAction(href, action, args, generation, background = false) {
+  const valid = () => window.top === window && (background || document.visibilityState === 'visible') && location.href === href;
   if (!valid()) return null;
   const denied = {error: 'denied'};
   const visible = el => {
@@ -61,7 +61,11 @@ function runPageAction(href, action, args, generation) {
     if (action === 'extract_text') return {result: {success: true, text: text(el)}};
     if (action === 'scroll') el.scrollIntoView({block: 'center'});
     else if (action === 'click') {
-      // No links, forms, file pickers, frame targets or implicit submissions.
+      // The worker checks the destination before navigating its own tab.
+      if (background && el.matches('a[href]') && !el.hasAttribute('download')) {
+        return {follow: el.href};
+      }
+      // No forms, file pickers, frame targets or implicit submissions.
       if (el.closest('a,form,label') || el.matches(':disabled') ||
           !el.matches('button,input[type=checkbox],input[type=radio],[role=button]') ||
           el.matches('input:not([type=checkbox]):not([type=radio]),select,textarea') || el.form) return denied;

@@ -169,7 +169,7 @@ func (owner *Runtime) artifactPanel(key string, session protocol.SessionID, arti
 			art := content.Artifact
 			desc := attachmentDescriptor{session: session, name: file.Path, artifact: &art}
 			// Zero conversation keeps the preview strictly read-only across sessions.
-			source := documentSource{content: *content, owner: owner, page: pageID, viewID: pageID}
+			source := documentSource{edges: previewBottom, content: *content, owner: owner, page: pageID, viewID: pageID}
 			callbacks := fileview.Callbacks{
 				OpenExternal: func() {
 					owner.openExternalArtifact(desc, owner.documentMount(c, source))

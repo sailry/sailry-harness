@@ -1,20 +1,52 @@
 <!doctype html>
 <html lang="en">
 <meta charset="utf-8">
-<title>Share this tab</title>
+<title>Sailry Browser</title>
 <style>
-body { font: 14px system-ui; width: 340px; padding: 12px; color-scheme: light dark }
-p { overflow-wrap: anywhere }
-input[type=text] { box-sizing: border-box; width: 100%; padding: 6px }
-button { font: inherit; padding: 5px 12px }
+:root{color-scheme:light dark;font:400 14px/1.55 system-ui,sans-serif;--panel:#fff;--text:#1b2331;--muted:#586779;--rule:#20375c1a;--blue:#236fc0;--accent:#246fce;--ink:#fff;--green:#0a8060;--orange:#965400}
+@media(prefers-color-scheme:dark){
+  :root{--panel:#1b1e23;--text:#f3f5f9;--muted:#a6acb8;--rule:#ffffff16;--blue:#89caff;--accent:#96d0ff;--ink:#0b2947;--green:#69dfb3;--orange:#ffcd87}
+}
+*{box-sizing:border-box}
+body{font:400 16px/1.55 system-ui,sans-serif;width:364px;display:flow-root;-webkit-font-smoothing:antialiased;margin:0;background:var(--panel);color:var(--text);overflow-wrap:anywhere}
+header,.row,.status{display:flex;align-items:center;gap:8px}
+header{height:58px;padding:0 20px;font-size:16px;letter-spacing:-.3px}
+.status{margin-left:auto;font-size:14px;color:var(--blue)}
+.status:before{content:"";width:7px;height:7px;background:currentColor;border-radius:100%;box-shadow:0 0 0 4px color-mix(in srgb,currentColor 10%,transparent)}
+.status[data-tone="live"]{color:var(--green)}
+.status[data-tone="wait"]{color:var(--orange)}
+.scene{margin:0 14px;border-radius:11px;overflow:hidden;aspect-ratio:336/154}
+.scene svg{display:block;width:100%;height:auto}
+main{min-height:128px;text-align:center;padding:22px 20px 24px}
+h1,p{margin:0;font-weight:400}
+h1{font-size:21px;line-height:1.35;letter-spacing:-.5px}
+p{font-size:16px;margin-top:9px;color:var(--muted);white-space:pre-line;line-height:1.6}
+#actions:empty{display:none}
+#actions{margin:0 20px 20px;display:grid;gap:10px}
+button{font:inherit;color:inherit;cursor:pointer;background:color-mix(in srgb,var(--text) 4%,transparent);border:1px solid var(--rule);border-radius:10px;padding:8px 12px;min-height:42px;font-size:15px}
+button:hover{background:var(--rule)}
+button:focus-visible,summary:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+button:disabled{cursor:default;opacity:.6}
+.primary{background:var(--accent);color:var(--ink);border:none}
+.primary:hover{background:var(--accent);filter:brightness(1.06)}
+.stop:before{display:inline-block;content:"";width:10px;height:10px;border-radius:2px;background:currentColor;margin-right:8px}
+details{color:var(--muted)}
+summary{cursor:pointer;text-align:center;padding:4px}
+.row{border-top:1px solid var(--rule);padding:6px 0}
+.row span{flex:1;min-width:0}
+.row button{min-height:32px;flex-shrink:0;font-size:14px;padding:4px 8px;color:var(--blue);border:none;background:transparent}
+.row button:hover{background:var(--rule)}
+@media(prefers-reduced-motion:no-preference){
+  .boat{animation:bob 5.5s ease-in-out infinite;transform-origin:50% 74%}
+  .spark{animation:glimmer 3s ease-in-out infinite alternate}
+}
+@keyframes bob{0%,100%{transform:translateY(0) rotate(-1deg)}50%{transform:translateY(-1.6px) rotate(1deg)}}
+@keyframes glimmer{to{opacity:.28}}
 </style>
-<p id="status" role="status">Checking this tab…</p>
-<form hidden>
-  <p>Only paste a code from your own Sailry conversation. That conversation will be able to read visible text on this page for up to 10 minutes. Switching tabs or navigating stops sharing.</p>
-  <label>Pairing code<input type="text" required pattern="[a-f0-9]{32}" autocomplete="off" spellcheck="false"></label>
-  <p><label><input type="checkbox"> Also allow clicks, typing and scrolling. These can make changes on the site.</label></p>
-  <button>Share this tab</button>
-</form>
-<button id="stop" hidden>Stop sharing</button>
+<header><img src="icon-48.png" width="22" height="22" alt="">Sailry Browser<span class="status"></span></header>
+<div class="scene" aria-hidden="true"></div>
+<main role="status"><h1></h1><p></p></main>
+<div id="actions"></div>
+<script src="scene.js"></script>
 <script src="popup.js"></script>
 </html>

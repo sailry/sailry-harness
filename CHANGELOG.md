@@ -3,6 +3,13 @@
 Release entries supply the corresponding GitHub Release notes. A version is
 released only after its entry is here.
 
+## [0.5.3](https://github.com/sailry/sailry-harness/releases/tag/v0.5.3)
+
+- Bundle Sailry Browser 1.3.2 for offline installation in Chrome and Edge. Register the local host from Browser settings. Share the current page or use separate background tabs with site permissions, screenshots and PDF export. External browser tools no longer require a debugging port.
+- Recognize both store extension IDs, repair stale registrations and migrate the development launcher helper when setting up the packaged desktop app.
+- Keep one current conversation per bot or group. Open older conversations as read-only history and deliver new messages to the current conversation.
+- Preconnect to saved model providers on selection without sending an inference request. Align sidebar rows and clip native document previews to their panel corners.
+
 ## [0.5.2](https://github.com/sailry/sailry-harness/releases/tag/v0.5.2)
 
 - Keep sharing active while a disconnected relay recovers. Retry promptly when a relay connection closes during registration.

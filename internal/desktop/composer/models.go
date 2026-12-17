@@ -247,6 +247,9 @@ func (s *State) profileModelMenu(c *ui.Context, ctx *Context) {
 			OpenSettings:  ctx.SelectModel,
 			OnSelectModel: func(id, _ string, close bool) {
 				if slices.ContainsFunc(ctx.Models, func(m Model) bool { return m.ID == id }) {
+					if id != s.Model && ctx.PreconnectModel != nil {
+						ctx.PreconnectModel(id)
+					}
 					s.Model, s.Effort, s.Features = id, 0, nil
 				}
 				if close {
@@ -1268,7 +1271,9 @@ func (s *State) modelPicker(c *ui.Context, ctx *Context, models []Model, choice 
 
 // pick chooses a model at an effort and optionally returns to the main controls.
 func (s *State) pick(ctx *Context, m Model, effort int, choice *MemberModel, onSave func(*MemberModel), done bool) {
+	previous := s.Model
 	if choice != nil {
+		previous = choice.Model
 		features := maps.Clone(choice.Features)
 		if choice.InheritFeatures {
 			features = maps.Clone(s.Features)
@@ -1295,6 +1300,9 @@ func (s *State) pick(ctx *Context, m Model, effort int, choice *MemberModel, onS
 			s.Team, s.Role, s.member = "", "", ""
 		}
 		s.Model, s.Effort, s.Features = m.ID, float64(effort), map[string]string{}
+	}
+	if previous != m.ID && ctx.PreconnectModel != nil {
+		ctx.PreconnectModel(m.ID)
 	}
 	if done {
 		s.layer, s.switchingExecution = layerMain, false

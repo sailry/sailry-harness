@@ -14,25 +14,27 @@ type BrowserProfile struct {
 // BrowserSettings holds the local built-in browser data preferences and the
 // selected Node's managed external Chromium browser setting.
 type BrowserSettings struct {
-	Supported         bool
-	Enabled           bool
-	Persistent        bool
-	Importing         bool
-	ImportingProfile  string
-	Profiles          []BrowserProfile
-	ExternalEnabled   Stored[bool]
-	ExternalAvailable bool
-	ExternalLoaded    bool
-	ExternalStatus    string
+	Supported            bool // Local Chrome import.
+	PersistenceSupported bool
+	Enabled              bool
+	Persistent           bool
+	Importing            bool
+	ImportingProfile     string
+	Profiles             []BrowserProfile
+	ExternalEnabled      Stored[bool]
+	ExternalAvailable    bool
+	ExternalLoaded       bool
+	ExternalStatus       string
 }
 
 // BrowserActions are the live Browser settings page callbacks.
 type BrowserActions struct {
-	SetPersistent func(bool)
-	ScanChrome    func()
-	ImportChrome  func(profileID string)
-	CloseProfiles func()
-	SaveExternal  func()
+	PrepareExtension func()
+	SetPersistent    func(bool)
+	ScanChrome       func()
+	ImportChrome     func(profileID string)
+	CloseProfiles    func()
+	SaveExternal     func()
 }
 
 // SearchDriver describes one web search service row on the selected Node.

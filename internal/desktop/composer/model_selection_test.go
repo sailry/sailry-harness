@@ -15,7 +15,9 @@ func TestMountedModelPickerUsesComposerSelection(t *testing.T) {
 	s.Features["format"] = "json"
 	var data kit.ModelSelectProps
 	locked := 0
+	var hints []string
 	ctx := &Context{
+		PreconnectModel: func(id string) { hints = append(hints, id) },
 		Models: []Model{
 			{ID: "a", Name: "Same", Provider: "A", Reasoning: true, Efforts: []string{"low", "high"}, Features: []Feature{
 				{ID: "speed", Options: []FeatureOption{{ID: "fast"}, {ID: "ultrafast"}}},
@@ -59,6 +61,9 @@ func TestMountedModelPickerUsesComposerSelection(t *testing.T) {
 	}
 	data.OnChange("b", "")
 	data.OnSpeedChange("ultrafast")
+	if len(hints) != 1 || hints[0] != "b" {
+		t.Fatalf("expected only the selected model to preconnect: %v", hints)
+	}
 	if msg := s.message(ctx); msg.Model != "b" || msg.Effort != "medium" || len(msg.Features) != 0 {
 		t.Fatalf("wrong model, default effort or leaked feature: %+v", msg)
 	}

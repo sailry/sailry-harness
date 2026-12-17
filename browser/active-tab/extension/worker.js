@@ -1,6 +1,18 @@
 // The extension has no persistent state or page-facing message listener.
-importScripts('page.js');
+importScripts('page.js', 'capture.js', 'background.js');
 let grant, confirming;
+
+function updateBadge() {
+  const count = typeof sessions === 'undefined' ? 0 : sessions.size;
+  const blocked = count && [...sessions.values()].some(g => g.blocked);
+  const text = blocked ? '!' : count ? String(count + Number(!!grant)) : grant ? (grant.control ? 'ON' : 'READ') : '';
+  chrome.action.setBadgeText({text});
+}
+
+function notifyPopup() {
+  // The popup is normally closed.
+  chrome.runtime.sendMessage?.({kind:'session-changed'}).catch(() => {});
+}
 
 function revoke(g = grant) {
   if (!g) {
@@ -9,10 +21,12 @@ function revoke(g = grant) {
   }
   if (grant !== g) return;
   grant = undefined;
+  void g.detach?.();
   clearTimeout(g.timer);
   g.resolve(false);
-  chrome.action.setBadgeText({text: ''});
+  updateBadge();
   g.port.disconnect();
+  if (g.paired) notifyPopup();
 }
 
 chrome.tabs.onActivated.addListener(({windowId, tabId}) => {
@@ -69,7 +83,7 @@ async function perform(g, command) {
     clearTimeout(g.timer);
     g.timer = setTimeout(() => revoke(g), Math.max(0, g.expires - Date.now()));
     g.paired = true;
-    chrome.action.setBadgeText({text: g.control ? 'ON' : 'READ'});
+    updateBadge();
     g.resolve(true);
     return;
   }
@@ -78,6 +92,15 @@ async function perform(g, command) {
   try {
     await check(g);
     if (grant !== g) return;
+    if (command.action === 'screenshot' || command.action === 'print_to_pdf') {
+      const reply = await capturePage(g, g.id, g.documentId, g.href, command.action, command.args, async () => {
+        await check(g);
+        return grant === g;
+      });
+      await check(g);
+      if (grant === g) g.port.postMessage({id: command.id, ...reply});
+      return;
+    }
     const read = ['page_info', 'snapshot', 'extract_text'].includes(command.action);
     if (!read && !(g.control && ['scroll', 'click', 'type', 'clear'].includes(command.action))) {
       g.port.postMessage({id: command.id, error: 'denied'});
@@ -122,6 +145,10 @@ async function share({state, code, control}) {
 
 chrome.runtime.onMessage.addListener((message, sender, respond) => {
   if (sender.id !== chrome.runtime.id || sender.url !== chrome.runtime.getURL('popup.html')) return;
+  if (['background-list', 'background-share', 'background-stop', 'background-add', 'background-remove', 'background-scope', 'background-allow'].includes(message.kind)) {
+    backgroundPopup(message).then(respond, () => respond(false));
+    return true;
+  }
   if (message.kind === 'stop') { revoke(); respond(true); return; }
   if (message.kind !== 'inspect' && message.kind !== 'share') return;
   (message.kind === 'inspect' ? inspect() : share(message)).then(respond, () => respond(false));

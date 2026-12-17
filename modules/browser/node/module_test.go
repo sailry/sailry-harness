@@ -3,6 +3,7 @@ package browsernode
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"testing"
 
 	"github.com/sailry/sailry-harness/internal/node/agent/engine"
@@ -65,15 +66,20 @@ func TestBrowserModuleAdapters(t *testing.T) {
 	if tools, err := External().ToolsForTurn(t.Context(), host, inv); err != nil || len(tools) == 0 {
 		t.Fatalf("external browser tools = %d, %v", len(tools), err)
 	}
-	if _, exists := host.external["external_browser_screenshot"]; exists {
-		t.Fatal("external_browser_screenshot should be removed from external browser tools")
+	if shot, ok := host.external["external_browser_screenshot"]; !ok || shot.Spec.Operation != protocol.ToolOperationControlExternalBrowser {
+		t.Fatal("screenshot must require extension control")
 	}
-	for _, meta := range External().Catalog() {
-		if meta.Name == "external_browser_screenshot" {
-			t.Fatal("external_browser_screenshot should be removed from External().Catalog()")
+	for _, name := range []string{"external_browser_evaluate_js", "external_browser_get_cookies", "external_browser_file_upload", "external_browser_downloads"} {
+		if _, ok := host.external[name]; ok {
+			t.Fatalf("unsupported action offered: %s", name)
 		}
 	}
 	for name, cfg := range host.external {
+		for _, obsolete := range []string{"remote debugging", "chrome://inspect", "via CDP"} {
+			if strings.Contains(cfg.Spec.Description, obsolete) || strings.Contains(cfg.Instruction, obsolete) {
+				t.Fatalf("%s still advertises %q", name, obsolete)
+			}
+		}
 		if cfg.Spec.Initial {
 			t.Fatalf("external browser tool %q must be deferred", name)
 		}

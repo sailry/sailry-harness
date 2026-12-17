@@ -224,7 +224,7 @@ func (h *windowViewHost) mountConversation(spec view.ConversationSpec) view.Conv
 		result.AppendPrompt = func(text string) bool { return mounted.stagePrompt(text, true) }
 		result.InsertMention = mounted.insertMention
 		result.SendMessage = func(req view.SendMessageRequest) bool {
-			if !mounted.available() || mounted.session == (protocol.SessionID{}) {
+			if !mounted.available() || mounted.readOnlyHistory || mounted.session == (protocol.SessionID{}) {
 				return false
 			}
 			if mounted.spec.TurnContext != nil {
@@ -399,6 +399,12 @@ func (mounted *windowDockedConversation) selectTarget() {
 	}
 	if mounted.session != (protocol.SessionID{}) {
 		if _, known := r.controller.SessionExists(mounted.session); known && !mounted.canFocusSession(mounted.session) {
+			// A different client may have rotated the current conversation.
+			// Keep the transcript in place, but never offer a stale composer.
+			if mounted.listedReadOnlyHistory(mounted.session) {
+				mounted.showSession(mounted.session, true)
+				return
+			}
 			mounted.newDraft(nil)
 		}
 		return

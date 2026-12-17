@@ -16,6 +16,7 @@ import (
 )
 
 type richDocumentSource struct {
+	edges     previewEdges
 	id        string
 	name      string
 	digest    string
@@ -365,6 +366,6 @@ func (r *Runtime) richDocumentView(c *ui.Context, source richDocumentSource) boo
 			flushRichDocState(root, state, id, entry)
 		}
 	}
-	ui.WebView(c.Key("rich-document"), entry.view).Grow(1)
+	previewWebView(c, "rich-document", entry.view, source.edges)
 	return true
 }

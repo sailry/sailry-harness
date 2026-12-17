@@ -32,6 +32,7 @@ import (
 	"github.com/sailry/sailry-harness/internal/identity"
 	"github.com/sailry/sailry-harness/internal/link"
 	"github.com/sailry/sailry-harness/internal/node/computerlaunch"
+	"github.com/sailry/sailry-harness/internal/node/externalbrowser/tabbridge"
 	"github.com/sailry/sailry-harness/internal/node/logging"
 	"github.com/sailry/sailry-harness/internal/node/moduleapi"
 )
@@ -74,6 +75,10 @@ type desktopWindow struct {
 
 // Run starts the Desktop from the main goroutine and returns after shutdown.
 func Run(args []string, config Options) (failure error) {
+	// Native Messaging must run before single-instance handling or any UI.
+	if tabbridge.ValidInvocation(args, runtime.GOOS) {
+		return tabbridge.Host(args[0], os.Stdin, os.Stdout)
+	}
 	if len(config.WelcomeCards) > preferences.WelcomeCardCount {
 		return fmt.Errorf("desktop: at most %d welcome cards are supported", preferences.WelcomeCardCount)
 	}

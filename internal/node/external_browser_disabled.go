@@ -14,13 +14,12 @@ import (
 
 const browserCompiled = false
 
-type externalBrowserOptions struct{}
 type externalBrowserState struct{}
 
-func (*Node) initExternalBrowser(context.Context, Options) {}
-func (*Node) shutdownExternalBrowser()                     {}
-func (*Node) externalBrowserReady() bool                   { return false }
-func (*Node) externalBrowserEvents([]protocol.Event)       {}
+func (*Node) initExternalBrowser()                   {}
+func (*Node) shutdownExternalBrowser()               {}
+func (*Node) externalBrowserReady() bool             { return false }
+func (*Node) externalBrowserEvents([]protocol.Event) {}
 func (*Node) externalBrowserTools(context.Context, *store.AgentInvocation) ([]engine.Tool, error) {
 	return nil, nil
 }

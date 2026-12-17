@@ -429,6 +429,15 @@ func queueModuleTurn(ctx context.Context, db *sql.Conn, node protocol.NodeID, mo
 		if err != nil || rule.Module != moduleID {
 			return protocol.TurnID{}, nil, fault(protocol.ErrorCodePermissionDenied, "contact turns require an authenticated channel sender from their registered module")
 		}
+		if rule.ReadOnlyHistory && session.Association.Channel == nil {
+			current, err := currentDirectoryDestination(ctx, db, session)
+			if err != nil {
+				return protocol.TurnID{}, nil, err
+			}
+			if !current {
+				return protocol.TurnID{}, nil, fault(protocol.ErrorCodeExpired, "contact conversation is no longer current")
+			}
+		}
 		if message.ExternalSender != nil {
 			if message.ExternalSender.ExternalID == "" {
 				return protocol.TurnID{}, nil, fault(protocol.ErrorCodePermissionDenied, "contact turns require an authenticated channel sender from their registered module")

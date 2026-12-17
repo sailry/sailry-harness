@@ -253,14 +253,16 @@ func (p *controller) mountPaneConversation(paneID string, ct ContactView, pinned
 		ResourcePanelScope: func() string { return panelScope },
 		Node:               ct.Node,
 		Match: func(s viewapi.Session) bool {
-			return !s.Archived && p.deskRecipient(s) == ct.Key
+			return !p.historyDesk(s) && p.deskRecipient(s) == ct.Key
 		},
-		Config:               func(c viewapi.SessionConfig) viewapi.SessionConfig { return c },
-		Draft:                &draft,
-		Association:          assoc,
-		ProjectMentions:      p.cfg.projectMentions,
-		HideNewSession:       true,
-		HideHistory:          true,
+		ReadOnlyHistory: func(s viewapi.Session) bool {
+			return p.historyDesk(s) && p.deskRecipient(s) == ct.Key
+		},
+		Config:          func(c viewapi.SessionConfig) viewapi.SessionConfig { return c },
+		Draft:           &draft,
+		Association:     assoc,
+		ProjectMentions: p.cfg.projectMentions,
+
 		WelcomeTargetID:      encodeBotPaneID(ct.Node, ct.Key, protocol.SessionID{}),
 		HideWelcomeShortcuts: true,
 		HideModeControls:     true,

@@ -545,3 +545,90 @@ func TestDefaultGroupUsesLiveRosterAndAddressedProviders(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestReadOnlyDirectoryHistory(t *testing.T) {
+	storage, node, base, _, now := agentHistoryFixture(t, protocol.WorkModeCode)
+	rule := DirectoryDiscussionRegistration{DirectoryDiscussion: DirectoryDiscussion{Namespace: "native-product", Kind: "designer", Directory: DirectoryRole, ReadOnlyHistory: true}, Module: "fixture"}
+	ctx := WithDirectoryDiscussions(t.Context(), DirectoryDiscussions{{rule.Namespace, rule.Kind}: rule})
+	draft := protocol.DefaultConversationStart()
+	var current protocol.SessionID
+	if err := storage.Node.Write(ctx, func(db *sql.Conn) error {
+		_, role, err := putGroupRecipient(ctx, db, "design", base.Config)
+		if err != nil {
+			return err
+		}
+		a := protocol.ConversationAssociation{Namespace: rule.Namespace, Kind: rule.Kind, ID: role.ID.String()}
+		draft.Association = &a
+		first, _, err := StartModuleSession(ctx, db, node, storage.Profile, rule.Module, draft, "seed", now)
+		if err != nil {
+			return err
+		}
+		post := TaskDeliveryPost{Session: first, RequireActive: true, DedupKey: "delivery:1", Text: "Delivered"}
+		if added, _, _, _, err := PostTaskDelivery(ctx, db, node, post, now); err != nil || !added {
+			return fmt.Errorf("initial delivery: %v", err)
+		}
+		draft.Message.Text = "New topic"
+		out, err := queueFixtureCommand(ctx, db, storage, node, "start_session", &draft, now)
+		if err != nil {
+			return err
+		}
+		current = out.Data.(protocol.QueuedTurn).Session
+		old, err := ReadSession(ctx, db, first)
+		if err != nil || !old.Archived || first == current {
+			return fmt.Errorf("previous conversation was not archived: %v", err)
+		}
+		var f *protocol.Fault
+		if _, _, err := archiveSession(ctx, db, protocol.CommandSetSessionArchivedPayload{Session: first, ExpectedRevision: old.Revision, Archived: false}); !errors.As(err, &f) || f.Code != protocol.ErrorCodePermissionDenied {
+			return fmt.Errorf("restore should be refused: %v", err)
+		}
+		if _, _, _, _, err := PostTaskDelivery(ctx, db, node, post, now); !errors.As(err, &f) || f.Code != protocol.ErrorCodeNotFound {
+			return fmt.Errorf("history accepted delivery: %v", err)
+		}
+		post.Session = current
+		if added, _, _, _, err := PostTaskDelivery(ctx, db, node, post, now); err != nil || added {
+			return fmt.Errorf("receipt replayed across rotation: %v", err)
+		}
+		// Simulate an older directory with multiple active conversations.
+		if _, err := db.ExecContext(ctx, "UPDATE sessions SET state='active' WHERE id=?1", first.String()); err != nil {
+			return err
+		}
+		post.Session, post.DedupKey = first, "delivery:2"
+		if _, _, _, _, err := PostTaskDelivery(ctx, db, node, post, now); !errors.As(err, &f) || f.Code != protocol.ErrorCodeNotFound {
+			return fmt.Errorf("stale target accepted delivery: %v", err)
+		}
+		if _, _, err := QueueModuleTurn(ctx, db, node, rule.Module, first, draft.Message, protocol.TurnOrigin{Label: "Report"}, "report", true, now); !errors.As(err, &f) || f.Code != protocol.ErrorCodeExpired {
+			return fmt.Errorf("stale target accepted report: %v", err)
+		}
+		// A device with an old snapshot can still submit a user turn by ID.
+		send := &protocol.CommandSubmitTurnPayload{Session: first, ExpectedRevision: old.Revision, Message: draft.Message}
+		if _, err := queueFixtureCommand(ctx, db, storage, node, "submit_turn", send, now); !contactAdmissionDenied(err) {
+			return fmt.Errorf("stale target should reject user input: %v", err)
+		}
+		queued := &protocol.CommandQueueTurnPayload{Session: first, ExpectedRevision: old.Revision, Message: draft.Message}
+		if _, err := queueFixtureCommand(ctx, db, storage, node, "queue_turn", queued, now); !contactAdmissionDenied(err) {
+			return fmt.Errorf("stale target should reject queued input: %v", err)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	err := storage.Node.Write(ctx, func(db *sql.Conn) error {
+		draft.Message.Text = "Cannot replace busy session"
+		_, err := queueFixtureCommand(ctx, db, storage, node, "start_session", &draft, now)
+		return err
+	})
+	var f *protocol.Fault
+	if !errors.As(err, &f) || f.Code != protocol.ErrorCodeBusy {
+		t.Fatalf("expected busy: %v", err)
+	}
+	if err := storage.Node.Write(ctx, func(db *sql.Conn) error {
+		a := draft.Association
+		got, err := DefaultDirectorySession(ctx, db, a.Namespace, a.Kind, a.ID)
+		if err != nil || got != current {
+			return fmt.Errorf("busy current session changed: %v %v", got, err)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+}

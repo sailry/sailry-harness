@@ -40,6 +40,7 @@ func NormalizeProjectTaskArguments(raw json.RawMessage) json.RawMessage {
 
 type ProjectTaskBoard = moduleapi.ProjectTaskBoard
 type ProjectWorkDefaultsProvider = moduleapi.ProjectWorkDefaultsProvider
+type ProjectTaskBoardWriteObserver = moduleapi.ProjectTaskBoardWriteObserver
 type ProjectTaskBoardStarter = moduleapi.ProjectTaskBoardStarter
 type ProjectTaskBoardStartGuard = moduleapi.ProjectTaskBoardStartGuard
 type ProjectTaskBoardRecorder = moduleapi.ProjectTaskBoardRecorder

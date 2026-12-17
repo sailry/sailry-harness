@@ -145,6 +145,7 @@ type Context struct {
 	// SelectModel opens the Node's model settings while Models is empty;
 	// nil omits the setup control.
 	SelectModel      func()
+	PreconnectModel  func(string)
 	ModelPickerHooks *kit.ModelPickerHooks
 	// PluginModes are the enabled packages' conversation modes, after the
 	// built-in ones in the mode menu, the compact settings and the Shift+Tab

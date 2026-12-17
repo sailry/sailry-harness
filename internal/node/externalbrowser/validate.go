@@ -3,10 +3,8 @@ package externalbrowser
 import (
 	"bytes"
 	"encoding/json"
-	"math"
 	"net/url"
 	"sort"
-	"time"
 	"unicode/utf8"
 
 	"github.com/sailry/sailry-harness/internal/protocol"
@@ -36,8 +34,8 @@ func Validate(action protocol.ExternalBrowserAction, arguments json.RawMessage) 
 		if !ok {
 			return invalid("browser wait seconds must be a non-negative representable duration")
 		}
-		if _, err := waitDuration(seconds); err != nil {
-			return nil, err
+		if seconds < 0 || seconds > 10 {
+			return invalid("browser wait seconds must be a non-negative representable duration of at most ten seconds")
 		}
 	}
 	if text, ok := values["url"].(string); ok {
@@ -47,13 +45,6 @@ func Validate(action protocol.ExternalBrowserAction, arguments json.RawMessage) 
 		}
 	}
 	return values, nil
-}
-
-func waitDuration(seconds float64) (time.Duration, error) {
-	if math.IsNaN(seconds) || seconds < 0 || seconds > float64(math.MaxInt64/int64(time.Second)) {
-		return 0, fault(protocol.ErrorCodeInvalidRequest, "browser wait seconds must be a non-negative representable duration")
-	}
-	return time.Duration(seconds * float64(time.Second)), nil
 }
 
 // bound limits a result to the remaining byte budget and to 128 entries per
@@ -98,56 +89,4 @@ func bound(value any, remaining *int) (any, bool) {
 		return bounded, truncated
 	}
 	return value, false
-}
-
-// normalize converts typed protocol values into the plain JSON shapes that
-// bound understands.
-func normalize(value any) any {
-	encoded, err := json.Marshal(value)
-	if err != nil {
-		return nil
-	}
-	var plain any
-	if json.Unmarshal(encoded, &plain) != nil {
-		return nil
-	}
-	return plain
-}
-
-func argument[T any](arguments map[string]any, name string) (T, bool) {
-	value, ok := arguments[name].(T)
-	return value, ok
-}
-
-func required(arguments map[string]any, name string) (string, error) {
-	value, ok := arguments[name].(string)
-	if !ok {
-		return "", unavailable("Missing '" + name + "' parameter")
-	}
-	return value, nil
-}
-
-func integer(arguments map[string]any, name string, fallback int64) int64 {
-	if value, ok := arguments[name].(float64); ok && value == math.Trunc(value) && math.Abs(value) < 1<<53 {
-		return int64(value)
-	}
-	return fallback
-}
-
-func boolean(arguments map[string]any, name string, fallback bool) bool {
-	if value, ok := arguments[name].(bool); ok {
-		return value
-	}
-	return fallback
-}
-
-func textList(arguments map[string]any, name string) []string {
-	values, _ := arguments[name].([]any)
-	texts := []string{}
-	for _, value := range values {
-		if text, ok := value.(string); ok {
-			texts = append(texts, text)
-		}
-	}
-	return texts
 }

@@ -1,44 +1,53 @@
-# Share one existing Chromium tab with Sailry
+# Sailry Browser for Chrome and Edge
 
-This optional local path uses a Manifest V3 action, `activeTab`, `scripting` and Native Messaging. No remote debugging, page server, TCP port, Apple Events, `<all_urls>`, `tabs` permission, persistent content script or automatic installation. It is separate from the built-in webview. Requires a desktop Chromium browser supporting Chrome 106+ APIs on macOS or Linux, running as the same OS user as the execution Node, with a shared `/tmp`. Windows and remote Nodes are not supported by this bridge.
+External browser tools require this Manifest V3 extension. It works in a regular, signed-in browser profile. Sailry does not launch a separate browser or discover debugging ports. The built-in webview is independent. The execution Node and browser must run on the same computer under the same OS user on macOS, Linux or Windows. Use a Chromium browser supporting Chrome 106+ extension APIs. Remote Nodes and private windows are unsupported.
 
-## One-time setup by the user
+## One-time setup
 
-1. From the harness root, build `go build -o /absolute/private/bin/sailry-tab-host ./cmd/sailry-tab-host` with the repository Go toolchain. Use an absolute executable path in a trusted directory, not a project that agents or other users can modify. Use the Node build containing this feature and enable external browser tools as usual.
-2. Run `/absolute/private/bin/sailry-tab-host --manifest` from the installed location. Save its JSON output as `com.sailry.tab.json` in the browser's **user** NativeMessagingHosts directory. The command uses the running binary’s absolute path and writes only to stdout. Generate a fresh manifest if the executable moves. For Chrome this is `~/Library/Application Support/Google/Chrome/NativeMessagingHosts/com.sailry.tab.json` on macOS or `~/.config/google-chrome/NativeMessagingHosts/com.sailry.tab.json` on Linux. For other Chromium builds check their own native host registration rules. Do not overwrite an unrelated registration. Keep the sole allowed origin intact.
-3. In a trusted location keep a reviewed copy of the `extension/` folder. In Chrome's extensions manager enable developer mode and choose **Load unpacked** on that folder. Verify the extension ID is `dkhhgkhbbkaofdlpmiekalbcolkibadp`. This local development distribution does not need a browser debugging flag. If local extensions are prohibited by policy, do not bypass it.
+1. In the installed desktop app, open **Settings → Browser → External browser** and enable external browser tools. Under **Local browser extension**, click the folder icon. This prepares one shared extension folder, registers the installed executable as a per-user Native Messaging host for both Chrome and Edge, and opens the folder. If registration fails for one browser, the other remains available.
+2. Open `chrome://extensions` or `edge://extensions`. If your browser policy allows it, enable developer mode, choose **Load unpacked** and select that folder. Leave the folder in place. Verify that **Sailry Browser** has ID `dkhhgkhbbkaofdlpmiekalbcolkibadp`.
+3. Use the extension in the profile where you are signed in. No remote debugging flag or separate site data import is required. The browser shows a debugger permission warning at installation. When upgrading from the old unpacked extension, load the newly extracted folder and approve the updated permissions.
 
-## Pair and operate
+For a standalone development host, build `go build -o /absolute/private/bin/sailry-tab-host ./cmd/sailry-tab-host` from the harness root with the repository toolchain. Run the installed binary with `--install chrome` or `--install edge` and load a reviewed copy of the `extension` folder. The `--manifest` option only prints registration JSON. Keep the host and extension in trusted locations. Registration preserves unrelated live hosts and edited manifests. The packaged desktop can replace the development launcher helper during explicit setup. Running setup again repairs an unchanged Sailry registration if its executable is missing. Development launchers can set `SAILRY_DEV_TAB_HOST` to the absolute path of a stable helper so that a temporary desktop build is never registered.
 
-- Start in a clean Sailry conversation or explicitly call `external_browser_close_session {}` first to release that conversation's previous browser. Do not navigate or list windows to find an existing tab. Ask Sailry to call `external_browser_switch_window {"handle":"active-tab"}` and show you the `pair_code`. This requests authorization; it does not select or read any page. An existing session cannot be replaced by another pairing.
-- Within two minutes, open the **Sailry: Share this tab** toolbar popup on the intended, fully loaded, ordinary HTTP(S) tab. Check the origin and paste the 32-character code from **your own conversation**, never a website or another sender. By default the conversation can read this document's URL, title, visible text and interactive element labels. Check the additional control box only if you want to allow editing and clicks. Click **Share this tab** and check the badge (`READ` or `ON`). Without confirmation, no commands are queued.
-- **Connecting** is not confirmation. You can stop during connection. If the native host has not confirmed within ten seconds, the extension disconnects. Wait for the badge before continuing.
-- Tell Sailry to continue in the same conversation. Example: `external_browser_page_info {}`, `external_browser_snapshot {"max_elements":20}`, then `external_browser_click {"ref":"e123"}` using a real reference from the latest snapshot, or `external_browser_type {"selector":"#search","text":"example"}`. `extract_text`, `scroll` and `clear` are also supported. Browser tool control approval still applies. The grant covers authorized external-browser callers in that conversation; only use a trusted conversation and trusted plugins. The pairing code may appear in that conversation's tool history. Do not forward it.
-- Use the popup's **Stop sharing** or `external_browser_close_session {}` to disconnect without closing the page. Switching tabs, switching browser windows, moving/replacing the tab, navigation (including same-origin document replacement), disconnection or ten minutes ends the grant. Returning to the page does not restore it. After revocation or a failed pairing, explicitly close the session and request a fresh code. Do not retry an interrupted write without checking its effects.
+The offline copy and the store packages use the same extension source. Store ZIPs omit the development public key in the manifest. The host accepts the unpacked ID above, the Chrome Web Store ID `eammlaihojbccpgdlapebjilbijfcfmj` and the Microsoft Edge Add-ons ID `dhfflhebjclegfiihfcndifgiblolpbl`. After switching installations, run the registration step again and keep only one copy of the extension enabled in a browser profile.
 
-## Limits and troubleshooting
+## Background tabs
 
-The bridge targets only the top document by tab ID, window ID, exact URL and Chrome document ID. Page functions run in the isolated world, without arbitrary script input. Controls require a current visible target by snapshot reference or unique CSS selector. Text editing is restricted to ordinary text/search inputs and textareas, with no Enter/submit. Clicks target buttons outside forms, checkboxes, radios or button roles; links, direct navigation, frames, cookies, uploads/downloads, capture, switching windows and general JS are not supported. Site handlers can still save data, trigger actions or navigate; the bridge does not block the site's own network activity or undo effects. Treat all page data as untrusted. Avoid sensitive pages; results may enter conversation history. Restricted or inactive pages, sandboxed browser packages and restricted extension policies may prevent sharing.
+1. In a fresh browser session, ask Sailry to use background tabs for the intended site. The first tool call is `external_browser_switch_window {"handle":"background-tabs"}`. To release a previous browser session first, use `external_browser_close_session {}`.
+2. Within two minutes, click **Sailry Browser** on the target HTTP or HTTPS site. A single pending request connects automatically when there is no existing connection. This grants page interaction and capture, including typing and screenshots. Choose **Allow all websites** once for cross-site tasks, or grant only the displayed site. You can also grant all websites from the idle popup. The browser remembers the permission for future connections in this profile. If several requests or connections exist, match the six-character request label in Sailry.
+3. Once connected, use `external_browser_navigate {"url":"https://github.com/"}` for an approved site. This creates a new inactive tab on the first navigation. Wait until the page loads before calling `external_browser_snapshot {}`. The extension does not select your existing tabs.
+4. With limited access, a **!** badge indicates a blocked site. The popup shows the requested origin when known. Choose **Allow this site** or **Allow all websites**, then return to Sailry to retry. The extension never replays blocked actions. When a redirect hides the URL, open the destination and use **Manage sites → Add site**. Other existing connections keep their own limits.
+5. **Stop sharing** releases the connection and leaves the tabs open. **Revoke all website permissions** removes the optional host grants in the browser profile. You can also change site access in the browser's extension settings.
 
-A code is one-use, randomly generated by the Node. Its hash names a temporary mode-0700 directory with a Unix socket. The host checks the extension origin and private directory owner, then connects over that socket and relays only one stdio port. The listener disappears on first connection, timeout or close. No permanent pairing or new browser settings are saved by the Node. This is not a security boundary against other software running as the same OS user. If pairing fails, check the host name, executable permissions, same local user, ID, code age and selected tab. There is no fallback from a bound tab to CDP, AppleScript or a managed browser. Ordinary calls outside pairing retain those paths; attached CDP and AppleScript will no longer list or select arbitrary user tabs.
+Read access allows navigation, refresh, page information, snapshots, text extraction and switching between the conversation's tabs. Control adds limited clicks, text input, clearing, scrolling, opening additional tabs with a URL and closing inactive owned tabs. Control also allows screenshots and PDF export. Cookie management, arbitrary JavaScript, file uploads and downloads are unavailable through these tools. Forms, restricted pages and some interactive elements may be unavailable. A redirect does not grant access to the destination.
 
-To remove, stop sharing, remove the unpacked extension through the browser and remove only the host registration, executable and extension copy you installed.
+Each conversation pairs separately. The extension allows up to four concurrent background sessions, each with up to 12 tabs. Limited sessions allow up to 16 explicit origins. Access ends after two hours at most or ten minutes of inactivity. Browser site permissions can persist beyond a session and can be revoked in the browser's extension settings. Sailry checks the browser permission for each HTTP or HTTPS destination. Limited sessions also check the exact scheme, host and port. All-sites access does not allow selecting arbitrary existing tabs.
 
-## Focused checks (no browser required)
+## Share the current page
 
-From the harness root with the repository Go environment:
+For a single existing page, request `external_browser_switch_window {"handle":"active-tab"}` and click the extension on that page within two minutes. This starts sharing with control enabled. Keep the tab active. Changing tabs or navigating ends access. This grant lasts at most ten minutes.
+
+## Screenshots and PDF
+
+Both modes default to control when paired from the toolbar. Use `external_browser_screenshot {}` for the viewport or `external_browser_screenshot {"full_page":true,"save_to_artifacts":true}` for a full page and a saved PNG. The model receives a size-limited preview. Use `external_browser_print_to_pdf {}` for a PDF on supported pages. Files are saved under `assets/generated` in the worktree. The capture limit is 20 MiB. Full-page requests are limited to 32 million CSS pixels and 32,768 per side.
+
+The extension attaches the browser debugger only during capture and may trigger a browser notice. It checks the tab and document before and after capture and releases the debugger on completion or failure. Opening DevTools on the same tab can interrupt capture. Read-only grants allow text snapshots without pictures.
+
+## Connection and removal
+
+The browser starts a local stdio host for each connection. The toolbar discovers pending requests through the local host. A private per-user cache entry holds each one-use code until acceptance, cancellation or timeout. Entries left by a crash expire after two minutes and are removed on the next lookup. A temporary private Unix socket or Windows named pipe connects it to one waiting conversation. No network listener is required. This does not isolate software running under the same OS account. If the mode or code is wrong, or a session expires, close the browser session in Sailry and request a new code. Check the extension ID, executable path, browser policy and OS account if pairing fails.
+
+To uninstall, stop sharing and remove the extension in the browser. Remove only the installed extension copy and your own `com.sailry.tab.json` from the browser's user NativeMessagingHosts directory. On Windows the manifest is under `%APPDATA%\Sailry\NativeMessagingHosts`. Remove the corresponding `com.sailry.tab` registration under the current user's Chrome or Edge NativeMessagingHosts registry key. Keep the shared Windows manifest while another browser still uses it.
+
+## Verification
+
+Run from the harness root with the repository Go environment.
 
 ```sh
-go test ./internal/node/externalbrowser ./internal/node/externalbrowser/tabbridge ./cmd/sailry-tab-host -run 'Test(Manifest|ActiveTab|AttachedCDP|AppleScriptTab|RejectInvalidNativeMessages)' -count=1
-node --test browser/active-tab/worker.test.cjs
-```
-
-These use synthetic Chrome APIs and a real temporary Unix socket with simulated browser stdio. They do not prove browser packaging, policy compatibility or real website behavior.
-
-## Headless page check
-
-With a supported Chromium browser installed, run the extension's page function against a local fixture in a temporary profile. This checks DOM behavior without remote debugging. It does not install the extension, grant tab access or test the toolbar and native messaging together.
-
-```sh
+node --test browser/active-tab/*.test.cjs
+go test ./browser/active-tab ./internal/node/externalbrowser/... ./cmd/sailry-tab-host
 go test -tags=integration ./internal/node/externalbrowser -run '^TestActiveTabPageIntegration$' -count=1
 ```
+
+The tests simulate browser APIs and exercise local messaging. The headless page check uses a temporary profile and a local fixture. Verify the toolbar, site prompt and host together in an installed browser before distribution.

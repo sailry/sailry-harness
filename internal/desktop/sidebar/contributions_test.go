@@ -7,6 +7,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/icons"
+	"github.com/sailry/sailry-harness/internal/desktop/kit"
 	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
 )
 
@@ -22,7 +23,7 @@ func TestParentStatusAlignsWithAndWithoutSessions(t *testing.T) {
 				if i == 1 {
 					row.Children = []SectionRow{{Key: "child", Title: "Session"}}
 				}
-				s.sectionRow(c, "contacts", row, false, false)
+				s.sectionRow(c, "contacts", row, false)
 			}
 		})
 	}, 240, 160)
@@ -68,6 +69,18 @@ func TestNativeSectionsAndNewSessionMenu(t *testing.T) {
 		return []NewSessionEntry{{Key: "task", Icon: icons.Plus, Label: "New task", Run: func() { ran = "task" }}}
 	}
 	tt.Frame()
+
+	var lastY float32
+	for _, name := range []string{"Summary", "Assistant", "Frontend lead"} {
+		info, ok := tt.AccessByRole(ui.RoleButton, name)
+		if !ok || info.Bounds.H != kit.SidebarParentHeight {
+			t.Fatalf("sidebar row %q: found=%t bounds=%+v", name, ok, info.Bounds)
+		}
+		if name == "Frontend lead" && info.Bounds.Y-lastY != kit.SidebarParentHeight+kit.SidebarRowGap {
+			t.Fatalf("unexpected Bot row spacing: %v", info.Bounds.Y-lastY)
+		}
+		lastY = info.Bounds.Y
+	}
 
 	var order []string
 	for _, info := range tt.AccessAll() {

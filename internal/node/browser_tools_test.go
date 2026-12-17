@@ -7,7 +7,6 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -219,50 +218,17 @@ func TestBrowserToolBinding(t *testing.T) {
 		}
 	})
 
-	t.Run("a managed browser profile goes with its conversation", func(t *testing.T) {
-		profile := func(session protocol.SessionID) string {
-			path := filepath.Join(directory, "browser", "sessions", session.String(), "profile")
-			if err := os.MkdirAll(path, 0o700); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.WriteFile(filepath.Join(path, "Cookies"), []byte("signed in"), 0o600); err != nil {
-				t.Fatal(err)
-			}
-			return filepath.Dir(path)
-		}
-		gone := func(path string) bool {
-			_, err := os.Stat(path)
-			return errors.Is(err, os.ErrNotExist)
-		}
-		settled := func(what string, reached func() bool) {
-			t.Helper()
-			for deadline := time.Now().Add(10 * time.Second); !reached(); time.Sleep(5 * time.Millisecond) {
-				if time.Now().After(deadline) {
-					t.Fatal(what)
-				}
-			}
-		}
+	t.Run("only open conversations retain their extension grants", func(t *testing.T) {
 		removed, archived, kept := create("absent"), create("absent"), create("absent")
-		removedProfile, archivedProfile, keptProfile := profile(removed.ID), profile(archived.ID), profile(kept.ID)
+		for _, session := range []protocol.Session{removed, archived, kept} {
+			commandFixture(t, node, protocol.Command{Kind: "use_external_browser", Data: &protocol.CommandUseExternalBrowserPayload{
+				Session: session.ID, Worktree: session.Worktree, Action: protocol.ExternalBrowserActionSwitchWindow, Arguments: json.RawMessage(`{"handle":"background-tabs"}`)}})
+		}
+		defer node.externalBrowser.Close(kept.ID)
 		commandFixture(t, node, protocol.Command{Kind: "set_session_archived", Data: protocol.CommandSetSessionArchivedPayload{Session: archived.ID, ExpectedRevision: archived.Revision, Archived: true}})
 		commandFixture(t, node, protocol.Command{Kind: "remove_session", Data: protocol.CommandRemoveSessionPayload{Session: removed.ID, ExpectedRevision: removed.Revision}})
-		settled("a removed conversation kept its browser profile", func() bool { return gone(removedProfile) })
-		if gone(archivedProfile) || gone(keptProfile) {
-			t.Fatalf("profiles of live conversations: archived gone %v, open gone %v", gone(archivedProfile), gone(keptProfile))
-		}
-
-		// A profile whose conversation went while no Node could delete it is
-		// deleted when the next Node starts; the others stay.
-		orphan := profile(protocol.NewSessionID())
-		if err := node.Stop(context.Background()); err != nil {
-			t.Fatal(err)
-		}
-		node, err = StartWithOptions(t.Context(), directory, options)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if !gone(orphan) || gone(archivedProfile) || gone(keptProfile) {
-			t.Fatalf("after a restart: orphan gone %v, archived gone %v, open gone %v", gone(orphan), gone(archivedProfile), gone(keptProfile))
+		if ids := node.externalBrowser.Sessions(); len(ids) != 1 || ids[0] != kept.ID {
+			t.Fatalf("remaining extension sessions: %v", ids)
 		}
 	})
 }

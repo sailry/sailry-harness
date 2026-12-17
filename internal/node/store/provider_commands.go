@@ -13,7 +13,7 @@ import (
 
 func SupportsProviderCommand(kind string) bool {
 	switch kind {
-	case "list_providers", "read_provider_directory", "read_provider_key", "put_provider", "save_provider", "remove_provider", "list_credentials", "list_channel_presets", "refresh_model_catalog", "read_model_catalog", "discover_models":
+	case "preconnect_model", "list_providers", "read_provider_directory", "read_provider_key", "put_provider", "save_provider", "remove_provider", "list_credentials", "list_channel_presets", "refresh_model_catalog", "read_model_catalog", "discover_models":
 		return true
 	}
 	return false
@@ -35,6 +35,26 @@ func draftProvider(input protocol.ConversationDiscoveryDraft) protocol.Conversat
 	provider.Credential = input.Credential
 	return provider
 }
+
+// ModelPreconnectEndpoint resolves only an enabled, saved model owned by the
+// caller. External adapters own their own transports and startup policy.
+func ModelPreconnectEndpoint(ctx context.Context, db *sql.Conn, hint protocol.ModelPreconnect) (string, error) {
+	saved, err := currentProvider(ctx, db, hint.Provider, nil)
+	if err != nil {
+		return "", err
+	}
+	p := saved.Provider
+	if !p.Enabled || p.Api == protocol.ConversationModelApiPlugin || hint.Model == "" {
+		return "", nil
+	}
+	for _, m := range p.Models {
+		if m.ID == hint.Model && !m.Locked {
+			return p.Endpoint, nil
+		}
+	}
+	return "", nil
+}
+
 func currentProvider(ctx context.Context, db *sql.Conn, id protocol.ProviderID, revision *uint64) (*providerConfiguration, error) {
 	saved, err := readProviderConfiguration(ctx, db, id)
 	if err != nil {

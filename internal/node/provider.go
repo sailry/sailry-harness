@@ -70,6 +70,22 @@ func providerDiscoveryFault(err error) error {
 }
 
 func (node *Node) readProvider(ctx context.Context, caller protocol.NodeID, request protocol.Request) link.Response {
+	if request.Command.Kind == "preconnect_model" {
+		hint, ok := dispatchPayload[protocol.ModelPreconnect](request.Command.Data)
+		if request.Plugin != nil || !ok {
+			return response(protocol.Output{}, permissionDenied())
+		}
+		var endpoint string
+		err := node.profile.Store.Node.Read(ctx, func(db *sql.Conn) error {
+			var err error
+			endpoint, err = store.ModelPreconnectEndpoint(ctx, db, hint)
+			return err
+		})
+		if err == nil && endpoint != "" && ctx.Err() == nil {
+			model.Preconnect(node.ctx, endpoint)
+		}
+		return response(protocol.Output{Kind: "model_preconnect_ack"}, nil)
+	}
 	prepared, err := node.prepareProvider(ctx, caller, request)
 	if err != nil {
 		return response(protocol.Output{}, err)

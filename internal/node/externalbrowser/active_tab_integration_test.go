@@ -19,7 +19,16 @@ import (
 // in an isolated headless browser without CDP. This tests DOM semantics only.
 // No extension is installed and no activeTab permission is requested.
 func TestActiveTabPageIntegration(t *testing.T) {
-	browser := Installed()
+	browser := "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+	if _, err := os.Stat(browser); err != nil {
+		browser = ""
+		for _, name := range []string{"google-chrome", "chromium", "chromium-browser", "microsoft-edge"} {
+			if path, err := exec.LookPath(name); err == nil {
+				browser = path
+				break
+			}
+		}
+	}
 	if browser == "" {
 		t.Skip("no supported browser installed")
 	}

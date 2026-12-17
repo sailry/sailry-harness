@@ -1,5 +1,5 @@
 // Package browsernode provides the compile-time native Node adapters for the
-// built-in controller browser and managed external Chromium browser tools.
+// built-in controller browser and extension-backed Chromium tools.
 //
 // Built-in browser tool descriptions, schemas and approval groups originate
 // from Sailry c4bb60a2 (plugins/builtin/browser/agent.rs). External browser
@@ -159,8 +159,7 @@ func formatBrowserResult(_ context.Context, res engine.ToolResult) engine.ToolRe
 
 type externalModule struct{}
 
-// External returns the native Node module for Sailry's isolated Chromium
-// external browser.
+// External returns the native Node module for the Sailry Browser extension.
 func External() moduleapi.Module { return externalModule{} }
 
 func (externalModule) ID() string                { return "external-browser" }

@@ -360,3 +360,14 @@ func checkBackupSettingsHelpers(t *testing.T) {
 		t.Errorf("a newer read left %+v", held)
 	}
 }
+
+func TestBackupOmitsReadOnlyContactHistory(t *testing.T) {
+	var sessions []protocol.Session
+	for _, kind := range []string{"bot_desk", "squad_desk", "other"} {
+		sessions = append(sessions, protocol.Session{ID: protocol.NewSessionID(), Archived: true, Association: &protocol.ConversationAssociation{Namespace: "sailry-code", Kind: kind, ID: "one", Directory: "role"}})
+	}
+	rows, active := backupSessions(sessions, "Untitled")
+	if active != 0 || len(rows) != 1 || rows[0].ID != sessions[2].ID.String() {
+		t.Fatalf("unexpected restore options: %+v", rows)
+	}
+}

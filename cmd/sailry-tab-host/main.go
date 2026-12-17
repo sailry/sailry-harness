@@ -2,44 +2,31 @@
 package main
 
 import (
-	"encoding/json"
+	"fmt"
 	"io"
 	"os"
-	"path/filepath"
+	"runtime"
 
 	"github.com/sailry/sailry-harness/internal/node/externalbrowser/tabbridge"
 )
 
-// Print registration data only on explicit request. The browser invokes
-// the normal stdio protocol with its extension origin as the sole argument.
-func manifest(out io.Writer) error {
-	executable, err := os.Executable()
-	if err != nil {
-		return err
-	}
-	path, err := filepath.Abs(executable)
-	if err != nil {
-		return err
-	}
-	enc := json.NewEncoder(out)
-	enc.SetIndent("", "  ")
-	return enc.Encode(map[string]any{
-		"name":            "com.sailry.tab",
-		"description":     "Sailry single-tab bridge",
-		"path":            path,
-		"type":            "stdio",
-		"allowed_origins": []string{tabbridge.Origin},
-	})
-}
+func manifest(out io.Writer) error { return tabbridge.Manifest(out) }
 
 func main() {
+	if len(os.Args) == 3 && os.Args[1] == "--install" {
+		if err := tabbridge.Install(os.Args[2]); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
 	if len(os.Args) == 2 && os.Args[1] == "--manifest" {
 		if manifest(os.Stdout) != nil {
 			os.Exit(1)
 		}
 		return
 	}
-	if len(os.Args) != 2 || tabbridge.Host(os.Args[1], os.Stdin, os.Stdout) != nil {
+	if !tabbridge.ValidInvocation(os.Args[1:], runtime.GOOS) || tabbridge.Host(os.Args[1], os.Stdin, os.Stdout) != nil {
 		os.Exit(1)
 	}
 }

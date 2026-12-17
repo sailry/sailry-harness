@@ -374,7 +374,22 @@ func TestHeadlessBotEmptyCardAndGroupTabsAndChannelDialog(t *testing.T) {
 	if _, ok := tt.AccessByRole(ui.RoleButton, i18n.In("en", "more")); ok {
 		t.Fatal("the inspector still duplicates header actions in an overflow menu")
 	}
+	checkHistory := func(session viewapi.Session) {
+		t.Helper()
+		if mountedSpec.HideHistory || mountedSpec.HideNewSession || mountedSpec.ReadOnlyHistory == nil || !mountedSpec.Match(session) || mountedSpec.ReadOnlyHistory(session) {
+			t.Fatal("expected one writable current session with history controls")
+		}
+		session.Archived = true
+		if mountedSpec.Match(session) || !mountedSpec.ReadOnlyHistory(session) {
+			t.Fatal("archived conversation must only match read-only history")
+		}
+		session.Association.ID = "other"
+		if mountedSpec.ReadOnlyHistory(session) {
+			t.Fatal("another contact leaked into history")
+		}
+	}
 	ctrl.mountConversation(botContact)
+	checkHistory(viewapi.Session{ID: protocol.NewSessionID(), Association: &protocol.ConversationAssociation{Namespace: bot.DefaultAssociationNamespace, Kind: bot.BotDeskAssociation, ID: roleID.String()}, Roles: protocol.RoleSnapshot{Profiles: snap.Roles}})
 	if mountedSpec.HideModelControls {
 		t.Fatal("Bot conversation should expose model controls (HideModelControls=false)")
 	}
@@ -388,6 +403,7 @@ func TestHeadlessBotEmptyCardAndGroupTabsAndChannelDialog(t *testing.T) {
 	// 2. Each section can collapse without replacing its siblings.
 	groupContact := ctrl.contactByKey["team:"+teamID.String()]
 	ctrl.mountConversation(groupContact)
+	checkHistory(viewapi.Session{ID: protocol.NewSessionID(), Association: &protocol.ConversationAssociation{Namespace: bot.DefaultAssociationNamespace, Kind: bot.SquadDeskAssociation, ID: teamID.String()}, Roles: protocol.RoleSnapshot{Team: &protocol.TeamReference{ID: teamID}}})
 	if !mountedSpec.HideModelControls {
 		t.Fatal("Group conversation should keep HideModelControls=true")
 	}
@@ -871,8 +887,10 @@ func TestWithSidebarEmbedDefaultsAndSlotProjection(t *testing.T) {
 	if sec.Rows[0].Title != "Architect" {
 		t.Fatalf("Rows[0].Title = %q, want Architect", sec.Rows[0].Title)
 	}
-	if !sec.Rows[0].Collapsible || sec.Rows[0].Add == nil || sec.Rows[0].ChildLimit != 5 {
-		t.Fatalf("Rows[0] collapsible tree fields = {Collapsible:%v Add:%v ChildLimit:%d}, want true/non-nil/5", sec.Rows[0].Collapsible, sec.Rows[0].Add != nil, sec.Rows[0].ChildLimit)
+	for _, row := range sec.Rows {
+		if row.Collapsible || row.Add != nil || len(row.Children) != 0 {
+			t.Fatalf("unexpected contact tree: %+v", row)
+		}
 	}
 	// Clicking Open selects the contact.
 	sec.Rows[1].Open()
@@ -902,97 +920,6 @@ func TestWithSidebarEmbedDefaultsAndSlotProjection(t *testing.T) {
 	ttShell.Frame()
 	if !app.Sidebar.SectionShown {
 		t.Fatal("navigating to HideRail page:bot must keep shared conversation sidebar shown")
-	}
-}
-
-func TestBotSidebarChildSessionTitlesAndRelativeAge(t *testing.T) {
-	roleID := protocol.NewRoleID()
-	sReal := protocol.NewSessionID()
-	sGenericWithPreview := protocol.NewSessionID()
-	sGenericEmpty := protocol.NewSessionID()
-	sRunning := protocol.NewSessionID()
-
-	now := time.Now()
-	twoDaysAgo := now.Add(-48 * time.Hour).UnixMilli()
-	p := &controller{
-		cfg: defaultConfig(),
-		contacts: []ContactView{
-			{
-				Kind:        "bot",
-				ID:          roleID.String(),
-				Key:         "role:" + roleID.String(),
-				Name:        "Architect",
-				Description: "System architect",
-				Sessions: []viewapi.Session{
-					{ID: sReal, Activity: protocol.ActivitySummary{Title: "Refactor sidebar layout", Run: &protocol.ConversationRun{FinishedMs: &twoDaysAgo}}},
-					{ID: sGenericWithPreview, Activity: protocol.ActivitySummary{Title: "Architect", Run: &protocol.ConversationRun{FinishedMs: &twoDaysAgo}}},
-					{ID: sGenericEmpty, Activity: protocol.ActivitySummary{Title: "Architect", Run: &protocol.ConversationRun{FinishedMs: &twoDaysAgo}}},
-					{ID: sRunning, Activity: protocol.ActivitySummary{
-						Title: "Active migration",
-						Run:   &protocol.ConversationRun{Status: protocol.ConversationStatusRunning, StartedMs: &twoDaysAgo},
-					}},
-				},
-			},
-		},
-		sessionPreviews: map[protocol.SessionID]sessionPreviewEntry{
-			sGenericWithPreview: {text: "Help me review the deployment script"},
-		},
-	}
-
-	cat := i18n.New(Locales)
-	var sections []shell.SidebarSection
-	var convFallback string
-	tt := ui.NewTester(func(c *ui.Context) {
-		i18n.Bind(c, cat)
-		convFallback = i18n.T(c, "conversation")
-		sections = p.sidebarSections(c)
-		for _, row := range sections[0].Rows[0].Children {
-			if row.Trailing != nil {
-				ui.Row(c.Key(row.Key)).Children(func() { row.Trailing(c) })
-			}
-		}
-	}, 400, 300)
-	tt.Frame()
-
-	if !tt.HasText("2d") || !tt.HasText(i18n.In("en", "activity_running")) {
-		t.Fatalf("expected idle age and running indicator at the end of child rows: %q", tt.Texts())
-	}
-	if len(sections) != 1 || len(sections[0].Rows) != 1 {
-		t.Fatalf("unexpected sections/rows: %+v", sections)
-	}
-	if !sections[0].Rows[0].DefaultOpen {
-		t.Fatal("the first session list should be visible without a disclosure click")
-	}
-	children := sections[0].Rows[0].Children
-	if len(children) != 4 {
-		t.Fatalf("len(children) = %d, want 4", len(children))
-	}
-	if children[0].Title != "Refactor sidebar layout" {
-		t.Fatalf("children[0].Title = %q, want real title", children[0].Title)
-	}
-	if children[1].Title != "Help me review the deployment script" {
-		t.Fatalf("children[1].Title = %q, want preview fallback instead of bot name", children[1].Title)
-	}
-	if children[1].Detail == children[1].Title {
-		t.Fatalf("children[1].Detail must not duplicate Line 1 title: %q", children[1].Detail)
-	}
-	if children[2].Title != convFallback {
-		t.Fatalf("children[2].Title = %q, want %q when generic title has no preview", children[2].Title, convFallback)
-	}
-	if !children[3].Running || children[3].Trailing == nil || children[3].Leading != nil {
-		t.Fatal("running session needs a trailing indicator and a clear guide")
-	}
-	if sections[0].HeaderActions == nil {
-		t.Fatal("Bots section must expose filter/sort HeaderActions")
-	}
-	if children[0].MenuBuilder == nil || children[0].OnRename == nil {
-		t.Fatal("Bot child session must expose MenuBuilder and OnRename")
-	}
-	if sections[0].Rows[0].Drag == nil || sections[0].Rows[0].Drag.Target.Kind != PaneKind {
-		t.Fatalf("Bot parent row must expose Drag with PaneKind, got %+v", sections[0].Rows[0].Drag)
-	}
-	if children[0].Drag == nil || children[0].Drag.Target.Kind != PaneKind {
-		t.Fatalf("Bot child session row must expose Drag with PaneKind, got %+v", children[0].Drag)
 	}
 }
 
@@ -1118,7 +1045,7 @@ func TestSidebarInspectorOptIn(t *testing.T) {
 		}
 		ctrl := newController(t.Context(), viewapi.Services{}, func() bool { return true }, cfg, nil)
 		ctrl.contactByKey = map[string]ContactView{ct.Key: ct}
-		ctrl.selectSidebarContact(ct, protocol.SessionID{})
+		ctrl.selectSidebarContact(ct)
 		if (ctrl.pendingInspector != "") != enabled || enabled && ctrl.pendingInspector != ctrl.panelScope() {
 			t.Fatalf("unexpected overview for opt-in %t: %q", enabled, ctrl.pendingInspector)
 		}

@@ -22,7 +22,7 @@ func TestManifest(t *testing.T) {
 	if err := json.Unmarshal(output.Bytes(), &got); err != nil {
 		t.Fatal(err)
 	}
-	if got.Name != "com.sailry.tab" || got.Description == "" || got.Type != "stdio" || len(got.Origins) != 1 || got.Origins[0] != tabbridge.Origin {
+	if got.Name != "com.sailry.tab" || got.Description == "" || got.Type != "stdio" || len(got.Origins) != 3 || got.Origins[2] != tabbridge.EdgeStoreOrigin || got.Origins[0] != tabbridge.Origin || got.Origins[1] != tabbridge.ChromeStoreOrigin {
 		t.Fatalf("unexpected registration: %+v", got)
 	}
 	executable, err := os.Executable()

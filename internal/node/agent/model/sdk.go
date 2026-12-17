@@ -221,7 +221,13 @@ func (transport responseTransport) RoundTrip(request *http.Request) (*http.Respo
 		markLargeHTTP1Used(owner)
 	}
 	captureDispatch(owner)
-	response, err := wire.RoundTrip(request.WithContext(owner))
+	var response *http.Response
+	var err error
+	if wire == modelTransport() {
+		response, err = modelConnections.roundTrip(modelTransport(), request.WithContext(owner))
+	} else {
+		response, err = wire.RoundTrip(request.WithContext(owner))
+	}
 	// Receiving headers ends the dispatch wait. Time spent by the consumer
 	// between reads is local work and does not indicate a silent peer.
 	headersInTime := timer.Stop()
@@ -261,7 +267,7 @@ func (transport responseTransport) RoundTrip(request *http.Request) (*http.Respo
 // are retired before typical gateway idle windows close them.
 var modelTransport = sync.OnceValue(func() *http.Transport {
 	transport := netproxy.Transport().Clone()
-	transport.IdleConnTimeout = 30 * time.Second
+	transport.IdleConnTimeout = modelIdleTimeout
 	transport.MaxIdleConnsPerHost = 16
 	transport.HTTP2 = &http.HTTP2Config{SendPingTimeout: 15 * time.Second, PingTimeout: 10 * time.Second}
 	return transport
