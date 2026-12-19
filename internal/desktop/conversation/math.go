@@ -6,10 +6,10 @@ import (
 	"sync"
 
 	"github.com/caelyreth/untie"
-	untiemygo "github.com/caelyreth/untie/contrib/mygo"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown/parser"
 	"github.com/sailry/sailry-harness/internal/desktop/markdown"
+	"github.com/sailry/sailry-harness/internal/desktop/mathview"
 )
 
 // Math in replies is typeset natively by Untie (no WebView).
@@ -27,13 +27,13 @@ const mathCache = 512
 
 // mathRenderer is the one renderer of the process, made on first use: its layouts
 // carry no color, so light and dark and every conversation share them.
-var mathRenderer = sync.OnceValue(func() *untiemygo.Renderer {
+var mathRenderer = sync.OnceValue(func() *mathview.Renderer {
 	fonts, err := untie.LoadMathFont(mathFont)
 	if err != nil {
 		slog.Error("math font unreadable", "error", err)
 		return nil
 	}
-	r, err := untiemygo.New(fonts, untiemygo.Options{CacheEntries: mathCache})
+	r, err := mathview.New(fonts, mathCache)
 	if err != nil {
 		slog.Error("math renderer unavailable", "error", err)
 		return nil
@@ -52,11 +52,7 @@ func bindMath(o *markdown.Options) {
 	}
 	o.Extensions |= parser.ExtMath | parser.ExtDollarMath
 	o.Math = func(c *ui.Context, source string) {
-		if renderer := mathRenderer(); renderer != nil {
-			renderer.DisplayMath(c, source)
-		} else {
-			ui.Text(c, source)
-		}
+		mathview.Display(c, mathRenderer(), source)
 	}
 	o.InlineMath = func(source string, size float32) (markdown.InlineObject, bool) {
 		return mathRenderer().InlineMath(source, size)
