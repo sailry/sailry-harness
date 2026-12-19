@@ -149,9 +149,9 @@ type Command struct {
 
 // activity is the State's part for the strip: which popovers are open.
 type activity struct {
-	progress, commands, children bool
-	badges                       map[string]*bool
-	command                      string // the command row open
+	progress, commands, services, children bool
+	badges                                 map[string]*bool
+	command                                string // the command row open
 }
 
 // activity builds the strip: min_h_7, px_4, gap_2, inset from the surface
@@ -159,18 +159,20 @@ type activity struct {
 func (s *State) activity(c *ui.Context, ctx *Context, actions Actions) {
 	a := ctx.Activity
 	ui.Row(c.Key("activity")).FillWidth().MinHeight(28).PaddingX(16).Gap(8).Wrap().AlignItems(ui.Center).Children(func() {
-		if a.ResourceBadge != nil {
-			s.badge(c, *a.ResourceBadge, actions)
-		}
-		for _, b := range a.Badges {
-			s.badge(c, b, actions)
-		}
-		s.progress(c, a.Progress, a.Connected && !a.Unsynced)
-		s.commandActivity(c, a, actions)
-		if !ctx.Readonly {
-			s.subagents(c, a, actions)
-		}
-		ui.Spacer(c)
+		// Scroll activity in the space left by the pinned interaction controls.
+		capsuleRow(c.Key("running")).Grow(1).Basis(0).Height(28).AlignItems(ui.Center).Children(func() {
+			if a.ResourceBadge != nil {
+				s.badge(c, *a.ResourceBadge, actions)
+			}
+			for _, b := range a.Badges {
+				s.badge(c, b, actions)
+			}
+			s.progress(c, a.Progress, a.Connected && !a.Unsynced)
+			s.commandActivity(c, a, actions)
+			if !ctx.Readonly {
+				s.subagents(c, a, actions)
+			}
+		})
 		s.draftRecovery(c, ctx)
 		in := ctx.Interactions
 		if len(in.Approvals) > 0 {
@@ -356,7 +358,7 @@ func (s *State) commandActivity(c *ui.Context, a Activity, actions Actions) {
 		}
 	}
 	if len(running) == 0 {
-		s.act.commands = false
+		s.act.commands, s.act.services = false, false
 		return
 	}
 	label := count(c, "background_one", "background_count", len(running))
@@ -381,15 +383,6 @@ type service struct {
 	port    int
 	command string
 }
-
-// serviceRows is how many ports show at once; more scroll down. The ports'
-// column is servicesHeight high at most: that many capsules, serviceGap
-// apart.
-const (
-	serviceRows    = 3
-	serviceGap     = 4
-	servicesHeight = serviceRows*28 + (serviceRows-1)*serviceGap
-)
 
 // serviceList is the ports the running commands listen on, each once, in
 // the commands' order, with the first command serving it on one line.
@@ -422,23 +415,27 @@ func (s *State) serviceState(port int) (string, bool) {
 	return label, busy
 }
 
-// services is the ports the running commands listen on, a one-line capsule
-// each, one under another in a column that scrolls past serviceRows; a
-// press opens the service. A capsule shows the port, its command only
-// described to assistive technology. The keys carry the composer: a split
-// shows several strips in one window, and two of them may list the same
-// port.
+// A single port opens directly. Multiple ports share one activity chip
+// and the same anchored, scrollable list layout as background commands.
 func (s *State) services(c *ui.Context, running []Command, connected bool, actions Actions) {
 	list := serviceList(running)
-	if len(list) == 0 {
+	if len(list) < 2 {
+		s.act.services = false
+		if len(list) == 1 {
+			s.serviceButton(c, list[0], connected, actions, false)
+		}
 		return
 	}
-	ui.Scroll(c.Key(s.serviceKey("services"))).Label(i18n.T(c, "port_mappings")).MaxHeight(servicesHeight).Shrink(0).
-		Gap(serviceGap).Children(func() {
-		for _, item := range list {
-			s.serviceChip(c, item, connected, actions)
-		}
-	})
+	label := i18n.T(c, "port_count", "count", len(list))
+	trigger := working(c.Key(s.serviceKey("services")), icons.Globe, label, false, s.act.services).
+		OnClick(func() { s.act.services = !s.act.services })
+	placeStart(kit.Popover(c, trigger, &s.act.services, func() {
+		ui.Scroll(c.Key("service-rows")).MaxHeight(320).Gap(4).Children(func() {
+			for _, item := range list {
+				s.serviceButton(c, item, connected, actions, true)
+			}
+		})
+	}), trigger, 208, 8, 0)
 }
 
 // serviceKey names one of this composer's port elements.
@@ -446,19 +443,30 @@ func (s *State) serviceKey(name string) string {
 	return fmt.Sprintf("composer-%p-%s", s, name)
 }
 
-// serviceChip is a port's capsule: the globe, or the loader while its
-// forward opens, and the port; a press opens the service.
-func (s *State) serviceChip(c *ui.Context, item service, connected bool, actions Actions) {
+// serviceButton keeps the direct chip and each list row on the same
+// forward, busy state and accessible command description.
+func (s *State) serviceButton(c *ui.Context, item service, connected bool, actions Actions, row bool) {
 	label, busy := s.serviceState(item.port)
 	name := i18n.T(c, "port_mappings") + ": " + strconv.Itoa(item.port)
-	chipLook(c, ui.ButtonBase(c.Key(s.serviceKey("service-"+strconv.Itoa(item.port)))).Label(name), false, func() {
+	key := c.Key(s.serviceKey("service-" + strconv.Itoa(item.port)))
+	content := func() {
 		if busy {
 			kit.Loader(c, chipIcon)
 		} else {
 			ui.Icon(c, icons.Globe).FontSize(chipIcon)
 		}
 		chipText(c, label)
-	}).Disabled(!connected || busy).Description(item.command).OnClick(func() { actions.OpenService(item.port) })
+	}
+	var button ui.Element
+	if row {
+		button = kit.Ghost(key, name, false).FillWidth().Height(26).PaddingX(8).Gap(8).Justify(ui.Start).Children(content)
+	} else {
+		button = chipLook(c, ui.ButtonBase(key).Label(name), false, content).PaddingX(7)
+	}
+	button.Disabled(!connected || busy).Description(item.command).OnClick(func() {
+		s.act.services = false
+		actions.OpenService(item.port)
+	})
 }
 
 // commandRow is the status icon, the command (a click shows its output), the

@@ -324,14 +324,20 @@ type Capsule struct {
 	OnClick func()
 }
 
+// capsuleRow keeps chips on one line, fading the edges with more to scroll.
+func capsuleRow(c *ui.Context) ui.Element {
+	row := ui.ScrollHorizontal(c).MinWidth(0).Gap(8).Scrollbars(false)
+	scroll := ui.Local(row, "scroll", func() *ui.ScrollState { return &ui.ScrollState{} })
+	row.TrackScroll(*scroll)
+	kit.ScrollFadeMask(row, (*scroll).X, (*scroll).MaxX, 90, 0.06)
+	return row
+}
+
 // CapsuleStrip lays a host's capsules over the composer on one line, inset
 // 16 to the input's text: wider than the composer, it scrolls sideways
 // without a bar, and fades out at an edge with more past it.
 func CapsuleStrip(c *ui.Context, capsules []Capsule) ui.Element {
-	row := ui.ScrollHorizontal(c.Key("capsules")).FillWidth().MinWidth(0).PaddingX(16).Gap(8).Scrollbars(false)
-	scroll := ui.Local(row, "scroll", func() *ui.ScrollState { return &ui.ScrollState{} })
-	row.TrackScroll(*scroll)
-	kit.ScrollFadeMask(row, (*scroll).X, (*scroll).MaxX, 90, 0.06)
+	row := capsuleRow(c.Key("capsules")).FillWidth().PaddingX(16)
 	row.Children(func() {
 		for i, capsule := range capsules {
 			b := ui.ButtonBase(c.Key(i)).Label(capsule.Label).Cursor(ui.CursorPointer).OnClick(capsule.OnClick)

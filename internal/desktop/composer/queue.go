@@ -227,7 +227,7 @@ func (s *State) queueTray(c *ui.Context, ctx *Context, actions Actions) {
 			fill := p.Primary.Alpha(tint).Over(p.Sidebar)
 			folds := waiting(ctx) > 1
 			open := !folds || s.queueOpen || q.editing != ""
-			tray := ui.Column(c.Key("queue")).Absolute().Left(8).Right(8).Bottom(0).Padding(4, 4, 4+tuck, 4).Radius(r, r, below, below)
+			tray := ui.Column(c.Key("queue")).Absolute().Left(16).Right(16).Bottom(0).Padding(4, 4, 4+tuck, 4).Radius(r, r, below, below)
 			kit.Frost(c, tray, fill, kit.SurfaceTint).Bind(&s.queueBox).Label(i18n.T(c, "queue_count", "count", len(ctx.Queue))).
 				Transition(trayMotion).DrawOver(func(*ui.Painter, ui.Rect) {
 				if d := room() - held; d > 0.5 || d < -0.5 {
