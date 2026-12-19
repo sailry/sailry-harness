@@ -206,7 +206,22 @@ func OverviewPanelButton(c *ui.Context, s *OverviewState, o *Overview, size floa
 		s.open = false
 		s.sync(o)
 	}
-	ui.Dynamic(func() { s.observeOverview(); overviewButton(c, s, o, size, shown, toggle) })
+	// Focusing another pane republishes its inventory between pointer down
+	// and up. Keep the trigger mounted unless its own presentation changed.
+	type presentation struct {
+		title                        string
+		icon                         *ui.SVG
+		badge, added, removed        int
+		available, active, attention bool
+	}
+	ui.DynamicOn(func() presentation {
+		s.observeOverview()
+		v := presentation{title: o.Title, icon: o.Icon, badge: o.Badge, available: OverviewCardShown(o), active: o.Active, attention: o.Attention}
+		if git := o.GitChanges; git != nil {
+			v.added, v.removed = git.Added, git.Removed
+		}
+		return v
+	}, func(presentation) { overviewButton(c, s, o, size, shown, toggle) })
 }
 
 func overviewButton(c *ui.Context, s *OverviewState, o *Overview, size float32, shown bool, toggle func()) {

@@ -4,6 +4,7 @@ package composer
 
 import (
 	"fmt"
+	"reflect"
 	"strconv"
 	"strings"
 	"time"
@@ -172,10 +173,18 @@ func (s *State) activity(c *ui.Context, ctx *Context, actions Actions) {
 			})
 		})
 		ui.Dynamic(func() { s.observe(ActivityPart); s.draftRecovery(c, ctx) })
-		ui.Dynamic(func() {
+		// An unchanged question owns a live text editor. Do not replace it on
+		// every feed notification. Receipts and approvals can carry new callbacks.
+		requests := ui.NewMemoFunc(func() Interactions {
 			s.observe(InteractionPart)
+			return ctx.Interactions
+		}, func(a, b Interactions) bool {
+			return a.Question != nil && b.Question != nil && a.Question.Check == nil && b.Question.Check == nil &&
+				len(a.Approvals)+len(b.Approvals)+len(a.QuestionReceipts)+len(b.QuestionReceipts) == 0 && reflect.DeepEqual(*a.Question, *b.Question)
+		})
+		ui.Dynamic(func() {
 			a := ctx.Activity
-			in := ctx.Interactions
+			in := requests.Get()
 			s.offer(in.Approvals, in.Question)
 			if len(in.Approvals) > 0 {
 				s.approvals(c, in.Approvals, actions)
@@ -508,16 +517,22 @@ func (s *State) commandRow(c *ui.Context, cmd Command, connected bool, actions A
 			})
 			clock := activityClock(c)
 			ui.Text(func() string { return conversation.Elapsed(clock.Get().Sub(cmd.Started)) }).Style(style.FontSize(kit.CaptionFont), style.NoShrink(true), style.TextColor(p.MutedForeground))
-			ui.Dynamic(func() {
-				icon := icons.ChevronRight
-				switch {
-				case hovered.Get():
-					icon = icons.Square
-				case open:
-					icon = icons.ChevronDown
-				}
-				kit.IconButton(c, icon, i18n.T(c, "background_end"), 24, false).
-					Disabled(!connected || cmd.Status == CommandStopping || s.ActivityCallbacks != nil && s.ActivityCallbacks.CommandBusy != nil && s.ActivityCallbacks.CommandBusy(cmd.ID)).OnClick(func() { actions.StopCommand(cmd.ID) })
+			// Keep the pointer target alive when entering the row changes its glyph.
+			label := i18n.T(c, "background_end")
+			stop := kit.Ghost(c, label, false).Style(style.Size(24)).
+				Disabled(!connected || cmd.Status == CommandStopping || s.ActivityCallbacks != nil && s.ActivityCallbacks.CommandBusy != nil && s.ActivityCallbacks.CommandBusy(cmd.ID)).OnClick(func() { actions.StopCommand(cmd.ID) })
+			kit.Tooltip(c, stop, label)
+			stop.Children(func() {
+				ui.Dynamic(func() {
+					icon := icons.ChevronRight
+					switch {
+					case hovered.Get():
+						icon = icons.Square
+					case open:
+						icon = icons.ChevronDown
+					}
+					ui.Icon(icon).Style(style.FontSize(kit.IconFont))
+				})
 			})
 		})
 		if open && s.ActivityCallbacks != nil && s.ActivityCallbacks.CommandError != nil && s.ActivityCallbacks.CommandError(cmd.ID) {
