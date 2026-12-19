@@ -2127,6 +2127,7 @@ meter_title: 컨텍스트
 meter_used_percent: '%{value} 사용'
 meter_compact_at: '%{value}에서 자동 압축'
 meter_session_usage: 세션 사용량
+meter_bot_usage: 봇 사용량
 meter_session_time: 활성 시간
 meter_connection: 연결 평균
 meter_execution_node: 실행 호스트
@@ -2156,6 +2157,11 @@ meter_first_response: TTFT
 meter_request_time: 요청 시간
 meter_output_speed: 생성 속도
 meter_cache_hit: 캐시 적중
+meter_request_cache: 최근 요청 캐시 적중률
+meter_session_cache: 세션 캐시 적중률
+meter_session_tokens: 세션 토큰
+meter_bot_tokens: 봇 토큰
+meter_total_with_bots: 총 토큰(하위 에이전트 포함)
 meter_cache_read: 캐시 읽기
 composer_cache_hit: 캐시 히트율
 meter_input_note: 입력에 캐시 읽기 포함

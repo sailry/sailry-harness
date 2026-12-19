@@ -486,15 +486,16 @@ func contextSummary(c *ui.Context, s *ContextMeterState, d *ContextStats) {
 					FontFeatures("tnum").SingleLine().Shrink(0).TextColor(p.MutedForeground)
 			})
 			ui.Progress(c.Key("bar"), max(percent, 0)/100).FillWidth().Height(4).Label(i18n.T(c, "meter_title"))
-			var notes []string
-			if d.Threshold > 0 {
-				notes = append(notes, strings.ReplaceAll(i18n.T(c, "meter_compact_at"), "%{value}", contextBoundLabel(d.Threshold)))
-			}
-			if rate, ok := CacheHitRate(d.CurrentInput, d.CurrentCached); ok {
-				notes = append(notes, i18n.T(c, "meter_cache_hit")+" "+CacheHitLabel(rate))
-			}
-			if len(notes) > 0 {
-				ui.Text(c.Key("notes"), strings.Join(notes, " · ")).FontSize(kit.CaptionFont).TextColor(p.MutedForeground)
+			rate, hasRate := CacheHitRate(d.CurrentInput, d.CurrentCached)
+			if d.Threshold > 0 || hasRate {
+				ui.Row(c.Key("notes")).FillWidth().Wrap().Gap(8).Justify(ui.SpaceBetween).Children(func() {
+					if d.Threshold > 0 {
+						ui.Text(c, i18n.T(c, "meter_compact_at", "value", contextBoundLabel(d.Threshold))).FontSize(kit.RowFont).TextColor(p.MutedForeground)
+					}
+					if hasRate {
+						ui.Text(c, i18n.T(c, "meter_request_cache")+" "+CacheHitLabel(rate)).FontSize(kit.RowFont).FontFeatures("tnum").TextColor(p.MutedForeground)
+					}
+				})
 			}
 		})
 		contextPace(c, d)
@@ -518,9 +519,13 @@ func contextPace(c *ui.Context, d *ContextStats) {
 	if d.Turns != nil {
 		turns = fmt.Sprint(*d.Turns)
 	}
+	tokenLabel := i18n.T(c, "meter_session_tokens")
+	if d.RunCount > 1 {
+		tokenLabel = i18n.T(c, "meter_bot_tokens")
+	}
 	tiles := [4][2]string{
 		{i18n.T(c, "meter_first_response"), first}, {contextTPSLabel, speed},
-		{i18n.T(c, "composer_turns"), turns}, {i18n.T(c, "composer_tokens"), d.totalTokens()},
+		{i18n.T(c, "composer_turns"), turns}, {tokenLabel, d.totalTokens()},
 	}
 	ui.Column(c.Key("pace")).FillWidth().Gap(8).Children(func() {
 		for row := 0; row < 4; row += 2 {
@@ -605,12 +610,16 @@ func CacheHitRate(input, cached *uint64) (float64, bool) {
 	return float64(*cached) * 100 / float64(*input), true
 }
 
-// CacheHitLabel preserves one decimal place for small rates across surfaces.
+// Reserve the two endpoints for actual zero and full cache hits.
 func CacheHitLabel(rate float64) string {
-	if rate < 10 {
-		return fmt.Sprintf("%.1f%%", math.Round(rate*10)/10)
+	rounded := math.Round(rate*10) / 10
+	if rounded == 100 && rate < 100 {
+		return ">99.9%"
 	}
-	return fmt.Sprintf("%.0f%%", math.Round(rate))
+	if rounded == 0 && rate > 0 {
+		return "<0.1%"
+	}
+	return fmt.Sprintf("%.1f%%", rounded)
 }
 
 func contextBoundLabel(n uint64) string {

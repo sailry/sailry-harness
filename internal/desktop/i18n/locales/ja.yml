@@ -2127,6 +2127,7 @@ meter_title: コンテキスト
 meter_used_percent: '%{value} 使用'
 meter_compact_at: '%{value} で自動圧縮'
 meter_session_usage: セッション使用量
+meter_bot_usage: ボットの使用量
 meter_session_time: 稼働時間
 meter_connection: 接続平均
 meter_execution_node: 実行ホスト
@@ -2156,6 +2157,11 @@ meter_first_response: TTFT
 meter_request_time: リクエスト時間
 meter_output_speed: 生成速度
 meter_cache_hit: キャッシュ命中
+meter_request_cache: 直近のキャッシュ命中率
+meter_session_cache: セッションのキャッシュ命中率
+meter_session_tokens: セッショントークン
+meter_bot_tokens: ボットのトークン
+meter_total_with_bots: 総トークン（子を含む）
 meter_cache_read: キャッシュ読み取り
 composer_cache_hit: キャッシュヒット率
 meter_input_note: 入力にはキャッシュ読み取りを含みます

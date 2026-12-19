@@ -126,7 +126,7 @@ func TestComposerMetricsCompleteSession(t *testing.T) {
 
 	// Tokens: combined 12.5k + 5.0k = 17.5k
 	tok, ok := findMetric(metrics, "statistics:composer_tokens")
-	if !ok || tok.Order != 0 || tok.Icon != icons.ChartPie || tok.Value != "17.5k" {
+	if !ok || tok.Order != 0 || tok.Icon != icons.ChartPie || tok.Label != "Tokens incl. subagents" || tok.Value != "17.5k" {
 		t.Fatalf("unexpected tokens metric: %+v", tok)
 	}
 	if len(tok.Rows) != 2 || tok.Rows[0].Value != "12.5k" || tok.Rows[1].Value != "5.0k" {
@@ -153,7 +153,7 @@ func TestComposerMetricsCompleteSession(t *testing.T) {
 
 	// Cache: own session only = 7500 / 10000 = 75%
 	cacheM, ok := findMetric(metrics, "statistics:composer_cache")
-	if !ok || cacheM.Order != 30 || cacheM.Icon != icons.MemoryStick || cacheM.Value != "75%" {
+	if !ok || cacheM.Order != 30 || cacheM.Icon != icons.MemoryStick || cacheM.Label != "Session cache hit rate" || cacheM.Value != "75.0%" {
 		t.Fatalf("unexpected cache metric: %+v", cacheM)
 	}
 	if len(cacheM.Rows) != 3 || cacheM.Rows[0].Value != "7.5k" || cacheM.Rows[1].Value != "2.5k" || cacheM.Rows[2].Value != "10.0k" {
@@ -167,6 +167,23 @@ func TestComposerMetricsCompleteSession(t *testing.T) {
 	}
 	if len(turnsM.Rows) != 1 || turnsM.Rows[0].Value != "6" {
 		t.Fatalf("unexpected turns rows: %+v", turnsM.Rows)
+	}
+}
+
+func TestComposerUsageScopes(t *testing.T) {
+	tr := testT(t, "zh-CN")
+	stats := &protocol.ConversationStatistics{
+		Responses: 1, Usage: &protocol.ConversationUsage{Input: 1000, CachedInput: 810, Output: 50},
+	}
+	stats.Observations.CacheRead = &stats.Usage.CachedInput
+	for _, tc := range []struct{ label, value string }{{"总 Token", "1.1k"}, {"总 Token（含子代理）", "2.1k"}} {
+		metrics := buildComposerMetrics(true, stats, tr)
+		tokens, _ := findMetric(metrics, "statistics:composer_tokens")
+		cache, _ := findMetric(metrics, "statistics:composer_cache")
+		if tokens.Label != tc.label || tokens.Value != tc.value || cache.Label != "会话缓存率" || cache.Value != "81.0%" {
+			t.Fatalf("tokens: %+v, session cache: %+v", tokens, cache)
+		}
+		stats.Delegated = protocol.UsageMetrics{Responses: 1, Tokens: &protocol.ConversationUsage{Input: 1000, CachedInput: 1000}}
 	}
 }
 

@@ -2127,6 +2127,7 @@ meter_title: 上下文
 meter_used_percent: 已用 %{value}
 meter_compact_at: 达到 %{value} 时自动压缩
 meter_session_usage: 会话用量
+meter_bot_usage: 代理用量
 meter_session_time: 会话耗时
 meter_connection: 连接均值
 meter_execution_node: 执行端
@@ -2156,6 +2157,11 @@ meter_first_response: TTFT
 meter_request_time: 请求耗时
 meter_output_speed: 生成速度
 meter_cache_hit: 缓存命中
+meter_request_cache: 本次缓存命中
+meter_session_cache: 会话缓存率
+meter_session_tokens: 本会话 Token
+meter_bot_tokens: 本代理 Token
+meter_total_with_bots: 总 Token（含子代理）
 meter_cache_read: 缓存读取
 composer_cache_hit: 命中率
 meter_input_note: 累计输入包含缓存读取

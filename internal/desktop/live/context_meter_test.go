@@ -202,7 +202,7 @@ func TestContextMeterFollowsConversationUpdates(t *testing.T) {
 			tester.Advance(80 * time.Millisecond)
 			tester.Frame()
 		}
-		for _, value := range []string{"Compacts at 800k · Cache hit 60%"} {
+		for _, value := range []string{"Compacts at 800k", "Last request hit rate 60.0%"} {
 			if !tester.HasText(value) {
 				t.Errorf("missing cache usage %q in %q", value, tester.Texts())
 			}

@@ -174,10 +174,14 @@ func buildComposerMetrics(hasMessages bool, stats *protocol.ConversationStatisti
 		if partialTokens {
 			rows = append(rows, coverageRow(own.reported+child.reported, own.responses+child.responses))
 		}
+		label := t("usage_total_tokens")
+		if child.responses > 0 || child.total > 0 {
+			label = t("meter_total_with_bots")
+		}
 		metrics = append(metrics, conversation.Metric{
 			ID:    packageName + ":" + composerTokensID,
 			Order: composerTokensOrd,
-			Label: t("composer_tokens"),
+			Label: label,
 			Icon:  icons.ChartPie,
 			Value: tokVal,
 			Rows:  rows,
@@ -246,7 +250,7 @@ func buildComposerMetrics(hasMessages bool, stats *protocol.ConversationStatisti
 		metrics = append(metrics, conversation.Metric{
 			ID:    packageName + ":" + composerCacheID,
 			Order: composerCacheOrd,
-			Label: t("composer_cache"),
+			Label: t("meter_session_cache"),
 			Icon:  icons.MemoryStick,
 			Value: cacheVal,
 			Rows:  rows,

@@ -416,7 +416,11 @@ func contextUsage(c *ui.Context, s *ContextMeterState, d *ContextStats) {
 	if d.Input != nil && d.Output != nil {
 		figures = append(figures, contextFigure{label: i18n.T(c, "meter_tokens"), value: d.totalTokens()})
 	}
-	contextSection(c, "usage", i18n.T(c, "meter_session_usage"), strings.Join(aside, " · "), false, func() {
+	title := i18n.T(c, "meter_session_usage")
+	if d.RunCount > 1 {
+		title = i18n.T(c, "meter_bot_usage")
+	}
+	contextSection(c, "usage", title, strings.Join(aside, " · "), false, func() {
 		contextFigures(c, "usage", 20, figures)
 		contextCache(c, d)
 		if d.ToolCalls == nil && d.Children == 0 {
@@ -464,7 +468,11 @@ func contextCache(c *ui.Context, d *ContextStats) {
 	ui.Column(c.Key("cache-rows")).FillWidth().Children(func() {
 		if d.Input != nil {
 			note := i18n.T(c, "meter_input_note")
-			contextRow(c.Key("rate"), i18n.T(c, "composer_cache_hit"), rate, 0, rateNote)
+			label := i18n.T(c, "meter_session_cache")
+			if d.RunCount > 1 {
+				label = i18n.T(c, "composer_cache_hit")
+			}
+			contextRow(c.Key("rate"), label, rate, 0, rateNote)
 			contextRow(c.Key("hits"), i18n.T(c, "meter_cache_hit"), hits, 0, note)
 			// The statistics module owns the uncached-input label. Standalone
 			// meters can still name the quantity using the shared catalog.

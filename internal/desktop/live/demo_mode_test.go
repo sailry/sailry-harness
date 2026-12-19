@@ -908,8 +908,9 @@ func TestDemoMode(t *testing.T) {
 		}
 		occupied := int(usage.Context * float64(usage.Window))
 		count := conversation.Count
-		compacts := "Compacts at " + count(usage.Window*4/5) + " · Cache hit 86%"
-		shows("in the summary", count(occupied)+" / "+count(usage.Window), compacts, "TTFT", "600.0 ms", "TPS", "Turns", "Tokens")
+		compacts := "Compacts at " + count(usage.Window*4/5)
+		shows("in the summary", count(occupied)+" / "+count(usage.Window), compacts, "Last request hit rate 86.3%",
+			"TTFT", "600.0 ms", "TPS", "Turns", "Session tokens", count(usage.Tokens))
 		if tester.HasText(contextPanelSection["en"]) {
 			t.Error("the context summary shows session usage details")
 		}

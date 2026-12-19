@@ -272,7 +272,7 @@ func TestRequestRowsWarningsMissingVsZeroAndTSV(t *testing.T) {
 	if r0.cells[0].text != "14:50:00" {
 		t.Fatalf("today time = %q, want 14:50:00", r0.cells[0].text)
 	}
-	if r0.cells[4].text != "20%" || r0.cells[4].tone != toneWarning {
+	if r0.cells[4].text != "20.0%" || r0.cells[4].tone != toneWarning {
 		t.Fatalf("low cache cell = %+v", r0.cells[4])
 	}
 	if r0.cells[6].tone != toneWarning || r0.cells[7].tone != toneWarning {
@@ -291,7 +291,7 @@ func TestRequestRowsWarningsMissingVsZeroAndTSV(t *testing.T) {
 	}
 
 	tsv := formatRequestsTSV(rows, []int{0})
-	if !strings.Contains(tsv, "Fix race · Sailry\tclaude-sonnet · Anthropic\t1000\t20%\t250\t") || !strings.HasSuffix(tsv, "\t0.123456") {
+	if !strings.Contains(tsv, "Fix race · Sailry\tclaude-sonnet · Anthropic\t1000\t20.0%\t250\t") || !strings.HasSuffix(tsv, "\t0.123456") {
 		t.Fatalf("unexpected TSV: %q", tsv)
 	}
 }
@@ -365,7 +365,7 @@ func TestCacheCoverageAcrossSurfaces(t *testing.T) {
 		input, read, covered uint64
 		want                 string
 	}{
-		{12, 8, 1, "67%"}, {12, 0, 1, "0.0%"}, {1000, 25, 1, "2.5%"},
+		{12, 8, 1, "66.7%"}, {10_000, 9_999, 1, ">99.9%"}, {10_000, 10_000, 1, "100.0%"}, {12, 0, 1, "0.0%"}, {1000, 25, 1, "2.5%"},
 		{12, 0, 0, "—"}, {12, 13, 1, "—"},
 	} {
 		tokens := protocol.ConversationUsage{Input: tc.input, CachedInput: tc.read}

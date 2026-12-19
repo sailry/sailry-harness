@@ -2127,6 +2127,7 @@ meter_title: Contexto
 meter_used_percent: '%{value} usado'
 meter_compact_at: Se compacta a %{value}
 meter_session_usage: Uso de la sesión
+meter_bot_usage: Uso del bot
 meter_session_time: Tiempo activo
 meter_connection: Promedios de conexión
 meter_execution_node: Host de ejecución
@@ -2156,6 +2157,11 @@ meter_first_response: TTFT
 meter_request_time: Tiempo de solicitud
 meter_output_speed: Velocidad de generación
 meter_cache_hit: Aciertos de caché
+meter_request_cache: Caché de la última solicitud
+meter_session_cache: Aciertos de caché de sesión
+meter_session_tokens: Tokens de sesión
+meter_bot_tokens: Tokens del bot
+meter_total_with_bots: Tokens con subagentes
 meter_cache_read: Lectura de caché
 composer_cache_hit: Caché hit rate
 meter_input_note: La entrada incluye lecturas de caché

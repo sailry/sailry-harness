@@ -2127,6 +2127,7 @@ meter_title: Context
 meter_used_percent: '%{value} used'
 meter_compact_at: Compacts at %{value}
 meter_session_usage: Session usage
+meter_bot_usage: Bot usage
 meter_session_time: Active time
 meter_connection: Connection averages
 meter_execution_node: Executor
@@ -2156,6 +2157,11 @@ meter_first_response: TTFT
 meter_request_time: Request time
 meter_output_speed: Generation speed
 meter_cache_hit: Cache hit
+meter_request_cache: Last request hit rate
+meter_session_cache: Session cache hit rate
+meter_session_tokens: Session tokens
+meter_bot_tokens: Bot tokens
+meter_total_with_bots: Tokens incl. subagents
 meter_cache_read: Cache read
 composer_cache_hit: Cache hit rate
 meter_input_note: Input includes cache reads

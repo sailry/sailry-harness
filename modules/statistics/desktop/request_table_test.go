@@ -20,7 +20,7 @@ func TestRequestTableMeasurements(t *testing.T) {
 		return formatRequestRows([]protocol.UsageRequest{req}, tr, time.Time{}, time.UTC)[0]
 	}
 	r := row()
-	if r.input != "5,000" || r.cells[3].text != "1,000" || r.read != "4,000" || r.write != "45" || r.total != "5,301" || r.reasoning != "123" || r.cells[4].text != "80%" {
+	if r.input != "5,000" || r.cells[3].text != "1,000" || r.read != "4,000" || r.write != "45" || r.total != "5,301" || r.reasoning != "123" || r.cells[4].text != "80.0%" {
 		t.Fatalf("cache and reasoning are already included in input/output: %+v", r)
 	}
 	if r.postFirst != "≈ 150.0 tok/s" || r.fullTPS != "100.3 tok/s" {
@@ -136,7 +136,7 @@ func TestRequestTableInteractions(t *testing.T) {
 		t.Fatal("Escape left token details open")
 	}
 	click(tr("usage_detail_latency"))
-	if !tester.HasText("≈ 150.0 tok/s") || !tester.HasText("100.3 tok/s") || !tester.HasText("80%") || tester.HasText("5,301") {
+	if !tester.HasText("≈ 150.0 tok/s") || !tester.HasText("100.3 tok/s") || !tester.HasText("80.0%") || tester.HasText("5,301") {
 		t.Fatal("timing button did not open its own request's latency details")
 	}
 	tester.Key(0, ui.KeyEscape)

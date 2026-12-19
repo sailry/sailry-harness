@@ -1,9 +1,8 @@
 package statisticsdesktop
 
 import (
-	"fmt"
-
 	"github.com/egoist/mygo/ui"
+	"github.com/sailry/sailry-harness/internal/desktop/conversation"
 	"github.com/sailry/sailry-harness/internal/desktop/icons"
 	"github.com/sailry/sailry-harness/internal/desktop/kit"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
@@ -153,7 +152,7 @@ func (r *usagePageRenderer) renderSummary(c *ui.Context, host usagePageHost, dat
 		notes[2] = ov.speed + " " + t("usage_speed_unit")
 	}
 	if ov.hasHit {
-		values[3] = fmt.Sprintf("%.1f%%", ov.hit)
+		values[3] = conversation.CacheHitLabel(ov.hit)
 		notes[3] = t("usage_cache_hits") + "  " + formatCompact(ov.parts[0])
 	}
 	colors := [4]ui.Color{p.Chart[0], p.Chart[2], p.Chart[3], p.Success}

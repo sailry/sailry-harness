@@ -2148,6 +2148,7 @@ meter_title
 meter_used_percent
 meter_compact_at
 meter_session_usage
+meter_bot_usage
 meter_session_time
 meter_connection
 meter_execution_node
@@ -2177,6 +2178,11 @@ meter_first_response
 meter_request_time
 meter_output_speed
 meter_cache_hit
+meter_request_cache
+meter_session_cache
+meter_session_tokens
+meter_bot_tokens
+meter_total_with_bots
 meter_cache_read
 composer_cache_hit
 meter_input_note

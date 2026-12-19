@@ -96,8 +96,8 @@ func TestContextMeterExpands(t *testing.T) {
 	}
 	// The summary: the share used over its bar, the compaction line and the
 	// cache, then the pace's four tiles.
-	summary := []string{"4.7% used", "47.2k / 1M", "Compacts at 800k · Cache hit 60%",
-		i18n.In("en", "meter_first_response"), "3.81 s", "TPS", "19/s", i18n.In("en", "composer_turns"), "2", i18n.In("en", "composer_tokens"), "102.9k"}
+	summary := []string{"4.7% used", "47.2k / 1M", "Compacts at 800k", "Last request hit rate 60.0%",
+		i18n.In("en", "meter_first_response"), "3.81 s", "TPS", "19/s", i18n.In("en", "composer_turns"), "2", "Session tokens", "102.9k"}
 	for _, want := range summary {
 		if !slices.Contains(texts, want) {
 			t.Errorf("the summary lacks %q: %q", want, texts)
@@ -133,7 +133,7 @@ func TestContextMeterExpands(t *testing.T) {
 		}
 	}
 	for _, want := range []string{"claude-sonnet-5-5", "47.2k", "/ 1M", "4.7%", "Until compaction 752.8k", "Output reserve 128k",
-		"2 turns · ≈ $0.14", "102.7k", "222", "102.9k", "50%", "51350", "60%", "1.74 s", "3.81 s", "14.37 s", "12.19 s", "TPS 18.8 tok/s"} {
+		"2 turns · ≈ $0.14", "102.7k", "222", "102.9k", "50.0%", "51350", "60.0%", "1.74 s", "3.81 s", "14.37 s", "12.19 s", "TPS 18.8 tok/s"} {
 		if !slices.Contains(texts, want) {
 			t.Errorf("the details lack %q: %q", want, texts)
 		}
@@ -175,6 +175,62 @@ func TestContextMeterWindowEstimates(t *testing.T) {
 	}
 }
 
+func TestCacheHitLabelBoundaries(t *testing.T) {
+	for rate, want := range map[float64]string{
+		0: "0.0%", 0.01: "<0.1%", 81: "81.0%", 99.5: "99.5%",
+		99.84: "99.8%", 99.95: ">99.9%", 99.999: ">99.9%", 100: "100.0%",
+	} {
+		if got := conversation.CacheHitLabel(rate); got != want {
+			t.Errorf("rate %g: got %q, want %q", rate, got, want)
+		}
+	}
+}
+
+func TestContextMeterUsageScopes(t *testing.T) {
+	d := meterStats()
+	d.Threshold, d.CurrentInput, d.CurrentCached = 272_000, amount(10_000), amount(9_999)
+	group := meterStats()
+	group.RunCount, group.Input, group.Output, group.Cached = 2, amount(30_000), amount(2_000), amount(12_000)
+	group.CurrentInput, group.CurrentCached = amount(10_000), amount(6_000)
+	root := &conversation.ContextStats{Peers: []conversation.ContextMeterPeer{
+		{ID: "primary", Name: "Primary", Primary: true, Stats: d},
+		{ID: "review", Name: "Reviewer", RunCount: 2, Stats: group},
+	}}
+	s := &conversation.ContextMeterState{Open: true, Metrics: func(c *ui.Context) conversation.MetricSet {
+		return conversation.MetricSet{Groups: [][]conversation.Metric{{
+			{ID: "total", Label: i18n.T(c, "meter_total_with_bots"), Value: "443.0M"},
+			{ID: "cache", Label: i18n.T(c, "meter_session_cache"), Value: "81.0%"},
+		}}}
+	}}
+	tt := meterTester(t, s, root)
+	tt.SetLocale("zh-CN")
+	meterSettle(tt)
+	check := func(labels ...string) {
+		t.Helper()
+		for _, label := range append(labels, "总 Token（含子代理）", "443.0M", "会话缓存率", "81.0%") {
+			if !tt.HasText(label) {
+				t.Fatalf("missing %q: %q", label, tt.Texts())
+			}
+		}
+	}
+	check("达到 272k 时自动压缩", "本次缓存命中 >99.9%", "本会话 Token", "102.9k")
+	if err := tt.Click("Reviewer"); err != nil {
+		t.Fatal(err)
+	}
+	meterSettle(tt)
+	check("本次缓存命中 60.0%", "本代理 Token", "32k")
+	if tt.HasText("本会话 Token") || tt.HasText("本次缓存命中 >99.9%") {
+		t.Fatalf("grouped runs retained the primary session's labels: %q", tt.Texts())
+	}
+	if err := tt.Click("显示详情"); err != nil {
+		t.Fatal(err)
+	}
+	meterSettle(tt)
+	if !tt.HasText("代理用量") || !tt.HasText("40.0%") || tt.HasText("会话用量") || tt.HasText("会话缓存率") {
+		t.Fatalf("wrong scope for grouped usage details: %q", tt.Texts())
+	}
+}
+
 func TestContextMeterCacheMeasurements(t *testing.T) {
 	for _, tc := range []struct {
 		name          string
@@ -184,17 +240,17 @@ func TestContextMeterCacheMeasurements(t *testing.T) {
 		{"missing usage", nil, nil, ""},
 		{"missing cache read", amount(1000), nil, ""},
 		{"missing input", nil, amount(500), ""},
-		{"zero cache read", amount(1000), amount(0), "Cache hit 0.0%"},
+		{"zero cache read", amount(1000), amount(0), "Last request hit rate 0.0%"},
 		{"zero input", amount(0), amount(0), ""},
 		{"cache exceeds input", amount(1000), amount(1500), ""},
-		{"read", amount(1000), amount(250), "Cache hit 25%"},
+		{"read", amount(1000), amount(250), "Last request hit rate 25.0%"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			d := &conversation.ContextStats{CurrentInput: tc.input, CurrentCached: tc.cached, Input: amount(2000)}
 			tt := meterTester(t, &conversation.ContextMeterState{}, d)
 			clickMeter(t, tt, d)
 			// The hit rate is the request's, shown only where it is known.
-			shown := slices.ContainsFunc(tt.Texts(), func(text string) bool { return strings.HasPrefix(text, "Cache hit") })
+			shown := slices.ContainsFunc(tt.Texts(), func(text string) bool { return strings.HasPrefix(text, "Last request hit rate") })
 			if tc.want == "" && shown || tc.want != "" && !tt.HasText(tc.want) {
 				t.Errorf("want cache note %q: %q", tc.want, tt.Texts())
 			}
@@ -210,9 +266,9 @@ func TestContextMeterSessionCache(t *testing.T) {
 		rate, hits, misses string
 		total              string
 	}{
-		{"weighted", amount(150), amount(60), false, "40%", "60", "90", "172"},
+		{"weighted", amount(150), amount(60), false, "40.0%", "60", "90", "172"},
 		{"no reads", amount(150), amount(0), false, "0.0%", "0", "150", "172"},
-		{"all cached", amount(150), amount(150), false, "100%", "150", "0", "172"},
+		{"all cached", amount(150), amount(150), false, "100.0%", "150", "0", "172"},
 		{"zero denominator", amount(0), amount(0), false, "—", "0", "0", "22"},
 		{"unreported", amount(150), nil, false, "—", "—", "—", "172"},
 		{"impossible", amount(150), amount(151), false, "—", "—", "—", "172"},
@@ -228,8 +284,8 @@ func TestContextMeterSessionCache(t *testing.T) {
 			meterSettle(tt)
 			texts := "\n" + strings.Join(tt.Texts(), "\n") + "\n"
 			for label, value := range map[string]string{
-				"Cache hit rate": tc.rate, "Cache hit": tc.hits, "Input − Cache read": tc.misses,
-				"Last model call": "60% → 0.0%", "Tokens": tc.total,
+				"Session cache hit rate": tc.rate, "Cache hit": tc.hits, "Input − Cache read": tc.misses,
+				"Last model call": "60.0% → 0.0%", "Tokens": tc.total,
 			} {
 				if !strings.Contains(texts, "\n"+label+"\n"+value+"\n") {
 					t.Errorf("missing %q = %q in %q", label, value, texts)
@@ -240,7 +296,7 @@ func TestContextMeterSessionCache(t *testing.T) {
 			}
 			d.CurrentCached = nil
 			meterSettle(tt)
-			if tt.HasText(i18n.In("en", "meter_basis_observed")) || tt.HasText("60% → 0.0%") {
+			if tt.HasText(i18n.In("en", "meter_basis_observed")) || tt.HasText("60.0% → 0.0%") {
 				t.Errorf("missing latest measurement kept stale request data: %q", tt.Texts())
 			}
 		})
@@ -466,7 +522,7 @@ func TestSimpleContextMeterShowsCoreUsageWithoutDetailsToggle(t *testing.T) {
 	tt := meterTester(t, s, d)
 	meterSettle(tt)
 	for _, want := range []string{
-		"$0.08", "50%", "51350", "60%",
+		"$0.08", "50.0%", "51350", "60.0%",
 		i18n.In("en", "composer_tokens"),
 		i18n.In("en", "meter_cost"),
 		i18n.In("en", "meter_speed"),
