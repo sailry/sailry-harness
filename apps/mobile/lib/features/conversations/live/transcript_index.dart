@@ -10,13 +10,43 @@ Map<String, dynamic> _record(Object? value) =>
 List<Map<String, dynamic>> _records(Object? value) =>
     value is List ? value.cast<Map<String, dynamic>>() : const [];
 
+/// Skip markers may be absent from the selected rows. Match against the
+/// original parts in order, keeping their source offsets intact.
+Set<(Object?, int)> _skippedCalls(Iterable<Map<String, dynamic>> entries) {
+  final prior = <(Object?, Object?, String, String), (Object?, int)?>{};
+  final skipped = <(Object?, int)>{};
+  for (final entry in entries) {
+    for (final (index, part) in _records(entry['parts']).indexed) {
+      final kind = part['kind'];
+      if (kind != 'tool_call' && kind != 'resource' && kind != 'tool_result') {
+        continue;
+      }
+      final data = _record(part['data']);
+      final id = text(data['id']);
+      final name = text(data['name']);
+      if (id.isEmpty || name.isEmpty) continue;
+      final key = (entry['turn'], entry['branch'], id, name);
+      if (kind == 'tool_call') {
+        // A duplicate makes the target ambiguous, even across segments.
+        prior[key] = prior.containsKey(key) ? null : (entry['id'], index);
+      } else if (kind == 'tool_result' || data['type'] == 'tool_started') {
+        if (prior[key] case final source?) {
+          skipped.remove(source);
+          prior[key] = null;
+        }
+      } else if (data['type'] == 'tool_skipped') {
+        if (prior[key] case final source?) skipped.add(source);
+      }
+    }
+  }
+  return skipped;
+}
+
 /// Lookups over one Client projection, built once per update so each lazily
-/// built turn avoids rescanning every call, entry and child. This indexes the
-/// Client's output for presentation; it never reassociates or reduces it.
+/// built turn avoids rescanning every call, entry and child.
 class TranscriptIndex {
   TranscriptIndex(this.view)
     : snapshot = _record(view['snapshot']),
-      calls = _records(view['calls']),
       children = _record(_record(view['children'])['sessions']),
       _segments = _record(view['segments']) {
     page = _record(snapshot['page']);
@@ -53,8 +83,11 @@ class TranscriptIndex {
       _drafts[draft['id']] = draft;
       (_turnDrafts[draft['turn']] ??= []).add(draft);
     }
-    for (final call in calls) {
+    _skipped = _skippedCalls(_entries.values.followedBy(_drafts.values));
+    for (final call in _records(view['calls'])) {
       final source = _record(call['source']);
+      if (_skipped.contains((source['entry'], source['index']))) continue;
+      calls.add(call);
       _sources.putIfAbsent((source['entry'], source['index']), () => call);
       (_turnCalls[call['turn']] ??= []).add(call);
     }
@@ -80,7 +113,8 @@ class TranscriptIndex {
   final timeline = <Map<String, dynamic>>[];
   final active = <Map<String, dynamic>>[];
   Map<String, dynamic>? latestActive;
-  final List<Map<String, dynamic>> calls;
+  final calls = <Map<String, dynamic>>[];
+  late final Set<(Object?, int)> _skipped;
 
   /// Child session references keyed by session, as delivered by Client.
   final Map<String, dynamic> children;
@@ -141,8 +175,24 @@ class TranscriptIndex {
   ];
 
   /// A response owner's inputs and rows, split where delivered input joined it.
-  List<SegmentContent> segmentsOf(Object? turn) =>
-      segmentContents(_segments[turn], entries: _entries, drafts: _drafts);
+  List<SegmentContent> segmentsOf(Object? turn) {
+    final segments = segmentContents(
+      _segments[turn],
+      entries: _entries,
+      drafts: _drafts,
+    );
+    for (final segment in segments) {
+      segment.rows.removeWhere((row) {
+        final (entry, index, part) = row;
+        if (part['kind'] == 'resource') {
+          return _record(part['data'])['type'] == 'tool_skipped';
+        }
+        return part['kind'] == 'tool_call' &&
+            _skipped.contains((entry['id'], index));
+      });
+    }
+    return segments;
+  }
 
   /// Whether a referenced child started by this turn is still running.
   bool hasActiveChild(Object? turn) => _activeChildTurns.contains(turn);

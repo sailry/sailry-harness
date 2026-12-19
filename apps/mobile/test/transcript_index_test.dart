@@ -127,6 +127,142 @@ void main() {
     expect(jsonEncode(view), before);
   });
 
+  Map<String, dynamic> tool(
+    String kind,
+    String id, [
+    String name = 'read_file',
+  ]) => {
+    'kind': kind == 'tool_skipped' ? 'resource' : kind,
+    'data': {'id': id, 'name': name, if (kind == 'tool_skipped') 'type': kind},
+  };
+
+  test('live and cached skips hide only the matching source across inputs', () {
+    final call = tool('tool_call', 'a');
+    final skip = tool('tool_skipped', 'a');
+    const source = {'entry': 'calls', 'index': 0};
+    const other = {'entry': 'calls', 'index': 1};
+    const failure = {
+      'turn': 'primary',
+      'source': other,
+      'response': {'entry': 'results', 'index': 1},
+      'state': 'failed',
+    };
+    for (final live in [true, false]) {
+      final results = {
+        'id': 'results',
+        'turn': 'primary',
+        'parts': [skip, tool('tool_result', 'b')],
+      };
+      final view = {
+        'snapshot': {
+          'page': {
+            'entries': [
+              {
+                'id': 'calls',
+                'turn': 'primary',
+                'parts': [call, tool('tool_call', 'b')],
+              },
+              {
+                'id': 'side',
+                'turn': 'primary',
+                'branch': 'side',
+                'parts': [call],
+              },
+              {
+                'id': 'old',
+                'turn': 'previous',
+                'parts': [call],
+              },
+              {
+                'id': 'different',
+                'turn': 'primary',
+                'parts': [tool('tool_call', 'a', 'edit_file')],
+              },
+              if (!live) results,
+            ],
+          },
+          if (live) 'drafts': [results],
+        },
+        'calls': [
+          {'turn': 'primary', 'source': source, 'state': 'running'},
+          failure,
+        ],
+        'segments': {
+          'primary': [
+            {
+              'rows': [
+                {'source': source, 'end': 1},
+                {'source': other, 'end': 2},
+              ],
+            },
+            {
+              'rows': [
+                if (live)
+                  {
+                    'source': {'entry': 'results', 'index': 0},
+                    'draft': true,
+                    'part': skip,
+                  },
+              ],
+            },
+          ],
+        },
+      };
+      final before = jsonEncode(view);
+      final index = live ? TranscriptIndex(view) : transcriptIndex(before);
+      final segments = index.segmentsOf('primary');
+      expect(segments.first.rows.single.$2, 1);
+      expect(segments.last.rows, isEmpty);
+      expect(index.call('calls', 0), isNull);
+      expect(index.call('calls', 1), failure);
+      expect(index.callsOf('primary'), [failure]);
+      expect(index.calls, [failure]);
+      expect(jsonEncode(view), before);
+    }
+  });
+
+  test('skips never guess among duplicate, mismatched or later calls', () {
+    final parts = [
+      tool('tool_call', 'duplicate'),
+      tool('tool_call', 'duplicate'),
+      tool('tool_skipped', 'duplicate'),
+      tool('tool_call', 'failed'),
+      tool('tool_result', 'failed'),
+      tool('tool_skipped', 'failed'),
+      tool('tool_skipped', 'later'),
+      tool('tool_call', 'later'),
+    ];
+    final index = TranscriptIndex({
+      'snapshot': {
+        'page': {
+          'entries': [
+            {'id': 'current', 'turn': 'primary', 'parts': parts},
+          ],
+        },
+      },
+      'segments': {
+        'primary': [
+          {
+            'rows': [
+              for (var i = 0; i < parts.length; i++)
+                {
+                  'source': {'entry': 'current', 'index': i},
+                  'end': i + 1,
+                },
+            ],
+          },
+        ],
+      },
+    });
+    expect(index.segmentsOf('primary').single.rows.map((row) => row.$2), [
+      0,
+      1,
+      3,
+      4,
+      7,
+    ]);
+  });
+
   test('reads waiting children from the latest Client segment', () {
     final view = jsonDecode(jsonEncode(fixture())) as Map<String, dynamic>;
     expect(TranscriptIndex(view).waitingOf('primary'), isNull);
