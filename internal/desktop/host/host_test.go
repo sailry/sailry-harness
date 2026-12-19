@@ -7,9 +7,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ELY-Open-Source/CrychicUI/feedback"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
+	"github.com/sailry/sailry-harness/internal/desktop/kit/crychic"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
 )
 
@@ -208,19 +208,19 @@ func TestConnection(t *testing.T) {
 	for _, x := range []struct {
 		name string
 		host Host
-		want feedback.Connection
+		want crychic.Connection
 	}{
-		{"connected", Host{Runtime: Runtime{Known: true, Version: "0.1.0"}}, feedback.Online},
-		{"before its facts", Host{}, feedback.Reconnecting},
-		{"offline", Host{Offline: true, Runtime: Runtime{Known: true}}, feedback.Offline},
-		{"preview failed read", Host{Runtime: Runtime{Known: true, Error: "closed"}}, feedback.Offline},
-		{"first read failed", Host{Live: true, Runtime: Runtime{Version: "0.5.10", Error: "inspect failed"}}, feedback.Online},
-		{"refresh failed", Host{Live: true, Runtime: Runtime{Known: true, Error: "inspect failed"}}, feedback.Online},
-		{"controller disconnected", Host{Live: true, Offline: true, Runtime: Runtime{Version: "0.5.10"}}, feedback.Offline},
-		{"older host", Host{Live: true, Runtime: Runtime{Version: "0.5.10", Error: "host_version_older"}}, feedback.Offline},
-		{"newer host", Host{Live: true, Runtime: Runtime{Error: "host_version_newer"}}, feedback.Offline},
-		{"unverified host", Host{Live: true, Runtime: Runtime{Error: "host_version_unknown"}}, feedback.Offline},
-		{"unverified controller", Host{Live: true, Runtime: Runtime{Error: "controller_version_unknown"}}, feedback.Offline},
+		{"connected", Host{Runtime: Runtime{Known: true, Version: "0.1.0"}}, crychic.Online},
+		{"before its facts", Host{}, crychic.Reconnecting},
+		{"offline", Host{Offline: true, Runtime: Runtime{Known: true}}, crychic.Offline},
+		{"preview failed read", Host{Runtime: Runtime{Known: true, Error: "closed"}}, crychic.Offline},
+		{"first read failed", Host{Live: true, Runtime: Runtime{Version: "0.5.10", Error: "inspect failed"}}, crychic.Online},
+		{"refresh failed", Host{Live: true, Runtime: Runtime{Known: true, Error: "inspect failed"}}, crychic.Online},
+		{"controller disconnected", Host{Live: true, Offline: true, Runtime: Runtime{Version: "0.5.10"}}, crychic.Offline},
+		{"older host", Host{Live: true, Runtime: Runtime{Version: "0.5.10", Error: "host_version_older"}}, crychic.Offline},
+		{"newer host", Host{Live: true, Runtime: Runtime{Error: "host_version_newer"}}, crychic.Offline},
+		{"unverified host", Host{Live: true, Runtime: Runtime{Error: "host_version_unknown"}}, crychic.Offline},
+		{"unverified controller", Host{Live: true, Runtime: Runtime{Error: "controller_version_unknown"}}, crychic.Offline},
 	} {
 		if got := x.host.Connection(); got != x.want {
 			t.Errorf("%s: %v, want %v", x.name, got, x.want)

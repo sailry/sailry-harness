@@ -1,11 +1,11 @@
 package settings
 
 import (
-	"github.com/ELY-Open-Source/CrychicUI/typography"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/icons"
 	"github.com/sailry/sailry-harness/internal/desktop/kit"
+	"github.com/sailry/sailry-harness/internal/desktop/kit/crychic"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
 )
 
@@ -28,7 +28,7 @@ func (k *Keys) button(id string) *ui.Handle {
 
 // shortcuts is the global commands, each a row whose button shows its key and
 // records a new one when clicked, then the fixed commands' keys, which record
-// nothing. Every key is one CrychicUI key cap (typography.Kbd) written as
+// nothing. Every key is one key cap written as
 // menus write it, so a chord reads as one cap and a command's alternatives as
 // caps side by side. While recording, the page takes every key: Escape
 // cancels, another key is saved or refused, and the reset and clear buttons
@@ -91,7 +91,7 @@ func listedControl(c *ui.Context, l ListedKeys) {
 	ui.Row(c.Key("caps")).Grow(1).MinWidth(0).MinHeight(keyButtonHeight).Wrap().Justify(ui.End).AlignItems(ui.Center).
 		Gap(6).TextColor(theme.Of(c).MutedForeground).Children(func() {
 		for i, ch := range l.Chords {
-			typography.Kbd(c.Key(i), kit.KeyText(ch.Mods, ch.Key), false).Shrink(0)
+			crychic.KeyCap(c.Key(i), kit.KeyText(ch.Mods, ch.Key), false)
 		}
 	})
 }
@@ -132,7 +132,7 @@ func shortcutControl(c *ui.Context, k *Keys, s Shortcut) {
 			ui.Text(c, label).FontSize(kit.CaptionFont).Shrink(0)
 			return
 		}
-		typography.Kbd(c, label, recording || k.landed == s.ID).Shrink(0)
+		crychic.KeyCap(c, label, recording || k.landed == s.ID)
 	})
 	if !recording {
 		kit.Tooltip(c, b, i18n.T(c, "shortcut_edit"))

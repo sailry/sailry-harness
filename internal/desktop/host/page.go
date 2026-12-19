@@ -5,11 +5,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/ELY-Open-Source/CrychicUI/feedback"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/icons"
 	"github.com/sailry/sailry-harness/internal/desktop/kit"
+	"github.com/sailry/sailry-harness/internal/desktop/kit/crychic"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
 )
 
@@ -114,27 +114,27 @@ var demoProcesses = map[string]string{"metrics_worker": "sailry-node", "metrics_
 func (h *Host) plain(c *ui.Context) bool { return h.Live || kit.Demo(c) }
 
 // Connection is a live host's connection as its header shows it.
-func (h *Host) Connection() feedback.Connection {
+func (h *Host) Connection() crychic.Connection {
 	if h.Offline || !h.Live && h.Runtime.Error != "" {
-		return feedback.Offline
+		return crychic.Offline
 	}
 	// A failed inspect_host does not disconnect the controller. Only the
 	// protocol failures identified by live.hostLinkError override its status.
 	switch h.Runtime.Error {
 	case "host_version_older", "host_version_newer", "host_version_unknown", "controller_version_unknown":
-		return feedback.Offline
+		return crychic.Offline
 	}
 	if !h.Runtime.Known && h.Runtime.Version == "" {
-		return feedback.Reconnecting
+		return crychic.Reconnecting
 	}
-	return feedback.Online
+	return crychic.Online
 }
 
 // header is the host's logo in a round tile, its name beside its status and
 // its platform and versions under them, then the computer's and Sailry's
 // uptimes and the processes' count, its port forwards, and Update for a host
-// updated from here. The platform and the versions show here alone. A live host's status is CrychicUI's
-// ConnectionStatus; the preview's is its note. It has no Remove pairing
+// updated from here. The platform and the versions show here alone. A live host
+// shows its connection status; the preview shows its note. It has no Remove pairing
 // button: the host page's More menu asks for it.
 func header(c *ui.Context, s *State, h *Host, act Actions) {
 	p := theme.Of(c)
@@ -147,9 +147,7 @@ func header(c *ui.Context, s *State, h *Host, act Actions) {
 				ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
 					ui.Text(c, h.label(c, h.Name)).FontSize(kit.PageTitleFont).SingleLine().Shrink(1).MinWidth(0)
 					if h.plain(c) {
-						feedback.ConnectionStatus(c, h.Connection(), feedback.ConnectionStatusOptions{
-							Online: i18n.T(c, "live_connected"), Reconnecting: i18n.T(c, "connection_connecting"), Offline: i18n.T(c, "connections_offline"),
-						}).Shrink(0).AlignSelf(ui.Center)
+						crychic.ConnectionStatus(c, h.Connection)
 					}
 				})
 				if !h.plain(c) {
