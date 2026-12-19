@@ -111,7 +111,7 @@ func (s *State) View(c *ui.Context) {
 		panel.Translate(s.moved[0], s.moved[1])
 	}
 	if valid && !s.busy {
-		if panel.Shortcut(ui.Cmd, ui.KeyL) {
+		if !s.o.BrowseOnly && panel.Shortcut(ui.Cmd, ui.KeyL) {
 			s.editing, s.address = true, s.target
 		}
 		if panel.Shortcut(0, ui.KeyF5) {
@@ -120,7 +120,7 @@ func (s *State) View(c *ui.Context) {
 		if panel.Shortcut(ui.Cmd, ui.KeyUp) {
 			s.up()
 		}
-		if panel.Shortcut(ui.Cmd|ui.Shift, ui.KeyG) {
+		if !s.o.BrowseOnly && panel.Shortcut(ui.Cmd|ui.Shift, ui.KeyG) {
 			s.ask()
 		}
 	}
@@ -175,7 +175,7 @@ func (s *State) groups() (out []group, near string) {
 			places.items = append(places.items, loc)
 		}
 	}
-	if !s.loaded {
+	if !s.loaded && !s.o.BrowseOnly {
 		places.items = []Location{{Kind: "home"}}
 	}
 	for _, loc := range s.o.Projects {
@@ -370,10 +370,12 @@ func (s *State) toolbar(c *ui.Context, valid, wide bool) {
 				}
 			})
 		}
-		kit.IconButton(c.Key("create"), icons.FolderPlus, i18n.T(c, "directory_create"), 28, false).
-			Disabled(off || !s.loaded).OnClick(func() {
-			s.naming.open, s.naming.from, s.naming.value = true, "", ""
-		})
+		if !s.o.BrowseOnly {
+			kit.IconButton(c.Key("create"), icons.FolderPlus, i18n.T(c, "directory_create"), 28, false).
+				Disabled(off || !s.loaded).OnClick(func() {
+				s.naming.open, s.naming.from, s.naming.value = true, "", ""
+			})
+		}
 		kit.MenuButton(c.Key("more"), "picker-more", func(b ui.Element) {
 			kit.IconLook(c, b, icons.EllipsisVertical, i18n.T(c, "more"), "", 28, false)
 		}, func(m *kit.Menu) {
@@ -384,7 +386,7 @@ func (s *State) toolbar(c *ui.Context, valid, wide bool) {
 			if m.Item(i18n.T(c, "directory_refresh")).Shortcut(kit.KeyText(0, ui.KeyF5)).Disabled(off).Chosen() {
 				s.reload()
 			}
-			if m.Item(i18n.T(c, "directory_go_to")).Shortcut(kit.KeyText(ui.Cmd|ui.Shift, ui.KeyG)).Disabled(off).Chosen() {
+			if !s.o.BrowseOnly && m.Item(i18n.T(c, "directory_go_to")).Shortcut(kit.KeyText(ui.Cmd|ui.Shift, ui.KeyG)).Disabled(off).Chosen() {
 				s.ask()
 			}
 			if wide {
@@ -458,8 +460,10 @@ func (s *State) addressBar(c *ui.Context, off bool) {
 			// The path that is read, or failed to show, takes a click to
 			// change as any other does.
 			ui.Text(c, s.target).FontSize(kit.RowFont).SingleLine().Shrink(1).MinWidth(0).TextColor(p.MutedForeground)
-			ui.ButtonBase(c.Key("edit")).Label(i18n.T(c, "directory_address")).Grow(1).MinWidth(16).Height(24).
-				Disabled(off).OnClick(func() { s.editing, s.address = true, s.target })
+			if !s.o.BrowseOnly {
+				ui.ButtonBase(c.Key("edit")).Label(i18n.T(c, "directory_address")).Grow(1).MinWidth(16).Height(24).
+					Disabled(off).OnClick(func() { s.editing, s.address = true, s.target })
+			}
 			reading()
 			return
 		}
@@ -503,8 +507,10 @@ func (s *State) addressBar(c *ui.Context, off bool) {
 			}
 		})
 		// The rest of the bar takes a click to type a path.
-		ui.ButtonBase(c.Key("edit")).Label(i18n.T(c, "directory_address")).Grow(1).MinWidth(16).Height(24).
-			Disabled(off).OnClick(func() { s.editing = true })
+		if !s.o.BrowseOnly {
+			ui.ButtonBase(c.Key("edit")).Label(i18n.T(c, "directory_address")).Grow(1).MinWidth(16).Height(24).
+				Disabled(off).OnClick(func() { s.editing = true })
+		}
 		reading()
 	})
 }
@@ -548,11 +554,13 @@ func (s *State) entries(c *ui.Context, valid bool, width float32) {
 		if off || !s.loaded {
 			return
 		}
-		if m.Item(i18n.T(c, "directory_create")).Chosen() {
-			create()
+		if !s.o.BrowseOnly {
+			if m.Item(i18n.T(c, "directory_create")).Chosen() {
+				create()
+			}
+			s.pasteMenu(c, m)
+			m.Separator()
 		}
-		s.pasteMenu(c, m)
-		m.Separator()
 		if m.Item(i18n.T(c, "directory_refresh")).Chosen() {
 			s.reload()
 		}
@@ -569,6 +577,9 @@ func (s *State) entries(c *ui.Context, valid bool, width float32) {
 		}
 		if m.Item(i18n.T(c, "directory_open")).Disabled(!e.Dir() && s.o.Mode == Directory).Chosen() {
 			s.activate(rows[row])
+		}
+		if s.o.BrowseOnly {
+			return
 		}
 		m.Separator()
 		if m.Item(i18n.T(c, "files_copy")).Chosen() {
@@ -749,6 +760,9 @@ func (s *State) entries(c *ui.Context, valid bool, width float32) {
 	if area.Shortcut(0, ui.KeyBackspace) {
 		s.up()
 	}
+	if s.o.BrowseOnly {
+		return
+	}
 	if area.Shortcut(ui.Cmd, ui.KeyC) {
 		s.copy(s.current, false)
 	}
@@ -842,7 +856,12 @@ func (s *State) footer(c *ui.Context, valid bool) {
 			}
 			kit.Tooltip(c, ui.Text(c, path).Font("monospace").FontSize(kit.CaptionFont).SingleLine().TruncateMiddle().Shrink(1).MinWidth(0), path)
 		})
-		if s.loaded {
+		if s.o.Alternate != nil {
+			kit.Secondary(c.Key("alternate"), i18n.T(c, s.o.AlternateLabel)).Disabled(!valid || pending || s.busy).OnClick(func() {
+				s.Close()
+				s.o.Alternate(c)
+			})
+		} else if s.loaded {
 			s.status(c)
 		}
 		kit.Secondary(c.Key("cancel"), i18n.T(c, "settings_cancel")).OnClick(s.Close)

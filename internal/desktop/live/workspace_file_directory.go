@@ -15,6 +15,7 @@ func (p *workspaceProject) fileDirectoryHost() panel.FileDirectoryHost {
 	ctx, cancel := context.WithCancel(r.ctx)
 	p.fileDirectoryCancel = cancel
 	return panel.FileDirectoryHost{
+		Node: r.controller.Target(),
 		Name: path.Base(p.owner.Path), Context: ctx, Read: p.readFileDirectory,
 		Revision: func() uint64 { return p.fileDirectoryRevision }, Fault: faultCode,
 		CancelOpen: func() {

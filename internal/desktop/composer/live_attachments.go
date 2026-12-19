@@ -17,7 +17,9 @@ type AttachmentCallbacks struct {
 	// Pick opens the window's file picker in its multi-file mode for this
 	// composer; the owner attaches what is chosen (AttachPaths). The composer
 	// has no picker of its own: without Pick the attach button is disabled.
-	Pick   func()
+	Pick func()
+	// Drop receives the full native selection, including directory paths.
+	Drop   func([]string)
 	Remove func(*Attachment)
 	Image  func(kit.ImageAction, *Attachment)
 	// ViewerImage resolves the current gallery item while its viewer is open.

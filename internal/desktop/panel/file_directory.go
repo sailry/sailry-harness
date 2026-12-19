@@ -9,6 +9,7 @@ import (
 
 // FileDirectoryHost supplies scoped reads without owning any browser state.
 type FileDirectoryHost struct {
+	Node       protocol.NodeID
 	Name       string
 	Context    context.Context
 	Read       func(context.Context, string, *protocol.DirectoryCursor, func(*ui.Context, protocol.Directory, error))

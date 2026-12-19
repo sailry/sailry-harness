@@ -3,11 +3,9 @@ package live
 import (
 	"context"
 	"errors"
-	"fmt"
 	"log/slog"
 	"net/http"
-	"os"
-	"path/filepath"
+	"slices"
 	"sync"
 
 	"github.com/egoist/mygo/ui"
@@ -188,6 +186,7 @@ func (r *Runtime) bindComposerAttachments(x *conversationActions) {
 		return a.Image
 	}
 	callbacks.Pick = func() { r.chooseAttachments(x) }
+	callbacks.Drop = func(paths []string) { r.attachEntries(x, paths) }
 	x.comp.SetAttachmentCallbacks(callbacks)
 }
 
@@ -219,49 +218,23 @@ func (r *Runtime) chooseAttachments(x *conversationActions) {
 		}
 	}
 	root.App.Sidebar.ChooseFiles(x.c, root.controller.Target().String(), initial, func(paths []string) {
-		if x.readonly() || x.attachmentsLocked() {
-			return
-		}
-		var files, folders []string
-		for _, path := range paths {
-			if info, err := os.Lstat(path); err == nil && info.IsDir() {
-				folders = append(folders, path)
-			} else {
-				files = append(files, path)
-			}
-		}
-		if len(files) > 0 {
-			x.comp.AttachPaths(x.c, files, x)
-		}
-		if len(folders) > 0 {
-			r.attachFolders(x, folders)
-		}
+		r.attachEntries(x, paths)
 	})
 }
 
-// attachFolders reads the folders' files off the UI thread, within what the
-// draft can still take, and attaches them to the same composer if it is still
-// the conversation's and open to attachments.
-func (r *Runtime) attachFolders(x *conversationActions, folders []string) {
+// File drops and the picker share a single admission step. A slow directory
+// scan must not send the selection to whichever pane happens to be focused.
+func (r *Runtime) attachEntries(x *conversationActions, paths []string) {
+	if len(paths) == 0 || x.readonly() || x.attachmentsLocked() {
+		return
+	}
+	paths = slices.Clone(paths)
 	id, comp := x.cv.ID, x.comp
 	project, tree := comp.Project, comp.Worktree
 	session, _ := r.session(id)
 	capacity := composer.MaxAttachments - len(comp.Attachments)
 	r.async(func() {
-		var cards []*composer.Attachment
-		var total uint64
-		var err error
-		for _, folder := range folders {
-			var batch pickedBatch
-			if batch, err = collectPicked(r.ctx, view.PickDirectory, []string{filepath.Clean(folder)}, capacity-len(cards)); err != nil {
-				break
-			}
-			if total += batch.Bytes; total > attachmentMaximum {
-				err = sourceAttachmentFault("files_upload_too_large", "too_large", protocol.ErrorCodeInvalidRequest, fmt.Sprintf("selection exceeds %d MiB", attachmentMaximum>>20))
-				break
-			}
-			cards = append(cards, batch.cards...)
-		}
+		cards, err := collectEntries(r.ctx, paths, capacity)
 		r.enqueue(func(c *ui.Context) {
 			if r.ctx.Err() != nil || r.App.DraftComposer(id) != comp || x.readonly() || x.attachmentsLocked() ||
 				comp.Project != project || comp.Worktree != tree {

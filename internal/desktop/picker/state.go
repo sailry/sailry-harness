@@ -19,6 +19,13 @@ type Options struct {
 	// Initial is the directory first shown, the host's home for "".
 	Initial string
 	Source  Source
+	// BrowseOnly limits navigation to the locations and entries supplied by
+	// Source. No address input, host shortcuts or file operations are offered.
+	BrowseOnly bool
+	// Alternate is an optional secondary way to choose files. It takes over
+	// after this picker closes. AlternateLabel is its i18n key.
+	AlternateLabel string
+	Alternate      func(*ui.Context)
 	// Host names the execution host in the outcome toasts of file actions,
 	// "" for none. Remote marks a host other than this device: the picker
 	// then shows the name, after the heading of the sidebar's first group
@@ -164,7 +171,7 @@ func (s *State) Open(o Options) {
 		children: map[string][]Crumb{}, childrenBusy: map[string]bool{},
 	}
 	initial := strings.TrimSpace(o.Initial)
-	if initial == "" && !o.Preview {
+	if initial == "" && !o.Preview && !o.BrowseOnly {
 		if !o.Remote {
 			if s.LastDirectory != "" {
 				initial, s.remembered = s.LastDirectory, true
@@ -219,7 +226,7 @@ func (s *State) navigate(path string, how visit, cursor int) {
 		case s.loaded:
 			s.target = s.listing.Path
 			s.notices = append(s.notices, notice{outcome: kit.Failed, key: problem})
-		case how == first && path != "":
+		case how == first && path != "" && !s.o.BrowseOnly:
 			s.missed = notice{key: problem, path: path}
 			s.navigate("", fallback, 0)
 		case how == fallback:
@@ -256,7 +263,7 @@ func (s *State) arrive(l Listing, how visit, cursor int) {
 	}
 	changed := !s.loaded || s.listing.Path != l.Path
 	s.listing, s.loaded, s.target, s.problem, s.remembered = l, true, l.Path, "", false
-	if !s.o.Preview && l.Path != "" {
+	if !s.o.Preview && !s.o.BrowseOnly && l.Path != "" {
 		if !s.o.Remote {
 			if s.LastDirectory != l.Path {
 				s.LastDirectory = l.Path
@@ -374,7 +381,7 @@ func (s *State) confirm() {
 // manage applies a file action and reloads the directory; the toast names
 // the host the files are on.
 func (s *State) manage(a Action) {
-	if s.busy || !s.valid() || s.o.Source.Manage == nil {
+	if s.o.BrowseOnly || s.busy || !s.valid() || s.o.Source.Manage == nil {
 		return
 	}
 	generation := s.generation

@@ -25,6 +25,40 @@ type pickedBatch struct {
 	cards []*composer.Attachment
 }
 
+// collectEntries admits a mixed selection in drop order, with one shared
+// budget and no partial uploads when a later entry fails validation.
+func collectEntries(ctx context.Context, paths []string, capacity int) ([]*composer.Attachment, error) {
+	if len(paths) > capacity {
+		return nil, sourceAttachmentFault("chat_attachment_limit", "too_many", protocol.ErrorCodeInvalidRequest, "selection exceeds the remaining attachment slots")
+	}
+	var cards []*composer.Attachment
+	var total uint64
+	dirs := 0
+	for _, path := range paths {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		if !filepath.IsAbs(path) || filepath.Clean(path) != path {
+			return nil, sourceAttachmentFault("files_upload_source", "not_absolute", protocol.ErrorCodeInvalidRequest, "invalid attachment selection")
+		}
+		mode := view.PickMultipleFiles
+		if info, err := os.Lstat(path); err == nil && info.IsDir() {
+			mode = view.PickDirectory
+		}
+		batch, err := collectPicked(ctx, mode, []string{path}, capacity-len(cards))
+		if err != nil {
+			return nil, err
+		}
+		total += batch.Bytes
+		dirs += int(batch.Directories)
+		if total > attachmentMaximum || dirs > maxPickedDirectories {
+			return nil, sourceAttachmentFault("files_upload_too_large", "too_large", protocol.ErrorCodeInvalidRequest, "selection exceeds the attachment budget")
+		}
+		cards = append(cards, batch.cards...)
+	}
+	return cards, nil
+}
+
 // Bound enumeration itself: a very large directory must not be materialized or
 // sorted before the limit is enforced. No upload starts until admission succeeds.
 func collectPicked(ctx context.Context, mode view.AttachmentPickMode, paths []string, capacity int) (batch pickedBatch, err error) {

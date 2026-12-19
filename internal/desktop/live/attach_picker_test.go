@@ -181,6 +181,40 @@ func attachmentPickerCommands(t *testing.T) {
 	if !slices.Equal(names, []string{"notes.md", "plan.md"}) || r.App.Sidebar.Picker.Showing() || native != 0 {
 		t.Fatalf("Open uploaded %q, picker %v, %d system dialogs", names, r.App.Sidebar.Picker.Showing(), native)
 	}
+
+	// Drop on the actual editor, not on an isolated mock upload action.
+	folder := filepath.Join(root, "src")
+	if err := os.MkdirAll(filepath.Join(folder, "nested"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{"direct.txt", "src/nested/test.md", "src/general.md"} {
+		if err := os.WriteFile(filepath.Join(root, path), []byte(path), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	comp.Draft = "Do not submit"
+	settle()
+	box, ok := tester.Access(text("composer"))
+	if !ok || !tester.DropFiles(box.Bounds.X+box.Bounds.W/2, box.Bounds.Y+box.Bounds.H/2, filepath.Join(root, "direct.txt"), folder) {
+		t.Fatal("cannot drop on the live editor", tester.Texts())
+	}
+	settle()
+	if comp.Draft != "Do not submit" || len(comp.Attachments) != 5 {
+		t.Fatalf("drop: draft %q, cards %v, %q", comp.Draft, comp.Attachments, tester.Texts())
+	}
+	for i, name := range []string{"direct.txt", "general.md", "nested/test.md"} {
+		if card := comp.Attachments[2+i]; card.PickedName != name || card.OpenPicked == nil {
+			t.Fatalf("dropped entry %d: %+v", i, card)
+		}
+	}
+	if n := len(sent("upload_attachment")); n != 5 {
+		t.Fatalf("expected one upload per file, got %d", n)
+	}
+	for _, req := range sent("upload_attachment")[2:] {
+		if spec, ok := detail[protocol.AttachmentSpec](req.Command.Data); !ok || spec.Worktree != worktree {
+			t.Fatal("wrong drop destination", req.Command.Data)
+		}
+	}
 }
 
 // attachmentPickerHost: an attachment is read on this machine, so the picker

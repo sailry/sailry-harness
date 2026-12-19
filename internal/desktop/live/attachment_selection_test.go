@@ -70,6 +70,35 @@ func TestComposerNativeAttachmentSelection(t *testing.T) {
 	}
 }
 
+func TestMixedDropRejectsWholeSelection(t *testing.T) {
+	dir := t.TempDir()
+	file := filepath.Join(dir, "direct.txt")
+	folder := filepath.Join(dir, "nested")
+	if err := os.Mkdir(folder, 0700); err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []string{file, filepath.Join(folder, "one"), filepath.Join(folder, "two")} {
+		if err := os.WriteFile(p, []byte("sample"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, tc := range []struct {
+		path  string
+		slots int
+	}{
+		{folder, 2}, {filepath.Join(dir, "missing"), 8}, {t.TempDir(), 8}, {"relative", 8},
+	} {
+		if cards, err := collectEntries(t.Context(), []string{file, tc.path}, tc.slots); err == nil || len(cards) != 0 {
+			t.Fatalf("partial selection for %q: %v, %v", tc.path, cards, err)
+		}
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if cards, err := collectEntries(ctx, []string{file, folder}, 3); err != context.Canceled || len(cards) != 0 {
+		t.Fatal(cards, err)
+	}
+}
+
 func TestComposerNativeAttachmentLimits(t *testing.T) {
 	dir := t.TempDir()
 	create := func(name string, size int64) string {
