@@ -10,6 +10,7 @@ import (
 	dicebear "github.com/dicebear/dicebear-go/v10"
 	dicecolor "github.com/dicebear/dicebear-go/v10/color"
 	"github.com/egoist/mygo/ui"
+	"github.com/sailry/sailry-harness/internal/desktop/style"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
@@ -45,7 +46,7 @@ const faceScale = 0.82
 // which Kit can use to tint the tile behind it.
 type Picture struct {
 	Face *ui.SVG
-	Body ui.Color
+	Body style.Color
 }
 
 func team(seed string) *Picture {
@@ -103,8 +104,8 @@ func foregroundColor(pastel string) string {
 	}) - 1)
 }
 
-func drawAvatar(style *dicebear.Style, options map[string]any, body string) *Picture {
-	avatar, err := dicebear.NewAvatar(style, options)
+func drawAvatar(definition *dicebear.Style, options map[string]any, body string) *Picture {
+	avatar, err := dicebear.NewAvatar(definition, options)
 	if err != nil {
 		return nil
 	}
@@ -112,32 +113,32 @@ func drawAvatar(style *dicebear.Style, options map[string]any, body string) *Pic
 	if err != nil {
 		return nil
 	}
-	return &Picture{Face: svg, Body: ui.Hex(body)}
+	return &Picture{Face: svg, Body: style.Hex(body)}
 }
 
 // DefaultFace is the original white default role face.
 var DefaultFace = sync.OnceValue(func() *ui.SVG {
-	return DefaultFaceWithColor(ui.RGB(255, 255, 255))
+	return DefaultFaceWithColor(style.RGB(255, 255, 255))
 })
 
 // LeadFace is the original white lead face.
 var LeadFace = sync.OnceValue(func() *ui.SVG {
-	return LeadFaceWithColor(ui.RGB(255, 255, 255))
+	return LeadFaceWithColor(style.RGB(255, 255, 255))
 })
 
 // DefaultFaceWithColor draws the round role face with an opaque body in color
 // and contrasting eyes. The supplied alpha is ignored.
-func DefaultFaceWithColor(color ui.Color) *ui.SVG {
+func DefaultFaceWithColor(color style.Color) *ui.SVG {
 	return presetFace("sailry", "circle", "dots", color)
 }
 
 // LeadFaceWithColor draws the smiling pentagon with an opaque body in color
 // and contrasting eyes. The supplied alpha is ignored.
-func LeadFaceWithColor(color ui.Color) *ui.SVG {
+func LeadFaceWithColor(color style.Color) *ui.SVG {
 	return presetFace("lead", "pentagon", "happy", color)
 }
 
-func presetFace(seed, shape, eyes string, color ui.Color) *ui.SVG {
+func presetFace(seed, shape, eyes string, color style.Color) *ui.SVG {
 	key := avatarKey{kind: "preset", id: seed, rgb: [3]uint8{color.R, color.G, color.B}}
 	picture := cached(key, func() *Picture {
 		body := fmt.Sprintf("#%02x%02x%02x", color.R, color.G, color.B)

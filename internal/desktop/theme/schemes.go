@@ -3,7 +3,7 @@ package theme
 import (
 	"slices"
 
-	"github.com/egoist/mygo/ui"
+	"github.com/sailry/sailry-harness/internal/desktop/style"
 )
 
 // ColorScheme is a curated built-in palette preset with paired light and dark
@@ -786,13 +786,13 @@ func paletteForScheme(scheme ColorScheme, dark bool) *Palette {
 	p := basePalette(Builtin, dark)
 	overrides := scheme.colors(dark)
 	for k, hex := range overrides {
-		col := ui.Hex(hex)
+		col := style.Hex(hex)
 		if f := fields[k]; f != nil {
 			*f(p) = col
 		}
 	}
 	if fgHex, ok := overrides["foreground"]; ok {
-		fg := ui.Hex(fgHex)
+		fg := style.Hex(fgHex)
 		for _, k := range []string{
 			"accent.foreground", "group_box.foreground", "group_box.title.foreground",
 			"popover.foreground", "secondary.foreground", "button.secondary.foreground",

@@ -260,7 +260,7 @@ type diskBitmap struct {
 
 // A window owns the full pictures of its current variant. Each gallery tile
 // owns its preview, which may share the full bitmap for small pictures.
-// MyGo closes these locals when the window or tile goes away.
+// MyGo closes each scope when its window or tile goes away.
 type pictureScope struct {
 	variant *Variant
 	preview *diskBitmap
@@ -303,13 +303,6 @@ func (d *diskBitmap) adjustOwners(delta int) {
 	}
 }
 
-func bindPictures(el ui.Element, variant *Variant, preview *diskBitmap) {
-	s := ui.Local(el, pictureScopeKey{}, func() pictureScope { return pictureScope{} })
-	s.bind(variant, preview)
-}
-
-type pictureScopeKey struct{}
-
 // BindPreview keeps the gallery bitmap while its tile shows this decoration.
 // Bind a nil decoration too, since a tile can change themes in place.
 func (d *Decoration) BindPreview(tile ui.Element) {
@@ -317,7 +310,7 @@ func (d *Decoration) BindPreview(tile ui.Element) {
 	if d != nil && d.pic != nil && len(d.pic.loads) > 0 {
 		preview = d.pic.loads[len(d.pic.loads)-1]
 	}
-	bindPictures(tile, nil, preview)
+	bindPreview(tile, preview)
 }
 
 func (d *diskBitmap) get() *ui.Bitmap {

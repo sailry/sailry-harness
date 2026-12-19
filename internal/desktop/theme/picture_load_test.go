@@ -109,19 +109,12 @@ func TestPictureScopeSharesAndReleasesInstalledPixels(t *testing.T) {
 	if small.value != nil || full.value == nil {
 		t.Fatal("switch discarded shared art or retained an unused icon")
 	}
-	show := true
-	tt := ui.NewTester(func(c *ui.Context) {
-		if show {
-			art.BindPreview(ui.Box(c).Size(10, 10))
-		}
-	}, 20, 20)
-	tt.Frame()
+	unmount := showTestPreview(t, art)
 	first.Close()
 	if full.value != nil || preview.value == nil {
 		t.Fatal("gallery retained the full picture or lost its preview")
 	}
-	show = false
-	tt.Frame()
+	unmount()
 	if preview.value != nil {
 		t.Fatal("unmounted tile retained its preview")
 	}

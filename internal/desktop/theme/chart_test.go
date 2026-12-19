@@ -4,7 +4,7 @@ import (
 	"math"
 	"testing"
 
-	"github.com/egoist/mygo/ui"
+	"github.com/sailry/sailry-harness/internal/desktop/style"
 )
 
 // oklab is linear RGB in OKLab, where a distance is a perceived difference.
@@ -44,7 +44,7 @@ func testChartColors(t *testing.T) {
 			lab := oklab(linear(c))
 			lightest, darkest = max(lightest, lab[0]), min(darkest, lab[0])
 			// Legible as a mark on the surfaces charts are drawn on.
-			for surface, color := range map[string]ui.Color{"popover": popover, "background": ground} {
+			for surface, color := range map[string]style.Color{"popover": popover, "background": ground} {
 				if ratio := contrast(c, color); ratio < 3 {
 					t.Errorf("dark=%v: %s is %.2f:1 against the %s, want 3:1", dark, names[i], ratio, surface)
 				}
@@ -70,7 +70,7 @@ func testChartColors(t *testing.T) {
 					}
 				}
 				for vision, matrix := range dichromacies {
-					seen := func(c ui.Color) [3]float64 {
+					seen := func(c style.Color) [3]float64 {
 						l := linear(c)
 						var out [3]float64
 						for row := range matrix {
@@ -90,7 +90,7 @@ func testChartColors(t *testing.T) {
 		}
 		// The application's own charts start at the blue and use every
 		// color once before a lap toward the background.
-		used := map[ui.Color]bool{}
+		used := map[style.Color]bool{}
 		for i := range ChartColors {
 			used[p.Series(i)] = true
 		}
@@ -100,9 +100,9 @@ func testChartColors(t *testing.T) {
 	}
 	// A package's chart colors replace the built-in ones it names.
 	pkg := &Package{ID: "charted", Light: &Variant{}, Dark: &Variant{}}
-	pkg.Light.Theme.Colors = map[string]Color{"chart.2": {V: ui.Hex("#102030"), OK: true}}
+	pkg.Light.Theme.Colors = map[string]Color{"chart.2": {V: style.Hex("#102030"), OK: true}}
 	p := palette(pkg, false)
-	if p.Chart[1] != ui.Hex("#102030") || p.Chart[0] != charts[false][0] || p.Chart[7] != charts[false][7] {
+	if p.Chart[1] != style.Hex("#102030") || p.Chart[0] != charts[false][0] || p.Chart[7] != charts[false][7] {
 		t.Errorf("a package's chart colors: %v", p.Chart)
 	}
 	for _, k := range chartKeys {

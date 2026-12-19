@@ -3,11 +3,18 @@ package icons
 import (
 	"testing"
 
-	"github.com/egoist/mygo/ui"
+	"github.com/sailry/sailry-harness/internal/desktop/style"
 )
 
+func TestMixPreservesOpacityAndColorState(t *testing.T) {
+	from := style.RGBA(10, 20, 30, 0.5)
+	if got, want := mix(from, style.RGB(210, 120, 60), 0.5), style.RGBA(110, 70, 45, 0.5); got != want {
+		t.Errorf("mix = %+v, want %+v", got, want)
+	}
+}
+
 func TestPluginTint(t *testing.T) {
-	white := ui.RGB(255, 255, 255)
+	white := style.RGB(255, 255, 255)
 	for _, tc := range []struct {
 		name   string
 		bottom string
@@ -30,7 +37,7 @@ func TestPluginTint(t *testing.T) {
 		if !ok {
 			continue
 		}
-		if bottom != ui.Hex(tc.bottom) || top == bottom || ink != white {
+		if bottom != style.Hex(tc.bottom) || top == bottom || ink != white {
 			t.Errorf("%s: tile %v→%v ink %v, want bottom %s under white", tc.name, top, bottom, ink, tc.bottom)
 		}
 	}

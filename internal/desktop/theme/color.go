@@ -6,18 +6,18 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/egoist/mygo/ui"
+	"github.com/sailry/sailry-harness/internal/desktop/style"
 )
 
 // Color is an optional package color in hex or Kit named-scale syntax.
 // Null or an omitted key leaves it unset, so the default applies.
 type Color struct {
-	V  ui.Color
+	V  style.Color
 	OK bool
 }
 
 // Or returns the color, or d where the package sets none.
-func (c Color) Or(d ui.Color) ui.Color {
+func (c Color) Or(d style.Color) style.Color {
 	if c.OK {
 		return c.V
 	}
@@ -42,11 +42,11 @@ func (c *Color) UnmarshalJSON(b []byte) error {
 	return nil
 }
 
-// parseHex reads a CSS hex color without panicking, unlike ui.Hex.
-func parseHex(s string) (ui.Color, error) {
+// parseHex reads a CSS hex color without panicking, unlike style.Hex.
+func parseHex(s string) (style.Color, error) {
 	h, ok := strings.CutPrefix(strings.TrimSpace(s), "#")
 	if !ok {
-		return ui.Color{}, fmt.Errorf("color %q: want #rrggbb or #rrggbbaa", s)
+		return style.Color{}, fmt.Errorf("color %q: want #rrggbb or #rrggbbaa", s)
 	}
 	switch len(h) {
 	case 3, 4:
@@ -58,20 +58,20 @@ func parseHex(s string) (ui.Color, error) {
 		h = b.String()
 	case 6, 8:
 	default:
-		return ui.Color{}, fmt.Errorf("color %q: want #rrggbb or #rrggbbaa", s)
+		return style.Color{}, fmt.Errorf("color %q: want #rrggbb or #rrggbbaa", s)
 	}
 	if len(h) == 6 {
 		h += "ff"
 	}
 	n, err := strconv.ParseUint(h, 16, 32)
 	if err != nil {
-		return ui.Color{}, fmt.Errorf("color %q: %w", s, err)
+		return style.Color{}, fmt.Errorf("color %q: %w", s, err)
 	}
-	return ui.Color{R: uint8(n >> 24), G: uint8(n >> 16), B: uint8(n >> 8), A: uint8(n)}, nil
+	return style.Color{R: uint8(n >> 24), G: uint8(n >> 16), B: uint8(n >> 8), A: uint8(n)}, nil
 }
 
 // parseThemeColor preserves the source Kit named-scale and opacity syntax.
-func parseThemeColor(value string) (ui.Color, error) {
+func parseThemeColor(value string) (style.Color, error) {
 	if strings.HasPrefix(value, "#") {
 		return parseHex(value)
 	}
@@ -106,7 +106,7 @@ func parseThemeColor(value string) (ui.Color, error) {
 		}
 	}
 	if name == "" {
-		return ui.Color{}, fmt.Errorf("Empty color name")
+		return style.Color{}, fmt.Errorf("Empty color name")
 	}
 	var hex string
 	switch strings.ToLower(name) {
@@ -117,7 +117,7 @@ func parseThemeColor(value string) (ui.Color, error) {
 	default:
 		colors, known := namedColors[strings.ToLower(name)]
 		if !known {
-			return ui.Color{}, fmt.Errorf("Invalid color name")
+			return style.Color{}, fmt.Errorf("Invalid color name")
 		}
 		hex = colors[scale]
 		if hex == "" {
@@ -126,11 +126,11 @@ func parseThemeColor(value string) (ui.Color, error) {
 	}
 	color, err := parseHex(hex)
 	if err != nil {
-		return ui.Color{}, err
+		return style.Color{}, err
 	}
 	if opacity != nil {
 		if *opacity > 100 {
-			return ui.Color{}, fmt.Errorf("Invalid color opacity")
+			return style.Color{}, fmt.Errorf("Invalid color opacity")
 		}
 		color = color.Alpha(float32(*opacity / 100))
 	}
@@ -139,29 +139,29 @@ func parseThemeColor(value string) (ui.Color, error) {
 
 // Background tokens use their first stop when projected into a solid palette,
 // matching Kit's try_parse_theme_color behavior.
-func parseThemeBackground(value string) (ui.Color, error) {
+func parseThemeBackground(value string) (style.Color, error) {
 	if color, err := parseThemeColor(value); err == nil {
 		return color, nil
 	}
 	value = strings.TrimSpace(value)
 	const prefix = "linear-gradient("
 	if !strings.HasPrefix(strings.ToLower(value), prefix) || !strings.HasSuffix(value, ")") {
-		return ui.Color{}, fmt.Errorf("Unsupported background value")
+		return style.Color{}, fmt.Errorf("Unsupported background value")
 	}
 	parts := strings.Split(value[len(prefix):len(value)-1], ",")
 	if len(parts) != 2 && len(parts) != 3 {
-		return ui.Color{}, fmt.Errorf("Expected linear-gradient with two color stops")
+		return style.Color{}, fmt.Errorf("Expected linear-gradient with two color stops")
 	}
 	if len(parts) == 3 {
 		angle := strings.ToLower(strings.TrimSpace(parts[0]))
 		if degrees, ok := strings.CutSuffix(angle, "deg"); ok {
 			if _, err := strconv.ParseFloat(strings.TrimSpace(degrees), 32); err != nil {
-				return ui.Color{}, err
+				return style.Color{}, err
 			}
 		} else {
 			direction, ok := strings.CutPrefix(angle, "to ")
 			if !ok {
-				return ui.Color{}, fmt.Errorf("Unsupported linear-gradient angle: %s", angle)
+				return style.Color{}, fmt.Errorf("Unsupported linear-gradient angle: %s", angle)
 			}
 			var top, right, bottom, left bool
 			for _, part := range strings.Fields(direction) {
@@ -175,27 +175,27 @@ func parseThemeBackground(value string) (ui.Color, error) {
 				case "left":
 					left = true
 				default:
-					return ui.Color{}, fmt.Errorf("Unsupported linear-gradient direction: %s", direction)
+					return style.Color{}, fmt.Errorf("Unsupported linear-gradient direction: %s", direction)
 				}
 			}
 			if top && bottom || left && right || !(top || right || bottom || left) {
-				return ui.Color{}, fmt.Errorf("Unsupported linear-gradient direction: %s", direction)
+				return style.Color{}, fmt.Errorf("Unsupported linear-gradient direction: %s", direction)
 			}
 		}
 		parts = parts[1:]
 	}
-	var first ui.Color
+	var first style.Color
 	for index, stop := range parts {
 		fields := strings.Fields(stop)
 		if len(fields) > 0 && strings.HasSuffix(fields[len(fields)-1], "%") {
 			if _, err := strconv.ParseFloat(strings.TrimSuffix(fields[len(fields)-1], "%"), 32); err != nil {
-				return ui.Color{}, err
+				return style.Color{}, err
 			}
 			fields = fields[:len(fields)-1]
 		}
 		color, err := parseThemeColor(strings.Join(fields, " "))
 		if err != nil {
-			return ui.Color{}, err
+			return style.Color{}, err
 		}
 		if index == 0 {
 			first = color
@@ -205,10 +205,10 @@ func parseThemeBackground(value string) (ui.Color, error) {
 }
 
 // Named returns a color of the named palette at scale, as "blue" at 600.
-func Named(name string, scale uint64) (ui.Color, bool) {
+func Named(name string, scale uint64) (style.Color, bool) {
 	hex := namedColors[name][scale]
 	if hex == "" {
-		return ui.Color{}, false
+		return style.Color{}, false
 	}
 	color, err := parseHex(hex)
 	return color, err == nil

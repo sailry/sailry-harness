@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/sailry/sailry-harness/internal/desktop/style"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
@@ -19,7 +20,7 @@ func TestAvatar(t *testing.T) {
 		}
 	}
 	picture := Avatar("avatar-fox")
-	checkAvatarPixels(t, picture.Face, picture.Body, ui.RGB(255, 255, 255))
+	checkAvatarPixels(t, picture.Face, picture.Body, style.RGB(255, 255, 255))
 	fox := picture.Face.Image(64, 64, nil)
 	avatars.Lock()
 	avatars.pictures = nil
@@ -44,8 +45,8 @@ func TestTeamAvatar(t *testing.T) {
 	if picked == nil || fallback == nil || TeamAvatar("code") != nil {
 		t.Fatal("team avatar did not resolve its seed")
 	}
-	checkAvatarPixels(t, picked.Face, picked.Body, ui.Color{})
-	checkAvatarPixels(t, fallback.Face, fallback.Body, ui.Color{})
+	checkAvatarPixels(t, picked.Face, picked.Body, style.Color{})
+	checkAvatarPixels(t, fallback.Face, fallback.Body, style.Color{})
 	pixels := picked.Face.Image(64, 64, nil).Pix
 	if picked.Body != fallback.Body || !bytes.Equal(pixels, fallback.Face.Image(64, 64, nil).Pix) {
 		t.Error("the selected and default team avatars disagree for the same seed")
@@ -56,18 +57,18 @@ func TestTeamAvatar(t *testing.T) {
 }
 
 func TestPresetFaces(t *testing.T) {
-	white, dark := ui.Hex("#ffffff"), ui.Hex("#0f172a")
+	white, dark := style.Hex("#ffffff"), style.Hex("#0f172a")
 	for _, f := range []struct {
 		name    string
 		old     func() *ui.SVG
-		colored func(ui.Color) *ui.SVG
+		colored func(style.Color) *ui.SVG
 	}{
 		{"default", DefaultFace, DefaultFaceWithColor},
 		{"lead", LeadFace, LeadFaceWithColor},
 	} {
 		t.Run(f.name, func(t *testing.T) {
 			checkAvatarPixels(t, f.old(), white, dark)
-			lightBody, darkBody := ui.Hex("#ffd0a2"), ui.Hex("#3659a0")
+			lightBody, darkBody := style.Hex("#ffd0a2"), style.Hex("#3659a0")
 			lightFace := f.colored(lightBody.Alpha(0.3))
 			if lightFace != f.colored(lightBody) {
 				t.Error("the same RGB did not reuse the cached face")
@@ -80,7 +81,7 @@ func TestPresetFaces(t *testing.T) {
 
 // The unpainted canvas should show Kit's tile; the solid pixels should
 // match the advertised body, with eye ink only where requested.
-func checkAvatarPixels(t *testing.T, face *ui.SVG, body, ink ui.Color) {
+func checkAvatarPixels(t *testing.T, face *ui.SVG, body, ink style.Color) {
 	t.Helper()
 	if face == nil || body.A != 255 {
 		t.Fatal("avatar has no face or opaque body color")

@@ -10,6 +10,7 @@ import (
 	"weak"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/sailry/sailry-harness/internal/desktop/style"
 )
 
 // Mode is the appearance the user chose.
@@ -37,78 +38,78 @@ type Palette struct {
 	// little rounder than Kit's 6 and 8; a theme may set its own.
 	Radius, RadiusLg float32
 
-	Background      ui.Color // window and main panel
-	Foreground      ui.Color
-	MutedForeground ui.Color
-	Muted           ui.Color // inset fills such as the composer
+	Background      style.Color // window and main panel
+	Foreground      style.Color
+	MutedForeground style.Color
+	Muted           style.Color // inset fills such as the composer
 
-	TitleBar       ui.Color // the outer material of the title bar and rail
-	TitleBarBorder ui.Color
+	TitleBar       style.Color // the outer material of the title bar and rail
+	TitleBarBorder style.Color
 
-	Sidebar                 ui.Color // navigation surfaces
-	SidebarForeground       ui.Color
-	SidebarBorder           ui.Color
-	SidebarAccentForeground ui.Color
+	Sidebar                 style.Color // navigation surfaces
+	SidebarForeground       style.Color
+	SidebarBorder           style.Color
+	SidebarAccentForeground style.Color
 	// SidebarAccent is a package's sidebar.accent.background, the fill of
 	// the chosen sidebar row; zero keeps the mode's neutral fill.
-	SidebarAccent ui.Color
+	SidebarAccent style.Color
 
-	Surface           ui.Color // group_box: settings groups, cards
-	SurfaceForeground ui.Color
-	SurfaceTitle      ui.Color
+	Surface           style.Color // group_box: settings groups, cards
+	SurfaceForeground style.Color
+	SurfaceTitle      style.Color
 
-	Popover           ui.Color
-	PopoverForeground ui.Color
+	Popover           style.Color
+	PopoverForeground style.Color
 
-	Border ui.Color
-	Input  ui.Color // input.border
-	Ring   ui.Color
+	Border style.Color
+	Input  style.Color // input.border
+	Ring   style.Color
 
-	Link ui.Color
+	Link style.Color
 
-	Primary           ui.Color // emphasis: tags, checked controls
-	PrimaryHover      ui.Color
-	PrimaryActive     ui.Color
-	PrimaryForeground ui.Color
+	Primary           style.Color // emphasis: tags, checked controls
+	PrimaryHover      style.Color
+	PrimaryActive     style.Color
+	PrimaryForeground style.Color
 
-	ButtonPrimary       ui.Color // filled buttons
-	ButtonPrimaryHi     ui.Color // button.primary.hover.background
-	ButtonPrimaryActive ui.Color
-	OnPrimary           ui.Color // button.primary.foreground
+	ButtonPrimary       style.Color // filled buttons
+	ButtonPrimaryHi     style.Color // button.primary.hover.background
+	ButtonPrimaryActive style.Color
+	OnPrimary           style.Color // button.primary.foreground
 
-	Hover           ui.Color // accent.background: hover surface
-	HoverForeground ui.Color // accent.foreground
-	Active          ui.Color // secondary.active.background: pressed, selected
+	Hover           style.Color // accent.background: hover surface
+	HoverForeground style.Color // accent.foreground
+	Active          style.Color // secondary.active.background: pressed, selected
 
-	Secondary           ui.Color
-	SecondaryForeground ui.Color
-	SecondaryHover      ui.Color
+	Secondary           style.Color
+	SecondaryForeground style.Color
+	SecondaryHover      style.Color
 
-	Button ui.Color // ghost
+	Button style.Color // ghost
 
-	ButtonSecondary, ButtonSecondaryForeground  ui.Color // outline
-	ButtonSecondaryHover, ButtonSecondaryActive ui.Color
+	ButtonSecondary, ButtonSecondaryForeground  style.Color // outline
+	ButtonSecondaryHover, ButtonSecondaryActive style.Color
 
-	Tab           ui.Color
-	TabActive     ui.Color
-	TabActiveText ui.Color
+	Tab           style.Color
+	TabActive     style.Color
+	TabActiveText style.Color
 
-	SwitchThumb         ui.Color
-	Slider, SliderThumb ui.Color
-	Progress            ui.Color
-	ScrollbarThumbHover ui.Color
-	Selection, Caret    ui.Color
-	List, ListHover     ui.Color
-	Table               ui.Color
+	SwitchThumb         style.Color
+	Slider, SliderThumb style.Color
+	Progress            style.Color
+	ScrollbarThumbHover style.Color
+	Selection, Caret    style.Color
+	List, ListHover     style.Color
+	Table               style.Color
 
 	// Kit's status and base colors; packages do not set them.
-	Info, Danger, DangerForeground, Success, Warning ui.Color
-	Blue, Green, Yellow, Magenta, Orange             ui.Color
+	Info, Danger, DangerForeground, Success, Warning style.Color
+	Blue, Green, Yellow, Magenta, Orange             style.Color
 
 	// Chart is the categorical chart colors, chart.1 to chart.8: distinct
 	// hues for the series of one chart or the rows of one legend. A
 	// package sets the first five; the others keep the built-in values.
-	Chart [ChartColors]ui.Color
+	Chart [ChartColors]style.Color
 }
 
 // ChartColors is how many chart colors a palette has.
@@ -117,7 +118,7 @@ const ChartColors = 8
 // Series is the color of the i-th series or slice of a chart the
 // application draws: the chart colors from the blue on and, from the ninth
 // series, a step toward the background each lap.
-func (p *Palette) Series(i int) ui.Color {
+func (p *Palette) Series(i int) style.Color {
 	c := p.Chart[series[i%ChartColors]]
 	if lap := i / ChartColors % 3; lap > 0 {
 		ground := p.Background
@@ -162,7 +163,7 @@ func basePalette(pkg *Package, dark bool) *Palette {
 	p := &Palette{Dark: dark, Package: pkg, Variant: pkg.Variant(dark), Radius: 8, RadiusLg: 12}
 	set := map[string]bool{}
 	for k, v := range neutral(dark) {
-		*fields[k](p) = ui.Hex(v)
+		*fields[k](p) = style.Hex(v)
 		set[k] = true
 	}
 	if v := p.Variant; v != nil {
@@ -192,7 +193,7 @@ func basePalette(pkg *Package, dark bool) *Palette {
 	p.Tokens = tok
 	dangerFg := white
 	if dark {
-		dangerFg = ui.Hex("#ececec")
+		dangerFg = style.Hex("#ececec")
 	}
 	p.Info, p.Danger, p.DangerForeground, p.Success, p.Warning = tok.Info, tok.Error, dangerFg, tok.Success, tok.Warning
 	b := base[dark]
@@ -423,34 +424,26 @@ func IsDark(c *ui.Context, m Mode) bool {
 	return c.Theme().Dark
 }
 
-// Apply sets the window's theme to the package id in the mode. It runs
-// first in the view, where c.Theme() is still the system's appearance, so
-// switching either repaints the whole window.
+// Apply sets the window's theme to the package id in the mode. Call it
+// first in the view, before building the window's content.
 func Apply(c *ui.Context, id string, m Mode) {
-	applyLook(c, current.Load().appearance(id, IsDark(c, m)))
-}
-
-func applyLook(c *ui.Context, selected look) {
-	c.SetTheme(selected.widget)
-	bindPictures(c.Root(), selected.palette.Variant, nil)
+	reg := current.Load()
+	applyLook(c, m, reg.appearance(id, false), reg.appearance(id, true))
 }
 
 // ApplyWithScheme sets the window's theme to pkgID when an installed package is
 // active, or to the selected built-in color scheme otherwise.
 func ApplyWithScheme(c *ui.Context, pkgID, schemeID string, m Mode) {
-	dark := IsDark(c, m)
 	reg := current.Load()
-	if pkgID != "" {
-		if selected, ok := reg.looks[key{pkgID, dark}]; ok {
-			applyLook(c, selected)
-			return
-		}
+	if light, ok := reg.looks[key{pkgID, false}]; pkgID != "" && ok {
+		applyLook(c, m, light, reg.looks[key{pkgID, true}])
+		return
 	}
-	applyLook(c, reg.schemeAppearance(schemeID, dark))
+	applyLook(c, m, reg.schemeAppearance(schemeID, false), reg.schemeAppearance(schemeID, true))
 }
 
 // SidebarItem is the sidebar row fill.
-func (p *Palette) SidebarItem(selected, hovered bool) ui.Color {
+func (p *Palette) SidebarItem(selected, hovered bool) style.Color {
 	if selected && p.SidebarAccent.A > 0 {
 		return p.SidebarAccent
 	}
@@ -468,7 +461,7 @@ func (p *Palette) SidebarItem(selected, hovered bool) ui.Color {
 		case hovered:
 			return p.Hover
 		}
-		return ui.Transparent
+		return style.Transparent
 	}
 	a := float32(0)
 	switch {
@@ -484,14 +477,14 @@ func (p *Palette) SidebarItem(selected, hovered bool) ui.Color {
 
 // Selected uses the host surface in built-in dark schemes. Package themes
 // can have a fainter Active than Hover, so composite the two there.
-func (p *Palette) Selected() ui.Color {
+func (p *Palette) Selected() style.Color {
 	if p.Dark && p.Variant == nil {
 		return p.SelectionAccent()
 	}
 	top, under := float32(p.Active.A)/255, float32(p.Hover.A)/255
 	alpha := top + under*(1-top)
 	if alpha <= 0 {
-		return ui.Transparent
+		return style.Transparent
 	}
 	fill := p.Active.Mix(p.Hover, under*(1-top)/alpha)
 	if !p.Dark {
@@ -504,7 +497,7 @@ func (p *Palette) Selected() ui.Color {
 // SelectionAccent returns the unified neutral grayscale fill for checked menu
 // items and selected picker rows, clearly visible in dark mode and subtle in
 // light mode.
-func (p *Palette) SelectionAccent() ui.Color {
+func (p *Palette) SelectionAccent() style.Color {
 	if p.Dark {
 		if p.Variant == nil {
 			return p.Surface
@@ -516,15 +509,15 @@ func (p *Palette) SelectionAccent() ui.Color {
 
 // Floating is the opaque fill of popovers and dialogs, the package's
 // popover.background at full opacity (DialogStyle::floating_surface).
-func (p *Palette) Floating() ui.Color { return p.Popover.Alpha(1) }
+func (p *Palette) Floating() style.Color { return p.Popover.Alpha(1) }
 
 // Backdrop dims the window under a dialog, matching Lobe MyGo's BgMask.
-func (p *Palette) Backdrop() ui.Color { return p.Tokens.BgMask }
+func (p *Palette) Backdrop() style.Color { return p.Tokens.BgMask }
 
 // Description is the receding secondary text of media rows and the sidebar.
-func (p *Palette) Description() ui.Color {
+func (p *Palette) Description() style.Color {
 	if p == nil {
-		return ui.Color{}
+		return style.Color{}
 	}
 	if p.Variant == nil {
 		return p.Tokens.TextTertiary
@@ -537,7 +530,7 @@ func (p *Palette) Description() ui.Color {
 
 // Separator is the hairline between a card's rows: Lobe MyGo's Split token in
 // the built-in theme, and a softened border in external theme packages.
-func (p *Palette) Separator() ui.Color {
+func (p *Palette) Separator() style.Color {
 	if p.Variant == nil {
 		return p.Tokens.Split
 	}
@@ -549,7 +542,7 @@ func (p *Palette) Separator() ui.Color {
 
 // WorkspaceBorder keeps card outlines, tree guides and section dividers
 // at the same low contrast against the shared sidebar fill.
-func (p *Palette) WorkspaceBorder() ui.Color {
+func (p *Palette) WorkspaceBorder() style.Color {
 	return p.Sidebar.Mix(p.Border.Over(p.Sidebar), 0.45)
 }
 
@@ -597,18 +590,18 @@ func build(p *Palette) *ui.Theme {
 
 // BodyInk is tier 1 of the three-tier text grayscale: primary body prose and
 // item titles.
-func (p *Palette) BodyInk() ui.Color {
+func (p *Palette) BodyInk() style.Color {
 	if p == nil {
-		return ui.Color{}
+		return style.Color{}
 	}
 	return p.Foreground
 }
 
 // HeadingInk is tier 2 of the three-tier text grayscale: section and group
 // titles (e.g. sidebar groups, card headings, and panel sections).
-func (p *Palette) HeadingInk() ui.Color {
+func (p *Palette) HeadingInk() style.Color {
 	if p == nil {
-		return ui.Color{}
+		return style.Color{}
 	}
 	if p.Variant == nil {
 		return p.Tokens.TextSecondary
@@ -621,9 +614,9 @@ func (p *Palette) HeadingInk() ui.Color {
 
 // SecondaryInk is tier 3 of the three-tier text grayscale: quiet metadata,
 // subtitles, captions, and timestamps.
-func (p *Palette) SecondaryInk() ui.Color {
+func (p *Palette) SecondaryInk() style.Color {
 	if p == nil {
-		return ui.Color{}
+		return style.Color{}
 	}
 	if p.Variant == nil {
 		return p.Tokens.TextTertiary
@@ -637,9 +630,9 @@ func (p *Palette) SecondaryInk() ui.Color {
 // LinkInk returns a unified, readable foreground ink for links, entity mentions,
 // and inline reference highlights. In dark mode it lifts Link toward Foreground
 // (~38% lighter/whiter) for crisp contrast; in light mode it keeps Link crisp.
-func (p *Palette) LinkInk() ui.Color {
+func (p *Palette) LinkInk() style.Color {
 	if p == nil {
-		return ui.Color{}
+		return style.Color{}
 	}
 	if p.Dark {
 		return p.Link.Mix(p.Foreground, 0.38)
@@ -653,9 +646,9 @@ const ContentWidth = 800
 // Welcome keeps the guide's foreground legible over its night sky in both themes.
 var Welcome = struct {
 	Banner            ui.LinearGradient
-	Text, Description ui.Color
+	Text, Description style.Color
 }{
-	Banner:      ui.LinearGradient{From: ui.RGB(0x10, 0x22, 0x3c), To: ui.RGB(0x1f, 0x25, 0x55), Angle: 142},
-	Text:        ui.RGB(0xff, 0xff, 0xff),
-	Description: ui.RGB(0xce, 0xda, 0xfa).Alpha(0.83),
+	Banner:      ui.LinearGradient{From: style.RGB(0x10, 0x22, 0x3c), To: style.RGB(0x1f, 0x25, 0x55), Angle: 142},
+	Text:        style.RGB(0xff, 0xff, 0xff),
+	Description: style.RGB(0xce, 0xda, 0xfa).Alpha(0.83),
 }

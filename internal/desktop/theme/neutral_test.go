@@ -16,12 +16,11 @@ func TestNeutral(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			var widget, neutral, nested *ui.Theme
 			var palette, inside *Palette
-			tester := ui.NewTesterWith(func(c *ui.Context) {
+			testThemeWindow(t, func(c *ui.Context) {
 				c.SetTheme(Widget(BuiltinID, dark))
 				widget, neutral, palette = c.Theme(), Neutral(c), Of(c)
-				ui.Themed(c, neutral).Children(func() { inside, nested = Of(c), Neutral(c) })
-			}, 200, 100, ui.TesterOptions{})
-			tester.Frame()
+				testThemed(c, neutral, func() { inside, nested = Of(c), Neutral(c) })
+			})
 			if neutral == widget || palette == nil || inside != palette {
 				t.Fatalf("the neutral theme is the frame's own, or has another palette: %p %p, %p %p", neutral, widget, inside, palette)
 			}

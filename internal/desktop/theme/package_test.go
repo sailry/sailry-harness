@@ -7,7 +7,7 @@ import (
 	"image/png"
 	"testing"
 
-	"github.com/egoist/mygo/ui"
+	"github.com/sailry/sailry-harness/internal/desktop/style"
 )
 
 func TestGalleryBitmapKeepsFullSizeArtworkSeparate(t *testing.T) {
@@ -100,18 +100,18 @@ func TestPackagesParse(t *testing.T) {
 
 func TestPaletteOverlaysNeutral(t *testing.T) {
 	pkg := &Package{ID: "coast", Light: &Variant{Theme: Config{Colors: map[string]Color{
-		"background": {V: ui.Hex("#edf5fb"), OK: true},
-		"link":       {V: ui.Hex("#125e82"), OK: true},
+		"background": {V: style.Hex("#edf5fb"), OK: true},
+		"link":       {V: style.Hex("#125e82"), OK: true},
 	}}}}
 	p := palette(pkg, false)
-	if p.Background != ui.Hex("#edf5fb") {
+	if p.Background != style.Hex("#edf5fb") {
 		t.Errorf("background = %v, want the package's", p.Background)
 	}
-	if p.Link != ui.Hex("#125e82") {
+	if p.Link != style.Hex("#125e82") {
 		t.Errorf("link = %v, want the package's", p.Link)
 	}
 	// Not in the package: neutral values (Lobe MyGo tokens).
-	if p.Selection != ui.Hex("#0000001f") {
+	if p.Selection != style.Hex("#0000001f") {
 		t.Errorf("selection = %v, want neutral", p.Selection)
 	}
 	if p.Popover.A < 241 || p.Popover.A > 243 {
@@ -202,7 +202,7 @@ func TestWorkspaceSelectionUsesNavigationAccent(t *testing.T) {
 				p.SidebarAccent != p.Primary.Alpha(float32(p.SidebarAccent.A)/255) {
 				t.Fatalf("scheme %q dark=%v has inconsistent navigation selection", scheme.ID, dark)
 			}
-			for _, surface := range []ui.Color{p.Sidebar, p.TitleBar} {
+			for _, surface := range []style.Color{p.Sidebar, p.TitleBar} {
 				bg := p.SidebarAccent.Over(surface)
 				if ratio := contrast(p.SidebarAccentForeground, bg); ratio < 4.5 {
 					t.Errorf("scheme %q dark=%v selected label contrast %.2f, foreground %v, fill %v", scheme.ID, dark, ratio, p.SidebarAccentForeground, bg)

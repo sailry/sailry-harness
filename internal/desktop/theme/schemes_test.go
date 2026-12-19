@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/sailry/sailry-harness/internal/desktop/style"
 )
 
 func TestColorSchemesLightAndDarkPalettes(t *testing.T) {
@@ -24,7 +25,7 @@ func TestColorSchemesLightAndDarkPalettes(t *testing.T) {
 	if ValidColorScheme("nonexistent-scheme") {
 		t.Fatal("ValidColorScheme accepted unknown scheme")
 	}
-	seenPrimaryLight := map[ui.Color]string{}
+	seenPrimaryLight := map[style.Color]string{}
 	for _, sc := range schemes {
 		if sc.LabelKey == "" {
 			t.Fatalf("scheme %q missing LabelKey", sc.ID)
@@ -72,15 +73,13 @@ func TestColorSchemeWorkspaceDepth(t *testing.T) {
 
 func TestApplyWithScheme(t *testing.T) {
 	var gotDark bool
-	var gotPrimary ui.Color
-	tt := ui.NewTester(func(c *ui.Context) {
+	var gotPrimary style.Color
+	testThemeWindow(t, func(c *ui.Context) {
 		ApplyWithScheme(c, "", "catppuccin", Dark)
 		p := Of(c)
 		gotDark = p.Dark
 		gotPrimary = p.Primary
-		ui.Box(c).Fill()
-	}, 200, 100)
-	tt.Frame()
+	})
 	want := SchemeLook("catppuccin", true)
 	if !gotDark || gotPrimary != want.Primary {
 		t.Fatalf("ApplyWithScheme got dark=%v primary=%v, want dark=true primary=%v", gotDark, gotPrimary, want.Primary)
