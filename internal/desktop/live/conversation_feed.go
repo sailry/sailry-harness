@@ -156,7 +156,7 @@ func (r *Runtime) startConversationFeed(id protocol.SessionID, language string) 
 		if err != nil {
 			if ctx.Err() == nil {
 				feed.latest.Store(r.prepareConversation(id, client.ConversationState{Err: err}, language))
-				root.wake()
+				root.wakeFeed(id)
 			}
 			return
 		}
@@ -218,7 +218,7 @@ func (r *Runtime) startConversationFeed(id protocol.SessionID, language string) 
 						previewReady = time.Since(started)
 						p.request = request
 						feed.latest.Store(p)
-						root.wake()
+						root.wakeFeed(id)
 					}
 				}
 				<-lane
@@ -253,7 +253,7 @@ func (r *Runtime) startConversationFeed(id protocol.SessionID, language string) 
 				p.state.LoadingOlder = true
 			}
 			feed.latest.Store(p)
-			root.wake()
+			root.wakeFeed(id)
 			if received > 0 {
 				if elapsed := time.Since(started); elapsed >= time.Second {
 					logging.Emit(slog.LevelInfo, slog.String("area", "desktop"), slog.String("operation", "conversation_open"),

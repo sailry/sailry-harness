@@ -342,7 +342,7 @@ func (r *Runtime) conversationChanged(id protocol.SessionID) {
 	}
 	r.conversationChanges[id] = struct{}{}
 	r.mu.Unlock()
-	r.localRuntime().wake()
+	r.localRuntime().wakeFeed(id)
 }
 
 // New composes a window over an already started Client. Startup code should use
@@ -525,6 +525,8 @@ func (r *Runtime) Close() error {
 		return nil
 	}
 	r.closed = true
+	r.delivery.unbind(nil)
+	r.update, r.invalidate = nil, nil
 	r.queue = nil
 	r.peerStats = nil
 	r.mu.Unlock()
@@ -582,7 +584,16 @@ func (r *Runtime) Close() error {
 	return windowErr
 }
 
+func (r *Runtime) wakeFeed(id protocol.SessionID) {
+	if !r.delivery.request(id.String()) {
+		r.wake()
+	}
+}
+
 func (r *Runtime) wake() {
+	if r.delivery.request("") {
+		return
+	}
 	r.mu.Lock()
 	update, invalidate, closed := r.update, r.invalidate, r.closed
 	r.mu.Unlock()
@@ -608,6 +619,10 @@ func (r *Runtime) changed() {
 		return
 	}
 	r.mu.Lock()
+	if r.closed {
+		r.mu.Unlock()
+		return
+	}
 	r.dirty = true
 	r.mu.Unlock()
 	r.wake()
@@ -625,7 +640,7 @@ func (r *Runtime) enqueue(f func(*ui.Context)) {
 	r.wake()
 }
 
-// drain is called only by App.View on MyGo's UI thread. Background callbacks
+// drain runs only on the mounted window's UI thread. Background callbacks
 // touch the mutex-protected queue, never presentation fields.
 func (r *Runtime) drain(c *ui.Context) {
 	r.beforeUpdateFrame()

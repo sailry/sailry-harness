@@ -6,6 +6,7 @@ import (
 )
 
 type windowLifecycle struct {
+	delivery              windowDelivery
 	windowKit             *kernel.Kit
 	nativeWindowResources []nativeWindowResource
 }
