@@ -1,3 +1,5 @@
+//go:build !mygo1
+
 // Package controls renders the speech module's composer contributions.
 package controls
 

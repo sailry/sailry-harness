@@ -1,4 +1,4 @@
-//go:build !sailry_no_speech
+//go:build !mygo1 && !sailry_no_speech
 
 package controls
 
