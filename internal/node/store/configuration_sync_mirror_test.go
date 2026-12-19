@@ -307,3 +307,58 @@ func TestConfigurationMirrorPublishesOnlyChangedPackageRevisions(t *testing.T) {
 		t.Fatal("disabled package update did not publish its new digest")
 	}
 }
+
+func TestConfigurationMirrorRetainsUnavailableModelsWithoutAuthorizingThem(t *testing.T) {
+	target, executor, desktop, remote := controllerCacheFixture(t)
+	_, _, source := schemaFixture(t)
+	ctx := t.Context()
+	var doc ConfigurationDocument
+	if err := source.Node.Read(ctx, func(db *sql.Conn) error {
+		var err error
+		doc, err = ExportConfigurationSync(ctx, db, desktop)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	missing := protocol.RoleModel{Provider: protocol.NewProviderID(), Model: "removed"}
+	role := protocol.DefaultRoleProfile()
+	role.ID, role.Key, role.Name, role.Model = protocol.NewRoleID(), "reviewer", "Reviewer", &missing
+	team := protocol.DefaultTeamProfile()
+	team.ID, team.Key, team.Name = protocol.NewTeamID(), "reviewers", "Reviewers"
+	team.Members, team.Lead, team.Model = []protocol.RoleID{role.ID}, &role.ID, &missing
+	team.MemberModels = map[protocol.RoleID]protocol.RoleModel{role.ID: missing}
+	doc.Roles, doc.Teams = []protocol.RoleProfile{role}, []protocol.TeamProfile{team}
+	doc.Media.Bindings = map[protocol.MediaKind]*protocol.MediaBinding{protocol.MediaKindImage: {Provider: missing.Provider, Model: missing.Model}}
+	if err := target.Node.Write(remote, func(db *sql.Conn) error {
+		if _, err := putRole(remote, db, role, 0); !isFault(err, protocol.ErrorCodeNotConfigured) {
+			t.Fatalf("ordinary role write accepted missing model: %v", err)
+		}
+		if _, _, err := saveMediaSettings(remote, db, *doc.Media); !isFault(err, protocol.ErrorCodeNotConfigured) {
+			t.Fatalf("ordinary media write accepted missing model: %v", err)
+		}
+		_, err := ApplyConfigurationSync(remote, db, executor, doc, ConfigurationTargets{})
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := target.Node.Read(remote, func(db *sql.Conn) error {
+		saved, err := ReadTeam(remote, db, team.ID)
+		if err != nil || saved == nil || !sameJSON(saved.Model, missing) || !sameJSON(saved.MemberModels[role.ID], missing) {
+			t.Fatalf("lost team selection: %+v, %v", saved, err)
+		}
+		bot, err := readUserConfiguration[protocol.RoleProfile](remote, db, "roles", role.ID.String())
+		if err != nil || bot == nil || !sameJSON(bot.Model, missing) {
+			t.Fatalf("lost role selection: %+v, %v", bot, err)
+		}
+		if _, err := routedTaskModelConfig(remote, db, protocol.DefaultSessionConfig(), *bot.Model); !isFault(err, protocol.ErrorCodeNotConfigured) {
+			t.Fatalf("unexpected execution result: %v", err)
+		}
+		media, err := ReadMediaSettings(remote, db)
+		if err != nil || len(media.Unavailable) != 1 || media.Unavailable[0] != protocol.MediaKindImage {
+			t.Fatalf("missing media binding not marked unavailable: %+v, %v", media, err)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+}

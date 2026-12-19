@@ -389,6 +389,22 @@ func TestCoordinatorGroupRoutingModelsAndTaskPolicy(t *testing.T) {
 		if err != nil || len(queue.Items) != 3 || queue.Items[2].Turn != t3.ID {
 			return fmt.Errorf("expected one pending item for the multi-mention: %+v, %v", queue.Items, err)
 		}
+		activity, err := readActivity(ctx, db, sess.ID)
+		if err != nil {
+			return err
+		}
+		keys := []string{sess.ID.String()}
+		encoded, err := encode(keys)
+		if err != nil {
+			return err
+		}
+		batch, err := readActivitiesBatch(ctx, db, keys, string(encoded))
+		if err != nil {
+			return err
+		}
+		if int(activity.Queued) != len(queue.Items) || batch[keys[0]].Queued != activity.Queued {
+			return fmt.Errorf("group queue count: single %d, batch %d, want %d", activity.Queued, batch[keys[0]].Queued, len(queue.Items))
+		}
 		if _, err := queueFixtureCommand(ctx, db, storage, node, "move_queued_turn", &protocol.CommandMoveQueuedTurnPayload{
 			Session: sess.ID, Turn: t3.ID, Before: &t1.ID, ExpectedRevision: queue.Revision,
 		}, now); err != nil {

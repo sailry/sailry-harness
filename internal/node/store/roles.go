@@ -144,6 +144,21 @@ func validateRoleModel(provider protocol.ConversationProvider, selection protoco
 	}
 	return providers.ValidateSelection(provider, config)
 }
+
+// A mirror copies an existing choice, even after its provider is removed
+// or disabled. Retain the explicit selection so execution cannot silently
+// fall back to a different model. New choices still require a usable model.
+func checkRosterModel(ctx context.Context, db *sql.Conn, selection protocol.RoleModel, mirror bool) error {
+	provider, err := listedRoleProvider(ctx, db, selection.Provider)
+	if err == nil {
+		err = validateRoleModel(provider, selection)
+	}
+	if mirror && isValidRoleModel(&selection) && isFault(err, protocol.ErrorCodeNotConfigured) {
+		return nil
+	}
+	return err
+}
+
 func listedRoleProvider(ctx context.Context, db *sql.Conn, id protocol.ProviderID) (protocol.ConversationProvider, error) {
 	stored, err := readProviderConfiguration(ctx, db, id)
 	if err != nil {
@@ -162,6 +177,10 @@ func defaultBotAppearance(id protocol.RoleID) *protocol.ProjectsAppearance {
 }
 
 func putRole(ctx context.Context, db *sql.Conn, role protocol.RoleProfile, expected uint64) (protocol.RoleProfile, error) {
+	return saveRole(ctx, db, role, expected, false)
+}
+
+func saveRole(ctx context.Context, db *sql.Conn, role protocol.RoleProfile, expected uint64, mirror bool) (protocol.RoleProfile, error) {
 	if err := ValidateRole(role); err != nil {
 		return role, err
 	}
@@ -191,11 +210,7 @@ func putRole(ctx context.Context, db *sql.Conn, role protocol.RoleProfile, expec
 		return role, fault(protocol.ErrorCodeConflict, "role key is already in use")
 	}
 	if role.Model != nil {
-		provider, err := listedRoleProvider(ctx, db, role.Model.Provider)
-		if err != nil {
-			return role, err
-		}
-		if err = validateRoleModel(provider, *role.Model); err != nil {
+		if err = checkRosterModel(ctx, db, *role.Model, mirror); err != nil {
 			return role, err
 		}
 	}
@@ -261,6 +276,10 @@ func ValidateTeam(team protocol.TeamProfile) error {
 	return nil
 }
 func putTeam(ctx context.Context, db *sql.Conn, team protocol.TeamProfile, expected uint64) (protocol.TeamProfile, error) {
+	return saveTeam(ctx, db, team, expected, false)
+}
+
+func saveTeam(ctx context.Context, db *sql.Conn, team protocol.TeamProfile, expected uint64, mirror bool) (protocol.TeamProfile, error) {
 	if err := ValidateTeam(team); err != nil {
 		return team, err
 	}
@@ -299,20 +318,12 @@ func putTeam(ctx context.Context, db *sql.Conn, team protocol.TeamProfile, expec
 		}
 	}
 	if team.Model != nil {
-		provider, err := listedRoleProvider(ctx, db, team.Model.Provider)
-		if err != nil {
-			return team, err
-		}
-		if err = validateRoleModel(provider, *team.Model); err != nil {
+		if err = checkRosterModel(ctx, db, *team.Model, mirror); err != nil {
 			return team, err
 		}
 	}
 	for _, model := range team.MemberModels {
-		provider, err := listedRoleProvider(ctx, db, model.Provider)
-		if err != nil {
-			return team, err
-		}
-		if err = validateRoleModel(provider, model); err != nil {
+		if err = checkRosterModel(ctx, db, model, mirror); err != nil {
 			return team, err
 		}
 	}

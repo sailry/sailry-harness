@@ -438,6 +438,9 @@ func syncFailureMessage(err error) string {
 		if message := publicSyncFailure(f.Message); message != syncApplyFailure {
 			return message
 		}
+		if reason := f.ConfigurationReason(); f.Code == protocol.ErrorCodeNotConfigured && reason.Known() {
+			return fmt.Sprintf("%s (%s)", syncApplyFailure, reason)
+		}
 		return publicSyncFailure(fmt.Sprintf("%s (%s)", syncApplyFailure, f.Code))
 	}
 	return syncApplyFailure
@@ -447,13 +450,14 @@ func syncFailureMessage(err error) string {
 // public diagnostics and known protocol codes, including on receipt.
 func publicSyncFailure(message string) string {
 	switch message {
-	case syncExportFailure.Message, syncPackageUnavailable.Message, syncPackageInvalid.Message, "plugin package signature is invalid", "plugin is incompatible with this executor":
+	case syncExportFailure.Message, syncPackageUnavailable.Message, syncPackageInvalid.Message, "plugin package signature is invalid", "plugin is incompatible with this executor",
+		"connection package is unavailable", "the package's settings destinations could not be resolved":
 		return message
 	}
 	if rest, ok := strings.CutPrefix(message, syncApplyFailure+" ("); ok {
 		value, closed := strings.CutSuffix(rest, ")")
 		var code protocol.ErrorCode
-		if closed && code.UnmarshalText([]byte(value)) == nil {
+		if closed && (protocol.ConfigurationReason(value).Known() || code.UnmarshalText([]byte(value)) == nil) {
 			return message
 		}
 	}

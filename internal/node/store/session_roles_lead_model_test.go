@@ -165,3 +165,69 @@ func TestTeamLeadModelInheritanceAndMemberModelIsolation(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestTeamOverridesReplaceStaleRoleModels(t *testing.T) {
+	t.Parallel()
+	storage, node, base, _, now := agentHistoryFixture(t, protocol.WorkModeCode)
+	ctx := t.Context()
+	if err := storage.Node.Write(ctx, func(db *sql.Conn) error {
+		second, name, err := addFixtureProviderModel(ctx, db, base.Config, "worker")
+		if err != nil {
+			return err
+		}
+		// The standalone lead used a model since removed from a still active channel.
+		lead := protocol.DefaultRoleProfile()
+		lead.ID, lead.Name, lead.Key = protocol.NewRoleID(), "Lead", "lead"
+		lead.Model = &protocol.RoleModel{Provider: base.Config.Provider, Model: "retired"}
+		lead, err = saveRole(ctx, db, lead, 0, true)
+		if err != nil {
+			return err
+		}
+		worker := protocol.DefaultRoleProfile()
+		worker.ID, worker.Name, worker.Key = protocol.NewRoleID(), "Worker", "worker"
+		worker.Model = &protocol.RoleModel{Provider: protocol.NewProviderID(), Model: "missing"}
+		worker, err = saveRole(ctx, db, worker, 0, true)
+		if err != nil {
+			return err
+		}
+		team := protocol.DefaultTeamProfile()
+		team.ID, team.Key, team.Name = protocol.NewTeamID(), "mixed", "Mixed"
+		team.Lead, team.Members = &lead.ID, []protocol.RoleID{lead.ID, worker.ID}
+		team.MemberModels = map[protocol.RoleID]protocol.RoleModel{
+			lead.ID:   {Provider: base.Config.Provider, Model: base.Config.Model},
+			worker.ID: {Provider: second, Model: name},
+		}
+		team, err = putTeam(ctx, db, team, 0)
+		if err != nil {
+			return err
+		}
+		sel := &protocol.TeamSelection{ID: team.ID, Revision: &team.Revision}
+		_, err = queueFixtureCommand(ctx, db, storage, node, "set_session_team", &protocol.CommandSetSessionExecutionPayload{
+			Session: base.ID, ExpectedRevision: base.Revision, Execution: protocol.ConversationExecutionTeam, Team: sel,
+		}, now)
+		if err != nil {
+			t.Errorf("switch team: %v", err)
+		}
+		draft := protocol.DefaultConversationStart()
+		draft.Execution, draft.Team = protocol.ConversationExecutionTeam, sel
+		draft.Config, draft.UseExplicitConfig = &base.Config, true
+		draft.Message.Text = "Review"
+		if _, err := queueFixtureCommand(ctx, db, storage, node, "start_session", &draft, now); err != nil {
+			t.Errorf("start with team: %v", err)
+		}
+		roles, err := CaptureGroupSpeakerRoles(ctx, db, node, sel, nil, worker.ID)
+		if err != nil {
+			return err
+		}
+		cfg, _, err := groupRoleConfig(base.Config, roles, worker)
+		if err != nil || cfg.Provider != second || cfg.Model != name || len(roles.Providers) != 2 {
+			t.Fatalf("worker did not use its team channel: %v", err)
+		}
+		if _, err := AssignSessionMemberModel(ctx, db, node, roles, worker.ID, nil); !isFault(err, protocol.ErrorCodeNotConfigured) {
+			t.Fatalf("removing the override should expose the missing channel: %v", err)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+}

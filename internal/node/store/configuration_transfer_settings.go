@@ -94,7 +94,7 @@ func importMedia(importer *configurationImporter, document ConfigurationDocument
 			bindings = map[protocol.MediaKind]*protocol.MediaBinding{}
 		}
 		maps.Copy(bindings, document.Media.Bindings)
-		_, events, err := saveMediaSettings(ctx, db, protocol.MediaSettings{Revision: current.Revision, Bindings: bindings})
+		_, events, err := storeMediaSettings(ctx, db, protocol.MediaSettings{Revision: current.Revision, Bindings: bindings}, importer.mirror)
 		return protocol.ConfigurationImportUpdated, nil, events, err
 	})
 }

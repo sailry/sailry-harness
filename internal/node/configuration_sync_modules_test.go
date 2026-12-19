@@ -120,3 +120,15 @@ func TestModuleConfigurationSyncParticipation(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestSyncFailureKeepsOnlyKnownConfigurationReasons(t *testing.T) {
+	known := protocol.NewConfigurationFault(protocol.ConfigurationPluginUnavailable, "private plugin name")
+	message := syncFailureMessage(known)
+	if message != syncApplyFailure+" (plugin_unavailable)" || publicSyncFailure(message) != message {
+		t.Fatalf("lost configuration reason: %q", message)
+	}
+	unknown := protocol.NewConfigurationFault("private", "private account")
+	if syncFailureMessage(unknown) != syncApplyFailure+" (not_configured)" || publicSyncFailure(syncApplyFailure+" (private)") != syncApplyFailure {
+		t.Fatal("exposed an unknown configuration reason")
+	}
+}

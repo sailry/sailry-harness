@@ -164,7 +164,7 @@ func completeRoleSnapshotForRoles(ctx context.Context, db *sql.Conn, node protoc
 	isRequired := func(id protocol.RoleID) bool {
 		return allRequired || requiredRoles[id]
 	}
-	required := map[protocol.ProviderID]bool{}
+	required := map[protocol.ProviderID][]protocol.RoleModel{}
 	optional := map[protocol.ProviderID]bool{}
 	ids := map[protocol.RoleID]bool{}
 	keys := map[string]bool{}
@@ -176,22 +176,24 @@ func completeRoleSnapshotForRoles(ctx context.Context, db *sql.Conn, node protoc
 			return value, invalid("session roles must have distinct identities and keys")
 		}
 		ids[role.ID], keys[role.Key] = true, true
-		if role.Model != nil {
-			if isRequired(role.ID) {
-				required[role.Model.Provider] = true
-			} else {
-				optional[role.Model.Provider] = true
+		// Capture the model that will actually run. The standalone choice
+		// stays in the profile for when an override is cleared.
+		model, overridden := value.Models[role.ID]
+		if !overridden {
+			if role.Model == nil {
+				continue
 			}
+			model = *role.Model
 		}
-	}
-	for id, model := range value.Models {
-		if !ids[id] {
-			return value, invalid("member model requires a role in the session roster")
-		}
-		if isRequired(id) {
-			required[model.Provider] = true
+		if isRequired(role.ID) {
+			required[model.Provider] = append(required[model.Provider], model)
 		} else {
 			optional[model.Provider] = true
+		}
+	}
+	for id := range value.Models {
+		if !ids[id] {
+			return value, invalid("member model requires a role in the session roster")
 		}
 	}
 	captured := value.Providers
@@ -219,18 +221,9 @@ func completeRoleSnapshotForRoles(ctx context.Context, db *sql.Conn, node protoc
 				return value, fault(protocol.ErrorCodePermissionDenied, "role provider belongs to another Node")
 			}
 		}
-		for _, role := range value.Profiles {
-			if role.Model != nil && role.Model.Provider == id && isRequired(role.ID) {
-				if err = validateRoleModel(provider, *role.Model); err != nil {
-					return value, err
-				}
-			}
-		}
-		for roleID, model := range value.Models {
-			if model.Provider == id && isRequired(roleID) {
-				if err = validateRoleModel(provider, model); err != nil {
-					return value, err
-				}
+		for _, model := range required[id] {
+			if err = validateRoleModel(provider, model); err != nil {
+				return value, err
 			}
 		}
 		value.Providers = append(value.Providers, provider)
@@ -238,7 +231,7 @@ func completeRoleSnapshotForRoles(ctx context.Context, db *sql.Conn, node protoc
 	if !allRequired && len(optional) > 0 {
 		optOrdered := []protocol.ProviderID{}
 		for id := range optional {
-			if !required[id] {
+			if len(required[id]) == 0 {
 				optOrdered = append(optOrdered, id)
 			}
 		}

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"charm.land/fantasy"
+	"github.com/sailry/sailry-harness/internal/client"
 	"github.com/sailry/sailry-harness/internal/link"
 	"github.com/sailry/sailry-harness/internal/node/agent/model"
 	"github.com/sailry/sailry-harness/internal/node/moduleapi"
@@ -200,4 +201,45 @@ func TestConfigurationSyncFailureAndRecoveryOnBothPeers(t *testing.T) {
 	if err != nil || current.Status != "synced" || current.Config != recovered.Config || current.Failure != "" {
 		t.Fatal("an offline desktop was recorded as a configuration failure", err)
 	}
+}
+
+// A previously paired host may still have a bot whose model was removed.
+// A fresh host must also accept the same desktop configuration.
+func TestConfigurationSyncSecondExecutorAfterProviderRemoval(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
+	defer cancel()
+	desktop := startSyncStateNode(t, Options{})
+	first := startSyncStateNode(t, Options{Headless: true})
+	second := startSyncStateNode(t, Options{Headless: true})
+	provider := forwardingProvider(t, desktop, "https://fixture.invalid/v1")
+	role := protocol.DefaultRoleProfile()
+	role.ID, role.Key, role.Name = protocol.NewRoleID(), "review", "Review"
+	role.Model = &protocol.RoleModel{Provider: provider.ID, Model: provider.DefaultModel}
+	commandFixture(t, desktop, protocol.Command{Kind: "put_role", Data: protocol.CommandPutRolePayload{Role: role}})
+	pairDesktopFixture(t, ctx, desktop, first.Link(), link.PairingExecutor)
+	initial := waitSyncState(t, desktop, first, "synced", "", "")
+	commandFixture(t, desktop, protocol.Command{Kind: "remove_provider", Data: protocol.CommandRemoveProviderPayload{Provider: provider.ID, ExpectedRevision: provider.Revision}})
+	pairDesktopFixture(t, ctx, desktop, second.Link(), link.PairingExecutor)
+	waitSyncState(t, desktop, first, "synced", "", initial.Config)
+	address, err := second.Link().Address(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	remote := client.New(desktop.Link().Remote(address))
+	defer remote.Close()
+	if err := remote.Start(ctx); err != nil {
+		t.Fatal(err)
+	}
+	draft := protocol.DefaultProjectsDraft()
+	draft.Name, draft.Path, draft.Visibility = "sync-fixture", t.TempDir(), protocol.ProjectVisibilityPrivate
+	draft.Source = protocol.ProjectsSource{Kind: "local"}
+	result, err := remote.Do(ctx, protocol.Command{Kind: "create_project", Data: &draft})
+	project, ok := dispatchPayload[protocol.Project](result.Data)
+	if err != nil || !ok {
+		t.Fatalf("create: %v", err)
+	}
+	if _, err := remote.Do(ctx, protocol.Command{Kind: "remove_project", Data: &protocol.CommandRemoveProjectPayload{Expected: project}}); err != nil {
+		t.Fatalf("remove: %v", err)
+	}
+	waitSyncState(t, desktop, second, "synced", "", "")
 }

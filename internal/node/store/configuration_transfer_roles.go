@@ -50,8 +50,8 @@ func importRoles(importer *configurationImporter, document ConfigurationDocument
 					return "", nil, nil, nil
 				}
 			}
-			_, events, err := ExecuteTeamCommand(ctx, db, protocol.Command{Kind: "put_role", Data: &protocol.CommandPutRolePayload{Role: role, ExpectedRevision: expected}})
-			return changedAction(current != nil), nil, events, err
+			saved, err := saveRole(ctx, db, role, expected, importer.mirror)
+			return changedAction(current != nil), nil, []protocol.Event{{Kind: "role_changed", Data: saved}}, err
 		}); err != nil {
 			return err
 		}
@@ -117,8 +117,8 @@ func importTeams(importer *configurationImporter, document ConfigurationDocument
 					return "", nil, nil, nil
 				}
 			}
-			_, events, err := ExecuteTeamCommand(ctx, db, protocol.Command{Kind: "put_team", Data: &protocol.CommandPutTeamPayload{Team: team, ExpectedRevision: expected}})
-			return changedAction(current != nil), nil, events, err
+			saved, err := saveTeam(ctx, db, team, expected, importer.mirror)
+			return changedAction(current != nil), nil, []protocol.Event{{Kind: "team_changed", Data: saved}}, err
 		}); err != nil {
 			return err
 		}
