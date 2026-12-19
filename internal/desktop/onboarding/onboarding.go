@@ -1,3 +1,5 @@
+//go:build !mygo1
+
 // Package onboarding is the welcome guide: the first launch's dialog with the
 // brand banner and the providers' picker.
 package onboarding
