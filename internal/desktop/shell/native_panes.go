@@ -25,6 +25,9 @@ type WorkspacePane struct {
 	Project       func(*App, string) *panel.Project
 	Close         func(*App, string)
 	Split         func(*App, string) (string, bool)
+	// Beside offers an optional creation action for a focused conversation.
+	// Return nil when unavailable. Merely opening the menu must have no effects.
+	Beside func(*App, *ui.Context, string) (label string, create func() (string, bool))
 }
 
 func (a *Assembly) RegisterWorkspacePane(pane WorkspacePane) {
@@ -51,6 +54,42 @@ func (a Assembly) HasWorkspacePane(kind panes.Kind) bool { return a.workspacePan
 func (a *App) workspacePane(kind panes.Kind) *WorkspacePane { return a.workspacePanes[kind] }
 
 func (a *App) HasWorkspacePane(kind panes.Kind) bool { return a.workspacePane(kind) != nil }
+
+// WorkspacePaneVisible includes inactive siblings in the current split.
+func (a *App) WorkspacePaneVisible(kind panes.Kind, id string) bool {
+	if a.Page != ConversationPage {
+		return false
+	}
+	target := panes.Target{Kind: kind, ID: id}
+	if target == a.panes.Active {
+		return true
+	}
+	g := a.panes.Group(target)
+	return g >= 0 && g == a.panes.Group(a.panes.Active)
+}
+
+// OpenBesideConversation uses normal tab docking, falling back to a kept
+// workspace tab when the current split does not have room for another pane.
+func (a *App) OpenBesideConversation(c *ui.Context, kind panes.Kind, id string) bool {
+	if !a.projectsEnabled || !a.HasWorkspacePane(kind) || id == "" || !a.workspacePane(kind).Exists(a, id) {
+		return false
+	}
+	target := panes.Target{Kind: kind, ID: id}
+	dest := session(a.Sidebar.Selected)
+	if dest.ID != "" && a.paneExists(dest) && !a.WorkspacePaneVisible(kind, id) && a.panes.Group(target) < 0 && a.canPlacePane(c, dest, target, panes.Right) {
+		a.Navigate(ConversationPage)
+		a.panes.seen = a.Sidebar.Selected
+		a.dropPane(c, dest, target, "", panes.Right)
+		if a.WorkspacePaneVisible(kind, id) {
+			return true
+		}
+	}
+	if !a.OpenWorkspacePane(kind, id) {
+		return false
+	}
+	a.KeepWorkspacePane(kind, id)
+	return true
+}
 
 // ActiveWorkspacePane identifies the focused module surface on the
 // conversation page. A conversation or another page returns a zero target.

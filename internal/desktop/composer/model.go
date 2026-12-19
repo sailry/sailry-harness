@@ -16,6 +16,8 @@ import (
 // from the backend's data. The composer reads it and changes none of it;
 // conversation changes go to State and the backend through Actions.
 type Context struct {
+	// EntityDrop accepts native, project-scoped reference drops only.
+	EntityDrop  func(surface ui.Element) (row Reference, over bool)
 	EndControls []EndControl
 	// ActiveLongTask belongs to the submitted or running turn, never to the next draft.
 	ActiveLongTask bool
@@ -27,6 +29,7 @@ type Context struct {
 	SingleModel, HideDevelopment, HideModelPicker bool
 	TopSlot, ToolbarSlot                          func(*ui.Context)
 	ToolbarCompactSlot                            func(*ui.Context)
+	OutputDestination                             func(*ui.Context)
 	// AttachMenu, when set, turns the "+" attach button into a host-built popup
 	// menu. pickLocal invokes the native file picker when available (nil if not).
 	AttachMenu func(c *ui.Context, m *kit.Menu, pickLocal func())

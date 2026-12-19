@@ -34,6 +34,7 @@ type composerCatalog struct {
 	filesReferences      []composer.Reference
 	connRefKey           composerConnectionReferencesKey
 	connReferences       []composer.Reference
+	entityPage           *entityReferencePage
 	meter                contextMeterCache
 }
 
@@ -375,6 +376,7 @@ func (r *Runtime) composerCatalog(id string) *composerCatalog {
 func (r *Runtime) releaseComposerCatalogs() {
 	for id, catalog := range r.composerCatalogs {
 		if !catalog.seen {
+			catalog.closeEntityPage()
 			delete(r.composerCatalogs, id)
 		} else {
 			catalog.seen = false

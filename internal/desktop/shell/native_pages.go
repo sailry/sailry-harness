@@ -149,6 +149,16 @@ func Assemble(modules ...Module) Assembly {
 	return assembly
 }
 
+// OutputContext is bound to the conversation's execution Node. A native page
+// may offer a persistent output destination without changing input references.
+type OutputContext struct {
+	App              *App
+	OwnerNode        string
+	Project, Session string
+	Execute          func(protocol.Command, func(*ui.Context, protocol.Output, error))
+	Report           func(*ui.Context, error)
+}
+
 // NativePage contributes a window-local rail destination and its content.
 type NativePage struct {
 	Page Page
@@ -170,7 +180,12 @@ type NativePage struct {
 	Bind func(app *App, visible func() bool) func()
 	// BindWindow supplies the live window's instance of this page. Render and
 	// Workspace are the fallbacks when there is no live binding.
-	BindWindow func(WindowContext) WindowBinding
+	BindWindow        func(WindowContext) WindowBinding
+	OutputDestination func(*ui.Context, OutputContext)
+	// OutputRoute samples the active page in the submitting window only.
+	OutputRoute func(*App, protocol.NodeID, string) *protocol.ProjectOutputRoute
+	// ArtifactAction contributes a control to the session assets panel.
+	ArtifactAction func(*ui.Context, ArtifactContext)
 	// SupportsDemo reports whether this page's WindowBinding handles Demo mode
 	// using sample data without contacting a Node.
 	SupportsDemo bool
@@ -582,6 +597,43 @@ func (a *App) pageForFeature(id string) *NativePage {
 	for i := range a.nativePages {
 		if a.nativePages[i].Feature.ID == id {
 			return &a.nativePages[i]
+		}
+	}
+	return nil
+}
+
+// ProjectOutputRoute snapshots optional placement metadata without introducing
+// a visible reference or changing the prompt. The receiver rechecks scope.
+func (a *App) ProjectOutputRoute(node protocol.NodeID, project protocol.ProjectID) *protocol.ProjectOutputRoute {
+	if a == nil || a.DemoOn() || node == (protocol.NodeID{}) || project == (protocol.ProjectID{}) {
+		return nil
+	}
+	for _, page := range a.nativePages {
+		if page.OutputRoute != nil {
+			if route := page.OutputRoute(a, node, project.String()); route != nil && route.Project == project.String() {
+				copy := *route
+				return &copy
+			}
+		}
+	}
+	return nil
+}
+
+// OutputDestinations returns only the controls contributed by installed pages.
+func (a *App) OutputDestinations(context OutputContext) func(*ui.Context) {
+	if a == nil {
+		return nil
+	}
+	context.App = a
+	for _, page := range a.nativePages {
+		if page.OutputDestination != nil {
+			return func(c *ui.Context) {
+				for _, page := range a.nativePages {
+					if render := page.OutputDestination; render != nil {
+						render(c.Key(string(page.Page)), context)
+					}
+				}
+			}
 		}
 	}
 	return nil

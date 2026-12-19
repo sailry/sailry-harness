@@ -525,6 +525,15 @@ func (s *State) deleteChipForward(start, end int, k ui.TextKey) bool {
 	return false
 }
 
+// OnReferencePage lets a lazy provider discard reads once its page closes.
+func (s *State) OnReferencePage(source, id string) bool {
+	if !s.ref.shown || len(s.ref.path) == 0 {
+		return false
+	}
+	page := s.ref.path[len(s.ref.path)-1]
+	return page.Source == source && page.ID == id
+}
+
 // rows are the picker's current page filtered by the query: the root's
 // for the marker, or the page entered; a folder starts with Select
 // current (reference_select_current).
@@ -706,7 +715,7 @@ func label(c *ui.Context, r Reference) string {
 }
 
 func description(c *ui.Context, r Reference) string {
-	if r.Key && r.Description != "" {
+	if r.Key && r.Description != "" && !(r.Kind == Entity && r.Label == "reference_select_current") {
 		return i18n.T(c, r.Description)
 	}
 	if r.Description == "" && r.Kind == NewSession {
@@ -954,6 +963,16 @@ func (s *State) choose(c *ui.Context, ctx *Context, actions Actions, r Reference
 		s.replace("")
 		s.openFiles(c, ctx)
 	default:
+		if r.Kind == Entity && len(r.Children) > 0 {
+			if ctx.Readonly || st.at.marker != '@' {
+				return
+			}
+			s.insertEntities(r.Children)
+			break
+		}
+		if r.Kind == Entity && r.Key && r.Label == "reference_select_current" {
+			r.Label, r.Description, r.Key = r.Description, "", false
+		}
 		if r.Kind == Database && r.Key && r.Insert != "" {
 			// Select current: the database page itself.
 			r.Label, r.Description, r.Key = r.Insert, "", false
@@ -964,6 +983,56 @@ func (s *State) choose(c *ui.Context, ctx *Context, actions Actions, r Reference
 		st.shown, st.at = false, trigger{}
 	}
 	st.path = nil
+}
+
+// Insert the selection in one text edit, recording each occurrence separately
+// even when multiple items have the same label. No proxy/group is submitted.
+func (s *State) insertEntities(rows []Reference) {
+	var text strings.Builder
+	starts := make([]int, len(rows))
+	at := s.ref.at.start
+	for i, row := range rows {
+		starts[i] = at
+		part := token(row) + " "
+		text.WriteString(part)
+		at += utf8.RuneCountInString(part)
+	}
+	s.replace(text.String())
+	s.referenceDraft = s.Draft
+	byID := make(map[string]int)
+	for i, row := range s.References {
+		if row.Kind == Entity {
+			byID[row.ID] = i
+		}
+	}
+	for i, row := range rows {
+		if j, ok := byID[row.ID]; ok {
+			ref := &s.References[j]
+			ref.chipStarts = append(slices.Clone(ref.chipStarts), starts[i])
+			continue
+		}
+		row.chipStarts = []int{starts[i]}
+		byID[row.ID] = len(s.References)
+		s.References = append(s.References, row)
+	}
+}
+
+func (s *State) dropEntity(ctx *Context, row Reference) {
+	rows := row.Children
+	if len(rows) == 0 {
+		rows = []Reference{row}
+	}
+	for _, ref := range rows {
+		if ctx.Readonly || ref.Kind != Entity || ref.Insert == "" || ctx.Stale != nil && ctx.Stale(ref) {
+			return
+		}
+	}
+	if last, _ := utf8.DecodeLastRuneInString(s.Draft); s.Draft != "" && !unicode.IsSpace(last) {
+		s.Draft += " "
+	}
+	s.ref.at = trigger{start: utf8.RuneCountInString(s.Draft), marker: '@'}
+	s.insertEntities(rows)
+	s.ref.shown, s.ref.at, s.ref.path = false, trigger{}, nil
 }
 
 // compactFocus reads a draft that starts with the whole /compact command:

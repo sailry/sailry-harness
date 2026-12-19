@@ -101,20 +101,26 @@ func (r *Runtime) composerModel(key string) (protocol.ConversationProvider, prot
 }
 
 func (r *Runtime) composerProvider(key string) (protocol.ConversationProvider, bool) {
+	// Compare the binary ID in the catalog loop. Keep accepting only the
+	// canonical string emitted by the picker.
+	id, err := protocol.ParseProviderID(key)
+	if err != nil || id.String() != key {
+		return protocol.ConversationProvider{}, false
+	}
 	snapshot := r.snapshot()
 	for i := range snapshot.Providers {
-		if snapshot.Providers[i].ID.String() == key {
+		if snapshot.Providers[i].ID == id {
 			return snapshot.Providers[i], true
 		}
 	}
 	for i := range snapshot.Sessions {
 		profile := snapshot.Sessions[i].Profile
-		if profile != nil && profile.Provider.ID.String() == key {
+		if profile != nil && profile.Provider.ID == id {
 			return profile.Provider, true
 		}
 	}
 	for _, session := range r.admittedSessions {
-		if session.Profile != nil && session.Profile.Provider.ID.String() == key {
+		if session.Profile != nil && session.Profile.Provider.ID == id {
 			return session.Profile.Provider, true
 		}
 	}
@@ -216,6 +222,9 @@ func (x *conversationActions) start(m composer.Message, config protocol.SessionC
 	}
 	input := protocol.ConversationStart{
 		Project: project, Config: &config, Message: conversationInput(m), UseExplicitConfig: true,
+	}
+	if project != nil && config.Assistant == nil && config.Mode != protocol.WorkModePlan {
+		input.Message.OutputRoute = r.App.ProjectOutputRoute(r.controller.Target(), *project)
 	}
 	if err := x.captureStartScope(&input); err != nil {
 		r.failCreation(x.c, x, err)

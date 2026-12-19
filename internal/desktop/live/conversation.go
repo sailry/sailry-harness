@@ -293,6 +293,7 @@ func (r *Runtime) scopedConversation(c *ui.Context, cv *viewmodel.Conversation, 
 		for _, w := range snapshot.Worktrees {
 			if w.ID == s.Worktree {
 				comp.Worktree = w.Path
+				ctx.OutputDestination = r.outputDestinationControl(s, w)
 			}
 		}
 	}
@@ -404,6 +405,7 @@ func (r *Runtime) scopedConversation(c *ui.Context, cv *viewmodel.Conversation, 
 	r.projectComposerFiles(cv, comp, ctx)
 	comp.AddReferenceChildren(r.sessionReferenceChildren(cv.ID))
 	r.projectConnectionReferences(cv, comp, ctx)
+	r.projectEntityReferences(cv, comp, ctx)
 	r.projectCommands(cv.ID, comp, &ctx.Activity)
 	r.projectTeamComposer(cv, comp, ctx, c.Locale())
 	if !ctx.SingleModel && !ctx.Readonly && !comp.Running && len(ctx.Models) > 0 {
@@ -772,32 +774,7 @@ func (r *Runtime) entityMentionPages() []composer.Reference {
 			Group:    group,
 			Icon:     provider.Icon,
 			Alias:    provider.Alias,
-			Children: make([]composer.Reference, 0, len(items)),
-		}
-		for _, item := range items {
-			if strings.TrimSpace(item.Type) == "" || strings.TrimSpace(item.ID) == "" || strings.TrimSpace(item.Label) == "" {
-				continue
-			}
-			encoded, err := json.Marshal(protocol.ConversationReferenceTargetEntityPayload{
-				Type:    item.Type,
-				ID:      item.ID,
-				Project: item.Project,
-				Summary: item.Summary,
-			})
-			if err != nil {
-				continue
-			}
-			page.Children = append(page.Children, composer.Reference{
-				Source:      source,
-				ID:          item.Type + ":" + item.ID,
-				Kind:        composer.Entity,
-				Label:       item.Label,
-				Description: item.Description,
-				Badge:       item.Badge,
-				Alias:       item.Alias,
-				DotColor:    item.DotColor,
-				Insert:      string(encoded),
-			})
+			Children: entityReferenceRows(source, "", items),
 		}
 		if len(page.Children) > 0 {
 			pages = append(pages, page)
@@ -1036,6 +1013,11 @@ func (x *conversationActions) submit(m composer.Message, guide, queue bool, draf
 		failed()
 		return
 	}
+	if !x.r.validProjectEntities(x.cv, x.comp, m.References) {
+		kit.Toast(x.c, kit.Failed, i18n.T(x.c, "reference_stale"))
+		failed()
+		return
+	}
 	draftSession := unsentDraft(x.cv)
 	session, exists := x.r.session(x.cv.ID)
 	if (x.settled != nil || draft == moduleMessageDraft) && (draftSession || !exists) {
@@ -1066,6 +1048,9 @@ func (x *conversationActions) submit(m composer.Message, guide, queue bool, draf
 	}
 	x = &sender
 	input := conversationInput(m)
+	if exists && !draftSession && session.Project != nil && session.Delegation == nil && session.Config.Resource == nil && session.Config.Assistant == nil && session.Config.Mode != protocol.WorkModePlan {
+		input.OutputRoute = x.r.App.ProjectOutputRoute(x.r.controller.Target(), *session.Project)
+	}
 	if !draftSession && x.mounted != nil && !x.mounted.closed && x.mounted.spec.TurnContext != nil {
 		if ctxText := strings.TrimSpace(x.mounted.spec.TurnContext()); ctxText != "" {
 			input.Context = ctxText

@@ -121,6 +121,9 @@ func (a *App) openOverview(key string) bool {
 			}
 			current.inPanel = true
 			composer.OverviewPanel(c, &current.state, current.observed)
+			if source, ok := current.act.(ArtifactSource); ok && !a.sampled() {
+				a.artifactActions(c.Key(host.key), source)
+			}
 		},
 	}
 	return a.OpenScopedPanel(host, func(s *panel.State) {
