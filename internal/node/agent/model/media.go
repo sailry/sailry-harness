@@ -643,6 +643,10 @@ func (call *mediaCall) gemini(ctx context.Context, prompt string) (MediaOutput, 
 					Inline *struct {
 						Data string `json:"data"`
 					} `json:"inlineData"`
+					File *struct {
+						MIME string `json:"mimeType"`
+						URI  string `json:"fileUri"`
+					} `json:"fileData"`
 				} `json:"parts"`
 			} `json:"content"`
 		} `json:"candidates"`
@@ -660,13 +664,23 @@ func (call *mediaCall) gemini(ctx context.Context, prompt string) (MediaOutput, 
 		tokens = &mediaTokens{Input: decoded.Usage.Prompt, Output: decoded.Usage.Candidates, Total: decoded.Usage.Total}
 	}
 	output := MediaOutput{Usage: tokens.usage()}
+	var location string
 	for _, candidate := range decoded.Candidates {
 		for _, part := range candidate.Content.Parts {
 			if part.Inline != nil && part.Inline.Data != "" {
 				output.Data, err = decodeMedia(part.Inline.Data, MaxMediaImageBytes)
 				return output, err
 			}
+			// Some compatible providers host the result. Prefer inline bytes
+			// anywhere in the response to avoid an unnecessary download.
+			if file := part.File; location == "" && file != nil && strings.HasPrefix(strings.ToLower(file.MIME), "image/") {
+				location = strings.TrimSpace(file.URI)
+			}
 		}
+	}
+	if location != "" {
+		output.Data, err = call.download(ctx, location, MaxMediaImageBytes)
+		return output, err
 	}
 	return MediaOutput{}, &Failure{Kind: InvalidResponse, Message: "media provider returned no image"}
 }

@@ -275,6 +275,45 @@ func TestMediaDrivers(t *testing.T) {
 		failure(err, InvalidResponse)
 	})
 
+	t.Run("Gemini hosted image", func(t *testing.T) {
+		var photo bytes.Buffer
+		if err := jpeg.Encode(&photo, image.NewRGBA(image.Rect(0, 0, 3, 2)), nil); err != nil {
+			t.Fatal(err)
+		}
+		var downloads atomic.Int32
+		handle("GET /files/gemini.jpg", func(writer http.ResponseWriter, _ *http.Request) {
+			downloads.Add(1)
+			_, _ = writer.Write(photo.Bytes())
+		})
+		binding := bind(protocol.ConversationModelApiGemini, "", "gemini-image")
+		generate := func(parts string) (MediaOutput, error) {
+			handle("POST /v1beta/models/gemini-image:generateContent", func(writer http.ResponseWriter, _ *http.Request) {
+				_, _ = fmt.Fprintf(writer, `{"candidates":[{"content":{"parts":[%s]}}],"usageMetadata":{"totalTokenCount":1649}}`, parts)
+			})
+			return GenerateImage(t.Context(), binding, MediaGemini, "a cup")
+		}
+		file := `{"fileData":{"mimeType":"image/jpeg","fileUri":"` + server.URL + `/files/gemini.jpg"}}`
+		out, err := generate(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		cfg, err := png.DecodeConfig(bytes.NewReader(out.Data))
+		if err != nil || cfg.Width != 3 || cfg.Height != 2 || out.MediaType != "image/png" || out.Usage.Total == nil || *out.Usage.Total != 1649 {
+			t.Fatalf("hosted image = %+v, %s, %+v, %v", cfg, out.MediaType, out.Usage, err)
+		}
+		out, err = generate(file + `,{"inlineData":{"mimeType":"image/png","data":"` + encoded + `"}}`)
+		if err != nil || !bytes.Equal(out.Data, pixels.Bytes()) {
+			t.Fatalf("inline image was not preferred: %v", err)
+		}
+		_, err = generate(strings.Replace(file, "image/jpeg", "video/mp4", 1))
+		failure(err, InvalidResponse)
+		_, err = generate(strings.Replace(file, server.URL, "http://other.invalid", 1))
+		failure(err, InvalidResponse)
+		if downloads.Load() != 1 {
+			t.Fatalf("got %d downloads, want one", downloads.Load())
+		}
+	})
+
 	t.Run("separate video job operations", func(t *testing.T) {
 		var submits atomic.Int32
 		handle("POST /v1/videos", func(w http.ResponseWriter, r *http.Request) {
