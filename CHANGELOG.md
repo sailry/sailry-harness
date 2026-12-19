@@ -3,6 +3,15 @@
 Release entries supply the corresponding GitHub Release notes. A version is
 released only after its entry is here.
 
+## [0.6.1](https://github.com/sailry/sailry-harness/releases/tag/v0.6.1)
+
+- Open long conversations with a read-only preview while live history loads. Keep older turns behind the pagination cursor so a refresh does not insert empty rows.
+- Let desktop users choose a conversation or a terminal for a directional split when the application registers both actions. Preserve text selection in drafts and restore focus when the chooser closes.
+- Keep executor configuration sync working when a saved media model is missing or no longer supports its assigned purpose. Preserve the binding as unavailable without allowing it to run.
+- Distinguish denied host monitoring from a disconnected host. Stop repeated probes after a refusal and retry on reconnect. Host information no longer includes the session list or activity projection.
+- Coalesce reconnect attempts, respect relay retry delays and wait for systemd during WSL startup. Improve SSH, WSL and plugin HTTP diagnostics and cancel pending uploads after failed plugin checks.
+- Register the local Edge connection and open Sailry Browser in Microsoft Edge Add-ons from Browser settings. Honor group model overrides and refresh the bundled model catalog.
+
 ## [0.5.3](https://github.com/sailry/sailry-harness/releases/tag/v0.5.3)
 
 - Bundle Sailry Browser 1.3.2 for offline installation in Chrome and Edge. Register the local host from Browser settings. Share the current page or use separate background tabs with site permissions, screenshots and PDF export. External browser tools no longer require a debugging port.
