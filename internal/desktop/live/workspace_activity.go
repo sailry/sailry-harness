@@ -388,6 +388,9 @@ func (r *Runtime) reviewWorkspaceTurn(x *conversationActions, turn, path string)
 		p.sessionCheckpoints(session.ID).recordChanges(turn, workspaceTurnSummary(value))
 		p.turnView = &id
 		p.data.Changes = changes
+		if git, ok := p.git.State.(interface{ GitReviewChanged() }); ok {
+			git.GitReviewChanged()
+		}
 		clear(p.reviewTurns)
 		for _, file := range changes {
 			p.reviewTurns[file.Path] = id

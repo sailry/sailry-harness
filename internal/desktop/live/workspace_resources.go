@@ -474,6 +474,9 @@ func (p *workspaceProject) readTurnHunks(relative string) {
 		}
 		if value, ok := detail[protocol.ConversationCheckpointHunkReview](out.Data); ok && value.Session == session && value.Turn == turn && value.Worktree == p.owner.ID && value.Path == relative {
 			p.hunks[relative] = value
+			if git, ok := p.git.State.(interface{ GitDiffChanged(string) }); ok {
+				git.GitDiffChanged(relative)
+			}
 		}
 	})
 }
