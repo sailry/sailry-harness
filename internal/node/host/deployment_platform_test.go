@@ -191,7 +191,7 @@ func TestSSHPlatformDetectionKeepsFailure(t *testing.T) {
 	connection, commands := deploymentSSHExec(t, "SSH-2.0-fixture", func(command string, channel cryptossh.Channel, request *cryptossh.Request) {
 		if command == "uname -s; uname -m" {
 			_ = request.Reply(true, nil)
-			deploymentSSHResult(channel, "", "uname unavailable", 127)
+			deploymentSSHResult(channel, "", "uname unavailable: /private/remote-home", 127)
 			return
 		}
 		_ = request.Reply(false, nil)
@@ -200,8 +200,13 @@ func TestSSHPlatformDetectionKeepsFailure(t *testing.T) {
 	defer cancel()
 	_, _, err := detectPlatform(ctx, connection)
 	var fault *protocol.Fault
-	if !errors.As(err, &fault) || fault.Code != protocol.ErrorCodeUnavailable || fault.SSHReason != protocol.SSHCommandNonzeroExit || fault.Message != "Host installation command failed" {
-		t.Fatalf("non-Windows failure was replaced: %v", err)
+	// The rejected Windows fallback must not replace the original probe's
+	// nonzero exit or expose its stderr in the preflight diagnostic.
+	if !errors.As(err, &fault) || fault.Code != protocol.ErrorCodeUnavailable || fault.SSHReason != protocol.SSHCommandNonzeroExit {
+		t.Fatal("non-Windows probe failure was replaced")
+	}
+	if fault.Message != "Host preflight checks failed" || protocol.HostUpdateStage(fault.Message) != "host_check" {
+		t.Fatal("expected a fixed preflight diagnostic without remote output")
 	}
 	if !slices.Equal(commands(), []string{"uname -s; uname -m", "cmd.exe /d /c ver"}) {
 		t.Fatalf("unexpected detection commands: %q", commands())
@@ -233,6 +238,41 @@ func TestSSHStagingGuidanceIsFixed(t *testing.T) {
 type hostReleaseTransport func(*http.Request) (*http.Response, error)
 
 func (f hostReleaseTransport) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+func TestSSHUpdateDiagnostics(t *testing.T) {
+	const phase = "Host update failed during checksum verification"
+	for _, test := range []struct {
+		name, stderr, want string
+		status             uint32
+		execution          sshExecution
+	}{
+		{"known", "private detail\n" + phase + "\n", phase, 1, sshInstaller},
+		{"untrusted", phase + ": private detail", "Host installation command failed", 1, sshInstaller},
+		{"truncated", phase + "\n" + strings.Repeat("x", sshOutputLimit), "Host installation command failed", 1, sshInstaller},
+		{"probe", phase, "Host preflight checks failed", 1, sshProbe},
+		{"unknown outcome", phase, "", 73, sshInstaller},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			connection, _ := deploymentSSH(t, "SSH-2.0-fixture", func(string) (string, string, uint32) {
+				return "", test.stderr, test.status
+			})
+			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+			defer cancel()
+			_, err := commandSSH(ctx, connection, test.execution, "sh -s", nil)
+			var fault *protocol.Fault
+			if !errors.As(err, &fault) {
+				t.Fatalf("expected SSH fault, got %v", err)
+			}
+			if test.status == 73 {
+				if fault.Code != protocol.ErrorCodeOutcomeUnknown || fault.SSHReason != protocol.SSHInstallRollbackUnconfirmed || protocol.HostUpdateStage(fault.Message) != "" {
+					t.Fatalf("uncertain update changed classification: %+v", fault)
+				}
+			} else if fault.Message != test.want || fault.Code != protocol.ErrorCodeUnavailable || fault.SSHReason != protocol.SSHCommandNonzeroExit {
+				t.Fatalf("unexpected update fault: %+v", fault)
+			}
+		})
+	}
+}
 
 func TestSSHInstallationFaults(t *testing.T) {
 	root := ArtifactRoot

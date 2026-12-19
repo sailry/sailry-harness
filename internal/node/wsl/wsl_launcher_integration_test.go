@@ -106,3 +106,38 @@ func TestWSLReleaseUpdateOutcome(t *testing.T) {
 		})
 	}
 }
+
+func TestWSLPreflightSystemdReadiness(t *testing.T) {
+	const startup = `
+uname() { case "$1" in -s) echo Linux ;; -m) echo x86_64 ;; esac; }
+getconf() { echo 'glibc 2.38'; }
+cat() { echo systemd; }
+id() { echo 0; }
+sha256sum() { :; }
+sleep() { waited=1; }
+systemctl() {
+  case "$1" in
+    show) if test "${waited:-0}" = 1; then echo "$after"; else echo "$initial"; fi ;;
+    cat) return 1 ;;
+  esac
+}
+wsl_name='sailry-preflight-fixture'
+`
+	for _, tc := range []struct {
+		initial, after string
+		ok             bool
+	}{
+		{"starting", "running", true},
+		{"initializing", "degraded", true},
+		{"starting", "starting", false},
+		{"maintenance", "running", false},
+	} {
+		t.Run(tc.initial+"-"+tc.after, func(t *testing.T) {
+			env := []string{"PATH=/usr/bin:/bin", "HOME=" + t.TempDir(), "initial=" + tc.initial, "after=" + tc.after}
+			_, err := run(t.Context(), "/bin/sh", []string{"-s"}, env, startup+normalize(preflightSource), 3*time.Second)
+			if (err == nil) != tc.ok || err != nil && faultCode(err) != protocol.ErrorCodeUnavailable {
+				t.Fatalf("preflight: %v", err)
+			}
+		})
+	}
+}

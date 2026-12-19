@@ -35,7 +35,7 @@ var fields = []struct {
 	{"package", local}, {"digest", local}, {"settings_revision", local}, {"handler", local}, {"invocation", local},
 	{"call", local}, {"artifact_id", local}, {"attachment_id", local}, {"revision", local}, {"command", local},
 	{"operation", public}, {"origin_operation", local}, {"tool", local}, {"stage", local}, {"detail", local}, {"source_kind", local}, {"reason", local},
-	{"command_stage", local}, {"configuration_reason", local}, {"reason_code", local}, {"report_ref", local},
+	{"command_stage", local}, {"host_update_stage", local}, {"configuration_reason", local}, {"reason_code", local}, {"report_ref", local},
 	{"cause_code", public}, {"cause_component", local}, {"cause_category", local}, {"upstream_status", local},
 	{"websocket_close_code", local}, {"attempt", local}, {"limit", local}, {"request_mode", local}, {"transport", local},
 	{"connection_reused", local}, {"communication_outcome", local}, {"execution_outcome", local},
@@ -284,13 +284,31 @@ func Remote(values Fields) Fields {
 			switch stage {
 			case "authorization", "receipt_lookup", "receipt_admit", "transaction", "record_events", "receipt_complete", "command_execute":
 				safe["stage"] = stage
+			case "wsl_discovery", "wsl_preflight", "wsl_release", "wsl_install":
+				if safe["operation"] == "install_wsl_host" && safe["code"] == string(protocol.ErrorCodeUnavailable) {
+					safe["stage"] = stage
+					if stage == "wsl_preflight" {
+						switch reason, _ := values["reason"].(string); reason {
+						case "wsl_launch_failed", "wsl_platform_unsupported", "wsl_glibc_requirement",
+							"wsl_systemd_disabled", "wsl_systemd_starting", "wsl_systemd_not_running",
+							"wsl_user_manager_unavailable", "wsl_tool_unavailable", "wsl_service_exists", "wsl_files_exist":
+							safe["reason"] = reason
+						}
+					}
+				}
 			case "session_roles", "session_config", "session_create", "session_association", "session_attachments", "session_queue", "session_read", "session_rename", "session_prepare":
 				if safe["operation"] == "start_session" || safe["operation"] == "start_project_task" {
 					safe["stage"] = stage
 				}
 			}
 		}
-		if safe["area"] == "command" && (safe["operation"] == "check_ssh" || safe["operation"] == "install_host" || safe["operation"] == "open_ssh_terminal" || safe["operation"] == "run_ssh" || safe["operation"] == "transfer_ssh") {
+		if safe["area"] == "command" && safe["operation"] == "update_ssh_host" && safe["code"] == string(protocol.ErrorCodeUnavailable) {
+			switch stage, _ := values["host_update_stage"].(string); stage {
+			case "host_check", "release_check", "download", "verification", "restart", "installation":
+				safe["host_update_stage"] = stage
+			}
+		}
+		if operation, _ := safe["operation"].(string); safe["area"] == "command" && SSHDiagnosticOperation(operation) {
 			stage, _ := values["stage"].(string)
 			reason, _ := values["reason"].(string)
 			if stage != "" && protocol.SSHFailureReason(reason).Stage() == stage && safe["code"] != string(protocol.ErrorCodeCancelled) {
@@ -386,6 +404,17 @@ func boundedInteger(value any, minimum, maximum uint64) (uint64, bool) {
 		return 0, false
 	}
 	return number, number >= minimum && number <= maximum
+}
+
+// SSHDiagnosticOperation limits structured SSH failures to commands that
+// open a connection or use one for a remote file operation.
+func SSHDiagnosticOperation(operation string) bool {
+	switch operation {
+	case "check_ssh", "install_host", "update_ssh_host", "open_ssh_terminal", "run_ssh", "transfer_ssh",
+		"browse_ssh_directory", "download_ssh_file", "finish_ssh_upload", "modify_ssh_file":
+		return true
+	}
+	return false
 }
 
 func themeInstallDiagnostic(stage, reason string) bool {

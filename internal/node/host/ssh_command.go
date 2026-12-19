@@ -103,7 +103,16 @@ func commandSSH(ctx context.Context, connection *cryptossh.Client, execution ssh
 	}
 	if result.ExitCode != 0 {
 		message := "Host installation command failed"
-		if command == stageCommand && result.ExitCode == 1 && !result.Truncated && strings.TrimSpace(result.Stderr) == stagePythonRequired {
+		switch {
+		case execution == sshProbe:
+			message = "Host preflight checks failed"
+		case execution == sshInstaller && !result.Truncated:
+			for line := range strings.SplitSeq(result.Stderr, "\n") {
+				if strings.HasPrefix(line, "Host update failed during ") && protocol.HostUpdateStage(line) != "" {
+					message = line
+				}
+			}
+		case command == stageCommand && result.ExitCode == 1 && !result.Truncated && strings.TrimSpace(result.Stderr) == stagePythonRequired:
 			message += ": " + stagePythonRequired
 		}
 		return "", installFault(protocol.ErrorCodeUnavailable, message, protocol.SSHCommandNonzeroExit)
