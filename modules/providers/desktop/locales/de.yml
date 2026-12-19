@@ -103,3 +103,5 @@ provider_oauth_auto_models_hint: "Verfügbare Modelle werden nach der Anmeldung 
 provider_discovering_models: "Modelle werden abgerufen…"
 provider_retry_models: "Modelle erneut abrufen"
 provider_managed: Verwaltet
+provider_picker_search: "Anbieter oder Protokoll suchen"
+provider_picker_other: "Weitere Verbindungen"

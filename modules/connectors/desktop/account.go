@@ -134,9 +134,10 @@ func connectorDialog(c *ui.Context, m *page) {
 	}
 	p := theme.Of(c)
 	t := func(k string, a ...any) string { return i18n.T(c, k, a...) }
-	kit.Dialog(c.Key("connector-editor"), &e.open, func() {
-		if e.kind == nil {
-			kit.DialogHeader(c, t("connector_add"))
+	if e.kind == nil {
+		kit.CatalogEditor(c.Key("connector-editor"), &e.open, t("connector_add"), "", func() {
+			ui.Icon(c, icons.Plug).FontSize(34).TextColor(p.Primary)
+		}, func() {
 			ui.SearchField(c.Key("query"), &e.query).Placeholder(t("connector_search")).Label(t("connector_search")).FillWidth()
 			q := strings.ToLower(strings.TrimSpace(e.query))
 			var kinds []*preview.ConnectorType
@@ -146,63 +147,85 @@ func connectorDialog(c *ui.Context, m *page) {
 					kinds = append(kinds, k)
 				}
 			}
-			ui.Scroll(c.Key("types")).MaxHeight(420).Children(func() {
-				settings.ModalList(c, "types", "", "", t("connector_empty"), len(kinds), func() {
-					for _, k := range kinds {
-						added := m.service(k.ID) != nil
-						meta := ""
-						if added {
-							meta = t("connector_added")
-						}
-						settings.ListRow{Subtitle: k.Description, Meta: meta, Chevron: true, Disabled: !k.Enabled && !added,
-							Leading: func() { ui.Row(c).Size(32, 32).Center().Children(func() { serviceTile(c, k.Name, k.Icon) }) },
-							OnClick: func() {
-								if s := m.service(k.ID); s != nil {
-									m.editService(s)
-									return
-								}
-								e.kind, e.method = k, defaultMethod(k)
-							}}.Render(c, k.ID, k.Name)
-					}
-				}, nil)
-			})
-			return
-		}
-		k := e.kind
-		existing := m.service(e.service)
-		kit.DialogHeaderRow(c, func() {
-			if e.service == "" && !e.direct {
-				kit.Action(c.Key("back"), icons.ArrowLeft, t("provider_step_back"), e.pending).OnClick(func() { e.kind = nil })
+			if len(kinds) == 0 {
+				kit.Result(c, kit.ResultProps{Icon: icons.Plug, Title: t("connector_empty")})
+				return
 			}
-			ui.Row(c).Size(32, 32).Center().Children(func() { serviceTile(c, k.Name, k.Icon) })
-			ui.Text(c, k.Name).FontSize(kit.DialogTitleFont).TextColor(p.PopoverForeground)
-		})
+			container := ui.Grid(c.Key("types")).Gap(12).FillWidth()
+			cols := 1
+			if kit.CatalogWidth(c, container) >= 550 {
+				cols = 2
+			}
+			container.Columns(cols).Children(func() {
+				for _, k := range kinds {
+					added := m.service(k.ID) != nil
+					desc := k.Description
+					if added {
+						desc = t("connector_added")
+					}
+					kit.CatalogChoice(c.Key(k.ID), k.Name, desc, func() { serviceTile(c, k.Name, k.Icon) }, len(k.Methods) == 0 || !k.Enabled && !added, func() {
+						if s := m.service(k.ID); s != nil {
+							m.editService(s)
+							return
+						}
+						e.kind, e.method = k, defaultMethod(k)
+					})
+				}
+			})
+		}, nil, nil)
+		return
+	}
+	k := e.kind
+	existing := m.service(e.service)
+	mark := func() {
+		if e.service == "" && !e.direct {
+			kit.Action(c.Key("back"), icons.ArrowLeft, t("provider_step_back"), e.pending).OnClick(func() { e.kind = nil })
+		}
+		serviceTile(c, k.Name, k.Icon)
+	}
+	if len(k.Methods) == 0 {
+		kit.CatalogEditor(c.Key("connector-editor"), &e.open, t("connector_add"), k.Name, mark, func() {
+			kit.Result(c, kit.ResultProps{Icon: icons.Plug, Title: t("connector_unavailable")})
+		}, nil, nil)
+		return
+	}
+	method := k.Methods[min(e.method, len(k.Methods)-1)]
+	// The connection's own method keeps what it holds; another method
+	// authorizes the connection again with that method.
+	same := existing != nil && existing.Method == method
+	var fields []preview.ConnectorField
+	for _, f := range k.Fields {
+		if len(f.Methods) == 0 || slices.Contains(f.Methods, method) {
+			fields = append(fields, f)
+		}
+	}
+	draft := func() settings.ConnectorDraft {
+		input := settings.ConnectorDraft{Type: k.ID, Service: e.service, Method: method, ExpectedRevision: e.revision, Fields: make(map[string]string, len(fields))}
+		for _, field := range fields {
+			input.Fields[field.Name] = e.fields[field.Name]
+		}
+		return input
+	}
+	// A saved CLI connection, or a connected OAuth one, with fields saves
+	// them as they are; binding or authorizing again is asked for apart.
+	acquired := method == "connector_oauth" || method == "connector_cli"
+	configuring := same && acquired && len(fields) > 0 && !e.reacquire && (method == "connector_cli" || existing.State == preview.Connected)
+	ready := true
+	var related func()
+	if (method != "connector_cli" || configuring) && len(fields) > 0 {
+		if guide := connectorGuide(c, k); guide != "" {
+			related = func() { kit.Alert(c, "guide", kit.Info, guide, nil) }
+		}
+	}
+	title := t("connector_add")
+	if existing != nil {
+		title = t("connector_configure")
+	}
+	kit.CatalogEditor(c.Key("connector-editor"), &e.open, title, k.Name, mark, func() {
 		// A saved connection shows the same methods, on the one it uses.
 		if len(k.Methods) > 1 {
-			kit.Segmented(c, "methods", &e.method, settings.Labels(c, k.Methods), kit.SegmentedProps{Block: true}).Label(t("connector_filter")).Disabled(e.pending)
+			kit.Segmented(c, "methods", &e.method, settings.Labels(c, k.Methods), kit.SegmentedProps{Block: true, Natural: true}).Label(t("connector_filter")).Disabled(e.pending)
 		}
-		method := k.Methods[min(e.method, len(k.Methods)-1)]
-		// The connection's own method keeps what it holds; another method
-		// authorizes the connection again with that method.
-		same := existing != nil && existing.Method == method
-		var fields []preview.ConnectorField
-		for _, f := range k.Fields {
-			if len(f.Methods) == 0 || slices.Contains(f.Methods, method) {
-				fields = append(fields, f)
-			}
-		}
-		draft := func() settings.ConnectorDraft {
-			input := settings.ConnectorDraft{Type: k.ID, Service: e.service, Method: method, ExpectedRevision: e.revision, Fields: make(map[string]string, len(fields))}
-			for _, field := range fields {
-				input.Fields[field.Name] = e.fields[field.Name]
-			}
-			return input
-		}
-		// A saved CLI connection, or a connected OAuth one, with fields saves
-		// them as they are; binding or authorizing again is asked for apart.
-		acquired := method == "connector_oauth" || method == "connector_cli"
-		configuring := same && acquired && len(fields) > 0 && !e.reacquire && (method == "connector_cli" || existing.State == preview.Connected)
-		ready := true
 		ui.Column(c.Key("content")).Gap(12).Children(func() {
 			if method == "connector_cli" && !configuring {
 				ready = cliAccounts(c, m, e, k, existing)
@@ -211,11 +234,6 @@ func connectorDialog(c *ui.Context, m *page) {
 					ui.Icon(c, icons.Globe).FontSize(32).TextColor(p.MutedForeground)
 					ui.Text(c, t("connector_browser")).FontSize(kit.RowFont)
 				})
-			}
-			if (method != "connector_cli" || configuring) && len(fields) > 0 {
-				if guide := connectorGuide(c, k); guide != "" {
-					kit.Alert(c, "guide", kit.Info, guide, nil)
-				}
 			}
 			for _, f := range fields {
 				v := e.fields[f.Name]
@@ -300,6 +318,7 @@ func connectorDialog(c *ui.Context, m *page) {
 				})
 			}
 		})
+	}, related, func() {
 		action := "settings_save"
 		switch {
 		case configuring:
@@ -346,7 +365,7 @@ func connectorDialog(c *ui.Context, m *page) {
 				e.open = false
 			})
 		})
-	}).Width(settings.DialogWidth(c, 520)).Label(t("connector_add"))
+	})
 }
 
 // cliAccounts is the local CLI's accounts to bind, the connection's own

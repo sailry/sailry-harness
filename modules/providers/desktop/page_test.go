@@ -202,3 +202,172 @@ func TestCatalogOmitsConversationLimits(t *testing.T) {
 		}
 	}
 }
+
+func TestChannelCardsFilterAndOpenEditor(t *testing.T) {
+	m := For(settings.New())
+	m.Channels = []preview.Channel{
+		{ID: "one", Name: "Other"},
+		{ID: "two", Name: "Sample", Models: []preview.ChannelModel{{ID: "default-model"}, {ID: "model-xyz"}}},
+	}
+	m.query = "xyz"
+	tt := ui.NewTesterWith(func(c *ui.Context) {
+		i18n.Bind(c, testCatalog)
+		m.render(c)
+	}, 1080, 810, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+	tt.SetLocale("en")
+	tt.Frame()
+	tt.Frame()
+	for _, key := range []string{"directory_list", "directory_grid"} {
+		if _, found := tt.AccessByRole(ui.RoleButton, testCatalog.In("en", key)); found {
+			t.Fatal("channel cards should have no view switch")
+		}
+	}
+	count := testCatalog.In("en", "provider_model_count", "count", 2)
+	if !tt.HasText(count) || !tt.HasText("default-model") || tt.HasText("model-xyz") {
+		t.Fatalf("filtered card should keep its summary: %v", tt.Texts())
+	}
+	if _, found := tt.AccessByRole(ui.RoleButton, "Sample "+count); found {
+		t.Fatal("model count must not expand the card")
+	}
+	if err := tt.Click("Sample"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if !m.provider.open || m.provider.editing != "two" || m.query != "xyz" {
+		t.Fatal("card did not edit the filtered channel")
+	}
+	if _, found := tt.AccessByRole(ui.RoleButton, "Other"); found {
+		t.Fatal("grid dropped the model filter")
+	}
+}
+
+func TestChannelCardsKeepEqualHeightAcrossRows(t *testing.T) {
+	m := For(settings.New())
+	m.Live = true
+	m.Channels = nil
+	for _, name := range []string{"First", "Second", "Third", "Fourth", "Fifth", "Sixth"} {
+		m.Channels = append(m.Channels, preview.Channel{ID: name, Name: name, API: "responses", Brand: "base", Enabled: true, KeySet: true})
+	}
+	m.Channels[0].Auth, m.Channels[0].SignedIn = preview.AuthOAuth, true
+	m.Channels[3].Brand = "extra"
+	usage := map[string]*settings.ChannelUsage{"Sixth": {}}
+	m.ProviderActions.Usage = func(_ *ui.Context, _, id string) *settings.ChannelUsage { return usage[id] }
+	tt := ui.NewTesterWith(func(c *ui.Context) {
+		i18n.Bind(c, testCatalog)
+		m.render(c)
+	}, 1080, 810, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+	tt.SetLocale("en")
+	count := testCatalog.In("en", "provider_model_count", "count", 0)
+	check := func(stage string) float32 {
+		t.Helper()
+		tt.Frame()
+		var top, height float32
+		for i, ch := range m.Channels {
+			if m.family != "" && ch.Brand != m.family {
+				continue
+			}
+			header, ok := tt.Find(ch.Name)
+			footer, found := tt.Find(ch.Name + " " + count)
+			if !ok || !found || footer.Y <= header.Y {
+				t.Fatalf("%s: missing card content for %s: header=%v footer=%v", stage, ch.Name, header, footer)
+			}
+			if i >= 3 && header.Y-top != height+16 {
+				t.Fatalf("%s: expected %s in the next row after the 16 DIP grid gap, offset = %g, height = %g", stage, ch.Name, header.Y-top, height)
+			}
+			// Include the 16 DIP padding and 1 DIP border at both edges.
+			h := footer.Y + footer.H - header.Y + 34
+			if i == 0 {
+				top, height = header.Y, h
+			} else if h != height {
+				t.Fatalf("%s: %s height = %g, first card = %g", stage, ch.Name, h, height)
+			}
+		}
+		t.Logf("%s: height = %g", stage, height)
+		return height
+	}
+	empty := check("no usage")
+	if tt.HasText("%") || tt.HasText("7d") || tt.HasText("5h") {
+		t.Fatal("empty slots must not display usage")
+	}
+	m.Channels[0].Quota = &preview.Quota{FiveHour: -1, SevenDay: 0}
+	if check("one window") != empty || !tt.HasText("0%") || tt.HasText("5h") {
+		t.Fatal("one real window should fit the blank slot")
+	}
+	m.Channels[0].Quota.FiveHour = 51
+	two := check("two windows")
+	if two <= empty || !tt.HasText("51%") {
+		t.Fatal("the second OAuth window should expand all cards")
+	}
+	usage["Fourth"] = &settings.ChannelUsage{Lines: []settings.UsageLine{
+		{Label: "5h", Value: "43%", Meter: true, Progress: 43},
+		{Label: "7d", Value: "78%", Meter: true, Progress: 78},
+		{Value: "12 credits"},
+	}}
+	if check("mixed usage") <= two || !tt.HasText("43%") || !tt.HasText("78%") || !tt.HasText("12 credits") {
+		t.Fatal("all cards should grow to fit the longest usage group")
+	}
+	m.family = "base"
+	if check("filtered") != two || tt.HasText("12 credits") {
+		t.Fatal("a hidden channel must not determine the visible card height")
+	}
+	m.family = ""
+	clear(usage)
+	m.Channels[0].Quota = nil
+	if check("cleared") != empty || tt.HasText("%") || tt.HasText("credits") || tt.HasText("7d") {
+		t.Fatal("clearing usage should restore a blank slot without stale figures")
+	}
+}
+
+func TestFilteredProviderModelDisclosure(t *testing.T) {
+	m := testController()
+	e := &m.provider
+	e.add(m)
+	v := ui.NewTesterWith(func(c *ui.Context) {
+		i18n.Bind(c, testCatalog)
+		providerEditorDialog(c, m)
+	}, 1080, 740, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true, ReduceTransparency: true}})
+	v.SetLocale("en")
+	v.Frame()
+	v.Frame()
+	field := func(key string) ui.AccessInfo {
+		t.Helper()
+		x, ok := v.AccessByRole(ui.RoleTextField, testCatalog.In("en", key))
+		if !ok {
+			t.Fatalf("missing %s in %q", key, v.Texts())
+		}
+		return x
+	}
+	search := field("provider_picker_search")
+	v.ClickAt(search.Bounds.X+20, search.Bounds.Y+12)
+	v.Type("chat completions")
+	v.Frame()
+	if !v.HasText("Qwen") || v.HasText("Claude") || field("provider_picker_search").Bounds.Y != search.Bounds.Y {
+		t.Fatalf("protocol filter moved or missed a route: %q", v.Texts())
+	}
+	ch := preview.Channel{ID: "example", Name: "Example", Models: []preview.ChannelModel{{ID: "first"}, {ID: "second", Name: "Another"}}}
+	e.edit(m, &ch)
+	v.Frame()
+	e.modelQuery = "second"
+	v.Frame()
+	if v.HasText("first") || !v.HasText("Another") {
+		t.Fatalf("model filter: %q", v.Texts())
+	}
+	if err := v.Click("Another"); err != nil {
+		t.Fatal(err)
+	}
+	v.Frame()
+	id, name := field("provider_model_id"), field("settings_name")
+	if !e.models[1].open || e.models[0].open || id.Value != "second" || id.Bounds.X >= name.Bounds.X {
+		t.Fatalf("wrong row or form placement: %+v %+v", id, name)
+	}
+	if !v.HasText("Cancel") || !v.HasText("Save") {
+		t.Fatal("missing text footer")
+	}
+	if err := v.Click(testCatalog.In("en", "provider_add_model")); err != nil {
+		t.Fatal(err)
+	}
+	v.Frame()
+	if e.modelQuery != "" || len(e.models) != 3 || !e.models[2].open {
+		t.Fatal("new model hidden by filter")
+	}
+}

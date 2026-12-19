@@ -610,6 +610,10 @@ func TestProviderEditor(t *testing.T) {
 		click(0, 0)
 		click(0, 2)
 		// A model without the hosted tool generates by the endpoint.
+		// Reveal the second expanded model in the independently scrolling pane.
+		tt.Scroll(220, 700, 0, 900)
+		tt.Advance(time.Second)
+		tt.Frame()
 		click(1, 3)
 		click(1, 4)
 		click(1, 0)
@@ -670,8 +674,15 @@ func undoAfterRemove(t *testing.T, draw func(*ui.Context), field, remove string,
 	}
 	at(inputs[0])
 	tt.Type("first")
-	at(inputs[1])
+	scroll := func(dy float32) {
+		tt.Scroll(inputs[0].X+20, float32(height)/2, 0, dy)
+		tt.Advance(time.Second)
+		tt.Frame()
+	}
+	scroll(inputs[1].Y - inputs[0].Y)
+	at(named(ui.RoleTextField, field)[1])
 	tt.Type("second")
+	scroll(-float32(height))
 	if buttons := named(ui.RoleButton, remove); len(buttons) > 0 {
 		at(buttons[0])
 	} else {

@@ -81,7 +81,7 @@ func (m *Controller) OpenProviderPreset(c *ui.Context, node, method, channel str
 		if ch == nil {
 			return false
 		}
-		m.query, m.family, m.expanded = "", ch.Brand, key
+		m.query, m.family, m.revealed = "", ch.Brand, key
 		return true
 	}
 	for i := range m.Brands {

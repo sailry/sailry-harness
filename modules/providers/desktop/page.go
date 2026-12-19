@@ -12,16 +12,21 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/preview"
 	"github.com/sailry/sailry-harness/internal/desktop/settings"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
-	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
 )
 
 func Page() settings.NativePage {
 	return settings.NativePage{
-		Section: settings.Providers,
-		Group:   "settings_group_ai",
-		Icon:    icons.Cpu,
-		Order:   100,
-		Render:  func(c *ui.Context, s *settings.State) { For(s).render(c) },
+		Section: settings.Providers, MaxWidth: 1072,
+		Group: "settings_group_ai",
+		Icon:  icons.Cpu,
+		Order: 100,
+		HeadingActions: func(c *ui.Context, s *settings.State) {
+			m := For(s)
+			if m.available() {
+				catalog(c, m)
+			}
+		},
+		Render: func(c *ui.Context, s *settings.State) { For(s).render(c) },
 	}
 }
 
@@ -29,7 +34,7 @@ func Page() settings.NativePage {
 type Controller struct {
 	*settings.Model
 	query, family string
-	expanded      string
+	revealed      string
 	removing      string
 	provider      providerEditor
 	login         *settings.Authorization
@@ -41,9 +46,6 @@ type Controller struct {
 func For(s *settings.State) *Controller {
 	return s.NativePageState(settings.Providers, func() any { return &Controller{Model: s.Model} }).(*Controller)
 }
-
-// chips is how many model IDs an expanded row shows.
-const chips = 8
 
 func isAccountAuth(auth preview.Auth) bool {
 	return auth == preview.AuthOAuth || auth == preview.AuthPlugin
@@ -83,39 +85,53 @@ func tokens(c *ui.Context, n int) string {
 	return i18n.T(c, "provider_tokens_k", "count", n/1000)
 }
 
+func (m *Controller) available() bool {
+	return !m.Live || m.ProviderActions.Available == nil || m.ProviderActions.Available()
+}
+
 func (m *Controller) render(c *ui.Context) {
-	if m.Live && m.ProviderActions.Available != nil && !m.ProviderActions.Available() {
+	if !m.available() {
 		kit.Result(c, kit.ResultProps{Icon: icons.Device, Title: i18n.T(c, "unavailable"), Card: true})
 		return
 	}
 	channels := m.providerSettingsChannels()
-	ui.Column(c).Gap(24).Children(func() {
-		catalog(c, m)
-		ui.Column(c.Key("channels")).Gap(12).Children(func() {
-			var shown []int
-			for i := range channels {
-				ch := &channels[i]
-				if (m.family == "" || ch.Brand == m.family) && matches(ch, m.query) {
-					shown = append(shown, i)
-				}
+	body := ui.Column(c.Key("channels")).FillWidth().Gap(14)
+	width := kit.CatalogWidth(c, body)
+	body.Children(func() {
+		var shown []int
+		for i := range channels {
+			ch := &channels[i]
+			if (m.family == "" || ch.Brand == m.family) && matches(ch, m.query) {
+				shown = append(shown, i)
 			}
-			kit.Toolbar(c, i18n.T(c, "provider_channels"), len(channels), &m.query, i18n.T(c, "provider_list_search"), func() {
-				families(c, m)
-				settings.IconButton(c, "add", icons.Plus, i18n.T(c, "settings_add"), true, false).OnClick(func() {
-					if requireProviderCatalog(c, m, m.ManagedNodeID()) {
-						m.provider.add(m)
-					}
-				})
+		}
+		title := i18n.T(c, "provider_channels")
+		ui.Row(c.Key("toolbar")).Wrap().Gap(8).AlignItems(ui.Center).Children(func() {
+			ui.Row(c).Grow(1).Gap(6).AlignItems(ui.Center).Label(fmt.Sprintf("%s %d", title, len(shown))).Children(func() {
+				ui.Text(c, title).FontSize(kit.RowFont)
+				kit.Tag(c, fmt.Sprint(len(shown)))
 			})
-			if len(shown) == 0 {
-				kit.Result(c, kit.ResultProps{Icon: icons.Cpu, Title: i18n.T(c, "provider_empty_live"), Card: true})
-				return
-			}
-			kit.Card(c, func() {
-				for _, i := range shown {
-					channelRow(c, m, &channels[i])
+			search := i18n.T(c, "provider_list_search")
+			ui.SearchField(c.Key("search"), &m.query).Width(210).Placeholder(search).Label(search)
+			families(c, m)
+			add := settings.IconButton(c, "add", icons.Plus, i18n.T(c, "settings_add"), true, false)
+			kit.Tooltip(c, add, i18n.T(c, "provider_add_title"))
+			add.OnClick(func() {
+				if requireProviderCatalog(c, m, m.ManagedNodeID()) {
+					m.provider.add(m)
 				}
 			})
+		})
+		if len(shown) == 0 {
+			kit.Result(c, kit.ResultProps{Icon: icons.Cpu, Title: i18n.T(c, "provider_empty_live"), Card: true})
+			return
+		}
+		kit.CatalogGrid(c, width, func() {
+			slots := newChannelSlots(c)
+			for _, i := range shown {
+				slots.channelRow(c, m, &channels[i])
+			}
+			slots.align()
 		})
 	})
 	providerEditorDialog(c, m)
@@ -140,35 +156,36 @@ func (m *Controller) render(c *ui.Context) {
 // catalog shows the models.dev catalog's state and update action.
 func catalog(c *ui.Context, m *Controller) {
 	p := theme.Of(c)
-	state := func(updated, bundled bool) func() {
-		return func() {
-			key, col := "provider_catalog_never", p.MutedForeground
-			if updated {
-				key, col = "provider_catalog_updated", p.Success
-			} else if bundled {
-				key = "provider_catalog_bundled"
-			}
-			ui.Text(c, i18n.T(c, key)).FontSize(kit.RowFont).TextColor(col)
+	t := func(key string) string { return i18n.T(c, key) }
+	ui.Row(c.Key("catalog")).Wrap().Gap(8).AlignItems(ui.Center).Children(func() {
+		key := "provider_catalog_never"
+		if m.Catalog.Updated {
+			key = "provider_catalog_updated"
+		} else if m.Catalog.Bundled {
+			key = "provider_catalog_bundled"
 		}
-	}
-	kit.Group(c, "catalog", i18n.T(c, "provider_catalog"), "", func() {
-		kit.SecondaryBusy(c.Key("update"), i18n.T(c, "provider_catalog_update"), m.Busy[settings.BusyCatalog]).OnClick(func() {
+
+		ui.Text(c, t("provider_catalog")).FontSize(kit.RowFont).TextColor(p.MutedForeground)
+		if m.Catalog.Updated {
+			kit.StatusDot(c, kit.Positive, t(key))
+		} else if m.Catalog.Bundled {
+			ui.Text(c, t(key)).FontSize(kit.RowFont)
+		}
+		last := m.Catalog.Last
+		if last == "" {
+			last = t("provider_catalog_never")
+		}
+		kit.Tooltip(c, ui.Text(c, last).FontSize(kit.RowFont).TextColor(p.MutedForeground), t("provider_catalog_last_update"))
+		if m.Busy[settings.BusyCatalog] {
+			kit.BusyAction(c.Key("update"), t("provider_catalog_update"))
+			return
+		}
+		kit.Action(c.Key("update"), icons.Reload, t("provider_catalog_update"), false).OnClick(func() {
 			if m.Live && m.ProviderActions.RefreshCatalog != nil {
 				m.ProviderActions.RefreshCatalog()
 			} else {
 				settings.PreviewNotice(c)
 			}
-		})
-	}, func() {
-		kit.Card(c, func() {
-			kit.Row(c, "status", i18n.T(c, "provider_catalog_status"), "", state(m.Catalog.Updated, m.Catalog.Bundled))
-			last := m.Catalog.Last
-			if last == "" {
-				last = i18n.T(c, "provider_catalog_never")
-			}
-			kit.Row(c, "last", i18n.T(c, "provider_catalog_last_update"), "", func() {
-				ui.Text(c, last).FontSize(kit.RowFont).TextColor(p.MutedForeground)
-			})
 		})
 	})
 }
@@ -183,16 +200,6 @@ func requireProviderCatalog(c *ui.Context, m *Controller, node string) bool {
 	}
 	kit.Toast(c, kit.Failed, i18n.T(c, "provider_catalog_required"))
 	return false
-}
-
-// capabilityMarks are the small icons of what a model understands and
-// generates, each named by its tooltip.
-func capabilityMarks(c *ui.Context, x *preview.ChannelModel) {
-	p := theme.Of(c)
-	for _, kind := range viewmodel.Capabilities(x.Vision, x.Generates) {
-		label := i18n.T(c, viewmodel.CapabilityLabels[kind])
-		kit.Tooltip(c, ui.Icon(c.Key(kind), icons.Capabilities[kind]).FontSize(12).Shrink(0).TextColor(p.MutedForeground).Label(label), label)
-	}
 }
 
 // family is a choice of the list's filter: a brand, by its ID.
@@ -234,116 +241,100 @@ func families(c *ui.Context, m *Controller) {
 	kit.SelectField(c.Key("families"), "setting-"+title, &m.family, kit.SelectProps{Label: title, Options: options})
 }
 
-// channelMark is the channel's mark for its tile: its own, else its
-// brand's; nil shows the name's initial.
-func channelMark(ch *preview.Channel) *ui.SVG {
-	if mark := icons.Brand(ch.Icon); mark != nil {
-		return mark
+// Keep one identity across the picker, channel and editor even after a rename.
+func channelIcon(ch *preview.Channel) string {
+	if icons.Brand(ch.Icon) != nil {
+		return ch.Icon
 	}
-	return icons.Brand(ch.Brand)
+	return ch.Brand
 }
 
 func channelTile(c *ui.Context, ch *preview.Channel, size float32) {
-	ui.Row(c).Size(size, size).Center().Children(func() { kit.Tile(c, ch.Name, channelMark(ch)) })
+	kit.Logo(c, channelIcon(ch), ch.Name, size)
 }
 
-// channelRow is the channel, its quota, what it lacks, its switch and menu;
-// clicking it shows its models.
+// CatalogGrid stretches only within a row. Collect the middle slots for this
+// grid build so even an empty card reserves the tallest visible usage group.
+type channelSlots struct {
+	items                []ui.Element
+	header, line, height float32
+}
+
+func newChannelSlots(c *ui.Context) channelSlots {
+	_, title := c.MeasureText(0, ui.Span{Text: "M", Size: 16})
+	_, line := c.MeasureText(0, ui.Span{Text: "M", Size: kit.RowFont})
+	return channelSlots{header: title + 4 + line, line: max(16, line)}
+}
+
+func (slots *channelSlots) align() {
+	for _, slot := range slots.items {
+		slot.MinHeight(max(slots.line, slots.height))
+	}
+}
+
 func channelRow(c *ui.Context, m *Controller, ch *preview.Channel) {
+	slots := newChannelSlots(c)
+	slots.channelRow(c, m, ch)
+	slots.align()
+}
+
+// The channel summary and its menu open the same editor.
+func (slots *channelSlots) channelRow(c *ui.Context, m *Controller, ch *preview.Channel) {
 	p := theme.Of(c)
 	key := channelKey(ch.Node, ch.ID)
-	ui.Column(c.Key(key)).Children(func() {
-		ui.Row(c.Key("row")).Padding(12, 0).Gap(12).AlignItems(ui.Center).Children(func() {
-			access := ch.API
+	card := kit.SettingsCard(c, ui.Column(c.Key(key)).Padding(16).Gap(14))
+	if m.revealed == key {
+		card.Border(1, p.Primary.Alpha(.55))
+	}
+	var usage *settings.ChannelUsage
+	if m.Live && m.ProviderActions.Usage != nil {
+		usage = m.ProviderActions.Usage(c, ch.Node, ch.ID)
+	}
+	if usage == nil && ch.Quota != nil && ch.Auth == preview.AuthOAuth {
+		var lines []settings.UsageLine
+		for _, w := range []struct {
+			key string
+			v   float64
+		}{{"provider_window_5h", ch.Quota.FiveHour}, {"provider_window_7d", ch.Quota.SevenDay}} {
+			if w.v < 0 {
+				continue
+			}
+			lines = append(lines, settings.UsageLine{
+				Label:    i18n.T(c, w.key),
+				Value:    fmt.Sprintf("%.0f%%", w.v),
+				Meter:    true,
+				Progress: w.v,
+			})
+		}
+		if len(lines) > 0 {
+			usage = &settings.ChannelUsage{Lines: lines}
+		}
+	}
+
+	card.Children(func() {
+		ui.Row(c.Key("row")).MinHeight(slots.header).Gap(10).AlignItems(ui.Center).Children(func() {
+			access := protocolName(c, ch.API)
 			if ch.Managed {
 				access = i18n.T(c, "provider_managed")
 			} else if ch.Auth == preview.AuthOAuth {
 				access = "OAuth"
 			}
-			var tags []string
-			if !m.Live {
-				tags = append(tags, i18n.T(c, "preview"))
+			var b ui.Element
+			if ch.Managed || ch.ConfigurationReadOnly {
+				b = ui.Row(c.Key("details"))
+			} else {
+				b = ui.ButtonBase(c.Key("details")).Label(ch.Name).Cursor(ui.CursorPointer).OnClick(func() { m.provider.edit(m, ch) })
 			}
-			if access != "" {
-				tags = append(tags, access)
-			}
-			var badge func()
-			if len(tags) > 0 {
-				badge = func() { kit.Tags(c, tags...) }
-			}
-			modelCount := i18n.T(c, "provider_model_count", "count", len(ch.Models))
-			expanded := m.expanded == key
-			b := ui.ButtonBase(c.Key("details")).Label(ch.Name).Grow(1).Shrink(1).MinWidth(0).Padding(4, 6).Radius(p.Radius).Gap(6).
-				Justify(ui.Start).AlignItems(ui.Center).Expanded(expanded).Cursor(ui.CursorPointer).Opacity(enabledOpacity(ch.Enabled)).OnClick(func() {
-				if m.expanded == key {
-					m.expanded = ""
-				} else {
-					m.expanded = key
-				}
-			})
-			if b.Hovered() {
-				b.Background(p.Hover)
-			}
+			b.Grow(1).Shrink(1).MinWidth(0).Gap(10).Justify(ui.Start).AlignItems(ui.Center).Opacity(enabledOpacity(ch.Enabled))
 			b.Children(func() {
-				chevron := icons.ChevronRight
-				if expanded {
-					chevron = icons.ChevronDown
-				}
-				ui.Icon(c, chevron).FontSize(12).Shrink(0).TextColor(p.MutedForeground)
-				kit.MediaRow(c, ch.Name, modelCount, func() { kit.Tile(c, ch.Name, channelMark(ch)) }, badge)
-			})
-			var usage *settings.ChannelUsage
-			if m.Live && m.ProviderActions.Usage != nil {
-				usage = m.ProviderActions.Usage(c, ch.Node, ch.ID)
-			}
-			if usage != nil {
-				channelUsage(c, ch, usage)
-			} else if ch.Quota != nil && ch.Auth == preview.AuthOAuth {
-				var lines []settings.UsageLine
-				for _, w := range []struct {
-					key string
-					v   float64
-				}{{"provider_window_5h", ch.Quota.FiveHour}, {"provider_window_7d", ch.Quota.SevenDay}} {
-					if w.v < 0 {
-						continue
+				channelTile(c, ch, 32)
+				ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(4).Children(func() {
+					ui.Text(c, ch.Name).FontSize(16).SingleLine().Ellipsis("…")
+					if access != "" {
+						ui.Text(c, access).FontSize(kit.RowFont).TextColor(p.MutedForeground).SingleLine().Ellipsis("…")
 					}
-					lines = append(lines, settings.UsageLine{
-						Label:    i18n.T(c, w.key),
-						Value:    fmt.Sprintf("%.0f%%", w.v),
-						Meter:    true,
-						Progress: w.v,
-					})
-				}
-				if len(lines) > 0 {
-					channelUsage(c, ch, &settings.ChannelUsage{Lines: lines})
-				}
-			}
-			if ch.DiscoveringModels {
-				ui.Row(c.Key("discovering")).Shrink(0).PaddingX(8).Gap(6).AlignItems(ui.Center).Children(func() {
-					kit.BusySized(c, 12)
-					ui.Text(c, i18n.T(c, "provider_discovering_models")).FontSize(kit.RowFont).SingleLine().TextColor(p.MutedForeground)
 				})
-			} else if st := ProviderStatus(ch); st != "" {
-				ui.Row(c.Key("status")).Shrink(0).PaddingX(8).Gap(6).AlignItems(ui.Center).Children(func() {
-					ui.Box(c).Size(6, 6).Radius(3).Background(p.Warning)
-					ui.Text(c, i18n.T(c, st)).FontSize(kit.RowFont).TextColor(p.MutedForeground)
-				})
-			} else if m.Live && m.ProviderActions.SyncModels != nil && !ch.ConfigurationReadOnly && isAccountAuth(ch.Auth) && ch.SignedIn && (len(ch.Models) == 0 || ch.ModelError != "") {
-				label := i18n.T(c, "provider_discover")
-				if ch.ModelError != "" {
-					label = i18n.T(c, "provider_retry_models")
-				}
-				retryBtn := kit.SecondaryLook(c, ui.ButtonBase(c.Key("retry-models")).Label(label)).Height(26).PaddingX(10).Gap(5).Radius(13).Shrink(0).
-					Children(func() {
-						ui.Icon(c.Key("ico"), icons.Reload).FontSize(12).Shrink(0).PassThrough()
-						ui.Text(c.Key("lbl"), label).FontSize(kit.CaptionFont).SingleLine()
-					}).OnClick(func() {
-					m.ProviderActions.SyncModels(ch.Node, ch.ID)
-				})
-				if ch.ModelError != "" {
-					kit.Tooltip(c, retryBtn, ch.ModelError)
-				}
-			}
+			})
 			if !ch.Managed {
 				if ui.Switch(c.Key("enabled"), &ch.Enabled).Label(i18n.T(c, "provider_enabled")+" "+ch.Name).Disabled(ch.ConfigurationReadOnly).Changed() && m.Live && m.ProviderActions.Enable != nil {
 					m.ProviderActions.Enable(ch.Node, ch.ID, ch.Revision, ch.Enabled)
@@ -351,92 +342,127 @@ func channelRow(c *ui.Context, m *Controller, ch *preview.Channel) {
 				channelMenu(c, m, ch)
 			}
 		})
-		if m.expanded == key {
-			channelModels(c, ch)
-		}
+		slot := ui.Column(c.Key("quota-slot")).Gap(14).FillWidth()
+		var height float32
+		slot.Children(func() {
+			if usage != nil && len(usage.Lines) > 0 {
+				channelUsage(c, ch, usage)
+				height = slots.line + float32(len(usage.Lines)-1)*(slots.line+8)
+			}
+			status := ProviderStatus(ch)
+			retry := m.Live && m.ProviderActions.SyncModels != nil && !ch.ConfigurationReadOnly && isAccountAuth(ch.Auth) && ch.SignedIn && (len(ch.Models) == 0 || ch.ModelError != "")
+			if !ch.DiscoveringModels && status == "" && !retry {
+				return
+			}
+			if height > 0 {
+				height += 14
+			}
+			ui.Row(c.Key("attention")).Children(func() {
+				if ch.DiscoveringModels {
+					height += slots.line
+					ui.Row(c.Key("discovering")).Shrink(0).PaddingX(8).Gap(6).AlignItems(ui.Center).Children(func() {
+						kit.BusySized(c, 12)
+						ui.Text(c, i18n.T(c, "provider_discovering_models")).FontSize(kit.RowFont).SingleLine().TextColor(p.MutedForeground)
+					})
+				} else if status != "" {
+					height += slots.line
+					ui.Row(c.Key("status")).Shrink(0).PaddingX(8).Gap(6).AlignItems(ui.Center).Children(func() {
+						ui.Box(c).Size(6, 6).Radius(3).Background(p.Warning)
+						ui.Text(c, i18n.T(c, status)).FontSize(kit.RowFont).TextColor(p.MutedForeground)
+					})
+				} else {
+					height += 32 // SecondaryLook button height.
+					label := i18n.T(c, "provider_discover")
+					if ch.ModelError != "" {
+						label = i18n.T(c, "provider_retry_models")
+					}
+					retryBtn := kit.SecondaryLook(c, ui.ButtonBase(c.Key("retry-models")).Label(label)).Gap(5).Shrink(0).
+						Children(func() {
+							ui.Icon(c.Key("ico"), icons.Reload).FontSize(12).Shrink(0).PassThrough()
+							ui.Text(c.Key("lbl"), label).FontSize(kit.RowFont).SingleLine()
+						}).OnClick(func() {
+						m.ProviderActions.SyncModels(ch.Node, ch.ID)
+					})
+					if ch.ModelError != "" {
+						kit.Tooltip(c, retryBtn, ch.ModelError)
+					}
+				}
+			})
+		})
+		slots.height = max(slots.height, height)
+		slots.items = append(slots.items, slot)
+		ui.Box(c).Grow(1).Justify(ui.End).Children(func() { ui.Box(c).FillWidth().Height(1).Background(p.Separator()) })
+		count := i18n.T(c, "provider_model_count", "count", len(ch.Models))
+		ui.Row(c.Key("models")).Label(ch.Name + " " + count).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
+			ui.Icon(c, icons.Cpu).FontSize(16).TextColor(p.MutedForeground)
+			ui.Text(c, count).FontSize(kit.RowFont).SingleLine().Shrink(0)
+			ui.Spacer(c)
+			if ch.Default >= 0 && ch.Default < len(ch.Models) {
+				model := ch.Models[ch.Default]
+				name := model.Name
+				if name == "" {
+					name = model.ID
+				}
+				kit.Tooltip(c, ui.Text(c, name).FontSize(kit.RowFont).MinWidth(0).Shrink(1).SingleLine().Ellipsis("…").TextColor(p.MutedForeground), i18n.T(c, "provider_default")+" "+name)
+			}
+		})
 	})
 }
 
-// usageMeterTone picks a semantic ring tone from remaining percentage (0..100).
-func usageMeterTone(remaining float64) kit.Tone {
-	switch {
-	case remaining <= 10:
-		return kit.Negative
-	case remaining <= 25:
-		return kit.Caution
-	default:
-		return kit.Positive
-	}
-}
-
-// channelUsage is the provider slot in the channel's row: compact unified
-// capsules showing up to two quota rings (e.g. 5h / 7d) or a single credit/value
-// figure, with full details in a hover card.
+// Keep custom billing windows and credit-only providers in their own units.
 func channelUsage(c *ui.Context, ch *preview.Channel, usage *settings.ChannelUsage) {
 	p := theme.Of(c)
-	group := ui.Row(c.Key("usage")).Shrink(0).Gap(6).AlignItems(ui.Center).Opacity(enabledOpacity(ch.Enabled))
+	group := ui.Column(c.Key("usage")).Gap(8).FillWidth().Opacity(enabledOpacity(ch.Enabled))
 	group.Children(func() {
-		for i, line := range usage.Lines {
-			pill := ui.Row(c.Key(i)).Height(26).Radius(13).Gap(5).AlignItems(ui.Center).Shrink(0).
-				Background(p.Foreground.Alpha(0.05)).Border(1, p.Border.Alpha(0.65))
-			if !line.Meter {
-				pill.Padding(0, 10, 0, 8).Children(func() {
+		for i, l := range usage.Lines {
+			cell := ui.Row(c.Key(i)).Gap(7).AlignItems(ui.Center).FillWidth()
+			cell.Children(func() {
+				if !l.Meter {
 					if usage.Icon != nil {
-						ui.Icon(c, usage.Icon).FontSize(13).Shrink(0).TextColor(p.MutedForeground)
+						ui.Icon(c, usage.Icon).FontSize(16).TextColor(p.MutedForeground)
 					}
-					ui.Text(c, line.Value).FontSize(kit.CaptionFont).SingleLine().FontFeatures("tnum").TextColor(p.Foreground)
-				})
-				continue
-			}
-			pill.Padding(0, 9, 0, 7).Children(func() {
-				kit.RingSized(c, 13, 2, line.Progress, false, usageMeterTone(line.Progress), line.Label)
-				if line.Label != "" {
-					ui.Text(c, line.Label).FontSize(kit.CaptionFont).SingleLine().TextColor(p.MutedForeground)
+					ui.Text(c, l.Value).FontSize(kit.RowFont).FontFeatures("tnum").SingleLine().Ellipsis("…")
+					return
 				}
-				ui.Text(c, line.Value).FontSize(kit.CaptionFont).SingleLine().FontFeatures("tnum").TextColor(p.Foreground)
+				if l.Label != "" {
+					ui.Text(c, l.Label).FontSize(kit.RowFont).TextColor(p.MutedForeground).SingleLine().MinWidth(24).MaxWidthPercent(38).Ellipsis("…")
+				}
+				color, ink := p.Success, p.Foreground
+				if l.Progress <= 10 {
+					color, ink = p.Danger, p.Danger
+				} else if l.Progress <= 25 {
+					color = p.Warning
+				}
+				ui.Box(c).Grow(1).MinWidth(0).Height(13).Draw(func(pt *ui.Painter, r ui.Rect) {
+					// Bound the tick width independently of the card. Each tick represents
+					// five percentage points, with only the last active tick clipped.
+					const ticks = 20
+					step := min(float32(9), (r.W+2)/ticks)
+					if step <= 2 {
+						return
+					}
+					width := min(step-2, 6)
+					start := r.X + (r.W-((ticks-1)*step+width))/2
+					for k := range ticks {
+						bar := ui.Rect{X: start + float32(k)*step, Y: r.Y, W: width, H: r.H}
+						radius := min(float32(2), width/2)
+						pt.Fill(bar, p.MutedForeground.Alpha(.23), radius)
+						fill := min(1, max(0, float32(l.Progress)/5-float32(k)))
+						if fill > 0 {
+							bar.W *= fill
+							pt.Fill(bar, color, min(radius, bar.W/2))
+						}
+					}
+				})
+				ui.Row(c).MinWidth(53).Justify(ui.End).Shrink(0).Children(func() {
+					ui.Text(c, l.Value).FontSize(kit.RowFont).FontFeatures("tnum").TextColor(ink).SingleLine()
+				})
 			})
 		}
 	})
 	if usage.Card != nil {
 		usage.Card(c, group)
 	}
-}
-
-// channelModels is the default model first, then the others, as chips, at
-// most chips of them and the count of the rest.
-func channelModels(c *ui.Context, ch *preview.Channel) {
-	p := theme.Of(c)
-	ids := make([]*preview.ChannelModel, 0, len(ch.Models))
-	for i := range ch.Models {
-		if i == ch.Default {
-			ids = append([]*preview.ChannelModel{&ch.Models[i]}, ids...)
-		} else {
-			ids = append(ids, &ch.Models[i])
-		}
-	}
-	hidden := max(0, len(ids)-chips)
-	ids = ids[:min(len(ids), chips)]
-	ui.Row(c.Key("models")).Wrap().Gap(6).Padding(0, 0, 12, kit.TileSize+12).Children(func() {
-		if len(ids) == 0 {
-			ui.Text(c, i18n.T(c, "provider_models_empty")).FontSize(kit.RowFont).TextColor(p.MutedForeground)
-		}
-		for i, x := range ids {
-			// The model's ID, then the marks of what it understands and
-			// generates.
-			isDefault := i == 0 && ch.Default >= 0 && ch.Default < len(ch.Models) && x == &ch.Models[ch.Default]
-			chip := ui.Row(c.Key(x.ID)).Height(24).Padding(4, 8).Gap(4).AlignItems(ui.Center).Border(1, p.Border).Radius(p.Radius)
-			if isDefault {
-				chip.Background(p.Primary.Alpha(0.12)).Border(1, p.Primary.Alpha(0.45)).TextColor(p.Primary)
-			}
-			chip.Children(func() {
-				ui.Text(c, x.ID).FontSize(kit.CaptionFont).Font("monospace").SingleLine()
-				capabilityMarks(c, x)
-			})
-		}
-		if hidden > 0 {
-			ui.Textf(c, "+%d", hidden).FontSize(kit.CaptionFont).Height(24).Padding(4, 8).TextColor(p.MutedForeground)
-		}
-	})
 }
 
 // channelMenu is edit, the account's sign-in, and delete.

@@ -153,6 +153,7 @@ func TestRoleAvatars(t *testing.T) {
 	t.Run("list keeps stored portraits", func(t *testing.T) {
 		m := pageFor(settings.New().Model)
 		m.tab = tabBots
+		m.grid[tabBots] = false
 		m.role("tester").Avatar = "avatar-0040"
 		tt := showPage(m)
 		for _, id := range []string{"tester", "reviewer"} {

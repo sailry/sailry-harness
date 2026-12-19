@@ -103,3 +103,5 @@ provider_oauth_auto_models_hint: "サインイン完了後、利用可能なモ�
 provider_discovering_models: "モデルを取得中…"
 provider_retry_models: "モデルを再取得"
 provider_managed: クラウド管理
+provider_picker_search: "プロバイダーまたはプロトコルを検索"
+provider_picker_other: "その他の接続方法"

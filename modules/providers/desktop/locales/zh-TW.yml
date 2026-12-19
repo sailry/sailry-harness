@@ -103,3 +103,5 @@ provider_oauth_auto_models_hint: "登入完成後將自動取得可用模型，�
 provider_discovering_models: "正在取得模型…"
 provider_retry_models: "重試取得模型"
 provider_managed: 雲端託管
+provider_picker_search: "搜尋服務商或協定"
+provider_picker_other: "其他連線方式"

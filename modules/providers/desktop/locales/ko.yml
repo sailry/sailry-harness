@@ -103,3 +103,5 @@ provider_oauth_auto_models_hint: "로그인 완료 후 사용 가능한 모델�
 provider_discovering_models: "모델 불러오는 중…"
 provider_retry_models: "모델 다시 불러오기"
 provider_managed: 클라우드 관리
+provider_picker_search: "제공업체 또는 프로토콜 검색"
+provider_picker_other: "기타 연결 방식"

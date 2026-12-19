@@ -29,7 +29,7 @@ func TestOpenProviderPreset(t *testing.T) {
 	}
 	m.CloseProviderEditor("")
 	m.Channels = []viewmodel.Channel{{Node: "local", ID: "saved", Brand: "cloud"}}
-	if !m.OpenProviderPreset(nil, "local", method.ID, "saved") || m.expanded != "local/saved" || m.family != "cloud" || m.provider.open {
+	if !m.OpenProviderPreset(nil, "local", method.ID, "saved") || m.revealed != "local/saved" || m.family != "cloud" || m.provider.open {
 		t.Fatal("existing channel did not open its native management row")
 	}
 }

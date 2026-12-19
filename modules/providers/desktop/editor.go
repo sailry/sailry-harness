@@ -39,9 +39,11 @@ type modelDraft struct {
 	def     int    // the default effort
 	// effortInput is the efforts field's input, which a click in the field
 	// focuses; rejected asks the next frame to say an effort was refused.
-	effortInput ui.Handle
-	rejected    bool
-	open        bool
+	effortInput  ui.Handle
+	rejected     bool
+	open         bool
+	focusID      bool
+	matchedQuery string
 	// hosted keeps the image tool the model came with: ticking Image again
 	// restores it rather than the images endpoint.
 	hosted bool
@@ -99,6 +101,8 @@ type providerEditor struct {
 	// returnTo reopens the welcome guide from the first step's Back, when
 	// the guide opened the editor; nil otherwise.
 	returnTo func()
+
+	brandQuery, modelQuery string
 
 	// region is a Bedrock route's AWS region; project and location a Vertex
 	// AI route's. A cloud route's endpoint is the service host they name.
@@ -176,7 +180,7 @@ func (e *providerEditor) addOn(m *Controller, owner string) {
 
 // CloseProviderEditor drops the draft and actions captured for the previous Node.
 func (m *Controller) CloseProviderEditor(nextNode string) {
-	m.removing, m.expanded, m.family = "", "", ""
+	m.removing, m.revealed, m.family = "", "", ""
 	if e := &m.provider; nextNode != "" && e.open && e.returnTo != nil && e.owner == nextNode {
 		// The welcome guide opens its editor on the incoming local Node.
 		return
@@ -414,6 +418,7 @@ func (e *providerEditor) choose(b *preview.Brand, methods []preview.Method) {
 // configure opens the form on a method's first route.
 func (e *providerEditor) configure(x preview.Method) {
 	e.method, e.route, e.step = x, 0, stepConfigure
+	e.modelQuery = ""
 	if e.owner == "" {
 		e.owner = x.Node
 	}

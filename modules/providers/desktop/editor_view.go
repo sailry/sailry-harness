@@ -16,57 +16,106 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
 )
 
-// providerEditorDialog is 560 wide for brands, 540 for methods, 640 to
-// configure; a back button and the step's title over it.
+const providerPickerWidth = 700
+
 func providerEditorDialog(c *ui.Context, m *Controller) {
 	e := &m.provider
 	if !e.open {
 		e.key, e.originalKey, e.keyShown = "", "", false
 		return
 	}
-	p := theme.Of(c)
 	t := func(k string) string { return i18n.T(c, k) }
 	title := map[providerStep]string{stepBrand: "provider_add_title", stepMethod: "provider_choose_method", stepConfigure: "provider_configure"}[e.step]
 	if e.editing != "" {
 		title = "provider_edit_title"
 	}
-	w := map[providerStep]float32{stepBrand: 560, stepMethod: 540, stepConfigure: 640}[e.step]
-	if e.step == stepConfigure && e.login() && e.editing == "" {
-		w = 500
-	}
-	kit.Dialog(c.Key("provider-editor"), &e.open, func() {
-		kit.DialogHeaderRow(c, func() {
-			if e.step != stepBrand && e.editing == "" {
-				kit.Action(c.Key("back"), icons.ChevronLeft, t("provider_step_back"), false).OnClick(e.back)
-			}
-			ui.Text(c, t(title)).FontSize(kit.DialogTitleFont).TextColor(p.PopoverForeground)
-		})
-		kit.DialogBody(c.Key("body")).Grow(1).Shrink(1).Children(func() {
-			switch e.step {
-			case stepBrand:
-				brandPicker(c, m, e.owner, nil, nil)
-			case stepMethod:
-				methodList(c, m)
-			default:
-				providerForm(c, m, e)
-			}
-		})
-		if e.step == stepConfigure {
-			action := t("provider_save")
-			if e.login() && e.editing == "" {
-				action = t("provider_save_login")
-			}
-			settings.DialogFooter(c, action, func() { e.open = false }, func() {
-				if problem := e.save(m); problem != "" {
-					kit.Toast(c, kit.Failed, t(problem))
-					return
-				}
-				if !m.Live {
-					e.open = false
-				}
-			}, e.saving)
+	back := func() {
+		if e.step != stepBrand && e.editing == "" {
+			kit.Action(c.Key("back"), icons.ChevronLeft, t("provider_step_back"), false).OnClick(e.back)
 		}
-	}).Width(settings.DialogWidth(c, w)).Label(t(title))
+	}
+	footer := func() {
+		action := t("provider_save")
+		if e.login() && e.editing == "" {
+			action = t("provider_save_login")
+		}
+		settings.DialogFooter(c, action, func() { e.open = false }, func() {
+			if problem := e.save(m); problem != "" {
+				kit.Toast(c, kit.Failed, t(problem))
+				return
+			}
+			if !m.Live {
+				e.open = false
+			}
+		}, e.saving)
+	}
+	w, h := c.Size()
+	width := min(w-48, float32(520))
+	showModels := e.step == stepConfigure && (!e.login() || e.editing != "")
+	if e.step == stepBrand {
+		width = min(w-48, providerPickerWidth)
+	} else if showModels {
+		width = min(w-48, 942)
+	}
+	split := showModels && width >= 780
+	dialog := kit.Dialog(c.Key("provider-editor"), &e.open, func() {
+		p := theme.Of(c)
+		header := func() {
+			ui.Column(c.Key("top")).Padding(10, 20, 12, 20).Shrink(0).Children(func() {
+				kit.DialogHeaderRow(c, func() {
+					back()
+					ui.Text(c, t(title)).FontSize(kit.DialogTitleFont).SingleLine().Ellipsis("…").Grow(1).Shrink(1).MinWidth(0)
+					if e.step == stepBrand {
+						search := t("provider_picker_search")
+						ui.SearchField(c.Key("provider-search"), &e.brandQuery).Label(search).Placeholder(search).Width(min(212, width*.43))
+					}
+				}).Padding(0, 32, 0, 0).Height(32)
+			})
+		}
+		if e.step != stepConfigure {
+			header()
+			ui.Scroll(c.Key(e.step)).FillWidth().MinHeight(0).Shrink(1).Padding(0, 20, 18, 20).Gap(8).Children(func() {
+				if e.step == stepBrand {
+					brandPicker(c, m, e.owner, nil, nil)
+				} else {
+					methodList(c, m)
+				}
+			})
+			return
+		}
+		form := func() { providerForm(c, m, e) }
+		if split {
+			ui.Row(c.Key("panes")).Reverse().FillWidth().Grow(1).Shrink(1).MinHeight(0).AlignItems(ui.Stretch).Children(func() {
+				ui.Column(c.Key("primary")).Basis(0).Grow(54).MinWidth(0).Children(func() {
+					header()
+					ui.Scroll(c.Key("fields")).FillWidth().Grow(1).Shrink(1).MinHeight(0).Padding(4, 20, 20, 20).Children(form)
+				})
+				ui.Scroll(c.Key("secondary")).Basis(0).Grow(46).MinWidth(0).Margin(8, 0, 8, 8).Padding(14).Radius(p.RadiusLg).Background(p.Muted.Alpha(.35)).Children(func() { providerModels(c, m, e) })
+			})
+		} else {
+			header()
+			ui.Scroll(c.Key("main")).FillWidth().MinHeight(0).Shrink(1).Padding(4, 20, 20, 20).Gap(20).Children(func() {
+				form()
+				if showModels {
+					providerModels(c, m, e)
+				}
+			})
+		}
+		ui.Box(c).FillWidth().Height(1).Shrink(0).Background(p.Separator())
+		ui.Column(c.Key("actions")).FillWidth().Shrink(0).Padding(0, 20, 12, 20).Children(footer)
+	}, kit.DialogOptions{Bleed: true}).Width(width).Label(t(title))
+	if e.step == stepBrand {
+		// Filtering must not move the search field as results change.
+		height := ui.Local(dialog, "picker-height", func() float32 { return 0 })
+		if e.brandQuery == "" {
+			*height = dialog.LayoutBounds().H
+		} else if *height > 0 {
+			dialog.Height(min(*height, h-48))
+		}
+	}
+	if split {
+		dialog.Height(min(h-48, 620))
+	}
 	if !e.open {
 		e.key = ""
 	}
@@ -122,9 +171,8 @@ func pickerMethods(b *preview.Brand, group string) []preview.Method {
 // to use. The welcome guide wraps the selection with before and after.
 func brandPicker(c *ui.Context, m *Controller, node string, before, after func()) {
 	p := theme.Of(c)
-	chip := func(key, label, mark string, pick func()) {
-		b := ui.ButtonBase(c.Key(key)).Label(label).Height(32).Padding(0, 14, 0, 10).Gap(8).Radius(999).
-			Border(1, p.Border).Background(p.ButtonSecondary).Cursor(ui.CursorPointer).OnClick(func() {
+	choiceButton := func(key, label, mark, group string, pick func()) {
+		choose := func() {
 			if m.Live && !m.providerHostAvailable(node) {
 				kit.Toast(c, kit.Failed, i18n.T(c, "onboarding_host_unavailable"))
 				return
@@ -139,22 +187,77 @@ func brandPicker(c *ui.Context, m *Controller, node string, before, after func()
 			if after != nil {
 				after()
 			}
-		})
+		}
+		if before == nil {
+			btn := kit.Ghost(c.Key(key), label, false).Height(42).Gap(8).MinWidth(0).OnClick(choose)
+			api := group == "provider_access_key"
+			if api {
+				btn.Justify(ui.Start).Height(44)
+			} else {
+				btn.Border(1, p.Border)
+				if group == "provider_access_login" && !btn.Hovered() && !btn.Pressed() {
+					btn.Background(p.Muted.Alpha(.5))
+				}
+				if mark == "custom" {
+					btn.BorderStyle(ui.BorderDashed)
+				}
+			}
+			btn.Children(func() {
+				if api {
+					ui.Row(c).Size(30, 30).Center().Shrink(0).Radius(p.Radius).Background(p.Muted).Children(func() { kit.Logo(c, mark, label, 19) })
+				} else if mark == "custom" {
+					ui.Icon(c, icons.Code).FontSize(20)
+				} else {
+					kit.Logo(c, mark, label, 20)
+				}
+				ui.Text(c, label).FontSize(kit.RowFont).SingleLine().Ellipsis("…").MinWidth(0).Shrink(1)
+			})
+			return
+		}
+		// The welcome guide uses a compact inline picker.
+		b := ui.ButtonBase(c.Key(key)).Label(label).Height(32).Padding(0, 14, 0, 10).Gap(8).Radius(999).Border(1, p.Border).Background(p.ButtonSecondary).Cursor(ui.CursorPointer).OnClick(choose)
 		if b.Hovered() {
 			b.Background(p.ButtonSecondaryHover)
 		}
-		b.Children(func() {
-			kit.Logo(c, mark, label, 16)
-			ui.Text(c, label).FontSize(kit.RowFont).SingleLine()
-		})
+		b.Children(func() { kit.Logo(c, mark, label, 16); ui.Text(c, label).FontSize(kit.RowFont).SingleLine() })
 	}
+	picker := ui.Column(c.Key("picker")).Gap(14).FillWidth()
+	if before != nil {
+		picker.Gap(22).Padding(10, 12, 28, 12)
+	}
+	window, _ := c.Size()
+	width := min(providerPickerWidth, window-48) - 2*kit.DialogInset
+	query := ""
+	if before == nil {
+		query = normalizeProviderQuery(m.provider.brandQuery)
+	}
+	shown := 0
 	group := func(key string, n int, fill func()) {
 		if n == 0 {
 			return
 		}
-		ui.Column(c.Key(key)).Gap(8).FillWidth().Children(func() {
-			ui.Text(c, i18n.T(c, key)).FontSize(kit.RowFont).TextColor(p.MutedForeground)
-			ui.Row(c).Wrap().Gap(8).Children(fill)
+		shown += n
+		ui.Column(c.Key(key)).Gap(7).FillWidth().Children(func() {
+			title := i18n.T(c, key)
+			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+				ui.Text(c, title).FontSize(kit.RowFont).TextColor(p.MutedForeground)
+				if before == nil {
+					if key == "provider_access_key" {
+						kit.Tag(c, strconv.Itoa(n))
+					}
+					ui.Box(c).Height(1).Grow(1).Background(p.Separator())
+				}
+			})
+			if before != nil {
+				ui.Row(c).Wrap().Gap(8).Children(fill)
+				return
+			}
+			cols, gap := min(n, 3), float32(8)
+			if key == "provider_access_key" {
+				cols, gap = 4, 4
+			}
+			cols = max(1, min(cols, int((width+gap)/144)))
+			ui.Grid(c).Columns(cols).Gap(gap).FillWidth().Children(fill)
 		})
 	}
 	type choice struct {
@@ -163,15 +266,28 @@ func brandPicker(c *ui.Context, m *Controller, node string, before, after func()
 		label   string
 		mark    string
 	}
-	ui.Column(c.Key("picker")).Gap(20).Padding(10, 12, 28, 12).Children(func() {
-		for _, access := range []string{"provider_access_login", "provider_access_key", "provider_access_no_key"} {
+	picker.Children(func() {
+		groups := []string{"provider_access_login", "provider_access_key", "provider_access_no_key"}
+		if before == nil {
+			groups = append(groups, "provider_picker_other")
+		}
+		for _, access := range groups {
 			var choices []choice
 			for i := range m.Brands {
 				b := &m.Brands[i]
 				if node != "" && b.Node != node {
 					continue
 				}
-				methods := pickerMethods(b, access)
+				group := access
+				if before == nil && (b.ID == "openrouter" || b.ID == "ollama" || b.ID == "custom") {
+					if access == "provider_access_key" {
+						continue
+					}
+					if access == "provider_picker_other" {
+						group = "provider_access_key"
+					}
+				}
+				methods := pickerMethods(b, group)
 				if len(methods) == 0 {
 					continue
 				}
@@ -179,11 +295,20 @@ func brandPicker(c *ui.Context, m *Controller, node string, before, after func()
 					methods[j] = localizedMethod(c, b, methods[j])
 				}
 				x := choice{b, methods, providerLabel(c, b.Name, b.Locales), b.ID}
+				if x.mark == "moonshot" && x.label == "Kimi" {
+					x.mark = "kimi"
+				}
+				if access == "provider_picker_other" && b.ID == "custom" {
+					x.label = i18n.T(c, "provider_access_endpoint")
+				}
 				if access == "provider_access_login" && len(methods) == 1 {
 					x.label = loginLabel(c, methods[0])
 					if icons.Brand(methods[0].Icon) != nil {
 						x.mark = methods[0].Icon
 					}
+				}
+				if query != "" && !matchesPicker(c, query, x.label, b, methods) {
+					continue
 				}
 				choices = append(choices, x)
 			}
@@ -192,32 +317,57 @@ func brandPicker(c *ui.Context, m *Controller, node string, before, after func()
 			}
 			group(access, len(choices), func() {
 				for _, x := range choices {
-					chip(channelKey(x.brand.Node, x.brand.ID), x.label, x.mark, func() { m.chooseProvider(x.brand, x.methods) })
+					choiceButton(channelKey(x.brand.Node, x.brand.ID), x.label, x.mark, access, func() { m.chooseProvider(x.brand, x.methods) })
 				}
 			})
+		}
+		if shown == 0 && before == nil {
+			kit.Result(c, kit.ResultProps{Title: i18n.T(c, "provider_empty_live")})
 		}
 	})
 }
 
-// methodList is the brand over the methods its choice offered, each a row
-// with how it is accessed and a chevron.
+func normalizeProviderQuery(value string) string {
+	return strings.Map(func(r rune) rune {
+		switch r {
+		case '-', '_', ' ':
+			return -1
+		}
+		return r
+	}, strings.ToLower(strings.TrimSpace(value)))
+}
+
+func matchesPicker(c *ui.Context, query, label string, b *preview.Brand, methods []preview.Method) bool {
+	matches := func(value string) bool { return strings.Contains(normalizeProviderQuery(value), query) }
+	if matches(label) || matches(b.Name) || matches(icons.BrandSlug(b.ID)) {
+		return true
+	}
+	for _, method := range methods {
+		if matches(method.Name) || matches(method.Icon) || matches(i18n.T(c, method.Access)) {
+			return true
+		}
+		for _, route := range methodRoutes(method) {
+			if matches(protocolName(c, route.API)) || matches(route.API) || matches(route.ProductName) {
+				return true
+			}
+			if strings.HasPrefix(query, "openai") && len(query) > len("openai") && (route.API == "responses" || route.API == "chat_completions") && matches("openai "+route.API) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 func methodList(c *ui.Context, m *Controller) {
 	e := &m.provider
 	if e.brand == nil {
 		return
 	}
-	ui.Column(c.Key("methods")).Padding(12, 12, 24, 12).Children(func() {
-		ui.Row(c).Gap(12).Padding(0, 0, 16, 0).AlignItems(ui.Center).Children(func() {
-			name := providerLabel(c, e.brand.Name, e.brand.Locales)
-			ui.Row(c).Size(32, 32).Center().Children(func() { kit.Tile(c, name, icons.Brand(e.brand.ID)) })
-			ui.Text(c, name).FontSize(kit.PageTitleFont).SingleLine()
-		})
-		settings.ModalList(c, "list", "", "", "", len(e.methods), func() {
-			for _, x := range e.methods {
-				settings.ListRow{Subtitle: i18n.T(c, x.Access), Chevron: true, OnClick: func() { m.configureProvider(x) }}.Render(c, channelKey(x.Node, x.ID), x.Name)
-			}
-		}, nil)
-	})
+	settings.ModalList(c, "methods", "", "", "", len(e.methods), func() {
+		for _, x := range e.methods {
+			settings.ListRow{Subtitle: i18n.T(c, x.Access), Chevron: true, OnClick: func() { m.configureProvider(x) }}.Render(c, channelKey(x.Node, x.ID), x.Name)
+		}
+	}, nil)
 }
 
 // protocolName names a wire protocol: the two OpenAI ones by their i18n
@@ -274,8 +424,7 @@ func routeField(c *ui.Context, e *providerEditor, key, label string, axis routeA
 	return true
 }
 
-// providerForm is the preview note, the fields the method needs, Get API key,
-// the OAuth fields, and the models.
+// providerForm contains the selected method's connection and authentication fields.
 func providerForm(c *ui.Context, m *Controller, e *providerEditor) {
 	p := theme.Of(c)
 	t := func(k string) string { return i18n.T(c, k) }
@@ -395,50 +544,85 @@ func providerForm(c *ui.Context, m *Controller, e *providerEditor) {
 		// Hide the empty models section and show a clean hint; models appear when editing.
 		if e.login() && e.editing == "" {
 			kit.Alert(c, "oauth-models-hint", kit.Info, t("provider_oauth_auto_models_hint"), nil)
-			return
 		}
+	})
+}
+
+func providerModels(c *ui.Context, m *Controller, e *providerEditor) {
+	t := func(k string) string { return i18n.T(c, k) }
+	ui.Column(c.Key("model-settings")).FillWidth().Gap(12).Children(func() {
 		ui.Row(c.Key("models-heading")).Gap(8).Wrap().AlignItems(ui.Center).Children(func() {
-			ui.Text(c, t("provider_models")).FontSize(kit.RowFont).Grow(1)
+			ui.Row(c).Gap(6).Grow(1).AlignItems(ui.Center).Label(i18n.T(c, "provider_model_count", "count", len(e.models))).Children(func() {
+				ui.Icon(c, icons.Cpu).FontSize(16).TextColor(theme.Of(c).MutedForeground)
+				ui.Text(c, t("provider_models")).FontSize(kit.RowFont)
+				kit.Tag(c, strconv.Itoa(len(e.models)))
+			})
 			label := t("provider_discover")
 			if e.probing {
 				label = t("provider_querying")
 			}
-			kit.SecondaryBusy(c.Key("discover"), label, e.probing && !e.saving).Disabled(e.probing).OnClick(func() {
-				if !e.login() && !requireProviderCatalog(c, m, e.owner) {
-					return
-				}
-				if m.Live && m.ProviderActions.Discover != nil {
-					e.probing = true
-					generation := e.generation
-					draft := settings.ProviderDraft{Channel: preview.Channel{Node: e.owner, Group: e.group, Targets: slices.Clone(e.targets), TargetIDs: maps.Clone(e.targetIDs), TargetRevisions: maps.Clone(e.targetRevisions), ID: e.id, API: e.current().API, Endpoint: e.channelEndpoint(), Method: e.current().ID, APIVersion: strings.TrimSpace(e.apiVersion), Region: strings.TrimSpace(e.region), Project: strings.TrimSpace(e.project), Location: strings.TrimSpace(e.location)}, Key: e.keyUpdate(), OAuth: e.oauth, ExpectedRevision: e.revision, EditorGeneration: generation, Group: e.group, Targets: slices.Clone(e.targets), TargetRevisions: maps.Clone(e.targetRevisions)}
-					m.ProviderActions.Discover(draft, func(models []preview.ChannelModel) {
-						if e.generation != generation || !e.open {
-							return
-						}
-						e.probing = false
-						e.mergeDiscovered(models)
-					})
-					return
-				}
-				// The preview's listing: Discovered merged in, manual models
-				// and the default kept.
-				for _, x := range preview.Discovered {
-					if !slices.ContainsFunc(e.models, func(d modelDraft) bool { return d.id == x.ID }) {
-						e.models = append(e.models, draftsOf([]preview.ChannelModel{x})...)
+			if e.probing && !e.saving {
+				kit.BusyAction(c.Key("discover"), label)
+			} else {
+				kit.Action(c.Key("discover"), icons.Reload, label, e.probing).OnClick(func() {
+					if !e.login() && !requireProviderCatalog(c, m, e.owner) {
+						return
 					}
-				}
-				kit.Toast(c, kit.Done, t("provider_discovered_preview"))
-			})
-			kit.Secondary(c.Key("add-model"), t("provider_add_model")).Disabled(e.probing).OnClick(func() {
+					if m.Live && m.ProviderActions.Discover != nil {
+						e.probing = true
+						generation := e.generation
+						draft := settings.ProviderDraft{Channel: preview.Channel{Node: e.owner, Group: e.group, Targets: slices.Clone(e.targets), TargetIDs: maps.Clone(e.targetIDs), TargetRevisions: maps.Clone(e.targetRevisions), ID: e.id, API: e.current().API, Endpoint: e.channelEndpoint(), Method: e.current().ID, APIVersion: strings.TrimSpace(e.apiVersion), Region: strings.TrimSpace(e.region), Project: strings.TrimSpace(e.project), Location: strings.TrimSpace(e.location)}, Key: e.keyUpdate(), OAuth: e.oauth, ExpectedRevision: e.revision, EditorGeneration: generation, Group: e.group, Targets: slices.Clone(e.targets), TargetRevisions: maps.Clone(e.targetRevisions)}
+						m.ProviderActions.Discover(draft, func(models []preview.ChannelModel) {
+							if e.generation != generation || !e.open {
+								return
+							}
+							e.probing = false
+							e.mergeDiscovered(models)
+						})
+						return
+					}
+					// The preview's listing: Discovered merged in, manual models
+					// and the default kept.
+					for _, x := range preview.Discovered {
+						if !slices.ContainsFunc(e.models, func(d modelDraft) bool { return d.id == x.ID }) {
+							e.models = append(e.models, draftsOf([]preview.ChannelModel{x})...)
+						}
+					}
+					kit.Toast(c, kit.Done, t("provider_discovered_preview"))
+				})
+			}
+			settings.IconButton(c, "add-model", icons.Plus, t("provider_add_model"), false, e.probing).OnClick(func() {
 				if !requireProviderCatalog(c, m, e.owner) {
 					return
 				}
 				// A model typed in starts with the tags a save gives it.
-				e.models = append(e.models, modelDraft{open: true})
+				e.modelQuery = ""
+				e.models = append(e.models, modelDraft{open: true, focusID: true})
 			})
 		})
-		settings.ModalList(c, "models", "", "", t("provider_models_empty"), len(e.models), func() {
-			for i := range e.models {
+		label := t("model_library_query")
+		ui.SearchField(c.Key("model-search"), &e.modelQuery).Label(label).Placeholder(label).FillWidth()
+		query := strings.ToLower(strings.TrimSpace(e.modelQuery))
+		indices := make([]int, 0, len(e.models))
+		for i := range e.models {
+			d := &e.models[i]
+			// Keep the row mounted while the user edits the ID that matched.
+			if !d.open || d.matchedQuery != query {
+				d.matchedQuery = ""
+			}
+			if query == "" || d.matchedQuery == query || strings.Contains(strings.ToLower(d.id), query) || strings.Contains(strings.ToLower(d.model.Name), query) {
+				if d.open {
+					d.matchedQuery = query
+				}
+				indices = append(indices, i)
+			}
+		}
+		empty := t("provider_models_empty")
+		if query != "" {
+			empty = t("model_library_no_results")
+		}
+		settings.ModalList(c, "models", "", "", empty, len(indices), func() {
+			for _, i := range indices {
 				e.models[i].pending = e.probing
 				providerModel(c, m, e, i)
 			}
@@ -566,7 +750,11 @@ func modelForm(c *ui.Context, d *modelDraft, api string) {
 	}
 	ui.Column(c.Key("model-form")).Gap(16).Children(func() {
 		kit.Field(c, "id", name, "", func() {
-			ui.TextInput(c.Key("input"), &d.id).Label(name).Placeholder(t("form_model_hint")).FillWidth().Disabled(d.pending)
+			input := ui.TextInput(c.Key("input"), &d.id).Label(name).Placeholder(t("form_model_hint")).FillWidth().Disabled(d.pending)
+			if d.focusID {
+				d.focusID = false
+				input.Focus().ScrollIntoView(ui.ScrollIntoViewOptions{Block: ui.ScrollCenter})
+			}
 		})
 		// The label with the common sizes at its right, the input under
 		// them at full width.

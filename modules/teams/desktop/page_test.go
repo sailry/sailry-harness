@@ -433,3 +433,29 @@ func TestGroupEditorRendersInlineMemberModelPickersWithoutExpandOrLabel(t *testi
 		t.Fatalf("expected group lead field (%d) above members (%d) in %q", leadIdx, membersIdx, tt.Texts())
 	}
 }
+
+func TestRosterGridOpensFilteredRole(t *testing.T) {
+	m := pageFor(settings.New().Model)
+	m.Roles = []viewmodel.Role{
+		{ID: "one", Name: "Writer", Key: "writer"},
+		{ID: "two", Name: "Reviewer", Key: "reviewer", Description: "Inspect patches"},
+	}
+	m.query[tabBots] = "PATCHES"
+	tt := ui.NewTesterWith(func(c *ui.Context) {
+		i18n.Bind(c, testCatalog)
+		m.render(c, true)
+	}, 1080, 810, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+	tt.SetLocale("en")
+	tt.Frame()
+	tt.Frame()
+	if _, found := tt.AccessByRole(ui.RoleButton, "Writer"); found {
+		t.Fatal("unmatched role is still visible")
+	}
+	if err := tt.Click("Reviewer"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if !m.roleEdit.open || m.roleEdit.role.ID != "two" {
+		t.Fatal("the card did not open the filtered role")
+	}
+}

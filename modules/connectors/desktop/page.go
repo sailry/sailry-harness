@@ -2,7 +2,6 @@ package desktop
 
 import (
 	"slices"
-	"strings"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
@@ -15,11 +14,14 @@ import (
 
 func Page() settings.NativePage {
 	return settings.NativePage{
-		Section: settings.Connectors,
-		Group:   "settings_group_ai",
-		Icon:    icons.Plug,
-		Order:   150,
-		Render:  render,
+		Section: settings.Connectors, MaxWidth: 1072,
+		Group: "settings_group_ai",
+		Icon:  icons.Plug,
+		Order: 150,
+		HeadingActions: func(c *ui.Context, s *settings.State) {
+			settings.HeadingCount(c, i18n.T(c, "connector_services"), len(s.Services))
+		},
+		Render: render,
 		OpenEditor: func(model *settings.Model, kind, id string) bool {
 			if kind != "account" || id == "" || !model.Live {
 				return false
@@ -47,7 +49,6 @@ func Page() settings.NativePage {
 
 type page struct {
 	*settings.Model
-	query  string
 	method int
 	dialogs
 }
@@ -75,7 +76,7 @@ func render(c *ui.Context, s *settings.State) {
 }
 
 // The Connectors page and the MCP editor (settings/mcp*): a toolbar of
-// search, method filter, Add and Add MCP; each service a row with its status,
+// method filter, Add MCP and Add; each service a card with its status,
 // its switch and menu; the add dialog (choose a connector, then its method
 // and fields), the details dialog, and the MCP server editor.
 
@@ -85,31 +86,22 @@ var connectorMethods = []string{"", "connector_no_auth", "connector_oauth", "con
 
 func (m *page) render(c *ui.Context) {
 	t := func(k string, a ...any) string { return i18n.T(c, k, a...) }
-	ui.Column(c.Key("connectors")).Gap(16).Children(func() {
-		ui.Row(c.Key("toolbar")).Gap(12).Children(func() {
-			ui.SearchField(c.Key("search"), &m.query).Placeholder(t("connector_search")).Label(t("connector_search")).Grow(1)
+	body := ui.Column(c.Key("connectors")).FillWidth().Gap(18)
+	width := kit.CatalogWidth(c, body)
+	body.Children(func() {
+		settings.CatalogToolbar(c, func() {
 			labels := []string{t("connector_all_methods")}
 			for _, k := range connectorMethods[1:] {
 				labels = append(labels, t(k))
 			}
-			settings.Pick(c, "method", t("connector_filter"), &m.method, labels, false).Width(192)
-			settings.IconButton(c, "add", nil, t("settings_add"), true, false).OnClick(func() {
-				m.connector = connectorEditor{open: true, fields: map[string]string{}}
-			})
-			kit.Secondary(c.Key("add-mcp"), t("mcp_add")).OnClick(func() {
-				m.mcp = mcpEditor{open: true}
-			})
+			settings.Pick(c, "method", t("connector_filter"), &m.method, labels, false).Width(164)
+		}, func() {
+			kit.Secondary(c.Key("add-mcp"), t("mcp_add")).OnClick(func() { m.mcp = mcpEditor{open: true} })
+			settings.IconButton(c, "add", icons.Plus, t("settings_add"), true, false).OnClick(func() { m.connector = connectorEditor{open: true, fields: map[string]string{}} })
 		})
-		if !m.Live {
-			kit.Tag(c, t("connector_preview")).AlignSelf(ui.Start)
-		}
-		q := strings.ToLower(strings.TrimSpace(m.query))
 		var shown []int
 		for i := range m.Services {
 			s := &m.Services[i]
-			if q != "" && !strings.Contains(strings.ToLower(s.Name+" "+s.Description), q) {
-				continue
-			}
 			switch f := connectorMethods[m.method]; {
 			case f == "":
 			case f == "connector_no_auth":
@@ -125,14 +117,14 @@ func (m *page) render(c *ui.Context) {
 			kit.Result(c, kit.ResultProps{Icon: icons.Network, Title: t("connector_empty"), Card: true})
 			return
 		}
-		kit.Card(c, func() {
+		kit.CatalogGrid(c, width, func() {
 			for _, i := range shown {
-				serviceRow(c, m, &m.Services[i])
+				serviceCard(c, m, &m.Services[i])
 			}
 		})
 	})
 	// A package's settings form is where its servers are configured; the
-	// connector's editor opens from the service's row.
+	// connector's editor opens from the service's card.
 	serviceDetails(c, m)
 	mcpDialog(c, m)
 	settings.PackageConfigurationDialog(c, m.Model)
@@ -205,8 +197,7 @@ func statusView(c *ui.Context, st settings.ConnStatus, updated string, busy bool
 	})
 }
 
-// serviceRow shows a service and its controls.
-func serviceRow(c *ui.Context, m *page, s *preview.Service) {
+func serviceCard(c *ui.Context, m *page, s *preview.Service) {
 	t := func(k string, a ...any) string { return i18n.T(c, k, a...) }
 	desc := s.Description
 	if s.Identity != "" {
@@ -217,12 +208,16 @@ func serviceRow(c *ui.Context, m *page, s *preview.Service) {
 	// is asked for twice.
 	busy := m.Live && m.ConnectorActions != nil && m.ConnectorActions.Busy != nil && m.ConnectorActions.Busy(s.ID)
 	items := m.serviceItems(s)
-	kit.Entry(c, s.ID, func() {
-		kit.MediaRow(c, s.Name, desc, func() { serviceTile(c, s.Name, s.Icon) }, nil)
-	}, func() {
-		ui.Row(c).Gap(12).Children(func() {
-			// Connect is in the menu (serviceItems), not a button here.
-			statusView(c, st, serviceUpdated(s), busy)
+	method := t("connector_no_auth")
+	if s.Manual {
+		method = "MCP"
+	} else if s.Method != "" {
+		method = t(s.Method)
+	}
+	panel := kit.SettingsCard(c, ui.Column(c.Key(s.ID)).Gap(14).Padding(16))
+	panel.Children(func() {
+		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+			kit.MediaRow(c, s.Name, desc, func() { serviceTile(c, s.Name, s.Icon) }, nil).MinWidth(0).Shrink(1)
 			switch {
 			case s.Account:
 				if ui.Switch(c.Key("account"), &s.AccountOn).Label(t("connector_account_enabled")+" "+s.Name).Disabled(busy || s.State == preview.Connecting).Changed() && m.Live && m.ConnectorActions != nil && m.ConnectorActions.Enable != nil {
@@ -255,8 +250,25 @@ func serviceRow(c *ui.Context, m *page, s *preview.Service) {
 				}
 			}, kit.MenuOptions{At: ui.AnchorBottomEnd, Self: ui.AnchorTopEnd})
 		})
-	}, nil).ContextMenu(func(menu *ui.Menu) {
-		// The row's own menu, as the system draws it.
+		ui.Spacer(c)
+		ui.Box(c).Height(1).FillWidth().Background(theme.Of(c).Separator())
+		ui.Row(c).Wrap().Gap(8).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
+			kit.Tag(c, method)
+			if s.Account && s.AccountOn && s.State == preview.Connected && st.Tools < 0 && !st.Connecting && !st.Failed && st.Problem == "" {
+				ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
+					if busy {
+						kit.Busy(c)
+					} else {
+						kit.StatusDot(c, kit.Positive, t("connector_connected")).Size(6, 6)
+					}
+					ui.Text(c, t("connector_connected")).FontSize(kit.RowFont).TextColor(theme.Of(c).Success)
+				})
+			} else {
+				statusView(c, st, serviceUpdated(s), busy)
+			}
+		})
+	}).ContextMenu(func(menu *ui.Menu) {
+		// The card's own menu, as the system draws it.
 		for _, k := range items {
 			if menu.Item(t(k)).Disabled(busy).Chosen() {
 				m.serviceAction(c, s, k)
@@ -412,9 +424,10 @@ func serviceDetails(c *ui.Context, m *page) {
 	open := true
 	live := m.Live && m.ConnectorActions != nil
 	busy := live && m.ConnectorActions.Busy != nil && m.ConnectorActions.Busy(s.ID)
-	kit.Dialog(c.Key("connector-details"), &open, func() {
-		kit.DialogHeader(c, s.Name)
-		st := settings.StatusOf(s)
+	st := settings.StatusOf(s)
+	kit.CatalogEditor(c.Key("connector-details"), &open, t("connector_details"), s.Name, func() {
+		serviceTile(c, s.Name, s.Icon)
+	}, func() {
 		var tags []string
 		switch {
 		case st.Tools >= 0:
@@ -426,13 +439,13 @@ func serviceDetails(c *ui.Context, m *page) {
 		case st.Problem != "":
 			tags = []string{t(st.Problem)}
 		}
-		if st.Reason != "" {
-			tags = append(tags, st.Reason)
+		if len(tags) > 0 {
+			kit.Tags(c, tags...).Wrap()
+		} else if s.Description != "" {
+			ui.Text(c, s.Description).FontSize(kit.RowFont).TextColor(p.MutedForeground)
 		}
-		if tags == nil {
-			kit.MediaRow(c, s.Name, s.Description, func() { serviceTile(c, s.Name, s.Icon) }, nil)
-		} else {
-			kit.MediaTagRow(c, s.Name, tags, func() { serviceTile(c, s.Name, s.Icon) }, nil)
+		if st.Reason != "" {
+			ui.Text(c, st.Reason).FontSize(kit.RowFont).TextColor(p.MutedForeground).Selectable()
 		}
 		fact := func(key, label string, value func()) {
 			ui.Row(c.Key(key)).Gap(12).Padding(8, 12).Children(func() {
@@ -462,6 +475,7 @@ func serviceDetails(c *ui.Context, m *page) {
 				})
 			}
 		})
+	}, nil, func() {
 		kit.DialogFooter(c, func() {
 			// A click is handled after this pass, so it closes through the
 			// model, not through this pass's open.
@@ -482,7 +496,7 @@ func serviceDetails(c *ui.Context, m *page) {
 				})
 			}
 		})
-	}).Width(settings.DialogWidth(c, 560)).Label(s.Name)
+	})
 	if !open {
 		m.connDetails = ""
 	}

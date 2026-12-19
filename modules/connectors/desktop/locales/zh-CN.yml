@@ -2,7 +2,7 @@ connector_search: "搜索连接器"
 connector_all_methods: "全部方式"
 connector_filter: "认证方式"
 mcp_add: 添加 MCP
-connector_preview: "预览"
+connector_services: "服务"
 connector_empty: "暂无连接"
 connector_remove: "删除"
 connector_remove_effect: "删除“%{name}”？配置和凭据将被移除"

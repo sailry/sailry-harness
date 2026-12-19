@@ -69,7 +69,7 @@ func TestProviderFamilyFilterAndAddFlow(t *testing.T) {
 		if i == 1 {
 			ch.Auth, ch.SignedIn, ch.API = viewmodel.AuthOAuth, true, "anthropic"
 		}
-		if channelMark(&ch) == nil {
+		if icons.Brand(channelIcon(&ch)) == nil {
 			t.Errorf("channel %q has no tile mark", ch.Name)
 		}
 		m.Channels = append(m.Channels, ch)

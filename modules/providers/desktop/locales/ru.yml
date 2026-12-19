@@ -103,3 +103,5 @@ provider_oauth_auto_models_hint: "Доступные модели будут з�
 provider_discovering_models: "Загрузка моделей…"
 provider_retry_models: "Повторить загрузку"
 provider_managed: Управляемый
+provider_picker_search: "Поиск провайдера или протокола"
+provider_picker_other: "Другие подключения"

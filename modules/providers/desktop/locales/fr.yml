@@ -103,3 +103,5 @@ provider_oauth_auto_models_hint: "Les modèles disponibles seront récupérés a
 provider_discovering_models: "Récupération des modèles…"
 provider_retry_models: "Réessayer les modèles"
 provider_managed: Géré
+provider_picker_search: "Rechercher un fournisseur ou un protocole"
+provider_picker_other: "Autres connexions"
