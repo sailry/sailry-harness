@@ -4,6 +4,7 @@ package conversation
 
 import (
 	"context"
+	"reflect"
 	"strings"
 	"time"
 
@@ -112,31 +113,48 @@ func (m *sessionMount) appendText() bool {
 	return true
 }
 
+func (m *sessionMount) notify() {
+	if !m.appendText() {
+		m.revision.Set(m.revision.Peek() + 1)
+	}
+}
+
 // NotifySession re-reads an in-place update on the UI thread. Only slots
 // displaying this canonical session receive the notification.
 func (s *State) NotifySession(id string) {
 	for m := range s.mounts {
-		if m.id == id && !m.appendText() {
-			m.revision.Set(m.revision.Peek() + 1)
+		if m.id == id {
+			m.notify()
 		}
 	}
 }
 
-// UpdateSession replaces the projection (including a new slice header) in
-// mounted slots without remounting their list, composer or sibling panes.
+// UpdateSession replaces only the ordinary View or Docked projection.
 func (s *State) UpdateSession(id string, turns []Turn, sess *Session, actions Actions) {
-	for m := range s.mounts {
-		if m.id == id {
-			if m.session != sess {
-				m.stream = nil
-			}
-			m.turns, m.session, m.actions = turns, sess, actions
-			if l := s.lists[m.slot]; l != nil {
-				l.frame = m.transcriptFrame
-			}
-		}
+	s.UpdateSlot(id, id, turns, sess, actions)
+}
+
+// UpdateSlot replaces the projection of one DockedSlot on the UI thread.
+// As in DockedSlot, an empty slot means id. Ignore late updates after the
+// slot closed or switched to another session, including while loading.
+func (s *State) UpdateSlot(slot, id string, turns []Turn, sess *Session, actions Actions) {
+	if slot == "" {
+		slot = id
 	}
-	s.NotifySession(id)
+	for m := range s.mounts {
+		if m.slot != slot || m.id != id {
+			continue
+		}
+		// A text-only append cannot rebind previously mounted callbacks.
+		if m.session != sess || !reflect.ValueOf(actions).Comparable() || m.actions != actions {
+			m.stream = nil
+		}
+		m.turns, m.session, m.actions = turns, sess, actions
+		if l := s.lists[slot]; l != nil && l.mount == m {
+			l.frame = m.transcriptFrame
+		}
+		m.notify()
+	}
 }
 
 type transcriptList struct {
@@ -391,8 +409,10 @@ func (l *transcriptList) key(i int) any {
 	return i
 }
 
-// Keep a row's parsing and stream state only for the lifetime of its key.
+// Keep parsing, streaming and open detail state only for the lifetime of
+// this slot's keyed virtual row.
 type turnCache struct {
+	details  map[string]*toolRead
 	stream   *mountedStream
 	parts    map[string]*replyPartitionCache
 	previews map[string]*streamPreview
@@ -411,9 +431,28 @@ func (l *transcriptList) view() ui.Element {
 	}
 	list := ui.List(keys, func(id string) string { return id }, func(id string, row ui.ListRow) {
 		cache := turnCache{parts: make(map[string]*replyPartitionCache), previews: make(map[string]*streamPreview)}
-		ui.DynamicOn(func() [2]uint64 { return [2]uint64{m.revision.Get(), uint64(row.Index())} }, func(v [2]uint64) {
-			i := int(v[1])
-			if i >= len(m.turns) || m.turns[i].ID != id {
+		type projection struct {
+			revision uint64
+			index    int
+		}
+		ui.DynamicOn(func() projection {
+			revision, i := m.revision.Get(), row.Index()
+			// The projection can be newer than ListRow.Index while a page
+			// is prepended. Avoid mounting a transient empty row and tearing
+			// down open details before the list publishes the new index.
+			if i < 0 || i >= len(m.turns) || m.turns[i].ID != id {
+				i = -1
+				for j := range m.turns {
+					if m.turns[j].ID == id {
+						i = j
+						break
+					}
+				}
+			}
+			return projection{revision, i}
+		}, func(v projection) {
+			i := v.index
+			if i < 0 {
 				return
 			}
 			s := m.state

@@ -237,6 +237,88 @@ func TestOpenToolDetailLifetime(t *testing.T) {
 	}
 }
 
+func TestVisibleCommandDetailSurvivesSlotUpdates(t *testing.T) {
+	const slot, id = "panel/history", "history"
+	s := New()
+	var reads []func(*Output)
+	var cancels, attachments int
+	calls := []Call{{ID: "command", Name: "run_command", Label: "Command", DetailRevision: "first", Output: &Output{}, Load: func(apply func(*Output)) func() {
+		reads = append(reads, apply)
+		return func() { cancels++ }
+	}}}
+	turns := []Turn{
+		{ID: "old", User: "Show history", Reply: Reply{Status: Completed, Blocks: []Block{{Kind: ToolsBlock, Calls: calls}}}},
+		{ID: "new", User: "Latest", InputOnly: true},
+	}
+	s.setWork(id, "work-old", true)
+	tt := ui.NewTester(func() {
+		c := ui.Current()
+		theme.Apply(c, "", theme.Light)
+		DockedSlot(c, s, slot, id, turns, nil, still{}, nil)
+	}, 800, 700)
+	defer tt.Close()
+	update := func() {
+		t.Helper()
+		s.UpdateSlot(slot, id, turns, &Session{}, still{})
+		tt.Frame()
+		tt.Frame()
+	}
+	tt.Frame()
+	if err := tt.Click("Command"); err != nil {
+		t.Fatalf("%v: %q", err, tt.Texts())
+	}
+	tt.Frame()
+	if len(reads) != 1 {
+		t.Fatalf("initial reads = %d", len(reads))
+	}
+	turns[1].User = "Changed latest"
+	update()
+	if len(reads) != 1 || cancels != 0 || !tt.HasText("Changed latest") {
+		t.Fatalf("unrelated update interrupted the pending read: reads=%d cancels=%d", len(reads), cancels)
+	}
+	reads[0](&Output{Text: "retained command output", Command: true, AttachCards: func() { attachments++ }})
+	tt.Frame()
+	turns = append([]Turn{{ID: "older", User: "Earlier", InputOnly: true}}, turns...)
+	update()
+	if !tt.HasText("retained command output") || len(reads) != 1 || attachments != 1 || cancels != 0 {
+		t.Fatalf("prepend lost visible output: reads=%d cancels=%d cards=%d %q", len(reads), cancels, attachments, tt.Texts())
+	}
+	calls[0].DetailRevision = "second"
+	update()
+	if len(reads) != 2 || cancels != 1 || tt.HasText("retained command output") {
+		t.Fatalf("revision did not replace the read: reads=%d cancels=%d", len(reads), cancels)
+	}
+	reads[0](&Output{Text: "stale"})
+	reads[1](&Output{Text: "current"})
+	tt.Frame()
+	if tt.HasText("stale") || !tt.HasText("current") {
+		t.Fatalf("wrong command revision: %q", tt.Texts())
+	}
+	if err := tt.Click("Command"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if cancels != 2 || tt.HasText("current") {
+		t.Fatalf("close did not release detail: cancels=%d", cancels)
+	}
+	if err := tt.Click("Command"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if len(reads) != 3 {
+		t.Fatalf("reopen reads = %d", len(reads))
+	}
+	turns = append(turns, transcriptHistory(40)...)
+	update()
+	s.List(slot).ScrollToEnd()
+	tt.Frame()
+	reads[2](&Output{Text: "offscreen", AttachCards: func() { attachments++ }})
+	tt.Frame()
+	if cancels != 3 || attachments != 1 || tt.HasText("offscreen") {
+		t.Fatalf("offscreen read still active: cancels=%d cards=%d", cancels, attachments)
+	}
+}
+
 func TestFoldedToolImageIsResolvedOnlyWhenShown(t *testing.T) {
 	call := Call{ID: "image-tool", Name: "read_file", Label: "Read file", Output: &Output{Images: []Image{{ID: "attachment", Name: "result.png"}}}}
 	state := New()

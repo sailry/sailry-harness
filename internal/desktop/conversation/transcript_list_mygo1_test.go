@@ -395,6 +395,103 @@ func TestConcurrentPanesShowingSameSessionDoNotCollideListState(t *testing.T) {
 	}
 }
 
+type slotActions struct {
+	still
+	edited string
+}
+
+func (a *slotActions) Edit(turn string) { a.edited = turn }
+
+func TestUpdateSlotIsolatesSameSessionProjections(t *testing.T) {
+	const id, panel = "shared", "docked/panel/shared"
+	s := New()
+	var builds [2]int
+	projection := func(i int, label string) ([]Turn, *Session) {
+		turns := make([]Turn, 36)
+		for j := range turns {
+			turns[j] = Turn{ID: fmt.Sprint(j), User: fmt.Sprintf("%s message %d", label, j), InputOnly: true}
+		}
+		return turns, &Session{RenderTurnResult: func(_ *ui.Context, turn string) {
+			builds[i]++
+			ui.Text(label + " result " + turn)
+		}}
+	}
+	mainTurns, mainSession := projection(0, "primary")
+	panelTurns, panelSession := projection(1, "secondary")
+	mainActions, panelActions := &slotActions{}, &slotActions{}
+	tt := ui.NewTesterWith(func() {
+		c := ui.Current()
+		theme.Apply(c, "", theme.Light)
+		ui.Row().Style(st.Size(st.Fill)).Children(func() {
+			ui.Column().Style(st.Width(600), st.Height(st.Fill)).Children(func() {
+				Docked(c, s, id, mainTurns, mainSession, mainActions, nil)
+			})
+			ui.Column().Style(st.Width(600), st.Height(st.Fill)).Children(func() {
+				DockedSlot(c, s, panel, id, panelTurns, panelSession, panelActions, nil)
+			})
+		})
+	}, 1200, 480, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+	defer tt.Close()
+	left, right := s.lists[id], s.lists[panel]
+	left.layout.ScrollTo(5, st.Start)
+	right.layout.ScrollTo(19, st.Start)
+	tt.Frame()
+	tt.Frame()
+	check := func(main, dock string) {
+		t.Helper()
+		if left != s.lists[id] || right != s.lists[panel] || left.frame.actions != mainActions || right.frame.actions != panelActions || left.frame.session != mainSession || right.frame.session != panelSession {
+			t.Fatal("update replaced a list or crossed slot bindings")
+		}
+		first, _ := left.layout.Visible()
+		other, _ := right.layout.Visible()
+		if first != 5 || other != 19 || !tt.HasText(main+" message 5") || !tt.HasText(main+" result 5") || !tt.HasText(dock+" message 19") || !tt.HasText(dock+" result 19") {
+			t.Fatalf("wrong slot positions %d/%d or projections: %q", first, other, tt.Texts())
+		}
+		mainActions.edited, panelActions.edited = "", ""
+		for _, button := range rowButtons(tt, i18n.In("en", "message_edit")) {
+			if button.Bounds.X < 600 && mainActions.edited == "" || button.Bounds.X >= 600 && panelActions.edited == "" {
+				tt.ClickAt(button.Bounds.Center())
+			}
+		}
+		if mainActions.edited != "5" || panelActions.edited != "19" {
+			t.Fatalf("wrong Edit callbacks: primary=%q panel=%q", mainActions.edited, panelActions.edited)
+		}
+	}
+	check("primary", "secondary")
+	before := builds
+	mainTurns, mainSession = projection(0, "changed main")
+	mainActions = &slotActions{}
+	s.UpdateSession(id, mainTurns, mainSession, mainActions)
+	tt.Frame()
+	check("changed main", "secondary")
+	if builds[1] != before[1] {
+		t.Fatal("ordinary update rebuilt the panel")
+	}
+	before = builds
+	panelTurns, panelSession = projection(1, "changed panel")
+	panelActions = &slotActions{}
+	s.UpdateSlot(panel, id, panelTurns, panelSession, panelActions)
+	tt.Frame()
+	check("changed main", "changed panel")
+	if builds[0] != before[0] {
+		t.Fatal("panel update rebuilt the ordinary slot")
+	}
+	before = builds
+	s.UpdateSlot(panel, "previous", nil, nil, nil)
+	s.UpdateSlot("closed", id, nil, nil, nil)
+	tt.Frame()
+	check("changed main", "changed panel")
+	if builds != before {
+		t.Fatal("late update reached another projection")
+	}
+	s.NotifySession(id)
+	tt.Frame()
+	check("changed main", "changed panel")
+	if builds[0] <= before[0] || builds[1] <= before[1] {
+		t.Fatal("shared notification did not reach both slots")
+	}
+}
+
 func TestDockedSlotReplyLinkClicksDeliverCanonicalSession(t *testing.T) {
 	s := New()
 	var turnCalls [][3]string
@@ -496,7 +593,7 @@ func checkSwitchPaintsTailWhileFillingHistory(t *testing.T, slot string) {
 	painted = nil
 	turns = append([]Turn{{ID: "middle", User: "Previous command", InputOnly: true}}, turns...)
 	sess.LoadingOlder = false
-	s.UpdateSession("chat", turns, sess, rec)
+	s.UpdateSlot(slot, "chat", turns, sess, rec)
 	tt.Frame()
 	tt.Frame()
 	tt.Frame() // Do not request again before the loading notification arrives.
@@ -504,14 +601,14 @@ func checkSwitchPaintsTailWhileFillingHistory(t *testing.T, slot string) {
 		t.Fatalf("short page lost the tail or requested incorrectly: y=%v reads=%d", painted, rec.older)
 	}
 	sess.LoadingOlder = true
-	s.UpdateSession("chat", turns, sess, rec)
+	s.UpdateSlot(slot, "chat", turns, sess, rec)
 	tt.Frame()
 	painted = nil
 	for i := range 16 {
 		turns = append([]Turn{{ID: fmt.Sprint(i), User: "Earlier context", InputOnly: true}}, turns...)
 	}
 	sess.LoadingOlder = false
-	s.UpdateSession("chat", turns, sess, rec)
+	s.UpdateSlot(slot, "chat", turns, sess, rec)
 	tt.Frame()
 	tt.Frame()
 	if slot != "chat" && !s.HasTranscriptAnchor("chat") {

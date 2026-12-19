@@ -6,6 +6,7 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"runtime"
 	"slices"
 	"strings"
 	"time"
@@ -37,6 +38,31 @@ func activityInk(p *theme.Palette, hovered bool) style.Color {
 	return p.SecondaryInk()
 }
 
+// A scroller snaps its offset to a device pixel at paint time. That can
+// leave the row at a fractional pixel even when Bounds reports a whole DIP.
+// Icons round to nearest; align them to the same pixel as the text baseline
+// (Core Text rounds up, Pango down). Opposite margins preserve row height.
+func toolGlyph(c *ui.Context, icon ui.Element, size, glyph float32, wrap bool) {
+	var top float32
+	if wrap {
+		// Icon centers itself even inside a top-aligned row.
+		icon.Style(style.AlignSelf(style.Start))
+		top = (rowHeight(size) - glyph) / 2
+	}
+	icon.Style(style.Dynamic(func() style.Attr {
+		var shift float32
+		switch runtime.GOOS {
+		case "darwin":
+			// MyGo rounds SVG edges with +.001 and Core Text baselines with -.001.
+			shift = .5 - 2e-3
+		case "linux":
+			shift = -.5
+		}
+		shift /= c.Scale().Get() * c.Zoom()
+		return style.Margin(top+shift, 0, -shift, 0)
+	}))
+}
+
 // summary builds a row's content: status icon, label, input detail and caret.
 // A running row, or one awaiting the model, shimmers its label and detail
 // with one band across the row, sw's; the icon has none.
@@ -61,9 +87,7 @@ func summary(c *ui.Context, call Call, hovered, caret, open bool, sw *kit.Sweep)
 	} else {
 		ic = ui.Icon(icon).Key(fmt.Sprintf("icon-%s-%t", call.Icon, call.Pending)).Style(style.FontSize(rowIcon(size)), style.Shrink(0), style.TextColor(color)).Style(glyphFade)
 	}
-	if call.wrap {
-		ic.Style(style.Margin((rowHeight(size)-rowIcon(size))/2, 0, 0, 0))
-	}
+	toolGlyph(c, ic, size, rowIcon(size), call.wrap)
 	label := call.Label
 	if label == "" && call.LabelKey != "" {
 		label = i18n.T(c, call.LabelKey)
@@ -127,9 +151,7 @@ func summary(c *ui.Context, call Call, hovered, caret, open bool, sw *kit.Sweep)
 			chevron = icons.ChevronDown
 		}
 		ch := ui.Icon(chevron).Style(style.FontSize(caretSize(size)), style.Shrink(0), style.TextColor(color))
-		if call.wrap {
-			ch.Style(style.Margin((rowHeight(size)-caretSize(size))/2, 0, 0, 0))
-		}
+		toolGlyph(c, ch, size, caretSize(size), call.wrap)
 	}
 }
 
@@ -210,11 +232,11 @@ func (s *State) publicationLinks(c *ui.Context, files []File) {
 // An event may mount a previously closed rail after the transcript has
 // finished building, or while a different split is rendering.
 func (s *State) contentScope() func(func()) {
-	slot, session := s.renderSlot, s.renderSession
+	slot, session, cache := s.renderSlot, s.renderSession, s.cache
 	return func(build func()) {
-		previousSlot, previousSession := s.renderSlot, s.renderSession
-		s.renderSlot, s.renderSession = slot, session
-		defer func() { s.renderSlot, s.renderSession = previousSlot, previousSession }()
+		previousSlot, previousSession, previousCache := s.renderSlot, s.renderSession, s.cache
+		s.renderSlot, s.renderSession, s.cache = slot, session, cache
+		defer func() { s.renderSlot, s.renderSession, s.cache = previousSlot, previousSession, previousCache }()
 		build()
 	}
 }
@@ -415,6 +437,68 @@ func (s *State) revealRow(c *ui.Context, key, icon, label string, click func()) 
 	row.OnClick(click)
 }
 
+// A keyed turn outlives the projection that builds its visible rails. MyGo
+// mounts the replacement before disposing the old rail, so the same command
+// revision can hand off both a pending read and its delivered result.
+type toolRead struct {
+	revision string
+	rail     ui.Element
+	result   *ui.Signal[*Output]
+	cancel   func()
+}
+
+func (cache *turnCache) visibleDetail(rail ui.Element, call Call) func() bool {
+	visible := rail.InView(ui.InViewOptions{})
+	if call.Load == nil || cache == nil {
+		return visible.Get
+	}
+	if cache.details == nil {
+		cache.details = make(map[string]*toolRead)
+	}
+	reads := cache.details
+	if prev := reads[call.ID]; prev != nil && prev.revision == call.DetailRevision {
+		prev.rail = rail
+		// InView starts false until the first layout. Keep an already visible
+		// output in the layout while its replacement is measured.
+		first := ui.NewSignal(true)
+		ui.AfterFrame(func() { first.Set(false) })
+		return func() bool { return visible.Get() || first.Get() }
+	}
+	return visible.Get
+}
+
+func (cache *turnCache) readDetail(rail ui.Element, call Call) *ui.Signal[*Output] {
+	var reads map[string]*toolRead
+	if cache != nil {
+		reads = cache.details
+	}
+	read := reads[call.ID]
+	if read == nil || read.rail != rail {
+		read = &toolRead{revision: call.DetailRevision, rail: rail, result: ui.NewSignal[*Output](nil)}
+		if reads != nil {
+			reads[call.ID] = read
+		}
+		read.cancel = call.Load(func(output *Output) {
+			if read.rail.Valid() {
+				read.result.Set(output)
+			}
+		})
+	}
+	ui.OnCleanup(func() {
+		if read.rail != rail {
+			return
+		}
+		read.rail = ui.Element{}
+		if reads[call.ID] == read {
+			delete(reads, call.ID)
+		}
+		if read.cancel != nil {
+			read.cancel()
+		}
+	})
+	return read.result
+}
+
 // row is one call: its body is its output.
 func (s *State) row(c *ui.Context, call Call) {
 	call = normalizeCallOutput(call)
@@ -433,30 +517,19 @@ func (s *State) row(c *ui.Context, call Call) {
 			s.callOutput(c, call, card, false)
 			return
 		}
-		visible := rail.InView(ui.InViewOptions{})
+		cache := s.cache
+		visible := cache.visibleDetail(rail, call)
 		if s.revealOpen == "tools-"+call.ID && call.Load != nil {
 			s.revealWaiting = true
 		}
 		// The rail, not the window, owns the load. Clip and unmount both cancel
 		// it. The callback may deliver immediately, or later on the UI thread.
-		ui.Show(visible.Get, func() {
+		ui.Show(visible, func() {
 			if call.Load == nil {
 				scope(func() { s.callOutput(c, call, card, true) })
 				return
 			}
-			result := ui.NewSignal[*Output](nil)
-			active := true
-			cancel := call.Load(func(output *Output) {
-				if active {
-					result.Set(output)
-				}
-			})
-			ui.OnCleanup(func() {
-				active = false
-				if cancel != nil {
-					cancel()
-				}
-			})
+			result := cache.readDetail(rail, call)
 			ui.DynamicOn(result.Get, func(output *Output) {
 				scope(func() {
 					if output == nil {
@@ -485,16 +558,24 @@ func (s *State) row(c *ui.Context, call Call) {
 }
 
 func (s *State) callOutput(c *ui.Context, call Call, card func(*ui.Context), visible bool) {
-	var detail BackgroundDetail
-	if visible && call.BackgroundDetail != nil {
-		detail = call.BackgroundDetail()
-	}
-	if detail.Output != nil {
-		s.output(c, detail.Output, false)
-	} else if b := call.Background; b != nil && b.Preview != "" {
-		if call.Output == nil || call.Output.Text != b.Preview && call.Output.Failure != b.Preview {
-			s.output(c, &Output{Text: b.Preview, Command: true}, false)
+	background := func(detail BackgroundDetail) {
+		if detail.Output != nil {
+			s.output(c, detail.Output, false)
+		} else if b := call.Background; b != nil && b.Preview != "" {
+			if call.Output == nil || call.Output.Text != b.Preview && call.Output.Failure != b.Preview {
+				s.output(c, &Output{Text: b.Preview, Command: true}, false)
+			}
 		}
+	}
+	if visible && call.BackgroundDetail != nil {
+		// The visible branch owns the listener and its cleanup. A ready signal
+		// replaces just the background preview, not the call output or card.
+		scope := s.contentScope()
+		ui.Dynamic(func() {
+			scope(func() { background(call.BackgroundDetail()) })
+		})
+	} else {
+		background(BackgroundDetail{})
 	}
 	paths := pathList(call)
 	if call.Output != nil && (paths || !bare(call)) {
