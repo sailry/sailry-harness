@@ -530,6 +530,206 @@ func TestWorkspaceOverviewChangesPrefersDedicatedWorktreeGitAndFallsBackToCheckp
 	}
 }
 
+func TestOverviewThumbnailRefresh(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r, source, settle := readRecoveryFixture(t)
+		session := protocol.SessionID{1}
+		r.conversationSeen = map[protocol.SessionID]bool{session: true}
+		read := r.overviewReadFor(session)
+		source.image = cardPNG(t, 160, 96)
+		reads := map[string]int{}
+		failures := map[string]protocol.ErrorCode{}
+		respond := source.handle
+		source.handle = func(req protocol.Request) (link.Response, bool) {
+			if req.Command.Kind != "download_file" {
+				return respond(req)
+			}
+			in, _ := detail[protocol.CommandDownloadFilePayload](req.Command.Data)
+			reads[in.Path]++
+			if code := failures[in.Path]; code != "" {
+				return link.Response{Fault: &protocol.Fault{Code: code, Message: "picture unavailable"}}, true
+			}
+			d := cardThumbnailDownload(in.Worktree, in.Path, protocol.StreamID{1}, source.image)
+			return link.Response{Output: protocol.Output{Kind: "file_download", Data: d}}, true
+		}
+		apply := func(delta bool, groups ...protocol.ConversationAssetsGroup) *overviewProjection {
+			read.applyPage(protocol.ConversationAssetsPage{Groups: groups, Delta: delta}, false)
+			return read.projectAssets(overviewDelivery{})
+		}
+		one, two := overviewFixtureAsset(2, "one.png"), overviewFixtureAsset(1, "two.png")
+		p := apply(false, one, two)
+		first, second := p.output[0].ID, p.output[1].ID
+		resolve := func(id string) *conversation.Image {
+			t.Helper()
+			if p.byID[id] == nil {
+				t.Fatalf("lost image identity %q", id)
+			}
+			return r.overviewThumbnail(read, session, p.byID[id])
+		}
+		resolve(first)
+		resolve(second)
+		// Both completions are queued, but neither has reached the UI yet.
+		synctest.Wait()
+		three := overviewFixtureAsset(3, "three.png")
+		p = apply(true, three)
+		settle()
+		a, b := resolve(first), resolve(second)
+		if a.Source == nil || b.Source == nil || reads["one.png"] != 1 || reads["two.png"] != 1 || reads["three.png"] != 0 {
+			t.Fatalf("delta cancelled in-flight reads or eagerly loaded a tile: %v", reads)
+		}
+		third := p.output[0].ID
+		resolve(third)
+		settle()
+		c := resolve(third)
+		if c.Source == nil || reads["three.png"] != 1 {
+			t.Fatal("new thumbnail did not load")
+		}
+		r.pruneAttachmentImages()
+		pixels := r.retainedThumbnailPixels()
+		p = apply(false, three, one, two)
+		if resolve(first).Source != a.Source || resolve(second).Source != b.Source || resolve(third).Source != c.Source || r.retainedThumbnailPixels() != pixels {
+			t.Fatal("full refresh discarded unchanged pixels")
+		}
+		p = apply(true, overviewFixtureAsset(4, "notes.md"))
+		if resolve(first).Source != a.Source || resolve(second).Source != b.Source || resolve(third).Source != c.Source {
+			t.Fatal("non-image publication flashed existing thumbnails")
+		}
+		source.image = cardPNG(t, 144, 90)
+		updated := overviewFixtureAsset(5, "one.png")
+		p = apply(true, updated)
+		if resolve(first).Source != nil || resolve(second).Source != b.Source || resolve(third).Source != c.Source {
+			t.Fatal("republication did not invalidate exactly the changed file")
+		}
+		settle()
+		fresh := resolve(first)
+		if fresh.Source == nil || fresh.Width != 144 || reads["one.png"] != 2 || reads["two.png"] != 1 || reads["three.png"] != 1 {
+			t.Fatalf("incorrect refresh: %+v reads=%v", fresh, reads)
+		}
+		p = apply(false, updated, two)
+		if w, _ := ui.ImageSize(c.Source); w != 0 || len(read.thumbnails) != 2 || resolve(first).Source != fresh.Source || resolve(second).Source != b.Source {
+			t.Fatal("removal retained the deleted tile or discarded its neighbors")
+		}
+
+		// Even with the same path and cache key, a late completion must not
+		// satisfy a more recent publication.
+		p = apply(true, overviewFixtureAsset(6, "one.png"))
+		resolve(first)
+		synctest.Wait()
+		p = apply(true, overviewFixtureAsset(7, "one.png"))
+		settle()
+		source.image = cardPNG(t, 120, 80)
+		if resolve(first).Source != nil {
+			t.Fatal("superseded file read repopulated the tile")
+		}
+		settle()
+		if got := resolve(first); got.Source == nil || got.Width != 120 || reads["one.png"] != 4 {
+			t.Fatalf("replacement after late completion: %+v reads=%v", got, reads)
+		}
+
+		failures["three.png"] = protocol.ErrorCodeNotFound
+		p = apply(false, three, two)
+		resolve(third)
+		settle()
+		if !resolve(third).Missing {
+			t.Fatal("missing image was not marked unavailable")
+		}
+		failures["three.png"] = protocol.ErrorCodeInternal
+		p = apply(true)
+		resolve(third)
+		settle()
+		if reads["three.png"] != 2 {
+			t.Fatal("empty delta or repeated frame retried a missing tile")
+		}
+		p = apply(true, overviewFixtureAsset(8, "notes.md"))
+		resolve(third)
+		settle()
+		delete(failures, "three.png")
+		resolve(third)
+		settle()
+		if reads["three.png"] != 3 {
+			t.Fatal("nonempty delta should allow exactly one retry")
+		}
+		p = apply(false, three, two)
+		resolve(third)
+		settle()
+		if resolve(third).Source == nil || reads["three.png"] != 4 || resolve(second).Source != b.Source || reads["two.png"] != 1 {
+			t.Fatalf("full refresh did not recover just the failed tile: %v", reads)
+		}
+		read.cancelRead()
+		if r.retainedThumbnailPixels() != 0 || len(read.thumbnails) != 0 {
+			t.Fatal("closing retained gallery resources")
+		}
+	})
+}
+
+func TestOverviewThumbnailIdentity(t *testing.T) {
+	group := overviewFixtureAsset(1, "same.png")
+	group.Turn = protocol.TurnID{1}
+	other := group
+	other.Worktree, other.Sequence = protocol.WorktreeID{2}, 2
+	next := group
+	next.Turn, next.Sequence = protocol.TurnID{2}, 3
+	rows := overviewAssets([]protocol.ConversationAssetsGroup{next, other, group})
+	if len(rows) != 3 || rows[0].view.ID == rows[2].view.ID || rows[1].view.ID == rows[2].view.ID ||
+		rows[0].publication != 3 || rows[1].publication != 2 || rows[2].publication != 3 {
+		t.Fatal("file identity must distinguish turns but share publications only within a worktree")
+	}
+}
+
+func TestOverviewThumbnailRevision(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r, source, settle := readRecoveryFixture(t)
+		session := protocol.SessionID{1}
+		r.conversationSeen = map[protocol.SessionID]bool{session: true}
+		read := r.overviewReadFor(session)
+		group := overviewFixtureAsset(1, "picture.png")
+		file := group.Items[0]
+		attachment := protocol.Attachment{ID: protocol.AttachmentID{1}, Spec: protocol.AttachmentSpec{
+			Name: "picture.png", MediaType: "image/png", Worktree: group.Worktree,
+		}}
+		respond := source.handle
+		source.handle = func(req protocol.Request) (link.Response, bool) {
+			if req.Command.Kind != "download_attachment" && req.Command.Kind != "download_image" {
+				return respond(req)
+			}
+			d := protocol.AttachmentDownload{Stream: protocol.StreamID{1}, Attachment: attachment}
+			return link.Response{Output: protocol.Output{Kind: "attachment_download", Data: d}}, true
+		}
+		apply := func(width int, reorder bool) *overviewProjection {
+			source.image = cardPNG(t, width, 80)
+			d := cardThumbnailDownload(group.Worktree, attachment.Spec.Name, protocol.StreamID{1}, source.image)
+			attachment.Spec.Size, attachment.Spec.Revision = d.Size, d.Revision
+			group.Items = []protocol.ConversationAssetsTarget{file, {Kind: "attachment", Data: attachment},
+				{Kind: "image", Data: protocol.ConversationImage{Entry: "entry", Attachment: attachment}}}
+			if reorder {
+				group.Items[1], group.Items[2] = group.Items[2], group.Items[1]
+			}
+			read.applyPage(protocol.ConversationAssetsPage{Groups: []protocol.ConversationAssetsGroup{group}}, false)
+			return read.projectAssets(overviewDelivery{})
+		}
+		p := apply(120, false)
+		a, b := p.output[1].ID, p.output[2].ID
+		load := func(id string) *conversation.Image { return r.overviewThumbnail(read, session, p.byID[id]) }
+		load(a)
+		load(b)
+		settle()
+		x, y := load(a).Source, load(b).Source
+		p = apply(120, true)
+		if x == nil || y == nil || x == y || p.output[1].ID != b || p.output[2].ID != a || load(a).Source != x || load(b).Source != y {
+			t.Fatal("item reorder changed attachment or conversation image identity")
+		}
+		p = apply(140, true)
+		if load(a).Source != nil || load(b).Source != nil {
+			t.Fatal("a new attachment revision reused old pixels")
+		}
+		settle()
+		if load(a).Width != 140 || load(b).Width != 140 {
+			t.Fatal("new revision did not load")
+		}
+		read.cancelRead()
+	})
+}
+
 func TestOverviewThumbnailBoundToInventory(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		r, source, settle := readRecoveryFixture(t)

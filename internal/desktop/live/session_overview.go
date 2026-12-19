@@ -47,15 +47,15 @@ type overviewRead struct {
 	generation uint64
 	cancel     context.CancelFunc
 
-	// Thumbnail descriptors live only as long as this inventory. The shared
-	// image cache owns the pixels and cancels reads when a tile leaves view.
-	thumbnails map[string]func()
+	// Only mounted tiles own descriptors. Pixels and pending reads live in
+	// the shared image cache and survive unrelated inventory updates.
+	thumbnails map[string]overviewThumbnailBinding
 	projection *overviewProjection
 }
 
 func (o *overviewRead) clearThumbnails() {
-	for _, release := range o.thumbnails {
-		release()
+	for _, binding := range o.thumbnails {
+		binding.release()
 	}
 	o.thumbnails = nil
 	o.projection = nil
@@ -322,10 +322,19 @@ func (r *Runtime) loadOverviewPage(session protocol.SessionID, read *overviewRea
 }
 
 func (o *overviewRead) applyPage(page protocol.ConversationAssetsPage, more bool) {
-	if more {
+	if more || !page.Delta || len(page.Groups) > 0 {
+		// Invalidate old callbacks immediately. Reconcile thumbnails against
+		// the next delivered projection, not just the incoming page.
 		o.projection = nil
-	} else if !page.Delta || len(page.Groups) > 0 {
-		o.clearThumbnails()
+		if !more {
+			// Retry unavailable tiles on a head refresh, never on every frame.
+			for _, binding := range o.thumbnails {
+				if cache := binding.state.imageSessions[binding.owner]; cache != nil {
+					delete(cache.failed, binding.key)
+					delete(cache.missing, binding.key)
+				}
+			}
+		}
 	}
 	o.checkpoint = page.Checkpoint
 	if page.Delta {
@@ -393,6 +402,9 @@ type overviewAsset struct {
 	group   protocol.ConversationAssetsGroup
 	target  protocol.ConversationAssetsTarget
 	picture bool
+	// Workspace targets carry a path, not a revision. All publications of
+	// that path read the same current file, even across different turns.
+	publication uint64
 }
 
 type overviewDelivery struct {
@@ -458,6 +470,13 @@ func (o *overviewRead) projectAssets(delivery overviewDelivery) *overviewProject
 			p.sources = append(p.sources, row.view)
 		}
 	}
+	for id, binding := range o.thumbnails {
+		row := p.byID[id]
+		if row == nil || !row.picture || !binding.matches(row) {
+			binding.release()
+			delete(o.thumbnails, id)
+		}
+	}
 	o.projection = p
 	return p
 }
@@ -477,6 +496,11 @@ func visibleOverviewAssets(groups []protocol.ConversationAssetsGroup, delivery o
 	}
 	var rows []overviewAsset
 	seen := map[assetKey]bool{}
+	type fileKey struct {
+		worktree protocol.WorktreeID
+		path     string
+	}
+	latest := map[fileKey]uint64{}
 	for _, group := range groups {
 		var turn protocol.TurnID
 		if group.Kind == protocol.ConversationAssetsKindArtifact {
@@ -527,8 +551,22 @@ func visibleOverviewAssets(groups []protocol.ConversationAssetsGroup, delivery o
 			seen[key] = true
 			kind := attachmentFileKind(name, mime)
 			row := overviewAsset{group: group, target: target, picture: target.Kind != "document" && kind == conversation.ImageFile}
-			row.view = composer.OverviewAsset{ID: fmt.Sprintf("%d-%d", group.Sequence, index), Name: name, Picture: row.picture,
+			row.view = composer.OverviewAsset{Name: name, Picture: row.picture,
 				Icon: conversation.FileIcon(conversation.File{Kind: kind})}
+			if row.picture {
+				// Keep selection and tile keys stable when a newer record replaces
+				// this publication or a refreshed group changes item order.
+				row.view.ID = fmt.Sprintf("%s/%s/%s/%s", key.kind, key.turn, key.worktree, key.identity)
+				if target.Kind == "file" {
+					file := fileKey{group.Worktree, name}
+					if _, ok := latest[file]; !ok {
+						latest[file] = group.Sequence
+					}
+					row.publication = latest[file]
+				}
+			} else {
+				row.view.ID = fmt.Sprintf("%d-%d", group.Sequence, index)
+			}
 			if group.Kind == protocol.ConversationAssetsKindArtifact && group.TimestampMs > 0 {
 				row.view.Time = time.UnixMilli(group.TimestampMs).Format("15:04")
 			}
@@ -570,13 +608,38 @@ func (row *overviewAsset) file(session protocol.SessionID) (conversation.File, a
 	return file, descriptor
 }
 
+type overviewThumbnailBinding struct {
+	runtime     *Runtime
+	state       *attachmentState
+	owner, key  string
+	publication uint64
+}
+
+func (b overviewThumbnailBinding) matches(row *overviewAsset) bool {
+	previous, ok := b.state.files[b.key]
+	if !ok || b.runtime.attachments != b.state || b.publication != row.publication {
+		return false
+	}
+	_, source := row.file(previous.session)
+	return previous.sameImageSource(source)
+}
+
+func (b overviewThumbnailBinding) release() {
+	delete(b.state.files, b.key)
+	if cache := b.state.imageSessions[b.owner]; cache != nil && b.state == b.runtime.attachments {
+		delete(cache.visible, b.key)
+		b.runtime.resolveAttachmentImage(cache, b.key, thumbnailFacts)
+	}
+}
+
 // Gallery cards have fixed dimensions. Once the shared image cache has
 // evicted a card, its private descriptor and layout facts can go too.
 func (o *overviewRead) pruneThumbnails(cache *attachmentImageState) {
-	for key, release := range o.thumbnails {
+	for id, binding := range o.thumbnails {
+		key := binding.key
 		if cache == nil || cache.images[key] == nil && cache.loading[key] == nil && !cache.failed[key] && !cache.missing[key] && !cache.visible[key] {
-			release()
-			delete(o.thumbnails, key)
+			binding.release()
+			delete(o.thumbnails, id)
 		}
 	}
 }
@@ -587,21 +650,14 @@ func (r *Runtime) overviewThumbnail(read *overviewRead, session protocol.Session
 	}
 	owner := session.String()
 	id := "thumbnail/overview/" + row.view.ID
-	key := attachmentKey(owner, id)
 	if read.thumbnails == nil {
-		read.thumbnails = make(map[string]func())
+		read.thumbnails = make(map[string]overviewThumbnailBinding)
 	}
-	if read.thumbnails[key] == nil {
-		state := r.attachments
+	if _, ok := read.thumbnails[row.view.ID]; !ok {
+		key := attachmentKey(owner, id)
 		_, descriptor := row.file(session)
-		state.files[key] = descriptor
-		read.thumbnails[key] = func() {
-			delete(state.files, key)
-			if cache := state.imageSessions[owner]; cache != nil && state == r.attachments {
-				delete(cache.visible, key)
-				r.resolveAttachmentImage(cache, key, thumbnailFacts)
-			}
-		}
+		r.attachments.files[key] = descriptor
+		read.thumbnails[row.view.ID] = overviewThumbnailBinding{runtime: r, state: r.attachments, owner: owner, key: key, publication: row.publication}
 	}
 	image := r.resolveImageTile(owner, conversation.Image{ID: id, Name: row.view.Name}, thumbnailStill)
 	return &image

@@ -121,6 +121,18 @@ func TestOverviewDetailVisibilityAndScroll(t *testing.T) {
 	if reads["39.png"] == 0 || reads["0.png"] != 0 || reads[a.ID] != 0 {
 		t.Fatalf("offscreen tiles retained: %v", reads)
 	}
+	// A background inventory update must not remount the detail or jump to
+	// the selected item while the user is browsing other thumbnails.
+	detailY := s.detailScroll.Y
+	prior := o.Output
+	o.Output = append([]OverviewAsset{{ID: "new", Name: "new.png", Picture: true}}, prior...)
+	tt.Frame()
+	tt.Frame()
+	if detailY <= 0 || s.detailScroll.Y != detailY || s.detailID != a.ID || !tt.HasText("20 / 41") {
+		t.Fatalf("inventory update lost selection or scroll: id=%q scroll=%v want %v", s.detailID, s.detailScroll.Y, detailY)
+	}
+	o.Output = prior
+	tt.Frame()
 	tt.Key(0, ui.KeyEscape)
 	tt.Frame()
 	tt.Frame()
