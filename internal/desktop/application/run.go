@@ -18,7 +18,6 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/icons"
-	"github.com/sailry/sailry-harness/internal/desktop/kit"
 	"github.com/sailry/sailry-harness/internal/desktop/kit/crychic"
 	"github.com/sailry/sailry-harness/internal/desktop/live"
 	"github.com/sailry/sailry-harness/internal/desktop/panel"
@@ -180,7 +179,7 @@ func runInterface(ctx context.Context, cancel context.CancelFunc, config Options
 		raise: func(entry *desktopWindow) {
 			entry.window.Show()
 			entry.window.Focus()
-			entry.window.Invalidate()
+			entry.refresh()
 		},
 		// The prompt answers inside the window's frame, which must end
 		// before the window goes.
@@ -215,7 +214,7 @@ func runInterface(ctx context.Context, cancel context.CancelFunc, config Options
 		mygo.App.SetMenu(mygo.NewMenu(entry.app.Menu(lang, func(id string) {
 			if current := active; current != nil {
 				current.app.Do(id)
-				current.window.Invalidate()
+				current.refresh()
 			}
 		})))
 		if options.Demo {
@@ -235,7 +234,7 @@ func runInterface(ctx context.Context, cancel context.CancelFunc, config Options
 			current.window.Show()
 			current.window.Focus()
 			current.app.Do(command)
-			current.window.Invalidate()
+			current.refresh()
 		}, func() {
 			if entry.live != nil {
 				entry.live.ReportShortcutConflict()
@@ -326,19 +325,15 @@ func runInterface(ctx context.Context, cancel context.CancelFunc, config Options
 			StateKey: "main", TitleBarStyle: mygo.TitleBarHidden,
 			// Windows' caption buttons fill the header's height and Linux's
 			// sit centered in it, as macOS's lights do at (12, 16).
-			TitleBarHeight: int(shell.HeaderHeight), TrafficLightPosition: &mygo.Point{X: 12, Y: 16}, Vibrancy: mygo.VibrancySidebar, Content: ui.View(func(c *ui.Context) {
-				kit.BindConfirmations(c, present)
-				app.View(c)
-			}),
+			TitleBarHeight: int(shell.HeaderHeight), TrafficLightPosition: &mygo.Point{X: 12, Y: 16}, Vibrancy: mygo.VibrancySidebar, Content: entry.content(present),
 		})
 		if entry.live != nil {
 			runtime := entry.live
-			runtime.SetInvalidate(entry.window.Invalidate)
-			runtime.SetUpdate(entry.window.Update)
+			entry.bindUpdates()
 			if speech == nil {
 				speech = reader.New(mygo.App.WhenReady, func() {
 					for _, candidate := range windows {
-						candidate.window.Invalidate()
+						candidate.refresh()
 					}
 				})
 				speech.SetSynthesizer(backend.Client.SynthesizeSpeech)
@@ -473,7 +468,7 @@ func runInterface(ctx context.Context, cancel context.CancelFunc, config Options
 	if runtime.GOOS == "windows" && notifier != nil {
 		noticeTray = &windowsNoticeTray{applicationID: product.Release.Package.ID, catalog: catalog, openWindow: func() {
 			if entry := raiseWindow(); entry != nil {
-				entry.window.Invalidate()
+				entry.refresh()
 			}
 		}}
 	}
