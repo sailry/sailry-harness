@@ -33,11 +33,6 @@ func DraftDialog(c *ui.Context, key any, open *bool, title string, fields []Draf
 	settings.DraftDialog(c, key, open, title, fields, save)
 }
 
-// Pick fills the available row and reports whether its indexed selection changed.
-func Pick(c *ui.Context, key any, title string, chosen *int, options []string, disabled bool) bool {
-	return settings.Pick(c, key, title, chosen, options, disabled).Fill().Changed()
-}
-
 func ReportTerminal(c *ui.Context, outcome kit.Outcome) {
 	settings.Report(c, outcome, settings.TerminalMessages)
 }

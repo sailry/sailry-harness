@@ -17,7 +17,3 @@ const Conversation = settings.Conversation
 func Report(c *ui.Context, outcome kit.Outcome, messages Messages) {
 	settings.Report(c, outcome, messages)
 }
-
-func Switch(c *ui.Context, key any, title, description string, on *bool, disabled bool) bool {
-	return settings.Switch(c, key, title, description, on, disabled)
-}
