@@ -12,7 +12,7 @@ func (*panelUpdates) notify() {}
 type focusTarget = ui.Handle
 
 func focusedWithin(c *ui.Context, el focusTarget) bool { return el.FocusWithin(c) }
-func focusElement(c *ui.Context, el focusTarget)       { el.Focus(c) }
+func focusElement(c *ui.Context, el *focusTarget)      { el.Focus(c) }
 func revealLine(state *ui.ScrollState, y float32)      { state.Y = y }
 
 func clipboardText(c *ui.Context) string { return c.ReadClipboard() }

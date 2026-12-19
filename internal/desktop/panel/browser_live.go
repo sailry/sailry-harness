@@ -73,7 +73,7 @@ func (s *State) BrowserAddress(c *ui.Context, tab Tab) *BrowserAddress {
 	address := &s.pageOf(tab.ID).live
 	if tab == s.Active && tab.ID == s.focusAddress {
 		s.focusAddress = ""
-		focusElement(c, address.Field)
+		focusElement(c, &address.Field)
 	}
 	return address
 }

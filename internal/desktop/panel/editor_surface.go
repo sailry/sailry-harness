@@ -103,7 +103,7 @@ func (pr *Project) DocumentEditorAction(c *ui.Context, path, action string, line
 	pr.syncDocument(path, item)
 	switch action {
 	case "focus":
-		focusElement(c, *state.focusFor(true))
+		focusElement(c, state.focusFor(true))
 	case "source":
 		item.source = 1
 	case "document":

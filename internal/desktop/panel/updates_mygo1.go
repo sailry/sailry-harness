@@ -82,7 +82,7 @@ func (pr *Project) Refresh() {
 type focusTarget = ui.Element
 
 func focusedWithin(_ *ui.Context, el focusTarget) bool { return el.Valid() && el.FocusWithin() }
-func focusElement(_ *ui.Context, el focusTarget) {
+func focusElement(_ *ui.Context, el *focusTarget) {
 	if el.Valid() {
 		el.Focus()
 	}
