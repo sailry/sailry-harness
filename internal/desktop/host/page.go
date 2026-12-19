@@ -20,6 +20,7 @@ import (
 // asked (the preview), which leaves the menu's two items disabled.
 type Actions struct {
 	HideDeviceMetrics bool
+	MonitorDenied     bool
 	Revoke            func()
 	StopProcess       func(process Process, force bool)
 	Update            func(Update)
@@ -69,7 +70,9 @@ func Page(c *ui.Context, s *State, h *Host, act Actions) {
 	ui.Scroll(c.Key("host-" + h.ID)).Grow(1).MinHeight(0).Children(func() {
 		ui.Column(c.Key("content")).FillWidth().MaxWidth(Width).Margin(0, ui.Auto).Padding(24).Gap(sectionGap).Children(func() {
 			header(c, s, h, act)
-			if !act.HideDeviceMetrics {
+			if h.Live && act.MonitorDenied {
+				kit.Alert(c, "monitor-denied", kit.Caution, i18n.T(c, "metrics_title")+": "+i18n.T(c, "permission_required"), nil)
+			} else if !act.HideDeviceMetrics {
 				monitor(c, s, h, act)
 			}
 		})
@@ -112,10 +115,16 @@ func (h *Host) plain(c *ui.Context) bool { return h.Live || kit.Demo(c) }
 
 // Connection is a live host's connection as its header shows it.
 func (h *Host) Connection() feedback.Connection {
-	switch {
-	case h.Offline || h.Runtime.Error != "":
+	if h.Offline || !h.Live && h.Runtime.Error != "" {
 		return feedback.Offline
-	case !h.Runtime.Known && h.Runtime.Version == "":
+	}
+	// A failed inspect_host does not disconnect the controller. Only the
+	// protocol failures identified by live.hostLinkError override its status.
+	switch h.Runtime.Error {
+	case "host_version_older", "host_version_newer", "host_version_unknown", "controller_version_unknown":
+		return feedback.Offline
+	}
+	if !h.Runtime.Known && h.Runtime.Version == "" {
 		return feedback.Reconnecting
 	}
 	return feedback.Online
@@ -180,7 +189,11 @@ func header(c *ui.Context, s *State, h *Host, act Actions) {
 // the host version and the protocol version. A version not known is left
 // out.
 func (h *Host) detail(c *ui.Context) []string {
-	parts := []string{h.label(c, h.Detail)}
+	platform := h.label(c, h.Detail)
+	if h.Live && !h.Runtime.Known && h.Detail == "host_unknown" {
+		platform = i18n.T(c, "host_unknown")
+	}
+	parts := []string{platform}
 	if version := strings.TrimSpace(h.Runtime.Version); version != "" {
 		parts = append(parts, i18n.T(c, "host_version")+" "+version)
 	}

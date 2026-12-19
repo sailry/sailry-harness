@@ -187,6 +187,21 @@ func TestChartTip(t *testing.T) {
 	}
 }
 
+func TestLiveHostUnknownDetail(t *testing.T) {
+	h := Host{Live: true, Name: "host_unknown", Detail: "host_unknown", Runtime: Runtime{Version: "0.5.10", ProtocolMin: 2, ProtocolMax: 2}}
+	var name string
+	var tags []string
+	tt := ui.NewTester(func(c *ui.Context) {
+		name, tags = h.label(c, h.Name), h.detail(c)
+	}, 100, 100)
+	tt.SetLocale("zh-CN")
+	tt.Frame()
+	want := []string{i18n.In("zh-CN", "host_unknown"), i18n.In("zh-CN", "host_version") + " 0.5.10", i18n.In("zh-CN", "host_protocol") + " v2"}
+	if name != h.Name || !slices.Equal(tags, want) {
+		t.Errorf("live host name %q, tags %q; want %q, %q", name, tags, h.Name, want)
+	}
+}
+
 // The header's status follows the Node's connection and what is known of
 // it.
 func TestConnection(t *testing.T) {
@@ -198,7 +213,14 @@ func TestConnection(t *testing.T) {
 		{"connected", Host{Runtime: Runtime{Known: true, Version: "0.1.0"}}, feedback.Online},
 		{"before its facts", Host{}, feedback.Reconnecting},
 		{"offline", Host{Offline: true, Runtime: Runtime{Known: true}}, feedback.Offline},
-		{"a failed read", Host{Runtime: Runtime{Known: true, Error: "closed"}}, feedback.Offline},
+		{"preview failed read", Host{Runtime: Runtime{Known: true, Error: "closed"}}, feedback.Offline},
+		{"first read failed", Host{Live: true, Runtime: Runtime{Version: "0.5.10", Error: "inspect failed"}}, feedback.Online},
+		{"refresh failed", Host{Live: true, Runtime: Runtime{Known: true, Error: "inspect failed"}}, feedback.Online},
+		{"controller disconnected", Host{Live: true, Offline: true, Runtime: Runtime{Version: "0.5.10"}}, feedback.Offline},
+		{"older host", Host{Live: true, Runtime: Runtime{Version: "0.5.10", Error: "host_version_older"}}, feedback.Offline},
+		{"newer host", Host{Live: true, Runtime: Runtime{Error: "host_version_newer"}}, feedback.Offline},
+		{"unverified host", Host{Live: true, Runtime: Runtime{Error: "host_version_unknown"}}, feedback.Offline},
+		{"unverified controller", Host{Live: true, Runtime: Runtime{Error: "controller_version_unknown"}}, feedback.Offline},
 	} {
 		if got := x.host.Connection(); got != x.want {
 			t.Errorf("%s: %v, want %v", x.name, got, x.want)

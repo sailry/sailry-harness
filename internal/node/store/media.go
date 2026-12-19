@@ -250,6 +250,10 @@ func defaultManagedMediaBinding(ctx context.Context, db *sql.Conn, kind protocol
 }
 
 func saveMediaSettings(ctx context.Context, db *sql.Conn, input protocol.MediaSettings) (protocol.Output, []protocol.Event, error) {
+	return storeMediaSettings(ctx, db, input, false)
+}
+
+func storeMediaSettings(ctx context.Context, db *sql.Conn, input protocol.MediaSettings, mirror bool) (protocol.Output, []protocol.Event, error) {
 	current, err := readPersonalSetting[protocol.MediaSettings](ctx, db, "media")
 	if err != nil {
 		return protocol.Output{}, nil, err
@@ -279,6 +283,12 @@ func saveMediaSettings(ctx context.Context, db *sql.Conn, input protocol.MediaSe
 		provider, present, err := MediaProvider(ctx, db, kind, *binding)
 		if err != nil {
 			return protocol.Output{}, nil, err
+		}
+		// A mirrored assignment is an existing choice even on a fresh host.
+		// Its provider may disappear or lose a capability. Keep the binding;
+		// ReadMediaSettings marks it unavailable and capture cannot run it.
+		if mirror && provider == nil && binding.Provider != (protocol.ProviderID{}) && strings.TrimSpace(binding.Model) != "" {
+			continue
 		}
 		if !present {
 			return protocol.Output{}, nil, fault(protocol.ErrorCodeNotConfigured, "media model is unavailable")

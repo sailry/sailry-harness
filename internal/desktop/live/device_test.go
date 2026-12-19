@@ -1,15 +1,101 @@
 package live
 
 import (
+	"context"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/device"
 	"github.com/sailry/sailry-harness/internal/link"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
+
+type deniedMonitorNode struct {
+	*terminalTabsTestNode
+	deny   string
+	probes atomic.Int32
+}
+
+func (n *deniedMonitorNode) Dispatch(ctx context.Context, node protocol.NodeID, req protocol.Request) (link.Admission, error) {
+	if req.Command.Kind == "inspect_host" || req.Command.Kind == "read_host_metrics" {
+		n.probes.Add(1)
+		if req.Command.Kind == n.deny {
+			return link.Admission{}, &protocol.Fault{Code: protocol.ErrorCodePermissionDenied, Message: "monitor access refused"}
+		}
+	}
+	return n.terminalTabsTestNode.Dispatch(ctx, node, req)
+}
+
+func TestDeviceMonitorDenied(t *testing.T) {
+	if !device.Available {
+		t.Skip("device monitoring is not built")
+	}
+	for _, denied := range []string{"inspect_host", "read_host_metrics"} {
+		t.Run(denied, func(t *testing.T) {
+			snap := protocol.DefaultSnapshot()
+			snap.Node = protocol.NodeID{0x32}
+			source := &deniedMonitorNode{deny: denied, terminalTabsTestNode: newCapabilityTestNode(snap, func(req protocol.Request) link.Response {
+				switch req.Command.Kind {
+				case "inspect_host":
+					info := protocol.DefaultHostInfo()
+					info.Node = snap.Node
+					return link.Response{Output: protocol.Output{Kind: "host_info", Data: info}}
+				case "read_host_metrics":
+					return link.Response{Output: protocol.Output{Kind: "host_metrics", Data: protocol.HostMetricsSample{Node: snap.Node, SampledAtMs: 1}}}
+				}
+				return link.Response{Fault: &protocol.Fault{Code: protocol.ErrorCodeUnavailable}}
+			})}
+			r, _, _ := bindWindowServicesFixture(t, snap.Node, source, nil)
+			r.App.Settings.SidebarMetrics = true
+			id := snap.Node.String()
+			r.App.OpenHost(id)
+			state := r.hosts[id]
+			// Queue both callbacks before rendering, with a stale success after the refusal.
+			first := func() { r.readHostInfo(state) }
+			second := func() { r.readHostMetrics(state, true) }
+			if denied == "read_host_metrics" {
+				first, second = second, first
+			}
+			first()
+			r.workers.Wait()
+			second()
+			r.workers.Wait()
+			if source.probes.Load() != 2 || !state.infoPending || !state.metricsPending {
+				t.Fatalf("expected two concurrent probes, got %d", source.probes.Load())
+			}
+			tester := ui.NewTester(r.App.View, 1024, 720)
+			tester.SetLocale("zh-CN")
+			tester.Frame()
+			if !state.view.MonitorUnavailable || state.view.Offline || state.view.MetricsError != "" || state.view.Runtime.Error != "" || state.info != nil || state.sample != nil || state.infoPending || state.metricsPending {
+				t.Fatalf("monitor refusal did not stop both probes: info=%v sample=%v runtime=%q metrics=%q", state.info != nil, state.sample != nil, state.view.Runtime.Error, state.view.MetricsError)
+			}
+			for range 2 {
+				tester.Advance(35 * time.Second)
+				tester.Frame()
+				r.workers.Wait()
+			}
+			if source.probes.Load() != 2 || r.App.Sidebar.Metrics != nil || r.hostActions(id).StopProcess != nil {
+				t.Fatalf("continued monitoring after refusal: %d probes", source.probes.Load())
+			}
+			notice := i18n.In("zh-CN", "metrics_title") + ": " + i18n.In("zh-CN", "permission_required")
+			if !tester.HasText(notice) || tester.HasText(i18n.In("zh-CN", "host_sampling_failed")) || !tester.HasText(i18n.In("zh-CN", "live_connected")) {
+				t.Fatalf("expected a connected host with a permission notice: %q", tester.Texts())
+			}
+			source.deny = ""
+			state.projectedConnected = false
+			r.projectHosts(r.App.Data)
+			tester.Frame()
+			r.workers.Wait()
+			tester.Frame()
+			if state.view.MonitorUnavailable || state.info == nil || state.sample == nil || tester.HasText(notice) {
+				t.Fatal("monitoring did not recover after reconnect")
+			}
+		})
+	}
+}
 
 func TestDeviceProbeLifetime(t *testing.T) {
 	for _, localDisable := range []bool{true, false} {
@@ -40,8 +126,8 @@ func TestDeviceProbeLifetime(t *testing.T) {
 			if first != 0 {
 				t.Fatalf("disabled desktop sent %d probes", first)
 			}
-		} else if first == 0 || !r.hosts[id].view.MonitorUnavailable {
-			t.Fatal("device-less host was not detected")
+		} else if first == 0 || !r.hosts[id].view.MonitorUnavailable || r.hostActions(id).MonitorDenied {
+			t.Fatal("device-less host was not distinguished from denied access")
 		}
 		for range 3 {
 			tester.Advance(35 * time.Second)

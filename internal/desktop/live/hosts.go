@@ -28,6 +28,8 @@ type liveHost struct {
 	info          *protocol.HostInfo
 	infoSnapTools []protocol.HostTool
 	infoPending   bool
+	infoCancel    context.CancelFunc
+	monitorDenied bool
 	infoNext      time.Time
 	infoError     string
 	// linkError is why the Link does not reach the host now, "" once it
@@ -159,11 +161,7 @@ func (r *Runtime) closeHosts() {
 		return
 	}
 	for _, state := range r.hosts {
-		if state.metricsCancel != nil {
-			state.metricsCancel()
-			state.metricsCancel = nil
-		}
-		state.metricsEpoch++
+		state.cancelMonitorProbes()
 	}
 }
 
@@ -180,14 +178,9 @@ func (r *Runtime) ensureHost(id string, owner *Runtime, local bool) *liveHost {
 		}
 		r.hosts[id] = state
 	}
-	if state.owner != owner || state.view.MonitorUnavailable && !state.projectedConnected && owner != nil && owner.controller.Connected() {
-		state.view.MonitorUnavailable = false
-		if state.metricsCancel != nil {
-			state.metricsCancel()
-			state.metricsCancel = nil
-		}
-		state.metricsEpoch++
-		state.metricsPending, state.infoPending = false, false
+	if state.owner != owner || !state.projectedConnected && owner != nil && owner.controller.Connected() {
+		state.cancelMonitorProbes()
+		state.view.MonitorUnavailable, state.monitorDenied = false, false
 		state.metricsNext, state.infoNext = time.Time{}, time.Time{}
 		state.owner = owner
 	}
@@ -298,9 +291,7 @@ func (r *Runtime) projectHosts(d *viewmodel.Data) {
 	}
 	for id, state := range r.hosts {
 		if present[id] == nil && (state.install == nil || !state.install.active) {
-			if state.metricsCancel != nil {
-				state.metricsCancel()
-			}
+			state.cancelMonitorProbes()
 			delete(r.hosts, id)
 		}
 	}
@@ -464,23 +455,28 @@ func (r *Runtime) readHostInfo(state *liveHost) {
 	if !r.App.DeviceManagementEnabled() || state.view.MonitorUnavailable || state.owner == nil || state.infoPending {
 		return
 	}
-	state.infoPending = true
 	owner := state.owner
+	ctx, cancel := context.WithCancel(owner.ctx)
+	state.infoPending, state.infoCancel = true, cancel
 	_, snapTools, _ := owner.controller.HostCapabilities()
 	r.async(func() {
-		output, err := owner.controller.Do(owner.ctx, protocol.Command{Kind: "inspect_host"})
+		output, err := owner.controller.Do(ctx, protocol.Command{Kind: "inspect_host"})
 		info, ok := detail[protocol.HostInfo](output.Data)
 		if err == nil && (output.Kind != "host_info" || !ok || info.Node != owner.controller.Target()) {
 			err = errors.New("Host information response belongs to another Node")
 		}
 		r.enqueue(func(c *ui.Context) {
-			if r.hosts[state.view.ID] != state || state.owner != owner {
+			defer cancel()
+			if r.hosts[state.view.ID] != state || state.owner != owner || ctx.Err() != nil {
 				return
 			}
-			state.infoPending, state.infoNext = false, c.Now().Add(30*time.Second)
-			if faultCode(err) == protocol.ErrorCodeNotConfigured {
-				state.disableMonitor()
-			} else if err != nil {
+			state.infoPending, state.infoCancel = false, nil
+			state.infoNext = c.Now().Add(30 * time.Second)
+			if state.disableMonitorOnFault(err) {
+				r.projectHosts(r.App.Data)
+				return
+			}
+			if err != nil {
 				state.infoError = err.Error()
 			} else {
 				state.info, state.infoSnapTools, state.infoError = &info, snapTools, ""
@@ -497,8 +493,11 @@ func (r *Runtime) hostActions(id string) host.Actions {
 	if state := root.hosts[id]; state != nil && !state.view.Local && root.connections != nil && root.connections.endpoint != nil {
 		actions.Revoke = func() { root.revokeHost(state) }
 	}
-	if state := root.hosts[id]; root.App.DeviceManagementEnabled() && state != nil && !state.view.MonitorUnavailable {
-		actions.StopProcess = func(process host.Process, force bool) { root.stopHostProcess(state, process, force) }
+	if state := root.hosts[id]; root.App.DeviceManagementEnabled() && state != nil {
+		actions.MonitorDenied = state.monitorDenied
+		if !state.view.MonitorUnavailable {
+			actions.StopProcess = func(process host.Process, force bool) { root.stopHostProcess(state, process, force) }
+		}
 	}
 	actions.Dialogs = func(c *ui.Context) {
 		if state := r.hostState(id); state != nil && state.update != nil {
