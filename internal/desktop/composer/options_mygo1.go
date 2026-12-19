@@ -5,6 +5,7 @@ package composer
 import (
 	"fmt"
 	"hash/fnv"
+	"slices"
 
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -461,24 +462,43 @@ func branchLabel(c *ui.Context, ctx *Context, worktree string) string {
 // yet inspected have none, and where a package's context control chooses the
 // branch (Context.PackageBranch) that one shows instead.
 func (s *State) worktreeMenu(c *ui.Context, ctx *Context, actions Actions, form controlForm) {
-	pr := s.project(ctx)
-	if pr == nil || ctx.Repository.Kind != Git || ctx.PackageBranch {
-		return
+	// The trigger owns its popup. A new projection with the same location
+	// must leave it mounted; changing the choices must retire the old indices.
+	type location struct {
+		host, project, name, path, label    string
+		disabled, readonly, create, options bool
 	}
-	main := true
-	for _, w := range pr.Worktrees {
-		if w.Branch == s.Worktree {
-			main = w.Main
+	type menu struct {
+		location
+		trees []Worktree
+	}
+	state := ui.NewMemoFunc(func() menu {
+		s.observe(LocationPart)
+		pr := s.project(ctx)
+		if pr == nil || ctx.Repository.Kind != Git || ctx.PackageBranch {
+			return menu{}
 		}
-	}
+		disabled := ctx.Readonly || ctx.LocationLocked
+		if s.ActivityCallbacks != nil && s.ActivityCallbacks.WorktreeEnabled != nil {
+			disabled = ctx.Readonly || !s.ActivityCallbacks.WorktreeEnabled()
+		}
+		return menu{location{pr.Host, pr.ID, pr.Name, s.Worktree, branchLabel(c, ctx, s.Worktree),
+			disabled, ctx.Readonly, !ctx.NoWorktreeCreate, ctx.WorktreeOptions != nil}, slices.Clone(pr.Worktrees)}
+	}, func(a, b menu) bool { return a.location == b.location && slices.Equal(a.trees, b.trees) })
+	ui.Dynamic(func() {
+		v := state.Get()
+		if v.label != "" {
+			s.worktreeTrigger(c, ctx, actions, form, v.label, v.disabled, v.trees)
+		}
+	})
+}
+
+func (s *State) worktreeTrigger(c *ui.Context, ctx *Context, actions Actions, form controlForm, label string, disabled bool, trees []Worktree) {
 	icon := icons.Folder
-	if !main {
-		icon = icons.Network
-	}
-	label := branchLabel(c, ctx, s.Worktree)
-	disabled := ctx.Readonly || ctx.LocationLocked
-	if s.ActivityCallbacks != nil && s.ActivityCallbacks.WorktreeEnabled != nil {
-		disabled = ctx.Readonly || !s.ActivityCallbacks.WorktreeEnabled()
+	for _, w := range trees {
+		if w.Branch == s.Worktree && !w.Main {
+			icon = icons.Network
+		}
 	}
 	if disabled && !ctx.Readonly && form == toolbarForm {
 		ContextLabel(c, icon, label).Key("worktree")
@@ -488,7 +508,11 @@ func (s *State) worktreeMenu(c *ui.Context, ctx *Context, actions Actions, form 
 		b.Key("worktree")
 		contextButton(c, b.Disabled(disabled), icon, label, form)
 	}, func(m *kit.Menu) {
-		for _, w := range pr.Worktrees {
+		pr := s.project(ctx)
+		if pr == nil || !slices.Equal(pr.Worktrees, trees) {
+			return
+		}
+		for _, w := range trees {
 			name := w.Branch
 			if s.ActivityCallbacks != nil && s.ActivityCallbacks.WorktreeLabel != nil {
 				name = s.ActivityCallbacks.WorktreeLabel(w.Branch)
@@ -514,7 +538,11 @@ func (s *State) worktreeMenu(c *ui.Context, ctx *Context, actions Actions, form 
 			}
 		}
 		if ctx.WorktreeOptions != nil {
-			ctx.WorktreeOptions(c, m)
+			m.DynamicTail(func(m *kit.Menu) {
+				if ctx.WorktreeOptions != nil {
+					ctx.WorktreeOptions(c, m)
+				}
+			})
 		}
 	}, kit.MenuOptions{At: style.AnchorTopStart, Self: style.AnchorBottomStart})
 }

@@ -51,6 +51,7 @@ type Menu struct {
 	items   []*Item
 	n       *int // the items counted, shared with the submenus
 	chosen  int
+	tail    func(*Menu)
 }
 
 // Item is a row of a Menu, set up by its methods before Chosen.
@@ -171,6 +172,13 @@ func MenuButton(c *ui.Context, id string, look func(ui.Element), build func(*Men
 			m := &Menu{collect: true}
 			build(m)
 			m.rows(c, parts, parts, o, func(index int) { build(&Menu{chosen: index}) })
+			if m.tail != nil {
+				ui.Dynamic(func() {
+					tail := &Menu{collect: true}
+					m.tail(tail)
+					tail.rows(c, parts, parts, o, func(index int) { m.tail(&Menu{chosen: index}) })
+				})
+			}
 		})
 	}, place)
 	return parts.Trigger
@@ -244,6 +252,14 @@ func (m *Menu) next() int {
 	}
 	*m.n++
 	return *m.n
+}
+
+// DynamicTail appends a reactive group to a MenuButton. Its indices are
+// local so asynchronous choices cannot shift the fixed rows or dismiss them.
+func (m *Menu) DynamicTail(build func(*Menu)) {
+	if m.collect {
+		m.tail = build
+	}
 }
 
 // Item adds an item labeled label.

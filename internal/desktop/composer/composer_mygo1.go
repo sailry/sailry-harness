@@ -219,6 +219,10 @@ func (s *State) Chosen(models []Model) Model {
 func (s *State) EffortName(c *ui.Context, m Model) string {
 	list := efforts(m)
 	if len(list) == 0 {
+		// Configuration snapshots have no UI context and must not store a translated label.
+		if c == nil {
+			return ""
+		}
 		return i18n.T(c, "composer_effort_unavailable")
 	}
 	return list[min(max(int(s.Effort), 0), len(list)-1)]
@@ -694,7 +698,14 @@ func (s *State) input(c *ui.Context, ctx *Context, actions Actions, submit func(
 			s.Refresh(DraftPart)
 		}
 	})
-	area.OnChange(func() { s.Draft = draft.Peek(); s.Refresh(DraftPart) })
+	// Undo and redo restore the native value without always firing OnChange.
+	// Model writes already match s.Draft and must not echo into another refresh.
+	ui.Watch(draft.Get, func(text, _ string) {
+		if text != s.Draft && !area.Composing() {
+			s.Draft = text
+			s.Refresh(DraftPart)
+		}
+	})
 	area.OnPaste(func(text string) bool { return !ctx.Readonly && s.paste(c, text, actions) })
 	area.OnPointer(func(e ui.PointerEvent) {
 		if e.Kind == ui.PointerRelease {
@@ -713,6 +724,11 @@ func (s *State) input(c *ui.Context, ctx *Context, actions Actions, submit func(
 	})
 	area.OnTextKey(func(k ui.TextKey) bool {
 		if area.Composing() || ctx.AwaitingWelcome || ctx.Readonly {
+			return false
+		}
+		// Native editing shortcuts own the buffer and selection. Don't publish
+		// their pre-edit text as the draft before the editor handles the key.
+		if k.Mods&ui.Cmd != 0 {
 			return false
 		}
 		text := k.Text()
@@ -1038,11 +1054,13 @@ func (s *State) sendButton(c *ui.Context, ctx *Context, submit func() bool, stop
 // below the icon width the execution location moves to settings. A docked
 // workspace picker stays here at every width.
 func (s *State) contextBar(c *ui.Context, ctx *Context, actions Actions) {
-	ui.Dynamic(func() {
+	type layout struct{ compact, narrow, welcome, docked bool }
+	ui.DynamicOn(func() layout {
 		s.observe(LocationPart)
+		return layout{s.isCompact(ctx), s.width > 0 && s.width < iconWidth, ctx.Welcome != nil, ctx.Docked}
+	}, func(l layout) {
 		p := theme.Of(c)
-		compact := s.isCompact(ctx)
-		narrow := s.width > 0 && s.width < iconWidth
+		compact, narrow := l.compact, l.narrow
 		bar := ui.Row().Style(style.MinHeight(32), style.MinWidth(0), style.Margin(0, 12, 0, 12), style.Padding(4, 8), style.Gap(4), style.TextColor(p.MutedForeground), style.Align(style.Center))
 		if ctx.Welcome != nil {
 			bar.Style(style.Height(welcomeFooterHeight)).Style(style.NoShrink(true))
@@ -1056,29 +1074,40 @@ func (s *State) contextBar(c *ui.Context, ctx *Context, actions Actions) {
 				location.Style(style.Wrap(true))
 			}
 			location.Children(func() {
-				if ctx.Docked {
-					s.workspaceProjectButton(c, ctx)
-					return
+				ui.Dynamic(func() {
+					s.observe(LocationPart)
+					if l.docked {
+						s.workspaceProjectButton(c, ctx)
+						return
+					}
+					if !ctx.LocationLocked || s.width == 0 || s.width >= lockedProjectWidth {
+						s.projectButton(c, ctx, actions, toolbarForm)
+					}
+					s.hostButton(c, ctx, toolbarForm)
+				})
+				if !l.docked {
+					s.worktreeMenu(c, ctx, actions, toolbarForm)
+					ui.Dynamic(func() {
+						s.observe(LocationPart)
+						if ctx.CheckoutControl != nil {
+							ctx.CheckoutControl(c, false)
+						}
+						s.renderPluginControls(c, "context", ControlStart)
+					})
 				}
-				if !ctx.LocationLocked || s.width == 0 || s.width >= lockedProjectWidth {
-					s.projectButton(c, ctx, actions, toolbarForm)
-				}
-				s.hostButton(c, ctx, toolbarForm)
-				s.worktreeMenu(c, ctx, actions, toolbarForm)
-				if ctx.CheckoutControl != nil {
-					ctx.CheckoutControl(c, false)
-				}
-				s.renderPluginControls(c, "context", ControlStart)
 			})
 			// The telemetry strip (quota, TPS, turns, and context ring pinned at
 			// the far right) renders for standard and docked Bot/Squad chats, unless
 			// the docked toolbar already rendered the compact simple ring.
-			if s.Indicator != nil && !(ctx.Docked && (ctx.HideModelPicker || s.Meter.SimpleFooter != nil)) {
-				s.Meter.Metrics = s.Metrics
-				s.Meter.Compact = compact || narrow
-				s.Meter.Simple = false
-				s.Indicator(c)
-			}
+			ui.Dynamic(func() {
+				s.observe(LocationPart)
+				if s.Indicator != nil && !(l.docked && (ctx.HideModelPicker || s.Meter.SimpleFooter != nil)) {
+					s.Meter.Metrics = s.Metrics
+					s.Meter.Compact = compact || narrow
+					s.Meter.Simple = false
+					s.Indicator(c)
+				}
+			})
 		})
 	})
 }

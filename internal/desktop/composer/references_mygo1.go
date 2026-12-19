@@ -32,6 +32,9 @@ type refState struct {
 	path      []Reference // the pages entered, innermost last
 	sel       int
 	selection *ui.Signal[int] // Current picker mount, shared by pointer and keyboard navigation.
+	pointer   ui.Point
+	pointed   bool
+	keyMoved  bool
 }
 
 func (st *refState) selectRow(i int) {
@@ -594,7 +597,7 @@ func (s *State) applyTrigger(t trigger) {
 		t = trigger{}
 	}
 	if t.start != st.at.start || t.marker != st.at.marker || t.ok != st.at.ok {
-		st.path, st.sel = nil, 0
+		st.path, st.sel, st.pointed, st.keyMoved = nil, 0, false, false
 		if t.start != st.dismissed.start || t.marker != st.dismissed.marker {
 			st.dismissed = trigger{}
 		}
@@ -1156,6 +1159,7 @@ func (s *State) pickerKey(c *ui.Context, ctx *Context, actions Actions, k ui.Tex
 	case k.Mods != 0:
 		return false
 	case k.Key == ui.KeyDown || k.Key == ui.KeyUp:
+		st.keyMoved = true
 		st.selectRow(next(len(rows), st.sel, k.Key == ui.KeyUp))
 	case k.Key == ui.KeyEnter || k.Key == ui.KeyTab:
 		if st.sel < 0 || st.sel >= len(rows) {
@@ -1273,7 +1277,16 @@ func (s *State) referenceRow(c *ui.Context, ctx *Context, actions Actions, r Ref
 	selected := func() bool { return rows.Is(i) }
 	name := label(c, r)
 	b := ui.ButtonBase().Label(name).Style(style.Width(style.Fill), style.Height(36), style.Padding(0, 8, 0, 8), style.Gap(8), style.Radius(p.Radius), style.NoShrink(true), style.Align(style.Center)).Role(ui.RoleOption).AccessSelected(selected).TabStop(false)
-	b.OnPointerMove(func(x, y float32) { s.ref.selectRow(i) })
+	b.OnPointerMove(func(x, y float32) {
+		// A newly opened or scrolled picker can move a row under a stationary
+		// pointer. Only a change in window coordinates takes over from keys.
+		wx, wy := b.LocalToWindow(x, y)
+		at := ui.Point{X: wx, Y: wy}
+		if s.ref.pointed && s.ref.pointer != at || !s.ref.pointed && s.ref.keyMoved {
+			s.ref.selectRow(i)
+		}
+		s.ref.pointer, s.ref.pointed = at, true
+	})
 	b.Style(style.Dynamic(func() style.Attr {
 		if selected() {
 			return style.Of(style.Background(p.Hover), style.TextColor(p.HoverForeground))

@@ -52,7 +52,9 @@ func (r *Runtime) canMoveWorkspace(id string, comp *composer.State) bool {
 		return false
 	}
 	state, ok := r.conversationState(session.ID)
-	if !ok {
+	// A newly mounted feed starts with a placeholder page. It is not
+	// evidence that the workspace is idle or that its menu can be used.
+	if !ok || state.Loading || !state.Connected {
 		return false
 	}
 	return workspacePageIdle(state.Snapshot.Page)

@@ -129,6 +129,9 @@ func (r *Runtime) projectWorkspaceComposer(cv *viewmodel.Conversation, comp *com
 				}
 			} else if worktreeActions.BranchOptions != nil && session.ID != (protocol.SessionID{}) {
 				ctx.WorktreeOptions = func(c *ui.Context, menu *kit.Menu) {
+					if refs, ok := p.git.State.(interface{ ObserveGitRefs() }); ok {
+						refs.ObserveGitRefs()
+					}
 					git := r.gitComposerContext(cv.ID, comp, session, p, !ctx.Readonly)
 					if git.ForkBase != nil && git.Enabled {
 						worktreeActions.BranchOptions(c, menu, p.data.Repo.Branches, git.ForkBase)

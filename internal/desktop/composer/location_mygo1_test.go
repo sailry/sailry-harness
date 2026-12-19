@@ -9,6 +9,7 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
+	"github.com/sailry/sailry-harness/internal/desktop/kit"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
 	"github.com/sailry/sailry-harness/internal/desktop/uitest"
 )
@@ -198,9 +199,47 @@ func TestWorktreeMenuCreateFollowsAssembly(t *testing.T) {
 		if !tester.HasText("feature") {
 			t.Fatalf("worktree menu did not open: %v", tester.Texts())
 		}
+		ctx.Projects = append([]Project(nil), ctx.Projects...)
+		state.Refresh()
+		tester.Frame()
+		if !tester.HasText("feature") {
+			t.Fatal("an unrelated projection dismissed the worktree menu")
+		}
 		if got := tester.HasText(i18n.In("en", "location_create")); got == hidden {
 			t.Fatalf("New worktree shown = %v with NoWorktreeCreate %v", got, hidden)
 		}
+	}
+}
+
+func TestOpenWorktreeMenuFollowsBranchRead(t *testing.T) {
+	uitest.Parallel(t)
+	state := New("local/model")
+	state.Host, state.Project, state.Worktree = "local", "repo", "main"
+	branch := ui.NewSignal("")
+	var selected string
+	ctx := &Context{Repository: Repository{Kind: Git, Branch: "main"},
+		Projects: []Project{{ID: "repo", Host: "local", Name: "Repo", Worktrees: []Worktree{{Branch: "main", Main: true}}}},
+		WorktreeOptions: func(c *ui.Context, m *kit.Menu) {
+			if name := branch.Get(); name != "" && m.Item(name).Chosen() {
+				selected = name
+			}
+		}}
+	tt := uitest.Fast(func(c *ui.Context) {
+		theme.Apply(c, "", theme.Light)
+		ui.Column().Style(s.Size(s.Fill), s.Justify(s.End)).Children(func() { state.contextBar(c, ctx, nil) })
+	}, 600, 480, "en")
+	defer tt.Close()
+	if err := tt.Click("main"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if !tt.HasText("Repo") || tt.HasText("topic") {
+		t.Fatal("expected the checkout before its branches")
+	}
+	branch.Set("topic")
+	tt.Frame()
+	if err := tt.Click("topic"); err != nil || selected != "topic" {
+		t.Fatalf("late branch was not selectable: %q, %v", selected, err)
 	}
 }
 
