@@ -6,9 +6,7 @@ import (
 )
 
 func Register(assembly *shell.Assembly) {
-	page := Page()
-	page.BindWindow = settings.BindWindow(runtimeSettingsHost.BindRuntimeSettings)
-	assembly.SettingsPages = append(assembly.SettingsPages, page)
+	assembly.SettingsPages = append(assembly.SettingsPages, Page())
 	assembly.Locales = append(assembly.Locales, Locales)
 }
 

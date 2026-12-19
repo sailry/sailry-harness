@@ -1,3 +1,5 @@
+//go:build !mygo1
+
 package desktop
 
 import (
@@ -11,11 +13,12 @@ import (
 
 func Page() settings.NativePage {
 	return settings.NativePage{
-		Section: settings.Runtime,
-		Group:   "settings_group_tools",
-		Icon:    icons.Cpu,
-		Order:   600,
-		Render:  render,
+		Section:    settings.Runtime,
+		Group:      "settings_group_tools",
+		Icon:       icons.Cpu,
+		Order:      600,
+		Render:     render,
+		BindWindow: settings.BindWindow(runtimeSettingsHost.BindRuntimeSettings),
 	}
 }
 
