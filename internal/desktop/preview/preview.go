@@ -23,10 +23,11 @@ type Provider = viewmodel.Provider
 type Plugin = viewmodel.Plugin
 
 const (
-	Idle    = viewmodel.Idle
-	Running = viewmodel.Running
-	Unread  = viewmodel.Unread
-	Waiting = viewmodel.Waiting
+	Idle         = viewmodel.Idle
+	Running      = viewmodel.Running
+	Unread       = viewmodel.Unread
+	FailedUnread = viewmodel.FailedUnread
+	Waiting      = viewmodel.Waiting
 )
 
 // Now is the fixed clock of the dataset, so ages render the same in tests.

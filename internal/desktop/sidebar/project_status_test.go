@@ -6,6 +6,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
+	"github.com/sailry/sailry-harness/internal/desktop/kit"
 	"github.com/sailry/sailry-harness/internal/desktop/preview"
 	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
 )
@@ -17,8 +18,8 @@ func TestProjectStatusAggregation(t *testing.T) {
 	waiting := &viewmodel.Conversation{ID: "wait", Status: viewmodel.Waiting}
 	archivedRun := &viewmodel.Conversation{ID: "arch", Status: viewmodel.Running, Archived: true}
 
-	if got := projectStatus(&viewmodel.Project{Conversations: []*viewmodel.Conversation{idle, unread, archivedRun}}); got != viewmodel.Idle {
-		t.Fatalf("idle/unread/archived project status = %v, want Idle", got)
+	if got := projectStatus(&viewmodel.Project{Conversations: []*viewmodel.Conversation{idle, unread, archivedRun}}); got != viewmodel.Unread {
+		t.Fatalf("idle/unread/archived project status = %v, want Unread", got)
 	}
 	if got := projectStatus(&viewmodel.Project{Conversations: []*viewmodel.Conversation{idle, running}}); got != viewmodel.Running {
 		t.Fatalf("running project status = %v, want Running", got)
@@ -88,5 +89,52 @@ func TestSidebarStatusReplacesAge(t *testing.T) {
 				t.Fatalf("two lines=%v: %q not at end of %v: %v (found %v)", two, want, row.Bounds, indicator, ok)
 			}
 		}
+	}
+}
+
+func TestProjectUnreadSurvivesFocusUntilOpened(t *testing.T) {
+	first := &viewmodel.Conversation{ID: "a", Title: "Current session", Status: viewmodel.Running}
+	other := &viewmodel.Conversation{ID: "b", Title: "Other session", Status: viewmodel.Unread}
+	project := &viewmodel.Project{ID: "proj", Name: "Fixture Project", Conversations: []*viewmodel.Conversation{first, other}}
+	s := New(&viewmodel.Data{Projects: []*viewmodel.Project{project}}, first.ID)
+	var reads []string
+	s.Actions = &Actions{Read: func(cv *viewmodel.Conversation, read bool) {
+		if !read {
+			t.Fatal("opening marked the session unread")
+		}
+		reads = append(reads, cv.ID)
+		cv.Status = viewmodel.Idle
+	}}
+	tt := selectionTester(s)
+	first.Status = viewmodel.Unread
+	s.SelectOn(first.Node, first.ID)
+	tt.Frame()
+	if unreadTone(first.Status) != kit.Positive || unreadTone(viewmodel.FailedUnread) == kit.Positive {
+		t.Fatal("wrong completion tone")
+	}
+	clickSelectionRow(t, tt, project.Name, 0)
+	tt.Move(350, 790)
+	tt.Frame()
+	found := false
+	for _, item := range tt.AccessAll() {
+		if item.Name == project.Name && item.Description == i18n.In("en", "notification_unread") {
+			found = true
+		}
+	}
+	if !found || tt.HasText(first.Title) {
+		t.Fatal("collapsed project lost its unread status")
+	}
+	clickSelectionRow(t, tt, project.Name, 0)
+	clickSelectionRow(t, tt, other.Title, ui.Cmd)
+	if len(reads) != 0 {
+		t.Fatalf("passive selection consumed attention: %v", reads)
+	}
+	clickSelectionRow(t, tt, first.Title, 0)
+	if len(reads) != 1 || reads[0] != first.ID || projectStatus(project) != viewmodel.Unread {
+		t.Fatal("opening current session cleared another result")
+	}
+	clickSelectionRow(t, tt, other.Title, 0)
+	if len(reads) != 2 || reads[1] != other.ID || projectStatus(project) != viewmodel.Idle {
+		t.Fatal("last opened result left a project badge")
 	}
 }

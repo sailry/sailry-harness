@@ -190,7 +190,7 @@ func (b *demo) a11yCheck() *Conversation {
 		tools(login),
 		{Kind: cv.ErrorBlock, Label: b.t("a11y.0.error"), Text: b.t("a11y.0.cause")},
 	}
-	c := b.conv(id, "a11y.title", Idle, 9*time.Minute, cv.Usage{Tokens: 3100, Speed: 91.3, Cost: 0.0006, Cached: 1800, Context: 0.02}, run)
+	c := b.conv(id, "a11y.title", FailedUnread, 9*time.Minute, cv.Usage{Tokens: 3100, Speed: 91.3, Cost: 0.0006, Cached: 1800, Context: 0.02}, run)
 	c.Session.ReadOnly = true
 	return c
 }

@@ -1,5 +1,16 @@
 package viewmodel
 
+// HostNameCounts adds a short node ID only where a host label is ambiguous.
+// The suffix is for display only and never becomes part of an editable name.
+type HostNameCounts map[string]int
+
+func (counts HostNameCounts) Label(name, id string) string {
+	if counts[name] > 1 {
+		return name + " (" + id[:min(8, len(id))] + ")"
+	}
+	return name
+}
+
 type Device struct {
 	ID, Name, Platform string
 	Execution, Online  bool

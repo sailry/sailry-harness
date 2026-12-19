@@ -18,7 +18,10 @@ const (
 	Running
 	Unread
 	Waiting
+	FailedUnread
 )
+
+func (s Status) IsUnread() bool { return s == Unread || s == FailedUnread }
 
 type Conversation struct {
 	Node              string

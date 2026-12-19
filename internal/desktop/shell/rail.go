@@ -351,7 +351,7 @@ func (a *App) conversationUnreadCount() int {
 	count := 0
 	for _, pr := range data.Projects {
 		for _, cv := range pr.Conversations {
-			if cv != nil && !cv.Archived && (cv.Status == viewmodel.Unread || cv.Status == viewmodel.Waiting) {
+			if cv != nil && !cv.Archived && (cv.Status.IsUnread() || cv.Status == viewmodel.Waiting) {
 				count++
 			}
 		}

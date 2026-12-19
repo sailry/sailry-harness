@@ -344,7 +344,13 @@ func (s *State) openHost(id string) {
 // monitors and the settings shortcut in a menu above the footer.
 func (s *State) hostButton(c *ui.Context, current viewmodel.Host) {
 	p := theme.Of(c)
-	title := s.hostTitle(c, current)
+	hosts := s.Data.Workspace.Hosts
+	counts := viewmodel.HostNameCounts{}
+	for _, h := range hosts {
+		counts[s.hostTitle(c, h)]++
+	}
+	label := func(h viewmodel.Host) string { return counts.Label(s.hostTitle(c, h), h.ID) }
+	title := label(current)
 	selected := current.ID == s.SelectedHost
 	var status string
 	dot := p.MutedForeground
@@ -372,7 +378,6 @@ func (s *State) hostButton(c *ui.Context, current viewmodel.Host) {
 			}
 		})
 	}
-	hosts := s.Data.Workspace.Hosts
 	if len(hosts) == 1 && s.ManageHosts == nil {
 		b := ui.ButtonBase(c.Key("sidebar-host"))
 		look(b)
@@ -382,7 +387,7 @@ func (s *State) hostButton(c *ui.Context, current viewmodel.Host) {
 	kit.MenuButton(c.Key("sidebar-host"), "sidebar-host", look, func(m *kit.Menu) {
 		for _, h := range hosts {
 			id := h.ID
-			if m.Item(s.hostTitle(c, h)).Icon(icons.Platform(h.Platform)).Checked(id == current.ID).Chosen() {
+			if m.Item(label(h)).Icon(icons.Platform(h.Platform)).Checked(id == current.ID).Chosen() {
 				s.openHost(id)
 			}
 		}
@@ -638,6 +643,7 @@ func (s *State) directoryProject(c *ui.Context, pr *viewmodel.Project, selected 
 			}
 			if hovered {
 				kit.IconButton(c.Key("new"), icons.Plus, i18n.T(c, "workspace_new_session"), 20, false).TextColor(p.MutedForeground).OnClick(func() { s.newIn(pr) })
+				projectStatusDot(c, pr)
 			}
 		},
 	}
@@ -658,12 +664,12 @@ func (s *State) directoryProject(c *ui.Context, pr *viewmodel.Project, selected 
 }
 
 // projectStatus returns the highest-priority active status across a project's
-// non-archived conversations: Waiting takes precedence over Running.
+// non-archived conversations: Waiting and running take precedence over unread results.
 func projectStatus(pr *preview.Project) preview.Status {
 	if pr == nil {
 		return preview.Idle
 	}
-	var running bool
+	status := preview.Idle
 	for _, cv := range pr.Conversations {
 		if cv == nil || cv.Archived {
 			continue
@@ -672,13 +678,18 @@ func projectStatus(pr *preview.Project) preview.Status {
 		case preview.Waiting:
 			return preview.Waiting
 		case preview.Running:
-			running = true
+			status = preview.Running
+		case viewmodel.FailedUnread:
+			if status != preview.Running {
+				status = cv.Status
+			}
+		case preview.Unread:
+			if status == preview.Idle {
+				status = cv.Status
+			}
 		}
 	}
-	if running {
-		return preview.Running
-	}
-	return preview.Idle
+	return status
 }
 
 // projectStatusDot draws the project's aggregate active status dot centered
@@ -688,6 +699,12 @@ func projectStatusDot(c *ui.Context, pr *preview.Project) string {
 	var tone ui.Color
 	var label string
 	switch projectStatus(pr) {
+	case preview.Unread:
+		tone = p.Success
+		label = i18n.T(c, "notification_unread")
+	case viewmodel.FailedUnread:
+		tone = p.Primary
+		label = i18n.T(c, "notification_unread")
 	case preview.Waiting:
 		tone = p.Warning
 		label = i18n.T(c, "activity_waiting")
@@ -809,6 +826,9 @@ func (s *State) conversation(c *ui.Context, cv *preview.Conversation, kind rowKi
 				OnClick(func() { s.TogglePin(cv) })
 			kit.IconButton(c.Key("archive"), icons.Inbox, i18n.T(c, "workspace_archive"), 20, false).TextColor(p.MutedForeground).Disabled(!s.canArchive(cv)).
 				OnClick(func() { s.archive(c, cv) })
+			if cv.Status.IsUnread() && !cv.Offline {
+				SessionIndicator(c, cv.Status, cv.Updated, c.Now())
+			}
 			return
 		}
 		if kind == rowPinned && !twoLine {
@@ -1003,8 +1023,8 @@ func SessionIndicator(c *ui.Context, status viewmodel.Status, updated, now time.
 			kit.BusyIn(c, p.Primary).Label(i18n.T(c, "activity_running"))
 		case viewmodel.Waiting:
 			kit.StatusDot(c, kit.Caution, i18n.T(c, "activity_waiting")).Size(6, 6)
-		case viewmodel.Unread:
-			kit.StatusDot(c, kit.Info, i18n.T(c, "notification_unread")).Size(6, 6)
+		case viewmodel.Unread, viewmodel.FailedUnread:
+			kit.StatusDot(c, unreadTone(status), i18n.T(c, "notification_unread")).Size(6, 6)
 		}
 	})
 }
@@ -1051,8 +1071,8 @@ func StatusMark(c *ui.Context, st preview.Status) ui.Element {
 		slot.Children(func() { kit.LoaderIn(c, 12, theme.Of(c).Primary) })
 	case preview.Waiting:
 		slot.Children(func() { kit.StatusDot(c, kit.Caution, i18n.T(c, "activity_waiting")) })
-	case preview.Unread:
-		slot.Children(func() { kit.StatusDot(c, kit.Info, i18n.T(c, "notification_unread")) })
+	case preview.Unread, viewmodel.FailedUnread:
+		slot.Children(func() { kit.StatusDot(c, unreadTone(st), i18n.T(c, "notification_unread")) })
 	default:
 		// At rest: a small dim dot, so every one has its mark.
 		slot.Children(func() { ui.Box(c).Size(6, 6).Shrink(0).Radius(3).Background(theme.Of(c).MutedForeground.Alpha(0.45)) })
@@ -1077,10 +1097,29 @@ func ageAt(c *ui.Context, t, now time.Time) string {
 	return i18n.T(c, "sidebar_age_days", "count", int(d.Hours()/24))
 }
 
+func unreadTone(status viewmodel.Status) kit.Tone {
+	if status == viewmodel.FailedUnread {
+		return kit.Info
+	}
+	return kit.Positive
+}
+
+// Acknowledge only an explicitly opened result. Focus, redraw and restored
+// selections must not consume a completion that arrived after the last click.
+func (s *State) Acknowledge(cv *viewmodel.Conversation) {
+	if cv == nil || cv.Offline || !cv.Status.IsUnread() {
+		return
+	}
+	if s.Actions != nil && s.Actions.Read != nil {
+		s.Actions.Read(cv, true)
+	}
+}
+
 // show opens a conversation from the sidebar: it selects it on its host and,
 // for the shell, marks that the conversation is to show, also when it is the
 // selected one behind a host or project page.
 func (s *State) show(cv *preview.Conversation) {
+	s.Acknowledge(cv)
 	s.SelectOn(cv.Node, cv.ID)
 	s.shown = true
 }

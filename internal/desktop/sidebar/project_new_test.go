@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/preview"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
 )
@@ -42,9 +43,13 @@ func TestProjectRowNewSession(t *testing.T) {
 	}
 	tt.Move(row.Bounds.X+row.Bounds.W/2, row.Bounds.Y+row.Bounds.H/2)
 	settle()
-	// The top button shares the label; this one sits before the chevron:
-	// the row's end padding, the chevron, the gap, then the button's centre.
-	tt.ClickAt(row.Bounds.X+row.Bounds.W-8-14-8-10, row.Bounds.Y+row.Bounds.H/2)
+	// The toolbar shares the label, and a status dot can shift the row button.
+	label := i18n.In("en", "workspace_new_session")
+	button, ok := tt.Find(label)
+	if !ok || button.Y < row.Bounds.Y || button.Y+button.H > row.Bounds.Y+row.Bounds.H {
+		t.Fatalf("missing %q on hovered project %q: button %v, row %v", label, pr.Name, button, row.Bounds)
+	}
+	tt.ClickAt(button.X+button.W/2, button.Y+button.H/2)
 	settle()
 	if !strings.HasPrefix(s.Selected, pr.ID+"/new-") || !*s.opened("project/" + pr.ID) {
 		t.Fatalf("selected %q, project open %v", s.Selected, *s.opened("project/" + pr.ID))

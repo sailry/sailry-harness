@@ -644,6 +644,26 @@ func testSidebarReordersSessions(t *testing.T) {
 	}
 }
 
+func pickSampleProjectFolder(t *testing.T, a *App, tt *ui.Tester, name string) string {
+	t.Helper()
+	catalog := a.Sidebar.Catalog(a.Data.Hosts[0].ID)
+	path := catalog.Expand("~/Work/" + name)
+	catalog.Add(path, false, 0, picker.CatalogNow)
+	browse := i18n.In("en", "directory_title")
+	clickButton(t, tt, browse)
+	settle(tt)
+	click(t, tt, "Work")
+	tt.Key(0, ui.KeyEnter)
+	settle(tt)
+	click(t, tt, name)
+	clickButton(t, tt, browse)
+	settle(tt)
+	if d := a.Sidebar.Draft(); d.Path != path || d.Name != name {
+		t.Fatalf("folder %q selected path %q and name %q", path, d.Path, d.Name)
+	}
+	return path
+}
+
 func TestProjectEditorAndRemoval(t *testing.T) {
 	a, tt := newFastTester(t)
 	en := func(key string, args ...any) string { return i18n.In("en", key, args...) }
@@ -656,9 +676,7 @@ func TestProjectEditorAndRemoval(t *testing.T) {
 	n := len(a.Data.Projects)
 	a.Sidebar.OpenEditor(nil)
 	tt.Frame()
-	clickField(t, tt, en("project_path"))
-	tt.Type("~/Work/new-tool")
-	tt.Frame()
+	newPath := pickSampleProjectFolder(t, a, tt, "new-tool")
 	click(t, tt, "Save preview")
 	tt.Frame()
 	if len(a.Data.Projects) != n+1 || a.Data.Projects[n].Name != "new-tool" {
@@ -918,7 +936,7 @@ func TestProjectEditorAndRemoval(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	msg := en("project_remove_sample", "name", "~/Work/new-tool")
+	msg := en("project_remove_sample", "name", newPath)
 	if !tt.HasText(msg) {
 		t.Fatalf("the confirmation does not name the project: %q", tt.Texts())
 	}

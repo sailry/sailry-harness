@@ -112,7 +112,7 @@ func (a *App) planStrip(c *ui.Context, room float32) stripPlan {
 				groups[laneWaiting] = append(groups[laneWaiting], cv)
 			case cv.Status == preview.Running:
 				groups[laneRunning] = append(groups[laneRunning], cv)
-			case cv.Status == preview.Unread:
+			case cv.Status.IsUnread():
 				groups[laneCompleted] = append(groups[laneCompleted], cv)
 			}
 		}

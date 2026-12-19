@@ -55,13 +55,13 @@ func (s *State) SessionMenu(c *ui.Context, m *ui.Menu, cv *preview.Conversation)
 		s.TogglePin(cv)
 	}
 	read := t("session_mark_unread")
-	if cv.Status == preview.Unread {
+	if cv.Status.IsUnread() {
 		read = t("session_mark_read")
 	}
 	if m.Item(read).Disabled(cv.Status == preview.Running || cv.Status == preview.Waiting).Chosen() {
 		if s.Actions != nil && s.Actions.Read != nil {
-			s.Actions.Read(cv, cv.Status == preview.Unread)
-		} else if cv.Status == preview.Unread {
+			s.Actions.Read(cv, cv.Status.IsUnread())
+		} else if cv.Status.IsUnread() {
 			cv.Status = preview.Idle
 		} else {
 			cv.Status = preview.Unread
