@@ -120,7 +120,7 @@ func (node *Node) checkCommandModule(command protocol.Command) error {
 		}
 	}
 	switch kind {
-	case "inspect_host", "read_host_metrics", "stop_host_process":
+	case "inspect_host", "update_host", "read_host_metrics", "stop_host_process":
 		if !node.modules.DeviceManagementEnabled() || node.hostSampler == nil {
 			return moduleUnavailable("device")
 		}

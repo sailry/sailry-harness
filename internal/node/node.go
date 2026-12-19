@@ -65,6 +65,8 @@ type Node struct {
 	networkProbes    *networkProbes
 	hostSampler      deviceManager
 	hostInstalls     *host.Installations
+	hostRelease      identity.HostRelease
+	hostUpdates      hostUpdateState
 	hostEnv          hostEnvironment
 	wsl              *wsl.Service
 	ports            *ports.Service

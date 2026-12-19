@@ -262,7 +262,7 @@ func (c *Control) eventLocked(kind string, fields logging.Fields, trace *sentry.
 	}
 	hash := blake3.New(32, nil)
 	hash.Write([]byte(kind))
-	for _, key := range []string{"area", "code", "operation", "origin_operation", "tool", "stage", "reason", "command_stage", "configuration_reason", "reason_code", "cause_code", "upstream_error_class", "package", "plugin_version"} {
+	for _, key := range []string{"area", "code", "operation", "origin_operation", "tool", "stage", "reason", "command_stage", "host_update_stage", "configuration_reason", "reason_code", "cause_code", "upstream_error_class", "package", "plugin_version"} {
 		if value, found := fields[key]; found {
 			encoded, _ := json.Marshal(value)
 			hash.Write([]byte(key))
@@ -297,6 +297,7 @@ func (c *Control) eventLocked(kind string, fields logging.Fields, trace *sentry.
 		{"stage", "sailry.stage"},
 		{"reason", "sailry.reason"},
 		{"command_stage", "sailry.command_stage"},
+		{"host_update_stage", "sailry.host_update_stage"},
 		{"retry_outcome", "sailry.retry_outcome"},
 		{"cause_code", "sailry.cause_code"},
 		{"response_format", "sailry.response_format"},

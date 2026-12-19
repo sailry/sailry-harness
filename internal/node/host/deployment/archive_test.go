@@ -228,6 +228,30 @@ func TestInstalledSuccessorWrapperUpdate(t *testing.T) {
 		return string(output), err
 	}
 	assertVersion("0.1.0")
+	// Fail before and after staging. Neither a silent command nor a malformed
+	// checksum should turn into a bare exit code or disturb the running Host.
+	servicesBefore := string(readInstallerFixture(t, filepath.Join(directory, "services")))
+	for _, test := range []struct{ path, phase string }{
+		{filepath.Join(home, ".local", "lib", "sailry", "sailry-host"), "preflight checks"},
+		{filepath.Join(directory, strings.TrimPrefix(repository, "https://github.com/"), "releases", "download", "v0.1.1", "SHA256SUMS-"+triple), "checksum verification"},
+	} {
+		original := readInstallerFixture(t, test.path)
+		if err := os.Remove(test.path); err != nil {
+			t.Fatal(err)
+		}
+		if test.phase == "checksum verification" {
+			writeInstallerFixture(t, test.path, []byte("invalid manifest\n"))
+		}
+		output, err := runUpdate()
+		if err == nil || output != "Host update failed during "+test.phase+"\n" {
+			t.Fatalf("%s: output=%q, err=%v", test.phase, output, err)
+		}
+		writeInstallerFixture(t, test.path, original)
+		assertVersion("0.1.0")
+		if string(readInstallerFixture(t, filepath.Join(directory, "services"))) != servicesBefore {
+			t.Fatal("failed pre-publication update changed the service")
+		}
+	}
 	if output, err := runUpdate(); err != nil || !strings.Contains(output, "Host updated;") {
 		t.Fatalf("wrapper update: %v\n%s", err, output)
 	}

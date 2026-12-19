@@ -62,7 +62,7 @@ type Tool struct {
 // counters, each with its reason. Every other built-in is counted by name,
 // so a new one needs no entry here.
 var UncountedBuiltins = map[string]string{
-	"set_session_title": "The runtime asks for it once in every session; its count repeats the session count and says nothing about tool use",
+	"set_session_title": "Display-title maintenance can be batched with other work and is not a task tool",
 }
 
 // identifier reports whether value is a lowercase identifier the Node's own

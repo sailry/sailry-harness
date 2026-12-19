@@ -9,6 +9,15 @@ task_default_version=""
 task_binary="$task_package-host"
 task_version=""
 task_update=0
+# Report only fixed phase names. A bare test under set -e otherwise leaves
+# both the command line and the SSH controller with just an exit status.
+task_phase='preflight checks'
+task_report_failure() {
+  if test "$task_update" = 1 && test "$1" != 0; then
+    printf 'Host update failed during %s\n' "$task_phase" >&2 || :
+  fi
+}
+trap 'task_report_failure "$?"' EXIT
 task_network=()
 task_network_mode=""
 while test "$#" -gt 0; do
@@ -104,6 +113,7 @@ task_check_paths() {
 }
 task_check_paths
 if test "$task_select_update" = 1; then
+  task_phase='release selection'
   task_current_version="$("$task_existing/$task_binary" --version)"
   SAILRY_HOST_EXPECT_CURRENT_VERSION="${SAILRY_HOST_EXPECT_CURRENT_VERSION:-$task_current_version}"
   task_version="$("$task_existing/python/bin/python3.12" -I "$task_existing/select-host-release.py" \
@@ -113,6 +123,7 @@ if test "$task_select_update" = 1; then
     exit 0
   fi
 fi
+task_phase='staging directory creation'
 umask 077
 # Shared parents such as /usr/local/libexec stay usable by other software;
 # the program directory itself is published from the private stage.
@@ -190,6 +201,7 @@ task_rollback() {
 task_cleanup() {
   task_status=$?
   trap - EXIT HUP INT TERM
+  task_report_failure "$task_status"
   if test "$task_changing" = 1 && test "$task_complete" = 0; then
     if ! task_rollback; then
       printf 'Host recovery failed; inspect program files at %s and %s\n' "$task_existing" "$task_backup" >&2
@@ -217,6 +229,7 @@ trap task_cleanup EXIT
 trap 'exit 129' HUP
 trap 'exit 130' INT
 trap 'exit 143' TERM
+task_phase='package download'
 task_archive="$task_binary-$task_target.tar.gz"
 task_release="$task_repository/releases/download/v$task_version"
 for task_asset in "$task_archive" "SHA256SUMS-$task_target"; do
@@ -226,6 +239,7 @@ for task_asset in "$task_archive" "SHA256SUMS-$task_target"; do
     exit 1
   fi
 done
+task_phase='checksum verification'
 task_expected="$(awk -v name="$task_archive" '$2 == name || $2 == "./" name {print $1}' "$task_stage/SHA256SUMS-$task_target")"
 test "${#task_expected}" = 64
 case "$task_expected" in *[!0-9a-f]*) echo 'Invalid release checksum' >&2; exit 1 ;; esac
@@ -235,8 +249,10 @@ else
   task_actual="$(shasum -a 256 "$task_stage/$task_archive")"
 fi
 if test "${task_actual%% *}" != "$task_expected"; then echo 'Host checksum does not match' >&2; exit 1; fi
+task_phase='package extraction'
 mkdir "$task_stage/package"
 tar --no-same-owner -xzf "$task_stage/$task_archive" -C "$task_stage/package"
+task_phase='package validation'
 test -x "$task_stage/package/$task_binary"
 test -f "$task_stage/package/$task_package"
 test -f "$task_stage/package/service.sh"
@@ -244,6 +260,7 @@ chmod 700 "$task_stage/package/$task_package" "$task_stage/package/$task_binary"
 test "$("$task_stage/package/$task_binary" --version)" = "Sailry Host $task_version"
 # Share this lock with SSH deployment. Python locks the descriptor owned by
 # this shell, which keeps it through publication, service startup and rollback.
+task_phase='installation lock acquisition'
 exec 9<> "$task_parent/.$task_package-install.lock"
 "$task_stage/package/python/bin/python3.12" -I - <<'PY'
 import fcntl
@@ -253,6 +270,7 @@ try:
 except BlockingIOError:
     sys.exit("Another Host installation or update is in progress")
 PY
+task_phase='installation recheck'
 task_check_paths
 # SSH verifies a paired Host before downloading the release. Compare that
 # version under the shared lock before changing the installation.
@@ -278,6 +296,7 @@ Path(output).write_text(''.join(
 PY
 fi
 if test "$task_update" = 1; then
+  task_phase='backup preparation'
   if test -e "$task_backup" || test -L "$task_backup"; then
     if test -L "$task_backup" || ! test -d "$task_backup" \
       || ! test -x "$task_backup/$task_binary" || ! test -x "$task_backup/$task_package"; then
@@ -288,7 +307,9 @@ if test "$task_update" = 1; then
   fi
   if "$task_existing/$task_package" status >/dev/null 2>&1; then task_active=1; fi
   task_changing=1
+  task_phase='service stop'
   task_stop "$task_existing"
+  task_phase='program replacement'
   mv "$task_existing" "$task_backup"
 fi
 task_changing=1
@@ -304,6 +325,7 @@ fi
 if test "$task_update" = 1; then
   ln -sfn "$task_root/$task_package" "$task_command"
   task_starting=1
+  task_phase='service start'
   "$task_root/$task_package" start
   task_complete=1
   printf 'Host updated; previous files: %s\n' "$task_backup"

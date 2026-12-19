@@ -29,6 +29,7 @@ func (node *Node) initHost(options Options) {
 	if options.HostDeployment != nil {
 		deployment = *options.HostDeployment
 	}
+	node.hostRelease = options.HostRelease
 	deployment.Release = options.HostRelease
 	node.hostInstalls = host.NewInstallations(deployment)
 	node.wsl = wsl.NewServiceForRelease(options.HostRelease)
@@ -36,7 +37,7 @@ func (node *Node) initHost(options Options) {
 
 func hostCommand(kind string) bool {
 	switch kind {
-	case "inspect_host", "read_host_metrics", "read_plugin_memory", "stop_host_process", "list_ssh", "save_ssh", "remove_ssh", "trust_ssh", "check_ssh", "install_host", "update_ssh_host", "read_host_install", "cancel_ssh":
+	case "inspect_host", "update_host", "read_host_metrics", "read_plugin_memory", "stop_host_process", "list_ssh", "save_ssh", "remove_ssh", "trust_ssh", "check_ssh", "install_host", "update_ssh_host", "read_host_install", "cancel_ssh":
 		return true
 	}
 	return sshResourceCommand(kind) || databaseCommand(kind) || wslCommand(kind)
@@ -68,7 +69,7 @@ func (node *Node) dispatchHost(ctx context.Context, caller protocol.NodeID, requ
 	// Plugin scopes reach only the connection commands their declared database
 	// and SSH actions admit; Node inspection and process signals stay with
 	// controllers.
-	if request.Plugin != nil && (request.Command.Kind == "inspect_host" || request.Command.Kind == "read_host_metrics" || request.Command.Kind == "read_plugin_memory" || request.Command.Kind == "stop_host_process") {
+	if request.Plugin != nil && (request.Command.Kind == "inspect_host" || request.Command.Kind == "update_host" || request.Command.Kind == "read_host_metrics" || request.Command.Kind == "read_plugin_memory" || request.Command.Kind == "stop_host_process") {
 		return link.Admission{}, &protocol.Fault{Code: protocol.ErrorCodePermissionDenied, Message: "plugin invocation authority is unavailable"}
 	}
 	if err := node.begin(); err != nil {
@@ -121,6 +122,7 @@ func (node *Node) readHost(ctx context.Context, caller protocol.NodeID, request 
 		value, err := node.hostSampler.Inspect(ctx, node.ID())
 		if err == nil {
 			value.Tools = node.refreshHostTools(ctx)
+			value.SelfUpdate = node.hostUpdates.supported(node.hostRelease, host.SelfUpdateSupported)
 		}
 		return response(protocol.Output{Kind: "host_info", Data: value}, err)
 	case "read_host_metrics":
@@ -215,6 +217,9 @@ func (node *Node) runHost(ctx context.Context, caller protocol.NodeID, request p
 	}
 	if handled, output, err := node.dispatchResource(ctx, caller, request); handled {
 		return output, err
+	}
+	if request.Command.Kind == "update_host" {
+		return node.updateHost(ctx, request)
 	}
 	if input, ok := request.Command.Data.(*protocol.CommandStopHostProcessPayload); ok {
 		err := node.hostSampler.StopProcess(ctx, input.Pid, input.StartedAtSecs, input.Force)
