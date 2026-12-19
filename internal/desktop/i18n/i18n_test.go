@@ -12,8 +12,6 @@ import (
 	"strings"
 	"testing"
 	"testing/fstest"
-
-	"github.com/egoist/mygo/ui"
 )
 
 // The catalogs hold the listed keys and every key the source names.
@@ -221,37 +219,11 @@ func TestPlaceholdersAndMatch(t *testing.T) {
 	}
 }
 
-func TestBindUsesWindowAssembly(t *testing.T) {
-	source := fstest.MapFS{
+func windowTestCatalog() *Catalog {
+	return New(fstest.MapFS{
 		"locales/en.yml":    {Data: []byte("module_title: 'Module for %{name}'\nmodule_status: 'Ready'\n")},
 		"locales/zh-CN.yml": {Data: []byte("module_title: '%{name}的模块'\n")},
-	}
-	assembled := New(source)
-	bound := assembled
-	var first, second, fallback, sharedCopy string
-	a := ui.NewTester(func(c *ui.Context) {
-		Bind(c, bound)
-		first = T(c, "module_title", "name", "Sailry")
-		fallback = T(c, "module_status")
-		sharedCopy = T(c, "settings")
-	}, 100, 100)
-	a.SetLocale("zh-CN")
-	b := ui.NewTester(func(c *ui.Context) {
-		second = T(c, "module_title", "name", "Sailry")
-	}, 100, 100)
-	a.Frame()
-	b.Frame()
-	if first != "Sailry的模块" || fallback != "Ready" || sharedCopy != In("zh-CN", "settings") {
-		t.Fatalf("assembled window: title=%q, fallback=%q, shared=%q", first, fallback, sharedCopy)
-	}
-	if value := In("zh-CN", "module_title"); second != "module_title" || value != "module_title" {
-		t.Fatalf("unassembled window: %q, shared lookup: %q", second, value)
-	}
-	bound = nil
-	a.Frame()
-	if first != "module_title" {
-		t.Fatalf("clearing the assembly retained %q", first)
-	}
+	})
 }
 
 func TestInterfaceCopyKeepsSubstitutions(t *testing.T) {

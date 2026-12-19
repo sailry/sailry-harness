@@ -141,40 +141,26 @@ func preferred(tag string) string {
 	return ""
 }
 
-type catalogKey struct{}
-
-func windowCatalog(c *ui.Context) **Catalog {
-	return ui.Local(c.Root(), catalogKey{}, func() *Catalog { return shared })
-}
-
 // Bind sets the assembly catalog for this window, including its overlays.
-// Call it before building the view. A nil catalog selects the shared copy.
+// Call it at the root before building the view. A nil catalog selects the shared copy.
 func Bind(c *ui.Context, catalog *Catalog) {
-	if bound := windowCatalog(c); bound != nil {
-		if catalog == nil {
-			catalog = shared
-		}
-		*bound = catalog
+	if catalog == nil {
+		catalog = shared
 	}
+	windowCatalog(c, catalog)
 }
 
 // T says key in the frame's language; args are name, value pairs filling
 // %{name}. A key missing from a translation falls back to English, and one
 // missing everywhere shows as itself (Keys and the tests catch that).
 func T(c *ui.Context, key string, args ...any) string {
-	if bound := windowCatalog(c); bound != nil {
-		return (*bound).In(c.Locale(), key, args...)
-	}
-	return In(c.Locale(), key, args...)
+	return windowCatalog(c, nil).In(c.Locale(), key, args...)
 }
 
 // Lookup finds key in the frame's language (falling back to English) and
 // reports whether a translation was defined.
 func Lookup(c *ui.Context, key string, args ...any) (string, bool) {
-	if bound := windowCatalog(c); bound != nil {
-		return (*bound).Lookup(c.Locale(), key, args...)
-	}
-	return shared.Lookup(c.Locale(), key, args...)
+	return windowCatalog(c, nil).Lookup(c.Locale(), key, args...)
 }
 
 // In looks up shared copy without a window.
