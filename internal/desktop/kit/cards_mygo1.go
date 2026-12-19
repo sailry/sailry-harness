@@ -15,7 +15,7 @@ func Grid(c *ui.Context, cards func()) ui.Element {
 
 // ResourceCard opens from its summary. Its actions are separate controls,
 // shown as requested while the pointer or keyboard focus is inside the card.
-func ResourceCard(c *ui.Context, key any, title, description string, tile func(), open func(), actions func(hovered bool)) {
+func ResourceCard(c *ui.Context, key any, title, description string, tile func(), open func(), actions func(active ui.Reader[bool])) {
 	card := CardSurface(c, ui.Row().Key(key).Style(s.MinWidth(0), s.Gap(12), s.Padding(12, 16), s.BorderWidth(1),
 		s.Dynamic(func() s.Attr {
 			p := theme.Of(c)
@@ -49,7 +49,7 @@ func ResourceCard(c *ui.Context, key any, title, description string, tile func()
 		})
 		if actions != nil {
 			ui.Row().Style(s.Shrink(0), s.Gap(8)).Children(func() {
-				ui.Dynamic(func() { actions(active.Get()) })
+				actions(active)
 			})
 		}
 	})

@@ -9,23 +9,6 @@ import (
 // and what the close button does for a dialog with nested views.
 type DialogOptions = kit.DialogOptions
 
-// Dialog hosts module-owned content in the same modal surface as the Shell.
-func Dialog(c *ui.Context, open *bool, content func(), options ...DialogOptions) ui.Element {
-	return kit.Dialog(c, open, content, options...)
-}
-
-// BareDialog hosts custom-framed modal content (such as a brand-header auth
-// sheet) over the Shell's modal backdrop with Escape and backdrop dismissal.
-func BareDialog(c *ui.Context, open *bool, content func()) ui.Element {
-	return kit.BareDialog(c, open, content)
-}
-
-// Popover shows content in a floating frosted panel anchored to anchor while
-// *open is true; pressing outside or Escape closes it.
-func Popover(c *ui.Context, anchor ui.Element, open *bool, content func()) ui.Element {
-	return kit.Popover(c, anchor, open, content)
-}
-
 // Snapped makes a Popover take its laid-out position and size immediately.
 func Snapped(panel ui.Element) ui.Element {
 	return kit.Snapped(panel)
@@ -52,23 +35,4 @@ func DialogHeaderRow(c *ui.Context, fn func()) ui.Element {
 // DialogFooter renders a standard modal action row with consistent top spacing.
 func DialogFooter(c *ui.Context, fn func()) ui.Element {
 	return kit.DialogFooter(c, fn)
-}
-
-// FormDialog hosts a native module's fields inside the Shell's standard dialog.
-// The Shell provides the backdrop, keyboard dismissal, header and action row.
-func FormDialog(c *ui.Context, open *bool, title string, body, actions func()) {
-	w, _ := c.Size()
-	width := float32(380)
-	if w > 0 {
-		width = min(width, max(w-40-2*kit.DialogInset, 0))
-	}
-	kit.Dialog(c, open, func() {
-		ui.Column(c.Key("form")).Width(width).Gap(12).Children(func() {
-			kit.DialogHeader(c, title)
-			body()
-			if actions != nil {
-				kit.DialogFooter(c, actions)
-			}
-		})
-	})
 }

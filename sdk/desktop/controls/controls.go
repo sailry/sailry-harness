@@ -6,6 +6,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/kit"
+	"github.com/sailry/sailry-harness/internal/desktop/style"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
@@ -44,13 +45,13 @@ func Card(c *ui.Context, rows func()) ui.Element { return kit.Card(c, rows) }
 // base at tint, so a theme's window art shows through blurred. base is a
 // palette token, taken as it shows over the window background. It falls
 // back to the opaque base when the system asks for reduced transparency.
-func Frost(c *ui.Context, el ui.Element, base ui.Color, tint float32) ui.Element {
+func Frost(c *ui.Context, el ui.Element, base style.Color, tint float32) ui.Element {
 	return kit.Frost(c, el, base, tint)
 }
 
 // Veil is base as a translucent fill at SurfaceTint without the frost's
 // blur: for surfaces that are many and scroll, over a frosted container.
-func Veil(c *ui.Context, base ui.Color) ui.Color { return kit.Veil(c, base) }
+func Veil(c *ui.Context, base style.Color) style.Color { return kit.Veil(c, base) }
 
 const (
 	// CardTint is the surface cards' glass tint (settings, resource and
@@ -122,11 +123,6 @@ const (
 	MarkdownChat     = kit.Chat
 )
 
-// Markdown renders read-only CommonMark with Kit's themed code blocks, tables, and links.
-func Markdown(c *ui.Context, src string, props MarkdownProps) ui.Element {
-	return kit.Markdown(c, src, props)
-}
-
 // Badge is Kit's small pill label in a tone.
 func Badge(c *ui.Context, text string, tone Tone) ui.Element { return kit.Badge(c, text, tone) }
 
@@ -166,26 +162,13 @@ const (
 
 // DashedBorder returns a clearly legible semantic border color for dashed
 // empty-state boxes across dark and light themes.
-func DashedBorder(p *theme.Palette) ui.Color { return kit.DashedBorder(p) }
+func DashedBorder(p *theme.Palette) style.Color { return kit.DashedBorder(p) }
 
 // Floating applies the same frosted surface as the desktop's menus and popovers.
 func Floating(c *ui.Context, el ui.Element) ui.Element { return kit.Floating(c, el) }
 
-func SwitchRow(c *ui.Context, key any, title, description string, value *bool) bool {
-	return kit.SwitchRow(c, key, title, description, value)
-}
-
-// FormSwitch renders a compact, rounded-bordered toggle field for forms and dialogs.
-func FormSwitch(c *ui.Context, key any, title, description string, on *bool, disabled bool) bool {
-	return kit.FormSwitch(c, key, title, description, on, disabled)
-}
-
 func WideRow(c *ui.Context, key any, title, description string, control func()) ui.Element {
 	return kit.WideRow(c, key, title, description, control)
-}
-
-func SelectField(c *ui.Context, id string, chosen *string, props SelectProps) (ui.Element, bool) {
-	return kit.SelectField(c, id, chosen, props)
 }
 
 func PrimaryBusy(c *ui.Context, label string, disabled, busy bool) ui.Element {
@@ -270,13 +253,6 @@ func BauhausAvatar(c *ui.Context, seed string, size float32) ui.Element {
 // identifier, or the owner's default for "".
 type AvatarPickerProps = kit.AvatarPickerProps
 
-// AvatarPicker is an editor's avatar button: the avatar as it looks now,
-// opening a popover of generated pictures, Default and Shuffle, to choose
-// from. Choosing sets *avatar; the editor's Save stores it.
-func AvatarPicker(c *ui.Context, key any, avatar *string, props AvatarPickerProps) ui.Element {
-	return kit.AvatarPicker(c, key, avatar, props)
-}
-
 // AvatarSeed is the seed an avatar identifier names, false for "" or any
 // other value.
 func AvatarSeed(avatar string) (string, bool) { return protocol.RoleAvatarSeed(avatar) }
@@ -358,12 +334,6 @@ func BotAvatarFor(seed string) string { return kit.BotAvatarFor(seed) }
 
 // BotAvatarPickerProps is what a BotAvatarPicker shows.
 type BotAvatarPickerProps = kit.BotAvatarPickerProps
-
-// BotAvatarPicker is a Bot editor's avatar button, opening a moving
-// preview, the shapes and the colors. Choosing sets *avatar.
-func BotAvatarPicker(c *ui.Context, key any, avatar *string, props BotAvatarPickerProps) ui.Element {
-	return kit.BotAvatarPicker(c, key, avatar, props)
-}
 
 // InspectorSpace is the space between an inspector pane's sections.
 const InspectorSpace = kit.InspectorSpace

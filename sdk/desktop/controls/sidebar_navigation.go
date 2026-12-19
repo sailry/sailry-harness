@@ -18,11 +18,6 @@ func SidebarTree(c *ui.Context, children func()) { kit.SidebarTree(c, children) 
 // SidebarTreeGuide uses the same guide inside a native tree item group.
 func SidebarTreeGuide(c *ui.Context, center float32) { kit.SidebarTreeGuide(c, center) }
 
-// SidebarSearch draws a full-width filter with an inset clear and close action.
-func SidebarSearch(c *ui.Context, query *string, open *bool, label, placeholder, closeLabel string) {
-	kit.SidebarSearch(c, query, open, label, placeholder, closeLabel)
-}
-
 // SidebarEmptyRow aligns a non-interactive hint with the child labels.
 func SidebarEmptyRow(c *ui.Context, text string) { kit.SidebarEmptyRow(c, text) }
 

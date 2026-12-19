@@ -24,33 +24,16 @@ const (
 	SizeSmall = kit.SizeSmall
 )
 
-func Code(c *ui.Context, box ui.Element, text string, opts CodeOptions) { kit.Code(c, box, text, opts) }
-func Diff(c *ui.Context, box ui.Element, old, next string, opts DiffOptions) {
-	kit.Diff(c, box, old, next, opts)
-}
 func CommitGraph(c *ui.Context, label string, commits []GraphCommit) (ui.Element, bool) {
 	return crychic.CommitGraph(c, label, commits)
 }
 func CommitGraphPad(c *ui.Context) float32              { return crychic.CommitGraphPad(c) }
 func CommitGraphLanes(c *ui.Context, lanes int) float32 { return crychic.CommitGraphLanes(c, lanes) }
 func CommitGraphRows(c *ui.Context) (float32, float32)  { return crychic.CommitGraphRows(c) }
-func Command(c *ui.Context, key any, open *bool, query *string, index *int, items []CommandItem, props CommandProps, pick func(int)) {
-	kit.Command(c, key, open, query, index, items, props, pick)
-}
-func AlertDialog(c *ui.Context, open *bool, title, message string, buttons ...string) int {
-	return kit.AlertDialog(c, open, title, message, buttons...)
-}
 
 // Confirmation is a native confirmation: its buttons, the default and the
 // cancelling one, and those that destroy something.
 type Confirmation = kit.Confirmation
-
-// Confirm asks through the system's dialog, as AlertDialog does, with the
-// default, cancel and destructive buttons chosen. It returns the button
-// pressed, -1 while the dialog waits.
-func Confirm(c *ui.Context, open *bool, request Confirmation) int {
-	return kit.Confirm(c, open, request)
-}
 
 func BusyAction(c *ui.Context, label string) ui.Element { return kit.BusyAction(c, label) }
 func IconLook(c *ui.Context, b ui.Element, icon *ui.SVG, label, hint string, size float32, selected bool) {
@@ -78,9 +61,6 @@ func Secondary(c *ui.Context, label string) ui.Element { return kit.Secondary(c,
 // SecondaryIcon is Secondary with a leading icon before its label.
 func SecondaryIcon(c *ui.Context, icon *ui.SVG, label string) ui.Element {
 	return kit.SecondaryIcon(c, icon, label)
-}
-func Segmented(c *ui.Context, key any, selected *int, options []string, props SegmentedProps) ui.Element {
-	return kit.Segmented(c, key, selected, options, props)
 }
 func SplitButton(c *ui.Context, id, label, more string, props SplitProps, build func(*Menu)) ui.Element {
 	return kit.SplitButton(c, id, label, more, props, build)

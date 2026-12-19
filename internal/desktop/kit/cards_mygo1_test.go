@@ -19,10 +19,10 @@ func TestResourceCardGridAndActions(t *testing.T) {
 		ui.Column().Style(s.Size(s.Fill), s.Padding(10)).Children(func() {
 			ui.Button("Before")
 			Grid(c, func() {
-				ResourceCard(c, "one", "First", "Summary", nil, func() { opened++ }, func(active bool) {
-					if active {
+				ResourceCard(c, "one", "First", "Summary", nil, func() { opened++ }, func(active ui.Reader[bool]) {
+					ui.Show(active.Get, func() {
 						ui.Button("Edit").OnClick(func() { edited++ })
-					}
+					})
 				})
 				ResourceCard(c, "two", "Second", "Description", nil, nil, nil)
 				ResourceCard(c, "three", "Third", "Description", nil, nil, nil)

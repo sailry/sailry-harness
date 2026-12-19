@@ -2,6 +2,7 @@ package viewapi
 
 import (
 	"github.com/egoist/mygo/ui"
+	"github.com/sailry/sailry-harness/internal/desktop/style"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
@@ -33,7 +34,7 @@ type DirectoryOptions struct {
 	Title string
 	// Actions draws the header's actions, in color: the page's sort menu,
 	// add button and the like. Nil leaves the header without any.
-	Actions func(c *ui.Context, color ui.Color)
+	Actions func(c *ui.Context, color style.Color)
 	// Menu adds items to a project row's Shell menu, as DrawDirectoryMenu's.
 	Menu func(protocol.ProjectID, *ui.Menu) bool
 	// Children draws an open project's tree.
