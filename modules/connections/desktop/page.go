@@ -24,6 +24,7 @@ func render(c *ui.Context, s *settings.State) {
 	m := s.Model
 	pr := m.ConnectionForm()
 	kit.Group(c, "executors", i18n.T(c, "connections_hosts"), "", func() {
+		m.CheckHostsButton(c)
 		kit.Secondary(c.Key("join"), i18n.T(c, "connections_share_executor")).OnClick(s.JoinExecutor)
 		label := i18n.T(c, "connections_add_executor")
 		kit.Primary(c.Key("add"), label, false).Children(func() { ui.Text(c, label).FontSize(kit.RowFont) }).OnClick(s.AddHost)
@@ -35,6 +36,7 @@ func render(c *ui.Context, s *settings.State) {
 	joinExecutor(c, m)
 	connectPhone(c, m)
 	connectionDialogs(c, m)
+	pr.Rename.Dialog(c, m.ConnectionActions)
 	if d := pr.Revoking; d != nil {
 		open := true
 		// Removing the pairing tells the device to forget this one.
@@ -59,9 +61,13 @@ func devices(c *ui.Context, m *settings.Model, execution bool) {
 	form := m.ConnectionForm()
 	p := theme.Of(c)
 	var list []viewmodel.Device
+	counts := viewmodel.HostNameCounts{}
 	for _, d := range m.Devices {
 		if !d.Local && !d.Controller && d.Execution == execution {
 			list = append(list, d)
+			if execution {
+				counts[d.Name]++
+			}
 		}
 	}
 	if len(list) == 0 {
@@ -70,10 +76,14 @@ func devices(c *ui.Context, m *settings.Model, execution bool) {
 	}
 	kit.Card(c, func() {
 		for _, d := range list {
+			canRename := execution && m.ConnectionActions != nil && m.ConnectionActions.RenameHost != nil && !form.Status.Revoking[d.ID]
 			row := ui.Row(c.Key(d.ID)).Padding(12, 0).Gap(12)
 			row.ContextMenu(func(menu *ui.Menu) {
 				if execution && m.ConnectionActions != nil && m.ConnectionActions.Inspect != nil && menu.Item(i18n.T(c, "workspace_host")).Chosen() {
 					m.ConnectionActions.Inspect(d)
+				}
+				if canRename && menu.Item(i18n.T(c, "workspace_rename")).Chosen() {
+					form.Rename.Open(d.ID, d.Name)
 				}
 				if menu.Item(i18n.T(c, "connections_copy_id")).Chosen() {
 					c.WriteClipboard(d.ID)
@@ -81,6 +91,9 @@ func devices(c *ui.Context, m *settings.Model, execution bool) {
 			})
 			row.Children(func() {
 				system, release := deviceFacts(d, i18n.T(c, "app"))
+				if execution {
+					release = m.HostUpdateVersion(c, d)
+				}
 				var badge func()
 				if release != "" {
 					badge = func() { kit.Tags(c, release) }
@@ -88,7 +101,7 @@ func devices(c *ui.Context, m *settings.Model, execution bool) {
 				if execution {
 					system = syncSummary(c, d)
 				}
-				kit.MediaRow(c, deviceName(c, d), system, func() {
+				kit.MediaRow(c, counts.Label(deviceName(c, d), d.ID), system, func() {
 					ui.Icon(c, platformIcon(d)).FontSize(20).TextColor(p.Foreground)
 				}, badge)
 				ui.Row(c).Shrink(0).Gap(12).Children(func() {
@@ -109,6 +122,9 @@ func devices(c *ui.Context, m *settings.Model, execution bool) {
 						ui.Box(c).Size(c.Theme().Space(2), c.Theme().Space(2)).Radius(999).Background(tint)
 						ui.Text(c, text).FontSize(kit.RowFont)
 					})
+					if execution {
+						m.HostUpdateButton(c, d)
+					}
 					ui.Row(c).Width(28).Justify(ui.End).Children(func() {
 						// A pairing being removed cannot be removed again.
 						if form.Status.Revoking[d.ID] {
@@ -122,6 +138,9 @@ func devices(c *ui.Context, m *settings.Model, execution bool) {
 						}, func(menu *kit.Menu) {
 							if execution && m.ConnectionActions != nil && m.ConnectionActions.Inspect != nil && menu.Item(i18n.T(c, "workspace_host")).Chosen() {
 								m.ConnectionActions.Inspect(d)
+							}
+							if canRename && menu.Item(i18n.T(c, "workspace_rename")).Chosen() {
+								form.Rename.Open(d.ID, d.Name)
 							}
 							if menu.Item(i18n.T(c, "live_revoke")).Danger().Chosen() {
 								form.Revoking = &d

@@ -12,15 +12,27 @@ type ConnectionDraft struct {
 	Distribution                              string // WSL
 }
 
+// HostUpdateRow is a comparable snapshot. An empty Phase hides the action.
+// Error and Stage are optional translation keys. Busy includes active terminals.
+type HostUpdateRow struct {
+	Phase, Current, Target, Error, Stage string
+	Busy, Offline                        bool
+}
+
 type ConnectionActions struct {
 	// Inspect opens a device monitor; it does not select a configuration Node.
 	Inspect     func(viewmodel.Device)
+	RenameHost  func(id, alias string) bool
 	Add         func(ConnectionDraft, func(bool))
 	CheckStatus func(func(bool))
 	Revoke      func(viewmodel.Device)
 	SaveNetwork func(*NetworkEditor)
 	BrowseKey   func(func(string))
 	RetryShare  func()
+
+	HostUpdate    func(id string) HostUpdateRow
+	CheckHosts    func()
+	RunHostUpdate func(id string, expected HostUpdateRow)
 }
 
 type ShareState struct {
@@ -75,6 +87,7 @@ func (m *Model) CloseShare() {
 func (m *Model) CloseConnectionDialogs() {
 	m.pairing.AddOpen, m.pairing.JoinOpen, m.pairing.PhoneOpen = false, false, false
 	m.NetworkEditor = nil
+	m.pairing.Rename = HostRename{}
 }
 
 func (m *Model) SetConnectionNetwork(relay int, address string) {

@@ -44,6 +44,7 @@ func (d *Data) TerminalFontFamily() string { return strings.TrimSpace(d.Terminal
 func (d *Data) TerminalPasteProtection() bool { return d.Terminal.PasteProtection }
 
 type Device struct {
+	Alias     string  `json:"alias,omitempty"` // Local display override, separate from the reported name.
 	Name      *string `json:"name"`
 	Execution bool    `json:"execution"`
 	Platform  *string `json:"platform"`

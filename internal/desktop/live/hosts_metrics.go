@@ -14,19 +14,37 @@ import (
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
-// A Node without a monitor rejects both probes. Remember the capability
-// until reconnect so an open host page never retries it every second.
-func (state *liveHost) disableMonitor() {
-	state.view.MonitorUnavailable = true
-	state.info, state.infoSnapTools, state.infoError = nil, nil, ""
-	state.view.Metrics, state.view.MetricsError = nil, ""
-	state.sample, state.metrics, state.metricsError = nil, nil, ""
+// Cancel both probes and reject results already queued for the previous monitor.
+func (state *liveHost) cancelMonitorProbes() {
+	if state.infoCancel != nil {
+		state.infoCancel()
+		state.infoCancel = nil
+	}
+	state.infoPending = false
 	if state.metricsCancel != nil {
 		state.metricsCancel()
 		state.metricsCancel = nil
 	}
 	state.metricsEpoch++
 	state.metricsDemand, state.metricsPending = false, false
+}
+
+// A missing monitor or denied access applies to both probes until reconnect.
+// Transient errors keep their normal retry and reporting paths.
+func (state *liveHost) disableMonitorOnFault(err error) bool {
+	code := faultCode(err)
+	if code != protocol.ErrorCodeNotConfigured && code != protocol.ErrorCodePermissionDenied {
+		return false
+	}
+	state.cancelMonitorProbes()
+	state.view.MonitorUnavailable = true
+	state.monitorDenied = code == protocol.ErrorCodePermissionDenied
+	state.info, state.infoSnapTools, state.infoError = nil, nil, ""
+	state.view.Detail, state.view.Runtime.Known = "host_unknown", false
+	state.view.Runtime.Uptime, state.view.Runtime.NodeUptime = -1, -1
+	state.view.Metrics, state.view.MetricsError = nil, ""
+	state.sample, state.metrics, state.metricsError = nil, nil, ""
+	return true
 }
 
 func (r *Runtime) hostMetricsFrame(c *ui.Context, state *liveHost, demand, detailed bool) {
@@ -57,6 +75,9 @@ func (r *Runtime) hostMetricsFrame(c *ui.Context, state *liveHost, demand, detai
 }
 
 func (r *Runtime) readHostMetrics(state *liveHost, detailed bool) {
+	if state.view.MonitorUnavailable || state.owner == nil || state.metricsPending {
+		return
+	}
 	owner := state.owner
 	ctx, cancel := context.WithCancel(owner.ctx)
 	state.metricsCancel = cancel
@@ -75,8 +96,7 @@ func (r *Runtime) readHostMetrics(state *liveHost, detailed bool) {
 			}
 			state.metricsPending, state.metricsCancel = false, nil
 			state.metricsNext = c.Now().Add(time.Second)
-			if faultCode(err) == protocol.ErrorCodeNotConfigured {
-				state.disableMonitor()
+			if state.disableMonitorOnFault(err) {
 				return
 			}
 			if err != nil {

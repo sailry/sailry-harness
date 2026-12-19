@@ -13,17 +13,18 @@ import (
 )
 
 type networkPeer struct {
-	rememberedName string
-	trust          link.PeerTrust
-	address        link.EndpointAddress
-	info           link.PeerInfo
-	controller     *client.Client
-	connection     link.ConnectionInfo
-	online         bool
-	inspecting     bool
-	err            error
-	cancel         context.CancelFunc
-	release        func()
+	rememberedName        string
+	trust                 link.PeerTrust
+	address               link.EndpointAddress
+	info                  link.PeerInfo
+	controller            *client.Client
+	connection            link.ConnectionInfo
+	online                bool
+	inspecting            bool
+	inspection, inspected uint64 // Only a fresh completed inspection can confirm a restart.
+	err                   error
+	cancel                context.CancelFunc
+	release               func()
 }
 
 type Network struct {
@@ -196,6 +197,7 @@ func (network *Network) inspect(id protocol.NodeID) {
 		return
 	}
 	peer.inspecting = true
+	peer.inspection++
 	address := peer.address
 	legacy := peer.trust.Legacy && peer.trust.Direction == link.DirectionBoth
 	network.workers.Add(1)
@@ -242,6 +244,7 @@ func (network *Network) inspect(id protocol.NodeID) {
 		}
 		if retained {
 			peer.inspecting, peer.err, peer.online = false, err, err == nil
+			peer.inspected = peer.inspection
 			if create && err == nil && outbound {
 				peer.controller = controller
 				peer.release = controller.OnChange(network.changed)

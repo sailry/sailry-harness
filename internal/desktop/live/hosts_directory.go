@@ -134,8 +134,15 @@ func peerDisplayName(peer networkPeer) string {
 	return shortNodeID(idStr)
 }
 
+func (r *Runtime) hostAlias(id string) string {
+	if r.Preferences != nil && r.Preferences.Data.Devices != nil {
+		return (*r.Preferences.Data.Devices)[id].Alias
+	}
+	return ""
+}
+
 // canonicalHostName resolves the canonical name for node: localHostNameKey for
-// the local device, otherwise the best known peer/catalog/remembered name, and
+// the local device, otherwise a local alias, the best peer/catalog/remembered name, or
 // shortNodeID when no name has ever been observed.
 func (r *Runtime) canonicalHostName(id protocol.NodeID, peer *networkPeer) string {
 	root := r.localRuntime()
@@ -144,6 +151,9 @@ func (r *Runtime) canonicalHostName(id protocol.NodeID, peer *networkPeer) strin
 		return localHostNameKey
 	}
 	idStr := id.String()
+	if alias := root.hostAlias(idStr); alias != "" {
+		return alias
+	}
 	if state := root.hosts[idStr]; state != nil && state.info != nil && state.info.Name != nil {
 		if name, ok := usableRemoteHostName(*state.info.Name, idStr); ok {
 			return name
@@ -468,6 +478,16 @@ func (r *Runtime) rememberedHostNames() map[protocol.NodeID]string {
 		record(id, state.view.Name)
 		if state.info != nil && state.info.Name != nil {
 			record(id, *state.info.Name)
+		}
+	}
+	// Apply local aliases last, including hosts absent from the live directory.
+	if root.Preferences != nil && root.Preferences.Data.Devices != nil {
+		for idStr, dev := range *root.Preferences.Data.Devices {
+			if dev.Alias != "" {
+				if id, ok := parseNodeIDString(idStr); ok {
+					record(id, dev.Alias)
+				}
+			}
 		}
 	}
 	return names

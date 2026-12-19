@@ -465,8 +465,32 @@ func (r *Runtime) toastSSH(c *ui.Context, err error, updating, uncertain bool) {
 	}
 	kit.RecordFailure("desktop", operation, tone, err)
 	if updating || !r.addFailed(tone, key, err) {
-		kit.Toast(c, tone, i18n.T(c, key))
+		message := i18n.T(c, key)
+		if key == "live_update_failed" && faultCode(err) == protocol.ErrorCodeUnavailable {
+			if label := sshUpdateStageLabel(faultMessage(err)); label != "" {
+				message += ": " + i18n.T(c, label)
+			}
+		}
+		kit.Toast(c, tone, message)
 	}
+}
+
+func sshUpdateStageLabel(message string) string {
+	switch protocol.HostUpdateStage(message) {
+	case "host_check":
+		return "host_install_detecting"
+	case "release_check":
+		return "updates_check"
+	case "download":
+		return "updates_download"
+	case "verification":
+		return "live_update_verifying"
+	case "restart":
+		return "updates_restart"
+	case "installation":
+		return "host_install_installing"
+	}
+	return ""
 }
 
 // addFailed has the Add host dialog, while it is open, say how its attempt

@@ -3,6 +3,7 @@ package live
 import (
 	"errors"
 	"strings"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/host"
@@ -18,8 +19,15 @@ import (
 )
 
 type hostUpdate struct {
-	form  bool
-	draft settings.ConnectionDraft
+	form                                             bool
+	draft                                            settings.ConnectionDraft
+	online, paired, waiting, preparing, checkPending bool
+	lastCheck, verifiedUntil, nextVerify, deadline   time.Time
+	inspection                                       uint64
+	verifiedTarget, failure                          string
+	activityOwner                                    *Runtime
+	activityRev                                      uint64
+	busy, known                                      bool
 }
 
 func hostUpdateAvailable(current, target string) bool {
@@ -51,8 +59,25 @@ func (r *Runtime) advanceHostUpdate(id string, expected host.Update) {
 	if state == nil || state.view.Update == nil || *state.view.Update != expected {
 		return
 	}
+	if u := state.update; u != nil && (u.waiting || u.preparing || u.verifiedTarget != "") {
+		return
+	}
 	action, _, ok := expected.Primary()
 	if !ok || state.install != nil && (state.install.active || state.install.running) {
+		return
+	}
+	if !state.view.Local {
+		switch action {
+		case host.Check:
+			r.refreshHostRelease(state, true)
+		case host.Download:
+			state.view.Update.Phase = host.Staged
+		case host.Apply:
+			row := r.connectionUpdateRow(id)
+			if row.Phase == "available" || row.Phase == "retry" {
+				r.runConnectionUpdate(id, row)
+			}
+		}
 		return
 	}
 	if state.install != nil && (state.install.uncertain || state.install.partial || state.install.networkFix != nil) {

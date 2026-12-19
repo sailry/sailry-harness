@@ -1,7 +1,7 @@
 // Package host is a host's page: the header with the host's status and
 // uptimes, its platform and versions, the monitor (processor, memory,
-// utilization, network, disks, storage and processes) and the running
-// sessions, with the update dialog, the port forwards and the metrics
+// utilization, network, disks, storage and processes),
+// the update dialog, port forwards and the metrics
 // summary in the right column.
 package host
 
@@ -28,9 +28,7 @@ type Host struct {
 	// Offline is whether a live host's Node is not connected: its page keeps
 	// what is known and samples nothing.
 	Offline bool
-	// Activity is the host's running and waiting sessions.
-	Activity []Activity
-	Runtime  Runtime
+	Runtime Runtime
 	// Update is nil for a host that does not update from here (this one).
 	Update *Update
 	// MonitorUnavailable is set when the connected Node omits system monitoring.
@@ -46,16 +44,6 @@ type Host struct {
 	// Stopping is whether a request to end one of the host's processes
 	// runs: no other is sent meanwhile.
 	Stopping bool
-}
-
-// Activity is a running or waiting session.
-type Activity struct {
-	Session  string // the conversation it opens
-	Title    string
-	Location string // project / branch
-	Model    string // "" for none
-	Status   string // i18n key: approval_pending or the phase's label
-	Waiting  bool
 }
 
 // Runtime is what the host's Node tells of itself: empty fields are unknown.

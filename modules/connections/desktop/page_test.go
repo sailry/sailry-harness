@@ -56,6 +56,39 @@ func TestConnectionRelayLabelsOnlyShowMeasuredLatency(t *testing.T) {
 	}
 }
 
+func TestConnectionHostUpdateEntry(t *testing.T) {
+	state := settings.New()
+	state.Devices = []viewmodel.Device{{ID: "remote", Name: "Builder", Execution: true, Online: true}, {ID: "phone", Name: "Mobile"}}
+	checks, prompts := 0, 0
+	state.ConnectionActions = &settings.ConnectionActions{
+		HostUpdate: func(id string) settings.HostUpdateRow {
+			if id != "remote" {
+				t.Fatal(id)
+			}
+			return settings.HostUpdateRow{Phase: "available", Current: "1.2.3", Target: "1.2.4"}
+		},
+		CheckHosts:    func() { checks++ },
+		RunHostUpdate: func(string, settings.HostUpdateRow) { t.Fatal("update without confirmation") },
+	}
+	tt := ui.NewTester(func(c *ui.Context) {
+		i18n.Bind(c, testCatalog)
+		theme.Apply(c, "", theme.Dark)
+		kit.BindConfirmations(c, func(prompt kit.Confirmation, answer func(int)) { prompts++ })
+		ui.Column(c).Fill().Padding(24).Children(func() { Page().Render(c, state) })
+	}, 720, 780)
+	tt.SetLocale("en")
+	tt.Frame()
+	for _, key := range []string{"host_update_check_all", "host_update"} {
+		if err := tt.Click(testCatalog.In("en", key)); err != nil {
+			t.Fatal(err, tt.Texts())
+		}
+		tt.Frame()
+	}
+	if checks != 1 || prompts != 1 {
+		t.Fatal(checks, prompts, tt.Texts())
+	}
+}
+
 func TestConnectionsDeviceMonitor(t *testing.T) {
 	for _, device := range []viewmodel.Device{
 		{ID: "remote", Name: "Remote computer", Execution: true},
@@ -517,5 +550,46 @@ func TestRelayChoicesNeverUseRawAddressesAsLabels(t *testing.T) {
 		if !tt.HasText("U.S. West") {
 			t.Errorf("named relay hidden: %q", tt.Texts())
 		}
+	}
+}
+
+func TestConnectionsRenameHost(t *testing.T) {
+	state := settings.New()
+	state.Devices = []viewmodel.Device{
+		{ID: "01234567abcd", Name: "debian", Execution: true},
+		{ID: "98765432dcba", Name: "debian", Execution: true},
+	}
+	var id, alias string
+	state.ConnectionActions = &settings.ConnectionActions{RenameHost: func(target, name string) bool {
+		id, alias = target, name
+		return true
+	}}
+	tt := ui.NewTester(func(c *ui.Context) {
+		i18n.Bind(c, testCatalog)
+		ui.Column(c).Fill().Padding(24).Children(func() { Page().Render(c, state) })
+	}, 900, 800)
+	tt.SetLocale("en")
+	tt.Frame()
+	if !tt.HasText("debian (01234567)") || !tt.HasText("debian (98765432)") {
+		t.Fatal(tt.Texts())
+	}
+	click := func(role ui.Role, key string) {
+		t.Helper()
+		info, ok := tt.AccessByRole(role, testCatalog.In("en", key))
+		if !ok {
+			t.Fatalf("missing %s: %q", key, tt.Texts())
+		}
+		tt.ClickAt(info.Bounds.X+info.Bounds.W/2, info.Bounds.Y+info.Bounds.H/2)
+		tt.Advance(250 * time.Millisecond)
+	}
+	click(ui.RoleMenuButton, "more")
+	click(ui.RoleMenuItem, "workspace_rename")
+	click(ui.RoleTextField, "settings_name")
+	tt.Key(ui.Cmd, ui.KeyA)
+	tt.Type("  Build lab  ")
+	tt.Frame()
+	click(ui.RoleButton, "settings_save")
+	if id != "01234567abcd" || alias != "Build lab" {
+		t.Fatalf("saved %q for %q", alias, id)
 	}
 }

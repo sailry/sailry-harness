@@ -20,6 +20,22 @@ import (
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
+func TestSSHUpdateStageLabel(t *testing.T) {
+	for message, want := range map[string]string{
+		"Host update failed during preflight checks":           "host_install_detecting",
+		"Host release metadata is invalid":                     "updates_check",
+		"Host update failed during installer download":         "updates_download",
+		"Host update failed during checksum verification":      "live_update_verifying",
+		"Host update failed during service start":              "updates_restart",
+		"Host update failed during program replacement":        "host_install_installing",
+		"Host update failed during preflight checks: /private": "",
+	} {
+		if label := sshUpdateStageLabel(message); label != want {
+			t.Fatalf("%q: got %q, want %q", message, label, want)
+		}
+	}
+}
+
 // testSSHHostInstall covers the Add host dialog against a Node: each step is
 // sent once, a refused login is a plain failure, an uncertain installation is
 // checked by its receipt instead of being sent again, a secret left blank

@@ -28,6 +28,8 @@ type liveHost struct {
 	info          *protocol.HostInfo
 	infoSnapTools []protocol.HostTool
 	infoPending   bool
+	infoCancel    context.CancelFunc
+	monitorDenied bool
 	infoNext      time.Time
 	infoError     string
 	// linkError is why the Link does not reach the host now, "" once it
@@ -43,12 +45,9 @@ type liveHost struct {
 	sample         *protocol.HostMetricsSample
 	// metrics is the last sample as the page shows it, whose history the
 	// next one continues (host.Metrics.Follow).
-	metrics        *host.Metrics
-	install        *sshInstallation
-	update         *hostUpdate
-	active         []hostActivity
-	activeOwner    *Runtime
-	activeRevision uint64
+	metrics *host.Metrics
+	install *sshInstallation
+	update  *hostUpdate
 
 	projectedOwner         *Runtime
 	projectedRev           uint64
@@ -146,12 +145,6 @@ func (r *Runtime) hostsNeedProject(d *viewmodel.Data) bool {
 	return false
 }
 
-// hostActivity is a session that runs or waits in its Node snapshot.
-type hostActivity struct {
-	session protocol.Session
-	waiting bool
-}
-
 func (r *Runtime) initHosts() {
 	if r.parent != nil {
 		return
@@ -168,11 +161,7 @@ func (r *Runtime) closeHosts() {
 		return
 	}
 	for _, state := range r.hosts {
-		if state.metricsCancel != nil {
-			state.metricsCancel()
-			state.metricsCancel = nil
-		}
-		state.metricsEpoch++
+		state.cancelMonitorProbes()
 	}
 }
 
@@ -189,14 +178,9 @@ func (r *Runtime) ensureHost(id string, owner *Runtime, local bool) *liveHost {
 		}
 		r.hosts[id] = state
 	}
-	if state.owner != owner || state.view.MonitorUnavailable && !state.projectedConnected && owner != nil && owner.controller.Connected() {
-		state.view.MonitorUnavailable = false
-		if state.metricsCancel != nil {
-			state.metricsCancel()
-			state.metricsCancel = nil
-		}
-		state.metricsEpoch++
-		state.metricsPending, state.infoPending = false, false
+	if state.owner != owner || !state.projectedConnected && owner != nil && owner.controller.Connected() {
+		state.cancelMonitorProbes()
+		state.view.MonitorUnavailable, state.monitorDenied = false, false
 		state.metricsNext, state.infoNext = time.Time{}, time.Time{}
 		state.owner = owner
 	}
@@ -222,6 +206,11 @@ func (r *Runtime) projectHosts(d *viewmodel.Data) {
 	}
 	order := []string{localID}
 	peerClients := map[string]*client.Client{}
+	for _, state := range r.hosts {
+		if state.update != nil {
+			state.update.paired = false
+		}
+	}
 	if r.network != nil {
 		devices := map[string]viewmodel.Device{}
 		for _, device := range r.projectDevices() {
@@ -238,6 +227,10 @@ func (r *Runtime) projectHosts(d *viewmodel.Data) {
 			}
 			state := r.ensureHost(id, r.bindings[id], false)
 			state.node = peer.address.ID
+			if state.update != nil {
+				state.update.paired = peer.trust.Direction.AllowsOutbound()
+			}
+			state.view.Name = shortNodeID(id)
 			if device.Name != "" {
 				state.view.Name = device.Name
 			}
@@ -268,6 +261,7 @@ func (r *Runtime) projectHosts(d *viewmodel.Data) {
 			}
 			state := r.ensureHost(id, r.bindings[id], false)
 			state.node = source.Node
+			state.view.Name = shortNodeID(id)
 			if source.Name != "" {
 				state.view.Name = source.Name
 			}
@@ -281,7 +275,10 @@ func (r *Runtime) projectHosts(d *viewmodel.Data) {
 	d.Hosts = nil
 	for _, id := range order {
 		state := r.hosts[id]
-		r.projectHost(state, d)
+		projectHost(state)
+		if alias := r.hostAlias(id); !state.view.Local && alias != "" {
+			state.view.Name = alias
+		}
 		present[id] = state.view
 		name := state.view.Name
 		if state.view.Local {
@@ -307,9 +304,7 @@ func (r *Runtime) projectHosts(d *viewmodel.Data) {
 	}
 	for id, state := range r.hosts {
 		if present[id] == nil && (state.install == nil || !state.install.active) {
-			if state.metricsCancel != nil {
-				state.metricsCancel()
-			}
+			state.cancelMonitorProbes()
 			delete(r.hosts, id)
 		}
 	}
@@ -366,9 +361,8 @@ func hostLinkError(err error) string {
 // hostOS is a platform's family, the one every view marks a host by.
 func hostOS(value string) string { return icons.Family(value) }
 
-func (r *Runtime) projectHost(state *liveHost, d *viewmodel.Data) {
+func projectHost(state *liveHost) {
 	view := state.view
-	view.Activity = nil
 	view.Runtime.Error = state.infoError
 	if state.linkError != "" {
 		view.Runtime.Error = state.linkError
@@ -403,48 +397,6 @@ func (r *Runtime) projectHost(state *liveHost, d *viewmodel.Data) {
 		view.Runtime.Known = true
 	}
 	view.Offline = state.owner == nil || !state.owner.controller.Connected()
-	if state.owner == nil {
-		return
-	}
-	snapshot, revision := state.owner.snapshotAt()
-	// The lanes follow from the Node snapshot alone and are found once for each.
-	if state.activeOwner != state.owner || state.activeRevision != revision {
-		state.active, state.activeOwner, state.activeRevision = nil, state.owner, revision
-		lanes := client.AggregateLanes(snapshot.Sessions)
-		for i, session := range snapshot.Sessions {
-			if session.Delegation != nil || session.Archived {
-				continue
-			}
-			if lane := lanes[i]; lane == client.LaneRunning || lane == client.LaneWaiting {
-				state.active = append(state.active, hostActivity{session: session, waiting: lane == client.LaneWaiting})
-			}
-		}
-	}
-	for _, active := range state.active {
-		session := active.session
-		if state.owner.sessionHidden(session.ID) {
-			continue
-		}
-		row := host.Activity{Session: session.ID.String(), Title: session.Activity.Title, Model: session.Config.Model, Waiting: active.waiting, Status: "activity_running"}
-		if row.Waiting {
-			row.Status = "activity_waiting"
-		}
-		if session.Project != nil {
-			for _, project := range snapshot.Projects {
-				if project.ID == *session.Project {
-					row.Location = project.Name
-					break
-				}
-			}
-		}
-		if conversation := d.Find(row.Session); conversation != nil && conversation.Node == view.ID && conversation.Worktree != "" {
-			if row.Location != "" {
-				row.Location += " / "
-			}
-			row.Location += conversation.Worktree
-		}
-		view.Activity = append(view.Activity, row)
-	}
 }
 
 // seconds is a count of seconds as a duration, the longest one for a count
@@ -468,17 +420,22 @@ func (r *Runtime) hostsFrame(c *ui.Context) {
 	}
 	now := c.Now()
 	selected := ""
-	if owner := r.selectedRuntime(); owner != nil {
-		selected = owner.hostIDString()
-	}
 	if r.App.Page == shell.HostPage {
 		selected = r.App.Host
+	} else if node, _, shown := r.App.ProjectOwner(); shown {
+		// Keep the project host visible even while its client is disconnected.
+		selected = node
+	} else if owner := r.selectedRuntime(); owner != nil {
+		selected = owner.hostIDString()
 	}
 	// Keep the snapshot-backed host and project directory in all products.
 	// Background management probes belong to the assembled Connections UI.
 	monitor := r.App.DeviceManagementEnabled()
 	management := monitor && r.App.Settings.HasNativePage(settings.Connections)
 	footer := management && r.App.Settings.SidebarMetrics && r.App.NavShown()
+	if management && r.connections != nil && r.network != nil && r.network.endpoint != nil {
+		r.hostUpdatesFrame(c)
+	}
 	for id, state := range r.hosts {
 		// The host's page is its monitor: it samples in detail while it
 		// shows, as the reference's bind_host_monitor, whether or not the
@@ -516,23 +473,28 @@ func (r *Runtime) readHostInfo(state *liveHost) {
 	if !r.App.DeviceManagementEnabled() || state.view.MonitorUnavailable || state.owner == nil || state.infoPending {
 		return
 	}
-	state.infoPending = true
 	owner := state.owner
+	ctx, cancel := context.WithCancel(owner.ctx)
+	state.infoPending, state.infoCancel = true, cancel
 	_, snapTools, _ := owner.controller.HostCapabilities()
 	r.async(func() {
-		output, err := owner.controller.Do(owner.ctx, protocol.Command{Kind: "inspect_host"})
+		output, err := owner.controller.Do(ctx, protocol.Command{Kind: "inspect_host"})
 		info, ok := detail[protocol.HostInfo](output.Data)
 		if err == nil && (output.Kind != "host_info" || !ok || info.Node != owner.controller.Target()) {
 			err = errors.New("Host information response belongs to another Node")
 		}
 		r.enqueue(func(c *ui.Context) {
-			if r.hosts[state.view.ID] != state || state.owner != owner {
+			defer cancel()
+			if r.hosts[state.view.ID] != state || state.owner != owner || ctx.Err() != nil {
 				return
 			}
-			state.infoPending, state.infoNext = false, c.Now().Add(30*time.Second)
-			if faultCode(err) == protocol.ErrorCodeNotConfigured {
-				state.disableMonitor()
-			} else if err != nil {
+			state.infoPending, state.infoCancel = false, nil
+			state.infoNext = c.Now().Add(30 * time.Second)
+			if state.disableMonitorOnFault(err) {
+				r.projectHosts(r.App.Data)
+				return
+			}
+			if err != nil {
 				state.infoError = err.Error()
 			} else {
 				state.info, state.infoSnapTools, state.infoError = &info, snapTools, ""
@@ -549,8 +511,11 @@ func (r *Runtime) hostActions(id string) host.Actions {
 	if state := root.hosts[id]; state != nil && !state.view.Local && root.connections != nil && root.connections.endpoint != nil {
 		actions.Revoke = func() { root.revokeHost(state) }
 	}
-	if state := root.hosts[id]; root.App.DeviceManagementEnabled() && state != nil && !state.view.MonitorUnavailable {
-		actions.StopProcess = func(process host.Process, force bool) { root.stopHostProcess(state, process, force) }
+	if state := root.hosts[id]; root.App.DeviceManagementEnabled() && state != nil {
+		actions.MonitorDenied = state.monitorDenied
+		if !state.view.MonitorUnavailable {
+			actions.StopProcess = func(process host.Process, force bool) { root.stopHostProcess(state, process, force) }
+		}
 	}
 	actions.Dialogs = func(c *ui.Context) {
 		if state := r.hostState(id); state != nil && state.update != nil {

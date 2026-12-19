@@ -2,7 +2,9 @@ package settings
 
 import (
 	"strings"
+	"unicode"
 
+	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
 )
 
@@ -69,7 +71,36 @@ type ConnectionForm struct {
 	SharedProjects                            map[string]*bool
 	DistributionChoice                        int
 	Revoking                                  *viewmodel.Device
+	Rename                                    HostRename
 	Status                                    ConnectionStatus
+}
+
+// HostRename keeps a local draft keyed by node, independent of list ordering.
+type HostRename struct {
+	open     bool
+	id, name string
+}
+
+func (d *HostRename) Open(id, name string) {
+	*d = HostRename{open: true, id: id, name: name}
+}
+
+func (d *HostRename) Dialog(c *ui.Context, actions *ConnectionActions) {
+	if !d.open {
+		return
+	}
+	DraftDialog(c, "rename-host-"+d.id, &d.open, "workspace_rename", []DraftField{
+		{Label: "settings_name", Hint: "host_alias_hint", Value: &d.name},
+	}, func() string {
+		name := strings.TrimSpace(d.name)
+		if name == "local_host_name" || name == d.id || strings.IndexFunc(name, unicode.IsControl) >= 0 {
+			return "directory_invalid_name"
+		}
+		if actions == nil || actions.RenameHost == nil || !actions.RenameHost(d.id, name) {
+			return "directory_host_unavailable"
+		}
+		return ""
+	})
 }
 
 type pairing = ConnectionForm

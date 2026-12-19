@@ -187,6 +187,21 @@ func TestChartTip(t *testing.T) {
 	}
 }
 
+func TestLiveHostUnknownDetail(t *testing.T) {
+	h := Host{Live: true, Name: "host_unknown", Detail: "host_unknown", Runtime: Runtime{Version: "0.5.10", ProtocolMin: 2, ProtocolMax: 2}}
+	var name string
+	var tags []string
+	tt := ui.NewTester(func(c *ui.Context) {
+		name, tags = h.label(c, h.Name), h.detail(c)
+	}, 100, 100)
+	tt.SetLocale("zh-CN")
+	tt.Frame()
+	want := []string{i18n.In("zh-CN", "host_unknown"), i18n.In("zh-CN", "host_version") + " 0.5.10", i18n.In("zh-CN", "host_protocol") + " v2"}
+	if name != h.Name || !slices.Equal(tags, want) {
+		t.Errorf("live host name %q, tags %q; want %q, %q", name, tags, h.Name, want)
+	}
+}
+
 // The header's status follows the Node's connection and what is known of
 // it.
 func TestConnection(t *testing.T) {
@@ -198,7 +213,14 @@ func TestConnection(t *testing.T) {
 		{"connected", Host{Runtime: Runtime{Known: true, Version: "0.1.0"}}, feedback.Online},
 		{"before its facts", Host{}, feedback.Reconnecting},
 		{"offline", Host{Offline: true, Runtime: Runtime{Known: true}}, feedback.Offline},
-		{"a failed read", Host{Runtime: Runtime{Known: true, Error: "closed"}}, feedback.Offline},
+		{"preview failed read", Host{Runtime: Runtime{Known: true, Error: "closed"}}, feedback.Offline},
+		{"first read failed", Host{Live: true, Runtime: Runtime{Version: "0.5.10", Error: "inspect failed"}}, feedback.Online},
+		{"refresh failed", Host{Live: true, Runtime: Runtime{Known: true, Error: "inspect failed"}}, feedback.Online},
+		{"controller disconnected", Host{Live: true, Offline: true, Runtime: Runtime{Version: "0.5.10"}}, feedback.Offline},
+		{"older host", Host{Live: true, Runtime: Runtime{Version: "0.5.10", Error: "host_version_older"}}, feedback.Offline},
+		{"newer host", Host{Live: true, Runtime: Runtime{Error: "host_version_newer"}}, feedback.Offline},
+		{"unverified host", Host{Live: true, Runtime: Runtime{Error: "host_version_unknown"}}, feedback.Offline},
+		{"unverified controller", Host{Live: true, Runtime: Runtime{Error: "controller_version_unknown"}}, feedback.Offline},
 	} {
 		if got := x.host.Connection(); got != x.want {
 			t.Errorf("%s: %v, want %v", x.name, got, x.want)
@@ -393,7 +415,6 @@ func TestPage(t *testing.T) {
 	m.Follow(nil)
 	h := &Host{
 		Live: true, ID: "local", Name: "studio", Local: true, OS: "macos", Detail: platform,
-		Activity: []Activity{{Session: "s", Title: "Rebuild the host page", Location: "sailry-harness / main", Status: "turn_thinking"}},
 		Runtime: Runtime{
 			Version: "0.1.0",
 			Uptime:  6*24*time.Hour + 9*time.Hour, NodeUptime: 5 * time.Minute, ProtocolMin: 1, ProtocolMax: 1, Known: true,
@@ -434,7 +455,6 @@ func TestPage(t *testing.T) {
 			"studio", en("live_connected"), line, hostVersion, protocolVersion, en("host_uptime"), en("host_node_uptime"),
 			en("metrics_cpu"), en("metrics_gpu"), "Apple M4 Pro", en("metrics_memory"), en("host_utilization"), en("metrics_network"), en("metrics_disks"),
 			en("host_storage"), en("host_process_search"), en("host_pid"),
-			en("workspace_running"), "Rebuild the host page", "sailry-harness / main",
 		}
 		if missing, ok := follows(tt.Texts(), order); !ok {
 			t.Errorf("no %q in its place: %q", missing, tt.Texts())
@@ -483,41 +503,20 @@ func TestPage(t *testing.T) {
 		h.Runtime.Version, h.Runtime.ProtocolMax = version, 1
 		tt.Frame()
 	})
-	t.Run("no projects section", func(t *testing.T) {
-		// The section's title, its rows, its empty state and Add project
-		// (AGENTS.md, Removed UI): the page ends with the running sessions. The
-		// empty state's copy is out of the catalog, so it is named as it reads.
-		absent := func(when string) {
-			t.Helper()
-			shown := count()
-			for _, text := range []string{en("projects"), en("project_add"), "sailry-harness", "No projects on this host"} {
-				if shown[text] != 0 {
-					t.Errorf("%s: the page shows %q of the removed projects section: %q", when, text, tt.Texts())
-				}
-			}
-			for _, text := range tt.Texts() {
-				if strings.Contains(text, "Add a project") {
-					t.Errorf("%s: the page shows the removed empty state %q", when, text)
-				}
-			}
-			if _, ok := tt.AccessByRole(ui.RoleButton, en("project_add")); ok {
-				t.Errorf("%s: the page has an Add project button", when)
+	t.Run("no projects or sessions", func(t *testing.T) {
+		for _, text := range []string{en("workspace_running"), en("host_activity_hint"), en("projects"), en("project_add"), "sailry-harness", "No projects on this host"} {
+			if tt.HasText(text) {
+				t.Errorf("host page shows %q", text)
 			}
 		}
-		absent("with running sessions")
-		if texts := tt.Texts(); len(texts) == 0 || texts[len(texts)-1] != en("turn_thinking") {
-			t.Errorf("the page does not end with the running session's row: %q", texts)
+		for _, text := range tt.Texts() {
+			if strings.Contains(text, "Add a project") {
+				t.Errorf("host page shows the removed empty state %q", text)
+			}
 		}
-		// A host with no running session has no section after the monitor.
-		activity := h.Activity
-		h.Activity = nil
-		tt.Frame()
-		absent("without running sessions")
-		if tt.HasText(en("workspace_running")) {
-			t.Errorf("a host with no running session shows their section: %q", tt.Texts())
+		if _, ok := tt.AccessByRole(ui.RoleButton, en("project_add")); ok {
+			t.Error("host page has an Add project button")
 		}
-		h.Activity = activity
-		tt.Frame()
 	})
 	t.Run("chart tip", func(t *testing.T) {
 		// The utilization's one sample is at the plot's right edge, over its
@@ -774,7 +773,7 @@ func TestPage(t *testing.T) {
 		if tt.HasText(en("host_utilization")) || tt.HasText("Host is disconnected") {
 			t.Errorf("an offline host shows a sample or the error's text in the page: %q", tt.Texts())
 		}
-		if missing, ok := follows(tt.Texts(), []string{"studio", line, hostVersion, protocolVersion, en("workspace_running"), "Rebuild the host page"}); !ok {
+		if missing, ok := follows(tt.Texts(), []string{"studio", line, hostVersion, protocolVersion}); !ok {
 			t.Errorf("no %q offline: %q", missing, tt.Texts())
 		}
 		if tt.HasText(en("projects")) || tt.HasText(en("project_add")) {

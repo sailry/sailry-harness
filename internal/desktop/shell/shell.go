@@ -271,11 +271,12 @@ type App struct {
 	// column shows the metrics summary (layout.panel_open of Page::Host):
 	// closed until the user opens it, as the reference's, since the page
 	// itself is the monitor.
-	Host    string
-	hosts   map[string]*host.Host
-	hostUI  map[string]*host.State
-	samples map[string]*sample
-	Metrics bool
+	Host       string
+	hosts      map[string]*host.Host
+	hostUI     map[string]*host.State
+	hostRename settings.HostRename
+	samples    map[string]*sample
+	Metrics    bool
 
 	// installs is the installation queue the rail's button shows;
 	// download is the Save as dialog's transfer, played from downloaded

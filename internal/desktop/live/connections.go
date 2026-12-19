@@ -21,6 +21,7 @@ import (
 )
 
 type connectionState struct {
+	releases        hostReleaseCache
 	syncRevision    uint64
 	syncReading     bool
 	syncTargets     map[string]protocol.ConfigurationFollowTarget
@@ -66,12 +67,16 @@ func (r *Runtime) initConnectionActions() {
 	}
 	model := r.App.Settings.Model
 	model.ConnectionActions = &settings.ConnectionActions{
-		Inspect:     func(device viewmodel.Device) { r.App.OpenHost(device.ID) },
-		Add:         r.addConnection,
-		CheckStatus: r.checkSSHHost,
-		Revoke:      r.revokeConnection,
-		SaveNetwork: r.saveConnectionNetwork,
-		RetryShare:  func() { r.startConnectionShare(0, true) },
+		HostUpdate:    r.connectionUpdateRow,
+		CheckHosts:    r.checkConnectedHosts,
+		RunHostUpdate: r.runConnectionUpdate,
+		RenameHost:    r.renameHost,
+		Inspect:       func(device viewmodel.Device) { r.App.OpenHost(device.ID) },
+		Add:           r.addConnection,
+		CheckStatus:   r.checkSSHHost,
+		Revoke:        r.revokeConnection,
+		SaveNetwork:   r.saveConnectionNetwork,
+		RetryShare:    func() { r.startConnectionShare(0, true) },
 		BrowseKey: func(selected func(string)) {
 			if r.pickKeyFile == nil {
 				r.enqueue(func(c *ui.Context) { kit.Toast(c, kit.Failed, i18n.T(c, "unavailable")) })
@@ -387,6 +392,28 @@ func (r *Runtime) revokeNode(node string, finished func()) {
 	})
 }
 
+// renameHost changes only this desktop's label, including for offline hosts.
+// An empty alias resumes following the name reported by the executor.
+func (r *Runtime) renameHost(id, alias string) bool {
+	state := r.hosts[id]
+	if state == nil || state.view.Local || state.view.Revoking || !r.Preferences.Readable {
+		return false
+	}
+	devices := r.Preferences.Data.Devices
+	if devices == nil || *devices == nil {
+		devices = &map[string]preferences.Device{}
+		r.Preferences.Data.Devices = devices
+	}
+	device, known := (*devices)[id]
+	if !known {
+		device.Execution = true
+	}
+	device.Alias = alias
+	(*devices)[id] = device
+	r.projectHosts(r.App.Data)
+	return true
+}
+
 func (r *Runtime) projectDevices() []viewmodel.Device {
 	localID := r.controller.Target()
 	platform := runtime.GOOS
@@ -463,8 +490,8 @@ func (r *Runtime) projectDevices() []viewmodel.Device {
 	for id, device := range known {
 		next[id] = device
 	}
-	for _, device := range devices {
-		remembered := preferences.Device{Execution: device.Execution}
+	for i, device := range devices {
+		remembered := preferences.Device{Execution: device.Execution, Alias: known[device.ID].Alias}
 		if device.Name != "" {
 			value := device.Name
 			remembered.Name = &value
@@ -474,6 +501,9 @@ func (r *Runtime) projectDevices() []viewmodel.Device {
 			remembered.Platform = &value
 		}
 		next[device.ID] = remembered
+		if !device.Local && device.Execution && remembered.Alias != "" {
+			devices[i].Name = remembered.Alias
+		}
 	}
 	r.Preferences.Data.Devices = &next
 	r.App.Settings.Devices = devices

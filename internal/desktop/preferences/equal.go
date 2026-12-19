@@ -111,7 +111,7 @@ func equalDevices(a, b *map[string]Device) bool {
 		return false
 	}
 	return maps.EqualFunc(*a, *b, func(x, y Device) bool {
-		return x.Execution == y.Execution && equalPtr(x.Name, y.Name) && equalPtr(x.Platform, y.Platform)
+		return x.Alias == y.Alias && x.Execution == y.Execution && equalPtr(x.Name, y.Name) && equalPtr(x.Platform, y.Platform)
 	})
 }
 
