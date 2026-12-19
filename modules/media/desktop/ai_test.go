@@ -21,7 +21,7 @@ func capabilityPage(t *testing.T, s *settings.State, width int, lang string) *ui
 	return tt
 }
 
-func TestFlatCapabilityRows(t *testing.T) {
+func TestCapabilityRows(t *testing.T) {
 	s := settings.New()
 	p := protocol.ConversationProvider{ID: protocol.NewProviderID(), Api: protocol.ConversationModelApiChatCompletions, Enabled: true, Name: "Example", Revision: 7, Models: []protocol.ConversationModel{{ID: "scan", Vision: true}, {ID: "BAAI/bge-m3"}, {ID: "image-embedding", Inputs: []string{"image"}}, {ID: "locked", Vision: true, Locked: true}}}
 	v := protocol.DefaultAISettings()
@@ -32,13 +32,14 @@ func TestFlatCapabilityRows(t *testing.T) {
 	s.AI = &settings.AIEditor{Save: func(next protocol.AISettings) { saved = next }}
 	s.AI.Update(v, []protocol.ConversationProvider{p})
 	tt := capabilityPage(t, s, 720, "en")
-	var last float32
-	for _, label := range []string{"Image understanding", "Image generation", "Video generation", "OCR", "Embeddings"} {
+	var last ui.Rect
+	for i, label := range []string{"Image understanding", "Image generation", "Video generation", "OCR", "Embeddings"} {
 		row, ok := tt.AccessByRole(ui.RoleButton, label)
-		if !ok || row.Expanded || row.Bounds.Y <= last || row.Value == "" {
+		if !ok || row.Expanded || row.Value == "" ||
+			i > 0 && (row.Bounds.X != last.X || row.Bounds.W != last.W || row.Bounds.Y <= last.Y+last.H) {
 			t.Fatalf("%s: %+v %q", label, row, tt.Texts())
 		}
-		last = row.Bounds.Y
+		last = row.Bounds
 	}
 	for _, label := range []string{"Capability", "Driver", "Channel", "Vector dimensions", "Save", "Speech synthesis", "hidden"} {
 		if slices.Contains(tt.Texts(), label) {

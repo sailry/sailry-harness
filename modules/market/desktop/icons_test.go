@@ -35,6 +35,7 @@ func TestDeclaredPackageIcons(t *testing.T) {
 	m := s.Model
 	r := &renderer{}
 	m.MarketPlugins = rows
+	m.MarketLoad = preview.Fetch{Loaded: true}
 	m.Packages = nil
 	// Keep both installed and available rows; the glyph fixture is installed.
 	for i, row := range rows {
@@ -44,6 +45,7 @@ func TestDeclaredPackageIcons(t *testing.T) {
 		}
 	}
 	page, mode := 0, theme.Dark
+	// Keep the scenic banner still while comparing the plugin icons.
 	tt := ui.NewTesterWith(func(c *ui.Context) {
 		i18n.Bind(c, testCatalog)
 		theme.Apply(c, "", mode)
@@ -58,7 +60,7 @@ func TestDeclaredPackageIcons(t *testing.T) {
 				ui.Column(c.Key("details")).Width(520).Grow(1).Children(func() { settings.DetailsPanel(c, s) })
 			}
 		})
-	}, 900, 2500, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
+	}, 900, 2500, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true, ReduceMotion: true}})
 	tt.SetLocale("zh-CN")
 	shots := t.TempDir()
 	settle := func() {
@@ -219,7 +221,8 @@ func TestDeclaredPackageIcons(t *testing.T) {
 		// icon is, and edge the strip under its top, clear of the icon.
 		tile := func(title string) (inner, edge ui.Rect) {
 			at := where(title)
-			middle := at.Y + at.H/2
+			// The tile is centered in the leading 44 DIP summary above the description.
+			middle := at.Y + 16 + 22
 			return ui.Rect{X: at.X + 12, Y: middle - 10, W: 20, H: 20}, ui.Rect{X: at.X + 16, Y: middle - 16, W: 12, H: 3}
 		}
 		// The glyph is on its tint's gradient, in no color of its own.

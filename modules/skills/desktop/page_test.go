@@ -65,3 +65,31 @@ func TestSkillInstallCompletionAfterNodeChange(t *testing.T) {
 		t.Fatal("the previous Node's install affected the new dialog")
 	}
 }
+
+func TestSkillStatusTabs(t *testing.T) {
+	s := settings.New()
+	s.SetNativePages([]settings.NativePage{Page()})
+	s.Open(settings.Skills)
+	tt := ui.NewTester(func(c *ui.Context) {
+		i18n.Bind(c, testCatalog)
+		settings.Page(c, s, nil, settings.Look{})
+	}, 960, 800)
+	tt.SetLocale("en")
+	tt.Frame()
+	for _, tc := range []struct {
+		key               string
+		enabled, disabled bool
+	}{
+		{"settings_filter_enabled", true, false},
+		{"settings_filter_disabled", false, true},
+		{"settings_filter_all", true, true},
+	} {
+		if err := tt.Click(testCatalog.In("en", tc.key)); err != nil {
+			t.Fatal(err)
+		}
+		tt.Frame()
+		if tt.HasText("release-notes") != tc.enabled || tt.HasText("sql-style") != tc.disabled {
+			t.Errorf("%s: %q", tc.key, tt.Texts())
+		}
+	}
+}

@@ -9,6 +9,7 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/icons"
 	"github.com/sailry/sailry-harness/internal/desktop/kit"
 	"github.com/sailry/sailry-harness/internal/desktop/settings"
+	"github.com/sailry/sailry-harness/internal/desktop/theme"
 	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
@@ -32,20 +33,27 @@ func render(c *ui.Context, s *settings.State) {
 		opt.Efforts, opt.DefaultEffort = nil, ""
 		known[opt.ID] = opt
 	}
-	kit.Card(c, func() {
-		if s.AI == nil {
-			for i, k := range viewmodel.MediaKinds {
-				modelRow(c, s, known, protocol.AICapability(k), i18n.T(c, mediaTitles[i]))
+	if s.AI != nil && len(s.AI.Saved.Capabilities) == 0 {
+		return
+	}
+	body := ui.Column(c.Key("capabilities")).FillWidth()
+	controlWidth := min(264, max(112, (kit.CatalogWidth(c, body)-32)*.41))
+	body.Children(func() {
+		kit.Card(c, func() {
+			if s.AI == nil {
+				for i, k := range viewmodel.MediaKinds {
+					modelRow(c, s, known, controlWidth, protocol.AICapability(k), i18n.T(c, mediaTitles[i]))
+				}
+				return
 			}
-			return
-		}
-		for _, k := range s.AI.Saved.Capabilities {
-			modelRow(c, s, known, k, capabilityLabel(c, s.AI, k))
-		}
+			for _, k := range s.AI.Saved.Capabilities {
+				modelRow(c, s, known, controlWidth, k, capabilityLabel(c, s.AI, k))
+			}
+		})
 	})
 }
 
-func modelRow(c *ui.Context, s *settings.State, known map[string]kit.ModelOption, k protocol.AICapability, title string) {
+func modelRow(c *ui.Context, s *settings.State, known map[string]kit.ModelOption, controlWidth float32, k protocol.AICapability, title string) {
 	kind := string(k)
 	i := slices.Index(viewmodel.MediaKinds[:], kind)
 	a := s.AI
@@ -110,7 +118,28 @@ func modelRow(c *ui.Context, s *settings.State, known map[string]kit.ModelOption
 		}
 	}
 	disabled := s.Media.Pending || a != nil && a.Pending
-	kit.WideRow(c, kind, title, "", func() {
+	glyph := icons.Capabilities[kind]
+	switch k {
+	case protocol.AIOCR:
+		glyph = icons.FileText
+	case protocol.AIEmbedding:
+		glyph = icons.Network
+	case protocol.AIRerank:
+		glyph = icons.List
+	case protocol.AIDecision:
+		glyph = icons.Brain
+	case protocol.AITranscription:
+		glyph = icons.Volume
+	}
+	if glyph == nil {
+		glyph = icons.Cpu
+	}
+	lead := func() { ui.Icon(c, glyph).FontSize(20).TextColor(theme.Of(c).SecondaryInk()) }
+	description := ""
+	if i >= 0 {
+		description = i18n.T(c, mediaDescriptions[i])
+	}
+	kit.LeadRow(c, kind, lead, title, description, func() {
 		kit.ModelSelect(c.Key("select-"+kind), kit.ModelSelectProps{Placement: "media", SelectionOwner: kind, Label: title, None: none, Models: models, Kinds: []kit.ModelKind{kit.ModelKindAll},
 			Model: selected, Stored: stored, Unavailable: unavailable, Disabled: disabled,
 			OnChange: func(id, _ string) {
@@ -147,7 +176,7 @@ func modelRow(c *ui.Context, s *settings.State, known map[string]kit.ModelOption
 						saveBinding(a, k, protocol.AIBinding{})
 					}
 				}
-			}}).Grow(1).Shrink(1).MinWidth(0)
+			}}).Width(controlWidth)
 	})
 }
 
@@ -166,3 +195,5 @@ func mediaOption(known map[string]kit.ModelOption, option viewmodel.MediaOption)
 
 // mediaTitles are the media rows' titles, in viewmodel.MediaKinds' order.
 var mediaTitles = [4]string{"provider_cap_vision", "media_image", "media_video", "media_speech"}
+
+var mediaDescriptions = [4]string{"media_vision_hint", "media_image_hint", "media_video_hint", "media_speech_hint"}

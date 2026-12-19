@@ -369,6 +369,33 @@ func TestPreviewSkillMarketFiltersLocally(t *testing.T) {
 	}
 }
 
+func TestMarketBannerAboveToolbar(t *testing.T) {
+	s := settings.New()
+	s.MarketLoad = preview.Fetch{Loaded: true}
+	r := &renderer{}
+	tt := ui.NewTesterWith(func(c *ui.Context) {
+		i18n.Bind(c, testCatalog)
+		r.render(c, s.MarketScope())
+	}, 1540, 780, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+	tt.SetLocale("en")
+	tt.Frame()
+	tt.Frame()
+	title, found := tt.Find(testCatalog.In("en", "market_discover_plugins"))
+	search := testCatalog.In("en", "market_search_plugins")
+	field, ok := tt.Access(search)
+	if !found || !ok || title.Y+title.H >= field.Bounds.Y {
+		t.Fatalf("expected banner above search: %v, %v", title, field.Bounds)
+	}
+	if r.width < 4*marketCardWidth+3*marketGap {
+		t.Fatalf("no room for four cards on a wide screen: %v", r.width)
+	}
+	s.MarketQuery = "jira"
+	tt.Frame()
+	if after, ok := tt.Access(search); !ok || after.Bounds.Y != field.Bounds.Y {
+		t.Fatalf("typing moved search: %v -> %v", field.Bounds, after.Bounds)
+	}
+}
+
 func TestMarketToolbarAlignment(t *testing.T) {
 	for _, width := range []int{380, 640, 940, 1250} {
 		s := settings.New()

@@ -1,2 +1,6 @@
 media_model_unavailable: 模型不可用
 media_follow: 跟随对话模型
+media_vision_hint: "识别图片内容，提取画面信息"
+media_image_hint: "根据描述生成或编辑图片"
+media_video_hint: "根据文字或图片生成视频"
+media_speech_hint: "将文字转换为语音"

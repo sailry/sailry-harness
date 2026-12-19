@@ -1,2 +1,6 @@
 media_model_unavailable: "모델을 사용할 수 없음"
 media_follow: 대화 모델 따르기
+media_vision_hint: "이미지 내용을 인식하고 정보를 추출합니다"
+media_image_hint: "설명에 따라 이미지를 생성하거나 편집합니다"
+media_video_hint: "텍스트나 이미지로 동영상을 만듭니다"
+media_speech_hint: "텍스트를 음성으로 변환합니다"

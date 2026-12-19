@@ -2,7 +2,6 @@ skill_source_git: "Git"
 skill_source_directory: "目录"
 skill_source_archive: "压缩包"
 skill_source_link_invalid: "请输入技能详情页链接"
-skills_search: 搜索技能
 skills_remove_effect: "卸载 %{name}，已开始的任务不受影响"
 skills_manage_package: 管理插件
 skill_source_reimport: "重新导入"

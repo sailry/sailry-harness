@@ -15,17 +15,18 @@ import (
 
 func Page() settings.NativePage {
 	return settings.NativePage{
-		Section: settings.Skills,
-		Group:   "settings_group_ai",
-		Icon:    icons.Bot,
-		Order:   170,
-		Render:  render,
+		MaxWidth: 1072,
+		Section:  settings.Skills,
+		Group:    "settings_group_ai",
+		Icon:     icons.Bot,
+		Order:    170,
+		Render:   render,
 	}
 }
 
 type page struct {
 	*settings.Model
-	query    string
+	filter   settings.EnabledFilter
 	install  skillInstall
 	removing string
 }
@@ -48,7 +49,7 @@ func render(c *ui.Context, s *settings.State) {
 	pageFor(s.Model).render(c, s)
 }
 
-// The Skills page (settings/skills): the search, Check updates and
+// The Skills page (settings/skills): status tabs, Check updates and
 // Install skill over the installed skills as resource cards; a skill
 // from a plugin is managed with its plugin. The install dialog takes a
 // Git repository, a skills.sh or skillhub.cn URL, a directory or an
@@ -88,9 +89,12 @@ func (m *page) render(c *ui.Context, s *settings.State) {
 		return
 	}
 	t := func(k string, a ...any) string { return i18n.T(c, k, a...) }
-	ui.Column(c.Key("skills")).Gap(16).Children(func() {
-		ui.Row(c.Key("toolbar")).Gap(8).Children(func() {
-			ui.SearchField(c.Key("search"), &m.query).Placeholder(t("skills_search")).Label(t("skills_search")).Grow(1)
+	body := ui.Column(c.Key("skills")).FillWidth().Gap(16)
+	width := kit.CatalogWidth(c, body)
+	body.Children(func() {
+		settings.CatalogToolbar(c, func() {
+			m.filter.Tabs(c, t("settings_skills"))
+		}, func() {
 			kit.SecondaryBusy(c.Key("check"), t("plugins_check_updates"), m.Busy[settings.BusySkillUpdates]).OnClick(func() {
 				if m.PackageActions != nil && m.PackageActions.CheckUpdates != nil {
 					m.PackageActions.CheckUpdates(preview.KindSkill)
@@ -100,10 +104,9 @@ func (m *page) render(c *ui.Context, s *settings.State) {
 			})
 			settings.IconButton(c, "install", icons.Plus, t("skills_install"), true, false).OnClick(func() { m.install = skillInstall{open: true, generation: m.install.generation + 1} })
 		})
-		q := strings.ToLower(strings.TrimSpace(m.query))
 		var shown []int
 		for i, x := range m.SkillList {
-			if q == "" || strings.Contains(strings.ToLower(x.Name+" "+x.Description), q) {
+			if m.filter.Matches(x.Enabled) {
 				shown = append(shown, i)
 			}
 		}
@@ -111,7 +114,7 @@ func (m *page) render(c *ui.Context, s *settings.State) {
 			kit.Result(c, kit.ResultProps{Icon: icons.Bot, Title: t("skills_no_matches"), Card: true})
 			return
 		}
-		kit.Grid(c, func() {
+		kit.CatalogGrid(c, width, func() {
 			for _, i := range shown {
 				m.skillCard(c, s, &m.SkillList[i])
 			}
@@ -137,12 +140,12 @@ func (m *page) render(c *ui.Context, s *settings.State) {
 // skillCard is the skill, where it came from, its update, switch and menu.
 func (m *page) skillCard(c *ui.Context, s *settings.State, sk *preview.Skill) {
 	t := func(k string, a ...any) string { return i18n.T(c, k, a...) }
-	desc := sk.Description
-	if sk.Package != "" {
-		desc = settings.SkillSource(c, sk)
+	source := ""
+	if sk.Package != "" || sk.BuiltIn {
+		source = settings.SkillSource(c, sk)
 	}
 	busy := m.Busy[settings.BusyPackage+sk.ID]
-	kit.ResourceCard(c, sk.ID, sk.Name, desc, func() { kit.Tile(c, sk.Name, icons.BookOpen) }, func() { s.ShowDetails(settings.DetailSkill, sk.ID) }, func(bool) {
+	kit.CatalogResource(c, sk.ID, sk.Name, sk.Description, source, func() { kit.Tile(c, sk.Name, icons.BookOpen) }, func() { s.ShowDetails(settings.DetailSkill, sk.ID) }, func() {
 		if busy {
 			// Its update, import, switch or removal runs.
 			kit.BusyAction(c.Key("busy"), sk.Name)

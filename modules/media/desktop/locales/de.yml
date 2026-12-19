@@ -1,2 +1,6 @@
 media_model_unavailable: "Modell nicht verfügbar"
 media_follow: Modell der Unterhaltung folgen
+media_vision_hint: "Bildinhalte erkennen und Informationen extrahieren"
+media_image_hint: "Bilder nach Beschreibung erstellen oder bearbeiten"
+media_video_hint: "Videos aus Text oder Bildern erstellen"
+media_speech_hint: "Text in Sprache umwandeln"

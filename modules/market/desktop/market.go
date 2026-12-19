@@ -116,6 +116,23 @@ func humanizeCategory(raw string) string {
 	return strings.Join(parts, " ")
 }
 
+func categoryName(c *ui.Context, cat, label string, bot bool) string {
+	if label = strings.TrimSpace(label); label != "" || cat == "" {
+		return label
+	}
+	key := cat
+	if bot {
+		key = "market_bot_category_" + cat
+	}
+	if translated, ok := i18n.Lookup(c, key); ok {
+		return translated
+	}
+	if translated, ok := i18n.Lookup(c, "market_category_"+cat); ok {
+		return translated
+	}
+	return humanizeCategory(cat)
+}
+
 func extractPluginCategories(c *ui.Context, rows []viewmodel.Package) []marketCategoryOption {
 	seen := make(map[string]bool)
 	var out []marketCategoryOption
@@ -125,16 +142,7 @@ func extractPluginCategories(c *ui.Context, rows []viewmodel.Package) []marketCa
 			continue
 		}
 		seen[cat] = true
-		label := strings.TrimSpace(x.CategoryLabel)
-		if label == "" {
-			if translated, ok := i18n.Lookup(c, cat); ok {
-				label = translated
-			} else if translated, ok := i18n.Lookup(c, "market_category_"+cat); ok {
-				label = translated
-			} else {
-				label = humanizeCategory(cat)
-			}
-		}
+		label := categoryName(c, cat, x.CategoryLabel, false)
 		out = append(out, marketCategoryOption{id: cat, label: label})
 	}
 	return out
@@ -149,16 +157,7 @@ func extractBotCategories(c *ui.Context, rows []viewmodel.MarketBot) []marketCat
 			continue
 		}
 		seen[cat] = true
-		label := strings.TrimSpace(x.CategoryLabel)
-		if label == "" {
-			if translated, ok := i18n.Lookup(c, "market_bot_category_"+cat); ok {
-				label = translated
-			} else if translated, ok := i18n.Lookup(c, "market_category_"+cat); ok {
-				label = translated
-			} else {
-				label = humanizeCategory(cat)
-			}
-		}
+		label := categoryName(c, cat, x.CategoryLabel, true)
 		out = append(out, marketCategoryOption{id: cat, label: label})
 	}
 	return out
@@ -192,7 +191,24 @@ func (r *renderer) render(c *ui.Context, m settings.MarketScope) {
 			width, _ = c.Size()
 		}
 		r.width = min(width, marketWidth) - 2*marketInset
-		bar.Padding(16, marketInset, 0, marketInset).Children(func() { r.toolbar(c, m) })
+		bar.Padding(20, marketInset, 0, marketInset).Children(func() {
+			// Keep the search field in place when a filter changes the results.
+			_, height := c.Size()
+			if height >= 380 && (m.MarketKind == 2 || !m.Offline) {
+				title := "market_discover_themes"
+				switch m.MarketKind {
+				case 0:
+					title = "market_discover_plugins"
+				case 1:
+					title = "market_discover_skills"
+				case 3:
+					title = "market_discover_bots"
+				}
+				bannerHeight := max(84, min(148, r.width/9, height/5))
+				kit.CatalogBanner(c, "market", t(title), nil).MinHeight(bannerHeight).Margin(0, 0, 16, 0)
+			}
+			r.toolbar(c, m)
+		})
 		r.openLinkedPlugin(c, m)
 		if r.query != m.MarketQuery {
 			r.scroll.Y = 0
@@ -203,7 +219,7 @@ func (r *renderer) render(c *ui.Context, m settings.MarketScope) {
 			kit.ScrollFadeMask(scroll, r.scroll.Y, r.scroll.MaxY, 180, min(0.16, 16/height))
 		}
 		scroll.Children(func() {
-			ui.Column(c.Key("page")).FillWidth().MaxWidth(marketWidth).Margin(0, ui.Auto).Padding(20, marketInset, 24, marketInset).Gap(20).Children(func() {
+			ui.Column(c.Key("page")).FillWidth().MaxWidth(marketWidth).Margin(0, ui.Auto).Padding(16, marketInset, 24, marketInset).Gap(20).Children(func() {
 				if m.MarketKind != 2 && m.Offline {
 					kit.Result(c, kit.ResultProps{Title: t("connections_offline"), Card: true})
 					return
@@ -438,13 +454,12 @@ func (r *renderer) pagination(c *ui.Context, m settings.MarketScope, rows int) {
 	}
 }
 
-// The market is up to marketWidth wide, room for three cards of at least
-// marketCardWidth or four theme previews of at least marketThemeWidth.
+// The banner, toolbar and catalog share a centered four-column maximum.
 const (
 	marketInset      = 24
-	marketWidth      = 1160 + 2*marketInset
+	marketWidth      = 1400 + 2*marketInset
 	marketCardWidth  = 320
-	marketThemeWidth = 240
+	marketThemeWidth = 288
 	marketGap        = 12
 )
 
@@ -457,13 +472,13 @@ func (r *renderer) grid(c *ui.Context, least float32, cards func()) ui.Element {
 	return ui.Grid(c.Key("cards")).Columns(columns).Gap(marketGap).FillWidth().Children(cards)
 }
 
-const marketRowHeight = 82
+const marketRowHeight = 124
 
 // The detail target covers the whole card. Independent actions are drawn
 // above it, so activation never also opens details.
 func cardBody(c *ui.Context, el ui.Element, title string, open func()) ui.Element {
 	p := theme.Of(c)
-	card := kit.CardSurface(c, el.MinWidth(0).Radius(p.RadiusLg))
+	card := kit.CardSurface(c, el.MinWidth(0).Radius(p.RadiusLg).Border(1, p.Separator()))
 	if card.Hovered() {
 		card.Background(p.Hover)
 	}
@@ -490,22 +505,33 @@ func cardAction(c *ui.Context, action string, busy bool, act func()) {
 	switch {
 	case busy:
 		kit.BusyAction(c.Key("action"), label)
-	case action == "market_installed" || action == "market_theme_current" || act == nil:
+	case action == "market_installed" || action == "market_theme_current":
+		ui.Row(c).Gap(5).AlignItems(ui.Center).Shrink(0).IgnoreInput(true).Children(func() {
+			ui.Icon(c, icons.Check).FontSize(16).TextColor(theme.Of(c).Success)
+			ui.Text(c, label).FontSize(kit.RowFont).SingleLine().TextColor(theme.Of(c).Success)
+		})
+	case act == nil:
 		ui.Text(c, label).FontSize(kit.RowFont).Shrink(0).SingleLine().TextColor(theme.Of(c).MutedForeground)
 	default:
 		actionLook(c, ui.ButtonBase(c.Key("action")), action).OnClick(act)
 	}
 }
 
-func marketCard(c *ui.Context, key, title, desc string, tile func(), action string, busy bool, open, act func()) {
-	row := ui.Row(c.Key(key)).Height(marketRowHeight).PaddingX(16).Gap(12).AlignItems(ui.Center)
-	cardBody(c, row, title, open).Children(func() {
-		ui.Row(c).Shrink(0).Children(tile)
-		ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(kit.TitleGap).Children(func() {
-			ui.Text(c, title).FontSize(kit.RowFont).SingleLine().Ellipsis("…")
-			ui.Text(c, desc).FontSize(kit.RowFont).SingleLine().Ellipsis("…").TextColor(theme.Of(c).MutedForeground)
+func marketCard(c *ui.Context, key, title, desc, category string, tile func(), action string, busy bool, open, act func()) ui.Element {
+	p := theme.Of(c)
+	panel := ui.Column(c.Key(key)).Padding(16).Gap(10)
+	return cardBody(c, panel, title, open).Children(func() {
+		ui.Row(c).ZIndex(1).PassThrough().FillWidth().MinHeight(44).Gap(12).AlignItems(ui.Center).Children(func() {
+			ui.Row(c).IgnoreInput(true).Shrink(0).Children(tile)
+			ui.Column(c).IgnoreInput(true).Grow(1).Shrink(1).MinWidth(0).Gap(3).Children(func() {
+				ui.Text(c, title).FontSize(16).SingleLine().Ellipsis("…")
+				if category != "" {
+					ui.Text(c, category).FontSize(kit.RowFont).SingleLine().TextColor(p.MutedForeground).Ellipsis("…")
+				}
+			})
+			cardAction(c, action, busy, act)
 		})
-		cardAction(c, action, busy, act)
+		ui.Text(c, strings.TrimSpace(desc)).IgnoreInput(true).FontSize(kit.RowFont).LineHeight(1.45).Height(42).MaxLines(2).FillWidth().TextColor(p.MutedForeground)
 	})
 }
 
@@ -556,7 +582,8 @@ func (r *renderer) plugins(c *ui.Context, m settings.MarketScope) int {
 					kit.PreviewNotice(c)
 				}
 			}
-			marketCard(c, x.ID, x.Name, x.Description, func() { settings.IconTile(c, x.Name, x.Icon, x.Tint, icons.Puzzle, kit.TileSize) }, action, m.Busy(settings.BusyPackage+x.ID),
+			category := categoryName(c, strings.TrimSpace(x.Category), x.CategoryLabel, false)
+			marketCard(c, x.ID, x.Name, x.Description, category, func() { settings.IconTile(c, x.Name, x.Icon, x.Tint, icons.Puzzle, kit.TileSize) }, action, m.Busy(settings.BusyPackage+x.ID),
 				func() { m.ShowDetails(settings.DetailPlugin, x.ID) }, install)
 		}
 	})
@@ -616,7 +643,7 @@ func marketSkillCard(c *ui.Context, m settings.MarketScope, x *viewmodel.Skill, 
 			ui.Row(c).IgnoreInput(true).Shrink(0).Children(func() { skillPicture(c, m, x, card) })
 			ui.Column(c).IgnoreInput(true).Grow(1).Shrink(1).MinWidth(0).Gap(kit.TitleGap).Children(func() {
 				ui.Row(c).FillWidth().Gap(4).AlignItems(ui.Center).Children(func() {
-					ui.Text(c, x.Name).FontSize(kit.RowFont).MinWidth(0).Shrink(1).SingleLine().Ellipsis("…")
+					ui.Text(c, x.Name).FontSize(16).MinWidth(0).Shrink(1).SingleLine().Ellipsis("…")
 					if x.Verified {
 						kit.Badge(c, i18n.T(c, "market_verified"), kit.Positive).Shrink(0)
 					}
@@ -626,7 +653,7 @@ func marketSkillCard(c *ui.Context, m settings.MarketScope, x *viewmodel.Skill, 
 					publisher = x.Origin
 				}
 				if publisher != "" {
-					ui.Text(c, publisher).FontSize(kit.RowFont).TextColor(p.Description()).SingleLine().Ellipsis("…")
+					ui.Text(c, publisher).FontSize(kit.RowFont).TextColor(p.MutedForeground).SingleLine().Ellipsis("…")
 				}
 			})
 			skillAction(c, m, x, action)
@@ -729,8 +756,8 @@ func themeAction(c *ui.Context, m settings.MarketScope, x *viewmodel.MarketTheme
 	})
 }
 
-// marketThemeCard is a catalog theme as its preview over its name and one
-// line of description beside its action, like the Appearance gallery. A theme the Desktop
+// marketThemeCard is a catalog theme as its preview over its name and two
+// lines of description beside its action, like the Appearance gallery. A theme the Desktop
 // holds no package of yet previews as a placeholder. A theme of one mode
 // previews in that mode, else in the current one.
 func marketThemeCard(c *ui.Context, m settings.MarketScope, x *viewmodel.MarketTheme) {
@@ -739,9 +766,9 @@ func marketThemeCard(c *ui.Context, m settings.MarketScope, x *viewmodel.MarketT
 	if x.Dark != x.Light {
 		dark = x.Dark
 	}
-	card := cardBody(c, ui.Column(c.Key(x.ID)).Clip(), x.Name, func() { m.ShowDetails(settings.DetailTheme, x.ID) })
+	card := cardBody(c, ui.Column(c.Key(x.ID)).Padding(10).Gap(12).Clip(), x.Name, func() { m.ShowDetails(settings.DetailTheme, x.ID) })
 	card.Children(func() {
-		ui.Column(c).FillWidth().MinWidth(0).Children(func() {
+		ui.Column(c).FillWidth().MinWidth(0).Radius(p.Radius).Clip().IgnoreInput(true).Children(func() {
 			if pkg := theme.Find(x.ID); pkg.ID == x.ID {
 				settings.ThemeMiniature(c, pkg, dark)
 			} else {
@@ -770,10 +797,10 @@ func marketThemeCard(c *ui.Context, m settings.MarketScope, x *viewmodel.MarketT
 				}
 			}
 		})
-		ui.Row(c.Key("body")).ZIndex(1).PassThrough().FillWidth().MinWidth(0).Padding(10, 8, 12, 12).Gap(8).AlignItems(ui.Center).Children(func() {
+		ui.Row(c.Key("body")).ZIndex(1).PassThrough().FillWidth().MinWidth(0).Padding(0, 4, 4, 4).Gap(8).AlignItems(ui.Center).Children(func() {
 			ui.Column(c).IgnoreInput(true).Grow(1).Shrink(1).MinWidth(0).Gap(kit.TitleGap).Children(func() {
-				ui.Text(c, x.Name).FontSize(kit.RowFont).SingleLine().Ellipsis("…")
-				ui.Text(c, x.Description).FontSize(kit.RowFont).TextColor(p.MutedForeground).SingleLine().Ellipsis("…")
+				ui.Text(c, x.Name).FontSize(16).SingleLine().Ellipsis("…")
+				ui.Text(c, x.Description).FontSize(kit.RowFont).TextColor(p.MutedForeground).MaxLines(2).LineHeight(1.45).Height(42).Ellipsis("…")
 			})
 			themeAction(c, m, x)
 		})
@@ -808,7 +835,8 @@ func (r *renderer) bots(c *ui.Context, m settings.MarketScope) {
 }
 
 func marketBotCard(c *ui.Context, m settings.MarketScope, x *viewmodel.MarketBot) {
-	marketCard(c, x.ID, x.Name, x.Description, func() { kit.RoleAvatar(c, x.ID, x.Avatar, kit.TileSize) }, settings.MarketAction(x.Installed, x.Update), m.Busy(settings.BusyPackage+"bot:"+x.ID),
+	category := categoryName(c, strings.TrimSpace(x.Category), x.CategoryLabel, true)
+	panel := marketCard(c, x.ID, x.Name, x.Description, category, func() { kit.RoleAvatar(c, x.ID, x.Avatar, 48) }, settings.MarketAction(x.Installed, x.Update), m.Busy(settings.BusyPackage+"bot:"+x.ID),
 		func() { m.ShowDetails(settings.DetailBot, x.ID) }, func() {
 			if m.Bot != nil {
 				m.Bot(x.ID, false)
@@ -816,4 +844,5 @@ func marketBotCard(c *ui.Context, m settings.MarketScope, x *viewmodel.MarketBot
 			}
 			kit.PreviewNotice(c)
 		})
+	kit.CatalogPanel(c, panel, kit.CatalogTint(x.ID, x.Avatar))
 }

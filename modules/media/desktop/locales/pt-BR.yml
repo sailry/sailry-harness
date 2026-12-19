@@ -1,2 +1,6 @@
 media_model_unavailable: "Modelo não disponível"
 media_follow: Seguir o modelo da conversa
+media_vision_hint: "Identificar e extrair informações de imagens"
+media_image_hint: "Criar ou editar imagens com base em uma descrição"
+media_video_hint: "Gerar vídeos a partir de texto ou imagens"
+media_speech_hint: "Converter texto em fala"

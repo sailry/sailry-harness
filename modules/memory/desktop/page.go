@@ -17,6 +17,7 @@ import (
 
 func Page() settings.NativePage {
 	return settings.NativePage{
+		MaxWidth:   924,
 		Section:    settings.Memory,
 		Group:      "settings_group_ai",
 		Icon:       icons.Brain,
@@ -131,6 +132,7 @@ func startMemoryDraft(st *pageState, m *settings.MemorySettingsState) {
 }
 
 func render(c *ui.Context, s *settings.State) {
+
 	st := memoryPageFor(s.Model)
 	m := &s.MemorySettings
 	act := s.MemoryActions
@@ -173,56 +175,65 @@ func renderConfiguration(c *ui.Context, s *settings.State, m *settings.MemorySet
 				cfg.Commit()
 			}
 		}
-		kit.Card(c, func() {
-			kit.Row(c, "enabled", t("memory_enabled"), "", func() {
-				if ui.Switch(c.Key("switch"), &cfg.Draft.Enabled).Label(t("memory_enabled")).Disabled(disabled).Changed() {
-					saveConfig()
-				}
-			})
-			kit.Row(c, "auto_write", t("memory_auto_write"), t("memory_auto_write_description"), func() {
-				if ui.Switch(c.Key("switch"), &cfg.Draft.AutoWrite).Label(t("memory_auto_write")).Disabled(disabled || !cfg.Draft.Enabled).Changed() {
-					saveConfig()
-				}
-			})
-			budgetStr := strconv.FormatUint(uint64(max(cfg.Draft.ContextBytes/1024, 2)), 10)
-			budgetOpts := make([]kit.SelectOption, 0, len(memoryBudgets))
-			for _, kb := range memoryBudgets {
-				val := strconv.FormatUint(uint64(kb), 10)
-				budgetOpts = append(budgetOpts, kit.SelectOption{Value: val, Label: fmt.Sprintf("%d KiB", kb)})
-			}
-			kit.WideRow(c, "budget", t("memory_context_budget"), t("memory_budget_description"), func() {
-				el, changed := kit.SelectField(c, "memory-budget", &budgetStr, kit.SelectProps{
-					Label:    t("memory_context_budget"),
-					Options:  budgetOpts,
-					Disabled: disabled,
-				})
-				el.Grow(1).Shrink(1).MinWidth(0)
-				if changed {
-					if kb, err := strconv.ParseUint(budgetStr, 10, 32); err == nil {
-						cfg.Draft.ContextBytes = uint32(kb) * 1024
+		grid := ui.Grid(c.Key("preferences")).FillWidth().Gap(16)
+		cols := 1
+		if kit.CatalogWidth(c, grid) >= 780 {
+			cols = 2
+		}
+		grid.Columns(cols).Children(func() {
+			kit.Card(c, func() {
+				kit.Row(c, "enabled", t("memory_enabled"), "", func() {
+					if ui.Switch(c.Key("switch"), &cfg.Draft.Enabled).Label(t("memory_enabled")).Disabled(disabled).Changed() {
 						saveConfig()
 					}
-				}
-			})
-			ageStr := strconv.FormatUint(uint64(max(cfg.Draft.ReviewAfterDays, 30)), 10)
-			ageOpts := make([]kit.SelectOption, 0, len(memoryAges))
-			for _, days := range memoryAges {
-				val := strconv.FormatUint(uint64(days), 10)
-				ageOpts = append(ageOpts, kit.SelectOption{Value: val, Label: val})
-			}
-			kit.WideRow(c, "review_age", t("memory_review_age"), "", func() {
-				el, changed := kit.SelectField(c, "memory-review-age", &ageStr, kit.SelectProps{
-					Label:    t("memory_review_age"),
-					Options:  ageOpts,
-					Disabled: disabled,
 				})
-				el.Grow(1).Shrink(1).MinWidth(0)
-				if changed {
-					if days, err := strconv.ParseUint(ageStr, 10, 32); err == nil {
-						cfg.Draft.ReviewAfterDays = uint32(days)
+				kit.Row(c, "auto_write", t("memory_auto_write"), t("memory_auto_write_description"), func() {
+					if ui.Switch(c.Key("switch"), &cfg.Draft.AutoWrite).Label(t("memory_auto_write")).Disabled(disabled || !cfg.Draft.Enabled).Changed() {
 						saveConfig()
 					}
+				})
+			})
+			kit.Card(c, func() {
+				ageStr := strconv.FormatUint(uint64(max(cfg.Draft.ReviewAfterDays, 30)), 10)
+				ageOpts := make([]kit.SelectOption, 0, len(memoryAges))
+				for _, days := range memoryAges {
+					val := strconv.FormatUint(uint64(days), 10)
+					ageOpts = append(ageOpts, kit.SelectOption{Value: val, Label: val})
 				}
+				kit.Row(c, "review_age", t("memory_review_age"), "", func() {
+					el, changed := kit.SelectField(c, "memory-review-age", &ageStr, kit.SelectProps{
+						Label:    t("memory_review_age"),
+						Options:  ageOpts,
+						Disabled: disabled,
+					})
+					el.Width(116)
+					if changed {
+						if days, err := strconv.ParseUint(ageStr, 10, 32); err == nil {
+							cfg.Draft.ReviewAfterDays = uint32(days)
+							saveConfig()
+						}
+					}
+				})
+				budgetStr := strconv.FormatUint(uint64(max(cfg.Draft.ContextBytes/1024, 2)), 10)
+				budgetOpts := make([]kit.SelectOption, 0, len(memoryBudgets))
+				for _, kb := range memoryBudgets {
+					val := strconv.FormatUint(uint64(kb), 10)
+					budgetOpts = append(budgetOpts, kit.SelectOption{Value: val, Label: fmt.Sprintf("%d KiB", kb)})
+				}
+				kit.Row(c, "budget", t("memory_context_budget"), t("memory_budget_description"), func() {
+					el, changed := kit.SelectField(c, "memory-budget", &budgetStr, kit.SelectProps{
+						Label:    t("memory_context_budget"),
+						Options:  budgetOpts,
+						Disabled: disabled,
+					})
+					el.Width(116)
+					if changed {
+						if kb, err := strconv.ParseUint(budgetStr, 10, 32); err == nil {
+							cfg.Draft.ContextBytes = uint32(kb) * 1024
+							saveConfig()
+						}
+					}
+				})
 			})
 		})
 		if m.ConfigError != "" {
@@ -262,8 +273,9 @@ func renderToolbar(c *ui.Context, s *settings.State, st *pageState, m *settings.
 				}
 			}
 			ui.Box(c.Key("gap")).Grow(1)
-			kit.Primary(c.Key("memory-create"), t("memory_create"), busy || st.editorSaving || st.deleteSaving).
-				Children(func() { ui.Text(c, t("memory_create")).FontSize(kit.RowFont).SingleLine() }).
+			create := kit.Primary(c.Key("memory-create"), t("memory_create"), busy || st.editorSaving || st.deleteSaving).Size(32, 32).PaddingX(0)
+			kit.Tooltip(c, create, t("memory_create"))
+			create.Children(func() { ui.Icon(c, icons.Plus).FontSize(18) }).
 				OnClick(func() {
 					if act != nil && act.ForgetPending != nil {
 						act.ForgetPending()

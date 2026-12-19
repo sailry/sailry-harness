@@ -1,2 +1,6 @@
 media_model_unavailable: "模型不可用"
 media_follow: 跟隨對話模型
+media_vision_hint: "辨識圖片內容並擷取資訊"
+media_image_hint: "依描述產生或編輯圖片"
+media_video_hint: "根據文字或圖片產生影片"
+media_speech_hint: "將文字轉換為語音"
