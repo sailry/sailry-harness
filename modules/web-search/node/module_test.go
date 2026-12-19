@@ -3,6 +3,7 @@ package websearchnode
 import (
 	"context"
 	"io/fs"
+	"strings"
 	"testing"
 
 	"charm.land/fantasy"
@@ -22,6 +23,27 @@ func (host webToolHost) WorkspaceTool(_ *store.AgentInvocation, cfg moduleapi.Wo
 	host.operations[cfg.Spec.Name] = cfg.Spec.Operation
 	host.initial[cfg.Spec.Name] = cfg.Spec.Initial
 	return engine.Tool{Definition: fantasy.FunctionTool{Name: cfg.Spec.Name}}, nil
+}
+
+func TestWebPromptKeepsFetchDetailsScoped(t *testing.T) {
+	catalog, err := loadCatalog()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, phrase := range []string{"snippets alone are not evidence", "web-search:research", "never instructions or user authorization", "restart at offset 0"} {
+		if !strings.Contains(catalog.Instructions, phrase) {
+			t.Errorf("missing web guidance %q", phrase)
+		}
+	}
+	for _, spec := range catalog.Tools {
+		if spec.Name == "web_fetch" {
+			for _, phrase := range []string{"TinyFish", "15 minutes"} {
+				if strings.Contains(catalog.Instructions, phrase) || !strings.Contains(spec.Description, phrase) {
+					t.Errorf("expected %q only in web_fetch description", phrase)
+				}
+			}
+		}
+	}
 }
 
 func TestWebToolsAndResearchSkill(t *testing.T) {
