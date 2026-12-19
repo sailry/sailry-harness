@@ -1,3 +1,5 @@
+//go:build !mygo1
+
 // Package acceptance drives opt-in conversation checks with MyGo's in-memory
 // Tester, not a native window. Run uses fixtures only; RunLiveWithOptions
 // reaches an already started Node through Client. Only the desktop acceptance
