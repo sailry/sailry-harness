@@ -75,7 +75,17 @@ func (sender ConversationExternalSender) Validate() error {
 	return nil
 }
 
+// ProjectOutputRoute is a placement hint captured by the submitting window.
+// It is neither model context nor permission to read or edit project content.
+type ProjectOutputRoute struct {
+	Module   string `json:"module"`
+	Project  string `json:"project"`
+	ID       string `json:"id"`
+	Revision uint64 `json:"revision"`
+}
+
 type ConversationInput struct {
+	OutputRoute *ProjectOutputRoute `json:"output_route,omitempty"`
 	// LongTask applies only to this submission, never to the session defaults.
 	LongTask       bool                        `json:"long_task,omitempty"`
 	ExternalSender *ConversationExternalSender `json:"external_sender,omitempty"`
@@ -662,6 +672,26 @@ func (value ConversationRun) MarshalJSON() ([]byte, error) {
 	encoded := plain(value)
 	encoded.Notices = normalizeCollections(encoded.Notices)
 	return json.Marshal(encoded)
+}
+
+// QueueInputOnly reports when a captured input is editable or was discarded
+// before delivery. Canonical user entries always belong to the transcript.
+func (run *ConversationRun) QueueInputOnly(queue ConversationQueue) bool {
+	if run.Kind != ConversationRunKindTask || run.Notice || run.Continuation != nil || run.TurnOrigin != nil || run.Guidance != nil || run.Joined != nil {
+		return false
+	}
+	switch run.Status {
+	case ConversationStatusCancelled:
+		// Removing a retained input must not make its old capture reappear.
+		return true
+	case ConversationStatusQueued, ConversationStatusFailed, ConversationStatusInterrupted:
+		for _, item := range queue.Items {
+			if item.Turn == run.Turn {
+				return item.Guidance == nil
+			}
+		}
+	}
+	return false
 }
 
 type ConversationSentInput struct {

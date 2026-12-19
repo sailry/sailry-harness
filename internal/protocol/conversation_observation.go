@@ -167,25 +167,59 @@ type ConversationObservationAttempt struct {
 // ConversationResponsesBoundary compares the serialized bodies of adjacent
 // observed Responses attempts. PreviousTurn is set for a cross-turn comparison.
 type ConversationResponsesBoundary struct {
-	PreviousRequestID      string                             `json:"previous_request_id"`
-	PreviousAttempt        uint64                             `json:"previous_attempt"`
-	PreviousTurn           TurnID                             `json:"previous_turn,omitzero"`
-	PreviousCachedInput    *uint64                            `json:"previous_cached_input,omitempty"`
-	InstructionsEqual      bool                               `json:"instructions_equal"`
+	Transport           *ConversationResponsesTransport `json:"transport,omitempty"`
+	PreviousRequestID   string                          `json:"previous_request_id"`
+	PreviousAttempt     uint64                          `json:"previous_attempt"`
+	PreviousTurn        TurnID                          `json:"previous_turn,omitzero"`
+	AfterRestart        bool                            `json:"after_restart,omitempty"`
+	PreviousCachedInput *uint64                         `json:"previous_cached_input,omitempty"`
+	PreviousInputTokens *uint64                         `json:"previous_input_tokens,omitempty"`
+	InstructionsEqual   bool                            `json:"instructions_equal"`
+	// Only the engine's out-of-prefix counters changed, not a request override.
+	RuntimeMeterOnly       bool                               `json:"runtime_meter_only,omitempty"`
 	InstructionsBytes      *ConversationResponsesFieldBytes   `json:"instructions_bytes,omitempty"`
 	ToolsEqual             bool                               `json:"tools_equal"`
 	CacheOptionsEqual      bool                               `json:"cache_options_equal"`
+	CacheKeyState          string                             `json:"cache_key_state,omitempty"` // absent, equal, added, removed or changed; never the key itself.
 	OtherFieldsEqual       bool                               `json:"other_fields_equal"`
 	SharedInputItems       uint64                             `json:"shared_input_items"`
 	SharedInputBytes       *uint64                            `json:"shared_input_bytes,omitempty"`
 	PreviousInputItems     uint64                             `json:"previous_input_items"`
 	InputItems             uint64                             `json:"input_items"`
+	InputItemBytes         *ConversationResponsesFieldBytes   `json:"input_item_bytes,omitempty"`
+	FirstInputDifference   *ConversationResponsesDifference   `json:"first_input_difference,omitempty"`
 	InputChanges           []ConversationResponsesInputChange `json:"input_changes,omitempty"`
 	InputReorderIncomplete bool                               `json:"input_reorder_incomplete,omitempty"`
 }
 
-// ConversationResponsesFieldBytes counts the JSON value bytes on each side of
-// a change. A missing field has zero bytes.
+// ConversationResponsesTransport compares local HTTP observations, not the
+// gateway's internal routing. Missing connection facts are unknown, not false.
+type ConversationResponsesTransport struct {
+	RouteEqual        bool   `json:"route_equal"`
+	AffinityEqual     bool   `json:"affinity_equal"`
+	AffinityPresent   bool   `json:"affinity_present"`
+	PreviousStatus    uint16 `json:"previous_status"`
+	PreviousHTTPMajor int    `json:"previous_http_major,omitempty"`
+	HTTPMajor         int    `json:"http_major,omitempty"`
+	ConnectionReused  *bool  `json:"connection_reused,omitempty"`
+	// Presence only. A gateway can ignore these headers or strip them downstream.
+	TurnStateSent     *bool `json:"turn_state_sent,omitempty"`
+	TurnStateReceived *bool `json:"turn_state_received,omitempty"`
+}
+
+// ConversationResponsesDifference describes the two items at zero-based index
+// SharedInputItems when both inputs continue past the exact item prefix.
+// It does not imply that one item replaced the other.
+type ConversationResponsesDifference struct {
+	PreviousKind  ConversationResponsesInputKind `json:"previous_kind"`
+	CurrentKind   ConversationResponsesInputKind `json:"current_kind"`
+	PreviousBytes uint64                         `json:"previous_bytes"`
+	CurrentBytes  uint64                         `json:"current_bytes"`
+}
+
+// ConversationResponsesFieldBytes counts serialized value bytes on each side.
+// InputItemBytes sums whole items like SharedInputBytes, not array delimiters.
+// A missing field has zero bytes.
 type ConversationResponsesFieldBytes struct {
 	Previous uint64 `json:"previous"`
 	Current  uint64 `json:"current"`
