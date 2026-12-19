@@ -1,9 +1,11 @@
 package reader
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"slices"
 	"strings"
 	"sync"
@@ -183,12 +185,25 @@ func TestReadAloud(t *testing.T) {
 	})
 
 	t.Run("a clip that stops decoding falls back to the system", func(t *testing.T) {
-		// Sixteen silent MPEG-1 layer III frames, which the player decodes
-		// in nine whole reads, then one whose header is layer II's: the
-		// file opens and the tenth read fails.
-		silent := append([]byte{0xff, 0xfb, 0x90, 0x00}, make([]byte, 413)...)
-		clip := slices.Concat(slices.Repeat(silent, 16), []byte{0xff, 0xfd, 0x90, 0x00}, make([]byte, 413))
-		if err := playClip(t.Context(), clip); err == nil || err == audio.Err() {
+		// At 128 kbps and 44.1 kHz both layers use 417-byte unpadded frames.
+		layerIII := append([]byte{0xff, 0xfb, 0x90, 0x00}, make([]byte, 413)...)
+		clean := slices.Repeat(layerIII, 16)
+		if err := playClip(t.Context(), clean); err != audio.Err() {
+			t.Fatalf("a complete MP3 ended with %v", err)
+		}
+
+		// Two matching headers let a resynchronizing decoder recognize the
+		// unsupported layer instead of treating a lone frame as trailing junk.
+		layerII := append([]byte{0xff, 0xfd, 0x80, 0x00}, make([]byte, 413)...)
+		clip := slices.Concat(clean, layerII, layerII)
+		decoder, _, err := audio.NewDecoder(bytes.NewReader(clip))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if n, err := decoder.Read(make([]float32, 4096)); n == 0 || err != nil {
+			t.Fatalf("first read decoded %d samples, error %v", n, err)
+		}
+		if err := playClip(t.Context(), clip); err == nil || err == io.EOF || err == audio.Err() {
 			t.Fatalf("a clip that stops decoding played as %v", err)
 		}
 		f := start(nil, nil, nil)
