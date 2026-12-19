@@ -1,8 +1,10 @@
 package output
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/sailry/sailry-harness/internal/protocol"
@@ -17,22 +19,62 @@ type fileRange struct {
 }
 type fileReads map[string][]fileRange
 
+// RepeatedPages estimates exact page repeats for pressure accounting only.
+// File rendering still tracks the actual visible intervals independently.
+// Decode only on the first repeat of a result, not on every unique page.
+type RepeatedPages map[string]pageEstimate
+
+type pageEstimate struct {
+	raw               json.RawMessage
+	checked, reusable bool
+}
+
+func (pages RepeatedPages) Seen(revision string, raw json.RawMessage) bool {
+	if len(revision) != 64 || len(raw) == 0 {
+		return false
+	}
+	estimate, ok := pages[revision]
+	if !ok || !bytes.Equal(estimate.raw, raw) {
+		pages[revision] = pageEstimate{raw: raw}
+		return false
+	}
+	if !estimate.checked {
+		var result struct {
+			Kind string             `json:"kind"`
+			Data protocol.FileLines `json:"data"`
+		}
+		page := &result.Data
+		estimate.checked = true
+		estimate.reusable = json.Unmarshal(raw, &result) == nil && result.Kind == "file_lines" && page.Path != "" && page.Revision != "" && !page.Truncated && contiguousRows(page.Lines) && !slices.ContainsFunc(page.Lines, func(line protocol.FileLine) bool { return len(line.Text) > fileLineBytes })
+		pages[revision] = estimate
+	}
+	return estimate.reusable
+}
+
 func filePreview(original map[string]any, source map[string]any, reads *fileReads) (string, bool) {
 	var page protocol.FileLines
 	if json.Unmarshal([]byte(encoded(original["data"])), &page) != nil {
 		return "", false
 	}
 	key := page.Path + "\x00" + page.Revision
-	if reads != nil && !page.Truncated && len(page.Lines) > 0 {
+	var body strings.Builder
+	// Only contiguous rows with a stable identity can establish coverage. A
+	// sparse or out-of-order page must not suppress an unread gap.
+	track := reads != nil && page.Path != "" && page.Revision != "" && !page.Truncated && contiguousRows(page.Lines)
+	if track {
+		first, last := page.Lines[0].Number, page.Lines[len(page.Lines)-1].Number
 		for _, previous := range (*reads)[key] {
-			first, last := page.Lines[0].Number, page.Lines[len(page.Lines)-1].Number
-			if previous.first <= first && last <= previous.last {
-				return unchangedFile(page, first, last, source), true
+			if previous.first <= first && first <= previous.last {
+				if last <= previous.last {
+					return unchangedFile(page, first, last, source), true
+				}
+				fmt.Fprintf(&body, "Lines %d–%d unchanged from earlier visible reads; only new lines follow.\n", first, previous.last)
+				page.Lines = page.Lines[previous.last-first+1:]
+				break
 			}
 		}
 	}
-	var body strings.Builder
-	bytes, lines := 0, 0
+	bytes, lines := len(encoded(body.String()))-2, lineCount(body.String())
 	shortened := false
 	var shown *fileRange
 	next := page.NextOffset
@@ -55,6 +97,7 @@ func filePreview(original map[string]any, source map[string]any, reads *fileRead
 		rowBytes := len(encoded(row)) - 2
 		rowLines := lineCount(row)
 		rangeValue := &fileRange{first: page.Lines[0].Number, last: line.Number, sparse: line.Number-page.Lines[0].Number != uint64(index)}
+		rangeValue.sparse = rangeValue.sparse || shown != nil && shown.sparse
 		metadata := renderFile(page, "", rangeValue, shortened || omitted, following, source)
 		if bytes+rowBytes+len(encoded(metadata)) > fileBytes || lines+rowLines+lineCount(metadata) > MaxLines {
 			break
@@ -73,11 +116,19 @@ func filePreview(original map[string]any, source map[string]any, reads *fileRead
 	if len(encoded(projected)) > fileBytes {
 		return "", false
 	}
-	if reads != nil && !shortened && !page.Truncated && shown != nil && !shown.sparse {
+	if track && !shortened && shown != nil {
 		if *reads == nil {
 			*reads = fileReads{}
 		}
-		(*reads)[key] = append((*reads)[key], *shown)
+		merged := *shown
+		ranges := slices.DeleteFunc((*reads)[key], func(r fileRange) bool {
+			if r.last < merged.first-1 || merged.last < r.first-1 {
+				return false
+			}
+			merged.first, merged.last = min(r.first, merged.first), max(r.last, merged.last)
+			return true
+		})
+		(*reads)[key] = append(ranges, merged)
 	}
 	return projected, true
 }
@@ -121,15 +172,29 @@ func renderFile(page protocol.FileLines, body string, shown *fileRange, shortene
 		value += "For omitted line text, use read_tool_output with output, offset=0 and limit for the original result JSON\n"
 	}
 	if next != nil {
-		value += fmt.Sprintf("Next file page: read_file with offset=%d (do not use read_tool_output for further file lines)\n", *next)
+		value += nextFilePage(*next)
 	}
 	value += encoded(map[string]any{"output": source, "next_offset": next, "truncated": page.Truncated})
 	return value
 }
+
+func nextFilePage(offset uint64) string {
+	return fmt.Sprintf("Next file page: read_file with offset=%d (do not use read_tool_output for live file lines; it only recovers the saved result JSON)\n", offset)
+}
+
+func contiguousRows(lines []protocol.FileLine) bool {
+	for i, line := range lines {
+		if line.Number == 0 || line.Number-lines[0].Number != uint64(i) {
+			return false
+		}
+	}
+	return len(lines) > 0
+}
+
 func unchangedFile(page protocol.FileLines, first, last uint64, source map[string]any) string {
 	value := fmt.Sprintf("%s\nLines %d–%d are unchanged since an earlier read_file result in this conversation; revision %s\n", page.Path, first, last, page.Revision)
 	if page.NextOffset != nil {
-		value += fmt.Sprintf("Next file page: read_file with offset=%d (do not use read_tool_output for further file lines)\n", *page.NextOffset)
+		value += nextFilePage(*page.NextOffset)
 	}
 	return value + encoded(map[string]any{"output": source, "next_offset": page.NextOffset})
 }

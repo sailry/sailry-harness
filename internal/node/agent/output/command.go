@@ -39,6 +39,14 @@ func validOutputReference(call, revision string) bool {
 }
 
 func projectCommand(response *canonical.ToolResponse, name string, source map[string]any) bool {
+	budget := MaxBytes
+	if name == "run_command" {
+		budget = commandPreviewBytes
+	}
+	return projectCommandBudget(response, name, source, budget)
+}
+
+func projectCommandBudget(response *canonical.ToolResponse, name string, source map[string]any, budget int) bool {
 	if response.Format != canonical.JSON || len(response.Result.Assets) != 0 || len(response.Attachments) != 0 {
 		return false
 	}
@@ -48,10 +56,6 @@ func projectCommand(response *canonical.ToolResponse, name string, source map[st
 	}
 	if !validOutputReference(text(source["call"]), text(source["revision"])) {
 		return false
-	}
-	budget := MaxBytes
-	if name == "run_command" {
-		budget = commandPreviewBytes
 	}
 	if ref := object(value["output"]); ref["call"] == source["call"] && ref["revision"] == source["revision"] &&
 		commandLines(value) <= MaxLines && len(commandJSON(value)) <= budget {

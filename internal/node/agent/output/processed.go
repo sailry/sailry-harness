@@ -23,6 +23,15 @@ func Processed(record, original canonical.Record) (canonical.Record, bool) {
 // ProcessedForCalls folds only tool responses whose canonical call ID is in
 // targets (or all eligible responses when targets is nil).
 func ProcessedForCalls(record, original canonical.Record, targets map[string]bool) (canonical.Record, bool) {
+	return projectStored(record, original, func(source *canonical.ToolResponse) json.RawMessage {
+		if targets != nil && !targets[source.ID] {
+			return nil
+		}
+		return processedPage(source)
+	})
+}
+
+func projectStored(record, original canonical.Record, project func(*canonical.ToolResponse) json.RawMessage) (canonical.Record, bool) {
 	m, stored := record.Message(), original.Message()
 	if m == nil || stored == nil || m.Role != canonical.User || stored.Role != canonical.User || record.ID != original.ID {
 		return record, false
@@ -44,10 +53,7 @@ func ProcessedForCalls(record, original canonical.Record, targets map[string]boo
 			len(source.Attachments) != 0 || len(source.Result.Assets) != 0 || len(tool.Attachments) != 0 || len(tool.Result.Assets) != 0 {
 			continue
 		}
-		if targets != nil && !targets[source.ID] {
-			continue
-		}
-		value := processedPage(source)
+		value := project(source)
 		if value == nil {
 			continue
 		}

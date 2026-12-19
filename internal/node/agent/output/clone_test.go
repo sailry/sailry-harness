@@ -79,12 +79,15 @@ func TestCloneRecordMatchesJSONRoundTripAndIsolatesMutations(t *testing.T) {
 					Failures:    []canonical.ToolFailure{{Index: 1, ID: "c1", Name: "f", Failure: protocol.ToolFailure{Code: &errCode, Origin: "tool"}, Message: str("boom")}},
 				},
 				Execution: &canonical.Execution{
-					Purpose:       &purpose,
-					Source:        &canonical.ModelSource{ID: providerID, Name: "p", API: protocol.ConversationModelApiAnthropic, Authentication: protocol.AuthenticationApiKey, Model: "m"},
-					Timing:        &canonical.Timing{ElapsedUs: u64(10), FirstTokenUs: u64(2)},
-					Phases:        &protocol.ConversationObservationPhases{ActiveUs: u64(5)},
-					ToolStarted:   &canonical.ToolStarted{ID: str("c1"), Name: "read_file"},
-					ContextTokens: u64(1234),
+					Purpose:            &purpose,
+					Source:             &canonical.ModelSource{ID: providerID, Name: "p", API: protocol.ConversationModelApiAnthropic, Authentication: protocol.AuthenticationApiKey, Model: "m"},
+					Timing:             &canonical.Timing{ElapsedUs: u64(10), FirstTokenUs: u64(2)},
+					Phases:             &protocol.ConversationObservationPhases{ActiveUs: u64(5)},
+					ToolStarted:        &canonical.ToolStarted{ID: str("c1"), Name: "read_file"},
+					ContextTokens:      u64(1234),
+					CostAwareAdmission: true,
+					HotPrefixReserve:   true,
+					FoldAtCompaction:   true,
 				},
 				Context: &canonical.Context{
 					Captured: true, Title: str("t"), Guides: map[string]canonical.Guide{"g": {Path: "AGENTS.md", Revision: "r1", Content: "c"}},
@@ -159,6 +162,31 @@ func TestCloneRecordMatchesJSONRoundTripAndIsolatesMutations(t *testing.T) {
 		origTR.Result.Assets[0].Pointer != "/content/0" || origTR.Attachments[0].Asset.Digest != "d3" ||
 		records[0].Metadata.Context.RemovedGuides[0] != "sailry.context.guide:old" || records[0].Metadata.Runtime.Logs[0] != "log1" || string(records[0].Metadata.State.Session["k"]) != "1" {
 		t.Fatal("mutating cloned record corrupted canonical source")
+	}
+}
+
+func TestCloneRecordPreservesStoredExecutionFlags(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		data string
+		want canonical.Execution
+	}{
+		{"legacy probe", `{"execution":{"cache_probe":true}}`, canonical.Execution{CacheProbe: true}},
+		{"paid segment", `{"execution":{"preserve_paid_segment":true}}`, canonical.Execution{PreservePaidSegment: true}},
+		{"unset", `{"execution":{}}`, canonical.Execution{}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			record := resultRecord("history", 42, canonical.JSON)
+			if err := json.Unmarshal([]byte(tc.data), &record.Metadata); err != nil {
+				t.Fatal(err)
+			}
+			for _, borrow := range []bool{false, true} {
+				got := cloneRecord(record, borrow).Metadata.Execution
+				if got == record.Metadata.Execution || !reflect.DeepEqual(got, &tc.want) {
+					t.Fatalf("borrow=%v: expected independent copy of %+v, got %+v", borrow, tc.want, got)
+				}
+			}
+		})
 	}
 }
 

@@ -77,6 +77,18 @@ type Execution struct {
 	Retry         *protocol.ConversationRecoveryRetry      `json:"retry,omitempty"`
 	ToolStarted   *ToolStarted                             `json:"tool_started,omitempty"`
 	ContextTokens *uint64                                  `json:"context_tokens,omitempty"`
+	// CacheProbe bills a synthetic request without measuring the session's context.
+	CacheProbe bool `json:"cache_probe,omitempty"`
+	// Preserve the projection policy used when this tool batch first entered history.
+	CostAwareAdmission bool `json:"cost_aware_admission,omitempty"`
+	// Freeze the smaller per-call preview limit on the originating reply only.
+	ColdPreviewBytes uint32 `json:"cold_preview_bytes,omitempty"`
+	// Only newly measured, valuable prefixes may use bounded extra tool space.
+	HotPrefixReserve bool `json:"hot_prefix_reserve,omitempty"`
+	// Allow this batch to wait for a checkpoint if its stored cost warrants it.
+	FoldAtCompaction bool `json:"fold_at_compaction,omitempty"`
+	// Keep one proven append-only miss from revoking a paid segment during replay.
+	PreservePaidSegment bool `json:"preserve_paid_segment,omitempty"`
 }
 type Purpose string
 

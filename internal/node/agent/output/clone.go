@@ -171,10 +171,16 @@ func cloneMetadata(src canonical.Metadata) canonical.Metadata {
 	}
 	if src.Execution != nil {
 		exec := &canonical.Execution{
-			Purpose:       clonePtr(src.Execution.Purpose),
-			Source:        clonePtr(src.Execution.Source),
-			Media:         clonePtr(src.Execution.Media),
-			ContextTokens: clonePtr(src.Execution.ContextTokens),
+			Purpose:             clonePtr(src.Execution.Purpose),
+			Source:              clonePtr(src.Execution.Source),
+			Media:               clonePtr(src.Execution.Media),
+			ContextTokens:       clonePtr(src.Execution.ContextTokens),
+			CacheProbe:          src.Execution.CacheProbe,
+			CostAwareAdmission:  src.Execution.CostAwareAdmission,
+			ColdPreviewBytes:    src.Execution.ColdPreviewBytes,
+			HotPrefixReserve:    src.Execution.HotPrefixReserve,
+			FoldAtCompaction:    src.Execution.FoldAtCompaction,
+			PreservePaidSegment: src.Execution.PreservePaidSegment,
 		}
 		if src.Execution.Timing != nil {
 			exec.Timing = &canonical.Timing{
