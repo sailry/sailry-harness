@@ -8,7 +8,6 @@ import (
 	"sync"
 
 	pele "github.com/Broderick-Westrope/pele-go"
-	"github.com/ELY-Open-Source/CrychicUI/diagram"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -22,74 +21,75 @@ type Picture struct {
 	Titled        bool
 }
 
-// pictureKey is what a picture is made from, as the library's own inputs.
-type pictureKey struct {
+// layoutKey identifies the inputs to Pele, independent of the palette.
+type layoutKey struct {
 	source, font string
 	size         float32
 }
 
-// pictureLimit bounds the sources kept: a long session starts over rather
-// than keeping each.
-const pictureLimit = 256
+// Bound both the number of entries and the source and SVG text retained.
+// Pele can expand a small input to several megabytes of vector data.
+const (
+	pictureLimit = 256
+	cacheBytes   = 8 << 20
+)
 
 // pictures keeps what Pele made of each source, so a source is laid out
 // once here however often its diagram is built, and one Pele cannot read
 // is not read again every frame.
 var pictures = struct {
 	sync.Mutex
-	m map[pictureKey]*Picture
-}{m: map[pictureKey]*Picture{}}
+	bytes int
+	m     map[layoutKey]*scene
+}{m: map[layoutKey]*scene{}}
 
 // measurer measures labels as the library's does, in the fonts that draw
 // them, so the size found here is the size of what it draws.
 type measurer struct{ font string }
 
 func (m measurer) Width(text string, size float64, st pele.Style) float64 {
-	f := ui.Font{Family: m.font, Size: float32(size), Italic: st&pele.Italic != 0}
+	family := m.font
 	if st&pele.Mono != 0 {
-		f.Family = "monospace"
+		family = "monospace"
 	}
 	if st&(pele.Sub|pele.Sup) != 0 {
-		f.Size /= 1.2
+		size /= 1.2
 	}
-	if st&pele.Bold != 0 {
-		f.Weight = 700
-	}
-	w, _ := ui.ShapeText(text, f, 0).Size()
-	return float64(w)
+	return float64(labelWidth(text, family, float32(size), st))
 }
 
-// PictureOf is the picture diagram.Mermaid draws of source, and false for a
-// source it would answer with its error box: one Pele cannot read, and one
-// that names a custom property of Pele's own (reserved). The library gives
-// no result to ask, so the source is rendered here first, with its options.
-func PictureOf(c *ui.Context, source string) (Picture, bool) {
-	t := c.Theme()
-	key := pictureKey{source, t.Font, t.Rem(1)}
+func lookup(t *ui.Theme, source string) *scene {
+	key := layoutKey{source, t.Font, t.Rem(1)}
 	pictures.Lock()
 	defer pictures.Unlock()
 	p, seen := pictures.m[key]
 	if !seen {
 		p = picture(key)
-		if len(pictures.m) >= pictureLimit {
+		cost := len(source)
+		if p != nil {
+			cost += p.textBytes()
+		}
+		if cost > cacheBytes {
+			return p
+		}
+		if len(pictures.m) >= pictureLimit || pictures.bytes+cost > cacheBytes {
 			clear(pictures.m)
+			pictures.bytes = 0
 		}
 		pictures.m[key] = p
+		pictures.bytes += cost
 	}
-	if p == nil {
-		return Picture{}, false
-	}
-	return *p, true
+	return p
 }
 
-// picture renders a source as the library does; nil is one it cannot draw.
-func picture(key pictureKey) *Picture {
+// picture keeps links and external images disabled for untrusted model output.
+func picture(key layoutKey) *scene {
 	if reserved(key.source) {
 		return nil
 	}
 	off := false
 	res, err := pele.Render(context.Background(), key.source, pele.Options{
-		Measurer: measurer{key.font}, FontSize: pele.Ptr(float64(key.size)), Links: &off, Images: &off})
+		Measurer: measurer{key.font}, FontFamily: &key.font, FontSize: pele.Ptr(float64(key.size)), Links: &off, Images: &off})
 	if err != nil {
 		return nil
 	}
@@ -97,8 +97,8 @@ func picture(key pictureKey) *Picture {
 	if w <= 0 || h <= 0 {
 		return nil
 	}
-	return &Picture{Width: w, Height: h, Kind: string(res.Type), Title: title,
-		Titled: strings.Contains(res.SVG, `class="pele-title"`)}
+	return newScene(Picture{Width: w, Height: h, Kind: string(res.Type), Title: title,
+		Titled: strings.Contains(res.SVG, `class="pele-title"`)}, res.SVG)
 }
 
 // reserved reports a source that reads a custom property in Pele's own
@@ -150,15 +150,21 @@ func drawing(svg string) (w, h float32, title string) {
 	return w, h, strings.TrimSpace(string(chars))
 }
 
-// Draw is diagram.Mermaid for a source in Markdown or a visual block. It builds nothing
-// for a source the library would answer with its error box (PictureOf), so
-// the caller shows the source its own way. A diagram without a label is
-// named by its accTitle, else by its kind, never by the library's English.
-// The library's arrival is held still: a virtual list would replay it each
-// time the diagram scrolls back in.
-func Draw(c *ui.Context, source string, o diagram.MermaidOptions) (ui.Element, bool) {
-	p, ok := PictureOf(c, source)
-	if !ok {
+// PictureOf reports the natural size and title, or false when the caller
+// should show the original source instead of a diagram.
+func PictureOf(c *ui.Context, source string) (Picture, bool) {
+	p := lookup(c.Theme(), source)
+	if p == nil || !p.drawable(c) {
+		return Picture{}, false
+	}
+	return p.Picture, true
+}
+
+// Draw builds a still diagram, not an arrival that replays on each scroll.
+// The caller owns failure presentation and falls back to the original source.
+func Draw(c *ui.Context, source string, o Options) (ui.Element, bool) {
+	p := lookup(c.Theme(), source)
+	if p == nil {
 		return ui.Element{}, false
 	}
 	if o.Label == "" {
@@ -167,5 +173,5 @@ func Draw(c *ui.Context, source string, o diagram.MermaidOptions) (ui.Element, b
 	if o.Label == "" {
 		o.Label = p.Kind
 	}
-	return diagram.Mermaid(c, source, o).Translate(0, 0).Scale(1, 1).Opacity(1), true
+	return p.draw(c, source, o)
 }

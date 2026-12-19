@@ -4,7 +4,6 @@ import (
 	"maps"
 	"strings"
 
-	"github.com/ELY-Open-Source/CrychicUI/diagram"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/kit/crychic/mermaid"
@@ -112,7 +111,7 @@ func showMermaid(c *ui.Context, box ui.Element, src, title string, size float32,
 		// The picture fills the width it is given, at its own proportions.
 		view := func() {
 			ui.Themed(c.Key("picture"), &look).Background(ui.Transparent).Width(w).Shrink(0).AlignSelf(ui.Start).Children(func() {
-				mermaid.Draw(c, src, diagram.MermaidOptions{Label: name, Failed: i18n.T(c, "artifact_preview_failed")})
+				mermaid.Draw(c, src, mermaid.Options{Label: name, Failed: i18n.T(c, "artifact_preview_failed")})
 			})
 		}
 		if !scrolls {
