@@ -1,3 +1,5 @@
+//go:build !mygo1
+
 package remindersdesktop
 
 import (
