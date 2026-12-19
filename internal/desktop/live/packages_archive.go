@@ -39,9 +39,16 @@ func archiveOrigin(raw string) string {
 }
 
 func (r *Runtime) beginPluginArchive(raw string, download archiveDownload) {
-	// Never let a second link replace the package under a confirmation click.
-	if r.packages == nil || r.packages.archiveReview != nil {
+	if r.packages == nil {
 		return
+	}
+	if previous := r.packages.archiveReview; previous != nil {
+		// A failed download has no package to confirm. Allow a fresh click
+		// without requiring dismissal, but never swap a package under review.
+		if previous.failure != "files_download_failed" || previous.pending {
+			return
+		}
+		previous.cancel()
 	}
 	ctx, cancel := context.WithCancel(r.ctx)
 	review := &pluginArchiveReview{open: true, cancel: cancel, confirm: make(chan uint64, 1), source: archiveOrigin(raw)}
