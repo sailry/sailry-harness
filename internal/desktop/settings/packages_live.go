@@ -137,6 +137,9 @@ const (
 
 // SetBusy marks the operation op in flight, or over.
 func (m *Model) SetBusy(op string, on bool) {
+	if m.Busy[op] != on {
+		defer m.Refresh()
+	}
 	if !on {
 		delete(m.Busy, op)
 		return

@@ -1,3 +1,5 @@
+//go:build !mygo1
+
 // Package settings implements the settings navigation, page frame and shared view model.
 package settings
 
@@ -211,3 +213,8 @@ func builtInPage(c *ui.Context, s *State, section Section, look Look) {
 		experimental(c, s.Model)
 	}
 }
+
+type settingsView struct{}
+
+// Refresh is implicit in the legacy frame loop.
+func (*Model) Refresh() {}

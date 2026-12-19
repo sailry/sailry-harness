@@ -143,6 +143,7 @@ type BackupLast struct {
 const DefaultTextSize = 14
 
 type Model struct {
+	view                      settingsView
 	PersonalInstructions      *PersonalInstructions
 	EditPersonalInstructions  func()
 	RetryPersonalInstructions func()
