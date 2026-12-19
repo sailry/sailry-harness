@@ -21,13 +21,6 @@ func RenderWorkspacePanel(c *ui.Context, state *panel.State, project *panel.Proj
 	panel.View(c, state, project, kit.KeyText)
 }
 
-func BindWorkspaceLayout(c *ui.Context, split *bool, share *float32) {
-	kit.BindDiffSplit(c, split)
-	if share != nil {
-		panel.BindListShare(c, share)
-	}
-}
-
 func AssertCentered(t *testing.T, window *ui.Tester, label string, area ui.Rect) {
 	kittest.Centred(t, window, label, area)
 }
