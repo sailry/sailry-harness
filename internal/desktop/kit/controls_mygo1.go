@@ -4,6 +4,7 @@ package kit
 
 import (
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/egoist/mygo/style"
@@ -18,21 +19,40 @@ func Ghost(c *ui.Context, label string, selected bool) ui.Element {
 	return GhostLook(c, ui.ButtonBase().Label(label), selected)
 }
 
+// Keep the last pair of immutable bundles, not a window or a palette. MyGo
+// interns a reused bundle instead of reserving style slots per virtual row.
+type ghostStyles struct {
+	foreground, hover, active, selection style.Color
+	radius                               float32
+	normal, selected                     style.Attr
+}
+
+var recentGhost atomic.Pointer[ghostStyles]
+
+func ghostStyle(p *theme.Palette, selected bool) style.Attr {
+	selection := p.Active
+	if p.Dark && p.Variant == nil {
+		selection = p.SelectionAccent()
+	}
+	g := recentGhost.Load()
+	if g == nil || g.foreground != p.Foreground || g.hover != p.Hover || g.active != p.Active || g.selection != selection || g.radius != p.Radius {
+		makeStyle := func(fill style.Attr) style.Attr {
+			return style.Of(style.Align(style.Center), style.Justify(style.Center), style.Cursor(style.CursorPointer),
+				style.Disabled(style.Cursor(style.CursorDefault)), style.Radius(p.Radius), style.TextColor(p.Foreground), fill, style.Pressed(style.Background(p.Active)))
+		}
+		g = &ghostStyles{foreground: p.Foreground, hover: p.Hover, active: p.Active, selection: selection, radius: p.Radius,
+			normal: makeStyle(style.Hover(style.Background(p.Hover))), selected: makeStyle(style.Background(selection))}
+		recentGhost.Store(g)
+	}
+	if selected {
+		return g.selected
+	}
+	return g.normal
+}
+
 // GhostLook styles a button or menu trigger without replacing its handlers.
 func GhostLook(c *ui.Context, b ui.Element, selected bool) ui.Element {
-	return b.Style(style.Align(style.Center), style.Justify(style.Center), style.Cursor(style.CursorPointer),
-		style.Disabled(style.Cursor(style.CursorDefault)), style.Dynamic(func() style.Attr {
-			p := theme.Of(c)
-			fill := style.Hover(style.Background(p.Hover))
-			if selected {
-				color := p.Active
-				if p.Dark && p.Variant == nil {
-					color = p.SelectionAccent()
-				}
-				fill = style.Background(color)
-			}
-			return style.Of(style.Radius(p.Radius), style.TextColor(p.Foreground), fill, style.Pressed(style.Background(p.Active)))
-		}))
+	return b.Style(style.Dynamic(func() style.Attr { return ghostStyle(theme.Of(c), selected) }))
 }
 
 // IconButton is a square ghost button named by label for its tooltip and accessibility.

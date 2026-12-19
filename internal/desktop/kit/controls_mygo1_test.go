@@ -43,6 +43,42 @@ func TestShortcutBadgeUpdatesOnMountedButton(t *testing.T) {
 	}
 }
 
+func TestGhostStylesFollowMountedTheme(t *testing.T) {
+	var normal, selected ui.Element
+	presses := 0
+	tt := uitest.New(func(c *ui.Context) {
+		theme.Apply(c, "", theme.System)
+		ui.Row().Style(style.Padding(8), style.Gap(8)).Children(func() {
+			normal = Ghost(c, "Normal", false).Style(style.Size(32)).OnClick(func() { presses++ })
+			selected = Ghost(c, "Selected", true).Style(style.Size(32))
+		})
+	}, 112, 56, 1, "en", uitest.Quiet)
+	defer tt.Close()
+	var light, dark uint8
+	for _, night := range []bool{false, true, false} {
+		tt.SetDark(night)
+		tt.MoveTo(ui.Point{X: 100, Y: 48})
+		im := tt.Image()
+		base, fill := im.RGBAAt(24, 24), im.RGBAAt(64, 24)
+		if !normal.Valid() || !selected.Valid() || base == fill || base != im.RGBAAt(100, 48) {
+			t.Fatalf("dark=%v: normal=%v selected=%v", night, base, fill)
+		}
+		if night {
+			dark = fill.R
+		} else {
+			light = fill.R
+		}
+		tt.MoveTo(normal.LayoutBounds().Center())
+		if tt.Image().RGBAAt(24, 24) == base {
+			t.Fatalf("dark=%v: hover did not repaint", night)
+		}
+		tt.ClickAt(normal.LayoutBounds().Center())
+	}
+	if light <= dark || presses != 3 {
+		t.Fatalf("selected light=%d dark=%d, presses=%d", light, dark, presses)
+	}
+}
+
 func TestKitButtonStates(t *testing.T) {
 	presses := 0
 	enabled := ui.NewSignal(false)
