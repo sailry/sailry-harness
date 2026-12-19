@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"runtime/pprof"
 	"slices"
@@ -172,6 +173,19 @@ func TestChildPanelStress(t *testing.T) {
 		source.mu.Lock()
 		source.requests = nil
 		source.mu.Unlock()
+		// Tester stores every diagnostic since mount, unlike a real window.
+		// Release only diagnostic strings and account for the slice storage
+		// still held by the tester. Keep all app state live across the GCs.
+		var recorder uint64
+		if memoryStress {
+			for _, entries := range [][]string{tester.Untracked(), tester.OwnedWrites(), tester.StaticEffects(), tester.StoreWrites()} {
+				clear(entries)
+				recorder += uint64(cap(entries)) * uint64(reflect.TypeFor[string]().Size())
+			}
+			// Remakes returns a capacity-clipped slice. Count only its used
+			// records; the memory suite builds without the inspector.
+			recorder += uint64(len(tester.Remakes())) * uint64(reflect.TypeFor[ui.Remake]().Size())
+		}
 		runtime.GC()
 		runtime.GC()
 		var mem runtime.MemStats
@@ -188,7 +202,13 @@ func TestChildPanelStress(t *testing.T) {
 		if len(app.Panel.Tabs) == 0 && (views+composers+feeds+layouts != 0 || len(r.teams.childParents) != 0 || g > baselineG+4) {
 			t.Errorf("%s: closed children retained resources (baseline goroutines=%d)", label, baselineG)
 		}
-		return mem.HeapAlloc
+		if recorder > mem.HeapAlloc {
+			t.Fatalf("invalid tester storage: %d bytes for a %d-byte heap", recorder, mem.HeapAlloc)
+		}
+		if memoryStress {
+			t.Logf("%s: tester log storage=%d KiB, remaining heap=%d KiB", label, recorder>>10, (mem.HeapAlloc-recorder)>>10)
+		}
+		return mem.HeapAlloc - recorder
 	}
 	var closedHeap []uint64
 	for round := range rounds {
