@@ -27,6 +27,9 @@ func readAgentUsage(ctx context.Context, db *sql.Conn, node protocol.NodeID, que
 	report := protocol.DefaultUsageReport()
 	report.Node = node
 	report.Query = query
+	if !query.ValidRequestPricing() {
+		return report, invalid("invalid usage request pricing filter")
+	}
 	if query.StartMs < 0 || query.EndMs <= query.StartMs || query.EndMs-query.StartMs > 366*86400000 || query.UtcOffsetMinutes > 840 || query.UtcOffsetMinutes < -840 || query.Before != nil && (query.Before.TimestampMs < query.StartMs || query.Before.TimestampMs >= query.EndMs) || len(query.Projects) > 128 || len(query.Worktrees) > 128 || len(query.Providers) > 128 || len(query.Models) > 128 {
 		return report, invalid("usage time range or filters exceed the query limits")
 	}
@@ -235,6 +238,9 @@ func readAgentUsage(ctx context.Context, db *sql.Conn, node protocol.NodeID, que
 				if complete != nil {
 					addUsageModel(&report.Recent[bucket], resolved.model, tokens)
 				}
+			}
+			if !query.MatchesRequestPricing(cost != nil) {
+				continue
 			}
 			position := protocol.UsagePosition{TimestampMs: ms, Node: node, Sequence: row.sequence}
 			if before := query.Before; before != nil && (ms > before.TimestampMs || ms == before.TimestampMs &&
@@ -1119,6 +1125,22 @@ func usageThroughput(output *uint64, elapsed, first sql.NullInt64, media sql.Nul
 }
 
 func addUsageMetrics(target *protocol.UsageMetrics, tokens *protocol.ConversationUsage, cacheRead *uint64, cost *protocol.UsageCost, generation, throughput *protocol.UsageGeneration) error {
+	// Initialize once: a missing counter on any unpriced response makes
+	// the total unknown even if later responses have complete counters.
+	if target.Responses == 0 {
+		target.UnpricedTokens = new(uint64)
+	}
+	if cost == nil && target.UnpricedTokens != nil {
+		if tokens == nil {
+			target.UnpricedTokens = nil
+		} else {
+			remaining := math.MaxUint64 - *target.UnpricedTokens
+			if tokens.Input > remaining || tokens.Output > remaining-tokens.Input {
+				return invalid("unpriced tokens exceed the counter limit")
+			}
+			*target.UnpricedTokens += tokens.Input + tokens.Output
+		}
+	}
 	target.Responses++
 	if tokens == nil {
 		target.IncompleteTokenResponses++

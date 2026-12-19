@@ -54,6 +54,41 @@ func TestUsageSummaryRejectsIncompleteTokenResponseOverflow(t *testing.T) {
 	}
 }
 
+func TestUsageSummaryUnpricedTokenCoverage(t *testing.T) {
+	source := func(metrics protocol.UsageMetrics) usageSource {
+		points := []protocol.UsagePoint{{Metrics: metrics}}
+		return usageSource{View: usageView{Report: &protocol.UsageReport{Totals: metrics, Days: points, Recent: points}}}
+	}
+	known := func(n uint64) usageSource {
+		return source(protocol.UsageMetrics{Responses: 1, UnpricedTokens: &n})
+	}
+	empty := source(protocol.UsageMetrics{})
+	legacyPriced := source(protocol.UsageMetrics{Responses: 1, Cost: &protocol.UsageCost{Responses: 1}})
+	legacyUnknown := source(protocol.UsageMetrics{Responses: 2, Cost: &protocol.UsageCost{Responses: 1}})
+	for _, test := range []struct {
+		sources []usageSource
+		want    *uint64
+	}{
+		{[]usageSource{empty, known(7), legacyPriced, known(5)}, new(uint64(12))},
+		{[]usageSource{known(0), empty}, new(uint64)},
+		{[]usageSource{legacyUnknown, known(3)}, nil},
+		{[]usageSource{known(3), legacyUnknown}, nil},
+	} {
+		summary, err := summarizeUsage(test.sources)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, m := range []protocol.UsageMetrics{summary.Totals, summary.Days[0].Metrics, summary.Recent[0].Metrics} {
+			if !reflect.DeepEqual(m.UnpricedTokens, test.want) {
+				t.Fatalf("unpriced tokens = %v, want %v", m.UnpricedTokens, test.want)
+			}
+		}
+	}
+	if _, err := summarizeUsage([]usageSource{known(math.MaxUint64), known(1)}); faultCode(err) != protocol.ErrorCodeInvalidRequest {
+		t.Fatalf("unpriced token overflow: %v", err)
+	}
+}
+
 func TestUsageSummaryMergesThroughputAcrossNodes(t *testing.T) {
 	t.Parallel()
 	decoded := &protocol.UsageGeneration{ElapsedUs: 100_000, OutputTokens: 150, Responses: 1}

@@ -379,7 +379,8 @@ func (client *Client) fetchUsage(ctx context.Context, query protocol.UsageQuery,
 	}
 	for index, request := range report.Requests.Items {
 		position := request.Position
-		if position.Node != report.Node || position.TimestampMs < query.StartMs || position.TimestampMs >= query.EndMs ||
+		if !query.MatchesRequestPricing(request.UsdMicros != nil) ||
+			position.Node != report.Node || position.TimestampMs < query.StartMs || position.TimestampMs >= query.EndMs ||
 			query.Before != nil && compareUsagePosition(position, *query.Before) >= 0 ||
 			index > 0 && compareUsagePosition(report.Requests.Items[index-1].Position, position) <= 0 {
 			return report, fault(protocol.ErrorCodeInvalidRequest, "usage request page is invalid")
@@ -617,6 +618,22 @@ func addUsageTokens(target *protocol.ConversationUsage, value protocol.Conversat
 }
 
 func addUsageMetrics(target *protocol.UsageMetrics, value protocol.UsageMetrics) error {
+	if value.Responses > 0 {
+		if target.Responses == 0 {
+			target.UnpricedTokens = new(uint64)
+		}
+		// A legacy node can contribute a known zero only if every response
+		// was priced. Otherwise an absent subtotal must stay unknown.
+		if value.UnpricedTokens == nil {
+			if value.Cost == nil || value.Cost.Responses != value.Responses {
+				target.UnpricedTokens = nil
+			}
+		} else if target.UnpricedTokens != nil {
+			if err := addUsageCounter(target.UnpricedTokens, *value.UnpricedTokens); err != nil {
+				return err
+			}
+		}
+	}
 	if err := addUsageCounter(&target.Responses, value.Responses); err != nil {
 		return err
 	}

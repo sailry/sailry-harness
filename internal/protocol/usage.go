@@ -17,6 +17,17 @@ type UsageQuery struct {
 	Providers        []ProviderID   `json:"providers"`
 	Models           []string       `json:"models"`
 	Before           *UsagePosition `json:"before"`
+	// RequestPricing limits only the request page, never the aggregates.
+	RequestPricing string `json:"request_pricing,omitempty"`
+}
+
+func (q UsageQuery) ValidRequestPricing() bool {
+	return q.RequestPricing == "" || q.RequestPricing == "priced" || q.RequestPricing == "unpriced"
+}
+
+// MatchesRequestPricing treats an explicit zero cost as priced.
+func (q UsageQuery) MatchesRequestPricing(priced bool) bool {
+	return q.RequestPricing == "" || q.RequestPricing == "priced" && priced || q.RequestPricing == "unpriced" && !priced
 }
 
 func DefaultUsageQuery() UsageQuery {
@@ -216,6 +227,9 @@ type UsageMetrics struct {
 	// CacheReadResponses counts complete token samples with a valid cache
 	// read count, including explicit zeros. Older peers leave coverage unknown.
 	CacheReadResponses uint64 `json:"cache_read_responses,omitempty"`
+	// UnpricedTokens sums input and output for responses without a cost.
+	// Nil means an unpriced response lacked either counter, or coverage is unknown.
+	UnpricedTokens *uint64 `json:"unpriced_tokens,omitempty"`
 }
 
 func DefaultUsageMetrics() UsageMetrics {

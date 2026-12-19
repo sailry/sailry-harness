@@ -450,6 +450,10 @@ func usageBuckets(start, end, width, offset int64) []protocol.UsagePoint {
 }
 
 func (r *usageRecord) add(target *protocol.UsageMetrics) {
+	// All demo records have an explicit price, including zero-cost records.
+	if target.Responses == 0 {
+		target.UnpricedTokens = new(uint64)
+	}
 	target.Responses++
 	target.CacheReadResponses++
 	if target.Tokens == nil {
@@ -503,6 +507,9 @@ func (r *usageRecord) addModel(point *protocol.UsagePoint, model string) {
 func (u *Usage) Report(node protocol.NodeID, query protocol.UsageQuery) (protocol.UsageReport, error) {
 	report := protocol.DefaultUsageReport()
 	report.Node, report.Query = node, query
+	if !query.ValidRequestPricing() {
+		return report, &protocol.Fault{Code: protocol.ErrorCodeInvalidRequest, Message: "invalid usage request pricing filter"}
+	}
 	limits := &protocol.Fault{Code: protocol.ErrorCodeInvalidRequest, Message: "usage time range or filters exceed the query limits"}
 	if query.StartMs < 0 || query.EndMs <= query.StartMs || query.EndMs-query.StartMs > 366*usageDay || query.UtcOffsetMinutes > 840 || query.UtcOffsetMinutes < -840 || query.Before != nil && (query.Before.TimestampMs < query.StartMs || query.Before.TimestampMs >= query.EndMs) || len(query.Projects) > 128 || len(query.Worktrees) > 128 || len(query.Providers) > 128 || len(query.Models) > 128 {
 		return report, limits
@@ -591,7 +598,7 @@ func (u *Usage) Report(node protocol.NodeID, query protocol.UsageQuery) (protoco
 	}
 	// The page of records is the newest twenty before the query's position;
 	// a response's sequence is its place in the ledger.
-	for i := last - 1; i >= first; i-- {
+	for i := last - 1; i >= first && query.MatchesRequestPricing(true); i-- {
 		r := &u.records[i]
 		sequence := uint64(i + 1)
 		if !matches(r) || query.Before != nil && (r.at > query.Before.TimestampMs || r.at == query.Before.TimestampMs && sequence >= query.Before.Sequence) {

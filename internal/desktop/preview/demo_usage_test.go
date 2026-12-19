@@ -297,6 +297,29 @@ func testDemoUsage(t *testing.T) {
 		}
 	})
 
+	t.Run("request pricing", func(t *testing.T) {
+		query := window(7)
+		all := read(t, query)
+		if all.Totals.UnpricedTokens == nil || *all.Totals.UnpricedTokens != 0 || !all.Requests.HasMore {
+			t.Fatal("expected multiple pages of fully priced requests")
+		}
+		for _, pricing := range []string{"priced", "unpriced"} {
+			query.RequestPricing = pricing
+			want := all
+			want.Query = query
+			if pricing == "unpriced" {
+				want.Requests = protocol.DefaultUsagePage()
+			}
+			if !reflect.DeepEqual(read(t, query), want) {
+				t.Fatalf("unexpected %s demo report", pricing)
+			}
+		}
+		query.RequestPricing = "other"
+		if _, err := u.Report(node, query); err == nil {
+			t.Fatal("invalid pricing filter accepted")
+		}
+	})
+
 	// The records page from the newest back, every one once, under totals
 	// that stay the range's.
 	t.Run("paging", func(t *testing.T) {

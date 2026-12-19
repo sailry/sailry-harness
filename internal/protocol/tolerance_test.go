@@ -617,6 +617,34 @@ func TestUsageTokenCoverageWire(t *testing.T) {
 	}
 }
 
+func TestUsagePricingWire(t *testing.T) {
+	t.Parallel()
+	query := DefaultUsageQuery()
+	query.Dimension = UsageDimensionModel
+	for _, pricing := range []string{"", "priced", "unpriced"} {
+		query.RequestPricing = pricing
+		data, err := json.Marshal(query)
+		if err != nil || strings.Contains(string(data), `"request_pricing"`) != (pricing != "") {
+			t.Fatalf("pricing %q on wire: %s, %v", pricing, data, err)
+		}
+		var got UsageQuery
+		if err := DecodeAs(PeerData, data, &got); err != nil || !reflect.DeepEqual(got, query) {
+			t.Fatalf("pricing %q decoded as %+v, %v", pricing, got, err)
+		}
+	}
+	for _, count := range []*uint64{nil, new(uint64), new(uint64(42))} {
+		metrics := UsageMetrics{Responses: 1, UnpricedTokens: count}
+		data, err := json.Marshal(metrics)
+		if err != nil || strings.Contains(string(data), `"unpriced_tokens"`) != (count != nil) {
+			t.Fatalf("unpriced tokens on wire: %s, %v", data, err)
+		}
+		var got UsageMetrics
+		if err := DecodeAs(PeerData, data, &got); err != nil || !reflect.DeepEqual(got, metrics) {
+			t.Fatalf("metrics %s decoded as %+v, %v", data, got, err)
+		}
+	}
+}
+
 func TestUsageThroughputWire(t *testing.T) {
 	t.Parallel()
 	legacy := []byte(`{"turns":1,"responses":2,"generation":{"elapsed_us":100000,"output_tokens":60,"responses":1}}`)

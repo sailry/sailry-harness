@@ -191,6 +191,10 @@ func (usage *agentStatisticsUsage) extend(ctx context.Context, db *sql.Conn, ran
 }
 
 func cloneAgentStatisticsUsage(result protocol.UsageMetrics) protocol.UsageMetrics {
+	if result.UnpricedTokens != nil {
+		count := *result.UnpricedTokens
+		result.UnpricedTokens = &count
+	}
 	if result.Tokens != nil {
 		tokens := *result.Tokens
 		result.Tokens = &tokens

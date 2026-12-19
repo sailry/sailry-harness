@@ -191,4 +191,16 @@ func TestReadUsageSingleflightAndCursorCache(t *testing.T) {
 	if err != nil || refreshed.Totals.Responses != 11 || transport.reads.Load() != 3 {
 		t.Fatalf("forced refresh ReadUsage: report=%+v err=%v reads=%d", refreshed, err, transport.reads.Load())
 	}
+
+	// Each pricing filter has its own cached page at the same cursor.
+	for _, pricing := range []string{"unpriced", "priced", "", "priced", "unpriced"} {
+		query.RequestPricing = pricing
+		report, err := c.ReadUsage(t.Context(), query)
+		if err != nil || report.Query.RequestPricing != pricing {
+			t.Fatalf("requested %q, got %q, error %v", pricing, report.Query.RequestPricing, err)
+		}
+	}
+	if got := transport.reads.Load(); got != 5 {
+		t.Fatalf("pricing filters sent %d extra RPCs, want 2", got-3)
+	}
 }
