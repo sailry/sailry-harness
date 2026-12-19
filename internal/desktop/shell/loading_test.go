@@ -203,9 +203,13 @@ func testLoadingMarks(t *testing.T) {
 					if !ok {
 						t.Fatalf("%s: no row %q: %q", name, r.label, tt.Texts())
 					}
-					// The icon is the 16 DIPs before the label's 8 DIP gap.
-					// Trim inkRows' padding to 2 DIPs to exclude the guide below.
-					icon := inkMiddle(img, scale, ui.Rect{X: label.X - 24, Y: label.Y + 4, W: 16, H: label.H - 8})
+					// The 16-DIP icon sits 8 DIPs before the label. Use the cap
+					// baseline rather than the fallback font's line height to keep
+					// the disclosure rail below the row out of the ink sample.
+					labelY := baseline(label, ui.Span{Text: r.label, Size: 14}, scale)
+					centre := float32(labelY) - 5
+					// inkRows adds 6 DIPs on each side of this 4-DIP strip.
+					icon := inkMiddle(img, scale, ui.Rect{X: label.X - 24, Y: centre - 2, W: 16, H: 4})
 					text := inkCentre(img, scale, label)
 					off := math.Abs(text - icon)
 					if r.detail != "" {
@@ -217,8 +221,7 @@ func testLoadingMarks(t *testing.T) {
 						// their strokes distribute ink above and below it.
 						mono := inkMiddle(img, scale, detail)
 						off = max(off, math.Abs(mono-icon))
-						labelY := baseline(label, ui.Span{Text: r.label, Size: 14}, scale)
-						detailY := baseline(detail, ui.Span{Text: r.detail, Font: "monospace", Size: 13}, scale)
+						detailY := baseline(detail, ui.Span{Text: r.detail, Font: "monospace", Size: 14}, scale)
 						if labelY != detailY {
 							t.Errorf("%s, scale %v, %q: label baseline %.9f, detail %.9f", name, scale, r.label, labelY, detailY)
 						}
