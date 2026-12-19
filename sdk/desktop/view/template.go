@@ -10,11 +10,9 @@ import (
 	"sync/atomic"
 
 	"github.com/egoist/mygo/ui"
-	"github.com/sailry/sailry-harness/internal/desktop/icons"
 	"github.com/sailry/sailry-harness/internal/desktop/kit"
 	"github.com/sailry/sailry-harness/internal/desktop/plugins"
 	"github.com/sailry/sailry-harness/internal/desktop/shell"
-	"github.com/sailry/sailry-harness/internal/desktop/theme"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
@@ -67,15 +65,13 @@ type Mount struct {
 	active      *ui.Context
 	// launch is the terminal launch measured in the latest content frame.
 	// Scripts prepare terminals between frames, without a drawing context.
-	launch   atomic.Value
-	host     *plugins.Host
-	engine   *plugins.Runtime
-	view     *plugins.Mounted
-	widgets  plugins.NativeBinding
-	tabs     plugins.NativeComponent
-	title    header
-	left     func(*ui.Context) error
-	right    func(*ui.Context) error
+	launch  atomic.Value
+	host    *plugins.Host
+	engine  *plugins.Runtime
+	view    *plugins.Mounted
+	widgets plugins.NativeBinding
+	tabs    plugins.NativeComponent
+	templateSlots
 	closeTab string
 	release  func()
 	closed   bool
@@ -89,12 +85,6 @@ func Open(ctx context.Context, c *ui.Context, options Options) (_ *Mount, err er
 	m.measureLaunch(c)
 	m.widgets = plugins.NewNativeBinding(ctx)
 	m.widgets.Post, m.widgets.Invalidate, m.widgets.ChooseSecretFile = s.Post, s.Wake, s.PickSecret
-	m.widgets.Theme = func() json.RawMessage {
-		if m.active != nil {
-			return plugins.ThemeSnapshot(theme.Of(m.active))
-		}
-		return json.RawMessage("null")
-	}
 	m.widgets.Operations = map[string]plugins.HostOperation{
 		"sailry/ui.writeClipboard": func(_ context.Context, args []json.RawMessage) (json.RawMessage, error) {
 			var value string
@@ -105,15 +95,7 @@ func Open(ctx context.Context, c *ui.Context, options Options) (_ *Mount, err er
 		},
 		"sailry/ui.toast": m.toast,
 	}
-	m.widgets.Header = func(raw json.RawMessage) error { return json.Unmarshal(raw, &m.title) }
-	m.widgets.Navigation = func(draw func(*ui.Context) error) { m.left = draw }
-	m.widgets.Details = func(draw func(*ui.Context) error) {
-		changed := (m.right == nil) != (draw == nil)
-		m.right = draw
-		if changed {
-			s.Wake()
-		}
-	}
+	m.bindSlots(c)
 	m.host = plugins.NewHost(plugins.HostBinding{Context: ctx, Native: &m.widgets, Locale: m.locale})
 	defer func() {
 		m.active = nil
@@ -286,24 +268,32 @@ func componentProps(raw json.RawMessage) (map[string]json.RawMessage, error) {
 func (m *Mount) frame(c *ui.Context, draw func(*ui.Context) error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if m.closed || m.err != nil || m.ctx.Err() != nil {
+	if m.closed || m.ctx.Err() != nil || m.failedLocked() {
 		return
 	}
 	m.active = c
 	defer func() { m.active = nil }()
-	if err := draw(c.Key(m)); err != nil {
-		m.err = err
-		kit.RecordFailure("desktop", "native_workspace", kit.Failed, err)
-		m.services.Wake()
+	if err := draw(c); err != nil {
+		m.failLocked(err)
+	} else {
+		m.failedLocked()
 	}
 }
 
-func (m *Mount) Render(c *ui.Context) {
-	m.frame(c, func(c *ui.Context) error {
-		m.measureLaunch(c)
-		_, err := m.view.Render(c)
-		return err
-	})
+func (m *Mount) failLocked(err error) {
+	m.err = err
+	kit.RecordFailure("desktop", "native_workspace", kit.Failed, err)
+	m.services.Wake()
+}
+
+// The script renderer also runs on subsequent snapshots without entering Render.
+func (m *Mount) failedLocked() bool {
+	if m.err == nil && !m.closed && m.view != nil {
+		if err := m.view.Error(); err != nil {
+			m.failLocked(err)
+		}
+	}
+	return m.err != nil
 }
 
 func (m *Mount) Locale() string { return m.locale }
@@ -312,7 +302,7 @@ func (m *Mount) Locale() string { return m.locale }
 func (m *Mount) Failed() bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	return m.err != nil
+	return m.failedLocked()
 }
 
 func (m *Mount) Close() {
@@ -334,22 +324,15 @@ func (m *Mount) Close() {
 func (m *Mount) Slots() shell.WorkspaceSlots {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if m.closed || m.err != nil {
+	if m.closed || m.ctx.Err() != nil || m.failedLocked() {
 		return shell.WorkspaceSlots{}
 	}
 	layout := m.widgets.WorkspaceLayout()
-	wrap := func(draw func(*ui.Context) error) func(*ui.Context) {
-		if draw == nil {
-			return nil
-		}
-		return func(c *ui.Context) { m.frame(c, draw) }
-	}
 	slots := shell.WorkspaceSlots{
 		PreferenceKey: m.preferences, MinNavigationWidth: layout.MinNavigationWidth,
 		MinDetailsWidth: layout.MinDetailsWidth, DefaultDetailsWidth: layout.DefaultDetailsWidth, DetailsLabel: layout.DetailsLabel,
-		Navigation: wrap(m.left), Details: wrap(m.right), DetailsHeader: wrap(m.widgets.DetailsHeading()),
-		Title: wrap(m.renderTitle), Header: wrap(m.renderHeader),
 	}
+	m.fillSlots(&slots)
 	if m.closeTab != "" {
 		slots.Close = func(*ui.Context) { m.widgets.EmitHeaderAction(m.closeTab) }
 	}
@@ -357,49 +340,32 @@ func (m *Mount) Slots() shell.WorkspaceSlots {
 }
 
 type header struct {
-	Title string `json:"title"`
-	Tabs  *struct {
-		ID         string            `json:"id"`
-		Items      []json.RawMessage `json:"items"`
-		Selected   *string           `json:"selected"`
-		MaxWidth   *float32          `json:"max_width"`
-		CloseLabel string            `json:"close_label"`
-	} `json:"tabs"`
-	Actions []struct {
-		ID       string `json:"id"`
-		Label    string `json:"label"`
-		Icon     string `json:"icon"`
-		Disabled bool   `json:"disabled"`
-	} `json:"actions"`
+	Title   string         `json:"title"`
+	Tabs    *headerTabs    `json:"tabs"`
+	Actions []headerAction `json:"actions"`
 }
 
-func (m *Mount) renderTitle(c *ui.Context) error {
-	if tabs := m.title.Tabs; tabs != nil && len(tabs.Items) != 0 && m.tabs.Render != nil {
-		props, err := json.Marshal([]any{tabs.ID, tabs})
-		if err != nil {
-			return err
-		}
-		_, err = m.tabs.Render(c.Key("title-tabs"), plugins.NativeElement{Module: m.tabs.Module, Export: m.tabs.Export, Props: props}, func() {}, func(plugins.CallbackRef, json.RawMessage) {})
-		return err
-	}
-	ui.Text(c.Key("title"), m.title.Title).FontSize(14).SingleLine().Shrink(1).TextColor(theme.Of(c).Foreground)
-	return nil
+type headerTabs struct {
+	ID         string            `json:"id"`
+	Items      []json.RawMessage `json:"items"`
+	Selected   *string           `json:"selected"`
+	MaxWidth   *float32          `json:"max_width"`
+	CloseLabel string            `json:"close_label"`
 }
 
-func (m *Mount) renderHeader(c *ui.Context) error {
-	if len(m.title.Actions) == 0 {
-		return nil
+type headerAction struct {
+	ID       string `json:"id"`
+	Label    string `json:"label"`
+	Icon     string `json:"icon"`
+	Disabled bool   `json:"disabled"`
+}
+
+func (m *Mount) renderTabs(c *ui.Context, tabs *headerTabs) (ui.Element, error) {
+	props, err := json.Marshal([]any{tabs.ID, tabs})
+	if err != nil {
+		return ui.Element{}, err
 	}
-	ui.Row(c.Key("header")).Shrink(0).Gap(12).AlignItems(ui.Center).Children(func() {
-		ui.Row(c.Key("actions")).Shrink(0).Gap(shell.ButtonGap).AlignItems(ui.Center).Children(func() {
-			for _, action := range m.title.Actions {
-				icon, _ := icons.Plugin(action.Icon)
-				kit.IconButton(c.Key(action.ID), icon, action.Label, shell.HeaderButton, false).Disabled(action.Disabled).
-					OnClick(func() { m.widgets.EmitHeaderAction(action.ID) })
-			}
-		})
-	})
-	return nil
+	return m.tabs.Render(c, plugins.NativeElement{Module: m.tabs.Module, Export: m.tabs.Export, Props: props}, func() {}, func(plugins.CallbackRef, json.RawMessage) {})
 }
 
 func (m *Mount) toast(_ context.Context, args []json.RawMessage) (json.RawMessage, error) {
