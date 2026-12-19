@@ -2,6 +2,7 @@ package live
 
 import (
 	"context"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/composer"
@@ -75,6 +76,8 @@ func (p *workspaceProject) bindGitWorkspace() {
 	p.panel.SetGitWorkspace(p.git)
 }
 
+const gitWorkspaceReadTimeout = 30 * time.Second
+
 func (p *workspaceProject) readGitWorkspace(ctx context.Context, command protocol.Command, done func(*ui.Context, protocol.Output, error)) {
 	r := p.runtime
 	if r.parent != nil && !r.controller.Connected() {
@@ -83,7 +86,14 @@ func (p *workspaceProject) readGitWorkspace(ctx context.Context, command protoco
 	}
 	request := r.controller.Prepare(command)
 	r.async(func() {
-		out, err := r.controller.Settle(ctx, request)
+		// Expiring the read must deliver a failure to release its loading key.
+		// Only releasing the parent view should suppress the callback.
+		readCtx, cancel := context.WithTimeout(ctx, gitWorkspaceReadTimeout)
+		defer cancel()
+		out, err := r.controller.Settle(readCtx, request)
+		if err != nil && readCtx.Err() == context.DeadlineExceeded {
+			err = fileActionFault(protocol.ErrorCodeUnavailable, "workspace read timed out")
+		}
 		r.enqueue(func(c *ui.Context) {
 			if ctx.Err() == nil {
 				done(c, out, err)
