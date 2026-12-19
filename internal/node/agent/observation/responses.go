@@ -32,20 +32,50 @@ type ResponsesTrace struct {
 	turn     protocol.TurnID
 	mu       sync.Mutex
 	previous responsesReceipt
+	scope    ResponsesScope
+	pending  *responsesHandoff // untrusted until confirmed against committed history
 }
 
 type responsesReceipt struct {
-	request string
-	attempt uint64
-	turn    protocol.TurnID
-	cached  *uint64
-	shape   *ResponsesShape
+	restored    bool
+	request     string
+	attempt     uint64
+	turn        protocol.TurnID
+	cached      *uint64
+	inputTokens *uint64
+	shape       *ResponsesShape
+	transport   *ResponsesTransport
 }
 
 type ResponsesShape struct {
-	instructions, tools, cacheKey, retention, other [32]byte
-	instructionsBytes                               uint64
-	input                                           []responsesItem
+	runtimeMeter                                                  bool
+	instructions, tools, cacheKey, retention, cacheOptions, other [32]byte
+	inputItemBytes                                                uint64
+	instructionsBytes                                             uint64
+	input                                                         []responsesItem
+}
+
+// ResponsesTransport retains only keyed comparisons and HTTP receipt facts.
+type ResponsesTransport struct {
+	route, affinity                  [32]byte
+	present                          bool
+	status                           uint16
+	major                            int
+	reused                           *bool
+	TurnStateSent, TurnStateReceived *bool
+}
+
+// ObserveTransport retains keyed comparisons only. Never capture credentials,
+// free-form headers, query parameters or peer addresses.
+func (trace *ResponsesTrace) ObserveTransport(route, affinity string, status uint16, major int, reused *bool) *ResponsesTransport {
+	digest := func(field, value string) (sum [32]byte) {
+		mac := hmac.New(sha256.New, trace.key[:])
+		mac.Write([]byte(field))
+		mac.Write([]byte(value))
+		mac.Sum(sum[:0])
+		return sum
+	}
+	return &ResponsesTransport{route: digest("route:", route), affinity: digest("affinity:", affinity), present: affinity != "", status: status, major: major, reused: reused}
 }
 
 func ResponsesTraceFrom(ctx context.Context) *ResponsesTrace {
@@ -131,6 +161,8 @@ func (trace *ResponsesTrace) shape(raw []byte, body map[string]any) *ResponsesSh
 			shape.tools = digestResponseValue(mac, kind, value)
 		case "prompt_cache_key":
 			shape.cacheKey = digestResponseValue(mac, kind, value)
+		case "prompt_cache_options":
+			shape.cacheOptions = digestResponseValue(mac, kind, value)
 		case "prompt_cache_retention":
 			shape.retention = digestResponseValue(mac, kind, value)
 		default:
@@ -148,6 +180,9 @@ func (trace *ResponsesTrace) shape(raw []byte, body map[string]any) *ResponsesSh
 		mac.Write(field.sum[:])
 	}
 	mac.Sum(shape.other[:0])
+	for _, item := range shape.input {
+		shape.inputItemBytes += uint64(item.size)
+	}
 	return shape
 }
 
@@ -170,15 +205,27 @@ func responseValueBytes(kind jsonparser.ValueType, value []byte) uint64 {
 // Record advances in attempt order. Missing capture breaks adjacency, since
 // an unobserved or unconfirmed request may have reached the upstream cache.
 func (trace *ResponsesTrace) Record(request string, attempt uint64, cached *uint64, shape *ResponsesShape) *protocol.ConversationResponsesBoundary {
+	return trace.RecordUsage(request, attempt, nil, cached, shape)
+}
+
+// RecordUsage keeps reported input tokens separate from serialized JSON sizes.
+func (trace *ResponsesTrace) RecordUsage(request string, attempt uint64, inputTokens, cached *uint64, shape *ResponsesShape) *protocol.ConversationResponsesBoundary {
+	return trace.RecordHTTPUsage(request, attempt, inputTokens, cached, shape, nil)
+}
+
+// RecordHTTPUsage keeps transport evidence separate from the serialized body.
+func (trace *ResponsesTrace) RecordHTTPUsage(request string, attempt uint64, inputTokens, cached *uint64, shape *ResponsesShape, transport *ResponsesTransport) *protocol.ConversationResponsesBoundary {
 	trace.mu.Lock()
 	defer trace.mu.Unlock()
+	trace.pending = nil
 	previous := trace.previous
 	trace.previous = responsesReceipt{}
 	if shape == nil {
 		return nil
 	}
-	trace.previous = responsesReceipt{request: request, attempt: attempt, turn: trace.turn, cached: cached, shape: shape}
-	if previous.shape == nil {
+	trace.previous = responsesReceipt{request: request, attempt: attempt, turn: trace.turn, inputTokens: inputTokens, cached: cached, shape: shape, transport: transport}
+	// A retry without an observed first attempt has no proven adjacency.
+	if previous.shape == nil || previous.restored && (attempt != 1 || request == "" || request == previous.request) {
 		return nil
 	}
 	var shared int
@@ -188,22 +235,56 @@ func (trace *ResponsesTrace) Record(request string, attempt uint64, cached *uint
 		shared++
 	}
 	boundary := &protocol.ConversationResponsesBoundary{
+		AfterRestart:      previous.restored,
 		PreviousRequestID: previous.request, PreviousAttempt: previous.attempt, PreviousCachedInput: previous.cached,
-		InstructionsEqual: previous.shape.instructions == shape.instructions,
-		ToolsEqual:        previous.shape.tools == shape.tools,
-		CacheOptionsEqual: previous.shape.cacheKey == shape.cacheKey && previous.shape.retention == shape.retention,
-		OtherFieldsEqual:  previous.shape.other == shape.other,
-		SharedInputItems:  uint64(shared), SharedInputBytes: &sharedBytes,
+		InstructionsEqual:   previous.shape.instructions == shape.instructions,
+		ToolsEqual:          previous.shape.tools == shape.tools,
+		PreviousInputTokens: previous.inputTokens,
+		CacheOptionsEqual:   previous.shape.cacheKey == shape.cacheKey && previous.shape.retention == shape.retention && previous.shape.cacheOptions == shape.cacheOptions,
+		CacheKeyState:       responseCacheKeyChange(previous.shape.cacheKey, shape.cacheKey),
+		InputItemBytes:      &protocol.ConversationResponsesFieldBytes{Previous: previous.shape.inputItemBytes, Current: shape.inputItemBytes},
+		OtherFieldsEqual:    previous.shape.other == shape.other,
+		SharedInputItems:    uint64(shared), SharedInputBytes: &sharedBytes,
 		PreviousInputItems: uint64(len(previous.shape.input)), InputItems: uint64(len(shape.input)),
+	}
+	if a, b := previous.transport, transport; a != nil && b != nil {
+		boundary.Transport = &protocol.ConversationResponsesTransport{
+			RouteEqual: a.route == b.route, AffinityEqual: a.affinity == b.affinity, AffinityPresent: b.present,
+			PreviousStatus: a.status, PreviousHTTPMajor: a.major, HTTPMajor: b.major, ConnectionReused: b.reused,
+			TurnStateSent: b.TurnStateSent, TurnStateReceived: b.TurnStateReceived,
+		}
+	}
+	if shared < len(previous.shape.input) && shared < len(shape.input) {
+		before, after := previous.shape.input[shared], shape.input[shared]
+		boundary.FirstInputDifference = &protocol.ConversationResponsesDifference{
+			PreviousKind: responseInputKinds[before.kind], CurrentKind: responseInputKinds[after.kind],
+			PreviousBytes: uint64(before.size), CurrentBytes: uint64(after.size),
+		}
 	}
 	if previous.turn != trace.turn {
 		boundary.PreviousTurn = previous.turn
 	}
 	if !boundary.InstructionsEqual {
+		boundary.RuntimeMeterOnly = (previous.shape.runtimeMeter || previous.shape.instructionsBytes == 0) && (shape.runtimeMeter || shape.instructionsBytes == 0)
 		boundary.InstructionsBytes = &protocol.ConversationResponsesFieldBytes{Previous: previous.shape.instructionsBytes, Current: shape.instructionsBytes}
 	}
 	boundary.InputChanges, boundary.InputReorderIncomplete = responseInputChanges(previous.shape.input[shared:], shape.input[shared:])
 	return boundary
+}
+
+func responseCacheKeyChange(previous, current [32]byte) string {
+	switch {
+	case previous == [32]byte{} && current == [32]byte{}:
+		return "absent"
+	case previous == [32]byte{}:
+		return "added"
+	case current == [32]byte{}:
+		return "removed"
+	case previous == current:
+		return "equal"
+	default:
+		return "changed"
+	}
 }
 
 func (trace *ResponsesTrace) Clear() {

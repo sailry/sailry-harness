@@ -35,6 +35,8 @@ import (
 
 // Options exposes the actual model and clock boundaries to deterministic tests.
 type Options struct {
+	// ResponsesCheckpoint is optional, profile-local diagnostic state only.
+	ResponsesCheckpoint  *observation.ResponsesCheckpoint
 	DirectoryDiscussions store.DirectoryDiscussions
 	SystemPrompt         string
 	Python               *python.Manager
@@ -133,6 +135,7 @@ type Runtime struct {
 	publication             sync.Mutex
 	afterTurnSessions       map[protocol.SessionID]struct{} // guarded by publication
 	responsesHistory        observation.ResponsesHistory
+	responsesCheckpoint     *observation.ResponsesCheckpoint
 	statisticsMu            sync.Mutex
 	statistics              map[protocol.SessionID]statisticsFlight
 	statisticsHistory       []statisticsCompleted
@@ -260,6 +263,7 @@ func New(db *store.Handle, node protocol.NodeID, profile string, frames *feed.Hu
 	base = model.WithRequestObserver(base, options.RequestObserver)
 	ctx, cancel := context.WithCancel(base)
 	r := &Runtime{systemPrompt: strings.TrimSpace(options.SystemPrompt), telemetry: options.Telemetry, working: options.Working, stopCommands: options.StopCommands, stopTransient: options.StopTransient, maxModelSteps: maxSteps, nativeSkills: options.NativeSkills, python: options.Python, validateWorktree: options.ValidateWorktree, attachment: options.Attachment, attachmentBytes: options.AttachmentBytes, db: db, node: node, profile: profile, feed: frames, publish: publish, clock: options.Clock, model: options.Model, cooldowns: options.Cooldowns, authorizeProvider: options.AuthorizeProvider, tools: options.Tools, toolsForTurn: options.ToolsForTurn, modelContextForTurn: options.ModelContextForTurn, hooksForTurn: options.HooksForTurn, afterTurn: options.AfterTurn, turnCompletion: options.TurnCompletion, onApprovalPending: options.OnApprovalPending, ctx: ctx, cancel: cancel, done: make(chan struct{}), wake: make(chan struct{}, 1), active: map[protocol.TurnID]*execution{}, children: map[protocol.TurnID]*delegatedChild{}, activity: make(chan struct{}), statistics: map[protocol.SessionID]statisticsFlight{}, stateIndex: map[protocol.SessionID]*list.Element{}}
+	r.responsesCheckpoint = options.ResponsesCheckpoint
 	r.claimTaskChanged = options.ClaimTaskChanged
 	r.loadRoutedFollowUp = options.LoadRoutedFollowUp
 	r.prepareIsolatedWorktree = options.PrepareIsolatedWorktree
@@ -298,6 +302,13 @@ func (r *Runtime) Start() { go r.run() }
 // joins their settlement after the command lanes have released their locks.
 func (r *Runtime) BeginStop() { r.cancel() }
 func (r *Runtime) Stop()      { r.BeginStop(); <-r.done }
+
+// SaveResponsesCheckpoint runs only after Stop, while the Node still owns the profile.
+func (r *Runtime) SaveResponsesCheckpoint() {
+	<-r.done
+	r.responsesCheckpoint.Save(&r.responsesHistory, r.clock.Now())
+}
+
 func (r *Runtime) Wake() {
 	r.mu.Lock()
 	if r.activity != nil {
@@ -324,6 +335,8 @@ func (r *Runtime) LockPublication() func() {
 
 func (r *Runtime) run() {
 	defer close(r.done)
+	// No checkpoint I/O on a request, database or publication lock path.
+	r.responsesCheckpoint.Restore(&r.responsesHistory, r.clock.Now())
 	defer func() {
 		r.workers.Wait()
 		r.statisticsMu.Lock()
@@ -405,7 +418,11 @@ func (r *Runtime) run() {
 			}
 			parent, parentTools := r.startClaimedChild(inv)
 			ctx, cancel, persistence := longTaskContext(WithTurnSession(store.WithCapturedUser(store.WithUser(parent, inv.User), inv.StorageUser), inv.Session.ID), inv, r.clock.Now())
-			ctx, trace := r.responsesHistory.Start(ctx, inv.Session.ID, inv.Run.Turn)
+			scope := observation.ResponsesScope{User: inv.User.ID, StorageUser: inv.StorageUser, Worktree: inv.Session.Worktree}
+			if inv.Session.Project != nil {
+				scope.Project = *inv.Session.Project
+			}
+			ctx, trace := r.responsesHistory.StartScoped(ctx, inv.Session.ID, inv.Run.Turn, scope)
 			x := &execution{inv: inv, ctx: ctx, cancel: cancel, persistence: persistence, done: make(chan struct{}), wake: make(chan struct{}, 1), guidance: make(chan struct{}, 1), parentTools: parentTools}
 			// A turn has one owner. A claim that finds an earlier owner waits
 			// for it in its worker instead of taking its place.

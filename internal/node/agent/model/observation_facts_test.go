@@ -86,6 +86,11 @@ func TestAdjacentResponsesObserveTheFinalSDKBody(t *testing.T) {
 	var history observation.ResponsesHistory
 	session, firstTurn, nextTurn := protocol.NewSessionID(), protocol.NewTurnID(), protocol.NewTurnID()
 	ctx, trace := history.Start(t.Context(), session, firstTurn)
+	provider := protocol.DefaultConversationProvider()
+	provider.ID, provider.Api, provider.Authentication = protocol.NewProviderID(), protocol.ConversationModelApiResponses, protocol.AuthenticationApiKey
+	selection := protocol.DefaultSessionConfig()
+	selection.Provider, selection.Model = provider.ID, "fixture"
+	binding := Binding{Provider: provider, Config: selection, Session: session}
 	defer func() { trace.Clear() }()
 	language, err := newSDK(ctx, transportConfig{Kind: "responses", Model: "fixture", Endpoint: "https://example.test/v1", Key: "fixture-key"})
 	if err != nil {
@@ -107,9 +112,13 @@ func TestAdjacentResponsesObserveTheFinalSDKBody(t *testing.T) {
 		}
 		var sent struct {
 			Input []json.RawMessage `json:"input"`
+			Key   string            `json:"prompt_cache_key"`
 		}
 		if err := json.Unmarshal(raw, &sent); err != nil {
 			return nil, err
+		}
+		if sent.Key != session.String() {
+			t.Fatal("the final SDK body lost the session cache key")
 		}
 		sizes := make([]uint64, len(sent.Input))
 		for i, value := range sent.Input {
@@ -121,7 +130,18 @@ func TestAdjacentResponsesObserveTheFinalSDKBody(t *testing.T) {
 			stream = bytes.Replace(stream, []byte(`"cached_tokens":8`), []byte(`"cached_tokens":0`), 1)
 		}
 		requests++
-		return &http.Response{StatusCode: http.StatusOK, Header: http.Header{"Content-Type": {"text/event-stream"}}, Body: io.NopCloser(bytes.NewReader(stream))}, nil
+		major := 1
+		if requests == 3 {
+			major = 2
+		}
+		if requests != 1 {
+			httptrace.ContextClientTrace(request.Context()).GotConn(httptrace.GotConnInfo{Reused: requests == 2})
+		}
+		headers := http.Header{"Content-Type": {"text/event-stream"}}
+		if requests == 2 {
+			headers.Set(responsesTurnHeader, "private-reply-route")
+		}
+		return &http.Response{ProtoMajor: major, StatusCode: http.StatusOK, Header: headers, Body: io.NopCloser(bytes.NewReader(stream))}, nil
 	})}
 	var ids []string
 	for i, first := range []string{"serialized first", "serialized first", "serialized OTHER"} {
@@ -138,7 +158,12 @@ func TestAdjacentResponsesObserveTheFinalSDKBody(t *testing.T) {
 		if i > 0 {
 			input = append(input, item("new trailing input"))
 		}
-		call.ProviderOptions[parametersKey] = &callParameters{Body: map[string]any{"input": input, "prompt_cache_key": "fixture-session"}}
+		params := requestParameters(binding, &call)
+		if i == 2 {
+			call.Headers = map[string]string{"X-Session-Affinity": "private-affinity", responsesTurnHeader: "private-call-route"}
+		}
+		params.Body["input"] = input
+		call.ProviderOptions[parametersKey] = params
 		var attempt Attempt
 		if err := Run(ctx, language, call, Main, &policyClock{}, func(value Attempt) error {
 			attempt = value
@@ -171,8 +196,20 @@ func TestAdjacentResponsesObserveTheFinalSDKBody(t *testing.T) {
 			}
 			if got == nil || got.PreviousRequestID != ids[i-1] || got.PreviousAttempt != 1 || got.PreviousTurn != wantPreviousTurn || got.PreviousCachedInput == nil || *got.PreviousCachedInput != wantPreviousCache ||
 				!got.InstructionsEqual || !got.ToolsEqual || !got.CacheOptionsEqual || !got.OtherFieldsEqual || got.SharedInputItems != wantShared || got.PreviousInputItems != wantPreviousItems || got.InputItems != 2 ||
+				got.CacheKeyState != "equal" || got.PreviousInputTokens == nil || *got.PreviousInputTokens != 12 || (got.FirstInputDifference != nil) != (i == 2) ||
 				got.SharedInputBytes == nil || *got.SharedInputBytes != wantSharedBytes || len(got.InputChanges) != 1 || got.InputChanges[0] != wantChange || got.InputReorderIncomplete {
 				t.Fatalf("request %d boundary = %+v", i+1, got)
+			}
+			wire := got.Transport
+			if wire == nil || wire.PreviousStatus != 200 || !wire.RouteEqual || wire.PreviousHTTPMajor != 1 || wire.HTTPMajor != i || wire.ConnectionReused == nil || *wire.ConnectionReused != (i == 1) || wire.AffinityEqual != (i == 1) || (i == 2 && !wire.AffinityPresent) {
+				t.Fatalf("request %d transport = %+v", i+1, wire)
+			}
+			if wire.TurnStateSent == nil || *wire.TurnStateSent != (i == 2) || wire.TurnStateReceived == nil || *wire.TurnStateReceived != (i == 1) {
+				t.Fatal("missing routing presence flags")
+			}
+			raw, err := json.Marshal(got)
+			if err != nil || bytes.Contains(raw, []byte("private-")) || bytes.Contains(raw, []byte("example.test")) {
+				t.Fatal("transport metadata must not expose route or header values")
 			}
 		}
 		ids = append(ids, attempt.RequestID)

@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"charm.land/fantasy"
 	"github.com/sailry/sailry-harness/internal/node/agent/canonical"
 	"github.com/sailry/sailry-harness/internal/node/providers"
 	"github.com/sailry/sailry-harness/internal/protocol"
@@ -77,6 +78,46 @@ func TestResponsesFinalCacheMode(t *testing.T) {
 				expected = map[string]any{"mode": "explicit"}
 			}
 			checkValue(t, body, "input.0.content.0.prompt_cache_breakpoint", expected)
+		})
+	}
+}
+
+func TestResponsesAstraInstructionOverrides(t *testing.T) {
+	t.Parallel()
+	for _, source := range []string{"sdk", "transport", "policy", "explicit cache", "removed"} {
+		t.Run(source, func(t *testing.T) {
+			call := requestCall(t, "chat") // System message rather than an SDK override.
+			config := transportConfig{Kind: "responses", Model: "compatible/gpt-6.3-astra"}
+			var expected any = "Request only"
+			switch source {
+			case "sdk":
+				call = requestCall(t, "responses")
+				expected = systemText
+			case "transport":
+				config.JSON = map[string]any{"instructions": expected}
+			case "policy":
+				call.ProviderOptions = fantasy.ProviderOptions{parametersKey: &callParameters{Body: map[string]any{"instructions": expected}}}
+			case "explicit cache":
+				expected = nil
+				config.JSON = map[string]any{"prompt_cache_options": json.RawMessage(`{"mode":"explicit"}`)}
+			case "removed":
+				expected = nil
+				config.Remove = []string{"instructions"}
+			}
+			body, err := requestJSON(config, call)
+			if err != nil {
+				t.Fatal(err)
+			}
+			checkValue(t, body, "instructions", expected)
+			if source == "explicit cache" {
+				checkValue(t, body, "input.0.role", "developer")
+				checkValue(t, body, "input.0.content.0.text", systemText)
+				checkValue(t, body, "input.0.content.0.prompt_cache_breakpoint.mode", "explicit")
+				checkValue(t, body, "input.1.role", "user")
+			} else {
+				checkValue(t, body, "input.0.role", "user")
+				checkValue(t, body, "input.1", nil)
+			}
 		})
 	}
 }

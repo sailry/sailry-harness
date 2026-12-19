@@ -26,6 +26,7 @@ import (
 	"github.com/sailry/sailry-harness/internal/node/agent/engine"
 	"github.com/sailry/sailry-harness/internal/node/agent/feed"
 	"github.com/sailry/sailry-harness/internal/node/agent/model"
+	agentobs "github.com/sailry/sailry-harness/internal/node/agent/observation"
 	"github.com/sailry/sailry-harness/internal/node/files"
 	"github.com/sailry/sailry-harness/internal/node/host"
 	"github.com/sailry/sailry-harness/internal/node/mcp"
@@ -335,7 +336,10 @@ func StartWithOptions(ctx context.Context, path string, options Options) (*Node,
 	value.mediaPoll = model.MediaVideoPoll
 	options.Telemetry.RetryDirectory = filepath.Join(profile.Ownership.Path, "tmp")
 	value.telemetry = newTelemetry(options.Telemetry)
-	value.agent = engine.New(profile.Store.Node, value.ID(), profile.Ownership.Path, value.feed, value.publish, engine.Options{DirectoryDiscussions: discussions, SystemPrompt: value.modules.SystemPrompt, Cooldowns: value.cooldowns, StopCommands: func(session protocol.SessionID) { value.processes.StopAll(session) }, StopTransient: func(session protocol.SessionID) { value.processes.StopTransient(session) }, Telemetry: value.telemetry, RequestObserver: recordModelRequest, Working: value.power.Hold, Python: value.plugins.python, Model: value.newModel, AuthorizeProvider: value.authorizeTurnProvider, LoadRoutedFollowUp: value.loadRoutedFollowUp, Attachment: value.capturedAttachment, AttachmentBytes: value.transfers.AttachmentBytes, ToolsForTurn: value.workspaceTools, ModelContextForTurn: value.moduleModelContext, HooksForTurn: value.turnHooks, TurnCompletion: value.turnCompletion, OnApprovalPending: value.notifyApprovalPending, ClaimTaskChanged: value.notifyClaimTaskChanged, PluginAvailability: value.checkPluginAvailability, PluginRuntime: value.pluginRuntime(), ToolPresentation: value.moduleToolPresentation, NativeSkills: value.modules.NativeSkillPackages(), PrepareIsolatedWorktree: value.prepareSubagentWorktree})
+	seed := profile.Identity.SecretKey()
+	checkpoint := agentobs.NewResponsesCheckpoint(profile.Ownership.Path, seed)
+	clear(seed[:])
+	value.agent = engine.New(profile.Store.Node, value.ID(), profile.Ownership.Path, value.feed, value.publish, engine.Options{ResponsesCheckpoint: checkpoint, DirectoryDiscussions: discussions, SystemPrompt: value.modules.SystemPrompt, Cooldowns: value.cooldowns, StopCommands: func(session protocol.SessionID) { value.processes.StopAll(session) }, StopTransient: func(session protocol.SessionID) { value.processes.StopTransient(session) }, Telemetry: value.telemetry, RequestObserver: recordModelRequest, Working: value.power.Hold, Python: value.plugins.python, Model: value.newModel, AuthorizeProvider: value.authorizeTurnProvider, LoadRoutedFollowUp: value.loadRoutedFollowUp, Attachment: value.capturedAttachment, AttachmentBytes: value.transfers.AttachmentBytes, ToolsForTurn: value.workspaceTools, ModelContextForTurn: value.moduleModelContext, HooksForTurn: value.turnHooks, TurnCompletion: value.turnCompletion, OnApprovalPending: value.notifyApprovalPending, ClaimTaskChanged: value.notifyClaimTaskChanged, PluginAvailability: value.checkPluginAvailability, PluginRuntime: value.pluginRuntime(), ToolPresentation: value.moduleToolPresentation, NativeSkills: value.modules.NativeSkillPackages(), PrepareIsolatedWorktree: value.prepareSubagentWorktree})
 	if err := value.agent.Recover(ctx); err != nil {
 		cancel()
 		value.closeAuth()
@@ -491,6 +495,11 @@ func (node *Node) shutdown(grace time.Duration) {
 		{"memory governor", quiet(func() {
 			if node.stopMemory != nil {
 				node.stopMemory()
+			}
+		})},
+		{"responses diagnostics", quiet(func() {
+			if !node.abandoned.Load() && deadline.Err() == nil {
+				node.agent.SaveResponsesCheckpoint()
 			}
 		})},
 		{"storage", node.profile.Close},

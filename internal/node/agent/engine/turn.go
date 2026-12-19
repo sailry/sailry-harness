@@ -217,7 +217,7 @@ func (r *Runtime) execute(x *execution) {
 				// A recovered commit can already have a successor. Handoff
 				// requires confirmation under the same publication lock.
 				if run.Status == protocol.ConversationStatusCompleted {
-					r.responsesHistory.Complete(x.ctx)
+					r.responsesHistory.CompleteAt(x.ctx, r.clock.Now())
 				}
 				break
 			}

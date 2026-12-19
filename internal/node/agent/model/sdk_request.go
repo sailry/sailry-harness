@@ -228,20 +228,33 @@ func requestJSON(config transportConfig, call fantasy.Call) (map[string]any, err
 				body["parallel_tool_calls"] = *options.ParallelToolCalls
 			}
 		}
-		// GPT-6.2 caches reusable instructions at the front of input.
-		// Keep explicit request-level overrides in their original place.
-		model := strings.ToLower(config.Model[strings.LastIndexByte(config.Model, '/')+1:])
-		if model == "gpt-6.2" || strings.HasPrefix(model, "gpt-6.2-") {
+		// On these models top-level instructions follow the cacheable window.
+		// Only move generated guidance, never request-level overrides.
+		if responsesDeveloperPrefix(config.Model) {
 			_, configured := config.JSON["instructions"]
+			configured = configured || slices.Contains(config.Remove, "instructions")
 			params, _ := call.ProviderOptions[parametersKey].(*callParameters)
 			var patched bool
 			if params != nil {
 				_, patched = params.Body["instructions"]
+				patched = patched || slices.Contains(params.Remove, "instructions")
 			}
 			if text := wireString(body["instructions"]); text != "" && !configured && !patched && (options == nil || options.Instructions == nil) {
 				developer := map[string]any{"type": "message", "role": "developer", "content": []any{map[string]any{"type": "input_text", "text": text}}}
 				input = slices.Insert(input, 0, any(developer))
+				// Persistent replay replaces input after validating the previous
+				// prefix. Include the same guidance in both projections, without
+				// reviving a replay rejected by appendMessage.
+				if persistentInput != nil {
+					persistentInput = slices.Insert(persistentInput, 0, any(developer))
+				}
 				delete(body, "instructions")
+				// The implicit cache endpoint must be a durable message or
+				// tool result, not the next step's changing resource counters.
+				if meter := trailingRuntimeMeter(call); meter != "" && len(input) > 2 && persistent == nil && !hasResponsesInputOverride(config, params) {
+					body["instructions"] = meter
+					input = input[:len(input)-1]
+				}
 			}
 		}
 		body["input"] = input
@@ -474,11 +487,13 @@ func requestJSON(config transportConfig, call fantasy.Call) (map[string]any, err
 	for _, key := range config.Remove {
 		delete(body, key)
 	}
-	if persistentInput != nil && persistentOptions(call).apply(body, persistentInput) {
-		generatedResponsesInput = nil
-	}
 	if len(generatedResponsesInput) > 0 && body["prompt"] == nil && responsesExplicitCache(body["prompt_cache_options"]) {
+		// Both projections share generated input blocks. Mark them before
+		// checking the replay digest, never modify provider output items.
 		markResponsesCacheBreakpoints(generatedResponsesInput)
+	}
+	if persistentInput != nil {
+		persistentOptions(call).apply(body, persistentInput)
 	}
 	if config.Kind == "anthropic" && body["compaction"] != nil {
 		// A summarization request rejects context editing, stop sequences,

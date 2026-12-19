@@ -2,6 +2,7 @@ package model
 
 import (
 	"context"
+	"net/http"
 	"net/http/httptrace"
 	"slices"
 	"sync"
@@ -23,6 +24,7 @@ type attemptCapture struct {
 	prepared     observation.Result
 	trace        *observation.ResponsesTrace
 	shape        *observation.ResponsesShape
+	transport    *observation.ResponsesTransport
 	requestBytes *uint64
 	dispatch     *uint64
 	sent         *uint64
@@ -30,6 +32,7 @@ type attemptCapture struct {
 	status       *uint16
 	dispatches   uint64
 	writes       uint64
+	reused       *bool
 	// secrets are credentials a transport minted for this attempt, which
 	// its failure must not repeat.
 	secrets []protocol.Secret
@@ -55,7 +58,11 @@ func captureAttempt(ctx context.Context, call fantasy.Call, timer clock.Clock, s
 	inventory, _ := call.ProviderOptions[observation.ProviderKey].(*observation.Inventory)
 	capture := &attemptCapture{clock: timer, started: started, inventory: inventory, trace: observation.ResponsesTraceFrom(ctx)}
 	ctx = context.WithValue(ctx, attemptCaptureKey{}, capture)
-	return httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{WroteRequest: func(info httptrace.WroteRequestInfo) {
+	return httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{GotConn: func(info httptrace.GotConnInfo) {
+		capture.mu.Lock()
+		capture.reused = new(info.Reused)
+		capture.mu.Unlock()
+	}, WroteRequest: func(info httptrace.WroteRequestInfo) {
 		capture.mu.Lock()
 		capture.writes++
 		if info.Err == nil {
@@ -101,6 +108,29 @@ func captureDispatch(ctx context.Context) {
 	}
 }
 
+func captureHTTPHeaders(request *http.Request, response *http.Response) {
+	ctx := request.Context()
+	captureHeaders(ctx, response.StatusCode)
+	if capture, ok := ctx.Value(attemptCaptureKey{}).(*attemptCapture); ok {
+		capture.mu.Lock()
+		defer capture.mu.Unlock()
+		if capture.shape == nil || capture.trace == nil || request.URL == nil {
+			return
+		}
+		u := request.URL
+		route := u.Scheme + "://" + u.Host + u.EscapedPath() + "\x00" + request.Host
+		a, b, c := request.Header.Get("X-Session-Affinity"), request.Header.Get("X-Session-Id"), request.Header.Get("Session-Id")
+		thread := request.Header.Get("Thread-Id")
+		var affinity string
+		if a != "" || b != "" || c != "" || thread != "" {
+			affinity = a + "\x00" + b + "\x00" + c + "\x00" + thread
+		}
+		capture.transport = capture.trace.ObserveTransport(route, affinity, uint16(response.StatusCode), response.ProtoMajor, capture.reused)
+		capture.transport.TurnStateSent = new(request.Header.Get(responsesTurnHeader) != "")
+		capture.transport.TurnStateReceived = new(response.Header.Get(responsesTurnHeader) != "")
+	}
+}
+
 func captureHeaders(ctx context.Context, status int) {
 	if capture, ok := ctx.Value(attemptCaptureKey{}).(*attemptCapture); ok {
 		elapsed := uint64(max(0, capture.clock.Now().Sub(capture.started).Microseconds()))
@@ -131,6 +161,6 @@ func (capture *attemptCapture) apply(attempt *Attempt) {
 			shape = capture.shape
 		}
 		capture.shape = nil
-		attempt.ResponsesBoundary = capture.trace.Record(attempt.RequestID, attempt.Index+1, attempt.Usage.CacheRead, shape)
+		attempt.ResponsesBoundary = capture.trace.RecordHTTPUsage(attempt.RequestID, attempt.Index+1, attempt.Usage.Input, attempt.Usage.CacheRead, shape, capture.transport)
 	}
 }

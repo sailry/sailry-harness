@@ -208,18 +208,21 @@ func TestPersistentDirectiveRole(t *testing.T) {
 		request.Records[0].Data = record.Data
 		request.Records = append(request.Records, record)
 		first := persistentWire(t, binding, request)
-		checkValue(t, first, "input.0.role", "user")
-		checkValue(t, first, "input.1.role", "developer")
+		checkValue(t, first, "instructions", nil)
+		checkValue(t, first, "input.0.role", "developer")
+		checkValue(t, first, "input.0.content.0.text", request.System)
+		checkValue(t, first, "input.1.role", "user")
+		checkValue(t, first, "input.2.role", "developer")
 
 		binding.Turn = protocol.NewTurnID()
 		request.Persistent = ""
 		request.Records = append(request.Records, directiveFixture(binding.Turn, ""))
 		next := persistentWire(t, binding, request)
-		checkValue(t, next, "input.1.role", "developer")
-		checkValue(t, next, "input.2.role", "developer")
+		checkValue(t, next, "instructions", nil)
+		checkValue(t, next, "input.3.role", "developer")
 		checkValue(t, next, "reasoning.effort", "high")
 		checkValue(t, next, "reasoning.experimental", nil)
-		if !reflect.DeepEqual(wireArray(next["input"])[:2], first["input"]) {
+		if input := wireArray(next["input"]); len(input) != 4 || !reflect.DeepEqual(input[:3], first["input"]) {
 			t.Fatal("clearing a long task changed the request prefix")
 		}
 	}
@@ -258,7 +261,7 @@ func TestPersistentDirectiveTrustBoundary(t *testing.T) {
 				request.Delegated = true
 			}
 			request.Records = append(request.Records, record)
-			checkValue(t, persistentWire(t, route, request), "input.1.role", "user")
+			checkValue(t, persistentWire(t, route, request), "input.2.role", "user")
 		})
 	}
 }
@@ -338,7 +341,11 @@ func TestPersistentStatelessResponses(t *testing.T) {
 		checkValue(t, wire.Body, "prompt_cache_key", binding.Session.String())
 		checkValue(t, wire.Body, "reasoning.effort", nil)
 		checkValue(t, wire.Body, "reasoning.experimental.persistent.deadline", "24h")
-		checkValue(t, wire.Body, "input.1.role", "developer")
+		checkValue(t, wire.Body, "instructions", nil)
+		checkValue(t, wire.Body, "input.0.role", "developer")
+		checkValue(t, wire.Body, "input.0.content.0.text", request.System)
+		checkValue(t, wire.Body, "input.1.role", "user")
+		checkValue(t, wire.Body, "input.2.role", "developer")
 		checkValue(t, wire.Body, "tools.1", map[string]any{"type": "clock"})
 		checkValue(t, wire.Body, "store", false)
 		checkValue(t, wire.Body, "include", []any{"reasoning.encrypted_content"})
@@ -358,7 +365,7 @@ func TestPersistentStatelessResponses(t *testing.T) {
 		checkValue(t, input[len(want)], "type", "function_call_output")
 		checkValue(t, input[len(want)], "call_id", fmt.Sprintf("tool_%d", i))
 	}
-	for _, change := range []string{"normal", "delegated", "fork", "rotated credential", "edited", "tool schema", "private argument omitted", "assistant edited", "encrypted content edited", "compaction"} {
+	for _, change := range []string{"normal", "delegated", "fork", "rotated credential", "edited", "system guidance", "tool schema", "private argument omitted", "assistant edited", "encrypted content edited", "compaction"} {
 		t.Run(change, func(t *testing.T) {
 			copy := request
 			copy.Records = slices.Clone(request.Records)
@@ -375,6 +382,8 @@ func TestPersistentStatelessResponses(t *testing.T) {
 				route.Secret = &key
 			case "edited":
 				copy.Records[0] = canonical.NewRecord(binding.Turn, "message", canonical.NewMessage(canonical.User, canonical.Text(0, "Changed")), time.Time{})
+			case "system guidance":
+				copy.System += " Use the updated policy."
 			case "tool schema":
 				copy.Tools = slices.Clone(request.Tools)
 				copy.Tools[0].Description = "Different"
@@ -397,6 +406,36 @@ func TestPersistentStatelessResponses(t *testing.T) {
 				t.Fatal("replay escaped its original request")
 			}
 		})
+	}
+}
+
+func TestPersistentExplicitCacheReplay(t *testing.T) {
+	t.Parallel()
+	binding := persistentBinding(t, protocol.AuthenticationApiKey)
+	request := persistentRequestFixture(binding)
+	call, err := BuildCall(binding, request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	config := transportConfig{Kind: "responses", Model: binding.Config.Model, JSON: map[string]any{"prompt_cache_options": json.RawMessage(`{"mode":"explicit"}`)}}
+	first, err := requestJSON(config, call)
+	if err != nil {
+		t.Fatal(err)
+	}
+	checkValue(t, first, "input.0.content.0.prompt_cache_breakpoint.mode", "explicit")
+	checkValue(t, first, "input.1.content.0.prompt_cache_breakpoint.mode", "explicit")
+	p := persistentOptions(call)
+	receipt := p.capture(first)
+	if receipt == nil || receipt.Count != 2 {
+		t.Fatal("missing persistent input")
+	}
+	p.Count, p.Prefix = receipt.Count, receipt.Prefix
+	next, err := requestJSON(config, call)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !hasPersistentClock(next) || !reflect.DeepEqual(first["input"], next["input"]) {
+		t.Fatal("cache markers changed the validated prefix")
 	}
 }
 

@@ -13,14 +13,15 @@ import (
 
 	"charm.land/fantasy"
 	"github.com/sailry/sailry-harness/internal/node/agent/canonical"
+	"github.com/sailry/sailry-harness/internal/node/agent/observation"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
 func TestResponsesSerializedPrefixContinuations(t *testing.T) {
 	t.Parallel()
-	for _, modelID := range []string{"gpt-6.2-sol", "gpt-6-astra"} {
+	for _, modelID := range []string{"gpt-6.2-sol", "gpt-6.3-astra", "gpt-6-astra"} {
 		t.Run(modelID, func(t *testing.T) {
-			responses := make([]string, 10)
+			responses := make([]string, 12)
 			for i := range responses {
 				responses[i] = strings.ReplaceAll(string(fixture(t, "responses-encrypted.sse")), "stable-call", fmt.Sprintf("call_%d", i))
 			}
@@ -69,11 +70,12 @@ func TestResponsesSerializedPrefixContinuations(t *testing.T) {
 				},
 				ToolSchemas: map[string]json.RawMessage{"read": schema},
 			}
-			developer := modelID == "gpt-6.2-sol"
+			developer := modelID != "gpt-6-astra"
 			userIndex := 0
 			if developer {
 				userIndex = 1
 			}
+			var meter string
 			send := func(t *testing.T, request Request) (capturedRequest, []fantasy.StreamPart) {
 				t.Helper()
 				stored, err := json.Marshal(request.Records)
@@ -87,6 +89,10 @@ func TestResponsesSerializedPrefixContinuations(t *testing.T) {
 				call, err := BuildCall(binding, request)
 				if err != nil {
 					t.Fatal(err)
+				}
+				if meter != "" {
+					call.Prompt = append(call.Prompt, fantasy.Message{Role: fantasy.MessageRoleUser, Content: []fantasy.MessagePart{fantasy.TextPart{Text: meter}}})
+					call.ProviderOptions[observation.ProviderKey] = &observation.Inventory{System: request.System, RuntimeMeter: meter}
 				}
 				body, err := requestJSON(config, call)
 				if err != nil {
@@ -110,7 +116,11 @@ func TestResponsesSerializedPrefixContinuations(t *testing.T) {
 				checkValue(t, wire.Body, "store", false)
 				checkValue(t, wire.Body, "stream", true)
 				if developer {
-					checkValue(t, wire.Body, "instructions", nil)
+					if meter == "" {
+						checkValue(t, wire.Body, "instructions", nil)
+					} else {
+						checkValue(t, wire.Body, "instructions", meter)
+					}
 					checkValue(t, wire.Body, "input.0.role", "developer")
 					checkValue(t, wire.Body, "input.0.content.0.text", request.System)
 				} else {
@@ -119,7 +129,8 @@ func TestResponsesSerializedPrefixContinuations(t *testing.T) {
 				}
 				return wire, parts
 			}
-			var previous capturedRequest
+			var previous, metered capturedRequest
+			_, trace := new(observation.ResponsesHistory).Start(t.Context(), session, turn)
 			for step := 0; step < 3; step++ {
 				wire, parts := send(t, request)
 				if step > 0 {
@@ -131,6 +142,26 @@ func TestResponsesSerializedPrefixContinuations(t *testing.T) {
 					checkValue(t, wire.Body, fmt.Sprintf("input.%d.encrypted_content", userIndex+1), "encrypted-reasoning")
 				}
 				previous = wire
+				if developer && step > 0 {
+					meter = fmt.Sprintf("<runtime-meter>ctx: 179k/400k (44%%) | step: %d | elapsed: 30s</runtime-meter>", step+2)
+					current, _ := send(t, request)
+					_, shape := trace.Prepare(current.Raw, &observation.Inventory{System: request.System, RuntimeMeter: meter})
+					boundary := trace.Record(fmt.Sprint(step), 1, nil, shape)
+					meter = ""
+					if !slices.EqualFunc(responsesInput(t, current.Raw), responsesInput(t, wire.Raw), func(a, b json.RawMessage) bool { return bytes.Equal(a, b) }) {
+						t.Fatal("runtime meter moved the cache endpoint")
+					}
+					if metered.Raw != nil {
+						if boundary == nil || boundary.InstructionsEqual || !boundary.RuntimeMeterOnly || boundary.SharedInputItems != boundary.PreviousInputItems || boundary.FirstInputDifference != nil {
+							t.Fatalf("unexpected metered boundary: %+v", boundary)
+						}
+						checkResponsesPrefix(t, "meter-append", metered, current, false, true, len(responsesInput(t, metered.Raw)))
+						if i := bytes.Index(current.Raw, []byte(`"instructions":`)); i < bytes.Index(current.Raw, []byte(`"input":`)) {
+							t.Fatal("volatile instructions serialized before history")
+						}
+					}
+					metered = current
+				}
 				if step == 2 {
 					break
 				}

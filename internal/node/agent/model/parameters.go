@@ -14,13 +14,14 @@ import (
 const parametersKey = "sailry.parameters"
 
 type callParameters struct {
-	Body       map[string]any
-	Raw        map[string]json.RawMessage
-	Order      []string
-	Remove     []string
-	Developer  bool
-	Persistent *persistentRequest `json:"-"`
-	managed    *persistentFallback
+	Body           map[string]any
+	Raw            map[string]json.RawMessage
+	Order          []string
+	Remove         []string
+	Developer      bool
+	Persistent     *persistentRequest `json:"-"`
+	managed        *persistentFallback
+	responsesScope responsesTurnScope
 }
 
 func (*callParameters) Options() {}
@@ -51,6 +52,9 @@ func requestParameters(binding Binding, call *fantasy.Call) *callParameters {
 	cacheKey := cacheProtocol && binding.Session != (protocol.SessionID{})
 	if cacheKey {
 		params.Body["prompt_cache_key"] = binding.Session.String()
+		if provider.Api == protocol.ConversationModelApiResponses {
+			params.responsesScope = responsesScope(binding)
+		}
 	}
 	var policies []protocol.ConversationPresetsRequestPolicy
 	if provider.Binding != nil && *provider.Binding != nil {

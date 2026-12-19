@@ -301,7 +301,7 @@ func TestSignInWithChatGPTResponsesCacheOnTheWire(t *testing.T) {
 
 func TestResponsesPlacesReusableDeveloperInstructionsFirst(t *testing.T) {
 	t.Parallel()
-	for _, modelID := range []string{"gpt-6.2-sol", "compatible/gpt-6.2-astra", "gpt-6.1-sol"} {
+	for _, modelID := range []string{"gpt-6.2-sol", "compatible/gpt-6.2-astra", "gpt-6.3-astra", "compatible/gpt-6.3-astra", "gpt-6.1-sol"} {
 		t.Run(modelID, func(t *testing.T) {
 			server := serverFixture(t, string(fixture(t, "responses-text.sse")))
 			provider := protocol.DefaultConversationProvider()

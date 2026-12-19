@@ -312,10 +312,13 @@ func sourceRequestBytes(config transportConfig, call fantasy.Call, body map[stri
 		suffix = []string{"stream", "tool_choice"}
 	case "responses":
 		prefix = []string{"model", "instructions", "temperature", "tools"}
-		if slices.Contains(config.Order, "instructions") {
+		suffix = []string{"stream", "input", "max_output_tokens"}
+		if meter := trailingRuntimeMeter(call); meter != "" && body["instructions"] == meter && responsesDeveloperPrefix(config.Model) {
+			prefix = []string{"model", "temperature", "tools"}
+			suffix = append(suffix, "instructions")
+		} else if slices.Contains(config.Order, "instructions") {
 			prefix = []string{"model", "temperature", "tools"}
 		}
-		suffix = []string{"stream", "input", "max_output_tokens"}
 	case "google":
 		prefix = []string{"contents", "generationConfig", "tools", "systemInstruction"}
 	default:

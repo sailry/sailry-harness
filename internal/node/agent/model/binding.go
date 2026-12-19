@@ -76,6 +76,7 @@ type transportConfig struct {
 	Cloud                     protocol.ConversationModelApi
 	Region, Project, Location string
 	vertex                    *serviceAccount
+	responsesScope            responsesTurnScope
 }
 
 // Bedrock reports a Claude Messages route over Amazon Bedrock.
@@ -416,6 +417,10 @@ func transportBinding(binding Binding) (transportConfig, error) {
 		return config, &Failure{Kind: Unsupported, Message: "model transport is not configured"}
 	}
 	config.Endpoint = strings.TrimRight(u.String(), "/")
+	if provider.Api == protocol.ConversationModelApiResponses && binding.Session != (protocol.SessionID{}) &&
+		(provider.Authentication == protocol.AuthenticationApiKey || provider.Authentication == protocol.AuthenticationChatGptOAuth) {
+		config.responsesScope = responsesScope(binding)
+	}
 	key := config.Key
 	if account != nil {
 		if provider.Api == protocol.ConversationModelApiAnthropic {

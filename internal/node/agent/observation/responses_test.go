@@ -122,6 +122,17 @@ func TestResponsesBoundaryCountsSerializedInputChanges(t *testing.T) {
 			!got.OtherFieldsEqual || got.InputReorderIncomplete || !reflect.DeepEqual(got.InputChanges, want) {
 			t.Fatalf("serialized comparison = %+v, want changes %+v", got, want)
 		}
+		wantDifference := protocol.ConversationResponsesDifference{
+			PreviousKind: protocol.ConversationResponsesInputAssistant, CurrentKind: protocol.ConversationResponsesInputToolCall,
+			PreviousBytes: size(assistant).Bytes, CurrentBytes: size(toolCall).Bytes,
+		}
+		wantBytes := protocol.ConversationResponsesFieldBytes{
+			Previous: size(prefix, developer, assistant, toolCall, toolOutput).Bytes,
+			Current:  size(prefix, developer, toolCall, assistant, newAssistant, toolOutput, user, newDeveloper, reasoning, unknown).Bytes,
+		}
+		if got.FirstInputDifference == nil || *got.FirstInputDifference != wantDifference || got.InputItemBytes == nil || *got.InputItemBytes != wantBytes {
+			t.Fatalf("first difference = %+v; item bytes = %+v", got.FirstInputDifference, got.InputItemBytes)
+		}
 		encoded, err := json.Marshal(got)
 		if err != nil || strings.Contains(string(encoded), "sensitive") || strings.Contains(string(encoded), "secret") || strings.Contains(string(encoded), "digest") {
 			t.Fatalf("comparison leaked request contents or digests: bytes=%d, err=%v", len(encoded), err)
@@ -130,7 +141,7 @@ func TestResponsesBoundaryCountsSerializedInputChanges(t *testing.T) {
 	t.Run("append tool results", func(t *testing.T) {
 		got := compare(t, `{"input":[`+toolCall+`]}`, `{"input":[`+toolCall+`,`+toolOutput+`,`+toolOutput+`]}`)
 		want := []protocol.ConversationResponsesInputChange{{Kind: protocol.ConversationResponsesInputToolOutput, Added: size(toolOutput, toolOutput)}}
-		if got.InputReorderIncomplete || !reflect.DeepEqual(got.InputChanges, want) {
+		if got.FirstInputDifference != nil || got.InputReorderIncomplete || !reflect.DeepEqual(got.InputChanges, want) {
 			t.Fatalf("appended results = %+v, want %+v", got.InputChanges, want)
 		}
 	})
