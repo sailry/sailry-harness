@@ -77,7 +77,7 @@ func Stream[V ui.StringValue, D ui.BoolValue](src V, done D, o *Options) *ViewEl
 		root.BaseStyle(style.FontSize(th.FontSize), style.LineHeight(th.LineHeight), style.TextColor(th.Text), style.Font(th.Font), style.MinWidth(0))
 		if st.doc != nil {
 			st.resetRows()
-			st.syncRows()
+			st.syncRows(c)
 		}
 	})
 	if !o.ShareSelection {
@@ -108,7 +108,7 @@ func Stream[V ui.StringValue, D ui.BoolValue](src V, done D, o *Options) *ViewEl
 					if r.kind == parser.FootnoteDefinition {
 						st.footnote(c, r.index, r.firstNote)
 					} else {
-						st.block(c, r.index, spanStyle{})
+						st.block(c, r.index, spanStyle{}, r.items)
 					}
 				})
 			})
@@ -129,7 +129,7 @@ func Stream[V ui.StringValue, D ui.BoolValue](src V, done D, o *Options) *ViewEl
 	}
 	ui.Watch(func() input { return input{text(), finished(), tick.Get()} }, func(in, _ input) {
 		animating := st.prepare(c, in.text, !in.done)
-		st.syncRows()
+		st.syncRows(c)
 		st.revealed.Set(st.reveal.revealed())
 		if animating && cancel == nil {
 			cancel = c.After(16*time.Millisecond, func() { cancel = nil; tick.Set(tick.Peek() + 1) })
@@ -203,9 +203,49 @@ type blockRow struct {
 	generation, end int
 	open, fading    bool
 	revisions       []uint32
+	items           *ui.Signal[[]listItem]
+	listWidth       float32
+	tight           bool
 }
 
-func (st *viewState) syncRows() {
+// An appended list shares one parser block, but only its changing items need
+// new elements. Reconcile on item identity, including late inline revisions.
+type listItem struct {
+	index, number, start, end, next int
+	revision                        uint32
+	open                            bool
+}
+
+func (st *viewState) syncList(c *ui.Context, r *blockRow, b *parser.Block) bool {
+	_, width := st.listMetrics(c, r.index)
+	reset := r.items == nil || r.listWidth != width || r.tight != b.Tight || r.generation != st.generation
+	if reset {
+		r.items = ui.NewSignalFunc([]listItem(nil), slices.Equal)
+	}
+	r.listWidth, r.tight = width, b.Tight
+	old := r.items.Peek()
+	items := make([]listItem, 0, len(old))
+	for j := r.index + 1; j < b.Next; j = st.doc.Block(j).Next {
+		item := st.doc.Block(j)
+		k := len(items)
+		row := listItem{index: j, number: b.Number + k, start: item.Start, end: item.End, next: item.Next, open: item.Open}
+		if k < len(old) {
+			row.revision = old[k].revision
+		}
+		for n := j; n < item.Next; n++ {
+			sub := st.doc.Block(n)
+			if n-r.index >= len(r.revisions) || r.revisions[n-r.index] != sub.Revision() || sub.Healed() {
+				row.revision++
+				break
+			}
+		}
+		items = append(items, row)
+	}
+	r.items.Set(items)
+	return reset
+}
+
+func (st *viewState) syncRows(c *ui.Context) {
 	d := st.doc
 	st.beginBlocks()
 	old := st.rows.Peek()
@@ -221,7 +261,7 @@ func (st *viewState) syncRows() {
 		}
 		fading := st.fade != nil && st.fade(max(b.Start, b.End-1)) < 1
 		changed := r.generation != st.generation || r.end != b.End || r.open != b.Open || r.fading || fading || len(r.revisions) != b.Next-i
-		r.generation, r.end, r.open, r.fading = st.generation, b.End, b.Open, fading
+		retain := b.Kind == parser.List && (st.o.Block == nil || st.o.DefaultLists) && !fading
 		for j := i; j < b.Next; j++ {
 			sub := d.Block(j)
 			switch sub.Kind {
@@ -236,13 +276,23 @@ func (st *viewState) syncRows() {
 			case parser.Paragraph, parser.Heading, parser.TableCell:
 				d.Inlines(j)
 			}
+		}
+		if retain {
+			changed = st.syncList(c, r, b)
+		} else if r.items != nil {
+			r.items = nil
+			changed = true
+		}
+		r.generation, r.end, r.open, r.fading = st.generation, b.End, b.Open, fading
+		for j := i; j < b.Next; j++ {
+			sub := d.Block(j)
 			if j-i >= len(r.revisions) {
 				r.revisions = append(r.revisions, 0)
 			}
-			if r.revisions[j-i] != sub.Revision() || sub.Healed() {
+			if !retain && (r.revisions[j-i] != sub.Revision() || sub.Healed()) {
 				changed = true
-				r.revisions[j-i] = sub.Revision()
 			}
+			r.revisions[j-i] = sub.Revision()
 		}
 		r.revisions = r.revisions[:b.Next-i]
 		if changed {

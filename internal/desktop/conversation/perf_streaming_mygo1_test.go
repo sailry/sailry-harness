@@ -59,19 +59,26 @@ func TestPerfStreamingFrames(t *testing.T) {
 	answer.Text = text.String()
 
 	active := main
-	mounted := ui.NewSignal(active)
+	// Key the mount by session ID, as the shell does. A pointer key makes
+	// the tester format both complete histories for its remake diagnostics.
+	mounted := ui.NewSignal(active.ID)
 	s := conversation.New()
 	tt := ui.NewTester(func() {
 		c := ui.Current()
 		defer s.FinishFrame()
 		theme.Apply(c, "", theme.Dark)
 		ui.Column().Style(st.Size(st.Fill)).Children(func() {
-			ui.DynamicOn(mounted.Get, func(active *preview.Conversation) {
-				conversation.View(c, s, active.ID, active.Turns, &active.Session, noActions{})
+			ui.DynamicOn(mounted.Get, func(id string) {
+				current := main
+				if id == other.ID {
+					current = other
+				}
+				conversation.View(c, s, id, current.Turns, &current.Session, noActions{})
 				conversation.Navigation(c, s)
 			})
 		})
 	}, 1024, 760)
+	defer tt.Close()
 	tt.SetLocale("en")
 	tt.Frame()
 	list := s.List(main.ID)
@@ -112,8 +119,8 @@ func TestPerfStreamingFrames(t *testing.T) {
 		}
 		runtime.ReadMemStats(&before)
 		start := time.Now()
-		if mounted.Peek() != active {
-			mounted.Set(active)
+		if mounted.Peek() != active.ID {
+			mounted.Set(active.ID)
 		} else {
 			s.NotifySession(main.ID)
 		}

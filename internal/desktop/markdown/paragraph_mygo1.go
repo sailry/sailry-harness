@@ -14,6 +14,13 @@ import (
 // and objects in their original order also keeps selection offsets exact.
 func (st *viewState) paragraph(c *ui.Context, i int, base spanStyle) ui.Element {
 	p := st.para(i, base)
+	// Data-only runs need no inline child nodes or second composition at layout.
+	// Keep the same paragraph as the selection and copy target.
+	if len(p.pieces) == 1 && p.pieces[0].link == -1 && len(p.objects) == 0 {
+		el := ui.Spans(nativeSpans(p.pieces[0].spans))
+		st.note(el.ID(), i, -1)
+		return el
+	}
 	var pills []*nativePill
 	el := ui.RichText(func() {
 		obj := 0

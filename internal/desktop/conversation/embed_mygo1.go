@@ -35,6 +35,7 @@ func (s *State) replyMarkdownStream(c *ui.Context, row ui.Element, turn string, 
 	binding.bindCodeBlocks(s)
 	scope := s.contentScope()
 	embeds := ui.NewMemo(allowEmbeds)
+	binding.options.DefaultLists = true // Embeds replace paragraphs only.
 	binding.options.Block = func(c *ui.Context, d *parser.Document, i int) bool {
 		if !embeds.Get() || binding.list == nil || s.Embed == nil && (binding.list.frame.session == nil || binding.list.frame.session.Embed == nil) {
 			return false

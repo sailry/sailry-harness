@@ -67,6 +67,61 @@ func TestStreamRetainsEarlierBlocksAndCodeCache(t *testing.T) {
 	}
 }
 
+func TestStreamRetainsListItems(t *testing.T) {
+	const start = "- [ ] stable **task**\n- growing"
+	src := ui.NewSignal(start)
+	var v *ViewElement
+	var line int
+	o := &Options{Reveal: &Reveal{Unit: AtOnce, Fade: -1}, OnTask: func(n int, _ bool) { line = n }}
+	tt := ui.NewTester(func() { v = Stream(src, false, o) }, 480, 320)
+	defer tt.Close()
+	tt.Frame()
+	first, paragraph := v.st.targets[2], v.st.targets[3]
+	for _, tail := range []string{" wording", " wording\n- third", " wording\n- third\n  - nested"} {
+		src.Set(start + tail)
+		tt.Frame()
+		if !first.Valid() || !paragraph.Valid() || first != v.st.targets[2] || paragraph != v.st.targets[3] || !tt.HasText("growing wording") {
+			t.Fatalf("stable item replaced or stale tail after %q: %q", tail, tt.Texts())
+		}
+	}
+	if !tt.HasText("nested") {
+		t.Fatal("missing nested item")
+	}
+	if err := tt.Click("stable task"); err != nil || line != 1 {
+		t.Fatalf("retained checkbox: line=%d err=%v", line, err)
+	}
+	src.Set("- [x] edited **task**\n- revised")
+	tt.Frame()
+	if first.Valid() || tt.HasText("nested") || !tt.HasText("revised") {
+		t.Fatalf("replacement retained stale items: %q", tt.Texts())
+	}
+}
+
+func TestStreamListResolvesLateReference(t *testing.T) {
+	const start = "1. [late][ref]\n2. keep **me**\n\n"
+	src := ui.NewSignal(start)
+	var v *ViewElement
+	var opened string
+	o := &Options{Reveal: &Reveal{Unit: AtOnce, Fade: -1}, OnLink: func(dest string) { opened = dest }}
+	tt := ui.NewTester(func() { v = Stream(src, false, o) }, 480, 240)
+	defer tt.Close()
+	tt.Frame()
+	if !tt.HasText("[late][ref]") {
+		t.Fatalf("missing unresolved reference: %q", tt.Texts())
+	}
+	src.Set(start + "[ref]: https://example.org\n")
+	tt.Frame()
+	// The paragraph has the same text as the link, but fills the row.
+	link, ok := tt.AccessByRole(ui.RoleLink, "late")
+	if !ok || link.Bounds.W <= 0 {
+		t.Fatalf("missing resolved link: %q", tt.Texts())
+	}
+	tt.ClickAt(link.Bounds.Center())
+	if opened != "https://example.org" {
+		t.Fatalf("late reference in %q opened %q", v.st.doc.Source(), opened)
+	}
+}
+
 func TestNativeReactiveTheme(t *testing.T) {
 	light, dark := ui.LightTheme(), ui.DarkTheme()
 	light.FontSize, dark.FontSize = 14, 14

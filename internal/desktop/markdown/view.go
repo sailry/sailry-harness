@@ -137,6 +137,9 @@ type Options struct {
 	// Block, when set, is asked first for each block, and builds it in
 	// its place when it returns true.
 	Block func(c *ui.Context, d *parser.Document, i int) bool
+	// DefaultLists lets the view retain individual list items when Block
+	// never overrides the list container itself.
+	DefaultLists bool
 
 	// Reveal is how Stream shows text as it comes: DefaultReveal when nil.
 	Reveal *Reveal

@@ -12,11 +12,11 @@ import (
 
 func (st *viewState) blocks(c *ui.Context, i int, tight bool, base spanStyle) {
 	st.eachBlock(i, tight, func(j int, top float32) {
-		ui.Column().Style(s.PaddingTop(top)).Children(func() { st.block(c, j, base) })
+		ui.Column().Style(s.PaddingTop(top)).Children(func() { st.block(c, j, base, nil) })
 	})
 }
 
-func (st *viewState) block(c *ui.Context, i int, base spanStyle) {
+func (st *viewState) block(c *ui.Context, i int, base spanStyle, items *ui.Signal[[]listItem]) {
 	prev := st.cur
 	st.cur = i
 	defer func() { st.cur = prev }()
@@ -97,14 +97,28 @@ func (st *viewState) block(c *ui.Context, i int, base spanStyle) {
 				gap = th.ItemSpacing
 			}
 			box.Style(s.Gap(th.em(gap)))
-			n := b.Number
-			for j := i + 1; j < b.Next; j = st.doc.Block(j).Next {
+			build := func(j, n int) {
+				// The parser may have moved its block storage since mount.
+				b := st.doc.Block(i)
 				row := ui.Row().Style(s.Align(s.Start)).Role(ui.RoleListItem)
 				st.target(j, row)
 				row.Children(func() {
 					st.marker(b, j, n, depth, width)
 					ui.Column().Style(s.Grow(1), s.MinWidth(0)).Children(func() { st.blocks(c, j, b.Tight, base) })
 				})
+			}
+			if items != nil {
+				ui.For(items, func(it listItem) int { return it.index }, func(it listItem) {
+					prev := outerView(c)
+					setBuilding(c, st)
+					defer setBuilding(c, prev)
+					build(it.index, it.number)
+				})
+				return
+			}
+			n := b.Number
+			for j := i + 1; j < b.Next; j = st.doc.Block(j).Next {
+				build(j, n)
 				n++
 			}
 		case parser.Table:
