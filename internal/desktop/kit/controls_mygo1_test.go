@@ -12,6 +12,37 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/uitest"
 )
 
+func TestShortcutBadgeUpdatesOnMountedButton(t *testing.T) {
+	label := ui.NewSignal("5")
+	presses := 0
+	tt := uitest.Fast(func(c *ui.Context) {
+		theme.Apply(c, "", theme.Dark)
+		button := IconButton(c, icons.Eye, "Inspect", 32, false).OnClick(func() { presses++ })
+		button.Children(func() {
+			ui.Dynamic(func() { ShortcutBadge(c, button, label.Get()) })
+		})
+	}, 160, 80, "en")
+	t.Cleanup(tt.Close)
+	if !tt.HasExactText("5") {
+		t.Fatalf("initial shortcut missing: %q", tt.Texts())
+	}
+	label.Set("6")
+	tt.Frame()
+	if tt.HasExactText("5") || !tt.HasExactText("6") {
+		t.Fatalf("shortcut was not replaced: %q", tt.Texts())
+	}
+	button, ok := tt.AccessByRole(ui.RoleButton, "Inspect")
+	if !ok || button.Bounds.W != 32 || button.Bounds.H != 32 {
+		t.Fatalf("button geometry changed: %+v", button)
+	}
+	tt.ClickAt(ui.Point{X: button.Bounds.X + 29, Y: button.Bounds.Y + 4})
+	label.Set("")
+	tt.Frame()
+	if presses != 1 || tt.HasExactText("6") {
+		t.Fatalf("presses %d, remaining texts %q", presses, tt.Texts())
+	}
+}
+
 func TestKitButtonStates(t *testing.T) {
 	presses := 0
 	enabled := ui.NewSignal(false)

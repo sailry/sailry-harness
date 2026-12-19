@@ -391,6 +391,35 @@ func TestModelSelect(t *testing.T) {
 		}
 	})
 
+	t.Run("keyboard preview from clicked search", func(t *testing.T) {
+		uitest.Parallel(t)
+		models := modelSelectFixture()
+		chosen := models[3]
+		var changes []string
+		props := &ModelSelectProps{Label: "Model", Models: models, Model: chosen.ID, Effort: "high"}
+		tt, _ := modelSelectTester(t, props, theme.Dark, 1, &changes)
+		open(t, tt)
+		search, ok := tt.AccessByRole(ui.RoleTextField, en("search"))
+		if !ok {
+			t.Fatalf("no search field: %q", tt.Texts())
+		}
+		tt.ClickAt(search.Bounds.Center())
+		rest(tt)
+		if got := names(options(tt, efforts)); !slices.Equal(got, chosen.Efforts) {
+			t.Fatalf("initial effort levels: %q", got)
+		}
+		tt.Key(0, ui.KeyDown)
+		tt.Frame()
+		if _, shown := tt.AccessByRole(ui.RoleRadioGroup, efforts); !tt.Focused(models[4].Name) || shown {
+			t.Fatalf("the first model has no effort levels: %q", tt.Texts())
+		}
+		tt.Key(0, ui.KeyDown)
+		tt.Frame()
+		if got := names(options(tt, efforts)); !tt.Focused(chosen.Name) || !slices.Equal(got, chosen.Efforts) || len(changes) != 0 {
+			t.Fatalf("keyboard preview: levels %q, changes %q", got, changes)
+		}
+	})
+
 	t.Run("search", func(t *testing.T) {
 		uitest.Parallel(t)
 		models := modelSelectFixture()

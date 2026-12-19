@@ -263,10 +263,13 @@ func ShortcutBadge(c *ui.Context, button ui.Element, label string) {
 		return
 	}
 	button.Children(func() {
-		ui.Row().Key("shortcut-badge").IgnoreInput(true).Style(style.Position(style.Absolute), style.Right(-3), style.Top(-2),
+		// Dynamic mounts the replacement before disposing the previous badge.
+		// Both briefly share this button, so the decoration has no sibling key.
+		badge := ui.Row().IgnoreInput(true).Style(style.Position(style.Absolute), style.Right(-3), style.Top(-2),
 			style.MinWidth(14), style.Height(14), style.PaddingX(2), style.Align(style.Center), style.Justify(style.Center),
 			style.Radius(4), style.Background(func() style.Color { return theme.Of(c).Foreground })).Children(func() {
 			ui.Text(label).Style(style.SingleLine(true), style.FontSize(CountFont), style.TextColor(func() style.Color { return theme.Of(c).Background }))
 		})
+		ui.OnCleanup(badge.Remove)
 	})
 }

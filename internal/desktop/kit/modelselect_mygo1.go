@@ -425,7 +425,8 @@ func ModelPickerPanel(c *ui.Context, st *ModelPickerState, o ModelPickerPanelPro
 				input.Key("query").Label(label).Style(s.Radius(999), s.Grow(1), s.MinWidth(0)).AutoFocus()
 				input.OnTextKey(func(k ui.TextKey) bool {
 					if k.Key == ui.KeyDown && k.Mods == 0 && first.Valid() {
-						first.Focus()
+						// This is keyboard navigation even if the search field was clicked.
+						first.Focus(ui.FocusOptions{FocusVisible: true})
 						return true
 					}
 					return false
