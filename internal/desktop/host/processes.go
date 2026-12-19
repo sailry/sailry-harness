@@ -1,3 +1,5 @@
+//go:build !mygo1
+
 package host
 
 import (
@@ -9,14 +11,6 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/icons"
 	"github.com/sailry/sailry-harness/internal/desktop/kit"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
-)
-
-// The processes' table is as tall as its rows up to processHeight, past
-// which it scrolls them; a row is processRow high, the compact row of the
-// application's tables (kit.TableCell).
-const (
-	processHeight = 360
-	processRow    = 36
 )
 
 // processPanel is the host's busiest processes, as the reference's

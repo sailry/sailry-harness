@@ -1,9 +1,9 @@
+//go:build !mygo1
+
 package host
 
 import (
 	"strconv"
-	"strings"
-	"time"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
@@ -12,24 +12,6 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/kit/crychic"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
 )
-
-// Actions are the host page's controls. Revoke removes the
-// host's pairing, nil for a host that has none to remove (this computer, the
-// preview's). StopProcess asks the host's Node to end a process, by force
-// when force is set, after the page's confirmation; nil where no Node is
-// asked (the preview), which leaves the menu's two items disabled.
-type Actions struct {
-	HideDeviceMetrics bool
-	MonitorDenied     bool
-	Revoke            func()
-	StopProcess       func(process Process, force bool)
-	Update            func(Update)
-	OpenPort          func(Port)
-	ClosePort         func(Port)
-	CreatePort        func(remote, local string, completed func(bool))
-	ReplacePort       func(previous Port, remote, local string, completed func(bool))
-	Dialogs           func(*ui.Context)
-}
 
 // State is the page's UI state: its dialogs and their drafts, and the
 // monitor's choices.
@@ -52,10 +34,6 @@ type State struct {
 	// The failures toasted already, so a redraw does not repeat them.
 	failed, metricsFailed, runtimeFailed string
 }
-
-// Width is the page's widest: the reference's host page and its statistics
-// page are 1040.
-const Width = 1040
 
 // Page is the host's page, as the reference's live host page
 // (live/host.rs): the header with the platform, the status, the uptimes and
@@ -87,47 +65,6 @@ func Page(c *ui.Context, s *State, h *Host, act Actions) {
 	if act.Dialogs != nil {
 		act.Dialogs(c)
 	}
-}
-
-// label is a name of the host's as it shows. The preview's host names itself
-// and its processes by i18n keys, and a live host is local_host_name until its
-// Node names it. Any other name of a live host (its own and its processes')
-// is the device's: it shows as it is, not as the catalog's text for a key it
-// happens to spell.
-func (h *Host) label(c *ui.Context, text string) string {
-	if !h.Live || text == "local_host_name" {
-		if name := demoProcesses[text]; name != "" && kit.Demo(c) {
-			return name
-		}
-		return i18n.T(c, text)
-	}
-	return text
-}
-
-// demoProcesses are the programs the preview's example processes run as
-// while the demo shows: their catalog names say that they are a preview's.
-var demoProcesses = map[string]string{"metrics_worker": "sailry-node", "metrics_indexer": "gopls"}
-
-// plain reports whether the page speaks of the host as a live one: a live
-// host, or the preview's while the demo shows, which says nowhere that its
-// data is a sample. What the page does is the preview's all the same.
-func (h *Host) plain(c *ui.Context) bool { return h.Live || kit.Demo(c) }
-
-// Connection is a live host's connection as its header shows it.
-func (h *Host) Connection() crychic.Connection {
-	if h.Offline || !h.Live && h.Runtime.Error != "" {
-		return crychic.Offline
-	}
-	// A failed inspect_host does not disconnect the controller. Only the
-	// protocol failures identified by live.hostLinkError override its status.
-	switch h.Runtime.Error {
-	case "host_version_older", "host_version_newer", "host_version_unknown", "controller_version_unknown":
-		return crychic.Offline
-	}
-	if !h.Runtime.Known && h.Runtime.Version == "" {
-		return crychic.Reconnecting
-	}
-	return crychic.Online
 }
 
 // header is the host's logo in a round tile, its name beside its status and
@@ -183,24 +120,6 @@ func header(c *ui.Context, s *State, h *Host, act Actions) {
 	})
 }
 
-// detail is the header's facts as tags: the platform ("darwin 27.2 arm64"),
-// the host version and the protocol version. A version not known is left
-// out.
-func (h *Host) detail(c *ui.Context) []string {
-	platform := h.label(c, h.Detail)
-	if h.Live && !h.Runtime.Known && h.Detail == "host_unknown" {
-		platform = i18n.T(c, "host_unknown")
-	}
-	parts := []string{platform}
-	if version := strings.TrimSpace(h.Runtime.Version); version != "" {
-		parts = append(parts, i18n.T(c, "host_version")+" "+version)
-	}
-	if protocol := Protocol(h.Runtime.ProtocolMin, h.Runtime.ProtocolMax); protocol != "" {
-		parts = append(parts, i18n.T(c, "host_protocol")+" "+protocol)
-	}
-	return parts
-}
-
 // headerFact is a fact of the header: the muted label over its value in
 // the code font.
 func headerFact(c *ui.Context, label, value string) {
@@ -209,19 +128,6 @@ func headerFact(c *ui.Context, label, value string) {
 		ui.Text(c, label).FontSize(kit.CaptionFont).SingleLine().TextColor(p.MutedForeground)
 		ui.Text(c, value).FontSize(kit.RowFont).Font("monospace").SingleLine().Label(value)
 	})
-}
-
-// uptime writes a duration in its two largest units, host_unknown for one
-// not known.
-func uptime(c *ui.Context, d time.Duration) string {
-	var parts []string
-	for _, u := range UptimeParts(d) {
-		parts = append(parts, i18n.T(c, u[0].(string), "count", u[1]))
-	}
-	if len(parts) == 0 {
-		return i18n.T(c, "host_unknown")
-	}
-	return strings.Join(parts, " ")
 }
 
 // small is Kit's small button with an icon and a label: ghost, or
@@ -246,18 +152,4 @@ func small(c *ui.Context, key any, icon *ui.SVG, label string, disabled, outline
 			ui.Text(c, label).FontSize(kit.RowFont).SingleLine()
 		}
 	})
-}
-
-// report toasts the host's failures once each (Shell::observe_host_errors):
-// the runtime's with its detail, which is a copy key for a protocol
-// mismatch (feedback.rs fault_message) and the Node's own text otherwise.
-func (s *State) report(c *ui.Context, h *Host) {
-	if e := h.Runtime.Error; e != "" && e != s.runtimeFailed {
-		key := "host_runtime_error"
-		if h.plain(c) {
-			key = "live_host_runtime_error"
-		}
-		kit.Error(c, i18n.T(c, key), i18n.T(c, e))
-	}
-	s.runtimeFailed = h.Runtime.Error
 }

@@ -1,3 +1,5 @@
+//go:build !mygo1
+
 package host
 
 import (
@@ -66,23 +68,6 @@ func (s *State) PortMenu(c *ui.Context, m *kit.Menu, h *Host, actions Actions) {
 	if m.Item(i18n.T(c, "port_add")).Icon(icons.Plus).Chosen() {
 		s.ports = portForm{open: true}
 	}
-}
-
-func openPort(c *ui.Context, port Port, actions Actions) {
-	if actions.OpenPort != nil {
-		actions.OpenPort(port)
-		return
-	}
-	kit.PreviewNotice(c)
-}
-
-// deletePort ends a forward: the host's, or the preview's in memory.
-func deletePort(h *Host, x Port, actions Actions) {
-	if actions.ClosePort != nil {
-		actions.ClosePort(x)
-		return
-	}
-	h.Ports = slices.DeleteFunc(h.Ports, func(p Port) bool { return p.Remote == x.Remote })
 }
 
 // portDialogs is the new or edited forward dialog. An edit checks the ports

@@ -1,3 +1,5 @@
+//go:build !mygo1
+
 package host
 
 import (
@@ -52,10 +54,6 @@ func monitor(c *ui.Context, s *State, h *Host, act Actions) {
 	})
 }
 
-// sectionGap is the space between the page's cards (the reference's
-// gap_3p5).
-const sectionGap = 14
-
 // pending holds the monitor's place until the first sample: the processor's
 // and the memory's cards as blocks, then the processes' table.
 func pending(c *ui.Context, h *Host) {
@@ -85,10 +83,6 @@ func pending(c *ui.Context, h *Host) {
 		processSkeleton(c)
 	})
 }
-
-// panelPad is a card's padding at each side: Kit's Card's 16 and the
-// content's 4.
-const panelPad = 20
 
 // panel is one of the monitor's cards: Kit's Card, its content padded 20
 // and 14 apart. A half shares its row with another and wraps under it below
@@ -158,24 +152,6 @@ func stat(c *ui.Context, label, value, total string, tone ui.Color) {
 		}
 	})
 }
-
-// dash stands for a value the sample does not have.
-const dash = "—"
-
-func orDash(v string) string {
-	if v == "" {
-		return dash
-	}
-	return v
-}
-
-// The cards' two blocks: the summary's width, the detail's least width
-// beside it, and the space between them.
-const (
-	summaryBasis = 360
-	detailBasis  = 440
-	blockGap     = 28
-)
 
 // detail is a card's second block: beside the summary, after a divider,
 // while the card's room holds both; under it, without one, once they wrap.
@@ -310,20 +286,6 @@ func gpuCard(c *ui.Context, s *State, h *Host, m *Metrics, t tones, room float32
 	})
 }
 
-// gpuHistory is an accelerator's load over the history, NaN where a sample
-// had none.
-func gpuHistory(m *Metrics, id string) []float64 {
-	loads := make([]float64, len(m.History))
-	for i, point := range m.History {
-		v, sampled := point.GPUs[id]
-		if !sampled {
-			v = math.NaN()
-		}
-		loads[i] = v
-	}
-	return loads
-}
-
 // memoryCard is the memory: what is used of the whole beside its ring of
 // used and cached, then the used, cached and swap sizes over the last
 // minute's use.
@@ -401,14 +363,6 @@ func trendCard(c *ui.Context, s *State, m *Metrics, t tones) {
 	})
 }
 
-// rate writes bytes a second, the dash for none.
-func rate(c *ui.Context, v float64) string {
-	if text := Bytes(v); text != "" {
-		return i18n.T(c, "metrics_rate", "value", text)
-	}
-	return dash
-}
-
 // networkCard is the network: the download and upload rates over their
 // totals since the computer started, then both over the last minute.
 func networkCard(c *ui.Context, m *Metrics, t tones) {
@@ -475,16 +429,6 @@ func diskCard(c *ui.Context, s *State, h *Host, m *Metrics, t tones) {
 		areaChart(c, "chart", 96, top, rateTicks(top), nil, i18n.T(c, "metrics_disks"), rates(c, m.History),
 			series{written, t.write, i18n.T(c, "host_disk_write")}, series{read, t.read, i18n.T(c, "host_disk_read")})
 	})
-}
-
-// transfer writes a volume's read or written bytes: a rate for a live host,
-// whose Node samples them each second, and the preview's example total as a
-// size.
-func transfer(c *ui.Context, h *Host, v uint64) string {
-	if h.Live {
-		return rate(c, float64(v))
-	}
-	return orDash(Bytes(float64(v)))
 }
 
 // storageCard is the host's volumes: each a tile of

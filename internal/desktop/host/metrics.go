@@ -1,3 +1,5 @@
+//go:build !mygo1
+
 package host
 
 import (
@@ -9,9 +11,6 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/kit"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
 )
-
-// summaryProcesses is how many of the busiest processes the summary lists.
-const summaryProcesses = 5
 
 // MetricsPanel is the host's metrics summary in the right column, titled by
 // the window's header and closed until the user opens it: the preview's

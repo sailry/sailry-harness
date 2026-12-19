@@ -1,3 +1,5 @@
+//go:build !mygo1
+
 package host
 
 import (
@@ -16,26 +18,6 @@ type processStop struct {
 	process Process
 	force   bool
 }
-
-// processID names a process's row across samples and sorts: its PID and its
-// start, and for the preview's examples, which have neither, its name.
-type processID struct {
-	pid     uint32
-	started uint64
-	name    string
-}
-
-func (x Process) id() processID {
-	if x.PID == 0 {
-		return processID{name: x.Name}
-	}
-	return processID{pid: x.PID, started: x.Started}
-}
-
-// Stoppable reports whether the process is one a Node may be asked to end:
-// listed with its start, and neither the system's first process nor a
-// preview's example (process_menu in live/host/process_actions.rs).
-func (x Process) Stoppable() bool { return x.PID > 1 && x.Started != 0 }
 
 // processMenu fills a process row's right-click menu, the system's own, as
 // the reference's (live/host/process_actions.rs): its details, its PID and
