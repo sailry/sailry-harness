@@ -9,6 +9,33 @@ import (
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
+// Running turns are sparse. Probe the status index before ranking completed
+// history. Membership (including inherited turns) remains session-specific.
+const activeActivityRun = `WITH active AS (
+    SELECT turn FROM agent_runs WHERE json_extract(body,'$.status')='running'
+    UNION ALL
+    SELECT turn FROM agent_runs WHERE json_extract(body,'$.status')='stopping')
+    SELECT a.body FROM active
+    CROSS JOIN conversation_turns h ON h.turn=active.turn AND h.session=?1
+    CROSS JOIN turns t ON t.id=h.turn
+    CROSS JOIN agent_runs a ON a.turn=t.id
+    WHERE json_extract(a.body,'$.joined') IS NULL
+    ORDER BY t.rowid DESC LIMIT 1`
+
+const inactiveActivityRun = `SELECT a.body FROM conversation_turns h
+    JOIN turns t ON t.id=h.turn JOIN agent_runs a ON a.turn=t.id
+    WHERE h.session=?1 AND json_extract(a.body,'$.joined') IS NULL
+    ORDER BY (json_extract(a.body,'$.status')='queued'),t.rowid DESC LIMIT 1`
+
+// Match firstPendingReplySQL without probing earlier turns for each row.
+// Group replies share a queue item, while ordinary turns always count once.
+const activityPendingGroups = ` GROUP BY t.session,t.caller,t.request,
+    json_extract(t.roles,'$.group_reply_to'),
+    CASE WHEN json_extract(t.roles,'$.group_reply_to') IS NULL THEN t.id END`
+
+const activityPendingCount = `SELECT count(*) FROM (
+    SELECT 1 FROM agent_pending p JOIN turns t ON t.id=p.turn WHERE t.session=?1` + activityPendingGroups + `)`
+
 func readActivity(ctx context.Context, db *sql.Conn, session protocol.SessionID) (protocol.ActivitySummary, error) {
 	value := protocol.DefaultActivitySummary()
 	sessionText := session.String()
@@ -24,17 +51,15 @@ func readActivity(ctx context.Context, db *sql.Conn, session protocol.SessionID)
 	if err != nil {
 		return value, err
 	}
-	// Start from conversation_turns(session, turn) so Turso resolves this
-	// session's turns via the covering PK index instead of scanning agent_runs,
-	// preferring any active run and otherwise keeping the latest finishing
-	// outcome visible until the next queued turn starts.
-	run, err := readBody[protocol.ConversationRun](ctx, db, `SELECT a.body FROM conversation_turns h
-		JOIN turns t ON t.id=h.turn JOIN agent_runs a ON a.turn=t.id
-		WHERE h.session=?1 AND json_extract(a.body,'$.joined') IS NULL
-		ORDER BY (json_extract(a.body,'$.status') IN ('running','stopping')) DESC,
-		(json_extract(a.body,'$.status')='queued'),t.rowid DESC LIMIT 1`, sessionText)
+	run, err := readBody[protocol.ConversationRun](ctx, db, activeActivityRun, sessionText)
 	if err != nil {
 		return value, err
+	}
+	if run == nil {
+		run, err = readBody[protocol.ConversationRun](ctx, db, inactiveActivityRun, sessionText)
+		if err != nil {
+			return value, err
+		}
 	}
 	var title string
 	if len(titleBody) > 0 {
@@ -70,10 +95,10 @@ func readActivity(ctx context.Context, db *sql.Conn, session protocol.SessionID)
 	if run.Status == protocol.ConversationStatusRunning || run.Status == protocol.ConversationStatusStopping {
 		var approval, question bool
 		err := db.QueryRowContext(ctx, `SELECT
-			EXISTS(SELECT 1 FROM agent_approvals WHERE turn=?1 AND json_extract(body,'$.state')='pending'),
-			EXISTS(SELECT 1 FROM agent_questions WHERE turn=?1 AND json_extract(body,'$.state.kind')='pending'),
-			(SELECT count(*) FROM agent_pending p JOIN turns t ON t.id=p.turn WHERE t.session=?2 AND `+firstPendingReplySQL+`)`,
-			run.Turn.String(), sessionText).Scan(&approval, &question, &value.Queued)
+			EXISTS(SELECT 1 FROM agent_approvals WHERE turn=?2 AND json_extract(body,'$.state')='pending'),
+			EXISTS(SELECT 1 FROM agent_questions WHERE turn=?2 AND json_extract(body,'$.state.kind')='pending'),
+			(`+activityPendingCount+`)`,
+			sessionText, run.Turn.String()).Scan(&approval, &question, &value.Queued)
 		if err != nil {
 			return value, err
 		}
@@ -86,7 +111,7 @@ func readActivity(ctx context.Context, db *sql.Conn, session protocol.SessionID)
 		}
 		return value, nil
 	}
-	err = db.QueryRowContext(ctx, "SELECT count(*) FROM agent_pending p JOIN turns t ON t.id=p.turn WHERE t.session=?1 AND "+firstPendingReplySQL, sessionText).Scan(&value.Queued)
+	err = db.QueryRowContext(ctx, activityPendingCount, sessionText).Scan(&value.Queued)
 	return value, err
 }
 
@@ -482,7 +507,9 @@ func readActivitiesBatch(ctx context.Context, db *sql.Conn, sessionTexts []strin
 		if err != nil {
 			return nil, err
 		}
-		pendRows, err := db.QueryContext(ctx, "SELECT t.session, count(*) FROM agent_pending p JOIN turns t ON t.id=p.turn WHERE t.session IN (SELECT CAST(value AS TEXT) FROM json_each(?1)) AND "+firstPendingReplySQL+" GROUP BY t.session", string(withRunJSON))
+		pendRows, err := db.QueryContext(ctx, `SELECT session,count(*) FROM (
+            SELECT t.session FROM agent_pending p JOIN turns t ON t.id=p.turn
+            WHERE t.session IN (SELECT CAST(value AS TEXT) FROM json_each(?1))`+activityPendingGroups+`) GROUP BY session`, string(withRunJSON))
 		if err != nil {
 			return nil, err
 		}

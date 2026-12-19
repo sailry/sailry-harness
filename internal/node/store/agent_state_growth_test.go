@@ -129,13 +129,22 @@ func TestExtendAgentStateHistoryBytes(t *testing.T) {
 
 // Exercise a cold load with escaped, multi-line tool-like text.
 func BenchmarkLoadAgentStateHistory(b *testing.B) {
+	b.Run("repeated", func(b *testing.B) { benchmarkHistoryText(b, false) })
+	b.Run("distinct", func(b *testing.B) { benchmarkHistoryText(b, true) })
+}
+
+func benchmarkHistoryText(b *testing.B, distinct bool) {
 	storage, _, session, turn, now := agentHistoryFixture(b, protocol.WorkModeCode)
 	ctx := b.Context()
 	const count = 128
 	text := strings.Repeat("a log line with \"quotes\" and a path\n", 256)
 	if err := storage.Node.Write(ctx, func(db *sql.Conn) error {
-		for range count {
-			msg := canonical.NewMessage(canonical.Assistant, canonical.Text(0, text))
+		for i := range count {
+			body := text
+			if distinct {
+				body = fmt.Sprint(i, text)
+			}
+			msg := canonical.NewMessage(canonical.Assistant, canonical.Text(0, body))
 			record := canonical.NewRecord(turn, "message", &msg, now)
 			record.Provenance.Author = "assistant"
 			if _, _, err := AppendCanonical(ctx, db, session.ID, record); err != nil {

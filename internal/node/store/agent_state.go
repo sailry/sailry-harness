@@ -96,14 +96,15 @@ func ExtendAgentState(ctx context.Context, db *sql.Conn, session protocol.Sessio
 	}
 	var added []canonical.Record
 	var decoder protocol.HistoryDecoder
+	var body sql.RawBytes
 	for rows.Next() {
-		var body sql.RawBytes
 		if err = rows.Scan(&value.sequence, &body); err != nil {
 			rows.Close()
 			return value, 0, err
 		}
-		var record canonical.Record
-		if err = decoder.Decode(body, &record); err != nil {
+		added = append(added, canonical.Record{})
+		record := &added[len(added)-1]
+		if err = decoder.Decode(body, record); err != nil {
 			rows.Close()
 			return value, 0, err
 		}
@@ -116,7 +117,6 @@ func ExtendAgentState(ctx context.Context, db *sql.Conn, session protocol.Sessio
 			}
 		}
 		value.HistoryBytes += uint64(len(body))
-		added = append(added, record)
 	}
 	if err = errors.Join(rows.Err(), rows.Close()); err != nil {
 		return value, 0, err

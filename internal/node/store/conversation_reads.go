@@ -20,6 +20,14 @@ func HydrateCanonicalPayload(ctx context.Context, db *sql.Conn, payload canonica
 	if len(payload.Assets) == 0 {
 		return payload.Value, nil
 	}
+	value, err := hydratePayloadValue(ctx, db, payload)
+	if err != nil {
+		return nil, err
+	}
+	return encode(value)
+}
+
+func hydratePayloadValue(ctx context.Context, db *sql.Conn, payload canonical.Payload) (any, error) {
 	value := agentJSON(payload.Value)
 	for _, slot := range payload.Assets {
 		body, err := GetBlob(ctx, db, slot.Asset.Digest)
@@ -54,7 +62,7 @@ func HydrateCanonicalPayload(ctx context.Context, db *sql.Conn, payload canonica
 			return nil, err
 		}
 	}
-	return encode(value)
+	return value, nil
 }
 func replaceJSONSlot(value any, parts []string, replacement any) error {
 	if len(parts) == 0 {

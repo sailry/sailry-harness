@@ -3,6 +3,7 @@ package store
 import (
 	"encoding/hex"
 	"encoding/json"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -152,10 +153,52 @@ func TestFailureOverridesSuccessPreview(t *testing.T) {
 	}
 }
 
+// Each projection gets a fresh raw tool, just as when reading a history page.
+func BenchmarkHistoryToolSummary(b *testing.B) {
+	text := protocol.ToolDisplayProjectionReference{Source: protocol.ToolDisplayProjectionSourceResult, Path: "/text"}
+	display := &protocol.ToolDisplay{
+		Label:  "Read file",
+		Input:  &protocol.ToolDisplayInput{Summary: &protocol.ToolDisplayField{Path: "/path", Code: true}},
+		Output: &protocol.ToolDisplayProjectionOutput{Body: &protocol.ToolDisplayProjectionBody{Text: text}},
+	}
+	args := json.RawMessage(`{"path":"input.go"}`)
+	for _, test := range []struct {
+		name  string
+		lines int
+	}{{"Request", 0}, {"Short", 2}, {"Long", 2048}} {
+		b.Run(test.name, func(b *testing.B) {
+			var result *json.RawMessage
+			if test.lines > 0 {
+				body := json.RawMessage(`{"text":"` + strings.Repeat(`if a < b && b > 0 { call() }\n`, test.lines) + `","size":9007199254740999}`)
+				result = &body
+			}
+			b.ReportAllocs()
+			for b.Loop() {
+				raw := rawAgentTool{Name: "read_file", Arguments: args, Result: result, Display: display,
+					Presentation: protocol.ToolPresentationDetails, Grouping: protocol.ToolGroupingSequence}
+				if _, err := raw.summary(); err != nil {
+					b.Fatal(err)
+				}
+			}
+		})
+	}
+}
+
+func TestToolResultJSONMatchesUseNumber(t *testing.T) {
+	t.Parallel()
+	for _, input := range []string{`{"x":1,"x":2,"numbers":[1e+9999,-0,0.33,9007199254740999]}`, `{"k":{"a":true},"k":{"b":123}}`, `"ok" true`, `42`, `[null,{},[],"<&>"]`, `false`, `null`, ``, `{`} {
+		data := json.RawMessage(strings.Repeat(" ", 1024) + input)
+		if got, want := toolResultJSON(data), agentJSON(data); !reflect.DeepEqual(got, want) {
+			t.Fatalf("%q: got %#v, want %#v", input, got, want)
+		}
+	}
+}
+
 func TestToolSummaryPreservesRevisionAndNormalizedSize(t *testing.T) {
 	t.Parallel()
 	result := json.RawMessage(`{ "z": [9007199254740999, "<b>"], "a": 1, "a": 2 }`)
-	for _, output := range []*json.RawMessage{nil, &result} {
+	large := json.RawMessage(`{"lines":[` + strings.Repeat(`"中<&>\n",`, 8192) + `1e-1000]}`)
+	for _, output := range []*json.RawMessage{nil, &result, &large} {
 		raw := rawAgentTool{Name: "test", Arguments: json.RawMessage(`{"path":"a&b"}`), Result: output, Presentation: protocol.ToolPresentationSummary, Grouping: protocol.ToolGroupingSequence}
 		args := raw.displayData().args
 		original, err := encode([]any{raw.ID, raw.Name, args, raw.result(), raw.Display, raw.Presentation, raw.Grouping, raw.Images, raw.Failure, raw.Error})

@@ -60,6 +60,9 @@ func seedActivityBenchmark(tb testing.TB, otherSessions, turnsPerOther, targetTu
 				return err
 			}
 			if j < targetTurns-1 {
+				if err := queueFixtureInput(ctx, db, session.ID, turnID, ts); err != nil {
+					return err
+				}
 				if _, _, err := FinishTurn(ctx, db, turnID, protocol.ConversationStatusCompleted, nil, ts.Add(time.Millisecond)); err != nil {
 					return err
 				}
@@ -90,28 +93,32 @@ func TestReadActivityAvoidsAgentRunsFullScan(t *testing.T) {
 		if act.Background != 0 || act.Waiting != nil {
 			return fmt.Errorf("unexpected activity background/waiting: %+v", act)
 		}
-		rows, err := db.QueryContext(ctx, `EXPLAIN QUERY PLAN SELECT a.body FROM conversation_turns h
-			JOIN turns t ON t.id=h.turn JOIN agent_runs a ON a.turn=t.id
-			WHERE h.session=?1 AND json_extract(a.body,'$.joined') IS NULL
-			ORDER BY (json_extract(a.body,'$.status') IN ('running','stopping')) DESC,
-			(json_extract(a.body,'$.status')='queued'),t.rowid DESC LIMIT 1`, sessionID.String())
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
-		var plan []string
-		for rows.Next() {
-			var id, parent, notused int
-			var detail string
-			if err := rows.Scan(&id, &parent, &notused, &detail); err != nil {
+		for _, query := range []string{activeActivityRun, inactiveActivityRun} {
+			rows, err := db.QueryContext(ctx, "EXPLAIN QUERY PLAN "+query, sessionID.String())
+			if err != nil {
 				return err
 			}
-			plan = append(plan, detail)
-			if strings.HasPrefix(detail, "SCAN agent_runs") {
-				return fmt.Errorf("readActivity regressed to full table scan of agent_runs: %v", plan)
+			defer rows.Close()
+			var plan []string
+			for rows.Next() {
+				var id, parent, notused int
+				var detail string
+				if err := rows.Scan(&id, &parent, &notused, &detail); err != nil {
+					return err
+				}
+				plan = append(plan, detail)
+				if strings.HasPrefix(detail, "SCAN agent_runs") {
+					return fmt.Errorf("readActivity regressed to full table scan of agent_runs: %v", plan)
+				}
+			}
+			if err := rows.Err(); err != nil {
+				return err
+			}
+			if query == activeActivityRun && !strings.Contains(strings.Join(plan, " "), "agent_runs_status") {
+				return fmt.Errorf("active run lookup missed status index: %v", plan)
 			}
 		}
-		return rows.Err()
+		return nil
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -119,14 +126,16 @@ func TestReadActivityAvoidsAgentRunsFullScan(t *testing.T) {
 
 func BenchmarkReadActivity(b *testing.B) {
 	for _, tc := range []struct {
-		name   string
-		titled bool
+		name          string
+		titled        bool
+		others, turns int
 	}{
-		{"titled", true},
-		{"untitled", false},
+		{"titled", true, 40, 10},
+		{"untitled", false, 40, 10},
+		{"long_active", true, 0, 300},
 	} {
 		b.Run(tc.name, func(b *testing.B) {
-			storage, sessionID := seedActivityBenchmark(b, 40, 25, 10, tc.titled)
+			storage, sessionID := seedActivityBenchmark(b, tc.others, 25, tc.turns, tc.titled)
 			ctx := b.Context()
 			b.ResetTimer()
 			b.ReportAllocs()

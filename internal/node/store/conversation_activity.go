@@ -39,19 +39,18 @@ func ReadConversationActivity(ctx context.Context, db *sql.Conn, session protoco
 	if err != nil {
 		return value, err
 	}
-	ids := make([]string, len(anchors))
+
 	calls := make([][2]string, len(anchors))
 	if len(anchors) > 0 {
 		owners := historyOwners(runs)
 		oldest := uint64(math.MaxUint64)
 		for i, anchor := range anchors {
-			ids[i] = anchor.id
 			calls[i] = [2]string{anchor.turn.String(), anchor.id}
 			oldest = min(oldest, owners[anchor.turn].Sequence)
 		}
 		runs = pruneHistoryRuns(runs, owners, oldest)
 	}
-	if value.Approvals, value.Questions, err = readConversationInteractions(ctx, db, session, ids); err != nil {
+	if value.Approvals, value.Questions, err = readConversationInteractions(ctx, db, session, calls); err != nil {
 		return value, err
 	}
 	if value.Children, err = conversationChildrenAt(ctx, db, calls); err != nil {
@@ -60,10 +59,8 @@ func ReadConversationActivity(ctx context.Context, db *sql.Conn, session protoco
 	if value.Background, err = ReadBackgroundTasks(ctx, db, session); err != nil {
 		return value, err
 	}
-	for i := range runs {
-		if runs[i], err = hydratePublicRun(ctx, db, runs[i]); err != nil {
-			return value, err
-		}
+	if err = hydratePublicRuns(ctx, db, runs, value.Queue); err != nil {
+		return value, err
 	}
 	value.Runs = runs
 	for _, turn := range changedChildren {

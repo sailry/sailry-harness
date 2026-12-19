@@ -206,6 +206,25 @@ func TestReadConversationActivityMatchesPublishedHead(t *testing.T) {
 			len(got.Questions) != 2 || got.Questions[0].ID != pending.question || got.Questions[1].ID != settled.question {
 			return errors.New("head lost a pending or anchored settled interaction, or kept an aged settled interaction")
 		}
+		// Pending interactions can be outside the requested page or also
+		// present in it. Both paths must yield one row in the owning session.
+		anchor := [2]string{active.String(), got.Approvals[0].Entry}
+		for _, calls := range [][][2]string{{}, {anchor, anchor}} {
+			approvals, questions, err := readConversationInteractions(ctx, db, session.ID, calls)
+			if err != nil {
+				return err
+			}
+			if len(approvals) != 1 || approvals[0].ID != pending.approval || len(questions) != 1 || questions[0].ID != pending.question {
+				return errors.New("missing or duplicate pending interaction")
+			}
+			approvals, questions, err = readConversationInteractions(ctx, db, visible.Session.ID, calls)
+			if err != nil {
+				return err
+			}
+			if len(approvals)+len(questions) != 0 {
+				return errors.New("interaction crossed session membership")
+			}
+		}
 		if len(got.Children) != 2 || got.Children[0].Run.Turn != visible.Run.Turn || got.Children[1].Run.Turn != aged.Run.Turn || len(got.Background) != 2 {
 			return errors.New("head did not publish its visible child, the changed aged child and both background tasks")
 		}
