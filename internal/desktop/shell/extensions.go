@@ -14,6 +14,7 @@ type WelcomeTarget struct {
 	ID, Label string
 	Group     bool
 	Avatar    func(*ui.Context, float32)
+	AvatarKey string // Changes when the same destination needs different artwork.
 	Open      func()
 }
 
@@ -35,6 +36,8 @@ type WelcomeContext struct {
 	// A non-empty TargetID identifies the module that owns this draft.
 	TargetID string
 	Targets  []WelcomeTarget
+	// ReadTargets subscribes a mounted destination strip to the current catalog.
+	ReadTargets func() []WelcomeTarget
 	// OpenProject is nil when the Projects workspace is unavailable.
 	OpenProject func()
 	// PageAction returns nil for an unregistered page.
@@ -111,15 +114,21 @@ func (a *App) installExtensions(assembly Assembly) {
 	}
 }
 
-// PopulateWelcomeTargets gathers destinations on the draft's Node without
-// importing any of the modules that own them.
-func (a *App) PopulateWelcomeTargets(c *ui.Context, w *WelcomeContext) {
+func (a *App) welcomeTargets(c *ui.Context, node string) []WelcomeTarget {
+	var targets []WelcomeTarget
 	for _, page := range a.nativePages {
 		binding := a.nativeWindowBindings[page.Page]
 		if binding.WelcomeTargets != nil && (!a.DemoOn() || page.SupportsDemo) {
-			w.Targets = append(w.Targets, binding.WelcomeTargets(c, w.NodeID)...)
+			targets = append(targets, binding.WelcomeTargets(c, node)...)
 		}
 	}
+	return targets
+}
+
+// PopulateWelcomeTargets gathers destinations on the draft's Node without
+// importing any of the modules that own them.
+func (a *App) PopulateWelcomeTargets(c *ui.Context, w *WelcomeContext) {
+	w.Targets = append(w.Targets, a.welcomeTargets(c, w.NodeID)...)
 	w.PageAction = func(id string) func() {
 		page := Page(id)
 		if !a.hasPage(page) {

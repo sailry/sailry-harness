@@ -559,11 +559,12 @@ func (p *controller) welcomeTargets(c *ui.Context, node string) []shell.WelcomeT
 			continue
 		}
 		targets = append(targets, shell.WelcomeTarget{
-			ID:     welcomeTargetID(ct),
-			Group:  ct.Kind == "group",
-			Label:  contactDisplayName(c, ct),
-			Avatar: func(c *ui.Context, size float32) { renderContactAvatar(c, ct, size, kit.BotIdle) },
-			Open:   func() { p.startNewContactSession(ct.Node, ct.Key) },
+			ID:        welcomeTargetID(ct),
+			Group:     ct.Kind == "group",
+			Label:     contactDisplayName(c, ct),
+			Avatar:    func(c *ui.Context, size float32) { renderContactAvatar(c, ct, size, kit.BotIdle) },
+			AvatarKey: ct.Icon + "\x00" + strings.Join(ct.MemberAvatars, "\x00"),
+			Open:      func() { p.startNewContactSession(ct.Node, ct.Key) },
 		})
 	}
 	return targets

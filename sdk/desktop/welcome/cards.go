@@ -1,3 +1,5 @@
+//go:build !mygo1
+
 package welcome
 
 import (
@@ -7,8 +9,6 @@ import (
 	"github.com/sailry/sailry-harness/sdk/desktop/controls"
 	"github.com/sailry/sailry-harness/sdk/desktop/theme"
 )
-
-const fanHeight = 106
 
 func hoverProgress(e ui.Element, duration time.Duration) float32 {
 	target := float32(0)

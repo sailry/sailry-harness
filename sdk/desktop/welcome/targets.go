@@ -1,3 +1,5 @@
+//go:build !mygo1
+
 package welcome
 
 import (
@@ -9,22 +11,6 @@ import (
 	"github.com/sailry/sailry-harness/sdk/desktop/icons"
 	"github.com/sailry/sailry-harness/sdk/desktop/theme"
 )
-
-func destinationsFor(targets []desktop.WelcomeTarget, pinned *desktop.WelcomeTarget) []desktop.WelcomeTarget {
-	seen := make(map[string]bool, len(targets))
-	if pinned != nil {
-		seen[pinned.ID] = true
-	}
-	valid := make([]desktop.WelcomeTarget, 0, len(targets))
-	for _, t := range targets {
-		if t.ID == "" || t.Label == "" || t.Open == nil || seen[t.ID] {
-			continue
-		}
-		seen[t.ID] = true
-		valid = append(valid, t)
-	}
-	return valid
-}
 
 func destinations(c *ui.Context, width float32, w desktop.WelcomeContext, pinned *desktop.WelcomeTarget) {
 	p := theme.Of(c)
