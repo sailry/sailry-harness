@@ -27,6 +27,7 @@ type previewCache struct {
 	services view.Services
 	key      scope
 	canvas   string
+	repaint  func()
 	busy     bool
 	frame    uint64
 	wake     *time.Timer
@@ -89,8 +90,8 @@ func (p *previewCache) schedule() {
 		post(func(c *ui.Context) {
 			if p.ctx == owner && owner.Err() == nil {
 				p.wake = nil
-				if c != nil {
-					c.Invalidate()
+				if c != nil || p.repaint != nil {
+					p.previewReady(c)
 				}
 			}
 		})
@@ -161,8 +162,8 @@ func (p *previewCache) image(path string) ui.ImageSource {
 				}
 				p.entries[path] = e
 			}
-			if p.ctx != nil && c != nil {
-				c.Invalidate()
+			if p.ctx != nil && (c != nil || p.repaint != nil) {
+				p.previewReady(c)
 			}
 		})
 	}) {

@@ -1,3 +1,5 @@
+//go:build !mygo1
+
 package desktop
 
 import (
@@ -223,4 +225,8 @@ func (p *projectState) toolbar(c *ui.Context, t *canvasTab) {
 		kit.IconButton(c.Key("fit"), icons.Maximize, i18n.T(c, "creative_fit"), 28, false).OnClick(t.editor.fit)
 		ui.Text(c, i18n.T(c, "creative_selection_hint")).FontSize(kit.RowFont).SingleLine().Shrink(0)
 	})
+}
+
+func (w *workspace) binding() native.WindowBinding {
+	return native.WindowBinding{Render: w.render, Slots: w.slots, Sync: w.sync, Close: w.close}
 }

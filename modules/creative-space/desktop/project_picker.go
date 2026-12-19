@@ -92,25 +92,6 @@ func (p *projectState) openProjectPicker(c *ui.Context, t *canvasTab) {
 	q.browser.Open(o)
 }
 
-func (p *projectState) renderProjectPicker(c *ui.Context) {
-	q := p.picker
-	if q == nil {
-		return
-	}
-	if !q.valid(p) || importTree(q.ctx, p.services, q.key) != q.tree {
-		p.closeProjectPicker()
-		return
-	}
-	q.browser.View(c.Key(q))
-	if q.failed {
-		q.failed = false
-		p.notice(c, "creative_import_failed", true)
-	}
-	if p.picker == q && !q.browser.Showing() {
-		p.closeProjectPicker()
-	}
-}
-
 // picker.Files resolves only ordinary file entries from the visible listing.
 // Strip exactly the virtual root, never normalize an untrusted path into scope.
 func (q *projectPicker) add(p *projectState, paths []string) bool {

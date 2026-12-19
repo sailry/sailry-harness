@@ -49,12 +49,7 @@ func Register(assembly *native.Assembly) {
 		},
 		Render: func(c *ui.Context, s *native.PanelState, tab native.PanelTab) {
 			if value, ok := windows.Load(s); ok && tab == s.Active {
-				w := value.(*workspace)
-				// Tab switches can happen between window sync and the body render.
-				if w.current != nil && tab.ID != "" && w.current.scope.panelTab().ID != tab.ID {
-					return
-				}
-				w.renderPanel(c)
+				value.(*workspace).renderPanelTab(c, tab)
 			}
 		},
 	})
@@ -87,7 +82,7 @@ func bindWindow(binding native.WindowContext) native.WindowBinding {
 		return (binding.Visible != nil && binding.Visible()) || (!w.app.DemoOn() && w.app.WorkspacePaneVisible(canvasPane, canvasPaneID))
 	}
 	windows.Store(w.app.Panel, w)
-	return native.WindowBinding{Render: w.render, Slots: w.slots, Sync: w.sync, Close: w.close}
+	return w.binding()
 }
 
 type scope struct {

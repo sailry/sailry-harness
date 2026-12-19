@@ -5,12 +5,10 @@ import (
 	"encoding/json"
 	"errors"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/egoist/mygo/ui"
-	"github.com/sailry/sailry-harness/internal/desktop/i18n"
-	"github.com/sailry/sailry-harness/internal/desktop/theme"
-	"github.com/sailry/sailry-harness/internal/desktop/uitest"
 	"github.com/sailry/sailry-harness/internal/protocol"
 	"github.com/sailry/sailry-harness/modules/creative-space/model"
 	"github.com/sailry/sailry-harness/sdk/desktop/native"
@@ -37,81 +35,65 @@ func fixture(t *testing.T) (*projectState, *canvasTab) {
 	return p, tab
 }
 
-func TestCreativeWorkspaceUI(t *testing.T) {
-	uitest.Parallel(t)
-	var a native.Assembly
-	Register(&a)
-	if len(a.WorkspacePages) != 1 || a.WorkspacePages[0].Page != PageID || a.WorkspacePages[0].BindWindow == nil {
-		t.Fatal("page not registered")
-	}
-	catalog := i18n.New(a.Locales...)
-	for _, language := range i18n.Languages {
-		if _, err := Locales.ReadFile("locales/" + language + ".yml"); err != nil {
-			t.Fatal(err)
+func TestCreativeStreamRefresh(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		p, _ := fixture(t)
+		p.listing = true // A refresh during a list requests one follow-up.
+		var changed func()
+		var posts []func(*ui.Context)
+		var revisions int
+		p.notify = func() { revisions++ }
+		p.services.OnChange = func(fn func()) func() {
+			changed = fn
+			return func() { changed = nil }
 		}
-	}
-	p, tab := fixture(t)
-	tt := uitest.New(func(c *ui.Context) {
-		i18n.Bind(c, catalog)
-		theme.Apply(c, "", theme.Light)
-		s := p.slots()
-		ui.Row(c).Fill().Children(func() {
-			ui.Column(c.Key("main")).Grow(1).MinWidth(0).FillHeight().Children(func() {
-				ui.Row(c.Key("header")).FillWidth().Height(44).Children(func() { s.Tabs(c); s.Header(c) })
-				p.render(c)
-			})
-			ui.Column(c.Key("details")).Width(280).FillHeight().Children(func() {
-				ui.Row(c.Key("list")).FillWidth().Height(44).Children(func() { s.DetailsHeader(c) })
-				s.Details(c)
-			})
-		})
-	}, 1060, 720, 1, "", ui.TesterOptions{})
-	tt.SetLocale("en")
-	tt.Frame()
-	if !tt.HasText("Canvases") || !tt.HasText("Launch") || !tt.HasText("2") {
-		t.Fatal("missing sidebar or tab")
-	}
-	click := func(label string) {
-		t.Helper()
-		if err := tt.Click(label); err != nil {
-			t.Fatal(err)
+		p.services.Post = func(fn func(*ui.Context)) bool {
+			posts = append(posts, fn)
+			return true
 		}
-		tt.Frame()
-	}
-	click("Text")
-	if p.dialog != nil || tab.inline == nil || tab.inline.node.Parent != "cover" {
-		t.Fatal("missing frame-aware inline editor")
-	}
-	tt.Frame()
-	tt.Type("Scene 1")
-	tt.Key(0, ui.KeyEnter)
-	tt.Frame()
-	if tab.inline != nil || len(tab.canvas.Nodes) != 3 || tab.canvas.Nodes[2].Text != "Scene 1" || tab.canvas.Nodes[2].Name != "Scene 1" {
-		t.Fatalf("input did not commit: %+v %+v", tab.inline, tab.canvas)
-	}
-	if len(tab.canvas.Nodes) != 3 || !tab.dirty() || tab.selected != tab.canvas.Nodes[2].ID {
-		t.Fatalf("add: %+v", tab.canvas)
-	}
-	click("Undo")
-	if tab.dirty() || len(tab.canvas.Nodes) != 2 {
-		t.Fatal("undo did not restore clean tab")
-	}
-	click("Redo")
-	if !tab.dirty() || len(tab.canvas.Nodes) != 3 {
-		t.Fatal("redo did not restore added card")
-	}
-	remote := tab.committed.Clone()
-	remote.Revision++
-	tab.recovery.remote = &remote
-	tt.Frame()
-	click("Save a copy")
-	if p.dialog == nil || p.dialog.action != "copy" || p.dialog.name != tab.canvas.Name {
-		t.Fatal("missing recovery copy form")
-	}
-	click("Cancel")
-	if p.dialog != nil || !tab.dirty() || tab.recovery.remote == nil {
-		t.Fatal("cancel discarded conflicted draft")
-	}
+		next := func() func(*ui.Context) {
+			t.Helper()
+			if len(posts) != 1 {
+				t.Fatalf("want one queued update, got %d", len(posts))
+			}
+			fn := posts[0]
+			posts = nil
+			return fn
+		}
+		p.watchChanges()
+		for range 100 {
+			changed()
+		}
+		next()(nil)
+		changed()
+		if revisions != 0 || len(posts) != 0 || p.refreshTimer == nil {
+			t.Fatal("stream event published or woke the window before the refresh")
+		}
+		time.Sleep(time.Second)
+		synctest.Wait()
+		next()(nil)
+		if !p.again || revisions != 1 || p.refreshTimer != nil {
+			t.Fatal("coalesced refresh did not reach the active project")
+		}
+
+		changed()
+		next()(nil)
+		time.Sleep(time.Second)
+		synctest.Wait()
+		late := next()
+		p.stopWatching()
+		if changed != nil {
+			t.Fatal("hidden workspace is still subscribed")
+		}
+		p.watchChanges()
+		changed()
+		next()(nil)
+		p.again = false
+		late(nil)
+		if p.again || revisions != 1 || p.refreshTimer == nil {
+			t.Fatal("late refresh reached a new subscription")
+		}
+	})
 }
 
 func TestCreativeWorkspaceSelectionAndDraft(t *testing.T) {

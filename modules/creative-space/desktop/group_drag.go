@@ -7,7 +7,7 @@ import "github.com/sailry/sailry-harness/modules/creative-space/model"
 func (e *editor) dropFrame(nodes []model.Node, x, y float32) string {
 	for i := len(nodes) - 1; i >= 0; i-- {
 		n := nodes[i]
-		if n.Kind == "frame" && e.rect(n).Contains(x, y) {
+		if n.Kind == "frame" && inside(e.rect(n), x, y) {
 			return n.ID
 		}
 	}

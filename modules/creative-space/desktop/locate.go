@@ -29,6 +29,7 @@ func (p *destinationPicker) reveal(c *ui.Context, r *model.OutputReceipt, file s
 	if pr == nil || pr.Offline || key.project == "" || key != projectScope(pr.Host, pr.ID, w.services.Node) {
 		return
 	}
+	defer w.publish()
 	w.chosen = key
 	w.locate = &outputLocation{scope: key, Destination: *p.current, file: file}
 	if !w.app.OpenBesideConversation(c, canvasPane, canvasPaneID) {
@@ -69,6 +70,7 @@ func (w *workspace) locateOutput(p *projectState) {
 			t.editor.selectOnly(n.ID)
 			t.editor.focusNode = n.ID
 			w.previews.refresh()
+			t.editor.redraw()
 			return
 		}
 	}

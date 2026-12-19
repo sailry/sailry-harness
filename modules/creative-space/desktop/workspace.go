@@ -3,6 +3,7 @@ package desktop
 import (
 	"context"
 	"slices"
+	"sync/atomic"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -16,19 +17,20 @@ import (
 // One controller per window. A project keeps its own tabs when the user
 // navigates to a conversation in another project. No workspace is created.
 type workspace struct {
-	profileDir   string
-	ctx          context.Context
-	cancel       context.CancelFunc
-	app          *native.App
-	visible      func() bool
-	services     view.Services
-	previews     previewCache
-	projects     map[scope]*projectState
-	current      *projectState
-	chosen       scope
-	locate       *outputLocation
-	unsubscribe  func()
-	refreshTimer *time.Timer
+	profileDir      string
+	ctx             context.Context
+	cancel          context.CancelFunc
+	app             *native.App
+	visible         func() bool
+	services        view.Services
+	previews        previewCache
+	projects        map[scope]*projectState
+	current         *projectState
+	chosen          scope
+	locate          *outputLocation
+	unsubscribe     func()
+	refreshTimer    *time.Timer
+	observe, notify func()
 }
 
 type projectState struct {
@@ -51,6 +53,7 @@ type projectState struct {
 }
 
 func (w *workspace) close() {
+	w.observe, w.notify = nil, nil
 	w.cancel()
 	w.previews.close()
 	windows.CompareAndDelete(w.app.Panel, w)
@@ -82,13 +85,62 @@ func (w *workspace) stopWatching() {
 	}
 }
 
-func (w *workspace) post(fn func(*ui.Context)) {
+func (w *workspace) dispatch(fn func(*ui.Context)) bool {
 	if w.ctx.Err() == nil && w.services.Post != nil {
-		w.services.Post(func(c *ui.Context) {
+		return w.services.Post(func(c *ui.Context) {
 			if w.ctx.Err() == nil {
 				fn(c)
 			}
 		})
+	}
+	return false
+}
+
+func (w *workspace) post(fn func(*ui.Context)) {
+	w.dispatch(func(c *ui.Context) {
+		fn(c)
+		w.publish()
+	})
+}
+
+// Coalesce before posting to the window: streamed tokens need neither a UI
+// wake per token nor a view revision just to schedule the next refresh.
+func (w *workspace) watchChanges() {
+	ctx, cancel := context.WithCancel(w.ctx)
+	var pending atomic.Bool
+	refresh := func(*ui.Context) {
+		// A hide and reopen may already own a different timer.
+		if ctx.Err() != nil {
+			return
+		}
+		pending.Store(false)
+		w.refreshTimer = nil
+		if w.current != nil {
+			w.current.refresh()
+			w.publish()
+		}
+	}
+	schedule := func(*ui.Context) {
+		if ctx.Err() != nil || w.current == nil {
+			pending.Store(false)
+			return
+		}
+		w.refreshTimer = time.AfterFunc(time.Second, func() {
+			if !w.dispatch(refresh) {
+				pending.Store(false)
+			}
+		})
+	}
+	unsubscribe := w.services.OnChange(func() {
+		if ctx.Err() == nil && !pending.Swap(true) && !w.dispatch(schedule) {
+			pending.Store(false)
+		}
+	})
+	w.unsubscribe = func() {
+		cancel()
+		if unsubscribe != nil {
+			unsubscribe()
+		}
 	}
 }
 
@@ -116,23 +168,7 @@ func (w *workspace) sync() {
 		return
 	}
 	if w.unsubscribe == nil && w.services.OnChange != nil {
-		// Coalesce high-frequency session events. Never mutate window state from
-		// the network callback and never issue commands for hidden workspaces.
-		w.unsubscribe = w.services.OnChange(func() {
-			w.post(func(*ui.Context) {
-				if w.current == nil || w.refreshTimer != nil {
-					return
-				}
-				w.refreshTimer = time.AfterFunc(time.Second, func() {
-					w.post(func(*ui.Context) {
-						w.refreshTimer = nil
-						if w.current != nil {
-							w.current.refresh()
-						}
-					})
-				})
-			})
-		})
+		w.watchChanges()
 	}
 	var key scope
 	var name string
@@ -404,4 +440,10 @@ func (p *projectState) deleteCanvas(t *canvasTab) {
 		}
 		p.refresh()
 	})
+}
+
+func (w *workspace) publish() {
+	if w != nil && w.notify != nil {
+		w.notify()
+	}
 }
