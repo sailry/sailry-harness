@@ -23,33 +23,6 @@ import (
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
-func workspaceFilesWindow(root *Runtime, project *workspaceProject, before func(*ui.Context)) *ui.Tester {
-	window := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c, "", theme.Light)
-		root.mu.Lock()
-		queue := root.queue
-		root.queue = nil
-		root.mu.Unlock()
-		for _, apply := range queue {
-			apply(c)
-		}
-		if before != nil {
-			before(c)
-		}
-		project.resourceFrame()
-		root.App.Panel.Sync(project.panel)
-		ui.Row(c).FillWidth().FillHeight().Children(func() {
-			ui.Column(c.Key("document")).Grow(1).MinWidth(0).Children(func() {
-				project.panel.ActionDialog(c)
-				testassembly.FileDocument(c, project.panel)
-			})
-		})
-		kit.ToastHost(c)
-	}, 1000, 700)
-	window.SetLocale("en")
-	return window
-}
-
 func workspaceFilesAdmission(request protocol.Request, out protocol.Output, err error) (link.Admission, error) {
 	response := link.Response{Output: out}
 	if err != nil {
@@ -107,7 +80,7 @@ func TestWorkspaceMissingOpenFileWatch(t *testing.T) {
 					out, err := nodefiles.Inspect(root.ctx, directory, command, core.ManualFiles, nil)
 					return workspaceFilesAdmission(request, out, err)
 				}
-				window := workspaceFilesWindow(root, project, nil)
+				window := workspaceFilesWindow(t, root, project, nil)
 				settle := func() {
 					for range 4 {
 						synctest.Wait()
@@ -216,7 +189,7 @@ func TestWorkspaceMissingDirectoryRetiresOpenFiles(t *testing.T) {
 					}
 					return link.Admission{}, errors.New("unexpected file command")
 				}
-				window := workspaceFilesWindow(root, project, nil)
+				window := workspaceFilesWindow(t, root, project, nil)
 				settle := func() {
 					for range 4 {
 						synctest.Wait()
@@ -307,16 +280,10 @@ func TestWorkspaceMissingDraftSaveRestoresFile(t *testing.T) {
 		var requests []kit.Confirmation
 		var answer func(int)
 		action := true
-		window := ui.NewTester(func(c *ui.Context) {
+		window := mountFixtureWindow(t, func(c *ui.Context) {
 			theme.Apply(c, "", theme.Light)
 			kit.BindConfirmations(c, func(request kit.Confirmation, done func(int)) { requests = append(requests, request); answer = done })
-			root.mu.Lock()
-			queue := root.queue
-			root.queue = nil
-			root.mu.Unlock()
-			for _, apply := range queue {
-				apply(c)
-			}
+			runtimeTestFrame(func() { drainRuntimeQueue(root, c) })
 			if action {
 				action = false
 				project.saveFile(c, relative, "my draft\n")
@@ -324,8 +291,7 @@ func TestWorkspaceMissingDraftSaveRestoresFile(t *testing.T) {
 			project.panel.ActionDialog(c)
 			testassembly.FileDocument(c, project.panel)
 			kit.ToastHost(c)
-		}, 1000, 700)
-		window.SetLocale("en")
+		}, 1000, 700, "en", ui.TesterOptions{})
 		settle := func() {
 			for range 4 {
 				synctest.Wait()
@@ -408,7 +374,7 @@ func TestWorkspaceTrashRetiresReads(t *testing.T) {
 				var requests []kit.Confirmation
 				var answer func(int)
 				action := true
-				window := workspaceFilesWindow(root, project, func(c *ui.Context) {
+				window := workspaceFilesWindow(t, root, project, func(c *ui.Context) {
 					kit.BindConfirmations(c, func(request kit.Confirmation, done func(int)) { requests = append(requests, request); answer = done })
 					if action {
 						action = false
@@ -525,7 +491,7 @@ func TestWorkspaceTrashFailureAndRecovery(t *testing.T) {
 				var requests []kit.Confirmation
 				var answer func(int)
 				action := true
-				window := workspaceFilesWindow(root, project, func(c *ui.Context) {
+				window := workspaceFilesWindow(t, root, project, func(c *ui.Context) {
 					kit.BindConfirmations(c, func(request kit.Confirmation, done func(int)) { requests = append(requests, request); answer = done })
 					if action {
 						action = false

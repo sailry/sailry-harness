@@ -3,6 +3,7 @@ package live
 import (
 	"cmp"
 	"context"
+	"slices"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
@@ -71,6 +72,7 @@ type workspaceProject struct {
 	loading                                   map[string]bool
 	failedReads                               map[string]bool
 	missingEntries                            map[string]bool
+	missingEditors                            map[string]bool
 	staleReads                                map[string]bool
 	trashing                                  map[string]bool
 	readReported                              map[string]string // read key -> toast key of its reported failure
@@ -529,6 +531,7 @@ func (p *workspaceProject) fileLoaded(relative string, value protocol.FileConten
 			return
 		}
 	}
+	delete(p.missingEditors, relative)
 	p.checkDocumentImagesRevision(relative, value.Revision)
 	p.files[relative] = value
 	p.clearChanged(relative)
@@ -545,6 +548,12 @@ func (p *workspaceProject) fileUnavailable(relative string) {
 			// of the file.
 			return
 		}
+		if p.entryIsMissing(relative) && slices.Contains(p.panel.Files.Open(), relative) {
+			if p.missingEditors == nil {
+				p.missingEditors = map[string]bool{}
+			}
+			p.missingEditors[relative] = true
+		}
 		delete(p.files, relative)
 	}
 	p.panel.SetFileUnavailable(relative, true)
@@ -559,6 +568,22 @@ func (p *workspaceProject) refreshFiles() {
 	for key := range p.failedReads {
 		if relative, file := strings.CutPrefix(key, "file/"); file && !p.entryIsMissing(relative) {
 			delete(p.failedReads, key)
+		}
+	}
+	// A retained editor does not remount when a listing restores its path.
+	// Retry only the clean editors whose cached source was removed.
+	for filename := range p.missingEditors {
+		if !slices.Contains(p.panel.Files.Open(), filename) || p.panel.HasFilePreview(filename) {
+			delete(p.missingEditors, filename)
+			continue
+		}
+		if p.entryIsMissing(filename) {
+			continue
+		}
+		// The directory may have returned before the file itself. Keep the
+		// editor tracked until a successful read or a close.
+		if _, dirty := p.panel.FileDraft(filename); !dirty {
+			p.readFile(filename)
 		}
 	}
 	for filename := range p.files {

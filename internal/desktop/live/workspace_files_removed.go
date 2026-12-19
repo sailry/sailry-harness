@@ -145,6 +145,7 @@ func (p *workspaceProject) entryTrashed(relative string) {
 			continue
 		}
 		delete(p.files, filename)
+		delete(p.missingEditors, filename)
 		p.clearChanged(filename)
 		p.panel.Files.Close(filename)
 	}
