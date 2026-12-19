@@ -9,6 +9,24 @@ import (
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
+// usagePricingBasis belongs to the usage index, not to the provider payload.
+// An empty preset and a zero multiplier are both meaningful captured values.
+type usagePricingBasis struct {
+	Preset         string `json:"preset"`
+	BillingRateBps uint32 `json:"billing_rate_bps"`
+}
+
+func agentUsagePricingBasis(provider *protocol.ConversationProvider) usagePricingBasis {
+	basis := usagePricingBasis{BillingRateBps: protocol.DefaultBillingRateBps}
+	if provider.Preset != nil && provider.Preset.Source.Kind == "builtin" {
+		basis.Preset = provider.Preset.ID
+	}
+	if provider.Authentication == protocol.AuthenticationApiKey && provider.BillingRateBps != nil {
+		basis.BillingRateBps = *provider.BillingRateBps
+	}
+	return basis
+}
+
 func captureAgentUsagePricing(ctx context.Context, db *sql.Conn, record *canonical.Record, provider *protocol.ConversationProvider, previous []byte) error {
 	if provider == nil {
 		return nil
@@ -47,15 +65,8 @@ func captureAgentUsagePricing(ctx context.Context, db *sql.Conn, record *canonic
 	} else {
 		pricing = &canonical.UsagePricing{}
 		if execution.Media == nil || tokenPricedMedia(string(*execution.Media)) {
-			preset := ""
-			if provider.Preset != nil && provider.Preset.Source.Kind == "builtin" {
-				preset = provider.Preset.ID
-			}
-			rate := protocol.DefaultBillingRateBps
-			if provider.Authentication == protocol.AuthenticationApiKey && provider.BillingRateBps != nil {
-				rate = *provider.BillingRateBps
-			}
-			estimate, err := estimateAgentCost(ctx, db, &modelPrices{}, preset, string(provider.Api), execution.Source.Model, *message.Usage, rate)
+			basis := agentUsagePricingBasis(provider)
+			estimate, err := estimateAgentCost(ctx, db, &modelPrices{}, basis.Preset, string(provider.Api), execution.Source.Model, *message.Usage, basis.BillingRateBps)
 			if err != nil {
 				return err
 			}

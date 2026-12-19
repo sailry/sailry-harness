@@ -14,7 +14,7 @@ import (
 // insertAgentUsageRecord projects a reportable canonical response into the
 // compact agent_usage_records index so usage reports never scan full message
 // payloads from agent_events.
-func insertAgentUsageRecord(ctx context.Context, db *sql.Conn, sequence uint64, session protocol.SessionID, record canonical.Record) error {
+func insertAgentUsageRecord(ctx context.Context, db *sql.Conn, sequence uint64, session protocol.SessionID, record canonical.Record, provider *protocol.ConversationProvider) error {
 	message := record.MutableMessage()
 	if message == nil || message.Usage == nil {
 		return nil
@@ -35,7 +35,17 @@ func insertAgentUsageRecord(ctx context.Context, db *sql.Conn, sequence uint64, 
 	reasoningStreamed := 0
 	if exec != nil {
 		if exec.Source != nil {
-			sourceBody, err = encode(exec.Source)
+			source := struct {
+				*canonical.ModelSource
+				Pricing *usagePricingBasis `json:"pricing,omitempty"`
+			}{ModelSource: exec.Source}
+			if provider != nil && usage.Pricing != nil && usage.Pricing.Estimate == nil &&
+				exec.Source.ID == provider.ID && exec.Source.API == provider.Api && exec.Source.Authentication == provider.Authentication &&
+				(exec.Media == nil || tokenPricedMedia(string(*exec.Media))) {
+				basis := agentUsagePricingBasis(provider)
+				source.Pricing = &basis
+			}
+			sourceBody, err = encode(source)
 			if err != nil {
 				return err
 			}

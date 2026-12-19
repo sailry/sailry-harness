@@ -201,7 +201,7 @@ func readAgentUsage(ctx context.Context, db *sql.Conn, node protocol.NodeID, que
 			if e = decodeUsageFast(row.usage, &stored, &usageScratch); e != nil {
 				return e
 			}
-			cost, e := readAgentCost(ctx, db, prices, row.mediaRaw.String, resolved.preset, resolved.api, resolved.model, stored)
+			cost, e := readAgentCost(ctx, db, prices, row.mediaRaw.String, resolved.preset, resolved.api, resolved.model, stored, resolved.billingRateBps)
 			if e != nil {
 				return e
 			}
@@ -387,10 +387,11 @@ type usageProjectInfo struct {
 }
 
 type usageProviderMeta struct {
-	id           string
-	api          string
-	providerName sql.NullString
-	preset       string
+	id             string
+	api            string
+	providerName   sql.NullString
+	preset         string
+	billingRateBps *uint32
 }
 
 type usageMediaBinding struct {
@@ -850,10 +851,12 @@ func decodeUsageProviderMeta(raw []byte) usageProviderMeta {
 		return usageProviderMeta{}
 	}
 	var parsed struct {
-		ID     string  `json:"id"`
-		Name   *string `json:"name"`
-		API    string  `json:"api"`
-		Preset *struct {
+		ID             string  `json:"id"`
+		Name           *string `json:"name"`
+		API            string  `json:"api"`
+		Authentication string  `json:"authentication"`
+		BillingRateBps *uint32 `json:"billing_rate_bps"`
+		Preset         *struct {
 			ID     string `json:"id"`
 			Source struct {
 				Kind string `json:"kind"`
@@ -864,6 +867,9 @@ func decodeUsageProviderMeta(raw []byte) usageProviderMeta {
 		return usageProviderMeta{}
 	}
 	meta := usageProviderMeta{id: parsed.ID, api: parsed.API}
+	if parsed.Authentication == string(protocol.AuthenticationApiKey) {
+		meta.billingRateBps = parsed.BillingRateBps
+	}
 	if parsed.Name != nil {
 		meta.providerName = sql.NullString{String: *parsed.Name, Valid: true}
 	}
@@ -874,11 +880,12 @@ func decodeUsageProviderMeta(raw []byte) usageProviderMeta {
 }
 
 type usageResolvedProvider struct {
-	providerID   string
-	model        string
-	api          string
-	providerName sql.NullString
-	preset       string
+	providerID     string
+	model          string
+	api            string
+	providerName   sql.NullString
+	preset         string
+	billingRateBps *uint32
 }
 
 func resolveUsageProvider(ctx context.Context, db *sql.Conn, lookups *usageLookups, meta *usageTurnMeta, sessionID string, media sql.NullString, sourceRaw []byte) (usageResolvedProvider, error) {
@@ -892,15 +899,19 @@ func resolveUsageProvider(ctx context.Context, db *sql.Conn, lookups *usageLooku
 	}
 	var resolved usageResolvedProvider
 	var provider usageProviderMeta
+	var basis *usagePricingBasis
 	source := bytes.TrimSpace(sourceRaw)
 	if len(source) > 0 && !bytes.Equal(source, []byte("null")) {
 		var parsed struct {
-			ID    *string `json:"id"`
-			Model *string `json:"model"`
-			Name  *string `json:"name"`
-			API   string  `json:"api"`
+			ID             *string            `json:"id"`
+			Model          *string            `json:"model"`
+			Name           *string            `json:"name"`
+			API            string             `json:"api"`
+			Authentication string             `json:"authentication"`
+			Pricing        *usagePricingBasis `json:"pricing"`
 		}
 		_ = json.Unmarshal(source, &parsed)
+		basis = parsed.Pricing
 		if parsed.ID != nil {
 			resolved.providerID = *parsed.ID
 			provider.id = *parsed.ID
@@ -909,6 +920,16 @@ func resolveUsageProvider(ctx context.Context, db *sql.Conn, lookups *usageLooku
 			resolved.model = *parsed.Model
 		}
 		provider.api = parsed.API
+		// Older missing-price snapshots can recover the multiplier only
+		// from the same channel captured for this run or media assignment.
+		if basis == nil && parsed.Authentication == string(protocol.AuthenticationApiKey) {
+			switch {
+			case meta.captured.id == provider.id && meta.captured.api == provider.api && meta.captured.billingRateBps != nil:
+				provider.billingRateBps = meta.captured.billingRateBps
+			case assigned != nil && assigned.provider.id == provider.id && assigned.provider.api == provider.api:
+				provider.billingRateBps = assigned.provider.billingRateBps
+			}
+		}
 		if parsed.Name != nil {
 			provider.providerName = sql.NullString{String: *parsed.Name, Valid: true}
 		}
@@ -937,7 +958,10 @@ func resolveUsageProvider(ctx context.Context, db *sql.Conn, lookups *usageLooku
 	}
 	resolved.api = provider.api
 	resolved.providerName = provider.providerName
+	resolved.billingRateBps = provider.billingRateBps
 	switch {
+	case basis != nil:
+		resolved.preset, resolved.billingRateBps = basis.Preset, &basis.BillingRateBps
 	case meta.captured.id == provider.id && meta.captured.preset != "":
 		resolved.preset = meta.captured.preset
 	case assigned != nil && assigned.provider.id == provider.id && assigned.provider.preset != "":
@@ -1250,7 +1274,8 @@ func (prices *modelPrices) channel(ctx context.Context, db *sql.Conn, preset, ap
 		return priced.price, priced.supplier, nil
 	}
 	var priced pricedChannel
-	for _, supplier := range append(priceSuppliers(preset, api), "") {
+	suppliers := priceSuppliers(preset, api)
+	for _, supplier := range append(suppliers, "") {
 		price, err := prices.entry(ctx, db, supplier, model)
 		if err != nil {
 			return nil, "", err
@@ -1269,6 +1294,11 @@ func (prices *modelPrices) channel(ctx context.Context, db *sql.Conn, preset, ap
 			}
 			priced = pricedChannel{price, supplier}
 		}
+	}
+	// The offline catalog is not materialized in model_catalog. Do not
+	// override an explicit, even unusable or disputed, downloaded entry.
+	if priced.price == nil {
+		priced = bundledUsagePrice(suppliers, model)
 	}
 	if prices.channels == nil {
 		prices.channels = map[[3]string]pricedChannel{}
@@ -1364,19 +1394,24 @@ var rateFields = [rateCount]string{"input", "output", "cache_read", "cache_write
 type priceRates struct {
 	rate  [rateCount]uint64
 	known [rateCount]bool
-	// audio marks a price with audio rates, which usage does not separate.
-	audio bool
+	// Usage does not split audio tokens out of the input/output totals.
+	requiresAudioSplit bool
 }
 
 func parseRates(cost map[string]json.RawMessage) priceRates {
 	var rates priceRates
-	_, input := cost["input_audio"]
-	_, output := cost["output_audio"]
-	rates.audio = input || output
 	for i, field := range rateFields {
 		var v *float64
 		if json.Unmarshal(cost[field], &v) != nil || v == nil || math.IsNaN(*v) || math.IsInf(*v, 0) || *v < 0 || *v*1000000 >= float64(math.MaxUint64) {
 			continue
+		}
+		if i == rateInput || i == rateOutput {
+			if raw, ok := cost[field+"_audio"]; ok {
+				var audio *float64
+				if json.Unmarshal(raw, &audio) != nil || audio == nil || *audio != *v {
+					rates.requiresAudioSplit = true
+				}
+			}
 		}
 		rates.rate[i], rates.known[i] = uint64(math.Round(*v*1000000)), true
 	}
@@ -1496,14 +1531,21 @@ func tokenPricedMedia(media string) bool {
 	return media != string(protocol.MediaKindImage) && media != string(protocol.MediaKindVideo)
 }
 
-func readAgentCost(ctx context.Context, db *sql.Conn, prices *modelPrices, media, preset, api, model string, usage canonical.Usage) (*protocol.UsageCost, error) {
+func readAgentCost(ctx context.Context, db *sql.Conn, prices *modelPrices, media, preset, api, model string, usage canonical.Usage, capturedRate *uint32) (*protocol.UsageCost, error) {
+	// Legacy usage predating pricing snapshots always used the default rate.
+	rate := protocol.DefaultBillingRateBps
 	if usage.Pricing != nil {
-		return usage.Pricing.Estimate, nil
+		if usage.Pricing.Estimate != nil {
+			return usage.Pricing.Estimate, nil
+		}
+		if capturedRate != nil {
+			rate = *capturedRate
+		}
 	}
 	if !tokenPricedMedia(media) {
 		return nil, nil
 	}
-	return estimateAgentCost(ctx, db, prices, preset, api, model, usage, protocol.DefaultBillingRateBps)
+	return estimateAgentCost(ctx, db, prices, preset, api, model, usage, rate)
 }
 
 func estimateAgentCost(ctx context.Context, db *sql.Conn, prices *modelPrices, preset, api, model string, usage canonical.Usage, billingRateBps uint32) (*protocol.UsageCost, error) {
@@ -1515,7 +1557,7 @@ func estimateAgentCost(ctx context.Context, db *sql.Conn, prices *modelPrices, p
 		return nil, err
 	}
 	rates := price.rates(*usage.Input)
-	if rates.audio {
+	if rates.requiresAudioSplit {
 		return nil, nil
 	}
 	read, write, reasoning := optionalUint(usage.CacheRead), optionalUint(usage.CacheWrite), optionalUint(usage.Reasoning)

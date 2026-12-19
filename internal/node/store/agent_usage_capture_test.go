@@ -34,7 +34,7 @@ func TestCanonicalUsageFreezesPricesFromTheExecutingProvider(t *testing.T) {
 		{&helper, "fixture", ptr(uint64(80))},
 		{&free, "fixture", ptr(uint64(0))},
 		{&account, "fixture", ptr(uint64(40))},
-		{&helper, "unavailable", nil},
+		{&helper, "unavailable", ptr(uint64(80))},
 		{nil, "fixture", ptr(uint64(32))},
 	}
 	var records []canonical.Record
@@ -76,7 +76,9 @@ func TestCanonicalUsageFreezesPricesFromTheExecutingProvider(t *testing.T) {
 		if _, err := db.ExecContext(ctx, "UPDATE model_catalog SET body=?1", []byte(`{"cost":{"input":4,"output":8}}`)); err != nil {
 			return err
 		}
-		if _, err := db.ExecContext(ctx, "INSERT INTO model_catalog(provider,id,body) VALUES('xai','unavailable',?1)", []byte(`{"cost":{"input":5,"output":10}}`)); err != nil {
+		// A missing estimate can be filled later, using the helper's original
+		// preset and multiplier rather than the wire API's supplier.
+		if _, err := db.ExecContext(ctx, "INSERT INTO model_catalog(provider,id,body) VALUES('xai','unavailable',?1),('openai','unavailable',?2)", []byte(`{"cost":{"input":5,"output":10}}`), []byte(`{"cost":{"input":2,"output":4}}`)); err != nil {
 			return err
 		}
 		saved, err := currentProvider(ctx, db, main.ID, nil)
@@ -92,6 +94,13 @@ func TestCanonicalUsageFreezesPricesFromTheExecutingProvider(t *testing.T) {
 		_, events, err := AppendCanonicalWithProvider(ctx, db, session.ID, records[0], &updated)
 		if len(events) != 0 {
 			return fmt.Errorf("reappending the same response emitted %d events", len(events))
+		}
+		if err != nil {
+			return err
+		}
+		_, events, err = AppendCanonicalWithProvider(ctx, db, session.ID, records[4], &free)
+		if len(events) != 0 {
+			return fmt.Errorf("reappending the missing estimate emitted %d events", len(events))
 		}
 		return err
 	}); err != nil {
@@ -111,7 +120,7 @@ func TestCanonicalUsageFreezesPricesFromTheExecutingProvider(t *testing.T) {
 		if statistics.Responses != uint64(len(requests)) || report.Totals.Responses != statistics.Responses || len(report.Days) != 1 || len(report.Requests.Items) != len(requests) {
 			return fmt.Errorf("session counted %d responses, report counted %d; %d days and %d requests", statistics.Responses, report.Totals.Responses, len(report.Days), len(report.Requests.Items))
 		}
-		want := &protocol.UsageCost{UsdMicros: 164, Responses: 5, Breakdown: &protocol.UsageCostBreakdown{Input: 82, Output: 82}}
+		want := &protocol.UsageCost{UsdMicros: 244, Responses: 6, Breakdown: &protocol.UsageCostBreakdown{Input: 122, Output: 122}}
 		for surface, cost := range map[string]*protocol.UsageCost{"session": statistics.Cost, "report": report.Totals.Cost, "day": report.Days[0].Metrics.Cost} {
 			if !reflect.DeepEqual(cost, want) {
 				t.Errorf("%s estimate = %+v, want %+v", surface, cost, want)
@@ -125,7 +134,7 @@ func TestCanonicalUsageFreezesPricesFromTheExecutingProvider(t *testing.T) {
 			}
 			groupCosts[provider] = group.Metrics.Cost.UsdMicros
 		}
-		wantGroups := map[protocol.ProviderID]uint64{main.ID: 44, helper.ID: 120}
+		wantGroups := map[protocol.ProviderID]uint64{main.ID: 44, helper.ID: 200}
 		if !reflect.DeepEqual(groupCosts, wantGroups) {
 			t.Errorf("provider groups = %v, want %v", groupCosts, wantGroups)
 		}
@@ -148,6 +157,129 @@ func TestCanonicalUsageFreezesPricesFromTheExecutingProvider(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
+}
+
+func TestCanonicalUsageRepricesMissingSnapshots(t *testing.T) {
+	t.Parallel()
+	storage, node, session, turn, now := agentHistoryFixture(t, protocol.WorkModeCode)
+	ctx := t.Context()
+	write := func(f func(*sql.Conn) error) {
+		t.Helper()
+		if err := storage.Node.Write(ctx, f); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(func(db *sql.Conn) error {
+		// Old pricing snapshots only kept estimate:null. Recover the rate
+		// from their matching run, not from today's provider settings.
+		if _, err := db.ExecContext(ctx, `UPDATE agent_runs SET provider=json_set(provider,'$.billing_rate_bps',5000) WHERE turn=?1`, turn.String()); err != nil {
+			return err
+		}
+		config, err := currentProvider(ctx, db, session.Config.Provider, nil)
+		if err != nil {
+			return err
+		}
+		provider := *config.Provider
+		for _, model := range []string{"old", "hourly", "unknown"} {
+			usage := canonical.Usage{Input: ptr(uint64(100)), Output: ptr(uint64(20))}
+			var capture *protocol.ConversationProvider
+			source := canonical.ModelSource{ID: provider.ID, Name: provider.Name, API: provider.Api, Authentication: provider.Authentication, Model: model}
+			if model == "old" {
+				usage.Pricing = &canonical.UsagePricing{}
+			} else {
+				helper := protocol.ConversationProvider{ID: protocol.NewProviderID(), Name: "Helper", Api: "anthropic", Authentication: protocol.AuthenticationApiKey, BillingRateBps: ptr(uint32(20_000))}
+				capture = &helper
+				source.ID, source.Name, source.API = helper.ID, helper.Name, helper.Api
+				if model == "hourly" {
+					usage.CacheWrite = ptr(uint64(40))
+					usage.Provider = []byte(`{"cache_creation":{"ephemeral_5m_input_tokens":0,"ephemeral_1h_input_tokens":40}}`)
+				}
+			}
+			message := canonical.NewMessage(canonical.Assistant, canonical.Text(0, "Answer"))
+			message.Usage = &usage
+			record := canonical.NewRecord(turn, "message", &message, now)
+			record.Metadata.Execution = &canonical.Execution{Source: &source}
+			if _, _, err := AppendCanonicalWithProvider(ctx, db, session.ID, record, capture); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	var history *AgentStatisticsHistory
+	check := func(rows int, costs map[string]uint64) {
+		t.Helper()
+		var total *protocol.UsageCost
+		for _, cost := range costs {
+			if total == nil {
+				total = &protocol.UsageCost{}
+			}
+			total.Responses++
+			total.UsdMicros += cost
+		}
+		if err := storage.Node.Read(ctx, func(db *sql.Conn) error {
+			stats, next, err := ReadAgentStatisticsReusing(ctx, db, session.ID, history)
+			if err != nil {
+				return err
+			}
+			if next.work.usageRows != rows || history != nil && next.work.eventRows != 0 {
+				return fmt.Errorf("unexpected history work: %+v, want %d usage rows", next.work, rows)
+			}
+			history = next
+			if (stats.Cost == nil) != (total == nil) || total != nil && (stats.Cost.UsdMicros != total.UsdMicros || stats.Cost.Responses != total.Responses) {
+				return fmt.Errorf("statistics cost %+v, want %+v", stats.Cost, total)
+			}
+			query := protocol.DefaultUsageQuery()
+			query.StartMs, query.EndMs, query.Dimension = now.UnixMilli(), now.Add(time.Hour).UnixMilli(), protocol.UsageDimensionModel
+			for _, filter := range []string{"", "priced", "unpriced"} {
+				query.RequestPricing = filter
+				report, err := readAgentUsage(ctx, db, node, query)
+				if err != nil {
+					return err
+				}
+				if !reflect.DeepEqual(report.Totals.Cost, stats.Cost) || report.Totals.UnpricedTokens == nil || *report.Totals.UnpricedTokens != uint64(3-len(costs))*120 {
+					return fmt.Errorf("%q report totals disagree with statistics: %+v, cost %+v", filter, report.Totals, stats.Cost)
+				}
+				if len(report.Requests.Items) != map[string]int{"": 3, "priced": len(costs), "unpriced": 3 - len(costs)}[filter] {
+					return fmt.Errorf("%q page: %+v", filter, report.Requests)
+				}
+				for _, item := range report.Requests.Items {
+					want, priced := costs[item.Model]
+					if (item.UsdMicros != nil) != priced || priced && *item.UsdMicros != want || !query.MatchesRequestPricing(priced) {
+						return fmt.Errorf("%q page: unexpected request %+v", filter, item)
+					}
+				}
+			}
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	check(3, nil)
+	check(0, nil)
+	write(func(db *sql.Conn) error {
+		_, err := db.ExecContext(ctx, `INSERT INTO model_catalog(provider,id,body) VALUES('openai','old',?1),('anthropic','hourly',?2),('other','unknown',?1),('second','unknown',?2)`,
+			[]byte(`{"cost":{"input":2,"output":8}}`), []byte(`{"cost":{"input":3,"output":15,"cache_write":3.75}}`))
+		return err
+	})
+	// Old: (100*2 + 20*8)/2. Hourly: (60*3 + 40*6 + 20*15)*2.
+	priced := map[string]uint64{"old": 180, "hourly": 1440}
+	check(3, priced)
+	check(0, priced)
+	write(func(db *sql.Conn) error {
+		_, err := db.ExecContext(ctx, `UPDATE model_catalog SET body=?1 WHERE id='old'`, []byte(`{"cost":{"input":0,"output":0}}`))
+		return err
+	})
+	priced["old"] = 0
+	check(3, priced)
+	// The conflicting suppliers did not establish a price. A direct
+	// supplier match now resolves the remaining request.
+	write(func(db *sql.Conn) error {
+		_, err := db.ExecContext(ctx, `INSERT INTO model_catalog(provider,id,body) VALUES('anthropic','unknown',?1)`, []byte(`{"cost":{"input":1,"output":5}}`))
+		return err
+	})
+	priced["unknown"] = 400
+	check(3, priced)
+	check(0, priced)
 }
 
 func TestCanonicalUsageReportsIncompleteHelperResponses(t *testing.T) {

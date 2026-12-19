@@ -24,7 +24,7 @@ func ReadAgentStatistics(ctx context.Context, db *sql.Conn, session protocol.Ses
 // Frozen execution sources override the original turn's provider for helper
 // requests. Inherited turns keep their original capture, never the fork's model.
 // Ranges come from exact own and delegated membership in the same snapshot.
-// Only legacy Anthropic cache-write pricing needs the raw provider usage.
+// Unlocked Anthropic cache-write pricing needs the original TTL split.
 const agentStatisticsUsageRows = `WITH selected AS (
  SELECT json_extract(value,'$.turn') AS turn,json_extract(value,'$.after') AS start_seq FROM json_each(?1)),
  responses AS (
@@ -39,19 +39,27 @@ const agentStatisticsUsageRows = `WITH selected AS (
  json_extract(e.body,'$.metadata.execution.timing.first_token_us') AS first,
  coalesce(json_extract(e.body,'$.metadata.execution.observation.attempts[0].reasoning_streamed'),0) AS reasoning_streamed,
  json_extract(e.body,'$.metadata.execution.media') AS media,
- a.provider AS captured,json_extract(m.value,'$.provider') AS assigned
+ a.provider AS captured,json_extract(m.value,'$.provider') AS assigned,json_extract(u.source,'$.pricing') AS basis
  FROM selected h CROSS JOIN agent_events e ON e.turn=h.turn AND e.sequence>h.start_seq
  JOIN turns t ON t.id=e.turn JOIN agent_runs a ON a.turn=t.id
  JOIN session_revisions r ON r.session=t.session AND r.revision=t.revision
+ LEFT JOIN agent_usage_records u ON u.sequence=CASE
+  WHEN coalesce(json_type(e.body,'$.usage.pricing.estimate'),json_type(e.body,'$.summary.usage.pricing.estimate'))='null' THEN e.sequence END
  LEFT JOIN session_media media ON media.session=t.session
  LEFT JOIN json_each(media.body) m ON m.key=json_extract(e.body,'$.metadata.execution.media')
  WHERE ` + agentReportableUsage + `)
  SELECT CASE WHEN json_extract(provider,'$.api') IN ('anthropic','bedrock') AND json_extract(usage,'$.cache_write')>0
-  AND coalesce(json_type(usage,'$.pricing'),'null')='null'
+  AND json_extract(usage,'$.pricing.estimate') IS NULL
   THEN usage ELSE json_remove(usage,'$.provider') END,model,json_extract(provider,'$.api'),elapsed,first,reasoning_streamed,media,
- json_extract(provider,'$.id'),coalesce(
+ json_extract(provider,'$.id'),coalesce(json_extract(basis,'$.preset'),
  CASE WHEN json_extract(captured,'$.id')=json_extract(provider,'$.id') AND json_extract(captured,'$.preset.source.kind')='builtin' THEN json_extract(captured,'$.preset.id') END,
- CASE WHEN json_extract(assigned,'$.id')=json_extract(provider,'$.id') AND json_extract(assigned,'$.preset.source.kind')='builtin' THEN json_extract(assigned,'$.preset.id') END)
+ CASE WHEN json_extract(assigned,'$.id')=json_extract(provider,'$.id') AND json_extract(assigned,'$.preset.source.kind')='builtin' THEN json_extract(assigned,'$.preset.id') END),
+ coalesce(json_extract(basis,'$.billing_rate_bps'),
+ CASE WHEN json_extract(provider,'$.authentication')='api_key' AND json_type(usage,'$.pricing.estimate')='null' THEN coalesce(
+  CASE WHEN json_extract(captured,'$.id')=json_extract(provider,'$.id') AND json_extract(captured,'$.api')=json_extract(provider,'$.api')
+   AND json_extract(captured,'$.authentication')='api_key' THEN json_extract(captured,'$.billing_rate_bps') END,
+  CASE WHEN json_extract(assigned,'$.id')=json_extract(provider,'$.id') AND json_extract(assigned,'$.api')=json_extract(provider,'$.api')
+   AND json_extract(assigned,'$.authentication')='api_key' THEN json_extract(assigned,'$.billing_rate_bps') END) END)
  FROM responses`
 
 type agentStatisticsPriceKey struct {
@@ -96,7 +104,7 @@ func (p *agentStatisticsPricing) read(ctx context.Context, db *sql.Conn, key age
 
 type agentStatisticsUsage struct {
 	metrics protocol.UsageMetrics
-	// Effective catalog prices, including a missing price, for legacy rows only.
+	// Track even missing catalog prices until a response has a locked estimate.
 	prices map[agentStatisticsPriceKey]pricedChannel
 }
 
@@ -121,6 +129,7 @@ func (usage *agentStatisticsUsage) extend(ctx context.Context, db *sql.Conn, ran
 		elapsed, first    sql.NullInt64
 		reasoningStreamed bool
 		provider, preset  sql.NullString
+		billingRateBps    *uint32
 	}
 	keys, err := json.Marshal(ranges)
 	if err != nil {
@@ -134,7 +143,7 @@ func (usage *agentStatisticsUsage) extend(ctx context.Context, db *sql.Conn, ran
 	for rows.Next() {
 		var value row
 		var body []byte
-		if err = rows.Scan(&body, &value.model, &value.api, &value.elapsed, &value.first, &value.reasoningStreamed, &value.media, &value.provider, &value.preset); err != nil {
+		if err = rows.Scan(&body, &value.model, &value.api, &value.elapsed, &value.first, &value.reasoningStreamed, &value.media, &value.provider, &value.preset, &value.billingRateBps); err != nil {
 			rows.Close()
 			return err
 		}
@@ -163,7 +172,7 @@ func (usage *agentStatisticsUsage) extend(ctx context.Context, db *sql.Conn, ran
 		if row.usage.Input != nil && row.usage.Output != nil {
 			complete = &tokens
 		}
-		if row.usage.Pricing == nil && tokenPricedMedia(row.media.String) && complete != nil {
+		if (row.usage.Pricing == nil || row.usage.Pricing.Estimate == nil) && tokenPricedMedia(row.media.String) && complete != nil {
 			key := agentStatisticsPriceKey{api: row.api.String, model: row.model, preset: row.preset}
 			if !key.preset.Valid {
 				key.provider = row.provider
@@ -174,7 +183,7 @@ func (usage *agentStatisticsUsage) extend(ctx context.Context, db *sql.Conn, ran
 			}
 			preset, usage.prices[key] = price.preset, price.channel
 		}
-		cost, err := readAgentCost(ctx, db, &prices.models, row.media.String, preset, row.api.String, row.model, row.usage)
+		cost, err := readAgentCost(ctx, db, &prices.models, row.media.String, preset, row.api.String, row.model, row.usage, row.billingRateBps)
 		if err != nil {
 			return err
 		}
