@@ -62,6 +62,17 @@ func TestProductPromptReplacesDefaultAndRetainsRuntimeInstructions(t *testing.T)
 	}
 }
 
+func TestSharedExecutionGuidance(t *testing.T) {
+	for _, child := range []bool{false, true} {
+		instructions := Instruction(child, "")
+		for _, phrase := range []string{"Batch independent", "reuse unchanged results", "`read_command` polling", "does not authorize implementation", "Respect denials across tools"} {
+			if strings.Count(instructions, phrase) != 1 {
+				t.Errorf("expected %q once for child=%t", phrase, child)
+			}
+		}
+	}
+}
+
 func TestSharedVisualGuidanceAppliesOnceToParentAndChild(t *testing.T) {
 	t.Parallel()
 	for _, child := range []bool{false, true} {

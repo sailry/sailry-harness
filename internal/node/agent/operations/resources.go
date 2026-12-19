@@ -180,7 +180,7 @@ func (r *Resources) Catalog(child bool) (string, error) {
 	if child {
 		selection = "the parent assigns or whose descriptions clearly match the delegated scope"
 	}
-	return "Available skills (package:skill) for this turn:\n1. Review this catalog and select the smallest set " + selection + ".\n2. Load their complete instructions with load_skill before substantive work unless the full instructions were already supplied.\n3. Apply the relevant workflow within this turn's permissions.\nRead relevant referenced text with read_skill_resource. Resolve relative script paths against the returned skill directory and quote absolute script paths in command calls. Command cwd defaults to the session worktree. Skill files grant no tool permission.\nSkills:\n" + text, nil
+	return "Review this turn's skills (package:skill). Select the smallest set " + selection + ".\nBefore substantive work, use load_skill unless already supplied with full instructions. Follow relevant workflows within turn permissions; skills grant no tool permissions. Read relevant references with read_skill_resource. Resolve relative scripts against the returned skill directory; quote absolute paths in commands (cwd defaults to the session worktree).\nSkills:\n" + text, nil
 }
 
 func (r *Resources) Read(ctx context.Context, key, relative string) (SkillText, error) {

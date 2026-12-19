@@ -55,6 +55,33 @@ func TestSpawnGuidancePreservesSelectedTeamInstructions(t *testing.T) {
 	}
 }
 
+func TestDelegationGuidanceAndDeferredDiscovery(t *testing.T) {
+	t.Parallel()
+	f, x := delegationFixture(t)
+	x.inv.Turn.Config.Mode = protocol.WorkModeFlagship
+	x.contextLimit = smallToolSurfaceContextLimit
+	if err := f.r.captureTools(x); err != nil {
+		t.Fatal(err)
+	}
+	for _, test := range []struct {
+		name, query, restriction string
+	}{
+		{"spawn_agent", "delegate", "only when authorized"},
+		{"guide_agent", "guidance", "Cannot restart queued or stopping children"},
+		{"wait_agent", "response_truncated", "or poll pending receipts or running background children"},
+		{"stop_agent", "cancel", "Do not stop user-requested work without a reason"},
+		{"list_subagents", "stop_reason", "without an explicit request"},
+	} {
+		selected := builtinMatches(x.tools, "select:"+test.name, 1)
+		if len(selected) != 1 || !strings.Contains(selected[0].Definition.Description, test.restriction) {
+			t.Errorf("missing deferred tool or restriction: %s", test.name)
+		}
+		if findTool(builtinMatches(x.tools, test.query, 8), test.name) == nil {
+			t.Errorf("%q did not find %s", test.query, test.name)
+		}
+	}
+}
+
 func TestFlagshipTeamRosterEncouragesImmediateDelegation(t *testing.T) {
 	t.Parallel()
 	f, x := delegationFixture(t)

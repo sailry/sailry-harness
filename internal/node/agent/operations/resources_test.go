@@ -14,6 +14,33 @@ import (
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
+func TestSkillCatalogScopeAndStableEntries(t *testing.T) {
+	r := &Resources{}
+	if text, err := r.Catalog(false); err != nil || text != "" {
+		t.Fatalf("empty catalog: %q, %v", text, err)
+	}
+	if !plugins.SkillsEnabled {
+		return
+	}
+	r.AddNativeSkills([]NativeSkillPackage{
+		{Package: "z", Tree: fstest.MapFS{}, Skills: []protocol.PluginSkill{{Name: "inspect", Description: "Inspect α"}}},
+		{Package: "a", Tree: fstest.MapFS{}, Skills: []protocol.PluginSkill{{Name: "inspect", Description: "Inspect β — full scope"}}},
+	})
+	const entries = "a:inspect — Inspect β — full scope\nz:inspect — Inspect α"
+	for child, scope := range map[bool]string{false: "the user explicitly names", true: "the parent assigns"} {
+		text, err := r.Catalog(child)
+		header, body, ok := strings.Cut(text, "\nSkills:\n")
+		if err != nil || !ok || body != entries {
+			t.Fatalf("child=%t catalog: %q, %v", child, text, err)
+		}
+		for _, phrase := range []string{scope, "smallest set", "descriptions clearly match", "Before substantive work", "load_skill", "unless already supplied", "skills grant no tool permissions", "read_skill_resource", "quote absolute paths"} {
+			if !strings.Contains(header, phrase) {
+				t.Errorf("child=%t missing %q", child, phrase)
+			}
+		}
+	}
+}
+
 func TestSkillLoad(t *testing.T) {
 	document := "\ufeff\n---\nname: inspect\ndescription: Inspect bounded resources\nmetadata:\n  display-name.zh-CN: 检查\n...\n\n# Instructions\nKeep the complete document Ω\n"
 	tree := fstest.MapFS{"skills/inspect/SKILL.md": {Data: []byte(document)}, "skills/inspect/docs/guide.txt": {Data: []byte("complete text 界🙂\n")}, "skills/inspect/binary": {Data: []byte{0xff, 0xfe}}, "skills/inspect/large": {Data: []byte(strings.Repeat("x", SkillBytes+1))}}

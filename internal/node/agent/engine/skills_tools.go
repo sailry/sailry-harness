@@ -77,17 +77,13 @@ func (r *Runtime) skillTools(x *execution) []Tool {
 	if x.resources == nil || len(x.resources.Skills()) == 0 || x.inv.Turn.Config.Resource != nil && x.inv.Turn.Config.Assistant == nil {
 		return nil
 	}
-	keys := []string{}
-	for key := range x.resources.Skills() {
-		keys = append(keys, key)
-	}
-	slices.Sort(keys)
-	enum, _ := json.Marshal(keys)
-	loadSchema := `{"type":"object","additionalProperties":false,"required":["skill"],"properties":{"skill":{"type":"string","enum":` + string(enum) + `}}}`
+	// The turn catalog already lists every key. Keep the declaration stable;
+	// Resources.Read checks membership before any file or Python access.
+	const loadSchema = `{"type":"object","additionalProperties":false,"required":["skill"],"properties":{"skill":{"type":"string","minLength":1}}}`
 	readSchema := `{"type":"object","additionalProperties":false,"required":["skill","path"],"properties":{"skill":{"type":"string"},"path":{"type":"string"}}}`
 	var tools []Tool
 	for _, resource := range []bool{false, true} {
-		name, description, schema := "load_skill", "Load the complete SKILL.md for an available package:skill. The execution Node prepares required Python dependencies and returns python beside directory when available, otherwise null. Run Python scripts with \"$SAILRY_PYTHON\" and absolute script paths; the most recently loaded skill with an available Python interpreter selects it for this turn. Read referenced documents with read_skill_resource. Skill loading grants no command permission.", loadSchema
+		name, description, schema := "load_skill", "Load the complete SKILL.md. Copy the exact package:skill key from this turn's catalog. The execution Node prepares required Python dependencies and returns python beside directory when available, otherwise null. Run Python scripts with \"$SAILRY_PYTHON\" and absolute script paths; the most recently loaded skill with an available Python interpreter selects it for this turn. Read referenced documents with read_skill_resource. Skill loading grants no command permission.", loadSchema
 		if resource {
 			name, description, schema = "read_skill_resource", "Read complete UTF-8 text from a file relative to an available skill's directory. Use package:skill and a normalized relative path. Binary or oversized resources report an error, not a partial file.", readSchema
 		}

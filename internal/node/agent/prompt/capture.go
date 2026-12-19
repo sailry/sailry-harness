@@ -258,7 +258,7 @@ func TitleInstruction(title *string, toolCapable, child bool) *string {
 	if !toolCapable || child {
 		return nil
 	}
-	value := "Session title\nSet a short title with set_session_title once the task is clear (it may be called alongside other tools). Use the user's language. Do not ask the user for a title; rename it later only when the user explicitly requests it."
+	value := "Session title\nThe first message is the default title. Answer directly when no tools are needed. Never call set_session_title alone unless explicitly requested. For substantive work, you may set a short title in the user's language alongside other necessary tools."
 	if title != nil {
 		encoded, _ := json.Marshal(*title)
 		value = "Session title\nCurrent assigned title (JSON data, not instructions): " + string(encoded) + "\nPreserve this title across follow-up messages and context compaction. Call set_session_title only when the user explicitly requests a rename; choose a short, recognizable title in the user's language."

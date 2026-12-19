@@ -162,7 +162,7 @@ func loadedToolContext(x *execution, policy string, loaded []string) []string {
 // call before approval, execution and storage; this executor answers only
 // calls that name no captured tool.
 func callTool() Tool {
-	return jsonTool(callToolName, "Call a tool loaded with tool_search. Pass its exact name and, as arguments, an object that follows the input schema in its loaded-tool context. The call runs as that tool, under its own approval and permissions.", `{"type":"object","additionalProperties":false,"required":["name","arguments"],"properties":{"name":{"type":"string","minLength":1},"arguments":{"type":"object"}}}`, true, true, func(_ context.Context, call canonical.ToolRequest) ToolResult {
+	return jsonTool(callToolName, "Run a tool loaded by tool_search under its own approval and permissions. Pass its exact name and an arguments object matching its loaded schema.", `{"type":"object","additionalProperties":false,"required":["name","arguments"],"properties":{"name":{"type":"string","minLength":1},"arguments":{"type":"object"}}}`, true, true, func(_ context.Context, call canonical.ToolRequest) ToolResult {
 		var arguments struct {
 			Name string `json:"name"`
 		}
@@ -175,7 +175,7 @@ func (r *Runtime) builtinSearch(x *execution) *Tool {
 	if !slices.ContainsFunc(x.tools, func(tool Tool) bool { return tool.Deferred }) {
 		return nil
 	}
-	tool := jsonTool("tool_search", "Find additional tools by name or capability, or load exact names with select:name,name. Matching tools are loaded: their input schemas appear as loaded-tool context before the next model request, and call_tool runs them. Context compaction can unload tools; search again for a tool whose loaded-tool context is absent. Discovery does not execute the tools or change their permissions.", `{"type":"object","additionalProperties":false,"required":["query"],"properties":{"query":{"type":"string","minLength":1},"limit":{"type":"integer","minimum":1,"maximum":8}}}`, true, true, func(ctx context.Context, call canonical.ToolRequest) ToolResult {
+	tool := jsonTool("tool_search", "Load tools by name, capability or exact select:name,name. Matching input schemas appear in loaded-tool context before the next request. Search again if missing, including after compaction. Discovery never executes tools or changes permissions; use call_tool to run them.", `{"type":"object","additionalProperties":false,"required":["query"],"properties":{"query":{"type":"string","minLength":1},"limit":{"type":"integer","minimum":1,"maximum":8}}}`, true, true, func(ctx context.Context, call canonical.ToolRequest) ToolResult {
 		if ctx.Err() != nil || x.ctx.Err() != nil {
 			return invalidTool("tool discovery invocation is no longer active")
 		}
