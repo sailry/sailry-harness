@@ -1,3 +1,5 @@
+//go:build !mygo1
+
 // Package shell is the main window's frame: the header band, the feature
 // rail, the sidebar column and the right panel beside the page, each column
 // opening, closing and resizing with the reference's motion, and the window's
@@ -414,6 +416,8 @@ func (a *App) Composer(id string) *composer.State {
 	a.drafts[id] = s
 	return s
 }
+
+func (*App) Notify() {}
 
 // View builds the window.
 func (a *App) View(c *ui.Context) {
@@ -1166,7 +1170,7 @@ func (a *App) page(c *ui.Context) {
 		a.hostView(c)
 		return
 	case ProjectPage:
-		a.projectView(c)
+		a.projectView(c, nil)
 		return
 	}
 	if a.split(c) {

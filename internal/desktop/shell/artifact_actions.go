@@ -1,3 +1,5 @@
+//go:build !mygo1
+
 package shell
 
 import "github.com/egoist/mygo/ui"

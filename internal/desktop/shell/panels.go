@@ -410,6 +410,7 @@ func (a *App) mountModulePanel(key string) {
 // RevealPanel opens the right panel on the current page without navigating away
 // from native module pages.
 func (a *App) RevealPanel() {
+	defer a.Notify()
 	a.MountPanel()
 	a.syncPanel()
 	if a.Page == ConversationPage {
@@ -424,6 +425,7 @@ func (a *App) RevealConversationPanel() {
 	if !a.projectsEnabled {
 		return
 	}
+	defer a.Notify()
 	a.MountPanel()
 	if a.Page != ConversationPage {
 		a.Navigate(ConversationPage)
@@ -843,6 +845,7 @@ func (a *App) foldConversationPanel() {
 	if a.PanelOpen {
 		a.PanelOpen = false
 		a.panels.focusMain = true
+		a.Notify()
 	}
 }
 

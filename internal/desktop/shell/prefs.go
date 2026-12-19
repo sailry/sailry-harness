@@ -9,7 +9,6 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/sailry/sailry-harness/internal/desktop/onboarding"
 	"github.com/sailry/sailry-harness/internal/desktop/panel"
 	"github.com/sailry/sailry-harness/internal/desktop/panes"
 	"github.com/sailry/sailry-harness/internal/desktop/sidebar"
@@ -279,7 +278,7 @@ func (a *App) SetPrefs(p Prefs) {
 	a.panes.order = slices.Clone(p.TabOrder)
 	a.prunePanes()
 	if a.Preview && p.WelcomeSeen != nil && !*p.WelcomeSeen {
-		a.Welcome = onboarding.Guide{Open: true}
+		a.SetWelcome(false)
 	}
 }
 

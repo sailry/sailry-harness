@@ -124,6 +124,9 @@ func projectRecordsView(c *ui.Context, data shell.ProjectView, state *shell.Proj
 		}
 		tab := ui.NewSignal(state.Tab)
 		search := ui.NewSignal(state.Search)
+		if data.Observe != nil {
+			ui.Watch(func() string { data.Observe(); return state.Search }, func(query, _ string) { search.Set(query) })
+		}
 		ui.Watch(tab.Get, func(value, _ int) {
 			if state.Tab == value {
 				return
@@ -143,6 +146,9 @@ func projectRecordsView(c *ui.Context, data shell.ProjectView, state *shell.Proj
 		})
 		ui.Dynamic(func() {
 			revision.Get()
+			if data.Observe != nil {
+				data.Observe()
+			}
 			current := tab.Get()
 			query := strings.ToLower(strings.TrimSpace(search.Get()))
 			matches := func(title, path string) bool {

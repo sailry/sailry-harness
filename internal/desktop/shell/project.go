@@ -41,6 +41,7 @@ type ProjectView struct {
 	HostName         string
 	Sampled          bool
 	BatchSessionMenu func(*ui.Context, *ui.Menu, []*viewmodel.Conversation)
+	Observe          func()
 }
 
 type ProjectOverviewRenderer func(*ui.Context, *ProjectOverview, ProjectView)
@@ -86,13 +87,13 @@ func (a *App) overviewProject() *viewmodel.Project {
 	return nil
 }
 
-func (a *App) projectView(c *ui.Context) {
+func (a *App) projectView(c *ui.Context, observe func()) {
 	project := a.overviewProject()
 	if project == nil || a.projectRenderer == nil {
 		a.unavailable(c)
 		return
 	}
-	data := ProjectView{Project: project, Sampled: a.sampled(), BatchSessionMenu: a.Sidebar.BatchSessionMenu}
+	data := ProjectView{Project: project, Sampled: a.sampled(), BatchSessionMenu: a.Sidebar.BatchSessionMenu, Observe: observe}
 	if a.RemoteHostsEnabled() {
 		for _, host := range a.Data.Hosts {
 			if host.ID == project.Host {

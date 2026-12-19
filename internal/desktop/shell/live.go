@@ -9,7 +9,6 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/host"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/kit"
-	"github.com/sailry/sailry-harness/internal/desktop/onboarding"
 	"github.com/sailry/sailry-harness/internal/desktop/panel"
 	"github.com/sailry/sailry-harness/internal/desktop/panes"
 	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
@@ -26,6 +25,7 @@ type Hooks struct {
 	// FilePreview draws the preview dialog of a file outside a
 	// conversation.
 	FilePreview func(*ui.Context)
+	MountWindow func(*ui.Context)
 	BeforeFrame func(*ui.Context)
 	AfterFrame  func()
 	// DemoChanged runs when Demo mode went on, off or into another
@@ -181,10 +181,6 @@ func (a *App) ReplaceConversationID(before, after string) {
 	}
 }
 
-func (a *App) unavailable(c *ui.Context) {
-	kit.Result(c, kit.ResultProps{Title: i18n.T(c, "unavailable")}).Grow(1).Justify(ui.Center)
-}
-
 func (a *App) notice(c *ui.Context) {
 	if a.sampled() {
 		kit.PreviewNotice(c)
@@ -251,4 +247,4 @@ func (a *App) SetHostPorts(id string, ports []host.Port) {
 }
 
 // SetWelcome uses the profile preference, independently of window UI state.
-func (a *App) SetWelcome(seen bool) { a.Welcome = onboarding.Guide{Seen: seen, Open: !seen} }
+func (a *App) SetWelcome(seen bool) { a.Welcome.Seen, a.Welcome.Open = seen, !seen }

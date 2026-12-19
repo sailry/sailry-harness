@@ -1,0 +1,13 @@
+//go:build !mygo1
+
+package shell
+
+import (
+	"github.com/egoist/mygo/ui"
+	"github.com/sailry/sailry-harness/internal/desktop/i18n"
+	"github.com/sailry/sailry-harness/internal/desktop/kit"
+)
+
+func (a *App) unavailable(c *ui.Context) {
+	kit.Result(c, kit.ResultProps{Title: i18n.T(c, "unavailable")}).Grow(1).Justify(ui.Center)
+}
