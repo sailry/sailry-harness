@@ -1,3 +1,5 @@
+//go:build !mygo1
+
 // Package testassembly supplies native contribution fixtures for core Desktop tests.
 // These pages exercise shell routing and settings binding, not a shipped product's UI.
 package testassembly
