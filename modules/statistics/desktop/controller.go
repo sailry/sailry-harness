@@ -391,6 +391,8 @@ func (c *liveUsageController) drainPending() {
 		c.resources = slices.DeleteFunc(c.resources, func(rk scopedResourceKey) bool {
 			return rk.node == pc.node
 		})
+		// A watch can replace the available models without changing their count.
+		c.renderer.choiceRevision++
 		for _, k := range pc.resources {
 			c.resources = append(c.resources, scopedResourceKey{node: pc.node, key: k})
 		}

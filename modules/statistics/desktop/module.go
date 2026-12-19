@@ -1,14 +1,11 @@
 package statisticsdesktop
 
 import (
-	"time"
-
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/conversation"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/icons"
 	"github.com/sailry/sailry-harness/internal/desktop/shell"
-	"github.com/sailry/sailry-harness/internal/desktop/viewapi"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
@@ -50,22 +47,6 @@ func Page() shell.NativePage {
 		Workspace: func(*shell.App) shell.WorkspaceSlots {
 			return usageWorkspaceSlots(nil, nil)
 		},
-	}
-}
-
-func bindUsagePage(window shell.WindowContext) shell.WindowBinding {
-	services, ok := viewapi.WindowServices(window.Context)
-	if !ok {
-		return shell.WindowBinding{}
-	}
-	ctrl := newLiveUsageController(window, services, time.Now)
-	return shell.WindowBinding{
-		Render: ctrl.render,
-		Slots: func() shell.WorkspaceSlots {
-			return usageWorkspaceSlots(ctrl.Refreshing, ctrl.Refresh)
-		},
-		Sync:  ctrl.sync,
-		Close: ctrl.Close,
 	}
 }
 
