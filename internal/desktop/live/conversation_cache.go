@@ -28,6 +28,7 @@ type conversationPresentation struct {
 	overlay    *conversationOutgoing
 	requested  uint64
 	offline    bool
+	preview    bool
 }
 
 // Composer bindings share the usage wire representation and the run flags
@@ -167,7 +168,7 @@ func (r *Runtime) beginConversationFrame() {
 
 func (r *Runtime) finishConversationFrame() {
 	for id := range r.conversationCache {
-		if !r.conversationSeen[id] {
+		if !r.conversationSeen[id] && id != r.warmConversation {
 			delete(r.conversationCache, id)
 		}
 	}
@@ -187,6 +188,9 @@ func (r *Runtime) finishConversationFrame() {
 			r.conversationPresentations[cv] = presentation
 			continue
 		}
+		if r.warmConversation != (protocol.SessionID{}) && cv.ID == r.warmConversation.String() && r.App.Data.Find(cv.ID) == cv {
+			continue
+		}
 		cv.Turns, cv.Queue = nil, nil
 		cv.Waiting, cv.Animating = composer.Interactions{}, false
 		delete(r.conversationPresentations, cv)
@@ -194,6 +198,7 @@ func (r *Runtime) finishConversationFrame() {
 	for id, read := range r.overviews {
 		if !r.conversationSeen[id] {
 			read.cancelRead()
+			r.rememberInventory(id, read)
 			delete(r.overviews, id)
 		}
 	}
@@ -243,6 +248,15 @@ func (r *Runtime) invalidateConversationPresentation(cv *viewmodel.Conversation)
 
 func (r *Runtime) projectWatchedConversation(c *ui.Context, cv *viewmodel.Conversation, id protocol.SessionID, state client.ConversationState) {
 	r.projectConversation(cv, id, state, c.Now(), c.Locale())
+	if r.conversationPresentations[cv].preview {
+		cv.Animating = false
+		if !r.controller.Connected() || !openingPending(state) {
+			cv.Turns = nil
+			cv.Session.Loading = state.Loading
+			r.invalidateConversationPresentation(cv)
+		}
+		return
+	}
 	if feed := r.conversationFeeds[id]; feed != nil && feed.reveal != nil && r.conversationPresentations[cv].generation == r.conversationCache[id].generation &&
 		r.conversationCache[id].request >= feed.reveal.request {
 		reveal := feed.reveal
@@ -264,8 +278,13 @@ func (r *Runtime) projectConversation(cv *viewmodel.Conversation, id protocol.Se
 		// The Node's connection override is applied later in conversation.
 		// Restore the observed connection when that Node becomes available.
 		cv.Session.Connection = saved.connection
-		cv.Session.Loading = state.Loading
+		cv.Session.Loading = state.Loading && !saved.preview
 		cv.Session.LoadingOlder, cv.Session.OlderFailed = state.LoadingOlder, state.OlderErr != nil
+		if saved.preview {
+			saved.mounted = true
+			r.conversationPresentations[cv] = saved
+			return false
+		}
 		if saved.statistics != statistics {
 			cv.Session.Usage, saved.statistics = conversationUsage(statistics), statistics
 		}
@@ -310,6 +329,10 @@ func (r *Runtime) projectConversation(cv *viewmodel.Conversation, id protocol.Se
 	}
 	v := &p.view
 	cv.Turns, cv.Session, cv.Waiting, cv.Queue = v.Turns, v.Session, v.Waiting, v.Queue
+	if p.preview {
+		r.saveConversationPresentation(cv, conversationPresentation{mounted: true, preview: true, generation: copied.generation, language: language, connection: cv.Session.Connection})
+		return true
+	}
 	cv.Session.LoadingOlder, cv.Session.OlderFailed = state.LoadingOlder, state.OlderErr != nil
 	if p.state.Snapshot.Statistics != statistics {
 		cv.Session.Usage = conversationUsage(statistics)

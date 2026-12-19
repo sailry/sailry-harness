@@ -708,12 +708,7 @@ func (mounted *windowDockedConversation) renderSurface(c *ui.Context, composerOn
 	r := mounted.runtime
 	comp := r.App.Composer(target.ID)
 	if mounted.session != (protocol.SessionID{}) {
-		if mounted.spec.Draft != nil {
-			root := r.localRuntime()
-			if target.ID != root.keptUnread && (root.updatesFocused == nil || root.updatesFocused()) {
-				r.acknowledge(target.ID)
-			}
-		} else if mounted.spec.Session == (protocol.SessionID{}) && mounted.viewed != mounted.session {
+		if mounted.spec.Draft == nil && mounted.spec.Session == (protocol.SessionID{}) && mounted.viewed != mounted.session {
 			mounted.viewed = mounted.session
 			r.read(target, true)
 		}

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"testing"
 	"testing/synctest"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/panel"
@@ -96,6 +97,13 @@ func TestWorkspaceHunkReads(t *testing.T) {
 					if !oldFirst {
 						respond(oldSession, oldTurn)
 					}
+					for range 20 {
+						project.readTurnHunks(relative)
+					}
+					settle()
+					if len(reads) != 0 {
+						t.Fatal("repainting a loaded review dispatched another read")
+					}
 					got, exists := project.hunks[relative]
 					if !exists || got.Session != newSession || got.Turn != newTurn || len(got.Hunks) != 1 || got.Hunks[0].ID != newTurn.String() {
 						t.Fatalf("current hunk review = %+v, exists %t", got, exists)
@@ -107,7 +115,7 @@ func TestWorkspaceHunkReads(t *testing.T) {
 }
 
 func TestWorkspaceTurnReview(t *testing.T) {
-	for _, scenario := range []string{"latest turn wins", "ordinary changes retires pending review", "repeated turn keeps latest path"} {
+	for _, scenario := range []string{"latest turn wins", "ordinary changes retires pending review", "repeated turn keeps latest path", "retry failed turn from another file", "retry after timeout"} {
 		t.Run(scenario, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				fixture := newPluginLocationTestFixture(t)
@@ -154,12 +162,29 @@ func TestWorkspaceTurnReview(t *testing.T) {
 					root.reviewWorkspaceTurn(x, newTurn.String(), "new.go")
 				case "ordinary changes retires pending review":
 					root.openWorkspaceChange(x, "ordinary.go")
+				case "retry failed turn from another file", "retry after timeout":
+					if scenario == "retry after timeout" {
+						time.Sleep(gitWorkspaceReadTimeout + time.Second)
+						settle()
+						if len(project.loading) != 0 || !project.failedReads["review-turn/"+session.ID.String()+"/"+oldTurn.String()] {
+							t.Fatalf("stuck read was not settled: loading=%v, failed=%v", project.loading, project.failedReads)
+						}
+						pending[oldTurn] <- link.Response{Output: protocol.Output{Kind: "turn_diff", Data: protocol.ConversationCheckpointTurnDiff{Session: session.ID, Turn: oldTurn}}}
+						pending[oldTurn] = make(chan link.Response, 1)
+					} else {
+						pending[oldTurn] <- link.Response{Fault: &protocol.Fault{Code: protocol.ErrorCodeUnavailable, Message: "read failed"}}
+					}
+					settle()
+					if project.turnView != nil {
+						t.Fatal("failed read opened a review")
+					}
+					fallthrough
 				case "repeated turn keeps latest path":
 					root.reviewWorkspaceTurn(x, oldTurn.String(), "second.go")
 				}
 				settle()
 				wantReads := 1
-				if scenario == "latest turn wins" {
+				if scenario == "latest turn wins" || scenario == "retry failed turn from another file" || scenario == "retry after timeout" {
 					wantReads = 2
 				}
 				if len(reads) != wantReads {
@@ -186,7 +211,7 @@ func TestWorkspaceTurnReview(t *testing.T) {
 					if project.turnView != nil || project.panel.Git.Change() != "ordinary.go" || len(project.data.Changes) != 0 {
 						t.Fatalf("old result reopened a turn after leaving it: %v, %s, %+v", project.turnView, project.panel.Git.Change(), project.data.Changes)
 					}
-				case "repeated turn keeps latest path":
+				case "repeated turn keeps latest path", "retry failed turn from another file", "retry after timeout":
 					if project.turnView == nil || *project.turnView != oldTurn || project.panel.Git.Change() != "second.go" || len(project.data.Changes) != 2 {
 						t.Fatalf("deduplicated read lost the latest file: %v, %s, %+v", project.turnView, project.panel.Git.Change(), project.data.Changes)
 					}

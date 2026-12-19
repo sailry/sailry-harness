@@ -70,7 +70,9 @@ func Sidebar(snapshot protocol.Snapshot, prefs preferences.Data) *viewmodel.Data
 			cv.Status = viewmodel.Running
 		case client.LaneWaiting:
 			cv.Status = viewmodel.Waiting
-		case client.LaneCompleted, client.LaneFailed:
+		case client.LaneFailed:
+			cv.Status = viewmodel.FailedUnread
+		case client.LaneCompleted:
 			cv.Status = viewmodel.Unread
 		default:
 			if s.Activity.Attention.Unread {
@@ -266,19 +268,11 @@ func headingKey(n client.Notice) string {
 
 func detail[T any](data any) (T, bool) { return protocol.DataAs[T](data) }
 
-func localHost(snapshot protocol.Snapshot, d *viewmodel.Data) *host.Host {
+func localHost(snapshot protocol.Snapshot) *host.Host {
 	id := hex.EncodeToString(snapshot.Node[:])
 	osName := runtime.GOOS
 	if osName == "darwin" {
 		osName = "macos"
 	}
-	h := &host.Host{Live: true, ID: id, Name: "local_host_name", Local: true, OS: osName, Runtime: host.Runtime{Uptime: -1, ProtocolMin: 1, ProtocolMax: 1, Known: true}}
-	for _, p := range d.Projects {
-		for _, cv := range p.Conversations {
-			if cv.Status == viewmodel.Running || cv.Status == viewmodel.Waiting {
-				h.Activity = append(h.Activity, host.Activity{Session: cv.ID, Title: cv.Title, Location: p.Name, Waiting: cv.Status == viewmodel.Waiting})
-			}
-		}
-	}
-	return h
+	return &host.Host{Live: true, ID: id, Name: "local_host_name", Local: true, OS: osName, Runtime: host.Runtime{Uptime: -1, ProtocolMin: 1, ProtocolMax: 1, Known: true}}
 }

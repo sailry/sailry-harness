@@ -23,6 +23,8 @@ const overviewLimit = 20
 // overviewRead owns a mounted session's header and composer projections. Its
 // asset inventory belongs to one structural history revision, newest first.
 type overviewRead struct {
+	mounted     bool
+	worktree    protocol.WorktreeID
 	children    *liveChildProjection
 	childModels map[protocol.SessionID]childModel
 	approvals   map[string]approvalDetailProjection
@@ -108,6 +110,7 @@ func (r *Runtime) sessionOverview(c *ui.Context, cv *viewmodel.Conversation) *co
 		return &composer.Overview{}
 	}
 	read := r.overviewReadFor(session.ID)
+	r.restoreInventory(session, read)
 	view := &composer.Overview{Session: true}
 	if catalog := r.composerCatalogs[cv.ID]; catalog != nil && catalog.meter.valid {
 		view.Usage = catalog.meter.stats
@@ -130,7 +133,7 @@ func (r *Runtime) sessionOverview(c *ui.Context, cv *viewmodel.Conversation) *co
 			view.Children = append(view.Children, composer.OverviewChild{ID: target.Session.ID.String(),
 				Name: liveChildTitle(page, target, c.Locale()), Status: "chat_running", Running: true, Avatar: childAvatar(roles, child)})
 		}
-		if read.revision != page.Revision || read.inventory != state.InventoryVersion {
+		if page.Revision != 0 && (read.revision != page.Revision || read.inventory != state.InventoryVersion) {
 			if read.revision != page.Revision {
 				read.cancelRead()
 			}
@@ -434,6 +437,7 @@ func overviewDeliveryFor(runs []protocol.ConversationRun, summary *protocol.Conv
 // The asset inventory changes on paging or delivery, not on animation frames.
 // A projection also identifies the inventory that issued each click callback.
 type overviewProjection struct {
+	files           []string // Lazily derived from this worktree's inventory.
 	delivery        overviewDelivery
 	byID            map[string]*overviewAsset
 	output, sources []composer.OverviewAsset

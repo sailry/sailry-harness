@@ -87,28 +87,7 @@ func TestLiveRealNodeColdRestartPreservesTranscript(t *testing.T) {
 
 	// Boot 1: save provider, create session, submit a real turn, wait for reply.
 	owner1, ctrl1, rt1 := startNode()
-	provider := protocol.DefaultConversationProvider()
-	provider.ID, provider.Revision, provider.Enabled, provider.Name = protocol.NewProviderID(), 1, true, "Restart fixture"
-	provider.Api, provider.Authentication = protocol.ConversationModelApiChatCompletions, protocol.AuthenticationApiKey
-	provider.Endpoint = "https://example.invalid/v1"
-	mdl := protocol.DefaultConversationModel()
-	mdl.ID, mdl.Context, mdl.Output = "fixture", 200000, 8192
-	mdl.Reasoning, mdl.DefaultEffort = true, protocol.Effort{Kind: "none"}
-	mdl.Efforts = []protocol.Effort{mdl.DefaultEffort}
-	provider.DefaultModel, provider.Models = mdl.ID, []protocol.ConversationModel{mdl}
-	secret := protocol.NewSecret("fixture-key")
-	savedOut, err := ctrl1.Do(ctx, protocol.Command{Kind: "save_provider", Data: protocol.CommandSaveProviderPayload{
-		Provider: provider, Secret: &secret,
-	}})
-	if err != nil {
-		t.Fatalf("save_provider: %v", err)
-	}
-	if saved, ok := detail[protocol.ConversationProvider](savedOut.Data); ok {
-		provider = saved
-	}
-	cfg := protocol.DefaultSessionConfig()
-	cfg.Provider, cfg.Model, cfg.Effort, cfg.Credential = provider.ID, mdl.ID, mdl.DefaultEffort, provider.Credential
-	cfg.Mode, cfg.Permission = protocol.WorkModeCode, protocol.PermissionFull
+	cfg := saveRealisticProvider(t, ctx, ctrl1)
 	out, err := ctrl1.Do(ctx, protocol.Command{Kind: "create_session", Data: protocol.CommandCreateSessionPayload{Config: &cfg}})
 	if err != nil {
 		t.Fatalf("create_session: %v", err)
@@ -166,4 +145,31 @@ func TestLiveRealNodeColdRestartPreservesTranscript(t *testing.T) {
 	if !tester2.HasText("Remember this before restart") || !tester2.HasText("Persisted across cold restart.") {
 		t.Fatalf("cold restart did not restore transcript in live UI; texts=%q", tester2.Texts())
 	}
+}
+
+func saveRealisticProvider(t *testing.T, ctx context.Context, ctrl *client.Client) protocol.SessionConfig {
+	t.Helper()
+	provider := protocol.DefaultConversationProvider()
+	provider.ID, provider.Revision, provider.Enabled, provider.Name = protocol.NewProviderID(), 1, true, "Restart fixture"
+	provider.Api, provider.Authentication = protocol.ConversationModelApiChatCompletions, protocol.AuthenticationApiKey
+	provider.Endpoint = "https://example.invalid/v1"
+	mdl := protocol.DefaultConversationModel()
+	mdl.ID, mdl.Context, mdl.Output = "fixture", 200000, 8192
+	mdl.Reasoning, mdl.DefaultEffort = true, protocol.Effort{Kind: "none"}
+	mdl.Efforts = []protocol.Effort{mdl.DefaultEffort}
+	provider.DefaultModel, provider.Models = mdl.ID, []protocol.ConversationModel{mdl}
+	secret := protocol.NewSecret("fixture-key")
+	savedOut, err := ctrl.Do(ctx, protocol.Command{Kind: "save_provider", Data: protocol.CommandSaveProviderPayload{
+		Provider: provider, Secret: &secret,
+	}})
+	if err != nil {
+		t.Fatalf("save_provider: %v", err)
+	}
+	if saved, ok := detail[protocol.ConversationProvider](savedOut.Data); ok {
+		provider = saved
+	}
+	cfg := protocol.DefaultSessionConfig()
+	cfg.Provider, cfg.Model, cfg.Effort, cfg.Credential = provider.ID, mdl.ID, mdl.DefaultEffort, provider.Credential
+	cfg.Mode, cfg.Permission = protocol.WorkModeCode, protocol.PermissionFull
+	return cfg
 }

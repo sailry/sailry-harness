@@ -45,20 +45,73 @@ func (p *workspaceProject) readSessionResources() {
 
 // readPageResources loads checkpoint summaries for newly observed completed runs.
 func (p *workspaceProject) readPageResources(page protocol.ConversationPage) {
+	if page.Session == (protocol.SessionID{}) {
+		return
+	}
+	cp := p.pageCheckpoints(page)
+	contiguous := page.NextBefore == nil || cp.cursor == *page.NextBefore
 	for _, run := range page.Runs {
+		if contiguous && run.Joined == nil && checkpointRunFinished(run.Status) {
+			cp.covered = max(cp.covered, run.Sequence)
+		}
 		p.readRunResources(page.Session, run)
 	}
 }
 
-// ensureCheckpointHistory loads older turn checkpoints once for the active
-// session when the overview card is visible, so session changes do not grow
-// incrementally as the user scrolls paginated history.
+// Rewrites invalidate both the summary and outstanding reads. Appending a
+// turn leaves the structural revision unchanged.
+func (p *workspaceProject) pageCheckpoints(page protocol.ConversationPage) *workspaceCheckpoints {
+	cp := p.sessionCheckpoints(page.Session)
+	if page.Revision != 0 && cp.revision != 0 && page.Revision != cp.revision {
+		delete(p.checkpointSessions, page.Session)
+		cp = p.sessionCheckpoints(page.Session)
+		if p.session == page.Session {
+			p.data.Checkpoints = nil
+		}
+	}
+	if page.Revision != 0 {
+		cp.revision = page.Revision
+	}
+	return cp
+}
+
+// covered is a contiguous prefix, not just the most recent turn seen. If new
+// turns filled the entire head page while away, page only as far as the overlap.
 func (p *workspaceProject) ensureCheckpointHistory(session protocol.SessionID, page protocol.ConversationPage) {
-	if page.NextBefore == nil || p.resourceOlder || p.session != session {
+	if p.session != session || page.Session != session || session == (protocol.SessionID{}) {
 		return
 	}
-	p.resourceOlder = true
-	p.readOlderResources(session, page.NextBefore)
+	cp := p.pageCheckpoints(page)
+	if cp.scanning || cp.historyFailed {
+		return
+	}
+	if page.NextBefore == nil || cp.cursor == *page.NextBefore {
+		return
+	}
+	head, overlap := cp.boundary(page)
+	if overlap {
+		cp.covered = max(cp.covered, head)
+		cp.cursor = *page.NextBefore
+		return
+	}
+	cp.scanning = true
+	p.readOlderResources(session, page.NextBefore, cp, head, *page.NextBefore)
+}
+
+func (cp *workspaceCheckpoints) boundary(page protocol.ConversationPage) (head uint64, overlap bool) {
+	for i := range page.Runs {
+		run := &page.Runs[i]
+		if run.Joined != nil {
+			continue
+		}
+		if checkpointRunFinished(run.Status) {
+			head = max(head, run.Sequence)
+		}
+		if page.NextBefore != nil && run.Turn == *page.NextBefore && run.Sequence > 0 && run.Sequence <= cp.covered {
+			overlap = true
+		}
+	}
+	return
 }
 
 // overviewChanges returns the session's stable file change summary for the
@@ -99,11 +152,17 @@ func (p *workspaceProject) overviewChanges(session protocol.SessionID) []compose
 			}
 		}
 	}
-	checkpoints := p.checkpointSessions[session]
-	if checkpoints == nil || len(checkpoints.history) == 0 {
+	checkpoints := p.cachedCheckpoints(session)
+	if checkpoints == nil {
 		return nil
 	}
-	if checkpoints.overview != nil {
+	if !checkpoints.dirty || checkpoints.scanning {
+		return checkpoints.overview
+	}
+	if (checkpoints.failed || checkpoints.historyFailed) && checkpoints.overview != nil {
+		return checkpoints.overview
+	}
+	if len(p.loading) != 0 && p.checkpointReadsPending(checkpointReadPrefix(session)) {
 		return checkpoints.overview
 	}
 	// Non-nil even when all changes were undone, so the empty result is reusable.
@@ -136,6 +195,7 @@ func (p *workspaceProject) overviewChanges(session protocol.SessionID) []compose
 			out[pos].Removed += f.Removed
 		}
 	}
+	checkpoints.dirty = false
 	checkpoints.overview = out
 	return out
 }
@@ -144,14 +204,13 @@ func (p *workspaceProject) overviewChanges(session protocol.SessionID) []compose
 // historical inventory belongs to the history and changes views.
 func (p *workspaceProject) readCheckpointHistory(page protocol.ConversationPage) {
 	app := p.runtime.App
-	if page.NextBefore == nil || p.resourceOlder {
+	if page.NextBefore == nil {
 		return
 	}
 	root := p.runtime.localRuntime()
 	if app.ResourceCheckpointHistory() && root.shownResourceWorkspace() == p ||
 		app.Page == shell.ConversationPage && app.PanelOpen && (app.Panel.Active.Kind == panel.History || app.Panel.Active.Kind == panel.Changes) {
-		p.resourceOlder = true
-		p.readOlderResources(p.session, page.NextBefore)
+		p.ensureCheckpointHistory(p.session, page)
 	}
 }
 
@@ -196,29 +255,37 @@ func (p *workspaceProject) sessionResourcesFrame() {
 		p.readPageResources(state.Snapshot.Page)
 	}
 }
-func (p *workspaceProject) readOlderResources(session protocol.SessionID, before *protocol.TurnID) {
-	if before == nil {
-		return
-	}
-	p.read("older-resources/"+session.String()+"/"+before.String(), protocol.Command{Kind: "read_conversation", Data: protocol.CommandReadConversationPayload{Session: session, Before: before, Limit: 100}}, func(c *ui.Context, out protocol.Output) {
-		history, ok := detail[protocol.ConversationHistory](out.Data)
-		if !ok || !p.selectedSession(session) {
+func (p *workspaceProject) readOlderResources(session protocol.SessionID, before *protocol.TurnID, cp *workspaceCheckpoints, head uint64, cursor protocol.TurnID) {
+	key := fmt.Sprintf("older-resources/%s/%d/%s", session.String(), cp.revision, before.String())
+	p.read(key, protocol.Command{Kind: "read_conversation", Data: protocol.CommandReadConversationPayload{Session: session, Before: before, Limit: 100, CheckpointsOnly: true}}, func(c *ui.Context, out protocol.Output) {
+		cp.scanning = false
+		if p.checkpointSessions[session] != cp || !p.selectedSession(session) {
 			return
 		}
+		history, ok := detail[protocol.ConversationHistory](out.Data)
 		page := history.Page
-		for _, run := range page.Runs {
-			p.readRunResources(session, run)
+		if !ok || page.Session != session || page.Revision != cp.revision || page.NextBefore != nil && *page.NextBefore == *before {
+			cp.historyFailed = true
+			return
 		}
-		if page.NextBefore != nil {
-			p.readOlderResources(session, page.NextBefore)
+		p.readPageResources(page)
+		if _, overlap := cp.boundary(page); page.NextBefore != nil && !overlap {
+			cp.scanning = true
+			p.readOlderResources(session, page.NextBefore, cp, head, cursor)
+			return
 		}
-	})
+		cp.covered, cp.cursor = max(head, cp.covered), cursor
+	}, func(*ui.Context, error) { cp.scanning = false; cp.historyFailed = true })
 }
+func checkpointRunFinished(status protocol.ConversationStatus) bool {
+	return status != protocol.ConversationStatusQueued && status != protocol.ConversationStatusRunning && status != protocol.ConversationStatusStopping
+}
+
 func (p *workspaceProject) readRunResources(session protocol.SessionID, run protocol.ConversationRun) {
 	if run.Worktree != p.owner.ID {
 		return
 	}
-	if run.Status == protocol.ConversationStatusQueued || run.Status == protocol.ConversationStatusRunning || run.Status == protocol.ConversationStatusStopping {
+	if !checkpointRunFinished(run.Status) {
 		return
 	}
 	checkpoints := p.sessionCheckpoints(session)
@@ -228,7 +295,8 @@ func (p *workspaceProject) readRunResources(session protocol.SessionID, run prot
 	checkpoints.runs[run.Turn] = run.Status
 	title := run.Turn.String()
 	if run.Input != nil && strings.TrimSpace(run.Input.Message.Text) != "" {
-		title = strings.SplitN(run.Input.Message.Text, "\n", 2)[0]
+		title, _, _ = strings.Cut(run.Input.Message.Text, "\n")
+		title = strings.Clone(title)
 	}
 	started := time.Time{}
 	if run.StartedMs != nil {
@@ -317,21 +385,31 @@ func (p *workspaceProject) readDocument(id string) {
 	})
 }
 func (p *workspaceProject) readCheckpointPage(session protocol.SessionID, turn protocol.TurnID, title string, started time.Time, before *protocol.CheckpointID, accumulated []protocol.ConversationCheckpointFile) {
-	key := checkpointReadPrefix(session) + turn.String()
+	checkpoints := p.sessionCheckpoints(session)
+	key := checkpointReadPrefix(session) + fmt.Sprint(checkpoints.revision) + "/" + turn.String()
 	if before != nil {
 		key += "/" + before.String()
 	}
 	p.read(key, protocol.Command{Kind: "list_file_checkpoints", Data: protocol.CommandListFileCheckpointsPayload{Session: session, Turn: turn, Before: before, Limit: 100}}, func(c *ui.Context, out protocol.Output) {
-		value, ok := detail[protocol.ConversationCheckpointPage](out.Data)
-		if !ok || value.Session != session || value.Turn != turn {
+		if p.checkpointSessions[session] != checkpoints {
 			return
 		}
-		accumulated = append(accumulated, value.Files...)
+		value, ok := detail[protocol.ConversationCheckpointPage](out.Data)
+		if !ok || value.Session != session || value.Turn != turn {
+			checkpoints.failed = true
+			return
+		}
+		for _, file := range value.Files {
+			// The transcript and undo actions only need identifiers and paths.
+			file.Outcome = protocol.RequestOutcome{}
+			file.Before = nil
+			file.After = protocol.ConversationCheckpointVersion{}
+			accumulated = append(accumulated, file)
+		}
 		if value.Next != nil {
 			p.readCheckpointPage(session, turn, title, started, value.Next, accumulated)
 			return
 		}
-		checkpoints := p.sessionCheckpoints(session)
 		checkpoints.recordFiles(turn.String(), accumulated)
 		files := []string{}
 		for _, file := range accumulated {
@@ -353,7 +431,7 @@ func (p *workspaceProject) readCheckpointPage(session protocol.SessionID, turn p
 		if relative := p.panel.Git.Change(); relative != "" && relative != ":changes" {
 			p.readTurnHunks(relative)
 		}
-	})
+	}, func(*ui.Context, error) { checkpoints.failed = true })
 }
 func (p *workspaceProject) restore(_ *ui.Context, id string) {
 	p.restoreTurn(p.session, id, "", func(bool) {})
@@ -381,6 +459,11 @@ func (p *workspaceProject) readTurnHunks(relative string) {
 	if !found {
 		return
 	}
+	// Completed turns have immutable patches. Repainting a visible diff must
+	// not start another database read after its previous read has settled.
+	if review, ok := p.hunks[relative]; ok && review.Session == session && review.Turn == turn && review.Worktree == p.owner.ID && review.Path == relative {
+		return
+	}
 	// A project is reused across sessions and turn reviews. A pending read
 	// must neither suppress its successor nor replace a newer review.
 	key := "hunks/" + session.String() + "/" + turn.String() + "/" + relative
@@ -389,7 +472,7 @@ func (p *workspaceProject) readTurnHunks(relative string) {
 		if !found || current != turn || p.session != session {
 			return
 		}
-		if value, ok := detail[protocol.ConversationCheckpointHunkReview](out.Data); ok && value.Session == session && value.Turn == turn && value.Worktree == p.owner.ID {
+		if value, ok := detail[protocol.ConversationCheckpointHunkReview](out.Data); ok && value.Session == session && value.Turn == turn && value.Worktree == p.owner.ID && value.Path == relative {
 			p.hunks[relative] = value
 		}
 	})
@@ -397,7 +480,8 @@ func (p *workspaceProject) readTurnHunks(relative string) {
 func (p *workspaceProject) applyCheckpointHunk(c *ui.Context, relative string, displayed viewmodel.Hunk, action string) bool {
 	review, exists := p.hunks[relative]
 	matched := workspaceHunkMatch(displayed, review.Hunks)
-	invalidReview := !exists || review.Session != p.session || review.Worktree != p.owner.ID || matched < 0
+	turn, found := p.hunkReviewTurn(relative)
+	invalidReview := !exists || !found || review.Turn != turn || review.Path != relative || review.Session != p.session || review.Worktree != p.owner.ID || matched < 0
 	if invalidReview && p.turnView == nil {
 		return false
 	}
@@ -447,14 +531,19 @@ func workspaceHunkMatch(displayed viewmodel.Hunk, reviews []protocol.Conversatio
 	return matched
 }
 func (p *workspaceProject) readCheckpointFigures(session protocol.SessionID, turn protocol.TurnID) {
-	key := checkpointReadPrefix(session) + turn.String() + "/diff"
+	cp := p.sessionCheckpoints(session)
+	key := checkpointReadPrefix(session) + fmt.Sprint(cp.revision) + "/" + turn.String() + "/diff"
 	if p.loading[key] {
 		return
 	}
 	p.loading[key] = true
-	p.runtime.executeScoped("workspace-read/"+p.owner.ID.String()+"/"+key, protocol.Command{Kind: "read_turn_diff", Data: protocol.CommandReadTurnDiffPayload{Session: session, Turn: turn}}, func(c *ui.Context, out protocol.Output, err error) {
+	p.runtime.executeScoped("workspace-read/"+p.owner.ID.String()+"/"+key, protocol.Command{Kind: "read_turn_diff", Data: protocol.CommandReadTurnDiffPayload{Session: session, Turn: turn, StatsOnly: true}}, func(c *ui.Context, out protocol.Output, err error) {
 		delete(p.loading, key)
+		if p.checkpointSessions[session] != cp {
+			return
+		}
 		if err != nil {
+			cp.failed = true
 			if faultCode(err) != protocol.ErrorCodeBusy {
 				p.runtime.reportKeys(c, err, "workspace_action_failed", "workspace_changed", "workspace_action_unknown")
 			}
@@ -462,9 +551,10 @@ func (p *workspaceProject) readCheckpointFigures(session protocol.SessionID, tur
 		}
 		value, ok := detail[protocol.ConversationCheckpointTurnDiff](out.Data)
 		if !ok || value.Session != session || value.Turn != turn {
+			cp.failed = true
 			return
 		}
-		p.sessionCheckpoints(session).recordChanges(turn.String(), workspaceTurnSummary(value))
+		cp.recordChanges(turn.String(), workspaceTurnSummary(value))
 	})
 }
 
@@ -482,15 +572,19 @@ func (r *Runtime) pruneWorkspaceCheckpoints() {
 				continue
 			}
 			prefix := checkpointReadPrefix(session)
-			if project.checkpointReadsPending(prefix) {
+			if project.checkpointReadsPending(prefix) || project.checkpointSessions[session].scanning {
 				continue
+			}
+			cp := project.checkpointSessions[session]
+			if !cp.failed && !cp.historyFailed && len(cp.runs) <= recentCheckpointLimit && cp.fileCount <= recentCheckpointLimit {
+				r.workspace.recentOverview(session, id, true).checkpoints = cp
 			}
 			delete(project.checkpointSessions, session)
 			if project.session == session {
 				project.data.Checkpoints = nil
 			}
 			for key := range project.failedReads {
-				if strings.HasPrefix(key, prefix) {
+				if strings.HasPrefix(key, prefix) || strings.HasPrefix(key, "older-resources/"+session.String()+"/") {
 					delete(project.failedReads, key)
 				}
 			}
@@ -510,17 +604,21 @@ func (p *workspaceProject) checkpointReadsPending(prefix string) bool {
 // Checkpoint reads are shared by a session's transcript and history, but a
 // worktree's details panel only presents the selected session's history.
 type workspaceCheckpoints struct {
-	runs    map[protocol.TurnID]protocol.ConversationStatus
-	files   map[string][]protocol.ConversationCheckpointFile
-	changes map[string][]conversation.ChangedFile
-	history []viewmodel.Checkpoint
-	// One read-only projection per mounted session. Drop it whenever the
-	// checkpoint order, line counts or restored files change.
+	revision, covered                      uint64
+	cursor                                 protocol.TurnID
+	scanning, failed, historyFailed, dirty bool
+	fileCount                              int
+	runs                                   map[protocol.TurnID]protocol.ConversationStatus
+	files                                  map[string][]protocol.ConversationCheckpointFile
+	changes                                map[string][]conversation.ChangedFile
+	history                                []viewmodel.Checkpoint
+	// Publish once per batch. Readers keep the previous immutable slice while
+	// older pages, checkpoints and line counts are still arriving.
 	overview []composer.OverviewChange
 }
 
 func (p *workspaceProject) sessionCheckpoints(session protocol.SessionID) *workspaceCheckpoints {
-	checkpoints := p.checkpointSessions[session]
+	checkpoints := p.cachedCheckpoints(session)
 	if checkpoints == nil {
 		if p.checkpointSessions == nil {
 			p.checkpointSessions = map[protocol.SessionID]*workspaceCheckpoints{}
@@ -532,12 +630,13 @@ func (p *workspaceProject) sessionCheckpoints(session protocol.SessionID) *works
 }
 
 func (c *workspaceCheckpoints) recordFiles(turn string, files []protocol.ConversationCheckpointFile) {
-	c.overview = nil
+	c.dirty = true
+	c.fileCount += len(files) - len(c.files[turn])
 	c.files[turn] = files
 }
 
 func (c *workspaceCheckpoints) record(checkpoint viewmodel.Checkpoint) {
-	c.overview = nil
+	c.dirty = true
 	checkpoint.Added, checkpoint.Removed = checkpointTotals(c.changes[checkpoint.ID])
 	for i := range c.history {
 		if c.history[i].ID == checkpoint.ID {
@@ -550,7 +649,7 @@ func (c *workspaceCheckpoints) record(checkpoint viewmodel.Checkpoint) {
 }
 
 func (c *workspaceCheckpoints) recordChanges(turn string, changes []conversation.ChangedFile) {
-	c.overview = nil
+	c.dirty = true
 	c.changes[turn] = changes
 	for i := range c.history {
 		if c.history[i].ID == turn {

@@ -187,25 +187,19 @@ func (r *Runtime) composerMetricScope(cv *viewmodel.Conversation, comp *composer
 		Connected:   r.controller.Connected(),
 		HasMessages: cv != nil && len(cv.Turns) > 0,
 	}
-	var config protocol.SessionConfig
-	hasConfig := false
-	if session, exists := r.session(cv.ID); exists {
-		config = session.Config
-		hasConfig = true
-	} else if base, exists := r.composerBases[comp]; exists {
-		config = base
-		hasConfig = true
+	session, hasSession := r.session(cv.ID)
+	config, hasConfig := r.composerBases[comp]
+	if hasSession {
+		config, hasConfig = session.Config, true
 	}
+	// Metrics need the selected provider and model, not a submission's effort,
+	// permissions and feature map. Resolve them with the same picker checks.
 	if comp != nil {
-		if selected, _, err := r.composerConfig(comp, composer.Message{
-			Model: comp.Model, Effort: comp.EffortName(nil, comp.Chosen(r.models())),
-			Features: comp.Features, Mode: comp.Mode, Permission: comp.Permission,
-		}); err == nil {
-			config = selected
-			hasConfig = true
+		if provider, model, ok := r.composerModel(comp.Model); ok {
+			config.Provider, config.Model, hasConfig = provider.ID, model.ID, true
 		}
 	}
-	buildTarget := func(provider protocol.ConversationProvider, modelID string, roleName string, primary bool) shell.ComposerProviderTarget {
+	buildTarget := func(provider *protocol.ConversationProvider, modelID string, roleName string, primary bool) shell.ComposerProviderTarget {
 		target := shell.ComposerProviderTarget{
 			Provider:     provider.ID.String(),
 			ProviderName: provider.Name,
@@ -242,8 +236,9 @@ func (r *Runtime) composerMetricScope(cv *viewmodel.Conversation, comp *composer
 		return target
 	}
 	snap := r.snapshot()
-	providersByID := make(map[protocol.ProviderID]protocol.ConversationProvider, len(snap.Providers))
-	for _, provider := range snap.Providers {
+	providersByID := make(map[protocol.ProviderID]*protocol.ConversationProvider, len(snap.Providers))
+	for i := range snap.Providers {
+		provider := &snap.Providers[i]
 		if provider.Enabled {
 			providersByID[provider.ID] = provider
 		}
@@ -256,52 +251,47 @@ func (r *Runtime) composerMetricScope(cv *viewmodel.Conversation, comp *composer
 			return
 		}
 		if idx, exists := targetIdx[provID]; exists {
-			if primary {
-				teamTargets[idx].Primary = true
-				if modelID != "" {
-					teamTargets[idx].Model = modelID
-				}
-			}
 			if roleName != "" && !slices.Contains(teamTargets[idx].Roles, roleName) {
 				teamTargets[idx].Roles = append(teamTargets[idx].Roles, roleName)
 			}
 			return
 		}
 		targetIdx[provID] = len(teamTargets)
-		teamTargets = append(teamTargets, buildTarget(provider, modelID, roleName, primary))
+		target := buildTarget(provider, modelID, roleName, primary)
+		teamTargets = append(teamTargets, target)
+		if primary {
+			scope.Provider = target.Provider
+			scope.ProviderName = target.ProviderName
+			scope.ProviderRev = target.ProviderRev
+			scope.Auth = target.Auth
+			scope.Credential = target.Credential
+			scope.CredRev = target.CredRev
+			scope.PluginPackage = target.PluginPackage
+			scope.PluginProvider = target.PluginProvider
+		}
 	}
 	if hasConfig {
 		scope.Model = config.Model
-		if provider, ok := providersByID[config.Provider]; ok {
-			t := buildTarget(provider, config.Model, "", true)
-			scope.Provider = t.Provider
-			scope.ProviderName = t.ProviderName
-			scope.ProviderRev = t.ProviderRev
-			scope.Auth = t.Auth
-			scope.Credential = t.Credential
-			scope.CredRev = t.CredRev
-			scope.PluginPackage = t.PluginPackage
-			scope.PluginProvider = t.PluginProvider
-			primaryRole := ""
-			if sess, exists := r.session(cv.ID); exists {
-				primaryRole = r.sessionRoleDisplayName(sess)
-			}
-			addProviderTarget(provider.ID, config.Model, primaryRole, true)
+		primaryRole := ""
+		if hasSession {
+			primaryRole = r.sessionRoleDisplayName(session)
 		}
+		addProviderTarget(config.Provider, config.Model, primaryRole, true)
 	}
 	// Collect team members' providers and child subagent sessions' providers
 	// so the quota popover shows every quota-bearing model used by the team.
 	var teamID protocol.TeamID
-	if sess, exists := r.session(cv.ID); exists && sess.Roles.Team != nil {
-		teamID = sess.Roles.Team.ID
+	if hasSession && session.Roles.Team != nil {
+		teamID = session.Roles.Team.ID
 	} else if comp != nil && comp.Team != "" {
 		if parsed, err := protocol.ParseTeamID(comp.Team); err == nil {
 			teamID = parsed
 		}
 	}
 	if teamID != (protocol.TeamID{}) {
-		rolesByID := make(map[protocol.RoleID]protocol.RoleProfile, len(snap.Roles))
-		for _, role := range snap.Roles {
+		rolesByID := make(map[protocol.RoleID]*protocol.RoleProfile, len(snap.Roles))
+		for i := range snap.Roles {
+			role := &snap.Roles[i]
 			rolesByID[role.ID] = role
 		}
 		for _, team := range snap.Teams {
@@ -324,9 +314,10 @@ func (r *Runtime) composerMetricScope(cv *viewmodel.Conversation, comp *composer
 			break
 		}
 	}
-	for _, s := range snap.Sessions {
+	for i := range snap.Sessions {
+		s := &snap.Sessions[i]
 		if s.Delegation != nil && *s.Delegation != nil && (**s.Delegation).Session == sessionID && s.Config.Provider != (protocol.ProviderID{}) {
-			addProviderTarget(s.Config.Provider, s.Config.Model, r.sessionRoleDisplayName(s), false)
+			addProviderTarget(s.Config.Provider, s.Config.Model, r.sessionRoleDisplayName(*s), false)
 		}
 	}
 	// Also include composer-selected member overrides if any team member was

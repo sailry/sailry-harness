@@ -1,6 +1,7 @@
 package live
 
 import (
+	"encoding/json"
 	"slices"
 	"testing"
 
@@ -87,6 +88,40 @@ func TestConversationGuidanceKeepsRecordedPosition(t *testing.T) {
 	}
 	if statuses != 1 {
 		t.Fatalf("the task has %d live status headers", statuses)
+	}
+}
+
+func TestConversationSteeredToolAcrossGuidance(t *testing.T) {
+	turn, guide := protocol.TurnID{1}, protocol.TurnID{2}
+	skipped, kept := "skipped", "kept"
+	call := func(id *string) protocol.ConversationPart {
+		return protocol.ConversationPart{Kind: "tool_call", Data: &protocol.ConversationPartToolCallPayload{ID: id, Name: "read_file"}}
+	}
+	page := protocol.DefaultConversationPage()
+	page.Runs = []protocol.ConversationRun{{Turn: turn, Status: "running"}, {Turn: guide, Status: "completed", Joined: &turn}}
+	page.Entries = []protocol.ConversationEntry{
+		{ID: "initial", Sequence: 1, Turn: turn, Author: "user", Parts: []protocol.ConversationPart{{Kind: "text", Data: "Inspect"}}},
+		{ID: "batch", Sequence: 2, Turn: turn, Author: "assistant", Parts: []protocol.ConversationPart{call(&skipped), call(&kept)}},
+		{ID: "guide", Sequence: 3, Turn: guide, Author: "user", Parts: []protocol.ConversationPart{{Kind: "text", Data: "Change direction"}}},
+		{ID: "results", Sequence: 4, Turn: turn, Author: "tool", Parts: []protocol.ConversationPart{
+			{Kind: "resource", Data: json.RawMessage(`{"type":"tool_skipped","name":"read_file","id":"skipped"}`)},
+			{Kind: "tool_result", Data: &protocol.ConversationPartToolResultPayload{ID: &kept, Name: "read_file", Summary: &protocol.ToolDetailSummary{}}},
+		}},
+		{ID: "answer", Sequence: 5, Turn: turn, Author: "assistant", Parts: []protocol.ConversationPart{{Kind: "text", Data: "Done"}}},
+	}
+	for _, status := range []protocol.ConversationStatus{"running", "completed"} {
+		page.Runs[0].Status = status
+		turns, _, _, _ := Conversation(client.ConversationState{Connected: true, Snapshot: protocol.ConversationSnapshot{Page: page}}, "en")
+		blocks := turns[0].Reply.Blocks
+		if len(blocks) != 2 || len(blocks[0].Calls) != 1 || blocks[0].Calls[0].ID != toolCallKey("batch", 1) || blocks[1].Text != "Done" {
+			t.Fatalf("%s: %+v", status, blocks)
+		}
+		if calls := client.ToolCalls(page); len(calls) != 1 || calls[0].Source.Index != 1 || calls[0].State != "returned" {
+			t.Fatal(calls)
+		}
+		if page.Entries[1].Parts[0].Kind != "tool_call" {
+			t.Fatal("mutated source page")
+		}
 	}
 }
 

@@ -78,12 +78,6 @@ type Runtime struct {
 	transferDialogOwner *Runtime
 	admittedSessions    map[string]protocol.Session
 
-	// acknowledged is the attention revision each shown session was marked
-	// read at.
-	acknowledged map[string]uint64
-	// keptUnread is the shown session the user marked unread: it stays so
-	// until another one is shown.
-	keptUnread  string
 	App         *shell.App
 	Preferences *preferences.Store
 
@@ -120,7 +114,7 @@ type Runtime struct {
 	observers                  sync.WaitGroup
 	openWindow                 func(string)
 	pickDirectory              func(func(string))
-	savedProject               string // the project the editor saved, opened once projected
+	savedProject               shell.ResourceTarget // the project the editor saved, opened once projected
 	preferencesChanged         func()
 	busy                       map[string]bool
 	commandRevision            uint64
@@ -193,6 +187,7 @@ type Runtime struct {
 	conversationCache          map[protocol.SessionID]conversationCopy
 	conversationFeeds          map[protocol.SessionID]*conversationFeed
 	conversationLane           chan struct{}
+	warmConversation           protocol.SessionID
 	conversationVersion        uint64
 	conversationPresentations  map[*viewmodel.Conversation]conversationPresentation
 	childConversations         map[protocol.SessionID]*viewmodel.Conversation
@@ -387,7 +382,7 @@ func NewWithAssembly(ctx context.Context, controller *client.Client, prefs *pref
 	r.requireDraftTarget = assembly.RequireDraftTarget
 	r.pluginControlReplacements = slices.Clone(assembly.PluginControlReplacements)
 	r.permissions.contributions = permissionContributions(assembly.Permissions)
-	r.App.SetLocalHost(localHost(snapshot, d))
+	r.App.SetLocalHost(localHost(snapshot))
 	for _, pkg := range snapshot.Plugins {
 		if nodeplugins.IsLegacyDesktopPackage(pkg.Name, pkg.Digest) {
 			r.App.InheritPackagePreferences(controller.Target().String(), pkg.Name)
@@ -676,16 +671,7 @@ func (r *Runtime) drain(c *ui.Context) {
 	r.draftsShown = map[string]bool{}
 	r.listSidebar()
 	r.conversationPanelsFrame()
-	if r.savedProject != "" {
-		for _, project := range r.App.Data.Projects {
-			if project.ID == r.savedProject {
-				r.savedProject = ""
-				r.App.Sidebar.Reveal(project.ID)
-				r.openProjectOverview(project)
-				break
-			}
-		}
-	}
+	r.openSavedProject()
 	owner := r.panelRuntime()
 	if owner != r {
 		r.clearWorkspaceSelection()
@@ -722,44 +708,6 @@ func (r *Runtime) drain(c *ui.Context) {
 	r.frameNativeWindowResources()
 	r.aboutFrame(c)
 	r.ensureConversationSelection()
-	r.attentionFrame()
-}
-
-// attentionFrame marks the conversation on screen read: a session whose
-// turn ended is unread until it is shown in the focused window, as the
-// reference acknowledges it (shell/session_scope/attention.rs). One
-// acknowledgement goes out per attention revision; one that lost to a newer
-// revision is sent again for that revision.
-func (r *Runtime) attentionFrame() {
-	if r.parent != nil || r.App.Page != shell.ConversationPage || r.updatesFocused != nil && !r.updatesFocused() {
-		return
-	}
-	cv := r.App.Data.Find(r.App.FocusedConversation())
-	if cv == nil || cv.ID == r.keptUnread {
-		return
-	}
-	r.keptUnread = ""
-	if owner := r.conversationRuntime(cv, nil); owner != nil {
-		owner.acknowledge(cv.ID)
-	}
-}
-
-// acknowledge marks the owning Node's current attention revision without a
-// toast if that revision has already changed.
-func (r *Runtime) acknowledge(id string) {
-	session, ok := r.session(id)
-	if !ok || !session.Activity.Attention.Unread {
-		return
-	}
-	revision := session.Activity.Attention.Revision
-	if sent, ok := r.acknowledged[id]; ok && sent == revision {
-		return
-	}
-	if r.acknowledged == nil {
-		r.acknowledged = map[string]uint64{}
-	}
-	r.acknowledged[id] = revision
-	r.execute(protocol.Command{Kind: "set_session_read", Data: protocol.CommandSetSessionReadPayload{Session: session.ID, ExpectedRevision: revision, Read: true}}, func(*ui.Context, protocol.Output, error) {})
 }
 
 func (r *Runtime) afterFrame() {
@@ -796,8 +744,9 @@ func (r *Runtime) finishFrame() {
 	r.pruneAttachmentImages()
 	r.pruneDocumentPreviews()
 	r.pruneCommands()
+	r.selectWarmConversation()
 	for id, release := range r.conversationWatches {
-		if !r.conversationSeen[id] || r.conversationCopies[id].state.Removed {
+		if (!r.conversationSeen[id] && id != r.warmConversation) || r.conversationCopies[id].state.Removed {
 			release()
 			delete(r.conversationWatches, id)
 		}
@@ -905,7 +854,9 @@ func (r *Runtime) pruneSessions(snapshot protocol.Snapshot) {
 	maps.DeleteFunc(r.conversationEdits, func(id string, _ conversationEdit) bool { return gone(id) })
 	maps.DeleteFunc(r.composerOutgoing, func(id string, _ *conversationOutgoing) bool { return gone(id) })
 	maps.DeleteFunc(r.composerTrayOutgoing, func(id string, _ *conversationOutgoing) bool { return gone(id) })
-	maps.DeleteFunc(r.acknowledged, func(id string, _ uint64) bool { return gone(id) })
+	if r.workspace != nil {
+		r.workspace.recent = slices.DeleteFunc(r.workspace.recent, func(item recentOverview) bool { return !known[item.session] })
+	}
 	maps.DeleteFunc(r.queueHalts, func(id string, _ protocol.ConversationQueuePause) bool { return gone(id) })
 	maps.DeleteFunc(r.usageFailed, func(id string, _ bool) bool { return gone(id) })
 	maps.DeleteFunc(r.guidanceSent, func(id string, _ map[protocol.TurnID]sentGuidance) bool { return gone(id) })
@@ -1370,9 +1321,6 @@ func (r *Runtime) unarchive(cv *viewmodel.Conversation) {
 	r.command(protocol.Command{Kind: "set_session_archived", Data: protocol.CommandSetSessionArchivedPayload{Session: id, ExpectedRevision: cv.Revision, Archived: false}}, "session_changed", nil)
 }
 func (r *Runtime) read(cv *viewmodel.Conversation, read bool) {
-	if !read {
-		r.localRuntime().keptUnread = cv.ID
-	}
 	if owner := r.conversationRuntime(cv, nil); owner == nil {
 		r.Report(fileActionFault(protocol.ErrorCodeUnavailable, "the execution host is unavailable"))
 		return
@@ -1500,6 +1448,23 @@ func projectRemovalFailure(err error) (kit.Outcome, string) {
 	return kit.Failed, "live_request_failed"
 }
 
+// Project IDs are scoped to their host. A cached copy on another device
+// must not satisfy the pending selection while the live snapshot catches up.
+func (r *Runtime) openSavedProject() {
+	target := r.savedProject
+	if target.Project == "" {
+		return
+	}
+	for _, project := range r.App.Data.Projects {
+		if project.Host == target.Node && project.ID == target.Project {
+			r.savedProject = shell.ResourceTarget{}
+			r.App.Sidebar.Reveal(project.ID)
+			r.openProjectOverview(project)
+			return
+		}
+	}
+}
+
 // saveProject creates or updates a project on its host with the editor's
 // name, path and appearance; a clone goes into the destination folder under
 // the project's name. The outcome is a toast, and the draft stays on failure.
@@ -1571,7 +1536,7 @@ func (r *Runtime) saveProject(e sidebar.Editor, host string, done func(bool)) {
 		done(true)
 		// The saved project opens once the Node's snapshot holds it.
 		if saved, ok := detail[protocol.Project](output.Data); ok {
-			root.savedProject = saved.ID.String()
+			root.savedProject = shell.ResourceTarget{Node: r.controller.Target().String(), Project: saved.ID.String()}
 		}
 	})
 }

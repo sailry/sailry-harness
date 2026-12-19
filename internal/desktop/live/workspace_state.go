@@ -24,6 +24,7 @@ type WorkspaceNative struct {
 	Insert   func(protocol.WorktreeID, []string)
 }
 type workspaceState struct {
+	recent    []recentOverview
 	projects  map[protocol.WorktreeID]*workspaceProject
 	selected  protocol.WorktreeID
 	session   protocol.SessionID
@@ -74,7 +75,6 @@ type workspaceProject struct {
 	trashing                                  map[string]bool
 	readReported                              map[string]string // read key -> toast key of its reported failure
 	resourceSignature                         string
-	resourceOlder                             bool
 	restoreBatches                            map[string]*fileBatch
 	uncertainOperations                       map[string]protocol.Command
 	uncertainCallbacks                        map[string]func(*ui.Context, protocol.Output)
@@ -203,18 +203,24 @@ func (r *Runtime) workspaceFrame(c *ui.Context) {
 	}
 	if changed || project.session != session.ID {
 		project.cancelFileOpen()
+		// A different worktree can be foregrounded and then left again
+		// with this session's review tab still open. Keep its saved diff.
+		if project.session != session.ID {
+			project.hunks = map[string]protocol.ConversationCheckpointHunkReview{}
+			project.reviewTurns = map[string]protocol.TurnID{}
+			if project.turnView != nil {
+				project.turnView = nil
+				project.resetWorkingChanges()
+			}
+		}
 		project.session = session.ID
 		project.data.Checkpoints = nil
-		if checkpoints := project.checkpointSessions[session.ID]; checkpoints != nil {
+		if checkpoints := project.cachedCheckpoints(session.ID); checkpoints != nil {
 			project.data.Checkpoints = checkpoints.history
 		}
 		project.data.Documents = nil
 		project.documents = map[string]uint32{}
-		project.hunks = map[string]protocol.ConversationCheckpointHunkReview{}
 		project.resourceSignature = ""
-		project.resourceOlder = false
-		project.reviewTurns = map[string]protocol.TurnID{}
-		project.turnView = nil
 		project.reviewTarget = nil
 		project.readSessionResources()
 	}
@@ -322,6 +328,7 @@ func (r *Runtime) closeWorkspace() {
 	if r.workspace == nil {
 		return
 	}
+	r.workspace.recent = nil
 	r.closeWorkspaceUploads()
 	for _, project := range r.workspace.projects {
 		project.closeDocumentImages()
@@ -346,7 +353,7 @@ func (p *workspaceProject) read(key string, command protocol.Command, done func(
 		return
 	}
 	p.loading[key] = true
-	p.runtime.executeScoped("workspace-read/"+p.owner.ID.String()+"/"+key, command, func(c *ui.Context, out protocol.Output, err error) {
+	finish := func(c *ui.Context, out protocol.Output, err error) {
 		delete(p.loading, key)
 		if p.staleReads[key] {
 			delete(p.staleReads, key)
@@ -393,7 +400,12 @@ func (p *workspaceProject) read(key string, command protocol.Command, done func(
 		}
 		delete(p.readReported, key)
 		done(c, out)
-	})
+	}
+	if command.Kind == "read_turn_diff" || command.Kind == "read_turn_hunks" {
+		p.readGitWorkspace(p.runtime.ctx, command, finish)
+		return
+	}
+	p.runtime.executeScoped("workspace-read/"+p.owner.ID.String()+"/"+key, command, finish)
 }
 
 // reportRead toasts a failed folder or Git read once per cause: the reads a
@@ -453,6 +465,7 @@ func (p *workspaceProject) refresh() {
 	}
 	p.readReported = nil
 	p.repositoryNotice = ""
+	clear(p.hunks)
 	p.turnView = nil
 	p.reviewTarget = nil
 	p.reviewTurns = map[string]protocol.TurnID{}
@@ -464,8 +477,10 @@ func (p *workspaceProject) refresh() {
 
 	if checkpoints := p.checkpointSessions[p.session]; checkpoints != nil {
 		clear(checkpoints.runs)
+		checkpoints.covered = 0
+		checkpoints.cursor = protocol.TurnID{}
+		checkpoints.failed, checkpoints.historyFailed = false, false
 	}
-	p.resourceOlder = false
 	p.readSessionResources()
 }
 func (p *workspaceProject) readFile(relative string) {

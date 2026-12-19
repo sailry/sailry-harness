@@ -368,7 +368,11 @@ func (r *Runtime) reviewWorkspaceTurn(x *conversationActions, turn, path string)
 		return
 	}
 	p.reviewTarget = &workspaceTurnReview{turn: id, path: path}
-	p.read("review-turn/"+session.ID.String()+"/"+turn, protocol.Command{Kind: "read_turn_diff", Data: protocol.CommandReadTurnDiffPayload{Session: session.ID, Turn: id}}, func(c *ui.Context, out protocol.Output) {
+	key := "review-turn/" + session.ID.String() + "/" + turn
+	// A click is an explicit retry, not a frame-driven refresh. Keep the
+	// in-flight guard so repeated clicks still share the latest target.
+	delete(p.failedReads, key)
+	p.read(key, protocol.Command{Kind: "read_turn_diff", Data: protocol.CommandReadTurnDiffPayload{Session: session.ID, Turn: id}}, func(c *ui.Context, out protocol.Output) {
 		value, ok := detail[protocol.ConversationCheckpointTurnDiff](out.Data)
 		if !ok || p.session != session.ID || p.reviewTarget == nil || p.reviewTarget.turn != id {
 			return
@@ -384,6 +388,7 @@ func (r *Runtime) reviewWorkspaceTurn(x *conversationActions, turn, path string)
 		p.sessionCheckpoints(session.ID).recordChanges(turn, workspaceTurnSummary(value))
 		p.turnView = &id
 		p.data.Changes = changes
+		clear(p.reviewTurns)
 		for _, file := range changes {
 			p.reviewTurns[file.Path] = id
 		}
@@ -496,7 +501,7 @@ func (c *workspaceCheckpoints) markRestored(turn, relative string, worktree prot
 		file := &c.files[turn][i]
 		if file.Worktree == worktree && (relative == "" || file.Path == relative) {
 			file.Restored = true
-			c.overview = nil
+			c.dirty = true
 		}
 	}
 }
@@ -538,7 +543,7 @@ func (p *workspaceProject) restoreTurn(session protocol.SessionID, turn, relativ
 	p.fileCommandsFinish(batch, commands, done, func() {
 		delete(p.restoreBatches, key)
 		// The Node answered every restore; its list says the same when read again.
-		if current := p.checkpointSessions[session]; current != nil {
+		if current := p.cachedCheckpoints(session); current != nil {
 			current.markRestored(turn, relative, p.owner.ID)
 		}
 		p.refresh()

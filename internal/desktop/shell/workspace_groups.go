@@ -208,12 +208,19 @@ func (a *App) OpenConversationOn(node, id string) {
 		return
 	}
 	a.Sidebar.SelectOn(node, id)
+	a.Sidebar.Acknowledge(a.SelectedConversation())
 	target := session(id)
 	if a.panes.Active != target {
 		// Following the same sidebar selection can switch away from a module pane.
 		a.panes.seen = ""
 	}
 	a.openTab(target)
+}
+
+// HasConversationTab excludes passive sidebar selections and auxiliary panes.
+func (a *App) HasConversationTab(id string) bool {
+	t := session(id)
+	return a.panes.Group(t) >= 0 || slices.Contains(a.panes.Kept, t)
 }
 
 // openTab gives session t a tab of its own, once: a loaded session standing
@@ -380,7 +387,7 @@ func (a *App) groupTab(c *ui.Context, b ui.Element, t headerTab, hovered bool) {
 			a.panes.Dissolve(a.panes.Group(group.Targets()[0]))
 		}
 	})
-	b.OnClick(func() { a.showTab(c, t) })
+	b.OnClick(func() { a.openHeaderTab(c, t) })
 }
 
 // aloneTab is the tab of a session or terminal standing alone. A session's
@@ -424,7 +431,13 @@ func (a *App) aloneTab(c *ui.Context, b ui.Element, t headerTab, tabs []headerTa
 			close()
 		}
 	})
-	b.OnClick(func() { a.showTab(c, t) })
+	b.OnClick(func() { a.openHeaderTab(c, t) })
+}
+
+// Closing a neighboring tab can reveal a result without opening it.
+func (a *App) openHeaderTab(c *ui.Context, t headerTab) {
+	a.showTab(c, t)
+	a.Sidebar.Acknowledge(a.paneSession(a.panes.Active))
 }
 
 // showTab shows what a tab names: a group's last focused pane, or the

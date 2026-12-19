@@ -1864,18 +1864,6 @@ func TestComposerSendRouting(t *testing.T) {
 			if first, again := r.snapshot(), r.snapshot(); len(first.Providers) == 0 || &first.Providers[0] != &again.Providers[0] {
 				t.Fatal("the Node snapshot was copied again without a Client change")
 			}
-			if row.running {
-				// The Host lists the running session and finds its lanes once per Node snapshot.
-				listed := r.hosts[node.String()]
-				if listed == nil || len(listed.view.Activity) != 1 || listed.view.Activity[0].Session != id || listed.view.Activity[0].Waiting {
-					t.Fatalf("Host activity = %#v", listed)
-				}
-				found := &listed.active[0]
-				tester.Frame()
-				if len(listed.view.Activity) != 1 || &listed.active[0] != found {
-					t.Fatal("an unchanged Node snapshot had its Host lanes found again")
-				}
-			}
 			{
 				// A host on another protocol version says which side to update, in
 				// the page's language, and says nothing once the Link reaches it.
