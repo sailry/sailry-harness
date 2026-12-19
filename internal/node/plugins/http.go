@@ -3,7 +3,9 @@ package plugins
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/url"
@@ -11,6 +13,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/sailry/sailry-harness/internal/node/logging"
 	"github.com/sailry/sailry-harness/internal/protocol"
 	"golang.org/x/net/http/httpguts"
 	"golang.org/x/net/idna"
@@ -244,8 +247,8 @@ func ExecuteHTTP(ctx context.Context, input HTTPInput, client *http.Client) (pro
 	if pluginHTTPMetadata(input.URL, input.Headers) > protocol.MAX_FRAME_BYTES {
 		return protocol.PluginHttpResponse{}, scriptInvalid("plugin HTTP metadata exceeds the transport budget")
 	}
-	if ctx.Err() != nil {
-		return protocol.PluginHttpResponse{}, pluginHTTPUnknown("plugin HTTP request was interrupted")
+	if err := ctx.Err(); err != nil {
+		return protocol.PluginHttpResponse{}, pluginHTTPUnknown("prepare", pluginHTTPErrorReason(err), "plugin HTTP request was interrupted")
 	}
 	if client == nil {
 		return protocol.PluginHttpResponse{}, &protocol.Fault{Code: protocol.ErrorCodeUnavailable, Message: "plugin HTTP client is unavailable"}
@@ -264,41 +267,41 @@ func ExecuteHTTP(ctx context.Context, input HTTPInput, client *http.Client) (pro
 	request.Header = input.Headers.Clone()
 	response, err := bounded.Do(request)
 	if err != nil {
-		if ctx.Err() != nil {
-			return protocol.PluginHttpResponse{}, pluginHTTPUnknown("plugin HTTP request was interrupted")
+		if interrupted := ctx.Err(); interrupted != nil {
+			return protocol.PluginHttpResponse{}, pluginHTTPUnknown("request", pluginHTTPErrorReason(interrupted), "plugin HTTP request was interrupted")
 		}
-		return protocol.PluginHttpResponse{}, pluginHTTPUnknown("plugin HTTP result is unknown")
+		return protocol.PluginHttpResponse{}, pluginHTTPUnknown("request", pluginHTTPErrorReason(err), "plugin HTTP result is unknown")
 	}
 	defer response.Body.Close()
 	if response.ContentLength > HTTPMaxBody {
-		return protocol.PluginHttpResponse{}, pluginHTTPUnknown("plugin HTTP response exceeds the size limit")
+		return protocol.PluginHttpResponse{}, pluginHTTPUnknown("headers", "body_limit", "plugin HTTP response exceeds the size limit")
 	}
 	if pluginHTTPMetadata(input.URL, response.Header) > protocol.MAX_FRAME_BYTES {
-		return protocol.PluginHttpResponse{}, pluginHTTPUnknown("plugin HTTP response metadata exceeds the size budget")
+		return protocol.PluginHttpResponse{}, pluginHTTPUnknown("headers", "metadata_limit", "plugin HTTP response metadata exceeds the size budget")
 	}
 	headers := make(map[string][]string, len(response.Header))
 	for name, values := range response.Header {
 		for _, value := range values {
 			for _, character := range value {
 				if character < 0x20 && character != '\t' || character > 0x7e {
-					return protocol.PluginHttpResponse{}, pluginHTTPUnknown("plugin HTTP response has a non-text header")
+					return protocol.PluginHttpResponse{}, pluginHTTPUnknown("headers", "non_text", "plugin HTTP response has a non-text header")
 				}
 			}
 		}
 		headers[strings.ToLower(name)] = append(headers[strings.ToLower(name)], values...)
 	}
 	bytes, err := io.ReadAll(io.LimitReader(response.Body, HTTPMaxBody+1))
-	if ctx.Err() != nil {
-		return protocol.PluginHttpResponse{}, pluginHTTPUnknown("plugin HTTP request was interrupted")
+	if interrupted := ctx.Err(); interrupted != nil {
+		return protocol.PluginHttpResponse{}, pluginHTTPUnknown("body", pluginHTTPErrorReason(interrupted), "plugin HTTP request was interrupted")
 	}
 	if err != nil {
-		return protocol.PluginHttpResponse{}, pluginHTTPUnknown("plugin HTTP response was interrupted")
+		return protocol.PluginHttpResponse{}, pluginHTTPUnknown("body", pluginHTTPErrorReason(err), "plugin HTTP response was interrupted")
 	}
 	if len(bytes) > HTTPMaxBody {
-		return protocol.PluginHttpResponse{}, pluginHTTPUnknown("plugin HTTP response exceeds the size limit")
+		return protocol.PluginHttpResponse{}, pluginHTTPUnknown("body", "body_limit", "plugin HTTP response exceeds the size limit")
 	}
 	if !utf8.Valid(bytes) {
-		return protocol.PluginHttpResponse{}, pluginHTTPUnknown("plugin HTTP response is not UTF-8")
+		return protocol.PluginHttpResponse{}, pluginHTTPUnknown("body", "invalid_utf8", "plugin HTTP response is not UTF-8")
 	}
 	value := protocol.PluginHttpResponse{Status: uint16(response.StatusCode), Headers: headers, Body: string(bytes)}
 	if input.Protection != nil {
@@ -308,10 +311,10 @@ func ExecuteHTTP(ctx context.Context, input HTTPInput, client *http.Client) (pro
 	}
 	encoded, err := json.Marshal(value)
 	if err != nil {
-		return protocol.PluginHttpResponse{}, pluginHTTPUnknown("invalid plugin HTTP response")
+		return protocol.PluginHttpResponse{}, pluginHTTPUnknown("encode", "invalid_response", "invalid plugin HTTP response")
 	}
 	if len(encoded) > protocol.MAX_FRAME_BYTES-64*1024 {
-		return protocol.PluginHttpResponse{}, pluginHTTPUnknown("plugin HTTP response exceeds the transport budget")
+		return protocol.PluginHttpResponse{}, pluginHTTPUnknown("encode", "frame_limit", "plugin HTTP response exceeds the transport budget")
 	}
 	return value, nil
 }
@@ -405,7 +408,22 @@ func pluginHTTPMetadata(address *url.URL, headers http.Header) int {
 	return size
 }
 
-func pluginHTTPUnknown(message string) *protocol.Fault {
+func pluginHTTPErrorReason(err error) string {
+	if errors.Is(err, context.Canceled) {
+		return "cancelled"
+	}
+	var networkError net.Error
+	if errors.Is(err, context.DeadlineExceeded) || errors.As(err, &networkError) && networkError.Timeout() {
+		return "timeout"
+	}
+	return "transport"
+}
+
+func pluginHTTPUnknown(stage, reason, message string) *protocol.Fault {
+	// Local context for the existing command incident. Never log the request,
+	// response or transport error: any of them can contain credentials.
+	logging.Emit(slog.LevelInfo, slog.String("area", "plugin"), slog.String("operation", "plugin_http"),
+		slog.String("stage", stage), slog.String("reason", reason), slog.String("code", string(protocol.ErrorCodeOutcomeUnknown)))
 	return &protocol.Fault{Code: protocol.ErrorCodeOutcomeUnknown, Message: message}
 }
 

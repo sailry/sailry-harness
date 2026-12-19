@@ -9,10 +9,12 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/client"
 	"github.com/sailry/sailry-harness/internal/desktop/composer"
 	"github.com/sailry/sailry-harness/internal/desktop/conversation"
 	"github.com/sailry/sailry-harness/internal/desktop/shell"
+	"github.com/sailry/sailry-harness/internal/desktop/theme"
 	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
 	"github.com/sailry/sailry-harness/internal/link"
 	"github.com/sailry/sailry-harness/internal/protocol"
@@ -78,8 +80,8 @@ func cacheTestFrame(t *testing.T, r *Runtime, cv *viewmodel.Conversation, id pro
 }
 
 // A long tool-heavy turn can fill the entry budget while compacting to
-// only a few rows. The first visible frame must not publish that short tail
-// and move its plan when the earlier entries arrive.
+// only a few rows. Show that tail immediately and keep the latest plan
+// when earlier entries arrive.
 func TestConversationFeedSwitchPartialTurnFirstFrame(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		r, source, cv, id := cacheTestRuntime(t)
@@ -120,16 +122,21 @@ func TestConversationFeedSwitchPartialTurnFirstFrame(t *testing.T) {
 			r.startConversationFeed(id, "en")
 			synctest.Wait()
 			first := cacheTestFrame(t, r, cv, id)
-			if reads != visit || len(first.Snapshot.Missing) != 0 || len(cv.Turns) != 1 || cv.Turns[0].User != "Latest input" {
-				t.Fatalf("visit %d first frame published a partial turn: reads=%d missing=%v", visit, reads, first.Snapshot.Missing)
+			if reads != visit || len(first.Snapshot.Missing) != 1 || len(cv.Turns) != 1 || !cv.Session.LoadingOlder {
+				t.Fatalf("visit %d did not publish the pending tail: reads=%d missing=%v", visit, reads, first.Snapshot.Missing)
+			}
+			synctest.Wait()
+			merged := cacheTestFrame(t, r, cv, id)
+			if len(merged.Snapshot.Missing) != 0 || len(cv.Turns) != 1 || cv.Turns[0].User != "Latest input" || cv.Session.LoadingOlder {
+				t.Fatalf("visit %d did not merge the prefix: missing=%v", visit, merged.Snapshot.Missing)
 			}
 			blocks := cv.Turns[0].Reply.Blocks
 			if len(blocks) < 2 || blocks[0].Kind != conversation.ProgressBlock || len(blocks[0].Steps) != 1 || blocks[0].Steps[0].Text != "Current plan" || !strings.Contains(blocks[1].Text, "Earlier context") {
-				t.Fatalf("first frame misplaced the latest plan: %+v", blocks)
+				t.Fatalf("prefix merge misplaced the latest plan: %+v", blocks)
 			}
 			synctest.Wait()
 			settled := cacheTestFrame(t, r, cv, id)
-			if !settled.SameViewTranscript(first) || reads != visit {
+			if !settled.SameViewTranscript(merged) || reads != visit {
 				t.Fatal("a later frame changed the initial transcript or paged again")
 			}
 			r.conversationWatches[id]()
@@ -141,6 +148,9 @@ func TestConversationFeedSwitchPartialTurnFirstFrame(t *testing.T) {
 }
 
 func TestConversationFeedSlowOpeningHistory(t *testing.T) {
+	var turns []conversation.Turn
+	var session conversation.Session
+	var turnID string
 	synctest.Test(t, func(t *testing.T) {
 		r, source, cv, id := cacheTestRuntime(t)
 		r.conversationWatches[id]()
@@ -162,19 +172,73 @@ func TestConversationFeedSlowOpeningHistory(t *testing.T) {
 		r.startConversationFeed(id, "en")
 		defer r.conversationWatches[id]()
 		synctest.Wait()
-		if len(r.conversationLane) != 0 || r.conversationFeeds[id].latest.Load() != nil || reads != 1 {
-			t.Fatal("opening history blocked other sessions or published before the fast path finished")
+		if len(r.conversationLane) != 0 || r.conversationFeeds[id].latest.Load() == nil || reads != 1 {
+			t.Fatal("opening history blocked the first publication or held the shared lane")
 		}
-		time.Sleep(100 * time.Millisecond)
-		synctest.Wait()
 		state := cacheTestFrame(t, r, cv, id)
 		if !state.LoadingOlder || len(cv.Turns) == 0 || len(cv.Turns[0].Reply.Blocks) == 0 {
 			t.Fatal("slow paging hid the available tail")
 		}
+		// Capture the blocked frame before releasing read_turn. MyGo's raster
+		// workers are process-wide and must run outside the synctest bubble.
+		turns, session, turnID = slices.Clone(cv.Turns), cv.Session, snapshot.Page.Runs[0].Turn.String()
+		synctest.Wait()
+		cacheTestFrame(t, r, cv, id)
 		close(proceed)
 		synctest.Wait()
 		if last := cacheTestFrame(t, r, cv, id); last.OlderErr == nil || reads != 1 {
 			t.Fatalf("failed initial read was dropped or repeated: reads=%d err=%v", reads, last.OlderErr)
+		}
+	})
+	painted := false
+	session.RenderTurnResult = func(c *ui.Context, turn string) {
+		if turn == turnID {
+			ui.Box(c).Height(8).FillWidth().Draw(func(_ *ui.Painter, _ ui.Rect) { painted = true })
+		}
+	}
+	view := conversation.New()
+	tt := ui.NewTester(func(c *ui.Context) {
+		defer view.FinishFrame()
+		theme.Apply(c, "", theme.Dark)
+		conversation.View(c, view, "chat", turns, &session, referenceViewActions{})
+	}, 900, 600)
+	tt.Frame()
+	if !painted {
+		t.Fatal("the first frame did not paint the available reply during read_turn")
+	}
+}
+
+func TestConversationFeedUnmountDuringOpeningHistory(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r, source, _, id := cacheTestRuntime(t)
+		r.conversationWatches[id]()
+		synctest.Wait()
+		snapshot := source.conversations[id]
+		snapshot.Missing = []protocol.TurnID{snapshot.Page.Runs[0].Turn}
+		snapshot.Page.Entries = snapshot.Page.Entries[1:]
+		source.conversations[id] = snapshot
+		proceed := make(chan struct{})
+		reads := 0
+		source.handle = func(request protocol.Request) (link.Response, bool) {
+			if request.Command.Kind != "read_turn" {
+				return link.Response{}, false
+			}
+			reads++
+			<-proceed
+			return link.Response{Fault: &protocol.Fault{Code: protocol.ErrorCodeUnavailable}}, true
+		}
+		r.startConversationFeed(id, "en")
+		synctest.Wait()
+		feed := r.conversationFeeds[id]
+		r.conversationWatches[id]()
+		synctest.Wait()
+		close(proceed)
+		synctest.Wait()
+		if _, ok := r.conversationCache[id]; ok || r.conversationFeeds[id] != nil || reads != 1 {
+			t.Fatal("late history response restored a detached feed or repeated the read")
+		}
+		if p := feed.latest.Load(); p == nil || p.state.OlderErr != nil {
+			t.Fatal("late history response replaced the detached tail")
 		}
 	})
 }

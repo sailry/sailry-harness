@@ -113,6 +113,23 @@ func (link *Link) currentAddress(address EndpointAddress) EndpointAddress {
 	return mergeAddress(address, remembered)
 }
 
+type dialFailure struct {
+	address EndpointAddress
+	fault   protocol.Fault
+}
+
+// Only share a plain availability failure. Cancellation, authorization and
+// delivery-specific diagnostics belong to the caller that received them.
+func (slot *outgoingSlot) recordDialFailure(ctx context.Context, target EndpointAddress, err error) {
+	fault, ok := err.(*protocol.Fault)
+	if ctx.Err() != nil || !ok || fault.Code != protocol.ErrorCodeUnavailable || fault.Details != nil || fault.ReportRef != "" {
+		return
+	}
+	slot.mu.Lock()
+	slot.failedDial = &dialFailure{address: target, fault: *fault}
+	slot.mu.Unlock()
+}
+
 func (link *Link) connection(ctx context.Context, address EndpointAddress, execution bool) (peertransport.Connection, bool, error) {
 	if !link.isTrusted(address.ID) || execution && !link.Direction(address.ID).AllowsOutbound() {
 		return nil, false, &protocol.Fault{Code: protocol.ErrorCodePermissionDenied, Message: "peer is not paired"}
@@ -122,6 +139,11 @@ func (link *Link) connection(ctx context.Context, address EndpointAddress, execu
 		return nil, false, err
 	}
 	defer link.releaseSlot(slot)
+	// Inspect and WatchConnection can queue behind the same failing dial.
+	// Only callers already waiting for that attempt may reuse its failure.
+	slot.mu.Lock()
+	previousFailure := slot.failedDial
+	slot.mu.Unlock()
 	select {
 	case <-ctx.Done():
 		return nil, false, linkNetwork(ctx.Err())
@@ -146,7 +168,12 @@ func (link *Link) connection(ctx context.Context, address EndpointAddress, execu
 	}
 	slot.mu.Lock()
 	cached, cachedAddress, cachedInfo := slot.connection, slot.address, slot.info
+	failed := slot.failedDial
 	slot.mu.Unlock()
+	if failed != nil && failed != previousFailure && addressIncludes(failed.address, target) && addressIncludes(target, failed.address) {
+		fault := failed.fault
+		return nil, false, &fault
+	}
 	if cached != nil && addressIncludes(cachedAddress, target) {
 		scoped, cancel := link.operation(slotContext, true)
 		info, err := cached.Info(scoped)
@@ -166,7 +193,9 @@ func (link *Link) connection(ctx context.Context, address EndpointAddress, execu
 	cancel()
 	if err != nil {
 		slot.outage.failed(slotContext, "peer_reconnect", "dial", linkFailureReason(err), started)
-		return nil, false, linkNetwork(err)
+		failure := linkNetwork(err)
+		slot.recordDialFailure(slotContext, target, failure)
+		return nil, false, failure
 	}
 	accepted := false
 	defer func() {
@@ -184,6 +213,7 @@ func (link *Link) connection(ctx context.Context, address EndpointAddress, execu
 	info, listeners, err := link.inspectConnection(slotContext, connection)
 	if err != nil {
 		slot.outage.failed(slotContext, "peer_reconnect", "inspect", linkFailureReason(err), started)
+		slot.recordDialFailure(slotContext, target, err)
 		return nil, false, err
 	}
 	if execution {
@@ -208,7 +238,6 @@ func (link *Link) connection(ctx context.Context, address EndpointAddress, execu
 			return nil, false, err
 		}
 	}
-	slot.outage = linkOutage{}
 	link.publishConnection(slot, target, connection, info, certified, listeners)
 	accepted = true
 	return connection, info.Zstd, nil
@@ -309,6 +338,7 @@ func (link *Link) publishConnection(slot *outgoingSlot, address EndpointAddress,
 	}
 	telemetry := newConnectionTelemetry(slot.ctx, selectedConnectionInfo(certified), connection.Info, connection.WaitPath, ticks)
 	slot.mu.Lock()
+	slot.outage, slot.failedDial = linkOutage{}, nil
 	previous, previousTelemetry := slot.connection, slot.telemetry
 	slot.connection, slot.address, slot.info, slot.telemetry = connection, cloneAddress(address), info, telemetry
 	slot.mu.Unlock()

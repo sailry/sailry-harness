@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"strconv"
 
 	"github.com/sailry/sailry-harness/internal/node/agent/canonical"
 	"github.com/sailry/sailry-harness/internal/protocol"
@@ -123,6 +124,36 @@ func (requests toolRequests) find(ctx context.Context, db *sql.Conn, record cano
 	return found, nil
 }
 
+// Reuse the hydrated tree for summaries. Only byte arrays differ from the
+// UseNumber representation obtained by decoding the detail JSON again.
+var toolByteNumbers = func() [256]any {
+	var numbers [256]any
+	for i := range numbers {
+		numbers[i] = json.Number(strconv.Itoa(i))
+	}
+	return numbers
+}()
+
+func toolPayloadNumbers(value any) any {
+	switch v := value.(type) {
+	case []uint64:
+		items := make([]any, len(v))
+		for i, b := range v {
+			items[i] = toolByteNumbers[b]
+		}
+		return items
+	case []any:
+		for i := range v {
+			v[i] = toolPayloadNumbers(v[i])
+		}
+	case map[string]any:
+		for key, item := range v {
+			v[key] = toolPayloadNumbers(item)
+		}
+	}
+	return value
+}
+
 func storedAgentTool(ctx context.Context, db *sql.Conn, record canonical.Record, sequence uint64, block canonical.Block, requests toolRequests) (*rawAgentTool, error) {
 	raw := rawTool(record, block)
 	if raw == nil {
@@ -132,11 +163,18 @@ func storedAgentTool(ctx context.Context, db *sql.Conn, record canonical.Record,
 	if !ok {
 		return raw, nil
 	}
-	hydrated, err := HydrateCanonicalPayload(ctx, db, response.Result)
-	if err != nil {
-		return nil, err
+	if len(response.Result.Assets) != 0 {
+		value, err := hydratePayloadValue(ctx, db, response.Result)
+		if err != nil {
+			return nil, err
+		}
+		hydrated, err := encode(value)
+		if err != nil {
+			return nil, err
+		}
+		raw.Result = new(json.RawMessage(hydrated))
+		raw.parsed, raw.parsedFrom = toolPayloadNumbers(value), raw.Result
 	}
-	raw.Result = &hydrated
 	images, err := projectAgentImages(ctx, db, record, block, response)
 	if err != nil {
 		return nil, err
@@ -148,6 +186,7 @@ func storedAgentTool(ctx context.Context, db *sql.Conn, record canonical.Record,
 	}
 	if source != nil {
 		source.Result = raw.Result
+		source.parsed, source.parsedFrom = raw.parsed, raw.parsedFrom
 		source.Format = raw.Format
 		source.Failure = raw.Failure
 		source.Error = raw.Error

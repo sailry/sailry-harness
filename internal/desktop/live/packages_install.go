@@ -107,6 +107,9 @@ func (r *Runtime) installLocalPlugin(selectedPath, workingDirectory string, done
 	}
 	r.async(func() {
 		local, err := r.localPackage(selectedPath, workingDirectory)
+		if err != nil && local.stream != (protocol.StreamID{}) {
+			r.cancelAttachmentStream(local.stream)
+		}
 		r.enqueue(func(c *ui.Context) {
 			if err != nil {
 				r.packageReport(c, err)

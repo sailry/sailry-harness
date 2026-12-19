@@ -103,6 +103,53 @@ func TestFinishFrameReleasesOnlyUnmountedTranscripts(t *testing.T) {
 	assertRightMounted()
 }
 
+func TestTranscriptPrebuildIsBoundedAndPreservesTheme(t *testing.T) {
+	s := New()
+	turns := make([]Turn, 100)
+	for i := range turns {
+		id := fmt.Sprintf("Turn %d", i)
+		turns[i] = Turn{ID: id, User: id, InputOnly: true}
+	}
+	seen := make(map[string]bool)
+	var outer *ui.Theme
+	height := float32(260)
+	sess := &Session{RenderTurnResult: func(c *ui.Context, id string) {
+		if c.Theme() != outer {
+			t.Fatal("list estimate leaked into a message")
+		}
+		seen[id] = true
+		ui.Box(c).Height(height).FillWidth()
+	}}
+	active := "tail"
+	tt := ui.NewTester(func(c *ui.Context) {
+		defer s.FinishFrame()
+		theme.Apply(c, "", theme.Light)
+		outer = c.Theme()
+		View(c, s, active, turns, sess, still{})
+		if c.Theme() != outer {
+			t.Fatal("list estimate leaked outside the transcript")
+		}
+	}, 1024, 760)
+	tt.Frame()
+	if len(seen) > 10 || !tt.HasText("Turn 99") {
+		t.Fatalf("tail built %d distinct rows or failed to paint the end", len(seen))
+	}
+	clear(seen)
+	active = "middle"
+	s.List(active).ScrollTo(50, ui.Start)
+	tt.Frame()
+	if len(seen) > 14 || !tt.HasText("Turn 50") {
+		t.Fatalf("jump built %d distinct rows or failed to paint target", len(seen))
+	}
+	clear(seen)
+	active, height = "short", 1
+	tt.Frame()
+	first, last := s.List(active).Visible()
+	if last != 99 || last-first < 4 || !tt.HasText("Turn 99") {
+		t.Fatalf("short rows did not fill the viewport: %d..%d", first, last)
+	}
+}
+
 func TestFinishFramePreservesPixelAnchorAndRailKeys(t *testing.T) {
 	s := New()
 	sess := &Session{}
@@ -400,13 +447,13 @@ type olderRecorder struct {
 
 func (r *olderRecorder) LoadOlder() { r.older++ }
 
-func TestSwitchPaintsOnlyFilledHistory(t *testing.T) {
+func TestSwitchPaintsTailWhileFillingHistory(t *testing.T) {
 	for _, slot := range []string{"chat", "docked/panel/chat"} {
-		t.Run(slot, func(t *testing.T) { checkSwitchPaintsOnlyFilledHistory(t, slot) })
+		t.Run(slot, func(t *testing.T) { checkSwitchPaintsTailWhileFillingHistory(t, slot) })
 	}
 }
 
-func checkSwitchPaintsOnlyFilledHistory(t *testing.T, slot string) {
+func checkSwitchPaintsTailWhileFillingHistory(t *testing.T, slot string) {
 	s, rec := New(), &olderRecorder{}
 	if slot != "chat" {
 		s.rememberTranscript("chat", transcriptAnchor{turn: "middle"})
@@ -425,20 +472,22 @@ func checkSwitchPaintsOnlyFilledHistory(t *testing.T, slot string) {
 			DockedSlot(c, s, slot, "chat", turns, sess, rec, func() { ui.Box(c).Height(140) })
 		})
 	}, 1240, 1080)
-	tt.Advance(180 * time.Millisecond)
 	tt.Frame()
-	if len(painted) != 0 || rec.older != 0 {
-		t.Fatalf("partial tail painted or requested twice: y=%v reads=%d", painted, rec.older)
+	if len(painted) == 0 || rec.older != 0 {
+		t.Fatalf("first frame hid the tail or requested twice: y=%v reads=%d", painted, rec.older)
 	}
+	painted = nil
 	turns = append([]Turn{{ID: "middle", User: "Previous command", InputOnly: true}}, turns...)
 	sess.LoadingOlder = false
 	tt.Frame()
 	tt.Frame()
-	if len(painted) != 0 || rec.older != 1 {
-		t.Fatalf("second short page appeared before viewport filled: y=%v reads=%d", painted, rec.older)
+	tt.Frame() // Do not request again before the loading notification arrives.
+	if len(painted) == 0 || rec.older != 1 {
+		t.Fatalf("short page lost the tail or requested incorrectly: y=%v reads=%d", painted, rec.older)
 	}
 	sess.LoadingOlder = true
 	tt.Frame()
+	painted = nil
 	for i := range 16 {
 		turns = append([]Turn{{ID: fmt.Sprint(i), User: "Earlier context", InputOnly: true}}, turns...)
 	}
@@ -448,17 +497,17 @@ func checkSwitchPaintsOnlyFilledHistory(t *testing.T, slot string) {
 	if slot != "chat" && !s.HasTranscriptAnchor("chat") {
 		t.Fatal("embedded conversation consumed the main pane's bookmark")
 	}
-	if len(painted) == 0 || !s.lists[slot].layout.AtEnd() {
+	if len(painted) == 0 || !s.lists[slot].layout.AtEnd() || rec.older != 1 {
 		t.Fatal("filled transcript did not open at the end")
 	}
 	for _, y := range painted {
 		if y != painted[len(painted)-1] || y < 800 || y >= 940 {
-			t.Fatalf("last command moved between first paint and settled frame: %v", painted)
+			t.Fatalf("last command moved after filling the viewport: %v", painted)
 		}
 	}
 }
 
-func TestSwitchReleasesShortHistory(t *testing.T) {
+func TestSwitchKeepsShortHistoryVisible(t *testing.T) {
 	for _, reason := range []string{"start", "failure", "stalled", "filled"} {
 		t.Run(reason, func(t *testing.T) {
 			s, rec := New(), &olderRecorder{}
@@ -474,22 +523,24 @@ func TestSwitchReleasesShortHistory(t *testing.T) {
 				View(c, s, "chat", turns, sess, rec)
 			}, 900, 600)
 			tt.Frame()
-			if painted {
-				t.Fatal("partial history flashed on mount")
+			if !painted || rec.older != 0 {
+				t.Fatal("first frame did not show the partial history while paging")
 			}
+			painted = false
 			switch reason {
 			case "start":
 				sess.LoadingOlder, sess.Older = false, 0
 			case "failure":
 				sess.LoadingOlder, sess.OlderFailed = false, true
 			case "stalled":
-				tt.Advance(2100 * time.Millisecond)
+				tt.Advance(180 * time.Millisecond)
 			case "filled":
 				sess.LoadingOlder = false
 				turns[0].InputOnly = false
 				turns[0].Reply = Reply{Status: Completed, Blocks: []Block{{Kind: TextBlock, Text: strings.Repeat("Earlier message\n\n", 45) + "Last command"}}}
 			}
 			tt.Frame()
+			tt.Frame() // Settling after a failure must not count as scrolling back to the marker.
 			if !painted || rec.older != 0 {
 				t.Fatalf("did not reveal available history cleanly: painted=%v reads=%d", painted, rec.older)
 			}

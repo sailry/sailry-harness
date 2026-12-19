@@ -2,6 +2,8 @@ package live
 
 import (
 	"context"
+	"fmt"
+	"log/slog"
 	"sync/atomic"
 	"time"
 
@@ -9,6 +11,7 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/conversation"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
+	"github.com/sailry/sailry-harness/internal/node/logging"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
@@ -34,6 +37,7 @@ type preparedConversation struct {
 	attachments []attachmentPart
 	controls    *conversationControlFacts
 	blank       bool
+	preview     bool
 	request     uint64
 }
 
@@ -111,7 +115,9 @@ func (r *Runtime) startConversationFeed(id protocol.SessionID, language string) 
 	}
 	root := r.localRuntime()
 	if root.conversationLane == nil {
-		root.conversationLane = make(chan struct{}, 1)
+		// A busy transcript must not monopolize projection while a second
+		// pane opens. Keep concurrency bounded across the whole window.
+		root.conversationLane = make(chan struct{}, 2)
 	}
 	lane := root.conversationLane
 	watch := r.controller.WatchRecentConversation
@@ -139,6 +145,7 @@ func (r *Runtime) startConversationFeed(id protocol.SessionID, language string) 
 		delete(r.conversationFeeds, id)
 		delete(r.conversationCache, id)
 	}
+	started := time.Now()
 	r.observe(func() {
 		// Watch and release can contend with the Client reducer during paging;
 		// neither belongs on the frame that selects or leaves a conversation.
@@ -154,15 +161,37 @@ func (r *Runtime) startConversationFeed(id protocol.SessionID, language string) 
 			return
 		}
 		defer release()
+		var timer *time.Timer
+		var delayed <-chan time.Time
+		var preview <-chan protocol.ConversationPage
+		previewCtx, stopPreview := context.WithCancel(ctx)
+		defer stopPreview()
+		if !restore {
+			// Fast subscriptions need no extra read. On a slow one request text
+			// as the transcript's switch grace expires, not after another pause.
+			timer = time.NewTimer(100 * time.Millisecond)
+			defer timer.Stop()
+			delayed = timer.C
+		}
+		var previewReady time.Duration
 		var previous client.ConversationState
 		var previousLocale *string
 		var previousRequest uint64
 		var previousPrepared *preparedConversation
 		initial := !restore
 		for ctx.Err() == nil {
+			var page protocol.ConversationPage
 			select {
 			case <-ctx.Done():
 				return
+			case <-delayed:
+				delayed = nil
+				if current, ok := r.controller.ConversationView(id, previous); ok && openingPending(current) && r.controller.Connected() && previewCtx.Err() == nil {
+					preview = r.readOpeningPreview(previewCtx, id)
+				}
+				continue
+			case page = <-preview:
+				preview = nil
 			case <-feed.changed:
 			}
 			select {
@@ -182,22 +211,29 @@ func (r *Runtime) startConversationFeed(id protocol.SessionID, language string) 
 			}
 			// The mounted cache already represents the initial loading state.
 			// Publishing it again would gate the first real page on another UI frame.
-			if previousPrepared == nil && state.Loading && !state.Connected && !state.Removed && state.Err == nil {
+			if previousPrepared == nil && openingPending(state) {
+				if page.Session == id && len(page.Entries) > 0 && locale != nil && r.controller.Connected() {
+					p := openingPresentation(id, state, page, *locale)
+					if len(p.view.Turns) > 0 && ctx.Err() == nil {
+						previewReady = time.Since(started)
+						p.request = request
+						feed.latest.Store(p)
+						root.wake()
+					}
+				}
 				<-lane
 				continue
 			}
-			// A fitted page of tool events can collapse to less than one screen.
-			// Complete one partial turn before publishing the first rows, rather
-			// than waiting for the top marker to paint and move the plan twice.
+			if previewCtx.Err() == nil {
+				stopPreview()
+				delayed, preview = nil, nil
+			}
+			var received time.Duration
+			prime := false
 			if initial && locale != nil && state.Connected && !state.Loading {
 				initial = false
-				if needsOpeningHistory(state) {
-					<-lane
-					previous = state // Share immutable entries when merging the earlier slice.
-					r.primeOpeningHistory(ctx, state)
-					feed.refresh()
-					continue
-				}
+				received = time.Since(started)
+				prime = needsOpeningHistory(state)
 			}
 			same := sameTranscriptSource(state, previous) && locale == previousLocale && request == previousRequest
 			p := &preparedConversation{state: state}
@@ -211,8 +247,26 @@ func (r *Runtime) startConversationFeed(id protocol.SessionID, language string) 
 				return
 			}
 			previous, previousLocale, previousRequest = state, locale, request
+			// Reserve the marker read in the first publication, even if the UI
+			// draws twice before the Client reports the pending request.
+			if prime {
+				p.state.LoadingOlder = true
+			}
 			feed.latest.Store(p)
 			root.wake()
+			if received > 0 {
+				if elapsed := time.Since(started); elapsed >= time.Second {
+					logging.Emit(slog.LevelInfo, slog.String("area", "desktop"), slog.String("operation", "conversation_open"),
+						slog.Int64("duration_us", elapsed.Microseconds()), slog.String("detail", fmt.Sprintf("ready_ms=%d prepare_ms=%d preview_ms=%d",
+							received.Milliseconds(), (elapsed-received).Milliseconds(), previewReady.Milliseconds())))
+				}
+			}
+			if prime {
+				r.async(func() {
+					_ = r.controller.PrimeConversationTurn(ctx, state)
+					feed.refresh() // Also clear the reservation if the cursor was stale.
+				})
+			}
 			// While the UI has not taken this result, a burst of Client frames
 			// costs one dirty bit, not another full projection per notification.
 			select {
@@ -252,25 +306,6 @@ func needsOpeningHistory(state client.ConversationState) bool {
 	return true
 }
 
-// Do not hold the shared preparation lane during I/O. A slow host can still
-// show its available tail; the single outstanding read lives with this mount.
-func (r *Runtime) primeOpeningHistory(ctx context.Context, state client.ConversationState) {
-	done := make(chan struct{})
-	if !r.async(func() {
-		defer close(done)
-		_ = r.controller.PrimeConversationTurn(ctx, state)
-	}) {
-		return
-	}
-	timer := time.NewTimer(80 * time.Millisecond)
-	defer timer.Stop()
-	select {
-	case <-done:
-	case <-ctx.Done():
-	case <-timer.C:
-	}
-}
-
 func sameTranscriptSource(a, b client.ConversationState) bool {
 	return a.SameViewTranscript(b) && a.Connected == b.Connected && a.Loading == b.Loading && a.Removed == b.Removed && a.Err == nil && b.Err == nil
 }
@@ -280,16 +315,21 @@ func (r *Runtime) takeConversationFeed(id protocol.SessionID, feed *conversation
 	if p == nil {
 		return
 	}
-	select {
-	case feed.taken <- struct{}{}:
-	default:
+	if p.preview && !r.controller.Connected() {
+		return
+	}
+	if !p.preview {
+		select {
+		case feed.taken <- struct{}{}:
+		default:
+		}
 	}
 	copied := r.conversationCache[id]
 	state, previous := p.state, copied.state
 	if !state.SameViewSnapshot(previous) {
 		copied.composer = nil
 	}
-	if !sameTranscriptSource(state, previous) {
+	if p.preview || !sameTranscriptSource(state, previous) {
 		r.conversationVersion++
 		copied.generation = r.conversationVersion
 		copied.prepared, copied.controls = nil, nil

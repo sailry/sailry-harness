@@ -106,6 +106,7 @@ type outgoingSlot struct {
 	outage     linkOutage // guarded by dial
 	dial       chan struct{}
 	mu         sync.Mutex
+	failedDial *dialFailure
 	ctx        context.Context
 	cancel     context.CancelFunc
 	users      int

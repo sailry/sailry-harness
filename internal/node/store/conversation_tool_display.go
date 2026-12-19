@@ -275,11 +275,13 @@ func (raw *rawAgentTool) resolved(full bool, data toolDisplayData) *protocol.Too
 				switch *field.Format {
 				case protocol.ToolDisplayInputFormatCommand:
 					summary.Text = agentCommandAliases(summary.Text, display.Aliases)
-					body, _ := json.Marshal(result)
-					var output protocol.Output
-					if json.Unmarshal(body, &output) == nil && output.Kind == "command_result" && raw.Presentation == protocol.ToolPresentationContent && raw.content() != nil {
-						if completed, ok := output.Data.(*protocol.ProcessCompletion); ok {
-							resolved.Command = &completed.Outcome
+					if raw.Presentation == protocol.ToolPresentationContent && raw.content() != nil {
+						body, _ := json.Marshal(result)
+						var output protocol.Output
+						if json.Unmarshal(body, &output) == nil && output.Kind == "command_result" {
+							if completed, ok := output.Data.(*protocol.ProcessCompletion); ok {
+								resolved.Command = &completed.Outcome
+							}
 						}
 					}
 				case protocol.ToolDisplayInputFormatSession:

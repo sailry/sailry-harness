@@ -897,17 +897,29 @@ func (node *Node) read(ctx context.Context, caller protocol.NodeID, request prot
 	}
 	var output protocol.Output
 	var sequence uint64
+	var unlock func()
 	switch input := request.Command.Data.(type) {
 	case *protocol.CommandReadConversationPayload:
-		unlock := node.agent.LockPublication()
-		defer unlock()
-		sequence = node.feed.Sequence(input.Session)
+		// A display-only preview has no stream cursor. Let it read committed
+		// text while the live subscription waits for publication; normal pages
+		// still need the sequence paired with their pinned snapshot.
+		if !input.OpeningPreview {
+			unlock = sync.OnceFunc(node.agent.LockPublication())
+			sequence = node.feed.Sequence(input.Session)
+		}
 	case *protocol.CommandReadTurnPayload:
-		unlock := node.agent.LockPublication()
-		defer unlock()
+		unlock = sync.OnceFunc(node.agent.LockPublication())
 		sequence = node.feed.Sequence(input.Session)
 	}
+	if unlock != nil {
+		defer unlock()
+	}
 	err := node.profile.Store.Node.Read(ctx, func(db *sql.Conn) error {
+		// The read transaction has pinned the snapshot matching sequence.
+		// Paging and fitting it must not block unrelated subscriptions.
+		if unlock != nil {
+			unlock()
+		}
 		if request.Plugin != nil {
 			if err := node.validatePluginRequestDB(ctx, db, caller, request); err != nil {
 				return err

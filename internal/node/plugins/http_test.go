@@ -2,11 +2,15 @@ package plugins
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/sailry/sailry-harness/internal/node/logging"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
@@ -14,6 +18,69 @@ type scriptHTTPTransport func(*http.Request) (*http.Response, error)
 
 func (transport scriptHTTPTransport) RoundTrip(request *http.Request) (*http.Response, error) {
 	return transport(request)
+}
+
+func TestPluginHTTPUnknownDiagnostics(t *testing.T) {
+	profile := filepath.Join(t.TempDir(), "profile")
+	stop, err := logging.Install(profile, "host")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stop()
+	input, err := PrepareHTTP(protocol.PluginHttpRequest{Method: "POST", Url: "https://private.example/action?key=private-query", Body: new("private-request"), TimeoutMs: 1000}, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var want []string
+	for _, test := range []struct {
+		stage, reason string
+		failure       error
+		length        int64
+		header, body  string
+	}{
+		{stage: "prepare", reason: "cancelled"},
+		{stage: "request", reason: "transport", failure: errors.New("private-transport")},
+		{stage: "request", reason: "timeout", failure: context.DeadlineExceeded},
+		{stage: "headers", reason: "body_limit", length: HTTPMaxBody + 1},
+		{stage: "headers", reason: "non_text", header: "private-header\x80"},
+		{stage: "body", reason: "invalid_utf8", body: "private-response\xff"},
+		{stage: "body", reason: "body_limit", body: strings.Repeat("x", HTTPMaxBody+1)},
+	} {
+		ctx, cancel := context.WithCancel(t.Context())
+		wantCalls := 1
+		if test.stage == "prepare" {
+			cancel()
+			wantCalls = 0
+		}
+		calls := 0
+		client := &http.Client{Transport: scriptHTTPTransport(func(request *http.Request) (*http.Response, error) {
+			calls++
+			if test.failure != nil {
+				return nil, test.failure
+			}
+			return &http.Response{StatusCode: 200, Header: http.Header{"X-Private": {test.header}}, ContentLength: test.length, Body: io.NopCloser(strings.NewReader(test.body))}, nil
+		})}
+		_, err := ExecuteHTTP(ctx, input, client)
+		cancel()
+		fault := scriptTestFault(t, err, protocol.ErrorCodeOutcomeUnknown)
+		if calls != wantCalls || strings.Contains(fault.Message, "private") {
+			t.Fatalf("%s/%s: unexpected calls (%d) or private fault content", test.stage, test.reason, calls)
+		}
+		want = append(want, " INFO host area=plugin operation=plugin_http stage="+test.stage+" reason="+test.reason+" code=outcome_unknown")
+	}
+	data, err := os.ReadFile(filepath.Join(profile, "logs", "host", "current.log"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(strings.TrimSpace(string(data)), "\n")
+	if len(lines) != len(want) {
+		t.Fatalf("got %d diagnostics, want %d", len(lines), len(want))
+	}
+	for i, line := range lines {
+		if !strings.HasSuffix(line, want[i]) || strings.Contains(line, "private") {
+			t.Errorf("diagnostic %d did not contain only the expected categories: %s", i, want[i])
+		}
+	}
 }
 
 func TestPluginHTTPAndAliases(t *testing.T) {

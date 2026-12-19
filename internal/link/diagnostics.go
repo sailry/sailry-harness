@@ -13,15 +13,20 @@ import (
 // A single owner (the reservation worker, share session or outgoing dial
 // token) tracks each outage. Do not emit every backoff attempt.
 type linkOutage struct {
-	stage  string
-	reason string
+	seen map[[3]string]bool
 }
 
 func (o *linkOutage) failed(ctx context.Context, operation, stage, reason string, since time.Time) {
-	if ctx.Err() != nil || (o.stage == stage && o.reason == reason) {
+	// A single outage can alternate between timeout and transport failures.
+	// Keep the first report for each bounded classification until recovery.
+	key := [3]string{operation, stage, reason}
+	if ctx.Err() != nil || o.seen[key] {
 		return
 	}
-	o.stage, o.reason = stage, reason
+	if o.seen == nil {
+		o.seen = make(map[[3]string]bool)
+	}
+	o.seen[key] = true
 	// The process logging handler routes "sailry" records to the configured
 	// reporter. Never pass peer IDs, multiaddrs, tickets or raw errors.
 	code := "unavailable"

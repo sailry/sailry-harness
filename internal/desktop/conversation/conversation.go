@@ -667,18 +667,19 @@ func (s *State) transcript(c *ui.Context, pane ui.Element, slot, id string, turn
 				return
 			}
 		}
-		// A fitted history page can shrink to a handful of rows after tool
-		// grouping. Measure it before its first paint, not after showing a
-		// short tail. Never gate a bookmark or an already visible transcript.
+		// Grouped tool events can leave a short viewport. Paint the tail now
+		// and measure the history marker on the next frame to backfill it.
 		if opening && n > 0 && sess != nil && sess.Older > 0 && sess.FillOnOpen {
-			l.openingSince = c.Now()
+			l.filling = true
 		}
 		// Read last frame's geometry before ui.List builds the new first row.
 		measured := false
 		wasVisible := l.olderVisible
 		l.olderVisible = false
-		filling := !l.openingSince.IsZero()
-		remeasure := filling && sess != nil && l.wasLoading && !sess.LoadingOlder
+		filling := l.filling
+		// A failed read did not change the geometry. Keep the visible marker
+		// observed so the next frame cannot mistake it for a scroll retry.
+		remeasure := filling && sess != nil && l.wasLoading && !sess.LoadingOlder && !sess.OlderFailed
 		if filling && sess != nil {
 			l.wasLoading = sess.LoadingOlder
 			if sess.LoadingOlder || n > 0 && l.olderTurn != turns[0].ID {
@@ -708,27 +709,14 @@ func (s *State) transcript(c *ui.Context, pane ui.Element, slot, id string, turn
 		// for that first layout so a partially visible row paints in place.
 		// Equal trailing space keeps the scroll extent unchanged.
 		inset := l.restoreInset
-		list := ui.List(c, &l.layout, n, l.row).TrackScroll(&l.scroll).Fill().Padding(-inset, s.Aside, reserve+inset, 0).Role(ui.RoleLog).Draw(l.paint)
+		list := l.view(c, n).TrackScroll(&l.scroll).Fill().Padding(-inset, s.Aside, reserve+inset, 0).Role(ui.RoleLog).Draw(l.paint)
 		if filling {
-			elapsed := c.Now().Sub(l.openingSince)
-			// Even a stalled host must leave the available messages readable.
-			const maxFill = 2 * time.Second
 			first, _ := l.layout.Visible()
 			filled := first > 0 || measured && !l.olderVisible
-			canFill := n > 0 && sess != nil && sess.Older > 0 && !sess.OlderFailed && sess.Connection == Connected
-			if !canFill || elapsed >= maxFill || filled && !sess.LoadingOlder {
-				l.openingSince = time.Time{}
-			} else {
-				list.Invisible()
-				if opening || remeasure {
-					c.Invalidate()
-				}
-				if elapsed < switchGrace {
-					c.After(switchGrace - elapsed)
-				} else {
-					c.After(maxFill - elapsed)
-					ui.Column(c.Key("loader")).Absolute().Top(0).Left(0).Right(s.Aside).Bottom(reserve).Children(func() { loading(c) })
-				}
+			if n == 0 || sess == nil || sess.Older == 0 || sess.OlderFailed || sess.Connection != Connected || filled && !sess.LoadingOlder {
+				l.filling = false
+			} else if opening || remeasure {
+				c.Invalidate()
 			}
 		}
 		if l.latest != nil || l.jumping || l.olderVisible && sess.OlderFailed && !sess.LoadingOlder {

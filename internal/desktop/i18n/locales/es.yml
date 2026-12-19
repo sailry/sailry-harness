@@ -1018,7 +1018,7 @@ shortcut_reset: Restablecer a la configuración predeterminada
 shortcut_selection: Usar texto seleccionado
 shortcut_unavailable: Atajo no disponible
 shortcut_reserved: '%{app} now uses this key. Choose another'
-shortcut_pane_split: New conversation beside
+shortcut_pane_split: Split pane in a direction
 shortcut_pane_tab: New conversation tab
 shortcut_pane_enlarge: Enlarge conversation
 shortcut_zoom_in: Zoom in

@@ -11,14 +11,6 @@ import (
 
 const conversationChildColumns = "SELECT a.body,d.body FROM agent_delegations d JOIN turns t ON t.id=d.turn JOIN agent_runs a ON a.turn=d.turn "
 
-func conversationChildren(ctx context.Context, db *sql.Conn, entries []protocol.ConversationEntry) ([]protocol.ConversationChild, error) {
-	calls := make([][2]string, 0, len(entries))
-	for _, entry := range entries {
-		calls = append(calls, [2]string{entry.Turn.String(), entry.ID})
-	}
-	return conversationChildrenAt(ctx, db, calls)
-}
-
 func conversationChildrenAt(ctx context.Context, db *sql.Conn, calls [][2]string) ([]protocol.ConversationChild, error) {
 	body, err := encode(calls)
 	if err != nil {

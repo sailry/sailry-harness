@@ -284,6 +284,42 @@ func (node *Node) commandSpan(caller protocol.NodeID, request protocol.Request) 
 	return logging.NewSpan("command", attrs...)
 }
 
+// The first WSL preflight may include launcher warnings before the final
+// wsl_fail line. Never copy stderr, paths or distribution names to the span.
+func wslPreflightReason(message string) string {
+	if strings.HasPrefix(message, "WSL launch failed: ") {
+		return "wsl_launch_failed"
+	}
+	output, ok := strings.CutPrefix(message, "WSL command failed (1): ")
+	if !ok {
+		return ""
+	}
+	switch output[strings.LastIndexByte(output, '\n')+1:] {
+	case "WSL Host requires Linux", "WSL Host requires x64 or arm64":
+		return "wsl_platform_unsupported"
+	case "WSL Host requires GNU libc 2.34 or later", "GNU libc version could not be verified":
+		return "wsl_glibc_requirement"
+	case "Enable systemd in this WSL2 distribution before installing Host":
+		return "wsl_systemd_disabled"
+	case "The systemd manager is still starting":
+		return "wsl_systemd_starting"
+	case "The systemd manager is not running":
+		return "wsl_systemd_not_running"
+	case "A working systemd user manager is required":
+		return "wsl_user_manager_unavailable"
+	case "systemctl is unavailable", "loginctl is unavailable",
+		"Required command is unavailable: curl", "Required command is unavailable: bash",
+		"Required command is unavailable: tar", "Required command is unavailable: sha256sum",
+		"Required command is unavailable: awk":
+		return "wsl_tool_unavailable"
+	case "A Host service already exists; pair the existing Host instead":
+		return "wsl_service_exists"
+	case "Host files or data already exist; pair the existing Host instead":
+		return "wsl_files_exist"
+	}
+	return ""
+}
+
 // rejectCommand records a refusal. Expected refusals are warnings; a
 // cancelled command, or any refusal of a read whose caller has gone, is the
 // caller's own act and not a failure.
@@ -300,6 +336,9 @@ func rejectCommand(span *logging.Span, kind string, fault *protocol.Fault, aband
 			span.Set(slog.String("stage", "wsl_discovery"))
 		case strings.HasPrefix(fault.Message, "WSL preflight failed: "):
 			span.Set(slog.String("stage", "wsl_preflight"))
+			if reason := wslPreflightReason(strings.TrimPrefix(fault.Message, "WSL preflight failed: ")); reason != "" {
+				span.Set(slog.String("reason", reason))
+			}
 		case strings.HasPrefix(fault.Message, "Host release "):
 			span.Set(slog.String("stage", "wsl_release"))
 		case strings.HasPrefix(fault.Message, "WSL command failed ("), strings.HasPrefix(fault.Message, "WSL launch failed: "):
@@ -312,7 +351,7 @@ func rejectCommand(span *logging.Span, kind string, fault *protocol.Fault, aband
 			span.Set(slog.String("reason", string(fault.GitInspectionReason)))
 		}
 	}
-	if kind == "check_ssh" || kind == "install_host" || kind == "open_ssh_terminal" || kind == "run_ssh" || kind == "transfer_ssh" {
+	if logging.SSHDiagnosticOperation(kind) {
 		if stage := fault.SSHReason.Stage(); stage != "" {
 			span.Set(slog.String("stage", stage))
 			span.Set(slog.String("reason", string(fault.SSHReason)))

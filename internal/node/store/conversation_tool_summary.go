@@ -3,12 +3,42 @@ package store
 import (
 	"bytes"
 	"encoding/json"
+	"encoding/json/jsontext"
+	jsonv2 "encoding/json/v2"
+	"errors"
 	"reflect"
 	"strings"
 
 	"github.com/sailry/sailry-harness/internal/node/agent/canonical"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
+
+// Decode directly from the stored bytes instead of copying a full tool
+// payload into a streaming decoder. Preserve UseNumber even in nested values.
+var toolJSONOptions = jsonv2.JoinOptions(json.DefaultOptionsV1(), jsonv2.WithUnmarshalers(
+	jsonv2.UnmarshalFromFunc(func(d *jsontext.Decoder, value *any) error {
+		if d.PeekKind() != '0' {
+			return errors.ErrUnsupported
+		}
+		number, err := d.ReadValue()
+		if err == nil {
+			*value = json.Number(number)
+		}
+		return err
+	}),
+))
+
+func toolResultJSON(data json.RawMessage) any {
+	// For small results the standard decoder's initial buffer suffices.
+	// Fall back to its first-value semantics for noncanonical input.
+	if len(data) > 512 {
+		var value any
+		if jsonv2.Unmarshal(data, &value, toolJSONOptions) == nil {
+			return value
+		}
+	}
+	return agentJSON(data)
+}
 
 func agentJSON(data json.RawMessage) any {
 	var value any

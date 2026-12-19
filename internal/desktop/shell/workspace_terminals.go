@@ -133,6 +133,12 @@ func TerminalWorkspacePane() WorkspacePane {
 		Close: func(a *App, id string) {
 			a.panes.terminals = slices.DeleteFunc(a.panes.terminals, func(t WorkspaceTerminal) bool { return t.ID == id })
 		},
+		Beside: func(a *App, c *ui.Context, id string) (string, func() (string, bool)) {
+			if actions := a.Panel.TerminalActions; actions != nil && actions.Beside != nil {
+				return i18n.T(c, "workspace_new_terminal"), actions.Beside(id)
+			}
+			return "", nil
+		},
 		Split: func(a *App, id string) (string, bool) {
 			if actions := a.Panel.TerminalActions; actions != nil && actions.Split != nil {
 				return actions.Split(id)

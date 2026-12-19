@@ -26,6 +26,43 @@ func conversationFrame(s protocol.ConversationSnapshot, kind string, data any) p
 	return protocol.Update{Kind: "conversation_frame", Data: protocol.ConversationFrame{Node: s.Node, Session: s.Page.Session, Sequence: s.Sequence + 1, Change: protocol.ConversationChange{Kind: kind, Data: data}}}
 }
 
+func TestOpeningRefreshRespectsHistoryCursor(t *testing.T) {
+	s := conversationFixture()
+	s.Page.Runs, s.Page.Entries = nil, nil
+	older := protocol.DefaultConversationPage()
+	older.Session, older.Revision = s.Page.Session, s.Page.Revision
+	for i := 1; i <= 20; i++ {
+		page := &s.Page
+		if i <= 15 {
+			page = &older
+		}
+		turn := protocol.TurnID{byte(i)}
+		page.Runs = append(page.Runs, protocol.ConversationRun{Turn: turn, Session: page.Session, Sequence: uint64(i), Revision: 1, Kind: "task", Status: "completed"})
+		page.Entries = append(page.Entries, protocol.ConversationEntry{ID: fmt.Sprint(i), Turn: turn, Sequence: uint64(i), Author: "user", Parts: []protocol.ConversationPart{{Kind: "text", Data: "request"}}})
+	}
+	s.Page.NextBefore = new(s.Page.Runs[0].Turn)
+	p := NewConversationProjection(s.Node, s.Page.Session, 1)
+	if _, err := p.Apply(1, protocol.Update{Kind: "conversation_snapshot", Data: s}); err != nil {
+		t.Fatal(err)
+	}
+	for _, page := range []protocol.ConversationPage{older, s.Page} {
+		for _, run := range page.Runs {
+			if got, err := p.Apply(1, conversationFrame(*p.snapshot, "run", run)); err != nil || got != Applied {
+				t.Fatalf("refresh: %v, %v", got, err)
+			}
+		}
+	}
+	if got := len(p.snapshot.Page.Runs); got != 5 || p.snapshot.Sequence != s.Sequence+20 {
+		t.Fatalf("refresh across the opening cursor: %d runs, sequence %d", got, p.snapshot.Sequence)
+	}
+	if err := mergeConversationPage(&p.snapshot.Page, older, true, nil); err != nil {
+		t.Fatal(err)
+	}
+	if len(p.snapshot.Page.Runs) != 20 || len(p.snapshot.Page.Entries) != 20 {
+		t.Fatal("older page did not restore all turns and their messages")
+	}
+}
+
 func TestConversationHistoryMergePreservesCanonicalOrder(t *testing.T) {
 	s := conversationFixture()
 	turn := s.Page.Runs[0].Turn

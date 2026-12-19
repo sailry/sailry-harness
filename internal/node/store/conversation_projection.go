@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/hex"
 	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"maps"
 	"slices"
 	"strings"
@@ -39,7 +40,7 @@ func (raw *rawAgentTool) result() any {
 		return nil
 	}
 	if raw.parsedFrom != raw.Result {
-		raw.parsed, raw.parsedFrom = agentJSON(*raw.Result), raw.Result
+		raw.parsed, raw.parsedFrom = toolResultJSON(*raw.Result), raw.Result
 	}
 	return raw.parsed
 }
@@ -95,12 +96,22 @@ func rawTool(record canonical.Record, block canonical.Block) *rawAgentTool {
 	}
 	return raw
 }
+
+// revisionWriter counts normalized result bytes as they enter the hash. The
+// original JSON can differ in escaping, object order and duplicate keys.
+type revisionWriter struct {
+	hash *blake3.Hasher
+	size uint64
+}
+
+func (w *revisionWriter) Write(data []byte) (int, error) {
+	n, err := w.hash.Write(data)
+	w.size += uint64(n)
+	return n, err
+}
+
 func (raw *rawAgentTool) revision(args any) (string, uint64, error) {
 	before, err := encode([]any{raw.ID, raw.Name, args})
-	if err != nil {
-		return "", 0, err
-	}
-	result, err := encode(raw.result())
 	if err != nil {
 		return "", 0, err
 	}
@@ -108,14 +119,17 @@ func (raw *rawAgentTool) revision(args any) (string, uint64, error) {
 	if err != nil {
 		return "", 0, err
 	}
-	// The revision covers one compact JSON array. Hash its three pieces so the
-	// result can supply its byte count without encoding or copying it again.
+	// Keep the same compact JSON array without materializing its largest part.
 	before[len(before)-1], after[0] = ',', ','
 	h := blake3.New(32, nil)
 	h.Write(before)
-	h.Write(result)
+	result := revisionWriter{hash: h}
+	if err := jsonv2.MarshalWrite(&result, raw.result(), json.DefaultOptionsV1()); err != nil {
+		return "", 0, err
+	}
 	h.Write(after)
-	return hex.EncodeToString(h.Sum(nil)), uint64(len(result)), nil
+	var digest [32]byte
+	return hex.EncodeToString(h.Sum(digest[:0])), result.size, nil
 }
 func (raw *rawAgentTool) part() (protocol.ConversationPart, error) {
 	summary, err := raw.summary()

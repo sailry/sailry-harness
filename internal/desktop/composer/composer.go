@@ -145,6 +145,7 @@ type State struct {
 	caret      int // a caret to put in the draft next frame, -1 for none
 	focus      bool
 	area       ui.Element
+	draftInput ui.Handle
 	pluginEdit pluginEditState
 }
 
@@ -168,6 +169,12 @@ func (s *State) MoveInputTo(dst *State) bool {
 // Focus puts the keyboard focus in the draft at the next frame that builds
 // the composer: New session over the draft already shown asks for it.
 func (s *State) Focus() { s.focus = true }
+
+// EmptyDraftFocused lets pane shortcuts use selection keys only when the
+// editor has no text or pending IME input to select.
+func (s *State) EmptyDraftFocused(c *ui.Context) bool {
+	return s.draftInput.Focused(c) && s.Draft == "" && !s.pluginEdit.composing
+}
 
 // FillPrompt places text in the native editor and focuses its end. It never
 // submits a turn. IME composition retains ownership of its pending edit.
@@ -569,7 +576,7 @@ func (s *State) input(c *ui.Context, ctx *Context, actions Actions, submit func(
 	if placeholderText == "" {
 		placeholderText = i18n.T(c, "composer")
 	}
-	area := ui.TextAreaBase(c.Key("draft"), &s.Draft).Label(i18n.T(c, "composer")).Placeholder(placeholderText).
+	area := ui.TextAreaBase(c.Key("draft"), &s.Draft).Bind(&s.draftInput).Label(i18n.T(c, "composer")).Placeholder(placeholderText).
 		PlaceholderColor(placeholder(p)).Lines(2, 6).FontSize(14).LineHeight(1.5).PaddingX(4).TextColor(p.Foreground).
 		ReadOnly(ctx.Readonly || ctx.AwaitingWelcome).TrackLines(&s.draftLines)
 	if ctx.EditorMinHeight > 0 {

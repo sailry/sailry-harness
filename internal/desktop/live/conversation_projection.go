@@ -154,15 +154,15 @@ func projectTranscript(state client.ConversationState, language string) ([]conve
 	contRuns := map[protocol.TurnID]*protocol.ConversationContinuation{}
 	originRuns := map[protocol.TurnID]*protocol.TurnOrigin{}
 	for i := range page.Runs {
-		if page.Runs[i].Continuation != nil {
-			if page.Runs[i].Status == "continued" && nonUserEntries == nil {
-				nonUserEntries = make(map[protocol.TurnID]bool)
-				for j := range page.Entries {
-					if page.Entries[j].Author != "user" {
-						nonUserEntries[page.Entries[j].Turn] = true
-					}
+		if nonUserEntries == nil && (page.Runs[i].Status == "continued" || page.Runs[i].Status == protocol.ConversationStatusCancelled) {
+			nonUserEntries = make(map[protocol.TurnID]bool)
+			for j := range page.Entries {
+				if page.Entries[j].Author != "user" {
+					nonUserEntries[owners[page.Entries[j].Turn]] = true
 				}
 			}
+		}
+		if page.Runs[i].Continuation != nil {
 			if _, exists := contRuns[page.Runs[i].Turn]; !exists {
 				contRuns[page.Runs[i].Turn] = page.Runs[i].Continuation
 			}
@@ -192,6 +192,9 @@ func projectTranscript(state client.ConversationState, language string) ([]conve
 			if waiting[r.Turn] != nil || message && len(inputs[r.Turn]) == 0 {
 				continue
 			}
+		}
+		if r.Status == protocol.ConversationStatusCancelled && message && r.Guidance == nil && r.Error == nil && len(r.Notices) == 0 && len(inputs[r.Turn]) == 0 && !nonUserEntries[r.Turn] {
+			continue
 		}
 		if r.Status == "continued" && r.Continuation != nil && !nonUserEntries[r.Turn] {
 			continue

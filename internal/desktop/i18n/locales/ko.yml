@@ -1018,7 +1018,7 @@ shortcut_reset: 기본값으로 초기화
 shortcut_selection: 선택한 텍스트 사용
 shortcut_unavailable: 단축키를 사용할 수 없음
 shortcut_reserved: '%{app} now uses this key. Choose another'
-shortcut_pane_split: New conversation beside
+shortcut_pane_split: Split pane in a direction
 shortcut_pane_tab: New conversation tab
 shortcut_pane_enlarge: Enlarge conversation
 shortcut_zoom_in: Zoom in

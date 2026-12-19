@@ -138,6 +138,13 @@ func (p *ConversationProjection) Apply(generation uint64, update protocol.Update
 		}
 		p.draftText.Reset()
 		p.snapshot = new(copyValue(v))
+		// Older hosts also published editable queue captures as sent input.
+		page := &p.snapshot.Page
+		for i := range page.Runs {
+			if page.Runs[i].QueueInputOnly(page.Queue) {
+				page.Runs[i].Input = nil
+			}
+		}
 		p.entryEpoch = nil
 		p.transcript++
 		p.recovering = false
@@ -259,7 +266,7 @@ func (p *ConversationProjection) Apply(generation uint64, update protocol.Update
 		if !validConversationRun(x, p.session) {
 			return Ignored, fault(protocol.ErrorCodeWrongTarget, "run belongs to another conversation")
 		}
-		if slices.ContainsFunc(page.Entries, func(e protocol.ConversationEntry) bool { return e.Turn == x.Turn && e.Author == "user" }) {
+		if x.QueueInputOnly(page.Queue) || slices.ContainsFunc(page.Entries, func(e protocol.ConversationEntry) bool { return e.Turn == x.Turn && e.Author == "user" }) {
 			x.Input = nil
 		}
 		if i := slices.IndexFunc(page.Runs, func(v protocol.ConversationRun) bool { return v.Turn == x.Turn }); i >= 0 {
@@ -273,6 +280,16 @@ func (p *ConversationProjection) Apply(generation uint64, update protocol.Update
 		} else {
 			if slices.ContainsFunc(page.Runs, func(r protocol.ConversationRun) bool { return r.Sequence == x.Sequence }) {
 				return Ignored, fault(protocol.ErrorCodeInvalidRequest, "turn order repeats a sequence")
+			}
+			// A metadata refresh can cover more turns than the opening page.
+			// Consume the frame, but let pagination bring back older completed
+			// turns with their entries instead of inserting empty rows.
+			if page.NextBefore != nil && !activeConversationRun(x.Status) && x.Joined == nil &&
+				slices.ContainsFunc(page.Runs, func(r protocol.ConversationRun) bool {
+					return r.Turn == *page.NextBefore && x.Sequence < r.Sequence
+				}) && !slices.ContainsFunc(page.Entries, func(e protocol.ConversationEntry) bool { return e.Turn == x.Turn }) {
+				transcriptChanged = false
+				break
 			}
 			page.Runs = append(page.Runs, x)
 			slices.SortFunc(page.Runs, func(a, b protocol.ConversationRun) int { return cmp.Compare(a.Sequence, b.Sequence) })

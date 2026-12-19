@@ -43,6 +43,61 @@ func (stream *directoryUpdateTestUpload) Write(data []byte) (int, error) {
 func (*directoryUpdateTestUpload) CloseWrite() error { return nil }
 func (*directoryUpdateTestUpload) Close() error      { return nil }
 
+func TestLocalPluginInspectionOwnsUpload(t *testing.T) {
+	for _, test := range []struct {
+		name    string
+		inspect link.Response
+		cancel  bool
+	}{
+		{"rejected", link.Response{Fault: &protocol.Fault{Code: protocol.ErrorCodeInvalidRequest, Message: "invalid archive"}}, true},
+		{"unexpected output", link.Response{Output: protocol.Output{Kind: "ok"}}, true},
+		{"ready for install", link.Response{Output: protocol.Output{Kind: "plugin", Data: protocol.DefaultPluginInfo()}}, false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			directory := t.TempDir()
+			if err := os.WriteFile(filepath.Join(directory, "plugin.json"), []byte(`{"name":"notes","version":"1.1.0"}`), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			node := &directoryUpdateTestNode{stream: protocol.StreamID{3}}
+			node.respond = func(request protocol.Request) link.Response {
+				switch request.Command.Kind {
+				case "upload_plugin":
+					spec, _ := detail[protocol.PluginUploadSpec](request.Command.Data)
+					return link.Response{Output: protocol.Output{Kind: "plugin_upload", Data: protocol.PluginUpload{Stream: node.stream, Spec: spec}}}
+				case "inspect_plugin_upload":
+					return test.inspect
+				case "cancel_file_transfer":
+					return link.Response{Output: protocol.Output{Kind: "file_transfer_cancelled"}}
+				default:
+					return link.Response{Fault: &protocol.Fault{Code: protocol.ErrorCodeInvalidRequest, Message: "unexpected fixture command"}}
+				}
+			}
+			controller := client.New(link.NewLocal(protocol.NodeID{1}, protocol.NodeID{1}, node))
+			t.Cleanup(func() { _ = controller.Close() })
+			r := &Runtime{ctx: t.Context(), controller: controller, Preferences: preferences.Open(filepath.Join(t.TempDir(), "config", "preferences.json"))}
+			r.installLocalPlugin(directory, "", func(bool) {})
+			r.workers.Wait() // Cleanup cannot depend on the UI processing its queue.
+			if len(node.sent("inspect_plugin_upload")) != 1 {
+				t.Fatal("expected one inspection of the local upload")
+			}
+			cancels := node.sent("cancel_file_transfer")
+			if !test.cancel {
+				if len(cancels) != 0 {
+					t.Fatal("cancelled the upload before installation")
+				}
+				return
+			}
+			if len(cancels) != 1 {
+				t.Fatalf("got %d cancellations, want one", len(cancels))
+			}
+			input, _ := detail[protocol.CommandCancelFileTransferPayload](cancels[0].Data)
+			if input.Stream != node.stream {
+				t.Fatal("cancelled another upload")
+			}
+		})
+	}
+}
+
 func TestDirectoryUpdateUsesNodeVerdict(t *testing.T) {
 	for _, test := range []struct {
 		name, verdict, source string

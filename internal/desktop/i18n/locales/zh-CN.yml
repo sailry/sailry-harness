@@ -1018,7 +1018,7 @@ shortcut_reset: 恢复默认
 shortcut_selection: 使用选中文字
 shortcut_unavailable: 快捷键不可用
 shortcut_reserved: '%{app} 已占用此快捷键，请另选'
-shortcut_pane_split: 在旁边新建会话
+shortcut_pane_split: 按方向分屏
 shortcut_pane_tab: 新建会话标签页
 shortcut_pane_enlarge: 放大会话
 shortcut_zoom_in: 放大界面

@@ -3736,9 +3736,12 @@ func (value CommandListAssociatedSessionsPayload) MarshalJSON() ([]byte, error) 
 }
 
 type CommandReadConversationPayload struct {
-	Session SessionID `json:"session"`
-	Before  *TurnID   `json:"before"`
-	Limit   uint16    `json:"limit"`
+	// OpeningPreview returns only recent visible text, never a pagination base.
+	OpeningPreview  bool      `json:"opening_preview,omitempty"`
+	CheckpointsOnly bool      `json:"checkpoints_only,omitempty"`
+	Session         SessionID `json:"session"`
+	Before          *TurnID   `json:"before"`
+	Limit           uint16    `json:"limit"`
 }
 
 func DefaultCommandReadConversationPayload() CommandReadConversationPayload {

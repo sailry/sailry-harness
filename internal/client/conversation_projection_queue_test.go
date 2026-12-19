@@ -115,3 +115,29 @@ func TestConversationQueueReplayAndRecovery(t *testing.T) {
 		t.Fatalf("new generation snapshot: %v, %v", got, err)
 	}
 }
+
+func TestOlderHostRetainedCaptureIsNotSentInput(t *testing.T) {
+	s := queueProjectionFixture()
+	item := s.Page.Queue.Items[0]
+	stopped := protocol.ConversationRun{Turn: item.Turn, Kind: protocol.ConversationRunKindTask, Session: s.Page.Session, Sequence: 2, Revision: 1, Status: protocol.ConversationStatusCancelled, Input: &protocol.ConversationSentInput{Message: protocol.ConversationInput{Text: "old"}}}
+	s.Page.Runs = append(s.Page.Runs, stopped)
+	p := NewConversationProjection(s.Node, s.Page.Session, 1)
+	if _, err := p.Apply(1, protocol.Update{Kind: "conversation_snapshot", Data: s}); err != nil {
+		t.Fatal(err)
+	}
+	if p.Snapshot().Page.Runs[1].Input != nil || s.Page.Runs[1].Input == nil {
+		t.Fatal("stopped input leaked or source snapshot mutated")
+	}
+	stopped.Input = &protocol.ConversationSentInput{Message: protocol.ConversationInput{Text: "new"}}
+	if _, err := p.Apply(1, conversationFrame(*p.Snapshot(), "run", stopped)); err != nil {
+		t.Fatal(err)
+	}
+	stopped.Status = protocol.ConversationStatusRunning
+	if _, err := p.Apply(1, conversationFrame(*p.Snapshot(), "run", stopped)); err != nil {
+		t.Fatal(err)
+	}
+	stopped.Input = &protocol.ConversationSentInput{Message: protocol.ConversationInput{Text: "changed after claim"}}
+	if _, err := p.Apply(1, conversationFrame(*p.Snapshot(), "run", stopped)); err == nil {
+		t.Fatal("accepted an edit after claim")
+	}
+}
