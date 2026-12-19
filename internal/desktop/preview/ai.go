@@ -52,6 +52,9 @@ type Providers struct {
 // ProvidersData builds the providers' dataset, fresh each call.
 func ProvidersData() *Providers {
 	efforts := []string{"low", "medium", "high"}
+	apiBrand := func(id, name, api string) Brand {
+		return Brand{ID: id, Name: name, Methods: []Method{{ID: id + "-key", Name: name, Icon: id, API: api, Access: "provider_access_key"}}}
+	}
 	d := &Providers{
 		Catalog: Catalog{Updated: true, Last: "2026-11-08 09:30"},
 		Channels: []Channel{
@@ -84,7 +87,7 @@ func ProvidersData() *Providers {
 			{ID: "anthropic", Name: "Anthropic", Methods: []Method{
 				{ID: "claude-login", Name: "Claude", Access: "provider_access_login", API: "Anthropic Messages", Login: "provider_login_claude", OAuth: [4]string{1: "claude-cli/2.1.280 (external, cli)"}, Icon: "claude"},
 				{ID: "anthropic-key", Name: "Anthropic API", Access: "provider_access_key", API: "Anthropic Messages", KeyURL: "https://console.anthropic.com/settings/keys"},
-				{ID: "bedrock", Name: "Amazon Bedrock", Access: "provider_access_cloud", API: "Anthropic Messages"},
+				{ID: "anthropic-custom", Name: "Anthropic compatible", Access: "provider_access_endpoint", API: "Anthropic Messages", Keyed: true, Custom: true},
 			}},
 			{ID: "openai", Name: "OpenAI", Methods: []Method{
 				{ID: "chatgpt-login", Name: "ChatGPT", Access: "provider_access_login", API: "OpenAI Responses", Login: "provider_login_chat_gpt"},
@@ -97,6 +100,21 @@ func ProvidersData() *Providers {
 			{ID: "deepseek", Name: "DeepSeek", Methods: []Method{
 				{ID: "deepseek-key", Name: "DeepSeek API", Access: "provider_access_key", API: "OpenAI Chat"},
 			}},
+			apiBrand("qwen", "Qwen", "chat_completions"),
+			apiBrand("moonshot", "Kimi", "chat_completions"),
+			apiBrand("zhipu", "Zhipu", "chat_completions"),
+			apiBrand("minimax", "MiniMax", "chat_completions"),
+			apiBrand("doubao", "Doubao", "chat_completions"),
+			apiBrand("baidu", "Baidu", "chat_completions"),
+			apiBrand("xai", "xAI", "chat_completions"),
+			apiBrand("mistral", "Mistral", "chat_completions"),
+			apiBrand("cohere", "Cohere", "chat_completions"),
+			{ID: "opencode", Name: "OpenCode", Methods: []Method{
+				{ID: "opencode-go", Name: "OpenCode Go", Access: "provider_access_key", API: "opencode_go"},
+				{ID: "opencode-zen", Name: "OpenCode Zen", Access: "provider_access_key", API: "opencode_zen"},
+			}},
+			apiBrand("bedrock", "Amazon Bedrock", "bedrock"),
+			apiBrand("vertexai", "Vertex AI", "vertex_ai"),
 			{ID: "openrouter", Name: "OpenRouter", Methods: []Method{
 				{ID: "openrouter-key", Name: "OpenRouter", Access: "provider_access_key", API: "OpenAI Chat"},
 			}},
@@ -179,31 +197,31 @@ type Connectors struct {
 func ConnectorsData() *Connectors {
 	return &Connectors{
 		Types: []ConnectorType{
-			{ID: "github", Package: "sailry-github", Name: "GitHub", Description: "Repositories, issues and pull requests",
+			{ID: "github", Icon: "ailogo:github", Package: "sailry-github", Name: "GitHub", Description: "Repositories, issues and pull requests",
 				Methods: []string{"connector_oauth", "connector_token", "connector_cli"}, Enabled: true,
-				Fields: []ConnectorField{{Name: "token", Title: "Personal access token", Secret: true, Help: true}}},
-			{ID: "linear", Package: "sailry-linear", Name: "Linear", Description: "Issues and projects", Methods: []string{"connector_oauth"}, Enabled: true},
-			{ID: "slack", Package: "sailry-slack", Name: "Slack", Description: "Channels and messages",
+				Fields: []ConnectorField{{Name: "token", Title: "Personal access token", Methods: []string{"connector_token"}, Secret: true, Help: true}}},
+			{ID: "linear", Icon: "ailogo:linear", Package: "sailry-linear", Name: "Linear", Description: "Issues and projects", Methods: []string{"connector_oauth"}, Enabled: true},
+			{ID: "slack", Icon: "ailogo:slack", Package: "sailry-slack", Name: "Slack", Description: "Channels and messages",
 				Methods: []string{"connector_application"}, Enabled: true,
 				Fields: []ConnectorField{{Name: "client_id", Title: "Client ID"}, {Name: "client_secret", Title: "Client secret", Secret: true}}},
-			{ID: "notion", Package: "sailry-notion", Name: "Notion", Description: "Pages and databases", Methods: []string{"connector_token"}, Enabled: true,
+			{ID: "notion", Icon: "ailogo:notion", Package: "sailry-notion", Name: "Notion", Description: "Pages and databases", Methods: []string{"connector_token"}, Enabled: true,
 				Fields: []ConnectorField{{Name: "token", Title: "Integration token", Secret: true}}},
-			{ID: "sentry", Package: "sailry-sentry", Name: "Sentry", Description: "Errors and releases", Methods: []string{"connector_oauth"}},
+			{ID: "sentry", Icon: "ailogo:sentry", Package: "sailry-sentry", Name: "Sentry", Description: "Errors and releases", Methods: []string{"connector_oauth"}},
 		},
 		Services: []Service{
-			{ID: "github", Type: "github", Name: "GitHub", Description: "Repositories, issues and pull requests", Identity: "octo-dev",
+			{ID: "github", Icon: "ailogo:github", Type: "github", Name: "GitHub", Description: "Repositories, issues and pull requests", Identity: "octo-dev",
 				Method: "connector_oauth", Account: true, State: Connected, AccountOn: true,
 				Servers: []Server{{Name: "github", Transport: 1, URL: "https://api.githubcopilot.com/mcp/", Allowed: true, Tools: 38, Updated: "2026-11-09 11:42:10"}}},
-			{ID: "linear", Type: "linear", Name: "Linear", Description: "Issues and projects", Method: "connector_oauth", Account: true,
+			{ID: "linear", Icon: "ailogo:linear", Type: "linear", Name: "Linear", Description: "Issues and projects", Method: "connector_oauth", Account: true,
 				State: Connecting, AccountOn: true},
-			{ID: "slack", Type: "slack", Name: "Slack", Description: "Channels and messages", Identity: "Acme workspace",
+			{ID: "slack", Icon: "ailogo:slack", Type: "slack", Name: "Slack", Description: "Channels and messages", Identity: "Acme workspace",
 				Method: "connector_application", Account: true, State: Expired, AccountOn: true},
-			{ID: "notion", Type: "notion", Name: "Notion", Description: "Pages and databases",
+			{ID: "notion", Icon: "ailogo:notion", Type: "notion", Name: "Notion", Description: "Pages and databases",
 				Servers: []Server{{Name: "notion", Transport: 1, URL: "https://mcp.notion.com/mcp", Allowed: true, State: ServerAuth}}},
-			{ID: "mcp-filesystem", Name: "filesystem", Description: "npx @modelcontextprotocol/server-filesystem", Manual: true,
+			{ID: "mcp-filesystem", Icon: "folder", Name: "filesystem", Description: "npx @modelcontextprotocol/server-filesystem", Manual: true,
 				Servers: []Server{{Name: "mcp-filesystem", Command: "npx", Args: []string{"-y", "@modelcontextprotocol/server-filesystem", "~/Projects"},
 					Allowed: true, State: ServerDown, Tools: 11, Updated: "2026-11-09 10:05:33", Error: "spawn npx ENOENT"}}},
-			{ID: "mcp-search", Name: "search", Description: "https://search.example.com/mcp", Manual: true,
+			{ID: "mcp-search", Icon: "search", Name: "search", Description: "https://search.example.com/mcp", Manual: true,
 				Servers: []Server{{Name: "mcp-search", Transport: 1, URL: "https://search.example.com/mcp", Allowed: true, State: ServerStarting,
 					Env: []EnvVar{{Key: "Authorization"}}}}},
 		},

@@ -3,6 +3,7 @@ package settings
 import (
 	"cmp"
 	"slices"
+	"strconv"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
@@ -12,16 +13,26 @@ import (
 
 // NativePage contributes a body to the standard settings page frame.
 type NativePage struct {
-	Section    Section
-	Group      string
-	Icon       *ui.SVG
-	Order      uint16
-	MaxWidth   float32
-	Render     func(*ui.Context, *State)
-	OpenEditor func(*Model, string, string) bool
+	Section        Section
+	Group          string
+	Icon           *ui.SVG
+	Order          uint16
+	MaxWidth       float32
+	HeadingActions func(*ui.Context, *State) // Trailing content in the standard page heading.
+	Render         func(*ui.Context, *State)
+	OpenEditor     func(*Model, string, string) bool
 	// Dialogs renders the editors for this model and reports whether one is open.
 	Dialogs    func(*ui.Context, *Model) bool
 	BindWindow func(host any) WindowBinding
+}
+
+// HeadingCount pairs a section total with its label in the page actions.
+func HeadingCount(c *ui.Context, title string, n int) {
+	count := strconv.Itoa(n)
+	ui.Row(c).Gap(6).AlignItems(ui.Center).Label(title + " " + count).Children(func() {
+		ui.Text(c, title).FontSize(kit.RowFont).TextColor(theme.Of(c).MutedForeground)
+		kit.Tag(c, count)
+	})
 }
 
 type PluginPage struct {

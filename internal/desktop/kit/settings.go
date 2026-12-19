@@ -11,34 +11,36 @@ import (
 // PageWidth is a settings page's maximum width.
 const PageWidth = 800
 
-// Page is a settings page: a scrolling column at most 800 wide, padded 24,
-// its title (18, semibold) and description (14, muted) over its groups 24
-// apart. Optional actions sit at the header's trailing edge, centered beside
-// its title and description. key keeps each page's scroll place.
+// Page is a scrolling column with a compact heading and optional trailing actions.
 func Page(c *ui.Context, key any, title, description string, body func(), actions ...func()) ui.Element {
-	return PageWithWidth(c, key, PageWidth, title, description, body, actions...)
+	return pageFrame(c, key, PageWidth, PageTitleFont, 0, 8, title, description, body, actions...)
 }
 
-// PageWithWidth is like Page with a custom maximum content width (defaults to
-// PageWidth when maxWidth <= 0) for wide settings layouts such as multi-column grids.
-func PageWithWidth(c *ui.Context, key any, maxWidth float32, title, description string, body func(), actions ...func()) ui.Element {
+// SettingsPage adds vertical space around the heading without changing group spacing.
+func SettingsPage(c *ui.Context, key any, maxWidth float32, title, description string, body func(), actions ...func()) ui.Element {
+	return pageFrame(c, key, maxWidth, settingsTitleFont, 8, 12, title, description, body, actions...)
+}
+
+func pageFrame(c *ui.Context, key any, maxWidth, titleFont, headingInset, titleGap float32, title, description string, body func(), actions ...func()) ui.Element {
 	if maxWidth <= 0 {
 		maxWidth = PageWidth
 	}
 	p := theme.Of(c)
 	return ui.Scroll(c.Key(key)).Fill().Children(func() {
 		ui.Column(c).FillWidth().MaxWidth(maxWidth).Margin(0, ui.Auto).Padding(24).Gap(24).Children(func() {
-			ui.Row(c.Key("heading")).Gap(16).AlignItems(ui.Center).Children(func() {
-				ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(8).Children(func() {
-					ui.Text(c, title).FontSize(PageTitleFont).TextColor(p.Foreground)
-					if description != "" {
-						ui.Text(c, description).FontSize(RowFont).TextColor(p.MutedForeground)
+			if title != "" || description != "" || len(actions) > 0 && actions[0] != nil {
+				ui.Row(c.Key("heading")).PaddingY(headingInset).Gap(16).AlignItems(ui.Center).Children(func() {
+					ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(titleGap).Children(func() {
+						ui.Text(c, title).FontSize(titleFont).TextColor(p.Foreground)
+						if description != "" {
+							ui.Text(c, description).FontSize(RowFont).TextColor(p.MutedForeground)
+						}
+					})
+					if len(actions) > 0 && actions[0] != nil {
+						ui.Row(c.Key("actions")).Shrink(0).MaxWidthPercent(50).Gap(8).Children(actions[0])
 					}
 				})
-				if len(actions) > 0 && actions[0] != nil {
-					ui.Row(c.Key("actions")).Shrink(0).MaxWidthPercent(50).Gap(8).Children(actions[0])
-				}
-			})
+			}
 			body()
 		})
 	})
@@ -277,7 +279,8 @@ const (
 	// RowMinHeight is the height of a row with a title alone.
 	RowMinHeight = 56
 	// PageTitleFont is the size of a page's main heading.
-	PageTitleFont = 18
+	PageTitleFont     = 18
+	settingsTitleFont = 20
 	// DialogTitleFont is the size of a modal dialog's title.
 	DialogTitleFont = 16
 	// RowFont is the minimum size for regular text, including group headings.

@@ -74,7 +74,7 @@ func (r *Runtime) renderPluginSettings(view *ui.Context, entry pluginSettingsEnt
 	if entry.info.Extension.Description != nil {
 		description = pluginNavigation(*entry.info.Extension.Description, r.packageLocale())
 	}
-	kit.Page(view, entry.section, pluginNavigation(page.Navigation, r.packageLocale()), description, render, nil)
+	kit.SettingsPage(view, entry.section, kit.PageWidth, pluginNavigation(page.Navigation, r.packageLocale()), description, render)
 }
 
 func (r *Runtime) renderPluginSettingsContent(view *ui.Context, entry pluginSettingsEntry) {

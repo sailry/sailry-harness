@@ -170,64 +170,75 @@ func plugins(c *ui.Context, s *State) {
 		return
 	}
 	t := func(k string, a ...any) string { return i18n.T(c, k, a...) }
-	shown := Classified(m.Packages, preview.KindPlugin)
+	installed := Classified(m.Packages, preview.KindPlugin)
 	updates := 0
-	for _, i := range shown {
+	for _, i := range installed {
 		if p := &m.Packages[i]; Update(p) {
 			updates++
 		}
 	}
 	// The header: Check updates, Download and Install; after a check found
 	// updates, Update all and Review updates for their changes.
-	kit.Group(c, "installed", t("plugins_installed"), "", func() {
-		kit.SecondaryBusy(c.Key("check"), t("plugins_check_updates"), m.Busy[BusyPluginUpdates]).Disabled(len(shown) == 0 || m.Busy[BusyPluginUpdates]).OnClick(func() {
-			if m.PackageActions != nil && m.PackageActions.CheckUpdates != nil {
-				m.PackageActions.CheckUpdates(preview.KindPlugin)
-				return
-			}
-			m.checked = true
-			switch {
-			case updates == 0:
-				kit.Toast(c, kit.Done, t("plugins_up_to_date"))
-			default:
-				kit.Toast(c, kit.Done, t("plugins_updates_found", "count", updates))
-			}
-		})
-		if m.checked && updates > 0 {
-			updating := false
-			for _, index := range shown {
-				updating = updating || m.Busy[BusyPackage+m.Packages[index].ID]
-			}
-			kit.SecondaryBusy(c.Key("update-all"), t("plugins_update_all"), updating).OnClick(func() {
-				if m.PackageActions != nil && m.PackageActions.Update != nil {
-					var names []string
-					for _, index := range shown {
-						if p := m.Packages[index]; Update(&p) {
-							names = append(names, p.ID)
-						}
-					}
-					m.PackageActions.Update(names)
+	body := ui.Column(c.Key("installed")).FillWidth().Gap(16)
+	width := kit.CatalogWidth(c, body)
+	body.Children(func() {
+		CatalogToolbar(c, func() {
+			m.pluginFilter.Tabs(c, t("plugins_installed"))
+		}, func() {
+			kit.SecondaryBusy(c.Key("check"), t("plugins_check_updates"), m.Busy[BusyPluginUpdates]).Disabled(len(installed) == 0 || m.Busy[BusyPluginUpdates]).OnClick(func() {
+				if m.PackageActions != nil && m.PackageActions.CheckUpdates != nil {
+					m.PackageActions.CheckUpdates(preview.KindPlugin)
 					return
 				}
-				notice(c)
+				m.checked = true
+				switch {
+				case updates == 0:
+					kit.Toast(c, kit.Done, t("plugins_up_to_date"))
+				default:
+					kit.Toast(c, kit.Done, t("plugins_updates_found", "count", updates))
+				}
 			})
-		}
-		if m.checked && updates > 0 {
-			kit.Secondary(c.Key("review"), t("plugins_review_updates")).OnClick(func() {
-				m.updates = pluginUpdates{open: true, chosen: map[string]bool{}}
+			if m.checked && updates > 0 {
+				updating := false
+				for _, index := range installed {
+					updating = updating || m.Busy[BusyPackage+m.Packages[index].ID]
+				}
+				kit.SecondaryBusy(c.Key("update-all"), t("plugins_update_all"), updating).OnClick(func() {
+					if m.PackageActions != nil && m.PackageActions.Update != nil {
+						var names []string
+						for _, index := range installed {
+							if p := m.Packages[index]; Update(&p) {
+								names = append(names, p.ID)
+							}
+						}
+						m.PackageActions.Update(names)
+						return
+					}
+					notice(c)
+				})
+			}
+			if m.checked && updates > 0 {
+				kit.Secondary(c.Key("review"), t("plugins_review_updates")).OnClick(func() {
+					m.updates = pluginUpdates{open: true, chosen: map[string]bool{}}
+				})
+			}
+			kit.Secondary(c.Key("download"), t("plugins_download")).OnClick(func() {
+				m.download = pluginDownload{open: true, generation: m.download.generation + 1}
 			})
-		}
-		kit.Secondary(c.Key("download"), t("plugins_download")).OnClick(func() {
-			m.download = pluginDownload{open: true, generation: m.download.generation + 1}
+			kit.Primary(c.Key("install"), t("plugins_install"), false).Children(func() { ui.Text(c, t("plugins_install")).FontSize(kit.RowFont) }).
+				OnClick(func() { m.install = pluginInstall{open: true, generation: m.install.generation + 1} })
 		})
-		kit.Primary(c.Key("install"), t("plugins_install"), false).Children(func() { ui.Text(c, t("plugins_install")).FontSize(kit.RowFont) }).
-			OnClick(func() { m.install = pluginInstall{open: true, generation: m.install.generation + 1} })
-	}, func() {
+		var shown []int
+		for _, i := range installed {
+			if m.pluginFilter.Matches(m.Packages[i].Enabled) {
+				shown = append(shown, i)
+			}
+		}
 		if len(shown) == 0 {
 			kit.Result(c, kit.ResultProps{Icon: icons.Puzzle, Title: t("plugins_empty"), Card: true})
 			return
 		}
-		kit.Grid(c, func() {
+		kit.CatalogGrid(c, width, func() {
 			for _, i := range shown {
 				pluginCard(c, s, &m.Packages[i])
 			}
@@ -273,7 +284,7 @@ func pluginCard(c *ui.Context, s *State, p *preview.Package) {
 		desc = msg
 	}
 	busy := m.Busy[BusyPackage+p.ID]
-	kit.ResourceCard(c, p.ID, p.Name, desc, func() { IconTile(c, p.Name, p.Icon, p.Tint, icons.Puzzle, kit.TileSize) }, func() { s.ShowDetails(DetailPlugin, p.ID) }, func(bool) {
+	kit.CatalogResource(c, p.ID, p.Name, desc, p.Version, func() { IconTile(c, p.Name, p.Icon, p.Tint, icons.Puzzle, kit.TileSize) }, func() { s.ShowDetails(DetailPlugin, p.ID) }, func() {
 		if busy {
 			// Its update, switch or removal runs: the spinner, and no press.
 			kit.BusyAction(c.Key("busy"), p.Name)

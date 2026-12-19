@@ -258,6 +258,7 @@ func ThemeMiniature(c *ui.Context, pkg *theme.Package, dark bool) {
 		art = t.Variant.Asset("background.content")
 	}
 	box := ui.Row(c).FillWidth().Height(ThemePreviewHeight).Background(t.Background).AlignItems(ui.Stretch).PassThrough()
+	art.BindPreview(box)
 	if art != nil {
 		box.Draw(func(pt *ui.Painter, r ui.Rect) { kit.PreviewPicture(pt, art, r) })
 	}

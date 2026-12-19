@@ -167,7 +167,14 @@ func Page(c *ui.Context, s *State, d *preview.Data, look Look) {
 	if native != nil && native.MaxWidth > 0 {
 		maxW = native.MaxWidth
 	}
-	kit.PageWithWidth(c, section, maxW, i18n.T(c, string(section)), desc, func() {
+	if section == Plugins && native == nil {
+		maxW = 1072
+	}
+	var actions func()
+	if native != nil && native.HeadingActions != nil {
+		actions = func() { native.HeadingActions(c, s) }
+	}
+	kit.SettingsPage(c, section, maxW, i18n.T(c, string(section)), desc, func() {
 		switch {
 		case native == nil:
 			builtInPage(c, s, section, look)
@@ -177,7 +184,7 @@ func Page(c *ui.Context, s *State, d *preview.Data, look Look) {
 			settingsTargetStatus(c, "unavailable")
 		}
 		libraryDialogs(c, s.Model)
-	}, nil).TrackScroll(&s.pageScroll)
+	}, actions).TrackScroll(&s.pageScroll)
 }
 
 func builtInPage(c *ui.Context, s *State, section Section, look Look) {

@@ -21,6 +21,10 @@ func TestSettingsSectionsOpen(t *testing.T) {
 			a.Mode = mode
 			tt.Frame()
 			click(t, tt, i18n.In(lang, "settings"))
+			header, ok := tt.Find(i18n.In(lang, "settings_general_description"))
+			if !ok {
+				t.Fatal("missing general settings description")
+			}
 			var items []settings.Item
 			for _, group := range settings.Groups {
 				items = append(items, group.Items...)
@@ -34,6 +38,13 @@ func TestSettingsSectionsOpen(t *testing.T) {
 				tt.Frame()
 				if !tt.HasText(title) {
 					t.Errorf("%s %v: %s lacks its title %q", lang, mode, it.Section, title)
+				}
+				switch it.Section {
+				case settings.Providers, settings.Connectors, settings.Teams, settings.Plugins, settings.Skills, settings.Media, settings.Memory:
+					desc, found := tt.Find(i18n.In(lang, string(it.Section)+"_description"))
+					if !found || desc.Y != header.Y {
+						t.Errorf("%s %v: %s description at %v, want standard heading at y=%v", lang, mode, it.Section, desc, header.Y)
+					}
 				}
 				name := string(it.Section) + map[theme.Mode]string{theme.Light: "-light", theme.Dark: "-dark"}[mode]
 				if lang == "en" {
@@ -62,9 +73,6 @@ func TestSettingsSectionsOpen(t *testing.T) {
 				want := map[settings.Section]int{settings.Media: 4, settings.Providers: 0}[it.Section]
 				if entries != 1 || follows != want {
 					t.Errorf("%s %v: %s has %d Media models entries and %d media selects, want 1 and %d", lang, mode, it.Section, entries, follows, want)
-				}
-				if it.Section == settings.Media && !tt.HasText(i18n.In(lang, "settings_media_description")) {
-					t.Errorf("%s %v: Media models lacks its description", lang, mode)
 				}
 			}
 		}

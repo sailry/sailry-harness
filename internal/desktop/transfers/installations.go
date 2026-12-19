@@ -1,8 +1,6 @@
 package transfers
 
 import (
-	"time"
-
 	"strconv"
 
 	"github.com/egoist/mygo/ui"
@@ -19,7 +17,7 @@ func Visible(q *Queue) bool { return q != nil && len(q.Entries) > 0 }
 // Button is the rail's installations button: a 36 DIP ghost button with the
 // download arrow, smaller inside a progress ring while requests run, with a
 // danger dot while one ended without success; it opens the requests in a
-// popover 320 wide to its right. retry runs again a retried request's work
+// compact popover to its right. retry runs again a retried request's work
 // (preview_notice in the preview); without it and the queue's RetryAction
 // nothing can retry, and no row offers Retry.
 func Button(c *ui.Context, q *Queue, open *bool, retry func(e Entry)) {
@@ -52,14 +50,17 @@ func Button(c *ui.Context, q *Queue, open *bool, retry func(e Entry)) {
 	}
 	w, h := c.Size()
 	panel := kit.Popover(c, b, open, func() {
-		ui.Row(c.Key("heading")).Height(40).PaddingX(8).Shrink(0).Children(func() {
+		count := strconv.Itoa(len(q.Entries))
+		ui.Row(c.Key("heading")).Height(32).PaddingX(8).Gap(6).AlignItems(ui.Center).Shrink(0).Label(label + " " + count).Children(func() {
 			ui.Text(c, label).FontSize(kit.RowFont)
+			kit.Tag(c, count)
 		})
 		if len(q.Entries) == 0 {
 			kit.Result(c, kit.ResultProps{Icon: icons.Download, Title: i18n.T(c, "installation_empty")})
 			return
 		}
-		ui.Scroll(c.Key("list")).MaxHeight(min(h*0.55, 400)).Children(func() {
+		ui.Box(c).Height(1).Shrink(0).Margin(4, 8).Background(p.Separator())
+		ui.Scroll(c.Key("list")).MaxHeight(min(h*0.65, 340)).Gap(2).Children(func() {
 			for _, e := range q.Entries {
 				e.Retryable = e.Retryable && (q.RetryAction != nil || retry != nil)
 				row(c, e, func() {
@@ -80,16 +81,11 @@ func Button(c *ui.Context, q *Queue, open *bool, retry func(e Entry)) {
 		})
 	})
 	if panel != (ui.Element{}) {
-		panel.AttachTo(b, ui.AnchorRight, ui.AnchorLeft).MarginStart(8).Width(min(320, w-32)).Padding(8)
+		panel.AttachTo(b, ui.AnchorRight, ui.AnchorLeft).MarginStart(8).Width(min(332, w-76)).Padding(8)
 	}
 }
 
-// row is a request: padded 8 on every side, a 28 DIP tile with the kind's
-// icon (danger or warning tinted when it failed or is uncertain), the title
-// over its progress bar, a clock while queued; on hover round ghost Remove,
-// and Retry for a failed or uncertain one, fade in at the title line's end in
-// place of the clock (trailing). The status, where it runs and the measure
-// are its accessible name.
+// Status and actions share the trailing edge so the name stays in place.
 func row(c *ui.Context, e Entry, remove, retry func()) {
 	p := theme.Of(c)
 	phase := i18n.T(c, e.Label())
@@ -100,93 +96,61 @@ func row(c *ui.Context, e Entry, remove, retry func()) {
 	if e.Controller {
 		where = i18n.T(c, "installation_controller")
 	}
-	status := phase + " · " + where
-	if m := e.Measure(); m != "" {
-		status += " · " + m
+	status := phase + ", " + where
+	measure := e.Measure()
+	if measure != "" {
+		status += ", " + measure
 		if e.Speed > 0 {
-			status += " · " + i18n.T(c, "installation_speed", "value", formatMiB(e.Speed))
+			status += ", " + i18n.T(c, "installation_speed", "value", formatMiB(e.Speed))
 		}
 	}
 	detail := e.Title + "\n" + status
 	if e.Error != "" {
 		detail += "\n" + e.Error
 	}
-	icon, tone, tile := map[Kind]*ui.SVG{Plugin: icons.Package, Model: icons.Cpu, Language: icons.Code}[e.Kind], p.Foreground, p.Muted
-	switch e.Status {
-	case Failed:
-		icon, tone, tile = icons.CircleAlert, p.Danger, p.Danger.Alpha(0.1)
-	case Uncertain:
-		icon, tone, tile = icons.CircleQuestion, p.Warning, p.Warning.Alpha(0.1)
+	running := e.Active() && e.Connected
+	label := phase
+	if running && measure != "" {
+		label = measure
 	}
-	queued := e.Status == Waiting || e.Status == Queued
-	// The title line ends in what belongs to the row (the clock while
-	// queued; on hover Retry and Remove) in room it always keeps, so the
-	// title truncates the same hovered or not and every bar spans the
-	// column.
-	slots := 0
-	if queued || e.Actionable {
-		slots = 1
+	item := ui.Row(c.Key(e.Key)).MinHeight(36).PaddingX(8).Gap(10).AlignItems(ui.Center).Label(detail).Radius(p.Radius)
+	reveal := e.Actionable && (item.Hovered() || item.FocusWithin())
+	if reveal {
+		item.Background(p.Hover)
 	}
-	if e.Actionable && e.Retryable {
-		slots = 2
-	}
-	r := ui.Row(c.Key(e.Key)).Padding(8).Gap(8).Radius(p.Radius).Label(detail)
-	hovered := r.Hovered()
-	if hovered {
-		r.Background(p.Hover)
-	}
-	r.Children(func() {
-		ui.Row(c.Key("tile")).Size(28, 28).Shrink(0).Radius(p.Radius).Background(tile).Center().Children(func() {
-			ui.Icon(c, icon).FontSize(16).TextColor(tone)
-		})
-		ui.Column(c.Key("text")).Grow(1).Shrink(1).MinWidth(0).Gap(8).Children(func() {
-			ui.Row(c.Key("line")).Height(20).Gap(4).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, e.Title).FontSize(kit.RowFont).SingleLine().Grow(1).Shrink(1).MinWidth(0)
-				if slots > 0 {
-					trailing(c, e, tone, hovered, slots, queued, remove, retry)
-				}
-			})
+	item.Children(func() {
+		if running {
 			v, measured := e.Measured()
-			if !measured {
-				v = 0
-				if e.Active() {
-					v = -100
-				}
+			kit.RingSized(c, 16, 2, v, !measured, kit.Info, status)
+		} else {
+			icon, tone := icons.Clock, p.MutedForeground
+			switch e.Status {
+			case Failed:
+				icon, tone = icons.CircleAlert, p.Danger
+			case Uncertain:
+				icon, tone = icons.CircleQuestion, p.Warning
 			}
-			ui.Progress(c.Key("progress"), v/100).FillWidth().Height(2).Label(status)
-		})
-	})
-}
-
-// trailing is the end of a row's title line, slots of 20 DIPs wide: the
-// clock while queued, and on hover (or keyboard focus) round ghost Retry
-// and Remove fading in over it.
-func trailing(c *ui.Context, e Entry, tone ui.Color, hovered bool, slots int, queued bool, remove, retry func()) {
-	p := theme.Of(c)
-	box := ui.Box(c.Key("trailing")).Size(float32(slots*20+(slots-1)*4), 20).Shrink(0)
-	box.Children(func() {
-		var shown bool
-		if e.Actionable {
-			slot := ui.Row(c.Key("actions")).Absolute().Right(0).Top(0).Bottom(0).AlignItems(ui.Center).Gap(4)
-			slot.Children(func() {
-				if e.Retryable {
-					y := kit.IconButton(c.Key("retry"), icons.Redo, i18n.T(c, "installation_retry"), 20, false).Radius(10).
-						TextColor(tone).OnClick(retry)
-					shown = shown || y.FocusVisible()
-				}
-				x := kit.IconButton(c.Key("remove"), icons.Close, i18n.T(c, "installation_remove"), 20, false).Radius(10).
-					OnClick(remove)
-				shown = shown || hovered || x.FocusVisible()
-			})
-			target := float32(0)
-			if shown {
-				target = 1
-			}
-			slot.Opacity(slot.AnimateTo("shown", target, ui.Animation{Duration: 120 * time.Millisecond}))
+			ui.Icon(c, icon).FontSize(16).TextColor(tone).Shrink(0)
 		}
-		if queued && !shown {
-			ui.Row(c.Key("queued")).Absolute().Right(2).Top(0).Bottom(0).AlignItems(ui.Center).PassThrough().Children(func() {
-				ui.Icon(c, icons.Clock).FontSize(16).TextColor(p.MutedForeground)
+		title := ui.Text(c, e.Title).FontSize(kit.RowFont).SingleLine().Ellipsis("…").Grow(1).Shrink(1).MinWidth(0)
+		kit.Tooltip(c, title, detail)
+		meta := ui.Row(c.Key("meta")).MinWidth(58).MaxWidthPercent(52).Justify(ui.End)
+		if reveal {
+			meta.Opacity(0)
+		}
+		meta.Children(func() {
+			ui.Text(c, label).FontSize(kit.RowFont).FontFeatures("tnum").TextColor(p.MutedForeground).Shrink(1)
+		})
+		if e.Actionable {
+			actions := ui.Row(c.Key("actions")).Absolute().Right(2).Top(0).Bottom(0).AlignItems(ui.Center).Gap(2)
+			if !reveal {
+				actions.Opacity(0)
+			}
+			actions.Children(func() {
+				if e.Retryable {
+					kit.Action(c.Key("retry"), icons.Redo, i18n.T(c, "installation_retry"), false).OnClick(retry)
+				}
+				kit.Action(c.Key("remove"), icons.Close, i18n.T(c, "installation_remove"), false).OnClick(remove)
 			})
 		}
 	})
