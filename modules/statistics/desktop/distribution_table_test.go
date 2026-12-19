@@ -25,7 +25,7 @@ func TestDistributionTableAndModelDrill(t *testing.T) {
 			Key: protocol.UsageKey{Kind: "model", Data: protocol.UsageKeyModelPayload{Provider: protocol.ProviderID{2}, Model: "demo-model"}},
 			Metrics: protocol.UsageMetrics{Responses: 3, CacheReadResponses: 3,
 				Tokens: &protocol.ConversationUsage{Input: 500, CachedInput: 120, Output: 90, Reasoning: 40},
-				Cost:   &protocol.UsageCost{Responses: 2, UsdMicros: 123456},
+				Cost:   &protocol.UsageCost{Responses: 2, UsdMicros: 272_039_100},
 			},
 		},
 	}}}
@@ -39,7 +39,7 @@ func TestDistributionTableAndModelDrill(t *testing.T) {
 	if cols := distributionColumns(tr("usage_column_model"), tr); len(cols) != 7 {
 		t.Fatalf("got %d columns, want seven", len(cols))
 	}
-	for _, label := range []string{tr("usage_column_provider"), "demo-model", "380", "120", "90", "2/3", "$0.123456"} {
+	for _, label := range []string{tr("usage_column_provider"), "demo-model", "380", "120", "90", "2/3", "$272.04"} {
 		if !tester.HasText(label) {
 			t.Errorf("missing table text %q", label)
 		}

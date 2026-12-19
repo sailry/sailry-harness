@@ -42,7 +42,7 @@ func TestSummaryOverviewAndPartialHitRate(t *testing.T) {
 	if !ov.hasSpeed || ov.speed != "50.0" {
 		t.Fatalf("speed = (%q, %v), want 50.0", ov.speed, ov.hasSpeed)
 	}
-	if !ov.hasCost || ov.cost != "0.99" || !ov.partialCost || ov.priced != 3 {
+	if !ov.hasCost || ov.cost != "1.00" || !ov.partialCost || ov.priced != 3 {
 		t.Fatalf("cost = (%q, %v, partial=%v, priced=%d)", ov.cost, ov.hasCost, ov.partialCost, ov.priced)
 	}
 
@@ -278,7 +278,7 @@ func TestRequestRowsWarningsMissingVsZeroAndTSV(t *testing.T) {
 	if r0.cells[6].tone != toneWarning || r0.cells[7].tone != toneWarning {
 		t.Fatalf("expected TTFT & duration warnings: %+v, %+v", r0.cells[6], r0.cells[7])
 	}
-	if r0.cells[8].text != "$0.1234" || r0.cells[8].tooltip != "0.123456" {
+	if r0.cells[8].text != "$0.12" || r0.cells[8].tooltip != "$0.12" {
 		t.Fatalf("cost cell = %+v", r0.cells[8])
 	}
 

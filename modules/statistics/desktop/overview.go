@@ -53,7 +53,7 @@ func (r *usagePageRenderer) renderRequests(c *ui.Context, host usagePageHost, st
 				kit.IconButton(c.Key("clear-interval"), icons.Close, t("usage_clear_interval"), 32, false).OnClick(func() { host.SelectFilter("range", st.rangeKey) })
 			}
 			if data != nil && data.query.RequestPricing != "unpriced" && pricedCount(data.totals) > 0 {
-				ui.Text(c, t("usage_column_cost")+"  "+plotUSD(data.totals.Cost.UsdMicros, true)).FontSize(kit.RowFont).TextColor(p.MutedForeground)
+				ui.Text(c, t("usage_column_cost")+"  "+displayUSD(data.totals.Cost.UsdMicros)).FontSize(kit.RowFont).TextColor(p.MutedForeground)
 			}
 		})
 		values := []string{"", "unpriced", "priced"}
@@ -140,7 +140,7 @@ func (r *usagePageRenderer) renderSummary(c *ui.Context, host usagePageHost, dat
 	values := [4]string{unknown, unknown, formatGrouped(ov.responses), unknown}
 	notes := [4]string{t("usage_cost_priced", "priced", formatGrouped(ov.priced), "responses", formatGrouped(ov.responses)), "", t("usage_speed") + "  " + unknown, t("usage_cache_hits") + "  " + unknown}
 	if ov.priced > 0 {
-		values[0] = plotUSD(data.totals.Cost.UsdMicros, false)
+		values[0] = displayUSD(data.totals.Cost.UsdMicros)
 	}
 	if ov.hasTotal {
 		values[1] = formatCompact(ov.total)

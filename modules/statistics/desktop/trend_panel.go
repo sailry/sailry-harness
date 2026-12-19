@@ -2,7 +2,6 @@ package statisticsdesktop
 
 import (
 	"math"
-	"strings"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/chart"
@@ -55,17 +54,6 @@ func plotPartsMatch(total uint64, b protocol.UsageCostBreakdown) bool {
 	return total == 0
 }
 
-func plotUSD(micros uint64, precise bool) string {
-	if precise {
-		v := formatExactUSD(micros)
-		return "$" + v[:len(v)-4] + strings.TrimRight(v[len(v)-4:], "0")
-	}
-	if micros > 0 && micros < 10_000 {
-		return "<$0.01"
-	}
-	return "$" + formatAmountUSD(micros)
-}
-
 func plotColors(c *ui.Context) [3]ui.Color {
 	p := theme.Of(c)
 	return [3]ui.Color{p.Success, p.Chart[1], p.Chart[3]}
@@ -90,7 +78,7 @@ func (b trendBar) plotValues(metric int) [3]float64 {
 func (b trendBar) plotTip(metric int, t translateFunc) kit.ChartTip {
 	amount := t("composer_metric_unknown")
 	if b.cost.known {
-		amount = plotUSD(b.cost.total, true)
+		amount = displayUSD(b.cost.total)
 		if b.cost.priced < b.responses {
 			amount += "+"
 		}
@@ -175,7 +163,7 @@ func renderCostComposition(c *ui.Context, totals protocol.UsageMetrics, horizont
 	unknown := t("composer_metric_unknown")
 	amount, caption := unknown, t("usage_plot_unpriced")
 	if cost.known {
-		amount, caption = plotUSD(cost.total, false), t("usage_column_cost")
+		amount, caption = displayUSD(cost.total), t("usage_column_cost")
 		if cost.priced < totals.Responses {
 			amount += "+"
 		}
@@ -219,7 +207,7 @@ func renderCostComposition(c *ui.Context, totals protocol.UsageMetrics, horizont
 			for i, part := range cost.parts {
 				value, share := unknown, unknown
 				if cost.known {
-					value = plotUSD(part, false)
+					value = displayUSD(part)
 					if percent, ok := formatPercentOneDecimal(ratioPercent(part, cost.total)); ok {
 						share = percent
 					}

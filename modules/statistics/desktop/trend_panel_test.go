@@ -50,7 +50,7 @@ func TestPlotNoInventedCostCategories(t *testing.T) {
 		if !trend.missingBreakdown || trend.hasBreakdown || trend.buckets[0].cost.parts != [3]uint64{} || trend.buckets[0].cost.total != 3 {
 			t.Fatalf("unavailable split was attributed: %+v", trend)
 		}
-		if trend.costTicks[1].label != "$0.000001" || plotUSD(3, false) != "<$0.01" {
+		if len(trend.costTicks) != 2 || trend.costTicks[0].label != "$0.00" || trend.costTicks[1].label != "$0.01" || trend.buckets[0].plotTip(plotCostMetric, plotTestLabel).Rows[0].Value != "<$0.01" {
 			t.Fatalf("sub-cent pricing lost: %+v", trend.costTicks)
 		}
 	}

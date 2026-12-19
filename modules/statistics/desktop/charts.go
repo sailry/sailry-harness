@@ -336,6 +336,10 @@ type axisTick struct {
 // computeAxis builds a rounded Y axis with nice steps from [1, 2, 2.5, 5, 10]*10^k
 // and at most four divisions.
 func computeAxis(maximum uint64) (float64, []axisTick) {
+	return computeAxisWithStep(maximum, 1)
+}
+
+func computeAxisWithStep(maximum uint64, minimumStep float64) (float64, []axisTick) {
 	if maximum == 0 {
 		return 0, []axisTick{{value: 0, label: "0"}, {value: 1, label: "1"}}
 	}
@@ -350,9 +354,7 @@ func computeAxis(maximum uint64) (float64, []axisTick) {
 			break
 		}
 	}
-	if step < 1 {
-		step = 1
-	}
+	step = max(step, minimumStep)
 	divisions := max(1, int(math.Ceil(peak/step)))
 	ticks := make([]axisTick, divisions+1)
 	for i := 0; i <= divisions; i++ {
@@ -451,9 +453,10 @@ func buildTrend(days, recent []protocol.UsagePoint, unit string, offsetMinutes i
 	}
 	trend.maximum, trend.ticks = computeAxis(peak)
 	trend.requestMaximum, trend.requestTicks = computeAxis(requestPeak)
-	trend.costMaximum, trend.costTicks = computeAxis(costPeak)
+	// Keep axis labels distinct even when all charges are below one cent.
+	trend.costMaximum, trend.costTicks = computeAxisWithStep(max(costPeak, microsPerCent), microsPerCent)
 	for i, tick := range trend.costTicks {
-		trend.costTicks[i].label = plotUSD(uint64(math.Round(tick.value)), true)
+		trend.costTicks[i].label = displayUSD(uint64(math.Round(tick.value)))
 	}
 	unknown := t("composer_metric_unknown")
 	tokensLabel := t("usage_column_tokens")

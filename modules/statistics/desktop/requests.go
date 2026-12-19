@@ -36,7 +36,7 @@ type requestRowView struct {
 	id                                                string
 	cells                                             [9]requestCell
 	tsv                                               [9]string
-	project, cost                                     string
+	project                                           string
 	input, read, compactRead, write, total, reasoning string
 	postFirst, fullTPS                                string
 }
@@ -173,17 +173,12 @@ func formatRequestRows(items []protocol.UsageRequest, t translateFunc, now time.
 		firstUs := timingUs(req.FirstTokenUs)
 		elapsedUs := timingUs(req.ElapsedUs)
 
-		var cost string
 		exactCost := unknown
 		costCell := requestCell{text: unknown, tone: toneMuted, tooltip: unknown}
 		if req.UsdMicros != nil {
 			exactCost = formatExactUSD(*req.UsdMicros)
-			cost = "$" + exactCost
-			costCell = requestCell{
-				text:    "$" + formatPriceUSD(*req.UsdMicros),
-				tone:    toneNormal,
-				tooltip: exactCost,
-			}
+			amount := displayUSD(*req.UsdMicros)
+			costCell = requestCell{text: amount, tone: toneNormal, tooltip: amount}
 		}
 
 		rateText := unknown
@@ -222,8 +217,8 @@ func formatRequestRows(items []protocol.UsageRequest, t translateFunc, now time.
 
 		out[i] = requestRowView{
 			id:      fmt.Sprintf("%s:%d:%d", req.Position.Node.String(), req.Position.TimestampMs, req.Position.Sequence),
-			project: scope, cost: cost,
-			input: grouped(inputPtr), read: grouped(cachedPtr), compactRead: compactRead, write: grouped(req.CacheWrite),
+			project: scope,
+			input:   grouped(inputPtr), read: grouped(cachedPtr), compactRead: compactRead, write: grouped(req.CacheWrite),
 			total: grouped(total), reasoning: reasoning, postFirst: postFirst, fullTPS: fullTPS,
 			cells: [9]requestCell{
 				{text: whenText, tone: toneMuted, tooltip: fullTime},

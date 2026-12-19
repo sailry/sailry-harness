@@ -68,16 +68,22 @@ func ratioPercent(part, whole uint64) (float64, bool) {
 	return float64(part) * 100 / float64(whole), true
 }
 
-// formatAmountUSD formats micro-dollars to 2 decimal places by truncating via
-// exact uint64 integer division (e.g. 999999 -> "0.99").
+const microsPerCent = 10_000
+
+// Round only the displayed amount. Dividing before rounding avoids overflow.
 func formatAmountUSD(micros uint64) string {
-	return fmt.Sprintf("%d.%02d", micros/1_000_000, (micros%1_000_000)/10_000)
+	cents := micros / microsPerCent
+	if micros%microsPerCent >= microsPerCent/2 {
+		cents++
+	}
+	return fmt.Sprintf("%d.%02d", cents/100, cents%100)
 }
 
-// formatPriceUSD formats per-request micro-dollars to 4 decimal places by
-// truncating via exact uint64 integer division.
-func formatPriceUSD(micros uint64) string {
-	return fmt.Sprintf("%d.%04d", micros/1_000_000, (micros%1_000_000)/100)
+func displayUSD(micros uint64) string {
+	if micros > 0 && micros < microsPerCent {
+		return "<$0.01"
+	}
+	return "$" + formatAmountUSD(micros)
 }
 
 // formatExactUSD formats micro-dollars to full 6-decimal precision.

@@ -131,10 +131,10 @@ func renderRequestCell(c *ui.Context, row *requestRowView, column string, projec
 			text(row.cells[1].text, p.Foreground).Tooltip(row.cells[1].text)
 		}
 	case "cost":
-		if row.cost == "" {
+		if row.cells[8].tone == toneMuted {
 			text(t("usage_missing_price"), p.Warning).AlignSelf(ui.End)
 		} else {
-			text(row.cost, p.Foreground).AlignSelf(ui.End).Tooltip(row.cost)
+			text(row.cells[8].text, p.Foreground).AlignSelf(ui.End).Tooltip(row.cells[8].tooltip)
 		}
 	case "tokens":
 		colors := plotColors(c)

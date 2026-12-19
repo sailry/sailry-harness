@@ -44,15 +44,15 @@ func TestLocalesLoadWithoutCollisions(t *testing.T) {
 	}
 }
 
-func TestMicroDollarTruncation(t *testing.T) {
-	if got := formatAmountUSD(999_999); got != "0.99" {
-		t.Fatalf("formatAmountUSD(999999) = %q, want 0.99", got)
-	}
-	if got := formatAmountUSD(1_239_999); got != "1.23" {
-		t.Fatalf("formatAmountUSD(1239999) = %q, want 1.23", got)
-	}
-	if got := formatPriceUSD(123_499); got != "0.1234" {
-		t.Fatalf("formatPriceUSD(123499) = %q, want 0.1234", got)
+func TestMicroDollarDisplay(t *testing.T) {
+	for micros, want := range map[uint64]string{
+		0: "$0.00", 14: "<$0.01", 9_999: "<$0.01", 10_000: "$0.01",
+		999_999: "$1.00", 1_235_000: "$1.24", 11_677_376: "$11.68",
+		272_039_100: "$272.04", 542_794_782: "$542.79", ^uint64(0): "$18446744073709.55",
+	} {
+		if got := displayUSD(micros); got != want {
+			t.Errorf("displayUSD(%d) = %q, want %q", micros, got, want)
+		}
 	}
 	if got := formatExactUSD(999_999); got != "0.999999" {
 		t.Fatalf("formatExactUSD(999999) = %q, want 0.999999", got)
@@ -142,12 +142,12 @@ func TestComposerMetricsCompleteSession(t *testing.T) {
 		t.Fatalf("unexpected speed rows: %+v", spd.Rows)
 	}
 
-	// Cost: 999999 + 500000 = 1499999 -> truncated 1.49, plus '+' because 7 < 8 priced
+	// Cost: 999999 + 500000 = 1499999 -> rounded 1.50, plus '+' because 7 < 8 priced
 	costM, ok := findMetric(metrics, "statistics:composer_cost")
-	if !ok || costM.Order != 20 || costM.Icon != icons.DollarSign || costM.Value != "1.49+" {
+	if !ok || costM.Order != 20 || costM.Icon != icons.DollarSign || costM.Value != "1.50+" {
 		t.Fatalf("unexpected cost metric: %+v", costM)
 	}
-	if len(costM.Rows) != 2 || costM.Rows[0].Value != "$0.99" || costM.Rows[1].Value != "$0.50+" {
+	if len(costM.Rows) != 2 || costM.Rows[0].Value != "$1.00" || costM.Rows[1].Value != "$0.50+" {
 		t.Fatalf("unexpected cost rows: %+v", costM.Rows)
 	}
 

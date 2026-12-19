@@ -166,8 +166,7 @@ func distributionMetric(c *ui.Context, cell ui.Element, item breakdownItem, col 
 		if item.priced == 0 {
 			text, ink = t("usage_missing_price"), p.Warning
 		} else {
-			text = plotUSD(item.usdMicros, true)
-			tip = "$" + formatExactUSD(item.usdMicros)
+			text = displayUSD(item.usdMicros)
 		}
 	}
 	if tip == "" {

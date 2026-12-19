@@ -82,13 +82,13 @@ func TestUsageNavigationAndPricingFailureRecovery(t *testing.T) {
 	click("Priced")
 	publish()
 	frame()
-	if st.query.RequestPricing != "priced" || !tester.HasText("80 total") || !tester.HasText("Est. cost  $0.000014") {
+	if st.query.RequestPricing != "priced" || !tester.HasText("80 total") || !tester.HasText("Est. cost  <$0.01") {
 		t.Fatal("priced count or micro-dollar cost missing")
 	}
 	click("Unpriced")
 	publish()
 	frame()
-	if !tester.HasText("20 total") || tester.HasText("Est. cost  $0.000014") {
+	if !tester.HasText("20 total") || tester.HasText("Est. cost  <$0.01") {
 		t.Fatal("unpriced rows inherited the total cost")
 	}
 	click("Overview")

@@ -83,7 +83,7 @@ func TestRequestTableInteractions(t *testing.T) {
 	tester.SetLocale("en")
 	tester.Frame()
 	tester.Frame()
-	for _, text := range []string{"Example project", "$0.123456", tr("usage_missing_price"), "1,000", "301", "4.0k", "3.00 s", "1.00 s"} {
+	for _, text := range []string{"Example project", "$0.12", tr("usage_missing_price"), "1,000", "301", "4.0k", "3.00 s", "1.00 s"} {
 		if !tester.HasText(text) {
 			t.Fatalf("request row missing %q", text)
 		}
@@ -149,7 +149,7 @@ func TestRequestTableInteractions(t *testing.T) {
 		tester.SetSize(width, 520)
 		tester.Frame()
 		tester.Frame()
-		for _, label := range []string{"First model", "$0.123456", "3.00 s", "1.00 s", tokenButton, tr("usage_detail_latency"), tr("usage_next")} {
+		for _, label := range []string{"First model", "$0.12", "3.00 s", "1.00 s", tokenButton, tr("usage_detail_latency"), tr("usage_next")} {
 			bounds, ok := tester.Find(label)
 			if !ok || bounds.X < 0 || bounds.X+bounds.W > float32(width) || bounds.W == 0 {
 				t.Fatalf("at width %d, %q is outside the viewport: %+v", width, label, bounds)
