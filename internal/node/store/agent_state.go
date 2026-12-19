@@ -20,7 +20,7 @@ type AgentInvocation = contract.AgentInvocation
 
 type AgentState struct {
 	Session protocol.Session
-	// Records are shared with every state extended from this one: read-only.
+	// Records can be shared across snapshots and must stay read-only.
 	Records     []canonical.Record
 	Context     canonical.Context
 	LoadedTools []string
@@ -30,6 +30,8 @@ type AgentState struct {
 	// HistoryBytes measures stored event bodies without re-encoding them.
 	HistoryBytes uint64
 	spare        *agentStateSpare
+	// Only runtime replay snapshots may omit superseded reasoning signatures.
+	replayPrefix int
 }
 
 // A state can have several readers and independent extensions. Only one
@@ -75,6 +77,75 @@ func LoadAgentState(ctx context.Context, db *sql.Conn, session protocol.SessionI
 // History only grows within one history revision; after a rewind, or for
 // another session, everything is loaded again.
 func ExtendAgentState(ctx context.Context, db *sql.Conn, session protocol.SessionID, previous AgentState) (AgentState, int, error) {
+	// A caller requesting full history cannot reuse a reduced replay view.
+	if previous.replayPrefix != 0 {
+		previous = AgentState{}
+	}
+	return extendAgentState(ctx, db, session, previous, false)
+}
+
+// ExtendAgentReplayState keeps the runtime's history, including receipts, tool
+// pairs and usage, but not opaque reasoning signatures already replaced by a
+// readable handoff. A native-only checkpoint may still need the original
+// messages to build a handoff on a model switch.
+func ExtendAgentReplayState(ctx context.Context, db *sql.Conn, session protocol.SessionID, previous AgentState) (AgentState, error) {
+	state, _, err := extendAgentState(ctx, db, session, previous, true)
+	return state, err
+}
+
+// A checkpoint can follow records retained for replay. Stop at its boundary,
+// not at the checkpoint itself. A native window and its readable replacement
+// can share a boundary. A retreating boundary requires a full reload.
+func (s *AgentState) applyReplayCheckpoint(checkpoint *canonical.Compaction, shared int) bool {
+	start := max(0, s.replayPrefix-1)
+	prefix := s.Records[start : len(s.Records)-1]
+	index := slices.IndexFunc(prefix, func(r canonical.Record) bool { return r.ID == checkpoint.Boundary })
+	if index < 0 {
+		return s.replayPrefix == 0
+	}
+	if !checkpoint.Readable() {
+		return true
+	}
+	end := start + index + 1
+	copied := false
+	for i := s.replayPrefix; i < end; i++ {
+		message, ok := s.Records[i].Data.(*canonical.Message)
+		if !ok || message.Role != canonical.Assistant {
+			continue
+		}
+		var detached bool
+		for j, block := range message.Content {
+			thinking, ok := block.Data.(*canonical.Thinking)
+			if !ok || thinking.Signature == nil {
+				continue
+			}
+			if i >= shared {
+				// This batch has not been published yet.
+				thinking.Signature = nil
+				continue
+			}
+			if !detached {
+				if !copied {
+					s.Records = slices.Clip(slices.Clone(s.Records))
+					s.spare = nil
+					copied = true
+				}
+				clone := *message
+				clone.Content = slices.Clone(message.Content)
+				message = &clone
+				s.Records[i].Data = message
+				detached = true
+			}
+			clone := *thinking
+			clone.Signature = nil
+			message.Content[j].Data = &clone
+		}
+	}
+	s.replayPrefix = end
+	return true
+}
+
+func extendAgentState(ctx context.Context, db *sql.Conn, session protocol.SessionID, previous AgentState, replay bool) (AgentState, int, error) {
 	value := AgentState{Records: []canonical.Record{}, LoadedTools: []string{}}
 	var err error
 	value.Session, err = ReadSession(ctx, db, session)
@@ -88,6 +159,7 @@ func ExtendAgentState(ctx context.Context, db *sql.Conn, session protocol.Sessio
 	if previous.Session.ID == session && previous.history == value.history {
 		value.Records, value.sequence = slices.Clip(previous.Records), previous.sequence
 		value.HistoryBytes, value.spare = previous.HistoryBytes, previous.spare
+		value.replayPrefix = previous.replayPrefix
 		reused, captured = len(previous.Records), previous.Context.Captured
 	}
 	rows, err := db.QueryContext(ctx, "SELECT h.sequence,e.body FROM conversation_events h JOIN agent_events e ON e.sequence=h.sequence WHERE h.session=?1 AND h.sequence>?2 ORDER BY h.sequence", session.String(), value.sequence)
@@ -117,6 +189,19 @@ func ExtendAgentState(ctx context.Context, db *sql.Conn, session protocol.Sessio
 			}
 		}
 		value.HistoryBytes += uint64(len(body))
+		if replay && record.Kind == "compaction" {
+			// Release each covered segment as we read it, rather than keeping
+			// every signature alive until the last row of a long session.
+			checkpoint := record.Checkpoint()
+			value.appendRecords(added)
+			added = nil
+			if checkpoint != nil && !value.applyReplayCheckpoint(checkpoint, reused) {
+				if err := rows.Close(); err != nil {
+					return AgentState{}, 0, err
+				}
+				return extendAgentState(ctx, db, session, AgentState{}, false)
+			}
+		}
 	}
 	if err = errors.Join(rows.Err(), rows.Close()); err != nil {
 		return value, 0, err

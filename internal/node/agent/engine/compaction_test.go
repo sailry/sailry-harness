@@ -635,7 +635,7 @@ func compactionFailed(t *testing.T, f *engineFixture, record canonical.Record) p
 	return *shown
 }
 
-func compactionFixture(t *testing.T, m *scriptedModel) (*engineFixture, *execution, model.Binding, store.AgentState) {
+func compactionFixture(t testing.TB, m *scriptedModel) (*engineFixture, *execution, model.Binding, store.AgentState) {
 	t.Helper()
 	f := newFixture(t, m)
 	f.submit("Original task")

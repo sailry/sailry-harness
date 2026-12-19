@@ -598,10 +598,30 @@ func TestResponsesNativeCompaction(t *testing.T) {
 			}
 			writeSSE(writer, responsesText(inPlaceHandoff))
 		})
+		signature := "original-signature"
+		reply := canonical.NewRecord(x.inv.Run.Turn, "message", canonical.NewMessage(canonical.Assistant,
+			canonical.Block{Kind: "thinking", Data: &canonical.Thinking{Signature: &signature}},
+			canonical.Text(1, "Original answer")), f.r.clock.Now())
+		reply.Provenance.Author = "assistant"
+		if err := f.r.save(f.ctx, f.session.ID, reply); err != nil {
+			t.Fatal(err)
+		}
 		if err := compactNow(t, f, x, binding); err != nil {
 			t.Fatal(err)
 		}
 		_, opaque := latestCheckpoint(t, f)
+		storedSignature := func() *string {
+			for _, record := range f.state().Records {
+				if record.ID == reply.ID {
+					return record.Message().Content[0].Data.(*canonical.Thinking).Signature
+				}
+			}
+			t.Fatal("missing original reply")
+			return nil
+		}
+		if got := storedSignature(); got == nil || *got != signature {
+			t.Fatal("opaque checkpoint discarded the original signature")
+		}
 		languageModel, err := model.New(f.ctx, binding)
 		if err != nil {
 			t.Fatal(err)
@@ -620,6 +640,9 @@ func TestResponsesNativeCompaction(t *testing.T) {
 			t.Fatal("the lazy handoff did not summarize the replaced history on the new model")
 		}
 		_, readable := latestCheckpoint(t, f)
+		if storedSignature() != nil {
+			t.Fatal("readable handoff retained the original signature in memory")
+		}
 		if !readable.Readable() || readable.Boundary != opaque.Boundary || readable.Native == nil || string(readable.Native.Items) != string(opaque.Native.Items) {
 			t.Fatal("the readable checkpoint lost its boundary or the window")
 		}
