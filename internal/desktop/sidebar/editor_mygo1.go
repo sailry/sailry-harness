@@ -69,7 +69,12 @@ func (s *State) editorDialog(c *ui.Context) {
 				kit.DialogBody(c).Key("body").Style(st.Grow(1), st.Shrink(1), st.Gap(12)).Children(func() {
 					if f.clone {
 						source := ui.NewSignal(e.Clone)
-						ui.Watch(source.Get, func(next, _ int) { e.Clone = next; s.Refresh() })
+						ui.Watch(source.Get, func(next, _ int) {
+							if next != e.Clone {
+								e.Clone = next
+								s.Refresh()
+							}
+						})
 						kit.Segmented(c, "source", source, []string{i18n.T(c, "project_local"), i18n.T(c, "project_clone")}, kit.SegmentedProps{Block: true, Disabled: e.Pending})
 					}
 					kit.Field(c, "name", i18n.T(c, "project_name"), "", func() {
@@ -83,6 +88,10 @@ func (s *State) editorDialog(c *ui.Context) {
 						kit.Field(c, "host", i18n.T(c, "project_host"), "", func() {
 							host := ui.NewSignal(e.host)
 							ui.Watch(host.Get, func(next, _ string) {
+								// Watch also runs when switching sources remounts the host field.
+								if next == e.host {
+									return
+								}
 								e.host = next
 								e.Path, e.other = "", ""
 								if e.Project == nil && !s.hostCanClone(next) {
