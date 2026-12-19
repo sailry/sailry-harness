@@ -391,17 +391,19 @@ func peerStatusPriority(status string) int {
 
 func (r *Runtime) buildContextPeers(parent protocol.Session, primaryStats *conversation.ContextStats) []conversation.ContextMeterPeer {
 	snap := r.snapshot()
-	var children []protocol.Session
+	// Sort and group references into the immutable snapshot, not copies of
+	// entire sessions. Only child IDs escape into the selection callbacks.
+	var children []*protocol.Session
 	for i := range snap.Sessions {
 		s := &snap.Sessions[i]
 		if s.Delegation != nil && *s.Delegation != nil && (**s.Delegation).Session == parent.ID {
-			children = append(children, *s)
+			children = append(children, s)
 		}
 	}
 	if len(children) == 0 {
 		return nil
 	}
-	slices.SortStableFunc(children, func(a, b protocol.Session) int {
+	slices.SortStableFunc(children, func(a, b *protocol.Session) int {
 		return cmp.Compare(a.CreationOrder, b.CreationOrder)
 	})
 	pRoleID, pAvatar, pName, _ := r.sessionRoleMeta(parent)
@@ -411,7 +413,7 @@ func (r *Runtime) buildContextPeers(parent protocol.Session, primaryStats *conve
 		avatar   string
 		name     string
 		primary  bool
-		sessions []protocol.Session
+		sessions []*protocol.Session
 	}
 	primaryGroup := &botGroup{
 		key:     "primary",
@@ -423,7 +425,7 @@ func (r *Runtime) buildContextPeers(parent protocol.Session, primaryStats *conve
 	groups := make([]*botGroup, 0, 6)
 	byRole := make(map[string]*botGroup, 6)
 	for _, child := range children {
-		rid := sessionDelegatedRole(child)
+		rid := sessionDelegatedRole(*child)
 		// Ad-hoc subagents without a role (or delegated to the parent's own role)
 		// belong to the parent Bot rather than spawning extra phantom avatars.
 		if rid == (protocol.RoleID{}) || rid.String() == pRoleID {
@@ -454,12 +456,12 @@ func (r *Runtime) buildContextPeers(parent protocol.Session, primaryStats *conve
 		return nil
 	}
 
-	collectChildProtos := func(sessions []protocol.Session) (loadedSess []protocol.Session, loadedProtos []*protocol.ConversationStatistics, allIDs []protocol.SessionID, status string, anyLoading bool, latestModel string) {
+	collectChildProtos := func(sessions []*protocol.Session) (loadedSess []protocol.Session, loadedProtos []*protocol.ConversationStatistics, allIDs []protocol.SessionID, status string, anyLoading bool, latestModel string) {
 		status = "idle"
 		for _, child := range sessions {
 			childID := child.ID
 			allIDs = append(allIDs, childID)
-			if st := sessionPeerStatus(child); peerStatusPriority(st) > peerStatusPriority(status) {
+			if st := sessionPeerStatus(*child); peerStatusPriority(st) > peerStatusPriority(status) {
 				status = st
 			}
 			if child.Config.Model != "" {
@@ -483,7 +485,7 @@ func (r *Runtime) buildContextPeers(parent protocol.Session, primaryStats *conve
 			}
 			if protoStat != nil {
 				loadedProtos = append(loadedProtos, protoStat)
-				loadedSess = append(loadedSess, child)
+				loadedSess = append(loadedSess, *child)
 			}
 		}
 		return
@@ -517,6 +519,7 @@ func (r *Runtime) buildContextPeers(parent protocol.Session, primaryStats *conve
 				merged.Complete = primaryStats.Complete
 				merged.CurrentInput = primaryStats.CurrentInput
 				merged.CurrentCached = primaryStats.CurrentCached
+				merged.PreviousCacheRate = primaryStats.PreviousCacheRate
 				merged.LastCompaction = primaryStats.LastCompaction
 				primaryMerged = merged
 			}
@@ -596,6 +599,7 @@ func (r *Runtime) aggregateBotContextStats(sessions []protocol.Session, protos [
 	base.RunCount = runCount
 	cacheComplete := runCount == len(protos)
 	if !cacheComplete {
+		base.PartialTokens = true
 		base.Cached = nil
 	}
 	if len(protos) == 1 {
@@ -622,11 +626,13 @@ func (r *Runtime) aggregateBotContextStats(sessions []protocol.Session, protos [
 
 	for i, s := range protos {
 		if s == nil {
+			base.PartialTokens = true
 			cacheComplete = false
 			continue
 		}
 		sess := sessions[i]
 		cs := contextStats(s, sess.Config.Model, r.modelWindowLimit(sess.Config.Provider, sess.Config.Model), false)
+		base.PartialTokens = base.PartialTokens || cs.PartialTokens
 		totalTurns += s.Turns
 		recentTurns = s.Turns
 		if s.Cost != nil && s.Cost.Responses == s.Responses {
@@ -796,21 +802,18 @@ func contextStats(s *protocol.ConversationStatistics, model string, limit uint32
 	if s.Cost != nil && s.Cost.Responses == s.Responses {
 		d.Cost = fmt.Sprintf("%d.%02d", s.Cost.UsdMicros/1_000_000, s.Cost.UsdMicros%1_000_000/10_000)
 	}
+	d.PartialTokens = s.IncompleteTokenResponses > 0 || (s.Responses > 0 && s.Usage == nil)
 	if u := s.Usage; u != nil {
 		d.Input, d.Output = &u.Input, &u.Output
-		if o.CacheRead != nil && *o.CacheRead <= u.Input && s.IncompleteTokenResponses == 0 {
+		if o.CacheRead != nil && *o.CacheRead <= u.Input && !d.PartialTokens {
 			d.Cached = o.CacheRead
 		}
 	}
-	if len(o.Recent) > 0 {
-		attempts := o.Recent[len(o.Recent)-1].Attempts
-		if len(attempts) > 0 {
-			last := attempts[len(attempts)-1]
-			if u := last.Usage; u != nil {
-				d.CurrentInput = &u.Input
-				if last.CacheReported && u.CachedInput <= u.Input {
-					d.CurrentCached = &u.CachedInput
-				}
+	if n := len(o.Recent); n > 0 {
+		d.CurrentInput, d.CurrentCached = requestCache(o.Recent[n-1].Attempts)
+		if n > 1 && d.CurrentCached != nil {
+			if rate, ok := conversation.CacheHitRate(requestCache(o.Recent[n-2].Attempts)); ok {
+				d.PreviousCacheRate = &rate
 			}
 		}
 	}
@@ -909,6 +912,22 @@ func contextStats(s *protocol.ConversationStatistics, model string, limit uint32
 	return d
 }
 
+// requestCache only uses the last attempt of this request, not a retry's
+// predecessor or the last request that happened to report a cache read.
+func requestCache(attempts []protocol.ConversationObservationAttempt) (input, cached *uint64) {
+	if len(attempts) == 0 {
+		return nil, nil
+	}
+	last := &attempts[len(attempts)-1]
+	if u := last.Usage; u != nil {
+		input = &u.Input
+		if last.CacheReported && u.CachedInput <= u.Input {
+			cached = &u.CachedInput
+		}
+	}
+	return input, cached
+}
+
 func modelTPS(outputTokens, elapsedUs uint64) float64 {
 	return float64(outputTokens) * 1_000_000 / float64(elapsedUs)
 }
@@ -921,7 +940,7 @@ var contextCategories = []struct {
 	chart int
 }{
 	{"system", "meter_system", 4}, {"tools", "meter_tools", 1}, {"user", "meter_user", 3}, {"skills", "meter_skills", 5},
-	{"injected", "meter_injected", 4}, {"assistant", "meter_assistant", 2}, {"results", "meter_results", 3},
+	{"injected", "meter_injected", 7}, {"assistant", "meter_assistant", 2}, {"results", "meter_results", 6},
 }
 
 // identifiedMethod is the estimate of the source text a category's content

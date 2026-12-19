@@ -611,17 +611,6 @@ func renderTurnsPopoverBody(c *ui.Context, d *ContextStats) {
 	} else if d.Turns != nil {
 		avgTurns = totalTurns
 	}
-	totalTokens := contextUnknown
-	if d.Input != nil || d.Output != nil {
-		var n uint64
-		if d.Input != nil {
-			n += *d.Input
-		}
-		if d.Output != nil {
-			n += *d.Output
-		}
-		totalTokens = Count(int(n))
-	}
 	// Fixed 2x2 grid matching TPS popover height so switching Bots never jumps vertically.
 	ui.Column(c.Key("turns-body")).FillWidth().Padding(14, 0).Gap(8).Children(func() {
 		renderTelemetryTileRow(c, "turns-row-1", [2][2]string{
@@ -630,7 +619,7 @@ func renderTurnsPopoverBody(c *ui.Context, d *ContextStats) {
 		})
 		renderTelemetryTileRow(c, "turns-row-2", [2][2]string{
 			{i18n.T(c, "meter_total_turns"), totalTurns},
-			{i18n.T(c, "composer_tokens"), totalTokens},
+			{i18n.T(c, "composer_tokens"), d.totalTokens()},
 		})
 	})
 }

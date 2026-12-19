@@ -386,14 +386,12 @@ func stepTip(c *ui.Context, step *ContextStep) kit.ChartTip {
 	return tip
 }
 
-// contextUsage is the session's tokens: input, output and the cache hit
-// with its bar, then the tool calls and the subagents, each opening its
-// list.
+// contextUsage shows the session's tokens, input cache breakdown, tool calls
+// and subagents.
 func contextUsage(c *ui.Context, s *ContextMeterState, d *ContextStats) {
-	if d.Input == nil && d.Output == nil && d.ToolCalls == nil && d.Children == 0 {
+	if d.Input == nil && d.Output == nil && d.CurrentCached == nil && d.ToolCalls == nil && d.Children == 0 {
 		return
 	}
-	p := theme.Of(c)
 	var aside []string
 	if d.Turns != nil {
 		aside = append(aside, strings.ReplaceAll(i18n.T(c, "meter_turns"), "%{count}", Count(int(*d.Turns))))
@@ -405,9 +403,8 @@ func contextUsage(c *ui.Context, s *ContextMeterState, d *ContextStats) {
 		if n == nil {
 			return ""
 		}
-		return Count(int(*n))
+		return d.usageCount(*n)
 	}
-	hit, hasHit := CacheHitRate(d.Input, d.Cached)
 	outputNote := i18n.T(c, "meter_output_note")
 	if d.Reasoning != nil {
 		outputNote = i18n.T(c, "meter_reasoning") + " " + Count(int(*d.Reasoning))
@@ -416,15 +413,12 @@ func contextUsage(c *ui.Context, s *ContextMeterState, d *ContextStats) {
 		{label: i18n.T(c, "meter_input"), value: count(d.Input), note: i18n.T(c, "meter_input_note")},
 		{label: i18n.T(c, "meter_output"), value: count(d.Output), note: outputNote},
 	}
-	if hasHit {
-		figures = append(figures, contextFigure{label: i18n.T(c, "meter_cache_hit"), value: CacheHitLabel(hit),
-			note: i18n.T(c, "meter_cache_read") + " " + Count(int(*d.Cached))})
+	if d.Input != nil && d.Output != nil {
+		figures = append(figures, contextFigure{label: i18n.T(c, "meter_tokens"), value: d.totalTokens()})
 	}
 	contextSection(c, "usage", i18n.T(c, "meter_session_usage"), strings.Join(aside, " · "), false, func() {
 		contextFigures(c, "usage", 20, figures)
-		if hasHit {
-			contextBar(c.Key("cache"), i18n.T(c, "meter_cache_hit"), 100, []barPart{{hit, p.Success}})
-		}
+		contextCache(c, d)
 		if d.ToolCalls == nil && d.Children == 0 {
 			return
 		}
@@ -447,6 +441,46 @@ func contextUsage(c *ui.Context, s *ContextMeterState, d *ContextStats) {
 				})
 			}
 		})
+	})
+}
+
+// contextCache partitions input, never total tokens. The session rate uses
+// the totals across requests, not an average of recent percentages.
+func contextCache(c *ui.Context, d *ContextStats) {
+	current, hasCurrent := CacheHitRate(d.CurrentInput, d.CurrentCached)
+	if d.Input == nil && !hasCurrent {
+		return
+	}
+	rate, hits, misses := contextUnknown, contextUnknown, contextUnknown
+	rateNote := i18n.T(c, "meter_input_note")
+	if !d.PartialTokens && d.Input != nil && d.Cached != nil && *d.Cached <= *d.Input {
+		hits, misses = fmt.Sprint(*d.Cached), fmt.Sprint(*d.Input-*d.Cached)
+		if hit, ok := CacheHitRate(d.Input, d.Cached); ok {
+			rate = CacheHitLabel(hit)
+			rateNote = fmt.Sprintf("%s / %s: %d / %d", i18n.T(c, "meter_cache_read"), i18n.T(c, "meter_input"), *d.Cached, *d.Input)
+			contextBar(c.Key("cache"), i18n.T(c, "meter_cache_hit"), 100, []barPart{{hit, theme.Of(c).Success}})
+		}
+	}
+	ui.Column(c.Key("cache-rows")).FillWidth().Children(func() {
+		if d.Input != nil {
+			note := i18n.T(c, "meter_input_note")
+			contextRow(c.Key("rate"), i18n.T(c, "composer_cache_hit"), rate, 0, rateNote)
+			contextRow(c.Key("hits"), i18n.T(c, "meter_cache_hit"), hits, 0, note)
+			// The statistics module owns the uncached-input label. Standalone
+			// meters can still name the quantity using the shared catalog.
+			uncached, ok := i18n.Lookup(c, "composer_uncached_input")
+			if !ok {
+				uncached = i18n.T(c, "meter_input") + " − " + i18n.T(c, "meter_cache_read")
+			}
+			contextRow(c.Key("misses"), uncached, misses, 0, note)
+		}
+		if hasCurrent {
+			value := CacheHitLabel(current)
+			if previous := d.PreviousCacheRate; previous != nil {
+				value = CacheHitLabel(*previous) + " → " + value
+			}
+			contextRow(c.Key("recent"), i18n.T(c, "meter_basis_observed"), value, 0, i18n.T(c, "composer_cache_hit"))
+		}
 	})
 }
 

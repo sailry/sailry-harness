@@ -133,7 +133,7 @@ func TestContextMeterExpands(t *testing.T) {
 		}
 	}
 	for _, want := range []string{"claude-sonnet-5-5", "47.2k", "/ 1M", "4.7%", "Until compaction 752.8k", "Output reserve 128k",
-		"2 turns · ≈ $0.14", "102.7k", "222", "50%", "1.74 s", "3.81 s", "14.37 s", "12.19 s", "TPS 18.8 tok/s"} {
+		"2 turns · ≈ $0.14", "102.7k", "222", "102.9k", "50%", "51350", "60%", "1.74 s", "3.81 s", "14.37 s", "12.19 s", "TPS 18.8 tok/s"} {
 		if !slices.Contains(texts, want) {
 			t.Errorf("the details lack %q: %q", want, texts)
 		}
@@ -197,6 +197,51 @@ func TestContextMeterCacheMeasurements(t *testing.T) {
 			shown := slices.ContainsFunc(tt.Texts(), func(text string) bool { return strings.HasPrefix(text, "Cache hit") })
 			if tc.want == "" && shown || tc.want != "" && !tt.HasText(tc.want) {
 				t.Errorf("want cache note %q: %q", tc.want, tt.Texts())
+			}
+		})
+	}
+}
+
+func TestContextMeterSessionCache(t *testing.T) {
+	for _, tc := range []struct {
+		name               string
+		input, cached      *uint64
+		partial            bool
+		rate, hits, misses string
+		total              string
+	}{
+		{"weighted", amount(150), amount(60), false, "40%", "60", "90", "172"},
+		{"no reads", amount(150), amount(0), false, "0.0%", "0", "150", "172"},
+		{"all cached", amount(150), amount(150), false, "100%", "150", "0", "172"},
+		{"zero denominator", amount(0), amount(0), false, "—", "0", "0", "22"},
+		{"unreported", amount(150), nil, false, "—", "—", "—", "172"},
+		{"impossible", amount(150), amount(151), false, "—", "—", "—", "172"},
+		{"incomplete", amount(150), amount(60), true, "—", "—", "—", "≥ 172"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			previous := 60.0
+			d := &conversation.ContextStats{
+				Input: tc.input, Cached: tc.cached, Output: amount(22), Reasoning: amount(20), PartialTokens: tc.partial,
+				CurrentInput: amount(50), CurrentCached: amount(0), PreviousCacheRate: &previous,
+			}
+			tt := meterTester(t, &conversation.ContextMeterState{Open: true, Expanded: true}, d)
+			meterSettle(tt)
+			texts := "\n" + strings.Join(tt.Texts(), "\n") + "\n"
+			for label, value := range map[string]string{
+				"Cache hit rate": tc.rate, "Cache hit": tc.hits, "Input − Cache read": tc.misses,
+				"Last model call": "60% → 0.0%", "Tokens": tc.total,
+			} {
+				if !strings.Contains(texts, "\n"+label+"\n"+value+"\n") {
+					t.Errorf("missing %q = %q in %q", label, value, texts)
+				}
+			}
+			if _, ok := tt.AccessByRole(ui.RoleGroup, i18n.In("en", "meter_cache_hit")); ok != (tc.rate != "—") {
+				t.Errorf("cache bar present = %v, rate %s", ok, tc.rate)
+			}
+			d.CurrentCached = nil
+			meterSettle(tt)
+			if tt.HasText(i18n.In("en", "meter_basis_observed")) || tt.HasText("60% → 0.0%") {
+				t.Errorf("missing latest measurement kept stale request data: %q", tt.Texts())
 			}
 		})
 	}
@@ -421,7 +466,7 @@ func TestSimpleContextMeterShowsCoreUsageWithoutDetailsToggle(t *testing.T) {
 	tt := meterTester(t, s, d)
 	meterSettle(tt)
 	for _, want := range []string{
-		"$0.08",
+		"$0.08", "50%", "51350", "60%",
 		i18n.In("en", "composer_tokens"),
 		i18n.In("en", "meter_cost"),
 		i18n.In("en", "meter_speed"),

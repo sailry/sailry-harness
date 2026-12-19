@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/sailry/sailry-harness/internal/client"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/preferences"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
@@ -112,8 +113,38 @@ func TestContextStatsUnknownCacheUsage(t *testing.T) {
 	s.Observations.CacheRead = &s.Usage.CachedInput
 	s.IncompleteTokenResponses = 1
 	partial := contextStats(s, "sonnet", 0, false)
-	if partial.CurrentInput != nil || partial.CurrentCached != nil || partial.Cached != nil || partial.Input == nil || *partial.Input != 102_700 {
+	if !partial.PartialTokens || partial.CurrentInput != nil || partial.CurrentCached != nil || partial.Cached != nil || partial.Input == nil || *partial.Input != 102_700 {
 		t.Fatalf("incomplete token coverage: %+v", partial)
+	}
+}
+
+func TestContextStatsPreviousRequestCache(t *testing.T) {
+	s := meterStatistics()
+	recent := s.Observations.Recent
+	previous := &recent[len(recent)-2]
+	previous.Attempts = []protocol.ConversationObservationAttempt{
+		{CacheReported: true, Usage: &protocol.ConversationUsage{Input: 100, CachedInput: 80}},
+		{CacheReported: true, Usage: &protocol.ConversationUsage{Input: 200, CachedInput: 50}},
+	}
+	recent[1].Attempts = previous.Attempts[:1]
+	d := contextStats(s, "sonnet", 0, false)
+	if d.PreviousCacheRate == nil || *d.PreviousCacheRate != 25 || d.CurrentCached == nil || *d.CurrentCached != 27_000 || d.Cached == nil || *d.Cached != 51_350 {
+		t.Fatalf("expected separate previous, current and session measurements: %+v", d)
+	}
+	for _, last := range []protocol.ConversationObservationAttempt{
+		{Usage: &protocol.ConversationUsage{Input: 100}},
+		{CacheReported: true, Usage: &protocol.ConversationUsage{}},
+		{CacheReported: true, Usage: &protocol.ConversationUsage{Input: 10, CachedInput: 11}},
+		{CacheReported: true},
+	} {
+		previous.Attempts[1] = last
+		if contextStats(s, "sonnet", 0, false).PreviousCacheRate != nil {
+			t.Errorf("invalid previous request fell back to an earlier measurement: %+v", last)
+		}
+	}
+	s.Observations.Recent = recent[len(recent)-1:]
+	if contextStats(s, "sonnet", 0, false).PreviousCacheRate != nil {
+		t.Fatal("used an attempt within a single request as a previous request")
 	}
 }
 
@@ -314,6 +345,61 @@ func TestPruneSessionsClearsPeerStatsAndUpdatesRevision(t *testing.T) {
 	}
 }
 
+// Exercise the projection on a meter cache miss, without a transport or UI loop.
+func meterPeerFixture(mixed bool) (*Runtime, protocol.Session) {
+	parent := protocol.Session{ID: protocol.SessionID{1}}
+	snapshot := protocol.DefaultSnapshot()
+	snapshot.Sessions = append(snapshot.Sessions, parent)
+	for i := 16; i > 0; i-- {
+		origin := &protocol.Delegation{Session: parent.ID}
+		if mixed && i%2 == 0 {
+			origin.Role = pointer(protocol.RoleID{2})
+		}
+		child := protocol.Session{ID: protocol.SessionID{byte(i + 1)}, CreationOrder: uint64(i), Delegation: &origin}
+		child.Config.Model = "earlier"
+		if i == 16 {
+			child.Config.Model = "latest"
+		}
+		snapshot.Sessions = append(snapshot.Sessions, child)
+	}
+	controller := client.New(&conversationTestTransport{})
+	return &Runtime{controller: controller, snapshotRead: true, snapshotRevision: controller.Revision(), snapshotCopy: snapshot}, parent
+}
+
+func TestContextMeterPeerGrouping(t *testing.T) {
+	r, parent := meterPeerFixture(false)
+	if peers := r.buildContextPeers(parent, nil); peers != nil {
+		t.Fatal("ad-hoc children added an avatar switcher")
+	}
+	r, parent = meterPeerFixture(true)
+	peers := r.buildContextPeers(parent, nil)
+	if len(peers) != 2 || !peers[0].Primary || peers[0].RunCount != 9 || peers[1].RunCount != 8 || peers[1].Model != "latest" {
+		t.Fatalf("unexpected meter grouping or order: %+v", peers)
+	}
+	if r.snapshot().Sessions[1].CreationOrder != 16 {
+		t.Fatal("grouping reordered the shared snapshot")
+	}
+	r.peerStats = map[protocol.SessionID]*peerStatsEntry{
+		{17}: {statistics: meterStatistics()},
+	}
+	peers = r.buildContextPeers(parent, nil)
+	if len(peers) != 2 || peers[1].Stats == nil || peers[1].Stats.RunCount != 8 || peers[1].Stats.Cached != nil {
+		t.Fatal("partial specialist statistics lost their group or claimed full cache coverage")
+	}
+}
+
+func BenchmarkContextMeterPeers(b *testing.B) {
+	for _, name := range []string{"primary", "mixed"} {
+		b.Run(name, func(b *testing.B) {
+			r, parent := meterPeerFixture(name == "mixed")
+			b.ReportAllocs()
+			for b.Loop() {
+				r.buildContextPeers(parent, nil)
+			}
+		})
+	}
+}
+
 func TestBotCacheCoverage(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		inventory, history := liveChildFixture()
@@ -327,7 +413,7 @@ func TestBotCacheCoverage(t *testing.T) {
 		if merged.Input == nil || *merged.Input != 150 || merged.Cached == nil || *merged.Cached != 60 {
 			t.Fatalf("explicit zero did not contribute to total input: %+v", merged)
 		}
-		if r.aggregateBotContextStats(sessions[:1], loaded[:1], 2).Cached != nil {
+		if partial := r.aggregateBotContextStats(sessions[:1], loaded[:1], 2); !partial.PartialTokens || partial.Cached != nil {
 			t.Fatal("showed group cache reads before all runs loaded")
 		}
 		a.Observations.CacheRead = nil

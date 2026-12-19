@@ -72,11 +72,7 @@ func ContextMeterDisclosure(c *ui.Context, d *ContextStats, open *bool) {
 			kit.InspectorLabel(c, button).Children(func() {
 				heading()
 				if hasLimit {
-					ui.Row(c.Key("track")).FillWidth().Height(5).Radius(2.5).Clip().Background(p.Muted).Children(func() {
-						if *d.Tokens > 0 {
-							ui.Box(c.Key("used")).WidthPercent(float32(min(100, d.percent()))).FillHeight().Radius(2.5).Background(p.Primary)
-						}
-					})
+					contextOverviewTrack(c, d, parts, 5)
 				}
 			})
 			if !*open {
@@ -94,24 +90,7 @@ func ContextMeterDisclosure(c *ui.Context, d *ContextStats, open *bool) {
 			heading()
 		}
 		if open == nil && hasLimit {
-			ui.Row(c.Key("track")).FillWidth().Height(8).Radius(4).Clip().Background(p.Muted).Children(func() {
-				if *d.Tokens == 0 {
-					return
-				}
-				// Keep the measured width exact. Unattributed usage retains
-				// the primary color, and estimates cannot overrun the fill.
-				ui.Row(c.Key("used")).WidthPercent(float32(min(100, d.percent()))).FillHeight().Background(p.Primary).Children(func() {
-					var sum float64
-					for _, part := range parts {
-						sum += float64(*part.Tokens)
-					}
-					total := max(float64(*d.Tokens), sum)
-					for _, part := range parts {
-						share := float32(100 * float64(*part.Tokens) / total)
-						ui.Box(c.Key(part.Key)).WidthPercent(share).FillHeight().Background(chartColor(p, part.Chart))
-					}
-				})
-			})
+			contextOverviewTrack(c, d, parts, 8)
 		}
 		for i := 0; i < len(parts); i += 2 {
 			ui.Row(c.Key(i)).FillWidth().Gap(14).Children(func() {
@@ -133,6 +112,32 @@ func ContextMeterDisclosure(c *ui.Context, d *ContextStats, open *bool) {
 	})
 }
 
+// The reported occupancy sets the fill width. Scale category estimates
+// together if their sum exceeds it, without changing the legend's counts.
+func contextOverviewTrack(c *ui.Context, d *ContextStats, parts []ContextPart, height float32) {
+	p := theme.Of(c)
+	ui.Row(c.Key("track")).FillWidth().Height(height).Radius(height / 2).Clip().Background(p.Muted).Children(func() {
+		if *d.Tokens == 0 {
+			return
+		}
+		used := ui.Row(c.Key("used")).WidthPercent(float32(min(100, d.percent()))).FillHeight().Radius(height / 2).Clip()
+		if len(parts) == 0 {
+			used.Background(p.Primary)
+			return
+		}
+		var total float64
+		for _, part := range parts {
+			total += float64(*part.Tokens)
+		}
+		used.Children(func() {
+			for _, part := range parts {
+				share := float32(100 * float64(*part.Tokens) / total)
+				ui.Box(c.Key(part.Key)).WidthPercent(share).FillHeight().Background(chartColor(p, part.Chart))
+			}
+		})
+	})
+}
+
 // ContextStats.Parts spans multiple requests. Only the most recent step
 // can explain the current window, and it may lag behind a model switch.
 func currentContextParts(d *ContextStats) []ContextPart {
@@ -146,10 +151,15 @@ func currentContextParts(d *ContextStats) []ContextPart {
 		return nil
 	}
 	var parts []ContextPart
+	other := *d.Tokens
 	for _, part := range last.Parts {
 		if part.Key != "" && part.Tokens != nil && *part.Tokens > 0 {
 			parts = append(parts, part)
+			other -= min(other, *part.Tokens)
 		}
+	}
+	if len(parts) > 0 && other > 0 {
+		parts = append(parts, ContextPart{Key: "meter_other", Tokens: &other, Chart: 8})
 	}
 	return parts
 }

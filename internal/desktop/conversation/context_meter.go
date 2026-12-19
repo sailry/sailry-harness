@@ -37,6 +37,11 @@ type ContextStats struct {
 	// Total input includes cache reads. Current counts describe one request;
 	// Input and Cached cover the session.
 	CurrentInput, CurrentCached *uint64
+	// PreviousCacheRate is the preceding request's measured percentage in
+	// the same session, never a fallback to an older sample or another run.
+	PreviousCacheRate *float64
+	// Token counts are lower bounds if some responses or runs are missing.
+	PartialTokens bool
 
 	Turns                            *uint64
 	Cost                             string
@@ -306,17 +311,7 @@ func renderSimpleContextBody(c *ui.Context, d *ContextStats, quotaMetrics []Metr
 	p := theme.Of(c)
 	key, _ := d.State()
 	percent := d.percent()
-	tokens := contextUnknown
-	if d.Input != nil || d.Output != nil {
-		var n uint64
-		if d.Input != nil {
-			n += *d.Input
-		}
-		if d.Output != nil {
-			n += *d.Output
-		}
-		tokens = Count(int(n))
-	}
+	tokens := d.totalTokens()
 	cost := strings.TrimSpace(d.Cost)
 	if cost == "" {
 		cost = contextUnknown
@@ -388,6 +383,7 @@ func renderSimpleContextBody(c *ui.Context, d *ContextStats, quotaMetrics []Metr
 			})
 		})
 
+		contextCache(c, d)
 		if len(quotaMetrics) > 0 {
 			ui.Divider(c.Key("quota-div")).Background(p.Border)
 			renderQuotaPopoverBody(c, quotaMetrics)
@@ -512,7 +508,7 @@ func contextSummary(c *ui.Context, s *ContextMeterState, d *ContextStats) {
 // the output speed, the turns and the tokens.
 func contextPace(c *ui.Context, d *ContextStats) {
 	p := theme.Of(c)
-	first, speed, turns, tokens := contextUnknown, contextUnknown, contextUnknown, contextUnknown
+	first, speed, turns := contextUnknown, contextUnknown, contextUnknown
 	if d.FirstToken != nil {
 		first = contextDuration(c, *d.FirstToken)
 	}
@@ -522,19 +518,9 @@ func contextPace(c *ui.Context, d *ContextStats) {
 	if d.Turns != nil {
 		turns = fmt.Sprint(*d.Turns)
 	}
-	if d.Input != nil || d.Output != nil {
-		var n uint64
-		if d.Input != nil {
-			n += *d.Input
-		}
-		if d.Output != nil {
-			n += *d.Output
-		}
-		tokens = Count(int(n))
-	}
 	tiles := [4][2]string{
 		{i18n.T(c, "meter_first_response"), first}, {contextTPSLabel, speed},
-		{i18n.T(c, "composer_turns"), turns}, {i18n.T(c, "composer_tokens"), tokens},
+		{i18n.T(c, "composer_turns"), turns}, {i18n.T(c, "composer_tokens"), d.totalTokens()},
 	}
 	ui.Column(c.Key("pace")).FillWidth().Gap(8).Children(func() {
 		for row := 0; row < 4; row += 2 {
@@ -586,6 +572,28 @@ func meterFigures(c *ui.Context, set MetricSet) {
 			}
 		})
 	}
+}
+
+// Cached input and reasoning are subsets, not additional tokens.
+func (d *ContextStats) totalTokens() string {
+	if d.Input == nil && d.Output == nil {
+		return contextUnknown
+	}
+	var n uint64
+	if d.Input != nil {
+		n += *d.Input
+	}
+	if d.Output != nil {
+		n += *d.Output
+	}
+	return d.usageCount(n)
+}
+
+func (d *ContextStats) usageCount(n uint64) string {
+	if d.PartialTokens {
+		return fmt.Sprintf("≥ %d", n)
+	}
+	return Count(int(n))
 }
 
 // CacheHitRate returns the percentage of input tokens read from cache.
