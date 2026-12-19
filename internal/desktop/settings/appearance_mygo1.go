@@ -24,6 +24,7 @@ const (
 // Look is the appearance the Appearance page edits: UI state of the app,
 // which a backend would persist as the reference's preferences.
 type Look struct {
+	Changed     func()
 	Live        bool
 	Busy        bool // the update check is running
 	Actions     *AppearanceActions
@@ -48,6 +49,11 @@ const ThemePreviewHeight = 96
 // installed themes with their update and import actions, and whether the
 // new session page is compact.
 func appearance(c *ui.Context, look Look, m *Model) {
+	changed := func() {
+		if look.Changed != nil {
+			look.Changed()
+		}
+	}
 	kit.Group(c, "interface", i18n.T(c, "settings_interface"), "", nil, func() {
 		kit.Card(c, func() {
 			chosen := int(*look.Mode)
@@ -55,24 +61,25 @@ func appearance(c *ui.Context, look Look, m *Model) {
 			kit.SegmentedRow(c, "mode", i18n.T(c, "appearance_mode"), "", mode,
 				i18n.T(c, "appearance_system"), i18n.T(c, "appearance_light"), i18n.T(c, "appearance_dark")).OnChange(func() {
 				*look.Mode = theme.Mode(mode.Peek())
+				changed()
 			})
 			levels := make([]string, len(preferences.ViewZoomLevels))
 			for i, level := range preferences.ViewZoomLevels {
 				levels[i] = strconv.Itoa(int(level)) + "%"
 			}
-			kit.SegmentedRow(c, "view-size", i18n.T(c, "settings_view_size"), "", bind(&m.ViewZoom), levels...)
+			kit.SegmentedRow(c, "view-size", i18n.T(c, "settings_view_size"), "", bind(&m.ViewZoom, changed), levels...)
 			title := i18n.T(c, "settings_message_text_size")
 			kit.WideRow(c, "text-size", title, "", func() {
 				p := theme.Of(c)
 				ui.Row().Style(style.Width(style.Fill), style.Gap(12), style.Align(style.Center)).Children(func() {
-					textSize := bind(&m.TextSize)
+					textSize := bind(&m.TextSize, changed)
 					ui.StepSlider(textSize, MinTextSize, MaxTextSize, 1).Key("slider").Label(title).Style(style.Grow(1), style.Shrink(1), style.MinWidth(0))
 					ui.Text(func() string { return fmt.Sprintf("%dpx", int(textSize.Get()+0.5)) }).Style(style.FontSize(kit.RowFont), style.FontFeatures("tnum"), style.Width(40), style.TextAlign(style.End), style.TextColor(p.SurfaceForeground))
 				})
 			})
-			kit.SwitchRow(c, "effects", i18n.T(c, "appearance_effects"), "", bind(look.Effects))
+			kit.SwitchRow(c, "effects", i18n.T(c, "appearance_effects"), "", bind(look.Effects, changed))
 			if look.WelcomeCompact != nil {
-				kit.SwitchRow(c, "welcome-compact", i18n.T(c, "appearance_welcome_compact"), i18n.T(c, "appearance_welcome_compact_detail"), bind(look.WelcomeCompact))
+				kit.SwitchRow(c, "welcome-compact", i18n.T(c, "appearance_welcome_compact"), i18n.T(c, "appearance_welcome_compact_detail"), bind(look.WelcomeCompact, changed))
 			}
 		})
 	})

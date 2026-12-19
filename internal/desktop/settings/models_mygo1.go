@@ -136,6 +136,9 @@ func LocalModelLibrary(c *ui.Context, m *Model, lm *LocalModels, title, label, e
 				locked := lm.Enabled.Pending
 				installed := lm.Installed()
 				if lm.Tab == 1 {
+					// The result list may update before the toolbar on a tab change.
+					// Establish the kind before starting the first page's load.
+					m.showLibrary(lm.Kind, lm.Query)
 					// Available: the recommended models the query matches, then
 					// the hub's others.
 					var list []preview.LocalModel

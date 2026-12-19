@@ -106,6 +106,14 @@ type Keys struct {
 	refocus, landed string
 }
 
+// Observe subscribes window accelerators to edits made by the recorder.
+func (k *Keys) Observe() {
+	if k.changed == nil {
+		k.changed = ui.NewSignal(uint64(0))
+	}
+	k.changed.Get()
+}
+
 func (k *Keys) refresh() {
 	if k.changed != nil {
 		k.changed.Set(k.changed.Peek() + 1)

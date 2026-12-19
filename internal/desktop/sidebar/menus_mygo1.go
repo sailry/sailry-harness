@@ -241,7 +241,10 @@ func (s *State) projectMenuWith(c *ui.Context, m *ui.Menu, pr *preview.Project, 
 	}
 	if s.Actions == nil {
 		s.TerminalItem(c, m, pr)
-		sampleWorktreeProjectMenu(s.sampleWorktrees).Context(c, m, pr)
+		sampleWorktreeProjectMenu(func(c *ui.Context, project *preview.Project, op, path string) {
+			s.sampleWorktrees(c, project, op, path)
+			s.changed()
+		}).Context(c, m, pr)
 	} else if s.Actions.ProjectMenu != nil {
 		s.Actions.ProjectMenu(c, m, pr)
 	}
