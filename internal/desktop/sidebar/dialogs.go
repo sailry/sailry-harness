@@ -5,29 +5,9 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
-	"github.com/sailry/sailry-harness/internal/desktop/kit"
 	"github.com/sailry/sailry-harness/internal/desktop/preview"
 	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
 )
-
-// Dialogs builds the sidebar's editor and confirmations independently of Navigation.
-func Dialogs(c *ui.Context, s *State) { s.dialogs(c) }
-
-func (s *State) dialogs(c *ui.Context) {
-	s.editorDialog(c)
-	if !s.confirm.open {
-		return
-	}
-	answer := kit.AlertDialog(c.Key("confirm"), &s.confirm.open, s.confirm.title, s.confirm.message, i18n.T(c, "settings_cancel"), s.confirm.action)
-	if answer < 0 {
-		return
-	}
-	run := s.confirm.run
-	s.confirm = confirm{}
-	if answer == 1 {
-		run()
-	}
-}
 
 func (s *State) confirmDelete(c *ui.Context, targets ...*preview.Conversation) {
 	if len(targets) == 0 || s.confirm.open {
@@ -73,6 +53,7 @@ func (s *State) confirmDelete(c *ui.Context, targets ...*preview.Conversation) {
 		return
 	}
 	s.confirm = confirm{open: true, title: i18n.T(c, "session_delete"), message: message, action: i18n.T(c, "settings_delete"), run: run}
+	s.Refresh()
 }
 
 func (s *State) confirmSectionDelete(c *ui.Context, name string, run func()) {
@@ -89,6 +70,7 @@ func (s *State) confirmSectionDelete(c *ui.Context, name string, run func()) {
 		action:  i18n.T(c, "settings_delete"),
 		run:     run,
 	}
+	s.Refresh()
 }
 
 func (s *State) deletePreview(targets []*preview.Conversation) {

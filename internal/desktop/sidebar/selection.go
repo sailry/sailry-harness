@@ -138,12 +138,12 @@ func (s *State) visibleSessionRows() []sessionRow {
 			rows = append(rows, sessionRow{sessionPosition{selectionKey(cv), kind}, cv})
 		}
 	}
-	if *s.opened("pinned") {
+	if s.expanded("pinned") {
 		add("pinned", rowPinned, s.pinned())
 	}
-	if *s.opened("projects") {
+	if s.expanded("projects") {
 		for _, project := range s.projects() {
-			if *s.opened("project/" + project.ID) {
+			if s.expanded("project/" + project.ID) {
 				group := s.projectRows(project)
 				n, _ := Window(len(group), s.more[project.Host+"/"+project.ID])
 				for _, row := range group[:n] {

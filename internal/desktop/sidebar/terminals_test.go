@@ -39,6 +39,7 @@ func TestMixedProjectRows(t *testing.T) {
 	labels := []string{"Alpha", "Bravo", "Charlie", "Delta", "Echo", "Foxtrot", "Archived", more, less}
 	checkRows := func(want ...string) {
 		t.Helper()
+		s.Refresh()
 		tt.Frame()
 		var got []string
 		for _, row := range tt.AccessAll() {
@@ -92,6 +93,7 @@ func TestMixedProjectRows(t *testing.T) {
 	*s.Sort = int(SortCreated)
 	rows := project.Conversations
 	rows[2], rows[3] = rows[3], rows[2]
+	s.Refresh()
 	tt.Frame()
 	clickSelectionRow(t, tt, more, 0)
 	checkRows("Delta", "Bravo", "Foxtrot", "Echo", "Alpha", "Charlie", less)
@@ -125,6 +127,7 @@ func TestTerminalRowRunningMark(t *testing.T) {
 		t.Fatalf("running terminal has no loader; texts=%v", tt.Texts())
 	}
 	status = viewmodel.Idle
+	s.Refresh()
 	tt.Frame()
 	if slices.Contains(tt.Texts(), running) {
 		t.Fatal("idle terminal still shows the loader")
