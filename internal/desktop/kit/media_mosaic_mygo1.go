@@ -78,8 +78,11 @@ func paintMosaic(c *ui.Context, box ui.Element, radius float32, st *mosaicState)
 				return
 			}
 		}
-		t := phase
+		// A static tile may be remounted when only its accessible label
+		// changes. Its pixels must not depend on the new native node ID.
+		t := 0.
 		if fps > 0 {
+			t = phase
 			p.AnimationFrameRate(fps)
 			t += float64(p.Now().UnixMilli()%12000) * (2 * math.Pi / 12000)
 		}
