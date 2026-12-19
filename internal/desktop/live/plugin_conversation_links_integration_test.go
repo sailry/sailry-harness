@@ -1,4 +1,4 @@
-//go:build integration && !mygo1
+//go:build integration
 
 package live
 
@@ -168,7 +168,7 @@ export default class LinkFixture extends View {
 	assembly := shell.Assemble(testassembly.RegisterFilePanelFixture, func(assembly *shell.Assembly) {
 		assembly.RegisterPanelResource(panel.Resource{Kind: nativePanel, Label: "details", Icon: icons.Folder, Order: 90,
 			Render: func(c *ui.Context, _ *panel.State, _ panel.Tab) {
-				ui.Text(c.Key("navigation-fixture-panel"), "Fixture navigation panel")
+				ui.Text("Fixture navigation panel").Key("navigation-fixture-panel")
 			},
 		})
 	})
@@ -226,7 +226,8 @@ export default class LinkFixture extends View {
 	if err != nil {
 		t.Fatal(err)
 	}
-	tester := ui.NewTester(root.App.View, 1440, 900)
+	tester := ui.NewTester(func() { root.App.View(ui.Current()) }, 1440, 900)
+	defer tester.Close()
 	tester.SetLocale("en")
 	wait := func(label string, ready func() bool) {
 		t.Helper()

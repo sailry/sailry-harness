@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package shell
 
 import (
@@ -21,8 +19,8 @@ func TestPanelBelongsToPane(t *testing.T) {
 	pr.SetFile("notes.txt", "source")
 	stopped := 0
 	a.Panel.TerminalActions = &panel.TerminalActions{
-		View:  func(c *ui.Context, id string) { ui.Text(c, "details screen "+id) },
-		Pane:  func(c *ui.Context, id string) { ui.Text(c, "main screen "+id) },
+		View:  func(c *ui.Context, id string) { ui.Text("details screen " + id) },
+		Pane:  func(c *ui.Context, id string) { ui.Text("main screen " + id) },
 		Close: func(string) { stopped++ },
 	}
 	tt := panelLifecycleTester(a, nil)
@@ -38,7 +36,7 @@ func TestPanelBelongsToPane(t *testing.T) {
 		if !ok {
 			t.Fatalf("no header tab %q: %q", title, tt.Texts())
 		}
-		tt.ClickAt(b.Bounds.X+b.Bounds.W/2, b.Bounds.Y+b.Bounds.H/2)
+		tt.ClickAt(ui.Point{X: b.Bounds.X + b.Bounds.W/2, Y: b.Bounds.Y + b.Bounds.H/2})
 		frames()
 		frames()
 	}
@@ -49,14 +47,17 @@ func TestPanelBelongsToPane(t *testing.T) {
 	details := panel.Tab{Kind: panel.Terminal, ID: "details-terminal"}
 	a.RevealConversationPanel()
 	a.Panel.Show(details)
+	a.Notify()
 	frames()
 	if !a.PanelOpen || a.Panel.Active != details || !tt.HasText("details screen "+details.ID) {
 		t.Fatalf("the conversation's details terminal: open %v, active %v, texts %q", a.PanelOpen, a.Panel.Active, tt.Texts())
 	}
 
 	a.OpenWorkspaceTerminal("main-terminal", "Project shell")
+	a.Notify()
 	main := panes.Target{Kind: panes.Terminal, ID: "main-terminal"}
 	a.panes.Keep(main)
+	a.Notify()
 	frames()
 	if a.panes.Active != main || a.PanelOpen || tt.HasText("details screen "+details.ID) || !slices.Equal(a.ConversationTabs(firstPanelChat), []panel.Tab{details}) {
 		t.Fatalf("the terminal tab borrowed the conversation's panel: open %v, shown %v, first's %v", a.PanelOpen, a.Panel.Tabs, a.ConversationTabs(firstPanelChat))

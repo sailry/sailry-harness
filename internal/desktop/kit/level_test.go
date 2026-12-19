@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package kit
 
 import (
@@ -9,8 +7,8 @@ import (
 	"runtime"
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
-	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/icons"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
 	"github.com/sailry/sailry-harness/internal/desktop/uitest"
@@ -87,27 +85,29 @@ func testLevel(t *testing.T) {
 	row := func(c *ui.Context, key, label string, size float32, level, wrap bool) {
 		p := theme.Of(c)
 		height, mark := size+10, size+2
-		r := ui.Row(c.Key(key)).Gap(8).MaxWidthPercent(100)
+		r := ui.Row().Key(key).Style(s.Gap(8), s.MaxWidth(s.Percent(100)))
 		if wrap {
-			r.FillWidth().MinHeight(height).AlignItems(ui.Start)
+			r.Style(s.Width(s.Fill), s.MinHeight(height), s.Align(s.Start))
 		} else {
-			r.Height(height)
+			r.Style(s.Height(height))
 		}
 		r.Children(func() {
-			icon := ui.Icon(c, icons.Help).FontSize(mark).Shrink(0).TextColor(p.Foreground).Label(key + " icon")
-			text := ui.Text(c, label).FontSize(size).Shrink(0).TextColor(p.Foreground).Label(key + " label")
-			run := ui.Span{Text: label, Size: size, Color: p.Foreground}
-			swept := ui.RichText(c, run).SingleLine().Shrink(0).Label(key + " swept")
-			span := ui.Span{Text: "HIDE", Size: size - 1, Font: "monospace", Color: p.Foreground}
-			detail := ui.RichText(c, span).SingleLine().Label(key + " detail")
+			icon := ui.Icon(icons.Help).Style(s.FontSize(mark), s.Shrink(0), s.TextColor(p.Foreground)).Label(key + " icon")
+			text := ui.Text(label).Style(s.FontSize(size), s.Shrink(0), s.TextColor(p.Foreground)).Label(key + " label")
+			run := ui.Span{Text: label, Style: s.Of(s.FontSize(size), s.TextColor(p.Foreground))}
+			swept := ui.Spans([]ui.Span{run}).Style(s.SingleLine(true), s.Shrink(0)).Label(key + " swept")
+			span := ui.Span{Text: "HIDE", Style: s.Of(s.FontSize(size-1), s.Font("monospace"), s.TextColor(p.Foreground))}
+			detail := ui.Spans([]ui.Span{span}).Style(s.SingleLine(true)).Label(key + " detail")
 			switch {
 			case wrap:
-				icon.Margin((height-mark)/2, 0, 0, 0)
+				// Icon centers itself in beta.14. Let the top-aligned row's
+				// first line determine its center instead of the whole row.
+				icon.Style(s.AlignSelf(s.Start), s.MarginTop((height-mark)/2))
 				LevelTop(c, text, size, height, label)
 				LevelSpanTop(c, swept, run, size, height)
 				LevelSpanTop(c, detail, span, size, height)
 			case level:
-				Level(c, text.SingleLine(), size, label)
+				Level(c, text.Style(s.SingleLine(true)), size, label)
 				LevelSpan(c, swept, run, size)
 				LevelSpan(c, detail, span, size)
 			}
@@ -122,16 +122,19 @@ func testLevel(t *testing.T) {
 			t.Run(fmt.Sprintf("size=%g/scale=%g", size, scale), func(t *testing.T) {
 				uitest.Parallel(t)
 				for _, label := range []string{"HIDE", "田口"} {
-					var font ui.Font
+					var plain, sweptLine, detailLine *ui.TextLayout
 					tt := uitest.New(func(c *ui.Context) {
 						theme.Apply(c, "", theme.Dark)
-						font = ui.Font{Family: c.Theme().Font, Size: c.Theme().FontSize}
-						ui.Column(c).Fill().Background(theme.Of(c).Background).Padding(20).Gap(12).Children(func() {
+						plain = c.ShapeText(label, s.FontSize(size), 0)
+						sweptLine = c.ShapeRichText([]ui.Span{{Text: label, Style: s.FontSize(size)}}, s.Attr{}, 0)
+						detailLine = c.ShapeRichText([]ui.Span{{Text: "HIDE", Style: s.Of(s.FontSize(size-1), s.Font("monospace"))}}, s.Attr{}, 0)
+						ui.Column().Style(s.Size(s.Fill), s.Background(theme.Of(c).Background), s.Padding(20), s.Gap(12)).Children(func() {
 							row(c, "plain", label, size, false, false)
 							row(c, "level", label, size, true, false)
 							row(c, "wrap", label, size, true, true)
 						})
 					}, 400, 160, scale, "", uitest.Quiet)
+					t.Cleanup(tt.Close)
 					img := tt.Image()
 					at := func(name string, measure func(*image.RGBA, float32, ui.Rect) float64) float64 {
 						r, ok := tt.Find(name)
@@ -148,7 +151,7 @@ func testLevel(t *testing.T) {
 						// Compare the baselines the renderer paints. DirectWrite rounds
 						// to a device pixel; Core Text and Pango snap down and up in
 						// screen coordinates, with their small whole-pixel epsilon.
-						y := float64((r.Y + layout.Lines()[0].Baseline) * scale)
+						y := float64((r.Y + layout.Lines[0].Baseline) * scale)
 						switch runtime.GOOS {
 						case "darwin":
 							y = math.Ceil(y - 1e-3)
@@ -159,9 +162,6 @@ func testLevel(t *testing.T) {
 						}
 						return float32(y) / scale
 					}
-					plain := ui.ShapeText(label, ui.Font{Family: font.Family, Size: size}, 0)
-					sweptLine := ui.ShapeRichText([]ui.Span{{Text: label, Size: size}}, font, 0)
-					detailLine := ui.ShapeRichText([]ui.Span{{Text: "HIDE", Size: size - 1, Font: "monospace"}}, font, 0)
 					var report string
 					for _, key := range []string{"plain", "level", "wrap"} {
 						icon, text, swept, detail := at(key+" icon", inkMiddle), at(key+" label", inkCentre), at(key+" swept", inkCentre), at(key+" detail", inkCentre)
@@ -181,44 +181,5 @@ func testLevel(t *testing.T) {
 				}
 			})
 		}
-	}
-}
-
-// A code block's Copy is an icon button with no text, named for its tooltip
-// and assistive technology; it copies the code and says so in a toast.
-func testCodeCopy(t *testing.T) {
-	uitest.Parallel(t)
-	tt := uitest.Fast(func(c *ui.Context) {
-		theme.Apply(c, "", theme.Light)
-		ui.Column(c).Fill().Padding(20).Children(func() {
-			Markdown(c, "```go\nfmt.Println(1)\n```", MarkdownProps{})
-		})
-		ToastHost(c)
-	}, 400, 300, "en")
-	name, copied := i18n.In("en", "content_copy"), i18n.In("en", "content_copied")
-	b, ok := tt.AccessByRole(ui.RoleButton, name)
-	if !ok {
-		t.Fatalf("no button named %q", name)
-	}
-	if b.Bounds.W != 24 || b.Bounds.H != 24 {
-		t.Errorf("Copy is %vx%v, want the 24 DIP icon button", b.Bounds.W, b.Bounds.H)
-	}
-	// The name is the button's alone: no text beside the icon repeats it.
-	named := 0
-	for _, s := range tt.Texts() {
-		if s == name {
-			named++
-		}
-	}
-	if named != 1 || tt.HasText(copied) {
-		t.Errorf("Copy shows a text: %q", tt.Texts())
-	}
-	tt.ClickAt(b.Bounds.X+b.Bounds.W/2, b.Bounds.Y+b.Bounds.H/2)
-	tt.Frame()
-	if got := tt.Clipboard(); got != "fmt.Println(1)\n" {
-		t.Errorf("Copy wrote %q", got)
-	}
-	if !tt.HasText(copied) {
-		t.Errorf("no toast: %q", tt.Texts())
 	}
 }

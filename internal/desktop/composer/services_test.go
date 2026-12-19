@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package composer
 
 import (
@@ -8,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/conversation"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
@@ -42,7 +41,7 @@ func serviceChips(tester *ui.Tester) []ui.AccessInfo {
 }
 
 func pressAt(tester *ui.Tester, e ui.AccessInfo) {
-	tester.ClickAt(e.Bounds.X+e.Bounds.W/2, e.Bounds.Y+e.Bounds.H/2)
+	tester.ClickAt(e.Bounds.Center())
 	tester.Advance(time.Second)
 	tester.Frame()
 }
@@ -72,8 +71,8 @@ func TestComposerServicesOpenOnOnePress(t *testing.T) {
 	}
 	tester := uitest.Fast(func(c *ui.Context) {
 		theme.Apply(c, "", theme.Light)
-		ui.Row(c).Fill().Padding(20).Gap(8).AlignItems(ui.Start).Children(func() {
-			s.services(c, running, connected, owner)
+		ui.Row().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(20), style.Gap(8), style.Align(style.Start)).Children(func() {
+			ui.Dynamic(func() { s.observe(ActivityPart); s.services(c, running, connected, owner) })
 		})
 	}, 600, 200, "en")
 
@@ -98,9 +97,11 @@ func TestComposerServicesOpenOnOnePress(t *testing.T) {
 	}
 
 	busy[5173] = true
+	s.Refresh(ActivityPart)
 	tester.Frame()
 	pressService(t, tester, 5173)
 	connected, busy = false, map[int]bool{}
+	s.Refresh(ActivityPart)
 	tester.Frame()
 	pressService(t, tester, 5173)
 	if len(owner.opened) != 1 {
@@ -121,7 +122,7 @@ func TestComposerServicesCountSharesActivityRow(t *testing.T) {
 	ctx.MaxWidth = 415
 	tester := uitest.New(func(c *ui.Context) {
 		theme.Apply(c, "", theme.Dark)
-		ui.Column(c).Fill().Padding(140, 0, 0, 0).Children(func() { View(c, s, ctx, owner) })
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(140, 0, 0, 0)).Children(func() { View(c, s, ctx, owner) })
 	}, 415, 480, 2, locale, uitest.Quiet)
 	tester.Frame()
 	names := []string{
@@ -192,13 +193,13 @@ func TestComposerServicesCountSharesActivityRow(t *testing.T) {
 		}
 	}
 	choose(chips[2], 415, 8800)
-	tester.SetSize(280, 480)
+	tester.Resize(280, 480)
 	tester.Frame()
 	tester.Frame()
 	if y := inputY(); y != wideY {
 		t.Errorf("narrow activity moved the input from %v to %v", wideY, y)
 	}
-	tester.Scroll(120, chips[0].Bounds.Y+14, 1000, 0)
+	tester.Scroll(ui.Point{X: 120, Y: chips[0].Bounds.Y + 14}, 1000, 0)
 	tester.Advance(time.Second)
 	tester.Frame()
 	narrow := buttons()[2]
@@ -225,7 +226,7 @@ func TestComposerServicesListFollowsPortState(t *testing.T) {
 	ctx := &Context{Activity: Activity{Connected: true, Commands: []Command{{ID: "a", Ports: []int{8800, 8801}}}}}
 	tester := uitest.Fast(func(c *ui.Context) {
 		theme.Apply(c, "", theme.Light)
-		ui.Column(c).Fill().Justify(ui.End).Children(func() { s.activity(c, ctx, owner) })
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Justify(style.End)).Children(func() { s.activity(c, ctx, owner) })
 	}, 400, 320, "en")
 	count := i18n.In("en", "port_count", "count", 2)
 	trigger, ok := tester.AccessByRole(ui.RoleButton, count)
@@ -238,6 +239,7 @@ func TestComposerServicesListFollowsPortState(t *testing.T) {
 	}
 	pressService(t, tester, 8800)
 	busy, ctx.Activity.Connected = false, false
+	s.Refresh(ActivityPart)
 	tester.Frame()
 	pressService(t, tester, 8801)
 	if len(owner.opened) != 0 {
@@ -245,6 +247,7 @@ func TestComposerServicesListFollowsPortState(t *testing.T) {
 	}
 	ctx.Activity.Connected = true
 	ctx.Activity.Commands[0].Ports = []int{8801}
+	s.Refresh(ActivityPart)
 	tester.Frame()
 	if tester.HasText(count) || tester.HasText("8800 → 18800") {
 		t.Fatal("stale port list after returning to one port")
@@ -266,7 +269,7 @@ func TestComposerServicesManyPortsScroll(t *testing.T) {
 	running := []Command{{ID: "a", Command: longCommand, Ports: ports}, {ID: "b", Command: "duplicate", Ports: []int{5101, 5102}}}
 	tester := uitest.Fast(func(c *ui.Context) {
 		theme.Apply(c, "", theme.Light)
-		ui.Column(c).Fill().Justify(ui.End).Children(func() {
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Justify(style.End)).Children(func() {
 			s.activity(c, &Context{Activity: Activity{Commands: running, Connected: true}}, owner)
 		})
 	}, 400, 440, "en")
@@ -289,7 +292,7 @@ func TestComposerServicesManyPortsScroll(t *testing.T) {
 		t.Errorf("expected a bounded list without command text: %q", tester.Texts())
 	}
 	first := shown[0].Bounds
-	tester.Scroll(first.X+first.W/2, first.Y+first.H/2, 0, 1000)
+	tester.Scroll(first.Center(), 0, 1000)
 	tester.Advance(time.Second)
 	tester.Frame()
 	last := pressService(t, tester, ports[len(ports)-1])
@@ -310,9 +313,9 @@ func TestSplitComposerSamePortsStayApart(t *testing.T) {
 	running := []Command{{Command: "npm run dev", Ports: []int{5173}}}
 	tester := uitest.Fast(func(c *ui.Context) {
 		theme.Apply(c, "", theme.Light)
-		ui.Row(c).Fill().Padding(20).Gap(24).AlignItems(ui.Start).Children(func() {
-			left.services(c.Key("left"), running, true, leftOwner)
-			right.services(c.Key("right"), running, true, rightOwner)
+		ui.Row().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(20), style.Gap(24), style.Align(style.Start)).Children(func() {
+			left.services(c, running, true, leftOwner)
+			right.services(c, running, true, rightOwner)
 		})
 	}, 900, 200, "en")
 

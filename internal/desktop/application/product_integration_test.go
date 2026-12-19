@@ -1,4 +1,4 @@
-//go:build integration && !mygo1
+//go:build integration
 
 package application
 
@@ -45,7 +45,8 @@ func TestHarnessDesktopDoesNotOfferUpdates(t *testing.T) {
 	runtime.SetUpdates(updates, nil)
 	app.Settings.Open(settings.About)
 	app.Navigate(shell.SettingsPage)
-	view := ui.NewTester(app.View, 1280, 820)
+	view := ui.NewTester(func() { app.View(ui.Current()) }, 1280, 820)
+	defer view.Close()
 	view.SetLocale("en")
 	view.Frame()
 	view.Advance(time.Second)

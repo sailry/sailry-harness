@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package conversation
 
 import (
@@ -8,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	st "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/kit"
@@ -20,23 +19,22 @@ func TestFinishFrameReleasesOnlyUnmountedTranscripts(t *testing.T) {
 	right := []Turn{{ID: "right", User: "Right transcript", InputOnly: true}}
 	leftSession, rightSession := &Session{}, &Session{}
 	leftActions, rightActions := &still{}, &still{}
-	showLeft, showRightRail := true, true
-	tt := ui.NewTester(func(c *ui.Context) {
+	showLeft, showRightRail := ui.NewSignal(true), ui.NewSignal(true)
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		defer s.FinishFrame()
 		theme.Apply(c, "", theme.Light)
-		ui.Row(c).Fill().Children(func() {
-			ui.Column(c.Key("right-pane")).Width(300).FillHeight().Children(func() {
+		ui.Row().Style(st.Size(st.Fill)).Children(func() {
+			ui.Column().Key("right-pane").Style(st.Width(300), st.Height(st.Fill)).Children(func() {
 				View(c, s, "right", right, rightSession, rightActions)
-				if showRightRail {
-					Navigation(c, s)
-				}
+				ui.Show(showRightRail, func() { Navigation(c, s) })
 			})
-			if showLeft {
-				ui.Column(c.Key("left-pane")).Grow(1).FillHeight().Children(func() {
-					Docked(c, s, "left", left, leftSession, leftActions, func() { ui.Box(c).Height(32) })
+			ui.Show(showLeft, func() {
+				ui.Column().Key("left-pane").Style(st.Grow(1), st.Height(st.Fill)).Children(func() {
+					Docked(c, s, "left", left, leftSession, leftActions, func() { ui.Box().Style(st.Height(32)) })
 					Navigation(c, s)
 				})
-			}
+			})
 		})
 	}, 1260, 360)
 	tt.SetLocale("en")
@@ -56,7 +54,7 @@ func TestFinishFrameReleasesOnlyUnmountedTranscripts(t *testing.T) {
 		if leftRail.transcript != nil || leftRail.c != nil || oldKey(0) != 0 {
 			t.Error("the old rail or key can still reach the unmounted transcript")
 		}
-		if s.lists["left"] != nil || s.docks["left"] != nil || s.views["left"] != nil || s.presses["left"] != nil ||
+		if s.lists["left"] != nil || s.docks["left"] != nil || s.views["left"] != nil ||
 			s.area["left"] != (ui.Rect{}) || s.built["left"] || s.finds["left"] != nil || leftLayout.Key != nil {
 			t.Error("unmounting retained transcript UI state")
 		}
@@ -72,9 +70,11 @@ func TestFinishFrameReleasesOnlyUnmountedTranscripts(t *testing.T) {
 		}
 	}
 
-	showLeft, s.Split = false, true
+	s.Split = true
+	showRightRail.Set(false)
 	cancelled := 0
 	s.finds = map[string]*search{"left": {cancel: func() { cancelled++ }, reveal: func() { cancelled++ }}}
+	showLeft.Set(false)
 	tt.Frame()
 	assertDetached()
 	assertRightMounted()
@@ -82,9 +82,10 @@ func TestFinishFrameReleasesOnlyUnmountedTranscripts(t *testing.T) {
 		t.Errorf("unmount canceled %d search requests, want 2", cancelled)
 	}
 
-	showLeft, s.Split, showRightRail = true, false, false
+	s.Split = false
 	left = []Turn{{ID: "left-new", User: "Reopened transcript", InputOnly: true}}
 	leftActions = &still{}
+	showLeft.Set(true)
 	tt.Frame()
 	newList := s.lists["left"]
 	if newList == nil || newList == leftList || newList.layout.Key(0) != "left-new" || newList.frame.actions != leftActions ||
@@ -97,6 +98,7 @@ func TestFinishFrameReleasesOnlyUnmountedTranscripts(t *testing.T) {
 	// The right transcript leaves a pending rail; the loading pane must not
 	// mount it as its own rail or keep the left list's previous payload.
 	leftSession.Loading = true
+	s.NotifySession("left")
 	tt.Frame()
 	if tt.HasText(left[0].User) || !tt.HasText(i18n.In("en", "chat_history_loading")) {
 		t.Fatal("the loading pane must show only its loader, not the previous transcript")
@@ -120,14 +122,16 @@ func TestTranscriptPrebuildIsBoundedAndPreservesTheme(t *testing.T) {
 			t.Fatal("list estimate leaked into a message")
 		}
 		seen[id] = true
-		ui.Box(c).Height(height).FillWidth()
+		ui.Box().Style(st.Height(height), st.Width(st.Fill))
 	}}
 	active := "tail"
-	tt := ui.NewTester(func(c *ui.Context) {
+	mounted := ui.NewSignal(active)
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		defer s.FinishFrame()
 		theme.Apply(c, "", theme.Light)
 		outer = c.Theme()
-		View(c, s, active, turns, sess, still{})
+		ui.DynamicOn(mounted.Get, func(key string) { View(c, s, key, turns, sess, still{}) })
 		if c.Theme() != outer {
 			t.Fatal("list estimate leaked outside the transcript")
 		}
@@ -138,13 +142,15 @@ func TestTranscriptPrebuildIsBoundedAndPreservesTheme(t *testing.T) {
 	}
 	clear(seen)
 	active = "middle"
-	s.List(active).ScrollTo(50, ui.Start)
+	s.List(active).ScrollTo(50, st.Start)
+	mounted.Set(active)
 	tt.Frame()
 	if len(seen) > 14 || !tt.HasText("Turn 50") {
 		t.Fatalf("jump built %d distinct rows or failed to paint target", len(seen))
 	}
 	clear(seen)
 	active, height = "short", 1
+	mounted.Set(active)
 	tt.Frame()
 	first, last := s.List(active).Visible()
 	if last != 99 || last-first < 4 || !tt.HasText("Turn 99") {
@@ -155,13 +161,13 @@ func TestTranscriptPrebuildIsBoundedAndPreservesTheme(t *testing.T) {
 func TestFinishFramePreservesPixelAnchorAndRailKeys(t *testing.T) {
 	s := New()
 	sess := &Session{}
-	shown := true
+	shown := ui.NewSignal(true)
 	const anchor = 12
 	label := fmt.Sprintf("Message %02d", anchor+1)
 	var paints []float32
 	sess.RenderTurnResult = func(c *ui.Context, turnID string) {
 		if turnID == label {
-			ui.Box(c).Height(1).FillWidth().Draw(func(_ *ui.Painter, rect ui.Rect) {
+			ui.Box().Style(st.Height(1), st.Width(st.Fill)).Draw(func(_ *ui.Painter, rect ui.Rect) {
 				paints = append(paints, rect.Y)
 			})
 		}
@@ -171,20 +177,21 @@ func TestFinishFramePreservesPixelAnchorAndRailKeys(t *testing.T) {
 		id := fmt.Sprintf("Message %02d", i)
 		turns[i] = Turn{ID: id, User: id, InputOnly: true, Controls: Controls{ReadOnly: true}}
 	}
-	tt := ui.NewTesterWith(func(c *ui.Context) {
+	tt := ui.NewTesterWith(func() {
+		c := ui.Current()
 		defer s.FinishFrame()
 		theme.Apply(c, "", theme.Light)
-		ui.Column(c).Fill().Children(func() {
-			ui.Box(c).Height(kit.PanelHeaderHeight)
-			if shown {
-				Docked(c, s, "conversation", turns, sess, still{}, func() { ui.Box(c).Height(40) })
+		ui.Column().Style(st.Size(st.Fill)).Children(func() {
+			ui.Box().Style(st.Height(kit.PanelHeaderHeight))
+			ui.Show(shown, func() {
+				Docked(c, s, "conversation", turns, sess, still{}, func() { ui.Box().Style(st.Height(40)) })
 				Navigation(c, s)
-			}
+			})
 		})
 	}, 1100, 440, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
 	tt.SetLocale("en")
 	layout := s.List("conversation")
-	layout.ScrollTo(anchor, ui.Start)
+	layout.ScrollTo(anchor, st.Start)
 	tt.Frame()
 	yOfLabel := func() float32 {
 		t.Helper()
@@ -195,7 +202,7 @@ func TestFinishFramePreservesPixelAnchorAndRailKeys(t *testing.T) {
 		return r.Y
 	}
 	alignedY := yOfLabel()
-	tt.Scroll(550, 200, 0, 17)
+	tt.Scroll(ui.Point{X: 550, Y: 200}, 0, 17)
 	tt.Frame()
 	first, _ := layout.Visible()
 	y := yOfLabel()
@@ -208,7 +215,7 @@ func TestFinishFramePreservesPixelAnchorAndRailKeys(t *testing.T) {
 	}
 	wantPaint := paints[len(paints)-1]
 
-	shown = false
+	shown.Set(false)
 	tt.Frame()
 	old := layout
 	if s.lists["conversation"] != nil || s.anchors["conversation"].turn != key {
@@ -218,9 +225,9 @@ func TestFinishFramePreservesPixelAnchorAndRailKeys(t *testing.T) {
 		{ID: "older-1", User: "First older message", InputOnly: true},
 		{ID: "older-2", User: "Second older message", InputOnly: true},
 	}, turns...)
-	shown = true
 	sess.Older = len(full) - 8
 	turns = full[sess.Older:]
+	shown.Set(true)
 	tt.Frame()
 	if s.anchors["conversation"].turn != key {
 		t.Fatal("the newest page discarded the bookmark before its history arrived")
@@ -228,14 +235,16 @@ func TestFinishFramePreservesPixelAnchorAndRailKeys(t *testing.T) {
 	if tt.HasText(turns[len(turns)-1].User) {
 		t.Error("the newest page flashed before the saved turn arrived")
 	}
-	sess.LoadingOlder, shown = true, false
+	sess.LoadingOlder = true
+	shown.Set(false)
 	tt.Frame()
 	if s.lists["conversation"] != nil || s.anchors["conversation"].turn != key {
 		t.Fatal("closing during history recovery must release the list and keep the bookmark")
 	}
-	shown, sess.LoadingOlder = true, false
+	sess.LoadingOlder = false
 	turns, sess.Older = full, 0
 	paints = nil
+	shown.Set(true)
 	tt.Frame()
 	if len(paints) == 0 {
 		t.Fatal("missing restored row")
@@ -259,7 +268,7 @@ func TestFinishFramePreservesPixelAnchorAndRailKeys(t *testing.T) {
 		t.Fatal("the navigation rail did not return")
 	}
 	r := rail.Bounds
-	tt.ClickAt(r.X+trackPad+tickInset+2, r.Y+tickY(r.H, len(turns), first)+tickHeight/2)
+	tt.ClickAt(ui.Point{X: r.X + trackPad + tickInset + 2, Y: r.Y + tickY(r.H, len(turns), first) + tickHeight/2})
 	tt.Key(0, ui.KeyHome)
 	tt.Frame()
 	if first, _ := layout.Visible(); first != 0 || !tt.HasText(turns[0].User) {
@@ -330,11 +339,12 @@ func TestSplitTranscriptImagesUseTheirOwningSession(t *testing.T) {
 	}
 	left, right := makeSession("parent"), makeSession("child")
 	turns := []Turn{{ID: "turn", InputOnly: true, User: "image", Images: []Image{{ID: "same-image", Name: "source.png"}}}}
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		theme.Apply(c, "", theme.Light)
-		ui.Row(c).Fill().Children(func() {
-			ui.Column(c.Key("left")).Grow(1).FillHeight().Children(func() { View(c, s, "parent", turns, left, &still{}) })
-			ui.Column(c.Key("right")).Grow(1).FillHeight().Children(func() { View(c, s, "child", turns, right, &still{}) })
+		ui.Row().Style(st.Size(st.Fill)).Children(func() {
+			ui.Column().Key("left").Style(st.Grow(1), st.Height(st.Fill)).Children(func() { View(c, s, "parent", turns, left, &still{}) })
+			ui.Column().Key("right").Style(st.Grow(1), st.Height(st.Fill)).Children(func() { View(c, s, "child", turns, right, &still{}) })
 		})
 	}, 1200, 600)
 	tt.Frame()
@@ -347,19 +357,20 @@ func TestConcurrentPanesShowingSameSessionDoNotCollideListState(t *testing.T) {
 	s := New()
 	turns := []Turn{{ID: "turn-1", User: "Shared session turn", InputOnly: true}}
 	sess := &Session{}
-	showSecondary := true
-	tt := ui.NewTester(func(c *ui.Context) {
+	showSecondary := ui.NewSignal(true)
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		defer s.FinishFrame()
 		theme.Apply(c, "", theme.Light)
-		ui.Row(c).Fill().Children(func() {
-			ui.Column(c.Key("main")).Grow(1).FillHeight().Children(func() {
-				Docked(c, s, "same-session", turns, sess, &still{}, func() { ui.Box(c).Height(32) })
+		ui.Row().Style(st.Size(st.Fill)).Children(func() {
+			ui.Column().Key("main").Style(st.Grow(1), st.Height(st.Fill)).Children(func() {
+				Docked(c, s, "same-session", turns, sess, &still{}, func() { ui.Box().Style(st.Height(32)) })
 			})
-			if showSecondary {
-				ui.Column(c.Key("panel")).Width(360).FillHeight().Children(func() {
-					DockedSlot(c, s, "docked/panel/same-session", "same-session", turns, sess, &still{}, func() { ui.Box(c).Height(32) })
+			ui.Show(showSecondary, func() {
+				ui.Column().Key("panel").Style(st.Width(360), st.Height(st.Fill)).Children(func() {
+					DockedSlot(c, s, "docked/panel/same-session", "same-session", turns, sess, &still{}, func() { ui.Box().Style(st.Height(32)) })
 				})
-			}
+			})
 		})
 	}, 1200, 500)
 	tt.SetLocale("en")
@@ -372,13 +383,110 @@ func TestConcurrentPanesShowingSameSessionDoNotCollideListState(t *testing.T) {
 		t.Fatal("missing primary list slot")
 	}
 	s.SetToolCard("same-session", "call-1", func(*ui.Context) {})
-	showSecondary = false
+	showSecondary.Set(false)
 	tt.Frame()
 	if len(s.lists) != 1 || s.lists["same-session"] != primary {
 		t.Fatalf("closing secondary pane must preserve primary list slot, got %d lists", len(s.lists))
 	}
 	if s.toolCards["same-session"]["call-1"] == nil {
 		t.Fatal("closing secondary pane must not wipe session-level tool cards while primary is mounted")
+	}
+}
+
+type slotActions struct {
+	still
+	edited string
+}
+
+func (a *slotActions) Edit(turn string) { a.edited = turn }
+
+func TestUpdateSlotIsolatesSameSessionProjections(t *testing.T) {
+	const id, panel = "shared", "docked/panel/shared"
+	s := New()
+	var builds [2]int
+	projection := func(i int, label string) ([]Turn, *Session) {
+		turns := make([]Turn, 36)
+		for j := range turns {
+			turns[j] = Turn{ID: fmt.Sprint(j), User: fmt.Sprintf("%s message %d", label, j), InputOnly: true}
+		}
+		return turns, &Session{RenderTurnResult: func(_ *ui.Context, turn string) {
+			builds[i]++
+			ui.Text(label + " result " + turn)
+		}}
+	}
+	mainTurns, mainSession := projection(0, "primary")
+	panelTurns, panelSession := projection(1, "secondary")
+	mainActions, panelActions := &slotActions{}, &slotActions{}
+	tt := ui.NewTesterWith(func() {
+		c := ui.Current()
+		theme.Apply(c, "", theme.Light)
+		ui.Row().Style(st.Size(st.Fill)).Children(func() {
+			ui.Column().Style(st.Width(600), st.Height(st.Fill)).Children(func() {
+				Docked(c, s, id, mainTurns, mainSession, mainActions, nil)
+			})
+			ui.Column().Style(st.Width(600), st.Height(st.Fill)).Children(func() {
+				DockedSlot(c, s, panel, id, panelTurns, panelSession, panelActions, nil)
+			})
+		})
+	}, 1200, 480, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+	defer tt.Close()
+	left, right := s.lists[id], s.lists[panel]
+	left.layout.ScrollTo(5, st.Start)
+	right.layout.ScrollTo(19, st.Start)
+	tt.Frame()
+	tt.Frame()
+	check := func(main, dock string) {
+		t.Helper()
+		if left != s.lists[id] || right != s.lists[panel] || left.frame.actions != mainActions || right.frame.actions != panelActions || left.frame.session != mainSession || right.frame.session != panelSession {
+			t.Fatal("update replaced a list or crossed slot bindings")
+		}
+		first, _ := left.layout.Visible()
+		other, _ := right.layout.Visible()
+		if first != 5 || other != 19 || !tt.HasText(main+" message 5") || !tt.HasText(main+" result 5") || !tt.HasText(dock+" message 19") || !tt.HasText(dock+" result 19") {
+			t.Fatalf("wrong slot positions %d/%d or projections: %q", first, other, tt.Texts())
+		}
+		mainActions.edited, panelActions.edited = "", ""
+		for _, button := range rowButtons(tt, i18n.In("en", "message_edit")) {
+			if button.Bounds.X < 600 && mainActions.edited == "" || button.Bounds.X >= 600 && panelActions.edited == "" {
+				tt.ClickAt(button.Bounds.Center())
+			}
+		}
+		if mainActions.edited != "5" || panelActions.edited != "19" {
+			t.Fatalf("wrong Edit callbacks: primary=%q panel=%q", mainActions.edited, panelActions.edited)
+		}
+	}
+	check("primary", "secondary")
+	before := builds
+	mainTurns, mainSession = projection(0, "changed main")
+	mainActions = &slotActions{}
+	s.UpdateSession(id, mainTurns, mainSession, mainActions)
+	tt.Frame()
+	check("changed main", "secondary")
+	if builds[1] != before[1] {
+		t.Fatal("ordinary update rebuilt the panel")
+	}
+	before = builds
+	panelTurns, panelSession = projection(1, "changed panel")
+	panelActions = &slotActions{}
+	s.UpdateSlot(panel, id, panelTurns, panelSession, panelActions)
+	tt.Frame()
+	check("changed main", "changed panel")
+	if builds[0] != before[0] {
+		t.Fatal("panel update rebuilt the ordinary slot")
+	}
+	before = builds
+	s.UpdateSlot(panel, "previous", nil, nil, nil)
+	s.UpdateSlot("closed", id, nil, nil, nil)
+	tt.Frame()
+	check("changed main", "changed panel")
+	if builds != before {
+		t.Fatal("late update reached another projection")
+	}
+	s.NotifySession(id)
+	tt.Frame()
+	check("changed main", "changed panel")
+	if builds[0] <= before[0] || builds[1] <= before[1] {
+		t.Fatal("shared notification did not reach both slots")
 	}
 }
 
@@ -408,10 +516,11 @@ func TestDockedSlotReplyLinkClicksDeliverCanonicalSession(t *testing.T) {
 			}},
 		},
 	}}
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		defer s.FinishFrame()
 		theme.Apply(c, "", theme.Light)
-		DockedSlot(c, s, "docked/0x1/sess-1", "sess-1", turns, sess, &still{}, func() { ui.Box(c).Height(24) })
+		DockedSlot(c, s, "docked/0x1/sess-1", "sess-1", turns, sess, &still{}, func() { ui.Box().Style(st.Height(24)) })
 	}, 900, 480)
 	tt.SetLocale("en")
 	tt.Frame()
@@ -463,15 +572,16 @@ func checkSwitchPaintsTailWhileFillingHistory(t *testing.T, slot string) {
 	var painted []float32
 	sess := &Session{Older: 20, FillOnOpen: true, LoadingOlder: true, RenderTurnResult: func(c *ui.Context, id string) {
 		if id == "latest" {
-			ui.Box(c).Height(20).FillWidth().Draw(func(_ *ui.Painter, r ui.Rect) { painted = append(painted, r.Y) })
+			ui.Box().Style(st.Height(20), st.Width(st.Fill)).Draw(func(_ *ui.Painter, r ui.Rect) { painted = append(painted, r.Y) })
 		}
 	}}
 	turns := []Turn{{ID: "latest", User: "Last command", InputOnly: true}}
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		defer s.FinishFrame()
 		theme.Apply(c, "", theme.Dark)
-		ui.Column(c).Fill().Children(func() {
-			DockedSlot(c, s, slot, "chat", turns, sess, rec, func() { ui.Box(c).Height(140) })
+		ui.Column().Style(st.Size(st.Fill)).Children(func() {
+			DockedSlot(c, s, slot, "chat", turns, sess, rec, func() { ui.Box().Style(st.Height(140)) })
 		})
 	}, 1240, 1080)
 	tt.Frame()
@@ -481,6 +591,7 @@ func checkSwitchPaintsTailWhileFillingHistory(t *testing.T, slot string) {
 	painted = nil
 	turns = append([]Turn{{ID: "middle", User: "Previous command", InputOnly: true}}, turns...)
 	sess.LoadingOlder = false
+	s.UpdateSlot(slot, "chat", turns, sess, rec)
 	tt.Frame()
 	tt.Frame()
 	tt.Frame() // Do not request again before the loading notification arrives.
@@ -488,12 +599,14 @@ func checkSwitchPaintsTailWhileFillingHistory(t *testing.T, slot string) {
 		t.Fatalf("short page lost the tail or requested incorrectly: y=%v reads=%d", painted, rec.older)
 	}
 	sess.LoadingOlder = true
+	s.UpdateSlot(slot, "chat", turns, sess, rec)
 	tt.Frame()
 	painted = nil
 	for i := range 16 {
 		turns = append([]Turn{{ID: fmt.Sprint(i), User: "Earlier context", InputOnly: true}}, turns...)
 	}
 	sess.LoadingOlder = false
+	s.UpdateSlot(slot, "chat", turns, sess, rec)
 	tt.Frame()
 	tt.Frame()
 	if slot != "chat" && !s.HasTranscriptAnchor("chat") {
@@ -517,9 +630,10 @@ func TestSwitchKeepsShortHistoryVisible(t *testing.T) {
 			turns := []Turn{{ID: "last", User: "Last command", InputOnly: true}}
 			painted := false
 			sess.RenderTurnResult = func(c *ui.Context, _ string) {
-				ui.Box(c).Height(8).FillWidth().Draw(func(_ *ui.Painter, _ ui.Rect) { painted = true })
+				ui.Box().Style(st.Height(8), st.Width(st.Fill)).Draw(func(_ *ui.Painter, _ ui.Rect) { painted = true })
 			}
-			tt := ui.NewTester(func(c *ui.Context) {
+			tt := ui.NewTester(func() {
+				c := ui.Current()
 				defer s.FinishFrame()
 				theme.Apply(c, "", theme.Dark)
 				View(c, s, "chat", turns, sess, rec)
@@ -541,6 +655,7 @@ func TestSwitchKeepsShortHistoryVisible(t *testing.T) {
 				turns[0].InputOnly = false
 				turns[0].Reply = Reply{Status: Completed, Blocks: []Block{{Kind: TextBlock, Text: strings.Repeat("Earlier message\n\n", 45) + "Last command"}}}
 			}
+			s.NotifySession("chat")
 			tt.Frame()
 			tt.Frame() // Settling after a failure must not count as scrolling back to the marker.
 			if !painted || rec.older != 0 {
@@ -555,10 +670,11 @@ func TestDockedSlotOlderMarkerTriggersLoadOlder(t *testing.T) {
 	rec := &olderRecorder{}
 	sess := &Session{Older: 5}
 	turns := []Turn{{ID: "turn-1", User: "Latest turn", InputOnly: true}}
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		defer s.FinishFrame()
 		theme.Apply(c, "", theme.Light)
-		DockedSlot(c, s, "docked/panel/sess-1", "sess-1", turns, sess, rec, func() { ui.Box(c).Height(24) })
+		DockedSlot(c, s, "docked/panel/sess-1", "sess-1", turns, sess, rec, func() { ui.Box().Style(st.Height(24)) })
 	}, 420, 500)
 	tt.SetLocale("en")
 	tt.Frame()
@@ -568,30 +684,30 @@ func TestDockedSlotOlderMarkerTriggersLoadOlder(t *testing.T) {
 	}
 }
 
-// MyGo registers each new handle for the lifetime of its window. Switching a
-// single pane needs at most the current set and the previous frame's set.
+// The native list, scroll binding and marker must be released, not just
+// hidden, when the slot changes. Only the current slot stays mounted.
 func TestTranscriptBindingsBoundedAcrossSessions(t *testing.T) {
 	s := New()
-	id := "first"
+	id := ui.NewSignal("first")
 	turns := []Turn{{ID: "turn", User: "Read history", InputOnly: true}}
 	sess := &Session{Older: 1, OlderFailed: true}
-	actions := &still{}
-	tt := ui.NewTester(func(c *ui.Context) {
-		defer s.FinishFrame()
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		theme.Apply(c, "", theme.Light)
-		View(c, s, id, turns, sess, actions)
+		ui.DynamicOn(id.Get, func(key string) { View(c, s, key, turns, sess, &still{}) })
 	}, 600, 400)
-	layouts, scrolls, markers := map[ui.Handle]bool{}, map[ui.Handle]bool{}, map[ui.Handle]bool{}
+	defer tt.Close()
 	for i := range 64 {
-		id = fmt.Sprint("session-", i)
+		old := s.lists[id.Peek()]
+		list, marker := old.layout.list, old.olderMarker
+		id.Set(fmt.Sprint("session-", i))
 		tt.Frame()
-		l := s.lists[id]
-		if l == nil || l.layout.Handle == (ui.Handle{}) || l.scroll.Handle == (ui.Handle{}) || l.olderMarker == (ui.Handle{}) {
+		l := s.lists[id.Peek()]
+		if l == nil || l.layout.list == nil || !l.layout.list.Valid() || l.scroll == nil || !l.olderMarker.Valid() {
 			t.Fatal("incomplete mounted transcript")
 		}
-		layouts[l.layout.Handle], scrolls[l.scroll.Handle], markers[l.olderMarker] = true, true, true
-	}
-	if len(layouts) > 2 || len(scrolls) > 2 || len(markers) > 2 {
-		t.Fatalf("single-pane handle count grew: layout=%d scroll=%d marker=%d", len(layouts), len(scrolls), len(markers))
+		if list.Valid() || marker.Valid() || old.scroll != nil || len(s.lists) != 1 || len(s.mounts) != 1 {
+			t.Fatalf("retained old bindings at switch %d", i)
+		}
 	}
 }

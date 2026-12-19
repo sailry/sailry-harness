@@ -1,10 +1,9 @@
-//go:build !mygo1
-
 package desktop
 
 import (
 	"strings"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/icons"
@@ -13,55 +12,90 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
 )
 
-func renderTab(c *ui.Context, state *panel.State, tab panel.Tab) {
+func renderTab(c *ui.Context, state *panel.State, tab panel.Tab) { renderBrowser(c, state, tab, nil) }
+
+func renderBrowser(c *ui.Context, state *panel.State, tab panel.Tab, observe func()) {
 	if !state.Live {
 		panel.RenderBrowserSample(c, state, tab)
 		return
 	}
 	a := state.BrowserActions
 	if a == nil {
-		kit.Result(c, kit.ResultProps{Icon: icons.Web, Title: i18n.T(c, "unavailable")}).Grow(1).Justify(ui.Center)
+		kit.Result(c, kit.ResultProps{Icon: icons.Web, Title: i18n.T(c, "unavailable")}).Style(style.Grow(1), style.Justify(style.Center))
 		return
 	}
 	b := state.BrowserAddress(c, tab)
-	page := a.Page(tab.ID)
-	loaded := page.Address != "" && !page.Loading && page.Error == ""
-	pickable := a.Pick != nil && (loaded || page.Picking)
+	page := ui.NewMemo(func() panel.BrowserPage {
+		if observe != nil {
+			observe()
+		}
+		return a.Page(tab.ID)
+	})
+	pickable := func() bool {
+		p := page.Get()
+		return a.Pick != nil && (p.Picking || p.Address != "" && !p.Loading && p.Error == "")
+	}
 	reload := func() {
-		if page.Loading {
+		p := page.Get()
+		if p.Loading {
 			a.Stop(tab.ID)
-		} else if page.Address != "" {
+		} else if p.Address != "" {
 			a.Reload(tab.ID)
 		}
 	}
-	col := ui.Column(c.Key("browser")).Grow(1).MinHeight(0)
-	if col.Shortcut(ui.Cmd, ui.KeyR) && !c.ShortcutRepeated() && page.Address != "" {
-		a.Reload(tab.ID)
-	}
-	if col.Shortcut(ui.Cmd|ui.Shift, ui.KeyC) && !c.ShortcutRepeated() && pickable {
-		a.Pick(tab.ID)
-	}
-	if col.Shortcut(ui.Cmd|ui.Shift, ui.KeyI) && !c.ShortcutRepeated() && page.Address != "" && a.Inspect != nil {
-		a.Inspect(tab.ID)
-	}
+	col := ui.Column().Key("browser").Style(style.Grow(1), style.MinHeight(0))
+	col.OnShortcut(ui.Cmd, ui.KeyR, func() {
+		if !c.ShortcutRepeated() && page.Get().Address != "" {
+			a.Reload(tab.ID)
+		}
+	})
+	col.OnShortcut(ui.Cmd|ui.Shift, ui.KeyC, func() {
+		if !c.ShortcutRepeated() && pickable() {
+			a.Pick(tab.ID)
+		}
+	})
+	col.OnShortcut(ui.Cmd|ui.Shift, ui.KeyI, func() {
+		if !c.ShortcutRepeated() && page.Get().Address != "" && a.Inspect != nil {
+			a.Inspect(tab.ID)
+		}
+	})
 	col.Children(func() {
-		ui.Row(c.Key("toolbar")).Height(40).Shrink(0).PaddingX(8).Gap(4).BorderWidth(0, 0, 1, 0).BorderColor(theme.Of(c).Border).Children(func() {
-			kit.Action(c.Key("back"), icons.ArrowLeft, i18n.T(c, "browser_back"), !page.Back).OnClick(func() { a.Back(tab.ID) })
-			kit.Action(c.Key("forward"), icons.ArrowRight, i18n.T(c, "browser_forward"), !page.Forward).OnClick(func() { a.Forward(tab.ID) })
-			if page.Loading {
-				kit.Action(c.Key("reload"), icons.Close, i18n.T(c, "browser_stop"), false).OnClick(reload)
-			} else {
-				kit.Action(c.Key("reload"), icons.Reload, i18n.T(c, "browser_reload"), page.Address == "").OnClick(reload)
-			}
+		ui.Row().Key("toolbar").Style(style.Height(40), style.Shrink(0), style.PaddingX(8), style.Gap(4), style.BorderWidth(0, 0, 1, 0), style.BorderColor(theme.Of(c).Border)).Children(func() {
+			ui.Dynamic(func() {
+				p := page.Get()
+				kit.Action(c, icons.ArrowLeft, i18n.T(c, "browser_back"), !p.Back).Key("back").OnClick(func() { a.Back(tab.ID) })
+				kit.Action(c, icons.ArrowRight, i18n.T(c, "browser_forward"), !p.Forward).Key("forward").OnClick(func() { a.Forward(tab.ID) })
+				if p.Loading {
+					kit.Action(c, icons.Close, i18n.T(c, "browser_stop"), false).Key("reload").OnClick(reload)
+				} else {
+					kit.Action(c, icons.Reload, i18n.T(c, "browser_reload"), p.Address == "").Key("reload").OnClick(reload)
+				}
+			})
 			label := i18n.T(c, "browser_address")
-			field := ui.TextInput(c.Key("address"), &b.Text).Placeholder(label).Label(label).Grow(1).Height(28).Bind(&b.Field)
-			if b.Shown != page.Address && !field.Changed() && b.Text == b.Shown && !field.Composing() {
-				b.Shown, b.Text = page.Address, page.Address
-				c.Invalidate()
+			if b.Text == b.Shown {
+				b.Shown = ui.Untrack(page.Get).Address
+				b.Text = b.Shown
 			}
-			if b.Text != b.Shown {
-				field.OnShortcut(0, ui.KeyEscape, func() { b.Shown, b.Text = page.Address, page.Address })
+			text := ui.NewSignal(b.Text)
+			field := ui.TextInput(text).Placeholder(label).OnChange(func() { b.Text = text.Peek() })
+			initial := b.Field == (ui.Element{})
+			field.Key("address").Label(label).Style(style.Grow(1), style.Height(28)).Ref(&b.Field)
+			if initial {
+				field.AutoFocus()
 			}
+			show := func(address string) { b.Shown, b.Text = address, address; text.Set(address) }
+			ui.Watch(func() string { return page.Get().Address }, func(address, _ string) {
+				if b.Text == b.Shown && !field.Composing() {
+					show(address)
+				}
+			})
+			field.OnKey(func(ev ui.KeyEvent) bool {
+				if ev.Key != ui.KeyEscape || ev.Mods != 0 || b.Text == b.Shown || field.Composing() {
+					return false
+				}
+				show(page.Get().Address)
+				return true
+			})
 			field.OnSubmit(func() {
 				address, ok := panel.BrowserDestination(b.Text)
 				if !ok {
@@ -71,26 +105,30 @@ func renderTab(c *ui.Context, state *panel.State, tab panel.Tab) {
 					return
 				}
 				if a.Navigate(tab.ID, address) {
-					b.Shown, b.Text = address, address
+					show(address)
 				}
 			})
 			if a.Pick != nil {
-				pick := "browser_annotate"
-				if page.Picking {
-					pick = "browser_cancel_selection"
-				}
-				hint := kit.KeyText(ui.Cmd|ui.Shift, ui.KeyC)
-				x := kit.IconButtonHint(c.Key("pick"), icons.Target, i18n.T(c, pick), hint, 28, page.Picking).Disabled(!pickable)
-				if !pickable {
-					x.Opacity(0.5)
-				}
-				x.OnClick(func() { a.Pick(tab.ID) })
+				ui.Dynamic(func() {
+					p := page.Get()
+					available := pickable()
+					pick := "browser_annotate"
+					if p.Picking {
+						pick = "browser_cancel_selection"
+					}
+					hint := kit.KeyText(ui.Cmd|ui.Shift, ui.KeyC)
+					x := kit.IconButtonHint(c, icons.Target, i18n.T(c, pick), hint, 28, p.Picking).Key("pick").Disabled(!available)
+					if !available {
+						x.Style(style.Opacity(0.5))
+					}
+					x.OnClick(func() { a.Pick(tab.ID) })
+				})
 			}
-			kit.MenuButton(c.Key("more"), "browser-more", func(x ui.Element) {
+			kit.MenuButton(c, "browser-more", func(x ui.Element) {
 				kit.IconLook(c, x, icons.EllipsisVertical, i18n.T(c, "more"), "", 28, false)
 			}, func(m *kit.Menu) {
 				if a.Inspect != nil && m.Item(i18n.T(c, "browser_inspect")).Icon(icons.Code).
-					Shortcut(kit.KeyText(ui.Cmd|ui.Shift, ui.KeyI)).Disabled(page.Address == "").Chosen() {
+					Shortcut(kit.KeyText(ui.Cmd|ui.Shift, ui.KeyI)).Disabled(page.Get().Address == "").Chosen() {
 					a.Inspect(tab.ID)
 				}
 				if a.Settings != nil && m.Item(i18n.T(c, "settings")).Icon(icons.Settings).Chosen() {
@@ -98,17 +136,20 @@ func renderTab(c *ui.Context, state *panel.State, tab panel.Tab) {
 				}
 			})
 		})
-		if page.Loading {
-			ui.Progress(c.Key("loading"), -1).FillWidth().Height(2).Shrink(0)
-		}
-		if page.Error != "" {
-			kit.Result(c, kit.ResultProps{Status: kit.ResultError, Title: i18n.T(c, page.Error), SubTitle: page.Address, Extra: func() {
-				kit.Secondary(c.Key("retry"), i18n.T(c, "browser_reload")).OnClick(func() { a.Reload(tab.ID) })
-			}}).Grow(1).Justify(ui.Center)
-			return
-		}
-		if !a.View(c, tab.ID) {
-			kit.Result(c, kit.ResultProps{Icon: icons.Web, Title: i18n.T(c, "browser_unavailable")}).Grow(1).Justify(ui.Center)
-		}
+		ui.Show(func() bool { return page.Get().Loading }, func() {
+			ui.ProgressBar(-1).Key("loading").Style(style.Width(style.Fill), style.Height(2), style.Shrink(0))
+		})
+		ui.DynamicOn(func() string { return page.Get().Error }, func(problem string) {
+			if problem != "" {
+
+				kit.Result(c, kit.ResultProps{Status: kit.ResultError, Title: i18n.T(c, problem), SubTitle: page.Get().Address, Extra: func() {
+					kit.Secondary(c, i18n.T(c, "browser_reload")).Key("retry").OnClick(func() { a.Reload(tab.ID) })
+				}}).Style(style.Grow(1), style.Justify(style.Center))
+				return
+			}
+			if !a.View(c, tab.ID) {
+				kit.Result(c, kit.ResultProps{Icon: icons.Web, Title: i18n.T(c, "browser_unavailable")}).Style(style.Grow(1), style.Justify(style.Center))
+			}
+		})
 	})
 }

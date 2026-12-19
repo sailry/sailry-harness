@@ -1,10 +1,9 @@
-//go:build !mygo1
-
 package kit
 
 import (
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/icons"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
@@ -20,14 +19,15 @@ func TestSubtleTriggerSizesAndTruncates(t *testing.T) {
 		long := "一个名字非常非常非常长的项目"
 		tt := uitest.Fast(func(c *ui.Context) {
 			theme.Apply(c, "", mode)
-			ui.Row(c).Width(220).Gap(4).AlignItems(ui.Center).Children(func() {
-				Subtle(c, ui.ButtonBase(c.Key("plain")), SubtleProps{Text: "Plan", Icon: icons.Map})
-				MenuButton(c.Key("capped"), "capped", func(b ui.Element) {
+			ui.Row().Style(s.Width(220), s.Gap(4), s.Align(s.Center)).Children(func() {
+				Subtle(c, ui.ButtonBase().Key("plain"), SubtleProps{Text: "Plan", Icon: icons.Map})
+				MenuButton(c, "capped", func(b ui.Element) {
 					Subtle(c, b, SubtleProps{Text: long, Name: "Project", Arrow: true, MaxWidth: 120})
 				}, func(m *Menu) { m.Item("Other") })
-				Subtle(c, ui.ButtonBase(c.Key("toggle")).AccessSelected(true), SubtleProps{Text: "OCR", Selected: true})
+				Subtle(c, ui.ButtonBase().Key("toggle").AccessSelected(true), SubtleProps{Text: "OCR", Selected: true})
 			})
 		}, 400, 120, "")
+		t.Cleanup(tt.Close)
 		tt.Frame()
 		plain, ok := tt.AccessByRole(ui.RoleButton, "Plan")
 		if !ok || plain.Bounds.H != 32 || plain.Bounds.W < 10+16+8+20+10 {

@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package live
 
 import (
@@ -8,10 +6,8 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
-	"github.com/sailry/sailry-harness/internal/desktop/kit"
 	"github.com/sailry/sailry-harness/internal/desktop/settings"
 	"github.com/sailry/sailry-harness/internal/desktop/shell"
-	"github.com/sailry/sailry-harness/internal/desktop/theme"
 	"github.com/sailry/sailry-harness/internal/link"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
@@ -39,12 +35,12 @@ func TestPluginSettingsViewRecovery(t *testing.T) {
 			snapshot := protocol.DefaultSnapshot()
 			snapshot.Node, snapshot.Plugins = protocol.NodeID{1}, []protocol.PluginSummary{info.Summary}
 			source := &pluginViewTestNode{snapshot: snapshot, bundle: make(chan link.Response, 1), reads: make(chan protocol.Request, 4)}
-			root := pluginViewFixture(t, source)
+			root := pluginWindowFixture(t, source)
 			root.packages.infos[info.Summary.Name] = info
 
 			otherSnapshot := protocol.DefaultSnapshot()
 			otherSnapshot.Node = protocol.NodeID{2}
-			other := pluginViewFixture(t, &pluginViewTestNode{snapshot: otherSnapshot})
+			other := pluginWindowFixture(t, &pluginViewTestNode{snapshot: otherSnapshot})
 			other.parent, other.App, other.busy = root, root.App, map[string]bool{}
 			root.bindings = map[string]*Runtime{otherSnapshot.Node.String(): other}
 			root.App.Sidebar.Selected = "draft/first"
@@ -57,28 +53,14 @@ func TestPluginSettingsViewRecovery(t *testing.T) {
 			root.App.Navigate(shell.SettingsPage)
 			reference := packageReference(info.Summary)
 			key := pluginMountKey{scope: pluginScopeKey{node: snapshot.Node, surface: "settings"}, role: "settings", name: reference.Name}
-			tester := ui.NewTesterWith(func(view *ui.Context) {
-				theme.Apply(view, "", theme.Light)
-				root.mu.Lock()
-				queued := root.queue
-				root.queue = nil
-				root.mu.Unlock()
-				for _, apply := range queued {
-					apply(view)
-				}
-				root.resumeReadsOnReconnect()
-				other.resumeReadsOnReconnect()
-				root.pluginViewsFrame(view)
-				if root.App.Page == shell.SettingsPage {
-					ui.Column(view).Fill().Children(func() { settings.Page(view, root.App.Settings, root.App.Data, settings.Look{}) })
-				}
-				kit.ToastHost(view)
-				root.pluginViewsAfterFrame()
-			}, 960, 600, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
+			bindPluginWindow(root, func() { root.resumeReadsOnReconnect(); other.resumeReadsOnReconnect() })
+			tester := ui.NewTesterWith(func() { root.App.View(ui.Current()) }, 960, 600, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
+			defer tester.Close()
 			tester.SetLocale("en")
 			refresh := func() {
 				root.Refresh()
 				other.workers.Wait()
+				root.App.Notify()
 				tester.Frame()
 			}
 			completeRead := func(response link.Response) {
@@ -93,14 +75,16 @@ func TestPluginSettingsViewRecovery(t *testing.T) {
 						t.Fatalf("view read changed scope: %+v", request)
 					}
 				default:
-					t.Fatal("expected one immutable settings view read")
+					t.Fatalf("expected one immutable settings view read: page=%s section=%s failed=%v mounts=%d texts=%v", root.App.Page, root.App.Settings.Section, root.activeFailedPluginSettingsView() != nil, len(root.pluginViews.mounts), tester.Texts())
 				}
+				root.App.Notify()
 				tester.Frame()
 			}
 			framesWithoutRead := func() {
 				t.Helper()
 				generation := root.pluginViews.generation
 				for range 3 {
+					root.App.Notify()
 					tester.Frame()
 				}
 				if root.pluginViews.generation != generation || len(source.reads) != 0 {
@@ -108,8 +92,10 @@ func TestPluginSettingsViewRecovery(t *testing.T) {
 				}
 			}
 
+			root.App.Notify()
 			tester.Frame()
 			root.App.Settings.Open(section)
+			root.App.Notify()
 			tester.Frame()
 			completeRead(link.Response{Fault: &protocol.Fault{Code: protocol.ErrorCodeUnavailable, Message: "fixture view temporarily unavailable"}})
 			failed := root.pluginViews.mounts[key]
@@ -128,6 +114,7 @@ func TestPluginSettingsViewRecovery(t *testing.T) {
 				framesWithoutRead()
 				root.App.Settings.Open(section)
 				root.App.Navigate(shell.SettingsPage)
+				root.App.Notify()
 				tester.Frame()
 			} else {
 				refresh()

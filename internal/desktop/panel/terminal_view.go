@@ -1,8 +1,9 @@
-//go:build !sailry_no_terminal && !mygo1
+//go:build !sailry_no_terminal
 
 package panel
 
 import (
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/icons"
@@ -21,17 +22,17 @@ const terminalEnabled = true
 func (s *State) TerminalView(c *ui.Context, id string) {
 	p := theme.Of(c)
 	x := s.termOf(id)
-	col := ui.Column(c.Key("terminal")).Grow(1).MinHeight(0)
-	if col.Shortcut(ui.Cmd, ui.KeyF) && !c.ShortcutRepeated() {
-		x.find = true
-	}
+	col := ui.Column().Key("terminal").Style(style.Grow(1), style.MinHeight(0))
+	finding, query, match := ui.NewSignal(x.find), ui.NewSignal(x.query), ui.NewSignal(x.match)
+	col.OnShortcut(ui.Cmd, ui.KeyF, func() { finding.Set(true) })
+	ui.WatchFunc(func() bool { s.updates.read(); return x.find }, func(open, _ bool) { finding.Set(open) }, nil)
 	if s.TerminalActions != nil && s.TerminalActions.Folder != nil {
 		if folder, known := s.TerminalActions.Folder(id); known {
 			x.cwd = folder
 		}
 	}
 	col.Children(func() {
-		ui.Column(c.Key("screen")).Grow(1).MinHeight(0).Children(func() {
+		ui.Column().Key("screen").Style(style.Grow(1), style.MinHeight(0)).Children(func() {
 			if s.TerminalActions != nil && s.TerminalActions.View != nil {
 				s.TerminalActions.View(c, id)
 			} else if s.Live {
@@ -41,16 +42,26 @@ func (s *State) TerminalView(c *ui.Context, id string) {
 			} else {
 				placeholder(c, icons.Terminal, i18n.T(c, "workspace_terminal_preview"), p.Muted)
 			}
-			count := 0
-			if s.TerminalActions != nil && s.TerminalActions.Search != nil {
-				count, x.match = s.TerminalActions.Search(id, x.query, x.find, x.match)
+			count := ui.NewSignal(0)
+			type search struct {
+				open  bool
+				query string
+				index int
 			}
-			w, _ := c.Size()
-			bar := kit.Floating(c, ui.FindBar(c.Key("find-bar"), &x.find, &x.query, count, &x.match)).
-				Absolute().Top(4).Right(8).Width(min(420, w-32)).Radius(p.Radius)
-			if bar.OverlayShortcut(0, ui.KeyEscape) {
-				x.find = false
-			}
+			ui.WatchFunc(func() search {
+				s.updates.read()
+				return search{finding.Get(), query.Get(), match.Get()}
+			}, func(next, _ search) {
+				x.find, x.query, x.match = next.open, next.query, next.index
+				if a := s.TerminalActions; a != nil && a.Search != nil {
+					n, i := a.Search(id, x.query, x.find, x.match)
+					count.Set(n)
+					match.Set(i)
+				}
+			}, nil)
+			ui.Show(finding, func() {
+				kit.Floating(c, ui.Column().Key("find-bar")).Style(style.Position(style.Absolute), style.Top(4), style.Right(8), style.Width(func() float32 { return min(420, c.Size().Get().Width-32) }), style.Radius(p.Radius)).Children(func() { ui.FindBar(finding, query, count.Get, match) })
+			})
 		})
 	})
 }
@@ -60,24 +71,24 @@ func (s *State) TerminalView(c *ui.Context, id string) {
 // the prompt. No shell runs behind it, so it takes no input.
 func screen(c *ui.Context, lines viewmodel.Screen) {
 	p := theme.Of(c)
-	tones := map[viewmodel.ScreenTone]ui.Color{
+	tones := map[viewmodel.ScreenTone]style.Color{
 		viewmodel.TonePlain: p.Foreground, viewmodel.ToneMuted: p.MutedForeground, viewmodel.ToneAccent: p.Info,
 		viewmodel.ToneGood: p.Success, viewmodel.ToneBad: p.Danger, viewmodel.ToneNote: p.Warning,
 	}
-	ui.Scroll(c.Key("sample")).Grow(1).MinHeight(0).Background(p.Background).Children(func() {
-		ui.Column(c).Padding(10, 12).Gap(2).FillWidth().Children(func() {
+	ui.ScrollView().Key("sample").Style(style.Grow(1), style.MinHeight(0), style.Background(p.Background)).Children(func() {
+		ui.Column().Style(style.Padding(10, 12), style.Gap(2), style.Width(style.Fill)).Children(func() {
 			for i, line := range lines {
 				spans := make([]ui.Span, len(line))
 				for j, span := range line {
-					spans[j] = ui.Span{Text: span.Text, Font: "monospace", Size: kit.RowFont, Color: tones[span.Tone]}
+					spans[j] = ui.Span{Text: span.Text, Style: style.Of(style.Font("monospace"), style.FontSize(kit.RowFont), style.TextColor(tones[span.Tone]))}
 				}
 				if i < len(lines)-1 {
-					ui.RichText(c, spans...)
+					ui.Spans(spans)
 					continue
 				}
-				ui.Row(c).Children(func() {
-					ui.RichText(c, spans...)
-					ui.Box(c).Width(8).Height(16).Background(p.Foreground)
+				ui.Row().Children(func() {
+					ui.Spans(spans)
+					ui.Box().Style(style.Width(8), style.Height(16), style.Background(p.Foreground))
 				})
 			}
 		})

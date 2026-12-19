@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package live
 
 import (
@@ -13,24 +11,29 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/client"
 	"github.com/sailry/sailry-harness/internal/desktop/conversation"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
+	"github.com/sailry/sailry-harness/internal/desktop/shell"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
+	"github.com/sailry/sailry-harness/internal/desktop/uitest"
+	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
-func transcriptActivityTester(turns *[]conversation.Turn) *ui.Tester {
-	view := conversation.New()
-	tester := ui.NewTester(func(c *ui.Context) {
+func transcriptActivityTester(t *testing.T, turns *[]conversation.Turn, locale string) (*ui.Tester, func()) {
+	app := shell.NewLive(&viewmodel.Data{Workspace: &viewmodel.Workspace{}})
+	view, session := app.Messages, &conversation.Session{}
+	tester := uitest.New(func(c *ui.Context) {
 		theme.Apply(c, "", theme.Light)
-		ui.Column(c).Fill().Children(func() { conversation.View(c, view, "parent", *turns, &conversation.Session{}, referenceViewActions{}) })
-	}, 900, 1240)
-	tester.SetLocale("zh-CN")
-	tester.SetPreferences(ui.Preferences{ReduceMotion: true, ReduceTransparency: true})
-	liveTesterScale(tester, "SAILRY_SNAPSHOTS")
-	return tester
+		app.OnSession("parent", func() { view.UpdateSession("parent", *turns, session, referenceViewActions{}) })
+		ui.Column().Style(style.Size(style.Fill)).Children(func() { conversation.View(c, view, "parent", *turns, session, referenceViewActions{}) })
+	}, 900, 1240, liveWindowScale("SAILRY_SNAPSHOTS"), locale, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true, ReduceTransparency: true}})
+
+	t.Cleanup(tester.Close)
+	return tester, func() { app.NotifySession("parent") }
 }
 
 func transcriptActivityShot(t *testing.T, tester *ui.Tester, name string) {
@@ -205,10 +208,11 @@ func TestTranscriptDelegationBatchesReplayInPlace(t *testing.T) {
 		return children
 	}
 	var turns []conversation.Turn
-	tester := transcriptActivityTester(&turns)
+	tester, notify := transcriptActivityTester(t, &turns, "zh-CN")
 	show := func() {
 		t.Helper()
 		turns, _, _, _ = Conversation(client.ConversationState{Connected: true, Snapshot: *p.Snapshot()}, "zh-CN")
+		notify()
 		tester.Frame()
 		tester.Frame()
 	}
@@ -329,10 +333,11 @@ func TestTranscriptParentIdlePhaseTransitions(t *testing.T) {
 	page.Session, page.Revision = id, 1
 	page.Runs = []protocol.ConversationRun{{Turn: turn, Session: id, Worktree: protocol.WorktreeID{1}, Sequence: 1, Revision: 1, Kind: "task", Status: "running"}}
 	var turns []conversation.Turn
-	tester := transcriptActivityTester(&turns)
+	tester, notify := transcriptActivityTester(t, &turns, "zh-CN")
 	check := func(stage, want string) {
 		t.Helper()
 		turns, _, _, _ = Conversation(state, "zh-CN")
+		notify()
 		tester.Frame()
 		tester.Frame()
 		for _, key := range []string{"turn_awaiting_response", "turn_generating", "turn_waiting_controller"} {

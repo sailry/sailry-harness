@@ -1,8 +1,7 @@
-//go:build !mygo1
-
 package composer
 
 import (
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/kit"
 )
@@ -45,41 +44,36 @@ func (s *State) indicators(c *ui.Context, ctx *Context, start bool) {
 		if in := &ctx.Indicators[i]; in.Start == start {
 			shown := *in
 			shown.Loading = shown.Loading && !ctx.Activity.Unsynced
-			s.indicator(c.Key("indicator/"+in.ID), &shown)
+			s.indicator(c, &shown)
 		}
 	}
 }
 
 // indicator is one ring: 4 on each side of it and its hint as the tooltip.
 // One with a panel is a small round ghost button whose popover opens over
-// its end; the others are not pressable. The caller's context carries the
-// ring's key, so the root element takes c as it is: keying it again would
-// give every ring the same key.
+// its end; the others are not pressable.
 func (s *State) indicator(c *ui.Context, in *Indicator) {
 	if in.Panel == nil {
-		box := ui.Row(c).Shrink(0).PaddingX(ringInset).AlignItems(ui.Center)
+		box := ui.Row().Style(style.NoShrink(true), style.Padding(0, ringInset, 0, ringInset), style.Align(style.Center))
 		kit.Tooltip(c, box, in.Hint)
 		box.Children(func() { kit.Ring(c, in.Percent, in.Loading, in.Tone, in.Hint) })
 		return
 	}
-	open := in.Open
-	b := kit.GhostLook(c, ui.ButtonBase(c), open).Label(in.Hint).Height(24).PaddingX(ringInset).Radius(12).
-		Shrink(0).Disabled(in.Disabled)
-	if !open {
+	open := ui.NewSignal(in.Open)
+	b := kit.GhostLook(c, ui.ButtonBase(), in.Open).Label(in.Hint).Style(style.Height(24), style.Padding(0, ringInset), style.Radius(12), style.NoShrink(true)).Disabled(in.Disabled)
+	if !in.Open {
 		kit.Tooltip(c, b, in.Hint)
 	}
-	b.HasPopup(ui.PopupDialog).Expanded(open).Children(func() { kit.Ring(c, in.Percent, in.Loading, in.Tone, "") }).
-		OnClick(func() {
-			if in.Toggle != nil {
-				in.Toggle(!open)
-			}
-		})
-	panel := kit.Popover(c, b, &open, func() { in.Panel(c) })
-	if panel != (ui.Element{}) {
-		panel.AttachTo(b, ui.AnchorTopEnd, ui.AnchorBottomEnd).Margin(0, 0, 8, 0)
-	}
-	// Kit closes the popover on an outside click or Escape: the owner hears it.
-	if in.Open && !open && in.Toggle != nil {
-		in.Toggle(false)
-	}
+	b.HasPopup(ui.PopupDialog).Expanded(open).Children(func() { kit.Ring(c, in.Percent, in.Loading, in.Tone, "") }).OnClick(func() {
+		if in.Toggle != nil {
+			open.Set(!open.Peek())
+		}
+	})
+	ui.Watch(open.Get, func(show, _ bool) {
+		if show != in.Open && in.Toggle != nil {
+			in.Open = show
+			in.Toggle(show)
+		}
+	})
+	kit.Popover(c, b, open, func(panel ui.Element) { panel.Children(func() { in.Panel(c) }) }, ui.Placement{Side: ui.SideTop, Align: style.End, Offset: 8})
 }

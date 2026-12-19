@@ -1,10 +1,9 @@
-//go:build !mygo1
-
 package panel
 
 import (
 	"testing"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 	"github.com/egoist/mygo/ui/richtext"
@@ -19,10 +18,11 @@ func TestDocumentEditingLock(t *testing.T) {
 			pr.DocumentsLocked = func() bool { return locked }
 			item := pr.Files.item(path)
 			var view *ui.Context
-			tester := ui.NewTester(func(c *ui.Context) {
+			tester := ui.NewTester(func() {
+				c := ui.Current()
 				view = c
 				theme.Apply(c, "", theme.Light)
-				ui.Column(c).Fill().Children(func() { pr.liveFileEditor(c, path, true) })
+				ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() { pr.liveFileEditor(c, path, true) })
 			}, 800, 600)
 			tester.SetLocale("en")
 			tester.Frame()
@@ -31,11 +31,11 @@ func TestDocumentEditingLock(t *testing.T) {
 			if path == "note.md" {
 				label = "Rich text"
 			}
-			field, ok := tester.Access(label)
+			field, ok := tester.AccessNamed(label)
 			if !ok {
 				t.Fatal("editor is missing", label)
 			}
-			tester.ClickAt(field.Bounds.X+40, field.Bounds.Y+8)
+			tester.ClickAt(ui.Point{X: field.Bounds.X + 40, Y: field.Bounds.Y + 8})
 			tester.Frame()
 			if path == "note.md" {
 				item.documentState().rich.SetSelection(0, 8)
@@ -43,6 +43,7 @@ func TestDocumentEditingLock(t *testing.T) {
 				pr.prompt.values[0] = "https://example.com"
 			}
 			locked = true
+			pr.Refresh()
 			// Installation waits until every window has built this read-only
 			// frame. Native input before it is retained by the close check.
 			tester.Frame()
@@ -67,6 +68,7 @@ func TestDocumentEditingLock(t *testing.T) {
 				t.Fatalf("a locked document accepted edits: %q dirty=%v", text, dirty)
 			}
 			locked = false
+			pr.Refresh()
 			tester.Frame()
 			if item.editor != nil && item.editor.ReadOnly {
 				t.Fatal("a failed installation left the source editor read-only")
@@ -97,26 +99,39 @@ func TestDocumentCheckCapturesNativeEdits(t *testing.T) {
 	for _, path := range []string{"note.txt", "note.md"} {
 		t.Run(path, func(t *testing.T) {
 			pr := editorFixture(path, "Original text")
-			tester := ui.NewTester(func(c *ui.Context) {
+			var window *ui.Context
+			tester := ui.NewTester(func() {
+				c := ui.Current()
+				window = c
 				theme.Apply(c, "", theme.Light)
-				ui.Column(c).Fill().Children(func() { pr.liveFileEditor(c, path, true) })
+				ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() { pr.liveFileEditor(c, path, true) })
 			}, 800, 600)
 			tester.Frame()
 			tester.Frame()
-			item := pr.Files.item(path)
-			if path == "note.md" {
-				item.documentState().rich.SetText(richtext.ParseMarkdown("Native edit"))
-			} else {
-				item.editor.Insert("Native edit")
-			}
-			if item.dirty {
-				t.Fatal("fixture synchronized its input before the close check")
-			}
-			if names := pr.Unsaved(); len(names) != 1 || names[0] != path {
-				t.Fatal("close/install check missed native input before the next frame", names)
-			}
-			if draft, dirty := pr.FileDraft(path); draft == "Original text" || !dirty {
-				t.Fatal("close/install check did not retain native input")
+			// Run the close check in the event that edits the buffer. Native
+			// watchers run at the end of that event, not on the next frame.
+			checked := false
+			window.After(0, func() {
+				item := pr.Files.item(path)
+				if path == "note.md" {
+					item.documentState().rich.SetText(richtext.ParseMarkdown("Native edit"))
+				} else {
+					item.editor.Insert("Native edit")
+				}
+				if item.dirty {
+					t.Fatal("fixture synchronized its input before the close check")
+				}
+				if names := pr.Unsaved(); len(names) != 1 || names[0] != path {
+					t.Fatal("close/install check missed native input before the next frame", names)
+				}
+				if draft, dirty := pr.FileDraft(path); draft == "Original text" || !dirty {
+					t.Fatal("close/install check did not retain native input")
+				}
+				checked = true
+			})
+			tester.Frame()
+			if !checked {
+				t.Fatal("close check did not run")
 			}
 		})
 	}
@@ -144,20 +159,21 @@ func TestDocumentLockNativeInput(t *testing.T) {
 					pr := editorFixture(path, "Original text")
 					lock := false
 					pr.DocumentsLocked = func() bool { return lock }
-					tester := ui.NewTester(func(c *ui.Context) {
+					tester := ui.NewTester(func() {
+						c := ui.Current()
 						theme.Apply(c, "", theme.Light)
-						ui.Column(c).Fill().Children(func() { pr.liveFileEditor(c, path, true) })
+						ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() { pr.liveFileEditor(c, path, true) })
 					}, 800, 600)
 					tester.SetLocale("en")
 					label := "Code editor"
 					if path == "note.md" {
 						label = "Rich text"
 					}
-					field, ok := tester.Access(label)
+					field, ok := tester.AccessNamed(label)
 					if !ok {
 						t.Fatal("editor is missing", label)
 					}
-					tester.ClickAt(field.Bounds.X+40, field.Bounds.Y+8)
+					tester.ClickAt(ui.Point{X: field.Bounds.X + 40, Y: field.Bounds.Y + 8})
 					if input.prepare != nil {
 						input.prepare(tester)
 					}
@@ -170,6 +186,7 @@ func TestDocumentLockNativeInput(t *testing.T) {
 					}
 					before := version()
 					lock = locked
+					pr.Refresh()
 					if locked {
 						tester.Frame()
 					}
@@ -195,20 +212,21 @@ func TestClosingEditorCopyIsReadOnly(t *testing.T) {
 	for _, path := range []string{"note.txt", "note.md"} {
 		t.Run(path, func(t *testing.T) {
 			pr := editorFixture(path, "Original text")
-			tester := ui.NewTester(func(c *ui.Context) {
+			tester := ui.NewTester(func() {
+				c := ui.Current()
 				theme.Apply(c, "", theme.Light)
-				ui.Column(c).Fill().Children(func() { pr.liveFileEditor(c, path, false) })
+				ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() { pr.liveFileEditor(c, path, false) })
 			}, 800, 600)
 			tester.SetLocale("en")
 			label := "Code editor"
 			if path == "note.md" {
 				label = "Rich text"
 			}
-			field, ok := tester.Access(label)
+			field, ok := tester.AccessNamed(label)
 			if !ok {
 				t.Fatal("editor is missing", label)
 			}
-			tester.ClickAt(field.Bounds.X+40, field.Bounds.Y+8)
+			tester.ClickAt(ui.Point{X: field.Bounds.X + 40, Y: field.Bounds.Y + 8})
 			tester.Type("Unexpected input")
 			if draft, dirty := pr.FileDraft(path); draft != "Original text" || dirty {
 				t.Fatal("the closing editor copy accepted an unowned draft", draft, dirty)
@@ -225,9 +243,10 @@ func TestDocumentPendingEditSurvivesLock(t *testing.T) {
 	}
 	locked := true
 	pr.DocumentsLocked = func() bool { return locked }
-	tester := ui.NewTester(func(c *ui.Context) {
+	tester := ui.NewTester(func() {
+		c := ui.Current()
 		theme.Apply(c, "", theme.Light)
-		ui.Column(c).Fill().Children(func() { pr.liveFileEditor(c, "note.md", true) })
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() { pr.liveFileEditor(c, "note.md", true) })
 	}, 800, 600)
 	tester.Frame()
 	if !pr.PendingEdits() {
@@ -237,6 +256,7 @@ func TestDocumentPendingEditSurvivesLock(t *testing.T) {
 		t.Fatal("a locked frame applied the queued source edit", text, dirty)
 	}
 	locked = false
+	pr.Refresh()
 	tester.Frame()
 	if pr.PendingEdits() {
 		t.Fatal("the unlocked source editor did not apply its queued edit")

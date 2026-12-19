@@ -1,11 +1,11 @@
-//go:build !mygo1
-
 package shell
 
 import (
 	"strings"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+	"github.com/sailry/sailry-harness/internal/desktop/composer"
 	"github.com/sailry/sailry-harness/internal/desktop/conversation"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/icons"
@@ -61,6 +61,7 @@ func (a *App) ShowSelection(text string) {
 		return
 	}
 	a.selected = selection{open: true, text: text, chat: a.FocusedConversation()}
+	a.Notify()
 }
 
 // selectionDialog is the dialog: the title, the text up to 260 high,
@@ -68,46 +69,51 @@ func (a *App) ShowSelection(text string) {
 // conversation's draft and closes, disabled without one.
 func (a *App) selectionDialog(c *ui.Context) {
 	s := &a.selected
-	if !s.open {
-		return
-	}
-	w, _ := c.Size()
-	title := i18n.T(c, "selection_title")
-	kit.Dialog(c.Key("selection"), &s.open, func() {
+	open := ui.NewSignal(s.open)
+	ui.Watch(func() bool { a.Observe(); return s.open }, func(on, _ bool) { open.Set(on) })
+	ui.Watch(open.Get, func(on, _ bool) {
+		if s.open != on {
+			s.open = on
+			a.Notify()
+		}
+	})
+	size := c.Size()
+	kit.Dialog(c, open, func(panel ui.Element) {
+		title := i18n.T(c, "selection_title")
+		panel.Key("selection").Label(title).Style(style.Width(func() float32 { return min(480, size.Get().Width-48) }))
 		kit.DialogHeader(c, title)
-		ui.Scroll(c.Key("text")).MaxHeight(260).Children(func() {
-			ui.Text(c, s.text).FontSize(kit.RowFont).Selectable()
+		ui.ScrollView().Key("text").Style(style.MaxHeight(260)).Children(func() {
+			ui.Text(func() string { a.Observe(); return s.text }).Style(style.FontSize(kit.RowFont)).Selectable()
 		})
 		kit.DialogFooter(c, func() {
-			icon, label := icons.Volume, "reader_read"
-			if a.Hooks.ReaderActive != nil && a.Hooks.ReaderActive("selection/"+s.chat) {
-				icon, label = icons.Square, "reader_stop"
-			}
-			// The demo over a preview window has no voice to read with.
-			if !a.Demo() || !a.Preview && a.Hooks.ReadSelection != nil {
-				kit.IconButton(c.Key("read"), icon, i18n.T(c, label), 32, false).OnClick(func() {
-					if !a.Preview && a.Hooks.ReadSelection != nil {
-						a.Hooks.ReadSelection(s.chat, s.text)
-					} else {
-						a.notice(c)
-					}
-				})
-			}
-			quote := kit.Secondary(c.Key("quote"), i18n.T(c, "message_quote"))
-			if s.chat == "" || a.Data.Find(s.chat) == nil {
-				quote.Disabled(true).Opacity(0.5)
-			}
-			quote.OnClick(func() {
-				// Every line of the selection is quoted, as the
-				// conversation's Quote does, a blank line after the draft
-				// and none after the quote.
+			ui.Dynamic(func() {
+				a.Observe()
+				icon, label := icons.Volume, "reader_read"
+				if a.Hooks.ReaderActive != nil && a.Hooks.ReaderActive("selection/"+s.chat) {
+					icon, label = icons.Square, "reader_stop"
+				}
+				if !a.Demo() || !a.Preview && a.Hooks.ReadSelection != nil {
+					kit.IconButton(c, icon, i18n.T(c, label), 32, false).Key("read").OnClick(a.action(func() {
+						if !a.Preview && a.Hooks.ReadSelection != nil {
+							a.Hooks.ReadSelection(s.chat, s.text)
+						} else {
+							a.notice(c)
+						}
+					}))
+				}
+			})
+			kit.Secondary(c, i18n.T(c, "message_quote")).Key("quote").Disabled(func() bool {
+				a.Observe()
+				return s.chat == "" || a.Data.Find(s.chat) == nil
+			}).DimDisabled(false).Style(style.Disabled(style.Opacity(.5))).OnClick(func() {
 				comp := a.Composer(s.chat)
 				if comp.Draft != "" {
 					comp.Draft += "\n\n"
 				}
 				comp.Draft += strings.TrimRight(conversation.Quote(s.text), "\n")
-				s.open = false
+				comp.Refresh(composer.DraftPart)
+				open.Set(false)
 			})
 		})
-	}).Width(min(480, w-48)).Label(title)
+	})
 }

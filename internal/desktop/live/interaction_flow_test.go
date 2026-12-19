@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package live
 
 import (
@@ -8,6 +6,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/composer"
+	"github.com/sailry/sailry-harness/internal/desktop/uitest"
 	"github.com/sailry/sailry-harness/internal/link"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
@@ -33,51 +32,67 @@ func TestApprovalRedrawRefreshesAndReleasesDetails(t *testing.T) {
 		approval := history.Page.Approvals[0]
 		var ctx composer.Context
 		locale, show := "en", true
-		frame := childTestFrame(r, func(c *ui.Context) {
-			r.beginConversationFrame()
-			ctx.Interactions.Approvals = nil
-			if show {
-				r.conversationSeen[parent] = true
-				state, _ := r.conversationState(parent)
-				for _, current := range state.Snapshot.Page.Approvals {
-					if current.State == protocol.ConversationApprovalStatePending {
-						ctx.Interactions.Approvals = append(ctx.Interactions.Approvals, projectApproval(current, nil, locale))
+		step := ui.NewSignal(0)
+		frame := uitest.New(func(c *ui.Context) {
+			project := func() {
+				drainRuntimeQueue(r, c)
+				r.beginConversationFrame()
+				ctx.Interactions.Approvals = nil
+				if show {
+					r.conversationSeen[parent] = true
+					state, _ := r.conversationState(parent)
+					for _, current := range state.Snapshot.Page.Approvals {
+						if current.State == protocol.ConversationApprovalStatePending {
+							ctx.Interactions.Approvals = append(ctx.Interactions.Approvals, projectApproval(current, nil, locale))
+						}
 					}
+					r.projectInteractionStates(cv, &ctx, locale)
 				}
-				r.projectInteractionStates(cv, &ctx, locale)
+				r.finishConversationFrame()
 			}
-			r.finishConversationFrame()
-		})
+			r.App.BindSession(cv.ID, project)
+			ui.Watch(step.Get, func(n, _ int) {
+				if n > 0 {
+					project()
+				}
+			})
+		}, 520, 400, 1, "en", ui.TesterOptions{})
+		defer frame.Close()
+		redraw := func() {
+			step.Set(step.Peek() + 1)
+			frame.Frame()
+		}
+
 		assertTitle := func(want string) {
 			t.Helper()
 			if len(ctx.Interactions.Approvals) != 1 || ctx.Interactions.Approvals[0].Title != want || ctx.Interactions.Approvals[0].Disabled {
 				t.Fatalf("approval should be actionable with title %q: %+v", want, ctx.Interactions.Approvals)
 			}
 		}
-		frame.Frame()
+		redraw()
 		if len(ctx.Interactions.Approvals) != 1 || !ctx.Interactions.Approvals[0].Loading {
 			t.Fatalf("approval should wait for its first detail: %+v", ctx.Interactions.Approvals)
 		}
 		close(ready)
 		synctest.Wait()
-		frame.Frame()
+		redraw()
 		assertTitle("Approval details")
 		for range 3 {
-			frame.Frame()
+			redraw()
 		}
 		locale = "zh-CN"
-		frame.Frame()
+		redraw()
 		assertTitle("审批详情")
 		if len(source.requests) != 1 || source.requests[0].Command.Kind != "read_tool_detail" {
 			t.Fatalf("unexpected requests while redrawing approval: %v", source.requests)
 		}
 		show = false
-		frame.Frame()
+		redraw()
 		if len(r.overviews) != 0 {
 			t.Fatal("closing the conversation retained its approval projection")
 		}
 		show = true
-		frame.Frame()
+		redraw()
 		assertTitle("审批详情")
 
 		approval.State = protocol.ConversationApprovalStateDenied
@@ -86,6 +101,8 @@ func TestApprovalRedrawRefreshesAndReleasesDetails(t *testing.T) {
 			Change: protocol.ConversationChange{Kind: "approval", Data: approval},
 		}}
 		synctest.Wait()
+		r.takeSessionUpdate(parent)
+		r.App.NotifySession(cv.ID)
 		frame.Frame()
 		if len(ctx.Interactions.Approvals) != 0 || len(r.overviews[parent].approvals) != 0 {
 			t.Fatal("a resolved approval remained visible or cached")

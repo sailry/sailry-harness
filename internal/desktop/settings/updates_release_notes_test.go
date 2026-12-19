@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package settings
 
 import (
@@ -25,7 +23,7 @@ func TestUpdatesRendersSingleLineTitleAndMarkdownReleaseNotes(t *testing.T) {
 		Version: "0.3.3",
 		Notes:   "## Highlights\n\n- **End-to-end P2P** latency probe\n- Faster mobile transitions",
 	}
-	tt := ui.NewTester(func(c *ui.Context) { updates(c, m) }, 900, 700)
+	tt := ui.NewTester(func() { c := ui.Current(); updates(c, m) }, 900, 700)
 	tt.SetLocale("zh-CN")
 	tt.Frame()
 	if !tt.HasText("可更新至 0.3.3") {

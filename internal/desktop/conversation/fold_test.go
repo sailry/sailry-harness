@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package conversation
 
 import (
@@ -8,6 +6,7 @@ import (
 	"slices"
 	"testing"
 
+	st "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
@@ -29,15 +28,17 @@ func TestEarlierReplySegmentStaysOpenWhileTurnContinues(t *testing.T) {
 			{Kind: TextBlock, Text: "Latest answer"},
 		}},
 	}}
-	tester := ui.NewTester(func(c *ui.Context) {
+	tester := ui.NewTester(func() {
+		c := ui.Current()
 		theme.Apply(c, "", theme.Light)
-		ui.Column(c).Fill().Children(func() { View(c, state, "session", turns, nil, still{}) })
+		ui.Column().Style(st.Size(st.Fill)).Children(func() { View(c, state, "session", turns, nil, still{}) })
 	}, 900, 800)
 	tester.SetLocale("zh-CN")
 	tester.SetPreferences(ui.Preferences{ReduceMotion: true})
 	completed := i18n.In("zh-CN", "turn_completed")
 	for _, status := range []RunStatus{Running, Continued} {
 		turns[0].Reply.Status = status
+		state.NotifySession("session")
 		tester.Frame()
 		button, ok := tester.AccessByRole(ui.RoleButton, completed)
 		if !ok || !button.Expanded || !tester.HasText("history.go") || !tester.HasText("Earlier answer") || !tester.HasText("active_test.go") {
@@ -93,14 +94,15 @@ func TestCompletedTurnOpensToolResultsOnlyOnRowClick(t *testing.T) {
 		{Kind: ToolsBlock, Calls: []Call{{ID: "validate", Label: standalone, Standalone: true, Failed: true, Output: &Output{Failure: soloFailure}}}},
 		{Kind: TextBlock, Text: answer},
 	}}}
-	state, mounted := New(), true
-	tester := ui.NewTester(func(c *ui.Context) {
+	state, mounted := New(), ui.NewSignal(true)
+	tester := ui.NewTester(func() {
+		c := ui.Current()
 		defer state.FinishFrame()
 		theme.Apply(c, "", theme.Light)
-		ui.Column(c).Fill().Children(func() {
-			if mounted {
+		ui.Column().Style(st.Size(st.Fill)).Children(func() {
+			ui.Show(mounted, func() {
 				View(c, state, "session", turns, nil, still{})
-			}
+			})
 		})
 	}, 900, 800)
 	tester.SetLocale("en")
@@ -174,9 +176,10 @@ func TestCompletedTurnOpensToolResultsOnlyOnRowClick(t *testing.T) {
 		tester.Frame()
 	}
 	remount := func(s *State) {
-		mounted = false
+		mounted.Set(false)
 		tester.Frame()
-		state, mounted = s, true
+		state = s
+		mounted.Set(true)
 		tester.Frame()
 	}
 
@@ -197,6 +200,7 @@ func TestCompletedTurnOpensToolResultsOnlyOnRowClick(t *testing.T) {
 	click(groupASummary)
 	check("opened group A while running", groupARows, 2)
 	tail.Reply.Status = Completed
+	state.NotifySession("session")
 	tester.Frame()
 	check("finished without selecting the outer fold", folded, 2)
 	click(completed)

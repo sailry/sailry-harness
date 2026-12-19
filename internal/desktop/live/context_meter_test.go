@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package live
 
 import (
@@ -9,11 +7,14 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/client"
+	"github.com/sailry/sailry-harness/internal/desktop/conversation"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/preferences"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
+	"github.com/sailry/sailry-harness/internal/desktop/uitest"
 	"github.com/sailry/sailry-harness/internal/node/mcp"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
@@ -164,25 +165,33 @@ func TestContextMeterFollowsConversationUpdates(t *testing.T) {
 			t.Fatal(err)
 		}
 		defer r.Close()
-		tester := ui.NewTesterWith(func(c *ui.Context) {
+		tester := uitest.New(func(c *ui.Context) {
 			theme.Apply(c, "", theme.Dark)
-			r.beginConversationFrame()
 			cv := r.App.Data.Find(id.String())
 			comp := r.App.Composer(cv.ID)
-			r.conversation(c, cv, comp)
-			ui.Column(c).Fill().Justify(ui.End).AlignItems(ui.End).Padding(24).Children(func() {
-				if comp.Indicator != nil {
-					comp.Indicator(c)
-				}
+			stats := ui.NewSignal[*conversation.ContextStats](nil)
+			r.App.BindSession(cv.ID, func() {
+				r.beginConversationFrame()
+				r.conversation(c, cv, comp)
+				stats.Set(r.composerCatalog(cv.ID).meter.stats)
+				r.finishFrame()
+				r.finishConversationFrame()
 			})
-			r.finishFrame()
-			r.finishConversationFrame()
-		}, 640, 400, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true, ReduceTransparency: true}})
-		tester.SetLocale("en")
+			ui.Column().Style(style.Size(style.Fill), style.Justify(style.End), style.Align(style.End), style.Padding(24)).Children(func() {
+				ui.DynamicOn(stats.Get, func(*conversation.ContextStats) {
+					if comp.Indicator != nil {
+						comp.Indicator(c)
+					}
+				})
+			})
+		}, 640, 400, 1, "en", ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true, ReduceTransparency: true}})
+		defer tester.Close()
 		tester.Frame()
 		wantState := func(key string) {
 			t.Helper()
 			synctest.Wait()
+			r.takeSessionUpdate(id)
+			r.App.NotifySession(id.String())
 			tester.Frame()
 			label := i18n.In("en", "meter_title") + " · " + i18n.In("en", key)
 			if _, ok := tester.Find(label); !ok {

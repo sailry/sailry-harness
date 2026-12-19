@@ -1,10 +1,9 @@
-//go:build !mygo1
-
 package kit
 
 import (
 	"strconv"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
 )
@@ -21,18 +20,17 @@ const InspectorSpace = 24
 // them out in a column with that gap, or InspectorSections does. key keeps
 // the section's state apart from its neighbours'.
 func InspectorSection(c *ui.Context, key, title string, count int, body func()) ui.Element {
-	p := theme.Of(c)
-	return ui.Column(c.Key(key)).FillWidth().MinWidth(0).Gap(8).Children(func() {
+	return ui.Column().Key(key).Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(8)).Children(func() {
 		if title != "" {
-			ui.Row(c.Key("title")).MinWidth(0).Gap(8).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, title).FontSize(RowFont).SingleLine().Shrink(1).MinWidth(0).TextColor(p.MutedForeground)
+			ui.Row().Key("title").Style(s.MinWidth(0), s.Gap(8), s.Align(s.Center)).Children(func() {
+				ui.Text(title).Style(s.FontSize(RowFont), s.SingleLine(true), s.Shrink(1), s.MinWidth(0), s.TextColor(func() s.Color { return theme.Of(c).MutedForeground }))
 				if count > 0 {
-					Tags(c, strconv.Itoa(count)).Shrink(0)
+					Tag(c, strconv.Itoa(count)).Style(s.Shrink(0))
 				}
 			})
 		}
 		if body != nil {
-			ui.Column(c.Key("body")).FillWidth().MinWidth(0).Children(body)
+			ui.Column().Key("body").Style(s.Width(s.Fill), s.MinWidth(0)).Children(body)
 		}
 	})
 }
@@ -40,7 +38,7 @@ func InspectorSection(c *ui.Context, key, title string, count int, body func()) 
 // InspectorSections lays a pane's InspectorSections out InspectorSpace
 // apart.
 func InspectorSections(c *ui.Context, sections func()) ui.Element {
-	return ui.Column(c).FillWidth().MinWidth(0).Gap(InspectorSpace).Children(sections)
+	return ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(InspectorSpace)).Children(sections)
 }
 
 // ListRowAction is a trailing icon button of a ListRow, named by Label for
@@ -93,44 +91,41 @@ const (
 // Below draws are buttons of their own beside it, each reachable by the
 // pointer and, in order, by Tab. Rows go in a ListGroup.
 func ListRow(c *ui.Context, key any, o ListRowProps) ui.Element {
-	p := theme.Of(c)
-	row := ui.Row(c.Key(key)).FillWidth().MinWidth(0).Padding(ListRowPadY, ListRowPadX).Gap(ListRowGap).
-		AlignItems(ui.Start).Transition(menuRow)
+	row := ui.Row().Key(key).Style(s.Width(s.Fill), s.MinWidth(0), s.Padding(ListRowPadY, ListRowPadX),
+		s.Gap(ListRowGap), s.Align(s.Start), ui.Animate(menuRow))
 	if o.Open != nil {
 		// The row's own surface opens it as its button does; it takes no
 		// focus, the button is the one the keyboard reaches.
-		row.Cursor(ui.CursorPointer).OnClick(o.Open)
+		row.Style(s.Cursor(s.CursorPointer)).OnClick(o.Open)
 	}
-	shown := row.Hovered()
+	hovered := ui.NewSignal(false)
+	row.OnHover(hovered.Set)
+	var open ui.Element
+	shown := func() bool {
+		return hovered.Get() || open.FocusVisible() || (row.FocusWithin() && !open.Focused())
+	}
 	row.Children(func() {
 		if o.Leading != nil {
-			ui.Row(c.Key("leading")).Shrink(0).IgnoreInput(true).Children(o.Leading)
+			ui.Row().Key("leading").Style(s.Shrink(0)).IgnoreInput(true).Children(o.Leading)
 		}
-		ui.Column(c.Key("main")).Grow(1).Shrink(1).MinWidth(0).Gap(8).Children(func() {
-			open := ui.ButtonBase(c.Key("open")).Label(o.Title).FillWidth().MinWidth(0).Justify(ui.Start).FocusRing(false)
+		ui.Column().Key("main").Style(s.Grow(1), s.Shrink(1), s.MinWidth(0), s.Gap(8)).Children(func() {
+			open = ui.ButtonBase().Key("open").Label(o.Title).Style(s.Width(s.Fill), s.MinWidth(0), s.Justify(s.Start)).FocusRing(false)
 			if o.Open != nil {
-				open.Cursor(ui.CursorPointer).OnClick(o.Open)
+				open.Style(s.Cursor(s.CursorPointer)).OnClick(o.Open)
 			}
-			open.Children(func() { listRowText(c, p, o) })
-			// The keyboard's focus in the row shows it as the pointer does,
-			// and the focus on its own buttons keeps it shown, so Tab walks
-			// from the row to its actions; a click's focus left on the
-			// row's button does not keep its actions out.
-			shown = shown || open.FocusVisible() || (row.FocusWithin() && !open.Focused())
+			open.Children(func() { listRowText(c, o) })
 			if o.Below != nil {
-				ui.Row(c.Key("below")).MinWidth(0).Gap(8).Children(o.Below)
+				ui.Row().Key("below").Style(s.MinWidth(0), s.Gap(8)).Children(o.Below)
 			}
 		})
 		if len(o.Actions) > 0 {
-			actions := ui.Row(c.Key("actions")).Shrink(0).Gap(4).AlignItems(ui.Center)
-			if !shown {
-				// Hidden actions keep their room: the meta and the texts
-				// stay where they are as the row is hovered.
-				actions.Invisible()
-			}
+			actions := ui.Row().Key("actions").Style(s.Shrink(0), s.Gap(4), s.Align(s.Center))
+			// Keep the slot while hidden. Keyboard focus within the row, but
+			// not a click's focus left on its open button, reveals the actions.
+			actions.Style(s.Invisible(func() bool { return !shown() }))
 			actions.Children(func() {
 				for i, a := range o.Actions {
-					b := Action(c.Key(i), a.Icon, a.Label, a.Disabled)
+					b := Action(c, a.Icon, a.Label, a.Disabled).Key(i)
 					if a.Run != nil && !a.Disabled {
 						b.OnClick(a.Run)
 					}
@@ -138,46 +133,54 @@ func ListRow(c *ui.Context, key any, o ListRowProps) ui.Element {
 			})
 		}
 	})
-	switch {
-	case o.Selected:
-		row.Background(p.Selected())
-	case shown:
-		row.Background(p.Hover)
+	if o.Selected {
+		row.Style(s.Background(func() s.Color { return theme.Of(c).Selected() }))
+	} else {
+		row.Style(s.Background(func() s.Color {
+			if shown() {
+				return theme.Of(c).Hover
+			}
+			return s.Transparent
+		}))
 	}
 	return row
 }
 
 // listRowText is a ListRow's texts: the title, its tags and the meta over
 // the description, in the row's button.
-func listRowText(c *ui.Context, p *theme.Palette, o ListRowProps) {
+func listRowText(c *ui.Context, o ListRowProps) {
 	label := MetaProps{Title: o.Title, Description: o.Description, DescriptionLines: 2}
 	if len(o.Tags) > 0 || o.Meta != "" {
 		label.AfterTitle = func() {
 			if len(o.Tags) > 0 {
-				Tags(c, o.Tags...).Shrink(0).MaxWidthPercent(50).ClipX()
+				Tags(c, o.Tags...).Style(s.Shrink(0), s.MaxWidth(s.Percent(50)), s.Overflow(s.ClipX))
 			}
 			if o.Meta != "" {
-				ui.Box(c).Grow(1)
-				ui.Text(c, o.Meta).FontSize(c.Theme().FontSize).SingleLine().Shrink(0).TextColor(p.MutedForeground)
+				ui.Box().Style(s.Grow(1))
+				ui.Text(o.Meta).Style(s.FontSize(RowFont), s.SingleLine(true), s.Shrink(0), s.TextColor(func() s.Color { return theme.Of(c).MutedForeground }))
 			}
 		}
 	}
-	Meta(c.Key("text"), label).PassThrough().FillWidth().TextColor(p.SurfaceForeground)
+	Meta(c, label).Key("text").PassThrough(true).Style(s.Width(s.Fill), s.TextColor(func() s.Color { return theme.Of(c).SurfaceForeground }))
 }
 
 // ListGroup is the card a list's rows sit in: one bordered box in the
 // card's fill and large radius, its rows edge to edge with separators
 // between them, their fills cut to its corners.
 func ListGroup(c *ui.Context, key any, rows func()) ui.Element {
-	p := theme.Of(c)
-	return CardSurface(c, ui.Column(c.Key(key)).FillWidth().MinWidth(0).Border(1, p.Border).Radius(p.RadiusLg).Clip()).
-		TextColor(p.SurfaceForeground).Children(func() {
-		ui.Column(c).FillWidth().MinWidth(0).Dividers(1, p.Separator()).Children(rows)
+	box := ui.Column().Key(key).Style(s.Width(s.Fill), s.MinWidth(0), s.BorderWidth(1), s.Overflow(s.Clip), s.Dynamic(func() s.Attr {
+		p := theme.Of(c)
+		return s.Of(s.BorderColor(p.Border), s.Radius(p.RadiusLg), s.TextColor(p.SurfaceForeground))
+	}))
+	return CardSurface(c, box).Children(func() {
+		body := ui.Column().Style(s.Width(s.Fill), s.MinWidth(0))
+		ui.Effect(func() { body.Dividers(s.Rule{Width: 1, Color: theme.Of(c).Separator()}) })
+		body.Children(rows)
 	})
 }
 
 // ListHeading is the heading over a ListGroup, as a day of an inbox: the
 // body size, muted, 8 above the group.
 func ListHeading(c *ui.Context, text string) ui.Element {
-	return ui.Text(c, text).FontSize(RowFont).SingleLine().TextColor(theme.Of(c).MutedForeground).Padding(0, 0, 8, 0)
+	return ui.Text(text).Style(s.FontSize(RowFont), s.SingleLine(true), s.TextColor(func() s.Color { return theme.Of(c).MutedForeground }), s.Padding(0, 0, 8, 0))
 }

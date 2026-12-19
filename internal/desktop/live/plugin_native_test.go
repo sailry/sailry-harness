@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package live
 
 import (
@@ -12,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	sty "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/client"
 	"github.com/sailry/sailry-harness/internal/desktop/composer"
@@ -19,7 +18,6 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/plugins"
 	"github.com/sailry/sailry-harness/internal/desktop/preferences"
 	"github.com/sailry/sailry-harness/internal/desktop/shell"
-	"github.com/sailry/sailry-harness/internal/desktop/theme"
 	"github.com/sailry/sailry-harness/internal/link"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
@@ -137,14 +135,16 @@ func testNativeAssistantDraft(t *testing.T) {
 	state := &pluginNativeState{runtime: runtime, scope: scope, native: &native, conversations: map[string]*pluginNativeConversation{}}
 	runtime.App.Page = shell.SettingsPage
 	var failure error
-	tester := ui.NewTester(func(view *ui.Context) {
-		runtime.drain(view)
-		theme.Apply(view, "", theme.Light)
-		runtime.packages.infos[reference.Name] = info
+	tester := ui.NewTester(func() {
+		view := ui.Current()
+		runtime.App.Hooks.BeforeFrame = func(c *ui.Context) { runtime.drain(c); runtime.packages.infos[reference.Name] = info }
+		runtime.App.Hooks.AfterFrame = nil
+		ui.Box().Style(sty.Size(0)).Children(func() { runtime.App.View(view) })
 		_, failure = state.renderConversation(view, plugins.NativeElement{
 			ID: 19, Props: json.RawMessage(`["assistant-chat",{"assistant":"review"}]`),
 		}, nil, nil)
 	}, 1000, 800)
+	defer tester.Close()
 	tester.SetLocale("en")
 	tester.Frame()
 	if failure != nil {
@@ -175,6 +175,7 @@ func testNativeAssistantDraft(t *testing.T) {
 	mounted.actions.Send(message)
 	for range 4 {
 		runtime.workers.Wait()
+		runtime.App.Notify()
 		tester.Frame()
 	}
 	if failure != nil {
@@ -188,6 +189,7 @@ func testNativeAssistantDraft(t *testing.T) {
 	mounted.actions.Send(message)
 	for range 4 {
 		runtime.workers.Wait()
+		runtime.App.Notify()
 		tester.Frame()
 	}
 	if failure != nil {
@@ -302,15 +304,16 @@ func testNativeAssistantSessions(t *testing.T) {
 	native := plugins.NewNativeBinding(t.Context())
 	state := &pluginNativeState{runtime: runtime, scope: scope, native: &native, conversations: map[string]*pluginNativeConversation{}}
 	var failure error
-	tester := ui.NewTesterWith(func(view *ui.Context) {
-		runtime.drain(view)
-		theme.Apply(view, "", theme.Dark)
-		runtime.packages.infos[reference.Name] = info
+	tester := ui.NewTesterWith(func() {
+		view := ui.Current()
+		runtime.App.Hooks.BeforeFrame = func(c *ui.Context) { runtime.drain(c); runtime.packages.infos[reference.Name] = info }
+		runtime.App.Hooks.AfterFrame = runtime.finishFrame
+		ui.Box().Style(sty.Size(0)).Children(func() { runtime.App.View(view) })
 		_, failure = state.renderConversation(view, plugins.NativeElement{
 			ID: 19, Props: json.RawMessage(`["assistant-chat",{"assistant":"review","heading":"Review assistant"}]`),
 		}, nil, nil)
-		runtime.finishFrame()
 	}, 520, 640, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
+	defer tester.Close()
 	tester.SetLocale("zh-CN")
 	tester.SetDark(true)
 	text := func(key string) string { return i18n.In("zh-CN", key) }
@@ -318,6 +321,7 @@ func testNativeAssistantSessions(t *testing.T) {
 		t.Helper()
 		for range 4 {
 			runtime.workers.Wait()
+			runtime.App.Notify()
 			tester.Advance(100 * time.Millisecond)
 			tester.Frame()
 		}
@@ -332,7 +336,7 @@ func testNativeAssistantSessions(t *testing.T) {
 		if !ok || info.Disabled {
 			t.Fatalf("no enabled button %q: %q", name, tester.Texts())
 		}
-		tester.ClickAt(info.Bounds.X+info.Bounds.W/2, info.Bounds.Y+info.Bounds.H/2)
+		tester.ClickAt(ui.Point{X: info.Bounds.X + info.Bounds.W/2, Y: info.Bounds.Y + info.Bounds.H/2})
 		settle()
 	}
 	shot := func(name string) {
@@ -362,13 +366,18 @@ func testNativeAssistantSessions(t *testing.T) {
 	// The history lists the assistant's sessions only, the current one
 	// checked, and filters by the query.
 	press(text("chat_connection_history"))
-	if !tester.HasText("Older review") || !tester.HasText("Newer review") || tester.HasText("Ordinary session") {
+	// Texts also includes the shell behind the modal, including its ordinary sessions.
+	historyRow := func(title string) bool {
+		_, ok := tester.AccessByRole(ui.RoleButton, title)
+		return ok
+	}
+	if !historyRow("Older review") || !historyRow("Newer review") || historyRow("Ordinary session") || historyRow("Another assistant resource") {
 		t.Fatalf("the history lists %q", tester.Texts())
 	}
 	shot("parity-live-session-history")
 	tester.Type("older")
 	settle()
-	if !tester.HasText("Older review") || tester.HasText("Newer review") {
+	if !historyRow("Older review") || historyRow("Newer review") {
 		t.Fatalf("the filtered history lists %q", tester.Texts())
 	}
 	tester.Key(0, ui.KeyEnter)
@@ -390,11 +399,20 @@ func testNativeAssistantSessions(t *testing.T) {
 	if _, offered := tester.AccessByRole(ui.RoleButton, text("chat_new")); offered {
 		t.Error("a draft offers New")
 	}
-	// The history goes back from the draft.
+	// Reopening history from the draft clears the previous search.
 	press(text("chat_connection_history"))
-	if err := tester.Click("Newer review"); err != nil {
-		t.Fatal(err)
+	if !historyRow("Newer review") || !historyRow("Older review") {
+		t.Fatalf("the draft history did not reset its filter: %q", tester.Texts())
 	}
+	tester.Type("newer")
+	// Let the filtered list settle without another application projection.
+	tester.Advance(300 * time.Millisecond)
+	row, ok := tester.AccessByRole(ui.RoleButton, "Newer review")
+	if !ok || row.Disabled || row.Offscreen || row.Bounds.W <= 0 || row.Bounds.H <= 0 || historyRow("Older review") {
+		t.Fatalf("no visible filtered history row: %+v, %q", row, tester.Texts())
+	}
+	// Click the label side of the visible row, not the full element's midpoint.
+	tester.ClickAt(ui.Point{X: row.Bounds.X + min(16, row.Bounds.W/2), Y: row.Bounds.Y + row.Bounds.H/2})
 	settle()
 	if mounted := state.conversations["assistant-chat"]; mounted.session != newer {
 		t.Fatalf("the history did not leave the draft: %+v", mounted)

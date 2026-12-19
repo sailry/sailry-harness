@@ -1,11 +1,10 @@
-//go:build !mygo1
-
 package composer
 
 import (
 	"slices"
 	"unicode/utf8"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/icons"
@@ -38,6 +37,7 @@ func (s *State) KeepFailedDraft(m Message, restoreNow bool) {
 		return
 	}
 	s.recovery.drafts = append(s.recovery.drafts, d)
+	s.Refresh(ActivityPart)
 }
 
 // Idle reports whether the composer holds no user draft, attachments,
@@ -57,7 +57,7 @@ func (s *State) Idle() bool {
 		s.Draft == "" && len(s.Attachments) == 0 && len(s.References) == 0 &&
 		!s.Running && !s.Stoppable && s.Dictation.Phase == Idle &&
 		len(s.recovery.drafts) == 0 && len(s.recovery.outgoing) == 0 && s.recovery.pending == nil &&
-		len(s.later) == 0 && !s.picker && !s.settings && !s.projectPicker &&
+		!s.picker && !s.settings && !s.projectPicker &&
 		!s.queueOpen && s.queue.editing == "" && s.queue.text == "" && !s.queue.saving && !s.queue.loading &&
 		len(s.view.Images) == 0
 }
@@ -125,6 +125,7 @@ func (s *State) applyDraft(d *savedDraft) {
 	}
 	s.ref = refState{}
 	s.caret = utf8.RuneCountInString(d.text)
+	s.Refresh(DraftPart, AttachmentsPart)
 }
 
 func (s *State) draftRecovery(c *ui.Context, ctx *Context) {
@@ -137,39 +138,47 @@ func (s *State) draftRecovery(c *ui.Context, ctx *Context) {
 		return
 	}
 	label := i18n.T(c, "chat_restore_draft")
-	trigger := chip(c.Key("draft-recovery"), label, r.open, func() {
-		ui.Icon(c, icons.Restore).FontSize(14)
+	trigger := chip(c, label, r.open, func() {
+		ui.Icon(icons.Restore).Style(style.FontSize(14))
 		chipText(c, label)
-	}).HasPopup(ui.PopupDialog).OnClick(func() { r.open = !r.open })
-	place(c, kit.Popover(c, trigger, &r.open, func() {
-		ui.Scroll(c).MaxHeight(240).Gap(8).Children(func() {
-			for i, d := range r.drafts {
-				ui.Column(c.Key(i)).Gap(4).Children(func() {
-					ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-						ui.Text(c, d.text).FontSize(kit.RowFont).Grow(1).MinWidth(0).MaxLines(3).Selectable()
-						blocked := func() bool {
-							return ctx.Readonly || s.attachmentsLocked() || s.Dictation.Phase != Idle || !s.draftEmpty() || !d.onHost(s.Host)
-						}
-						hint := ""
-						if !s.draftEmpty() {
-							hint = i18n.T(c, "queue_draft_present")
-						} else if blocked() {
-							hint = i18n.T(c, "chat_restore_unavailable")
-						}
-						kit.IconButtonHint(c.Key("restore"), icons.Restore, label, hint, 28, false).Disabled(blocked()).OnClick(func() {
-							if i := slices.Index(r.drafts, d); i >= 0 && !blocked() {
-								s.applyDraft(d)
-								r.drafts = slices.Delete(r.drafts, i, i+1)
-								r.open = false
-								s.Focus()
+	}).HasPopup(ui.PopupDialog)
+	open := activityToggle(trigger, &r.open)
+	kit.Popover(c, trigger, open, func(panel ui.Element) {
+		panel.Style(style.Width(344), style.Padding(12), style.Gap(8)).Children(func() {
+			ui.ScrollView().Style(style.MaxHeight(240), style.Gap(8)).Children(func() {
+				for _, d := range r.drafts {
+					ui.Column().Style(style.Gap(4)).Children(func() {
+						ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
+							ui.Text(d.text).Style(style.FontSize(kit.RowFont), style.Grow(1), style.MinWidth(0), style.MaxLines(3)).Selectable()
+							blocked := func() bool {
+								s.observe(DraftPart)
+								s.observe(AttachmentsPart)
+								s.observe(RunPart)
+								s.observe(LocationPart)
+								return ctx.Readonly || s.attachmentsLocked() || s.Dictation.Phase != Idle || !s.draftEmpty() || !d.onHost(s.Host)
 							}
+							hint := ""
+							if !s.draftEmpty() {
+								hint = i18n.T(c, "queue_draft_present")
+							} else if blocked() {
+								hint = i18n.T(c, "chat_restore_unavailable")
+							}
+							kit.IconButtonHint(c, icons.Restore, label, hint, 28, false).Disabled(blocked).OnClick(func() {
+								if i := slices.Index(r.drafts, d); i >= 0 && !blocked() {
+									s.applyDraft(d)
+									r.drafts = slices.Delete(r.drafts, i, i+1)
+									open.Set(false)
+									s.Focus()
+									s.Refresh(ActivityPart)
+								}
+							})
 						})
+						if len(d.attachments) > 0 {
+							s.strip(c, d.attachments, nil).Style(style.NoShrink(true))
+						}
 					})
-					if len(d.attachments) > 0 {
-						s.strip(c.Key("files"), d.attachments, nil).Shrink(0)
-					}
-				})
-			}
+				}
+			})
 		})
-	}), trigger, 8)
+	}, ui.Placement{Side: ui.SideTop, Align: style.End, Offset: 8})
 }

@@ -1,10 +1,9 @@
-//go:build !mygo1
-
 package panel
 
 import (
 	"strings"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/kit"
@@ -37,12 +36,17 @@ type PromptToggle struct {
 	Value *bool
 }
 
-func (pr *Project) LockPrompt(locked bool)     { pr.prompt.locked = locked }
-func (pr *Project) SetPromptAction(key string) { pr.prompt.action, pr.prompt.baseAction = key, key }
+func (pr *Project) LockPrompt(locked bool) { defer pr.Refresh(); pr.prompt.locked = locked }
+func (pr *Project) SetPromptAction(key string) {
+	defer pr.Refresh()
+	pr.prompt.action, pr.prompt.baseAction = key, key
+}
 func (pr *Project) SetPromptDetail(label, value string) {
+	defer pr.Refresh()
 	pr.prompt.detailLabel, pr.prompt.detail = label, value
 }
 func (pr *Project) SetPromptUncertain(uncertain bool) {
+	defer pr.Refresh()
 	pr.prompt.locked = uncertain
 	pr.prompt.action = pr.prompt.baseAction
 	if uncertain {
@@ -51,6 +55,7 @@ func (pr *Project) SetPromptUncertain(uncertain bool) {
 }
 
 func (pr *Project) Confirm(title, target string, submit func(func(bool)), consequence ...string) {
+	defer pr.Refresh()
 	message := ""
 	if len(consequence) > 0 {
 		message = consequence[0]
@@ -61,9 +66,11 @@ func (pr *Project) Confirm(title, target string, submit func(func(bool)), conseq
 // Prompt opens a required operation form. A failed or uncertain save keeps the
 // form values; the controller reports its single outcome through a toast.
 func (pr *Project) Prompt(title string, labels, values []string, submit func([]string, func(bool)), toggles ...PromptToggle) {
+	defer pr.Refresh()
 	pr.prompt = prompt{open: true, identity: new(bool), title: title, labels: append([]string(nil), labels...), values: append([]string(nil), values...), submit: submit, toggles: toggles}
 }
 func (pr *Project) submitPrompt() {
+	defer pr.Refresh()
 	form := &pr.prompt
 	if !form.open || form.pending || form.submit == nil {
 		return
@@ -74,6 +81,7 @@ func (pr *Project) submitPrompt() {
 		if form.identity != identity {
 			return
 		}
+		defer pr.Refresh()
 		form.pending = false
 		if success {
 			form.open = false
@@ -84,65 +92,100 @@ func (pr *Project) ActionDialog(c *ui.Context) {
 	pr.editorCloseDialog(c)
 	pr.editorConflictDialog(c)
 	form := &pr.prompt
-	if !form.open {
-		return
-	}
-	title := i18n.T(c, form.title, "branch", form.target)
-	if form.confirm {
-		if form.pending {
+	ui.DynamicOn(func() *bool {
+		pr.updates.read()
+		if !form.open || form.confirm && form.pending {
+			return nil
+		}
+		return form.identity
+	}, func(id *bool) {
+		if id == nil {
 			return
 		}
-		var message []string
-		if form.message != "" {
-			message = append(message, i18n.T(c, form.message))
-		}
-		if form.target != "" {
-			message = append(message, form.target)
-		}
-		open := form.open
-		switch kit.Confirm(c.Key("workspace-confirm").Key(form.identity), &open, kit.Confirmation{
-			Title: title, Message: strings.Join(message, "\n\n"),
-			Buttons: []string{i18n.T(c, "settings_cancel"), i18n.T(c, form.action)}, Default: 1,
-		}) {
-		case 0:
-			form.open = false
-		case 1:
-			pr.submitPrompt()
-		}
-		return
-	}
-	palette := theme.Of(c)
-	kit.Dialog(c.Key("workspace-form"), &form.open, func() {
-		kit.DialogHeader(c, title)
-		ui.Column(c.Key("body")).Gap(16).Children(func() {
-			if form.message != "" {
-				ui.Text(c, i18n.T(c, form.message)).FontSize(kit.RowFont).TextColor(palette.PopoverForeground)
-			}
-			if form.target != "" {
-				ui.Text(c, form.target).FontSize(kit.RowFont).TextColor(palette.PopoverForeground)
-			}
-			for index, key := range form.labels {
-				label := i18n.T(c, key)
-				kit.Field(c, index, label, "", func() {
-					ui.TextInput(c.Key("input"), &form.values[index]).Label(label).FillWidth().Disabled(form.pending || form.locked).OnSubmit(pr.submitPrompt)
-				})
-			}
-			for index, toggle := range form.toggles {
-				if toggle.Value != nil {
-					ui.Checkbox(c.Key(len(form.labels)+index), toggle.Value, i18n.T(c, toggle.Label)).Disabled(form.pending || form.locked)
+		open := ui.NewSignal(true)
+		if form.confirm {
+			kit.Confirm(c, open, func() kit.Confirmation {
+				pr.updates.read()
+				var message []string
+				if form.message != "" {
+					message = append(message, i18n.T(c, form.message))
 				}
-			}
-			if form.detail != "" {
-				kit.Field(c, "detail", i18n.T(c, form.detailLabel), "", func() { ui.Text(c, form.detail) })
+				if form.target != "" {
+					message = append(message, form.target)
+				}
+				return kit.Confirmation{Title: i18n.T(c, form.title, "branch", form.target), Message: strings.Join(message, "\n\n"), Buttons: []string{i18n.T(c, "settings_cancel"), i18n.T(c, form.action)}, Default: 1}
+			}, func(choice int) {
+				if id != form.identity || !form.open {
+					return
+				}
+				if choice == 1 {
+					pr.submitPrompt()
+				} else {
+					form.open = false
+					pr.Refresh()
+				}
+			})
+			return
+		}
+		ui.Watch(open.Get, func(show, _ bool) {
+			if !show && id == form.identity {
+				form.open = false
+				pr.Refresh()
 			}
 		})
-		kit.DialogFooter(c, func() {
-			kit.Secondary(c.Key("cancel"), i18n.T(c, "settings_cancel")).Disabled(form.pending).OnClick(func() { form.open = false })
-			label := i18n.T(c, "settings_save")
-			if form.action != "" {
-				label = i18n.T(c, form.action)
-			}
-			kit.PrimaryBusy(c.Key("save"), label, false, form.pending).OnClick(pr.submitPrompt)
+		kit.Dialog(c, open, func(panel ui.Element) {
+			title := i18n.T(c, form.title, "branch", form.target)
+			panel.Style(style.Width(480)).Label(title)
+			kit.DialogHeader(c, title)
+			disabled := func() bool { pr.updates.read(); return form.pending || form.locked }
+			ui.Column().Key("body").Style(style.Gap(16)).Children(func() {
+				palette := theme.Of(c)
+				if form.message != "" {
+					ui.Text(i18n.T(c, form.message)).Style(style.FontSize(kit.RowFont), style.TextColor(palette.PopoverForeground))
+				}
+				if form.target != "" {
+					ui.Text(form.target).Style(style.FontSize(kit.RowFont), style.TextColor(palette.PopoverForeground))
+				}
+				for index, key := range form.labels {
+					label := i18n.T(c, key)
+					kit.Field(c, index, label, "", func() {
+						value := ui.NewSignal(form.values[index])
+						input := ui.TextInput(value)
+						input.OnSubmit(pr.submitPrompt).OnChange(func() {
+							if id == form.identity {
+								form.values[index] = value.Peek()
+							}
+						})
+						input.Label(label).Style(style.Width(style.Fill)).Disabled(disabled)
+					})
+				}
+				for _, toggle := range form.toggles {
+					if toggle.Value != nil {
+						value := ui.NewSignal(*toggle.Value)
+						ui.Checkbox(value, i18n.T(c, toggle.Label)).Disabled(disabled).OnChange(func() { *toggle.Value = value.Peek() })
+					}
+				}
+				ui.DynamicOn(func() string { pr.updates.read(); return form.detail }, func(detail string) {
+					if detail != "" {
+						kit.Field(c, "detail", i18n.T(c, form.detailLabel), "", func() { ui.Text(detail) })
+					}
+				})
+			})
+			kit.DialogFooter(c, func() {
+				kit.Secondary(c, i18n.T(c, "settings_cancel")).Disabled(func() bool { pr.updates.read(); return form.pending }).OnClick(func() { open.Set(false) })
+				type button struct {
+					label string
+					busy  bool
+				}
+				ui.DynamicOn(func() button {
+					pr.updates.read()
+					label := form.action
+					if label == "" {
+						label = "settings_save"
+					}
+					return button{i18n.T(c, label), form.pending}
+				}, func(b button) { kit.PrimaryBusy(c, b.label, false, b.busy).OnClick(pr.submitPrompt) })
+			})
 		})
-	}).Width(480).Label(title)
+	})
 }

@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package settings
 
 import (
@@ -14,7 +12,8 @@ func TestConversationLimits(t *testing.T) {
 	m := NewLive()
 	m.Open(Conversation)
 	m.ExecutionSettingsStatus = "permission_denied"
-	tester := ui.NewTester(func(c *ui.Context) {
+	tester := ui.NewTester(func() {
+		c := ui.Current()
 		theme.Apply(c, "", theme.Light)
 		Page(c, m, nil, Look{})
 	}, 1100, 900)
@@ -28,6 +27,7 @@ func TestConversationLimits(t *testing.T) {
 	}
 	slider := func(label string) ui.AccessInfo {
 		t.Helper()
+		m.Refresh()
 		tester.Frame()
 		x, ok := tester.AccessByRole(ui.RoleSlider, label)
 		if !ok {
@@ -46,9 +46,9 @@ func TestConversationLimits(t *testing.T) {
 	if a.Disabled || b.Disabled || a.Bounds.Y >= b.Bounds.Y || !tester.HasText(i18n.In("en", "teams_concurrency_description")) {
 		t.Fatalf("conversation limits: %+v, %+v, %q", a, b, tester.Texts())
 	}
-	tester.ClickAt(a.Bounds.X+1, a.Bounds.Y+a.Bounds.H/2)
+	tester.ClickAt(ui.Point{X: a.Bounds.X + 1, Y: a.Bounds.Y + a.Bounds.H/2})
 	tester.Frame()
-	tester.ClickAt(b.Bounds.X+b.Bounds.W-1, b.Bounds.Y+b.Bounds.H/2)
+	tester.ClickAt(ui.Point{X: b.Bounds.X + b.Bounds.W - 1, Y: b.Bounds.Y + b.Bounds.H/2})
 	tester.Frame()
 	if percent != 50 || children != 16 || !tester.HasText("50%") || !tester.HasText("16") {
 		t.Fatalf("saved threshold %v and concurrency %v, text %q", percent, children, tester.Texts())

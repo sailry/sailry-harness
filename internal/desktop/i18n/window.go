@@ -1,18 +1,24 @@
-//go:build !mygo1
-
 package i18n
 
 import "github.com/egoist/mygo/ui"
 
-type catalogKey struct{}
+// Accessed on the UI thread. Only the root Bind owns the signal; a lookup
+// from an overlay or a temporary branch must not own its cleanup.
+var windowCatalogs = make(map[*ui.Context]*ui.Signal[*Catalog])
 
 func windowCatalog(c *ui.Context, bind *Catalog) *Catalog {
-	bound := ui.Local(c.Root(), catalogKey{}, func() *Catalog { return shared })
+	bound := windowCatalogs[c]
+	if bind == nil {
+		if bound == nil {
+			return shared
+		}
+		return bound.Get()
+	}
 	if bound == nil {
-		return shared
+		windowCatalogs[c] = ui.NewSignal(bind)
+		ui.OnCleanup(func() { delete(windowCatalogs, c) })
+	} else {
+		bound.Set(bind)
 	}
-	if bind != nil {
-		*bound = bind
-	}
-	return *bound
+	return bind
 }

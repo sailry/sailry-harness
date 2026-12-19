@@ -1,8 +1,9 @@
-//go:build !mygo1
-
 package panel
 
-import "github.com/egoist/mygo/ui"
+import (
+	"github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+)
 
 // SetDocumentView gives the renderer of a session document's HTML, which
 // reports false while it has nothing to show.
@@ -14,6 +15,6 @@ func (s *State) liveDocument(c *ui.Context, id string) bool {
 		return false
 	}
 	rendered := false
-	ui.Column(c.Key(id)).Grow(1).MinHeight(0).Children(func() { rendered = s.documentView(c, id) })
+	ui.Column().Key(id).Style(style.Grow(1), style.MinHeight(0)).Children(func() { rendered = s.documentView(c, id) })
 	return rendered
 }

@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package settings
 
 import (
@@ -7,6 +5,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/icons"
@@ -21,6 +20,7 @@ var backupMessages = Messages{"backup_saved", "backup_failed", "backup_conflict"
 // its draft, the archived sessions and deleting every session. The live
 // page adds the stored backups, the restore form and deleting selected sessions.
 type backupDialogs struct {
+	selected                    *ui.Signal[int]
 	editing, archives, deleting bool
 	draft                       BackupTarget
 	archiveSelection            kit.RowSelection[string]
@@ -94,10 +94,10 @@ func backupLast(c *ui.Context, last BackupLast) {
 	}
 	kit.Row(c, "last", i18n.T(c, "backup_last"), detail, func() {
 		if last.Problem == "" {
-			ui.Text(c, i18n.T(c, "backup_last_done")).FontSize(kit.RowFont).TextColor(p.MutedForeground)
+			ui.Text(i18n.T(c, "backup_last_done")).Style(style.FontSize(kit.RowFont), style.TextColor(p.MutedForeground))
 			return
 		}
-		outcome := ui.Text(c, i18n.T(c, last.Problem)).FontSize(kit.RowFont).TextColor(p.Danger)
+		outcome := ui.Text(i18n.T(c, last.Problem)).Style(style.FontSize(kit.RowFont), style.TextColor(p.Danger))
 		if last.Reason != "" {
 			kit.Tooltip(c, outcome, last.Reason)
 		}
@@ -110,70 +110,102 @@ func backupLast(c *ui.Context, last BackupLast) {
 // preview stops at the notice for them.
 func backup(c *ui.Context, m *Model) {
 	d := &m.backups
-	a := m.BackupActions
 	t := func(k string) string { return i18n.T(c, k) }
-	kit.Group(c, "backup", "", "", nil, func() {
-		if a != nil && a.Status != "" {
-			settingsTargetStatus(c, a.Status)
-			if a.ArchiveUnavailable {
-				return
+	ui.Dynamic(func() {
+		m.observe()
+		a := m.BackupActions
+		kit.Group(c, "backup", "", "", nil, func() {
+			if a != nil && a.Status != "" {
+				settingsTargetStatus(c, a.Status)
+				if a.ArchiveUnavailable {
+					return
+				}
 			}
-		}
-		kit.Card(c, func() {
-			if a == nil || a.Status == "" {
-				backupStorageRows(c, m)
-				configurationRows(c, m)
-			}
-			backupArchiveRows(c, m)
+			kit.Card(c, func() {
+				if a == nil || a.Status == "" {
+					backupStorageRows(c, m)
+					configurationRows(c, m)
+				}
+				backupArchiveRows(c, m)
+			})
 		})
 	})
-	storageDialog(c, m)
-	configurationDialog(c, m)
-	archivesDialog(c, m)
-	if d.deleting {
-		// Destructive: named and its consequence said once.
-		if kit.AlertDialog(c.Key("delete-all"), &d.deleting, t("backup_delete_all")+"?", a.confirmOnHost(c, t("backup_delete_all_consequence")),
-			t("settings_cancel"), t("backup_delete_all_action")) == 1 {
-			if a == nil {
-				notice(c)
-			} else if d.remove != nil {
-				d.remove()
+	type storageKey struct {
+		open, pending, retry bool
+		tab                  int
+		directory            string
+		credentials          bool
+	}
+	ui.DynamicOn(func() storageKey {
+		m.observe()
+		return storageKey{d.editing, m.Backup.Pending, d.unconfirmed && m.BackupActions != nil && m.BackupActions.Retry, d.draft.Tab, d.draft.Directory, d.draft.CredentialsSet}
+	}, func(storageKey) { storageDialog(c, m) })
+	ui.Dynamic(func() { m.observe(); configurationDialog(c, m) })
+	ui.Dynamic(func() { m.observe(); archivesDialog(c, m) })
+	ui.DynamicOn(func() bool { m.observe(); return d.deleting }, func(open bool) {
+		a := m.BackupActions
+		if open {
+			// Destructive: named and its consequence said once.
+			kit.AlertDialog(c, ui.NewSignal(true), t("backup_delete_all")+"?", a.confirmOnHost(c, t("backup_delete_all_consequence")), func(index int) {
+				d.deleting = false
+				defer func() { d.remove = nil; m.Refresh() }()
+				if index != 1 {
+					return
+				}
+				if a == nil {
+					notice(c)
+				} else if d.remove != nil {
+					d.remove()
+				}
+			}, t("settings_cancel"), t("backup_delete_all_action"))
+		}
+	})
+	ui.DynamicOn(func() bool { m.observe(); return d.keeping }, func(bool) {
+		a := m.BackupActions
+		// Destructive: the backups are named and their deletion said once.
+		Confirm(c, "keep", &d.keeping, i18n.T(c, "backup_keep_confirm", "count", d.keep), a.confirmOnHost(c, t("backup_keep_consequence")), t("settings_save"), func(yes bool) {
+			if yes {
+				m.keepBackups(c, d.keep)
 			}
-		}
-		if !d.deleting {
-			d.remove = nil
-		}
-	}
-	// Destructive: the backups are named and their deletion said once.
-	if Confirm(c, "keep", &d.keeping, i18n.T(c, "backup_keep_confirm", "count", d.keep), a.confirmOnHost(c, t("backup_keep_consequence")), t("settings_save")) {
-		m.keepBackups(c, d.keep)
-	}
-	recordsDialog(c, m)
-	restoreDialog(c, m)
-	// The consequence for the profile in use is said once.
-	if Confirm(c, "restart-restored", &d.restarting, t("backup_restart_restored")+"?", a.confirmOnHost(c, t("backup_restart_consequence")), t("updates_restart")) && a != nil {
-		a.Restart(d.restart)
-	}
-	if d.removing && a != nil {
-		var message string
-		switch {
-		case d.removedCount > 1:
-			message = i18n.T(c, "session_delete_many_confirm", "count", d.removedCount)
-		case d.removedPrivate:
-			message = i18n.T(c, "session_delete_private_named", "name", d.removedTitle)
-		default:
-			message = i18n.T(c, "session_delete_named", "name", d.removedTitle)
-		}
-		if kit.AlertDialog(c.Key("delete-session"), &d.removing, t("session_delete"), a.confirmOnHost(c, message),
-			t("settings_cancel"), t("backup_delete")) == 1 {
-			if d.remove != nil {
-				d.remove()
+			m.Refresh()
+		})
+	})
+	ui.Dynamic(func() { m.observe(); recordsDialog(c, m) })
+	ui.DynamicOn(func() [2]bool { m.observe(); return [2]bool{d.restoring, m.Backup.Pending} }, func([2]bool) { restoreDialog(c, m) })
+	ui.DynamicOn(func() bool { m.observe(); return d.restarting }, func(bool) {
+		a := m.BackupActions
+		// The consequence for the profile in use is said once.
+		Confirm(c, "restart-restored", &d.restarting, t("backup_restart_restored")+"?", a.confirmOnHost(c, t("backup_restart_consequence")), t("updates_restart"), func(yes bool) {
+			defer m.Refresh()
+			if yes && a != nil {
+				a.Restart(d.restart)
 			}
+		})
+	})
+	ui.DynamicOn(func() bool { m.observe(); return d.removing }, func(bool) {
+		a := m.BackupActions
+		if d.removing && a != nil {
+			var message string
+			switch {
+			case d.removedCount > 1:
+				message = i18n.T(c, "session_delete_many_confirm", "count", d.removedCount)
+			case d.removedPrivate:
+				message = i18n.T(c, "session_delete_private_named", "name", d.removedTitle)
+			default:
+				message = i18n.T(c, "session_delete_named", "name", d.removedTitle)
+			}
+			kit.AlertDialog(c, ui.NewSignal(true), t("session_delete"), a.confirmOnHost(c, message), func(index int) {
+				d.removing = false
+				defer func() { d.remove = nil; m.Refresh() }()
+				if index != 1 {
+					return
+				}
+				if d.remove != nil {
+					d.remove()
+				}
+			}, t("settings_cancel"), t("backup_delete"))
 		}
-		if !d.removing {
-			d.remove = nil
-		}
-	}
+	})
 }
 
 func backupStorageRows(c *ui.Context, m *Model) {
@@ -181,41 +213,45 @@ func backupStorageRows(c *ui.Context, m *Model) {
 	t := func(k string) string { return i18n.T(c, k) }
 	target := b.Saved.PassphraseSet && (b.Saved.Tab == 2 && b.Saved.Directory != "" || b.Saved.Tab < 2 && b.Saved.Endpoint != "")
 	entry := func(key, title, action string, run func()) {
-		kit.Entry(c, key, func() { ui.Text(c, title).FontSize(kit.RowFont) }, nil, func() {
-			kit.TextActionBusy(c.Key("action"), action, b.Pending, m.Busy[BusyBackup+key]).OnClick(run)
+		kit.Entry(c, key, func() { ui.Text(title).Style(style.FontSize(kit.RowFont)) }, nil, func() {
+			kit.TextActionBusy(c, action, b.Pending, m.Busy[BusyBackup+key]).Key("action").OnClick(run)
 		})
 	}
 	configure := func() {
 		d.draft, d.unconfirmed = b.Saved, false
 		d.draft.Passphrase, d.draft.Confirm, d.draft.Identity, d.draft.Secret, d.draft.Token = "", "", "", "", ""
 		d.editing = true
+		m.Refresh()
 	}
 	entry("storage", t("backup_destination"), t("backup_configure"), configure)
 	// The live page saves the schedule's draft whenever it changes.
-	if settingSwitch(c, "schedule", t("backup_schedule_enabled"), "", &b.Draft.Schedule, b.Pending) && a == nil {
-		report(c, b.Commit(), Messages{Failed: backupMessages.Failed, Conflict: backupMessages.Conflict, Uncertain: backupMessages.Uncertain})
-	}
+	Switch(c, "schedule", t("backup_schedule_enabled"), "", &b.Draft.Schedule, b.Pending).OnChange(func() {
+		defer m.Refresh()
+		if a == nil {
+			report(c, b.Commit(), Messages{Failed: backupMessages.Failed, Conflict: backupMessages.Conflict, Uncertain: backupMessages.Uncertain})
+		}
+	})
 	if b.Draft.Schedule {
 		kit.Row(c, "time", t("backup_schedule_time"), "", func() {
-			ui.TimeInput(c.Key("time"), &b.Draft.Time).Label(t("backup_schedule_time")).Disabled(b.Pending)
+			ui.TimeInput(bind(&b.Draft.Time)).Key("time").Label(t("backup_schedule_time")).Disabled(b.Pending)
 		})
 		kit.Row(c, "timezone", t("backup_timezone"), "", func() {
-			ui.TextInput(c.Key("input"), &b.Draft.Timezone).Label(t("backup_timezone")).Width(192).Disabled(b.Pending)
+			textInput(&b.Draft.Timezone).Key("input").Label(t("backup_timezone")).Style(style.Width(192)).Disabled(b.Pending)
 		})
 	}
 	counts, labels := backupKeepOptions(c, b.Saved.Keep)
 	chosen := slices.Index(counts, b.Saved.Keep)
 	kit.Row(c, "keep", t("backup_keep"), "", func() {
-		if !pick(c, "keep", t("backup_keep"), &chosen, labels, b.Pending).Width(160).Changed() {
-			return
-		}
-		// Keeping fewer deletes stored backups: confirmed first.
-		// Keeping all deletes nothing and is saved at once.
-		if d.keep = counts[chosen]; d.keep > 0 {
-			d.keeping = true
-			return
-		}
-		m.keepBackups(c, 0)
+		Pick(c, "keep", t("backup_keep"), &chosen, labels, b.Pending).Style(style.Width(160)).OnChange(func() {
+			defer m.Refresh()
+			// Keeping fewer deletes stored backups: confirmed first.
+			// Keeping all deletes nothing and is saved at once.
+			if d.keep = counts[chosen]; d.keep > 0 {
+				d.keeping = true
+				return
+			}
+			m.keepBackups(c, 0)
+		})
 	})
 	export := t("backup_configure")
 	if b.Saved.PassphraseSet {
@@ -253,21 +289,22 @@ func backupStorageRows(c *ui.Context, m *Model) {
 			notice(c)
 			return
 		}
-		a.Import(func(path string) { d.openRestore(BackupRestore{File: path}) })
+		a.Import(func(path string) { d.openRestore(BackupRestore{File: path}); m.Refresh() })
 	})
-	kit.Entry(c, "storage-restore", func() { ui.Text(c, t("backup_restore_storage")).FontSize(kit.RowFont) }, nil, func() {
-		kit.TextAction(c.Key("action"), t("backup_restore"), b.Pending || !target).OnClick(func() {
+	kit.Entry(c, "storage-restore", func() { ui.Text(t("backup_restore_storage")).Style(style.FontSize(kit.RowFont)) }, nil, func() {
+		kit.TextAction(c, t("backup_restore"), b.Pending || !target).Key("action").OnClick(func() {
 			if a == nil {
 				notice(c)
 				return
 			}
 			d.records = true
+			m.Refresh()
 			a.List()
 		})
 	})
-	kit.Entry(c, "clean-storage", func() { ui.Text(c, t("backup_clean_storage")).FontSize(kit.RowFont) }, nil, func() {
+	kit.Entry(c, "clean-storage", func() { ui.Text(t("backup_clean_storage")).Style(style.FontSize(kit.RowFont)) }, nil, func() {
 		busy := m.Busy[BusyBackup+"clean-storage"]
-		kit.TextActionBusy(c.Key("action"), t("backup_clean_storage_action"), busy || b.Pending, busy).OnClick(func() {
+		kit.TextActionBusy(c, t("backup_clean_storage_action"), busy || b.Pending, busy).Key("action").OnClick(func() {
 			if a == nil {
 				notice(c)
 				return
@@ -283,11 +320,11 @@ func backupArchiveRows(c *ui.Context, m *Model) {
 	d, a := &m.backups, m.BackupActions
 	t := func(k string) string { return i18n.T(c, k) }
 	locked := a != nil && (a.ArchiveUnavailable || a.ArchiveBusy)
-	kit.Entry(c, "archives", func() { ui.Text(c, t("backup_archived_sessions")).FontSize(kit.RowFont) }, nil, func() {
-		kit.TextAction(c.Key("action"), t("backup_manage"), locked).OnClick(func() { d.archives = true })
+	kit.Entry(c, "archives", func() { ui.Text(t("backup_archived_sessions")).Style(style.FontSize(kit.RowFont)) }, nil, func() {
+		kit.TextAction(c, t("backup_manage"), locked).Key("action").OnClick(func() { d.archives = true; m.Refresh() })
 	})
-	kit.Entry(c, "archive-all", func() { ui.Text(c, t("backup_archive_all")).FontSize(kit.RowFont) }, nil, func() {
-		kit.TextActionBusy(c.Key("action"), t("backup_archive_all_action"), locked || m.Sessions == 0 || a != nil && a.ArchiveBlocked, m.Busy[BusyBackup+"archive"]).OnClick(func() {
+	kit.Entry(c, "archive-all", func() { ui.Text(t("backup_archive_all")).Style(style.FontSize(kit.RowFont)) }, nil, func() {
+		kit.TextActionBusy(c, t("backup_archive_all_action"), locked || m.Sessions == 0 || a != nil && a.ArchiveBlocked, m.Busy[BusyBackup+"archive"]).Key("action").OnClick(func() {
 			if a == nil {
 				notice(c)
 				return
@@ -295,16 +332,18 @@ func backupArchiveRows(c *ui.Context, m *Model) {
 			a.ArchiveAll()
 		})
 	})
-	kit.Entry(c, "delete-all", func() { ui.Text(c, t("backup_delete_all")).FontSize(kit.RowFont) }, func() {
+	kit.Entry(c, "delete-all", func() { ui.Text(t("backup_delete_all")).Style(style.FontSize(kit.RowFont)) }, func() {
 		noSessions := m.Live && m.Sessions == 0 && len(m.Archived) == 0
-		kit.DangerBusy(c.Key("action"), t("backup_delete_all_action"), m.Busy[BusyBackup+"delete"]).Height(28).Disabled(locked || noSessions || m.Busy[BusyBackup+"delete"]).OnClick(func() {
+		kit.DangerBusy(c, t("backup_delete_all_action"), m.Busy[BusyBackup+"delete"]).Key("action").Style(style.Height(28)).Disabled(locked || noSessions || m.Busy[BusyBackup+"delete"]).OnClick(func() {
 			if a == nil {
 				d.deleting = true
+				m.Refresh()
 				return
 			}
 			if a.PrepareDelete != nil {
 				d.remove = a.PrepareDelete("")
 				d.deleting = d.remove != nil
+				m.Refresh()
 			}
 		})
 	}, nil)
@@ -346,17 +385,15 @@ func storageDialog(c *ui.Context, m *Model) {
 	if retry {
 		action = t("plugins_retry")
 	}
-	kit.Dialog(c.Key("storage"), &d.editing, func() {
+	kit.Dialog(c, bind(&d.editing, m.Refresh), func(panel ui.Element) {
+		panel.Key("storage").Style(style.Width(min(600, width(c)-48))).Label(title)
 		kit.DialogHeader(c, title)
-		kit.DialogBody(c.Key("body")).Grow(1).Shrink(1).Gap(16).Children(func() {
-			kit.Segmented(c, "tabs", &x.Tab, []string{t("backup_webdav"), t("backup_s3"), t("backup_local")}, kit.SegmentedProps{Block: true, Disabled: retry}).Label(title)
+		kit.DialogBody(c).Key("body").Style(style.Grow(1), style.Shrink(1), style.Gap(16)).Children(func() {
+			kit.Segmented(c, "tabs", bind(&x.Tab, m.Refresh), []string{t("backup_webdav"), t("backup_s3"), t("backup_local")}, kit.SegmentedProps{Block: true, Disabled: retry}).Label(title)
 			input := func(key string, value *string, secret, kept bool) {
 				label := t(key)
 				kit.Field(c, key, label, "", func() {
-					in := ui.TextInput(c.Key("input"), value).Label(label).FillWidth().Disabled(retry)
-					if secret {
-						in.Password()
-					}
+					in := textInput(value).Password(secret).Key("input").Label(label).Style(style.Width(style.Fill)).Disabled(retry)
 					// The input keeps its last placeholder, so cleared
 					// credentials reset it.
 					placeholder := ""
@@ -369,12 +406,12 @@ func storageDialog(c *ui.Context, m *Model) {
 			if x.Tab == 2 {
 				label := t("backup_local_directory")
 				kit.Field(c, "directory", label, "", func() {
-					ui.Row(c).Gap(8).Children(func() {
-						ui.TextInput(c.Key("input"), &x.Directory).Label(label).ReadOnly(true).Grow(1)
+					ui.Row().Style(style.Gap(8)).Children(func() {
+						textInput(&x.Directory).Key("input").Label(label).ReadOnly(true).Style(style.Grow(1))
 						// The folder picker browses the host's disk.
-						kit.Secondary(c.Key("choose"), t("backup_choose_directory")).Disabled(retry).OnClick(func() {
+						kit.Secondary(c, t("backup_choose_directory")).Key("choose").Disabled(retry).OnClick(func() {
 							if a := m.BackupActions; a != nil {
-								a.ChooseFolder(x.Directory, func(path string) { x.Directory = path })
+								a.ChooseFolder(x.Directory, func(path string) { x.Directory = path; m.Refresh() })
 								return
 							}
 							notice(c)
@@ -397,12 +434,14 @@ func storageDialog(c *ui.Context, m *Model) {
 			input("backup_passphrase", &x.Passphrase, true, x.PassphraseSet)
 			input("backup_confirm_passphrase", &x.Confirm, true, x.PassphraseSet)
 			if x.CredentialsSet && x.Tab < 2 {
-				kit.TextAction(c.Key("clear"), t("backup_clear_credentials"), retry).AlignSelf(ui.Start).OnClick(func() {
+				kit.TextAction(c, t("backup_clear_credentials"), retry).Key("clear").Style(style.AlignSelf(style.Start)).OnClick(func() {
 					x.CredentialsSet = false
+					m.Refresh()
 				})
 			}
 		})
-		DialogFooter(c, action, func() { d.editing = false }, func() {
+		DialogFooter(c, action, func() { d.editing = false; m.Refresh() }, func() {
+			defer m.Refresh()
 			if problem := x.Check(); problem != "" {
 				kit.Toast(c, kit.Failed, t(problem))
 				return
@@ -414,6 +453,7 @@ func storageDialog(c *ui.Context, m *Model) {
 					return
 				}
 				a.Save(*x, func(ok bool) {
+					defer m.Refresh()
 					d.unconfirmed = !ok
 					if ok {
 						d.editing, d.draft = false, BackupTarget{}
@@ -431,7 +471,7 @@ func storageDialog(c *ui.Context, m *Model) {
 			report(c, o, backupMessages)
 			d.editing = o != kit.Done
 		}, m.BackupActions != nil && m.Backup.Pending)
-	}).Width(min(600, width(c)-48)).Label(title)
+	})
 }
 
 // archivesDialog lists archived sessions with individual and selection actions.
@@ -445,7 +485,8 @@ func archivesDialog(c *ui.Context, m *Model) {
 	t := func(k string) string { return i18n.T(c, k) }
 	locked := m.BackupActions != nil && (m.BackupActions.ArchiveUnavailable || m.BackupActions.ArchiveBusy)
 	title := t("backup_archived_sessions")
-	kit.Dialog(c.Key("archives"), &d.archives, func() {
+	kit.Dialog(c, bind(&d.archives, m.Refresh), func(panel ui.Element) {
+		panel.Key("archives").Style(style.Width(min(560, width(c)-48))).Label(title)
 		kit.DialogHeader(c, title)
 		if len(m.Archived) == 0 {
 			d.archiveSelection.Reset()
@@ -455,16 +496,16 @@ func archivesDialog(c *ui.Context, m *Model) {
 			for _, a := range m.Archived {
 				order = append(order, a.ID)
 			}
-			ui.Scroll(c.Key("list")).Role(ui.RoleList).Grow(1).Shrink(1).Dividers(1, p.Border).Children(func() {
+			ui.ScrollView().Key("list").Role(ui.RoleList).Style(style.Grow(1), style.Shrink(1)).Dividers(style.Rule{Width: 1, Color: p.Border}).Children(func() {
 				for _, a := range m.Archived {
 					archiveRow(c, m, a, order, locked)
 				}
 			})
 		}
 		kit.DialogFooter(c, func() {
-			kit.Secondary(c.Key("close"), t("close")).OnClick(func() { d.archives = false })
+			kit.Secondary(c, t("close")).Key("close").OnClick(func() { d.archives = false; m.Refresh() })
 		})
-	}).Width(min(560, width(c)-48)).Label(title)
+	})
 }
 
 func archiveRow(c *ui.Context, m *Model, a viewmodel.Archived, order []string, locked bool) {
@@ -475,40 +516,35 @@ func archiveRow(c *ui.Context, m *Model, a viewmodel.Archived, order []string, l
 		at = a.At.Format(time.DateOnly)
 	}
 	row := kit.Entry(c, a.ID, func() { kit.Record(c, a.Title, at) }, nil, func() {
-		kit.TextActionBusy(c.Key("unarchive"), unarchiveLabel, locked, m.Busy[BusyBackup+"unarchive/"+a.ID]).OnClick(func() {
+		kit.TextActionBusy(c, unarchiveLabel, locked, m.Busy[BusyBackup+"unarchive/"+a.ID]).Key("unarchive").OnClick(func() {
 			m.unarchiveSelection(c, []string{a.ID})
 		})
-		kit.TextActionBusy(c.Key("delete"), deleteLabel, locked, m.Busy[BusyBackup+"delete/"+a.ID]).TextColor(p.Danger).OnClick(func() {
+		kit.TextActionBusy(c, deleteLabel, locked, m.Busy[BusyBackup+"delete/"+a.ID]).Key("delete").Style(style.TextColor(p.Danger)).OnClick(func() {
 			m.prepareArchiveDeletion(c, a, []string{a.ID})
 		})
-	}).Focusable().Role(ui.RoleListItem).Label(a.Title).Cursor(ui.CursorPointer)
+	}).Focusable().Role(ui.RoleListItem).Label(a.Title).Style(style.Cursor(style.CursorPointer))
 	selection := &m.backups.archiveSelection
-	if row.Clicked() {
-		selection.Click(a.ID, order, row.ClickModifiers())
-	}
-	menuTargets := ui.Local(row, "archive-menu-targets", func() []string { return nil })
-	row.ContextMenu(func(menu *ui.Menu) {
-		unarchive := menu.Item(unarchiveLabel).Disabled(locked)
-		remove := menu.Item(deleteLabel).Danger().Disabled(locked)
-		switch {
-		case unarchive.Chosen():
-			m.unarchiveSelection(c, *menuTargets)
-		case remove.Chosen():
-			m.prepareArchiveDeletion(c, a, *menuTargets)
-		default:
-			// MyGo rebuilds the native menu on choice, so keep its opening targets.
-			wasSelected := selection.Has(a.ID)
-			*menuTargets = selection.Context(a.ID, order)
-			if !wasSelected {
-				c.Invalidate()
-			}
-		}
+	row.OnClick(func() {
+		selection.Click(a.ID, order, c.Modifiers())
+		m.backups.selected.Set(m.backups.selected.Peek() + 1)
 	})
-	selected := selection.Has(a.ID)
-	row.AccessSelected(selected)
-	if selected {
-		row.Background(p.Selected()).Radius(p.Radius)
+	row.ContextMenu(func(menu *ui.Menu) {
+		targets := selection.Context(a.ID, order)
+		m.backups.selected.Set(m.backups.selected.Peek() + 1)
+		menu.Item(unarchiveLabel).Disabled(locked).OnClick(func() { m.unarchiveSelection(c, targets); m.Refresh() })
+		menu.Item(deleteLabel).Danger().Disabled(locked).OnClick(func() { m.prepareArchiveDeletion(c, a, targets); m.Refresh() })
+	})
+	if m.backups.selected == nil {
+		m.backups.selected = ui.NewSignal(0)
 	}
+	selected := func() bool { m.backups.selected.Get(); return selection.Has(a.ID) }
+	row.AccessSelected(selected).Style(style.Radius(p.Radius), style.Background(func() style.Color {
+		if selected() {
+			return p.Selected()
+		}
+		return style.Color{}
+	}))
+
 }
 
 func (m *Model) unarchiveSelection(c *ui.Context, ids []string) {
@@ -543,5 +579,6 @@ func (m *Model) prepareArchiveDeletion(c *ui.Context, session viewmodel.Archived
 	if remove != nil {
 		d.removedTitle, d.removedPrivate, d.removedCount = session.Title, session.Private, len(ids)
 		d.remove, d.removing = remove, true
+		m.Refresh()
 	}
 }

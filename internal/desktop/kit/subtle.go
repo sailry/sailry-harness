@@ -1,8 +1,7 @@
-//go:build !mygo1
-
 package kit
 
 import (
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/icons"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
@@ -10,15 +9,12 @@ import (
 
 // SubtleProps is what a Subtle trigger shows. Only Text is required.
 type SubtleProps struct {
-	// Text is the visible label.
 	Text string
-	// Name is the accessible name, Text when empty: a menu trigger can be
-	// named for what it chooses while it shows the current choice.
+	// Name is the accessible name, Text when empty.
 	Name string
-	// Icon leads the label; nil shows none.
 	Icon *ui.SVG
-	// Color is the label's and icon's color, the foreground when zero.
-	Color ui.Color
+	// Color defaults to the foreground.
+	Color s.Color
 	// Selected keeps the pressed background, for a toggle that is on.
 	Selected bool
 	// Arrow ends the trigger with a menu's chevron in the muted color.
@@ -28,38 +24,33 @@ type SubtleProps struct {
 	MaxWidth float32
 }
 
-// Subtle is crate::theme::subtle_button on a round trigger: a ghost
-// button of Kit's default size, 32 high, 10 at each end, a 16 icon 8 before
-// its 14 label. It gives a button without a look (a MenuButton's trigger,
-// a ButtonBase) the look, as GhostLook.
+// Subtle gives a ButtonBase or menu trigger a rounded ghost button look.
 func Subtle(c *ui.Context, b ui.Element, props SubtleProps) ui.Element {
-	p := theme.Of(c)
 	name := props.Name
 	if name == "" {
 		name = props.Text
 	}
-	color := props.Color
-	if color.A == 0 {
-		color = p.Foreground
-	}
 	truncate := props.MaxWidth > 0
-	GhostLook(c, b, props.Selected).Label(name).Height(32).PaddingX(10).Gap(8).Radius(16).TextColor(color)
+	GhostLook(c, b, props.Selected).Label(name).Style(s.Height(32), s.PaddingX(10), s.Gap(8), s.Radius(16))
+	if props.Color.A != 0 {
+		b.Style(s.TextColor(props.Color))
+	}
 	if truncate {
-		b.MaxWidth(props.MaxWidth).MinWidth(0).Shrink(1)
+		b.Style(s.MaxWidth(props.MaxWidth), s.MinWidth(0), s.Shrink(1))
 	}
 	return b.Children(func() {
 		if props.Icon != nil {
-			icon := ui.Icon(c, props.Icon).FontSize(16)
+			icon := ui.Icon(props.Icon).Style(s.FontSize(16))
 			if truncate {
-				icon.Shrink(0)
+				icon.Style(s.Shrink(0))
 			}
 		}
-		text := ui.Text(c, props.Text).FontSize(RowFont).SingleLine()
+		text := ui.Text(props.Text).Style(s.FontSize(RowFont), s.SingleLine(true))
 		if truncate {
-			text.MinWidth(0).Shrink(1)
+			text.Style(s.MinWidth(0), s.Shrink(1))
 		}
 		if props.Arrow {
-			ui.Icon(c, icons.ChevronDown).FontSize(14).Shrink(0).TextColor(p.MutedForeground)
+			ui.Icon(icons.ChevronDown).Style(s.FontSize(14), s.Shrink(0), s.TextColor(func() s.Color { return theme.Of(c).MutedForeground }))
 		}
 	})
 }

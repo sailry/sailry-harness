@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package botdesktop
 
 import (
@@ -10,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/kit"
@@ -178,13 +177,15 @@ func TestFormatBotTimestampNeverShowsEpoch0101(t *testing.T) {
 	cat := i18n.New(Locales)
 	var outZero, outTiny, outSec, outMs string
 	now := time.Now()
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		i18n.Bind(c, cat)
 		outZero = formatBotTimestamp(c, 0)
 		outTiny = formatBotTimestamp(c, 42) // e.g. CreationOrder must not format as 01/01
 		outSec = formatBotTimestamp(c, now.Unix())
 		outMs = formatBotTimestamp(c, now.UnixMilli())
 	}, 400, 200)
+	t.Cleanup(tt.Close)
 	tt.Frame()
 	if outZero != "" {
 		t.Fatalf("zero timestamp = %q, want empty", outZero)
@@ -230,34 +231,39 @@ func TestContactActionsOnlyInInspector(t *testing.T) {
 	ctrl.sync()
 	cat := i18n.New(Locales)
 	var dialog *channelDialogState
-	showInspector := false
-	tt := ui.NewTester(func(c *ui.Context) {
+	showInspector := ui.NewSignal(false)
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		i18n.Bind(c, cat)
-		if showInspector {
-			contact, _ := ctrl.selectedContact()
-			ctrl.contactOverview(c, contact).Render(c, nil)
-		} else {
-			ui.Row(c).FillWidth().Gap(6).Children(func() {
-				slots := ctrl.slots()
-				slots.Title(c)
-				slots.Header(c)
-			})
-		}
-		dialog = channelDialogOf(c)
+		ui.Dynamic(func() {
+			ctrl.observe()
+			if showInspector.Get() {
+				contact, _ := ctrl.selectedContact()
+				ctrl.contactOverview(c, contact).Render(c, nil)
+			} else {
+				ui.Row().Style(style.Width(style.Fill), style.Gap(6)).Children(func() {
+					slots := ctrl.slots()
+					slots.Title(c)
+					slots.Header(c)
+				})
+			}
+		})
+		dialog = &ctrl.channel
 	}, 1024, 500)
+	t.Cleanup(tt.Close)
 	for _, item := range []struct{ key, label, editor string }{
 		{"role:" + role.String(), "Bot settings", "bot:" + role.String()},
 		{"team:" + team.String(), "Group settings", "group:" + team.String()},
 	} {
 		ctrl.selectContact(node, item.key)
-		showInspector = false
+		showInspector.Set(false)
 		tt.Frame()
 		for _, label := range []string{item.label, "External channel"} {
 			if _, ok := tt.AccessByRole(ui.RoleButton, label); ok {
 				t.Fatalf("duplicate header action %s", label)
 			}
 		}
-		showInspector = true
+		showInspector.Set(true)
 		tt.Frame()
 		if err := tt.Click(item.label); err != nil || edited != item.editor {
 			t.Fatalf("edit %s: opened %s, err %v", item.key, edited, err)
@@ -266,7 +272,7 @@ func TestContactActionsOnlyInInspector(t *testing.T) {
 		if !ok {
 			t.Fatal("missing inspector channel button")
 		}
-		tt.ClickAt(action.Bounds.X+action.Bounds.W/2, action.Bounds.Y+action.Bounds.H/2)
+		tt.ClickAt(ui.Point{X: action.Bounds.X + action.Bounds.W/2, Y: action.Bounds.Y + action.Bounds.H/2})
 		if !dialog.open || dialog.targetRecipient != item.key {
 			t.Fatalf("add channel for %s: target %q", item.key, dialog.targetRecipient)
 		}
@@ -274,7 +280,8 @@ func TestContactActionsOnlyInInspector(t *testing.T) {
 	}
 	ctrl.selectContact(node, bot.DefaultGroupContactKey)
 	connected = false
-	tt.SetSize(740, 480)
+	ctrl.publish()
+	tt.Resize(740, 480)
 	tt.Frame()
 	if _, ok := tt.AccessByRole(ui.RoleButton, "Group settings"); ok {
 		t.Fatal("the built-in group offered editing")
@@ -335,7 +342,7 @@ func TestHeadlessBotEmptyCardAndGroupTabsAndChannelDialog(t *testing.T) {
 				Order: 10,
 				Empty: true,
 				Render: func(c *ui.Context, _ func()) {
-					ui.Text(c.Key("tasks-body"), "Tasks Tab Body")
+					ui.Text("Tasks Tab Body").Key("tasks-body")
 				},
 			},
 			{
@@ -345,7 +352,7 @@ func TestHeadlessBotEmptyCardAndGroupTabsAndChannelDialog(t *testing.T) {
 				Order:     30,
 				GroupOnly: true,
 				Render: func(c *ui.Context, _ func()) {
-					ui.Text(c.Key("proj-body"), "Projects Tab Body")
+					ui.Text("Projects Tab Body").Key("proj-body")
 				},
 			},
 		}
@@ -361,11 +368,13 @@ func TestHeadlessBotEmptyCardAndGroupTabsAndChannelDialog(t *testing.T) {
 
 	// A draft keeps its model and permission visible even with no task data.
 	botContact := ctrl.contactByKey["role:"+roleID.String()]
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		i18n.Bind(c, cat)
 		ov := ctrl.contactOverview(c, botContact)
 		ov.Render(c, nil)
 	}, 600, 500)
+	t.Cleanup(tt.Close)
 	tt.Frame()
 	if !tt.HasText("暂无任务") || !tt.HasText(i18n.In("en", "composer_permission_smart")) {
 		t.Fatalf("missing draft settings or task status: %v", tt.Texts())
@@ -409,11 +418,13 @@ func TestHeadlessBotEmptyCardAndGroupTabsAndChannelDialog(t *testing.T) {
 	if !mountedSpec.HideModelControls {
 		t.Fatal("Group conversation should keep HideModelControls=true")
 	}
-	ttGroup := ui.NewTester(func(c *ui.Context) {
+	ttGroup := ui.NewTester(func() {
+		c := ui.Current()
 		i18n.Bind(c, cat)
 		ov := ctrl.contactOverview(c, groupContact)
 		ov.Render(c, nil)
 	}, 600, 500)
+	t.Cleanup(ttGroup.Close)
 	ttGroup.Frame()
 	for _, want := range []string{"Tasks", "Members", "Projects", "Alpha", "Coordinator", "Projects Tab Body", "暂无任务"} {
 		if !ttGroup.HasText(want) {
@@ -437,14 +448,16 @@ func TestHeadlessBotEmptyCardAndGroupTabsAndChannelDialog(t *testing.T) {
 
 	// 3. IM Channel Dialog renders visible field labels AND visible Save button text.
 	opened := false
-	ttDlg := ui.NewTester(func(c *ui.Context) {
+	ttDlg := ui.NewTester(func() {
+		c := ui.Current()
 		i18n.Bind(c, cat)
 		if !opened {
 			opened = true
-			channelDialogOf(c).openNew(botContact.Key)
+			ctrl.channel.openNew(botContact.Key)
 		}
 		ctrl.renderChannelDialog(c)
 	}, 900, 700)
+	t.Cleanup(ttDlg.Close)
 	ttDlg.Frame()
 	for _, want := range []string{"External channel", "Platform", "Name *", "App ID *", "App Secret *", "Save", "Cancel"} {
 		if !ttDlg.HasText(want) {
@@ -534,18 +547,23 @@ func TestSidebarWaitingUsesDotOnly(t *testing.T) {
 	defer ctrl.close()
 	ctrl.sync()
 	var description string
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		i18n.Bind(c, cat)
 		ctrl.renderSidebar(c)
-		row := ctrl.sidebarSections(c)[0].Rows[0]
-		description = row.Description
-		if row.Trailing != nil {
-			ui.Row(c.Key("workspace")).Children(func() { row.Trailing(c) })
-		}
+		ui.Dynamic(func() {
+			row := ctrl.sidebarSections(c)[0].Rows[0]
+			description = row.Description
+			if row.Trailing != nil {
+				ui.Row().Key("workspace").Children(func() { row.Trailing(c) })
+			}
+		})
 	}, 300, 400)
+	t.Cleanup(tt.Close)
 	tt.SetLocale("zh-CN")
 	for _, n := range []int{1, 2, 123, 0} {
 		count = n
+		ctrl.publish()
 		tt.Frame()
 		if texts := tt.Texts(); !slices.Contains(texts, "Design Group") || slices.Contains(texts, "1") || slices.Contains(texts, "2") || slices.Contains(texts, "99+") || slices.Contains(texts, "等你") {
 			t.Fatalf("unexpected sidebar text: %v", tt.Texts())
@@ -612,12 +630,14 @@ func TestBotAskMarkdownBlockImmediateSend(t *testing.T) {
 	ctrl.selectedKey = roleKey
 
 	code := `{"question":"Choose deployment strategy?","options":["Canary (Recommended)","Blue/Green"]}`
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		i18n.Bind(c, cat)
 		if !renderBotAskMarkdownBlock(c, nodeID, code) {
 			t.Fatal("renderBotAskMarkdownBlock returned false")
 		}
 	}, 520, 420)
+	t.Cleanup(tt.Close)
 	tt.SetLocale("en")
 	tt.Frame()
 
@@ -626,18 +646,32 @@ func TestBotAskMarkdownBlockImmediateSend(t *testing.T) {
 	if !ok {
 		t.Fatalf("missing Other option row in sailry-ask card: %v", tt.Texts())
 	}
-	tt.ClickAt(otherBtn.Bounds.X+otherBtn.Bounds.W/2, otherBtn.Bounds.Y+otherBtn.Bounds.H/2)
+	tt.ClickAt(ui.Point{X: otherBtn.Bounds.X + otherBtn.Bounds.W/2, Y: otherBtn.Bounds.Y + otherBtn.Bounds.H/2})
 	tt.Frame()
-	if _, hasInput := tt.Access("Enter your reply"); !hasInput {
+	if _, hasInput := tt.AccessNamed("Enter your reply"); !hasInput {
 		t.Fatalf("selecting Other should reveal inline reply input: %v", tt.Texts())
 	}
 
+	field, found := tt.AccessByRole(ui.RoleTextField, "Enter your reply")
+	if !found || field.Disabled {
+		t.Fatalf("missing enabled input: %+v", field)
+	}
+	tt.ClickAt(ui.Point{X: field.Bounds.X + 10, Y: field.Bounds.Y + 10})
+	tt.Type("Custom ")
+	ctrl.publish()
+	tt.Frame()
+	tt.Type("reply")
+	tt.Frame()
+	field, found = tt.AccessByRole(ui.RoleTextField, "Enter your reply")
+	if !found || !field.Focused || field.Value != "Custom reply" {
+		t.Fatalf("refresh interrupted editing: %+v", field)
+	}
 	// Selecting an option row does not send until Confirm is clicked.
 	btn, ok := tt.AccessByRole(ui.RoleButton, "Canary (Recommended)")
 	if !ok {
 		t.Fatalf("missing primary option row in sailry-ask card: %v", tt.Texts())
 	}
-	tt.ClickAt(btn.Bounds.X+btn.Bounds.W/2, btn.Bounds.Y+btn.Bounds.H/2)
+	tt.ClickAt(ui.Point{X: btn.Bounds.X + btn.Bounds.W/2, Y: btn.Bounds.Y + btn.Bounds.H/2})
 	tt.Frame()
 	if len(sent) != 0 {
 		t.Fatalf("selecting option row should not send before Confirm, got %q", sent)
@@ -646,7 +680,7 @@ func TestBotAskMarkdownBlockImmediateSend(t *testing.T) {
 	if !ok {
 		t.Fatalf("missing Confirm button in sailry-ask card: %v", tt.Texts())
 	}
-	tt.ClickAt(confirmBtn.Bounds.X+confirmBtn.Bounds.W/2, confirmBtn.Bounds.Y+confirmBtn.Bounds.H/2)
+	tt.ClickAt(ui.Point{X: confirmBtn.Bounds.X + confirmBtn.Bounds.W/2, Y: confirmBtn.Bounds.Y + confirmBtn.Bounds.H/2})
 	tt.Frame()
 	if len(sent) != 1 || sent[0] != "Canary (Recommended)" {
 		t.Fatalf("expected Confirm to send Canary (Recommended), got %q", sent)
@@ -863,10 +897,12 @@ func TestWithSidebarEmbedDefaultsAndSlotProjection(t *testing.T) {
 
 	cat := i18n.New(Locales)
 	var sections []shell.SidebarSection
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		i18n.Bind(c, cat)
 		sections = binding.SidebarSections(c)
 	}, 400, 300)
+	t.Cleanup(tt.Close)
 	tt.Frame()
 
 	if len(sections) != 1 {
@@ -916,9 +952,11 @@ func TestWithSidebarEmbedDefaultsAndSlotProjection(t *testing.T) {
 		t.Fatalf("app.Page = %q, want %q", app.Page, PageID)
 	}
 	// Trigger layout frame so nav updates SectionShown.
-	ttShell := ui.NewTester(func(c *ui.Context) {
+	ttShell := ui.NewTester(func() {
+		c := ui.Current()
 		app.View(c)
 	}, 1280, 820)
+	t.Cleanup(ttShell.Close)
 	ttShell.Frame()
 	if !app.Sidebar.SectionShown {
 		t.Fatal("navigating to HideRail page:bot must keep shared conversation sidebar shown")
@@ -957,14 +995,14 @@ func TestBotWorkspacePaneRegistrationAndMultiSessionSplit(t *testing.T) {
 			return viewapi.Conversation{
 				Header: func(c *ui.Context, _ string) {
 					spec.Overview(c)
-					ui.Text(c, "Overview "+focused.String())
+					ui.Text("Overview " + focused.String())
 				},
 				InsertMention: func(kind, id string) bool {
 					mentioned = focused
 					return true
 				},
 				Render: func(c *ui.Context) {
-					ui.Text(c, "Bot Pane "+focused.String())
+					ui.Text("Bot Pane " + focused.String())
 				},
 				FocusSession: func(id protocol.SessionID) bool {
 					focused = id
@@ -1003,13 +1041,15 @@ func TestBotWorkspacePaneRegistrationAndMultiSessionSplit(t *testing.T) {
 
 	// Open two sessions of the SAME bot as workspace panes.
 	app.OpenWorkspacePane(PaneKind, paneID1)
-	tt := ui.NewTester(func(c *ui.Context) { app.View(c) }, 1280, 800)
+	tt := ui.NewTester(func() { c := ui.Current(); app.View(c) }, 1280, 800)
+	t.Cleanup(tt.Close)
 	tt.Frame()
 	if !tt.HasText("Overview " + sess1.String()) {
 		t.Fatalf("first pane has no overview: %v", tt.Texts())
 	}
 	mentionFirst := mention
 	app.OpenWorkspacePane(PaneKind, paneID2)
+	app.Notify()
 	tt.Frame()
 	if !tt.HasText("Overview "+sess2.String()) || tt.HasText("Overview "+sess1.String()) {
 		t.Fatalf("overview did not follow the displayed pane: %v", tt.Texts())
@@ -1074,13 +1114,15 @@ func TestContactInspectorUsesMountedSession(t *testing.T) {
 	}
 	ctrl := newController(t.Context(), viewapi.Services{}, func() bool { return true }, defaultConfig(), nil)
 	defer ctrl.close()
-	current := first
-	mount := viewapi.Conversation{SelectedSession: func() protocol.SessionID { return current }}
+	current := ui.NewSignal(first)
+	mount := viewapi.Conversation{SelectedSession: current.Get}
 	cat := i18n.New(Locales)
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		i18n.Bind(c, cat)
 		ctrl.contactOverviewFor(c, ctrl.slotContext(ct), mount).Render(c, nil)
 	}, 320, 480)
+	t.Cleanup(tt.Close)
 	tt.Frame()
 	if tt.HasText("Selected session") || !tt.HasText(model) || tt.HasText("Most recent") || tt.HasText("Bot default") {
 		t.Fatalf("incorrect session model or title: %v", tt.Texts())
@@ -1088,7 +1130,7 @@ func TestContactInspectorUsesMountedSession(t *testing.T) {
 	if tt.HasText(ct.Description) || tt.HasText("External channel") || tt.HasText(cat.In("en", "settings_skills")) {
 		t.Fatalf("unexpected contact metadata or optional channel section: %v", tt.Texts())
 	}
-	current = protocol.SessionID{}
+	current.Set(protocol.SessionID{})
 	tt.Frame()
 	if !tt.HasText("Bot default") || tt.HasText("Selected session") || tt.HasText(model) || tt.HasText("Most recent") {
 		t.Fatalf("draft leaked the previous session: %v", tt.Texts())

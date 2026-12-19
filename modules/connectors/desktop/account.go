@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package desktop
 
 import (
@@ -7,6 +5,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/icons"
@@ -112,9 +111,12 @@ func connectorAuthorizationDialog(c *ui.Context, m *page) {
 			for _, change := range consent.Changes {
 				lines = append(lines, t("connector_changed_"+change))
 			}
-			if kit.AlertDialog(c.Key("connector-consent"), &consent.Open, t("connector_confirm")+" "+consent.Target, strings.Join(lines, "\n"), t("settings_cancel"), t("connector_confirm")) == 1 {
-				consent.Apply(true)
-			}
+			settings.Confirm(c, "connector-consent", &consent.Open, t("connector_confirm")+" "+consent.Target, strings.Join(lines, "\n"), t("connector_confirm"), func(ok bool) {
+				if ok {
+					consent.Apply(true)
+				}
+				m.update()
+			})
 		}
 		settings.AuthorizationDialog(c, "connector-login", &actions.Authorization, func() {
 			serviceTile(c, actions.Authorization.Title, "")
@@ -129,7 +131,8 @@ func connectorAuthorizationDialog(c *ui.Context, m *page) {
 // connectorDialog is the connector list to choose from, then the connector's
 // header, its methods as segments, new or saved, the chosen method's account
 // list or fields, and Cancel with the method's action.
-func connectorDialog(c *ui.Context, m *page) {
+func connectorDialog(c *ui.Context, m *page) { ui.Dynamic(func() { m.observe(); accountEditor(c, m) }) }
+func accountEditor(c *ui.Context, m *page) {
 	e := &m.connector
 	if !e.open {
 		return
@@ -137,42 +140,48 @@ func connectorDialog(c *ui.Context, m *page) {
 	p := theme.Of(c)
 	t := func(k string, a ...any) string { return i18n.T(c, k, a...) }
 	if e.kind == nil {
-		kit.CatalogEditor(c.Key("connector-editor"), &e.open, t("connector_add"), "", func() {
-			ui.Icon(c, icons.Plug).FontSize(34).TextColor(p.Primary)
+		kit.CatalogEditor(c, draft(&e.open, m.update), t("connector_add"), "", func() {
+			ui.Icon(icons.Plug).Style(style.FontSize(34), style.TextColor(p.Primary))
 		}, func() {
-			ui.SearchField(c.Key("query"), &e.query).Placeholder(t("connector_search")).Label(t("connector_search")).FillWidth()
-			q := strings.ToLower(strings.TrimSpace(e.query))
-			var kinds []*preview.ConnectorType
-			for i := range m.ConnTypes {
-				k := &m.ConnTypes[i]
-				if q == "" || strings.Contains(strings.ToLower(k.Name+" "+k.Description), q) {
-					kinds = append(kinds, k)
-				}
-			}
-			if len(kinds) == 0 {
-				kit.Result(c, kit.ResultProps{Icon: icons.Plug, Title: t("connector_empty")})
-				return
-			}
-			container := ui.Grid(c.Key("types")).Gap(12).FillWidth()
-			cols := 1
-			if kit.CatalogWidth(c, container) >= 550 {
-				cols = 2
-			}
-			container.Columns(cols).Children(func() {
-				for _, k := range kinds {
-					added := m.service(k.ID) != nil
-					desc := k.Description
-					if added {
-						desc = t("connector_added")
+			query := draft(&e.query)
+			ui.SearchField(query).Key("query").Placeholder(t("connector_search")).Label(t("connector_search")).Style(style.Width(style.Fill))
+			ui.Dynamic(func() {
+				q := strings.ToLower(strings.TrimSpace(query.Get()))
+				var kinds []*preview.ConnectorType
+				for i := range m.ConnTypes {
+					k := &m.ConnTypes[i]
+					if q == "" || strings.Contains(strings.ToLower(k.Name+" "+k.Description), q) {
+						kinds = append(kinds, k)
 					}
-					kit.CatalogChoice(c.Key(k.ID), k.Name, desc, func() { serviceTile(c, k.Name, k.Icon) }, len(k.Methods) == 0 || !k.Enabled && !added, func() {
-						if s := m.service(k.ID); s != nil {
-							m.editService(s)
-							return
-						}
-						e.kind, e.method = k, defaultMethod(k)
-					})
 				}
+				if len(kinds) == 0 {
+					kit.Result(c, kit.ResultProps{Icon: icons.Plug, Title: t("connector_empty")})
+					return
+				}
+				container := ui.Box().Key("types").Style(style.Gap(12), style.Width(style.Fill))
+				container.Style(style.Dynamic(func() style.Attr {
+					cols := 1
+					if kit.CatalogWidth(c, container) >= 550 {
+						cols = 2
+					}
+					return style.Columns(style.Repeat(cols, style.Fr(1)))
+				})).Children(func() {
+					for _, k := range kinds {
+						added := m.service(k.ID) != nil
+						desc := k.Description
+						if added {
+							desc = t("connector_added")
+						}
+						kit.CatalogChoice(c, k.Name, desc, func() { serviceTile(c, k.Name, k.Icon) }, len(k.Methods) == 0 || !k.Enabled && !added, func() {
+							defer m.update()
+							if s := m.service(k.ID); s != nil {
+								m.editService(s)
+								return
+							}
+							e.kind, e.method = k, defaultMethod(k)
+						})
+					}
+				})
 			})
 		}, nil, nil)
 		return
@@ -181,12 +190,12 @@ func connectorDialog(c *ui.Context, m *page) {
 	existing := m.service(e.service)
 	mark := func() {
 		if e.service == "" && !e.direct {
-			kit.Action(c.Key("back"), icons.ArrowLeft, t("provider_step_back"), e.pending).OnClick(func() { e.kind = nil })
+			kit.Action(c, icons.ArrowLeft, t("provider_step_back"), e.pending).Key("back").OnClick(func() { e.kind = nil; m.update() })
 		}
 		serviceTile(c, k.Name, k.Icon)
 	}
 	if len(k.Methods) == 0 {
-		kit.CatalogEditor(c.Key("connector-editor"), &e.open, t("connector_add"), k.Name, mark, func() {
+		kit.CatalogEditor(c, draft(&e.open, m.update), t("connector_add"), k.Name, mark, func() {
 			kit.Result(c, kit.ResultProps{Icon: icons.Plug, Title: t("connector_unavailable")})
 		}, nil, nil)
 		return
@@ -201,7 +210,7 @@ func connectorDialog(c *ui.Context, m *page) {
 			fields = append(fields, f)
 		}
 	}
-	draft := func() settings.ConnectorDraft {
+	credentials := func() settings.ConnectorDraft {
 		input := settings.ConnectorDraft{Type: k.ID, Service: e.service, Method: method, ExpectedRevision: e.revision, Fields: make(map[string]string, len(fields))}
 		for _, field := range fields {
 			input.Fields[field.Name] = e.fields[field.Name]
@@ -213,6 +222,18 @@ func connectorDialog(c *ui.Context, m *page) {
 	acquired := method == "connector_oauth" || method == "connector_cli"
 	configuring := same && acquired && len(fields) > 0 && !e.reacquire && (method == "connector_cli" || existing.State == preview.Connected)
 	ready := true
+	var required []*ui.Signal[string]
+	canSave := func() bool {
+		if !ready || e.pending {
+			return false
+		}
+		for _, v := range required {
+			if strings.TrimSpace(v.Get()) == "" {
+				return false
+			}
+		}
+		return true
+	}
 	var related func()
 	if (method != "connector_cli" || configuring) && len(fields) > 0 {
 		if guide := connectorGuide(c, k); guide != "" {
@@ -223,22 +244,27 @@ func connectorDialog(c *ui.Context, m *page) {
 	if existing != nil {
 		title = t("connector_configure")
 	}
-	kit.CatalogEditor(c.Key("connector-editor"), &e.open, title, k.Name, mark, func() {
+	kit.CatalogEditor(c, draft(&e.open, m.update), title, k.Name, mark, func() {
 		// A saved connection shows the same methods, on the one it uses.
 		if len(k.Methods) > 1 {
-			kit.Segmented(c, "methods", &e.method, settings.Labels(c, k.Methods), kit.SegmentedProps{Block: true, Natural: true}).Label(t("connector_filter")).Disabled(e.pending)
+			kit.Segmented(c, "methods", draft(&e.method, m.update), settings.Labels(c, k.Methods), kit.SegmentedProps{Block: true, Natural: true}).Label(t("connector_filter")).Disabled(e.pending)
 		}
-		ui.Column(c.Key("content")).Gap(12).Children(func() {
+		ui.Column().Key("content").Style(style.Gap(12)).Children(func() {
 			if method == "connector_cli" && !configuring {
 				ready = cliAccounts(c, m, e, k, existing)
 			} else if method == "connector_oauth" && len(fields) == 0 {
-				ui.Column(c.Key("browser")).AlignItems(ui.Center).Gap(12).Padding(12).Children(func() {
-					ui.Icon(c, icons.Globe).FontSize(32).TextColor(p.MutedForeground)
-					ui.Text(c, t("connector_browser")).FontSize(kit.RowFont)
+				ui.Column().Key("browser").Style(style.Align(style.Center), style.Gap(12), style.Padding(12)).Children(func() {
+					ui.Icon(icons.Globe).Style(style.FontSize(32), style.TextColor(p.MutedForeground))
+					ui.Text(t("connector_browser")).Style(style.FontSize(kit.RowFont))
 				})
 			}
 			for _, f := range fields {
-				v := e.fields[f.Name]
+				v := ui.NewSignal(e.fields[f.Name])
+				ui.Watch(v.Get, func(next, _ string) {
+					if next != e.fields[f.Name] {
+						e.fields[f.Name] = next
+					}
+				})
 				title := f.Title
 				switch title {
 				case "Access token", "Auth token":
@@ -255,28 +281,27 @@ func connectorDialog(c *ui.Context, m *page) {
 					title = t("connector_basic_username")
 				}
 				kit.Field(c, f.Name, title, "", func() {
-					ui.Row(c).Gap(4).AlignItems(ui.Center).Children(func() {
+					ui.Row().Style(style.Gap(4), style.Align(style.Center)).Children(func() {
 						if f.Secret {
-							// The reveal button flips the flag after this frame, so
-							// it lives in the editor, not in a local copy.
+							// Preserve visibility across method changes.
 							if e.shown == nil {
 								e.shown = map[string]*bool{}
 							}
 							if e.shown[f.Name] == nil {
 								e.shown[f.Name] = new(bool)
 							}
-							ui.Box(c.Key("secret-wrap")).Grow(1).MinWidth(0).Children(func() {
-								kit.SecretInput(c, &v, e.shown[f.Name], kit.SecretInputProps{
+							ui.Box().Key("secret-wrap").Style(style.Grow(1), style.MinWidth(0)).Children(func() {
+								kit.SecretInput(c, v, draft(e.shown[f.Name]), kit.SecretInputProps{
 									Label:       title,
 									Placeholder: t("form_secret_hint"),
 									Disabled:    e.pending,
 								})
 							})
 						} else {
-							ui.TextInput(c.Key("input"), &v).Label(title).Placeholder(title).Grow(1).Disabled(e.pending)
+							ui.TextInput(v).Key("input").Label(title).Placeholder(title).Style(style.Grow(1)).Disabled(e.pending)
 						}
 						if f.Help {
-							kit.Action(c.Key("help"), icons.ExternalLink, t("menu_help"), false).OnClick(func() {
+							kit.Action(c, icons.ExternalLink, t("menu_help"), false).Key("help").OnClick(func() {
 								if m.Live && m.ConnectorActions != nil && m.ConnectorActions.Help != nil {
 									if url := m.ConnectorActions.Help(k.ID, f.Name); url != "" {
 										c.OpenURL(url)
@@ -288,12 +313,12 @@ func connectorDialog(c *ui.Context, m *page) {
 						}
 					})
 				})
-				e.fields[f.Name] = v
+
 				// A field the method needs has a value, or for the method's
 				// saved secret the one the Node holds. Authorizing in the
 				// browser or binding the CLI asks for its own.
-				if (configuring || !acquired) && !f.Optional && !(m.Live && f.Secret && same) && strings.TrimSpace(v) == "" {
-					ready = false
+				if (configuring || !acquired) && !f.Optional && !(m.Live && f.Secret && same) {
+					required = append(required, v)
 				}
 			}
 			if configuring {
@@ -301,19 +326,21 @@ func connectorDialog(c *ui.Context, m *page) {
 				if method == "connector_cli" {
 					again = "connector_bind"
 				}
-				kit.TextAction(c.Key("reacquire"), t(again), e.pending || !k.Enabled).AlignSelf(ui.Start).OnClick(func() {
+				kit.TextAction(c, t(again), e.pending || !k.Enabled).Key("reacquire").Style(style.AlignSelf(style.Start)).OnClick(func() {
 					e.reacquire, e.cliStarted, e.accounts = true, false, preview.Fetch{}
+					m.update()
 				})
 			}
 			if method == "connector_application" {
-				kit.Secondary(c.Key("register"), t("connector_register")).Height(28).AlignSelf(ui.Start).Disabled(e.pending).OnClick(func() {
+				kit.Secondary(c, t("connector_register")).Key("register").Style(style.Height(28), style.AlignSelf(style.Start)).Disabled(e.pending).OnClick(func() {
 					if e.pending {
 						return
 					}
 					if m.Live && m.ConnectorActions != nil && m.ConnectorActions.Save != nil {
-						input := draft()
+						input := credentials()
 						input.Registration = true
-						m.ConnectorActions.Save(input, e.saving())
+						defer m.update()
+						m.ConnectorActions.Save(input, e.saving(m.update))
 					} else {
 						settings.PreviewNotice(c)
 					}
@@ -332,13 +359,14 @@ func connectorDialog(c *ui.Context, m *page) {
 			action = "connector_bind"
 		}
 		kit.DialogFooter(c, func() {
-			kit.Secondary(c.Key("cancel"), t("authorization_cancel")).OnClick(func() { e.open = false })
-			pendingButton(c, "ok", t(action), !ready, e.pending).OnClick(func() {
-				if !ready || e.pending {
+			kit.Secondary(c, t("authorization_cancel")).Key("cancel").OnClick(func() { e.open = false; m.update() })
+			pendingButton(c, "ok", t(action), false, e.pending).Disabled(func() bool { return !canSave() }).OnClick(func() {
+				defer m.update()
+				if !canSave() {
 					return
 				}
 				if m.Live && m.ConnectorActions != nil && m.ConnectorActions.Save != nil {
-					input := draft()
+					input := credentials()
 					input.Update = configuring
 					if method == "connector_cli" && !configuring {
 						if e.account < 0 || e.account >= len(m.ConnAccounts) {
@@ -346,7 +374,7 @@ func connectorDialog(c *ui.Context, m *page) {
 						}
 						input.CLIAccount = m.ConnAccounts[e.account]
 					}
-					m.ConnectorActions.Save(input, e.saving())
+					m.ConnectorActions.Save(input, e.saving(m.update))
 					return
 				}
 				if s := m.service(e.service); s != nil {
@@ -390,6 +418,7 @@ func cliAccounts(c *ui.Context, m *page, e *connectorEditor, k *preview.Connecto
 					m.ConnAccounts = accounts
 					e.accounts.Loading, e.accounts.Loaded = false, true
 					e.account = max(0, slices.Index(accounts, identity))
+					m.update()
 				}
 			})
 		}
@@ -402,7 +431,7 @@ func cliAccounts(c *ui.Context, m *page, e *connectorEditor, k *preview.Connecto
 			e.accounts.Start()
 		}
 		if e.accounts.Advance(c.Now()) {
-			c.After(preview.Tick)
+			ui.OnCleanup(c.After(preview.Tick, m.update))
 			accountSkeleton(c)
 			return false
 		}
@@ -415,7 +444,7 @@ func cliAccounts(c *ui.Context, m *page, e *connectorEditor, k *preview.Connecto
 	settings.ModalList(c, "accounts", t("connector_choose_account"), "", empty, len(names), func() {
 		for i, a := range names {
 			sel := i == e.account
-			settings.ListRow{Selected: &sel, OnClick: func() { e.account = i }}.Render(c, i, a)
+			settings.ListRow{Selected: &sel, OnClick: func() { e.account = i; m.update() }}.Render(c, i, a)
 		}
 	}, nil)
 	return len(names) > 0
@@ -425,22 +454,25 @@ func cliAccounts(c *ui.Context, m *page, e *connectorEditor, k *preview.Connecto
 // cannot be pressed while it cannot act or while the action is under way,
 // which shows as a spinner before its label.
 func pendingButton(c *ui.Context, key any, label string, disabled, pending bool) ui.Element {
-	return kit.Primary(c.Key(key), label, disabled || pending).Busy(pending).Children(func() {
+	return kit.Primary(c, label, disabled || pending).Key(key).Busy(pending).Children(func() {
 		if pending {
 			kit.Busy(c)
 		}
-		ui.Text(c, label).FontSize(kit.RowFont)
+		ui.Text(label).Style(style.FontSize(kit.RowFont))
 	})
 }
 
 // saving marks a save under way and returns its completion, which closes
 // the editor that asked when the save went through.
-func (e *connectorEditor) saving() func(bool) {
+func (e *connectorEditor) saving(changed ...func()) func(bool) {
 	request := new(int)
 	e.request, e.pending = request, true
 	return func(ok bool) {
 		if e.request != request {
 			return
+		}
+		for _, fn := range changed {
+			defer fn()
 		}
 		e.request, e.pending = nil, false
 		if ok {
@@ -454,12 +486,12 @@ func (e *connectorEditor) saving() func(bool) {
 // accountSkeleton holds the account row's place while the Node inspects the
 // local CLI: a 24 DIP round avatar beside a name and a secondary line.
 func accountSkeleton(c *ui.Context) {
-	ui.Column(c.Key("account-skeleton")).FillWidth().Busy(true).Children(func() {
+	ui.Column().Key("account-skeleton").Style(style.Width(style.Fill)).Busy(true).Children(func() {
 		settings.ModalList(c, "accounts", i18n.T(c, "connector_choose_account"), "", "", 1, func() {
 			settings.ListRow{Leading: func() {
-				ui.Row(c).Gap(12).Children(func() {
+				ui.Row().Style(style.Gap(12)).Children(func() {
 					kit.SkeletonAvatar(c, 24, true, kit.SkeletonFade)
-					ui.Column(c).Gap(4).Children(func() {
+					ui.Column().Style(style.Gap(4)).Children(func() {
 						kit.Skeleton(c, kit.SkeletonProps{Width: 120, Height: 12, Radius: 2})
 						kit.Skeleton(c, kit.SkeletonProps{Width: 80, Height: 10, Radius: 2, Secondary: true})
 					})

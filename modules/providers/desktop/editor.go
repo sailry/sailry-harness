@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package desktop
 
 import (
@@ -32,17 +30,14 @@ type modelDraft struct {
 	pending bool
 	// seeded marks a model the route came with, which another route
 	// replaces while its ID is as it came.
-	seeded  bool
-	model   preview.ChannelModel
-	id      string
-	context string
-	efforts []string
-	effort  string // the effort being added
-	def     int    // the default effort
-	// effortInput is the efforts field's input, which a click in the field
-	// focuses; rejected asks the next frame to say an effort was refused.
-	effortInput  ui.Handle
-	rejected     bool
+	seeded       bool
+	model        preview.ChannelModel
+	id           string
+	context      string
+	efforts      []string
+	effort       string // the effort being added
+	def          int    // the default effort
+	capabilities *ui.Signal[struct{}]
 	open         bool
 	focusID      bool
 	matchedQuery string
@@ -62,6 +57,7 @@ type modelDraft struct {
 // the method and route chosen, the fields and the models. editing is the
 // channel edited, "" for a new one.
 type providerEditor struct {
+	keyInput            *ui.Signal[string]
 	resumeSave          func(settings.ProviderDraft, func(settings.ProviderSaveResult))
 	generation          uint64
 	id                  string
@@ -155,7 +151,7 @@ func (e *providerEditor) mergeDiscovered(models []preview.ChannelModel) {
 			fresh.model.Tools, fresh.model.Reasoning, fresh.model.Vision = d.model.Tools, d.model.Reasoning, d.model.Vision
 			fresh.model.Inputs, fresh.model.Generates, fresh.hosted = d.model.Inputs, d.model.Generates, d.hosted
 		}
-		fresh.open, fresh.effort, fresh.effortInput = d.open, d.effort, d.effortInput
+		fresh.open, fresh.effort, fresh.capabilities = d.open, d.effort, d.capabilities
 		*d = fresh
 	}
 }
@@ -188,6 +184,8 @@ func (m *Controller) CloseProviderEditor(nextNode string) {
 		return
 	}
 	m.provider = providerEditor{generation: m.provider.generation + 1}
+	m.updateEditor()
+	m.Refresh()
 }
 
 func (e *providerEditor) edit(m *Controller, ch *preview.Channel) {
@@ -216,6 +214,9 @@ func (e *providerEditor) edit(m *Controller, ch *preview.Channel) {
 				e.keySet, e.originalKey = value != "", value
 				if e.key == "" {
 					e.key = value
+					if e.keyInput != nil {
+						e.keyInput.Set(value)
+					}
 				}
 			}
 		})
@@ -811,6 +812,7 @@ func (e *providerEditor) save(m *Controller) string {
 			if e.generation != generation || !e.open {
 				return
 			}
+			defer m.updateEditor()
 			e.probing, e.saving = false, false
 			e.resumeSave = result.Resume
 			result = completeProviderSaveResult(targets, result)

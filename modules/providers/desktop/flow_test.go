@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package desktop
 
 import (
@@ -17,6 +15,7 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/icons"
 	"github.com/sailry/sailry-harness/internal/desktop/settings"
 	"github.com/sailry/sailry-harness/internal/desktop/shell"
+	"github.com/sailry/sailry-harness/internal/desktop/uitest"
 	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
 )
 
@@ -83,12 +82,12 @@ func TestProviderFamilyFilterAndAddFlow(t *testing.T) {
 		saves = append(saves, draft)
 		done(settings.ProviderSaveResult{Succeeded: []string{node}})
 	}
-	view := ui.NewTesterWith(func(c *ui.Context) {
+	view := uitest.New(func(c *ui.Context) {
 		i18n.Bind(c, catalog)
 		settings.Page(c, m, nil, settings.Look{})
-		ui.ToastViewportBase(c, func(ui.Element, []ui.Toast) {})
-	}, 1100, 900, ui.TesterOptions{Dark: true, Preferences: ui.Preferences{ReduceTransparency: true, ReduceMotion: os.Getenv("SAILRY_SNAPSHOTS") == ""}})
-	view.SetLocale("zh-CN")
+		ui.ToastViewportBase(func(ui.Element) {}, func(ui.ToastParts) {})
+	}, 1100, 900, 1, "zh-CN", ui.TesterOptions{Dark: true, Preferences: ui.Preferences{ReduceTransparency: true, ReduceMotion: os.Getenv("SAILRY_SNAPSHOTS") == ""}})
+	t.Cleanup(view.Close)
 	if os.Getenv("SAILRY_SNAPSHOTS") == "" {
 		view.SetScale(0.125)
 	}
@@ -117,7 +116,7 @@ func TestProviderFamilyFilterAndAddFlow(t *testing.T) {
 			}
 		}
 	}
-	named := func(role ui.Role) (names []string) {
+	named := func(role ui.AccessRole) (names []string) {
 		for _, x := range view.AccessAll() {
 			if x.Role == role {
 				names = append(names, x.Name)
@@ -125,13 +124,13 @@ func TestProviderFamilyFilterAndAddFlow(t *testing.T) {
 		}
 		return
 	}
-	click := func(role ui.Role, name string) {
+	click := func(role ui.AccessRole, name string) {
 		t.Helper()
 		x, ok := view.AccessByRole(role, name)
 		if !ok {
 			t.Fatalf("no %q among %q", name, named(role))
 		}
-		view.ClickAt(x.Bounds.X+x.Bounds.W/2, x.Bounds.Y+x.Bounds.H/2)
+		view.ClickAt(x.Bounds.Center())
 		settle()
 	}
 	view.Frame()
@@ -157,7 +156,7 @@ func TestProviderFamilyFilterAndAddFlow(t *testing.T) {
 	shot("providers-family-filter")
 	chooseFamily := func(name string) {
 		t.Helper()
-		for _, role := range []ui.Role{ui.RoleMenuItem, ui.RoleMenuItemRadio, ui.RoleMenuItemCheckBox} {
+		for _, role := range []ui.AccessRole{ui.RoleMenuItem, ui.RoleMenuItemRadio, ui.RoleMenuItemCheckBox} {
 			if _, ok := view.AccessByRole(role, name); ok {
 				click(role, name)
 				return
@@ -253,7 +252,7 @@ func TestProviderFamilyFilterAndAddFlow(t *testing.T) {
 	configure()
 	click(ui.RoleButton, zh("provider_add_model"))
 	// Reveal the model fields in the scrollable body above the fixed footer.
-	view.Scroll(550, 450, 0, 250)
+	view.Scroll(ui.Point{X: 550, Y: 450}, 0, 250)
 	settle()
 	typeIn(zh("provider_model_id"), "gateway-model")
 	click(ui.RoleButton, "128K")
@@ -303,11 +302,11 @@ func TestDeclaredPresetWarningPrecedesProviderForm(t *testing.T) {
 		Discover: func(settings.ProviderDraft, func([]viewmodel.ChannelModel)) { writes++ },
 		SignIn:   func(string, string) { writes++ },
 	}
-	view := ui.NewTesterWith(func(c *ui.Context) {
+	view := uitest.New(func(c *ui.Context) {
 		i18n.Bind(c, testCatalog)
 		settings.Page(c, m, nil, settings.Look{})
-	}, 1100, 900, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true, ReduceMotion: true}})
-	view.SetLocale("en")
+	}, 1100, 900, 1, "en", ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true, ReduceMotion: true}})
+	t.Cleanup(view.Close)
 	view.Frame()
 	en := func(key string) string { return testCatalog.In("en", key) }
 	click := func(label string) {

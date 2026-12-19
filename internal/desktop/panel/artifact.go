@@ -1,10 +1,9 @@
-//go:build !mygo1
-
 package panel
 
 import (
 	"strconv"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/conversation"
 	"github.com/sailry/sailry-harness/internal/desktop/fileview"
@@ -34,6 +33,7 @@ func (s *State) SetArtifactCallbacks(callbacks ArtifactCallbacks) { s.artifactCa
 // UpdateArtifact refreshes an open or parked preview. A late read must not
 // recreate a projection after its owning tab has been discarded.
 func (s *State) UpdateArtifact(file conversation.File) {
+	defer s.updates.notify()
 	if _, open := s.artifacts[file.ID]; open {
 		s.artifacts[file.ID] = file
 	}
@@ -78,13 +78,12 @@ func (s *State) artifact(c *ui.Context, id string) {
 			}
 		}
 	}
-	box := ui.Column(c.Key("artifact")).FillWidth().Grow(1).MinHeight(0)
-	view := ui.Local(box, "preview", func() fileview.View { return fileview.View{} })
+	box := ui.Column().Key("artifact").Style(style.Width(style.Fill), style.Grow(1), style.MinHeight(0))
+	view := new(fileview.View)
 	box.Children(func() {
 		fileview.Content(c, view, id, f, cb)
 		if f.State == conversation.PreviewReady {
-			kit.Floating(c, ui.Row(c.Key("artifact-tools"))).Absolute().Top(8).Right(12).Padding(2).Gap(2).
-				Radius(8).AlignItems(ui.Center).Children(func() {
+			kit.Floating(c, ui.Row().Key("artifact-tools")).Style(style.Position(style.Absolute), style.Top(8), style.Right(12), style.Padding(2), style.Gap(2), style.Radius(8), style.Align(style.Center)).Children(func() {
 				s.artifactVersions(c, f)
 				fileview.Tools(c, f, cb)
 			})
@@ -106,11 +105,11 @@ func (s *State) artifactVersions(c *ui.Context, f conversation.File) {
 	version := func(n uint32) string {
 		return i18n.T(c, "artifact_version", "revision", strconv.FormatUint(uint64(n), 10))
 	}
-	kit.MenuButton(c.Key("versions"), "artifact-versions/"+f.ID, func(b ui.Element) {
+	kit.MenuButton(c, "artifact-versions/"+f.ID, func(b ui.Element) {
 		label := version(shown)
-		kit.GhostLook(c, b.Label(label), false).Row().Height(28).PaddingX(8).Gap(4).Children(func() {
-			ui.Text(c, label).FontSize(kit.RowFont).SingleLine()
-			ui.Icon(c, icons.ChevronDown).FontSize(14).Shrink(0)
+		kit.GhostLook(c, b.Label(label), false).Style(style.Direction(style.Horizontal), style.Height(28), style.PaddingX(8), style.Gap(4)).Children(func() {
+			ui.Text(label).Style(style.FontSize(kit.RowFont), style.SingleLine(true))
+			ui.Icon(icons.ChevronDown).Style(style.FontSize(14), style.Shrink(0))
 		})
 	}, func(m *kit.Menu) {
 		for n := latest; n >= 1; n-- {
@@ -122,11 +121,12 @@ func (s *State) artifactVersions(c *ui.Context, f conversation.File) {
 				callbacks.ShowVersion(f, n)
 			}
 		}
-	}, kit.MenuOptions{At: ui.AnchorBottomEnd, Self: ui.AnchorTopEnd})
+	}, kit.MenuOptions{At: style.AnchorBottomEnd, Self: style.AnchorTopEnd})
 }
 
 // ForgetArtifact removes a closed or revoked file projection and its content.
 func (s *State) ForgetArtifact(id string) {
+	defer s.updates.notify()
 	s.closeTab(Tab{Kind: Artifact, ID: id})
 	delete(s.artifacts, id)
 }

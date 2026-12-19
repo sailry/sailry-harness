@@ -1,15 +1,13 @@
-//go:build !mygo1
-
 package kit
 
 import (
 	"fmt"
-	"slices"
 	"strings"
 	"testing"
 	"time"
 	"unicode/utf8"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/markdown"
@@ -22,55 +20,58 @@ func TestMarkdownCharacterReveal(t *testing.T) {
 	for _, width := range []int{320, 960} {
 		t.Run(fmt.Sprint(width), func(t *testing.T) {
 			uitest.Parallel(t)
-			src := ""
-			animated, visible, revealed := true, true, false
+			src := ui.NewSignal("")
+			done, visible := ui.NewSignal(false), ui.NewSignal(true)
+			var view *markdown.ViewElement
 			var options markdown.Options
 			tt := uitest.New(func(c *ui.Context) {
 				theme.Apply(c, "", theme.Light)
-				ui.Column(c).Fill().Children(func() {
-					if visible {
-						revealed = markdown.Revealed(Markdown(c, src, MarkdownProps{Variant: Chat, Animated: animated, Options: &options}))
-					}
+				ui.Column().Style(style.Size(style.Fill)).Children(func() {
+					ui.Show(visible.Get, func() {
+						view = Markdown(c, src, MarkdownProps{Variant: Chat, Done: done.Get, Options: &options})
+					})
 				})
 			}, width, 600, uitest.Scale, "", ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
-			src = strings.Repeat("abcdefghij", 20) + "\u4e2d\u6587\U0001f331"
+			t.Cleanup(tt.Close)
+			tt.Frame()
+			src.Set(strings.Repeat("abcdefghij", 20) + "\u4e2d\u6587\U0001f331")
 			tt.Frame()
 			tt.Advance(20 * time.Millisecond)
 			first := strings.Join(tt.Texts(), "")
-			if len(first) == 0 || len(first) >= len(src) || !strings.HasPrefix(src, first) || !utf8.ValidString(first) || revealed {
-				t.Fatalf("the first burst was not revealed by character: %q, revealed %v", first, revealed)
+			if len(first) == 0 || len(first) >= len(src.Get()) || !strings.HasPrefix(src.Get(), first) || !utf8.ValidString(first) || markdown.Revealed(view) {
+				t.Fatalf("the first burst was not revealed by character: %q, revealed %v", first, markdown.Revealed(view))
 			}
 			fadingWhole := false
 			for range 150 {
 				tt.Advance(16 * time.Millisecond)
 				shown := strings.Join(tt.Texts(), "")
-				fadingWhole = fadingWhole || shown == src && !revealed
-				if !strings.HasPrefix(src, shown) || !utf8.ValidString(shown) {
+				fadingWhole = fadingWhole || shown == src.Get() && !markdown.Revealed(view)
+				if !strings.HasPrefix(src.Get(), shown) || !utf8.ValidString(shown) {
 					t.Fatalf("invalid character boundary while revealing: %q", shown)
 				}
-				if revealed {
+				if markdown.Revealed(view) {
 					break
 				}
 			}
-			if !fadingWhole || !revealed || strings.Join(tt.Texts(), "") != src || tt.FramePending() {
+			if !fadingWhole || !markdown.Revealed(view) || strings.Join(tt.Texts(), "") != src.Get() || tt.FrameRequested() {
 				t.Fatal("the stream did not finish its fade and stop requesting frames")
 			}
-			src += strings.Repeat("append", 40)
+			src.Set(src.Get() + strings.Repeat("append", 40))
 			tt.Frame()
-			if revealed {
+			if markdown.Revealed(view) {
 				t.Fatal("a new burst did not restart reveal")
 			}
-			animated = false
+			done.Set(true)
 			tt.Frame()
-			if !revealed || strings.Join(tt.Texts(), "") != src || tt.FramePending() {
+			if !markdown.Revealed(view) || strings.Join(tt.Texts(), "") != src.Get() || tt.FrameRequested() {
 				t.Fatal("completion did not flush pending characters and fade")
 			}
 			for range 3 {
-				visible = false
+				visible.Set(false)
 				tt.Frame()
-				visible = true
+				visible.Set(true)
 				tt.Frame()
-				if !revealed || strings.Join(tt.Texts(), "") != src || tt.FramePending() {
+				if !markdown.Revealed(view) || strings.Join(tt.Texts(), "") != src.Get() || tt.FrameRequested() {
 					t.Fatal("reopening history replayed the stream")
 				}
 			}
@@ -80,25 +81,27 @@ func TestMarkdownCharacterReveal(t *testing.T) {
 
 func TestMarkdownRevealBudget(t *testing.T) {
 	uitest.Parallel(t)
-	src := ""
+	src := ui.NewSignal("")
 	var options markdown.Options
-	var revealed bool
+	var view *markdown.ViewElement
 	var layouts func() uint64
 	tt := uitest.New(func(c *ui.Context) {
 		theme.Apply(c, "", theme.Light)
-		revealed = markdown.Revealed(Markdown(c, src, MarkdownProps{Variant: Chat, Animated: true, Options: &options}))
+		view = Markdown(c, src, MarkdownProps{Variant: Chat, Animated: true, Options: &options})
 		layouts = c.TextSystem().LayoutsMade
 	}, 600, 400, uitest.Scale, "", ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
-	src = strings.Repeat("x", streamRevealLimit-1)
+	t.Cleanup(tt.Close)
+	tt.Frame()
+	src.Set(strings.Repeat("x", streamRevealLimit-1))
 	tt.Frame()
 	tt.Advance(20 * time.Millisecond)
-	if shown := strings.Join(tt.Texts(), ""); revealed || shown == "" || !strings.HasPrefix(src, shown) {
+	if shown := strings.Join(tt.Texts(), ""); markdown.Revealed(view) || shown == "" || !strings.HasPrefix(src.Get(), shown) {
 		t.Fatal("a short source did not retain character reveal")
 	}
 	for range 8 {
-		src += "x"
+		src.Set(src.Get() + "x")
 		tt.Frame()
-		if !revealed || !tt.HasText(src) || tt.FramePending() {
+		if !markdown.Revealed(view) || !tt.HasText(src.Get()) || tt.FrameRequested() {
 			t.Fatal("a source at the reveal budget did not flush and stay on the caller's cadence")
 		}
 		before := layouts()
@@ -108,52 +111,54 @@ func TestMarkdownRevealBudget(t *testing.T) {
 			t.Fatalf("an unchanged long source made additional layouts: %d", layouts()-before)
 		}
 	}
-	src += "\n\nA short tail"
+	src.Set(src.Get() + "\n\nA short tail")
 	tt.Frame()
-	if !revealed || !tt.HasText("A short tail") || tt.FramePending() {
+	if !markdown.Revealed(view) || !tt.HasText("A short tail") || tt.FrameRequested() {
 		t.Fatal("a short tail restarted reveal over a long source prefix")
 	}
-	src = "A new short source"
+	src.Set("A new short source")
 	tt.Frame()
-	src += strings.Repeat(" appended", 20)
+	src.Set(src.Get() + strings.Repeat(" appended", 20))
 	tt.Frame()
-	if revealed {
+	if markdown.Revealed(view) {
 		t.Fatal("replacing a long source permanently disabled character reveal")
 	}
 }
 
 func TestMarkdownReducedMotion(t *testing.T) {
 	uitest.Parallel(t)
-	src := ""
+	src := ui.NewSignal("")
 	var options markdown.Options
-	var revealed bool
+	var view *markdown.ViewElement
 	tt := uitest.New(func(c *ui.Context) {
 		theme.Apply(c, "", theme.Light)
-		revealed = markdown.Revealed(Markdown(c, src, MarkdownProps{Animated: true, Options: &options}))
+		view = Markdown(c, src, MarkdownProps{Animated: true, Options: &options})
 	}, 600, 400, uitest.Scale, "", ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
-	src = strings.Repeat("streaming text ", 30) + "end"
+	t.Cleanup(tt.Close)
 	tt.Frame()
-	if revealed {
+	src.Set(strings.Repeat("streaming text ", 30) + "end")
+	tt.Frame()
+	if markdown.Revealed(view) {
 		t.Fatal("streaming text did not animate before reduced motion was enabled")
 	}
 	tt.SetPreferences(ui.Preferences{ReduceMotion: true, TextScale: 1})
 	tt.Frame()
-	if !revealed || !tt.HasText(src) || tt.FramePending() {
+	if !markdown.Revealed(view) || !tt.HasText(src.Get()) || tt.FrameRequested() {
 		t.Fatal("reduced motion did not immediately flush the active reveal")
 	}
-	src += "more text"
+	src.Set(src.Get() + "more text")
 	tt.Frame()
-	if !revealed || !tt.HasText(src) || tt.FramePending() {
+	if !markdown.Revealed(view) || !tt.HasText(src.Get()) || tt.FrameRequested() {
 		t.Fatal("reduced motion paced new text")
 	}
 	tt.SetPreferences(ui.Preferences{TextScale: 1})
 	tt.Frame()
-	if !revealed {
+	if !markdown.Revealed(view) {
 		t.Fatal("changing motion preferences replayed existing text")
 	}
-	src += strings.Repeat(" new text", 30)
+	src.Set(src.Get() + strings.Repeat(" new text", 30))
 	tt.Frame()
-	if revealed {
+	if markdown.Revealed(view) {
 		t.Fatal("motion preference changes permanently disabled future reveal")
 	}
 }
@@ -166,6 +171,8 @@ func TestMarkdownPreservesExplicitReveal(t *testing.T) {
 		theme.Apply(c, "", theme.Light)
 		Markdown(c, "An unfinished line", MarkdownProps{Animated: true, Options: &options})
 	}, 600, 400, uitest.Scale, "", ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
+	t.Cleanup(tt.Close)
+	tt.Frame()
 	if options.Reveal != reveal || tt.HasText("An unfinished line") {
 		t.Fatal("Kit replaced the caller's explicit reveal policy")
 	}
@@ -176,11 +183,13 @@ func TestMarkdownCodeCard(t *testing.T) {
 	options := markdown.Options{WrapCode: true}
 	tt := uitest.New(func(c *ui.Context) {
 		theme.Apply(c, "", theme.Dark)
-		ui.Column(c).Fill().Background(theme.Of(c).Background).Padding(16).Children(func() {
+		ui.Column().Style(style.Size(style.Fill), style.Background(theme.Of(c).Background), style.Padding(16)).Children(func() {
 			Markdown(c, "```go\n"+code+"\n```", MarkdownProps{Variant: Chat, Options: &options})
 		})
 	}, 320, 180, 1, "en", uitest.Quiet)
-	bounds := func(role ui.Role, name string) ui.Rect {
+	t.Cleanup(tt.Close)
+	tt.Frame()
+	bounds := func(role ui.AccessRole, name string) ui.Rect {
 		t.Helper()
 		el, ok := tt.AccessByRole(role, name)
 		if !ok {
@@ -201,17 +210,24 @@ func TestMarkdownCodeCard(t *testing.T) {
 		if bounds(ui.RoleGroup, "Code, go") != card || bounds(ui.RoleText, code) != body {
 			t.Fatal("revealing the copy action moved the card or reflowed the code")
 		}
-		_, rows := inkRows(tt.Image(), 1, button)
-		if ink := slices.Max(rows) > 0; ink != visible {
+		img := tt.Image()
+		bg := img.RGBAAt(int(button.X-3), int(button.Y+button.H/2))
+		ink := false
+		for y := int(button.Y); y < int(button.Y+button.H); y++ {
+			for x := int(button.X); x < int(button.X+button.W); x++ {
+				ink = ink || img.RGBAAt(x, y) != bg
+			}
+		}
+		if ink != visible {
 			t.Fatalf("copy icon visible = %v, want %v", ink, visible)
 		}
 	}
 	check(false)
-	tt.Move(body.X+4, body.Y+4)
+	tt.MoveTo(ui.Point{X: body.X + 4, Y: body.Y + 4})
 	check(true)
-	tt.Move(button.X+button.W/2, button.Y+button.H/2)
+	tt.MoveTo(ui.Point{X: button.X + button.W/2, Y: button.Y + button.H/2})
 	check(true)
-	tt.Move(0, 0)
+	tt.MoveTo(ui.Point{X: 0, Y: 0})
 	check(false)
 	tt.Key(0, ui.KeyTab)
 	check(true)
@@ -225,19 +241,21 @@ func TestMarkdownStreamingFence(t *testing.T) {
 	}{{320, false}, {960, false}, {320, true}, {960, true}} {
 		t.Run(fmt.Sprintf("%d/complete=%v", tc.width, tc.complete), func(t *testing.T) {
 			uitest.Parallel(t)
-			src := ""
-			animated := true
+			src := ui.NewSignal("")
+			done := ui.NewSignal(false)
 			var options markdown.Options
-			var revealed bool
+			var view *markdown.ViewElement
 			tt := uitest.New(func(c *ui.Context) {
 				theme.Apply(c, "", theme.Dark)
-				ui.Column(c).Fill().Children(func() {
-					revealed = markdown.Revealed(Markdown(c, src, MarkdownProps{Variant: Chat, Animated: animated, Options: &options}))
+				ui.Column().Style(style.Size(style.Fill)).Children(func() {
+					view = Markdown(c, src, MarkdownProps{Variant: Chat, Done: done.Get, Options: &options})
 				})
 				ToastHost(c)
 			}, tc.width, 600, uitest.Scale, "en", ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
+			t.Cleanup(tt.Close)
+			tt.Frame()
 			const code = "func main() {\n\tfmt.Println(\"streaming\")\n}\n"
-			src = "```go\n" + code
+			src.Set("```go\n" + code)
 			tt.Frame()
 			if tt.HasText(strings.TrimSuffix(code, "\n")) {
 				t.Fatal("the code fence skipped native character pacing")
@@ -246,7 +264,7 @@ func TestMarkdownStreamingFence(t *testing.T) {
 				t.Helper()
 				for range 150 {
 					tt.Advance(16 * time.Millisecond)
-					if revealed {
+					if markdown.Revealed(view) {
 						return
 					}
 				}
@@ -258,15 +276,15 @@ func TestMarkdownStreamingFence(t *testing.T) {
 			if !ok || !button.Disabled || !tt.HasText(strings.TrimSuffix(code, "\n")) {
 				t.Fatal("the open fence lost its body or enabled copying before it closed")
 			}
-			tt.ClickAt(button.Bounds.X+button.Bounds.W/2, button.Bounds.Y+button.Bounds.H/2)
+			tt.ClickAt(ui.Point{X: button.Bounds.X + button.Bounds.W/2, Y: button.Bounds.Y + button.Bounds.H/2})
 			if tt.Clipboard() != "" || tt.HasText(i18n.In("en", "content_copied")) {
 				t.Fatal("clicking the disabled copy action copied an unfinished fence")
 			}
-			tt.Move(0, 0)
+			tt.MoveTo(ui.Point{X: 0, Y: 0})
 			if _, ok := tt.AccessByRole(ui.RoleTextField, "Code editor"); ok {
 				t.Fatal("the streaming fence rebuilt a separate editor instead of using native Markdown chunks")
 			}
-			src += "```"
+			src.Set(src.Get() + "```")
 			tt.Frame()
 			settle()
 			button, ok = tt.AccessByRole(ui.RoleButton, copyLabel)
@@ -274,9 +292,9 @@ func TestMarkdownStreamingFence(t *testing.T) {
 				t.Fatal("the pending closing markers enabled copying before the line or stream ended")
 			}
 			if tc.complete {
-				animated = false
+				done.Set(true)
 			} else {
-				src += "\n"
+				src.Set(src.Get() + "\n")
 			}
 			tt.Frame()
 			settle()
@@ -306,6 +324,8 @@ func TestChatThemeUnifiesStrongAndLinkPalette(t *testing.T) {
 			theme.Apply(c, "", appearance)
 			th = MarkdownTheme(c, Chat)
 		}, 320, 120, uitest.Scale, "", ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
+		t.Cleanup(tt.Close)
+		tt.Frame()
 		tt.Frame()
 		if th == nil {
 			t.Fatalf("chat theme nil for %v", appearance)
@@ -325,10 +345,12 @@ func TestChatThemeUnifiesStrongAndLinkPalette(t *testing.T) {
 func TestMarkdownFileBodySize(t *testing.T) {
 	uitest.Parallel(t)
 	var file, chat *markdown.Theme
-	_ = uitest.Fast(func(c *ui.Context) {
+	tt := uitest.Fast(func(c *ui.Context) {
 		theme.Apply(c, "", theme.Dark)
 		file, chat = MarkdownTheme(c, MarkdownFile), MarkdownTheme(c, Chat)
 	}, 320, 120, "en")
+	t.Cleanup(tt.Close)
+	tt.Frame()
 	if file.FontSize != 16 || file.LineHeight != 1.75 || chat.FontSize != RowFont {
 		t.Fatalf("file body %v/%v, chat %v", file.FontSize, file.LineHeight, chat.FontSize)
 	}

@@ -1,11 +1,10 @@
-//go:build !mygo1
-
 package desktop
 
 import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/icons"
@@ -21,15 +20,19 @@ func TestBrowserTabOpenUsesEffectiveShortcut(t *testing.T) {
 	assembly := shell.Assemble(Register)
 	assembly.EnableProjects = true
 	app := shell.NewWithAssembly(preview.Load(), assembly)
+	app.BindPanelResources(assembly, shell.PanelResourceHost{BindBrowser: func() {}})
 	state := app.Panel
+	var current panel.BrowserPage
+	mounts := 0
 	state.Live = true
 	state.BrowserActions = &panel.BrowserActions{
-		Page: func(string) panel.BrowserPage { return panel.BrowserPage{} },
-		View: func(*ui.Context, string) bool { return true },
+		Page: func(string) panel.BrowserPage { return current },
+		View: func(*ui.Context, string) bool { mounts++; return true },
 	}
 	app.PanelOpen = true
 	state.Open(panel.Browser)
-	tester := ui.NewTester(app.View, 1280, 800)
+	tester := ui.NewTester(func() { app.View(ui.Current()) }, 1280, 800)
+	t.Cleanup(tester.Close)
 	tester.SetLocale("en")
 	address := i18n.In("en", "browser_address")
 	focusAddress := func() {
@@ -49,7 +52,16 @@ func TestBrowserTabOpenUsesEffectiveShortcut(t *testing.T) {
 			t.Fatalf("pressing %v/%v left tabs %v (active %v); want %d", mods, key, state.Tabs, state.Active, want)
 		}
 	}
+	focusAddress()
+	before := mounts
+	current = panel.BrowserPage{Address: "https://example.test/redirect", Loading: true}
+	app.Notify()
+	tester.Frame()
+	if field, ok := tester.AccessByRole(ui.RoleTextField, address); !ok || !field.Focused || field.Value != current.Address || mounts != before {
+		t.Fatalf("navigation replaced the mounted page or lost address focus: %+v, mounts %d -> %d", field, before, mounts)
+	}
 	press(ui.Cmd, ui.KeyT, 2)
+
 	keys := &app.Settings.Keys
 	id := settings.PanelShortcutID(string(panel.Browser))
 	keys.Record(id)
@@ -57,10 +69,12 @@ func TestBrowserTabOpenUsesEffectiveShortcut(t *testing.T) {
 	if err := keys.Capture(settings.Chord{Mods: mods, Key: ui.KeyJ}); err != "" {
 		t.Fatalf("rebinding Browser shortcut: %s", err)
 	}
+	app.Notify()
 	press(ui.Cmd, ui.KeyT, 2)
 	press(mods, ui.KeyJ, 3)
 	keys.Record(id)
 	keys.Clear()
+	app.Notify()
 	press(mods, ui.KeyJ, 3)
 }
 
@@ -75,8 +89,9 @@ func TestLiveBrowserAddressAcrossNavigationAndTabs(t *testing.T) {
 		second.ID: {Address: host + "/second", Title: "Second page"},
 	}
 	attempts := 0
+	revision := ui.NewSignal(0)
 	s.BrowserActions = &panel.BrowserActions{
-		Page:   func(id string) panel.BrowserPage { return pages[id] },
+		Page:   func(id string) panel.BrowserPage { revision.Get(); return pages[id] },
 		View:   func(*ui.Context, string) bool { return true },
 		Reload: func(string) { t.Fatal("the address field reloaded the page") },
 		Navigate: func(id, address string) bool {
@@ -94,13 +109,16 @@ func TestLiveBrowserAddressAcrossNavigationAndTabs(t *testing.T) {
 			return true
 		},
 	}
-	tester := ui.NewTesterWith(func(c *ui.Context) {
+	tester := ui.NewTesterWith(func() {
+		c := ui.Current()
 		theme.Apply(c, "", theme.Light)
-		ui.Column(c).Fill().Children(func() { panel.View(c, s, nil, nil) })
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() { panel.View(c, s, nil, nil) })
 	}, 700, 400, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
+	t.Cleanup(tester.Close)
 	tester.SetLocale("en")
 	field := func(want string) ui.AccessInfo {
 		t.Helper()
+		revision.Set(revision.Peek() + 1)
 		tester.Frame()
 		for _, info := range tester.AccessAll() {
 			if info.Role == ui.RoleTextField && info.Name == i18n.In("en", "browser_address") {
@@ -147,7 +165,7 @@ func TestLiveBrowserAddressAcrossNavigationAndTabs(t *testing.T) {
 	}
 	s.Show(first)
 	info := field(draft)
-	tester.ClickAt(info.Bounds.X+info.Bounds.W/2, info.Bounds.Y+info.Bounds.H/2)
+	tester.ClickAt(ui.Point{X: info.Bounds.X + info.Bounds.W/2, Y: info.Bounds.Y + info.Bounds.H/2})
 	tester.Key(0, ui.KeyEscape)
 	field(host + "/redirected#background")
 	if attempts != 2 {
@@ -163,7 +181,9 @@ func TestPanelAddMenuAndModulePageShortcutOpenMultipleBrowsers(t *testing.T) {
 			Feature: shell.Feature{ID: string(modPage), Label: "Module", Icon: icons.Web},
 			BindWindow: func(shell.WindowContext) shell.WindowBinding {
 				return shell.WindowBinding{
-					Render: func(c *ui.Context) { ui.Box(c.Key("mod-body")).Fill() },
+					Render: func(c *ui.Context) {
+						ui.Box().Key("mod-body").Style(style.Width(style.Fill), style.Height(style.Fill))
+					},
 					Slots: func() shell.WorkspaceSlots {
 						return shell.WorkspaceSlots{PanelScope: func() string { return "scope-1" }}
 					},
@@ -181,7 +201,9 @@ func TestPanelAddMenuAndModulePageShortcutOpenMultipleBrowsers(t *testing.T) {
 	app.Navigate(modPage)
 	app.SyncNativePages()
 
-	tester := ui.NewTester(app.View, 1280, 800)
+	tester := ui.NewTester(func() { app.View(ui.Current()) }, 1280, 800)
+
+	t.Cleanup(tester.Close)
 	tester.SetLocale("en")
 	tester.Advance(time.Second)
 	tester.Frame()
@@ -200,14 +222,14 @@ func TestPanelAddMenuAndModulePageShortcutOpenMultipleBrowsers(t *testing.T) {
 	if !ok {
 		t.Fatal("right-panel + button not found")
 	}
-	tester.ClickAt(plus.Bounds.X+plus.Bounds.W/2, plus.Bounds.Y+plus.Bounds.H/2)
+	tester.ClickAt(ui.Point{X: plus.Bounds.X + plus.Bounds.W/2, Y: plus.Bounds.Y + plus.Bounds.H/2})
 	tester.Frame()
 	browserLabel := i18n.In("en", "resource_browser")
 	chosen := false
 	for _, info := range tester.AccessAll() {
 		if info.Name == browserLabel && info.Bounds.W > 0 &&
 			(info.Role == ui.RoleMenuItem || info.Role == ui.RoleMenuItemCheckBox || info.Role == ui.RoleMenuItemRadio) {
-			tester.ClickAt(info.Bounds.X+info.Bounds.W/2, info.Bounds.Y+info.Bounds.H/2)
+			tester.ClickAt(ui.Point{X: info.Bounds.X + info.Bounds.W/2, Y: info.Bounds.Y + info.Bounds.H/2})
 			chosen = true
 			break
 		}

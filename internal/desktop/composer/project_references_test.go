@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package composer_test
 
 import (
@@ -33,7 +31,7 @@ func TestProjectReferenceSearchUsesCurrentProjectPage(t *testing.T) {
 	tt.Frame()
 	var options []string
 	for _, info := range tt.AccessAll() {
-		if info.Role == ui.RoleOption {
+		if info.Role == ui.RoleListItem {
 			options = append(options, info.Name)
 		}
 	}
@@ -52,13 +50,14 @@ func TestProjectReferenceSearchUsesCurrentProjectPage(t *testing.T) {
 	tt.Type("projects")
 	tt.Frame()
 	recipientKey(tt, ui.KeyEnter)
-	if _, ok := tt.AccessByRole(ui.RoleOption, first.Label); !ok {
+	if _, ok := tt.AccessByRole(ui.RoleListItem, first.Label); !ok {
 		t.Fatal("the projects page did not open")
 	}
 	ctx.References[2] = projectPage(second, file)
+	s.Refresh(composer.ReferencesPart)
 	tt.Frame()
 	for _, label := range []string{first.Label, file.Label} {
-		if _, ok := tt.AccessByRole(ui.RoleOption, label); ok {
+		if _, ok := tt.AccessByRole(ui.RoleListItem, label); ok {
 			t.Fatalf("projects page offered %q after the listing changed", label)
 		}
 	}

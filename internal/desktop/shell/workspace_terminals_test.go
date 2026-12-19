@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package shell
 
 import (
@@ -15,10 +13,11 @@ func TestWorkspaceTerminalStandalone(t *testing.T) {
 	a, tt := newTester(t)
 	selected, stopped := a.Sidebar.Selected, 0
 	a.Panel.TerminalActions = &panel.TerminalActions{
-		Pane:  func(c *ui.Context, id string) { ui.Text(c, "main terminal "+id) },
+		Pane:  func(c *ui.Context, id string) { ui.Text("main terminal " + id) },
 		Close: func(string) { stopped++ },
 	}
 	a.OpenWorkspaceTerminal("project-terminal", "Project shell")
+	a.Notify()
 	tt.Frame()
 	tt.Frame()
 	if !tt.HasText("main terminal project-terminal") || !tt.HasText("Project shell") || a.panes.Displayed() != nil {
@@ -39,11 +38,12 @@ func TestWorkspaceTerminalStandalone(t *testing.T) {
 		t.Fatalf("selection targets hidden conversation %q", a.selected.chat)
 	}
 	a.selected.open = false
+	a.Notify()
 	r, ok := tt.Find("main terminal project-terminal")
 	if !ok {
 		t.Fatal("no terminal screen")
 	}
-	tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
+	tt.ClickAt(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
 	tt.Frame()
 	a.Do(CloseFocused.ID)
 	tt.Frame()
@@ -56,6 +56,7 @@ func TestWorkspaceTerminalSameConversationSelection(t *testing.T) {
 	a, tt := newTester(t)
 	selected := a.Sidebar.Selected
 	a.OpenWorkspaceTerminal("terminal", "Project shell")
+	a.Notify()
 	tt.Frame()
 	click(t, tt, "Virtualized transcript stress test")
 	if a.panes.Active != session(selected) || a.FocusedConversation() != selected || !a.HasWorkspaceTerminal("terminal") {
@@ -68,11 +69,13 @@ func TestWorkspaceTerminalSameConversationSelection(t *testing.T) {
 func TestWorkspaceTerminalSidebarSelection(t *testing.T) {
 	a, tt := newTester(t)
 	a.OpenWorkspaceTerminal("terminal", "Project shell")
+	a.Notify()
 	tt.Frame()
 	if a.Sidebar.Terminal != "terminal" {
 		t.Fatalf("the shown terminal's row is not selected: %q", a.Sidebar.Terminal)
 	}
 	a.OpenProject(a.Data.Projects[0], ProjectActions{})
+	a.Notify()
 	tt.Frame()
 	if a.Page != ProjectPage || a.Sidebar.Terminal != "" {
 		t.Fatalf("the terminal's row stayed selected on page %v: %q", a.Page, a.Sidebar.Terminal)
@@ -82,15 +85,16 @@ func TestWorkspaceTerminalSidebarSelection(t *testing.T) {
 func TestWorkspaceTerminalStandaloneSplitKeys(t *testing.T) {
 	a, tt := newTester(t)
 	a.Panel.TerminalActions = &panel.TerminalActions{
-		Pane: func(c *ui.Context, id string) { ui.Text(c, "main terminal "+id) },
+		Pane: func(c *ui.Context, id string) { ui.Text("main terminal " + id) },
 	}
 	a.OpenWorkspaceTerminal("original", "Project shell")
+	a.Notify()
 	tt.Frame()
 	r, ok := tt.Find("main terminal original")
 	if !ok {
 		t.Fatal("no terminal screen")
 	}
-	tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
+	tt.ClickAt(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
 	tt.Frame()
 	tt.Key(ui.Cmd, ui.KeyD)
 	tt.Frame()
@@ -105,6 +109,7 @@ func TestWorkspaceTerminalStandaloneSplitKeys(t *testing.T) {
 	}
 	left := g.Targets()[0]
 	a.DropWorkspaceTerminal(a.panes.Active.ID)
+	a.Notify()
 	tt.Frame()
 	if a.panes.Displayed() != nil || a.panes.Active != left || !tt.HasText("main terminal "+left.ID) {
 		t.Fatalf("last terminal cannot stand alone: active %v, groups %v", a.panes.Active, a.panes.Groups)

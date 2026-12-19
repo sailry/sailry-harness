@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package shell
 
 import (
@@ -10,6 +8,7 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/icons"
 	"github.com/sailry/sailry-harness/internal/desktop/preview"
+	"github.com/sailry/sailry-harness/internal/desktop/uitest"
 	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
 )
 
@@ -20,19 +19,19 @@ func TestNativeWorkspaceSlots(t *testing.T) {
 	active, closes := false, 0
 	page := NativePage{
 		Page: route, Feature: Feature{ID: string(route), Label: "Fixture SSH", Icon: icons.Terminal, DefaultPinned: true},
-		Render: func(c *ui.Context, _ *App) { ui.Button(c, "Fixture PTY") },
+		Render: func(c *ui.Context, _ *App) { ui.Button("Fixture PTY") },
 		Workspace: func(*App) WorkspaceSlots {
 			slots := WorkspaceSlots{
 				PreferenceKey: key, MinNavigationWidth: 280, MinDetailsWidth: 320,
-				DetailsLabel: details, Title: func(c *ui.Context) { ui.Button(c, "Fixture tab") },
-				Header: func(c *ui.Context) { ui.Text(c, "Fixture actions") },
+				DetailsLabel: details, Title: func(c *ui.Context) { ui.Button("Fixture tab") },
+				Header: func(c *ui.Context) { ui.Text("Fixture actions") },
 				Close:  func(*ui.Context) { closes++ },
 			}
 			if active {
-				slots.Tabs = func(c *ui.Context) { ui.Button(c, "Fixture document") }
-				slots.Navigation = func(c *ui.Context) { ui.Text(c, "Fixture files") }
-				slots.Details = func(c *ui.Context) { ui.Text(c, "Fixture session") }
-				slots.DetailsHeader = func(c *ui.Context) { ui.Text(c, "Fixture session heading") }
+				slots.Tabs = func(c *ui.Context) { ui.Button("Fixture document") }
+				slots.Navigation = func(c *ui.Context) { ui.Text("Fixture files") }
+				slots.Details = func(c *ui.Context) { ui.Text("Fixture session") }
+				slots.DetailsHeader = func(c *ui.Context) { ui.Text("Fixture session heading") }
 			}
 			return slots
 		},
@@ -47,8 +46,8 @@ func TestNativeWorkspaceSlots(t *testing.T) {
 	prefs.PluginWorkspaces = map[string]PluginWorkspacePrefs{key: {Width: 360, Folded: true}}
 	a.SetPrefs(prefs)
 	a.Navigate(route)
-	tester := ui.NewTesterWith(a.View, 1280, 820, opaque)
-	tester.SetLocale("en")
+	tester := uitest.New(a.View, 1280, 820, 1, "en", opaque)
+	t.Cleanup(tester.Close)
 	still(tester)
 	tab, hasTab := headerButton(tester, "Fixture tab")
 	actions, hasActions := tester.Find("Fixture actions")
@@ -56,6 +55,7 @@ func TestNativeWorkspaceSlots(t *testing.T) {
 		t.Fatal("the landing page did not show the header without resource columns")
 	}
 	active = true
+	a.Notify()
 	still(tester)
 	files, shown := tester.Find("Fixture files")
 	main, mainShown := tester.Find("Fixture PTY")
@@ -118,6 +118,7 @@ func TestNativeWorkspaceSlots(t *testing.T) {
 		t.Fatal("the tab shortcut missed the workspace action")
 	}
 	a.Navigate(ConversationPage)
+	a.Notify()
 	still(tester)
 	if tester.HasText("Fixture document") || tester.HasText("Fixture files") || tester.HasText("Fixture session") || tester.HasText("Fixture tab") {
 		t.Fatal("leaving the native route kept its slots")
@@ -133,8 +134,8 @@ func TestNativeWorkspaceHideDetailsToggle(t *testing.T) {
 		Workspace: func(*App) WorkspaceSlots { return slots },
 	})
 	a.Navigate(route)
-	tester := ui.NewTesterWith(a.View, 1280, 820, opaque)
-	tester.SetLocale("en")
+	tester := uitest.New(a.View, 1280, 820, 1, "en", opaque)
+	t.Cleanup(tester.Close)
 	details := i18n.In("en", "details")
 	still(tester)
 	if toggle, ok := headerButton(tester, details); !ok || !toggle.Disabled {
@@ -142,14 +143,16 @@ func TestNativeWorkspaceHideDetailsToggle(t *testing.T) {
 	}
 
 	slots.HideDetailsToggle = true
+	a.Notify()
 	still(tester)
 	if buttons(tester, details) != 0 {
 		t.Fatal("the details toggle was still rendered for an opted-in workspace without details")
 	}
 
-	slots.Details = func(c *ui.Context) { ui.Text(c, "Fixture details body") }
-	slots.DetailsHeader = func(c *ui.Context) { ui.Text(c, "Fixture details heading") }
+	slots.Details = func(c *ui.Context) { ui.Text("Fixture details body") }
+	slots.DetailsHeader = func(c *ui.Context) { ui.Text("Fixture details heading") }
 	a.RevealDetails()
+	a.Notify()
 	still(tester)
 	if buttons(tester, details) != 0 {
 		t.Fatal("the details toggle was still rendered with the details panel open")
@@ -159,6 +162,7 @@ func TestNativeWorkspaceHideDetailsToggle(t *testing.T) {
 	}
 
 	slots.HideDetailsToggle = false
+	a.Notify()
 	still(tester)
 	if toggle, ok := headerButton(tester, details); !ok || toggle.Disabled {
 		t.Fatal("clearing the opt-in did not restore the enabled details toggle")
@@ -255,9 +259,9 @@ func TestSidebarSectionRowKeepsTheConversationSidebar(t *testing.T) {
 		Page: route, Feature: Feature{ID: string(route), Label: "Fixture work", Icon: icons.Terminal, DefaultPinned: true},
 		BindWindow: func(WindowContext) WindowBinding {
 			return WindowBinding{
-				Render: func(c *ui.Context) { ui.Text(c, "Fixture bot chat") },
+				Render: func(c *ui.Context) { ui.Text("Fixture bot chat") },
 				Slots: func() WorkspaceSlots {
-					return WorkspaceSlots{PreferenceKey: "bots", Navigation: func(c *ui.Context) { ui.Text(c, "Fixture work nav") }}
+					return WorkspaceSlots{PreferenceKey: "bots", Navigation: func(c *ui.Context) { ui.Text("Fixture work nav") }}
 				},
 				SidebarSections: func(*ui.Context) []SidebarSection {
 					return []SidebarSection{{Key: "bots", Title: "Fixture bots", Rows: []SidebarSectionRow{
@@ -269,8 +273,8 @@ func TestSidebarSectionRowKeepsTheConversationSidebar(t *testing.T) {
 	}
 	a := NewLive(&viewmodel.Data{Workspace: &viewmodel.Workspace{}}, page)
 	a.BindWindow(t.Context())
-	tester := ui.NewTesterWith(func(c *ui.Context) { a.SyncNativePages(); a.View(c) }, 1280, 820, opaque)
-	tester.SetLocale("en")
+	tester := uitest.New(func(c *ui.Context) { a.SyncNativePages(); a.View(c) }, 1280, 820, 1, "en", opaque)
+	t.Cleanup(tester.Close)
 	still(tester)
 	clickButton(t, tester, "Fixture bot")
 	still(tester)
@@ -281,6 +285,7 @@ func TestSidebarSectionRowKeepsTheConversationSidebar(t *testing.T) {
 		t.Fatal("the row's page replaced the conversation sidebar or left the rail's conversation entry")
 	}
 	a.Navigate(route)
+	a.Notify()
 	still(tester)
 	if !tester.HasText("Fixture work nav") || a.feature() != string(route) {
 		t.Fatal("opening the page itself did not show its own navigation")
@@ -292,7 +297,7 @@ func TestSidebarOnlyRouteIgnoresFormerRailPin(t *testing.T) {
 	var window WindowContext
 	page := NativePage{Page: route, HideRail: true, Feature: Feature{ID: string(route), DefaultPinned: true}, BindWindow: func(ctx WindowContext) WindowBinding {
 		window = ctx
-		return WindowBinding{Render: func(c *ui.Context) { ui.Text(c, "Main destination") }, SidebarSections: func(*ui.Context) []SidebarSection {
+		return WindowBinding{Render: func(c *ui.Context) { ui.Text("Main destination") }, SidebarSections: func(*ui.Context) []SidebarSection {
 			return []SidebarSection{{Key: "destinations", Top: true, Rows: []SidebarSectionRow{{Key: "destination", Title: "Open destination"}}}}
 		}}
 	}}
@@ -302,7 +307,8 @@ func TestSidebarOnlyRouteIgnoresFormerRailPin(t *testing.T) {
 	if _, listed := a.lookupFeature(string(route)); listed || !window.SidebarVisible() || window.Visible() {
 		t.Fatal("initial sidebar-only route availability")
 	}
-	tt := ui.NewTesterWith(a.View, 1280, 820, opaque)
+	tt := ui.NewTesterWith(func() { a.View(ui.Current()) }, 1280, 820, opaque)
+	t.Cleanup(tt.Close)
 	still(tt)
 	clickButton(t, tt, "Open destination")
 	still(tt)
@@ -310,10 +316,12 @@ func TestSidebarOnlyRouteIgnoresFormerRailPin(t *testing.T) {
 		t.Fatal("opening a native destination removed its shared sidebar")
 	}
 	a.Navigate(route)
+	a.Notify()
 	if !window.Visible() || !window.SidebarVisible() || !a.sidebarShown() || a.feature() != string(ConversationPage) {
 		t.Fatal("direct route did not retain the conversation sidebar")
 	}
 	a.Navigate(SettingsPage)
+	a.Notify()
 	if window.SidebarVisible() || window.Visible() {
 		t.Fatal("hidden sidebar retained its subscriptions")
 	}
@@ -324,7 +332,7 @@ func TestNativeProjectRowDecorationAndMenuShareWindowAndProject(t *testing.T) {
 	var selected string
 	page := NativePage{Page: route, HideRail: true, Feature: Feature{ID: string(route)}, BindWindow: func(WindowContext) WindowBinding {
 		return WindowBinding{Render: func(*ui.Context) {}, ProjectRowBadge: func(c *ui.Context, p *viewmodel.Project) string {
-			ui.Text(c, "Status of "+p.Name)
+			ui.Text("Status of " + p.Name)
 			return "On track"
 		},
 			ProjectMenuEntry: func(_ *ui.Context, p *viewmodel.Project) SidebarMenuEntry {
@@ -334,8 +342,8 @@ func TestNativeProjectRowDecorationAndMenuShareWindowAndProject(t *testing.T) {
 	project := &viewmodel.Project{ID: "project", Host: "host", Name: "Fixture project"}
 	a := NewLive(&viewmodel.Data{Workspace: &viewmodel.Workspace{}, Projects: []*viewmodel.Project{project}}, page)
 	a.BindWindow(t.Context())
-	tt := ui.NewTesterWith(a.View, 1280, 820, opaque)
-	tt.SetLocale("en")
+	tt := uitest.New(a.View, 1280, 820, 1, "en", opaque)
+	t.Cleanup(tt.Close)
 	still(tt)
 	if !tt.HasText("Status of Fixture project") {
 		t.Fatal("missing project decoration")
@@ -345,7 +353,7 @@ func TestNativeProjectRowDecorationAndMenuShareWindowAndProject(t *testing.T) {
 		t.Fatalf("project row description = %q", row.Description)
 	}
 	b := row.Bounds
-	tt.RightClickAt(b.X+b.W/2, b.Y+b.H/2)
+	tt.RightClickAt(ui.Point{X: b.X + b.W/2, Y: b.Y + b.H/2})
 	if err := tt.ChooseMenuItem("Configure project"); err != nil {
 		t.Fatal(err)
 	}

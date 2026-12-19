@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package application
 
 import (
@@ -26,10 +24,12 @@ func TestLocalizedDesktopIdentity(t *testing.T) {
 			app := guard.windows[0].app
 			applyProduct(app, product, product.Name)
 			var got kit.Confirmation
-			tester := ui.NewTesterWith(func(c *ui.Context) {
+			tester := ui.NewTesterWith(func() {
+				c := ui.Current()
 				kit.BindConfirmations(c, func(prompt kit.Confirmation, _ func(int)) { got = prompt })
 				app.View(c)
 			}, 1280, 820, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
+			defer tester.Close()
 			tester.SetLocale(tc.locale)
 			if !guard.guard.beforeQuit(false) {
 				t.Fatal("quit bypassed confirmation")

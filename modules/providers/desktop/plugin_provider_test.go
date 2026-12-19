@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package desktop
 
 import (
@@ -7,6 +5,7 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/shell"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
+	"github.com/sailry/sailry-harness/internal/desktop/uitest"
 	"testing"
 	"time"
 
@@ -62,16 +61,20 @@ func TestWelcomePluginAccountLogin(t *testing.T) {
 		}
 		authorized++
 	}
-	chosen := false
-	view := ui.NewTester(func(c *ui.Context) {
+	chosen := ui.NewSignal(false)
+	view := uitest.New(func(c *ui.Context) {
 		theme.Apply(c, "", theme.Dark)
 		i18n.Bind(c, catalog)
-		if !chosen {
-			m.Picker(c, func() { chosen = true }, func() { chosen = false })
-		} else {
-			providerEditorDialog(c, m)
-		}
-	}, 800, 680)
+		ui.Dynamic(func() {
+			c.Locale()
+			if !chosen.Get() {
+				m.Picker(c, func() { chosen.Set(true) }, func() { chosen.Set(false) })
+			} else {
+				providerEditorDialog(c, m)
+			}
+		})
+	}, 800, 680, 1, "", ui.TesterOptions{})
+	t.Cleanup(view.Close)
 	for _, tc := range []struct{ locale, label string }{
 		{"en", "Example"}, {"zh-CN", "Example CN"}, {"zh-TW", "Example TW"}, {"de", "Example"}, {"zh-CN", "Example CN"},
 	} {
@@ -90,7 +93,7 @@ func TestWelcomePluginAccountLogin(t *testing.T) {
 	if m.provider.name != "Example CN" || m.provider.method.ID != method.ID || m.Brands[0].Methods[0].Name != "Example" {
 		t.Fatal("localized selection lost its preset or mutated the catalog")
 	}
-	if !chosen || authorized != 0 || saved != 0 {
+	if !chosen.Get() || authorized != 0 || saved != 0 {
 		t.Fatal("picker bypassed confirmation")
 	}
 	if err := view.Click(catalog.In("zh-CN", "provider_save_login")); err != nil {

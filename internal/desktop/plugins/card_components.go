@@ -1,10 +1,9 @@
-//go:build !mygo1
-
 package plugins
 
 import (
 	"encoding/json"
 
+	sty "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/kit"
 )
@@ -23,7 +22,7 @@ func (host *CardHost) renderAction(view *ui.Context, element NativeElement, _ fu
 	}
 	action, err := decodeCardAction(props["action"])
 	if err != nil || !host.Permits(action) {
-		return ui.Box(view).Size(0, 0), nil
+		return ui.Box().Style(sty.Size(0)), nil
 	}
 	label := nativeProp(props, "label", "")
 	disabled := nativeProp(props, "disabled", false) || host.ctx.Err() != nil
@@ -33,7 +32,7 @@ func (host *CardHost) renderAction(view *ui.Context, element NativeElement, _ fu
 	} else if nativeProp(props, "primary", false) {
 		button = kit.Primary(view, label, disabled)
 	} else {
-		button = kit.Ghost(view, label, false).Disabled(disabled).Padding(6, 10)
+		button = kit.Ghost(view, label, false).Disabled(disabled).Style(sty.Padding(6, 10))
 	}
 	if nativeProp(props, "icon", "") == "" {
 		button.Children(func() { nativeText(view, label) })

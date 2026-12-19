@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package live
 
 import (
@@ -9,6 +7,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	sty "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/icons"
@@ -23,6 +22,7 @@ const accountMenuRole = "account-menu"
 
 type pluginRailAccount struct {
 	entry                   pluginSettingsEntry
+	opened                  *ui.Signal[bool]
 	open, signedIn          bool
 	label, initial, nextTab string
 }
@@ -87,63 +87,94 @@ func (r *Runtime) projectPluginAccounts(entries []pluginSettingsEntry) {
 				}})
 			}
 		} else {
-			a.open = false
+			a.setOpen(false)
 		}
 		accounts = append(accounts, a)
 	}
 	state.accounts = accounts
 }
 
+func (a *pluginRailAccount) setOpen(open bool) {
+	a.open = open
+	if a.opened != nil {
+		a.opened.Set(open)
+	}
+}
 func (r *Runtime) renderPluginAccounts(c *ui.Context, slot shell.RailSlotContext) {
-	state := r.pluginViews
-	if state == nil || state.closed || r.App.DemoOn() {
-		return
-	}
-	for _, a := range state.accounts {
-		r.renderPluginAccount(c.Key(a.entry.scope.Package.Name), a, slot.ButtonSize)
-	}
+	ui.For(func() []*pluginRailAccount {
+		r.App.Observe()
+		state := r.pluginViews
+		if state == nil || state.closed || r.App.DemoOn() {
+			return nil
+		}
+		return state.accounts
+	}, func(a *pluginRailAccount) *pluginRailAccount { return a }, func(a *pluginRailAccount) {
+		open := ui.NewSignal(a.open)
+		a.opened = open
+		ui.Watch(open.Get, func(v, _ bool) {
+			if a.open != v {
+				a.open = v
+				r.App.Notify()
+			}
+		})
+		ui.OnCleanup(func() {
+			if a.opened == open {
+				a.opened = nil
+				a.open = false
+				r.App.Notify()
+			}
+		})
+		type accountButton struct {
+			label, initial string
+			signedIn, open bool
+		}
+		ui.DynamicOn(func() accountButton {
+			r.App.Observe()
+			return accountButton{a.label, a.initial, a.signedIn, open.Get()}
+		}, func(accountButton) { r.renderPluginAccount(c, a, slot.ButtonSize) })
+	})
 }
 
 func (r *Runtime) renderPluginAccount(c *ui.Context, a *pluginRailAccount, size float32) {
 	pal := theme.Of(c)
-	key := c.Key("account")
+	open := a.opened
 	var btn ui.Element
 	if a.signedIn && a.initial != "" {
-		btn = kit.Ghost(key, a.label, a.open).Size(size, size)
+		btn = kit.Ghost(c, a.label, a.open).Style(sty.Size(size))
 		kit.Tooltip(c, btn, a.label, kit.TooltipProps{Placement: kit.Right})
-		btn.Children(func() { ui.Text(c, a.initial).FontSize(kit.RowFont).SingleLine() })
+		btn.Children(func() { ui.Text(a.initial).Style(sty.FontSize(kit.RowFont), sty.SingleLine(true)) })
 	} else {
-		btn = kit.IconButtonPlaced(key, icons.User, a.label, size, a.open, kit.Right)
+		btn = kit.IconButtonPlaced(c, icons.User, a.label, size, a.open, kit.Right)
 	}
-	shell.RailChosen(c, btn, a.open).HasPopup(ui.PopupMenu).Expanded(a.open).OnClick(func() {
+	shell.RailChosen(c, btn, a.open).Key(a.entry.scope.Package.Name).HasPopup(ui.PopupMenu).Expanded(open).OnClick(func() {
 		for _, other := range r.pluginViews.accounts {
-			other.open = other == a && !a.open
+			other.setOpen(other == a && !a.open)
 		}
+		r.App.Notify()
 	})
-	width, height := c.Size()
-	pop := kit.Popover(c.Key("menu"), btn, &a.open, func() {
+	window := c.Size()
+	kit.Popover(c, btn, open, func(panel ui.Element) {
+		kit.Snapped(panel).Style(sty.Padding(0), sty.Width(func() float32 { return min(338, window.Get().Width-size-48) }), sty.Radius(pal.RadiusLg+6))
 		if !a.open {
 			return
 		}
-		ui.Scroll(c.Key("content")).FillWidth().MaxHeight(max(120, height-32)).Children(func() {
+		ui.ScrollView().Key("content").Style(sty.Width(sty.Fill), sty.MaxHeight(func() float32 { return max(120, window.Get().Height-32) })).Children(func() {
 			if !r.controller.Connected() {
-				ui.Text(c, i18n.T(c, "plugins_view_offline")).FontSize(kit.RowFont).Padding(12)
+				ui.Text(i18n.T(c, "plugins_view_offline")).Style(sty.FontSize(kit.RowFont), sty.Padding(12))
 				return
 			}
-			mount := r.ensurePluginView(c, r, a.entry.info, a.entry.scope, accountMenuRole, nil)
-			if r.renderMountedPlugin(c, mount) {
-				return
-			}
-			if mount != nil && mount.failure != nil {
-				ui.Text(c, i18n.T(c, "plugins_view_load_failed")).FontSize(kit.RowFont).Padding(12)
-				return
-			}
-			ui.Box(c).FillWidth().Height(72).Center().Children(func() { kit.LoaderIn(c, kit.IconFont, pal.MutedForeground) })
+			r.presentPluginView(c, r, a.entry.info, a.entry.scope, accountMenuRole, func(mount *pluginMountedView) {
+				if r.renderMountedPlugin(c, mount) {
+					return
+				}
+				if mount != nil && mount.failure != nil {
+					ui.Text(i18n.T(c, "plugins_view_load_failed")).Style(sty.FontSize(kit.RowFont), sty.Padding(12))
+					return
+				}
+				ui.Box().Style(sty.Width(sty.Fill), sty.Height(72), sty.Align(sty.Center), sty.Justify(sty.Center)).Children(func() { kit.LoaderIn(c, kit.IconFont, pal.MutedForeground) })
+			})
 		})
-	})
-	if pop != (ui.Element{}) {
-		kit.Snapped(pop).AttachTo(btn, ui.AnchorBottomEnd, ui.AnchorBottomStart).MarginStart(10).Padding(0).Width(min(338, width-size-48)).Radius(pal.RadiusLg + 6)
-	}
+	}, ui.Placement{Side: ui.SideRight, Align: sty.End, Offset: 10})
 }
 
 // Each menu mounts the package's own settings bundle in its own short-lived
@@ -176,7 +207,7 @@ func (state *pluginNativeState) openAccountSettings(ctx context.Context, args []
 		if a == nil || !a.open || r.App.DemoOn() || !r.openPluginSettings(r, a.entry.info) {
 			return nil, pluginNativeFault(protocol.ErrorCodeUnavailable, "account settings are unavailable")
 		}
-		a.open = false
+		a.setOpen(false)
 		a.nextTab = tab
 		// Re-entering a tab on the already displayed page requests a new
 		// mount. Never reuse a tab selected on another installation.

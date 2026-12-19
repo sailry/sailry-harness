@@ -1,11 +1,10 @@
-//go:build !mygo1
-
 package desktop
 
 import (
 	"slices"
 	"strings"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/icons"
@@ -59,6 +58,19 @@ func (st *pageState) CloseDialogs() {
 func render(c *ui.Context, s *settings.State) {
 	st := s.NativePageState(settings.Search, func() any { return &pageState{} }).(*pageState)
 	s.SearchPageState = st
+	ui.Dynamic(func() {
+		settings.Title(c, s)
+		renderDrivers(c, s, st)
+	})
+	ui.Dynamic(func() {
+		settings.Title(c, s)
+		if st.editorOpen {
+			renderEditor(c, s, st)
+		}
+	})
+}
+
+func renderDrivers(c *ui.Context, s *settings.State, st *pageState) {
 	m := &s.Search
 	act := s.SearchActions
 	t := func(key string) string { return i18n.T(c, key) }
@@ -70,7 +82,7 @@ func render(c *ui.Context, s *settings.State) {
 
 	if !m.Loaded && m.Loading {
 		kit.Card(c, func() {
-			ui.Row(c).Height(96).Center().Children(func() { kit.Busy(c) })
+			ui.Row().Style(style.Height(96), style.Align(style.Center), style.Justify(style.Center)).Children(func() { kit.Busy(c) })
 		})
 		return
 	}
@@ -78,21 +90,21 @@ func render(c *ui.Context, s *settings.State) {
 	locked := !m.Loaded || !m.Connected || m.Loading || m.Pending || m.Retryable
 
 	if (!m.Loaded && !m.Loading) || (m.Retryable && !st.editorOpen) {
-		ui.Row(c.Key("recovery")).Gap(8).Children(func() {
+		ui.Row().Key("recovery").Style(style.Gap(8)).Children(func() {
 			if !m.Loaded && !m.Loading {
-				kit.Secondary(c.Key("reload"), t("search_reload")).OnClick(func() {
+				kit.Secondary(c, t("search_reload")).Key("reload").OnClick(func() {
 					if act != nil && act.Reload != nil {
 						act.Reload()
 					}
 				})
 			}
 			if m.Retryable && !st.editorOpen {
-				kit.SecondaryBusy(c.Key("retry"), t("search_retry"), m.Pending).OnClick(func() {
+				kit.SecondaryBusy(c, t("search_retry"), m.Pending).Key("retry").OnClick(func() {
 					if act != nil && act.Retry != nil {
 						act.Retry()
 					}
 				})
-				kit.Secondary(c.Key("reload-abandon"), t("search_reload")).Disabled(m.Pending).OnClick(func() {
+				kit.Secondary(c, t("search_reload")).Key("reload-abandon").Disabled(m.Pending).OnClick(func() {
 					if act != nil {
 						if act.ForgetPending != nil {
 							act.ForgetPending()
@@ -119,13 +131,19 @@ func render(c *ui.Context, s *settings.State) {
 				chosen = "none"
 			}
 			kit.WideRow(c, "default-driver", t("search_default_driver"), "", func() {
-				el, changed := kit.SelectField(c, "search-default-driver", &chosen, kit.SelectProps{
+				selected := ui.NewSignal(chosen)
+				el := kit.SelectField(c, "search-default-driver", selected, kit.SelectProps{
 					Label:    t("search_default_driver"),
 					Options:  options,
 					Disabled: locked,
 				})
-				el.Grow(1).Shrink(1).MinWidth(0)
-				if changed {
+				el.Style(style.Grow(1), style.Shrink(1), style.MinWidth(0))
+				ui.Watch(selected.Get, func(next, _ string) {
+					if chosen == next {
+						return
+					}
+					chosen = next
+					defer s.Refresh()
 					m.DefaultDriver = chosen
 					if s.Live && act != nil && act.SetDefault != nil {
 						act.SetDefault(chosen)
@@ -136,26 +154,29 @@ func render(c *ui.Context, s *settings.State) {
 							}
 						}
 					}
-				}
+				})
 			})
 			fallback := m.Fallback
 			kit.Row(c, "fallback", t("search_fallback"), "", func() {
-				if ui.Switch(c.Key("switch"), &fallback).
-					Label(t("search_fallback")).
-					Disabled(locked || chosen == "model").
-					Changed() {
+				value := ui.NewSignal(fallback)
+				ui.Switch(value, "").Key("switch").Label(t("search_fallback")).Disabled(locked || chosen == "model")
+				ui.Watch(value.Get, func(next, _ bool) {
+					if fallback == next {
+						return
+					}
+					fallback = next
 					m.Fallback = fallback
 					if s.Live && act != nil && act.SetFallback != nil {
 						act.SetFallback(fallback)
 					}
-				}
+				})
 			})
 		})
 	})
 
 	kit.Group(c, "search_providers", t("search_providers"), "", nil, func() {
 		kit.Card(c, func() {
-			kit.SortableList(c.Key("drivers"), &m.Drivers, func(d settings.SearchDriver) string { return d.ID }, kit.SortableListProps{
+			kit.SortableList(c, &m.Drivers, func(d settings.SearchDriver) string { return d.ID }, kit.SortableListProps{
 				Divided:  true,
 				Disabled: locked,
 				Handle:   t("search_reorder"),
@@ -169,17 +190,20 @@ func render(c *ui.Context, s *settings.State) {
 					}
 				},
 			}, func(driver settings.SearchDriver, handle func()) {
-				ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
+				ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(8)).Children(func() {
 					handle()
 					detail, tags := driverDetail(c, m, driver)
 					kit.LeadTagRow(c, driver.ID, func() { driverLeadIcon(c, driver.ID) },
 						t("search_driver_"+driver.ID), tags, detail,
 						func() {
 							enabled := driver.Enabled
-							if ui.Switch(c.Key("enabled"), &enabled).
-								Label(t("search_driver_" + driver.ID)).
-								Disabled(locked).
-								Changed() {
+							value := ui.NewSignal(enabled)
+							ui.Switch(value, "").Key("enabled").Label(t("search_driver_" + driver.ID)).Disabled(locked)
+							ui.Watch(value.Get, func(next, _ bool) {
+								if enabled == next {
+									return
+								}
+								enabled = next
 								for i := range m.Drivers {
 									if m.Drivers[i].ID == driver.ID {
 										m.Drivers[i].Enabled = enabled
@@ -189,12 +213,13 @@ func render(c *ui.Context, s *settings.State) {
 								if s.Live && act != nil && act.SetEnabled != nil {
 									act.SetEnabled(driver.ID, enabled)
 								}
-							}
+							})
 							kit.MenuButton(c, "search-more-"+driver.ID, func(b ui.Element) {
 								kit.IconLook(c, b.Disabled(locked), icons.EllipsisVertical, t("search_more"), "", 28, kit.MenuOpen(c, "search-more-"+driver.ID))
 							}, func(menu *kit.Menu) {
 								if menu.Item(t("settings_edit")).Icon(icons.Settings2).Chosen() {
 									openEditor(st, m, driver)
+									s.Refresh()
 								}
 								if menu.Item(t("search_test")).Icon(icons.Play).Chosen() {
 									if s.Live && act != nil && act.Test != nil {
@@ -203,14 +228,12 @@ func render(c *ui.Context, s *settings.State) {
 										kit.Message(c, t("preview_notice"))
 									}
 								}
-							}, kit.MenuOptions{At: ui.AnchorBottomEnd, Self: ui.AnchorTopEnd})
-						}).Grow(1).Shrink(1).MinWidth(0)
+							}, kit.MenuOptions{At: style.AnchorBottomEnd, Self: style.AnchorTopEnd})
+						}).Style(style.Grow(1), style.Shrink(1), style.MinWidth(0))
 				})
 			})
 		})
 	})
-
-	renderEditor(c, s, st)
 }
 
 func openEditor(st *pageState, m *settings.SearchSettingsState, driver settings.SearchDriver) {
@@ -242,14 +265,15 @@ func renderEditor(c *ui.Context, s *settings.State, st *pageState) {
 	}
 	locked := m.Loading || m.Pending || st.saving || st.retry
 
-	open := st.editorOpen
+	open := ui.NewSignal(true)
 	title := t("search_driver_" + st.driver)
-	kit.Dialog(c.Key("search-editor-"+st.driver), &open, func() {
+	kit.Dialog(c, open, func(panel ui.Element) {
+		panel.Key("search-editor-" + st.driver).Style(style.Width(settings.DialogWidth(c, 480+2*kit.DialogInset))).Label(title)
 		p := theme.Of(c)
 		kit.DialogHeader(c, title)
 		if st.driver == "model" {
 			kit.Field(c, "model", t("search_model_name"), "", func() {
-				kit.ModelSelect(c.Key("select"), kit.ModelSelectProps{Placement: "web-search",
+				kit.ModelSelect(c, kit.ModelSelectProps{Placement: "web-search",
 					Label:       t("search_model_name"),
 					None:        t("search_model_follow"),
 					Models:      m.ModelOptions,
@@ -259,12 +283,12 @@ func renderEditor(c *ui.Context, s *settings.State, st *pageState) {
 					OnChange: func(id, _ string) {
 						st.modelKey = id
 					},
-				}).FillWidth()
+				}).Style(style.Width(style.Fill))
 			})
 		} else {
 			if st.driver == "searxng" {
 				kit.Field(c, "endpoint", t("search_endpoint"), "", func() {
-					ui.TextInput(c.Key("input"), &st.endpoint).Label(t("search_endpoint")).Disabled(locked).FillWidth()
+					ui.TextInput(draft(&st.endpoint)).Key("input").Label(t("search_endpoint")).Disabled(locked).Style(style.Width(style.Fill))
 				})
 			}
 			keyLabel := t("search_api_key")
@@ -275,18 +299,19 @@ func renderEditor(c *ui.Context, s *settings.State, st *pageState) {
 			if cur.KeyConfigured && !st.clearKey {
 				keyPlaceholder = t("search_configured")
 			}
+			keyValue := draft(&st.apiKey)
 			kit.Field(c, "api-key", keyLabel, "", func() {
-				kit.SecretInput(c.Key("secret"), &st.apiKey, &st.apiKeyShown, kit.SecretInputProps{
+				kit.SecretInput(c, keyValue, draft(&st.apiKeyShown), kit.SecretInputProps{
 					Label:       keyLabel,
 					Placeholder: keyPlaceholder,
 					Disabled:    locked || st.clearKey,
 				})
-				if cur.KeyConfigured && st.apiKey == "" {
-					ui.Row(c.Key("clear-key")).AlignItems(ui.Center).Gap(8).Children(func() {
-						ui.Switch(c.Key("switch"), &st.clearKey).Label(t("search_remove_key")).Disabled(locked)
-						ui.Text(c, t("search_remove_key")).FontSize(kit.RowFont).TextColor(p.MutedForeground)
+				ui.Show(func() bool { return cur.KeyConfigured && keyValue.Get() == "" }, func() {
+					ui.Row().Key("clear-key").Style(style.Align(style.Center), style.Gap(8)).Children(func() {
+						ui.Switch(draft(&st.clearKey, s.Refresh), "").Key("switch").Label(t("search_remove_key")).Disabled(locked)
+						ui.Text(t("search_remove_key")).Style(style.FontSize(kit.RowFont), style.TextColor(p.MutedForeground))
 					})
-				}
+				})
 			})
 			if st.driver == "searxng" {
 				userPlaceholder := t("search_username")
@@ -295,46 +320,50 @@ func renderEditor(c *ui.Context, s *settings.State, st *pageState) {
 					userPlaceholder = t("search_configured")
 					passPlaceholder = t("search_configured")
 				}
+				userValue, passValue := draft(&st.username), draft(&st.password)
 				kit.Field(c, "username", t("search_username"), "", func() {
-					kit.SecretInput(c.Key("secret"), &st.username, &st.usernameShown, kit.SecretInputProps{
+					kit.SecretInput(c, userValue, draft(&st.usernameShown), kit.SecretInputProps{
 						Label:       t("search_username"),
 						Placeholder: userPlaceholder,
 						Disabled:    locked || st.clearBasic,
 					})
 				})
 				kit.Field(c, "password", t("search_password"), "", func() {
-					kit.SecretInput(c.Key("secret"), &st.password, &st.passwordShown, kit.SecretInputProps{
+					kit.SecretInput(c, passValue, draft(&st.passwordShown), kit.SecretInputProps{
 						Label:       t("search_password"),
 						Placeholder: passPlaceholder,
 						Disabled:    locked || st.clearBasic,
 					})
-					if cur.BasicConfigured && st.username == "" && st.password == "" {
-						ui.Row(c.Key("clear-basic")).AlignItems(ui.Center).Gap(8).Children(func() {
-							ui.Switch(c.Key("switch"), &st.clearBasic).Label(t("search_remove_basic")).Disabled(locked)
-							ui.Text(c, t("search_remove_basic")).FontSize(kit.RowFont).TextColor(p.MutedForeground)
+					ui.Show(func() bool { return cur.BasicConfigured && userValue.Get() == "" && passValue.Get() == "" }, func() {
+						ui.Row().Key("clear-basic").Style(style.Align(style.Center), style.Gap(8)).Children(func() {
+							ui.Switch(draft(&st.clearBasic, s.Refresh), "").Key("switch").Label(t("search_remove_basic")).Disabled(locked)
+							ui.Text(t("search_remove_basic")).Style(style.FontSize(kit.RowFont), style.TextColor(p.MutedForeground))
 						})
-					}
+					})
 				})
 			}
 		}
 
 		kit.DialogFooter(c, func() {
 			if m.Revision != st.openedRevision {
-				kit.Secondary(c.Key("reload"), t("search_reload")).Disabled(locked).OnClick(func() {
+				kit.Secondary(c, t("search_reload")).Key("reload").Disabled(locked).OnClick(func() {
 					openEditor(st, m, cur)
+					s.Refresh()
 				})
 			}
-			kit.Secondary(c.Key("cancel"), t("settings_cancel")).Disabled(st.saving).OnClick(func() {
+			kit.Secondary(c, t("settings_cancel")).Key("cancel").Disabled(st.saving).OnClick(func() {
 				if st.retry && act != nil && act.ForgetPending != nil {
 					act.ForgetPending()
 				}
 				st.CloseDialogs()
+				s.Refresh()
 			})
 			saveLabel := t("settings_save")
 			if st.retry {
 				saveLabel = t("search_retry")
 			}
-			kit.PrimaryBusy(c.Key("save"), saveLabel, m.Loading || !m.Connected, st.saving).OnClick(func() {
+			kit.PrimaryBusy(c, saveLabel, m.Loading || !m.Connected, st.saving).Key("save").OnClick(func() {
+				defer s.Refresh()
 				if st.retry {
 					if act != nil && act.Retry != nil && act.Retry() {
 						st.saving = true
@@ -404,6 +433,7 @@ func renderEditor(c *ui.Context, s *settings.State, st *pageState) {
 					if st.generation != gen {
 						return
 					}
+					defer s.Refresh()
 					st.saving = false
 					st.retry = retry
 					if ok {
@@ -412,27 +442,36 @@ func renderEditor(c *ui.Context, s *settings.State, st *pageState) {
 				})
 			})
 		})
-	}).Width(settings.DialogWidth(c, 480+2*kit.DialogInset)).Label(title)
-	if !open && st.editorOpen && !st.saving {
+	})
+	ui.Watch(open.Get, func(shown, _ bool) {
+		if shown || !st.editorOpen {
+			return
+		}
+		if st.saving {
+			open.Set(true)
+			return
+		}
+
 		if st.retry && act != nil && act.ForgetPending != nil {
 			act.ForgetPending()
 		}
 		st.CloseDialogs()
-	}
+		s.Refresh()
+	})
 }
 
 func driverLeadIcon(c *ui.Context, driver string) {
 	p := theme.Of(c)
 	switch driver {
 	case "tinyfish":
-		ui.Icon(c, icons.Web).FontSize(18).TextColor(p.MutedForeground)
+		ui.Icon(icons.Web).Style(style.FontSize(18), style.TextColor(p.MutedForeground))
 	case "model":
-		ui.Icon(c, icons.Bot).FontSize(18).TextColor(p.MutedForeground)
+		ui.Icon(icons.Bot).Style(style.FontSize(18), style.TextColor(p.MutedForeground))
 	default:
 		if mark := icons.BrandColor(driver); mark != nil {
-			ui.Image(c, mark).Size(18, 18)
+			ui.Image(mark).Style(style.Size(18, 18))
 		} else {
-			ui.Icon(c, icons.Search).FontSize(18).TextColor(p.MutedForeground)
+			ui.Icon(icons.Search).Style(style.FontSize(18), style.TextColor(p.MutedForeground))
 		}
 	}
 }
@@ -469,4 +508,19 @@ func driverDetail(c *ui.Context, m *settings.SearchSettingsState, driver setting
 		}
 	}
 	return strings.Join(parts, " "), tags
+}
+
+// draft mirrors control edits into the owning settings draft for this mount.
+func draft[T comparable](field *T, changed ...func()) *ui.Signal[T] {
+	value := ui.NewSignal(*field)
+	ui.Watch(value.Get, func(next, _ T) {
+		if next == *field {
+			return
+		}
+		*field = next
+		for _, notify := range changed {
+			notify()
+		}
+	})
+	return value
 }

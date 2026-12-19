@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package live
 
 import (
@@ -10,12 +8,14 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/client"
 	"github.com/sailry/sailry-harness/internal/desktop/composer"
 	"github.com/sailry/sailry-harness/internal/desktop/conversation"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/preferences"
+	"github.com/sailry/sailry-harness/internal/desktop/uitest"
 	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
 	"github.com/sailry/sailry-harness/internal/link"
 	"github.com/sailry/sailry-harness/internal/protocol"
@@ -122,8 +122,8 @@ func composerParityCommands(t *testing.T) {
 		ConversationModes: []protocol.PluginModesDeclaration{{ID: "audit", Option: "style",
 			Display: protocol.PluginDesktopNavigation{Label: "Audit", Locales: map[string]string{"zh-CN": "审查"}}}}}}
 	// Opaque surfaces keep the software shaders out of the headless frames.
-	tester := ui.NewTesterWith(r.App.View, 1280, 820, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
-	tester.SetLocale("zh-CN")
+	tester := uitest.New(r.App.View, 1280, 820, 1, "zh-CN", ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
+	defer tester.Close()
 	tester.SetDark(true)
 	liveTesterScale(tester, "SAILRY_UI_SHOTS")
 	text := func(key string, args ...any) string { return i18n.In("zh-CN", key, args...) }
@@ -178,7 +178,7 @@ func composerParityCommands(t *testing.T) {
 			t.Fatalf("button %q at %d is disabled", name, n)
 		}
 		b := found[n].Bounds
-		tester.ClickAt(b.X+b.W/2, b.Y+b.H/2)
+		tester.ClickAt(b.Center())
 		settle()
 	}
 	// The tray comes folded under its header; the rows show once unfolded.
@@ -304,7 +304,7 @@ func composerParityCommands(t *testing.T) {
 	if !ok || sources.Expanded {
 		t.Fatalf("expected a collapsed source: %q", tester.Texts())
 	}
-	tester.ClickAt(sources.Bounds.X+10, sources.Bounds.Y+sources.Bounds.H/2)
+	tester.ClickAt(ui.Point{X: sources.Bounds.X + 10, Y: sources.Bounds.Y + sources.Bounds.H/2})
 	settle()
 	for _, want := range []string{text("chat_assets_output"), "out/report.md", text("chat_assets_sources"), "guide.md", text("chat_assets_more")} {
 		if !tester.HasText(want) {
@@ -360,7 +360,7 @@ func composerParityCommands(t *testing.T) {
 		t.Fatalf("no Retry in the failed overview: %q", tester.Texts())
 	}
 	shot("parity-live-overview-failed")
-	tester.ClickAt(retry.Bounds.X+retry.Bounds.W/2, retry.Bounds.Y+retry.Bounds.H/2)
+	tester.ClickAt(retry.Bounds.Center())
 	settle()
 	if len(sent("list_conversation_assets")) != before+1 || state.failed || !state.loaded || !tester.HasText("out/report.md") {
 		t.Fatalf("Retry: %d reads, texts %q", len(sent("list_conversation_assets"))-before, tester.Texts())
@@ -399,7 +399,10 @@ func composerParityCommands(t *testing.T) {
 	comp := r.App.Composer(session.String())
 	cv := r.App.Data.Find(session.String())
 	var view *ui.Context
-	probe := ui.NewTester(func(c *ui.Context) { view = c }, 64, 64)
+	probe := ui.NewTester(func() {
+		view = ui.Current()
+	}, 64, 64)
+	defer probe.Close()
 	probe.Frame()
 	actions := &conversationActions{r: r, c: view, cv: cv, comp: comp}
 	// An accepted reply may show Stop before its queued-to-running update.
@@ -412,6 +415,7 @@ func composerParityCommands(t *testing.T) {
 		t.Fatalf("queued reply sent incorrect stop: %+v", stops)
 	}
 	actions.outgoing(composer.Message{Text: "  Outgoing message  "}, true)
+	r.App.NotifySession(cv.ID)
 	settle()
 	if !tester.HasText("Outgoing message") {
 		t.Errorf("no outgoing row: %q", tester.Texts())
@@ -482,14 +486,25 @@ func childTray(t *testing.T) {
 	cv := &viewmodel.Conversation{Node: node.String(), ID: child.String()}
 	comp := r.App.Composer(cv.ID)
 	var shown *composer.Context
-	tester := ui.NewTesterWith(func(c *ui.Context) {
+	tester := uitest.New(func(c *ui.Context) {
 		r.drain(c)
 		ctx, actions := r.conversation(c, cv, comp)
 		shown = ctx
-		ui.Column(c).Fill().Justify(ui.End).Children(func() { composer.View(c, comp, ctx, actions) })
+		ui.OnCleanup(r.delivery.bind(c.Post, func(map[string]struct{}) { r.App.NotifySession(cv.ID) }))
+		r.App.OnSession(cv.ID, func() {
+			r.drain(c)
+			next, act := r.conversation(c, cv, comp)
+			if a, ok := actions.(*conversationActions); ok {
+				a.RebindConversation(act)
+			}
+			*ctx = *next
+			comp.Refresh(composer.QueuePart, composer.RunPart)
+			r.finishFrame()
+		})
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Justify(style.End)).Children(func() { composer.View(c, comp, ctx, actions) })
 		r.finishFrame()
-	}, 960, 520, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
-	tester.SetLocale("zh-CN")
+	}, 960, 520, 1, "zh-CN", ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
+	defer tester.Close()
 	tester.SetDark(true)
 	liveTesterScale(tester, "SAILRY_UI_SHOTS")
 	text := func(key string) string { return i18n.In("zh-CN", key) }
@@ -512,7 +527,7 @@ func childTray(t *testing.T) {
 	if !shown.Child || !shown.Readonly {
 		t.Fatalf("a subagent's session: child %v, read-only %v", shown.Child, shown.Readonly)
 	}
-	if _, ok := tester.Access(text("composer")); ok {
+	if _, ok := tester.AccessNamed(text("composer")); ok {
 		t.Error("a subagent's session shows the composer's input")
 	}
 	sent := func(kind string) (found []protocol.Request) {
@@ -536,7 +551,7 @@ func childTray(t *testing.T) {
 		if target.Name == "" || target.Disabled {
 			t.Fatalf("no enabled button %q: %q", name, tester.Texts())
 		}
-		tester.ClickAt(target.Bounds.X+target.Bounds.W/2, target.Bounds.Y+target.Bounds.H/2)
+		tester.ClickAt(target.Bounds.Center())
 		settle()
 	}
 	for _, e := range tester.AccessAll() {
@@ -641,13 +656,15 @@ func TestSendQueuedInNamedGroupChatSendsQueuedTurn(t *testing.T) {
 
 	cv := &viewmodel.Conversation{Node: node.String(), ID: session.String()}
 	ran := false
-	actionWindow := ui.NewTester(func(c *ui.Context) {
+	actionWindow := ui.NewTester(func() {
+		c := ui.Current()
 		if ran {
 			return
 		}
 		ran = true
 		(&conversationActions{r: r, c: c, cv: cv, comp: r.App.Composer(cv.ID)}).SendQueued(queued.String())
 	}, 320, 120)
+	defer actionWindow.Close()
 	actionWindow.Frame()
 	r.workers.Wait()
 

@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package conversation_test
 
 import (
@@ -9,10 +7,17 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/conversation"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
 )
+
+type embedActions struct{ conversation.Actions }
+
+func embedAnswer(user, answer string) conversation.Turn {
+	return conversation.Turn{ID: "t", User: user, Reply: conversation.Reply{Status: conversation.Completed, Blocks: []conversation.Block{{Kind: conversation.TextBlock, Text: answer}}}}
+}
 
 func testEmbedBitmap(t *testing.T) ui.ImageSource {
 	t.Helper()
@@ -53,14 +58,15 @@ func TestEmbedPassesAltAndHandlesLinkedAndMixedImages(t *testing.T) {
 			return conversation.Embed{}, false
 		}
 	}
-	turns := []conversation.Turn{answered("t", "Show remote images",
+	turns := []conversation.Turn{embedAnswer("Show remote images",
 		"![带 macOS 壁纸的 Sailry 桌面首页](https://cdn.example.test/home.webp)\n\n"+
 			"[![失败的链接图](https://cdn.example.test/broken.png)](https://github.com/example/sample-repo)\n\n"+
 			"这是刚生成的配图：\n![海报](https://cdn.example.test/poster.png)\n详见 [仓库](https://example.test/repo)。")}
 
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		theme.Apply(c, "", theme.Light)
-		ui.Column(c).Fill().Children(func() { conversation.View(c, s, "session", turns, nil, noActions{}) })
+		ui.Column().Style(style.Size(style.Fill)).Children(func() { conversation.View(c, s, "session", turns, nil, embedActions{}) })
 	}, 900, 1000)
 	tt.SetLocale("zh-CN")
 	tt.Frame()
@@ -89,7 +95,7 @@ func TestEmbedPassesAltAndHandlesLinkedAndMixedImages(t *testing.T) {
 	if !ok {
 		t.Fatalf("inline link in mixed paragraph lost role: %q", tt.Texts())
 	}
-	tt.ClickAt(link.Bounds.X+link.Bounds.W/2, link.Bounds.Y+link.Bounds.H/2)
+	tt.ClickAt(ui.Point{X: link.Bounds.X + link.Bounds.W/2, Y: link.Bounds.Y + link.Bounds.H/2})
 	tt.Frame()
 	if !slices.Equal(opened, []string{"https://github.com/example/sample-repo", "https://example.test/repo"}) {
 		t.Fatalf("opened links after mixed text link = %q", opened)
@@ -120,13 +126,14 @@ func TestEmbedLinkedImageKeepsDetailAndMixedRunsStayText(t *testing.T) {
 		}
 		return conversation.Embed{}, false
 	}
-	turns := []conversation.Turn{answered("t", "Show linked images",
+	turns := []conversation.Turn{embedAnswer("Show linked images",
 		"[![详情海报](https://cdn.example.test/poster.png)](https://example.test/detail)\n\n"+
 			"说明 ![首页](https://cdn.example.test/home.webp) # 不是标题\n2. 不是列表 ![海报二](https://cdn.example.test/poster.png) ---")}
 
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		theme.Apply(c, "", theme.Light)
-		ui.Column(c).Fill().Children(func() { conversation.View(c, s, "session", turns, nil, noActions{}) })
+		ui.Column().Style(style.Size(style.Fill)).Children(func() { conversation.View(c, s, "session", turns, nil, embedActions{}) })
 	}, 900, 1000)
 	tt.SetLocale("zh-CN")
 	tt.Frame()

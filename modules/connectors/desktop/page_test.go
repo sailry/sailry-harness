@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package desktop
 
 import (
@@ -12,6 +10,7 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/preview"
 	"github.com/sailry/sailry-harness/internal/desktop/settings"
+	"github.com/sailry/sailry-harness/internal/desktop/uitest"
 )
 
 var testCatalog = i18n.New(Locales)
@@ -81,11 +80,11 @@ func TestConnectors(t *testing.T) {
 				t.Errorf("%s items %v, want %v", s.ID, got, x.items)
 			}
 		}
-		tt := ui.NewTesterWith(func(c *ui.Context) {
+		tt := uitest.New(func(c *ui.Context) {
 			i18n.Bind(c, testCatalog)
-			m.render(c)
-		}, 1000, 900, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
-		tt.SetLocale("en")
+			Page().Render(c, &settings.State{Model: m.Model})
+		}, 1000, 900, 1, "en", ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
+		t.Cleanup(tt.Close)
 		tt.Frame()
 		tt.Advance(time.Second)
 		texts := tt.Texts()
@@ -130,20 +129,20 @@ func TestConnectors(t *testing.T) {
 			if !ok {
 				t.Fatalf("no %q status", label)
 			}
-			tt.Move(box.X+box.W/2, box.Y+box.H/2)
+			tt.MoveTo(box.Center())
 			tt.Frame()
 			tt.Advance(2 * time.Second)
 			if !tt.HasText(reason) {
 				t.Errorf("resting on %q does not show %q: %q", testCatalog.In("en", label), reason, tt.Texts())
 			}
 		}
-		tt.Move(1, 1)
+		tt.MoveTo(ui.Point{X: 1, Y: 1})
 		tt.Advance(time.Second)
 		// A menu lists its row's items alone, and each does its action.
 		choose := func(row int, key string) {
 			t.Helper()
 			b := menus()[row].Bounds
-			tt.ClickAt(b.X+b.W/2, b.Y+b.H/2)
+			tt.ClickAt(b.Center())
 			tt.Frame()
 			tt.Advance(time.Second)
 			var listed []string
@@ -164,7 +163,7 @@ func TestConnectors(t *testing.T) {
 			if !slices.Equal(listed, items) || target == nil {
 				t.Fatalf("%s menu lists %q, want %q", m.Services[row].ID, listed, items)
 			}
-			tt.ClickAt(target.Bounds.X+target.Bounds.W/2, target.Bounds.Y+target.Bounds.H/2)
+			tt.ClickAt(target.Bounds.Center())
 			tt.Frame()
 			tt.Advance(time.Second)
 		}
@@ -177,6 +176,7 @@ func TestConnectors(t *testing.T) {
 			t.Errorf("Details opened %q: %q", m.connDetails, tt.Texts())
 		}
 		m.connDetails = ""
+		m.update()
 		tt.Frame()
 		tt.Advance(time.Second)
 		choose(0, "connector_add_credentials")
@@ -187,6 +187,7 @@ func TestConnectors(t *testing.T) {
 			t.Errorf("the editor does not show the connector's fields: %q", tt.Texts())
 		}
 		m.connector = connectorEditor{}
+		m.update()
 		tt.Frame()
 		tt.Advance(time.Second)
 		choose(1, "connector_connect")
@@ -232,11 +233,11 @@ func TestConnectors(t *testing.T) {
 		var done []func(bool)
 		m.ConnectorActions = &settings.ConnectorActions{SaveMCP: func(_ settings.MCPDraft, completed func(bool)) { done = append(done, completed) }}
 		m.mcp = mcpEditor{open: true, name: "files", command: "npx"}
-		tt := ui.NewTesterWith(func(c *ui.Context) {
+		tt := uitest.New(func(c *ui.Context) {
 			i18n.Bind(c, testCatalog)
 			mcpDialog(c, m)
-		}, 900, 900, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
-		tt.SetLocale("en")
+		}, 900, 900, 1, "en", ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
+		t.Cleanup(tt.Close)
 		tt.Frame()
 		tt.Advance(time.Second)
 		save, ok := tt.AccessByRole(ui.RoleButton, testCatalog.In("en", "settings_save"))
@@ -244,7 +245,7 @@ func TestConnectors(t *testing.T) {
 			t.Fatalf("no Save: %q", tt.Texts())
 		}
 		for range 2 {
-			tt.ClickAt(save.Bounds.X+save.Bounds.W/2, save.Bounds.Y+save.Bounds.H/2)
+			tt.ClickAt(save.Bounds.Center())
 			tt.Frame()
 		}
 		if len(done) != 1 {
@@ -256,8 +257,10 @@ func TestConnectors(t *testing.T) {
 			t.Error("an earlier server's save closed the editor opened since")
 		}
 		m.mcp = mcpEditor{open: true, name: "files", command: "npx"}
+		m.update()
 		tt.Frame()
-		tt.ClickAt(save.Bounds.X+save.Bounds.W/2, save.Bounds.Y+save.Bounds.H/2)
+		tt.Advance(time.Second)
+		tt.ClickAt(save.Bounds.Center())
 		tt.Frame()
 		if len(done) != 2 {
 			t.Fatalf("%d saves after the second server's", len(done))
@@ -277,12 +280,13 @@ func TestConnectors(t *testing.T) {
 	})
 	en := func(key string, a ...any) string { return testCatalog.In("en", key, a...) }
 	testPage := func(m *page) (*ui.Tester, func()) {
-		tt := ui.NewTesterWith(func(c *ui.Context) {
+		tt := uitest.New(func(c *ui.Context) {
 			i18n.Bind(c, testCatalog)
-			m.render(c)
-		}, 1000, 900, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
-		tt.SetLocale("en")
+			Page().Render(c, &settings.State{Model: m.Model})
+		}, 1000, 900, 1, "en", ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
+		t.Cleanup(tt.Close)
 		settle := func() {
+			m.update()
 			tt.Frame()
 			tt.Advance(time.Second)
 		}
@@ -305,7 +309,7 @@ func TestConnectors(t *testing.T) {
 		return found
 	}
 	press := func(tt *ui.Tester, b ui.AccessInfo) {
-		tt.ClickAt(b.Bounds.X+b.Bounds.W/2, b.Bounds.Y+b.Bounds.H/2)
+		tt.ClickAt(b.Bounds.Center())
 		tt.Frame()
 		tt.Advance(time.Second)
 	}
@@ -519,14 +523,14 @@ func TestConnectors(t *testing.T) {
 		if !ok {
 			t.Fatalf("no failed status: %q", tt.Texts())
 		}
-		tt.Move(box.X+box.W/2, box.Y+box.H/2)
+		tt.MoveTo(box.Center())
 		tt.Frame()
 		tt.Advance(2 * time.Second)
 		updated := en("connector_mcp_updated", "time", "2026-11-11 10:05:00")
 		if texts := strings.Join(tt.Texts(), "\n"); !strings.Contains(texts, "dial refused") || !strings.Contains(texts, updated) {
 			t.Errorf("the status does not show its reason and %q: %q", updated, tt.Texts())
 		}
-		tt.Move(1, 1)
+		tt.MoveTo(ui.Point{X: 1, Y: 1})
 		settle()
 		if err := tt.RightClick("files"); err != nil {
 			t.Fatal(err)
@@ -758,6 +762,7 @@ func TestConnectors(t *testing.T) {
 			t.Fatalf("the CLI connection's field saved as %+v", drafts)
 		}
 		done[3](false)
+		settle()
 		press(tt, button(t, tt, en("connector_bind")))
 		settle()
 		if !tt.HasText(en("connector_choose_account")) || !tt.HasText("octocat") {
@@ -772,14 +777,14 @@ func TestConnectors(t *testing.T) {
 // and remove are the i18n keys of a row's input and remove button.
 func undoAfterRemove(t *testing.T, draw func(*ui.Context), field, remove string, height int) {
 	t.Helper()
-	tt := ui.NewTesterWith(func(c *ui.Context) {
+	tt := uitest.New(func(c *ui.Context) {
 		i18n.Bind(c, testCatalog)
 		draw(c)
-	}, 900, height, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
-	tt.SetLocale("en")
+	}, 900, height, 1, "en", ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
+	t.Cleanup(tt.Close)
 	tt.Frame()
 	tt.Advance(time.Second)
-	named := func(role ui.Role, key string) (found []ui.Rect) {
+	named := func(role ui.AccessRole, key string) (found []ui.Rect) {
 		for _, x := range tt.AccessAll() {
 			if x.Role == role && x.Name == testCatalog.In("en", key) {
 				found = append(found, x.Bounds)
@@ -787,7 +792,7 @@ func undoAfterRemove(t *testing.T, draw func(*ui.Context), field, remove string,
 		}
 		return found
 	}
-	at := func(r ui.Rect) { tt.ClickAt(r.X+r.W/2, r.Y+r.H/2) }
+	at := func(r ui.Rect) { tt.ClickAt(r.Center()) }
 	inputs := named(ui.RoleTextField, field)
 	if len(inputs) != 2 {
 		t.Fatalf("%d %s inputs: %q", len(inputs), field, tt.Texts())
@@ -805,7 +810,7 @@ func undoAfterRemove(t *testing.T, draw func(*ui.Context), field, remove string,
 		if !ok {
 			t.Fatalf("no %s button and no row named by its text", remove)
 		}
-		tt.ClickAt(row.Bounds.X+row.Bounds.W-30, row.Bounds.Y+row.Bounds.H/2)
+		tt.ClickAt(ui.Point{X: row.Bounds.X + row.Bounds.W - 30, Y: row.Bounds.Y + row.Bounds.H/2})
 	}
 	tt.Frame()
 	inputs = named(ui.RoleTextField, field)
@@ -822,11 +827,11 @@ func undoAfterRemove(t *testing.T, draw func(*ui.Context), field, remove string,
 func TestAccountSkeleton(t *testing.T) {
 	m := pageFor(settings.NewModel(preview.SettingsData()))
 	m.connector = connectorEditor{open: true, kind: &m.ConnTypes[0], method: 2, fields: map[string]string{}}
-	tt := ui.NewTesterWith(func(c *ui.Context) {
+	tt := uitest.New(func(c *ui.Context) {
 		i18n.Bind(c, testCatalog)
 		connectorDialog(c, m)
-	}, 900, 700, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
-	tt.SetLocale("en")
+	}, 900, 700, 1, "en", ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
+	t.Cleanup(tt.Close)
 	tt.Frame()
 	busy := func() bool {
 		for _, x := range tt.AccessAll() {
@@ -875,11 +880,11 @@ func TestConnectorDialogShowsTokenGuideAlert(t *testing.T) {
 			m := pageFor(settings.NewModel(preview.SettingsData()))
 			kind := tc.kind
 			m.connector = connectorEditor{open: true, kind: &kind, fields: map[string]string{}}
-			tt := ui.NewTesterWith(func(c *ui.Context) {
+			tt := uitest.New(func(c *ui.Context) {
 				i18n.Bind(c, testCatalog)
 				connectorDialog(c, m)
-			}, 900, 700, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
-			tt.SetLocale("en")
+			}, 900, 700, 1, "en", ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
+			t.Cleanup(tt.Close)
 			tt.Frame()
 			if !tt.HasText(tc.want) {
 				t.Fatalf("missing guide alert %q in %q", tc.want, tt.Texts())
@@ -901,11 +906,11 @@ func TestConnectorEditEchoesSecretWithRevealToggle(t *testing.T) {
 		service: "conn-1",
 		fields:  map[string]string{"token": "ghp_saved_secret_value"},
 	}
-	tt := ui.NewTesterWith(func(c *ui.Context) {
+	tt := uitest.New(func(c *ui.Context) {
 		i18n.Bind(c, testCatalog)
 		connectorDialog(c, m)
-	}, 900, 700, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
-	tt.SetLocale("en")
+	}, 900, 700, 1, "en", ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
+	t.Cleanup(tt.Close)
 	tt.Frame()
 	if _, ok := tt.AccessByRole(ui.RoleButton, testCatalog.In("en", "mcp_show_secret")); !ok {
 		t.Fatalf("missing secret reveal toggle button in connector edit dialog: %q", tt.Texts())

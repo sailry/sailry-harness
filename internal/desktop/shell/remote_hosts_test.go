@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package shell
 
 import (
@@ -17,7 +15,8 @@ func TestRemoteHostsAssembly(t *testing.T) {
 		a := NewLiveWithAssembly(&viewmodel.Data{Workspace: &viewmodel.Workspace{}}, assembly)
 		a.Navigate(ConversationPage)
 		var listed bool
-		ui.NewTesterWith(func(c *ui.Context) {
+		tt := ui.NewTesterWith(func() {
+			c := ui.Current()
 			for _, group := range a.catalog(c, "") {
 				for _, item := range group.Choices {
 					if item.ID == "hosts" {
@@ -28,7 +27,9 @@ func TestRemoteHostsAssembly(t *testing.T) {
 			if disabled && len(a.catalog(c, "hosts")) != 0 {
 				t.Error("host search still accessible")
 			}
-		}, 1000, 700, opaque).Frame()
+		}, 1000, 700, opaque)
+		t.Cleanup(tt.Close)
+		tt.Frame()
 		if listed == disabled {
 			t.Errorf("host folder visible=%v for DisableRemoteHosts=%v", listed, disabled)
 		}

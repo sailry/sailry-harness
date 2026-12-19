@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package shell
 
 import (
@@ -9,6 +7,7 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/icons"
 	"github.com/sailry/sailry-harness/internal/desktop/panes"
 	"github.com/sailry/sailry-harness/internal/desktop/preview"
+	"github.com/sailry/sailry-harness/internal/desktop/uitest"
 )
 
 // A module surface closed by ⌘W, alone or in a split, receives no Render or
@@ -38,13 +37,13 @@ func TestWorkspacePaneCloseStopsCallbacks(t *testing.T) {
 					if !open[id] {
 						late++
 					}
-					ui.Text(c, "surface body "+id)
+					ui.Text("surface body " + id)
 				},
 				Close: func(_ *App, id string) { delete(open, id) },
 			})
 			a := NewWithAssembly(preview.Load(), assembly)
-			tt := ui.NewTesterWith(a.View, 1280, 820, opaque)
-			tt.SetLocale("en")
+			tt := uitest.New(a.View, 1280, 820, 1, "en", opaque)
+			t.Cleanup(tt.Close)
 			tt.Frame()
 			target := panes.Target{Kind: kind, ID: id}
 			if !a.OpenWorkspacePane(kind, id) {
@@ -53,12 +52,13 @@ func TestWorkspacePaneCloseStopsCallbacks(t *testing.T) {
 			if split && !a.panes.Drop(session(a.Sidebar.Selected), target, panes.Right) {
 				t.Fatal("the fixture surface did not split beside the conversation")
 			}
+			a.Notify()
 			tt.Frame()
 			r, ok := tt.Find("surface body " + id)
 			if !ok {
 				t.Fatalf("the surface did not render: %q", tt.Texts())
 			}
-			tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
+			tt.ClickAt(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
 			tt.Frame()
 			if a.panes.Active != target {
 				t.Fatalf("active pane = %v, want %v", a.panes.Active, target)

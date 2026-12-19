@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package botdesktop
 
 import (
@@ -12,6 +10,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/icons"
@@ -97,7 +96,7 @@ func Register(opts ...Option) shell.Module {
 					Icon:     botIcon,
 					Title:    i18n.T(c, "bot_page_title"),
 					SubTitle: i18n.T(c, "bot_sidebar_empty_hint"),
-				}).Grow(1).Justify(ui.Center)
+				}).Style(style.Grow(1), style.Justify(style.Center))
 			},
 		}
 		if idx := slices.IndexFunc(assembly.WorkspacePages, func(p shell.NativePage) bool { return p.Page == PageID }); idx >= 0 {
@@ -277,6 +276,9 @@ type contactMemoryRead struct {
 }
 
 type controller struct {
+	revision *ui.Signal[uint64]
+	channel  channelDialogState
+
 	ctx              context.Context
 	cancel           context.CancelFunc
 	services         viewapi.Services
@@ -329,6 +331,7 @@ type controller struct {
 func newController(parent context.Context, services viewapi.Services, visible func() bool, cfg config, router *botLinkRouter) *controller {
 	ctx, cancel := context.WithCancel(parent)
 	ctrl := &controller{
+		revision:           ui.NewSignal(uint64(0)),
 		ctx:                ctx,
 		cancel:             cancel,
 		services:           services,
@@ -358,6 +361,19 @@ func newController(parent context.Context, services viewapi.Services, visible fu
 	return ctrl
 }
 
+// The shell syncs the controller on its UI thread. Workers only wake the shell.
+func (p *controller) observe() {
+	if p.revision != nil {
+		p.revision.Get()
+	}
+}
+
+func (p *controller) publish() {
+	if p.revision != nil {
+		p.revision.Set(p.revision.Peek() + 1)
+	}
+}
+
 func (p *controller) invalidate() {
 	if p.services.Wake != nil {
 		p.services.Wake()
@@ -369,6 +385,7 @@ func (p *controller) close() {
 		return
 	}
 	p.closed = true
+	p.channel.close()
 	p.resetSessionPreviews()
 	p.resetCatalog()
 	if p.router != nil {
@@ -410,6 +427,7 @@ func (p *controller) connected() bool {
 }
 
 func (p *controller) contactBadge(c *ui.Context, ct ContactView) SidebarBadge {
+	p.observe()
 	var badge SidebarBadge
 	if c == nil {
 		return badge
@@ -427,6 +445,7 @@ func (p *controller) contactBadge(c *ui.Context, ct ContactView) SidebarBadge {
 }
 
 func (p *controller) railUnread(c *ui.Context) int {
+	p.observe()
 	n := 0
 	for _, ct := range p.contacts {
 		badge := p.contactBadge(c, ct)
@@ -454,7 +473,11 @@ func (p *controller) sync() {
 			p.selectedKey = p.contacts[0].Key
 		}
 	}
+	if _, ok := p.contactByKey[p.profileKey]; !ok {
+		p.profileKey = ""
+	}
 	p.syncContactMemories()
+	p.publish()
 }
 
 func resolveModelDisplayName(snap *protocol.Snapshot, rm *protocol.RoleModel) string {
@@ -500,6 +523,9 @@ func (p *controller) rebuildCatalog() {
 	// Node-local pins must be reset before projecting the new node, including
 	// when openSession drives a rebuild outside the normal sync path.
 	if nodeID != p.stateNode {
+		p.channel.close()
+		p.channel.deleting = nil
+		p.profileKey = ""
 		p.stateNode = nodeID
 		p.stateLoaded = false
 		p.stateRetryAt = time.Time{}
@@ -611,6 +637,7 @@ func (p *controller) selectSidebarContact(ct ContactView) {
 	}
 	if p.cfg.openInspectorOnSelect {
 		p.pendingInspector = p.panelScope()
+		p.publish()
 	}
 }
 
@@ -619,6 +646,7 @@ func (p *controller) selectContact(node protocol.NodeID, key string) {
 		p.selectedNode = node
 	}
 	p.selectedKey = key
+	p.publish()
 	if p.services.OpenPage != nil && (p.visible == nil || !p.visible()) {
 		p.services.OpenPage(string(PageID))
 	}
@@ -775,6 +803,10 @@ func (p *controller) sendContactPrompt(node protocol.NodeID, contactKey, text st
 }
 
 func (p *controller) slotContext(contact ContactView) SlotContext {
+	p.observe()
+	if latest, ok := p.contactByKey[contact.Key]; ok && latest.Node == contact.Node {
+		contact = latest
+	}
 	return SlotContext{
 		Node:          p.activeNode(),
 		CanWrite:      p.connected(),
@@ -842,62 +874,66 @@ func (p *controller) slots() shell.WorkspaceSlots {
 			p.renderSidebar(c)
 		},
 		Title: func(c *ui.Context) {
-			if !hasContact {
-				return
-			}
-			renderContactTitle(c, contact)
+			ui.Dynamic(func() {
+				p.observe()
+				if ct, ok := p.selectedContact(); ok {
+					renderContactTitle(c, ct)
+				}
+			})
 		},
 		Header: func(c *ui.Context) {
-			if !hasContact {
-				return
-			}
-			ui.Row(c.Key("bot-header")).Shrink(0).AlignItems(ui.Center).Gap(6).Children(func() {
-				sctx := p.slotContext(contact)
-				for _, action := range p.cfg.headerActions {
-					action(c, sctx)
+			ui.Dynamic(func() {
+				p.observe()
+				contact, ok := p.selectedContact()
+				if !ok {
+					return
 				}
-				if conv, ok := p.conversations[convKey{node: contact.Node, key: contact.Key}]; ok && conv.Header != nil {
-					conv.Header(c.Key(contact.Key), "")
-				}
+				ui.Row().Key("bot-header").Style(style.Shrink(0), style.Align(style.Center), style.Gap(6)).Children(func() {
+					sctx := p.slotContext(contact)
+					for _, action := range p.cfg.headerActions {
+						action(c, sctx)
+					}
+					if conv, ok := p.conversations[convKey{node: contact.Node, key: contact.Key}]; ok && conv.Header != nil {
+						conv.Header(c, "")
+					}
+				})
 			})
 		},
 	}
 }
 
 func renderContactTitle(c *ui.Context, contact ContactView) {
-	ui.Row(c.Key("bot-title")).AlignItems(ui.Center).Gap(8).Shrink(1).MinWidth(0).Children(func() {
+	ui.Row().Key("bot-title").Style(style.Align(style.Center), style.Gap(8), style.Shrink(1), style.MinWidth(0)).Children(func() {
 		renderContactAvatar(c, contact, 26, kit.BotIdle)
-		ui.Text(c.Key("name"), contact.Name).FontSize(kit.RowFont).
-			TextColor(theme.Of(c).Foreground).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0)
+		ui.Text(contact.Name).Key("name").Style(style.FontSize(kit.RowFont), style.TextColor(theme.Of(c).Foreground), style.SingleLine(true), style.Ellipsis("…"), style.Shrink(1), style.MinWidth(0))
 	})
 }
 
 func (p *controller) render(c *ui.Context) {
-	contact, ok := p.selectedContact()
-	ui.Column(c.Key("bot-page")).Fill().Children(func() {
-		if !ok {
-			kit.Result(c, kit.ResultProps{
-				Icon:     botIcon,
-				Title:    i18n.T(c, "bot_sidebar_empty"),
-				SubTitle: i18n.T(c, "bot_sidebar_empty_hint"),
-			}).Grow(1).Justify(ui.Center)
-		} else {
-			sctx := p.slotContext(contact)
+	ui.Column().Key("bot-page").Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
+		// Keep the conversation and its composer mounted for the life of this contact.
+		ui.DynamicOn(func() convKey { p.observe(); ct, _ := p.selectedContact(); return convKey{ct.Node, ct.Key} }, func(key convKey) {
+			contact, ok := p.selectedContact()
+			if !ok {
+				kit.Result(c, kit.ResultProps{Icon: botIcon, Title: i18n.T(c, "bot_sidebar_empty"), SubTitle: i18n.T(c, "bot_sidebar_empty_hint")}).Style(style.Grow(1), style.Justify(style.Center))
+				return
+			}
 			for _, above := range p.cfg.aboveChatSlots {
-				above(c, sctx)
+				ui.Dynamic(func() { above(c, p.slotContext(contact)) })
 			}
 			conv := p.mountConversation(contact)
 			if conv.Render != nil {
 				conv.Render(c)
 			}
-		}
-		// The conversation has now published the overview for this frame.
-		if key := p.pendingInspector; key != "" {
-			p.pendingInspector = ""
-			if p.windowApp != nil && key == p.panelScope() && p.windowApp.RevealOverview(key) {
-				c.Invalidate()
+		})
+		ui.Watch(func() string { p.observe(); return p.pendingInspector }, func(key, _ string) {
+			if key != "" {
+				p.pendingInspector = ""
+				if p.windowApp != nil && key == p.panelScope() && p.windowApp.RevealOverview(key) {
+					p.windowApp.Notify()
+				}
 			}
-		}
+		})
 		p.renderContactProfile(c)
 		p.renderChannelDialog(c)
 	})
@@ -973,6 +1009,9 @@ func (p *controller) callBotAction(action string, input any, done func(json.RawM
 
 func (p *controller) refreshBotState() {
 	nodeID := p.activeNode()
+	p.channel.close()
+	p.channel.deleting = nil
+	p.profileKey = ""
 	p.stateNode = nodeID
 	p.stateLoading = true
 	p.callBotAction("get_state", nil, func(raw json.RawMessage, err error) {

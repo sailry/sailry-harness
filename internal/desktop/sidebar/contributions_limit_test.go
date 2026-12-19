@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package sidebar
 
 import (
@@ -70,14 +68,14 @@ func TestWorkspaceGroupsScrollIndependently(t *testing.T) {
 	tt := selectionTester(s)
 	bounds := func(label string) ui.Rect {
 		t.Helper()
-		node, ok := tt.Access(label)
+		node, ok := tt.AccessNamed(label)
 		if !ok || node.Offscreen || node.Bounds.H <= 0 {
 			t.Fatalf("missing visible %q: %v", label, node.Bounds)
 		}
 		return node.Bounds
 	}
 	scroll := func(row ui.Rect) {
-		tt.Scroll(row.X+row.W/2, row.Y+row.H/2, 0, 40)
+		tt.Wheel(row.Center(), 0, 40, false, 0)
 		tt.Frame()
 	}
 	bots, projects, footer := bounds("Bots"), bounds(i18n.In("en", "projects")), bounds("Device")
@@ -95,6 +93,7 @@ func TestWorkspaceGroupsScrollIndependently(t *testing.T) {
 		t.Fatal("scrolling moved the group headers or host footer")
 	}
 	rows = rows[:1]
+	s.Refresh()
 	tt.Frame()
 	short := bounds(i18n.In("en", "projects"))
 	if short.Y >= projects.Y || short.Y < bounds("Bot 0").Y+bounds("Bot 0").H {
@@ -102,6 +101,7 @@ func TestWorkspaceGroupsScrollIndependently(t *testing.T) {
 	}
 	rows = rows[:20]
 	data.Projects[0].Conversations = []*viewmodel.Conversation{{ID: "pin", Title: "Pinned session", Pinned: true}}
+	s.Refresh()
 	tt.Frame()
 	if pin := bounds("Pinned session"); pin.H < rowHeight || pin.Y+pin.H > bounds("Bots").Y {
 		t.Fatalf("long Bot list crowded out pinned session: %v", pin)

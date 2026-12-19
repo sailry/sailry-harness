@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package desktop
 
 import (
@@ -29,7 +27,9 @@ func TestGroupRoundTrip(t *testing.T) {
 		t.Fatal("multiple cards on this canvas should be groupable")
 	}
 	original := tab.canvas.Clone()
-	ui.NewTester(func(c *ui.Context) { tab.group(c) }, 400, 300).Frame()
+	groupView := ui.NewTester(func() { tab.group(ui.Current()) }, 400, 300)
+	t.Cleanup(groupView.Close)
+	groupView.Frame()
 	frame := tab.node(tab.selected)
 	if frame == nil || frame.Kind != "frame" || frame.ID == "f" || len(tab.undo) != 1 || tab.canvas.Validate() != nil {
 		t.Fatalf("invalid group: %+v", tab.canvas)
@@ -69,25 +69,25 @@ func TestGroupDropAndUndo(t *testing.T) {
 	e.selectOnly("")
 	var before model.Canvas
 	e.beforeChange = func() { before = tab.canvas.Clone() }
-	input := func(kind ui.InputKind, x, y float32) {
-		e.input(ui.InputEvent{Kind: kind, X: x * 2, Y: y * 2}, &tab.canvas, func(id string) { tab.selected = id }, func() { tab.checkpoint(before) }, nil)
+	input := func(kind ui.PointerEventKind, x, y float32) {
+		e.input(ui.PointerEvent{Kind: kind, X: x * 2, Y: y * 2}, &tab.canvas, func(id string) { tab.selected = id }, func() { tab.checkpoint(before) }, nil)
 	}
-	input(ui.InputPointerDown, 80, 80)
-	input(ui.InputPointerMove, 570, 100)
+	input(ui.PointerPress, 80, 80)
+	input(ui.PointerMove, 570, 100)
 	if e.drag.drop != "" || tab.node("a").Parent != "f" || len(tab.undo) != 0 {
 		t.Fatal("preview should not commit a change")
 	}
-	input(ui.InputPointerUp, 570, 100)
+	input(ui.PointerRelease, 570, 100)
 	if a := tab.node("a"); a.Parent != "" || a.X != 540 || a.Y != 80 || len(tab.undo) != 1 {
 		t.Fatalf("bad detach at zoom 2: %+v", a)
 	}
 	detached := tab.canvas.Clone()
-	input(ui.InputPointerDown, 570, 100)
-	input(ui.InputPointerMove, 350, 250)
+	input(ui.PointerPress, 570, 100)
+	input(ui.PointerMove, 350, 250)
 	if e.drag.drop != "f" || !sameContents(tab.canvas, detached) {
 		t.Fatal("missing destination highlight or premature commit")
 	}
-	input(ui.InputPointerUp, 350, 250)
+	input(ui.PointerRelease, 350, 250)
 	if a := tab.node("a"); a.Parent != "f" || a.X != 320 || a.Y != 230 || tab.node("f").H < a.Y+a.H || len(tab.undo) != 2 {
 		t.Fatalf("bad drop: %+v", tab.canvas)
 	}
@@ -110,8 +110,8 @@ func TestGroupDoubleClickTargets(t *testing.T) {
 	var edited string
 	double := func(x, y float32) {
 		edited = ""
-		for _, kind := range []ui.InputKind{ui.InputPointerDown, ui.InputPointerUp} {
-			e.input(ui.InputEvent{Kind: kind, X: x, Y: y, Clicks: 2}, &tab.canvas, func(id string) { tab.selected = id }, nil, func(id string) { edited = id })
+		for _, kind := range []ui.PointerEventKind{ui.PointerPress, ui.PointerRelease} {
+			e.input(ui.PointerEvent{Kind: kind, X: x, Y: y, Clicks: 2}, &tab.canvas, func(id string) { tab.selected = id }, nil, func(id string) { edited = id })
 		}
 	}
 	double(180, 70)
@@ -139,8 +139,8 @@ func TestGroupDropCancelAndTransfer(t *testing.T) {
 	v := f.view
 	v.Frame()
 	original := f.canvas.Clone()
-	v.Press(220, 270)
-	v.Move(490, 390)
+	v.PressButton(ui.Point{X: 220, Y: 270}, 0, 1)
+	v.MoveTo(ui.Point{X: 490, Y: 390})
 	v.Frame()
 	if f.e.drag == nil || f.e.drag.drop != "front" || !sameContents(original, f.canvas) {
 		t.Fatal("expected the foremost frame preview without mutation")
@@ -150,9 +150,9 @@ func TestGroupDropCancelAndTransfer(t *testing.T) {
 	if f.e.drag != nil || f.changes != 0 || !sameContents(original, f.canvas) {
 		t.Fatal("cancelled drop changed the board")
 	}
-	v.Press(220, 270)
-	v.Move(490, 390)
-	v.Release(490, 390)
+	v.PressButton(ui.Point{X: 220, Y: 270}, 0, 1)
+	v.MoveTo(ui.Point{X: 490, Y: 390})
+	v.ReleaseButton(ui.Point{X: 490, Y: 390}, 0)
 	v.Frame()
 	if f.canvas.Nodes[0].Parent != "front" || f.canvas.Nodes[2] != original.Nodes[2] || f.changes != 1 {
 		t.Fatalf("transfer did not switch frames atomically: %+v", f.canvas)

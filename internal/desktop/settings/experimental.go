@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package settings
 
 import (
@@ -15,14 +13,17 @@ func experimental(c *ui.Context, m *Model) {
 	if !m.HideHosts && !m.HideDeviceMetrics {
 		kit.Group(c, "experimental", "", "", nil, func() {
 			kit.Card(c, func() {
-				kit.SwitchRow(c, "metrics", i18n.T(c, "settings_sidebar_metrics"), "", &m.SidebarMetrics)
+				kit.SwitchRow(c, "metrics", i18n.T(c, "settings_sidebar_metrics"), "", bind(&m.SidebarMetrics))
 			})
 		})
 	}
-	if len(m.Memory) == 0 {
-		return
-	}
-	kit.Group(c, "memory", i18n.T(c, "settings_ram"), "", nil, func() {
-		kit.Treemap(c, "memory-map", m.Memory, kit.TreemapOptions{})
+	ui.Dynamic(func() {
+		m.observe()
+		if len(m.Memory) == 0 {
+			return
+		}
+		kit.Group(c, "memory", i18n.T(c, "settings_ram"), "", nil, func() {
+			kit.Treemap(c, "memory-map", m.Memory, kit.TreemapOptions{})
+		})
 	})
 }

@@ -1,17 +1,17 @@
-//go:build !mygo1
-
 package shell
 
 import (
 	"slices"
 	"testing"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/icons"
 	"github.com/sailry/sailry-harness/internal/desktop/kit"
 	"github.com/sailry/sailry-harness/internal/desktop/panel"
 	"github.com/sailry/sailry-harness/internal/desktop/settings"
+	"github.com/sailry/sailry-harness/internal/desktop/uitest"
 	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
@@ -28,14 +28,14 @@ func TestRegisteredPanelResourceDrivesLauncherMenuShortcutAndRenderer(t *testing
 		Kind: kind, Label: label, Icon: icons.Folder, Order: 30,
 		Mods: ui.Ctrl, Key: ui.KeyJ,
 		Open:   func(state *panel.State) { opened++; state.Show(tab) },
-		Render: func(c *ui.Context, _ *panel.State, current panel.Tab) { ui.Text(c, body+" "+current.ID) },
+		Render: func(c *ui.Context, _ *panel.State, current panel.Tab) { ui.Text(body + " " + current.ID) },
 		TabMenu: func(_ *ui.Context, menu *ui.Menu, _ *panel.State, current panel.Tab) {
-			if menu.Item(tabAction).Chosen() {
+			menu.Item(tabAction).OnClick(func() {
 				if current != tab {
 					t.Fatalf("menu operated on %v, want %v", current, tab)
 				}
 				tabActions++
-			}
+			})
 		},
 		Release: func(_ *panel.State, current panel.Tab, reason panel.TabRelease) {
 			if current != tab {
@@ -50,14 +50,7 @@ func TestRegisteredPanelResourceDrivesLauncherMenuShortcutAndRenderer(t *testing
 		return app
 	}
 	app := newWindow(assembly)
-	tester := ui.NewTester(func(c *ui.Context) {
-		app.shortcuts(c)
-		ui.Column(c).Fill().Children(func() {
-			panel.Strip(c, app.Panel, nil, kit.KeyText)
-			panel.View(c, app.Panel, nil, kit.KeyText)
-		})
-	}, 640, 400)
-	tester.SetLocale("en")
+	tester := panelResourceTester(t, app)
 	tester.Frame()
 	if err := tester.Click(label); err != nil {
 		t.Fatal(err)
@@ -77,7 +70,7 @@ func TestRegisteredPanelResourceDrivesLauncherMenuShortcutAndRenderer(t *testing
 	tester.Frame()
 	for _, item := range tester.AccessAll() {
 		if item.Name == label && (item.Role == ui.RoleMenuItem || item.Role == ui.RoleMenuItemCheckBox || item.Role == ui.RoleMenuItemRadio) {
-			tester.ClickAt(item.Bounds.X+item.Bounds.W/2, item.Bounds.Y+item.Bounds.H/2)
+			tester.ClickAt(ui.Point{X: item.Bounds.X + item.Bounds.W/2, Y: item.Bounds.Y + item.Bounds.H/2})
 			break
 		}
 	}
@@ -121,8 +114,8 @@ func TestRegisteredPanelResourceDrivesLauncherMenuShortcutAndRenderer(t *testing
 		t.Fatal("a window without the resource exposed, restored, or opened its tab")
 	}
 	without.Panel.Show(panel.Tab{Kind: panel.Documents})
-	empty := ui.NewTester(func(c *ui.Context) { panel.Strip(c, without.Panel, nil, kit.KeyText) }, 640, 400)
-	empty.SetLocale("en")
+	empty := uitest.New(func(c *ui.Context) { panel.Strip(c, without.Panel, nil, kit.KeyText) }, 640, 400, 1, "en", ui.TesterOptions{})
+	t.Cleanup(empty.Close)
 	empty.Frame()
 	if _, found := empty.AccessByRole(ui.RoleMenuButton, i18n.In("en", "details")); found {
 		t.Fatal("the empty assembly showed an add button without any entries")
@@ -135,6 +128,22 @@ func TestRegisteredPanelResourceDrivesLauncherMenuShortcutAndRenderer(t *testing
 	}
 }
 
+func panelResourceTester(t *testing.T, app *App) *ui.Tester {
+	t.Helper()
+	tester := uitest.New(func(c *ui.Context) {
+		app.changes = ui.NewSignal(uint64(0))
+		app.requests = app.changes
+		ui.Watch(app.changes.Get, func(_, _ uint64) { app.Panel.Refresh() })
+		app.shortcuts(c)
+		ui.Column().Style(style.Size(style.Fill)).Children(func() {
+			panel.Strip(c, app.Panel, nil, kit.KeyText)
+			panel.View(c, app.Panel, nil, kit.KeyText)
+		})
+	}, 640, 400, 1, "en", ui.TesterOptions{})
+	t.Cleanup(tester.Close)
+	return tester
+}
+
 func TestPanelShortcutBindingDrivesWindowAndKeyCaps(t *testing.T) {
 	const first, second, mouseOnly = panel.Kind("first"), panel.Changes, panel.Kind("mouse-only")
 	manifestKey := "ctrl-j"
@@ -145,7 +154,7 @@ func TestPanelShortcutBindingDrivesWindowAndKeyCaps(t *testing.T) {
 			Kind: kind, Label: string(kind), Icon: icons.Folder, Order: order,
 			Mods: ui.Ctrl, Key: key, Keystroke: keystroke,
 			Open:   func(s *panel.State) { opened[kind]++; s.Show(panel.Tab{Kind: kind}) },
-			Render: func(c *ui.Context, _ *panel.State, _ panel.Tab) { ui.Text(c, "resource body") },
+			Render: func(c *ui.Context, _ *panel.State, _ panel.Tab) { ui.Text("resource body") },
 		})
 	}
 	assembly := Assembly{EnableProjects: true}
@@ -154,14 +163,7 @@ func TestPanelShortcutBindingDrivesWindowAndKeyCaps(t *testing.T) {
 	register(&assembly, mouseOnly, 30, 0, "")
 	app := NewLiveWithAssembly(&viewmodel.Data{Workspace: &viewmodel.Workspace{}}, assembly)
 	keys := &app.Settings.Keys
-	tester := ui.NewTester(func(c *ui.Context) {
-		app.shortcuts(c)
-		ui.Column(c).Fill().Children(func() {
-			panel.Strip(c, app.Panel, nil, kit.KeyText)
-			panel.View(c, app.Panel, nil, kit.KeyText)
-		})
-	}, 640, 400)
-	tester.SetLocale("en")
+	tester := panelResourceTester(t, app)
 	oldCap, newCap := kit.KeyText(ui.Ctrl, ui.KeyJ), kit.KeyText(ui.Ctrl, ui.KeyU)
 	tester.Frame()
 	count := 0
@@ -183,6 +185,7 @@ func TestPanelShortcutBindingDrivesWindowAndKeyCaps(t *testing.T) {
 	if err := keys.Capture(settings.Chord{Mods: ui.Ctrl, Key: ui.KeyU}); err != "" {
 		t.Fatalf("rebinding failed: %s", err)
 	}
+	app.Notify()
 	tester.Frame()
 	if !tester.HasText(oldCap) || !tester.HasText(newCap) {
 		t.Fatalf("launcher does not show the effective bindings: %v", tester.Texts())
@@ -203,6 +206,7 @@ func TestPanelShortcutBindingDrivesWindowAndKeyCaps(t *testing.T) {
 	keys.Record(settings.PanelShortcutID(string(first)))
 	keys.Clear()
 	app.Panel.Clear()
+	app.Notify()
 	tester.Frame()
 	if tester.HasText(newCap) || !tester.HasText(string(first)) {
 		t.Fatal("unbinding left a key cap or removed the action")

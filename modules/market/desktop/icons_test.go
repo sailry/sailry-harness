@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package desktop
 
 import (
@@ -10,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/preview"
@@ -47,29 +46,36 @@ func TestDeclaredPackageIcons(t *testing.T) {
 		}
 	}
 	page, mode := 0, theme.Dark
+	scene := ui.NewSignal(0)
 	// Keep the scenic banner still while comparing the plugin icons.
-	tt := ui.NewTesterWith(func(c *ui.Context) {
+	tt := ui.NewTesterWith(func() {
+		c := ui.Current()
 		i18n.Bind(c, testCatalog)
-		theme.Apply(c, "", mode)
-		p := theme.Of(c)
-		ui.Column(c).Fill().Background(p.Background).TextColor(p.Foreground).Children(func() {
-			switch page {
-			case 0:
-				r.render(c, s.MarketScope())
-			case 1:
-				settings.Page(c, s, nil, settings.Look{})
-			default:
-				ui.Column(c.Key("details")).Width(520).Grow(1).Children(func() { settings.DetailsPanel(c, s) })
-			}
+		ui.DynamicOn(scene.Get, func(int) {
+			theme.Apply(c, "", mode)
+			p := theme.Of(c)
+			ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(p.Background), style.TextColor(p.Foreground)).Children(func() {
+				switch page {
+				case 0:
+					r.render(c, s)
+				case 1:
+					settings.Page(c, s, nil, settings.Look{})
+				default:
+					ui.Column().Key("details").Style(style.Width(520), style.Grow(1)).Children(func() { settings.DetailsPanel(c, s) })
+				}
+			})
 		})
 	}, 900, 2500, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true, ReduceMotion: true}})
+	t.Cleanup(tt.Close)
 	tt.SetLocale("zh-CN")
 	shots := t.TempDir()
 	settle := func() {
+		scene.Set(page*10 + int(mode))
+		s.Refresh()
 		t.Helper()
 		tt.Frame()
 		for range 400 {
-			if !tt.FramePending() {
+			if !tt.FrameRequested() {
 				return
 			}
 			tt.Advance(50 * time.Millisecond)
@@ -245,12 +251,12 @@ func TestDeclaredPackageIcons(t *testing.T) {
 			return string(pixels)
 		}
 		rest := pose()
-		tt.Move(inner.X+140, inner.Y+10)
+		tt.MoveTo(ui.Point{X: inner.X + 140, Y: inner.Y + 10})
 		settle()
 		if pose() != rest {
 			t.Error("the icon of a hovered card is not its icon at rest")
 		}
-		tt.Move(2, 2)
+		tt.MoveTo(ui.Point{X: 2, Y: 2})
 		if mark(subject.Name) != drawn {
 			t.Error("the icon changed after the pointer left its card")
 		}

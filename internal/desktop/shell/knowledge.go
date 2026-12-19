@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package shell
 
 import (
@@ -60,7 +58,7 @@ type Reading struct {
 }
 
 // ShowKnowledge opens the viewer on a page read from a Node.
-func (a *App) ShowKnowledge(r *Reading) { a.reading = &CitationView{Open: true, Live: r} }
+func (a *App) ShowKnowledge(r *Reading) { a.reading = &CitationView{Open: true, Live: r}; a.Notify() }
 
 // CloseKnowledge releases a restricted projection, including text held by a
 // callback that still refers to the old page.
@@ -69,6 +67,7 @@ func (a *App) CloseKnowledge() {
 		*a.reading.Live = Reading{}
 	}
 	a.reading = nil
+	a.Notify()
 }
 
 // Reading is the live page the viewer shows, nil once it is closed.
@@ -138,6 +137,7 @@ func (a *App) openKnowledge(c *ui.Context, node, link string) {
 	for _, ct := range a.Data.Citations {
 		if ct.Link == link {
 			a.reading = &CitationView{Open: true, Citation: ct}
+			a.Notify()
 			return
 		}
 	}
@@ -146,18 +146,48 @@ func (a *App) openKnowledge(c *ui.Context, node, link string) {
 
 // overlays are the window-level dialogs and viewers, independent of the page.
 func (a *App) overlays(c *ui.Context) {
-	sidebar.Dialogs(c, a.Sidebar)
+	// Demo swaps the sidebar. Keep independent overlays mounted, and keep
+	// the picker's later position so a nested picker stays above its dialog.
+	currentSidebar := func() *sidebar.State { a.Observe(); return a.Sidebar }
+	ui.DynamicOn(currentSidebar, func(s *sidebar.State) { sidebar.Dialogs(c, s) })
 	a.searchOverlay(c)
-	if r := a.reading; r != nil && r.Open && a.citationRenderer != nil {
-		a.citationRenderer(c, r)
+	// The controller may update a live page without replacing the reader.
+	// Only those values (not a sidebar swap) change the rendered citation.
+	type citationPage struct {
+		view                                    *CitationView
+		live                                    *Reading
+		page                                    int
+		open, first, last, pending, unavailable bool
+		title, host, path, position, text       string
+	}
+	ui.DynamicOn(func() citationPage {
+		a.Observe()
+		r := a.reading
+		if r == nil || a.citationRenderer == nil {
+			return citationPage{}
+		}
+		p := citationPage{view: r, live: r.Live, page: r.Page, open: r.Open}
+		if live := r.Live; live != nil {
+			p.first, p.last, p.pending, p.unavailable = live.First, live.Last, live.Pending, live.Unavailable
+			p.title, p.host, p.path, p.position, p.text = live.Title, live.Host, live.Path, live.Position, live.Text
+		}
+		return p
+	}, func(p citationPage) {
+		r := p.view
+		if r == nil {
+			return
+		}
+		if r.Open {
+			a.citationRenderer(c, r)
+		}
 		if !r.Open && a.reading == r {
 			a.CloseKnowledge()
 		}
-	}
+	})
 	a.downloadDialog(c)
 	a.welcome(c)
 	a.selectionDialog(c)
 	a.closeDialog(c)
 	// The file picker opens from other dialogs, so it is built after them.
-	a.Sidebar.Picker.View(c)
+	ui.DynamicOn(currentSidebar, func(s *sidebar.State) { s.Picker.View(c) })
 }

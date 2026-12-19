@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package shell
 
 import (
@@ -9,6 +7,7 @@ import (
 	"maps"
 	"slices"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/composer"
 	"github.com/sailry/sailry-harness/internal/desktop/conversation"
@@ -346,7 +345,7 @@ func (a *App) projectRowBadge(c *ui.Context, project *viewmodel.Project) string 
 	for _, page := range a.nativePages {
 		binding := a.nativeWindowBindings[page.Page]
 		if binding.ProjectRowBadge != nil && (!a.DemoOn() || page.SupportsDemo) {
-			if label := binding.ProjectRowBadge(c.Key(page.Page), project); label != "" {
+			if label := binding.ProjectRowBadge(c, project); label != "" {
 				if description != "" {
 					description += ", "
 				}
@@ -364,10 +363,12 @@ func (a *App) projectMenuActions(c *ui.Context, menu *ui.Menu, project *viewmode
 			continue
 		}
 		entry := binding.ProjectMenuEntry(c, project)
-		if entry.Run != nil && menu.Item(entry.Label).Chosen() {
-			a.Navigate(page.Page)
-			a.sidebarPage = page.Page
-			entry.Run()
+		if entry.Run != nil {
+			menu.Item(entry.Label).OnClick(a.action(func() {
+				a.Navigate(page.Page)
+				a.sidebarPage = page.Page
+				entry.Run()
+			}))
 		}
 	}
 }
@@ -380,9 +381,11 @@ func (a *App) sessionMenuActions(c *ui.Context, menu *ui.Menu, target sidebar.Se
 			continue
 		}
 		entry := binding.SessionMenuEntry(c, target)
-		if entry.Run != nil && menu.Item(entry.Label).Chosen() {
-			entry.Run()
-			a.Navigate(page.Page)
+		if entry.Run != nil {
+			menu.Item(entry.Label).OnClick(a.action(func() {
+				entry.Run()
+				a.Navigate(page.Page)
+			}))
 		}
 	}
 }
@@ -528,7 +531,7 @@ func (a *App) installPages(assembly Assembly) {
 	if a.Preview {
 		activity := Feature{ID: string(ActivityPage), Icon: icons.Grid, Label: "activity", DefaultPinned: true}
 		a.nativePages = append(a.nativePages, NativePage{Page: ActivityPage, Feature: activity, Render: func(c *ui.Context, _ *App) {
-			kit.Result(c, kit.ResultProps{Icon: activity.Icon, Title: i18n.T(c, activity.Label), SubTitle: i18n.T(c, "unavailable")}).Grow(1).Justify(ui.Center)
+			kit.Result(c, kit.ResultProps{Icon: activity.Icon, Title: i18n.T(c, activity.Label), SubTitle: i18n.T(c, "unavailable")}).Style(s.Grow(1), s.Justify(s.Center))
 		}})
 	}
 	for _, p := range assembly.WorkspacePages {
@@ -632,7 +635,7 @@ func (a *App) OutputDestinations(context OutputContext) func(*ui.Context) {
 			return func(c *ui.Context) {
 				for _, page := range a.nativePages {
 					if render := page.OutputDestination; render != nil {
-						render(c.Key(string(page.Page)), context)
+						render(c, context)
 					}
 				}
 			}

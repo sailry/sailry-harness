@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package live
 
 import (
@@ -13,6 +11,7 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/composer"
 	"github.com/sailry/sailry-harness/internal/desktop/conversation"
 	"github.com/sailry/sailry-harness/internal/desktop/shell"
+	"github.com/sailry/sailry-harness/internal/desktop/uitest"
 	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
 	"github.com/sailry/sailry-harness/internal/link"
 	"github.com/sailry/sailry-harness/internal/protocol"
@@ -40,19 +39,23 @@ func BenchmarkDelegationRedraw(b *testing.B) {
 		cv.Turns = []conversation.Turn{{Reply: conversation.Reply{Blocks: []conversation.Block{block}}}}
 		var activity composer.Context
 		var overview *composer.Overview
-		frame := ui.NewTester(func(c *ui.Context) {
-			r.beginConversationFrame()
-			r.conversationSeen[history.Page.Session] = true
-			r.projectChildComposer(cv, r.App.Composer(cv.ID), &activity, c.Locale())
-			overview = r.sessionOverview(c, cv)
-			r.finishConversationFrame()
-		}, 520, 400)
+		frame := uitest.New(func(c *ui.Context) {
+			r.App.BindSession(cv.ID, func() {
+				r.beginConversationFrame()
+				r.conversationSeen[history.Page.Session] = true
+				r.projectChildComposer(cv, r.App.Composer(cv.ID), &activity, c.Locale())
+				overview = r.sessionOverview(c, cv)
+				r.finishConversationFrame()
+			})
+		}, 520, 400, 1, "", ui.TesterOptions{})
+		defer frame.Close()
 		frame.Frame()
 		if len(activity.Activity.Children) != 1 || len(overview.Children) != 1 {
 			b.Fatal("the fixture should display one running child")
 		}
 		b.ReportAllocs()
 		for b.Loop() {
+			r.App.NotifySession(cv.ID)
 			frame.Frame()
 		}
 	})
@@ -68,19 +71,23 @@ func BenchmarkDelegationRedraw(b *testing.B) {
 		}
 		var ctx composer.Context
 		listed := []composer.Approval{{ID: approval.ID.String(), Title: call.Name}}
-		frame := ui.NewTester(func(c *ui.Context) {
-			r.beginConversationFrame()
-			r.conversationSeen[history.Page.Session] = true
-			ctx.Interactions.Approvals = listed
-			r.projectInteractionStates(cv, &ctx, c.Locale())
-			r.finishConversationFrame()
-		}, 520, 400)
+		frame := uitest.New(func(c *ui.Context) {
+			r.App.BindSession(cv.ID, func() {
+				r.beginConversationFrame()
+				r.conversationSeen[history.Page.Session] = true
+				ctx.Interactions.Approvals = listed
+				r.projectInteractionStates(cv, &ctx, c.Locale())
+				r.finishConversationFrame()
+			})
+		}, 520, 400, 1, "", ui.TesterOptions{})
+		defer frame.Close()
 		frame.Frame()
 		if len(ctx.Interactions.Approvals) != 1 || ctx.Interactions.Approvals[0].Title != "Approval details" {
 			b.Fatalf("the fixture should display loaded approval details: %+v", ctx.Interactions.Approvals)
 		}
 		b.ReportAllocs()
 		for b.Loop() {
+			r.App.NotifySession(cv.ID)
 			frame.Frame()
 		}
 	})

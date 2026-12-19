@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package desktop
 
 import (
@@ -11,6 +9,7 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/preview"
 	"github.com/sailry/sailry-harness/internal/desktop/settings"
+	"github.com/sailry/sailry-harness/internal/desktop/uitest"
 	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
 )
 
@@ -19,11 +18,11 @@ func TestProviderEditor(t *testing.T) {
 	t.Run("keyless methods have their own group", func(t *testing.T) {
 		m := testController()
 		m.Brands = []preview.Brand{{ID: "cli", Name: "CLI", Methods: []preview.Method{{ID: "local", Auth: preview.AuthNone}}}}
-		tester := ui.NewTester(func(c *ui.Context) {
+		tester := uitest.New(func(c *ui.Context) {
 			i18n.Bind(c, testCatalog)
 			brandPicker(c, m, "", nil, nil)
-		}, 900, 900)
-		tester.SetLocale("en")
+		}, 900, 900, 1, "en", ui.TesterOptions{})
+		t.Cleanup(tester.Close)
 		tester.Frame()
 		labels := tester.Texts()
 		if !slices.Contains(labels, testCatalog.In("en", "provider_access_no_key")) || slices.Contains(labels, testCatalog.In("en", "provider_access_key")) {
@@ -45,11 +44,11 @@ func TestProviderEditor(t *testing.T) {
 			{ID: "codebuddy", Name: "CodeBuddy International", Login: "provider_access_login", Access: "provider_access_login"},
 		}}}
 		m.provider.add(m)
-		tester := ui.NewTesterWith(func(c *ui.Context) {
+		tester := uitest.New(func(c *ui.Context) {
 			i18n.Bind(c, testCatalog)
 			providerEditorDialog(c, m)
-		}, 900, 900, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
-		tester.SetLocale("en")
+		}, 900, 900, 1, "en", ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
+		t.Cleanup(tester.Close)
 		tester.Frame()
 		tester.Advance(time.Second)
 		if !tester.HasText("WorkBuddy") || tester.HasText("WorkBuddy China") || tester.HasText("CodeBuddy International") {
@@ -241,16 +240,18 @@ func TestProviderEditor(t *testing.T) {
 		key := preview.Method{ID: "key", Name: "Key", Access: "provider_access_key", Routes: []preview.Route{{ID: "key/0", API: "responses", Endpoint: "https://key.example/v1"}}}
 		m.Brands = append(m.Brands, preview.Brand{ID: "fixture", Name: "Fixture", Methods: []preview.Method{chatgpt, copilot, key}})
 		e := &m.provider
-		tester := ui.NewTester(func(c *ui.Context) {
+		tester := uitest.New(func(c *ui.Context) {
 			i18n.Bind(c, testCatalog)
 			providerEditorDialog(c, m)
-		}, 900, 900)
+		}, 900, 900, 1, "", ui.TesterOptions{})
+		t.Cleanup(tester.Close)
 		labels := []string{"provider_oauth_catalog_version", "provider_oauth_user_agent", "provider_oauth_editor_version", "provider_oauth_editor_plugin_version"}
 		// shown checks the fields the open form offers against want, where
 		// "" is a field that must be absent.
 		shown := func(name string, want [4]string) {
 			t.Helper()
 			e.advanced = true
+			m.updateEditor()
 			tester.Frame()
 			for i, label := range labels {
 				field, ok := tester.AccessByRole(ui.RoleTextField, testCatalog.In("en", label))
@@ -275,6 +276,7 @@ func TestProviderEditor(t *testing.T) {
 			t.Errorf("an API key method kept settings %q", e.oauth)
 		}
 		e.advanced = true
+		m.updateEditor()
 		tester.Frame()
 		if _, ok := tester.AccessByRole(ui.RoleTextField, testCatalog.In("en", "provider_oauth_user_agent")); ok {
 			t.Error("an API key method offers advanced sign-in settings")
@@ -318,16 +320,19 @@ func TestProviderEditor(t *testing.T) {
 		if !e.azure() || e.apiVersion != "2024-06-01" {
 			t.Errorf("edit opened azure %v on version %q", e.azure(), e.apiVersion)
 		}
-		tester := ui.NewTester(func(c *ui.Context) {
+		tester := uitest.New(func(c *ui.Context) {
 			i18n.Bind(c, testCatalog)
 			providerEditorDialog(c, m)
-		}, 900, 900)
+		}, 900, 900, 1, "", ui.TesterOptions{})
+		t.Cleanup(tester.Close)
+		m.updateEditor()
 		tester.Frame()
 		version, ok := tester.AccessByRole(ui.RoleTextField, testCatalog.In("en", "provider_api_version"))
 		if !ok || version.Value != "2024-06-01" {
 			t.Errorf("the form's version field is %+v, %v", version, ok)
 		}
 		e.models = []modelDraft{{id: "deployment", context: "128000", open: true}}
+		m.updateEditor()
 		tester.Frame()
 		if _, ok := tester.AccessByRole(ui.RoleTextField, testCatalog.In("en", "provider_deployment_id")); !ok {
 			t.Error("an Azure model is not named by its deployment")
@@ -335,6 +340,7 @@ func TestProviderEditor(t *testing.T) {
 		other := preview.Channel{ID: "other", Name: "Other", Method: "x", API: "chat_completions", Endpoint: "https://other.example/v1", KeySet: true, Models: []preview.ChannelModel{{ID: "a", Context: 128000}}}
 		e.edit(m, &other)
 		e.models[0].open = true
+		m.updateEditor()
 		tester.Frame()
 		if _, ok := tester.AccessByRole(ui.RoleTextField, testCatalog.In("en", "provider_api_version")); ok || e.apiVersion != "" {
 			t.Errorf("another API asks for a version (%q)", e.apiVersion)
@@ -352,10 +358,11 @@ func TestProviderEditor(t *testing.T) {
 		var saved []settings.ProviderDraft
 		m.ProviderActions.Save = func(d settings.ProviderDraft, _ func(settings.ProviderSaveResult)) { saved = append(saved, d) }
 		e := &m.provider
-		tester := ui.NewTester(func(c *ui.Context) {
+		tester := uitest.New(func(c *ui.Context) {
 			i18n.Bind(c, testCatalog)
 			providerEditorDialog(c, m)
-		}, 900, 900)
+		}, 900, 900, 1, "", ui.TesterOptions{})
+		t.Cleanup(tester.Close)
 		field := func(key string) (ui.AccessInfo, bool) {
 			return tester.AccessByRole(ui.RoleTextField, testCatalog.In("en", key))
 		}
@@ -366,6 +373,7 @@ func TestProviderEditor(t *testing.T) {
 		if e.region != "us-east-1" {
 			t.Fatalf("a new Bedrock form starts in region %q", e.region)
 		}
+		m.updateEditor()
 		tester.Frame()
 		if region, ok := field("provider_region"); !ok || region.Value != "us-east-1" {
 			t.Errorf("the Bedrock region field is %+v, %v", region, ok)
@@ -392,6 +400,7 @@ func TestProviderEditor(t *testing.T) {
 		vertex := preview.Method{ID: "vertex", Name: "Vertex AI", Access: "provider_access_endpoint", Keyed: true, Routes: []preview.Route{{ID: "vertex/0", API: "vertex_ai", Custom: true}}}
 		e.add(m)
 		e.configure(vertex)
+		m.updateEditor()
 		tester.Frame()
 		for _, key := range []string{"provider_project", "provider_location", "provider_service_account"} {
 			if _, ok := field(key); !ok {
@@ -416,6 +425,7 @@ func TestProviderEditor(t *testing.T) {
 		// A saved channel opens on its own settings.
 		ch := preview.Channel{ID: "saved", Name: "Saved", Method: "vertex/0", API: "vertex_ai", Endpoint: "https://aiplatform.googleapis.com", Project: "other-proj", Location: "global", KeySet: true}
 		e.edit(m, &ch)
+		m.updateEditor()
 		tester.Frame()
 		if project, ok := field("provider_project"); !ok || project.Value != "other-proj" || e.location != "global" {
 			t.Errorf("edit opened project %+v, %v at %q", project, ok, e.location)
@@ -477,16 +487,16 @@ func TestProviderEditor(t *testing.T) {
 		m := testController()
 		m.provider = providerEditor{open: true, step: stepConfigure, name: "Provider", keySet: true,
 			models: []modelDraft{{open: true, id: "model", efforts: []string{"low", "medium", "high"}, def: 1}}}
-		tt := ui.NewTesterWith(func(c *ui.Context) {
+		tt := uitest.New(func(c *ui.Context) {
 			i18n.Bind(c, testCatalog)
 			providerEditorDialog(c, m)
-		}, 900, 900, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
-		tt.SetLocale("en")
+		}, 900, 900, 1, "en", ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
+		t.Cleanup(tt.Close)
 		tt.Frame()
 		tt.Advance(time.Second)
 		for _, x := range tt.AccessAll() {
 			if x.Role == ui.RoleButton && x.Name == testCatalog.In("en", "settings_delete") {
-				tt.ClickAt(x.Bounds.X+x.Bounds.W/2, x.Bounds.Y+x.Bounds.H/2)
+				tt.ClickAt(x.Bounds.Center())
 				break
 			}
 		}
@@ -509,18 +519,18 @@ func TestProviderEditor(t *testing.T) {
 		e.keySet = true
 		e.models = draftsOf([]preview.ChannelModel{{ID: "quick-smart-think", Context: 400000, Tools: true}})
 		e.models[0].open = true
-		tt := ui.NewTesterWith(func(c *ui.Context) {
+		tt := uitest.New(func(c *ui.Context) {
 			i18n.Bind(c, testCatalog)
 			providerEditorDialog(c, m)
-		}, 900, 900, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
-		tt.SetLocale("en")
+		}, 900, 900, 1, "en", ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
+		t.Cleanup(tt.Close)
 		tt.Frame()
 		tt.Advance(time.Second)
 		field, ok := tt.AccessByRole(ui.RoleTextField, testCatalog.In("en", "provider_effort_placeholder"))
 		if !ok {
 			t.Fatalf("saved model without efforts hid the effort input: %q", tt.Texts())
 		}
-		tt.ClickAt(field.Bounds.X+field.Bounds.W/2, field.Bounds.Y+field.Bounds.H/2)
+		tt.ClickAt(field.Bounds.Center())
 		tt.Type("low,")
 		tt.Frame()
 		tt.Type("high")
@@ -552,11 +562,11 @@ func TestProviderEditor(t *testing.T) {
 		for i := range m.provider.models {
 			m.provider.models[i].open = true
 		}
-		tt := ui.NewTesterWith(func(c *ui.Context) {
+		tt := uitest.New(func(c *ui.Context) {
 			i18n.Bind(c, testCatalog)
 			providerEditorDialog(c, m)
-		}, 900, 1400, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
-		tt.SetLocale("en")
+		}, 900, 1400, 1, "en", ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
+		t.Cleanup(tt.Close)
 		tt.Frame()
 		tt.Advance(time.Second)
 		if texts := tt.Texts(); slices.Contains(texts, "Native outputs") || slices.Contains(texts, "Text, Audio") {
@@ -587,7 +597,7 @@ func TestProviderEditor(t *testing.T) {
 		click := func(model, box int) {
 			t.Helper()
 			_, at := boxes(model)
-			tt.ClickAt(at[box].Bounds.X+at[box].Bounds.H/2, at[box].Bounds.Y+at[box].Bounds.H/2)
+			tt.ClickAt(ui.Point{X: at[box].Bounds.X + at[box].Bounds.H/2, Y: at[box].Bounds.Y + at[box].Bounds.H/2})
 			tt.Frame()
 		}
 		if got, _ := boxes(0); got != [6]bool{false, true, false, true, false, true} {
@@ -613,7 +623,7 @@ func TestProviderEditor(t *testing.T) {
 		click(0, 2)
 		// A model without the hosted tool generates by the endpoint.
 		// Reveal the second expanded model in the independently scrolling pane.
-		tt.Scroll(220, 700, 0, 900)
+		tt.Scroll(ui.Point{X: 220, Y: 700}, 0, 900)
 		tt.Advance(time.Second)
 		tt.Frame()
 		click(1, 3)
@@ -654,14 +664,14 @@ func TestProviderEditor(t *testing.T) {
 // and remove are the i18n keys of a row's input and remove button.
 func undoAfterRemove(t *testing.T, draw func(*ui.Context), field, remove string, height int) {
 	t.Helper()
-	tt := ui.NewTesterWith(func(c *ui.Context) {
+	tt := uitest.New(func(c *ui.Context) {
 		i18n.Bind(c, testCatalog)
 		draw(c)
-	}, 900, height, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
-	tt.SetLocale("en")
+	}, 900, height, 1, "en", ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
+	t.Cleanup(tt.Close)
 	tt.Frame()
 	tt.Advance(time.Second)
-	named := func(role ui.Role, key string) (found []ui.Rect) {
+	named := func(role ui.AccessRole, key string) (found []ui.Rect) {
 		for _, x := range tt.AccessAll() {
 			if x.Role == role && x.Name == testCatalog.In("en", key) {
 				found = append(found, x.Bounds)
@@ -669,7 +679,7 @@ func undoAfterRemove(t *testing.T, draw func(*ui.Context), field, remove string,
 		}
 		return found
 	}
-	at := func(r ui.Rect) { tt.ClickAt(r.X+r.W/2, r.Y+r.H/2) }
+	at := func(r ui.Rect) { tt.ClickAt(r.Center()) }
 	inputs := named(ui.RoleTextField, field)
 	if len(inputs) != 2 {
 		t.Fatalf("%d %s inputs: %q", len(inputs), field, tt.Texts())
@@ -677,7 +687,7 @@ func undoAfterRemove(t *testing.T, draw func(*ui.Context), field, remove string,
 	at(inputs[0])
 	tt.Type("first")
 	scroll := func(dy float32) {
-		tt.Scroll(inputs[0].X+20, float32(height)/2, 0, dy)
+		tt.Scroll(ui.Point{X: inputs[0].X + 20, Y: float32(height) / 2}, 0, dy)
 		tt.Advance(time.Second)
 		tt.Frame()
 	}
@@ -688,13 +698,13 @@ func undoAfterRemove(t *testing.T, draw func(*ui.Context), field, remove string,
 	if buttons := named(ui.RoleButton, remove); len(buttons) > 0 {
 		at(buttons[0])
 	} else {
-		// A list row is a button that takes its title for its name, and its
+		// The expanded row keeps its title while its ID is edited. Its
 		// remove action is the 28 DIP button at its end, 16 from the edge.
-		row, ok := tt.AccessByRole(ui.RoleButton, "first")
+		row, ok := tt.AccessByRole(ui.RoleButton, testCatalog.In("en", "provider_new_model"))
 		if !ok {
-			t.Fatalf("no %s button and no row named by its text", remove)
+			t.Fatalf("no %s button or expanded model row", remove)
 		}
-		tt.ClickAt(row.Bounds.X+row.Bounds.W-30, row.Bounds.Y+row.Bounds.H/2)
+		tt.ClickAt(ui.Point{X: row.Bounds.X + row.Bounds.W - 30, Y: row.Bounds.Y + row.Bounds.H/2})
 	}
 	tt.Frame()
 	inputs = named(ui.RoleTextField, field)

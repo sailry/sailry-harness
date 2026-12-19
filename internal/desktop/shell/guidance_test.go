@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package shell
 
 import (
@@ -39,7 +37,7 @@ func unfoldQueue(t *testing.T, tt *ui.Tester) {
 					name = i18n.In(locale, "queue_messages_one")
 				}
 				if e.Name == name {
-					tt.ClickAt(e.Bounds.X+e.Bounds.W/2, e.Bounds.Y+e.Bounds.H/2)
+					tt.ClickAt(ui.Point{X: e.Bounds.X + e.Bounds.W/2, Y: e.Bounds.Y + e.Bounds.H/2})
 					tt.Frame()
 					tt.Advance(300 * time.Millisecond)
 					tt.Frame()
@@ -120,7 +118,7 @@ func TestQueueSendNowGuides(t *testing.T) {
 	if send.Name == "" {
 		t.Fatal("no Send now")
 	}
-	tt.ClickAt(send.Bounds.X+send.Bounds.W/2, send.Bounds.Y+send.Bounds.H/2)
+	tt.ClickAt(ui.Point{X: send.Bounds.X + send.Bounds.W/2, Y: send.Bounds.Y + send.Bounds.H/2})
 	tt.Frame()
 	if !cv.Running() || cv.Queue[0].ID != first || !cv.Queue[0].Guided {
 		t.Fatalf("Send now: running %v, %+v", cv.Running(), cv.Queue)
@@ -132,6 +130,7 @@ func TestQueueSendNowGuides(t *testing.T) {
 		t.Fatalf("an empty Enter did not guide the next message: %+v", cv.Queue)
 	}
 	preview.Stop(cv)
+	a.Notify()
 	tt.Frame()
 	if cv.Queue[0].Guided || cv.Queue[1].Guided {
 		t.Fatalf("the stopped reply kept the guidance: %+v", cv.Queue)

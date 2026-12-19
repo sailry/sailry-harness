@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package shell
 
 import (
@@ -11,6 +9,7 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/composer"
 	"github.com/sailry/sailry-harness/internal/desktop/conversation"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
+	"github.com/sailry/sailry-harness/internal/desktop/uitest"
 	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
 )
 
@@ -43,13 +42,14 @@ func newOverviewLifecycleFixture(t *testing.T, width int) *overviewLifecycleFixt
 			},
 		}
 	}
-	f.tester = ui.NewTesterWith(f.app.View, width, 820, opaque)
-	f.tester.SetLocale("en")
+	f.tester = uitest.New(f.app.View, width, 820, 1, "en", opaque)
+	t.Cleanup(f.tester.Close)
 	f.settle()
 	return f
 }
 
 func (f *overviewLifecycleFixture) settle() {
+	f.app.Notify()
 	for range 4 {
 		f.tester.Frame()
 		f.tester.Advance(200 * time.Millisecond)

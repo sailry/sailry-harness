@@ -1,4 +1,4 @@
-//go:build !sailry_no_speech && !mygo1
+//go:build !sailry_no_speech
 
 package live
 
@@ -11,6 +11,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/composer"
+	"github.com/sailry/sailry-harness/internal/desktop/uitest"
 	"github.com/sailry/sailry-harness/internal/link"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
@@ -103,15 +104,19 @@ func testVoiceClientPipeline(t *testing.T, scenario string) {
 		return base(req)
 	}
 	var action func()
-	tester := ui.NewTester(func(c *ui.Context) {
-		x.c = c
-		drainRuntimeQueue(r, c)
-		if action != nil {
-			fn := action
-			action = nil
-			fn()
-		}
-	}, 480, 320)
+	tester := uitest.New(func(c *ui.Context) {
+		ui.OnFrame(func(ui.Frame) bool {
+			x.c = c
+			drainRuntimeQueue(r, c)
+			if action != nil {
+				fn := action
+				action = nil
+				fn()
+			}
+			return true
+		})
+	}, 480, 320, 1, "", ui.TesterOptions{})
+	t.Cleanup(tester.Close)
 	frame := func(fn func()) { action = fn; tester.Frame(); synctest.Wait() }
 	chat := scenario != "dictate" && scenario != "edited draft"
 	command := func(cmd composer.DictationCommand) { frame(func() { x.apiDictate(&comp.Dictation, cmd) }) }

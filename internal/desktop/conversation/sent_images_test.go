@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package conversation_test
 
 import (
@@ -8,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	st "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/conversation"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
@@ -19,11 +18,15 @@ func sentBitmap(w, h int) *ui.Bitmap { return ui.NewBitmap(image.NewRGBA(image.R
 
 // sentTester draws the user turns *turns holds through the transcript, as the
 // live window does, with the resolvers sess gives.
-func sentTester(turns *[]conversation.Turn, sess *conversation.Session) *ui.Tester {
+func sentTester(turns *[]conversation.Turn, sess *conversation.Session, refresh ...*func()) *ui.Tester {
 	s := conversation.New()
-	tt := ui.NewTester(func(c *ui.Context) {
+	if len(refresh) > 0 {
+		*refresh[0] = func() { s.UpdateSession("session", *turns, sess, noActions{}) }
+	}
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		theme.Apply(c, "", theme.Light)
-		ui.Column(c).Fill().Children(func() { conversation.View(c, s, "session", *turns, sess, noActions{}) })
+		ui.Column().Style(st.Size(st.Fill)).Children(func() { conversation.View(c, s, "session", *turns, sess, noActions{}) })
 	}, sentWidth, sentHeight)
 	tt.SetLocale("en")
 	tt.Frame()
@@ -33,7 +36,7 @@ func sentTester(turns *[]conversation.Turn, sess *conversation.Session) *ui.Test
 
 func sentTile(t *testing.T, tt *ui.Tester, name string) ui.Rect {
 	t.Helper()
-	tile, ok := tt.Access(name)
+	tile, ok := tt.AccessNamed(name)
 	if !ok {
 		t.Fatalf("no picture %q: %q", name, tt.Texts())
 	}
@@ -110,12 +113,14 @@ func TestSentSmallPictureNotEnlarged(t *testing.T) {
 	turns := []conversation.Turn{{ID: "user", User: "Small", Images: []conversation.Image{
 		{ID: "known", Name: "known.png", Width: 32, Height: 24, Source: sentBitmap(32, 24)},
 	}}}
-	tt := sentTester(&turns, sentSession(nil, nil))
+	var publish func()
+	tt := sentTester(&turns, sentSession(nil, nil), &publish)
 	sentSize(t, tt, "known.png", 32, 24)
 
 	turns = []conversation.Turn{{ID: "user", User: "Small", Images: []conversation.Image{
 		{ID: "decoded", Name: "decoded.png", Source: sentBitmap(40, 30)},
 	}}}
+	publish()
 	tt.Frame()
 	tt.Frame()
 	sentSize(t, tt, "decoded.png", 40, 30)
@@ -123,6 +128,7 @@ func TestSentSmallPictureNotEnlarged(t *testing.T) {
 	turns = []conversation.Turn{{ID: "user", User: "Large", Images: []conversation.Image{
 		{ID: "large", Name: "large.png", Width: 1600, Height: 1200, Source: sentBitmap(1600, 1200)},
 	}}}
+	publish()
 	tt.Frame()
 	tt.Frame()
 	sentSize(t, tt, "large.png", 240, 180)
@@ -139,13 +145,15 @@ func TestSentPictureHandoff(t *testing.T) {
 	facts := map[string]conversation.Image{"picture": {Width: 400, Height: 300, OriginalRevision: "original"}}
 	var thumbnail ui.ImageSource
 	requested := 0
-	tt := sentTester(&turns, sentSession(facts, func(conversation.Image) ui.ImageSource { requested++; return thumbnail }))
+	var publish func()
+	tt := sentTester(&turns, sentSession(facts, func(conversation.Image) ui.ImageSource { requested++; return thumbnail }), &publish)
 	sentSize(t, tt, "picture.png", 240, 180)
 	if requested != 0 {
 		t.Fatal("a preview with its pixels requested the entry's thumbnail")
 	}
 
 	turns = []conversation.Turn{{ID: "turn", User: "Look", Images: []conversation.Image{{ID: "picture", Name: "picture.png"}}}}
+	publish()
 	// Each frame of the handoff keeps the preview's size: no 48-DIP gap.
 	tt.Frame()
 	sentSize(t, tt, "picture.png", 240, 180)
@@ -155,6 +163,7 @@ func TestSentPictureHandoff(t *testing.T) {
 		t.Fatal("the user entry did not request its thumbnail in view")
 	}
 	thumbnail = sentBitmap(480, 360)
+	publish()
 	tt.Frame()
 	tt.Frame()
 	sentSize(t, tt, "picture.png", 240, 180)

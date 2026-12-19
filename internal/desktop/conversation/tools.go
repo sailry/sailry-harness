@@ -1,15 +1,15 @@
-//go:build !mygo1
-
 package conversation
 
 import (
 	"cmp"
 	"context"
 	"fmt"
+	"runtime"
 	"slices"
 	"strings"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
@@ -19,7 +19,7 @@ import (
 )
 
 // rowColor is the color of a row's icon and label, first match winning.
-func rowColor(p *theme.Palette, call Call, hovered bool) ui.Color {
+func rowColor(p *theme.Palette, call Call, hovered bool) style.Color {
 	switch {
 	case call.Failed:
 		return p.Danger
@@ -29,11 +29,36 @@ func rowColor(p *theme.Palette, call Call, hovered bool) ui.Color {
 	return activityInk(p, hovered)
 }
 
-func activityInk(p *theme.Palette, hovered bool) ui.Color {
+func activityInk(p *theme.Palette, hovered bool) style.Color {
 	if hovered {
 		return p.HeadingInk()
 	}
 	return p.SecondaryInk()
+}
+
+// A scroller snaps its offset to a device pixel at paint time. That can
+// leave the row at a fractional pixel even when Bounds reports a whole DIP.
+// Icons round to nearest; align them to the same pixel as the text baseline
+// (Core Text rounds up, Pango down). Opposite margins preserve row height.
+func toolGlyph(c *ui.Context, icon ui.Element, size, glyph float32, wrap bool) {
+	var top float32
+	if wrap {
+		// Icon centers itself even inside a top-aligned row.
+		icon.Style(style.AlignSelf(style.Start))
+		top = (rowHeight(size) - glyph) / 2
+	}
+	icon.Style(style.Dynamic(func() style.Attr {
+		var shift float32
+		switch runtime.GOOS {
+		case "darwin":
+			// MyGo rounds SVG edges with +.001 and Core Text baselines with -.001.
+			shift = .5 - 2e-3
+		case "linux":
+			shift = -.5
+		}
+		shift /= c.Scale().Get() * c.Zoom()
+		return style.Margin(top+shift, 0, -shift, 0)
+	}))
 }
 
 // summary builds a row's content: status icon, label, input detail and caret.
@@ -56,13 +81,11 @@ func summary(c *ui.Context, call Call, hovered, caret, open bool, sw *kit.Sweep)
 	// so the slot is never empty as a row's calls start and settle.
 	var ic ui.Element
 	if call.Running && quiet {
-		ic = runningMark(c, size).Transition(glyphFade)
+		ic = runningMark(c, size).Style(glyphFade)
 	} else {
-		ic = ui.Icon(c.Key(fmt.Sprintf("icon-%s-%t", call.Icon, call.Pending)), icon).FontSize(rowIcon(size)).Shrink(0).TextColor(color).Transition(glyphFade)
+		ic = ui.Icon(icon).Key(fmt.Sprintf("icon-%s-%t", call.Icon, call.Pending)).Style(style.FontSize(rowIcon(size)), style.Shrink(0), style.TextColor(color)).Style(glyphFade)
 	}
-	if call.wrap {
-		ic.Margin((rowHeight(size)-rowIcon(size))/2, 0, 0, 0)
-	}
+	toolGlyph(c, ic, size, rowIcon(size), call.wrap)
 	label := call.Label
 	if label == "" && call.LabelKey != "" {
 		label = i18n.T(c, call.LabelKey)
@@ -72,13 +95,13 @@ func summary(c *ui.Context, call Call, hovered, caret, open bool, sw *kit.Sweep)
 	case label != "" && (shimmer || !call.wrap):
 		// Laid out as the sweep draws it (kit.Sweep.Text), running or not,
 		// so the label stays where it is when the row settles.
-		span := ui.Span{Text: label, Size: size, Color: color}
-		t := levelSpan(c, ui.RichText(c, span).SingleLine().Shrink(0), span, size, call.wrap)
+		span := ui.Span{Text: label, Style: style.Of(style.FontSize(size), style.TextColor(color))}
+		t := levelSpan(c, ui.Spans([]ui.Span{span}).Style(style.SingleLine(true), style.Shrink(0)), span, size, call.wrap)
 		if shimmer {
 			sw.Text(c, t, span)
 		}
 	case call.wrap:
-		level(c, ui.Text(c, label).FontSize(size).Grow(1).Shrink(1).MinWidth(0).TextColor(color), size, true, label)
+		level(c, ui.Text(label).Style(style.FontSize(size), style.Grow(1), style.Shrink(1), style.MinWidth(0), style.TextColor(color)), size, true, label)
 	}
 	// A tool's count follows its label, which its calls share, so it stays
 	// put as the detail after it changes length with each call.
@@ -87,28 +110,28 @@ func summary(c *ui.Context, call Call, hovered, caret, open bool, sw *kit.Sweep)
 	}
 	detail, code := call.Detail, call.Code
 	if detail != "" {
-		span := ui.Span{Text: detail, Size: size, Color: color}
+		span := ui.Span{Text: detail, Style: style.Of(style.FontSize(size), style.TextColor(color))}
 		if code {
-			span.Font, span.Size = "monospace", size
+			span.Style = style.Of(span.Style, style.Font("monospace"))
 		}
 		// Laid out as the sweep draws it, on the label's baseline.
 		// A row's new detail, keyed by its text, comes up from a dim start
 		// (detailEnter), under its sweep too; a steady one, a concise row's
 		// sum, updates in place as it counts.
 		fade := !call.steady
-		dc := c.Key("detail")
+		dc := "detail"
 		if fade {
-			dc = c.Key("detail-" + detail)
+			dc = "detail-" + detail
 		}
-		d := ui.RichText(dc, span).SingleLine().Grow(1).Shrink(1).MinWidth(0)
+		d := ui.Spans([]ui.Span{span}).Key(dc).Style(style.SingleLine(true), style.Grow(1), style.Shrink(1), style.MinWidth(0))
 		if fade {
-			d.Transition(detailEnter)
+			d.Style(detailEnter)
 		} else {
-			d.Transition(rowGlide)
+			d.Style(rowGlide)
 		}
 		d = levelSpan(c, d, span, size, call.wrap)
 		if code {
-			d.MaxWidth(detailMax)
+			d.Style(style.MaxWidth(detailMax))
 		}
 		if shimmer {
 			sw.Text(c, d, span)
@@ -125,10 +148,8 @@ func summary(c *ui.Context, call Call, hovered, caret, open bool, sw *kit.Sweep)
 		if open {
 			chevron = icons.ChevronDown
 		}
-		ch := ui.Icon(c, chevron).FontSize(caretSize(size)).Shrink(0).TextColor(color)
-		if call.wrap {
-			ch.Margin((rowHeight(size)-caretSize(size))/2, 0, 0, 0)
-		}
+		ch := ui.Icon(chevron).Style(style.FontSize(caretSize(size)), style.Shrink(0), style.TextColor(color))
+		toolGlyph(c, ch, size, caretSize(size), call.wrap)
 	}
 }
 
@@ -138,21 +159,31 @@ func summary(c *ui.Context, call Call, hovered, caret, open bool, sw *kit.Sweep)
 // the first line (kit.LevelTop).
 func rowSize(e ui.Element, size float32, wrap bool) ui.Element {
 	if wrap {
-		return e.FillWidth().MinHeight(rowHeight(size)).AlignItems(ui.Start)
+		return e.Style(style.Width(style.Fill), style.MinHeight(rowHeight(size)), style.Align(style.Start))
 	}
-	return e.Height(rowHeight(size))
+	return e.Style(style.Height(rowHeight(size)))
+}
+
+// Only a summary's glyphs and label depend on hover. Its button, focus,
+// disclosure rail and pending result stay mounted while the pointer moves.
+func toolHead(row ui.Element, open func() bool, head func(bool, bool, *kit.Sweep)) {
+	hover := ui.NewSignal(false)
+	row.OnHover(hover.Set).Children(func() {
+		ui.Dynamic(func() {
+			sw := &kit.Sweep{}
+			head(hover.Get() || row.FocusVisible(), open != nil && open(), sw)
+			sw.Frame(row)
+		})
+	})
 }
 
 // plain is a row without details: no caret.
 func plain(c *ui.Context, key any, call Call) {
-	row := rowSize(ui.Row(c.Key(key)), textSize(c), call.wrap).Gap(8).MaxWidthPercent(100)
+	row := rowSize(ui.Row().Key(key), textSize(c), call.wrap).Style(style.Gap(8), style.MaxWidth(style.Fill))
 	if !call.wrap {
-		row.AlignSelf(ui.Start)
+		row.Style(style.AlignSelf(style.Start))
 	}
-	hovered := row.Hovered()
-	sw := &kit.Sweep{}
-	row.Children(func() { summary(c, call, hovered, false, false, sw) })
-	sw.Frame(row)
+	toolHead(row, nil, func(hovered, open bool, sw *kit.Sweep) { summary(c, call, hovered, false, false, sw) })
 }
 
 // pathRow is a file a call touched, as a plain row: it opens the file as a
@@ -164,12 +195,9 @@ func (s *State) pathRow(c *ui.Context, path string) {
 		return
 	}
 	session := s.renderSession
-	row := rowSize(ui.ButtonBase(c.Key(path)).Label(path), textSize(c), false).Gap(8).AlignSelf(ui.Start).MaxWidthPercent(100).
-		Justify(ui.Start).Cursor(ui.CursorPointer)
-	hovered := row.Hovered() || row.FocusVisible()
-	sw := &kit.Sweep{}
-	row.Children(func() { summary(c, call, hovered, false, false, sw) }).OnClick(func() { s.follow(c, session, pathLink(path)) })
-	sw.Frame(row)
+	row := rowSize(ui.ButtonBase().Key(path).Label(path), textSize(c), false).Style(style.Gap(8), style.AlignSelf(style.Start), style.MaxWidth(style.Fill), style.Justify(style.Start), style.Cursor(style.CursorPointer))
+	toolHead(row, nil, func(hovered, open bool, sw *kit.Sweep) { summary(c, call, hovered, false, false, sw) })
+	row.OnClick(func() { s.follow(c, session, pathLink(path)) })
 }
 
 // A published document may have no workspace path. Open the captured file
@@ -185,10 +213,10 @@ func (s *State) publicationLinks(c *ui.Context, files []File) {
 	}
 	actions := list.frame.actions
 	for _, file := range files {
-		row := rowSize(ui.ButtonBase(c.Key(file.ID)).Label(file.Path), textSize(c), false).Gap(8).AlignSelf(ui.Start).MaxWidthPercent(100).Justify(ui.Start).Cursor(ui.CursorPointer)
+		row := rowSize(ui.ButtonBase().Key(file.ID).Label(file.Path), textSize(c), false).Style(style.Gap(8), style.AlignSelf(style.Start), style.MaxWidth(style.Fill), style.Justify(style.Start), style.Cursor(style.CursorPointer))
 		row.Children(func() {
-			ui.Image(c, icons.FileTypeIcon(file.Path)).Size(16, 16).Fit(ui.Contain)
-			ui.Text(c, file.Path).FontSize(textSize(c)).SingleLine().TextColor(theme.Of(c).Primary)
+			ui.Image(icons.FileTypeIcon(file.Path)).Fit(ui.Contain).Style(style.Size(16))
+			ui.Text(file.Path).Style(style.FontSize(textSize(c)), style.SingleLine(true), style.TextColor(theme.Of(c).Primary))
 		}).OnClick(func() {
 			if file.Kind == OtherFile && !file.Document {
 				actions.FileAction(file, Reveal)
@@ -199,39 +227,53 @@ func (s *State) publicationLinks(c *ui.Context, files []File) {
 	}
 }
 
+// An event may mount a previously closed rail after the transcript has
+// finished building, or while a different split is rendering.
+func (s *State) contentScope() func(func()) {
+	slot, session, cache := s.renderSlot, s.renderSession, s.cache
+	return func(build func()) {
+		previousSlot, previousSession, previousCache := s.renderSlot, s.renderSession, s.cache
+		s.renderSlot, s.renderSession, s.cache = slot, session, cache
+		defer func() { s.renderSlot, s.renderSession, s.cache = previousSlot, previousSession, previousCache }()
+		build()
+	}
+}
+
+func (s *State) disclosureState(key string) (*ui.Signal[bool], func()) {
+	session := s.renderSession
+	open := ui.NewSignal(s.opened(key))
+	return open, func() { s.toggleFor(session, key); open.Set(s.opened(key)) }
+}
+
 // wrapping is a disclosure whose row may wrap its label (rowSize).
 func (s *State) wrapping(c *ui.Context, key string, wrap bool, head func(hovered, open bool, sw *kit.Sweep), top, bottom float32, body func(ui.Element)) {
-	open := s.opened(key)
+	open, toggle := s.disclosureState(key)
+	scope := s.contentScope()
 	size := textSize(c)
-	col := ui.Column(c.Key(key))
+	col := ui.Column().Key(key)
 	col.Children(func() {
-		t := rowSize(ui.ButtonBase(c), size, wrap).Gap(8).AlignSelf(ui.Start).MaxWidthPercent(100).
-			Justify(ui.Start).Expanded(open).Cursor(ui.CursorPointer)
-		hovered := t.Hovered() || t.FocusVisible()
-		sw := &kit.Sweep{}
-		session := s.renderSession
-		t.Children(func() { head(hovered, open, sw) }).OnClick(func() { s.toggleFor(session, key) })
-		sw.Frame(t)
-		if open {
+		t := rowSize(ui.ButtonBase(), size, wrap).Style(style.Gap(8), style.AlignSelf(style.Start), style.MaxWidth(style.Fill), style.Justify(style.Start), style.Cursor(style.CursorPointer)).Expanded(open).OnClick(toggle)
+		toolHead(t, open.Get, head)
+		ui.Show(open, func() {
 			revealing := s.revealOpen == key
 			if revealing {
 				s.revealWaiting = false
 			}
-			rail := Rail(c).Padding(top, 0, bottom, railPad(size))
-			rail.Children(func() { body(rail) })
+			rail := Rail(c).Style(style.Padding(top, 0, bottom, railPad(size)))
+			rail.Children(func() { scope(func() { body(rail) }) })
 			if revealing {
-				col.ScrollIntoView()
+				col.ScrollIntoView(ui.ScrollIntoViewOptions{})
 				if !s.revealWaiting {
 					s.revealOpen = ""
 				}
 			}
-		}
+		})
 	})
 }
 
 // Rail is the indented body of a disclosure: a 1 DIP line under the icon.
 func Rail(c *ui.Context) ui.Element {
-	return ui.Column(c).MarginStart(railMargin(textSize(c))).BorderWidth(0, 0, 0, 1).BorderColor(theme.Of(c).Border).Gap(railGap)
+	return ui.Column().Style(style.MarginStart(railMargin(textSize(c))), style.BorderWidth(0, 0, 0, 1), style.BorderColor(theme.Of(c).Border), style.Gap(railGap))
 }
 
 // detailedTools uses the same concise summary line per consecutive tool run
@@ -253,8 +295,7 @@ func (s *State) detailedTools(c *ui.Context, calls []Call) {
 			kinds := toolKindRuns(run)
 			// When a single-tool run grows to multiple tools while expanded,
 			// preserve any already-expanded call by opening its new kind group.
-			prevKinds := ui.Local(rail, "kind-count", func() int { return len(kinds) })
-			if *prevKinds == 1 && len(kinds) > 1 && len(kinds[0]) > 1 {
+			if len(kinds) > 1 && len(kinds[0]) > 1 {
 				for _, call := range kinds[0] {
 					if s.opened("tools-" + call.ID) {
 						s.setOpen(s.renderSession, "tool-kind-"+kinds[0][0].ID, true)
@@ -262,7 +303,6 @@ func (s *State) detailedTools(c *ui.Context, calls []Call) {
 					}
 				}
 			}
-			*prevKinds = len(kinds)
 			if len(kinds) == 1 {
 				s.callRows(c, rail, kinds[0])
 				return
@@ -284,62 +324,177 @@ func (s *State) detailedTools(c *ui.Context, calls []Call) {
 	})
 }
 
-// toolRowEnter brings a call that joins an open group in below the rows
-// already there. MyGo shows it in place while the system asks for less motion.
-// Only the entry moves: selecting Colors alone keeps later layout changes,
-// as a row above opening, instant like the disclosures themselves.
-var toolRowEnter = ui.ElementTransition{Duration: 480 * time.Millisecond, Ease: flowEaseInOut, Colors: true, Enter: &ui.Motion{Collapse: true, Blur: 2}}
+// DynamicOn builds a replacement before disposing the previous rail. Only
+// rails that are still mounted can supply an append boundary, so opening a
+// disclosure or returning to a scrolled-out row never animates its history.
+type toolRailKey struct {
+	window               *ui.Context
+	state                *State
+	slot, session, first string
+}
+
+type toolRailEnd struct {
+	count int
+	last  string
+}
+
+var mountedToolRails = make(map[toolRailKey]*toolRailEnd)
+
+func (s *State) toolAppendStart(c *ui.Context, n int, key func(int) string) int {
+	if n == 0 {
+		return 0
+	}
+	id := toolRailKey{c, s, s.renderSlot, s.renderSession, key(0)}
+	prev := mountedToolRails[id]
+	end := &toolRailEnd{n, key(n - 1)}
+	mountedToolRails[id] = end
+	ui.OnCleanup(func() {
+		if mountedToolRails[id] == end {
+			delete(mountedToolRails, id)
+		}
+	})
+	if prev != nil && prev.count < n && key(prev.count-1) == prev.last {
+		return prev.count
+	}
+	return n
+}
+
+// Clip only during entry. A persistent height transition would animate
+// ordinary disclosure changes and move the following rows on hover.
+func toolRowEnter(c *ui.Context, row ui.Element) {
+	h := rowHeight(textSize(c))
+	arrival := ui.NewAnimated(0, ui.Animation{Duration: 480 * time.Millisecond, Ease: flowEaseInOut})
+	arrival.Set(1)
+	row.Style(style.Dynamic(func() style.Attr {
+		if arrival.Settled() {
+			return style.Of()
+		}
+		return style.Of(style.Overflow(style.Clip), style.Height(h*arrival.Get()))
+	}))
+}
 
 // rows keeps expanded rows mounted when new calls push them out of the
 // latest rows. The rail owns the page of earlier rows. Its rows join as a
 // top-level run's do, by a line between icons, in place of the rail's own.
 func (s *State) rows(c *ui.Context, rail ui.Element, n int, key func(int) string, render func(int)) {
-	rail.BorderWidth(0, 0, 0, 0)
-	more := ui.Local(rail, "earlier", func() int { return 0 })
-	first := max(0, n-shownRows-*more)
-	hidden, additional := 0, first
-	var open []int
-	for i := first - 1; i >= 0; i-- {
-		if s.opened(key(i)) {
-			open = append(open, i)
-		} else {
-			hidden++
-			if hidden == earlierPage {
-				additional = first - i
+	rail.Style(style.BorderWidth(0, 0, 0, 0))
+	joining := s.toolAppendStart(c, n, key)
+	scope := s.contentScope()
+	more := ui.NewSignal(0)
+	// Retain already mounted rows (including their async detail requests) when
+	// prepending an earlier page. Only the paging control has a changing label.
+	type page struct {
+		indices            []int
+		hidden, additional int
+	}
+	shown := ui.NewMemoFunc(func() page {
+		first := max(0, n-shownRows-more.Get())
+		p := page{additional: first}
+		for i := first - 1; i >= 0; i-- {
+			if s.opened(key(i)) {
+				p.indices = append(p.indices, i)
+				continue
+			}
+			p.hidden++
+			if p.hidden == earlierPage {
+				p.additional = first - i
 			}
 		}
-	}
-	if hidden > 0 {
-		s.revealRow(c, "earlier", "chevron-up", i18n.T(c, "tool_rows_earlier", "count", min(hidden, earlierPage)), func() { *more += additional })
-	}
-	linked := hidden > 0
-	draw := func(i int) {
-		joined := linked
-		linked = true
-		ui.Column(c.Key("enter-" + key(i))).Shrink(0).Transition(toolRowEnter).Children(func() {
-			if joined {
-				connector(c)
-			}
-			render(i)
+		slices.Reverse(p.indices)
+		for i := first; i < n; i++ {
+			p.indices = append(p.indices, i)
+		}
+		return p
+	}, func(a, b page) bool {
+		return a.hidden == b.hidden && a.additional == b.additional && slices.Equal(a.indices, b.indices)
+	})
+	ui.Dynamic(func() {
+		p := shown.Get()
+		if p.hidden > 0 {
+			s.revealRow(c, "earlier", "chevron-up", i18n.T(c, "tool_rows_earlier", "count", min(p.hidden, earlierPage)), func() { more.Set(more.Peek() + p.additional) })
+		}
+	})
+	ui.For(func() []int { return shown.Get().indices }, key, func(i int) {
+		row := ui.Column().Key("enter-" + key(i)).Style(style.Shrink(0))
+		if i >= joining && !c.Preferences().ReduceMotion {
+			toolRowEnter(c, row)
+		}
+		row.Children(func() {
+			ui.Show(func() bool { p := shown.Get(); return p.hidden > 0 || len(p.indices) > 0 && p.indices[0] != i }, func() { connector(c) })
+			scope(func() { render(i) })
 		})
-	}
-	for _, i := range slices.Backward(open) {
-		draw(i)
-	}
-	for i := first; i < n; i++ {
-		draw(i)
-	}
+	})
 }
 
 // revealRow is a row-styled control that shows more of the transcript in
 // place: earlier rows of a group, or the rest of an output.
 func (s *State) revealRow(c *ui.Context, key, icon, label string, click func()) {
 	call := Call{Label: label, Icon: icon}
-	row := rowSize(ui.ButtonBase(c.Key(key)).Label(label), textSize(c), false).Gap(8).AlignSelf(ui.Start).MaxWidthPercent(100).
-		Justify(ui.Start).Cursor(ui.CursorPointer)
-	hovered := row.Hovered() || row.FocusVisible()
-	sw := &kit.Sweep{}
-	row.Children(func() { summary(c, call, hovered, false, false, sw) }).OnClick(click)
+	row := rowSize(ui.ButtonBase().Key(key).Label(label), textSize(c), false).Style(style.Gap(8), style.AlignSelf(style.Start), style.MaxWidth(style.Fill), style.Justify(style.Start), style.Cursor(style.CursorPointer))
+	toolHead(row, nil, func(hovered, open bool, sw *kit.Sweep) { summary(c, call, hovered, false, false, sw) })
+	row.OnClick(click)
+}
+
+// A keyed turn outlives the projection that builds its visible rails. MyGo
+// mounts the replacement before disposing the old rail, so the same command
+// revision can hand off both a pending read and its delivered result.
+type toolRead struct {
+	revision string
+	rail     ui.Element
+	result   *ui.Signal[*Output]
+	cancel   func()
+}
+
+func (cache *turnCache) visibleDetail(rail ui.Element, call Call) func() bool {
+	visible := rail.InView(ui.InViewOptions{})
+	if call.Load == nil || cache == nil {
+		return visible.Get
+	}
+	if cache.details == nil {
+		cache.details = make(map[string]*toolRead)
+	}
+	reads := cache.details
+	if prev := reads[call.ID]; prev != nil && prev.revision == call.DetailRevision {
+		prev.rail = rail
+		// InView starts false until the first layout. Keep an already visible
+		// output in the layout while its replacement is measured.
+		first := ui.NewSignal(true)
+		ui.AfterFrame(func() { first.Set(false) })
+		return func() bool { return visible.Get() || first.Get() }
+	}
+	return visible.Get
+}
+
+func (cache *turnCache) readDetail(rail ui.Element, call Call) *ui.Signal[*Output] {
+	var reads map[string]*toolRead
+	if cache != nil {
+		reads = cache.details
+	}
+	read := reads[call.ID]
+	if read == nil || read.rail != rail {
+		read = &toolRead{revision: call.DetailRevision, rail: rail, result: ui.NewSignal[*Output](nil)}
+		if reads != nil {
+			reads[call.ID] = read
+		}
+		read.cancel = call.Load(func(output *Output) {
+			if read.rail.Valid() {
+				read.result.Set(output)
+			}
+		})
+	}
+	ui.OnCleanup(func() {
+		if read.rail != rail {
+			return
+		}
+		read.rail = ui.Element{}
+		if reads[call.ID] == read {
+			delete(reads, call.ID)
+		}
+		if read.cancel != nil {
+			read.cancel()
+		}
+	})
+	return read.result
 }
 
 // row is one call: its body is its output.
@@ -355,30 +510,53 @@ func (s *State) row(c *ui.Context, call Call) {
 	s.wrapping(c, "tools-"+call.ID, false, func(hovered, open bool, sw *kit.Sweep) {
 		summary(c, call, hovered, true, open, sw)
 	}, 4, 8, func(rail ui.Element) {
-		visible := (call.Load != nil || call.BackgroundDetail != nil) && rail.InView()
-		if call.Load != nil {
-			card = nil
-			state := ui.Local(rail, "tool-detail", func() disclosureDetail { return disclosureDetail{} })
-			if visible {
-				if output := state.read(call); output != nil {
-					card = s.toolCards[s.renderSession][call.ID]
-					value := *output
+		scope := s.contentScope()
+		if call.Load == nil && call.BackgroundDetail == nil {
+			s.callOutput(c, call, card, false)
+			return
+		}
+		cache := s.cache
+		visible := cache.visibleDetail(rail, call)
+		if s.revealOpen == "tools-"+call.ID && call.Load != nil {
+			s.revealWaiting = true
+		}
+		// The rail, not the window, owns the load. Clip and unmount both cancel
+		// it. The callback may deliver immediately, or later on the UI thread.
+		ui.Show(visible, func() {
+			if call.Load == nil {
+				scope(func() { s.callOutput(c, call, card, true) })
+				return
+			}
+			result := cache.readDetail(rail, call)
+			ui.DynamicOn(result.Get, func(output *Output) {
+				scope(func() {
+					if output == nil {
+						s.callOutput(c, call, nil, true)
+						return
+					}
+					if output.AttachCards != nil {
+						output.AttachCards()
+						output.AttachCards = nil
+					}
+					current, value := call, *output
 					if call.Output != nil {
 						value.Images = call.Output.Images
 						value.Publications = call.Output.Publications
 					}
-					call.Output = &value
-				} else if s.revealOpen == "tools-"+call.ID {
-					s.revealWaiting = true
-				}
-			} else if state.active != nil {
-				state.Close()
-			}
-		}
-		var detail BackgroundDetail
-		if visible && call.BackgroundDetail != nil {
-			detail = call.BackgroundDetail()
-		}
+					current.Output = &value
+					s.callOutput(c, current, s.toolCards[s.renderSession][call.ID], true)
+					if s.revealOpen == "tools-"+call.ID {
+						rail.ScrollIntoView(ui.ScrollIntoViewOptions{})
+						s.revealOpen, s.revealWaiting = "", false
+					}
+				})
+			})
+		}, func() { scope(func() { s.callOutput(c, call, nil, false) }) })
+	})
+}
+
+func (s *State) callOutput(c *ui.Context, call Call, card func(*ui.Context), visible bool) {
+	background := func(detail BackgroundDetail) {
 		if detail.Output != nil {
 			s.output(c, detail.Output, false)
 		} else if b := call.Background; b != nil && b.Preview != "" {
@@ -386,72 +564,46 @@ func (s *State) row(c *ui.Context, call Call) {
 				s.output(c, &Output{Text: b.Preview, Command: true}, false)
 			}
 		}
-		paths := pathList(call)
-		if call.Output != nil && (paths || !bare(call)) {
-			generated := call.Name == "generate_image" && call.EarlyPreview
-			s.renderOutput(c, call.Output, paths, generated)
-		}
-		if card != nil {
-			card(c)
-		}
-	})
-}
-
-// The visible, open rail owns the formatted result. MyGo can keep a focused
-// row in the tree offscreen, so the rail also releases its detail when clipped.
-type disclosureDetail struct {
-	revision string
-	active   *bool
-	output   *Output
-	cancel   func()
-}
-
-func (d *disclosureDetail) read(call Call) *Output {
-	if d.active == nil || d.revision != call.DetailRevision {
-		d.Close()
-		active := true
-		d.active, d.revision = &active, call.DetailRevision
-		d.cancel = call.Load(func(output *Output) {
-			if active {
-				d.output = output
-			}
+	}
+	if visible && call.BackgroundDetail != nil {
+		// The visible branch owns the listener and its cleanup. A ready signal
+		// replaces just the background preview, not the call output or card.
+		scope := s.contentScope()
+		ui.Dynamic(func() {
+			scope(func() { background(call.BackgroundDetail()) })
 		})
+	} else {
+		background(BackgroundDetail{})
 	}
-	if d.output != nil && d.output.AttachCards != nil {
-		d.output.AttachCards()
-		d.output.AttachCards = nil
+	paths := pathList(call)
+	if call.Output != nil && (paths || !bare(call)) {
+		generated := call.Name == "generate_image" && call.EarlyPreview
+		s.renderOutput(c, call.Output, paths, generated)
 	}
-	return d.output
+	if card != nil {
+		card(c)
+	}
 }
 
-func (d *disclosureDetail) Close() error {
-	if d.active != nil {
-		*d.active = false
-	}
-	if d.cancel != nil {
-		d.cancel()
-	}
-	*d = disclosureDetail{}
-	return nil
-}
-
-func failureTone(c *ui.Context, o *Output) ui.Color {
+func failureTone(c *ui.Context, o *Output) style.Color {
 	if o.ToolFailure {
 		return theme.Of(c).MutedForeground
 	}
 	return theme.Of(c).Danger
 }
 
-// notice is a line of the output's notes.
-func (s *State) notice(c *ui.Context, text string, tone ui.Color) {
-	s.span(ui.Text(c, text).FontSize(textSize(c)).Padding(8, 12).TextColor(tone).Selectable(), 0, 8, 12)
+// notice is a line of the output's notes. Like command text, it inherits
+// the turn's selection scope so its selection reaches Quote and New chat.
+func (s *State) notice(c *ui.Context, text string, tone style.Color) {
+	s.span(ui.Text(text).Style(style.FontSize(textSize(c)), style.Padding(8, 12), style.TextColor(tone)), 0, 8, 12)
 }
 
 func (s *State) renderOutput(c *ui.Context, o *Output, paths, generated bool) {
 	p := theme.Of(c)
 	size := textSize(c)
-	box := ui.Column(c).Gap(4)
-	hovered := box.Hovered()
+	box := ui.Column().Style(style.Gap(4))
+	hovered := ui.NewSignal(false)
+	box.OnHover(hovered.Set)
 	box.Children(func() {
 		if paths {
 			for _, path := range uniquePaths(o.Paths) {
@@ -473,15 +625,15 @@ func (s *State) renderOutput(c *ui.Context, o *Output, paths, generated bool) {
 				text, _ = lastLines(text)
 			}
 			lines := strings.Split(strings.TrimSuffix(text, "\n"), "\n")
-			full := ui.Local(box, "text-full", func() bool { return false })
-			shown, hidden := previewText(lines, *full, o.Command)
+			full := ui.NewSignal(false)
+			shown := func() string { lines, _ := previewText(lines, full.Get(), o.Command); return strings.Join(lines, "\n") }
 			// Long lines wrap within a recessed surface rather than sitting raw on the canvas.
-			frame := ui.Column(c.Key("text-frame")).FillWidth().Background(p.Surface).Border(1, p.Separator()).Radius(p.Radius).Padding(8, 10)
+			frame := ui.Column().Key("text-frame").Style(style.Width(style.Fill), style.Background(p.Surface), style.BorderWidth(1), style.BorderColor(p.Separator()), style.Radius(p.Radius), style.Padding(8, 10))
 			frame.Children(func() {
-				el := ui.Text(c, strings.Join(shown, "\n")).Font("monospace").FontSize(size).LineHeight(1.5).
-					Selectable().TextColor(p.MutedForeground).PaddingEnd(24)
+				el := ui.Text(shown).Style(style.Font("monospace"), style.FontSize(size), style.LineHeight(1.5), style.TextColor(p.MutedForeground), style.PaddingEnd(24))
 				s.span(el, 0, 0, 0)
 			})
+			_, hidden := previewText(lines, true, o.Command)
 			s.previewToggle(c, "text-more", full, len(lines), hidden)
 		}
 		if len(o.Publications) > 0 {
@@ -496,11 +648,13 @@ func (s *State) renderOutput(c *ui.Context, o *Output, paths, generated bool) {
 		if paths || len(o.Publications) > 0 && o.Copy == nil && o.Text == "" && o.Table == nil && o.Diff == nil {
 			return
 		}
-		b := kit.IconButton(c.Key("copy"), icons.Copy, i18n.T(c, "tool_copy"), 20, false).
-			TextColor(p.MutedForeground).Absolute().Top(4).Right(4)
-		if !hovered && !b.FocusVisible() {
-			b.Opacity(0)
-		}
+		b := kit.IconButton(c, icons.Copy, i18n.T(c, "tool_copy"), 20, false).Style(style.TextColor(p.MutedForeground), style.Position(style.Absolute), style.Top(4), style.Right(4))
+		b.Style(style.Opacity(func() float32 {
+			if hovered.Get() || b.FocusVisible() {
+				return 1
+			}
+			return 0
+		}))
 		b.OnClick(func() {
 			if o.Copy != nil {
 				s.cancelCopy()
@@ -525,33 +679,37 @@ func (s *State) diff(c *ui.Context, d *Diff) {
 	if i := strings.LastIndexByte(name, '/'); i >= 0 {
 		name = name[i+1:]
 	}
-	ui.Column(c).Border(1, p.Border).Radius(p.Radius2xl()).Background(p.Background).Clip().Children(func() {
-		ui.Row(c).Height(size+18).PaddingX(12).Gap(8).BorderWidth(0, 0, 1, 0).BorderColor(p.Border).
-			TextColor(p.MutedForeground).Children(func() {
-			label := ui.Text(c, name).FontSize(size).SingleLine().Shrink(1)
+	ui.Column().Style(style.BorderWidth(1), style.BorderColor(p.Border), style.Radius(p.Radius2xl()), style.Background(p.Background), style.Overflow(style.Clip)).Children(func() {
+		ui.Row().Style(style.Height(size+18), style.PaddingX(12), style.Gap(8), style.BorderWidth(0, 0, 1, 0), style.BorderColor(p.Border), style.TextColor(p.MutedForeground)).Children(func() {
+			label := ui.Text(name).Style(style.FontSize(size), style.SingleLine(true), style.Shrink(1))
 			if s.OpenLink != nil && d.Path != "" {
 				session := s.renderSession
-				label.Cursor(ui.CursorPointer).OnClick(func() { s.follow(c, session, pathLink(d.Path)) })
+				label.Style(style.Cursor(style.CursorPointer)).OnClick(func() { s.follow(c, session, pathLink(d.Path)) })
 			}
 			kit.Tooltip(c, label, d.Path)
-			ui.Spacer(c)
-			ui.Row(c).Gap(6).Shrink(0).Children(func() {
+			ui.Spacer()
+			ui.Row().Style(style.Gap(6), style.Shrink(0)).Children(func() {
 				if d.Added > 0 || d.Removed == 0 {
-					ui.Textf(c, "+%d", d.Added).Font("monospace").FontSize(size).TextColor(p.Success)
+					ui.Textf("+%d", d.Added).Style(style.Font("monospace"), style.FontSize(size), style.TextColor(p.Success))
 				}
 				if d.Removed > 0 {
-					ui.Textf(c, "−%d", d.Removed).Font("monospace").FontSize(size).TextColor(p.Danger)
+					ui.Textf("−%d", d.Removed).Style(style.Font("monospace"), style.FontSize(size), style.TextColor(p.Danger))
 				}
 			})
 		})
 		// MyGo's diff viewer, unified, fitted to the rows it shows.
-		box := ui.Column(c.Key("diff"))
-		full := ui.Local(box, "diff-full", func() bool { return false })
-		lines, hidden := previewText(d.Lines, *full, false)
-		old, new := (&Diff{Lines: lines}).Texts()
-		kit.Diff(c, box, old, new, kit.DiffOptions{Language: editor.LanguageFor(d.Path), Fit: true, NoNumbers: true})
+		box := ui.Column().Key("diff")
+		full := ui.NewSignal(false)
+		type sides struct{ old, new string }
+		diff := ui.NewMemo(func() sides {
+			lines, _ := previewText(d.Lines, full.Get(), false)
+			old, new := (&Diff{Lines: lines}).Texts()
+			return sides{old, new}
+		})
+		kit.Diff(c, box, func() string { return diff.Get().old }, func() string { return diff.Get().new }, kit.DiffOptions{Language: editor.LanguageFor(d.Path), Fit: true, NoNumbers: true})
+		_, hidden := previewText(d.Lines, true, false)
 		if len(d.Lines) > previewLines {
-			ui.Column(c).PaddingX(12).BorderWidth(1, 0, 0, 0).BorderColor(p.Border).Children(func() {
+			ui.Column().Style(style.PaddingX(12), style.BorderWidth(1, 0, 0, 0), style.BorderColor(p.Border)).Children(func() {
 				s.previewToggle(c, "diff-more", full, len(d.Lines), hidden)
 			})
 		}
@@ -563,27 +721,29 @@ func (s *State) diff(c *ui.Context, d *Diff) {
 func (s *State) table(c *ui.Context, t *Table) {
 	p := theme.Of(c)
 	size := textSize(c)
-	box := ui.Column(c).Gap(4)
-	full := ui.Local(box, "table-full", func() bool { return false })
-	rows := t.Rows
-	if !*full {
-		rows = rows[:min(len(rows), previewLines)]
-	}
+	box := ui.Column().Style(style.Gap(4))
+	full := ui.NewSignal(false)
 	box.Children(func() {
-		tableRows(c, p, size, t.Columns, rows)
+		ui.Dynamic(func() {
+			rows := t.Rows
+			if !full.Get() {
+				rows = rows[:min(len(rows), previewLines)]
+			}
+			tableRows(c, p, size, t.Columns, rows)
+		})
 		s.previewToggle(c, "table-more", full, len(t.Rows), 0)
 	})
 }
 
 func tableRows(c *ui.Context, p *theme.Palette, size float32, columns []string, rows [][]string) {
-	ui.ScrollHorizontal(c).Children(func() {
+	ui.Column().Style(style.Overflow(style.ScrollX)).Children(func() {
 		cells := func(values []string, head bool) {
-			ui.Row(c).Height(size+14).BorderWidth(0, 0, 1, 0).BorderColor(p.Border).Children(func() {
+			ui.Row().Style(style.Height(size+14), style.BorderWidth(0, 0, 1, 0), style.BorderColor(p.Border)).Children(func() {
 				for _, v := range values {
-					cell := ui.Text(c, v).FontSize(size).SingleLine().Width(180).PaddingX(8)
+					cell := ui.Text(v).Style(style.FontSize(size), style.SingleLine(true), style.Width(180), style.PaddingX(8))
 					kit.Tooltip(c, cell, v)
 					if head {
-						cell.TextColor(p.MutedForeground)
+						cell.Style(style.TextColor(p.MutedForeground))
 					}
 				}
 			})
@@ -598,18 +758,18 @@ func tableRows(c *ui.Context, p *theme.Palette, size float32, columns []string, 
 // previewToggle shows the rest of a preview of total lines, hidden of them
 // still left out, or returns it to its preview. Shown in full, a text
 // longer than expandedLines says how much more Copy holds.
-func (s *State) previewToggle(c *ui.Context, key string, full *bool, total, hidden int) {
+func (s *State) previewToggle(c *ui.Context, key string, full *ui.Signal[bool], total, hidden int) {
 	if total <= previewLines {
 		return
 	}
-	if *full {
+	ui.Show(full, func() {
 		if hidden > 0 {
 			s.notice(c, i18n.T(c, "diff_more_lines", "count", hidden), theme.Of(c).MutedForeground)
 		}
-		s.revealRow(c, key, "chevron-up", i18n.T(c, "output_show_less"), func() { *full = false })
-		return
-	}
-	s.revealRow(c, key, "chevron-down", i18n.T(c, "output_show_all", "count", total), func() { *full = true })
+		s.revealRow(c, key, "chevron-up", i18n.T(c, "output_show_less"), func() { full.Set(false) })
+	}, func() {
+		s.revealRow(c, key, "chevron-down", i18n.T(c, "output_show_all", "count", total), func() { full.Set(true) })
+	})
 }
 
 // steps is a task's progress.
@@ -623,10 +783,10 @@ func (s *State) steps(c *ui.Context, key string, steps []Step, active bool) {
 	head := Call{Label: i18n.T(c, "task_progress"), Icon: "circle-check", Detail: fmt.Sprintf("%d/%d", done, len(steps)), Running: active}
 	// The plan is what the turn works through: it stays open, with no fold,
 	// under its count.
-	ui.Column(c.Key("progress-" + key)).Children(func() {
+	ui.Column().Key("progress-" + key).Children(func() {
 		plain(c, "head", head)
-		Rail(c).Padding(4, 0, 8, railPad(textSize(c))).Children(func() {
-			ui.Scroll(c).MaxHeight(320).PaddingEnd(12).Children(func() { stepRows(c, steps, active, textSize(c), false, false) })
+		Rail(c).Style(style.Padding(4, 0, 8, railPad(textSize(c)))).Children(func() {
+			ui.ScrollView().Style(style.MaxHeight(320), style.PaddingEnd(12)).Children(func() { stepRows(c, steps, active, textSize(c), false, false) })
 		})
 	})
 }
@@ -659,40 +819,40 @@ func stepRows(c *ui.Context, steps []Step, active bool, size float32, summary, s
 		case StepFailed:
 			icon, color = icons.CircleX, p.Danger
 		}
-		row := ui.Row(c.Key(i)).Gap(8)
+		row := ui.Row().Key(i).Style(style.Gap(8))
 		if summary {
-			row.FillWidth().Height(32).PaddingEnd(8).AlignItems(ui.Center)
+			row.Style(style.Width(style.Fill), style.Height(32), style.PaddingEnd(8), style.Align(style.Center))
 		} else {
-			rowSize(row, size, true).Padding(4, 8, 4, 0)
+			rowSize(row, size, true).Style(style.Padding(4, 8, 4, 0))
 		}
 		row.Children(func() {
 			// The mark is level with the first line.
-			mark := ui.Box(c.Key("mark")).Shrink(0).Center()
+			mark := ui.Box().Key("mark").Style(style.Shrink(0), style.Align(style.Center), style.Justify(style.Center))
 			if !summary {
-				mark.Height(rowHeight(size))
+				mark.Style(style.Height(rowHeight(size)))
 			}
 			mark.Children(func() {
 				if st.State == StepInProgress && active {
 					kit.BusySized(c, rowIcon(size)).Label(i18n.T(c, "chat_running"))
 				} else {
-					ui.Icon(c, icon).FontSize(rowIcon(size)).TextColor(color)
+					ui.Icon(icon).Style(style.FontSize(rowIcon(size)), style.TextColor(color))
 				}
 			})
-			text := ui.Text(c, st.Text).FontSize(size).Grow(1).Shrink(1).MinWidth(0).TextColor(p.Foreground)
+			text := ui.Text(st.Text).Style(style.FontSize(size), style.Grow(1), style.Shrink(1), style.MinWidth(0), style.TextColor(p.Foreground))
 			if st.State == StepCompleted || st.State == StepSkipped {
-				text.TextColor(p.MutedForeground)
+				text.Style(style.TextColor(p.MutedForeground))
 				if !summary {
-					text.Strikethrough()
+					text.Style(style.Strikethrough(true))
 				}
 			}
 			if summary {
-				level(c, text.SingleLine().Tooltip(st.Text), size, false, st.Text)
+				level(c, text.Style(style.SingleLine(true)).Tooltip(st.Text), size, false, st.Text)
 				if st.State == StepInProgress && (active || stopped) {
 					key, ink := "activity_running", p.Primary
 					if stopped {
 						key, ink = "turn_cancelled", p.SecondaryInk()
 					}
-					ui.Text(c, i18n.T(c, key)).FontSize(kit.RowFont).TextColor(ink).Shrink(0).SingleLine()
+					ui.Text(i18n.T(c, key)).Style(style.FontSize(kit.RowFont), style.TextColor(ink), style.Shrink(0), style.SingleLine(true))
 				}
 				return
 			}
@@ -721,10 +881,10 @@ func (s *State) question(c *ui.Context, q *Question) {
 		return
 	}
 	s.wrapping(c, "question-"+q.CallID, true, func(hovered, open bool, sw *kit.Sweep) { summary(c, head, hovered, true, open, sw) }, 4, 8, func(ui.Element) {
-		box := ui.Scroll(c).MaxHeight(outputMax(size)).Gap(4)
+		box := ui.ScrollView().Style(style.MaxHeight(outputMax(size)), style.Gap(4))
 		box.Children(func() {
 			for _, a := range q.Answers {
-				ui.Text(c, a).FontSize(size).Selectable().TextColor(p.Foreground)
+				ui.Text(a).Style(style.FontSize(size), style.TextColor(p.Foreground))
 			}
 		})
 		s.span(box, 0, 0, 0)
@@ -782,16 +942,16 @@ func (s *State) children(c *ui.Context, kids []Child, actions Actions) {
 		color := activityInk(p, hovered)
 		childStack(c, kids, size)
 		// Laid out as the sweep draws it, running or not (summary).
-		span := ui.Span{Text: label, Size: size, Color: color}
-		text := ui.RichText(c, span).SingleLine().Grow(1).Shrink(1).MinWidth(0)
+		span := ui.Span{Text: label, Style: style.Of(style.FontSize(size), style.TextColor(color))}
+		text := ui.Spans([]ui.Span{span}).Style(style.SingleLine(true), style.Grow(1), style.Shrink(1), style.MinWidth(0))
 		t := levelSpan(c, text, span, size, false)
 		kit.Tooltip(c, t, label)
 		if active {
 			sw.Text(c, t, span)
 		}
-		ui.Icon(c, map[bool]*ui.SVG{true: icons.ChevronDown, false: icons.ChevronRight}[open]).FontSize(caretSize(size)).TextColor(color).Shrink(0)
+		ui.Icon(map[bool]*ui.SVG{true: icons.ChevronDown, false: icons.ChevronRight}[open]).Style(style.FontSize(caretSize(size)), style.TextColor(color), style.Shrink(0))
 	}, 8, 0, func() {
-		ui.Column(c).Gap(8).Children(func() {
+		ui.Column().Style(style.Gap(8)).Children(func() {
 			for _, k := range kids {
 				child(c, k, actions)
 			}
@@ -823,23 +983,22 @@ func child(c *ui.Context, k Child, actions Actions) {
 	if status != "" {
 		accessibleLabel += ", " + status
 	}
-	b := rowSize(ui.ButtonBase(c.Key("child-"+cmp.Or(k.Turn, k.ID))).Label(accessibleLabel), size, false).
-		Gap(6).AlignSelf(ui.Start).MaxWidthPercent(100).Justify(ui.Start).Cursor(ui.CursorPointer)
+	b := rowSize(ui.ButtonBase().Key("child-"+cmp.Or(k.Turn, k.ID)).Label(accessibleLabel), size, false).Style(style.Gap(6), style.AlignSelf(style.Start), style.MaxWidth(style.Fill), style.Justify(style.Start), style.Cursor(style.CursorPointer))
 	b.Children(func() {
 		if k.Status == ChildContinued {
-			ui.Icon(c, icons.ArrowRight).FontSize(rowIcon(size)).TextColor(p.SecondaryInk()).Shrink(0)
+			ui.Icon(icons.ArrowRight).Style(style.FontSize(rowIcon(size)), style.TextColor(p.SecondaryInk()), style.Shrink(0))
 		} else {
 			childAvatar(c, k, rowIcon(size))
 		}
 		if !k.Unsynced && (k.Status == ChildRunning || k.Status == ChildStopping) {
-			levelSpan(c, kit.Shimmer(c, title, size, p.Foreground).Shrink(1).MinWidth(0), ui.Span{Text: title, Size: size}, size, false)
+			levelSpan(c, kit.Shimmer(c, title, size, p.Foreground).Style(style.Shrink(1), style.MinWidth(0)), ui.Span{Text: title, Style: style.FontSize(size)}, size, false)
 		} else {
-			level(c, ui.Text(c, title).FontSize(size).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0).TextColor(p.Foreground), size, false, title)
+			level(c, ui.Text(title).Style(style.FontSize(size), style.SingleLine(true), style.Ellipsis("…"), style.Shrink(1), style.MinWidth(0), style.TextColor(p.Foreground)), size, false, title)
 		}
 		if identity != "" && identity != title {
 			// Fit both labels at natural width. On narrow rows let the
 			// longer task title give up more space than the agent name.
-			label := ui.Text(c.Key("identity"), identity).FontSize(size).SingleLine().Ellipsis("…").TextColor(p.SecondaryInk()).Shrink(0.65).MinWidth(0)
+			label := ui.Text(identity).Key("identity").Style(style.FontSize(size), style.SingleLine(true), style.Ellipsis("…"), style.TextColor(p.SecondaryInk()), style.Shrink(0.65), style.MinWidth(0))
 			level(c, label, size, false, identity)
 		}
 		statusColor := p.SecondaryInk()
@@ -850,7 +1009,7 @@ func child(c *ui.Context, k Child, actions Actions) {
 			statusColor = p.Warning
 		}
 		if k.Status != ChildCompleted && (k.Status != ChildRunning || k.Unsynced) {
-			ui.Text(c.Key("status"), status).FontSize(size).SingleLine().TextColor(statusColor).Shrink(0)
+			ui.Text(status).Key("status").Style(style.FontSize(size), style.SingleLine(true), style.TextColor(statusColor), style.Shrink(0))
 		}
 		if k.Status == ChildFailed || k.Status == ChildInterrupted {
 			failedMark(c, size)

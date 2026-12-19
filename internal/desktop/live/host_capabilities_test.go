@@ -1,15 +1,15 @@
-//go:build !mygo1
-
 package live
 
 import (
 	"slices"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/client"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
+	"github.com/sailry/sailry-harness/internal/desktop/uitest"
 	view "github.com/sailry/sailry-harness/internal/desktop/viewapi"
 	"github.com/sailry/sailry-harness/internal/link"
 	"github.com/sailry/sailry-harness/internal/protocol"
@@ -41,8 +41,10 @@ func TestHostCapabilitiesPropagationAndEditorGating(t *testing.T) {
 
 		source := newCapabilityTestNode(snap, nil)
 		r, services, _ := newWindowServicesFixture(t, source, nil)
-		tester := ui.NewTester(r.App.View, 1024, 720)
-		tester.SetLocale("en")
+		tester := uitest.New(r.App.View, 1024, 720, 1, "en", ui.TesterOptions{})
+		defer tester.Close()
+
+		r.App.Notify()
 		tester.Frame()
 
 		nodes := services.Nodes()
@@ -54,6 +56,7 @@ func TestHostCapabilitiesPropagationAndEditorGating(t *testing.T) {
 		}
 
 		r.App.Sidebar.OpenEditor(nil)
+		r.App.Notify()
 		tester.Frame()
 		if tester.HasText(cloneLabel) {
 			t.Fatalf("Harness Add Project unexpectedly showed %q: %q", cloneLabel, tester.Texts())
@@ -78,8 +81,10 @@ func TestHostCapabilitiesPropagationAndEditorGating(t *testing.T) {
 
 				source := newCapabilityTestNode(snap, nil)
 				r, services, _ := newWindowServicesFixture(t, source, nil)
-				tester := ui.NewTester(r.App.View, 1024, 720)
-				tester.SetLocale("en")
+				tester := uitest.New(r.App.View, 1024, 720, 1, "en", ui.TesterOptions{})
+				defer tester.Close()
+
+				r.App.Notify()
 				tester.Frame()
 
 				nodes := services.Nodes()
@@ -91,6 +96,7 @@ func TestHostCapabilitiesPropagationAndEditorGating(t *testing.T) {
 				}
 
 				r.App.Sidebar.OpenEditor(nil)
+				r.App.Notify()
 				tester.Frame()
 				if got := tester.HasText(cloneLabel); got != tc.wantClone {
 					t.Fatalf("Add Project HasText(%q) = %v, want %v; texts=%q", cloneLabel, got, tc.wantClone, tester.Texts())
@@ -131,8 +137,10 @@ func TestHostCapabilitiesPropagationAndEditorGating(t *testing.T) {
 				Name: "Code Remote",
 			}},
 		}
-		tester := ui.NewTester(r.App.View, 1024, 720)
-		tester.SetLocale("en")
+		tester := uitest.New(r.App.View, 1024, 720, 1, "en", ui.TesterOptions{})
+		defer tester.Close()
+
+		r.App.Notify()
 		tester.Frame()
 
 		nodes := services.Nodes()
@@ -142,6 +150,7 @@ func TestHostCapabilitiesPropagationAndEditorGating(t *testing.T) {
 
 		// OpenCloneEditor picks the clone-capable remote host.
 		r.App.Sidebar.OpenCloneEditor()
+		r.App.Notify()
 		tester.Frame()
 		if draft := r.App.Sidebar.Draft(); draft.Clone != 1 || !tester.HasText(cloneLabel) || !tester.HasText(repoLabel) {
 			t.Fatalf("OpenCloneEditor did not start on clone-capable remote: draft=%+v texts=%q", draft, tester.Texts())
@@ -152,14 +161,15 @@ func TestHostCapabilitiesPropagationAndEditorGating(t *testing.T) {
 		if !ok {
 			t.Fatalf("no host trigger %q: %+v", hostFieldLabel, tester.AccessAll())
 		}
-		tester.ClickAt(trigger.Bounds.X+trigger.Bounds.W/2, trigger.Bounds.Y+trigger.Bounds.H/2)
+		tester.ClickAt(ui.Point{X: trigger.Bounds.X + trigger.Bounds.W/2, Y: trigger.Bounds.Y + trigger.Bounds.H/2})
+		r.App.Notify()
 		tester.Frame()
 		localLabel := i18n.In("en", "local_host_name")
 		all := tester.AccessAll()
 		clicked := false
 		for i := len(all) - 1; i >= 0; i-- {
 			if all[i].Name == localLabel && (all[i].Role == ui.RoleMenuItem || all[i].Role == ui.RoleMenuItemRadio || all[i].Role == ui.RoleMenuItemCheckBox) {
-				tester.ClickAt(all[i].Bounds.X+all[i].Bounds.W/2, all[i].Bounds.Y+all[i].Bounds.H/2)
+				tester.ClickAt(ui.Point{X: all[i].Bounds.X + all[i].Bounds.W/2, Y: all[i].Bounds.Y + all[i].Bounds.H/2})
 				clicked = true
 				break
 			}
@@ -167,7 +177,9 @@ func TestHostCapabilitiesPropagationAndEditorGating(t *testing.T) {
 		if !clicked {
 			t.Fatalf("no host menu item %q: %+v", localLabel, all)
 		}
+		r.App.Notify()
 		tester.Frame()
+		r.App.Notify()
 		tester.Frame()
 
 		if draft := r.App.Sidebar.Draft(); draft.Clone != 0 || draft.Host != localLabel || tester.HasText(cloneLabel) || tester.HasText(repoLabel) {
@@ -206,10 +218,13 @@ func TestHostCapabilitiesPropagationAndEditorGating(t *testing.T) {
 		}
 
 		r, services, _ := newWindowServicesFixture(t, source, nil)
-		tester := ui.NewTester(r.App.View, 1024, 720)
-		tester.SetLocale("en")
+		tester := uitest.New(r.App.View, 1024, 720, 1, "en", ui.TesterOptions{})
+		defer tester.Close()
+
+		r.App.Notify()
 		tester.Frame()
 		r.workers.Wait()
+		r.App.Notify()
 		tester.Frame()
 
 		if nodes := services.Nodes(); len(nodes) != 1 || nodes[0].CanClone {
@@ -233,9 +248,10 @@ func TestHostCapabilitiesPropagationAndEditorGating(t *testing.T) {
 		if state == nil {
 			t.Fatal("missing local liveHost state")
 		}
-		state.infoNext = tester.Now().Add(-1)
+		state.infoNext = time.Time{}
 		r.readHostInfo(state)
 		r.workers.Wait()
+		r.App.Notify()
 		tester.Frame()
 
 		if r.App.DeviceManagementEnabled() {
@@ -267,6 +283,7 @@ func TestHostCapabilitiesPropagationAndEditorGating(t *testing.T) {
 		if nodes := services.Nodes(); len(nodes) != 1 || nodes[0].CanClone || !slices.Equal(nodes[0].ProjectSources, []string{"local"}) {
 			t.Fatalf("Nodes() after snapshot update = %+v", nodes)
 		}
+		r.App.Notify()
 		tester.Frame()
 		if len(r.App.Data.Hosts) != 1 || r.App.Data.Hosts[0].CanClone || !slices.Equal(r.App.Data.Hosts[0].ProjectSources, []string{"local"}) {
 			t.Fatalf("App.Data.Hosts after snapshot update = %+v", r.App.Data.Hosts)

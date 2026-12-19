@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package live
 
 import (
@@ -12,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/egoist/mygo/ui"
+
 	"github.com/sailry/sailry-harness/internal/desktop/kit"
 	"github.com/sailry/sailry-harness/internal/desktop/panel"
 	"github.com/sailry/sailry-harness/internal/desktop/shell"
@@ -282,7 +281,7 @@ func (state *pluginNativeState) showToast(_ context.Context, arguments []json.Ra
 		if !current {
 			return
 		}
-		toast := ui.Toast{
+		notice := ui.Toast{
 			ID: state.toastID(value.ID), Title: value.Message, Type: value.Kind,
 			Timeout: kit.ToastDuration(view),
 			OnClose: func() {
@@ -293,7 +292,7 @@ func (state *pluginNativeState) showToast(_ context.Context, arguments []json.Ra
 				state.mu.Unlock()
 			},
 		}
-		view.AddToast(toast)
+		view.AddToast(notice)
 	})
 }
 

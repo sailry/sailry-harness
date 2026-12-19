@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package kit
 
 import (
@@ -16,10 +14,10 @@ func TestModelPickerHooksAndMetadata(t *testing.T) {
 	st := &ModelPickerState{}
 	hooks := &ModelPickerHooks{
 		HeaderSlot: func(c *ui.Context, ctx ModelPickerSlotContext) {
-			ui.Text(c, "Signed in as Alice")
+			ui.Text("Signed in as Alice")
 		},
 		FooterSlot: func(c *ui.Context, ctx ModelPickerSlotContext) {
-			ui.Text(c, "Manage Cloud Models")
+			ui.Text("Manage Cloud Models")
 		},
 		OnLockedClick: func(_ *ui.Context, opt ModelOption) {
 			lockedClicked = opt.ID
@@ -29,7 +27,8 @@ func TestModelPickerHooksAndMetadata(t *testing.T) {
 		{ID: "wb-pro", Name: "WorkBuddy Pro", Brand: "workbuddy", Provider: "Cloud", Badge: "Pro", Priority: 100},
 		{ID: "wb-max", Name: "WorkBuddy Max", Brand: "workbuddy", Provider: "Cloud", Badge: "Max", Locked: true, Priority: 100},
 	}
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		i18n.Bind(c, catalog)
 		ModelPickerPanel(c, st, ModelPickerPanelProps{
 			Label:     "Models",
@@ -41,6 +40,7 @@ func TestModelPickerHooksAndMetadata(t *testing.T) {
 			},
 		})
 	}, 360, 480)
+	t.Cleanup(tt.Close)
 	tt.SetLocale("en")
 	tt.Frame()
 	if !tt.HasText("Signed in as Alice") || !tt.HasText("Manage Cloud Models") || !tt.HasText("Pro") {
@@ -54,19 +54,21 @@ func TestModelPickerHooksAndMetadata(t *testing.T) {
 
 	// Empty state slot test.
 	emptyRendered := false
-	ttEmpty := ui.NewTester(func(c *ui.Context) {
+	ttEmpty := ui.NewTester(func() {
+		c := ui.Current()
 		i18n.Bind(c, catalog)
 		ModelPickerPanel(c, &ModelPickerState{}, ModelPickerPanelProps{
 			Label: "Models",
 			Hooks: &ModelPickerHooks{
 				EmptySlot: func(c *ui.Context, ctx ModelPickerSlotContext) bool {
 					emptyRendered = !ctx.HasModels
-					ui.Text(c, "Sign in to load cloud models")
+					ui.Text("Sign in to load cloud models")
 					return true
 				},
 			},
 		})
 	}, 360, 300)
+	t.Cleanup(ttEmpty.Close)
 	ttEmpty.SetLocale("en")
 	ttEmpty.Frame()
 	if !emptyRendered || !ttEmpty.HasText("Sign in to load cloud models") {

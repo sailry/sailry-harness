@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package shell
 
 import (
@@ -9,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/composer"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
@@ -81,7 +80,7 @@ func (p probe) textInk(box ui.Rect, dark bool) [3]int {
 
 // row is the choice named name: a menu's item, or a button of the settings
 // popover's page.
-func (p probe) row(name string, roles ...ui.Role) ui.AccessInfo {
+func (p probe) row(name string, roles ...ui.AccessRole) ui.AccessInfo {
 	p.t.Helper()
 	for _, e := range p.tt.AccessAll() {
 		for _, role := range roles {
@@ -107,7 +106,7 @@ func tile(e ui.AccessInfo) ui.Rect {
 
 // hover rests the pointer on a row until its highlight has eased in.
 func (p probe) hover(e ui.AccessInfo) {
-	p.tt.Move(e.Bounds.X+e.Bounds.W/2, e.Bounds.Y+e.Bounds.H/2)
+	p.tt.MoveTo(ui.Point{X: e.Bounds.X + e.Bounds.W/2, Y: e.Bounds.Y + e.Bounds.H/2})
 	p.tt.Frame()
 	p.tt.Advance(300 * time.Millisecond)
 	p.tt.Frame()
@@ -120,13 +119,14 @@ func (p probe) hover(e ui.AccessInfo) {
 // With SAILRY_SNAPSHOTS set the open permission menu is saved, dark and
 // light, under .runtime/ui-shots.
 func composerMenus(t *testing.T) {
-	items := []ui.Role{ui.RoleMenuItem, ui.RoleMenuItemCheckBox, ui.RoleMenuItemRadio}
+	items := []ui.AccessRole{ui.RoleMenuItem, ui.RoleMenuItemCheckBox, ui.RoleMenuItemRadio}
 	smart, project, full := zh("composer_permission_smart"), zh("composer_permission_project"), zh("composer_permission_full")
 
 	for _, mode := range []string{"dark", "light"} {
 		t.Run("permission menu "+mode, func(t *testing.T) {
 			tt, comp, _ := composerWith(t, 960, nil)
 			comp.Permission = composer.FullAccess
+			comp.Refresh()
 			tt.SetDark(mode == "dark")
 			tt.SetScale(2)
 			tt.Frame()
@@ -161,7 +161,7 @@ func composerMenus(t *testing.T) {
 				t.Errorf("no description of smart permission")
 			} else {
 				background := p.edge(rest)
-				muted := theme.Look("", mode == "dark").MutedForeground.Over(ui.RGB(uint8(background[0]), uint8(background[1]), uint8(background[2])))
+				muted := theme.Look("", mode == "dark").MutedForeground.Over(style.RGB(uint8(background[0]), uint8(background[1]), uint8(background[2])))
 				if got, want := p.textInk(plain, mode == "dark"), [3]int{int(muted.R), int(muted.G), int(muted.B)}; !same(got, want) {
 					t.Errorf("the description of asking is %v, want the muted color %v", got, want)
 				}

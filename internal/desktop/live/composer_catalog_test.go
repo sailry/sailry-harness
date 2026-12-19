@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package live
 
 import (
@@ -66,11 +64,13 @@ func TestComposerCatalogKeptAcrossIdleFrames(t *testing.T) {
 		}
 	})
 	var ctx *composer.Context
-	tester := ui.NewTester(func(c *ui.Context) {
-		r.drain(c)
-		ctx, _ = r.conversation(c, cv, comp)
-		r.finishFrame()
+	tester := ui.NewTester(func() {
+		c := ui.Current()
+		update := func() { r.drain(c); ctx, _ = r.conversation(c, cv, comp); r.finishFrame() }
+		update()
+		r.App.OnSession(cv.ID, update)
 	}, 640, 400)
+	defer tester.Close()
 	tester.SetLocale("en")
 	deadline := time.After(2 * time.Second)
 	for {
@@ -87,6 +87,7 @@ func TestComposerCatalogKeptAcrossIdleFrames(t *testing.T) {
 		}
 		select {
 		case <-wake:
+			r.App.NotifySession(cv.ID)
 		case <-deadline:
 			t.Fatalf("composer did not settle: workspace ready=%t, repository=%v, connected=%t, callbacks pending=%t", workspaceReady, ctx.Repository.Kind, connected, pending)
 		}
@@ -136,6 +137,7 @@ func TestComposerCatalogKeptAcrossIdleFrames(t *testing.T) {
 	}
 	// The session's project is the composer's; a model choice rebuilds.
 	comp.Effort++
+	r.App.NotifySession(cv.ID)
 	tester.Frame()
 	if &catalog.references[0] == references || &ctx.References[0] == composedReferences || !sibling() {
 		t.Fatal("a composer choice kept the stale catalog")

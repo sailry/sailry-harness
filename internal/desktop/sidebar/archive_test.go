@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package sidebar
 
 import (
@@ -7,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	st "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/composer"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
@@ -29,9 +28,10 @@ func TestSidebarArchiveMode(t *testing.T) {
 		},
 	}
 	s := New(data, first.ID)
-	tt := ui.NewTesterWith(func(c *ui.Context) {
+	tt := ui.NewTesterWith(func() {
+		c := ui.Current()
 		theme.Apply(c, "", theme.Light)
-		ui.Column(c).Fill().Children(func() { View(c, s) })
+		ui.Column().Style(st.Width(st.Fill), st.Height(st.Fill)).Children(func() { View(c, s) })
 	}, 300, 900, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true, ReduceTransparency: true}})
 	tt.SetLocale("en")
 	settle := func() { tt.Frame(); tt.Advance(time.Second); tt.Frame() }
@@ -112,14 +112,12 @@ func TestSidebarArchiveGuardAndDirectDispatch(t *testing.T) {
 				CanArchive: func(target *viewmodel.Conversation) bool { return target != cv || !scenario.busy },
 				Archive:    func(target *viewmodel.Conversation) { archived = target },
 			}
-			ask := false
-			tt := ui.NewTesterWith(func(c *ui.Context) {
+			var ask func()
+			tt := ui.NewTesterWith(func() {
+				c := ui.Current()
 				theme.Apply(c, "", theme.Light)
-				ui.Column(c).Fill().Children(func() { View(c, s) })
-				if ask {
-					ask = false
-					s.archive(c, cv)
-				}
+				ui.Column().Style(st.Width(st.Fill), st.Height(st.Fill)).Children(func() { View(c, s) })
+				ask = func() { s.archive(c, cv) }
 			}, 300, 650, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true, ReduceTransparency: true}})
 			tt.SetLocale("en")
 			tt.Frame()
@@ -129,7 +127,7 @@ func TestSidebarArchiveGuardAndDirectDispatch(t *testing.T) {
 			if !ok || row.Offscreen || row.Bounds.W == 0 || row.Bounds.H == 0 {
 				t.Fatalf("session row is not visible: bounds=%v offscreen=%t found=%t", row.Bounds, row.Offscreen, ok)
 			}
-			tt.Move(row.Bounds.X+min(20, row.Bounds.W/2), row.Bounds.Y+row.Bounds.H/2)
+			tt.MoveTo(ui.Point{X: row.Bounds.X + min(20, row.Bounds.W/2), Y: row.Bounds.Y + row.Bounds.H/2})
 			// MyGo exposes the row button as an accessibility leaf. Find its nested
 			// archive button by the rendered label and press it: a disabled button
 			// cannot take focus, so its enclosing row gets focus instead.
@@ -139,16 +137,16 @@ func TestSidebarArchiveGuardAndDirectDispatch(t *testing.T) {
 				t.Fatalf("hovered row %v has no visible %q button: %v", row.Bounds, label, button)
 			}
 			x, y := button.X+button.W/2, button.Y+button.H/2
-			tt.Press(x, y)
+			tt.Press(ui.Point{X: x, Y: y}, 0)
 			if rowFocused := tt.Focused(cv.Title); rowFocused == scenario.allowed {
 				t.Fatalf("pressing %q focused row=%t, want button enabled=%t", label, rowFocused, scenario.allowed)
 			}
-			tt.Release(x, y)
+			tt.Release(ui.Point{X: x, Y: y})
 			var want *viewmodel.Conversation
 			if scenario.allowed {
 				want = cv
 			} else {
-				ask = true
+				ask()
 				tt.Frame()
 			}
 			if archived != want || s.confirm.open || s.Selected != other.ID || data.ProjectOf(cv.ID) != data.Projects[0] {
@@ -161,7 +159,7 @@ func TestSidebarArchiveGuardAndDirectDispatch(t *testing.T) {
 func TestPreviewArchiveRetainsSelection(t *testing.T) {
 	cv := &viewmodel.Conversation{ID: "selected", Title: "Selected session"}
 	s := New(&viewmodel.Data{Unassigned: []*viewmodel.Conversation{cv, {ID: "other", Title: "Other project session"}}}, cv.ID)
-	tt := ui.NewTester(func(c *ui.Context) { s.archive(c, cv) }, 300, 200)
+	tt := ui.NewTester(func() { c := ui.Current(); s.archive(c, cv) }, 300, 200)
 	tt.Frame()
 	if !cv.Archived || s.confirm.open || s.Selected != cv.ID {
 		t.Fatal("archiving did not update the session directly and preserve its selection")
@@ -186,8 +184,9 @@ func TestSidebarBatchArchiveAndRestore(t *testing.T) {
 		},
 	}
 	const label = "Selected sessions"
-	tt := ui.NewTester(func(c *ui.Context) {
-		ui.ButtonBase(c.Key("selection")).Label(label).Size(160, 28).ContextMenu(func(m *ui.Menu) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
+		ui.ButtonBase().Key("selection").Label(label).Style(st.Size(160, 28)).ContextMenu(func(m *ui.Menu) {
 			s.BatchSessionMenu(c, m, targets)
 		})
 	}, 300, 200)

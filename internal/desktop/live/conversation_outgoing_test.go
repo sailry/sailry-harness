@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package live
 
 import (
@@ -7,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/client"
 	"github.com/sailry/sailry-harness/internal/desktop/composer"
@@ -16,6 +15,7 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/preferences"
 	"github.com/sailry/sailry-harness/internal/desktop/shell"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
+	"github.com/sailry/sailry-harness/internal/desktop/uitest"
 	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
 	"github.com/sailry/sailry-harness/internal/link"
 	"github.com/sailry/sailry-harness/internal/protocol"
@@ -271,27 +271,19 @@ func TestOutgoingPrerequisiteFailurePreservesNewDraft(t *testing.T) {
 			newRef := composer.Reference{ID: "new.txt", Label: "new", Kind: composer.File}
 			const newer = "A newer unsent draft @new "
 			restoreLabel := i18n.In("en", "chat_restore_draft")
-			showComposer, deliverOutcomes := true, false
-			tester := ui.NewTester(func(c *ui.Context) {
+			showComposer := ui.NewSignal(true)
+			var window *ui.Context
+			tester := uitest.New(func(c *ui.Context) {
+				window = c
 				theme.Apply(c, "", theme.Light)
-				if deliverOutcomes {
-					r.mu.Lock()
-					callbacks := r.queue
-					r.queue = nil
-					r.mu.Unlock()
-					for _, callback := range callbacks {
-						callback(c)
-					}
-				}
-				if showComposer {
+				ui.Show(showComposer, func() {
 					actions := &conversationActions{r: r, c: c, cv: cv, comp: comp}
 					ctx := &composer.Context{Models: []composer.Model{{ID: comp.Model, Name: model.ID}}, Docked: true, References: []composer.Reference{newRef}}
-					ui.Column(c).Fill().Justify(ui.End).Children(func() { composer.View(c, comp, ctx, actions) })
-				}
+					ui.Column().Style(style.Size(style.Fill), style.Justify(style.End)).Children(func() { composer.View(c, comp, ctx, actions) })
+				})
 				kit.ToastHost(c)
-			}, 760, 460)
-			tester.SetLocale("en")
-			tester.SetPreferences(ui.Preferences{ReduceMotion: true, ReduceTransparency: true})
+			}, 760, 460, 1, "en", ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true, ReduceTransparency: true}})
+			defer tester.Close()
 			tester.Frame()
 			if err := tester.Click(i18n.In("en", "send")); err != nil {
 				t.Fatal(err)
@@ -304,11 +296,11 @@ func TestOutgoingPrerequisiteFailurePreservesNewDraft(t *testing.T) {
 				t.Fatal("the composer has no draft input")
 			}
 			b := area.Bounds
-			tester.ClickAt(b.X+b.W/2, b.Y+b.H/2)
+			tester.ClickAt(b.Center())
 			tester.Key(ui.Cmd, ui.KeyA)
 			tester.Type("A newer unsent draft @ne")
 			tester.Frame()
-			if _, ok := tester.AccessByRole(ui.RoleOption, newRef.Label); !ok {
+			if _, ok := tester.AccessByRole(ui.RoleListItem, newRef.Label); !ok {
 				t.Fatal("typing did not open the reference picker", tester.Texts())
 			}
 			tester.Key(0, ui.KeyEnter) // accept the reference before using the activity strip above the picker
@@ -318,11 +310,13 @@ func TestOutgoingPrerequisiteFailurePreservesNewDraft(t *testing.T) {
 			}
 			newFile := &composer.Attachment{ID: protocol.AttachmentID{7}.String(), Name: "new.txt", Status: composer.Ready}
 			comp.Attachments = append(comp.Attachments, newFile)
+			comp.Refresh()
 			tester.Frame()
 			if !slices.Equal(comp.Attachments, []*composer.Attachment{newFile}) {
 				t.Fatal("the older draft's file stayed on the newer draft")
 			}
-			showComposer, deliverOutcomes = false, true
+			showComposer.Set(false)
+			window.Post(func() { applyOverviewCallbacks(r, window) })
 			r.workers.Wait()
 			tester.Frame()
 			if comp.Draft != newer || len(comp.References) != 1 || comp.References[0].ID != newRef.ID ||
@@ -344,7 +338,7 @@ func TestOutgoingPrerequisiteFailurePreservesNewDraft(t *testing.T) {
 				t.Fatalf("one prerequisite failure produced %d outcome toasts", failures)
 			}
 			tester.Advance(10 * time.Second)
-			showComposer = true
+			showComposer.Set(true)
 			tester.Frame()
 			if err := tester.Click(restoreLabel); err != nil {
 				t.Fatal(err, tester.Texts())
@@ -361,17 +355,18 @@ func TestOutgoingPrerequisiteFailurePreservesNewDraft(t *testing.T) {
 				return ui.AccessInfo{}
 			}
 			blocked := findRestore(true).Bounds
-			tester.ClickAt(blocked.X+blocked.W/2, blocked.Y+blocked.H/2)
+			tester.ClickAt(blocked.Center())
 			if comp.Draft != newer || !slices.Equal(comp.Attachments, []*composer.Attachment{newFile}) {
 				t.Fatal("recovery overwrote new input")
 			}
 			comp.Draft, comp.References, comp.Attachments = "", nil, nil
+			comp.Refresh()
 			tester.Frame()
 			if comp.Draft != "" || !tester.HasText(file.Name) {
 				t.Fatal("the recovery panel lost its file or restored without a choice", tester.Texts())
 			}
 			button := findRestore(false).Bounds
-			tester.ClickAt(button.X+button.W/2, button.Y+button.H/2)
+			tester.ClickAt(button.Center())
 			tester.Frame()
 			if comp.Draft != original || !slices.Equal(comp.Attachments, []*composer.Attachment{file}) ||
 				!slices.EqualFunc(comp.References, refs, func(a, b composer.Reference) bool { return a.ID == b.ID && a.Label == b.Label && a.Kind == b.Kind }) || tester.HasText(restoreLabel) {

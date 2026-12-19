@@ -1,11 +1,10 @@
-//go:build !mygo1
-
 package settings
 
 import (
 	"slices"
 	"testing"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/kit"
@@ -16,9 +15,10 @@ import (
 func TestBackupArchiveGuardKeepsManagementAvailable(t *testing.T) {
 	calls := 0
 	m := &Model{Sessions: 1, BackupActions: &BackupActions{ArchiveBlocked: true, ArchiveAll: func() { calls++ }}}
-	window := ui.NewTester(func(c *ui.Context) {
+	window := ui.NewTester(func() {
+		c := ui.Current()
 		theme.Apply(c, "", theme.Light)
-		ui.Column(c).Fill().Children(func() { backupArchiveRows(c, m) })
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() { ui.Dynamic(func() { m.observe(); backupArchiveRows(c, m) }) })
 	}, 700, 400)
 	window.SetLocale("en")
 	window.Frame()
@@ -35,6 +35,7 @@ func TestBackupArchiveGuardKeepsManagementAvailable(t *testing.T) {
 		t.Fatal("unfinished tasks blocked management of existing archives")
 	}
 	m.BackupActions.ArchiveBlocked = false
+	m.Refresh()
 	window.Frame()
 	if err := window.Click(archive); err != nil {
 		t.Fatal(err)
@@ -125,6 +126,7 @@ func TestBackupArchiveBatchDeleteConfirmsOnce(t *testing.T) {
 		t.Fatalf("reopening deletion: prepares=%v, prompts=%v, removals=%v", prepares, prompts, removals)
 	}
 	m.Archived = m.Archived[1:]
+	m.Refresh()
 	window.Frame()
 	answer(1)
 	window.Frame()
@@ -175,10 +177,11 @@ func TestBackupArchiveIndividualAndAllDelete(t *testing.T) {
 }
 
 func backupArchiveTester(m *Model, present kit.ConfirmationPresenter) *ui.Tester {
-	window := ui.NewTester(func(c *ui.Context) {
+	window := ui.NewTester(func() {
+		c := ui.Current()
 		theme.Apply(c, "", theme.Light)
 		kit.BindConfirmations(c, present)
-		ui.Column(c).Fill().Children(func() { backup(c, m) })
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() { backup(c, m) })
 	}, 760, 760)
 	window.SetLocale("en")
 	window.Frame()
@@ -187,7 +190,9 @@ func backupArchiveTester(m *Model, present kit.ConfirmationPresenter) *ui.Tester
 
 func clickArchiveControl(t *testing.T, window *ui.Tester, title string, mods ui.Modifiers) {
 	t.Helper()
-	if err := window.ClickWith(mods, title); err != nil {
+	window.HoldModifiers(mods)
+	defer window.HoldModifiers(0)
+	if err := window.Click(title); err != nil {
 		t.Fatal(err)
 	}
 	window.Frame()

@@ -1,11 +1,10 @@
-//go:build !mygo1
-
 package plugins
 
 import (
 	"strings"
 	"testing"
 
+	sty "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
 )
@@ -43,9 +42,10 @@ export default class Fixture extends View {
 		t.Fatal(err)
 	}
 	var renderErr error
-	tester := ui.NewTester(func(view *ui.Context) {
+	tester := ui.NewTester(func() {
+		view := ui.Current()
 		theme.Apply(view, "", theme.Dark)
-		ui.Column(view).Fill().Children(func() { _, renderErr = mounted.Render(view) })
+		ui.Column().Style(sty.Size(sty.Fill)).Children(func() { _, renderErr = mounted.Render(view) })
 	}, 1024, 800)
 	for range 3 {
 		tester.Frame()

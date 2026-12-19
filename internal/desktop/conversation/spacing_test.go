@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package conversation
 
 import (
@@ -24,7 +22,8 @@ func TestReplyContentSpacing(t *testing.T) {
 					{Kind: ToolsBlock, Calls: []Call{{ID: "complete", Name: "complete", Label: "Complete review", Output: &Output{Text: "Review output"}}}},
 					{Kind: TextBlock, Text: "Final answer"},
 				}}}}
-				tester := ui.NewTester(func(c *ui.Context) {
+				tester := ui.NewTester(func() {
+					c := ui.Current()
 					theme.Apply(c, "", theme.Light)
 					kit.SetPreferences(c, kit.Preferences{MessageTextSize: size})
 					View(c, state, "spacing", turns, nil, still{})
@@ -57,7 +56,8 @@ func TestReplyContentSpacing(t *testing.T) {
 					{ID: "plan", Name: "plan", Label: "Update plan", Output: &Output{Text: "Plan output"}},
 					{ID: "command", Name: "command", Label: "Command", Output: &Output{Text: "Command output"}},
 				}
-				tester := ui.NewTester(func(c *ui.Context) {
+				tester := ui.NewTester(func() {
+					c := ui.Current()
 					theme.Apply(c, "", theme.Light)
 					kit.SetPreferences(c, kit.Preferences{MessageTextSize: size})
 					state.tools(c, calls, true)

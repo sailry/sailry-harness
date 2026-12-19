@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package shell
 
 import (
@@ -8,6 +6,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/icons"
@@ -16,6 +15,7 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/preview"
 	"github.com/sailry/sailry-harness/internal/desktop/settings"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
+	"github.com/sailry/sailry-harness/internal/desktop/uitest"
 )
 
 const testBotPaneKind panes.Kind = "test-bot"
@@ -42,9 +42,9 @@ func newMultiKindSplitTestApp() (*App, map[string]bool) {
 			},
 			Render: func(_ *App, c *ui.Context, id string) {
 				p := theme.Of(c)
-				ui.Column(c.Key("bot-body-" + id)).Grow(1).Padding(16).Gap(8).Children(func() {
-					ui.Text(c.Key("title"), "Bot workspace: "+id).FontSize(15).TextColor(p.Foreground)
-					ui.Text(c.Key("hint"), "Shared right panel ready").FontSize(13).TextColor(p.MutedForeground)
+				ui.Column().Key("bot-body-"+id).Style(style.Grow(1), style.Padding(16), style.Gap(8)).Children(func() {
+					ui.Text("Bot workspace: "+id).Key("title").Style(style.FontSize(15), style.TextColor(p.Foreground))
+					ui.Text("Shared right panel ready").Key("hint").Style(style.FontSize(13), style.TextColor(p.MutedForeground))
 				})
 			},
 			Close: func(_ *App, id string) {
@@ -91,7 +91,8 @@ func TestSplitChildTabKeepsParentAcrossFocus(t *testing.T) {
 
 func TestMultiKindSplitSessionBotTerminal(t *testing.T) {
 	a, _ := newMultiKindSplitTestApp()
-	tt := ui.NewTester(func(c *ui.Context) { a.View(c) }, 1440, 880)
+	tt := uitest.New(a.View, 1440, 880, 1, "", ui.TesterOptions{})
+	t.Cleanup(tt.Close)
 	tt.Frame()
 
 	sessA := session(a.Data.Projects[0].Conversations[0].ID)
@@ -106,6 +107,7 @@ func TestMultiKindSplitSessionBotTerminal(t *testing.T) {
 		t.Fatal("failed to split Bot + Terminal")
 	}
 	a.focusPane(sessA)
+	a.Notify()
 	tt.Frame()
 
 	displayed := a.panes.Displayed()
@@ -122,6 +124,7 @@ func TestMultiKindSplitSessionBotTerminal(t *testing.T) {
 	// Focusing each pane kind keeps the 3-pane split displayed.
 	for _, target := range []panes.Target{botB, termC, sessA} {
 		a.focusPane(target)
+		a.Notify()
 		tt.Frame()
 		if a.panes.Active != target {
 			t.Fatalf("active pane = %v, want %v", a.panes.Active, target)
@@ -134,7 +137,8 @@ func TestMultiKindSplitSessionBotTerminal(t *testing.T) {
 
 func TestSplitMergedRightPanelOwnershipAndProjectBinding(t *testing.T) {
 	a, _ := newMultiKindSplitTestApp()
-	tt := ui.NewTester(func(c *ui.Context) { a.View(c) }, 1440, 880)
+	tt := uitest.New(a.View, 1440, 880, 1, "", ui.TesterOptions{})
+	t.Cleanup(tt.Close)
 	tt.Frame()
 
 	sessID := a.Data.Projects[0].Conversations[0].ID
@@ -152,6 +156,7 @@ func TestSplitMergedRightPanelOwnershipAndProjectBinding(t *testing.T) {
 	a.focusPane(sessA)
 	a.RevealConversationPanel()
 	a.Panel.Show(fileA)
+	a.Notify()
 	tt.Frame()
 
 	// Form 3-way split: Session A | Terminal B | Bot C.
@@ -162,6 +167,7 @@ func TestSplitMergedRightPanelOwnershipAndProjectBinding(t *testing.T) {
 		t.Fatal("failed to dock Bot C")
 	}
 	a.focusPane(termB)
+	a.Notify()
 	tt.Frame()
 
 	// Switching focus to Terminal B keeps merged right panel open with fileA.
@@ -174,6 +180,7 @@ func TestSplitMergedRightPanelOwnershipAndProjectBinding(t *testing.T) {
 
 	// Open termTabB while focused on Terminal B -> attributed to Terminal B.
 	a.Panel.Show(termTabB)
+	a.Notify()
 	tt.Frame()
 	if !slices.Equal(a.ConversationTabs(panePanelKey(termB)), []panel.Tab{termTabB}) {
 		t.Fatalf("Terminal B tabs = %v, want [%v]", a.ConversationTabs(panePanelKey(termB)), termTabB)
@@ -206,6 +213,7 @@ func TestSplitMergedRightPanelOwnershipAndProjectBinding(t *testing.T) {
 	// Clicking fileA (owned by Session A) while Terminal B is focused binds Session A's project!
 	a.focusPane(termB)
 	a.Panel.Show(fileA)
+	a.Notify()
 	tt.Frame()
 	if got := a.PanelTarget(); got != sessA {
 		t.Fatalf("PanelTarget() = %v, want %v", got, sessA)
@@ -216,6 +224,7 @@ func TestSplitMergedRightPanelOwnershipAndProjectBinding(t *testing.T) {
 
 	// Opening termTabB2 while focused on Terminal B attributes it to Terminal B only.
 	a.Panel.Show(termTabB2)
+	a.Notify()
 	tt.Frame()
 	if got := a.ConversationTabs(panePanelKey(termB)); !slices.Equal(got, []panel.Tab{termTabB, termTabB2}) {
 		t.Fatalf("Terminal B tabs = %v, want [termTabB, termTabB2]", got)
@@ -226,6 +235,7 @@ func TestSplitMergedRightPanelOwnershipAndProjectBinding(t *testing.T) {
 
 	// Closing termTabB2 removes it only from Terminal B.
 	a.Panel.Close(termTabB2)
+	a.Notify()
 	tt.Frame()
 	if got := a.ConversationTabs(panePanelKey(termB)); !slices.Equal(got, []panel.Tab{termTabB}) {
 		t.Fatalf("Terminal B tabs after close = %v, want [termTabB]", got)
@@ -239,6 +249,7 @@ func TestSplitMergedRightPanelOwnershipAndProjectBinding(t *testing.T) {
 		t.Fatal("failed to detach Terminal B")
 	}
 	a.focusPane(sessA)
+	a.Notify()
 	tt.Frame()
 	if slices.Contains(a.Panel.Tabs, termTabB) {
 		t.Fatalf("detached Terminal B tab leaked into remaining split: %v", a.Panel.Tabs)
@@ -256,6 +267,7 @@ func TestSplitMergedRightPanelOwnershipAndProjectBinding(t *testing.T) {
 		t.Fatal("failed to detach Bot C")
 	}
 	a.focusPane(sessA)
+	a.Notify()
 	tt.Frame()
 	if a.Panel.TabOwner != nil {
 		t.Fatal("expected TabOwner == nil after dissolving split")
@@ -270,7 +282,8 @@ func TestSplitMergedRightPanelOwnershipAndProjectBinding(t *testing.T) {
 
 func TestSplitMergedPanelPrefsPersistence(t *testing.T) {
 	a, _ := newMultiKindSplitTestApp()
-	tt := ui.NewTester(func(c *ui.Context) { a.View(c) }, 1280, 820)
+	tt := uitest.New(a.View, 1280, 820, 1, "", ui.TesterOptions{})
+	t.Cleanup(tt.Close)
 	tt.Frame()
 
 	sess1 := a.Data.Projects[0].Conversations[0].ID
@@ -282,14 +295,17 @@ func TestSplitMergedPanelPrefsPersistence(t *testing.T) {
 	a.focusPane(t1)
 	a.RevealConversationPanel()
 	a.Panel.Show(file1)
+	a.Notify()
 	tt.Frame()
 
 	if !a.panes.Drop(t1, t2, panes.Right) {
 		t.Fatal("failed to split sessions")
 	}
 	a.focusPane(t2)
+	a.Notify()
 	tt.Frame()
 	a.Panel.Show(file2)
+	a.Notify()
 	tt.Frame()
 
 	prefs := a.Prefs()
@@ -313,7 +329,7 @@ func TestDragOntoNativePagePromotesToSplit(t *testing.T) {
 		Icon:   icons.Bot,
 		Exists: func(_ *App, id string) bool { return id == "bot-alpha" },
 		Title:  func(_ *App, _ *ui.Context, _ string) string { return "Alpha Bot" },
-		Render: func(_ *App, c *ui.Context, _ string) { ui.Text(c, "Bot Pane") },
+		Render: func(_ *App, c *ui.Context, _ string) { ui.Text("Bot Pane") },
 		Close:  func(_ *App, _ string) {},
 	})
 	asm.WorkspacePages = append(asm.WorkspacePages, NativePage{
@@ -323,7 +339,7 @@ func TestDragOntoNativePagePromotesToSplit(t *testing.T) {
 		},
 		BindWindow: func(_ WindowContext) WindowBinding {
 			return WindowBinding{
-				Render: func(c *ui.Context) { ui.Text(c, "Standalone Bot Page") },
+				Render: func(c *ui.Context) { ui.Text("Standalone Bot Page") },
 				WorkspaceTarget: func() (panes.Target, bool) {
 					return panes.Target{Kind: testBotPaneKind, ID: "bot-alpha"}, true
 				},
@@ -337,7 +353,8 @@ func TestDragOntoNativePagePromotesToSplit(t *testing.T) {
 	defer a.CloseWindowBindings()
 	a.Navigate(botPage)
 
-	tt := ui.NewTester(func(c *ui.Context) { a.View(c) }, 1280, 820)
+	tt := uitest.New(a.View, 1280, 820, 1, "", ui.TesterOptions{})
+	t.Cleanup(tt.Close)
 	tt.Frame()
 	if a.Page != botPage {
 		t.Fatalf("page = %v, want %v", a.Page, botPage)
@@ -364,9 +381,10 @@ func TestVisualQASnapshots(t *testing.T) {
 	t.Run("SplitMultiKindDark", func(t *testing.T) {
 		a, _ := newMultiKindSplitTestApp()
 		a.Mode = theme.Dark
-		tt := ui.NewTesterWith(a.View, 1720, 960, opaque)
-		tt.SetDark(true)
-		tt.SetLocale("zh-CN")
+		opts := opaque
+		opts.Dark = true
+		tt := uitest.New(a.View, 1720, 960, 1, "zh-CN", opts)
+		t.Cleanup(tt.Close)
 		tt.Frame()
 
 		sessA := session(a.Data.Projects[0].Conversations[0].ID)
@@ -378,11 +396,13 @@ func TestVisualQASnapshots(t *testing.T) {
 		a.RevealConversationPanel()
 		a.PanelWidth = 480
 		a.Panel.Show(panel.Tab{Kind: panel.Files, ID: "README.md"})
+		a.Notify()
 		tt.Frame()
 
 		a.panes.Drop(sessA, botB, panes.Right)
 		a.panes.Drop(botB, termC, panes.Right)
 		a.focusPane(botB)
+		a.Notify()
 		tt.Frame()
 
 		botHost := a.CapturePanelHost(panePanelKey(botB))
@@ -392,18 +412,20 @@ func TestVisualQASnapshots(t *testing.T) {
 				Icon:  icons.FileText,
 				Render: func(c *ui.Context) {
 					p := theme.Of(c)
-					ui.Column(c.Key("brief")).Padding(16).Gap(8).Children(func() {
-						ui.Text(c, "Bot Release Brief").FontSize(15).TextColor(p.Foreground)
-						ui.Text(c, "Owned by Alpha Bot inside shared split panel.").FontSize(13).TextColor(p.MutedForeground)
+					ui.Column().Key("brief").Style(style.Padding(16), style.Gap(8)).Children(func() {
+						ui.Text("Bot Release Brief").Style(style.FontSize(15), style.TextColor(p.Foreground))
+						ui.Text("Owned by Alpha Bot inside shared split panel.").Style(style.FontSize(13), style.TextColor(p.MutedForeground))
 					})
 				},
 			})
 		})
 		a.focusPane(termC)
+		a.Notify()
 		tt.Frame()
 		a.Panel.Show(panel.Tab{Kind: panel.Terminal, ID: "term-panel-1"})
 		a.focusPane(sessA)
 		a.Panel.Show(panel.Tab{Kind: panel.Files, ID: "README.md"})
+		a.Notify()
 		tt.Frame()
 		settle(tt)
 		snapshot(t, tt, "01-split-multi-kind-dark")
@@ -414,9 +436,10 @@ func TestVisualQASnapshots(t *testing.T) {
 		a, _ := newMultiKindSplitTestApp()
 		a.Mode = theme.Light
 		a.Sidebar.TwoLine = true
-		tt := ui.NewTesterWith(a.View, 1440, 900, opaque)
-		tt.SetDark(false)
-		tt.SetLocale("zh-CN")
+		opts := opaque
+		opts.Dark = false
+		tt := uitest.New(a.View, 1440, 900, 1, "zh-CN", opts)
+		t.Cleanup(tt.Close)
 		tt.Frame()
 
 		sessA := session(a.Data.Projects[0].Conversations[0].ID)
@@ -425,10 +448,12 @@ func TestVisualQASnapshots(t *testing.T) {
 		a.focusPane(sessA)
 		a.RevealConversationPanel()
 		a.Panel.Show(panel.Tab{Kind: panel.Files, ID: "README.md"})
+		a.Notify()
 		tt.Frame()
 
 		a.panes.Drop(sessA, botB, panes.Right)
 		a.focusPane(botB)
+		a.Notify()
 		tt.Frame()
 
 		botHost := a.CapturePanelHost(panePanelKey(botB))
@@ -438,9 +463,9 @@ func TestVisualQASnapshots(t *testing.T) {
 				Icon:  icons.FileText,
 				Render: func(c *ui.Context) {
 					p := theme.Of(c)
-					ui.Column(c.Key("notes")).Padding(16).Gap(8).Children(func() {
-						ui.Text(c, "Bot Notes").FontSize(15).TextColor(p.Foreground)
-						ui.Text(c, "Merged right panel tab attributed to Alpha Bot.").FontSize(13).TextColor(p.MutedForeground)
+					ui.Column().Key("notes").Style(style.Padding(16), style.Gap(8)).Children(func() {
+						ui.Text("Bot Notes").Style(style.FontSize(15), style.TextColor(p.Foreground))
+						ui.Text("Merged right panel tab attributed to Alpha Bot.").Style(style.FontSize(13), style.TextColor(p.MutedForeground))
 					})
 				},
 			})
@@ -455,9 +480,10 @@ func TestVisualQASnapshots(t *testing.T) {
 		a, _ := newMultiKindSplitTestApp()
 		a.Mode = theme.Dark
 		a.Sidebar.TwoLine = true
-		tt := ui.NewTesterWith(a.View, 1440, 900, opaque)
-		tt.SetDark(true)
-		tt.SetLocale("zh-CN")
+		opts := opaque
+		opts.Dark = true
+		tt := uitest.New(a.View, 1440, 900, 1, "zh-CN", opts)
+		t.Cleanup(tt.Close)
 		tt.Frame()
 		settle(tt)
 		snapshot(t, tt, "03-conversation-header-and-composer")
@@ -470,9 +496,10 @@ func TestVisualQASnapshots(t *testing.T) {
 		a.Settings.Section = settings.OCR
 		a.Settings.Model.OCR.Tab = 1 // Available tab
 		a.Navigate(SettingsPage)
-		tt := ui.NewTesterWith(a.View, 1360, 880, opaque)
-		tt.SetDark(true)
-		tt.SetLocale("zh-CN")
+		opts := opaque
+		opts.Dark = true
+		tt := uitest.New(a.View, 1360, 880, 1, "zh-CN", opts)
+		t.Cleanup(tt.Close)
 		tt.Frame()
 		settle(tt)
 		snapshot(t, tt, "04-settings-local-models-dark")
@@ -481,7 +508,8 @@ func TestVisualQASnapshots(t *testing.T) {
 
 func TestSplitPanelsKeepSamePathInDifferentProjects(t *testing.T) {
 	a, _ := newMultiKindSplitTestApp()
-	tt := ui.NewTester(func(c *ui.Context) { a.View(c) }, 1440, 880)
+	tt := uitest.New(a.View, 1440, 880, 1, "", ui.TesterOptions{})
+	t.Cleanup(tt.Close)
 	tt.Frame()
 	left := session(a.Data.Projects[0].Conversations[0].ID)
 	right := session(a.Data.Projects[1].Conversations[0].ID)
@@ -489,11 +517,13 @@ func TestSplitPanelsKeepSamePathInDifferentProjects(t *testing.T) {
 	a.focusPane(left)
 	a.RevealConversationPanel()
 	a.Panel.Show(main)
+	a.Notify()
 	tt.Frame()
 	if !a.panes.Drop(left, right, panes.Right) {
 		t.Fatal("failed to split")
 	}
 	a.focusPane(right)
+	a.Notify()
 	tt.Frame()
 	if !a.PanelOpen {
 		t.Fatal("expected open panel")
@@ -524,6 +554,7 @@ func TestSplitPanelsKeepSamePathInDifferentProjects(t *testing.T) {
 		t.Fatalf("right tab saved the wrong draft: %v", saves)
 	}
 	a.ShowConversationTab(left.ID, main)
+	a.Notify()
 	tt.Frame()
 	if !a.project().SaveUnsaved(nil) || !slices.Equal(saves, []string{"right/README.md=right", "left/README.md=left"}) {
 		t.Fatalf("left draft did not survive the tab switch: %v", saves)
@@ -531,6 +562,7 @@ func TestSplitPanelsKeepSamePathInDifferentProjects(t *testing.T) {
 	if !a.panes.Drop(left, right, panes.Left) {
 		t.Fatal("failed to reorder split")
 	}
+	a.Notify()
 	tt.Frame()
 	if a.PanelTarget() != left {
 		t.Fatalf("reordering panes switched active project to %v", a.PanelTarget())
@@ -539,6 +571,7 @@ func TestSplitPanelsKeepSamePathInDifferentProjects(t *testing.T) {
 		t.Fatal("failed to reactivate right tab")
 	}
 	a.Panel.Close(a.Panel.Active)
+	a.Notify()
 	tt.Frame()
 	if a.PanelTarget() != left || len(a.ConversationTabs(right.ID)) != 0 || len(a.ConversationTabs(left.ID)) != 1 {
 		t.Fatalf("closing right tab changed the left workspace: %v", a.Panel.Tabs)
@@ -551,8 +584,8 @@ func TestSplitPanelsKeepSamePathInDifferentProjects(t *testing.T) {
 
 func TestSplitBackgroundFileUsesOwningProject(t *testing.T) {
 	a, _ := newMultiKindSplitTestApp()
-	tt := ui.NewTester(a.View, 1440, 880)
-	tt.SetLocale("en")
+	tt := uitest.New(a.View, 1440, 880, 1, "en", ui.TesterOptions{})
+	t.Cleanup(tt.Close)
 	tt.Frame()
 	left := session(a.Data.Projects[0].Conversations[0].ID)
 	right := session(a.Data.Projects[1].Conversations[0].ID)
@@ -561,11 +594,13 @@ func TestSplitBackgroundFileUsesOwningProject(t *testing.T) {
 	a.focusPane(left)
 	a.RevealConversationPanel()
 	a.Panel.Show(x)
+	a.Notify()
 	tt.Frame()
 	if !a.panes.Drop(left, right, panes.Right) {
 		t.Fatal("failed to split")
 	}
 	a.focusPane(left)
+	a.Notify()
 	tt.Frame()
 	if !a.OpenScopedPanel(a.CapturePanelHost(right.ID), func(s *panel.State) { s.Show(y) }) {
 		t.Fatal("scoped open failed")
@@ -580,6 +615,7 @@ func TestSplitBackgroundFileUsesOwningProject(t *testing.T) {
 	lp.SetFileWritable(x.ID, true)
 	lp.FileChanged(x.ID, "edited")
 	a.Panel.Close(x)
+	a.Notify()
 	tt.Frame()
 	settle(tt)
 	if !tt.HasText(i18n.In("en", "files_discard_title")) || a.PanelTarget() != left || !slices.Contains(lp.Files.Open(), x.ID) {
@@ -589,7 +625,8 @@ func TestSplitBackgroundFileUsesOwningProject(t *testing.T) {
 
 func TestDropScopedChangeKeepsOtherWorkspace(t *testing.T) {
 	a, _ := newMultiKindSplitTestApp()
-	tt := ui.NewTester(a.View, 1440, 880)
+	tt := ui.NewTester(func() { a.View(ui.Current()) }, 1440, 880)
+	t.Cleanup(tt.Close)
 	tt.Frame()
 	left := session(a.Data.Projects[0].Conversations[0].ID)
 	right := session(a.Data.Projects[1].Conversations[0].ID)
@@ -597,21 +634,25 @@ func TestDropScopedChangeKeepsOtherWorkspace(t *testing.T) {
 	a.focusPane(left)
 	a.RevealConversationPanel()
 	a.Panel.Show(tab)
+	a.Notify()
 	tt.Frame()
 	if !a.panes.Drop(left, right, panes.Right) {
 		t.Fatal("failed to split")
 	}
+	a.Notify()
 	tt.Frame()
 	lh, rh := a.CapturePanelHost(left.ID), a.CapturePanelHost(right.ID)
 	if !a.OpenScopedPanel(rh, func(s *panel.State) { s.Show(tab) }) || !a.PanelHostOwnsTab(lh, tab) || !a.PanelHostOwnsTab(rh, tab) {
 		t.Fatalf("expected two change tabs, got %v", a.Panel.Tabs)
 	}
 	a.DropScopedPanelTab(lh, tab)
+	a.Notify()
 	tt.Frame()
 	if a.PanelHostOwnsTab(lh, tab) || !a.PanelHostOwnsTab(rh, tab) || a.PanelTarget() != right || len(a.Panel.Tabs) != 1 {
 		t.Fatalf("retiring the left source disturbed the right tab: %v", a.Panel.Tabs)
 	}
 	a.DropScopedPanelTab(rh, tab)
+	a.Notify()
 	tt.Frame()
 	if len(a.Panel.Tabs) != 0 || a.PanelOpen {
 		t.Fatalf("last retired change did not close: %v", a.Panel.Tabs)

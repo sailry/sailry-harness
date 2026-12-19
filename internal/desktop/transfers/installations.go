@@ -1,10 +1,10 @@
-//go:build !mygo1
-
 package transfers
 
 import (
+	"slices"
 	"strconv"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/icons"
@@ -12,142 +12,134 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
 )
 
-// Button is the rail's installations button: a 36 DIP ghost button with the
-// download arrow, smaller inside a progress ring while requests run, with a
-// danger dot while one ended without success; it opens the requests in a
-// compact popover to its right. retry runs again a retried request's work
-// (preview_notice in the preview); without it and the queue's RetryAction
-// nothing can retry, and no row offers Retry.
-func Button(c *ui.Context, q *Queue, open *bool, retry func(e Entry)) {
-	p := theme.Of(c)
-	label := i18n.T(c, "installation_title")
-	active, attention := false, false
-	for _, e := range q.Entries {
-		active = active || e.Active()
-		attention = attention || e.Terminal()
-	}
-	b := kit.GhostLook(c, ui.ButtonBase(c.Key("installations")).Label(label), *open).Size(36, 36)
-	kit.Tooltip(c, b, label, kit.TooltipProps{Placement: kit.Right})
-	b.OnClick(func() { *open = !*open })
-	b.HasPopup(ui.PopupDialog).Expanded(*open)
-	b.Children(func() {
-		ui.Row(c.Key("mark")).Size(20, 20).Center().Children(func() {
-			size := float32(16)
-			if active {
-				size = 12
-				value, measured := Overall(q.Entries)
-				ring(c, p.Progress, value/100, !measured)
-			}
-			ui.Icon(c, icons.Download).FontSize(size)
-		})
-	})
-	if attention {
-		b.DrawOver(func(pt *ui.Painter, r ui.Rect) {
-			pt.Fill(ui.Rect{X: r.X + r.W - 12, Y: r.Y + 6, W: 6, H: 6}, p.Danger, 3)
-		})
-	}
-	w, h := c.Size()
-	panel := kit.Popover(c, b, open, func() {
-		count := strconv.Itoa(len(q.Entries))
-		ui.Row(c.Key("heading")).Height(32).PaddingX(8).Gap(6).AlignItems(ui.Center).Shrink(0).Label(label + " " + count).Children(func() {
-			ui.Text(c, label).FontSize(kit.RowFont)
-			kit.Tag(c, count)
-		})
-		if len(q.Entries) == 0 {
-			kit.Result(c, kit.ResultProps{Icon: icons.Download, Title: i18n.T(c, "installation_empty")})
-			return
+// Button mounts the rail trigger and its anchored queue. The caller owns
+// visibility and open, and notifies queue after changing entries in place.
+func Button(c *ui.Context, queue *ui.Signal[*Queue], open *ui.Signal[bool], retry func(Entry)) {
+	label := func() string { return i18n.T(c, "installation_title") }
+	b := kit.GhostLook(c, ui.ButtonBase().Key("installations").Label(label), false).Style(s.Size(36), s.Dynamic(func() s.Attr {
+		p := theme.Of(c)
+		fill := p.Active
+		if p.Dark && p.Variant == nil {
+			fill = p.SelectionAccent()
 		}
-		ui.Box(c).Height(1).Shrink(0).Margin(4, 8).Background(p.Separator())
-		ui.Scroll(c.Key("list")).MaxHeight(min(h*0.65, 340)).Gap(2).Children(func() {
-			for _, e := range q.Entries {
-				e.Retryable = e.Retryable && (q.RetryAction != nil || retry != nil)
-				row(c, e, func() {
-					if q.Dismiss != nil {
-						q.Dismiss(e)
-					} else {
-						q.Remove(e.Key)
-					}
-				}, func() {
-					if q.RetryAction != nil {
-						q.RetryAction(e)
-						return
-					}
-					q.Retry(e.Key)
-					retry(e)
-				})
-			}
+		return s.When(open.Get(), s.Background(fill), s.Hover(s.Background(fill)))
+	}))
+	kit.Tooltip(c, b, label(), kit.TooltipProps{Placement: kit.Right})
+	b.OnClick(func() { open.Set(!open.Peek()) }).HasPopup(ui.PopupDialog).Expanded(open)
+	b.Children(func() {
+		active := ui.NewMemo(func() bool { return slices.ContainsFunc(queue.Get().Entries, Entry.Active) })
+		ui.Row().Key("mark").Style(s.Size(20), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+			ui.Show(active, func() { ring(c, queue) })
+			ui.Icon(icons.Download).Style(s.FontSize(16), s.When(active.Get, s.FontSize(12)))
+		})
+		ui.Show(func() bool { return slices.ContainsFunc(queue.Get().Entries, Entry.Terminal) }, func() {
+			ui.Box().Key("attention").IgnoreInput(true).Style(s.Position(s.Absolute), s.Top(6), s.Right(6), s.Size(6), s.Radius(3), s.Background(func() s.Color { return theme.Of(c).Danger }))
 		})
 	})
-	if panel != (ui.Element{}) {
-		panel.AttachTo(b, ui.AnchorRight, ui.AnchorLeft).MarginStart(8).Width(min(332, w-76)).Padding(8)
-	}
+	size := c.Size()
+	kit.Popover(c, b, open, func(panel ui.Element) {
+		panel.Style(s.Padding(8), s.Width(func() float32 { return min(332, size.Get().Width-76) }))
+		count := ui.NewMemo(func() string { return strconv.Itoa(len(queue.Get().Entries)) })
+		ui.Row().Key("heading").Style(s.Height(32), s.PaddingX(8), s.Gap(6), s.Align(s.Center), s.Shrink(0)).Label(func() string { return label() + " " + count.Get() }).Children(func() {
+			ui.Text(label).Style(s.FontSize(kit.RowFont))
+			ui.Dynamic(func() { kit.Tag(c, count.Get()) })
+		})
+		ui.Show(func() bool { return Visible(queue.Get()) }, func() {
+			ui.Box().Style(s.Height(1), s.Shrink(0), s.Margin(4, 8), s.Background(func() s.Color { return theme.Of(c).Separator() }))
+			ui.ScrollView().Key("list").Style(s.MaxHeight(func() float32 { return min(size.Get().Height*.65, 340) }), s.Gap(2)).Children(func() {
+				ui.For(func() []Entry { return queue.Get().Entries }, func(e Entry) string { return e.Key }, func(e Entry) {
+					row(c, e, queue, retry)
+				})
+			})
+		}, func() {
+			kit.Result(c, kit.ResultProps{Icon: icons.Download, Title: i18n.T(c, "installation_empty")})
+		})
+	}, ui.Placement{Side: ui.SideRight, Offset: 8})
 }
 
-// Status and actions share the trailing edge so the name stays in place.
-func row(c *ui.Context, e Entry, remove, retry func()) {
-	p := theme.Of(c)
+func row(c *ui.Context, e Entry, queue *ui.Signal[*Queue], retry func(Entry)) {
 	status, detail, label := entryLabels(c, e)
-	running := e.Active() && e.Connected
-	item := ui.Row(c.Key(e.Key)).MinHeight(36).PaddingX(8).Gap(10).AlignItems(ui.Center).Label(detail).Radius(p.Radius)
-	reveal := e.Actionable && (item.Hovered() || item.FocusWithin())
-	if reveal {
-		item.Background(p.Hover)
-	}
+	item := ui.Row().Key(e.Key).Style(s.MinHeight(36), s.PaddingX(8), s.Gap(10), s.Align(s.Center), s.Radius(func() float32 { return theme.Of(c).Radius })).Label(detail)
+	hover := ui.NewSignal(false)
+	reveal := func() bool { return e.Actionable && (hover.Get() || item.FocusWithin()) }
+	item.OnHover(hover.Set).Style(s.Dynamic(func() s.Attr { return s.When(reveal(), s.Background(theme.Of(c).Hover)) }))
 	item.Children(func() {
-		if running {
+		if e.Active() && e.Connected {
 			v, measured := e.Measured()
 			kit.RingSized(c, 16, 2, v, !measured, kit.Info, status)
 		} else {
-			icon, tone := icons.Clock, p.MutedForeground
+			icon := icons.Clock
+			tone := func() s.Color { return theme.Of(c).MutedForeground }
 			switch e.Status {
 			case Failed:
-				icon, tone = icons.CircleAlert, p.Danger
+				icon, tone = icons.CircleAlert, func() s.Color { return theme.Of(c).Danger }
 			case Uncertain:
-				icon, tone = icons.CircleQuestion, p.Warning
+				icon, tone = icons.CircleQuestion, func() s.Color { return theme.Of(c).Warning }
 			}
-			ui.Icon(c, icon).FontSize(16).TextColor(tone).Shrink(0)
+			ui.Icon(icon).Style(s.FontSize(16), s.TextColor(tone), s.Shrink(0))
 		}
-		title := ui.Text(c, e.Title).FontSize(kit.RowFont).SingleLine().Ellipsis("…").Grow(1).Shrink(1).MinWidth(0)
+		title := ui.Text(e.Title).Style(s.FontSize(kit.RowFont), s.SingleLine(true), s.Ellipsis("…"), s.Grow(1), s.Shrink(1), s.MinWidth(0))
 		kit.Tooltip(c, title, detail)
-		meta := ui.Row(c.Key("meta")).MinWidth(58).MaxWidthPercent(52).Justify(ui.End)
-		if reveal {
-			meta.Opacity(0)
-		}
-		meta.Children(func() {
-			ui.Text(c, label).FontSize(kit.RowFont).FontFeatures("tnum").TextColor(p.MutedForeground).Shrink(1)
+		ui.Row().Key("meta").Style(s.MinWidth(58), s.MaxWidth(s.Percent(52)), s.Justify(s.End), s.Invisible(reveal)).Children(func() {
+			ui.Text(label).Style(s.FontSize(kit.RowFont), s.FontFeatures("tnum"), s.TextColor(func() s.Color { return theme.Of(c).MutedForeground }), s.Shrink(1))
 		})
-		if e.Actionable {
-			actions := ui.Row(c.Key("actions")).Absolute().Right(2).Top(0).Bottom(0).AlignItems(ui.Center).Gap(2)
-			if !reveal {
-				actions.Opacity(0)
-			}
-			actions.Children(func() {
-				if e.Retryable {
-					kit.Action(c.Key("retry"), icons.Redo, i18n.T(c, "installation_retry"), false).OnClick(retry)
-				}
-				kit.Action(c.Key("remove"), icons.Close, i18n.T(c, "installation_remove"), false).OnClick(remove)
-			})
+		if !e.Actionable {
+			return
 		}
+		ui.Row().Key("actions").Style(s.Position(s.Absolute), s.Right(2), s.Top(0), s.Bottom(0), s.Align(s.Center), s.Gap(2), s.Invisible(func() bool { return !reveal() })).Children(func() {
+			ui.Show(func() bool { return e.Retryable && (queue.Get().RetryAction != nil || retry != nil) }, func() {
+				kit.Action(c, icons.Redo, i18n.T(c, "installation_retry"), false).Key("retry").OnClick(func() {
+					q := queue.Peek()
+					if q.RetryAction != nil {
+						q.RetryAction(e)
+					} else {
+						q.Retry(e.Key)
+						retry(e)
+					}
+					queue.Notify()
+				})
+			})
+			kit.Action(c, icons.Close, i18n.T(c, "installation_remove"), false).Key("remove").OnClick(func() {
+				q := queue.Peek()
+				entry := e
+				entry.Retryable = e.Retryable && (q.RetryAction != nil || retry != nil)
+				if q.Dismiss != nil {
+					q.Dismiss(entry)
+				} else {
+					q.Remove(e.Key)
+				}
+				queue.Notify()
+			})
+		})
 	})
 }
 
-// ring is the progress ring around the installing arrow: a 1.5 DIP track and
-// arc from the top, turning while unmeasured, at most 60 frames a second.
-// Custom drawing: MyGo's Progress is a bar and its Spinner has spokes.
-func ring(c *ui.Context, color ui.Color, value float64, spinning bool) {
-	ui.Box(c.Key("ring")).Absolute().Left(0).Top(0).Right(0).Bottom(0).PassThrough().Draw(func(pt *ui.Painter, r ui.Rect) {
+// The rail uses the theme's progress token and a thinner stroke than the row.
+func ring(c *ui.Context, queue *ui.Signal[*Queue]) {
+	box := ui.Box().Key("ring").IgnoreInput(true).Style(s.Position(s.Absolute), s.Left(0), s.Top(0), s.Right(0), s.Bottom(0))
+	var color s.Color
+	var value float64
+	var measured bool
+	var fps float32
+	ui.Effect(func() {
+		color, fps = theme.Of(c).Progress, kit.ActivityFrameRate(c)
+		value, measured = Overall(queue.Get().Entries)
+		box.Repaint()
+	})
+	box.Draw(func(pt *ui.Painter, r ui.Rect) {
 		const width = 1.5
-		rad := min(r.W, r.H)/2 - width/2
-		cx, cy := r.X+r.W/2, r.Y+r.H/2
-		pt.StrokePath(circle(cx, cy, rad), width, color.Alpha(0.25))
-		from, to := float32(0), float32(min(max(value, 0), 1))
-		if spinning {
-			pt.AnimationFrameRate(kit.FPS)
-			from = float32(pt.Now().UnixMilli()%1000) / 1000 * 0.75
-			to = from + 0.25
+		path := circle(r.X+r.W/2, r.Y+r.H/2, (min(r.W, r.H)-width)/2)
+		pt.StrokePath(path, width, color.Alpha(.25))
+		from, to := float32(0), float32(min(max(value/100, 0), 1))
+		if !measured {
+			if fps > 0 {
+				pt.AnimationFrameRate(fps)
+				from = float32(pt.Now().UnixMilli()%1000) / 1000 * .75
+			}
+			to = from + .25
 		}
 		if to > from {
-			pt.StrokePath(circle(cx, cy, rad).Trim(from, to), width, color)
+			pt.StrokePath(path.Trim(from, to), width, color)
 		}
 	})
 }

@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package remindersdesktop
 
 import (
@@ -414,7 +412,8 @@ func TestRemindersUIAndDetailsAndDeleteConfirm(t *testing.T) {
 
 	var confirms []kit.Confirmation
 	var confirmAnswer func(int)
-	tester := ui.NewTesterWith(func(c *ui.Context) {
+	tester := ui.NewTesterWith(func() {
+		c := ui.Current()
 		theme.Apply(c, "", theme.Light)
 		kit.BindConfirmations(c, func(req kit.Confirmation, answer func(int)) {
 			confirms = append(confirms, req)
@@ -422,6 +421,7 @@ func TestRemindersUIAndDetailsAndDeleteConfirm(t *testing.T) {
 		})
 		app.View(c)
 	}, 1280, 820, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true, ReduceMotion: true}})
+	t.Cleanup(tester.Close)
 	tester.SetLocale("en")
 
 	waitFor(t, func() bool {
@@ -433,7 +433,7 @@ func TestRemindersUIAndDetailsAndDeleteConfirm(t *testing.T) {
 		t.Helper()
 		for _, node := range tester.AccessAll() {
 			if node.Role == ui.RoleButton && node.Name == label && !node.Disabled {
-				tester.ClickAt(node.Bounds.X+node.Bounds.W/2, node.Bounds.Y+node.Bounds.H/2)
+				tester.ClickAt(ui.Point{X: node.Bounds.X + node.Bounds.W/2, Y: node.Bounds.Y + node.Bounds.H/2})
 				tester.Frame()
 				return
 			}
@@ -465,6 +465,20 @@ func TestRemindersUIAndDetailsAndDeleteConfirm(t *testing.T) {
 	clickEnabledButton("New reminder")
 	if !tester.HasText("Title") || !tester.HasText("Notes") || !tester.HasText("Remind me") {
 		t.Fatalf("reminder editor dialog did not render expected fields: %v", tester.Texts())
+	}
+	field, found := tester.AccessByRole(ui.RoleTextField, "Title")
+	if !found || field.Disabled {
+		t.Fatalf("missing enabled input: %+v", field)
+	}
+	tester.ClickAt(ui.Point{X: field.Bounds.X + 10, Y: field.Bounds.Y + 10})
+	tester.Type("Confirm ")
+	app.Notify()
+	tester.Frame()
+	tester.Type("appointment")
+	tester.Frame()
+	field, found = tester.AccessByRole(ui.RoleTextField, "Title")
+	if !found || !field.Focused || field.Value != "Confirm appointment" {
+		t.Fatalf("refresh interrupted editing: %+v", field)
 	}
 	clickEnabledButton("Cancel")
 
@@ -510,10 +524,12 @@ func TestRemindersHidesOpenListWhenOnlyCompletedExist(t *testing.T) {
 	app.Navigate(PageID)
 	app.SyncNativePages()
 
-	tester := ui.NewTesterWith(func(c *ui.Context) {
+	tester := ui.NewTesterWith(func() {
+		c := ui.Current()
 		theme.Apply(c, "", theme.Light)
 		app.View(c)
 	}, 1280, 820, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true, ReduceMotion: true}})
+	t.Cleanup(tester.Close)
 	tester.SetLocale("en")
 
 	waitFor(t, func() bool {
@@ -642,10 +658,12 @@ func TestRemindersProjectUIHiddenWhenProjectsDisabledAndShownWhenEnabled(t *test
 			app.Navigate(PageID)
 			app.SyncNativePages()
 
-			tester := ui.NewTesterWith(func(c *ui.Context) {
+			tester := ui.NewTesterWith(func() {
+				c := ui.Current()
 				theme.Apply(c, "", theme.Light)
 				app.View(c)
 			}, 1280, 820, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true, ReduceMotion: true}})
+			t.Cleanup(tester.Close)
 			tester.SetLocale("en")
 
 			waitFor(t, func() bool {
@@ -663,7 +681,7 @@ func TestRemindersProjectUIHiddenWhenProjectsDisabledAndShownWhenEnabled(t *test
 			// Open Details panel and verify project fact row matches ProjectsEnabled.
 			for _, node := range tester.AccessAll() {
 				if node.Role == ui.RoleButton && node.Name == "Details" && !node.Disabled {
-					tester.ClickAt(node.Bounds.X+node.Bounds.W/2, node.Bounds.Y+node.Bounds.H/2)
+					tester.ClickAt(ui.Point{X: node.Bounds.X + node.Bounds.W/2, Y: node.Bounds.Y + node.Bounds.H/2})
 					tester.Frame()
 					break
 				}
@@ -679,7 +697,7 @@ func TestRemindersProjectUIHiddenWhenProjectsDisabledAndShownWhenEnabled(t *test
 			// Open New reminder dialog and verify Project field visibility.
 			for _, node := range tester.AccessAll() {
 				if node.Role == ui.RoleButton && node.Name == "New reminder" && !node.Disabled {
-					tester.ClickAt(node.Bounds.X+node.Bounds.W/2, node.Bounds.Y+node.Bounds.H/2)
+					tester.ClickAt(ui.Point{X: node.Bounds.X + node.Bounds.W/2, Y: node.Bounds.Y + node.Bounds.H/2})
 					tester.Frame()
 					break
 				}

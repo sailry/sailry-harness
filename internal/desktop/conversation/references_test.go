@@ -1,11 +1,10 @@
-//go:build !mygo1
-
 package conversation
 
 import (
 	"slices"
 	"testing"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
@@ -18,9 +17,10 @@ func TestSameNameSavedReferencesOpenOnlyTheirPickedTargets(t *testing.T) {
 		return Reference{ID: id, Label: "Research", TypeKey: kind, Open: func() { opened = append(opened, id) }}
 	}
 	refs := []Reference{picked("p1", "reference_project"), picked("r1", "teams_roles"), picked("p2", "reference_project")}
-	tester := ui.NewTester(func(c *ui.Context) {
+	tester := ui.NewTester(func() {
+		c := ui.Current()
 		theme.Apply(c, "", theme.Light)
-		ui.Column(c).Fill().Children(func() { userMessage(c, text, nil, refs, false) })
+		ui.Column().Style(style.Size(style.Fill)).Children(func() { userMessage(c, text, nil, refs, false) })
 	}, 900, 400)
 	tester.SetLocale("en")
 	tester.Frame()

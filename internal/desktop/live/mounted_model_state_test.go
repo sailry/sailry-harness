@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package live
 
 import (
@@ -9,12 +7,14 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/client"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/preferences"
 	"github.com/sailry/sailry-harness/internal/desktop/settings"
 	"github.com/sailry/sailry-harness/internal/desktop/shell"
+	"github.com/sailry/sailry-harness/internal/desktop/uitest"
 	view "github.com/sailry/sailry-harness/internal/desktop/viewapi"
 	"github.com/sailry/sailry-harness/internal/link"
 	"github.com/sailry/sailry-harness/internal/protocol"
@@ -33,7 +33,7 @@ func (s *mountedModelStateTransport) Subscribe(ctx context.Context, topic protoc
 	return s.conversationTestTransport.Subscribe(ctx, topic)
 }
 
-func testMountedModelComposer(t *testing.T, nodeErr error) (*Runtime, *ui.Tester) {
+func testMountedModelComposer(t *testing.T, nodeErr error, pending bool) (*Runtime, *ui.Tester) {
 	t.Helper()
 	snapshot := selectionSnapshot()
 	source := &mountedModelStateTransport{conversationTestTransport: conversationTestTransport{snapshot: snapshot}, nodeErr: nodeErr}
@@ -54,20 +54,30 @@ func testMountedModelComposer(t *testing.T, nodeErr error) (*Runtime, *ui.Tester
 		Association: &view.ConversationAssociation{Namespace: "studio", Kind: "document", ID: "model-state"},
 		Profile:     &view.ComposerProfile{RequireTools: true, HideDevelopment: true},
 		ComposerToolbarCompact: func(c *ui.Context) {
-			ui.ButtonBase(c).Label("Studio options").Size(80, 32)
+			ui.ButtonBase().Label("Studio options").Style(style.Size(80, 32))
 		},
 	})
 	t.Cleanup(mount.Close)
 	if !mount.FillPrompt("preserve this draft") {
 		t.Fatal("failed to fill the mounted composer")
 	}
-	window := ui.NewTester(mount.RenderComposer, 380, 360)
-	window.SetLocale("zh-CN")
+	window := uitest.New(func(c *ui.Context) {
+		if pending {
+			// Bind the dock to the shell's ordinary change signal. Keep the
+			// projection under test control: drain would project any queued
+			// snapshot before the dock could observe the revision mismatch.
+			r.App.Hooks.BeforeFrame = nil
+			r.App.Hooks.AfterFrame = nil
+			mountRuntimeOwner(c, r)
+		}
+		mount.RenderComposer(c)
+	}, 380, 360, 1, "zh-CN", ui.TesterOptions{})
+	t.Cleanup(window.Close)
 	return r, window
 }
 
 func TestMountedComposerEmptyModelOpensRegisteredModelsPage(t *testing.T) {
-	r, window := testMountedModelComposer(t, nil)
+	r, window := testMountedModelComposer(t, nil, false)
 	window.Frame()
 	window.Frame()
 	const label, tip = "暂无模型", "打开模型管理"
@@ -76,7 +86,7 @@ func TestMountedComposerEmptyModelOpensRegisteredModelsPage(t *testing.T) {
 		t.Fatalf("missing actionable no-model button: %+v; texts: %q", button, window.Texts())
 	}
 	old := i18n.In("zh-CN", "chat_config_unavailable")
-	window.Move(button.Bounds.X+button.Bounds.W/2, button.Bounds.Y+button.Bounds.H/2)
+	window.MoveTo(ui.Point{X: button.Bounds.X + button.Bounds.W/2, Y: button.Bounds.Y + button.Bounds.H/2})
 	window.Frame()
 	window.Advance(time.Second)
 	window.Frame()
@@ -104,10 +114,11 @@ func TestMountedComposerModelPendingAndErrorAreNotEmpty(t *testing.T) {
 		{"transport error", "不可用", errors.New("cannot read snapshot")},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			r, window := testMountedModelComposer(t, tc.err)
+			r, window := testMountedModelComposer(t, tc.err, tc.err == nil)
 			if tc.err == nil {
 				// Simulate a provider change between projection and this mount's draw.
 				r.modelProjection.source.providers++
+				r.App.Notify()
 			}
 			window.Frame()
 			window.Frame()
@@ -116,6 +127,7 @@ func TestMountedComposerModelPendingAndErrorAreNotEmpty(t *testing.T) {
 			}
 			if tc.err == nil {
 				r.projectModels()
+				r.App.Notify()
 				window.Frame()
 				if _, ok := window.AccessByRole(ui.RoleButton, "暂无模型"); !ok {
 					t.Fatalf("completed projection should show the empty offer: %q", window.Texts())

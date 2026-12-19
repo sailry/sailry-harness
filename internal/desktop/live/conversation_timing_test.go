@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package live
 
 import (
@@ -14,6 +12,7 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/preferences"
 	"github.com/sailry/sailry-harness/internal/desktop/shell"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
+	"github.com/sailry/sailry-harness/internal/desktop/uitest"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
@@ -58,24 +57,40 @@ func TestAssistantElapsedClock(t *testing.T) {
 	mount := &pluginNativeState{runtime: runtime, scope: scope, native: &native, conversations: map[string]*pluginNativeConversation{}}
 	defer mount.releaseConversations()
 	run := protocol.ConversationRun{Session: session, Turn: turn, Kind: protocol.ConversationRunKindTask, Status: protocol.ConversationStatusRunning}
-	visible, connected, initialized := true, true, false
+	visible, connected := ui.NewSignal(true), true
+	// Count actual conversation projections. Another session subscription
+	// would receive its own timer and change the behavior under test.
 	frames := 0
-	var failure error
-	tester := ui.NewTesterWith(func(view *ui.Context) {
+	placeholder := runtime.App.ComposerPlaceholder
+	runtime.App.ComposerPlaceholder = func(c *ui.Context) string {
 		frames++
+		if placeholder != nil {
+			return placeholder(c)
+		}
+		return ""
+	}
+	var failure error
+	var update func()
+	tester := uitest.New(func(view *ui.Context) {
 		theme.Apply(view, "", theme.Light)
-		if !initialized {
-			started := view.Now().Add(-94 * time.Second).UnixMilli()
-			run.StartedMs, initialized = &started, true
+
+		started := view.Now().Add(-94 * time.Second).UnixMilli()
+		run.StartedMs = &started
+		update = func() {
+			page := protocol.DefaultConversationPage()
+			page.Session, page.Runs = session, []protocol.ConversationRun{run}
+			runtime.conversationVersion++
+			runtime.conversationCopies = map[protocol.SessionID]conversationCopy{session: {
+				state: client.ConversationState{Connected: connected, Snapshot: protocol.ConversationSnapshot{Page: page}},
+				ok:    true, generation: runtime.conversationVersion,
+			}}
 		}
-		page := protocol.DefaultConversationPage()
-		page.Session, page.Runs = session, []protocol.ConversationRun{run}
-		runtime.conversationCopies = map[protocol.SessionID]conversationCopy{session: {state: client.ConversationState{Connected: connected, Snapshot: protocol.ConversationSnapshot{Page: page}}, ok: true}}
-		if visible {
+		update()
+		ui.Show(visible, func() {
 			_, failure = mount.renderConversation(view, plugins.NativeElement{ID: 1, Props: json.RawMessage(`["clock",{"assistant":"review"}]`)}, nil, nil)
-		}
-	}, 520, 640, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true, ReduceTransparency: true}})
-	tester.SetLocale("en")
+		})
+	}, 520, 640, 1, "en", ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true, ReduceTransparency: true}})
+	defer tester.Close()
 	tester.Frame()
 	if failure != nil || !tester.HasText("1m34s") {
 		t.Fatalf("initial assistant clock: %q, %v", tester.Texts(), failure)
@@ -87,18 +102,19 @@ func TestAssistantElapsedClock(t *testing.T) {
 	}
 	for _, state := range []string{"completed", "disconnected", "hidden", "not started"} {
 		t.Run(state, func(t *testing.T) {
-			visible, connected = true, true
+			connected = true
 			run.Status = protocol.ConversationStatusRunning
 			switch state {
 			case "completed":
 				run.Status = protocol.ConversationStatusCompleted
 			case "disconnected":
 				connected = false
-			case "hidden":
-				visible = false
 			case "not started":
 				run.Status, run.StartedMs = protocol.ConversationStatusQueued, nil
 			}
+			update()
+			visible.Set(state != "hidden")
+			runtime.App.NotifySession(session.String())
 			tester.Frame()
 			before := frames
 			tester.Advance(2 * time.Second)

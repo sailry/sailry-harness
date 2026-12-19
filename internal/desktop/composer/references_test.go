@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package composer_test
 
 import (
@@ -46,15 +44,15 @@ func TestReferencePickerKeepsSameIDRowsDistinct(t *testing.T) {
 
 	t.Run("both rows show at once", func(t *testing.T) {
 		tt, _ := open(t)
-		if _, ok := tt.AccessByRole(ui.RoleOption, "notes"); !ok {
+		if _, ok := tt.AccessByRole(ui.RoleListItem, "notes"); !ok {
 			t.Fatalf("the files row is missing: %q", tt.Texts())
 		}
-		if _, ok := tt.AccessByRole(ui.RoleOption, "Notes plugin"); !ok {
+		if _, ok := tt.AccessByRole(ui.RoleListItem, "Notes plugin"); !ok {
 			t.Fatalf("the plugin row is missing: %q", tt.Texts())
 		}
 		options := 0
 		for _, info := range tt.AccessAll() {
-			if info.Role == ui.RoleOption {
+			if info.Role == ui.RoleListItem {
 				options++
 			}
 		}
@@ -100,14 +98,14 @@ func TestReferencePickerNonContiguousGroupsDoNotCollide(t *testing.T) {
 	}
 	tt.Type("@")
 	tt.Frame()
-	if _, ok := tt.AccessByRole(ui.RoleOption, "Tasks"); !ok {
+	if _, ok := tt.AccessByRole(ui.RoleListItem, "Tasks"); !ok {
 		t.Fatalf("tasks row missing after non-contiguous group: %q", tt.Texts())
 	}
 }
 
 func selectedPickerOption(tt *ui.Tester) (string, bool) {
 	for _, info := range tt.AccessAll() {
-		if info.Role == ui.RoleOption && info.Selected {
+		if info.Role == ui.RoleListItem && info.Selected {
 			return info.Name, true
 		}
 	}

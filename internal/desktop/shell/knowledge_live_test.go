@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package shell
 
 import (
@@ -31,12 +29,14 @@ func testLiveKnowledge(t *testing.T) {
 		a.ShowKnowledge(page)
 	}
 	link = "sailry-knowledge://docs/frame?revision=3#L9"
+	a.Notify()
 	tt.Frame()
 	tt.Frame()
 	if len(opened) != 0 || a.Reading() != nil || !tt.HasText(i18n.In("en", "knowledge_citation_invalid")) {
 		t.Fatalf("invalid link: opened %v, texts %q", opened, tt.Texts())
 	}
 	link = "sailry-knowledge://docs/frame-motion?revision=3"
+	a.Notify()
 	tt.Frame()
 	tt.Frame()
 	if len(opened) != 1 || opened[0] != (Source{Collection: "docs", Chunk: "frame-motion", Revision: "3"}) || a.Reading() != page {
@@ -56,20 +56,24 @@ func testLiveKnowledge(t *testing.T) {
 		t.Fatalf("first page: previous %v, next %v", previous, next)
 	}
 	page.Unavailable = true
+	a.Notify()
 	tt.Frame()
 	if previous, next := state(); previous || next || !tt.HasText("first page") || !tt.HasText(i18n.In("en", "knowledge_citation_unavailable")) {
 		t.Fatal("an offline source lost its cached text or allowed page reads")
 	}
 	page.Unavailable = false
+	a.Notify()
 	tt.Frame()
 	click(t, tt, i18n.In("en", "knowledge_next"))
 	tt.Frame()
 	page.Pending = true
+	a.Notify()
 	tt.Frame()
 	if previous, next := state(); previous || next {
 		t.Fatalf("loading: previous %v, next %v", previous, next)
 	}
 	page.Pending, page.First, page.Last, page.Text = false, false, true, "last page"
+	a.Notify()
 	tt.Frame()
 	if previous, next := state(); !previous || next || !tt.HasText("last page") {
 		t.Fatalf("last page: previous %v, next %v", previous, next)

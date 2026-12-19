@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package live
 
 import (
@@ -10,6 +8,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
+	"github.com/sailry/sailry-harness/internal/desktop/uitest"
 	"github.com/sailry/sailry-harness/internal/device"
 	"github.com/sailry/sailry-harness/internal/link"
 	"github.com/sailry/sailry-harness/internal/protocol"
@@ -68,14 +67,17 @@ func TestDeviceMonitorDenied(t *testing.T) {
 			if source.probes.Load() != 2 || !state.infoPending || !state.metricsPending {
 				t.Fatalf("expected two concurrent probes, got %d", source.probes.Load())
 			}
-			tester := ui.NewTester(r.App.View, 1024, 720)
-			tester.SetLocale("zh-CN")
+			tester := uitest.New(r.App.View, 1024, 720, 1, "zh-CN", ui.TesterOptions{})
+			defer tester.Close()
+
+			r.App.Notify()
 			tester.Frame()
 			if !state.view.MonitorUnavailable || state.view.Offline || state.view.MetricsError != "" || state.view.Runtime.Error != "" || state.info != nil || state.sample != nil || state.infoPending || state.metricsPending {
 				t.Fatalf("monitor refusal did not stop both probes: info=%v sample=%v runtime=%q metrics=%q", state.info != nil, state.sample != nil, state.view.Runtime.Error, state.view.MetricsError)
 			}
 			for range 2 {
 				tester.Advance(35 * time.Second)
+				r.App.Notify()
 				tester.Frame()
 				r.workers.Wait()
 			}
@@ -89,8 +91,10 @@ func TestDeviceMonitorDenied(t *testing.T) {
 			source.deny = ""
 			state.projectedConnected = false
 			r.projectHosts(r.App.Data)
+			r.App.Notify()
 			tester.Frame()
 			r.workers.Wait()
+			r.App.Notify()
 			tester.Frame()
 			if state.view.MonitorUnavailable || state.info == nil || state.sample == nil || tester.HasText(notice) {
 				t.Fatal("monitoring did not recover after reconnect")
@@ -114,14 +118,20 @@ func TestDeviceProbeLifetime(t *testing.T) {
 		r, _, _ := newWindowServicesFixture(t, source, nil)
 		r.App.Settings.HideDeviceMetrics = localDisable
 		r.App.Settings.SidebarMetrics = true
-		tester := ui.NewTester(r.App.View, 1024, 720)
+		tester := uitest.New(r.App.View, 1024, 720, 1, "", ui.TesterOptions{})
+		defer tester.Close()
+
+		r.App.Notify()
 		tester.Frame()
 		id := snap.Node.String()
 		r.App.OpenHost(id)
+		r.App.Notify()
 		tester.Frame()
 		r.workers.Wait()
+		r.App.Notify()
 		tester.Frame()
 		r.workers.Wait()
+		r.App.Notify()
 		tester.Frame()
 		first := probes.Load()
 		if localDisable || !device.Available {
@@ -133,6 +143,7 @@ func TestDeviceProbeLifetime(t *testing.T) {
 		}
 		for range 3 {
 			tester.Advance(35 * time.Second)
+			r.App.Notify()
 			tester.Frame()
 			r.workers.Wait()
 		}

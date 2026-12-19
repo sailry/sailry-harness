@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package desktop
 
 import (
@@ -7,6 +5,7 @@ import (
 	"slices"
 	"testing"
 
+	st "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/uitest"
@@ -33,19 +32,21 @@ func newNodeMenuFixture(t *testing.T) *nodeMenuFixture {
 	f := &nodeMenuFixture{canvasTab: tab, label: func(key string) string { return cat.In("en", key) }}
 	f.Tester = uitest.Fast(func(c *ui.Context) {
 		i18n.Bind(c, cat)
-		ui.Column(c).Fill().Children(func() {
-			ui.TextInputBase(c.Key("chat"), &f.chat).Label("Chat").FillWidth().Height(40)
+		ui.Column().Style(st.Size(st.Fill)).Children(func() {
+			chat := ui.NewSignal(f.chat)
+			ui.TextInputBase(chat).OnChange(func() { f.chat = chat.Peek() }).Key("chat").Label("Chat").Style(st.Width(st.Fill), st.Height(40))
 			p.surface(c, p, p.active)
 		})
 	}, 800, 640, "en")
+	t.Cleanup(f.Tester.Close)
 	f.Frame()
 	f.Frame()
 	return f
 }
 
-func (f *nodeMenuFixture) point(id string) (float32, float32) {
+func (f *nodeMenuFixture) point(id string) ui.Point {
 	r := f.editor.rect(*f.node(id))
-	return r.X + 16, 40 + r.Y + 16
+	return ui.Point{X: r.X + 16, Y: 40 + r.Y + 16}
 }
 
 func (f *nodeMenuFixture) open(id string) {
@@ -63,13 +64,13 @@ func (f *nodeMenuFixture) choose(t *testing.T, key string) {
 
 func TestNodeContextMenuCard(t *testing.T) {
 	f := newNodeMenuFixture(t)
-	f.ClickAt(20, 20)
+	f.ClickAt(ui.Point{X: 20, Y: 20})
 	f.Type("chat")
 	f.open("hero")
 	if f.selected != "hero" || f.editor.drag != nil || slices.Contains(f.Menu(), f.label("creative_ungroup")) {
 		t.Fatalf("card did not win over its selected frame: %s %v", f.selected, f.Menu())
 	}
-	f.Move(f.point("note"))
+	f.MoveTo(f.point("note"))
 	f.choose(t, "creative_remove")
 	if f.node("hero") != nil || f.node("cover") == nil || f.node("note") == nil || len(f.canvas.Edges) != 0 || len(f.undo) != 1 {
 		t.Fatalf("wrong deletion: %+v", f.canvas)
@@ -113,8 +114,10 @@ func TestNodeContextMenuRemoveOnlyHitCard(t *testing.T) {
 	}
 	f.ClickAt(f.point("hero"))
 	f.Frame()
-	x, y := f.point("note")
-	f.ClickAtWith(ui.Shift, x, y)
+	at := f.point("note")
+	f.HoldModifiers(ui.Shift)
+	f.ClickAt(at)
+	f.HoldModifiers(0)
 	f.Frame()
 	f.open("hero")
 	if !slices.Contains(f.Menu(), f.label("creative_group")) {
@@ -139,8 +142,10 @@ func TestNodeContextMenuGroup(t *testing.T) {
 	if f.node("cover") != nil || f.node("hero").Parent != "" || f.selected != "hero" || len(f.undo) != 1 {
 		t.Fatal("ungroup did not keep and select the child")
 	}
-	x, y := f.point("note")
-	f.ClickAtWith(ui.Shift, x, y)
+	at := f.point("note")
+	f.HoldModifiers(ui.Shift)
+	f.ClickAt(at)
+	f.HoldModifiers(0)
 	f.Frame()
 	f.open("hero")
 	f.choose(t, "creative_group")
@@ -158,7 +163,7 @@ func TestNodeContextMenuStaleTarget(t *testing.T) {
 	f := newNodeMenuFixture(t)
 	f.open("hero")
 	f.CloseMenu()
-	f.RightClickAt(10, 60)
+	f.RightClickAt(ui.Point{X: 10, Y: 60})
 	f.Frame()
 	if len(f.Menu()) != 0 || f.selected != "hero" {
 		t.Fatal("empty space reused a previous menu", f.Menu())

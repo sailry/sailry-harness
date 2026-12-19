@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package settings
 
 import (
@@ -7,6 +5,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/icons"
@@ -105,31 +104,44 @@ func libraryBar(c *ui.Context, m *Model, kind, title string, tab *int, query *st
 	e := &m.library
 	if *tab == 1 {
 		m.showLibrary(kind, *query)
-		if *query != e.query {
-			e.query, e.typed = *query, c.Now()
-		}
-		if q := strings.TrimSpace(*query); q != e.searched {
-			if wait := searchDelay - c.Now().Sub(e.typed); wait > 0 {
-				c.After(wait)
-			} else {
-				m.searchLibrary(q)
-			}
-		}
+		ui.OnCleanup(func() { e.open = false })
 	}
-	ui.Row(c).Gap(12).Children(func() {
-		kit.Segmented(c, "tabs", tab, []string{t("knowledge_installed"), t("local_models_available")}, kit.SegmentedProps{}).Label(title)
+	ui.Row().Style(style.Gap(12)).Children(func() {
+		kit.Segmented(c, "tabs", bind(tab, m.Refresh), []string{t("knowledge_installed"), t("local_models_available")}, kit.SegmentedProps{}).Label(title)
 		if *tab != 1 {
 			return
 		}
-		ui.Spacer(c)
-		if pick(c, "hub", t("model_library_source"), &e.hub, libraryHubLabels, false).Width(160).Changed() {
+		ui.Spacer()
+		Pick(c, "hub", t("model_library_source"), &e.hub, libraryHubLabels, false).Style(style.Width(160)).OnChange(func() {
+			defer m.Refresh()
 			e.hubManual = true
 			if !m.Live {
 				m.LibraryLoad.Start()
 			}
+		})
+		value := ui.NewSignal(*query)
+		var cancel func()
+		submit := func() {
+			if cancel != nil {
+				cancel()
+				cancel = nil
+			}
+			m.searchLibrary(*query)
+			m.Refresh()
 		}
-		ui.SearchField(c.Key("search"), query).Label(t("model_library_query")).Placeholder(t("model_library_query")).Width(260).
-			OnSubmit(func() { m.searchLibrary(*query) })
+		ui.OnCleanup(func() {
+			if cancel != nil {
+				cancel()
+			}
+		})
+		ui.SearchField(value).OnChange(func() {
+			*query = value.Peek()
+			if cancel != nil {
+				cancel()
+			}
+			cancel = c.After(searchDelay, submit)
+			m.Refresh()
+		}).OnSubmit(submit).Key("search").Label(t("model_library_query")).Placeholder(t("model_library_query")).Style(style.Width(260))
 	})
 }
 
@@ -149,7 +161,7 @@ func hubModels(c *ui.Context, m *Model, repos map[string]bool) {
 			load.Start() // the first page, as the tab shows
 		}
 		if load.Advance(c.Now()) {
-			c.After(preview.Tick)
+			ui.OnCleanup(c.After(preview.Tick, m.Refresh))
 		}
 	}
 	q := strings.ToLower(e.searched)
@@ -177,20 +189,20 @@ func hubModels(c *ui.Context, m *Model, repos map[string]bool) {
 			if m.Live && m.LibraryFailed {
 				// The failure was the toast; the search runs again from here.
 				props.Extra = func() {
-					kit.Secondary(c.Key("retry"), t("settings_retry")).OnClick(func() { m.searchLibrary(e.searched) })
+					kit.Secondary(c, t("settings_retry")).Key("retry").OnClick(func() { m.searchLibrary(e.searched); m.Refresh() })
 				}
 			}
 			kit.Result(c, props)
 			return
 		}
-		ui.Column(c.Key("found")).FillWidth().Gap(12).Children(func() {
+		ui.Column().Key("found").Style(style.Width(style.Fill), style.Gap(12)).Children(func() {
 			libraryRows(c, m, shown)
 			if load.Loading && m.Live && m.LibraryMore {
 				// The next page loads under the rows.
-				ui.Row(c.Key("more")).Justify(ui.Center).PaddingY(4).Busy(true).Children(func() { kit.Loader(c, 16) })
+				ui.Row().Key("more").Style(style.Justify(style.Center), style.PaddingY(4)).Busy(true).Children(func() { kit.Loader(c, 16) })
 			} else if load.Loading {
 				// A later search keeps the rows under a spinner.
-				ui.Box(c.Key("library-loading")).Absolute().Fill().Center().Busy(true).Children(func() { kit.Loader(c, 20) })
+				ui.Box().Key("library-loading").Style(style.Position(style.Absolute), style.Width(style.Fill), style.Height(style.Fill), style.Align(style.Center), style.Justify(style.Center)).Busy(true).Children(func() { kit.Loader(c, 20) })
 			}
 		})
 		moreLibrary(c, m, len(shown))
@@ -201,30 +213,33 @@ func hubModels(c *ui.Context, m *Model, repos map[string]bool) {
 // end, or does not fill its height, as the frame laid it out with the rows
 // shown: a page whose rows just arrived waits for the next layout.
 func moreLibrary(c *ui.Context, m *Model, rows int) {
-	nearEnd := m.library.end.Reached(c, &m.pageScroll, rows)
-	if !nearEnd || !m.Live || !m.LibraryMore || m.LibraryLoad.Loading {
-		return
-	}
-	if m.ModelActions != nil && m.ModelActions.LibraryMore != nil {
-		m.ModelActions.LibraryMore()
-	}
+	ui.Effect(func() {
+		nearEnd := m.library.end.Reached(c, &m.pageScroll, rows)
+		if !nearEnd || !m.Live || !m.LibraryMore || m.LibraryLoad.Loading {
+			return
+		}
+		if m.ModelActions != nil && m.ModelActions.LibraryMore != nil {
+			m.ModelActions.LibraryMore()
+		}
+	})
 }
 
 // ScrollEnd checks the scroll extent after MyGo has laid out newly added rows.
 // A short page can load its next page without a scroll gesture.
 type ScrollEnd struct {
-	rows  int
-	ready bool
+	rows    int
+	ready   bool
+	laidOut *ui.Signal[bool]
 }
 
 func (end *ScrollEnd) Reached(c *ui.Context, scroll *ui.ScrollState, rows int) bool {
 	if !end.ready || rows != end.rows {
-		*end = ScrollEnd{rows: rows, ready: true}
-		c.After(time.Millisecond)
-		return false
+		*end = ScrollEnd{rows: rows, ready: true, laidOut: ui.NewSignal(false)}
+		laidOut := end.laidOut
+		c.After(time.Millisecond, func() { laidOut.Set(true) })
 	}
 	const preloadDistance = 320
-	return scroll.MaxY-scroll.Y <= preloadDistance
+	return end.laidOut.Get() && scroll.MaxY()-scroll.Y() <= preloadDistance
 }
 
 // libraryRows are the hub's models, with the recommended rows' details
@@ -236,19 +251,20 @@ func libraryRows(c *ui.Context, m *Model, shown []*preview.LibraryModel) {
 	kit.Card(c, func() {
 		for _, x := range shown {
 			kit.Entry(c, x.ID, func() {
-				ui.Text(c, x.Name).FontSize(kit.RowFont).SingleLine().Ellipsis("…")
+				ui.Text(x.Name).Style(style.FontSize(kit.RowFont), style.SingleLine(true), style.Ellipsis("…"))
 			}, func() {
 				switch x.Status {
 				case preview.ModelDownloading:
-					ui.Row(c).Gap(8).Children(func() {
-						ui.Progress(c, x.Percent/100).Width(80).Height(4)
-						ui.Text(c, t("knowledge_downloading")).FontSize(kit.CaptionFont).TextColor(p.MutedForeground)
+					ui.Row().Style(style.Gap(8)).Children(func() {
+						ui.ProgressBar(x.Percent/100).Style(style.Width(80), style.Height(4))
+						ui.Text(t("knowledge_downloading")).Style(style.FontSize(kit.CaptionFont), style.TextColor(p.MutedForeground))
 					})
 				case preview.ModelInstalled:
 					kit.Badge(c, t("knowledge_installed"), kit.Positive)
 				}
 			}, func() {
-				kit.Action(c.Key("info"), icons.Info, t("knowledge_model_details"), false).OnClick(func() {
+				kit.Action(c, icons.Info, t("knowledge_model_details"), false).Key("info").OnClick(func() {
+					defer m.Refresh()
 					e.info, e.prefixed = x.ID, ""
 					if m.Live && m.ModelActions != nil {
 						m.ModelActions.LibraryDetails(x.ID)
@@ -256,15 +272,15 @@ func libraryRows(c *ui.Context, m *Model, shown []*preview.LibraryModel) {
 				})
 				switch x.Status {
 				case preview.ModelMissing:
-					kit.Action(c.Key("install"), icons.Download, t("knowledge_install"), false).OnClick(func() {
+					kit.Action(c, icons.Download, t("knowledge_install"), false).Key("install").OnClick(func() {
 						m.RunModelAction(c, func(a *ModelActions) { a.LibraryInstall(x.ID, nil) })
 					})
 				case preview.ModelDownloading:
-					kit.Action(c.Key("cancel"), icons.CircleX, t("settings_cancel"), false).OnClick(func() {
+					kit.Action(c, icons.CircleX, t("settings_cancel"), false).Key("cancel").OnClick(func() {
 						m.RunModelAction(c, func(a *ModelActions) { a.LibraryCancel(x.ID) })
 					})
 				default:
-					kit.Action(c.Key("delete"), icons.Trash, t("knowledge_delete"), false).OnClick(func() { e.removing = x.ID })
+					kit.Action(c, icons.Trash, t("knowledge_delete"), false).Key("delete").OnClick(func() { e.removing = x.ID; m.Refresh() })
 				}
 			})
 		}
@@ -276,9 +292,9 @@ func libraryRows(c *ui.Context, m *Model, shown []*preview.LibraryModel) {
 func librarySkeleton(c *ui.Context) {
 	kit.Card(c, func() {
 		for _, w := range []float32{180, 140, 210} {
-			ui.Row(c.Key(w)).FillWidth().PaddingY(12).Gap(12).AlignItems(ui.Center).Children(func() {
+			ui.Row().Key(w).Style(style.Width(style.Fill), style.PaddingY(12), style.Gap(12), style.Align(style.Center)).Children(func() {
 				kit.Skeleton(c, kit.SkeletonProps{Width: w, Height: 16, Radius: 2})
-				ui.Spacer(c)
+				ui.Spacer()
 				kit.Skeleton(c, kit.SkeletonProps{Width: 48, Height: 24, Secondary: true})
 			})
 		}
@@ -289,6 +305,9 @@ func librarySkeleton(c *ui.Context) {
 // the model's source, the version to install, its license and size and an
 // embedding model's prefixes, over Install for the version shown.
 func libraryDialogs(c *ui.Context, m *Model) {
+	ui.Dynamic(func() { m.observe(); libraryDialogBody(c, m) })
+}
+func libraryDialogBody(c *ui.Context, m *Model) {
 	e := &m.library
 	if !e.open {
 		e.info, e.removing = "", ""
@@ -304,7 +323,8 @@ func libraryDialogs(c *ui.Context, m *Model) {
 		}
 		resolved := !m.Live || x.Resolved
 		current := !m.Live || x.Current
-		kit.Dialog(c.Key("model-library-details"), &open, func() {
+		kit.Dialog(c, bind(&open, func() { e.info = ""; m.Refresh() }), func(panel ui.Element) {
+			panel.Key("model-library-details").Style(style.Width(min(480, width(c)-48))).Label(x.Name)
 			kit.DialogHeader(c, x.Name)
 			rows := [][2]string{{t("model_library_source"), libraryHubLabel(x.Source) + " / " + x.Repo}}
 			for _, row := range [][2]string{{t("settings_license"), x.License}, {t("knowledge_model_size"), x.Size}} {
@@ -318,35 +338,34 @@ func libraryDialogs(c *ui.Context, m *Model) {
 				version := x.Version
 				title := t("model_library_version")
 				kit.Field(c, "version", title, "", func() {
-					if pick(c, "select", title, &version, x.Versions, false).Fill().Changed() && m.ModelActions != nil && m.ModelActions.LibraryVersion != nil {
-						m.ModelActions.LibraryVersion(x.ID, version)
-					}
+					Pick(c, "select", title, &version, x.Versions, false).Style(style.Width(style.Fill), style.MinWidth(0)).OnChange(func() {
+						if m.ModelActions != nil && m.ModelActions.LibraryVersion != nil {
+							m.ModelActions.LibraryVersion(x.ID, version)
+						}
+					})
 				})
 			}
 			if embedding {
 				for i, key := range []string{"model_library_query_prefix", "model_library_document_prefix"} {
 					kit.Field(c, key, t(key), "", func() {
-						ui.TextInput(c.Key("input"), &e.prefixes[i]).Label(t(key)).FillWidth()
+						textInput(&e.prefixes[i]).Key("input").Label(t(key)).Style(style.Width(style.Fill))
 					})
 				}
 			}
 			kit.DialogFooter(c, func() {
-				kit.Secondary(c.Key("cancel"), t("settings_cancel")).OnClick(func() { e.info = "" })
+				kit.Secondary(c, t("settings_cancel")).Key("cancel").OnClick(func() { e.info = ""; m.Refresh() })
 				label, installed := t("knowledge_install"), current && x.Status == preview.ModelInstalled
 				if installed {
 					label = t("knowledge_installed")
 				}
 				busy := current && x.Status == preview.ModelDownloading
-				kit.PrimaryBusy(c.Key("install"), label, !resolved || installed, busy).OnClick(func() {
+				kit.PrimaryBusy(c, label, !resolved || installed, busy).Key("install").OnClick(func() {
 					m.RunModelAction(c, func(a *ModelActions) {
 						a.LibraryInstall(x.ID, &LibraryChoice{QueryPrefix: e.prefixes[0], DocumentPrefix: e.prefixes[1]})
 					})
 				})
 			})
-		}).Width(min(480, width(c)-48)).Label(x.Name)
-		if !open {
-			e.info = ""
-		}
+		})
 	}
 	if x := m.libraryModel(e.removing); x != nil {
 		open := true
@@ -356,7 +375,12 @@ func libraryDialogs(c *ui.Context, m *Model) {
 			// others name the model, as the reference's prompt does.
 			title, consequence = t("knowledge_delete"), x.Name
 		}
-		if Confirm(c, "library-delete", &open, title, consequence, t("knowledge_delete")) {
+		Confirm(c, "library-delete", &open, title, consequence, t("knowledge_delete"), func(yes bool) {
+			defer m.Refresh()
+			e.removing = ""
+			if !yes {
+				return
+			}
 			if m.Live {
 				// The host deletes the files; its outcome is the toast.
 				if m.ModelActions != nil {
@@ -366,10 +390,7 @@ func libraryDialogs(c *ui.Context, m *Model) {
 				x.Status = preview.ModelMissing
 				kit.Toast(c, kit.Done, t("knowledge_deleted"))
 			}
-		}
-		if !open {
-			e.removing = ""
-		}
+		})
 	}
 }
 

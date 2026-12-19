@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package conversation_test
 
 import (
@@ -44,6 +42,7 @@ func checkMarkdownGIF(t *testing.T, data []byte) {
 		t.Fatal(err)
 	}
 	const name = "animation.gif"
+	decoded := 0
 	sess := &conversation.Session{
 		Embed: func(_, _, _, _ string, _ bool) (conversation.Embed, bool) {
 			return conversation.Embed{Image: &conversation.Image{ID: "animation", Name: name}}, true
@@ -52,6 +51,7 @@ func checkMarkdownGIF(t *testing.T, data []byte) {
 			im.Width, im.Height = poster.Size()
 			im.OriginalRevision = "original"
 			if !im.ThumbnailFactsOnly() {
+				decoded++
 				im.Source, im.Animation = poster, player
 			}
 			return im
@@ -63,7 +63,7 @@ func checkMarkdownGIF(t *testing.T, data []byte) {
 	}
 	turns := []conversation.Turn{answered("t", "Show animation", "![animation](animation.gif)")}
 	tt := sentTester(&turns, sess)
-	tt.SetWindowActive(false)
+	tt.SetFocused(false)
 	check := func(where string, rect ui.Rect) {
 		t.Helper()
 		before := sentPixels(tt, rect)
@@ -77,13 +77,16 @@ func checkMarkdownGIF(t *testing.T, data []byte) {
 		t.Fatalf("%s did not animate (position %s)", where, player.Position())
 	}
 	check("chat", sentTile(t, tt, name))
-	tt.SetWindowActive(true)
+	if decoded == 0 {
+		t.Fatal("the loading cover moved but no GIF frame was resolved")
+	}
+	tt.SetFocused(true)
 	if err := tt.Click(name); err != nil {
 		t.Fatal(err)
 	}
 	tt.Advance(time.Second)
 	if !tt.HasText("100%") {
-		t.Fatal("viewer did not open")
+		t.Fatalf("viewer did not open: %q", tt.Texts())
 	}
 	w, h := player.Size()
 	fw, fh := kit.FitImage(float32(w), float32(h), sentWidth, sentHeight)

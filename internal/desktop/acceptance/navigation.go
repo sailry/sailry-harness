@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package acceptance
 
 import (
@@ -48,7 +46,7 @@ func queueMessage(w *window) error {
 	if edit.Name == "" || edit.Bounds.W <= 0 || edit.Bounds.H <= 0 {
 		return fmt.Errorf("queued message has no visible Edit button")
 	}
-	w.tester.ClickAt(edit.Bounds.X+edit.Bounds.W/2, edit.Bounds.Y+edit.Bounds.H/2)
+	w.tester.ClickAt(ui.Point{X: edit.Bounds.X + edit.Bounds.W/2, Y: edit.Bounds.Y + edit.Bounds.H/2})
 	w.tester.Frame()
 	area, err := w.control(ui.RoleTextField, label("queue_edit"))
 	if err != nil {
@@ -57,7 +55,7 @@ func queueMessage(w *window) error {
 	if area.Value != original {
 		return fmt.Errorf("queue editor loaded %q, want %q", area.Value, original)
 	}
-	w.tester.ClickAt(area.Bounds.X+area.Bounds.W/2, area.Bounds.Y+area.Bounds.H/2)
+	w.tester.ClickAt(ui.Point{X: area.Bounds.X + area.Bounds.W/2, Y: area.Bounds.Y + area.Bounds.H/2})
 	w.tester.Key(ui.Cmd, ui.KeyA)
 	w.tester.Type(replacement)
 	w.tester.Frame()
@@ -145,7 +143,7 @@ func loadHistory(w *window) error {
 	}
 	// Scroll the actual transcript to its start. Its visible older-page row
 	// must request the page through the shell action, as it does in a window.
-	w.tester.Scroll(log.Bounds.X+log.Bounds.W/2, log.Bounds.Y+80, 0, -1000000)
+	w.tester.Scroll(ui.Point{X: log.Bounds.X + log.Bounds.W/2, Y: log.Bounds.Y + 80}, 0, -1000000)
 	w.tester.Frame()
 	if !cv.Session.LoadingOlder {
 		return fmt.Errorf("scrolling to the transcript start did not request an older page")
@@ -179,14 +177,12 @@ func chooseReference(w *window) error {
 	if err := w.typeMessage("@"); err != nil {
 		return err
 	}
-	options := 0
-	for _, info := range w.tester.AccessAll() {
-		if info.Role == ui.RoleOption {
-			options++
+	// MyGo exposes list box options as selectable platform list items.
+	for _, key := range []string{"reference_files", "reference_agents"} {
+		option, ok := w.tester.AccessByRole(ui.RoleListItem, label(key))
+		if !ok || !option.Selectable || option.Offscreen {
+			return fmt.Errorf("@ did not offer %q", label(key))
 		}
-	}
-	if options < 2 {
-		return fmt.Errorf("@ opened %d picker options, want at least Files and Agents", options)
 	}
 	w.tester.Key(0, ui.KeyDown)
 	w.tester.Key(0, ui.KeyEnter)
@@ -201,9 +197,12 @@ func chooseReference(w *window) error {
 	w.tester.Frame()
 	w.tester.Key(0, ui.KeyEscape)
 	w.tester.Frame()
-	for _, info := range w.tester.AccessAll() {
-		if info.Role == ui.RoleOption {
-			return fmt.Errorf("Escape left reference option %q open", info.Name)
+	if _, open := w.tester.AccessByRole(ui.RoleList, label("reference_title")); open {
+		return fmt.Errorf("Escape left the reference picker open")
+	}
+	for _, key := range []string{"reference_files", "reference_agents"} {
+		if _, open := w.tester.AccessByRole(ui.RoleListItem, label(key)); open {
+			return fmt.Errorf("Escape left reference option %q open", label(key))
 		}
 	}
 	if !cv.Running() {
@@ -229,7 +228,7 @@ func resizeConversation(w *window) error {
 	if err := w.typeMessage(text); err != nil {
 		return err
 	}
-	w.tester.SetSize(760, 560)
+	w.tester.Resize(760, 560)
 	w.tester.Frame()
 	input, err := w.control(ui.RoleTextField, label("composer"))
 	if err != nil {
@@ -256,7 +255,7 @@ func resizeConversation(w *window) error {
 		return fmt.Errorf("narrow window Send did not append the expected message")
 	}
 	turn := cv.Turns[before].ID
-	w.tester.SetSize(1280, 820)
+	w.tester.Resize(1280, 820)
 	w.tester.Frame()
 	if w.app.Sidebar.Selected != idleSession || cv.Turns[before].ID != turn || !cv.Running() {
 		return fmt.Errorf("returning to wide layout changed the selected session or active turn")

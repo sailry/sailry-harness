@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package settings
 
 import (
@@ -9,6 +7,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/icons"
@@ -123,22 +122,24 @@ var ownIcons sync.Map
 // otherwise. fallback is the glyph of a record declaring
 // no icon and of a name nothing draws.
 func IconTile(c *ui.Context, name, icon, tint string, fallback *ui.SVG, size float32) {
-	tile := ui.Row(c).Size(size, size).Shrink(0).Radius(size * 11 / 36).Center()
+	tile := ui.Row().Style(style.Size(size), style.Shrink(0), style.Radius(size*11/36), style.Align(style.Center), style.Justify(style.Center))
 	if top, bottom, ink, branded := icons.PluginTint(icon); branded {
 		if mark, err := icons.Plugin(icon); err == nil {
-			tile.Gradient(top, bottom, 180).TextColor(ink).Children(func() {
-				ui.Icon(c, mark).FontSize(size * 5 / 9)
+			tile.Draw(func(pt *ui.Painter, r ui.Rect) {
+				pt.FillGradient(r, ui.LinearGradient{From: top, To: bottom, Angle: 180}, size*11/36)
+			}).Style(style.TextColor(ink)).Children(func() {
+				ui.Icon(mark).Style(style.FontSize(size * 5 / 9))
 			})
 			return
 		}
 	}
 	if mark, colored := icons.PluginBrand(icon); mark != nil {
 		pal := theme.Of(c)
-		tile.Background(pal.Hover).Border(1, pal.Border).TextColor(pal.Foreground).Children(func() {
+		tile.Style(style.Background(pal.Hover), style.BorderWidth(1), style.BorderColor(pal.Border), style.TextColor(pal.Foreground)).Children(func() {
 			if colored {
-				ui.Image(c, mark).Size(size*11/18, size*11/18)
+				ui.Image(mark).Style(style.Size(size * 11 / 18))
 			} else {
-				ui.Icon(c, mark).FontSize(size * 11 / 18)
+				ui.Icon(mark).Style(style.FontSize(size * 11 / 18))
 			}
 		})
 		return
@@ -160,120 +161,146 @@ func IconTile(c *ui.Context, name, icon, tint string, fallback *ui.SVG, size flo
 	if i := slices.Index(tints, tint); i >= 0 {
 		accent = theme.Tints[i]
 	}
-	tile.Gradient(accent[0], accent[1], 180).TextColor(theme.OnTint).Children(func() {
-		ui.Icon(c, glyph).FontSize(size * 5 / 9)
+	tile.Draw(func(pt *ui.Painter, r ui.Rect) {
+		pt.FillGradient(r, ui.LinearGradient{From: accent[0], To: accent[1], Angle: 180}, size*11/36)
+	}).Style(style.TextColor(theme.OnTint)).Children(func() {
+		ui.Icon(glyph).Style(style.FontSize(size * 5 / 9))
 	})
 }
 
 func plugins(c *ui.Context, s *State) {
 	m := s.Model
-	if m.packageTargetOffline() {
-		settingsTargetStatus(c, "connections_offline")
-		return
-	}
-	t := func(k string, a ...any) string { return i18n.T(c, k, a...) }
-	installed := Classified(m.Packages, preview.KindPlugin)
-	updates := 0
-	for _, i := range installed {
-		if p := &m.Packages[i]; Update(p) {
-			updates++
-		}
-	}
-	// The header: Check updates, Download and Install; after a check found
-	// updates, Update all and Review updates for their changes.
-	body := ui.Column(c.Key("installed")).FillWidth().Gap(16)
-	width := kit.CatalogWidth(c, body)
-	body.Children(func() {
-		CatalogToolbar(c, func() {
-			m.pluginFilter.Tabs(c, t("plugins_installed"))
-		}, func() {
-			kit.SecondaryBusy(c.Key("check"), t("plugins_check_updates"), m.Busy[BusyPluginUpdates]).Disabled(len(installed) == 0 || m.Busy[BusyPluginUpdates]).OnClick(func() {
-				if m.PackageActions != nil && m.PackageActions.CheckUpdates != nil {
-					m.PackageActions.CheckUpdates(preview.KindPlugin)
-					return
-				}
-				m.checked = true
-				switch {
-				case updates == 0:
-					kit.Toast(c, kit.Done, t("plugins_up_to_date"))
-				default:
-					kit.Toast(c, kit.Done, t("plugins_updates_found", "count", updates))
-				}
-			})
-			if m.checked && updates > 0 {
-				updating := false
-				for _, index := range installed {
-					updating = updating || m.Busy[BusyPackage+m.Packages[index].ID]
-				}
-				kit.SecondaryBusy(c.Key("update-all"), t("plugins_update_all"), updating).OnClick(func() {
-					if m.PackageActions != nil && m.PackageActions.Update != nil {
-						var names []string
-						for _, index := range installed {
-							if p := m.Packages[index]; Update(&p) {
-								names = append(names, p.ID)
-							}
-						}
-						m.PackageActions.Update(names)
-						return
-					}
-					notice(c)
-				})
-			}
-			if m.checked && updates > 0 {
-				kit.Secondary(c.Key("review"), t("plugins_review_updates")).OnClick(func() {
-					m.updates = pluginUpdates{open: true, chosen: map[string]bool{}}
-				})
-			}
-			kit.Secondary(c.Key("download"), t("plugins_download")).OnClick(func() {
-				m.download = pluginDownload{open: true, generation: m.download.generation + 1}
-			})
-			kit.Primary(c.Key("install"), t("plugins_install"), false).Children(func() { ui.Text(c, t("plugins_install")).FontSize(kit.RowFont) }).
-				OnClick(func() { m.install = pluginInstall{open: true, generation: m.install.generation + 1} })
-		})
-		var shown []int
-		for _, i := range installed {
-			if m.pluginFilter.Matches(m.Packages[i].Enabled) {
-				shown = append(shown, i)
-			}
-		}
-		if len(shown) == 0 {
-			kit.Result(c, kit.ResultProps{Icon: icons.Puzzle, Title: t("plugins_empty"), Card: true})
+	ui.DynamicOn(m.observe, func(uint64) {
+		if m.packageTargetOffline() {
+			settingsTargetStatus(c, "connections_offline")
 			return
 		}
-		kit.CatalogGrid(c, width, func() {
-			for _, i := range shown {
-				pluginCard(c, s, &m.Packages[i])
+		t := func(k string, a ...any) string { return i18n.T(c, k, a...) }
+		installed := Classified(m.Packages, preview.KindPlugin)
+		updates := 0
+		for _, i := range installed {
+			if p := &m.Packages[i]; Update(p) {
+				updates++
 			}
+		}
+		// The header: Check updates, Download and Install; after a check found
+		// updates, Update all and Review updates for their changes.
+		body := ui.Column().Key("installed").Style(style.Width(style.Fill), style.Gap(16))
+
+		body.Children(func() {
+			CatalogToolbar(c, func() {
+				m.pluginFilter.Tabs(c, t("plugins_installed"), m.Refresh)
+			}, func() {
+				kit.SecondaryBusy(c, t("plugins_check_updates"), m.Busy[BusyPluginUpdates]).Key("check").Disabled(len(installed) == 0 || m.Busy[BusyPluginUpdates]).OnClick(func() {
+					if m.PackageActions != nil && m.PackageActions.CheckUpdates != nil {
+						m.PackageActions.CheckUpdates(preview.KindPlugin)
+						return
+					}
+					m.checked = true
+					m.Refresh()
+					switch {
+					case updates == 0:
+						kit.Toast(c, kit.Done, t("plugins_up_to_date"))
+					default:
+						kit.Toast(c, kit.Done, t("plugins_updates_found", "count", updates))
+					}
+				})
+				if m.checked && updates > 0 {
+					updating := false
+					for _, index := range installed {
+						updating = updating || m.Busy[BusyPackage+m.Packages[index].ID]
+					}
+					kit.SecondaryBusy(c, t("plugins_update_all"), updating).Key("update-all").OnClick(func() {
+						if m.PackageActions != nil && m.PackageActions.Update != nil {
+							var names []string
+							for _, index := range installed {
+								if p := m.Packages[index]; Update(&p) {
+									names = append(names, p.ID)
+								}
+							}
+							m.PackageActions.Update(names)
+							return
+						}
+						notice(c)
+					})
+				}
+				if m.checked && updates > 0 {
+					kit.Secondary(c, t("plugins_review_updates")).Key("review").OnClick(func() {
+						m.updates = pluginUpdates{open: true, chosen: map[string]bool{}}
+						m.Refresh()
+					})
+				}
+				kit.Secondary(c, t("plugins_download")).Key("download").OnClick(func() {
+					m.download = pluginDownload{open: true, generation: m.download.generation + 1}
+					m.Refresh()
+				})
+				kit.Primary(c, t("plugins_install"), false).Key("install").Children(func() { ui.Text(t("plugins_install")).Style(style.FontSize(kit.RowFont)) }).
+					OnClick(func() { m.install = pluginInstall{open: true, generation: m.install.generation + 1}; m.Refresh() })
+			})
+			var shown []int
+			for _, i := range installed {
+				if m.pluginFilter.Matches(m.Packages[i].Enabled) {
+					shown = append(shown, i)
+				}
+			}
+			if len(shown) == 0 {
+				kit.Result(c, kit.ResultProps{Icon: icons.Puzzle, Title: t("plugins_empty"), Card: true})
+				return
+			}
+			ui.Dynamic(func() {
+				kit.CatalogGrid(c, kit.CatalogWidth(c, body), func() {
+					for _, i := range shown {
+						pluginCard(c, s, &m.Packages[i])
+					}
+				})
+			})
 		})
 	})
 	PackageConfigurationDialog(c, m)
-	pluginInstallDialog(c, m)
-	pluginDownloadDialog(c, m)
-	pluginUpdatesDialog(c, m)
-	if p := m.pkg(m.uninstalling); p != nil {
-		open := true
-		if Confirm(c, "uninstall", &open, t("plugins_uninstall"), t("plugins_remove_effect", "name", p.Name), t("plugins_uninstall")) {
-			if m.PackageActions != nil && m.PackageActions.Uninstall != nil {
-				id := p.ID
-				details := s.Details
-				m.PackageActions.Uninstall(id, func(ok bool) {
-					if ok && details != nil && s.Details == details && details.ID == id {
-						s.Details = nil
-					}
-				})
-				m.uninstalling = ""
-				return
-			}
-			p.Installed, p.Enabled = false, false
-			if s.Details != nil && s.Details.ID == p.ID {
-				s.Details = nil
-			}
-			kit.Toast(c, kit.Done, t("plugins_uninstalled"))
-		}
-		if !open {
-			m.uninstalling = ""
-		}
+	type dialogState struct {
+		open, pending bool
+		generation    uint64
 	}
+	ui.DynamicOn(func() dialogState {
+		m.observe()
+		e := m.install
+		return dialogState{e.open, e.pending, e.generation}
+	}, func(dialogState) { pluginInstallDialog(c, m) })
+	ui.DynamicOn(func() dialogState {
+		m.observe()
+		e := m.download
+		return dialogState{e.open, e.pending, e.generation}
+	}, func(dialogState) { pluginDownloadDialog(c, m) })
+	ui.Dynamic(func() { m.observe(); pluginUpdatesDialog(c, m) })
+	ui.DynamicOn(func() string { m.observe(); return m.uninstalling }, func(string) {
+		t := func(k string, a ...any) string { return i18n.T(c, k, a...) }
+		if p := m.pkg(m.uninstalling); p != nil {
+			open := true
+			Confirm(c, "uninstall", &open, t("plugins_uninstall"), t("plugins_remove_effect", "name", p.Name), t("plugins_uninstall"), func(yes bool) {
+				defer m.Refresh()
+				m.uninstalling = ""
+				if !yes {
+					return
+				}
+				if m.PackageActions != nil && m.PackageActions.Uninstall != nil {
+					id := p.ID
+					details := s.Details
+					m.PackageActions.Uninstall(id, func(ok bool) {
+						if ok && details != nil && s.Details == details && details.ID == id {
+							s.Details = nil
+						}
+					})
+					m.uninstalling = ""
+					return
+				}
+				p.Installed, p.Enabled = false, false
+				if s.Details != nil && s.Details.ID == p.ID {
+					s.Details = nil
+				}
+				kit.Toast(c, kit.Done, t("plugins_uninstalled"))
+			})
+		}
+	})
 }
 
 // pluginCard is the plugin's card opening its details, its update, switch and
@@ -289,9 +316,9 @@ func pluginCard(c *ui.Context, s *State, p *preview.Package) {
 	kit.CatalogResource(c, p.ID, p.Name, desc, p.Version, func() { IconTile(c, p.Name, p.Icon, p.Tint, icons.Puzzle, kit.TileSize) }, func() { s.ShowDetails(DetailPlugin, p.ID) }, func() {
 		if busy {
 			// Its update, switch or removal runs: the spinner, and no press.
-			kit.BusyAction(c.Key("busy"), p.Name)
+			kit.BusyAction(c, p.Name).Key("busy")
 		} else if Update(p) {
-			kit.Action(c.Key("update"), icons.Download, t("plugins_update_available"), false).OnClick(func() {
+			kit.Action(c, icons.Download, t("plugins_update_available"), false).Key("update").OnClick(func() {
 				if m.PackageActions != nil && m.PackageActions.Update != nil {
 					m.PackageActions.Update([]string{p.ID})
 					return
@@ -299,10 +326,17 @@ func pluginCard(c *ui.Context, s *State, p *preview.Package) {
 				notice(c)
 			})
 		}
-		if ui.Switch(c.Key("enabled"), &p.Enabled).Label(t("plugins_enabled")+" "+p.Name).Disabled(busy).Changed() && m.PackageActions != nil && m.PackageActions.Toggle != nil {
-			m.PackageActions.Toggle(p.ID, p.Enabled)
-		}
-		kit.MenuButton(c.Key("menu"), "plugin-menu-"+p.ID, func(b ui.Element) {
+		enabled := ui.NewSignal(p.Enabled)
+		ui.Switch(enabled, "").Key("enabled").Label(t("plugins_enabled") + " " + p.Name).Disabled(busy).OnChange(func() {
+			p.Enabled = enabled.Peek()
+			if m.pluginFilter.tab != 0 {
+				defer m.Refresh()
+			}
+			if m.PackageActions != nil && m.PackageActions.Toggle != nil {
+				m.PackageActions.Toggle(p.ID, p.Enabled)
+			}
+		})
+		kit.MenuButton(c, "plugin-menu-"+p.ID, func(b ui.Element) {
 			kit.IconLook(c, b, icons.EllipsisVertical, t("more"), "", 28, false)
 		}, func(menu *kit.Menu) {
 			if menu.Item(t("plugins_information")).Icon(icons.Info).Chosen() {
@@ -310,6 +344,7 @@ func pluginCard(c *ui.Context, s *State, p *preview.Package) {
 			}
 			if len(p.Settings) > 0 && menu.Item(t("plugins_configure")).Icon(icons.Settings2).Chosen() {
 				m.openConfig(p)
+				m.Refresh()
 			}
 			if menu.Item(t("market_update")).Icon(icons.Download).Disabled(busy || !Update(p)).Chosen() {
 				if m.PackageActions != nil && m.PackageActions.Update != nil {
@@ -330,8 +365,9 @@ func pluginCard(c *ui.Context, s *State, p *preview.Package) {
 			menu.Separator()
 			if menu.Item(t("plugins_uninstall")).Icon(icons.Trash).Danger().Disabled(busy).Chosen() {
 				m.uninstalling = p.ID
+				m.Refresh()
 			}
-		}, kit.MenuOptions{At: ui.AnchorBottomEnd, Self: ui.AnchorTopEnd})
+		}, kit.MenuOptions{At: style.AnchorBottomEnd, Self: style.AnchorTopEnd}).Key("menu")
 	})
 }
 
@@ -368,112 +404,136 @@ func (e *pluginConfig) Check() string {
 // elsewhere, as a package's own page whose header opens its settings, the
 // live runtime's dialog hook does.
 func PackageConfigurationDialog(c *ui.Context, m *Model) {
-	e := &m.config
-	p := m.pkg(e.id)
-	if !e.open || p == nil && e.name == "" {
-		return
+	// Keep native text editors, IME and focus alive across unrelated host updates.
+	// Only the dialog identity, edit lock and field visibility change its shape.
+	type formKey struct {
+		generation    uint64
+		open, pending bool
+		tab           int
+		visibility    string
 	}
-	name := e.name
-	if name == "" {
-		name = p.Name
-	}
-	pal := theme.Of(c)
-	t := func(k string, a ...any) string { return i18n.T(c, k, a...) }
-	title := t("plugins_settings_title")
-	kit.Dialog(c.Key("plugin-config"), &e.open, func() {
-		kit.DialogHeader(c, title)
-		if len(e.tabs) > 0 {
-			titles := make([]string, len(e.tabs))
-			for i, tab := range e.tabs {
-				titles[i] = tab.Title
+	ui.DynamicOn(func() formKey {
+		m.observe()
+		e := &m.config
+		var visibility strings.Builder
+		for _, f := range e.fields {
+			switch f.Kind {
+			case "bool":
+				visibility.WriteString(strconv.FormatBool(f.Value == "true"))
+			case "secret":
+				visibility.WriteByte(byte(e.secrets[f.Name]))
 			}
-			e.tab = min(max(e.tab, 0), len(e.tabs)-1)
-			kit.Segmented(c, "tabs", &e.tab, titles, kit.SegmentedProps{Block: true}).Disabled(e.pending)
 		}
-		kit.DialogBody(c.Key("body")).Grow(1).Shrink(1).Gap(16).Children(func() {
-			if len(e.fields) == 0 {
-				ui.Text(c, t("plugins_settings_none")).FontSize(kit.RowFont).TextColor(pal.MutedForeground)
-			}
-			// A required setting is checked on Save, as a toast names it,
-			// not marked under every field.
-			for _, i := range e.visible() {
-				f := &e.fields[i]
-				if PluginEffortShown(e.fields, *f) {
-					continue
+		return formKey{e.generation, e.open, e.pending, e.tab, visibility.String()}
+	}, func(formKey) {
+		e := &m.config
+		p := m.pkg(e.id)
+		if !e.open || p == nil && e.name == "" {
+			return
+		}
+		name := e.name
+		if name == "" {
+			name = p.Name
+		}
+		pal := theme.Of(c)
+		t := func(k string, a ...any) string { return i18n.T(c, k, a...) }
+		title := t("plugins_settings_title")
+		kit.Dialog(c, bind(&e.open, m.Refresh), func(panel ui.Element) {
+			panel.Key("plugin-config").Style(style.Width(min(560, width(c)-48))).Label(title)
+			kit.DialogHeader(c, title)
+			if len(e.tabs) > 0 {
+				titles := make([]string, len(e.tabs))
+				for i, tab := range e.tabs {
+					titles[i] = tab.Title
 				}
-				label := f.Title
-				kit.Field(c, f.Name, label, "", func() {
-					switch f.Kind {
-					case "bool":
-						on := f.Value == "true"
-						if ui.Switch(c.Key("switch"), &on).Label(label).Disabled(e.pending).Changed() {
-							f.Value = strconv.FormatBool(on)
-						}
-					case "choice":
-						chosen := slices.Index(f.Options, f.Value)
-						if pick(c, "select", label, &chosen, f.Options, e.pending).FillWidth().Changed() {
-							f.Value = f.Options[chosen]
-						}
-					case "model":
-						PluginModelField(c, e.fields, f, m.modelOptions(e.node), label, e.pending)
-					case "secret":
-						action := e.secrets[f.Name]
-						if f.Set {
-							kit.Segmented(c, "action", &action, []string{t("plugins_settings_keep"), t("plugins_settings_replace"), t("plugins_settings_clear")}, kit.SegmentedProps{Block: true}).Label(label).Disabled(e.pending)
-							e.secrets[f.Name] = action
-						}
-						switch {
-						case !f.Set || action == 1:
-							ui.TextInput(c.Key("input"), &f.Value).Password().Label(label).Placeholder(t("plugins_settings_input_hint", "field", label)).FillWidth().Disabled(e.pending)
-						case action == 0:
-							ui.Text(c, t("plugins_settings_configured")).FontSize(kit.RowFont).TextColor(pal.MutedForeground)
+				e.tab = min(max(e.tab, 0), len(e.tabs)-1)
+				kit.Segmented(c, "tabs", bind(&e.tab, m.Refresh), titles, kit.SegmentedProps{Block: true}).Disabled(e.pending)
+			}
+			kit.DialogBody(c).Key("body").Style(style.Grow(1), style.Shrink(1), style.Gap(16)).Children(func() {
+				if len(e.fields) == 0 {
+					ui.Text(t("plugins_settings_none")).Style(style.FontSize(kit.RowFont), style.TextColor(pal.MutedForeground))
+				}
+				// A required setting is checked on Save, as a toast names it,
+				// not marked under every field.
+				for _, i := range e.visible() {
+					f := &e.fields[i]
+					if PluginEffortShown(e.fields, *f) {
+						continue
+					}
+					label := f.Title
+					kit.Field(c, f.Name, label, "", func() {
+						switch f.Kind {
+						case "bool":
+							on := f.Value == "true"
+							value := ui.NewSignal(on)
+							ui.Switch(value, "").Key("switch").Label(label).Disabled(e.pending).OnChange(func() { f.Value = strconv.FormatBool(value.Peek()); m.Refresh() })
+						case "choice":
+							chosen := slices.Index(f.Options, f.Value)
+							Pick(c, "select", label, &chosen, f.Options, e.pending).Style(style.Width(style.Fill)).OnChange(func() {
+								f.Value = f.Options[chosen]
+							})
+						case "model":
+							PluginModelField(c, e.fields, f, m.modelOptions(e.node), label, e.pending)
+						case "secret":
+							action := e.secrets[f.Name]
+							if f.Set {
+								kit.Segmented(c, "action", bind(&action, func() { e.secrets[f.Name] = action; m.Refresh() }), []string{t("plugins_settings_keep"), t("plugins_settings_replace"), t("plugins_settings_clear")}, kit.SegmentedProps{Block: true}).Label(label).Disabled(e.pending)
+							}
+							switch {
+							case !f.Set || action == 1:
+								textInput(&f.Value).Password(true).Key("input").Label(label).Placeholder(t("plugins_settings_input_hint", "field", label)).Style(style.Width(style.Fill)).Disabled(e.pending)
+							case action == 0:
+								ui.Text(t("plugins_settings_configured")).Style(style.FontSize(kit.RowFont), style.TextColor(pal.MutedForeground))
+							default:
+								ui.Text(t("plugins_settings_clear_effect")).Style(style.FontSize(kit.CaptionFont), style.TextColor(pal.Warning))
+							}
 						default:
-							ui.Text(c, t("plugins_settings_clear_effect")).FontSize(kit.CaptionFont).TextColor(pal.Warning)
+							textInput(&f.Value).Key("input").Label(label).Placeholder(t("plugins_settings_input_hint", "field", label)).Style(style.Width(style.Fill)).Disabled(e.pending)
 						}
-					default:
-						ui.TextInput(c.Key("input"), &f.Value).Label(label).Placeholder(t("plugins_settings_input_hint", "field", label)).FillWidth().Disabled(e.pending)
-					}
-				})
-			}
-		})
-		DialogFooter(c, t("settings_save"), m.ClosePackageConfiguration, func() {
-			if !e.open || e.pending {
-				return
-			}
-			if problem := e.Check(); problem != "" {
-				kit.Toast(c, kit.Failed, t(problem))
-				return
-			}
-			if e.save != nil {
-				e.pending = true
-				id, generation := e.id, e.generation
-				e.save(slices.Clone(e.fields), e.secrets, func(ok bool) {
-					if e.id == id && e.generation == generation {
-						e.pending = false
-						if ok {
-							m.ClosePackageConfiguration()
-						}
-					}
-				})
-				return
-			}
-			if p == nil {
-				return
-			}
-			saved := Stored[[]preview.Setting]{Saved: p.Settings, Draft: e.fields}
-			for i := range saved.Draft {
-				f := &saved.Draft[i]
-				if f.Kind == "secret" {
-					f.Set = e.secrets[f.Name] != 2 && (f.Set || f.Value != "")
-					f.Value = "" // secrets are never kept
+					})
 				}
-			}
-			o := saved.Commit()
-			p.Settings = saved.Saved
-			report(c, o, Messages{Failed: pluginSettingsMessages.Failed, Conflict: pluginSettingsMessages.Conflict, Uncertain: pluginSettingsMessages.Uncertain})
-			e.open = false
-		}, e.pending)
-	}).Width(min(560, width(c)-48)).Label(title)
+			})
+			DialogFooter(c, t("settings_save"), func() { m.ClosePackageConfiguration(); m.Refresh() }, func() {
+				defer m.Refresh()
+				if !e.open || e.pending {
+					return
+				}
+				if problem := e.Check(); problem != "" {
+					kit.Toast(c, kit.Failed, t(problem))
+					return
+				}
+				if e.save != nil {
+					e.pending = true
+					id, generation := e.id, e.generation
+					e.save(slices.Clone(e.fields), e.secrets, func(ok bool) {
+						if e.id == id && e.generation == generation {
+							defer m.Refresh()
+							e.pending = false
+							if ok {
+								m.ClosePackageConfiguration()
+							}
+						}
+					})
+					return
+				}
+				if p == nil {
+					return
+				}
+				saved := Stored[[]preview.Setting]{Saved: p.Settings, Draft: e.fields}
+				for i := range saved.Draft {
+					f := &saved.Draft[i]
+					if f.Kind == "secret" {
+						f.Set = e.secrets[f.Name] != 2 && (f.Set || f.Value != "")
+						f.Value = "" // secrets are never kept
+					}
+				}
+				o := saved.Commit()
+				p.Settings = saved.Saved
+				report(c, o, Messages{Failed: pluginSettingsMessages.Failed, Conflict: pluginSettingsMessages.Conflict, Uncertain: pluginSettingsMessages.Uncertain})
+				e.open = false
+			}, e.pending)
+		})
+	})
 }
 
 // pluginInstallDialog is a package path and a working directory; the preview
@@ -485,35 +545,38 @@ func pluginInstallDialog(c *ui.Context, m *Model) {
 			return
 		}
 		title := i18n.T(c, "plugins_install")
-		kit.Dialog(c.Key("plugin-install"), &e.open, func() {
+		kit.Dialog(c, bind(&e.open, m.Refresh), func(panel ui.Element) {
+			panel.Key("plugin-install").Style(style.Width(min(520, width(c)-48))).Label(title)
 			kit.DialogHeader(c, title)
 			for _, field := range []struct {
 				label, hint string
 				value       *string
 			}{{"plugins_package", "form_package_hint", &e.pkg}, {"plugins_directory", "form_directory_hint", &e.directory}} {
 				kit.Field(c, field.label, i18n.T(c, field.label), "", func() {
+					value := bind(field.value)
 					input := func() ui.Element {
-						return ui.TextInput(c.Key("input"), field.value).Label(i18n.T(c, field.label)).Placeholder(i18n.T(c, field.hint)).Disabled(e.pending)
+						return ui.TextInput(value).Key("input").Label(i18n.T(c, field.label)).Placeholder(i18n.T(c, field.hint)).Disabled(e.pending)
 					}
 					if field.value != &e.pkg || m.PackageActions.Browse == nil {
-						input().FillWidth()
+						input().Style(style.Width(style.Fill))
 						return
 					}
 					// The package is read on this machine before its upload,
 					// so its picker browses this machine whichever host is
 					// shown.
-					ui.Row(c.Key("row")).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
-						input().Grow(1).MinWidth(0)
+					ui.Row().Key("row").Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center)).Children(func() {
+						input().Style(style.Grow(1), style.MinWidth(0))
 						generation := e.generation
-						kit.IconButton(c.Key("browse"), icons.FolderOpen, i18n.T(c, "files_open"), 32, false).Disabled(e.pending).OnClick(func() {
+						kit.IconButton(c, icons.FolderOpen, i18n.T(c, "files_open"), 32, false).Key("browse").Disabled(e.pending).OnClick(func() {
 							m.PackageActions.Browse(i18n.T(c, "local_host_name"), strings.TrimSpace(e.directory),
 								func() bool { return e.open && !e.pending && e.generation == generation },
-								func(path string) { e.pkg = path })
+								func(path string) { value.Set(path) })
 						})
 					})
 				})
 			}
-			DialogFooter(c, title, func() { e.open = false }, func() {
+			DialogFooter(c, title, func() { e.open = false; m.Refresh() }, func() {
+				defer m.Refresh()
 				if e.pending {
 					return
 				}
@@ -528,13 +591,14 @@ func pluginInstallDialog(c *ui.Context, m *Model) {
 					if e.generation != generation {
 						return
 					}
+					defer m.Refresh()
 					e.pending = false
 					if ok {
 						e.open = false
 					}
 				})
 			}, e.pending)
-		}).Width(min(520, width(c)-48)).Label(title)
+		})
 		return
 	}
 	DraftDialog(c, "plugin-install", &e.open, "plugins_install", []DraftField{
@@ -559,36 +623,46 @@ func pluginDownloadDialog(c *ui.Context, m *Model) {
 	pal := theme.Of(c)
 	t := func(k string, a ...any) string { return i18n.T(c, k, a...) }
 	title := t("plugins_download")
-	kit.Dialog(c.Key("plugin-download"), &e.open, func() {
+	kit.Dialog(c, bind(&e.open, m.Refresh), func(panel ui.Element) {
+		panel.Key("plugin-download").Style(style.Width(min(520, width(c)-48))).Label(title)
 		kit.DialogHeader(c, title)
 		for _, f := range []struct {
 			label, hint string
 			value       *string
 		}{{"skills_repository", "skills_repository_hint", &e.repository}, {"skills_revision", "skills_revision_hint", &e.rev}, {"plugins_path", "plugins_path_hint", &e.path}} {
 			kit.Field(c, f.label, t(f.label), "", func() {
-				ui.TextInput(c.Key("input"), f.value).Label(t(f.label)).Placeholder(t(f.hint)).FillWidth().Disabled(e.pending)
+				textInput(f.value).Key("input").Label(t(f.label)).Placeholder(t(f.hint)).Style(style.Width(style.Fill)).Disabled(e.pending)
 			})
 		}
 		if e.pending {
 			if m.PackageActions != nil {
-				ui.Column(c.Key("progress")).Gap(6).Children(func() {
-					ui.Progress(c, -1).FillWidth().Height(4)
-					ui.Text(c, t("plugins_preparing_package")).FontSize(kit.CaptionFont).TextColor(pal.MutedForeground)
+				ui.Column().Key("progress").Style(style.Gap(6)).Children(func() {
+					ui.ProgressBar(-1).Style(style.Width(style.Fill), style.Height(4))
+					ui.Text(t("plugins_preparing_package")).Style(style.FontSize(kit.CaptionFont), style.TextColor(pal.MutedForeground))
 				})
 			} else {
 				// The preview's download: progress over two seconds, then the
 				// notice that nothing was fetched.
-				frac := float64(c.Now().Sub(e.started)) / float64(2*time.Second)
-				if frac >= 1 {
-					e.pending, e.open = false, false
-					notice(c)
-				} else {
-					c.After(time.Second / kit.FPS)
-					ui.Column(c.Key("progress")).Gap(6).Children(func() {
-						ui.Progress(c, frac).FillWidth().Height(4)
-						ui.Text(c, t("plugins_preparing_package")).FontSize(kit.CaptionFont).TextColor(pal.MutedForeground)
-					})
+				fraction := ui.NewSignal(0.0)
+				var cancel func()
+				var advance func()
+				advance = func() {
+					progress := float64(c.Now().Sub(e.started)) / float64(2*time.Second)
+					if progress >= 1 {
+						e.pending, e.open = false, false
+						notice(c)
+						m.Refresh()
+						return
+					}
+					fraction.Set(progress)
+					cancel = c.After(time.Second/kit.FPS, advance)
 				}
+				cancel = c.After(time.Second/kit.FPS, advance)
+				ui.OnCleanup(func() { cancel() })
+				ui.Column().Key("progress").Style(style.Gap(6)).Children(func() {
+					ui.ProgressBar(fraction.Get).Style(style.Width(style.Fill), style.Height(4))
+					ui.Text(t("plugins_preparing_package")).Style(style.FontSize(kit.CaptionFont), style.TextColor(pal.MutedForeground))
+				})
 			}
 		}
 		label := t("plugins_install")
@@ -596,17 +670,19 @@ func pluginDownloadDialog(c *ui.Context, m *Model) {
 			label = t("plugins_installing")
 		}
 		kit.DialogFooter(c, func() {
-			kit.Secondary(c.Key("cancel"), t("settings_cancel")).OnClick(func() {
+			kit.Secondary(c, t("settings_cancel")).Key("cancel").OnClick(func() {
 				if m.PackageActions != nil && m.PackageActions.CancelDownload != nil {
 					m.PackageActions.CancelDownload()
 				}
 				e.open, e.pending = false, false
+				m.Refresh()
 			})
-			kit.Primary(c.Key("ok"), label, e.pending).Children(func() { ui.Text(c, label).FontSize(kit.RowFont) }).OnClick(func() {
+			kit.Primary(c, label, e.pending).Key("ok").Children(func() { ui.Text(label).Style(style.FontSize(kit.RowFont)) }).OnClick(func() {
 				if !strings.HasPrefix(e.repository, "https://") {
 					kit.Toast(c, kit.Failed, t("skills_invalid"))
 					return
 				}
+				defer m.Refresh()
 				e.pending, e.started = true, c.Now()
 				if m.PackageActions != nil && m.PackageActions.Download != nil {
 					generation := e.generation
@@ -614,6 +690,7 @@ func pluginDownloadDialog(c *ui.Context, m *Model) {
 						if e.generation != generation {
 							return
 						}
+						defer m.Refresh()
 						e.pending = false
 						if ok {
 							e.open = false
@@ -622,7 +699,7 @@ func pluginDownloadDialog(c *ui.Context, m *Model) {
 				}
 			})
 		})
-	}).Width(min(520, width(c)-48)).Label(title)
+	})
 }
 
 // pluginUpdatesDialog is each candidate with its version, what it needs and
@@ -635,24 +712,24 @@ func pluginUpdatesDialog(c *ui.Context, m *Model) {
 	pal := theme.Of(c)
 	t := func(k string, a ...any) string { return i18n.T(c, k, a...) }
 	title := t("plugins_updates_title")
-	kit.Dialog(c.Key("plugin-updates"), &e.open, func() {
+	kit.Dialog(c, bind(&e.open, m.Refresh), func(panel ui.Element) {
+		panel.Key("plugin-updates").Style(style.Width(min(560, width(c)-48))).Label(title)
 		kit.DialogHeader(c, title)
-		kit.DialogBody(c.Key("body")).Grow(1).Shrink(1).Gap(12).Children(func() {
+		kit.DialogBody(c).Key("body").Style(style.Grow(1), style.Shrink(1), style.Gap(12)).Children(func() {
 			for i := range m.Packages {
 				p := &m.Packages[i]
 				if !p.Installed || !Update(p) {
 					continue
 				}
-				ui.Column(c.Key(p.ID)).Gap(6).Padding(12).Border(1, pal.Border).Radius(pal.RadiusLg).Children(func() {
-					ui.Row(c).Gap(12).Children(func() {
+				ui.Column().Key(p.ID).Style(style.Gap(6), style.Padding(12), style.BorderWidth(1), style.BorderColor(pal.Border), style.Radius(pal.RadiusLg)).Children(func() {
+					ui.Row().Style(style.Gap(12)).Children(func() {
 						on := e.chosen[p.ID]
-						if ui.Checkbox(c.Key("check"), &on, "").Label(p.Name).Changed() {
-							e.chosen[p.ID] = on
-						}
+						chosen := ui.NewSignal(on)
+						ui.Checkbox(chosen, "").Key("check").Label(p.Name).OnChange(func() { e.chosen[p.ID] = chosen.Peek(); m.Refresh() })
 						IconTile(c, p.Name, p.Icon, p.Tint, icons.Puzzle, 28)
-						ui.Column(c).Grow(1).Gap(kit.TitleGap).Children(func() {
-							ui.Text(c, p.Name).FontSize(kit.RowFont)
-							ui.Text(c, t("plugins_update_version", "version", p.Latest)).FontSize(kit.CaptionFont).TextColor(pal.MutedForeground)
+						ui.Column().Style(style.Grow(1), style.Gap(kit.TitleGap)).Children(func() {
+							ui.Text(p.Name).Style(style.FontSize(kit.RowFont))
+							ui.Text(t("plugins_update_version", "version", p.Latest)).Style(style.FontSize(kit.CaptionFont), style.TextColor(pal.MutedForeground))
 						})
 					})
 					releaseNotes(c, p.Notes)
@@ -667,10 +744,11 @@ func pluginUpdatesDialog(c *ui.Context, m *Model) {
 			}
 		}
 		kit.DialogFooter(c, func() {
-			kit.Secondary(c.Key("later"), t("plugins_updates_later")).OnClick(func() { e.open = false })
+			kit.Secondary(c, t("plugins_updates_later")).Key("later").OnClick(func() { e.open = false; m.Refresh() })
 			label := t("plugins_updates_selected", "count", n)
-			kit.Primary(c.Key("ok"), label, n == 0).Children(func() { ui.Text(c, label).FontSize(kit.RowFont) }).OnClick(func() {
+			kit.Primary(c, label, n == 0).Key("ok").Children(func() { ui.Text(label).Style(style.FontSize(kit.RowFont)) }).OnClick(func() {
 				e.open = false
+				defer m.Refresh()
 				if m.PackageActions != nil && m.PackageActions.Update != nil {
 					var names []string
 					for i := range m.Packages {
@@ -684,7 +762,7 @@ func pluginUpdatesDialog(c *ui.Context, m *Model) {
 				notice(c)
 			})
 		})
-	}).Width(min(560, width(c)-48)).Label(title)
+	})
 }
 
 // addedPermissions names what an update asks that the installed version
@@ -694,9 +772,9 @@ func addedPermissions(c *ui.Context, p *preview.Package) {
 		return
 	}
 	pal := theme.Of(c)
-	ui.Row(c.Key("added-permissions")).Gap(8).Padding(8, 12).AlignItems(ui.Start).Children(func() {
-		ui.Icon(c, icons.Shield).FontSize(16).Shrink(0).TextColor(pal.Warning)
-		ui.Text(c, i18n.T(c, "market_details_added_permissions")+": "+strings.Join(labels(c, p.AddedPermissions), ", ")).FontSize(kit.RowFont).Grow(1).Shrink(1).TextColor(pal.Warning)
+	ui.Row().Key("added-permissions").Style(style.Gap(8), style.Padding(8, 12), style.Align(style.Start)).Children(func() {
+		ui.Icon(icons.Shield).Style(style.FontSize(16), style.Shrink(0), style.TextColor(pal.Warning))
+		ui.Text(i18n.T(c, "market_details_added_permissions")+": "+strings.Join(labels(c, p.AddedPermissions), ", ")).Style(style.FontSize(kit.RowFont), style.Grow(1), style.Shrink(1), style.TextColor(pal.Warning))
 	})
 }
 
@@ -705,11 +783,11 @@ func releaseNotes(c *ui.Context, notes string) {
 	if strings.TrimSpace(notes) == "" {
 		return
 	}
-	ui.Column(c.Key("notes")).Gap(8).Padding(8, 12).Children(func() {
+	ui.Column().Key("notes").Style(style.Gap(8), style.Padding(8, 12)).Children(func() {
 		for i, line := range strings.Split(notes, "\n") {
 			line = strings.TrimPrefix(strings.TrimSpace(line), "- ")
 			if line != "" {
-				ui.Text(c.Key(i), line).FontSize(kit.RowFont).Selectable()
+				ui.Text(line).Key(i).Style(style.FontSize(kit.RowFont)).Selectable()
 			}
 		}
 	})
@@ -780,5 +858,8 @@ func PluginModelField(c *ui.Context, fields []preview.Setting, f *preview.Settin
 		props.Effort, props.AutoEffort = effort.Value, i18n.T(c, "plugins_settings_follow_model")
 		props.OnChange = func(id, level string) { f.Value, effort.Value = id, level }
 	}
-	kit.ModelSelect(c.Key("select"), props).FillWidth()
+	choice := ui.NewSignal([2]string{props.Model, props.Effort})
+	save := props.OnChange
+	props.OnChange = func(id, level string) { save(id, level); choice.Set([2]string{id, level}) }
+	kit.ModelSelectBound(c, func() kit.ModelSelectProps { v := choice.Get(); o := props; o.Model, o.Effort = v[0], v[1]; return o }).Key("select").Style(style.Width(style.Fill))
 }

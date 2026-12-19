@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package live
 
 import (
@@ -62,7 +60,8 @@ func TestPluginProviderWorkspace(t *testing.T) {
 	defer r.closePluginViews()
 	r.pluginViews.navigation["fixture"] = pluginNavigationEntry{owner: r, info: info, scope: scope}
 	app.SetPluginFeatures([]shell.Feature{{ID: "fixture", Label: "Account fixture", Icon: icons.Puzzle, DefaultPinned: true}})
-	tester := ui.NewTester(app.View, 960, 600)
+	tester := ui.NewTester(func() { app.View(ui.Current()) }, 960, 600)
+	defer tester.Close()
 	tester.Frame()
 	if err := tester.Click("Account fixture"); err != nil {
 		t.Fatal(err)
@@ -86,7 +85,8 @@ func TestPluginProviderWorkspace(t *testing.T) {
 	var ran bool
 	var created int
 	app.Settings.ProviderActions.NewID = func() string { created++; return protocol.NewProviderID().String() }
-	window := ui.NewTester(func(c *ui.Context) {
+	window := ui.NewTester(func() {
+		c := ui.Current()
 		if ran {
 			return
 		}
@@ -106,6 +106,7 @@ func TestPluginProviderWorkspace(t *testing.T) {
 			t.Fatal(err)
 		}
 	}, 640, 480)
+	defer window.Close()
 	window.Frame()
 	if !slices.Equal(window.OpenedURLs(), []string{address}) || !r.settingsSectionVisible(settings.Providers) || created != 1 {
 		t.Fatalf("account navigation URLs=%v created=%d section=%s", window.OpenedURLs(), created, app.Settings.Section)
@@ -211,7 +212,8 @@ func TestPluginProviderSignOut(t *testing.T) {
 	defer cancel()
 	mount := &pluginMountedView{key: key, owner: r, info: info, scope: scope, locale: r.packageLocale(), ctx: ctx, cancel: cancel}
 	r.pluginViews.mounts[key] = mount
-	binding := r.pluginNativeBinding(ctx, scope, "")
+	var native *pluginNativeState
+	binding := r.pluginNativeResourceBinding(ctx, scope, "", nil, func(state *pluginNativeState) { native = state })
 	signOut := binding.Operations["sailry/sdk.signOutProvider"]
 	if signOut == nil {
 		t.Fatal("missing native operation")
@@ -220,9 +222,11 @@ func TestPluginProviderSignOut(t *testing.T) {
 		_, err := signOut(ctx, []json.RawMessage{json.RawMessage(strconv.Quote(id)), json.RawMessage(strconv.Quote(strconv.FormatUint(rev, 10)))})
 		return err
 	}
+	step := ui.NewSignal(0)
 	var answer func(int)
 	var action func()
-	window := ui.NewTester(func(c *ui.Context) {
+	window := ui.NewTester(func() {
+		c := ui.Current()
 		kit.BindConfirmations(c, func(prompt kit.Confirmation, respond func(int)) {
 			if !strings.Contains(prompt.Message, channel.Name) || prompt.Default != prompt.Cancel {
 				t.Fatal("unsafe prompt")
@@ -230,20 +234,25 @@ func TestPluginProviderSignOut(t *testing.T) {
 			answer = respond
 		})
 		binding.Post = func(apply func(*ui.Context)) bool { apply(c); return true }
-		r.mu.Lock()
-		queued := r.queue
-		r.queue = nil
-		r.mu.Unlock()
-		for _, apply := range queued {
-			apply(c)
-		}
-		if action != nil {
-			f := action
-			action = nil
-			f()
-		}
-		binding.Frame(c)
+		ui.Watch(step.Get, func(int, int) {
+			r.mu.Lock()
+			queued := r.queue
+			r.queue = nil
+			r.mu.Unlock()
+			for _, apply := range queued {
+				apply(c)
+			}
+			if action != nil {
+				f := action
+				action = nil
+				f()
+			}
+			binding.Frame(c)
+		})
+		ui.Watch(func() *pluginProviderSignOut { step.Get(); return native.signOut }, func(*pluginProviderSignOut, *pluginProviderSignOut) { native.confirmProviderSignOut(c) })
+
 	}, 640, 480)
+	defer window.Close()
 	action = func() {
 		if request(channel.ID.String(), channel.Revision) == nil {
 			t.Fatal("hidden page requested sign-out")
@@ -253,6 +262,7 @@ func TestPluginProviderSignOut(t *testing.T) {
 			t.Fatal("foreign or stale channel requested sign-out")
 		}
 	}
+	step.Set(step.Peek() + 1)
 	window.Frame()
 	if answer != nil {
 		t.Fatal("rejected sign-out opened prompt")
@@ -265,6 +275,7 @@ func TestPluginProviderSignOut(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
+		step.Set(step.Peek() + 1)
 		window.Frame()
 		if answer == nil {
 			t.Fatal("expected native confirmation")
@@ -272,11 +283,13 @@ func TestPluginProviderSignOut(t *testing.T) {
 	}
 	show()
 	answer(0)
+	step.Set(step.Peek() + 1)
 	window.Frame()
 	show()
 	r.authorizations.credentials[channel.Credential.ID] = protocol.Credential{Provider: channel.ID, Revoked: true}
 	r.authorizations.credentialKey = "revoked"
 	answer(1)
+	step.Set(step.Peek() + 1)
 	window.Frame()
 	r.workers.Wait()
 	if len(transport.requests) != 0 {
@@ -290,6 +303,7 @@ func TestPluginProviderSignOut(t *testing.T) {
 	r.authorizations.credentialKey = r.providerCredentialKey(snapshot.Providers)
 	show()
 	answer(1)
+	step.Set(step.Peek() + 1)
 	window.Frame()
 	r.workers.Wait()
 	if len(transport.requests) != 1 || transport.requests[0].Command.Kind != "put_provider" {
@@ -299,6 +313,7 @@ func TestPluginProviderSignOut(t *testing.T) {
 	if saved.DisconnectCredential == nil || *saved.DisconnectCredential != channel.Credential.ID || saved.ExpectedRevision != channel.Revision || saved.Provider.ID != channel.ID || saved.Provider.Credential != nil || len(saved.Provider.Models) != len(channel.Models) || !saved.Provider.Enabled {
 		t.Fatal("disconnect should only unbind the credential")
 	}
+	step.Set(step.Peek() + 1)
 	window.Frame()
 	r.workers.Wait()
 	if body, err := read(ctx, nil); err != nil || !strings.Contains(string(body), `"providers":[]`) {

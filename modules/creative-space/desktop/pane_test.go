@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package desktop
 
 import (
@@ -10,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	st "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/shell"
@@ -50,9 +49,9 @@ func clickPlacedFile(t *testing.T, app *shell.App, cv *viewmodel.Conversation, c
 	tt := uitest.New(func(c *ui.Context) {
 		i18n.Bind(c, catalog)
 		theme.Apply(c, "", theme.Light)
-		ui.Column(c).Fill().Children(func() { ui.Box(c.Key("spacer")).Height(450); render(c) })
-	}, 700, 560, 1, "", ui.TesterOptions{})
-	tt.SetLocale("en")
+		ui.Column().Style(st.Size(st.Fill)).Children(func() { ui.Box().Key("spacer").Style(st.Height(450)); render(c) })
+	}, 700, 560, 1, "en", ui.TesterOptions{})
+	t.Cleanup(tt.Close)
 	tt.Frame()
 	tt.Frame()
 	for _, label := range []string{"art/spec.pdf"} {
@@ -61,7 +60,7 @@ func clickPlacedFile(t *testing.T, app *shell.App, cv *viewmodel.Conversation, c
 			t.Fatal(label, tt.Texts())
 		}
 		b := button.Bounds
-		tt.ClickAt(b.X+b.W/2, b.Y+b.H/2)
+		tt.ClickAt(ui.Point{X: b.X + b.W/2, Y: b.Y + b.H/2})
 		tt.Frame()
 		tt.Frame()
 	}
@@ -113,6 +112,7 @@ func TestCreativePaneAndProfileRecovery(t *testing.T) {
 				t.Cleanup(app.CloseWindowBindings)
 				app.NavOpen = false
 				app.OpenConversation(cv.ID)
+				app.Notify()
 				app.Navigate(PageID)
 				app.SyncNativePages()
 				w := workspaceFor(app)
@@ -145,8 +145,8 @@ func TestCreativePaneAndProfileRecovery(t *testing.T) {
 					app.CloseWindowBindings()
 					break
 				}
-				tt := uitest.New(func(c *ui.Context) { app.SyncNativePages(); app.View(c) }, width, 820, 1, "", ui.TesterOptions{})
-				tt.SetLocale("en")
+				tt := uitest.New(app.View, width, 820, 1, "en", ui.TesterOptions{})
+				t.Cleanup(tt.Close)
 				tt.Frame()
 				tt.Frame()
 				if err := tt.Click("Open beside chat"); err != nil {
@@ -158,6 +158,7 @@ func TestCreativePaneAndProfileRecovery(t *testing.T) {
 					t.Fatal("docked editor not mounted", tt.Texts())
 				}
 				app.OpenConversation(cv.ID)
+				app.Notify()
 				tt.Frame()
 				clickPlacedFile(t, app, cv, canvas)
 				tt.Frame()
@@ -171,6 +172,7 @@ func TestCreativePaneAndProfileRecovery(t *testing.T) {
 				tab.canvas.Nodes[0].Text = "Pan right"
 				tab.checkpoint(before)
 				app.OpenConversation(cv.ID)
+				app.Notify()
 				tt.Frame()
 				tt.Frame()
 				if want := width > 1000; app.WorkspacePaneVisible(canvasPane, canvasPaneID) != want || tt.HasText("Arrange items") != want {

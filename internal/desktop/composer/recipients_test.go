@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package composer_test
 
 import (
@@ -65,7 +63,7 @@ func TestRecipientRootSearchUsesRosterWithoutOpeningFiles(t *testing.T) {
 	tt.Frame()
 	var options []string
 	for _, info := range tt.AccessAll() {
-		if info.Role == ui.RoleOption {
+		if info.Role == ui.RoleListItem {
 			options = append(options, info.Name)
 		}
 	}
@@ -104,12 +102,13 @@ func TestRecipientRosterPageTracksCurrentChoices(t *testing.T) {
 	tt.Type("@agents")
 	tt.Frame()
 	recipientKey(tt, ui.KeyEnter)
-	if _, ok := tt.AccessByRole(ui.RoleOption, old.Label); !ok {
+	if _, ok := tt.AccessByRole(ui.RoleListItem, old.Label); !ok {
 		t.Fatal("the existing roster page did not open")
 	}
 	ctx.References = []composer.Reference{recipientRoster(current)}
+	s.Refresh(composer.ReferencesPart)
 	tt.Frame()
-	if _, ok := tt.AccessByRole(ui.RoleOption, old.Label); ok {
+	if _, ok := tt.AccessByRole(ui.RoleListItem, old.Label); ok {
 		t.Fatal("the open roster page kept a removed role")
 	}
 	recipientKey(tt, ui.KeyEnter)
@@ -187,11 +186,13 @@ func TestRecipientReferenceSurvivesFailedDraftRetry(t *testing.T) {
 	}
 	pending := actions.queued[0]
 	s.Draft = "Newer draft"
+	s.Refresh(composer.DraftPart)
 	s.KeepFailedDraft(pending, true)
 	if s.Draft != "Newer draft" || len(s.References) != 0 {
 		t.Fatal("recovery replaced a newer draft")
 	}
 	s.Draft = ""
+	s.Refresh(composer.DraftPart)
 	tt.Frame()
 	restoreLabel := i18n.In("en", "chat_restore_draft")
 	if err := tt.Click(restoreLabel); err != nil {
@@ -201,7 +202,7 @@ func TestRecipientReferenceSurvivesFailedDraftRetry(t *testing.T) {
 	for _, item := range tt.AccessAll() {
 		if item.Role == ui.RoleButton && item.Name == restoreLabel && !item.Expanded && !item.Disabled {
 			b := item.Bounds
-			tt.ClickAt(b.X+b.W/2, b.Y+b.H/2)
+			tt.ClickAt(b.Center())
 			break
 		}
 	}
@@ -238,7 +239,7 @@ func TestGroupAndTeamComposerListsRolesAndTeamsWithInsertMention(t *testing.T) {
 	tt.Frame()
 	var options []string
 	for _, info := range tt.AccessAll() {
-		if info.Role == ui.RoleOption {
+		if info.Role == ui.RoleListItem {
 			options = append(options, info.Name)
 		}
 	}
@@ -288,7 +289,7 @@ func TestGroupAndTeamComposerListsRolesAndTeamsWithInsertMention(t *testing.T) {
 	ttTeam.Frame()
 	var teamOpts []string
 	for _, info := range ttTeam.AccessAll() {
-		if info.Role == ui.RoleOption {
+		if info.Role == ui.RoleListItem {
 			teamOpts = append(teamOpts, info.Name)
 		}
 	}
@@ -380,7 +381,7 @@ func TestProjectTeamComposerExpandsRosterAtRootAndAllowsMultiBotMentions(t *test
 	tt.Frame()
 	var options []string
 	for _, info := range tt.AccessAll() {
-		if info.Role == ui.RoleOption {
+		if info.Role == ui.RoleListItem {
 			options = append(options, info.Name)
 		}
 	}

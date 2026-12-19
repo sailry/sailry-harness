@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package shell
 
 import (
@@ -9,14 +7,15 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/preview"
+	"github.com/sailry/sailry-harness/internal/desktop/uitest"
 )
 
 func TestRailTooltipOpensToTheRight(t *testing.T) {
 	a := New(preview.Load())
-	tt := ui.NewTesterWith(a.View, 1280, 820, ui.TesterOptions{
+	tt := uitest.New(a.View, 1280, 820, 1, "en", ui.TesterOptions{
 		Preferences: ui.Preferences{ReduceMotion: true, ReduceTransparency: true},
 	})
-	tt.SetLocale("en")
+	t.Cleanup(tt.Close)
 	tt.Frame()
 
 	label := i18n.In("en", "projects")
@@ -24,7 +23,7 @@ func TestRailTooltipOpensToTheRight(t *testing.T) {
 	if !ok {
 		t.Fatalf("missing rail button %q", label)
 	}
-	tt.Move(btn.Bounds.X+btn.Bounds.W/2, btn.Bounds.Y+btn.Bounds.H/2)
+	tt.MoveTo(ui.Point{X: btn.Bounds.X + btn.Bounds.W/2, Y: btn.Bounds.Y + btn.Bounds.H/2})
 	tt.Frame()
 	tt.Advance(time.Second)
 	tt.Frame()

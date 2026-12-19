@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package live
 
 import (
@@ -10,12 +8,15 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/client"
 	"github.com/sailry/sailry-harness/internal/desktop/composer"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/kit"
+	"github.com/sailry/sailry-harness/internal/desktop/shell"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
+	"github.com/sailry/sailry-harness/internal/desktop/uitest"
 	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
 	"github.com/sailry/sailry-harness/internal/link"
 	"github.com/sailry/sailry-harness/internal/protocol"
@@ -162,43 +163,44 @@ func TestQuestionReceiptChecksOriginalRequest(t *testing.T) {
 	planPrompt := text("plan_execute_confirm")
 	publish(1, &first, "plan_review", protocol.ConversationQuestionSpec{Input: protocol.ConversationQuestionInput{Kind: "plan"}})
 	cv := &viewmodel.Conversation{ID: id.String(), Node: node.String()}
-	r := &Runtime{ctx: ctx, controller: controller}
+	r := &Runtime{ctx: ctx, controller: controller, App: shell.NewLive(&viewmodel.Data{Workspace: &viewmodel.Workspace{}, Unassigned: []*viewmodel.Conversation{cv}})}
 	r.SetInvalidate(signal)
 	state := composer.New("")
 	var projected composer.Interactions
-	tester := ui.NewTesterWith(func(c *ui.Context) {
+	tester := uitest.New(func(c *ui.Context) {
 		theme.Apply(c, "", theme.Light)
-		r.mu.Lock()
-		callbacks := r.queue
-		r.queue = nil
-		r.mu.Unlock()
-		for _, callback := range callbacks {
-			callback(c)
-		}
 		actions := &conversationActions{r: r, c: c, cv: cv, comp: state}
-		history, _ := controller.Conversation(id)
-		_, _, waiting, _ := Conversation(history)
-		view := &composer.Context{Docked: true, Interactions: waiting}
-		r.projectInteractionStates(cv, view, "en")
-		projected = view.Interactions
-		ui.Column(c).Fill().Justify(ui.End).Children(func() { composer.View(c, state, view, actions) })
+		view := &composer.Context{}
+		r.App.BindSession(cv.ID, func() {
+			applyOverviewCallbacks(r, c)
+			history, _ := controller.Conversation(id)
+			_, _, waiting, _ := Conversation(history)
+			*view = composer.Context{Docked: true, Interactions: waiting}
+			r.projectInteractionStates(cv, view, "en")
+			projected = view.Interactions
+			state.Refresh(composer.InteractionPart, composer.ActivityPart)
+		})
+		ui.Column().Style(style.Size(style.Fill), style.Justify(style.End)).Children(func() { composer.View(c, state, view, actions) })
 		kit.ToastHost(c)
-	}, 760, 460, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true, ReduceTransparency: true}})
-	tester.SetLocale("en")
+	}, 760, 460, 1, "en", ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true, ReduceTransparency: true}})
+	defer tester.Close()
 	click := func(label string) {
 		t.Helper()
 		if err := tester.Click(label); err != nil {
 			t.Fatal(err, tester.Texts())
 		}
+		r.App.NotifySession(cv.ID)
 		tester.Frame()
 	}
 	waitFrame := func(what string, ready func() bool) {
 		t.Helper()
 		wait(what, func() bool {
+			r.App.NotifySession(cv.ID)
 			tester.Frame()
 			return ready()
 		})
 	}
+	r.App.NotifySession(cv.ID)
 	tester.Frame()
 	click(text("question_reply"))
 	click(text("interaction_start"))
@@ -211,6 +213,7 @@ func TestQuestionReceiptChecksOriginalRequest(t *testing.T) {
 		t.Fatal("the first answer was not in flight", tester.Texts())
 	}
 	publish(2, nil, "", protocol.ConversationQuestionSpec{})
+	r.App.NotifySession(cv.ID)
 	tester.Frame()
 	busyReceipt := func() bool {
 		return len(projected.QuestionReceipts) == 1 && projected.QuestionReceipts[0].ID == first.ID.String() && projected.QuestionReceipts[0].Busy
@@ -221,6 +224,7 @@ func TestQuestionReceiptChecksOriginalRequest(t *testing.T) {
 	publish(3, &second, "ask_user", protocol.ConversationQuestionSpec{Prompt: "Next question prompt", Input: protocol.ConversationQuestionInput{
 		Kind: "text", Data: protocol.ConversationQuestionInputTextPayload{MaxBytes: 1024},
 	}})
+	r.App.NotifySession(cv.ID)
 	tester.Frame()
 	if q := projected.Question; q == nil || q.ID != second.ID.String() || q.Busy || q.Disabled || q.Check != nil {
 		t.Fatal("the old attempt blocked the next question", tester.Texts())
@@ -230,8 +234,9 @@ func TestQuestionReceiptChecksOriginalRequest(t *testing.T) {
 		t.Fatal("the next question has no editable answer", tester.Texts())
 	}
 	b := field.Bounds
-	tester.ClickAt(b.X+b.W/2, b.Y+b.H/2)
+	tester.ClickAt(b.Center())
 	tester.Type("Next answer")
+	r.App.NotifySession(cv.ID)
 	tester.Frame()
 	click(text("interaction_submit"))
 	waitFrame("the next answer", func() bool { return projected.Question == nil })
@@ -250,6 +255,7 @@ func TestQuestionReceiptChecksOriginalRequest(t *testing.T) {
 
 	label := text("host_check_status")
 	tester.Advance(10 * time.Second)
+	r.App.NotifySession(cv.ID)
 	tester.Frame()
 	click(label)
 	check := func() {
@@ -260,7 +266,7 @@ func TestQuestionReceiptChecksOriginalRequest(t *testing.T) {
 		for _, item := range tester.AccessAll() {
 			if item.Role == ui.RoleButton && item.Name == label && !item.Expanded && !item.Disabled {
 				b := item.Bounds
-				tester.ClickAt(b.X+b.W/2, b.Y+b.H/2)
+				tester.ClickAt(b.Center())
 				return
 			}
 		}

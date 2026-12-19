@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package desktop
 
 import (
@@ -25,11 +23,13 @@ func TestCheckUpdatesWhilePending(t *testing.T) {
 		calls++
 		s.SetBusy(settings.BusySkillUpdates, true)
 	}}
-	tester := ui.NewTester(func(c *ui.Context) {
+	tester := ui.NewTester(func() {
+		c := ui.Current()
 		i18n.Bind(c, testCatalog)
 		theme.Apply(c, "", theme.Dark)
 		settings.Page(c, s, nil, settings.Look{})
 	}, 900, 700)
+	t.Cleanup(tester.Close)
 	tester.SetLocale("en")
 	label := testCatalog.In("en", "plugins_check_updates")
 	button := func() ui.AccessInfo {
@@ -41,7 +41,7 @@ func TestCheckUpdatesWhilePending(t *testing.T) {
 		return b
 	}
 	press := func(b ui.AccessInfo) {
-		tester.ClickAt(b.Bounds.X+b.Bounds.W/2, b.Bounds.Y+b.Bounds.H/2)
+		tester.ClickAt(ui.Point{X: b.Bounds.X + b.Bounds.W/2, Y: b.Bounds.Y + b.Bounds.H/2})
 		tester.Frame()
 	}
 	tester.Frame()
@@ -54,6 +54,7 @@ func TestCheckUpdatesWhilePending(t *testing.T) {
 		t.Fatalf("pending button sent %d requests", calls)
 	}
 	s.SetBusy(settings.BusySkillUpdates, false)
+	s.Refresh()
 	tester.Frame()
 	if b := button(); b.Busy || b.Disabled {
 		t.Fatalf("finished button busy=%v disabled=%v", b.Busy, b.Disabled)

@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package plugins
 
 import (
@@ -15,8 +13,8 @@ type nativeKeyCallbacks struct {
 	down, up CallbackRef
 }
 
-func (mounted *Mounted) keyInput(handlers []nativeKeyCallbacks) func(ui.InputEvent) bool {
-	if len(handlers) == 0 || mounted.suspended || mounted.closed {
+func (mounted *Mounted) keyInput(handler nativeKeyCallbacks) func(ui.InputEvent) bool {
+	if mounted.suspended || mounted.closed {
 		return nil
 	}
 	return func(event ui.InputEvent) bool {
@@ -28,27 +26,20 @@ func (mounted *Mounted) keyInput(handlers []nativeKeyCallbacks) func(ui.InputEve
 			"modifiers": map[string]bool{"platform": event.Mods&ui.Super != 0, "control": event.Mods&ui.Ctrl != 0,
 				"alt": event.Mods&ui.Alt != 0, "shift": event.Mods&ui.Shift != 0},
 		})
-		// MyGo HandleInput belongs to the focused control. Script key events
-		// bubble through this captured chain, innermost first, so a native
-		// field can take Escape without replacing the field's ordinary input.
-		for index := len(handlers) - 1; index >= 0; index-- {
-			callback := handlers[index].down
-			if event.Kind == ui.InputKeyUp {
-				callback = handlers[index].up
-			}
-			if callback.ID == 0 {
-				continue
-			}
-			stopped, err := mounted.dispatch("dispatchInput", callback, data)
-			if err != nil {
-				mounted.failure = err
-				return true
-			}
-			if stopped == true {
-				return true
-			}
+		// Returning true stops native propagation at this script handler.
+		callback := handler.down
+		if event.Kind == ui.InputKeyUp {
+			callback = handler.up
 		}
-		return false
+		if callback.ID == 0 {
+			return false
+		}
+		stopped, err := mounted.dispatch("dispatchInput", callback, data)
+		if err != nil {
+			mounted.failure = err
+			return true
+		}
+		return stopped == true
 	}
 }
 
@@ -70,32 +61,27 @@ func nativeKeyName(key ui.Key) string {
 	return strings.ToLower(kit.KeyName(key))
 }
 
-func (mounted *Mounted) focusHandle(id uint64) *ui.Handle {
-	handle := mounted.focusHandles[id]
-	if handle == nil {
-		handle = &ui.Handle{}
-		mounted.focusHandles[id] = handle
-	}
-	return handle
+func bindPluginKeys(target ui.Element, send func(ui.InputEvent) bool) {
+	target.OnKey(func(k ui.KeyEvent) bool {
+		return send(ui.InputEvent{Kind: ui.InputKeyDown, Key: k.Key, Mods: k.Mods, Repeat: k.Repeat})
+	}).OnKeyUp(func(k ui.KeyEvent) bool {
+		return send(ui.InputEvent{Kind: ui.InputKeyUp, Key: k.Key, Mods: k.Mods, Repeat: k.Repeat})
+	})
 }
-
 func (mounted *Mounted) nativeFocus(_ *moejs.Realm, _ moejs.Value, arguments []moejs.Value) (moejs.Value, error) {
 	id := runtimeUint(arguments, 1)
 	switch arguments[0].String() {
 	case "focus":
-		for other, handle := range mounted.focusHandles {
-			if other != id {
-				handle.CancelFocus()
-			}
+		if target := mounted.focusTargets[id]; target.Valid() {
+			target.Focus()
+		} else {
+			mounted.focus.Set(id)
 		}
-		mounted.focusHandle(id).Focus()
 	case "focused":
-		handle := mounted.focusHandles[id]
-		return mounted.engine.FromGo(handle != nil && mounted.focusContext != nil && handle.Focused(mounted.focusContext))
+		return mounted.engine.FromGo(mounted.focusContext != nil && mounted.focusTargets[id].Focused())
 	case "release":
-		if handle := mounted.focusHandles[id]; handle != nil {
-			handle.CancelFocus()
-			delete(mounted.focusHandles, id)
+		if mounted.focusTargets[id].Focused() {
+			mounted.focus.Set(0)
 		}
 	}
 	return moejs.Undefined(), nil

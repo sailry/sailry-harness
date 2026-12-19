@@ -1,13 +1,13 @@
-//go:build !mygo1
-
 package composer
 
 import (
 	"testing"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
+	"github.com/sailry/sailry-harness/internal/desktop/kit"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
 	"github.com/sailry/sailry-harness/internal/desktop/uitest"
 )
@@ -20,10 +20,10 @@ func TestDraftLocationMenu(t *testing.T) {
 		Projects: []Project{{ID: "same", Host: "local", Name: "Local folder"}, {ID: "same", Host: "remote", Name: "Remote folder"}}}
 	tester := uitest.Fast(func(c *ui.Context) {
 		theme.Apply(c, "", theme.Light)
-		ui.Column(c).Fill().Justify(ui.End).Padding(20).Children(func() { state.contextBar(c, ctx, nil) })
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Justify(s.End), s.Padding(20)).Children(func() { state.contextBar(c, ctx, nil) })
 	}, 600, 480, "en")
-	project, projectFound := tester.Access(i18n.In("en", "composer_no_project"))
-	host, hostFound := tester.Access("This device")
+	project, projectFound := tester.AccessNamed(i18n.In("en", "composer_no_project"))
+	host, hostFound := tester.AccessNamed("This device")
 	if !projectFound || !hostFound || host.Bounds.X < project.Bounds.X+project.Bounds.W || host.Bounds.Y != project.Bounds.Y {
 		t.Fatalf("host choice must sit beside the project choice: project=%+v host=%+v", project, host)
 	}
@@ -51,7 +51,7 @@ func TestDraftLocationMenu(t *testing.T) {
 	if state.Host != "local" || state.Project != "same" || state.Worktree != "" || state.project(ctx).Name != "Local folder" {
 		t.Fatalf("plain project did not supply its own host: %+v", state)
 	}
-	if _, found := tester.Access("This device"); found {
+	if _, found := tester.AccessNamed("This device"); found {
 		t.Fatal("project host can be selected independently of its project")
 	}
 	click("Local folder")
@@ -75,7 +75,7 @@ func TestDraftLocationMenuEmptyProjects(t *testing.T) {
 	ctx := &Context{Hosts: []Host{{ID: "local", Name: "This device"}}}
 	tester := uitest.Fast(func(c *ui.Context) {
 		theme.Apply(c, "", theme.Light)
-		ui.Column(c).Fill().Justify(ui.End).Padding(20).Children(func() { state.contextBar(c, ctx, nil) })
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Justify(s.End), s.Padding(20)).Children(func() { state.contextBar(c, ctx, nil) })
 	}, 600, 480, "en")
 
 	noProj := i18n.In("en", "composer_no_project")
@@ -140,11 +140,11 @@ func TestDockedWorkspaceProjectMenu(t *testing.T) {
 	}
 	tester := uitest.New(func(c *ui.Context) {
 		theme.Apply(c, "", theme.Light)
-		ui.Column(c).Fill().Justify(ui.Center).Children(func() { View(c, state, ctx, actions) })
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Justify(s.Center)).Children(func() { View(c, state, ctx, actions) })
 	}, 420, 480, 1, "en", uitest.Quiet)
 	tester.Frame()
-	button, found := tester.Access("Local project")
-	send, sendFound := tester.Access(i18n.In("en", "send"))
+	button, found := tester.AccessNamed("Local project")
+	send, sendFound := tester.AccessNamed(i18n.In("en", "send"))
 	if gap := button.Bounds.Y - send.Bounds.Y - send.Bounds.H; !found || !sendFound || send.Disabled || gap < 0 || gap > 28 {
 		t.Fatalf("workspace picker is not just under the composer: picker=%+v send=%+v", button, send)
 	}
@@ -165,7 +165,7 @@ func TestDockedWorkspaceProjectMenu(t *testing.T) {
 	}
 	click("Other project")
 	click("No project")
-	if _, found := tester.Access("No project"); !found {
+	if _, found := tester.AccessNamed("No project"); !found {
 		t.Fatalf("projectless workspace button does not say No project: %v", tester.Texts())
 	}
 	if picker.Selected != "" || state.Project != "captured" || state.Host != "local" || state.Worktree != "checkout" ||
@@ -187,7 +187,7 @@ func TestWorktreeMenuCreateFollowsAssembly(t *testing.T) {
 			Projects: []Project{{ID: "repo", Host: "local", Name: "Repo", Worktrees: []Worktree{{Branch: "main", Main: true}, {Branch: "feature"}}}}}
 		tester := uitest.Fast(func(c *ui.Context) {
 			theme.Apply(c, "", theme.Light)
-			ui.Column(c).Fill().Justify(ui.End).Padding(20).Children(func() { state.contextBar(c, ctx, nil) })
+			ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Justify(s.End), s.Padding(20)).Children(func() { state.contextBar(c, ctx, nil) })
 		}, 600, 480, "en")
 		if err := tester.Click("main"); err != nil {
 			t.Fatalf("worktree menu: %v; texts=%v", err, tester.Texts())
@@ -197,9 +197,47 @@ func TestWorktreeMenuCreateFollowsAssembly(t *testing.T) {
 		if !tester.HasText("feature") {
 			t.Fatalf("worktree menu did not open: %v", tester.Texts())
 		}
+		ctx.Projects = append([]Project(nil), ctx.Projects...)
+		state.Refresh()
+		tester.Frame()
+		if !tester.HasText("feature") {
+			t.Fatal("an unrelated projection dismissed the worktree menu")
+		}
 		if got := tester.HasText(i18n.In("en", "location_create")); got == hidden {
 			t.Fatalf("New worktree shown = %v with NoWorktreeCreate %v", got, hidden)
 		}
+	}
+}
+
+func TestOpenWorktreeMenuFollowsBranchRead(t *testing.T) {
+	uitest.Parallel(t)
+	state := New("local/model")
+	state.Host, state.Project, state.Worktree = "local", "repo", "main"
+	branch := ui.NewSignal("")
+	var selected string
+	ctx := &Context{Repository: Repository{Kind: Git, Branch: "main"},
+		Projects: []Project{{ID: "repo", Host: "local", Name: "Repo", Worktrees: []Worktree{{Branch: "main", Main: true}}}},
+		WorktreeOptions: func(c *ui.Context, m *kit.Menu) {
+			if name := branch.Get(); name != "" && m.Item(name).Chosen() {
+				selected = name
+			}
+		}}
+	tt := uitest.Fast(func(c *ui.Context) {
+		theme.Apply(c, "", theme.Light)
+		ui.Column().Style(s.Size(s.Fill), s.Justify(s.End)).Children(func() { state.contextBar(c, ctx, nil) })
+	}, 600, 480, "en")
+	defer tt.Close()
+	if err := tt.Click("main"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if !tt.HasText("Repo") || tt.HasText("topic") {
+		t.Fatal("expected the checkout before its branches")
+	}
+	branch.Set("topic")
+	tt.Frame()
+	if err := tt.Click("topic"); err != nil || selected != "topic" {
+		t.Fatalf("late branch was not selectable: %q, %v", selected, err)
 	}
 }
 

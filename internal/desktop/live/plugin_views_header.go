@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package live
 
 import (
@@ -9,6 +7,7 @@ import (
 	"math"
 	"strings"
 
+	sty "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/composer"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
@@ -196,7 +195,7 @@ func (r *Runtime) renderPluginTitle(view *ui.Context) bool {
 		}
 		for _, component := range mounted.components {
 			if component.Module == "sailry/ui" && component.Export == "NavigationTabs" {
-				element, err := component.Render(view.Key([2]any{"plugin-title", mounted.generation}), desktopplugins.NativeElement{
+				element, err := component.Render(view, desktopplugins.NativeElement{
 					Module: component.Module, Export: component.Export, Props: props,
 				}, func() {}, func(desktopplugins.CallbackRef, json.RawMessage) {})
 				if err != nil {
@@ -211,7 +210,7 @@ func (r *Runtime) renderPluginTitle(view *ui.Context) bool {
 	if content.Title == nil {
 		return false
 	}
-	ui.Text(view.Key("plugin-title"), *content.Title).FontSize(kit.RowFont).SingleLine().Shrink(1).TextColor(theme.Of(view).Foreground)
+	ui.Text(*content.Title).Key("plugin-title").Style(sty.FontSize(kit.RowFont), sty.SingleLine(true), sty.Shrink(1), sty.TextColor(theme.Of(view).Foreground))
 	return true
 }
 
@@ -224,6 +223,30 @@ func (r *Runtime) emitPluginHeader(mounted *pluginMountedView, identity string) 
 }
 
 func (r *Runtime) renderPluginHeader(view *ui.Context) {
+	root := r.localRuntime()
+	type headerKey struct {
+		conversation            string
+		session, demo           bool
+		mounted                 *pluginMountedView
+		body                    string
+		disconnected, configure bool
+	}
+	ui.DynamicOn(func() headerKey {
+		root.App.Observe()
+		key := headerKey{demo: root.App.Demo(), configure: root.pluginPageSettings() != nil}
+		if root.App.Page == shell.ConversationPage {
+			if cv := root.App.SelectedConversation(); cv != nil && len(cv.Turns) > 0 {
+				key.conversation = cv.ID
+				key.session = true
+			}
+		}
+		if mounted, _ := r.activePluginHeader(); mounted != nil {
+			key.mounted, key.body, key.disconnected = mounted, mounted.headerBody, mounted.disconnected
+		}
+		return key
+	}, func(headerKey) { r.mountPluginHeader(view) })
+}
+func (r *Runtime) mountPluginHeader(view *ui.Context) {
 	root := r.localRuntime()
 	if root.App.Page == shell.ConversationPage {
 		if conversation := root.App.SelectedConversation(); conversation != nil && len(conversation.Turns) > 0 {
@@ -251,39 +274,42 @@ func (r *Runtime) renderPluginHeader(view *ui.Context) {
 	if mounted == nil || len(content.Items) == 0 && len(content.Actions) == 0 && len(content.Filters) == 0 && configure == nil {
 		return
 	}
-	current := view.Key([2]any{"plugin-header", mounted.generation})
+	current := view
 	palette := theme.Of(current)
-	row := ui.Row(current).MinWidth(0).Shrink(1).Gap(12).AlignItems(ui.Center).Disabled(mounted.disconnected).DimDisabled(false)
-	compact := row.Bounds().W > 0 && row.Bounds().W < 660
+	row := ui.Row().Key([2]any{"plugin-header", mounted.generation}).Style(sty.MinWidth(0), sty.Shrink(1), sty.Gap(12), sty.Align(sty.Center)).Disabled(mounted.disconnected).DimDisabled(false)
+	width := row.Size()
 	row.Children(func() {
 		if len(content.Filters) != 0 {
-			ui.Row(current.Key("filters")).MinWidth(0).Shrink(1).Gap(4).Children(func() {
-				overflow := false
-				for _, filter := range content.Filters {
-					if compact && !filter.Primary {
-						overflow = true
-						continue
+			ui.DynamicOn(func() bool { w := width.Get().Width; return w > 0 && w < 660 }, func(compact bool) {
+				ui.Row().Key("filters").Style(sty.MinWidth(0), sty.Shrink(1), sty.Gap(4)).Children(func() {
+					overflow := false
+					for _, filter := range content.Filters {
+						if compact && !filter.Primary {
+							overflow = true
+							continue
+						}
+						r.renderPluginHeaderFilter(current, mounted, filter)
 					}
-					r.renderPluginHeaderFilter(current, mounted, filter)
-				}
-				if overflow {
-					button := kit.IconButton(current.Key("overflow"), icons.Settings2, content.FiltersLabel, shell.HeaderButton, false)
-					button.OnClick(func() { mounted.headerOverflow = !mounted.headerOverflow })
-					kit.Popover(current, button, &mounted.headerOverflow, func() {
-						ui.Column(current).Width(240).Gap(4).Padding(8).Children(func() {
-							for _, filter := range content.Filters {
-								if !filter.Primary {
-									r.renderPluginHeaderFilter(current, mounted, filter)
+					if overflow {
+						button := kit.IconButton(current, icons.Settings2, content.FiltersLabel, shell.HeaderButton, false).Key("overflow")
+						open := ui.NewSignal(false)
+						button.OnClick(func() { open.Set(!open.Peek()) })
+						kit.Popover(current, button, open, func(ui.Element) {
+							ui.Column().Style(sty.Width(240), sty.Gap(4), sty.Padding(8)).Children(func() {
+								for _, filter := range content.Filters {
+									if !filter.Primary {
+										r.renderPluginHeaderFilter(current, mounted, filter)
+									}
 								}
-							}
+							})
 						})
-					})
-				}
+					}
+				})
 			})
 		}
 		for index, item := range content.Items {
-			ui.Row(current.Key(index)).Gap(8).Children(func() {
-				ui.Text(current, item.Label).FontSize(kit.RowFont).TextColor(palette.MutedForeground)
+			ui.Row().Key(index).Style(sty.Gap(8)).Children(func() {
+				ui.Text(item.Label).Style(sty.FontSize(kit.RowFont), sty.TextColor(palette.MutedForeground))
 				color := palette.Foreground
 				switch item.Tone {
 				case "success":
@@ -291,7 +317,7 @@ func (r *Runtime) renderPluginHeader(view *ui.Context) {
 				case "danger":
 					color = palette.Danger
 				}
-				ui.Text(current, item.Value).FontSize(kit.RowFont).TextColor(color)
+				ui.Text(item.Value).Style(sty.FontSize(kit.RowFont), sty.TextColor(color))
 			})
 		}
 		if len(content.Actions) == 0 && configure == nil {
@@ -299,22 +325,22 @@ func (r *Runtime) renderPluginHeader(view *ui.Context) {
 		}
 		// The page's actions are header buttons like the native ones: the
 		// same Kit icon button, size and gap.
-		ui.Row(current.Key("actions")).Shrink(0).Gap(shell.ButtonGap).AlignItems(ui.Center).Children(func() {
+		ui.Row().Key("actions").Style(sty.Shrink(0), sty.Gap(shell.ButtonGap), sty.Align(sty.Center)).Children(func() {
 			for _, action := range content.Actions {
 				icon, _ := icons.Plugin(action.Icon)
 				if action.Menu != nil {
-					kit.MenuButton(current.Key(action.ID), action.ID, func(button ui.Element) {
+					kit.MenuButton(current, action.ID, func(button ui.Element) {
 						kit.IconLook(current, button.Disabled(action.Disabled), icon, action.Label, "", shell.HeaderButton, false)
 					}, func(menu *kit.Menu) { r.pluginHeaderMenu(menu, mounted, action.Menu) })
 				} else {
-					kit.IconButton(current.Key(action.ID), icon, action.Label, shell.HeaderButton, false).Disabled(action.Disabled).
+					kit.IconButton(current, icon, action.Label, shell.HeaderButton, false).Key(action.ID).Disabled(action.Disabled).
 						OnClick(func() { r.emitPluginHeader(mounted, action.ID) })
 				}
 			}
 			if configure != nil {
 				// The host's own entry to the package's settings, after
 				// the page's actions.
-				kit.IconButton(current.Key("plugin-settings"), icons.Settings, i18n.T(current, "settings"), shell.HeaderButton, false).OnClick(configure)
+				kit.IconButton(current, icons.Settings, i18n.T(current, "settings"), shell.HeaderButton, false).Key("plugin-settings").OnClick(configure)
 			}
 		})
 	})
@@ -369,21 +395,13 @@ func (r *Runtime) pluginHeaderMenu(menu *kit.Menu, mounted *pluginMountedView, i
 }
 
 func (r *Runtime) renderPluginHeaderFilter(view *ui.Context, mounted *pluginMountedView, filter pluginHeaderFilter) {
-	if mounted.headerFilters == nil {
-		mounted.headerFilters = map[string]*pluginHeaderFilterState{}
-	}
-	state := mounted.headerFilters[filter.ID]
-	if state == nil {
-		state = &pluginHeaderFilterState{}
-		mounted.headerFilters[filter.ID] = state
-	}
-	current := view.Key(filter.ID)
+	selected := -1
 	labels, values := make([]string, 0, len(filter.Items)), make([]string, 0, len(filter.Items))
-	state.value, state.selected = filter.Selected, -1
+
 	for index, item := range filter.Items {
 		labels, values = append(labels, item.Label), append(values, item.ID)
 		if item.ID == filter.Selected {
-			state.selected = index
+			selected = index
 		}
 	}
 	emit := func(value string) {
@@ -391,40 +409,45 @@ func (r *Runtime) renderPluginHeaderFilter(view *ui.Context, mounted *pluginMoun
 		r.emitPluginHeader(mounted, string(body))
 	}
 	if filter.Segmented {
-		if kit.Segmented(current, "segments", &state.selected, labels, kit.SegmentedProps{}).
-			Label(filter.Label).Disabled(filter.Disabled).Changed() && state.selected >= 0 && state.selected < len(values) {
-			emit(values[state.selected])
-		}
+		value := ui.NewSignal(selected)
+		kit.Segmented(view, filter.ID, value, labels, kit.SegmentedProps{}).Label(filter.Label).Disabled(filter.Disabled).OnChange(func() {
+			if i := value.Peek(); i >= 0 && i < len(values) {
+				emit(values[i])
+			}
+		})
 		return
 	}
 	if !filter.Searchable {
-		control, changed := kit.Select(current, "select", filter.Label, &state.value, labels, filter.Disabled, values)
-		control.Width(112).MinWidth(0)
-		if changed {
-			emit(state.value)
-		}
+		value := ui.NewSignal(filter.Selected)
+		kit.Select(view, filter.ID, filter.Label, value, labels, filter.Disabled, values).Style(sty.Width(112), sty.MinWidth(0))
+		previous := filter.Selected
+		ui.Watch(value.Get, func(v, _ string) {
+			if v != previous {
+				previous = v
+				emit(v)
+			}
+		})
 		return
 	}
 	label := filter.Selected
-	if state.selected >= 0 {
-		label = labels[state.selected]
+	if selected >= 0 {
+		label = labels[selected]
 	}
-	// The searchable filter is the same control as the plain one: Kit's
-	// select trigger over a popup that adds the query.
-	button := kit.SelectTrigger(current, ui.ButtonBase(current).Label(filter.Label).Disabled(filter.Disabled), label, false, state.open).
-		Width(112).MinWidth(0).OnClick(func() { state.open, state.query = !state.open, "" })
-	kit.Popover(current, button, &state.open, func() {
-		ui.Column(current).Width(240).Gap(4).Padding(4).Children(func() {
-			ui.TextInput(current.Key("query"), &state.query).Label(filter.Label).FillWidth()
-			ui.Scroll(current).MaxHeight(256).FillWidth().Children(func() {
-				for _, item := range filter.Items {
-					if state.query != "" && !strings.Contains(strings.ToLower(item.Label), strings.ToLower(state.query)) {
-						continue
+	open := ui.NewSignal(false)
+	button := kit.SelectTrigger(view, ui.ButtonBase().Key(filter.ID).Label(filter.Label).Disabled(filter.Disabled), func() string { return label }, func() bool { return false }, open.Get).Style(sty.Width(112), sty.MinWidth(0)).OnClick(func() { open.Set(!open.Peek()) })
+	kit.Popover(view, button, open, func(ui.Element) {
+		query := ui.NewSignal("")
+		ui.Column().Style(sty.Width(240), sty.Gap(4), sty.Padding(4)).Children(func() {
+			ui.TextInput(query).Key("query").Label(filter.Label).Style(sty.Width(sty.Fill))
+			ui.ScrollView().Style(sty.MaxHeight(256), sty.Width(sty.Fill)).Children(func() {
+				ui.DynamicOn(query.Get, func(q string) {
+					for _, item := range filter.Items {
+						if q != "" && !strings.Contains(strings.ToLower(item.Label), strings.ToLower(q)) {
+							continue
+						}
+						kit.Ghost(view, item.Label, item.ID == filter.Selected).Key(item.ID).Style(sty.Width(sty.Fill), sty.Justify(sty.Start), sty.Padding(6, 10)).Children(func() { ui.Text(item.Label).Style(sty.SingleLine(true)) }).OnClick(func() { open.Set(false); emit(item.ID) })
 					}
-					kit.Ghost(current.Key(item.ID), item.Label, item.ID == filter.Selected).FillWidth().Justify(ui.Start).Padding(6, 10).
-						Children(func() { ui.Text(current, item.Label).SingleLine() }).
-						OnClick(func() { state.open = false; emit(item.ID) })
-				}
+				})
 			})
 		})
 	})

@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package botdesktop
 
 import (
@@ -7,6 +5,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/kit"
@@ -160,7 +159,7 @@ func (h *botPaneHost) workspacePane() shell.WorkspacePane {
 			}
 			conv := ctrl.mountPaneConversation(id, ct, sessionID)
 			if conv.Header != nil {
-				conv.Header(c.Key(id), "")
+				conv.Header(c, "")
 			}
 		},
 		Render: func(a *shell.App, c *ui.Context, id string) {
@@ -179,31 +178,30 @@ func (h *botPaneHost) workspacePane() shell.WorkspacePane {
 					Icon:     botIcon,
 					Title:    i18n.T(c, "bot_page_title"),
 					SubTitle: i18n.T(c, "bot_sidebar_empty_hint"),
-				}).Grow(1).Justify(ui.Center)
+				}).Style(style.Grow(1), style.Justify(style.Center))
 				return
 			}
 			conv := ctrl.mountPaneConversation(id, ct, sessionID)
 			if conv.Render == nil {
 				return
 			}
-			ui.Column(c.Key("bot-pane/" + id)).Grow(1).MinWidth(0).MinHeight(0).AlignItems(ui.Stretch).Children(func() {
-				host := a.ActiveWorkspacePane()
-				if host.Kind != PaneKind {
-					host = a.PanelTarget()
-				}
-				active := host.Kind == PaneKind && host.ID == id
-				if active {
-					for _, above := range ctrl.cfg.aboveChatSlots {
-						above(c, ctrl.slotContext(ct))
+			ui.Column().Key("bot-pane/"+id).Style(style.Grow(1), style.MinWidth(0), style.MinHeight(0), style.Align(style.Stretch)).Children(func() {
+				active := func() bool {
+					a.Observe()
+					host := a.ActiveWorkspacePane()
+					if host.Kind != PaneKind {
+						host = a.PanelTarget()
 					}
+					return host.Kind == PaneKind && host.ID == id
 				}
+				ui.Show(active, func() {
+					for _, above := range ctrl.cfg.aboveChatSlots {
+						ui.Dynamic(func() { above(c, ctrl.slotContext(ct)) })
+					}
+				})
 				conv.Render(c)
-				// The module page is not mounted here. Draw its dialogs once
-				// per window, even if several Bot panes share a split.
-				if active {
-					ctrl.renderContactProfile(c)
-					ctrl.renderChannelDialog(c)
-				}
+				// Only the active pane owns the window's dialogs.
+				ui.Show(active, func() { ctrl.renderContactProfile(c); ctrl.renderChannelDialog(c) })
 			})
 		},
 		Close: func(a *shell.App, id string) {
@@ -367,7 +365,11 @@ func (p *controller) mountPaneConversation(paneID string, ct ContactView, pinned
 		render := mounted.Render
 		mounted.Render = func(c *ui.Context) {
 			renderCtx = c
-			defer func() { renderCtx = nil }()
+			ui.OnCleanup(func() {
+				if renderCtx == c {
+					renderCtx = nil
+				}
+			})
 			render(c)
 		}
 		p.paneConversations[paneID] = mounted

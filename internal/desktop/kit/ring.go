@@ -1,10 +1,9 @@
-//go:build !mygo1
-
 package kit
 
 import (
 	"math"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
 )
@@ -34,17 +33,25 @@ type ringPaths struct {
 // RingSized is Ring at another diameter and stroke width: the context
 // meter's gauge.
 func RingSized(c *ui.Context, size, stroke float32, percent float64, loading bool, tone Tone, label string) ui.Element {
-	color := tone.color(theme.Of(c))
-	fps := ActivityFrameRate(c)
-	box := ui.Box(c).Size(size, size).Shrink(0).Label(label)
-	paths := ui.Local(box, "ring", func() ringPaths { return ringPaths{} })
+	box, _ := ringSized(c, size, stroke, func() float64 { return percent }, func() bool { return loading }, tone, label)
+	return box
+}
+
+func ringSized(c *ui.Context, size, stroke float32, percent func() float64, loading func() bool, tone Tone, label string) (ui.Element, *ringPaths) {
+	box := ui.Box().Style(style.Size(size), style.Shrink(0)).Label(label)
+	p := &ringPaths{}
+	var color style.Color
+	var fps float32
+	var value float64
+	var busy bool
+	ui.Effect(func() {
+		color, fps = tone.color(theme.Of(c)), ActivityFrameRate(c)
+		value, busy = percent(), loading()
+		box.Repaint()
+	})
 	return box.Draw(func(pt *ui.Painter, r ui.Rect) {
 		if visible := visibleMotionRect(pt, r); visible.W <= 0 || visible.H <= 0 {
 			return
-		}
-		p := paths
-		if p == nil {
-			p = &ringPaths{}
 		}
 		cx, cy, rad := r.X+r.W/2, r.Y+r.H/2, (min(r.W, r.H)-stroke)/2
 		if !p.hasTrack || p.cx != cx || p.cy != cy || p.rad != rad {
@@ -54,8 +61,8 @@ func RingSized(c *ui.Context, size, stroke float32, percent float64, loading boo
 			p.hasArc = false
 		}
 		pt.StrokePath(&p.track, stroke, color.Alpha(0.2))
-		from, to := 0.0, min(max(percent, 0), 100)/100
-		if loading {
+		from, to := 0.0, min(max(value, 0), 100)/100
+		if busy {
 			// The end eases round in a second, the start follows through
 			// its second half.
 			from, to = 0, 0.25
@@ -83,7 +90,7 @@ func RingSized(c *ui.Context, size, stroke float32, percent float64, loading boo
 			p.from, p.to, p.hasArc = from, to, true
 		}
 		pt.StrokePath(&p.arc, stroke, color)
-	})
+	}), p
 }
 
 // ringEase is the quadratic ease in and out of the loading sweep.

@@ -1,11 +1,10 @@
-//go:build !mygo1
-
 package conversation
 
 import (
 	"image"
 	"testing"
 
+	st "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
 )
@@ -29,10 +28,11 @@ func TestGeneratedImagePreviewRow(t *testing.T) {
 			call := Call{ID: "call", Name: test.tool, Label: "Inspect execution", EarlyPreview: test.tool == "generate_image",
 				Output: &Output{Images: pictures[:test.count]}}
 			state := New()
-			tester := ui.NewTester(func(c *ui.Context) {
+			tester := ui.NewTester(func() {
+				c := ui.Current()
 				theme.Apply(c, "", theme.Light)
-				ui.Column(c).Fill().Children(func() { state.row(c, call) })
-			}, test.width, 600)
+				ui.Column().Style(st.Size(st.Fill)).Children(func() { state.row(c, call) })
+			}, float32(test.width), 600)
 			tester.SetLocale("en")
 			tester.Frame()
 			if err := tester.Click(call.Label); err != nil {
@@ -96,12 +96,13 @@ func TestGeneratedImagePreviewInToolBeforeAnswer(t *testing.T) {
 				Text: "Execution parameters and status", Images: []Image{picture},
 			}}
 			state := New()
-			tester := ui.NewTester(func(c *ui.Context) {
+			tester := ui.NewTester(func() {
+				c := ui.Current()
 				theme.Apply(c, "", theme.Light)
-				ui.Column(c).Fill().Children(func() {
-					state.row(c.Key("process"), call)
+				ui.Column().Style(st.Size(st.Fill)).Children(func() {
+					state.row(c, call)
 					if test.answer {
-						state.thumbnails(c.Key("answer"), "answer-images", []Image{picture}, false)
+						state.thumbnails(c, "answer-images", []Image{picture}, false)
 					}
 				})
 			}, 900, 700)

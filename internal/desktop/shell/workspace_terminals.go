@@ -1,8 +1,7 @@
-//go:build !mygo1
-
 package shell
 
 import (
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/icons"
@@ -10,22 +9,21 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
 )
 
-// terminalPane is a terminal's pane: the screen of the tab's Node terminal,
-// which shows here instead of in its tab while the pane is displayed. The
-// preview shows a static placeholder, marked as one; no shell starts.
+// The process belongs to the Node; the preview never starts a shell.
 func (a *App) terminalPane(c *ui.Context, id string) {
-	p := theme.Of(c)
 	if actions := a.Panel.TerminalActions; actions != nil && actions.Pane != nil {
-		ui.Column(c.Key("terminal")).Grow(1).MinHeight(0).Background(p.Background).Children(func() { actions.Pane(c, id) })
+		ui.Column().Key("terminal").Style(s.Grow(1), s.MinHeight(0), s.Background(func() s.Color { return theme.Of(c).Background })).Children(func() { actions.Pane(c, id) })
 		return
 	}
 	if a.Demo() {
 		a.Panel.TerminalView(c, id)
 		return
 	}
-	ui.Column(c.Key("terminal")).Grow(1).MinHeight(0).Background(p.Muted).Center().Gap(8).Padding(24).Children(func() {
-		ui.Icon(c, icons.Terminal).FontSize(32).TextColor(p.MutedForeground)
+	ui.Column().Key("terminal").Style(s.Grow(1), s.MinHeight(0), s.Background(func() s.Color { return theme.Of(c).Muted }),
+		s.Align(s.Center), s.Justify(s.Center), s.Gap(8), s.Padding(24)).Children(func() {
+		muted := func() s.Color { return theme.Of(c).MutedForeground }
+		ui.Icon(icons.Terminal).Style(s.FontSize(32), s.TextColor(muted))
 		kit.Tag(c, i18n.T(c, "preview"))
-		ui.Text(c, i18n.T(c, "workspace_terminal_preview")).FontSize(kit.RowFont).TextAlign(ui.Center).TextColor(p.MutedForeground)
+		ui.Text(i18n.T(c, "workspace_terminal_preview")).Style(s.FontSize(kit.RowFont), s.TextAlign(s.Center), s.TextColor(muted))
 	})
 }

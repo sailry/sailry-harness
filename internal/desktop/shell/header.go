@@ -1,10 +1,10 @@
-//go:build !mygo1
-
 package shell
 
 import (
 	"cmp"
+	"slices"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/composer"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
@@ -20,108 +20,130 @@ import (
 // Window controls, workspace and panel tabs, and shared status belong to the
 // draggable band. The selected surface owns its title and actions.
 func (a *App) header(c *ui.Context, f frame) {
-	p := theme.Of(c)
 	bar := c.TitleBar()
-	width, _ := c.Size()
-	end := HeaderInsets(bar)
-	left := f.rail + (f.navWidth+f.gap)*f.nav
-	ui.Row(c.Key("header")).Height(HeaderHeight).Shrink(0).DragWindow().Children(func() {
-		lights := float32(0)
-		if bar.Left > 0 {
-			lights = max(bar.Left, trafficLights)
+	layout := func() frame {
+		if current := a.layout(); current.rail > 0 {
+			return current
 		}
-		// Reserve the name independently of the session list and window controls.
-		name := cmp.Or(a.Settings.DisplayProductName(c.Locale()), i18n.T(c, "app"))
-		w, _ := c.MeasureText(0, ui.Span{Text: name, Size: kit.RowFont})
-		lead := max(lights, 12)
-		brand := max(left, lead+min(w, 180)+12)
-		ui.Row(c.Key("brand")).Width(brand).Height(HeaderHeight).PaddingStart(lead).PaddingEnd(12).ClipX().Children(func() {
-			ui.Text(c, name).FontSize(kit.RowFont).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0).TextColor(p.SidebarForeground)
-			headerDivider(c).Right(0)
+		return f
+	}
+	end := func() float32 { return HeaderInsets(bar.Get()) }
+	lead := func() float32 {
+		if left := bar.Get().Left; left > 0 {
+			return max(left, trafficLights)
+		}
+		return 12
+	}
+	name := ui.NewMemo(func() string { a.Observe(); return cmp.Or(a.Settings.DisplayProductName(c.Locale()), i18n.T(c, "app")) })
+	label := ui.NewMemo(func() float32 { return min(c.ShapeText(name.Get(), style.FontSize(kit.RowFont), 0).Width, 180) })
+	brand := func() float32 {
+		f := layout()
+		return max(f.rail+(f.navWidth+f.gap)*f.nav, lead()+label.Get()+12)
+	}
+	showDetails := ui.NewMemo(func() bool { a.Observe(); return !a.workspaceSlots().HideDetailsToggle })
+	reserved := func() float32 {
+		if showDetails.Get() {
+			return end() + HeaderButton + ButtonGap
+		}
+		return end()
+	}
+	panelRoom := ui.NewMemo(func() float32 {
+		f := layout()
+		if f.details <= .001 {
+			return 0
+		}
+		return max(0, (f.panelW+f.gap/2)*f.details+f.gap-reserved())
+	})
+	ui.Row().Key("header").DragWindow().Style(style.Height(HeaderHeight), style.Shrink(0), style.Align(style.Center)).Children(func() {
+		ui.Row().Key("brand").Style(style.Width(brand), style.Height(HeaderHeight), style.PaddingStart(lead), style.PaddingEnd(12), style.Align(style.Center), style.Overflow(style.Clip)).Children(func() {
+			ui.Text(name).Style(style.FontSize(kit.RowFont), style.SingleLine(true), style.Ellipsis("…"), style.Shrink(1), style.MinWidth(0), style.TextColor(func() style.Color { return theme.Of(c).SidebarForeground }))
+			headerDivider(c).Style(style.Right(0))
 		})
-		pad := float32(12)
-		module := ui.Row(c.Key("module")).Grow(1).MinWidth(0).Height(HeaderHeight).PaddingStart(pad).PaddingEnd(end).Gap(ButtonGap)
-		module.Children(func() {
-			// What the region's controls of a known width take, each with
-			// the gap beside it.
-			known := float32(0)
-			showDetails := !a.workspaceSlots().HideDetailsToggle
-			if showDetails {
-				known += HeaderButton + ButtonGap
+		ui.Row().Key("module").Style(style.Grow(1), style.MinWidth(0), style.Height(HeaderHeight), style.PaddingStart(12), style.PaddingEnd(end), style.Gap(ButtonGap), style.Align(style.Center)).Children(func() {
+			type navigation struct {
+				visible, open bool
+				hint          string
 			}
-			// Align the divider with the middle of the moving resize gutter.
-			// This reservation also keeps main actions over the main pane when
-			// the details column has no tabs.
-			panelRoom := float32(0)
-			stripWidth := f.panelW + 1.5*f.gap - end - known
-			if f.details > .001 {
-				panelRoom = max(0, (f.panelW+f.gap/2)*f.details+f.gap-end-known)
-				if panelRoom > 0 {
-					known += panelRoom + ButtonGap
+			nav := ui.NewMemo(func() navigation {
+				a.Observe()
+				return navigation{a.HasNavigation(), a.NavOpen, a.hint("sidebar.toggle")}
+			})
+			ui.Dynamic(func() {
+				item := nav.Get()
+				if !item.visible {
+					return
 				}
-			}
-			// The toggle belongs to the side column: a page without one shows
-			// none, as the reference's module header.
-			if a.HasNavigation() {
 				icon := icons.PanelLeftClose
-				if !a.NavOpen {
+				if !item.open {
 					icon = icons.PanelLeftOpen
 				}
-				kit.IconButtonHint(c.Key("toggle"), icon, i18n.T(c, "sidebar_toggle"), a.hint("sidebar.toggle"), HeaderButton, false).
-					OnClick(a.toggleNav)
-				known += HeaderButton + ButtonGap
-			}
-			if a.Page == ConversationPage {
-				lead := ui.Row(c.Key("lead")).Grow(1).MinWidth(0).Height(HeaderHeight).Gap(ButtonGap)
-				room := a.band.room(c, lead, width-brand-end-pad, known)
-				plan := a.planStrip(c, room)
-				free := room - ButtonGap
-				if len(plan.lanes) > 0 {
-					free -= plan.width + ButtonGap
-				}
-				groups := a.workspaceGroupWidth(c, free)
-				lead.Children(func() {
-					if groups > 0 {
-						a.workspaceGroups(c, groups)
-					}
-					ui.Spacer(c)
-					a.strip(c, plan)
-				})
-			} else {
+				kit.IconButtonHint(c, icon, i18n.T(c, "sidebar_toggle"), item.hint, HeaderButton, false).Key("toggle").OnClick(a.action(a.toggleNav))
+			})
+			ui.Show(func() bool { a.Observe(); return a.Page == ConversationPage }, func() {
+				lead := ui.Row().Key("lead").Style(style.Grow(1), style.MinWidth(0), style.Height(HeaderHeight), style.Gap(ButtonGap), style.Align(style.Center))
+				a.band = band{room: lead.Size()}
+				lead.Children(func() { a.activityBand(c, a.band) })
+			}, func() {
 				a.band = band{}
-				a.pageTabs(c)
-			}
-			// Preview data is identified wherever it shows.
-			// An opaque fill keeps it legible over the translucent band.
-			if a.Preview && !a.Demo() {
-				preview := ui.Row(c.Key("preview")).Radius(999).Shrink(0).Background(p.Background)
-				kit.Tooltip(c, preview, i18n.T(c, "preview_notice"))
-				preview.Children(func() {
-					kit.Tag(c, i18n.T(c, "preview"))
-				})
-			}
-			if panelRoom > 0 {
-				row := ui.Row(c.Key("panel-tabs")).Width(panelRoom).Height(HeaderHeight).Shrink(0).
-					AlignItems(ui.Center).ClipX()
-				tabs := (a.Page == ConversationPage || a.hasNativePanel()) && len(a.Panel.Tabs) > 0
-				if tabs {
-					row.Bind(&a.panelHeaderPane)
-					if row.Shortcut(CloseFocused.Mods, CloseFocused.Key) && !c.ShortcutRepeated() {
-						a.closeTab(c)
-					}
-				}
+				ui.Dynamic(func() { a.Observe(); a.pageTabs(c) })
+			})
+			ui.Show(func() bool { a.Observe(); return a.Preview && !a.Demo() }, func() {
+				tag := ui.Row().Key("preview").Style(style.Radius(999), style.Shrink(0), style.Background(func() style.Color { return theme.Of(c).Background }))
+				kit.Tooltip(c, tag, i18n.T(c, "preview_notice"))
+				tag.Children(func() { kit.Tag(c, i18n.T(c, "preview")) })
+			})
+			ui.Show(func() bool { return panelRoom.Get() > 0 }, func() {
+				row := ui.Row().Key("panel-tabs").Style(style.Width(panelRoom.Get), style.Height(HeaderHeight), style.Shrink(0), style.Align(style.Center), style.Overflow(style.Clip))
 				row.Children(func() {
-					headerDivider(c).Left(0)
-					if tabs {
-						ui.Row(c.Key("panel-strip")).Width(stripWidth).Shrink(0).Gap(4).PaddingStart(f.gap/2 + 1 + kit.PanelInset).
-							AlignItems(ui.Center).Children(func() { panel.Strip(c, a.Panel, a.detailsProject(), kit.KeyText) })
-					}
+					headerDivider(c).Style(style.Left(0))
+					ui.Show(func() bool {
+						a.Observe()
+						return (a.Page == ConversationPage || a.hasNativePanel()) && len(a.Panel.Tabs) > 0
+					}, func() {
+						strip := ui.Row().Key("panel-strip").Style(style.Width(func() float32 { f := layout(); return f.panelW + 1.5*f.gap - reserved() }), style.Shrink(0), style.Gap(4), style.PaddingStart(func() float32 { return layout().gap/2 + 1 + kit.PanelInset }), style.Align(style.Center))
+						a.headerShortcut(c, strip, &a.panelHeaderPane, a.closeTab)
+						strip.Children(func() {
+							type owner struct {
+								state   *panel.State
+								project *panel.Project
+							}
+							ui.DynamicOn(func() owner {
+								a.Observe()
+								return owner{a.Panel, a.detailsProject()}
+							}, func(o owner) { panel.Strip(c, o.state, o.project, kit.KeyText) })
+						})
+					})
 				})
-			}
-			if showDetails {
-				a.detailsButton(c, HeaderButton, f.fitted, f.showsPanel)
-			}
+			})
+			ui.Show(showDetails, func() {
+				type toggle struct {
+					fitted, shown, enabled bool
+					hint, label            string
+					page                   Page
+				}
+				control := ui.NewMemo(func() toggle {
+					a.Observe()
+					f := layout()
+					return toggle{f.fitted, f.showsPanel, a.hasDetails(), a.hint("panel.toggle"), a.workspaceSlots().DetailsLabel, a.Page}
+				})
+				ui.Dynamic(func() { t := control.Get(); a.detailsButton(c, HeaderButton, t.fitted, t.shown) })
+			})
 		})
+	})
+}
+
+func (a *App) headerShortcut(c *ui.Context, row ui.Element, target *ui.Element, close func(*ui.Context)) {
+	*target = row
+	ui.OnCleanup(func() {
+		if *target == row {
+			*target = ui.Element{}
+		}
+	})
+	row.OnShortcut(CloseFocused.Mods, CloseFocused.Key, func() {
+		if !c.ShortcutRepeated() {
+			close(c)
+			a.Notify()
+		}
 	})
 }
 
@@ -136,15 +158,12 @@ func (a *App) pageTabs(c *ui.Context) {
 	slots := a.workspaceSlots()
 	documents := a.documentPage()
 	if !documents && slots.Tabs == nil && (slots.HideHeader || slots.ConversationHeader) {
-		ui.Spacer(c)
+		ui.Spacer()
 		return
 	}
-	row := ui.Row(c.Key(a.Page)).Grow(1).Shrink(1).MinWidth(0).Height(HeaderHeight).Gap(kit.StripGap).AlignItems(ui.Center).ClipX()
+	row := ui.Row().Key(a.Page).Style(style.Grow(1), style.Shrink(1), style.MinWidth(0), style.Height(HeaderHeight), style.Gap(kit.StripGap), style.Align(style.Center), style.Overflow(style.Clip))
 	if documents || slots.Close != nil {
-		row.Bind(&a.workspaceTabsPane)
-		if row.Shortcut(CloseFocused.Mods, CloseFocused.Key) && !c.ShortcutRepeated() {
-			a.closePageTab(c)
-		}
+		a.headerShortcut(c, row, &a.workspaceTabsPane, func(c *ui.Context) { a.closePageTab(c) })
 	}
 	row.Children(func() {
 		if !documents {
@@ -154,9 +173,9 @@ func (a *App) pageTabs(c *ui.Context) {
 				}
 				slots.Tabs(c)
 			} else if a.Page == SettingsPage {
-				ui.Text(c, settings.Title(c, a.Settings)).FontSize(kit.RowFont).SingleLine().Shrink(1).MinWidth(0)
+				ui.Text(settings.Title(c, a.Settings)).Style(style.FontSize(kit.RowFont), style.SingleLine(true), style.Shrink(1), style.MinWidth(0))
 			} else {
-				ui.Row(c.Key("title")).Grow(1).Shrink(1).MinWidth(0).Height(HeaderHeight).AlignItems(ui.Center).ClipX().Children(func() { a.trail(c) })
+				ui.Row().Key("title").Style(style.Grow(1), style.Shrink(1), style.MinWidth(0), style.Height(HeaderHeight), style.Align(style.Center), style.Overflow(style.Clip)).Children(func() { a.trail(c) })
 			}
 			if !slots.HideHeader && !slots.ConversationHeader && a.Page != SettingsPage {
 				a.headerActions(c, slots)
@@ -180,34 +199,60 @@ func (a *App) pageTabs(c *ui.Context) {
 // the title shortens with an ellipsis first.
 const titleRoom = 96
 
-// band is the header's main region on the conversation page, as the
-// session status fits into it. The region's width is known as the frame
-// builds, from the columns; what its controls of no known width take (the
-// plugins' contributions, the preview tag) is read from the last frame's
-// layout.
-type band struct {
-	// built is whether the last frame laid the region out; inner and known
-	// are its content width and its known controls' then, and extras what
-	// the others took before that.
-	built                bool
-	inner, known, extras float32
-}
+// Native layout reports the space left after the other toolbar controls,
+// including contributions of unknown width, without scheduling another frame.
+type band struct{ room ui.Reader[ui.Size] }
 
-// room is the width the title and the session status share in this frame:
-// lead's, which takes what the region's other controls leave of inner. A
-// frame built on a measure that has since changed asks for another, so the
-// status settles in the layout it is shown in; a region at rest asks for
-// none.
-func (b *band) room(c *ui.Context, lead ui.Element, inner, known float32) float32 {
-	extras := float32(0)
-	if b.built {
-		extras = max(b.inner-b.known-lead.LayoutBounds().W, 0)
+// Keep workspace scrolling and the activity popovers independent. A window
+// notification that leaves both projections unchanged rebuilds neither one.
+func (a *App) activityBand(c *ui.Context, b band) {
+	type item struct {
+		cv             *preview.Conversation
+		title, project string
 	}
-	if d := extras - b.extras; !b.built || d > 0.5 || d < -0.5 {
-		c.AnimationFrame()
+	type status struct {
+		plan  stripPlan
+		items []item
 	}
-	*b = band{built: true, inner: inner, known: known, extras: extras}
-	return inner - known - extras
+	strip := ui.NewMemoFunc(func() status {
+		a.Observe()
+		plan := a.planStrip(c, b.room.Get().Width)
+		state := status{plan: plan}
+		for _, l := range plan.lanes {
+			for _, cv := range plan.groups[l] {
+				it := item{cv: cv, title: sidebar.Title(c, cv)}
+				if pr := a.Data.ProjectHolding(cv); pr != nil {
+					it.project = pr.Name
+				}
+				state.items = append(state.items, it)
+			}
+		}
+		return state
+	}, func(x, y status) bool {
+		if x.plan.slots != y.plan.slots || !slices.Equal(x.plan.lanes, y.plan.lanes) || !slices.Equal(x.items, y.items) {
+			return false
+		}
+		for _, l := range x.plan.lanes {
+			if len(x.plan.groups[l]) != len(y.plan.groups[l]) {
+				return false
+			}
+		}
+		return true
+	})
+	ui.DynamicOn(func() float32 {
+		a.Observe()
+		free := b.room.Get().Width - ButtonGap
+		if plan := strip.Get().plan; len(plan.lanes) > 0 {
+			free -= plan.width + ButtonGap
+		}
+		return a.workspaceGroupWidth(c, free)
+	}, func(width float32) {
+		if width > 0 {
+			a.workspaceGroups(c, width)
+		}
+	})
+	ui.Spacer()
+	ui.Dynamic(func() { a.strip(c, strip.Get().plan) })
 }
 
 // Only a conversation with turns has searchable content and activity.
@@ -219,8 +264,8 @@ func (a *App) conversationActions(c *ui.Context, cv *preview.Conversation, size 
 	if !hasActions(cv) {
 		return
 	}
-	kit.IconButtonHint(c.Key("find"), icons.Search, i18n.T(c, "chat_search"), a.hint("conversation.find"), size, a.Messages.SearchOpenIn(cv.ID)).
-		OnClick(func() { a.Messages.OpenSearch(cv.ID) })
+	kit.IconButtonHint(c, icons.Search, i18n.T(c, "chat_search"), a.hint("conversation.find"), size, a.Messages.SearchOpenIn(cv.ID)).
+		Key("find").OnClick(a.action(func() { a.Messages.OpenSearch(cv.ID) }))
 	entry := a.overviewEntry(cv.ID)
 	var overview *composer.Overview
 	if entry.state.Open() {
@@ -240,8 +285,9 @@ type overviewPopover struct {
 	// act is the conversation's actions as its view built them last,
 	// which review a changed file from the overview.
 	act ConversationActions
-	// shown is whether this frame built its button.
-	shown bool
+	// A compact header and a transcript can both publish the same source.
+	mounts int
+	shown  bool
 	// opened is the owner callback that admitted the visible inventory read.
 	opened   func(bool)
 	observed *composer.Overview
@@ -271,7 +317,12 @@ func (o *overviewPopover) observe(value *composer.Overview) *composer.Overview {
 			opened(true)
 		}
 	}
-	o.observed = &copy
+	if o.observed == nil {
+		o.observed = &copy
+	} else {
+		*o.observed = copy
+		o.state.Refresh()
+	}
 	return o.observed
 }
 
@@ -289,22 +340,14 @@ func (a *App) overviewEntry(id string) *overviewPopover {
 	return o
 }
 
-// sweepOverviews forgets sources the previous frame did not build.
+// A retained header may remain mounted for many window notifications. Sweep
+// only sources released by their last publisher, never a frame's unseen rows.
 func (a *App) sweepOverviews() {
-	for id, o := range a.overviews {
-		if !o.shown {
+	for id, entry := range a.overviews {
+		if entry.mounts == 0 && !entry.shown {
 			delete(a.overviews, id)
-			o.close()
-			continue
+			entry.close()
 		}
-		// Release the old owner's inventory before mounting its successor.
-		// During a fold the same body is still drawn. finishOverviews
-		// releases it once, on the first frame without that body.
-		if o.inPanel && (!a.ShowsPanelHost(o.host) || a.Panel.Active != overviewTab(o.host)) {
-			composer.OverviewClosed(&o.state, o.observed)
-		}
-		o.shown = false
-		o.inPanel = false
 	}
 }
 
@@ -364,6 +407,10 @@ const mainHeaderHeight = kit.PanelHeaderHeight
 // mainHeader keeps conversation controls in the card. Each split
 // pane has a separate header and owns the commands for its own session.
 func (a *App) mainHeader(c *ui.Context) {
+	ui.Dynamic(func() { a.Observe(); a.mainHeaderContent(c) })
+}
+
+func (a *App) mainHeaderContent(c *ui.Context) {
 	slots := a.workspaceSlots()
 	if slots.HideHeader || (a.Page != ConversationPage && !slots.ConversationHeader) {
 		return
@@ -373,16 +420,12 @@ func (a *App) mainHeader(c *ui.Context) {
 			return
 		}
 	}
-	row := ui.Row(c.Key("main-header")).FillWidth().MinWidth(0).Height(mainHeaderHeight).Shrink(0).
-		PaddingStart(16).PaddingEnd(14).Gap(4).AlignItems(ui.Center).ClipX()
+	row := ui.Row().Key("main-header").Style(style.Width(style.Fill), style.MinWidth(0), style.Height(mainHeaderHeight), style.Shrink(0), style.PaddingStart(16), style.PaddingEnd(14), style.Gap(4), style.Align(style.Center), style.Overflow(style.Clip))
 	if slots.Close != nil {
-		row.Bind(&a.workspaceHeaderPane)
-		if row.Shortcut(CloseFocused.Mods, CloseFocused.Key) && !c.ShortcutRepeated() {
-			a.closePageTab(c)
-		}
+		a.headerShortcut(c, row, &a.workspaceHeaderPane, func(c *ui.Context) { a.closePageTab(c) })
 	}
 	row.Children(func() {
-		ui.Row(c.Key("title")).Grow(1).Shrink(1).MinWidth(0).Height(mainHeaderHeight).AlignItems(ui.Center).ClipX().Children(func() { a.trail(c) })
+		ui.Row().Key("title").Style(style.Grow(1), style.Shrink(1), style.MinWidth(0), style.Height(mainHeaderHeight), style.Align(style.Center), style.Overflow(style.Clip)).Children(func() { a.trail(c) })
 		a.headerActions(c, slots)
 	})
 }
@@ -399,14 +442,16 @@ func (a *App) headerActions(c *ui.Context, slots WorkspaceSlots) {
 		}
 	} else {
 		if a.Page == HostPage {
-			kit.MenuButton(c.Key("host-more"), "host-more-"+a.Host, func(b ui.Element) {
+			kit.MenuButton(c, "host-more-"+a.Host, func(b ui.Element) {
+				b.Key("host-more")
 				kit.IconLook(c, b, icons.EllipsisVertical, i18n.T(c, "more"), "", HeaderButton, false)
-			}, func(m *kit.Menu) { a.hostMenu(c, m) }, kit.MenuOptions{At: ui.AnchorBottomEnd, Self: ui.AnchorTopEnd})
+			}, func(m *kit.Menu) { a.hostMenu(c, m) }, kit.MenuOptions{At: style.AnchorBottomEnd, Self: style.AnchorTopEnd})
 		}
 		if project := a.overviewProject(); a.Page == ProjectPage && project != nil {
-			kit.MenuButton(c.Key("more"), "project-more", func(b ui.Element) {
+			kit.MenuButton(c, "project-more", func(b ui.Element) {
+				b.Key("more")
 				kit.IconLook(c, b, icons.EllipsisVertical, i18n.T(c, "more"), "", HeaderButton, false)
-			}, func(m *kit.Menu) { a.Sidebar.ProjectActions(c, m, project) }, kit.MenuOptions{At: ui.AnchorBottomEnd, Self: ui.AnchorTopEnd})
+			}, func(m *kit.Menu) { a.Sidebar.ProjectActions(c, m, project) }, kit.MenuOptions{At: style.AnchorBottomEnd, Self: style.AnchorTopEnd})
 		}
 
 	}
@@ -426,10 +471,15 @@ func (a *App) detailsButton(c *ui.Context, size float32, fitted, shown bool) {
 			label = i18n.T(c, label)
 		}
 	}
-	button := kit.IconButtonHint(c.Key("details"), icons.PanelRight, label, a.hint("panel.toggle"), size, shown).
-		Disabled(!fitted || !a.hasDetails()).OnClick(a.togglePanel)
-	if !button.IsDisabled() {
-		kit.ShortcutBadge(c, button, a.panelHint)
+	button := kit.IconButtonHint(c, icons.PanelRight, label, a.hint("panel.toggle"), size, shown).
+		Key("details").Disabled(!fitted || !a.hasDetails()).OnClick(a.action(a.togglePanel))
+	if fitted && a.hasDetails() {
+		ui.Dynamic(func() {
+			if a.shortcutHints != nil {
+				a.shortcutHints.Get()
+			}
+			kit.ShortcutBadge(c, button, a.panelHint)
+		})
 	}
 }
 
@@ -442,6 +492,10 @@ func (a *App) hasDetails() bool {
 
 // panelHeader renders the title supplied by pages with a dedicated details view.
 func (a *App) panelHeader(c *ui.Context) {
+	ui.Dynamic(func() { a.Observe(); a.panelHeaderContent(c) })
+}
+
+func (a *App) panelHeaderContent(c *ui.Context) {
 	var title string
 	var draw func(*ui.Context)
 	switch {
@@ -455,13 +509,19 @@ func (a *App) panelHeader(c *ui.Context) {
 	if title == "" && draw == nil {
 		return
 	}
-	ui.Row(c.Key("details-header")).FillWidth().MinWidth(0).Height(panelStripHeight).Shrink(0).PaddingX(14).
-		Gap(4).AlignItems(ui.Center).ClipX().Bind(&a.panelHeaderPane).Children(func() {
+	row := ui.Row().Key("details-header").Style(style.Width(style.Fill), style.MinWidth(0), style.Height(panelStripHeight), style.Shrink(0), style.PaddingX(14), style.Gap(4), style.Align(style.Center), style.Overflow(style.Clip))
+	a.panelHeaderPane = row
+	ui.OnCleanup(func() {
+		if a.panelHeaderPane == row {
+			a.panelHeaderPane = ui.Element{}
+		}
+	})
+	row.Children(func() {
 		if draw != nil {
 			draw(c)
 			return
 		}
-		ui.Text(c, title).FontSize(kit.RowFont).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0).TextColor(theme.Of(c).Foreground)
+		ui.Text(title).Style(style.FontSize(kit.RowFont), style.SingleLine(true), style.Ellipsis("…"), style.Shrink(1), style.MinWidth(0), style.TextColor(theme.Of(c).Foreground))
 	})
 }
 
@@ -479,7 +539,7 @@ func (a *App) trail(c *ui.Context) {
 	}
 	if a.Page == HostPage {
 		h, _ := a.hostPage()
-		ui.Text(c, a.hostName(c, h.Name)).FontSize(kit.RowFont).SingleLine().Shrink(1).TextColor(p.Foreground)
+		ui.Text(a.hostName(c, h.Name)).Style(style.FontSize(kit.RowFont), style.SingleLine(true), style.Shrink(1), style.TextColor(p.Foreground))
 		return
 	}
 	if a.Page == ProjectPage {
@@ -487,13 +547,13 @@ func (a *App) trail(c *ui.Context) {
 		if project := a.overviewProject(); project != nil {
 			label = project.Name
 		}
-		ui.Text(c, label).FontSize(kit.RowFont).SingleLine().Shrink(1).TextColor(p.Foreground)
+		ui.Text(label).Style(style.FontSize(kit.RowFont), style.SingleLine(true), style.Shrink(1), style.TextColor(p.Foreground))
 		return
 	}
 	if id := a.feature(); a.Page != ConversationPage && id != "" {
 		f, _ := a.lookupFeature(id)
 		label := i18n.T(c, f.Label)
-		ui.Text(c, label).FontSize(kit.RowFont).SingleLine().Shrink(1).TextColor(p.Foreground)
+		ui.Text(label).Style(style.FontSize(kit.RowFont), style.SingleLine(true), style.Shrink(1), style.TextColor(p.Foreground))
 		return
 	}
 	if t := a.panes.Active; a.HasWorkspacePane(t.Kind) {
@@ -501,25 +561,27 @@ func (a *App) trail(c *ui.Context) {
 			pane.HeaderTitle(a, c, t.ID)
 			return
 		}
-		ui.Text(c, a.paneTitle(c, t)).FontSize(kit.RowFont).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0).TextColor(p.Foreground)
+		ui.Text(a.paneTitle(c, t)).Style(style.FontSize(kit.RowFont), style.SingleLine(true), style.Ellipsis("…"), style.Shrink(1), style.MinWidth(0), style.TextColor(p.Foreground))
 		return
 	}
 	cv := a.SelectedConversation()
 	if cv == nil {
-		ui.Text(c, cmp.Or(a.Settings.DisplayProductName(c.Locale()), i18n.T(c, "app"))).FontSize(kit.RowFont).SingleLine().TextColor(p.Foreground)
+		ui.Text(cmp.Or(a.Settings.DisplayProductName(c.Locale()), i18n.T(c, "app"))).Style(style.FontSize(kit.RowFont), style.SingleLine(true), style.TextColor(p.Foreground))
 		return
 	}
 	pr := a.Data.ProjectHolding(cv)
 	if pr == nil {
-		ui.Text(c, sidebar.Title(c, cv)).FontSize(kit.RowFont).SingleLine().Shrink(1).TextColor(p.Foreground)
+		ui.Text(sidebar.Title(c, cv)).Style(style.FontSize(kit.RowFont), style.SingleLine(true), style.Shrink(1), style.TextColor(p.Foreground))
 		return
 	}
-	chosen := -1
 	items := []string{pr.Name, sidebar.Title(c, cv)}
-	if ui.Breadcrumbs(c.Key("trail"), items, &chosen).Label(i18n.T(c, "projects")).Shrink(1).MinWidth(0).FontSize(14).Changed() && chosen == 0 {
-		a.NavOpen = true
-		a.Sidebar.Reveal(pr.ID)
-	}
+	ui.Breadcrumbs(items, func(index int) {
+		if index == 0 {
+			a.NavOpen = true
+			a.Sidebar.Reveal(pr.ID)
+			a.Notify()
+		}
+	}).Key("trail").Label(i18n.T(c, "projects")).Style(style.Shrink(1), style.MinWidth(0), style.FontSize(kit.RowFont))
 }
 
 // dividerHeight is the height of the band's two short dividers, over the
@@ -527,8 +589,7 @@ func (a *App) trail(c *ui.Context) {
 const dividerHeight = 16
 
 func headerDivider(c *ui.Context) ui.Element {
-	return ui.Box(c.Key("divider")).Absolute().Top((HeaderHeight-dividerHeight)/2).
-		Size(1, dividerHeight).Background(theme.Of(c).WorkspaceBorder()).PassThrough()
+	return ui.Box().Key("divider").Style(style.Position(style.Absolute), style.Top((HeaderHeight-dividerHeight)/2), style.Size(1, dividerHeight), style.Background(func() style.Color { return theme.Of(c).WorkspaceBorder() })).PassThrough(true)
 }
 
 // projectSwitcher selects a Files and Git workspace without moving the chat.
@@ -542,17 +603,19 @@ func (a *App) projectSwitcher(c *ui.Context, current *preview.Project) {
 		shown = i18n.T(c, "unavailable")
 	}
 	if target.Project == "" && len(a.Data.Projects) == 0 {
-		ui.Text(c, shown).FontSize(kit.RowFont).SingleLine().PaddingX(6).Shrink(1).TextColor(p.MutedForeground)
+		ui.Text(shown).Style(style.FontSize(kit.RowFont), style.SingleLine(true), style.PaddingX(6), style.Shrink(1), style.TextColor(p.MutedForeground))
 		return
 	}
-	kit.MenuButton(c.Key("project"), "project-switch", func(b ui.Element) {
-		kit.GhostLook(c, b, false).Row().Height(kit.StripTabHeight).Gap(4).PaddingX(6).MaxWidth(180).Shrink(0).Label(i18n.T(c, "projects")).Children(func() {
-			ui.Text(c, shown).FontSize(kit.RowFont).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0).TextColor(p.MutedForeground)
-			ui.Icon(c, icons.ChevronDown).FontSize(kit.IconFont).Shrink(0).TextColor(p.MutedForeground)
+	kit.MenuButton(c, "project-switch", func(b ui.Element) {
+		b.Key("project")
+		kit.GhostLook(c, b, false).Style(style.Height(kit.StripTabHeight), style.Gap(4), style.PaddingX(6), style.MaxWidth(180), style.Shrink(0)).Label(i18n.T(c, "projects")).Children(func() {
+			ui.Text(shown).Style(style.FontSize(kit.RowFont), style.SingleLine(true), style.Ellipsis("…"), style.Shrink(1), style.MinWidth(0), style.TextColor(p.MutedForeground))
+			ui.Icon(icons.ChevronDown).Style(style.FontSize(kit.IconFont), style.Shrink(0), style.TextColor(p.MutedForeground))
 		})
 	}, func(m *kit.Menu) {
 		if m.Item(i18n.T(c, "resource_follow_conversation")).Checked(target.Project == "").Chosen() {
 			a.SetResourceTarget(ResourceTarget{})
+			a.Notify()
 		}
 		if len(a.Data.Projects) > 0 {
 			m.Separator()
@@ -581,7 +644,8 @@ func (a *App) projectSwitcher(c *ui.Context, current *preview.Project) {
 			}
 			if item.Chosen() && !active {
 				a.SetResourceTarget(ResourceTarget{Node: project.Host, Project: project.ID})
+				a.Notify()
 			}
 		}
-	}, kit.MenuOptions{At: ui.AnchorBottomStart, Self: ui.AnchorTopStart, MaxHeight: 320})
+	}, kit.MenuOptions{At: style.AnchorBottomStart, Self: style.AnchorTopStart, MaxHeight: 320})
 }

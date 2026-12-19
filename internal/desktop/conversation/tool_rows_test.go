@@ -1,11 +1,10 @@
-//go:build !mygo1
-
 package conversation
 
 import (
 	"slices"
 	"testing"
 
+	st "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
@@ -32,9 +31,10 @@ func TestToolRowsKeepExecutionInput(t *testing.T) {
 			call.Error = i18n.In("zh-CN", "tool_failed")
 			call.Output = &Output{Text: raw}
 			state := New()
-			var status ui.Color
-			var danger, warning ui.Color
-			tester := ui.NewTester(func(c *ui.Context) {
+			var status st.Color
+			var danger, warning st.Color
+			tester := ui.NewTester(func() {
+				c := ui.Current()
 				theme.Apply(c, "", theme.Light)
 				palette := theme.Of(c)
 				status, danger, warning = rowColor(palette, call, false), palette.Danger, palette.Warning
@@ -68,7 +68,8 @@ func TestToolFailureDetailsRemainAvailable(t *testing.T) {
 	const failure = "process exited with code 2"
 	call := Call{ID: "failure", Name: "command", Label: "Command", Detail: "go test ./...", Failed: true, Error: failure, Output: &Output{Failure: failure}}
 	state := New()
-	tester := ui.NewTester(func(c *ui.Context) {
+	tester := ui.NewTester(func() {
+		c := ui.Current()
 		theme.Apply(c, "", theme.Light)
 		state.row(c, call)
 	}, 900, 300)
@@ -100,8 +101,9 @@ func TestToolFailureDetailsRemainAvailable(t *testing.T) {
 }
 
 func TestFailureToneKeepsRoutineToolErrorsMuted(t *testing.T) {
-	var toolColor, runtimeColor, muted, danger ui.Color
-	tester := ui.NewTester(func(c *ui.Context) {
+	var toolColor, runtimeColor, muted, danger st.Color
+	tester := ui.NewTester(func() {
+		c := ui.Current()
 		theme.Apply(c, "", theme.Dark)
 		p := theme.Of(c)
 		muted, danger = p.MutedForeground, p.Danger
@@ -147,7 +149,8 @@ func TestToolCommandShowsOnlyOutput(t *testing.T) {
 				call.Background = &test.status
 			}
 			state := New()
-			tester := ui.NewTester(func(c *ui.Context) {
+			tester := ui.NewTester(func() {
+				c := ui.Current()
 				theme.Apply(c, "", theme.Light)
 				state.row(c, call)
 			}, 900, 300)
@@ -175,12 +178,12 @@ func TestOpenToolDetailLifetime(t *testing.T) {
 		return func() { cancels++ }
 	}}
 	state := New()
-	mounted := true
-	tester := ui.NewTester(func(c *ui.Context) {
+	mounted := ui.NewSignal(true)
+	revision := ui.NewSignal(call.DetailRevision)
+	tester := ui.NewTester(func() {
+		c := ui.Current()
 		theme.Apply(c, "", theme.Light)
-		if mounted {
-			state.row(c, call)
-		}
+		ui.Show(mounted, func() { ui.DynamicOn(revision.Get, func(string) { state.row(c, call) }) })
 	}, 640, 400)
 	frame := func() { tester.Frame() }
 	toggle := func() {
@@ -204,8 +207,9 @@ func TestOpenToolDetailLifetime(t *testing.T) {
 	if !tester.HasText("first result") || len(reads) != 1 || attachments != 1 {
 		t.Fatal("open detail not retained")
 	}
-	reads[0](&Output{Text: "replaced result", AttachCards: attach})
 	call.DetailRevision = "two"
+	revision.Set(call.DetailRevision)
+	reads[0](&Output{Text: "replaced result", AttachCards: attach})
 	frame()
 	if len(reads) != 2 || cancels != 1 {
 		t.Fatalf("revision reads %d cancels %d", len(reads), cancels)
@@ -223,11 +227,93 @@ func TestOpenToolDetailLifetime(t *testing.T) {
 	if len(reads) != 3 {
 		t.Fatalf("reopen reads = %d", len(reads))
 	}
-	mounted = false
+	mounted.Set(false)
 	reads[2](&Output{Text: "unmounted result", AttachCards: attach})
 	frame()
 	if cancels != 3 || attachments != 1 || tester.HasText("unmounted result") {
 		t.Fatalf("unmount cancels = %d, card attachments = %d", cancels, attachments)
+	}
+}
+
+func TestVisibleCommandDetailSurvivesSlotUpdates(t *testing.T) {
+	const slot, id = "panel/history", "history"
+	s := New()
+	var reads []func(*Output)
+	var cancels, attachments int
+	calls := []Call{{ID: "command", Name: "run_command", Label: "Command", DetailRevision: "first", Output: &Output{}, Load: func(apply func(*Output)) func() {
+		reads = append(reads, apply)
+		return func() { cancels++ }
+	}}}
+	turns := []Turn{
+		{ID: "old", User: "Show history", Reply: Reply{Status: Completed, Blocks: []Block{{Kind: ToolsBlock, Calls: calls}}}},
+		{ID: "new", User: "Latest", InputOnly: true},
+	}
+	s.setWork(id, "work-old", true)
+	tt := ui.NewTester(func() {
+		c := ui.Current()
+		theme.Apply(c, "", theme.Light)
+		DockedSlot(c, s, slot, id, turns, nil, still{}, nil)
+	}, 800, 700)
+	defer tt.Close()
+	update := func() {
+		t.Helper()
+		s.UpdateSlot(slot, id, turns, &Session{}, still{})
+		tt.Frame()
+		tt.Frame()
+	}
+	tt.Frame()
+	if err := tt.Click("Command"); err != nil {
+		t.Fatalf("%v: %q", err, tt.Texts())
+	}
+	tt.Frame()
+	if len(reads) != 1 {
+		t.Fatalf("initial reads = %d", len(reads))
+	}
+	turns[1].User = "Changed latest"
+	update()
+	if len(reads) != 1 || cancels != 0 || !tt.HasText("Changed latest") {
+		t.Fatalf("unrelated update interrupted the pending read: reads=%d cancels=%d", len(reads), cancels)
+	}
+	reads[0](&Output{Text: "retained command output", Command: true, AttachCards: func() { attachments++ }})
+	tt.Frame()
+	turns = append([]Turn{{ID: "older", User: "Earlier", InputOnly: true}}, turns...)
+	update()
+	if !tt.HasText("retained command output") || len(reads) != 1 || attachments != 1 || cancels != 0 {
+		t.Fatalf("prepend lost visible output: reads=%d cancels=%d cards=%d %q", len(reads), cancels, attachments, tt.Texts())
+	}
+	calls[0].DetailRevision = "second"
+	update()
+	if len(reads) != 2 || cancels != 1 || tt.HasText("retained command output") {
+		t.Fatalf("revision did not replace the read: reads=%d cancels=%d", len(reads), cancels)
+	}
+	reads[0](&Output{Text: "stale"})
+	reads[1](&Output{Text: "current"})
+	tt.Frame()
+	if tt.HasText("stale") || !tt.HasText("current") {
+		t.Fatalf("wrong command revision: %q", tt.Texts())
+	}
+	if err := tt.Click("Command"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if cancels != 2 || tt.HasText("current") {
+		t.Fatalf("close did not release detail: cancels=%d", cancels)
+	}
+	if err := tt.Click("Command"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if len(reads) != 3 {
+		t.Fatalf("reopen reads = %d", len(reads))
+	}
+	turns = append(turns, transcriptHistory(40)...)
+	update()
+	s.List(slot).ScrollToEnd()
+	tt.Frame()
+	reads[2](&Output{Text: "offscreen", AttachCards: func() { attachments++ }})
+	tt.Frame()
+	if cancels != 3 || attachments != 1 || tt.HasText("offscreen") {
+		t.Fatalf("offscreen read still active: cancels=%d cards=%d", cancels, attachments)
 	}
 }
 
@@ -236,7 +322,7 @@ func TestFoldedToolImageIsResolvedOnlyWhenShown(t *testing.T) {
 	state := New()
 	var reads int
 	state.resolveImage = func(session string, image Image) Image { reads++; return image }
-	tester := ui.NewTester(func(c *ui.Context) { theme.Apply(c, "", theme.Light); state.row(c, call) }, 640, 400)
+	tester := ui.NewTester(func() { c := ui.Current(); theme.Apply(c, "", theme.Light); state.row(c, call) }, 640, 400)
 	tester.Frame()
 	if reads != 0 {
 		t.Fatal("folded tool requested its bitmap")

@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package settings
 
 import (
@@ -13,7 +11,7 @@ import (
 func TestUpdateMirrorPicker(t *testing.T) {
 	m := NewModel(preview.SettingsData())
 	m.UpdateActions = &UpdateActions{MirrorHosts: []string{"first.example", "second.example"}}
-	w := ui.NewTesterWith(func(c *ui.Context) { updates(c, m) }, 800, 600, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+	w := ui.NewTesterWith(func() { c := ui.Current(); updates(c, m) }, 800, 600, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
 	w.SetLocale("en")
 	w.Frame()
 	click := func(s string) {
@@ -28,7 +26,7 @@ func TestUpdateMirrorPicker(t *testing.T) {
 	if !ok {
 		t.Fatal(w.Texts())
 	}
-	w.ClickAt(b.Bounds.X+b.Bounds.W/2, b.Bounds.Y+b.Bounds.H/2)
+	w.ClickAt(ui.Point{X: b.Bounds.X + b.Bounds.W/2, Y: b.Bounds.Y + b.Bounds.H/2})
 	w.Frame()
 	w.Frame()
 	click("second.example")

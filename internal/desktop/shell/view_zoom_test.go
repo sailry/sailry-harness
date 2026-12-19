@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package shell
 
 import (
@@ -8,26 +6,34 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/panes"
 	"github.com/sailry/sailry-harness/internal/desktop/preferences"
 	"github.com/sailry/sailry-harness/internal/desktop/preview"
 	"github.com/sailry/sailry-harness/internal/desktop/settings"
+	"github.com/sailry/sailry-harness/internal/desktop/uitest"
 )
 
 // zoomTester is newTester that also reports the window's zoom and the
 // content's width in its last frame.
 func zoomTester(t *testing.T) (*App, *ui.Tester, *[2]float32) {
 	t.Helper()
+	// Mount the provider dialog before registering shortcuts. Keep the rail
+	// below ten destinations so Cmd+0 is Reset, not the tenth rail command.
 	a := New(preview.Load())
+	assembly := TestHarnessAssembly()
+	a.translations = i18n.New(assembly.Locales...)
+	a.Settings.SetNativePages(assembly.SettingsPages)
+	a.ProviderUI = assembly.ProviderUI(a.Settings)
 	seen := &[2]float32{}
-	tt := ui.NewTesterWith(func(c *ui.Context) {
+	tt := uitest.New(func(c *ui.Context) {
 		a.View(c)
-		seen[0] = c.Zoom()
-		seen[1], _ = c.Size()
-	}, 1280, 820, opaque)
-	tt.SetLocale("en")
+		size := c.Size()
+		ui.Effect(func() { seen[0], seen[1] = c.Zoom(), size.Get().Width })
+	}, 1280, 820, 1, "en", opaque)
+	t.Cleanup(tt.Close)
 	tt.Frame()
 	return a, tt, seen
 }
@@ -107,6 +113,7 @@ func TestViewZoomAdaptsSidebar(t *testing.T) {
 	lastEdge := navX
 	for i, level := range preferences.ViewZoomLevels {
 		a.Settings.ViewZoom = i
+		a.Notify()
 		settle(tt)
 		z := float32(level) / 100
 		if seen[0] != z || !near(seen[1], 1280/z) {
@@ -138,13 +145,13 @@ func TestViewZoomAdaptsSidebar(t *testing.T) {
 	}
 	// A drag moves the edge as far on the window as the pointer, and the
 	// width is saved at 100%. Give the full drag room next to the 150% rail.
-	tt.SetSize(1320, 820)
+	tt.Resize(1320, 820)
 	settle(tt)
 	x, y := handleCenter(t, tt, nav)
-	tt.Press(x, y)
-	tt.Move(x+20, y)
-	tt.Move(x+40, y)
-	tt.Release(x+40, y)
+	tt.PressButton(ui.Point{X: x, Y: y}, 0, 1)
+	tt.MoveTo(ui.Point{X: x + 20, Y: y})
+	tt.MoveTo(ui.Point{X: x + 40, Y: y})
+	tt.ReleaseButton(ui.Point{X: x + 40, Y: y}, 0)
 	settle(tt)
 	if !near(a.NavWidth, saved.NavWidth+40) {
 		t.Errorf("a 40 DIP drag at 150%% made the sidebar %v, from %v", a.NavWidth, saved.NavWidth)
@@ -153,8 +160,9 @@ func TestViewZoomAdaptsSidebar(t *testing.T) {
 		t.Errorf("the dragged edge is at %v, want %v", got, x+40)
 	}
 	a.PanelWidth = 420
+	a.Notify()
 	narrowW := 720 + a.PanelWidth
-	tt.SetSize(int(narrowW), 820)
+	tt.Resize(narrowW, 820)
 	settle(tt)
 	if got, _ := handleCenter(t, tt, nav); !near(got, narrowW-MainMin-a.PanelWidth-2.5*cardGap-2*seen[0]) || !near(a.mainLayoutWidth*seen[0], MainMin) {
 		t.Errorf("the zoom allowance must yield at the main minimum: edge %v, main %v", got, a.mainLayoutWidth*seen[0])
@@ -162,8 +170,9 @@ func TestViewZoomAdaptsSidebar(t *testing.T) {
 
 	// At the minimum Desktop width, preserve the fitted details and the main
 	// area's width instead of adding zoom padding to a full window.
-	tt.SetSize(1024, 820)
+	tt.Resize(1024, 820)
 	a.Settings.ViewZoom = 0
+	a.Notify()
 	settle(tt)
 	baseEdge, _ := handleCenter(t, tt, nav)
 	baseDetails, _ := handleCenter(t, tt, details)
@@ -176,6 +185,7 @@ func TestViewZoomAdaptsSidebar(t *testing.T) {
 	group.Sizes[0], group.Sizes[1] = 0.4, 0.6
 	shares := slices.Clone(group.Sizes)
 	a.Settings.ViewZoom = len(preferences.ViewZoomLevels) - 1
+	a.Notify()
 	settle(tt)
 	fitEdge, _ := handleCenter(t, tt, nav)
 	fitDetails, _ := handleCenter(t, tt, details)
@@ -200,9 +210,10 @@ func TestCardResizeGutters(t *testing.T) {
 		width, zoom int
 		scale       float32
 	}{{1280, 0, 1}, {1440, len(preferences.ViewZoomLevels) - 1, 2}} {
-		tt.SetSize(tc.width, 820)
+		tt.Resize(float32(tc.width), 820)
 		tt.SetScale(tc.scale)
 		a.Settings.ViewZoom = tc.zoom
+		a.Notify()
 		settle(tt)
 		z := seen[0]
 		for _, side := range []struct {
@@ -223,8 +234,8 @@ func TestCardResizeGutters(t *testing.T) {
 			// The adjacent content keeps its own pointer targets.
 			border := cardGap/2 + z/2
 			for _, offset := range []float32{-border - z, border + z, -border, -cardGap/2 + 1, 0, cardGap/2 - 1, border} {
-				tt.Move(x+offset, y-80)
-				if got, want := tt.Cursor() == ui.CursorResizeEW, offset >= -border && offset <= border; got != want {
+				tt.MoveTo(ui.Point{X: x + offset, Y: y - 80})
+				if got, want := tt.Cursor() == style.CursorResizeEW, offset >= -border && offset <= border; got != want {
 					t.Fatalf("%s at zoom %v: resize cursor %v at offset %v", label, z, got, offset)
 				}
 			}
@@ -233,20 +244,20 @@ func TestCardResizeGutters(t *testing.T) {
 			}
 			// The cards' shadows darken the sides of the gutter.
 			// Compare the same centerline before and during hover.
-			tt.Move(1, 1)
+			tt.MoveTo(ui.Point{X: 1, Y: 1})
 			gutter := at(0, 0)
-			tt.Move(x, y-80)
+			tt.MoveTo(ui.Point{X: x, Y: y - 80})
 			if at(0, 0) == gutter || at(0, -80) != gutter || at(-4, 0) != at(-4, -80) {
 				t.Fatalf("%s at zoom %v: hover grip not short and centered", label, z)
 			}
-			tt.Move(1, 1)
+			tt.MoveTo(ui.Point{X: 1, Y: 1})
 			if at(0, 0) != gutter {
 				t.Fatalf("%s at zoom %v: grip remains visible after hover", label, z)
 			}
 			start := x - side.dir*border
-			tt.Press(start, y-80)
-			tt.Move(start+side.dir*12, y-80)
-			tt.Release(start+side.dir*12, y-80)
+			tt.PressButton(ui.Point{X: start, Y: y - 80}, 0, 1)
+			tt.MoveTo(ui.Point{X: start + side.dir*12, Y: y - 80})
+			tt.ReleaseButton(ui.Point{X: start + side.dir*12, Y: y - 80}, 0)
 			settle(tt)
 			if edge, _ := handleCenter(t, tt, label); !near(edge, x+side.dir*12) {
 				t.Fatalf("%s at zoom %v: dragging from border moved %v to %v", label, z, x, edge)
@@ -263,8 +274,9 @@ func TestFittedSidebarDrag(t *testing.T) {
 			a, tt, _ := zoomTester(t)
 			a.Settings.ViewZoom = i
 			a.NavWidth, a.PanelWidth = 280, 420
+			a.Notify()
 			tt.Key(ui.Cmd, ui.KeyP)
-			tt.SetSize(1024, 820)
+			tt.Resize(1024, 820)
 			settle(tt)
 			nav := i18n.In("en", "sidebar_toggle")
 			x, y := handleCenter(t, tt, nav)
@@ -275,10 +287,10 @@ func TestFittedSidebarDrag(t *testing.T) {
 			}
 			drag := func(dx float32) float32 {
 				t.Helper()
-				tt.Press(x, y)
-				tt.Move(x+dx/2, y)
-				tt.Move(x+dx, y)
-				tt.Release(x+dx, y)
+				tt.PressButton(ui.Point{X: x, Y: y}, 0, 1)
+				tt.MoveTo(ui.Point{X: x + dx/2, Y: y})
+				tt.MoveTo(ui.Point{X: x + dx, Y: y})
+				tt.ReleaseButton(ui.Point{X: x + dx, Y: y}, 0)
 				settle(tt)
 				edge, _ := handleCenter(t, tt, nav)
 				return edge
@@ -299,12 +311,14 @@ func TestAppearanceSizeSettings(t *testing.T) {
 	a, tt, seen := zoomTester(t)
 	a.Navigate(SettingsPage)
 	a.Settings.Open(settings.Conversation)
+	a.Notify()
 	tt.Frame()
 	textSize := i18n.In("en", "settings_message_text_size")
 	if tt.HasText(textSize) {
 		t.Error("Conversation still shows the text size")
 	}
 	a.Settings.Open(settings.Appearance)
+	a.Notify()
 	tt.Frame()
 	if !tt.HasText(i18n.In("en", "settings_view_size")) || !tt.HasText(textSize) || !tt.HasText("150%") {
 		t.Fatalf("Appearance shows %q", tt.Texts())
@@ -351,6 +365,7 @@ func TestViewZoomKeys(t *testing.T) {
 	a.Navigate(SettingsPage)
 	a.Settings.Open(settings.Shortcuts)
 	a.Settings.Keys.Record(settings.Registry[0].ID)
+	a.Notify()
 	tt.Frame()
 	key(ui.Cmd, ui.KeyEqual)
 	if m.ViewZoom != 0 {
@@ -358,12 +373,12 @@ func TestViewZoomKeys(t *testing.T) {
 	}
 	a.Settings.Keys.Cancel()
 
-	assembly := TestHarnessAssembly()
-	a.translations = i18n.New(assembly.Locales...)
-	a.Settings.SetNativePages(assembly.SettingsPages)
-	a.ProviderUI = assembly.ProviderUI(a.Settings)
-	a.Welcome.Open = true
+	a.Welcome.SetOpen(true)
+	a.Notify()
 	tt.Frame()
+	if !tt.HasText(i18n.In("en", "onboarding_title", "app", "Sailry")) {
+		t.Fatal("the welcome dialog did not open")
+	}
 	key(ui.Cmd, ui.KeyEqual)
 	if m.ViewZoom != 0 {
 		t.Error("a key behind the welcome dialog zoomed the window")

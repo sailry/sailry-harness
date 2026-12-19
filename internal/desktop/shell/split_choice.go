@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package shell
 
 import (
@@ -12,96 +10,102 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/panes"
 )
 
-// Only modules that can create a surface from this conversation participate.
-// Same-kind Split (e.g. duplicating a terminal) is a separate operation.
+// Observe the capture phase once: selectable messages and an empty editor
+// can both take Shift+arrow before a bubbling shortcut reaches their pane.
 func (a *App) splitShortcut(c *ui.Context, anchor ui.Element, from panes.Target) {
-	// MyGo routes selection keys to editable and selectable text before
-	// Element.Shortcut. Record the direction inside this pane only and
-	// consume it once, even when the normal shortcut also fires.
-	pending := ui.Local(anchor, "split-key", func() panes.Placement { return panes.Center })
+	open := ui.NewSignal(false)
+	query := ui.NewSignal("")
+	selected := ui.NewSignal(0)
+	var side panes.Placement
+	var node string
+	var initial []panes.Kind
+	valid := func() bool {
+		return a.projectsEnabled && a.FocusedConversation() == from.ID && a.paneSession(from) != nil && a.Sidebar.SelectedNode() == node
+	}
 	anchor.ObserveInput(func(ev ui.InputEvent) {
-		if ev.Kind != ui.InputKeyDown || ev.Repeat || ev.Mods != ui.Cmd|ui.Shift {
+		if ev.Kind != ui.InputKeyDown || ev.Repeat || ev.Mods != ui.Cmd|ui.Shift || !anchor.FocusWithin() {
 			return
 		}
-		for _, k := range splitKeys {
-			if ev.Key == k.key {
-				*pending = k.at
+		direction := panes.Center
+		for _, split := range splitKeys {
+			if split.key == ev.Key {
+				direction = split.at
+				break
 			}
+		}
+		if direction == panes.Center {
+			return
+		}
+		if c.FocusTakesText() {
+			draft := a.DraftComposer(from.ID)
+			if draft == nil || !draft.EmptyDraftFocused(c) {
+				return
+			}
+		}
+		node, side = a.Sidebar.SelectedNode(), direction
+		if !valid() || !a.splitAllowed(c, from, side) {
+			return
+		}
+		if !c.FocusTakesText() {
+			anchor.Focus(ui.FocusOptions{PreventScroll: true})
+		}
+		initial, _ = a.splitOptions(c, from)
+		if len(initial) == 1 {
+			a.newConversationBeside(c, from, side)
+			a.Notify()
+			return
+		}
+		query.Set("")
+		selected.Set(0)
+		open.Set(true)
+	})
+	// Close on disconnect or a changed selection, rather than silently
+	// assigning the highlighted row to a different launcher.
+	ui.Watch(func() bool {
+		if !open.Get() {
+			return true
+		}
+		a.Observe()
+		if !valid() {
+			return false
+		}
+		kinds, _ := a.splitOptions(c, from)
+		return slices.Equal(kinds, initial)
+	}, func(ok, _ bool) {
+		if !ok {
+			open.Set(false)
 		}
 	})
-	side := *pending
-	*pending = panes.Center
-	for _, k := range splitKeys {
-		if anchor.Shortcut(ui.Cmd|ui.Shift, k.key) && !c.ShortcutRepeated() {
-			side = k.at
+	var rows []kit.CommandItem
+	kit.Command(c, "split-beside", open, query, selected, func() []kit.CommandItem {
+		filter := strings.ToLower(strings.TrimSpace(query.Get()))
+		_, options := a.splitOptions(c, from)
+		rows = make([]kit.CommandItem, 0, len(initial))
+		for _, kind := range initial {
+			if item := options[kind].item; strings.Contains(strings.ToLower(item.Label), filter) {
+				rows = append(rows, item)
+			}
 		}
-	}
-	if side == panes.Center || !anchor.FocusWithin() {
-		return
-	}
-	if c.FocusTakesText() {
-		draft := a.DraftComposer(from.ID)
-		if draft == nil || !draft.EmptyDraftFocused(c) {
+		return rows
+	}, kit.CommandProps{Placeholder: i18n.T(c, "search"), Empty: i18n.T(c, "connection_search_empty")}, func(i int) {
+		open.Set(false)
+		if !valid() || !a.splitAllowed(c, from, side) {
 			return
 		}
-	}
-	node := a.Sidebar.SelectedNode()
-	valid := func() bool {
-		return a.projectsEnabled && a.FocusedConversation() == from.ID && a.Data.Find(from.ID) != nil && a.Sidebar.SelectedNode() == node
-	}
-	if !valid() || !a.splitAllowed(c, from, side) {
-		return
-	}
-	// A read-only paragraph can start a selection on Shift+arrow. Make the
-	// pane the command's opener rather than leaving that selection active.
-	if !c.FocusTakesText() {
-		anchor.Focus(ui.FocusOptions{PreventScroll: true})
-	}
-	open, query, selected := true, "", 0
-	var initial []panes.Kind
-	a.SetWorkspaceOverlay(func(c *ui.Context) bool {
-		if !open || !valid() {
-			return false
-		}
-		// Resolve launchers each frame. Never retain a runtime across a disconnect
-		// or let an old selection choose a different module.
+		// Never retain a runtime or creation closure across model changes.
 		kinds, options := a.splitOptions(c, from)
-		if initial == nil {
-			if len(kinds) == 1 {
-				a.newConversationBeside(c, from, side)
-				return false
-			}
-			initial = kinds
-		} else if !slices.Equal(kinds, initial) {
-			return false
+		if !slices.Equal(kinds, initial) {
+			return
 		}
-
-		filter := strings.ToLower(strings.TrimSpace(query))
-		items := make([]kit.CommandItem, 0, len(kinds))
-		for _, kind := range kinds {
-			item := options[kind].item
-			if strings.Contains(strings.ToLower(item.Label), filter) {
-				items = append(items, item)
-			}
-		}
-		kit.Command(c, "split-beside", &open, &query, &selected, items, kit.CommandProps{
-			Placeholder: i18n.T(c, "search"), Empty: i18n.T(c, "connection_search_empty"),
-		}, func(i int) {
-			open = false
-			kind := panes.Kind(items[i].ID)
-			if kind == panes.Session {
-				a.newConversationBeside(c, from, side)
-				return
-			}
-			if !a.splitAllowed(c, from, side) {
-				return
-			}
-			opt := options[kind]
+		kind := panes.Kind(rows[i].ID)
+		if kind == panes.Session {
+			a.newConversationBeside(c, from, side)
+		} else if opt := options[kind]; opt.create != nil {
 			if target, ok := opt.create(); ok && target != "" && opt.pane.Exists(a, target) {
 				a.panes.enlarged = panes.Target{}
 				a.dropPane(c, from, panes.Target{Kind: kind, ID: target}, "", side)
 			}
-		})
-		return open
-	}, nil)
+		}
+		a.Notify()
+	})
 }

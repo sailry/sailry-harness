@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package settings
 
 import (
@@ -9,6 +7,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/kit"
@@ -18,10 +17,11 @@ import (
 // shortcutsPage is the Shortcuts page alone in the application's theme, tall
 // enough that every row is in the window.
 func shortcutsPage(k *Keys, mode theme.Mode, width int) *ui.Tester {
-	tt := ui.NewTesterWith(func(c *ui.Context) {
+	tt := ui.NewTesterWith(func() {
+		c := ui.Current()
 		theme.Apply(c, "", mode)
-		ui.Column(c).Fill().Padding(24).Background(theme.Of(c).Background).Children(func() { shortcuts(c, k) })
-	}, width, 3200, ui.TesterOptions{Dark: mode == theme.Dark, Preferences: ui.Preferences{ReduceTransparency: true}})
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(24), style.Background(theme.Of(c).Background)).Children(func() { shortcuts(c, k) })
+	}, float32(width), 3200, ui.TesterOptions{Dark: mode == theme.Dark, Preferences: ui.Preferences{ReduceTransparency: true}})
 	tt.SetLocale("en")
 	tt.Frame()
 	return tt
@@ -48,6 +48,7 @@ func TestPanelShortcutSettingsFollowRegistration(t *testing.T) {
 		t.Fatalf("settings did not show the available binding editor without a key: %+v", button)
 	}
 	registered = false
+	k.refresh()
 	tester.Frame()
 	if _, found := tester.AccessByRole(ui.RoleButton, resource.Label); found {
 		t.Fatal("settings still show the unregistered shortcut")
@@ -153,7 +154,7 @@ func TestShortcutKeyCaps(t *testing.T) {
 		width int
 		zoom  float32
 	}{{420, 1}, {760, 2}, {560, 1.5}} {
-		tt.SetSize(size.width, 4800)
+		tt.Resize(float32(size.width), 4800)
 		tt.SetZoom(size.zoom)
 		tt.Frame()
 		for _, text := range texts {
@@ -259,13 +260,13 @@ func TestShortcutKeyCapsSnapshots(t *testing.T) {
 			}
 			tt := shortcutsPage(&k, mode, width)
 			tt.SetLocale("zh-CN")
-			tt.SetSize(width, 1250)
+			tt.Resize(float32(width), 1250)
 			tt.SetScale(2)
 			if state == "recording" {
 				k.Record("conversation.new")
 			}
 			if state == "narrow" {
-				tt.SetSize(width, 1600)
+				tt.Resize(float32(width), 1600)
 				tt.SetZoom(1.5)
 			}
 			tt.Frame()

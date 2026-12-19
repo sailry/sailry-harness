@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 // Image and ImageGroup are adapted from Lobe MyGo's display.Image and
 // display.ImageGroup (github.com/lobehub/lobe-mygo pkg/display/image.go
 // at 5b3ecde):
@@ -37,6 +35,7 @@
 package kit
 
 import (
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/icons"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
@@ -92,7 +91,7 @@ type ImageProps struct {
 // Image shows src in a rounded frame: a Skeleton while src is nil or
 // Loading, the placeholder once Failed. With OnOpen, a click calls it.
 func Image(c *ui.Context, src ui.ImageSource, p ImageProps) ui.Element {
-	pal := theme.Of(c)
+	pal := ui.Untrack(func() *theme.Palette { return theme.Of(c) })
 	w, h := p.Width, p.Height
 	if w == 0 {
 		w = p.Size
@@ -110,113 +109,130 @@ func Image(c *ui.Context, src ui.ImageSource, p ImageProps) ui.Element {
 	}
 	if !p.MediaLoading && p.SourceInView == nil && (p.Loading || src == nil) && !p.Failed {
 		placeholder.Width, placeholder.Height = w, h
-		s := Skeleton(c, placeholder)
+		block := Skeleton(c, placeholder)
 		if p.Fill {
-			s.Fill()
+			block.Style(s.Size(s.Fill))
 		}
 		if p.Alt != "" {
-			s.Label(p.Alt)
+			block.Label(p.Alt)
 		}
-		return s
+		return block
 	}
 	open := p.OnOpen != nil && !p.Failed && (p.OpenWhileLoading || p.SourceInView == nil && src != nil && !p.Loading)
 	var root ui.Element
 	if open {
-		root = ui.ButtonBase(c).Column().Cursor(ui.CursorPointer).OnClick(p.OnOpen)
+		root = ui.ButtonBase().Style(s.Direction(s.Vertical), s.Cursor(s.CursorPointer)).OnClick(p.OnOpen)
 	} else {
-		root = ui.Box(c)
+		root = ui.Box()
 	}
-	root.Radius(radius).Clip().Shrink(0).Unselectable()
+	root.Style(s.Radius(radius), s.Overflow(s.Clip), s.Shrink(0)).Unselectable()
 	if p.Alt != "" {
 		root.Label(p.Alt)
 	}
 	sized := w > 0 || h > 0 || p.Fill
 	if w > 0 {
-		root.Width(w)
+		root.Style(s.Width(w))
 	}
 	if h > 0 {
-		root.Height(h)
+		root.Style(s.Height(h))
 	}
 	if !sized {
-		root.MaxWidthPercent(100)
+		root.Style(s.MaxWidth(s.Fill))
 	}
-	var player *ui.VideoPlayer
-	inView := true
+	// Reading the source in a memo owns the subscription only while the
+	// tile is visible. Offscreen rows drop the mounted image and player.
+	inView := func() bool { return true }
 	if p.SourceInView != nil && !p.Failed {
-		inView = root.InViewMargin()
-		wasInView := ui.Local(root, "kit-image-in-view", func() bool { return false })
-		if *wasInView != inView {
-			// List rows can build after the owner's frame cleanup. Give it
-			// one more frame to reconcile visible tiles with its pixel budget.
-			c.Invalidate()
-		}
-		*wasInView = inView
-		if inView {
-			src, player = p.SourceInView()
-		}
+		inView = root.InView(ui.InViewOptions{}).Get
 	}
-	loading := (p.Loading || src == nil) && !p.Failed
-	if !loading || p.OpenWhileLoading {
-		switch p.Variant {
-		case ImageOutlined:
-			root.Border(1, pal.Border).Background(pal.Background)
-		case ImageBorderless:
-		default:
-			root.Border(1, pal.Border).Background(pal.Muted)
+	type frame struct {
+		source ui.ImageSource
+		player *ui.VideoPlayer
+	}
+	pixels := ui.NewMemo(func() frame {
+		f := frame{source: src}
+		if p.SourceInView != nil && !p.Failed && inView() {
+			f.source, f.player = p.SourceInView()
 		}
+		return f
+	})
+	loading := func() bool { return (p.Loading || pixels.Get().source == nil) && !p.Failed }
+	if p.Variant != ImageBorderless {
+		root.Style(s.Dynamic(func() s.Attr {
+			if loading() && !p.OpenWhileLoading {
+				return s.Of()
+			}
+			palette := theme.Of(c)
+			background := palette.Muted
+			if p.Variant == ImageOutlined {
+				background = palette.Background
+			}
+			return s.Of(s.BorderWidth(1), s.BorderColor(palette.Border), s.Background(background))
+		}))
 	}
 	if p.MediaLoading && !p.Failed {
 		mediaCover(c, root, radius, loading, inView)
-		if loading {
-			if !open {
-				root.Role(ui.RoleImage)
-			}
-			return root
+		if !open {
+			root.Role(ui.RoleImage)
 		}
 	}
 	root.Children(func() {
-		if loading {
-			Skeleton(c, placeholder).Fill()
-		} else if p.Failed {
-			imageFallback(c, pal, w, h, sized)
-		} else {
-			img := imageFrame(c, src, player).Fit(ui.Cover)
-			if p.Contain {
-				img.Fit(ui.Contain)
+		ui.DynamicOn(pixels.Get, func(f frame) {
+			switch {
+			case p.Failed:
+				imageFallback(c, w, h, sized)
+			case p.Loading || f.source == nil:
+				if !p.MediaLoading {
+					Skeleton(c, placeholder).Style(s.Size(s.Fill))
+				}
+			default:
+				img := imageFrame(f.source, f.player).Fit(ui.Cover)
+				if p.Contain {
+					img.Fit(ui.Contain)
+				}
+				if sized {
+					img.Style(s.Size(s.Fill))
+				} else {
+					img.Style(s.MaxWidth(s.Fill))
+				}
 			}
-			if sized {
-				img.Fill()
-			} else {
-				img.MaxWidthPercent(100)
-			}
-		}
-		if p.Actions != nil && (p.AlwaysShowActions || root.Hovered() || root.FocusWithin()) {
-			ui.Row(c).Absolute().Top(0).Right(0).ZIndex(1).Children(p.Actions)
+		})
+		if p.Actions != nil {
+			hover := ui.NewSignal(false)
+			root.OnHover(hover.Set)
+			ui.Show(func() bool {
+				return (!p.MediaLoading || !loading()) && (p.AlwaysShowActions || hover.Get() || root.FocusWithin())
+			}, func() {
+				ui.Row().Style(s.Position(s.Absolute), s.Top(0), s.Right(0), s.ZIndex(1)).Children(p.Actions)
+			})
 		}
 	})
 	return root
 }
 
-func imageFrame(c *ui.Context, src ui.ImageSource, player *ui.VideoPlayer) ui.Element {
+func imageFrame(src ui.ImageSource, player *ui.VideoPlayer) *ui.ImageElement {
 	if player != nil {
-		return ui.Video(c, player)
+		return ui.Video(player)
 	}
-	return ui.Image(c, src)
+	return ui.Image(func() ui.ImageSource { return src })
 }
 
 // imageFallback is the placeholder of a picture that could not load.
-func imageFallback(c *ui.Context, p *theme.Palette, w, h float32, sized bool) {
-	box := ui.Row(c).Background(p.Muted).TextColor(p.MutedForeground).Justify(ui.Center).AlignItems(ui.Center)
+func imageFallback(c *ui.Context, w, h float32, sized bool) {
+	box := ui.Row().Style(s.Align(s.Center), s.Justify(s.Center), s.Dynamic(func() s.Attr {
+		p := theme.Of(c)
+		return s.Of(s.Background(p.Muted), s.TextColor(p.MutedForeground))
+	}))
 	if sized {
-		box.Fill()
+		box.Style(s.Size(s.Fill))
 	} else {
-		box.Size(128, 128)
+		box.Style(s.Size(128))
 	}
 	side := min(w, h)
 	if side <= 0 {
 		side = max(w, h, 128)
 	}
-	box.Children(func() { ui.Icon(c, icons.Image).FontSize(max(16, side*0.28)) })
+	box.Children(func() { ui.Icon(icons.Image).Style(s.FontSize(max(16, side*.28))) })
 }
 
 // ImageGroup builds list's pictures in root, each the Image image gives
@@ -228,7 +244,7 @@ func ImageGroup[T any](c *ui.Context, root ui.Element, v *Viewer[T], list []T, i
 		for i, it := range list {
 			src, p := image(i, it)
 			p.OnOpen = func() { v.Show(list, i) }
-			Image(c.Key(i), src, p)
+			Image(c, src, p).Key(i)
 		}
 	})
 }

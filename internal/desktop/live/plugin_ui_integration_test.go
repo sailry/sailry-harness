@@ -1,4 +1,4 @@
-//go:build integration && !mygo1
+//go:build integration
 
 package live
 
@@ -136,7 +136,8 @@ func TestPluginUIIntegration(t *testing.T) {
 	defer runtime.Close()
 	runtime.OpenSession(session.ID.String())
 	runtime.App.NavOpen = true
-	tester := ui.NewTester(runtime.App.View, 1440, 1000)
+	tester := ui.NewTester(func() { runtime.App.View(ui.Current()) }, 1440, 1000)
+	defer tester.Close()
 	tester.SetLocale("en")
 	wait := func(label string, ready func() bool) {
 		t.Helper()
@@ -193,6 +194,7 @@ func TestPluginUIIntegration(t *testing.T) {
 		return requests.Load() == 1 && fixturePrompt.Load() && tester.HasText("Fixture model reply")
 	})
 	runtime.App.Navigate(shell.ConversationPage)
+	runtime.App.Notify()
 	runtime.OpenSession(session.ID.String())
 	badge := func(phase, detail string) bool {
 		for _, feed := range runtime.pluginStatus {

@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package live
 
 import (
@@ -13,6 +11,7 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/settings"
 	"github.com/sailry/sailry-harness/internal/desktop/shell"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
+	"github.com/sailry/sailry-harness/internal/desktop/uitest"
 	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
 	"github.com/sailry/sailry-harness/internal/link"
 	"github.com/sailry/sailry-harness/internal/protocol"
@@ -153,7 +152,13 @@ func TestConnectionCatalogKeepsOnlyFixedChoicesAndPreservesRoutes(t *testing.T) 
 	millis := uint64(41)
 	picker.lookup = &connectionRelayLookup{key: encoded(saved), cancel: func() {}, ready: true, result: saved}
 	picker.choices[model.Relay].millis = &millis
-	tester := ui.NewTester(func(c *ui.Context) { r.connectionPickerFrame(c, picker) }, 800, 600)
+	tester := uitest.New(func(c *ui.Context) {
+		ui.OnFrame(func(ui.Frame) bool {
+			r.connectionPickerFrame(c, picker)
+			return true
+		})
+	}, 800, 600, 1, "", ui.TesterOptions{})
+	t.Cleanup(tester.Close)
 	frame := func() {
 		t.Helper()
 		tester.Frame()
@@ -246,16 +251,14 @@ func TestSaveConnectionNetworkPinsCurrentCustomDraft(t *testing.T) {
 	load := &connectionCatalogLoad{done: make(chan struct{}), presets: []protocol.NetworkPreset{{ID: "fixture", Selection: pinned}}}
 	close(load.done)
 	editor.picker.catalog = load
-	tester := ui.NewTester(func(c *ui.Context) {
+	tester := uitest.New(func(c *ui.Context) {
 		theme.Apply(c, "", theme.Light)
-		r.mu.Lock()
-		queue := r.queue
-		r.queue = nil
-		r.mu.Unlock()
-		for _, apply := range queue {
-			apply(c)
-		}
-	}, 800, 600)
+		ui.OnFrame(func(ui.Frame) bool {
+			drainRuntimeQueue(r, c)
+			return true
+		})
+	}, 800, 600, 1, "", ui.TesterOptions{})
+	t.Cleanup(tester.Close)
 
 	model.Relay, model.Address = 1, "https://"+hostname+port
 	r.saveConnectionNetwork(model)

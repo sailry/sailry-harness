@@ -1,8 +1,7 @@
-//go:build !mygo1
-
 package live
 
 import (
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	view "github.com/sailry/sailry-harness/internal/desktop/viewapi"
 	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
@@ -59,9 +58,9 @@ func (h *windowViewHost) projectActions() view.ProjectActions {
 			if c == nil || o.Children == nil || !h.open() {
 				return
 			}
-			var actions func(ui.Color)
+			var actions func(style.Color)
 			if o.Actions != nil {
-				actions = func(color ui.Color) { o.Actions(c, color) }
+				actions = func(color style.Color) { o.Actions(c, color) }
 			}
 			var extra func(string, *ui.Menu) bool
 			if o.Menu != nil {

@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package live
 
 import (
@@ -8,6 +6,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/settings"
 	"github.com/sailry/sailry-harness/internal/desktop/shell"
+	"github.com/sailry/sailry-harness/internal/desktop/uitest"
 	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
 	"github.com/sailry/sailry-harness/internal/protocol"
 	marketdesktop "github.com/sailry/sailry-harness/modules/market/desktop"
@@ -66,15 +65,10 @@ func TestPluginConversationReferenceNeedsMarket(t *testing.T) {
 	r.openReference(session.String(), protocol.TurnID{}, protocol.ConversationReference{
 		Target: protocol.ConversationReferenceTarget{Kind: "plugin", Data: "fixture"},
 	})
-	tester := ui.NewTester(func(c *ui.Context) {
-		r.mu.Lock()
-		pending := r.queue
-		r.queue = nil
-		r.mu.Unlock()
-		for _, run := range pending {
-			run(c)
-		}
-	}, 320, 240)
+	tester := uitest.New(func(c *ui.Context) {
+		applyOverviewCallbacks(r, c)
+	}, 320, 240, 1, "", ui.TesterOptions{})
+	defer tester.Close()
 	tester.Frame()
 	if r.App.Page == shell.SettingsPage || r.App.Settings.Details != nil || len(tester.OpenedURLs()) != 0 {
 		t.Fatal("an unregistered plugin reference opened a destination")

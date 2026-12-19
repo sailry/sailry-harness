@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package settings
 
 import (
@@ -68,7 +66,7 @@ func TestStandingApprovalsSectionRenderAndInteractions(t *testing.T) {
 		},
 	}
 
-	tt := ui.NewTester(func(c *ui.Context) { permissions(c, m) }, 900, 800)
+	tt := ui.NewTester(func() { c := ui.Current(); permissions(c, m) }, 900, 800)
 	tt.SetLocale("en")
 	tt.Frame()
 
@@ -104,6 +102,7 @@ func TestStandingApprovalsSectionRenderAndInteractions(t *testing.T) {
 	// Open Add dialog: default module is blank so Create stays blocked until set.
 	m.StandingApprovals.Draft = defaultStandingApprovalDraft()
 	m.StandingApprovals.DialogOpen = true
+	m.Refresh()
 	tt.Frame()
 	if !tt.HasText(i18n.In("en", "standing_approvals_add_title")) {
 		t.Fatal("Add standing approval dialog did not render")
@@ -112,6 +111,7 @@ func TestStandingApprovalsSectionRenderAndInteractions(t *testing.T) {
 		t.Fatal("expected create with empty module to stay disabled")
 	}
 	m.StandingApprovals.Draft.Module = "assistant"
+	m.Refresh()
 	tt.Frame()
 	if err := tt.Click(i18n.In("en", "standing_approvals_create")); err != nil {
 		t.Fatalf("click create: %v", err)
@@ -125,11 +125,13 @@ func TestStandingApprovalsSectionRenderAndInteractions(t *testing.T) {
 	refreshed := false
 	m.StandingApprovalActions.Refresh = func() { refreshed = true }
 	m.StandingApprovals = StandingApprovalsState{Loading: true}
+	m.Refresh()
 	tt.Frame()
 	if !tt.HasText(i18n.In("en", "standing_approvals_loading")) {
 		t.Fatal("loading standing approvals state did not render")
 	}
 	m.StandingApprovals = StandingApprovalsState{LoadFailed: true}
+	m.Refresh()
 	tt.Frame()
 	if !tt.HasText(i18n.In("en", "standing_approvals_load_failed")) {
 		t.Fatal("failed standing approvals state did not render")
@@ -141,6 +143,7 @@ func TestStandingApprovalsSectionRenderAndInteractions(t *testing.T) {
 
 	// Remote node shows local-only notice and hides active list.
 	m.StandingApprovals = StandingApprovalsState{LocalOnly: true}
+	m.Refresh()
 	tt.Frame()
 	if !tt.HasText(i18n.In("en", "standing_approvals_local_only")) {
 		t.Fatal("remote host did not show local-only notice")

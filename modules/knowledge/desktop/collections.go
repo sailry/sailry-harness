@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package desktop
 
 import (
@@ -13,6 +11,10 @@ import (
 
 // collections keeps the last usable rows visible during refreshes and outages.
 func collections(c *ui.Context, s *settings.State) {
+	ui.Dynamic(func() { settings.Title(c, s); renderRows(c, s) })
+}
+
+func renderRows(c *ui.Context, s *settings.State) {
 	empty := len(s.Collections) == 0
 	if empty || s.CollectionsFailed || s.CollectionsPartial {
 		result := kit.ResultProps{Card: true, Icon: icons.BookOpen}
@@ -32,10 +34,10 @@ func collections(c *ui.Context, s *settings.State) {
 		}
 		if !s.CollectionsLoading && s.RefreshCollections != nil {
 			result.Extra = func() {
-				kit.Secondary(c.Key("refresh"), i18n.T(c, action)).OnClick(s.RefreshCollections)
+				kit.Secondary(c, i18n.T(c, action)).Key("refresh").OnClick(s.RefreshCollections)
 			}
 		}
-		kit.Result(c.Key("collection-status"), result)
+		kit.Result(c, result).Key("collection-status")
 		if empty {
 			return
 		}
@@ -49,10 +51,10 @@ func collections(c *ui.Context, s *settings.State) {
 					if paused {
 						icon, label = icons.Play, "knowledge_resume"
 					}
-					kit.Action(c.Key("pause"), icon, i18n.T(c, label), x.Busy || x.ReadOnly).OnClick(func() {
+					kit.Action(c, icon, i18n.T(c, label), x.Busy || x.ReadOnly).Key("pause").OnClick(func() {
 						s.RunModelAction(c, func(a *settings.ModelActions) { a.CollectionPause(x.ID, !paused) })
 					})
-					kit.Action(c.Key("update"), icons.Reload, i18n.T(c, "knowledge_update"), x.Busy || x.ReadOnly || paused).OnClick(func() {
+					kit.Action(c, icons.Reload, i18n.T(c, "knowledge_update"), x.Busy || x.ReadOnly || paused).Key("update").OnClick(func() {
 						s.RunModelAction(c, func(a *settings.ModelActions) { a.CollectionUpdate(x.ID) })
 					})
 				})

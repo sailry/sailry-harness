@@ -1,10 +1,9 @@
-//go:build !mygo1
-
 package conversation
 
 import (
 	"sync"
 
+	st "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	limudiagram "github.com/firede/limu/diagram"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
@@ -26,9 +25,9 @@ func drawMermaidChart(c *ui.Context, box ui.Element, src, title string) bool {
 		name = v.kind
 	}
 	width := box.LayoutBounds().W
-	box.Gap(6).Children(func() {
+	box.Style(st.Gap(6)).Children(func() {
 		if title != "" {
-			ui.Text(c.Key("caption"), title).FontSize(textSize(c)).TextColor(theme.Of(c).MutedForeground)
+			ui.Text(title).Key("caption").Style(st.FontSize(textSize(c)), st.TextColor(theme.Of(c).MutedForeground))
 		}
 		d.build(c, name, width)
 	})

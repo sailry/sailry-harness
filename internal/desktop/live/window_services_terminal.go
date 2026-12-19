@@ -1,8 +1,9 @@
-//go:build !sailry_no_terminal && !mygo1
+//go:build !sailry_no_terminal
 
 package live
 
 import (
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/icons"
@@ -21,7 +22,8 @@ func (h *windowViewHost) mountTerminal(id protocol.TerminalID, allows func(proto
 	var renderFn func(*ui.Context, bool, *string)
 	var cancelFn, releaseFn func()
 	var failedFn func() bool
-	var seen, connected, closed bool
+	var connected bool
+	closed := ui.NewSignal(false)
 	var focus string
 	release := func() {
 		if releaseFn != nil {
@@ -31,43 +33,49 @@ func (h *windowViewHost) mountTerminal(id protocol.TerminalID, allows func(proto
 	}
 	return view.Terminal{
 		Render: func(c *ui.Context) {
-			if closed || !h.open() || r.App.DemoOn() {
+			if closed.Peek() || !h.open() || r.App.DemoOn() {
 				return
 			}
-			seen = true
-			now := r.controller.Connected()
-			if releaseFn != nil && now != connected {
-				if now {
+			ui.OnCleanup(release)
+			type state struct {
+				connected, failed, active bool
+			}
+			ui.DynamicOn(func() state {
+				r.App.Observe()
+				return state{r.controller.Connected(), failedFn != nil && failedFn(), !closed.Get() && h.open() && !r.App.DemoOn()}
+			}, func(v state) {
+				if !v.active {
 					release()
-				} else if cancelFn != nil {
-					cancelFn()
+					return
 				}
-			}
-			connected = now
-			if releaseFn == nil && connected {
-				renderFn, cancelFn, releaseFn, failedFn = root.terminalBinding.MountEmbedded(r.ctx, r.controller.Target(), id, r.controller.Do, allows)
-			}
-			if renderFn == nil || (failedFn != nil && failedFn()) {
-				kit.Result(c, kit.ResultProps{Icon: icons.Terminal, Title: i18n.T(c, "unavailable")}).Grow(1).Justify(ui.Center)
-				return
-			}
-			renderFn(c.Key(id), !connected, &focus)
+				now := v.connected
+				if releaseFn != nil && now != connected {
+					if now {
+						release()
+					} else if cancelFn != nil {
+						cancelFn()
+					}
+				}
+				connected = now
+				if releaseFn == nil && connected {
+					renderFn, cancelFn, releaseFn, failedFn = root.terminalBinding.MountEmbedded(r.ctx, r.controller.Target(), id, r.controller.Do, allows)
+				}
+				if renderFn == nil || (failedFn != nil && failedFn()) {
+					kit.Result(c, kit.ResultProps{Icon: icons.Terminal, Title: i18n.T(c, "unavailable")}).Style(style.Grow(1), style.Justify(style.Center))
+					return
+				}
+				renderFn(c, !connected, &focus)
+			})
 		},
 		Focus: func() {
-			if !closed && h.open() && !r.App.DemoOn() {
+			if !closed.Peek() && h.open() && !r.App.DemoOn() {
 				focus = id.String()
 				r.wake()
 			}
 		},
 		Close: h.trackMount(nativeWindowResource{
-			afterFrame: func() {
-				if !seen || r.App.DemoOn() {
-					release()
-				}
-				seen = false
-			},
 			close: func() {
-				closed = true
+				closed.Set(true)
 				release()
 			},
 		}),

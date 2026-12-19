@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package shell
 
 import (
@@ -34,7 +32,7 @@ func TestProjectEditorWindowOverlay(t *testing.T) {
 			assembly.WorkspacePages = append(assembly.WorkspacePages, NativePage{
 				Page:    workbench,
 				Feature: Feature{ID: string(workbench), Label: "Workbench", Icon: icons.Folder, DefaultPinned: true},
-				Render:  func(c *ui.Context, _ *App) { ui.Text(c, "Workbench content") },
+				Render:  func(c *ui.Context, _ *App) { ui.Text("Workbench content") },
 				Workspace: func(a *App) WorkspaceSlots {
 					return WorkspaceSlots{Navigation: func(c *ui.Context) {
 						a.Sidebar.ProjectDirectory(c, directoryTitle, host, func() { a.Sidebar.OpenEditorAtHost(host) }, func(string, bool) {})
@@ -45,6 +43,7 @@ func TestProjectEditorWindowOverlay(t *testing.T) {
 			a.Sidebar.Selected = ""
 			a.Navigate(tc.page)
 			tt := uitest.Fast(a.View, 1280, 820, "en")
+			t.Cleanup(tt.Close)
 			still(tt)
 			if tc.page == workbench && !tt.HasText(directoryTitle) {
 				t.Fatal("the workbench did not mount its own project directory")
@@ -61,7 +60,7 @@ func TestProjectEditorWindowOverlay(t *testing.T) {
 					t.Fatal("the directory picker did not open over the project editor")
 				}
 				// A hovered tooltip can consume Escape before the dialog.
-				tt.Move(4, 4)
+				tt.MoveTo(ui.Point{X: 4, Y: 4})
 				still(tt)
 				tt.Key(0, ui.KeyEscape)
 				still(tt)

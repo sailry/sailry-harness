@@ -1,4 +1,4 @@
-//go:build integration && !mygo1
+//go:build integration
 
 package live
 
@@ -22,6 +22,7 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/preferences"
 	"github.com/sailry/sailry-harness/internal/desktop/shell"
 	"github.com/sailry/sailry-harness/internal/desktop/testplugin"
+	"github.com/sailry/sailry-harness/internal/desktop/uitest"
 	"github.com/sailry/sailry-harness/internal/link"
 	"github.com/sailry/sailry-harness/internal/node"
 	"github.com/sailry/sailry-harness/internal/protocol"
@@ -174,8 +175,9 @@ func TestKnowledgeUIIntegration(t *testing.T) {
 	}
 	defer runtime.Close()
 	runtime.OpenSession(session.ID.String())
-	tester := ui.NewTester(runtime.App.View, 1440, 1000)
-	tester.SetLocale("en")
+	tester := uitest.New(runtime.App.View, 1440, 1000, 1, "en", ui.TesterOptions{})
+	defer tester.Close()
+
 	wait := func(label string, ready func() bool) {
 		t.Helper()
 		deadline := time.NewTimer(15 * time.Second)
@@ -183,7 +185,6 @@ func TestKnowledgeUIIntegration(t *testing.T) {
 		ticker := time.NewTicker(10 * time.Millisecond)
 		defer ticker.Stop()
 		for {
-			tester.Advance(16 * time.Millisecond)
 			tester.Frame()
 			if ready() {
 				return
@@ -212,11 +213,11 @@ func TestKnowledgeUIIntegration(t *testing.T) {
 		if !found || info.Bounds.W <= 0 || info.Bounds.H <= 0 {
 			t.Fatalf("no visible %q link: %+v", label, info.Bounds)
 		}
-		tester.ClickAt(info.Bounds.X+info.Bounds.W/2, info.Bounds.Y+info.Bounds.H/2)
+		tester.ClickAt(ui.Point{X: info.Bounds.X + info.Bounds.W/2, Y: info.Bounds.Y + info.Bounds.H/2})
 	}
 	disabled := func(label string) bool {
 		t.Helper()
-		info, found := tester.Access(label)
+		info, found := tester.AccessNamed(label)
 		if !found {
 			t.Fatalf("no %q control", label)
 		}

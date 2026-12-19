@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package desktop
 
 import (
@@ -11,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	st "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
@@ -81,11 +80,12 @@ func TestProjectPickerBrowseSelectAndUpload(t *testing.T) {
 	v := uitest.New(func(c *ui.Context) {
 		i18n.Bind(c, catalog)
 		theme.Apply(c, "", theme.Light)
-		ui.Row(c).Fill().Children(func() {
-			ui.Box(c).Grow(1)
-			ui.Column(c.Key("right")).Width(440).FillHeight().Children(func() { p.renderPanel(c) })
+		ui.Row().Style(st.Size(st.Fill)).Children(func() {
+			ui.Box().Style(st.Grow(1))
+			ui.Column().Key("right").Style(st.Width(440), st.Height(st.Fill)).Children(func() { p.renderPanel(c) })
 		})
 	}, 1100, 720, scale, "en", uitest.Quiet)
+	t.Cleanup(v.Close)
 	settle := func() { v.Frame(); v.Advance(time.Second); v.Frame() }
 	press := func(name string) {
 		t.Helper()
@@ -93,7 +93,7 @@ func TestProjectPickerBrowseSelectAndUpload(t *testing.T) {
 		if !ok || b.Disabled {
 			t.Fatalf("missing or disabled %s: %q", name, v.Texts())
 		}
-		v.ClickAt(b.Bounds.X+b.Bounds.W/2, b.Bounds.Y+b.Bounds.H/2)
+		v.ClickAt(ui.Point{X: b.Bounds.X + b.Bounds.W/2, Y: b.Bounds.Y + b.Bounds.H/2})
 		settle()
 	}
 	double := func(name string) {
@@ -102,8 +102,9 @@ func TestProjectPickerBrowseSelectAndUpload(t *testing.T) {
 		if !ok {
 			t.Fatalf("missing %s: %q", name, v.Texts())
 		}
-		for range 2 {
-			v.ClickAt(r.X+r.W/2, r.Y+r.H/2)
+		for i := range 2 {
+			v.PressButton(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2}, 0, i+1)
+			v.ReleaseButton(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2}, 0)
 		}
 		settle()
 	}

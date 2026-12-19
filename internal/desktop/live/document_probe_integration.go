@@ -57,7 +57,6 @@ func DocumentProbe(ctx context.Context, done func(error)) {
 		}
 		return true
 	})})
-	p.bindProbeWindow(w)
 	p.SetWebViewWindow(w)
 	w.ShowInactive()
 	go func() {

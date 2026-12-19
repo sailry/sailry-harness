@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package sidebar
 
 import (
@@ -8,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	st "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
@@ -101,11 +100,13 @@ func TestSidebarSelectionFollowsVisibleOrder(t *testing.T) {
 	assertSelectedRows(t, tt, "Alpha", "Bravo", "Charlie", "Delta", "Echo", "Foxtrot", end.Title)
 
 	s.Archived = true
+	s.Refresh()
 	tt.Frame()
 	if targets := s.menuTargets(old); !slices.Equal(targets, []*viewmodel.Conversation{old}) {
 		t.Fatalf("archived view retained active targets: %v", targets)
 	}
 	s.Archived = false
+	s.Refresh()
 	tt.Frame()
 	assertSelectedRows(t, tt, "Alpha")
 }
@@ -130,7 +131,7 @@ func TestSidebarSelectionKeepsPinnedPositions(t *testing.T) {
 		t.Fatalf("got %d pinned rows, want 2", len(copies))
 	}
 	pinned, original := copies[0], copies[1]
-	tt.RightClickAt(original.X+40, original.Y+original.H/2)
+	tt.RightClickAt(ui.Point{X: original.X + 40, Y: original.Y + original.H/2})
 	assertSelectedRows(t, tt, pin.Title, pin.Title)
 	tt.CloseMenu()
 	clickSelectionRow(t, tt, after.Title, ui.Shift)
@@ -140,8 +141,10 @@ func TestSidebarSelectionKeepsPinnedPositions(t *testing.T) {
 	}
 
 	// The copies can be distinct endpoints without duplicating menu targets.
-	tt.ClickAt(pinned.X+40, pinned.Y+pinned.H/2)
-	tt.ClickAtWith(ui.Shift, original.X+40, original.Y+original.H/2)
+	tt.ClickAt(ui.Point{X: pinned.X + 40, Y: pinned.Y + pinned.H/2})
+	at := ui.Point{X: original.X + 40, Y: original.Y + original.H/2}
+	tt.Press(at, ui.Shift)
+	tt.Release(at)
 	assertSelectedRows(t, tt, pin.Title, before.Title, pin.Title)
 	if targets := s.menuTargets(pin); !slices.Equal(targets, []*viewmodel.Conversation{pin, before}) {
 		t.Fatalf("range between pinned copies got wrong targets: %v", targets)
@@ -149,9 +152,10 @@ func TestSidebarSelectionKeepsPinnedPositions(t *testing.T) {
 }
 
 func selectionTester(s *State) *ui.Tester {
-	tt := ui.NewTesterWith(func(c *ui.Context) {
+	tt := ui.NewTesterWith(func() {
+		c := ui.Current()
 		theme.Apply(c, "", theme.Light)
-		ui.Column(c).Fill().Children(func() { View(c, s) })
+		ui.Column().Style(st.Width(st.Fill), st.Height(st.Fill)).Children(func() { View(c, s) })
 	}, 360, 800, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true, ReduceTransparency: true}})
 	tt.SetLocale("en")
 	tt.Frame()
@@ -161,16 +165,22 @@ func selectionTester(s *State) *ui.Tester {
 func clickSelectionRow(t *testing.T, tt *ui.Tester, label string, mods ui.Modifiers) {
 	t.Helper()
 	tt.Advance(time.Second)
-	if err := tt.ClickWith(mods, label); err != nil {
-		t.Fatal(err)
+	row, ok := tt.AccessNamed(label)
+	if !ok || row.Disabled || row.Offscreen {
+		t.Fatalf("missing visible enabled row %q: %+v", label, row)
 	}
+	p := row.Bounds.Center()
+	tt.MoveTo(p)
+	tt.Press(p, mods)
+	tt.Release(p)
+	tt.Frame()
 }
 
 func assertSelectedRows(t *testing.T, tt *ui.Tester, want ...string) {
 	t.Helper()
 	var got []string
 	for _, row := range tt.AccessAll() {
-		if row.Role == ui.RoleButton && row.Checked {
+		if row.Role == ui.RoleButton && row.Selected {
 			got = append(got, row.Name)
 		}
 	}

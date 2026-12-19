@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package conversation
 
 import (
@@ -8,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	st "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/icons"
@@ -17,7 +16,7 @@ import (
 
 // runningMark stands in a running row for its icon: a small turning ring.
 func runningMark(c *ui.Context, size float32) ui.Element {
-	box := ui.Box(c.Key("running")).Size(rowIcon(size), rowIcon(size)).Shrink(0).Center()
+	box := ui.Box().Key("running").Style(st.Size(rowIcon(size)), st.Shrink(0), st.Align(st.Center), st.Justify(st.Center))
 	box.Children(func() { kit.SpectrumRing(c, "ring", rowIcon(size)-3, 1.5, 900*time.Millisecond, false) })
 	return box
 }
@@ -27,24 +26,24 @@ func runningMark(c *ui.Context, size float32) ui.Element {
 func failedMark(c *ui.Context, size float32) {
 	p := theme.Of(c)
 	d := rowIcon(size)
-	ui.Box(c.Key("failed")).Size(d, d).Radius(d / 2).Shrink(0).Background(p.Danger.Alpha(0.16)).Transition(rowGlide).Center().Children(func() {
-		ui.Icon(c, icons.Close).FontSize(d * 0.62).TextColor(p.Danger)
+	ui.Box().Key("failed").Style(st.Size(d), st.Radius(d/2), st.Shrink(0), st.Background(p.Danger.Alpha(0.16))).Style(rowGlide).Style(st.Align(st.Center), st.Justify(st.Center)).Children(func() {
+		ui.Icon(icons.Close).Style(st.FontSize(d*0.62), st.TextColor(p.Danger))
 	})
 }
 
 // countMark follows a tool's row that stands for n calls of it.
-func countMark(c *ui.Context, size float32, n int, color ui.Color) {
+func countMark(c *ui.Context, size float32, n int, color st.Color) {
 	// A count ticks in place, as a counter does.
-	ui.Text(c.Key("count"), fmt.Sprintf("×%d", n)).FontSize(size).SingleLine().Shrink(0).TextColor(color).Transition(rowGlide)
+	ui.Text(fmt.Sprintf("×%d", n)).Key("count").Style(st.FontSize(size), st.SingleLine(true), st.Shrink(0), st.TextColor(color)).Style(rowGlide)
 }
 
 // linkedRows lays out a run of tool rows, each after the first joined to
 // the one above by a short line between their icons, and each new row
 // entering below the others.
 func (s *State) linkedRows(c *ui.Context, n int, key func(int) string, render func(int)) {
-	ui.Column(c).Gap(railGap).Children(func() {
+	ui.Column().Style(st.Gap(railGap)).Children(func() {
 		for i := 0; i < n; i++ {
-			ui.Column(c.Key("link-" + key(i))).Shrink(0).Transition(toolRowEnter).Children(func() {
+			ui.Column().Key("link-" + key(i)).Style(st.Shrink(0)).Children(func() {
 				if i > 0 {
 					connector(c)
 				}
@@ -59,8 +58,7 @@ func (s *State) linkedRows(c *ui.Context, n int, key func(int) string, render fu
 func connector(c *ui.Context) {
 	size := textSize(c)
 	inset := (rowHeight(size) - rowIcon(size)) / 2
-	ui.Box(c.Key("connector")).Absolute().Left(railMargin(size)).Top(-(railGap + inset) + 2).
-		Width(1).Height(railGap + 2*inset - 4).Background(theme.Of(c).Foreground.Alpha(0.14)).PassThrough()
+	ui.Box().Key("connector").Style(st.Position(st.Absolute), st.Left(railMargin(size)), st.Top(-(railGap+inset)+2)).Style(st.Width(1), st.Height(railGap+2*inset-4), st.Background(theme.Of(c).Foreground.Alpha(0.14))).PassThrough(true)
 }
 
 // conciseTools draws calls for concise display (State.CompactDisplay): each
@@ -268,7 +266,7 @@ func conciseSummary(c *ui.Context, run []Call) Call {
 
 // metaMark follows a settled row's detail with what its output held: the
 // results a search found, or the lines it read.
-func metaMark(c *ui.Context, call Call, size float32, color ui.Color) {
+func metaMark(c *ui.Context, call Call, size float32, color st.Color) {
 	var text string
 	switch {
 	case call.Hits > 0:
@@ -278,7 +276,7 @@ func metaMark(c *ui.Context, call Call, size float32, color ui.Color) {
 	default:
 		return
 	}
-	ui.Text(c.Key("meta"), text).FontSize(size).SingleLine().Shrink(0).TextColor(color).Transition(rowGlide)
+	ui.Text(text).Key("meta").Style(st.FontSize(size), st.SingleLine(true), st.Shrink(0), st.TextColor(color)).Style(rowGlide)
 }
 
 // flowEase settles motion gently: quick to start, long to come to rest.
@@ -292,28 +290,27 @@ var flowEaseInOut = ui.CubicBezier(0.4, 0, 0.2, 1)
 // Only appearing animates, so a block growing as it streams stays put; a
 // transcript opened from its history shows at once, as MyGo plays Enter
 // only inside a parent the last frame showed.
-var blockEnter = ui.ElementTransition{Duration: 480 * time.Millisecond, Ease: flowEaseInOut, Colors: true, Enter: &ui.Motion{Y: 2, Blur: 2}}
+var blockEnter = st.Of(ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 480 * time.Millisecond, Ease: flowEaseInOut}, Colors: true, Pose: true}), st.Enter(st.Translate(0, 2), st.Blur(2)))
 
 // detailEnter brings a row's new detail in, as a tool's latest call
 // replaces the one before: the old text goes at once, so the two never
 // overlap, and the new one comes up where it was from a dim start rather
 // than from nothing, so it never blinks out, and a sweep over it reads on.
-var detailEnter = ui.ElementTransition{Duration: 240 * time.Millisecond, Ease: kit.EaseOut, Colors: true, Position: true, Enter: &ui.Motion{Opacity: 0.3}}
+var detailEnter = st.Of(ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 240 * time.Millisecond, Ease: kit.EaseOut}, Colors: true, Position: true, Opacity: true}), st.Enter(st.Opacity(0.3)))
 
 // glyphFade cross-fades a row's icon slot: the glyph going leaves a copy
 // that fades where it was, taking no room, as the next fades in over it.
-var glyphFade = ui.ElementTransition{Duration: 220 * time.Millisecond, Ease: flowEaseInOut, Colors: true,
-	Enter: &ui.Motion{}, Exit: &ui.Motion{}}
+var glyphFade = st.Of(ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 220 * time.Millisecond, Ease: flowEaseInOut}, Colors: true, Opacity: true}), st.Enter(st.Opacity(0)), st.Exit(st.Opacity(0)))
 
 // rowGlide moves a part of a row to where its row now puts it, as the text
 // before it grows or shrinks (a state's word, a count, a new detail), so it
 // slides there rather than jumping.
-var rowGlide = ui.ElementTransition{Duration: 240 * time.Millisecond, Ease: kit.EaseOut, Position: true}
+var rowGlide = st.Of(ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 240 * time.Millisecond, Ease: kit.EaseOut}, Position: true}))
 
 // childAvatar is a subagent's avatar (kit.ChildAvatarState): colored while
 // running, neutral gray when not running.
 func childAvatar(c *ui.Context, k Child, size float32) {
-	ui.Box(c.Key("child-avatar")).Size(size, size).Shrink(0).Children(func() {
+	ui.Box().Key("child-avatar").Style(st.Size(size), st.Shrink(0)).Children(func() {
 		kit.ChildAvatarState(c, k.ID, k.Avatar, size, !k.Unsynced && k.Status.Active())
 	})
 }
@@ -325,11 +322,11 @@ func childStack(c *ui.Context, kids []Child, size float32) {
 	d := rowIcon(size)
 	cell := d + 2*ring
 	ground := theme.Of(c).Background
-	ui.Row(c.Key("child-stack")).Shrink(0).AlignItems(ui.Center).Children(func() {
+	ui.Row().Key("child-stack").Style(st.Shrink(0), st.Align(st.Center)).Children(func() {
 		for i, k := range kids {
-			b := ui.Box(c.Key(cmp.Or(k.Turn, k.ID))).Size(cell, cell).Radius(cell / 2).Background(ground).Center().Shrink(0)
+			b := ui.Box().Key(cmp.Or(k.Turn, k.ID)).Style(st.Size(cell), st.Radius(cell/2), st.Background(ground), st.Align(st.Center), st.Justify(st.Center)).Style(st.Shrink(0))
 			if i > 0 {
-				b.Margin(0, 0, 0, -cell/3)
+				b.Style(st.Margin(0, 0, 0, -cell/3))
 			}
 			b.Children(func() { childAvatar(c, k, d) })
 		}

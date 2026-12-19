@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package kit
 
 import (
@@ -11,88 +9,78 @@ import (
 // Confirmation is a choice presented by the operating system. Button indexes
 // keep the caller's action contract; dismissing the dialog chooses Cancel.
 type Confirmation struct {
-	Title, Message string
-	Buttons        []string
-	Default        int
-	Cancel         int
-	Destructive    []int
+	Title, Message  string
+	Buttons         []string
+	Default, Cancel int
+	Destructive     []int
 }
 
-// ConfirmationPresenter presents a native dialog without blocking construction
-// of a UI frame. The owner must deliver answer on the window's UI thread.
+// ConfirmationPresenter delivers its answer on the window's UI thread.
 type ConfirmationPresenter func(Confirmation, func(answer int))
 
-type confirmationKey struct{}
+var confirmationPresenters = make(map[*ui.Context]ConfirmationPresenter)
 
 // BindConfirmations binds the native window's dialog service before its view.
-// A headless harness leaves this unbound and drives MyGo's in-memory dialog.
+// Headless windows use MyGo's in-window alert.
 func BindConfirmations(c *ui.Context, present ConfirmationPresenter) {
-	*ui.Local(c.Root(), confirmationKey{}, func() ConfirmationPresenter { return nil }) = present
+	confirmationPresenters[c] = present
+	ui.OnCleanup(func() { delete(confirmationPresenters, c) })
 }
 
-type confirmationState struct {
-	request Confirmation
-	pending bool
-	ready   bool
-	answer  int
-	ticket  *bool
+func sameConfirmation(a, b Confirmation) bool {
+	return a.Title == b.Title && a.Message == b.Message && a.Default == b.Default && a.Cancel == b.Cancel &&
+		slices.Equal(a.Buttons, b.Buttons) && slices.Equal(a.Destructive, b.Destructive)
 }
 
-// Close invalidates a response after the owning UI element leaves the frame.
-// MyGo closes element-local values on unmount, including a window's shutdown.
-func (state *confirmationState) Close() error {
-	*state = confirmationState{}
-	return nil
-}
-
-// Confirm keeps AlertDialog's frame-based contract while native windows show an
-// OS dialog. A changed request cannot consume the answer to an older prompt.
-func Confirm(c *ui.Context, open *bool, request Confirmation) int {
-	present := *ui.Local(c.Root(), confirmationKey{}, func() ConfirmationPresenter { return nil })
-	if present == nil {
-		if *open {
-			NoteModal(c)
+// Confirm observes the request only while open. Each request owns its own
+// answer callback; replacing the request or unmounting invalidates it.
+func Confirm(c *ui.Context, open *ui.Signal[bool], request func() Confirmation, answer func(int)) {
+	ui.WatchFunc(func() *Confirmation {
+		if !open.Get() {
+			return nil
 		}
-		answer := ui.AlertDialog(c, open, request.Title, request.Message, request.Buttons...)
-		if answer == ui.AlertDismissed {
-			return request.Cancel
+		r := request()
+		r.Buttons = slices.Clone(r.Buttons)
+		r.Destructive = slices.Clone(r.Destructive)
+		return &r
+	}, func(r, _ *Confirmation) {
+		if r == nil {
+			return
 		}
-		return answer
-	}
-	state := ui.Local(ui.Box(c).Absolute().Size(0, 0), "native-confirmation", func() confirmationState { return confirmationState{} })
-	if !*open {
-		*state = confirmationState{}
-		return -1
-	}
-	NoteModal(c)
-	if state.pending || state.ready {
-		if state.request.Title != request.Title || state.request.Message != request.Message ||
-			state.request.Default != request.Default || state.request.Cancel != request.Cancel ||
-			!slices.Equal(state.request.Buttons, request.Buttons) || !slices.Equal(state.request.Destructive, request.Destructive) {
-			*state = confirmationState{}
-		}
-	}
-	if state.ready {
-		answer := state.answer
-		*state = confirmationState{}
-		*open = false
-		c.Invalidate()
-		return answer
-	}
-	if !state.pending {
-		request.Buttons = slices.Clone(request.Buttons)
-		request.Destructive = slices.Clone(request.Destructive)
-		ticket := new(bool)
-		state.request, state.pending, state.ticket = request, true, ticket
-		present(request, func(answer int) {
-			if state.ticket != ticket || !state.pending {
+		NoteModal(c)
+		live := true
+		ui.OnCleanup(func() { live = false })
+		finish := func(index int) {
+			if !live || !open.Peek() || !sameConfirmation(*r, ui.Untrack(request)) {
 				return
 			}
-			if answer < 0 || answer >= len(request.Buttons) {
-				answer = request.Cancel
+			live = false
+			if index < 0 || index >= len(r.Buttons) {
+				index = r.Cancel
 			}
-			state.answer, state.ready, state.pending = answer, true, false
+			open.Set(false)
+			if answer != nil {
+				answer(index)
+			}
+		}
+		if present := confirmationPresenters[c]; present != nil {
+			present(*r, finish)
+			return
+		}
+		// The alert's own signal distinguishes Escape from a programmatic
+		// close of the owner. A button supplies its index before the watch runs.
+		shown := ui.NewSignal(true)
+		buttons := make([]ui.AlertButton, len(r.Buttons))
+		for i, label := range r.Buttons {
+			buttons[i] = ui.AlertButton{Label: label, Destructive: slices.Contains(r.Destructive, i), OnClick: func() { finish(i) }}
+		}
+		ui.AlertDialog(shown, r.Title, r.Message, buttons...)
+		ui.Watch(shown.Get, func(on, _ bool) {
+			if !on {
+				finish(r.Cancel)
+			}
 		})
-	}
-	return -1
+	}, func(a, b *Confirmation) bool {
+		return a == b || a != nil && b != nil && sameConfirmation(*a, *b)
+	})
 }

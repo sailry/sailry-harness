@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package conversation
 
 import (
@@ -64,19 +62,23 @@ func TestToolTallyNamespacesAndEmptyDetails(t *testing.T) {
 func TestToolGroupRetainsOpenCallAcrossKindChange(t *testing.T) {
 	s := New()
 	calls := []Call{{ID: "a", Name: "read_file", Label: "Read", Detail: "a.go", Output: &Output{Text: "kept output"}}, {ID: "b", Name: "read_file", Label: "Read", Detail: "b.go"}}
-	tester := ui.NewTester(func(c *ui.Context) {
+	projection := ui.NewSignal(0)
+	tester := ui.NewTester(func() {
+		c := ui.Current()
 		theme.Apply(c, "", theme.Light)
-		s.detailedTools(c, calls)
+		ui.DynamicOn(projection.Get, func(int) { s.detailedTools(c, calls) })
 	}, 800, 600)
 	tester.SetLocale("en")
 	tester.SetPreferences(ui.Preferences{ReduceMotion: true})
 	s.setOpen("", "tool-run-a", true)
 	s.setOpen("", "tools-a", true)
+	projection.Set(len(calls))
 	tester.Frame()
 	if !tester.HasText("kept output") {
 		t.Fatalf("missing original call: %q", tester.Texts())
 	}
 	calls = append(calls, Call{ID: "c", Name: "run_command", Label: "Command", Detail: "make test"})
+	projection.Set(len(calls))
 	tester.Frame()
 	if !tester.HasText("kept output") || !tester.HasText("make test") || !s.opened("tool-kind-a") {
 		t.Fatalf("lost open call after adding another tool: %q", tester.Texts())

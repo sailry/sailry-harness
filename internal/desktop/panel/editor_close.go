@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package panel
 
 import (
@@ -11,48 +9,69 @@ import (
 )
 
 func (pr *Project) editorCloseDialog(c *ui.Context) {
-	request := pr.closing
-	if request == nil {
-		return
+	type closing struct {
+		request          *editorCloseRequest
+		saving, writable bool
 	}
-	item := pr.Files.items[request.path]
-	if item == nil {
-		pr.finishEditorClose(request)
-		return
-	}
-	state := item.documentState()
-	if request.saving && !state.saving {
-		request.saving = false
-		if !item.dirty {
+	ui.DynamicOn(func() closing {
+		pr.updates.read()
+		r := pr.closing
+		if r == nil || !r.open {
+			return closing{}
+		}
+		item := pr.Files.items[r.path]
+		return closing{r, item != nil && item.documentState().saving, item != nil && pr.fileWritable(item)}
+	}, func(info closing) {
+		request := info.request
+		if request == nil {
+			return
+		}
+		item := pr.Files.items[request.path]
+		if item == nil {
 			pr.finishEditorClose(request)
 			return
 		}
-	}
-	if state.saving {
-		return
-	}
-	buttons := []string{i18n.T(c, "settings_cancel"), i18n.T(c, "files_discard")}
-	defaultButton := 1
-	if pr.fileWritable(item) && pr.Actions.SaveFile != nil {
-		buttons = append(buttons, i18n.T(c, "files_save"))
-		defaultButton = 2
-	}
-	open := request.open
-	switch kit.Confirm(c.Key("file-close").Key(request), &open, kit.Confirmation{
-		Title:   i18n.T(c, "files_discard_title"),
-		Message: strings.Join([]string{request.path, i18n.T(c, "files_discard_description")}, "\n\n"),
-		Buttons: buttons, Default: defaultButton, Destructive: []int{1},
-	}) {
-	case 0:
-		request.open = false
-	case 1:
-		item.dirty = false
-		pr.finishEditorClose(request)
-	case 2:
-		request.saving = true
-		pr.Actions.SaveFile(c, request.path, item.draftText())
-	}
-	if !request.open && !state.saving && pr.closing == request {
-		pr.closing = nil
-	}
+		state := item.documentState()
+		if request.saving && !state.saving {
+			request.saving = false
+			if !item.dirty {
+				pr.finishEditorClose(request)
+				return
+			}
+		}
+		if state.saving {
+			return
+		}
+		buttons := []string{i18n.T(c, "settings_cancel"), i18n.T(c, "files_discard")}
+		defaultButton := 1
+		if pr.fileWritable(item) && pr.Actions.SaveFile != nil {
+			buttons = append(buttons, i18n.T(c, "files_save"))
+			defaultButton = 2
+		}
+		kit.Confirm(c, ui.NewSignal(true), func() kit.Confirmation {
+			return kit.Confirmation{
+				Title:   i18n.T(c, "files_discard_title"),
+				Message: strings.Join([]string{request.path, i18n.T(c, "files_discard_description")}, "\n\n"),
+				Buttons: buttons, Default: defaultButton, Destructive: []int{1},
+			}
+		}, func(answer int) {
+			if pr.closing != request || !request.open {
+				return
+			}
+			defer pr.Refresh()
+			switch answer {
+			case 0:
+				request.open = false
+			case 1:
+				item.dirty = false
+				pr.finishEditorClose(request)
+			case 2:
+				request.saving = true
+				pr.Actions.SaveFile(c, request.path, item.draftText())
+			}
+			if !request.open && !state.saving && pr.closing == request {
+				pr.closing = nil
+			}
+		})
+	})
 }

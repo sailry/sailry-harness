@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package application
 
 import (
@@ -88,7 +86,8 @@ func TestDesktopProductPresentation(t *testing.T) {
 	if app.Settings.Channel != int(updater.Experience) {
 		t.Fatalf("default channel = %d for %q", app.Settings.Channel, product.Version)
 	}
-	view := ui.NewTester(app.View, 1280, 820)
+	view := ui.NewTester(func() { app.View(ui.Current()) }, 1280, 820)
+	defer view.Close()
 	view.SetLocale("en")
 	view.Frame()
 	if bounds, ok := view.Find(product.Name); !ok || bounds.Y >= shell.HeaderHeight {

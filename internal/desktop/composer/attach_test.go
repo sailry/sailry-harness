@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package composer_test
 
 import (
@@ -40,7 +38,7 @@ func TestAttachAsksTheWindowPicker(t *testing.T) {
 	}
 	press := func(tt *ui.Tester) {
 		b := button(tt).Bounds
-		tt.ClickAt(b.X+b.W/2, b.Y+b.H/2)
+		tt.ClickAt(b.Center())
 		tt.Frame()
 		tt.Frame()
 	}
@@ -70,7 +68,7 @@ func TestAttachAsksTheWindowPicker(t *testing.T) {
 		}
 		tt.Type("@")
 		tt.Frame()
-		if _, ok := tt.AccessByRole(ui.RoleOption, name); !ok {
+		if _, ok := tt.AccessByRole(ui.RoleListItem, name); !ok {
 			t.Fatalf("the @ picker has no Attach files entry: %q", tt.Texts())
 		}
 		tt.Key(0, ui.KeyEnter)

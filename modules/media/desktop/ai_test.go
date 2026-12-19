@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package desktop
 
 import (
@@ -19,6 +17,7 @@ func capabilityPage(t *testing.T, s *settings.State, width int, lang string) *ui
 	s.SetNativePages(shell.Assemble(Register).SettingsPages)
 	s.Open(settings.Media)
 	tt := uitest.Fast(func(c *ui.Context) { i18n.Bind(c, testCatalog); settings.Page(c, s, nil, settings.Look{}) }, width, 850, lang)
+	t.Cleanup(tt.Close)
 	tt.Frame()
 	return tt
 }
@@ -50,28 +49,29 @@ func TestCapabilityRows(t *testing.T) {
 	}
 	click(t, tt, ui.RoleButton, "OCR")
 	for _, id := range []string{"locked", "not-configured", "BAAI/bge-m3"} {
-		if _, ok := tt.AccessByRole(ui.RoleOption, id); ok {
+		if _, ok := tt.AccessByRole(ui.RoleListItem, id); ok {
 			t.Fatal(id)
 		}
 	}
-	click(t, tt, ui.RoleOption, "scan")
+	click(t, tt, ui.RoleListItem, "scan")
 	b := saved.Bindings[protocol.AIOCR]
 	if b.Model != "scan" || b.Provider != p.ID || b.ProviderRevision != 7 || b.Adapter != "auto" || b.AllowBackground || saved.Bindings[protocol.AISpeech].Model != "hidden" {
 		t.Fatal(saved)
 	}
 	v.Bindings = saved.Bindings
 	s.AI.Update(v, []protocol.ConversationProvider{p})
+	s.Refresh()
 	tt.Frame()
 	click(t, tt, ui.RoleButton, "Embeddings")
-	if _, ok := tt.AccessByRole(ui.RoleOption, "image-embedding"); ok {
+	if _, ok := tt.AccessByRole(ui.RoleListItem, "image-embedding"); ok {
 		t.Fatal("image-only model offered for text batches")
 	}
-	click(t, tt, ui.RoleOption, "BAAI/bge-m3")
+	click(t, tt, ui.RoleListItem, "BAAI/bge-m3")
 	if b := saved.Bindings[protocol.AIEmbedding]; b.Model != "BAAI/bge-m3" || b.Dimension != 0 || b.AllowBackground {
 		t.Fatal(saved)
 	}
 	click(t, tt, ui.RoleButton, "OCR")
-	click(t, tt, ui.RoleOption, "Off")
+	click(t, tt, ui.RoleListItem, "Off")
 	if _, ok := saved.Bindings[protocol.AIOCR]; ok {
 		t.Fatal("failed to clear")
 	}
@@ -90,7 +90,7 @@ func TestExtensionCapabilityEditor(t *testing.T) {
 	s.AI.Update(v, []protocol.ConversationProvider{p})
 	tt := capabilityPage(t, s, 720, "en")
 	click(t, tt, ui.RoleButton, "Extract")
-	click(t, tt, ui.RoleOption, "extract-v1")
+	click(t, tt, ui.RoleListItem, "extract-v1")
 	if b := saved.Bindings[k]; b.Adapter != "module:acme" || b.Model != "extract-v1" || b.Provider != p.ID {
 		t.Fatal(saved)
 	}
@@ -121,6 +121,7 @@ func TestCapabilityRowSummaries(t *testing.T) {
 	}
 	p.Revision++
 	s.AI.Update(v, []protocol.ConversationProvider{p})
+	s.Refresh()
 	tt.Frame()
 	if row, ok := tt.AccessByRole(ui.RoleButton, testCatalog.In("zh-CN", "settings_ocr")); !ok || row.Description != testCatalog.In("zh-CN", "media_model_unavailable") {
 		t.Fatal(row)

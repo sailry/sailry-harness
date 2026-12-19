@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package conversation
 
 import (
@@ -20,7 +18,7 @@ func TestUnfinishedTurnOpensAllParts(t *testing.T) {
 		turn := Turn{ID: "t", User: "Go", Reply: Reply{Status: status, Blocks: []Block{read("a", "a.go"), {Kind: TextBlock, Text: "said"}, read("b", "b.go")}},
 			Segments: []Segment{{From: 0, Inputs: []Input{{ID: "t", User: "Go"}}}, {From: 2, Inputs: []Input{{ID: "m", User: "more"}}}}}
 		s := New()
-		tt := ui.NewTester(func(c *ui.Context) { View(c, s, "s", []Turn{turn}, nil, still{}) }, 900, 700)
+		tt := ui.NewTester(func() { c := ui.Current(); View(c, s, "s", []Turn{turn}, nil, still{}) }, 900, 700)
 		tt.SetLocale("en")
 		tt.Frame()
 		wantOpen := status != Completed
@@ -42,7 +40,7 @@ func TestEarlierPartKeepsHeader(t *testing.T) {
 		turn := Turn{ID: "t", User: "Hi", Reply: Reply{Status: Running, Blocks: blocks},
 			Segments: []Segment{{From: 0, Inputs: []Input{{ID: "t", User: "Hi"}}}, {From: from, Inputs: []Input{{ID: "m", User: "day?"}}}}}
 		s := New()
-		tt := ui.NewTester(func(c *ui.Context) { View(c, s, "s", []Turn{turn}, nil, still{}) }, 900, 700)
+		tt := ui.NewTester(func() { c := ui.Current(); View(c, s, "s", []Turn{turn}, nil, still{}) }, 900, 700)
 		tt.SetLocale("en")
 		tt.Frame()
 		texts := tt.Texts()
@@ -53,7 +51,7 @@ func TestEarlierPartKeepsHeader(t *testing.T) {
 			if !tt.HasText("a.go") {
 				t.Fatalf("earlier work folded: %q", tt.Texts())
 			}
-			s.work["work-t-segment-0"] = false
+			s.setWork("s", "work-t-segment-0", false)
 			tt.Frame()
 			if tt.HasText("a.go") {
 				t.Fatalf("earlier work did not fold: %q", tt.Texts())

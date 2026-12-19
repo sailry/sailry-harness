@@ -1,4 +1,4 @@
-//go:build integration && !mygo1
+//go:build integration
 
 package live
 
@@ -30,7 +30,7 @@ func auditSessionOverview(t *testing.T, runtime *Runtime, tester *ui.Tester, ses
 			}
 			return false
 		})
-		tester.ClickAt(button.Bounds.X+button.Bounds.W/2, button.Bounds.Y+button.Bounds.H/2)
+		tester.ClickAt(button.Bounds.Center())
 	}
 	toggleOverview()
 	wait("the Node's conversation inventory", func() bool {

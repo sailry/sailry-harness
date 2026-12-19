@@ -1,14 +1,14 @@
-//go:build !mygo1
-
 package live
 
 import (
 	"testing"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/client"
 	"github.com/sailry/sailry-harness/internal/desktop/conversation"
 	"github.com/sailry/sailry-harness/internal/desktop/kit"
+	"github.com/sailry/sailry-harness/internal/desktop/uitest"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
@@ -38,11 +38,11 @@ func TestConversationRendersCapturedSpeakersOnlyOnTheirReplies(t *testing.T) {
 		}
 	}
 	view := conversation.New()
-	tester := ui.NewTesterWith(func(c *ui.Context) {
+	tester := uitest.New(func(c *ui.Context) {
 		kit.SetPreferences(c, kit.Preferences{})
-		ui.Column(c).Fill().Children(func() { conversation.View(c, view, "session", turns, &conversation.Session{}, referenceViewActions{}) })
-	}, 900, 1100, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
-	tester.SetLocale("en")
+		ui.Column().Style(style.Size(style.Fill)).Children(func() { conversation.View(c, view, "session", turns, &conversation.Session{}, referenceViewActions{}) })
+	}, 900, 1100, 1, "en", ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+	defer tester.Close()
 	tester.Frame()
 	tester.Frame()
 	var bottom float32
@@ -78,11 +78,11 @@ func TestConversationDefaultSpeakerAppliesOnlyToPlainReplies(t *testing.T) {
 		kit.BeamAvatar(c, "sailry-default", size)
 	}
 	view := conversation.New()
-	tester := ui.NewTesterWith(func(c *ui.Context) {
+	tester := uitest.New(func(c *ui.Context) {
 		kit.SetPreferences(c, kit.Preferences{})
-		ui.Column(c).Fill().Children(func() { conversation.View(c, view, "session", turns, &session, referenceViewActions{}) })
-	}, 900, 1100, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
-	tester.SetLocale("en")
+		ui.Column().Style(style.Size(style.Fill)).Children(func() { conversation.View(c, view, "session", turns, &session, referenceViewActions{}) })
+	}, 900, 1100, 1, "en", ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+	defer tester.Close()
 	tester.Frame()
 	tester.Frame()
 	if customAvatarCalls == 0 {
@@ -136,11 +136,11 @@ func TestConversationSpeakerRoleAvatarSurvivesRename(t *testing.T) {
 		}
 		return false
 	}
-	tester := ui.NewTesterWith(func(c *ui.Context) {
+	tester := uitest.New(func(c *ui.Context) {
 		kit.SetPreferences(c, kit.Preferences{})
-		ui.Column(c).Fill().Children(func() { conversation.View(c, view, "session", turns, &session, referenceViewActions{}) })
-	}, 900, 900, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
-	tester.SetLocale("en")
+		ui.Column().Style(style.Size(style.Fill)).Children(func() { conversation.View(c, view, "session", turns, &session, referenceViewActions{}) })
+	}, 900, 900, 1, "en", ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+	defer tester.Close()
 	tester.Frame()
 	tester.Frame()
 	if resolvedByRole == 0 {

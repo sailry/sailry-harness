@@ -1,11 +1,10 @@
-//go:build !mygo1
-
 package sidebar
 
 import (
 	"slices"
 	"testing"
 
+	st "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/icons"
@@ -15,12 +14,13 @@ import (
 
 func TestParentStatusAlignsWithAndWithoutSessions(t *testing.T) {
 	s := New(&viewmodel.Data{}, "")
-	var dots [2]ui.Rect
-	tt := ui.NewTester(func(c *ui.Context) {
-		ui.Column(c).Fill().Children(func() {
+	var marks [2]ui.Element
+	tt := ui.NewTester(func() {
+		c := ui.Current()
+		ui.Column().Style(st.Width(st.Fill), st.Height(st.Fill)).Children(func() {
 			for i, key := range []string{"empty", "expandable"} {
 				row := SectionRow{Key: key, Title: key, Collapsible: true, Trailing: func(c *ui.Context) {
-					dots[i] = ui.Box(c.Key("status")).Size(6, 6).Bounds()
+					marks[i] = ui.Box().Key("status").Style(st.Size(6))
 				}}
 				if i == 1 {
 					row.Children = []SectionRow{{Key: "child", Title: "Session"}}
@@ -31,6 +31,7 @@ func TestParentStatusAlignsWithAndWithoutSessions(t *testing.T) {
 	}, 240, 160)
 	tt.Frame()
 	tt.Frame()
+	dots := [2]ui.Rect{marks[0].Bounds(), marks[1].Bounds()}
 	if dots[0].W == 0 || dots[0].X != dots[1].X {
 		t.Fatalf("status columns do not align: %+v", dots)
 	}
@@ -70,6 +71,7 @@ func TestNativeSectionsAndNewSessionMenu(t *testing.T) {
 	s.NewSessionEntries = func(*ui.Context) []NewSessionEntry {
 		return []NewSessionEntry{{Key: "task", Icon: icons.Plus, Label: "New task", Run: func() { ran = "task" }}}
 	}
+	s.Refresh()
 	tt.Frame()
 
 	var lastY float32
@@ -125,7 +127,7 @@ func TestNativeSectionEmptyContentFollowsItsRows(t *testing.T) {
 	s := New(&viewmodel.Data{}, "")
 	var rows []SectionRow
 	s.Sections = func(*ui.Context) []Section {
-		return []Section{{Key: "catalog", Title: "Catalog", Rows: rows, Empty: func(c *ui.Context) { ui.Text(c, "Add an entry") }}}
+		return []Section{{Key: "catalog", Title: "Catalog", Rows: rows, Empty: func(c *ui.Context) { ui.Text("Add an entry") }}}
 	}
 	tt := selectionTester(s)
 	tt.Frame()
@@ -133,6 +135,7 @@ func TestNativeSectionEmptyContentFollowsItsRows(t *testing.T) {
 		t.Fatal("empty section missing its content")
 	}
 	rows = []SectionRow{{Key: "one", Title: "Entry one"}}
+	s.Refresh()
 	tt.Frame()
 	if tt.HasText("Add an entry") || !tt.HasText("Entry one") {
 		t.Fatal("populated section retained its empty state")
@@ -172,7 +175,7 @@ func TestContactAndProjectSessionTreeLayout(t *testing.T) {
 	tt := selectionTester(s)
 	bounds := func(name string) ui.Rect {
 		t.Helper()
-		item, ok := tt.Access(name)
+		item, ok := tt.AccessNamed(name)
 		if !ok {
 			t.Fatalf("missing %q in %v", name, tt.Texts())
 		}
@@ -193,7 +196,7 @@ func TestContactAndProjectSessionTreeLayout(t *testing.T) {
 			t.Fatal(err)
 		}
 		tt.Frame()
-		if _, ok := tt.Access(pair[1]); ok || bounds(pair[0]) != parent {
+		if _, ok := tt.AccessNamed(pair[1]); ok || bounds(pair[0]) != parent {
 			t.Errorf("%q moved when folded: %v -> %v", pair[0], parent, bounds(pair[0]))
 		}
 		if err := tt.Click(pair[0]); err != nil {
@@ -213,7 +216,7 @@ func TestSingleHostRemainsBelowSessionList(t *testing.T) {
 	var opened string
 	s.Sample.OpenHost = func(id string) { opened = id }
 	tt := selectionTester(s)
-	tt.SetSize(220, 250)
+	tt.Resize(220, 250)
 	tt.Frame()
 	footer, ok := tt.AccessByRole(ui.RoleButton, "My device")
 	if !ok || footer.Description != "" || footer.Bounds.Y+footer.Bounds.H > 250 {
@@ -222,6 +225,7 @@ func TestSingleHostRemainsBelowSessionList(t *testing.T) {
 	for _, id := range []string{"a", "b", "c", "d", "e", "f"} {
 		s.Data.Projects = append(s.Data.Projects, &viewmodel.Project{ID: id, Name: id})
 	}
+	s.Refresh()
 	tt.Frame()
 	after, ok := tt.AccessByRole(ui.RoleButton, "My device")
 	if !ok || after.Bounds != footer.Bounds {

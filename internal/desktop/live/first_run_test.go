@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package live
 
 import (
@@ -30,6 +28,7 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/settings"
 	"github.com/sailry/sailry-harness/internal/desktop/shell"
 	"github.com/sailry/sailry-harness/internal/desktop/testplugin"
+	"github.com/sailry/sailry-harness/internal/desktop/uitest"
 	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
 	"github.com/sailry/sailry-harness/internal/link"
 	"github.com/sailry/sailry-harness/internal/node"
@@ -123,67 +122,49 @@ func (t firstRunTransport) Dispatch(ctx context.Context, request protocol.Reques
 	return admission, nil
 }
 
-// liveWindow shows a Runtime's window in a Tester the way the display would:
-// a frame only when one was asked for, by the Runtime (asked) or by the view.
+// liveWindow tracks runtime requests as well as work posted to the mounted window.
 type liveWindow struct {
 	tester *ui.Tester
 	asked  *atomic.Bool
 	flying *atomic.Int64
 }
 
-// run shows the window for d of real time, the window's clock moving 16 ms
-// each 5 ms, and returns the frames drawn. It is for what must be seen not
-// to happen: nothing ends it early.
+// run counts requested frames throughout d. Sample before stepping: Frame
+// consumes pending posts and requests, and advances the clock by 16 ms.
 func (w liveWindow) run(d time.Duration) int {
 	frames := 0
 	for end := time.Now().Add(d); time.Now().Before(end); time.Sleep(5 * time.Millisecond) {
-		w.tester.Advance(16 * time.Millisecond)
-		if w.asked.Swap(false) || w.tester.FramePending() {
-			w.tester.Frame()
+		if w.asked.Swap(false) || w.tester.FrameRequested() {
 			frames++
 		}
+		w.tester.Frame()
 	}
 	return frames
 }
 
-// frame draws a frame of the window once what moves in it has arrived. The
-// Tester's clock stands still while it draws, so a motion under way would
-// have Frame, and every event after it, draw its twenty frames of one
-// instant: the clock moves on a refresh at a time until the view asks for no
-// further frame, for at most liveMotion.
+// frame advances pending motion before flushing posted window work.
 func (w liveWindow) frame() {
-	for moved := time.Duration(0); moved < liveMotion && w.tester.FramePending(); moved += liveRefresh {
-		w.tester.Advance(liveRefresh)
+	for moved := time.Duration(0); moved < liveMotion && w.tester.FrameRequested(); moved += liveRefresh {
+		w.tester.Frame()
 	}
 	w.tester.Frame()
 }
 
-// liveRefresh is a little over a refresh of the Tester's display, so each
-// step draws the frame that is due; liveMotion is longer than the motions of
-// the shell and its menus and shorter than a tooltip's delay.
+// liveMotion outlasts shell and menu motions but not the tooltip delay.
 const (
-	liveRefresh = 17 * time.Millisecond
+	liveRefresh = 16 * time.Millisecond
 	liveMotion  = 400 * time.Millisecond
 )
 
-// rest shows the window until it is at rest, for at most limit: the Node has
-// answered every command and the Runtime has asked for no frame for
-// liveQuiet of real time. The window's clock moves on by limit at most, a
-// refresh at a time, which draws the frames the view itself asks for when
-// they are due; a frame is forced only for what the Runtime asked. A view
-// that never stops moving is so shown for limit of its own clock and not
-// redrawn twenty times an instant for limit of real time.
+// rest waits for a quiet window, advancing motion for at most limit.
 func (w liveWindow) rest(limit time.Duration) {
 	start := time.Now()
 	calm, clock := start, limit
 	for {
-		if clock > 0 {
-			w.tester.Advance(16 * time.Millisecond)
-			clock -= 16 * time.Millisecond
-		}
-		working := w.asked.Swap(false)
-		if working {
+		working := w.asked.Swap(false) || w.tester.FrameRequested()
+		if working || clock > 0 {
 			w.tester.Frame()
+			clock -= liveRefresh
 		}
 		now := time.Now()
 		if working || w.flying.Load() > 0 {
@@ -192,7 +173,7 @@ func (w liveWindow) rest(limit time.Duration) {
 		if now.Sub(start) >= limit {
 			return
 		}
-		if clock > 0 && w.tester.FramePending() {
+		if clock > 0 && w.tester.FrameRequested() {
 			continue // the view moves: on to its next frame
 		}
 		if now.Sub(calm) >= liveQuiet {
@@ -209,6 +190,13 @@ func (w liveWindow) rest(limit time.Duration) {
 func liveTesterOptions(shots string) ui.TesterOptions {
 	quiet := os.Getenv(shots) == ""
 	return ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: quiet, ReduceMotion: quiet}}
+}
+
+func liveWindowScale(shots string) float32 {
+	if os.Getenv(shots) == "" {
+		return uitest.Scale
+	}
+	return 1
 }
 
 // liveTesterScale reduces software raster work for text and control checks.
@@ -269,12 +257,11 @@ func firstRun(t *testing.T) {
 	var asked atomic.Bool
 	r.SetUpdate(func(func()) { asked.Store(true) })
 	var view *ui.Context
-	tester := ui.NewTesterWith(func(c *ui.Context) {
+	tester := uitest.New(func(c *ui.Context) {
 		view = c
 		r.App.View(c)
-	}, 1280, 820, liveTesterOptions("SAILRY_UI_SHOTS"))
-	tester.SetLocale("en")
-	liveTesterScale(tester, "SAILRY_UI_SHOTS")
+	}, 1280, 820, liveWindowScale("SAILRY_UI_SHOTS"), "en", liveTesterOptions("SAILRY_UI_SHOTS"))
+	defer tester.Close()
 	text := func(key string) string { return catalog.In("en", key) }
 	sent := func() []string {
 		mu.Lock()
@@ -295,6 +282,7 @@ func firstRun(t *testing.T) {
 	window := liveWindow{tester: tester, asked: &asked, flying: &flying}
 	run := window.run
 	settle := func() {
+		r.App.Notify()
 		for range 2 {
 			r.workers.Wait()
 			window.frame()
@@ -319,9 +307,7 @@ func firstRun(t *testing.T) {
 			run(100 * time.Millisecond)
 		}
 		full()
-		for range 480 {
-			tester.Advance(17 * time.Millisecond)
-		}
+		tester.Advance(8 * time.Second)
 		full()
 		return run(250 * time.Millisecond)
 	}
@@ -355,9 +341,7 @@ func firstRun(t *testing.T) {
 
 	// Idle: no frame is asked for and no command is sent.
 	before := len(sent())
-	for range 80 {
-		tester.Advance(16 * time.Millisecond)
-	}
+	tester.Advance(80 * liveRefresh)
 	if frames := run(200 * time.Millisecond); frames > 2 {
 		t.Fatalf("the idle window redrew %d times", frames)
 	}
@@ -370,7 +354,7 @@ func firstRun(t *testing.T) {
 	if b := newChat.Bounds; !found || b.X < shell.RailWidth || b.X+b.W > shell.RailWidth+r.App.NavWidth || b.Y <= shell.HeaderHeight {
 		t.Fatalf("no New session button in the sidebar: %+v", newChat)
 	}
-	tester.ClickAt(newChat.Bounds.X+newChat.Bounds.W/2, newChat.Bounds.Y+newChat.Bounds.H/2)
+	tester.ClickAt(ui.Point{X: newChat.Bounds.X + newChat.Bounds.W/2, Y: newChat.Bounds.Y + newChat.Bounds.H/2})
 	settle()
 	if r.App.Sidebar.Selected != draft || len(r.App.Data.Unassigned) != 1 || count("create_session") != 0 || len(controller.Snapshot().Sessions) != 0 {
 		t.Fatalf("New session stacked a draft or created a session: selected %q, %d conversations", r.App.Sidebar.Selected, len(r.App.Data.Unassigned))
@@ -437,10 +421,17 @@ func firstRun(t *testing.T) {
 
 	// New session keeps a tab, which protects even an empty draft. Release
 	// the tab before testing whether the input alone survives navigation.
+	// The disabled Send click above can leave focus outside the main pane.
+	if err := tester.Click(text("composer")); err != nil {
+		t.Fatal(err)
+	}
+	if !tester.Focused(text("composer")) {
+		t.Fatal("the draft did not take keyboard focus before Close Tab")
+	}
 	tester.Key(ui.Cmd, ui.KeyW)
 	settle()
 	if len(r.App.Prefs().Tabs) != 0 || r.App.Sidebar.Selected != draft || comp.Draft != "hello" {
-		t.Fatal("closing the last tab changed the active draft or retained its tab")
+		t.Fatalf("closing the last tab: tabs=%v selected=%q want=%q draft=%q", r.App.Prefs().Tabs, r.App.Sidebar.Selected, draft, comp.Draft)
 	}
 	r.App.Navigate(shell.SettingsPage)
 	settle()
@@ -493,7 +484,7 @@ func firstRun(t *testing.T) {
 	}
 	press := func() {
 		info := update()
-		tester.ClickAt(info.Bounds.X+info.Bounds.W/2, info.Bounds.Y+info.Bounds.H/2)
+		tester.ClickAt(ui.Point{X: info.Bounds.X + info.Bounds.W/2, Y: info.Bounds.Y + info.Bounds.H/2})
 		tester.Frame()
 		// The held refresh is not in flight for rest: this ends once the
 		// press has been drawn and nothing else arrives.
@@ -591,7 +582,7 @@ func firstRunChinese(t *testing.T, r *Runtime, tester *ui.Tester, catalog *i18n.
 		return info
 	}
 	click := func(info ui.AccessInfo) {
-		tester.ClickAt(info.Bounds.X+info.Bounds.W/2, info.Bounds.Y+info.Bounds.H/2)
+		tester.ClickAt(ui.Point{X: info.Bounds.X + info.Bounds.W/2, Y: info.Bounds.Y + info.Bounds.H/2})
 		settle()
 	}
 
@@ -723,9 +714,9 @@ func firstRunChinese(t *testing.T, r *Runtime, tester *ui.Tester, catalog *i18n.
 	}
 	translated("the providers' settings", "Sailry", "SSH", "Git", "Bot", "Bots", zh("settings_group_ai"), zh("settings_ocr"))
 	// Tall enough for the empty list under the model data.
-	tester.SetSize(1280, 1100)
+	tester.Resize(1280, 1100)
 	shots("settings-providers-empty")
-	tester.SetSize(1280, 820)
+	tester.Resize(1280, 820)
 	firstRunConnectors(t, r, tester, zh, settle, sent, shots)
 	firstRunLocation(t, r, tester, zh, settle, shots)
 	firstRunProjects(t, r, tester, zh, settle, sent, shots, hold, flying, resourceClients)
@@ -751,7 +742,7 @@ func firstRunProjects(t *testing.T, r *Runtime, tester *ui.Tester, zh func(strin
 		all := tester.AccessAll()
 		for i := len(all) - 1; i >= 0; i-- {
 			if all[i].Role == ui.RoleButton && all[i].Name == name {
-				tester.ClickAt(all[i].Bounds.X+all[i].Bounds.W/2, all[i].Bounds.Y+all[i].Bounds.H/2)
+				tester.ClickAt(ui.Point{X: all[i].Bounds.X + all[i].Bounds.W/2, Y: all[i].Bounds.Y + all[i].Bounds.H/2})
 				settle()
 				return
 			}
@@ -764,7 +755,7 @@ func firstRunProjects(t *testing.T, r *Runtime, tester *ui.Tester, zh func(strin
 		if !ok {
 			t.Fatalf("no %q field: %q", name, tester.Texts())
 		}
-		tester.ClickAt(info.Bounds.X+info.Bounds.W/2, info.Bounds.Y+info.Bounds.H/2)
+		tester.ClickAt(ui.Point{X: info.Bounds.X + info.Bounds.W/2, Y: info.Bounds.Y + info.Bounds.H/2})
 		settle()
 	}
 	stored := func(name string) (protocol.Project, bool) {
@@ -789,7 +780,7 @@ func firstRunProjects(t *testing.T, r *Runtime, tester *ui.Tester, zh func(strin
 		t.Helper()
 		for _, info := range tester.AccessAll() {
 			if b := info.Bounds; info.Name == name && b.X >= shell.RailWidth && b.X+b.W <= shell.RailWidth+shell.NavWidth {
-				tester.RightClickAt(b.X+b.W/2, b.Y+b.H/2)
+				tester.RightClickAt(ui.Point{X: b.X + b.W/2, Y: b.Y + b.H/2})
 				settle()
 				return
 			}
@@ -825,7 +816,7 @@ func firstRunProjects(t *testing.T, r *Runtime, tester *ui.Tester, zh func(strin
 		t.Fatalf("the draft's appearance is %q %q", draft.Icon, draft.Color)
 	}
 	card, ok := tester.AccessByRole(ui.RoleButton, zh("directory_title"))
-	if !ok || !tester.DropFiles(card.Bounds.X+8, card.Bounds.Y+8, root) {
+	if !ok || !tester.DropFiles(ui.Point{X: card.Bounds.X + 8, Y: card.Bounds.Y + 8}, root) {
 		t.Fatal("the local project card did not accept a directory")
 	}
 	settle()
@@ -851,12 +842,12 @@ func firstRunProjects(t *testing.T, r *Runtime, tester *ui.Tester, zh func(strin
 	}
 	press(zh("directory_filter")) // the field's clear button
 	// The hidden-files toggle is an item of the header's More menu.
-	choose := func(name string, roles ...ui.Role) {
+	choose := func(name string, roles ...ui.AccessRole) {
 		t.Helper()
 		all := tester.AccessAll()
 		for i := len(all) - 1; i >= 0; i-- {
 			if all[i].Name == name && slices.Contains(roles, all[i].Role) {
-				tester.ClickAt(all[i].Bounds.X+all[i].Bounds.W/2, all[i].Bounds.Y+all[i].Bounds.H/2)
+				tester.ClickAt(ui.Point{X: all[i].Bounds.X + all[i].Bounds.W/2, Y: all[i].Bounds.Y + all[i].Bounds.H/2})
 				settle()
 				return
 			}
@@ -895,7 +886,7 @@ func firstRunProjects(t *testing.T, r *Runtime, tester *ui.Tester, zh func(strin
 	all := tester.AccessAll()
 	for i := len(all) - 1; i >= 0; i-- {
 		if all[i].Role == ui.RoleButton && all[i].Name == zh("settings_save") {
-			tester.ClickAt(all[i].Bounds.X+all[i].Bounds.W/2, all[i].Bounds.Y+all[i].Bounds.H/2)
+			tester.ClickAt(ui.Point{X: all[i].Bounds.X + all[i].Bounds.W/2, Y: all[i].Bounds.Y + all[i].Bounds.H/2})
 			break
 		}
 	}
@@ -1087,11 +1078,11 @@ func firstRunLocation(t *testing.T, r *Runtime, tester *ui.Tester, zh func(strin
 		if len(bar) == 0 {
 			t.Fatalf("no location control: %q", tester.Texts())
 		}
-		tester.ClickAt(bar[0].Bounds.X+bar[0].Bounds.W/2, bar[0].Bounds.Y+bar[0].Bounds.H/2)
+		tester.ClickAt(ui.Point{X: bar[0].Bounds.X + bar[0].Bounds.W/2, Y: bar[0].Bounds.Y + bar[0].Bounds.H/2})
 		settle()
-		for _, role := range []ui.Role{ui.RoleMenuItem, ui.RoleMenuItemCheckBox, ui.RoleMenuItemRadio} {
+		for _, role := range []ui.AccessRole{ui.RoleMenuItem, ui.RoleMenuItemCheckBox, ui.RoleMenuItemRadio} {
 			if item, ok := tester.AccessByRole(role, project); ok {
-				tester.ClickAt(item.Bounds.X+item.Bounds.W/2, item.Bounds.Y+item.Bounds.H/2)
+				tester.ClickAt(ui.Point{X: item.Bounds.X + item.Bounds.W/2, Y: item.Bounds.Y + item.Bounds.H/2})
 				settle()
 				settle()
 				return
@@ -1168,7 +1159,7 @@ func firstRunConnectors(t *testing.T, r *Runtime, tester *ui.Tester, zh func(str
 		}
 		var menus []ui.AccessInfo
 		for _, info := range tester.AccessAll() {
-			if info.Name == zh("more") {
+			if info.Name == zh("more") && (info.Role == ui.RoleMenuButton || info.Role == ui.RoleButton && info.Disabled) {
 				menus = append(menus, info)
 			}
 		}
@@ -1178,7 +1169,7 @@ func firstRunConnectors(t *testing.T, r *Runtime, tester *ui.Tester, zh func(str
 		if menus[row].Disabled {
 			return nil
 		}
-		tester.ClickAt(menus[row].Bounds.X+menus[row].Bounds.W/2, menus[row].Bounds.Y+menus[row].Bounds.H/2)
+		tester.ClickAt(ui.Point{X: menus[row].Bounds.X + menus[row].Bounds.W/2, Y: menus[row].Bounds.Y + menus[row].Bounds.H/2})
 		settle()
 		for _, info := range tester.AccessAll() {
 			if info.Role == ui.RoleMenuItem {
@@ -1206,7 +1197,7 @@ func firstRunConnectors(t *testing.T, r *Runtime, tester *ui.Tester, zh func(str
 		if !slices.Equal(listed, labels) || target == nil {
 			t.Fatalf("the menu of %q lists %q, want %q with %q", name, listed, labels, zh(item))
 		}
-		tester.ClickAt(target.Bounds.X+target.Bounds.W/2, target.Bounds.Y+target.Bounds.H/2)
+		tester.ClickAt(ui.Point{X: target.Bounds.X + target.Bounds.W/2, Y: target.Bounds.Y + target.Bounds.H/2})
 		settle()
 	}
 	press := func(name string) {
@@ -1221,7 +1212,7 @@ func firstRunConnectors(t *testing.T, r *Runtime, tester *ui.Tester, zh func(str
 		if info == nil {
 			t.Fatalf("no %q button: %q", name, tester.Texts())
 		}
-		tester.ClickAt(info.Bounds.X+info.Bounds.W/2, info.Bounds.Y+info.Bounds.H/2)
+		tester.ClickAt(ui.Point{X: info.Bounds.X + info.Bounds.W/2, Y: info.Bounds.Y + info.Bounds.H/2})
 		settle()
 	}
 	// field is the text of the last text field named name.
@@ -1236,7 +1227,7 @@ func firstRunConnectors(t *testing.T, r *Runtime, tester *ui.Tester, zh func(str
 	dismiss := func() {
 		// Toasts close on their own now. Move away from the toast stack so its
 		// hover pause cannot keep an earlier failure in the next assertion.
-		tester.Move(1, 1)
+		tester.MoveTo(ui.Point{X: 1, Y: 1})
 		tester.Advance(6 * time.Second)
 		tester.Frame()
 		settle()

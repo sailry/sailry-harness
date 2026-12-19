@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package settings
 
 import (
@@ -23,8 +21,9 @@ func TestOfficialPluginVersionHistory(t *testing.T) {
 	s := New()
 	var selectedID, selectedVersion string
 	s.PackageActions = &PackageActions{PluginVersion: func(id, version string) { selectedID, selectedVersion = id, version }}
-	tt := ui.NewTesterWith(func(c *ui.Context) { pluginVersions(c, s, &pk) }, 800, 1000, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
+	tt := ui.NewTesterWith(func() { c := ui.Current(); pluginVersions(c, s, &pk) }, 800, 1000, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
 	tt.SetLocale("en")
+	s.Refresh()
 	tt.Frame()
 	for _, text := range []string{"Future release notes", "Compatible release notes", "Current release notes", "Historical release notes", "Withdrawn release notes",
 		i18n.In("en", "plugins_version_current"), i18n.In("en", "plugins_version_pinned"), i18n.In("en", "plugins_version_withdrawn"),
@@ -46,21 +45,25 @@ func TestOfficialPluginVersionHistory(t *testing.T) {
 		t.Fatal("pinning prevents an explicit historical switch")
 	}
 	clickButton(t, tt, action+" 1.1.0")
+	s.Refresh()
 	tt.Frame()
 	if selectedVersion != "" {
 		t.Fatal("a press switched without its confirmation")
 	}
 	clickButton(t, tt, action)
+	s.Refresh()
 	tt.Frame()
 	if selectedID != "notes" || selectedVersion != "1.1.0" {
 		t.Fatalf("historical switch selected %q at %q", selectedID, selectedVersion)
 	}
 	s.SetBusy(BusyPackage+pk.ID, true)
+	s.Refresh()
 	tt.Frame()
 	if button := findButton(t, tt, action+" 1.3.0"); !button.Disabled || !button.Busy {
 		t.Error("a pending switch leaves another version active")
 	}
 	pk.Official = false
+	s.Refresh()
 	tt.Frame()
 	if _, exists := tt.AccessByRole(ui.RoleButton, action+" 1.1.0"); exists {
 		t.Error("a third-party package offers an official historical switch")
@@ -72,8 +75,9 @@ func TestPluginPinAndFollow(t *testing.T) {
 	pk := preview.Package{ID: "notes", Name: "Notes", Version: "1.2.0", Official: true, Installed: true, Pinned: true, UpdateAvailable: true}
 	s.Packages = []preview.Package{pk}
 	d := &Detail{Kind: DetailPlugin, ID: pk.ID}
-	tt := ui.NewTesterWith(func(c *ui.Context) { pluginDetails(c, s, &pk, d) }, 800, 1000, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
+	tt := ui.NewTesterWith(func() { c := ui.Current(); pluginDetails(c, s, &pk, d) }, 800, 1000, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
 	tt.SetLocale("en")
+	s.Refresh()
 	tt.Frame()
 	if !tt.HasText(i18n.In("en", "plugins_fixed_version", "version", pk.Version)) || Update(&pk) {
 		t.Fatal("a pinned package does not show its fixed version or still offers updates")
@@ -82,6 +86,7 @@ func TestPluginPinAndFollow(t *testing.T) {
 		t.Fatal("overview duplicates the package menu action")
 	}
 	pk.Pinned = false
+	s.Refresh()
 	tt.Frame()
 	if !tt.HasText(i18n.In("en", "plugins_following_versions")) || !Update(&pk) {
 		t.Fatal("following does not show its state or actionable Node update")
@@ -108,8 +113,9 @@ func TestPluginDetailsCombinedOverviewAndVersionsTabs(t *testing.T) {
 		Versions:    []preview.PackageVersion{{Version: "0.1.8", Compatible: true, Notes: "Declare OAuth presets"}},
 	}
 	d := &Detail{Kind: DetailPlugin, ID: pk.ID}
-	tt := ui.NewTesterWith(func(c *ui.Context) { pluginDetails(c, s, &pk, d) }, 800, 1000, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
+	tt := ui.NewTesterWith(func() { c := ui.Current(); pluginDetails(c, s, &pk, d) }, 800, 1000, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
 	tt.SetLocale("en")
+	s.Refresh()
 	tt.Frame()
 	titleRect, okTitle := tt.Find(pk.Name)
 	descRect, okDesc := tt.Find(pk.Description)
@@ -130,6 +136,7 @@ func TestPluginDetailsCombinedOverviewAndVersionsTabs(t *testing.T) {
 
 	pk.Tools = []string{"run_query"}
 	pk.Skills = []string{"SQL Helper"}
+	s.Refresh()
 	tt.Frame()
 	for _, want := range []string{i18n.In("en", "market_details_contents"), i18n.In("en", "market_details_tools"), "run_query", i18n.In("en", "market_details_skills"), "SQL Helper"} {
 		if !tt.HasText(want) {
@@ -138,6 +145,7 @@ func TestPluginDetailsCombinedOverviewAndVersionsTabs(t *testing.T) {
 	}
 
 	d.Tab = 1
+	s.Refresh()
 	tt.Frame()
 	if !tt.HasText("Declare OAuth presets") {
 		t.Fatalf("versions tab missing release notes: %q", tt.Texts())

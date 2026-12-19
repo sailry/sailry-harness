@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package live
 
 import (
@@ -8,6 +6,7 @@ import (
 	"fmt"
 	"sync"
 
+	sty "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/kit"
 	"github.com/sailry/sailry-harness/internal/desktop/plugins"
@@ -15,7 +14,9 @@ import (
 )
 
 type pluginNativeArtifact struct {
+	visits   int
 	revision *uint32
+	cancel   context.CancelFunc
 	cursor   string
 	content  *protocol.ArtifactContent
 	pending  bool
@@ -219,43 +220,73 @@ func (state *pluginNativeState) renderArtifact(view *ui.Context, element plugins
 	if err != nil {
 		return ui.Element{}, err
 	}
-	mounted := state.artifactViews[identity]
 	if !suspended {
 		state.startArtifactWatch()
-		state.artifactWatch.mu.Lock()
-		cursor := state.artifactWatch.cursor
-		state.artifactWatch.mu.Unlock()
-		if mounted == nil || !pluginNativeRevisionEqual(mounted.revision, revision) || revision == nil && mounted.cursor != cursor {
-			mounted = &pluginNativeArtifact{revision: revision, cursor: cursor, pending: true}
-			state.artifactViews[identity] = mounted
-			state.runtime.async(func() {
-				content, err := state.readArtifact(state.native.Context, id, revision)
-				state.post(func(*ui.Context) {
-					if state.artifactViews[identity] == mounted {
+	}
+	region := ui.Column().Key(identity).Style(sty.Size(sty.Fill), sty.MinWidth(0), sty.MinHeight(0)).Disabled(suspended)
+	region.Children(func() {
+		ui.DynamicOn(func() string {
+			if revision != nil || state.native.Suspended() {
+				return ""
+			}
+			state.runtime.App.Observe()
+			state.artifactWatch.mu.Lock()
+			defer state.artifactWatch.mu.Unlock()
+			return state.artifactWatch.cursor
+		}, func(cursor string) {
+			mounted := state.artifactViews[identity]
+			if !state.native.Suspended() && (mounted == nil || !pluginNativeRevisionEqual(mounted.revision, revision) || revision == nil && mounted.cursor != cursor) {
+				ctx, cancel := context.WithCancel(state.native.Context)
+				mounted = &pluginNativeArtifact{revision: revision, cursor: cursor, pending: true, cancel: cancel}
+				state.artifactViews[identity] = mounted
+				if !state.runtime.async(func() {
+					content, err := state.readArtifact(ctx, id, revision)
+					state.post(func(*ui.Context) {
+						if ctx.Err() != nil || state.artifactViews[identity] != mounted {
+							return
+						}
 						mounted.pending, mounted.err = false, err
 						if err == nil {
 							mounted.content = &content
 						}
-					}
-				})
+						state.runtime.App.Notify()
+					})
+				}) {
+					mounted.pending = false
+					mounted.err = pluginNativeFault(protocol.ErrorCodeUnavailable, "artifact read is unavailable")
+				}
+			}
+			if mounted == nil {
+				return
+			}
+			mounted.visits++
+			ui.OnCleanup(func() {
+				mounted.visits--
+				if mounted.visits > 0 {
+					return
+				}
+				if mounted.cancel != nil {
+					mounted.cancel()
+				}
+				if state.artifactViews[identity] == mounted && !state.native.Suspended() {
+					delete(state.artifactViews, identity)
+				}
 			})
-		}
-	} else if mounted == nil {
-		return ui.Box(view).Size(0, 0), nil
-	}
-	if mounted.err != nil {
-		return ui.Element{}, mounted.err
-	}
-	if mounted.pending || mounted.content == nil {
-		return ui.Row(view).Fill().Center().Children(func() { kit.Loader(view, 20) }), nil
-	}
-	rendered := false
-	region := ui.Column(view).Fill().MinWidth(0).MinHeight(0).Disabled(suspended).Children(func() {
-		rendered = state.runtime.attachments.native.DocumentView(view, documentSource{content: *mounted.content, owner: state.runtime, conversation: state.resource.session})
+			ui.DynamicOn(func() bool { state.runtime.App.Observe(); return mounted.pending }, func(pending bool) {
+				if pending {
+					ui.Row().Style(sty.Size(sty.Fill), sty.Align(sty.Center), sty.Justify(sty.Center)).Children(func() { kit.Loader(view, 20) })
+					return
+				}
+				if mounted.err != nil {
+					state.runtime.Report(mounted.err)
+					return
+				}
+				if mounted.content == nil || !state.runtime.attachments.native.DocumentView(view, documentSource{content: *mounted.content, owner: state.runtime, conversation: state.resource.session}) {
+					state.runtime.Report(pluginNativeFault(protocol.ErrorCodeUnavailable, "native artifact surface is unavailable"))
+				}
+			})
+		})
 	})
-	if !rendered {
-		return ui.Element{}, pluginNativeFault(protocol.ErrorCodeUnavailable, "native artifact surface is unavailable")
-	}
 	return region, nil
 }
 

@@ -1,11 +1,10 @@
-//go:build !mygo1
-
 package shell
 
 import (
 	"maps"
 	"slices"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/icons"
@@ -159,186 +158,269 @@ func (a *App) openFeature(c *ui.Context, id string) {
 // in their order and More at the top; notifications, search and
 // settings at the bottom. The frame gives its width in content DIPs.
 func (a *App) rail(c *ui.Context, width float32) {
-	ui.Column(c.Key("rail")).Width(width).Shrink(0).Padding(8, 0).Gap(8).AlignItems(ui.Center).Children(func() {
-		position := 0
-		for f := range a.pinnedFeatures {
-			label := i18n.T(c, f.Label)
-			btn := RailChosen(c, kit.IconButtonPlaced(c.Key(f.ID), f.Icon, label, RailButton, a.feature() == f.ID, kit.Right), a.feature() == f.ID).OnClick(func() { a.openFeature(c, f.ID) })
-			if hint := a.railHint(position); hint != "" {
-				kit.ShortcutBadge(c, btn, hint)
-			} else if page := a.pageForFeature(f.ID); page != nil && a.pageRailUnread(c, page.Page) > 0 {
+	ui.Column().Key("rail").Style(style.Width(func() float32 {
+		if w := a.layout().rail; w > 0 {
+			return w
+		}
+		return width
+	}), style.Shrink(0), style.Padding(8, 0), style.Gap(8), style.Align(style.Center)).Children(func() {
+		type destination struct {
+			Feature
+			selected, unread bool
+			hint, name       string
+		}
+		pinned := ui.NewMemoFunc(func() []destination {
+			a.Observe()
+			var out []destination
+			for f := range a.pinnedFeatures {
+				item := destination{Feature: f, selected: a.feature() == f.ID, hint: a.railHint(len(out)), name: i18n.T(c, f.Label)}
+				if page := a.pageForFeature(f.ID); page != nil {
+					item.unread = a.pageRailUnread(c, page.Page) > 0
+				}
+				out = append(out, item)
+			}
+			return out
+		}, slices.Equal[[]destination])
+		ui.For(pinned, func(f destination) string { return f.ID }, func(f destination) {
+			btn := RailChosen(c, kit.IconButtonPlaced(c, f.Icon, f.name, RailButton, f.selected, kit.Right).Key(f.ID), f.selected).OnClick(a.action(func() { a.openFeature(c, f.ID) }))
+			if f.hint != "" {
+				kit.ShortcutBadge(c, btn, f.hint)
+			} else if f.unread {
 				drawRailDot(c, btn)
 			}
-			position++
-		}
-		a.moreButton(c, a.railHint(position))
-		ui.Spacer(c)
-		railSlotCtx := RailSlotContext{
-			ButtonSize:   RailButton,
-			OpenSettings: func(sec settings.Section) { a.Settings.Open(sec); a.Navigate(SettingsPage) },
-			OpenWelcome:  func() { a.Welcome.Open = true },
+		})
+		a.moreButton(c)
+		ui.Spacer()
+		ctx := RailSlotContext{ButtonSize: RailButton,
+			OpenSettings: func(sec settings.Section) { a.Settings.Open(sec); a.Navigate(SettingsPage); a.Notify() },
+			OpenWelcome:  a.action(func() { a.Welcome.SetOpen(true) }),
 		}
 		for _, slot := range a.RailBottomSlots {
 			if slot.Order < 0 && slot.Render != nil {
-				slot.Render(c.Key("rail-slot-"+slot.ID), railSlotCtx)
+				slot.Render(c, ctx)
 			}
 		}
-		if transfers.Visible(a.installs) {
-			// Only the preview plays a retry itself; a live queue retries
-			// through its RetryAction, and offers no Retry without one.
-			var retry func(transfers.Entry)
-			if a.Preview {
-				retry = func(transfers.Entry) { a.notice(c) }
+		a.installationButton(c)
+		search := ui.NewMemo(func() bool { a.Observe(); return a.search.open })
+		ui.Dynamic(func() {
+			chosen := search.Get()
+			RailChosen(c, kit.IconButtonHintPlaced(c, icons.Search, i18n.T(c, "search"), a.hint("app.search"), RailButton, chosen, kit.Right).Key("search"), chosen).OnClick(a.action(func() { a.openSearch() }))
+		})
+		type settingsButton struct {
+			chosen, attention bool
+			hint              string
+		}
+		prefs := ui.NewMemo(func() settingsButton {
+			a.Observe()
+			return settingsButton{a.Page == SettingsPage, a.Settings.Updater.Attention(), a.hint("app.settings")}
+		})
+		ui.Dynamic(func() {
+			item := prefs.Get()
+			btn := RailChosen(c, kit.IconButtonHintPlaced(c, icons.Settings, i18n.T(c, "settings"), item.hint, RailButton, item.chosen, kit.Right).Key("settings"), item.chosen).OnClick(a.action(a.ToggleSettings))
+			if item.attention {
+				drawRailDot(c, btn)
 			}
-			transfers.Button(c, a.installs, &a.installsOpen, retry)
-		}
-		RailChosen(c, kit.IconButtonHintPlaced(c.Key("search"), icons.Search, i18n.T(c, "search"), a.hint("app.search"), RailButton, a.search.open, kit.Right), a.search.open).
-			OnClick(func() { a.openSearch() })
-		settings := RailChosen(c, kit.IconButtonHintPlaced(c.Key("settings"), icons.Settings, i18n.T(c, "settings"), a.hint("app.settings"), RailButton, a.Page == SettingsPage, kit.Right), a.Page == SettingsPage).
-			OnClick(a.ToggleSettings)
-		// A found update marks Settings until About shows it.
-		if a.Settings.Updater.Attention() {
-			drawRailDot(c, settings)
-		}
+		})
 		for _, slot := range a.RailBottomSlots {
 			if slot.Order >= 0 && slot.Render != nil {
-				slot.Render(c.Key("rail-slot-"+slot.ID), railSlotCtx)
+				slot.Render(c, ctx)
 			}
 		}
+	})
+}
+
+// Queue updates may replace the queue or change its entries in place.
+func (a *App) installationButton(c *ui.Context) {
+	queue := ui.NewSignal(a.installs)
+	open := ui.NewSignal(a.installsOpen)
+	ui.Effect(func() {
+		a.Observe()
+		if queue.Peek() == a.installs {
+			queue.Notify()
+		} else {
+			queue.Set(a.installs)
+		}
+		open.Set(a.installsOpen)
+	})
+	ui.Watch(open.Get, func(on, _ bool) {
+		if a.installsOpen != on {
+			a.installsOpen = on
+			a.Notify()
+		}
+	})
+	ui.Show(func() bool { return transfers.Visible(queue.Get()) }, func() {
+		var retry func(transfers.Entry)
+		if a.Preview {
+			retry = func(transfers.Entry) { a.notice(c) }
+		}
+		transfers.Button(c, queue, open, retry)
 	})
 }
 
 // featureDrag is the value a More row drags.
 type featureDrag struct{ id string }
 
-// moreButton is More: every feature in a popover to its right, each opening
-// it, with a pin that keeps it on the rail; rows drag to reorder, Market
-// staying last.
-func (a *App) moreButton(c *ui.Context, hint string) {
-	p := theme.Of(c)
-	label := i18n.T(c, "features_all")
-	b := RailChosen(c, kit.IconButtonPlaced(c.Key("more"), icons.EllipsisVertical, label, RailButton, a.more, kit.Right), a.more).OnClick(func() { a.more = !a.more })
-	b.HasPopup(ui.PopupMenu).Expanded(a.more)
-	if hint != "" {
-		kit.ShortcutBadge(c, b, hint)
-	} else if a.moreHasUnread(c) {
-		drawRailDot(c, b)
+// Keep the More trigger mounted while the feature order changes.
+func (a *App) moreButton(c *ui.Context) {
+	open := ui.NewSignal(a.more)
+	ui.Watch(func() bool { a.Observe(); return a.more }, func(on, _ bool) { open.Set(on) })
+	ui.Watch(open.Get, func(on, _ bool) {
+		if a.more != on {
+			a.more = on
+			a.Notify()
+		}
+	})
+	b := kit.IconButtonPlaced(c, icons.EllipsisVertical, i18n.T(c, "features_all"), RailButton, false, kit.Right).Key("more").OnClick(func() { open.Set(!open.Peek()) })
+	b.HasPopup(ui.PopupMenu).Expanded(open).Style(style.Dynamic(func() style.Attr { return railColors(c, open.Get()) }))
+	type marker struct {
+		label  string
+		unread bool
 	}
-	panel := kit.Popover(c, b, &a.more, func() {
-		ui.Scroll(c.Key("features")).Gap(1).Children(func() {
-			for _, id := range a.features {
-				f, ok := a.lookupFeature(id)
-				if !ok {
-					continue
-				}
-				name := i18n.T(c, f.Label)
-				row := ui.ButtonBase(c.Key(f.ID)).Label(name).Height(36).PaddingX(8).Gap(8).Radius(p.Radius).Cursor(ui.CursorPointer).
-					TextColor(p.PopoverForeground)
-				hovered := row.Hovered()
-				if hovered {
-					row.Background(p.Hover)
-				}
-				dragging := false
-				if !f.Fixed && !f.Last {
-					row.Drag(featureDrag{f.ID})
-					dragging = row.Dragging()
-				}
-				if dragging {
-					// The copy following the pointer is this row: shown as
-					// the reference's selected-item preview, dimmed in place.
-					row.Background(p.Hover).Opacity(0.5)
-				}
-				edge, over := featureEdge(row, f)
-				if v, ok := ui.Drop[featureDrag](row); ok && over {
-					a.moveFeature(v.id, f.ID, edge)
-				}
-				row.Children(func() {
-					if v, ok := ui.DragOver[featureDrag](row); ok && over && v.id != f.ID {
-						featureDropLine(c, p, edge)
-					}
-					ui.Icon(c, f.Icon).FontSize(16)
-					ui.Text(c, name).FontSize(kit.RowFont).SingleLine().Grow(1).Shrink(1)
-					if page := a.pageForFeature(f.ID); page != nil && a.pageRailUnread(c, page.Page) > 0 {
-						ui.Box(c.Key("unread-dot")).Size(6, 6).Radius(3).Background(p.Danger).Shrink(0)
-					}
-					if f.Fixed || dragging {
-						return
-					}
-					pinned := !a.unpinned[f.ID]
-					pin := i18n.T(c, "feature_pin")
-					if pinned {
-						pin = i18n.T(c, "feature_unpin")
-					}
-					pb := kit.IconButton(c.Key("pin"), icons.Pin, pin, 20, false).OnClick(func() {
-						a.unpinned[f.ID] = pinned
-						a.featurePrefsVersion++
-					})
-					switch {
-					case pinned:
-						pb.TextColor(p.Foreground)
-					case !hovered && !pb.FocusVisible():
-						pb.Opacity(0).TextColor(p.MutedForeground)
-					default:
-						pb.TextColor(p.MutedForeground)
-					}
-				}).OnClick(func() {
-					a.more = false
-					a.openFeature(c, f.ID)
-				})
+	badge := ui.NewMemo(func() marker {
+		a.Observe()
+		position := 0
+		for range a.pinnedFeatures {
+			position++
+		}
+		return marker{a.railHint(position), a.moreHasUnread(c)}
+	})
+	b.Children(func() {
+		ui.Dynamic(func() {
+			item := badge.Get()
+			if item.label != "" {
+				kit.ShortcutBadge(c, b, item.label)
+			} else if item.unread {
+				drawRailDot(c, b)
 			}
 		})
 	})
-	if panel != (ui.Element{}) {
-		panel.AttachTo(b, ui.AnchorRight, ui.AnchorLeft).MarginStart(8).MinWidth(240).MaxHeight(480)
-	}
+	kit.Popover(c, b, open, func(panel ui.Element) {
+		panel.Style(style.MinWidth(240), style.MaxHeight(480))
+		ui.ScrollView().Key("features").Style(style.Gap(1)).Children(func() {
+			ui.For(func() []Feature {
+				a.Observe()
+				var features []Feature
+				for _, id := range a.features {
+					if f, ok := a.lookupFeature(id); ok {
+						features = append(features, f)
+					}
+				}
+				return features
+			}, func(f Feature) string { return f.ID }, func(f Feature) { a.featureRow(c, f, open) })
+		})
+	}, ui.Placement{Side: ui.SideRight, Offset: 8})
 }
 
-// featureEdge is where a row takes a dragged feature: after it when the
-// pointer is in its lower half, never after Market and never before the fixed
-// Conversation. over is false where nothing would go.
-func featureEdge(row ui.Element, f Feature) (after, over bool) {
-	_, y, in := row.PointerPosition()
-	if !in {
-		return false, false
+func (a *App) featureRow(c *ui.Context, f Feature, open *ui.Signal[bool]) {
+	name := i18n.T(c, f.Label)
+	hovered, dragging := ui.NewSignal(false), ui.NewSignal(false)
+	row := ui.ButtonBase().Key(f.ID).Label(name).OnHover(hovered.Set).Style(style.Height(36), style.PaddingX(8), style.Gap(8), style.Cursor(style.CursorPointer), style.Align(style.Center), style.Dynamic(func() style.Attr {
+		p := theme.Of(c)
+		return style.Of(style.Radius(p.Radius), style.TextColor(p.PopoverForeground), style.Hover(style.Background(p.Hover)), style.When(dragging.Get(), style.Background(p.Hover), style.Opacity(.5)))
+	}))
+	if !f.Fixed && !f.Last {
+		row.Drag(featureDrag{f.ID}).OnDragging(dragging.Set)
 	}
-	after = !f.Last && y >= row.Bounds().H/2
-	return after, after || !f.Fixed
+	edge := ui.NewSignal(0)
+	row.OnDragMove(func(v featureDrag, at ui.Point) {
+		if v.id == f.ID {
+			edge.Set(0)
+			return
+		}
+		edge.Set(featureEdge(row.Bounds(), at, f))
+	}).OnDragOver(func(_ featureDrag, in bool) {
+		if !in {
+			edge.Set(0)
+		}
+	}).OnDrop(func(v featureDrag, at ui.Point) {
+		if where := featureEdge(row.Bounds(), at, f); where != 0 {
+			a.moveFeature(v.id, f.ID, where > 0)
+			a.Notify()
+		}
+	})
+	row.Children(func() {
+		ui.Dynamic(func() {
+			if where := edge.Get(); where != 0 {
+				featureDropLine(c, theme.Of(c), where > 0)
+			}
+		})
+		ui.Icon(f.Icon).Style(style.FontSize(16))
+		ui.Text(name).Style(style.FontSize(kit.RowFont), style.SingleLine(true), style.Grow(1), style.Shrink(1))
+		ui.Show(func() bool {
+			a.Observe()
+			page := a.pageForFeature(f.ID)
+			return page != nil && a.pageRailUnread(c, page.Page) > 0
+		}, func() {
+			ui.Box().Key("unread-dot").Style(style.Size(6), style.Radius(3), style.Background(func() style.Color { return theme.Of(c).Danger }), style.Shrink(0))
+		})
+		if f.Fixed {
+			return
+		}
+		pinned := ui.NewMemo(func() bool { a.Observe(); return !a.unpinned[f.ID] })
+		ui.Dynamic(func() {
+			if dragging.Get() {
+				return
+			}
+			on := pinned.Get()
+			label := "feature_pin"
+			if on {
+				label = "feature_unpin"
+			}
+			pin := kit.IconButton(c, icons.Pin, i18n.T(c, label), 20, false).Key("pin").OnClick(a.action(func() { a.unpinned[f.ID] = on; a.featurePrefsVersion++ }))
+			pin.Style(style.Dynamic(func() style.Attr {
+				p := theme.Of(c)
+				if on {
+					return style.TextColor(p.Foreground)
+				}
+				return style.Of(style.TextColor(p.MutedForeground), style.When(!hovered.Get(), style.Opacity(0)), style.FocusVisible(style.Opacity(1)))
+			}))
+		})
+	}).OnClick(a.action(func() { open.Set(false); a.more = false; a.openFeature(c, f.ID) }))
 }
 
-// featureDropLine is the insertion line on a row's edge: 4 DIPs of solid
-// primary with a dot at its start, centered on the gap between rows.
+// Native drag positions and Bounds both use window coordinates. Zero means
+// the row cannot accept a feature on this edge.
+func featureEdge(bounds ui.Rect, at ui.Point, f Feature) int {
+	if !f.Last && at.Y >= bounds.Y+bounds.H/2 {
+		return 1
+	}
+	if f.Fixed {
+		return 0
+	}
+	return -1
+}
+
 func featureDropLine(c *ui.Context, p *theme.Palette, after bool) {
-	line := ui.Box(c.Key("drop")).Absolute().Left(0).Right(0).Height(4).Radius(2).Background(p.Primary).PassThrough()
+	line := ui.Box().Key("drop").PassThrough(true).Style(style.Position(style.Absolute), style.Left(0), style.Right(0), style.Height(4), style.Radius(2), style.Background(p.Primary))
 	if after {
-		line.Bottom(-2.5)
+		line.Style(style.Bottom(-2.5))
 	} else {
-		line.Top(-2.5)
+		line.Style(style.Top(-2.5))
 	}
 	line.Children(func() {
-		ui.Box(c.Key("dot")).Absolute().Left(0).Top(-2).Size(8, 8).Radius(4).Background(p.Primary).PassThrough()
+		ui.Box().Key("dot").PassThrough(true).Style(style.Position(style.Absolute), style.Left(0), style.Top(-2), style.Size(8), style.Radius(4), style.Background(p.Primary))
 	})
 }
 
-// RailChosen marks b, the rail's chosen destination, in the package's
-// navigation accent (sidebar.accent.*), as the sidebar marks its chosen row;
-// without one it keeps Kit's selected look.
-func RailChosen(c *ui.Context, b ui.Element, chosen bool) ui.Element {
+func railColors(c *ui.Context, chosen bool) style.Attr {
 	p := theme.Of(c)
-	switch {
-	case chosen && p.SidebarAccent.A > 0:
-		b.Background(p.SidebarAccent).TextColor(p.SidebarAccentForeground)
-	case chosen || b.Hovered():
-		b.TextColor(p.Foreground)
-	default:
-		b.TextColor(p.MutedForeground)
+	if chosen && p.SidebarAccent.A > 0 {
+		return style.Of(style.Background(p.SidebarAccent), style.TextColor(p.SidebarAccentForeground))
 	}
-	return b
+	if chosen {
+		return style.Of(style.Background(p.Active), style.TextColor(p.Foreground))
+	}
+	return style.Of(style.TextColor(p.MutedForeground), style.Hover(style.TextColor(p.Foreground)))
+}
+
+// RailChosen applies the navigation accent shared with the selected sidebar row.
+func RailChosen(c *ui.Context, b ui.Element, chosen bool) ui.Element {
+	return b.Style(style.Dynamic(func() style.Attr { return railColors(c, chosen) }))
 }
 
 func drawRailDot(c *ui.Context, el ui.Element) {
-	p := theme.Of(c)
-	el.DrawOver(func(pt *ui.Painter, r ui.Rect) {
-		pt.Fill(ui.Rect{X: r.X + r.W - 12, Y: r.Y + 6, W: 6, H: 6}, p.Danger, 3)
+	el.Children(func() {
+		ui.Box().Key("unread-dot").IgnoreInput(true).Style(style.Position(style.Absolute), style.Top(6), style.Right(6), style.Size(6), style.Radius(3), style.Background(func() style.Color { return theme.Of(c).Danger }))
 	})
 }
 

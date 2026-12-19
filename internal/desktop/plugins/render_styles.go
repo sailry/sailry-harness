@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package plugins
 
 import (
@@ -9,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	sty "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/kit"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
@@ -27,6 +26,16 @@ type elementLook struct {
 }
 
 func (mounted *Mounted) applyStyles(context *ui.Context, target ui.Element, element *NativeElement) error {
+	return mounted.applyStateStyles(context, target, element, nil)
+}
+func (mounted *Mounted) applyStateStyles(context *ui.Context, target ui.Element, element *NativeElement, state func(...sty.Attr) sty.Attr) error {
+	apply := func(attrs ...sty.Attr) {
+		if state != nil {
+			target.Style(state(attrs...))
+		} else {
+			target.Style(attrs...)
+		}
+	}
 	var padding, margin, border, radius [4]float32
 	if element.look != nil {
 		padding, border, radius = element.look.padding, element.look.border, element.look.radius
@@ -53,9 +62,9 @@ func (mounted *Mounted) applyStyles(context *ui.Context, target ui.Element, elem
 			// A panel's size is its extent along its group's axis.
 			if extent, ok := argument.(float64); ok {
 				if element.panelAxis == panelVertical {
-					target.Height(float32(extent)).Shrink(0)
+					apply(sty.Height(float32(extent)), sty.Shrink(0))
 				} else {
-					target.Width(float32(extent)).Shrink(0)
+					apply(sty.Width(float32(extent)), sty.Shrink(0))
 				}
 				continue
 			}
@@ -66,20 +75,20 @@ func (mounted *Mounted) applyStyles(context *ui.Context, target ui.Element, elem
 				if size, exists := sizes[label]; exists {
 					switch element.Export {
 					case "Icon":
-						target.Size(size, size)
+						apply(sty.Size(size))
 					case "Button":
 						// Kit's button heights: 20, 24, 32 and 36.
-						target.Height(map[string]float32{"xsmall": 20, "small": 24, "medium": 32, "large": 36}[label])
+						apply(sty.Height(map[string]float32{"xsmall": 20, "small": 24, "medium": 32, "large": 36}[label]))
 						if size < 20 {
 							padding[1], padding[3] = 8, 8
-							target.Padding(padding[0], padding[1], padding[2], padding[3])
+							apply(sty.Padding(padding[0], padding[1], padding[2], padding[3]))
 						}
 					case "Tag", "Badge":
 						// A tag is as high as its text: gpui-component's
 						// sizes change its padding, not a control height,
 						// so it centers in a row lower than a control.
 					default:
-						target.MinHeight(size + 12)
+						apply(sty.MinHeight(size + 12))
 					}
 					continue
 				}
@@ -90,12 +99,19 @@ func (mounted *Mounted) applyStyles(context *ui.Context, target ui.Element, elem
 			value = 0
 		}
 		if automatic {
-			value = ui.Auto
+			value = sty.AutoMargin
 		}
 		switch name {
 		case "track_focus":
 			if !mounted.suspended {
-				target.TabStop(false).Bind(mounted.focusHandle(uint64(runtimeFloat(argument))))
+				id := uint64(runtimeFloat(argument))
+				target.TabStop(false).FocusBind(mounted.focus, id)
+				mounted.focusTargets[id] = target
+				ui.OnCleanup(func() {
+					if mounted.focusTargets[id] == target {
+						delete(mounted.focusTargets, id)
+					}
+				})
 			}
 		case "w", "h", "size", "min_w", "min_h", "min_size", "max_w", "max_h", "max_size":
 			if err != nil {
@@ -112,14 +128,14 @@ func (mounted *Mounted) applyStyles(context *ui.Context, target ui.Element, elem
 				horizontal := name == "w" || name == "min_w" || name == "max_w"
 				if name == "size" {
 					if x {
-						target.Width(viewport.W * value / 100)
+						apply(sty.Width(viewport.W * value / 100))
 					} else {
-						target.WidthPercent(value)
+						apply(sty.Width(sty.Percent(value)))
 					}
 					if y {
-						target.Height(viewport.H * value / 100)
+						apply(sty.Height(viewport.H * value / 100))
 					} else {
-						target.HeightPercent(value)
+						apply(sty.Height(sty.Percent(value)))
 					}
 					continue
 				}
@@ -135,167 +151,167 @@ func (mounted *Mounted) applyStyles(context *ui.Context, target ui.Element, elem
 			if percentage {
 				switch name {
 				case "w":
-					target.WidthPercent(value)
+					apply(sty.Width(sty.Percent(value)))
 				case "h":
-					target.HeightPercent(value)
+					apply(sty.Height(sty.Percent(value)))
 				case "size":
-					target.WidthPercent(value).HeightPercent(value)
+					apply(sty.Width(sty.Percent(value)), sty.Height(sty.Percent(value)))
 				case "min_w":
-					target.MinWidthPercent(value)
+					apply(sty.MinWidth(sty.Percent(value)))
 				case "min_h":
-					target.MinHeightPercent(value)
+					apply(sty.MinHeight(sty.Percent(value)))
 				case "max_w":
-					target.MaxWidthPercent(value)
+					apply(sty.MaxWidth(sty.Percent(value)))
 				case "max_h":
-					target.MaxHeightPercent(value)
+					apply(sty.MaxHeight(sty.Percent(value)))
 				}
 			} else {
 				switch name {
 				case "w":
-					target.Width(value)
+					apply(sty.Width(value))
 				case "h":
-					target.Height(value)
+					apply(sty.Height(value))
 				case "size":
-					target.Size(value, value)
+					apply(sty.Size(value))
 				case "min_w":
-					target.MinWidth(value)
+					apply(sty.MinWidth(value))
 				case "min_h":
-					target.MinHeight(value)
+					apply(sty.MinHeight(value))
 				case "min_size":
-					target.MinWidth(value).MinHeight(value)
+					apply(sty.MinWidth(value), sty.MinHeight(value))
 				case "max_w":
-					target.MaxWidth(value)
+					apply(sty.MaxWidth(value))
 				case "max_h":
-					target.MaxHeight(value)
+					apply(sty.MaxHeight(value))
 				case "max_size":
-					target.MaxWidth(value).MaxHeight(value)
+					apply(sty.MaxWidth(value), sty.MaxHeight(value))
 				}
 			}
 		case "p", "px", "py", "pt", "pr", "pb", "pl":
 			runtimeEdges(&padding, name, value)
-			target.Padding(padding[0], padding[1], padding[2], padding[3])
+			apply(sty.Padding(padding[0], padding[1], padding[2], padding[3]))
 		case "m", "mx", "my", "mt", "mr", "mb", "ml":
 			runtimeEdges(&margin, name, value)
-			target.Margin(margin[0], margin[1], margin[2], margin[3])
+			apply(sty.Margin(margin[0], margin[1], margin[2], margin[3]))
 		case "gap":
-			target.Gap(value)
+			apply(sty.Gap(value))
 		case "gap_x":
-			target.GapX(value)
+			apply(sty.GapX(value))
 		case "gap_y":
-			target.GapY(value)
+			apply(sty.GapY(value))
 		case "inset", "top", "right", "bottom", "left":
 			if percentage {
 				switch name {
 				case "inset":
-					target.TopPercent(value).RightPercent(value).BottomPercent(value).LeftPercent(value)
+					apply(sty.Top(sty.Percent(value)), sty.Right(sty.Percent(value)), sty.Bottom(sty.Percent(value)), sty.Left(sty.Percent(value)))
 				case "top":
-					target.TopPercent(value)
+					apply(sty.Top(sty.Percent(value)))
 				case "right":
-					target.RightPercent(value)
+					apply(sty.Right(sty.Percent(value)))
 				case "bottom":
-					target.BottomPercent(value)
+					apply(sty.Bottom(sty.Percent(value)))
 				case "left":
-					target.LeftPercent(value)
+					apply(sty.Left(sty.Percent(value)))
 				}
 			} else {
 				switch name {
 				case "inset":
-					target.Top(value).Right(value).Bottom(value).Left(value)
+					apply(sty.Top(value), sty.Right(value), sty.Bottom(value), sty.Left(value))
 				case "top":
-					target.Top(value)
+					apply(sty.Top(value))
 				case "right":
-					target.Right(value)
+					apply(sty.Right(value))
 				case "bottom":
-					target.Bottom(value)
+					apply(sty.Bottom(value))
 				case "left":
-					target.Left(value)
+					apply(sty.Left(value))
 				}
 			}
 		case "flex", "flex_row", "h_flex":
-			target.Row()
+			apply(sty.Direction(sty.Horizontal))
 		case "flex_col", "v_flex":
-			target.Column()
+			apply(sty.Direction(sty.Vertical))
 		case "flex_row_reverse":
-			target.Row().Reverse()
+			apply(sty.Direction(sty.Horizontal), sty.Reverse(true))
 		case "flex_col_reverse":
-			target.Column().Reverse()
+			apply(sty.Direction(sty.Vertical), sty.Reverse(true))
 		case "flex_wrap":
-			target.Wrap()
+			apply(sty.Wrap(true))
 		case "flex_1", "flex_auto":
 			// The reference's basis is 0%, not 0: nothing in a parent of a
 			// known size, the content in one as high or wide as what it
 			// holds. A basis of 0 there collapses a scrolling list to
 			// nothing, as it has no minimum of its own.
-			target.Grow(1).Shrink(1).BasisPercent(0)
+			apply(sty.Grow(1), sty.Shrink(1), sty.Basis(sty.Percent(0)))
 			grown = true
 		case "flex_none", "flex_initial":
 			if grown {
-				target.Grow(0)
+				apply(sty.Grow(0))
 			}
 			if name == "flex_none" {
-				target.Shrink(0)
+				apply(sty.Shrink(0))
 			} else {
-				target.Shrink(1)
+				apply(sty.Shrink(1))
 			}
 		case "flex_grow":
 			if argument == nil {
 				value = 1
 			}
-			target.Grow(value)
+			apply(sty.Grow(value))
 			grown = true
 		case "flex_shrink", "flex_shrink_0":
 			if argument == nil && name == "flex_shrink" {
 				value = 1
 			}
-			target.Shrink(value)
+			apply(sty.Shrink(value))
 		case "flex_basis":
 			if automatic {
 				continue
 			}
 			if percentage {
-				target.BasisPercent(value)
+				apply(sty.Basis(sty.Percent(value)))
 			} else {
-				target.Basis(value)
+				apply(sty.Basis(value))
 			}
 		case "items_start", "items_center", "items_end", "items_stretch", "items_baseline":
-			target.AlignItems(runtimeAlignment(strings.TrimPrefix(name, "items_")))
+			apply(sty.Align(runtimeAlignment(strings.TrimPrefix(name, "items_"))))
 		case "justify_start", "justify_center", "justify_end", "justify_between", "justify_around", "justify_evenly":
-			target.Justify(runtimeAlignment(strings.TrimPrefix(name, "justify_")))
+			apply(sty.Justify(runtimeAlignment(strings.TrimPrefix(name, "justify_"))))
 		case "self_start", "self_center", "self_end", "self_stretch":
-			target.AlignSelf(runtimeAlignment(strings.TrimPrefix(name, "self_")))
+			apply(sty.AlignSelf(runtimeAlignment(strings.TrimPrefix(name, "self_"))))
 		case "absolute":
-			target.Absolute()
+			apply(sty.Position(sty.Absolute))
 		case "hidden":
 			target.Hidden(true)
 		case "invisible":
-			target.Invisible()
+			apply(sty.Invisible(true))
 		case "overflow_hidden":
-			target.Clip()
+			apply(sty.Overflow(sty.Clip))
 		case "overflow_x_hidden":
-			target.ClipX()
+			apply(sty.Overflow(sty.ClipX))
 		case "overflow_y_hidden":
-			target.ClipY()
+			apply(sty.Overflow(sty.ClipY))
 		case "rounded", "rounded_t", "rounded_b", "rounded_l", "rounded_r", "rounded_tl", "rounded_tr", "rounded_bl", "rounded_br":
 			runtimeCorners(&radius, name, value)
-			target.Radius(radius[0], radius[1], radius[2], radius[3])
+			apply(sty.Radius(radius[0], radius[1], radius[2], radius[3]))
 		case "rounded_none":
 			radius = [4]float32{}
-			target.Radius(0)
+			apply(sty.Radius(0))
 		case "rounded_sm":
 			radius = [4]float32{4, 4, 4, 4}
-			target.Radius(4)
+			apply(sty.Radius(4))
 		case "rounded_md":
 			runtimeCorners(&radius, "rounded", theme.Of(context).Radius)
-			target.Radius(theme.Of(context).Radius)
+			apply(sty.Radius(theme.Of(context).Radius))
 		case "rounded_lg":
 			runtimeCorners(&radius, "rounded", theme.Of(context).RadiusLg)
-			target.Radius(theme.Of(context).RadiusLg)
+			apply(sty.Radius(theme.Of(context).RadiusLg))
 		case "rounded_xl", "rounded_2xl":
 			runtimeCorners(&radius, "rounded", 12)
-			target.Radius(12)
+			apply(sty.Radius(12))
 		case "rounded_full":
 			runtimeCorners(&radius, "rounded", 9999)
-			target.Radius(9999)
+			apply(sty.Radius(9999))
 		case "bg":
 			if background, ok := argument.(map[string]any); ok && runtimeBool(background["__background"]) {
 				values, _ := background["values"].([]any)
@@ -307,13 +323,13 @@ func (mounted *Mounted) applyStyles(context *ui.Context, target ui.Element, elem
 						if firstErr != nil || secondErr != nil {
 							return fmt.Errorf("invalid plugin gradient colors")
 						}
-						target.Gradient(first, second, float32(angle))
+						apply(ui.GradientFill(ui.LinearGradient{From: first, To: second, Angle: float32(angle)}))
 					} else {
 						color, colorErr := runtimeColor(context, runtimeString(values[0]))
 						if colorErr != nil {
 							return colorErr
 						}
-						target.Background(color)
+						apply(sty.Background(color))
 					}
 				}
 			} else {
@@ -321,7 +337,7 @@ func (mounted *Mounted) applyStyles(context *ui.Context, target ui.Element, elem
 				if colorErr != nil {
 					return colorErr
 				}
-				target.Background(color)
+				apply(sty.Background(color))
 			}
 		case "text_color", "border_color", "color":
 			color, colorErr := runtimeColor(context, runtimeString(argument))
@@ -329,51 +345,51 @@ func (mounted *Mounted) applyStyles(context *ui.Context, target ui.Element, elem
 				return colorErr
 			}
 			if name == "text_color" || name == "color" {
-				target.TextColor(color)
+				apply(sty.TextColor(color))
 			} else {
-				target.BorderColor(color)
+				apply(sty.BorderColor(color))
 			}
 		case "border":
 			border = [4]float32{value, value, value, value}
-			target.BorderWidth(border[0], border[1], border[2], border[3])
+			apply(sty.BorderWidth(border[0], border[1], border[2], border[3]))
 		case "border_t":
 			border[0] = value
-			target.BorderWidth(border[0], border[1], border[2], border[3])
+			apply(sty.BorderWidth(border[0], border[1], border[2], border[3]))
 		case "border_r":
 			border[1] = value
-			target.BorderWidth(border[0], border[1], border[2], border[3])
+			apply(sty.BorderWidth(border[0], border[1], border[2], border[3]))
 		case "border_b":
 			border[2] = value
-			target.BorderWidth(border[0], border[1], border[2], border[3])
+			apply(sty.BorderWidth(border[0], border[1], border[2], border[3]))
 		case "border_l":
 			border[3] = value
-			target.BorderWidth(border[0], border[1], border[2], border[3])
+			apply(sty.BorderWidth(border[0], border[1], border[2], border[3]))
 		case "border_x":
 			border[1], border[3] = value, value
-			target.BorderWidth(border[0], border[1], border[2], border[3])
+			apply(sty.BorderWidth(border[0], border[1], border[2], border[3]))
 		case "border_y":
 			border[0], border[2] = value, value
-			target.BorderWidth(border[0], border[1], border[2], border[3])
+			apply(sty.BorderWidth(border[0], border[1], border[2], border[3]))
 		case "opacity":
-			target.Opacity(value)
+			apply(sty.Opacity(value))
 		case "text_size":
 			fontSize = value
-			target.FontSize(value)
+			apply(sty.FontSize(value))
 		case "font_family":
-			target.Font(runtimeString(argument))
+			apply(sty.Font(runtimeString(argument)))
 		case "font_weight":
-			target.FontWeight(int(value))
+			apply(sty.FontWeight(int(value)))
 		case "font_thin", "font_extralight", "font_light", "font_normal", "font_medium", "font_semibold", "font_bold", "font_extrabold", "font_black":
 			weights := map[string]int{"font_thin": 100, "font_extralight": 200, "font_light": 300, "font_normal": 400, "font_medium": 500, "font_semibold": 600, "font_bold": 700, "font_extrabold": 800, "font_black": 900}
-			target.FontWeight(weights[name])
+			apply(sty.FontWeight(weights[name]))
 		case "text_xs", "text_sm", "text_base", "text_lg", "text_xl", "text_2xl", "text_3xl":
 			sizes := map[string]float32{"text_xs": 12, "text_sm": 14, "text_base": 16, "text_lg": 18, "text_xl": 20, "text_2xl": 24, "text_3xl": 30}
 			fontSize = sizes[name]
-			target.FontSize(sizes[name])
+			apply(sty.FontSize(sizes[name]))
 		case "text_left", "text_center", "text_right":
-			target.TextAlign(runtimeAlignment(strings.TrimPrefix(name, "text_")))
+			apply(sty.TextAlign(runtimeAlignment(strings.TrimPrefix(name, "text_"))))
 		case "whitespace_nowrap", "truncate", "text_ellipsis":
-			target.SingleLine()
+			apply(sty.SingleLine(true))
 		case "selectable":
 			if runtimeBool(argument) || argument == nil {
 				target.Selectable()
@@ -387,27 +403,27 @@ func (mounted *Mounted) applyStyles(context *ui.Context, target ui.Element, elem
 		case "id":
 		case "motion_id", "required", "selected_index", "menu", "current_page", "total_pages", "visible_pages", "header_visible", "secondary", "success", "warning", "link":
 		case "cursor_pointer":
-			target.Cursor(ui.CursorPointer)
+			apply(sty.Cursor(sty.CursorPointer))
 		case "cursor_text":
-			target.Cursor(ui.CursorText)
+			apply(sty.Cursor(sty.CursorText))
 		case "cursor_default":
-			target.Cursor(ui.CursorDefault)
+			apply(sty.Cursor(sty.CursorDefault))
 		case "line_height":
 			if _, absolute := argument.(string); absolute && fontSize > 0 {
 				value /= fontSize
 			}
-			target.LineHeight(value)
+			apply(sty.LineHeight(value))
 		case "italic":
-			target.Italic()
+			apply(sty.Italic(true))
 		case "underline":
-			target.Underline()
+			apply(sty.Underline(true))
 		case "line_through":
-			target.Strikethrough()
+			apply(sty.Strikethrough(true))
 		case "shadow_none":
-			target.Shadow(0, 0, 0, 0, theme.Of(context).Foreground.Alpha(0))
+			apply(sty.Shadow(sty.BoxShadow{Y: 0, Blur: 0, Color: theme.Of(context).Foreground.Alpha(0)}))
 		case "shadow_sm", "shadow_md", "shadow_lg", "shadow_xl":
 			blur := map[string]float32{"shadow_sm": 3, "shadow_md": 8, "shadow_lg": 16, "shadow_xl": 24}[name]
-			target.Shadow(0, blur/3, blur, 0, theme.Of(context).Foreground.Alpha(0.12))
+			apply(sty.Shadow(sty.BoxShadow{Y: blur / 3, Blur: blur, Color: theme.Of(context).Foreground.Alpha(0.12)}))
 		case "transition":
 			if len(style.Arguments) < 2 {
 				return fmt.Errorf("invalid plugin transition")
@@ -439,29 +455,27 @@ func (mounted *Mounted) applyStyles(context *ui.Context, target ui.Element, elem
 			if lengthErr != nil {
 				return lengthErr
 			}
-			animated := target.AnimateTo(property, current, ui.Animation{
+			animated := mounted.animate(element, property, current, ui.Animation{
 				Duration: max(time.Duration(milliseconds*float64(time.Millisecond)), time.Millisecond),
 				Delay:    time.Duration(delay * float64(time.Millisecond)), Ease: ease,
 			})
 			switch property {
 			case "opacity":
-				target.Opacity(animated)
+				apply(sty.Opacity(animated.Get))
 			case "width":
-				target.Width(animated)
+				apply(sty.Width(animated.Get))
 			case "height":
-				target.Height(animated)
+				apply(sty.Height(animated.Get))
 			case "left":
-				target.Left(animated)
+				apply(sty.Left(animated.Get))
 			case "top":
-				target.Top(animated)
+				apply(sty.Top(animated.Get))
 			}
 		case "hover", "active", "focus":
-			active := name == "hover" && target.Hovered() || name == "active" && target.Pressed()
-			if active {
-				for _, child := range element.Slots[name] {
-					if err := mounted.applyStyles(context, target, child); err != nil {
-						return err
-					}
+			condition := map[string]func(...sty.Attr) sty.Attr{"hover": sty.Hover, "active": sty.Pressed, "focus": sty.Focused}[name]
+			for _, child := range element.Slots[name] {
+				if err := mounted.applyStateStyles(context, target, child, condition); err != nil {
+					return err
 				}
 			}
 		case "relative", "block", "inline_block", "visible", "flex_nowrap", "whitespace_normal", "not_italic", "no_underline",
@@ -585,39 +599,39 @@ func runtimeCorners(corners *[4]float32, name string, value float32) {
 	}
 }
 
-func runtimeAlignment(name string) ui.Align {
+func runtimeAlignment(name string) sty.Alignment {
 	switch name {
 	case "center":
-		return ui.Center
+		return sty.Center
 	case "end", "right":
-		return ui.End
+		return sty.End
 	case "stretch":
-		return ui.Stretch
+		return sty.Stretch
 	case "between":
-		return ui.SpaceBetween
+		return sty.SpaceBetween
 	case "around":
-		return ui.SpaceAround
+		return sty.SpaceAround
 	case "evenly":
-		return ui.SpaceEvenly
+		return sty.SpaceEvenly
 	case "baseline":
-		return ui.Baseline
+		return sty.Baseline
 	}
-	return ui.Start
+	return sty.Start
 }
 
-func runtimeColor(context *ui.Context, name string) (ui.Color, error) {
+func runtimeColor(context *ui.Context, name string) (sty.Color, error) {
 	if strings.HasPrefix(name, "#") {
 		value := strings.TrimPrefix(name, "#")
 		if len(value) != 3 && len(value) != 4 && len(value) != 6 && len(value) != 8 {
-			return ui.Color{}, fmt.Errorf("invalid plugin color %q", name)
+			return sty.Color{}, fmt.Errorf("invalid plugin color %q", name)
 		}
 		if _, err := strconv.ParseUint(value, 16, 32); err != nil {
-			return ui.Color{}, err
+			return sty.Color{}, err
 		}
-		return ui.Hex(name), nil
+		return sty.Hex(name), nil
 	}
 	palette := theme.Of(context)
-	colors := map[string]ui.Color{
+	colors := map[string]sty.Color{
 		"background": palette.Background, "foreground": palette.Foreground, "surface": palette.Surface,
 		"group_box": palette.Surface, "border": palette.Border, "muted": palette.Muted, "muted_foreground": palette.MutedForeground,
 		"primary": palette.Primary, "primary_foreground": palette.PrimaryForeground, "secondary": palette.Secondary,
@@ -631,5 +645,5 @@ func runtimeColor(context *ui.Context, name string) (ui.Color, error) {
 	if color, exists := colors[name]; exists {
 		return color, nil
 	}
-	return ui.Color{}, fmt.Errorf("plugin semantic color %q is unavailable", name)
+	return sty.Color{}, fmt.Errorf("plugin semantic color %q is unavailable", name)
 }

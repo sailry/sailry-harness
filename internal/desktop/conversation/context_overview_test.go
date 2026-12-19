@@ -1,12 +1,10 @@
-//go:build !mygo1
-
-package conversation_test
+package conversation
 
 import (
 	"testing"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
-	"github.com/sailry/sailry-harness/internal/desktop/conversation"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
 	"github.com/sailry/sailry-harness/internal/desktop/uitest"
@@ -17,17 +15,19 @@ func TestContextOverview(t *testing.T) {
 	d.Limit = 100_000
 	last := &d.Steps[len(d.Steps)-1]
 	last.Parts = append(last.Parts,
-		conversation.ContextPart{Key: "meter_user", Tokens: amount(13_000), Chart: 3},
-		conversation.ContextPart{Key: "meter_tools", Tokens: amount(4_000), Chart: 1},
-		conversation.ContextPart{Key: "meter_injected", Tokens: amount(0)},
-		conversation.ContextPart{Key: "meter_results"},
+		ContextPart{Key: "meter_user", Tokens: amount(13_000), Chart: 3},
+		ContextPart{Key: "meter_tools", Tokens: amount(4_000), Chart: 1},
+		ContextPart{Key: "meter_injected", Tokens: amount(0)},
+		ContextPart{Key: "meter_results"},
 	)
+	updates := ui.NewSignal(0)
 	tt := uitest.Fast(func(c *ui.Context) {
 		theme.Apply(c, "", theme.Dark)
-		ui.Column(c).Fill().Children(func() { conversation.ContextOverview(c, d) })
+		ui.Column().Style(style.Size(style.Fill)).Children(func() { ui.DynamicOn(updates.Get, func(int) { ContextOverview(c, d) }) })
 	}, 240, 220, "zh-CN")
+	t.Cleanup(tt.Close)
 	for _, width := range []int{240, 360} {
-		tt.SetSize(width, 220)
+		tt.Resize(float32(width), 220)
 		for _, label := range []string{i18n.In("zh-CN", "chat_assets_usage"), "47.2k / 100k", "47%", "≈ 6k", "≈ 13k", "≈ 4k", "≈ 24.2k", i18n.In("zh-CN", "meter_other")} {
 			if b, ok := tt.Find(label); !ok || b.X < 0 || b.X+b.W > float32(width)+0.5 {
 				t.Fatalf("width %d, missing or clipped %q at %+v, texts %q", width, label, b, tt.Texts())
@@ -53,6 +53,7 @@ func TestContextOverview(t *testing.T) {
 	} {
 		original, step := d.Tokens, *last
 		change()
+		updates.Set(updates.Peek() + 1)
 		tt.Frame()
 		if tt.HasText(i18n.In("zh-CN", "meter_system")) {
 			t.Fatalf("stale breakdown: %q", tt.Texts())
@@ -60,11 +61,13 @@ func TestContextOverview(t *testing.T) {
 		d.Tokens, *last = original, step
 	}
 	d.Limit, d.Estimated = 0, true
+	updates.Set(updates.Peek() + 1)
 	tt.Frame()
 	if !tt.HasText("≈ 47.2k") || tt.HasText("47%") {
 		t.Fatalf("unknown limit: %q", tt.Texts())
 	}
 	d.Tokens = nil
+	updates.Set(updates.Peek() + 1)
 	tt.Frame()
 	if tt.HasText(i18n.In("zh-CN", "chat_assets_usage")) {
 		t.Fatal("unmeasured occupancy was shown")
@@ -73,20 +76,21 @@ func TestContextOverview(t *testing.T) {
 
 func TestContextMeterDisclosure(t *testing.T) {
 	open := false
-	d := &conversation.ContextStats{Tokens: amount(159_800), Limit: 400_000, Threshold: 300_000}
-	d.Steps = []conversation.ContextStep{{Tokens: d.Tokens, Parts: []conversation.ContextPart{
+	d := &ContextStats{Tokens: amount(159_800), Limit: 400_000, Threshold: 300_000}
+	d.Steps = []ContextStep{{Tokens: d.Tokens, Parts: []ContextPart{
 		{Key: "meter_system", Tokens: amount(70_000), Chart: 1},
 		{Key: "meter_user", Tokens: amount(89_800), Chart: 2},
 	}}}
 	tt := uitest.New(func(c *ui.Context) {
 		theme.Apply(c, "", theme.Dark)
-		ui.Column(c).Fill().Children(func() { conversation.ContextMeterDisclosure(c, d, &open) })
+		ui.Column().Style(style.Size(style.Fill)).Children(func() { ContextMeterDisclosure(c, d, &open) })
 	}, 320, 200, 1, "zh-CN", uitest.Quiet)
+	t.Cleanup(tt.Close)
 	title := i18n.In("zh-CN", "chat_assets_usage")
 	left := i18n.In("zh-CN", "meter_left", "count", "240.2k")
 	part := i18n.In("zh-CN", "meter_system")
 	for _, width := range []int{320, 240} {
-		tt.SetSize(width, 200)
+		tt.Resize(float32(width), 200)
 		for _, expanded := range []bool{false, true} {
 			meter, ok := tt.AccessByRole(ui.RoleDisclosure, title)
 			if !ok || meter.Expanded != expanded || tt.HasText(left) != expanded || tt.HasText(part) != expanded {
@@ -111,7 +115,7 @@ func TestContextMeterDisclosure(t *testing.T) {
 				used != img.RGBAAt(width/10, y-2) || used == img.RGBAAt(width/10, y-3) {
 				t.Fatalf("unexpected track at y=%d width=%d", y, width)
 			}
-			tt.ClickAt(float32(width/2), float32(y))
+			tt.ClickAt(ui.Point{X: float32(width / 2), Y: float32(y)})
 			tt.Frame()
 		}
 	}
@@ -119,14 +123,17 @@ func TestContextMeterDisclosure(t *testing.T) {
 
 func TestContextMeterDisclosureAvailability(t *testing.T) {
 	open := true
-	d := &conversation.ContextStats{Tokens: amount(1500), Limit: 1000}
+	d := &ContextStats{Tokens: amount(1500), Limit: 1000}
+	updates := ui.NewSignal(0)
 	tt := uitest.Fast(func(c *ui.Context) {
 		theme.Apply(c, "", theme.Dark)
-		ui.Column(c).Fill().Children(func() { conversation.ContextMeterDisclosure(c, d, &open) })
+		ui.Column().Style(style.Size(style.Fill)).Children(func() { ui.DynamicOn(updates.Get, func(int) { ContextMeterDisclosure(c, d, &open) }) })
 	}, 240, 200, "en")
+	t.Cleanup(tt.Close)
 	title := i18n.In("en", "chat_assets_usage")
 	check := func(disclose bool, label string) {
 		t.Helper()
+		updates.Set(updates.Peek() + 1)
 		tt.Frame()
 		_, ok := tt.AccessByRole(ui.RoleDisclosure, title)
 		if ok != disclose || !tt.HasText(label) {
@@ -138,7 +145,7 @@ func TestContextMeterDisclosureAvailability(t *testing.T) {
 	check(true, i18n.In("en", "meter_left", "count", "≈ 800"))
 	d.Limit = 0
 	check(false, "≈ 200")
-	d.Steps = []conversation.ContextStep{{Tokens: d.Tokens, Estimated: true, Parts: []conversation.ContextPart{{Key: "meter_user", Tokens: amount(150)}}}}
+	d.Steps = []ContextStep{{Tokens: d.Tokens, Estimated: true, Parts: []ContextPart{{Key: "meter_user", Tokens: amount(150)}}}}
 	check(true, "≈ 150")
 	if tt.HasText(i18n.In("en", "meter_tokens")) {
 		t.Fatal("unknown limit retained a remaining balance")
@@ -149,15 +156,17 @@ func TestContextMeterDisclosureAvailability(t *testing.T) {
 
 func TestContextMeterDisclosureShares(t *testing.T) {
 	open := true
-	d := &conversation.ContextStats{Tokens: amount(50_000), Limit: 100_000}
-	d.Steps = []conversation.ContextStep{{Tokens: d.Tokens, Parts: []conversation.ContextPart{
+	d := &ContextStats{Tokens: amount(50_000), Limit: 100_000}
+	d.Steps = []ContextStep{{Tokens: d.Tokens, Parts: []ContextPart{
 		{Key: "meter_user", Tokens: amount(10_000), Chart: 3},
 		{Key: "meter_results", Tokens: amount(20_000), Chart: 6},
 	}}}
+	updates := ui.NewSignal(0)
 	tt := uitest.New(func(c *ui.Context) {
 		theme.Apply(c, "", theme.Dark)
-		ui.Column(c).Fill().Children(func() { conversation.ContextMeterDisclosure(c, d, &open) })
+		ui.Column().Style(style.Size(style.Fill)).Children(func() { ui.DynamicOn(updates.Get, func(int) { ContextMeterDisclosure(c, d, &open) }) })
 	}, 400, 200, 1, "en", uitest.Quiet)
+	t.Cleanup(tt.Close)
 	meter, ok := tt.AccessByRole(ui.RoleDisclosure, i18n.In("en", "chat_assets_usage"))
 	if !ok {
 		t.Fatal("missing context meter")
@@ -170,12 +179,14 @@ func TestContextMeterDisclosureShares(t *testing.T) {
 	}
 	// Overestimates must share the same 50% fill and leave no remainder.
 	d.Steps[0].Parts[0].Tokens = amount(60_000)
+	updates.Set(updates.Peek() + 1)
 	tt.Frame()
 	img = tt.Image()
 	if img.RGBAAt(140, y) != first || img.RGBAAt(160, y) != second || img.RGBAAt(210, y) != empty || tt.HasText(i18n.In("en", "meter_other")) {
 		t.Fatal("estimates changed the reported occupancy")
 	}
 	d.Steps = nil
+	updates.Set(updates.Peek() + 1)
 	tt.Frame()
 	img = tt.Image()
 	if img.RGBAAt(20, y) != img.RGBAAt(160, y) || img.RGBAAt(20, y) == empty || tt.HasText(i18n.In("en", "meter_other")) {

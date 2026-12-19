@@ -1,11 +1,10 @@
-//go:build !mygo1
-
 package composer
 
 import (
 	"testing"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
@@ -37,13 +36,13 @@ func TestModelFeatureTooltips(t *testing.T) {
 			model := Model{Features: []Feature{test.feature}}
 			tester := uitest.Fast(func(c *ui.Context) {
 				theme.Apply(c, "", theme.Dark)
-				ui.Row(c.Key("features")).Padding(80).Gap(8).Children(func() { state.features(c, model, nil, true, nil) })
+				ui.Row().Style(s.Padding(80), s.Gap(8)).Children(func() { state.features(c, model, nil, true, nil) })
 			}, 400, 240, "en")
-			button, found := tester.Access(test.label)
+			button, found := tester.AccessNamed(test.label)
 			if !found || button.Description != test.tip {
 				t.Fatalf("feature lost its label or detailed description: %+v", button)
 			}
-			tester.Move(button.Bounds.X+button.Bounds.W/2, button.Bounds.Y+button.Bounds.H/2)
+			tester.MoveTo(button.Bounds.Center())
 			tester.Advance(time.Second)
 			tester.Frame()
 			tips := 0
@@ -56,7 +55,7 @@ func TestModelFeatureTooltips(t *testing.T) {
 				t.Fatalf("feature should own one detailed tooltip, got %d: %q", tips, tester.Texts())
 			}
 			// The tooltip change must preserve the control's keyboard behavior.
-			tester.Move(4, 4)
+			tester.MoveTo(ui.Point{X: 4, Y: 4})
 			tester.Key(0, ui.KeyTab)
 			if !tester.Focused(test.label) {
 				t.Fatal("the feature lost its keyboard focus stop")
@@ -67,7 +66,7 @@ func TestModelFeatureTooltips(t *testing.T) {
 				if state.Features["speed"] != "fast" {
 					t.Fatal("the feature no longer cycles from the keyboard")
 				}
-			} else if _, found := tester.Access("JSON"); !found {
+			} else if _, found := tester.AccessNamed("JSON"); !found {
 				t.Fatal("the feature menu no longer opens from the keyboard")
 			}
 		})

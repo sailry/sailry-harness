@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package shell_test
 
 import (
@@ -73,7 +71,7 @@ func TestNativeSettingsPageAssembly(t *testing.T) {
 				t.Run(variant.name, func(t *testing.T) {
 					app := window.open(variant.assembly)
 					app.Navigate(shell.SettingsPage)
-					tester := nativePageTester(app)
+					tester := nativePageTester(t, app, "en")
 					generalBtn, foundGeneral := tester.AccessByRole(ui.RoleButton, i18n.In("en", string(settings.General)))
 					if !foundGeneral {
 						t.Error("built-in General settings are missing")
@@ -107,6 +105,7 @@ func TestNativeSettingsPageAssembly(t *testing.T) {
 							t.Errorf("section %q navigation, want %t", section, available)
 						}
 						app.Settings.Open(section)
+						app.Notify()
 						want := settings.General
 						if available {
 							want = section
@@ -141,8 +140,7 @@ func TestKnowledgeModuleAssembly(t *testing.T) {
 			app.Settings.Collections = []viewmodel.KnowledgeCollection{{ID: "notes", Name: "Notes", State: viewmodel.KnowledgeReady}}
 			app.Navigate(shell.SettingsPage)
 			app.Settings.Open(settings.Knowledge)
-			tester := nativePageTester(app)
-			tester.SetLocale("zh-CN")
+			tester := nativePageTester(t, app, "zh-CN")
 			tester.Frame()
 			if !tester.HasText(i18n.In("zh-CN", "knowledge_collections")) {
 				t.Error("knowledge collections are missing")

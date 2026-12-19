@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package conversation_test
 
 import (
@@ -7,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	st "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/conversation"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
@@ -45,32 +44,27 @@ func TestDock(t *testing.T) {
 		tt    *ui.Tester
 		s     *conversation.State
 		r     *quotes
-		tall  float32
+		tall  *ui.Signal[float32]
 		dock  ui.Rect // the dock's content, as the last frame laid it out
 		wheel int     // scrolls the dock's content took
 	}
 	open := func(t *testing.T, tall float32) *fixture {
 		t.Helper()
-		f := &fixture{s: conversation.New(), r: &quotes{}, tall: tall}
+		f := &fixture{s: conversation.New(), r: &quotes{}, tall: ui.NewSignal(tall)}
 		f.r.turns = turns()
-		f.tt = ui.NewTester(func(c *ui.Context) {
+		f.tt = ui.NewTester(func() {
+			c := ui.Current()
 			theme.Apply(c, "", theme.Dark)
-			ui.Column(c).Fill().Children(func() {
-				ui.Box(c).Height(head).FillWidth()
-				if f.tall == 0 {
+			ui.Column().Style(st.Size(st.Fill)).Children(func() {
+				ui.Box().Style(st.Height(head), st.Width(st.Fill))
+				if f.tall.Peek() == 0 {
 					conversation.View(c, f.s, "t", f.r.turns, &conversation.Session{}, f.r)
 					return
 				}
 				conversation.Docked(c, f.s, "t", f.r.turns, &conversation.Session{}, f.r, func() {
-					box := ui.Scroll(c.Key("stack")).FillWidth().Height(f.tall)
-					box.HandleInput(func(ev ui.InputEvent) bool {
-						if ev.Kind == ui.InputScroll {
-							f.wheel++
-							return true
-						}
-						return false
-					})
-					f.dock = box.Bounds()
+					box := ui.ScrollView().Key("stack").Style(st.Width(st.Fill), st.Height(f.tall.Get))
+					box.OnScroll(func(ui.ScrollEvent) bool { f.wheel++; return true })
+					ui.AfterFrame(func() { f.dock = box.Bounds() })
 				})
 			})
 		}, width, height)
@@ -142,7 +136,7 @@ func TestDock(t *testing.T) {
 	t.Run("the end follows the dock as it grows and shrinks", func(t *testing.T) {
 		f := open(t, 120)
 		for _, tall := range []float32{260, 90, 320} {
-			f.tall = tall
+			f.tall.Set(tall)
 			f.tt.Frame()
 			if !near(f.dock.H, tall) {
 				t.Fatalf("the dock is %.1f high, want %.1f", f.dock.H, tall)
@@ -153,7 +147,7 @@ func TestDock(t *testing.T) {
 			if !f.s.List("t").AtEnd() {
 				t.Errorf("a dock %.0f high: the transcript left its end", tall)
 			}
-			if f.tt.FramePending() {
+			if f.tt.FrameRequested() {
 				t.Errorf("a dock %.0f high: the view still asks for frames", tall)
 			}
 		}
@@ -161,7 +155,7 @@ func TestDock(t *testing.T) {
 
 	t.Run("scrolled away the place holds as the dock grows", func(t *testing.T) {
 		f := open(t, 120)
-		f.tt.Scroll(100, 300, 0, -900)
+		f.tt.Scroll(ui.Point{X: 100, Y: 300}, 0, -900)
 		f.tt.Frame()
 		if f.s.List("t").AtEnd() {
 			t.Fatal("a scroll up left the transcript at its end")
@@ -179,7 +173,7 @@ func TestDock(t *testing.T) {
 		if before.H == 0 {
 			t.Fatalf("no reply line in view to hold: %q", f.tt.Texts())
 		}
-		f.tall = 300
+		f.tall.Set(300)
 		f.tt.Frame()
 		if at := find(t, f, line); !near(at.Y, before.Y) {
 			t.Errorf("%q moved from %.1f to %.1f as the dock grew", line, before.Y, at.Y)
@@ -196,7 +190,7 @@ func TestDock(t *testing.T) {
 		if x >= f.dock.X {
 			t.Fatalf("no gutter beside the dock at %+v", f.dock)
 		}
-		f.tt.Scroll(x, y, 0, -300)
+		f.tt.Scroll(ui.Point{X: x, Y: y}, 0, -300)
 		f.tt.Frame()
 		if f.s.List("t").AtEnd() {
 			t.Error("the wheel in the gutter beside the dock did not scroll the transcript")
@@ -207,7 +201,7 @@ func TestDock(t *testing.T) {
 		// Over the dock's own content the wheel is the content's.
 		f.s.List("t").ScrollToEnd()
 		f.tt.Frame()
-		f.tt.Scroll(f.dock.X+f.dock.W/2, y, 0, -300)
+		f.tt.Scroll(ui.Point{X: f.dock.X + f.dock.W/2, Y: y}, 0, -300)
 		f.tt.Frame()
 		if f.wheel != 1 || !f.s.List("t").AtEnd() {
 			t.Errorf("the dock's content took %d scrolls made over it, the transcript at its end %v", f.wheel, f.s.List("t").AtEnd())
@@ -216,7 +210,7 @@ func TestDock(t *testing.T) {
 
 	t.Run("the jump button stands over the dock", func(t *testing.T) {
 		f := open(t, 220)
-		f.tt.Scroll(100, 300, 0, -600)
+		f.tt.Scroll(ui.Point{X: 100, Y: 300}, 0, -600)
 		f.tt.Advance(conversationFade)
 		b, ok := f.tt.AccessByRole(ui.RoleButton, T("turn_latest"))
 		if !ok || b.Disabled {
@@ -226,7 +220,7 @@ func TestDock(t *testing.T) {
 		if got := f.dock.Y - (b.Bounds.Y + b.Bounds.H); !near(got, 16) {
 			t.Errorf("the jump button ends %.1f over the dock at %+v, want 16", got, f.dock)
 		}
-		f.tt.ClickAt(b.Bounds.X+b.Bounds.W/2, b.Bounds.Y+b.Bounds.H/2)
+		f.tt.ClickAt(ui.Point{X: b.Bounds.X + b.Bounds.W/2, Y: b.Bounds.Y + b.Bounds.H/2})
 		f.tt.Frame()
 		if !f.s.List("t").AtEnd() {
 			t.Error("the jump button did not show the end")
@@ -244,11 +238,11 @@ func TestDock(t *testing.T) {
 		if at.Y+at.H > f.dock.Y {
 			t.Fatalf("the line at %+v is behind the dock at %+v", at, f.dock)
 		}
-		f.tt.Press(at.X+1, at.Y+at.H/2)
-		f.tt.Move(at.X+at.W/2, at.Y+at.H/2)
-		f.tt.Move(at.X+at.W-1, at.Y+at.H/2)
+		f.tt.Press(ui.Point{X: at.X + 1, Y: at.Y + at.H/2}, 0)
+		f.tt.MoveTo(ui.Point{X: at.X + at.W/2, Y: at.Y + at.H/2})
+		f.tt.MoveTo(ui.Point{X: at.X + at.W - 1, Y: at.Y + at.H/2})
 		f.tt.Frame()
-		f.tt.Release(at.X+at.W-1, at.Y+at.H/2)
+		f.tt.Release(ui.Point{X: at.X + at.W - 1, Y: at.Y + at.H/2})
 		f.tt.Frame()
 		f.tt.Frame()
 		quote, ok := f.tt.AccessByRole(ui.RoleButton, T("message_quote"))
@@ -263,10 +257,10 @@ func TestDock(t *testing.T) {
 	t.Run("a press in the gutter beside the dock is the transcript's", func(t *testing.T) {
 		f := open(t, 220)
 		at := find(t, f, last)
-		f.tt.Press(at.X+1, at.Y+at.H/2)
-		f.tt.Move(at.X+at.W-1, at.Y+at.H/2)
+		f.tt.Press(ui.Point{X: at.X + 1, Y: at.Y + at.H/2}, 0)
+		f.tt.MoveTo(ui.Point{X: at.X + at.W - 1, Y: at.Y + at.H/2})
 		f.tt.Frame()
-		f.tt.Release(at.X+at.W-1, at.Y+at.H/2)
+		f.tt.Release(ui.Point{X: at.X + at.W - 1, Y: at.Y + at.H/2})
 		f.tt.Frame()
 		f.tt.Frame()
 		if _, ok := f.tt.AccessByRole(ui.RoleButton, T("message_quote")); !ok {
@@ -274,7 +268,7 @@ func TestDock(t *testing.T) {
 		}
 		// A press on the transcript elsewhere dismisses the pill: one in the
 		// gutter level with the dock reaches the transcript.
-		f.tt.ClickAt(60, f.dock.Y+f.dock.H/2)
+		f.tt.ClickAt(ui.Point{X: 60, Y: f.dock.Y + f.dock.H/2})
 		f.tt.Frame()
 		f.tt.Frame()
 		if _, ok := f.tt.AccessByRole(ui.RoleButton, T("message_quote")); ok {

@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package desktop
 
 import (
@@ -37,15 +35,15 @@ func TestBrowserConversationLinkUsesActionOpenBrowser(t *testing.T) {
 	}}
 	var gotErr error
 	var gotHandled bool
-	click := true
-	tester := ui.NewTester(func(c *ui.Context) {
-		if !click {
-			return
+	var dispatch func()
+	tester := ui.NewTester(func() {
+		c := ui.Current()
+		dispatch = func() {
+			gotHandled, gotErr = app.DispatchLink(c, target, actions)
 		}
-		click = false
-		gotHandled, gotErr = app.DispatchLink(c, target, actions)
 	}, 320, 240)
-
+	t.Cleanup(tester.Close)
+	dispatch()
 	tester.Frame()
 	if !gotHandled || gotErr != nil || openCalls != 1 || len(fallbackNavigations) != 0 || len(app.Panel.Tabs) != 0 || len(tester.OpenedURLs()) != 0 {
 		t.Fatalf("bound OpenBrowser: handled=%v err=%v calls=%d fallback=%v tabs=%v external=%v",
@@ -53,7 +51,8 @@ func TestBrowserConversationLinkUsesActionOpenBrowser(t *testing.T) {
 	}
 
 	expectedErr := errors.New("browser open denied")
-	openErr, click = expectedErr, true
+	openErr = expectedErr
+	dispatch()
 	tester.Frame()
 	if !gotHandled || !errors.Is(gotErr, expectedErr) || openCalls != 2 || len(fallbackNavigations) != 0 || len(tester.OpenedURLs()) != 0 {
 		t.Fatalf("OpenBrowser error should propagate without fallback: handled=%v err=%v calls=%d fallback=%v external=%v",
@@ -61,9 +60,11 @@ func TestBrowserConversationLinkUsesActionOpenBrowser(t *testing.T) {
 	}
 
 	openErr = nil
-	target.External, click = true, true
+	target.External = true
+	dispatch()
 	tester.Frame()
-	target.External, available, click = false, false, true
+	target.External, available = false, false
+	dispatch()
 	tester.Frame()
 	if openCalls != 2 || len(fallbackNavigations) != 0 || !slices.Equal(tester.OpenedURLs(), []string{address, address}) {
 		t.Fatalf("external or unavailable should bypass OpenBrowser: calls=%d fallback=%v external=%v",

@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package shell
 
 import (
@@ -46,7 +44,7 @@ func conversationCount(a *App) int {
 // beside the new draft, and Cmd+T opens another tab.
 func testPaneKeysFreshFromDraft(t *testing.T) {
 	a, tt := newTester(t)
-	tt.SetSize(1440, 820)
+	tt.Resize(1440, 820)
 	tt.Frame()
 	click(t, tt, i18n.In("en", "composer"))
 	tt.Key(ui.Cmd, ui.KeyN)
@@ -84,6 +82,7 @@ func testPaneKeysAtCapacity(t *testing.T) {
 		dest = target
 	}
 	a.focusPane(session(preview.Big))
+	a.Notify()
 	tt.Frame()
 	tt.Frame()
 	group := a.panes.Displayed()
@@ -137,7 +136,7 @@ func testPaneKeysControllerCreates(t *testing.T) {
 // focusPaneHeader clicks the title of the first pane's header, which gives
 // the pane the focus without a text input taking it. r is splitTwo's.
 func focusPaneHeader(tt *ui.Tester, r ui.Rect) {
-	tt.ClickAt(r.X+40, r.Y-14)
+	tt.ClickAt(ui.Point{X: r.X + 40, Y: r.Y - 14})
 	tt.Frame()
 }
 
@@ -281,6 +280,7 @@ func testPaneEnlarge(t *testing.T) {
 		t.Fatalf("Minimize in the pane: enlarged %v, minimized %d", a.panes.enlarged, minimized)
 	}
 	a.focusPane(session(themeChat))
+	a.Notify()
 	tt.Frame()
 	if a.panes.enlarged != (panes.Target{}) {
 		t.Errorf("another active pane left %v enlarged", a.panes.enlarged)
@@ -308,6 +308,7 @@ func testPaneEnlargeButtons(t *testing.T) {
 	a, tt := newTester(t)
 	splitTwo(t, a, tt)
 	a.focusPane(session(themeChat))
+	a.Notify()
 	tt.Frame()
 	group := a.panes.Displayed()
 	sizes := slices.Clone(group.Sizes)
@@ -320,7 +321,7 @@ func testPaneEnlargeButtons(t *testing.T) {
 		if bounds.W <= 0 || bounds.H <= 0 {
 			t.Fatal("missing pane size button")
 		}
-		tt.ClickAt(bounds.X+bounds.W/2, bounds.Y+bounds.H/2)
+		tt.ClickAt(ui.Point{X: bounds.X + bounds.W/2, Y: bounds.Y + bounds.H/2})
 		tt.Frame()
 		tt.Frame()
 	}
@@ -352,8 +353,10 @@ func testMinimizeOutsideConversation(t *testing.T) {
 	}
 	a.Page = SettingsPage
 	a.Settings.Open(settings.Shortcuts)
+	a.Notify()
 	tt.Frame()
 	a.Settings.Keys.Record("conversation.new")
+	a.Notify()
 	tt.Frame()
 	a.Do(WindowMinimize)
 	tt.Frame()
@@ -375,6 +378,7 @@ func TestViewZoomKeysReserved(t *testing.T) {
 	t.Run("SavedOverride", func(t *testing.T) {
 		a, tt := newTester(t)
 		a.Settings.Keys.SetOverrides(map[string]string{"sidebar.toggle": "secondary-="})
+		a.Notify()
 		tt.Frame()
 		for _, m := range a.Menu("en", func(string) {}) {
 			for _, it := range m.Submenu {
@@ -397,8 +401,10 @@ func TestViewZoomKeysReserved(t *testing.T) {
 		a, tt := newTester(t)
 		a.Page = SettingsPage
 		a.Settings.Open(settings.Shortcuts)
+		a.Notify()
 		tt.Frame()
 		a.Settings.Keys.Record("conversation.new")
+		a.Notify()
 		tt.Frame()
 		tt.Key(ui.Cmd, ui.KeyEqual)
 		tt.Frame()
@@ -435,7 +441,7 @@ func TestViewZoomKeysReserved(t *testing.T) {
 
 func TestSplitNeedsRoomBeforeCreatingDraft(t *testing.T) {
 	a, tt := newFastTester(t)
-	tt.SetSize(1180, 820)
+	tt.Resize(1180, 820)
 	tt.Frame()
 	click(t, tt, i18n.In("en", "composer"))
 	tt.Key(ui.Cmd, ui.KeyN)
@@ -454,7 +460,7 @@ func TestSplitNeedsRoomBeforeCreatingDraft(t *testing.T) {
 	if !tt.HasText(i18n.In("en", "pane_too_narrow")) {
 		t.Fatal("missing width notice")
 	}
-	tt.SetSize(1540, 820)
+	tt.Resize(1540, 820)
 	tt.Frame()
 	tt.Key(ui.Cmd, ui.KeyN)
 	tt.Frame()
@@ -463,7 +469,7 @@ func TestSplitNeedsRoomBeforeCreatingDraft(t *testing.T) {
 		t.Fatal("a wider window did not allow another split")
 	}
 	// Shrinking or restoring a crowded layout must keep the existing panes.
-	tt.SetSize(1180, 820)
+	tt.Resize(1180, 820)
 	for range 3 {
 		tt.Frame()
 	}
@@ -472,7 +478,7 @@ func TestSplitNeedsRoomBeforeCreatingDraft(t *testing.T) {
 	}
 	var handles []ui.Rect
 	for _, entry := range tt.AccessAll() {
-		if entry.Role == ui.RoleSplitter && entry.Bounds.H > entry.Bounds.W {
+		if entry.Role == ui.RoleSplitter && entry.Name == "" && entry.Bounds.H > entry.Bounds.W {
 			handles = append(handles, entry.Bounds)
 		}
 	}

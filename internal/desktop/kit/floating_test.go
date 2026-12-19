@@ -1,74 +1,72 @@
-//go:build !mygo1
-
 package kit
 
 import (
 	"bytes"
 	"testing"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
 	"github.com/sailry/sailry-harness/internal/desktop/uitest"
 )
 
 func TestFloatingDepth(t *testing.T) {
-	uitest.Parallel(t)
-	for _, scale := range []int{1, 2} {
-		var scheme string
-		tt := uitest.New(func(c *ui.Context) {
-			theme.ApplyWithScheme(c, "", scheme, theme.Dark)
-			p := theme.Of(c)
-			ui.Row(c).Fill().Padding(24).Gap(24).Background(p.Sidebar).Children(func() {
-				Floating(c, ui.Box(c).Size(80, 48))
-				Raised(p, Frost(c, ui.Box(c).Size(80, 48).Radius(16), RaisedFill(p, SurfaceTint), SurfaceTint))
-			})
-		}, 232, 96, float32(scale), "en", ui.TesterOptions{})
+	for _, scale := range []float32{1, 2} {
 		for _, sc := range theme.ColorSchemes() {
-			scheme = sc.ID
-			tt.Frame()
+			tt := uitest.New(func(c *ui.Context) {
+				theme.ApplyWithScheme(c, "", sc.ID, theme.Dark)
+				p := theme.Of(c)
+				ui.Row().Style(style.Size(style.Fill), style.Padding(24), style.Gap(24), style.Background(p.Sidebar)).Children(func() {
+					box := func() ui.Element { return ui.Box().Style(style.Size(80, 48)) }
+					Floating(c, box())
+					FloatingWithTint(c, box(), .6)
+					FloatingDialog(c, box())
+				})
+			}, 336, 96, scale, "en", ui.TesterOptions{})
 			im := tt.Image()
+			tt.Close()
 			at := func(x, y int) int {
-				sample := im.RGBAAt(x*scale, y*scale)
-				return (int(sample.R) + 2*int(sample.G) + int(sample.B) + 2) / 4
+				px := im.RGBAAt(x*int(scale), y*int(scale))
+				return (int(px.R) + 2*int(px.G) + int(px.B) + 2) / 4
 			}
 			base := at(6, 48)
-			for _, x := range []int{64, 168} {
+			for _, x := range []int{64, 168, 272} {
 				top, body, shade := at(x, 24), at(x, 48), at(x, 74)
 				if !(top > body && body > base && base > shade) {
-					t.Errorf("%q at %dx, x=%d: rim=%d fill=%d pane=%d shadow=%d", scheme, scale, x, top, body, base, shade)
+					t.Errorf("%q at %gx, x=%d: rim=%d fill=%d pane=%d shadow=%d", sc.ID, scale, x, top, body, base, shade)
 				}
 			}
 			if delta := at(64, 48) - at(168, 48); delta < -2 || delta > 2 {
-				t.Errorf("%q at %dx, panel and composer fills differ by %d", scheme, scale, delta)
+				t.Errorf("%q at %gx: fills differ by %d", sc.ID, scale, delta)
 			}
 		}
 	}
 }
 
 func TestPaneRimMatchesContactShadow(t *testing.T) {
-	uitest.Parallel(t)
 	for _, scale := range []float32{1, 1.25, 1.5, 2} {
 		for _, clipped := range []bool{false, true} {
 			draw := func(optimized bool) []byte {
 				tt := uitest.New(func(c *ui.Context) {
 					theme.Apply(c, "", theme.Light)
 					p := theme.Of(c)
-					ui.Row(c).Fill().Background(p.TitleBar).Padding(12).Children(func() {
-						box := ui.Box(c).Fill().Radius(p.RadiusLg).Background(p.Background)
+					ui.Row().Style(style.Size(style.Fill), style.Background(p.TitleBar), style.Padding(12)).Children(func() {
+						box := ui.Box().Style(style.Size(style.Fill), style.Radius(p.RadiusLg), style.Background(p.Background))
 						if clipped {
-							box.Radius(p.RadiusLg + p.Radius/2).Clip()
+							box.Style(style.Radius(p.RadiusLg+p.Radius/2), style.Overflow(style.Clip))
 						}
 						if optimized {
 							if clipped {
-								WorkspaceRim(p, box)
+								WorkspaceRim(c, box)
 							} else {
 								PaneRim(p, box)
 							}
 						} else {
-							lightShadow(p, box.Padding(1))
+							box.Style(style.Padding(1), style.Shadow(style.BoxShadow{Y: .51, Color: Opaque(p.Backdrop()).Alpha(.025)}))
 						}
 					})
 				}, 240, 180, scale, "en", uitest.Quiet)
+				defer tt.Close()
 				return bytes.Clone(tt.Image().Pix)
 			}
 			got, want := draw(true), draw(false)
@@ -89,14 +87,14 @@ func TestPaneRimMatchesContactShadow(t *testing.T) {
 }
 
 func TestWorkspaceHairlineAtDoubleScale(t *testing.T) {
-	uitest.Parallel(t)
 	tt := uitest.New(func(c *ui.Context) {
 		theme.Apply(c, "", theme.Dark)
 		p := theme.Of(c)
-		ui.Row(c).Fill().Padding(12).Background(p.TitleBar).Children(func() {
-			PaneRim(p, ui.Box(c).Fill().Background(p.Background).Radius(16))
+		ui.Row().Style(style.Size(style.Fill), style.Padding(12), style.Background(p.TitleBar)).Children(func() {
+			PaneRim(p, ui.Box().Style(style.Size(style.Fill), style.Background(p.Background), style.Radius(16)))
 		})
 	}, 104, 72, 2, "en", ui.TesterOptions{})
+	t.Cleanup(tt.Close)
 	im := tt.Image()
 	at := func(x, y int) uint8 { return im.RGBAAt(x, y).R }
 	outer, fill, side, top := at(4, 72), at(104, 72), at(24, 72), at(104, 24)
@@ -111,32 +109,40 @@ func TestWorkspaceHairlineAtDoubleScale(t *testing.T) {
 }
 
 func TestLightSurfacesKeepTheirBoundsAndCastShortShadows(t *testing.T) {
-	uitest.Parallel(t)
 	for _, scale := range []float32{1, 1.25, 1.5, 2} {
-		mode := theme.Light
-		var bounds [4]ui.Rect
+		mode := ui.NewSignal(theme.Light)
+		var contents [4]ui.Element
 		tt := uitest.New(func(c *ui.Context) {
-			theme.Apply(c, "", mode)
-			p := theme.Of(c)
-			ui.Row(c).Fill().Background(p.TitleBar).Padding(16).Gap(24).Children(func() {
-				for i := range bounds {
-					box := ui.Column(c.Key(i)).Size(80, 48).Radius(12)
-					switch i {
-					case 0:
-						PaneRim(p, box.Background(p.Background))
-					case 1:
-						CardSurface(c, box.Border(1, p.Border))
-					case 2:
-						Floating(c, box)
-					case 3:
-						Raised(p, box.Background(p.Background))
+			ui.DynamicOn(mode.Get, func(current theme.Mode) {
+				theme.Apply(c, "", current)
+				p := theme.Of(c)
+				ui.Row().Style(style.Size(style.Fill), style.Background(p.TitleBar), style.Padding(16), style.Gap(24)).Children(func() {
+					for i := range contents {
+						box := ui.Column().Style(style.Size(80, 48), style.Radius(12))
+						switch i {
+						case 0:
+							PaneRim(p, box.Style(style.Background(p.Background)))
+						case 1:
+							CardSurface(c, box.Style(style.BorderWidth(1), style.BorderColor(p.Border)))
+						case 2:
+							Floating(c, box)
+						case 3:
+							Raised(p, box.Style(style.Background(p.Background)))
+						}
+						box.Children(func() { contents[i] = ui.Box().Style(style.Size(style.Fill)) })
 					}
-					box.Children(func() { bounds[i] = ui.Box(c).Fill().LayoutBounds() })
-				}
+				})
 			})
 		}, 424, 80, scale, "en", uitest.Quiet)
+		bounds := func() (rects [4]ui.Rect) {
+			for i, el := range contents {
+				rects[i] = el.LayoutBounds()
+			}
+			return rects
+		}
 		tt.Frame()
-		light := bounds
+		light := bounds()
+		t.Cleanup(tt.Close)
 		im := tt.Image()
 		at := func(x, y int) uint8 { return im.RGBAAt(int(float32(x)*scale), int(float32(y)*scale)).R }
 		ground := at(2, 40)
@@ -169,24 +175,24 @@ func TestLightSurfacesKeepTheirBoundsAndCastShortShadows(t *testing.T) {
 			}
 		}
 		for _, next := range []theme.Mode{theme.Dark, theme.Light} {
-			mode = next
+			mode.Set(next)
 			tt.Frame()
 			tt.Frame()
-			if bounds != light {
-				t.Errorf("%gx: mode %v shifted content: %v vs %v", scale, mode, bounds, light)
+			if got := bounds(); got != light {
+				t.Errorf("%gx: mode %v shifted content: %v vs %v", scale, next, got, light)
 			}
 		}
 	}
 }
 
 func TestLightFloatingRimOnWhite(t *testing.T) {
-	uitest.Parallel(t)
 	for _, scale := range []float32{1, 1.25, 1.5, 2} {
 		for _, opaque := range []bool{false, true} {
 			tt := uitest.New(func(c *ui.Context) {
 				theme.Apply(c, "", theme.Light)
-				ui.Column(c).Fill().Padding(16).Background(theme.Of(c).Background).Children(func() { Floating(c, ui.Box(c).Size(80, 48)) })
+				ui.Column().Style(style.Size(style.Fill), style.Padding(16), style.Background(theme.Of(c).Background)).Children(func() { Floating(c, ui.Box().Style(style.Size(80, 48))) })
 			}, 112, 80, scale, "en", ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: opaque}})
+			t.Cleanup(tt.Close)
 			im := tt.Image()
 			sample := func(x, y int) int { return int(im.RGBAAt(x, y).R) }
 			x, y := int(56*scale), int(40*scale)

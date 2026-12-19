@@ -1,8 +1,7 @@
-//go:build !mygo1
-
 package kit
 
 import (
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/icons"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
@@ -14,56 +13,66 @@ type Session struct {
 	Title, Project, Branch, Path string
 }
 
-// SessionCard shows a session's hover card by anchor once the pointer rests
-// on it (Kit's HoverCard, on MyGo's TooltipBase and its delay), in the
-// popover color. Detailed is the sidebar's card: 320 wide, the title over the
-// project and branch with their icons and the mono path. Otherwise it is the
-// activity strip's preview: 280 wide, the semibold title over the project.
-// place puts the card by anchor, on side, from which it moves in with
-// TipMotion.
-func SessionCard(c *ui.Context, anchor ui.Element, s Session, detailed bool, side Placement, place func(card ui.Element)) {
-	p := theme.Of(c)
-	if TipsHidden(c) {
-		return
+// SessionCard places the activity strip's preview or the detailed sidebar
+// preview next to anchor. MyGo owns the delay, attachment and flipped origin.
+func SessionCard(c *ui.Context, anchor ui.Element, session Session, detailed bool, side Placement, place func(card ui.Element)) {
+	window := c.Size()
+	// The activity strip aligns the card's trailing edge; sidebar cards
+	// center on the row. Attachment belongs to the anchor in MyGo 1.
+	placement := ui.Placement{Side: side.side(), Align: s.End, Offset: 12}
+	if detailed {
+		placement.Align, placement.Offset = s.Center, 8
 	}
-	w, _ := c.Size()
-	ui.TooltipBase(c, anchor, func(card ui.Element) {
+	anchor.TooltipPlacement(placement)
+	ui.TooltipBase(anchor, session.Title, func(card ui.Element) {
+		if TipsHidden(c) {
+			card.Hidden(true)
+			return
+		}
 		Anchored(card, anchor, CardLayer)
-		place(card)
-		card.AttachedOrigin().Transition(TipMotion(side))
+		if place != nil {
+			place(card)
+		}
 		width := float32(280)
 		if detailed {
 			width = 320
 		}
-		Floating(c, card).Width(min(width, w-48) + 2*12).Padding(12).Gap(8)
+		muted := s.TextColor(func() s.Color { return theme.Of(c).MutedForeground })
+		Floating(c, card).Style(TipMotion(side), s.Width(func() float32 {
+			return min(width, window.Get().Width-48) + 2*12
+		}), s.Padding(12), s.Gap(8))
 		card.Children(func() {
 			if !detailed {
-				ui.Text(c, s.Title).FontSize(RowFont).LineHeight(20.0 / 14).MaxLines(2)
-				ui.Text(c, s.Project).FontSize(CaptionFont).SingleLine().TextColor(p.MutedForeground)
+				ui.Text(session.Title).Style(s.FontSize(RowFont), s.LineHeight(20.0/14), s.MaxLines(2))
+				ui.Text(session.Project).Style(s.FontSize(CaptionFont), s.SingleLine(true), muted)
 				return
 			}
-			ui.Text(c, s.Title).FontSize(RowFont).MaxLines(3)
-			if s.Project == "" && s.Branch == "" && s.Path == "" {
+			ui.Text(session.Title).Style(s.FontSize(RowFont), s.MaxLines(3))
+			if session.Project == "" && session.Branch == "" && session.Path == "" {
 				return
 			}
-			ui.Column(c).Gap(4).TextColor(p.MutedForeground).Children(func() {
-				line := func(icon *ui.SVG, text string) {
+			ui.Column().Style(s.Gap(4), muted).Children(func() {
+				line := func(icon *ui.SVG, text string, mono bool) {
 					if text == "" {
 						return
 					}
-					ui.Row(c).Gap(6).MinWidth(0).Children(func() {
-						ui.Icon(c, icon).FontSize(14).Shrink(0)
-						ui.Text(c, text).FontSize(RowFont).SingleLine().Grow(1).Shrink(1).MinWidth(0)
+					row := ui.Row().Style(s.Gap(6), s.MinWidth(0))
+					if mono {
+						row.Style(s.Align(s.Center))
+					}
+					row.Children(func() {
+						ui.Icon(icon).Style(s.FontSize(14), s.Shrink(0))
+						label := ui.Text(text).Style(s.FontSize(RowFont), s.Grow(1), s.Shrink(1), s.MinWidth(0))
+						if mono {
+							label.Style(s.Font("monospace"))
+						} else {
+							label.Style(s.SingleLine(true))
+						}
 					})
 				}
-				line(icons.Folder, s.Project)
-				line(icons.GitBranch, s.Branch)
-				if s.Path != "" {
-					ui.Row(c).Gap(6).MinWidth(0).AlignItems(ui.Center).Children(func() {
-						ui.Icon(c, icons.FolderOpen).FontSize(14).Shrink(0)
-						ui.Text(c, s.Path).Font("monospace").FontSize(RowFont).Grow(1).Shrink(1).MinWidth(0)
-					})
-				}
+				line(icons.Folder, session.Project, false)
+				line(icons.GitBranch, session.Branch, false)
+				line(icons.FolderOpen, session.Path, true)
 			})
 		})
 	})

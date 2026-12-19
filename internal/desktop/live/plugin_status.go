@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package live
 
 import (
@@ -35,7 +33,6 @@ type pluginStatusFeed struct {
 	pending    map[string]*pluginStatusPending
 	cancel     context.CancelFunc
 	generation uint64
-	seen       bool
 }
 
 func pluginStatusIdentity(entry protocol.PluginUiStatusEntry) string {
@@ -79,7 +76,6 @@ func (r *Runtime) statusFeed(scope protocol.PluginUiStatusScope) *pluginStatusFe
 		feed = &pluginStatusFeed{scope: scope, open: map[string]bool{}, pending: map[string]*pluginStatusPending{}}
 		r.pluginStatus[key] = feed
 	}
-	feed.seen = true
 	if feed.cancel == nil {
 		ctx, cancel := context.WithCancel(r.ctx)
 		feed.cancel = cancel
@@ -140,7 +136,16 @@ func (r *Runtime) pluginStatusAfterFrame() {
 	for key, feed := range r.pluginStatus {
 		// Hidden scopes can resubscribe on demand. Only an open popover or
 		// an unsettled request has local state that must survive a switch.
-		unused := !feed.seen && len(feed.open) == 0 && len(feed.pending) == 0
+		visible := false
+		if views := r.localRuntime().pluginViews; views != nil {
+			for _, owner := range views.registries {
+				if owner.owner == r && owner.seen && owner.status == feed {
+					visible = true
+					break
+				}
+			}
+		}
+		unused := !visible && len(feed.open) == 0 && len(feed.pending) == 0
 		if unused || !pluginViewScopeExists(r, protocol.PluginContext{Worktree: feed.scope.Worktree, Session: feed.scope.Session}) {
 			if feed.cancel != nil {
 				feed.cancel()
@@ -149,13 +154,12 @@ func (r *Runtime) pluginStatusAfterFrame() {
 			delete(r.pluginStatus, key)
 			continue
 		}
-		if !feed.seen && feed.cancel != nil {
+		if !visible && feed.cancel != nil {
 			feed.cancel()
 			feed.cancel = nil
 			feed.generation++
 			feed.view.Connected = false
 		}
-		feed.seen = false
 	}
 }
 
@@ -171,6 +175,9 @@ func (r *Runtime) closePluginStatus() {
 
 func (r *Runtime) projectPluginStatus(comp *composer.State, context *composer.Context, scope protocol.PluginContext, registry *plugins.Registry) {
 	feed := r.statusFeed(protocol.PluginUiStatusScope{Worktree: scope.Worktree, Session: scope.Session})
+	if owner := r.localRuntime().registryOwner(registry); owner != nil {
+		owner.status = feed
+	}
 	context.Activity.Badges = nil
 	if feed == nil {
 		comp.SetStatusCallbacks(nil)

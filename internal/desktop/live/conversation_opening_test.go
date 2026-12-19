@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package live
 
 import (
@@ -12,6 +10,7 @@ import (
 	"github.com/sailry/sailry-harness/internal/client"
 	"github.com/sailry/sailry-harness/internal/desktop/conversation"
 	"github.com/sailry/sailry-harness/internal/desktop/preferences"
+	"github.com/sailry/sailry-harness/internal/desktop/shell"
 	"github.com/sailry/sailry-harness/internal/desktop/uitest"
 	"github.com/sailry/sailry-harness/internal/link"
 	"github.com/sailry/sailry-harness/internal/protocol"
@@ -97,12 +96,17 @@ func TestOpeningTranscriptBeforeLiveSubscription(t *testing.T) {
 				comp := r.App.Composer(cv.ID)
 				comp.Draft = "keep draft"
 				tt := uitest.Fast(func(c *ui.Context) {
-					r.beginConversationFrame()
-					_, actions := r.conversation(c, cv, comp)
+					var actions shell.ConversationActions
+					r.App.BindSession(cv.ID, func() {
+						r.beginConversationFrame()
+						_, actions = r.conversation(c, cv, comp)
+						r.App.Messages.UpdateSession(cv.ID, cv.Turns, &cv.Session, actions)
+						r.finishFrame()
+						r.finishConversationFrame()
+					})
 					conversation.View(c, r.App.Messages, cv.ID, cv.Turns, &cv.Session, actions)
-					r.finishFrame()
-					r.finishConversationFrame()
 				}, 800, 450, "en")
+				defer tt.Close()
 				tt.Frame()
 				synctest.Wait()
 				if source.reads != 0 || (scenario != "immediate" && !cv.Session.Loading) {
@@ -110,6 +114,7 @@ func TestOpeningTranscriptBeforeLiveSubscription(t *testing.T) {
 				}
 				time.Sleep(150 * time.Millisecond)
 				synctest.Wait()
+				r.App.NotifySession(cv.ID)
 				tt.Frame()
 				if scenario == "immediate" {
 					if source.reads != 0 || len(cv.Turns) != 1 || cv.Turns[0].User != "Live message" {
@@ -147,6 +152,7 @@ func TestOpeningTranscriptBeforeLiveSubscription(t *testing.T) {
 					// the preview read's own deadline has passed.
 					time.Sleep(10 * time.Second)
 					synctest.Wait()
+					r.App.NotifySession(cv.ID)
 					tt.Frame()
 					if cv.Session.Loading || !tt.HasText("Recent message") || source.reads != 1 {
 						t.Fatal("lost the preview while waiting for the first snapshot")
@@ -154,6 +160,7 @@ func TestOpeningTranscriptBeforeLiveSubscription(t *testing.T) {
 				}
 				close(source.resume)
 				synctest.Wait()
+				r.App.NotifySession(cv.ID)
 				tt.Frame()
 				if scenario == "denied" {
 					if len(cv.Turns) != 0 || r.conversationPresentations[cv].preview {
@@ -164,6 +171,7 @@ func TestOpeningTranscriptBeforeLiveSubscription(t *testing.T) {
 				if scenario == "late" {
 					close(late)
 					synctest.Wait()
+					r.App.NotifySession(cv.ID)
 					tt.Frame()
 				}
 				if cv.Session.Loading || len(cv.Turns) != 1 || cv.Turns[0].User != "Live message" || comp.Draft != "keep draft" || source.reads != 1 {

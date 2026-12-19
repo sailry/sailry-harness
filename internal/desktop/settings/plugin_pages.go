@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package settings
 
 import (
@@ -7,6 +5,7 @@ import (
 	"slices"
 	"strconv"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/kit"
@@ -31,8 +30,8 @@ type NativePage struct {
 // HeadingCount pairs a section total with its label in the page actions.
 func HeadingCount(c *ui.Context, title string, n int) {
 	count := strconv.Itoa(n)
-	ui.Row(c).Gap(6).AlignItems(ui.Center).Label(title + " " + count).Children(func() {
-		ui.Text(c, title).FontSize(kit.RowFont).TextColor(theme.Of(c).MutedForeground)
+	ui.Row().Style(style.Gap(6), style.Align(style.Center)).Label(title + " " + count).Children(func() {
+		ui.Text(title).Style(style.FontSize(kit.RowFont), style.TextColor(theme.Of(c).MutedForeground))
 		kit.Tag(c, count)
 	})
 }
@@ -97,6 +96,7 @@ func settingsGroupNavigation(view *ui.Context, group string, core []Item, pages 
 
 // SetNativePages replaces the native settings contributions.
 func (state *State) SetNativePages(pages []NativePage) {
+	defer state.Refresh()
 	previous := state.HasSection(state.Section)
 	state.nativePages = slices.Clone(pages)
 	if editor := state.Floating; editor != nil && !state.HasNativePage(editor.Section) {
@@ -121,6 +121,7 @@ func (state *State) NativePageState(section Section, create func() any) any {
 }
 
 func (state *State) SetPluginPages(pages []PluginPage) {
+	defer state.Refresh()
 	previous := state.HasSection(state.Section)
 	state.pluginPages = slices.Clone(pages)
 	if previous && !state.HasSection(state.Section) {
@@ -211,18 +212,17 @@ func (state *State) ContributedPages(c *ui.Context) []PluginPage {
 
 func settingsNavigation(view *ui.Context, state *State, page PluginPage, selected bool) {
 	palette := theme.Of(view)
-	button := ui.ButtonBase(view.Key(string(page.Section))).Label(page.Label).Height(32).PaddingX(8).Gap(8).Radius(palette.Radius).
-		Justify(ui.Start).Cursor(ui.CursorPointer).TextColor(palette.SidebarForeground)
-	button.Background(palette.SidebarItem(selected, button.Hovered())).AccessSelected(selected)
+	button := ui.ButtonBase().Key(string(page.Section)).Label(page.Label).Style(style.Height(32), style.PaddingX(8), style.Gap(8), style.Radius(palette.Radius), style.Justify(style.Start), style.Cursor(style.CursorPointer), style.TextColor(palette.SidebarForeground))
+	button.Style(style.Background(palette.SidebarItem(selected, false)), style.Hover(style.Background(palette.SidebarItem(selected, true)))).AccessSelected(selected)
 	if selected {
-		button.TextColor(palette.SidebarAccentForeground)
+		button.Style(style.TextColor(palette.SidebarAccentForeground))
 	}
 	button.Children(func() {
-		ui.Icon(view, page.Icon).FontSize(16)
-		ui.Text(view, page.Label).FontSize(kit.RowFont).SingleLine()
+		ui.Icon(page.Icon).Style(style.FontSize(16))
+		ui.Text(page.Label).Style(style.FontSize(kit.RowFont), style.SingleLine(true))
 		if page.Section == About && state.Updater.Attention() {
-			ui.Spacer(view)
-			ui.Box(view.Key("update")).Size(6, 6).Radius(3).Background(palette.Danger).Shrink(0)
+			ui.Spacer()
+			ui.Box().Key("update").Style(style.Size(6, 6), style.Radius(3), style.Background(palette.Danger), style.Shrink(0))
 		}
 	}).OnClick(func() { state.Open(page.Section) })
 }
@@ -242,6 +242,7 @@ func (s *State) OpenFloatingEditor(editor *FloatingEditor, kind, id string) bool
 	if s.Floating != editor {
 		s.CloseFloatingEditor()
 		s.Floating = editor
+		s.Refresh()
 	}
 	return true
 }
@@ -250,6 +251,9 @@ func (s *State) OpenFloatingEditor(editor *FloatingEditor, kind, id string) bool
 func (s *State) CloseFloatingEditor() {
 	editor := s.Floating
 	s.Floating = nil
+	if s.floating != nil {
+		s.floating.Set(nil)
+	}
 	if editor != nil && editor.Close != nil {
 		editor.Close()
 	}
@@ -257,6 +261,12 @@ func (s *State) CloseFloatingEditor() {
 
 // FloatingDialogs draws the editor over the current page, including Settings.
 func (s *State) FloatingDialogs(c *ui.Context) {
+	if s.floating == nil {
+		s.floating = ui.NewSignal(s.Floating)
+	}
+	ui.Dynamic(func() { s.floating.Get(); s.observe(); s.renderFloating(c) })
+}
+func (s *State) renderFloating(c *ui.Context) {
 	editor := s.Floating
 	if editor == nil {
 		return

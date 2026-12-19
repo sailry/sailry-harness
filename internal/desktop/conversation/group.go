@@ -1,12 +1,8 @@
-//go:build !mygo1
-
 package conversation
 
 import (
 	"strings"
 	"unsafe"
-
-	"github.com/egoist/mygo/ui"
 )
 
 // Grouping rules as pure functions over the view models so tests can check
@@ -301,24 +297,6 @@ type replyPartitionCache struct {
 	streamTail   bool
 	tailSig      uint64
 	parts        replySections
-}
-
-// cachedPartitionReply reuses a reply's compacted sections across unchanged
-// frames while the row stays mounted, falling back to partitionReply whenever
-// the slice, stripped speaker, fold state, or any rendered block/call field changes.
-func cachedPartitionReply(owner ui.Element, blocks []Block, stripSpeaker string, expanded bool) replySections {
-	if len(blocks) == 0 {
-		return replySections{}
-	}
-	cache := ui.Local(owner, "reply-parts", func() replyPartitionCache { return replyPartitionCache{} })
-	if cache == nil {
-		workBlocks := blocks
-		if stripSpeaker != "" {
-			workBlocks = withoutSpeaker(blocks, stripSpeaker)
-		}
-		return partitionReply(workBlocks, expanded)
-	}
-	return cache.partition(blocks, stripSpeaker, expanded)
 }
 
 func (cache *replyPartitionCache) partition(blocks []Block, stripSpeaker string, expanded bool) replySections {

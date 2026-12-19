@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package shell_test
 
 import (
@@ -13,6 +11,7 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/preview"
 	"github.com/sailry/sailry-harness/internal/desktop/shell"
 	"github.com/sailry/sailry-harness/internal/desktop/testassembly"
+	"github.com/sailry/sailry-harness/internal/desktop/uitest"
 	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
 	market "github.com/sailry/sailry-harness/modules/market/desktop"
 )
@@ -82,7 +81,7 @@ func TestNativePageAssembly(t *testing.T) {
 				to.SetPrefs(shell.LoadPrefs(prefsDir))
 			}
 			restore(full, without)
-			tester := nativePageTester(without)
+			tester := nativePageTester(t, without, "en")
 			menu := without.Menu("en", without.Do)
 			for _, feature := range pages {
 				without.Navigate(feature.Page)
@@ -117,10 +116,10 @@ func TestThirdPartyNativePage(t *testing.T) {
 	page := shell.NativePage{
 		Page:    id,
 		Feature: shell.Feature{ID: string(id), Icon: icons.File, Label: "Notes", DefaultPinned: true},
-		Render:  func(c *ui.Context, _ *shell.App) { ui.Text(c, "Native notes content") },
+		Render:  func(c *ui.Context, _ *shell.App) { ui.Text("Native notes content") },
 	}
 	a := shell.NewLive(&viewmodel.Data{Workspace: &viewmodel.Workspace{}}, page)
-	tester := nativePageTester(a)
+	tester := nativePageTester(t, a, "en")
 	a.Do(page.Feature.ID)
 	tester.Frame()
 	if a.Page != id || !tester.HasText("Native notes content") {
@@ -165,10 +164,11 @@ func TestDuplicateNativePages(t *testing.T) {
 	}
 }
 
-func nativePageTester(app *shell.App) *ui.Tester {
+func nativePageTester(t *testing.T, app *shell.App, locale string) *ui.Tester {
+	t.Helper()
 	options := ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}}
-	tester := ui.NewTesterWith(app.View, 1280, 820, options)
-	tester.SetLocale("en")
+	tester := uitest.New(app.View, 1280, 820, 1, locale, options)
+	t.Cleanup(tester.Close)
 	tester.Frame()
 	return tester
 }

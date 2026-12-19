@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package composer_test
 
 import (
@@ -9,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/composer"
 	"github.com/sailry/sailry-harness/internal/desktop/conversation"
@@ -21,7 +20,7 @@ import (
 func overviewSectionTester(s *composer.OverviewState, o *composer.Overview) *ui.Tester {
 	return uitest.Fast(func(c *ui.Context) {
 		theme.Apply(c, "", theme.Dark)
-		ui.Column(c).Fill().Padding(24).AlignItems(ui.End).Background(theme.Of(c).Background).Children(func() {
+		ui.Column().Style(style.Size(style.Fill), style.Padding(24), style.Align(style.End), style.Background(theme.Of(c).Background)).Children(func() {
 			if s.Docked {
 				composer.OverviewPanel(c, s, o)
 			} else {
@@ -105,13 +104,13 @@ func TestOverviewSectionDisclosure(t *testing.T) {
 				for _, section := range sections {
 					want := section.heading != folded
 					h, ok := tt.AccessByRole(role, section.heading)
-					_, row := tt.Access(section.row)
+					_, row := tt.AccessNamed(section.row)
 					if !ok || !h.Focusable || h.Expanded != want || row != want {
 						t.Fatalf("folded %q: heading %+v (found %v), row %q present %v", folded, h, ok, section.row, row)
 					}
 				}
 				for _, text := range []string{status, "5s"} {
-					if _, ok := tt.Access(text); ok != popover {
+					if _, ok := tt.AccessNamed(text); ok != popover {
 						t.Errorf("folded %q: unexpected status visibility for %q: %v", folded, text, ok)
 					}
 				}
@@ -142,7 +141,7 @@ func TestOverviewSectionDisclosure(t *testing.T) {
 			}
 
 			hasRow := func(name string) bool {
-				_, ok := tt.Access(name)
+				_, ok := tt.AccessNamed(name)
 				return ok
 			}
 			if hasRow(last) || tt.HasText(child) != tc.docked {
@@ -238,7 +237,7 @@ func TestOverviewChildRowsAndChangesFold(t *testing.T) {
 		tt.Frame()
 	}
 	press := func(r ui.Rect) {
-		tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
+		tt.ClickAt(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
 		tt.Frame()
 	}
 
@@ -272,7 +271,7 @@ func TestOverviewChildRowsAndChangesFold(t *testing.T) {
 	if hasButton(all) || !hasButton(outputAll) || hasButton("Last artifact") {
 		t.Fatalf("showing the changes whole changed another section: %q", tt.Texts())
 	}
-	tt.Scroll(200, 400, 0, 1000000)
+	tt.Scroll(ui.Point{X: 200, Y: 400}, 0, 1000000)
 	tt.Frame()
 	end, ok := tt.AccessByRole(ui.RoleButton, last)
 	b, folds := tt.AccessByRole(ui.RoleButton, fold)
@@ -340,15 +339,15 @@ func TestOverviewSectionChevron(t *testing.T) {
 	if got := ink(); got.Dx() <= got.Dy() {
 		t.Fatalf("missing expanded tree chevron: %v", got)
 	}
-	tt.Move(r.X+r.W/2, r.Y+r.H/2)
+	tt.MoveTo(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
 	if got := ink(); got.Dx() <= got.Dy() {
 		t.Fatalf("hovering the expanded heading did not show a down chevron: %v", got)
 	}
-	tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
+	tt.ClickAt(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
 	if got := ink(); got.Dy() <= got.Dx() {
 		t.Fatalf("folding under hover did not show a right chevron: %v", got)
 	}
-	tt.Move(0, 0)
+	tt.MoveTo(ui.Point{X: 0, Y: 0})
 	if got := ink(); got.Dy() <= got.Dx() {
 		t.Fatalf("missing folded tree chevron: %v", got)
 	}
@@ -437,7 +436,7 @@ func TestOverviewDisclosureContrast(t *testing.T) {
 		o := &composer.Overview{Session: true, Steps: []conversation.Step{{Text: "Check layout", State: conversation.StepCompleted}}, Changes: []composer.OverviewChange{{Path: "README.md", Added: 1}}}
 		tt := uitest.New(func(c *ui.Context) {
 			theme.Apply(c, "", mode)
-			ui.Column(c).Fill().Background(theme.Of(c).Background).Children(func() { composer.OverviewPanel(c, state, o) })
+			ui.Column().Style(style.Size(style.Fill), style.Background(theme.Of(c).Background)).Children(func() { composer.OverviewPanel(c, state, o) })
 		}, 400, 420, 1, "en", uitest.Quiet)
 		tt.Frame()
 		title := i18n.In("en", "chat_assets_progress")
@@ -470,7 +469,7 @@ func TestOverviewDisclosureContrast(t *testing.T) {
 		}
 		label.W = tally.X - label.X - 5
 		idle := contrast()
-		tt.Move(float32(x), float32(y))
+		tt.MoveTo(ui.Point{X: float32(x), Y: float32(y)})
 		tt.Frame()
 		if hover := contrast(); hover <= idle || tt.Image().RGBAAt(x, y) != bg {
 			t.Fatalf("mode %d: hover should increase text contrast only (%d -> %d)", mode, idle, hover)
@@ -484,7 +483,7 @@ func TestOverviewChangeHoverPadding(t *testing.T) {
 	state := &composer.OverviewState{Docked: true}
 	tt := uitest.New(func(c *ui.Context) {
 		theme.Apply(c, "", theme.Dark)
-		ui.Column(c).Fill().Background(theme.Of(c).Background).Children(func() { composer.OverviewPanel(c, state, o) })
+		ui.Column().Style(style.Size(style.Fill), style.Background(theme.Of(c).Background)).Children(func() { composer.OverviewPanel(c, state, o) })
 	}, 360, 260, 1, "en", uitest.Quiet)
 	tt.Frame()
 	row, ok := tt.AccessByRole(ui.RoleButton, "demo.go")
@@ -494,7 +493,7 @@ func TestOverviewChangeHoverPadding(t *testing.T) {
 	b := row.Bounds
 	y := int(b.Y + b.H/2)
 	idle := tt.Image().RGBAAt(18, y)
-	tt.Move(132, float32(y))
+	tt.MoveTo(ui.Point{X: 132, Y: float32(y)})
 	tt.Frame()
 	current, _ := tt.AccessByRole(ui.RoleButton, "demo.go")
 	if current.Bounds != b || b.X != composer.OverviewInset-7 || b.W != 360-2*b.X {

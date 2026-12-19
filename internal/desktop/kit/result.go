@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 // Result is adapted from Lobe MyGo's feedback.Result
 // (github.com/lobehub/lobe-mygo pkg/feedback/result.go at 5b3ecde):
 //
@@ -41,6 +39,7 @@
 package kit
 
 import (
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/icons"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
@@ -79,48 +78,54 @@ const resultWidth = 320
 // round tile, a title, a subtitle and actions. It is never an operation's
 // outcome, which is only a toast. It is centered across its parent and as
 // high as its content: one standing for a whole empty area fills that area
-// and centers down it too, .Grow(1).Justify(ui.Center) in the area's
-// column; a group without rows keeps its own height. Its root takes the caller's context as it
-// is, so a caller showing more than one under a parent keys each.
+// and centers down it too with s.Grow(1) and s.Justify(s.Center).
 func Result(c *ui.Context, p ResultProps) ui.Element {
-	pal := theme.Of(c)
-	glyph, fg, bg := icons.Info, pal.MutedForeground, pal.Muted
-	if p.Status == ResultError {
-		glyph, fg, bg = icons.Close, pal.Danger, pal.Danger.Alpha(0.12)
+	glyph := p.Icon
+	if glyph == nil {
+		glyph = icons.Info
+		if p.Status == ResultError {
+			glyph = icons.Close
+		}
 	}
-	if p.Icon != nil {
-		glyph = p.Icon
-	}
-	root := ui.Column(c).Padding(40, 16).Gap(12).AlignItems(ui.Center)
+	root := ui.Column().Style(s.Padding(40, 16), s.Gap(12), s.Align(s.Center))
 	if p.Card {
-		root.Border(1, DashedBorder(pal)).BorderStyle(ui.BorderDashed).Radius(pal.RadiusLg)
+		root.Style(s.BorderWidth(1), s.BorderStyle(s.Dashed), s.Dynamic(func() s.Attr {
+			pal := theme.Of(c)
+			return s.Of(s.BorderColor(DashedBorder(pal)), s.Radius(pal.RadiusLg))
+		}))
 	}
 	return root.Children(func() {
-		ui.Row(c.Key("media")).Size(48, 48).Radius(24).Center().Background(bg).Shrink(0).Children(func() {
-			ui.Icon(c, glyph).FontSize(24).TextColor(fg)
-		})
-		ui.Text(c, p.Title).FontSize(RowFont).TextAlign(ui.Center).MaxWidth(resultWidth).TextColor(pal.HeadingInk())
+		ui.Row().Key("media").Style(s.Size(48), s.Radius(24), s.Align(s.Center), s.Justify(s.Center), s.Shrink(0), s.Dynamic(func() s.Attr {
+			pal := theme.Of(c)
+			if p.Status == ResultError {
+				return s.Of(s.Background(pal.Danger.Alpha(0.12)), s.TextColor(pal.Danger))
+			}
+			return s.Of(s.Background(pal.Muted), s.TextColor(pal.MutedForeground))
+		})).Children(func() { ui.Icon(glyph).Style(s.FontSize(24)) })
+		text := s.Of(s.FontSize(RowFont), s.TextAlign(s.Center), s.MaxWidth(resultWidth))
+		ui.Text(p.Title).Style(text, s.TextColor(func() s.Color { return theme.Of(c).HeadingInk() }))
 		if p.SubTitle != "" {
-			ui.Text(c, p.SubTitle).FontSize(RowFont).LineHeight(1.45).TextAlign(ui.Center).MaxWidth(resultWidth).TextColor(pal.Description())
+			ui.Text(p.SubTitle).Style(text, s.LineHeight(1.45), s.TextColor(func() s.Color { return theme.Of(c).Description() }))
 		}
 		if p.Extra != nil {
-			ui.Row(c).Padding(4, 0, 0, 0).Gap(8).Wrap().Justify(ui.Center).AlignItems(ui.Center).Children(p.Extra)
+			ui.Row().Style(s.PaddingTop(4), s.Gap(8), s.Wrap(true), s.Justify(s.Center), s.Align(s.Center)).Children(p.Extra)
 		}
 	})
 }
 
 // DashedBorder returns a subtle, consistent border color for dashed
 // empty-state boxes across dark and light themes.
-func DashedBorder(p *theme.Palette) ui.Color {
+func DashedBorder(p *theme.Palette) s.Color {
 	return p.Foreground.Alpha(0.14)
 }
 
-// EmptyBox renders a compact, centered empty-state box with a subtle rounded
-// dashed border, for overview cards, inspector tabs, panels, and dialogs.
+// EmptyBox renders a compact, centered empty-state box with a rounded dashed border.
 func EmptyBox(c *ui.Context, key any, text string) ui.Element {
-	pal := theme.Of(c)
-	return ui.Column(c.Key(key)).FillWidth().Center().Padding(16, 14).
-		Radius(pal.Radius).Border(1, DashedBorder(pal)).BorderStyle(ui.BorderDashed).Children(func() {
-		ui.Text(c.Key("text"), text).FontSize(RowFont).TextColor(pal.MutedForeground).TextAlign(ui.Center)
+	return ui.Column().Key(key).Style(s.Width(s.Fill), s.Align(s.Center), s.Justify(s.Center), s.Padding(16, 14),
+		s.BorderWidth(1), s.BorderStyle(s.Dashed), s.Dynamic(func() s.Attr {
+			pal := theme.Of(c)
+			return s.Of(s.Radius(pal.Radius), s.BorderColor(DashedBorder(pal)))
+		})).Children(func() {
+		ui.Text(text).Key("text").Style(s.FontSize(RowFont), s.TextColor(func() s.Color { return theme.Of(c).MutedForeground }), s.TextAlign(s.Center))
 	})
 }

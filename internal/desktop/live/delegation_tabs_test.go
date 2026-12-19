@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package live
 
 import (
@@ -17,6 +15,7 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/preferences"
 	"github.com/sailry/sailry-harness/internal/desktop/shell"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
+	"github.com/sailry/sailry-harness/internal/desktop/uitest"
 	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
 	"github.com/sailry/sailry-harness/internal/link"
 	"github.com/sailry/sailry-harness/internal/protocol"
@@ -95,12 +94,8 @@ func TestOpenLiveChildRevealsPanel(t *testing.T) {
 		runtime.observers.Wait()
 		runtime.workers.Wait()
 	})
-	tester := ui.NewTester(func(c *ui.Context) {
-		for _, apply := range runtime.queue {
-			apply(c)
-		}
-		runtime.queue = nil
-	}, 100, 100)
+	tester := childTestFrame(runtime, nil)
+	defer tester.Close()
 	tab := panel.Tab{Kind: panel.Subagent, ID: child.String()}
 	for range 2 {
 		app.PanelOpen = false
@@ -152,8 +147,9 @@ func TestOpenLiveChildRevealsPanel(t *testing.T) {
 	if modApp.Page != modRoute || !modApp.PanelOpen || modApp.Panel.Active != tab || len(modApp.Panel.Tabs) != 2 {
 		t.Fatalf("module page child open navigated away or missed tab: page=%q open=%v active=%+v tabs=%v", modApp.Page, modApp.PanelOpen, modApp.Panel.Active, modApp.Panel.Tabs)
 	}
-	modTester := ui.NewTesterWith(modApp.View, 1280, 820, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
-	modTester.SetLocale("en")
+	modTester := uitest.New(modApp.View, 1280, 820, 1, "en", ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
+	defer modTester.Close()
+	modApp.Notify()
 	modTester.Frame()
 	if modApp.Panel.Child == nil {
 		t.Fatal("module page panel did not wire Panel.Child from Hooks.RenderChild")
@@ -213,19 +209,26 @@ func childTestRuntime(t *testing.T, snapshot protocol.Snapshot, history protocol
 	return r, source, cv
 }
 
-func childTestFrame(r *Runtime, render func(*ui.Context)) *ui.Tester {
-	return ui.NewTester(func(c *ui.Context) {
-		r.mu.Lock()
-		queue := r.queue
-		r.queue = nil
-		r.mu.Unlock()
-		for _, apply := range queue {
-			apply(c)
-		}
-		if render != nil {
-			render(c)
-		}
-	}, 520, 400)
+// These fixtures measure projection work, not component construction. Keep
+// one context and post the next model read to its UI thread.
+type childProjectionTester struct {
+	*ui.Tester
+	project func()
+}
+
+func (p *childProjectionTester) Frame() { p.project(); p.Tester.Frame() }
+
+func childTestFrame(r *Runtime, project func(*ui.Context)) *childProjectionTester {
+	var window *ui.Context
+	tester := uitest.New(func(c *ui.Context) { window = c }, 520, 400, 1, "en", ui.TesterOptions{})
+	return &childProjectionTester{tester, func() {
+		window.Post(func() {
+			applyOverviewCallbacks(r, window)
+			if project != nil {
+				project(window)
+			}
+		})
+	}}
 }
 
 func TestLiveChildObservationsCanArriveInEitherOrder(t *testing.T) {
@@ -248,6 +251,7 @@ func TestLiveChildObservationsCanArriveInEitherOrder(t *testing.T) {
 				source.sessions = map[protocol.SessionID]protocol.Session{child.ID: child}
 				tab := panel.Tab{Kind: panel.Subagent, ID: child.ID.String()}
 				frame := childTestFrame(r, nil)
+				defer frame.Close()
 				want := []string{"read_session"}
 				if !childFirst {
 					r.openLiveChild(cv, protocol.SessionID{8}.String())
@@ -357,6 +361,7 @@ func TestOffTailLiveChildUsesOnlyItsParentTurn(t *testing.T) {
 			overview = r.sessionOverview(c, cv)
 			r.finishConversationFrame()
 		})
+		defer frame.Close()
 		frame.Frame()
 		synctest.Wait()
 		unverified := len(activity.Activity.Children) != 0 || len(overview.Children) != 0
@@ -424,6 +429,7 @@ func TestLiveChildRedrawRefreshesOwningNode(t *testing.T) {
 			local.finishConversationFrame()
 			remote.finishConversationFrame()
 		})
+		defer frame.Close()
 		assertModel := func(want string) {
 			t.Helper()
 			if len(activity.Activity.Children) != 1 || activity.Activity.Children[0].Model != want || len(overview.Children) != 1 {
@@ -538,7 +544,9 @@ func TestOpenLiveChildRejectsUnrelatedScope(t *testing.T) {
 				}
 				r.openLiveChild(cv, child.ID.String())
 				synctest.Wait()
-				childTestFrame(r, nil).Frame()
+				pending := childTestFrame(r, nil)
+				defer pending.Close()
+				pending.Frame()
 				turnReads, sessionReads := 0, 0
 				for _, request := range source.requests {
 					switch request.Command.Kind {
@@ -586,7 +594,9 @@ func TestLiveChildTabSurvivesParentPageRevisionAdvance(t *testing.T) {
 		}
 		r.openLiveChild(cv, childID.String())
 		synctest.Wait()
-		childTestFrame(r, nil).Frame()
+		pending := childTestFrame(r, nil)
+		defer pending.Close()
+		pending.Frame()
 		tab := panel.Tab{Kind: panel.Subagent, ID: childID.String()}
 		if !r.App.HasPanelTab(tab) {
 			t.Fatalf("expected child tab %v to open", tab)
@@ -597,10 +607,11 @@ func TestLiveChildTabSurvivesParentPageRevisionAdvance(t *testing.T) {
 		history.Page.Revision = 2
 		source.chat.updates <- protocol.Update{Kind: "conversation_snapshot", Data: history}
 		synctest.Wait()
-		tt := childTestFrame(r, func(c *ui.Context) {
+		tt := uitest.New(func(c *ui.Context) {
 			theme.Apply(c, "", theme.Light)
 			r.renderLiveChild(c, childID.String())
-		})
+		}, 520, 400, 1, "en", ui.TesterOptions{})
+		defer tt.Close()
 		tt.Frame()
 		if tt.HasText(i18n.In("en", "chat_child_unavailable")) {
 			t.Fatalf("child tab became unavailable after benign parent Page.Revision advance: %v", tt.Texts())
@@ -613,13 +624,10 @@ func TestLiveChildTabSurvivesParentPageRevisionAdvance(t *testing.T) {
 		source.chat.updates <- protocol.Update{Kind: "conversation_snapshot", Data: history}
 		source.node.updates <- protocol.Update{Kind: "snapshot", Data: snapshot}
 		synctest.Wait()
-		tt2 := childTestFrame(r, func(c *ui.Context) {
-			theme.Apply(c, "", theme.Light)
-			r.renderLiveChild(c, childID.String())
-		})
-		tt2.Frame()
-		if !tt2.HasText(i18n.In("en", "chat_child_unavailable")) {
-			t.Fatalf("expected child tab to become unavailable after child removal: %v", tt2.Texts())
+		r.App.NotifySession(childID.String())
+		tt.Frame()
+		if !tt.HasText(i18n.In("en", "chat_child_unavailable")) {
+			t.Fatalf("expected child tab to become unavailable after child removal: %v", tt.Texts())
 		}
 	})
 }
@@ -713,12 +721,13 @@ func TestModulePageChildTabScopedResourcesAndUnavailableToast(t *testing.T) {
 	}
 	modApp.Hooks.RenderChild = r.renderLiveChild
 
-	modTester := ui.NewTesterWith(modApp.View, 1280, 820, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true, ReduceTransparency: true}})
-	modTester.SetLocale("en")
+	modTester := uitest.New(modApp.View, 1280, 820, 1, "en", ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true, ReduceTransparency: true}})
+	defer modTester.Close()
 	cv := &viewmodel.Conversation{Node: node.String(), ID: parent.String()}
 
 	// Early unavailable child open on a module page must stay on the page and toast.
 	r.openLiveChild(cv, protocol.SessionID{99}.String())
+	modApp.Notify()
 	modTester.Frame()
 	if modApp.Page != modRoute {
 		t.Fatalf("unavailable child open navigated away: page=%q", modApp.Page)
@@ -732,6 +741,7 @@ func TestModulePageChildTabScopedResourcesAndUnavailableToast(t *testing.T) {
 	tab := panel.Tab{Kind: panel.Subagent, ID: child.String()}
 	r.openLiveChild(cv, tab.ID)
 	r.workers.Wait()
+	modApp.Notify()
 	modTester.Frame()
 	if modApp.Page != modRoute || !modApp.PanelOpen || modApp.Panel.Active != tab {
 		t.Fatalf("valid child tab did not open on module page: page=%q open=%v active=%+v", modApp.Page, modApp.PanelOpen, modApp.Panel.Active)

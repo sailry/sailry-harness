@@ -1,10 +1,9 @@
-//go:build !mygo1
-
 package settings
 
 import (
 	"strings"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/icons"
@@ -27,14 +26,14 @@ const (
 // its rows read as one group over a frosted dialog. n is the rows' count; action may be nil.
 func ModalList(c *ui.Context, key any, heading, count, empty string, n int, rows func(), action func()) {
 	p := theme.Of(c)
-	ui.Column(c.Key(key)).Gap(8).FillWidth().Children(func() {
+	ui.Column().Key(key).Style(style.Gap(8), style.Width(style.Fill)).Children(func() {
 		if heading != "" || action != nil {
-			ui.Row(c.Key("heading")).Gap(8).MinHeight(24).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, heading).FontSize(c.Theme().FontSize).Shrink(1).MinWidth(0).SingleLine().TextColor(p.PopoverForeground)
+			ui.Row().Key("heading").Style(style.Gap(8), style.MinHeight(24), style.Align(style.Center)).Children(func() {
+				ui.Text(heading).Style(style.FontSize(c.Theme().FontSize), style.Shrink(1), style.MinWidth(0), style.SingleLine(true), style.TextColor(p.PopoverForeground))
 				if count != "" {
-					ui.Text(c, count).FontSize(c.Theme().FontSize).Shrink(0).TextColor(p.MutedForeground)
+					ui.Text(count).Style(style.FontSize(c.Theme().FontSize), style.Shrink(0), style.TextColor(p.MutedForeground))
 				}
-				ui.Spacer(c)
+				ui.Spacer()
 				if action != nil {
 					action()
 				}
@@ -42,17 +41,16 @@ func ModalList(c *ui.Context, key any, heading, count, empty string, n int, rows
 		}
 		if n == 0 {
 			if empty != "" {
-				ui.Text(c, empty).FontSize(kit.RowFont).TextAlign(ui.Center).Padding(16).FillWidth().
-					Border(1, kit.DashedBorder(p)).BorderStyle(ui.BorderDashed).Radius(p.RadiusLg).TextColor(p.MutedForeground)
+				ui.Text(empty).Style(style.FontSize(kit.RowFont), style.TextAlign(style.Center), style.Padding(16), style.Width(style.Fill), style.BorderWidth(1), style.BorderColor(kit.DashedBorder(p)), style.BorderStyle(style.Dashed), style.Radius(p.RadiusLg), style.TextColor(p.MutedForeground))
 			}
 			return
 		}
 		// Clip both axes so the end rows' hover and press fills follow the frame.
-		frame := ui.Column(c.Key("frame")).Border(1, p.Border).Radius(p.RadiusLg).Dividers(1, p.Border).Clip()
+		frame := ui.Column().Key("frame").Style(style.BorderWidth(1), style.BorderColor(p.Border), style.Radius(p.RadiusLg)).Dividers(style.Rule{Width: 1, Color: p.Border}).Style(style.Overflow(style.Clip))
 		if !p.Dark && p.Variant == nil {
 			kit.CardSurface(c, frame)
 		} else {
-			frame.Background(p.Muted.Alpha(.5))
+			frame.Style(style.Background(p.Muted.Alpha(.5)))
 		}
 		frame.Children(rows)
 	})
@@ -83,89 +81,88 @@ func (r ListRow) Render(c *ui.Context, key any, title string) {
 	if r.Subtitle != "" {
 		h = rowDouble
 	}
-	ui.Column(c.Key(key)).Children(func() {
+	expanded := ui.NewSignal(r.Expanded != nil && *r.Expanded)
+	ui.Column().Key(key).Children(func() {
 		// A row with no action is not a button: it takes no hover style.
 		var b ui.Element
 		if r.OnClick != nil {
-			b = kit.GhostLook(c, ui.ButtonBase(c.Key("row")).Label(title).Disabled(r.Disabled), false).Radius(0).OnClick(r.OnClick)
+			b = kit.GhostLook(c, ui.ButtonBase().Key("row").Label(title).Disabled(r.Disabled), false).Style(style.Radius(0)).OnClick(func() {
+				r.OnClick()
+				if r.Expanded != nil {
+					expanded.Set(*r.Expanded)
+				}
+			})
 		} else {
-			b = ui.Row(c.Key("row")).Center().TextColor(p.Foreground)
+			b = ui.Row().Key("row").Style(style.Align(style.Center), style.Justify(style.Center), style.TextColor(p.Foreground))
 		}
-		b.Height(h).PaddingX(16).Gap(12).Justify(ui.Start).FillWidth()
+		b.Style(style.Height(h), style.PaddingX(16), style.Gap(12), style.Justify(style.Start), style.Width(style.Fill))
 		if r.Disabled {
-			b.Opacity(0.5)
+			b.Style(style.Opacity(0.5))
 		}
 		b.Children(func() {
 			if r.Expanded != nil {
-				chev := icons.ChevronRight
-				if *r.Expanded {
-					chev = icons.ChevronDown
-				}
-				ui.Icon(c, chev).FontSize(14).Shrink(0).TextColor(p.MutedForeground)
+				ui.Dynamic(func() {
+					chev := icons.ChevronRight
+					if expanded.Get() {
+						chev = icons.ChevronDown
+					}
+					ui.Icon(chev).Style(style.FontSize(14), style.Shrink(0), style.TextColor(p.MutedForeground))
+				})
 			}
 			label := kit.MetaProps{Leading: r.Leading, Title: title, Description: r.Subtitle, DescriptionLines: 1}
 			if len(r.Tags) > 0 {
 				label.AfterTitle = func() {
-					kit.Tags(c, r.Tags...).Shrink(0).MaxWidthPercent(50).ClipX()
+					kit.Tags(c, r.Tags...).Style(style.Shrink(0), style.MaxWidth(style.Percent(50)), style.Overflow(style.ClipX))
 				}
 			}
-			kit.Meta(c.Key("label"), label).Grow(1)
+			kit.Meta(c, label).Key("label").Style(style.Grow(1))
 			if r.Meta != "" {
-				ui.Text(c, r.Meta).FontSize(c.Theme().FontSize).SingleLine().Ellipsis("…").MaxWidthPercent(40).Shrink(0).TextColor(p.MutedForeground)
+				ui.Text(r.Meta).Style(style.FontSize(c.Theme().FontSize), style.SingleLine(true), style.Ellipsis("…"), style.MaxWidth(style.Percent(40)), style.Shrink(0), style.TextColor(p.MutedForeground))
 			}
 			if r.Trailing != nil {
-				ui.Row(c.Key("trailing")).Shrink(0).Gap(4).Children(r.Trailing)
+				ui.Row().Key("trailing").Style(style.Shrink(0), style.Gap(4)).Children(r.Trailing)
 			}
 			switch {
 			case r.Chevron:
-				ui.Icon(c, icons.ChevronRight).FontSize(16).Shrink(0).TextColor(p.MutedForeground)
+				ui.Icon(icons.ChevronRight).Style(style.FontSize(16), style.Shrink(0), style.TextColor(p.MutedForeground))
 			case r.Selected != nil && *r.Selected:
-				ui.Row(c).Size(20, 20).Shrink(0).Radius(10).Center().Background(p.Primary).Children(func() {
-					ui.Icon(c, icons.Check).FontSize(12).TextColor(p.Background)
+				ui.Row().Style(style.Size(20, 20), style.Shrink(0), style.Radius(10), style.Align(style.Center), style.Justify(style.Center), style.Background(p.Primary)).Children(func() {
+					ui.Icon(icons.Check).Style(style.FontSize(12), style.TextColor(p.Background))
 				})
 			case r.Remove != nil:
-				kit.Action(c.Key("remove"), icons.Close, r.RemoveLabel, r.Disabled).OnClick(r.Remove)
+				kit.Action(c, icons.Close, r.RemoveLabel, r.Disabled).Key("remove").OnClick(r.Remove)
 			}
 		})
-		if r.Expanded != nil && *r.Expanded && r.Content != nil {
-			ui.Column(c.Key("content")).Padding(0, 16, 16, 40).Children(r.Content)
+		if r.Expanded != nil && r.Content != nil {
+			ui.Show(expanded.Get, func() {
+				ui.Column().Key("content").Style(style.Padding(0, 16, 16, 40)).Children(r.Content)
+			})
 		}
 	})
 }
 
 // IconButton is a Kit button with a leading icon: primary, or outlined.
 func IconButton(c *ui.Context, key any, icon *ui.SVG, label string, primary, disabled bool) ui.Element {
-	p := theme.Of(c)
 	var b ui.Element
 	if primary {
-		b = kit.Primary(c.Key(key), label, disabled)
+		b = kit.Primary(c, label, disabled).Key(key)
 	} else {
-		b = ui.ButtonBase(c.Key(key)).Label(label).Disabled(disabled).Radius(p.Radius).Center().Gap(6).PaddingX(12).Height(32).
-			Border(1, p.Border).Background(p.ButtonSecondary).TextColor(p.ButtonSecondaryForeground).Cursor(ui.CursorPointer)
-		switch {
-		case disabled:
-			b.Opacity(0.5)
-		case b.Pressed():
-			b.Background(p.ButtonSecondaryActive)
-		case b.Hovered():
-			b.Background(p.ButtonSecondaryHover)
-		}
+		b = kit.SecondaryLook(c, ui.ButtonBase().Key(key).Label(label).Disabled(disabled))
 	}
 	return b.Children(func() {
 		if icon != nil {
-			ui.Icon(c, icon).FontSize(16)
+			ui.Icon(icon).Style(style.FontSize(16))
 		}
-		ui.Text(c, label).FontSize(kit.RowFont).SingleLine()
+		ui.Text(label).Style(style.FontSize(kit.RowFont), style.SingleLine(true))
 	})
 }
 
-// Confirm is the destructive prompt: target names what goes, consequence
-// what follows, once. It reports the user's yes in the pass it is given.
-func Confirm(c *ui.Context, key any, open *bool, title, consequence, action string) bool {
+// Confirm resolves a destructive prompt exactly once, including dismissal.
+func Confirm(c *ui.Context, key any, open *bool, title, consequence, action string, answer func(bool)) {
 	if !*open {
-		return false
+		return
 	}
-	return kit.AlertDialog(c.Key(key), open, title, consequence, i18n.T(c, "settings_cancel"), action) == 1
+	kit.AlertDialog(c, ui.NewSignal(true), title, consequence, func(index int) { *open = false; answer(index == 1) }, i18n.T(c, "settings_cancel"), action)
 }
 
 // Flow is an account authorization's state.
@@ -207,11 +204,21 @@ func AuthorizationDialog(c *ui.Context, key any, a *Authorization, tile func(), 
 	}
 	p := theme.Of(c)
 	t := func(k string, args ...any) string { return i18n.T(c, k, args...) }
-	open := a.Open
-	kit.Dialog(c.Key(key), &open, func() {
-		ui.Column(c.Key("authorization")).AlignItems(ui.Center).Padding(12, 8, 4, 8).Children(func() {
-			ui.Row(c).Size(48, 48).Center().Children(tile)
-			ui.Text(c, a.Title).FontSize(kit.DialogTitleFont).SingleLine().Margin(14, 0, 0, 0)
+	shown := ui.NewSignal(a.Open)
+	ui.Watch(shown.Get, func(open, wasOpen bool) {
+		if wasOpen && !open && a.Open && !a.Cancelling {
+			if a.Cancel != nil {
+				a.Cancel()
+			} else {
+				a.Open = false
+			}
+		}
+	})
+	kit.Dialog(c, shown, func(panel ui.Element) {
+		panel.Key(key).Style(style.Width(min(400, width(c)-48))).Label(a.Title)
+		ui.Column().Key("authorization").Style(style.Align(style.Center), style.Padding(12, 8, 4, 8)).Children(func() {
+			ui.Row().Style(style.Size(48, 48), style.Align(style.Center), style.Justify(style.Center)).Children(tile)
+			ui.Text(a.Title).Style(style.FontSize(kit.DialogTitleFont), style.SingleLine(true), style.Margin(14, 0, 0, 0))
 			hint := ""
 			switch {
 			case a.Code != "" && a.URL != "" && a.Flow != FlowBrowser && a.Flow != FlowStarting:
@@ -220,19 +227,18 @@ func AuthorizationDialog(c *ui.Context, key any, a *Authorization, tile func(), 
 				hint = t("authorization_browser")
 			}
 			if hint != "" {
-				ui.Text(c, hint).FontSize(kit.RowFont).TextAlign(ui.Center).Margin(4, 0, 0, 0).TextColor(p.MutedForeground)
+				ui.Text(hint).Style(style.FontSize(kit.RowFont), style.TextAlign(style.Center), style.Margin(4, 0, 0, 0), style.TextColor(p.MutedForeground))
 			}
 			if a.Code != "" && a.Flow != FlowBrowser && a.Flow != FlowStarting {
-				ui.Row(c.Key("code")).Gap(4).Margin(22, 0, 0, 0).Opacity(map[bool]float32{true: 0.5, false: 1}[a.Flow != FlowDevice]).Children(func() {
+				ui.Row().Key("code").Style(style.Gap(4), style.Margin(22, 0, 0, 0), style.Opacity(map[bool]float32{true: 0.5, false: 1}[a.Flow != FlowDevice])).Children(func() {
 					for i, r := range a.Code {
 						if r == '-' || r == ' ' {
-							ui.Box(c.Key(i)).Width(14)
+							ui.Box().Key(i).Style(style.Width(14))
 							continue
 						}
-						ui.Text(c.Key(i), string(r)).Size(28, 38).FontSize(kit.PageTitleFont).Font("monospace").TextAlign(ui.Center).
-							Padding(8, 0).Border(1, p.Border).Radius(p.Radius).Background(p.Background)
+						ui.Text(string(r)).Key(i).Style(style.Size(28, 38), style.FontSize(kit.PageTitleFont), style.Font("monospace"), style.TextAlign(style.Center), style.Padding(8, 0), style.BorderWidth(1), style.BorderColor(p.Border), style.Radius(p.Radius), style.Background(p.Background))
 					}
-					kit.Action(c.Key("copy"), icons.Copy, t("authorization_copy_code"), false).OnClick(func() {
+					kit.Action(c, icons.Copy, t("authorization_copy_code"), false).Key("copy").OnClick(func() {
 						c.WriteClipboard(a.Code)
 						kit.Copied(c)
 					})
@@ -256,7 +262,7 @@ func AuthorizationDialog(c *ui.Context, key any, a *Authorization, tile func(), 
 				}
 			}
 			if status != "" {
-				ui.Row(c.Key("status")).Height(20).Gap(6).Margin(16, 0, 0, 0).Children(func() {
+				ui.Row().Key("status").Style(style.Height(20), style.Gap(6), style.Margin(16, 0, 0, 0)).Children(func() {
 					if spin {
 						kit.Busy(c)
 					}
@@ -264,16 +270,16 @@ func AuthorizationDialog(c *ui.Context, key any, a *Authorization, tile func(), 
 					if warn {
 						col = p.Warning
 					}
-					ui.Text(c, status).FontSize(kit.RowFont).TextColor(col)
+					ui.Text(status).Style(style.FontSize(kit.RowFont), style.TextColor(col))
 				})
 			}
 			callback := a.Callback && a.Flow == FlowBrowser && !a.Busy && !a.Cancelling
 			if callback {
-				ui.Row(c.Key("callback")).Gap(8).FillWidth().Margin(16, 0, 0, 0).Children(func() {
-					ui.TextInput(c.Key("pasted"), &a.Pasted).Label(t("provider_login_callback")).
-						Placeholder(t("provider_login_callback_placeholder")).Grow(1)
-					kit.Primary(c.Key("continue"), t("provider_login_continue"), false).
-						Children(func() { ui.Text(c, t("provider_login_continue")).FontSize(kit.RowFont) }).OnClick(submit)
+				ui.Row().Key("callback").Style(style.Gap(8), style.Width(style.Fill), style.Margin(16, 0, 0, 0)).Children(func() {
+					textInput(&a.Pasted).Key("pasted").Label(t("provider_login_callback")).
+						Placeholder(t("provider_login_callback_placeholder")).Style(style.Grow(1))
+					kit.Primary(c, t("provider_login_continue"), false).Key("continue").
+						Children(func() { ui.Text(t("provider_login_continue")).Style(style.FontSize(kit.RowFont)) }).OnClick(submit)
 				})
 			}
 			open := func() {
@@ -301,15 +307,15 @@ func AuthorizationDialog(c *ui.Context, key any, a *Authorization, tile func(), 
 			}
 			actions := primary != ""
 			if actions {
-				ui.Row(c.Key("actions")).Gap(8).FillWidth().Margin(22, 0, 0, 0).Children(func() {
+				ui.Row().Key("actions").Style(style.Gap(8), style.Width(style.Fill), style.Margin(22, 0, 0, 0)).Children(func() {
 					if secondary != "" {
-						kit.Secondary(c.Key("secondary"), t(secondary)).Grow(1).Disabled(a.Cancelling).OnClick(onSecondary)
+						kit.Secondary(c, t(secondary)).Key("secondary").Style(style.Grow(1)).Disabled(a.Cancelling).OnClick(onSecondary)
 					}
 					if !callback {
-						kit.Primary(c.Key("primary"), t(primary), a.Busy || a.Cancelling).Grow(1).
-							Children(func() { ui.Text(c, t(primary)).FontSize(kit.RowFont) }).OnClick(onPrimary)
+						kit.Primary(c, t(primary), a.Busy || a.Cancelling).Key("primary").Style(style.Grow(1)).
+							Children(func() { ui.Text(t(primary)).Style(style.FontSize(kit.RowFont)) }).OnClick(onPrimary)
 					} else {
-						kit.Secondary(c.Key("primary"), t(primary)).Grow(1).Disabled(a.Busy || a.Cancelling).OnClick(onPrimary)
+						kit.Secondary(c, t(primary)).Key("primary").Style(style.Grow(1)).Disabled(a.Busy || a.Cancelling).OnClick(onPrimary)
 					}
 				})
 			}
@@ -317,23 +323,10 @@ func AuthorizationDialog(c *ui.Context, key any, a *Authorization, tile func(), 
 			if actions {
 				gap = 8
 			}
-			kit.Secondary(c.Key("cancel"), t("authorization_cancel")).FillWidth().Margin(gap, 0, 0, 0).Disabled(a.Cancelling).
-				OnClick(func() {
-					if a.Cancel != nil {
-						a.Cancel()
-					} else {
-						a.Open = false
-					}
-				})
+			kit.Secondary(c, t("authorization_cancel")).Key("cancel").Style(style.Width(style.Fill), style.Margin(gap, 0, 0, 0)).Disabled(a.Cancelling).
+				OnClick(func() { shown.Set(false) })
 		})
-	}).Width(min(400, width(c)-48)).Label(a.Title)
-	if !open && a.Open && !a.Cancelling {
-		if a.Cancel != nil {
-			a.Cancel()
-		} else {
-			a.Open = false
-		}
-	}
+	})
 }
 
 // host is a URL's host name, for the code hint.

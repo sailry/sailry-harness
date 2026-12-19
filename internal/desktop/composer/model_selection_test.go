@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package composer
 
 import (
@@ -134,20 +132,24 @@ func TestMountedModelPickerRejectsPreviousDraft(t *testing.T) {
 		Models:      []Model{{ID: "a"}, {ID: "b"}},
 		ModelPicker: func(_ *ui.Context, props kit.ModelSelectProps) { data = props },
 	}
-	draft := "first"
-	tt := ui.NewTester(func(c *ui.Context) {
-		window.BeginFrame(c, "workspace", draft, nil)
-		defer window.FinishFrame()
-		if state.ModelPickerOpen() {
-			state.drawModelPicker(c, ctx)
-		}
+	draft := ui.NewSignal("first")
+	tt := ui.NewTester(func() {
+		c := ui.Current()
+		ui.Dynamic(func() {
+			window.BeginFrame(c, "workspace", draft.Get(), nil)
+			state.observe(ToolbarPart)
+			defer window.FinishFrame()
+			if state.ModelPickerOpen() {
+				state.drawModelPicker(c, ctx)
+			}
+		})
 	}, 400, 200)
 	tt.Frame()
 	if data.SelectionContext == nil {
 		t.Fatal("composer did not share the window picker")
 	}
 	previous := data
-	draft = "next"
+	draft.Set("next")
 	tt.Frame()
 	if state.ModelPickerOpen() || previous.SelectionContext.Err() == nil {
 		t.Fatal("old draft retained a live picker")

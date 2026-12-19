@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package conversation_test
 
 import (
@@ -11,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	st "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/conversation"
 	"github.com/sailry/sailry-harness/internal/desktop/preview"
@@ -58,15 +57,26 @@ func TestPerfStreamingFrames(t *testing.T) {
 	answer.Text = text.String()
 
 	active := main
+	// Key the mount by session ID, as the shell does. A pointer key makes
+	// the tester format both complete histories for its remake diagnostics.
+	mounted := ui.NewSignal(active.ID)
 	s := conversation.New()
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		defer s.FinishFrame()
 		theme.Apply(c, "", theme.Dark)
-		ui.Column(c).Fill().Children(func() {
-			conversation.View(c, s, active.ID, active.Turns, &active.Session, noActions{})
-			conversation.Navigation(c, s)
+		ui.Column().Style(st.Size(st.Fill)).Children(func() {
+			ui.DynamicOn(mounted.Get, func(id string) {
+				current := main
+				if id == other.ID {
+					current = other
+				}
+				conversation.View(c, s, id, current.Turns, &current.Session, noActions{})
+				conversation.Navigation(c, s)
+			})
 		})
 	}, 1024, 760)
+	defer tt.Close()
 	tt.SetLocale("en")
 	tt.Frame()
 	list := s.List(main.ID)
@@ -107,8 +117,13 @@ func TestPerfStreamingFrames(t *testing.T) {
 		}
 		runtime.ReadMemStats(&before)
 		start := time.Now()
+		if mounted.Peek() != active.ID {
+			mounted.Set(active.ID)
+		} else {
+			s.NotifySession(main.ID)
+		}
 		if step == 1 {
-			tt.Scroll(500, 300, 0, -400)
+			tt.Scroll(ui.Point{X: 500, Y: 300}, 0, -400)
 		} else {
 			tt.Frame()
 		}

@@ -1,9 +1,8 @@
-//go:build !mygo1
-
 package conversation_test
 
 import (
 	"bytes"
+	style "github.com/egoist/mygo/style"
 	"image/png"
 	"log/slog"
 	"math"
@@ -27,9 +26,10 @@ import (
 func replyTester(text string, mode *theme.Mode) *ui.Tester {
 	turns := []conversation.Turn{{User: "Draw it", Reply: conversation.Reply{Blocks: []conversation.Block{{Kind: conversation.TextBlock, Text: text}}}}}
 	s := conversation.New()
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		theme.Apply(c, "", *mode)
-		ui.Column(c).Fill().Children(func() { conversation.View(c, s, "visuals", turns, nil, noActions{}) })
+		ui.Column().Style(style.Size(style.Fill)).Children(func() { conversation.View(c, s, "visuals", turns, nil, noActions{}) })
 	}, 900, 900)
 	tt.SetLocale("en")
 	tt.Frame()
@@ -71,7 +71,7 @@ func checkMermaidBlocks(t *testing.T) {
 	if dark, ok := tt.AccessByRole(ui.RoleImage, "flowchart"); !ok || dark.Bounds.W != d.Bounds.W || dark.Bounds.H != d.Bounds.H {
 		t.Errorf("the theme switch changed the diagram: %v, was %v", dark.Bounds, d.Bounds)
 	}
-	tt.SetSize(420, 900)
+	tt.Resize(420, 900)
 	tt.Frame()
 	tt.Frame()
 	if narrow, ok := tt.AccessByRole(ui.RoleImage, "flowchart"); !ok || narrow.Bounds.W <= 0 {
@@ -126,10 +126,11 @@ func stageCharts(dark bool, blocks ...conversation.Block) *chartStage {
 		mode = theme.Dark
 	}
 	s := conversation.New()
-	st.tt = ui.NewTester(func(c *ui.Context) {
+	st.tt = ui.NewTester(func() {
+		c := ui.Current()
 		st.builds++
 		theme.Apply(c, "", mode)
-		ui.Column(c).Fill().Children(func() { conversation.View(c, s, "charts", turns, nil, noActions{}) })
+		ui.Column().Style(style.Size(style.Fill)).Children(func() { conversation.View(c, s, "charts", turns, nil, noActions{}) })
 	}, chartStageWidth, 520)
 	st.tt.SetLocale("zh-CN")
 	st.tt.Frame()
@@ -141,9 +142,9 @@ func stageCharts(dark bool, blocks ...conversation.Block) *chartStage {
 // moves reports whether the window builds or asks for a frame while d
 // passes with no input.
 func (st *chartStage) moves(d time.Duration) bool {
-	builds, asked := st.builds, st.tt.FramePending()
+	builds, asked := st.builds, st.tt.FrameRequested()
 	st.tt.Advance(d)
-	return asked || st.tt.FramePending() || st.builds != builds
+	return asked || st.tt.FrameRequested() || st.builds != builds
 }
 
 // shot writes the frame to $SAILRY_SNAPSHOTS/conversation-chart-<name>-zh-CN-<mode>.png, when set.
@@ -254,7 +255,7 @@ func checkCharts(t *testing.T) {
 
 			// The pointer over the last bar shows its value, at once.
 			b := plot.Bounds
-			tt.Move(b.X+b.W*0.92, b.Y+b.H*0.6)
+			tt.MoveTo(ui.Point{X: b.X + b.W*0.92, Y: b.Y + b.H*0.6})
 			tt.Frame()
 			if !tt.HasText("2015") || st.count("W45") != 2 {
 				t.Fatalf("no value under the pointer: %q", tt.Texts())
@@ -266,14 +267,14 @@ func checkCharts(t *testing.T) {
 				t.Error("the chart moves under a resting pointer")
 			}
 			st.shot(t, "bar-hover", dark)
-			tt.Move(b.X+b.W*0.5, b.Y-60)
+			tt.MoveTo(ui.Point{X: b.X + b.W*0.5, Y: b.Y - 60})
 			tt.Frame()
 			if tt.HasText("2015") {
 				t.Error("the value stays after the pointer left")
 			}
 
 			// A click takes the focus; the arrows move the pick and read it.
-			tt.ClickAt(b.X+b.W*0.08, b.Y+b.H*0.6)
+			tt.ClickAt(ui.Point{X: b.X + b.W*0.08, Y: b.Y + b.H*0.6})
 			tt.Frame()
 			if !tt.HasText("1420") {
 				t.Fatalf("no value on the first bar: %q", tt.Texts())
@@ -312,7 +313,7 @@ func checkCharts(t *testing.T) {
 			}
 			st.shot(t, "line", dark)
 			b := plot.Bounds
-			tt.Move(b.X+b.W*0.92, b.Y+b.H*0.5)
+			tt.MoveTo(ui.Point{X: b.X + b.W*0.92, Y: b.Y + b.H*0.5})
 			tt.Frame()
 			if !tt.HasText("65") || !tt.HasText("54") {
 				t.Errorf("no values under the pointer: %q", tt.Texts())
@@ -338,7 +339,7 @@ func checkCharts(t *testing.T) {
 			st.shot(t, "pie", dark)
 			// The first slice runs clockwise from twelve o'clock.
 			b := wheel.Bounds
-			tt.Move(b.X+b.W/2+45, b.Y+b.H/2-10)
+			tt.MoveTo(ui.Point{X: b.X + b.W/2 + 45, Y: b.Y + b.H/2 - 10})
 			tt.Frame()
 			if !tt.HasText("4200 · 42%") {
 				t.Errorf("no value under the pointer: %q", tt.Texts())
@@ -373,7 +374,7 @@ func checkCharts(t *testing.T) {
 			src += "    N" + strconv.Itoa(i) + "[Step " + strconv.Itoa(i) + "] --> N" + strconv.Itoa(i+1) + "\n"
 		}
 		st := stageCharts(false, conversation.Block{Kind: conversation.TextBlock, Text: fence(src)})
-		st.tt.SetSize(chartStageWidth, 760)
+		st.tt.Resize(chartStageWidth, 760)
 		st.tt.Frame()
 		st.tt.Frame()
 		if _, ok := st.tt.AccessByRole(ui.RoleImage, "flowchart"); !ok {
@@ -392,7 +393,7 @@ func checkCharts(t *testing.T) {
 		const sales = "xychart-beta\n    title \"Sales revenue\"\n    x-axis [jan, feb, mar, apr, may, jun, jul, aug, sep, oct, nov, dec]\n    y-axis \"Revenue (in $)\" 4000 --> 11000\n    bar [5000, 6000, 7500, 8200, 9500, 10500, 11000, 10200, 9200, 8500, 7000, 6000]\n    line [5000, 6000, 7500, 8200, 9500, 10500, 11000, 10200, 9200, 8500, 7000, 6000]\n"
 		const plans = "xychart-beta horizontal\n    x-axis [Free, Starter, Pro, Enterprise]\n    y-axis \"teams\"\n    bar \"W44\" [820, 540, 360, 120]\n    bar \"W45\" [870, 610, 395, 140]\n"
 		st := stageCharts(false, conversation.Block{Kind: conversation.TextBlock, Text: fence(sales) + "\n\n" + fence(plans)})
-		st.tt.SetSize(chartStageWidth, 760)
+		st.tt.Resize(chartStageWidth, 760)
 		st.tt.Frame()
 		st.tt.Frame()
 		mixed, ok := st.tt.AccessByRole(ui.RoleImage, "Sales revenue")
@@ -404,7 +405,7 @@ func checkCharts(t *testing.T) {
 			t.Fatalf("no native horizontal chart named by its kind: %v %+v %q", ok, rows, st.tt.Texts())
 		}
 		b := rows.Bounds
-		st.tt.Move(b.X+b.W*0.3, b.Y+b.H*0.12)
+		st.tt.MoveTo(ui.Point{X: b.X + b.W*0.3, Y: b.Y + b.H*0.12})
 		st.tt.Frame()
 		if hot, _ := st.tt.AccessByRole(ui.RoleImage, "xychart"); hot.Value != "Free: W44 820, W45 870" {
 			t.Errorf("the first row reads %q", hot.Value)
@@ -476,10 +477,10 @@ func checkHostileCharts(t *testing.T) {
 				// The pointer across it and the keys on it pick without a panic.
 				b := a.Bounds
 				for _, f := range []float32{0.02, 0.5, 0.98} {
-					tt.Move(b.X+b.W*f, b.Y+b.H*f)
+					tt.MoveTo(ui.Point{X: b.X + b.W*f, Y: b.Y + b.H*f})
 					tt.Frame()
 				}
-				tt.ClickAt(b.X+b.W/2, b.Y+b.H/2)
+				tt.ClickAt(ui.Point{X: b.X + b.W/2, Y: b.Y + b.H/2})
 				for _, key := range []ui.Key{ui.KeyLeft, ui.KeyHome, ui.KeyLeft, ui.KeyEnd, ui.KeyRight, ui.KeyEscape} {
 					tt.Key(0, key)
 					tt.Frame()
@@ -602,7 +603,7 @@ func checkDiagrams(t *testing.T) {
 				start := time.Now()
 				st := stageCharts(false, conversation.Block{Kind: conversation.TextBlock, Text: fence(tc.src)})
 				first := time.Since(start)
-				st.tt.SetSize(chartStageWidth, 760)
+				st.tt.Resize(chartStageWidth, 760)
 				st.tt.Frame()
 				st.tt.Frame()
 				d, ok := st.tt.AccessByRole(ui.RoleImage, tc.kind)
@@ -709,16 +710,18 @@ func checkDiagrams(t *testing.T) {
 		const full = "Here:\n\n```mermaid\nflowchart LR\n    Cart --> Pay\n    Pay -->|ok| Shipped\n```\n\nDone."
 		text := ""
 		s := conversation.New()
-		tt := ui.NewTester(func(c *ui.Context) {
+		tt := ui.NewTester(func() {
+			c := ui.Current()
 			theme.Apply(c, "", theme.Light)
 			turns := []conversation.Turn{{ID: "stream", User: "Draw it", Reply: conversation.Reply{Status: conversation.Running,
 				Blocks: []conversation.Block{{Kind: conversation.TextBlock, Text: text}}}}}
-			ui.Column(c).Fill().Children(func() { conversation.View(c, s, "stream", turns, nil, noActions{}) })
+			ui.Column().Style(style.Size(style.Fill)).Children(func() { conversation.View(c, s, "stream", turns, nil, noActions{}) })
 		}, 900, 900)
 		tt.SetLocale("en")
 		closed := false
 		for i, r := range full {
 			text = full[:i+len(string(r))]
+			s.UpdateSession("stream", []conversation.Turn{{ID: "stream", User: "Draw it", Reply: conversation.Reply{Status: conversation.Running, Blocks: []conversation.Block{{Kind: conversation.TextBlock, Text: text}}}}}, nil, noActions{})
 			tt.Frame()
 			if diagramFailed(tt) {
 				t.Fatalf("an error shows after %q: %q", text, tt.Texts())
@@ -808,7 +811,7 @@ func checkDiagrams(t *testing.T) {
 				{"er-gantt", erSource, ganttSource},
 			} {
 				st := stageCharts(dark, conversation.Block{Kind: conversation.TextBlock, Text: fence(pair.a) + "\n\n" + fence(pair.b)})
-				st.tt.SetSize(chartStageWidth, 1120)
+				st.tt.Resize(chartStageWidth, 1120)
 				st.tt.SetScale(2)
 				st.tt.Frame()
 				st.tt.Advance(time.Second)

@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package desktop
 
 import (
@@ -11,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/icons"
@@ -32,9 +31,11 @@ func avatarBody(t *testing.T, avatar string) (float32, float32, color.RGBA) {
 	if _, generated := protocol.RoleAvatarSeed(avatar); generated {
 		// A generated face is opaque: its body is the color at its middle,
 		// drawn as the page draws it.
-		tt := ui.NewTesterWith(func(c *ui.Context) {
-			ui.Box(c).Size(side, side).Children(func() { kit.Avatar(c, avatar, side) })
+		tt := ui.NewTesterWith(func() {
+			c := ui.Current()
+			ui.Box().Style(style.Width(side), style.Height(side)).Children(func() { kit.Avatar(c, avatar, side) })
 		}, side, side, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
+		t.Cleanup(tt.Close)
 		tt.Frame()
 		img := tt.Image()
 		face, body = img, img.RGBAAt(side/2, side/2)
@@ -75,10 +76,12 @@ func near(a, b color.RGBA) bool {
 func TestRoleAvatars(t *testing.T) {
 	en := func(key string) string { return testCatalog.In("en", key) }
 	showPage := func(m *page) *ui.Tester {
-		tt := ui.NewTesterWith(func(c *ui.Context) {
+		tt := ui.NewTesterWith(func() {
+			c := ui.Current()
 			i18n.Bind(c, testCatalog)
 			m.render(c, true)
 		}, 1100, 900, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
+		t.Cleanup(tt.Close)
 		tt.SetLocale("en")
 		tt.Frame()
 		tt.Advance(time.Second)
@@ -96,7 +99,7 @@ func TestRoleAvatars(t *testing.T) {
 		if !ok {
 			t.Fatalf("no button %q", name)
 		}
-		tt.ClickAt(b.Bounds.X+b.Bounds.W/2, b.Bounds.Y+b.Bounds.H/2)
+		tt.ClickAt(ui.Point{X: b.Bounds.X + b.Bounds.W/2, Y: b.Bounds.Y + b.Bounds.H/2})
 		settle(tt)
 	}
 	shapeLabel := func(shape string) string {
@@ -201,6 +204,7 @@ func TestRoleAvatars(t *testing.T) {
 			t.Fatal("saving an unchanged avatar replaced the legacy face")
 		}
 		m.roleEdit = roleEditor{open: true, role: *m.role("reviewer")}
+		m.changed()
 		settle(tt)
 		click(t, tt, en("role_avatar"))
 		click(t, tt, en("role_avatar_none"))
@@ -240,11 +244,13 @@ func TestRoleAvatars(t *testing.T) {
 				if shot == "picker" {
 					m.roleEdit = roleEditor{open: true, role: *m.role("tester")}
 				}
-				tt := ui.NewTesterWith(func(c *ui.Context) {
+				tt := ui.NewTesterWith(func() {
+					c := ui.Current()
 					i18n.Bind(c, testCatalog)
 					theme.Apply(c, "", mode)
-					ui.Column(c).Fill().Padding(24).Background(theme.Of(c).Background).Children(func() { m.render(c, true) })
+					ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(24), style.Background(theme.Of(c).Background)).Children(func() { m.render(c, true) })
 				}, 820, 760, ui.TesterOptions{Dark: mode == theme.Dark, Preferences: ui.Preferences{ReduceTransparency: true}})
+				t.Cleanup(tt.Close)
 				tt.SetLocale("en")
 				tt.SetScale(2)
 				settle(tt)
@@ -252,7 +258,7 @@ func TestRoleAvatars(t *testing.T) {
 					click(t, tt, en("role_avatar"))
 					if grid := cells(tt); len(grid) > 3 {
 						cell := grid[3]
-						tt.Move(cell.Bounds.X+cell.Bounds.W/2, cell.Bounds.Y+cell.Bounds.H/2)
+						tt.MoveTo(ui.Point{X: cell.Bounds.X + cell.Bounds.W/2, Y: cell.Bounds.Y + cell.Bounds.H/2})
 						settle(tt)
 					}
 				}

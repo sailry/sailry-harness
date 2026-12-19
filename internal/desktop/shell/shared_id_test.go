@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package shell
 
 import (
@@ -8,8 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/panes"
+	"github.com/sailry/sailry-harness/internal/desktop/uitest"
 	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
 )
 
@@ -28,25 +26,20 @@ func TestPanesKeepTheirRowsHost(t *testing.T) {
 	a := NewLive(listed(alone, localShared, remoteShared))
 	a.Sidebar.Selected = alone.ID
 	shared := session("shared")
-	var post func(*ui.Context)
 	titles := map[panes.Target]string{}
-	tt := ui.NewTesterWith(func(c *ui.Context) {
-		a.View(c)
-		if post != nil {
-			post(c)
-			post = nil
-		}
+	tt := uitest.New(a.View, 1200, 820, 1, "en", opaque)
+	t.Cleanup(tt.Close)
+	settle := func() {
+		a.Notify()
+		tt.Frame()
+		tt.Advance(time.Second)
+		tt.Frame()
 		clear(titles)
 		for _, m := range a.panes.Members(a.panes.Active) {
-			titles[m] = a.paneTitle(c, m)
+			titles[m] = a.paneTitle(a.context, m)
 		}
-	}, 1200, 820, opaque)
-	tt.SetLocale("en")
-	settle := func() { tt.Frame(); tt.Advance(time.Second); tt.Frame() }
-	focus := func(target panes.Target) {
-		post = func(c *ui.Context) { a.panes.handle(target).Focus(c) }
-		settle()
 	}
+	focus := func(target panes.Target) { a.panes.handle(target).Focus(); settle() }
 	settle()
 	selected := func(cv *viewmodel.Conversation) bool {
 		return a.Sidebar.Selected == cv.ID && a.Sidebar.SelectedNode() == cv.Node &&
@@ -70,7 +63,7 @@ func TestPanesKeepTheirRowsHost(t *testing.T) {
 	// local row, splits in the remote session.
 	a.Sidebar.SelectOn(alone.Node, alone.ID)
 	settle()
-	post = func(c *ui.Context) { a.dropPane(c, session(alone.ID), shared, remoteShared.Node, panes.Right) }
+	a.dropPane(a.context, session(alone.ID), shared, remoteShared.Node, panes.Right)
 	settle()
 	if a.panes.Group(shared) < 0 || a.panes.Active != shared || a.paneSession(shared) != remoteShared || !selected(remoteShared) {
 		t.Fatalf("the drop shows %+v, selected %q on %q", a.paneSession(shared), a.Sidebar.Selected, a.Sidebar.SelectedNode())
@@ -99,7 +92,7 @@ func TestPanesKeepTheirRowsHost(t *testing.T) {
 	}
 
 	// A pane's own drag carries no host and keeps the pane's.
-	post = func(c *ui.Context) { a.dropPane(c, session(alone.ID), shared, "", panes.Left) }
+	a.dropPane(a.context, session(alone.ID), shared, "", panes.Left)
 	settle()
 	if a.panes.Group(shared) < 0 || a.paneSession(shared) != remoteShared || !selected(remoteShared) {
 		t.Fatalf("the pane's move shows %+v", a.paneSession(shared))

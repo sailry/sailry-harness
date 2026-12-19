@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package live
 
 import (
@@ -8,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/client"
 	"github.com/sailry/sailry-harness/internal/desktop/composer"
@@ -15,6 +14,7 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/shell"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
+	"github.com/sailry/sailry-harness/internal/desktop/uitest"
 	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
@@ -54,21 +54,26 @@ func TestMountedQueueHandoffKeepsDockedTranscriptAnchor(t *testing.T) {
 		feed.latest.Store(r.prepareConversation(id, state, "en"))
 	}
 	publish()
-	tt := ui.NewTesterWith(func(c *ui.Context) {
+	tt := uitest.New(func(c *ui.Context) {
 		theme.Apply(c, "", theme.Light)
-		r.beginConversationFrame()
-		defer r.finishConversationFrame()
-		r.conversationSeen[id] = true
-		state, _ := r.conversationState(id)
-		r.projectWatchedConversation(c, cv, id, state)
 		x := &conversationActions{r: r, c: c, cv: cv, comp: comp}
-		ctx := &composer.Context{Queue: cv.Queue, Activity: composer.Activity{Connected: true}}
-		r.projectComposerQueue(x, ctx)
-		ui.Column(c).Fill().Children(func() {
+		ctx := &composer.Context{}
+		r.App.BindSession(cv.ID, func() {
+			r.beginConversationFrame()
+			defer r.finishConversationFrame()
+			r.conversationSeen[id] = true
+			state, _ := r.conversationState(id)
+			r.projectWatchedConversation(c, cv, id, state)
+			*ctx = composer.Context{Queue: cv.Queue, Activity: composer.Activity{Connected: true}}
+			r.projectComposerQueue(x, ctx)
+			r.App.Messages.UpdateSession(cv.ID, cv.Turns, &cv.Session, x)
+			comp.Refresh(composer.QueuePart)
+		})
+		ui.Column().Style(style.Size(style.Fill)).Children(func() {
 			conversation.Docked(c, r.App.Messages, cv.ID, cv.Turns, &cv.Session, x, func() { composer.View(c, comp, ctx, x) })
 		})
-	}, 1200, 640, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
-	tt.SetLocale("en")
+	}, 1200, 640, 1, "en", ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
+	defer tt.Close()
 	tt.Frame()
 	tt.Frame()
 	find := func(text string) ui.Rect {
@@ -94,6 +99,7 @@ func TestMountedQueueHandoffKeepsDockedTranscriptAnchor(t *testing.T) {
 	// Sample animation time, not elapsed execution time. Include the first
 	// frame of each change, not just settled geometry on either side.
 	frames := func(check func()) {
+		r.App.NotifySession(cv.ID)
 		t.Helper()
 		tt.Frame()
 		check()
@@ -177,7 +183,7 @@ func TestMountedQueueHandoffKeepsDockedTranscriptAnchor(t *testing.T) {
 		t.Fatalf("tray withdrawal: full %.1f, last %.1f, empty %.1f, intermediate=%v", full, previous, empty, intermediate)
 	}
 
-	tt.Scroll(100, 280, 0, -900)
+	tt.Scroll(ui.Point{X: 100, Y: 280}, 0, -900)
 	tt.Frame()
 	var anchor string
 	var before ui.Rect

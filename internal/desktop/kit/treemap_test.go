@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package kit
 
 import (
@@ -7,8 +5,10 @@ import (
 	"slices"
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
+	"github.com/sailry/sailry-harness/internal/desktop/uitest"
 )
 
 // TestSquarify asserts the layout fills its rectangle in proportion to the
@@ -58,10 +58,11 @@ func TestTreemap(t *testing.T) {
 		{ID: "stacks", Label: "Stacks", Detail: "8 MB", Items: []TreemapItem{{ID: "goroutines", Label: "Goroutines", Detail: "8 MB", Value: 8}}},
 		{ID: "none", Label: "Empty", Items: []TreemapItem{{ID: "zero", Label: "Zero", Value: 0}}},
 	}
-	tester := ui.NewTester(func(c *ui.Context) {
+	tester := uitest.Fast(func(c *ui.Context) {
 		theme.Apply(c, "", theme.Dark)
-		ui.Column(c).Fill().Padding(16).Children(func() { Treemap(c, "memory", groups, TreemapOptions{}) })
-	}, 800, 500)
+		ui.Column().Style(s.Size(s.Fill), s.Padding(16)).Children(func() { Treemap(c, "memory", groups, TreemapOptions{}) })
+	}, 800, 500, "")
+	t.Cleanup(tester.Close)
 	tester.SetPreferences(ui.Preferences{ReduceMotion: true})
 	for range 3 {
 		tester.Frame()
@@ -75,7 +76,7 @@ func TestTreemap(t *testing.T) {
 	if texts := tester.Texts(); slices.Contains(texts, "Tiny") || slices.Contains(texts, "Empty") || tester.HasText("Zero") {
 		t.Fatalf("a tiny tile or an empty group shows text: %q", tester.Texts())
 	}
-	if _, ok := tester.Access("Tiny · 1 KB · Heap"); !ok {
+	if _, ok := tester.AccessNamed("Tiny · 1 KB · Heap"); !ok {
 		t.Error("a small tile has no accessible label")
 	}
 }
@@ -92,10 +93,11 @@ func TestTreemapSpacing(t *testing.T) {
 			{ID: "profiling", Label: "Profiling", Value: 0.2},
 		}},
 	}
-	tester := ui.NewTester(func(c *ui.Context) {
+	tester := uitest.Fast(func(c *ui.Context) {
 		theme.Apply(c, "", theme.Dark)
 		Treemap(c, "memory", groups, TreemapOptions{Height: 194})
-	}, 394, 300)
+	}, 394, 300, "")
+	t.Cleanup(tester.Close)
 	tester.SetPreferences(ui.Preferences{ReduceMotion: true})
 	for range 3 {
 		tester.Frame()
@@ -110,7 +112,7 @@ func TestTreemapSpacing(t *testing.T) {
 		{"Allocator · Runtime", ui.Rect{X: 384, Y: 180, W: 10, H: 4}},
 		{"Profiling · Runtime", ui.Rect{X: 384, Y: 190, W: 10, H: 4}},
 	} {
-		got, ok := tester.Access(tile.label)
+		got, ok := tester.AccessNamed(tile.label)
 		if !ok {
 			t.Fatalf("missing tile %q", tile.label)
 		}
@@ -135,6 +137,45 @@ func TestTreemapSpacing(t *testing.T) {
 	}
 }
 
+func TestTreemapLiveValues(t *testing.T) {
+	uitest.Parallel(t)
+	value := ui.NewSignal(1.0)
+	tt := uitest.New(func(c *ui.Context) {
+		theme.Apply(c, "", theme.Dark)
+		Treemap(c, "live", func() []TreemapGroup {
+			return []TreemapGroup{{ID: "g", Items: []TreemapItem{
+				{ID: "a", Label: "A", Value: value.Get()}, {ID: "b", Label: "B", Value: 1},
+			}}}
+		}, TreemapOptions{Height: 194})
+	}, 394, 300, 1, "", ui.TesterOptions{})
+	t.Cleanup(tt.Close)
+	width := func() float32 {
+		t.Helper()
+		tile, ok := tt.AccessNamed("A")
+		if !ok {
+			t.Fatal("missing live tile")
+		}
+		return tile.Bounds.W
+	}
+	tt.Frame()
+	tt.Frame()
+	start := width()
+	value.Set(3)
+	tt.Frame()
+	tt.Advance(treemapDuration / 2)
+	mid := width()
+	tt.Advance(treemapDuration)
+	if end := width(); start != 194 || end != 294 || mid <= start || mid >= end {
+		t.Fatalf("tile width before, during and after resize: %v, %v, %v", start, mid, end)
+	}
+	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+	value.Set(1)
+	tt.Frame()
+	if got := width(); got != start {
+		t.Fatalf("reduced motion: tile width %v, want %v immediately", got, start)
+	}
+}
+
 // TestTreemapTinyBorders keeps even a sub-two-DIP tile at its assigned
 // size; a fixed one-DIP border would widen or heighten it into its gap.
 func TestTreemapTinyBorders(t *testing.T) {
@@ -146,23 +187,24 @@ func TestTreemapTinyBorders(t *testing.T) {
 		{"short", ui.Rect{X: 10, Y: 10, W: 30, H: 0.5}, ui.Rect{X: 10, Y: 16.5, W: 30, H: 30}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			tester := ui.NewTester(func(c *ui.Context) {
+			tester := uitest.Fast(func(c *ui.Context) {
 				theme.Apply(c, "", theme.Dark)
-				ui.Box(c).Fill().Children(func() {
+				ui.Box().Style(s.Size(s.Fill)).Children(func() {
 					group := TreemapGroup{ID: "runtime", Label: "Runtime"}
-					treemapTile(c, group, TreemapItem{ID: "first", Label: "First"}, test.first, theme.Of(c).Series(0))
-					treemapTile(c, group, TreemapItem{ID: "second", Label: "Second"}, test.second, theme.Of(c).Series(0))
+					treemapTile(c, "memory", group, TreemapItem{ID: "first", Label: "First"}, test.first, theme.Of(c).Series(0))
+					treemapTile(c, "memory", group, TreemapItem{ID: "second", Label: "Second"}, test.second, theme.Of(c).Series(0))
 				})
-			}, 120, 80)
+			}, 120, 80, "")
+			t.Cleanup(tester.Close)
 			tester.SetPreferences(ui.Preferences{ReduceMotion: true})
 			for range 3 {
 				tester.Frame()
 			}
-			first, ok := tester.Access("First · Runtime")
+			first, ok := tester.AccessNamed("First · Runtime")
 			if !ok || first.Bounds != test.first {
 				t.Fatalf("first tile rendered at %+v (%v), want %+v", first.Bounds, ok, test.first)
 			}
-			second, ok := tester.Access("Second · Runtime")
+			second, ok := tester.AccessNamed("Second · Runtime")
 			if !ok || second.Bounds != test.second {
 				t.Fatalf("second tile rendered at %+v (%v), want %+v", second.Bounds, ok, test.second)
 			}

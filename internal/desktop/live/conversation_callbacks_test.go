@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package live
 
 import (
@@ -10,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/client"
 	"github.com/sailry/sailry-harness/internal/desktop/composer"
@@ -17,6 +16,7 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/shell"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
+	"github.com/sailry/sailry-harness/internal/desktop/uitest"
 	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
 	"github.com/sailry/sailry-harness/internal/link"
 	"github.com/sailry/sailry-harness/internal/protocol"
@@ -142,23 +142,30 @@ func TestCallbackTurnsRetainRepliesStopAndUserQueue(t *testing.T) {
 	}}
 	r, cv, transport, frame := watchCallbackTranscript(t, snapshot)
 	comp, view := composer.New(cv.ID), conversation.New()
-	tester := ui.NewTester(func(c *ui.Context) {
+	tester := uitest.New(func(c *ui.Context) {
 		theme.Apply(c, "", theme.Light)
 		actions := &conversationActions{r: r, c: c, cv: cv, comp: comp}
-		comp.Running = cv.Running()
-		ui.Column(c).Fill().Children(func() {
-			ui.Column(c).Grow(1).MinHeight(0).Children(func() { conversation.View(c, view, cv.ID, cv.Turns, &cv.Session, actions) })
-			composer.View(c, comp, &composer.Context{Queue: cv.Queue, Activity: composer.Activity{Connected: true}}, actions)
+		ctx := &composer.Context{Activity: composer.Activity{Connected: true}}
+		project := func() { comp.Running, ctx.Queue = cv.Running(), cv.Queue }
+		project()
+		r.App.OnSession(cv.ID, func() {
+			project()
+			view.UpdateSession(cv.ID, cv.Turns, &cv.Session, actions)
+			comp.Refresh(composer.QueuePart, composer.RunPart)
 		})
-	}, 950, 820)
-	tester.SetLocale("en")
-	tester.SetPreferences(ui.Preferences{ReduceMotion: true, ReduceTransparency: true})
+		ui.Column().Style(style.Size(style.Fill)).Children(func() {
+			ui.Column().Style(style.Grow(1), style.MinHeight(0)).Children(func() { conversation.View(c, view, cv.ID, cv.Turns, &cv.Session, actions) })
+			composer.View(c, comp, ctx, actions)
+		})
+	}, 950, 820, 1, "en", ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true, ReduceTransparency: true}})
+	defer tester.Close()
 	show := func() {
 		cacheTestFrame(t, r, cv, session)
+		r.App.NotifySession(cv.ID)
 		tester.Frame()
 		tester.Frame()
 		for _, hidden := range []string{"Legacy normal callback", "Legacy automatic callback", "Legacy model-only input", "Private completion evidence", i18n.In("en", "background_notice_title")} {
-			if _, visible := tester.Access(hidden); visible || tester.HasText(hidden) {
+			if _, visible := tester.AccessNamed(hidden); visible || tester.HasText(hidden) {
 				t.Fatalf("callback evidence became a transcript or queue row: %q", tester.Texts())
 			}
 		}
@@ -169,7 +176,7 @@ func TestCallbackTurnsRetainRepliesStopAndUserQueue(t *testing.T) {
 		if !ok || button.Disabled {
 			t.Fatalf("%s is not available: %q", key, tester.Texts())
 		}
-		tester.ClickAt(button.Bounds.X+button.Bounds.W/2, button.Bounds.Y+button.Bounds.H/2)
+		tester.ClickAt(button.Bounds.Center())
 		tester.Frame()
 		select {
 		case got := <-transport.commands:
@@ -269,10 +276,10 @@ func TestCallbackActivityStaysAtOriginalRows(t *testing.T) {
 	page.Children[1].Name = new("Review Bot")
 	page.Children[1].Origin.Role = &protocol.RoleID{1}
 	r, cv, _, frame := watchCallbackTranscript(t, snapshot)
-	tester := transcriptActivityTester(&cv.Turns)
-	tester.SetLocale("en")
+	tester, notify := transcriptActivityTester(t, &cv.Turns, "en")
 	show := func() client.ConversationState {
 		state := cacheTestFrame(t, r, cv, session)
+		notify()
 		tester.Frame()
 		tester.Frame()
 		return state

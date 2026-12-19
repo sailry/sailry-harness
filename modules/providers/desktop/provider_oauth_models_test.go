@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package desktop
 
 import (
@@ -11,6 +9,7 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/preview"
 	"github.com/sailry/sailry-harness/internal/desktop/settings"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
+	"github.com/sailry/sailry-harness/internal/desktop/uitest"
 )
 
 func TestOAuthProviderDiscoversUsingEditedSettings(t *testing.T) {
@@ -31,12 +30,12 @@ func TestOAuthProviderDiscoversUsingEditedSettings(t *testing.T) {
 		queried = &draft
 		finish([]preview.ChannelModel{{ID: "fresh-model", Name: "Fresh model"}})
 	}
-	tester := ui.NewTesterWith(func(c *ui.Context) {
+	tester := uitest.New(func(c *ui.Context) {
 		i18n.Bind(c, testCatalog)
 		theme.Apply(c, "", theme.Dark)
 		providerEditorDialog(c, m)
-	}, 1100, 900, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true, ReduceMotion: true}})
-	tester.SetLocale("en")
+	}, 1100, 900, 1, "en", ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true, ReduceMotion: true}})
+	t.Cleanup(tester.Close)
 	tester.Frame()
 	tester.Frame()
 	label := testCatalog.In("en", "provider_discover")
@@ -44,7 +43,7 @@ func TestOAuthProviderDiscoversUsingEditedSettings(t *testing.T) {
 	if !ok || button.Disabled {
 		t.Fatalf("missing or disabled model update button %q", label)
 	}
-	tester.ClickAt(button.Bounds.X+button.Bounds.W/2, button.Bounds.Y+button.Bounds.H/2)
+	tester.ClickAt(button.Bounds.Center())
 	tester.Advance(time.Second)
 	tester.Frame()
 	if queried == nil || queried.OAuth != editor.oauth || queried.ExpectedRevision != channel.Revision {
@@ -66,12 +65,12 @@ func TestNewOAuthChannelHidesModelsSectionUntilEdit(t *testing.T) {
 	m.provider.add(m)
 	m.provider.configure(method)
 
-	tester := ui.NewTesterWith(func(c *ui.Context) {
+	tester := uitest.New(func(c *ui.Context) {
 		i18n.Bind(c, testCatalog)
 		theme.Apply(c, "", theme.Dark)
 		providerEditorDialog(c, m)
-	}, 1100, 900, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true, ReduceMotion: true}})
-	tester.SetLocale("en")
+	}, 1100, 900, 1, "en", ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true, ReduceMotion: true}})
+	t.Cleanup(tester.Close)
 	tester.Frame()
 	tester.Frame()
 
@@ -101,12 +100,12 @@ func TestOAuthChannelRowShowsDiscoveringAndOneClickRetry(t *testing.T) {
 		{ID: "failed-ch", Node: "local", Name: "Claude", Auth: preview.AuthOAuth, SignedIn: true, Enabled: true, ModelError: "upstream timeout"},
 	}
 
-	tester := ui.NewTesterWith(func(c *ui.Context) {
+	tester := uitest.New(func(c *ui.Context) {
 		i18n.Bind(c, testCatalog)
 		theme.Apply(c, "", theme.Dark)
 		m.render(c)
-	}, 1100, 900, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true, ReduceMotion: true}})
-	tester.SetLocale("en")
+	}, 1100, 900, 1, "en", ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true, ReduceMotion: true}})
+	t.Cleanup(tester.Close)
 	tester.Frame()
 	tester.Frame()
 
@@ -118,7 +117,7 @@ func TestOAuthChannelRowShowsDiscoveringAndOneClickRetry(t *testing.T) {
 	if !ok {
 		t.Fatalf("missing one-click retry button %q in %q", retryLabel, tester.Texts())
 	}
-	tester.ClickAt(btn.Bounds.X+btn.Bounds.W/2, btn.Bounds.Y+btn.Bounds.H/2)
+	tester.ClickAt(btn.Bounds.Center())
 	tester.Frame()
 	if synced != "local/failed-ch" {
 		t.Fatalf("SyncModels called with %q, want local/failed-ch", synced)

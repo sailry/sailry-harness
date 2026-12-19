@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package botdesktop
 
 import (
@@ -8,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/icons"
@@ -151,6 +150,7 @@ func contactIndicator(c *ui.Context, ct ContactView, badge SidebarBadge) (kit.To
 }
 
 func (p *controller) sidebarSections(c *ui.Context) []shell.SidebarSection {
+	p.observe()
 	openEditor := func(kind string) func() {
 		return func() {
 			if p.services.OpenRosterEditor != nil {
@@ -186,7 +186,7 @@ func (p *controller) sidebarSections(c *ui.Context) []shell.SidebarSection {
 	if len(p.sidebarCache) != len(contacts) {
 		p.sidebarCache = make(sidebarRowCache, len(contacts))
 	}
-	dlg := channelDialogOf(c)
+	dlg := &p.channel
 	rows := make([]shell.SidebarSectionRow, len(contacts))
 	for i, ct := range contacts {
 		badge := p.contactBadge(c, ct)
@@ -202,17 +202,17 @@ func (p *controller) sidebarSections(c *ui.Context) []shell.SidebarSection {
 		pinned := ct.Pinned
 		if pinned || description != "" || badge.Trailing != nil {
 			trailing = func(c *ui.Context) {
-				ui.Row(c.Key("trail")).Gap(4).AlignItems(ui.Center).Shrink(0).Children(func() {
+				ui.Row().Key("trail").Style(style.Gap(4), style.Align(style.Center), style.Shrink(0)).Children(func() {
 					if pinned {
-						ui.Icon(c.Key("pin"), icons.Pin).FontSize(12).TextColor(theme.Of(c).SecondaryInk()).Shrink(0)
+						ui.Icon(icons.Pin).Key("pin").Style(style.FontSize(12), style.TextColor(theme.Of(c).SecondaryInk()), style.Shrink(0))
 					}
 					if badge.Trailing != nil {
 						badge.Trailing(c)
 					}
 					if description != "" {
 						// Align the dot with the hover action that replaces it.
-						ui.Box(c.Key("status")).Size(20, 20).Center().Shrink(0).Children(func() {
-							kit.StatusDot(c, tone, description).Size(6, 6)
+						ui.Box().Key("status").Style(style.Width(20), style.Height(20), style.Align(style.Center), style.Justify(style.Center), style.Shrink(0)).Children(func() {
+							kit.StatusDot(c, tone, description).Style(style.Width(6), style.Height(6))
 						})
 					}
 				})
@@ -246,21 +246,24 @@ func (p *controller) sidebarSections(c *ui.Context) []shell.SidebarSection {
 		AddLabel:   i18n.T(c, "bot_contact_add"),
 		AddInPlace: true,
 		AddMenu:    addMenu,
-		HeaderActions: func(c *ui.Context, muted ui.Color) {
+		HeaderActions: func(c *ui.Context, muted style.Color) {
 			label := i18n.T(c, "sidebar_sort")
-			kit.MenuButton(c.Key("bot-sort"), "bot-sidebar-sort", func(b ui.Element) {
-				kit.IconLook(c, b, icons.ListFilter, label, "", 20, false).TextColor(muted)
+			kit.MenuButton(c, "bot-sidebar-sort", func(b ui.Element) {
+				kit.IconLook(c, b, icons.ListFilter, label, "", 20, false).Style(style.TextColor(muted))
 			}, func(m *kit.Menu) {
 				if m.Item(i18n.T(c, "session_order_recent")).Checked(p.sidebarSort == 0).Chosen() {
 					p.sidebarSort = 0
+					p.publish()
 				}
 				if m.Item(i18n.T(c, "session_order_created")).Checked(p.sidebarSort == 1).Chosen() {
 					p.sidebarSort = 1
+					p.publish()
 				}
 				if m.Item(i18n.T(c, "session_order_name")).Checked(p.sidebarSort == 2).Chosen() {
 					p.sidebarSort = 2
+					p.publish()
 				}
-			}, kit.MenuOptions{Fill: true})
+			}, kit.MenuOptions{Fill: true}).Key("bot-sort")
 		},
 		Empty: func(c *ui.Context) {
 			kit.EmptyBox(c, "empty", i18n.T(c, "bot_sidebar_empty"))
@@ -325,7 +328,7 @@ func (p *controller) buildSidebarRow(c *ui.Context, in sidebarContactInput) shel
 
 func (p *controller) renderSidebar(c *ui.Context) {
 	pal := theme.Of(c)
-	dlg := channelDialogOf(c)
+	dlg := &p.channel
 	openEditor := func(kind string) func() {
 		return func() {
 			if p.services.OpenRosterEditor != nil {
@@ -334,30 +337,29 @@ func (p *controller) renderSidebar(c *ui.Context) {
 		}
 	}
 
-	ui.Column(c.Key("bot-sidebar")).Fill().Children(func() {
+	filter := draftSignal(&p.sidebarQuery)
+	ui.Column().Key("bot-sidebar").Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
 		// Top bar: rounded search + "+" menu pill.
-		ui.Row(c.Key("top")).FillWidth().Padding(10, 10, 8, 10).Gap(6).AlignItems(ui.Center).Children(func() {
-			ui.Row(c.Key("search-box")).Grow(1).MinWidth(0).Height(32).Padding(0, 4, 0, 12).Gap(6).
-				AlignItems(ui.Center).Radius(16).Border(1, pal.Input).Children(func() {
-				ui.Icon(c, icons.Search).FontSize(14).TextColor(pal.MutedForeground).Shrink(0)
-				ui.TextInputBase(c.Key("search-input"), &p.sidebarQuery).
-					Placeholder(i18n.T(c, "bot_search_placeholder")).
-					FontSize(kit.RowFont).TextColor(pal.Foreground).Grow(1).MinWidth(0)
-				if p.sidebarQuery != "" {
-					kit.IconButton(c.Key("clear"), icons.Close, i18n.T(c, "bot_filter_clear"), 20, false).OnClick(func() {
-						p.sidebarQuery = ""
+		ui.Row().Key("top").Style(style.Width(style.Fill), style.Padding(10, 10, 8, 10), style.Gap(6), style.Align(style.Center)).Children(func() {
+			ui.Row().Key("search-box").Style(style.Grow(1), style.MinWidth(0), style.Height(32), style.Padding(0, 4, 0, 12), style.Gap(6), style.Align(style.Center), style.Radius(16), style.BorderWidth(1), style.BorderColor(pal.Input)).Children(func() {
+				ui.Icon(icons.Search).Style(style.FontSize(14), style.TextColor(pal.MutedForeground), style.Shrink(0))
+				ui.TextInputBase(filter).Key("search-input").
+					Placeholder(i18n.T(c, "bot_search_placeholder")).Style(style.FontSize(kit.RowFont), style.TextColor(pal.Foreground), style.Grow(1), style.MinWidth(0))
+				ui.Show(func() bool { return filter.Get() != "" }, func() {
+					kit.IconButton(c, icons.Close, i18n.T(c, "bot_filter_clear"), 20, false).Key("clear").OnClick(func() {
+						filter.Set("")
 					})
-				}
-				ui.Box(c.Key("sep")).Width(1).Height(16).Background(pal.Border).Shrink(0)
+				})
+				ui.Box().Key("sep").Style(style.Width(1), style.Height(16), style.Background(pal.Border), style.Shrink(0))
 				const addMenuID = "bot-sidebar-add"
 				addTip := i18n.T(c, "bot_contact_add")
 				newBotLabel := i18n.T(c, "bot_contact_new_bot")
 				newGroupLabel := i18n.T(c, "bot_contact_new_group")
 				templateLabel := i18n.T(c, "bot_contact_template")
-				kit.MenuButton(c.Key("add"), addMenuID, func(b ui.Element) {
+				kit.MenuButton(c, addMenuID, func(b ui.Element) {
 					open := kit.MenuOpen(c, addMenuID)
 					kit.IconLook(c, b, icons.Plus, addTip, "", 24, open)
-					b.Radius(12)
+					b.Style(style.Radius(12))
 				}, func(m *kit.Menu) {
 					if m.Item(newBotLabel).Chosen() {
 						openEditor("bot")()
@@ -388,123 +390,129 @@ func (p *controller) renderSidebar(c *ui.Context) {
 							}
 						}
 					}
-				}, kit.MenuOptions{At: ui.AnchorBottomEnd, Self: ui.AnchorTopEnd})
+				}, kit.MenuOptions{At: style.AnchorBottomEnd, Self: style.AnchorTopEnd}).Key("add")
 			})
 		})
 
-		query := strings.ToLower(strings.TrimSpace(p.sidebarQuery))
-		filtered := make([]ContactView, 0, len(p.contacts))
-		for _, ct := range p.contacts {
-			if query != "" {
-				name := strings.ToLower(contactDisplayName(c, ct))
-				prev := strings.ToLower(p.contactPreview(c, ct))
-				desc := strings.ToLower(ct.Description)
-				if !strings.Contains(name, query) && !strings.Contains(prev, query) && !strings.Contains(desc, query) {
-					continue
+		ui.Dynamic(func() {
+			p.observe()
+			query := strings.ToLower(strings.TrimSpace(filter.Get()))
+			filtered := make([]ContactView, 0, len(p.contacts))
+			for _, ct := range p.contacts {
+				if query != "" {
+					name := strings.ToLower(contactDisplayName(c, ct))
+					prev := strings.ToLower(p.contactPreview(c, ct))
+					desc := strings.ToLower(ct.Description)
+					if !strings.Contains(name, query) && !strings.Contains(prev, query) && !strings.Contains(desc, query) {
+						continue
+					}
 				}
+				filtered = append(filtered, ct)
 			}
-			filtered = append(filtered, ct)
-		}
 
-		ui.Scroll(c.Key("list")).Grow(1).MinHeight(0).Padding(2, 8, 8, 8).Gap(2).Children(func() {
-			if len(p.contacts) == 0 {
-				kit.EmptyBox(c, "empty", i18n.T(c, "bot_sidebar_empty"))
-				return
-			}
-			if len(filtered) == 0 {
-				kit.EmptyBox(c, "no-matches", i18n.T(c, "bot_sidebar_no_matches"))
-				return
-			}
-			for _, contact := range filtered {
-				ct := contact
-				selected := p.selectedKey == ct.Key && p.activeNode() == ct.Node
-				badge := p.contactBadge(c, ct)
-				rowKey := ct.Node.String() + "/" + ct.Key
-				displayName := contactDisplayName(c, ct)
-				pinLabel := i18n.T(c, "bot_contact_pin")
-				if ct.Pinned {
-					pinLabel = i18n.T(c, "bot_contact_unpin")
+			ui.ScrollView().Key("list").Style(style.Grow(1), style.MinHeight(0), style.Padding(2, 8, 8, 8), style.Gap(2)).Children(func() {
+				if len(p.contacts) == 0 {
+					kit.EmptyBox(c, "empty", i18n.T(c, "bot_sidebar_empty"))
+					return
 				}
-				addChannelLabel := i18n.T(c, "bot_channel_add")
-				editLabel := i18n.T(c, "bot_contact_edit")
-				deleteLabel := i18n.T(c, "bot_contact_delete")
-				row := ui.ButtonBase(c.Key(rowKey)).Label(displayName).FillWidth().
-					Padding(10, 10).Gap(12).Radius(pal.RadiusLg).AlignItems(ui.Center).Cursor(ui.CursorPointer).
-					AccessSelected(selected)
-				rowHovered := row.Hovered()
-				switch {
-				case selected:
-					row.Background(pal.Foreground.Alpha(0.08))
-				case rowHovered:
-					row.Background(pal.Foreground.Alpha(0.04))
+				if len(filtered) == 0 {
+					kit.EmptyBox(c, "no-matches", i18n.T(c, "bot_sidebar_no_matches"))
+					return
 				}
-				row.OnClick(func() { p.selectSidebarContact(ct) })
-				row.ContextMenu(func(m *ui.Menu) {
-					if m.Item(pinLabel).Disabled(!p.connected()).Chosen() {
-						p.toggleContactPinned(ct.Key)
+				for _, contact := range filtered {
+					ct := contact
+					selected := p.selectedKey == ct.Key && p.activeNode() == ct.Node
+					badge := p.contactBadge(c, ct)
+					rowKey := ct.Node.String() + "/" + ct.Key
+					displayName := contactDisplayName(c, ct)
+					pinLabel := i18n.T(c, "bot_contact_pin")
+					if ct.Pinned {
+						pinLabel = i18n.T(c, "bot_contact_unpin")
 					}
-					if m.Item(addChannelLabel).Disabled(!p.connected()).Chosen() {
-						dlg.openNew(ct.Key)
-					}
-					if !ct.Builtin && ct.ID != "" && p.services.OpenRosterEditor != nil {
-						m.Separator()
-						editKind, deleteKind := "bot", "delete-bot"
-						if ct.Kind == "group" {
-							editKind, deleteKind = "group", "delete-group"
-						}
-						if m.Item(editLabel).Chosen() {
-							p.services.OpenRosterEditor(ct.Node, editKind, ct.ID)
-						}
-						if m.Item(deleteLabel).Danger().Chosen() {
-							p.services.OpenRosterEditor(ct.Node, deleteKind, ct.ID)
-						}
-					}
-				})
-				row.Children(func() {
-					motion := kit.BotIdle
-					switch {
-					case ct.Replying || badge.Running:
-						motion = kit.BotWorking
-					case ct.Unread || badge.WaitingCount > 0:
-						motion = kit.BotUnread
-					}
-					under := pal.Background
+					addChannelLabel := i18n.T(c, "bot_channel_add")
+					editLabel := i18n.T(c, "bot_contact_edit")
+					deleteLabel := i18n.T(c, "bot_contact_delete")
+					row := ui.ButtonBase().Key(rowKey).Label(displayName).Style(style.Width(style.Fill), style.Padding(10, 10), style.Gap(12), style.Radius(pal.RadiusLg), style.Align(style.Center), style.Cursor(style.CursorPointer)).
+						AccessSelected(selected)
+					hovered := ui.NewSignal(false)
+					row.OnHover(hovered.Set)
 					switch {
 					case selected:
-						under = pal.Background.Mix(pal.Foreground, 0.08)
-					case rowHovered:
-						under = pal.Background.Mix(pal.Foreground, 0.04)
+						row.Style(style.Background(pal.Foreground.Alpha(0.08)))
+					default:
+						row.Style(style.Hover(style.Background(pal.Foreground.Alpha(0.04))))
 					}
-					tone, description := contactIndicator(c, ct, badge)
-					row.Description(description)
-					ui.Box(c.Key("avatar-wrap")).Size(40, 40).Shrink(0).Children(func() {
-						renderContactAvatar(c, ct, 40, motion)
-						if description != "" {
-							kit.StatusRing(c, tone, under).Label(description).Absolute().Top(-1).Right(-1)
+					row.OnClick(func() { p.selectSidebarContact(ct) })
+					row.ContextMenu(func(m *ui.Menu) {
+						m.Item(pinLabel).Disabled(!p.connected()).OnClick(func() {
+							p.toggleContactPinned(ct.Key)
+						})
+						m.Item(addChannelLabel).Disabled(!p.connected()).OnClick(func() {
+							dlg.openNew(ct.Key)
+						})
+						if !ct.Builtin && ct.ID != "" && p.services.OpenRosterEditor != nil {
+							m.Separator()
+							editKind, deleteKind := "bot", "delete-bot"
+							if ct.Kind == "group" {
+								editKind, deleteKind = "group", "delete-group"
+							}
+							m.Item(editLabel).OnClick(func() {
+								p.services.OpenRosterEditor(ct.Node, editKind, ct.ID)
+							})
+							m.Item(deleteLabel).Danger().OnClick(func() {
+								p.services.OpenRosterEditor(ct.Node, deleteKind, ct.ID)
+							})
 						}
 					})
-					ui.Column(c.Key("meta")).Grow(1).MinWidth(0).Gap(kit.TitleGap).Children(func() {
-						ui.Row(c.Key("top-line")).FillWidth().Gap(6).AlignItems(ui.Center).Children(func() {
-							ui.Text(c.Key("name"), displayName).FontSize(kit.RowFont).
-								TextColor(pal.BodyInk()).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
-							if ct.Pinned {
-								ui.Icon(c.Key("pin"), icons.Pin).FontSize(12).TextColor(pal.SecondaryInk()).Shrink(0)
-							}
-							if ts := formatBotTimestamp(c, ct.LastActivity); ts != "" {
-								ui.Text(c.Key("ts"), ts).FontSize(kit.RowFont).FontFeatures("tnum").TextColor(pal.SecondaryInk()).SingleLine().Shrink(0)
-							}
-							if badge.Trailing != nil {
-								badge.Trailing(c)
+					row.Children(func() {
+						motion := kit.BotIdle
+						switch {
+						case ct.Replying || badge.Running:
+							motion = kit.BotWorking
+						case ct.Unread || badge.WaitingCount > 0:
+							motion = kit.BotUnread
+						}
+						under := pal.Background
+						switch {
+						case selected:
+							under = pal.Background.Mix(pal.Foreground, 0.08)
+
+						}
+						tone, description := contactIndicator(c, ct, badge)
+						row.Description(description)
+						ui.Box().Key("avatar-wrap").Style(style.Width(40), style.Height(40), style.Shrink(0)).Children(func() {
+							renderContactAvatar(c, ct, 40, motion)
+							if description != "" {
+								ui.Dynamic(func() {
+									bg := under
+									if hovered.Get() && !selected {
+										bg = pal.Background.Mix(pal.Foreground, .04)
+									}
+									kit.StatusRing(c, tone, bg).Label(description).Style(style.Position(style.Absolute), style.Top(-1), style.Right(-1))
+								})
 							}
 						})
-						preview := p.contactPreview(c, ct)
-						ui.Row(c.Key("bottom-line")).FillWidth().AlignItems(ui.Center).Children(func() {
-							ui.Text(c.Key("preview"), preview).FontSize(kit.RowFont).TextColor(pal.SecondaryInk()).
-								SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
+						ui.Column().Key("meta").Style(style.Grow(1), style.MinWidth(0), style.Gap(kit.TitleGap)).Children(func() {
+							ui.Row().Key("top-line").Style(style.Width(style.Fill), style.Gap(6), style.Align(style.Center)).Children(func() {
+								ui.Text(displayName).Key("name").Style(style.FontSize(kit.RowFont), style.TextColor(pal.BodyInk()), style.SingleLine(true), style.Ellipsis("…"), style.Grow(1), style.MinWidth(0))
+								if ct.Pinned {
+									ui.Icon(icons.Pin).Key("pin").Style(style.FontSize(12), style.TextColor(pal.SecondaryInk()), style.Shrink(0))
+								}
+								if ts := formatBotTimestamp(c, ct.LastActivity); ts != "" {
+									ui.Text(ts).Key("ts").Style(style.FontSize(kit.RowFont), style.FontFeatures("tnum"), style.TextColor(pal.SecondaryInk()), style.SingleLine(true), style.Shrink(0))
+								}
+								if badge.Trailing != nil {
+									badge.Trailing(c)
+								}
+							})
+							preview := p.contactPreview(c, ct)
+							ui.Row().Key("bottom-line").Style(style.Width(style.Fill), style.Align(style.Center)).Children(func() {
+								ui.Text(preview).Key("preview").Style(style.FontSize(kit.RowFont), style.TextColor(pal.SecondaryInk()), style.SingleLine(true), style.Ellipsis("…"), style.Grow(1), style.MinWidth(0))
+							})
 						})
 					})
-				})
-			}
+				}
+			})
 		})
 	})
 }
@@ -549,11 +557,12 @@ func (p *controller) welcomeTargets(c *ui.Context, node string) []shell.WelcomeT
 			continue
 		}
 		targets = append(targets, shell.WelcomeTarget{
-			ID:     welcomeTargetID(ct),
-			Group:  ct.Kind == "group",
-			Label:  contactDisplayName(c, ct),
-			Avatar: func(c *ui.Context, size float32) { renderContactAvatar(c, ct, size, kit.BotIdle) },
-			Open:   func() { p.startNewContactSession(ct.Node, ct.Key) },
+			ID:        welcomeTargetID(ct),
+			Group:     ct.Kind == "group",
+			Label:     contactDisplayName(c, ct),
+			Avatar:    func(c *ui.Context, size float32) { renderContactAvatar(c, ct, size, kit.BotIdle) },
+			AvatarKey: ct.Icon + "\x00" + strings.Join(ct.MemberAvatars, "\x00"),
+			Open:      func() { p.startNewContactSession(ct.Node, ct.Key) },
 		})
 	}
 	return targets

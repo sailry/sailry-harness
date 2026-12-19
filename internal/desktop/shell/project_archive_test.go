@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package shell
 
 import (
@@ -8,6 +6,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
+	"github.com/sailry/sailry-harness/internal/desktop/uitest"
 	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
 )
 
@@ -30,8 +29,8 @@ func TestProjectArchiveTabs(t *testing.T) {
 			done(true)
 		},
 	})
-	tt := ui.NewTesterWith(a.View, 1280, 820, opaque)
-	tt.SetLocale("en")
+	tt := uitest.New(a.View, 1280, 820, 1, "en", opaque)
+	t.Cleanup(tt.Close)
 	tt.Frame()
 	settle(tt)
 	row := func(title string) (ui.AccessInfo, bool) {
@@ -61,12 +60,13 @@ func TestProjectArchiveTabs(t *testing.T) {
 		t.Fatal("the archive tab omitted or restored its conversation")
 	}
 	a.Mode = theme.Dark
+	a.Notify()
 	tt.SetDark(true)
 	settle(tt)
 	snapshot(t, tt, "project-overview-archived")
 	// Opening is delegated to the captured controller; switching the tabs and
 	// rendering the records do not mutate archive status themselves.
-	tt.ClickAt(entry.Bounds.X+entry.Bounds.W/2, entry.Bounds.Y+entry.Bounds.H/2)
+	tt.ClickAt(ui.Point{X: entry.Bounds.X + entry.Bounds.W/2, Y: entry.Bounds.Y + entry.Bounds.H/2})
 	settle(tt)
 	if opened != archived || !archived.Archived || a.overview.Pending {
 		t.Fatal("the archived row did not preserve its captured open action")
@@ -89,8 +89,8 @@ func TestProjectTerminalsTab(t *testing.T) {
 		Terminals:    func() []ProjectTerminal { return terminals },
 		OpenTerminal: func(id string) { opened = id },
 	})
-	tt := ui.NewTesterWith(a.View, 1280, 820, opaque)
-	tt.SetLocale("en")
+	tt := uitest.New(a.View, 1280, 820, 1, "en", opaque)
+	t.Cleanup(tt.Close)
 	tt.Frame()
 	settle(tt)
 	row := func(title string) (ui.AccessInfo, bool) {
@@ -113,12 +113,13 @@ func TestProjectTerminalsTab(t *testing.T) {
 	if !ok {
 		t.Fatal("the terminals tab omitted the running terminal")
 	}
-	tt.ClickAt(entry.Bounds.X+entry.Bounds.W/2, entry.Bounds.Y+entry.Bounds.H/2)
+	tt.ClickAt(ui.Point{X: entry.Bounds.X + entry.Bounds.W/2, Y: entry.Bounds.Y + entry.Bounds.H/2})
 	settle(tt)
 	if opened != "mobile" {
 		t.Fatalf("opened terminal = %q, want mobile", opened)
 	}
 	terminals = nil
+	a.Notify()
 	settle(tt)
 	if _, ok := row("zsh"); ok {
 		t.Fatal("an ended terminal stayed listed")

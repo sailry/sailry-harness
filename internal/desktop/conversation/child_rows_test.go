@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package conversation
 
 import (
@@ -9,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	st "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
@@ -25,7 +24,8 @@ func TestSingleChildUsesCompactClickableActivityRow(t *testing.T) {
 	s := New()
 	actions := &childRowActions{}
 	child := Child{ID: "child-1", Title: "Inspect files", Status: ChildCompleted}
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		theme.Apply(c, "", theme.Light)
 		s.children(c, []Child{child}, actions)
 	}, 600, 300)
@@ -49,10 +49,11 @@ func TestChildRowFitsIdentityBeforeTruncation(t *testing.T) {
 		k := Child{ID: "child", Model: "gpt-6.3-astra", Status: status}
 		title := i18n.In("zh-CN", "chat_child")
 		var titleWidth, modelWidth float32
-		tt := ui.NewTester(func(c *ui.Context) {
+		tt := ui.NewTester(func() {
+			c := ui.Current()
 			theme.Apply(c, "", theme.Dark)
-			titleWidth, _ = c.MeasureText(0, ui.Span{Text: title, Size: textSize(c)})
-			modelWidth, _ = c.MeasureText(0, ui.Span{Text: k.Model, Size: textSize(c)})
+			titleWidth = c.ShapeText(title, st.Of(st.FontSize(textSize(c))), 0).Width
+			modelWidth = c.ShapeText(k.Model, st.Of(st.FontSize(textSize(c))), 0).Width
 			s.children(c, []Child{k}, &childRowActions{})
 		}, 444, 100)
 		tt.SetLocale("zh-CN")
@@ -76,7 +77,8 @@ func TestChildRowFitsIdentityBeforeTruncation(t *testing.T) {
 func TestSingleChildLongTitleKeepsModelOnscreen(t *testing.T) {
 	s := New()
 	child := Child{ID: "child-long", Title: "Investigate the complete repository tree and report all findings", Model: "long-child-model-identifier", Status: ChildRunning}
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		theme.Apply(c, "", theme.Light)
 		s.children(c, []Child{child}, &childRowActions{})
 	}, 240, 160)
@@ -104,7 +106,8 @@ func TestChildIdentityAndState(t *testing.T) {
 	} {
 		s := New()
 		tc.child.ID, tc.child.Title = "child", "Inspect files"
-		tt := ui.NewTester(func(c *ui.Context) {
+		tt := ui.NewTester(func() {
+			c := ui.Current()
 			theme.Apply(c, "", theme.Light)
 			s.children(c, []Child{tc.child}, &childRowActions{})
 		}, 360, 160)
@@ -141,7 +144,8 @@ func TestChildActivityRowsShowQueuedRunningAndFailureStates(t *testing.T) {
 			if tc.status == ChildFailed {
 				child.Error = "The child could not start."
 			}
-			tt := ui.NewTester(func(c *ui.Context) {
+			tt := ui.NewTester(func() {
+				c := ui.Current()
 				theme.Apply(c, "", theme.Light)
 				s.children(c, []Child{child}, &childRowActions{})
 			}, 260, 160)
@@ -156,7 +160,7 @@ func TestChildActivityRowsShowQueuedRunningAndFailureStates(t *testing.T) {
 				t.Fatalf("accessible child row omitted status %q: %q", state, tt.Texts())
 			}
 			if tc.status == ChildFailed {
-				tt.Move(button.Bounds.X+button.Bounds.W/2, button.Bounds.Y+button.Bounds.H/2)
+				tt.MoveTo(ui.Point{X: button.Bounds.X + button.Bounds.W/2, Y: button.Bounds.Y + button.Bounds.H/2})
 				tt.Advance(time.Second)
 				if !tt.HasText(child.Error) {
 					t.Fatalf("hovering failed child did not show its tooltip detail: %q", tt.Texts())
@@ -174,7 +178,8 @@ func TestChildGroupSummaryOmitsRunningCount(t *testing.T) {
 		{ID: "failed", Title: "Check docs", Status: ChildFailed},
 		{ID: "done", Title: "Check docs", Status: ChildCompleted},
 	}
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		theme.Apply(c, "", theme.Light)
 		s.children(c, kids, &childRowActions{})
 	}, 720, 240)
@@ -202,7 +207,8 @@ func TestChildGroupSummaryTruncatesAndKeepsFullStateInTooltip(t *testing.T) {
 		{ID: "queue", Title: "Inspect tests", Status: ChildQueued},
 		{ID: "failed", Title: "Check docs", Status: ChildFailed},
 	}
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		theme.Apply(c, "", theme.Light)
 		s.children(c, kids, &childRowActions{})
 	}, 260, 160)
@@ -218,7 +224,7 @@ func TestChildGroupSummaryTruncatesAndKeepsFullStateInTooltip(t *testing.T) {
 		t.Fatalf("group label is not constrained within the narrow window: %v; text=%q", count, tt.Texts())
 	}
 	beforeHover := strings.Count(strings.Join(tt.Texts(), " "), full)
-	tt.Move(count.X+count.W/2, count.Y+count.H/2)
+	tt.MoveTo(ui.Point{X: count.X + count.W/2, Y: count.Y + count.H/2})
 	tt.Advance(time.Second)
 	afterHover := strings.Count(strings.Join(tt.Texts(), " "), full)
 	if afterHover <= beforeHover {

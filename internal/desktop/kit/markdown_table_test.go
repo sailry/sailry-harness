@@ -1,11 +1,10 @@
-//go:build !mygo1
-
 package kit
 
 import (
 	"slices"
 	"testing"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/markdown"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
@@ -18,10 +17,12 @@ func TestChatTableSpansTheReplyAndKeepsItsCells(t *testing.T) {
 	var options markdown.Options
 	tt := uitest.New(func(c *ui.Context) {
 		theme.Apply(c, "", theme.Light)
-		ui.Column(c).Fill().Background(theme.Of(c).Background).Padding(20).Children(func() {
+		ui.Column().Style(style.Size(style.Fill), style.Background(theme.Of(c).Background), style.Padding(20)).Children(func() {
 			Markdown(c, src, MarkdownProps{Variant: Chat, Options: &options})
 		})
 	}, 720, 200, 1, "", uitest.Quiet)
+	t.Cleanup(tt.Close)
+	tt.Frame()
 	tt.Frame()
 	table, ok := tt.AccessByRole(ui.RoleTable, "")
 	if !ok {

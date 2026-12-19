@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package composer_test
 
 import (
@@ -7,6 +5,7 @@ import (
 	"slices"
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/composer"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
@@ -25,7 +24,7 @@ func TestAboveSlotSitsOverQueueAndSurface(t *testing.T) {
 		tt = tray("en", func() *composer.Context {
 			return &composer.Context{Queue: slices.Clone(queue), Activity: composer.Activity{Connected: true}, MaxWidth: 700,
 				AboveSlot: func(c *ui.Context) {
-					ui.ButtonBase(c.Key("shortcut")).Label("shortcut").FillWidth().Height(rowH)
+					ui.ButtonBase().Label("shortcut").Style(s.Width(s.Fill), s.Height(rowH))
 				}}
 		})
 		tt.SetScale(1)

@@ -1,8 +1,8 @@
-//go:build !mygo1
-
 package settings
 
 import (
+	"fmt"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/kit"
@@ -23,34 +23,45 @@ type PersonalInstructions struct {
 }
 
 func conversation(c *ui.Context, m *Model) {
-	kit.Group(c, "execution", i18n.T(c, "settings_execution"), "", nil, func() {
-		// These settings belong to the user, even on a host where only
-		// administrators can manage the execution environment.
-		kit.Card(c, func() { conversationLimits(c, m) })
-		if m.ExecutionSettingsStatus != "" {
-			settingsTargetStatus(c, m.ExecutionSettingsStatus)
-			return
-		}
-		kit.Card(c, func() {
-			if settingSwitch(c, "sandbox", i18n.T(c, "settings_command_sandbox"), i18n.T(c, "settings_command_sandbox_description"), &m.Sandbox.Draft, m.Live && m.SaveSandbox == nil || m.Sandbox.Pending) {
-				if m.Live {
-					m.SaveSandbox()
-				} else {
-					report(c, m.Sandbox.Commit(), sandboxMessages)
+	ui.Dynamic(func() {
+		m.observe()
+		kit.Group(c, "execution", i18n.T(c, "settings_execution"), "", nil, func() {
+			// These settings belong to the user, even on a host where only
+			// administrators can manage the execution environment.
+			kit.Card(c, func() { conversationLimits(c, m) })
+			if m.ExecutionSettingsStatus != "" {
+				settingsTargetStatus(c, m.ExecutionSettingsStatus)
+				return
+			}
+			kit.Card(c, func() {
+				Switch(c, "sandbox", i18n.T(c, "settings_command_sandbox"), i18n.T(c, "settings_command_sandbox_description"), &m.Sandbox.Draft, m.Live && m.SaveSandbox == nil || m.Sandbox.Pending).OnChange(func() {
+					if m.Live {
+						m.SaveSandbox()
+					} else {
+						report(c, m.Sandbox.Commit(), sandboxMessages)
+					}
+				})
+				for _, row := range m.ExecutionSettings {
+					row.Render(c)
 				}
-			}
-			for _, row := range m.ExecutionSettings {
-				row.Render(c)
-			}
+			})
 		})
 	})
-	personalInstructions(c, m)
+	type editorKey struct {
+		host   string
+		editor *PersonalInstructions
+		status string
+	}
+	ui.DynamicOn(func() editorKey {
+		m.observe()
+		return editorKey{m.ManagedNode, m.PersonalInstructions, m.ExecutionSettingsStatus}
+	}, func(editorKey) { personalInstructions(c, m) })
 	kit.Group(c, "messages", i18n.T(c, "settings_messages"), "", nil, func() {
 		kit.Card(c, func() {
 			kit.SegmentedRow(c, "display", i18n.T(c, "settings_message_display"), i18n.T(c, "settings_message_display_description"),
-				&m.MessageDisplay, i18n.T(c, "message_display_detailed"), i18n.T(c, "message_display_compact"))
+				bind(&m.MessageDisplay), i18n.T(c, "message_display_detailed"), i18n.T(c, "message_display_compact"))
 			kit.SegmentedRow(c, "send-mode", i18n.T(c, "settings_message_send_mode"), i18n.T(c, "settings_message_send_mode_description"),
-				&m.MessageSendMode, i18n.T(c, "message_send_mode_tab"), i18n.T(c, "message_send_mode_enter"))
+				bind(&m.MessageSendMode), i18n.T(c, "message_send_mode_tab"), i18n.T(c, "message_send_mode_enter"))
 		})
 	})
 }
@@ -59,24 +70,25 @@ func conversationLimits(c *ui.Context, m *Model) {
 	slider := func(label string, field *Stored[float64], low, high, step float64, format string, readOnly bool, save func()) {
 		// Both limits are positive. Zero means the host has not supplied a value.
 		if m.Live && field.Saved == 0 {
-			ui.Text(c, i18n.T(c, "unavailable")).FontSize(kit.RowFont).TextColor(theme.Of(c).MutedForeground)
+			ui.Text(i18n.T(c, "unavailable")).Style(style.FontSize(kit.RowFont), style.TextColor(theme.Of(c).MutedForeground))
 			return
 		}
-		ui.Row(c).Width(240).Gap(12).Children(func() {
+		ui.Row().Style(style.Width(240), style.Gap(12)).Children(func() {
 			shown := min(high, max(low, field.Draft))
 			disabled := readOnly || field.Pending || m.Live && save == nil
-			if ui.StepSlider(c.Key("slider"), &shown, low, high, step).Label(label).Grow(1).Disabled(disabled).Changed() {
-				field.Draft = shown
+			value := ui.NewSignal(shown)
+			ui.StepSlider(value, low, high, step).Key("slider").Label(label).Style(style.Grow(1)).Disabled(disabled).OnChange(func() {
+				field.Draft = value.Peek()
 				if m.Live {
 					save()
 				} else {
 					field.Commit()
 				}
-			}
+			})
 			if m.Live && field.Pending {
 				kit.Busy(c)
 			}
-			ui.Textf(c, format, field.Draft).FontSize(kit.RowFont).Width(40).TextAlign(ui.End)
+			ui.Text(func() string { return fmt.Sprintf(format, value.Get()) }).Style(style.FontSize(kit.RowFont), style.Width(40), style.TextAlign(style.End))
 		})
 	}
 	compaction := i18n.T(c, "settings_compaction_threshold")
@@ -96,18 +108,21 @@ func personalInstructions(c *ui.Context, m *Model) {
 	e := m.PersonalInstructions
 	label := i18n.T(c, "settings_custom_prompt")
 	kit.Group(c, "personal-instructions", label, i18n.T(c, "settings_custom_prompt_description"), func() {
-		if e == nil || e.Pending {
-			return
-		}
-		if !e.Known && m.ReadPersonalInstructions != nil {
-			kit.Secondary(c.Key("reload"), i18n.T(c, "settings_retry")).OnClick(m.ReadPersonalInstructions)
-		} else if m.RetryPersonalInstructions != nil && (e.Uncertain || e.Failed && e.Draft != e.Saved) {
-			action := "settings_retry"
-			if e.Uncertain {
-				action = "files_check_result"
+		ui.Dynamic(func() {
+			m.observe()
+			if e == nil || e.Pending {
+				return
 			}
-			kit.Secondary(c.Key("retry"), i18n.T(c, action)).OnClick(m.RetryPersonalInstructions)
-		}
+			if !e.Known && m.ReadPersonalInstructions != nil {
+				kit.Secondary(c, i18n.T(c, "settings_retry")).Key("reload").OnClick(m.ReadPersonalInstructions)
+			} else if m.RetryPersonalInstructions != nil && (e.Uncertain || e.Failed && e.Draft != e.Saved) {
+				action := "settings_retry"
+				if e.Uncertain {
+					action = "files_check_result"
+				}
+				kit.Secondary(c, i18n.T(c, action)).Key("retry").OnClick(m.RetryPersonalInstructions)
+			}
+		})
 	}, func() {
 		if e == nil {
 			return
@@ -115,17 +130,31 @@ func personalInstructions(c *ui.Context, m *Model) {
 		// A Kit surface like the settings cards: their frost, border and
 		// corners, with the input's focus and hover borders.
 		p := theme.Of(c)
-		area := ui.TextArea(c.Key(m.ManagedNode), &e.Draft).Label(label).Placeholder(i18n.T(c, "settings_custom_prompt_placeholder")).
-			Disabled(!e.Known || e.Uncertain || m.Live && m.EditPersonalInstructions == nil).FillWidth().Height(120).
-			FontSize(14).Padding(12, 16).Radius(p.RadiusLg).Border(1, p.Border).Background(ui.Color{}).
-			TextColor(p.SurfaceForeground).FocusBind(&e.focus, true)
-		if kit.Frost(c, area, p.Surface, kit.CardTint).Changed() {
+		draft := ui.NewSignal(e.Draft)
+		ui.Watch(func() string { m.observe(); return e.Draft }, func(v, _ string) {
+			if !e.focus {
+				draft.Set(v)
+			}
+		})
+		area := ui.TextArea(draft).Key(m.ManagedNode).Label(label).Placeholder(i18n.T(c, "settings_custom_prompt_placeholder")).
+			Disabled(func() bool {
+				m.observe()
+				return !e.Known || e.Uncertain || m.Live && m.EditPersonalInstructions == nil
+			}).Style(style.Width(style.Fill), style.Height(120), style.FontSize(14), style.Padding(12, 16), style.Radius(p.RadiusLg), style.BorderWidth(1), style.BorderColor(p.Border), style.Background(style.Color{})).Style(style.TextColor(p.SurfaceForeground)).OnFocus(func(focused bool) {
+			e.focus = focused
+			if !focused {
+				SettleEdits(c, m)
+			}
+		})
+		ui.OnCleanup(func() { e.focus = false; SettleEdits(c, m) })
+		kit.Frost(c, area, p.Surface, kit.CardTint).OnChange(func() {
+			e.Draft = draft.Peek()
 			if m.Live {
 				e.edited = true
 			} else {
 				e.Saved = e.Draft
 			}
-		}
+		})
 	})
 }
 
@@ -142,7 +171,7 @@ func (e *PersonalInstructions) Detach() bool {
 // longer builds it. The shell calls it every frame, whichever page shows.
 func SettleEdits(c *ui.Context, m *Model) {
 	e := m.PersonalInstructions
-	if e == nil || !e.edited || ui.FocusedValue(c, &e.focus) {
+	if e == nil || !e.edited || e.focus {
 		return
 	}
 	e.edited = false

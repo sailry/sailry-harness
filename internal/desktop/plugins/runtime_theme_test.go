@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package plugins
 
 import (
@@ -25,10 +23,11 @@ export default class extends View {
     return body;
   }
 }`, RuntimeBindings{})
-	mode := theme.Light
+	mode := ui.NewSignal(theme.Light)
 	var renderErr error
-	tester := ui.NewTester(func(context *ui.Context) {
-		theme.Apply(context, "", mode)
+	tester := ui.NewTester(func() {
+		context := ui.Current()
+		ui.Effect(func() { theme.Apply(context, "", mode.Get()) })
 		_, renderErr = mounted.Render(context)
 	}, 420, 260)
 	tester.Frame()
@@ -39,10 +38,10 @@ export default class extends View {
 		t.Fatal(err)
 	}
 	for _, current := range []theme.Mode{theme.Light, theme.Dark} {
-		mode = current
+		mode.Set(current)
 		tester.Frame()
 		if renderErr != nil || !tester.HasText("09:00") || !tester.HasText("monospace/16/14") {
-			t.Fatalf("details lost runtime typography in mode %v: %v", mode, renderErr)
+			t.Fatalf("details lost runtime typography in mode %v: %v", mode.Peek(), renderErr)
 		}
 	}
 }

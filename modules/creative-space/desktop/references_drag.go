@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package desktop
 
 import (
@@ -12,7 +10,7 @@ import (
 )
 
 func (w *workspace) renderReferenceDrag(c *ui.Context, p *projectState, t *canvasTab) {
-	button := kit.IconButton(c.Key("drag-reference"), icons.Cards, i18n.T(c, "creative_drag_reference"), 28, false)
+	button := kit.IconButton(c, icons.Cards, i18n.T(c, "creative_drag_reference"), 28, false).Key("drag-reference")
 	if p == nil || p.workspace != w || t != p.active || !referenceableTab(t) {
 		button.Disabled(true)
 		return

@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package shell
 
 import (
@@ -73,10 +71,12 @@ func TestActionableNoticeLinkPageRoutingAndRailUnread(t *testing.T) {
 	}
 
 	// Render a frame with the rail and bell popover to confirm no layout/paint panics with the rail badge.
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		theme.Apply(c, "", theme.Dark)
 		app.rail(c, RailWidth)
 	}, 200, 600)
+	t.Cleanup(tt.Close)
 	tt.Frame()
 
 	// OpenNoticeTarget invokes LinkPage handler with Node and Payload and navigates to the target page.

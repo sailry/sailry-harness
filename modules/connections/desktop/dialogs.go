@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package desktop
 
 import (
@@ -7,6 +5,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/icons"
@@ -70,13 +69,16 @@ func relayName(c *ui.Context, label string) string {
 func relayFields(c *ui.Context, relay *int, address *string, relays []string, bare bool) {
 	options := relayOptions(c, relays)
 	label := i18n.T(c, "pairing_relay_server")
-	relayField(c, "relay", label, bare, func() { settings.Pick(c, "relay", label, relay, options, false).Fill() })
-	if *relay == len(options)-1 {
+	selected := ui.NewSignal(*relay)
+	relayField(c, "relay", label, bare, func() {
+		settings.Pick(c, "relay", label, relay, options, false).Style(style.Width(style.Fill)).OnChange(func() { selected.Set(*relay) })
+	})
+	ui.Show(func() bool { return selected.Get() == len(options)-1 }, func() {
 		title := i18n.T(c, "pairing_relay_address")
 		relayField(c, "address", title, bare, func() {
-			ui.TextInput(c.Key("input"), address).Label(title).Placeholder(i18n.T(c, "pairing_relay_address_hint")).FillWidth()
+			ui.TextInput(draft(address)).Key("input").Label(title).Placeholder(i18n.T(c, "pairing_relay_address_hint")).Style(style.Width(style.Fill))
 		})
-	}
+	})
 }
 
 // addHost offers a desktop-issued invitation or the product's installer.
@@ -86,16 +88,18 @@ func addHost(c *ui.Context, m *settings.Model) {
 		m.ConnectionFailure = nil
 		return
 	}
-	width, _ := c.Size()
+	width := c.Size().Get().Width
 	title := i18n.T(c, "host_add")
 	locked := m.ConnectionPending || pr.Status.Recovery
 	var tabs float32
-	kit.Dialog(c.Key("add-host"), &pr.AddOpen, func() {
+	code := draft(&pr.Code)
+	kit.Dialog(c, draft(&pr.AddOpen, m.Refresh), func(panel ui.Element) {
+		panel.Key("add-host")
 		if pr.Status.WSLUnavailable && pr.Method == settings.ByWSL || pr.Status.SSHUnavailable && pr.Method.SSH() {
 			pr.Method = settings.ByPairing
 		}
 		kit.DialogHeader(c, title)
-		kit.DialogBody(c.Key("body")).Grow(1).Shrink(1).Gap(16).Children(func() {
+		kit.DialogBody(c).Key("body").Style(style.Grow(1), style.Shrink(1), style.Gap(16)).Children(func() {
 			modes := []settings.Method{settings.ByPairing}
 			names := []string{i18n.T(c, "host_pairing_mode")}
 			if !pr.Status.SSHUnavailable {
@@ -116,23 +120,24 @@ func addHost(c *ui.Context, m *settings.Model) {
 			props := kit.SegmentedProps{Block: true, Natural: true}
 			if len(names) > 1 {
 				tabs = kit.SegmentedWidth(c, names, props)
-				kit.Segmented(c, "mode", &choice, names, props).Disabled(locked).Label(i18n.T(c, "connection"))
-			}
-			switch selected := modes[choice]; {
-			case selected == settings.ByPairing:
-				pr.Method = settings.ByPairing
-			case selected.SSH():
-				if !pr.Authentication.SSH() {
-					pr.Authentication = settings.ByPassword
-				}
-				pr.Method = pr.Authentication
-			case selected == settings.ByWSL:
-				pr.Method = settings.ByWSL
+				kit.Segmented(c, "mode", draft(&choice, func() {
+					switch selected := modes[choice]; {
+					case selected == settings.ByPairing:
+						pr.Method = settings.ByPairing
+					case selected.SSH():
+						if !pr.Authentication.SSH() {
+							pr.Authentication = settings.ByPassword
+						}
+						pr.Method = pr.Authentication
+					case selected == settings.ByWSL:
+						pr.Method = settings.ByWSL
+					}
+					m.Refresh()
+				}), names, props).Disabled(locked).Label(i18n.T(c, "connection"))
 			}
 			switch method := pr.Method; {
 			case method == settings.ByPairing:
-				kit.InputOTP(c, "input", &pr.Code, kit.InputOTPProps{Length: 6, Size: kit.SizeLarge, Fill: true}).
-					Disabled(m.ConnectionPending).Label(i18n.T(c, "host_pairing_mode"))
+				kit.InputOTP(c, "input", code, kit.InputOTPProps{Length: 6, Size: kit.SizeLarge, Fill: true}).Disabled(m.ConnectionPending).Label(i18n.T(c, "host_pairing_mode"))
 			case method == settings.ByWSL:
 				connectionRelayFields(c, &pr.Relay, &pr.Address, m.Relays, m.ConnectionRelays, locked, false)
 				wslFields(c, pr, locked)
@@ -147,7 +152,7 @@ func addHost(c *ui.Context, m *settings.Model) {
 				label := i18n.T(c, "ssh_authentication")
 				kit.Field(c, "authentication", label, "", func() {
 					tabs = max(tabs, kit.SegmentedWidth(c, names, props))
-					kit.Segmented(c, "method", &choice, names, props).Disabled(locked).Label(label)
+					kit.Segmented(c, "method", draft(&choice, func() { pr.Authentication = offered[choice]; pr.Method = pr.Authentication; m.Refresh() }), names, props).Disabled(locked).Label(label)
 				})
 				pr.Authentication = offered[choice]
 				pr.Method = pr.Authentication
@@ -171,9 +176,15 @@ func addHost(c *ui.Context, m *settings.Model) {
 			action = i18n.T(c, "host_check_status")
 		}
 		kit.DialogFooter(c, func() {
-			kit.Secondary(c.Key("cancel"), i18n.T(c, "settings_cancel")).OnClick(func() { pr.AddOpen = false })
+			kit.Secondary(c, i18n.T(c, "settings_cancel")).Key("cancel").OnClick(func() { pr.AddOpen = false; m.Refresh() })
 			// A step under way shows in its button, which cannot start another.
-			kit.PrimaryBusy(c.Key("ok"), action, !(pr.Method != settings.ByPairing && pr.Status.Recovery) && !installable(m.ConnectionDraft()), m.ConnectionPending).OnClick(func() {
+			kit.PrimaryBusy(c, action, false, m.ConnectionPending).Key("ok").Disabled(func() bool {
+				if pr.Method == settings.ByPairing {
+					return m.ConnectionPending || len(code.Get()) != 6
+				}
+				return m.ConnectionPending || !pr.Status.Recovery && !installable(m.ConnectionDraft())
+			}).OnClick(func() {
+				defer m.Refresh()
 				m.ConnectionFailure = nil
 				if m.ConnectionActions == nil || m.ConnectionActions.Add == nil {
 					kit.Message(c, i18n.T(c, "preview_notice"))
@@ -186,6 +197,7 @@ func addHost(c *ui.Context, m *settings.Model) {
 					current.Relay = draft.Relay
 					if ok && generation == m.ConnectionGeneration() && draft == current {
 						pr.AddOpen = false
+						m.Refresh()
 					}
 				}
 				// Checking asks the host what became of the installation
@@ -199,7 +211,8 @@ func addHost(c *ui.Context, m *settings.Model) {
 				m.ConnectionActions.Add(draft, completed)
 			})
 		})
-	}).Width(min(max(pairingWidth, tabs+2*kit.DialogInset), width-48)).Label(title)
+		panel.Style(style.Width(min(max(pairingWidth, tabs+2*kit.DialogInset), width-48))).Label(title)
+	})
 }
 
 // installSteps are an installation's stages in order, by the keys its
@@ -225,24 +238,24 @@ func installProgress(c *ui.Context, stage string, installing bool) {
 			current = index
 		}
 	}
-	ui.Column(c.Key("progress")).FillWidth().Gap(10).Padding(12).Radius(p.Radius).Background(p.Muted).Role(ui.RoleStatus).Children(func() {
+	ui.Column().Key("progress").Style(style.Width(style.Fill), style.Gap(10), style.Padding(12), style.Radius(p.Radius), style.Background(p.Muted)).Role(ui.RoleStatus).Children(func() {
 		row := func(key any, label string, state int) {
-			ui.Row(c.Key(key)).Gap(10).AlignItems(ui.Center).Children(func() {
-				ui.Box(c.Key("mark")).Size(16, 16).Shrink(0).Center().Children(func() {
+			ui.Row().Key(key).Style(style.Gap(10), style.Align(style.Center)).Children(func() {
+				ui.Box().Key("mark").Style(style.Size(16, 16), style.Shrink(0), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
 					switch {
 					case state < 0:
-						ui.Icon(c, icons.Check).FontSize(14).TextColor(p.Success)
+						ui.Icon(icons.Check).Style(style.FontSize(14), style.TextColor(p.Success))
 					case state == 0:
 						kit.BusySized(c, 14)
 					default:
-						ui.Box(c).Size(6, 6).Radius(3).Background(p.MutedForeground.Alpha(0.4))
+						ui.Box().Style(style.Size(6, 6), style.Radius(3), style.Background(p.MutedForeground.Alpha(0.4)))
 					}
 				})
 				color := p.Foreground
 				if state != 0 {
 					color = p.MutedForeground
 				}
-				ui.Text(c, label).FontSize(kit.RowFont).SingleLine().TextColor(color)
+				ui.Text(label).Style(style.FontSize(kit.RowFont), style.SingleLine(true), style.TextColor(color))
 			})
 		}
 		if !installing || current < 0 {
@@ -262,12 +275,14 @@ func sshFields(c *ui.Context, pr *settings.ConnectionForm, m *settings.Model, lo
 	p := theme.Of(c)
 	field := func(key string, value *string) {
 		label := i18n.T(c, key)
-		kit.Field(c, key, label, "", func() { ui.TextInput(c.Key("input"), value).Disabled(locked).Label(label).FillWidth() })
+		kit.Field(c, key, label, "", func() {
+			ui.TextInput(draft(value)).Key("input").Disabled(locked).Label(label).Style(style.Width(style.Fill))
+		})
 	}
 	field("settings_name", &pr.Name)
-	ui.Row(c.Key("address")).Gap(12).Children(func() {
-		ui.Column(c.Key("host")).Grow(1).MinWidth(0).Children(func() { field("ssh_host", &pr.Host) })
-		ui.Column(c.Key("port")).Width(96).Shrink(0).Children(func() { field("ssh_port", &pr.Port) })
+	ui.Row().Key("address").Style(style.Gap(12)).Children(func() {
+		ui.Column().Key("host").Style(style.Grow(1), style.MinWidth(0)).Children(func() { field("ssh_host", &pr.Host) })
+		ui.Column().Key("port").Style(style.Width(96), style.Shrink(0)).Children(func() { field("ssh_port", &pr.Port) })
 	})
 	field("ssh_username", &pr.Username)
 	keep := ""
@@ -278,25 +293,26 @@ func sshFields(c *ui.Context, pr *settings.ConnectionForm, m *settings.Model, lo
 	case settings.ByPassword:
 		label := i18n.T(c, "ssh_password")
 		kit.Field(c, "secret", label, keep, func() {
-			ui.TextInput(c.Key("input"), &pr.Password).Disabled(locked).Password().Label(label).FillWidth()
+			ui.TextInput(draft(&pr.Password)).Password(true).Key("input").Disabled(locked).Label(label).Style(style.Width(style.Fill))
 		})
 	case settings.ByPrivateKey:
 		label := i18n.T(c, "ssh_private_key")
 		kit.Field(c, "key", label, keep, func() {
-			ui.TextArea(c.Key("input"), &pr.Key).Disabled(locked).Label(label).Placeholder(i18n.T(c, "form_private_key_hint")).FillWidth().Height(96).Font("monospace")
+			ui.TextArea(draft(&pr.Key)).Key("input").Disabled(locked).Label(label).Placeholder(i18n.T(c, "form_private_key_hint")).Style(style.Width(style.Fill), style.Height(96), style.Font("monospace"))
 		})
 	case settings.ByKeyFile:
 		label := i18n.T(c, "ssh_key_path")
 		kit.Field(c, "path", label, keep, func() {
-			ui.Row(c).Gap(6).Children(func() {
-				ui.TextInput(c.Key("input"), &pr.Key).Disabled(locked).Label(label).Placeholder("~/.ssh/id_ed25519").Grow(1)
+			ui.Row().Style(style.Gap(6)).Children(func() {
+				ui.TextInput(draft(&pr.Key)).Key("input").Disabled(locked).Label(label).Placeholder("~/.ssh/id_ed25519").Style(style.Grow(1))
 				// Choosing the file reads the disk.
-				kit.IconButton(c.Key("browse"), icons.FolderOpen, i18n.T(c, "ssh_key_file"), 32, false).Disabled(locked).Border(1, p.Input).OnClick(func() {
+				kit.IconButton(c, icons.FolderOpen, i18n.T(c, "ssh_key_file"), 32, false).Key("browse").Disabled(locked).Style(style.BorderWidth(1), style.BorderColor(p.Input)).OnClick(func() {
 					if m.ConnectionActions != nil && m.ConnectionActions.BrowseKey != nil {
 						generation, key := m.ConnectionGeneration(), pr.Key
 						m.ConnectionActions.BrowseKey(func(path string) {
 							if m.Adding() && generation == m.ConnectionGeneration() && pr.Method == settings.ByKeyFile && pr.Key == key {
 								pr.Key = path
+								m.Refresh()
 							}
 						})
 					} else {
@@ -309,7 +325,7 @@ func sshFields(c *ui.Context, pr *settings.ConnectionForm, m *settings.Model, lo
 	if method := pr.Method; method == settings.ByPrivateKey || method == settings.ByKeyFile {
 		label := i18n.T(c, "ssh_passphrase")
 		kit.Field(c, "passphrase", label, "", func() {
-			ui.TextInput(c.Key("input"), &pr.Passphrase).Disabled(locked).Password().Label(label).Placeholder(i18n.T(c, "form_passphrase_hint")).FillWidth()
+			ui.TextInput(draft(&pr.Passphrase)).Password(true).Key("input").Disabled(locked).Label(label).Placeholder(i18n.T(c, "form_passphrase_hint")).Style(style.Width(style.Fill))
 		})
 	}
 }
@@ -325,9 +341,9 @@ func wslFields(c *ui.Context, pr *settings.ConnectionForm, locked bool) {
 		case status.DistributionsLoading:
 			kit.Shimmer(c, i18n.T(c, "host_runtime_loading"), 14, p.MutedForeground)
 		case len(status.Distributions) > 0:
-			settings.Pick(c, "distribution", label, &pr.DistributionChoice, status.Distributions, locked).Fill()
+			settings.Pick(c, "distribution", label, &pr.DistributionChoice, status.Distributions, locked).Style(style.Width(style.Fill))
 		case status.DistributionsLoaded:
-			ui.Text(c, i18n.T(c, "host_wsl_empty")).FontSize(kit.RowFont).TextColor(p.MutedForeground)
+			ui.Text(i18n.T(c, "host_wsl_empty")).Style(style.FontSize(kit.RowFont), style.TextColor(p.MutedForeground))
 		}
 	})
 }
@@ -337,15 +353,17 @@ func connectPhone(c *ui.Context, m *settings.Model) {
 	if !pr.PhoneOpen {
 		return
 	}
-	width, _ := c.Size()
+	width := c.Size().Get().Width
 	title := i18n.T(c, "connections_connect_phone")
-	kit.Dialog(c.Key("phone"), &pr.PhoneOpen, func() {
+	kit.Dialog(c, draft(&pr.PhoneOpen, m.Refresh), func(panel ui.Element) {
+		panel.Key("phone")
 		kit.DialogHeader(c, title)
-		kit.DialogBody(c.Key("body")).Gap(16).Children(func() {
+		kit.DialogBody(c).Key("body").Style(style.Gap(16)).Children(func() {
 			connectionRelayFields(c, &pr.Relay, &pr.Address, m.Relays, m.ConnectionRelays, false, true)
 			invitation(c, m, true)
 		})
-	}).Width(min(pairingWidth, width-48)).Label(title)
+		panel.Style(style.Width(min(pairingWidth, width-48))).Label(title)
+	})
 }
 
 func invitation(c *ui.Context, m *settings.Model, phone bool) {
@@ -355,37 +373,35 @@ func invitation(c *ui.Context, m *settings.Model, phone bool) {
 			codePanel(c, children)
 			return
 		}
-		ui.Column(c.Key("code")).FillWidth().Padding(20, 20, 18, 20).Gap(14).AlignItems(ui.Center).
-			Radius(p.RadiusLg).Background(p.Foreground.Alpha(0.03)).Border(1, p.Border).Children(children)
+		ui.Column().Key("code").Style(style.Width(style.Fill), style.Padding(20, 20, 18, 20), style.Gap(14), style.Align(style.Center), style.Radius(p.RadiusLg), style.Background(p.Foreground.Alpha(0.03)), style.BorderWidth(1), style.BorderColor(p.Border)).Children(children)
 	}
 	panel(func() {
 		ready := m.Live && m.Share.Kind == "ready" && len(m.Share.Code) == 6
 		if phone && ready && m.Share.PhoneQR != "" {
-			width, _ := c.Size()
+			width := c.Size().Get().Width
 			kit.QRCode(c, "phone-qr", m.Share.PhoneQR, min(184, max(96, width-150)))
-			ui.Text(c.Key("scan-hint"), i18n.T(c, "pairing_phone_scan_hint")).FontSize(kit.RowFont).TextColor(p.BodyInk()).TextAlign(ui.Center)
+			ui.Text(i18n.T(c, "pairing_phone_scan_hint")).Key("scan-hint").Style(style.FontSize(kit.RowFont), style.TextColor(p.BodyInk()), style.TextAlign(style.Center))
 		}
 		if !phone || ready {
 			code := ""
 			if ready {
 				code = m.Share.Code
 			}
-			ui.ButtonBase(c.Key("copy")).Label(i18n.T(c, "menu_copy")).Disabled(!ready).AlignSelf(ui.Stretch).Padding(0).
-				OnClick(func() { c.WriteClipboard(code) }).Children(func() {
+			ui.ButtonBase().Key("copy").Label(i18n.T(c, "menu_copy")).Disabled(!ready).Style(style.AlignSelf(style.Stretch), style.Padding(0)).OnClick(func() { c.Clipboard().SetText(code) }).Children(func() {
 				kit.DisplayOTP(c, "digits", code)
 			})
 		}
 		switch {
 		case !m.Live:
-			ui.Text(c, i18n.T(c, "pairing_preview_disabled")).FontSize(kit.RowFont).TextColor(p.SecondaryInk()).TextAlign(ui.Center)
+			ui.Text(i18n.T(c, "pairing_preview_disabled")).Style(style.FontSize(kit.RowFont), style.TextColor(p.SecondaryInk()), style.TextAlign(style.Center))
 		case m.Share.Kind == "failed":
-			kit.Secondary(c.Key("retry"), i18n.T(c, "update_retry")).OnClick(func() {
+			kit.Secondary(c, i18n.T(c, "update_retry")).Key("retry").OnClick(func() {
 				if m.ConnectionActions != nil && m.ConnectionActions.RetryShare != nil {
 					m.ConnectionActions.RetryShare()
 				}
 			})
 		case ready:
-			ui.Text(c.Key("refresh-hint"), i18n.T(c, "pairing_refresh_hint")).FontSize(kit.RowFont).TextColor(p.SecondaryInk()).TextAlign(ui.Center)
+			ui.Text(i18n.T(c, "pairing_refresh_hint")).Key("refresh-hint").Style(style.FontSize(kit.RowFont), style.TextColor(p.SecondaryInk()), style.TextAlign(style.Center))
 		default:
 			key := "pairing_preparing"
 			if m.Share.Kind == "checking" {
@@ -403,29 +419,31 @@ func joinExecutor(c *ui.Context, m *settings.Model) {
 	if !pr.JoinOpen {
 		return
 	}
-	width, _ := c.Size()
+	width := c.Size().Get().Width
 	title := i18n.T(c, "connections_join_executor")
-	kit.Dialog(c.Key("join-executor"), &pr.JoinOpen, func() {
+	kit.Dialog(c, draft(&pr.JoinOpen, m.Refresh), func(panel ui.Element) {
+		panel.Key("join-executor")
 		kit.DialogHeader(c, title)
-		kit.DialogBody(c.Key("body")).Gap(16).Children(func() {
+		kit.DialogBody(c).Key("body").Style(style.Gap(16)).Children(func() {
 			connectionRelayFields(c, &pr.Relay, &pr.Address, m.Relays, m.ConnectionRelays, false, true)
 			invitation(c, m, false)
 		})
-	}).Width(min(pairingWidth, width-48)).Label(title)
+		panel.Style(style.Width(min(pairingWidth, width-48))).Label(title)
+	})
 }
 
 const pairingWidth = 440
 
 // codePanel holds the code across the dialog with its status centered below.
 func codePanel(c *ui.Context, children func()) {
-	ui.Column(c.Key("code")).FillWidth().PaddingY(12).Gap(12).AlignItems(ui.Center).Children(children)
+	ui.Column().Key("code").Style(style.Width(style.Fill), style.PaddingY(12), style.Gap(12), style.Align(style.Center)).Children(children)
 }
 
 // relayField is a relay control under its label, or alone where the
 // dialog says what it is for (bare): the control still names itself.
 func relayField(c *ui.Context, key, label string, bare bool, control func()) {
 	if bare {
-		ui.Column(c.Key(key)).Children(control)
+		ui.Column().Key(key).Children(control)
 		return
 	}
 	kit.Field(c, key, label, "", control)
@@ -450,21 +468,27 @@ func connectionRelayFields(c *ui.Context, relay *int, address *string, relays []
 		options[index] = label
 	}
 	label := i18n.T(c, "pairing_relay_server")
-	relayField(c, "relay", label, bare, func() { settings.Pick(c, "relay", label, relay, options, disabled).Fill() })
-	if *relay >= 0 && *relay < len(choices) && choices[*relay].Custom {
+	selected := ui.NewSignal(*relay)
+	relayField(c, "relay", label, bare, func() {
+		settings.Pick(c, "relay", label, relay, options, disabled).Style(style.Width(style.Fill)).OnChange(func() { selected.Set(*relay) })
+	})
+	ui.Show(func() bool {
+		return selected.Get() >= 0 && selected.Get() < len(choices) && choices[selected.Get()].Custom
+	}, func() {
 		title := i18n.T(c, "pairing_relay_address")
 		relayField(c, "address", title, bare, func() {
-			ui.TextInput(c.Key("input"), address).Disabled(disabled).Label(title).Placeholder(i18n.T(c, "pairing_relay_address_hint")).FillWidth()
+			ui.TextInput(draft(address)).Key("input").Disabled(disabled).Label(title).Placeholder(i18n.T(c, "pairing_relay_address_hint")).Style(style.Width(style.Fill))
 		})
-	}
+	})
 }
 
 func connectionDialogs(c *ui.Context, m *settings.Model) {
 	if editor := m.NetworkEditor; editor != nil {
-		open := true
-		width, _ := c.Size()
+		open := ui.NewSignal(true)
+		width := c.Size().Get().Width
 		title := i18n.T(c, "host_network_edit")
-		kit.Dialog(c.Key("network-editor"), &open, func() {
+		kit.Dialog(c, open, func(panel ui.Element) {
+			panel.Key("network-editor")
 			kit.DialogHeader(c, title)
 			if editor.Loading {
 				kit.Shimmer(c, i18n.T(c, "host_runtime_loading"), 14, theme.Of(c).MutedForeground)
@@ -472,22 +496,32 @@ func connectionDialogs(c *ui.Context, m *settings.Model) {
 				connectionRelayFields(c, &editor.Relay, &editor.Address, m.Relays, editor.Relays, editor.Pending || editor.Locked || editor.Unavailable, false)
 			}
 			kit.DialogFooter(c, func() {
-				kit.Secondary(c.Key("cancel"), i18n.T(c, "settings_cancel")).Disabled(editor.Pending).OnClick(func() { m.NetworkEditor = nil })
+				kit.Secondary(c, i18n.T(c, "settings_cancel")).Key("cancel").Disabled(editor.Pending).OnClick(func() { m.NetworkEditor = nil; m.Refresh() })
 				label := i18n.T(c, "settings_save")
 				if editor.Retry {
 					label = i18n.T(c, "settings_retry")
 				}
-				kit.PrimaryBusy(c.Key("save"), label, editor.Loading || editor.Unavailable, editor.Pending).OnClick(func() {
+				kit.PrimaryBusy(c, label, editor.Loading || editor.Unavailable, editor.Pending).Key("save").OnClick(func() {
 					if m.ConnectionActions != nil && m.ConnectionActions.SaveNetwork != nil {
 						m.ConnectionActions.SaveNetwork(editor)
+						m.Refresh()
 					}
 				})
 			})
-		}).Width(min(420, width-48)).Label(title)
+			panel.Style(style.Width(min(420, width-48))).Label(title)
+		})
 		// A save under way keeps its editor, as its Cancel says.
-		if !open && !editor.Pending {
+		ui.Watch(open.Get, func(shown, _ bool) {
+			if shown || m.NetworkEditor != editor {
+				return
+			}
+			if editor.Pending {
+				open.Set(true)
+				return
+			}
 			m.NetworkEditor = nil
-		}
+			m.Refresh()
+		})
 	}
 	if trust := m.HostTrust; trust != nil {
 		open := true
@@ -498,12 +532,17 @@ func connectionDialogs(c *ui.Context, m *settings.Model) {
 		body := trust.Host + "\n" + trust.Algorithm + "\n" + trust.Fingerprint
 		// Trusting closes the prompt and the connection goes on, still
 		// pending; any other way out of the prompt ends it.
-		if kit.AlertDialog(c.Key("host-key"), &open, title, body, i18n.T(c, "settings_cancel"), i18n.T(c, "ssh_trust")) == 1 {
+		settings.Confirm(c, "host-key", &open, title, body, i18n.T(c, "ssh_trust"), func(ok bool) {
+			if m.HostTrust != trust {
+				return
+			}
 			m.HostTrust = nil
-			trust.Confirm()
-		} else if !open {
-			m.HostTrust = nil
-			m.ConnectionPending = false
-		}
+			defer m.Refresh()
+			if ok {
+				trust.Confirm()
+			} else {
+				m.ConnectionPending = false
+			}
+		})
 	}
 }

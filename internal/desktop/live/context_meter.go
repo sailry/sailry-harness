@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package live
 
 import (
@@ -11,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/composer"
 	"github.com/sailry/sailry-harness/internal/desktop/conversation"
@@ -111,7 +110,7 @@ func (r *Runtime) projectContextMeter(cv *viewmodel.Conversation, comp *composer
 				Turn: -1, Target: target.Turn.String(), TurnSequence: target.TurnSequence, Entry: target.ID, Revision: revision,
 			}, func(index int, found bool) {
 				if found {
-					r.App.Messages.List(sessionID).ScrollTo(index, ui.Center)
+					r.App.Messages.List(sessionID).ScrollTo(index, style.Center)
 				}
 			})
 		}

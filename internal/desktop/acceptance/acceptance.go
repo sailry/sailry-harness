@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 // Package acceptance drives opt-in conversation checks with MyGo's in-memory
 // Tester, not a native window. Run uses fixtures only; RunLiveWithOptions
 // reaches an already started Node through Client. Only the desktop acceptance
@@ -79,6 +77,9 @@ func runCase(ctx context.Context, scene scenario, assembly shell.Assembly) (resu
 			result.Status, result.Detail = "failed", fmt.Sprintf("UI panic: %v", problem)
 			w.evidence("stack", string(debug.Stack()))
 		}
+		if w.tester != nil {
+			defer w.tester.Close()
+		}
 		result.Duration = time.Since(started)
 		if result.Status == "failed" && w.tester != nil {
 			w.evidence("rendered_text", strings.Join(w.tester.Texts(), "\n"))
@@ -123,7 +124,7 @@ func (w *window) open(prepare func(*preview.Data)) error {
 	assembly.DefaultPage = shell.ConversationPage
 	w.app = shell.NewWithAssembly(data, assembly)
 	w.app.Effects = false
-	w.tester = ui.NewTesterWith(w.app.View, 1280, 820, ui.TesterOptions{
+	w.tester = ui.NewTesterWith(func() { w.app.View(ui.Current()) }, 1280, 820, ui.TesterOptions{
 		Preferences: ui.Preferences{ReduceTransparency: true, ReduceMotion: true},
 	})
 	w.tester.SetLocale("en")
@@ -157,7 +158,7 @@ func (w *window) click(label string) error {
 	return nil
 }
 
-func (w *window) control(role ui.Role, name string) (ui.AccessInfo, error) {
+func (w *window) control(role ui.AccessRole, name string) (ui.AccessInfo, error) {
 	info, ok := w.tester.AccessByRole(role, name)
 	if !ok {
 		return info, liveFail(fmt.Sprintf("control %q with role %v is missing", name, role))
@@ -179,7 +180,7 @@ func (w *window) button(name string) error {
 	if info.Disabled {
 		return liveFail(fmt.Sprintf("button %q is disabled", name))
 	}
-	w.tester.ClickAt(info.Bounds.X+info.Bounds.W/2, info.Bounds.Y+info.Bounds.H/2)
+	w.tester.ClickAt(ui.Point{X: info.Bounds.X + info.Bounds.W/2, Y: info.Bounds.Y + info.Bounds.H/2})
 	w.tester.Frame()
 	return nil
 }

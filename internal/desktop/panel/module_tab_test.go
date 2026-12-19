@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package panel
 
 import (
@@ -20,7 +18,7 @@ func TestModuleTabLifecycle(t *testing.T) {
 		Icon:  icons.Tasks,
 		Busy:  true,
 		Render: func(c *ui.Context) {
-			ui.Text(c, "Task detail")
+			ui.Text("Task detail")
 		},
 		OnClose: func() { closed++ },
 	})

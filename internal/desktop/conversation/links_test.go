@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package conversation_test
 
 import (
@@ -7,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	st "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/conversation"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
@@ -73,9 +72,10 @@ func TestMarkdownLinksRetainEachBlockSourceTurn(t *testing.T) {
 		opened = append(opened, turn)
 		return true
 	}}
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		theme.Apply(c, "", theme.Light)
-		ui.Column(c).Fill().Children(func() { conversation.View(c, s, session, turns, sess, noActions{}) })
+		ui.Column().Style(st.Size(st.Fill)).Children(func() { conversation.View(c, s, session, turns, sess, noActions{}) })
 	}, 900, 600)
 	tt.Frame()
 	tt.Frame()
@@ -108,9 +108,10 @@ func TestMarkdownLinkTooltip(t *testing.T) {
 			s.OpenLink = func(_ *ui.Context, _, dest string) bool { opened = dest; return true }
 			turns := []conversation.Turn{{ID: "link", User: "Show the link", Reply: conversation.Reply{Status: conversation.Completed,
 				Blocks: []conversation.Block{{Kind: conversation.TextBlock, Text: "See [the result](" + tc.dest + ")."}}}}}
-			tt := ui.NewTester(func(c *ui.Context) {
+			tt := ui.NewTester(func() {
+				c := ui.Current()
 				theme.Apply(c, "", theme.Light)
-				ui.Column(c).Fill().Children(func() { conversation.View(c, s, "session", turns, nil, noActions{}) })
+				ui.Column().Style(st.Size(st.Fill)).Children(func() { conversation.View(c, s, "session", turns, nil, noActions{}) })
 			}, 900, 600)
 			tt.SetLocale(locale)
 			tt.Frame()
@@ -120,13 +121,13 @@ func TestMarkdownLinkTooltip(t *testing.T) {
 				t.Fatalf("no focusable reply link: %q", tt.Texts())
 			}
 			x, y := link.Bounds.X+link.Bounds.W/2, link.Bounds.Y+link.Bounds.H/2
-			tt.Move(x, y)
+			tt.MoveTo(ui.Point{X: x, Y: y})
 			tt.Advance(time.Second)
 			tt.Frame()
 			if _, ok := tt.Find(tc.tip); !ok || tt.HasText("sailry://") || tt.HasText(sessionID) {
 				t.Errorf("hovering the link should show %q without a session address: %q", tc.tip, tt.Texts())
 			}
-			tt.ClickAt(x, y)
+			tt.ClickAt(ui.Point{X: x, Y: y})
 			if opened != tc.dest {
 				t.Errorf("opened %q, want %q", opened, tc.dest)
 			}
@@ -153,16 +154,19 @@ func checkLinks(t *testing.T) {
 		return conversation.Embed{}, image && dest == "notes/plan.txt"
 	}
 	turns := linksTurns()
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		theme.Apply(c, "", theme.Light)
-		ui.Column(c).Fill().Children(func() { conversation.View(c, s, "session", turns, nil, fileActions{got: &files}) })
+		ui.Column().Style(st.Size(st.Fill)).Children(func() { conversation.View(c, s, "session", turns, nil, fileActions{got: &files}) })
 	}, 900, 1400)
 	tt.SetLocale("en")
 	tt.Frame()
 	tt.Frame()
 	click := func(mods ui.Modifiers, label string) {
 		t.Helper()
-		if err := tt.ClickWith(mods, label); err != nil {
+		tt.HoldModifiers(mods)
+		defer tt.HoldModifiers(0)
+		if err := tt.Click(label); err != nil {
 			t.Fatalf("%v: %q", err, tt.Texts())
 		}
 		tt.Frame()
@@ -198,6 +202,7 @@ func checkLinks(t *testing.T) {
 	link("a/one.go", "a/one.go")
 	link("a/two#2.go", "a/two%232.go")
 	click(0, "Edit file")
+	tt.Advance(time.Second)
 	link("edited.go", "src/edited.go")
 
 	// The changes card: a click reviews the change, the modifier opens the file.
@@ -250,9 +255,10 @@ func checkLinks(t *testing.T) {
 		// and the paths of tool rows are not links.
 		s := conversation.New()
 		turns := linksTurns()
-		tt := ui.NewTester(func(c *ui.Context) {
+		tt := ui.NewTester(func() {
+			c := ui.Current()
 			theme.Apply(c, "", theme.Light)
-			ui.Column(c).Fill().Children(func() { conversation.View(c, s, "session", turns, nil, noActions{}) })
+			ui.Column().Style(st.Size(st.Fill)).Children(func() { conversation.View(c, s, "session", turns, nil, noActions{}) })
 		}, 900, 1400)
 		tt.SetLocale("en")
 		tt.Frame()
@@ -308,9 +314,10 @@ func TestNonInteractiveLinkDecorationInMountedReply(t *testing.T) {
 			}},
 		},
 	}}
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		theme.Apply(c, "", theme.Dark)
-		ui.Column(c).Fill().Children(func() { conversation.View(c, s, "session", turns, nil, noActions{}) })
+		ui.Column().Style(st.Size(st.Fill)).Children(func() { conversation.View(c, s, "session", turns, nil, noActions{}) })
 	}, 700, 300)
 	tt.Frame()
 	tt.Frame()

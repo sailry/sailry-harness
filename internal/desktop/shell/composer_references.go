@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package shell
 
 import (
@@ -9,6 +7,7 @@ import (
 	"slices"
 	"strings"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
@@ -24,7 +23,7 @@ type EntityReferenceItem struct {
 	Badge       string
 	Summary     string
 	Alias       string
-	DotColor    ui.Color
+	DotColor    s.Color
 	Icon        *ui.SVG
 	// Page opens another level instead of inserting a reference. The provider
 	// receives this opaque key only when the user enters the page.

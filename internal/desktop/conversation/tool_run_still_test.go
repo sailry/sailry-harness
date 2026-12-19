@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package conversation
 
 import (
@@ -7,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	st "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
 )
@@ -36,13 +35,14 @@ func TestToolRunKeepsTranscriptStill(t *testing.T) {
 	var phase Phase
 	var calls []Call
 	s := New()
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		theme.Apply(c, "", theme.Dark)
 		turns := []Turn{
 			{ID: "earlier", User: "earlier", Reply: Reply{Status: Completed, Blocks: []Block{{Kind: TextBlock, Text: strings.Join(lines, "\n\n")}}}},
 			{ID: "run", User: "go", Reply: Reply{Status: Running, Phase: phase, Blocks: []Block{{Kind: ToolsBlock, Calls: calls}}}},
 		}
-		ui.Column(c).Fill().Children(func() { View(c, s, "t", turns, &Session{}, stillActions{}) })
+		ui.Column().Style(st.Size(st.Fill)).Children(func() { View(c, s, "t", turns, &Session{}, stillActions{}) })
 	}, 1000, 700)
 	tt.SetLocale("en")
 	var top float32 = -1
@@ -52,7 +52,7 @@ func TestToolRunKeepsTranscriptStill(t *testing.T) {
 			phase, calls = p, append(append([]Call(nil), done...), call(id, state))
 			tt.Frame()
 			tt.Frame()
-			user, ok := tt.Access("go")
+			user, ok := tt.AccessNamed("go")
 			if !ok {
 				t.Fatalf("the running turn is not shown: %q", tt.Texts())
 			}
@@ -74,13 +74,14 @@ func TestPhaseChangesKeepTranscriptStill(t *testing.T) {
 	}
 	reply := Reply{Status: Running, Blocks: []Block{{Kind: ReasoningBlock, Text: "Considering the options"}}}
 	s := New()
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		theme.Apply(c, "", theme.Dark)
 		turns := []Turn{
 			{ID: "earlier", User: "earlier", Reply: Reply{Status: Completed, Blocks: []Block{{Kind: TextBlock, Text: strings.Join(lines, "\n\n")}}}},
 			{ID: "run", User: "go", Reply: reply},
 		}
-		ui.Column(c).Fill().Children(func() { View(c, s, "t", turns, &Session{}, stillActions{}) })
+		ui.Column().Style(st.Size(st.Fill)).Children(func() { View(c, s, "t", turns, &Session{}, stillActions{}) })
 	}, 1000, 700)
 	tt.SetLocale("en")
 	var top float32 = -1
@@ -91,7 +92,7 @@ func TestPhaseChangesKeepTranscriptStill(t *testing.T) {
 		reply.Phase, reply.Status = step.phase, step.status
 		tt.Frame()
 		tt.Frame()
-		user, ok := tt.Access("go")
+		user, ok := tt.AccessNamed("go")
 		if !ok {
 			t.Fatalf("the running turn is not shown: %q", tt.Texts())
 		}

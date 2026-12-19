@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package shell
 
 import (
@@ -30,22 +28,16 @@ func TestDemoActions(t *testing.T) {
 		t.Helper()
 		a := New(preview.Load())
 		a.Settings.Model.DemoMode = true
-		var run func(*ui.Context)
-		tt := uitest.Fast(func(c *ui.Context) {
-			if run != nil {
-				run(c)
-				run = nil
-			}
-			a.View(c)
-		}, 1280, 820, "en")
+		tt := uitest.Fast(a.View, 1280, 820, "en")
+		t.Cleanup(tt.Close)
 		a.Sidebar.Selected = id
+		a.Notify()
 		settle(tt)
 		act := func(fn func(*actions)) {
 			t.Helper()
-			run = func(c *ui.Context) {
-				cv := a.Data.Find(a.Sidebar.Selected)
-				fn(&actions{a: a, c: c, cv: cv, comp: a.Composer(cv.ID)})
-			}
+			cv := a.Data.Find(a.Sidebar.Selected)
+			fn(&actions{a: a, c: a.context, cv: cv, comp: a.Composer(cv.ID)})
+			a.Notify()
 			tt.Frame()
 			tt.Frame()
 			for _, key := range []string{"preview_notice", "unavailable"} {
@@ -157,6 +149,7 @@ func TestDemoActions(t *testing.T) {
 		cv := a.Data.Find(flaky)
 		n := len(cv.Turns)
 		a.Messages.AskRewind(cv.ID, cv.Turns[0].ID)
+		a.Notify()
 		settle(tt)
 		if !tt.HasText(en("chat_rewind_confirm")) || len(cv.Turns) != n {
 			t.Fatalf("Rewind did not ask first: %q", tt.Texts())
@@ -217,7 +210,7 @@ func TestDemoActions(t *testing.T) {
 				break
 			}
 		}
-		tt.ClickAt(undo.Bounds.X+undo.Bounds.W/2, undo.Bounds.Y+undo.Bounds.H/2)
+		tt.ClickAt(ui.Point{X: undo.Bounds.X + undo.Bounds.W/2, Y: undo.Bounds.Y + undo.Bounds.H/2})
 		settle(tt)
 		if len(a.Data.Workspace.Checkpoints) != checkpoints || !tt.HasText(en("workspace_restore_confirm")) {
 			t.Fatalf("the checkpoint's Undo all did not ask: %q", tt.Texts())
@@ -324,6 +317,7 @@ func TestDemoActions(t *testing.T) {
 			func(x *actions) { x.FileAction(*pdf, conversation.OpenExternal) },
 		} {
 			a.Panel.Close(a.Panel.Active)
+			a.Notify()
 			act(open)
 			settle(tt)
 			if a.Panel.Active != (panel.Tab{Kind: panel.Artifact, ID: pdf.ID}) || tt.HasText(en("files_open_failed")) || len(tt.OpenedURLs()) != 0 {
@@ -351,7 +345,7 @@ func TestDemoActions(t *testing.T) {
 		all := tt.AccessAll()
 		for i := len(all) - 1; i >= 0; i-- {
 			if all[i].Role == ui.RoleButton && all[i].Name == en("directory_open") {
-				tt.ClickAt(all[i].Bounds.X+all[i].Bounds.W/2, all[i].Bounds.Y+all[i].Bounds.H/2)
+				tt.ClickAt(ui.Point{X: all[i].Bounds.X + all[i].Bounds.W/2, Y: all[i].Bounds.Y + all[i].Bounds.H/2})
 				break
 			}
 		}
@@ -361,8 +355,10 @@ func TestDemoActions(t *testing.T) {
 		}
 		// The dialog is modal: what is named while it shows is its own.
 		a.Page, a.Sidebar.Selected = ConversationPage, flaky
+		a.Notify()
 		settle(tt)
 		a.captureSelection()
+		a.Notify()
 		settle(tt)
 		if _, quote := tt.AccessByRole(ui.RoleButton, en("message_quote")); !a.selected.open || !quote {
 			t.Fatalf("the selection dialog: open %v, Quote %v", a.selected.open, quote)

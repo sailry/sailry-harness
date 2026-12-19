@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package live
 
 import (
@@ -154,8 +152,8 @@ func sessionPerfSeed(t *testing.T, profile string, turns int) (targets [2]sessio
 	return targets
 }
 
-// Tester.Frame can settle multiple frames. Observe the previous completed
-// layout at the next view entry (or Frame return), not the entire settle loop.
+// The native view mounts once. Measure each frame that delivers a publication
+// or advances the test clock, not the lifetime of the mounted window.
 type sessionPerfUI struct {
 	rt                         *Runtime
 	link                       *sessionPerfLink
@@ -184,15 +182,6 @@ func (p *sessionPerfUI) observe(now time.Time) {
 	}
 }
 
-func (p *sessionPerfUI) view(c *ui.Context) {
-	if !p.start.IsZero() {
-		now := time.Now()
-		p.observe(now)
-		p.frameStart = now
-	}
-	p.rt.App.View(c)
-}
-
 type sessionPerfSample struct {
 	latency, first, frame time.Duration
 	requests              uint64
@@ -207,7 +196,9 @@ func (p *sessionPerfUI) open(t *testing.T, target sessionPerfTarget) sessionPerf
 	before := p.link.requests.Load()
 	p.start = time.Now()
 	p.rt.OpenSession(target.id)
+	p.rt.App.Notify()
 	for {
+		p.frameStart = time.Now()
 		p.tester.Frame()
 		p.observe(time.Now())
 		if !p.visible.IsZero() {
@@ -223,6 +214,7 @@ func (p *sessionPerfUI) open(t *testing.T, target sessionPerfTarget) sessionPerf
 		select {
 		case <-p.wake:
 		case <-time.After(time.Second / 60):
+			p.frameStart = time.Now()
 			p.tester.Advance(time.Second / 60)
 			p.observe(time.Now())
 		}
@@ -299,7 +291,8 @@ func TestPerfSessionLifecycle(t *testing.T) {
 		default:
 		}
 	})
-	p.tester = uitest.Fast(p.view, 1280, 820, "en")
+	p.tester = uitest.Fast(rt.App.View, 1280, 820, "en")
+	defer p.tester.Close()
 	if rt.App.Sidebar.Selected == targets[0].id {
 		targets[0], targets[1] = targets[1], targets[0]
 	}

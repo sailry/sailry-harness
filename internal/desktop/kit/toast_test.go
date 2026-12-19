@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package kit
 
 import (
@@ -7,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
 	"github.com/sailry/sailry-harness/internal/desktop/uitest"
@@ -39,6 +38,7 @@ func TestToastOutcomesExpireWithoutButtons(t *testing.T) {
 				}
 				ToastHost(c)
 			}, 600, 400, "en")
+			t.Cleanup(window.Close)
 			window.Advance(2 * time.Second)
 			if !window.HasText(message) {
 				t.Fatalf("the toast ended before its selected duration: %q", window.Texts())
@@ -68,6 +68,7 @@ func TestToastIgnoresPublisherAction(t *testing.T) {
 		}
 		ToastHost(c)
 	}, 600, 400, "en")
+	t.Cleanup(window.Close)
 	window.Advance(time.Second)
 	body, ok := toastStatus(window)
 	if !ok || !window.HasText("Action fixture") || window.HasText("Apply") {
@@ -78,8 +79,8 @@ func TestToastIgnoresPublisherAction(t *testing.T) {
 			t.Fatalf("unexpected toast button: %+v", item)
 		}
 	}
-	window.ClickAt(body.Bounds.X+body.Bounds.W/2, body.Bounds.Y+body.Bounds.H/2)
-	window.Move(0, 0)
+	window.ClickAt(body.Bounds.Center())
+	window.MoveTo(ui.Point{})
 	window.Advance(4 * time.Second)
 	if ran != 0 || closed != 1 || window.HasText("Action fixture") {
 		t.Fatalf("toast lifecycle: actions %d, closures %d, text %q", ran, closed, window.Texts())
@@ -100,7 +101,7 @@ func TestToastStackOnlyInterceptsVisibleToasts(t *testing.T) {
 	shown, clicks := false, 0
 	window := uitest.Fast(func(c *ui.Context) {
 		theme.Apply(c, "", theme.Light)
-		ui.ButtonBase(c.Key("behind")).Fill().OnClick(func() { clicks++ })
+		ui.ButtonBase().Key("behind").Style(s.Size(s.Fill)).OnClick(func() { clicks++ })
 		if !shown {
 			shown = true
 			for _, title := range []string{"First", "Second"} {
@@ -109,6 +110,7 @@ func TestToastStackOnlyInterceptsVisibleToasts(t *testing.T) {
 		}
 		ToastHost(c)
 	}, 600, 400, "en")
+	t.Cleanup(window.Close)
 	window.Advance(time.Second)
 	front, ok := window.Find("Second")
 	if !ok {
@@ -118,23 +120,24 @@ func TestToastStackOnlyInterceptsVisibleToasts(t *testing.T) {
 	// Both points are inside the centered stack's width but outside the
 	// two short toasts. They must reach the controls below the overlay.
 	for _, x := range []float32{120, 480} {
-		window.ClickAt(x, y)
+		window.ClickAt(ui.Point{X: x, Y: y})
 	}
 	if clicks != 2 {
 		t.Fatalf("the transparent margins passed through %d of 2 clicks", clicks)
 	}
-	window.Move(300, y)
+	window.MoveTo(ui.Point{X: 300, Y: y})
+	window.Frame()
 	window.Advance(time.Second)
 	first, ok := window.Find("First")
 	if !ok || first.Y <= front.Y+front.H {
 		t.Fatalf("hover did not expand the stack: first %v, second %v", first, front)
 	}
-	window.ClickAt(300, y)
+	window.ClickAt(ui.Point{X: 300, Y: y})
 	window.Advance(4 * time.Second)
 	if clicks != 2 || !window.HasText("First") || !window.HasText("Second") {
 		t.Fatalf("a visible toast passed through a click or expired while hovered: clicks %d, texts %q", clicks, window.Texts())
 	}
-	window.Move(480, y)
+	window.MoveTo(ui.Point{X: 480, Y: y})
 	window.Advance(4 * time.Second)
 	if window.HasText("First") || window.HasText("Second") {
 		t.Fatal("the transparent margin paused toast expiry")
@@ -151,19 +154,19 @@ func TestToastStaysAboveNestedDialogs(t *testing.T) {
 		{"light opaque", theme.Light, true}, {"dark opaque", theme.Dark, true}} {
 		t.Run(sample.name, func(t *testing.T) {
 			uitest.Parallel(t)
-			outer, inner, publish := true, false, true
-			var danger ui.Color
+			outer, inner := ui.NewSignal(true), ui.NewSignal(false)
+			var ctx *ui.Context
+			danger := theme.Look("", sample.mode == theme.Dark).Danger.SRGB()
 			window := uitest.New(func(c *ui.Context) {
 				theme.Apply(c, "", sample.mode)
-				danger = theme.Of(c).Danger
-				if publish {
-					publish = false
-					c.AddToast(ui.Toast{ID: "layer-fixture", Type: "error", Title: "Unable to read folder", Timeout: time.Minute})
-				}
-				Dialog(c.Key("outer"), &outer, func() { ui.Box(c).Size(480, 280) })
-				Dialog(c.Key("inner"), &inner, func() { ui.Box(c).Size(552, 352) }, DialogOptions{Bleed: true}).Label("Nested folder picker")
+				ctx = c
+				Dialog(c, outer, func(p ui.Element) { ui.Box().Style(s.Size(480, 280)) })
+				Dialog(c, inner, func(p ui.Element) { p.Label("Nested folder picker"); ui.Box().Style(s.Size(552, 352)) }, DialogOptions{Bleed: true})
 				ToastHost(c)
 			}, 600, 400, 1, "en", ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: sample.reduce}})
+			t.Cleanup(window.Close)
+			ctx.AddToast(ui.Toast{ID: "layer-fixture", Type: "error", Title: "Unable to read folder", Timeout: time.Minute})
+			window.Frame()
 			window.Advance(time.Second)
 			before := window.Image()
 			button, ok := toastStatus(window)
@@ -187,7 +190,7 @@ func TestToastStaysAboveNestedDialogs(t *testing.T) {
 			// The picker opens after the toast already exists, and its panel
 			// covers the toast's screen position. The window still draws the
 			// shared toast host last, above every backdrop and dialog panel.
-			inner = true
+			inner.Set(true)
 			window.Frame()
 			for range 10 {
 				window.Advance(40 * time.Millisecond)
@@ -208,10 +211,10 @@ func TestToastStaysAboveNestedDialogs(t *testing.T) {
 			if !ok || x < panel.Bounds.X || x >= panel.Bounds.X+panel.Bounds.W || y < panel.Bounds.Y || y >= panel.Bounds.Y+panel.Bounds.H {
 				t.Fatalf("the fixture toast no longer overlaps the nested dialog: toast=%+v dialog=%+v", button, panel)
 			}
-			window.ClickAt(x, y)
+			window.ClickAt(ui.Point{X: x, Y: y})
 			window.Frame()
-			if !outer || !inner || !window.HasText("Unable to read folder") {
-				t.Fatalf("toast press changed the dialog or the toast: outer=%v inner=%v", outer, inner)
+			if !outer.Peek() || !inner.Peek() || !window.HasText("Unable to read folder") {
+				t.Fatalf("toast press changed the dialog or the toast: outer=%v inner=%v", outer.Peek(), inner.Peek())
 			}
 		})
 	}
@@ -229,38 +232,35 @@ func TestToastPublishedFromOpenDialog(t *testing.T) {
 	for _, source := range []string{"dialog action", "queued result"} {
 		t.Run(source, func(t *testing.T) {
 			uitest.Parallel(t)
-			outer, inner, queued := true, true, false
-			var danger ui.Color
+			outer, inner := ui.NewSignal(true), ui.NewSignal(true)
+			danger := theme.Look("", false).Danger.SRGB()
 			const message = "Unable to read folder"
 			window := uitest.New(func(c *ui.Context) {
 				theme.Apply(c, "", theme.Light)
-				danger = theme.Of(c).Danger
-				if queued {
-					queued = false
-					Toast(c, Failed, message)
-				}
-				Dialog(c.Key("outer"), &outer, func() { ui.Box(c).Size(480, 280) })
-				Dialog(c.Key("inner"), &inner, func() {
-					ui.Column(c).Width(552).Height(352).Padding(40).Children(func() {
+				Dialog(c, outer, func(ui.Element) { ui.Box().Style(s.Size(480, 280)) })
+				Dialog(c, inner, func(ui.Element) {
+					ui.Column().Style(s.Size(552, 352), s.Padding(40)).Children(func() {
 						Secondary(c, "Read folder").OnClick(func() {
+							publish := func() { Toast(c, Failed, message) }
 							if source == "dialog action" {
-								Toast(c, Failed, message)
+								publish()
 							} else {
-								queued = true
+								c.Post(publish)
 							}
 						})
 					})
 				}, DialogOptions{Bleed: true})
 				ToastHost(c)
 			}, 600, 400, 1, "en", uitest.Quiet)
+			t.Cleanup(window.Close)
 			window.Advance(time.Second)
 			if err := window.Click("Read folder"); err != nil {
 				t.Fatal(err)
 			}
 			window.Frame()
 			window.Advance(time.Second)
-			if !window.HasText(message) || !outer || !inner {
-				t.Fatalf("the open modal swallowed the result: outer=%v inner=%v texts=%q", outer, inner, window.Texts())
+			if !window.HasText(message) || !outer.Peek() || !inner.Peek() {
+				t.Fatalf("the open modal swallowed the result: outer=%v inner=%v texts=%q", outer.Peek(), inner.Peek(), window.Texts())
 			}
 			var bounds ui.Rect
 			for _, item := range window.AccessAll() {
@@ -286,25 +286,21 @@ func TestToastPublishedFromOpenDialog(t *testing.T) {
 
 func TestToastSurfaceResistsModalBackdropDimming(t *testing.T) {
 	uitest.Parallel(t)
-	outer, inner, publish, fresh := false, false, true, false
+	outer, inner := ui.NewSignal(false), ui.NewSignal(false)
+	var ctx *ui.Context
 	window := uitest.New(func(c *ui.Context) {
+		ctx = c
 		theme.Apply(c, "", theme.Light)
-		c.Root().Background(theme.Of(c).Background)
-		if publish {
-			publish = false
-			c.AddToast(ui.Toast{ID: "surface-before", Type: "error", Title: "Unable to read folder", Timeout: time.Minute})
-		}
-		Dialog(c.Key("outer"), &outer, func() { ui.Box(c).Size(640, 440) })
-		Dialog(c.Key("inner"), &inner, func() {
-			ui.Box(c).Size(952, 680)
-			if fresh {
-				fresh = false
-				c.CloseToast("surface-before")
-				c.AddToast(ui.Toast{ID: "surface-after", Type: "error", Title: "Unable to read folder", Timeout: time.Minute})
-			}
-		}, DialogOptions{Bleed: true}).Label("Folder picker")
+		ui.Box().Style(s.Size(s.Fill), s.Background(func() s.Color { return theme.Of(c).Background }))
+		Dialog(c, outer, func(ui.Element) { ui.Box().Style(s.Size(640, 440)) })
+		Dialog(c, inner, func(p ui.Element) { p.Label("Folder picker"); ui.Box().Style(s.Size(952, 680)) }, DialogOptions{Bleed: true})
 		ToastHost(c)
 	}, 1000, 1000, 1, "en", ui.TesterOptions{})
+	t.Cleanup(window.Close)
+	publish := func(id string) {
+		ctx.AddToast(ui.Toast{ID: id, Type: "error", Title: "Unable to read folder", Timeout: time.Minute})
+	}
+	publish("surface-before")
 	status := func() ui.Rect {
 		t.Helper()
 		for _, item := range window.AccessAll() {
@@ -323,10 +319,12 @@ func TestToastSurfaceResistsModalBackdropDimming(t *testing.T) {
 	// masks above both centred panels, as in the reported folder picker.
 	point := image.Pt(int(beforeBounds.X+beforeBounds.W/2), int(beforeBounds.Y+beforeBounds.H-6))
 	before := window.Image().RGBAAt(point.X, point.Y)
-	outer, inner = true, true
+	outer.Set(true)
+	inner.Set(true)
 	window.Frame()
 	window.Advance(time.Second)
-	fresh = true
+	ctx.CloseToast("surface-before")
+	publish("surface-after")
 	window.Frame()
 	window.Advance(time.Second)
 	afterBounds := status()

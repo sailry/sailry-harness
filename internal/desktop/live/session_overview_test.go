@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package live
 
 import (
@@ -12,6 +10,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/conversation"
+	"github.com/sailry/sailry-harness/internal/desktop/uitest"
 	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
 	"github.com/sailry/sailry-harness/internal/link"
 	"github.com/sailry/sailry-harness/internal/protocol"
@@ -351,11 +350,14 @@ func TestSessionOverviewInvalidatedInventory(t *testing.T) {
 						Session: id, Revision: revision, Groups: []protocol.ConversationAssetsGroup{overviewFixtureAsset(10, "rewound.pdf")}, Checkpoint: "new",
 					}}}, true
 				}
-				window := ui.NewTester(func(c *ui.Context) { applyOverviewCallbacks(r, c) }, 320, 200)
+				var viewContext *ui.Context
+				window := uitest.New(func(c *ui.Context) { viewContext = c }, 320, 200, 1, "", ui.TesterOptions{})
+				defer window.Close()
 				view := r.sessionOverview(nil, cv)
 				oldID := view.Output[0].ID
 				view.Load(test.paging)
 				r.workers.Wait()
+				viewContext.Post(func() { applyOverviewCallbacks(r, viewContext) })
 				window.Frame()
 				current := r.sessionOverview(nil, cv)
 				if test.keep {
@@ -373,6 +375,7 @@ func TestSessionOverviewInvalidatedInventory(t *testing.T) {
 				}
 				release()
 				r.workers.Wait()
+				viewContext.Post(func() { applyOverviewCallbacks(r, viewContext) })
 				window.Frame()
 				r.workers.Wait()
 				final := r.sessionOverview(nil, cv)

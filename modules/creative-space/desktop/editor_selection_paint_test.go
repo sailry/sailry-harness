@@ -1,10 +1,9 @@
-//go:build !mygo1
-
 package desktop
 
 import (
 	"testing"
 
+	st "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
 	"github.com/sailry/sailry-harness/internal/desktop/uitest"
@@ -20,13 +19,18 @@ func TestEditorSelectionPaint(t *testing.T) {
 		t.Run(n.ID, func(t *testing.T) {
 			for _, mode := range []theme.Mode{theme.Light, theme.Dark} {
 				var selected, hover bool
+				updates := ui.NewSignal(0)
 				v := uitest.New(func(c *ui.Context) {
 					theme.Apply(c, "", mode)
 					p := theme.Of(c)
-					ui.Box(c).Fill().Background(p.Background).Children(func() {
-						editorCard(c, p, n, ui.Rect{X: 10, Y: 10, W: 180, H: 120}, selected, hover, nil, false)
+					ui.Box().Style(st.Size(st.Fill), st.Background(p.Background)).Children(func() {
+						ui.Dynamic(func() {
+							updates.Get()
+							editorCard(c, p, n, ui.Rect{X: 10, Y: 10, W: 180, H: 120}, selected, hover, nil, false)
+						})
 					})
 				}, 200, 140, 1, "en", uitest.Quiet)
+				t.Cleanup(v.Close)
 				v.Frame()
 				body, ok := v.Find(n.Text)
 				if !ok {
@@ -34,9 +38,11 @@ func TestEditorSelectionPaint(t *testing.T) {
 				}
 				for _, hover = range []bool{false, true} {
 					selected = false
+					updates.Set(updates.Peek() + 1)
 					v.Frame()
 					fill := v.Image().RGBAAt(100, 110)
 					selected = true
+					updates.Set(updates.Peek() + 1)
 					v.Frame()
 					if got, ok := v.Find(n.Text); !ok || got != body {
 						t.Errorf("mode %v hover %t: body moved from %v to %v", mode, hover, body, got)

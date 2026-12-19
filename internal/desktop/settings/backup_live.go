@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package settings
 
 import (
@@ -7,6 +5,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/icons"
@@ -123,36 +122,37 @@ func recordsDialog(c *ui.Context, m *Model) {
 	p := theme.Of(c)
 	t := func(k string) string { return i18n.T(c, k) }
 	title := t("backup_restore_storage")
-	kit.Dialog(c.Key("records"), &d.records, func() {
+	kit.Dialog(c, bind(&d.records), func(panel ui.Element) {
+		panel.Key("records").Style(style.Width(min(640, width(c)-48))).Label(title)
 		kit.DialogHeader(c, title)
 		switch {
 		case len(a.Records) != 0:
-			ui.Scroll(c.Key("list")).Grow(1).Shrink(1).Dividers(1, p.Border).Children(func() {
+			ui.ScrollView().Key("list").Style(style.Grow(1), style.Shrink(1)).Dividers(style.Rule{Width: 1, Color: p.Border}).Children(func() {
 				for _, record := range a.Records {
 					kit.Entry(c, record.ID, func() {
 						kit.Record(c, record.Created.Local().Format("2006-01-02 15:04"), fmt.Sprintf("%.1f MiB", float64(record.Size)/(1024*1024)))
 					}, nil, func() {
 						if record.Local {
-							kit.TextAction(c.Key("local"), t("backup_local"), m.Backup.Pending).OnClick(func() { d.openRestore(BackupRestore{ID: record.ID}) })
+							kit.TextAction(c, t("backup_local"), m.Backup.Pending).Key("local").OnClick(func() { defer m.Refresh(); d.openRestore(BackupRestore{ID: record.ID}) })
 						}
 						if record.Online {
-							kit.TextAction(c.Key("online"), t("backup_online_enabled"), m.Backup.Pending).OnClick(func() { d.openRestore(BackupRestore{ID: record.ID, Online: true}) })
+							kit.TextAction(c, t("backup_online_enabled"), m.Backup.Pending).Key("online").OnClick(func() { defer m.Refresh(); d.openRestore(BackupRestore{ID: record.ID, Online: true}) })
 						}
 					})
 				}
 			})
 		case a.Listing:
-			ui.Row(c.Key("loading")).Justify(ui.Center).Padding(24).Children(func() { kit.Loader(c, 20) })
+			ui.Row().Key("loading").Style(style.Justify(style.Center), style.Padding(24)).Children(func() { kit.Loader(c, 20) })
 		default:
 			kit.Result(c, kit.ResultProps{Icon: icons.Archive, Title: t("backup_empty"), Card: true})
 		}
 		if a.Partial {
-			ui.Text(c, t("backup_partial")).FontSize(kit.RowFont).TextColor(p.MutedForeground)
+			ui.Text(t("backup_partial")).Style(style.FontSize(kit.RowFont), style.TextColor(p.MutedForeground))
 		}
 		kit.DialogFooter(c, func() {
-			kit.Secondary(c.Key("close"), t("close")).OnClick(func() { d.records = false })
+			kit.Secondary(c, t("close")).Key("close").OnClick(func() { d.records = false; m.Refresh() })
 		})
-	}).Width(min(640, width(c)-48)).Label(title)
+	})
 }
 
 // restoreDialog asks for the passphrase and the new profile's path. The
@@ -166,26 +166,28 @@ func restoreDialog(c *ui.Context, m *Model) {
 	t := func(k string) string { return i18n.T(c, k) }
 	title := t("backup_restore")
 	x := &d.restore
-	kit.Dialog(c.Key("restore"), &d.restoring, func() {
+	kit.Dialog(c, bind(&d.restoring, m.Refresh), func(panel ui.Element) {
+		panel.Key("restore").Style(style.Width(min(560, width(c)-48))).Label(title)
 		kit.DialogHeader(c, title)
-		ui.Column(c.Key("body")).Gap(16).Children(func() {
+		ui.Column().Key("body").Style(style.Gap(16)).Children(func() {
 			if a.Host != "" {
-				ui.Text(c, i18n.T(c, "backup_action_host", "name", a.Host)).FontSize(kit.RowFont).TextColor(p.MutedForeground)
+				ui.Text(i18n.T(c, "backup_action_host", "name", a.Host)).Style(style.FontSize(kit.RowFont), style.TextColor(p.MutedForeground))
 			}
-			ui.Text(c, t("backup_restore_consequence")).FontSize(kit.RowFont)
+			ui.Text(t("backup_restore_consequence")).Style(style.FontSize(kit.RowFont))
 			label := t("backup_passphrase")
 			kit.Field(c, "passphrase", label, "", func() {
-				in := ui.TextInput(c.Key("input"), &x.Passphrase).Label(label).Password().FillWidth().Disabled(m.Backup.Pending)
+				in := textInput(&x.Passphrase).Password(true).Key("input").Label(label).Style(style.Width(style.Fill)).Disabled(m.Backup.Pending)
 				if m.Backup.Saved.PassphraseSet {
 					in.Placeholder(t("backup_keep_secret"))
 				}
 			})
 			target := t("backup_target")
 			kit.Field(c, "target", target, "", func() {
-				ui.TextInput(c.Key("input"), &x.Target).Label(target).FillWidth().Disabled(m.Backup.Pending)
+				textInput(&x.Target).Key("input").Label(target).Style(style.Width(style.Fill)).Disabled(m.Backup.Pending)
 			})
 		})
-		DialogFooter(c, title, func() { d.restoring = false }, func() {
+		DialogFooter(c, title, func() { d.restoring = false; m.Refresh() }, func() {
+			defer m.Refresh()
 			if m.Backup.Pending {
 				return
 			}
@@ -203,5 +205,5 @@ func restoreDialog(c *ui.Context, m *Model) {
 				}
 			})
 		}, m.Backup.Pending)
-	}).Width(min(560, width(c)-48)).Label(title)
+	})
 }

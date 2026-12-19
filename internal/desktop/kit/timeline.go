@@ -1,10 +1,9 @@
-//go:build !mygo1
-
 package kit
 
 import (
 	"strings"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
 )
@@ -16,21 +15,18 @@ type TimelineItem struct {
 	Time  string
 	Note  string
 	Icon  *ui.SVG
-	Tone  ui.Color // zero falls back to MutedForeground
-	Node  func()   // optional custom node rendered inside the 22 DIP rail slot
+	Tone  s.Color // zero falls back to MutedForeground
+	Node  func()  // optional custom node rendered inside the 22 DIP rail slot
 }
 
-// Timeline renders a chronological vertical timeline with 22 DIP semantic nodes,
-// a continuous 1 DIP rail line, aligned title + 12 DIP timestamp header, and an
-// optional subtle note block underneath.
+// Timeline renders a chronological list with a 1 DIP rail, an aligned title
+// and timestamp, and optional selectable notes.
 func Timeline(c *ui.Context, key any, label string, items []TimelineItem) ui.Element {
-	p := theme.Of(c)
-	const nodeSize float32 = 22
-	return ui.Column(c.Key(key)).Role(ui.RoleList).Label(label).FillWidth().Shrink(0).Children(func() {
-		for i, item := range items {
-			it := item
+	const nodeSize = 22
+	border := s.BorderColor(func() s.Color { return theme.Of(c).Border })
+	return ui.Column().Key(key).Role(ui.RoleList).Label(label).Style(s.Width(s.Fill), s.Shrink(0)).Children(func() {
+		for i, it := range items {
 			last := i == len(items)-1
-			note := strings.TrimSpace(it.Note)
 			bottomPad := float32(14)
 			if last {
 				bottomPad = 0
@@ -39,42 +35,45 @@ func Timeline(c *ui.Context, key any, label string, items []TimelineItem) ui.Ele
 			if rowKey == nil {
 				rowKey = i
 			}
-			tone := it.Tone
-			if tone == (ui.Color{}) {
-				tone = p.MutedForeground
+			tone := func() s.Color {
+				if it.Tone != (s.Color{}) {
+					return it.Tone
+				}
+				return theme.Of(c).MutedForeground
 			}
-			ui.Row(c.Key(rowKey)).Role(ui.RoleListItem).FillWidth().Shrink(0).Gap(12).AlignItems(ui.Stretch).Children(func() {
-				ui.Column(c.Key("rail")).Width(nodeSize).Shrink(0).AlignItems(ui.Center).Children(func() {
-					if it.Node != nil {
-						ui.Box(c.Key("node")).Size(nodeSize, nodeSize).Shrink(0).Center().Children(it.Node)
-					} else if it.Icon != nil {
-						ui.Box(c.Key("node")).Size(nodeSize, nodeSize).Shrink(0).Radius(nodeSize/2).
-							Background(p.Secondary).Border(1, p.Border).Center().Children(func() {
-							ui.Icon(c, it.Icon).FontSize(12).TextColor(tone)
+			ui.Row().Key(rowKey).Role(ui.RoleListItem).Style(s.Width(s.Fill), s.Shrink(0), s.Gap(12), s.Align(s.Stretch)).Children(func() {
+				ui.Column().Key("rail").Style(s.Width(nodeSize), s.Shrink(0), s.Align(s.Center)).Children(func() {
+					node := ui.Box().Key("node").Style(s.Size(nodeSize), s.Shrink(0), s.Align(s.Center), s.Justify(s.Center))
+					switch {
+					case it.Node != nil:
+						node.Children(it.Node)
+					case it.Icon != nil:
+						node.Style(s.Radius(nodeSize/2), s.Background(func() s.Color { return theme.Of(c).Secondary }), s.BorderWidth(1), border).Children(func() {
+							ui.Icon(it.Icon).Style(s.FontSize(12), s.TextColor(tone))
 						})
-					} else {
-						ui.Box(c.Key("node")).Size(nodeSize, nodeSize).Shrink(0).Center().Children(func() {
-							ui.Box(c.Key("dot")).Size(8, 8).Radius(4).Background(tone)
-						})
+					default:
+						node.Children(func() { ui.Box().Key("dot").Style(s.Size(8), s.Radius(4), s.Background(tone)) })
 					}
 					if !last {
-						ui.Box(c.Key("line")).Width(1).Grow(1).Margin(4, 0, 4, 0).Background(p.Border)
+						ui.Box().Key("line").Style(s.Width(1), s.Grow(1), s.MarginY(4), s.Background(func() s.Color { return theme.Of(c).Border }))
 					}
 				})
-				ui.Column(c.Key("content")).Grow(1).Shrink(1).MinWidth(0).Gap(6).Padding(0, 0, bottomPad, 0).Children(func() {
-					ui.Row(c.Key("head")).FillWidth().MinHeight(nodeSize).Gap(8).AlignItems(ui.Center).Children(func() {
-						ui.Text(c.Key("title"), it.Title).FontSize(RowFont).TextColor(p.Foreground).
-							SingleLine().Ellipsis("…").Grow(1).Shrink(1).MinWidth(0)
+				ui.Column().Key("content").Style(s.Grow(1), s.Shrink(1), s.MinWidth(0), s.Gap(6), s.PaddingBottom(bottomPad)).Children(func() {
+					ui.Row().Key("head").Style(s.Width(s.Fill), s.MinHeight(nodeSize), s.Gap(8), s.Align(s.Center)).Children(func() {
+						ui.Text(it.Title).Key("title").Style(s.FontSize(RowFont), s.TextColor(func() s.Color { return theme.Of(c).Foreground }),
+							s.SingleLine(true), s.Ellipsis("…"), s.Grow(1), s.Shrink(1), s.MinWidth(0))
 						if it.Time != "" {
-							ui.Text(c.Key("time"), it.Time).FontSize(CaptionFont).FontFeatures("tnum").
-								TextColor(p.Description()).SingleLine().Shrink(0)
+							ui.Text(it.Time).Key("time").Style(s.FontSize(CaptionFont), s.FontFeatures("tnum"),
+								s.TextColor(func() s.Color { return theme.Of(c).Description() }), s.SingleLine(true), s.Shrink(0))
 						}
 					})
-					if note != "" {
-						ui.Column(c.Key("note")).FillWidth().Padding(8, 12).Radius(p.Radius).
-							Background(p.Foreground.Alpha(0.03)).Border(1, p.Border).Children(func() {
-							ui.Text(c.Key("text"), note).FillWidth().FontSize(RowFont).LineHeight(1.55).
-								TextColor(p.MutedForeground).Selectable()
+					if note := strings.TrimSpace(it.Note); note != "" {
+						ui.Column().Key("note").Style(s.Width(s.Fill), s.Padding(8, 12), s.BorderWidth(1), border, s.Dynamic(func() s.Attr {
+							p := theme.Of(c)
+							return s.Of(s.Radius(p.Radius), s.Background(p.Foreground.Alpha(0.03)))
+						})).Children(func() {
+							ui.Text(note).Key("text").Style(s.Width(s.Fill), s.FontSize(RowFont), s.LineHeight(1.55),
+								s.TextColor(func() s.Color { return theme.Of(c).MutedForeground })).Selectable()
 						})
 					}
 				})

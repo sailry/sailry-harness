@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package desktop
 
 import (
@@ -36,9 +34,24 @@ func (e *providerEditor) modelCapabilityTarget(id string) modelCapabilityTarget 
 	}
 }
 
+func (d *modelDraft) observeCapabilities() {
+	if d.capabilities == nil {
+		d.capabilities = ui.NewSignal(struct{}{})
+	}
+	d.capabilities.Get()
+}
+func (d *modelDraft) changedCapabilities() {
+	if d.capabilities != nil {
+		d.capabilities.Notify()
+	}
+}
+
 // lookupModelCapabilities fills automatic tags for a new model ID. A lookup
 // belongs to the draft row and the channel it was entered for.
 func (e *providerEditor) lookupModelCapabilities(c *ui.Context, m *Controller, d *modelDraft) {
+	ui.Effect(func() { d.observeCapabilities(); e.requestCapabilities(c, m, d) })
+}
+func (e *providerEditor) requestCapabilities(c *ui.Context, m *Controller, d *modelDraft) {
 	lookup := m.ProviderActions.LookupModel
 	if !m.Live || lookup == nil || d.model.CustomCapabilities {
 		return
@@ -70,7 +83,7 @@ func (e *providerEditor) lookupModelCapabilities(c *ui.Context, m *Controller, d
 		return
 	}
 	if wait := d.lookup.deadline.Sub(c.Now()); wait > 0 {
-		c.After(wait)
+		ui.OnCleanup(c.After(wait, d.changedCapabilities))
 		return
 	}
 	pending, generation := d.lookup, e.generation
@@ -88,6 +101,7 @@ func (e *providerEditor) lookupModelCapabilities(c *ui.Context, m *Controller, d
 			row := &e.models[i]
 			if row.lookup == pending && !row.model.CustomCapabilities && e.modelCapabilityTarget(row.id) == target {
 				row.applyAutomaticCapabilities(model)
+				defer row.changedCapabilities()
 				if row.relookup && target.id == row.model.ID {
 					// The saved ID now has the catalog's tags to come back to.
 					row.relookup, row.lookup = false, nil

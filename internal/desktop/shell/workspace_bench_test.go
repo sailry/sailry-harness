@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package shell
 
 import (
@@ -10,10 +8,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/composer"
 	"github.com/sailry/sailry-harness/internal/desktop/conversation"
 	"github.com/sailry/sailry-harness/internal/desktop/panes"
+	"github.com/sailry/sailry-harness/internal/desktop/uitest"
 	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
 )
 
@@ -22,7 +22,7 @@ const workspaceBenchmarkTurns = 1000
 type workspaceBenchmark struct {
 	app    *App
 	tester *ui.Tester
-	target *ui.ListState
+	target *conversation.TranscriptPosition
 	x, y   float32
 }
 
@@ -66,12 +66,12 @@ func newWorkspaceBenchmark(tb testing.TB, count int) *workspaceBenchmark {
 		tb.Fatalf("unsupported benchmark pane count %d", count)
 	}
 	app.focusPane(session(data.Unassigned[0].ID))
-	tester := ui.NewTesterWith(app.View, 1800, 1000, ui.TesterOptions{
+	tester := uitest.New(app.View, 1800, 1000, 1, "en", ui.TesterOptions{
 		Preferences: ui.Preferences{ReduceTransparency: true, ReduceMotion: true},
 	})
-	tester.SetLocale("en")
+	tb.Cleanup(tester.Close)
 	for _, cv := range data.Unassigned {
-		app.Messages.List(cv.ID).ScrollTo(workspaceBenchmarkTurns/2, ui.Center)
+		app.Messages.List(cv.ID).ScrollTo(workspaceBenchmarkTurns/2, style.Center)
 	}
 	tester.Advance(time.Second)
 	tester.Frame()
@@ -102,7 +102,7 @@ func newWorkspaceBenchmark(tb testing.TB, count int) *workspaceBenchmark {
 		idle[pane] = [2]int{first, last}
 	}
 	// Start away from the end with the jump button and pointer hover settled.
-	tester.Scroll(f.x, f.y, 0, -120)
+	tester.Scroll(ui.Point{X: f.x, Y: f.y}, 0, -120)
 	tester.Advance(time.Second)
 	tester.Frame()
 	for pane := 1; pane < count; pane++ {
@@ -126,12 +126,12 @@ func BenchmarkWorkspaceScroll(b *testing.B) {
 			for b.Loop() {
 				if first, _ := f.target.Visible(); first < 2 {
 					b.StopTimer()
-					f.target.ScrollTo(3*workspaceBenchmarkTurns/4, ui.Center)
+					f.target.ScrollTo(3*workspaceBenchmarkTurns/4, style.Center)
 					f.tester.Frame()
 					f.tester.Advance(time.Second)
 					b.StartTimer()
 				}
-				f.tester.Scroll(f.x, f.y, 0, -120)
+				f.tester.Scroll(ui.Point{X: f.x, Y: f.y}, 0, -120)
 			}
 		})
 	}

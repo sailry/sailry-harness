@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package composer
 
 import (
@@ -36,7 +34,8 @@ func TestComposerChipShowsBotOrTeamWithoutModel(t *testing.T) {
 					Models: tc.models,
 					Roles:  []Role{{ID: "bot-fullstack", Name: "Full-Stack Dev", ModelSummary: ""}},
 				}
-				tt := ui.NewTester(func(c *ui.Context) {
+				tt := ui.NewTester(func() {
+					c := ui.Current()
 					st.modelChip(c, ctx, nil)
 				}, 400, 120)
 				tt.SetLocale("en")
@@ -70,7 +69,8 @@ func TestComposerChipShowsBotOrTeamWithoutModel(t *testing.T) {
 				Members: []Member{{ID: "bot-lead", Name: "Lead", ModelSummary: ""}},
 			}},
 		}
-		tt := ui.NewTester(func(c *ui.Context) {
+		tt := ui.NewTester(func() {
+			c := ui.Current()
 			st.modelChip(c, ctx, nil)
 		}, 400, 120)
 		tt.SetLocale("en")
@@ -103,7 +103,8 @@ func TestComposerChipShowsBotOrTeamWithoutModel(t *testing.T) {
 				DefaultEffort: "low",
 			}},
 		}
-		tt := ui.NewTester(func(c *ui.Context) {
+		tt := ui.NewTester(func() {
+			c := ui.Current()
 			st.modelChip(c, ctx, nil)
 		}, 400, 120)
 		tt.SetLocale("en")
@@ -124,7 +125,8 @@ func TestComposerChipShowsBotOrTeamWithoutModel(t *testing.T) {
 			Models: []Model{{ID: "gpt-6.2-sol", Name: "GPT-6.2 Sol", Provider: "ChatGPT OAuth"}},
 			Roles:  []Role{{ID: "bot-fullstack", Name: "Full-Stack Dev"}},
 		}
-		tt := ui.NewTester(func(c *ui.Context) {
+		tt := ui.NewTester(func() {
+			c := ui.Current()
 			st.modelChip(c, ctx, nil)
 		}, 340, 120)
 		tt.SetLocale("en")

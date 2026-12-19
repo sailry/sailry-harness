@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package shell
 
 import (
@@ -13,6 +11,7 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/preview"
 	"github.com/sailry/sailry-harness/internal/desktop/settings"
+	"github.com/sailry/sailry-harness/internal/desktop/uitest"
 )
 
 // A first launch opens the welcome guide; a file from before it counts as
@@ -32,6 +31,7 @@ func TestWelcomeGuide(t *testing.T) {
 	a, tt := newTester(t)
 	seen := false
 	a.SetPrefs(Prefs{NavWidth: NavWidth, NavOpen: true, PanelWidth: PanelWidth, WelcomeSeen: &seen})
+	a.Notify()
 	tt.Frame()
 	tt.Advance(time.Second)
 	tt.Frame()
@@ -87,10 +87,11 @@ func TestWelcomeGuideWithoutProviders(t *testing.T) {
 			t.Fatal("Help offers the guide without Providers")
 		}
 	}
-	tt := ui.NewTesterWith(a.View, 1280, 820, opaque)
-	tt.SetLocale("en")
+	tt := uitest.New(a.View, 1280, 820, 1, "en", opaque)
+	t.Cleanup(tt.Close)
 	seen := false
 	a.SetPrefs(Prefs{NavWidth: NavWidth, NavOpen: true, PanelWidth: PanelWidth, WelcomeSeen: &seen})
+	a.Notify()
 	check := func() {
 		t.Helper()
 		settle(tt)
@@ -126,6 +127,8 @@ func TestSelection(t *testing.T) {
 	a.Hooks.ReadSelection = func(chat, text string) { read, reading = append(read, chat+"\x00"+text), !reading }
 	a.Hooks.ReaderActive = func(id string) bool { return reading && id == "selection/"+a.selected.chat }
 	a.Preview = false
+	a.Notify()
+	tt.Frame()
 	clickButton(t, tt, i18n.In("en", "reader_read"))
 	tt.Frame()
 	if _, stop := tt.AccessByRole(ui.RoleButton, i18n.In("en", "reader_stop")); !stop || len(read) != 1 || read[0] != a.Sidebar.Selected+"\x00"+a.selected.text || a.selected.text == "" {
@@ -137,6 +140,8 @@ func TestSelection(t *testing.T) {
 		t.Fatalf("the second press read %q, reading %v", read, reading)
 	}
 	a.Preview = true
+	a.Notify()
+	tt.Frame()
 	clickButton(t, tt, i18n.In("en", "message_quote"))
 	tt.Frame()
 	if a.selected.open || !strings.Contains(a.Composer(a.Sidebar.Selected).Draft, "Preview selection") {
@@ -147,6 +152,7 @@ func TestSelection(t *testing.T) {
 	a.Composer(a.Sidebar.Selected).Draft = ""
 	for i, want := range []string{"> one\n> two", "> one\n> two\n\n> one\n> two"} {
 		a.selected = selection{open: true, text: "one\ntwo\n", chat: a.Sidebar.Selected}
+		a.Notify()
 		tt.Frame()
 		clickButton(t, tt, i18n.In("en", "message_quote"))
 		tt.Frame()

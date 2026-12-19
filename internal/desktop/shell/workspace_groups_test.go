@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package shell
 
 import (
@@ -13,6 +11,7 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/panel"
 	"github.com/sailry/sailry-harness/internal/desktop/panes"
 	"github.com/sailry/sailry-harness/internal/desktop/preview"
+	"github.com/sailry/sailry-harness/internal/desktop/uitest"
 	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
 )
 
@@ -33,8 +32,8 @@ func workspaceGroupsFixture(t *testing.T, width int, assembly Assembly) (*App, *
 	}
 	a.focusPane(session("b"))
 	a.focusPane(session("d"))
-	tt := ui.NewTesterWith(a.View, width, 820, opaque)
-	tt.SetLocale("en")
+	tt := uitest.New(a.View, width, 820, 1, "en", opaque)
+	t.Cleanup(tt.Close)
 	tt.Frame()
 	tt.Frame()
 	return a, tt
@@ -47,7 +46,7 @@ func pressWorkspaceGroup(t *testing.T, tt *ui.Tester, number int) {
 	if !ok {
 		t.Fatalf("no header button %q", label)
 	}
-	tt.ClickAt(b.Bounds.X+b.Bounds.W/2, b.Bounds.Y+b.Bounds.H/2)
+	tt.ClickAt(ui.Point{X: b.Bounds.X + b.Bounds.W/2, Y: b.Bounds.Y + b.Bounds.H/2})
 	tt.Frame()
 	tt.Frame()
 }
@@ -58,8 +57,8 @@ func TestSingleWorkspaceTitleAndTabTransitions(t *testing.T) {
 	a := NewLiveWithAssembly(&viewmodel.Data{Workspace: &viewmodel.Workspace{}, Unassigned: []*viewmodel.Conversation{first, second}}, TestHarnessAssembly())
 	a.focusPane(session(first.ID))
 	a.Composer(first.ID).Draft = "Preserved draft"
-	tt := ui.NewTesterWith(a.View, 1280, 820, opaque)
-	tt.SetLocale("zh-CN")
+	tt := uitest.New(a.View, 1280, 820, 1, "zh-CN", opaque)
+	t.Cleanup(tt.Close)
 	tt.SetDark(true)
 	frame := func() { tt.Frame(); tt.Frame() }
 	plainTitle := func(title string) {
@@ -74,7 +73,7 @@ func TestSingleWorkspaceTitleAndTabTransitions(t *testing.T) {
 	keptTab := func(title string) ui.AccessInfo {
 		t.Helper()
 		tab, ok := headerButton(tt, title)
-		if !ok || !tab.Checked {
+		if !ok || !tab.Selected {
 			t.Fatalf("the kept tab %q is not visible and selected: %+v", title, tab)
 		}
 		return tab
@@ -83,9 +82,11 @@ func TestSingleWorkspaceTitleAndTabTransitions(t *testing.T) {
 	plainTitle(first.Title)
 	snapshot(t, tt, "workspace-single-title")
 	a.OpenConversation(first.ID)
+	a.Notify()
 	frame()
 	keptTab(first.Title)
 	a.OpenConversation(second.ID)
+	a.Notify()
 	frame()
 	for _, title := range []string{first.Title, second.Title} {
 		if _, ok := headerButton(tt, title); !ok {
@@ -97,7 +98,7 @@ func TestSingleWorkspaceTitleAndTabTransitions(t *testing.T) {
 	}
 	snapshot(t, tt, "workspace-multiple-tabs")
 	button, _ := headerButton(tt, second.Title)
-	tt.ClickAt(button.Bounds.X+button.Bounds.W/2, button.Bounds.Y+button.Bounds.H/2)
+	tt.ClickAt(ui.Point{X: button.Bounds.X + button.Bounds.W/2, Y: button.Bounds.Y + button.Bounds.H/2})
 	tt.Frame()
 	tt.Key(ui.Cmd, ui.KeyW)
 	frame()
@@ -107,7 +108,7 @@ func TestSingleWorkspaceTitleAndTabTransitions(t *testing.T) {
 	}
 	// A lone kept tab stays visible so it can be closed. It then reverts to
 	// a plain title without leaving the conversation or clearing the draft.
-	tt.RightClickAt(kept.Bounds.X+kept.Bounds.W/2, kept.Bounds.Y+kept.Bounds.H/2)
+	tt.RightClickAt(ui.Point{X: kept.Bounds.X + kept.Bounds.W/2, Y: kept.Bounds.Y + kept.Bounds.H/2})
 	if err := tt.ChooseMenuItem(i18n.In("zh-CN", "close")); err != nil {
 		t.Fatal(err)
 	}
@@ -119,6 +120,7 @@ func TestSingleWorkspaceTitleAndTabTransitions(t *testing.T) {
 	// A project conversation uses its existing breadcrumb title.
 	a.Data.Unassigned = []*viewmodel.Conversation{second}
 	a.Data.Projects = []*viewmodel.Project{{ID: "project", Name: "Project", Conversations: []*viewmodel.Conversation{first}}}
+	a.Notify()
 	frame()
 	for _, title := range []string{"Project", first.Title} {
 		if _, ok := mainHeaderTitle(tt, title, RailWidth+NavWidth+cardGap+1); !ok {
@@ -127,6 +129,7 @@ func TestSingleWorkspaceTitleAndTabTransitions(t *testing.T) {
 	}
 	snapshot(t, tt, "workspace-single-project-title")
 	a.OpenWorkspaceTerminal("terminal", "Standalone terminal")
+	a.Notify()
 	frame()
 	plainTitle("Standalone terminal")
 	snapshot(t, tt, "workspace-single-terminal-title")
@@ -139,7 +142,7 @@ func TestWorkspaceGroupButtons(t *testing.T) {
 	first, second := a.panes.Groups[0], a.panes.Groups[1]
 	for _, number := range []int{1, 2} {
 		b, ok := headerButton(tt, i18n.In("en", "pane_group", "number", number))
-		if !ok || b.Checked != (number == 2) || b.Bounds.W <= workspaceGroupSize || b.Bounds.W > groupTabMax || b.Bounds.H != workspaceGroupSize {
+		if !ok || b.Selected != (number == 2) || b.Bounds.W <= workspaceGroupSize || b.Bounds.W > groupTabMax || b.Bounds.H != workspaceGroupSize {
 			t.Fatalf("group %d button: %+v, exists %v", number, b, ok)
 		}
 	}
@@ -153,40 +156,43 @@ func TestWorkspaceGroupButtons(t *testing.T) {
 	}
 	// The number follows the current order; remembered focus follows the group.
 	slices.Reverse(a.panes.Groups)
+	a.Notify()
 	tt.Frame()
 	pressWorkspaceGroup(t, tt, 2)
 	if a.panes.Active != session("b") || a.panes.Displayed() != first {
 		t.Fatalf("reordered group: active %v", a.panes.Active)
 	}
 	a.OpenConversation("e")
+	a.Notify()
 	tt.Frame()
 	for _, number := range []int{1, 2} {
 		b, ok := headerButton(tt, i18n.In("en", "pane_group", "number", number))
-		if !ok || b.Checked {
+		if !ok || b.Selected {
 			t.Fatalf("standalone group %d button: %+v", number, b)
 		}
 	}
 	// The conversation opened alone is a tab, the shown one, and stays when
 	// another one opens.
-	if b, ok := headerButton(tt, "Conversation e"); !ok || !b.Checked {
+	if b, ok := headerButton(tt, "Conversation e"); !ok || !b.Selected {
 		t.Fatalf("standalone conversation has no shown tab: %+v", b)
 	}
 	snapshot(t, tt, "workspace-group-standalone")
 	a.Data.Unassigned = append(a.Data.Unassigned, &viewmodel.Conversation{ID: "f", Title: "Conversation f"})
 	a.OpenConversation("f")
+	a.Notify()
 	tt.Frame()
 	tt.Frame()
-	if b, ok := headerButton(tt, "Conversation f"); !ok || !b.Checked {
+	if b, ok := headerButton(tt, "Conversation f"); !ok || !b.Selected {
 		t.Fatalf("the opened conversation is not the shown tab: %+v", b)
 	}
-	if b, ok := headerButton(tt, "Conversation e"); !ok || b.Checked {
+	if b, ok := headerButton(tt, "Conversation e"); !ok || b.Selected {
 		t.Fatalf("the previously opened conversation lost its tab: %+v", b)
 	}
 	pressWorkspaceGroup(t, tt, 1)
 	if a.panes.Active != session("d") || a.panes.Displayed() != second {
 		t.Fatalf("returning from standalone: active %v", a.panes.Active)
 	}
-	if b, ok := headerButton(tt, "Conversation f"); !ok || b.Checked {
+	if b, ok := headerButton(tt, "Conversation f"); !ok || b.Selected {
 		t.Fatalf("the open tab left when a group showed: %+v", b)
 	}
 	// Switching only changes focus: both original trees remain intact.
@@ -203,11 +209,12 @@ func TestWorkspaceGroupTerminalFocus(t *testing.T) {
 	a.OpenWorkspaceTerminal("term-b", "Terminal B")
 	first := panes.Target{Kind: panes.Terminal, ID: "term-a"}
 	second := panes.Target{Kind: panes.Terminal, ID: "term-b"}
-	a.Panel.TerminalActions = &panel.TerminalActions{Pane: func(c *ui.Context, id string) { ui.Text(c, "Terminal screen "+id) }}
+	a.Panel.TerminalActions = &panel.TerminalActions{Pane: func(c *ui.Context, id string) { ui.Text("Terminal screen " + id) }}
 	if !a.panes.Drop(first, second, panes.Right) {
 		t.Fatal("cannot create terminal group")
 	}
 	a.focusPane(second)
+	a.Notify()
 	tt.Frame()
 	pressWorkspaceGroup(t, tt, 1)
 	selected := a.Sidebar.Selected
@@ -227,6 +234,7 @@ func TestWorkspaceGroupReturnAndRemovedFocus(t *testing.T) {
 		t.Fatal("cannot dissolve the second group")
 	}
 	a.focusPane(session("e"))
+	a.Notify()
 	tt.Frame()
 	// One remaining split still has an entry while a standalone view without a tab shows.
 	if _, ok := headerButton(tt, "Conversation e"); ok {
@@ -257,6 +265,7 @@ func TestWorkspaceGroupReturnAndRemovedFocus(t *testing.T) {
 	if !a.panes.Detach(session("b")) {
 		t.Fatal("cannot detach the remembered pane")
 	}
+	a.Notify()
 	tt.Frame()
 	pressWorkspaceGroup(t, tt, 1)
 	if a.panes.Active != session("a") || a.Sidebar.Selected != "a" || a.panes.Group(a.panes.Active) < 0 {
@@ -277,6 +286,7 @@ func TestWorkspaceGroupsScrollInNarrowHeader(t *testing.T) {
 	}
 	a.NavOpen = false
 	a.focusPane(session("b"))
+	a.Notify()
 	tt.Frame()
 	settle(tt)
 	tt.Frame()
@@ -284,7 +294,7 @@ func TestWorkspaceGroupsScrollInNarrowHeader(t *testing.T) {
 	if !ok {
 		t.Fatal("no first group button in narrow header")
 	}
-	tt.Scroll(first.Bounds.X+first.Bounds.W/2, first.Bounds.Y+first.Bounds.H/2, 2000, 0)
+	tt.Scroll(ui.Point{X: first.Bounds.X + first.Bounds.W/2, Y: first.Bounds.Y + first.Bounds.H/2}, 2000, 0)
 	settle(tt)
 	tt.Frame()
 	last, ok := headerButton(tt, i18n.In("en", "pane_group", "number", 8))
@@ -312,8 +322,8 @@ func TestSidebarSelectionBesideRunningTab(t *testing.T) {
 	a.focusPane(session("a"))
 	// Open already, as ⌘T, an earlier click or restored tabs leave it.
 	a.panes.Keep(session("a"))
-	tt := ui.NewTesterWith(a.View, 1280, 820, opaque)
-	tt.SetLocale("en")
+	tt := uitest.New(a.View, 1280, 820, 1, "en", opaque)
+	t.Cleanup(tt.Close)
 	settle(tt)
 	row, ok := ui.AccessInfo{}, false
 	for _, info := range tt.AccessAll() {
@@ -324,7 +334,7 @@ func TestSidebarSelectionBesideRunningTab(t *testing.T) {
 	if !ok {
 		t.Fatal("no sidebar row for the idle conversation")
 	}
-	tt.ClickAt(row.Bounds.X+row.Bounds.W/2, row.Bounds.Y+row.Bounds.H/2)
+	tt.ClickAt(ui.Point{X: row.Bounds.X + row.Bounds.W/2, Y: row.Bounds.Y + row.Bounds.H/2})
 	tt.Frame()
 	tt.Frame()
 	showsIdle := func(when string) {
@@ -337,10 +347,10 @@ func TestSidebarSelectionBesideRunningTab(t *testing.T) {
 		}
 	}
 	showsIdle("sidebar click")
-	if b, ok := headerButton(tt, idle.Title); !ok || !b.Checked {
+	if b, ok := headerButton(tt, idle.Title); !ok || !b.Selected {
 		t.Fatalf("the clicked conversation is not the shown tab: %+v", b)
 	}
-	if b, ok := headerButton(tt, running.Title); !ok || b.Checked {
+	if b, ok := headerButton(tt, running.Title); !ok || b.Selected {
 		t.Fatalf("the kept running tab: %+v", b)
 	}
 	// Background projections replace the data while the reply runs.
@@ -349,6 +359,7 @@ func TestSidebarSelectionBesideRunningTab(t *testing.T) {
 		next.Updated = next.Updated.Add(time.Second)
 		other := *idle
 		a.ApplyData(&viewmodel.Data{Workspace: &viewmodel.Workspace{}, Unassigned: []*viewmodel.Conversation{&next, &other}})
+		a.Notify()
 		settle(tt)
 	}
 	showsIdle("background update")
@@ -357,7 +368,7 @@ func TestSidebarSelectionBesideRunningTab(t *testing.T) {
 	}
 	// Closing the open tab that does not show leaves the selection.
 	b, _ := headerButton(tt, running.Title)
-	tt.RightClickAt(b.Bounds.X+b.Bounds.W/2, b.Bounds.Y+b.Bounds.H/2)
+	tt.RightClickAt(ui.Point{X: b.Bounds.X + b.Bounds.W/2, Y: b.Bounds.Y + b.Bounds.H/2})
 	tt.Frame()
 	if err := tt.ChooseMenuItem(i18n.In("en", "close")); err != nil {
 		t.Fatal(err)
@@ -371,7 +382,7 @@ func TestSidebarSelectionBesideRunningTab(t *testing.T) {
 	if _, ok := headerButton(tt, running.Title); ok {
 		t.Fatal("the closed running tab is still in the band")
 	}
-	if b, ok := headerButton(tt, idle.Title); !ok || !b.Checked {
+	if b, ok := headerButton(tt, idle.Title); !ok || !b.Selected {
 		t.Fatalf("the single open tab is not shown: %+v", b)
 	}
 }
@@ -408,8 +419,8 @@ func TestSidebarClicksOpenTabs(t *testing.T) {
 	a := NewLive(data(viewmodel.Idle, "a", "b", "c"))
 	a.Sidebar.Selected = "a"
 	a.focusPane(session("a"))
-	tt := ui.NewTesterWith(a.View, 1280, 820, opaque)
-	tt.SetLocale("en")
+	tt := uitest.New(a.View, 1280, 820, 1, "en", opaque)
+	t.Cleanup(tt.Close)
 	settle(tt)
 	open := func(want ...string) {
 		t.Helper()
@@ -423,7 +434,7 @@ func TestSidebarClicksOpenTabs(t *testing.T) {
 	}
 	shownTab := func(id string) {
 		t.Helper()
-		if b, ok := headerButton(tt, "Conversation "+id); !ok || !b.Checked || a.Sidebar.Selected != id || a.panes.Active != session(id) {
+		if b, ok := headerButton(tt, "Conversation "+id); !ok || !b.Selected || a.Sidebar.Selected != id || a.panes.Active != session(id) {
 			t.Fatalf("%q is not the shown tab: %+v, selected %q, active %v", id, b, a.Sidebar.Selected, a.panes.Active)
 		}
 	}
@@ -438,7 +449,7 @@ func TestSidebarClicksOpenTabs(t *testing.T) {
 	clickRow := func(id string) {
 		t.Helper()
 		row := sidebarRow(t, tt, "Conversation "+id)
-		tt.ClickAt(row.Bounds.X+row.Bounds.W/2, row.Bounds.Y+row.Bounds.H/2)
+		tt.ClickAt(ui.Point{X: row.Bounds.X + row.Bounds.W/2, Y: row.Bounds.Y + row.Bounds.H/2})
 		settle(tt)
 	}
 	tabMenu := func(id string) []string {
@@ -447,7 +458,7 @@ func TestSidebarClicksOpenTabs(t *testing.T) {
 		if !ok {
 			t.Fatalf("no tab %q", id)
 		}
-		tt.RightClickAt(b.Bounds.X+b.Bounds.W/2, b.Bounds.Y+b.Bounds.H/2)
+		tt.RightClickAt(ui.Point{X: b.Bounds.X + b.Bounds.W/2, Y: b.Bounds.Y + b.Bounds.H/2})
 		tt.Frame()
 		return tt.Menu()
 	}
@@ -463,7 +474,7 @@ func TestSidebarClicksOpenTabs(t *testing.T) {
 	clickRow("a")
 	open("a", "b")
 	shownTab("a")
-	if b, ok := headerButton(tt, "Conversation b"); !ok || b.Checked {
+	if b, ok := headerButton(tt, "Conversation b"); !ok || b.Selected {
 		t.Fatalf("returning to a lost b's tab: %+v", b)
 	}
 	if items := tabMenu("b"); !slices.Equal(items, []string{i18n.In("en", "close")}) {
@@ -472,6 +483,7 @@ func TestSidebarClicksOpenTabs(t *testing.T) {
 	tt.CloseMenu()
 	// Closing the shown, running tab shows its neighbour; the reply runs on.
 	a.ApplyData(data(viewmodel.Running, "a", "b", "c"))
+	a.Notify()
 	settle(tt)
 	tabMenu("a")
 	if err := tt.ChooseMenuItem(i18n.In("en", "close")); err != nil {
@@ -491,6 +503,7 @@ func TestSidebarClicksOpenTabs(t *testing.T) {
 	settle(tt)
 	for range 3 {
 		a.ApplyData(data(viewmodel.Running, "a", "b", "c"))
+		a.Notify()
 		settle(tt)
 	}
 	open()
@@ -501,6 +514,7 @@ func TestSidebarClicksOpenTabs(t *testing.T) {
 	// The shown conversation goes: the window falls back to another, which
 	// is not opened.
 	a.ApplyData(data(viewmodel.Running, "a", "c"))
+	a.Notify()
 	settle(tt)
 	if a.Sidebar.Selected == "b" || a.Sidebar.Selected == "" {
 		t.Fatalf("no fallback selection: %q", a.Sidebar.Selected)
@@ -521,10 +535,11 @@ func TestDraftTabBecomesSession(t *testing.T) {
 	}})
 	a.OpenConversation("a")
 	a.OpenConversation("draft/1")
-	tt := ui.NewTesterWith(a.View, 1280, 820, opaque)
-	tt.SetLocale("en")
+	tt := uitest.New(a.View, 1280, 820, 1, "en", opaque)
+	t.Cleanup(tt.Close)
 	settle(tt)
 	a.ReplaceConversationID("draft/1", "created")
+	a.Notify()
 	settle(tt)
 	want := []panes.Target{session("a"), session("created")}
 	if !slices.Equal(a.panes.Kept, want) || !slices.Equal(a.panes.order, want) || a.panes.Active != session("created") {
@@ -543,7 +558,7 @@ func TestHeaderTabsOpen(t *testing.T) {
 		if !ok {
 			t.Fatalf("no tab %q", title)
 		}
-		tt.RightClickAt(b.Bounds.X+b.Bounds.W/2, b.Bounds.Y+b.Bounds.H/2)
+		tt.RightClickAt(ui.Point{X: b.Bounds.X + b.Bounds.W/2, Y: b.Bounds.Y + b.Bounds.H/2})
 		tt.Frame()
 		if err := tt.ChooseMenuItem(i18n.In("en", item)); err != nil {
 			t.Fatal(err)
@@ -554,6 +569,7 @@ func TestHeaderTabsOpen(t *testing.T) {
 	show := func(id string) {
 		t.Helper()
 		a.OpenConversation(id)
+		a.Notify()
 		tt.Frame()
 		tt.Frame()
 	}
@@ -566,7 +582,7 @@ func TestHeaderTabsOpen(t *testing.T) {
 	if _, ok := headerButton(tt, "Conversation e"); !ok {
 		t.Fatal("the open tab left when another conversation showed")
 	}
-	if b, ok := headerButton(tt, "Conversation f"); !ok || !b.Checked {
+	if b, ok := headerButton(tt, "Conversation f"); !ok || !b.Selected {
 		t.Fatalf("the opened tab is not shown: %+v", b)
 	}
 	// The tabs are in the order they opened: the groups, then e, then f.
@@ -601,7 +617,7 @@ func TestHeaderTabsOpen(t *testing.T) {
 	// it, a group's, shows; the session stays.
 	// Choosing the tab puts the focus in the conversation.
 	b, _ := headerButton(tt, "Conversation f")
-	tt.ClickAt(b.Bounds.X+b.Bounds.W/2, b.Bounds.Y+b.Bounds.H/2)
+	tt.ClickAt(ui.Point{X: b.Bounds.X + b.Bounds.W/2, Y: b.Bounds.Y + b.Bounds.H/2})
 	tt.Frame()
 	tt.Key(ui.Cmd, ui.KeyW)
 	tt.Frame()
@@ -622,6 +638,7 @@ func TestHeaderTabsDragToReorder(t *testing.T) {
 	a.Data.Unassigned = append(a.Data.Unassigned, &viewmodel.Conversation{ID: "f", Title: "Conversation f"})
 	for _, id := range []string{"e", "f"} {
 		a.OpenConversation(id)
+		a.Notify()
 		tt.Frame()
 		tt.Frame()
 	}
@@ -651,13 +668,13 @@ func TestHeaderTabsDragToReorder(t *testing.T) {
 		if after {
 			to = d.Bounds.X + d.Bounds.W*3/4
 		}
-		tt.Press(x, y)
+		tt.PressButton(ui.Point{X: x, Y: y}, 0, 1)
 		tt.Frame()
 		for _, step := range []float32{x + (to-x)/4, x + (to-x)/2, to} {
-			tt.Move(step, y)
+			tt.MoveTo(ui.Point{X: step, Y: y})
 			tt.Frame()
 		}
-		tt.Release(to, y)
+		tt.ReleaseButton(ui.Point{X: to, Y: y}, 0)
 		tt.Frame()
 		tt.Frame()
 	}
@@ -679,7 +696,7 @@ func TestHeaderTabsDragToReorder(t *testing.T) {
 	}
 	// The drags chose no tab; a click still does.
 	b, _ := headerButton(tt, "Conversation e")
-	tt.ClickAt(b.Bounds.X+b.Bounds.W/2, b.Bounds.Y+b.Bounds.H/2)
+	tt.ClickAt(ui.Point{X: b.Bounds.X + b.Bounds.W/2, Y: b.Bounds.Y + b.Bounds.H/2})
 	tt.Frame()
 	tt.Frame()
 	if a.panes.Active != session("e") {
@@ -693,8 +710,8 @@ func TestHeaderTabsDragToSplit(t *testing.T) {
 			{ID: "a", Title: "Conversation a"}, {ID: "b", Title: "Conversation b"},
 		},
 	}}}, TestHarnessAssembly())
-	tt := ui.NewTesterWith(a.View, 1360, 820, opaque)
-	tt.SetLocale("en")
+	tt := uitest.New(a.View, 1360, 820, 1, "en", opaque)
+	t.Cleanup(tt.Close)
 	tt.SetScale(0.25)
 	frame := func() { tt.Frame(); tt.Frame() }
 	header := func(label string) ui.AccessInfo {
@@ -710,6 +727,7 @@ func TestHeaderTabsDragToSplit(t *testing.T) {
 	a.KeepWorkspaceTerminal(term.ID)
 	for _, id := range []string{"a", "b", "a"} {
 		a.OpenConversation(id)
+		a.Notify()
 		frame()
 	}
 
@@ -724,6 +742,7 @@ func TestHeaderTabsDragToSplit(t *testing.T) {
 		t.Fatalf("dropped conversation tab: %v", got)
 	}
 	a.OpenWorkspaceTerminal(term.ID, "Shell")
+	a.Notify()
 	frame()
 	dragTo(t, tt, header(i18n.In("en", "pane_group", "number", 1)), 1230, 400, nil)
 	if a.panes.Group(term) >= 0 || len(a.panes.Groups) != 1 || a.panes.Active != term {
@@ -741,17 +760,16 @@ func TestHeaderTabsDragToSplit(t *testing.T) {
 func TestCloseWithoutTabKeepsPaneKeys(t *testing.T) {
 	a := New(preview.Load())
 	reached := 0
-	tt := ui.NewTesterWith(func(c *ui.Context) {
+	tt := uitest.New(func(c *ui.Context) {
 		a.View(c)
-		if c.Shortcut(CloseFocused.Mods, CloseFocused.Key) {
-			reached++
-		}
-	}, 1280, 820, opaque)
-	tt.SetLocale("en")
+		ui.Shortcut(CloseFocused.Mods, CloseFocused.Key, func() { reached++ })
+	}, 1280, 820, 1, "en", opaque)
+	t.Cleanup(tt.Close)
 	tt.Frame()
 	shown := session(preview.Big)
 	a.panes.Kept = nil
 	a.OpenConversation(preview.Big)
+	a.Notify()
 	tt.Frame()
 	status := a.Data.Find(preview.Big).Status
 	click(t, tt, i18n.In("en", "composer"))
@@ -780,9 +798,11 @@ func TestCloseWithoutTabKeepsPaneKeys(t *testing.T) {
 func TestForgetSessionOnlyOnDeletion(t *testing.T) {
 	a, tt := workspaceGroupsFixture(t, 1280, Assembly{})
 	a.OpenConversation("e")
+	a.Notify()
 	tt.Frame()
 	a.Data.Projects[0].Conversations = slices.DeleteFunc(a.Data.Projects[0].Conversations, func(cv *viewmodel.Conversation) bool { return cv.ID == "e" || cv.ID == "b" })
 	a.OpenConversation("a")
+	a.Notify()
 	tt.Frame()
 	tt.Frame()
 	saved := func() []panes.Target {
@@ -797,6 +817,7 @@ func TestForgetSessionOnlyOnDeletion(t *testing.T) {
 	}
 	a.ForgetSession("e")
 	a.ForgetSession("b")
+	a.Notify()
 	tt.Frame()
 	if p := a.prefs(); slices.Contains(p.Tabs, session("e")) || slices.Contains(p.TabOrder, session("e")) || slices.Contains(saved(), session("b")) {
 		t.Fatalf("a deleted session kept its place: tabs %v, order %v, panes %v", p.Tabs, p.TabOrder, saved())

@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package desktop
 
 import (
@@ -35,11 +33,13 @@ func TestHooksUseDesktopWithoutProject(t *testing.T) {
 	}
 	saves := 0
 	state.SaveHooks = func(settings.HookSettings) bool { saves++; return true }
-	tester := ui.NewTester(func(c *ui.Context) {
+	tester := ui.NewTester(func() {
+		c := ui.Current()
 		i18n.Bind(c, testCatalog)
 		theme.Apply(c, "", theme.Dark)
 		settings.Page(c, state, nil, settings.Look{})
 	}, 940, 700)
+	t.Cleanup(tester.Close)
 	tester.SetLocale("zh-CN")
 	tester.Frame()
 	label := testCatalog.In("zh-CN", "project_host")
@@ -53,9 +53,22 @@ func TestHooksUseDesktopWithoutProject(t *testing.T) {
 	if !p.hook.open || p.hook.binding.target != local {
 		t.Fatal("the empty host did not open its own hook editor")
 	}
-	p.hook.script.Command = "make"
+	command := testCatalog.In("zh-CN", "hooks_command")
+	field, found := tester.AccessByRole(ui.RoleTextField, command)
+	if !found || field.Disabled {
+		t.Fatalf("missing enabled input: %+v", field)
+	}
+	tester.ClickAt(ui.Point{X: field.Bounds.X + 10, Y: field.Bounds.Y + 10})
+	tester.Type("ma")
 	state.Hooks.Revision++
+	state.Refresh()
 	tester.Frame()
+	tester.Type("ke")
+	tester.Frame()
+	field, found = tester.AccessByRole(ui.RoleTextField, command)
+	if !found || !field.Focused || field.Value != "make" || p.hook.script.Command != "make" {
+		t.Fatalf("refresh interrupted editing: %+v", field)
+	}
 	closeLabel := testCatalog.In("zh-CN", "close")
 	var submit ui.AccessInfo
 	for _, element := range tester.AccessAll() {
@@ -66,10 +79,16 @@ func TestHooksUseDesktopWithoutProject(t *testing.T) {
 	if submit.Bounds.W == 0 {
 		t.Fatal("the hook editor has no submit button")
 	}
-	tester.ClickAt(submit.Bounds.X+submit.Bounds.W/2, submit.Bounds.Y+submit.Bounds.H/2)
+	tester.ClickAt(ui.Point{X: submit.Bounds.X + submit.Bounds.W/2, Y: submit.Bounds.Y + submit.Bounds.H/2})
 	tester.Frame()
 	if saves != 0 || !p.hook.open {
 		t.Fatal("the stale hook editor submitted or discarded its draft")
+	}
+	state.ManagedNode = remote.Node
+	state.Refresh()
+	tester.Frame()
+	if _, ok := tester.AccessByRole(ui.RoleTextField, command); ok || p.hook.open || saves != 0 {
+		t.Fatal("old hook editor survived the target switch")
 	}
 }
 

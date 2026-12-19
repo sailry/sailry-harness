@@ -1,8 +1,7 @@
-//go:build !mygo1
-
 package settings
 
 import (
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/kit"
@@ -34,19 +33,19 @@ func general(c *ui.Context, m *Model) {
 				kit.Row(c, "power", power, i18n.T(c, m.ExecutionSettingsStatus), nil)
 				return
 			}
-			if settingSwitch(c, "power", power, i18n.T(c, "power_prevent_sleep_description"), &m.Power.Draft, m.Power.Pending) {
+			Switch(c, "power", power, i18n.T(c, "power_prevent_sleep_description"), &m.Power.Draft, m.Power.Pending).OnChange(func() {
 				if m.SavePower != nil {
 					m.SavePower()
 				} else {
 					report(c, m.Power.Commit(), powerMessages)
 				}
-			}
+			})
 		})
 	})
 	kit.Group(c, "notifications", i18n.T(c, "settings_notifications"), "", nil, func() {
 		kit.Card(c, func() {
 			for i, key := range notifications {
-				kit.SwitchRow(c, key, i18n.T(c, key), i18n.T(c, key+"_description"), &m.Notify[i])
+				kit.SwitchRow(c, key, i18n.T(c, key), i18n.T(c, key+"_description"), bind(&m.Notify[i]))
 			}
 			var seconds []string
 			for _, s := range ToastSeconds {
@@ -65,22 +64,22 @@ func telemetry(c *ui.Context, m *Model) {
 	t := &m.Telemetry
 	kit.Group(c, "telemetry", i18n.T(c, "telemetry_title"), "", nil, func() {
 		kit.Card(c, func() {
-			if settingSwitch(c, "errors", i18n.T(c, "telemetry_errors"), i18n.T(c, "telemetry_errors_description"), &t.Draft.Errors, t.Pending) {
+			Switch(c, "errors", i18n.T(c, "telemetry_errors"), i18n.T(c, "telemetry_errors_description"), &t.Draft.Errors, t.Pending).OnChange(func() {
 				if m.SaveTelemetry != nil {
 					m.SaveTelemetry()
 				} else {
 					report(c, t.Commit(), telemetryMessages)
 				}
-			}
-			if settingSwitch(c, "metrics", i18n.T(c, "telemetry_metrics"), i18n.T(c, "telemetry_metrics_description"), &t.Draft.Metrics, t.Pending) {
+			})
+			Switch(c, "metrics", i18n.T(c, "telemetry_metrics"), i18n.T(c, "telemetry_metrics_description"), &t.Draft.Metrics, t.Pending).OnChange(func() {
 				if m.SaveTelemetry != nil {
 					m.SaveTelemetry()
 				} else {
 					report(c, t.Commit(), telemetryMessages)
 				}
-			}
+			})
 			kit.Row(c, "identity", i18n.T(c, "telemetry_identity"), "", func() {
-				kit.SecondaryBusy(c.Key("reset"), i18n.T(c, "telemetry_reset_action"), m.Busy[BusyTelemetry]).Height(28).PaddingX(10).Disabled(m.Live && (m.ResetTelemetry == nil || t.Pending)).OnClick(func() {
+				kit.SecondaryBusy(c, i18n.T(c, "telemetry_reset_action"), m.Busy[BusyTelemetry]).Key("reset").Style(style.Height(28), style.PaddingX(10)).Disabled(m.Live && (m.ResetTelemetry == nil || t.Pending)).OnClick(func() {
 					if m.ResetTelemetry != nil {
 						m.ResetTelemetry()
 					} else {
@@ -91,10 +90,10 @@ func telemetry(c *ui.Context, m *Model) {
 			kit.Row(c, "support", i18n.T(c, "telemetry_support"), "", func() {
 				if m.RecentDiagnostic != nil && t.Saved.Errors {
 					if at, send := m.RecentDiagnostic(); send != nil {
-						kit.Secondary(c.Key("incident"), i18n.T(c, "telemetry_send_incident", "time", at.Format("15:04:05"))).Disabled(t.Pending).OnClick(send)
+						kit.Secondary(c, i18n.T(c, "telemetry_send_incident", "time", at.Format("15:04:05"))).Key("incident").Disabled(t.Pending).OnClick(send)
 					}
 				}
-				kit.SecondaryBusy(c.Key("send"), i18n.T(c, "telemetry_send_action"), m.Busy[BusyDiagnostics]).Height(28).PaddingX(10).Disabled(m.Live && (m.SendDiagnostics == nil || t.Pending)).OnClick(func() {
+				kit.SecondaryBusy(c, i18n.T(c, "telemetry_send_action"), m.Busy[BusyDiagnostics]).Key("send").Style(style.Height(28), style.PaddingX(10)).Disabled(m.Live && (m.SendDiagnostics == nil || t.Pending)).OnClick(func() {
 					if m.SendDiagnostics != nil {
 						m.SendDiagnostics()
 					} else {
@@ -103,25 +102,20 @@ func telemetry(c *ui.Context, m *Model) {
 				})
 			})
 		})
-		ui.Text(c, i18n.T(c, "telemetry_excludes")).FontSize(kit.CaptionFont).LineHeight(1.45).Padding(8, 4, 0, 4).TextColor(p.Description())
+		ui.Text(i18n.T(c, "telemetry_excludes")).Style(style.FontSize(kit.CaptionFont), style.LineHeight(1.45), style.Padding(8, 4, 0, 4), style.TextColor(p.Description()))
 	})
 }
 
 // small is Kit's small outline button.
 func small(c *ui.Context, key any, label string) ui.Element {
-	return kit.Secondary(c.Key(key), label).Height(28).PaddingX(10)
+	return kit.Secondary(c, label).Key(key).Style(style.Height(28), style.PaddingX(10))
 }
 
 // Switch uses the standard row composition while a revisioned save owns the
 // draft, so another toggle cannot race that save.
-func Switch(c *ui.Context, key any, title, description string, on *bool, pending bool) bool {
-	changed := false
-	kit.Row(c, key, title, description, func() { changed = ui.Switch(c.Key("switch"), on).Label(title).Disabled(pending).Changed() })
-	return changed
-}
-
-func settingSwitch(c *ui.Context, key any, title, description string, on *bool, pending bool) bool {
-	return Switch(c, key, title, description, on, pending)
+func Switch(c *ui.Context, key any, title, description string, on *bool, pending bool) ui.Element {
+	value := ui.NewSignal(*on)
+	return kit.SwitchRow(c, key, title, description, value).Disabled(pending).OnChange(func() { *on = value.Peek() })
 }
 
 // labels translates i18n keys.
@@ -133,45 +127,29 @@ func labels(c *ui.Context, keys []string) []string {
 	return out
 }
 
-// choose is a Row with a Select of options by index; width is the
-// select's (Row's div().w_48() and the like). It reports a new choice.
-func choose(c *ui.Context, key any, title, description string, chosen *int, options []string, width float32) bool {
-	changed := false
-	kit.Row(c, key, title, description, func() {
-		changed = pick(c, key, title, chosen, options, false).Width(width).Changed()
-	})
-	return changed
+func choose(c *ui.Context, key any, title, description string, chosen *int, options []string, width float32) {
+	kit.Row(c, key, title, description, func() { Pick(c, key, title, chosen, options, false).Style(style.Width(width), style.MinWidth(0)) })
 }
 
-// pick is a Select of options by index. Its Changed reports a new choice
-// through the element it returns (see picked).
-func pick(c *ui.Context, key any, title string, chosen *int, options []string, disabled bool) picked {
+// Pick builds an indexed select for a settings page. OnChange runs after the index is updated.
+func Pick(c *ui.Context, key any, title string, chosen *int, options []string, disabled bool) ui.Element {
 	cur := ""
 	if *chosen >= 0 && *chosen < len(options) {
 		cur = options[*chosen]
 	}
-	b, changed := kit.Select(c.Key(key), "setting-"+title, title, &cur, options, disabled)
-	if changed {
+	selected := ui.NewSignal(cur)
+	b := kit.Select(c, "setting-"+title, title, selected, options, disabled).Key(key)
+	ui.Watch(selected.Get, func(v, prev string) {
+		if v == cur && *chosen >= 0 && *chosen < len(options) && options[*chosen] == v {
+			return
+		}
 		for i, o := range options {
-			if o == cur {
+			if v == o && *chosen != i {
 				*chosen = i
+				b.SetChanged()
+				return
 			}
 		}
-	}
-	return picked{b, changed}
+	})
+	return b
 }
-
-// Pick builds an indexed select for a settings page.
-func Pick(c *ui.Context, key any, title string, chosen *int, options []string, disabled bool) picked {
-	return pick(c, key, title, chosen, options, disabled)
-}
-
-// picked is a Select's trigger and whether the user chose anew.
-type picked struct {
-	ui.Element
-	changed bool
-}
-
-func (p picked) Width(w float32) picked { p.Element.Width(w).MinWidth(0); return p }
-func (p picked) Fill() picked           { p.Element.FillWidth().MinWidth(0); return p }
-func (p picked) Changed() bool          { return p.changed }

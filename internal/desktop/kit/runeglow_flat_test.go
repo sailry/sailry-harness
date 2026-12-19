@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package kit
 
 import (
@@ -7,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -20,13 +19,14 @@ func TestRuneglowFaceMatchesClip(t *testing.T) {
 		shape := "clover"
 		face := BotFaceEyes
 		r := ui.Rect{X: 6, Y: 5, W: 24, H: 24}
-		view := ui.NewTesterWith(func(c *ui.Context) {
-			ui.Box(c).Size(74, 74).Draw(func(p *ui.Painter, _ ui.Rect) {
+		var surface ui.Element
+		view := ui.NewTesterWith(func() {
+			surface = ui.Box().Style(s.Size(74, 74)).Draw(func(p *ui.Painter, _ ui.Rect) {
 				mode := face
 				if reference {
 					mode = BotFaceNone
 				}
-				drawRuneglowFlat(p, r, &sim, pose, shape, ui.Hex("#456789"), runeglowDarkInk, mode, 0.65, 0.35)
+				drawRuneglowFlat(p, r, &sim, pose, shape, s.Hex("#456789"), runeglowDarkInk, mode, 0.65, 0.35)
 				if reference {
 					preset := runeglowPresets[shape]
 					s := float64(r.W) / 100
@@ -37,6 +37,7 @@ func TestRuneglowFaceMatchesClip(t *testing.T) {
 				}
 			})
 		}, 74, 74, ui.TesterOptions{})
+		t.Cleanup(view.Close)
 		view.SetScale(scale)
 		for _, name := range BotAvatarShapes() {
 			shape = name
@@ -48,9 +49,11 @@ func TestRuneglowFaceMatchesClip(t *testing.T) {
 					pose.lookX = float64(j) - 2
 					face = []BotAvatarFace{BotFaceEyes, BotFaceMouth}[j%2]
 					reference = true
+					surface.Repaint()
 					view.Frame()
 					want := bytes.Clone(view.Image().Pix)
 					reference = false
+					surface.Repaint()
 					view.Frame()
 					if !bytes.Equal(want, view.Image().Pix) {
 						t.Fatalf("face differs for %s size=%g scale=%g yaw=%g", shape, size, scale, yaw)
@@ -63,24 +66,27 @@ func TestRuneglowFaceMatchesClip(t *testing.T) {
 
 func TestBotAvatarMotionAndPoke(t *testing.T) {
 	newView := func(interactive bool) *ui.Tester {
-		return ui.NewTesterWith(func(c *ui.Context) {
+		return ui.NewTesterWith(func() {
+			c := ui.Current()
 			BotAvatarCustom(c, BotAvatarOptions{Shape: "clover", Size: 48, Interactive: interactive})
 		}, 48, 48, ui.TesterOptions{Now: time.Unix(1, 0), Preferences: ui.Preferences{ReduceMotion: true}})
 	}
 	active, control := newView(true), newView(false)
+	t.Cleanup(active.Close)
+	t.Cleanup(control.Close)
 	rest := bytes.Clone(active.Image().Pix)
-	if active.FramePending() {
+	if motionDue(active) {
 		t.Fatal("reduced motion scheduled animation")
 	}
 	for _, v := range []*ui.Tester{active, control} {
 		v.SetPreferences(ui.Preferences{})
 		v.Advance(100 * time.Millisecond)
 	}
-	if !active.FramePending() || bytes.Equal(rest, active.Image().Pix) || !bytes.Equal(control.Image().Pix, active.Image().Pix) {
+	if !motionDue(active) || bytes.Equal(rest, active.Image().Pix) || !bytes.Equal(control.Image().Pix, active.Image().Pix) {
 		t.Fatal("expected the same running animation before the click")
 	}
 	for _, v := range []*ui.Tester{active, control} {
-		v.ClickAt(24, 24)
+		v.ClickAt(ui.Point{X: 24, Y: 24})
 		v.Advance(550 * time.Millisecond)
 	}
 	if bytes.Equal(active.Image().Pix, control.Image().Pix) {
@@ -88,7 +94,7 @@ func TestBotAvatarMotionAndPoke(t *testing.T) {
 	}
 	active.SetPreferences(ui.Preferences{ReduceMotion: true})
 	active.Advance(time.Second)
-	if active.FramePending() || !bytes.Equal(rest, active.Image().Pix) {
+	if motionDue(active) || !bytes.Equal(rest, active.Image().Pix) {
 		t.Fatal("reduced motion did not restore the resting avatar")
 	}
 }
@@ -123,10 +129,10 @@ func TestRuneglowPartialClip(t *testing.T) {
 	pose := restBotPose(BotStateWorking)
 	pose.y, pose.yaw = -26, 0.44
 	paint := func(clip bool) []byte {
-		view := ui.NewTesterWith(func(c *ui.Context) {
-			ui.Box(c).Size(64, 64).Draw(func(p *ui.Painter, _ ui.Rect) {
+		view := ui.NewTesterWith(func() {
+			ui.Box().Style(s.Size(64, 64)).Draw(func(p *ui.Painter, _ ui.Rect) {
 				draw := func() {
-					drawRuneglowFlat(p, ui.Rect{X: 8, Y: 22, W: 40, H: 40}, &sim, pose, "mech", ui.Hex("#456789"), runeglowDarkInk, BotFaceEyes, 0.65, 0.35)
+					drawRuneglowFlat(p, ui.Rect{X: 8, Y: 22, W: 40, H: 40}, &sim, pose, "mech", s.Hex("#456789"), runeglowDarkInk, BotFaceEyes, 0.65, 0.35)
 				}
 				if clip {
 					p.Clip(ui.Rect{W: 64, H: 22}, 0, draw)
@@ -135,6 +141,7 @@ func TestRuneglowPartialClip(t *testing.T) {
 				}
 			})
 		}, 64, 64, ui.TesterOptions{})
+		defer view.Close()
 		img := view.Image()
 		return bytes.Clone(img.Pix[:22*img.Stride])
 	}
@@ -143,7 +150,7 @@ func TestRuneglowPartialClip(t *testing.T) {
 	}
 }
 
-// Frame may repaint an animation several times at the same timestamp;
+// Repaint forces the paused and repeated drawing paths through the renderer.
 // Advance runs the refreshes due in one nominal 30 Hz interval.
 func BenchmarkBotAvatarCustom(b *testing.B) {
 	for _, tc := range []struct {
@@ -160,23 +167,27 @@ func BenchmarkBotAvatarCustom(b *testing.B) {
 	} {
 		b.Run(tc.name, func(b *testing.B) {
 			var paints int
-			view := ui.NewTesterWith(func(c *ui.Context) {
-				BotAvatarCustom(c, tc.opts).DrawOver(func(p *ui.Painter, _ ui.Rect) {
+			var avatar ui.Element
+			view := ui.NewTesterWith(func() {
+				c := ui.Current()
+				avatar = BotAvatarCustom(c, tc.opts).DrawOver(func(p *ui.Painter, _ ui.Rect) {
 					paints++
 					if !tc.opts.Paused {
 						p.AnimationFrameRate(30)
 					}
 				})
-			}, int(tc.opts.Size), int(tc.opts.Size), ui.TesterOptions{Now: time.Unix(1, 0)})
+			}, tc.opts.Size, tc.opts.Size, ui.TesterOptions{Now: time.Unix(1, 0)})
+			b.Cleanup(view.Close)
 			view.SetScale(2)
 			view.Frame()
 			paints = 0
 			b.ReportAllocs()
 			for b.Loop() {
 				if tc.step == 0 {
+					avatar.Repaint()
 					view.Frame()
 				} else {
-					view.Advance(tc.step)
+					view.Advance(tc.step - testerFrame)
 				}
 			}
 			b.ReportMetric(float64(paints)/float64(b.N), "paints/op")
@@ -185,15 +196,17 @@ func BenchmarkBotAvatarCustom(b *testing.B) {
 }
 
 func TestWorkingAvatarFollowsWindowVisibility(t *testing.T) {
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		BotAvatarCustom(c, BotAvatarOptions{Shape: "clover", Size: 24, State: BotStateWorking})
 	}, 60, 60)
+	t.Cleanup(tt.Close)
 	tt.SetWindowActive(false)
 	for _, hidden := range []bool{false, true, false} {
 		tt.SetWindowHidden(hidden)
 		tt.Advance(100 * time.Millisecond)
-		if tt.FramePending() == hidden {
-			t.Fatalf("hidden=%v pending=%v", hidden, tt.FramePending())
+		if motionDue(tt) == hidden {
+			t.Fatalf("hidden=%v pending=%v", hidden, motionDue(tt))
 		}
 	}
 }
@@ -205,11 +218,13 @@ func TestBotRestPathsMatchDirectDrawing(t *testing.T) {
 	var rect ui.Rect
 	var shape string
 	var pose botPose
-	view := ui.NewTester(func(c *ui.Context) {
-		ui.Box(c).Fill().Background(ui.Hex("#403624")).Draw(func(p *ui.Painter, _ ui.Rect) {
-			drawRuneglowFlat(p, rect, sim, pose, shape, ui.Hex("#456789"), runeglowDarkInk, BotFaceEyes, 0.65, 0.35)
+	var surface ui.Element
+	view := ui.NewTester(func() {
+		surface = ui.Box().Style(s.Size(s.Fill), s.Background(s.Hex("#403624"))).Draw(func(p *ui.Painter, _ ui.Rect) {
+			drawRuneglowFlat(p, rect, sim, pose, shape, s.Hex("#456789"), runeglowDarkInk, BotFaceEyes, 0.65, 0.35)
 		})
 	}, 60, 60)
+	t.Cleanup(view.Close)
 	for _, scale := range []float32{1, 1.25, 2} {
 		view.SetScale(scale)
 		for _, name := range BotAvatarShapes() {
@@ -219,9 +234,11 @@ func TestBotRestPathsMatchDirectDrawing(t *testing.T) {
 				for _, state := range []BotAvatarState{BotStateDefault, BotStateWorking, BotStateDefault} {
 					pose = restBotPose(state)
 					sim = &direct
+					surface.Repaint()
 					view.Frame()
 					want := bytes.Clone(view.Image().Pix)
 					sim = &cached
+					surface.Repaint()
 					view.Frame()
 					if !bytes.Equal(want, view.Image().Pix) {
 						t.Fatalf("cached avatar differs for %s at scale=%g, rect=%v, state=%s", name, scale, rect, state)

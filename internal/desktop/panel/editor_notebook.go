@@ -1,10 +1,9 @@
-//go:build !mygo1
-
 package panel
 
 import (
 	"strings"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
@@ -29,7 +28,7 @@ func (pr *Project) notebookEditorPreview(c *ui.Context, path string, own bool) {
 		empty(c, icons.File, "notebook_empty")
 		return
 	}
-	ui.Scroll(c.Key("notebook")).Bind(state.focusFor(own)).TrackScroll(scroll(&item.text, own)).Grow(1).MinHeight(0).Padding(12).Gap(12).Children(func() {
+	scrollBox := ui.ScrollView().Key("notebook").TrackScroll(scroll(&item.text, own)).Style(style.Grow(1), style.MinHeight(0), style.Padding(12), style.Gap(12)).Children(func() {
 		if page == nil || page.Loading && len(page.Cells) == 0 {
 			kit.Skeleton(c, kit.SkeletonProps{Height: 48})
 			return
@@ -37,37 +36,38 @@ func (pr *Project) notebookEditorPreview(c *ui.Context, path string, own bool) {
 		palette := theme.Of(c)
 		for _, cell := range page.Cells {
 			label := i18n.T(c, "notebook_cell", "number", cell.Index+1)
-			ui.Column(c.Key(cell.Index)).Gap(8).Padding(12).Border(1, palette.Border).Radius(palette.Radius).Children(func() {
-				ui.Row(c).Gap(8).Children(func() {
-					ui.Text(c, label)
-					ui.Text(c, cell.Kind).FontSize(kit.CaptionFont).TextColor(palette.MutedForeground)
+			ui.Column().Key(cell.Index).Style(style.Gap(8), style.Padding(12), style.BorderWidth(1), style.BorderColor(palette.Border), style.Radius(palette.Radius)).Children(func() {
+				ui.Row().Style(style.Gap(8)).Children(func() {
+					ui.Text(label)
+					ui.Text(cell.Kind).Style(style.FontSize(kit.CaptionFont), style.TextColor(palette.MutedForeground))
 				})
 				if cell.Kind == "markdown" {
 					kit.Markdown(c, cell.Source, kit.MarkdownProps{})
 				} else {
-					notebookEditorCode(c.Key("source"), cell.Source, page.Language, cell.Kind == "code")
+					notebookEditorCode(c, cell.Source, page.Language, cell.Kind == "code")
 				}
-				for index, output := range cell.Outputs {
-					notebookEditorCode(c.Key(index), output, "", false)
+				for _, output := range cell.Outputs {
+					notebookEditorCode(c, output, "", false)
 				}
 				for _, image := range cell.Images {
 					width, height := float32(image.Width), float32(image.Height)
 					if width > 0 && height > 0 {
-						kit.Image(c.Key("image-"+image.ID), image.Source, kit.ImageProps{Contain: true, Variant: kit.ImageBorderless, Alt: label}).MaxWidth(width).MaxHeight(512).AspectRatio(width / height)
+						kit.Image(c, image.Source, kit.ImageProps{Contain: true, Variant: kit.ImageBorderless, Alt: label}).Style(style.MaxWidth(width), style.MaxHeight(512), style.AspectRatio(width/height))
 					}
 				}
 				if cell.Truncated {
-					ui.Text(c, i18n.T(c, "files_content_partial")).FontSize(kit.CaptionFont).TextColor(palette.MutedForeground)
+					ui.Text(i18n.T(c, "files_content_partial")).Style(style.FontSize(kit.CaptionFont), style.TextColor(palette.MutedForeground))
 				}
 			})
 		}
 	})
+	*state.focusFor(own) = scrollBox
 	if page != nil && (page.Failed || page.Next != nil) {
 		label := "notebook_more"
 		if page.Failed {
 			label = "chat_retry"
 		}
-		kit.Ghost(c.Key("notebook-more"), i18n.T(c, label), false).Height(32).FillWidth().Disabled(page.Loading || pr.Actions.ReadNotebook == nil).Children(func() { ui.Text(c, i18n.T(c, label)).FontSize(kit.CaptionFont) }).OnClick(func() {
+		kit.Ghost(c, i18n.T(c, label), false).Style(style.Height(32), style.Width(style.Fill)).Disabled(page.Loading || pr.Actions.ReadNotebook == nil).Children(func() { ui.Text(i18n.T(c, label)).Style(style.FontSize(kit.CaptionFont)) }).OnClick(func() {
 			offset := uint64(0)
 			if page.Next != nil {
 				offset = *page.Next
@@ -83,13 +83,14 @@ func notebookEditorCode(c *ui.Context, source, language string, code bool) {
 	if code {
 		syntax = editor.LanguageNamed(language)
 	}
-	kit.Code(c, ui.Column(c).Height(height).Clip(), source, kit.CodeOptions{Language: syntax, Numbers: true, Bind: func(native *editor.State) {
+	kit.Code(c, ui.Column().Style(style.Height(height), style.Overflow(style.Clip)), source, kit.CodeOptions{Language: syntax, Numbers: true, Bind: func(native *editor.State) {
 		native.ReadOnly, native.FitContent, native.NoScrollbars = true, false, false
 	}})
 }
 
 // A failed draft preview keeps its bytes and returns to their source editor.
 func (pr *Project) EditorNotebookFailed(path string, page *viewmodel.EditorNotebook, draft bool) {
+	defer pr.Refresh()
 	if pr.EditorNotebook(path) != page {
 		return
 	}

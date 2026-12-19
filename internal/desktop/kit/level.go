@@ -1,103 +1,55 @@
-//go:build !mygo1
-
 package kit
 
 import (
 	"math"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
-// capHeight is the height of a UI font's capitals over its size. MyGo's
-// font metrics give the ascent and the descent only; the capitals of the
-// system fonts stand about 0.7 em, and the body of a CJK ideograph has its
-// middle close to theirs.
+// System capitals are about 0.7 em high; ideographs have a similar center.
+// A whole-DIP baseline avoids device-pixel snapping at integer scales.
 const capHeight = 0.7
 
-// capBaseline is how far below a row's middle the baseline of a text of
-// size is for its capitals to stand in the middle: half their height, to a
-// whole DIP, so that no platform's snapping of the baseline to a device
-// pixel moves it at any whole scale.
 func capBaseline(size float32) float32 {
 	return float32(math.Round(float64(capHeight * size / 2)))
 }
 
-// Level puts a single line of text of size in the theme's font level with
-// the icons of the row that centres it, and returns it. MyGo centres the
-// text's line box, the ascent and the descent, whose middle is not the
-// capitals' (the system font's ascent is taller than its capitals by more
-// than the descent), and then snaps the baseline to a device pixel (down
-// with Core Text): the capitals come out most of a DIP below the icons at
-// scale 1 and half of one at scale 2. Level moves the box by the difference
-// between that baseline and the capitals' (capBaseline), with a margin
-// above and its opposite below, which keeps the box's size and the row's
-// height. Label is the element's text, including the fallback fonts its
-// characters require. The line of a ui.RichText is not its text's:
-// LevelSpan levels one.
+// Level centers a label's capitals with the icons of its row.
 func Level(c *ui.Context, e ui.Element, size float32, label string) ui.Element {
-	ascent, descent := spanLine(c, e, ui.Span{Text: label, Size: size}, size)
-	return levelled(e, size, ascent, descent)
+	return levelLine(c, e, size, 0, func() *ui.TextLayout { return c.ShapeText(label, s.FontSize(size), 0) })
 }
 
-// LevelTop is Level for a text that may wrap, in a row aligned to its top
-// whose icons are height/2 from it: the first line is where a centred row
-// of height has its line, and a text of one line makes the row that high.
+// LevelTop aligns a wrapping label's first line with the icons of a row
+// whose first line occupies height DIPs.
 func LevelTop(c *ui.Context, e ui.Element, size, height float32, label string) ui.Element {
-	ascent, descent := spanLine(c, e, ui.Span{Text: label, Size: size}, size)
-	return levelledTop(e, size, height, ascent, descent)
+	return levelLine(c, e, size, height, func() *ui.TextLayout { return c.ShapeText(label, s.FontSize(size), 0) })
 }
 
-// LevelSpan is Level for a single-line ui.RichText of span in a row whose
-// text is of size, as Sweep.Text takes its texts: the span's baseline is
-// where Level puts that text's, so the two read as one line whatever the
-// span's own font and size (a mono detail a DIP smaller). The line is not
-// the span's: spanLine.
+// LevelSpan aligns a single span with a label of size, even if the span's
+// own font and size differ. Its line starts with the theme's strut.
 func LevelSpan(c *ui.Context, e ui.Element, span ui.Span, size float32) ui.Element {
-	ascent, descent := spanLine(c, e, span, c.Theme().FontSize)
-	return levelled(e, size, ascent, descent)
+	return LevelSpanTop(c, e, span, size, 0)
 }
 
-// LevelSpanTop is LevelTop for a ui.RichText of span (LevelSpan).
+// LevelSpanTop is LevelTop for a paragraph made of a span.
 func LevelSpanTop(c *ui.Context, e ui.Element, span ui.Span, size, height float32) ui.Element {
-	ascent, descent := spanLine(c, e, span, c.Theme().FontSize)
-	return levelledTop(e, size, height, ascent, descent)
+	return levelLine(c, e, size, height, func() *ui.TextLayout { return c.ShapeRichText([]ui.Span{span}, s.Attr{}, 0) })
 }
 
-type spanLineKey struct{}
-
-type spanMetrics struct {
-	font            ui.Font
-	span            ui.Span
-	locale          string
-	ascent, descent float32
-}
-
-// spanLine measures the shaped line, including fallback fonts that Font.Metrics
-// cannot see. Plain text starts from its own size; RichText starts from the
-// theme's size, its strut, and grows to fit the span. Keep the geometry on the
-// element so repeated frames do not reshape it or retain old labels globally.
-func spanLine(c *ui.Context, e ui.Element, span ui.Span, baseSize float32) (ascent, descent float32) {
-	t := c.Theme()
-	font := ui.Font{Family: t.Font, Size: baseSize}
-	locale := c.Locale()
-	m := ui.Local(e, spanLineKey{}, func() spanMetrics { return spanMetrics{} })
-	if m.font != font || m.span != span || m.locale != locale {
-		line := ui.ShapeRichText([]ui.Span{span}, font, 0).Lines()[0]
-		m.font, m.span, m.locale = font, span, locale
-		m.ascent, m.descent = line.Baseline, line.Rect.H-line.Baseline
-	}
-	return m.ascent, m.descent
-}
-
-// levelled moves e, whose line has that ascent and descent, for the
-// capitals of a text of size to stand in the middle of the row.
-func levelled(e ui.Element, size, ascent, descent float32) ui.Element {
-	dy := capBaseline(size) - (ascent-descent)/2
-	return e.Margin(dy, 0, -dy, 0)
-}
-
-// levelledTop is levelled in a row of height aligned to its top.
-func levelledTop(e ui.Element, size, height, ascent, descent float32) ui.Element {
-	top := height/2 + capBaseline(size) - ascent
-	return e.Margin(top, 0, max(height-top-ascent-descent, 0), 0)
+// Shape with the window's own text system so fallback fonts contribute to
+// the measured baseline. The style binding lives with the element and only
+// reshapes when the font or locale changes, not on every frame.
+func levelLine(c *ui.Context, e ui.Element, size, height float32, shape func() *ui.TextLayout) ui.Element {
+	return e.Style(s.Dynamic(func() s.Attr {
+		_ = c.Theme()
+		_ = c.Locale()
+		line := shape().Lines[0]
+		if height == 0 {
+			dy := capBaseline(size) - (line.Baseline - line.Height/2)
+			return s.Margin(dy, 0, -dy, 0)
+		}
+		top := height/2 + capBaseline(size) - line.Baseline
+		return s.Margin(top, 0, max(height-top-line.Height, 0), 0)
+	}))
 }

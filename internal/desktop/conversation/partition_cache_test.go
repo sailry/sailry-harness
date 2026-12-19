@@ -1,12 +1,7 @@
-//go:build !mygo1
-
 package conversation
 
 import (
 	"testing"
-
-	"github.com/egoist/mygo/ui"
-	"github.com/sailry/sailry-harness/internal/desktop/theme"
 )
 
 func TestStreamedAnswerReusesOnlyStableToolHistory(t *testing.T) {
@@ -76,13 +71,9 @@ func TestCachedPartitionReplyReusesAndInvalidatesOnMutation(t *testing.T) {
 	expanded := true
 	stripSpeaker := ""
 	var got replySections
-	tester := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c, "", theme.Dark)
-		col := ui.Column(c.Key("reply"))
-		got = cachedPartitionReply(col, blocks, stripSpeaker, expanded)
-	}, 320, 240)
-
-	tester.Frame()
+	var cache replyPartitionCache
+	refresh := func() { got = cache.partition(blocks, stripSpeaker, expanded) }
+	refresh()
 	if len(got.work) != 2 || len(got.work[0].Calls) != 2 || !got.work[0].Calls[1].Running {
 		t.Fatalf("unexpected initial partition: %+v", got)
 	}
@@ -91,7 +82,7 @@ func TestCachedPartitionReplyReusesAndInvalidatesOnMutation(t *testing.T) {
 
 	// Repeated unchanged frames reuse the exact compacted slices.
 	for range 5 {
-		tester.Frame()
+		refresh()
 		if &got.work[0] != firstWork || &got.work[0].Calls[0] != firstCalls {
 			t.Fatal("unchanged frame rebuilt partitioned reply blocks")
 		}
@@ -100,31 +91,31 @@ func TestCachedPartitionReplyReusesAndInvalidatesOnMutation(t *testing.T) {
 	// Changing stripSpeaker invalidates once, then repeated frames reuse cache without cloning.
 	blocks[3].Label = "Alice"
 	stripSpeaker = "Alice"
-	tester.Frame()
+	refresh()
 	strippedWork := &got.work[0]
 	for range 3 {
-		tester.Frame()
+		refresh()
 		if &got.work[0] != strippedWork {
 			t.Fatal("unchanged speaker-stripped frame rebuilt partitioned reply blocks")
 		}
 	}
 	stripSpeaker = ""
 	blocks[3].Label = ""
-	tester.Frame()
+	refresh()
 	firstWork = &got.work[0]
 	firstCalls = &got.work[0].Calls[0]
 
 	// An in-place Call mutation invalidates the cache immediately.
 	blocks[2].Calls[0].Running = false
 	blocks[2].Calls[0].Output = &Output{Text: "done"}
-	tester.Frame()
+	refresh()
 	if got.work[0].Calls[1].Running || got.work[0].Calls[1].Output == nil || got.work[0].Calls[1].Output.Text != "done" {
 		t.Fatalf("in-place call mutation was not observed: %+v", got.work[0].Calls[1])
 	}
 
 	// Folding toggles expanded state and updates the cached sections.
 	expanded = false
-	tester.Frame()
+	refresh()
 	if len(got.work) != 0 || !got.hasWork || len(got.answer) != 1 || got.answer[0].Text != "Answer body" {
 		t.Fatalf("folded partition = %+v", got)
 	}

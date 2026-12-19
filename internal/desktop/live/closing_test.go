@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package live
 
 import (
@@ -16,6 +14,7 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/kit"
 	"github.com/sailry/sailry-harness/internal/desktop/preferences"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
+	"github.com/sailry/sailry-harness/internal/desktop/uitest"
 	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
 	"github.com/sailry/sailry-harness/internal/link"
 	"github.com/sailry/sailry-harness/internal/node/logging"
@@ -25,18 +24,15 @@ import (
 // closeTestWindow drains the runtime's queue in frames that also draw the
 // window's toasts.
 func closeTestWindow(root *Runtime) *ui.Tester {
-	tester := ui.NewTester(func(view *ui.Context) {
+	tester := uitest.New(func(view *ui.Context) {
 		theme.Apply(view, "", theme.Light)
-		root.mu.Lock()
-		queue := root.queue
-		root.queue = nil
-		root.mu.Unlock()
-		for _, apply := range queue {
-			apply(view)
-		}
 		kit.ToastHost(view)
-	}, 800, 600)
-	tester.SetLocale("en")
+		ui.OnFrame(func(ui.Frame) bool {
+			drainRuntimeQueue(root, view)
+			return true
+		})
+	}, 800, 600, 1, "en", ui.TesterOptions{})
+	tester.Frame()
 	return tester
 }
 
@@ -72,6 +68,7 @@ func TestCloseGuard(t *testing.T) {
 				return link.Admission{Receipt: protocol.Receipt{ID: request.ID}, Completion: completion}, nil
 			}
 			window := closeTestWindow(root)
+			defer window.Close()
 			root.SaveDocuments()
 			if !root.SavingDocuments() {
 				t.Fatal("a requested save is not reported before its frame")
@@ -127,6 +124,7 @@ func TestCloseGuard(t *testing.T) {
 				return link.Admission{Receipt: protocol.Receipt{ID: request.ID}, Completion: completion}, nil
 			}
 			window := closeTestWindow(root)
+			defer window.Close()
 			root.SaveDocuments()
 			window.Frame()
 			synctest.Wait()
@@ -141,10 +139,10 @@ func TestCloseGuard(t *testing.T) {
 			if text, dirty := project.panel.FileDraft("b.go"); text != "three\n" || !dirty {
 				t.Fatalf("the second draft changed: %q dirty=%v", text, dirty)
 			}
-			// One toast names both documents.
+			// Count toast roots, not both the status label and its text child.
 			told := 0
-			for _, text := range window.Texts() {
-				if text == i18n.In("en", "files_changed_on_disk") {
+			for _, entry := range window.AccessAll() {
+				if entry.Role == ui.RoleStatus && entry.Name == i18n.In("en", "files_changed_on_disk") {
 					told++
 				}
 			}
@@ -175,6 +173,7 @@ func TestCloseGuard(t *testing.T) {
 				return link.Admission{}, nil
 			}
 			window := closeTestWindow(root)
+			defer window.Close()
 			root.SaveDocuments()
 			window.Frame()
 			window.Frame()
@@ -269,6 +268,7 @@ func TestNoticeChannels(t *testing.T) {
 			fixture := newPluginLocationTestFixture(t)
 			root := fixture.root
 			window := closeTestWindow(root)
+			defer window.Close()
 			details := i18n.In("en", "notification_details")
 			task := &viewmodel.Notice{ID: "task", Kind: viewmodel.NoticeFailed, TitleKey: "activity_failed", Message: "Build the index", Session: "draft/first"}
 			root.App.Data.Notices = []*viewmodel.Notice{task}
@@ -298,7 +298,7 @@ func TestNoticeChannels(t *testing.T) {
 				t.Fatal("the toast has no clickable status bounds")
 			}
 			bounds := items[status].Bounds
-			window.ClickAt(bounds.X+bounds.W/2, bounds.Y+bounds.H/2)
+			window.ClickAt(ui.Point{X: bounds.X + bounds.W/2, Y: bounds.Y + bounds.H/2})
 			window.Advance(500 * time.Millisecond)
 			if root.App.Page != page || root.App.Sidebar.Selected != selected || !window.HasText("Build the index") {
 				t.Fatal("clicking the toast navigated or dismissed it")
@@ -311,6 +311,7 @@ func TestNoticeChannels(t *testing.T) {
 			root := fixture.root
 			root.conversationSeen = map[protocol.SessionID]bool{session: true}
 			window := closeTestWindow(root)
+			defer window.Close()
 			root.PresentNotice(&viewmodel.Notice{ID: "seen", Kind: viewmodel.NoticeCompleted, Title: "Shown already", Session: session.String()})
 			root.PresentNotice(&viewmodel.Notice{ID: "other", Kind: viewmodel.NoticeCompleted, Title: "Elsewhere", Session: protocol.SessionID{8}.String()})
 			window.Frame()

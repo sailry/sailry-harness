@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 // The image viewer is adapted from Lobe MyGo's display image viewer
 // (github.com/lobehub/lobe-mygo pkg/display/imageviewer.go at 5b3ecde),
 // with the ease it uses (pkg/motion/easing.go EaseOut):
@@ -40,6 +38,7 @@ import (
 	"strconv"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
@@ -56,7 +55,7 @@ const (
 
 // Viewer is the image viewer's state: the gallery it opened on, the picture
 // shown, and how it is zoomed, panned, turned and flipped. Its methods are
-// the viewer's pure logic; the caller keeps it and ImageViewer draws it.
+// usable before mounting; ImageViewer binds them to the native dialog.
 type Viewer[T any] struct {
 	Open   bool
 	Images []T
@@ -66,13 +65,58 @@ type Viewer[T any] struct {
 	FlipH  bool
 	FlipV  bool
 	X, Y   float32 // pan in DIPs
-	arrive bool    // a picture was just shown: it eases in
-	shown  ui.Rect // the picture's bounds last frame, which a click keeps open
+	// The gallery can be used before it is mounted. Once mounted, only a
+	// change of slide replaces the picture; pose changes retain playback.
+	open        *ui.Signal[bool]
+	slide, pose *ui.Signal[uint64]
+}
+
+func (v *Viewer[T]) track() { v.pose.Get() }
+
+func (v *Viewer[T]) changed() {
+	if v.pose != nil {
+		v.pose.Set(v.pose.Peek() + 1)
+	}
+}
+
+func (v *Viewer[T]) switchImage() {
+	if v.slide != nil {
+		v.slide.Set(v.slide.Peek() + 1)
+	}
+}
+
+// IsOpen follows the native dialog, including Escape and outside clicks.
+func (v *Viewer[T]) IsOpen() bool {
+	if v.open == nil {
+		return v.Open
+	}
+	return v.open.Get()
+}
+
+// Close dismisses the gallery and releases its references to the images.
+func (v *Viewer[T]) Close() {
+	v.Open = false
+	v.Images = nil
+	if v.open != nil {
+		v.open.Set(false)
+	}
 }
 
 // Show opens the viewer on list at i, fitted.
 func (v *Viewer[T]) Show(list []T, i int) {
-	*v = Viewer[T]{Open: true, Images: list, Index: min(max(i, 0), max(len(list)-1, 0)), Zoom: 1, arrive: true}
+	if len(list) == 0 {
+		v.Close()
+		return
+	}
+	v.Open, v.Images, v.Index = true, list, min(max(i, 0), len(list)-1)
+	v.Fit()
+	if v.open != nil {
+		if v.open.Peek() {
+			v.switchImage()
+		} else {
+			v.open.Set(true)
+		}
+	}
 }
 
 // ZoomBy zooms by factor within MinZoom and MaxZoom; back at the fitted size
@@ -85,13 +129,20 @@ func (v *Viewer[T]) ZoomBy(factor float32) {
 	if v.Zoom <= 1 {
 		v.X, v.Y = 0, 0
 	}
+	v.changed()
 }
 
 // Fit shows the picture whole again, unturned, unpanned.
-func (v *Viewer[T]) Fit() { v.Zoom, v.Turns, v.FlipH, v.FlipV, v.X, v.Y = 1, 0, false, false, 0, 0 }
+func (v *Viewer[T]) Fit() {
+	v.Zoom, v.Turns, v.FlipH, v.FlipV, v.X, v.Y = 1, 0, false, false, 0, 0
+	v.changed()
+}
 
 // Rotate turns the picture a quarter clockwise.
-func (v *Viewer[T]) Rotate() { v.Turns = (v.Turns + 1) % 4 }
+func (v *Viewer[T]) Rotate() {
+	v.Turns = (v.Turns + 1) % 4
+	v.changed()
+}
 
 // Step shows the next or previous picture, staying at the ends, fitted.
 func (v *Viewer[T]) Step(next bool) {
@@ -104,7 +155,7 @@ func (v *Viewer[T]) Step(next bool) {
 	}
 	v.Index = i
 	v.Fit()
-	v.arrive = true
+	v.switchImage()
 }
 
 // Counter is where the gallery is, "2 / 5"; "" for one picture.
@@ -121,6 +172,7 @@ func (v *Viewer[T]) Pan(dx, dy, w, h, cw, ch float32) {
 	hx, hy := max((w-cw)/2, 0), max((h-ch)/2, 0)
 	v.X = min(hx, max(-hx, v.X+dx))
 	v.Y = min(hy, max(-hy, v.Y+dy))
+	v.changed()
 }
 
 // Key applies the viewer's key, without modifiers but Shift for +: ← → step,
@@ -185,94 +237,102 @@ const switchFromScale = 0.96
 // whose Copy, Save and Open call act with the picture. Escape closes it.
 func ImageViewer[T any](c *ui.Context, v *Viewer[T], item func(T) ViewerItem, act func(ImageAction, T)) {
 	if !v.Open || len(v.Images) == 0 {
-		v.Images = nil
 		v.Open = false
-		return
+		v.Images = nil
+	} else {
+		v.Index = min(max(v.Index, 0), len(v.Images)-1)
 	}
-	p := theme.Of(c)
-	v.Index = min(max(v.Index, 0), len(v.Images)-1)
-	it := item(v.Images[v.Index])
-	w, h := c.Size()
-	NoteModal(c)
-	ui.DialogBase(c, &v.Open, func(back, panel ui.Element) {
-		fade := panel.AnimateTo("viewer-fade", 1, viewerFade)
-		back.Background(p.Backdrop().Alpha(0.85 * fade))
-		panel.Fill().Label(i18n.T(c, "chat_image_preview"))
+	open := ui.NewSignal(v.Open)
+	v.open, v.slide, v.pose = open, ui.NewSignal(uint64(0)), ui.NewSignal(uint64(0))
+	ui.OnCleanup(func() {
+		if v.open == open {
+			v.open, v.slide, v.pose = nil, nil, nil
+			v.Open = false
+			v.Images = nil
+		}
+	})
+	ui.Watch(open.Get, func(show, _ bool) {
+		v.Open = show
+		if !show {
+			v.Images = nil
+		}
+	})
+	window := c.Size()
+	ui.DialogBase(open, func(back, panel ui.Element) {
+		NoteModal(c)
+		fade := ui.NewAnimated(0, viewerFade)
+		fade.Set(1)
+		back.Style(s.Background(func() s.Color { return theme.Of(c).Backdrop().Alpha(.85 * fade.Get()) }))
+		panel.Style(s.Size(s.Fill)).Label(func() string { return i18n.T(c, "chat_image_preview") })
 		for _, k := range []struct {
 			mods ui.Modifiers
 			key  ui.Key
 		}{{0, ui.KeyLeft}, {0, ui.KeyRight}, {0, ui.KeyEqual}, {ui.Shift, ui.KeyEqual}, {0, ui.KeyMinus}, {0, ui.Key0}} {
-			if panel.Shortcut(k.mods, k.key) {
-				v.Key(k.mods, k.key)
-			}
+			panel.OverlayShortcut(k.mods, k.key, func() { v.Key(k.mods, k.key) })
 		}
-		if v.arrive {
-			panel.Jump("viewer-switch", 0)
-			v.arrive = false
-		}
-		arrival := panel.AnimateTo("viewer-switch", 1, viewerSwitch)
-
-		var fw, fh float32 // the fitted, unturned size
-		if it.Source != nil {
-			iw, ih := ui.ImageSize(it.Source)
-			if it.Animation != nil {
-				pw, ph := it.Animation.Size()
-				iw, ih = float32(pw), float32(ph)
-			}
-			if v.Turns%2 == 1 {
-				iw, ih = ih, iw
-			}
-			fw, fh = FitImage(iw, ih, w, h)
-		}
-		rw, rh := fw*v.Zoom, fh*v.Zoom // rendered, turned
-		stage := ui.Box(c.Key("stage")).Fill().Center().Clip().Cursor(ui.CursorGrab)
-		stage.HandleInput(func(ev ui.InputEvent) bool {
-			switch ev.Kind {
-			case ui.InputScroll:
-				v.ZoomBy(float32(math.Exp(float64(-ev.DY * wheelRate))))
-			case ui.InputZoom:
-				v.ZoomBy(ev.Scale)
-			default:
-				return false
-			}
+		stage := ui.Box().Key("stage").Style(s.Size(s.Fill), s.Align(s.Center), s.Justify(s.Center), s.Overflow(s.Clip), s.Cursor(s.CursorGrab))
+		stage.OnScroll(func(ev ui.ScrollEvent) bool {
+			v.ZoomBy(float32(math.Exp(float64(-ev.DY * wheelRate))))
 			return true
 		})
-		if dx, dy, ok := stage.Dragged(); ok && (dx != 0 || dy != 0) {
-			v.Pan(dx, dy, rw, rh, w, h)
-		}
-		stage.Children(func() {
-			// A click beside the picture closes the viewer; the picture is
-			// left out of this layer's hits, so a press on it pans the stage.
-			// Clicked, not OnClick: the preview owner reads Open during
-			// construction, and a deferred OnClick would reopen it.
-			shown := v.shown
-			dismiss := ui.Box(c.Key("dismiss")).Absolute().Top(0).Left(0).Right(0).Bottom(0).
-				HitTest(func(x, y float32, _ ui.Rect) bool {
-					return x < shown.X || x > shown.X+shown.W || y < shown.Y || y > shown.Y+shown.H
-				})
-			if dismiss.Clicked() {
-				v.Open = false
-			}
-			if it.Source == nil {
-				v.shown = ui.Rect{}
-				Image(c, nil, ImageProps{Width: 320, Height: 220, MediaLoading: true, Alt: i18n.T(c, "chat_image_loading")})
+		stage.OnPinch(func(ev ui.Pinch) { v.ZoomBy(ev.Scale) })
+		var picture ui.Element
+		var last ui.Point
+		stage.OnPointer(func(ev ui.PointerEvent) {
+			if ev.Button != 0 {
 				return
 			}
-			bw, bh := fw, fh
-			if v.Turns%2 == 1 {
-				bw, bh = bh, bw
+			if ev.Kind == ui.PointerMove {
+				shown, canvas := picture.Bounds(), stage.Bounds()
+				v.Pan(ev.Window.X-last.X, ev.Window.Y-last.Y, shown.W, shown.H, canvas.W, canvas.H)
 			}
-			k := switchFromScale + (1-switchFromScale)*arrival
-			sx, sy := v.Zoom*k, v.Zoom*k
-			if v.FlipH {
-				sx = -sx
-			}
-			if v.FlipV {
-				sy = -sy
-			}
-			picture := imageFrame(c.Key(v.Index), it.Source, it.Animation).Size(bw, bh).Fit(ui.Contain).Translate(v.X, v.Y).Scale(sx, sy).
-				Rotate(float32(90 * (v.Turns % 4))).Opacity(min(1, arrival*2)).Label(it.Name)
-			v.shown = picture.Bounds()
+			last = ev.Window
+		})
+		stage.Children(func() {
+			// Read the transformed bounds at hit time, including the switch spring.
+			ui.Box().Key("dismiss").Style(s.Position(s.Absolute), s.Top(0), s.Left(0), s.Bottom(0), s.Right(0)).HitTest(func(x, y float32, _ ui.Rect) bool {
+				shown := picture.Bounds()
+				return x < shown.X || x > shown.X+shown.W || y < shown.Y || y > shown.Y+shown.H
+			}).OnClick(v.Close)
+			ui.DynamicOn(v.slide.Get, func(_ uint64) {
+				arrival := ui.NewAnimated(0, viewerSwitch)
+				arrival.Set(1)
+				selected := v.Images[v.Index]
+				ui.DynamicOn(func() ViewerItem { return item(selected) }, func(it ViewerItem) {
+					if it.Source == nil {
+						picture = ui.Element{}
+						Image(c, nil, ImageProps{Width: 320, Height: 220, MediaLoading: true, Alt: i18n.T(c, "chat_image_loading")})
+						return
+					}
+					picture = imageFrame(it.Source, it.Animation).Fit(ui.Contain).Key(v.Index).Label(it.Name)
+					picture.Style(s.Dynamic(func() s.Attr {
+						v.track()
+						size := window.Get()
+						iw, ih := ui.ImageSize(it.Source)
+						if it.Animation != nil {
+							pw, ph := it.Animation.Size()
+							iw, ih = float32(pw), float32(ph)
+						}
+						if v.Turns%2 == 1 {
+							iw, ih = ih, iw
+						}
+						bw, bh := FitImage(iw, ih, size.Width, size.Height)
+						if v.Turns%2 == 1 {
+							bw, bh = bh, bw
+						}
+						a := arrival.Get()
+						scale := v.Zoom * (switchFromScale + (1-switchFromScale)*a)
+						sx, sy := scale, scale
+						if v.FlipH {
+							sx = -sx
+						}
+						if v.FlipV {
+							sy = -sy
+						}
+						return s.Of(s.Width(bw), s.Height(bh), s.Translate(v.X, v.Y), s.ScaleX(sx), s.ScaleY(sy), s.Rotate(float32(90*(v.Turns%4))), s.Opacity(min(1, a*2)))
+					}))
+				})
+			})
 		})
 		v.chrome(c, func(a ImageAction) { act(a, v.Images[v.Index]) })
 	})

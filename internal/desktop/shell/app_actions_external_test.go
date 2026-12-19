@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package shell_test
 
 import (
@@ -40,7 +38,7 @@ func TestAppActionFromAnotherModule(t *testing.T) {
 		assembly.WorkspacePages = append(assembly.WorkspacePages, shell.NativePage{
 			Page: page, Feature: shell.Feature{ID: string(page), Icon: icons.Grid, Label: "Schedule controls"},
 			Render: func(c *ui.Context, app *shell.App) {
-				ui.Button(c, button).OnClick(func() {
+				ui.Button(button).OnClick(func() {
 					source := app.BindAppActions(scope, func() bool { return app.Page == page })
 					defer source.Close()
 					result = source.Invoke(c, id, json.RawMessage(input))
@@ -63,7 +61,8 @@ func TestAppActionFromAnotherModule(t *testing.T) {
 		}
 		t.Cleanup(app.CloseWindowBindings)
 		app.Navigate(page)
-		window := ui.NewTester(app.View, 960, 640)
+		window := ui.NewTester(func() { app.View(ui.Current()) }, 960, 640)
+		t.Cleanup(window.Close)
 		window.Frame()
 		return app, func() {
 			t.Helper()

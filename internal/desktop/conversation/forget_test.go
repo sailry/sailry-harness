@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package conversation
 
 import (

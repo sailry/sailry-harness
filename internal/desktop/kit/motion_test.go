@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package kit
 
 import (
@@ -7,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
 	"github.com/sailry/sailry-harness/internal/desktop/uitest"
@@ -30,15 +29,16 @@ func TestIdentityMatchesReference(t *testing.T) {
 	// for a name not given yet.
 	t.Run("tile", func(t *testing.T) {
 		uitest.Parallel(t)
-		name := "Alpha"
+		name := ui.NewSignal("Alpha")
 		tt := uitest.Fast(func(c *ui.Context) {
 			theme.Apply(c, "", theme.Light)
-			Tile(c, name, nil)
+			ui.Dynamic(func() { Tile(c, name.Get(), nil) })
 		}, 100, 100, "")
+		t.Cleanup(tt.Close)
 		if !tt.HasText("A") {
 			t.Fatalf("no initial: %q", tt.Texts())
 		}
-		name = ""
+		name.Set("")
 		tt.Frame()
 		if tt.HasText("A") || len(tt.Texts()) != 0 {
 			t.Errorf("a tile without a name shows %q", tt.Texts())
@@ -50,40 +50,45 @@ func TestIdentityMatchesReference(t *testing.T) {
 // Reduce Motion; a row that gives it none asks for no frame.
 func TestSweepSharesRow(t *testing.T) {
 	uitest.Parallel(t)
-	give := true
+	give := ui.NewSignal(true)
 	tt := uitest.New(func(c *ui.Context) {
 		theme.Apply(c, "", theme.Light)
-		var sw Sweep
-		row := ui.Row(c).Gap(8)
-		row.Children(func() {
-			ui.Text(c, "Read")
-			if give {
-				sw.Text(c, ui.Text(c, "Read").FontSize(14), ui.Span{Text: "Read", Size: 14})
-				sw.Text(c, ui.Text(c, "main.go").Font("monospace"), ui.Span{Text: "main.go", Font: "monospace", Size: 13})
-			}
+		ui.Dynamic(func() {
+			enabled := give.Get()
+			var sw Sweep
+			row := ui.Row().Style(s.Gap(8))
+			row.Children(func() {
+				ui.Text("Read")
+				if enabled {
+					sw.Text(c, ui.Text("Read").Style(s.FontSize(14)), ui.Span{Text: "Read", Style: s.Of(s.FontSize(14))})
+					sw.Text(c, ui.Text("main.go").Style(s.Font("monospace")), ui.Span{Text: "main.go", Style: s.Of(s.Font("monospace"), s.FontSize(13))})
+				}
+			})
+			sw.Frame(row)
 		})
-		sw.Frame(row)
 	}, 400, 100, uitest.Scale, "", ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
+	t.Cleanup(tt.Close)
 	tt.Frame()
-	// Outside these two labels the sweep waits on Painter.After, which
-	// FramePending does not include. Let its own wake reach a label.
-	for elapsed := time.Duration(0); !tt.FramePending() && elapsed < sweepPeriod; elapsed += 10 * time.Millisecond {
+	// Outside these two labels the sweep waits on Painter.RepaintAfter, which
+	// is a timer, not a display refresh. Let its own wake reach a label.
+	for elapsed := time.Duration(0); !motionDue(tt) && elapsed < sweepPeriod; elapsed += 26 * time.Millisecond {
 		tt.Advance(10 * time.Millisecond)
 	}
-	if !tt.FramePending() {
+	if !motionDue(tt) {
 		t.Fatal("the sweep asks for no frame")
 	}
 	tt.SetPreferences(ui.Preferences{ReduceTransparency: true, ReduceMotion: true})
 	tt.Frame()
-	tt.Frame()
-	if tt.FramePending() {
+	// A previously armed RepaintAfter may fire once; it must not be renewed.
+	tt.Advance(sweepPeriod)
+	if motionDue(tt) || tt.Timers() != 0 || motionPaints(tt, sweepPeriod) != 0 {
 		t.Error("the sweep moves with Reduce Motion")
 	}
 	tt.SetPreferences(ui.Preferences{ReduceTransparency: true})
-	give = false
+	give.Set(false)
 	tt.Frame()
-	tt.Frame()
-	if tt.FramePending() {
+	tt.Advance(sweepPeriod)
+	if motionDue(tt) || tt.Timers() != 0 || motionPaints(tt, sweepPeriod) != 0 {
 		t.Error("a row without texts in its sweep animates")
 	}
 
@@ -107,38 +112,41 @@ func TestSweepSharesRow(t *testing.T) {
 					uitest.Parallel(t)
 					size := tc.size
 					for _, pad := range []float32{20, 20.2, 20.45, 20.7, 20.95} {
-						asMask := true
+						asMask := ui.NewSignal(true)
 						tt := uitest.New(func(c *ui.Context) {
 							theme.Apply(c, "", theme.Dark)
 							p := theme.Of(c)
-							labelColor, detailColor := p.MutedForeground, p.MutedForeground.Alpha(0.65)
-							if asMask {
-								labelColor, detailColor = p.Foreground, p.Foreground
-							}
-							ui.Column(c).Fill().Background(p.Background).Padding(pad).Children(func() {
-								var sw Sweep
-								row := ui.Row(c).Gap(8)
-								row.Children(func() {
-									text := ui.Span{Text: label, Size: size, Color: labelColor}
-									if tc.plain {
-										sw.Text(c, ui.Text(c, label).FontSize(size).SingleLine().Shrink(0).TextColor(labelColor), text)
-									} else {
-										sw.Text(c, ui.RichText(c, text).SingleLine().Shrink(0), text)
-									}
-									span := ui.Span{Text: detail, Font: "monospace", Size: size - 1, Color: detailColor}
-									sw.Text(c, ui.RichText(c, span).SingleLine().Grow(1).Shrink(1).MinWidth(0), span)
+							ui.Dynamic(func() {
+								labelColor, detailColor := p.MutedForeground, p.MutedForeground.Alpha(0.65)
+								if asMask.Get() {
+									labelColor, detailColor = p.Foreground, p.Foreground
+								}
+								ui.Column().Style(s.Size(s.Fill), s.Background(p.Background), s.Padding(pad)).Children(func() {
+									var sw Sweep
+									row := ui.Row().Style(s.Gap(8))
+									row.Children(func() {
+										text := ui.Span{Text: label, Style: s.Of(s.FontSize(size), s.TextColor(labelColor))}
+										if tc.plain {
+											sw.Text(c, ui.Text(label).Style(s.FontSize(size), s.SingleLine(true), s.Shrink(0), s.TextColor(labelColor)), text)
+										} else {
+											sw.Text(c, ui.Spans([]ui.Span{text}).Style(s.SingleLine(true), s.Shrink(0)), text)
+										}
+										span := ui.Span{Text: detail, Style: s.Of(s.Font("monospace"), s.FontSize(size-1), s.TextColor(detailColor))}
+										sw.Text(c, ui.Spans([]ui.Span{span}).Style(s.SingleLine(true), s.Grow(1), s.Shrink(1), s.MinWidth(0)), span)
+									})
+									sw.Frame(row)
 								})
-								sw.Frame(row)
 							})
 						}, 700, 80, scale, "", uitest.Quiet)
+						t.Cleanup(tt.Close)
 						mask := append([]byte(nil), tt.Image().Pix...)
-						asMask = false
+						asMask.Set(false)
 						tt.Frame()
 						pix := append([]byte(nil), tt.Image().Pix...)
 						tt.SetPreferences(ui.Preferences{ReduceTransparency: true})
 						lit, spill := 0, 0
 						for range 40 {
-							tt.Advance(50 * time.Millisecond)
+							tt.Advance(34 * time.Millisecond)
 							now := tt.Image().Pix
 							for o := 0; o+3 < len(pix); o += 4 {
 								if now[o] == pix[o] && now[o+1] == pix[o+1] && now[o+2] == pix[o+2] {

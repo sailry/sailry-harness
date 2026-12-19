@@ -1,27 +1,24 @@
-//go:build !mygo1
-
 package live
 
 import (
 	"context"
 	"encoding/hex"
 	"encoding/json"
+	"lukechampine.com/blake3"
 	"reflect"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	sty "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/client"
-	"github.com/sailry/sailry-harness/internal/desktop/kit"
 	"github.com/sailry/sailry-harness/internal/desktop/preferences"
 	"github.com/sailry/sailry-harness/internal/desktop/shell"
-	"github.com/sailry/sailry-harness/internal/desktop/theme"
 	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
 	"github.com/sailry/sailry-harness/internal/link"
 	"github.com/sailry/sailry-harness/internal/protocol"
-	"lukechampine.com/blake3"
 )
 
 func TestPluginCardPackageLifecycle(t *testing.T) {
@@ -131,8 +128,8 @@ export default class extends View {
 	if card == nil {
 		t.Fatal("valid captured card was not registered")
 	}
-	window := ui.NewTesterWith(func(view *ui.Context) {
-		theme.Apply(view, "", theme.Light)
+	root.App.Hooks.MountWindow = root.mountWindow
+	root.App.Hooks.BeforeFrame = func(view *ui.Context) {
 		root.mu.Lock()
 		queue := root.queue
 		root.queue = nil
@@ -141,11 +138,16 @@ export default class extends View {
 			apply(view)
 		}
 		root.pluginCardsFrame(view)
-		ui.Column(view).Fill().Children(func() { root.renderPluginCard(view, card) })
-		root.pluginCardsAfterFrame()
-		kit.ToastHost(view)
+	}
+	root.App.Hooks.AfterFrame = root.pluginCardsAfterFrame
+	window := ui.NewTesterWith(func() {
+		view := ui.Current()
+		ui.Box().Style(sty.Size(0)).Children(func() { root.App.View(view) })
+		ui.Column().Style(sty.Size(sty.Fill)).Children(func() { root.renderPluginCard(view, card) })
 	}, 640, 420, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true, ReduceTransparency: true}})
+	defer window.Close()
 	settle := func() {
+		root.App.Notify()
 		window.Frame()
 		window.Frame()
 		root.workers.Wait()

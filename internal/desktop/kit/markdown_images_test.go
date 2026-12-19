@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package kit
 
 import (
@@ -9,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown/parser"
 	"github.com/sailry/sailry-harness/internal/desktop/markdown"
@@ -64,17 +63,19 @@ func TestDocumentImageTextLinksReachOuterAnchor(t *testing.T) {
 	} {
 		t.Run(prefix, func(t *testing.T) {
 			uitest.Parallel(t)
-			var scroll ui.ScrollState
+			scroll := ui.NewScrollState()
 			logo := ui.MustParseSVG([]byte(`<svg viewBox="0 0 80 2"><path d="M0 0h80v2H0z"/></svg>`))
 			options := markdown.Options{LoadImage: func(string) (ui.ImageSource, error) { return logo, nil }}
 			source := prefix + "\n\n" + strings.Repeat("Paragraph before the target.\n\n", 24) + "# Install\n\nTarget."
 			tester := uitest.Fast(func(c *ui.Context) {
 				c.DisableAnimations()
 				theme.Apply(c, "", theme.Light)
-				ui.Scroll(c).Fill().TrackScroll(&scroll).Children(func() {
+				ui.ScrollView().Style(style.Size(style.Fill)).TrackScroll(scroll).Children(func() {
 					Markdown(c, source, MarkdownProps{Options: &options})
 				})
 			}, 400, 180, "")
+			t.Cleanup(tester.Close)
+			tester.Frame()
 			// MyGo loads images on a goroutine the Tester does not wait for. The
 			// placeholder is taller than the 40:1 logo, so a load finishing between
 			// pointer down and up moves the links below it out from under the click.
@@ -94,7 +95,7 @@ func TestDocumentImageTextLinksReachOuterAnchor(t *testing.T) {
 				if !ok {
 					t.Fatalf("document link %q is missing", name)
 				}
-				tester.ClickAt(link.Bounds.X+link.Bounds.W/2, link.Bounds.Y+link.Bounds.H/2)
+				tester.ClickAt(ui.Point{X: link.Bounds.X + link.Bounds.W/2, Y: link.Bounds.Y + link.Bounds.H/2})
 				tester.Frame()
 			}
 			click("Web")
@@ -102,14 +103,14 @@ func TestDocumentImageTextLinksReachOuterAnchor(t *testing.T) {
 				t.Fatalf("ordinary link lost its default behavior: %v", urls)
 			}
 			click("Install")
-			if options.Anchor != "#install" || scroll.Y <= 0 {
-				t.Fatalf("nested anchor did not reach the outer document: anchor=%q scroll=%g", options.Anchor, scroll.Y)
+			if options.Anchor != "#install" || scroll.Y() <= 0 {
+				t.Fatalf("nested anchor did not reach the outer document: anchor=%q scroll=%g", options.Anchor, scroll.Y())
 			}
-			scroll.Y = 0
+			scroll.ScrollTo(0, 0)
 			tester.Frame()
 			version := options.AnchorVersion
 			click("Install")
-			if scroll.Y <= 0 || options.AnchorVersion <= version {
+			if scroll.Y() <= 0 || options.AnchorVersion <= version {
 				t.Fatal("repeated nested anchor did not reveal the target")
 			}
 		})
@@ -133,27 +134,27 @@ func TestDocumentLinkedImages(t *testing.T) {
 				LoadImage: func(string) (ui.ImageSource, error) { return badge, nil },
 				OnLink:    func(dest string) { opened = append(opened, dest) },
 				LinkMenu: func(menu *ui.Menu, dest string) {
-					if menu.Item("Copy target").Chosen() {
-						menuTarget = dest
-					}
+					menu.Item("Copy target").OnClick(func() { menuTarget = dest })
 				},
 			}
 			tester := uitest.Fast(func(c *ui.Context) {
 				theme.Apply(c, "", theme.Light)
 				Markdown(c, tc.source, MarkdownProps{Options: &options})
 			}, 500, 300, "")
+			t.Cleanup(tester.Close)
+			tester.Frame()
 			link, ok := tester.AccessByRole(ui.RoleLink, "Badge")
 			if !ok || !link.Focusable || link.Bounds.W <= 0 || link.Bounds.H <= 0 {
 				t.Fatalf("linked image is not a focusable, laid-out link: %+v, found=%v", link, ok)
 			}
 			x, y := link.Bounds.X+link.Bounds.W/2, link.Bounds.Y+link.Bounds.H/2
-			tester.ClickAt(x, y)
+			tester.ClickAt(ui.Point{X: x, Y: y})
 			tester.Key(0, ui.KeyEnter)
 			tester.Key(0, ui.KeySpace)
 			if !slices.Equal(opened, []string{target, target}) {
 				t.Fatalf("pointer and Enter must open the image target, but Space must not: %v", opened)
 			}
-			tester.RightClickAt(x, y)
+			tester.RightClickAt(ui.Point{X: x, Y: y})
 			if err := tester.ChooseMenuItem("Copy target"); err != nil {
 				t.Fatal(err)
 			}
@@ -187,6 +188,8 @@ func TestDocumentBadgeLayout(t *testing.T) {
 				theme.Apply(c, "", theme.Light)
 				Markdown(c, tc.source, MarkdownProps{Options: &options})
 			}, width, 300, "")
+			t.Cleanup(tester.Close)
+			tester.Frame()
 			bounds := func(name string) ui.Rect {
 				t.Helper()
 				link, ok := tester.AccessByRole(ui.RoleLink, name)
@@ -209,7 +212,8 @@ func TestDocumentBadgeLayout(t *testing.T) {
 				t.Fatalf("wide badge row is not centered: build=%+v tests=%+v", build, tests)
 			}
 			narrow := int(max(build.W, tests.W) + min(build.W, tests.W)/2)
-			tester.SetSize(narrow, 300)
+			tester.Resize(float32(narrow), 300)
+			tester.Frame()
 			build, tests = bounds("Build badge"), bounds("Tests badge")
 			if tests.Y < build.Y+build.H {
 				t.Fatalf("badges did not wrap at %d: build=%+v tests=%+v", narrow, build, tests)
@@ -217,7 +221,7 @@ func TestDocumentBadgeLayout(t *testing.T) {
 			if tc.centred && (math.Abs(float64(2*build.X+build.W-float32(narrow))) > 2 || math.Abs(float64(2*tests.X+tests.W-float32(narrow))) > 2) {
 				t.Fatalf("wrapped badges are not centered: build=%+v tests=%+v", build, tests)
 			}
-			tester.ClickAt(tests.X+tests.W/2, tests.Y+tests.H/2)
+			tester.ClickAt(ui.Point{X: tests.X + tests.W/2, Y: tests.Y + tests.H/2})
 			if options.Anchor != "#tests" {
 				t.Fatalf("wrapped badge link activated %q, want #tests", options.Anchor)
 			}
@@ -283,6 +287,8 @@ func TestDocumentHTMLImageDimensions(t *testing.T) {
 				theme.Apply(c, "", theme.Light)
 				Markdown(c, tc.source, MarkdownProps{Options: &options})
 			}, viewW, 300, "")
+			t.Cleanup(tester.Close)
+			tester.Frame()
 			var imgBounds ui.Rect
 			for deadline := time.Now().Add(5 * time.Second); ; {
 				if node, ok := tester.AccessByRole(ui.RoleImage, tc.alt); ok && math.Abs(float64(node.Bounds.W-tc.wantW)) <= 2 && math.Abs(float64(node.Bounds.H-tc.wantH)) <= 2 {

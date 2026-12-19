@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package shell
 
 import (
@@ -32,20 +30,25 @@ func (a *App) hasWelcome() bool {
 // (welcome_provider, launch).
 func (a *App) welcome(c *ui.Context) {
 	if !a.hasWelcome() {
-		a.Welcome.Open = false
+		ui.Effect(func() {
+			a.Observe()
+			a.Welcome.SetOpen(false)
+		})
 		return
 	}
+	ui.Watch(func() bool { a.Observe(); return a.Welcome.Open }, func(open, _ bool) { a.Welcome.SetOpen(open) })
 	productName := cmp.Or(a.Settings.DisplayProductName(c.Locale()), i18n.T(c, "app"))
 	renderDefault := func() {
 		if a.ProviderUI == nil || !a.Settings.HasSection(settings.Providers) {
 			return
 		}
 		onboarding.View(c, &a.Welcome, productName, a.WelcomeMark, a.HideBranding, func() {
-			a.ProviderUI.Picker(c, func() {
-				a.Welcome.Open, a.Welcome.Seen = false, true
+			a.ProviderUI.Picker(c, a.action(func() {
+				a.Welcome.SetOpen(false)
+				a.Welcome.Seen = true
 				a.Navigate(SettingsPage)
 				a.Settings.Open(settings.Providers)
-			}, func() { a.Welcome.Open = true })
+			}), a.action(func() { a.Welcome.SetOpen(true) }))
 		})
 	}
 	if a.WelcomeModalRenderer != nil {
@@ -53,7 +56,7 @@ func (a *App) welcome(c *ui.Context) {
 			Open:          &a.Welcome.Open,
 			Seen:          &a.Welcome.Seen,
 			ProductName:   productName,
-			OpenSettings:  func(sec settings.Section) { a.Settings.Open(sec); a.Navigate(SettingsPage) },
+			OpenSettings:  func(sec settings.Section) { a.Settings.Open(sec); a.Navigate(SettingsPage); a.Notify() },
 			RenderDefault: renderDefault,
 		})
 		return

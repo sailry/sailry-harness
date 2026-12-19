@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package live
 
 import (
@@ -8,12 +6,14 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/client"
 	"github.com/sailry/sailry-harness/internal/desktop/composer"
 	"github.com/sailry/sailry-harness/internal/desktop/conversation"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
+	"github.com/sailry/sailry-harness/internal/desktop/uitest"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
@@ -64,7 +64,7 @@ func unfoldQueue(t *testing.T, tt *ui.Tester) {
 	if !ok {
 		t.Fatalf("no folded queue tray: %q", tt.Texts())
 	}
-	tt.ClickAt(header.Bounds.X+20, header.Bounds.Y+header.Bounds.H/2)
+	tt.ClickAt(ui.Point{X: header.Bounds.X + 20, Y: header.Bounds.Y + header.Bounds.H/2})
 	tt.Frame()
 	tt.Advance(300 * time.Millisecond)
 	tt.Frame()
@@ -222,13 +222,13 @@ func TestQueueStates(t *testing.T) {
 			t.Run(row.name, func(t *testing.T) {
 				_, _, _, queue := Conversation(client.ConversationState{Connected: true, Snapshot: protocol.ConversationSnapshot{Page: held(row.queued)}})
 				comp := composer.New("")
-				tester := ui.NewTester(func(c *ui.Context) {
+				tester := uitest.New(func(c *ui.Context) {
 					theme.Apply(c, "", theme.Light)
-					ui.Column(c).Fill().Justify(ui.End).Children(func() {
+					ui.Column().Style(style.Size(style.Fill), style.Justify(style.End)).Children(func() {
 						composer.View(c, comp, &composer.Context{Queue: queue, Activity: composer.Activity{Connected: true}}, &pickerViewActions{})
 					})
-				}, 800, 500)
-				tester.SetLocale("en")
+				}, 800, 500, 1, "en", ui.TesterOptions{})
+				defer tester.Close()
 				tester.Frame()
 				tester.Frame()
 				if header, ok := queueHeader(tester, false); ok {

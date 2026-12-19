@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package desktop
 
 import (
@@ -88,10 +86,14 @@ func TestRenderComputerPanelStates(t *testing.T) {
 		},
 	}
 
-	tt := ui.NewTester(func(c *ui.Context) {
+	snapshot := ui.NewSignal(0)
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		i18n.Bind(c, catalog)
-		renderComputerPanel(c, state, panel.Tab{Kind: panel.Computer})
+		ui.Dynamic(func() { snapshot.Get(); renderComputerPanel(c, state, panel.Tab{Kind: panel.Computer}) })
 	}, 520, 600)
+
+	t.Cleanup(tt.Close)
 	tt.SetLocale("en")
 	tt.Frame()
 
@@ -128,7 +130,7 @@ func TestRenderComputerPanelStates(t *testing.T) {
 	assertCenter := func() {
 		t.Helper()
 		before := clicks
-		tt.ClickAt(260, 300)
+		tt.ClickAt(ui.Point{X: 260, Y: 300})
 		tt.Frame()
 		if clicks != before+1 || math.Abs(clickY-0.5) > 0.01 {
 			t.Fatalf("full-panel center: clicks=%d, y=%.3f", clicks, clickY)
@@ -138,6 +140,7 @@ func TestRenderComputerPanelStates(t *testing.T) {
 	snap := state.ComputerActions.State()
 	snap.AIActive = false
 	state.ComputerActions.State = func() panel.ComputerSnapshot { return snap }
+	snapshot.Set(snapshot.Peek() + 1)
 	tt.Frame()
 	if tt.HasText("Scroll to zoom, click to interact") {
 		t.Fatal("idle preview shows redundant instructions")
@@ -156,7 +159,8 @@ func TestRenderComputerPanelStates(t *testing.T) {
 	state.ComputerActions.SelectWindow = func(id string) { selected = id }
 	refreshed := false
 	state.ComputerActions.RefreshWindows = func() { refreshed = true }
-	tt.SetSize(260, 500)
+	tt.Resize(260, 500)
+	snapshot.Set(snapshot.Peek() + 1)
 	tt.Frame()
 	if tt.HasText(snap.FrameError) || !tt.HasText("Window is no longer available") || tt.HasText("App Store") {
 		t.Fatal("a missing window should show a short status and a collapsed picker")
@@ -182,12 +186,14 @@ func TestRenderComputerPanelStates(t *testing.T) {
 		t.Fatalf("duplicate window selection: %q", selected)
 	}
 	snap.WindowGone = false
+	snapshot.Set(snapshot.Peek() + 1)
 	tt.SetLocale("zh-CN")
 	tt.Frame()
 	if !tt.HasText("暂时无法预览") || tt.HasText(snap.FrameError) {
 		t.Fatal("unexpected technical error in Chinese preview")
 	}
 	snap.FrameError, snap.Windows = "", nil
+	snapshot.Set(snapshot.Peek() + 1)
 	tt.Frame()
 	if !tt.HasText("暂无可预览的窗口") {
 		t.Fatal("missing empty state")

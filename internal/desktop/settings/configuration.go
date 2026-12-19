@@ -1,8 +1,7 @@
-//go:build !mygo1
-
 package settings
 
 import (
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/icons"
@@ -84,7 +83,7 @@ func configurationRows(c *ui.Context, m *Model) {
 	kit.Entry(c, "configuration-export", func() {
 		kit.RowText(c, t("configuration_export"), t("configuration_export_description"))
 	}, nil, func() {
-		kit.TextActionBusy(c.Key("action"), t("backup_export"), pending, m.Busy[BusyBackup+"configuration-export"]).OnClick(func() {
+		kit.TextActionBusy(c, t("backup_export"), pending, m.Busy[BusyBackup+"configuration-export"]).Key("action").OnClick(func() {
 			if a == nil {
 				notice(c)
 				return
@@ -92,8 +91,8 @@ func configurationRows(c *ui.Context, m *Model) {
 			a.Export()
 		})
 	})
-	kit.Entry(c, "configuration-import", func() { ui.Text(c, t("configuration_import")).FontSize(kit.RowFont) }, nil, func() {
-		kit.TextActionBusy(c.Key("action"), t("configuration_import_action"), pending, m.Busy[BusyBackup+"configuration-import"]).OnClick(func() {
+	kit.Entry(c, "configuration-import", func() { ui.Text(t("configuration_import")).Style(style.FontSize(kit.RowFont)) }, nil, func() {
+		kit.TextActionBusy(c, t("configuration_import_action"), pending, m.Busy[BusyBackup+"configuration-import"]).Key("action").OnClick(func() {
 			if a == nil {
 				notice(c)
 				return
@@ -109,6 +108,7 @@ func (m *Model) previewConfiguration(document []byte) {
 	m.ConfigurationActions.Import(document, true, func(items []ConfigurationItem, ok, _ bool) {
 		if ok {
 			m.configuration = configurationImport{open: true, document: document, items: items}
+			m.Refresh()
 		}
 	})
 }
@@ -140,17 +140,18 @@ func configurationDialog(c *ui.Context, m *Model) {
 		action = t("plugins_retry")
 	}
 	busy := m.Busy[BusyBackup+"configuration-import"]
-	kit.Dialog(c.Key("configuration"), &d.open, func() {
+	kit.Dialog(c, bind(&d.open, m.Refresh), func(panel ui.Element) {
+		panel.Key("configuration").Style(style.Width(min(600, width(c)-48))).Label(title)
 		kit.DialogHeader(c, title)
 		if len(d.items) == 0 {
 			kit.Result(c, kit.ResultProps{Icon: icons.Inbox, Title: t("configuration_empty"), Card: true})
 		} else {
 			areas, grouped := ConfigurationGroups(d.items)
-			ui.Scroll(c.Key("report")).Grow(1).Shrink(1).Gap(16).Children(func() {
+			ui.ScrollView().Key("report").Style(style.Grow(1), style.Shrink(1), style.Gap(16)).Children(func() {
 				for _, area := range areas {
 					label := configurationArea(c, area)
-					ui.Column(c.Key(area)).Gap(4).Children(func() {
-						ui.Text(c, label).FontSize(kit.RowFont).TextColor(p.MutedForeground)
+					ui.Column().Key(area).Style(style.Gap(4)).Children(func() {
+						ui.Text(label).Style(style.FontSize(kit.RowFont), style.TextColor(p.MutedForeground))
 						kit.Card(c, func() {
 							for i, item := range grouped[area] {
 								name := item.Name
@@ -166,7 +167,7 @@ func configurationDialog(c *ui.Context, m *Model) {
 									if item.Action == "skipped" {
 										color = p.MutedForeground
 									}
-									ui.Text(c, outcome).FontSize(kit.RowFont).TextColor(color)
+									ui.Text(outcome).Style(style.FontSize(kit.RowFont), style.TextColor(color))
 								})
 							}
 						})
@@ -174,7 +175,7 @@ func configurationDialog(c *ui.Context, m *Model) {
 				}
 			})
 		}
-		DialogFooter(c, action, func() { d.open = false }, func() {
+		DialogFooter(c, action, func() { d.open = false; m.Refresh() }, func() {
 			if busy {
 				return
 			}
@@ -183,10 +184,11 @@ func configurationDialog(c *ui.Context, m *Model) {
 				if d.document == nil || string(d.document) != string(document) {
 					return
 				}
+				defer m.Refresh()
 				if d.retry = retry; ok {
 					*d = configurationImport{}
 				}
 			})
 		}, busy)
-	}).Width(min(600, width(c)-48)).Label(title)
+	})
 }

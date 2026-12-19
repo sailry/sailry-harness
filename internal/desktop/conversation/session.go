@@ -1,11 +1,10 @@
-//go:build !mygo1
-
 package conversation
 
 import (
 	"fmt"
 	"strings"
 
+	st "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/icons"
@@ -20,9 +19,9 @@ import (
 // loading is the transcript before its first page: a loader and its label.
 func loading(c *ui.Context) {
 	p := theme.Of(c)
-	ui.Column(c.Key("loading")).Grow(1).Center().Gap(12).Children(func() {
+	ui.Column().Key("loading").Style(st.Grow(1), st.Align(st.Center), st.Justify(st.Center), st.Gap(12)).Children(func() {
 		kit.Loader(c, 20)
-		ui.Text(c, i18n.T(c, "chat_history_loading")).FontSize(kit.RowFont).TextColor(p.MutedForeground)
+		ui.Text(i18n.T(c, "chat_history_loading")).Style(st.FontSize(kit.RowFont), st.TextColor(p.MutedForeground))
 	})
 }
 
@@ -38,10 +37,9 @@ func (s *State) older(c *ui.Context, id, turn string, sess *Session) {
 	}
 	l := s.listOf(slot)
 	l.olderTurn = turn
-	ui.Row(c.Key("older")).Bind(&l.olderMarker).Absolute().Top(0).Left(padX).Right(padX).Height(turnTop).
-		Justify(ui.Center).AlignItems(ui.Center).TextColor(p.MutedForeground).Children(func() {
+	ui.Row().Key("older").Ref(&l.olderMarker).Style(st.Position(st.Absolute), st.Top(0), st.Left(padX), st.Right(padX)).Style(st.Height(turnTop), st.Justify(st.Center), st.Align(st.Center), st.TextColor(p.MutedForeground)).Children(func() {
 		if sess.OlderFailed {
-			ui.Text(c, i18n.T(c, "chat_history_failed")).FontSize(kit.RowFont).TextColor(p.MutedForeground)
+			ui.Text(i18n.T(c, "chat_history_failed")).Style(st.FontSize(kit.RowFont), st.TextColor(p.MutedForeground))
 		} else {
 			kit.Loader(c, 14)
 		}
@@ -56,14 +54,13 @@ func banner(c *ui.Context, sess *Session) {
 		return
 	}
 	p := theme.Of(c)
-	ui.Row(c.Key("banner")).FillWidth().MaxWidth(theme.ContentWidth).Margin(8, ui.Auto, 0, ui.Auto).Padding(10, 12).Gap(8).Shrink(0).
-		Radius(p.RadiusLg).Background(p.Floating()).Border(1, p.Border).AlignItems(ui.Center).Role(ui.RoleStatus).Children(func() {
+	ui.Row().Key("banner").Style(st.Width(st.Fill), st.MaxWidth(theme.ContentWidth), st.Margin(8, st.AutoMargin, 0, st.AutoMargin), st.Padding(10, 12)).Style(st.Gap(8), st.Shrink(0), st.Radius(p.RadiusLg), st.Background(p.Floating())).Style(st.BorderWidth(1), st.BorderColor(p.Border), st.Align(st.Center)).Role(ui.RoleStatus).Children(func() {
 		if sess.Connection == Reconnecting {
 			kit.Loader(c, 14)
-			kit.Shimmer(c, i18n.T(c, "chat_reconnecting"), 14, p.MutedForeground).Grow(1)
+			kit.Shimmer(c, i18n.T(c, "chat_reconnecting"), 14, p.MutedForeground).Style(st.Grow(1))
 		} else {
-			ui.Icon(c, icons.TriangleAlert).FontSize(16).TextColor(p.Danger)
-			ui.Text(c, i18n.T(c, "plugins_view_offline")).FontSize(kit.RowFont).Grow(1).TextColor(p.Danger)
+			ui.Icon(icons.TriangleAlert).Style(st.FontSize(16), st.TextColor(p.Danger))
+			ui.Text(i18n.T(c, "plugins_view_offline")).Style(st.FontSize(kit.RowFont), st.Grow(1), st.TextColor(p.Danger))
 		}
 	})
 }
@@ -76,12 +73,11 @@ func (s *State) diagnostic(c *ui.Context, d *Diagnostic) {
 	}
 	p := theme.Of(c)
 	size := textSize(c)
-	ui.Column(c.Key("diagnostic")).FillWidth().Padding(12).Gap(8).Radius(p.RadiusLg).Border(1, p.Danger.Alpha(0.4)).
-		Background(p.Danger.Alpha(0.06)).Children(func() {
-		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-			ui.Icon(c, icons.TriangleAlert).FontSize(rowIcon(size)).TextColor(p.Danger)
-			ui.Text(c, d.Title).FontSize(size).Grow(1).TextColor(p.Danger)
-			kit.IconButton(c.Key("copy"), icons.Copy, i18n.T(c, "content_copy"), 28, false).OnClick(func() {
+	ui.Column().Key("diagnostic").Style(st.Width(st.Fill), st.Padding(12), st.Gap(8), st.Radius(p.RadiusLg)).Style(st.BorderWidth(1), st.BorderColor(p.Danger.Alpha(0.4)), st.Background(p.Danger.Alpha(0.06))).Children(func() {
+		ui.Row().Style(st.Gap(8), st.Align(st.Center)).Children(func() {
+			ui.Icon(icons.TriangleAlert).Style(st.FontSize(rowIcon(size)), st.TextColor(p.Danger))
+			ui.Text(d.Title).Style(st.FontSize(size), st.Grow(1), st.TextColor(p.Danger))
+			kit.IconButton(c, icons.Copy, i18n.T(c, "content_copy"), 28, false).OnClick(func() {
 				s.copyText(c, DiagnosticText(d))
 				kit.Copied(c)
 			})
@@ -89,19 +85,19 @@ func (s *State) diagnostic(c *ui.Context, d *Diagnostic) {
 		// A recovery hint replaces technical details on screen only. Copy
 		// retains the original host diagnostic for support.
 		if d.RecoveryHint != "" {
-			ui.Text(c, d.RecoveryHint).Selectable().FontSize(size).LineHeight(1.5).TextColor(p.MutedForeground)
+			ui.Text(d.RecoveryHint).Selectable().Style(st.FontSize(size), st.LineHeight(1.5), st.TextColor(p.MutedForeground))
 			return
 		}
 		for i, f := range d.Fields {
-			ui.Row(c.Key(i)).Gap(8).Children(func() {
-				ui.Text(c, f[0]).FontSize(size).Shrink(0).TextColor(p.MutedForeground)
-				s.span(ui.Text(c, f[1]).Selectable().Font("monospace").FontSize(size).Grow(1).Shrink(1).MinWidth(0), 0, 0, 0)
+			ui.Row().Key(i).Style(st.Gap(8)).Children(func() {
+				ui.Text(f[0]).Style(st.FontSize(size), st.Shrink(0), st.TextColor(p.MutedForeground))
+				s.span(ui.Text(f[1]).Selectable().Style(st.Font("monospace"), st.FontSize(size), st.Grow(1), st.Shrink(1)).Style(st.MinWidth(0)), 0, 0, 0)
 			})
 		}
 		if d.Detail != "" {
-			box := ui.Scroll(c).MaxHeight(120)
+			box := ui.ScrollView().Style(st.MaxHeight(120))
 			box.Children(func() {
-				ui.Text(c, d.Detail).Selectable().Font("monospace").FontSize(size).LineHeight(1.5).TextColor(p.MutedForeground)
+				ui.Text(d.Detail).Selectable().Style(st.Font("monospace"), st.FontSize(size), st.LineHeight(1.5), st.TextColor(p.MutedForeground))
 			})
 			s.span(box, 0, 0, 0)
 		}
@@ -132,67 +128,24 @@ func Quote(text string) string {
 	return strings.Join(lines, "\n") + "\n\n"
 }
 
-// press is the pointer's primary button over the transcript, as its pane
-// observes it: MyGo tells no element whether a button is held, and the
-// paragraph a selection drags from takes the press.
-type press struct {
-	held, away bool
-	downs, ups int // presses and releases seen, for the turns to tell a new one
-}
-
-// watch observes the presses and releases over pane. A release outside it
-// goes unseen: the press counts as let go once the pointer is back over the
-// pane after leaving it.
-func (p *press) watch(pane ui.Element) {
-	pane.ObserveInput(func(ev ui.InputEvent) {
-		if ev.Button != 0 {
-			return
-		}
-		switch ev.Kind {
-		case ui.InputPointerDown:
-			p.held, p.away = true, false
-			p.downs++
-		case ui.InputPointerUp:
-			p.held = false
-			p.ups++
-		}
-	})
-	if !p.held {
-		return
-	}
-	switch _, _, over := pane.PointerPosition(); {
-	case !over:
-		p.away = true
-	case p.away:
-		p.held, p.away = false, false
-		p.ups++
-	}
-}
-
-// textSpan is a box of a turn that holds selectable text, as of the last
-// frame in window DIPs: the user bubble's text, with its paragraph's id, or
-// a reply's Markdown (id 0, its paragraphs being MyGo's).
+// A turn retains element references rather than a frame's stale window
+// coordinates. Elements become invalid automatically when the row unmounts.
 type textSpan struct {
-	id uint64
-	r  ui.Rect
+	id         uint64
+	el         ui.Element
+	padY, padX float32
 }
 
-// span notes el as a text box of the turn being built, inset by its padding.
 func (s *State) span(el ui.Element, id uint64, padY, padX float32) {
-	r := el.Bounds()
-	if r.W <= 2*padX || r.H <= 2*padY {
-		return
-	}
-	s.spans = append(s.spans, textSpan{id, ui.Rect{X: r.X + padX, Y: r.Y + padY, W: r.W - 2*padX, H: r.H - 2*padY}})
+	s.spans = append(s.spans, textSpan{id, el, padY, padX})
 }
 
 // selectionAt is a turn's selection and where its pill stands, in the turn's
 // own coordinates so that it moves with the text.
 type selectionAt struct {
+	onPill         bool
 	text           string
 	press, release ui.Point // where the pointer began and ended the selection
-	downs, ups     int      // the presses and releases this turn has seen
-	onPill         bool     // the press under way is on the pill
 	keyboard       bool     // the selection was made without the pointer
 	pointed        bool     // the pointer let go and no key followed: a change is its own
 	hidden         bool     // dismissed until the selection changes
@@ -201,8 +154,6 @@ type selectionAt struct {
 	pill           ui.Rect // the pill as placed last; W and H as measured
 	placed         bool
 }
-
-type selectionKey struct{}
 
 // selectionGap is between the pill and the selection, the reference's.
 const selectionGap = 8
@@ -229,200 +180,215 @@ func (s *State) selection(c *ui.Context, session string, turn ui.Element, readon
 	if slot == "" {
 		slot = session
 	}
-	button := s.pressOf(slot)
-	at := ui.Local(turn, selectionKey{}, func() selectionAt { return selectionAt{downs: button.downs, ups: button.ups} })
+	at := &selectionAt{}
+	spans := append([]textSpan(nil), s.spans...)
+	dismiss := ui.NewSignal(false)
+	hide := func() { at.hidden = true; dismiss.Set(true) }
 	turn.ObserveInput(func(ev ui.InputEvent) {
-		if ev.Kind != ui.InputKeyDown {
+		switch ev.Kind {
+		case ui.InputKeyDown:
+			at.pointed = false
+			if ev.Key == ui.KeyEscape {
+				hide()
+			}
+		case ui.InputPointerDown:
+			if ev.Button != 0 {
+				return
+			}
+			x, y := ev.X, ev.Y
+			at.onPill = at.placed && x >= at.pill.X && x < at.pill.X+at.pill.W && y >= at.pill.Y && y < at.pill.Y+at.pill.H
+			if !at.onPill {
+				if at.text == "" || ev.Mods&ui.Shift == 0 {
+					at.press = ui.Point{X: x, Y: y}
+				}
+				at.pointed = true
+			}
+		case ui.InputPointerUp:
+			if ev.Button == 0 && !at.onPill {
+				at.release = ui.Point{X: ev.X, Y: ev.Y}
+				at.pointed = true
+			}
+		}
+	})
+	l := s.lists[slot]
+	ui.Dynamic(func() {
+		sel := turn.SelectedTexts()
+		held := turn.Selecting() && !at.onPill
+		var parts []string
+		for _, t := range sel {
+			r := []rune(t.Text)
+			parts = append(parts, string(r[min(t.Start, len(r)):min(t.End, len(r))]))
+		}
+		text := strings.Join(parts, "\n")
+		if strings.TrimSpace(text) == "" {
+			at.text, at.hidden, at.keyboard, at.seen, at.placed = "", false, false, false, false
 			return
 		}
-		at.pointed = false
-		if ev.Key == ui.KeyEscape {
-			at.hidden = true
-		}
-	})
-	if at.downs != button.downs {
-		at.downs = button.downs
-		x, y, _ := turn.PointerPosition()
-		at.onPill = at.placed && x >= at.pill.X && x < at.pill.X+at.pill.W && y >= at.pill.Y && y < at.pill.Y+at.pill.H
-		if !at.onPill {
-			// Shift extends the selection from where it began.
-			if at.text == "" || c.Modifiers()&ui.Shift == 0 {
-				at.press = ui.Point{X: x, Y: y}
+		changed := text != at.text
+		if text != at.text {
+			at.text, at.hidden = text, false
+			dismiss.Set(false)
+			// MyGo tells the selection as of the last frame: a quick drag's shows
+			// in the frame after the pointer let go.
+			at.keyboard = !held && !at.pointed
+			// A pane command can move focus before MyGo reports the selection
+			// made by the same key. Don't offer actions on that inactive text.
+			if at.keyboard && !turn.FocusWithin() {
+				at.hidden = true
 			}
-			at.hidden = at.text != ""
 		}
-	}
-	released := at.ups != button.ups
-	at.ups = button.ups
-	if released && !at.onPill {
-		at.pointed = true
-	}
-
-	sel := turn.SelectedTexts()
-	var parts []string
-	for _, t := range sel {
-		r := []rune(t.Text)
-		parts = append(parts, string(r[min(t.Start, len(r)):min(t.End, len(r))]))
-	}
-	text := strings.Join(parts, "\n")
-	if strings.TrimSpace(text) == "" {
-		at.text, at.hidden, at.keyboard, at.seen, at.placed = "", false, false, false, false
-		return
-	}
-	held := button.held && !at.onPill
-	if text != at.text {
-		at.text, at.hidden = text, false
-		// MyGo tells the selection as of the last frame: a quick drag's shows
-		// in the frame after the pointer let go.
-		at.keyboard = !held && !at.pointed
-		// A pane command can move focus before MyGo reports the selection
-		// made by the same key. Don't offer actions on that inactive text.
-		if at.keyboard && !turn.FocusWithin() {
+		dismiss.Get()
+		if l != nil && l.scroll != nil {
+			l.scroll.Y()
+		}
+		box, area := turn.Bounds(), s.area[slot]
+		if box.W <= 0 || box.H <= 0 {
+			return
+		}
+		if area.W <= 0 || area.H <= 0 {
+			area = box
+		}
+		// The transcript moving under a pill that shows dismisses it; not the
+		// last step of a drag that scrolled it, seen as the pointer lets go.
+		if offset := box.Y - area.Y; at.seen && !held && !changed && (offset-at.offset > 0.5 || at.offset-offset > 0.5) {
 			at.hidden = true
-		}
-	}
-	if (held || released) && !at.onPill {
-		x, y, _ := turn.PointerPosition()
-		at.release = ui.Point{X: x, Y: y}
-	}
-	box, area := turn.Bounds(), s.area[slot]
-	if box.W <= 0 || box.H <= 0 {
-		return
-	}
-	if area.W <= 0 || area.H <= 0 {
-		area = box
-	}
-	// The transcript moving under a pill that shows dismisses it; not the
-	// last step of a drag that scrolled it, seen as the pointer lets go.
-	if offset := box.Y - area.Y; at.seen && !held && !released && (offset-at.offset > 0.5 || at.offset-offset > 0.5) {
-		at.hidden = true
-		at.offset = offset
-	} else {
-		at.offset, at.seen = offset, true
-	}
-	if held || at.hidden {
-		at.placed = false
-		return
-	}
-
-	// The selected lines, in the turn.
-	line := textSize(c) * 1.75
-	top, bottom := min(at.press.Y, at.release.Y)-line, max(at.press.Y, at.release.Y)+line
-	left, right := min(at.press.X, at.release.X), max(at.press.X, at.release.X)
-	var bubble *ui.Rect
-	var bubbleID uint64
-	var texts []ui.Rect // the other boxes
-	for _, sp := range s.spans {
-		r := sp.r
-		r.X, r.Y = r.X-box.X, r.Y-box.Y
-		if sp.id != 0 {
-			bubble, bubbleID = &r, sp.id
+			at.offset = offset
 		} else {
-			texts = append(texts, r)
+			at.offset, at.seen = offset, true
 		}
-	}
-	inBubble, onlyBubble := false, bubble != nil
-	for _, t := range sel {
-		same := bubble != nil && bubbleID == t.ID
-		inBubble, onlyBubble = inBubble || same, onlyBubble && same
-	}
-	switch {
-	case onlyBubble:
-		if at.keyboard || top >= bubble.Y+bubble.H || bottom <= bubble.Y {
-			top, bottom = bubble.Y, bubble.Y+bubble.H
+		if held || at.hidden {
+			at.placed = false
+			return
 		}
-		top, bottom = max(top, bubble.Y), min(bottom, bubble.Y+bubble.H)
-		left, right = bubble.X, bubble.X+bubble.W
-	case at.keyboard:
-		// Everything the turn's boxes hold, as Select All takes it.
-		top, bottom, left, right = 0, box.H, 0, box.W
-		for i, r := range texts {
-			if i == 0 {
-				top, bottom, left, right = r.Y, r.Y+r.H, r.X, r.X+r.W
+
+		// The selected lines, in the turn.
+		line := textSize(c) * 1.75
+		top, bottom := min(at.press.Y, at.release.Y)-line, max(at.press.Y, at.release.Y)+line
+		left, right := min(at.press.X, at.release.X), max(at.press.X, at.release.X)
+		var bubble *ui.Rect
+		var bubbleID uint64
+		var texts []ui.Rect // the other boxes
+		// A disclosure may be mounted after the turn collected its initial spans.
+		// Include the actual selected elements, regardless of their mount time.
+		selected := make([]textSpan, 0, len(sel))
+		for _, part := range sel {
+			selected = append(selected, textSpan{el: part.Element})
+		}
+		for _, sp := range append(selected, spans...) {
+			r := sp.el.Bounds()
+			if r.W <= 2*sp.padX || r.H <= 2*sp.padY {
+				continue
 			}
-			top, bottom = min(top, r.Y), max(bottom, r.Y+r.H)
-			left, right = min(left, r.X), max(right, r.X+r.W)
+			r.X += sp.padX
+			r.Y += sp.padY
+			r.W -= 2 * sp.padX
+			r.H -= 2 * sp.padY
+			r.X, r.Y = r.X-box.X, r.Y-box.Y
+			if sp.id != 0 {
+				bubble, bubbleID = &r, sp.id
+			} else {
+				texts = append(texts, r)
+			}
 		}
-		if inBubble {
-			top = bubble.Y
+		inBubble, onlyBubble := false, bubble != nil
+		for _, t := range sel {
+			same := bubble != nil && bubbleID == t.Element.ID()
+			inBubble, onlyBubble = inBubble || same, onlyBubble && same
 		}
-	default:
-		for _, y := range []float32{at.press.Y, at.release.Y} {
-			// An end outside every box selected to the nearest one's edge.
-			var near *ui.Rect
-			distance := float32(0)
+		switch {
+		case onlyBubble:
+			if at.keyboard || top >= bubble.Y+bubble.H || bottom <= bubble.Y {
+				top, bottom = bubble.Y, bubble.Y+bubble.H
+			}
+			top, bottom = max(top, bubble.Y), min(bottom, bubble.Y+bubble.H)
+			left, right = bubble.X, bubble.X+bubble.W
+		case at.keyboard:
+			// Everything the turn's boxes hold, as Select All takes it.
+			top, bottom, left, right = 0, box.H, 0, box.W
 			for i, r := range texts {
-				d := max(r.Y-y, y-r.Y-r.H, 0)
-				if near == nil || d < distance {
-					near, distance = &texts[i], d
+				if i == 0 {
+					top, bottom, left, right = r.Y, r.Y+r.H, r.X, r.X+r.W
+				}
+				top, bottom = min(top, r.Y), max(bottom, r.Y+r.H)
+				left, right = min(left, r.X), max(right, r.X+r.W)
+			}
+			if inBubble {
+				top = bubble.Y
+			}
+		default:
+			for _, y := range []float32{at.press.Y, at.release.Y} {
+				// An end outside every box selected to the nearest one's edge.
+				var near *ui.Rect
+				distance := float32(0)
+				for i, r := range texts {
+					d := max(r.Y-y, y-r.Y-r.H, 0)
+					if near == nil || d < distance {
+						near, distance = &texts[i], d
+					}
+				}
+				switch {
+				case near == nil || distance == 0:
+				case near.Y > y:
+					bottom = max(bottom, near.Y+line)
+				default:
+					top = min(top, near.Y+near.H-line)
 				}
 			}
-			switch {
-			case near == nil || distance == 0:
-			case near.Y > y:
-				bottom = max(bottom, near.Y+line)
-			default:
-				top = min(top, near.Y+near.H-line)
+			if bubble != nil {
+				if edge := bubble.Y + bubble.H; inBubble {
+					top = max(top, bubble.Y)
+				} else if edge < bottom {
+					top = max(top, edge)
+				}
 			}
 		}
-		if bubble != nil {
-			if edge := bubble.Y + bubble.H; inBubble {
-				top = max(top, bubble.Y)
-			} else if edge < bottom {
-				top = max(top, edge)
-			}
-		}
-	}
-	top, bottom = max(top, 0), min(bottom, box.H)
+		top, bottom = max(top, 0), min(bottom, box.H)
 
-	// The room: the visible transcript down to the turn's end. The pill may
-	// stand over the turn before, which paints under it, not the one after.
-	roomTop, roomBottom := area.Y-box.Y, min(area.Y+area.H-box.Y, box.H)
-	roomLeft, roomRight := max(area.X-box.X, 0), min(area.X+area.W-box.X, box.W)
-	pill := kit.Floating(c, ui.Row(c.Key("selection"))).Absolute().Padding(4).Gap(4).Radius(18)
-	pill.Children(func() {
-		button := func(key, label string, do func()) ui.Element {
-			return kit.Ghost(c.Key(key), label, false).Height(28).PaddingX(10).Radius(14).
-				Children(func() { ui.Text(c, label).FontSize(kit.RowFont) }).OnClick(func() {
-				do()
-				at.hidden = true
+		// The room: the visible transcript down to the turn's end. The pill may
+		// stand over the turn before, which paints under it, not the one after.
+		roomTop, roomBottom := area.Y-box.Y, min(area.Y+area.H-box.Y, box.H)
+		roomLeft, roomRight := max(area.X-box.X, 0), min(area.X+area.W-box.X, box.W)
+		pill := kit.Floating(c, ui.Row().Key("selection")).Style(st.Position(st.Absolute), st.Padding(4), st.Gap(4), st.Radius(18))
+		pill.Children(func() {
+			button := func(key, label string, do func()) ui.Element {
+				return kit.Ghost(c, label, false).Key(key).Style(st.Height(28), st.PaddingX(10), st.Radius(14)).
+					Children(func() { ui.Text(label).Style(st.FontSize(kit.RowFont)) }).OnClick(func() {
+					do()
+					hide()
+				})
+			}
+			button("quote", i18n.T(c, "message_quote"), func() { actions.Quote(Quote(text)) }).Disabled(readonly)
+			button("copy", i18n.T(c, "message_copy"), func() {
+				s.copyText(c, text)
+				kit.Copied(c)
 			})
-		}
-		button("quote", i18n.T(c, "message_quote"), func() { actions.Quote(Quote(text)) }).Disabled(readonly)
-		button("copy", i18n.T(c, "message_copy"), func() {
-			s.copyText(c, text)
-			kit.Copied(c)
+			button("new", i18n.T(c, "chat_new"), func() { actions.Start(Quote(text)) })
 		})
-		button("new", i18n.T(c, "chat_new"), func() { actions.Start(Quote(text)) })
-	})
-	// Laid out, then placed: its width follows its labels.
-	if size := pill.Bounds(); size.W > 0 && size.H > 0 {
-		at.pill.W, at.pill.H = size.W, size.H
-	}
-	w, h := at.pill.W, at.pill.H
-	if w == 0 || min(bottom, roomBottom) <= max(top, roomTop) {
-		// Not measured yet, or the selection is out of view.
-		pill.Top(0).Left(0).Invisible().IgnoreInput(true)
-		at.placed = false
-		if w == 0 {
-			c.Invalidate()
+		// Track only the pill's own layout. Selection and focus remain on the text.
+		if min(bottom, roomBottom) <= max(top, roomTop) {
+			pill.Hidden(true)
+			return
 		}
-		return
-	}
-	y := top - selectionGap - h
-	if y < roomTop {
-		y = bottom + selectionGap
-	}
-	if y+h > roomBottom {
-		// The selection fills the view: the pill stays in it, at its top.
-		y = min(roomTop+selectionGap, roomBottom-h)
-	}
-	x := max(min((left+right-w)/2, roomRight-w), roomLeft)
-	pill.Top(y).Left(x)
-	at.pill.X, at.pill.Y, at.placed = x, y, true
-	// A press the pane does not see, as on the composer, dismisses it too.
-	if pill.PressedOutside() {
-		at.hidden = true
-		c.Invalidate()
-	}
+		size := pill.Size()
+		pill.OnPressOutside(hide)
+		pill.Style(st.Dynamic(func() st.Attr {
+			sz := size.Get()
+			w, h := sz.Width, sz.Height
+			at.pill.W, at.pill.H = w, h
+			if w == 0 {
+				return st.Opacity(0)
+			}
+			y := top - selectionGap - h
+			if y < roomTop {
+				y = bottom + selectionGap
+			}
+			if y+h > roomBottom {
+				// The selection fills the view: the pill stays in it, at its top.
+				y = min(roomTop+selectionGap, roomBottom-h)
+			}
+			x := max(min((left+right-w)/2, roomRight-w), roomLeft)
+			at.pill.X, at.pill.Y, at.placed = x, y, true
+			return st.Of(st.Top(y), st.Left(x))
+		}))
+	})
 }

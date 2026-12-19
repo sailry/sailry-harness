@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package shell
 
 import (
@@ -11,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/transfer"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/composer"
@@ -61,8 +60,9 @@ func composerWith(t *testing.T, width int, prepare func(*composer.State, *compos
 		if prepare != nil {
 			prepare(comp, ctx)
 		}
-		ui.Column(c).Fill().Justify(ui.End).Children(func() { composer.View(c, comp, ctx, actions) })
+		ui.Column().Style(style.Size(style.Fill), style.Justify(style.End)).Children(func() { composer.View(c, comp, ctx, actions) })
 	}, width, 520, scale, "zh-CN", opts)
+	t.Cleanup(tt.Close)
 	tt.Frame()
 	return tt, comp, actions
 }
@@ -83,7 +83,7 @@ func pressButton(t *testing.T, tt *ui.Tester, name string) {
 		t.Fatalf("no control %q: %q", name, tt.Texts())
 	}
 	b := info.Bounds
-	tt.ClickAt(b.X+b.W/2, b.Y+b.H/2)
+	tt.ClickAt(ui.Point{X: b.X + b.W/2, Y: b.Y + b.H/2})
 	tt.Frame()
 	tt.Frame()
 }
@@ -112,7 +112,7 @@ func composerParity(t *testing.T) {
 			if width == 440 {
 				for _, e := range tt.AccessAll() {
 					if e.Role == ui.RoleButton && strings.HasPrefix(e.Name, zh("composer_settings")) {
-						tt.ClickAt(e.Bounds.X+e.Bounds.W/2, e.Bounds.Y+e.Bounds.H/2)
+						tt.ClickAt(ui.Point{X: e.Bounds.X + e.Bounds.W/2, Y: e.Bounds.Y + e.Bounds.H/2})
 						break
 					}
 				}
@@ -189,15 +189,15 @@ func composerParity(t *testing.T) {
 	})
 
 	t.Run("child session", func(t *testing.T) {
-		connected := true
-		tt, _, actions := composerWith(t, 960, func(s *composer.State, ctx *composer.Context) {
+		var child *composer.Context
+		tt, comp, actions := composerWith(t, 960, func(s *composer.State, ctx *composer.Context) {
 			ctx.Child, ctx.Readonly = true, true
-			ctx.Activity.Connected = connected
+			child = ctx
 			ctx.Queue = slices.Clone(queue[:2])
 		})
 		unfoldQueue(t, tt)
 		settled(t, tt, "parity-child-session")
-		if _, ok := tt.Access(zh("composer")); ok {
+		if _, ok := tt.AccessNamed(zh("composer")); ok {
 			t.Error("a child session shows the composer's input")
 		}
 		if all, _ := states(tt, "queue_send_now"); all != 0 {
@@ -235,13 +235,14 @@ func composerParity(t *testing.T) {
 		if remove.Name == "" {
 			t.Fatal("no Remove in the read-only editor")
 		}
-		tt.ClickAt(remove.Bounds.X+remove.Bounds.W/2, remove.Bounds.Y+remove.Bounds.H/2)
+		tt.ClickAt(ui.Point{X: remove.Bounds.X + remove.Bounds.W/2, Y: remove.Bounds.Y + remove.Bounds.H/2})
 		tt.Frame()
 		if !slices.Equal(actions.log, []string{"remove plain"}) {
 			t.Errorf("Remove sent %v", actions.log)
 		}
 		// Away from its Host the tray's actions are held.
-		connected = false
+		child.Activity.Connected = false
+		comp.Refresh()
 		tt.Frame()
 		tt.Frame()
 		if all, off := states(tt, "queue_delete"); all == 0 || off != all {
@@ -293,8 +294,8 @@ func composerParity(t *testing.T) {
 			t.Errorf("pasted text: draft %q, %d attachments", comp.Draft, len(comp.Attachments))
 		}
 		// A file and a folder dropped on the surface.
-		area, _ := tt.Access(zh("composer"))
-		if !tt.DropFiles(area.Bounds.X+area.Bounds.W/2, area.Bounds.Y+area.Bounds.H/2, paths[2], folder) {
+		area, _ := tt.AccessNamed(zh("composer"))
+		if !tt.DropFiles(ui.Point{X: area.Bounds.X + area.Bounds.W/2, Y: area.Bounds.Y + area.Bounds.H/2}, paths[2], folder) {
 			t.Fatal("the composer takes no dropped files")
 		}
 		tt.Frame()
@@ -374,10 +375,10 @@ func composerParity(t *testing.T) {
 // the Search button, the session overview, ⌘. to stop, ⌘L to focus the
 // composer and ⇧⌘M for the model controls.
 func headerParity(t *testing.T) {
-	a, tt := newTester(t)
-	tt.SetLocale("zh-CN")
+	a, tt := newTesterLocale(t, "zh-CN")
 	tt.SetDark(true)
 	a.Sidebar.Selected = preview.Big
+	a.Notify()
 	tt.Frame()
 	tt.Frame()
 	cv := a.Data.Find(preview.Big)
@@ -418,7 +419,7 @@ func headerParity(t *testing.T) {
 	if row.Name == "" {
 		t.Fatalf("no row for subagent %q", child.Name)
 	}
-	tt.ClickAt(row.Bounds.X+row.Bounds.W/2, row.Bounds.Y+row.Bounds.H/2)
+	tt.ClickAt(ui.Point{X: row.Bounds.X + row.Bounds.W/2, Y: row.Bounds.Y + row.Bounds.H/2})
 	tt.Frame()
 	tt.Frame()
 	tt.Advance(300 * time.Millisecond)
@@ -474,6 +475,7 @@ func headerParity(t *testing.T) {
 	a.Settings.Keys.Cancel()
 	// They are the conversation page's: nothing from Settings.
 	a.Navigate(SettingsPage)
+	a.Notify()
 	tt.Frame()
 	tt.Key(ui.Cmd, ui.KeyL)
 	tt.Frame()

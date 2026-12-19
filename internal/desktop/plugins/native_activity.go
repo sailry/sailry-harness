@@ -1,11 +1,10 @@
-//go:build !mygo1
-
 package plugins
 
 import (
 	"encoding/json"
 	"math"
 
+	sty "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/kit"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
@@ -15,26 +14,22 @@ import (
 func (binding *NativeBinding) renderActivityButton(view *ui.Context, element NativeElement, identity string, props map[string]json.RawMessage, children func()) ui.Element {
 	palette := theme.Of(view)
 	label := nativeProp(props, "label", "")
-	button := kit.Ghost(view, label, false).FillWidth().MinWidth(0).Justify(ui.Start)
+	button := kit.Ghost(view, label, false).Style(sty.Width(sty.Fill), sty.MinWidth(0), sty.Justify(sty.Start))
 	if element.Export == "CardButton" {
 		background := palette.Surface
 		if palette.Dark {
 			background = palette.Muted
 		}
-		if button.Pressed() {
-			background = background.Over(palette.Active)
-		} else if button.Hovered() {
-			background = background.Over(palette.Hover)
-		}
-		button.Background(background).Padding(16).Border(1, palette.Border).Radius(palette.RadiusLg)
+		button.Style(sty.Background(background), sty.Hover(sty.Background(background.Over(palette.Hover))), sty.Pressed(sty.Background(background.Over(palette.Active))), sty.Padding(16), sty.BorderWidth(1), sty.BorderColor(palette.Border), sty.Radius(palette.RadiusLg))
 	} else {
-		button.Height(32).PaddingX(4)
+		button.Style(sty.Height(32), sty.PaddingX(4))
 		if size := nativeProp(props, "size", float32(0)); finiteNumber(float64(size)) && size > 0 {
-			button.Size(size, size).Padding(0)
+			button.Style(sty.Size(size), sty.Padding(0))
 		}
 	}
-	active := button.Hovered() || button.FocusWithin()
-	binding.state.hoverGroups[identity] = func() bool { return active }
+	hover := ui.NewSignal(false)
+	button.OnHover(hover.Set)
+	binding.state.hoverGroups[identity] = func() bool { return hover.Get() || button.FocusWithin() }
 	button.Children(children).OnClick(func() { binding.emit("card", identity) })
 	if tooltip := nativeProp(props, "tooltip", ""); tooltip != "" {
 		kit.Tooltip(view, button, tooltip)
@@ -45,7 +40,7 @@ func (binding *NativeBinding) renderActivityButton(view *ui.Context, element Nat
 func (binding *NativeBinding) renderStatusRing(view *ui.Context, props map[string]json.RawMessage) ui.Element {
 	color, err := nativeColor(nativeProp(props, "color", ""))
 	if err != nil {
-		color = ui.Transparent
+		color = sty.Transparent
 	}
 	opacity := nativeProp(props, "opacity", float32(1))
 	if !finiteNumber(float64(opacity)) {
@@ -58,11 +53,11 @@ func (binding *NativeBinding) renderStatusRing(view *ui.Context, props map[strin
 	}
 	running := nativeProp(props, "running", false)
 	reduced := view.Preferences().ReduceMotion
-	return ui.Box(view).Fill().Draw(func(painter *ui.Painter, bounds ui.Rect) {
+	return ui.Box().Style(sty.Size(sty.Fill)).Draw(func(painter *ui.Painter, bounds ui.Rect) {
 		if bounds.W <= line || bounds.H <= line {
 			return
 		}
-		stroke := func(start, fraction float64, tint ui.Color) {
+		stroke := func(start, fraction float64, tint sty.Color) {
 			steps := max(2, int(math.Ceil(64*fraction)))
 			var path ui.Path
 			for index := 0; index <= steps; index++ {

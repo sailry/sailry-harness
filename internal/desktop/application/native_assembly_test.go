@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package application
 
 import (
@@ -130,7 +128,7 @@ func (s *assemblyTestSubscription) Close() error {
 }
 
 func assemblyTester(view func(*ui.Context)) *ui.Tester {
-	tester := ui.NewTesterWith(view, 1280, 820, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true, ReduceTransparency: true}})
+	tester := ui.NewTesterWith(func() { view(ui.Current()) }, 1280, 820, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true, ReduceTransparency: true}})
 	tester.SetLocale("en")
 	return tester
 }
@@ -146,6 +144,9 @@ func awaitAssemblyFrame(t *testing.T, tester *ui.Tester, wakes <-chan struct{}, 
 		}
 		select {
 		case <-wakes:
+		case <-time.After(5 * time.Millisecond):
+			// Native post callbacks request a frame without calling the legacy invalidator.
+			tester.Advance(5 * time.Millisecond)
 		case <-timeout.C:
 			t.Fatalf("waiting for %s: %q", description, tester.Texts())
 		}
@@ -227,19 +228,21 @@ func TestCloseConversationDraftWithoutResourcePages(t *testing.T) {
 				})
 				entry.app.View(c)
 			})
+			defer tester.Close()
 			var project *panel.Project
 			awaitAssemblyFrame(t, tester, wakes, "the conversation worktree", func() bool {
 				project = entry.app.Hooks.WorkspaceProject()
 				return project != nil
 			})
 			project.Actions.OpenFileAt(assemblyFile, 1)
+			entry.app.Notify()
 			awaitAssemblyFrame(t, tester, wakes, "the file editor", func() bool {
-				_, shown := tester.Access("Code editor")
+				_, shown := tester.AccessNamed("Code editor")
 				return shown
 			})
 			tester.Advance(300 * time.Millisecond)
 			tester.Frame()
-			editor, _ := tester.Access("Code editor")
+			editor, _ := tester.AccessNamed("Code editor")
 			if entry.app.Page != shell.ConversationPage || !entry.app.PanelOpen || entry.app.Panel.Active != (panel.Tab{Kind: panel.Files, ID: assemblyFile}) {
 				t.Fatalf("the panel did not open the file editor: %q", tester.Texts())
 			}
@@ -337,12 +340,14 @@ func TestWindowPreferencesAcrossNativeAssemblies(t *testing.T) {
 		root.App.SetPrefs(window.load())
 		root.OpenSession(session.ID.String())
 		tester := assemblyTester(root.App.View)
+		t.Cleanup(tester.Close)
 		tester.Frame()
 		tester.Frame()
 		return root, tester, window
 	}
 	save := func(root *live.Runtime, tester *ui.Tester, window *windowPreferences) {
 		t.Helper()
+		root.App.Notify()
 		tester.Frame()
 		window.save(root.App.Prefs())
 		window.flush()
@@ -393,6 +398,7 @@ func TestWindowPreferencesAcrossNativeAssemblies(t *testing.T) {
 			t.Fatalf("the omitted route %q accepted navigation", page.Page)
 		}
 		omitted.App.Page = page.Page
+		omitted.App.Notify()
 		tester.Frame()
 		if omitted.App.Page != shell.ConversationPage {
 			t.Fatalf("the omitted route %q survived the frame", page.Page)

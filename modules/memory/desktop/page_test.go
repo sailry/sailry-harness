@@ -1,11 +1,10 @@
-//go:build !mygo1
-
 package desktop
 
 import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/settings"
@@ -36,10 +35,12 @@ func TestMemoryEditorUsesLoadedRevisionAndIgnoresRetiredCallbacks(t *testing.T) 
 			drafts, finish = append(drafts, draft), done
 		},
 	}
-	view := ui.NewTesterWith(func(c *ui.Context) {
+	view := ui.NewTesterWith(func() {
+		c := ui.Current()
 		i18n.Bind(c, catalog)
 		settings.Page(c, s, nil, settings.Look{})
 	}, 960, 850, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true, ReduceMotion: true}})
+	t.Cleanup(view.Close)
 	view.SetLocale("en")
 	view.Frame()
 	click := func(label string) {
@@ -48,7 +49,7 @@ func TestMemoryEditorUsesLoadedRevisionAndIgnoresRetiredCallbacks(t *testing.T) 
 		if !ok || x.Disabled {
 			t.Fatalf("no enabled %q button: %q", label, view.Texts())
 		}
-		view.ClickAt(x.Bounds.X+x.Bounds.W/2, x.Bounds.Y+x.Bounds.H/2)
+		view.ClickAt(ui.Point{X: x.Bounds.X + x.Bounds.W/2, Y: x.Bounds.Y + x.Bounds.H/2})
 		view.Frame()
 	}
 	click("settings_edit")
@@ -105,14 +106,16 @@ func TestMemoryBotFilterAndOwnershipLabels(t *testing.T) {
 	}
 	var refreshed string
 	s.MemoryActions = &settings.MemoryActions{Refresh: func() { refreshed = m.Bot }}
-	view := ui.NewTesterWith(func(c *ui.Context) {
+	view := ui.NewTesterWith(func() {
+		c := ui.Current()
 		i18n.Bind(c, catalog)
-		ui.Column(c).Fill().Children(func() {
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
 			st := memoryPageFor(s.Model)
 			renderToolbar(c, s, st, m, s.MemoryActions)
 			renderCatalog(c, s, st, m, s.MemoryActions)
 		})
 	}, 1350, 800, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+	t.Cleanup(view.Close)
 	view.SetLocale("en")
 	view.Frame()
 	for _, label := range []string{"Global", "Atlas", "Reviewer", "Bot deleted"} {
@@ -124,7 +127,7 @@ func TestMemoryBotFilterAndOwnershipLabels(t *testing.T) {
 	if !ok {
 		t.Fatal("missing Bot filter")
 	}
-	view.ClickAt(trigger.Bounds.X+trigger.Bounds.W/2, trigger.Bounds.Y+trigger.Bounds.H/2)
+	view.ClickAt(ui.Point{X: trigger.Bounds.X + trigger.Bounds.W/2, Y: trigger.Bounds.Y + trigger.Bounds.H/2})
 	view.Advance(250 * time.Millisecond)
 	menuRow := func(label string) ui.AccessInfo {
 		t.Helper()
@@ -139,7 +142,7 @@ func TestMemoryBotFilterAndOwnershipLabels(t *testing.T) {
 	menuRow("All Bots")
 	menuRow("Bot deleted (deleted)")
 	bot := menuRow("Reviewer")
-	view.ClickAt(bot.Bounds.X+bot.Bounds.W/2, bot.Bounds.Y+bot.Bounds.H/2)
+	view.ClickAt(ui.Point{X: bot.Bounds.X + bot.Bounds.W/2, Y: bot.Bounds.Y + bot.Bounds.H/2})
 	view.Frame()
 	if m.Bot != "bot" || refreshed != "bot" {
 		t.Fatalf("filter selection %q sent %q", m.Bot, refreshed)

@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package panel
 
 import (
@@ -7,12 +5,14 @@ import (
 	"slices"
 	"strconv"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/kit"
 )
 
 func (s *State) SetResources(resources []Resource) {
+	defer s.updates.notify()
 	previous := s.ResourceList()
 	s.resources = append([]Resource{}, resources...)
 	slices.SortStableFunc(s.resources, func(a, b Resource) int { return cmp.Compare(a.Order, b.Order) })
@@ -56,6 +56,7 @@ func (s *State) Shortcut(resource Resource) (ui.Modifiers, ui.Key) {
 // AddNumberedTab allocates a window-unique numeric tab ID, even for a tab
 // opened in the background. An unregistered resource cannot allocate a tab.
 func (s *State) AddNumberedTab(kind Kind, show bool) Tab {
+	defer s.updates.notify()
 	resource, ok := s.resource(kind)
 	if !ok || !resource.Numbered {
 		return Tab{}
@@ -96,33 +97,38 @@ func (s *State) closeConfirmation(tab Tab) CloseConfirmation {
 }
 
 func (s *State) confirmClose(c *ui.Context) {
-	tab := s.closing
-	if tab == (Tab{}) {
-		return
-	}
-	if !slices.Contains(s.Tabs, tab) {
-		s.closing = Tab{}
-		return
-	}
-	request := s.closeConfirmation(tab)
-	if request.Close == nil {
-		s.closing = Tab{}
-		return
-	}
-	open := true
-	if kit.Confirm(c.Key(struct{ Close Tab }{tab}), &open, kit.Confirmation{
-		Title: i18n.T(c, request.Title), Message: s.Title(c, tab),
-		Buttons: []string{i18n.T(c, "settings_cancel"), i18n.T(c, "close")}, Default: 1, Destructive: []int{1},
-	}) == 1 {
-		s.closing = Tab{}
-		if s.OnCloseConfirmed != nil {
-			s.OnCloseConfirmed(tab)
+	ui.DynamicOn(func() Tab { s.updates.read(); return s.closing }, func(tab Tab) {
+		if tab == (Tab{}) {
+			return
 		}
-		request.Close()
-	}
-	if !open {
-		s.closing = Tab{}
-	}
+		if !slices.Contains(s.Tabs, tab) {
+			s.closing = Tab{}
+			return
+		}
+		request := s.closeConfirmation(tab)
+		if request.Close == nil {
+			s.closing = Tab{}
+			return
+		}
+		kit.Confirm(c, ui.NewSignal(true), func() kit.Confirmation {
+			return kit.Confirmation{
+				Title: i18n.T(c, request.Title), Message: s.Title(c, tab),
+				Buttons: []string{i18n.T(c, "settings_cancel"), i18n.T(c, "close")}, Default: 1, Destructive: []int{1},
+			}
+		}, func(answer int) {
+			if s.closing != tab || !slices.Contains(s.Tabs, tab) {
+				return
+			}
+			defer s.Refresh()
+			s.closing = Tab{}
+			if answer == 1 {
+				if s.OnCloseConfirmed != nil {
+					s.OnCloseConfirmed(tab)
+				}
+				request.Close()
+			}
+		})
+	})
 }
 
 // TabRelease distinguishes discarding a resource from detaching its strip
@@ -197,16 +203,46 @@ func (s *State) showRelated(tab Tab) {
 
 // RenderProjectResource uses the existing shared file or diff tab body.
 func RenderProjectResource(c *ui.Context, s *State, tab Tab) {
+	if tab.Kind == Files {
+		RenderFilePanelResource(c, s, tab, nil)
+		return
+	}
 	s.pr.view(c, tab.Kind, tab.ID, s.owns(tab), func(path string) { s.showRelated(Tab{Kind: tab.Kind, ID: path}) },
 		func(path string) { s.showRelated(Tab{Kind: Files, ID: path}) })
 }
 
 // RenderFilePanelResource pairs the shared editor with the product's tree.
 func RenderFilePanelResource(c *ui.Context, s *State, tab Tab, tree func(*Project, *ui.Context, bool, func(string))) {
-	s.pr.fileView(c, tab.ID, s.owns(tab), func(path string) { s.showRelated(Tab{Kind: Files, ID: path}) }, func() {
-		s.close(tab, true)
-		if s.Focus != nil {
-			s.Focus(c)
+	pr := s.pr
+	if pr == nil {
+		resourceProjectPrompt(c, Files)
+		return
+	}
+	current := func() Tab {
+		s.updates.read()
+		if s.Active.Kind == Files && s.Active.Owner == tab.Owner {
+			return s.Active
 		}
-	}, tree)
+		return tab
+	}
+	if tree == nil {
+		ui.DynamicOn(current, func(t Tab) { pr.fileView(c, t.ID, s.owns(t), nil, nil, nil) })
+		return
+	}
+	mountPair(c, "files", &pr.Files.side, filesLeast, func() bool { return current().ID == "" }, func(_, stacked bool) {
+		ui.DynamicOn(current, func(t Tab) {
+			ui.Column().Key(t.ID).Style(style.Grow(1), style.MinWidth(0), style.MinHeight(0)).Children(func() {
+				if !stacked {
+					pr.FileEditor(c, t.ID, s.owns(t))
+					return
+				}
+				fileCard(c, func() {
+					s.close(t, true)
+					if s.Focus != nil {
+						s.Focus(c)
+					}
+				}, func() { pr.fileEditor(c, t.ID, s.owns(t), true) })
+			})
+		})
+	}, func(bool) { tree(pr, c, s.owns(tab), func(path string) { s.showRelated(Tab{Kind: Files, ID: path}) }) })
 }

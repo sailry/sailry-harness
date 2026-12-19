@@ -1,10 +1,9 @@
-//go:build !mygo1
-
 package settings
 
 import (
 	"testing"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
@@ -29,9 +28,10 @@ func TestAppearanceColorSchemesAndCustomBackground(t *testing.T) {
 		},
 	}
 
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		theme.ApplyWithScheme(c, selectedTheme, selectedScheme, mode)
-		ui.Column(c).Fill().Children(func() {
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
 			Page(c, state, nil, Look{
 				Live:             true,
 				Theme:            &selectedTheme,
@@ -56,7 +56,7 @@ func TestAppearanceColorSchemesAndCustomBackground(t *testing.T) {
 		t.Fatalf("after choosing Ocean: scheme=%q theme=%q", selectedScheme, selectedTheme)
 	}
 
-	tt.Scroll(450, 500, 0, 460)
+	tt.Scroll(ui.Point{X: 450, Y: 500}, 0, 460)
 	tt.Frame()
 	clearLabel := i18n.In("en", "appearance_background_clear")
 	if err := tt.Click(clearLabel); err != nil {
@@ -70,11 +70,11 @@ func TestAppearanceColorSchemesAndCustomBackground(t *testing.T) {
 
 func TestSchemeTilesUsePanelWidthAndKeepTheirBounds(t *testing.T) {
 	for _, mode := range []theme.Mode{theme.Light, theme.Dark} {
-		width := float32(752)
+		width := ui.NewSignal(float32(752))
 		scheme := ""
 		v := uitest.Fast(func(c *ui.Context) {
 			theme.ApplyWithScheme(c, "", scheme, mode)
-			ui.Column(c).Width(width).Children(func() {
+			ui.Column().Style(style.Width(width.Get)).Children(func() {
 				colorSchemes(c, Look{ColorScheme: &scheme, Mode: &mode})
 			})
 		}, 1000, 1200, "en")
@@ -85,7 +85,7 @@ func TestSchemeTilesUsePanelWidthAndKeepTheirBounds(t *testing.T) {
 			t.Helper()
 			name := i18n.In("en", items[i].LabelKey)
 			a, ok := v.AccessByRole(ui.RoleButton, name)
-			if !ok || a.Bounds.W < 135 || a.Bounds.H < 100 || a.Checked != (items[i].ID == scheme) {
+			if !ok || a.Bounds.W < 135 || a.Bounds.H < 100 || !a.Selectable || a.Selected != (items[i].ID == scheme) {
 				t.Fatalf("tile %q, selected %q: %+v", name, scheme, a)
 			}
 			return a
@@ -97,12 +97,12 @@ func TestSchemeTilesUsePanelWidthAndKeepTheirBounds(t *testing.T) {
 		if next.X-first.X-first.W < 16 || tile(4).Bounds.Y-first.Y-first.H < 16 {
 			t.Fatal("expected space between both rows and columns")
 		}
-		v.Move(next.X+12, next.Y+12)
+		v.MoveTo(ui.Point{X: next.X + 12, Y: next.Y + 12})
 		v.Frame()
 		if got := tile(1).Bounds; got != next {
 			t.Fatalf("hover moved tile: %v to %v", next, got)
 		}
-		v.ClickAt(next.X+12, next.Y+12)
+		v.ClickAt(ui.Point{X: next.X + 12, Y: next.Y + 12})
 		v.Frame()
 		if scheme != items[1].ID || tile(0).Bounds != first || tile(1).Bounds != next {
 			t.Fatal("clicking the preview should switch schemes in place")
@@ -113,12 +113,12 @@ func TestSchemeTilesUsePanelWidthAndKeepTheirBounds(t *testing.T) {
 		if scheme != items[2].ID {
 			t.Fatalf("keyboard selected %q instead of %q", scheme, items[2].ID)
 		}
-		v.ClickAt(first.X+16, first.Y+first.H-18)
+		v.ClickAt(ui.Point{X: first.X + 16, Y: first.Y + first.H - 18})
 		v.Frame()
 		if scheme != items[0].ID || tile(0).Bounds != first {
 			t.Fatal("the caption should select the same tile as the preview")
 		}
-		width = 330
+		width.Set(330)
 		v.Frame()
 		v.Frame()
 		if tile(0).Bounds.Y != tile(1).Bounds.Y || tile(0).Bounds.Y >= tile(2).Bounds.Y {
@@ -132,7 +132,7 @@ func TestSchemeTileCaptionAndPreview(t *testing.T) {
 		scheme := "rose-pine"
 		v := uitest.New(func(c *ui.Context) {
 			theme.ApplyWithScheme(c, "", scheme, mode)
-			ui.Column(c).Fill().Background(theme.Of(c).Background).Padding(24).Children(func() {
+			ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(theme.Of(c).Background), style.Padding(24)).Children(func() {
 				colorSchemes(c, Look{ColorScheme: &scheme, Mode: &mode})
 			})
 		}, 800, 740, 1, "en", uitest.Quiet)
@@ -147,7 +147,7 @@ func TestSchemeTileCaptionAndPreview(t *testing.T) {
 				t.Fatalf("missing %q", title)
 			}
 			b := button.Bounds
-			check := func(x, y float32, want ui.Color) {
+			check := func(x, y float32, want style.Color) {
 				t.Helper()
 				got := screen.RGBAAt(int(b.X+x), int(b.Y+y))
 				if got.R != want.R || got.G != want.G || got.B != want.B {

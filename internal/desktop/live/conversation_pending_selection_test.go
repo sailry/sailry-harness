@@ -1,13 +1,31 @@
-//go:build !mygo1
-
 package live
 
 import (
 	"testing"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
+
+func TestOpenSessionProjectedWhileOpeningDraft(t *testing.T) {
+	full := selectionSnapshot("Existing", "Requested")
+	id := full.Sessions[1].ID.String()
+	initial := full
+	initial.Sessions = full.Sessions[:1]
+	f := selectionWindow(t, initial)
+	app := f.r.App
+	// The model can arrive on the same UI turn as the fallback draft.
+	newDraft := app.Sidebar.Actions.NewDraft
+	app.Sidebar.Actions.NewDraft = func(p *viewmodel.Project) {
+		newDraft(p)
+		app.Data.Unassigned = append(app.Data.Unassigned, &viewmodel.Conversation{ID: id, Node: full.Node.String()})
+	}
+	f.r.OpenSession(id)
+	if app.Sidebar.Selected != id || f.r.pendingSession != "" {
+		t.Fatalf("session arrived during open: selected %q, pending %q, want %q", app.Sidebar.Selected, f.r.pendingSession, id)
+	}
+}
 
 // Live acceptance and external callers open a session before the Node
 // inventory lists it. The request is honoured when the session appears, but a
@@ -31,7 +49,7 @@ func TestPendingOpenSessionYieldsToLaterNavigation(t *testing.T) {
 			r, app := f.r, f.r.App
 			app.Sidebar.Selected = opened
 			r.OpenSession(opened)
-			f.window.Frame()
+			f.frame()
 			if cv := app.SelectedConversation(); cv == nil || !unsentDraft(cv) {
 				t.Fatal("opening an unavailable session did not immediately show the new conversation")
 			}
@@ -49,8 +67,8 @@ func TestPendingOpenSessionYieldsToLaterNavigation(t *testing.T) {
 				if !ok || row.Offscreen || row.Bounds.W <= 0 || row.Bounds.H <= 0 {
 					t.Fatalf("the sidebar row is not clickable: %q", f.window.Texts())
 				}
-				f.window.ClickAt(row.Bounds.X+row.Bounds.W/2, row.Bounds.Y+row.Bounds.H/2)
-				f.window.Frame()
+				f.window.ClickAt(row.Bounds.Center())
+				f.frame()
 				if app.FocusedConversation() != manual {
 					t.Fatalf("the sidebar click showed %q", app.FocusedConversation())
 				}

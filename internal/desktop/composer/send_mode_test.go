@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package composer_test
 
 import (
@@ -16,6 +14,7 @@ func TestRunningSendModeKeys(t *testing.T) {
 		ctx := &composer.Context{EnterQueuesWhenRunning: false}
 		tt, s, actions := recipientComposer(t, ctx)
 		s.Running = true
+		s.Refresh(composer.RunPart)
 		tt.Frame()
 
 		tt.Type("steer now")
@@ -38,6 +37,7 @@ func TestRunningSendModeKeys(t *testing.T) {
 		ctx := &composer.Context{EnterQueuesWhenRunning: true}
 		tt, s, actions := recipientComposer(t, ctx)
 		s.Running = true
+		s.Refresh(composer.RunPart)
 		tt.Frame()
 
 		tt.Type("queue on enter")
@@ -60,6 +60,7 @@ func TestRunningSendModeKeys(t *testing.T) {
 		ctx := &composer.Context{EnterQueuesWhenRunning: true}
 		tt, s, actions := recipientComposer(t, ctx)
 		s.Running = false
+		s.Refresh(composer.RunPart)
 		tt.Frame()
 
 		tt.Type("normal send")
@@ -89,7 +90,9 @@ func TestLongTaskQueueAndGuidanceUseTheirOwnModel(t *testing.T) {
 				queue, guide = guide, queue
 			}
 			s.Running = true
+			s.Refresh(composer.RunPart)
 			ctx.Models[0].NoTools = true
+			s.Refresh(composer.ToolbarPart)
 			tt.Frame()
 			tt.Type("guidance")
 			tt.Frame()
@@ -102,6 +105,7 @@ func TestLongTaskQueueAndGuidanceUseTheirOwnModel(t *testing.T) {
 				t.Fatalf("guidance changed or depended on the next model: %+v", actions.guided)
 			}
 			ctx.Models[0].NoTools = false
+			s.Refresh(composer.ToolbarPart)
 			tt.Frame()
 			tt.Type("next turn")
 			tt.Frame()

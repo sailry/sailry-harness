@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package desktop
 
 import (
@@ -67,10 +65,13 @@ func TestDesktopMemoryUIHidesProjectKindAndScopeWhenUnregistered(t *testing.T) {
 		},
 	}
 
-	view := ui.NewTesterWith(func(c *ui.Context) {
+	view := ui.NewTesterWith(func() {
+		c := ui.Current()
 		i18n.Bind(c, catalog)
 		settings.Page(c, s, nil, settings.Look{})
 	}, 1100, 850, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true, ReduceMotion: true}})
+
+	t.Cleanup(view.Close)
 	view.SetLocale("en")
 	view.Frame()
 
@@ -92,7 +93,7 @@ func TestDesktopMemoryUIHidesProjectKindAndScopeWhenUnregistered(t *testing.T) {
 	if !ok {
 		t.Fatalf("missing create button: %q", view.Texts())
 	}
-	view.ClickAt(createBtn.Bounds.X+createBtn.Bounds.W/2, createBtn.Bounds.Y+createBtn.Bounds.H/2)
+	view.ClickAt(ui.Point{X: createBtn.Bounds.X + createBtn.Bounds.W/2, Y: createBtn.Bounds.Y + createBtn.Bounds.H/2})
 	view.Frame()
 
 	hasKindOption := func(label string) bool {
@@ -117,6 +118,7 @@ func TestDesktopMemoryUIHidesProjectKindAndScopeWhenUnregistered(t *testing.T) {
 	// Now register "project" kind & scope and verify both toolbar scope filter and editor project kind/field appear.
 	RegisterKind("project")
 	RegisterScope("project")
+	s.Refresh()
 	view.Frame()
 
 	if _, ok := view.AccessByRole(ui.RoleMenuButton, en("memory_project")); !ok {
@@ -131,7 +133,7 @@ func TestDesktopMemoryUIHidesProjectKindAndScopeWhenUnregistered(t *testing.T) {
 	if !ok {
 		t.Fatalf("missing cancel button: %q", view.Texts())
 	}
-	view.ClickAt(cancelBtn.Bounds.X+cancelBtn.Bounds.W/2, cancelBtn.Bounds.Y+cancelBtn.Bounds.H/2)
+	view.ClickAt(ui.Point{X: cancelBtn.Bounds.X + cancelBtn.Bounds.W/2, Y: cancelBtn.Bounds.Y + cancelBtn.Bounds.H/2})
 	view.Frame()
 
 	if _, ok := view.AccessByRole(ui.RoleMenuButton, en("memory_scope")); !ok {

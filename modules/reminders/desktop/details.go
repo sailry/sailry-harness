@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package remindersdesktop
 
 import (
@@ -8,6 +6,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/icons"
@@ -55,11 +54,11 @@ func (ctrl *controller) renderDetailsHeader(c *ui.Context) {
 	tabs := []string{"details", "records"}
 	idx := max(slices.Index(tabs, tab), 0)
 
-	ui.Row(c.Key("reminder-panel-header")).FillWidth().MinWidth(0).AlignItems(ui.Center).Gap(8).Children(func() {
-		if kit.Segmented(c, "tabs", &idx, []string{t("reminders_details"), recordsLabel}, kit.SegmentedProps{}).
-			Label(t("reminders_details")).Changed() {
+	ui.Row().Key("reminder-panel-header").Style(style.Width(style.Fill), style.MinWidth(0), style.Align(style.Center), style.Gap(8)).Children(func() {
+		kit.Segmented(c, "tabs", draftSignal(&idx, func() {
 			ctrl.setPanelTab(tabs[idx])
-		}
+		}), []string{t("reminders_details"), recordsLabel}, kit.SegmentedProps{}).
+			Label(t("reminders_details"))
 	})
 }
 
@@ -78,19 +77,18 @@ func (ctrl *controller) renderDetailsBody(c *ui.Context) {
 	nowMs := ctrl.now().UnixMilli()
 	status := ReminderStatus(item.Reminder, nowMs)
 
-	ui.Scroll(c.Key("reminder-panel-scroll-" + item.Reminder.ID)).Fill().Children(func() {
-		ui.Column(c).FillWidth().MinWidth(0).Children(func() {
+	ui.ScrollView().Key("reminder-panel-scroll-"+item.Reminder.ID).Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
+		ui.Column().Style(style.Width(style.Fill), style.MinWidth(0)).Children(func() {
 			// Summary header.
-			ui.Column(c.Key("summary")).FillWidth().Gap(8).Padding(16, 16, 12, 16).
-				BorderWidth(0, 0, 1, 0).BorderColor(p.Border).Children(func() {
-				ui.Row(c).FillWidth().MinWidth(0).AlignItems(ui.Center).Gap(8).Children(func() {
-					ui.Text(c, item.Reminder.Title).FontSize(kit.DialogTitleFont).SingleLine().Grow(1).Shrink(1).MinWidth(0).TextColor(p.Foreground)
+			ui.Column().Key("summary").Style(style.Width(style.Fill), style.Gap(8), style.Padding(16, 16, 12, 16), style.BorderWidth(0, 0, 1, 0), style.BorderColor(p.Border)).Children(func() {
+				ui.Row().Style(style.Width(style.Fill), style.MinWidth(0), style.Align(style.Center), style.Gap(8)).Children(func() {
+					ui.Text(item.Reminder.Title).Style(style.FontSize(kit.DialogTitleFont), style.SingleLine(true), style.Grow(1), style.Shrink(1), style.MinWidth(0), style.TextColor(p.Foreground))
 					kit.Badge(c, t(status.LabelKey), status.Tone)
 				})
 				if ctrl.projectsEnabled || item.Reminder.Project != nil {
-					ui.Row(c).AlignItems(ui.Center).Gap(4).MinWidth(0).Children(func() {
-						ui.Icon(c, icons.Folder).FontSize(12).TextColor(p.MutedForeground).Shrink(0)
-						ui.Text(c, projName).FontSize(kit.CaptionFont).SingleLine().Shrink(1).MinWidth(0).TextColor(p.MutedForeground)
+					ui.Row().Style(style.Align(style.Center), style.Gap(4), style.MinWidth(0)).Children(func() {
+						ui.Icon(icons.Folder).Style(style.FontSize(12), style.TextColor(p.MutedForeground), style.Shrink(0))
+						ui.Text(projName).Style(style.FontSize(kit.CaptionFont), style.SingleLine(true), style.Shrink(1), style.MinWidth(0), style.TextColor(p.MutedForeground))
 					})
 				}
 			})
@@ -108,7 +106,7 @@ func (ctrl *controller) renderDetailsTab(c *ui.Context, item ReminderItem, nowMs
 	p := theme.Of(c)
 	late := IsOverdue(item.Reminder, nowMs)
 
-	ui.Column(c.Key("overview")).FillWidth().Gap(16).Padding(12, 16, 24, 16).Children(func() {
+	ui.Column().Key("overview").Style(style.Width(style.Fill), style.Gap(16), style.Padding(12, 16, 24, 16)).Children(func() {
 		// Colored calendar tile card.
 		bandColor := p.Primary
 		bandText := p.PrimaryForeground
@@ -129,27 +127,25 @@ func (ctrl *controller) renderDetailsTab(c *ui.Context, item ReminderItem, nowMs
 			dayStr = strconv.Itoa(dt.Day())
 		}
 
-		ui.Row(c.Key("due-card")).FillWidth().AlignItems(ui.Center).Gap(12).Padding(12).Radius(p.Radius).
-			Border(1, p.Border).Background(p.Muted).Children(func() {
-			ui.Column(c.Key("tile")).Width(46).Shrink(0).Radius(p.Radius).Border(1, p.Border).Background(p.Background).Clip().AlignItems(ui.Center).Children(func() {
-				ui.Row(c).FillWidth().Center().Padding(2, 0).Background(bandColor).Children(func() {
-					ui.Text(c, monthStr).FontSize(kit.CaptionFont).TextColor(bandText)
+		ui.Row().Key("due-card").Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(12), style.Padding(12), style.Radius(p.Radius), style.BorderWidth(1), style.BorderColor(p.Border), style.Background(p.Muted)).Children(func() {
+			ui.Column().Key("tile").Style(style.Width(46), style.Shrink(0), style.Radius(p.Radius), style.BorderWidth(1), style.BorderColor(p.Border), style.Background(p.Background), style.Overflow(style.Clip), style.Align(style.Center)).Children(func() {
+				ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Justify(style.Center), style.Padding(2, 0), style.Background(bandColor)).Children(func() {
+					ui.Text(monthStr).Style(style.FontSize(kit.CaptionFont), style.TextColor(bandText))
 				})
-				ui.Text(c, dayStr).FontSize(kit.DialogTitleFont).Font("monospace").Padding(4, 0).TextColor(p.Foreground)
+				ui.Text(dayStr).Style(style.FontSize(kit.DialogTitleFont), style.Font("monospace"), style.Padding(4, 0), style.TextColor(p.Foreground))
 			})
-			ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(kit.TitleGap).Children(func() {
+			ui.Column().Style(style.Grow(1), style.Shrink(1), style.MinWidth(0), style.Gap(kit.TitleGap)).Children(func() {
 				if item.Reminder.DueMs == nil {
-					ui.Text(c, t("reminders_no_due")).FontSize(kit.RowFont).TextColor(p.Foreground)
-					ui.Text(c, t("reminders_no_notice")).FontSize(kit.CaptionFont).TextColor(p.MutedForeground)
+					ui.Text(t("reminders_no_due")).Style(style.FontSize(kit.RowFont), style.TextColor(p.Foreground))
+					ui.Text(t("reminders_no_notice")).Style(style.FontSize(kit.CaptionFont), style.TextColor(p.MutedForeground))
 				} else {
 					at := *item.Reminder.DueMs
-					ui.Text(c, FormatDate(at, ctrl.loc, t)+" "+FormatClock(at, false, ctrl.loc)).
-						FontSize(14).Font("monospace").TextColor(p.Foreground)
+					ui.Text(FormatDate(at, ctrl.loc, t)+" "+FormatClock(at, false, ctrl.loc)).Style(style.FontSize(14), style.Font("monospace"), style.TextColor(p.Foreground))
 					relCol := p.MutedForeground
 					if late {
 						relCol = p.Danger
 					}
-					ui.Text(c, FormatRelative(at, nowMs, t)).FontSize(kit.CaptionFont).TextColor(relCol)
+					ui.Text(FormatRelative(at, nowMs, t)).Style(style.FontSize(kit.CaptionFont), style.TextColor(relCol))
 				}
 			})
 		})
@@ -163,7 +159,7 @@ func (ctrl *controller) renderDetailsTab(c *ui.Context, item ReminderItem, nowMs
 		}
 		noticeLabel := t("reminders_none")
 		noticeNote := ""
-		var noticeDot *ui.Color
+		var noticeDot *style.Color
 		if item.Reminder.NotifiedMs != nil {
 			noticeLabel = t("reminders_notified")
 			noticeNote = FormatWhen(*item.Reminder.NotifiedMs, nowMs, ctrl.loc, t)
@@ -175,7 +171,7 @@ func (ctrl *controller) renderDetailsTab(c *ui.Context, item ReminderItem, nowMs
 			noticeDot = &col
 		}
 
-		ui.Column(c.Key("facts")).FillWidth().Gap(2).Padding(12, 0, 0, 0).BorderWidth(1, 0, 0, 0).BorderColor(p.Border).Children(func() {
+		ui.Column().Key("facts").Style(style.Width(style.Fill), style.Gap(2), style.Padding(12, 0, 0, 0), style.BorderWidth(1, 0, 0, 0), style.BorderColor(p.Border)).Children(func() {
 			renderFactRow(c, "status", t("reminders_status"), statusLabel, "", &statusDot, nil)
 			renderFactRow(c, "notice", t("reminders_reminder"), noticeLabel, noticeNote, noticeDot, nil)
 			if ctrl.projectsEnabled || item.Reminder.Project != nil {
@@ -184,32 +180,32 @@ func (ctrl *controller) renderDetailsTab(c *ui.Context, item ReminderItem, nowMs
 		})
 
 		// Notes.
-		ui.Box(c.Key("notes-section")).FillWidth().Padding(12, 0, 0, 0).BorderWidth(1, 0, 0, 0).BorderColor(p.Border).Children(func() {
+		ui.Box().Key("notes-section").Style(style.Width(style.Fill), style.Padding(12, 0, 0, 0), style.BorderWidth(1, 0, 0, 0), style.BorderColor(p.Border)).Children(func() {
 			if item.Reminder.Message != "" {
-				ui.Box(c).FillWidth().Radius(p.Radius).Background(p.Muted).Padding(10, 12).Children(func() {
-					ui.Text(c, item.Reminder.Message).FontSize(kit.RowFont).TextColor(p.Foreground)
+				ui.Box().Style(style.Width(style.Fill), style.Radius(p.Radius), style.Background(p.Muted), style.Padding(10, 12)).Children(func() {
+					ui.Text(item.Reminder.Message).Style(style.FontSize(kit.RowFont), style.TextColor(p.Foreground))
 				})
 			} else {
-				ui.Text(c, t("reminders_no_notes")).FontSize(kit.RowFont).TextColor(p.MutedForeground)
+				ui.Text(t("reminders_no_notes")).Style(style.FontSize(kit.RowFont), style.TextColor(p.MutedForeground))
 			}
 		})
 	})
 }
 
-func renderFactRow(c *ui.Context, key, label, value, note string, dot *ui.Color, icon *ui.SVG) {
+func renderFactRow(c *ui.Context, key, label, value, note string, dot *style.Color, icon *ui.SVG) {
 	p := theme.Of(c)
-	ui.Row(c.Key(key)).FillWidth().MinHeight(28).AlignItems(ui.Center).Gap(12).Children(func() {
-		ui.Text(c, label).Width(76).Shrink(0).FontSize(kit.RowFont).TextColor(p.MutedForeground)
-		ui.Row(c).Grow(1).Shrink(1).MinWidth(0).AlignItems(ui.Center).Gap(6).Children(func() {
+	ui.Row().Key(key).Style(style.Width(style.Fill), style.MinHeight(28), style.Align(style.Center), style.Gap(12)).Children(func() {
+		ui.Text(label).Style(style.Width(76), style.Shrink(0), style.FontSize(kit.RowFont), style.TextColor(p.MutedForeground))
+		ui.Row().Style(style.Grow(1), style.Shrink(1), style.MinWidth(0), style.Align(style.Center), style.Gap(6)).Children(func() {
 			if dot != nil {
-				ui.Box(c).Size(8, 8).Shrink(0).Radius(4).Background(*dot)
+				ui.Box().Style(style.Width(8), style.Height(8), style.Shrink(0), style.Radius(4), style.Background(*dot))
 			}
 			if icon != nil {
-				ui.Icon(c, icon).FontSize(13).TextColor(p.MutedForeground).Shrink(0)
+				ui.Icon(icon).Style(style.FontSize(13), style.TextColor(p.MutedForeground), style.Shrink(0))
 			}
-			ui.Text(c, value).FontSize(kit.RowFont).SingleLine().Shrink(1).MinWidth(0).TextColor(p.Foreground)
+			ui.Text(value).Style(style.FontSize(kit.RowFont), style.SingleLine(true), style.Shrink(1), style.MinWidth(0), style.TextColor(p.Foreground))
 			if note != "" {
-				ui.Text(c, note).FontSize(kit.CaptionFont).SingleLine().Shrink(0).TextColor(p.MutedForeground)
+				ui.Text(note).Style(style.FontSize(kit.CaptionFont), style.SingleLine(true), style.Shrink(0), style.TextColor(p.MutedForeground))
 			}
 		})
 	})
@@ -218,19 +214,19 @@ func renderFactRow(c *ui.Context, key, label, value, note string, dot *ui.Color,
 func (ctrl *controller) renderRecordsTab(c *ui.Context, jobs []protocol.DispatchJob, loaded bool, nowMs int64, t Translate) {
 	p := theme.Of(c)
 	if !loaded {
-		ui.Row(c.Key("records-loading")).FillWidth().Height(96).Center().Children(func() {
+		ui.Row().Key("records-loading").Style(style.Width(style.Fill), style.Height(96), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
 			kit.Loader(c, 22)
 		})
 		return
 	}
 	if len(jobs) == 0 {
-		ui.Box(c.Key("records-empty")).FillWidth().Padding(12).Children(func() {
+		ui.Box().Key("records-empty").Style(style.Width(style.Fill), style.Padding(12)).Children(func() {
 			kit.Result(c, kit.ResultProps{Icon: icons.Bell, Title: t("reminders_no_records")})
 		})
 		return
 	}
 
-	ui.Column(c.Key("records-timeline")).FillWidth().Padding(12, 12, 24, 12).Children(func() {
+	ui.Column().Key("records-timeline").Style(style.Width(style.Fill), style.Padding(12, 12, 24, 12)).Children(func() {
 		lastDay := ""
 		for i, job := range jobs {
 			at := DeliveryTime(job)
@@ -238,16 +234,16 @@ func (ctrl *controller) renderRecordsTab(c *ui.Context, jobs []protocol.Dispatch
 			if day != lastDay {
 				lastDay = day
 				renderTimelineRail(c, fmt.Sprintf("day-%d", i), false, 10, func() {
-					ui.Box(c).Margin(4, 0, 0, 0).Size(8, 8).Shrink(0).Radius(4).Border(2, p.Border).Background(p.Background)
+					ui.Box().Style(style.Margin(4, 0, 0, 0), style.Width(8), style.Height(8), style.Shrink(0), style.Radius(4), style.BorderWidth(2), style.BorderColor(p.Border), style.Background(p.Background))
 				}, func() {
-					ui.Text(c, day).FontSize(kit.CaptionFont).TextColor(p.MutedForeground)
+					ui.Text(day).Style(style.FontSize(kit.CaptionFont), style.TextColor(p.MutedForeground))
 				})
 			}
 
 			isLast := i == len(jobs)-1
 			failed := job.Status == protocol.DispatchStatusFailed
 			renderTimelineRail(c, "job-"+job.ID.String(), isLast, 12, func() {
-				ui.Box(c).Margin(11, 0, 0, 0).Size(12, 12).Shrink(0).Radius(6).Background(deliveryStatusColor(job.Status, p))
+				ui.Box().Style(style.Margin(11, 0, 0, 0), style.Width(12), style.Height(12), style.Shrink(0), style.Radius(6), style.Background(deliveryStatusColor(job.Status, p)))
 			}, func() {
 				borderCol := p.Border
 				bgCol := p.Muted
@@ -257,17 +253,17 @@ func (ctrl *controller) renderRecordsTab(c *ui.Context, jobs []protocol.Dispatch
 					bgCol = p.Danger.Alpha(0.08)
 					titleCol = p.Danger
 				}
-				ui.Column(c).FillWidth().MinWidth(0).Gap(6).Padding(8, 10).Radius(p.Radius).Border(1, borderCol).Background(bgCol).Children(func() {
-					ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
-						ui.Text(c, t(DeliveryLabelKey(job.Status))).FontSize(kit.RowFont).TextColor(titleCol)
-						ui.Text(c, FormatClock(at, true, ctrl.loc)).FontSize(kit.CaptionFont).Font("monospace").TextColor(p.MutedForeground)
+				ui.Column().Style(style.Width(style.Fill), style.MinWidth(0), style.Gap(6), style.Padding(8, 10), style.Radius(p.Radius), style.BorderWidth(1), style.BorderColor(borderCol), style.Background(bgCol)).Children(func() {
+					ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(8)).Children(func() {
+						ui.Text(t(DeliveryLabelKey(job.Status))).Style(style.FontSize(kit.RowFont), style.TextColor(titleCol))
+						ui.Text(FormatClock(at, true, ctrl.loc)).Style(style.FontSize(kit.CaptionFont), style.Font("monospace"), style.TextColor(p.MutedForeground))
 					})
 					if job.Error != nil && job.Error.Message != "" {
 						errCol := p.MutedForeground
 						if failed {
 							errCol = p.Danger
 						}
-						ui.Text(c, job.Error.Message).FontSize(kit.CaptionFont).TextColor(errCol)
+						ui.Text(job.Error.Message).Style(style.FontSize(kit.CaptionFont), style.TextColor(errCol))
 					}
 				})
 			})
@@ -277,18 +273,18 @@ func (ctrl *controller) renderRecordsTab(c *ui.Context, jobs []protocol.Dispatch
 
 func renderTimelineRail(c *ui.Context, key string, last bool, bottomPad float32, nodeFn, bodyFn func()) {
 	p := theme.Of(c)
-	ui.Row(c.Key(key)).FillWidth().AlignItems(ui.Stretch).Gap(10).Children(func() {
-		ui.Column(c).Width(14).Shrink(0).AlignItems(ui.Center).Children(func() {
+	ui.Row().Key(key).Style(style.Width(style.Fill), style.Align(style.Stretch), style.Gap(10)).Children(func() {
+		ui.Column().Style(style.Width(14), style.Shrink(0), style.Align(style.Center)).Children(func() {
 			nodeFn()
 			if !last {
-				ui.Box(c).Grow(1).Width(2).MinHeight(10).Margin(4, 0, 0, 0).Radius(1).Background(p.Border)
+				ui.Box().Style(style.Grow(1), style.Width(2), style.MinHeight(10), style.Margin(4, 0, 0, 0), style.Radius(1), style.Background(p.Border))
 			}
 		})
-		ui.Box(c).Grow(1).Shrink(1).MinWidth(0).Padding(0, 0, bottomPad, 0).Children(bodyFn)
+		ui.Box().Style(style.Grow(1), style.Shrink(1), style.MinWidth(0), style.Padding(0, 0, bottomPad, 0)).Children(bodyFn)
 	})
 }
 
-func deliveryStatusColor(status protocol.DispatchStatus, p *theme.Palette) ui.Color {
+func deliveryStatusColor(status protocol.DispatchStatus, p *theme.Palette) style.Color {
 	switch status {
 	case protocol.DispatchStatusCompleted:
 		return p.Success

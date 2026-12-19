@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package shell
 
 import (
@@ -22,7 +20,7 @@ func TestModuleOwnsSplitContent(t *testing.T) {
 		Kind: kind, Icon: icons.Folder,
 		Exists: func(_ *App, id string) bool { return open && id == target.ID },
 		Title:  func(_ *App, _ *ui.Context, _ string) string { return "Project notes" },
-		Render: func(_ *App, c *ui.Context, id string) { ui.Text(c, "Notes for "+id) },
+		Render: func(_ *App, c *ui.Context, id string) { ui.Text("Notes for " + id) },
 		Close:  func(_ *App, _ string) { closed++; open = false },
 	})
 	app := NewWithAssembly(preview.Load(), assembly)
@@ -32,6 +30,7 @@ func TestModuleOwnsSplitContent(t *testing.T) {
 	app.KeepWorkspacePane(kind, target.ID)
 	app.OpenConversation(preview.Big)
 	tt := uitest.Fast(app.View, 1280, 820, "en")
+	t.Cleanup(tt.Close)
 	tt.Frame()
 	tab, ok := headerButton(tt, "Project notes")
 	if !ok {
@@ -46,6 +45,7 @@ func TestModuleOwnsSplitContent(t *testing.T) {
 		t.Fatalf("module panel owner = %v", owner)
 	}
 	app.CloseWorkspacePane(target.Kind, target.ID)
+	app.Notify()
 	tt.Frame()
 	if closed != 1 || app.panes.Active != session(preview.Big) || app.panes.Displayed() != nil || slices.Contains(app.panes.Kept, target) {
 		t.Fatalf("closing module: closed %d, active %v, tabs %v", closed, app.panes.Active, app.panes.Kept)

@@ -1,4 +1,4 @@
-//go:build integration && !mygo1
+//go:build integration
 
 package live
 
@@ -27,6 +27,7 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/settings"
 	"github.com/sailry/sailry-harness/internal/desktop/shell"
 	desktop "github.com/sailry/sailry-harness/internal/desktop/testassembly"
+	"github.com/sailry/sailry-harness/internal/desktop/uitest"
 	"github.com/sailry/sailry-harness/internal/link"
 	"github.com/sailry/sailry-harness/internal/localmodels"
 	"github.com/sailry/sailry-harness/internal/node"
@@ -525,9 +526,9 @@ func openTerminalWindow(t *testing.T, ctx context.Context, owner *node.Node, pro
 	}
 	runtime.OpenSession(session.ID.String())
 	runtime.App.NavOpen = true
-	tester := ui.NewTester(runtime.App.View, terminalWindowWidth, 1000)
-	tester.SetLocale("en")
+	tester := uitest.New(runtime.App.View, terminalWindowWidth, 1000, 1, "en", ui.TesterOptions{})
 	window := &terminalUI{t: t, ctx: ctx, controller: controller, runtime: runtime, tester: tester, gate: gate}
+	t.Cleanup(window.close)
 	window.wait("session workspace", func() bool {
 		return runtime.App.Sidebar.Selected == session.ID.String() && runtime.workspace != nil && runtime.workspace.selected == session.Worktree
 	})
@@ -535,7 +536,6 @@ func openTerminalWindow(t *testing.T, ctx context.Context, owner *node.Node, pro
 }
 
 func (w *terminalUI) frame() {
-	w.tester.Advance(16 * time.Millisecond)
 	w.tester.Frame()
 }
 
@@ -565,11 +565,12 @@ func (w *terminalUI) close() {
 		return
 	}
 	w.closed = true
+	w.tester.Close()
 	_ = w.runtime.Close()
 	_ = w.controller.Close()
 }
 
-func (w *terminalUI) named(role ui.Role, name string) []ui.AccessInfo {
+func (w *terminalUI) named(role ui.AccessRole, name string) []ui.AccessInfo {
 	var found []ui.AccessInfo
 	for _, entry := range w.tester.AccessAll() {
 		if entry.Role == role && entry.Name == name && entry.Bounds.W > 0 && entry.Bounds.H > 0 {
@@ -593,7 +594,7 @@ func (w *terminalUI) buttons(name string) []ui.AccessInfo {
 	return w.named(ui.RoleButton, name)
 }
 
-func (w *terminalUI) one(role ui.Role, name string) ui.AccessInfo {
+func (w *terminalUI) one(role ui.AccessRole, name string) ui.AccessInfo {
 	w.t.Helper()
 	found := w.named(role, name)
 	if len(found) != 1 {
@@ -604,7 +605,7 @@ func (w *terminalUI) one(role ui.Role, name string) ui.AccessInfo {
 
 func (w *terminalUI) clickOn(entry ui.AccessInfo) {
 	x, y := center(entry.Bounds)
-	w.tester.ClickAt(x, y)
+	w.tester.ClickAt(ui.Point{X: x, Y: y})
 	w.frame()
 }
 
@@ -722,6 +723,7 @@ func shown(w *terminalUI, text string) int {
 func showSection(w *terminalUI, section settings.Section) {
 	w.runtime.App.Settings.Open(section)
 	w.runtime.App.Navigate(shell.SettingsPage)
+	w.runtime.App.Notify()
 	w.frame()
 }
 
@@ -801,7 +803,7 @@ func pickOption(w *terminalUI, picker, option string) {
 		var found []ui.AccessInfo
 		for _, entry := range w.tester.AccessAll() {
 			switch entry.Role {
-			case ui.RoleMenuItem, ui.RoleMenuItemCheckBox, ui.RoleMenuItemRadio, ui.RoleOption:
+			case ui.RoleMenuItem, ui.RoleMenuItemCheckBox, ui.RoleMenuItemRadio, ui.RoleListItem:
 				if entry.Name == option && entry.Bounds.W > 0 && entry.Bounds.H > 0 {
 					found = append(found, entry)
 				}

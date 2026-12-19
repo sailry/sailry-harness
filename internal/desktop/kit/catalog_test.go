@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package kit
 
 import (
@@ -7,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
 	"github.com/sailry/sailry-harness/internal/desktop/uitest"
@@ -15,12 +14,15 @@ import (
 func TestCatalogEditorFormPlacement(t *testing.T) {
 	uitest.Parallel(t)
 	for _, width := range []int{1080, 680} {
-		open := true
+		open := ui.NewSignal(true)
 		tt := uitest.Fast(func(c *ui.Context) {
 			theme.Apply(c, "", theme.Dark)
-			control := func(name string) func() { return func() { ui.ButtonBase(c.Key(name)).Size(100, 32).Label(name) } }
-			CatalogEditor(c, &open, "Edit", "Example", func() {}, control("Fields"), control("Items"), control("Save"))
+			control := func(name string) func() {
+				return func() { ui.ButtonBase().Key(name).Style(s.Size(100, 32)).Label(name) }
+			}
+			CatalogEditor(c, open, "Edit", "Example", func() {}, control("Fields"), control("Items"), control("Save"))
 		}, width, 800, "en")
+		t.Cleanup(tt.Close)
 		tt.Frame()
 		tt.Frame()
 		bounds := func(name string) ui.Rect {
@@ -46,15 +48,16 @@ func TestCatalogEditorFormPlacement(t *testing.T) {
 // Check the painted frames, since a stationary scene can still request redraws.
 func TestCatalogMotion(t *testing.T) {
 	for _, editor := range []bool{false, true} {
-		open := true
+		open := ui.NewSignal(true)
 		tt := uitest.New(func(c *ui.Context) {
 			theme.Apply(c, "", theme.Dark)
 			if editor {
-				CatalogEditor(c, &open, "Choose", "", func() {}, func() { ui.Box(c).Height(100) }, nil, nil)
+				CatalogEditor(c, open, "Choose", "", func() {}, func() { ui.Box().Style(s.Height(100)) }, nil, nil)
 			} else {
 				CatalogBanner(c, "market", "Market", nil)
 			}
 		}, 810, 320, 1, "en", ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
+		t.Cleanup(tt.Close)
 		for _, reduce := range []bool{false, true} {
 			tt.SetPreferences(ui.Preferences{ReduceTransparency: true, ReduceMotion: reduce})
 			tt.Frame()

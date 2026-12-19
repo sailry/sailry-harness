@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package live
 
 import (
@@ -10,6 +8,7 @@ import (
 	"github.com/sailry/sailry-harness/internal/client"
 	"github.com/sailry/sailry-harness/internal/desktop/host"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
+	"github.com/sailry/sailry-harness/internal/desktop/uitest"
 	"github.com/sailry/sailry-harness/internal/link"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
@@ -70,20 +69,18 @@ func TestPairedHostSelfUpdate(t *testing.T) {
 		t.Fatal(r.connectionUpdateRow(id))
 	}
 	r.workers.Wait()
-	tester := ui.NewTester(func(c *ui.Context) {
+	tester := uitest.New(func(c *ui.Context) {
 		theme.Apply(c, "", theme.Light)
-		r.mu.Lock()
-		q := r.queue
-		r.queue = nil
-		r.mu.Unlock()
-		for _, f := range q {
-			f(c)
-		}
-		if a.update.verifiedTarget != "" {
-			a.update.nextVerify = c.Now().Add(time.Second)
-			r.verifyHost(c, a)
-		}
-	}, 600, 400)
+		ui.OnFrame(func(ui.Frame) bool {
+			drainRuntimeQueue(r, c)
+			if a.update.verifiedTarget != "" {
+				a.update.nextVerify = c.Now().Add(time.Second)
+				r.verifyHost(c, a)
+			}
+			return true
+		})
+	}, 600, 400, 1, "", ui.TesterOptions{})
+	t.Cleanup(tester.Close)
 	tester.Frame()
 	if got := r.connectionUpdateRow(id); got.Phase != "reconnecting" || got.Current != "1.2.3" {
 		t.Fatal(got)

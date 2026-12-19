@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package conversation_test
 
 import (
@@ -9,6 +7,7 @@ import (
 	"slices"
 	"testing"
 
+	st "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/conversation"
 	"github.com/sailry/sailry-harness/internal/desktop/kit"
@@ -143,9 +142,10 @@ func TestViewerShortcuts(t *testing.T) {
 	}}}
 	s := conversation.New()
 	r := &images{}
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		theme.Apply(c, "", theme.Light)
-		ui.Column(c).Fill().Children(func() { conversation.View(c, s, "v", turns, nil, r) })
+		ui.Column().Style(st.Size(st.Fill)).Children(func() { conversation.View(c, s, "v", turns, nil, r) })
 	}, 1024, 760)
 	tt.Frame()
 	if err := tt.Click("b.png"); err != nil {

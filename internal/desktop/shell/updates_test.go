@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package shell
 
 import (
@@ -55,6 +53,7 @@ func TestUpdater(t *testing.T) {
 	t.Run("live states", func(t *testing.T) { testLiveUpdater(t) })
 	*u = settings.Updater{}
 	a.Settings.Channel = 1
+	a.Notify()
 	tt.Frame()
 	step("updates_check", 2*time.Second)
 	if u.Failure == nil || !tt.HasText(i18n.In("en", "updates_details")) {
@@ -70,6 +69,7 @@ func testLiveUpdater(t *testing.T) {
 	calls := map[string]int{}
 	count := func(name string) func() { return func() { calls[name]++ } }
 	a.Settings.UpdateActions = &settings.UpdateActions{Check: count("check"), Download: count("download"), Cancel: count("cancel"), Install: count("install"), Restart: count("restart")}
+	a.Notify()
 	a.Do("app.about")
 	tt.Frame()
 	tt.Frame()
@@ -77,6 +77,7 @@ func testLiveUpdater(t *testing.T) {
 	show := func(state settings.Updater) {
 		t.Helper()
 		*u = state
+		a.Notify()
 		tt.Frame()
 		tt.Frame()
 	}
@@ -96,14 +97,17 @@ func testLiveUpdater(t *testing.T) {
 	// An update found away from About marks Settings until About shows it.
 	a.Do("app.settings")
 	a.Settings.Open(settings.General)
+	a.Notify()
 	tt.Frame()
 	*u = settings.Updater{State: settings.UpdateAvailable, Version: "0.3.0"}
+	a.Notify()
 	tt.Frame()
 	if !u.Attention() {
 		t.Fatal("no attention away from About")
 	}
 	snapshot(t, tt, "updates-attention")
 	a.Settings.Open(settings.About)
+	a.Notify()
 	tt.Frame()
 	tt.Frame()
 	if u.Attention() {
@@ -139,6 +143,7 @@ func testLiveUpdater(t *testing.T) {
 		t.Fatalf("Later: %v %q", calls, tt.Texts())
 	}
 	u.Review()
+	a.Notify()
 	tt.Frame()
 	if !tt.HasText(i18n.In("en", "updates_restart_description")) {
 		t.Fatal("Review did not unfold the ready row")

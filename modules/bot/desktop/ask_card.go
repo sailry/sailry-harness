@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package botdesktop
 
 import (
@@ -9,6 +7,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/icons"
@@ -88,33 +87,27 @@ func parseBotAskBlock(raw string) (botAskBlockSpec, bool) {
 	return spec, true
 }
 
-type botAskSelectionState struct {
-	selected int
-	custom   string
-}
-
 func renderBotAskOptionRow(c *ui.Context, key, label string, selected, disabled bool, onClick func()) {
 	pal := theme.Of(c)
-	row := ui.ButtonBase(c.Key(key)).Label(label).FillWidth().Padding(10, 12).Radius(pal.Radius).
-		Gap(10).AlignItems(ui.Center).Cursor(ui.CursorPointer).Disabled(disabled).AccessSelected(selected)
+	row := ui.ButtonBase().Key(key).Label(label).Style(style.Width(style.Fill), style.Padding(10, 12), style.Radius(pal.Radius), style.Gap(10), style.Align(style.Center), style.Cursor(style.CursorPointer)).Disabled(disabled).AccessSelected(selected)
 	if selected {
-		row.Background(pal.Primary.Alpha(0.08)).Border(1, pal.Primary)
+		row.Style(style.Background(pal.Primary.Alpha(0.08)), style.BorderWidth(1), style.BorderColor(pal.Primary))
 	} else {
-		row.Border(1, pal.Border)
-		if row.Hovered() && !disabled {
-			row.Background(pal.Hover)
+		row.Style(style.BorderWidth(1), style.BorderColor(pal.Border))
+		if !disabled {
+			row.Style(style.Hover(style.Background(pal.Hover)))
 		}
 	}
 	row.Children(func() {
-		radio := ui.Box(c.Key("radio")).Size(16, 16).Radius(8).Shrink(0).Center()
+		radio := ui.Box().Key("radio").Style(style.Width(16), style.Height(16), style.Radius(8), style.Shrink(0), style.Align(style.Center), style.Justify(style.Center))
 		if selected {
-			radio.Border(1.5, pal.Primary).Children(func() {
-				ui.Box(c.Key("dot")).Size(8, 8).Radius(4).Background(pal.Primary)
+			radio.Style(style.BorderWidth(1.5), style.BorderColor(pal.Primary)).Children(func() {
+				ui.Box().Key("dot").Style(style.Width(8), style.Height(8), style.Radius(4), style.Background(pal.Primary))
 			})
 		} else {
-			radio.Border(1.5, pal.MutedForeground.Alpha(0.5))
+			radio.Style(style.BorderWidth(1.5), style.BorderColor(pal.MutedForeground.Alpha(0.5)))
 		}
-		ui.Text(c.Key("label"), label).FontSize(kit.RowFont).LineHeight(1.45).Grow(1).MinWidth(0).TextColor(pal.Foreground)
+		ui.Text(label).Key("label").Style(style.FontSize(kit.RowFont), style.LineHeight(1.45), style.Grow(1), style.MinWidth(0), style.TextColor(pal.Foreground))
 	}).OnClick(onClick)
 }
 
@@ -126,94 +119,77 @@ func renderBotAskMarkdownBlock(c *ui.Context, node protocol.NodeID, raw string) 
 	ctrl := activeBotAskController(node)
 	pal := theme.Of(c)
 
-	card := ui.Column(c.Key("sailry-ask")).FillWidth().Gap(8).Padding(12, 14).Radius(pal.RadiusLg).
-		Background(pal.Foreground.Alpha(0.03)).Border(1, pal.Border)
-	chosen := ui.Local(card, "chosen", func() string { return "" })
-	st := ui.Local(card, "ask-state", func() botAskSelectionState { return botAskSelectionState{selected: -1} })
-	isResolved := chosen != nil && *chosen != ""
-
+	card := ui.Column().Key("sailry-ask").Style(style.Width(style.Fill), style.Gap(8), style.Padding(12, 14), style.Radius(pal.RadiusLg), style.Background(pal.Foreground.Alpha(0.03)), style.BorderWidth(1), style.BorderColor(pal.Border))
+	chosen := ui.NewSignal("")
+	selected := ui.NewSignal(-1)
+	custom := ui.NewSignal("")
 	titleLabel := i18n.T(c, "bot_ask_title")
 	otherLabel := i18n.T(c, "bot_ask_other")
 	otherPlaceholder := i18n.T(c, "bot_ask_other_placeholder")
 	confirmLabel := i18n.T(c, "bot_ask_confirm")
 	cancelLabel := i18n.T(c, "bot_ask_cancel")
 	unavailableMsg := i18n.T(c, "bot_ask_send_unavailable")
-	canWrite := ctrl != nil && ctrl.connected()
+	canWrite := func() bool {
+		if ctrl == nil {
+			return false
+		}
+		ctrl.observe()
+		return !ctrl.closed && ctrl.connected()
+	}
 	otherIdx := len(spec.Options)
 
 	card.Children(func() {
-		ui.Row(c.Key("head")).FillWidth().Gap(6).AlignItems(ui.Center).Children(func() {
-			if isResolved {
-				ui.Icon(c, icons.Check).FontSize(14).TextColor(pal.Success).Shrink(0)
-				ui.Text(c.Key("done"), i18n.T(c, "bot_ask_selected", "choice", *chosen)).
-					FontSize(kit.RowFont).TextColor(pal.MutedForeground).SingleLine().Ellipsis("…")
-			} else {
-				ui.Icon(c, icons.TriangleAlert).FontSize(14).TextColor(pal.Warning).Shrink(0)
-				ui.Text(c.Key("title"), titleLabel).FontSize(kit.RowFont).TextColor(pal.Warning).SingleLine()
+		ui.DynamicOn(chosen.Get, func(answer string) {
+			isResolved := answer != ""
+			ui.Row().Key("head").Style(style.Width(style.Fill), style.Gap(6), style.Align(style.Center)).Children(func() {
+				if isResolved {
+					ui.Icon(icons.Check).Style(style.FontSize(14), style.TextColor(pal.Success), style.Shrink(0))
+					ui.Text(i18n.T(c, "bot_ask_selected", "choice", answer)).Key("done").Style(style.FontSize(kit.RowFont), style.TextColor(pal.MutedForeground), style.SingleLine(true), style.Ellipsis("…"))
+				} else {
+					ui.Icon(icons.TriangleAlert).Style(style.FontSize(14), style.TextColor(pal.Warning), style.Shrink(0))
+					ui.Text(titleLabel).Key("title").Style(style.FontSize(kit.RowFont), style.TextColor(pal.Warning), style.SingleLine(true))
+				}
+			})
+			kit.Markdown(c, spec.Question, kit.MarkdownProps{Variant: kit.Chat}).Key("q").Style(style.Width(style.Fill))
+			if !isResolved {
+				ui.Column().Key("opts").Style(style.Width(style.Fill), style.Gap(6), style.MarginTop(4)).Children(func() {
+					ui.Dynamic(func() {
+						idx := selected.Get()
+						for i, opt := range spec.Options {
+							renderBotAskOptionRow(c, fmt.Sprintf("opt-%d", i), opt, idx == i, !canWrite(), func() { selected.Set(i) })
+						}
+						renderBotAskOptionRow(c, "opt-other", otherLabel, idx == otherIdx, !canWrite(), func() { selected.Set(otherIdx) })
+					})
+					ui.Show(func() bool { return selected.Get() == otherIdx }, func() {
+						ui.TextAreaBase(custom).Lines(2, 4).Key("other-input").Label(otherPlaceholder).Placeholder(otherPlaceholder).Style(style.Width(style.Fill), style.PlaceholderColor(pal.HeadingInk()), style.FontSize(kit.RowFont), style.Padding(8, 10), style.Radius(pal.Radius), style.BorderWidth(1), style.BorderColor(pal.Border)).Disabled(func() bool { return !canWrite() })
+					})
+				})
+				finalAnswer := func() string {
+					idx := selected.Get()
+					if idx == otherIdx {
+						return strings.TrimSpace(custom.Get())
+					}
+					if idx >= 0 && idx < len(spec.Options) {
+						return strings.TrimSpace(spec.Options[idx])
+					}
+					return ""
+				}
+				ui.Row().Key("actions").Style(style.Width(style.Fill), style.Justify(style.End), style.Gap(8), style.MarginTop(4)).Children(func() {
+					kit.Secondary(c, cancelLabel).Key("cancel").Disabled(func() bool { return !canWrite() || selected.Get() < 0 && strings.TrimSpace(custom.Get()) == "" }).OnClick(func() { selected.Set(-1); custom.Set("") })
+					kit.Primary(c, confirmLabel, false).Key("confirm").Disabled(func() bool { return !canWrite() || finalAnswer() == "" }).Children(func() { ui.Text(confirmLabel).Style(style.FontSize(kit.RowFont), style.SingleLine(true)) }).OnClick(func() {
+						reply := finalAnswer()
+						if reply == "" || chosen.Peek() != "" {
+							return
+						}
+						if !canWrite() || !ctrl.sendContactPrompt(node, "", reply) {
+							kit.Toast(c, kit.Failed, unavailableMsg)
+							return
+						}
+						chosen.Set(reply)
+					})
+				})
 			}
 		})
-		kit.Markdown(c.Key("q"), spec.Question, kit.MarkdownProps{Variant: kit.Chat}).FillWidth()
-		if !isResolved {
-			selected := -1
-			if st != nil {
-				selected = st.selected
-			}
-			ui.Column(c.Key("opts")).FillWidth().Gap(6).Margin(4, 0, 0, 0).Children(func() {
-				for i, opt := range spec.Options {
-					idx := i
-					optLabel := opt
-					renderBotAskOptionRow(c, fmt.Sprintf("opt-%d", i), optLabel, selected == idx, !canWrite, func() {
-						if st != nil {
-							st.selected = idx
-						}
-					})
-				}
-				renderBotAskOptionRow(c, "opt-other", otherLabel, selected == otherIdx, !canWrite, func() {
-					if st != nil {
-						st.selected = otherIdx
-					}
-				})
-				if st != nil && st.selected == otherIdx {
-					ui.TextAreaBase(c.Key("other-input"), &st.custom).
-						FillWidth().Label(otherPlaceholder).Placeholder(otherPlaceholder).PlaceholderColor(pal.HeadingInk()).
-						Lines(2, 4).FontSize(kit.RowFont).Padding(8, 10).Radius(pal.Radius).Border(1, pal.Border).
-						Disabled(!canWrite)
-				}
-			})
-
-			finalAnswer := ""
-			if st != nil {
-				switch {
-				case st.selected >= 0 && st.selected < len(spec.Options):
-					finalAnswer = strings.TrimSpace(spec.Options[st.selected])
-				case st.selected == otherIdx:
-					finalAnswer = strings.TrimSpace(st.custom)
-				}
-			}
-			hasSelection := st != nil && (st.selected >= 0 || strings.TrimSpace(st.custom) != "")
-			ui.Row(c.Key("actions")).FillWidth().Justify(ui.End).Gap(8).Margin(4, 0, 0, 0).Children(func() {
-				kit.Secondary(c.Key("cancel"), cancelLabel).Disabled(!canWrite || !hasSelection).OnClick(func() {
-					if st != nil {
-						st.selected = -1
-						st.custom = ""
-					}
-				})
-				kit.Primary(c.Key("confirm"), confirmLabel, !canWrite || finalAnswer == "").Children(func() {
-					ui.Text(c, confirmLabel).FontSize(kit.RowFont).SingleLine()
-				}).OnClick(func() {
-					if finalAnswer == "" {
-						return
-					}
-					if ctrl == nil || !ctrl.sendContactPrompt(node, "", finalAnswer) {
-						kit.Toast(c, kit.Failed, unavailableMsg)
-						return
-					}
-					if chosen != nil {
-						*chosen = finalAnswer
-					}
-				})
-			})
-		}
 	})
 	return true
 }

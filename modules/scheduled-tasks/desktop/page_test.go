@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package scheduledtasksdesktop
 
 import (
@@ -551,7 +549,8 @@ func TestScheduledTasksUIAndDetailsAndDeleteConfirm(t *testing.T) {
 
 	var confirms []kit.Confirmation
 	var confirmAnswer func(int)
-	tester := ui.NewTesterWith(func(c *ui.Context) {
+	tester := ui.NewTesterWith(func() {
+		c := ui.Current()
 		theme.Apply(c, "", theme.Light)
 		kit.BindConfirmations(c, func(req kit.Confirmation, answer func(int)) {
 			confirms = append(confirms, req)
@@ -559,6 +558,7 @@ func TestScheduledTasksUIAndDetailsAndDeleteConfirm(t *testing.T) {
 		})
 		app.View(c)
 	}, 1280, 820, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true, ReduceMotion: true}})
+	t.Cleanup(tester.Close)
 	tester.SetLocale("en")
 
 	waitFor(t, func() bool {
@@ -570,7 +570,7 @@ func TestScheduledTasksUIAndDetailsAndDeleteConfirm(t *testing.T) {
 		t.Helper()
 		for _, node := range tester.AccessAll() {
 			if node.Role == ui.RoleButton && node.Name == label && !node.Disabled {
-				tester.ClickAt(node.Bounds.X+node.Bounds.W/2, node.Bounds.Y+node.Bounds.H/2)
+				tester.ClickAt(ui.Point{X: node.Bounds.X + node.Bounds.W/2, Y: node.Bounds.Y + node.Bounds.H/2})
 				tester.Frame()
 				return
 			}
@@ -628,10 +628,25 @@ func TestScheduledTasksUIAndDetailsAndDeleteConfirm(t *testing.T) {
 	h.mu.Lock()
 	cb := h.changeFn
 	h.mu.Unlock()
-	if cb != nil {
-		go cb()
+	if cb == nil {
+		t.Fatal("no task subscription")
 	}
+	field, found := tester.AccessByRole(ui.RoleTextField, "Name")
+	if !found || field.Disabled {
+		t.Fatalf("missing enabled input: %+v", field)
+	}
+	tester.ClickAt(ui.Point{X: field.Bounds.X + 10, Y: field.Bounds.Y + 10})
+	tester.Type("Weekly ")
+	done := make(chan struct{})
+	go func() { cb(); close(done) }()
+	<-done
 	tester.Frame()
+	tester.Type("Review")
+	tester.Frame()
+	field, found = tester.AccessByRole(ui.RoleTextField, "Name")
+	if !found || !field.Focused || field.Value != "Weekly Review" {
+		t.Fatalf("refresh interrupted editing: %+v", field)
+	}
 	clickEnabledButton("Cancel")
 
 	// Trigger OS-native delete confirmation and confirm.
@@ -801,10 +816,12 @@ func TestScheduledTasksProjectUIHiddenWhenProjectsDisabledAndShownWhenEnabled(t 
 			app.Navigate(PageID)
 			app.SyncNativePages()
 
-			tester := ui.NewTesterWith(func(c *ui.Context) {
+			tester := ui.NewTesterWith(func() {
+				c := ui.Current()
 				theme.Apply(c, "", theme.Light)
 				app.View(c)
 			}, 1280, 820, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true, ReduceMotion: true}})
+			t.Cleanup(tester.Close)
 			tester.SetLocale("en")
 
 			waitFor(t, func() bool {
@@ -822,7 +839,7 @@ func TestScheduledTasksProjectUIHiddenWhenProjectsDisabledAndShownWhenEnabled(t 
 			// Open Details panel and verify project fact row matches ProjectsEnabled.
 			for _, node := range tester.AccessAll() {
 				if node.Role == ui.RoleButton && node.Name == "Details" && !node.Disabled {
-					tester.ClickAt(node.Bounds.X+node.Bounds.W/2, node.Bounds.Y+node.Bounds.H/2)
+					tester.ClickAt(ui.Point{X: node.Bounds.X + node.Bounds.W/2, Y: node.Bounds.Y + node.Bounds.H/2})
 					tester.Frame()
 					break
 				}
@@ -838,7 +855,7 @@ func TestScheduledTasksProjectUIHiddenWhenProjectsDisabledAndShownWhenEnabled(t 
 			// Open New task dialog and verify Project field visibility.
 			for _, node := range tester.AccessAll() {
 				if node.Role == ui.RoleButton && node.Name == "New task" && !node.Disabled {
-					tester.ClickAt(node.Bounds.X+node.Bounds.W/2, node.Bounds.Y+node.Bounds.H/2)
+					tester.ClickAt(ui.Point{X: node.Bounds.X + node.Bounds.W/2, Y: node.Bounds.Y + node.Bounds.H/2})
 					tester.Frame()
 					break
 				}

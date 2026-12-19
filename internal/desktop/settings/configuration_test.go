@@ -1,11 +1,10 @@
-//go:build !mygo1
-
 package settings
 
 import (
 	"slices"
 	"testing"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/preview"
@@ -26,8 +25,9 @@ func TestConfigurationGroups(t *testing.T) {
 // dialog open with Retry; closing it gives the kept request up.
 func TestConfigurationImportDialog(t *testing.T) {
 	m := NewModel(preview.SettingsData())
-	tt := ui.NewTesterWith(func(c *ui.Context) {
-		ui.Scroll(c).Fill().Children(func() { backup(c, m) })
+	tt := ui.NewTesterWith(func() {
+		c := ui.Current()
+		ui.ScrollView().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() { backup(c, m) })
 	}, 1000, 1600, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
 	tt.SetLocale("en")
 	tt.Frame()
@@ -60,6 +60,7 @@ func TestConfigurationImportDialog(t *testing.T) {
 		},
 		Forget: func() { forgotten++ },
 	}
+	m.Refresh()
 	tt.Frame()
 	row := findButton(t, tt, en("configuration_import_action"))
 	clickButton(t, tt, en("configuration_import_action"))
@@ -83,7 +84,7 @@ func TestConfigurationImportDialog(t *testing.T) {
 		t.Helper()
 		for _, x := range tt.AccessAll() {
 			if x.Role == ui.RoleButton && x.Name == label && x.Bounds != row.Bounds {
-				tt.ClickAt(x.Bounds.X+x.Bounds.W/2, x.Bounds.Y+x.Bounds.H/2)
+				tt.ClickAt(ui.Point{X: x.Bounds.X + x.Bounds.W/2, Y: x.Bounds.Y + x.Bounds.H/2})
 				tt.Frame()
 				return
 			}

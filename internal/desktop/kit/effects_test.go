@@ -1,10 +1,9 @@
-//go:build !mygo1
-
 package kit
 
 import (
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
 	"github.com/sailry/sailry-harness/internal/desktop/uitest"
@@ -24,42 +23,44 @@ func TestEffects(t *testing.T) {
 // Motion, the Appearance switch off or a hidden window.
 func testEffectsFollowMotion(t *testing.T) {
 	variant := &theme.Variant{Effects: map[string][]theme.Effect{
-		"background.window": {{Kind: theme.Embers, Color: theme.Color{V: ui.Hex("#ffd090"), OK: true}, Count: 8, Opacity: 0.5, Size: 2, Duration: 4}},
+		"background.window": {{Kind: theme.Embers, Color: theme.Color{V: s.Hex("#ffd090"), OK: true}, Count: 8, Opacity: 0.5, Size: 2, Duration: 4}},
 	}}
 	pkg := &theme.Package{ID: "motion-fixture", Light: variant, Dark: variant}
 	theme.SetInstalled([]*theme.Package{pkg})
 	t.Cleanup(func() { theme.SetInstalled(nil) })
 	tt := uitest.New(func(c *ui.Context) {
 		theme.Apply(c, pkg.ID, theme.Dark)
-		Draws(ui.Column(c).Fill(), Backdrop(c, "background.window"))
+		panel := ui.Column().Style(s.Size(s.Fill))
+		ui.Effect(func() { panel.Draw(Backdrop(c, "background.window")) })
 	}, 400, 300, uitest.Scale, "", ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
+	t.Cleanup(tt.Close)
 	settle := func() {
 		tt.Frame()
 		tt.Frame()
 	}
 	settle()
-	if !tt.FramePending() {
+	if !motionDue(tt) {
 		t.Fatal("effects ask for no frame")
 	}
 	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
 	settle()
-	if tt.FramePending() {
+	if motionDue(tt) {
 		t.Error("effects animate with Reduce Motion")
 	}
 	tt.SetPreferences(ui.Preferences{})
 	SetEffects(false)
 	settle()
-	if tt.FramePending() {
+	if motionDue(tt) {
 		t.Error("effects animate when turned off")
 	}
 	SetEffects(true)
 	settle()
-	if !tt.FramePending() {
+	if !motionDue(tt) {
 		t.Error("effects do not resume")
 	}
 	tt.SetWindowHidden(true)
 	settle()
-	if tt.FramePending() {
+	if motionDue(tt) {
 		t.Error("effects animate in a hidden window")
 	}
 }

@@ -1,8 +1,7 @@
-//go:build !mygo1
-
 package conversation
 
 import (
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/kit"
@@ -12,6 +11,7 @@ import (
 type referenceDetail struct {
 	session, title, subtitle, body string
 	open                           bool
+	changed                        *ui.Signal[int]
 }
 
 // SetReferences replaces only this transcript's view-only mention bindings.
@@ -27,73 +27,66 @@ func (s *State) SetReferences(session string, references map[string][]Reference)
 }
 
 func (s *State) ShowReference(session, title, subtitle, body string) {
-	s.referenceDetail = referenceDetail{session: session, title: title, subtitle: subtitle, body: body, open: true}
+	detail := &s.referenceDetail
+	detail.session, detail.title, detail.subtitle, detail.body, detail.open = session, title, subtitle, body, true
+	if detail.changed != nil {
+		detail.changed.Set(detail.changed.Peek() + 1)
+	}
 }
 
 func (s *State) referenceDialog(c *ui.Context, session string) {
 	detail := &s.referenceDetail
-	if detail.session == session {
-		kit.Details(c.Key("reference-detail"), &detail.open, detail.title, detail.subtitle, detail.body)
-		if !detail.open {
-			*detail = referenceDetail{}
-		}
+	if detail.changed == nil {
+		detail.changed = ui.NewSignal(0)
 	}
+	changed := detail.changed
+	ui.Dynamic(func() {
+		changed.Get()
+		if detail.session != session || !detail.open {
+			return
+		}
+		open := ui.NewSignal(true)
+		kit.Details(c, open, detail.title, detail.subtitle, detail.body)
+		ui.Watch(open.Get, func(now, _ bool) {
+			if !now && detail.session == session {
+				*detail = referenceDetail{changed: changed}
+			}
+		})
+	})
 }
 
 func referenceText(c *ui.Context, text string, marks []ui.Span, references []Reference) ui.Element {
 	palette := theme.Of(c)
 	pieces, detached := referencePieces(text, references)
-	root := ui.RichText(c)
-	hoveredRefs := *ui.Local(root, "ref-hover", func() map[referenceKey]bool {
-		return make(map[referenceKey]bool)
-	})
-	return root.Children(func() {
+	return ui.RichText(func() {
 		for i, piece := range pieces {
 			spans := sliceSpans(marks, piece.start, piece.start+len(piece.text))
 			if len(spans) == 0 {
 				spans = []ui.Span{{Text: piece.text}}
 			}
 			key := referenceKey{Index: i}
-			if piece.target != nil {
-				key.ID, key.TypeKey = piece.target.ID, piece.target.TypeKey
-				if i > 0 && referenceNeedsOuterSpace(pieces[i-1].text, true) {
-					ui.RichText(c.Key(referenceKey{Index: -1 - i*2}), ui.Span{Text: "\uFFFC", ObjectWidth: 4})
-				}
-				linkColor := palette.LinkInk()
-				bg := linkColor.Alpha(0.12)
-				if hoveredRefs[key] {
-					if palette.Dark {
-						linkColor = linkColor.Mix(palette.Foreground, 0.42)
-					} else {
-						linkColor = linkColor.Mix(palette.Foreground, 0.16)
-					}
-					bg = linkColor.Alpha(0.24)
-				}
-				for j := range spans {
-					spans[j].Color, spans[j].Weight = linkColor, 500
-					spans[j].Background = bg
-					spans[j].Radius = 6
-					spans[j].PaddingX = 6
-					spans[j].PaddingY = 1
-				}
+			if piece.target == nil {
+				ui.Spans(spans).Key(key)
+				continue
 			}
-			inline := ui.RichText(c.Key(key), spans...)
-			if piece.target != nil {
-				nowHovered := inline.Hovered() || inline.FocusVisible()
-				if nowHovered != hoveredRefs[key] {
-					if nowHovered {
-						hoveredRefs[key] = true
-					} else {
-						delete(hoveredRefs, key)
-					}
-					c.Invalidate()
-				}
-				if piece.target.Open != nil {
-					referenceLink(inline, piece.target.Label, piece.target.Open)
-				}
+			key.ID, key.TypeKey = piece.target.ID, piece.target.TypeKey
+			var left, right float32
+			if i > 0 && referenceNeedsOuterSpace(pieces[i-1].text, true) {
+				left = 4
 			}
-			if piece.target != nil && i+1 < len(pieces) && referenceNeedsOuterSpace(pieces[i+1].text, false) {
-				ui.RichText(c.Key(referenceKey{Index: -2 - i*2}), ui.Span{Text: "\uFFFC", ObjectWidth: 4})
+			if i+1 < len(pieces) && referenceNeedsOuterSpace(pieces[i+1].text, false) {
+				right = 4
+			}
+			linkColor := palette.LinkInk()
+			mix := float32(.16)
+			if palette.Dark {
+				mix = .42
+			}
+			active := linkColor.Mix(palette.Foreground, mix)
+			on := style.Of(style.TextColor(active), style.Background(active.Alpha(.24)))
+			inline := ui.Spans(spans).Key(key).Style(style.Margin(0, right, 0, left), style.TextColor(linkColor), style.Background(linkColor.Alpha(.12)), style.Radius(6), style.Padding(1, 6), style.Hover(on), style.FocusVisible(on))
+			if piece.target.Open != nil {
+				referenceLink(inline, piece.target.Label, piece.target.Open)
 			}
 		}
 		if len(detached) != 0 {
@@ -118,22 +111,14 @@ func detachedReferenceLinks(c *ui.Context, references []*Reference, palette *the
 		if counts[name] > 1 {
 			name += " · " + ref.ID
 		}
-		ui.Text(c.Key("reference-break").Key(i), "\n")
+		ui.Text("\n")
 		key := referenceKey{Index: i, ID: ref.ID, TypeKey: ref.TypeKey}
 		linkColor := palette.LinkInk()
-		link := ui.RichText(c.Key("selected-reference").Key(key), ui.Span{
-			Text:       name,
-			Color:      linkColor,
-			Weight:     500,
-			Background: linkColor.Alpha(0.12),
-			Radius:     6,
-			PaddingX:   5,
-			PaddingY:   1,
-		})
+		link := ui.Text(name).Key(key).Style(style.TextColor(linkColor), style.Background(linkColor.Alpha(.12)), style.Radius(6), style.Padding(1, 5))
 		referenceLink(link, name, ref.Open)
 	}
 }
 
 func referenceLink(el ui.Element, label string, open func()) {
-	el.Role(ui.RoleLink).Label(label).Focusable().Cursor(ui.CursorPointer).OnClick(open)
+	el.Role(ui.RoleLink).Label(label).Focusable().Style(style.Cursor(style.CursorPointer)).OnClick(open)
 }

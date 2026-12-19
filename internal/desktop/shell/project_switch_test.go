@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package shell
 
 import (
@@ -35,6 +33,7 @@ func TestProjectPageSwitchesProject(t *testing.T) {
 			a.Data.Projects = append(a.Data.Projects, target)
 			a.Data.Hosts = append(a.Data.Hosts, preview.Host{ID: target.Host, Name: "Build host"})
 			a.Navigate(FilesPage)
+			a.Notify()
 			settle(tt)
 			if test.noChatProject && !tt.HasText(i18n.In("en", "shell_sessions")) {
 				t.Fatalf("the Files tab strip has no chat fallback: %q", tt.Texts())
@@ -47,7 +46,7 @@ func TestProjectPageSwitchesProject(t *testing.T) {
 				if !ok || b.Y+b.H > HeaderHeight {
 					t.Fatalf("no project switcher: %q", tt.Texts())
 				}
-				tt.ClickAt(b.X+b.W/2, b.Y+b.H/2)
+				tt.ClickAt(ui.Point{X: b.X + b.W/2, Y: b.Y + b.H/2})
 				tt.Frame()
 			}
 			openMenu()
@@ -62,6 +61,7 @@ func TestProjectPageSwitchesProject(t *testing.T) {
 			for _, page := range []Page{FilesPage, GitPage} {
 				if a.Page != page {
 					a.Navigate(page)
+					a.Notify()
 				}
 				settle(tt)
 				project := a.project()
@@ -72,14 +72,17 @@ func TestProjectPageSwitchesProject(t *testing.T) {
 			}
 
 			a.Navigate(ConversationPage)
+			a.Notify()
 			settle(tt)
 			if a.ResourceTarget() != (ResourceTarget{}) || a.Sidebar.Selected != chat || comp.Draft != "Keep this draft" {
 				t.Fatal("returning to the conversation changed its selection or draft")
 			}
 
 			a.Navigate(FilesPage)
+			a.Notify()
 			settle(tt)
 			target.Offline = true
+			a.Notify()
 			settle(tt)
 			if a.ResourceTarget() != want || a.project() != nil {
 				t.Fatal("offline project fell through to the chat workspace")

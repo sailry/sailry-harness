@@ -1,12 +1,12 @@
-//go:build !mygo1
-
 package shell
 
 import (
 	"testing"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
+	"github.com/sailry/sailry-harness/internal/desktop/uitest"
 	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
 )
 
@@ -15,7 +15,7 @@ func TestWelcomeRendererAndRailBottomSlots(t *testing.T) {
 	assembly := Assembly{
 		EnableProjects: true,
 		WelcomeRenderer: func(c *ui.Context, w WelcomeContext) bool {
-			ui.Text(c, "Custom Product Welcome")
+			ui.Text("Custom Product Welcome")
 			w.RenderComposer()
 			return true
 		},
@@ -25,14 +25,14 @@ func TestWelcomeRendererAndRailBottomSlots(t *testing.T) {
 				Order: 100,
 				Render: func(c *ui.Context, ctx RailSlotContext) {
 					sawSlotSize = ctx.ButtonSize
-					ui.ButtonBase(c.Key("avatar")).Label("Account").Size(ctx.ButtonSize, ctx.ButtonSize)
+					ui.ButtonBase().Key("avatar").Label("Account").Style(style.Size(ctx.ButtonSize))
 				},
 			},
 			{
 				ID:    "pre-host",
 				Order: -10,
 				Render: func(c *ui.Context, ctx RailSlotContext) {
-					ui.ButtonBase(c.Key("pre")).Label("PreHost").Size(ctx.ButtonSize, ctx.ButtonSize)
+					ui.ButtonBase().Key("pre").Label("PreHost").Style(style.Size(ctx.ButtonSize))
 				},
 			},
 		},
@@ -41,18 +41,18 @@ func TestWelcomeRendererAndRailBottomSlots(t *testing.T) {
 		Workspace: &viewmodel.Workspace{},
 	}, assembly)
 	catalog := i18n.New()
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := uitest.New(func(c *ui.Context) {
 		i18n.Bind(c, catalog)
 		app.rail(c, RailWidth)
-	}, 120, 600)
-	tt.SetLocale("en")
+	}, 120, 600, 1, "en", ui.TesterOptions{})
+	t.Cleanup(tt.Close)
 	tt.Frame()
 	if sawSlotSize != RailButton {
 		t.Fatalf("expected RailSlotContext.ButtonSize=%v, got %v", RailButton, sawSlotSize)
 	}
-	acc, okAcc := tt.Access("Account")
-	pre, okPre := tt.Access("PreHost")
-	set, okSet := tt.Access(catalog.In("en", "settings"))
+	acc, okAcc := tt.AccessNamed("Account")
+	pre, okPre := tt.AccessNamed("PreHost")
+	set, okSet := tt.AccessNamed(catalog.In("en", "settings"))
 	if !okAcc || !okPre || !okSet {
 		t.Fatalf("expected rail slots and settings button: acc=%v pre=%v set=%v", okAcc, okPre, okSet)
 	}

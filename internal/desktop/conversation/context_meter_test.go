@@ -1,6 +1,4 @@
-//go:build !mygo1
-
-package conversation_test
+package conversation
 
 import (
 	"slices"
@@ -8,40 +6,45 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
-	"github.com/sailry/sailry-harness/internal/desktop/conversation"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
+	"github.com/sailry/sailry-harness/internal/desktop/uitest"
 )
 
 func amount(n uint64) *uint64 { return &n }
 
-func meterStats() *conversation.ContextStats {
+func meterStats() *ContextStats {
 	speed := 18.8
-	return &conversation.ContextStats{
+	return &ContextStats{
 		Model: "claude-sonnet-5-5", Tokens: amount(47_200), Limit: 1_000_000, Threshold: 800_000, Reserve: 128_000,
-		Steps: []conversation.ContextStep{
-			{ID: "a", Step: 1, Speed: &speed, FirstTokenUs: amount(120_000), Tokens: amount(20_000), Parts: []conversation.ContextPart{{Key: "meter_system", Tokens: amount(5_000), Chart: 4}}},
-			{ID: "b", Step: 2, Tokens: amount(47_200), Parts: []conversation.ContextPart{{Key: "meter_system", Tokens: amount(6_000), Chart: 4}}},
+		Steps: []ContextStep{
+			{ID: "a", Step: 1, Speed: &speed, FirstTokenUs: amount(120_000), Tokens: amount(20_000), Parts: []ContextPart{{Key: "meter_system", Tokens: amount(5_000), Chart: 4}}},
+			{ID: "b", Step: 2, Tokens: amount(47_200), Parts: []ContextPart{{Key: "meter_system", Tokens: amount(6_000), Chart: 4}}},
 		},
-		Parts:        []conversation.ContextPart{{Key: "meter_system", Tokens: amount(11_000), Chart: 4}},
+		Parts:        []ContextPart{{Key: "meter_system", Tokens: amount(11_000), Chart: 4}},
 		CurrentInput: amount(45_000), CurrentCached: amount(27_000),
 		Turns: amount(2), Cost: "0.14", Input: amount(102_700), Output: amount(222), Cached: amount(51_350),
-		ToolCalls: amount(3), Tools: []conversation.ContextTool{{Name: "read", Count: 3}},
-		Active: amount(14_370_000), Phases: []conversation.ContextPhase{{Key: "meter_wait", Micros: 12_190_000, Chart: 2}},
+		ToolCalls: amount(3), Tools: []ContextTool{{Name: "read", Count: 3}},
+		Active: amount(14_370_000), Phases: []ContextPhase{{Key: "meter_wait", Micros: 12_190_000, Chart: 2}},
 		Speed: &speed, Response: amount(1_740_000), FirstToken: amount(3_810_000), Elapsed: amount(3_150_000),
 	}
 }
 
-func meterTester(t *testing.T, s *conversation.ContextMeterState, d *conversation.ContextStats) *ui.Tester {
+func meterTester(t *testing.T, s *ContextMeterState, d *ContextStats, updates ...*ui.Signal[int]) *ui.Tester {
 	t.Helper()
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := uitest.Fast(func(c *ui.Context) {
 		theme.Apply(c, "", theme.Dark)
-		ui.Column(c).Fill().Justify(ui.End).AlignItems(ui.End).Padding(24).Children(func() {
-			conversation.ContextMeter(c, s, d)
+		ui.Column().Style(style.Size(style.Fill), style.Justify(style.End), style.Align(style.End), style.Padding(24)).Children(func() {
+			if len(updates) == 0 {
+				ContextMeter(c, s, d)
+				return
+			}
+			ui.DynamicOn(updates[0].Get, func(int) { ContextMeter(c, s, d) })
 		})
-	}, 900, 900)
-	tt.SetLocale("en")
+	}, 900, 900, "en")
+	t.Cleanup(tt.Close)
 	tt.Frame()
 	tt.Frame()
 	return tt
@@ -54,7 +57,7 @@ func meterSettle(tt *ui.Tester) {
 	}
 }
 
-func clickMeter(t *testing.T, tt *ui.Tester, d *conversation.ContextStats) {
+func clickMeter(t *testing.T, tt *ui.Tester, d *ContextStats) {
 	t.Helper()
 	key, _ := d.State()
 	name := i18n.In("en", "meter_title") + " · " + i18n.In("en", key)
@@ -80,7 +83,7 @@ func TestContextMeterState(t *testing.T) {
 		{100, 0, 0, false, "meter_state_unknown"},
 		{100, 1000, 800, true, "meter_compacting"},
 	} {
-		d := &conversation.ContextStats{Tokens: amount(c.tokens), Limit: c.limit, Threshold: c.threshold, Compacting: c.compacting}
+		d := &ContextStats{Tokens: amount(c.tokens), Limit: c.limit, Threshold: c.threshold, Compacting: c.compacting}
 		if got, _ := d.State(); got != c.want {
 			t.Errorf("%d of %d (line %d): %s, want %s", c.tokens, c.limit, c.threshold, got, c.want)
 		}
@@ -88,7 +91,7 @@ func TestContextMeterState(t *testing.T) {
 }
 
 func TestContextMeterExpands(t *testing.T) {
-	s := &conversation.ContextMeterState{}
+	s := &ContextMeterState{}
 	d := meterStats()
 	tt := meterTester(t, s, d)
 	clickMeter(t, tt, d)
@@ -110,11 +113,11 @@ func TestContextMeterExpands(t *testing.T) {
 			t.Errorf("the summary shows %q from the details", label)
 		}
 	}
-	details, ok := tt.Access(i18n.In("en", "meter_show_details"))
+	details, ok := tt.AccessNamed(i18n.In("en", "meter_show_details"))
 	if !ok {
 		t.Fatalf("no Show details: %q", texts)
 	}
-	tt.ClickAt(details.Bounds.X+details.Bounds.W/2, details.Bounds.Y+details.Bounds.H/2)
+	tt.ClickAt(ui.Point{X: details.Bounds.X + details.Bounds.W/2, Y: details.Bounds.Y + details.Bounds.H/2})
 	meterSettle(tt)
 	if !s.Open || !s.Expanded {
 		t.Fatalf("Show details left the popover open %v, expanded %v", s.Open, s.Expanded)
@@ -144,7 +147,7 @@ func TestContextMeterExpands(t *testing.T) {
 	if !ok {
 		t.Fatalf("no Show less: %q", texts)
 	}
-	tt.ClickAt(less.Bounds.X+less.Bounds.W/2, less.Bounds.Y+less.Bounds.H/2)
+	tt.ClickAt(ui.Point{X: less.Bounds.X + less.Bounds.W/2, Y: less.Bounds.Y + less.Bounds.H/2})
 	meterSettle(tt)
 	if s.Expanded {
 		t.Error("Show less kept the details")
@@ -157,16 +160,16 @@ func TestContextMeterExpands(t *testing.T) {
 func TestContextMeterWindowEstimates(t *testing.T) {
 	for _, tc := range []struct {
 		name         string
-		stats        conversation.ContextStats
+		stats        ContextStats
 		share, count string
 	}{
-		{"missing usage", conversation.ContextStats{Limit: 1000}, i18n.In("en", "meter_state_unknown"), "— / 1k"},
-		{"missing limit", conversation.ContextStats{Tokens: amount(300)}, i18n.In("en", "meter_state_unknown"), "300 / —"},
-		{"estimate", conversation.ContextStats{Tokens: amount(300), Estimated: true, Limit: 1000}, "30% used", "≈ 300 / 1k"},
-		{"over limit", conversation.ContextStats{Tokens: amount(1100), Limit: 1000}, "110% used", "1.1k / 1k"},
+		{"missing usage", ContextStats{Limit: 1000}, i18n.In("en", "meter_state_unknown"), "— / 1k"},
+		{"missing limit", ContextStats{Tokens: amount(300)}, i18n.In("en", "meter_state_unknown"), "300 / —"},
+		{"estimate", ContextStats{Tokens: amount(300), Estimated: true, Limit: 1000}, "30% used", "≈ 300 / 1k"},
+		{"over limit", ContextStats{Tokens: amount(1100), Limit: 1000}, "110% used", "1.1k / 1k"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			tt := meterTester(t, &conversation.ContextMeterState{}, &tc.stats)
+			tt := meterTester(t, &ContextMeterState{}, &tc.stats)
 			clickMeter(t, tt, &tc.stats)
 			for _, want := range []string{tc.share, tc.count} {
 				if !tt.HasText(want) {
@@ -182,7 +185,7 @@ func TestCacheHitLabelBoundaries(t *testing.T) {
 		0: "0.0%", 0.01: "<0.1%", 81: "81.0%", 99.5: "99.5%",
 		99.84: "99.8%", 99.95: ">99.9%", 99.999: ">99.9%", 100: "100.0%",
 	} {
-		if got := conversation.CacheHitLabel(rate); got != want {
+		if got := CacheHitLabel(rate); got != want {
 			t.Errorf("rate %g: got %q, want %q", rate, got, want)
 		}
 	}
@@ -194,12 +197,12 @@ func TestContextMeterUsageScopes(t *testing.T) {
 	group := meterStats()
 	group.RunCount, group.Input, group.Output, group.Cached = 2, amount(30_000), amount(2_000), amount(12_000)
 	group.CurrentInput, group.CurrentCached = amount(10_000), amount(6_000)
-	root := &conversation.ContextStats{Peers: []conversation.ContextMeterPeer{
+	root := &ContextStats{Peers: []ContextMeterPeer{
 		{ID: "primary", Name: "Primary", Primary: true, Stats: d},
 		{ID: "review", Name: "Reviewer", RunCount: 2, Stats: group},
 	}}
-	s := &conversation.ContextMeterState{Open: true, Metrics: func(c *ui.Context) conversation.MetricSet {
-		return conversation.MetricSet{Groups: [][]conversation.Metric{{
+	s := &ContextMeterState{Open: true, Metrics: func(c *ui.Context) MetricSet {
+		return MetricSet{Groups: [][]Metric{{
 			{ID: "total", Label: i18n.T(c, "meter_total_with_bots"), Value: "443.0M"},
 			{ID: "cache", Label: i18n.T(c, "meter_session_cache"), Value: "81.0%"},
 		}}}
@@ -248,8 +251,8 @@ func TestContextMeterCacheMeasurements(t *testing.T) {
 		{"read", amount(1000), amount(250), "Last request hit rate 25.0%"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			d := &conversation.ContextStats{CurrentInput: tc.input, CurrentCached: tc.cached, Input: amount(2000)}
-			tt := meterTester(t, &conversation.ContextMeterState{}, d)
+			d := &ContextStats{CurrentInput: tc.input, CurrentCached: tc.cached, Input: amount(2000)}
+			tt := meterTester(t, &ContextMeterState{}, d)
 			clickMeter(t, tt, d)
 			// The hit rate is the request's, shown only where it is known.
 			shown := slices.ContainsFunc(tt.Texts(), func(text string) bool { return strings.HasPrefix(text, "Last request hit rate") })
@@ -278,11 +281,12 @@ func TestContextMeterSessionCache(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			previous := 60.0
-			d := &conversation.ContextStats{
+			d := &ContextStats{
 				Input: tc.input, Cached: tc.cached, Output: amount(22), Reasoning: amount(20), PartialTokens: tc.partial,
 				CurrentInput: amount(50), CurrentCached: amount(0), PreviousCacheRate: &previous,
 			}
-			tt := meterTester(t, &conversation.ContextMeterState{Open: true, Expanded: true}, d)
+			updates := ui.NewSignal(0)
+			tt := meterTester(t, &ContextMeterState{Open: true, Expanded: true}, d, updates)
 			meterSettle(tt)
 			texts := "\n" + strings.Join(tt.Texts(), "\n") + "\n"
 			for label, value := range map[string]string{
@@ -297,6 +301,7 @@ func TestContextMeterSessionCache(t *testing.T) {
 				t.Errorf("cache bar present = %v, rate %s", ok, tc.rate)
 			}
 			d.CurrentCached = nil
+			updates.Set(1)
 			meterSettle(tt)
 			if tt.HasText(i18n.In("en", "meter_basis_observed")) || tt.HasText("60.0% → 0.0%") {
 				t.Errorf("missing latest measurement kept stale request data: %q", tt.Texts())
@@ -307,14 +312,14 @@ func TestContextMeterSessionCache(t *testing.T) {
 
 // Context meter uses click-to-toggle consistently with the other telemetry chips.
 func TestContextMeterClickToggle(t *testing.T) {
-	s := &conversation.ContextMeterState{}
+	s := &ContextMeterState{}
 	tt := meterTester(t, s, meterStats())
 	name := i18n.In("en", "meter_title") + " · " + i18n.In("en", "meter_state_plenty")
-	meter, ok := tt.Access(name)
+	meter, ok := tt.AccessNamed(name)
 	if !ok {
 		t.Fatalf("no meter %q: %q", name, tt.Texts())
 	}
-	tt.Move(meter.Bounds.X+meter.Bounds.W/2, meter.Bounds.Y+meter.Bounds.H/2)
+	tt.MoveTo(ui.Point{X: meter.Bounds.X + meter.Bounds.W/2, Y: meter.Bounds.Y + meter.Bounds.H/2})
 	meterSettle(tt)
 	if s.Open {
 		t.Fatal("hovering should not auto-open the click-triggered summary")
@@ -337,23 +342,24 @@ func TestContextMeterClickToggle(t *testing.T) {
 
 // A step of the history chooses the details' categories; again, the whole.
 func TestContextMeterStep(t *testing.T) {
-	s := &conversation.ContextMeterState{Open: true, Expanded: true}
+	s := &ContextMeterState{Open: true, Expanded: true}
 	d := meterStats()
 	d.Steps[0].Model = "gpt-6.2-astra"
-	tt := meterTester(t, s, d)
+	updates := ui.NewSignal(0)
+	tt := meterTester(t, s, d, updates)
 	meterSettle(tt)
 	stepBar := func() ui.Rect {
 		t.Helper()
 		step := "Step 1  20k  " + d.Steps[0].Model + "  TPS 18.8  TTFT 120.0 ms"
-		bar, ok := tt.Access(step)
+		bar, ok := tt.AccessNamed(step)
 		if !ok {
 			t.Fatalf("no step bar %q: %q", step, tt.Texts())
 		}
 		return bar.Bounds
 	}
 	bar := stepBar()
-	tt.ClickAt(bar.X+bar.W/2, bar.Y+bar.H-1)
-	tt.Move(0, 0)
+	tt.ClickAt(ui.Point{X: bar.X + bar.W/2, Y: bar.Y + bar.H - 1})
+	tt.MoveTo(ui.Point{X: 0, Y: 0})
 	meterSettle(tt)
 	if s.Selected != "a" {
 		t.Fatalf("the step chosen is %q, want a", s.Selected)
@@ -368,6 +374,7 @@ func TestContextMeterStep(t *testing.T) {
 	}
 	for _, model := range []string{d.Steps[0].Model, strings.Repeat("provider-long-model-", 8)} {
 		d.Steps[0].Model = model
+		updates.Set(updates.Peek() + 1)
 		meterSettle(tt)
 		title, tokens, modelText := textBounds("Step 1"), textBounds("20k"), textBounds(model)
 		tps, ttft := textBounds("TPS 18.8"), textBounds("TTFT 120.0 ms")
@@ -383,7 +390,7 @@ func TestContextMeterStep(t *testing.T) {
 			t.Errorf("model extends beyond the context meter: model %v, context bar %v", modelText, window.Bounds)
 		}
 	}
-	tt.ClickAt(bar.X+bar.W/2, bar.Y+bar.H-1)
+	tt.ClickAt(ui.Point{X: bar.X + bar.W/2, Y: bar.Y + bar.H - 1})
 	meterSettle(tt)
 	if s.Selected != "" {
 		t.Errorf("a second click kept step %q", s.Selected)
@@ -395,7 +402,7 @@ func TestContextMeterStep(t *testing.T) {
 func TestContextMeterStepTip(t *testing.T) {
 	d := meterStats()
 	d.Steps[0].Model = "gpt-6.2-astra"
-	s := &conversation.ContextMeterState{Open: true, Expanded: true}
+	s := &ContextMeterState{Open: true, Expanded: true}
 	tt := meterTester(t, s, d)
 	meterSettle(tt)
 	// Texts also holds the bars' accessible names, each step's fields on one
@@ -419,11 +426,11 @@ func TestContextMeterStepTip(t *testing.T) {
 	}
 	rest := func(label string) ui.AccessInfo {
 		t.Helper()
-		bar, ok := tt.Access(label)
+		bar, ok := tt.AccessNamed(label)
 		if !ok {
 			t.Fatalf("no step bar %q: %q", label, tt.Texts())
 		}
-		tt.Move(bar.Bounds.X+bar.Bounds.W/2, bar.Bounds.Y+bar.Bounds.H-1)
+		tt.MoveTo(ui.Point{X: bar.Bounds.X + bar.Bounds.W/2, Y: bar.Bounds.Y + bar.Bounds.H - 1})
 		tt.Advance(time.Second)
 		tt.Frame()
 		return bar
@@ -458,7 +465,7 @@ func TestContextMeterStepTip(t *testing.T) {
 			if i <= 0 || texts[i-1] != row[0] {
 				t.Errorf("value %q does not follow its label %q in %q", row[1], row[0], texts)
 			}
-			if count(texts, row[0]) == 1 {
+			if meterTextCount(texts, row[0]) == 1 {
 				if b, _ := tt.Find(row[0]); b.Y != r.Y || b.X >= r.X {
 					t.Errorf("value %q at %v is not beside its label %q at %v", row[1], r, row[0], b)
 				}
@@ -472,7 +479,7 @@ func TestContextMeterStepTip(t *testing.T) {
 	if got, want := added(), []string{"47.2k", "Step 2", "Tokens"}; !slices.Equal(got, want) {
 		t.Errorf("resting on step 2 added %q, want only its measured fields %q", got, want)
 	}
-	tt.ClickAt(bar.Bounds.X+bar.Bounds.W/2, bar.Bounds.Y+bar.Bounds.H-1)
+	tt.ClickAt(ui.Point{X: bar.Bounds.X + bar.Bounds.W/2, Y: bar.Bounds.Y + bar.Bounds.H - 1})
 	meterSettle(tt)
 	if s.Selected != "a" {
 		t.Errorf("a click under the tip chose step %q, want a", s.Selected)
@@ -492,7 +499,7 @@ func TestContextMeterConnectionPath(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			d := meterStats()
 			d.PairedResponse, d.WaitingAfterResponse = tc.response, tc.waiting
-			tt := meterTester(t, &conversation.ContextMeterState{Open: true, Expanded: true}, d)
+			tt := meterTester(t, &ContextMeterState{Open: true, Expanded: true}, d)
 			meterSettle(tt)
 			texts := tt.Texts()
 			for _, label := range []string{i18n.In("en", "meter_execution_node"), i18n.In("en", "meter_first_output"), "0.0 ms", "5.96 s"} {
@@ -507,14 +514,14 @@ func TestContextMeterConnectionPath(t *testing.T) {
 func TestSimpleContextMeterShowsCoreUsageWithoutDetailsToggle(t *testing.T) {
 	d := meterStats()
 	d.Cost = "$0.08"
-	s := &conversation.ContextMeterState{
+	s := &ContextMeterState{
 		Simple: true,
 		Open:   true,
-		Metrics: func(*ui.Context) conversation.MetricSet {
-			return conversation.MetricSet{
-				Lead: []conversation.Metric{{
+		Metrics: func(*ui.Context) MetricSet {
+			return MetricSet{
+				Lead: []Metric{{
 					Label: "OpenAI",
-					Rows: []conversation.Row{
+					Rows: []Row{
 						{Label: "5h window", Value: "80%", Meter: true, Progress: 80},
 					},
 				}},
@@ -539,5 +546,44 @@ func TestSimpleContextMeterShowsCoreUsageWithoutDetailsToggle(t *testing.T) {
 	}
 	if tt.HasText(i18n.In("en", "meter_details")) {
 		t.Fatalf("simple context meter must not show details toggle: %v", tt.Texts())
+	}
+}
+
+func meterTextCount(texts []string, label string) int {
+	n := 0
+	for _, text := range texts {
+		if text == label {
+			n++
+		}
+	}
+	return n
+}
+
+func TestContextMeterSwitchesAndDismissesChips(t *testing.T) {
+	s, d := &ContextMeterState{}, meterStats()
+	tt := meterTester(t, s, d)
+	clickMeter(t, tt, d)
+	for _, chip := range []struct{ label, id string }{
+		{"TPS 19 " + i18n.In("en", "meter_speed_unit"), popoverTPS},
+		{"2 " + i18n.In("en", "composer_turns"), popoverTurns},
+	} {
+		if err := tt.Click(chip.label); err != nil {
+			t.Fatal(err)
+		}
+		meterSettle(tt)
+		panels := 0
+		for _, item := range tt.AccessAll() {
+			if item.Role == ui.RolePopup {
+				panels++
+			}
+		}
+		if panels != 1 || s.Open || s.ActivePopover != chip.id || tt.HasText("4.7% used") {
+			t.Fatalf("switch to %s: panels=%d active=%q texts=%q", chip.label, panels, s.ActivePopover, tt.Texts())
+		}
+	}
+	tt.Key(0, ui.KeyEscape)
+	meterSettle(tt)
+	if s.ActivePopover != "" || s.Open {
+		t.Fatalf("dismissed active chip: %q", s.ActivePopover)
 	}
 }

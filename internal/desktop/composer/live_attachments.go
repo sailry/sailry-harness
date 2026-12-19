@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package composer
 
 import (
@@ -35,11 +33,10 @@ func (s *State) SetAttachmentCallbacks(callbacks *AttachmentCallbacks) {
 }
 
 // openFiles asks the window for its file picker, from the attach button and
-// the @ picker's Attach files entry. Enter in the @ picker chooses between
-// frames: the picker opens in the next one, where it can name its host.
+// the @ picker's Attach files entry.
 func (s *State) openFiles(c *ui.Context, ctx *Context) {
 	if s.canPickFiles(ctx) {
-		s.inFrame(c, func(*ui.Context) { s.attachmentCallbacks.Pick() })
+		s.attachmentCallbacks.Pick()
 	}
 }
 
@@ -75,6 +72,7 @@ func (s *State) AttachPicked(c *ui.Context, list []*Attachment, actions Actions)
 
 func (s *State) DetachAttachment(a *Attachment) {
 	if i := slices.Index(s.Attachments, a); i >= 0 {
+		defer s.Refresh(AttachmentsPart)
 		s.Attachments = slices.Delete(s.Attachments, i, i+1)
 		if slices.Contains(s.view.Images, a) {
 			s.view.close()
@@ -113,6 +111,7 @@ func (s *State) AttachElement(c *ui.Context, id, label string, list []*Attachmen
 	s.caret = len([]rune(s.Draft))
 	s.focus = true
 	s.ref = refState{}
+	s.Refresh(DraftPart)
 	return true
 }
 
@@ -144,6 +143,7 @@ func (s *State) InsertFiles(paths []string, prompt string) {
 	s.caret = len([]rune(s.Draft))
 	s.focus = true
 	s.ref = refState{}
+	s.Refresh(DraftPart)
 }
 
 // AddReferenceChildren gives each dynamic page first refusal over its own rows.

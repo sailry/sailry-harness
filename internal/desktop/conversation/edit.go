@@ -1,10 +1,9 @@
-//go:build !mygo1
-
 package conversation
 
 import (
 	"strings"
 
+	st "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/kit"
@@ -34,10 +33,12 @@ func (s *State) editor(c *ui.Context, session string, t *Turn, actions Actions) 
 		s.edits[session] = e
 	}
 	pending := t.Editing.Pending
-	empty := strings.TrimSpace(e.text) == "" && len(t.Images) == 0 && len(t.Files) == 0
+	draft := ui.NewSignal(e.text)
+	ui.Watch(draft.Get, func(v, _ string) { e.text = v })
+	empty := func() bool { return strings.TrimSpace(draft.Get()) == "" && len(t.Images) == 0 && len(t.Files) == 0 }
 	save := func() {
-		if !pending && !empty {
-			actions.SaveEdit(t.ID, e.text)
+		if !pending && !empty() {
+			actions.SaveEdit(t.ID, draft.Peek())
 		}
 	}
 	cancel := func() {
@@ -46,15 +47,14 @@ func (s *State) editor(c *ui.Context, session string, t *Turn, actions Actions) 
 			actions.CancelEdit(t.ID)
 		}
 	}
-	ui.Row(c).Justify(ui.End).Children(func() {
-		box := ui.Column(c.Key("message-editor")).Width(bubbleMax).MaxWidth(bubbleMax).Shrink(1).Padding(6, 8).Gap(6)
+	ui.Row().Style(st.Justify(st.End)).Children(func() {
+		box := ui.Column().Key("message-editor").Style(st.Width(bubbleMax), st.MaxWidth(bubbleMax), st.Shrink(1), st.Padding(6, 8)).Style(st.Gap(6))
 		bubble(c, box).Children(func() {
-			area := ui.TextAreaBase(c.Key("message-input"), &e.text).Label(i18n.T(c, "message_edit")).Lines(1, 12).
-				FontSize(textSize(c)).LineHeight(1.6).Padding(3, 6).AutoFocus().ReadOnly(pending)
-			composing := area.Composing() // the callback runs after this pass
+			area := ui.TextAreaBase(draft).Lines(1, 12).ReadOnly(pending)
+			area.Key("message-input").Label(i18n.T(c, "message_edit")).Style(st.FontSize(textSize(c)), st.LineHeight(1.6), st.Padding(3, 6)).AutoFocus()
 			area.OnTextKey(func(k ui.TextKey) bool {
 				switch {
-				case k.Key == ui.KeyEnter && k.Mods == 0 && !composing:
+				case k.Key == ui.KeyEnter && k.Mods == 0 && !area.Composing():
 					save()
 					return true
 				case k.Key == ui.KeyEscape && k.Mods == 0:
@@ -63,21 +63,19 @@ func (s *State) editor(c *ui.Context, session string, t *Turn, actions Actions) 
 				}
 				return false
 			})
-			left := area.FocusLeft()
+			box.OnFocusLeave(cancel)
 			// Pressing an action keeps the field's focus, so only leaving the
 			// editor cancels.
-			ui.Row(c.Key("message-actions")).FillWidth().Gap(8).Justify(ui.End).AlignItems(ui.Center).KeepFocus().Children(func() {
+			ui.Row().Key("message-actions").Style(st.Width(st.Fill), st.Gap(8), st.Justify(st.End), st.Align(st.Center)).KeepFocus().Children(func() {
 				if pending {
 					kit.Loader(c, 14)
 				}
-				kit.Ghost(c.Key("cancel"), i18n.T(c, "settings_cancel"), false).Height(28).PaddingX(12).Radius(14).Border(1, p.Border).
-					Disabled(pending).Children(func() { ui.Text(c, i18n.T(c, "settings_cancel")).FontSize(kit.RowFont) }).OnClick(cancel)
-				kit.Primary(c.Key("save"), i18n.T(c, "queue_save"), pending || empty).Height(28).Radius(14).
-					Children(func() { ui.Text(c, i18n.T(c, "queue_save")).FontSize(kit.RowFont) }).OnClick(save)
+				kit.Ghost(c, i18n.T(c, "settings_cancel"), false).Style(st.Height(28), st.PaddingX(12), st.Radius(14), st.BorderWidth(1), st.BorderColor(p.Border)).
+					Disabled(pending).Children(func() { ui.Text(i18n.T(c, "settings_cancel")).Style(st.FontSize(kit.RowFont)) }).OnClick(cancel)
+				kit.Primary(c, i18n.T(c, "queue_save"), pending).Disabled(func() bool { return pending || empty() }).Style(st.Height(28), st.Radius(14)).
+					Children(func() { ui.Text(i18n.T(c, "queue_save")).Style(st.FontSize(kit.RowFont)) }).OnClick(save)
 			})
-			if left {
-				cancel()
-			}
+
 		})
 	})
 }

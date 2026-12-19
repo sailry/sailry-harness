@@ -1,11 +1,10 @@
-//go:build !mygo1
-
 package conversation
 
 import (
 	"slices"
 	"strings"
 
+	st "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/kit"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
@@ -177,7 +176,7 @@ func spans(text, q string, current int, p *theme.Palette) []ui.Span {
 		if n == current {
 			bg = p.Warning.Alpha(0.6)
 		}
-		out = append(out, ui.Span{Text: text[at+i : at+i+len(lq)], Background: bg, Radius: 2})
+		out = append(out, ui.Span{Text: text[at+i : at+i+len(lq)], Style: st.Of(st.Background(bg), st.Radius(2))})
 		at += i + len(lq)
 		n++
 	}
@@ -212,10 +211,11 @@ func (s *State) OpenSearch(id string) {
 		f = &search{selected: -1}
 		s.finds[id] = f
 	}
-	if !f.open && s.Search != nil {
+	if !f.open {
 		f.shown = ""
 	}
 	f.open = true
+	s.NotifySession(id)
 }
 
 func (f *search) stop() {
@@ -244,6 +244,7 @@ func (s *State) SyncSearch(id string, revision uint64) {
 		f.generation++
 		f.revision = revision
 		f.shown = ""
+		s.NotifySession(id)
 	}
 }
 
@@ -277,8 +278,13 @@ func (s *State) CloseSearch() {
 // CloseSearchIn closes conversation id's search bar.
 func (s *State) CloseSearchIn(id string) {
 	if f := s.finds[id]; f != nil {
+		was := f.open
 		f.open = false
+		f.generation++
 		f.stop()
+		if was {
+			s.NotifySession(id)
+		}
 	}
 }
 
@@ -294,15 +300,61 @@ func (f *search) current() (Match, bool) {
 // floating color: its field, the count, previous, next and Done, with
 // Enter, Shift+Enter, Cmd+G and Escape. The matches are this package's
 // (Find); a new query reveals the first, and stepping the one chosen.
-func (s *State) searchBar(c *ui.Context, id string, turns []Turn) {
-	f := s.finds[id]
-	if f == nil {
-		return
-	}
-	if !f.open {
-		f.stop()
-		return
-	}
+func (s *State) searchBar(c *ui.Context, m *sessionMount) {
+	id := m.id
+	ui.DynamicOn(func() *search {
+		m.revision.Get()
+		if f := s.finds[id]; f != nil && f.open {
+			return f
+		}
+		return nil
+	}, func(f *search) {
+		if f == nil {
+			return
+		}
+		open := ui.NewSignal(true)
+		query := ui.NewSignal(f.query)
+		index := ui.NewSignal(f.index)
+		size := c.Size()
+		bar := kit.Floating(c, ui.Box().Key("search-bar")).Style(st.Position(st.Absolute), st.Top(8), st.Right(16+m.aside), st.Width(func() float32 { return min(420, size.Get().Width-32) }))
+		bar.Children(func() { ui.FindBar(open, query, func() int { m.revision.Get(); return len(f.matches) }, index) })
+		bar.OverlayShortcut(0, ui.KeyEscape, func() { open.Set(false) })
+		ui.Watch(open.Get, func(now, _ bool) {
+			if !now {
+				s.CloseSearchIn(id)
+			}
+		})
+		ui.Effect(func() {
+			m.revision.Get()
+			if !f.open {
+				return
+			}
+			q, i := query.Get(), index.Get()
+			if q != f.query || i != f.index || f.query != f.shown {
+				changed := f.query != q || f.shown != q
+				f.query = q
+				if changed {
+					f.index = 0
+					index.Set(0)
+				} else if i >= 0 && i < len(f.matches) {
+					f.index = i
+					if s.Search == nil {
+						s.List(m.slot).ScrollTo(f.matches[i].Turn, st.Center)
+					}
+				}
+				s.refreshSearch(id, m.turns, f)
+				if f.query != q {
+					query.Set(f.query)
+				}
+				s.NotifySession(id)
+			} else if s.Search != nil {
+				s.refreshSearch(id, m.turns, f)
+			}
+		})
+	})
+}
+
+func (s *State) refreshSearch(id string, turns []Turn, f *search) {
 	if r := []rune(f.query); len(r) > searchLimit {
 		f.query = string(r[:searchLimit])
 	}
@@ -321,16 +373,8 @@ func (s *State) searchBar(c *ui.Context, id string, turns []Turn) {
 		}
 		if len(f.matches) > 0 {
 			if s.Search == nil {
-				s.List(id).ScrollTo(f.matches[0].Turn, ui.Center)
+				s.List(id).ScrollTo(f.matches[0].Turn, st.Center)
 			}
-		}
-	}
-	w, _ := c.Size()
-	bar := kit.Floating(c, ui.FindBar(c.Key("search-bar"), &f.open, &f.query, len(f.matches), &f.index)).
-		Absolute().Top(8).Right(16 + s.Aside).Width(min(420, w-32))
-	if bar.Changed() && len(f.matches) > 0 {
-		if s.Search == nil {
-			s.List(id).ScrollTo(f.matches[f.index].Turn, ui.Center)
 		}
 	}
 	if s.Search != nil && len(f.matches) > 0 {
@@ -349,19 +393,14 @@ func (s *State) searchBar(c *ui.Context, id string, turns []Turn) {
 						return
 					}
 					f.matches[selected].Turn = index
-					s.List(id).ScrollTo(index, ui.Center)
+					s.NotifySession(id)
+					s.List(id).ScrollTo(index, st.Center)
 				})
 			}
 		}
 		if f.index == len(f.matches)-1 && f.before != nil && !f.loading {
 			s.searchPage(id)
 		}
-	}
-	if bar.OverlayShortcut(0, ui.KeyEscape) {
-		f.open = false
-	}
-	if !f.open {
-		f.stop()
 	}
 }
 
@@ -379,6 +418,7 @@ func (s *State) searchPage(id string) {
 		f.loading = false
 		f.matches = append(f.matches, page.Matches...)
 		f.before = page.NextBefore
+		s.NotifySession(id)
 	})
 }
 

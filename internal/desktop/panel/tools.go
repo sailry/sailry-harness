@@ -1,10 +1,9 @@
-//go:build !mygo1
-
 package panel
 
 import (
 	"strings"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/icons"
@@ -120,45 +119,55 @@ func RenderBrowserSample(c *ui.Context, s *State, t Tab) {
 	}
 	p := theme.Of(c)
 	b := s.pageOf(t.ID)
-	col := ui.Column(c.Key("browser")).Grow(1).MinHeight(0)
+	col := ui.Column().Key("browser").Style(style.Grow(1), style.MinHeight(0))
 	sampled := s.samples()
-	if col.Shortcut(ui.Cmd, ui.KeyR) && !c.ShortcutRepeated() && !sampled {
-		notice(c)
-	}
+	col.OnShortcut(ui.Cmd, ui.KeyR, func() {
+		if !sampled {
+			notice(c)
+		}
+	})
+	address := ui.NewSignal(b.address)
+	current := ui.NewSignal(b.at)
+	navigate := func() { address.Set(b.address); current.Set(b.at); s.updates.notify() }
 	col.Children(func() {
 		toolbar(c, "toolbar", func() {
-			kit.Action(c.Key("back"), icons.ArrowLeft, i18n.T(c, "browser_back"), b.at <= 0).OnClick(func() { b.Step(-1) })
-			kit.Action(c.Key("forward"), icons.ArrowRight, i18n.T(c, "browser_forward"), b.at >= len(b.history)-1).OnClick(func() { b.Step(1) })
-			kit.Action(c.Key("reload"), icons.Reload, i18n.T(c, "browser_reload"), b.at < 0).OnClick(func() {
+			kit.Action(c, icons.ArrowLeft, i18n.T(c, "browser_back"), false).Disabled(func() bool { current.Get(); return b.at <= 0 }).OnClick(func() { b.Step(-1); navigate() })
+			kit.Action(c, icons.ArrowRight, i18n.T(c, "browser_forward"), false).Disabled(func() bool { current.Get(); return b.at >= len(b.history)-1 }).OnClick(func() { b.Step(1); navigate() })
+			kit.Action(c, icons.Reload, i18n.T(c, "browser_reload"), false).Disabled(func() bool { current.Get(); return b.at < 0 }).OnClick(func() {
 				if !sampled {
 					notice(c)
 				}
 			})
 			label := i18n.T(c, "browser_address")
-			ui.TextInput(c.Key("address"), &b.address).Placeholder(label).Label(label).Grow(1).Height(28).
-				OnSubmit(func() {
-					if b.Go(b.address) && !sampled {
+			input := ui.TextInput(address).Placeholder(label).OnChange(func() { b.address = address.Peek() }).OnSubmit(func() {
+				if b.Go(address.Peek()) {
+					navigate()
+					if !sampled {
 						notice(c)
 					}
-				})
+				}
+			})
+			input.Label(label).Style(style.Grow(1), style.Height(28))
 		})
-		if sampled {
-			if page := s.sample(b); page != nil {
-				ui.Scroll(c.Key("page")).Grow(1).MinHeight(0).Background(p.Background).Children(func() {
-					ui.Column(c).Padding(24).FillWidth().Children(func() {
-						kit.Markdown(c, page.Text, kit.MarkdownProps{})
+		ui.DynamicOn(current.Get, func(_ int) {
+			if sampled {
+				if page := s.sample(b); page != nil {
+					ui.ScrollView().Key("page").Style(style.Grow(1), style.MinHeight(0), style.Background(p.Background)).Children(func() {
+						ui.Column().Style(style.Padding(24), style.Width(style.Fill)).Children(func() {
+							kit.Markdown(c, page.Text, kit.MarkdownProps{})
+						})
 					})
-				})
-			} else if b.at >= 0 {
-				kit.Result(c, kit.ResultProps{Icon: icons.Web, Title: i18n.T(c, "browser_load_failed"), SubTitle: b.history[b.at]}).Grow(1).Justify(ui.Center)
+				} else if b.at >= 0 {
+					kit.Result(c, kit.ResultProps{Icon: icons.Web, Title: i18n.T(c, "browser_load_failed"), SubTitle: b.history[b.at]}).Style(style.Grow(1), style.Justify(style.Center))
+				}
+				return
 			}
-			return
-		}
-		text := i18n.T(c, "resource_browser_preview")
-		if b.at >= 0 {
-			text = b.history[b.at] + "\n" + text
-		}
-		placeholder(c, icons.Web, text, p.Background)
+			text := i18n.T(c, "resource_browser_preview")
+			if b.at >= 0 {
+				text = b.history[b.at] + "\n" + text
+			}
+			placeholder(c, icons.Web, text, p.Background)
+		})
 	})
 }
 

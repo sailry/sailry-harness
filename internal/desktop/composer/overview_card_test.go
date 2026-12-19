@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package composer_test
 
 import (
@@ -7,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/composer"
 	"github.com/sailry/sailry-harness/internal/desktop/conversation"
@@ -25,7 +24,7 @@ func TestOverviewCardWithNothingToList(t *testing.T) {
 	state := &composer.OverviewState{}
 	tt := uitest.Fast(func(c *ui.Context) {
 		theme.Apply(c, "", theme.Dark)
-		ui.Column(c).Fill().Padding(24).Children(func() {
+		ui.Column().Style(style.Size(style.Fill), style.Padding(24)).Children(func() {
 			composer.OverviewPanel(c, state, o)
 		})
 	}, 400, 400, "en")
@@ -43,6 +42,7 @@ func TestOverviewCardWithNothingToList(t *testing.T) {
 	for _, inventory := range []composer.Overview{{Loading: true}, {Failed: true}, {More: true}} {
 		inventory.Session = true
 		*o = inventory
+		state.Refresh()
 		tt.Frame()
 		if tt.HasText(i18n.In("en", "chat_assets_no_output")) || tt.HasText(i18n.In("en", "chat_assets_no_sources")) {
 			t.Errorf("incomplete inventory reported as empty: %q", tt.Texts())
@@ -51,6 +51,7 @@ func TestOverviewCardWithNothingToList(t *testing.T) {
 	o.More = false
 	o.Output = []composer.OverviewAsset{{ID: "output", Name: "fixture.html"}}
 	o.Changes = []composer.OverviewChange{{Path: "main.go", Added: 1}}
+	state.Refresh()
 	tt.Frame()
 	if _, ok := tt.AccessByRole(ui.RoleButton, "fixture.html"); !ok || !tt.HasText("main.go") || tt.HasText(i18n.In("en", "chat_assets_no_output")) || tt.HasText(i18n.In("en", "git_no_changes")) || tt.HasText(i18n.In("en", "chat_assets_sources")) {
 		t.Fatalf("only populated sections should appear: %q", tt.Texts())
@@ -77,7 +78,7 @@ func TestOverviewStatusOnlyInPopover(t *testing.T) {
 			s := &composer.OverviewState{Docked: view.docked}
 			tt := uitest.Fast(func(c *ui.Context) {
 				theme.Apply(c, "", theme.Dark)
-				ui.Column(c).Fill().Padding(24).AlignItems(ui.End).Children(func() {
+				ui.Column().Style(style.Size(style.Fill), style.Padding(24), style.Align(style.End)).Children(func() {
 					if s.Docked {
 						composer.OverviewPanel(c, s, o)
 					} else {
@@ -128,7 +129,7 @@ func TestOverviewCardStepsOneLine(t *testing.T) {
 	o := &composer.Overview{Session: true, Steps: []conversation.Step{{Text: long, State: conversation.StepCompleted}}}
 	tt := uitest.Fast(func(c *ui.Context) {
 		theme.Apply(c, "", theme.Dark)
-		ui.Column(c).Fill().Padding(24).Children(func() {
+		ui.Column().Style(style.Size(style.Fill), style.Padding(24)).Children(func() {
 			composer.OverviewPanel(c, &composer.OverviewState{}, o)
 		})
 	}, 400, 400, "en")
@@ -163,10 +164,12 @@ func TestSessionOverviewUsesCurrentChoicesAndChanges(t *testing.T) {
 		Output:     []composer.OverviewAsset{{ID: "result", Name: "results/report.html"}},
 	}
 	state := &composer.OverviewState{}
+	var bind func()
 	tt := uitest.Fast(func(c *ui.Context) {
 		theme.Apply(c, "", theme.Dark)
-		o.BindSession(c, s, ctx, "My project\uff1aSession")
-		ui.Column(c).Fill().Children(func() {
+		bind = func() { o.BindSession(c, s, ctx, "My project\uff1aSession") }
+		bind()
+		ui.Column().Style(style.Size(style.Fill)).Children(func() {
 			composer.OverviewPanelButton(c, state, o, 28, true, func() {})
 			composer.OverviewPanel(c, state, o)
 		})
@@ -199,6 +202,8 @@ func TestSessionOverviewUsesCurrentChoicesAndChanges(t *testing.T) {
 		prev = row.Y
 	}
 	s.Project, s.Model, ctx.HideDevelopment = "", "missing", true
+	bind()
+	state.Refresh()
 	tt.Frame()
 	if _, stale := tt.Find("My project"); stale || !tt.HasText("My project\uff1aSession") || !tt.HasText(i18n.In("en", "composer_no_model")) || tt.HasText("Selected model") || tt.HasText("Other model") || tt.HasText(i18n.In("en", "composer_permission_smart")) {
 		t.Fatalf("stale session details: %q", tt.Texts())
@@ -210,19 +215,21 @@ func TestOverviewHeaderTracksWorktreeAcrossSessions(t *testing.T) {
 	git := &composer.Changes{Added: 402, Removed: 115}
 	withChanges := &composer.Overview{Session: true, GitChanges: git, Changes: []composer.OverviewChange{{Path: "test.go", Added: 7, Removed: 2}}}
 	other := &composer.Overview{Session: true, GitChanges: git}
-	o := withChanges
+	o := ui.NewSignal(withChanges)
 	state := &composer.OverviewState{}
 	tt := uitest.Fast(func(c *ui.Context) {
 		theme.Apply(c, "", theme.Dark)
-		composer.OverviewPanelButton(c, state, o, 28, false, func() {})
+		ui.Dynamic(func() { composer.OverviewPanelButton(c, state, o.Get(), 28, false, func() {}) })
 	}, 360, 60, "en")
-	for _, o = range []*composer.Overview{withChanges, other, withChanges} {
+	for _, current := range []*composer.Overview{withChanges, other, withChanges} {
+		o.Set(current)
 		tt.Frame()
 		if !tt.HasText("+402") || !tt.HasText("-115") || tt.HasText("+7") {
 			t.Fatalf("different totals for the same worktree: %q", tt.Texts())
 		}
 	}
 	*git = composer.Changes{}
+	state.Refresh()
 	tt.Frame()
 	if tt.HasText("+402") || tt.HasText("+7") {
 		t.Fatalf("clean worktree shows stale counts: %q", tt.Texts())
@@ -246,10 +253,11 @@ func TestDockedContextMeterAndStoppedOutput(t *testing.T) {
 		if !ok || meter.Expanded != expanded || tt.HasText(part) != expanded || !tt.HasText("20%") || !tt.HasText(i18n.In("en", "chat_assets_generated")) || !tt.HasText(i18n.In("en", "turn_cancelled")) {
 			t.Fatalf("expanded=%v, unexpected stopped session details: %q", expanded, tt.Texts())
 		}
-		tt.ClickAt(meter.Bounds.X+12, meter.Bounds.Y+meter.Bounds.H/2)
+		tt.ClickAt(ui.Point{X: meter.Bounds.X + 12, Y: meter.Bounds.Y + meter.Bounds.H/2})
 		tt.Frame()
 	}
 	usage.Steps = nil
+	state.Refresh()
 	tt.Frame()
 	if meter, ok := tt.AccessByRole(ui.RoleDisclosure, label); !ok || !meter.Expanded || tt.HasText(part) || !tt.HasText("20%") || !tt.HasText(i18n.In("en", "meter_left", "count", "8k")) {
 		t.Fatalf("stale meter details: %q", tt.Texts())

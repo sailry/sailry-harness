@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package shell
 
 import (
@@ -76,6 +74,7 @@ func TestNavigationTicksLoadedPages(t *testing.T) {
 	}
 	// A page before them adds its ticks.
 	preview.LoadOlder(cv)
+	a.Notify()
 	for range 4 {
 		tt.Advance(time.Second)
 		tt.Frame()
@@ -86,7 +85,7 @@ func TestNavigationTicksLoadedPages(t *testing.T) {
 	// A page that loads while a reply plays leaves the reply on the turn
 	// sent, which the page moved down the list.
 	t.Run("page during a reply", func(t *testing.T) {
-		now := tt.Now()
+		now := a.context.Now()
 		preview.Send(cv, "Stream something", now)
 		preview.LoadOlder(cv)
 		preview.Advance(cv, now)

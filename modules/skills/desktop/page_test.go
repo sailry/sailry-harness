@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package desktop
 
 import (
@@ -36,10 +34,12 @@ func TestSkillInstallCompletionAfterNodeChange(t *testing.T) {
 	s.PackageActions = &settings.PackageActions{InstallSkill: func(value settings.SkillSourceDraft, done func(bool)) {
 		draft, complete = value, done
 	}}
-	tester := ui.NewTesterWith(func(c *ui.Context) {
+	tester := ui.NewTesterWith(func() {
+		c := ui.Current()
 		i18n.Bind(c, testCatalog)
 		settings.Page(c, s, nil, settings.Look{})
 	}, 960, 800, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
+	t.Cleanup(tester.Close)
 	tester.SetLocale("en")
 	press := func(key string) {
 		t.Helper()
@@ -52,13 +52,25 @@ func TestSkillInstallCompletionAfterNodeChange(t *testing.T) {
 	tester.Frame()
 	p := pageFor(s.Model)
 	press("skills_install")
-	p.install.repository = "https://example.test/skills.git"
+	label := testCatalog.In("en", "skills_repository")
+	field, ok := tester.AccessByRole(ui.RoleTextField, label)
+	if !ok {
+		t.Fatalf("missing Git repository field: %q", tester.Texts())
+	}
+	tester.ClickAt(ui.Point{X: field.Bounds.X + field.Bounds.W/2, Y: field.Bounds.Y + field.Bounds.H/2})
+	tester.Type("https://example.test/skills.git")
+	s.Refresh()
 	tester.Frame()
+	if field, ok = tester.AccessByRole(ui.RoleTextField, label); !ok || !field.Focused || p.install.repository != "https://example.test/skills.git" {
+		t.Fatalf("repository input lost the draft or focus: %+v %q", field, p.install.repository)
+	}
+
 	press("plugins_install")
 	if complete == nil || draft.Repository != p.install.repository || !p.install.pending {
 		t.Fatal("the Skills dialog did not submit its repository")
 	}
 	s.CloseManagedPackageDialogs()
+	s.Refresh()
 	tester.Frame()
 	tester.Advance(time.Second)
 	press("skills_install")
@@ -72,10 +84,12 @@ func TestSkillStatusTabs(t *testing.T) {
 	s := settings.New()
 	s.SetNativePages([]settings.NativePage{Page()})
 	s.Open(settings.Skills)
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		i18n.Bind(c, testCatalog)
 		settings.Page(c, s, nil, settings.Look{})
 	}, 960, 800)
+	t.Cleanup(tt.Close)
 	tt.SetLocale("en")
 	tt.Frame()
 	for _, tc := range []struct {

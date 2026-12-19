@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package conversation
 
 import (
@@ -7,6 +5,7 @@ import (
 	"slices"
 	"testing"
 
+	st "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
@@ -37,9 +36,10 @@ func TestExternalSenderShowsNicknameChannelAndAvatarFallback(t *testing.T) {
 		return im
 	}
 	turns := []Turn{{ID: "turn", User: "Hello", ExternalSender: sender, InputOnly: true}}
-	tester := ui.NewTester(func(c *ui.Context) {
+	tester := ui.NewTester(func() {
+		c := ui.Current()
 		theme.Apply(c, "", theme.Light)
-		ui.Column(c).Fill().Children(func() { View(c, state, "session", turns, session, still{}) })
+		ui.Column().Style(st.Size(st.Fill)).Children(func() { View(c, state, "session", turns, session, still{}) })
 	}, 900, 800)
 	tester.Frame()
 	tester.Frame()
@@ -52,6 +52,7 @@ func TestExternalSenderShowsNicknameChannelAndAvatarFallback(t *testing.T) {
 		t.Fatal("avatar was not requested")
 	}
 	loaded = true
+	state.NotifySession("session")
 	tester.Frame()
 	if slices.Contains(tester.Texts(), "李") {
 		t.Fatalf("initial remained after image loaded: %v", tester.Texts())
@@ -63,9 +64,10 @@ func TestExternalSenderOmitsBlankNameWithoutExposingExternalID(t *testing.T) {
 	sender := &protocol.ConversationExternalSender{ExternalID: opaque, Name: "", Channel: "External IM"}
 	state := New()
 	turns := []Turn{{ID: "turn", User: "Hello", ExternalSender: sender, InputOnly: true}}
-	tester := ui.NewTester(func(c *ui.Context) {
+	tester := ui.NewTester(func() {
+		c := ui.Current()
 		theme.Apply(c, "", theme.Light)
-		ui.Column(c).Fill().Children(func() { View(c, state, "session", turns, &Session{}, still{}) })
+		ui.Column().Style(st.Size(st.Fill)).Children(func() { View(c, state, "session", turns, &Session{}, still{}) })
 	}, 900, 800)
 	tester.Frame()
 	tester.Frame()
@@ -105,9 +107,10 @@ func TestSystemParticipantRendersLocalizedTurn(t *testing.T) {
 		{"zh-CN", "收件箱"},
 	} {
 		state := New()
-		tester := ui.NewTester(func(c *ui.Context) {
+		tester := ui.NewTester(func() {
+			c := ui.Current()
 			theme.Apply(c, "", theme.Light)
-			ui.Column(c).Fill().Children(func() { View(c, state, "session", turns, nil, still{}) })
+			ui.Column().Style(st.Size(st.Fill)).Children(func() { View(c, state, "session", turns, nil, still{}) })
 		}, 900, 800)
 		tester.SetLocale(tc.locale)
 		tester.Frame()
@@ -134,9 +137,10 @@ func TestSystemParticipantRendersLocalizedTurn(t *testing.T) {
 		InputOnly:      true,
 	}}
 	state := New()
-	tester := ui.NewTester(func(c *ui.Context) {
+	tester := ui.NewTester(func() {
+		c := ui.Current()
 		theme.Apply(c, "", theme.Light)
-		ui.Column(c).Fill().Children(func() { View(c, state, "session", fallbackTurns, nil, still{}) })
+		ui.Column().Style(st.Size(st.Fill)).Children(func() { View(c, state, "session", fallbackTurns, nil, still{}) })
 	}, 900, 800)
 	tester.SetLocale("en")
 	tester.Frame()

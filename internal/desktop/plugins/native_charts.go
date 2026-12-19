@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package plugins
 
 import (
@@ -8,6 +6,7 @@ import (
 	"sync"
 	"weak"
 
+	sty "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/chart"
 	"github.com/sailry/sailry-harness/internal/desktop/kit"
@@ -27,7 +26,7 @@ var chartColors struct {
 	colors  map[string]string
 }
 
-func nativeChartColor(view *ui.Context, name string) ui.Color {
+func nativeChartColor(view *ui.Context, name string) sty.Color {
 	palette := theme.Of(view)
 	key := weak.Make(palette)
 	chartColors.mu.Lock()
@@ -78,7 +77,7 @@ func (binding *NativeBinding) renderChart(view *ui.Context, element NativeElemen
 		if !finiteNumber(value) {
 			return ui.Element{}, hostInvalid("invalid progress value")
 		}
-		return ui.Progress(view, min(max(value, 0), 100)/100).Label(nativeProp(props, "label", "")).FillWidth().TextColor(nativeChartColor(view, nativeProp(props, "color", "primary"))), nil
+		return ui.ProgressBar(min(max(value, 0), 100)/100).Label(nativeProp(props, "label", "")).Style(sty.Width(sty.Fill), sty.TextColor(nativeChartColor(view, nativeProp(props, "color", "primary")))), nil
 	case "Heatmap":
 		source, err := chartSource(element, props, parseHeatmap)
 		if err != nil {
@@ -143,22 +142,20 @@ func (binding *NativeBinding) renderHeatmap(view *ui.Context, source *heatmapSou
 	active := nativeChartColor(view, "chart_2")
 	// Limit the plot's width before resolving its aspect ratio so short
 	// calendars keep the same horizontal and vertical cell sizes.
-	return ui.Column(view).FillWidth().MaxWidth(float32(source.Columns) * 24).Children(func() {
-		ui.Box(view).FillWidth().AspectRatio(float32(source.Columns) / float32(source.Rows)).Children(func() {
-			chart.Plot(view, chart.Axes{}, func(area ui.Element) {
-				for _, cell := range source.Cells {
-					color := palette.Muted
-					if cell.Intensity > 0 {
-						color = active.Alpha(cell.Intensity)
-					}
-					x := chart.Span{Lo: float32(cell.Column) / float32(source.Columns), Hi: (float32(cell.Column) + 0.8) / float32(source.Columns)}
-					y := chart.Span{Lo: 1 - (float32(cell.Row)+0.8)/float32(source.Rows), Hi: 1 - float32(cell.Row)/float32(source.Rows)}
-					mark := chart.Rect(view, x, y).Background(color).Radius(2)
-					kit.ChartTooltip(view, mark, cell.tip)
+	return ui.Column().Style(sty.Width(sty.Fill), sty.MaxWidth(float32(source.Columns)*24)).Children(func() {
+		ui.Box().Style(sty.Width(sty.Fill), sty.AspectRatio(float32(source.Columns)/float32(source.Rows))).Children(func() {
+			for _, cell := range source.Cells {
+				color := palette.Muted
+				if cell.Intensity > 0 {
+					color = active.Alpha(cell.Intensity)
 				}
-			}).Fill()
+				x := chart.Span{Lo: float32(cell.Column) / float32(source.Columns), Hi: (float32(cell.Column) + 0.8) / float32(source.Columns)}
+				y := chart.Span{Lo: 1 - (float32(cell.Row)+0.8)/float32(source.Rows), Hi: 1 - float32(cell.Row)/float32(source.Rows)}
+				mark := chart.Rect(x, y).Style(sty.Background(color), sty.Radius(2))
+				kit.ChartTooltip(view, mark, cell.tip)
+			}
 		})
-		ui.Box(view).FillWidth().Height(24).Children(func() {
+		ui.Box().Style(sty.Width(sty.Fill), sty.Height(24)).Children(func() {
 			previous := ""
 			lastColumn := -2
 			for _, cell := range source.Cells {
@@ -172,11 +169,11 @@ func (binding *NativeBinding) renderHeatmap(view *ui.Context, source *heatmapSou
 					continue
 				}
 				lastColumn = cell.Column
-				label := nativeText(view, cell.Label).FontSize(kit.RowFont).TextColor(palette.MutedForeground).Absolute().Top(4)
+				label := nativeText(view, cell.Label).Style(sty.FontSize(kit.RowFont), sty.TextColor(palette.MutedForeground), sty.Position(sty.Absolute), sty.Top(4))
 				if cell.Column == source.Columns-1 {
-					label.Right(0)
+					label.Style(sty.Right(0))
 				} else {
-					label.LeftPercent(100 * float32(cell.Column) / float32(source.Columns))
+					label.Style(sty.Left(sty.Percent(100 * float32(cell.Column) / float32(source.Columns))))
 				}
 			}
 		})
@@ -259,42 +256,45 @@ func parseStackedChart(props map[string]json.RawMessage) (*stackedChartSource, e
 
 func (binding *NativeBinding) renderStackedChart(view *ui.Context, source *stackedChartSource) ui.Element {
 	scale, ticks, bottom, height := source.scale, source.ticks, source.under, source.height
-	colors := make([]ui.Color, len(source.Series))
+	colors := make([]sty.Color, len(source.Series))
 	for index, series := range source.Series {
 		colors[index] = nativeChartColor(view, series.Color)
 	}
-	return chart.Plot(view, chart.Axes{Left: ticks, Bottom: bottom}, func(area ui.Element) {
+	return chart.Plot(chart.Axes{Left: ticks, Bottom: bottom, Gap: 8}, func(area ui.Element) {
 		for _, tick := range ticks {
-			chart.RuleY(view, tick.At, 1).Background(theme.Of(view).Border)
+			chart.RuleY(tick.At, 1).Style(sty.Background(theme.Of(view).Border))
 		}
-		width := area.Bounds().W
-		for index, bucket := range source.Buckets {
-			if bucket.Values == nil {
-				continue
+		size := area.Size()
+		ui.DynamicOn(size.Get, func(bounds ui.Size) {
+			width := bounds.Width
+			for index, bucket := range source.Buckets {
+				if bucket.Values == nil {
+					continue
+				}
+				band := float32(1) / float32(len(source.Buckets))
+				bar := band * 0.8
+				if width > 0 {
+					bar = min(bar, 28/width)
+				}
+				middle := (float32(index) + 0.5) * band
+				x := chart.Span{Lo: middle - bar/2, Hi: middle + bar/2}
+				total := float64(0)
+				tip := kit.ChartTip{Heading: bucket.Tooltip.Heading, Footer: &kit.ChartTipRow{Label: bucket.Tooltip.Footer.Label, Value: bucket.Tooltip.Footer.Value}}
+				for column, row := range bucket.Tooltip.Rows {
+					tip.Rows = append(tip.Rows, kit.ChartTipRow{Label: row.Label, Value: row.Value, Swatch: colors[column]})
+				}
+				for column, value := range *bucket.Values {
+					mark := chart.Rect(x, scale.Span(total, total+value)).Style(sty.Background(colors[column]))
+					mark.Label(bucket.marks[column])
+					kit.ChartTooltip(view, mark, tip)
+					total += value
+				}
+				if total == 0 {
+					chart.Rect(x, chart.Span{Lo: 0, Hi: 0.005}).Style(sty.Background(theme.Of(view).MutedForeground))
+				}
 			}
-			band := float32(1) / float32(len(source.Buckets))
-			bar := band * 0.8
-			if width > 0 {
-				bar = min(bar, 28/width)
-			}
-			middle := (float32(index) + 0.5) * band
-			x := chart.Span{Lo: middle - bar/2, Hi: middle + bar/2}
-			total := float64(0)
-			tip := kit.ChartTip{Heading: bucket.Tooltip.Heading, Footer: &kit.ChartTipRow{Label: bucket.Tooltip.Footer.Label, Value: bucket.Tooltip.Footer.Value}}
-			for column, row := range bucket.Tooltip.Rows {
-				tip.Rows = append(tip.Rows, kit.ChartTipRow{Label: row.Label, Value: row.Value, Swatch: colors[column]})
-			}
-			for column, value := range *bucket.Values {
-				mark := chart.Rect(view, x, scale.Span(total, total+value)).Background(colors[column])
-				mark.Label(bucket.marks[column])
-				kit.ChartTooltip(view, mark, tip)
-				total += value
-			}
-			if total == 0 {
-				chart.Rect(view, x, chart.Span{Lo: 0, Hi: 0.005}).Background(theme.Of(view).MutedForeground)
-			}
-		}
-	}).Height(height).FillWidth().Gap(8)
+		})
+	}).Style(sty.Height(height), sty.Width(sty.Fill))
 }
 
 type lineChartSource struct {
@@ -349,10 +349,10 @@ func parseLineChart(props map[string]json.RawMessage) (*lineChartSource, error) 
 func (binding *NativeBinding) renderLineChart(view *ui.Context, source *lineChartSource) ui.Element {
 	palette := theme.Of(view)
 	color := nativeChartColor(view, source.Color)
-	axes := chart.Axes{Bottom: source.ticks, Label: func(_ chart.Side, t chart.Tick) {
-		nativeText(view, t.Label).NoWrap().TextColor(palette.MutedForeground)
+	axes := chart.Axes{Bottom: source.ticks, Gap: 9, Label: func(_ chart.Side, t chart.Tick) {
+		nativeText(view, t.Label).Style(sty.NoWrap(true), sty.TextColor(palette.MutedForeground))
 	}}
-	return chart.Plot(view, axes, func(area ui.Element) {
+	return chart.Plot(axes, func(area ui.Element) {
 		area.Draw(func(p *ui.Painter, r ui.Rect) {
 			var grid ui.Path
 			for _, at := range []float32{0, .5, 1} {
@@ -384,21 +384,21 @@ func (binding *NativeBinding) renderLineChart(view *ui.Context, source *lineChar
 			if index == len(source.Points)-1 {
 				size = 9
 			}
-			chart.Point(view, point.x, point.y, size, size).Radius(size/2).Border(1.7, color).Background(palette.Surface)
+			chart.Point(point.x, point.y, size, size).Style(sty.Radius(size/2), sty.BorderWidth(1.7), sty.BorderColor(color), sty.Background(palette.Surface))
 			// Hover anywhere in a point's column, including the outside
 			// halves of markers lying exactly on the plot boundary.
-			hit := ui.Box(view).Absolute().Top(-5).Bottom(-5)
+			hit := ui.Box().Style(sty.Position(sty.Absolute), sty.Top(-5), sty.Bottom(-5))
 			if index == 0 {
-				hit.Left(-5)
+				hit.Style(sty.Left(-5))
 			} else {
-				hit.LeftPercent(100 * (point.x - half))
+				hit.Style(sty.Left(sty.Percent(100 * (point.x - half))))
 			}
 			if index == len(source.Points)-1 {
-				hit.Right(-5)
+				hit.Style(sty.Right(-5))
 			} else {
-				hit.RightPercent(100 * (1 - point.x - half))
+				hit.Style(sty.Right(sty.Percent(100 * (1 - point.x - half))))
 			}
 			kit.ChartTooltip(view, hit, kit.ChartTip{Heading: point.Label, Title: point.Tooltip})
 		}
-	}).FillWidth().Height(source.Height).Padding(10, 26, 0).Gap(9)
+	}).Style(sty.Width(sty.Fill), sty.Height(source.Height), sty.Padding(10, 26, 0))
 }

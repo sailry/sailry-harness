@@ -1,8 +1,7 @@
-//go:build !mygo1
-
 package kit
 
 import (
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/shader"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
@@ -33,16 +32,23 @@ func Fragment(dst vec4, pos vec2) vec4 {
 // over the opaque base, toned by tint.
 type frost struct {
 	blur       float32
-	base, tint ui.Color
+	base, tint style.Color
 }
 
 // on gives el the frost, or its opaque base where the desktop asks for
 // reduced transparency, as MyGo's materials fall back.
 func (f frost) on(c *ui.Context, el ui.Element) ui.Element {
-	if c.Preferences().ReduceTransparency {
-		return el.Background(f.base)
-	}
-	return el.Material(f)
+	return el.Style(style.Dynamic(func() style.Attr {
+		if c.Preferences().ReduceTransparency {
+			return style.Background(f.base)
+		}
+		return style.Attr{}
+	})).MaterialFunc(func() ui.Material {
+		if c.Preferences().ReduceTransparency {
+			return nil
+		}
+		return f
+	})
 }
 
 // PaintMaterial paints the frost over box, rounded by radii.
@@ -61,14 +67,14 @@ func (f frost) PaintMaterial(p *ui.Painter, box ui.Rect, radii [4]float32) {
 }
 
 // premul is c as premultiplied RGBA in 0..1, as the shader takes colors.
-func premul(c ui.Color) [4]float32 {
+func premul(c style.Color) [4]float32 {
 	a := float32(c.A) / 255
 	return [4]float32{float32(c.R) / 255 * a, float32(c.G) / 255 * a, float32(c.B) / 255 * a, a}
 }
 
-// Opaque is c at full alpha. ui.Color.Alpha multiplies the alpha, so
+// Opaque is c at full alpha. style.Color.Alpha multiplies the alpha, so
 // Alpha(1) keeps a translucent color translucent.
-func Opaque(c ui.Color) ui.Color {
+func Opaque(c style.Color) style.Color {
 	c.A = 255
 	return c
 }
@@ -78,9 +84,9 @@ func Opaque(c ui.Color) ui.Color {
 func CardSurface(c *ui.Context, el ui.Element) ui.Element {
 	p := theme.Of(c)
 	if !p.Dark && p.Variant == nil {
-		el.BorderColor(ui.Color{})
+		el.Style(style.BorderColor(style.Transparent))
 		fill := p.Surface.Over(p.Background)
-		return lightShadow(p, el.Background(fill))
+		return el.Style(style.Background(fill), style.Shadow(style.BoxShadow{Y: .51, Color: Opaque(p.Backdrop()).Alpha(.025)}))
 	}
 	return Frost(c, el, p.Surface, CardTint)
 }
@@ -93,7 +99,7 @@ func CardSurface(c *ui.Context, el ui.Element) ui.Element {
 // window background, so the theme sets only the color.
 // tint is how strongly the color covers the blurred backdrop (SurfaceTint,
 // CardTint): the app sets it, never a theme.
-func Frost(c *ui.Context, el ui.Element, base ui.Color, tint float32) ui.Element {
+func Frost(c *ui.Context, el ui.Element, base style.Color, tint float32) ui.Element {
 	p := theme.Of(c)
 	if !p.Dark {
 		// As a floating panel's: a light card over a dark control nearby
@@ -122,7 +128,7 @@ const (
 // blur: for the transcript's bubbles, many and scrolling, where a backdrop
 // blur each would cost a frame. base is taken as it shows over the window
 // background, so a theme sets only the color.
-func Veil(c *ui.Context, base ui.Color) ui.Color {
+func Veil(c *ui.Context, base style.Color) style.Color {
 	return base.Over(Opaque(theme.Of(c).Background)).Alpha(SurfaceTint)
 }
 
@@ -133,10 +139,27 @@ func Veil(c *ui.Context, base ui.Color) ui.Color {
 // of a translucent window still shows through.
 // blur is the radius in DIP (Appearance's blur slider); 0 leaves the art
 // sharp under the translucent fill.
-func Pane(c *ui.Context, el ui.Element, fill ui.Color, frosted bool, blur float32) ui.Element {
-	if !frosted || blur <= 0 || fill.A == 255 {
-		return el.Background(fill)
-	}
-	solid := Opaque(fill).Over(Opaque(theme.Of(c).Background))
-	return frost{blur: blur, base: solid, tint: solid.Alpha(float32(fill.A) / 255)}.on(c, el)
+func Pane(c *ui.Context, el ui.Element, fill style.Color, frosted bool, blur float32) ui.Element {
+	return BindPane(c, el, func() (style.Color, bool, float32) { return fill, frosted, blur })
+}
+
+// BindPane updates the column material without replacing its editors.
+func BindPane(c *ui.Context, el ui.Element, appearance func() (style.Color, bool, float32)) ui.Element {
+	return el.Style(style.Dynamic(func() style.Attr {
+		fill, frosted, blur := appearance()
+		if !frosted || blur <= 0 || fill.A == 255 {
+			return style.Background(fill)
+		}
+		if c.Preferences().ReduceTransparency {
+			return style.Background(Opaque(fill))
+		}
+		return style.Attr{}
+	})).MaterialFunc(func() ui.Material {
+		fill, frosted, blur := appearance()
+		if !frosted || blur <= 0 || fill.A == 255 || c.Preferences().ReduceTransparency {
+			return nil
+		}
+		solid := Opaque(fill).Over(Opaque(theme.Of(c).Background))
+		return frost{blur: blur, base: solid, tint: solid.Alpha(float32(fill.A) / 255)}
+	})
 }

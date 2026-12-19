@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package live
 
 import (
@@ -10,7 +8,9 @@ import (
 	"sync"
 	"time"
 
+	sty "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+
 	"github.com/sailry/sailry-harness/internal/desktop/conversation"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/kit"
@@ -57,7 +57,7 @@ type pluginCardInstance struct {
 	reported    bool
 	visible     bool
 	visits      int
-	probed      bool
+	inView      int
 	lastPaint   time.Time
 	login       pluginCardAuthorization
 	popup       *pluginCardBrowserWindow
@@ -156,10 +156,10 @@ func (r *Runtime) bindPluginCards(session, callID string, summaries []protocol.P
 		if current == nil || current.closed || !reflect.DeepEqual(current.calls[call], keys) {
 			return
 		}
-		ui.Column(view).FillWidth().MinWidth(0).Gap(8).Children(func() {
+		ui.Column().Style(sty.Width(sty.Fill), sty.MinWidth(0), sty.Gap(8)).Children(func() {
 			for _, key := range keys {
 				if card := current.cards[key]; card != nil && card.owner == r {
-					root.renderPluginCard(view.Key(key.receipt.Call.String()).Key(key.receipt.Block), card)
+					root.renderPluginCard(view, card)
 				}
 			}
 		})
@@ -198,34 +198,53 @@ func (r *Runtime) pluginCardLive(card *pluginCardInstance, generation uint64) bo
 }
 
 func (r *Runtime) renderPluginCard(view *ui.Context, card *pluginCardInstance) {
-	box := ui.Column(view).FillWidth().MinWidth(0).Gap(8)
-	ui.Local(box, card, func() pluginCardVisit {
-		card.visits++
-		return pluginCardVisit{card: card}
-	})
-	eligible := r.pluginCardEligible(card)
-	card.visible = box.InView() && eligible
-	if card.visible {
-		card.lastPaint = time.Now()
-		r.ensurePluginCard(view, card)
-	}
-	if !card.probed {
-		card.probed = true
-		r.wake()
-	}
-	box.Children(func() {
-		if eligible && card.mounted != nil {
-			if _, err := card.mounted.Render(view.Key(card.generation)); err != nil {
-				r.failPluginCard(view, card, err, "plugin_callback_failed")
+	box := ui.Column().Key(card.key).Style(sty.Width(sty.Fill), sty.MinWidth(0), sty.Gap(8))
+	visit := pluginCardVisit{card: card}
+	card.visits++
+	inView := box.InView(ui.InViewOptions{})
+	visible := false
+	update := func(next bool) {
+		if visible == next {
+			return
+		}
+		visible = next
+		if visible {
+			card.inView++
+		} else {
+			card.inView--
+		}
+		card.visible = card.inView > 0 && r.pluginCardEligible(card)
+		if card.visible {
+			r.ensurePluginCard(view, card)
+		} else if card.inView == 0 && card.cancel != nil {
+			card.lastPaint = time.Now()
+			if r.App != nil {
+				r.wakeAfter(view, time.Second)
 			}
 		}
-		if card.mounted == nil || !eligible {
+	}
+	ui.Watch(inView.Get, func(v, _ bool) { update(v) })
+	ui.OnCleanup(func() { update(false); _ = visit.Close() })
+	box.Children(func() {
+		ui.DynamicOn(func() *desktopplugins.Mounted {
+			if r.App != nil {
+				r.App.Observe()
+			}
+			return card.mounted
+		}, func(mounted *desktopplugins.Mounted) {
+			if mounted != nil {
+				if _, err := mounted.Render(view); err != nil {
+					r.failPluginCard(view, card, err, "plugin_callback_failed")
+				} else {
+					return
+				}
+			}
 			palette := theme.Of(view)
-			ui.Box(view).FillWidth().MinWidth(0).Padding(12).Radius(palette.Radius).Background(palette.Muted).
+			ui.Box().Style(sty.Width(sty.Fill), sty.MinWidth(0), sty.Padding(12), sty.Radius(palette.Radius), sty.Background(palette.Muted)).
 				Children(func() {
-					ui.Text(view, pluginLabel(card.summary.Fallback, view.Locale())).TextColor(palette.MutedForeground)
+					ui.Text(pluginLabel(card.summary.Fallback, view.Locale())).Style(sty.TextColor(palette.MutedForeground))
 				})
-		}
+		})
 	})
 }
 
@@ -234,12 +253,22 @@ func (r *Runtime) pluginCardsFrame(view *ui.Context) {
 		return
 	}
 	for _, card := range r.pluginCards.cards {
-		card.visible = false
-		if !r.pluginCardEligible(card) || card.locale != "" && card.locale != r.packageLocale() {
+		eligible := r.pluginCardEligible(card)
+		if !eligible || card.locale != "" && card.locale != r.packageLocale() {
 			if card.ctx != nil || card.attempted {
 				r.suspendPluginCard(card)
 			}
-			continue
+			if !eligible {
+				continue
+			}
+		}
+		card.visible = card.inView > 0
+		if card.visible {
+			r.ensurePluginCard(view, card)
+		} else if card.cancel != nil && r.App != nil {
+			if delay := time.Until(card.lastPaint.Add(time.Second)); delay > 0 {
+				r.wakeAfter(view, delay)
+			}
 		}
 		if card.mounted != nil {
 			if err := card.mounted.Pump(); err != nil {

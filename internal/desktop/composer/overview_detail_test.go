@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package composer
 
 import (
@@ -27,7 +25,7 @@ func TestOverviewDetailNavigation(t *testing.T) {
 		Sources:   []OverviewAsset{img("src.png"), img("other.png")},
 		OpenAsset: func(id string) { opened = id },
 	}
-	s := OverviewState{Docked: true, disclosures: map[string]*bool{"sources": new(true)}}
+	s := OverviewState{Docked: true, disclosures: map[string]*ui.Signal[bool]{"sources": ui.NewSignal(true)}}
 	tt := uitest.Fast(func(c *ui.Context) { theme.Apply(c, "", theme.Dark); OverviewPanel(c, &s, o) }, 358, 760, "en")
 	click := func(label string) {
 		t.Helper()
@@ -83,6 +81,7 @@ func TestOverviewDetailNavigation(t *testing.T) {
 	}
 	click("images/src.png")
 	s.foldCommand = new(false)
+	s.Refresh()
 	tt.Frame()
 	if s.detailID != "" || tt.HasText(back) || s.anyOpen {
 		t.Fatalf("fold left detail active: %v", tt.Texts())
@@ -103,12 +102,14 @@ func TestOverviewDetailVisibilityAndScroll(t *testing.T) {
 		id := fmt.Sprintf("%d.png", i)
 		o.Output = append(o.Output, OverviewAsset{ID: id, Name: id, Picture: true})
 	}
-	tt := uitest.Fast(func(c *ui.Context) { clear(reads); theme.Apply(c, "", theme.Light); OverviewPanel(c, &s, o) }, 358, 550, "en")
-	s.scroll.Y = 530
+	tt := uitest.Fast(func(c *ui.Context) { theme.Apply(c, "", theme.Light); OverviewPanel(c, &s, o) }, 358, 550, "en")
+	clear(reads)
+	s.scroll.ScrollTo(0, 530)
 	tt.Frame()
 	tt.Frame()
-	original := s.scroll.Y
+	original := s.scroll.Y()
 	a := o.Output[18]
+	clear(reads)
 	if err := tt.Click(a.Name); err != nil {
 		t.Fatal(err)
 	}
@@ -117,7 +118,8 @@ func TestOverviewDetailVisibilityAndScroll(t *testing.T) {
 	if original <= 0 || s.detailID != a.ID || reads[a.ID] == 0 || reads["39.png"] != 0 || len(reads) > 8 {
 		t.Fatalf("scroll=%v detail=%q reads=%v", original, s.detailID, reads)
 	}
-	s.detailScroll.Y = s.detailScroll.MaxY
+	clear(reads)
+	s.detailScroll.ScrollTo(0, s.detailScroll.MaxY())
 	tt.Frame()
 	tt.Frame()
 	if reads["39.png"] == 0 || reads["0.png"] != 0 || reads[a.ID] != 0 {
@@ -125,25 +127,28 @@ func TestOverviewDetailVisibilityAndScroll(t *testing.T) {
 	}
 	// A background inventory update must not remount the detail or jump to
 	// the selected item while the user is browsing other thumbnails.
-	detailY := s.detailScroll.Y
+	detailY := s.detailScroll.Y()
 	prior := o.Output
 	o.Output = append([]OverviewAsset{{ID: "new", Name: "new.png", Picture: true}}, prior...)
+	s.Refresh()
 	tt.Frame()
 	tt.Frame()
-	if detailY <= 0 || s.detailScroll.Y != detailY || s.detailID != a.ID || !tt.HasText("20 / 41") {
-		t.Fatalf("inventory update lost selection or scroll: id=%q scroll=%v want %v", s.detailID, s.detailScroll.Y, detailY)
+	if detailY <= 0 || s.detailScroll.Y() != detailY || s.detailID != a.ID || !tt.HasText("20 / 41") {
+		t.Fatalf("inventory update lost selection or scroll: id=%q scroll=%v want %v", s.detailID, s.detailScroll.Y(), detailY)
 	}
 	o.Output = prior
+	s.Refresh()
 	tt.Frame()
 	tt.Key(0, ui.KeyEscape)
 	tt.Frame()
 	tt.Frame()
-	if s.scroll.Y != original || !tt.Focused(a.Name) {
-		t.Fatalf("restored scroll=%v, want %v, focused=%v", s.scroll.Y, original, tt.Focused(a.Name))
+	if s.scroll.Y() != original || !tt.Focused(a.Name) {
+		t.Fatalf("restored scroll=%v, want %v, focused=%v", s.scroll.Y(), original, tt.Focused(a.Name))
 	}
 	s.openDetail(o, a, false)
 	tt.Frame()
 	o.Output = o.Output[:4]
+	s.Refresh()
 	tt.Frame()
 	if s.detailID != "" || tt.HasText(i18n.In("en", "chat_assets_back")) {
 		t.Fatal("removed image kept its detail open")
@@ -159,10 +164,10 @@ func TestOverviewDetailRestoresNarrowGalleryEnd(t *testing.T) {
 	}
 	tt := uitest.Fast(func(c *ui.Context) { theme.Apply(c, "", theme.Light); OverviewPanel(c, &s, o) }, 310, 530, "en")
 	tt.Frame()
-	s.scroll.Y = s.scroll.MaxY
+	s.scroll.ScrollTo(0, s.scroll.MaxY())
 	tt.Frame()
 	tt.Frame()
-	original := s.scroll.Y
+	original := s.scroll.Y()
 	if err := tt.Click("39.png"); err != nil {
 		t.Fatal(err)
 	}
@@ -172,8 +177,8 @@ func TestOverviewDetailRestoresNarrowGalleryEnd(t *testing.T) {
 	}
 	tt.Frame()
 	tt.Frame()
-	if original <= 0 || s.scroll.Y != original || !tt.Focused("39.png") {
-		t.Fatalf("restored narrow gallery scroll=%v, want %v, focused=%v", s.scroll.Y, original, tt.Focused("39.png"))
+	if original <= 0 || s.scroll.Y() != original || !tt.Focused("39.png") {
+		t.Fatalf("restored narrow gallery scroll=%v, want %v, focused=%v", s.scroll.Y(), original, tt.Focused("39.png"))
 	}
 }
 

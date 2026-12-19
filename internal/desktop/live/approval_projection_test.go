@@ -1,16 +1,16 @@
-//go:build !mygo1
-
 package live
 
 import (
 	"slices"
 	"testing"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/client"
 	"github.com/sailry/sailry-harness/internal/desktop/composer"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
+	"github.com/sailry/sailry-harness/internal/desktop/uitest"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
@@ -142,16 +142,13 @@ func testAttachmentPickerAvailability(t *testing.T) {
 			comp.SetAttachmentCallbacks(fixture.callbacks)
 			context := &composer.Context{Readonly: fixture.readonly}
 			actions := &pickerViewActions{}
-			attach := false
-			tester := ui.NewTester(func(c *ui.Context) {
+			var window *ui.Context
+			tester := uitest.New(func(c *ui.Context) {
 				theme.Apply(c, "", theme.Light)
-				if attach {
-					comp.AttachPaths(c, []string{"/fixture/input.txt"}, actions)
-					attach = false
-				}
-				ui.Column(c).Fill().Children(func() { composer.View(c, comp, context, actions) })
-			}, 800, 500)
-			tester.SetLocale("en")
+				window = c
+				ui.Column().Style(style.Size(style.Fill)).Children(func() { composer.View(c, comp, context, actions) })
+			}, 800, 500, 1, "en", ui.TesterOptions{})
+			defer tester.Close()
 			tester.Frame()
 			tester.Frame()
 			button, ok := tester.AccessByRole(ui.RoleButton, i18n.In("en", "composer_attachment"))
@@ -159,7 +156,7 @@ func testAttachmentPickerAvailability(t *testing.T) {
 				t.Fatalf("attach control availability changed: found=%v disabled=%v expected=%v", ok, button.Disabled, fixture.disabled)
 			}
 			if fixture.name == "picker missing" {
-				attach = true
+				window.Post(func() { comp.AttachPaths(window, []string{"/fixture/input.txt"}, actions) })
 				tester.Frame()
 				if actions.uploads != 1 || len(comp.Attachments) != 1 {
 					t.Fatal("missing chooser disabled independent drop upload")

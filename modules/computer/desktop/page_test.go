@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package desktop
 
 import (
@@ -34,22 +32,24 @@ func TestComputerSettingsKeepsSystemPermissionActionsLocal(t *testing.T) {
 		RequestPermission: func(resource string) { requests = append(requests, resource) },
 		OpenSettings:      func(string) { t.Fatal("opened unrelated system settings") },
 	}
-	view := ui.NewTesterWith(func(c *ui.Context) {
+	view := ui.NewTesterWith(func() {
+		c := ui.Current()
 		i18n.Bind(c, catalog)
 		settings.Page(c, s, nil, settings.Look{})
 	}, 920, 640, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
+	t.Cleanup(view.Close)
 	view.SetLocale("en")
 	view.Frame()
 	if _, ok := view.AccessByRole(ui.RoleButton, en("permission_request")); ok || !view.HasText(en("computer_permissions_remote")) {
 		t.Fatalf("remote permissions were not read-only: %q", view.Texts())
 	}
-	click := func(role ui.Role, label string) {
+	click := func(role ui.AccessRole, label string) {
 		t.Helper()
 		x, ok := view.AccessByRole(role, label)
 		if !ok || x.Disabled {
 			t.Fatalf("no enabled %q: %q", label, view.Texts())
 		}
-		view.ClickAt(x.Bounds.X+x.Bounds.W/2, x.Bounds.Y+x.Bounds.H/2)
+		view.ClickAt(ui.Point{X: x.Bounds.X + x.Bounds.W/2, Y: x.Bounds.Y + x.Bounds.H/2})
 		view.Frame()
 	}
 	click(ui.RoleButton, en("computer_permissions_refresh"))
@@ -61,6 +61,7 @@ func TestComputerSettingsKeepsSystemPermissionActionsLocal(t *testing.T) {
 		t.Fatal("the unavailable helper could be turned back on")
 	}
 	s.Computer.HostReadOnly, s.Computer.Available = false, true
+	s.Refresh()
 	view.Frame()
 	click(ui.RoleButton, en("permission_request"))
 	if !slices.Equal(requests, []string{"permission_accessibility"}) {

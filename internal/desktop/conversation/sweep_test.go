@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package conversation
 
 import (
@@ -7,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	st "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
@@ -18,10 +17,11 @@ import (
 func sweeps(t *testing.T, turns []Turn, open []string, texts ...string) map[string]bool {
 	t.Helper()
 	s := New()
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTesterWith(func() {
+		c := ui.Current()
 		theme.Apply(c, "", theme.Light)
-		ui.Column(c).Fill().Background(theme.Of(c).Background).Children(func() { View(c, s, "session", turns, nil, still{}) })
-	}, 900, 800)
+		ui.Column().Style(st.Size(st.Fill), st.Background(theme.Of(c).Background)).Children(func() { View(c, s, "session", turns, nil, still{}) })
+	}, 900, 800, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
 	tt.SetLocale("en")
 	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
 	tt.Frame()
@@ -31,7 +31,8 @@ func sweeps(t *testing.T, turns []Turn, open []string, texts ...string) map[stri
 		}
 		tt.Frame()
 	}
-	tt.Move(899, 799)
+	tt.MoveTo(ui.Point{X: 899, Y: 799})
+	tt.Advance(time.Second)
 	tt.Frame()
 	tt.Frame()
 	rects := map[string]ui.Rect{}
@@ -146,14 +147,15 @@ func TestRunningCommandSweepPreservesEllipsis(t *testing.T) {
 				Detail: tc.detail, Code: true, Running: true, Terminal: true, Output: &Output{Text: "working", Command: true}}
 			state := New()
 			var naturalWidth float32
-			tester := ui.NewTester(func(c *ui.Context) {
+			tester := ui.NewTester(func() {
+				c := ui.Current()
 				theme.Apply(c, "", theme.Dark)
-				naturalWidth, _ = c.MeasureText(0, ui.Span{Text: tc.detail, Font: "monospace", Size: textSize(c)})
-				ui.Column(c).Fill().Padding(8).Background(theme.Of(c).Background).Children(func() { state.row(c, call) })
+				naturalWidth = c.ShapeText(tc.detail, st.Of(st.Font("monospace"), st.FontSize(textSize(c))), 0).Width
+				ui.Column().Style(st.Size(st.Fill), st.Padding(8), st.Background(theme.Of(c).Background)).Children(func() { state.row(c, call) })
 			}, 760, 40)
 			tester.SetLocale(tc.locale)
 			for _, width := range []int{760, 200, 241, 760} {
-				tester.SetSize(width, 40)
+				tester.Resize(float32(width), 40)
 				tester.SetPreferences(ui.Preferences{ReduceMotion: true})
 				r, ok := tester.Find(tc.detail)
 				if !ok || r.W < 40 || r.X+r.W > float32(width) {
@@ -312,7 +314,7 @@ func TestAwaitingPhaseBehindSweep(t *testing.T) {
 		t.Run(row.name, func(t *testing.T) {
 			turns := sweepTurn(AwaitingResponse, row.blocks...)
 			s := New()
-			tt := ui.NewTester(func(c *ui.Context) { View(c, s, "session", turns, nil, still{}) }, 900, 600)
+			tt := ui.NewTester(func() { c := ui.Current(); View(c, s, "session", turns, nil, still{}) }, 900, 600)
 			tt.SetLocale("en")
 			tt.SetPreferences(ui.Preferences{ReduceMotion: true})
 			tt.Frame()

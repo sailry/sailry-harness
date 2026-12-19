@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package live
 
 import (
@@ -74,9 +72,7 @@ func (r *Runtime) projectPluginMenu(view *ui.Context, menu *ui.Menu, project *vi
 			label := pluginEntryLabel(entry, view.Locale())
 			switch entry.Declaration.Kind {
 			case "button":
-				if menu.Item(label).ID(identity).Disabled(!entry.State.Enabled).Chosen() {
-					owner.invokePluginControl(registry, entry.Key, "invoke", nil)
-				}
+				menu.Item(label).ID(identity).Disabled(!entry.State.Enabled).OnClick(func() { owner.invokePluginControl(registry, entry.Key, "invoke", nil) })
 			case "menu":
 				menu.Submenu(label, func(child *ui.Menu) {
 					owner.projectPluginChoices(view, child, registry, entry, identity, pluginEntryChoices(entry), entry.State.Enabled)
@@ -101,9 +97,7 @@ func (r *Runtime) projectPluginChoices(view *ui.Context, menu *ui.Menu, registry
 			}).ID(id).Disabled(!on)
 			continue
 		}
-		if menu.Item(label).ID(id).Disabled(!on).Chosen() {
-			r.invokePluginControl(registry, entry.Key, "change", choice.ID)
-		}
+		menu.Item(label).ID(id).Disabled(!on).OnClick(func() { r.invokePluginControl(registry, entry.Key, "change", choice.ID) })
 	}
 }
 
@@ -147,7 +141,10 @@ func (r *Runtime) projectMenuRegistries() {
 			}
 		}
 		if wanted {
-			r.projectPluginRegistry(project, "")
+			_, registry := r.projectPluginRegistry(project, "")
+			if owner := r.registryOwner(registry); owner != nil {
+				owner.seen, owner.menu = true, true
+			}
 		}
 	}
 }

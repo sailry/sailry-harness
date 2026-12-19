@@ -1,11 +1,10 @@
-//go:build !mygo1
-
 package desktop
 
 import (
 	"slices"
 	"strings"
 
+	st "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/transfer"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/icons"
@@ -16,8 +15,7 @@ import (
 
 func (w *workspace) importToolbar(c *ui.Context, p *projectState, t *canvasTab) {
 	busy := t.importing || t.loading || t.deleting || t.recovery.blocked() || p.picker != nil
-	kit.IconButton(c.Key("import"), icons.FolderOpen, i18n.T(c, "creative_import"), 28, false).
-		Disabled(busy).OnClick(func() { p.insert(c, t, "file") })
+	kit.IconButton(c, icons.FolderOpen, i18n.T(c, "creative_import"), 28, false).Key("import").Disabled(busy).OnClick(p.action(func() { p.insert(c, t, "file") }))
 }
 
 func (p *projectState) pasteImage(c *ui.Context, t *canvasTab) {
@@ -25,8 +23,8 @@ func (p *projectState) pasteImage(c *ui.Context, t *canvasTab) {
 }
 
 func (p *projectState) pasteClipboard(c *ui.Context, t *canvasTab, at importPoint, allowText bool) {
-	sv := c.Services()
-	offered := sv.ClipboardFormats()
+	sv := c.Clipboard()
+	offered := sv.Formats()
 	for _, candidate := range []struct {
 		format transfer.Format
 		ext    string
@@ -36,14 +34,14 @@ func (p *projectState) pasteClipboard(c *ui.Context, t *canvasTab, at importPoin
 		if !slices.Contains(offered, candidate.format) {
 			continue
 		}
-		data, err := sv.ReadClipboardData(candidate.format).Read(candidate.format)
+		data, err := sv.Data(candidate.format).Read(candidate.format)
 		if err == nil && len(data) > 0 {
 			p.startImport(c, t, at, importInput{image: slices.Clone(data), ext: candidate.ext})
 			return
 		}
 	}
 	if allowText && !t.loading && !t.deleting && t.inline == nil {
-		if text := sv.ReadClipboard(); text != "" {
+		if text := sv.Text(); text != "" {
 			if strings.TrimSpace(text) == "" {
 				return
 			}
@@ -60,52 +58,51 @@ func (p *projectState) pasteClipboard(c *ui.Context, t *canvasTab, at importPoin
 }
 
 func (w *workspace) importArea(c *ui.Context, p *projectState, t *canvasTab, render func()) {
-	area := ui.Column(c.Key("import-area").Key(t)).FillWidth().Grow(1).MinWidth(0).MinHeight(0).Focusable()
-	// FileDrop hit-tests the drop point but does not move MyGo's pointer.
-	// Observe that hit in stage coordinates without taking any editor input.
-	type hit struct {
-		x, y  float32
-		valid bool
+	area := ui.Column().Key(t).Style(st.Width(st.Fill), st.Grow(1), st.MinWidth(0), st.MinHeight(0)).Focusable()
+	area.Children(render)
+	valid := func() bool {
+		return p.dialog == nil && p.picker == nil && p == w.current && p.active == t && !t.recovery.blocked()
 	}
-	last := ui.Local(area, "file-hit", func() hit { return hit{} })
-	area.Children(func() {
-		render()
-		ui.Box(c.Key("file-hit")).Absolute().Left(0).Right(0).Top(0).Bottom(0).
-			HitTest(func(x, y float32, r ui.Rect) bool {
-				*last = hit{x - r.X, y - r.Y, true}
-				return false
-			}).DroppedFiles()
-	})
-	if p.dialog != nil || p.picker != nil || p != w.current || p.active != t || t.recovery.blocked() {
-		return
-	}
-	paste := !c.FocusTakesText() && t.inline == nil && area.Shortcut(ui.Cmd, ui.KeyV) && !c.ShortcutRepeated()
-	d, dropped := ui.Drop[native.FileDrag](area)
-	paths := area.DroppedFiles()
-	if !paste && !dropped && len(paths) == 0 {
-		return
-	}
-	cx, cy := t.editor.center()
-	at := importAt(t, cx, cy)
-	x, y, over := area.PointerPosition()
-	if len(paths) > 0 && last.valid {
-		x, y, over = last.x, last.y, true
-	}
-	if over {
+	at := func(x, y float32) importPoint {
 		wx, wy := t.editor.worldAt(float64(x), float64(y))
-		at = importAt(t, wx, wy)
+		return importAt(t, wx, wy)
 	}
-	if paste {
-		p.pasteClipboard(c, t, at, true)
+	windowPoint := func(point ui.Point) importPoint {
+		r := area.Bounds()
+		return at(point.X-r.X, point.Y-r.Y)
 	}
-	if dropped {
+	var pointer, drop ui.Point
+	var over bool
+	area.OnPointerMove(func(x, y float32) { pointer = ui.Point{X: x, Y: y}; over = true }).OnHover(func(in bool) { over = in })
+	area.OnShortcut(ui.Cmd, ui.KeyV, func() {
+		if !valid() || t.inline != nil || c.FocusTakesText() || c.ShortcutRepeated() {
+			return
+		}
+		point := importCenter(t)
+		if over {
+			point = at(pointer.X, pointer.Y)
+		}
+		p.pasteClipboard(c, t, point, true)
+		w.publish()
+	})
+	area.OnDrop(func(d native.FileDrag, point ui.Point) {
+		if !valid() {
+			return
+		}
 		if t.importing {
 			p.notice(c, "creative_import_busy", true)
-		} else if t.loading || !p.importReference(t, at, d) {
+		} else if t.loading || !p.importReference(t, windowPoint(point), d) {
 			p.notice(c, "creative_import_scope", true)
 		}
-	}
-	if len(paths) > 0 {
-		p.startImport(c, t, at, importInput{paths: slices.Clone(paths)})
-	}
+		w.publish()
+	})
+	// Native file drags do not move the mouse. Their last window coordinate
+	// belongs to this target, even if the editor has scrolled since entry.
+	area.OnFileDragMove(func(point ui.Point) { drop = point }).OnFileDrop(func(paths []string) {
+		if !valid() || len(paths) == 0 {
+			return
+		}
+		p.startImport(c, t, windowPoint(drop), importInput{paths: slices.Clone(paths)})
+		w.publish()
+	})
 }

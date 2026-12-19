@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package desktop
 
 import (
@@ -54,10 +52,12 @@ func TestTeams(t *testing.T) {
 		m.SetTeamChannels(m.TeamChannels)
 		model, effort := ch.ID+"/"+ch.Models[0].ID, ""
 		var features map[string]string
-		tt := ui.NewTesterWith(func(c *ui.Context) {
+		tt := ui.NewTesterWith(func() {
+			c := ui.Current()
 			i18n.Bind(c, testCatalog)
 			modelField(c, m, "model", "Model", "role_inherit", &model, &effort, &features)
 		}, 900, 600, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
+		t.Cleanup(tt.Close)
 		tt.SetLocale("en")
 		openModel := func() {
 			t.Helper()
@@ -66,7 +66,7 @@ func TestTeams(t *testing.T) {
 			if !ok {
 				t.Fatalf("no Model trigger button: %q", tt.Texts())
 			}
-			tt.ClickAt(trigger.Bounds.X+trigger.Bounds.W/2, trigger.Bounds.Y+trigger.Bounds.H/2)
+			tt.ClickAt(ui.Point{X: trigger.Bounds.X + trigger.Bounds.W/2, Y: trigger.Bounds.Y + trigger.Bounds.H/2})
 			tt.Frame()
 			tt.Advance(time.Second)
 		}
@@ -90,7 +90,7 @@ func TestTeams(t *testing.T) {
 			if bolt == nil || bolt.Name != wantName {
 				t.Fatalf("speed bolt = %+v, want %q: %q", bolt, wantName, tt.Texts())
 			}
-			tt.ClickAt(bolt.Bounds.X+bolt.Bounds.W/2, bolt.Bounds.Y+bolt.Bounds.H/2)
+			tt.ClickAt(ui.Point{X: bolt.Bounds.X + bolt.Bounds.W/2, Y: bolt.Bounds.Y + bolt.Bounds.H/2})
 			tt.Frame()
 			tt.Advance(time.Second)
 		}
@@ -103,8 +103,8 @@ func TestTeams(t *testing.T) {
 		// Close and reopen to confirm the Fast selection persists.
 		openModel()
 		openModel()
-		if bolt := speedBolt(); bolt == nil || bolt.Name != fastOn || !bolt.Checked {
-			t.Fatalf("reopened speed bolt = %+v, want checked %q", bolt, fastOn)
+		if bolt := speedBolt(); bolt == nil || bolt.Name != fastOn || !bolt.Selected {
+			t.Fatalf("reopened speed bolt = %+v, want selected %q", bolt, fastOn)
 		}
 		// Toggle Fast back off.
 		clickBolt(fastOn)
@@ -116,14 +116,15 @@ func TestTeams(t *testing.T) {
 		openModel()
 		features = map[string]string{"speed": "fast"}
 		model = ch.ID + "/" + ch.Models[1].ID
+		m.changed()
 		openModel()
-		otherRow, ok := tt.AccessByRole(ui.RoleOption, ch.Models[1].Name)
+		otherRow, ok := tt.AccessByRole(ui.RoleListItem, ch.Models[1].Name)
 		if !ok {
 			t.Fatalf("missing option %q: %q", ch.Models[1].Name, tt.Texts())
 		}
 		for _, x := range tt.AccessAll() {
 			if x.Role == ui.RoleButton && strings.HasPrefix(x.Name, fastPrefix) {
-				if x.Checked {
+				if x.Selected {
 					t.Errorf("a model without features shows active speed bolt %q", x.Name)
 				}
 				if x.Bounds.Y >= otherRow.Bounds.Y && x.Bounds.Y < otherRow.Bounds.Y+otherRow.Bounds.H {
@@ -141,10 +142,12 @@ func TestTeams(t *testing.T) {
 		m.TeamActions = &settings.TeamActions{RemoveTeam: func(_ viewmodel.Team, completed func(kit.Outcome)) { done = completed }}
 		removed, other := m.Teams[0], m.Teams[1]
 		m.teamEdit, m.teamRemoving = teamEditor{open: true, team: removed}, removed.ID
-		tt := ui.NewTesterWith(func(c *ui.Context) {
+		tt := ui.NewTesterWith(func() {
+			c := ui.Current()
 			i18n.Bind(c, testCatalog)
 			m.render(c, true)
 		}, 1100, 900, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
+		t.Cleanup(tt.Close)
 		tt.SetLocale("en")
 		tt.Frame()
 		tt.Advance(time.Second)
@@ -158,7 +161,7 @@ func TestTeams(t *testing.T) {
 			t.Fatalf("no confirmation: %q", tt.Texts())
 		}
 		at := confirms[len(confirms)-1]
-		tt.ClickAt(at.X+at.W/2, at.Y+at.H/2)
+		tt.ClickAt(ui.Point{X: at.X + at.W/2, Y: at.Y + at.H/2})
 		tt.Frame()
 		if done == nil {
 			t.Fatal("the confirmation removed nothing")
@@ -194,10 +197,12 @@ func TestTabsOrderNoDefaultGroupAndOverflowMenu(t *testing.T) {
 	en := func(key string) string { return testCatalog.In("en", key) }
 	m := pageFor(settings.New().Model)
 	m.tab = tabGroups
-	tt := ui.NewTesterWith(func(c *ui.Context) {
+	tt := ui.NewTesterWith(func() {
+		c := ui.Current()
 		i18n.Bind(c, testCatalog)
 		m.render(c, true)
 	}, 1100, 900, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
+	t.Cleanup(tt.Close)
 	tt.SetLocale("en")
 	settle := func() { tt.Frame(); tt.Advance(time.Second); tt.Frame() }
 	settle()
@@ -213,11 +218,11 @@ func TestTabsOrderNoDefaultGroupAndOverflowMenu(t *testing.T) {
 	if len(menus) != len(m.Teams) {
 		t.Fatalf("%d overflow menus for %d groups", len(menus), len(m.Teams))
 	}
-	tt.ClickAt(menus[0].X+menus[0].W/2, menus[0].Y+menus[0].H/2)
+	tt.ClickAt(ui.Point{X: menus[0].X + menus[0].W/2, Y: menus[0].Y + menus[0].H/2})
 	settle()
 	for _, key := range []string{"settings_edit", "team_duplicate", "team_delete"} {
 		if _, ok := tt.AccessByRole(ui.RoleMenuItem, en(key)); !ok {
-			t.Fatalf("missing group overflow menu item %q", key)
+			t.Fatalf("missing group overflow menu item %q: %q", key, tt.Texts())
 		}
 	}
 }
@@ -226,10 +231,12 @@ func TestDefaultMemberRowIsStatic(t *testing.T) {
 	m := pageFor(settings.New().Model)
 	role := m.Roles[0]
 	m.teamEdit = teamEditor{open: true, def: true, team: viewmodel.Team{Name: "Default", Members: []string{role.ID}}}
-	tt := ui.NewTesterWith(func(c *ui.Context) {
+	tt := ui.NewTesterWith(func() {
+		c := ui.Current()
 		i18n.Bind(c, testCatalog)
 		teamDialog(c, m)
 	}, 1100, 900, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
+	t.Cleanup(tt.Close)
 	tt.SetLocale("en")
 	tt.Frame()
 	tt.Advance(time.Second)
@@ -242,14 +249,14 @@ func TestDefaultMemberRowIsStatic(t *testing.T) {
 	if !ok {
 		t.Fatalf("no member row: %q", tt.Texts())
 	}
-	tt.Move(2, 890)
+	tt.MoveTo(ui.Point{X: 2, Y: 890})
 	tt.Frame()
 	px := func(x, y float32) [4]uint8 {
 		c := tt.Image().RGBAAt(int(x), int(y))
 		return [4]uint8{c.R, c.G, c.B, c.A}
 	}
 	idle := px(box.X+box.W+40, box.Y+box.H/2)
-	tt.Move(box.X+box.W+40, box.Y+box.H/2)
+	tt.MoveTo(ui.Point{X: box.X + box.W + 40, Y: box.Y + box.H/2})
 	tt.Frame()
 	tt.Advance(time.Second)
 	if got := px(box.X+box.W+40, box.Y+box.H/2); got != idle {
@@ -360,10 +367,12 @@ func TestGroupEditorLeadSelectionAndSeededModel(t *testing.T) {
 			Members: []string{r1.ID, r2.ID},
 		},
 	}
-	tt := ui.NewTesterWith(func(c *ui.Context) {
+	tt := ui.NewTesterWith(func() {
+		c := ui.Current()
 		i18n.Bind(c, testCatalog)
 		teamDialog(c, m)
 	}, 1100, 900, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
+	t.Cleanup(tt.Close)
 	tt.SetLocale("en")
 	tt.Frame()
 	tt.Advance(time.Second)
@@ -371,7 +380,7 @@ func TestGroupEditorLeadSelectionAndSeededModel(t *testing.T) {
 	if !ok {
 		t.Fatal("missing Create button")
 	}
-	tt.ClickAt(createBtn.Bounds.X+createBtn.Bounds.W/2, createBtn.Bounds.Y+createBtn.Bounds.H/2)
+	tt.ClickAt(ui.Point{X: createBtn.Bounds.X + createBtn.Bounds.W/2, Y: createBtn.Bounds.Y + createBtn.Bounds.H/2})
 	tt.Frame()
 	if !m.teamEdit.open {
 		t.Fatal("saving 2-member group without coordinator should remain open")
@@ -380,7 +389,7 @@ func TestGroupEditorLeadSelectionAndSeededModel(t *testing.T) {
 	removeSquadMember(&m.teamEdit.team, 1)
 	tt.Frame()
 	createBtn, _ = tt.AccessByRole(ui.RoleButton, testCatalog.In("en", "team_create"))
-	tt.ClickAt(createBtn.Bounds.X+createBtn.Bounds.W/2, createBtn.Bounds.Y+createBtn.Bounds.H/2)
+	tt.ClickAt(ui.Point{X: createBtn.Bounds.X + createBtn.Bounds.W/2, Y: createBtn.Bounds.Y + createBtn.Bounds.H/2})
 	tt.Frame()
 	if m.teamEdit.open {
 		t.Fatal("saving 1-member group should auto-assign coordinator and close")
@@ -405,10 +414,12 @@ func TestGroupEditorRendersInlineMemberModelPickersWithoutExpandOrLabel(t *testi
 			Members:   []string{r1.ID, r2.ID},
 		},
 	}
-	tt := ui.NewTesterWith(func(c *ui.Context) {
+	tt := ui.NewTesterWith(func() {
+		c := ui.Current()
 		i18n.Bind(c, testCatalog)
 		teamDialog(c, m)
 	}, 1100, 900, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
+	t.Cleanup(tt.Close)
 	tt.SetLocale("zh-CN")
 	tt.Frame()
 	tt.Advance(time.Second)
@@ -442,14 +453,29 @@ func TestRosterGridOpensFilteredRole(t *testing.T) {
 		{ID: "one", Name: "Writer", Key: "writer"},
 		{ID: "two", Name: "Reviewer", Key: "reviewer", Description: "Inspect patches"},
 	}
-	m.query[tabBots] = "PATCHES"
-	tt := ui.NewTesterWith(func(c *ui.Context) {
+	m.query[tabBots] = ""
+	tt := ui.NewTesterWith(func() {
+		c := ui.Current()
 		i18n.Bind(c, testCatalog)
 		m.render(c, true)
 	}, 1080, 810, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+	t.Cleanup(tt.Close)
 	tt.SetLocale("en")
 	tt.Frame()
 	tt.Frame()
+	search := testCatalog.In("en", "settings_search")
+	field, ok := tt.AccessByRole(ui.RoleTextField, search)
+	if !ok {
+		t.Fatal("no roster filter")
+	}
+	tt.ClickAt(ui.Point{X: field.Bounds.X + 10, Y: field.Bounds.Y + 10})
+	tt.Type("PAT")
+	tt.Frame()
+	tt.Type("CHES")
+	tt.Frame()
+	if field, ok := tt.AccessByRole(ui.RoleTextField, search); !ok || !field.Focused || field.Value != "PATCHES" || m.query[tabBots] != "PATCHES" {
+		t.Fatalf("filter lost focus or text: %+v", field)
+	}
 	if _, found := tt.AccessByRole(ui.RoleButton, "Writer"); found {
 		t.Fatal("unmatched role is still visible")
 	}

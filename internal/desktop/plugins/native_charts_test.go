@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package plugins
 
 import (
@@ -11,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	sty "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
 )
@@ -27,16 +26,17 @@ func TestHeatmapDrawsSquareCells(t *testing.T) {
 		t.Run(sample.name, func(t *testing.T) {
 			binding := NewNativeBinding(t.Context())
 			var renderErr error
-			tester := ui.NewTester(func(view *ui.Context) {
+			tester := ui.NewTester(func() {
+				view := ui.Current()
 				theme.Apply(view, "", theme.Dark)
-				ui.Column(view).Fill().Children(func() {
+				ui.Column().Style(sty.Size(sty.Fill)).Children(func() {
 					renderErr = renderTestHeatmap(&binding, view, map[string]json.RawMessage{
 						"rows":    json.RawMessage("7"),
 						"columns": json.RawMessage(fmt.Sprint(sample.columns)),
 						"cells":   json.RawMessage(`[{"column":0,"row":0,"intensity":1}]`),
 					})
 				})
-			}, sample.width, 230)
+			}, float32(sample.width), 230)
 			tester.Frame()
 			if renderErr != nil {
 				t.Fatal(renderErr)
@@ -67,16 +67,17 @@ func TestHeatmapFillsMeasuredWidth(t *testing.T) {
 			cells := fmt.Sprintf(`[{"column":0,"row":0,"intensity":0},{"column":%d,"row":6,"intensity":1}]`, columns-1)
 			binding := NewNativeBinding(t.Context())
 			var renderErr error
-			tester := ui.NewTester(func(view *ui.Context) {
+			tester := ui.NewTester(func() {
+				view := ui.Current()
 				theme.Apply(view, "", theme.Dark)
-				ui.Column(view).Fill().Children(func() {
+				ui.Column().Style(sty.Size(sty.Fill)).Children(func() {
 					renderErr = renderTestHeatmap(&binding, view, map[string]json.RawMessage{
 						"rows":    json.RawMessage(fmt.Sprint(rows)),
 						"columns": json.RawMessage(fmt.Sprint(columns)),
 						"cells":   json.RawMessage(cells),
 					})
 				})
-			}, width, 230)
+			}, float32(width), 230)
 			tester.Frame()
 			if renderErr != nil {
 				t.Fatal(renderErr)
@@ -136,9 +137,10 @@ func TestLineChart(t *testing.T) {
     {"label":"12/12","value":92,"tooltip":"92 samples"},{"label":"12/13","value":71},{"label":"12/14","value":41},{"label":"Today","value":100}]}]`)}
 	element.cached()
 	var renderErr error
-	tester := ui.NewTester(func(view *ui.Context) {
+	tester := ui.NewTester(func() {
+		view := ui.Current()
 		theme.Apply(view, "", theme.Dark)
-		ui.Column(view).Fill().Padding(30, 0).Background(theme.Of(view).Surface).Children(func() {
+		ui.Column().Style(sty.Size(sty.Fill), sty.Padding(30, 0), sty.Background(theme.Of(view).Surface)).Children(func() {
 			_, renderErr = binding.renderChart(view, element, nil, nil)
 		})
 	}, 700, 250)
@@ -169,7 +171,7 @@ func TestLineChart(t *testing.T) {
 		x, y  float32
 		value string
 	}{{350, 70, "92 samples"}, {676, 39, "100"}} {
-		tester.Move(hover.x, hover.y)
+		tester.MoveTo(ui.Point{X: hover.x, Y: hover.y})
 		tester.Frame()
 		tester.Advance(time.Second)
 		if !tester.HasText(hover.value) {

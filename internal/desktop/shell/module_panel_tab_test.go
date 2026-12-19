@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package shell
 
 import (
@@ -7,6 +5,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/composer"
 	"github.com/sailry/sailry-harness/internal/desktop/conversation"
@@ -26,10 +25,11 @@ func TestModulePanelScrollUsesFullViewport(t *testing.T) {
 	app.NavOpen = false
 	tab := panel.Tab{Kind: "fixture", ID: "scroll"}
 	body := panel.ModuleTab{Title: "Scroll", Icon: icons.Tasks, Render: func(c *ui.Context) {
-		ui.ButtonBase(c.Key("viewport")).Label("Viewport").FillWidth().Height(32)
+		ui.ButtonBase().Key("viewport").Label("Viewport").Style(style.Width(style.Fill), style.Height(32))
 	}}
 	app.OpenModulePanelTab(tab, body)
-	tt := ui.NewTesterWith(app.View, 1500, 820, opaque)
+	tt := ui.NewTesterWith(func() { app.View(ui.Current()) }, 1500, 820, opaque)
+	t.Cleanup(tt.Close)
 	bounds := func() ui.Rect {
 		still(tt)
 		button, ok := tt.AccessByRole(ui.RoleButton, "Viewport")
@@ -43,6 +43,7 @@ func TestModulePanelScrollUsesFullViewport(t *testing.T) {
 	if !app.Panel.UpdateModuleTab(tab, body) {
 		t.Fatal("module update failed")
 	}
+	app.Notify()
 	full := bounds()
 	if full.X+kit.PanelInset != inset.X || full.W != inset.W+2*kit.PanelInset {
 		t.Fatalf("viewport %v should extend past both gutters of %v", full, inset)
@@ -54,7 +55,7 @@ func TestPreviewsUseFullPanelWidth(t *testing.T) {
 	app.OpenConversation(firstPanelChat)
 	app.RevealConversationPanel()
 	draw := func(c *ui.Context) {
-		ui.ButtonBase(c.Key("preview-width")).Label("Preview width").FillWidth().Height(32)
+		ui.ButtonBase().Key("preview-width").Label("Preview width").Style(style.Width(style.Fill), style.Height(32))
 	}
 	app.Panel.SetArtifactCallbacks(panel.ArtifactCallbacks{Render: func(c *ui.Context, f conversation.File) bool {
 		if f.Kind == conversation.ImageFile {
@@ -63,7 +64,8 @@ func TestPreviewsUseFullPanelWidth(t *testing.T) {
 		draw(c)
 		return true
 	}})
-	tt := ui.NewTesterWith(app.View, 1500, 820, opaque)
+	tt := ui.NewTesterWith(func() { app.View(ui.Current()) }, 1500, 820, opaque)
+	t.Cleanup(tt.Close)
 	bounds := func() ui.Rect {
 		t.Helper()
 		still(tt)
@@ -88,6 +90,7 @@ func TestPreviewsUseFullPanelWidth(t *testing.T) {
 		{ID: "pdf", Path: "paper.pdf", Kind: conversation.DocumentFile},
 	} {
 		app.Panel.ShowArtifact(f)
+		app.Notify()
 		checkFull(bounds())
 	}
 	bitmap := ui.NewBitmap(image.NewNRGBA(image.Rect(0, 0, 80, 40)))
@@ -103,6 +106,7 @@ func TestPreviewsUseFullPanelWidth(t *testing.T) {
 	for _, path := range []string{"page.HTM", "report.pdf"} {
 		project.ShowFilePreview(path, func(c *ui.Context, _ *fileview.View, _ bool) { draw(c) }, func() {})
 		app.Panel.Show(panel.Tab{Kind: panel.Files, ID: path})
+		app.Notify()
 		checkFull(bounds())
 		project.ClearFilePreview(path)
 		if app.Panel.ActiveOwnsInset() {
@@ -202,36 +206,36 @@ func TestRenderOverviewLayoutSweepsOpenedLifecycleOnUnmount(t *testing.T) {
 	a.overviewFits = true
 	a.MountPanel()
 	var events []bool
-	mounted := true
+	mounted := ui.NewSignal(true)
 	o := &composer.Overview{
 		Title:      "Contact Card",
 		Icon:       icons.Bot,
-		CustomBody: func(c *ui.Context, close func()) { ui.Text(c, "Body") },
+		CustomBody: func(c *ui.Context, close func()) { ui.Text("Body") },
 		Opened:     func(open bool) { events = append(events, open) },
 	}
 	tt := uitest.Fast(func(c *ui.Context) {
 		theme.Apply(c, "", theme.Dark)
 		kit.SetPreferences(c, kit.Preferences{})
-		a.sweepOverviews()
-		defer a.finishOverviews()
-		if mounted {
+		a.changes = ui.NewSignal(uint64(0))
+		a.requests = a.changes
+		ui.Show(mounted, func() {
 			a.RenderOverviewButton(c, firstPanelChat, o, HeaderButton)
 			a.PublishOverview(c, firstPanelChat, o)
-			ui.Text(c, "Transcript")
-		}
-		if a.PanelOpen {
-			panel.View(c, a.Panel, nil, kit.KeyText)
-		}
+			ui.Text("Transcript")
+		})
+		ui.Show(func() bool { a.Observe(); return a.PanelOpen }, func() { panel.View(c, a.Panel, nil, kit.KeyText) })
 	}, 1280, 720, "en")
 	tt.Frame()
 	if len(events) != 0 || !a.openCurrentOverview() {
 		t.Fatal("the panel did not admit the current overview")
 	}
+	a.Notify()
 	tt.Frame()
 	if !tt.HasText("Body") || !slices.Equal(events, []bool{true}) {
 		t.Fatalf("expected single Opened(true) when docked overview mounts, got %v", events)
 	}
-	mounted = false
+	mounted.Set(false)
+	a.Notify()
 	tt.Frame()
 	tt.Frame()
 	if tt.HasText("Body") || !tt.HasText(i18n.In("en", "unavailable")) {
@@ -414,7 +418,7 @@ func TestOverviewTabFollowsNativePanelScope(t *testing.T) {
 		Page: route, Feature: Feature{ID: string(route), Label: "People", Icon: icons.Bot},
 		BindWindow: func(WindowContext) WindowBinding {
 			return WindowBinding{
-				Render: func(c *ui.Context) { ui.Text(c, "Conversation") },
+				Render: func(c *ui.Context) { ui.Text("Conversation") },
 				Slots: func() WorkspaceSlots {
 					return WorkspaceSlots{
 						DefaultDetailsRatio: 0.35,
@@ -432,7 +436,7 @@ func TestOverviewTabFollowsNativePanelScope(t *testing.T) {
 										events = append(events, "-"+key)
 									}
 								},
-								CustomBody: func(c *ui.Context, _ func()) { ui.Text(c, text) },
+								CustomBody: func(c *ui.Context, _ func()) { ui.Text(text) },
 							}, HeaderButton)
 						},
 					}
@@ -444,9 +448,11 @@ func TestOverviewTabFollowsNativePanelScope(t *testing.T) {
 	a.BindWindow(t.Context())
 	a.Navigate(route)
 	tt := uitest.Fast(a.View, 1024, 768, "en")
+	t.Cleanup(tt.Close)
 	tt.Frame()
 	settle(tt)
 	a.togglePanel()
+	a.Notify()
 	settle(tt)
 	settle(tt)
 	if !tt.HasText(body) || a.Panel.Active != overviewTab(a.CapturePanelHost(scope)) || !slices.Equal(events, []string{"+contactA"}) {
@@ -461,18 +467,21 @@ func TestOverviewTabFollowsNativePanelScope(t *testing.T) {
 		t.Fatalf("manual contact context width = %v, want 520", got)
 	}
 	scope, body = "contactB", "Second body"
+	a.Notify()
 	settle(tt)
 	settle(tt)
 	if a.PanelOpen || tt.HasText("First body") {
 		t.Fatal("switched contact kept previous panel")
 	}
 	a.togglePanel()
+	a.Notify()
 	settle(tt)
 	settle(tt)
 	if !tt.HasText(body) || tt.HasText("First body") {
 		t.Fatal("wrong contact body")
 	}
 	scope, body = "contactA", "Updated body"
+	a.Notify()
 	settle(tt)
 	settle(tt)
 	if !tt.HasText(body) || tt.HasText("First body") || tt.HasText("Second body") {
@@ -488,15 +497,16 @@ func TestPreviewKeepsRoundedPanelRim(t *testing.T) {
 	app, _ := panelLifecycleApp()
 	app.OpenConversation(firstPanelChat)
 	app.RevealConversationPanel()
-	var fill ui.Color
+	fill := ui.NewSignal(style.Color{})
 	app.Panel.SetArtifactCallbacks(panel.ArtifactCallbacks{Render: func(c *ui.Context, _ conversation.File) bool {
-		ui.ButtonBase(c.Key("page")).Label("Preview surface").Fill().Background(fill)
+		ui.ButtonBase().Key("page").Label("Preview surface").Style(style.Size(style.Fill), style.Background(fill.Get))
 		return true
 	}})
 	app.Panel.ShowArtifact(conversation.File{ID: "page", Path: "page.html", Kind: conversation.CodeFile})
-	tt := ui.NewTesterWith(app.View, 1500, 820, opaque)
-	tt.SetDark(true)
-	tt.SetScale(2)
+	opts := opaque
+	opts.Dark = true
+	tt := uitest.New(app.View, 1500, 820, 2, "en", opts)
+	t.Cleanup(tt.Close)
 	still(tt)
 	page, ok := tt.AccessByRole(ui.RoleButton, "Preview surface")
 	if !ok {
@@ -515,7 +525,7 @@ func TestPreviewKeepsRoundedPanelRim(t *testing.T) {
 		}
 	}
 	rim := corners(7)
-	fill = ui.RGB(255, 255, 255)
+	fill.Set(style.RGB(255, 255, 255))
 	still(tt)
 	if got := corners(7); got != rim {
 		t.Fatalf("preview painted over the curved rim: %v changed to %v", rim, got)

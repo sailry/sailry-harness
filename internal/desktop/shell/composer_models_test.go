@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package shell
 
 import (
@@ -16,6 +14,7 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/composer"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/preview"
+	"github.com/sailry/sailry-harness/internal/desktop/uitest"
 )
 
 // composerPicker opens the model picker of a composer in a window width
@@ -28,11 +27,12 @@ func composerPicker(t *testing.T, width int, scale float32, prepare func(*compos
 	t.Helper()
 	tt, comp, _ = composerWith(t, width, prepare)
 	comp.Team, comp.Model, comp.Effort, comp.Features = "", "claude-opus-5-5", 2, nil
+	comp.Refresh()
 	tt.SetScale(scale)
 	tt.Frame()
 	tt.Frame()
 	tt.Advance(time.Second)
-	calm = !tt.FramePending()
+	calm = !tt.FrameRequested()
 	openControls(t, tt, zh("composer_model_settings")+": ", zh("composer_settings"))
 	pressButton(t, tt, "Claude Opus 5.5") // the controls' model, which opens the picker
 	return tt, comp, calm
@@ -59,6 +59,7 @@ func demoPicker(t *testing.T, prepare func(models []composer.Model)) *ui.Tester 
 		}
 	})
 	comp.Team, comp.Model, comp.Effort, comp.Features = "", "deepseek-v4.1-pro", 2, nil
+	comp.Refresh()
 	tt.SetScale(2)
 	tt.Frame()
 	tt.Frame()
@@ -82,12 +83,12 @@ func groupHeader(t *testing.T, tt *ui.Tester, provider string) ui.AccessInfo {
 // brandTile is a tile in the top horizontal brand filter bar.
 func brandTile(t *testing.T, tt *ui.Tester, name string) ui.AccessInfo {
 	t.Helper()
-	bar, ok := tt.AccessByRole(ui.RoleListBox, zh("provider_type"))
+	bar, ok := tt.AccessByRole(ui.RoleList, zh("provider_type"))
 	if !ok {
 		t.Fatalf("no brand bar %q: %q", zh("provider_type"), tt.Texts())
 	}
 	for _, e := range tt.AccessAll() {
-		if e.Role == ui.RoleOption && e.Name == name && inside(e.Bounds, bar.Bounds) {
+		if e.Role == ui.RoleListItem && e.Name == name && inside(e.Bounds, bar.Bounds) {
 			return e
 		}
 	}
@@ -107,7 +108,7 @@ func effortRow(t *testing.T, tt *ui.Tester, level string) ui.AccessInfo {
 
 // clickRest clicks an element at its middle and lets the panel rest.
 func clickRest(tt *ui.Tester, e ui.AccessInfo) {
-	tt.ClickAt(e.Bounds.X+e.Bounds.W/2, e.Bounds.Y+e.Bounds.H/2)
+	tt.ClickAt(ui.Point{X: e.Bounds.X + e.Bounds.W/2, Y: e.Bounds.Y + e.Bounds.H/2})
 	rest(tt)
 }
 
@@ -122,7 +123,7 @@ func openControls(t *testing.T, tt *ui.Tester, chip, settings string) {
 	for _, prefix := range []string{chip, settings} {
 		for _, e := range tt.AccessAll() {
 			if e.Role == ui.RoleButton && strings.HasPrefix(e.Name, prefix) {
-				tt.ClickAt(e.Bounds.X+e.Bounds.W/2, e.Bounds.Y+e.Bounds.H/2)
+				tt.ClickAt(ui.Point{X: e.Bounds.X + e.Bounds.W/2, Y: e.Bounds.Y + e.Bounds.H/2})
 				tt.Frame()
 				tt.Advance(time.Second)
 				tt.Frame()
@@ -171,7 +172,7 @@ func atRest(t *testing.T, tt *ui.Tester, calm bool, when string) {
 	t.Helper()
 	tt.Advance(time.Second)
 	switch {
-	case !tt.FramePending():
+	case !tt.FrameRequested():
 	case calm:
 		t.Errorf("the picker asks for frames %s", when)
 	default:
@@ -189,7 +190,7 @@ func rest(tt *ui.Tester) {
 // modelRow is the picker's row of the model named name.
 func modelRow(t *testing.T, tt *ui.Tester, name string) ui.AccessInfo {
 	t.Helper()
-	row, ok := tt.AccessByRole(ui.RoleOption, name)
+	row, ok := tt.AccessByRole(ui.RoleListItem, name)
 	if !ok {
 		t.Fatalf("no model row %q: %q", name, tt.Texts())
 	}
@@ -198,7 +199,7 @@ func modelRow(t *testing.T, tt *ui.Tester, name string) ui.AccessInfo {
 
 // point moves the pointer onto a row without clicking it.
 func point(tt *ui.Tester, row ui.AccessInfo) {
-	tt.Move(row.Bounds.X+20, row.Bounds.Y+row.Bounds.H/2)
+	tt.MoveTo(ui.Point{X: row.Bounds.X + 20, Y: row.Bounds.Y + row.Bounds.H/2})
 	tt.Frame()
 }
 
@@ -231,7 +232,7 @@ func pressEffort(t *testing.T, tt *ui.Tester, level string) {
 	if !ok {
 		t.Fatalf("no effort option %q: %q", level, tt.Texts())
 	}
-	tt.ClickAt(row.Bounds.X+row.Bounds.W/2, row.Bounds.Y+row.Bounds.H/2)
+	tt.ClickAt(ui.Point{X: row.Bounds.X + row.Bounds.W/2, Y: row.Bounds.Y + row.Bounds.H/2})
 	rest(tt)
 }
 
@@ -249,7 +250,7 @@ func popups(tt *ui.Tester) (panels []ui.AccessInfo, menus int) {
 }
 
 // focusOf is the element with the keyboard focus.
-func focusOf(tt *ui.Tester) (ui.Role, string) {
+func focusOf(tt *ui.Tester) (ui.AccessRole, string) {
 	for _, e := range tt.AccessAll() {
 		if e.Focused {
 			return e.Role, e.Name
@@ -502,7 +503,7 @@ func composerModels(t *testing.T) {
 	// through rows updating the effort bar, Enter selects, and Escape closes.
 	t.Run("keys", func(t *testing.T) {
 		tt, comp, _ := modelPickerAt(t, 960, nil)
-		key := func(mods ui.Modifiers, k ui.Key, role ui.Role, name string) {
+		key := func(mods ui.Modifiers, k ui.Key, role ui.AccessRole, name string) {
 			t.Helper()
 			tt.Key(mods, k)
 			tt.Frame()
@@ -514,21 +515,21 @@ func composerModels(t *testing.T) {
 			t.Fatalf("the picker opens with focus on %q (role %v), want search box %q", name, role, zh("search"))
 		}
 		// Down from search enters the model list at the first option.
-		key(0, ui.KeyDown, ui.RoleOption, "GPT-5.2")
-		key(0, ui.KeyDown, ui.RoleOption, "Claude Haiku 5.5")
+		key(0, ui.KeyDown, ui.RoleListItem, "GPT-5.2")
+		key(0, ui.KeyDown, ui.RoleListItem, "Claude Haiku 5.5")
 		if names, _ := effortNames(tt); len(names) != 0 {
 			t.Errorf("with focus on a model without efforts the effort strip lists %q", names)
 		}
-		key(0, ui.KeyDown, ui.RoleOption, "Claude Opus 5.5")
+		key(0, ui.KeyDown, ui.RoleListItem, "Claude Opus 5.5")
 		if names, checked := effortNames(tt); !slices.Equal(names, composer.Efforts) || checked != "medium" {
 			t.Errorf("with focus on Claude Opus 5.5 the effort strip lists %q with %q checked", names, checked)
 		}
-		key(0, ui.KeyDown, ui.RoleOption, "Claude Sonnet 5.5")
+		key(0, ui.KeyDown, ui.RoleListItem, "Claude Sonnet 5.5")
 		if names, checked := effortNames(tt); !slices.Equal(names, composer.Efforts) || checked != "medium" {
 			t.Errorf("with focus on Claude Sonnet 5.5 the effort strip lists %q with %q checked", names, checked)
 		}
-		key(0, ui.KeyUp, ui.RoleOption, "Claude Opus 5.5")
-		key(0, ui.KeyDown, ui.RoleOption, "Claude Sonnet 5.5")
+		key(0, ui.KeyUp, ui.RoleListItem, "Claude Opus 5.5")
+		key(0, ui.KeyDown, ui.RoleListItem, "Claude Sonnet 5.5")
 		// Enter selects Claude Sonnet 5.5 while keeping the picker open for effort selection.
 		tt.Key(0, ui.KeyEnter)
 		rest(tt)
@@ -593,7 +594,7 @@ func composerModels(t *testing.T) {
 			t.Helper()
 			shown := 0
 			for _, name := range channels {
-				if _, ok := tt.AccessByRole(ui.RoleOption, name); ok {
+				if _, ok := tt.AccessByRole(ui.RoleListItem, name); ok {
 					shown++
 				}
 			}
@@ -647,7 +648,7 @@ func composerModels(t *testing.T) {
 	// catalogs without roles/teams omit the redundant brand bar.
 	t.Run("rail", func(t *testing.T) {
 		tt, _, _ := modelPickerAt(t, 960, nil)
-		tt.Move(2, 2)
+		tt.MoveTo(ui.Point{X: 2, Y: 2})
 		rest(tt)
 		panels, _ := popups(tt)
 		if len(panels) != 1 {
@@ -665,7 +666,7 @@ func composerModels(t *testing.T) {
 		if !ok || !inside(search.Bounds, panel) || search.Bounds.X < back.Bounds.X+back.Bounds.W {
 			t.Errorf("search box is %v (shown %v), want right of Back %v inside %v", search.Bounds, ok, back.Bounds, panel)
 		}
-		bar, ok := tt.AccessByRole(ui.RoleListBox, zh("provider_type"))
+		bar, ok := tt.AccessByRole(ui.RoleList, zh("provider_type"))
 		if !ok || !inside(bar.Bounds, panel) || bar.Bounds.Y < search.Bounds.Y+search.Bounds.H-0.5 {
 			t.Errorf("brand bar is %v (shown %v), want below search %v inside %v", bar.Bounds, ok, search.Bounds, panel)
 		}
@@ -705,7 +706,7 @@ func composerModels(t *testing.T) {
 		}
 		// Single-brand catalog with no roles/teams omits the brand bar.
 		single := demoPicker(t, nil)
-		if _, ok := single.AccessByRole(ui.RoleListBox, zh("provider_type")); ok {
+		if _, ok := single.AccessByRole(ui.RoleList, zh("provider_type")); ok {
 			t.Errorf("single-provider picker unexpectedly showed the brand filter bar")
 		}
 	})
@@ -717,7 +718,7 @@ func composerModels(t *testing.T) {
 		listed := func(when string, want map[string]bool) {
 			t.Helper()
 			for name, shown := range want {
-				if _, ok := tt.AccessByRole(ui.RoleOption, name); ok != shown {
+				if _, ok := tt.AccessByRole(ui.RoleListItem, name); ok != shown {
 					t.Fatalf("%s the model %q is shown %v, want %v: %q", when, name, ok, shown, tt.Texts())
 				}
 			}
@@ -753,7 +754,7 @@ func composerModels(t *testing.T) {
 		t.Run("selection "+mode, func(t *testing.T) {
 			tt, _, _ := modelPickerAt(t, 960, nil)
 			tt.SetDark(mode == "dark")
-			tt.Move(2, 2)
+			tt.MoveTo(ui.Point{X: 2, Y: 2})
 			rest(tt)
 			p := probe{t, tt}
 			model, effort := modelRow(t, tt, "Claude Opus 5.5"), effortRow(t, tt, "medium")
@@ -815,22 +816,23 @@ func composerModels(t *testing.T) {
 	// neutral selected fill as a model row.
 	t.Run("team selection", func(t *testing.T) {
 		picker, _, _ := modelPickerAt(t, 960, nil)
-		picker.Move(2, 2)
+		picker.MoveTo(ui.Point{X: 2, Y: 2})
 		rest(picker)
 		want := probe{t, picker}.edge(modelRow(t, picker, "Claude Opus 5.5"))
 
 		var team composer.Team
 		tt, comp, _ := composerWith(t, 960, func(_ *composer.State, ctx *composer.Context) { team = ctx.Teams[0] })
 		comp.Team, comp.Model, comp.Effort, comp.Features = "", "claude-opus-5-5", 2, nil
+		comp.Refresh()
 		tt.SetScale(2)
-		tt.SetSize(960, 680)
+		tt.Resize(960, 680)
 		tt.Frame()
 		tt.Frame()
 		openControls(t, tt, zh("composer_model_settings")+": ", zh("composer_settings"))
 		pressButton(t, tt, "Claude Opus 5.5")
 		rest(tt)
 		clickRest(tt, brandTile(t, tt, zh("composer_rail_groups")))
-		tt.Move(2, 2)
+		tt.MoveTo(ui.Point{X: 2, Y: 2})
 		rest(tt)
 		if tt.HasText(zh("composer_team_manage")) {
 			t.Error("the team list offers management without a settings action")
@@ -844,16 +846,16 @@ func composerModels(t *testing.T) {
 		rest(tt)
 		modelRow(t, tt, "Claude Opus 5.5")
 		clickRest(tt, brandTile(t, tt, zh("composer_rail_groups")))
-		tt.Move(2, 2)
+		tt.MoveTo(ui.Point{X: 2, Y: 2})
 		rest(tt)
 		p := probe{t, tt}
-		listBox, ok := tt.AccessByRole(ui.RoleListBox, zh("composer_model_settings"))
+		listBox, ok := tt.AccessByRole(ui.RoleList, zh("composer_model_settings"))
 		if !ok {
 			t.Fatalf("no groups listbox: %q", tt.Texts())
 		}
 		var chosen, others []ui.AccessInfo
 		for _, e := range tt.AccessAll() {
-			if e.Role != ui.RoleOption || !inside(e.Bounds, listBox.Bounds) {
+			if e.Role != ui.RoleListItem || !inside(e.Bounds, listBox.Bounds) {
 				continue
 			}
 			if e.Selected {
@@ -887,9 +889,8 @@ func pickerInShell(t *testing.T) {
 		for _, scale := range []float32{1, 2} {
 			t.Run(fmt.Sprintf("%dx%d at %v", size[0], size[1], scale), func(t *testing.T) {
 				a := New(preview.Load())
-				tt := ui.NewTesterWith(a.View, size[0], size[1], opaque)
-				tt.SetLocale("en")
-				tt.SetScale(scale)
+				tt := uitest.New(a.View, size[0], size[1], scale, "en", opaque)
+				t.Cleanup(tt.Close)
 				tt.Frame()
 				comp := a.Composer(preview.Big)
 				window := ui.Rect{W: float32(size[0]), H: float32(size[1])}

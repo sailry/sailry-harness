@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package desktop
 
 import (
@@ -8,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/icons"
@@ -50,21 +49,27 @@ func computerPanelTabMenu(c *ui.Context, m *ui.Menu, s *panel.State, _ panel.Tab
 
 	if len(snap.Windows) > 0 {
 		for _, option := range computerWindowOptions(snap.Windows) {
-			if m.Item(option.Label).Checked(option.Value == snap.SelectedWindowID).Chosen() && act.SelectWindow != nil && currentComputerTarget(act, snap) {
-				act.SelectWindow(option.Value)
-			}
+			m.Item(option.Label).Checked(option.Value == snap.SelectedWindowID).OnClick(func() {
+				if act.SelectWindow != nil && currentComputerTarget(act, snap) {
+					act.SelectWindow(option.Value)
+				}
+			})
 		}
 		m.Separator()
 	}
 	if act.RefreshWindows != nil {
-		if m.Item(t("computer_panel_refresh")).Chosen() && currentComputerTarget(act, snap) {
-			act.RefreshWindows()
-		}
+		m.Item(t("computer_panel_refresh")).OnClick(func() {
+			if currentComputerTarget(act, snap) {
+				act.RefreshWindows()
+			}
+		})
 	}
 	if act.FocusWindow != nil && snap.SelectedWindowID != "" && currentComputerTarget(act, snap) {
-		if m.Item(t("computer_panel_take_over")).Chosen() {
-			act.FocusWindow()
-		}
+		m.Item(t("computer_panel_take_over")).OnClick(func() {
+			if currentComputerTarget(act, snap) {
+				act.FocusWindow()
+			}
+		})
 	}
 	m.Separator()
 }
@@ -171,9 +176,14 @@ func renderComputerPanel(c *ui.Context, s *panel.State, _ panel.Tab) {
 		view.WindowID = snap.SelectedWindowID
 	}
 
-	ui.Column(c.Key("computer-panel")).Fill().MinHeight(0).AlignItems(ui.Stretch).Children(func() {
-		renderComputerCanvas(c, p, t, snap, act, view)
-		renderComputerControls(c, p, t, snap, act, view)
+	ui.Column().Key("computer-panel").Style(style.Width(style.Fill), style.Height(style.Fill), style.MinHeight(0), style.Align(style.Stretch)).Children(func() {
+		zoom := ui.NewSignal(view.Zoom)
+		canvas := renderComputerCanvas(c, p, t, snap, act, view, zoom)
+		ui.Dynamic(func() {
+			zoom.Get()
+			renderComputerControls(c, p, t, snap, act, view, func() { zoom.Set(view.Zoom); canvas.Repaint() })
+		})
+
 	})
 }
 
@@ -182,12 +192,12 @@ func openComputerSettingsButton(c *ui.Context, label string, onOpen func()) func
 		return nil
 	}
 	return func() {
-		kit.Secondary(c.Key("open-computer-settings"), label).Height(30).OnClick(onOpen)
+		kit.Secondary(c, label).Key("open-computer-settings").Style(style.Height(30)).OnClick(onOpen)
 	}
 }
 
-func renderComputerCanvas(c *ui.Context, p *theme.Palette, t func(string) string, snap panel.ComputerSnapshot, act *panel.ComputerActions, v *panel.ComputerCanvasView) {
-	canvas := ui.Box(c.Key("computer-canvas")).Fill().MinHeight(0).MinWidth(0).Clip()
+func renderComputerCanvas(c *ui.Context, p *theme.Palette, t func(string) string, snap panel.ComputerSnapshot, act *panel.ComputerActions, v *panel.ComputerCanvasView, zoom *ui.Signal[float32]) ui.Element {
+	canvas := ui.Box().Key("computer-canvas").Style(style.Width(style.Fill), style.Height(style.Fill), style.MinHeight(0), style.MinWidth(0), style.Overflow(style.Clip))
 
 	if snap.Frame == nil {
 		message := ""
@@ -201,25 +211,30 @@ func renderComputerCanvas(c *ui.Context, p *theme.Palette, t func(string) string
 		case len(snap.Windows) == 0:
 			message = t("computer_panel_empty")
 		}
-		canvas.Center().Children(func() {
-			ui.Column(c.Key("window-picker")).FillWidth().MaxWidth(300).Padding(16).Gap(14).AlignItems(ui.Center).Children(func() {
+		canvas.Style(style.Align(style.Center), style.Justify(style.Center)).Children(func() {
+			ui.Column().Key("window-picker").Style(style.Width(style.Fill), style.MaxWidth(300), style.Padding(16), style.Gap(14), style.Align(style.Center)).Children(func() {
 				if message != "" {
-					ui.Text(c, message).FontSize(kit.RowFont).TextColor(p.SecondaryInk())
+					ui.Text(message).Style(style.FontSize(kit.RowFont), style.TextColor(p.SecondaryInk()))
 				}
-				ui.Row(c.Key("window-actions")).FillWidth().Justify(ui.Center).AlignItems(ui.Center).Gap(6).Children(func() {
+				ui.Row().Key("window-actions").Style(style.Width(style.Fill), style.Justify(style.Center), style.Align(style.Center), style.Gap(6)).Children(func() {
 					if len(snap.Windows) > 0 && act.SelectWindow != nil {
 						label := t("computer_panel_pick")
-						chosen := ""
-						trigger, changed := kit.SelectField(c.Key("window-select"), "computer-window", &chosen, kit.SelectProps{
+						chosen := ui.NewSignal("")
+						trigger := kit.SelectField(c, "computer-window", chosen, kit.SelectProps{
 							Label: label, Placeholder: label, Options: computerWindowOptions(snap.Windows),
 						})
-						trigger.Grow(1).MinWidth(0)
-						if changed && currentComputerTarget(act, snap) {
-							act.SelectWindow(chosen)
-						}
+						trigger.Key("window-select").Style(style.Grow(1), style.MinWidth(0))
+						ui.Watch(chosen.Get, func(id, _ string) {
+							if id == "" {
+								return
+							}
+							if currentComputerTarget(act, snap) {
+								act.SelectWindow(id)
+							}
+						})
 					}
 					if act.RefreshWindows != nil {
-						kit.IconButton(c.Key("refresh-windows"), icons.RotateCw, t("computer_panel_refresh"), 32, false).Disabled(snap.Listing).OnClick(func() {
+						kit.IconButton(c, icons.RotateCw, t("computer_panel_refresh"), 32, false).Key("refresh-windows").Disabled(snap.Listing).OnClick(func() {
 							if currentComputerTarget(act, snap) {
 								act.RefreshWindows()
 							}
@@ -228,64 +243,74 @@ func renderComputerCanvas(c *ui.Context, p *theme.Palette, t func(string) string
 				})
 			})
 		})
-		return
+		return canvas
 	}
-
-	bounds := canvas.Bounds()
-	canvas.HandleInput(func(ev ui.InputEvent) bool {
-		switch ev.Kind {
-		case ui.InputScroll:
-			if ev.DY == 0 {
-				return false
-			}
-			zoomCanvas(v, float32(math.Exp(float64(-ev.DY*computerWheelRate))), bounds, snap.FrameWidth, snap.FrameHeight)
-			return true
-		case ui.InputZoom:
-			if ev.Scale <= 0 {
-				return false
-			}
-			zoomCanvas(v, ev.Scale, bounds, snap.FrameWidth, snap.FrameHeight)
-			return true
-		default:
+	bounds := func() ui.Rect { r := canvas.Bounds(); return ui.Rect{W: r.W, H: r.H} }
+	scale := func(factor float32) {
+		if !currentComputerTarget(act, snap) {
+			return
+		}
+		zoomCanvas(v, factor, bounds(), snap.FrameWidth, snap.FrameHeight)
+		zoom.Set(v.Zoom)
+		canvas.Repaint()
+	}
+	canvas.OnScroll(func(ev ui.ScrollEvent) bool {
+		if ev.DY == 0 {
 			return false
 		}
+		scale(float32(math.Exp(float64(-ev.DY * computerWheelRate))))
+		return true
+	}).OnPinch(func(ev ui.Pinch) {
+		if ev.Scale > 0 {
+			scale(ev.Scale)
+		}
 	})
-
-	if dx, dy, ok := canvas.Dragged(); ok && (dx != 0 || dy != 0) && v.Zoom > computerMinZoom+0.001 {
-		v.DragDist += float32(math.Hypot(float64(dx), float64(dy)))
-		v.PanX += dx
-		v.PanY += dy
-		clampCanvasPan(v, bounds, snap.FrameWidth, snap.FrameHeight)
-	}
-
-	canvas.Cursor(ui.CursorPointer).
-		OnClick(func() {
-			if v.DragDist > 4 {
-				v.DragDist = 0
-				return
-			}
+	var down bool
+	var last ui.Point
+	canvas.Style(style.Cursor(style.CursorPointer)).OnPointer(func(ev ui.PointerEvent) {
+		if ev.Button != 0 {
+			return
+		}
+		point := ui.Point{X: ev.X, Y: ev.Y}
+		switch ev.Kind {
+		case ui.PointerPress:
+			down = true
+			last = point
 			v.DragDist = 0
-			if act.ClickAt == nil || !currentComputerTarget(act, snap) {
+		case ui.PointerCancel:
+			down = false
+		case ui.PointerMove:
+			if !down || v.Zoom <= computerMinZoom+0.001 {
 				return
 			}
-			px, py, ok := canvas.PointerPosition()
-			if !ok {
-				return
-			}
-			nx, ny, inside := canvasClickNorm(bounds, snap.FrameWidth, snap.FrameHeight, v.Zoom, v.PanX, v.PanY, px, py)
-			if inside {
-				act.ClickAt(nx, ny)
-			}
-		}).
-		Draw(func(pt *ui.Painter, r ui.Rect) {
-			imgRect := zoomedImageRect(r, snap.FrameWidth, snap.FrameHeight, v.Zoom, v.PanX, v.PanY)
-			if imgRect.W > 0 && imgRect.H > 0 {
-				pt.Image(snap.Frame, imgRect, ui.Contain)
-			}
-		}).
+			dx, dy := point.X-last.X, point.Y-last.Y
+			last = point
+			v.DragDist += float32(math.Hypot(float64(dx), float64(dy)))
+			v.PanX += dx
+			v.PanY += dy
+			clampCanvasPan(v, bounds(), snap.FrameWidth, snap.FrameHeight)
+			canvas.Repaint()
+		case ui.PointerRelease:
+			down = false
+			last = point
+		}
+	}).OnClick(func() {
+		if v.DragDist > 4 || act.ClickAt == nil || !currentComputerTarget(act, snap) {
+			return
+		}
+		nx, ny, inside := canvasClickNorm(bounds(), snap.FrameWidth, snap.FrameHeight, v.Zoom, v.PanX, v.PanY, last.X, last.Y)
+		if inside {
+			act.ClickAt(nx, ny)
+		}
+	}).Draw(func(pt *ui.Painter, r ui.Rect) {
+		imgRect := zoomedImageRect(r, snap.FrameWidth, snap.FrameHeight, v.Zoom, v.PanX, v.PanY)
+		if imgRect.W > 0 && imgRect.H > 0 {
+			pt.Image(snap.Frame, imgRect, ui.Contain)
+		}
+	}).
 		DrawOver(func(pt *ui.Painter, r ui.Rect) {
 			if snap.AIPaused {
-				pt.Stroke(r, p.Warning, 0, 1.5)
+				pt.Border(r, p.Warning, 1.5, 0)
 			} else if !snap.ActionPulseAt.IsZero() {
 				kit.BorderBeamSweep(pt, r, 0, snap.ActionPulseAt, p.Dark)
 			}
@@ -302,31 +327,32 @@ func renderComputerCanvas(c *ui.Context, p *theme.Palette, t func(string) string
 					const innerR = float32(5)
 					pt.Fill(ui.Rect{X: cx - outerR, Y: cy - outerR, W: outerR * 2, H: outerR * 2}, ringColor.Alpha(0.28), outerR)
 					pt.Fill(ui.Rect{X: cx - innerR, Y: cy - innerR, W: innerR * 2, H: innerR * 2}, ringColor, innerR)
-					pt.After(60 * time.Millisecond)
+					pt.RepaintAfter(60 * time.Millisecond)
 				}
 			}
 		})
+	return canvas
 }
 
-func renderComputerControls(c *ui.Context, p *theme.Palette, t func(string) string, snap panel.ComputerSnapshot, act *panel.ComputerActions, v *panel.ComputerCanvasView) {
+func renderComputerControls(c *ui.Context, p *theme.Palette, t func(string) string, snap panel.ComputerSnapshot, act *panel.ComputerActions, v *panel.ComputerCanvasView, reset func()) {
 	zoomed := snap.Frame != nil && v.Zoom > computerMinZoom+0.01
 	canPause := (snap.AIActive || snap.AIPaused) && act.TogglePause != nil
 	if !zoomed && !canPause {
 		return
 	}
 	// Keep the canvas and its pointer coordinates stable as controls appear.
-	ui.Row(c.Key("computer-controls")).Absolute().Right(8).Bottom(8).Gap(4).
-		AlignItems(ui.Center).Radius(p.RadiusLg).Background(p.Surface).
+	ui.Row().Key("computer-controls").Style(style.Position(style.Absolute), style.Right(8), style.Bottom(8), style.Gap(4), style.Align(style.Center), style.Radius(p.RadiusLg), style.Background(p.Surface)).
 		Children(func() {
 			if zoomed {
 				zoomLabel := fmt.Sprintf("%d%%", int(math.Round(float64(v.Zoom*100))))
-				kit.Ghost(c.Key("reset-zoom"), zoomLabel, false).Height(24).PaddingX(6).OnClick(func() {
+				kit.Ghost(c, zoomLabel, false).Key("reset-zoom").Style(style.Height(24), style.PaddingX(6)).OnClick(func() {
 					v.Zoom = computerMinZoom
 					v.PanX = 0
 					v.PanY = 0
 					v.DragDist = 0
+					reset()
 				}).Children(func() {
-					ui.Text(c, zoomLabel).FontSize(kit.RowFont)
+					ui.Text(zoomLabel).Style(style.FontSize(kit.RowFont))
 				})
 			}
 
@@ -337,7 +363,7 @@ func renderComputerControls(c *ui.Context, p *theme.Palette, t func(string) stri
 					pauseIcon = icons.Play
 					pauseLabel = t("computer_panel_resume")
 				}
-				kit.IconButton(c.Key("toggle-pause"), pauseIcon, pauseLabel, 24, false).OnClick(func() {
+				kit.IconButton(c, pauseIcon, pauseLabel, 24, false).Key("toggle-pause").OnClick(func() {
 					if currentComputerTarget(act, snap) {
 						act.TogglePause()
 					}

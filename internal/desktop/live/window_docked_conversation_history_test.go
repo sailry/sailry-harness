@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package live
 
 import (
@@ -11,6 +9,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/client"
 	"github.com/sailry/sailry-harness/internal/desktop/conversation"
@@ -143,6 +142,33 @@ func TestDockedMissingSessionReturnsToItsOwnDraft(t *testing.T) {
 	}
 }
 
+// Standalone surfaces do not mount App.View. Deliver real worker notifications
+// to their session subscription and retire feeds after the UI has settled.
+func mountDockedTest(c *ui.Context, mounted *windowDockedConversation, draw func()) {
+	r := mounted.runtime
+	r.beginConversationFrame()
+	pending := true
+	key := ui.NewSignal(mounted.currentSurface())
+	ui.OnCleanup(r.delivery.bind(c.Post, func(feeds map[string]struct{}) {
+		r.beginConversationFrame()
+		pending = true
+		next := mounted.currentSurface()
+		if key.Peek() != next {
+			key.Set(next)
+		} else {
+			r.App.NotifySession(next.id)
+		}
+	}))
+	ui.DynamicOn(key.Get, func(dockedSurfaceKey) { draw() })
+	ui.AfterFrame(func() {
+		if pending {
+			pending = false
+			r.finishFrame()
+			r.finishConversationFrame()
+		}
+	})
+}
+
 func TestWindowConversationReadOnlyHistoryTranscript(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		id, project := protocol.SessionID{1}, protocol.ProjectID{3}
@@ -192,14 +218,14 @@ func TestWindowConversationReadOnlyHistoryTranscript(t *testing.T) {
 		}
 		tester := uitest.Fast(func(c *ui.Context) {
 			theme.Apply(c, "", theme.Light)
-			r.beginConversationFrame()
-			ui.Column(c).Fill().Children(func() {
-				ui.Row(c).Children(func() { mounted.header(c, "Assistant") })
-				mounted.render(c)
+			mountDockedTest(c, mounted, func() {
+				ui.Column().Style(style.Size(style.Fill)).Children(func() {
+					ui.Row().Children(func() { mounted.header(c, "Assistant") })
+					mounted.render(c)
+				})
 			})
-			r.finishFrame()
-			r.finishConversationFrame()
 		}, 640, 680, "en")
+		defer tester.Close()
 		label := func(key string) string { return i18n.In("en", key) }
 		click := func(name string) {
 			t.Helper()
@@ -230,7 +256,7 @@ func TestWindowConversationReadOnlyHistoryTranscript(t *testing.T) {
 			t.Fatalf("history did not render only the Node's record: %v", tester.Texts())
 		}
 		for _, key := range []string{"composer", "message_edit", "chat_fork", "chat_rewind", "chat_retry", "turn_changes_undo", "controller_login_restore"} {
-			if _, found := tester.Access(label(key)); found {
+			if _, found := tester.AccessNamed(label(key)); found {
 				t.Fatalf("history exposed %q", key)
 			}
 		}
@@ -386,16 +412,18 @@ func TestDockedConversationHistoryDisplaysSingleLineTitleOrPreview(t *testing.T)
 		}
 		defer mounted.close()
 
-		tester := uitest.Fast(func(c *ui.Context) {
+		opts := uitest.Quiet
+		opts.Now = now
+		tester := uitest.New(func(c *ui.Context) {
 			theme.Apply(c, "", theme.Light)
-			r.beginConversationFrame()
-			ui.Column(c).Fill().Children(func() {
-				ui.Row(c).Children(func() { mounted.header(c, "") })
-				mounted.render(c)
+			mountDockedTest(c, mounted, func() {
+				ui.Column().Style(style.Size(style.Fill)).Children(func() {
+					ui.Row().Children(func() { mounted.header(c, "") })
+					mounted.render(c)
+				})
 			})
-			r.finishFrame()
-			r.finishConversationFrame()
-		}, 640, 680, "en")
+		}, 640, 680, uitest.Scale, "en", opts)
+		defer tester.Close()
 
 		tester.Frame()
 		synctest.Wait()

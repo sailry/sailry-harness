@@ -1,11 +1,10 @@
-//go:build !mygo1
-
 package settings
 
 import (
 	"fmt"
 	"strconv"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/icons"
@@ -23,6 +22,7 @@ const (
 // Look is the appearance the Appearance page edits: UI state of the app,
 // which a backend would persist as the reference's preferences.
 type Look struct {
+	Changed     func()
 	Live        bool
 	Busy        bool // the update check is running
 	Actions     *AppearanceActions
@@ -47,105 +47,126 @@ const ThemePreviewHeight = 96
 // installed themes with their update and import actions, and whether the
 // new session page is compact.
 func appearance(c *ui.Context, look Look, m *Model) {
+	changed := func() {
+		if look.Changed != nil {
+			look.Changed()
+		}
+	}
 	kit.Group(c, "interface", i18n.T(c, "settings_interface"), "", nil, func() {
 		kit.Card(c, func() {
 			chosen := int(*look.Mode)
-			if kit.SegmentedRow(c, "mode", i18n.T(c, "appearance_mode"), "", &chosen,
-				i18n.T(c, "appearance_system"), i18n.T(c, "appearance_light"), i18n.T(c, "appearance_dark")) {
-				*look.Mode = theme.Mode(chosen)
-			}
+			mode := ui.NewSignal(chosen)
+			kit.SegmentedRow(c, "mode", i18n.T(c, "appearance_mode"), "", mode,
+				i18n.T(c, "appearance_system"), i18n.T(c, "appearance_light"), i18n.T(c, "appearance_dark")).OnChange(func() {
+				*look.Mode = theme.Mode(mode.Peek())
+				changed()
+			})
 			levels := make([]string, len(preferences.ViewZoomLevels))
 			for i, level := range preferences.ViewZoomLevels {
 				levels[i] = strconv.Itoa(int(level)) + "%"
 			}
-			kit.SegmentedRow(c, "view-size", i18n.T(c, "settings_view_size"), "", &m.ViewZoom, levels...)
+			kit.SegmentedRow(c, "view-size", i18n.T(c, "settings_view_size"), "", bind(&m.ViewZoom, changed), levels...)
 			title := i18n.T(c, "settings_message_text_size")
 			kit.WideRow(c, "text-size", title, "", func() {
 				p := theme.Of(c)
-				ui.Row(c).FillWidth().Gap(12).AlignItems(ui.Center).Children(func() {
-					ui.StepSlider(c.Key("slider"), &m.TextSize, MinTextSize, MaxTextSize, 1).Label(title).Grow(1).Shrink(1).MinWidth(0)
-					ui.Textf(c, "%dpx", int(m.TextSize+0.5)).FontSize(kit.RowFont).FontFeatures("tnum").Width(40).TextAlign(ui.End).TextColor(p.SurfaceForeground)
+				ui.Row().Style(style.Width(style.Fill), style.Gap(12), style.Align(style.Center)).Children(func() {
+					textSize := bind(&m.TextSize, changed)
+					ui.StepSlider(textSize, MinTextSize, MaxTextSize, 1).Key("slider").Label(title).Style(style.Grow(1), style.Shrink(1), style.MinWidth(0))
+					ui.Text(func() string { return fmt.Sprintf("%dpx", int(textSize.Get()+0.5)) }).Style(style.FontSize(kit.RowFont), style.FontFeatures("tnum"), style.Width(40), style.TextAlign(style.End), style.TextColor(p.SurfaceForeground))
 				})
 			})
-			kit.SwitchRow(c, "effects", i18n.T(c, "appearance_effects"), "", look.Effects)
+			kit.SwitchRow(c, "effects", i18n.T(c, "appearance_effects"), "", bind(look.Effects, changed))
 			if look.WelcomeCompact != nil {
-				kit.SwitchRow(c, "welcome-compact", i18n.T(c, "appearance_welcome_compact"), i18n.T(c, "appearance_welcome_compact_detail"), look.WelcomeCompact)
+				kit.SwitchRow(c, "welcome-compact", i18n.T(c, "appearance_welcome_compact"), i18n.T(c, "appearance_welcome_compact_detail"), bind(look.WelcomeCompact, changed))
 			}
 		})
 	})
 	colorSchemes(c, look)
-	customBackground(c, look)
+	if bg := look.CustomBackground; bg != nil {
+		type backgroundKey struct {
+			file string
+			auto bool
+		}
+		ui.DynamicOn(func() backgroundKey { m.observe(); return backgroundKey{bg.File, bg.AutoDim} }, func(backgroundKey) { customBackground(c, look, m) })
+	}
 	transparency(c, look.Surfaces)
-	kit.Group(c, "packages", i18n.T(c, "appearance_packages"), "", func() {
-		// Checking for updates asks the network; importing reads a file.
-		kit.SecondaryBusy(c.Key("updates"), i18n.T(c, "plugins_check_updates"), look.Busy).OnClick(func() {
-			if look.Actions != nil && look.Actions.CheckUpdates != nil {
-				look.Actions.CheckUpdates()
-				return
-			}
-			appearanceNotice(c, look.Live)
-		})
-		label := i18n.T(c, "appearance_import")
-		kit.Primary(c.Key("import"), label, false).Children(func() { ui.Text(c, label).FontSize(kit.RowFont) }).OnClick(func() {
-			if look.Actions != nil && look.Actions.Import != nil {
-				look.Actions.Import()
-				return
-			}
-			appearanceNotice(c, look.Live)
-		})
-	}, func() {
-		cols := 3
-		if w, _ := c.Size(); w > 0 {
-			if w < 640 {
-				cols = 1
-			} else if w < 900 {
-				cols = 2
-			}
-		}
-		gallery := ui.Grid(c.Key("gallery")).Columns(cols).Gap(12).FillWidth()
-		d := ui.Local(gallery, themeDetails{}, func() themeDetails { return themeDetails{} })
-		d.live = look.Live
-		d.actions = look.Actions
-		gallery.Children(func() {
-			for _, pkg := range theme.Packages() {
-				themeCard(c, pkg, look, d)
-			}
-		})
-		details(c, d, look)
-		if pkg := d.removing; pkg != nil {
-			open := true
-			if Confirm(c, "remove-theme", &open, i18n.T(c, "appearance_uninstall"), i18n.T(c, "appearance_remove", "name", pkg.Name), i18n.T(c, "appearance_uninstall")) {
-				if d.actions != nil && d.actions.Uninstall != nil {
-					d.actions.Uninstall(pkg, func(ok bool) {
-						if ok && *look.Theme == pkg.ID {
-							apply(theme.Builtin, look)
-						}
-					})
+	ui.Dynamic(func() {
+		m.observe()
+		look.Actions = m.AppearanceActions
+		kit.Group(c, "packages", i18n.T(c, "appearance_packages"), "", func() {
+			// Checking for updates asks the network; importing reads a file.
+			kit.SecondaryBusy(c, i18n.T(c, "plugins_check_updates"), m.Busy[BusyThemes]).Key("updates").OnClick(func() {
+				if look.Actions != nil && look.Actions.CheckUpdates != nil {
+					look.Actions.CheckUpdates()
+					return
 				}
-				open = false
-			}
-			if !open {
-				d.removing = nil
-			}
-		}
-		if look.Actions != nil && look.Actions.Preview != nil {
-			imported := look.Actions.Preview
-			if imported.Open && imported.Package != nil {
-				if imported.details == nil {
-					imported.details = &themeDetails{pkg: imported.Package, open: true, importing: imported}
+				appearanceNotice(c, look.Live)
+			})
+			label := i18n.T(c, "appearance_import")
+			kit.Primary(c, label, false).Key("import").Children(func() { ui.Text(label).Style(style.FontSize(kit.RowFont)) }).OnClick(func() {
+				if look.Actions != nil && look.Actions.Import != nil {
+					look.Actions.Import()
+					return
 				}
-				details(c, imported.details, look)
-				imported.Open = imported.details.open
+				appearanceNotice(c, look.Live)
+			})
+		}, func() {
+			cols := 3
+			if w := c.Size().Get().Width; w > 0 {
+				if w < 640 {
+					cols = 1
+				} else if w < 900 {
+					cols = 2
+				}
 			}
-			if !imported.Open {
-				look.Actions.Preview = nil
+			gallery := ui.Box().Key("gallery").Style(style.Columns(style.Repeat(cols, style.Fr(1))), style.Gap(12), style.Width(style.Fill))
+			d := &m.view.theme
+			d.refresh = m.Refresh
+			d.live = look.Live
+			d.actions = look.Actions
+			gallery.Children(func() {
+				for _, pkg := range theme.Packages() {
+					themeCard(c, pkg, look, d)
+				}
+			})
+			details(c, d, look)
+			if pkg := d.removing; pkg != nil {
+				open := true
+				Confirm(c, "remove-theme", &open, i18n.T(c, "appearance_uninstall"), i18n.T(c, "appearance_remove", "name", pkg.Name), i18n.T(c, "appearance_uninstall"), func(yes bool) {
+					d.removing = nil
+					if !yes {
+						return
+					}
+					if d.actions != nil && d.actions.Uninstall != nil {
+						d.actions.Uninstall(pkg, func(ok bool) {
+							if ok && *look.Theme == pkg.ID {
+								apply(theme.Builtin, look)
+							}
+						})
+					}
+				})
 			}
-		}
+			if look.Actions != nil && look.Actions.Preview != nil {
+				imported := look.Actions.Preview
+				if imported.Open && imported.Package != nil {
+					if imported.details == nil {
+						imported.details = &themeDetails{pkg: imported.Package, open: true, importing: imported}
+					}
+					imported.details.refresh = m.Refresh
+					details(c, imported.details, look)
+					imported.Open = imported.details.open
+				}
+				if !imported.Open {
+					look.Actions.Preview = nil
+				}
+			}
+		})
 	})
 }
 
 // themeDetails is the theme whose details dialog shows, if any.
 type themeDetails struct {
+	refresh   func()
 	live      bool
 	actions   *AppearanceActions
 	removing  *theme.Package
@@ -193,60 +214,68 @@ func themeCard(c *ui.Context, pkg *theme.Package, look Look, d *themeDetails) {
 	p := theme.Of(c)
 	selected := theme.Find(*look.Theme) == pkg
 	title := name(c, pkg)
-	b := ui.ButtonBase(c.Key(pkg.ID)).Label(title).MinWidth(0).Radius(p.RadiusLg).Border(1, p.Border).Clip().
-		Cursor(ui.CursorPointer).AccessSelected(selected)
-	hovered := b.Hovered() || b.Pressed() || b.FocusWithin()
+	b := ui.ButtonBase().Key(pkg.ID).Label(title).Style(style.MinWidth(0), style.Radius(p.RadiusLg), style.BorderWidth(1), style.BorderColor(p.Border), style.Overflow(style.Clip), style.Cursor(style.CursorPointer)).AccessSelected(selected)
 	if selected {
-		b.Border(2, p.Primary)
-	} else if hovered {
-		b.Border(1, p.Foreground.Alpha(0.2))
+		b.Style(style.BorderWidth(2), style.BorderColor(p.Primary))
+	} else {
+		edge := style.BorderColor(p.Foreground.Alpha(.2))
+		b.Style(style.Hover(edge), style.Pressed(edge), style.FocusWithin(edge))
 	}
-	footerBg := p.Surface
-	if hovered {
-		footerBg = p.Hover.Over(p.Surface)
+	hover := ui.NewSignal(false)
+	b.OnHover(hover.Set)
+	footerBg := func() style.Color {
+		if hover.Get() || b.FocusWithin() {
+			return p.Hover.Over(p.Surface)
+		}
+		return p.Surface
 	}
 	b.Children(func() {
-		ui.Column(c).FillWidth().MinWidth(0).Children(func() {
+		ui.Column().Style(style.Width(style.Fill), style.MinWidth(0)).Children(func() {
 			ThemeMiniature(c, pkg, p.Dark)
-			ui.Row(c).FillWidth().Padding(10, 12).Gap(8).AlignItems(ui.Center).Background(footerBg).Children(func() {
-				ui.Text(c, title).FontSize(kit.RowFont).SingleLine().Ellipsis("…").Grow(1).Shrink(1).MinWidth(0).TextColor(p.SurfaceForeground)
+			ui.Row().Style(style.Width(style.Fill), style.Padding(10, 12), style.Gap(8), style.Align(style.Center), style.Background(footerBg)).Children(func() {
+				ui.Text(title).Style(style.FontSize(kit.RowFont), style.SingleLine(true), style.Ellipsis("…"), style.Grow(1), style.Shrink(1), style.MinWidth(0), style.TextColor(p.SurfaceForeground))
 				if selected {
-					ui.Icon(c, icons.CircleCheck).FontSize(16).TextColor(p.Primary).Label(i18n.T(c, "appearance_selected")).Shrink(0)
+					ui.Icon(icons.CircleCheck).Style(style.FontSize(16), style.TextColor(p.Primary)).Label(i18n.T(c, "appearance_selected")).Style(style.Shrink(0))
 				} else {
-					ui.Icon(c, icons.Palette).FontSize(16).TextColor(p.MutedForeground).Shrink(0)
+					ui.Icon(icons.Palette).Style(style.FontSize(16), style.TextColor(p.MutedForeground), style.Shrink(0))
 				}
 			})
 		})
-	}).OnClick(func() { apply(pkg, look) })
+	}).OnClick(func() { apply(pkg, look); d.refresh() })
 	installed := pkg != theme.Builtin
 	if d.live {
 		installed = d.actions != nil && d.actions.Installed != nil && d.actions.Installed(pkg.ID)
 	}
 	b.ContextMenu(func(m *ui.Menu) {
-		if m.Item(i18n.T(c, "appearance_select")).Checked(selected).Chosen() {
+		m.Item(i18n.T(c, "appearance_select")).Checked(selected).OnClick(func() {
+			defer d.refresh()
 			apply(pkg, look)
-		}
-		if m.Item(i18n.T(c, "appearance_details")).Disabled(pkg == theme.Builtin).Chosen() {
+		})
+		m.Item(i18n.T(c, "appearance_details")).Disabled(pkg == theme.Builtin).OnClick(func() {
+			defer d.refresh()
 			d.pkg, d.open, d.license = pkg, true, false
-		}
-		if m.Item(i18n.T(c, "appearance_homepage")).Disabled(pkg.Homepage == "").Chosen() {
+		})
+		m.Item(i18n.T(c, "appearance_homepage")).Disabled(pkg.Homepage == "").OnClick(func() {
+			defer d.refresh()
 			c.OpenURL(pkg.Homepage)
-		}
+		})
 		// Exporting writes a file and uninstalling removes the package.
-		if m.Item(i18n.T(c, "appearance_export")).Disabled(!installed).Chosen() {
+		m.Item(i18n.T(c, "appearance_export")).Disabled(!installed).OnClick(func() {
+			defer d.refresh()
 			if d.actions != nil && d.actions.Export != nil {
 				d.actions.Export(pkg)
 			} else {
 				appearanceNotice(c, d.live)
 			}
-		}
-		if m.Item(i18n.T(c, "appearance_uninstall")).Disabled(!installed).Chosen() {
+		})
+		m.Item(i18n.T(c, "appearance_uninstall")).Disabled(!installed).OnClick(func() {
+			defer d.refresh()
 			if d.actions != nil && d.actions.Uninstall != nil {
 				d.removing = pkg
 			} else {
 				appearanceNotice(c, d.live)
 			}
-		}
+		})
 	})
 }
 
@@ -259,25 +288,25 @@ func ThemeMiniature(c *ui.Context, pkg *theme.Package, dark bool) {
 	if art == nil {
 		art = t.Variant.Asset("background.content")
 	}
-	box := ui.Row(c).FillWidth().Height(ThemePreviewHeight).Background(t.Background).AlignItems(ui.Stretch).PassThrough()
+	box := ui.Row().Style(style.Width(style.Fill), style.Height(ThemePreviewHeight), style.Background(t.Background), style.Align(style.Stretch)).PassThrough(true)
 	art.BindPreview(box)
 	if art != nil {
 		box.Draw(func(pt *ui.Painter, r ui.Rect) { kit.PreviewPicture(pt, art, r) })
 	}
 	box.Children(func() {
-		ui.Column(c).Width(48).Padding(8).Gap(8).Background(t.Sidebar).Children(func() {
-			ui.Box(c).Size(12, 12).Radius(6).Background(t.Primary)
+		ui.Column().Style(style.Width(48), style.Padding(8), style.Gap(8), style.Background(t.Sidebar)).Children(func() {
+			ui.Box().Style(style.Size(12, 12), style.Radius(6), style.Background(t.Primary))
 			for range 3 {
-				ui.Box(c).FillWidth().Height(4).Background(t.Foreground.Alpha(0.12))
+				ui.Box().Style(style.Width(style.Fill), style.Height(4), style.Background(t.Foreground.Alpha(0.12)))
 			}
 		})
-		ui.Column(c).Grow(1).MinWidth(0).Padding(12).Gap(8).Children(func() {
-			ui.Box(c).Width(64).MaxWidthPercent(100).Height(8).Radius(4).Background(t.Foreground.Alpha(0.3))
-			ui.Box(c).FillWidth().Height(4).Background(t.Foreground.Alpha(0.1))
-			ui.Spacer(c)
-			ui.Row(c).Height(24).Padding(4).Radius(t.Radius).Background(t.Surface).Children(func() {
-				ui.Spacer(c)
-				ui.Box(c).Size(16, 16).Radius(8).Background(t.Primary)
+		ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Padding(12), style.Gap(8)).Children(func() {
+			ui.Box().Style(style.Width(64), style.MaxWidth(style.Percent(100)), style.Height(8), style.Radius(4), style.Background(t.Foreground.Alpha(0.3)))
+			ui.Box().Style(style.Width(style.Fill), style.Height(4), style.Background(t.Foreground.Alpha(0.1)))
+			ui.Spacer()
+			ui.Row().Style(style.Height(24), style.Padding(4), style.Radius(t.Radius), style.Background(t.Surface)).Children(func() {
+				ui.Spacer()
+				ui.Box().Style(style.Size(16, 16), style.Radius(8), style.Background(t.Primary))
 			})
 		})
 	})
@@ -295,31 +324,31 @@ func details(c *ui.Context, d *themeDetails, look Look) {
 	pkg := d.pkg
 	title := name(c, pkg)
 	w := min(width(c)-48, 640)
-	kit.Dialog(c.Key("theme-details"), &d.open, func() {
+	kit.Dialog(c, bind(&d.open, d.refresh), func(panel ui.Element) {
+		panel.Key("theme-details").Style(style.Width(w)).Label(title)
 		kit.DialogHeader(c, title)
-		kit.DialogBody(c.Key("body")).Shrink(1).MinHeight(0).Gap(16).Children(func() {
+		kit.DialogBody(c).Key("body").Style(style.Shrink(1), style.MinHeight(0), style.Gap(16)).Children(func() {
 			cols := 2
 			if w < 520 {
 				cols = 1
 			}
-			ui.Grid(c.Key("previews")).Columns(cols).Gap(12).FillWidth().Children(func() {
+			ui.Box().Key("previews").Style(style.Columns(style.Repeat(cols, style.Fr(1))), style.Gap(12), style.Width(style.Fill)).Children(func() {
 				for _, dark := range []bool{false, true} {
 					label := i18n.T(c, map[bool]string{false: "appearance_light", true: "appearance_dark"}[dark])
-					ui.Column(c.Key(dark)).MinWidth(0).Radius(p.RadiusLg).Border(1, p.Border).Clip().Children(func() {
+					ui.Column().Key(dark).Style(style.MinWidth(0), style.Radius(p.RadiusLg), style.BorderWidth(1), style.BorderColor(p.Border), style.Overflow(style.Clip)).Children(func() {
 						ThemeMiniature(c, pkg, dark)
-						ui.Text(c, label).FontSize(kit.RowFont).Padding(8, 12).TextColor(p.MutedForeground)
+						ui.Text(label).Style(style.FontSize(kit.RowFont), style.Padding(8, 12), style.TextColor(p.MutedForeground))
 					})
 				}
 			})
 			if pkg.Description != "" {
-				ui.Text(c, pkg.Description).FontSize(kit.RowFont).TextColor(p.MutedForeground)
+				ui.Text(pkg.Description).Style(style.FontSize(kit.RowFont), style.TextColor(p.MutedForeground))
 			}
 			kit.Group(c, "information", i18n.T(c, "appearance_information"), "", nil, func() {
 				kit.Card(c, func() {
 					info := func(key, label, value string) {
 						kit.Row(c, key, label, "", func() {
-							ui.Text(c, value).FontSize(kit.RowFont).Selectable().TextAlign(ui.End).MaxWidth((w - 88) * 0.55).
-								TextColor(p.MutedForeground)
+							ui.Text(value).Style(style.FontSize(kit.RowFont)).Selectable().Style(style.TextAlign(style.End), style.MaxWidth((w-88)*0.55), style.TextColor(p.MutedForeground))
 						})
 					}
 					info("author", i18n.T(c, "appearance_author"), pkg.License.Author)
@@ -332,24 +361,30 @@ func details(c *ui.Context, d *themeDetails, look Look) {
 				})
 			})
 			kit.Card(c, func() {
-				parts := ui.CollapsibleBase(c, &d.license)
-				parts.Trigger.FillWidth().MinHeight(48).Gap(12).Cursor(ui.CursorPointer).Children(func() {
-					ui.Text(c, i18n.T(c, "settings_license")).FontSize(kit.RowFont).TextColor(p.SurfaceForeground)
-					ui.Spacer(c)
+				expanded := bind(&d.license)
+				parts := ui.CollapsibleBase(expanded)
+				parts.Trigger.Style(style.Width(style.Fill), style.MinHeight(48), style.Gap(12), style.Cursor(style.CursorPointer)).Children(func() {
+					ui.Text(i18n.T(c, "settings_license")).Style(style.FontSize(kit.RowFont), style.TextColor(p.SurfaceForeground))
+					ui.Spacer()
 					if pkg.License.Name != "" {
-						ui.Text(c, pkg.License.Name).FontSize(kit.RowFont).TextColor(p.MutedForeground)
+						ui.Text(pkg.License.Name).Style(style.FontSize(kit.RowFont), style.TextColor(p.MutedForeground))
 					}
-					ui.Icon(c, icons.ChevronDown).FontSize(14).TextColor(p.MutedForeground).Rotate(-90 * (1 - parts.Progress()))
+					ui.Icon(icons.ChevronDown).Style(style.FontSize(14), style.TextColor(p.MutedForeground), style.Rotate(func() float32 {
+						if expanded.Get() {
+							return 0
+						}
+						return -90
+					}))
 				})
-				parts.Panel(func() {
-					ui.Text(c, pkg.License.Text).FontSize(kit.CaptionFont).Selectable().Padding(0, 0, 16, 0).TextColor(p.MutedForeground)
+				parts.Panel(func(ui.Element) {
+					ui.Text(pkg.License.Text).Style(style.FontSize(kit.CaptionFont)).Selectable().Style(style.Padding(0, 0, 16, 0), style.TextColor(p.MutedForeground))
 				})
 			})
 		})
 		kit.DialogFooter(c, func() {
-			kit.Secondary(c.Key("close"), i18n.T(c, "close")).OnClick(func() { d.open = false })
+			kit.Secondary(c, i18n.T(c, "close")).Key("close").OnClick(func() { d.open = false; d.refresh() })
 			if d.importing != nil {
-				kit.PrimaryBusy(c.Key("install"), i18n.T(c, "plugins_install"), false, d.importing.Pending).OnClick(func() {
+				kit.PrimaryBusy(c, i18n.T(c, "plugins_install"), false, d.importing.Pending).Key("install").OnClick(func() {
 					d.importing.Pending = true
 					d.importing.Install(func(ok bool) {
 						d.importing.Pending = false
@@ -360,10 +395,10 @@ func details(c *ui.Context, d *themeDetails, look Look) {
 				})
 			} else {
 				label := i18n.T(c, "appearance_select")
-				kit.Primary(c.Key("apply"), label, false).Children(func() { ui.Text(c, label).FontSize(kit.RowFont).SingleLine() }).OnClick(func() { apply(pkg, look) })
+				kit.Primary(c, label, false).Key("apply").Children(func() { ui.Text(label).Style(style.FontSize(kit.RowFont), style.SingleLine(true)) }).OnClick(func() { apply(pkg, look); d.refresh() })
 			}
 		})
-	}).Width(w).Label(title)
+	})
 }
 
 // transparency is the container's and the window's opacity as sliders of
@@ -379,11 +414,10 @@ func transparency(c *ui.Context, s *theme.Surfaces) {
 				title := i18n.T(c, row.key)
 				kit.WideRow(c, row.key, title, "", func() {
 					v := float64(1-*row.opacity) * 100 / 0.55
-					ui.Row(c).FillWidth().Gap(12).AlignItems(ui.Center).Children(func() {
-						if ui.Slider(c.Key("slider"), &v, 0, 100).Label(title).Grow(1).Shrink(1).MinWidth(0).Changed() {
-							*row.opacity = float32(1 - v*0.55/100)
-						}
-						ui.Textf(c, "%d%%", int(v+0.5)).FontSize(kit.RowFont).FontFeatures("tnum").Width(40).TextAlign(ui.End).TextColor(p.SurfaceForeground)
+					ui.Row().Style(style.Width(style.Fill), style.Gap(12), style.Align(style.Center)).Children(func() {
+						value := ui.NewSignal(v)
+						ui.Slider(value, 0, 100).Key("slider").Label(title).Style(style.Grow(1), style.Shrink(1), style.MinWidth(0)).OnChange(func() { v := value.Peek(); *row.opacity = float32(1 - v*0.55/100) })
+						ui.Text(func() string { return fmt.Sprintf("%d%%", int(value.Get()+0.5)) }).Style(style.FontSize(kit.RowFont), style.FontFeatures("tnum"), style.Width(40), style.TextAlign(style.End), style.TextColor(p.SurfaceForeground))
 					})
 				})
 			}
@@ -391,11 +425,10 @@ func transparency(c *ui.Context, s *theme.Surfaces) {
 			title := i18n.T(c, "appearance_blur")
 			kit.WideRow(c, "appearance_blur", title, "", func() {
 				v := float64(s.Blur) * 100
-				ui.Row(c).FillWidth().Gap(12).AlignItems(ui.Center).Children(func() {
-					if ui.Slider(c.Key("slider"), &v, 0, 100).Label(title).Grow(1).Shrink(1).MinWidth(0).Changed() {
-						s.Blur = float32(v / 100)
-					}
-					ui.Textf(c, "%d%%", int(v+0.5)).FontSize(kit.RowFont).FontFeatures("tnum").Width(40).TextAlign(ui.End).TextColor(p.SurfaceForeground)
+				ui.Row().Style(style.Width(style.Fill), style.Gap(12), style.Align(style.Center)).Children(func() {
+					value := ui.NewSignal(v)
+					ui.Slider(value, 0, 100).Key("slider").Label(title).Style(style.Grow(1), style.Shrink(1), style.MinWidth(0)).OnChange(func() { v := value.Peek(); s.Blur = float32(v / 100) })
+					ui.Text(func() string { return fmt.Sprintf("%d%%", int(value.Get()+0.5)) }).Style(style.FontSize(kit.RowFont), style.FontFeatures("tnum"), style.Width(40), style.TextAlign(style.End), style.TextColor(p.SurfaceForeground))
 				})
 			})
 		})
@@ -410,47 +443,47 @@ func colorSchemes(c *ui.Context, look Look) {
 	dark := p.Dark
 	kit.Group(c, "color-schemes", i18n.T(c, "appearance_color_schemes"), "", nil, func() {
 		const gap, minWidth = 18, 140
-		grid := ui.Grid(c.Key("scheme-grid")).Gap(gap).FillWidth()
+		grid := ui.Box().Key("scheme-grid").Style(style.Gap(gap), style.Width(style.Fill))
 		// The sidebar and zoom can leave only a fraction of the window for settings.
-		w := grid.LayoutBounds().W
-		if w == 0 {
-			w, _ = c.Size()
+		size := grid.Size()
+		selectedID := ui.NewSignal(*look.ColorScheme)
+		if look.Theme != nil && *look.Theme != "" {
+			selectedID.Set("")
 		}
-		cols := max(1, min(4, int((w+gap)/(minWidth+gap))))
-		grid.Columns(cols).Children(func() {
+		grid.Style(style.Columns(func() style.TrackList {
+			w := size.Get().Width
+			cols := max(1, min(4, int((w+gap)/(minWidth+gap))))
+			return style.Repeat(cols, style.Fr(1))
+		})).Children(func() {
 			for _, sc := range theme.ColorSchemes() {
 				scheme := sc
 				preview := theme.SchemeLook(scheme.ID, dark)
 				label := i18n.T(c, scheme.LabelKey)
-				selected := (look.Theme == nil || *look.Theme == "") && *look.ColorScheme == scheme.ID
-				tile := ui.ButtonBase(c.Key("scheme-" + scheme.ID)).Label(label).AccessSelected(selected).
-					FillWidth().MinWidth(0).Cursor(ui.CursorPointer)
+				selected := func() bool { return selectedID.Get() == scheme.ID }
+				tile := ui.ButtonBase().Key("scheme-" + scheme.ID).Label(label).AccessSelected(selected)
 				fill := p.Surface.Over(p.Background)
-				edge, weight := p.Foreground.Alpha(.075), float32(1)
-				if tile.Hovered() || tile.Pressed() {
-					fill = p.Hover.Over(fill)
-					edge = p.Foreground.Alpha(.18)
-				}
-				if selected {
-					edge, weight = p.Primary, 2
-				} else if tile.FocusVisible() {
-					edge, weight = p.Ring, 2
-				}
-				// The preview and its caption share one clipped button. A painted
-				// ring keeps both parts still on hover, focus and selection.
-				tile.Radius(p.RadiusLg).Clip().Background(fill).DrawOver(func(pt *ui.Painter, r ui.Rect) {
-					pt.Stroke(r, edge, p.RadiusLg, weight)
+				hover := ui.NewSignal(false)
+				tile.OnHover(hover.Set).Style(style.Width(style.Fill), style.MinWidth(0), style.Cursor(style.CursorPointer), style.Radius(p.RadiusLg), style.Overflow(style.Clip), style.Background(fill), style.Hover(style.Background(p.Hover.Over(fill))))
+				// Paint the selection ring inside the tile to avoid changing its geometry.
+				tile.DrawOver(func(pt *ui.Painter, r ui.Rect) {
+					edge, weight := p.Foreground.Alpha(.075), float32(1)
+					if selected() {
+						edge, weight = p.Primary, 2
+					} else if tile.FocusVisible() {
+						edge, weight = p.Ring, 2
+					} else if hover.Get() {
+						edge = p.Foreground.Alpha(.18)
+					}
+					pt.Border(r, edge, weight, p.RadiusLg)
 				}).Children(func() {
-					ui.Column(c).FillWidth().MinWidth(0).PassThrough().Children(func() {
-						ui.Box(c.Key("mini")).FillWidth().Height(96).Draw(func(pt *ui.Painter, bounds ui.Rect) {
+					ui.Column().Style(style.Width(style.Fill), style.MinWidth(0)).PassThrough(true).Children(func() {
+						ui.Box().Key("mini").Style(style.Width(style.Fill), style.Height(96)).Draw(func(pt *ui.Painter, bounds ui.Rect) {
 							drawSchemePreview(pt, bounds, preview)
 						})
-						ui.Row(c.Key("footer")).FillWidth().MinHeight(42).Padding(8, 12).Gap(6).AlignItems(ui.Center).Children(func() {
-							ui.Text(c, label).FontSize(kit.RowFont).SingleLine().Ellipsis("…").Grow(1).Shrink(1).MinWidth(0).TextColor(p.Foreground)
-							ui.Box(c).Size(16, 16).Shrink(0).Center().Children(func() {
-								if selected {
-									ui.Icon(c, icons.CircleCheck).FontSize(16).TextColor(p.Primary)
-								}
+						ui.Row().Key("footer").Style(style.Width(style.Fill), style.MinHeight(42), style.Padding(8, 12), style.Gap(6), style.Align(style.Center)).Children(func() {
+							ui.Text(label).Style(style.FontSize(kit.RowFont), style.SingleLine(true), style.Ellipsis("…"), style.Grow(1), style.Shrink(1), style.MinWidth(0), style.TextColor(p.Foreground))
+							ui.Box().Style(style.Size(16, 16), style.Shrink(0), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
+								ui.Show(selected, func() { ui.Icon(icons.CircleCheck).Style(style.FontSize(16), style.TextColor(p.Primary)) })
 							})
 						})
 					})
@@ -460,6 +493,7 @@ func colorSchemes(c *ui.Context, look Look) {
 						*look.Theme = ""
 					}
 					*look.ColorScheme = scheme.ID
+					selectedID.Set(scheme.ID)
 					if wasPackage && look.Surfaces != nil {
 						*look.Surfaces = theme.DefaultSurfaces
 					}
@@ -485,7 +519,7 @@ func drawSchemePreview(pt *ui.Painter, r ui.Rect, p *theme.Palette) {
 	pt.Shadow(pane, 7, 0, 1, 3, 0, p.Backdrop().Alpha(0.10))
 	pt.Fill(pane, p.Sidebar, 7)
 	if p.Dark {
-		pt.Stroke(pane, p.Tokens.TextBase.Alpha(.06), 7, .5)
+		pt.Border(pane, p.Tokens.TextBase.Alpha(.06), .5, 7)
 	}
 	x, w := pane.X+9, pane.W-18
 	pt.Fill(ui.Rect{X: x, Y: pane.Y + 11, W: w * 0.58, H: 5}, p.Foreground.Alpha(0.40), 3)
@@ -495,7 +529,7 @@ func drawSchemePreview(pt *ui.Painter, r ui.Rect, p *theme.Palette) {
 	pt.Fill(ui.Rect{X: x + w - 13, Y: input.Y + 4.5, W: 9, H: 9}, p.Primary, 4.5)
 }
 
-func customBackground(c *ui.Context, look Look) {
+func customBackground(c *ui.Context, look Look, m *Model) {
 	if look.CustomBackground == nil {
 		return
 	}
@@ -505,6 +539,7 @@ func customBackground(c *ui.Context, look Look) {
 	choose := func() {
 		if look.Actions != nil && look.Actions.ChooseBackground != nil {
 			look.Actions.ChooseBackground()
+			m.Refresh()
 			return
 		}
 		appearanceNotice(c, look.Live)
@@ -515,25 +550,24 @@ func customBackground(c *ui.Context, look Look) {
 	}
 	kit.Group(c, "custom-background", i18n.T(c, "appearance_background"), "", func() {
 		if hasImage {
-			kit.Secondary(c.Key("clear-bg"), i18n.T(c, "appearance_background_clear")).OnClick(func() {
+			kit.Secondary(c, i18n.T(c, "appearance_background_clear")).Key("clear-bg").OnClick(func() {
 				if look.Actions != nil && look.Actions.ClearBackground != nil {
 					look.Actions.ClearBackground()
+					m.Refresh()
 					return
 				}
 				bg.File = ""
+				m.Refresh()
 			})
 		}
-		kit.Secondary(c.Key("choose-bg"), i18n.T(c, chooseKey)).OnClick(choose)
+		kit.Secondary(c, i18n.T(c, chooseKey)).Key("choose-bg").OnClick(choose)
 	}, func() {
 		if !hasImage {
-			drop := ui.ButtonBase(c.Key("bg-empty")).Label(i18n.T(c, "appearance_background_choose")).FillWidth().Height(88).
-				Radius(p.RadiusLg).Border(1, kit.DashedBorder(p)).BorderStyle(ui.BorderDashed).Center().Gap(8).Cursor(ui.CursorPointer)
-			if drop.Hovered() {
-				drop.Background(p.Hover)
-			}
+			drop := ui.ButtonBase().Key("bg-empty").Label(i18n.T(c, "appearance_background_choose")).Style(style.Width(style.Fill), style.Height(88), style.Radius(p.RadiusLg), style.BorderWidth(1), style.BorderColor(kit.DashedBorder(p)), style.BorderStyle(style.Dashed), style.Align(style.Center), style.Justify(style.Center), style.Gap(8), style.Cursor(style.CursorPointer))
+			drop.Style(style.Hover(style.Background(p.Hover)))
 			drop.Children(func() {
-				ui.Icon(c, icons.Image).FontSize(18).TextColor(p.MutedForeground).Shrink(0)
-				ui.Text(c, i18n.T(c, "appearance_background_empty")).FontSize(kit.RowFont).TextColor(p.MutedForeground)
+				ui.Icon(icons.Image).Style(style.FontSize(18), style.TextColor(p.MutedForeground), style.Shrink(0))
+				ui.Text(i18n.T(c, "appearance_background_empty")).Style(style.FontSize(kit.RowFont), style.TextColor(p.MutedForeground))
 			}).OnClick(choose)
 			return
 		}
@@ -543,39 +577,37 @@ func customBackground(c *ui.Context, look Look) {
 			kit.Bleed(c, "bg-banner", func() {
 				if bmp != nil {
 					dark := p.Dark
-					ui.Box(c.Key("bg-preview")).Margin(0, -16).Height(112).Background(p.Background).Clip().Draw(func(pt *ui.Painter, r ui.Rect) {
+					ui.Box().Key("bg-preview").Style(style.Margin(0, -16), style.Height(112), style.Background(p.Background), style.Overflow(style.Clip)).Draw(func(pt *ui.Painter, r ui.Rect) {
 						kit.PaintCover(pt, bmp, r, norm.Opacity)
 						if dark && norm.AutoDim && norm.Dim > 0 {
-							pt.Fill(r, ui.Hex("#000000").Alpha(norm.Dim), 0)
+							pt.Fill(r, style.Hex("#000000").Alpha(norm.Dim), 0)
 						}
 					})
 				} else {
-					ui.Row(c.Key("bg-loading")).Margin(0, -16).Height(112).Background(p.Muted.Alpha(0.35)).Center().Gap(8).Children(func() {
-						ui.Icon(c, icons.Image).FontSize(20).TextColor(p.MutedForeground).Shrink(0)
+					ui.Row().Key("bg-loading").Style(style.Margin(0, -16), style.Height(112), style.Background(p.Muted.Alpha(0.35)), style.Align(style.Center), style.Justify(style.Center), style.Gap(8)).Children(func() {
+						ui.Icon(icons.Image).Style(style.FontSize(20), style.TextColor(p.MutedForeground), style.Shrink(0))
 					})
 				}
 			})
-			kit.SwitchRow(c, "bg-auto-dim", i18n.T(c, "appearance_background_auto_dim"), i18n.T(c, "appearance_background_auto_dim_detail"), &bg.AutoDim)
+			kit.SwitchRow(c, "bg-auto-dim", i18n.T(c, "appearance_background_auto_dim"), i18n.T(c, "appearance_background_auto_dim_detail"), bind(&bg.AutoDim, m.Refresh))
 			if bg.AutoDim {
 				dimTitle := i18n.T(c, "appearance_background_dim")
 				kit.WideRow(c, "bg-dim", dimTitle, "", func() {
 					v := float64(norm.Dim) * 100
-					ui.Row(c).FillWidth().Gap(12).AlignItems(ui.Center).Children(func() {
-						if ui.Slider(c.Key("slider"), &v, 0, 85).Label(dimTitle).Grow(1).Shrink(1).MinWidth(0).Changed() {
-							bg.Dim = float32(v / 100)
-						}
-						ui.Textf(c, "%d%%", int(v+0.5)).FontSize(kit.RowFont).FontFeatures("tnum").Width(40).TextAlign(ui.End).TextColor(p.SurfaceForeground)
+					ui.Row().Style(style.Width(style.Fill), style.Gap(12), style.Align(style.Center)).Children(func() {
+						value := ui.NewSignal(v)
+						ui.Slider(value, 0, 85).Key("slider").Label(dimTitle).Style(style.Grow(1), style.Shrink(1), style.MinWidth(0)).OnChange(func() { v := value.Peek(); bg.Dim = float32(v / 100) })
+						ui.Text(func() string { return fmt.Sprintf("%d%%", int(value.Get()+0.5)) }).Style(style.FontSize(kit.RowFont), style.FontFeatures("tnum"), style.Width(40), style.TextAlign(style.End), style.TextColor(p.SurfaceForeground))
 					})
 				})
 			}
 			opTitle := i18n.T(c, "appearance_background_opacity")
 			kit.WideRow(c, "bg-opacity", opTitle, "", func() {
 				v := float64(norm.Opacity) * 100
-				ui.Row(c).FillWidth().Gap(12).AlignItems(ui.Center).Children(func() {
-					if ui.Slider(c.Key("slider"), &v, 10, 100).Label(opTitle).Grow(1).Shrink(1).MinWidth(0).Changed() {
-						bg.Opacity = float32(v / 100)
-					}
-					ui.Textf(c, "%d%%", int(v+0.5)).FontSize(kit.RowFont).FontFeatures("tnum").Width(40).TextAlign(ui.End).TextColor(p.SurfaceForeground)
+				ui.Row().Style(style.Width(style.Fill), style.Gap(12), style.Align(style.Center)).Children(func() {
+					value := ui.NewSignal(v)
+					ui.Slider(value, 10, 100).Key("slider").Label(opTitle).Style(style.Grow(1), style.Shrink(1), style.MinWidth(0)).OnChange(func() { v := value.Peek(); bg.Opacity = float32(v / 100) })
+					ui.Text(func() string { return fmt.Sprintf("%d%%", int(value.Get()+0.5)) }).Style(style.FontSize(kit.RowFont), style.FontFeatures("tnum"), style.Width(40), style.TextAlign(style.End), style.TextColor(p.SurfaceForeground))
 				})
 			})
 		})

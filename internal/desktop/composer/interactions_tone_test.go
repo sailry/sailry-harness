@@ -1,11 +1,10 @@
-//go:build !mygo1
-
 package composer
 
 import (
 	"image/color"
 	"testing"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
@@ -38,10 +37,9 @@ func TestInteractionCapsuleTones(t *testing.T) {
 				s := New("local/model")
 				tt := uitest.New(func(c *ui.Context) {
 					theme.Apply(c, "", mode)
-					ui.Column(c).Fill().Padding(40).AlignItems(ui.Start).Background(theme.Of(c).Background).
-						Children(func() { tc.view(s, c) })
+					ui.Column().Style(style.Size(style.Fill), style.Padding(40), style.Align(style.Start), style.Background(theme.Of(c).Background)).Children(func() { tc.view(s, c) })
 				}, width, height, 1, "en", ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
-				capsule, ok := tt.Access(tc.label)
+				capsule, ok := tt.AccessNamed(tc.label)
 				if !ok {
 					t.Fatalf("capsule %q not drawn; texts=%v", tc.label, tt.Texts())
 				}

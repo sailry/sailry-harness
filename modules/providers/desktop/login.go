@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package desktop
 
 import (
@@ -17,6 +15,7 @@ func (m *Controller) ShowProviderAuthorization(node, id string, view *settings.A
 	m.loginFor = channelKey(node, id)
 	m.login = view
 	view.Open = true
+	m.updateLogin()
 }
 
 func (m *Controller) ProviderAuthorization() *settings.Authorization {
@@ -40,6 +39,7 @@ type loginWarning struct {
 // of the provider named title starts; proceed runs when they continue.
 func (m *Controller) WarnProviderAuthorization(title, text string, proceed, cancel func()) {
 	m.loginWarning = loginWarning{open: true, verb: "provider_reconnect", title: title, text: text, proceed: proceed, cancel: cancel}
+	m.updateLogin()
 }
 
 // configureProvider opens the add editor's form on a method. A method that
@@ -50,12 +50,15 @@ func (m *Controller) configureProvider(x preview.Method) {
 	e := &m.provider
 	if x.Warning == "" || x.Login != "" {
 		e.configure(x)
+		m.updateEditor()
 		return
 	}
 	generation := e.generation
+	defer m.updateLogin()
 	m.loginWarning = loginWarning{open: true, verb: "settings_add", title: x.Name, text: x.Warning, proceed: func() {
 		if e.open && e.generation == generation && e.editing == "" {
 			e.configure(x)
+			m.updateEditor()
 		}
 	}}
 }
@@ -65,6 +68,7 @@ func (m *Controller) configureProvider(x preview.Method) {
 func (m *Controller) chooseProvider(b *preview.Brand, methods []preview.Method) {
 	if len(methods) != 1 {
 		m.provider.choose(b, methods)
+		m.updateEditor()
 		return
 	}
 	m.provider.brand, m.provider.methods = b, methods
@@ -84,6 +88,7 @@ func (m *Controller) OpenProviderPreset(c *ui.Context, node, method, channel str
 			return false
 		}
 		m.query, m.family, m.revealed = "", ch.Brand, key
+		m.Refresh()
 		return true
 	}
 	for i := range m.Brands {
@@ -122,32 +127,40 @@ func (m *Controller) Picker(c *ui.Context, chosen, back func()) {
 
 // LoginDialog renders pending authorization, including sign-ins started outside settings.
 func (m *Controller) LoginDialog(c *ui.Context) {
-	view := m.ProviderAuthorization()
-	settings.AuthorizationDialog(c, "login", view, func() {
-		if ch := m.channel(m.loginFor); ch != nil {
-			channelTile(c, ch, 48)
-		}
-	}, view.Retry, func() {
-		if strings.TrimSpace(view.Pasted) == "" {
-			kit.Toast(c, kit.Failed, i18n.T(c, "provider_login_callback_required"))
-			return
-		}
-		if view.Submit != nil {
-			view.Submit(view.Pasted)
-		} else {
-			settings.PreviewNotice(c)
+	if m.loginUpdates == nil {
+		m.loginUpdates = ui.NewSignal(struct{}{})
+	}
+	ui.Dynamic(func() {
+		m.loginUpdates.Get()
+		view := m.ProviderAuthorization()
+		settings.AuthorizationDialog(c, "login", view, func() {
+			if ch := m.channel(m.loginFor); ch != nil {
+				channelTile(c, ch, 48)
+			}
+		}, view.Retry, func() {
+			if strings.TrimSpace(view.Pasted) == "" {
+				kit.Toast(c, kit.Failed, i18n.T(c, "provider_login_callback_required"))
+				return
+			}
+			if view.Submit != nil {
+				view.Submit(view.Pasted)
+			} else {
+				settings.PreviewNotice(c)
+			}
+		})
+		if w := &m.loginWarning; w.open {
+			proceed, cancel := w.proceed, w.cancel
+			settings.Confirm(c, "login-warning", &w.open, i18n.T(c, w.verb)+" "+w.title, w.text, i18n.T(c, "provider_login_continue"), func(confirmed bool) {
+				*w = loginWarning{}
+				if confirmed {
+					if proceed != nil {
+						proceed()
+					}
+				} else if cancel != nil {
+					cancel()
+				}
+				m.updateLogin()
+			})
 		}
 	})
-	if w := &m.loginWarning; w.open {
-		proceed, cancel := w.proceed, w.cancel
-		confirmed := settings.Confirm(c, "login-warning", &w.open, i18n.T(c, w.verb)+" "+w.title, w.text, i18n.T(c, "provider_login_continue"))
-		if confirmed && proceed != nil {
-			proceed()
-		} else if !w.open && cancel != nil {
-			cancel()
-		}
-		if !w.open {
-			*w = loginWarning{}
-		}
-	}
 }

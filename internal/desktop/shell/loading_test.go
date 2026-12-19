@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package shell
 
 import (
@@ -9,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/conversation"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
@@ -16,6 +15,7 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/preview"
 	"github.com/sailry/sailry-harness/internal/desktop/sidebar"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
+	"github.com/sailry/sailry-harness/internal/desktop/uitest"
 )
 
 // inkRows is the ink of each device row of img across r, from 6 DIPs above
@@ -97,20 +97,19 @@ func testLoadingMarks(t *testing.T) {
 		a.Settings.Model.DemoMode = true
 		// The marks are measured at 14, the size they were drawn for.
 		a.Settings.TextSize = 14
-		var font ui.Font
-		tt := ui.NewTesterWith(func(c *ui.Context) {
+		var font style.Attr
+		tt := uitest.New(func(c *ui.Context) {
 			a.View(c)
-			font = ui.Font{Family: c.Theme().Font, Size: c.Theme().FontSize}
-		}, 1280, 820, opaque)
-		tt.SetLocale("zh-CN")
-		tt.SetScale(2)
+			font = style.Of(style.Font(c.Theme().Font), style.FontSize(c.Theme().FontSize))
+		}, 1280, 820, 2, "zh-CN", opaque)
+		t.Cleanup(tt.Close)
 		tt.Frame()
 		tt.Advance(time.Second)
 		snapshot(t, tt, "loading-demo-"+name)
 		// Compare the baselines the platform renderer paints, including fallback
 		// fonts and its device-pixel snapping.
 		baseline := func(box ui.Rect, span ui.Span, scale float32) float64 {
-			line := ui.ShapeRichText([]ui.Span{span}, font, 0).Lines()[0]
+			line := ui.ShapeRichText([]ui.Span{span}, font, 0).Lines[0]
 			y := float64((box.Y + line.Baseline) * scale)
 			switch runtime.GOOS {
 			case "darwin":
@@ -129,12 +128,15 @@ func testLoadingMarks(t *testing.T) {
 		for _, cv := range a.Data.Unassigned {
 			if cv.Status != preview.Running {
 				a.Sidebar.Selected = cv.ID
+				a.Notify()
 				break
 			}
 		}
+		a.Notify()
 		tt.Frame()
 		r, ok := tt.Find(running)
 		a.Sidebar.Selected = selected
+		a.Notify()
 		tt.Frame()
 		if !ok || r.W != kit.BusySize || r.H != kit.BusySize || r.X < RailWidth+a.NavWidth-50 || r.X > RailWidth+a.NavWidth {
 			t.Fatalf("%s: the sidebar's loader: %+v, %v", name, r, ok)
@@ -194,6 +196,7 @@ func testLoadingMarks(t *testing.T) {
 			if pending == 0 {
 				t.Fatalf("%s: no pending call", name)
 			}
+			a.Notify()
 			for _, scale := range []float32{1, 2} {
 				tt.SetScale(scale)
 				// Find also returns rows laid out below the viewport.
@@ -208,7 +211,7 @@ func testLoadingMarks(t *testing.T) {
 					// The 16-DIP icon sits 8 DIPs before the label. Use the cap
 					// baseline rather than the fallback font's line height to keep
 					// the disclosure rail below the row out of the ink sample.
-					labelY := baseline(label, ui.Span{Text: r.label, Size: 14}, scale)
+					labelY := baseline(label, ui.Span{Text: r.label, Style: style.FontSize(14)}, scale)
 					centre := float32(labelY) - 5
 					// inkRows adds 6 DIPs on each side of this 4-DIP strip.
 					icon := inkMiddle(img, scale, ui.Rect{X: label.X - 24, Y: centre - 2, W: 16, H: 4})
@@ -223,7 +226,7 @@ func testLoadingMarks(t *testing.T) {
 						// their strokes distribute ink above and below it.
 						mono := inkMiddle(img, scale, detail)
 						off = max(off, math.Abs(mono-icon))
-						detailY := baseline(detail, ui.Span{Text: r.detail, Font: "monospace", Size: 14}, scale)
+						detailY := baseline(detail, ui.Span{Text: r.detail, Style: style.Of(style.Font("monospace"), style.FontSize(14))}, scale)
 						if labelY != detailY {
 							t.Errorf("%s, scale %v, %q: label baseline %.9f, detail %.9f", name, scale, r.label, labelY, detailY)
 						}
@@ -246,6 +249,7 @@ func testLoadingMarks(t *testing.T) {
 			key   string
 		}{{conversation.Thinking, "turn_thinking"}, {conversation.Generating, "turn_generating"}} {
 			reply.Phase = phase.phase
+			a.Notify()
 			a.Messages.List(cv.ID).ScrollToEnd()
 			tt.Frame()
 			tt.Advance(300 * time.Millisecond)
@@ -256,7 +260,7 @@ func testLoadingMarks(t *testing.T) {
 			}
 			// LevelSpan puts the 14-DIP text's baseline 5 DIPs below the mark's
 			// centre. The CJK fallback font's line-box centre is a different point.
-			middle := baseline(label, ui.Span{Text: text, Size: 14}, 2) - 5
+			middle := baseline(label, ui.Span{Text: text, Style: style.FontSize(14)}, 2) - 5
 			mark := false
 			var candidates []ui.Rect
 			for _, e := range tt.AccessAll() {
@@ -273,16 +277,17 @@ func testLoadingMarks(t *testing.T) {
 			snapshot(t, tt, "loading-"+phase.key+"-"+name)
 		}
 		reply.Blocks = kept
+		a.Notify()
 	}
 
 	// The sidebar alone: its loaders are all that moves.
 	d := preview.Demo("zh-CN", "local")
 	side := sidebar.New(d, preview.DemoStart)
-	tt := ui.NewTesterWith(func(c *ui.Context) {
+	tt := uitest.New(func(c *ui.Context) {
 		theme.Apply(c, "", theme.Dark)
-		ui.Column(c).Fill().Background(theme.Of(c).Sidebar).Children(func() { sidebar.View(c, side) })
-	}, NavWidth, 700, opaque)
-	tt.SetLocale("zh-CN")
+		ui.Column().Style(style.Size(style.Fill), style.Background(theme.Of(c).Sidebar)).Children(func() { sidebar.View(c, side) })
+	}, NavWidth, 700, 1, "zh-CN", opaque)
+	t.Cleanup(tt.Close)
 	settle := func() {
 		tt.Frame()
 		tt.Advance(time.Second)
@@ -293,13 +298,18 @@ func testLoadingMarks(t *testing.T) {
 		r, ok := tt.Find(running)
 		return ok && r.W == kit.BusySize && r.H == kit.BusySize && r.X > NavWidth-50
 	}
-	if !loader() || !tt.FramePending() {
-		t.Fatalf("the sidebar's running rows: loader %v, frame pending %v", loader(), tt.FramePending())
+	// Rate-limited animation schedules its next paint with a timer.
+	pending := func() bool {
+		d, ok := tt.NextTimer()
+		return tt.FrameRequested() || ok && d <= 67*time.Millisecond
+	}
+	if !loader() || !pending() {
+		t.Fatalf("the sidebar's running rows: loader %v, frame pending %v", loader(), pending())
 	}
 	tt.SetPreferences(ui.Preferences{ReduceMotion: true, ReduceTransparency: true})
 	settle()
-	if !loader() || tt.FramePending() {
-		t.Errorf("Reduce Motion: loader %v, frame pending %v", loader(), tt.FramePending())
+	if !loader() || pending() {
+		t.Errorf("Reduce Motion: loader %v, frame pending %v", loader(), pending())
 	}
 	tt.SetPreferences(opaque.Preferences)
 	for _, p := range d.Projects {
@@ -310,8 +320,9 @@ func testLoadingMarks(t *testing.T) {
 	for _, c := range d.Unassigned {
 		c.Status = preview.Idle
 	}
+	side.Refresh()
 	settle()
-	if _, ok := tt.Find(running); ok || tt.FramePending() {
-		t.Errorf("no session runs: loader %v, frame pending %v", ok, tt.FramePending())
+	if _, ok := tt.Find(running); ok || pending() {
+		t.Errorf("no session runs: loader %v, frame pending %v", ok, pending())
 	}
 }

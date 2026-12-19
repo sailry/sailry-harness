@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package kit
 
 import (
@@ -54,5 +52,5 @@ func Indicator(c *ui.Context, st Thinking, size float32) ui.Element {
 	case Waiting:
 		return waitingTrace(c, size, color)
 	}
-	return loading.Pulse(c, loading.Options{Paused: true, Size: size, Color: color})
+	return loading.Pulse(loading.Options{Paused: func() bool { return true }, Size: size, Color: color})
 }

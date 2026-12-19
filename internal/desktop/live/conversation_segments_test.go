@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package live
 
 import (
@@ -7,11 +5,13 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/client"
 	"github.com/sailry/sailry-harness/internal/desktop/conversation"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/kit"
+	"github.com/sailry/sailry-harness/internal/desktop/uitest"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
@@ -60,11 +60,11 @@ func TestConversationGuidanceKeepsRecordedPosition(t *testing.T) {
 	// Asset normalization must keep segment indices valid after enrichment.
 	sentAttachmentImages(turn)
 	view := conversation.New()
-	tester := ui.NewTesterWith(func(c *ui.Context) {
+	tester := uitest.New(func(c *ui.Context) {
 		kit.SetPreferences(c, kit.Preferences{})
-		ui.Column(c).Fill().Children(func() { conversation.View(c, view, "session", turns, &conversation.Session{}, referenceViewActions{}) })
-	}, 900, 1100, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true, ReduceTransparency: true}})
-	tester.SetLocale("en")
+		ui.Column().Style(style.Size(style.Fill)).Children(func() { conversation.View(c, view, "session", turns, &conversation.Session{}, referenceViewActions{}) })
+	}, 900, 1100, 1, "en", ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true, ReduceTransparency: true}})
+	defer tester.Close()
 	tester.Frame()
 	tester.Frame()
 	var bottom float32

@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package desktop
 
 import (
@@ -34,22 +32,26 @@ func TestBrowserConversationLinkOverridesSystemDefault(t *testing.T) {
 		},
 	})
 	target := shell.LinkTarget{Route: shell.LinkRoute{Kind: shell.LinkScheme, Name: "https"}, URL: address}
-	click := true
-	tester := ui.NewTester(func(c *ui.Context) {
-		if click {
-			click = false
+	var dispatch func()
+	tester := ui.NewTester(func() {
+		c := ui.Current()
+		dispatch = func() {
 			if handled, err := app.DispatchLink(c, target, shell.LinkActions{}); !handled || err != nil {
 				t.Fatalf("dispatch returned %v, %v", handled, err)
 			}
 		}
 	}, 320, 240)
+	t.Cleanup(tester.Close)
+	dispatch()
 	tester.Frame()
 	if !slices.Equal(navigated, []string{address}) || len(tester.OpenedURLs()) != 0 {
 		t.Fatalf("registered Browser: embedded %v, external %v", navigated, tester.OpenedURLs())
 	}
-	target.External, click = true, true
+	target.External = true
+	dispatch()
 	tester.Frame()
-	target.External, available, click = false, false, true
+	target.External, available = false, false
+	dispatch()
 	tester.Frame()
 	if len(navigated) != 1 || !slices.Equal(tester.OpenedURLs(), []string{address, address}) {
 		t.Fatalf("forced external and unavailable Browser: embedded %v, external %v", navigated, tester.OpenedURLs())
@@ -77,7 +79,8 @@ func TestBrowserConversationLinkReportsWindowRegistrationConflict(t *testing.T) 
 		t.Fatalf("binding did not report one conflict without invoking a handler: %v, calls %d/%d", reports, existing, browser)
 	}
 	clicked := false
-	tester := ui.NewTester(func(c *ui.Context) {
+	tester := ui.NewTester(func() {
+		c := ui.Current()
 		if clicked {
 			return
 		}
@@ -88,6 +91,7 @@ func TestBrowserConversationLinkReportsWindowRegistrationConflict(t *testing.T) 
 			}
 		}
 	}, 320, 240)
+	t.Cleanup(tester.Close)
 	tester.Frame()
 	if existing != 1 || browser != 1 || len(tester.OpenedURLs()) != 0 {
 		t.Fatalf("the conflict displaced the owner or affected the other scheme: calls %d/%d, external %v", existing, browser, tester.OpenedURLs())

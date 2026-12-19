@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package desktop
 
 import (
@@ -9,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/settings"
@@ -22,15 +21,17 @@ func TestRoleModelField(t *testing.T) {
 		t *testing.T
 	}
 	show := func(t *testing.T, view func(c *ui.Context)) window {
-		tt := ui.NewTesterWith(func(c *ui.Context) {
+		tt := ui.NewTesterWith(func() {
+			c := ui.Current()
 			i18n.Bind(c, testCatalog)
 			view(c)
 		}, 900, 700, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
+		t.Cleanup(tt.Close)
 		tt.SetLocale("en")
 		tt.Frame()
 		return window{tt, t}
 	}
-	click := func(w window, role ui.Role, name string) {
+	click := func(w window, role ui.AccessRole, name string) {
 		w.t.Helper()
 		var found []ui.AccessInfo
 		for _, x := range w.AccessAll() {
@@ -41,7 +42,7 @@ func TestRoleModelField(t *testing.T) {
 		if len(found) != 1 {
 			w.t.Fatalf("%d of %q: %q", len(found), name, w.Texts())
 		}
-		w.ClickAt(found[0].Bounds.X+found[0].Bounds.W/2, found[0].Bounds.Y+found[0].Bounds.H/2)
+		w.ClickAt(ui.Point{X: found[0].Bounds.X + found[0].Bounds.W/2, Y: found[0].Bounds.Y + found[0].Bounds.H/2})
 		w.Frame()
 		w.Advance(time.Second)
 	}
@@ -77,9 +78,9 @@ func TestRoleModelField(t *testing.T) {
 		t.Errorf("the popover names ids or no channel: %q", w.Texts())
 	}
 	// Filter to Anthropic brand so its models sit at the top of the list.
-	click(w, ui.RoleOption, ch.Name)
+	click(w, ui.RoleListItem, ch.Name)
 	// Another model starts from Auto and without the old one's features.
-	click(w, ui.RoleOption, x.Name)
+	click(w, ui.RoleListItem, x.Name)
 	if model != id || effort != "" || features != nil {
 		t.Fatalf("chose %q at %q with %v, want %q at Auto", model, effort, features, id)
 	}
@@ -99,8 +100,8 @@ func TestRoleModelField(t *testing.T) {
 		t.Errorf("Auto set %q at %q with %v", model, effort, features)
 	}
 	click(w, ui.RoleButton, "Model")
-	click(w, ui.RoleOption, ch.Name)
-	click(w, ui.RoleOption, follow)
+	click(w, ui.RoleListItem, ch.Name)
+	click(w, ui.RoleListItem, follow)
 	if model != "" || effort != "" || features != nil {
 		t.Errorf("following set %q at %q with %v", model, effort, features)
 	}
@@ -116,13 +117,15 @@ func TestRoleModelField(t *testing.T) {
 		suffix := map[theme.Mode]string{theme.Light: "light", theme.Dark: "dark"}[mode]
 		model, effort := id, x.Efforts[len(x.Efforts)-1]
 		var features map[string]string
-		tt := ui.NewTesterWith(func(c *ui.Context) {
+		tt := ui.NewTesterWith(func() {
+			c := ui.Current()
 			i18n.Bind(c, testCatalog)
 			theme.Apply(c, "", mode)
-			ui.Column(c).Fill().Padding(24).Background(theme.Of(c).Background).Children(func() {
+			ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(24), style.Background(theme.Of(c).Background)).Children(func() {
 				modelField(c, m, "model", "Model", "role_inherit", &model, &effort, &features)
 			})
 		}, 760, 560, ui.TesterOptions{Dark: mode == theme.Dark, Preferences: ui.Preferences{ReduceTransparency: true}})
+		t.Cleanup(tt.Close)
 		tt.SetLocale("en")
 		tt.SetScale(2)
 		tt.Frame()

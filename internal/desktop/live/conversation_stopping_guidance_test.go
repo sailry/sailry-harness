@@ -1,15 +1,15 @@
-//go:build !mygo1
-
 package live
 
 import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/composer"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
+	"github.com/sailry/sailry-harness/internal/desktop/uitest"
 	"github.com/sailry/sailry-harness/internal/link"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
@@ -53,31 +53,24 @@ func TestSendQueuedAfterStopChecksOriginalRequest(t *testing.T) {
 	transport.mu.Unlock()
 
 	comp := composer.New(cv.ID)
-	tester := ui.NewTesterWith(func(c *ui.Context) {
-		// NewTesterWith renders before SetLocale. Mount the English feed
-		// only once the window has the same locale as its prepared rows.
-		if c.Locale() != "en" {
-			return
-		}
+	tester := uitest.New(func(c *ui.Context) {
 		theme.Apply(c, "", theme.Light)
-		r.mu.Lock()
-		callbacks := r.queue
-		r.queue = nil
-		r.mu.Unlock()
-		for _, callback := range callbacks {
-			callback(c)
-		}
-		r.beginConversationFrame()
-		defer r.finishConversationFrame()
-		r.conversationSeen[session] = true
-		state, _ := r.conversationState(session)
-		r.projectWatchedConversation(c, cv, session, state)
 		actions := &conversationActions{r: r, c: c, cv: cv, comp: comp}
-		view := &composer.Context{Queue: cv.Queue, Activity: composer.Activity{Connected: true}}
-		r.projectComposerQueue(actions, view)
-		ui.Column(c).Fill().Justify(ui.End).Children(func() { composer.View(c, comp, view, actions) })
-	}, 840, 600, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true, ReduceTransparency: true}})
-	tester.SetLocale("en")
+		view := &composer.Context{}
+		r.App.BindSession(cv.ID, func() {
+			applyOverviewCallbacks(r, c)
+			r.beginConversationFrame()
+			defer r.finishConversationFrame()
+			r.conversationSeen[session] = true
+			state, _ := r.conversationState(session)
+			r.projectWatchedConversation(c, cv, session, state)
+			*view = composer.Context{Queue: cv.Queue, Activity: composer.Activity{Connected: true}}
+			r.projectComposerQueue(actions, view)
+			comp.Refresh(composer.QueuePart)
+		})
+		ui.Column().Style(style.Size(style.Fill), style.Justify(style.End)).Children(func() { composer.View(c, comp, view, actions) })
+	}, 840, 600, 1, "en", ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true, ReduceTransparency: true}})
+	defer tester.Close()
 	tester.Frame()
 	tester.Frame()
 	unfoldQueue(t, tester)
@@ -95,9 +88,10 @@ func TestSendQueuedAfterStopChecksOriginalRequest(t *testing.T) {
 			x, y := bounds.X+bounds.W/2, bounds.Y+bounds.H/2
 			if node.Role == ui.RoleButton && node.Name == i18n.In("en", "queue_send_now") && !node.Disabled &&
 				x >= row.X && x <= row.X+row.W && y >= row.Y && y <= row.Y+row.H {
-				tester.ClickAt(x, y)
+				tester.ClickAt(ui.Point{X: x, Y: y})
 				tester.Frame()
 				r.workers.Wait()
+				r.App.NotifySession(cv.ID)
 				tester.Frame()
 				return
 			}
@@ -139,6 +133,7 @@ func TestSendQueuedAfterStopChecksOriginalRequest(t *testing.T) {
 	released.Revision++
 	released.Guidance = nil
 	frame("queue", protocol.ConversationQueue{Revision: resumed.Revision + 1, Items: []protocol.ConversationPending{released, first}})
+	r.App.NotifySession(cv.ID)
 	tester.Frame()
 	pressChosen()
 	assertOriginal(2)
@@ -163,6 +158,7 @@ func TestSendQueuedAfterStopChecksOriginalRequest(t *testing.T) {
 	}}
 	deadline := time.After(5 * time.Second)
 	for cv.Session.Diagnostic == nil {
+		r.App.NotifySession(cv.ID)
 		tester.Frame()
 		if cv.Session.Diagnostic != nil {
 			break

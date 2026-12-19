@@ -1,11 +1,10 @@
-//go:build !mygo1
-
 package live
 
 import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"runtime/pprof"
 	"slices"
@@ -18,8 +17,10 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/client"
 	"github.com/sailry/sailry-harness/internal/desktop/composer"
+	"github.com/sailry/sailry-harness/internal/desktop/conversation"
 	"github.com/sailry/sailry-harness/internal/desktop/panel"
 	"github.com/sailry/sailry-harness/internal/desktop/preferences"
+	"github.com/sailry/sailry-harness/internal/desktop/uitest"
 	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
@@ -81,7 +82,7 @@ type childPanelRefs struct {
 	views     []weak.Pointer[viewmodel.Conversation]
 	composers []weak.Pointer[composer.State]
 	feeds     []weak.Pointer[conversationFeed]
-	layouts   []weak.Pointer[ui.ListState]
+	layouts   []weak.Pointer[conversation.TranscriptPosition]
 }
 
 func childPanelLive[T any](refs []weak.Pointer[T]) int {
@@ -133,8 +134,8 @@ func TestChildPanelStress(t *testing.T) {
 	prefs := app.Prefs()
 	prefs.NavOpen, prefs.PanelOpen, prefs.OverviewHidden = false, false, true
 	app.SetPrefs(prefs)
-	tester := ui.NewTesterWith(app.View, 1440, 880, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true, ReduceTransparency: true}})
-	tester.SetLocale("en")
+	tester := uitest.New(app.View, 1440, 880, 1, "en", ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true, ReduceTransparency: true}})
+	defer tester.Close()
 	frame := func() {
 		tester.Advance(time.Second / 60)
 		tester.Frame()
@@ -170,6 +171,19 @@ func TestChildPanelStress(t *testing.T) {
 		source.mu.Lock()
 		source.requests = nil
 		source.mu.Unlock()
+		// Tester stores every diagnostic since mount, unlike a real window.
+		// Release only diagnostic strings and account for the slice storage
+		// still held by the tester. Keep all app state live across the GCs.
+		var recorder uint64
+		if memoryStress {
+			for _, entries := range [][]string{tester.Untracked(), tester.OwnedWrites(), tester.StaticEffects(), tester.StoreWrites()} {
+				clear(entries)
+				recorder += uint64(cap(entries)) * uint64(reflect.TypeFor[string]().Size())
+			}
+			// Remakes returns a capacity-clipped slice. Count only its used
+			// records; the memory suite builds without the inspector.
+			recorder += uint64(len(tester.Remakes())) * uint64(reflect.TypeFor[ui.Remake]().Size())
+		}
 		runtime.GC()
 		runtime.GC()
 		var mem runtime.MemStats
@@ -186,7 +200,13 @@ func TestChildPanelStress(t *testing.T) {
 		if len(app.Panel.Tabs) == 0 && (views+composers+feeds+layouts != 0 || len(r.teams.childParents) != 0 || g > baselineG+4) {
 			t.Errorf("%s: closed children retained resources (baseline goroutines=%d)", label, baselineG)
 		}
-		return mem.HeapAlloc
+		if recorder > mem.HeapAlloc {
+			t.Fatalf("invalid tester storage: %d bytes for a %d-byte heap", recorder, mem.HeapAlloc)
+		}
+		if memoryStress {
+			t.Logf("%s: tester log storage=%d KiB, remaining heap=%d KiB", label, recorder>>10, (mem.HeapAlloc-recorder)>>10)
+		}
+		return mem.HeapAlloc - recorder
 	}
 	var closedHeap []uint64
 	for round := range rounds {
@@ -194,6 +214,7 @@ func TestChildPanelStress(t *testing.T) {
 		owner := parent.String()
 		children := source.conversations[parent].Page.Children
 		app.OpenConversation(owner)
+		r.App.Notify()
 		settle("parent", func() bool {
 			return app.PanelOwner() == owner && r.conversationCache[parent].state.Connected && len(app.Data.Find(owner).Turns) > 0
 		})
@@ -210,6 +231,7 @@ func TestChildPanelStress(t *testing.T) {
 			} else {
 				app.Panel.Show(tab)
 			}
+			app.Notify()
 			settle(marker, func() bool { return app.Panel.Active == tab && tester.HasText(marker) })
 			elapsed := time.Since(start)
 			cv, comp, feed := r.childConversations[id], app.DraftComposer(tab.ID), r.conversationFeeds[id]
@@ -233,11 +255,13 @@ func TestChildPanelStress(t *testing.T) {
 		// Park a populated strip and restore it without re-opening its tabs.
 		other := parents[(round+1)%len(parents)]
 		app.OpenConversation(other.String())
+		r.App.Notify()
 		settle("park", func() bool { return r.conversationCache[other].state.Connected && app.PanelOwner() == other.String() })
 		if len(app.Panel.Tabs) != 0 || len(app.ConversationTabs(owner)) != n || len(r.teams.childParents) != n || len(r.childConversations) != 0 {
 			t.Fatal("parked children leaked into another parent or lost their grants")
 		}
 		app.OpenConversation(owner)
+		r.App.Notify()
 		last := children[n-1].Run.Session
 		settle("restore", func() bool { return app.Panel.Active.ID == last.String() && tester.HasText(childPanelMarker(last)) })
 		track(last)
@@ -255,6 +279,7 @@ func TestChildPanelStress(t *testing.T) {
 			tab := panel.Tab{Kind: panel.Subagent, ID: child.Run.Session.String()}
 			start := time.Now()
 			app.Panel.Close(tab)
+			r.App.Notify()
 			frame()
 			closes = append(closes, time.Since(start))
 			if i == n-2 {

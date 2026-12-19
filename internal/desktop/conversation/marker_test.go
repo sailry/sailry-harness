@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package conversation_test
 
 import (
@@ -7,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	st "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/conversation"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
@@ -39,9 +38,10 @@ func TestContinuationMarker(t *testing.T) {
 			s := conversation.New()
 			sess := &conversation.Session{}
 			r := &recorder{}
-			tt := ui.NewTester(func(c *ui.Context) {
+			tt := ui.NewTester(func() {
+				c := ui.Current()
 				theme.Apply(c, "", theme.Dark)
-				ui.Column(c).Fill().Children(func() { conversation.View(c, s, "t", turns, sess, r) })
+				ui.Column().Style(st.Size(st.Fill)).Children(func() { conversation.View(c, s, "t", turns, sess, r) })
 			}, 1024, 1500)
 			tt.SetLocale(row.locale)
 			tt.Frame()
@@ -106,9 +106,10 @@ func TestOriginMarker(t *testing.T) {
 			s := conversation.New()
 			sess := &conversation.Session{}
 			r := &recorder{}
-			tt := ui.NewTester(func(c *ui.Context) {
+			tt := ui.NewTester(func() {
+				c := ui.Current()
 				theme.Apply(c, "", theme.Dark)
-				ui.Column(c).Fill().Children(func() { conversation.View(c, s, "origin-session", turns, sess, r) })
+				ui.Column().Style(st.Size(st.Fill)).Children(func() { conversation.View(c, s, "origin-session", turns, sess, r) })
 			}, 1024, 1200)
 			tt.SetLocale(row.locale)
 			tt.Frame()
@@ -142,9 +143,10 @@ func TestOriginMarkerDetailCollapsesAndExpandsOnClick(t *testing.T) {
 	s := conversation.New()
 	sess := &conversation.Session{}
 	r := &recorder{}
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		theme.Apply(c, "", theme.Dark)
-		ui.Column(c).Fill().Children(func() { conversation.View(c, s, "detail-session", turns, sess, r) })
+		ui.Column().Style(st.Size(st.Fill)).Children(func() { conversation.View(c, s, "detail-session", turns, sess, r) })
 	}, 1024, 900)
 	tt.SetLocale("zh-CN")
 	tt.Frame()

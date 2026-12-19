@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package live
 
 import (
@@ -11,6 +9,7 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/preferences"
 	"github.com/sailry/sailry-harness/internal/desktop/shell"
+	"github.com/sailry/sailry-harness/internal/desktop/uitest"
 	view "github.com/sailry/sailry-harness/internal/desktop/viewapi"
 	"github.com/sailry/sailry-harness/internal/link"
 	"github.com/sailry/sailry-harness/internal/protocol"
@@ -53,8 +52,12 @@ func TestTurnContextPopulatesHiddenContextWithoutPollutingMessageText(t *testing
 	if !mount.FillPrompt("给我讲一个赚钱的故事") {
 		t.Fatal("could not fill draft")
 	}
-	window := ui.NewTester(func(c *ui.Context) { r.drain(c); mount.RenderComposer(c) }, 700, 460)
-	window.SetLocale("en")
+	window := uitest.New(func(c *ui.Context) {
+		r.drain(c)
+		ui.OnCleanup(r.delivery.bind(c.Post, func(map[string]struct{}) { r.drain(c) }))
+		mount.RenderComposer(c)
+	}, 700, 460, 1, "en", ui.TesterOptions{})
+	defer window.Close()
 	window.Frame()
 	window.Frame()
 	click(t, window, ui.RoleButton, i18n.In("en", "send"))

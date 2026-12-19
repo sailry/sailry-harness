@@ -1,10 +1,9 @@
-//go:build !mygo1
-
 package conversation
 
 import (
 	"testing"
 
+	st "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
 )
@@ -102,8 +101,9 @@ func TestGroupedToolColorFollowsLastCallAndRetainsActiveState(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			var concise Call
 			kind := toolKindHead(toolKindRuns(test.run)[0])
-			var conciseColor, kindColor, failedRowColor, muted, danger ui.Color
-			tester := ui.NewTester(func(c *ui.Context) {
+			var conciseColor, kindColor, failedRowColor, muted, danger st.Color
+			tester := ui.NewTester(func() {
+				c := ui.Current()
 				theme.Apply(c, "", theme.Light)
 				p := theme.Of(c)
 				muted, danger = p.SecondaryInk(), p.Danger
@@ -144,7 +144,8 @@ func TestToolGroupKeepsEarlierFailureOnItsOwnRow(t *testing.T) {
 		{ID: "first", Name: "read_file", Label: "Read", Detail: "first.go", Failed: true, Output: &Output{Failure: "first read failed"}},
 		{ID: "last", Name: "read_file", Label: "Read", Detail: "last.go", Output: &Output{Text: "read successfully"}},
 	}
-	tester := ui.NewTester(func(c *ui.Context) {
+	tester := ui.NewTester(func() {
+		c := ui.Current()
 		theme.Apply(c, "", theme.Light)
 		state.detailedTools(c, calls)
 	}, 800, 360)
@@ -183,9 +184,10 @@ func TestCompactDisplayNeitherOpensRowsNorShowsReasoning(t *testing.T) {
 		}},
 		{Kind: TextBlock, Text: "Working"},
 	}}}}
-	tester := ui.NewTester(func(c *ui.Context) {
+	tester := ui.NewTester(func() {
+		c := ui.Current()
 		theme.Apply(c, "", theme.Light)
-		ui.Column(c).Fill().Children(func() { View(c, state, "session", turns, &Session{}, still{}) })
+		ui.Column().Style(st.Size(st.Fill)).Children(func() { View(c, state, "session", turns, &Session{}, still{}) })
 	}, 800, 500)
 	tester.SetLocale("en")
 	tester.SetPreferences(ui.Preferences{ReduceMotion: true})
@@ -216,9 +218,10 @@ func TestSettledRowsSayHitsAndLines(t *testing.T) {
 			{ID: "w", Name: "open", Label: "Open", Detail: "b.go", Lines: 40, Running: true, Standalone: true},
 		}},
 	}}}}
-	tester := ui.NewTester(func(c *ui.Context) {
+	tester := ui.NewTester(func() {
+		c := ui.Current()
 		theme.Apply(c, "", theme.Light)
-		ui.Column(c).Fill().Children(func() { View(c, state, "session", turns, &Session{}, still{}) })
+		ui.Column().Style(st.Size(st.Fill)).Children(func() { View(c, state, "session", turns, &Session{}, still{}) })
 	}, 800, 500)
 	tester.SetLocale("en")
 	tester.SetPreferences(ui.Preferences{ReduceMotion: true})
@@ -242,9 +245,10 @@ func TestDetailedDisplayCollapsesRunsLikeConciseAndExpandsOnClick(t *testing.T) 
 		}},
 		{Kind: TextBlock, Text: "Working"},
 	}}}}
-	tester := ui.NewTester(func(c *ui.Context) {
+	tester := ui.NewTester(func() {
+		c := ui.Current()
 		theme.Apply(c, "", theme.Light)
-		ui.Column(c).Fill().Children(func() { View(c, state, "session", turns, &Session{}, still{}) })
+		ui.Column().Style(st.Size(st.Fill)).Children(func() { View(c, state, "session", turns, &Session{}, still{}) })
 	}, 800, 600)
 	tester.SetLocale("en")
 	tester.SetPreferences(ui.Preferences{ReduceMotion: true})

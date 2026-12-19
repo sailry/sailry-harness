@@ -1,11 +1,10 @@
-//go:build !mygo1
-
 package composer
 
 import (
 	"slices"
 	"testing"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/kit"
@@ -38,7 +37,7 @@ func discussionComposer(t *testing.T, discussion bool, width int) (*ui.Tester, *
 	tt := uitest.Fast(func(c *ui.Context) {
 		theme.Apply(c, "", theme.Dark)
 		kit.SetPreferences(c, kit.Preferences{})
-		ui.Column(c).Fill().Justify(ui.End).Children(func() { View(c, state, ctx, actions) })
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Justify(style.End)).Children(func() { View(c, state, ctx, actions) })
 	}, width, 680, "en")
 	tt.Frame()
 	tt.Frame()
@@ -48,7 +47,7 @@ func discussionComposer(t *testing.T, discussion bool, width int) (*ui.Tester, *
 func discussionOptions(tt *ui.Tester) []string {
 	var options []string
 	for _, info := range tt.AccessAll() {
-		if info.Role == ui.RoleOption {
+		if info.Role == ui.RoleListItem {
 			options = append(options, info.Name)
 		}
 	}
@@ -98,13 +97,14 @@ func TestDiscussionOnlyComposerLocksExecution(t *testing.T) {
 				}
 			}
 			clickModelControl(t, tt, ui.RoleButton, "Lead model")
-			clickModelControl(t, tt, ui.RoleOption, "Other lead model")
+			clickModelControl(t, tt, ui.RoleListItem, "Other lead model")
 			if state.Model != "other-lead" || state.member != "" {
 				t.Fatalf("the discussion model did not change alone: model %q, member %q", state.Model, state.member)
 			}
 			if state.picker || state.settings {
 				// Close the popover so the draft takes the keys.
 				state.picker, state.settings = false, false
+				state.Refresh(ToolbarPart)
 				tt.Frame()
 			}
 			if err := tt.Click(i18n.In("en", "composer")); err != nil {
@@ -151,6 +151,7 @@ func TestHideModeControlsKeepsOtherComposerControls(t *testing.T) {
 	for _, width := range []int{760, 300} {
 		tt, state, ctx, actions := discussionComposer(t, false, width)
 		ctx.HideModeControls = true
+		state.Refresh(ToolbarPart)
 		tt.Frame()
 		if tt.HasText(mode) || tt.HasText(permission) {
 			t.Fatalf("width %d: hidden mode controls still show: %q", width, tt.Texts())
@@ -182,6 +183,7 @@ func TestHideModeControlsKeepsOtherComposerControls(t *testing.T) {
 				t.Fatalf("width %d: model popover show mode or permission: %q", width, tt.Texts())
 			}
 			state.picker = false
+			state.Refresh(ToolbarPart)
 			tt.Frame()
 		}
 		if err := tt.Click(i18n.In("en", "composer")); err != nil {
@@ -229,7 +231,7 @@ func TestDiscussionOnlyModelPopoverHasNoTeams(t *testing.T) {
 			}
 		}
 		clickModelControl(t, tt, ui.RoleButton, "Lead model")
-		clickModelControl(t, tt, ui.RoleOption, "Other lead model")
+		clickModelControl(t, tt, ui.RoleListItem, "Other lead model")
 		if state.Model != "other-lead" || state.MemberModels["reviewer"].Model != "role" {
 			t.Fatalf("width %d: the discussion model edited a member", width)
 		}
@@ -251,6 +253,7 @@ func TestPickerKeySyncsSlashCompactBeforeStaleNewSession(t *testing.T) {
 	uitest.Parallel(t)
 	tt, state, ctx, _ := discussionComposer(t, true, 760)
 	ctx.HideModelPicker = true
+	state.Refresh(ToolbarPart)
 	var newCount int
 	var compactFocuses []string
 	ctx.NewSession = func() { newCount++ }
@@ -305,6 +308,7 @@ func TestLongTaskStaysEnabledUntilSwitchedOff(t *testing.T) {
 			}
 			ctx.LongTaskMode = new(bool)
 			s.Mode = Code
+			s.Refresh(ToolbarPart)
 			tt.Frame()
 			tt.Frame()
 			clickModelControl(t, tt, ui.RoleButton, label)
@@ -330,6 +334,7 @@ func TestLongTaskStaysEnabledUntilSwitchedOff(t *testing.T) {
 			for i := range ctx.Models {
 				ctx.Models[i].NoTools = true
 			}
+			s.Refresh(ToolbarPart)
 			if s.deliverable(ctx) {
 				t.Fatal("model change silently downgraded the message")
 			}

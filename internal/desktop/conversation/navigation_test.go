@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package conversation_test
 
 import (
@@ -52,7 +50,7 @@ func TestNavigation(t *testing.T) {
 	// A press on the tick at 30% of the rail shows that turn.
 	y := r.Y + r.H*0.3 + 0.1
 	want := int((y - r.Y) / r.H * 1000)
-	tt.ClickAt(x, y)
+	tt.ClickAt(ui.Point{X: x, Y: y})
 	tt.Frame()
 	if first, _ := l.Visible(); first != want {
 		t.Fatalf("the press showed turn %d first, want %d", first, want)
@@ -60,7 +58,7 @@ func TestNavigation(t *testing.T) {
 	if !tt.HasText(cv.Turns[want].User) {
 		t.Errorf("turn %d is not shown", want)
 	}
-	tt.Move(600, 300) // off the rail: no hover widens the ticks
+	tt.MoveTo(ui.Point{X: 600, Y: 300}) // off the rail: no hover widens the ticks
 	tt.Frame()
 	if _, value = rail(t, tt); value != fmt.Sprintf("%d/1000", want+1) {
 		t.Errorf("after the press the rail reads %q, want %d/1000", value, want+1)
@@ -68,7 +66,7 @@ func TestNavigation(t *testing.T) {
 
 	// Scrolling up moves the current turn with the first one shown.
 	for range 30 {
-		tt.Scroll(600, 300, 0, -400)
+		tt.Scroll(ui.Point{X: 600, Y: 300}, 0, -400)
 	}
 	tt.Frame()
 	first, _ := l.Visible()
@@ -100,7 +98,7 @@ func TestNavigation(t *testing.T) {
 	t.Run("HidesNarrow", func(t *testing.T) {
 		_, _, tt := bigTester(t)
 		tt.SetLocale("en")
-		tt.SetSize(880, 760)
+		tt.Resize(880, 760)
 		tt.Frame()
 		if _, ok := tt.AccessByRole(ui.RoleSlider, "Message navigation"); ok {
 			t.Error("the rail shows at 880 DIPs")

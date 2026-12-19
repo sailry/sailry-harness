@@ -1,11 +1,10 @@
-//go:build !mygo1
-
 package settings
 
 import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
 	"github.com/sailry/sailry-harness/internal/desktop/uitest"
@@ -16,7 +15,7 @@ func TestModalListClipsRowFillsToFrame(t *testing.T) {
 		for _, titles := range [][]string{{"API key"}, {"Anthropic", "Compatible"}} {
 			tt := uitest.New(func(c *ui.Context) {
 				theme.Apply(c, "", mode)
-				ui.Column(c).Fill().Background(theme.Of(c).Background).Padding(16).Children(func() {
+				ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(theme.Of(c).Background), style.Padding(16)).Children(func() {
 					ModalList(c, "methods", "", "", "", len(titles), func() {
 						for i, title := range titles {
 							ListRow{Subtitle: "API key", Chevron: true, OnClick: func() {}}.Render(c, i, title)
@@ -24,7 +23,7 @@ func TestModalListClipsRowFillsToFrame(t *testing.T) {
 					}, nil)
 				})
 			}, 360, 180, 2, "en", uitest.Quiet)
-			tt.Move(1, 1)
+			tt.MoveTo(ui.Point{X: 1, Y: 1})
 			tt.Frame()
 			tt.Advance(time.Second)
 			idle := tt.Image()
@@ -52,11 +51,11 @@ func TestModalListClipsRowFillsToFrame(t *testing.T) {
 						}
 					}
 				}
-				tt.Move(x, y)
+				tt.MoveTo(ui.Point{X: x, Y: y})
 				check("hover")
-				tt.Press(x, y)
+				tt.Press(ui.Point{X: x, Y: y}, 0)
 				check("press")
-				tt.Release(x, y)
+				tt.Release(ui.Point{X: x, Y: y})
 			}
 		}
 	}

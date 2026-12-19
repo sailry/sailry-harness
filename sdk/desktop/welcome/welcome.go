@@ -1,15 +1,16 @@
-//go:build !mygo1
-
 package welcome
 
 import (
+	"slices"
+
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/sdk/desktop"
 	"github.com/sailry/sailry-harness/sdk/desktop/controls"
 	"github.com/sailry/sailry-harness/sdk/desktop/theme"
 )
 
-// Render can be called from a desktop.WithWelcome callback. It declines
+// Render mounts a welcome page around the host's composer. It declines
 // contexts that do not offer the native draft composer.
 func Render(c *ui.Context, w desktop.WelcomeContext, cfg Config) bool {
 	if w.RenderWithStarters == nil {
@@ -24,55 +25,102 @@ func Render(c *ui.Context, w desktop.WelcomeContext, cfg Config) bool {
 		pinned = nil
 	}
 	w.Targets = destinationsFor(targets, pinned)
-	scroll := ui.Scroll(c.Key("welcome")).Grow(1)
-	bounds := scroll.LayoutBounds()
-	width := min(bounds.W, 800)
-	scroll.Children(func() {
-		page := ui.Column(c).FillWidth().MaxWidth(800).MinHeight(bounds.H).Margin(0, ui.Auto)
-		if bounds.H <= 0 || width <= 0 {
-			page.Opacity(0)
-			c.Invalidate()
-			width = 800
+	scroll := ui.ScrollView().Key("welcome").Style(s.Grow(1), s.MinHeight(0), s.MinWidth(0))
+	size := scroll.Size()
+	width := ui.NewMemo(func() float32 {
+		if w := size.Get().Width; w > 0 {
+			return min(800, w)
 		}
-		page.Padding(30, 0).Justify(ui.Center).Children(func() {
+		return 800
+	})
+	scroll.Children(func() {
+		ui.Column().Style(s.Width(s.Fill), s.MaxWidth(800), s.Margin(0, s.AutoMargin), s.Padding(30, 0), s.Justify(s.Center),
+			s.MinHeight(func() float32 { return size.Get().Height }),
+			s.When(func() bool { bounds := size.Get(); return bounds.Width <= 0 || bounds.Height <= 0 }, s.Opacity(0)),
+		).Children(func() {
 			if cfg.Heading != nil {
-				cfg.Heading(c, width, w.Effects)
+				// The public heading callback takes a concrete width. Keep its
+				// resize boundary separate from the editor and the target scroller.
+				ui.DynamicOn(width.Get, func(wide float32) { cfg.Heading(c, wide, w.Effects) })
 			} else {
-				heading(c, width, cfg)
+				heading(c, width.Get, cfg)
 			}
-			var draw func(*ui.Context)
-			var height float32
-			if !w.Compact {
-				if cards := visibleCards(cfg.Cards, w, pinned); len(cards) > 0 {
-					draw = func(c *ui.Context) { fan(c, width-48, cards) }
-					height = fanHeight
+			composer(width.Get, w, cfg.Cards, pinned)
+			// Contacts may arrive after the editor has mounted. Update only the
+			// destination strip, keeping the draft, focus and starter cards intact.
+			catalog := ui.NewMemoFunc(func() []desktop.WelcomeTarget {
+				if cfg.Targets == nil && w.ReadTargets != nil {
+					return destinationsFor(w.ReadTargets(), pinned)
 				}
-			}
-			w.RenderWithStarters(height, draw)
-			if len(w.Targets) > 0 {
-				destinations(c, width, w, pinned)
-			} else if cfg.Empty != nil {
-				cfg.Empty(c)
-			}
+				return w.Targets
+			}, nil)
+			choices := ui.NewMemoFunc(catalog.Get, func(a, b []desktop.WelcomeTarget) bool {
+				return slices.EqualFunc(a, b, func(x, y desktop.WelcomeTarget) bool {
+					return x.ID == y.ID && x.Label == y.Label && x.Group == y.Group &&
+						x.AvatarKey == y.AvatarKey && (x.Avatar == nil) == (y.Avatar == nil)
+				})
+			})
+			ui.Dynamic(func() {
+				current := w
+				current.Targets = slices.Clone(choices.Get())
+				for i, target := range current.Targets {
+					// Actions can change without changing the visible tile.
+					current.Targets[i].Open = func() {
+						for _, latest := range catalog.Peek() {
+							if latest.ID == target.ID {
+								latest.Open()
+								return
+							}
+						}
+					}
+				}
+				if len(current.Targets) > 0 {
+					destinations(c, width.Get, current, pinned)
+				} else if cfg.Empty != nil {
+					cfg.Empty(c)
+				}
+			})
 		})
 	})
 	return true
 }
 
-func heading(c *ui.Context, width float32, cfg Config) {
+func composer(width func() float32, w desktop.WelcomeContext, cards []Card, pinned *desktop.WelcomeTarget) {
+	if w.Compact || len(cards) == 0 {
+		w.RenderWithStarters(0, nil)
+		return
+	}
+	// Only crossing between an empty and a nonempty fan changes the
+	// composer's reserved height. Other changes are local to the strip.
+	visible := ui.NewMemoFunc(func() []Card { return visibleCards(cards, w, pinned) }, nil)
+	ui.DynamicOn(func() bool { return len(visible.Get()) > 0 }, func(show bool) {
+		if !show {
+			w.RenderWithStarters(0, nil)
+			return
+		}
+		w.RenderWithStarters(fanHeight, func(c *ui.Context) {
+			ui.Dynamic(func() {
+				if list := visible.Get(); len(list) != 0 {
+					fan(c, func() float32 { return max(0, width()-48) }, list)
+				}
+			})
+		})
+	})
+}
+
+func heading(c *ui.Context, width func() float32, cfg Config) {
 	if cfg.Logo == nil && cfg.Title == "" && cfg.Subtitle == "" {
 		return
 	}
-	p := theme.Of(c)
-	ui.Column(c.Key("heading")).FillWidth().AlignItems(ui.Center).Gap(10).Children(func() {
+	ui.Column().Key("heading").Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(10)).Children(func() {
 		if cfg.Logo != nil {
-			ui.Icon(c, cfg.Logo).Size(48, 48).TextColor(p.Primary)
+			ui.Icon(cfg.Logo).Style(s.Size(48), s.TextColor(func() s.Color { return theme.Of(c).Primary }))
 		}
 		if cfg.Title != "" {
-			ui.Text(c, cfg.Title).FillWidth().TextAlign(ui.Center).FontSize(max(controls.RowFont, min(34, width/13))).TextColor(p.Foreground)
+			ui.Text(cfg.Title).Style(s.Width(s.Fill), s.TextAlign(s.Center), s.FontSize(func() float32 { return max(controls.RowFont, min(34, width()/13)) }), s.TextColor(func() s.Color { return theme.Of(c).Foreground }))
 		}
 		if cfg.Subtitle != "" {
-			ui.Text(c, cfg.Subtitle).FillWidth().TextAlign(ui.Center).FontSize(controls.RowFont).TextColor(p.SecondaryInk())
+			ui.Text(cfg.Subtitle).Style(s.Width(s.Fill), s.TextAlign(s.Center), s.FontSize(controls.RowFont), s.TextColor(func() s.Color { return theme.Of(c).SecondaryInk() }))
 		}
 	})
 }

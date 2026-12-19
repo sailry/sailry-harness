@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package live
 
 import (
@@ -10,6 +8,7 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/host"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/kit"
+	"github.com/sailry/sailry-harness/internal/desktop/uitest"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
@@ -27,7 +26,7 @@ func TestPluginMemoryGroup(t *testing.T) {
 		{name: "beta", kind: "callback", busy: true},
 		{name: "captured", kind: "model", bytes: bytes(128), at: at},
 	}
-	tester := ui.NewTester(func(c *ui.Context) {
+	tester := uitest.New(func(c *ui.Context) {
 		group := pluginMemoryGroup(c, map[string]string{"idle": "Idle", "alpha": "Alpha", "beta": "Beta"}, values, backend)
 		if len(group.Items) != 2 || group.Items[0].ID != "alpha" || group.Items[0].Label != "Alpha" || group.Items[0].Value != 1792 ||
 			group.Items[1].ID != "captured" || group.Items[1].Label != "captured" || group.Detail != host.Bytes(1920) {
@@ -46,7 +45,7 @@ func TestPluginMemoryGroup(t *testing.T) {
 		if same := memoryWithPlugins(base, kit.TreemapGroup{ID: "plugins"}); len(same) != 1 {
 			t.Fatalf("an empty plugins group was drawn: %+v", same)
 		}
-	}, 200, 200)
-	tester.SetLocale("en")
+	}, 200, 200, 1, "en", ui.TesterOptions{})
+	t.Cleanup(tester.Close)
 	tester.Frame()
 }

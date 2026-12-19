@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package composer
 
 type pluginEditState struct {
@@ -20,6 +18,6 @@ func (state *State) ReplacePluginCommandPrefix(end int, prefix string) bool {
 	shift := func(offset int) int { return max(offset-end, 0) + len([]rune(prefix)) }
 	selection := [2]int{shift(state.pluginEdit.selection[0]), shift(state.pluginEdit.selection[1])}
 	state.pluginEdit.pending = &selection
-	state.focus = true
+	state.Focus()
 	return true
 }

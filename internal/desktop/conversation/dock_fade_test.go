@@ -1,10 +1,9 @@
-//go:build !mygo1
-
 package conversation
 
 import (
 	"testing"
 
+	st "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
 )
@@ -12,15 +11,18 @@ import (
 func TestDockFade(t *testing.T) {
 	width, height := float32(320), float32(280)
 	const reserve = float32(100)
-	tester := ui.NewTester(func(c *ui.Context) {
-		ui.Box(c).Fill().Background(ui.RGB(255, 255, 255)).Children(func() {
-			list := ui.Box(c).Width(width).Height(height).Background(ui.RGB(255, 0, 0))
+	dims := ui.NewSignal([2]float32{width, height})
+	tester := ui.NewTester(func() {
+		c := ui.Current()
+		ui.Box().Style(st.Size(st.Fill), st.Background(st.RGB(255, 255, 255))).Children(func() {
+			list := ui.Box().Style(st.Width(func() float32 { return dims.Get()[0] }), st.Height(func() float32 { return dims.Get()[1] }), st.Background(st.RGB(255, 0, 0)))
 			fadeUnder(c, list, list.Bounds(), reserve, true)
 		})
 	}, 440, 360)
 	tester.Frame()
 	for _, size := range [][2]float32{{320, 280}, {240, 320}, {400, 300}} {
 		width, height = size[0], size[1]
+		dims.Set(size)
 		tester.Frame()
 		image := tester.Image()
 		end := height - reserve
@@ -46,16 +48,17 @@ func TestDockFade(t *testing.T) {
 	t.Run("fractional placement preserves sharp content", func(t *testing.T) {
 		for _, scale := range []float32{1, 1.5, 2} {
 			show := func(masked bool) *ui.Tester {
-				tester := ui.NewTester(func(c *ui.Context) {
-					ui.Box(c).Fill().Background(ui.RGB(255, 255, 255)).Children(func() {
-						list := ui.Row(c).Absolute().Left(10.3).Top(7.2).Width(320.35).Height(280.6)
+				tester := ui.NewTester(func() {
+					c := ui.Current()
+					ui.Box().Style(st.Size(st.Fill), st.Background(st.RGB(255, 255, 255))).Children(func() {
+						list := ui.Row().Style(st.Position(st.Absolute), st.Left(10.3), st.Top(7.2), st.Width(320.35)).Style(st.Height(280.6))
 						list.Children(func() {
 							for i := range 321 {
-								color := ui.RGB(255, 0, 0)
+								color := st.RGB(255, 0, 0)
 								if i%2 == 0 {
-									color = ui.RGB(0, 0, 255)
+									color = st.RGB(0, 0, 255)
 								}
-								ui.Box(c).Width(1).Shrink(0).FillHeight().Background(color)
+								ui.Box().Style(st.Width(1), st.Shrink(0), st.Height(st.Fill), st.Background(color))
 							}
 						})
 						if masked {
@@ -89,19 +92,24 @@ func TestHistoryHeaderFade(t *testing.T) {
 		for _, scheme := range []string{"", "nord"} {
 			for _, scale := range []float32{1, 1.5, 2} {
 				scrolled := false
-				tt := ui.NewTester(func(c *ui.Context) {
+				motion := ui.NewSignal(false)
+				tt := ui.NewTester(func() {
+					c := ui.Current()
 					theme.ApplyWithScheme(c, "", scheme, mode)
 					palette := theme.Of(c)
-					ui.Row(c).Fill().Background(palette.Sidebar).Children(func() {
+					ui.Row().Style(st.Size(st.Fill), st.Background(palette.Sidebar)).Children(func() {
 						for _, reserve := range []float32{0, 20} {
-							row := ui.Box(c).Size(width, 120).Background(palette.Foreground)
-							fadeUnder(c, row, row.Bounds(), reserve, scrolled)
+							ui.DynamicOn(motion.Get, func(scrolled bool) {
+								row := ui.Box().Style(st.Size(width, 120), st.Background(palette.Foreground))
+								fadeUnder(c, row, row.Bounds(), reserve, scrolled)
+							})
 						}
 					})
 				}, 2*width, 120)
 				tt.SetScale(scale)
 				for _, moved := range []bool{false, true, false} {
 					scrolled = moved
+					motion.Set(moved)
 					tt.Frame()
 					img := tt.Image()
 					full := img.RGBAAt(8, int(30*scale))

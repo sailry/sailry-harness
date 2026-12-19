@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package plugins
 
 import (
@@ -8,6 +6,7 @@ import (
 	"image"
 	"strconv"
 
+	sty "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/kaptinlin/jsonpointer"
 	"rsc.io/qr"
@@ -24,35 +23,35 @@ type cardQrCache struct {
 func (host *CardHost) renderQr(view *ui.Context, _ NativeElement, _ func(), _ func(CallbackRef, json.RawMessage)) (ui.Element, error) {
 	declaration := host.binding.Declaration.Capabilities.Qr
 	if host.ctx.Err() != nil || declaration == nil {
-		return ui.Box(view).Size(0, 0), nil
+		return ui.Box().Style(sty.Size(0)), nil
 	}
 	state := host.State()
 	var props any
 	if json.Unmarshal(state.Props, &props) != nil {
-		return ui.Box(view).Size(0, 0), nil
+		return ui.Box().Style(sty.Size(0)), nil
 	}
 	if declaration.ExpiresAt != nil {
 		if expiry, err := jsonpointer.Value(props, *declaration.ExpiresAt); err == nil {
 			if milliseconds, valid := expiry.(float64); valid && milliseconds <= float64(host.binding.Clock.Now().UnixMilli()) {
-				return ui.Box(view).Size(0, 0), nil
+				return ui.Box().Style(sty.Size(0)), nil
 			}
 		}
 	}
 	value, err := jsonpointer.Value(props, declaration.Payload)
 	payload, valid := value.(string)
 	if err != nil || !valid || len(payload) == 0 || len(payload) > CardMaxQrBytes {
-		return ui.Box(view).Size(0, 0), nil
+		return ui.Box().Style(sty.Size(0)), nil
 	}
 	host.mu.Lock()
 	defer host.mu.Unlock()
 	if host.qr.image == nil || host.qr.payload != payload {
 		cached, err := encodeCardQr(payload)
 		if err != nil {
-			return ui.Box(view).Size(0, 0), nil
+			return ui.Box().Style(sty.Size(0)), nil
 		}
 		host.qr = cached
 	}
-	return ui.Image(view.Key(strconv.Itoa(host.qr.width)), host.qr.image).Size(float32(host.qr.width), float32(host.qr.width)).MaxWidthPercent(100).Fit(ui.Contain), nil
+	return ui.Image(host.qr.image).Fit(ui.Contain).Element.Key(strconv.Itoa(host.qr.width)).Style(sty.Size(float32(host.qr.width)), sty.MaxWidth(sty.Percent(100))), nil
 }
 
 func encodeCardQr(payload string) (cardQrCache, error) {

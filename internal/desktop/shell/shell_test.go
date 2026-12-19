@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package shell
 
 import (
@@ -35,9 +33,14 @@ var TestHarnessAssembly func() Assembly
 
 func newTester(t *testing.T) (*App, *ui.Tester) {
 	t.Helper()
+	return newTesterLocale(t, "en")
+}
+
+func newTesterLocale(t *testing.T, locale string) (*App, *ui.Tester) {
+	t.Helper()
 	a := NewWithAssembly(preview.Load(), TestHarnessAssembly())
-	tt := ui.NewTesterWith(a.View, 1280, 820, opaque)
-	tt.SetLocale("en")
+	tt := uitest.New(a.View, 1280, 820, 1, locale, opaque)
+	t.Cleanup(tt.Close)
 	tt.Frame()
 	return a, tt
 }
@@ -51,6 +54,7 @@ func newFastTester(t *testing.T) (*App, *ui.Tester) {
 	}
 	a := NewWithAssembly(preview.Load(), TestHarnessAssembly())
 	tt := uitest.Fast(a.View, 1280, 820, "en")
+	t.Cleanup(tt.Close)
 	return a, tt
 }
 
@@ -63,7 +67,7 @@ func clickTree(t *testing.T, tt *ui.Tester, label string) {
 		t.Fatalf("no tree row %q", label)
 	}
 	b := e.Bounds
-	tt.ClickAt(b.X+b.W/2, b.Y+b.H/2)
+	tt.ClickAt(ui.Point{X: b.X + b.W/2, Y: b.Y + b.H/2})
 }
 
 // codeHas reports whether an editor or diff side labelled label shows s.
@@ -89,10 +93,10 @@ func click(t *testing.T, tt *ui.Tester, label string) {
 // buttons, past texts of the same name elsewhere in the window.
 func clickItem(t *testing.T, tt *ui.Tester, name string) {
 	t.Helper()
-	for _, role := range []ui.Role{ui.RoleMenuItem, ui.RoleMenuItemCheckBox, ui.RoleMenuItemRadio, ui.RoleMenuButton} {
+	for _, role := range []ui.AccessRole{ui.RoleMenuItem, ui.RoleMenuItemCheckBox, ui.RoleMenuItemRadio, ui.RoleMenuButton} {
 		if info, ok := tt.AccessByRole(role, name); ok {
 			b := info.Bounds
-			tt.ClickAt(b.X+b.W/2, b.Y+b.H/2)
+			tt.ClickAt(ui.Point{X: b.X + b.W/2, Y: b.Y + b.H/2})
 			return
 		}
 	}
@@ -130,10 +134,14 @@ func testSidebarOpensConversation(t *testing.T) {
 	if !tt.HasText(cv.Turns[len(cv.Turns)-1].User) {
 		t.Errorf("the transcript of %q is not shown: %q", cv.Title, tt.Texts())
 	}
-	// A selected button reads as pressed.
-	if info, ok := tt.AccessByRole(ui.RoleButton, cv.Title); !ok || !info.Checked {
-		t.Errorf("the row is not selected for assistive technology: %+v", info)
+	// The header tab has the same title. Check the sidebar row itself.
+	rows := sidebarNamed(tt, cv.Title)
+	for _, info := range rows {
+		if info.Role == ui.RoleButton && info.Selected && !info.Offscreen {
+			return
+		}
 	}
+	t.Errorf("the sidebar row is not selected for assistive technology: %+v", rows)
 }
 
 func testSidebarShowMore(t *testing.T) {
@@ -154,14 +162,14 @@ func testSidebarShowMore(t *testing.T) {
 		}
 	}
 	y := viewport.Y + viewport.H/2
-	tt.Scroll(viewport.X+viewport.W/2, y, 0, more.Bounds.Y-y)
+	tt.Scroll(ui.Point{X: viewport.X + viewport.W/2, Y: y}, 0, more.Bounds.Y-y)
 	tt.Frame()
 	for _, info := range tt.AccessAll() {
 		if info.Role == ui.RoleButton && info.Name == "Show more" && info.Bounds.X >= RailWidth && info.Bounds.X < RailWidth+NavWidth {
 			more = info
 		}
 	}
-	tt.ClickAt(more.Bounds.X+more.Bounds.W/2, more.Bounds.Y+more.Bounds.H/2)
+	tt.ClickAt(ui.Point{X: more.Bounds.X + more.Bounds.W/2, Y: more.Bounds.Y + more.Bounds.H/2})
 	tt.Frame()
 	if !tt.HasText(hidden) || !tt.HasText("Show less") {
 		t.Errorf("Show more did not show the rest: %q", tt.Texts())
@@ -177,7 +185,7 @@ func clickButton(t *testing.T, tt *ui.Tester, name string) {
 		t.Fatalf("no button %q: %q", name, tt.Texts())
 	}
 	b := info.Bounds
-	tt.ClickAt(b.X+b.W/2, b.Y+b.H/2)
+	tt.ClickAt(ui.Point{X: b.X + b.W/2, Y: b.Y + b.H/2})
 }
 
 func TestComposerSend(t *testing.T) {
@@ -360,11 +368,11 @@ func TestModelPickerAndEffort(t *testing.T) {
 	clickButton(t, tt, "Claude Opus 5.5") // the panel's model, which opens the list
 	clickOption := func(name string) {
 		t.Helper()
-		row, ok := tt.AccessByRole(ui.RoleOption, name)
+		row, ok := tt.AccessByRole(ui.RoleListItem, name)
 		if !ok {
 			t.Fatalf("no option %q: %q", name, tt.Texts())
 		}
-		tt.ClickAt(row.Bounds.X+row.Bounds.W/2, row.Bounds.Y+row.Bounds.H/2)
+		tt.ClickAt(ui.Point{X: row.Bounds.X + row.Bounds.W/2, Y: row.Bounds.Y + row.Bounds.H/2})
 		tt.Frame()
 	}
 	clickOption(i18n.In("en", "provider_openai"))
@@ -378,7 +386,7 @@ func TestModelPickerAndEffort(t *testing.T) {
 	if !ok {
 		t.Fatalf("no effort option high beside the model list: %q", tt.Texts())
 	}
-	tt.ClickAt(high.Bounds.X+high.Bounds.W/2, high.Bounds.Y+high.Bounds.H/2)
+	tt.ClickAt(ui.Point{X: high.Bounds.X + high.Bounds.W/2, Y: high.Bounds.Y + high.Bounds.H/2})
 	tt.Frame()
 	if comp.Model != "gpt-5.2" {
 		t.Fatalf("model %q", comp.Model)
@@ -403,7 +411,7 @@ func TestModelPickerAndEffort(t *testing.T) {
 	// The brand strip names each family by its brand's mark.
 	clickButton(t, tt, "Claude Haiku 5.5")
 	for _, family := range []string{"provider_anthropic", "provider_openai", "provider_gemini"} {
-		if _, ok := tt.AccessByRole(ui.RoleOption, i18n.In("en", family)); !ok {
+		if _, ok := tt.AccessByRole(ui.RoleListItem, i18n.In("en", family)); !ok {
 			t.Errorf("the brand strip lacks %q", family)
 		}
 	}
@@ -463,6 +471,8 @@ func TestSettingsNavigation(t *testing.T) {
 	}
 	snapshot(t, tt, "plugins-light")
 	// A plugin's switch turns it off.
+	// The responsive grid measures the page before laying out the cards.
+	tt.Frame()
 	plugin := &a.Settings.Packages[0]
 	sw, ok := tt.AccessByRole(ui.RoleSwitch, i18n.In("en", "plugins_enabled")+" "+plugin.Name)
 	if !ok || !sw.Checked {
@@ -481,6 +491,7 @@ func TestSettingsNavigation(t *testing.T) {
 		t.Errorf("disabled plugins: %q", tt.Texts())
 	}
 	click(t, tt, i18n.In("en", "settings_filter_all"))
+	tt.Frame()
 	// Without a card selected the fold toggle has nothing to show. A card
 	// opens the plugin's titled details in the right card. The toggle shuts them.
 	if fold, ok := headerButton(tt, i18n.In("en", "details")); !ok || !fold.Disabled {
@@ -511,6 +522,7 @@ func TestSettingsNavigation(t *testing.T) {
 	// The details close with their page however it is left: Settings does
 	// not come back with them, by its key or by the rail.
 	for _, open := range []func(){func() { tt.Key(ui.Cmd, ui.KeyComma) }, func() { clickButton(t, tt, i18n.In("en", "settings")) }} {
+		settle(tt)
 		click(t, tt, plugin.Description)
 		tt.Advance(time.Second)
 		if a.Settings.Details == nil {
@@ -554,6 +566,7 @@ func TestThemeSwitch(t *testing.T) {
 	}
 	// System follows the desktop.
 	a.Mode = theme.System
+	a.Notify()
 	tt.SetDark(true)
 	tt.Frame()
 	if bg() == light {
@@ -563,8 +576,8 @@ func TestThemeSwitch(t *testing.T) {
 
 func TestChinese(t *testing.T) {
 	a := New(preview.Load())
-	tt := ui.NewTesterWith(a.View, 1280, 820, opaque)
-	tt.SetLocale("zh-CN")
+	tt := uitest.New(a.View, 1280, 820, 1, "zh-CN", opaque)
+	t.Cleanup(tt.Close)
 	tt.Frame()
 	for _, want := range []string{i18n.In("zh-CN", "conversation"), i18n.In("zh-CN", "preview")} {
 		if !tt.HasText(want) {
@@ -579,6 +592,7 @@ func newChat(t *testing.T, a *App, tt *ui.Tester) *preview.Conversation {
 	t.Helper()
 	before := a.Sidebar.Selected
 	a.Sidebar.NewSession(a.Data.Projects[0])
+	a.Notify()
 	tt.Frame()
 	cv := a.Data.Find(a.Sidebar.Selected)
 	if cv == nil || cv.ID == before || len(cv.Turns) != 0 {
@@ -644,6 +658,7 @@ func TestThemePackages(t *testing.T) {
 			name := fmt.Sprintf("%s-%d", pkg.ID, mode)
 			a, tt := newTester(t)
 			a.Theme, a.Mode = pkg.ID, mode
+			a.Notify()
 			tt.Frame()
 			snapshot(t, tt, "theme-"+name)
 			sum := fmt.Sprintf("%x", sha256.Sum256(tt.Image().Pix))
@@ -688,11 +703,11 @@ func TestAppearancePackages(t *testing.T) {
 	if !ok {
 		t.Fatalf("no effects switch: %q", tt.Texts())
 	}
-	tt.ClickAt(info.Bounds.X+info.Bounds.W/2, info.Bounds.Y+info.Bounds.H/2)
+	tt.ClickAt(ui.Point{X: info.Bounds.X + info.Bounds.W/2, Y: info.Bounds.Y + info.Bounds.H/2})
 	if a.Effects {
 		t.Error("the effects switch does not turn them off")
 	}
-	tt.Scroll(800, 600, 0, 1400)
+	tt.Scroll(ui.Point{X: 800, Y: 600}, 0, 1400)
 	tt.Frame()
 	clickButton(t, tt, pkg.Name)
 	if a.Theme != pkg.ID {
@@ -731,7 +746,7 @@ func TestAppearancePackages(t *testing.T) {
 	if builtinBtn == nil {
 		t.Fatalf("no visible button %q: %q", builtinLabel, tt.Texts())
 	}
-	tt.ClickAt(builtinBtn.Bounds.X+builtinBtn.Bounds.W/2, builtinBtn.Bounds.Y+builtinBtn.Bounds.H/2)
+	tt.ClickAt(ui.Point{X: builtinBtn.Bounds.X + builtinBtn.Bounds.W/2, Y: builtinBtn.Bounds.Y + builtinBtn.Bounds.H/2})
 	if a.Theme != "" {
 		t.Errorf("theme %q after choosing the default", a.Theme)
 	}
@@ -741,18 +756,12 @@ func TestAppearancePackages(t *testing.T) {
 // system's app, and a file that is not there toasts the failure.
 func TestOpenUnsupportedFile(t *testing.T) {
 	a := New(preview.Load())
-	var x *actions
 	f := conversation.File{ID: "x/pdf", Path: "exports/missing-invoice.pdf", Kind: conversation.OtherFile}
-	opened := false
-	tt := ui.NewTester(func(c *ui.Context) {
-		a.View(c)
-		if !opened {
-			opened = true
-			x = &actions{a: a, c: c}
-			x.OpenFile(f)
-		}
-	}, 1280, 820)
-	tt.SetLocale("en")
+	tt := uitest.New(a.View, 1280, 820, 1, "en", ui.TesterOptions{})
+	t.Cleanup(tt.Close)
+	x := &actions{a: a, c: a.context}
+	x.OpenFile(f)
+	a.Notify()
 	tt.Frame()
 	tt.Frame()
 	if a.Panel.Active.Kind == panel.Artifact {
@@ -778,7 +787,7 @@ func TestQueueEditorShowsAttachments(t *testing.T) {
 	if last.Name == "" {
 		t.Fatal("no queued message to edit")
 	}
-	tt.ClickAt(last.Bounds.X+last.Bounds.W/2, last.Bounds.Y+last.Bounds.H/2)
+	tt.ClickAt(ui.Point{X: last.Bounds.X + last.Bounds.W/2, Y: last.Bounds.Y + last.Bounds.H/2})
 	tt.Advance(time.Second)
 	tt.Frame()
 	snapshot(t, tt, "queue-editor")
@@ -791,7 +800,7 @@ func TestQueueEditorShowsAttachments(t *testing.T) {
 	if input.Value != "Add the numbers to the report" {
 		t.Fatalf("the editor does not show the message: %+v", input)
 	}
-	card, ok := tt.Access("benchmarks.md")
+	card, ok := tt.AccessNamed("benchmarks.md")
 	if !ok {
 		t.Fatalf("the editor does not show the message's file: %q", tt.Texts())
 	}
@@ -815,7 +824,7 @@ func TestQueueEditorShowsAttachments(t *testing.T) {
 	if darkest > 96 {
 		t.Errorf("the file card is faded: its darkest pixel is %d", darkest)
 	}
-	tt.Move(card.Bounds.X+card.Bounds.W/2, card.Bounds.Y+card.Bounds.H/2)
+	tt.MoveTo(ui.Point{X: card.Bounds.X + card.Bounds.W/2, Y: card.Bounds.Y + card.Bounds.H/2})
 	tt.Frame()
 	if _, ok := tt.AccessByRole(ui.RoleButton, i18n.In("en", "chat_attachment_remove")); ok {
 		t.Error("a queued message's file offers Remove")
@@ -848,9 +857,14 @@ func TestComposerQueueReferencesEscape(t *testing.T) {
 	// The keys move the selection past a pointer at rest over a row; the
 	// pointer takes it by moving.
 	options := func() (rows []ui.AccessInfo, selected int) {
+		t.Helper()
+		picker, ok := tt.AccessByRole(ui.RoleList, i18n.In("en", "reference_title"))
+		if !ok {
+			t.Fatal("missing reference list")
+		}
 		selected = -1
 		for _, x := range tt.AccessAll() {
-			if x.Role == ui.RoleOption {
+			if x.Role == ui.RoleListItem && x.Selectable && !x.Offscreen && picker.Bounds.Contains(x.Bounds.Center()) {
 				if x.Selected {
 					selected = len(rows)
 				}
@@ -864,7 +878,7 @@ func TestComposerQueueReferencesEscape(t *testing.T) {
 		t.Fatalf("%d rows in the picker", len(rows))
 	}
 	third := rows[2].Bounds
-	tt.Move(third.X+third.W/2, third.Y+third.H/2)
+	tt.MoveTo(ui.Point{X: third.X + third.W/2, Y: third.Y + third.H/2})
 	tt.Frame()
 	tt.Key(0, ui.KeyDown)
 	tt.Frame()
@@ -872,12 +886,12 @@ func TestComposerQueueReferencesEscape(t *testing.T) {
 	if _, selected := options(); selected != 1 {
 		t.Errorf("Down with the pointer at rest over the third row selects row %d", selected)
 	}
-	tt.Move(third.X+third.W/2+4, third.Y+third.H/2)
+	tt.MoveTo(ui.Point{X: third.X + third.W/2 + 4, Y: third.Y + third.H/2})
 	tt.Frame()
 	if _, selected := options(); selected != 2 {
 		t.Errorf("the pointer moving over the third row selects row %d", selected)
 	}
-	tt.Move(1, 1)
+	tt.MoveTo(ui.Point{X: 1, Y: 1})
 	tt.Key(0, ui.KeyUp)
 	tt.Key(0, ui.KeyUp)
 	tt.Frame()

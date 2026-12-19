@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package shell
 
 import (
@@ -34,6 +32,9 @@ func (a *App) openRailPosition(c *ui.Context, position int) {
 }
 
 func (a *App) railHint(position int) string {
+	if a.shortcutHints != nil {
+		a.shortcutHints.Get()
+	}
 	if position >= len(a.railHints) {
 		return ""
 	}
@@ -43,27 +44,52 @@ func (a *App) railHint(position int) string {
 const railHintDelay = 500 * time.Millisecond
 
 func (a *App) railShortcuts(c *ui.Context) {
-	a.railHints = [10]string{}
-	a.Sidebar.NewChatHint = ""
-	a.panelHint = ""
-	if !c.WindowActive() || a.Settings.Keys.Recording() || a.dialog() {
-		a.railHeldSince = time.Time{}
-		return
-	}
-	show := false
-	if c.Modifiers() != ui.Cmd {
-		a.railHeldSince = time.Time{}
-	} else {
+	a.shortcutHints = ui.NewSignal(uint64(0))
+	active := c.WindowActive()
+	held := ui.NewMemo(func() bool {
+		a.Observe()
+		return active.Get() && !a.Settings.Keys.Recording() && !a.dialog() && c.Modifiers() == ui.Cmd
+	})
+	show := ui.NewSignal(false)
+	ui.Effect(func() {
+		if !held.Get() {
+			a.railHeldSince = time.Time{}
+			show.Set(false)
+			return
+		}
 		if a.railHeldSince.IsZero() {
 			a.railHeldSince = c.Now()
 		}
 		if left := railHintDelay - c.Now().Sub(a.railHeldSince); left > 0 {
-			c.After(left)
+			ui.OnCleanup(c.After(left, func() { show.Set(true) }))
 		} else {
-			show = true
+			show.Set(true)
 		}
-	}
+	})
+	ui.Dynamic(func() {
+		a.Observe()
+		a.bindRailPositions(c, active.Get(), show.Get())
+	})
+}
 
+func (a *App) bindRailPositions(c *ui.Context, active, show bool) {
+	old, chat, panel := a.railHints, a.Sidebar.NewChatHint, a.panelHint
+	defer func() {
+		// Releasing modifiers during a pointer press must not replace the
+		// pressed control (or refresh the entire active panel).
+		if old != a.railHints || panel != a.panelHint {
+			a.shortcutHints.Notify()
+		}
+		if chat != a.Sidebar.NewChatHint {
+			a.Sidebar.Refresh()
+		}
+	}()
+	a.railHints = [10]string{}
+	a.Sidebar.NewChatHint = ""
+	a.panelHint = ""
+	if !active || a.Settings.Keys.Recording() || a.dialog() {
+		return
+	}
 	// Keep explicit bindings ahead of positional shortcuts, including panel
 	// resources. A claimed digit stays empty rather than shifting the others.
 	var reserved [10]bool
@@ -109,8 +135,13 @@ func (a *App) railShortcuts(c *ui.Context) {
 			a.railHints[position] = kit.KeyName(key)
 		}
 		// Zoom owns Cmd+0 and routes it here only while the tenth hint is up.
-		if digit != 0 && c.Shortcut(ui.Cmd, key) && !c.ShortcutRepeated() {
-			a.openRailPosition(c, position)
+		if digit != 0 {
+			ui.Shortcut(ui.Cmd, key, func() {
+				if !c.ShortcutRepeated() && !a.dialog() && !a.Settings.Keys.Recording() {
+					a.openRailPosition(c, position)
+					a.Notify()
+				}
+			})
 		}
 	}
 }

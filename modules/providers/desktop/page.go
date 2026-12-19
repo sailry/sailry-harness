@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package desktop
 
 import (
@@ -7,6 +5,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/icons"
@@ -24,11 +23,19 @@ func Page() settings.NativePage {
 		Order: 100,
 		HeadingActions: func(c *ui.Context, s *settings.State) {
 			m := For(s)
-			if m.available() {
-				catalog(c, m)
-			}
+			ui.Dynamic(func() {
+				settings.Title(c, s)
+				if m.available() {
+					catalog(c, m)
+				}
+			})
 		},
-		Render: func(c *ui.Context, s *settings.State) { For(s).render(c) },
+		Render: func(c *ui.Context, s *settings.State) {
+			m := For(s)
+			ui.Dynamic(func() { settings.Title(c, s); m.render(c) })
+			providerEditorDialog(c, m)
+			ui.Dynamic(func() { settings.Title(c, s); m.LoginDialog(c) })
+		},
 	}
 }
 
@@ -42,6 +49,19 @@ type Controller struct {
 	login         *settings.Authorization
 	loginFor      string
 	loginWarning  loginWarning
+	editorUpdates *ui.Signal[struct{}]
+	loginUpdates  *ui.Signal[struct{}]
+}
+
+func (m *Controller) updateEditor() {
+	if m.editorUpdates != nil {
+		m.editorUpdates.Notify()
+	}
+}
+func (m *Controller) updateLogin() {
+	if m.loginUpdates != nil {
+		m.loginUpdates.Notify()
+	}
 }
 
 // For returns the same controller to the settings page, onboarding and sign-in.
@@ -97,61 +117,72 @@ func (m *Controller) render(c *ui.Context) {
 		return
 	}
 	channels := m.providerSettingsChannels()
-	body := ui.Column(c.Key("channels")).FillWidth().Gap(14)
-	width := kit.CatalogWidth(c, body)
+	body := ui.Column().Key("channels").Style(style.Width(style.Fill), style.Gap(14))
+
 	body.Children(func() {
-		var shown []int
-		for i := range channels {
-			ch := &channels[i]
-			if (m.family == "" || ch.Brand == m.family) && matches(ch, m.query) {
-				shown = append(shown, i)
+		query, family := draft(&m.query), draft(&m.family)
+		shownChannels := func() []int {
+			var shown []int
+			for i := range channels {
+				ch := &channels[i]
+				if (family.Get() == "" || ch.Brand == family.Get()) && matches(ch, query.Get()) {
+					shown = append(shown, i)
+				}
 			}
+			return shown
 		}
 		title := i18n.T(c, "provider_channels")
-		ui.Row(c.Key("toolbar")).Wrap().Gap(8).AlignItems(ui.Center).Children(func() {
-			ui.Row(c).Grow(1).Gap(6).AlignItems(ui.Center).Label(fmt.Sprintf("%s %d", title, len(shown))).Children(func() {
-				ui.Text(c, title).FontSize(kit.RowFont)
-				kit.Tag(c, fmt.Sprint(len(shown)))
+		ui.Row().Key("toolbar").Style(style.Wrap(true), style.Gap(8), style.Align(style.Center)).Children(func() {
+			ui.Dynamic(func() {
+				shown := shownChannels()
+				ui.Row().Style(style.Grow(1), style.Gap(6), style.Align(style.Center)).Label(fmt.Sprintf("%s %d", title, len(shown))).Children(func() {
+					ui.Text(title).Style(style.FontSize(kit.RowFont))
+					kit.Tag(c, fmt.Sprint(len(shown)))
+				})
 			})
 			search := i18n.T(c, "provider_list_search")
-			ui.SearchField(c.Key("search"), &m.query).Width(210).Placeholder(search).Label(search)
-			families(c, m)
+			ui.SearchField(query).Key("search").Style(style.Width(210)).Placeholder(search).Label(search)
+			families(c, m, family)
 			add := settings.IconButton(c, "add", icons.Plus, i18n.T(c, "settings_add"), true, false)
 			kit.Tooltip(c, add, i18n.T(c, "provider_add_title"))
 			add.OnClick(func() {
 				if requireProviderCatalog(c, m, m.ManagedNodeID()) {
 					m.provider.add(m)
+					m.updateEditor()
 				}
 			})
 		})
-		if len(shown) == 0 {
-			kit.Result(c, kit.ResultProps{Icon: icons.Cpu, Title: i18n.T(c, "provider_empty_live"), Card: true})
-			return
-		}
-		kit.CatalogGrid(c, width, func() {
-			slots := newChannelSlots(c)
-			for _, i := range shown {
-				slots.channelRow(c, m, &channels[i])
+		ui.Dynamic(func() {
+			shown := shownChannels()
+			if len(shown) == 0 {
+				kit.Result(c, kit.ResultProps{Icon: icons.Cpu, Title: i18n.T(c, "provider_empty_live"), Card: true})
+				return
 			}
-			slots.align()
+			kit.CatalogGrid(c, kit.CatalogWidth(c, body), func() {
+				slots := newChannelSlots(c)
+				for _, i := range shown {
+					slots.channelRow(c, m, &channels[i])
+				}
+				slots.align()
+			})
 		})
 	})
-	providerEditorDialog(c, m)
-	m.LoginDialog(c)
 	if ch := findChannel(channels, m.removing); ch != nil {
 		open := true
 		name := settings.ProviderHostLabel(c, m.Model, ch.Node, ch.Name)
-		if settings.Confirm(c, "delete", &open, i18n.T(c, "provider_delete_title"), name+"\n"+i18n.T(c, "provider_remove_effect"), i18n.T(c, "settings_delete")) {
+		settings.Confirm(c, "delete", &open, i18n.T(c, "provider_delete_title"), name+"\n"+i18n.T(c, "provider_remove_effect"), i18n.T(c, "settings_delete"), func(ok bool) {
+			m.removing = ""
+			defer m.Refresh()
+			if !ok {
+				return
+			}
 			if m.Live && m.ProviderActions.Remove != nil {
 				m.ProviderActions.Remove(ch.Node, ch.ID, ch.Revision)
 			} else {
 				key := channelKey(ch.Node, ch.ID)
 				m.Channels = slices.DeleteFunc(m.Channels, func(x preview.Channel) bool { return channelKey(x.Node, x.ID) == key })
 			}
-		}
-		if !open {
-			m.removing = ""
-		}
+		})
 	}
 }
 
@@ -159,7 +190,7 @@ func (m *Controller) render(c *ui.Context) {
 func catalog(c *ui.Context, m *Controller) {
 	p := theme.Of(c)
 	t := func(key string) string { return i18n.T(c, key) }
-	ui.Row(c.Key("catalog")).Wrap().Gap(8).AlignItems(ui.Center).Children(func() {
+	ui.Row().Key("catalog").Style(style.Wrap(true), style.Gap(8), style.Align(style.Center)).Children(func() {
 		key := "provider_catalog_never"
 		if m.Catalog.Updated {
 			key = "provider_catalog_updated"
@@ -167,22 +198,22 @@ func catalog(c *ui.Context, m *Controller) {
 			key = "provider_catalog_bundled"
 		}
 
-		ui.Text(c, t("provider_catalog")).FontSize(kit.RowFont).TextColor(p.MutedForeground)
+		ui.Text(t("provider_catalog")).Style(style.FontSize(kit.RowFont), style.TextColor(p.MutedForeground))
 		if m.Catalog.Updated {
 			kit.StatusDot(c, kit.Positive, t(key))
 		} else if m.Catalog.Bundled {
-			ui.Text(c, t(key)).FontSize(kit.RowFont)
+			ui.Text(t(key)).Style(style.FontSize(kit.RowFont))
 		}
 		last := m.Catalog.Last
 		if last == "" {
 			last = t("provider_catalog_never")
 		}
-		kit.Tooltip(c, ui.Text(c, last).FontSize(kit.RowFont).TextColor(p.MutedForeground), t("provider_catalog_last_update"))
+		kit.Tooltip(c, ui.Text(last).Style(style.FontSize(kit.RowFont), style.TextColor(p.MutedForeground)), t("provider_catalog_last_update"))
 		if m.Busy[settings.BusyCatalog] {
-			kit.BusyAction(c.Key("update"), t("provider_catalog_update"))
+			kit.BusyAction(c, t("provider_catalog_update")).Key("update")
 			return
 		}
-		kit.Action(c.Key("update"), icons.Reload, t("provider_catalog_update"), false).OnClick(func() {
+		kit.Action(c, icons.Reload, t("provider_catalog_update"), false).Key("update").OnClick(func() {
 			if m.Live && m.ProviderActions.RefreshCatalog != nil {
 				m.ProviderActions.RefreshCatalog()
 			} else {
@@ -234,13 +265,13 @@ func (m *Controller) families(c *ui.Context) []family {
 }
 
 // families is All, then each brand with its mark, the list's filter.
-func families(c *ui.Context, m *Controller) {
+func families(c *ui.Context, m *Controller, selected *ui.Signal[string]) {
 	title := i18n.T(c, "provider_type")
 	options := []kit.SelectOption{{Label: i18n.T(c, "provider_all"), Image: icons.Settings2}}
 	for _, f := range m.families(c) {
 		options = append(options, kit.SelectOption{Value: f.id, Label: f.name, Image: icons.BrandColor(f.id)})
 	}
-	kit.SelectField(c.Key("families"), "setting-"+title, &m.family, kit.SelectProps{Label: title, Options: options})
+	kit.SelectField(c, "setting-"+title, selected, kit.SelectProps{Label: title, Options: options})
 }
 
 // Keep one identity across the picker, channel and editor even after a rename.
@@ -263,14 +294,14 @@ type channelSlots struct {
 }
 
 func newChannelSlots(c *ui.Context) channelSlots {
-	_, title := c.MeasureText(0, ui.Span{Text: "M", Size: 16})
-	_, line := c.MeasureText(0, ui.Span{Text: "M", Size: kit.RowFont})
+	title := c.ShapeText("M", style.FontSize(16), 0).Height
+	line := c.ShapeText("M", style.FontSize(kit.RowFont), 0).Height
 	return channelSlots{header: title + 4 + line, line: max(16, line)}
 }
 
 func (slots *channelSlots) align() {
 	for _, slot := range slots.items {
-		slot.MinHeight(max(slots.line, slots.height))
+		slot.Style(style.MinHeight(max(slots.line, slots.height)))
 	}
 }
 
@@ -284,9 +315,9 @@ func channelRow(c *ui.Context, m *Controller, ch *preview.Channel) {
 func (slots *channelSlots) channelRow(c *ui.Context, m *Controller, ch *preview.Channel) {
 	p := theme.Of(c)
 	key := channelKey(ch.Node, ch.ID)
-	card := kit.SettingsCard(c, ui.Column(c.Key(key)).Padding(16).Gap(14))
+	card := kit.SettingsCard(c, ui.Column().Key(key).Style(style.Padding(16), style.Gap(14)))
 	if m.revealed == key {
-		card.Border(1, p.Primary.Alpha(.55))
+		card.Style(style.BorderWidth(1), style.BorderColor(p.Primary.Alpha(.55)))
 	}
 	var usage *settings.ChannelUsage
 	if m.Live && m.ProviderActions.Usage != nil {
@@ -314,7 +345,7 @@ func (slots *channelSlots) channelRow(c *ui.Context, m *Controller, ch *preview.
 	}
 
 	card.Children(func() {
-		ui.Row(c.Key("row")).MinHeight(slots.header).Gap(10).AlignItems(ui.Center).Children(func() {
+		ui.Row().Key("row").Style(style.MinHeight(slots.header), style.Gap(10), style.Align(style.Center)).Children(func() {
 			access := protocolName(c, ch.API)
 			if ch.Managed {
 				access = i18n.T(c, "provider_managed")
@@ -323,28 +354,31 @@ func (slots *channelSlots) channelRow(c *ui.Context, m *Controller, ch *preview.
 			}
 			var b ui.Element
 			if ch.Managed || ch.ConfigurationReadOnly {
-				b = ui.Row(c.Key("details"))
+				b = ui.Row().Key("details")
 			} else {
-				b = ui.ButtonBase(c.Key("details")).Label(ch.Name).Cursor(ui.CursorPointer).OnClick(func() { m.provider.edit(m, ch) })
+				b = ui.ButtonBase().Key("details").Label(ch.Name).Style(style.Cursor(style.CursorPointer)).OnClick(func() { m.provider.edit(m, ch); m.updateEditor() })
 			}
-			b.Grow(1).Shrink(1).MinWidth(0).Gap(10).Justify(ui.Start).AlignItems(ui.Center).Opacity(enabledOpacity(ch.Enabled))
+			b.Style(style.Grow(1), style.Shrink(1), style.MinWidth(0), style.MinHeight(slots.header), style.Gap(10), style.Justify(style.Start), style.Align(style.Center), style.Opacity(enabledOpacity(ch.Enabled)))
 			b.Children(func() {
 				channelTile(c, ch, 32)
-				ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(4).Children(func() {
-					ui.Text(c, ch.Name).FontSize(16).SingleLine().Ellipsis("…")
+				ui.Column().Style(style.Grow(1), style.Shrink(1), style.MinWidth(0), style.Gap(4)).Children(func() {
+					ui.Text(ch.Name).Style(style.FontSize(16), style.SingleLine(true), style.Ellipsis("…"))
 					if access != "" {
-						ui.Text(c, access).FontSize(kit.RowFont).TextColor(p.MutedForeground).SingleLine().Ellipsis("…")
+						ui.Text(access).Style(style.FontSize(kit.RowFont), style.TextColor(p.MutedForeground), style.SingleLine(true), style.Ellipsis("…"))
 					}
 				})
 			})
 			if !ch.Managed {
-				if ui.Switch(c.Key("enabled"), &ch.Enabled).Label(i18n.T(c, "provider_enabled")+" "+ch.Name).Disabled(ch.ConfigurationReadOnly).Changed() && m.Live && m.ProviderActions.Enable != nil {
-					m.ProviderActions.Enable(ch.Node, ch.ID, ch.Revision, ch.Enabled)
-				}
+				ui.Switch(draft(&ch.Enabled, func() {
+					if m.Live && m.ProviderActions.Enable != nil {
+						m.ProviderActions.Enable(ch.Node, ch.ID, ch.Revision, ch.Enabled)
+					}
+					m.Refresh()
+				}), "").Key("enabled").Label(i18n.T(c, "provider_enabled") + " " + ch.Name).Disabled(ch.ConfigurationReadOnly)
 				channelMenu(c, m, ch)
 			}
 		})
-		slot := ui.Column(c.Key("quota-slot")).Gap(14).FillWidth()
+		slot := ui.Column().Key("quota-slot").Style(style.Gap(14), style.Width(style.Fill))
 		var height float32
 		slot.Children(func() {
 			if usage != nil && len(usage.Lines) > 0 {
@@ -359,18 +393,18 @@ func (slots *channelSlots) channelRow(c *ui.Context, m *Controller, ch *preview.
 			if height > 0 {
 				height += 14
 			}
-			ui.Row(c.Key("attention")).Children(func() {
+			ui.Row().Key("attention").Children(func() {
 				if ch.DiscoveringModels {
 					height += slots.line
-					ui.Row(c.Key("discovering")).Shrink(0).PaddingX(8).Gap(6).AlignItems(ui.Center).Children(func() {
+					ui.Row().Key("discovering").Style(style.Shrink(0), style.PaddingX(8), style.Gap(6), style.Align(style.Center)).Children(func() {
 						kit.BusySized(c, 12)
-						ui.Text(c, i18n.T(c, "provider_discovering_models")).FontSize(kit.RowFont).SingleLine().TextColor(p.MutedForeground)
+						ui.Text(i18n.T(c, "provider_discovering_models")).Style(style.FontSize(kit.RowFont), style.SingleLine(true), style.TextColor(p.MutedForeground))
 					})
 				} else if status != "" {
 					height += slots.line
-					ui.Row(c.Key("status")).Shrink(0).PaddingX(8).Gap(6).AlignItems(ui.Center).Children(func() {
-						ui.Box(c).Size(6, 6).Radius(3).Background(p.Warning)
-						ui.Text(c, i18n.T(c, status)).FontSize(kit.RowFont).TextColor(p.MutedForeground)
+					ui.Row().Key("status").Style(style.Shrink(0), style.PaddingX(8), style.Gap(6), style.Align(style.Center)).Children(func() {
+						ui.Box().Style(style.Size(6, 6), style.Radius(3), style.Background(p.Warning))
+						ui.Text(i18n.T(c, status)).Style(style.FontSize(kit.RowFont), style.TextColor(p.MutedForeground))
 					})
 				} else {
 					height += 32 // SecondaryLook button height.
@@ -378,11 +412,10 @@ func (slots *channelSlots) channelRow(c *ui.Context, m *Controller, ch *preview.
 					if ch.ModelError != "" {
 						label = i18n.T(c, "provider_retry_models")
 					}
-					retryBtn := kit.SecondaryLook(c, ui.ButtonBase(c.Key("retry-models")).Label(label)).Gap(5).Shrink(0).
-						Children(func() {
-							ui.Icon(c.Key("ico"), icons.Reload).FontSize(12).Shrink(0).PassThrough()
-							ui.Text(c.Key("lbl"), label).FontSize(kit.RowFont).SingleLine()
-						}).OnClick(func() {
+					retryBtn := kit.SecondaryLook(c, ui.ButtonBase().Key("retry-models").Label(label)).Style(style.Gap(5), style.Shrink(0)).Children(func() {
+						ui.Icon(icons.Reload).Key("ico").Style(style.FontSize(12), style.Shrink(0)).PassThrough(true)
+						ui.Text(label).Key("lbl").Style(style.FontSize(kit.RowFont), style.SingleLine(true))
+					}).OnClick(func() {
 						m.ProviderActions.SyncModels(ch.Node, ch.ID)
 					})
 					if ch.ModelError != "" {
@@ -393,19 +426,19 @@ func (slots *channelSlots) channelRow(c *ui.Context, m *Controller, ch *preview.
 		})
 		slots.height = max(slots.height, height)
 		slots.items = append(slots.items, slot)
-		ui.Box(c).Grow(1).Justify(ui.End).Children(func() { ui.Box(c).FillWidth().Height(1).Background(p.Separator()) })
+		ui.Box().Style(style.Grow(1), style.Justify(style.End)).Children(func() { ui.Box().Style(style.Width(style.Fill), style.Height(1), style.Background(p.Separator())) })
 		count := i18n.T(c, "provider_model_count", "count", len(ch.Models))
-		ui.Row(c.Key("models")).Label(ch.Name + " " + count).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
-			ui.Icon(c, icons.Cpu).FontSize(16).TextColor(p.MutedForeground)
-			ui.Text(c, count).FontSize(kit.RowFont).SingleLine().Shrink(0)
-			ui.Spacer(c)
+		ui.Row().Key("models").Label(ch.Name+" "+count).Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(8)).Children(func() {
+			ui.Icon(icons.Cpu).Style(style.FontSize(16), style.TextColor(p.MutedForeground))
+			ui.Text(count).Style(style.FontSize(kit.RowFont), style.SingleLine(true), style.Shrink(0))
+			ui.Spacer()
 			if ch.Default >= 0 && ch.Default < len(ch.Models) {
 				model := ch.Models[ch.Default]
 				name := model.Name
 				if name == "" {
 					name = model.ID
 				}
-				kit.Tooltip(c, ui.Text(c, name).FontSize(kit.RowFont).MinWidth(0).Shrink(1).SingleLine().Ellipsis("…").TextColor(p.MutedForeground), i18n.T(c, "provider_default")+" "+name)
+				kit.Tooltip(c, ui.Text(name).Style(style.FontSize(kit.RowFont), style.MinWidth(0), style.Shrink(1), style.SingleLine(true), style.Ellipsis("…"), style.TextColor(p.MutedForeground)), i18n.T(c, "provider_default")+" "+name)
 			}
 		})
 	})
@@ -414,20 +447,20 @@ func (slots *channelSlots) channelRow(c *ui.Context, m *Controller, ch *preview.
 // Keep custom billing windows and credit-only providers in their own units.
 func channelUsage(c *ui.Context, ch *preview.Channel, usage *settings.ChannelUsage) {
 	p := theme.Of(c)
-	group := ui.Column(c.Key("usage")).Gap(8).FillWidth().Opacity(enabledOpacity(ch.Enabled))
+	group := ui.Column().Key("usage").Style(style.Gap(8), style.Width(style.Fill), style.Opacity(enabledOpacity(ch.Enabled)))
 	group.Children(func() {
 		for i, l := range usage.Lines {
-			cell := ui.Row(c.Key(i)).Gap(7).AlignItems(ui.Center).FillWidth()
+			cell := ui.Row().Key(i).Style(style.Gap(7), style.Align(style.Center), style.Width(style.Fill))
 			cell.Children(func() {
 				if !l.Meter {
 					if usage.Icon != nil {
-						ui.Icon(c, usage.Icon).FontSize(16).TextColor(p.MutedForeground)
+						ui.Icon(usage.Icon).Style(style.FontSize(16), style.TextColor(p.MutedForeground))
 					}
-					ui.Text(c, l.Value).FontSize(kit.RowFont).FontFeatures("tnum").SingleLine().Ellipsis("…")
+					ui.Text(l.Value).Style(style.FontSize(kit.RowFont), style.FontFeatures("tnum"), style.SingleLine(true), style.Ellipsis("…"))
 					return
 				}
 				if l.Label != "" {
-					ui.Text(c, l.Label).FontSize(kit.RowFont).TextColor(p.MutedForeground).SingleLine().MinWidth(24).MaxWidthPercent(38).Ellipsis("…")
+					ui.Text(l.Label).Style(style.FontSize(kit.RowFont), style.TextColor(p.MutedForeground), style.SingleLine(true), style.MinWidth(24), style.MaxWidth(style.Percent(38)), style.Ellipsis("…"))
 				}
 				color, ink := p.Success, p.Foreground
 				if l.Progress <= 10 {
@@ -435,7 +468,7 @@ func channelUsage(c *ui.Context, ch *preview.Channel, usage *settings.ChannelUsa
 				} else if l.Progress <= 25 {
 					color = p.Warning
 				}
-				ui.Box(c).Grow(1).MinWidth(0).Height(13).Draw(func(pt *ui.Painter, r ui.Rect) {
+				ui.Box().Style(style.Grow(1), style.MinWidth(0), style.Height(13)).Draw(func(pt *ui.Painter, r ui.Rect) {
 					// Bound the tick width independently of the card. Each tick represents
 					// five percentage points, with only the last active tick clipped.
 					const ticks = 20
@@ -456,8 +489,8 @@ func channelUsage(c *ui.Context, ch *preview.Channel, usage *settings.ChannelUsa
 						}
 					}
 				})
-				ui.Row(c).MinWidth(53).Justify(ui.End).Shrink(0).Children(func() {
-					ui.Text(c, l.Value).FontSize(kit.RowFont).FontFeatures("tnum").TextColor(ink).SingleLine()
+				ui.Row().Style(style.MinWidth(53), style.Justify(style.End), style.Shrink(0)).Children(func() {
+					ui.Text(l.Value).Style(style.FontSize(kit.RowFont), style.FontFeatures("tnum"), style.TextColor(ink), style.SingleLine(true))
 				})
 			})
 		}
@@ -470,11 +503,12 @@ func channelUsage(c *ui.Context, ch *preview.Channel, usage *settings.ChannelUsa
 // channelMenu is edit, the account's sign-in, and delete.
 func channelMenu(c *ui.Context, m *Controller, ch *preview.Channel) {
 	key := channelKey(ch.Node, ch.ID)
-	kit.MenuButton(c.Key("menu"), "provider-menu-"+key, func(b ui.Element) {
+	kit.MenuButton(c, "provider-menu-"+key, func(b ui.Element) {
 		kit.IconLook(c, b, icons.EllipsisVertical, i18n.T(c, "more"), "", 28, false)
 	}, func(menu *kit.Menu) {
 		if menu.Item(i18n.T(c, "settings_edit")).Icon(icons.Pencil).Disabled(ch.ConfigurationReadOnly).Chosen() {
 			m.provider.edit(m, ch)
+			m.updateEditor()
 		}
 		if m.Live && m.ProviderActions.SyncModels != nil && !ch.ConfigurationReadOnly && (!isAccountAuth(ch.Auth) || ch.SignedIn) {
 			if menu.Item(i18n.T(c, "provider_discover")).Icon(icons.Reload).Disabled(ch.DiscoveringModels).Chosen() {
@@ -493,8 +527,9 @@ func channelMenu(c *ui.Context, m *Controller, ch *preview.Channel) {
 		menu.Separator()
 		if menu.Item(i18n.T(c, "settings_delete")).Icon(icons.Trash).Danger().Chosen() {
 			m.removing = key
+			m.Refresh()
 		}
-	}, kit.MenuOptions{At: ui.AnchorBottomEnd, Self: ui.AnchorTopEnd})
+	}, kit.MenuOptions{At: style.AnchorBottomEnd, Self: style.AnchorTopEnd})
 }
 
 func channelKey(node, id string) string {
@@ -568,4 +603,19 @@ func enabledOpacity(on bool) float32 {
 		return 1
 	}
 	return 0.45
+}
+
+// draft mirrors control edits into the owning settings draft for this mount.
+func draft[T comparable](field *T, changed ...func()) *ui.Signal[T] {
+	value := ui.NewSignal(*field)
+	ui.Watch(value.Get, func(next, _ T) {
+		if next == *field {
+			return
+		}
+		*field = next
+		for _, notify := range changed {
+			notify()
+		}
+	})
+	return value
 }

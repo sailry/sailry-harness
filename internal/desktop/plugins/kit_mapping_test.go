@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package plugins
 
 import (
@@ -9,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	sty "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/kit"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
@@ -20,9 +19,10 @@ func testKitMapping(t *testing.T) {
 	t.Run("a chosen table row is neutral", func(t *testing.T) {
 		native := NewNativeBinding(t.Context())
 		var failure error
-		tester := ui.NewTesterWith(func(view *ui.Context) {
+		tester := ui.NewTesterWith(func() {
+			view := ui.Current()
 			theme.Apply(view, theme.BuiltinID, theme.Light) // the application's theme, which the neutral one is made of
-			ui.Column(view).Fill().Children(func() {
+			ui.Column().Style(sty.Size(sty.Fill)).Children(func() {
 				if _, err := native.renderTable(view, NativeElement{ID: 1, Module: "sailry/ui", Export: "DataTable",
 					Props: json.RawMessage(`["table",{"columns":["Name","Size"],"rows":[["alpha","1"],["beta","2"]]}]`)}, nil, nil); err != nil && failure == nil {
 					failure = err
@@ -39,8 +39,8 @@ func testKitMapping(t *testing.T) {
 		if !shown || !also {
 			t.Fatalf("the table lists no rows: %q", tester.Texts())
 		}
-		tester.ClickAt(chosen.X+chosen.W/2, chosen.Y+chosen.H/2)
-		tester.Move(2, 2)
+		tester.ClickAt(ui.Point{X: chosen.X + chosen.W/2, Y: chosen.Y + chosen.H/2})
+		tester.MoveTo(ui.Point{X: 2, Y: 2})
 		tester.Frame()
 		tester.Frame()
 		// A point of each row past its cell's text, where only the row's
@@ -61,9 +61,10 @@ func testKitMapping(t *testing.T) {
 	t.Run("table rows are as high as declared under a filled header", func(t *testing.T) {
 		native := NewNativeBinding(t.Context())
 		var failure error
-		tester := ui.NewTesterWith(func(view *ui.Context) {
+		tester := ui.NewTesterWith(func() {
+			view := ui.Current()
 			theme.Apply(view, theme.BuiltinID, theme.Light)
-			ui.Column(view).Fill().Padding(20).Children(func() {
+			ui.Column().Style(sty.Size(sty.Fill), sty.Padding(20)).Children(func() {
 				if _, err := native.renderTable(view, NativeElement{ID: 1, Module: "sailry/ui", Export: "DataTable",
 					Props: json.RawMessage(`["table",{"columns":["Name","Size"],"rows":[["alpha","1"],["beta","2"],["gamma","3"]],"row_height":36}]`)}, nil, nil); err != nil && failure == nil {
 					failure = err
@@ -115,15 +116,16 @@ func testKitMapping(t *testing.T) {
 		element := func(id uint64, export, props string) NativeElement {
 			return NativeElement{ID: id, Module: "sailry/ui", Export: export, Props: json.RawMessage(props)}
 		}
-		tester := ui.NewTester(func(view *ui.Context) {
+		tester := ui.NewTester(func() {
+			view := ui.Current()
 			theme.Apply(view, "", theme.Light)
 			keep(native.renderLayout(view, element(1, "SettingsPage", `["page",{"title":"Fixture tasks","description":"Run fixture tasks"}]`), func() {
-				ui.Row(view.Key("toolbar")).FillWidth().Gap(12).Justify(ui.SpaceBetween).Children(func() {
-					ui.Column(view).Width(192).Children(func() {
+				ui.Row().Key("toolbar").Style(sty.Width(sty.Fill), sty.Gap(12), sty.Justify(sty.SpaceBetween)).Children(func() {
+					ui.Column().Style(sty.Width(192)).Children(func() {
 						keep(native.renderControl(view, element(2, "SelectField",
 							`["filter",{"label":"Project filter","placeholder":"All projects","selected":null,"items":[{"id":"a","label":"Alpha"},{"id":"b","label":"Beta","disabled":true}]}]`), nil, nil))
 					})
-					ui.TextInput(view.Key("input"), &name).Label("Name").Width(120)
+					ui.TextInput(ui.NewSignal(name)).Key("input").Label("Name").Style(sty.Width(120))
 				})
 				keep(native.renderLayout(view, element(3, "CardList", `["list",{"loaded":true,"empty_icon":"calendar","empty_label":"No fixture tasks"}]`), func() {}, nil))
 			}, nil))
@@ -135,8 +137,8 @@ func testKitMapping(t *testing.T) {
 		}
 		title, _ := tester.Find("Fixture tasks")
 		description, _ := tester.Find("Run fixture tasks")
-		field, exists := tester.Access("Project filter")
-		input, _ := tester.Access("Name")
+		field, exists := tester.AccessNamed("Project filter")
+		input, _ := tester.AccessNamed("Name")
 		// The application's page: an 800 column centered in 1000, padded 24.
 		if !exists || title.X != 124 || description.X != 124 || field.Bounds.X != 124 {
 			t.Fatalf("left edges differ: title %v, description %v, select %v", title, description, field.Bounds)
@@ -155,7 +157,7 @@ func testKitMapping(t *testing.T) {
 		if empty.Y-field.Bounds.Y-field.Bounds.H < 24+40+48+12 {
 			t.Fatalf("empty state lacks its tile and padding: title %v, select %v", empty, field.Bounds)
 		}
-		tester.ClickAt(field.Bounds.X+10, field.Bounds.Y+5)
+		tester.ClickAt(ui.Point{X: field.Bounds.X + 10, Y: field.Bounds.Y + 5})
 		tester.Frame()
 		tester.Advance(200 * time.Millisecond)
 		menu, exists := tester.AccessByRole(ui.RoleMenu, "")
@@ -178,9 +180,10 @@ func testKitMapping(t *testing.T) {
 	t.Run("empty state panel", func(t *testing.T) {
 		native := NewNativeBinding(t.Context())
 		var failure error
-		tester := ui.NewTester(func(view *ui.Context) {
+		tester := ui.NewTester(func() {
+			view := ui.Current()
 			theme.Apply(view, "", theme.Light)
-			ui.Column(view).Fill().Children(func() {
+			ui.Column().Style(sty.Size(sty.Fill)).Children(func() {
 				_, failure = native.renderLayout(view, NativeElement{ID: 1, Module: "sailry/ui", Export: "EmptyState",
 					Props: json.RawMessage(`["empty",{"icon":"database","label":"No fixture connections"}]`)}, func() {}, nil)
 			})
@@ -207,10 +210,11 @@ export default class Example extends View {render(){
         .child(new Button("danger").danger().label("Dangerous")))));
 }}`, RuntimeBindings{})
 		var renderErr error
-		tester := ui.NewTester(func(context *ui.Context) {
+		tester := ui.NewTester(func() {
+			context := ui.Current()
 			theme.Apply(context, "", theme.Light)
-			ui.Column(context).Fill().Children(func() { _, renderErr = mounted.Render(context) })
-			ui.Row(context).Absolute().Top(0).Left(0).Children(func() {
+			ui.Column().Style(sty.Size(sty.Fill)).Children(func() { _, renderErr = mounted.Render(context) })
+			ui.Row().Style(sty.Position(sty.Absolute), sty.Top(0), sty.Left(0)).Children(func() {
 				kit.Secondary(context, "Outlined").Label("Kit outlined")
 				kit.Danger(context, "Dangerous").Label("Kit dangerous")
 			})
@@ -223,15 +227,15 @@ export default class Example extends View {render(){
 		}
 		// A package's buttons are Kit's, each with its label once.
 		for label, kitLabel := range map[string]string{"Outlined": "Kit outlined", "Dangerous": "Kit dangerous"} {
-			button, _ := tester.Access(label)
-			reference, exists := tester.Access(kitLabel)
+			button, _ := tester.AccessNamed(label)
+			reference, exists := tester.AccessNamed(kitLabel)
 			if !exists || button.Bounds.W != reference.Bounds.W || button.Bounds.H != reference.Bounds.H {
 				t.Fatalf("%s button %v is not Kit's %v", label, button.Bounds, reference.Bounds)
 			}
 		}
 		// The content centers in the scroll viewport on both axes, as the
 		// reference resolves a percentage against it.
-		plain, _ := tester.Access("Plain")
+		plain, _ := tester.AccessNamed("Plain")
 		if math.Abs(float64(plain.Bounds.X+plain.Bounds.W/2-240)) > 1 || math.Abs(float64(plain.Bounds.Y+plain.Bounds.H/2-150)) > 1 {
 			t.Fatalf("scrolled content is not centered: %v", plain.Bounds)
 		}
@@ -254,9 +258,11 @@ func testListRows(t *testing.T) {
 		return &NativeElement{ID: id, Module: "sailry/ui", Export: export, Props: json.RawMessage(props), Children: children}
 	}
 	bounds := map[uint64]ui.Rect{}
+	nodes := map[uint64]ui.Element{}
+	order := ui.NewSignal(0)
 	var render func(*ui.Context, *NativeElement) (ui.Element, error)
 	render = func(view *ui.Context, element *NativeElement) (ui.Element, error) {
-		view = view.Key(element.ID)
+
 		element.RenderChild = render
 		children := func() {
 			for _, child := range element.Children {
@@ -269,7 +275,7 @@ func testListRows(t *testing.T) {
 		}
 		result, err := draw(view, *element, children, nil)
 		if err == nil {
-			bounds[element.ID] = result.LayoutBounds()
+			nodes[element.ID] = result.Key(element.ID)
 		}
 		return result, err
 	}
@@ -290,18 +296,19 @@ func testListRows(t *testing.T) {
 	card := node(50, "CardRow", `["card",{}]`, node(51, "CardSummary", `["summary",{"title":"Card row","subtitle":"Card description"}]`))
 	on := true
 	var core, single ui.Rect
-	tester := ui.NewTester(func(view *ui.Context) {
+	var coreRow, singleRow ui.Element
+	tester := ui.NewTester(func() {
+		view := ui.Current()
 		theme.Apply(view, "", theme.Light)
-		ui.Column(view).Fill().Padding(24).Gap(16).Children(func() {
+		ui.Column().Style(sty.Size(sty.Fill), sty.Padding(24), sty.Gap(16)).Children(func() {
 			kit.Card(view, func() {
-				core = kit.Row(view, "core", "Core row", "Core description", func() {
-					ui.Switch(view.Key("switch"), &on).Label("Core switch")
-				}).LayoutBounds()
-				single = kit.Row(view, "single", "Single row", "", nil).LayoutBounds()
+				coreRow = kit.Row(view, "core", "Core row", "Core description", func() {
+					ui.Switch(ui.NewSignal(on), "").Key("switch").Label("Core switch")
+				})
+				singleRow = kit.Row(view, "single", "Single row", "", nil)
 			})
 			// The package orders its rows as the last reorder event said.
-			sortable.Children = services
-			keep(render(view, sortable))
+			ui.DynamicOn(order.Get, func(int) { sortable.Children = services; keep(render(view, sortable)) })
 			keep(render(view, plain))
 			keep(render(view, card))
 		})
@@ -311,6 +318,10 @@ func testListRows(t *testing.T) {
 		tester.Advance(time.Second)
 		tester.Frame()
 		tester.Frame()
+		for id, n := range nodes {
+			bounds[id] = n.LayoutBounds()
+		}
+		core, single = coreRow.LayoutBounds(), singleRow.LayoutBounds()
 		if failure != nil {
 			t.Fatal(failure)
 		}
@@ -378,7 +389,7 @@ func testListRows(t *testing.T) {
 	if len(more) != 3 || shown != 3 || more[0].Role != ui.RoleMenuButton || more[0].Bounds.W != 28 || more[0].Bounds.H != 28 {
 		t.Fatalf("overflow menus: %d named More, %d texts, first %v", len(more), shown, more)
 	}
-	tester.ClickAt(more[0].Bounds.X+14, more[0].Bounds.Y+14)
+	tester.ClickAt(ui.Point{X: more[0].Bounds.X + 14, Y: more[0].Bounds.Y + 14})
 	tester.Frame()
 	tester.Advance(200 * time.Millisecond)
 	tester.Frame()
@@ -413,17 +424,18 @@ func testListRows(t *testing.T) {
 			})]
 		}
 		services = next
+		order.Update(func(r int) int { return r + 1 })
 		settle()
 	}
 	// Dragging the first row's handle under the last row drops it there.
 	grip, last := handles[0].Bounds, bounds[13]
 	x, y := grip.X+grip.W/2, grip.Y+grip.H/2
-	tester.Press(x, y)
+	tester.Press(ui.Point{X: x, Y: y}, 0)
 	for step := 1; step <= 8; step++ {
-		tester.Move(x, y+(last.Y+last.H/2-y)*float32(step)/8)
+		tester.MoveTo(ui.Point{X: x, Y: y + (last.Y+last.H/2-y)*float32(step)/8})
 		tester.Frame()
 	}
-	tester.Release(x, last.Y+last.H/2)
+	tester.Release(ui.Point{X: x, Y: last.Y + last.H/2})
 	tester.Frame()
 	reordered(`{"id":"services","value":{"from":0,"order":["row-brave","row-model","row-exa"],"to":2}}`)
 	if first, second, third := find("Brave"), find("Model search"), find("Exa"); first.Y >= second.Y || second.Y >= third.Y {
@@ -432,7 +444,7 @@ func testListRows(t *testing.T) {
 	// The keyboard: Space lifts the focused handle's row, the arrows move
 	// it, Space drops it.
 	handles = named("Reorder")
-	tester.ClickAt(handles[2].Bounds.X+handles[2].Bounds.W/2, handles[2].Bounds.Y+handles[2].Bounds.H/2)
+	tester.ClickAt(ui.Point{X: handles[2].Bounds.X + handles[2].Bounds.W/2, Y: handles[2].Bounds.Y + handles[2].Bounds.H/2})
 	for _, key := range []ui.Key{ui.KeySpace, ui.KeyUp, ui.KeyUp, ui.KeySpace} {
 		tester.Key(0, key)
 		tester.Frame()
@@ -443,6 +455,7 @@ func testListRows(t *testing.T) {
 	}
 	// A locked group keeps its handles and takes no move.
 	sortable.Props = json.RawMessage(`["services",{"title":"Services","sortable":true,"sort_label":"Reorder","sort_disabled":true}]`)
+	order.Update(func(r int) int { return r + 1 })
 	settle()
 	handles = handles[:0]
 	for _, h := range named("Reorder") {
@@ -455,6 +468,7 @@ func testListRows(t *testing.T) {
 	}
 	// A sortable group names its handles.
 	sortable.Props = json.RawMessage(`["services",{"title":"Services","sortable":true}]`)
+	order.Update(func(r int) int { return r + 1 })
 	tester.Frame()
 	if failure == nil {
 		t.Fatal("a sortable group without a sort label was drawn")

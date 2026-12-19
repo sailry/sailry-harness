@@ -161,7 +161,6 @@ func (probe *BrowserTabProbe) Run(ctx context.Context, window *mygo.Window, base
 	}
 
 	if _, ran := browserMain(ctx, func() bool {
-		runtime.bindProbeWindow(window)
 		runtime.SetWebViewWindow(window)
 		runtime.OpenSession(probe.session.ID.String())
 		return true

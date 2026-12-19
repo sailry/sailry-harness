@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 // The image viewer's chrome is adapted from Lobe MyGo's display image
 // viewer chrome (github.com/lobehub/lobe-mygo pkg/display/imagechrome.go
 // at 5b3ecde):
@@ -37,6 +35,7 @@ package kit
 import (
 	"fmt"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/icons"
@@ -45,51 +44,51 @@ import (
 
 // viewerPill is a round Floating panel of the viewer's chrome.
 func viewerPill(c *ui.Context, key string) ui.Element {
-	return Floating(c, ui.Row(c.Key(key))).Padding(4).Gap(2).Radius(999).AlignItems(ui.Center)
+	return Floating(c, ui.Row().Key(key)).Style(s.Padding(4), s.Gap(2), s.Radius(999), s.Align(s.Center))
 }
 
-// chrome is the viewer's Close at the top right, the gallery's counter
-// at the top and arrows at the sides, and the toolbar at the bottom.
+// chrome keeps focus on the active button as the gallery and zoom change.
 func (v *Viewer[T]) chrome(c *ui.Context, act func(ImageAction)) {
-	p := theme.Of(c)
-	btn := func(key string, icon *ui.SVG, label string, off bool, do func()) {
-		// Round, as the pills holding them: a hover fills a circle.
-		IconButton(c.Key(key), icon, i18n.T(c, label), 32, false).Radius(999).Disabled(off).OnClick(do)
+	muted := s.TextColor(func() s.Color { return theme.Of(c).MutedForeground })
+	btn := func(key string, icon *ui.SVG, label string, off func() bool, do func()) {
+		b := IconButton(c, icon, i18n.T(c, label), 32, false).Key(key).Style(s.Radius(999)).OnClick(do)
+		if off != nil {
+			b.Disabled(func() bool { v.track(); return off() })
+		}
 	}
-	if n := v.Counter(); n != "" {
-		ui.Row(c.Key("counter")).Absolute().Top(16).Left(0).Right(0).Justify(ui.Center).IgnoreInput(true).Children(func() {
-			viewerPill(c, "count").Padding(4, 12).Children(func() {
-				ui.Text(c, n).FontSize(CaptionFont).FontFeatures("tnum").TextColor(p.MutedForeground)
+	ui.Show(func() bool { v.track(); return len(v.Images) > 1 }, func() {
+		ui.Row().Key("counter").Style(s.Position(s.Absolute), s.Top(16), s.Left(0), s.Right(0), s.Justify(s.Center)).IgnoreInput(true).Children(func() {
+			viewerPill(c, "count").Style(s.Padding(4, 12)).Children(func() {
+				ui.Text(func() string { v.track(); return v.Counter() }).Style(s.FontSize(CaptionFont), s.FontFeatures("tnum"), muted)
 			})
 		})
-		ui.Column(c.Key("prev")).Absolute().Left(16).Top(0).Bottom(0).Justify(ui.Center).Children(func() {
+		ui.Column().Key("prev").Style(s.Position(s.Absolute), s.Left(16), s.Top(0), s.Bottom(0), s.Justify(s.Center)).Children(func() {
 			viewerPill(c, "pill").Children(func() {
-				btn("prev", icons.ChevronLeft, "chat_image_previous", v.Index == 0, func() { v.Step(false) })
+				btn("prev", icons.ChevronLeft, "chat_image_previous", func() bool { return v.Index == 0 }, func() { v.Step(false) })
 			})
 		})
-		ui.Column(c.Key("next")).Absolute().Right(16).Top(0).Bottom(0).Justify(ui.Center).Children(func() {
+		ui.Column().Key("next").Style(s.Position(s.Absolute), s.Right(16), s.Top(0), s.Bottom(0), s.Justify(s.Center)).Children(func() {
 			viewerPill(c, "pill").Children(func() {
-				btn("next", icons.ChevronRight, "chat_image_next", v.Index == len(v.Images)-1, func() { v.Step(true) })
+				btn("next", icons.ChevronRight, "chat_image_next", func() bool { return v.Index == len(v.Images)-1 }, func() { v.Step(true) })
 			})
 		})
-	}
-	ui.Row(c.Key("toolbar")).Absolute().Bottom(24).Left(0).Right(0).Justify(ui.Center).Children(func() {
-		viewerPill(c, "bar").Padding(4, 6).Children(func() {
-			btn("out", icons.Minus, "chat_image_zoom_out", v.Zoom <= MinZoom, func() { v.ZoomBy(ZoomOut) })
-			ui.Text(c, fmt.Sprintf("%d%%", int(v.Zoom*100+0.5))).FontSize(CaptionFont).FontFeatures("tnum").Width(44).
-				TextAlign(ui.Center).TextColor(p.MutedForeground)
-			btn("in", icons.Plus, "chat_image_zoom_in", v.Zoom >= MaxZoom, func() { v.ZoomBy(ZoomIn) })
-			btn("fit", icons.Minimize, "chat_image_fit", false, v.Fit)
-			btn("rotate", icons.RotateCw, "chat_image_rotate", false, v.Rotate)
-			btn("flip-h", icons.FlipHorizontal, "chat_image_flip_horizontal", false, func() { v.FlipH = !v.FlipH })
-			btn("flip-v", icons.FlipVertical, "chat_image_flip_vertical", false, func() { v.FlipV = !v.FlipV })
+	})
+	ui.Row().Key("toolbar").Style(s.Position(s.Absolute), s.Bottom(24), s.Left(0), s.Right(0), s.Justify(s.Center)).Children(func() {
+		viewerPill(c, "bar").Style(s.Padding(4, 6)).Children(func() {
+			btn("out", icons.Minus, "chat_image_zoom_out", func() bool { return v.Zoom <= MinZoom }, func() { v.ZoomBy(ZoomOut) })
+			ui.Text(func() string { v.track(); return fmt.Sprintf("%d%%", int(v.Zoom*100+.5)) }).Style(s.FontSize(CaptionFont), s.FontFeatures("tnum"), s.Width(44), s.TextAlign(s.Center), muted)
+			btn("in", icons.Plus, "chat_image_zoom_in", func() bool { return v.Zoom >= MaxZoom }, func() { v.ZoomBy(ZoomIn) })
+			btn("fit", icons.Minimize, "chat_image_fit", nil, v.Fit)
+			btn("rotate", icons.RotateCw, "chat_image_rotate", nil, v.Rotate)
+			btn("flip-h", icons.FlipHorizontal, "chat_image_flip_horizontal", nil, func() { v.FlipH = !v.FlipH; v.changed() })
+			btn("flip-v", icons.FlipVertical, "chat_image_flip_vertical", nil, func() { v.FlipV = !v.FlipV; v.changed() })
 			// The demo's pictures are in no file: nothing copies, saves or
 			// opens them.
-			if !Demo(c) {
-				btn("copy", icons.Copy, "content_copy", false, func() { act(ImageCopy) })
-				btn("save", icons.Save, "files_download", false, func() { act(ImageSave) })
-				btn("open", icons.ExternalLink, "files_open_system", false, func() { act(ImageOpen) })
-			}
+			ui.Show(func() bool { return !Demo(c) }, func() {
+				btn("copy", icons.Copy, "content_copy", nil, func() { act(ImageCopy) })
+				btn("save", icons.Save, "files_download", nil, func() { act(ImageSave) })
+				btn("open", icons.ExternalLink, "files_open_system", nil, func() { act(ImageOpen) })
+			})
 		})
 	})
 }

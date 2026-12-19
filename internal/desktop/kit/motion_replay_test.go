@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package kit
 
 import (
@@ -11,83 +9,74 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/plugins/loading"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
 	"github.com/sailry/sailry-harness/internal/desktop/uitest"
 )
 
-// MyGo repaints the Draw callbacks that asked for another paint, including
-// ones waiting on After. This witness is due long after the sample ends: it
-// observes paints driven by other components, without requesting a refresh.
-func witnessPaints(c *ui.Context, paints *int) {
-	ui.Box(c.Key("paint-witness")).Absolute().Size(1, 1).Draw(func(p *ui.Painter, _ ui.Rect) {
-		*paints++
-		p.After(24 * time.Hour)
-	})
-}
-
-func nextMotionPhase(tt *ui.Tester, period, phase time.Duration) {
-	now := tt.Now()
-	tt.Advance(now.Truncate(period).Add(period + phase).Sub(now))
+func nextMotionPhase(tt *ui.Tester, c *ui.Context, period, phase time.Duration) {
+	now := c.Now()
+	tt.Advance(now.Truncate(period).Add(period+phase).Sub(now) - testerFrame)
 }
 
 func TestAgentRestsUntilNextRevolution(t *testing.T) {
 	uitest.Parallel(t)
-	turning, paints := true, 0
+	turning := ui.NewSignal(true)
+	var clock *ui.Context
 	tt := uitest.New(func(c *ui.Context) {
-		ui.Column(c).Fill().Children(func() {
-			Agent(c, "agent-7", ui.RGB(89, 127, 251), turning, 32)
-			witnessPaints(c, &paints)
+		clock = c
+		ui.Column().Style(s.Size(s.Fill)).Children(func() {
+			ui.Dynamic(func() { Agent(c, "agent-7", s.RGB(89, 127, 251), turning.Get(), 32) })
 		})
 	}, 80, 60, 1, "", ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
-	nextMotionPhase(tt, time.Second, 500*time.Millisecond)
+	t.Cleanup(tt.Close)
+	nextMotionPhase(tt, clock, time.Second, 500*time.Millisecond)
 	still := bytes.Clone(tt.Image().Pix)
-	paints = 0
-	tt.Advance(499 * time.Millisecond)
-	if paints != 0 || tt.FramePending() {
-		t.Fatalf("resting agent: %d paints, refresh pending: %v", paints, tt.FramePending())
+	paints := motionPaints(tt, 499*time.Millisecond)
+	if paints != 0 || tt.FrameRequested() {
+		t.Fatalf("resting agent: %d paints, refresh pending: %v", paints, tt.FrameRequested())
 	}
-	tt.Advance(101 * time.Millisecond)
-	if paints == 0 || !tt.FramePending() || bytes.Equal(still, tt.Image().Pix) {
+	paints = motionPaints(tt, 101*time.Millisecond)
+	if paints == 0 || !motionDue(tt) || bytes.Equal(still, tt.Image().Pix) {
 		t.Fatal("agent did not wake and rotate")
 	}
-	nextMotionPhase(tt, time.Second, 500*time.Millisecond)
+	nextMotionPhase(tt, clock, time.Second, 500*time.Millisecond)
 	if !bytes.Equal(still, tt.Image().Pix) {
 		t.Fatal("the revolution did not end in its resting pose")
 	}
-	turning = false
+	turning.Set(false)
 	tt.Frame()
-	paints = 0
-	tt.Advance(2 * time.Second)
-	if paints != 0 || tt.FramePending() {
+	paints = motionPaints(tt, 2*time.Second)
+	if paints != 0 || motionDue(tt) {
 		t.Fatal("completed agent retained its wake")
 	}
 }
 
 func TestSweepSleepsBetweenPasses(t *testing.T) {
 	uitest.Parallel(t)
-	paints := 0
+	var clock *ui.Context
 	tt := uitest.New(func(c *ui.Context) {
+		clock = c
 		theme.Apply(c, "", theme.Light)
-		ui.Column(c).Fill().Children(func() {
+		ui.Column().Style(s.Size(s.Fill)).Children(func() {
 			var sw Sweep
-			row := ui.Row(c).Width(400)
+			row := ui.Row().Style(s.Width(400))
 			row.Children(func() {
-				span := ui.Span{Text: "Working", Size: 14, Color: theme.Of(c).Foreground}
-				sw.Text(c, ui.RichText(c, span).SingleLine(), span)
+				span := ui.Span{Text: "Working", Style: s.Of(s.FontSize(14), s.TextColor(theme.Of(c).Foreground))}
+				sw.Text(c, ui.Spans([]ui.Span{span}).Style(s.SingleLine(true)), span)
 			})
 			sw.Frame(row)
-			witnessPaints(c, &paints)
 		})
 	}, 400, 32, uitest.Scale, "", ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
-	nextMotionPhase(tt, sweepPeriod, sweepPeriod*7/8)
-	paints = 0
-	tt.Advance(sweepPeriod / 4)
-	if paints != 0 || tt.FramePending() {
+	t.Cleanup(tt.Close)
+	nextMotionPhase(tt, clock, sweepPeriod, sweepPeriod*7/8)
+	paints := motionPaints(tt, sweepPeriod/4)
+	if paints != 0 || tt.FrameRequested() {
 		t.Fatal("sweep repainting after it has left the label")
 	}
-	tt.Advance(sweepPeriod / 4)
-	if paints == 0 || !tt.FramePending() {
+	paints = motionPaints(tt, sweepPeriod/4)
+	if paints == 0 || !motionDue(tt) {
 		t.Fatal("sweep did not wake on re-entering the label")
 	}
 }
@@ -95,20 +84,23 @@ func TestSweepSleepsBetweenPasses(t *testing.T) {
 func TestShortSweepCrossesGlyphsOnWideRows(t *testing.T) {
 	uitest.Parallel(t)
 	for _, style := range []theme.Mode{theme.Light, theme.Dark} {
+		var clock *ui.Context
 		tt := uitest.New(func(c *ui.Context) {
+			clock = c
 			theme.Apply(c, "", style)
 			p := theme.Of(c)
-			row := ui.Row(c).Width(800).Background(p.Background)
+			row := ui.Row().Style(s.Width(800), s.Background(p.Background))
 			var sw Sweep
 			row.Children(func() {
-				span := ui.Span{Text: "Run", Size: 14, Color: p.Foreground}
-				sw.Text(c, ui.RichText(c, span).SingleLine(), span)
+				span := ui.Span{Text: "Run", Style: s.Of(s.FontSize(14), s.TextColor(p.Foreground))}
+				sw.Text(c, ui.Spans([]ui.Span{span}).Style(s.SingleLine(true)), span)
 			})
 			sw.Frame(row)
 		}, 800, 32, 1, "", ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
-		nextMotionPhase(tt, sweepPeriod, 0)
+		t.Cleanup(tt.Close)
+		nextMotionPhase(tt, clock, sweepPeriod, 0)
 		still := bytes.Clone(tt.Image().Pix)
-		nextMotionPhase(tt, sweepPeriod, sweepPeriod/2)
+		nextMotionPhase(tt, clock, sweepPeriod, sweepPeriod/2)
 		if bytes.Equal(still, tt.Image().Pix) {
 			t.Fatalf("%v: sweep did not change the short label at mid-pass", style)
 		}
@@ -121,43 +113,50 @@ func TestSweepSoftBandPreservesBase(t *testing.T) {
 		for _, width := range []int{180, 480} {
 			t.Run(fmt.Sprintf("%v/%d", style, width), func(t *testing.T) {
 				uitest.Parallel(t)
-				animated := false
-				asMask := true
+				animated, asMask := ui.NewSignal(false), ui.NewSignal(true)
+				var label ui.Element
+				var clock *ui.Context
 				tt := uitest.New(func(c *ui.Context) {
+					clock = c
 					theme.Apply(c, "", style)
 					p := theme.Of(c)
-					color := p.MutedForeground
-					if asMask {
-						color = p.Foreground
-					}
-					ui.Column(c).Fill().Background(p.Background).Children(func() {
-						span := ui.Span{Text: strings.Repeat("m", 80), Font: "monospace", Size: 14, Color: color}
-						e := ui.RichText(c, span).SingleLine().FillWidth()
-						if animated {
-							var sw Sweep
-							sw.Text(c, e, span)
+					ui.Dynamic(func() {
+						color := p.MutedForeground
+						if asMask.Get() {
+							color = p.Foreground
 						}
+						ui.Column().Style(s.Size(s.Fill), s.Background(p.Background)).Children(func() {
+							span := ui.Span{Text: strings.Repeat("m", 80), Style: s.Of(s.Font("monospace"), s.FontSize(14), s.TextColor(color))}
+							e := ui.Spans([]ui.Span{span}).Style(s.SingleLine(true), s.Width(s.Fill))
+							label = e
+							if animated.Get() {
+								var sw Sweep
+								sw.Text(c, e, span)
+							}
+						})
 					})
 				}, width, 32, 1, "", ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
+				t.Cleanup(tt.Close)
 				tt.Frame()
 				mask := bytes.Clone(tt.Image().Pix)
-				asMask = false
+				asMask.Set(false)
 				tt.Frame()
 				base := bytes.Clone(tt.Image().Pix)
-				animated = true
+				animated.Set(true)
 				tt.SetPreferences(ui.Preferences{ReduceMotion: true})
 				tt.Frame()
-				if !bytes.Equal(base, tt.Image().Pix) || tt.FramePending() {
+				if !bytes.Equal(base, tt.Image().Pix) || motionDue(tt) {
 					t.Fatal("reduced motion changed the base text or requested animation")
 				}
 				tt.SetPreferences(ui.Preferences{})
 				tt.Frame()
-				nextMotionPhase(tt, sweepPeriod, 0)
+				nextMotionPhase(tt, clock, sweepPeriod, 0)
 				tt.Frame()
 				if !bytes.Equal(base, tt.Image().Pix) {
 					t.Fatal("resting sweep changed the theme's base text")
 				}
-				nextMotionPhase(tt, sweepPeriod, sweepPeriod/2)
+				nextMotionPhase(tt, clock, sweepPeriod, sweepPeriod/2)
+				label.Repaint()
 				tt.Frame()
 				image := tt.Image()
 				lit := bytes.Clone(image.Pix)
@@ -190,7 +189,8 @@ func TestSweepSoftBandPreservesBase(t *testing.T) {
 				if edgePeak == 0 || float64(edgePeak) >= float64(centerPeak)*0.65 {
 					t.Fatalf("highlight edge = %d, center = %d; want soft edges", edgePeak, centerPeak)
 				}
-				tt.Advance(1500 * time.Millisecond)
+				nextMotionPhase(tt, clock, sweepPeriod, sweepPeriod/2)
+				label.Repaint()
 				tt.Frame()
 				if !bytes.Equal(lit, tt.Image().Pix) {
 					t.Fatal("sweep did not repeat after 1.5 seconds")
@@ -198,7 +198,7 @@ func TestSweepSoftBandPreservesBase(t *testing.T) {
 				tt.SetPreferences(ui.Preferences{ReduceMotion: true})
 				tt.Frame()
 				tt.Advance(2 * sweepPeriod)
-				if !bytes.Equal(base, tt.Image().Pix) || tt.FramePending() {
+				if !bytes.Equal(base, tt.Image().Pix) || motionDue(tt) {
 					t.Fatal("reduced motion retained the highlight or its animation")
 				}
 			})
@@ -208,25 +208,33 @@ func TestSweepSoftBandPreservesBase(t *testing.T) {
 
 func TestSweepRetainedLabelMatchesRichText(t *testing.T) {
 	uitest.Parallel(t)
-	var label string
+	label := ui.NewSignal("")
+	clocks := map[*ui.Tester]*ui.Context{}
 	build := func(explicitWeight bool) *ui.Tester {
-		return uitest.New(func(c *ui.Context) {
+		var clock *ui.Context
+		tt := uitest.New(func(c *ui.Context) {
+			clock = c
 			theme.Apply(c, "", theme.Light)
-			span := ui.Span{Text: label, Size: 14, Color: theme.Of(c).Foreground}
-			e := ui.RichText(c, span).SingleLine()
-			if explicitWeight {
-				span.Weight = 400 // the default, painted by the styled-span path
-			}
-			var sw Sweep
-			sw.Text(c, e, span)
+			ui.Dynamic(func() {
+				span := ui.Span{Text: label.Get(), Style: s.Of(s.FontSize(14), s.TextColor(theme.Of(c).Foreground))}
+				e := ui.Spans([]ui.Span{span}).Style(s.SingleLine(true))
+				if explicitWeight {
+					span.Style = s.Of(span.Style, s.FontWeight(400)) // the default, painted by the styled-span path
+				}
+				var sw Sweep
+				sw.Text(c, e, span)
+			})
 		}, 160, 32, 1, "", ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
+		t.Cleanup(tt.Close)
+		clocks[tt] = clock
+		return tt
 	}
 	plain, rich := build(false), build(true)
 	for _, text := range []string{"Checking references", "Neue Datei", "中文と emoji 🌊", "تقرير 42"} {
-		label = text
+		label.Set(text)
 		for _, tt := range []*ui.Tester{plain, rich} {
 			tt.Frame()
-			nextMotionPhase(tt, sweepPeriod, sweepPeriod/2)
+			nextMotionPhase(tt, clocks[tt], sweepPeriod, sweepPeriod/2)
 			tt.Frame()
 		}
 		if !bytes.Equal(plain.Image().Pix, rich.Image().Pix) {
@@ -241,7 +249,7 @@ func TestMotionAtViewportEdge(t *testing.T) {
 		name string
 		draw func(*ui.Context) ui.Element
 	}{
-		{"sweep", func(c *ui.Context) ui.Element { return Shimmer(c, "Working", 14, ui.RGB(89, 127, 251)) }},
+		{"sweep", func(c *ui.Context) ui.Element { return Shimmer(c, "Working", 14, s.RGB(89, 127, 251)) }},
 		{"agent", func(c *ui.Context) ui.Element { return Identicon(c, "agent-7", true, 20) }},
 		{"working", func(c *ui.Context) ui.Element { return Indicator(c, Working, 20) }},
 		{"searching", func(c *ui.Context) ui.Element { return Indicator(c, Searching, 20) }},
@@ -250,37 +258,38 @@ func TestMotionAtViewportEdge(t *testing.T) {
 	} {
 		t.Run(item.name, func(t *testing.T) {
 			uitest.Parallel(t)
-			y, mounted, paints := float32(1), true, 0
+			y, mounted := ui.NewSignal(float32(1)), ui.NewSignal(true)
 			tt := uitest.New(func(c *ui.Context) {
-				ui.Column(c).Fill().Children(func() {
-					ui.Box(c).Size(100, 30).Clip().Children(func() {
-						if mounted {
-							item.draw(c).Absolute().Top(y).Left(0)
-						}
+				ui.Column().Style(s.Size(s.Fill)).Children(func() {
+					ui.Box().Style(s.Size(100, 30), s.Overflow(s.Clip)).Children(func() {
+						ui.Show(mounted.Get, func() {
+							item.draw(c).Style(s.Position(s.Absolute), s.Top(y), s.Left(0))
+						})
 					})
-					witnessPaints(c, &paints)
 				})
 			}, 120, 80, uitest.Scale, "", ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
+			t.Cleanup(tt.Close)
 			check := func(wantMotion bool) {
 				t.Helper()
 				tt.Frame()
-				paints = 0
-				tt.Advance(2 * time.Second)
+				// Drain a prior pace or delayed wake before sampling idle frames.
+				tt.Advance(sweepPeriod - testerFrame)
+				paints := motionPaints(tt, 2*time.Second)
 				if (paints > 0) != wantMotion {
-					t.Fatalf("offset %v, mounted %v: %d paints, want motion %v", y, mounted, paints, wantMotion)
+					t.Fatalf("offset %v, mounted %v: %d paints, want motion %v", y.Get(), mounted.Get(), paints, wantMotion)
 				}
 			}
 			check(true)
-			y = 30 // touching the viewport, within MyGo's 4-DIP paint margin
+			y.Set(30) // touching the viewport, within MyGo's 4-DIP paint margin
 			check(false)
-			y = 28
+			y.Set(28)
 			check(true)
 			tt.SetPreferences(ui.Preferences{ReduceMotion: true})
 			check(false)
 			tt.SetPreferences(ui.Preferences{})
-			y = 1
+			y.Set(1)
 			check(true)
-			mounted = false
+			mounted.Set(false)
 			check(false)
 		})
 	}
@@ -291,8 +300,6 @@ func TestMotionAtViewportEdge(t *testing.T) {
 // contains a running group and its two child rows; a fold keeps its summary.
 // One operation advances six simulated seconds (whole sweep, spin and swirl
 // periods), without forced frames or an observer in the timed interval.
-// This file also builds against 04b89338f: copy it unmodified into that
-// checkout and use -run '^$' -bench '^BenchmarkMotionReplay$' for a baseline.
 func BenchmarkMotionReplay(b *testing.B) {
 	for _, state := range []string{"visible", "scrolled", "folded", "switched", "panel-open", "panel-closed"} {
 		for _, group := range []struct {
@@ -305,16 +312,18 @@ func BenchmarkMotionReplay(b *testing.B) {
 			b.Run(state+"/"+group.name, func(b *testing.B) {
 				const active, turns = 500, 1000
 				const window = 6 * time.Second
-				list := ui.ListState{}
-				paints, sample := 0, true
-				mounted, selected := false, "running"
+				var list *ui.ListElement[string, string]
+				var clock *ui.Context
+				mounted, selected := ui.NewSignal(false), ui.NewSignal("running")
 				panel := state == "panel-open" || state == "panel-closed"
-				sidebarOpen := panel
+				sidebarOpen := ui.NewSignal(panel)
 				var texts [turns]string
 				for i := range texts {
 					texts[i] = fmt.Sprintf("Turn %d: checked the workspace.", i)
 				}
-				tt := ui.NewTester(func(c *ui.Context) {
+				tt := ui.NewTester(func() {
+					c := ui.Current()
+					clock = c
 					theme.Apply(c, "", theme.Light)
 					p := theme.Of(c)
 					activity := func() {
@@ -323,17 +332,17 @@ func BenchmarkMotionReplay(b *testing.B) {
 								break
 							}
 							var sw Sweep
-							row := ui.Row(c.Key(i)).Height(24).Gap(6)
+							row := ui.Row().Key(i).Style(s.Height(24), s.Gap(6))
 							row.Children(func() {
 								if i != 0 {
 									Agent(c, label, AgentColor(c, label), group.icons, 16)
 								} else if group.icons {
 									Indicator(c, Working, 16)
 								} else {
-									loading.Swirl(c, loading.Options{Size: 16, Color: p.MutedForeground, Paused: true}).ClipInset(0, 0, 0, 0, 0)
+									loading.Swirl(loading.Options{Size: 16, Color: p.MutedForeground, Paused: func() bool { return true }}).Style(s.ClipInset(s.Inset{}))
 								}
-								span := ui.Span{Text: label, Size: 14, Color: p.MutedForeground}
-								e := ui.RichText(c, span).SingleLine()
+								span := ui.Span{Text: label, Style: s.Of(s.FontSize(14), s.TextColor(p.MutedForeground))}
+								e := ui.Spans([]ui.Span{span}).Style(s.SingleLine(true))
 								if group.sweep {
 									sw.Text(c, e, span)
 								}
@@ -341,26 +350,22 @@ func BenchmarkMotionReplay(b *testing.B) {
 							sw.Frame(row)
 						}
 					}
-					ui.Row(c).Fill().Children(func() {
-						ui.List(c.Key(selected), &list, turns, func(i int) {
-							ui.Column(c.Key(i)).Children(func() {
-								ui.Text(c, texts[i]).FontSize(14).SingleLine()
-								if i == active && mounted && selected == "running" && !panel {
-									activity()
+					ui.Row().Style(s.Size(s.Fill)).Children(func() {
+						list = ui.List(texts[:], func(text string) string { return text }, func(text string, row ui.ListRow) {
+							ui.Column().Children(func() {
+								ui.Text(text).Style(s.FontSize(14), s.SingleLine(true))
+								if row.Index() == active && !panel {
+									ui.Show(func() bool { return mounted.Get() && selected.Get() == "running" }, activity)
 								}
 							})
-						}).Grow(1).MinWidth(0).FillHeight()
-						if mounted && sidebarOpen {
-							ui.Column(c.Key("sidebar")).Width(180).Children(activity)
-						}
-						if sample {
-							witnessPaints(c, &paints)
-						}
+						}).Style(s.Grow(1), s.MinWidth(0), s.Height(s.Fill))
+						ui.Show(func() bool { return mounted.Get() && sidebarOpen.Get() }, func() { ui.Column().Key("sidebar").Style(s.Width(180)).Children(activity) })
 					})
 				}, 480, 160)
-				nextMotionPhase(tt, window, 0)
-				mounted = true
-				list.ScrollTo(active, ui.Center)
+				b.Cleanup(tt.Close)
+				nextMotionPhase(tt, clock, window, 0)
+				mounted.Set(true)
+				list.ScrollTo(active, s.Center)
 				tt.Frame()
 				if !tt.HasText("Waiting for 2 agents") {
 					b.Fatal("active turn not mounted at the initial cut")
@@ -370,11 +375,11 @@ func BenchmarkMotionReplay(b *testing.B) {
 				case "scrolled":
 					cut = active - 100
 				case "switched":
-					selected = "completed"
+					selected.Set("completed")
 				case "panel-closed":
-					sidebarOpen = false
+					sidebarOpen.Set(false)
 				}
-				list.ScrollTo(cut, ui.Center)
+				list.ScrollTo(cut, s.Center)
 				tt.Frame()
 				first, last := list.Visible()
 				if cut < first || cut > last || state == "scrolled" && first <= active && active <= last {
@@ -388,17 +393,15 @@ func BenchmarkMotionReplay(b *testing.B) {
 				if inView("Waiting for 2 agents") != visible || inView("Checking references") != (visible && state != "folded") {
 					b.Fatalf("unexpected visible activity at cut %d (viewport %d..%d)", cut, first, last)
 				}
-				paints = 0
-				tt.Advance(window)
+				tt.Advance(sweepPeriod - testerFrame)
+				paints := motionPaints(tt, window)
 				if (paints != 0) != (visible && (group.icons || group.sweep)) {
 					b.Fatalf("unexpected paint count at replay cut: %d", paints)
 				}
 				rate := float64(paints) / window.Seconds()
-				sample = false
-				tt.Frame()
 				b.ReportAllocs()
 				for b.Loop() {
-					tt.Advance(window)
+					tt.Advance(window - testerFrame)
 				}
 				b.ReportMetric(rate, "paints/sim-s")
 			})
@@ -427,32 +430,34 @@ func TestActivityMotionVisibility(t *testing.T) {
 		{"ring", func(c *ui.Context) { Ring(c, 0, true, 0, "loading") }},
 		{"spectrum", func(c *ui.Context) { SpectrumRing(c, "reply", 20, 1.5, 4*time.Second, true) }},
 		{"beam", func(c *ui.Context) {
-			fps := ActivityFrameRate(c)
-			ui.Box(c).Size(80, 18).Draw(func(p *ui.Painter, r ui.Rect) {
-				BorderBeamAtRate(p, r, 8, 1, true, fps)
+			box := ui.Box().Style(s.Size(80, 18))
+			rate := activityRate(c, box)
+			box.Draw(func(p *ui.Painter, r ui.Rect) {
+				BorderBeamAtRate(p, r, 8, 1, true, rate())
 			})
 		}},
 		{"skeleton", func(c *ui.Context) { Skeleton(c, SkeletonProps{Width: 60, Height: 16}) }},
 	} {
 		t.Run(sample.name, func(t *testing.T) {
-			paints, clipped := 0, false
+			clipped := ui.NewSignal(false)
 			tt := uitest.New(func(c *ui.Context) {
 				theme.Apply(c, "", theme.Dark)
-				ui.Column(c).Fill().Clip().Children(func() {
-					witnessPaints(c, &paints)
-					if clipped {
+				ui.Column().Style(s.Size(s.Fill), s.Overflow(s.Clip)).Children(func() {
+					ui.Show(clipped.Get, func() {
 						// Touch the viewport edge, within MyGo's paint margin.
-						ui.Box(c).Height(36).Shrink(0)
-					}
-					ui.Row(c).Shrink(0).Children(func() { sample.draw(c) })
+						ui.Box().Style(s.Height(36), s.Shrink(0))
+					})
+					ui.Row().Style(s.Shrink(0)).Children(func() { sample.draw(c) })
 				})
 			}, 140, 36, 1, "en", ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
+			t.Cleanup(tt.Close)
 			check := func(state string, wantMotion bool) {
 				t.Helper()
-				paints = 0
-				tt.Advance(2 * time.Second)
-				if (paints > 0) != wantMotion || !wantMotion && tt.FramePending() {
-					t.Errorf("%s: paints=%d pending=%t, want motion=%t", state, paints, tt.FramePending(), wantMotion)
+				// Drain a prior pace or delayed wake before sampling idle frames.
+				tt.Advance(sweepPeriod - testerFrame)
+				paints := motionPaints(tt, 2*time.Second)
+				if (paints > 0) != wantMotion || !wantMotion && motionDue(tt) {
+					t.Errorf("%s: paints=%d pending=%t, want motion=%t", state, paints, motionDue(tt), wantMotion)
 				}
 			}
 			check("active", true)
@@ -466,10 +471,10 @@ func TestActivityMotionVisibility(t *testing.T) {
 			check("reduced motion", false)
 			tt.SetPreferences(ui.Preferences{ReduceTransparency: true})
 			check("motion restored", true)
-			clipped = true
+			clipped.Set(true)
 			tt.Frame()
 			check("clipped", false)
-			clipped = false
+			clipped.Set(false)
 			tt.Frame()
 			check("back in view", true)
 			tt.SetWindowActive(true)
@@ -480,9 +485,11 @@ func TestActivityMotionVisibility(t *testing.T) {
 
 func TestActivityFrameRateFollowsFocus(t *testing.T) {
 	var fps float32
-	tt := ui.NewTester(func(c *ui.Context) {
-		fps = ActivityFrameRate(c)
+	tt := ui.NewTester(func() {
+		c := ui.Current()
+		ui.Effect(func() { fps = ActivityFrameRate(c) })
 	}, 60, 60)
+	t.Cleanup(tt.Close)
 	check := func(want float32) {
 		t.Helper()
 		if fps != want {

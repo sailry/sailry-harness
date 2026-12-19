@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package shell
 
 import (
@@ -14,6 +12,7 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/panes"
 	"github.com/sailry/sailry-harness/internal/desktop/preview"
 	"github.com/sailry/sailry-harness/internal/desktop/sidebar"
+	"github.com/sailry/sailry-harness/internal/desktop/uitest"
 )
 
 const themeChat = "sailry-go/theme" // "Port the neutral theme tokens"
@@ -29,6 +28,7 @@ func splitThree(t *testing.T, a *App, tt *ui.Tester) panes.Target {
 		t.Fatal("drop")
 	}
 	a.focusPane(session(themeChat))
+	a.Notify()
 	tt.Frame()
 	tt.Frame()
 	return term
@@ -81,7 +81,7 @@ func testPaneActions(t *testing.T) {
 	find, overview := i18n.In("en", "chat_search"), i18n.In("en", "chat_assets_title")
 	enlarge, drag, shut := i18n.In("en", "shortcut_pane_enlarge"), i18n.In("en", "pane_drag"), i18n.In("en", "close")
 	a, tt := newTester(t)
-	tt.SetSize(1560, 820)
+	tt.Resize(1560, 820)
 	tt.Frame()
 	for _, name := range []string{find, overview} {
 		if _, ok := mainHeaderButton(tt, name); !ok || buttons(tt, name) != 1 {
@@ -116,7 +116,7 @@ func testPaneActions(t *testing.T) {
 		if r.W == 0 {
 			t.Fatal("no such button in the pane's header")
 		}
-		tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
+		tt.ClickAt(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
 		tt.Frame()
 		tt.Frame()
 	}
@@ -137,11 +137,13 @@ func testPaneActions(t *testing.T) {
 		t.Fatalf("the first pane's Find: its own bar open %v, the second's %v", big, theme)
 	}
 	a.Messages.CloseSearchIn(preview.Big)
+	a.Notify()
 	tt.Frame()
 	if big, theme := open(); big || !theme {
 		t.Fatalf("closing the first pane's bar: its own open %v, the second's %v", big, theme)
 	}
 	a.Messages.CloseSearch()
+	a.Notify()
 	tt.Frame()
 	// ⌘F opens the focused pane's bar: the pane whose composer has the focus.
 	var inputs []ui.Rect
@@ -163,6 +165,7 @@ func testPaneActions(t *testing.T) {
 			t.Fatalf("⌘F in %q: active %v, open %q", id, a.panes.Active, a.Messages.SearchSessions())
 		}
 		a.Messages.CloseSearch()
+		a.Notify()
 		tt.Frame()
 	}
 	// A pane opens its own activity tab in the merged right panel.
@@ -170,7 +173,7 @@ func testPaneActions(t *testing.T) {
 	tt.Advance(time.Second)
 	tt.Frame()
 	if a.Panel.Active.Kind != overviewKind || a.Panel.Active.ID != themeChat || a.activePanelTabOwner() != themeChat {
-		t.Fatalf("wrong tab for second pane: %v", a.Panel.Active)
+		t.Fatalf("wrong tab for second pane: %v, active=%v, owner=%q", a.Panel.Active, a.panes.Active, a.activePanelTabOwner())
 	}
 	if overviewOpen(a, preview.Big) || !overviewOpen(a, themeChat) {
 		t.Fatalf("the second pane's overview: the first's open %v, its own %v", overviewOpen(a, preview.Big), overviewOpen(a, themeChat))
@@ -218,6 +221,7 @@ func testPaneWithoutTurns(t *testing.T) {
 	if cv := a.Data.Find(empty); cv == nil || empty == preview.Big || len(cv.Turns) != 0 {
 		t.Fatalf("no new chat without turns: %q", empty)
 	}
+	a.Notify()
 	tt.Frame()
 	if buttons(tt, find) != 0 || buttons(tt, overview) != 0 {
 		t.Error("a conversation without a turn has Find or overview")
@@ -225,6 +229,7 @@ func testPaneWithoutTurns(t *testing.T) {
 	if !a.panes.Drop(session(preview.Big), session(empty), panes.Right) {
 		t.Fatal("drop")
 	}
+	a.Notify()
 	tt.Frame()
 	tt.Frame()
 	rows := paneRows(tt)
@@ -253,9 +258,10 @@ func TestPanesRender(t *testing.T) {
 		if !a.panes.Drop(session(preview.Big), session(themeChat), panes.Bottom) {
 			t.Fatal("drop")
 		}
+		a.Notify()
 		tt.Frame()
 		tt.Frame()
-		named := func(name string, roles ...ui.Role) (found []ui.Rect) {
+		named := func(name string, roles ...ui.AccessRole) (found []ui.Rect) {
 			for _, e := range tt.AccessAll() {
 				if e.Name == name && slices.Contains(roles, e.Role) {
 					found = append(found, e.Bounds)
@@ -266,15 +272,16 @@ func TestPanesRender(t *testing.T) {
 		for _, menu := range []struct{ button, item string }{
 			{i18n.In("en", "composer_permission_project"), i18n.In("en", "composer_permission_full")},
 		} {
+			settle(tt)
 			triggers := named(menu.button, ui.RoleMenuButton)
 			if len(triggers) != 2 {
 				t.Fatalf("%d %q buttons, want one a composer", len(triggers), menu.button)
 			}
 			b := triggers[0]
-			tt.ClickAt(b.X+b.W/2, b.Y+b.H/2)
+			tt.ClickAt(ui.Point{X: b.X + b.W/2, Y: b.Y + b.H/2})
 			settle(tt)
 			if n := len(named(menu.item, ui.RoleMenuItem, ui.RoleMenuItemCheckBox, ui.RoleMenuItemRadio)); n != 1 {
-				t.Errorf("one click on %q shows %d %q items, want 1", menu.button, n, menu.item)
+				t.Errorf("one click on %q shows %d %q items, want 1; triggers=%v", menu.button, n, menu.item, triggers)
 			}
 			tt.Key(0, ui.KeyEscape)
 			settle(tt)
@@ -324,7 +331,7 @@ func TestPanePointer(t *testing.T) {
 			t.Fatal("no header")
 		}
 		// A click in the pane's body, under its header.
-		tt.ClickAt(r.Bounds.X-200, r.Bounds.Y+200)
+		tt.ClickAt(ui.Point{X: r.Bounds.X - 200, Y: r.Bounds.Y + 200})
 		tt.Frame()
 		if a.panes.Active != session(preview.Big) || a.Sidebar.Selected != preview.Big {
 			t.Fatalf("active %v, selected %q", a.panes.Active, a.Sidebar.Selected)
@@ -337,8 +344,8 @@ func TestPanePointer(t *testing.T) {
 		before := g.Sizes[0]
 		var handle ui.AccessInfo
 		for _, e := range tt.AccessAll() {
-			// The row's handle is the tallest splitter.
-			if e.Role == ui.RoleSplitter && e.Bounds.H > handle.Bounds.H {
+			// Exclude the named sidebar and details resize handles.
+			if e.Role == ui.RoleSplitter && e.Name == "" && e.Bounds.H > handle.Bounds.H {
 				handle = e
 			}
 		}
@@ -355,15 +362,15 @@ func TestPanePointer(t *testing.T) {
 			t.Fatal("missing resize gutter between the stacked cards")
 		}
 		x, y := handle.Bounds.X+handle.Bounds.W/2, handle.Bounds.Y+handle.Bounds.H/2
-		tt.Move(x, y)
+		tt.MoveTo(ui.Point{X: x, Y: y})
 		tt.Frame()
 		snapshot(t, tt, "panes-handle-hover")
-		tt.Press(x, y)
+		tt.PressButton(ui.Point{X: x, Y: y}, 0, 1)
 		for i := 1; i <= 10; i++ {
-			tt.Move(x+float32(i)*10, y)
+			tt.MoveTo(ui.Point{X: x + float32(i)*10, Y: y})
 			tt.Frame()
 		}
-		tt.Release(x+100, y)
+		tt.ReleaseButton(ui.Point{X: x + 100, Y: y}, 0)
 		tt.Frame()
 		if g.Sizes[0] <= before || g.Sizes[0]+g.Sizes[1] < 0.999 || g.Sizes[0]+g.Sizes[1] > 1.001 {
 			t.Fatalf("sizes %v from %v", g.Sizes, before)
@@ -391,7 +398,7 @@ func TestPaneClose(t *testing.T) {
 		t.Fatalf("%d close buttons", len(list))
 	}
 	last := list[len(list)-1].Bounds
-	tt.ClickAt(last.X+last.W/2, last.Y+last.H/2)
+	tt.ClickAt(ui.Point{X: last.X + last.W/2, Y: last.Y + last.H/2})
 	tt.Frame()
 	snapshot(t, tt, "panes-close-terminal")
 	if a.panes.Group(term) >= 0 || a.HasWorkspaceTerminal(term.ID) || stopped != 0 || tt.HasText("Close terminal") {
@@ -400,7 +407,7 @@ func TestPaneClose(t *testing.T) {
 	// A session leaves the split at once; one pane left stands alone.
 	list = closeButtons()
 	first := list[0].Bounds
-	tt.ClickAt(first.X+first.W/2, first.Y+first.H/2)
+	tt.ClickAt(ui.Point{X: first.X + first.W/2, Y: first.Y + first.H/2})
 	tt.Frame()
 	if len(a.panes.Groups) != 0 || tt.HasText("Drag to split") {
 		t.Fatalf("groups %d", len(a.panes.Groups))
@@ -414,7 +421,7 @@ func TestPaneClose(t *testing.T) {
 	t.Run("EarlierPaneByKey", func(t *testing.T) {
 		a, tt := newTester(t)
 		r := splitTwo(t, a, tt)
-		tt.ClickAt(r.X+r.W/2, r.Y+200)
+		tt.ClickAt(ui.Point{X: r.X + r.W/2, Y: r.Y + 200})
 		tt.Frame()
 		if a.panes.Active != session(preview.Big) {
 			t.Fatalf("active %v", a.panes.Active)
@@ -432,10 +439,10 @@ func TestPaneClose(t *testing.T) {
 func dragTo(t *testing.T, tt *ui.Tester, from ui.AccessInfo, x, y float32, during func()) {
 	t.Helper()
 	sx, sy := from.Bounds.X+from.Bounds.W/2, from.Bounds.Y+from.Bounds.H/2
-	tt.Press(sx, sy)
+	tt.PressButton(ui.Point{X: sx, Y: sy}, 0, 1)
 	for i := 1; i <= 12; i++ {
 		f := float32(i) / 12
-		tt.Move(sx+(x-sx)*f, sy+(y-sy)*f)
+		tt.MoveTo(ui.Point{X: sx + (x-sx)*f, Y: sy + (y-sy)*f})
 		tt.Frame()
 	}
 	tt.Advance(300 * time.Millisecond)
@@ -443,7 +450,7 @@ func dragTo(t *testing.T, tt *ui.Tester, from ui.AccessInfo, x, y float32, durin
 	if during != nil {
 		during()
 	}
-	tt.Release(x, y)
+	tt.ReleaseButton(ui.Point{X: x, Y: y}, 0)
 	tt.Frame()
 	tt.Frame()
 }
@@ -537,6 +544,7 @@ func testDragProjectTerminal(t *testing.T) {
 				a.KeepWorkspaceTerminal(term.ID)
 				a.focusPane(session(preview.Big))
 			}
+			a.Notify()
 			tt.Frame()
 			row := visibleSidebarRow(t, tt, term.Title)
 			dragTo(t, tt, row, 1150, 400, func() {
@@ -568,6 +576,7 @@ func testDragTerminalTab(t *testing.T) {
 	a, tt := newTester(t)
 	a.PanelOpen = true
 	a.Panel.New(panel.Terminal)
+	a.Notify()
 	tt.Frame()
 	tt.Advance(400 * time.Millisecond)
 	tt.Frame()
@@ -598,8 +607,8 @@ func TestPanesPersist(t *testing.T) {
 	}
 	b := NewWithAssembly(preview.Load(), TestHarnessAssembly())
 	b.SetPrefs(LoadPrefs(dir))
-	tb := ui.NewTesterWith(b.View, 1280, 820, opaque)
-	tb.SetLocale("en")
+	tb := uitest.New(b.View, 1280, 820, 1, "en", opaque)
+	t.Cleanup(tb.Close)
 	tb.Frame()
 	// The selected session's group comes back with its shares.
 	g := b.panes.Displayed()
@@ -631,8 +640,8 @@ func TestPanesPersist(t *testing.T) {
 	}
 	d := NewWithAssembly(full, TestHarnessAssembly())
 	d.SetPrefs(LoadPrefs(dir))
-	td := ui.NewTesterWith(d.View, 1280, 820, opaque)
-	td.SetLocale("en")
+	td := uitest.New(d.View, 1280, 820, 1, "en", opaque)
+	t.Cleanup(td.Close)
 	td.Frame()
 	if got := d.panes.Members(session(preview.Big)); len(got) != 2 || slices.Contains(got, session(themeChat)) {
 		t.Fatalf("panes without the absent session: %v", got)
@@ -642,18 +651,21 @@ func TestPanesPersist(t *testing.T) {
 	}
 	pr := full.ProjectOf(preview.Big)
 	pr.Conversations = append(pr.Conversations, later)
+	d.Notify()
 	td.Frame()
 	if g := d.panes.Displayed(); g == nil || !slices.Equal(g.Targets(), []panes.Target{session(preview.Big), session(themeChat), term}) || g.Sizes[0] != 0.3 {
 		t.Fatalf("the session's pane did not come back: %+v", d.panes.Groups)
 	}
 	// A layout the user changed meanwhile is the one kept.
 	pr.Conversations = pr.Conversations[:len(pr.Conversations)-1]
+	d.Notify()
 	td.Frame()
 	if !d.panes.Detach(term) {
 		t.Fatal("detach")
 	}
 	td.Frame()
 	pr.Conversations = append(pr.Conversations, later)
+	d.Notify()
 	td.Frame()
 	if len(d.panes.Groups) != 0 || len(d.Prefs().Panes) != 0 {
 		t.Fatalf("a changed layout was replaced: %+v", d.panes.Groups)
@@ -662,7 +674,7 @@ func TestPanesPersist(t *testing.T) {
 
 func TestTerminalSplitKeys(t *testing.T) {
 	a, tt := newTester(t)
-	tt.SetSize(1440, 820)
+	tt.Resize(1440, 820)
 	tt.Frame()
 	term := splitThree(t, a, tt)
 	// A click in the terminal pane's body gives it the focus.
@@ -670,7 +682,7 @@ func TestTerminalSplitKeys(t *testing.T) {
 	if !ok {
 		t.Fatal("no terminal pane")
 	}
-	tt.ClickAt(r.X+r.W/2, r.Y-60)
+	tt.ClickAt(ui.Point{X: r.X + r.W/2, Y: r.Y - 60})
 	tt.Frame()
 	if a.panes.Active != term {
 		t.Fatalf("active %v", a.panes.Active)
@@ -701,6 +713,7 @@ func splitTwo(t *testing.T, a *App, tt *ui.Tester) ui.Rect {
 	if !a.panes.Drop(session(preview.Big), session(themeChat), panes.Right) {
 		t.Fatal("drop")
 	}
+	a.Notify()
 	tt.Frame()
 	tt.Frame()
 	var handle, split ui.AccessInfo
@@ -708,7 +721,7 @@ func splitTwo(t *testing.T, a *App, tt *ui.Tester) ui.Rect {
 		switch {
 		case e.Role == ui.RoleButton && e.Name == "Drag to split":
 			handle = e
-		case e.Role == ui.RoleSplitter && e.Bounds.H > split.Bounds.H:
+		case e.Role == ui.RoleSplitter && e.Name == "" && e.Bounds.H > split.Bounds.H:
 			split = e
 		}
 	}
@@ -716,8 +729,11 @@ func splitTwo(t *testing.T, a *App, tt *ui.Tester) ui.Rect {
 		t.Fatal("no split")
 	}
 	top := handle.Bounds.Y + handle.Bounds.H
-	w := 1280 - (split.Bounds.X + split.Bounds.W)
-	return ui.Rect{X: split.Bounds.X - w, Y: top, W: w, H: split.Bounds.Y + split.Bounds.H - top}
+	left := a.panes.handle(session(preview.Big)).Bounds()
+	if !layoutNear(left.X+left.W, split.Bounds.X) {
+		t.Fatalf("first pane %v is not beside the split handle %v", left, split.Bounds)
+	}
+	return ui.Rect{X: left.X, Y: top, W: left.W, H: split.Bounds.Y + split.Bounds.H - top}
 }
 
 // Splitting A | B and dragging B's header into A, at its centre or any
@@ -769,6 +785,7 @@ func testDragPaneIntoEarlierPane(t *testing.T) {
 func TestLoneTerminalHasNoPaneHeader(t *testing.T) {
 	a, tt := newTester(t)
 	a.OpenWorkspaceTerminal("lone-terminal", "")
+	a.Notify()
 	tt.Frame()
 	tt.Frame()
 	drag := i18n.In("en", "pane_drag")
@@ -779,6 +796,7 @@ func TestLoneTerminalHasNoPaneHeader(t *testing.T) {
 	if !a.panes.Drop(term, session(preview.Big), panes.Right) {
 		t.Fatal("drop")
 	}
+	a.Notify()
 	tt.Frame()
 	tt.Frame()
 	if buttons(tt, drag) != 2 {

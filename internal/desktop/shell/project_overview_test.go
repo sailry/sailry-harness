@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package shell
 
 import (
@@ -9,6 +7,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/sidebar"
+	"github.com/sailry/sailry-harness/internal/desktop/uitest"
 	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
 )
 
@@ -41,22 +40,30 @@ func TestProjectOverviewSelection(t *testing.T) {
 		Archive:   func(cv *viewmodel.Conversation) { targets = append(targets, cv) },
 		Unarchive: func(cv *viewmodel.Conversation) { targets = append(targets, cv) },
 	}
-	tt := ui.NewTesterWith(a.View, 1280, 820, opaque)
-	tt.SetLocale("en")
+	tt := uitest.New(a.View, 1280, 820, 1, "en", opaque)
+	t.Cleanup(tt.Close)
 	tt.Frame()
 	settle(tt)
 
 	rowClick := func(mods ui.Modifiers, cv *viewmodel.Conversation) {
 		t.Helper()
-		if err := tt.ClickWith(mods, cv.Title); err != nil {
-			t.Fatal(err)
+		row, ok := tt.AccessByRole(ui.RoleButton, cv.Title)
+		if !ok {
+			t.Fatalf("missing project row %q", cv.Title)
 		}
+		at := ui.Point{X: row.Bounds.X + row.Bounds.W/2, Y: row.Bounds.Y + row.Bounds.H/2}
+		tt.HoldModifiers(mods)
+		if row.Bounds.W <= 0 || row.Bounds.H <= 0 {
+			t.Fatalf("project row %q has no hit target: %v", cv.Title, row.Bounds)
+		}
+		tt.ClickAt(at)
+		tt.HoldModifiers(0)
 		settle(tt)
 	}
 	selected := func(cv *viewmodel.Conversation, want bool) {
 		t.Helper()
-		if row, ok := tt.AccessByRole(ui.RoleButton, cv.Title); !ok || row.Checked != want {
-			t.Fatalf("row %q: found=%t selected=%t, want selected=%t", cv.Title, ok, row.Checked, want)
+		if row, ok := tt.AccessByRole(ui.RoleButton, cv.Title); !ok || row.Selected != want {
+			t.Fatalf("row %q: found=%t selected=%t, selection model=%t, want selected=%t", cv.Title, ok, row.Selected, a.overview.Selection.Has(cv.Node+"/"+cv.ID), want)
 		}
 	}
 	menuAction := func(row *viewmodel.Conversation, action string, batch bool, want ...*viewmodel.Conversation) {
@@ -88,15 +95,18 @@ func TestProjectOverviewSelection(t *testing.T) {
 		}
 	}
 
-	rowClick(ui.Ctrl, hidden)
+	// MyGo translates Control-click to the context menu on macOS. Cmd
+	// is the platform shortcut modifier (Control on Linux and Windows).
+	rowClick(ui.Cmd, hidden)
 	rowClick(ui.Cmd, first)
 	selected(hidden, true)
 	selected(first, true)
-	rowClick(ui.Ctrl, first)
+	rowClick(ui.Cmd, first)
 	selected(first, false)
 	rowClick(ui.Cmd, first)
 
 	a.overview.Search = "MATCH"
+	a.Notify()
 	settle(tt)
 	archive := i18n.In("en", "workspace_archive")
 	menuAction(first, archive, false, first)

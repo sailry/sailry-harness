@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 // Menu's motion and Select's chevron are adapted from Lobe MyGo's
 // overlay.DropdownMenu and field.Select (github.com/lobehub/lobe-mygo
 // pkg/overlay/dropdown.go and pkg/field/select.go at 5b3ecde):
@@ -37,30 +35,21 @@ package kit
 import (
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/icons"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
 )
 
-// Menu is Kit's DropdownMenu, the one left-click menu of the app, built on
-// MyGo's headless MenuBase: MyGo's drawn menus (PopoverMenuButton) paint the
-// window's Background and highlight with the saturated Accent, and its Theme
-// has no menu slot to set them once. The panel is a floating layer as the
-// app's popovers (Palette.Floating, MyGo's popover radius, border and
-// shadow); rows are Kit's: 30 high, 8 apart from the edges, the highlight in
-// accent.background with accent.foreground, a left slot holding the icon,
-// then the label, a muted trailing text or action, and the shortcut; the
-// checked item is drawn in the selected fill, never with a check mark. An item with
-// a description is a ChoiceRow. Keys, focus and roles are MenuBase's.
-// Right-click menus stay the system's (ContextMenu).
-//
-// Build items in the order they show; an item draws once Chosen asks
-// whether it was chosen, which is true in the pass after its click.
+// Menu describes Kit rows in a native MenuBase. The menu is populated when
+// opened. A selection dispatches its index through the same builder so that
+// Chosen works at the point where the caller defined the action.
 type Menu struct {
 	collect bool
 	items   []*Item
 	n       *int // the items counted, shared with the submenus
 	chosen  int
+	tail    func(*Menu)
 }
 
 // Item is a row of a Menu, set up by its methods before Chosen.
@@ -74,7 +63,7 @@ type Item struct {
 	icon                      *ui.SVG
 	image                     bool
 	mark                      func()
-	tint                      [2]ui.Color
+	tint                      [2]s.Color
 	checked, danger, disabled bool
 	warning                   bool
 	separator                 bool
@@ -89,127 +78,170 @@ type Item struct {
 // makes the menu as wide as its trigger, as a select's dropdown. Checked
 // items always show the selected fill (Palette.Selected), never a check.
 type MenuOptions struct {
-	At, Self  ui.Anchor
+	At, Self  s.Anchor
 	MaxHeight float32
 	Match     bool
 	// CheckRight and Fill are kept for callers written before checked
 	// items lost their check mark; both are ignored now that every checked
 	// item shows the selected fill.
-	CheckRight   bool
-	Fill         bool
-	modelKind    ModelKind
-	currentModel string
-	modelOptions func() ModelSelectProps
+	CheckRight  bool
+	Fill        bool
+	modelPicker func(*ui.Context, string, *ui.Signal[bool]) bool
 }
 
-// SetModelSelection lets a product-specific menu share cancellation with
-// regular model controls while retaining its own rows and pricing.
-func (o *MenuOptions) SetModelSelection(kind ModelKind, current string) {
-	o.modelKind, o.currentModel = kind, current
+// A mounted trigger owns its open signal. Programmatic opens can precede
+// mounting the trigger; SweepMenus forgets those that never mounted.
+type menuEntry struct {
+	open    *ui.Signal[bool]
+	mounted int
+	used    bool
 }
 
-// SetModelPicker offers a product menu to the assembly renderer. Options
-// are requested only while open and when a replacement is installed.
-func (o *MenuOptions) SetModelPicker(kind ModelKind, current string, options func() ModelSelectProps) {
-	o.SetModelSelection(kind, current)
-	o.modelOptions = options
+var windowMenus = make(map[*ui.Context]map[string]*menuEntry)
+
+func menuState(c *ui.Context, id string) *menuEntry {
+	entries := windowMenus[c]
+	if entries == nil {
+		entries = make(map[string]*menuEntry)
+		windowMenus[c] = entries
+	}
+	entry := entries[id]
+	if entry == nil {
+		entry = &menuEntry{open: ui.NewSignal(false)}
+		entries[id] = entry
+	}
+	entry.used = true
+	return entry
 }
 
-// menuOpen keys the open state of the menus, by their id, on the root.
-type menuOpen struct{}
+func OpenMenu(c *ui.Context, id string, open bool) {
+	if open || windowMenus[c][id] != nil {
+		menuState(c, id).open.Set(open)
+	}
+}
 
-// menuEntry is a menu's state: whether it shows, and whether it was asked
-// for since the last SweepMenus.
-type menuEntry struct{ open, used bool }
+// MenuOpen follows a mounted trigger's open signal in a binding.
+func MenuOpen(c *ui.Context, id string) bool {
+	entry := windowMenus[c][id]
+	return entry != nil && entry.open.Get()
+}
 
-// MenuButton makes a menu button whose trigger look styles, with a Menu
-// that build fills while it shows. id names the menu among the window's,
-// keeping whether it shows across frames.
-func MenuButton(c *ui.Context, id string, look func(b ui.Element), build func(m *Menu), options ...MenuOptions) ui.Element {
+// SweepMenus drops orphan programmatic requests without disturbing mounted triggers.
+func SweepMenus(c *ui.Context) {
+	entries := windowMenus[c]
+	for id, entry := range entries {
+		if entry.mounted == 0 && !entry.used {
+			delete(entries, id)
+		}
+		entry.used = false
+	}
+	if len(entries) == 0 {
+		delete(windowMenus, c)
+	}
+}
+
+// MenuButton mounts the trigger once. Native MenuParts manage pointer, keys,
+// disabled items, focus return, submenus and dismissal.
+func MenuButton(c *ui.Context, id string, look func(ui.Element), build func(*Menu), options ...MenuOptions) ui.Element {
 	var o MenuOptions
 	if len(options) > 0 {
 		o = options[0]
 	}
-	open := menuState(c, id)
-	var selection *ModelSelection
-	if *open && o.modelKind != "" {
-		selection = TrackModelSelection(c, open, ModelSelectionRequest{Owner: id, Placement: "menu", Model: o.currentModel, Kinds: []ModelKind{o.modelKind}})
-	}
-	parts := ui.MenuBase(c, open)
-	b := parts.Trigger
-	look(b)
-	if !*open {
-		return b
-	}
-	m := &Menu{collect: true}
-	build(m)
-	var ch choice
-	parts.Popup(func(panel ui.Element) {
-		layer(c, open, func() {
-			placeMenu(c, panel, b, o)
-			if selection != nil && o.modelOptions != nil && HasModelPicker(c) {
-				props := o.modelOptions()
-				props.Model, props.Kinds = o.currentModel, []ModelKind{o.modelKind}
-				props.SelectionOwner, props.Placement = id, "menu"
-				if RenderModelPicker(c, open, props) {
-					return
-				}
+	entry := menuState(c, id)
+	entry.mounted++
+	ui.OnCleanup(func() {
+		entry.mounted--
+		if entry.mounted == 0 {
+			delete(windowMenus[c], id)
+			if len(windowMenus[c]) == 0 {
+				delete(windowMenus, c)
 			}
-			m.rows(c, parts, o, &ch)
-		})
-	})
-	if ch.chosen != 0 && ch.act == nil {
-		build(&Menu{chosen: ch.chosen})
-	}
-	if ch.act != nil {
-		*open = false
-		ch.act()
-	}
-	return b
-}
-
-// OpenMenu opens or closes the MenuButton named id from the app, as a row
-// opening its submenu on hover.
-func OpenMenu(c *ui.Context, id string, open bool) {
-	*menuState(c, id) = open
-}
-
-// MenuOpen reports whether the MenuButton named id shows its menu, as a
-// trigger turning its chevron while open.
-func MenuOpen(c *ui.Context, id string) bool { return *menuState(c, id) }
-
-// menuState is whether the menu named id shows.
-func menuState(c *ui.Context, id string) *bool {
-	states := ui.Local(c.Root(), menuOpen{}, func() map[string]*menuEntry { return map[string]*menuEntry{} })
-	entry := (*states)[id]
-	if entry == nil {
-		entry = &menuEntry{}
-		(*states)[id] = entry
-	}
-	entry.used = true
-	return &entry.open
-}
-
-// SweepMenus forgets the menus that no frame asked for since the last call:
-// a menu whose button is gone neither stays in the window's state nor comes
-// back open with its button. The window calls it once a frame, before it
-// builds; the menus of the frame before are kept, with the clicks they took.
-func SweepMenus(c *ui.Context) {
-	states := ui.Local(c.Root(), menuOpen{}, func() map[string]*menuEntry { return map[string]*menuEntry{} })
-	for id, entry := range *states {
-		if !entry.used {
-			delete(*states, id)
 		}
-		entry.used = false
-	}
+	})
+	parts := ui.MenuBase(entry.open)
+	look(parts.Trigger)
+	place := menuPlacement(c, o)
+	parts.Popup(func(panel ui.Element) {
+		layer(c, func() {
+			menuPanel(c, panel, o.MaxHeight).Style(popupMotion(place.Side))
+			if o.modelPicker != nil && o.modelPicker(c, id, entry.open) {
+				return
+			}
+			m := &Menu{collect: true}
+			build(m)
+			m.rows(c, parts, parts, o, func(index int) { build(&Menu{chosen: index}) })
+			if m.tail != nil {
+				ui.Dynamic(func() {
+					tail := &Menu{collect: true}
+					m.tail(tail)
+					tail.rows(c, parts, parts, o, func(index int) { m.tail(&Menu{chosen: index}) })
+				})
+			}
+		})
+	}, place)
+	return parts.Trigger
 }
 
-var (
-	// menuRow eases a row's highlight in and out (Lobe's menuItemTransition).
-	menuRow = ui.ElementTransition{Duration: 150 * time.Millisecond, Ease: EaseOut, Colors: true}
-	// chevronTurn turns a select's chevron as it opens and closes.
-	chevronTurn = ui.Animation{Duration: 150 * time.Millisecond, Ease: EaseOut}
-)
+func menuPlacement(c *ui.Context, o MenuOptions) ui.Placement {
+	p := ui.Placement{Side: ui.SideBottom, Align: s.Start, Offset: 4, MatchWidth: o.Match}
+	at, self := o.At, o.Self
+	if at == 0 && self == 0 {
+		return p
+	}
+	switch {
+	case top(at) && bottom(self):
+		p.Side = ui.SideTop
+	case bottom(at) && top(self):
+		p.Side = ui.SideBottom
+	default:
+		p.Side = ui.SideLeft
+		if end(at) && !end(self) {
+			p.Side = ui.SideRight
+		}
+		if (at == s.AnchorEnd || at == s.AnchorStart || at == s.AnchorTopEnd || at == s.AnchorTopStart || at == s.AnchorBottomEnd || at == s.AnchorBottomStart) && c.Direction() == ui.RightToLeft {
+			if p.Side == ui.SideLeft {
+				p.Side = ui.SideRight
+			} else {
+				p.Side = ui.SideLeft
+			}
+		}
+		if bottom(self) {
+			p.Align = s.End
+		} else if !top(self) {
+			p.Align = s.Center
+		}
+		return p
+	}
+	switch self {
+	case s.AnchorTop, s.AnchorBottom:
+		p.Align = s.Center
+	case s.AnchorTopEnd, s.AnchorBottomEnd:
+		p.Align = s.End
+	case s.AnchorTopLeft, s.AnchorBottomLeft:
+		if c.Direction() == ui.RightToLeft {
+			p.Align = s.End
+		}
+	case s.AnchorTopRight, s.AnchorBottomRight:
+		if c.Direction() != ui.RightToLeft {
+			p.Align = s.End
+		}
+	}
+	return p
+}
+
+func menuPanel(c *ui.Context, panel ui.Element, maxH float32) ui.Element {
+	size := c.Size()
+	return Floating(c, panel).Style(s.Padding(4), s.Gap(2), s.MinWidth(128), s.MaxWidth(500), s.Overflow(s.Scroll), s.MaxHeight(func() float32 {
+		h := max(0, size.Get().Height-16)
+		if maxH > 0 {
+			return min(h, maxH)
+		}
+		return h
+	}))
+}
+
+var menuRow = &ui.Transition{Animation: ui.Animation{Duration: 150 * time.Millisecond, Ease: EaseOut}, Colors: true}
+var chevronTurn = &ui.Transition{Animation: menuRow.Animation, Pose: true}
 
 // next counts an item of the menu or of one of its submenus.
 func (m *Menu) next() int {
@@ -218,6 +250,14 @@ func (m *Menu) next() int {
 	}
 	*m.n++
 	return *m.n
+}
+
+// DynamicTail appends a reactive group to a MenuButton. Its indices are
+// local so asynchronous choices cannot shift the fixed rows or dismiss them.
+func (m *Menu) DynamicTail(build func(*Menu)) {
+	if m.collect {
+		m.tail = build
+	}
 }
 
 // Item adds an item labeled label.
@@ -273,7 +313,7 @@ func (it *Item) Description(text string) *Item { it.description = text; return i
 
 // Tint colors the tile of an item with a description, as
 // Choice.Tint; without one they are neutral.
-func (it *Item) Tint(tint [2]ui.Color) *Item { it.tint = tint; return it }
+func (it *Item) Tint(tint [2]s.Color) *Item { it.tint = tint; return it }
 
 // Warning draws the description of an item in the warning color, for a
 // choice with a risk the user should read before taking it.
@@ -308,37 +348,7 @@ func (it *Item) Action(label string, fn func()) *Item {
 // Chosen reports whether the item was chosen; it closes the menu.
 func (it *Item) Chosen() bool { return !it.m.collect && it.index == it.m.chosen }
 
-// choice is what a pass of a menu chose: the item clicked, by its index,
-// or the action pressed. Submenus are built after their menu, as MyGo
-// builds them once the menu's items are, so they fill it in place.
-type choice struct {
-	chosen int
-	act    func()
-}
-
-func placeMenu(c *ui.Context, panel, trigger ui.Element, o MenuOptions) {
-	_, h := c.Size()
-	at, self := o.At, o.Self
-	if at == 0 && self == 0 {
-		at, self = ui.AnchorBottomStart, ui.AnchorTopStart
-	}
-	panel.AttachTo(trigger, at, self)
-	panel.AttachedOrigin().Transition(toward(popup, menuGap(panel, at, self, 4)))
-	maxH := h - 16
-	if o.MaxHeight > 0 {
-		maxH = min(maxH, o.MaxHeight)
-	}
-	Floating(c, panel.Padding(4).Gap(2).MinWidth(128).MaxWidth(500).MaxHeight(maxH))
-	if w := trigger.LayoutBounds().W; o.Match && w > 0 {
-		panel.Width(w).MinWidth(w).MaxWidth(w)
-	}
-}
-
-// rows draws the menu's items in the panel being built, and its
-// submenus' in theirs, noting in ch the item clicked or the action
-// pressed.
-func (m *Menu) rows(c *ui.Context, parts ui.MenuParts, o MenuOptions, ch *choice) {
-	p := theme.Of(c)
+func (m *Menu) rows(c *ui.Context, parts, root *ui.MenuParts, o MenuOptions, choose func(int)) {
 	slot := false
 	for _, it := range m.items {
 		slot = slot || it.icon != nil || it.mark != nil
@@ -346,101 +356,99 @@ func (m *Menu) rows(c *ui.Context, parts ui.MenuParts, o MenuOptions, ch *choice
 	for i, it := range m.items {
 		if it.separator {
 			if i > 0 && i < len(m.items)-1 {
-				// A hairline: at 2 DIP in the border color it reads as a bar.
-				ui.Box(c).Height(1).Margin(4, -4).Background(p.Separator()).Shrink(0)
+				parts.Separator().Style(s.Height(1), s.Margin(4, -4), s.Background(func() s.Color { return theme.Of(c).Separator() }), s.Shrink(0))
 			}
 			continue
 		}
 		var row ui.Element
+		var child *ui.MenuParts
 		switch {
 		case it.sub != nil:
-			row = parts.SubmenuItem()
+			child = parts.Submenu()
+			row = child.Trigger
 		case it.checked:
-			row = parts.CheckItem(true)
+			row = parts.CheckItem(ui.NewSignal(true))
 		default:
 			row = parts.Item()
 		}
-		row.Label(it.label).Disabled(it.disabled).PaddingX(8).Gap(4).Radius(min(p.Radius, 8)).
-			AlignItems(ui.Center).Shrink(0).Transition(menuRow)
-		described := Choice{Label: it.label, Description: it.description, Badge: it.badge, BadgeTone: it.badgeTone,
-			Icon: it.icon, Tint: it.tint,
-			Checked: it.checked, Warning: it.warning, Disabled: it.disabled, Highlighted: row.Highlighted()}
+		row.Label(it.label).Disabled(it.disabled).FocusRing(false).Style(s.PaddingX(8), s.Gap(4), s.Align(s.Center), s.Shrink(0), ui.Animate(menuRow), s.Dynamic(func() s.Attr {
+			p := theme.Of(c)
+			ink := p.PopoverForeground
+			if it.danger {
+				ink = p.Danger
+			}
+			if it.disabled {
+				ink = p.MutedForeground
+			}
+			base := s.Of(s.Radius(min(p.Radius, 8)), s.TextColor(ink))
+			if it.checked {
+				return s.Of(base, s.Background(p.SelectionAccent()))
+			}
+			if it.disabled {
+				return base
+			}
+			if !it.danger {
+				ink = p.HoverForeground
+			}
+			return s.Of(base, s.Focused(s.Background(p.Hover), s.TextColor(ink)))
+		}))
 		if it.description != "" {
+			row.Style(s.Padding(6, 8), s.Gap(10))
 			if o.Match {
-				row.FillWidth()
+				row.Style(s.Width(s.Fill))
 			} else {
-				row.MaxWidth(400)
+				row.Style(s.MaxWidth(400))
 			}
-			choiceLook(c, row, described)
+			row.Children(func() {
+				choiceContent(c, Choice{Label: it.label, Description: it.description, Badge: it.badge, BadgeTone: it.badgeTone, Icon: it.icon, Tint: it.tint, Checked: it.checked, Warning: it.warning, Disabled: it.disabled})
+			})
 		} else {
-			row.Height(30)
+			row.Style(s.Height(30)).Children(func() { it.content(c, root, slot) })
 		}
-		color, muted := p.PopoverForeground, p.MutedForeground
-		switch {
-		case it.disabled:
-			color = p.MutedForeground
-		case it.checked:
-			row.Background(p.SelectionAccent())
-		case row.Highlighted():
-			color = p.HoverForeground
-			row.Background(p.Hover)
-		}
-		if it.danger && !it.disabled {
-			color = p.Danger
-		}
-		row.TextColor(color)
-		row.Children(func() {
-			if it.description != "" {
-				choiceContent(c, described)
-				return
-			}
-			if slot {
-				box := ui.Box(c).Size(12, 12).Shrink(0)
-				switch {
-				case it.mark != nil:
-					box.Size(MenuMark, MenuMark).Center().Children(it.mark)
-				case it.image:
-					box.Size(14, 14).Children(func() { ui.Image(c, it.icon).Size(14, 14) })
-				case it.icon != nil:
-					box.Children(func() { ui.Icon(c, it.icon).FontSize(12) })
-				}
-			}
-			ui.Row(c).Grow(1).Shrink(1).MinWidth(0).Gap(12).AlignItems(ui.Center).Children(func() {
-				Level(c, ui.Text(c, it.label).FontSize(RowFont).SingleLine().Grow(1).Shrink(1).MinWidth(0), 14, it.label)
-				if it.badge != "" {
-					Badge(c, it.badge, it.badgeTone).Shrink(0)
-				}
-				if it.trailing != "" {
-					ui.Text(c, it.trailing).FontSize(CaptionFont).SingleLine().Shrink(0).TextColor(muted)
-				}
-				if it.action != "" {
-					fn := it.act
-					// Clicked, not OnClick: the menu reads ch in this build.
-					if GhostLook(c, ui.ButtonBase(c).Label(it.action), false).Height(20).PaddingX(6).Shrink(0).
-						Children(func() { ui.Text(c, it.action).FontSize(CaptionFont) }).Clicked() {
-						ch.act = fn
-					}
-				}
-				if it.shortcut != "" {
-					ui.Text(c, it.shortcut).FontSize(CaptionFont).SingleLine().Shrink(0).TextColor(muted)
-				}
-				if it.sub != nil {
-					ui.Icon(c, icons.ChevronRight).FontSize(12).Shrink(0).TextColor(muted)
-				}
-			})
-		})
-		if it.sub != nil {
-			sub := it.sub
-			parts.Submenu(row, func(panel ui.Element) {
-				Floating(c, panel.Padding(4).Gap(2).MinWidth(128).MaxWidth(500))
-				sub.rows(c, parts, o, ch)
-			})
-			continue
-		}
-		if row.Clicked() {
-			ch.chosen = it.index
+		if child != nil {
+			child.Popup(func(panel ui.Element) { menuPanel(c, panel, 0); it.sub.rows(c, child, root, o, choose) })
+		} else {
+			row.OnClick(func() { choose(it.index) })
 		}
 	}
+}
+
+func (it *Item) content(c *ui.Context, root *ui.MenuParts, slot bool) {
+	if slot {
+		box := ui.Box().Style(s.Size(12), s.Shrink(0))
+		switch {
+		case it.mark != nil:
+			box.Style(s.Size(MenuMark), s.Align(s.Center), s.Justify(s.Center)).Children(it.mark)
+		case it.image:
+			box.Style(s.Size(14)).Children(func() { ui.Image(it.icon).Style(s.Size(14)) })
+		case it.icon != nil:
+			box.Children(func() { ui.Icon(it.icon).Style(s.FontSize(12)) })
+		}
+	}
+	muted := s.TextColor(func() s.Color { return theme.Of(c).MutedForeground })
+	ui.Row().Style(s.Grow(1), s.Shrink(1), s.MinWidth(0), s.Gap(12), s.Align(s.Center)).Children(func() {
+		Level(c, ui.Text(it.label).Style(s.FontSize(RowFont), s.SingleLine(true), s.Grow(1), s.Shrink(1), s.MinWidth(0)), RowFont, it.label)
+		if it.badge != "" {
+			Badge(c, it.badge, it.badgeTone).Style(s.Shrink(0))
+		}
+		if it.trailing != "" {
+			ui.Text(it.trailing).Style(s.FontSize(RowFont), s.SingleLine(true), s.Shrink(0), muted)
+		}
+		if it.action != "" {
+			GhostLook(c, ui.ButtonBase().Label(it.action), false).Style(s.Height(20), s.PaddingX(6), s.Shrink(0)).Children(func() { ui.Text(it.action).Style(s.FontSize(RowFont)) }).OnClick(func() {
+				root.Close()
+				if it.act != nil {
+					it.act()
+				}
+			})
+		}
+		if it.shortcut != "" {
+			ui.Text(it.shortcut).Style(s.FontSize(RowFont), s.SingleLine(true), s.Shrink(0), muted)
+		}
+		if it.sub != nil {
+			ui.Icon(icons.ChevronRight).Style(s.FontSize(12), s.Shrink(0), muted)
+		}
+	})
 }
 
 // Choice is what a ChoiceRow shows.
@@ -452,7 +460,7 @@ type Choice struct {
 	Icon *ui.SVG
 	// Tint is the tile's color, one of theme.Tints or Tint's; the zero
 	// value is the neutral gray tile.
-	Tint [2]ui.Color
+	Tint [2]s.Color
 	// Checked marks the choice taken: the selected fill (Palette.Selected)
 	// and a stronger tile, never a check.
 	Checked bool
@@ -475,115 +483,78 @@ const (
 	choiceTintChecked = 0.3
 )
 
-// ChoiceRow gives row, a button without a look, the look of a choice with a
-// description, the one a Menu's described items have: the icon in a tinted
-// tile 28 across, the label 13 medium over the description 12 muted, 6 by 8
-// inside. The choice taken has the selected fill and a stronger tile. A panel that lists
-// choices outside a Menu (the composer's settings popover) uses it for the
-// same rows.
+// ChoiceRow uses the same tile and two-line layout as described menu rows.
 func ChoiceRow(c *ui.Context, row ui.Element, o Choice) ui.Element {
-	p := theme.Of(c)
-	color := p.PopoverForeground
-	if o.Disabled {
-		color = p.MutedForeground
-	}
-	row.Radius(min(p.Radius, 8)).Justify(ui.Start).TextColor(color).Cursor(ui.CursorPointer).Transition(menuRow)
-	return choiceLook(c, row, o).Children(func() { choiceContent(c, o) })
-}
-
-// choiceLook is a ChoiceRow's box: its padding and the highlight's fill.
-func choiceLook(c *ui.Context, row ui.Element, o Choice) ui.Element {
-	row.Padding(6, 8).Gap(10).AlignItems(ui.Center)
-	switch {
-	case o.Checked:
-		// The choice taken is marked by the selected fill, never a check.
-		row.Background(theme.Of(c).SelectionAccent())
-	case o.Highlighted && !o.Disabled:
-		row.Background(theme.Of(c).Hover)
-	}
-	return row
-}
-
-// choiceContent draws a ChoiceRow's children in the row being built: the
-// tile, the label, and the description. The label takes the
-// row's text color.
-func choiceContent(c *ui.Context, o Choice) {
-	p := theme.Of(c)
-	tint := o.Tint
-	if tint == ([2]ui.Color{}) {
-		tint = theme.Tints[len(theme.Tints)-1]
-	}
-	// The lighter stop reads on the dark surface, the darker on the light.
-	accent := tint[1]
-	if p.Dark {
-		accent = tint[0]
-	}
-	if o.Icon != nil {
-		fill := accent.Alpha(choiceTint)
-		if o.Checked {
-			fill = accent.Alpha(choiceTintChecked)
+	return row.Style(s.Padding(6, 8), s.Gap(10), s.Align(s.Center), s.Justify(s.Start), s.Cursor(s.CursorPointer), ui.Animate(menuRow), s.Dynamic(func() s.Attr {
+		p := theme.Of(c)
+		ink := p.PopoverForeground
+		if o.Disabled {
+			ink = p.MutedForeground
 		}
-		ui.Row(c).Size(choiceTile, choiceTile).Shrink(0).Radius(8).Center().Background(fill).Children(func() {
-			ui.Icon(c, o.Icon).FontSize(choiceIcon).TextColor(accent)
-		})
-	}
-	ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(1).Children(func() {
-		ui.Text(c, o.Label).FontSize(RowFont).LineHeight(1.3).SingleLine().FillWidth().MinWidth(0)
-		if o.Description != "" {
-			description := ui.Text(c, o.Description).FontSize(CaptionFont).LineHeight(1.3).TextColor(p.MutedForeground)
-			if o.Warning && !o.Disabled {
-				description.TextColor(p.Warning)
+		base := s.Of(s.TextColor(ink), s.Radius(min(p.Radius, 8)))
+		if o.Checked {
+			return s.Of(base, s.Background(p.SelectionAccent()))
+		}
+		if o.Highlighted && !o.Disabled {
+			return s.Of(base, s.Background(p.Hover))
+		}
+		return base
+	})).Children(func() { choiceContent(c, o) })
+}
+
+func choiceContent(c *ui.Context, o Choice) {
+	if o.Icon != nil {
+		tint := o.Tint
+		if tint == ([2]s.Color{}) {
+			tint = theme.Tints[len(theme.Tints)-1]
+		}
+		strength := float32(choiceTint)
+		if o.Checked {
+			strength = choiceTintChecked
+		}
+		ui.Row().Style(s.Size(choiceTile), s.Shrink(0), s.Radius(8), s.Align(s.Center), s.Justify(s.Center), s.Dynamic(func() s.Attr {
+			accent := tint[1]
+			if theme.Of(c).Dark {
+				accent = tint[0]
 			}
+			return s.Of(s.Background(accent.Alpha(strength)), s.TextColor(accent))
+		})).Children(func() { ui.Icon(o.Icon).Style(s.FontSize(choiceIcon)) })
+	}
+	ui.Column().Style(s.Grow(1), s.Shrink(1), s.MinWidth(0), s.Gap(1)).Children(func() {
+		ui.Text(o.Label).Style(s.FontSize(RowFont), s.LineHeight(1.3), s.SingleLine(true), s.Width(s.Fill), s.MinWidth(0))
+		if o.Description != "" {
+			ui.Text(o.Description).Style(s.FontSize(RowFont), s.LineHeight(1.3), s.TextColor(func() s.Color {
+				if o.Warning && !o.Disabled {
+					return theme.Of(c).Warning
+				}
+				return theme.Of(c).MutedForeground
+			}))
 		}
 	})
 	if o.Badge != "" {
-		Badge(c, o.Badge, o.BadgeTone).Shrink(0)
+		Badge(c, o.Badge, o.BadgeTone).Style(s.Shrink(0))
 	}
 }
 
-// menuGap keeps a menu gap apart from its trigger on the side it shows,
-// which it returns.
-func menuGap(panel ui.Element, at, self ui.Anchor, gap float32) Placement {
-	switch {
-	case top(self) && bottom(at):
-		panel.Margin(gap, 0, 0, 0)
-		return Bottom
-	case bottom(self) && top(at):
-		panel.Margin(0, 0, gap, 0)
-		return Top
-	case end(at) && !end(self):
-		panel.MarginStart(gap)
-		return Right
-	default:
-		panel.MarginEnd(gap)
-		return Left
-	}
+func top(a s.Anchor) bool {
+	return a == s.AnchorTopLeft || a == s.AnchorTop || a == s.AnchorTopRight || a == s.AnchorTopStart || a == s.AnchorTopEnd
 }
 
-func top(a ui.Anchor) bool {
-	return a == ui.AnchorTopLeft || a == ui.AnchorTop || a == ui.AnchorTopRight || a == ui.AnchorTopStart || a == ui.AnchorTopEnd
+func bottom(a s.Anchor) bool {
+	return a == s.AnchorBottomLeft || a == s.AnchorBottom || a == s.AnchorBottomRight || a == s.AnchorBottomStart || a == s.AnchorBottomEnd
 }
 
-func bottom(a ui.Anchor) bool {
-	return a == ui.AnchorBottomLeft || a == ui.AnchorBottom || a == ui.AnchorBottomRight || a == ui.AnchorBottomStart || a == ui.AnchorBottomEnd
+func end(a s.Anchor) bool {
+	return a == s.AnchorRight || a == s.AnchorEnd || a == s.AnchorTopEnd || a == s.AnchorBottomEnd || a == s.AnchorTopRight || a == s.AnchorBottomRight
 }
 
-func end(a ui.Anchor) bool {
-	return a == ui.AnchorRight || a == ui.AnchorEnd || a == ui.AnchorTopEnd || a == ui.AnchorBottomEnd || a == ui.AnchorTopRight || a == ui.AnchorBottomRight
-}
-
-// Select is Kit's Select: a trigger showing *chosen with a chevron that
-// turns while it is open, the height and fill of a text input (MyGo's
-// TextInput: the input border on the surface, its padding), opening a Menu of options as wide as it, in
-// the popover color, the chosen one in the selected fill. It reports whether
-// the user chose another option. id names it as MenuButton's; label
-// names the trigger for assistive technology.
-func Select(c *ui.Context, id, label string, chosen *string, options []string, disabled bool, values ...[]string) (ui.Element, bool) {
+// Select binds the chosen value. A choice writes the signal only when it changes.
+func Select(c *ui.Context, id, label string, chosen *ui.Signal[string], options []string, disabled bool, values ...[]string) ui.Element {
 	choices := make([]SelectOption, len(options))
-	for index, option := range options {
-		choices[index] = SelectOption{Value: option, Label: option}
+	for i, option := range options {
+		choices[i] = SelectOption{Value: option, Label: option}
 		if len(values) > 0 {
-			choices[index].Value = values[0][index]
+			choices[i].Value = values[0][i]
 		}
 	}
 	return SelectField(c, id, chosen, SelectProps{Label: label, Options: choices, Disabled: disabled})
@@ -604,8 +575,8 @@ type SelectOption struct {
 type SelectProps struct {
 	// Label names the trigger for assistive technology.
 	Label string
-	// Placeholder shows, muted, while *chosen is none of the options;
-	// without one the trigger shows *chosen itself.
+	// Placeholder shows, muted, while chosen is none of the options;
+	// without one the trigger shows chosen itself.
 	Placeholder string
 	Options     []SelectOption
 	Disabled    bool
@@ -614,76 +585,56 @@ type SelectProps struct {
 	Footer func(*Menu)
 }
 
-// SelectTrigger gives a button base the Select's trigger: the input's frame
-// around the shown choice (muted for a placeholder) and the chevron, turned
-// while open. A select with a popup of its own (a searchable one) uses it
-// for the same control.
-func SelectTrigger(c *ui.Context, b ui.Element, shown string, placeholder, open bool) ui.Element {
-	p := theme.Of(c)
+// SelectTrigger binds its label, placeholder color and chevron to live values.
+func SelectTrigger(c *ui.Context, b ui.Element, shown func() string, placeholder, open func() bool) ui.Element {
 	return selectFrame(c, b).Children(func() {
-		value := ui.Text(c, shown).FontSize(RowFont).SingleLine().Shrink(1).MinWidth(0)
-		if placeholder {
-			value.TextColor(p.MutedForeground)
-		}
+		ui.Text(shown).Style(s.FontSize(RowFont), s.SingleLine(true), s.Shrink(1), s.MinWidth(0), s.Dynamic(func() s.Attr {
+			if placeholder() {
+				return s.TextColor(theme.Of(c).MutedForeground)
+			}
+			return s.Attr{}
+		}))
 		selectChevron(c, open)
 	})
 }
 
-// selectFrame is the frame the select triggers share (SelectTrigger,
-// ModelSelect): the input's border on the surface and its padding.
 func selectFrame(c *ui.Context, b ui.Element) ui.Element {
-	t := c.Theme()
-	border := t.Border
-	switch {
-	case b.Focused():
-		border = t.Accent
-	case b.Hovered():
-		border = t.Border.Mix(t.Text, 0.25)
-	}
-	b.Padding(t.Space(1.5), t.Space(2.5)).Gap(8).MinWidth(140).Radius(t.Radius).
-		Border(1, border).FocusRing(false).Background(t.Surface).
-		AlignItems(ui.Center).Justify(ui.SpaceBetween).Cursor(ui.CursorPointer)
-	if b.IsDisabled() {
-		b.Opacity(0.5)
-	}
-	return b
+	return b.FocusRing(false).Style(
+		s.Padding(6, 10), s.MinHeight(28), s.Gap(8), s.MinWidth(140), s.Radius(func() float32 { return c.Theme().Radius }),
+		s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Background(s.Palette.Surface),
+		s.Hover(s.BorderColor(s.Palette.BorderStrong)), s.Focused(s.BorderColor(s.Palette.Accent)),
+		s.Disabled(s.Opacity(.5)), s.Align(s.Center), s.Justify(s.SpaceBetween), s.Cursor(s.CursorPointer),
+	)
 }
 
-// selectChevron is a select trigger's chevron, turned while open.
-func selectChevron(c *ui.Context, open bool) {
-	turn := float32(0)
-	if open {
-		turn = 180
-	}
-	arrow := ui.Icon(c, icons.ChevronDown).FontSize(14).TextColor(theme.Of(c).MutedForeground).Shrink(0)
-	arrow.Rotate(arrow.AnimateTo("turn", turn, chevronTurn))
+func selectChevron(c *ui.Context, open func() bool) {
+	ui.Icon(icons.ChevronDown).Style(s.FontSize(14), s.TextColor(func() s.Color { return theme.Of(c).MutedForeground }), s.Shrink(0), s.When(open, s.Rotate(180)), ui.Animate(chevronTurn))
 }
 
-// SelectField is Select over options with values, a placeholder and
-// disabled options: the same trigger and dropdown.
-func SelectField(c *ui.Context, id string, chosen *string, o SelectProps) (ui.Element, bool) {
-	changed := false
-	shown, placeholder := *chosen, false
-	if o.Placeholder != "" {
-		shown, placeholder = o.Placeholder, true
-	}
-	for _, option := range o.Options {
-		if option.Value == *chosen {
-			shown, placeholder = option.Label, false
-			break
+// SelectField shows the current option, or the placeholder for an unmatched value.
+func SelectField(c *ui.Context, id string, chosen *ui.Signal[string], o SelectProps) ui.Element {
+	shown := func() (string, bool) {
+		value := chosen.Get()
+		for _, option := range o.Options {
+			if option.Value == value {
+				return option.Label, false
+			}
 		}
+		if o.Placeholder != "" {
+			return o.Placeholder, true
+		}
+		return value, false
 	}
-	b := MenuButton(c, id, func(b ui.Element) {
-		SelectTrigger(c, b.Label(o.Label).Disabled(o.Disabled), shown, placeholder, MenuOpen(c, id))
+	return MenuButton(c, id, func(b ui.Element) {
+		SelectTrigger(c, b.Label(o.Label).Disabled(o.Disabled), func() string { v, _ := shown(); return v }, func() bool { _, p := shown(); return p }, func() bool { return MenuOpen(c, id) })
 	}, func(m *Menu) {
 		for _, option := range o.Options {
-			if m.Item(option.Label).Image(option.Image).Checked(option.Value == *chosen).Disabled(option.Disabled).Chosen() && option.Value != *chosen {
-				*chosen, changed = option.Value, true
+			if m.Item(option.Label).Image(option.Image).Checked(option.Value == chosen.Peek()).Disabled(option.Disabled).Chosen() && option.Value != chosen.Peek() {
+				chosen.Set(option.Value)
 			}
 		}
 		if o.Footer != nil {
 			o.Footer(m)
 		}
 	}, MenuOptions{MaxHeight: 320, Match: true})
-	return b, changed
 }

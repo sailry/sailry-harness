@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package conversation
 
 import (
@@ -7,6 +5,7 @@ import (
 	"strconv"
 	"strings"
 
+	st "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/kit"
@@ -46,7 +45,7 @@ const (
 type navigation struct {
 	c          *ui.Context
 	transcript *transcriptList
-	mounted    bool
+	box        ui.Element
 
 	hover  int     // the tick under the pointer, -1 for none
 	drag   bool    // a press on a tick goes on
@@ -55,8 +54,8 @@ type navigation struct {
 	width  float32 // the transcript's width, as painted last
 	height float32
 	aside  float32 // the transcript's Aside, outside the rail's overlay
-	tick   ui.Color
-	muted  ui.Color
+	tick   st.Color
+	muted  st.Color
 	// value is what assistive technology reads, "a/n", kept for
 	// the turn and count it was written for, so a frame writes none.
 	value   string
@@ -76,10 +75,11 @@ func (u *navigation) view(c *ui.Context, l *transcriptList) {
 		u.paint, u.hit, u.build, u.went = u.draw, u.hits, u.children, -1
 	}
 	p := theme.Of(c)
-	u.c, u.transcript, u.mounted = c, l, true
+	u.c, u.transcript = c, l
 	u.aside, u.tick, u.muted = l.frame.aside, p.Foreground, p.MutedForeground
-	ui.Box(c.Key("navigation")).Absolute().Left(0).Top(0).Right(u.aside).Bottom(0).PassThrough().
-		Draw(u.paint).Children(u.build)
+	u.box = ui.Box().Key("navigation").Style(st.Position(st.Absolute), st.Left(0), st.Top(0), st.Right(u.aside), st.Bottom(0)).PassThrough(true)
+	u.box.Draw(u.paint).Children(u.build)
+	ui.Effect(func() { l.mount.revision.Get(); l.scroll.Y(); u.box.Repaint() })
 }
 
 func (u *navigation) turns() []Turn {
@@ -90,59 +90,81 @@ func (u *navigation) turns() []Turn {
 }
 
 func (u *navigation) children() {
-	c, n := u.c, len(u.turns())
-	wide := u.wide()
-	rail := ui.Box(c.Key("rail")).Absolute().Left(0).Top(0).Bottom(0).Width(railWidth).HitTest(u.hit).
-		Role(ui.RoleSlider).Label(i18n.T(c, "chat_navigation")).Value(u.valueText(min(u.active, n-1)+1, n)).
-		Focusable().TabStop(wide).AccessHidden(!wide)
-	x, y, over := rail.PointerPosition()
-	pressed := rail.Pressed()
-	hover := -1
-	switch {
-	case !wide:
-	case pressed && u.drag:
-		hover = indexAt(y, u.height, n)
-	case over:
-		hover = u.at(x, y, n)
-	}
-	if !pressed {
-		u.drag, u.went = false, -1
-	} else if !u.drag && hover >= 0 {
-		u.drag = true
-	}
-	u.hover = hover
-	if u.drag && hover >= 0 && hover != u.went {
-		u.went = hover
-		u.navigate(hover)
-	}
-	if wide {
-		last := n - 1
-		switch {
-		case rail.Shortcut(0, ui.KeyUp):
-			u.navigate(max(u.active-1, 0))
-		case rail.Shortcut(0, ui.KeyDown):
-			u.navigate(min(u.active+1, last))
-		case rail.Shortcut(0, ui.KeyHome):
-			u.navigate(0)
-		case rail.Shortcut(0, ui.KeyEnd):
-			u.navigate(last)
-		}
-	}
-	if hover < 0 || kit.TipsHidden(c) {
-		return
-	}
-	// The preview stands beside the hovered tick, as Kit's tooltip at
-	// the tick's place on the track rather than at the pointer.
-	anchor := ui.Box(c.Key("tick")).Absolute().Left(trackPad).Top(tickY(u.height, n, hover)).
-		Width(railWidth - trackPad).Height(0).PassThrough()
-	title := u.title(hover)
-	t := c.Theme()
-	ui.Overlay(c, func() {
-		tip := ui.Column(c)
-		kit.Anchored(tip, anchor, kit.TipLayer)
-		kit.Attach(kit.Floating(c, tip), anchor, kit.Right, 8)
-		tip.Radius(theme.Of(c).Radius).Width(previewW+2*t.Space(2)).Padding(t.Space(1.25), t.Space(2)).FontSize(t.FontSize).
-			Children(func() { ui.Text(c, title) })
+	c, l := u.c, u.transcript
+	size := u.box.Size()
+	ui.Show(func() bool { w := size.Get().Width; return w >= railMin || w == 0 && c.Size().Get().Width >= railMin }, func() {
+		hover := ui.NewSignal(-1)
+		rail := ui.Box().Key("rail").Style(st.Position(st.Absolute), st.Left(0), st.Top(0), st.Bottom(0), st.Width(railWidth)).HitTest(u.hit).Role(ui.RoleSlider).Label(i18n.T(c, "chat_navigation")).Focusable()
+		rail.Value(func() string {
+			l.mount.revision.Get()
+			l.scroll.Y()
+			n := len(u.turns())
+			return u.valueText(min(u.current(), n-1)+1, n)
+		})
+		move := func(i int) { u.hover = i; hover.Set(i); u.box.Repaint() }
+		rail.OnHover(func(in bool) {
+			if !in && !u.drag {
+				move(-1)
+			}
+		}).OnPointerMove(func(x, y float32) {
+			if !u.drag {
+				move(u.at(x, y, len(u.turns())))
+			}
+		})
+		rail.OnPointer(func(e ui.PointerEvent) {
+			if e.Button != 0 {
+				return
+			}
+			switch e.Kind {
+			case ui.PointerPress:
+				u.drag = true
+				rail.Focus()
+			case ui.PointerRelease, ui.PointerCancel:
+				u.drag = false
+				u.went = -1
+				return
+			}
+			if u.drag {
+				i := indexAt(e.Y, u.height, len(u.turns()))
+				move(i)
+				if u.went != i {
+					u.went = i
+					u.navigate(i)
+				}
+			}
+		})
+		rail.OnKey(func(e ui.KeyEvent) bool {
+			if e.Mods != 0 {
+				return false
+			}
+			last := len(u.turns()) - 1
+			switch e.Key {
+			case ui.KeyUp:
+				u.navigate(max(u.active-1, 0))
+			case ui.KeyDown:
+				u.navigate(min(u.active+1, last))
+			case ui.KeyHome:
+				u.navigate(0)
+			case ui.KeyEnd:
+				u.navigate(last)
+			default:
+				return false
+			}
+			return true
+		})
+		ui.Dynamic(func() {
+			l.mount.revision.Get()
+			i, n := hover.Get(), len(u.turns())
+			if i < 0 || i >= n || kit.TipsHidden(c) {
+				return
+			}
+			anchor := ui.Box().Key("tick").Style(st.Position(st.Absolute), st.Left(trackPad), st.Top(tickY(size.Get().Height, n, i)), st.Width(railWidth-trackPad), st.Height(0)).PassThrough(true)
+			title := u.title(i)
+			t := c.Theme()
+			kit.Attach(anchor, kit.Right, 8, func(tip ui.Element) {
+				kit.Floating(c, tip).Style(st.Radius(theme.Of(c).Radius), st.Width(previewW+2*t.Space(2)), st.Padding(t.Space(1.25), t.Space(2)), st.FontSize(t.FontSize)).Children(func() { ui.Text(title) })
+			})
+		})
 	})
 }
 
@@ -161,7 +183,7 @@ func (u *navigation) navigate(i int) {
 	}
 	u.active = i
 	u.transcript.cancelLatest()
-	u.transcript.layout.ScrollTo(i, ui.Start)
+	u.transcript.layout.ScrollTo(i, st.Start)
 }
 
 // current is the turn at the top of the view, the last while the list
@@ -196,7 +218,7 @@ func (u *navigation) draw(pt *ui.Painter, r ui.Rect) {
 	// from the hover to widen) paints as one rect in the alpha the run's
 	// overlapping ticks add up to, rather than a fill per turn.
 	spacing := min(r.H, float32(n)*tickSlot) / float32(n)
-	var band ui.Color
+	var band st.Color
 	if spacing < tickHeight {
 		band = u.muted.Alpha(float32(1 - math.Pow(1-0.32, float64(tickHeight/spacing))))
 	}

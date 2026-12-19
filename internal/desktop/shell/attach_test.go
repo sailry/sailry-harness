@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package shell
 
 import (
@@ -41,7 +39,7 @@ func attachmentPicker(t *testing.T) {
 			t.Fatalf("%d attach buttons, want one at %d: %q", len(found), n, tt.Texts())
 		}
 		b := found[n].Bounds
-		tt.ClickAt(b.X+b.W/2, b.Y+b.H/2)
+		tt.ClickAt(ui.Point{X: b.X + b.W/2, Y: b.Y + b.H/2})
 		rest(tt)
 	}
 	// entry clicks the picker's row of that name, with mods.
@@ -51,7 +49,9 @@ func attachmentPicker(t *testing.T) {
 		for i := len(all) - 1; i >= 0; i-- {
 			if all[i].Role == ui.RoleRow && all[i].Name == name {
 				b := all[i].Bounds
-				tt.ClickAtWith(mods, b.X+48, b.Y+b.H/2)
+				at := ui.Point{X: b.X + 48, Y: b.Y + b.H/2}
+				tt.Press(at, mods)
+				tt.Release(at)
 				settle(tt)
 				return
 			}
@@ -65,7 +65,7 @@ func attachmentPicker(t *testing.T) {
 		for i := len(all) - 1; i >= 0; i-- {
 			if all[i].Role == ui.RoleButton && all[i].Name == name && !all[i].Disabled {
 				b := all[i].Bounds
-				tt.ClickAt(b.X+b.W/2, b.Y+b.H/2)
+				tt.ClickAt(ui.Point{X: b.X + b.W/2, Y: b.Y + b.H/2})
 				rest(tt)
 				return
 			}
@@ -120,6 +120,8 @@ func attachmentPicker(t *testing.T) {
 		for i := range composer.MaxAttachments - 2 {
 			comp.Attachments = append(comp.Attachments, &composer.Attachment{ID: fmt.Sprintf("filler-%d", i), Name: fmt.Sprintf("filler-%d.txt", i), Status: composer.Ready})
 		}
+		comp.Refresh()
+		rest(tt)
 		attach(t, tt, 0)
 		entry(t, tt, 0, "README.md")
 		press(t, tt, en("directory_open"))
@@ -133,6 +135,7 @@ func attachmentPicker(t *testing.T) {
 		if !a.panes.Drop(session(preview.Big), session(themeChat), panes.Right) {
 			t.Fatal("drop")
 		}
+		a.Notify()
 		rest(tt)
 		attach(t, tt, 1) // the right pane's
 		if !a.Sidebar.Picker.Showing() {
@@ -149,10 +152,10 @@ func attachmentPicker(t *testing.T) {
 		for _, mode := range []string{"dark", "light"} {
 			a := New(preview.Load())
 			a.Settings.Model.DemoMode = true
+			a.Notify()
 			var tt *ui.Tester
 			if os.Getenv("SAILRY_SNAPSHOTS") != "" {
-				tt = ui.NewTesterWith(a.View, 1280, 820, opaque)
-				tt.SetLocale("en")
+				tt = uitest.New(a.View, 1280, 820, 1, "en", opaque)
 				tt.SetDark(mode == "dark")
 				tt.Frame()
 			} else {
@@ -178,7 +181,7 @@ func attachmentPicker(t *testing.T) {
 			}
 			entry(t, tt, 0, "README.md")
 			entry(t, tt, ui.Cmd, "go.mod")
-			tt.Move(4, 4)
+			tt.MoveTo(ui.Point{X: 4, Y: 4})
 			settle(tt)
 			snapshot(t, tt, "attach-picker-demo-"+mode)
 			press(t, tt, en("directory_open"))
@@ -207,6 +210,7 @@ func attachmentPicker(t *testing.T) {
 			}
 			// A subagent's session has no composer: nothing opens the picker.
 			a.Sidebar.Selected = "lumen-web/audit"
+			a.Notify()
 			rest(tt)
 			for _, e := range tt.AccessAll() {
 				if e.Role == ui.RoleButton && e.Name == en("composer_attachment") && !e.Disabled {

@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package composer_test
 
 import (
@@ -12,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/composer"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
@@ -45,10 +44,17 @@ func tray(locale string, ctx func() *composer.Context) *ui.Tester {
 
 // trayOf is tray for a composer's state and its owner.
 func trayOf(state *composer.State, actions composer.Actions, locale string, ctx func() *composer.Context) *ui.Tester {
-	return uitest.Fast(func(c *ui.Context) {
+	tt, _ := mountedTray(state, actions, locale, ctx)
+	return tt
+}
+
+func mountedTray(state *composer.State, actions composer.Actions, locale string, ctx func() *composer.Context) (*ui.Tester, func()) {
+	model := ctx()
+	tt := uitest.Fast(func(c *ui.Context) {
 		kit.SetPreferences(c, kit.Preferences{})
-		ui.Column(c).Fill().Justify(ui.End).Children(func() { composer.View(c, state, ctx(), actions) })
+		ui.Column().Style(style.Size(style.Fill), style.Justify(style.End)).Children(func() { composer.View(c, state, model, actions) })
 	}, 760, 640, locale)
+	return tt, func() { *model = *ctx(); state.Refresh(composer.QueuePart, composer.NoticePart) }
 }
 
 // queueHeader is the tray's header, the button named by the n messages
@@ -69,7 +75,7 @@ func fold(t *testing.T, tt *ui.Tester, locale string, n int) {
 	if !ok {
 		t.Fatalf("no header for %d queued: %q", n, tt.Texts())
 	}
-	tt.ClickAt(header.Bounds.X+header.Bounds.W/2, header.Bounds.Y+header.Bounds.H/2)
+	tt.ClickAt(ui.Point{X: header.Bounds.X + header.Bounds.W/2, Y: header.Bounds.Y + header.Bounds.H/2})
 	settle(tt)
 }
 
@@ -336,16 +342,18 @@ func foldTests(t *testing.T) {
 		}
 		// The same composer, as its queue grows and shrinks.
 		queue := four()[:2]
-		tt := tray("en", view(&queue))
+		tt, refresh := mountedTray(composer.New(preview.DemoModel), &owner{}, "en", view(&queue))
 		if !tt.HasText("2 queued messages") {
 			t.Fatalf("2 queued: %q", tt.Texts())
 		}
 		queue = four()
+		refresh()
 		settle(tt)
 		if !tt.HasText("4 queued messages") || tt.HasText("2 queued messages") {
 			t.Errorf("4 queued: %q", tt.Texts())
 		}
 		queue = four()[:1]
+		refresh()
 		settle(tt)
 		if tt.HasText("1 queued message") || tt.HasText("4 queued messages") || !tt.HasText(queue[0].Text) {
 			t.Errorf("1 queued: %q", tt.Texts())
@@ -380,14 +388,16 @@ func foldTests(t *testing.T) {
 	t.Run("the fold is kept while the queue empties and fills", func(t *testing.T) {
 		uitest.Parallel(t)
 		queue := four()
-		tt := tray("en", view(&queue))
+		tt, refresh := mountedTray(composer.New(preview.DemoModel), &owner{}, "en", view(&queue))
 		fold(t, tt, "en", 4)
 		queue = nil
+		refresh()
 		settle(tt)
 		if _, ok := tt.Find(i18n.In("en", "queue_count", "count", 0)); ok {
 			t.Fatalf("a tray without queued input: %q", tt.Texts())
 		}
 		queue = four()[:2]
+		refresh()
 		settle(tt)
 		if texts(tt, queue) != 2 {
 			t.Errorf("the tray folded when the queue emptied: %q", tt.Texts())
@@ -443,7 +453,7 @@ func foldTests(t *testing.T) {
 		tt := trayOf(state, &owner{}, "en", view(&queue))
 		fold(t, tt, "en", 4)
 		edit, _ := tt.AccessByRole(ui.RoleButton, en("queue_edit"))
-		tt.ClickAt(edit.Bounds.X+edit.Bounds.W/2, edit.Bounds.Y+edit.Bounds.H/2)
+		tt.ClickAt(ui.Point{X: edit.Bounds.X + edit.Bounds.W/2, Y: edit.Bounds.Y + edit.Bounds.H/2})
 		settle(tt)
 		tt.Type(" soon")
 		tt.Frame()
@@ -465,7 +475,7 @@ func foldTests(t *testing.T) {
 			t.Error("no hairline between the header and the editor")
 		}
 		tt.SetScale(testScale)
-		tt.ClickAt(header.Bounds.X+header.Bounds.W/2, header.Bounds.Y+header.Bounds.H/2)
+		tt.ClickAt(ui.Point{X: header.Bounds.X + header.Bounds.W/2, Y: header.Bounds.Y + header.Bounds.H/2})
 		settle(tt)
 		if !tt.HasText(en("queue_save")) || !drafted() {
 			t.Fatalf("a click on the header hid the editor or lost its draft: %q", tt.Texts())
@@ -549,11 +559,11 @@ func foldTests(t *testing.T) {
 			}
 			shoot("queue-folded")
 			header, _ := queueHeader(tt, "en", 4)
-			tt.Move(header.Bounds.X+60, header.Bounds.Y+16)
+			tt.MoveTo(ui.Point{X: header.Bounds.X + 60, Y: header.Bounds.Y + 16})
 			settle(tt)
 			shoot("queue-folded-hover")
 			fold(t, tt, "en", 4)
-			tt.Move(4, 4)
+			tt.MoveTo(ui.Point{X: 4, Y: 4})
 			settle(tt)
 			shoot("queue-unfolded")
 		}
@@ -652,7 +662,7 @@ func TestQueueLead(t *testing.T) {
 				box, text := findRow(name)
 				if (box.W == 0 || text.X <= box.X || (len(boxes) > 0 && box.H < boxes[0].H-0.5)) && len(boxes) > 0 {
 					anchor := boxes[0]
-					tt.Wheel(anchor.X+anchor.W/2, anchor.Y+anchor.H/2, 0, 400)
+					tt.Wheel(ui.Point{X: anchor.X + anchor.W/2, Y: anchor.Y + anchor.H/2}, 0, 400, false, 0)
 					tt.Frame()
 					img = tt.Image()
 					box, text = findRow(name)
@@ -706,7 +716,7 @@ func TestQueueOneMessage(t *testing.T) {
 	en := func(key string) string { return i18n.In("en", key) }
 	var queue []composer.Queued
 	state := composer.New(preview.DemoModel)
-	tt := trayOf(state, &owner{}, "en", func() *composer.Context {
+	tt, refresh := mountedTray(state, &owner{}, "en", func() *composer.Context {
 		return &composer.Context{Queue: slices.Clone(queue), Activity: composer.Activity{Connected: true}}
 	})
 	sends := buttons(tt, en("queue_send_now")) // the composer's own Send
@@ -734,15 +744,19 @@ func TestQueueOneMessage(t *testing.T) {
 		t.Fatalf("a tray without queued input: %q", tt.Texts())
 	}
 	queue = four()[:1]
+	refresh()
 	settle(tt)
 	single("0 to 1")
 	queue = four()[:2]
+	refresh()
 	settle(tt)
 	folded("1 to 2", 2)
 	queue = four()[:1]
+	refresh()
 	settle(tt)
 	single("2 to 1")
 	queue = nil
+	refresh()
 	settle(tt)
 	if _, drawn := tt.Find(i18n.In("en", "queue_count", "count", 0)); drawn || tt.HasText(four()[0].Text) {
 		t.Errorf("1 to 0: %q", tt.Texts())
@@ -750,12 +764,15 @@ func TestQueueOneMessage(t *testing.T) {
 	// Unfolded at two, the tray is unfolded again when a second message
 	// comes back after one.
 	queue = four()[:2]
+	refresh()
 	settle(tt)
 	fold(t, tt, "en", 2)
 	queue = four()[:1]
+	refresh()
 	settle(tt)
 	single("unfolded 2 to 1")
 	queue = four()[:2]
+	refresh()
 	settle(tt)
 	if header, ok := queueHeader(tt, "en", 2); !ok || !header.Expanded || !tt.HasText(queue[1].Text) {
 		t.Errorf("unfolded 1 to 2: header %+v, found %v: %q", header, ok, tt.Texts())
@@ -764,9 +781,10 @@ func TestQueueOneMessage(t *testing.T) {
 	// The single row's editor, by its Edit: the draft kept while the
 	// queue changes under it, Escape back to the row.
 	queue = four()[:1]
+	refresh()
 	settle(tt)
 	edit, _ := tt.AccessByRole(ui.RoleButton, en("queue_edit"))
-	tt.ClickAt(edit.Bounds.X+edit.Bounds.W/2, edit.Bounds.Y+edit.Bounds.H/2)
+	tt.ClickAt(ui.Point{X: edit.Bounds.X + edit.Bounds.W/2, Y: edit.Bounds.Y + edit.Bounds.H/2})
 	settle(tt)
 	tt.Type(" soon")
 	tt.Frame()
@@ -781,6 +799,7 @@ func TestQueueOneMessage(t *testing.T) {
 		t.Errorf("the one message's editor has a header: %q", tt.Texts())
 	}
 	queue = append(queue, four()[1])
+	refresh()
 	settle(tt)
 	if !tt.HasText(en("queue_save")) || !drafted() {
 		t.Fatalf("a second message hid the editor or lost its draft: %q", tt.Texts())
@@ -789,6 +808,7 @@ func TestQueueOneMessage(t *testing.T) {
 		t.Errorf("header over the editor: %+v, found %v", header, ok)
 	}
 	queue = queue[:1]
+	refresh()
 	settle(tt)
 	if !state.Escape(&owner{}) {
 		t.Fatal("Escape did not close the editor")
@@ -811,17 +831,18 @@ func TestQueueOneMessage(t *testing.T) {
 // motionTray draws the composer over ctx as tray does, with the desktop's
 // Reduce Motion set or not from the first frame, under a stand-in for the
 // transcript ("transcript"), which has the room the composer leaves.
-func motionTray(reduce bool, scale float32, ctx func() *composer.Context) *ui.Tester {
+func motionTray(reduce bool, scale float32, ctx func() *composer.Context) (*ui.Tester, func()) {
+	model := ctx()
 	state := composer.New(preview.DemoModel)
 	tt := uitest.New(func(c *ui.Context) {
 		kit.SetPreferences(c, kit.Preferences{})
-		ui.Column(c).Fill().Children(func() {
-			ui.Box(c.Key("transcript")).FillWidth().Grow(1).Label("transcript")
-			composer.View(c, state, ctx(), &owner{})
+		ui.Column().Style(style.Size(style.Fill)).Children(func() {
+			ui.Box().Key("transcript").Style(style.Width(style.Fill), style.Grow(1)).Label("transcript")
+			composer.View(c, state, model, &owner{})
 		})
 	}, 760, 640, scale, "en", ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true, ReduceMotion: reduce}})
 	tt.Frame()
-	return tt
+	return tt, func() { *model = *ctx(); state.Refresh(composer.QueuePart) }
 }
 
 // The tray's motion, frame by frame. Its lower edge stays on the surface as it
@@ -842,7 +863,7 @@ func TestQueueMotion(t *testing.T) {
 	}
 	surface := func(t *testing.T, tt *ui.Tester) ui.Rect {
 		t.Helper()
-		input, ok := tt.Access(en("composer"))
+		input, ok := tt.AccessNamed(en("composer"))
 		if !ok {
 			t.Fatalf("no draft: %q", tt.Texts())
 		}
@@ -852,8 +873,9 @@ func TestQueueMotion(t *testing.T) {
 	// at, both on the way.
 	step := func(tt *ui.Tester, at time.Duration) {
 		tt.Frame()
-		tt.Advance(at)
-		tt.Frame()
+		// Advance includes a final 16 ms Frame in MyGo 1. Sample at the
+		// requested offset rather than two frames beyond it.
+		tt.Advance(at - 16*time.Millisecond)
 	}
 	near := func(a, b float32) bool { return a-b <= 0.5 && b-a <= 0.5 }
 	bottom := func(r ui.Rect) float32 { return r.Y + r.H }
@@ -872,9 +894,10 @@ func TestQueueMotion(t *testing.T) {
 			return &composer.Context{Queue: slices.Clone(queue), Outgoing: outgoing, Activity: composer.Activity{Connected: true}}
 		}
 		box := func(tt *ui.Tester) (ui.Rect, bool) { return tt.Find(i18n.In("en", "queue_count", "count", len(queue))) }
-		tt := motionTray(false, 1, view)
+		tt, refresh := motionTray(false, 1, view)
 		draft, empty := surface(t, tt), room(tt)
 		outgoing = &composer.Queued{Text: "On its way"}
+		refresh()
 		step(tt, 45*time.Millisecond)
 		mid, ok := box(tt)
 		midRoom := room(tt)
@@ -901,6 +924,8 @@ func TestQueueMotion(t *testing.T) {
 		}
 
 		outgoing = nil
+
+		refresh()
 		step(tt, 16*time.Millisecond)
 		going := snapshot(tt)
 		goingRoom := room(tt)
@@ -936,11 +961,12 @@ func TestQueueMotion(t *testing.T) {
 			return &composer.Context{Queue: slices.Clone(queue), Outgoing: outgoing, Activity: composer.Activity{Connected: true}}
 		}
 		box := func(tt *ui.Tester) (ui.Rect, bool) { return tt.Find(i18n.In("en", "queue_count", "count", len(queue))) }
-		tt := motionTray(false, testScale, view)
+		tt, refresh := motionTray(false, testScale, view)
 		settle(tt)
 		was, _ := box(tt)
 		row, _ := tt.Find("On its way")
 		queue, outgoing = []composer.Queued{{ID: "x", Text: "On its way"}}, nil
+		refresh()
 		step(tt, 45*time.Millisecond)
 		now, ok := box(tt)
 		label, shown := tt.Find("On its way")
@@ -960,11 +986,12 @@ func TestQueueMotion(t *testing.T) {
 			return &composer.Context{Queue: slices.Clone(queue), Activity: composer.Activity{Connected: true}}
 		}
 		box := func(tt *ui.Tester) (ui.Rect, bool) { return tt.Find(i18n.In("en", "queue_count", "count", len(queue))) }
-		tt := motionTray(false, testScale, view)
+		tt, refresh := motionTray(false, testScale, view)
 		settle(tt)
 		was, _ := box(tt)
 		for _, n := range []int{2, 1} {
 			queue = four()[:n]
+			refresh()
 			step(tt, 45*time.Millisecond)
 			now, ok := box(tt)
 			if !ok || !near(now.Y, was.Y) || !near(now.H, was.H) {
@@ -981,13 +1008,15 @@ func TestQueueMotion(t *testing.T) {
 			return &composer.Context{Queue: slices.Clone(queue), Activity: composer.Activity{Connected: true}}
 		}
 		box := func(tt *ui.Tester) (ui.Rect, bool) { return tt.Find(i18n.In("en", "queue_count", "count", len(queue))) }
-		tt := motionTray(false, testScale, view)
+		tt, refresh := motionTray(false, testScale, view)
 		fold(t, tt, "en", 2)
 		queue = four()[:1]
+		refresh()
 		settle(tt)
 		was, _ := box(tt)
 		first, _ := tt.Find(queue[0].Text)
 		queue = four()[:2]
+		refresh()
 		step(tt, 45*time.Millisecond)
 		mid, _ := box(tt)
 		moving, _ := tt.Find(queue[0].Text)
@@ -1009,9 +1038,10 @@ func TestQueueMotion(t *testing.T) {
 			return &composer.Context{Queue: slices.Clone(queue), Activity: composer.Activity{Connected: true}}
 		}
 		box := func(tt *ui.Tester) (ui.Rect, bool) { return tt.Find(i18n.In("en", "queue_count", "count", len(queue))) }
-		tt := motionTray(true, testScale, view)
+		tt, refresh := motionTray(true, testScale, view)
 		empty := room(tt)
 		queue = four()[:1]
+		refresh()
 		tt.Frame()
 		now, ok := box(tt)
 		nowRoom := room(tt)
@@ -1021,6 +1051,7 @@ func TestQueueMotion(t *testing.T) {
 			t.Errorf("the tray at once %+v, at rest %+v; room %.1f then %.1f", now, end, nowRoom, room(tt))
 		}
 		queue = nil
+		refresh()
 		tt.Frame()
 		if _, ok := tt.Find(i18n.In("en", "queue_count", "count", 1)); ok || !near(room(tt), empty) {
 			t.Errorf("the tray did not go at once: room %.1f, was %.1f: %q", room(tt), empty, tt.Texts())

@@ -1,8 +1,7 @@
-//go:build !mygo1
-
 package panel
 
 import (
+	"github.com/egoist/mygo/style"
 	"slices"
 
 	"strconv"
@@ -35,59 +34,100 @@ func notice(c *ui.Context) { kit.PreviewNotice(c) }
 // Shortcut is a shortcut's text as menus and the launcher show it.
 type Shortcut func(mods ui.Modifiers, key ui.Key) string
 
+// A retained strip or body can receive a last update while its host is
+// switching projects. Never bind the outgoing project back into the model.
+func (s *State) syncMounted(pr *Project) {
+	if s.pr == pr && (s.TabProject == nil || s.projectOf(s.Active) == pr) {
+		s.Sync(pr)
+		s.nameDocument()
+	}
+}
+
 // View builds the panel's content, the tab host's body: the active tab's
 // item, or the launcher. The host places Strip above the content.
 // pr is the shown project's state,
 // nil when the conversation has none; keys writes the launcher's shortcuts.
 func View(c *ui.Context, s *State, pr *Project, keys Shortcut) {
-	s.Sync(pr)
-	s.nameDocument()
-	hadTabs := len(s.Tabs) != 0
+	s.BindProject(pr)
 	s.confirmClose(c)
-	if pr != nil && len(s.Tabs) != 0 {
-		pr.ActionDialog(c)
+	if pr != nil {
+		ui.Show(func() bool { s.updates.read(); return len(s.Tabs) > 0 }, func() { pr.ActionDialog(c) })
 	}
-	if len(s.Tabs) == 0 {
-		if !hadTabs {
-			launcher(c, s, keys)
+	type body struct {
+		tab        Tab
+		empty, own bool
+		module     *ModuleTab
+	}
+	ui.DynamicOn(func() body {
+		s.updates.read()
+		if pr != nil {
+			pr.updates.read()
 		}
-		return
-	}
-	t := s.Active
-	// The file browser stays mounted as its document slides in and out.
-	host := t
-	if t.Kind == Files {
-		host.ID = ""
-	}
-	ui.Column(c.Key(host)).Grow(1).MinHeight(0).Children(func() {
-		if mt := s.moduleTabs[t]; mt != nil {
-			if mt.Render != nil {
-				mt.Render(c)
-			}
+		s.syncMounted(pr)
+		t := s.Active
+		mt := s.moduleTabs[t]
+		// The file tree belongs to the resource, not the selected document.
+		if r, ok := s.resource(Files); t.Kind == Files && mt == nil && ok && r.Render != nil {
+			t.ID = ""
+		}
+		return body{t, len(s.Tabs) == 0, s.owns(t), mt}
+	}, func(view body) {
+		if view.empty {
+			ui.Dynamic(func() { s.updates.read(); launcher(c, s, keys) })
 			return
 		}
-		if resource, exists := s.resource(t.Kind); exists && resource.Render != nil {
-			resource.Render(c, s, t)
-			return
-		}
-		switch t.Kind {
-		case Files:
-			pr.fileView(c, t.ID, s.owns(t), nil, nil, nil)
-		case Changes:
-			RenderProjectResource(c, s, t)
-		case History:
-			s.history(c)
-		case Documents:
-			s.document(c, t.ID)
-		case Artifact:
-			s.artifact(c, t.ID)
-		case Subagent:
-			if s.Child == nil {
-				empty(c, icons.Bot, "chat_child_unavailable")
+		t, host := s.Active, view.tab
+		ui.Column().Key(host).Style(style.Grow(1), style.MinHeight(0)).Children(func() {
+			if mt := s.moduleTabs[t]; mt != nil {
+				if mt.Render != nil {
+					mt.Render(c)
+				}
 				return
 			}
-			s.Child(c, t.ID)
-		}
+			if resource, exists := s.resource(t.Kind); exists && resource.Render != nil {
+				resource.Render(c, s, t)
+				return
+			}
+			switch t.Kind {
+			case Files:
+				pr.fileView(c, t.ID, s.owns(t), nil, nil, nil)
+			case Changes:
+				RenderProjectResource(c, s, t)
+			case History:
+				ui.DynamicOn(func() int {
+					s.updates.read()
+					if s.Actions != nil && s.Actions.Loading != nil && s.Actions.Loading(History) {
+						return -1
+					}
+					if len(s.Data.Checkpoints) > 0 {
+						return 1
+					}
+					return 0
+				}, func(int) { s.history(c) })
+			case Documents:
+				type document struct {
+					path, text    string
+					loading, live bool
+				}
+				ui.DynamicOn(func() document {
+					s.updates.read()
+					for _, d := range s.Data.Documents {
+						if d.ID == t.ID {
+							return document{path: d.Path, text: d.Text, live: s.Live && s.documentView != nil}
+						}
+					}
+					return document{loading: s.Actions != nil && s.Actions.Loading != nil && s.Actions.Loading(Documents)}
+				}, func(document) { s.document(c, t.ID) })
+			case Artifact:
+				ui.DynamicOn(func() conversation.File { s.updates.read(); return s.artifacts[t.ID] }, func(conversation.File) { s.artifact(c, t.ID) })
+			case Subagent:
+				if s.Child == nil {
+					empty(c, icons.Bot, "chat_child_unavailable")
+					return
+				}
+				s.Child(c, t.ID)
+			}
+		})
 	})
 }
 
@@ -193,28 +233,41 @@ func itemLook(c *ui.Context, k Kind, path string) (*ui.SVG, string) {
 
 // DocumentTabs draws the project's open file or diff tabs.
 func (pr *Project) DocumentTabs(c *ui.Context, k Kind) {
-	items := pr.items(k)
-	if len(items) == 0 {
-		return
+	type documentTab struct {
+		path, label              string
+		icon                     *ui.SVG
+		active, passing, divider bool
 	}
-	kit.StripDivider(c, "documents")
-	ui.ScrollHorizontal(c.Key("tabs")).Grow(1).Shrink(1).MinWidth(0).Height(kit.StripTabHeight).Scrollbars(false).Children(func() {
-		ui.Row(c).Gap(kit.StripGap).AlignItems(ui.Center).Children(func() {
-			for i, path := range items {
-				if i > 0 {
-					kit.StripDivider(c, "divider-"+path)
-				}
-				icon, label := itemLook(c, k, path)
-				if k == Files {
-					label = pr.fileTabLabel(path, label)
-				}
-				if k == Changes {
-					label = pr.gitDocumentLabel(path, label)
-				}
-				tab(c, path, tabLook{icon: icon, label: label, active: path == pr.shown(k), passing: pr.passes(k, path)},
-					func() { pr.show(k, path) }, func() { pr.close(k, path) },
-					func() { pr.keep(k, path) }, func() { pr.release(k, path) })
+	tabs := ui.NewMemoFunc(func() []documentTab {
+		pr.updates.read()
+		items := pr.items(k)
+		rows := make([]documentTab, 0, len(items))
+		for i, path := range items {
+			icon, label := itemLook(c, k, path)
+			if k == Files {
+				label = pr.fileTabLabel(path, label)
 			}
+			if k == Changes {
+				label = pr.gitDocumentLabel(path, label)
+			}
+			rows = append(rows, documentTab{path, label, icon, path == pr.shown(k), pr.passes(k, path), i > 0})
+		}
+		return rows
+	}, slices.Equal[[]documentTab])
+	ui.Show(func() bool { return len(tabs.Get()) > 0 }, func() {
+		kit.StripDivider(c, "documents")
+		ui.Row().Key("tabs").Style(style.Overflow(style.ScrollX), style.Grow(1), style.Shrink(1), style.MinWidth(0), style.Height(kit.StripTabHeight)).Scrollbars(false).Children(func() {
+			ui.Row().Style(style.Gap(kit.StripGap), style.Align(style.Center)).Children(func() {
+				ui.For(tabs, func(row documentTab) string { return row.path }, func(row documentTab) {
+					path := row.path
+					if row.divider {
+						kit.StripDivider(c, "divider-"+path)
+					}
+					tab(c, path, tabLook{icon: row.icon, label: row.label, active: row.active, passing: row.passing},
+						func() { pr.show(k, path); pr.Refresh() }, func() { pr.close(k, path); pr.Refresh() },
+						func() { pr.keep(k, path); pr.Refresh() }, func() { pr.release(k, path); pr.Refresh() })
+				})
+			})
 		})
 	})
 }
@@ -244,28 +297,28 @@ func tab(c *ui.Context, key any, l tabLook, show, close, keep, release func()) {
 		kit.Tooltip(c, b, l.tip)
 	}
 	if l.passing {
-		b.Italic()
-		if b.DoubleClicked() && keep != nil {
-			keep()
+		b.Style(style.Italic(true))
+		if keep != nil {
+			b.OnPointer(func(ev ui.PointerEvent) {
+				if ev.Kind == ui.PointerPress && ev.Button == 0 && ev.Clicks == 2 {
+					keep()
+				}
+			})
 		}
 	}
 	b.ContextMenu(func(m *ui.Menu) {
 		if keep != nil {
 			if !l.passing {
-				if m.Item(i18n.T(c, "workspace_tab_release")).Chosen() {
-					release()
-				}
-			} else if m.Item(i18n.T(c, "workspace_tab_keep")).Chosen() {
-				keep()
+				m.Item(i18n.T(c, "workspace_tab_release")).OnClick(release)
+			} else {
+				m.Item(i18n.T(c, "workspace_tab_keep")).OnClick(keep)
 			}
 			m.Separator()
 		}
 		if l.menu != nil {
 			l.menu(m)
 		}
-		if m.Item(i18n.T(c, "close")).Chosen() {
-			close()
-		}
+		m.Item(i18n.T(c, "close")).OnClick(close)
 	})
 	if l.ownerDot && !l.busy {
 		p := theme.Of(c)
@@ -274,7 +327,7 @@ func tab(c *ui.Context, key any, l tabLook, show, close, keep, release func()) {
 			dotColor = p.Primary
 		}
 		status := func() {
-			ui.Box(c.Key("owner-dot")).Size(6, 6).Radius(3).Background(dotColor).Shrink(0)
+			ui.Box().Key("owner-dot").Style(style.Size(6, 6), style.Radius(3), style.Background(dotColor), style.Shrink(0))
 		}
 		kit.StripTabBodyWith(c, b, l.icon, status, l.label, hovered, i18n.T(c, "close"), close).OnClick(show)
 		return
@@ -296,7 +349,7 @@ func (pr *Project) view(c *ui.Context, k Kind, path string, own bool, open, reve
 		resourceProjectPrompt(c, k)
 		return
 	}
-	box := ui.Column(c.Key("git")).Grow(1).MinHeight(0)
+	box := ui.Column().Key("git").Style(style.Grow(1), style.MinHeight(0))
 	pr.GitKeys(c, box)
 	box.Children(func() {
 		pair(c, "changes", &pr.Git.side, gitLeast, false,
@@ -307,7 +360,7 @@ func (pr *Project) view(c *ui.Context, k Kind, path string, own bool, open, reve
 }
 
 func resourceProjectPrompt(c *ui.Context, kind Kind) {
-	kit.Result(c, kit.ResultProps{Icon: ResourceOf(kind).Icon, Title: i18n.T(c, "resource_project_empty")}).Grow(1).Justify(ui.Center)
+	kit.Result(c, kit.ResultProps{Icon: ResourceOf(kind).Icon, Title: i18n.T(c, "resource_project_empty")}).Style(style.Grow(1), style.Justify(style.Center))
 }
 
 func (pr *Project) fileView(c *ui.Context, path string, own bool, open func(string), closeFile func(), tree func(*Project, *ui.Context, bool, func(string))) {
@@ -315,13 +368,13 @@ func (pr *Project) fileView(c *ui.Context, path string, own bool, open func(stri
 	case pr == nil:
 		resourceProjectPrompt(c, Files)
 	case tree == nil:
-		ui.Column(c.Key("file-document")).Grow(1).MinWidth(0).MinHeight(0).AlignItems(ui.Stretch).Clip().Children(func() {
+		ui.Column().Key("file-document").Style(style.Grow(1), style.MinWidth(0), style.MinHeight(0), style.Align(style.Stretch), style.Overflow(style.Clip)).Children(func() {
 			pr.FileEditor(c, path, own)
 		})
 	default:
 		pair(c, "files", &pr.Files.side, filesLeast, path == "",
 			func(_, stacked bool) {
-				ui.Column(c.Key(path)).Grow(1).MinWidth(0).MinHeight(0).Children(func() {
+				ui.Column().Key(path).Style(style.Grow(1), style.MinWidth(0), style.MinHeight(0)).Children(func() {
 					if stacked {
 						fileCard(c, closeFile, func() { pr.fileEditor(c, path, own, true) })
 						return
@@ -338,18 +391,26 @@ func (pr *Project) FileEditor(c *ui.Context, path string, own bool) {
 }
 
 func (pr *Project) fileEditor(c *ui.Context, path string, own, stacked bool) {
-	if item := pr.Files.items[path]; item != nil && item.preview != nil {
-		item.preview.draw(c, &item.preview.view, stacked)
-		return
-	}
-	if path != "" {
-		pr.readFile(path)
-	}
-	if stacked && pr.Actions != nil {
-		pr.renderFileEditor(c, path, own, true, nil, nil)
-		return
-	}
-	pr.filePreview(c, path, own)
+	ui.DynamicOn(func() *fileDocumentPreview {
+		pr.updates.read()
+		if item := pr.Files.items[path]; item != nil {
+			return item.preview
+		}
+		return nil
+	}, func(preview *fileDocumentPreview) {
+		if preview != nil {
+			preview.draw(c, &preview.view, stacked)
+			return
+		}
+		if path != "" {
+			pr.readFile(path)
+		}
+		if stacked && pr.Actions != nil {
+			pr.renderFileEditor(c, path, own, true, nil, nil)
+			return
+		}
+		pr.filePreview(c, path, own)
+	})
 }
 
 // GitDiff renders the selected diff in the available document width.
@@ -361,7 +422,38 @@ func (pr *Project) gitDiff(c *ui.Context, path string, narrow bool) {
 	if path != "" && !pr.gitDocumentKnown(path) {
 		pr.readDiff(path, pr.Git.scope)
 	}
-	pr.diff(c, path, narrow)
+	type revision struct {
+		diffScope             string
+		document              *gitDocument
+		change                *preview.FileChange
+		first                 *preview.Hunk
+		count, added, removed int
+		scope                 string
+		binary, partial       bool
+		size                  uint64
+	}
+	ui.DynamicOn(func() revision {
+		pr.updates.read()
+		r := revision{document: pr.Git.documents[path], scope: pr.Git.scope}
+		if r.document != nil {
+			return r
+		}
+		for i := range pr.Data.Changes {
+			ch := &pr.Data.Changes[i]
+			if ch.Path != path {
+				continue
+			}
+			r.change = ch
+			r.count, r.added, r.removed = len(ch.Hunks), ch.Added, ch.Removed
+			if r.count > 0 {
+				r.first = &ch.Hunks[0]
+			}
+			r.binary, r.partial, r.size = ch.Diff.Binary, ch.Diff.Partial, ch.Diff.Size
+			r.diffScope = ch.Diff.Scope
+			break
+		}
+		return r
+	}, func(revision) { pr.diff(c, path, narrow) })
 }
 
 // scroll is the project's ScrollState s for the host that owns it, nil
@@ -382,122 +474,142 @@ func scroll(s *ui.ScrollState, own bool) *ui.ScrollState {
 // launcher lists, with the same shortcuts. Without a tab it builds nothing:
 // the launcher lists the resources.
 func Strip(c *ui.Context, s *State, pr *Project, keys Shortcut) {
-	s.Sync(pr)
-	if len(s.Tabs) == 0 {
-		return
+	s.BindProject(pr)
+	type stripItem struct {
+		t                                                      Tab
+		icon                                                   *ui.SVG
+		label, tip                                             string
+		active, busy, passing, ownerDot, ownerFocused, divider bool
 	}
-	ui.ScrollHorizontal(c.Key("tabs")).Shrink(1).MinWidth(0).Scrollbars(false).Children(func() {
-		ui.Row(c).Gap(kit.StripGap).Height(barHeight).AlignItems(ui.Center).Children(func() {
-			for i, t := range s.Tabs {
-				if i > 0 {
-					kit.StripDivider(c, "divider-"+t.Owner+"/"+string(t.Kind)+t.ID)
-				}
-				icon, label := s.look(c, t)
-				tip := ""
-				if f, ok := s.artifacts[t.ID]; ok && t.Kind == Artifact {
-					tip = f.Path
-				}
-				var ownerDot, ownerFocused bool
-				if s.TabOwner != nil {
-					if ownerLabel, focused := s.TabOwner(c, t); ownerLabel != "" {
-						ownerDot, ownerFocused = true, focused
-						if tip != "" {
-							tip = tip + "\n" + ownerLabel
-						} else {
-							tip = label + "\n" + ownerLabel
-						}
+	items := func() []stripItem {
+		s.updates.read()
+		if pr != nil {
+			pr.updates.read()
+		}
+		s.syncMounted(pr)
+		rows := make([]stripItem, 0, len(s.Tabs))
+		for i, t := range s.Tabs {
+			icon, label := s.look(c, t)
+			tip := ""
+			if f, ok := s.artifacts[t.ID]; ok && t.Kind == Artifact {
+				tip = f.Path
+			}
+			var ownerDot, ownerFocused bool
+			if s.TabOwner != nil {
+				if ownerLabel, focused := s.TabOwner(c, t); ownerLabel != "" {
+					ownerDot, ownerFocused = true, focused
+					if tip != "" {
+						tip = tip + "\n" + ownerLabel
+					} else {
+						tip = label + "\n" + ownerLabel
 					}
 				}
-				keep, release := s.keeper(t)
-				tab(c, t, tabLook{icon: icon, label: label, tip: tip, active: t == s.Active, busy: s.busy(t), passing: s.passes(t), ownerDot: ownerDot, ownerFocused: ownerFocused, menu: s.tabMenu(c, t)},
-					func() {
+			}
+			rows = append(rows, stripItem{t, icon, label, tip, t == s.Active, s.busy(t), s.passes(t), ownerDot, ownerFocused, i > 0})
+		}
+		return rows
+	}
+	tabs := ui.NewMemoFunc(items, slices.Equal[[]stripItem])
+	ui.Show(func() bool { return len(tabs.Get()) > 0 }, func() {
+		ui.Row().Key("tabs").Style(style.Overflow(style.ScrollX), style.Shrink(1), style.MinWidth(0)).Scrollbars(false).Children(func() {
+			ui.Row().Style(style.Gap(kit.StripGap), style.Height(barHeight), style.Align(style.Center)).Children(func() {
+				ui.For(tabs, func(row stripItem) Tab { return row.t }, func(row stripItem) {
+					t := row.t
+					if row.divider {
+						kit.StripDivider(c, "divider-"+t.Owner+"/"+string(t.Kind)+t.ID)
+					}
+					keep, release := s.keeper(t)
+					tab(c, t, tabLook{icon: row.icon, label: row.label, tip: row.tip, active: row.active, busy: row.busy, passing: row.passing, ownerDot: row.ownerDot, ownerFocused: row.ownerFocused, menu: s.tabMenu(c, t)},
+						func() {
+							s.Show(t)
+							if s.Focus != nil {
+								s.Focus(c)
+							}
+						}, func() {
+							// Return focus to the panel so ⌘W closes the next tab.
+							s.Close(t)
+							if s.Focus != nil {
+								s.Focus(c)
+							}
+						}, keep, release)
+				})
+			})
+		})
+		ui.Spacer()
+		ui.Show(func() bool { return len(tabs.Get()) > Overflow }, func() {
+			// Every tab with a check on the one shown.
+			kit.MenuButton(c, "panel-tabs", func(b ui.Element) {
+				kit.IconLook(c, b, icons.ChevronDown, i18n.T(c, "navigation_tabs"), "", 28, false)
+			}, func(m *kit.Menu) {
+				for _, t := range s.Tabs {
+					_, label := s.look(c, t)
+					item := m.Item(label).Checked(t == s.Active)
+					if s.TabOwner != nil {
+						if ownerLabel, _ := s.TabOwner(c, t); ownerLabel != "" {
+							item.Description(ownerLabel)
+						}
+					}
+					if item.Chosen() {
 						s.Show(t)
 						if s.Focus != nil {
 							s.Focus(c)
 						}
-					}, func() {
-						// Return focus to the panel so ⌘W closes the next tab.
-						s.Close(t)
+					}
+				}
+			})
+		})
+		ui.DynamicOn(func() *ModuleTab { s.updates.read(); return s.moduleTabs[s.Active] }, func(tab *ModuleTab) {
+			if tab != nil && tab.HeaderActions != nil {
+				tab.HeaderActions(c)
+			}
+		})
+		ui.Show(func() bool {
+			s.updates.read()
+			return slices.ContainsFunc(s.ResourceList(), func(r Resource) bool { return s.Offers(r.Kind) })
+		}, func() {
+			kit.MenuButton(c, "panel-add", func(b ui.Element) {
+				kit.IconLook(c, b, icons.Plus, i18n.T(c, "details"), "", 28, false)
+			}, func(m *kit.Menu) {
+				for _, r := range s.ResourceList() {
+					if !s.lists(r.Kind) {
+						continue
+					}
+					it := m.Item(i18n.T(c, r.Label)).Icon(r.Icon).Checked(r.Kind == s.Active.Kind && r.New == nil)
+					if mods, key := s.Shortcut(r); key != 0 && keys != nil {
+						it.Shortcut(keys(mods, key))
+					}
+					if it.Chosen() {
+						if r.New != nil {
+							s.New(r.Kind)
+						} else {
+							s.Open(r.Kind)
+						}
 						if s.Focus != nil {
 							s.Focus(c)
 						}
-					}, keep, release)
-			}
+					}
+				}
+			}, kit.MenuOptions{CheckRight: true})
 		})
 	})
-	ui.Spacer(c)
-	if len(s.Tabs) > Overflow {
-		// Every tab with a check on the one shown.
-		kit.MenuButton(c.Key("all"), "panel-tabs", func(b ui.Element) {
-			kit.IconLook(c, b, icons.ChevronDown, i18n.T(c, "navigation_tabs"), "", 28, false)
-		}, func(m *kit.Menu) {
-			for _, t := range s.Tabs {
-				_, label := s.look(c, t)
-				item := m.Item(label).Checked(t == s.Active)
-				if s.TabOwner != nil {
-					if ownerLabel, _ := s.TabOwner(c, t); ownerLabel != "" {
-						item.Description(ownerLabel)
-					}
-				}
-				if item.Chosen() {
-					s.Show(t)
-					if s.Focus != nil {
-						s.Focus(c)
-					}
-				}
-			}
-		})
-	}
-	if tab := s.moduleTabs[s.Active]; tab != nil && tab.HeaderActions != nil {
-		tab.HeaderActions(c.Key("tab-actions"))
-	}
-	if !slices.ContainsFunc(s.ResourceList(), func(r Resource) bool { return s.Offers(r.Kind) }) {
-		return
-	}
-	kit.MenuButton(c.Key("add"), "panel-add", func(b ui.Element) {
-		kit.IconLook(c, b, icons.Plus, i18n.T(c, "details"), "", 28, false)
-	}, func(m *kit.Menu) {
-		for _, r := range s.ResourceList() {
-			if !s.lists(r.Kind) {
-				continue
-			}
-			it := m.Item(i18n.T(c, r.Label)).Icon(r.Icon).Checked(r.Kind == s.Active.Kind && r.New == nil)
-			if mods, key := s.Shortcut(r); key != 0 && keys != nil {
-				it.Shortcut(keys(mods, key))
-			}
-			if it.Chosen() {
-				if r.New != nil {
-					s.New(r.Kind)
-				} else {
-					s.Open(r.Kind)
-				}
-				if s.Focus != nil {
-					s.Focus(c)
-				}
-			}
-		}
-	}, kit.MenuOptions{CheckRight: true})
 }
 
 // launcher lists the resources to open: full-width 40 DIP rows, the icon,
 // the label and the shortcut, up to 440 wide and centered both ways.
 func launcher(c *ui.Context, s *State, keys Shortcut) {
 	p := theme.Of(c)
-	ui.Column(c.Key("launcher")).Grow(1).MinHeight(0).Justify(ui.Center).Children(func() {
-		ui.Column(c.Key("launcher-rows")).FillWidth().MaxWidth(440 + 2*24).Padding(24).Gap(8).AlignSelf(ui.Center).Children(func() {
+	ui.Column().Key("launcher").Style(style.Grow(1), style.MinHeight(0), style.Justify(style.Center)).Children(func() {
+		ui.Column().Key("launcher-rows").Style(style.Width(style.Fill), style.MaxWidth(440+2*24), style.Padding(24), style.Gap(8), style.AlignSelf(style.Center)).Children(func() {
 			for _, r := range s.ResourceList() {
 				label := i18n.T(c, r.Label)
 				if !s.lists(r.Kind) {
 					continue
 				}
-				b := ui.ButtonBase(c.Key(r.Kind)).Label(label).FillWidth().Height(40).PaddingX(12).Gap(10).Radius(p.Radius).
-					Background(p.Secondary).TextColor(p.SecondaryForeground).Cursor(ui.CursorPointer)
-				if b.Hovered() {
-					b.Background(p.SecondaryHover)
-				}
+				b := ui.ButtonBase().Key(r.Kind).Label(label).Style(style.Width(style.Fill), style.Height(40), style.PaddingX(12), style.Gap(10), style.Radius(p.Radius), style.Background(p.Secondary), style.TextColor(p.SecondaryForeground), style.Cursor(style.CursorPointer))
+				b.Style(style.Hover(style.Background(p.SecondaryHover)))
 				b.Children(func() {
-					ui.Icon(c, r.Icon).FontSize(16)
-					ui.Text(c, label).FontSize(kit.RowFont).SingleLine().Grow(1)
+					ui.Icon(r.Icon).Style(style.FontSize(16))
+					ui.Text(label).Style(style.FontSize(kit.RowFont), style.SingleLine(true), style.Grow(1))
 					if mods, key := s.Shortcut(r); key != 0 && keys != nil {
 						kbd(c, keys(mods, key))
 					}
@@ -510,17 +622,17 @@ func launcher(c *ui.Context, s *State, keys Shortcut) {
 // kbd is Kit's Kbd: a shortcut in a small outlined box.
 func kbd(c *ui.Context, text string) {
 	p := theme.Of(c)
-	ui.Text(c, text).FontSize(kit.CaptionFont).SingleLine().Padding(1, 6).Radius(4).Border(1, p.Border).TextColor(p.MutedForeground)
+	ui.Text(text).Style(style.FontSize(kit.CaptionFont), style.SingleLine(true), style.Padding(1, 6), style.Radius(4), style.BorderWidth(1), style.BorderColor(p.Border), style.TextColor(p.MutedForeground))
 }
 
 // toolbar is a column's 40 DIP bar under the strip.
 func toolbar(c *ui.Context, key string, children func()) {
 	p := theme.Of(c)
-	ui.Row(c.Key(key)).Height(barHeight).Shrink(0).Margin(0, 8).Gap(4).BorderWidth(0, 0, 1, 0).BorderColor(p.WorkspaceBorder()).Children(children)
+	ui.Row().Key(key).Style(style.Height(barHeight), style.Shrink(0), style.Margin(0, 8), style.Gap(4), style.BorderWidth(0, 0, 1, 0), style.BorderColor(p.WorkspaceBorder())).Children(children)
 }
 
 func separator(c *ui.Context) {
-	ui.Box(c).Width(1).Height(16).Margin(0, 4).Background(theme.Of(c).WorkspaceBorder())
+	ui.Box().Style(style.Width(1), style.Height(16), style.Margin(0, 4), style.Background(theme.Of(c).WorkspaceBorder()))
 }
 
 // diffStatus is a diff's footer: the path, the change's +N −M, and at the
@@ -529,13 +641,13 @@ func separator(c *ui.Context) {
 func diffStatus(c *ui.Context, path string, narrow bool, counts func(), system ...func()) {
 	status(c, path, func() {
 		counts()
-		diffToggle(c, narrow)
+		ui.DynamicOn(func() bool { return diffSplit(c, narrow) }, func(bool) { diffToggle(c, narrow) })
 	}, system...)
 }
 
 // diffSplit reports whether the host's diffs show side by side: the
 // window's choice, where the document has the width for two columns.
-func diffSplit(c *ui.Context, narrow bool) bool { return *kit.DiffSplit(c) && !narrow }
+func diffSplit(c *ui.Context, narrow bool) bool { return kit.DiffSplit(c).Get() && !narrow }
 
 // diffToggle is the window's choice between a unified diff and a
 // side-by-side one (kit.DiffSplit), named by what a press shows: the
@@ -552,34 +664,29 @@ func diffToggle(c *ui.Context, narrow bool) {
 	if narrow {
 		tip = i18n.T(c, "git_diff_needs_width")
 	}
-	b := kit.GhostLook(c, ui.ButtonBase(c.Key("diff-layout")).Label(label), false).Size(24, 24).Shrink(0).
-		TextColor(theme.Of(c).MutedForeground).Disabled(narrow)
-	if b.Hovered() {
-		b.TextColor(theme.Of(c).Foreground)
-	}
+	b := kit.GhostLook(c, ui.ButtonBase().Key("diff-layout").Label(label), false).Style(style.Size(24, 24), style.Shrink(0), style.TextColor(theme.Of(c).MutedForeground)).Disabled(narrow)
+	b.Style(style.Hover(style.TextColor(theme.Of(c).Foreground)))
 	kit.Tooltip(c, b, tip)
-	b.Children(func() { ui.Icon(c, icon).FontSize(15) }).OnClick(func() { *split = !*split })
+	b.Children(func() { ui.Icon(icon).Style(style.FontSize(15)) }).OnClick(func() { split.Set(!split.Peek()) })
 }
 
 // File and diff footers share a single inset, including the separator.
 func fileFooter(c *ui.Context, divider bool) ui.Element {
 	p := theme.Of(c)
-	bar := ui.Row(c.Key("footer")).Height(footer).Shrink(0).MarginX(documentLayoutOf(c).inset).Gap(12).TextColor(p.MutedForeground)
+	bar := ui.Row().Key("footer").Style(style.Height(footer), style.Shrink(0), style.MarginX(documentLayoutOf(c).inset), style.Gap(12), style.TextColor(p.MutedForeground))
 	if divider {
-		bar.BorderWidth(1, 0, 0, 0).BorderColor(p.WorkspaceBorder())
+		bar.Style(style.BorderWidth(1, 0, 0, 0), style.BorderColor(p.WorkspaceBorder()))
 	}
 	return bar
 }
 
 func status(c *ui.Context, path string, after func(), system ...func()) {
 	fileFooter(c, true).Children(func() {
-		ui.Text(c, path).FontSize(kit.CaptionFont).SingleLine().Grow(1).Shrink(1).ContextMenu(func(m *ui.Menu) {
-			if m.Item(i18n.T(c, "files_copy_path")).Chosen() {
-				c.WriteClipboard(path)
-			}
+		ui.Text(path).Style(style.FontSize(kit.CaptionFont), style.SingleLine(true), style.Grow(1), style.Shrink(1)).ContextMenu(func(m *ui.Menu) {
+			m.Item(i18n.T(c, "files_copy_path")).OnClick(func() { c.WriteClipboard(path) })
 			// The demo's files are on no disk for another app to open.
-			if len(system) > 0 && system[0] != nil && !kit.Demo(c) && m.Item(i18n.T(c, "files_open_system")).Chosen() {
-				system[0]()
+			if len(system) > 0 && system[0] != nil && !kit.Demo(c) {
+				m.Item(i18n.T(c, "files_open_system")).OnClick(system[0])
 			}
 		})
 		if after != nil {
@@ -617,60 +724,54 @@ func (pr *Project) filePreview(c *ui.Context, path string, own bool) {
 		return
 	}
 	v := pr.Files.item(path)
-	if pr.Actions != nil && !v.loaded {
-		pr.SetFile(path, f.Text)
-	}
+
 	md := strings.HasSuffix(f.Name, ".md")
+	mode := ui.NewSignal(v.source)
 	toolbar(c, "toolbar", func() {
-		kit.IconButton(c.Key("save"), icons.Save, i18n.T(c, "files_save"), 28, false).Disabled(pr.Actions == nil || !v.dirty || !pr.fileWritable(v)).OnClick(func() {
+		kit.IconButton(c, icons.Save, i18n.T(c, "files_save"), 28, false).Disabled(pr.Actions == nil || !v.dirty || !pr.fileWritable(v)).OnClick(func() {
 			if pr.Actions != nil && pr.Actions.SaveFile != nil {
 				text, _ := pr.FileDraft(path)
 				pr.Actions.SaveFile(c, path, text)
 			}
 		})
 		separator(c)
-		kit.IconButton(c.Key("undo"), icons.Undo, i18n.T(c, "files_undo"), 28, false).Disabled(!pr.fileWritable(v) || v.editor == nil || !v.editor.Buffer.CanUndo()).OnClick(func() {
+		kit.IconButton(c, icons.Undo, i18n.T(c, "files_undo"), 28, false).Disabled(!pr.fileWritable(v) || v.editor == nil || !v.editor.Buffer.CanUndo()).OnClick(func() {
 			if pr.fileWritable(v) && v.editor != nil && v.editor.Buffer.Undo() {
 				pr.FileChanged(path, v.editor.Buffer.String())
 			}
 		})
-		kit.IconButton(c.Key("redo"), icons.Redo, i18n.T(c, "files_redo"), 28, false).Disabled(!pr.fileWritable(v) || v.editor == nil || !v.editor.Buffer.CanRedo()).OnClick(func() {
+		kit.IconButton(c, icons.Redo, i18n.T(c, "files_redo"), 28, false).Disabled(!pr.fileWritable(v) || v.editor == nil || !v.editor.Buffer.CanRedo()).OnClick(func() {
 			if pr.fileWritable(v) && v.editor != nil && v.editor.Buffer.Redo() {
 				pr.FileChanged(path, v.editor.Buffer.String())
 			}
 		})
 		separator(c)
 		// The demo's read-only view has no editor to search in.
-		kit.IconButton(c.Key("find"), icons.Search, i18n.T(c, "files_find"), 28, false).Disabled(v.editor == nil && kit.Demo(c)).OnClick(func() {
+		kit.IconButton(c, icons.Search, i18n.T(c, "files_find"), 28, false).Disabled(v.editor == nil && kit.Demo(c)).OnClick(func() {
 			if v.editor != nil {
 				v.editor.Find("")
 			} else {
 				notice(c)
 			}
 		})
-		ui.Spacer(c)
+		ui.Spacer()
 		if md {
-			kit.Segmented(c, "view", &v.source, []string{i18n.T(c, "content_document"), i18n.T(c, "content_source")}, kit.SegmentedProps{})
+			kit.Segmented(c, "view", mode, []string{i18n.T(c, "content_document"), i18n.T(c, "content_source")}, kit.SegmentedProps{})
 		}
 	})
-	ui.Scroll(c.Key("text")).TrackScroll(scroll(&v.text, own)).Grow(1).Padding(12, 0).Children(func() {
-		if md && v.source == 0 {
-			text := f.Text
-			if pr.Actions != nil && v.loaded {
-				text = v.draftText()
+	ui.ScrollView().Key("text").TrackScroll(scroll(&v.text, own)).Style(style.Grow(1), style.Padding(12, 0)).Children(func() {
+		ui.DynamicOn(mode.Get, func(next int) {
+			v.source = next
+			if md && v.source == 0 {
+				text := f.Text
+
+				ui.Column().Style(style.PaddingX(16)).Children(func() { kit.Markdown(c, text, kit.MarkdownProps{Variant: kit.MarkdownFile}) })
+				return
 			}
-			ui.Column(c).PaddingX(16).Children(func() { kit.Markdown(c, text, kit.MarkdownProps{Variant: kit.MarkdownFile}) })
-			return
-		}
-		text := f.Text
-		options := kit.CodeOptions{Language: editor.LanguageFor(f.Path), Numbers: true, Editable: true}
-		if pr.Actions != nil {
-			options.Editable = pr.fileWritable(v)
-			text = v.draft
-			options.Changed = func(text string) { pr.FileChanged(path, text) }
-			options.Bind = func(state *editor.State) { pr.bindEditor(path, state) }
-		}
-		kit.Code(c, ui.Column(c.Key(f.Path)), text, options)
+			text := f.Text
+			options := kit.CodeOptions{Language: editor.LanguageFor(f.Path), Numbers: true}
+			kit.Code(c, ui.Column().Key(f.Path), text, options)
+		})
 	})
 	lang := "Go"
 	switch {
@@ -680,9 +781,9 @@ func (pr *Project) filePreview(c *ui.Context, path string, own bool) {
 		lang = "Go Module"
 	}
 	status(c, f.Path, func() {
-		ui.Text(c, i18n.T(c, "files_cursor_position", "line", 1, "column", 1)).FontSize(kit.BadgeFont).SingleLine()
-		ui.Text(c, "UTF-8").FontSize(kit.BadgeFont).SingleLine()
-		ui.Text(c, lang).FontSize(kit.BadgeFont).SingleLine()
+		ui.Text(i18n.T(c, "files_cursor_position", "line", 1, "column", 1)).Style(style.FontSize(kit.BadgeFont), style.SingleLine(true))
+		ui.Text("UTF-8").Style(style.FontSize(kit.BadgeFont), style.SingleLine(true))
+		ui.Text(lang).Style(style.FontSize(kit.BadgeFont), style.SingleLine(true))
 	})
 }
 
@@ -707,33 +808,33 @@ func (pr *Project) RenderChangeDiff(c *ui.Context, path string, narrow bool, act
 	}
 	metadata := ch.Diff
 	counts := func() {
-		ui.Textf(c, "+%d", ch.Added).FontSize(kit.BadgeFont).FontFeatures("tnum").TextColor(p.Success)
-		ui.Textf(c, "−%d", ch.Removed).FontSize(kit.BadgeFont).FontFeatures("tnum").TextColor(p.Danger)
+		ui.Textf("+%d", ch.Added).Style(style.FontSize(kit.BadgeFont), style.FontFeatures("tnum"), style.TextColor(p.Success))
+		ui.Textf("−%d", ch.Removed).Style(style.FontSize(kit.BadgeFont), style.FontFeatures("tnum"), style.TextColor(p.Danger))
 	}
 	system := func() { pr.ApplyFileAction(c, FileAction{Kind: "files_open_system", Paths: []string{ch.Path}}) }
 	if metadata.Scope == pr.Git.scope && metadata.Binary {
 		// No diff shows, so the footer has no layout to choose.
-		ui.Column(c.Key("binary")).Grow(1).MinHeight(0).Children(func() {
-			ui.Text(c, binaryDiff(c, metadata.Size)).FontSize(kit.RowFont).Padding(12).TextColor(p.MutedForeground)
+		ui.Column().Key("binary").Style(style.Grow(1), style.MinHeight(0)).Children(func() {
+			ui.Text(binaryDiff(c, metadata.Size)).Style(style.FontSize(kit.RowFont), style.Padding(12), style.TextColor(p.MutedForeground))
 		})
 		status(c, ch.Path, counts, system)
 		return
 	}
-	box := ui.Column(c.Key(ch.Path)).Grow(1).MinHeight(0)
+	box := ui.Column().Key(ch.Path).Style(style.Grow(1), style.MinHeight(0))
 	old, new := gitDiffTexts(box, *ch)
 	selected := -1
-	options := kit.DiffOptions{Language: editor.LanguageFor(ch.Path), Split: diffSplit(c, narrow),
+	options := kit.DiffOptions{Language: editor.LanguageFor(ch.Path), SplitWhen: func() bool { return diffSplit(c, narrow) },
 		Actions: func(c *ui.Context, bar ui.Element, a *editor.DiffHunkActions) {
 			selected = diffHunkIndex(*ch, a.Hunk)
-			bar.Row().Gap(4)
+			bar.Style(style.Direction(style.Horizontal), style.Gap(4))
 			bar.Children(func() {
-				editor.DefaultHunkActions(c, ui.Row(c.Key("hunk")), a)
+				editor.DefaultHunkActions(ui.Row().Key("hunk"), a)
 				if state := pr.GitStatus(); pr.Actions != nil && (!state.Known || state.Kind == "directory") {
 					return
 				}
 				stage := i18n.T(c, "hunks_stage")
-				kit.Ghost(c.Key("stage"), stage, false).Height(20).PaddingX(8).Children(func() {
-					ui.Text(c, stage).FontSize(kit.CaptionFont)
+				kit.Ghost(c, stage, false).Style(style.Height(20), style.PaddingX(8)).Children(func() {
+					ui.Text(stage).Style(style.FontSize(kit.CaptionFont))
 				}).OnClick(func() {
 					if action != nil {
 						action(c, ch, selected, "stage")
@@ -756,7 +857,7 @@ func (pr *Project) RenderChangeDiff(c *ui.Context, path string, narrow bool, act
 	}
 	kit.Diff(c, box, old, new, options)
 	if metadata.Scope == pr.Git.scope && metadata.Partial {
-		ui.Text(c, i18n.T(c, "git_diff_partial")).FontSize(kit.CaptionFont).Padding(8, 12).TextColor(p.MutedForeground)
+		ui.Text(i18n.T(c, "git_diff_partial")).Style(style.FontSize(kit.CaptionFont), style.Padding(8, 12), style.TextColor(p.MutedForeground))
 	}
 	diffStatus(c, ch.Path, narrow, counts, system)
 }
@@ -788,36 +889,38 @@ func diffHunkIndex(change preview.FileChange, native editor.DiffHunk) int {
 // and Undo changes, which would restore the files.
 func (s *State) history(c *ui.Context) {
 	p := theme.Of(c)
-	// The fixture's checkpoints are as old as its own clock says.
-	now := preview.Now
-	if s.Live {
-		now = c.Now()
-	}
 	if len(s.Data.Checkpoints) == 0 {
 		s.vacant(c, History, "panel_history_empty")
 		return
 	}
-	ui.Scroll(c.Key("checkpoints")).Grow(1).Padding(12).Gap(8).Children(func() {
-		for _, cp := range s.Data.Checkpoints {
-			kit.CardSurface(c, ui.Column(c.Key(cp.ID)).Padding(12).Gap(8).Radius(p.RadiusLg).Border(1, p.Border)).Children(func() {
-				ui.Row(c).Gap(8).Children(func() {
-					ui.Text(c, cp.Turn).FontSize(kit.RowFont).SingleLine().Grow(1).Shrink(1)
-					ui.Text(c, ago(c, cp.Time, now)).FontSize(kit.CaptionFont).TextColor(p.MutedForeground)
+	ui.ScrollView().Key("checkpoints").Style(style.Grow(1), style.Padding(12), style.Gap(8)).Children(func() {
+		ui.For(func() []preview.Checkpoint { s.updates.read(); return s.Data.Checkpoints }, func(cp preview.Checkpoint) string { return cp.ID }, func(cp preview.Checkpoint) {
+			kit.CardSurface(c, ui.Column().Key(cp.ID).Style(style.Padding(12), style.Gap(8), style.Radius(p.RadiusLg), style.BorderWidth(1), style.BorderColor(p.Border))).Children(func() {
+				ui.Row().Style(style.Gap(8)).Children(func() {
+					ui.Text(cp.Turn).Style(style.FontSize(kit.RowFont), style.SingleLine(true), style.Grow(1), style.Shrink(1))
+					ui.Text(func() string {
+						s.updates.read()
+						if s.Live {
+							return ago(c, cp.Time, c.Now())
+						}
+						return ago(c, cp.Time, preview.Now)
+					}).Style(style.FontSize(kit.CaptionFont), style.TextColor(p.MutedForeground))
 				})
-				ui.Column(c).Gap(2).Children(func() {
+				ui.Column().Style(style.Gap(2)).Children(func() {
 					for _, f := range cp.Files {
-						ui.Text(c, f).FontSize(kit.CaptionFont).Font("monospace").SingleLine().TextColor(p.MutedForeground)
+						ui.Text(f).Style(style.FontSize(kit.CaptionFont), style.Font("monospace"), style.SingleLine(true), style.TextColor(p.MutedForeground))
 					}
 				})
-				ui.Row(c).Gap(8).Children(func() {
-					ui.Textf(c, "+%d", cp.Added).FontSize(kit.CaptionFont).TextColor(p.Success)
-					ui.Textf(c, "−%d", cp.Removed).FontSize(kit.CaptionFont).TextColor(p.Danger)
-					ui.Spacer(c)
+				ui.Row().Style(style.Gap(8)).Children(func() {
+					ui.Textf("+%d", cp.Added).Style(style.FontSize(kit.CaptionFont), style.TextColor(p.Success))
+					ui.Textf("−%d", cp.Removed).Style(style.FontSize(kit.CaptionFont), style.TextColor(p.Danger))
+					ui.Spacer()
 					undo := i18n.T(c, "turn_changes_undo_all")
-					kit.Ghost(c.Key("undo"), undo, false).Height(28).PaddingX(8).Gap(6).Border(1, p.Border).Children(func() {
-						ui.Icon(c, icons.Restore).FontSize(14)
-						ui.Text(c, undo).FontSize(kit.RowFont)
+					kit.Ghost(c, undo, false).Style(style.Height(28), style.PaddingX(8), style.Gap(6), style.BorderWidth(1), style.BorderColor(p.Border)).Children(func() {
+						ui.Icon(icons.Restore).Style(style.FontSize(14))
+						ui.Text(undo).Style(style.FontSize(kit.RowFont))
 					}).OnClick(func() {
+						defer s.updates.notify()
 						if s.Actions != nil && s.Actions.Restore != nil {
 							actions := s.Actions
 							s.historyConfirm = confirm{open: true, title: undo, message: i18n.T(c, "workspace_restore_confirm"), target: cp.Turn, run: func(c *ui.Context) { actions.Restore(c, cp.ID) }}
@@ -833,13 +936,19 @@ func (s *State) history(c *ui.Context) {
 					})
 				})
 			})
-		}
+		})
 	})
-	if confirmation := &s.historyConfirm; confirmation.open {
-		if kit.AlertDialog(c.Key("checkpoint-confirm"), &confirmation.open, confirmation.title, confirmation.message+"\n"+confirmation.target, i18n.T(c, "settings_cancel"), confirmation.title) == 1 && confirmation.run != nil {
-			confirmation.run(c)
-		}
-	}
+	ui.Show(func() bool { s.updates.read(); return s.historyConfirm.open }, func() {
+		q := s.historyConfirm
+		open := ui.NewSignal(true)
+		kit.AlertDialog(c, open, q.title, q.message+"\n"+q.target, func(index int) {
+			s.historyConfirm.open = false
+			if index == 1 && q.run != nil {
+				q.run(c)
+			}
+			s.Refresh()
+		}, i18n.T(c, "settings_cancel"), q.title)
+	})
 }
 
 // ago is a checkpoint's age: just now, minutes, hours, days.
@@ -856,7 +965,7 @@ func (s *State) document(c *ui.Context, id string) {
 			continue
 		}
 		if !s.liveDocument(c, d.ID) {
-			ui.Scroll(c.Key(d.ID)).Grow(1).Padding(16).Children(func() { kit.Markdown(c, d.Text, kit.MarkdownProps{Variant: kit.MarkdownFile}) })
+			ui.ScrollView().Key(d.ID).Style(style.Grow(1), style.Padding(16)).Children(func() { kit.Markdown(c, d.Text, kit.MarkdownProps{Variant: kit.MarkdownFile}) })
 		}
 		status(c, d.Path, nil)
 		return
@@ -867,14 +976,14 @@ func (s *State) document(c *ui.Context, id string) {
 // empty fills a tab that has nothing to show with the standard empty state:
 // the icon and a short title, centered.
 func empty(c *ui.Context, icon *ui.SVG, key string) {
-	kit.Result(c, kit.ResultProps{Icon: icon, Title: i18n.T(c, key)}).Grow(1).Justify(ui.Center)
+	kit.Result(c, kit.ResultProps{Icon: icon, Title: i18n.T(c, key)}).Style(style.Grow(1), style.Justify(style.Center))
 }
 
 // vacant fills a session resource's tab without content: a spinner while
 // the session's are read, else the resource's empty state.
 func (s *State) vacant(c *ui.Context, k Kind, key string) {
 	if s.Actions != nil && s.Actions.Loading != nil && s.Actions.Loading(k) {
-		ui.Column(c.Key("loading")).Grow(1).Center().Children(func() { kit.Loader(c, 20).Label(i18n.T(c, ResourceOf(k).Label)) })
+		ui.Column().Key("loading").Style(style.Grow(1), style.Align(style.Center), style.Justify(style.Center)).Children(func() { kit.Loader(c, 20).Label(i18n.T(c, ResourceOf(k).Label)) })
 		return
 	}
 	empty(c, ResourceOf(k).Icon, key)
@@ -882,10 +991,10 @@ func (s *State) vacant(c *ui.Context, k Kind, key string) {
 
 // placeholder fills a resource that does not render in the preview: its
 // icon and what it would do.
-func placeholder(c *ui.Context, icon *ui.SVG, text string, fill ui.Color) {
+func placeholder(c *ui.Context, icon *ui.SVG, text string, fill style.Color) {
 	p := theme.Of(c)
-	ui.Column(c.Key("placeholder")).Grow(1).Background(fill).Center().Gap(8).Padding(24).Children(func() {
-		ui.Icon(c, icon).FontSize(32).TextColor(p.MutedForeground)
-		ui.Text(c, text).FontSize(kit.RowFont).TextAlign(ui.Center).TextColor(p.MutedForeground)
+	ui.Column().Key("placeholder").Style(style.Grow(1), style.Background(fill), style.Align(style.Center), style.Justify(style.Center), style.Gap(8), style.Padding(24)).Children(func() {
+		ui.Icon(icon).Style(style.FontSize(32), style.TextColor(p.MutedForeground))
+		ui.Text(text).Style(style.FontSize(kit.RowFont), style.TextAlign(style.Center), style.TextColor(p.MutedForeground))
 	})
 }

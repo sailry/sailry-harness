@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package shell
 
 import (
@@ -10,6 +8,7 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/conversation"
 	"github.com/sailry/sailry-harness/internal/desktop/panel"
 	"github.com/sailry/sailry-harness/internal/desktop/preview"
+	"github.com/sailry/sailry-harness/internal/desktop/uitest"
 )
 
 // A link of a demo conversation stays in the window: a web address opens a
@@ -18,15 +17,8 @@ import (
 func testSampleLinks(t *testing.T) {
 	a := New(preview.Load())
 	a.Settings.Model.DemoMode = true
-	var run func(c *ui.Context)
-	tt := ui.NewTesterWith(func(c *ui.Context) {
-		a.View(c)
-		if f := run; f != nil {
-			run = nil
-			f(c)
-		}
-	}, 1280, 820, opaque)
-	tt.SetLocale("en")
+	tt := uitest.New(a.View, 1280, 820, 1, "en", opaque)
+	t.Cleanup(tt.Close)
 	tt.Frame()
 	if !a.Demo() || a.Messages.OpenLink == nil {
 		t.Fatal("the demo's transcript opens its links itself")
@@ -51,7 +43,8 @@ func testSampleLinks(t *testing.T) {
 	open := func(mods ui.Modifiers, link string) (taken bool) {
 		t.Helper()
 		tt.HoldModifiers(mods)
-		run = func(c *ui.Context) { taken = a.Messages.OpenLink(c, session, link) }
+		taken = a.Messages.OpenLink(a.context, session, link)
+		a.Notify()
 		tt.Frame()
 		tt.HoldModifiers(0)
 		tt.Frame()
@@ -59,6 +52,7 @@ func testSampleLinks(t *testing.T) {
 	}
 	const page = "https://lumen.example/docs/metrics/retention"
 	a.PanelOpen = false
+	a.Notify()
 	if !open(0, page) || a.Panel.Active.Kind != panel.Browser || !a.PanelOpen || len(tt.OpenedURLs()) != 0 {
 		t.Fatalf("a web link: tab %+v, panel %v, system %q", a.Panel.Active, a.PanelOpen, tt.OpenedURLs())
 	}
@@ -70,6 +64,7 @@ func testSampleLinks(t *testing.T) {
 		// Files open their preview in either mode: a sample path names
 		// nothing on this device.
 		a.Panel.Show(panel.Tab{Kind: panel.Files})
+		a.Notify()
 		if !open(mods, path) || a.Panel.Active.Kind != panel.Artifact {
 			t.Errorf("file %q with modifiers %v opened %+v", path, mods, a.Panel.Active)
 		}

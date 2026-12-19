@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package settings
 
 import (
@@ -25,7 +23,7 @@ func TestSkillDetailsShowFailureAndRetry(t *testing.T) {
 	const reason = "The skill repository is unavailable"
 	finishes[1]("market_skill_document_failed", reason)
 	finishes[0]("market_skill_document_missing", "The old request failed")
-	tt := ui.NewTesterWith(func(c *ui.Context) { DetailsPanel(c, s) }, 520, 800, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
+	tt := ui.NewTesterWith(func() { c := ui.Current(); DetailsPanel(c, s) }, 520, 800, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
 	tt.SetLocale("en")
 	tt.Frame()
 	for _, want := range []string{"Office MCP", "Work with documents", "example/skills", i18n.In("en", "market_skill_document_failed"), reason} {

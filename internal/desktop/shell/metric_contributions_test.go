@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package shell
 
 import (
@@ -11,6 +9,7 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/icons"
 	"github.com/sailry/sailry-harness/internal/desktop/preview"
 	"github.com/sailry/sailry-harness/internal/desktop/settings"
+	"github.com/sailry/sailry-harness/internal/desktop/uitest"
 	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
 )
 
@@ -120,7 +119,7 @@ func TestNativePageSupportsDemo(t *testing.T) {
 		BindWindow: func(window WindowContext) WindowBinding {
 			demoVisible = window.Visible
 			return WindowBinding{
-				Render: func(c *ui.Context) { ui.Text(c, "Demo Aware Content") },
+				Render: func(c *ui.Context) { ui.Text("Demo Aware Content") },
 			}
 		},
 	}
@@ -130,7 +129,7 @@ func TestNativePageSupportsDemo(t *testing.T) {
 		BindWindow: func(window WindowContext) WindowBinding {
 			liveVisible = window.Visible
 			return WindowBinding{
-				Render: func(c *ui.Context) { ui.Text(c, "Live Only Content") },
+				Render: func(c *ui.Context) { ui.Text("Live Only Content") },
 			}
 		},
 	}
@@ -140,17 +139,19 @@ func TestNativePageSupportsDemo(t *testing.T) {
 	defer app.CloseWindowBindings()
 
 	app.Settings.Model.DemoMode = true
-	tester := ui.NewTesterWith(app.View, 960, 600, opaque)
-	tester.SetLocale("en")
+	tester := uitest.New(app.View, 960, 600, 1, "en", opaque)
+	t.Cleanup(tester.Close)
 	tester.Frame()
 
 	app.Navigate(demoRoute)
+	app.Notify()
 	tester.Frame()
 	if !demoVisible() || !tester.HasText("Demo Aware Content") {
 		t.Fatalf("SupportsDemo page did not render in Demo mode: page=%q demo=%v visible=%v", app.Page, app.DemoOn(), demoVisible())
 	}
 
 	app.Navigate(liveRoute)
+	app.Notify()
 	tester.Frame()
 	if liveVisible() || tester.HasText("Live Only Content") {
 		t.Fatal("non-demo page rendered live binding in Demo mode")

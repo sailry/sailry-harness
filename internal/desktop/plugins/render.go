@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package plugins
 
 import (
@@ -13,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/MoeForge/moego/base64"
+	sty "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/icons"
 	"github.com/sailry/sailry-harness/internal/desktop/kit"
@@ -20,38 +19,90 @@ import (
 )
 
 type mountedControls struct {
-	keyboard     []nativeKeyCallbacks
-	inputs       map[uint64]*string
-	toggles      map[uint64]*bool
-	popovers     map[uint64]*bool
-	selectors    map[uint64]*int
-	focusHandles map[uint64]*ui.Handle
+	inputs       map[uint64]*ui.Signal[string]
+	toggles      map[uint64]*ui.Signal[bool]
+	popovers     map[uint64]*ui.Signal[bool]
+	selectors    map[uint64]*ui.Signal[int]
+	focus        *ui.Signal[uint64]
+	focusTargets map[uint64]ui.Element
+	revision     *ui.Signal[uint64]
+	animations   map[uint64]map[string]*ui.Animated
 }
 
 func newMountedControls() mountedControls {
 	return mountedControls{
-		inputs: map[uint64]*string{}, toggles: map[uint64]*bool{},
-		popovers: map[uint64]*bool{}, selectors: map[uint64]*int{},
-		focusHandles: map[uint64]*ui.Handle{},
+		inputs: map[uint64]*ui.Signal[string]{}, toggles: map[uint64]*ui.Signal[bool]{},
+		popovers: map[uint64]*ui.Signal[bool]{}, selectors: map[uint64]*ui.Signal[int]{},
+		focus: ui.NewSignal(uint64(0)), focusTargets: map[uint64]ui.Element{},
+		revision: ui.NewSignal(uint64(0)), animations: map[uint64]map[string]*ui.Animated{},
 	}
 }
 
-func (mounted *Mounted) refreshView() {}
+func (mounted *Mounted) refreshView() {
+	if mounted.revision != nil {
+		mounted.revision.Update(func(v uint64) uint64 { return v + 1 })
+	}
+}
 
 func (mounted *Mounted) suspendView() {
-	for _, handle := range mounted.focusHandles {
-		handle.CancelFocus()
+	if mounted.focus != nil {
+		mounted.focus.Set(0)
 	}
-	clear(mounted.focusHandles)
+	mounted.refreshView()
 }
 
+// A package owns its own reactive branch. Script notifications, viewport
+// changes and theme switches leave the shell and sibling mounts intact.
 func (mounted *Mounted) Render(context *ui.Context) (ui.Element, error) {
 	if mounted.closed {
 		return ui.Element{}, errors.New("plugin view is closed")
 	}
+	type renderKey struct {
+		Revision uint64
+		Size     ui.Size
+		Palette  *theme.Palette
+	}
+	size := context.Size()
+	revision := mounted.revision
+	var result ui.Element
+	var err error
+	ui.DynamicOn(func() renderKey { return renderKey{revision.Get(), size.Get(), theme.Of(context)} }, func(key renderKey) {
+		if mounted.closed {
+			return
+		}
+		result, err = mounted.renderSnapshot(context, key.Size, key.Palette)
+		if err != nil {
+			mounted.failure = err
+		}
+	})
+	return result, err
+}
+
+// An animation belongs to the current branch. On a new script snapshot it
+// starts from the last displayed value of that widget, never a stale target.
+func (mounted *Mounted) animate(element *NativeElement, property string, target float32, a ui.Animation) *ui.Animated {
+	id := mounted.widgetID(element)
+	tracks := mounted.animations[id]
+	if tracks == nil {
+		tracks = map[string]*ui.Animated{}
+		mounted.animations[id] = tracks
+	}
+	start := target
+	if prev := tracks[property]; prev != nil {
+		start = prev.Peek()
+	}
+	track := ui.NewAnimated(start, a)
+	tracks[property] = track
+	if start != target {
+		track.Set(target)
+	}
+	return track
+}
+
+func (mounted *Mounted) renderSnapshot(context *ui.Context, bounds ui.Size, palette *theme.Palette) (ui.Element, error) {
 	if mounted.suspended {
 		if mounted.last == nil {
-			return ui.Box(context), nil
+			return ui.Box(), nil
 		}
 		element, err := mounted.renderFrame(context, mounted.last)
 		if err == nil && element != (ui.Element{}) {
@@ -63,15 +114,13 @@ func (mounted *Mounted) Render(context *ui.Context) (ui.Element, error) {
 	if err := mounted.pump(false); err != nil {
 		return ui.Element{}, err
 	}
-	bounds := context.Root().Bounds()
-	size := [2]float32{bounds.W, bounds.H}
-	if bounds.W > 0 && bounds.H > 0 && size != mounted.viewport {
-		if _, err := mounted.call("setViewport", map[string]float32{"width": bounds.W, "height": bounds.H}); err != nil {
+	size := [2]float32{bounds.Width, bounds.Height}
+	if bounds.Width > 0 && bounds.Height > 0 && size != mounted.viewport {
+		if _, err := mounted.call("setViewport", map[string]float32{"width": bounds.Width, "height": bounds.Height}); err != nil {
 			return ui.Element{}, err
 		}
 		mounted.viewport = size
 	}
-	palette := theme.Of(context)
 	if palette != mounted.palette {
 		if _, err := mounted.call("setTheme", runtimeTheme(palette)); err != nil {
 			return ui.Element{}, err
@@ -128,6 +177,11 @@ func (mounted *Mounted) renderFrame(context *ui.Context, root *NativeElement) (u
 			delete(mounted.scrollBoxes, id)
 		}
 	}
+	for id := range mounted.animations {
+		if _, ok := mounted.seenWidgets[id]; !ok {
+			delete(mounted.animations, id)
+		}
+	}
 	for name := range mounted.images {
 		if _, ok := mounted.seenImages[name]; !ok {
 			delete(mounted.images, name)
@@ -143,21 +197,12 @@ func (mounted *Mounted) renderElement(context *ui.Context, element *NativeElemen
 	if element == nil {
 		return ui.Element{}, errors.New("plugin element is missing")
 	}
-	context = context.Key(mounted.widgetKey(element))
-	previousKeys := mounted.keyboard
-	keys := previousKeys
+
+	// beta.14 bubbles a key to the parent unless this node takes it.
 	if down, up := element.Callbacks["on_key_down"], element.Callbacks["on_key_up"]; down.ID != 0 || up.ID != 0 {
-		keys = append(append([]nativeKeyCallbacks{}, previousKeys...), nativeKeyCallbacks{down: down, up: up})
+		element.keyInput = mounted.keyInput(nativeKeyCallbacks{down: down, up: up})
 	}
-	mounted.keyboard = keys
-	defer func() { mounted.keyboard = previousKeys }()
-	element.keyInput = mounted.keyInput(keys)
-	element.RenderChild = func(view *ui.Context, child *NativeElement) (ui.Element, error) {
-		before := mounted.keyboard
-		mounted.keyboard = keys
-		defer func() { mounted.keyboard = before }()
-		return mounted.renderElement(view, child)
-	}
+	element.RenderChild = mounted.renderElement
 	var result ui.Element
 	var resultErr error
 	parent := mounted.scrollAxes(element)
@@ -165,9 +210,6 @@ func (mounted *Mounted) renderElement(context *ui.Context, element *NativeElemen
 		if mounted.closed {
 			return
 		}
-		before := mounted.keyboard
-		mounted.keyboard = keys
-		defer func() { mounted.keyboard = before }()
 		mounted.scrolling = append(mounted.scrolling, parent)
 		truncating := mounted.truncating
 		mounted.truncating = truncating || slices.ContainsFunc(element.Styles, func(style ElementStyle) bool {
@@ -220,14 +262,15 @@ func (mounted *Mounted) renderElement(context *ui.Context, element *NativeElemen
 	if resultErr != nil {
 		return ui.Element{}, resultErr
 	}
+	result.Key(mounted.widgetKey(element))
 	if err := mounted.applyStyles(context, result, element); err != nil {
 		return ui.Element{}, err
 	}
 	if callback, exists := element.Callbacks["on_click"]; exists {
 		result.OnClick(func() { emit(callback, json.RawMessage(`{}`)) })
 	}
-	if element.keyInput != nil && (element.Module == "gpui-kit" || element.Module == "gpui-base" || element.Module == "gpui-component") {
-		result.HandleInput(element.keyInput)
+	if element.keyInput != nil {
+		bindPluginKeys(result, element.keyInput)
 	}
 	if bind := mounted.runtime.bindings.BindActions; bind != nil && !mounted.suspended {
 		bind(context, result, *element, emit)
@@ -304,7 +347,7 @@ func (mounted *Mounted) renderCapturedImage(context *ui.Context, element *Native
 	_, bitmap := mounted.bundle.Images[resource]
 	_, source := mounted.bundle.Files[resource]
 	if !bitmap && (!source || !strings.HasSuffix(resource, ".svg")) {
-		return ui.Box(context), nil
+		return ui.Box(), nil
 	}
 	image, err := mounted.image(resource)
 	if err != nil {
@@ -317,14 +360,14 @@ func (mounted *Mounted) renderCapturedImage(context *ui.Context, element *Native
 	case "cover":
 		fit = ui.Cover
 	}
-	result := ui.Image(context, image).Fill().Fit(fit)
+	result := ui.Image(func() ui.ImageSource { return image }).Fit(fit).Element.Style(sty.Size(sty.Fill))
 	width, widthOK := properties["width"].(float64)
 	height, heightOK := properties["height"].(float64)
 	if widthOK && heightOK && width > 0 && height > 0 && width <= math.MaxFloat32 && height <= math.MaxFloat32 {
-		result.Size(float32(width), float32(height)).AspectRatio(float32(width) / float32(height))
+		result.Style(sty.Width(float32(width)), sty.Height(float32(height)), sty.AspectRatio(float32(width)/float32(height)))
 	}
 	if runtimeBool(properties["circular"]) {
-		result.Radius(9999)
+		result.Style(sty.Radius(9999))
 	}
 	return result, nil
 }
@@ -338,10 +381,10 @@ func (mounted *Mounted) renderCore(context *ui.Context, element *NativeElement, 
 	var result ui.Element
 	switch element.Export {
 	case "Text", "Label", "ShimmerText", "Kbd", "TableHead", "TableCell":
-		result = ui.Text(context, label)
+		result = ui.Text(label)
 		if mounted.truncating {
 			// MyGo keeps a line to itself on the text, not on its container.
-			result.SingleLine().Shrink(1).MinWidth(0)
+			result.Style(sty.SingleLine(true), sty.Shrink(1), sty.MinWidth(0))
 		}
 		if element.Export == "ShimmerText" {
 			result = kit.Shimmer(context, label, 14, theme.Of(context).Foreground)
@@ -350,46 +393,50 @@ func (mounted *Mounted) renderCore(context *ui.Context, element *NativeElement, 
 		axes := mounted.scrollAxes(element)
 		switch {
 		case axes.x && axes.y:
-			result = ui.ScrollBoth(context)
+			result = ui.Column().Style(sty.Overflow(sty.ScrollBoth))
 		case axes.x:
-			result = ui.ScrollHorizontal(context)
+			result = ui.Column().Style(sty.Overflow(sty.ScrollX))
 		case axes.y:
-			result = ui.Scroll(context)
+			result = ui.ScrollView()
 		default:
-			result = ui.Column(context)
+			result = ui.Column()
 		}
 		if _, sized := properties["size"]; element.Export == "ResizablePanel" && element.panelAxis != 0 && !sized {
-			result.Grow(1).Basis(0).MinWidth(0).MinHeight(0)
+			result.Style(sty.Grow(1), sty.Basis(0), sty.MinWidth(0), sty.MinHeight(0))
 		}
 		if axes.x || axes.y {
 			// MyGo leaves a percentage of a scrolling axis unresolved, where
 			// the reference resolves it against the scroll viewport: keep
 			// the viewport for the children to resolve theirs against.
-			box, known := result.LayoutBounds(), false
 			if mounted.scrollBoxes == nil {
 				mounted.scrollBoxes = map[uint64]ui.Rect{}
-			} else {
-				_, known = mounted.scrollBoxes[axes.id]
 			}
-			if !known || box != mounted.scrollBoxes[axes.id] {
-				mounted.scrollBoxes[axes.id] = box
-				context.Invalidate()
+			if slices.ContainsFunc(element.Children, func(child *NativeElement) bool { return scrollPercentage(child, axes) }) {
+				size := result.Size()
+				ui.Effect(func() {
+					sz := size.Get()
+					box := ui.Rect{W: sz.Width, H: sz.Height}
+					if !mounted.closed && box.W > 0 && box.H > 0 && mounted.scrollBoxes[axes.id] != box {
+						mounted.scrollBoxes[axes.id] = box
+						mounted.refreshView()
+					}
+				})
 			}
 		}
 	case "HFlex", "ToggleGroup", "TableHeader", "TableRow":
-		result = ui.Row(context)
+		result = ui.Row()
 	case "HResizable", "VResizable", "Resizable":
 		// A resizable group fills its place and lays its panels along its
 		// axis: a panel with a size keeps it there, the others share the
 		// rest. The panels are not dragged: MyGo's Split holds two panes
 		// and sizes the first, where a group sizes any of several.
 		vertical := element.Export == "VResizable" || element.Export == "Resizable" && runtimeString(properties["axis"]) == "vertical"
-		result = ui.Row(context)
+		result = ui.Row()
 		axis := panelHorizontal
 		if vertical {
-			result, axis = ui.Column(context), panelVertical
+			result, axis = ui.Column(), panelVertical
 		}
-		result.Fill().MinWidth(0).MinHeight(0).AlignItems(ui.Stretch)
+		result.Style(sty.Size(sty.Fill), sty.MinWidth(0), sty.MinHeight(0), sty.Align(sty.Stretch))
 		for _, child := range element.Children {
 			child.panelAxis = axis
 		}
@@ -413,14 +460,14 @@ func (mounted *Mounted) renderCore(context *ui.Context, element *NativeElement, 
 			// styles are all they draw, selected or not. A Button and a Tab
 			// center their content on a line as high as its text; a Link
 			// and an AccordionTrigger are plain blocks.
-			result = ui.ButtonBase(context).Label(label).Shrink(1).DimDisabled(false)
+			result = ui.ButtonBase().Label(label).Style(sty.Shrink(1)).DimDisabled(false)
 			if element.Export == "Button" || element.Export == "Tab" {
-				result.LineHeight(1)
+				result.Style(sty.LineHeight(1))
 			} else {
-				result.Column().AlignItems(ui.Stretch).Justify(ui.Start)
+				result.Style(sty.Direction(sty.Vertical), sty.Align(sty.Stretch), sty.Justify(sty.Start))
 			}
 			if len(element.Children) == 0 && label != "" {
-				result.Children(func() { ui.Text(context, label) })
+				result.Children(func() { ui.Text(label) })
 			}
 			break
 		}
@@ -442,17 +489,17 @@ func (mounted *Mounted) renderCore(context *ui.Context, element *NativeElement, 
 		case variant == "danger" || runtimeBool(properties["danger"]):
 			result = kit.Danger(context, label)
 		case runtimeBool(properties["success"]):
-			result = kit.Primary(context, label, runtimeBool(properties["disabled"])).Background(theme.Of(context).Success)
+			result = kit.Primary(context, label, runtimeBool(properties["disabled"])).Style(sty.Background(theme.Of(context).Success))
 			labeled = false
 		case runtimeBool(properties["warning"]):
-			result = kit.Primary(context, label, runtimeBool(properties["disabled"])).Background(theme.Of(context).Warning)
+			result = kit.Primary(context, label, runtimeBool(properties["disabled"])).Style(sty.Background(theme.Of(context).Warning))
 			labeled = false
 		case runtimeBool(properties["link"]):
-			result = kit.Ghost(context, label, false).TextColor(theme.Of(context).Link)
+			result = kit.Ghost(context, label, false).Style(sty.TextColor(theme.Of(context).Link))
 			labeled = false
 			look.padding = [4]float32{}
 		case element.Export != "Button" || runtimeBool(properties["ghost"]) || runtimeBool(properties["text"]) || variant == "ghost":
-			result = kit.Ghost(context, label, runtimeBool(properties["selected"])).Padding(6, 10)
+			result = kit.Ghost(context, label, runtimeBool(properties["selected"])).Style(sty.Padding(6, 10))
 			labeled = false
 			look.padding = [4]float32{6, 10, 6, 10}
 		default:
@@ -462,37 +509,30 @@ func (mounted *Mounted) renderCore(context *ui.Context, element *NativeElement, 
 			look.border = [4]float32{1, 1, 1, 1}
 		}
 		if !labeled && len(element.Children) == 0 && label != "" {
-			result.Children(func() { ui.Text(context, label).FontSize(kit.RowFont).SingleLine() })
+			result.Children(func() { ui.Text(label).Style(sty.FontSize(kit.RowFont), sty.SingleLine(true)) })
 		}
 	case "Checkbox", "Radio", "Toggle", "Switch":
 		identifier := mounted.widgetID(element)
 		value := mounted.toggles[identifier]
 		if value == nil {
-			value = new(bool)
+			value = ui.NewSignal(false)
 			mounted.toggles[identifier] = value
 		}
-		*value = runtimeBool(properties["checked"]) || runtimeBool(properties["selected"])
+		value.Set(runtimeBool(properties["checked"]) || runtimeBool(properties["selected"]))
 		switch element.Export {
 		case "Checkbox", "Radio":
-			result = ui.Checkbox(context, value, label)
+			result = ui.Checkbox(value, label)
 		case "Toggle":
-			result = ui.Toggle(context, value, label)
+			result = ui.Toggle(value, label)
 		case "Switch":
-			result = ui.Switch(context, value).Label(label)
+			result = ui.Switch(value, "").Label(label)
 		}
-		if callback, exists := element.Callbacks["on_change"]; exists {
-			result.OnChange(func() {
-				data, _ := json.Marshal(*value)
-				if err := mounted.Dispatch(callback, data); err != nil {
-					mounted.failure = err
-				}
-			})
-		}
+		result.OnChange(func() { mounted.emitValue(element, "on_change", value.Peek()) })
 	case "Spinner":
 		result = kit.Busy(context)
 	case "Progress", "ProgressTrack", "ProgressIndicator", "SliderTrack", "SliderIndicator":
 		value := runtimeFloat(properties["value"])
-		result = ui.Progress(context, float64(value)/100)
+		result = ui.ProgressBar(float64(value) / 100)
 	case "Icon":
 		name := runtimeString(properties["icon"])
 		if name == "" {
@@ -506,22 +546,37 @@ func (mounted *Mounted) renderCore(context *ui.Context, element *NativeElement, 
 		}
 		if icons.Colored(name) {
 			// A brand mark in its own colors, at an icon's default size.
-			result = ui.Image(context, icon).Size(16, 16)
+			result = ui.Image(icon).Element.Style(sty.Size(16))
 		} else {
-			result = ui.Icon(context, icon)
+			result = ui.Icon(icon)
 		}
 	case "Tag", "Badge":
-		result = kit.Tag(context, label)
+		// Kit tags are text leaves in beta.14. Flatten the script's text
+		// children before creating them rather than parenting text to text.
+		var text strings.Builder
+		text.WriteString(label)
+		var appendLabel func(*NativeElement)
+		appendLabel = func(child *NativeElement) {
+			text.WriteString(child.Text)
+			for _, nested := range child.Children {
+				appendLabel(nested)
+			}
+		}
+		for _, child := range element.Children {
+			appendLabel(child)
+		}
+		result = kit.Tag(context, text.String())
 		// gpui-component's variants: secondary and outline are neutral, the
 		// status ones take their tone; primary keeps Kit's tag.
 		palette := theme.Of(context)
 		switch variant := runtimeString(properties["variant"]); variant {
 		case "secondary", "outline":
-			result.Background(palette.Muted).TextColor(palette.Foreground)
+			result.Style(sty.Background(palette.Muted), sty.TextColor(palette.Foreground))
 		case "danger", "success", "warning", "info":
-			tone := map[string]ui.Color{"danger": palette.Danger, "success": palette.Success, "warning": palette.Warning, "info": palette.Info}[variant]
-			result.Background(tone.Alpha(0.12)).TextColor(tone)
+			tone := map[string]sty.Color{"danger": palette.Danger, "success": palette.Success, "warning": palette.Warning, "info": palette.Info}[variant]
+			result.Style(sty.Background(tone.Alpha(0.12)), sty.TextColor(tone))
 		}
+		return result, nil
 	case "Editor", "Input", "Textarea", "NumberInput", "OtpInput":
 		state, _ := properties["state"].(map[string]any)
 		if state == nil {
@@ -532,17 +587,17 @@ func (mounted *Mounted) renderCore(context *ui.Context, element *NativeElement, 
 		identifier := mounted.widgetID(element)
 		value := mounted.inputs[identifier]
 		if value == nil {
-			value = new(string)
+			value = ui.NewSignal("")
 			mounted.inputs[identifier] = value
 		}
-		*value = runtimeString(state["value"])
+		value.Set(runtimeString(state["value"]))
 		if element.Export == "Editor" {
-			result = ui.Column(context)
-			leaf := kit.Code(context, result, *value, kit.CodeOptions{
+			result = ui.Column()
+			leaf := kit.Code(context, result, value, kit.CodeOptions{
 				Editable: !runtimeBool(properties["read_only"]),
 				Numbers:  runtimeBool(properties["line_numbers"]),
 				Changed: func(text string) {
-					*value = text
+					value.Set(text)
 					mounted.changeState(state, text)
 				},
 			})
@@ -552,21 +607,21 @@ func (mounted *Mounted) renderCore(context *ui.Context, element *NativeElement, 
 			}
 		} else {
 			if element.Export == "Textarea" {
-				result = ui.TextArea(context, value)
+				result = ui.TextArea(value).Element
 			} else {
-				result = ui.TextInput(context, value)
+				result = ui.TextInput(value).Element
 			}
 			result.Placeholder(runtimeString(state["placeholder"])).Label(label)
-			result.OnChange(func() { mounted.changeState(state, *value) })
+			result.OnChange(func() { mounted.changeState(state, value.Peek()) })
 		}
 	case "Diff":
 		return mounted.renderDiff(context, element, properties)
 	case "TextView":
-		result = ui.Column(context)
+		result = ui.Column()
 		if runtimeString(properties["format"]) == "markdown" {
 			kit.Markdown(context, element.Text, kit.MarkdownProps{})
 		} else {
-			ui.Text(context, element.Text).Selectable()
+			ui.Text(element.Text).Selectable()
 		}
 	case "Svg", "Image", "AvatarImage":
 		resource := runtimeString(properties["path"])
@@ -577,19 +632,19 @@ func (mounted *Mounted) renderCore(context *ui.Context, element *NativeElement, 
 		if err != nil {
 			return ui.Element{}, err
 		}
-		result = ui.Image(context, image).Fit(ui.Contain)
+		result = ui.Image(func() ui.ImageSource { return image }).Fit(ui.Contain).Element
 	case "Avatar", "AvatarFallback", "Attachment", "AccordionHeader", "TableCaption", "Scrollbar":
-		result = ui.Box(context)
+		result = ui.Box()
 	case "Popover", "HoverCard", "Popup", "DropdownMenu":
 		identifier := mounted.widgetID(element)
 		open := mounted.popovers[identifier]
 		if open == nil {
-			open = new(bool)
+			open = ui.NewSignal(false)
 			mounted.popovers[identifier] = open
 		}
 		trigger := element.Slots["trigger"]
 		if len(trigger) == 0 {
-			result = kit.Ghost(context, label, *open)
+			result = kit.Ghost(context, label, open.Peek())
 		} else {
 			var err error
 			result, err = mounted.renderElement(context, trigger[0])
@@ -597,8 +652,8 @@ func (mounted *Mounted) renderCore(context *ui.Context, element *NativeElement, 
 				return ui.Element{}, err
 			}
 		}
-		result.OnClick(func() { *open = !*open })
-		kit.Popover(context, result, open, func() {
+		result.OnClick(func() { open.Set(!open.Peek()) })
+		kit.Popover(context, result, open, func(ui.Element) {
 			for _, child := range element.Slots["content"] {
 				if _, err := mounted.renderElement(context, child); err != nil {
 					mounted.failure = err
@@ -636,6 +691,8 @@ func (mounted *Mounted) changeState(state map[string]any, value string) {
 	if identifier := runtimeFloat(state["__coreState"]); identifier > 0 {
 		if _, err := mounted.call("stateChange", uint64(identifier), value); err != nil {
 			mounted.failure = err
+		} else {
+			mounted.refreshView()
 		}
 	}
 }

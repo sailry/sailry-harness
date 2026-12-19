@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package desktop
 
 import (
@@ -38,7 +36,9 @@ func splitPanel(t *testing.T, sameProject bool) (*panelFixture, *viewmodel.Proje
 		{Target: panes.Target{Kind: panes.Session, ID: right.ID}},
 	}, Sizes: []float32{0.5, 0.5}}}})
 	app.OpenConversation(left.ID)
+	app.Notify()
 	app.PanelWidth = 460
+	app.Notify()
 	return f, a, b
 }
 
@@ -46,20 +46,23 @@ func TestCreativePanelSplitReuse(t *testing.T) {
 	f, project, _ := splitPanel(t, true)
 	app := f.App
 	tt := uitest.New(app.View, 1820, 840, uitest.Scale, "en", uitest.Quiet)
+	t.Cleanup(tt.Close)
 	tt.Frame()
 	app.RevealPanel()
 	tt.Frame()
 	app.Panel.Open(panelKind)
+	app.Notify()
 	first := app.Panel.Active
 	right := project.Conversations[1].ID
 	tt.Advance(time.Second)
 	tt.Frame()
 	tt.Frame()
 	field := rightComposer(t, tt.AccessAll())
-	tt.ClickAt(field.X+field.W/2, field.Y+field.H/2)
+	tt.ClickAt(ui.Point{X: field.X + field.W/2, Y: field.Y + field.H/2})
 	tt.Frame()
 	tt.Frame()
 	app.Panel.Open(panelKind)
+	app.Notify()
 	if first.ID == "" || app.Panel.Active != first || len(app.Panel.Tabs) != 1 || app.FocusedConversation() != right {
 		t.Fatal("same-project conversations should share a single tab", first, app.Panel.Tabs)
 	}
@@ -89,14 +92,16 @@ func TestCreativePanelLegacyOwner(t *testing.T) {
 	f, a, b := splitPanel(t, false)
 	app := f.App
 	tt := uitest.New(app.View, 1820, 840, uitest.Scale, "en", uitest.Quiet)
+	t.Cleanup(tt.Close)
 	tt.Frame()
 	legacy := panel.Tab{Kind: panelKind}
 	app.ShowConversationTab(a.Conversations[0].ID, legacy)
+	app.Notify()
 	tt.Advance(time.Second)
 	tt.Frame()
 	tt.Frame()
 	field := rightComposer(t, tt.AccessAll())
-	tt.ClickAt(field.X+field.W/2, field.Y+field.H/2)
+	tt.ClickAt(ui.Point{X: field.X + field.W/2, Y: field.Y + field.H/2})
 	tt.Frame()
 	tt.Frame()
 	w := workspaceFor(app)
@@ -104,6 +109,7 @@ func TestCreativePanelLegacyOwner(t *testing.T) {
 		t.Fatal("legacy project followed split focus", key)
 	}
 	app.Panel.Open(panelKind)
+	app.Notify()
 	if key, _ := w.panelProject(legacy); key.project != a.ID || len(app.Panel.Tabs) != 2 {
 		t.Fatal("legacy project was replaced when opening a second tab", key, app.Panel.Tabs)
 	}
@@ -114,7 +120,8 @@ func TestCreativePanelSplitProjects(t *testing.T) {
 	app := f.App
 	left, right := a.Conversations[0], b.Conversations[0]
 	w := workspaceFor(app)
-	tt := uitest.New(func(c *ui.Context) { app.SyncNativePages(); app.View(c) }, 1820, 840, uitest.Scale, "en", uitest.Quiet)
+	tt := uitest.New(app.View, 1820, 840, uitest.Scale, "en", uitest.Quiet)
+	t.Cleanup(tt.Close)
 	frames := func() { tt.Frame(); tt.Frame() }
 	click := func(name string) {
 		t.Helper()
@@ -142,6 +149,8 @@ func TestCreativePanelSplitProjects(t *testing.T) {
 		}
 	}
 	frames()
+	app.Notify()
+	frames()
 	click("Details")
 	tt.Advance(time.Second)
 	frames()
@@ -151,7 +160,7 @@ func TestCreativePanelSplitProjects(t *testing.T) {
 	load(a, first)
 	alpha, editor := app.Panel.Active, w.current.active
 	field := rightComposer(t, tt.AccessAll())
-	tt.ClickAt(field.X+field.W/2, field.Y+field.H/2)
+	tt.ClickAt(ui.Point{X: field.X + field.W/2, Y: field.Y + field.H/2})
 	frames()
 	if app.FocusedConversation() != right.ID || app.PanelTarget().ID != left.ID || w.current != editor.owner || !tt.HasText(first.Name) || len(f.calls) != 0 {
 		t.Fatal("changing split focus replaced the open board", app.FocusedConversation(), app.PanelTarget(), tt.Texts())
@@ -159,7 +168,7 @@ func TestCreativePanelSplitProjects(t *testing.T) {
 	click("Text")
 	tt.Type("Left note")
 	frames()
-	tt.ClickAt(field.X+field.W/2, field.Y+field.H/2)
+	tt.ClickAt(ui.Point{X: field.X + field.W/2, Y: field.Y + field.H/2})
 	frames()
 	if app.FocusedConversation() != right.ID || editor.inline != nil || !tt.HasText("Left note") || !editor.dirty() {
 		t.Fatal("editing the shared panel stole conversation focus or lost text", tt.Texts())
@@ -188,11 +197,13 @@ func TestCreativePanelSplitProjects(t *testing.T) {
 		t.Fatal("save acknowledgement retargeted the editor", tt.Texts())
 	}
 	app.Panel.Open(panelKind)
+	app.Notify()
 	frames()
 	if len(app.Panel.Tabs) != 2 || app.Panel.Active != beta || len(f.calls) != 0 {
 		t.Fatal("reopening a project duplicated the tab or reloaded the editor")
 	}
 	app.Panel.ShowChild("child", "Other")
+	app.Notify()
 	frames()
 	other := app.Panel.Active
 	click(a.Name)
@@ -210,11 +221,13 @@ func TestCreativePanelSplitProjects(t *testing.T) {
 	click(b.Name)
 	list(b, second)
 	app.Panel.Close(alpha)
+	app.Notify()
 	frames()
 	if !slices.Equal(app.Panel.Tabs, []panel.Tab{beta, other}) || app.Panel.Active != beta || !tt.HasText(second.Name) || app.PanelTabOwner(beta) != right.ID {
 		t.Fatal("closing Alpha disturbed unrelated tabs", app.Panel.Tabs, tt.Texts())
 	}
 	app.Panel.Close(beta)
+	app.Notify()
 	frames()
 	if app.Panel.Active != other || w.current != nil || len(f.calls) != 0 {
 		t.Fatal("closing the active canvas disturbed the non-canvas tab", app.Panel.Tabs)

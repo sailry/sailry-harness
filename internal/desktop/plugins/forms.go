@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package plugins
 
 import (
@@ -8,6 +6,7 @@ import (
 	"math"
 	"strconv"
 
+	sty "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 	"github.com/sailry/sailry-harness/internal/desktop/kit"
@@ -15,7 +14,7 @@ import (
 )
 
 type textDraft struct {
-	value       string
+	value       *ui.Signal[string]
 	label       string
 	placeholder string
 	multiline   bool
@@ -24,12 +23,11 @@ type textDraft struct {
 	language *editor.Language
 	focus    bool
 	focused  bool
-	steps    float64
 	input    ui.Element
 }
 
 type sliderDraft struct {
-	value float64
+	value *ui.Signal[float64]
 	min   float64
 	max   float64
 	step  float64
@@ -82,7 +80,7 @@ func (binding *NativeBinding) formOperation(ctx context.Context, name string, ar
 		binding.state.sequence++
 		identity = "field-" + strconv.FormatUint(binding.state.sequence, 10)
 		binding.state.text[identity] = &textDraft{
-			value: value, label: nativeProp(options, "label", ""),
+			value: ui.NewSignal(value), label: nativeProp(options, "label", ""),
 			placeholder: nativeProp(options, "placeholder", ""),
 			multiline:   nativeProp(options, "multiline", false), rows: rows, language: language,
 		}
@@ -97,17 +95,21 @@ func (binding *NativeBinding) formOperation(ctx context.Context, name string, ar
 		}
 		switch name {
 		case "readText":
-			return hostJSON(draft.value)
+			return hostJSON(draft.value.Peek())
 		case "isTextFocused":
 			return hostJSON(draft.focused)
 		case "focusText":
-			draft.focus = true
+			if draft.input.Valid() {
+				draft.input.Focus()
+			} else {
+				draft.focus = true
+			}
 		case "setText":
 			value, err := hostValue[string](arguments, 1)
 			if err != nil {
 				return nil, err
 			}
-			draft.value = value
+			draft.value.Set(value)
 		}
 		return json.RawMessage("null"), nil
 	case "createSlider":
@@ -132,7 +134,7 @@ func (binding *NativeBinding) formOperation(ctx context.Context, name string, ar
 		binding.state.sequence++
 		identity = "slider-" + strconv.FormatUint(binding.state.sequence, 10)
 		binding.state.sliders[identity] = &sliderDraft{
-			value: min(max(value, minimum), maximum), min: minimum, max: maximum, step: step,
+			value: ui.NewSignal(min(max(value, minimum), maximum)), min: minimum, max: maximum, step: step,
 			label: nativeProp(options, "label", ""),
 		}
 		return hostJSON(identity)
@@ -145,14 +147,14 @@ func (binding *NativeBinding) formOperation(ctx context.Context, name string, ar
 			return nil, hostInvalid("plugin field is unavailable")
 		}
 		if name == "readSlider" {
-			return hostJSON(draft.value)
+			return hostJSON(draft.value.Peek())
 		}
 		value, err := hostValue[float64](arguments, 1)
 		value = float64(float32(value))
 		if err != nil || !finiteNumber(value) {
 			return nil, hostInvalid("slider requires a finite value")
 		}
-		draft.value = min(max(value, draft.min), draft.max)
+		draft.value.Set(min(max(value, draft.min), draft.max))
 		return json.RawMessage("null"), nil
 	}
 	return nil, hostUnavailable("form operation is unavailable")
@@ -167,17 +169,18 @@ func (binding *NativeBinding) renderText(view *ui.Context, element NativeElement
 	draft := binding.state.text[identity]
 	binding.state.mu.Unlock()
 	if draft == nil {
-		return ui.Box(view), nil
+		return ui.Box(), nil
 	}
 	disabled := nativeProp(props, "disabled", false)
 	readonly := nativeProp(props, "readonly", false)
 	if draft.multiline && element.Export == "NumberField" {
-		return ui.Box(view), nil
+		return ui.Box(), nil
 	}
 	if draft.language != nil {
 		return binding.renderCodeText(view, identity, draft, props), nil
 	}
 	var input ui.Element
+	var field *ui.TextInputElement
 	number := element.Export == "NumberField"
 	var renderErr error
 	adornment := func() {
@@ -186,33 +189,36 @@ func (binding *NativeBinding) renderText(view *ui.Context, element NativeElement
 		}
 		renderErr = renderNativeChildren(view, element, element.Children[:1])
 	}
-	container := ui.Row(view.Key(identity)).FillWidth().MinWidth(0).Gap(4)
+	container := ui.Row().Key(identity).Style(sty.Width(sty.Fill), sty.MinWidth(0), sty.Gap(4))
 	container.Children(func() {
 		if nativeProp(props, "adornment", "") == "prefix" {
 			adornment()
 		}
 		if draft.multiline {
-			input = ui.TextArea(view.Key("input"), &draft.value)
+			input = ui.TextArea(draft.value).Element.Key("input")
 			if len(draft.rows) == 2 {
-				input.MinHeight(float32(draft.rows[0])*22 + 12).MaxHeight(float32(draft.rows[1])*22 + 12)
+				input.Style(sty.MinHeight(float32(draft.rows[0])*22+12), sty.MaxHeight(float32(draft.rows[1])*22+12))
 			}
 		} else if !nativeProp(props, "appearance", true) {
-			input = ui.TextInputBase(view.Key("input"), &draft.value)
+			field = ui.TextInputBase(draft.value)
+			input = field.Element.Key("input")
 		} else {
-			input = ui.TextInput(view.Key("input"), &draft.value)
+			field = ui.TextInput(draft.value)
+			input = field.Element.Key("input")
 		}
-		input.Grow(1).MinWidth(0)
+		input.Style(sty.Grow(1), sty.MinWidth(0))
 		if nativeProp(props, "adornment", "") != "prefix" {
 			adornment()
 		}
 		if number {
-			draft.steps = 0
-			ui.Stepper(view.Key("stepper"), &draft.steps, math.Inf(-1), math.Inf(1), 1).
+			steps := ui.NewSignal(float64(0))
+			ui.Stepper(steps, math.Inf(-1), math.Inf(1), 1).Key("stepper").
 				Label(draft.label).Disabled(disabled || readonly).OnChange(func() {
 				kind := "increment"
-				if draft.steps < 0 {
+				if steps.Peek() < 0 {
 					kind = "decrement"
 				}
+				steps.Set(0)
 				binding.emit("text", map[string]any{"id": identity, "kind": kind})
 			})
 		}
@@ -221,42 +227,38 @@ func (binding *NativeBinding) renderText(view *ui.Context, element NativeElement
 		return ui.Element{}, renderErr
 	}
 	draft.input = input
-	if element.keyInput != nil {
-		input.HandleInput(element.keyInput)
-	}
-	input.Label(draft.label).Placeholder(draft.placeholder).FillWidth().Disabled(disabled).ReadOnly(readonly)
+	input.Label(draft.label).Placeholder(draft.placeholder).Style(sty.Width(sty.Fill)).Disabled(disabled).ReadOnly(readonly)
 	if !nativeProp(props, "bordered", true) {
-		input.BorderWidth(0)
+		input.Style(sty.BorderWidth(0))
 	}
 	if nativeProp(props, "size", "") == "small" {
-		input.Height(28)
+		input.Style(sty.Height(28))
 	}
 	if height := nativeProp(props, "height", float32(0)); height > 0 {
-		input.Height(height)
+		input.Style(sty.Height(height))
 	}
 	if draft.focus {
 		input.Focus()
 		draft.focus = false
 	}
-	focused := input.Focused()
-	if focused != draft.focused {
+	input.OnFocus(func(focused bool) {
 		draft.focused = focused
 		kind := "blur"
 		if focused {
 			kind = "focus"
 		}
 		binding.emit("text", map[string]any{"id": identity, "kind": kind})
-	}
+	})
 	input.OnChange(func() {
 		binding.emit("text", map[string]any{"id": identity, "kind": "change"})
 	})
-	input.OnSubmit(func() {
-		if !draft.multiline {
+	if field != nil {
+		field.OnSubmit(func() {
 			binding.emit("text", map[string]any{"id": identity, "kind": "enter"})
-		}
-	})
+		})
+	}
 	if element.Export == "NumberField" {
-		input.OnTextKey(func(key ui.TextKey) bool {
+		field.OnTextKey(func(key ui.TextKey) bool {
 			kind := ""
 			switch key.Key {
 			case ui.KeyUp:
@@ -286,16 +288,18 @@ func (binding *NativeBinding) renderSlider(view *ui.Context, element NativeEleme
 	draft := binding.state.sliders[identity]
 	binding.state.mu.Unlock()
 	if draft == nil {
-		return ui.Box(view), nil
+		return ui.Box(), nil
 	}
-	slider := ui.StepSlider(view.Key(identity), &draft.value, draft.min, draft.max, draft.step).
-		Label(draft.label).FillWidth().Disabled(nativeProp(props, "disabled", false))
+	slider := ui.StepSlider(draft.value, draft.min, draft.max, draft.step).Key(identity).
+		Label(draft.label).Style(sty.Width(sty.Fill)).Disabled(nativeProp(props, "disabled", false))
 	slider.OnChange(func() {
-		binding.emit("slider", map[string]any{"id": identity, "kind": "change", "value": draft.value})
+		binding.emit("slider", map[string]any{"id": identity, "kind": "change", "value": draft.value.Peek()})
 	})
-	if _, _, released := slider.DragEnded(); released || slider.Clicked() {
-		binding.emitGuaranteed("slider", map[string]any{"id": identity, "kind": "release", "value": draft.value})
-	}
+	slider.ObserveInput(func(event ui.InputEvent) {
+		if event.Kind == ui.InputPointerUp && event.Button == 0 && !event.Canceled {
+			binding.emitGuaranteed("slider", map[string]any{"id": identity, "kind": "release", "value": draft.value.Peek()})
+		}
+	})
 	return slider, nil
 }
 
@@ -313,21 +317,20 @@ func (binding *NativeBinding) renderCodeText(view *ui.Context, identity string, 
 	if len(draft.rows) == 2 {
 		lines = draft.rows[0]
 	}
-	box := ui.Column(view.Key(identity)).FillWidth().MinWidth(0).Height(float32(lines)*20+16).PaddingY(8).
-		Border(1, p.Input).Radius(p.Radius).Clip()
+	box := ui.Column().Key(identity).Style(sty.Width(sty.Fill), sty.MinWidth(0), sty.Height(float32(lines)*20+16), sty.PaddingY(8), sty.BorderWidth(1), sty.BorderColor(p.Input), sty.Radius(p.Radius), sty.Overflow(sty.Clip))
 	if nativeProp(props, "height", float32(0)) > 0 {
-		box.Height(nativeProp(props, "height", float32(0)))
+		box.Style(sty.Height(nativeProp(props, "height", float32(0))))
 	}
 	leaf := kit.Code(view, box, draft.value, kit.CodeOptions{Language: draft.language, Numbers: true, Editable: true, Wrap: true, Fill: true,
 		Changed: func(text string) {
-			draft.value = text
+			draft.value.Set(text)
 			binding.emit("text", map[string]any{"id": identity, "kind": "change"})
 		},
 		Bind: func(st *editor.State) {
 			st.ReadOnly = locked
 			st.Placeholder, st.Label = draft.placeholder, draft.label
-			st.OnInput = func(event ui.InputEvent) bool {
-				if event.Kind != ui.InputKeyDown || event.Key != ui.KeyEnter || event.Mods&(ui.Cmd|ui.Ctrl) == 0 {
+			st.OnInput = func(event editor.InputEvent) bool {
+				if event.Kind != editor.InputKeyDown || event.Key != ui.KeyEnter || event.Mods&(ui.Cmd|ui.Ctrl) == 0 {
 					return false
 				}
 				binding.emit("text", map[string]any{"id": identity, "kind": "submit"})
@@ -339,13 +342,13 @@ func (binding *NativeBinding) renderCodeText(view *ui.Context, identity string, 
 		leaf.Focus()
 		draft.focus = false
 	}
-	if focused := leaf.Focused(); focused != draft.focused {
+	leaf.OnFocus(func(focused bool) {
 		draft.focused = focused
 		kind := "blur"
 		if focused {
 			kind = "focus"
 		}
 		binding.emit("text", map[string]any{"id": identity, "kind": kind})
-	}
+	})
 	return box
 }

@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package desktop
 
 import (
@@ -11,6 +9,7 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/preview"
 	"github.com/sailry/sailry-harness/internal/desktop/settings"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
+	"github.com/sailry/sailry-harness/internal/desktop/uitest"
 	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
 )
 
@@ -39,7 +38,7 @@ func TestAddProviderRequiresUsableMetadata(t *testing.T) {
 				created, chosen := 0, false
 				m.ProviderActions.NewID = func() string { created++; return "new-provider" }
 				var shown string
-				tester := ui.NewTesterWith(func(c *ui.Context) {
+				tester := uitest.New(func(c *ui.Context) {
 					i18n.Bind(c, testCatalog)
 					theme.Apply(c, "", theme.Dark)
 					if welcome {
@@ -47,13 +46,9 @@ func TestAddProviderRequiresUsableMetadata(t *testing.T) {
 					} else {
 						Page().Render(c, s)
 					}
-					ui.ToastViewportBase(c, func(_ ui.Element, toasts []ui.Toast) {
-						if len(toasts) > 0 {
-							shown = toasts[len(toasts)-1].Title
-						}
-					})
-				}, 1100, 900, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true, ReduceMotion: true}})
-				tester.SetLocale("en")
+					ui.ToastViewportBase(func(ui.Element) {}, func(toast ui.ToastParts) { shown = toast.Title })
+				}, 1100, 900, 1, "en", ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true, ReduceMotion: true}})
+				t.Cleanup(tester.Close)
 				tester.Frame()
 				label := testCatalog.In("en", "settings_add")
 				if welcome {
@@ -93,17 +88,13 @@ func TestMissingProviderMetadataKeepsEditorDraft(t *testing.T) {
 	e.edit(m, &channel)
 	e.name = "Keep this draft"
 	var shown string
-	tester := ui.NewTesterWith(func(c *ui.Context) {
+	tester := uitest.New(func(c *ui.Context) {
 		i18n.Bind(c, testCatalog)
 		theme.Apply(c, "", theme.Dark)
 		providerEditorDialog(c, m)
-		ui.ToastViewportBase(c, func(_ ui.Element, toasts []ui.Toast) {
-			if len(toasts) > 0 {
-				shown = toasts[len(toasts)-1].Title
-			}
-		})
-	}, 1100, 1100, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true, ReduceMotion: true}})
-	tester.SetLocale("en")
+		ui.ToastViewportBase(func(ui.Element) {}, func(toast ui.ToastParts) { shown = toast.Title })
+	}, 1100, 1100, 1, "en", ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true, ReduceMotion: true}})
+	t.Cleanup(tester.Close)
 	tester.Frame()
 	tester.Advance(time.Second)
 	tester.Frame()
@@ -133,11 +124,11 @@ func TestMissingProviderMetadataKeepsEditorDraft(t *testing.T) {
 func TestBundledProviderCatalogLabel(t *testing.T) {
 	m := testController()
 	m.Catalog = viewmodel.Catalog{Bundled: true}
-	tester := ui.NewTester(func(c *ui.Context) {
+	tester := uitest.New(func(c *ui.Context) {
 		i18n.Bind(c, testCatalog)
 		catalog(c, m)
-	}, 1000, 600)
-	tester.SetLocale("en")
+	}, 1000, 600, 1, "en", ui.TesterOptions{})
+	t.Cleanup(tester.Close)
 	tester.Frame()
 	if !tester.HasText(testCatalog.In("en", "provider_catalog_bundled")) || tester.HasText(testCatalog.In("en", "provider_catalog_updated")) || !tester.HasText(testCatalog.In("en", "provider_catalog_never")) {
 		t.Fatalf("bundled data was represented as a network refresh: %q", tester.Texts())
@@ -154,12 +145,12 @@ func TestCatalogUpdateIsBusyUntilFinished(t *testing.T) {
 		requests++
 		s.SetBusy(settings.BusyCatalog, true)
 	}
-	tester := ui.NewTester(func(c *ui.Context) {
+	tester := uitest.New(func(c *ui.Context) {
 		i18n.Bind(c, testCatalog)
 		theme.Apply(c, "", theme.Dark)
 		settings.Page(c, s, nil, settings.Look{})
-	}, 1100, 900)
-	tester.SetLocale("en")
+	}, 1100, 900, 1, "en", ui.TesterOptions{})
+	t.Cleanup(tester.Close)
 	tester.Frame()
 	label := testCatalog.In("en", "provider_catalog_update")
 	button := func() ui.AccessInfo {
@@ -172,7 +163,7 @@ func TestCatalogUpdateIsBusyUntilFinished(t *testing.T) {
 	}
 	press := func() {
 		b := button()
-		tester.ClickAt(b.Bounds.X+b.Bounds.W/2, b.Bounds.Y+b.Bounds.H/2)
+		tester.ClickAt(b.Bounds.Center())
 		tester.Frame()
 	}
 	press()
@@ -192,11 +183,11 @@ func TestCatalogUpdateIsBusyUntilFinished(t *testing.T) {
 
 func TestCatalogOmitsConversationLimits(t *testing.T) {
 	m := testController()
-	tester := ui.NewTester(func(c *ui.Context) {
+	tester := uitest.New(func(c *ui.Context) {
 		i18n.Bind(c, testCatalog)
 		catalog(c, m)
-	}, 1000, 600)
-	tester.SetLocale("en")
+	}, 1000, 600, 1, "en", ui.TesterOptions{})
+	t.Cleanup(tester.Close)
 	tester.Frame()
 	for _, key := range []string{"settings_compaction_threshold", "teams_concurrency"} {
 		if tester.HasText(testCatalog.In("en", key)) {
@@ -212,11 +203,11 @@ func TestChannelCardsFilterAndOpenEditor(t *testing.T) {
 		{ID: "two", Name: "Sample", Models: []preview.ChannelModel{{ID: "default-model"}, {ID: "model-xyz"}}},
 	}
 	m.query = "xyz"
-	tt := ui.NewTesterWith(func(c *ui.Context) {
+	tt := uitest.New(func(c *ui.Context) {
 		i18n.Bind(c, testCatalog)
 		m.render(c)
-	}, 1080, 810, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
-	tt.SetLocale("en")
+	}, 1080, 810, 1, "en", ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+	t.Cleanup(tt.Close)
 	tt.Frame()
 	tt.Frame()
 	for _, key := range []string{"directory_list", "directory_grid"} {
@@ -244,7 +235,8 @@ func TestChannelCardsFilterAndOpenEditor(t *testing.T) {
 }
 
 func TestChannelCardsKeepEqualHeightAcrossRows(t *testing.T) {
-	m := For(settings.New())
+	state := settings.New()
+	m := For(state)
 	m.Live = true
 	m.Channels = nil
 	for _, name := range []string{"First", "Second", "Third", "Fourth", "Fifth", "Sixth"} {
@@ -254,14 +246,16 @@ func TestChannelCardsKeepEqualHeightAcrossRows(t *testing.T) {
 	m.Channels[3].Brand = "extra"
 	usage := map[string]*settings.ChannelUsage{"Sixth": {}}
 	m.ProviderActions.Usage = func(_ *ui.Context, _, id string) *settings.ChannelUsage { return usage[id] }
-	tt := ui.NewTesterWith(func(c *ui.Context) {
+	tt := uitest.New(func(c *ui.Context) {
 		i18n.Bind(c, testCatalog)
-		m.render(c)
-	}, 1080, 810, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
-	tt.SetLocale("en")
+		Page().Render(c, state)
+	}, 1080, 810, 1, "en", ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+	t.Cleanup(tt.Close)
 	count := testCatalog.In("en", "provider_model_count", "count", 0)
 	check := func(stage string) float32 {
 		t.Helper()
+		m.Refresh()
+		tt.Frame()
 		tt.Frame()
 		var top, height float32
 		for i, ch := range m.Channels {
@@ -324,11 +318,11 @@ func TestFilteredProviderModelDisclosure(t *testing.T) {
 	m := testController()
 	e := &m.provider
 	e.add(m)
-	v := ui.NewTesterWith(func(c *ui.Context) {
+	v := uitest.New(func(c *ui.Context) {
 		i18n.Bind(c, testCatalog)
 		providerEditorDialog(c, m)
-	}, 1080, 740, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true, ReduceTransparency: true}})
-	v.SetLocale("en")
+	}, 1080, 740, 1, "en", ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true, ReduceTransparency: true}})
+	t.Cleanup(v.Close)
 	v.Frame()
 	v.Frame()
 	field := func(key string) ui.AccessInfo {
@@ -340,7 +334,7 @@ func TestFilteredProviderModelDisclosure(t *testing.T) {
 		return x
 	}
 	search := field("provider_picker_search")
-	v.ClickAt(search.Bounds.X+20, search.Bounds.Y+12)
+	v.ClickAt(ui.Point{X: search.Bounds.X + 20, Y: search.Bounds.Y + 12})
 	v.Type("chat completions")
 	v.Frame()
 	if !v.HasText("Qwen") || v.HasText("Claude") || field("provider_picker_search").Bounds.Y != search.Bounds.Y {
@@ -348,8 +342,11 @@ func TestFilteredProviderModelDisclosure(t *testing.T) {
 	}
 	ch := preview.Channel{ID: "example", Name: "Example", Models: []preview.ChannelModel{{ID: "first"}, {ID: "second", Name: "Another"}}}
 	e.edit(m, &ch)
+	m.updateEditor()
 	v.Frame()
-	e.modelQuery = "second"
+	filter := field("model_library_query")
+	v.ClickAt(filter.Bounds.Center())
+	v.Type("second")
 	v.Frame()
 	if v.HasText("first") || !v.HasText("Another") {
 		t.Fatalf("model filter: %q", v.Texts())

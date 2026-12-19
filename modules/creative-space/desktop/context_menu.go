@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package desktop
 
 import (
@@ -10,7 +8,7 @@ import (
 	"github.com/sailry/sailry-harness/sdk/desktop/i18n"
 )
 
-// MyGo builds the menu again when an item is chosen. Keep the press target,
+// Commands revalidate the captured press target when selected,
 // not the current hover or a pointer into a mutable slice of nodes.
 type nodeMenuTarget struct {
 	canvas, id, kind string
@@ -29,9 +27,9 @@ func (e *editor) menuReady(canvas *model.Canvas) bool {
 	return p == nil || (p.workspace != nil && p.current == p && p.active == t && p.dialog == nil && p.picker == nil)
 }
 
-func (e *editor) targetMenu(canvas *model.Canvas, ev ui.InputEvent) {
+func (e *editor) targetMenu(canvas *model.Canvas, ev ui.Point) {
 	e.menu = nodeMenuTarget{}
-	if !e.menuReady(canvas) || ev.Canceled {
+	if !e.menuReady(canvas) {
 		return
 	}
 	id, _ := e.hit(canvas.Nodes, ev.X, ev.Y)
@@ -61,33 +59,38 @@ func (e *editor) nodeMenu(c *ui.Context, m *ui.Menu, canvas *model.Canvas, edit 
 	if n == nil || n.Kind != target.kind {
 		return
 	}
-	if edit != nil && m.Item(i18n.T(c, "creative_edit")).Chosen() {
-		edit(target.id)
-		return
+	// Native menu actions may arrive after a remote update or a tab switch.
+	command := func(run func()) func() {
+		return func() {
+			if !e.menuReady(canvas) || canvas.ID != target.canvas || e.tab != t || t.selected != target.id || e.primary != target.id {
+				return
+			}
+			if n := t.node(target.id); n == nil || n.Kind != target.kind {
+				return
+			}
+			run()
+			e.publish()
+		}
+	}
+	if edit != nil {
+		m.Item(i18n.T(c, "creative_edit")).OnClick(command(func() { edit(target.id) }))
 	}
 	if n.Kind == "text" {
-		if m.Item(i18n.T(c, "workspace_rename")).Chosen() {
-			t.beginInline(target.id, false)
-			return
-		}
-	} else if m.Item(i18n.T(c, "creative_text")).Chosen() {
-		t.beginInline(target.id, true)
-		return
+		m.Item(i18n.T(c, "workspace_rename")).OnClick(command(func() { t.beginInline(target.id, false) }))
+	} else {
+		m.Item(i18n.T(c, "creative_text")).OnClick(command(func() { t.beginInline(target.id, true) }))
 	}
 	m.Separator()
 	if n.Kind == "frame" {
-		if m.Item(i18n.T(c, "creative_ungroup")).ID("ungroup:" + target.id).Chosen() {
-			t.ungroup()
-		}
+		m.Item(i18n.T(c, "creative_ungroup")).ID("ungroup:" + target.id).OnClick(command(t.ungroup))
 		return
 	}
-	if len(target.members) > 1 && m.Item(i18n.T(c, "creative_group")).Chosen() {
-		if slices.Equal(target.members, e.selectedIDs(canvas, target.id)) {
-			t.group(c)
-		}
-		return
+	if len(target.members) > 1 {
+		m.Item(i18n.T(c, "creative_group")).OnClick(command(func() {
+			if slices.Equal(target.members, e.selectedIDs(canvas, target.id)) {
+				t.group(c)
+			}
+		}))
 	}
-	if m.Item(i18n.T(c, "creative_remove")).ID("remove:" + target.id).Danger().Chosen() {
-		t.removeNode(target.id)
-	}
+	m.Item(i18n.T(c, "creative_remove")).ID("remove:" + target.id).Danger().OnClick(command(func() { t.removeNode(target.id) }))
 }

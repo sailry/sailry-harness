@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package live
 
 import (
@@ -21,6 +19,7 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/panel"
 	"github.com/sailry/sailry-harness/internal/desktop/shell"
 	"github.com/sailry/sailry-harness/internal/desktop/testassembly"
+	"github.com/sailry/sailry-harness/internal/desktop/uitest"
 	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
 	"github.com/sailry/sailry-harness/internal/link"
 	nodefiles "github.com/sailry/sailry-harness/internal/node/files"
@@ -77,26 +76,22 @@ func conversationLinkWindow(t *testing.T, r *Runtime) (*ui.Tester, func(func(*ui
 	t.Helper()
 	procs := runtime.GOMAXPROCS(1)
 	t.Cleanup(func() { runtime.GOMAXPROCS(procs) })
-	var step func(*ui.Context)
-	window := ui.NewTester(func(c *ui.Context) {
-		r.mu.Lock()
-		queued := r.queue
-		r.queue = nil
-		r.mu.Unlock()
-		for _, apply := range queued {
-			apply(c)
-		}
-		if step != nil {
-			step(c)
-			step = nil
-		}
-		r.frameNativeWindowResources()
+	var view *ui.Context
+	window := uitest.New(func(c *ui.Context) {
+		view = c
 		kit.ToastHost(c)
-	}, 520, 350)
-	window.SetLocale("en")
-	return window, func(action func(*ui.Context)) {
-		step = action
+	}, 520, 350, 1, "en", ui.TesterOptions{})
+	t.Cleanup(window.Close)
+	return window, func(step func(*ui.Context)) {
 		for range 4 {
+			view.Post(func() {
+				applyOverviewCallbacks(r, view)
+				if step != nil {
+					step(view)
+					step = nil
+				}
+				r.frameNativeWindowResources()
+			})
 			window.Frame()
 			synctest.Wait()
 		}
@@ -532,7 +527,7 @@ func TestConversationLinkSchemesCoexist(t *testing.T) {
 	})
 	r := &Runtime{App: shell.NewLiveWithAssembly(&viewmodel.Data{Workspace: &viewmodel.Workspace{}}, assembly)}
 	ran := false
-	window := ui.NewTester(func(c *ui.Context) {
+	window := uitest.New(func(c *ui.Context) {
 		if ran {
 			return
 		}
@@ -543,7 +538,8 @@ func TestConversationLinkSchemesCoexist(t *testing.T) {
 		for _, link := range []string{"example-module://destination", "sailry-knowledge://collection/chunk?revision=1", "https://example.invalid/", "mailto:example@example.invalid", "tel:1234"} {
 			r.openChatLink(c, "", link)
 		}
-	}, 320, 240)
+	}, 320, 240, 1, "", ui.TesterOptions{})
+	defer window.Close()
 	window.Frame()
 	if !slices.Equal(routes, []string{"example-module://destination", "sailry-knowledge://collection/chunk?revision=1"}) ||
 		!slices.Equal(window.OpenedURLs(), []string{"https://example.invalid/", "mailto:example@example.invalid", "tel:1234"}) {
@@ -564,14 +560,14 @@ func TestReportLinkNotFoundLogsWarningNotError(t *testing.T) {
 
 	r := &Runtime{}
 	ran := false
-	window := ui.NewTester(func(c *ui.Context) {
+	window := uitest.New(func(c *ui.Context) {
 		if ran {
 			return
 		}
 		ran = true
 		r.reportLink(c, fileActionFault(protocol.ErrorCodeNotFound, "file no longer exists"), "files_open_failed")
-	}, 320, 120)
-	window.SetLocale("en")
+	}, 320, 120, 1, "en", ui.TesterOptions{})
+	defer window.Close()
 	window.Frame()
 	if fields == nil || level != slog.LevelWarn || fields["operation"] != "files_open_failed" || fields["code"] != string(protocol.ErrorCodeNotFound) {
 		t.Fatalf("not_found link logged %v %v, want WARN files_open_failed/not_found", level, fields)

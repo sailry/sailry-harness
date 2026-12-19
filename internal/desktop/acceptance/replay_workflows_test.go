@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package acceptance
 
 import (
@@ -98,7 +96,8 @@ func workflowWindow(t *testing.T, session protocol.SessionID, language string) (
 	w := &window{ctx: t.Context(), result: &core.CaseResult{Session: session.String()}}
 	w.app = shell.NewLive(&viewmodel.Data{Unassigned: []*viewmodel.Conversation{cv}, Workspace: &viewmodel.Workspace{}})
 	w.app.Effects, w.app.NavOpen, w.app.Sidebar.Selected = false, false, cv.ID
-	w.tester = ui.NewTesterWith(w.app.View, 1280, 1000, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true, ReduceMotion: true}})
+	w.tester = ui.NewTesterWith(func() { w.app.View(ui.Current()) }, 1280, 1000, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true, ReduceMotion: true}})
+	t.Cleanup(w.tester.Close)
 	w.tester.SetLocale(language)
 	return w, cv
 }
@@ -109,6 +108,7 @@ func workflowFrame(t *testing.T, w *window, cv *viewmodel.Conversation, frame co
 	if err := verifyRecordedText(frame.Snapshot, cv.Turns); err != nil {
 		t.Fatal(err)
 	}
+	w.app.NotifySession(cv.ID)
 	w.app.Messages.List(cv.ID).ScrollToEnd()
 	w.tester.Frame()
 }
@@ -116,7 +116,7 @@ func workflowFrame(t *testing.T, w *window, cv *viewmodel.Conversation, frame co
 func openWorkflowWork(t *testing.T, w *window, language, key string) {
 	t.Helper()
 	if button, ok := w.tester.AccessByRole(ui.RoleButton, i18n.In(language, key)); ok && !button.Expanded {
-		w.tester.ClickAt(button.Bounds.X+button.Bounds.W/2, button.Bounds.Y+button.Bounds.H/2)
+		w.tester.ClickAt(ui.Point{X: button.Bounds.X + button.Bounds.W/2, Y: button.Bounds.Y + button.Bounds.H/2})
 		w.tester.Frame()
 	}
 }
@@ -154,7 +154,7 @@ func TestRecordedWorkflowGuidanceKeepsItsHistoryPosition(t *testing.T) {
 	finished.Page.Runs[0].Status = protocol.ConversationStatusCompleted
 	recording := readWorkflowRecording(t, pending, inserted, finished)
 	w, cv := workflowWindow(t, recording.Session, "en")
-	w.tester.SetSize(1280, 1600)
+	w.tester.Resize(1280, 1600)
 	for index, frame := range recording.Frames {
 		workflowFrame(t, w, cv, frame, "en")
 		if len(cv.Turns) != 1 || cv.Turns[0].ID != owner.String() {
@@ -265,7 +265,7 @@ func TestRecordedWorkflowPlanUpdatesComponentAndCapsule(t *testing.T) {
 				t.Fatal("the active recorded plan has no unique progress capsule", w.tester.Texts())
 			}
 			button := capsules[0]
-			w.tester.ClickAt(button.Bounds.X+button.Bounds.W/2, button.Bounds.Y+button.Bounds.H/2)
+			w.tester.ClickAt(ui.Point{X: button.Bounds.X + button.Bounds.W/2, Y: button.Bounds.Y + button.Bounds.H/2})
 			w.tester.Advance(time.Second)
 			w.tester.Frame()
 			if capsule, ok := w.tester.AccessByRole(ui.RoleButton, button.Name); !ok || !capsule.Expanded || !w.tester.HasText(progress.Steps[0].Description) || !w.tester.HasText(progress.Steps[1].Description) {
@@ -362,7 +362,7 @@ func TestRecordedWorkflowReadToolKeepsLocalizedSummaryOnly(t *testing.T) {
 	if !found {
 		t.Fatal("the localized read row is missing")
 	}
-	w.tester.ClickAt(area.X+area.W/2, area.Y+area.H/2)
+	w.tester.ClickAt(ui.Point{X: area.X + area.W/2, Y: area.Y + area.H/2})
 	w.tester.Frame()
 	if w.tester.HasText(resolved.Output.Preview) {
 		t.Fatal("clicking a summary-only tool exposed its omitted result")

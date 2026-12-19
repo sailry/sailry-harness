@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package composer
 
 import (
@@ -96,6 +94,7 @@ func (s *State) drawModelPicker(c *ui.Context, ctx *Context) bool {
 					return
 				}
 			}
+			defer s.Refresh(ToolbarPart)
 			if id != s.Model {
 				s.pick(ctx, m, index, nil, nil, true)
 			} else if effort != "" {
@@ -117,6 +116,7 @@ func (s *State) drawModelPicker(c *ui.Context, ctx *Context) bool {
 				}
 				if speed == "" || speed == "off" {
 					s.selectControlFeature(nil, feature.ID, nil)
+					s.Refresh(ToolbarPart)
 					return
 				}
 				if !slices.ContainsFunc(o.SpeedOptions, func(v kit.ModelFeatureOption) bool { return v.ID == speed }) {
@@ -125,6 +125,7 @@ func (s *State) drawModelPicker(c *ui.Context, ctx *Context) bool {
 				for _, option := range feature.Options {
 					if option.ID == speed {
 						s.selectControlFeature(nil, feature.ID, &option)
+						s.Refresh(ToolbarPart)
 						return
 					}
 				}

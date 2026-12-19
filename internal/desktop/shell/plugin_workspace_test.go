@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package shell
 
 import (
@@ -13,8 +11,9 @@ import (
 func TestPluginWorkspace(t *testing.T) {
 	t.Run("navigation uses the Shell column and toggle", func(t *testing.T) {
 		a, tester := newTester(t)
-		a.Hooks.PluginPage = func(view *ui.Context, _ string) { ui.Text(view, "Workspace content") }
+		a.Hooks.PluginPage = func(view *ui.Context, _ string) { ui.Text("Workspace content") }
 		a.Navigate(PluginPage)
+		a.Notify()
 		still(tester)
 		if a.HasNavigation() || sessionsShown(tester) {
 			t.Fatal("a package without navigation kept the session sidebar")
@@ -22,9 +21,10 @@ func TestPluginWorkspace(t *testing.T) {
 		calls := 0
 		a.PluginNavigation = func(view *ui.Context) {
 			calls++
-			ui.Text(view.Key("resource"), "Resource tree")
+			ui.Text("Resource tree").Key("resource")
 		}
 		a.SetPluginWorkspace("fixture", 280, 260, 400)
+		a.Notify()
 		tester.Frame()
 		if calls != 1 || !a.HasNavigation() || !a.NavShown() || sessionsShown(tester) {
 			t.Fatalf("resource navigation calls=%d available=%v shown=%v", calls, a.HasNavigation(), a.NavShown())
@@ -45,26 +45,29 @@ func TestPluginWorkspace(t *testing.T) {
 			t.Fatal("the header toggle did not restore the resource tree")
 		}
 		edge := float32(RailWidth + 280 + cardGap/2)
-		tester.Press(edge, 200)
-		tester.Move(edge+40, 200)
-		tester.Release(edge+40, 200)
+		tester.Press(ui.Point{X: edge, Y: 200}, 0)
+		tester.MoveTo(ui.Point{X: edge + 40, Y: 200})
+		tester.Release(ui.Point{X: edge + 40, Y: 200})
 		still(tester)
 		if a.NavWidth != 320 {
 			t.Fatalf("dragging the visible navigation edge saved %v, want 320", a.NavWidth)
 		}
 		a.NavWidth = 310
 		a.Navigate(ConversationPage)
+		a.Notify()
 		still(tester)
 		if !sessionsShown(tester) || tester.HasText("Resource tree") || a.NavWidth != 310 {
 			t.Fatal("returning to the conversation did not restore its sidebar")
 		}
 		a.Navigate(PluginPage)
-		tester.SetSize(700, 820)
+		a.Notify()
+		tester.Resize(700, 820)
 		still(tester)
 		if !tester.HasText("Resource tree") || !a.NavShown() || a.NavWidth != 310 {
 			t.Fatal("narrowing the window changed the saved navigation choice")
 		}
 		a.PluginNavigation = nil
+		a.Notify()
 		still(tester)
 		if a.HasNavigation() || tester.HasText("Resource tree") || !a.NavOpen {
 			t.Fatal("removing resource navigation kept a column or changed its saved choice")
@@ -72,8 +75,8 @@ func TestPluginWorkspace(t *testing.T) {
 	})
 	t.Run("details keep each workspace's width and fold choice", func(t *testing.T) {
 		a, tester := newTester(t)
-		a.Hooks.PluginPage = func(view *ui.Context, _ string) { ui.Text(view, "Workspace content") }
-		a.PluginDetails = func(view *ui.Context) { ui.Text(view, "Workspace details") }
+		a.Hooks.PluginPage = func(view *ui.Context, _ string) { ui.Text("Workspace content") }
+		a.PluginDetails = func(view *ui.Context) { ui.Text("Workspace details") }
 		a.PanelWidth, a.PanelOpen = 520, false
 		a.Navigate(PluginPage)
 		a.SetPluginWorkspace("first", 0, 300, 900)
@@ -94,15 +97,18 @@ func TestPluginWorkspace(t *testing.T) {
 		// its new details child. That interval still belongs to the package.
 		a.PluginDetails = nil
 		a.RevealDetails()
+		a.Notify()
 		if a.pluginWorkspacePrefs().Folded || a.PanelOpen {
 			t.Fatal("revealing pending plugin details changed the conversation's choice")
 		}
-		a.PluginDetails = func(view *ui.Context) { ui.Text(view, "Workspace details") }
+		a.PluginDetails = func(view *ui.Context) { ui.Text("Workspace details") }
+		a.Notify()
 		still(tester)
 		if !tester.HasText("Workspace details") || a.PanelOpen || a.PanelWidth != 520 {
 			t.Fatal("plugin details changed the conversation panel")
 		}
 		a.PluginDetailsLabel = "Assistant"
+		a.Notify()
 		still(tester)
 		if toggle, ok := headerButton(tester, "Assistant"); !ok || toggle.Disabled {
 			t.Fatal("the workspace's details label did not name the toggle")
@@ -113,7 +119,7 @@ func TestPluginWorkspace(t *testing.T) {
 		if got := a.clampPluginDetails(900, 1280, 280); got != 480 {
 			t.Fatalf("details maximum %v, want 480", got)
 		}
-		tester.SetSize(650, 820)
+		tester.Resize(650, 820)
 		still(tester)
 		if tester.HasText("Workspace details") || a.pluginWorkspacePrefs().Folded {
 			t.Fatal("a narrow window folded the workspace's saved choice")

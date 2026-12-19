@@ -1,30 +1,14 @@
-//go:build !mygo1
-
 package conversation
 
 import (
 	"strings"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/kit"
 	"github.com/sailry/sailry-harness/internal/desktop/markdown"
 	view "github.com/sailry/sailry-harness/internal/desktop/viewapi"
 )
-
-type cachedMarkdownCard struct {
-	raw  string
-	spec markdownCardSpec
-	ok   bool
-}
-
-func decodeCachedMarkdownCard(el ui.Element, raw string) (markdownCardSpec, bool) {
-	cache := ui.Local(el, "markdown-card-cache", func() cachedMarkdownCard { return cachedMarkdownCard{} })
-	if cache.raw != raw {
-		cache.raw = raw
-		cache.spec, cache.ok = decodeMarkdownCard(raw)
-	}
-	return cache.spec, cache.ok
-}
 
 func (s *State) renderMarkdownCard(
 	c *ui.Context,
@@ -34,8 +18,8 @@ func (s *State) renderMarkdownCard(
 	openLink func(string),
 	resolveEmbed func(dest, label string, image bool) (Embed, bool),
 ) {
-	wrap := ui.Column(c.Key("markdown-card-wrap")).FillWidth()
-	spec, ok := decodeCachedMarkdownCard(wrap, b.Code())
+	wrap := ui.Column().Key("markdown-card-wrap").Style(style.Width(style.Fill))
+	spec, ok := decodeMarkdownCard(b.Code())
 	if !ok {
 		wrap.Children(func() { fallback(c, b) })
 		return
@@ -61,19 +45,6 @@ func (s *State) renderMarkdownCard(
 		Meta:       spec.Meta,
 		Chips:      spec.Chips,
 		Open:       openURL(spec.URL),
-	}
-	if imgURL := safeCardURL(spec.Image); imgURL != "" && resolveEmbed != nil {
-		if embed, ok := resolveEmbed(imgURL, spec.ImageAlt, true); ok && embed.Image != nil {
-			img := *embed.Image
-			if s.resolveImage != nil {
-				img = s.resolveImage(session, img)
-			}
-			if img.Source != nil {
-				card.Image = img.Source
-				card.ImageAlt = spec.ImageAlt
-				card.ImageOpen = openURL(imgURL)
-			}
-		}
 	}
 	for _, r := range spec.Rows {
 		if strings.TrimSpace(r.Title) == "" && strings.TrimSpace(r.Code) == "" {
@@ -102,7 +73,33 @@ func (s *State) renderMarkdownCard(
 			Run:      run,
 		})
 	}
-	wrap.Children(func() { card.Render(c.Key("markdown-card")) })
+	wrap.Children(func() {
+		imgURL := safeCardURL(spec.Image)
+		if imgURL == "" || resolveEmbed == nil {
+			card.Render(c)
+			return
+		}
+		resolve, scope := s.resolveImage, s.contentScope()
+		visibleImage(wrap, func() ui.ImageSource {
+			embed, ok := resolveEmbed(imgURL, spec.ImageAlt, true)
+			if !ok || embed.Image == nil {
+				return nil
+			}
+			img := *embed.Image
+			if resolve != nil {
+				scope(func() { img = resolve(session, img) })
+			}
+			return img.Source
+		}, func(source ui.ImageSource) {
+			current := card
+			if source != nil {
+				current.Image = source
+				current.ImageAlt = spec.ImageAlt
+				current.ImageOpen = openURL(imgURL)
+			}
+			current.Render(c)
+		})
+	})
 }
 
 func (s *State) bindDataCards(opts *markdown.Options) {
@@ -116,8 +113,8 @@ func (s *State) bindDataCards(opts *markdown.Options) {
 	if fallback == nil {
 		fallback = kit.CodeBlock
 	}
+	session := s.renderSession
 	opts.Code["card"] = func(c *ui.Context, b *markdown.CodeBlockView) {
-		session := s.renderSession
 		var resolve func(dest, label string, image bool) (Embed, bool)
 		if s.Embed != nil {
 			resolve = func(dest, label string, image bool) (Embed, bool) {
@@ -134,7 +131,7 @@ func (s *State) bindDataCards(opts *markdown.Options) {
 		}
 		r := render
 		opts.Code[lang] = func(c *ui.Context, b *markdown.CodeBlockView) {
-			if !r(c, s.renderSession, b.Code()) {
+			if !r(c, session, b.Code()) {
 				fallback(c, b)
 			}
 		}

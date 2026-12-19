@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package shell
 
 import (
@@ -15,6 +13,7 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/icons"
 	"github.com/sailry/sailry-harness/internal/desktop/kit"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
+	"github.com/sailry/sailry-harness/internal/desktop/uitest"
 	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
 )
 
@@ -35,8 +34,8 @@ func conversationLayoutFixture(t *testing.T, width int) (*App, *ui.Tester) {
 	a.Hooks.Overview = func(*ui.Context, *viewmodel.Conversation) *composer.Overview {
 		return &composer.Overview{Session: true}
 	}
-	tt := ui.NewTesterWith(a.View, width, 820, opaque)
-	tt.SetLocale("en")
+	tt := uitest.New(a.View, width, 820, 1, "en", opaque)
+	t.Cleanup(tt.Close)
 	tt.Advance(time.Second)
 	tt.Frame()
 	return a, tt
@@ -71,7 +70,11 @@ func TestConversationWidthDuringNavigation(t *testing.T) {
 	for _, open := range []bool{false, true} {
 		before, _ := conversationLayoutRects(t, tt)
 		beforeCenter := before.X + before.W/2
-		a.NavOpen = open
+		// Deliver the change at frame start, before any elapsed animation time.
+		a.context.After(0, func() {
+			a.NavOpen = open
+			a.Notify()
+		})
 		tt.Frame()
 		start, startInput := conversationLayoutRects(t, tt)
 		wantWidth := float32(width - RailWidth - cardGap - 2)
@@ -112,7 +115,7 @@ func TestConversationWidthDuringNavigation(t *testing.T) {
 func TestConversationWindowResizeIsImmediate(t *testing.T) {
 	a, tt := conversationLayoutFixture(t, 1850)
 	for _, width := range []int{1500, 1320, 1700, 1850} {
-		tt.SetSize(width, 820)
+		tt.Resize(float32(width), 820)
 		list, input := conversationLayoutRects(t, tt)
 		mainWidth := float32(width - RailWidth - 2 - NavWidth - 2*cardGap)
 		wantCenter := float32(RailWidth+1+NavWidth+cardGap) + mainWidth/2
@@ -145,6 +148,7 @@ func TestConversationScrollViewportBesideActivity(t *testing.T) {
 				}
 			}
 			a.PanelOpen = panelOpen
+			a.Notify()
 			tt.Frame()
 			tt.Advance(time.Second)
 			tt.Frame()
@@ -168,9 +172,9 @@ func TestConversationScrollViewportBesideActivity(t *testing.T) {
 			}
 			// Reveal the transcript scrollbar and page up on its track.
 			x, y := right-5, list.Y+24
-			tt.Move(x, y)
+			tt.MoveTo(ui.Point{X: x, Y: y})
 			tt.Advance(300 * time.Millisecond)
-			tt.ClickAt(x, y)
+			tt.ClickAt(ui.Point{X: x, Y: y})
 			tt.Frame()
 			if state.AtEnd() {
 				t.Fatal("the transcript scrollbar at the main pane's far right did not page the conversation")
@@ -186,9 +190,11 @@ func TestSwitchConversationRestoresPanelWithoutSlide(t *testing.T) {
 	next.ID, next.Title = "layout-second", "Second conversation"
 	a.Data.Unassigned = append(a.Data.Unassigned, &next)
 	a.PanelOpen = true
+	a.Notify()
 	still(tt)
 	for _, id := range []string{next.ID, first, next.ID} {
 		a.OpenConversation(id)
+		a.Notify()
 		tt.Frame()
 		list, input := conversationLayoutRects(t, tt)
 		if a.PanelOpen != (id == first) {
@@ -205,17 +211,18 @@ func TestSwitchConversationRestoresPanelWithoutSlide(t *testing.T) {
 // Exercise the product title bar, including its supplied logo, on both
 // sides of the window. Folding a column must not reset the other one.
 func TestProductConversationColumns(t *testing.T) {
-	a, tt := newTester(t)
+	a, tt := newTesterLocale(t, "zh-CN")
 	a.Messages.Logo = icons.Logo(nil)
 	usage := a.SelectedConversation().Session.Usage
 	usage.Window, usage.Context = 272000, 0.14
 	first := a.Sidebar.Selected
 	a.OpenConversation(themeChat)
 	a.OpenConversation(first)
-	tt.SetLocale("zh-CN")
-	tt.SetSize(1440, 900)
+	a.Notify()
+	tt.Resize(1440, 900)
 	tt.SetTitleBar(ui.TitleBar{Left: 80})
 	a.Mode = theme.Dark
+	a.Notify()
 	still(tt)
 	button := func(key string) ui.Rect {
 		t.Helper()
@@ -228,7 +235,7 @@ func TestProductConversationColumns(t *testing.T) {
 	press := func(key string) {
 		t.Helper()
 		b := button(key)
-		tt.ClickAt(b.X+b.W/2, b.Y+b.H/2)
+		tt.ClickAt(ui.Point{X: b.X + b.W/2, Y: b.Y + b.H/2})
 		still(tt)
 	}
 	press("details")
@@ -236,11 +243,11 @@ func TestProductConversationColumns(t *testing.T) {
 		t.Fatalf("first open missed the current conversation: %v", a.Panel.Active)
 	}
 	for _, id := range []string{themeChat, first} {
-		if b, ok := headerButton(tt, a.Data.Find(id).Title); !ok || b.Checked != (id == first) {
+		if b, ok := headerButton(tt, a.Data.Find(id).Title); !ok || b.Selected != (id == first) {
 			t.Fatalf("workspace tab %q lost its place or selection when opening the panel", id)
 		}
 	}
-	tt.Move(1, 1)
+	tt.MoveTo(ui.Point{X: 1, Y: 1})
 	still(tt)
 	for _, key := range []string{"sidebar_workspace", "chat_assets_usage"} {
 		if !tt.HasText(i18n.In("zh-CN", key)) {
@@ -292,8 +299,9 @@ func TestProductConversationColumns(t *testing.T) {
 	snapshot(t, tt, "harness-groups-collapsed")
 	press("chat_assets_unfold_all")
 	button("chat_assets_fold_all")
-	tt.Move(1, 1)
+	tt.MoveTo(ui.Point{X: 1, Y: 1})
 	a.Mode = theme.Light
+	a.Notify()
 	tt.SetTitleBar(ui.TitleBar{Right: 138})
 	still(tt)
 	for _, info := range tt.AccessAll() {
@@ -306,7 +314,7 @@ func TestProductConversationColumns(t *testing.T) {
 	}
 	snapshot(t, tt, "harness-light")
 	press("sidebar_toggle")
-	tt.Move(1, 1)
+	tt.MoveTo(ui.Point{X: 1, Y: 1})
 	tt.SetTitleBar(ui.TitleBar{Left: 80})
 	still(tt)
 	if b := button("sidebar_toggle"); b.X < 80+28 || a.NavOpen || !a.PanelOpen {
@@ -326,7 +334,10 @@ func TestConversationWidthDuringPreviewToggle(t *testing.T) {
 	center := func(r ui.Rect) float32 { return r.X + r.W/2 }
 	for _, open := range []bool{true, false, true, false} {
 		_, before := conversationLayoutRects(t, tt)
-		a.PanelOpen = open
+		a.context.After(0, func() {
+			a.PanelOpen = open
+			a.Notify()
+		})
 		tt.Frame()
 		_, start := conversationLayoutRects(t, tt)
 		width := a.mainLayoutWidth

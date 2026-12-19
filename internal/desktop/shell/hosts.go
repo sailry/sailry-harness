@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package shell
 
 import (
@@ -51,15 +49,32 @@ type sample struct {
 
 // sample plays the host's first sample while its metrics show.
 func (a *App) sample(c *ui.Context, h *host.Host) {
+	if h == nil {
+		return
+	}
 	x := a.samples[h.ID]
 	if x == nil || !x.fetch.Loading {
 		return
 	}
-	if x.fetch.Advance(c.Now()) {
-		c.After(preview.Tick)
-		return
+	var cancel func()
+	var tick func()
+	tick = func() {
+		if !x.fetch.Loading {
+			return
+		}
+		if x.fetch.Advance(c.Now()) {
+			cancel = c.After(preview.Tick, tick)
+			return
+		}
+		h.Metrics = x.metrics
+		a.Notify()
 	}
-	h.Metrics = x.metrics
+	tick()
+	ui.OnCleanup(func() {
+		if cancel != nil {
+			cancel()
+		}
+	})
 }
 
 // sidebarHostConnection reads the same live projection as the monitor. A
@@ -117,12 +132,27 @@ func (a *App) hasDeviceMonitor() bool {
 
 // hostView samples the monitor while the host page is visible.
 func (a *App) hostView(c *ui.Context) {
-	h, st := a.hostPage()
-	if a.hasDeviceMonitor() {
-		a.sample(c, h)
+	// Keep the monitor and its scroll state mounted through in-place samples.
+	type target struct {
+		id                                             string
+		monitor, denied, revoke, stop, update, dialogs bool
 	}
-	host.Page(c, st, h, a.hostActions())
-	a.hostRename.Dialog(c, a.Settings.ConnectionActions)
+	selected := ui.NewMemo(func() target {
+		a.Observe()
+		act := a.hostActions()
+		return target{a.Host, a.hasDeviceMonitor(), act.MonitorDenied, act.Revoke != nil, act.StopProcess != nil, act.Update != nil, act.Dialogs != nil}
+	})
+	ui.Dynamic(func() {
+		view := selected.Get()
+		h, st := a.hostPage()
+		if view.monitor {
+			a.sample(c, h)
+		}
+		host.Page(c, st, h, a.hostActions())
+	})
+	ui.DynamicOn(func() uint64 { a.Observe(); return a.hostRenameVersion }, func(uint64) {
+		a.hostRename.Dialog(c, a.Settings.ConnectionActions)
+	})
 }
 
 // hostActions are the monitored host's actions: the live controller's,
@@ -161,15 +191,19 @@ func (a *App) hostMenu(c *ui.Context, m *kit.Menu) {
 	if h.Local && a.Settings.HasSection(settings.Connections) && (a.Hooks.EditHost != nil || !a.Demo()) && m.Item(i18n.T(c, "connection_action_edit")).Chosen() {
 		if a.Hooks.EditHost != nil {
 			a.Hooks.EditHost(a.Host)
+			a.Notify()
 		} else {
 			a.notice(c)
 		}
 	}
 	if act := a.Settings.ConnectionActions; !h.Local && act != nil && act.RenameHost != nil && m.Item(i18n.T(c, "workspace_rename")).Disabled(h.Revoking).Chosen() {
 		a.hostRename.Open(h.ID, h.Name)
+		a.hostRenameVersion++
+		a.Notify()
 	}
 	if m.Item(i18n.T(c, "project_add")).Chosen() {
 		a.Sidebar.OpenEditorAtHost(a.Host)
+		a.Notify()
 	}
 	m.Separator()
 	m.Submenu(i18n.T(c, "port_mappings"), func(sub *kit.Menu) { st.PortMenu(c, sub, h, actions) })

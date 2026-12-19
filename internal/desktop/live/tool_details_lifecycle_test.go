@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package live
 
 import (
@@ -12,11 +10,13 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/client"
 	"github.com/sailry/sailry-harness/internal/desktop/conversation"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/preferences"
+	"github.com/sailry/sailry-harness/internal/desktop/uitest"
 	"github.com/sailry/sailry-harness/internal/link"
 	"github.com/sailry/sailry-harness/internal/protocol"
 	"lukechampine.com/blake3"
@@ -108,8 +108,8 @@ func TestDesktopLargeToolDetailLifecycle(t *testing.T) {
 	prefs := r.App.Prefs()
 	prefs.NavOpen, prefs.PanelOpen, prefs.OverviewHidden = false, false, true
 	r.App.SetPrefs(prefs)
-	tester := ui.NewTesterWith(r.App.View, 1120, 700, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true, ReduceTransparency: true}})
-	tester.SetLocale("en")
+	tester := uitest.New(r.App.View, 1120, 700, 1, "en", ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true, ReduceTransparency: true}})
+	defer tester.Close()
 	frame := func() { tester.Advance(time.Second / 60); tester.Frame() }
 	settle := func(stage string, done func() bool) {
 		t.Helper()
@@ -178,15 +178,23 @@ func TestDesktopLargeToolDetailLifecycle(t *testing.T) {
 		previousAlloc = stats.TotalAlloc
 	}
 	r.App.OpenConversation(first.String())
+	r.App.Notify()
 	settle("render page", func() bool { return vm() != nil })
 	list := r.App.Messages.List(first.String())
-	list.ScrollTo(0, ui.Start)
+	list.ScrollTo(0, style.Start)
 	settle("show first turn", func() bool { return tester.HasText("Question 01") })
 	if !findTool() {
 		click(i18n.In("en", "turn_completed"))
 	}
 	settle("show tool header", findTool)
 	settle("load the published image thumbnail", hasThumbnail)
+	for range 3 {
+		r.App.Notify()
+		frame()
+	}
+	if n := transport.downloads.Load(); n != 1 || !hasThumbnail() {
+		t.Fatalf("continuous visibility should retain one thumbnail: downloads=%d, cached=%t", n, hasThumbnail())
+	}
 	check("closed", 0)
 	if descriptor := r.attachments.files[imageKey]; descriptor.path != imagePath || descriptor.revision == nil || *descriptor.revision != imageRevision {
 		t.Fatalf("closed tool lost the VM image descriptor: %+v", descriptor)
@@ -216,7 +224,7 @@ func TestDesktopLargeToolDetailLifecycle(t *testing.T) {
 	measure("folded")
 	click("detail_fixture")
 	settle("reopen full result", func() bool { return tester.HasText(bodyMarker) })
-	list.ScrollTo(turnCount-2, ui.Start)
+	list.ScrollTo(turnCount-2, style.Start)
 	settle("scroll out of the virtual window", func() bool {
 		start, _ := list.Visible()
 		return start > 0 && !tester.HasText(bodyMarker) && !hasThumbnail()
@@ -227,10 +235,11 @@ func TestDesktopLargeToolDetailLifecycle(t *testing.T) {
 	}
 	measure("offscreen")
 	transport.gated.Store(true)
-	list.ScrollTo(0, ui.Start)
+	list.ScrollTo(0, style.Start)
 	settle("reenter virtual window", func() bool { return len(transport.gates) != 0 })
 	gate := <-transport.gates
 	r.App.OpenConversation(other.String())
+	r.App.Notify()
 	settle("replace page", func() bool { return vm() == nil && gate.ctx.Err() != nil })
 	gate.reply <- gate.result
 	close(gate.reply)
@@ -243,8 +252,9 @@ func TestDesktopLargeToolDetailLifecycle(t *testing.T) {
 	measure("replaced")
 
 	r.App.OpenConversation(first.String())
+	r.App.Notify()
 	settle("reopen page", func() bool { return vm() != nil })
-	r.App.Messages.List(first.String()).ScrollTo(0, ui.Start)
+	r.App.Messages.List(first.String()).ScrollTo(0, style.Start)
 	settle("start the next disclosure read", func() bool { return len(transport.gates) != 0 })
 	gate = <-transport.gates
 	gate.reply <- gate.result
@@ -280,11 +290,13 @@ type largeDetailTransport struct {
 	worktree       protocol.WorktreeID
 	imagePath      string
 	imageRevision  string
+	downloads      atomic.Int32
 	originalImages atomic.Int32
 }
 
 func (t *largeDetailTransport) Dispatch(ctx context.Context, request protocol.Request) (link.Admission, error) {
 	if request.Command.Kind == "download_file" {
+		t.downloads.Add(1)
 		in, ok := detail[protocol.CommandDownloadFilePayload](request.Command.Data)
 		if !ok || in.Worktree != t.worktree || in.Path != t.imagePath || in.ThumbnailEdge != attachmentThumbnailEdge {
 			t.originalImages.Add(1)

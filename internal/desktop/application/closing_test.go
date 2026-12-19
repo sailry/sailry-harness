@@ -1,11 +1,10 @@
-//go:build !mygo1
-
 package application
 
 import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
@@ -60,12 +59,14 @@ func TestQuitRechecksEveryOpenWindow(t *testing.T) {
 	entry := g.windows[1]
 	var prompts []kit.Confirmation
 	var answer func(int)
-	tester := ui.NewTesterWith(func(c *ui.Context) {
+	tester := ui.NewTesterWith(func() {
+		c := ui.Current()
 		kit.BindConfirmations(c, func(request kit.Confirmation, done func(int)) {
 			prompts, answer = append(prompts, request), done
 		})
 		entry.app.View(c)
 	}, 1280, 820, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
+	defer tester.Close()
 	tester.SetLocale("en")
 	if !g.guard.beforeQuit(false) {
 		t.Fatal("a clean quit did not ask")
@@ -78,6 +79,7 @@ func TestQuitRechecksEveryOpenWindow(t *testing.T) {
 	g.unsaved[g.windows[0]] = []shell.CloseDocument{{Project: &panel.Project{}, Name: name}}
 	confirm := func(choice int) {
 		answer(choice)
+		tester.Advance(100 * time.Millisecond)
 		tester.Frame()
 		tester.Frame()
 	}

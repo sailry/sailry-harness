@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package desktop
 
 import (
@@ -12,6 +10,7 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/preview"
 	"github.com/sailry/sailry-harness/internal/desktop/settings"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
+	"github.com/sailry/sailry-harness/internal/desktop/uitest"
 )
 
 func TestBillingRateText(t *testing.T) {
@@ -131,12 +130,12 @@ func TestProviderBillingRateHiddenForSignIns(t *testing.T) {
 		if got := (*saved)[0].Channel.BillingRateBps; got != nil {
 			t.Fatalf("method %q saved a rate of %d basis points", e.method.ID, *got)
 		}
-		tt := ui.NewTesterWith(func(c *ui.Context) {
+		tt := uitest.New(func(c *ui.Context) {
 			i18n.Bind(c, testCatalog)
 			theme.Apply(c, "", theme.Dark)
 			providerEditorDialog(c, m)
-		}, 1100, 900, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true, ReduceMotion: true}})
-		tt.SetLocale("en")
+		}, 1100, 900, 1, "en", ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true, ReduceMotion: true}})
+		t.Cleanup(tt.Close)
 		tt.Frame()
 		if _, ok := tt.AccessByRole(ui.RoleTextField, testCatalog.In("en", "provider_billing_rate")+" (%)"); ok {
 			t.Fatalf("method %q shows the billing rate field", e.method.ID)
@@ -196,12 +195,12 @@ func TestProviderBillingRateField(t *testing.T) {
 		e.configure(m.Brands[0].Methods[0])
 		e.endpoint, e.key = "https://gateway.example/v1", "fixture-key"
 		e.models = draftsOf([]preview.ChannelModel{{ID: "model", Name: "model", Context: 128000}})
-		tt := ui.NewTesterWith(func(c *ui.Context) {
+		tt := uitest.New(func(c *ui.Context) {
 			i18n.Bind(c, testCatalog)
 			theme.Apply(c, "", theme.Light)
 			providerEditorDialog(c, m)
-		}, size[0], size[1], ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true, ReduceMotion: true}})
-		tt.SetLocale("en")
+		}, size[0], size[1], 1, "en", ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true, ReduceMotion: true}})
+		t.Cleanup(tt.Close)
 		tt.Frame()
 		tt.Advance(time.Second)
 		tt.Frame()
@@ -219,7 +218,7 @@ func TestProviderBillingRateField(t *testing.T) {
 			sign.Y < field.Bounds.Y || sign.Y+sign.H > field.Bounds.Y+field.Bounds.H {
 			t.Fatalf("%v: %% sign %+v is not inside the input's end %+v", size, sign, field.Bounds)
 		}
-		tt.ClickAt(sign.X+sign.W/2, sign.Y+sign.H/2)
+		tt.ClickAt(sign.Center())
 		tt.Frame()
 		tt.Type(".5")
 		tt.Frame()

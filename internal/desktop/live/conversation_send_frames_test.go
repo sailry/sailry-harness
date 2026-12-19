@@ -1,16 +1,16 @@
-//go:build !mygo1
-
 package live
 
 import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/composer"
 	"github.com/sailry/sailry-harness/internal/desktop/conversation"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
+	"github.com/sailry/sailry-harness/internal/desktop/uitest"
 	"github.com/sailry/sailry-harness/internal/link"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
@@ -73,32 +73,34 @@ func TestMountedSendAdmissionFrames(t *testing.T) {
 				}
 				return link.Response{}, false
 			}
-			var ctx *composer.Context
+			ctx := &composer.Context{}
 			var ack bool
-			tt := ui.NewTesterWith(func(c *ui.Context) {
-				if c.Locale() != locale {
-					return
-				}
+			tt := uitest.New(func(c *ui.Context) {
+
 				theme.Apply(c, "", theme.Light)
-				if ack {
-					applyOverviewCallbacks(r, c)
-				}
-				r.beginConversationFrame()
-				defer r.finishConversationFrame()
-				r.conversationSeen[id] = true
-				state, _ := r.conversationState(id)
-				r.projectWatchedConversation(c, cv, id, state)
-				comp.Running = cv.Running()
 				x := &conversationActions{r: r, c: c, cv: cv, comp: comp}
-				ctx = &composer.Context{LongTaskMode: &r.App.LongTaskMode, Models: models, Queue: cv.Queue, Activity: composer.Activity{Connected: true}}
-				r.projectComposerQueue(x, ctx)
-				ui.Column(c).Fill().Children(func() {
+				r.App.BindSession(cv.ID, func() {
+					if ack {
+						applyOverviewCallbacks(r, c)
+					}
+					r.beginConversationFrame()
+					defer r.finishConversationFrame()
+					r.conversationSeen[id] = true
+					state, _ := r.conversationState(id)
+					r.projectWatchedConversation(c, cv, id, state)
+					comp.Running = cv.Running()
+					*ctx = composer.Context{LongTaskMode: &r.App.LongTaskMode, Models: models, Queue: cv.Queue, Activity: composer.Activity{Connected: true}}
+					r.projectComposerQueue(x, ctx)
+					r.App.Messages.UpdateSession(cv.ID, cv.Turns, &cv.Session, x)
+					comp.Refresh()
+				})
+				ui.Column().Style(style.Size(style.Fill)).Children(func() {
 					conversation.Docked(c, r.App.Messages, cv.ID, cv.Turns, &cv.Session, x, func() { composer.View(c, comp, ctx, x) })
 				})
-			}, 1050, 950, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true, ReduceTransparency: true}})
-			tt.SetLocale(locale)
+			}, 1050, 950, 1, locale, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true, ReduceTransparency: true}})
+			defer tt.Close()
 			tt.SetFocused(true)
-			tt.Move(-1, -1)
+			tt.MoveTo(ui.Point{X: -1, Y: -1})
 			comp.Focus()
 			tt.Frame()
 			tt.Advance(time.Second / 60)
@@ -158,6 +160,7 @@ func TestMountedSendAdmissionFrames(t *testing.T) {
 			parentActive := tc.busy
 			check := func(stage string, rows int, localTray, admittedTray bool) {
 				t.Helper()
+				r.App.NotifySession(cv.ID)
 				tt.Frame()
 				field, ok := tt.AccessByRole(ui.RoleTextField, editor)
 				if !ok || !field.Focused || field.Bounds.H <= 0 || r.App.Composer(cv.ID) != comp {

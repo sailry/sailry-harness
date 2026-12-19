@@ -1,10 +1,9 @@
-//go:build !mygo1
-
 package desktop
 
 import (
 	_ "embed"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/icons"
@@ -30,6 +29,10 @@ func Page() settings.NativePage {
 }
 
 func render(c *ui.Context, s *settings.State) {
+	ui.Dynamic(func() { settings.Title(c, s); renderRows(c, s) })
+}
+
+func renderRows(c *ui.Context, s *settings.State) {
 	b := &s.Browser
 	act := s.BrowserActions
 	t := func(key string) string { return i18n.T(c, key) }
@@ -43,7 +46,7 @@ func render(c *ui.Context, s *settings.State) {
 			scanning := b.Importing && len(b.Profiles) == 0
 			if b.Supported {
 				kit.Row(c, "chrome_import", t("browser_chrome_import"), t("browser_chrome_description"), func() {
-					kit.SecondaryBusy(c.Key("scan"), t("browser_import"), scanning).
+					kit.SecondaryBusy(c, t("browser_import"), scanning).Key("scan").
 						Disabled(!b.Enabled || b.Importing).
 						OnClick(func() {
 							if !s.Live || act == nil || act.ScanChrome == nil {
@@ -58,17 +61,15 @@ func render(c *ui.Context, s *settings.State) {
 			if !b.Supported {
 				description = "browser_windows_site_data"
 			}
-			persistent := b.Persistent
 			kit.Row(c, "persistent", t("browser_data_local"), t(description), func() {
-				if ui.Switch(c.Key("switch"), &persistent).
-					Label(t("browser_data_local")).
-					Disabled(!b.Enabled || b.Importing).
-					Changed() {
-					b.Persistent = persistent
+				value := ui.NewSignal(b.Persistent)
+				ui.Switch(value, "").Key("switch").Label(t("browser_data_local")).Disabled(!b.Enabled || b.Importing).OnChange(func() {
+					defer s.Refresh()
+					b.Persistent = value.Peek()
 					if s.Live && act != nil && act.SetPersistent != nil {
-						act.SetPersistent(persistent)
+						act.SetPersistent(b.Persistent)
 					}
-				}
+				})
 			})
 		})
 	})
@@ -85,39 +86,39 @@ func render(c *ui.Context, s *settings.State) {
 			}
 			disabled := !b.ExternalLoaded || b.ExternalEnabled.Pending || (!b.ExternalAvailable && !b.ExternalEnabled.Draft)
 			kit.Row(c, "external_enabled", t("browser_external_enabled"), desc, func() {
-				if ui.Switch(c.Key("switch"), &b.ExternalEnabled.Draft).
-					Label(t("browser_external_enabled")).
-					Disabled(disabled).
-					Changed() {
+				value := ui.NewSignal(b.ExternalEnabled.Draft)
+				ui.Switch(value, "").Key("switch").Label(t("browser_external_enabled")).Disabled(disabled).OnChange(func() {
+					defer s.Refresh()
+					b.ExternalEnabled.Draft = value.Peek()
 					if s.Live && act != nil && act.SaveExternal != nil {
 						act.SaveExternal()
 					} else {
 						b.ExternalEnabled.Commit()
 					}
-				}
+				})
 			})
 			if act != nil && act.PrepareExtension != nil && !s.DemoMode {
 				kit.Row(c, "extension", t("browser_extension_title"), t("browser_extension_hint"), func() {
 					if act.OpenEdgeStore != nil {
-						kit.IconButton(c.Key("edge"), edgeIcon, t("browser_edge_store"), 32, false).OnClick(act.OpenEdgeStore)
+						kit.IconButton(c, edgeIcon, t("browser_edge_store"), 32, false).Key("edge").OnClick(act.OpenEdgeStore)
 					}
-					kit.IconButton(c.Key("prepare"), icons.FolderOpen, t("browser_extension_action"), 32, false).OnClick(act.PrepareExtension)
+					kit.IconButton(c, icons.FolderOpen, t("browser_extension_action"), 32, false).Key("prepare").OnClick(act.PrepareExtension)
 				})
 			}
 		})
 	})
 
-	open := len(b.Profiles) > 0
+	open := ui.NewSignal(len(b.Profiles) > 0)
 	title := t("browser_choose_profile")
-	kit.Dialog(c.Key("browser-profiles-dialog"), &open, func() {
+	kit.Dialog(c, open, func(dialog ui.Element) {
+		dialog.Key("browser-profiles-dialog").Style(style.Width(settings.DialogWidth(c, 388+2*kit.DialogInset))).Label(title)
 		kit.DialogHeader(c, title)
-		ui.Scroll(c.Key("profiles")).FillWidth().MaxHeight(320).Gap(4).Children(func() {
+		ui.ScrollView().Key("profiles").Style(style.Width(style.Fill), style.MaxHeight(320), style.Gap(4)).Children(func() {
 			for _, profile := range b.Profiles {
 				profile := profile
 				busy := b.Importing && b.ImportingProfile == profile.ID
 				disabled := !b.Enabled || (b.Importing && !busy)
-				kit.TextActionBusy(c.Key(profile.ID), profile.Name, disabled, busy).
-					FillWidth().Justify(ui.Start).
+				kit.TextActionBusy(c, profile.Name, disabled, busy).Key(profile.ID).Style(style.Width(style.Fill), style.Justify(style.Start)).
 					OnClick(func() {
 						if s.Live && act != nil && act.ImportChrome != nil {
 							act.ImportChrome(profile.ID)
@@ -125,12 +126,16 @@ func render(c *ui.Context, s *settings.State) {
 					})
 			}
 		})
-	}).Width(settings.DialogWidth(c, 388+2*kit.DialogInset)).Label(title)
-	if !open && len(b.Profiles) > 0 && !b.Importing {
+	})
+	ui.Watch(open.Get, func(shown, _ bool) {
+		if shown || len(b.Profiles) == 0 || b.Importing {
+			return
+		}
+		defer s.Refresh()
 		if act != nil && act.CloseProfiles != nil {
 			act.CloseProfiles()
 		} else {
 			b.Profiles = nil
 		}
-	}
+	})
 }

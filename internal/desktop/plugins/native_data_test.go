@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package plugins
 
 import (
@@ -7,6 +5,7 @@ import (
 	"math"
 	"testing"
 
+	sty "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
 )
@@ -19,9 +18,10 @@ func TestNativeTable(t *testing.T) {
 				t.Helper()
 				native := NewNativeBinding(t.Context())
 				var failure error
-				tester := ui.NewTesterWith(func(view *ui.Context) {
+				tester := ui.NewTesterWith(func() {
+					view := ui.Current()
 					theme.Apply(view, "", mode)
-					ui.Column(view).Fill().Padding(20).Children(func() {
+					ui.Column().Style(sty.Size(sty.Fill), sty.Padding(20)).Children(func() {
 						_, failure = native.renderTable(view, NativeElement{ID: 1, Module: "sailry/ui", Export: "DataTable", Props: json.RawMessage(props)}, nil, nil)
 					})
 				}, 600, 300, ui.TesterOptions{Dark: mode == theme.Dark})
@@ -49,23 +49,23 @@ func TestNativeTable(t *testing.T) {
 						t.Fatalf("stripe does not span alternating rows at %v: %v %v %v", x, pixel(first, x), pixel(second, x), pixel(third, x))
 					}
 				}
-				tester.Move(first.X+first.W/2, first.Y+first.H/2)
+				tester.MoveTo(ui.Point{X: first.X + first.W/2, Y: first.Y + first.H/2})
 				tester.Frame()
 				tester.Frame()
 				hover := pixel(first, 150)
-				tester.Move(second.X+second.W/2, second.Y+second.H/2)
+				tester.MoveTo(ui.Point{X: second.X + second.W/2, Y: second.Y + second.H/2})
 				tester.Frame()
 				tester.Frame()
 				if hover != pixel(second, 150) {
 					t.Fatalf("striped hover differs from an ordinary row: %v, %v", hover, pixel(second, 150))
 				}
-				tester.ClickAt(second.X+second.W/2, second.Y+second.H/2)
-				tester.Move(2, 2)
+				tester.ClickAt(ui.Point{X: second.X + second.W/2, Y: second.Y + second.H/2})
+				tester.MoveTo(ui.Point{X: 2, Y: 2})
 				tester.Frame()
 				tester.Frame()
 				chosen := pixel(second, 150)
-				tester.ClickAt(first.X+first.W/2, first.Y+first.H/2)
-				tester.Move(2, 2)
+				tester.ClickAt(ui.Point{X: first.X + first.W/2, Y: first.Y + first.H/2})
+				tester.MoveTo(ui.Point{X: 2, Y: 2})
 				tester.Frame()
 				tester.Frame()
 				if chosen != pixel(first, 150) {

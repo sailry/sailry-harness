@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package plugins
 
 import (
@@ -8,6 +6,7 @@ import (
 	"math"
 	"testing"
 
+	sty "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/kit"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
@@ -44,12 +43,13 @@ export default class Example extends View {render(){
     .child(div().h_flex().child(new Styled("padded").py(2).label("Padded")).child(new Styled("small").size("xsmall").pt(1).label("Small")));
 }}`, RuntimeBindings{Components: components})
 	var renderErr error
-	tester := ui.NewTester(func(context *ui.Context) {
+	tester := ui.NewTester(func() {
+		context := ui.Current()
 		theme.Apply(context, "", theme.Light)
-		ui.Column(context).Fill().Children(func() { _, renderErr = mounted.Render(context) })
-		ui.Row(context).Absolute().Top(150).Left(0).Children(func() {
+		ui.Column().Style(sty.Size(sty.Fill)).Children(func() { _, renderErr = mounted.Render(context) })
+		ui.Row().Style(sty.Position(sty.Absolute), sty.Top(150), sty.Left(0)).Children(func() {
 			kit.Secondary(context, "Padded").Label("Kit padded")
-			kit.Secondary(context, "Small").Label("Kit small").Height(20).PaddingX(8)
+			kit.Secondary(context, "Small").Label("Kit small").Style(sty.Height(20), sty.PaddingX(8))
 		})
 	}, 480, 200)
 	for range 3 {
@@ -59,7 +59,7 @@ export default class Example extends View {render(){
 		t.Fatal(renderErr)
 	}
 	bounds := func(label string) ui.Rect {
-		node, exists := tester.Access(label)
+		node, exists := tester.AccessNamed(label)
 		if !exists {
 			t.Fatalf("%s is not laid out", label)
 		}

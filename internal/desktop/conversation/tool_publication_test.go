@@ -1,10 +1,9 @@
-//go:build !mygo1
-
 package conversation
 
 import (
 	"testing"
 
+	st "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
 )
@@ -17,13 +16,15 @@ func TestOnlyCompletedReplyResolvesMarkdownCards(t *testing.T) {
 		return Embed{File: &File{ID: "export", Path: dest}}, true
 	}
 	turns := []Turn{{ID: "reply", User: "Export", Reply: Reply{Blocks: []Block{{Kind: TextBlock, Text: "[Report](report.pdf)"}}}}}
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		theme.Apply(c, "", theme.Light)
-		ui.Column(c).Fill().Children(func() { View(c, state, "session", turns, nil, &previewCardActions{}) })
+		ui.Column().Style(st.Size(st.Fill)).Children(func() { View(c, state, "session", turns, nil, &previewCardActions{}) })
 	}, 800, 640)
 	tt.SetLocale("en")
 	for _, status := range []RunStatus{Running, Stopping, Unsynced, Failed, Cancelled, Completed, Running} {
 		turns[0].Reply.Status, resolved = status, false
+		state.NotifySession("session")
 		tt.Frame()
 		tt.Frame()
 		if resolved != (status == Completed) {
@@ -43,9 +44,10 @@ func TestToolPublicationOpensCapturedFile(t *testing.T) {
 			return func() {}
 		}}
 		turns := []Turn{{ID: "turn", User: "Check", Reply: Reply{Status: Running, Blocks: []Block{{Kind: ToolsBlock, Calls: []Call{call}}}}}}
-		tt := ui.NewTester(func(c *ui.Context) {
+		tt := ui.NewTester(func() {
+			c := ui.Current()
 			theme.Apply(c, "", theme.Light)
-			ui.Column(c).Fill().Children(func() { View(c, s, "session", turns, nil, a) })
+			ui.Column().Style(st.Size(st.Fill)).Children(func() { View(c, s, "session", turns, nil, a) })
 		}, 800, 640)
 		tt.SetLocale("en")
 		tt.Frame()

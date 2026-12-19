@@ -1,11 +1,10 @@
-//go:build !mygo1
-
 package settings
 
 import (
 	"strings"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/icons"
@@ -74,6 +73,9 @@ func (r HostUpdateRow) canCheck() bool {
 
 // CheckHostsButton belongs in the executors group header, not the phone group.
 func (m *Model) CheckHostsButton(c *ui.Context) {
+	ui.Dynamic(func() { m.observe(); m.checkHostsButton(c) })
+}
+func (m *Model) checkHostsButton(c *ui.Context) {
 	a := m.ConnectionActions
 	if a == nil || a.CheckHosts == nil || a.HostUpdate == nil {
 		return
@@ -86,27 +88,38 @@ func (m *Model) CheckHostsButton(c *ui.Context) {
 	}
 	label := i18n.T(c, "host_update_check_all")
 	if checking {
-		b := kit.BusyAction(c.Key("check-hosts"), label).Size(32, 32)
+		b := kit.BusyAction(c, label).Key("check-hosts").Style(style.Size(32, 32))
 		kit.Tooltip(c, b, i18n.T(c, "live_update_checking"))
 		return
 	}
-	b := ui.ButtonBase(c.Key("check-hosts")).Disabled(!enabled)
+	b := ui.ButtonBase().Key("check-hosts").Disabled(!enabled)
 	kit.IconLook(c, b, icons.Reload, label, "", 32, false).OnClick(a.CheckHosts)
 }
 
 // HostUpdateButton is a sibling of the device menu, outside the details trigger.
 func (m *Model) HostUpdateButton(c *ui.Context, d viewmodel.Device) {
+	var until time.Time
+	pending := ui.NewSignal(hostUpdateConfirmation{})
+	expired := ui.NewSignal(false)
+	ui.Dynamic(func() { m.observe(); expired.Get(); m.hostButton(c, d, &until, expired, pending) })
+	ui.DynamicOn(pending.Get, func(prompt hostUpdateConfirmation) {
+		if prompt.expected.Phase != "" {
+			m.confirmHostUpdate(c, d.ID, prompt, pending)
+		}
+	})
+}
+func (m *Model) hostButton(c *ui.Context, d viewmodel.Device, until *time.Time, expired *ui.Signal[bool], pending *ui.Signal[hostUpdateConfirmation]) {
 	r := m.hostUpdate(d)
 	if r.Phase == "" {
 		return
 	}
-	b := ui.ButtonBase(c.Key("host-update-"+d.ID)).Size(32, 32).Shrink(0)
+	b := ui.ButtonBase().Key("host-update-"+d.ID).Style(style.Size(32, 32), style.Shrink(0))
 	p := theme.Of(c)
 	icon, ink := icons.ArrowUp, p.MutedForeground
 	status, action := "", "live_update_idle"
 	progress := false
 	// Keep the feedback local to this row even if the adapter retains success.
-	until := ui.Local(b, "success-until", func() time.Time { return time.Time{} })
+
 	if r.Phase != "success" {
 		*until = time.Time{}
 	}
@@ -120,7 +133,7 @@ func (m *Model) HostUpdateButton(c *ui.Context, d viewmodel.Device) {
 			*until = c.Now().Add(3 * time.Second)
 		}
 		if remaining := until.Sub(c.Now()); remaining > 0 {
-			c.After(remaining)
+			ui.OnCleanup(c.After(remaining, func() { expired.Set(!expired.Peek()) }))
 			status, icon, ink = "host_updated", icons.Check, p.Success
 		}
 	case "available":
@@ -176,26 +189,24 @@ func (m *Model) HostUpdateButton(c *ui.Context, d viewmodel.Device) {
 		if progress {
 			kit.Busy(c)
 		} else {
-			ui.Icon(c, icon).FontSize(kit.IconFont).TextColor(ink).PassThrough()
+			ui.Icon(icon).Style(style.FontSize(kit.IconFont), style.TextColor(ink)).PassThrough(true)
 		}
 	})
 	kit.Tooltip(c, b, strings.Join(tip, "\n"))
-	pending := ui.Local(b, "confirm", func() hostUpdateConfirmation { return hostUpdateConfirmation{} })
+
 	if !disabled {
 		b.OnClick(func() {
-			if pending.expected.Phase != "" {
+			if pending.Peek().expected.Phase != "" {
 				return
 			}
 			if r.Phase == "available" || r.Phase == "retry" {
-				*pending = hostUpdateConfirmation{name: name, versions: shown.versions(c), expected: r}
+				pending.Set(hostUpdateConfirmation{name: name, versions: shown.versions(c), expected: r})
 				return
 			}
 			m.runHostUpdate(c, d.ID, r)
 		})
 	}
-	if pending.expected.Phase != "" {
-		m.confirmHostUpdate(c, d.ID, pending)
-	}
+
 }
 
 func (m *Model) runHostUpdate(c *ui.Context, id string, expected HostUpdateRow) {
@@ -218,21 +229,16 @@ func (m *Model) runHostUpdate(c *ui.Context, id string, expected HostUpdateRow) 
 }
 
 // Keep the original prompt stable until the user answers, then revalidate it.
-func (m *Model) confirmHostUpdate(c *ui.Context, id string, pending *hostUpdateConfirmation) {
+func (m *Model) confirmHostUpdate(c *ui.Context, id string, pending hostUpdateConfirmation, request *ui.Signal[hostUpdateConfirmation]) {
 	r := pending.expected
 	message := "host_update_confirm"
 	if r.Busy {
 		message = "host_update_confirm_busy"
 	}
-	open := true
-	answer := kit.AlertDialog(c.Key("confirm-host-update-"+id), &open,
-		i18n.T(c, "host_update")+" — "+pending.name,
-		pending.versions+"\n"+i18n.T(c, message),
-		i18n.T(c, "settings_cancel"), i18n.T(c, r.updateAction()))
-	if !open {
-		*pending = hostUpdateConfirmation{}
+	kit.AlertDialog(c, ui.NewSignal(true), i18n.T(c, "host_update")+" — "+pending.name, pending.versions+"\n"+i18n.T(c, message), func(answer int) {
+		request.Set(hostUpdateConfirmation{})
 		if answer == 1 {
 			m.runHostUpdate(c, id, r)
 		}
-	}
+	}, i18n.T(c, "settings_cancel"), i18n.T(c, r.updateAction()))
 }

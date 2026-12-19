@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package panel
 
 import (
@@ -32,18 +30,22 @@ func BenchmarkWorkspacePanelFrame(b *testing.B) {
 			}
 			pr.Data.Changes[0].Hunks = []preview.Hunk{{Lines: lines}}
 			path := pr.Data.Changes[0].Path
-			tt := ui.NewTesterWith(func(c *ui.Context) {
+			tt := ui.NewTesterWith(func() {
+				c := ui.Current()
 				theme.Apply(c, "", theme.Light)
 				switch kind {
 				case "status":
 					pr.GitRepository(c, true, false, pr.Git.Show, nil)
 				default:
-					if pr.Git.Change() != "" {
-						pr.GitDiff(c, pr.Git.Change(), 900)
-					}
+					ui.DynamicOn(func() string { pr.updates.read(); return pr.Git.Change() }, func(path string) {
+						if path != "" {
+							pr.GitDiff(c, path, 900)
+						}
+					})
 				}
 			}, 900, 600, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
 			pr.Git.Show(path)
+			pr.Refresh()
 			tt.Frame()
 			tt.Frame()
 			runtime.GC()
@@ -54,13 +56,16 @@ func BenchmarkWorkspacePanelFrame(b *testing.B) {
 			for i := 0; i < b.N; i++ {
 				if kind == "diff-close" {
 					pr.Git.Close(path)
+					pr.Refresh()
 					tt.Frame()
 					pr.Git.Show(path)
+					pr.Refresh()
 				}
 				tt.Frame()
 			}
 			b.StopTimer()
 			pr.Git.Close(path)
+			pr.Refresh()
 			tt.Frame()
 			tt.Frame()
 			runtime.GC()

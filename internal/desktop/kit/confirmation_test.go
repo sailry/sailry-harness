@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package kit
 
 import (
@@ -19,16 +17,17 @@ type presentedConfirmation struct {
 type confirmationFixture struct {
 	tester    *ui.Tester
 	request   Confirmation
-	open      bool
-	mounted   bool
+	open      *ui.Signal[bool]
+	mounted   *ui.Signal[bool]
+	version   *ui.Signal[int]
 	presented []presentedConfirmation
 	answers   []int
 	actions   int
 }
 
-func newConfirmationFixture() *confirmationFixture {
+func newConfirmationFixture(t *testing.T) *confirmationFixture {
 	f := &confirmationFixture{
-		open: true, mounted: true,
+		open: ui.NewSignal(true), mounted: ui.NewSignal(true), version: ui.NewSignal(0),
 		request: Confirmation{Title: "Delete item", Message: "Delete Notes?", Buttons: []string{"Cancel", "Delete"}, Default: 0, Cancel: 0, Destructive: []int{1}},
 	}
 	f.tester = uitest.Fast(func(c *ui.Context) {
@@ -36,28 +35,29 @@ func newConfirmationFixture() *confirmationFixture {
 		BindConfirmations(c, func(request Confirmation, answer func(int)) {
 			f.presented = append(f.presented, presentedConfirmation{request, answer})
 		})
-		if f.mounted {
-			if answer := Confirm(c.Key("confirmation"), &f.open, f.request); answer >= 0 {
+		ui.Show(f.mounted, func() {
+			Confirm(c, f.open, func() Confirmation { f.version.Get(); return f.request }, func(answer int) {
 				f.answers = append(f.answers, answer)
 				if answer == 1 {
 					f.actions++
 				}
-			}
-		}
+			})
+		})
 	}, 600, 400, "")
+	t.Cleanup(f.tester.Close)
 	return f
 }
 
 func TestNativeConfirmation(t *testing.T) {
-	uitest.Parallel(t)
+
 	t.Run("pending presents once and cancel never acts", func(t *testing.T) {
-		uitest.Parallel(t)
-		f := newConfirmationFixture()
+
+		f := newConfirmationFixture(t)
 		for range 4 {
 			f.tester.Frame()
 		}
-		if len(f.presented) != 1 || !f.open || f.actions != 0 {
-			t.Fatalf("pending: prompts=%d open=%v actions=%d", len(f.presented), f.open, f.actions)
+		if len(f.presented) != 1 || !f.open.Peek() || f.actions != 0 {
+			t.Fatalf("pending: prompts=%d open=%v actions=%d", len(f.presented), f.open.Peek(), f.actions)
 		}
 		if f.tester.HasText(f.request.Title) || f.tester.HasText(f.request.Message) {
 			t.Fatal("a native confirmation also drew an application dialog")
@@ -69,41 +69,41 @@ func TestNativeConfirmation(t *testing.T) {
 		f.tester.Frame()
 		f.presented[0].answer(1)
 		f.tester.Frame()
-		if f.open || f.actions != 0 || !slices.Equal(f.answers, []int{0}) || len(f.presented) != 1 {
-			t.Fatalf("cancel: prompts=%d open=%v actions=%d answers=%v", len(f.presented), f.open, f.actions, f.answers)
+		if f.open.Peek() || f.actions != 0 || !slices.Equal(f.answers, []int{0}) || len(f.presented) != 1 {
+			t.Fatalf("cancel: prompts=%d open=%v actions=%d answers=%v", len(f.presented), f.open.Peek(), f.actions, f.answers)
 		}
 	})
 	t.Run("windows keep their own pending answer", func(t *testing.T) {
-		uitest.Parallel(t)
-		first, second := newConfirmationFixture(), newConfirmationFixture()
+
+		first, second := newConfirmationFixture(t), newConfirmationFixture(t)
 		first.tester.Frame()
 		second.tester.Frame()
 		first.presented[0].answer(1)
 		second.tester.Frame()
-		if second.actions != 0 || !second.open || len(second.presented) != 1 {
+		if second.actions != 0 || !second.open.Peek() || len(second.presented) != 1 {
 			t.Fatal("another window received the first window's response")
 		}
 		first.tester.Frame()
 		second.presented[0].answer(0)
 		second.tester.Frame()
-		if first.actions != 1 || first.open || second.actions != 0 || second.open {
-			t.Fatalf("windows: first=%d/%v second=%d/%v", first.actions, first.open, second.actions, second.open)
+		if first.actions != 1 || first.open.Peek() || second.actions != 0 || second.open.Peek() {
+			t.Fatalf("windows: first=%d/%v second=%d/%v", first.actions, first.open.Peek(), second.actions, second.open.Peek())
 		}
 	})
 	t.Run("dismissal and invalid responses cancel", func(t *testing.T) {
-		uitest.Parallel(t)
+
 		for _, answer := range []int{-1, 2, 100} {
-			f := newConfirmationFixture()
+			f := newConfirmationFixture(t)
 			f.tester.Frame()
 			f.presented[0].answer(answer)
 			f.tester.Frame()
-			if f.open || f.actions != 0 || !slices.Equal(f.answers, []int{0}) {
-				t.Fatalf("response %d: open=%v actions=%d answers=%v", answer, f.open, f.actions, f.answers)
+			if f.open.Peek() || f.actions != 0 || !slices.Equal(f.answers, []int{0}) {
+				t.Fatalf("response %d: open=%v actions=%d answers=%v", answer, f.open.Peek(), f.actions, f.answers)
 			}
 		}
 	})
 	t.Run("changed requests reject obsolete responses", func(t *testing.T) {
-		uitest.Parallel(t)
+
 		for _, change := range []struct {
 			name string
 			run  func(*Confirmation)
@@ -116,47 +116,49 @@ func TestNativeConfirmation(t *testing.T) {
 			{"destructive", func(r *Confirmation) { r.Destructive[0] = 0 }},
 		} {
 			t.Run(change.name, func(t *testing.T) {
-				f := newConfirmationFixture()
+				f := newConfirmationFixture(t)
 				f.tester.Frame()
 				change.run(&f.request)
+				f.version.Set(1)
 				f.tester.Frame()
 				if len(f.presented) != 2 {
 					t.Fatalf("changed request was not presented: %d", len(f.presented))
 				}
 				f.presented[0].answer(1)
 				f.tester.Frame()
-				if f.actions != 0 || !f.open || len(f.answers) != 0 {
+				if f.actions != 0 || !f.open.Peek() || len(f.answers) != 0 {
 					t.Fatal("an obsolete response performed the new request")
 				}
 				f.presented[1].answer(1)
 				f.tester.Frame()
 				f.tester.Frame()
-				if f.actions != 1 || f.open || !slices.Equal(f.answers, []int{1}) {
-					t.Fatalf("current response: actions=%d open=%v answers=%v", f.actions, f.open, f.answers)
+				if f.actions != 1 || f.open.Peek() || !slices.Equal(f.answers, []int{1}) {
+					t.Fatalf("current response: actions=%d open=%v answers=%v", f.actions, f.open.Peek(), f.answers)
 				}
 			})
 		}
 	})
 	t.Run("closing or unmounting invalidates a pending response", func(t *testing.T) {
-		uitest.Parallel(t)
+
 		for _, unmount := range []bool{false, true} {
-			f := newConfirmationFixture()
+			f := newConfirmationFixture(t)
 			f.tester.Frame()
 			if unmount {
-				f.mounted = false
+				f.mounted.Set(false)
 			} else {
-				f.open = false
+				f.open.Set(false)
 			}
 			f.tester.Frame()
 			f.presented[0].answer(1)
-			f.open, f.mounted = true, true
+			f.open.Set(true)
+			f.mounted.Set(true)
 			f.tester.Frame()
-			if f.actions != 0 || !f.open || len(f.presented) != 2 {
-				t.Fatalf("obsolete response after unmount=%v: actions=%d open=%v prompts=%d", unmount, f.actions, f.open, len(f.presented))
+			if f.actions != 0 || !f.open.Peek() || len(f.presented) != 2 {
+				t.Fatalf("obsolete response after unmount=%v: actions=%d open=%v prompts=%d", unmount, f.actions, f.open.Peek(), len(f.presented))
 			}
 			f.presented[1].answer(1)
 			f.tester.Frame()
-			if f.actions != 1 || f.open {
+			if f.actions != 1 || f.open.Peek() {
 				t.Fatalf("new request after unmount=%v did not complete once", unmount)
 			}
 		}
@@ -164,19 +166,22 @@ func TestNativeConfirmation(t *testing.T) {
 }
 
 func TestAlertDialogUsesNativeConfirmation(t *testing.T) {
-	uitest.Parallel(t)
-	open := true
+
+	open := ui.NewSignal(true)
 	var shown *presentedConfirmation
 	var actions int
 	tester := uitest.Fast(func(c *ui.Context) {
 		BindConfirmations(c, func(request Confirmation, answer func(int)) {
 			shown = &presentedConfirmation{request, answer}
 		})
-		if AlertDialog(c, &open, "Title", "Consequence", "Cancel", "Continue") == 1 {
-			actions++
-		}
+		AlertDialog(c, open, "Title", "Consequence", func(i int) {
+			if i == 1 {
+				actions++
+			}
+		}, "Cancel", "Continue")
 	}, 600, 400, "")
 	tester.Frame()
+	t.Cleanup(tester.Close)
 	if shown == nil || shown.request.Title != "Title" || shown.request.Message != "Consequence" || !slices.Equal(shown.request.Buttons, []string{"Cancel", "Continue"}) {
 		t.Fatal("AlertDialog did not use the window's native presenter")
 	}
@@ -185,7 +190,37 @@ func TestAlertDialogUsesNativeConfirmation(t *testing.T) {
 	}
 	shown.answer(1)
 	tester.Frame()
-	if actions != 1 || open {
-		t.Fatalf("AlertDialog result: actions=%d open=%v", actions, open)
+	if actions != 1 || open.Peek() {
+		t.Fatalf("AlertDialog result: actions=%d open=%v", actions, open.Peek())
+	}
+}
+
+func TestAlertDialogHeadless(t *testing.T) {
+	for _, action := range []string{"Escape", "Delete"} {
+		t.Run(action, func(t *testing.T) {
+			open := ui.NewSignal(true)
+			var got []int
+			tt := uitest.Fast(func(c *ui.Context) {
+				theme.Apply(c, "", theme.Light)
+				AlertDialog(c, open, "Confirm", "Remove?", func(v int) { got = append(got, v) }, "Cancel", "Delete")
+			}, 400, 300, "")
+			defer tt.Close()
+			if _, ok := tt.AccessByRole(ui.RoleAlertDialog, "Confirm"); !ok {
+				t.Fatal("no alert")
+			}
+			want := 0
+			if action == "Escape" {
+				tt.Key(0, ui.KeyEscape)
+			} else {
+				want = 1
+				if err := tt.Click(action); err != nil {
+					t.Fatal(err)
+				}
+			}
+			tt.Frame()
+			if !slices.Equal(got, []int{want}) || open.Peek() {
+				t.Fatalf("answers %v, open %v", got, open.Peek())
+			}
+		})
 	}
 }

@@ -1,8 +1,9 @@
-//go:build !mygo1
-
 package shell
 
-import "github.com/egoist/mygo/ui"
+import (
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+)
 
 // PluginWorkspacePrefs belong to one workspace, including the core Files
 // and Git pages. Conversation panels and other workspaces keep their own
@@ -141,6 +142,5 @@ func (a *App) workspaceSlots() WorkspaceSlots {
 }
 
 func workspaceSlot(c *ui.Context, draw func(*ui.Context)) {
-	target := c.Key("workspace-slot")
-	ui.Column(target).Fill().MinWidth(0).MinHeight(0).Children(func() { draw(target) })
+	ui.Column().Key("workspace-slot").Style(s.Size(s.Fill), s.MinWidth(0), s.MinHeight(0)).Children(func() { draw(c) })
 }

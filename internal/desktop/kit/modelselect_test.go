@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package kit
 
 import (
@@ -12,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/icons"
@@ -38,20 +37,30 @@ func modelSelectFixture() []ModelOption {
 
 // modelSelectTester draws a ModelSelect 360 wide over props, which a choice
 // updates as a call site does.
-func modelSelectTester(props *ModelSelectProps, mode theme.Mode, scale float32, changes *[]string) *ui.Tester {
-	return uitest.New(func(c *ui.Context) {
+func modelSelectTester(t *testing.T, props *ModelSelectProps, mode theme.Mode, scale float32, changes *[]string) (*ui.Tester, func()) {
+	t.Helper()
+	state := ui.NewSignalFunc(props, nil)
+	tt := uitest.New(func(c *ui.Context) {
 		theme.Apply(c, "", mode)
-		ui.Column(c).Fill().Padding(20).Background(theme.Of(c).Background).Children(func() {
-			o := *props
-			o.OnChange = func(model, effort string) {
-				props.Model, props.Effort = model, effort
-				if changes != nil {
-					*changes = append(*changes, model+"@"+effort)
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(20), s.Background(theme.Of(c).Background)).Children(func() {
+			ModelSelectBound(c, func() ModelSelectProps {
+				o := *state.Get()
+				o.OnChange = func(model, effort string) {
+					props.Model, props.Effort = model, effort
+					if changes != nil {
+						*changes = append(*changes, model+"@"+effort)
+					}
+					state.Notify()
 				}
-			}
-			ModelSelect(c.Key("select"), o).Width(360)
+				if speed := o.OnSpeedChange; speed != nil {
+					o.OnSpeedChange = func(v string) { speed(v); state.Notify() }
+				}
+				return o
+			}).Key("select").Style(s.Width(360))
 		})
 	}, 640, 520, scale, "en", uitest.Quiet)
+	t.Cleanup(tt.Close)
+	return tt, state.Notify
 }
 
 // The model select names models by their display names, groups them under
@@ -68,16 +77,16 @@ func TestModelSelect(t *testing.T) {
 	}
 	open := func(t *testing.T, tt *ui.Tester) {
 		t.Helper()
-		trigger, ok := tt.Access("Model")
+		trigger, ok := tt.AccessNamed("Model")
 		if !ok {
 			t.Fatalf("no trigger: %q", tt.Texts())
 		}
-		tt.ClickAt(trigger.Bounds.X+trigger.Bounds.W/2, trigger.Bounds.Y+trigger.Bounds.H/2)
+		tt.ClickAt(trigger.Bounds.Center())
 		rest(tt)
 	}
 	options := func(tt *ui.Tester, list string) (found []ui.AccessInfo) {
-		box, ok := tt.AccessByRole(ui.RoleListBox, list)
-		itemRole := ui.RoleOption
+		box, ok := tt.AccessByRole(ui.RoleList, list)
+		itemRole := ui.RoleListItem
 		if !ok {
 			box, ok = tt.AccessByRole(ui.RoleRadioGroup, list)
 			itemRole = ui.RoleRadio
@@ -104,7 +113,7 @@ func TestModelSelect(t *testing.T) {
 		t.Helper()
 		for _, x := range options(tt, list) {
 			if x.Name == name {
-				tt.ClickAt(x.Bounds.X+x.Bounds.W/2, x.Bounds.Y+x.Bounds.H/2)
+				tt.ClickAt(x.Bounds.Center())
 				rest(tt)
 				return
 			}
@@ -129,25 +138,28 @@ func TestModelSelect(t *testing.T) {
 		uitest.Parallel(t)
 		models := modelSelectFixture()
 		props := &ModelSelectProps{Label: "Model", Placeholder: "Select model", Models: models}
-		tt := modelSelectTester(props, theme.Dark, uitest.Scale, nil)
+		tt, refresh := modelSelectTester(t, props, theme.Dark, uitest.Scale, nil)
 		if !tt.HasText("Select model") {
 			t.Errorf("no placeholder: %q", tt.Texts())
 		}
 		props.Model, props.Effort = models[0].ID, "high"
+		refresh()
 		tt.Frame()
-		trigger, _ := tt.Access("Model")
+		trigger, _ := tt.AccessNamed("Model")
 		if !tt.HasText("GPT-5.5") || !tt.HasText("high") || trigger.Value != "GPT-5.5 · high" || trigger.HasPopup != ui.PopupListBox || trigger.Expanded {
 			t.Errorf("the trigger shows %q, reads %+v", tt.Texts(), trigger)
 		}
 		raw(t, tt)
 		// A model without efforts shows none, whatever effort is kept.
 		props.Model = models[5].ID
+		refresh()
 		tt.Frame()
 		if tt.HasText("high") || !tt.HasText("Qwen Max") {
 			t.Errorf("a model without efforts shows %q", tt.Texts())
 		}
 		// The choice of no model is the trigger's text, not a placeholder.
 		props.None, props.Model = "Follow conversation model", ""
+		refresh()
 		tt.Frame()
 		if !tt.HasText("Follow conversation model") || tt.HasText("Select model") {
 			t.Errorf("no model shows %q", tt.Texts())
@@ -159,7 +171,7 @@ func TestModelSelect(t *testing.T) {
 		models := modelSelectFixture()
 		var changes []string
 		props := &ModelSelectProps{Label: "Model", Models: models, Model: models[5].ID}
-		tt := modelSelectTester(props, theme.Dark, 1, &changes)
+		tt, _ := modelSelectTester(t, props, theme.Dark, 1, &changes)
 		open(t, tt)
 		raw(t, tt)
 		// Single-channel models show directly in one clean sorted list without extra fold clicks.
@@ -176,13 +188,13 @@ func TestModelSelect(t *testing.T) {
 		}
 		// The chosen row is selected and filled; none is checked; a row is
 		// modelRowHeight high and shows no score.
-		var fills = map[string]ui.Color{}
+		var fills = map[string]s.Color{}
 		for _, x := range list {
 			if x.Checked || x.Selected != (x.Name == "Qwen Max") || x.Bounds.H != modelRowHeight {
 				t.Errorf("option %+v", x)
 			}
 			px := tt.Image().RGBAAt(int(x.Bounds.X+3), int(x.Bounds.Y+x.Bounds.H/2))
-			fills[x.Name] = ui.RGBA(px.R, px.G, px.B, 1)
+			fills[x.Name] = s.RGBA(px.R, px.G, px.B, 1)
 		}
 		if fills["Qwen Max"] == fills["GLM-5"] || fills["GLM-5"] != fills["GPT-6 Sol"] {
 			t.Errorf("fills: chosen %v, others %v and %v", fills["Qwen Max"], fills["GLM-5"], fills["GPT-6 Sol"])
@@ -191,10 +203,10 @@ func TestModelSelect(t *testing.T) {
 			t.Errorf("a row shows a score: %q", tt.Texts())
 		}
 		// The chosen model takes no effort: bottom effort bar is hidden.
-		if _, ok := tt.AccessByRole(ui.RoleListBox, efforts); ok {
+		if _, ok := tt.AccessByRole(ui.RoleList, efforts); ok {
 			t.Fatal("a model without efforts shows the effort bar")
 		}
-		narrow, _ := tt.AccessByRole(ui.RoleListBox, "Model")
+		narrow, _ := tt.AccessByRole(ui.RoleList, "Model")
 		// A model with efforts is chosen at its default and leaves the
 		// popover open with the bottom effort bar; choosing an effort closes it.
 		click(t, tt, "Model", "GPT-6 Luna")
@@ -211,17 +223,17 @@ func TestModelSelect(t *testing.T) {
 				t.Errorf("effort %+v", x)
 			}
 		}
-		if wide, _ := tt.AccessByRole(ui.RoleListBox, "Model"); wide.Bounds.W != narrow.Bounds.W || wide.Bounds.X != narrow.Bounds.X {
+		if wide, _ := tt.AccessByRole(ui.RoleList, "Model"); wide.Bounds.W != narrow.Bounds.W || wide.Bounds.X != narrow.Bounds.X {
 			t.Errorf("the models were %v and are %v when the bottom effort bar appears", narrow.Bounds, wide.Bounds)
 		}
 		click(t, tt, efforts, "xhigh")
 		if !slices.Equal(changes, []string{models[1].ID + "@medium", models[1].ID + "@xhigh"}) {
 			t.Fatalf("choosing an effort reported %q", changes)
 		}
-		if _, ok := tt.AccessByRole(ui.RoleListBox, "Model"); ok {
+		if _, ok := tt.AccessByRole(ui.RoleList, "Model"); ok {
 			t.Error("the popover stays open after an effort")
 		}
-		if trigger, _ := tt.Access("Model"); trigger.Value != "GPT-6 Luna · xhigh" {
+		if trigger, _ := tt.AccessNamed("Model"); trigger.Value != "GPT-6 Luna · xhigh" {
 			t.Errorf("the trigger reads %q", trigger.Value)
 		}
 		// Another model with that effort keeps it; one without takes its
@@ -233,7 +245,7 @@ func TestModelSelect(t *testing.T) {
 		if got := changes[2:]; !slices.Equal(got, []string{models[0].ID + "@xhigh", models[3].ID + "@high", models[4].ID + "@"}) {
 			t.Errorf("later choices reported %q", got)
 		}
-		if _, ok := tt.AccessByRole(ui.RoleListBox, "Model"); ok {
+		if _, ok := tt.AccessByRole(ui.RoleList, "Model"); ok {
 			t.Error("the popover stays open after a model without efforts")
 		}
 	})
@@ -243,7 +255,7 @@ func TestModelSelect(t *testing.T) {
 		models := modelSelectFixture()
 		var changes []string
 		props := &ModelSelectProps{Label: "Model", None: "Inherit", AutoEffort: "Auto", Models: models, Model: models[0].ID, Effort: "high"}
-		tt := modelSelectTester(props, theme.Light, uitest.Scale, &changes)
+		tt, _ := modelSelectTester(t, props, theme.Light, uitest.Scale, &changes)
 		open(t, tt)
 		if got := names(options(tt, "Model")); !slices.Equal(got, []string{"Inherit", "Claude Haiku 5.5", "Claude Opus 5.5", "GLM-5", "GPT-5.5", "GPT-6 Luna", "GPT-6 Sol", "Qwen Max"}) {
 			t.Fatalf("the list offers %q", got)
@@ -263,7 +275,7 @@ func TestModelSelect(t *testing.T) {
 				t.Errorf("option %+v", x)
 			}
 		}
-		if _, ok := tt.AccessByRole(ui.RoleListBox, efforts); ok {
+		if _, ok := tt.AccessByRole(ui.RoleList, efforts); ok {
 			t.Error("no model shows the effort column")
 		}
 	})
@@ -273,15 +285,15 @@ func TestModelSelect(t *testing.T) {
 		models := modelSelectFixture()
 		var changes []string
 		props := &ModelSelectProps{Label: "Model", Models: models, Model: models[4].ID}
-		tt := modelSelectTester(props, theme.Dark, uitest.Scale, &changes)
+		tt, _ := modelSelectTester(t, props, theme.Dark, uitest.Scale, &changes)
 		open(t, tt)
 		// Expand Team gateway so keyboard navigation can move into it.
 		if h, ok := tt.AccessByRole(ui.RoleDisclosure, "Team gateway"); ok && !h.Expanded {
-			tt.ClickAt(h.Bounds.X+h.Bounds.W/2, h.Bounds.Y+h.Bounds.H/2)
+			tt.ClickAt(h.Bounds.Center())
 			rest(tt)
 		}
-		if row, ok := tt.AccessByRole(ui.RoleOption, "Claude Haiku 5.5"); ok {
-			tt.ClickAt(row.Bounds.X+row.Bounds.W/2, row.Bounds.Y+row.Bounds.H/2)
+		if row, ok := tt.AccessByRole(ui.RoleListItem, "Claude Haiku 5.5"); ok {
+			tt.ClickAt(row.Bounds.Center())
 			rest(tt)
 		}
 		// Re-open on models[4] with Team gateway expanded via keyboard Down+Enter.
@@ -292,7 +304,7 @@ func TestModelSelect(t *testing.T) {
 		}
 		// Expand Team gateway heading and pick Qwen Max.
 		if h, ok := tt.AccessByRole(ui.RoleDisclosure, "Team gateway"); ok && !h.Expanded {
-			tt.ClickAt(h.Bounds.X+h.Bounds.W/2, h.Bounds.Y+h.Bounds.H/2)
+			tt.ClickAt(h.Bounds.Center())
 			rest(tt)
 		}
 		click(t, tt, "Model", "Qwen Max")
@@ -301,7 +313,7 @@ func TestModelSelect(t *testing.T) {
 		}
 		open(t, tt)
 		if h, ok := tt.AccessByRole(ui.RoleDisclosure, "Anthropic"); ok && !h.Expanded {
-			tt.ClickAt(h.Bounds.X+h.Bounds.W/2, h.Bounds.Y+h.Bounds.H/2)
+			tt.ClickAt(h.Bounds.Center())
 			rest(tt)
 		}
 		click(t, tt, "Model", "Claude Opus 5.5")
@@ -315,7 +327,7 @@ func TestModelSelect(t *testing.T) {
 		}
 		open(t, tt)
 		key(ui.KeyEscape)
-		if _, ok := tt.AccessByRole(ui.RoleListBox, "Model"); ok {
+		if _, ok := tt.AccessByRole(ui.RoleList, "Model"); ok {
 			t.Error("Escape leaves the popover open")
 		}
 	})
@@ -338,13 +350,13 @@ func TestModelSelect(t *testing.T) {
 		})
 		var changes []string
 		props := &ModelSelectProps{Label: "Model", Models: models, Model: models[0].ID}
-		tt := modelSelectTester(props, theme.Dark, uitest.Scale, &changes)
+		tt, refresh := modelSelectTester(t, props, theme.Dark, uitest.Scale, &changes)
 		open(t, tt)
 		rail := names(options(tt, en("provider_type")))
 		if !slices.Equal(rail, []string{en("provider_all"), "OpenAI", "Anthropic", "Qwen"}) {
 			t.Fatalf("the top brand strip offers %q", rail)
 		}
-		if _, ok := tt.Access(en("model_effort")); !ok && !tt.HasText(en("model_effort")) {
+		if _, ok := tt.AccessNamed(en("model_effort")); !ok && !tt.HasText(en("model_effort")) {
 			t.Errorf("the effort bar has no label: %q", tt.Texts())
 		}
 		click(t, tt, en("provider_type"), "Anthropic")
@@ -363,16 +375,46 @@ func TestModelSelect(t *testing.T) {
 			t.Fatalf("clicking channel sub-row reported %q", changes)
 		}
 		// Folding GPT-5.5 hides its channel sub-rows while keeping other models visible.
-		tt.ClickAt(heading.Bounds.X+heading.Bounds.W/2, heading.Bounds.Y+heading.Bounds.H/2)
+		tt.ClickAt(heading.Bounds.Center())
 		rest(tt)
 		if got := names(options(tt, "Model")); slices.Contains(got, "Proxy Hub") || !slices.Contains(got, "Claude Opus 5.5") {
 			t.Fatalf("a folded model group leaves %q", got)
 		}
 		// One brand gets no brand strip.
 		props.Models = modelSelectFixture()
+		refresh()
 		rest(tt)
-		if _, ok := tt.AccessByRole(ui.RoleListBox, en("provider_type")); ok {
+		if _, ok := tt.AccessByRole(ui.RoleList, en("provider_type")); ok {
 			t.Error("models of no brand show the brand strip")
+		}
+	})
+
+	t.Run("keyboard preview from clicked search", func(t *testing.T) {
+		uitest.Parallel(t)
+		models := modelSelectFixture()
+		chosen := models[3]
+		var changes []string
+		props := &ModelSelectProps{Label: "Model", Models: models, Model: chosen.ID, Effort: "high"}
+		tt, _ := modelSelectTester(t, props, theme.Dark, 1, &changes)
+		open(t, tt)
+		search, ok := tt.AccessByRole(ui.RoleTextField, en("search"))
+		if !ok {
+			t.Fatalf("no search field: %q", tt.Texts())
+		}
+		tt.ClickAt(search.Bounds.Center())
+		rest(tt)
+		if got := names(options(tt, efforts)); !slices.Equal(got, chosen.Efforts) {
+			t.Fatalf("initial effort levels: %q", got)
+		}
+		tt.Key(0, ui.KeyDown)
+		tt.Frame()
+		if _, shown := tt.AccessByRole(ui.RoleRadioGroup, efforts); !tt.Focused(models[4].Name) || shown {
+			t.Fatalf("the first model has no effort levels: %q", tt.Texts())
+		}
+		tt.Key(0, ui.KeyDown)
+		tt.Frame()
+		if got := names(options(tt, efforts)); !tt.Focused(chosen.Name) || !slices.Equal(got, chosen.Efforts) || len(changes) != 0 {
+			t.Fatalf("keyboard preview: levels %q, changes %q", got, changes)
 		}
 	})
 
@@ -384,7 +426,7 @@ func TestModelSelect(t *testing.T) {
 		}
 		var changes []string
 		props := &ModelSelectProps{Label: "Model", Models: models, Model: models[0].ID, Effort: "low"}
-		tt := modelSelectTester(props, theme.Dark, uitest.Scale, &changes)
+		tt, refresh := modelSelectTester(t, props, theme.Dark, uitest.Scale, &changes)
 		open(t, tt)
 		tt.Type("claude")
 		rest(tt)
@@ -418,6 +460,8 @@ func TestModelSelect(t *testing.T) {
 		}
 		// Seven models have no query.
 		props.Models = models[:7]
+		refresh()
+		tt.Frame()
 		tt.Key(0, ui.KeyEscape)
 		rest(tt)
 		open(t, tt)
@@ -443,9 +487,9 @@ func TestModelSelect(t *testing.T) {
 			Effort:        "high",
 			OnSpeedChange: func(speed string) { props.Speed = speed },
 		}
-		tt := modelSelectTester(props, theme.Dark, 1, nil)
+		tt, _ := modelSelectTester(t, props, theme.Dark, 1, nil)
 		open(t, tt)
-		if _, ok := tt.AccessByRole(ui.RoleOption, "Ultrafast"); ok {
+		if _, ok := tt.AccessByRole(ui.RoleListItem, "Ultrafast"); ok {
 			t.Fatalf("the efforts' column lists the speeds: %q", tt.Texts())
 		}
 		bolts := 0
@@ -461,7 +505,7 @@ func TestModelSelect(t *testing.T) {
 			t.Helper()
 			for _, x := range tt.AccessAll() {
 				if strings.HasPrefix(x.Name, i18n.In("en", "composer_feature_fast")+" · ") {
-					tt.ClickAt(x.Bounds.X+x.Bounds.W/2, x.Bounds.Y+x.Bounds.H/2)
+					tt.ClickAt(x.Bounds.Center())
 					tt.Frame()
 					if props.Speed != want {
 						t.Fatalf("the bolt set %q, want %q", props.Speed, want)
@@ -481,14 +525,15 @@ func TestModelSelect(t *testing.T) {
 		models := modelSelectFixture()
 		var changes []string
 		props := &ModelSelectProps{Label: "Model", Models: models, Model: "9f00/gone-model", Unavailable: "Model unavailable"}
-		tt := modelSelectTester(props, theme.Dark, 1, &changes)
+		tt, refresh := modelSelectTester(t, props, theme.Dark, 1, &changes)
 		// A model that is not offered shows its ID after the provider's.
 		if !tt.HasText("gone-model") || tt.HasText("9f00/gone-model") {
 			t.Errorf("an unknown model shows %q", tt.Texts())
 		}
 		props.Stored = "Gone Model"
+		refresh()
 		tt.Frame()
-		if trigger, _ := tt.Access("Model"); !tt.HasText("Gone Model") || trigger.Value != "Gone Model" || trigger.Description != "Model unavailable" {
+		if trigger, _ := tt.AccessNamed("Model"); !tt.HasText("Gone Model") || trigger.Value != "Gone Model" || trigger.Description != "Model unavailable" {
 			t.Errorf("the unavailable model shows %q, trigger %+v", tt.Texts(), trigger)
 		}
 		// Its name is muted: less apart from the surface than a chosen
@@ -513,29 +558,32 @@ func TestModelSelect(t *testing.T) {
 			}
 		}
 		if h, ok := tt.AccessByRole(ui.RoleDisclosure, "Team gateway"); ok && !h.Expanded {
-			tt.ClickAt(h.Bounds.X+h.Bounds.W/2, h.Bounds.Y+h.Bounds.H/2)
+			tt.ClickAt(h.Bounds.Center())
 			rest(tt)
 		}
 		click(t, tt, "Model", "GLM-5")
 		props.Unavailable = ""
+		refresh()
 		tt.Frame()
 		if full := contrast("GLM-5"); !slices.Equal(changes, []string{models[6].ID + "@"}) || muted >= full {
 			t.Errorf("chose %q; the unavailable name is %d apart, a chosen one %d", changes, muted, full)
 		}
-		if trigger, _ := tt.Access("Model"); trigger.Description != "" {
+		if trigger, _ := tt.AccessNamed("Model"); trigger.Description != "" {
 			t.Errorf("an available model keeps the warning %q", trigger.Description)
 		}
 		// Disabled and read-only controls do not open.
 		for _, set := range []func(on bool){func(on bool) { props.Disabled = on }, func(on bool) { props.ReadOnly = on }} {
 			set(true)
+			refresh()
 			tt.Frame()
 			open(t, tt)
-			if _, ok := tt.AccessByRole(ui.RoleListBox, "Model"); ok {
+			if _, ok := tt.AccessByRole(ui.RoleList, "Model"); ok {
 				t.Error("a disabled or read-only control opens")
 			}
 			set(false)
+			refresh()
 		}
-		if trigger, _ := tt.Access("Model"); trigger.Disabled {
+		if trigger, _ := tt.AccessNamed("Model"); trigger.Disabled {
 			t.Error("the control stays disabled")
 		}
 	})
@@ -552,7 +600,7 @@ func TestModelSelect(t *testing.T) {
 			OnSelectRole: func(id string) { pickedRole = id },
 			OnSelectTeam: func(id string) { pickedTeam = id },
 		}
-		tt := modelSelectTester(props, theme.Dark, uitest.Scale, nil)
+		tt, _ := modelSelectTester(t, props, theme.Dark, uitest.Scale, nil)
 		open(t, tt)
 		rail := names(options(tt, en("provider_type")))
 		if !slices.Contains(rail, en("composer_rail_bots")) || !slices.Contains(rail, en("composer_rail_groups")) {
@@ -605,7 +653,7 @@ func modelSelectSnapshots(t *testing.T, open func(*testing.T, *ui.Tester), rest 
 	for _, mode := range []theme.Mode{theme.Dark, theme.Light} {
 		for _, shot := range cases {
 			props := shot.props
-			tt := modelSelectTester(&props, mode, 2, nil)
+			tt, _ := modelSelectTester(t, &props, mode, 2, nil)
 			rest(tt)
 			if shot.opened {
 				open(t, tt)
@@ -641,9 +689,9 @@ func TestModelSelectFiltersByKind(t *testing.T) {
 	}
 	openTexts := func(kinds []ModelKind) []string {
 		props := &ModelSelectProps{Label: "Model", Models: models, Kinds: kinds}
-		tt := modelSelectTester(props, theme.Dark, 1, nil)
-		trigger, _ := tt.Access("Model")
-		tt.ClickAt(trigger.Bounds.X+trigger.Bounds.W/2, trigger.Bounds.Y+trigger.Bounds.H/2)
+		tt, _ := modelSelectTester(t, props, theme.Dark, 1, nil)
+		trigger, _ := tt.AccessNamed("Model")
+		tt.ClickAt(trigger.Bounds.Center())
 		tt.Frame()
 		tt.Advance(300 * time.Millisecond)
 		tt.Frame()
@@ -678,19 +726,19 @@ func TestModelSelectSortsByReleaseDateThenAlphabetical(t *testing.T) {
 		{ID: "p/gpt-6.1-sol", Name: "GPT-6.1 Sol", Provider: "OpenAI", Brand: "openai", ReleaseDate: "2026-10-01"},
 	}
 	props := &ModelSelectProps{Label: "Model", Models: models}
-	tt := modelSelectTester(props, theme.Dark, 1, nil)
-	trigger, _ := tt.Access("Model")
-	tt.ClickAt(trigger.Bounds.X+trigger.Bounds.W/2, trigger.Bounds.Y+trigger.Bounds.H/2)
+	tt, _ := modelSelectTester(t, props, theme.Dark, 1, nil)
+	trigger, _ := tt.AccessNamed("Model")
+	tt.ClickAt(trigger.Bounds.Center())
 	tt.Frame()
 	tt.Advance(300 * time.Millisecond)
 	tt.Frame()
-	box, ok := tt.AccessByRole(ui.RoleListBox, "Model")
+	box, ok := tt.AccessByRole(ui.RoleList, "Model")
 	if !ok {
 		t.Fatalf("missing Model listbox: %q", tt.Texts())
 	}
 	var got []string
 	for _, x := range tt.AccessAll() {
-		if x.Role == ui.RoleOption &&
+		if x.Role == ui.RoleListItem &&
 			x.Bounds.X >= box.Bounds.X-1 && x.Bounds.X+x.Bounds.W <= box.Bounds.X+box.Bounds.W+1 &&
 			x.Bounds.Y >= box.Bounds.Y-1 && x.Bounds.Y+x.Bounds.H <= box.Bounds.Y+box.Bounds.H+1 {
 			got = append(got, x.Name)
@@ -705,32 +753,38 @@ func TestModelSelectSortsByReleaseDateThenAlphabetical(t *testing.T) {
 func TestModelPickerTrailingBadge(t *testing.T) {
 	uitest.Parallel(t)
 	st := &ModelPickerState{}
+	changed := ui.NewSignal(0)
 	selected := ""
 	models := []ModelOption{{ID: "a/chat", Name: "Chat", Provider: "First", Badge: "0.3×", BadgeTooltip: "Default quote", BadgeTooltipLocales: map[string]string{"zh-CN": "Local quote"}}}
 	tt := uitest.New(func(c *ui.Context) {
 		theme.Apply(c, "", theme.Dark)
-		ModelPickerPanel(c, st, ModelPickerPanelProps{Label: "Models", Models: models, Placement: "composer", OnSelectModel: func(id, _ string, _ bool) { selected = id }})
+		ui.Dynamic(func() {
+			changed.Get()
+			ModelPickerPanel(c, st, ModelPickerPanelProps{Label: "Models", Models: models, Placement: "composer", OnSelectModel: func(id, _ string, _ bool) { selected = id }})
+		})
 	}, 380, 360, 1, "zh-CN", uitest.Quiet)
+	t.Cleanup(tt.Close)
 	tt.Frame()
 	b, ok := tt.Find("0.3×")
 	if !ok || b.X < 250 {
 		t.Fatalf("missing trailing badge at %v: %q", b, tt.Texts())
 	}
-	tt.Move(b.X+b.W/2, b.Y+b.H/2)
+	tt.MoveTo(b.Center())
 	tt.Frame()
 	tt.Advance(time.Second)
 	tt.Frame()
 	if !tt.HasText("Local quote") {
 		t.Fatalf("missing localized tooltip: %q", tt.Texts())
 	}
-	tt.ClickAt(b.X+b.W/2, b.Y+b.H/2)
+	tt.ClickAt(b.Center())
 	tt.Frame()
 	if selected != "a/chat" {
 		t.Fatalf("badge blocked selection: %q", selected)
 	}
-	tt.Move(0, 0)
+	tt.MoveTo(ui.Point{})
 	models = append(models, ModelOption{ID: "b/chat", Name: "Chat", Provider: "Second", Badge: "0.5×"})
 	st.Expanded = map[string]bool{CanonicalModelKey(models[0]): true}
+	changed.Notify()
 	tt.Frame()
 	if !tt.HasText("0.3×") || !tt.HasText("0.5×") {
 		t.Fatalf("channel badges lost: %q", tt.Texts())

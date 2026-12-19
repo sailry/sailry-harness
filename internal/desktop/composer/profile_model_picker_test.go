@@ -1,11 +1,10 @@
-//go:build !mygo1
-
 package composer
 
 import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/kit"
@@ -20,7 +19,7 @@ func (profilePickerActions) Stop() {}
 func profilePickerTester(s *State, ctx *Context, width, height int) *ui.Tester {
 	tt := uitest.Fast(func(c *ui.Context) {
 		theme.Apply(c, "", theme.Dark)
-		ui.Column(c).Size(float32(width), float32(height)).Justify(ui.End).Children(func() {
+		ui.Column().Style(style.Width(float32(width)), style.Height(float32(height)), style.Justify(style.End)).Children(func() {
 			View(c, s, ctx, profilePickerActions{})
 		})
 	}, width, height, "en")
@@ -55,14 +54,14 @@ func TestProfileModelPickerSingleSelectAndNoRolesTeams(t *testing.T) {
 		t.Fatal("profileModelMenu still renders legacy RoleMenuButton")
 	}
 
-	tt.ClickAt(trigger.Bounds.X+trigger.Bounds.W/2, trigger.Bounds.Y+trigger.Bounds.H/2)
+	tt.ClickAt(trigger.Bounds.Center())
 	tt.Frame()
 
 	// Multi-channel GPT-5 is auto-expanded; brand strip shows brands without Bots/Groups.
-	if _, ok := tt.AccessByRole(ui.RoleListBox, i18n.In("en", "composer_model_settings")); !ok {
+	if _, ok := tt.AccessByRole(ui.RoleList, i18n.In("en", "composer_model_settings")); !ok {
 		t.Fatalf("ModelPickerPanel listbox missing: %q", tt.Texts())
 	}
-	if _, ok := tt.AccessByRole(ui.RoleOption, "Proxy Hub"); !ok {
+	if _, ok := tt.AccessByRole(ui.RoleListItem, "Proxy Hub"); !ok {
 		t.Fatalf("selected multi-channel model did not auto-expand its channels: %q", tt.Texts())
 	}
 	for _, forbidden := range []string{
@@ -71,7 +70,7 @@ func TestProfileModelPickerSingleSelectAndNoRolesTeams(t *testing.T) {
 		"Reviewer Bot",
 		"Engineering Squad",
 	} {
-		if _, found := tt.Access(forbidden); found || tt.HasText(forbidden) {
+		if _, found := tt.AccessNamed(forbidden); found || tt.HasText(forbidden) {
 			t.Fatalf("single-model picker exposed forbidden role/team control %q: %q", forbidden, tt.Texts())
 		}
 	}
@@ -80,11 +79,11 @@ func TestProfileModelPickerSingleSelectAndNoRolesTeams(t *testing.T) {
 	}
 
 	// Clicking a reasoning model selects it immediately, resets effort/features, and closes.
-	row, ok := tt.AccessByRole(ui.RoleOption, "Claude Sonnet")
+	row, ok := tt.AccessByRole(ui.RoleListItem, "Claude Sonnet")
 	if !ok {
 		t.Fatalf("missing Claude Sonnet option: %q", tt.Texts())
 	}
-	tt.ClickAt(row.Bounds.X+row.Bounds.W/2, row.Bounds.Y+row.Bounds.H/2)
+	tt.ClickAt(row.Bounds.Center())
 	tt.Frame()
 	tt.Advance(300 * time.Millisecond)
 	tt.Frame()
@@ -94,7 +93,7 @@ func TestProfileModelPickerSingleSelectAndNoRolesTeams(t *testing.T) {
 	if state.picker {
 		t.Fatal("picker state remained open after selecting a model")
 	}
-	if _, stillOpen := tt.AccessByRole(ui.RoleListBox, i18n.In("en", "composer_model_settings")); stillOpen {
+	if _, stillOpen := tt.AccessByRole(ui.RoleList, i18n.In("en", "composer_model_settings")); stillOpen {
 		t.Fatal("picker popover stayed open after single-click selection")
 	}
 	if _, ok := tt.AccessByRole(ui.RoleButton, "Claude Sonnet"); !ok {
@@ -123,7 +122,7 @@ func TestProfileModelPickerCancelAndNoticeOpenModelPicker(t *testing.T) {
 	// Programmatic OpenModelPicker (used by workbench Notice action) opens the panel.
 	state.OpenModelPicker()
 	tt.Frame()
-	if _, ok := tt.AccessByRole(ui.RoleOption, "Beta"); !ok {
+	if _, ok := tt.AccessByRole(ui.RoleListItem, "Beta"); !ok {
 		t.Fatalf("OpenModelPicker did not open single-model picker with models: %q", tt.Texts())
 	}
 
@@ -144,12 +143,12 @@ func TestProfileModelPickerCancelAndNoticeOpenModelPicker(t *testing.T) {
 	if !ok {
 		t.Fatalf("missing trigger: %q", tt.Texts())
 	}
-	tt.ClickAt(trigger.Bounds.X+trigger.Bounds.W/2, trigger.Bounds.Y+trigger.Bounds.H/2)
+	tt.ClickAt(trigger.Bounds.Center())
 	tt.Frame()
 	if !state.picker {
 		t.Fatal("trigger click did not open picker")
 	}
-	tt.ClickAt(trigger.Bounds.X+trigger.Bounds.W/2, trigger.Bounds.Y+trigger.Bounds.H/2)
+	tt.ClickAt(trigger.Bounds.Center())
 	tt.Frame()
 	tt.Advance(300 * time.Millisecond)
 	tt.Frame()
@@ -176,6 +175,7 @@ func TestProfileModelPickerReadonlyEmptyAndNarrow(t *testing.T) {
 			t.Fatal("picker did not open before readonly")
 		}
 		ctx.Readonly = true
+		state.Refresh(ToolbarPart, DraftPart)
 		tt.Frame()
 		tt.Advance(300 * time.Millisecond)
 		tt.Frame()
@@ -212,7 +212,7 @@ func TestProfileModelPickerReadonlyEmptyAndNarrow(t *testing.T) {
 		if !ok || btn.Disabled {
 			t.Fatalf("missing empty model management button: %+v; texts=%q", btn, tt.Texts())
 		}
-		tt.ClickAt(btn.Bounds.X+btn.Bounds.W/2, btn.Bounds.Y+btn.Bounds.H/2)
+		tt.ClickAt(btn.Bounds.Center())
 		tt.Frame()
 		if !managed {
 			t.Fatal("clicking empty model button did not invoke SelectModel")
@@ -225,7 +225,7 @@ func TestProfileModelPickerReadonlyEmptyAndNarrow(t *testing.T) {
 			SingleModel: true,
 			Docked:      true,
 			ToolbarCompactSlot: func(c *ui.Context) {
-				ui.ButtonBase(c.Key("slot")).Label("Tools").Size(64, 32)
+				ui.ButtonBase().Label("Tools").Style(style.Width(64), style.Height(32))
 			},
 			Models: []Model{
 				{ID: "p/1", Name: "Very Long Model Display Name", Provider: "Provider One", Family: "openai"},
@@ -238,7 +238,7 @@ func TestProfileModelPickerReadonlyEmptyAndNarrow(t *testing.T) {
 		if !ok || trigger.Bounds.W != 32 || trigger.Bounds.H != 32 {
 			t.Fatalf("compact inline trigger should collapse to 32x32 icon: %+v", trigger)
 		}
-		tt.ClickAt(trigger.Bounds.X+trigger.Bounds.W/2, trigger.Bounds.Y+trigger.Bounds.H/2)
+		tt.ClickAt(trigger.Bounds.Center())
 		tt.Frame()
 		panel, ok := tt.AccessByRole(ui.RolePopup, "")
 		if !ok {
@@ -255,11 +255,11 @@ func TestProfileModelPickerReadonlyEmptyAndNarrow(t *testing.T) {
 		if panel.Bounds.X < -0.5 || panel.Bounds.X+panel.Bounds.W > 360.5 {
 			t.Fatalf("narrow popover overflows 360px window: %+v", panel.Bounds)
 		}
-		row, ok := tt.AccessByRole(ui.RoleOption, "Compact Choice")
+		row, ok := tt.AccessByRole(ui.RoleListItem, "Compact Choice")
 		if !ok {
 			t.Fatalf("missing Compact Choice in narrow popover: %q", tt.Texts())
 		}
-		tt.ClickAt(row.Bounds.X+row.Bounds.W/2, row.Bounds.Y+row.Bounds.H/2)
+		tt.ClickAt(row.Bounds.Center())
 		tt.Frame()
 		if state.Model != "p/2" || state.picker {
 			t.Fatalf("narrow selection failed: model=%q open=%v", state.Model, state.picker)

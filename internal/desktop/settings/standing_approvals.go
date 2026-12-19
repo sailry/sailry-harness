@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package settings
 
 import (
@@ -7,6 +5,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/icons"
@@ -117,18 +116,19 @@ func standingApprovalsSection(c *ui.Context, m *Model) {
 		}
 		if len(history) > 0 {
 			label := t("standing_approvals_show_history")
-			kit.GhostLook(c, ui.ButtonBase(c.Key("history")).Label(label), s.ShowHistory).
-				Height(28).PaddingX(8).Gap(6).Shrink(0).Children(func() {
-				ui.Text(c, label).FontSize(kit.RowFont).SingleLine()
+			kit.GhostLook(c, ui.ButtonBase().Key("history").Label(label), s.ShowHistory).Style(style.Height(28), style.PaddingX(8), style.Gap(6), style.Shrink(0)).Children(func() {
+				ui.Text(label).Style(style.FontSize(kit.RowFont), style.SingleLine(true))
 			}).OnClick(func() {
+				defer m.Refresh()
 				s.ShowHistory = !s.ShowHistory
 			})
 		}
 		if s.Pending {
-			kit.BusyAction(c.Key("add"), t("standing_approvals_add"))
+			kit.BusyAction(c, t("standing_approvals_add")).Key("add")
 			return
 		}
-		kit.Action(c.Key("add"), icons.Plus, t("standing_approvals_add"), false).OnClick(func() {
+		kit.Action(c, icons.Plus, t("standing_approvals_add"), false).Key("add").OnClick(func() {
+			defer m.Refresh()
 			s.Draft = defaultStandingApprovalDraft()
 			s.DialogOpen = true
 		})
@@ -146,7 +146,8 @@ func standingApprovalsSection(c *ui.Context, m *Model) {
 				Title:  t("standing_approvals_load_failed"),
 				Card:   true,
 				Extra: func() {
-					kit.Secondary(c.Key("retry"), t("settings_retry")).OnClick(func() {
+					kit.Secondary(c, t("settings_retry")).Key("retry").OnClick(func() {
+						defer m.Refresh()
 						if m.StandingApprovalActions == nil || m.StandingApprovalActions.Refresh == nil {
 							notice(c)
 							return
@@ -169,8 +170,8 @@ func standingApprovalsSection(c *ui.Context, m *Model) {
 			}
 			if s.ShowHistory && len(history) > 0 {
 				p := theme.Of(c)
-				ui.Column(c.Key("history-list")).Gap(8).Margin(4, 0, 0, 0).Children(func() {
-					ui.Text(c, t("standing_approvals_history_title")).FontSize(kit.CaptionFont).TextColor(p.MutedForeground)
+				ui.Column().Key("history-list").Style(style.Gap(8), style.Margin(4, 0, 0, 0)).Children(func() {
+					ui.Text(t("standing_approvals_history_title")).Style(style.FontSize(kit.CaptionFont), style.TextColor(p.MutedForeground))
 					kit.Card(c, func() {
 						for _, g := range history {
 							standingApprovalRow(c, m, g, false)
@@ -213,6 +214,7 @@ func standingApprovalRow(c *ui.Context, m *Model, g StandingApprovalRow, canRevo
 	kit.Row(c, g.ID, title, strings.Join(parts, " · "), func() {
 		if canRevoke {
 			small(c, "revoke", t("standing_approvals_revoke")).Disabled(s.Pending).OnClick(func() {
+				defer m.Refresh()
 				if m.StandingApprovalActions == nil || m.StandingApprovalActions.Revoke == nil {
 					notice(c)
 					return
@@ -275,42 +277,46 @@ func standingApprovalAddDialog(c *ui.Context, m *Model) {
 		"50",
 		t("standing_approvals_uses_unlimited"),
 	}
-	valid := strings.TrimSpace(d.Module) != "" && strings.TrimSpace(d.Operation) != ""
-	w, _ := c.Size()
-	kit.Dialog(c.Key("standing-approval-add"), &s.DialogOpen, func() {
+	module, operation := bind(&d.Module), bind(&d.Operation)
+	valid := func() bool { return strings.TrimSpace(module.Get()) != "" && strings.TrimSpace(operation.Get()) != "" }
+	w := c.Size().Get().Width
+	kit.Dialog(c, bind(&s.DialogOpen), func(panel ui.Element) {
+		panel.Key("standing-approval-add").Style(style.Width(min(560, w-48))).Label(t("standing_approvals_add_title"))
 		kit.DialogHeader(c, t("standing_approvals_add_title"))
-		kit.DialogBody(c.Key("body")).Grow(1).Shrink(1).MinHeight(0).Gap(16).Children(func() {
+		kit.DialogBody(c).Key("body").Style(style.Grow(1), style.Shrink(1), style.MinHeight(0), style.Gap(16)).Children(func() {
 			kit.Field(c, "module", t("standing_approvals_module"), "", func() {
-				ui.TextInput(c.Key("input"), &d.Module).Label(t("standing_approvals_module")).
-					Placeholder(t("standing_approvals_module_hint")).MaxLength(64).FillWidth().Disabled(s.Pending)
+				ui.TextInput(module).MaxLength(64).Key("input").Label(t("standing_approvals_module")).
+					Placeholder(t("standing_approvals_module_hint")).Style(style.Width(style.Fill)).Disabled(s.Pending)
 			})
 			kit.Field(c, "operation", t("standing_approvals_operation"), "", func() {
-				el, _ := kit.Select(c.Key("select"), "standing-approval-operation", t("standing_approvals_operation"), &d.Operation, opOptions, s.Pending)
-				el.FillWidth()
+				el := kit.Select(c, "standing-approval-operation", t("standing_approvals_operation"), operation, opOptions, s.Pending).Key("select")
+				el.Style(style.Width(style.Fill))
 			})
 			kit.Field(c, "project", t("standing_approvals_project"), "", func() {
-				el, _ := kit.Select(c.Key("select"), "standing-approval-project", t("standing_approvals_project"), &d.ProjectID, projLabels, s.Pending, projValues)
-				el.FillWidth()
+				el := kit.Select(c, "standing-approval-project", t("standing_approvals_project"), bind(&d.ProjectID), projLabels, s.Pending, projValues).Key("select")
+				el.Style(style.Width(style.Fill))
 			})
 			kit.Field(c, "expiry", t("standing_approvals_expiry"), "", func() {
-				kit.Segmented(c, "standing-approval-expiry", &d.ExpiryIndex, expiryLabels, kit.SegmentedProps{Block: true, Disabled: s.Pending}).
+				kit.Segmented(c, "standing-approval-expiry", bind(&d.ExpiryIndex), expiryLabels, kit.SegmentedProps{Block: true, Disabled: s.Pending}).
 					Label(t("standing_approvals_expiry"))
 			})
 			kit.Field(c, "max-uses", t("standing_approvals_max_uses"), "", func() {
-				kit.Segmented(c, "standing-approval-max-uses", &d.MaxUsesIdx, maxUsesLabels, kit.SegmentedProps{Block: true, Disabled: s.Pending}).
+				kit.Segmented(c, "standing-approval-max-uses", bind(&d.MaxUsesIdx), maxUsesLabels, kit.SegmentedProps{Block: true, Disabled: s.Pending}).
 					Label(t("standing_approvals_max_uses"))
 			})
 			kit.Field(c, "note", t("standing_approvals_note"), "", func() {
-				ui.TextInput(c.Key("input"), &d.Note).Label(t("standing_approvals_note")).
-					Placeholder(t("standing_approvals_note_hint")).MaxLength(500).FillWidth().Disabled(s.Pending)
+				textInput(&d.Note).MaxLength(500).Key("input").Label(t("standing_approvals_note")).
+					Placeholder(t("standing_approvals_note_hint")).Style(style.Width(style.Fill)).Disabled(s.Pending)
 			})
 		})
 		kit.DialogFooter(c, func() {
-			kit.Secondary(c.Key("cancel"), t("settings_cancel")).Disabled(s.Pending).OnClick(func() {
+			kit.Secondary(c, t("settings_cancel")).Key("cancel").Disabled(s.Pending).OnClick(func() {
+				defer m.Refresh()
 				s.DialogOpen = false
 			})
-			kit.PrimaryBusy(c.Key("create"), t("standing_approvals_create"), !valid, s.Pending).OnClick(func() {
-				if !valid || s.Pending {
+			kit.PrimaryBusy(c, t("standing_approvals_create"), false, s.Pending).Disabled(func() bool { return !valid() || s.Pending }).Key("create").OnClick(func() {
+				defer m.Refresh()
+				if !valid() || s.Pending {
 					return
 				}
 				if m.StandingApprovalActions == nil || m.StandingApprovalActions.Create == nil {
@@ -321,5 +327,5 @@ func standingApprovalAddDialog(c *ui.Context, m *Model) {
 				m.StandingApprovalActions.Create(*d)
 			})
 		})
-	}).Width(min(560, w-48)).Label(t("standing_approvals_add_title"))
+	})
 }

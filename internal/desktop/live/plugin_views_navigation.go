@@ -1,11 +1,10 @@
-//go:build !mygo1
-
 package live
 
 import (
 	"cmp"
 	"slices"
 
+	sty "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/settings"
 	"github.com/sailry/sailry-harness/internal/desktop/shell"
@@ -319,22 +318,36 @@ func (r *Runtime) renderPluginPage(view *ui.Context, id string) {
 	if root.pluginViews == nil {
 		return
 	}
-	entry, exists := root.pluginViews.navigation[id]
-	if !exists || entry.options.Target == protocol.PluginDesktopNavigationTargetWorktree && entry.scope.Worktree == nil {
-		root.showPluginDetails(nil)
-		ui.Box(view).Fill()
-		return
+	type page struct {
+		owner     *Runtime
+		reference protocol.PluginReference
+		scope     pluginScopeKey
+		locale    string
+		valid     bool
 	}
-	mounted := root.ensurePluginView(view, entry.owner, entry.info, entry.scope, "navigation", nil)
-	if mounted != nil {
-		mounted.details, mounted.navigation = nil, nil
-	}
-	if !root.renderMountedPlugin(view, mounted) {
-		root.showPluginDetails(nil)
-		ui.Box(view).Fill()
-		return
-	}
-	root.showPluginDetails(mounted)
+	ui.DynamicOn(func() page {
+		root.App.Observe()
+		entry, exists := root.pluginViews.navigation[id]
+		if !exists || root.pluginViews.closed || entry.owner == nil || entry.options.Target == protocol.PluginDesktopNavigationTargetWorktree && entry.scope.Worktree == nil {
+			return page{}
+		}
+		return page{entry.owner, entry.scope.Package, pluginScopeIdentity(entry.owner.controller.Target(), entry.scope), root.packageLocale(), true}
+	}, func(current page) {
+		if !current.valid {
+			root.showPluginDetails(nil)
+			ui.Box().Style(sty.Size(sty.Fill))
+			return
+		}
+		entry := root.pluginViews.navigation[id]
+		root.presentPluginView(view, entry.owner, entry.info, entry.scope, "navigation", func(mounted *pluginMountedView) {
+			if !root.renderMountedPlugin(view, mounted) {
+				root.showPluginDetails(nil)
+				ui.Box().Style(sty.Size(sty.Fill))
+				return
+			}
+			root.showPluginDetails(mounted)
+		})
+	})
 }
 
 // showPluginDetails projects the Workspace's slots after drawing its content.
@@ -354,7 +367,7 @@ func (r *Runtime) showPluginDetails(mounted *pluginMountedView) {
 		label = layout.DetailsLabel
 		if layout != mounted.projectedWorkspace {
 			mounted.projectedWorkspace = layout
-			r.wake()
+			r.App.Notify()
 		}
 	}
 	if mounted != nil && mounted.navigation != nil {
@@ -362,8 +375,8 @@ func (r *Runtime) showPluginDetails(mounted *pluginMountedView) {
 			if !current() || mounted.navigation == nil {
 				return
 			}
-			target := view.Key(mounted.generation)
-			ui.Column(target).Fill().MinWidth(0).MinHeight(0).Disabled(mounted.disconnected).DimDisabled(false).Children(func() {
+			target := view
+			ui.Column().Key(mounted.generation).Style(sty.Size(sty.Fill), sty.MinWidth(0), sty.MinHeight(0)).Disabled(mounted.disconnected).DimDisabled(false).Children(func() {
 				if err := mounted.navigation(target); err != nil {
 					r.failPluginView(view, mounted, err, "plugin_callback_failed")
 				}
@@ -376,7 +389,7 @@ func (r *Runtime) showPluginDetails(mounted *pluginMountedView) {
 				return
 			}
 			if draw := mounted.detailsHeading(); draw != nil {
-				if err := draw(view.Key(mounted.generation)); err != nil {
+				if err := draw(view); err != nil {
 					r.failPluginView(view, mounted, err, "plugin_callback_failed")
 				}
 			}
@@ -385,17 +398,38 @@ func (r *Runtime) showPluginDetails(mounted *pluginMountedView) {
 			if !current() || mounted.details == nil {
 				return
 			}
-			target := view.Key(mounted.generation)
-			ui.Column(target).Fill().MinWidth(0).MinHeight(0).Disabled(mounted.disconnected).DimDisabled(false).Children(func() {
+			target := view
+			ui.Column().Key(mounted.generation).Style(sty.Size(sty.Fill), sty.MinWidth(0), sty.MinHeight(0)).Disabled(mounted.disconnected).DimDisabled(false).Children(func() {
 				if err := mounted.details(target); err != nil {
 					r.failPluginView(view, mounted, err, "plugin_callback_failed")
 				}
 			})
 		}
 	}
-	if (details == nil) != (r.App.PluginDetails == nil) || (navigation == nil) != (r.App.PluginNavigation == nil) || label != r.App.PluginDetailsLabel {
-		r.wake()
+	state := r.pluginViews
+	if state.slots == nil {
+		state.slots = ui.NewSignal(uint64(0))
 	}
-	r.App.PluginDetails, r.App.PluginDetailsHeader = details, heading
-	r.App.PluginNavigation, r.App.PluginDetailsLabel = navigation, label
+	if state.published != mounted {
+		state.published = mounted
+		state.slots.Set(state.slots.Peek() + 1)
+	}
+	state.drawNavigation, state.drawHeading, state.drawDetails = navigation, heading, details
+	subscribe := func(slot *func(*ui.Context)) func(*ui.Context) {
+		if *slot == nil {
+			return nil
+		}
+		return func(c *ui.Context) {
+			ui.DynamicOn(state.slots.Get, func(uint64) {
+				if draw := *slot; draw != nil {
+					draw(c)
+				}
+			})
+		}
+	}
+	if (details == nil) != (r.App.PluginDetails == nil) || (navigation == nil) != (r.App.PluginNavigation == nil) || label != r.App.PluginDetailsLabel {
+		r.App.Notify()
+	}
+	r.App.PluginDetails, r.App.PluginDetailsHeader = subscribe(&state.drawDetails), subscribe(&state.drawHeading)
+	r.App.PluginNavigation, r.App.PluginDetailsLabel = subscribe(&state.drawNavigation), label
 }

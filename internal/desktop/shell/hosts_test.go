@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package shell
 
 import (
@@ -14,6 +12,7 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/preview"
 	"github.com/sailry/sailry-harness/internal/desktop/settings"
 	"github.com/sailry/sailry-harness/internal/desktop/sidebar"
+	"github.com/sailry/sailry-harness/internal/desktop/uitest"
 	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
 )
 
@@ -23,6 +22,7 @@ import (
 func TestHostPage(t *testing.T) {
 	a, tt := newTester(t)
 	a.openHost("remote", false)
+	a.Notify()
 	tt.Frame()
 	tt.Advance(time.Second)
 	tt.Frame()
@@ -62,6 +62,7 @@ func TestHostPage(t *testing.T) {
 	}
 	if a.DeviceManagementEnabled() {
 		a.togglePanel()
+		a.Notify()
 		tt.Frame()
 		tt.Advance(time.Second)
 		tt.Frame()
@@ -69,6 +70,7 @@ func TestHostPage(t *testing.T) {
 			t.Errorf("the toggle did not open the summary: %q", tt.Texts())
 		}
 		a.togglePanel()
+		a.Notify()
 		tt.Frame()
 		tt.Advance(time.Second)
 		tt.Frame()
@@ -87,19 +89,21 @@ func TestHostPage(t *testing.T) {
 	live := NewLive(&viewmodel.Data{Workspace: &viewmodel.Workspace{Hosts: []viewmodel.Host{
 		{ID: "local", Name: "local_host_name", Local: true}, {ID: "peer", Name: "settings"},
 	}}})
-	lt := ui.NewTesterWith(live.View, 1280, 820, opaque)
-	lt.SetLocale("zh-CN")
+	lt := uitest.New(live.View, 1280, 820, 1, "zh-CN", opaque)
+	t.Cleanup(lt.Close)
 	lt.Frame()
 	live.SetHosts(map[string]*host.Host{
 		"peer":  {ID: "peer", Name: "settings", Live: true, Runtime: host.Runtime{Uptime: -1, NodeUptime: -1}},
 		"local": {ID: "local", Name: "local_host_name", Local: true, Live: true, Runtime: host.Runtime{Uptime: -1, NodeUptime: -1}},
 	})
 	live.OpenHost("peer")
+	live.Notify()
 	lt.Frame()
 	if !lt.HasText("settings") {
 		t.Errorf("live host name: %q", lt.Texts())
 	}
 	live.OpenHost("local")
+	live.Notify()
 	lt.Frame()
 	if !lt.HasText(i18n.In("zh-CN", "local_host_name")) {
 		t.Errorf("local host name: %q", lt.Texts())
@@ -125,8 +129,8 @@ func TestSidebarHostOpensMonitor(t *testing.T) {
 		"local":  {ID: "local", Name: "local_host_name", Local: true, Live: true, Runtime: host.Runtime{Uptime: -1, NodeUptime: -1}},
 		"remote": {ID: "remote", Name: "Build node", Live: true, Runtime: host.Runtime{Uptime: -1, NodeUptime: -1}},
 	})
-	tester := ui.NewTesterWith(a.View, 900, 700, opaque)
-	tester.SetLocale("en")
+	tester := uitest.New(a.View, 900, 700, 1, "en", opaque)
+	t.Cleanup(tester.Close)
 	tester.Frame()
 	if tester.HasText(i18n.In("en", "hosts")) {
 		t.Fatalf("the sidebar still has a Hosts group: %q", tester.Texts())
@@ -142,6 +146,8 @@ func TestSidebarHostOpensMonitor(t *testing.T) {
 		}
 	}
 	a.hosts["remote"].Offline = true
+	a.Notify()
+	tester.Frame()
 	selected := a.Sidebar.Selected
 	if err := tester.Click(local); err != nil {
 		t.Fatal(err)
@@ -160,6 +166,7 @@ func TestSidebarHostOpensMonitor(t *testing.T) {
 		t.Fatalf("the footer does not reflect the selected offline host: %+v", row)
 	}
 	a.hosts["remote"].Offline = false
+	a.Notify()
 	tester.Frame()
 	row, ok = tester.AccessByRole(ui.RoleMenuButton, "Build node")
 	if !ok || row.Description != i18n.In("en", "live_connected") {
@@ -183,8 +190,9 @@ func testHostLayout(t *testing.T) {
 		return out
 	}
 	// Tall enough for the whole page.
-	tt.SetSize(1280, 2200)
+	tt.Resize(1280, 2200)
 	a.openHost("remote", false)
+	a.Notify()
 	tt.Frame()
 	settle(tt)
 	h, _ := a.hostPage()
@@ -243,12 +251,14 @@ func testHostLayout(t *testing.T) {
 		disks := h.Metrics.Disks
 		h.Metrics.Disks = append(disks[:len(disks):len(disks)],
 			host.Disk{Mount: "/Volumes/Backup", FileSystem: "apfs", Total: 1 << 40, Available: 1 << 39})
+		a.Notify()
 		tt.Frame()
 		before := count()
 		if before[real] == 0 || before["/Volumes/Backup"] == 0 {
 			t.Fatalf("the page's volumes: %q", tt.Texts())
 		}
 		a.togglePanel()
+		a.Notify()
 		tt.Frame()
 		settle(tt)
 		after := count()
@@ -259,9 +269,11 @@ func testHostLayout(t *testing.T) {
 			t.Errorf("the summary's volumes: %q %d then %d, /Volumes/Backup %d then %d", real, before[real], after[real], before["/Volumes/Backup"], after["/Volumes/Backup"])
 		}
 		a.togglePanel()
+		a.Notify()
 		tt.Frame()
 		settle(tt)
 		h.Metrics.Disks = disks
+		a.Notify()
 	})
 	t.Run("device access stays in Connections", func(t *testing.T) {
 		if _, ok := tt.AccessByRole(ui.RoleMenuButton, en("hosts")); ok {
@@ -269,12 +281,14 @@ func testHostLayout(t *testing.T) {
 		}
 		a.Navigate(SettingsPage)
 		a.Settings.Open(settings.Connections)
+		a.Notify()
 		tt.Frame()
 		if _, ok := tt.AccessByRole(ui.RoleButton, a.translations.In("en", "connections_add_executor")); !ok {
 			t.Fatalf("Connections lost its executor pairing action: %v", tt.Texts())
 		}
 		selected := a.Sidebar.Selected
 		a.Settings.ConnectionActions.Inspect(viewmodel.Device{ID: "remote", Execution: true})
+		a.Notify()
 		tt.Frame()
 		if a.Page != HostPage || a.Host != "remote" {
 			t.Fatalf("device monitor target: page %q host %q", a.Page, a.Host)
@@ -283,6 +297,7 @@ func testHostLayout(t *testing.T) {
 			t.Fatal("opening a monitor changed the selected project session")
 		}
 		a.OpenHost("unknown")
+		a.Notify()
 		if a.Host != "remote" {
 			t.Fatal("unknown device replaced the monitor target")
 		}
@@ -295,6 +310,7 @@ func testHostMenu(t *testing.T) {
 	a, tt := newTester(t)
 	en := func(key string) string { return i18n.In("en", key) }
 	a.OpenHost("local")
+	a.Notify()
 	tt.Frame()
 	open := func() { t.Helper(); openHostMore(t, tt) }
 	open()
@@ -318,6 +334,7 @@ func testHostMenu(t *testing.T) {
 	tt.Key(0, ui.KeyEscape)
 	settle(tt)
 	a.OpenHost("remote")
+	a.Notify()
 	settle(tt)
 	open()
 	clickItem(t, tt, en("host_update"))
@@ -354,6 +371,7 @@ func testHostMenu(t *testing.T) {
 		}
 		return host.Actions{Revoke: func() { revoked++ }}
 	}
+	a.Notify()
 	tt.Frame()
 	chooseRevoke := func() { t.Helper(); open(); clickItem(t, tt, en("live_revoke")); settle(tt) }
 	chooseRevoke()
@@ -376,13 +394,14 @@ func testHostMenu(t *testing.T) {
 	if last.W == 0 {
 		t.Fatal("no revocation confirmation action")
 	}
-	tt.ClickAt(last.X+last.W/2, last.Y+last.H/2)
+	tt.ClickAt(ui.Point{X: last.X + last.W/2, Y: last.Y + last.H/2})
 	settle(tt)
 	if revoked != 1 || tt.HasText(confirm) {
 		t.Fatalf("confirmed revocation: %d, %q", revoked, tt.Texts())
 	}
 	h, _ := a.hostPage()
 	h.Revoking = true
+	a.Notify()
 	tt.Frame()
 	open()
 	if info, ok := tt.AccessByRole(ui.RoleMenuItem, en("live_revoke")); !ok || !info.Disabled {
@@ -394,7 +413,7 @@ func openHostMore(t *testing.T, tt *ui.Tester) {
 	t.Helper()
 	for _, info := range tt.AccessAll() {
 		if info.Role == ui.RoleMenuButton && info.Name == i18n.In("en", "more") && info.Bounds.Y+info.Bounds.H <= HeaderHeight {
-			tt.ClickAt(info.Bounds.X+info.Bounds.W/2, info.Bounds.Y+info.Bounds.H/2)
+			tt.ClickAt(ui.Point{X: info.Bounds.X + info.Bounds.W/2, Y: info.Bounds.Y + info.Bounds.H/2})
 			settle(tt)
 			return
 		}
@@ -409,8 +428,8 @@ func openHostMore(t *testing.T, tt *ui.Tester) {
 func testHostDemo(t *testing.T) {
 	a := New(preview.Load())
 	a.Settings.Model.DemoMode = true
-	tt := ui.NewTesterWith(a.View, 1440, 1960, opaque)
-	tt.SetLocale("en")
+	tt := uitest.New(a.View, 1440, 1960, 1, "en", opaque)
+	t.Cleanup(tt.Close)
 	tt.Frame()
 	// The preview's notes and every text of the page that names itself a
 	// preview's. The preview's own example values (its version, platform
@@ -440,6 +459,7 @@ func testHostDemo(t *testing.T) {
 	}
 	for _, id := range []string{"local", "remote"} {
 		a.openHost(id, false)
+		a.Notify()
 		tt.Frame()
 		// Before the first sample, and with it.
 		marked(id + " while loading")
@@ -454,6 +474,7 @@ func testHostDemo(t *testing.T) {
 		hostNoProjects(t, tt, id+" in Demo mode")
 		hostDemoTip(t, tt, id)
 		a.togglePanel()
+		a.Notify()
 		tt.Frame()
 		tt.Advance(time.Second)
 		tt.Frame()
@@ -462,6 +483,7 @@ func testHostDemo(t *testing.T) {
 		}
 		marked(id + "'s summary")
 		a.togglePanel()
+		a.Notify()
 		tt.Frame()
 		tt.Advance(time.Second)
 		tt.Frame()
@@ -564,13 +586,13 @@ func hostDemoTip(t *testing.T, tt *ui.Tester, id string) {
 	if !ok || times() != 1 {
 		t.Fatalf("%s: the utilization's last time shows %d times: %q", id, times(), tt.Texts())
 	}
-	tt.Move(tick.X+tick.W/2-4, tick.Y-60)
+	tt.MoveTo(ui.Point{X: tick.X + tick.W/2 - 4, Y: tick.Y - 60})
 	tt.Frame()
 	tt.Frame()
 	if times() != 2 {
 		t.Errorf("%s: no tip over the utilization: %q", id, tt.Texts())
 	}
-	tt.Move(4, 4)
+	tt.MoveTo(ui.Point{X: 4, Y: 4})
 	tt.Frame()
 	tt.Advance(time.Second)
 	tt.Frame()

@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package kit
 
 import (
@@ -7,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
 )
@@ -20,22 +19,23 @@ func BenchmarkCommandSweepFrames(b *testing.B) {
 		b.Run(name, func(b *testing.B) {
 			const frame = time.Second / FPS
 			builds, frames := 0, 0
-			tt := ui.NewTester(func(c *ui.Context) {
+			tt := ui.NewTester(func() {
+				c := ui.Current()
 				builds++
 				theme.Apply(c, "", theme.Dark)
 				p := theme.Of(c)
 				var sw Sweep
-				row := ui.Row(c).Width(220).Height(24).Gap(8).Background(p.Background)
+				row := ui.Row().Style(s.Width(220), s.Height(24), s.Gap(8), s.Background(p.Background))
 				row.Children(func() {
 					for i, span := range []ui.Span{
-						{Text: "Command", Size: 14, Color: p.MutedForeground},
-						{Text: "go test ./internal/desktop/conversation/... ./internal/desktop/kit/...", Font: "monospace", Size: 13, Color: p.MutedForeground.Alpha(0.65)},
+						{Text: "Command", Style: s.Of(s.FontSize(14), s.TextColor(p.MutedForeground))},
+						{Text: "go test ./internal/desktop/conversation/... ./internal/desktop/kit/...", Style: s.Of(s.Font("monospace"), s.FontSize(13), s.TextColor(p.MutedForeground.Alpha(0.65)))},
 					} {
-						e := LevelSpan(c, ui.RichText(c, span).SingleLine(), span, 14)
+						e := LevelSpan(c, ui.Spans([]ui.Span{span}).Style(s.SingleLine(true)), span, 14)
 						if i == 0 {
-							e.Shrink(0)
+							e.Style(s.Shrink(0))
 						} else {
-							e.Grow(1).Shrink(1).MinWidth(0)
+							e.Style(s.Grow(1), s.Shrink(1), s.MinWidth(0))
 						}
 						if animated {
 							sw.Text(c, e, span)
@@ -44,11 +44,12 @@ func BenchmarkCommandSweepFrames(b *testing.B) {
 				})
 				sw.Frame(row)
 				// Both cases repaint at the same rate without rebuilding the view.
-				ui.Box(c).Absolute().Size(1, 1).Draw(func(p *ui.Painter, _ ui.Rect) {
+				ui.Box().Style(s.Position(s.Absolute), s.Size(1, 1)).Draw(func(p *ui.Painter, _ ui.Rect) {
 					frames++
 					p.AnimationFrameRate(FPS)
 				})
 			}, 220, 30)
+			b.Cleanup(tt.Close)
 			tt.SetLocale("en")
 			tt.Advance(3 * sweepPeriod)
 			initialBuilds := builds

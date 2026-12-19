@@ -1,11 +1,10 @@
-//go:build !mygo1
-
 package conversation
 
 import (
 	"fmt"
 	"strings"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown/parser"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
@@ -15,35 +14,42 @@ import (
 )
 
 func (s *State) replyMarkdown(c *ui.Context, row ui.Element, turn, text string, streaming, allowEmbeds bool) ui.Element {
-	binding := *ui.Local(row, "reply-markup", func() *replyMarkup {
-		m := &replyMarkup{}
-		m.open, m.block = m.openLink, m.embedBlock
-		return m
-	})
+	return s.replyMarkdownStream(c, row, turn, func() string { return text }, func() bool { return streaming }, func() bool { return allowEmbeds })
+}
+
+// replyMarkdownStream mounts a single view. Only the parser's changing blocks
+// update while the reply grows; actions keep the mounted turn and slot.
+func (s *State) replyMarkdownStream(c *ui.Context, row ui.Element, turn string, text func() string, streaming, allowEmbeds func() bool) ui.Element {
+	binding := &replyMarkup{}
+	binding.open, binding.block = binding.openLink, binding.embedBlock
 	listKey := s.renderSlot
 	if listKey == "" {
 		listKey = s.renderSession
 	}
 	binding.list, binding.turn = s.lists[listKey], turn
 	bindReplyOptions(&binding.options, &s.md)
-	// Custom renderers require an info string on a fenced block. Plain
-	// replies and inline code keep the base options, even when a previous
-	// frame had a fence. Recheck as the streaming text grows.
-	if strings.Contains(text, "```") || strings.Contains(text, "~~~") {
-		binding.bindCodeBlocks(s)
-	}
 	binding.options.OnLink = binding.open
-	binding.options.Block = nil
-	binding.options.ImagePlaceholder = nil
-	if streaming {
-		binding.options.ImagePlaceholder = pendingReplyImage
+	// Bind custom code renderers once, including a fence that starts after mount.
+	binding.bindCodeBlocks(s)
+	scope := s.contentScope()
+	embeds := ui.NewMemo(allowEmbeds)
+	binding.options.DefaultLists = true // Embeds replace paragraphs only.
+	binding.options.Block = func(c *ui.Context, d *parser.Document, i int) bool {
+		if !embeds.Get() || binding.list == nil || s.Embed == nil && (binding.list.frame.session == nil || binding.list.frame.session.Embed == nil) {
+			return false
+		}
+		rendered := false
+		scope(func() { rendered = binding.block(c, d, i) })
+		return rendered
 	}
-	// Only the finished answer upgrades markdown references to large cards.
-	// Work, partial replies and diagnostic text retain ordinary links.
-	if allowEmbeds && binding.list != nil && (s.Embed != nil || binding.list.frame.session != nil && binding.list.frame.session.Embed != nil) {
-		binding.options.Block = binding.block
+	source := func() string {
+		binding.options.ImagePlaceholder = nil
+		if streaming() {
+			binding.options.ImagePlaceholder = pendingReplyImage
+		}
+		return text()
 	}
-	return kit.Markdown(c, text, kit.MarkdownProps{Variant: kit.Chat, Animated: streaming, Options: &binding.options})
+	return kit.Markdown(c, source, kit.MarkdownProps{Variant: kit.Chat, Done: func() bool { return !streaming() }, Options: &binding.options}).Element
 }
 
 func (m *replyMarkup) bindCodeBlocks(s *State) {
@@ -55,8 +61,9 @@ func (m *replyMarkup) bindCodeBlocks(s *State) {
 	if fallback == nil {
 		fallback = kit.CodeBlock
 	}
+	sessionID := s.renderSession
 	code["card"] = func(c *ui.Context, b *markdown.CodeBlockView) {
-		session := s.renderSession
+		session := sessionID
 		var resolve func(dest, label string, image bool) (Embed, bool)
 		if m.list != nil && (s.Embed != nil || (m.list.frame.session != nil && m.list.frame.session.Embed != nil)) {
 			session = m.list.frame.id
@@ -70,7 +77,7 @@ func (m *replyMarkup) bindCodeBlocks(s *State) {
 		}
 		r := render
 		code[lang] = func(c *ui.Context, b *markdown.CodeBlockView) {
-			session := s.renderSession
+			session := sessionID
 			if m.list != nil && m.list.frame.id != "" {
 				session = m.list.frame.id
 			}
@@ -143,7 +150,7 @@ func (s *State) embed(c *ui.Context, d *parser.Document, i int, actions Actions,
 			}
 			embeds[n] = e
 		}
-		ui.Column(c.Key("embed")).FillWidth().Gap(12).Children(func() {
+		ui.Column().Key("embed").Style(style.Width(style.Fill), style.Gap(12)).Children(func() {
 			s.renderEmbedEntries(c, m, 0, entries, embeds, actions)
 		})
 		return true
@@ -251,7 +258,7 @@ func (s *State) embedMixed(c *ui.Context, m *replyMarkup, d *parser.Document, in
 	}
 	bindReplyOptions(&m.mixed, &m.options)
 	m.mixed.OnLink = m.open
-	ui.Column(c.Key("embed")).FillWidth().Gap(8).Children(func() {
+	ui.Column().Key("embed").Style(style.Width(style.Fill), style.Gap(8)).Children(func() {
 		var entries []embedEntry
 		var embeds []Embed
 		group := 0
@@ -263,14 +270,14 @@ func (s *State) embedMixed(c *ui.Context, m *replyMarkup, d *parser.Document, in
 				group++
 			}
 		}
-		for idx, run := range runs {
+		for _, run := range runs {
 			if run.entry != nil {
 				entries = append(entries, *run.entry)
 				embeds = append(embeds, run.embed)
 				continue
 			}
 			flushEmbeds()
-			kit.Markdown(c.Key(fmt.Sprintf("embed-text-%d", idx)), run.text, kit.MarkdownProps{Variant: kit.Chat, Options: &m.mixed})
+			kit.Markdown(c, run.text, kit.MarkdownProps{Variant: kit.Chat, Options: &m.mixed})
 		}
 		flushEmbeds()
 	})
@@ -304,7 +311,7 @@ func (s *State) renderEmbedEntries(c *ui.Context, m *replyMarkup, group int, ent
 		}
 		switch {
 		case e.Missing:
-			ui.Text(c.Key(fmt.Sprintf("embed-missing-%d-%d", group, n)), i18n.T(c, "chat_image_missing")).FontSize(textSize(c)).TextColor(p.MutedForeground)
+			ui.Text(i18n.T(c, "chat_image_missing")).Key(fmt.Sprintf("embed-missing-%d-%d", group, n)).Style(style.FontSize(textSize(c)), style.TextColor(p.MutedForeground))
 		case e.File != nil:
 			s.fileCard(c, fmt.Sprintf("embed-file-%d-%d-%s", group, n, e.File.ID), *e.File, actions)
 		default:
@@ -316,7 +323,7 @@ func (s *State) renderEmbedEntries(c *ui.Context, m *replyMarkup, group int, ent
 
 func (s *State) embedLink(c *ui.Context, m *replyMarkup, key, dest string) {
 	p := theme.Of(c)
-	ui.ButtonBase(c.Key(key)).AlignSelf(ui.Start).MaxWidthPercent(100).Cursor(ui.CursorPointer).Children(func() {
-		ui.Text(c, dest).FontSize(textSize(c)).SingleLine().TextColor(p.Primary)
+	ui.ButtonBase().Key(key).Style(style.AlignSelf(style.Start), style.MaxWidth(style.Fill), style.Cursor(style.CursorPointer)).Children(func() {
+		ui.Text(dest).Style(style.FontSize(textSize(c)), style.SingleLine(true), style.TextColor(p.Primary))
 	}).OnClick(func() { m.open(dest) })
 }

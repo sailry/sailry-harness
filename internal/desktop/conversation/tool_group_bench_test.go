@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package conversation
 
 import (
@@ -48,7 +46,8 @@ func BenchmarkToolGrouping(b *testing.B) {
 				if mode == "expanded" {
 					s.setOpen(s.renderSession, "tool-run-"+calls[0].ID, true)
 				}
-				tester := ui.NewTester(func(c *ui.Context) {
+				tester := ui.NewTester(func() {
+					c := ui.Current()
 					theme.Apply(c, "", theme.Light)
 					s.tools(c, calls, true)
 				}, 1024, 720)

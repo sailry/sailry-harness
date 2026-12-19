@@ -1,10 +1,9 @@
-//go:build !mygo1
-
 package sidebar
 
 import (
 	"testing"
 
+	st "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
 	"github.com/sailry/sailry-harness/internal/desktop/uitest"
@@ -28,12 +27,12 @@ func TestSidebarTitleInk(t *testing.T) {
 	tt := uitest.New(func(c *ui.Context) {
 		theme.Apply(c, "", theme.Dark)
 		p = theme.Of(c)
-		ui.Column(c).Fill().Background(p.Background).Children(func() { View(c, s) })
+		ui.Column().Style(st.Width(st.Fill), st.Height(st.Fill), st.Background(p.Background)).Children(func() { View(c, s) })
 	}, 340, 450, scale, "en", uitest.Quiet)
 	tt.Frame()
 	// A solid stroke in the dark theme has the brightest blue channel.
 	// Inspect the first half only, excluding trailing actions and indicators.
-	check := func(label string, want ui.Color) ui.Rect {
+	check := func(label string, want st.Color) ui.Rect {
 		t.Helper()
 		r, ok := tt.Find(label)
 		if !ok {
@@ -61,13 +60,13 @@ func TestSidebarTitleInk(t *testing.T) {
 	r := check(group, p.HeadingInk())
 	y := r.Y + r.H/2
 	before := tt.Image().RGBAAt(170*scale, int(y*scale))
-	tt.Move(r.X+8, y)
+	tt.MoveTo(ui.Point{X: r.X + 8, Y: y})
 	tt.Frame()
 	check(group, p.BodyInk())
 	if got := tt.Image().RGBAAt(170*scale, int(y*scale)); got != before {
 		t.Errorf("group hover changed background from %v to %v", before, got)
 	}
-	tt.Move(331, 415)
+	tt.MoveTo(ui.Point{X: 331, Y: 415})
 	tt.Frame()
 	check(group, p.HeadingInk())
 	for range 14 {

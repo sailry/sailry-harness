@@ -1,11 +1,10 @@
-//go:build !mygo1
-
 package host
 
 import (
 	"math"
 	"strconv"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/icons"
@@ -25,93 +24,103 @@ import (
 // samples sort the rows meanwhile, and the table stays where it is scrolled.
 // The table is built under the neutral theme: nothing in it draws the
 // accent.
-func processPanel(c *ui.Context, s *State, h *Host, m *Metrics, t tones, act Actions) {
-	p := theme.Of(c)
-	if s.sort.Column == "" {
-		s.sort = ui.SortOrder{Column: "cpu", Descending: true}
-	}
-	s.processes.Sort = &s.sort
-	named := make([]Process, len(m.Processes))
-	for i, x := range m.Processes {
-		x.Name = h.label(c, x.Name)
-		named[i] = x
-	}
-	rows := SortProcesses(named, s.query, s.sort.Column, s.sort.Descending)
-	s.processes.Key, s.processes.KeepOffset = func(row int) any { return rows[row].id() }, true
-	s.processes.CellMenu = func(menu *ui.Menu, row, _ int) {
-		if row < len(rows) {
-			s.processMenu(c, menu, h, rows[row], act)
+func processPanel(c *ui.Context, s *State, h *Host, sample func() *Metrics, t tones, act Actions) {
+	rows := ui.NewMemoFunc(func() []Process {
+		m := sample()
+		named := make([]Process, len(m.Processes))
+		for i, x := range m.Processes {
+			x.Name = h.label(c, x.Name)
+			named[i] = x
 		}
-	}
-	total := len(m.Processes)
-	if m.ProcessCount >= 0 {
-		total = m.ProcessCount
-	}
+		order := s.sort.Get()
+		return SortProcesses(named, s.query.Get(), order.Column, order.Descending)
+	}, nil)
 	panel(c, "processes", false, func() {
-		kit.Toolbar(c, i18n.T(c, "metrics_processes"), total, &s.query, i18n.T(c, "host_process_search"), nil)
-		if total > len(m.Processes) && len(m.Processes) > 0 {
-			ui.Text(c.Key("limited"), i18n.T(c, "host_process_limited")).FontSize(kit.CaptionFont).TextColor(p.MutedForeground)
-		}
-		if len(rows) == 0 {
-			empty := "host_process_empty"
-			if len(m.Processes) > 0 {
-				empty = "host_process_no_matches"
+		// Kit's count is a value, not a binding. Keep its search control outside
+		// the changing heading so a process starting cannot interrupt typing.
+		ui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
+			ui.Column().Style(style.Grow(1), style.Shrink(1), style.MinWidth(0)).Children(func() {
+				ui.DynamicOn(func() int {
+					m := sample()
+					if m.ProcessCount >= 0 {
+						return m.ProcessCount
+					}
+					return len(m.Processes)
+				}, func(total int) {
+					kit.Toolbar(c, i18n.T(c, "metrics_processes"), total, nil, "", nil)
+				})
+			})
+			search := i18n.T(c, "host_process_search")
+			ui.SearchField(s.query).Placeholder(search).Element.Key("search").Label(search).Style(style.Width(220))
+		})
+		ui.Show(func() bool { m := sample(); return m.ProcessCount > len(m.Processes) && len(m.Processes) > 0 }, func() {
+			ui.Text(i18n.T(c, "host_process_limited")).Key("limited").Style(style.FontSize(kit.CaptionFont), style.TextColor(theme.Of(c).MutedForeground))
+		})
+		ui.Show(func() bool { return len(rows.Get()) == 0 }, func() {
+			ui.Dynamic(func() {
+				m := sample()
+				empty := "host_process_empty"
+				if len(m.Processes) > 0 {
+					empty = "host_process_no_matches"
+				}
+				kit.Result(c, kit.ResultProps{Icon: icons.Cpu, Title: i18n.T(c, empty), Card: true})
+			})
+		}, func() {
+			columns := []ui.TableColumn{
+				{Title: i18n.T(c, "host_process_name"), ID: "name", MinWidth: 160, Sortable: true},
+				{Title: i18n.T(c, "metrics_cpu"), ID: "cpu", Width: 200, Align: style.End, Sortable: true},
+				{Title: i18n.T(c, "metrics_memory"), ID: "memory", Width: 120, Align: style.End, Sortable: true},
+				{Title: i18n.T(c, "host_pid"), ID: "pid", Width: 72, Align: style.End, Sortable: true},
 			}
-			kit.Result(c, kit.ResultProps{Icon: icons.Cpu, Title: i18n.T(c, empty), Card: true})
-			return
-		}
-		columns := []ui.TableColumn{
-			{Title: i18n.T(c, "host_process_name"), ID: "name", MinWidth: 160, Sortable: true},
-			{Title: i18n.T(c, "metrics_cpu"), ID: "cpu", Width: 200, Align: ui.End, Sortable: true},
-			{Title: i18n.T(c, "metrics_memory"), ID: "memory", Width: 120, Align: ui.End, Sortable: true},
-			{Title: i18n.T(c, "host_pid"), ID: "pid", Width: 72, Align: ui.End, Sortable: true},
-		}
-		height := min(processHeight, kit.TableHeight(c, len(rows), processRow))
-		kit.TableFrame(c, ui.Column(c.Key("frame")).FillWidth().Height(height)).Children(func() {
-			ui.Themed(c.Key("neutral"), theme.Neutral(c)).Background(ui.Transparent).Grow(1).FillWidth().MinHeight(0).Children(func() {
-				processTable(c, s, t, columns, rows).Fill().Label(i18n.T(c, "metrics_processes"))
+			height := func() float32 { return min(processHeight, kit.TableHeight(c, len(rows.Get()), processRow)) }
+			kit.TableFrame(c, ui.Column().Key("frame").Style(style.Width(style.Fill), style.Height(height))).Children(func() {
+				ui.Themed(theme.Neutral(c)).Key("neutral").Style(style.Background(style.Transparent), style.Grow(1), style.Width(style.Fill), style.MinHeight(0)).Children(func() {
+					ui.Table(rows.Get, Process.id, columns, func(x Process, col int) {
+						ordered := rows.Peek()
+						last := len(ordered) > 0 && ordered[len(ordered)-1].id() == x.id()
+						processCell(c, t, x, col, last)
+					}).Sort(s.sort).RowHeight(processRow).KeepOffset(true).CellMenu(func(menu *ui.Menu, x Process, _ int) {
+						s.processMenu(c, menu, h, x, act)
+					}).Style(style.Size(style.Fill)).Label(i18n.T(c, "metrics_processes"))
+				})
 			})
 		})
 	})
 }
 
-// processTable is the processes' table over its sorted rows. A cell is
-// plain text: the name has no letter tile before it and the memory no bar
-// of its share (AGENTS.md, Removed UI); the load keeps its last minute before
-// its figure.
-func processTable(c *ui.Context, s *State, t tones, columns []ui.TableColumn, rows []Process) ui.Element {
+// The name and memory are plain text. Only CPU retains a sparkline.
+func processCell(c *ui.Context, t tones, x Process, col int, last bool) {
 	p := theme.Of(c)
-	return ui.Table(c.Key("table"), &s.processes, columns, len(rows), func(row, col int) {
-		x := rows[row]
-		cell := kit.TableCell(c, processRow, row+1 == len(rows))
-		if col > 0 {
-			cell.AlignItems(ui.End)
-		}
-		cell.Children(func() {
-			switch col {
-			case 0:
-				ui.Text(c, x.Name).FontSize(kit.RowFont).SingleLine()
-			case 1:
-				ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-					top := 100.0
-					for _, v := range x.History {
-						if !math.IsNaN(v) {
-							top = max(top, v)
-						}
+	// A fixed-height Table stretches its child across the padding too. Center
+	// Kit's content box so its separator lands inside the clipped row.
+	cell := kit.TableCell(c, processRow, last).Style(style.AlignSelf(style.Center))
+	if col > 0 {
+		cell.Style(style.Align(style.End))
+	}
+	cell.Children(func() {
+		switch col {
+		case 0:
+			ui.Text(x.Name).Style(style.FontSize(kit.RowFont), style.SingleLine(true))
+		case 1:
+			ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
+				top := 100.0
+				for _, v := range x.History {
+					if !math.IsNaN(v) {
+						top = max(top, v)
 					}
-					sparkline(c, x.History, top, t.cpu, 96, 20)
-					ui.Text(c, orDash(Percent(x.CPU))).FontSize(kit.CaptionFont).Font("monospace").SingleLine().MinWidth(48).TextAlign(ui.End)
-				})
-			case 2:
-				ui.Text(c, orDash(Bytes(float64(x.Memory)))).FontSize(kit.CaptionFont).Font("monospace").SingleLine()
-			case 3:
-				pid := dash
-				if x.PID != 0 {
-					pid = strconv.FormatUint(uint64(x.PID), 10)
 				}
-				ui.Text(c, pid).FontSize(kit.CaptionFont).Font("monospace").SingleLine().TextColor(p.MutedForeground)
+				sparkline(c, x.History, top, t.cpu, 96, 20)
+				ui.Text(orDash(Percent(x.CPU))).Style(style.FontSize(kit.CaptionFont), style.Font("monospace"), style.SingleLine(true), style.MinWidth(48), style.TextAlign(style.End))
+			})
+		case 2:
+			ui.Text(orDash(Bytes(float64(x.Memory)))).Style(style.FontSize(kit.CaptionFont), style.Font("monospace"), style.SingleLine(true))
+		case 3:
+			pid := dash
+			if x.PID != 0 {
+				pid = strconv.FormatUint(uint64(x.PID), 10)
 			}
-		})
+			ui.Text(pid).Style(style.FontSize(kit.CaptionFont), style.Font("monospace"), style.SingleLine(true), style.TextColor(p.MutedForeground))
+		}
 	})
 }
 
@@ -121,16 +130,16 @@ func processTable(c *ui.Context, s *State, t tones, columns []ui.TableColumn, ro
 func processSkeleton(c *ui.Context) {
 	p := theme.Of(c)
 	block := func(w float32) { kit.Skeleton(c, kit.SkeletonProps{Width: w, Height: 16}) }
-	ui.Column(c.Key("process-skeleton")).FillWidth().Busy(true).Border(1, p.Border).Radius(p.Radius).Clip().Children(func() {
+	ui.Column().Key("process-skeleton").Style(style.Width(style.Fill)).Busy(true).Style(style.BorderWidth(1), style.BorderColor(p.Border), style.Radius(p.Radius), style.Overflow(style.Clip)).Children(func() {
 		for i := range 5 {
-			r := ui.Row(c.Key(i)).Height(processRow).PaddingX(12).Gap(12).ClipX().AlignItems(ui.Center).Justify(ui.SpaceBetween)
+			r := ui.Row().Key(i).Style(style.Height(processRow), style.PaddingX(12), style.Gap(12), style.Overflow(style.Clip), style.Align(style.Center), style.Justify(style.SpaceBetween))
 			if i == 0 {
-				r.Height(32).Background(p.Muted)
+				r.Style(style.Height(32), style.Background(p.Muted))
 			} else {
-				r.BorderWidth(1, 0, 0, 0).BorderColor(p.Border)
+				r.Style(style.BorderWidth(1, 0, 0, 0), style.BorderColor(p.Border))
 			}
 			r.Children(func() {
-				ui.Row(c).Grow(1).Shrink(1).MinWidth(0).Gap(12).ClipX().Children(func() {
+				ui.Row().Style(style.Grow(1), style.Shrink(1), style.MinWidth(0), style.Gap(12), style.Overflow(style.Clip)).Children(func() {
 					block(96)
 					block(192)
 					block(64)

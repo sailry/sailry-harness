@@ -1,12 +1,11 @@
-//go:build !mygo1
-
 package plugins
 
 import (
 	"encoding/json"
 	"fmt"
 
-	"github.com/egoist/mygo/ui"
+	sty "github.com/egoist/mygo/style"
+
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
 )
 
@@ -14,7 +13,7 @@ func ThemeSnapshot(palette *theme.Palette) json.RawMessage {
 	if palette == nil {
 		palette = theme.Look("", false)
 	}
-	colors := map[string]ui.Color{
+	colors := map[string]sty.Color{
 		"background": palette.Background, "foreground": palette.Foreground,
 		"surface": palette.Popover, "surface_foreground": palette.PopoverForeground,
 		"primary": palette.Primary, "primary_foreground": palette.PrimaryForeground,

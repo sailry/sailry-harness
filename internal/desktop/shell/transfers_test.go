@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package shell
 
 import (
@@ -9,6 +7,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/transfers"
+	"github.com/sailry/sailry-harness/internal/desktop/uitest"
 	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
 )
 
@@ -28,6 +27,16 @@ func TestTransfers(t *testing.T) {
 	}
 	snapshot(t, tt, "installations")
 	n := len(a.installs.Entries)
+	hoverRow := func(t *testing.T, tester *ui.Tester, title string) {
+		t.Helper()
+		bounds, ok := tester.Find(title)
+		if !ok || bounds.W <= 0 || bounds.H <= 0 {
+			t.Fatalf("no visible installation row %q", title)
+		}
+		tester.MoveTo(bounds.Center())
+		tester.Frame()
+	}
+	hoverRow(t, tt, "Git worktrees")
 	click(t, tt, i18n.In("en", "installation_remove"))
 	tt.Frame()
 	if len(a.installs.Entries) != n-1 {
@@ -59,11 +68,13 @@ func TestTransfers(t *testing.T) {
 		live := NewLive(&viewmodel.Data{Workspace: &viewmodel.Workspace{}})
 		queue := &transfers.Queue{Entries: []transfers.Entry{{Key: "a", Title: "Fixture", Status: transfers.Failed, Actionable: true, Retryable: true}}}
 		live.SetInstallations(queue)
-		lt := ui.NewTesterWith(live.View, 1280, 820, opaque)
-		lt.SetLocale("en")
+		lt := uitest.New(live.View, 1280, 820, 1, "en", opaque)
+		t.Cleanup(lt.Close)
 		lt.Frame()
 		clickButton(t, lt, i18n.In("en", "installation_title"))
 		lt.Frame()
+		settle(lt)
+		hoverRow(t, lt, "Fixture")
 		retry := i18n.In("en", "installation_retry")
 		if _, ok := lt.AccessByRole(ui.RoleButton, retry); ok {
 			t.Fatal("Retry shows without an action")
@@ -73,6 +84,7 @@ func TestTransfers(t *testing.T) {
 		}
 		retried := ""
 		queue.RetryAction = func(e transfers.Entry) { retried = e.Key }
+		live.Notify()
 		lt.Frame()
 		clickButton(t, lt, retry)
 		lt.Frame()

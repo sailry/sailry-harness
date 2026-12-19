@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package shell
 
 import (
@@ -16,12 +14,15 @@ func TestWorkspacePaneColors(t *testing.T) {
 	a, tt := conversationLayoutFixture(t, width)
 	a.PanelOpen = true
 	a.Surfaces.Main, a.Surfaces.Sidebar = 0.82, 0.55
+	a.Notify()
 	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
 	for _, dark := range []bool{true, false} {
 		tt.SetDark(dark)
 		a.Mode = theme.System
+		a.Notify()
 		for _, scheme := range []string{"", "ocean"} {
 			a.ColorScheme = scheme
+			a.Notify()
 			p := theme.SchemeLook(scheme, dark)
 			border := p.WorkspaceBorder()
 			for _, vibrant := range []bool{false, true} {

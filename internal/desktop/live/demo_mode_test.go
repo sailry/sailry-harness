@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package live
 
 import (
@@ -19,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/assembly/desktop"
 	"github.com/sailry/sailry-harness/internal/client"
@@ -32,6 +31,7 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/shell"
 	"github.com/sailry/sailry-harness/internal/desktop/testassembly"
 	"github.com/sailry/sailry-harness/internal/desktop/testplugin"
+	"github.com/sailry/sailry-harness/internal/desktop/uitest"
 	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
 	"github.com/sailry/sailry-harness/internal/link"
 	"github.com/sailry/sailry-harness/internal/node"
@@ -128,10 +128,10 @@ func TestDemoMode(t *testing.T) {
 	var asked atomic.Bool
 	r.SetUpdate(func(func()) { asked.Store(true) })
 	// Tall enough for the whole settings navigation.
-	tester := ui.NewTesterWith(r.App.View, 1280, 1600, liveTesterOptions("SAILRY_SNAPSHOTS"))
+	tester := uitest.New(r.App.View, 1280, 1600, liveWindowScale("SAILRY_SNAPSHOTS"), "en", liveTesterOptions("SAILRY_SNAPSHOTS"))
+	defer tester.Close()
+
 	window := liveWindow{tester: tester, asked: &asked, flying: &flying}
-	tester.SetLocale("en")
-	liveTesterScale(tester, "SAILRY_SNAPSHOTS")
 	catalog := i18n.New(assembly.Locales...)
 	text := func(key string, args ...any) string { return catalog.In("en", key, args...) }
 	sent := func() []string {
@@ -140,12 +140,11 @@ func TestDemoMode(t *testing.T) {
 		return slices.Clone(kinds)
 	}
 	settle := func() {
-		// The demo's running conversations move in every frame, so a frame
-		// here is the Tester's twenty: after the first, another is drawn only
-		// for what the workers' answers asked for.
+		r.App.Notify()
+		// Allow worker answers to reach the mounted window.
 		for round := range 4 {
 			r.workers.Wait()
-			if round > 0 && !asked.Swap(false) {
+			if round > 0 && !asked.Swap(false) && !tester.FrameRequested() {
 				break
 			}
 			tester.Frame()
@@ -201,7 +200,7 @@ func TestDemoMode(t *testing.T) {
 		if !ok {
 			t.Fatalf("no %q button: %q", name, tester.Texts())
 		}
-		tester.ClickAt(info.Bounds.X+info.Bounds.W/2, info.Bounds.Y+info.Bounds.H/2)
+		tester.ClickAt(ui.Point{X: info.Bounds.X + info.Bounds.W/2, Y: info.Bounds.Y + info.Bounds.H/2})
 		settle()
 	}
 	// Developer launch modes have no controls in the application settings.
@@ -264,7 +263,7 @@ func TestDemoMode(t *testing.T) {
 		return ui.AccessInfo{}, false
 	}
 	pressContextButton := func(at ui.AccessInfo) {
-		tester.ClickAt(at.Bounds.X+at.Bounds.W/2, at.Bounds.Y+at.Bounds.H/2)
+		tester.ClickAt(ui.Point{X: at.Bounds.X + at.Bounds.W/2, Y: at.Bounds.Y + at.Bounds.H/2})
 		rounds := 4
 		if os.Getenv("SAILRY_SNAPSHOTS") == "" {
 			rounds = 1
@@ -276,7 +275,7 @@ func TestDemoMode(t *testing.T) {
 	}
 	pressPanel := func(locale string, at ui.AccessInfo) {
 		pressContextButton(at)
-		if details, ok := tester.Access(i18n.In(locale, "meter_show_details")); ok {
+		if details, ok := tester.AccessNamed(i18n.In(locale, "meter_show_details")); ok {
 			pressContextButton(details)
 		}
 	}
@@ -291,6 +290,7 @@ func TestDemoMode(t *testing.T) {
 		// few, in a window no taller than it needs, and lets time pass only
 		// where something has to open.
 		step := func() {
+			r.App.Notify()
 			r.workers.Wait()
 			tester.Frame()
 		}
@@ -298,17 +298,17 @@ func TestDemoMode(t *testing.T) {
 		// is drawn only for what the Runtime has asked for since.
 		after := func() {
 			r.workers.Wait()
-			if asked.Swap(false) {
+			if asked.Swap(false) || tester.FrameRequested() {
 				tester.Frame()
 			}
 		}
 		// The theme's animated effects change no text.
 		effects := r.App.Effects
 		r.App.Effects = false
-		tester.SetSize(1280, 800)
+		tester.Resize(1280, 800)
 		defer func() {
 			r.App.Effects = effects
-			tester.SetSize(1280, 1600)
+			tester.Resize(1280, 1600)
 		}()
 		check := func(id, where string) {
 			t.Helper()
@@ -343,11 +343,11 @@ func TestDemoMode(t *testing.T) {
 				if info.Role != ui.RoleButton && info.Role != ui.RoleMenuButton && info.Role != ui.RolePopUpButton || !match(info.Name) {
 					continue
 				}
-				tester.ClickAt(info.Bounds.X+info.Bounds.W/2, info.Bounds.Y+info.Bounds.H/2)
+				tester.ClickAt(ui.Point{X: info.Bounds.X + info.Bounds.W/2, Y: info.Bounds.Y + info.Bounds.H/2})
 				await(id, where, expect)
 				if len(then) == 2 {
 					if inner, ok := tester.AccessByRole(ui.RoleButton, then[0]); ok {
-						tester.ClickAt(inner.Bounds.X+inner.Bounds.W/2, inner.Bounds.Y+inner.Bounds.H/2)
+						tester.ClickAt(ui.Point{X: inner.Bounds.X + inner.Bounds.W/2, Y: inner.Bounds.Y + inner.Bounds.H/2})
 						await(id, where+" list", then[1])
 					} else {
 						t.Errorf("%s: the %s has no %q button", id, where, then[0])
@@ -440,7 +440,7 @@ func TestDemoMode(t *testing.T) {
 				if at, ok := contextPanel(locale); ok {
 					pressContextButton(at)
 					// The meter keeps its details open from the first tour.
-					if less, ok := tester.Access(in("meter_hide_details")); ok {
+					if less, ok := tester.AccessNamed(in("meter_hide_details")); ok {
 						pressContextButton(less)
 					}
 					if !until(func() bool { return shows(tokens) && shows(speed) }) {
@@ -456,11 +456,11 @@ func TestDemoMode(t *testing.T) {
 				if meter, ok := contextPanel(locale); !ok {
 					t.Errorf("%s: no context meter", cv.ID)
 				} else {
-					tester.Move(meter.Bounds.X+meter.Bounds.W/2, meter.Bounds.Y+meter.Bounds.H/2)
+					tester.MoveTo(ui.Point{X: meter.Bounds.X + meter.Bounds.W/2, Y: meter.Bounds.Y + meter.Bounds.H/2})
 					tester.Advance(time.Second)
 					step()
 					check(cv.ID, "context meter tooltip")
-					tester.Move(0, 0)
+					tester.MoveTo(ui.Point{X: 0, Y: 0})
 					step()
 				}
 			}
@@ -896,7 +896,7 @@ func TestDemoMode(t *testing.T) {
 		}
 		pressRow := func(row ui.AccessInfo) {
 			b := row.Bounds
-			tester.ClickAt(b.X+b.W/2, b.Y+b.H/2)
+			tester.ClickAt(ui.Point{X: b.X + b.W/2, Y: b.Y + b.H/2})
 			tester.Advance(time.Second)
 			settle()
 		}
@@ -994,14 +994,14 @@ func TestDemoMode(t *testing.T) {
 		t.Run("compaction navigation", func(t *testing.T) {
 			t.Cleanup(func() {
 				tester.Key(0, ui.KeyEscape)
-				tester.SetSize(1280, 1600)
+				tester.Resize(1280, 1600)
 				r.App.Sidebar.Selected = cv.ID
 				settle()
 			})
 			const short = 440
-			tester.SetSize(1280, short)
+			tester.Resize(1280, short)
 			settle()
-			r.App.Messages.List(handbook.ID).ScrollTo(0, ui.Start)
+			r.App.Messages.List(handbook.ID).ScrollTo(0, style.Start)
 			settle()
 			marker := text("chat_compact_failed")
 			markerInView := func() (ui.Rect, bool) {
@@ -1025,7 +1025,7 @@ func TestDemoMode(t *testing.T) {
 			}
 			b := details.Bounds
 			for range 6 {
-				tester.Scroll(b.X+b.W/2, b.Y+b.H/2, 0, 100)
+				tester.Scroll(ui.Point{X: b.X + b.W/2, Y: b.Y + b.H/2}, 0, 100)
 				if _, visible := panelRow(label); visible {
 					break
 				}
@@ -1119,7 +1119,7 @@ func TestDemoMode(t *testing.T) {
 				t.Helper()
 				for _, info := range tester.AccessAll() {
 					if info.Name == row && info.Bounds.X >= shell.RailWidth && info.Bounds.X < shell.RailWidth+shell.NavWidth && info.Bounds.Y > shell.HeaderHeight {
-						tester.RightClickAt(info.Bounds.X+info.Bounds.W/2, info.Bounds.Y+info.Bounds.H/2)
+						tester.RightClickAt(ui.Point{X: info.Bounds.X + info.Bounds.W/2, Y: info.Bounds.Y + info.Bounds.H/2})
 						return tester.Menu()
 					}
 				}
@@ -1251,13 +1251,22 @@ func TestDemoMode(t *testing.T) {
 				t.Fatalf("the message did not run: %d turns of %d, last %+v", len(idle.Turns), turns, idle.Turns[len(idle.Turns)-1])
 			}
 			r.App.Do("conversation.stop")
+			r.App.Notify()
 			tester.Frame()
 			tester.Frame()
 			if idle.Running() || idle.Turns[turns].Reply.Status != conversation.Cancelled {
 				t.Fatalf("Stop left the demo's turn running %v, status %d", idle.Running(), idle.Turns[turns].Reply.Status)
 			}
 			settle()
-			press(text("chat_retry"))
+			// Scroll the transcript, not the composer overlay, to the stopped turn.
+			tester.Scroll(ui.Point{X: 720, Y: 800}, 0, 1600)
+			tester.Advance(300 * time.Millisecond)
+			if err := tester.Click(text("chat_retry")); err != nil {
+				retry, _ := tester.AccessByRole(ui.RoleButton, text("chat_retry"))
+				editor, _ := tester.AccessByRole(ui.RoleTextField, text("composer"))
+				t.Fatalf("stopped turn's Retry at %v is unreachable (editor %v): %v", retry.Bounds, editor.Bounds, err)
+			}
+			settle()
 			if len(idle.Turns) != turns+1 || idle.Turns[turns].Reply.Status == conversation.Cancelled {
 				t.Fatalf("Retry did not run the demo's turn again: status %d", idle.Turns[turns].Reply.Status)
 			}

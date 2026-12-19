@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package live
 
 import (
@@ -32,11 +30,12 @@ func TestDemoStatisticsContributionIsolation(t *testing.T) {
 	session.Activity.Title = private
 	snapshot.Sessions = []protocol.Session{session}
 	source := &pluginViewTestNode{snapshot: snapshot, bundle: make(chan link.Response, 1), reads: make(chan protocol.Request, 8)}
-	root := pluginViewFixture(t, source)
+	root := pluginWindowFixture(t, source)
 	root.App.Data.Unassigned[0].Title = private
 	live := root.App.Data.Unassigned[0]
 	root.App.Settings.DemoMode = true
-	tester := ui.NewTester(root.App.View, 960, 600)
+	tester := ui.NewTester(func() { root.App.View(ui.Current()) }, 960, 600)
+	defer tester.Close()
 	tester.Frame()
 	demo := slices.Clone(root.App.Data.Unassigned)
 	for _, project := range root.App.Data.Projects {

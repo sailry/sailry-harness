@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package plugins
 
 import (
@@ -7,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 
+	sty "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/icons"
 	"github.com/sailry/sailry-harness/internal/desktop/kit"
@@ -83,7 +82,7 @@ func nativeIconOr(name string, fallback *ui.SVG) *ui.SVG {
 }
 
 func nativeText(view *ui.Context, text string) ui.Element {
-	return ui.Text(view, text).FontSize(kit.RowFont)
+	return ui.Text(text).Style(sty.FontSize(kit.RowFont))
 }
 
 func (binding *NativeBinding) renderHeader(view *ui.Context, element NativeElement, _ func(), _ func(CallbackRef, json.RawMessage)) (ui.Element, error) {
@@ -95,14 +94,14 @@ func (binding *NativeBinding) renderHeader(view *ui.Context, element NativeEleme
 	if len(content) > 2*1024*1024 || !json.Valid([]byte(content)) {
 		// Header content is a projection: a transient invalid update keeps
 		// the last accepted header instead of failing the mounted page.
-		return ui.Box(view).Size(0, 0), nil
+		return ui.Box().Style(sty.Size(0)), nil
 	}
 	binding.state.mu.Lock()
 	changed := !bytes.Equal(binding.state.header, []byte(content))
 	binding.state.mu.Unlock()
 	if changed && binding.Header != nil {
 		if err := binding.Header(json.RawMessage(content)); err != nil {
-			return ui.Box(view).Size(0, 0), nil
+			return ui.Box().Style(sty.Size(0)), nil
 		}
 	}
 	if changed {
@@ -113,7 +112,7 @@ func (binding *NativeBinding) renderHeader(view *ui.Context, element NativeEleme
 	if changed && binding.Invalidate != nil {
 		binding.Invalidate()
 	}
-	return ui.Box(view).Size(0, 0), nil
+	return ui.Box().Style(sty.Size(0)), nil
 }
 
 func (binding *NativeBinding) renderConfiguration(view *ui.Context, element NativeElement, _ func(), _ func(CallbackRef, json.RawMessage)) (ui.Element, error) {
@@ -123,25 +122,27 @@ func (binding *NativeBinding) renderConfiguration(view *ui.Context, element Nati
 	}
 	label := nativeProp(props, "label", "")
 	available := binding.Operations["sailry/forms.openConfiguration"] != nil
-	button := kit.Ghost(view, label, false).Padding(6, 10).Gap(6).
+	button := kit.Ghost(view, label, false).Style(sty.Padding(6, 10), sty.Gap(6)).
 		Disabled(nativeProp(props, "disabled", false) || !available).Children(func() {
-		ui.Icon(view, icons.Settings).Size(16, 16)
-		nativeText(view, label).SingleLine()
+		ui.Icon(icons.Settings).Style(sty.Size(16))
+		nativeText(view, label).Style(sty.SingleLine(true))
 	})
 	button.OnClick(func() { binding.invoke("sailry/forms", "openConfiguration") })
 	return button, nil
 }
 
-func nativeColor(value string) (ui.Color, error) {
+func nativeColor(value string) (sty.Color, error) {
 	var color theme.Color
 	body, _ := json.Marshal(value)
 	if err := json.Unmarshal(body, &color); err != nil {
-		return ui.Color{}, err
+		return sty.Color{}, err
 	}
 	if !color.OK {
-		return ui.Color{}, hostInvalid("invalid native color")
+		return sty.Color{}, hostInvalid("invalid native color")
 	}
-	return color.V, nil
+	// Raw theme colors carry RGBA channels; Style also needs its explicit-set bit.
+	v := color.V
+	return sty.RGBA(v.R, v.G, v.B, float32(v.A)/255), nil
 }
 
 func (binding *NativeBinding) renderCardAction(view *ui.Context, element NativeElement, _ func(), _ func(CallbackRef, json.RawMessage)) (ui.Element, error) {
@@ -154,7 +155,7 @@ func (binding *NativeBinding) renderCardAction(view *ui.Context, element NativeE
 	if nativeProp(props, "primary", false) {
 		button = kit.Primary(view, label, nativeProp(props, "disabled", false))
 	} else {
-		button = kit.Ghost(view, label, false).Disabled(nativeProp(props, "disabled", false)).Padding(6, 10)
+		button = kit.Ghost(view, label, false).Disabled(nativeProp(props, "disabled", false)).Style(sty.Padding(6, 10))
 	}
 	button.Children(func() { nativeText(view, label) })
 	button.OnClick(func() { binding.invoke("sailry/card", "action", identity, props["action"]) })

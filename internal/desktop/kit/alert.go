@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 // Alert is adapted from Lobe MyGo's feedback.Alert
 // (github.com/lobehub/lobe-mygo pkg/feedback/alert.go at 5b3ecde):
 //
@@ -32,18 +30,14 @@
 package kit
 
 import (
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/icons"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
 )
 
-// Alert is an inline message in a tone (MyGo has no alert): the tone's
-// icon and the text on the page's background tinted 5% with the tone's
-// color inside a 1 DIP ring of it at 14%, and action, if any, after the
-// text.
+// Alert is a soft inline status with an optional trailing action.
 func Alert(c *ui.Context, key any, tone Tone, text string, action func()) ui.Element {
-	p := theme.Of(c)
-	accent := tone.color(p)
 	icon := icons.Info
 	switch tone {
 	case Positive:
@@ -53,11 +47,13 @@ func Alert(c *ui.Context, key any, tone Tone, text string, action func()) ui.Ele
 	case Negative:
 		icon = icons.CircleX
 	}
-	return ui.Row(c.Key(key)).FillWidth().Gap(10).AlignItems(ui.Center).Padding(10, 12).Radius(p.Radius).FontSize(14).
-		TextColor(p.Foreground).Background(p.Background.Mix(accent, 0.05)).InsetShadow(0, 0, 0, 1, accent.Alpha(0.14)).
-		Role(ui.RoleStatus).Children(func() {
-		ui.Icon(c, icon).FontSize(16).TextColor(accent).Shrink(0)
-		ui.Text(c, text).LineHeight(20.0 / 14).Grow(1).Shrink(1).MinWidth(0)
+	return ui.Row().Key(key).Role(ui.RoleStatus).Style(s.Width(s.Fill), s.Gap(10), s.Align(s.Center), s.Padding(10, 12), s.FontSize(RowFont), s.Dynamic(func() s.Attr {
+		p := theme.Of(c)
+		accent := tone.color(p)
+		return s.Of(s.Radius(p.Radius), s.TextColor(p.Foreground), s.Background(p.Background.Mix(accent, .05)), s.Shadow(s.BoxShadow{Inset: true, Spread: 1, Color: accent.Alpha(.14)}))
+	})).Children(func() {
+		ui.Icon(icon).Style(s.FontSize(16), s.TextColor(func() s.Color { return tone.color(theme.Of(c)) }), s.Shrink(0))
+		ui.Text(text).Style(s.LineHeight(20.0/RowFont), s.Grow(1), s.Shrink(1), s.MinWidth(0))
 		if action != nil {
 			action()
 		}

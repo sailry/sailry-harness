@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package shell
 
 import (
@@ -13,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/composer"
 	"github.com/sailry/sailry-harness/internal/desktop/conversation"
@@ -20,6 +19,7 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/icons"
 	"github.com/sailry/sailry-harness/internal/desktop/kit"
 	"github.com/sailry/sailry-harness/internal/desktop/preview"
+	"github.com/sailry/sailry-harness/internal/desktop/uitest"
 	"github.com/sailry/sailry-harness/modules/speech/desktop/controls"
 )
 
@@ -43,7 +43,7 @@ func (s *sent) Send(m composer.Message) {
 // composerAlone builds the selected preview conversation's composer by
 // itself in a window of the given width, so its toolbar folds at the
 // composer's own widths (the surface is the window less 48, the toolbar 24
-// less again). prepare changes the state and context of every frame.
+// less again). prepare initializes the mounted state and context.
 func composerAlone(t *testing.T, locale string, width int, prepare func(*composer.State, *composer.Context)) (*ui.Tester, *composer.State, *sent) {
 	t.Helper()
 	a := New(composerFixtureData(t))
@@ -55,16 +55,16 @@ func composerAlone(t *testing.T, locale string, width int, prepare func(*compose
 	stats := conversation.UsageContext(cv.Session.Usage, comp.Chosen(a.Data.Models).Name)
 	comp.Indicator = func(c *ui.Context) { conversation.ContextMeter(c, &comp.Meter, stats) }
 	actions := &sent{}
-	tt := ui.NewTesterWith(func(c *ui.Context) {
+	tt := uitest.New(func(c *ui.Context) {
 		ctx := preview.Composer(a.Data, cv, comp.Worktree)
 		ctx.EndControls = []composer.EndControl{controls.DictationControl()}
 		ctx.Interactions, ctx.Queue = composer.Interactions{}, nil
 		if prepare != nil {
 			prepare(comp, ctx)
 		}
-		ui.Column(c).Fill().Justify(ui.End).Children(func() { composer.View(c, comp, ctx, actions) })
-	}, width, 420, opaque)
-	tt.SetLocale(locale)
+		ui.Column().Style(style.Size(style.Fill), style.Justify(style.End)).Children(func() { composer.View(c, comp, ctx, actions) })
+	}, width, 420, 1, locale, opaque)
+	t.Cleanup(tt.Close)
 	tt.Frame()
 	tt.Frame()
 	return tt, comp, actions
@@ -99,7 +99,7 @@ func noModels(_ *composer.State, ctx *composer.Context) { ctx.Models, ctx.Famili
 func ring(t *testing.T, a *App, tt *ui.Tester) ui.Rect {
 	t.Helper()
 	label := meterName(a, "en")
-	e, ok := tt.Access(label)
+	e, ok := tt.AccessNamed(label)
 	if !ok {
 		t.Fatalf("no context meter %q: %q", label, tt.Texts())
 	}
@@ -119,7 +119,7 @@ func TestContextRingBesideModel(t *testing.T) {
 	a, tt := newTester(t)
 	r := ring(t, a, tt)
 	m := a.Composer(a.Sidebar.Selected).Chosen(a.Data.Models)
-	chip, ok := tt.Access(i18n.In("en", "composer_model_settings") + ": " + m.Name)
+	chip, ok := tt.AccessNamed(i18n.In("en", "composer_model_settings") + ": " + m.Name)
 	if !ok {
 		t.Fatalf("no model chip for %q", m.Name)
 	}
@@ -132,7 +132,7 @@ func TestContextRingBesideModel(t *testing.T) {
 	if r.Y < b.Y+b.H {
 		t.Errorf("the meter at %v is not on the context bar under the chip at %v", r, b)
 	}
-	if send, ok := tt.Access(i18n.In("en", "send")); ok {
+	if send, ok := tt.AccessNamed(i18n.In("en", "send")); ok {
 		if gap := (send.Bounds.X + send.Bounds.W) - (r.X + r.W); gap < -4 || gap > 8 {
 			t.Errorf("the meter ends %v before the send button's end, want the bar's end", gap)
 		}
@@ -176,7 +176,7 @@ func withSession(more func(*composer.State, *composer.Context)) func(*composer.S
 func sessionRing(t *testing.T) {
 	tt, comp, _ := composerAlone(t, "en", 960, withSession(nil))
 	shot(t, tt, "session-ring-960")
-	r, ok := tt.Access(ringHint)
+	r, ok := tt.AccessNamed(ringHint)
 	if !ok {
 		t.Fatalf("no ring %q", ringHint)
 	}
@@ -187,7 +187,7 @@ func sessionRing(t *testing.T) {
 		t.Errorf("ring is %vx%v, want 15x15", r.Bounds.W, r.Bounds.H)
 	}
 	name := i18n.In("en", "composer_model_settings") + ": " + comp.Chosen(preview.Load().Models).Name
-	chip, ok := tt.Access(name)
+	chip, ok := tt.AccessNamed(name)
 	if !ok {
 		t.Fatalf("no model chip %q", name)
 	}
@@ -197,15 +197,15 @@ func sessionRing(t *testing.T) {
 	if mid, row := r.Bounds.Y+r.Bounds.H/2, chip.Bounds.Y+chip.Bounds.H/2; mid != row {
 		t.Errorf("ring centre %v is off the chip's centre %v", mid, row)
 	}
-	mic, ok := tt.Access(i18n.In("en", "dictation_start"))
+	mic, ok := tt.AccessNamed(i18n.In("en", "dictation_start"))
 	if !ok || mic.Bounds.X < chip.Bounds.X+chip.Bounds.W {
 		t.Errorf("the microphone at %v is not after the chip %v", mic.Bounds, chip.Bounds)
 	}
-	tt.ClickAt(r.Bounds.X+r.Bounds.W/2, r.Bounds.Y+r.Bounds.H/2)
+	tt.ClickAt(ui.Point{X: r.Bounds.X + r.Bounds.W/2, Y: r.Bounds.Y + r.Bounds.H/2})
 	tt.Frame()
 	tt.Advance(time.Second)
 	tt.Frame()
-	if chip, _ := tt.Access(name); chip.Expanded {
+	if chip, _ := tt.AccessNamed(name); chip.Expanded {
 		t.Errorf("a click on the ring opened the model controls")
 	}
 	if _, ok := tt.AccessByRole(ui.RoleDialog, ""); ok {
@@ -220,7 +220,7 @@ func sessionRing(t *testing.T) {
 	shot(t, tt, "draft-no-session-no-model-960")
 	tt, _, _ = composerAlone(t, "en", 960, func(s *composer.State, ctx *composer.Context) { s.Indicator = nil })
 	shot(t, tt, "draft-no-session-960")
-	if _, ok := tt.Access(ringHint); ok {
+	if _, ok := tt.AccessNamed(ringHint); ok {
 		t.Errorf("a ring shows without a session")
 	}
 	for _, e := range tt.AccessAll() {
@@ -235,7 +235,7 @@ func sessionRing(t *testing.T) {
 func ringPixels(t *testing.T) {
 	// at reads the ring's line at a clock angle, in turns from the top.
 	at := func(tt *ui.Tester, turn float64) (r, g, b float64) {
-		e, ok := tt.Access(ringHint)
+		e, ok := tt.AccessNamed(ringHint)
 		if !ok {
 			t.Fatalf("no ring %q", ringHint)
 		}
@@ -249,7 +249,7 @@ func ringPixels(t *testing.T) {
 	}
 	// ink is how far a pixel is from the surface the ring is on.
 	ink := func(tt *ui.Tester, turn float64) float64 {
-		e, _ := tt.Access(ringHint)
+		e, _ := tt.AccessNamed(ringHint)
 		bg := tt.Image().RGBAAt(int(e.Bounds.X+7.5)*2, int(e.Bounds.Y+7.5)*2)
 		r, g, b := at(tt, turn)
 		return math.Abs(r-float64(bg.R)) + math.Abs(g-float64(bg.G)) + math.Abs(b-float64(bg.B))
@@ -311,11 +311,11 @@ func ringPixels(t *testing.T) {
 func ringTooltip(t *testing.T) {
 	hover := func(tt *ui.Tester, name string) {
 		t.Helper()
-		e, ok := tt.Access(name)
+		e, ok := tt.AccessNamed(name)
 		if !ok {
 			t.Fatalf("no ring %q", name)
 		}
-		tt.Move(e.Bounds.X+e.Bounds.W/2, e.Bounds.Y+e.Bounds.H/2)
+		tt.MoveTo(ui.Point{X: e.Bounds.X + e.Bounds.W/2, Y: e.Bounds.Y + e.Bounds.H/2})
 		tt.Frame()
 		tt.Advance(2 * time.Second)
 		tt.Frame()
@@ -345,7 +345,7 @@ func ringTooltip(t *testing.T) {
 		if after := shows(); after != before+1 {
 			t.Errorf("%s: %q shows %d times at rest and %d under the pointer, want the tooltip: %q", locale, hint, before, after, tt.Texts())
 		}
-		if e, _ := tt.Access(hint); e.Description != hint && e.Name != hint {
+		if e, _ := tt.AccessNamed(hint); e.Description != hint && e.Name != hint {
 			t.Errorf("%s: the ring is named %q, described %q", locale, e.Name, e.Description)
 		}
 	}
@@ -359,7 +359,7 @@ func ringTooltip(t *testing.T) {
 		})
 		return tt
 	}
-	named, found := alone(composer.Indicator{ID: "context", Hint: "known"}).Access("known")
+	named, found := alone(composer.Indicator{ID: "context", Hint: "known"}).AccessNamed("known")
 	if !found {
 		t.Fatal("no named ring")
 	}
@@ -380,7 +380,7 @@ func ringTooltip(t *testing.T) {
 		t.Error("the unknown ring is not drawn")
 	}
 	rest := slices.Clone(tt.Texts())
-	tt.Move(at.X+at.W/2, at.Y+at.H/2)
+	tt.MoveTo(ui.Point{X: at.X + at.W/2, Y: at.Y + at.H/2})
 	tt.Frame()
 	tt.Advance(2 * time.Second)
 	tt.Frame()
@@ -390,8 +390,7 @@ func ringTooltip(t *testing.T) {
 		t.Errorf("the unknown ring shows a tooltip: %q at rest, %q under the pointer", rest, under)
 	}
 	for _, locale := range []string{"en", "zh-CN"} {
-		a, tt := newTester(t)
-		tt.SetLocale(locale)
+		a, tt := newTesterLocale(t, locale)
 		tt.Frame()
 		tt.Frame()
 		hint := meterName(a, locale)
@@ -422,19 +421,18 @@ func ringFolds(t *testing.T) {
 		t.Errorf("the wide toolbar places the package controls at %v", places)
 	}
 	for _, width := range []int{480, 400} {
-		tt, comp, _ := composerAlone(t, "en", width, recorded)
-		// The first frame is built before the composer knows its width.
 		places = nil
+		tt, comp, _ := composerAlone(t, "en", width, recorded)
 		tt.Frame()
 		if !slices.Contains(places, composer.ControlStart) || !slices.Contains(places, composer.ControlEnd) || slices.Contains(places, composer.ControlMenu) {
 			t.Errorf("%d: the narrow toolbar places the package controls at %v", width, places)
 		}
 		shot(t, tt, fmt.Sprintf("session-ring-%d", width))
-		r, ok := tt.Access(ringHint)
+		r, ok := tt.AccessNamed(ringHint)
 		if !ok {
 			t.Fatalf("%d: no ring", width)
 		}
-		modelBtn, ok := tt.Access(i18n.In("en", "composer_model_settings") + ": " + comp.Chosen(preview.Load().Models).Name)
+		modelBtn, ok := tt.AccessNamed(i18n.In("en", "composer_model_settings") + ": " + comp.Chosen(preview.Load().Models).Name)
 		if !ok {
 			t.Fatalf("%d: no compact model button in toolbar", width)
 		}
@@ -471,7 +469,7 @@ func sendWithoutModel(t *testing.T) {
 		if !ok {
 			t.Fatalf("no send button")
 		}
-		tt.ClickAt(send.Bounds.X+send.Bounds.W/2, send.Bounds.Y+send.Bounds.H/2)
+		tt.ClickAt(ui.Point{X: send.Bounds.X + send.Bounds.W/2, Y: send.Bounds.Y + send.Bounds.H/2})
 		tt.Frame()
 		return send
 	}
@@ -481,7 +479,7 @@ func sendWithoutModel(t *testing.T) {
 		if !ok {
 			t.Fatalf("no draft")
 		}
-		tt.ClickAt(draft.Bounds.X+draft.Bounds.W/2, draft.Bounds.Y+draft.Bounds.H/2)
+		tt.ClickAt(ui.Point{X: draft.Bounds.X + draft.Bounds.W/2, Y: draft.Bounds.Y + draft.Bounds.H/2})
 		tt.Frame()
 		tt.Key(0, ui.KeyEnter)
 		tt.Frame()
@@ -500,6 +498,7 @@ func sendWithoutModel(t *testing.T) {
 		ctx.SelectModel = func() { selected++ }
 	})
 	comp.Draft = "Continue"
+	comp.Refresh()
 	tt.Frame()
 	shot(t, tt, "no-model-draft-960")
 	if send := press(tt); !send.Disabled {
@@ -516,7 +515,7 @@ func sendWithoutModel(t *testing.T) {
 	if !ok || chip.Disabled {
 		t.Fatalf("no enabled Select model chip: %+v", chip)
 	}
-	tt.ClickAt(chip.Bounds.X+chip.Bounds.W/2, chip.Bounds.Y+chip.Bounds.H/2)
+	tt.ClickAt(ui.Point{X: chip.Bounds.X + chip.Bounds.W/2, Y: chip.Bounds.Y + chip.Bounds.H/2})
 	tt.Frame()
 	if selected != 1 {
 		t.Errorf("Select model opened the settings %d times", selected)
@@ -532,6 +531,7 @@ func sendWithoutModel(t *testing.T) {
 
 	tt, comp, actions = composerAlone(t, "en", 960, func(_ *composer.State, ctx *composer.Context) { ctx.SendBlocked = true })
 	comp.Draft = "Continue"
+	comp.Refresh()
 	tt.Frame()
 	if send := press(tt); !send.Disabled {
 		t.Errorf("send is enabled while the owner blocks it")
@@ -543,6 +543,7 @@ func sendWithoutModel(t *testing.T) {
 
 	tt, comp, actions = composerAlone(t, "en", 960, nil)
 	comp.Draft = "Continue"
+	comp.Refresh()
 	tt.Frame()
 	if send := press(tt); send.Disabled {
 		t.Errorf("send is disabled with a draft and a model")
@@ -552,6 +553,7 @@ func sendWithoutModel(t *testing.T) {
 	}
 	// Enter sends the same way and clears the draft the owner let go.
 	comp.Draft = "Again"
+	comp.Refresh()
 	tt.Frame()
 	enter(tt)
 	if len(actions.messages) != 2 || actions.messages[1].Text != "Again" || comp.Draft != "" {
@@ -561,6 +563,7 @@ func sendWithoutModel(t *testing.T) {
 	// Enter as on the button, in the state and in the editor.
 	actions.keep = comp
 	comp.Draft = "Held"
+	comp.Refresh()
 	tt.Frame()
 	enter(tt)
 	tt.Frame()
@@ -604,7 +607,7 @@ func TestUsageInMeter(t *testing.T) {
 		if branch, ok := tt.Find(comp.Worktree); ok && branch.Y+branch.H < meter.Bounds.Y {
 			t.Errorf("%d: the meter at %v is not on the context bar with the branch at %v", width, meter.Bounds, branch)
 		}
-		tt.ClickAt(meter.Bounds.X+meter.Bounds.W/2, meter.Bounds.Y+meter.Bounds.H/2)
+		tt.ClickAt(ui.Point{X: meter.Bounds.X + meter.Bounds.W/2, Y: meter.Bounds.Y + meter.Bounds.H/2})
 		tt.Frame()
 		tt.Advance(time.Second)
 		tt.Frame()
@@ -621,7 +624,7 @@ func TestUsageInMeter(t *testing.T) {
 // prompt: only the composer's capsule says it waits.
 func TestQuestionRowQuiet(t *testing.T) {
 	_, tt := newTester(t)
-	tt.SetSize(760, 820)
+	tt.Resize(760, 820)
 	tt.Frame()
 	tt.Frame()
 	prompt, ok := tt.Find("Keep the 2x3 loader or use Kit's spinner?")
@@ -637,13 +640,14 @@ func TestQuestionRowQuiet(t *testing.T) {
 // popover by itself; closed, it stays closed until another request arrives.
 // The requests a composer first shows with stay behind their capsule.
 func TestApprovalPopoverOpensForArrival(t *testing.T) {
-	var list []composer.Approval
-	tt, _, _ := composerAlone(t, "en", 900, func(_ *composer.State, ctx *composer.Context) {
-		ctx.Interactions.Approvals = list
+	var pending *composer.Interactions
+	tt, comp, _ := composerAlone(t, "en", 900, func(_ *composer.State, ctx *composer.Context) {
+		pending = &ctx.Interactions
 	})
 	shown := func(text string) bool { tt.Frame(); tt.Frame(); return tt.HasText(text) }
 	first := composer.Approval{ID: "one", Title: "Open app", Description: "Notes"}
-	list = []composer.Approval{first}
+	pending.Approvals = []composer.Approval{first}
+	comp.Refresh(composer.InteractionPart)
 	if !shown("Notes") {
 		t.Fatalf("the popover did not open for a request that arrived: %q", tt.Texts())
 	}
@@ -654,15 +658,15 @@ func TestApprovalPopoverOpensForArrival(t *testing.T) {
 	if shown("Notes") {
 		t.Fatal("the popover opened again for the same request")
 	}
-	list = []composer.Approval{first, {ID: "two", Title: "Open app", Description: "Calendar"}}
+	pending.Approvals = []composer.Approval{first, {ID: "two", Title: "Open app", Description: "Calendar"}}
+	comp.Refresh(composer.InteractionPart)
 	if !shown("Calendar") {
 		t.Fatalf("the popover did not open on the second request: %q", tt.Texts())
 	}
 
 	// A composer that first shows with a request waits behind its capsule.
-	list = []composer.Approval{first}
 	tt, _, _ = composerAlone(t, "en", 900, func(_ *composer.State, ctx *composer.Context) {
-		ctx.Interactions.Approvals = list
+		ctx.Interactions.Approvals = []composer.Approval{first}
 	})
 	if shown("Notes") {
 		t.Fatal("the popover opened by itself over a composer just shown")
@@ -672,17 +676,19 @@ func TestApprovalPopoverOpensForArrival(t *testing.T) {
 // A question opens its popover as it arrives, once, as an approval does,
 // and closes the approvals' so one shows at a time.
 func TestQuestionPopoverOpensForArrival(t *testing.T) {
-	var approvals []composer.Approval
-	var question *composer.Ask
-	tt, _, _ := composerAlone(t, "en", 900, func(_ *composer.State, ctx *composer.Context) {
-		ctx.Interactions.Approvals, ctx.Interactions.Question = approvals, question
+	var pending *composer.Interactions
+	tt, comp, _ := composerAlone(t, "en", 900, func(_ *composer.State, ctx *composer.Context) {
+		pending = &ctx.Interactions
 	})
 	shown := func(text string) bool { tt.Frame(); tt.Frame(); return tt.HasText(text) }
-	approvals = []composer.Approval{{ID: "one", Title: "Open app", Description: "Notes"}}
+	pending.Approvals = []composer.Approval{{ID: "one", Title: "Open app", Description: "Notes"}}
+	comp.Refresh(composer.InteractionPart)
 	if !shown("Notes") {
 		t.Fatalf("the approval's popover did not open: %q", tt.Texts())
 	}
-	question = &composer.Ask{ID: "q1", Prompt: "Which scope should the review cover?", Kind: composer.AskChoice, Options: []string{"Staged", "All changes"}}
+	question := &composer.Ask{ID: "q1", Prompt: "Which scope should the review cover?", Kind: composer.AskChoice, Options: []string{"Staged", "All changes"}}
+	pending.Question = question
+	comp.Refresh(composer.InteractionPart)
 	if !shown(question.Prompt) {
 		t.Fatalf("the popover did not open for a question that arrived: %q", tt.Texts())
 	}

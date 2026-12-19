@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package testassembly
 
 import (
@@ -23,7 +21,8 @@ func TestTerminalTranslations(t *testing.T) {
 			state.Host.Draft.Env = nil
 			state.Shells = []preview.Shell{{}}
 			state.Font = ""
-			tester := ui.NewTesterWith(func(view *ui.Context) {
+			tester := ui.NewTesterWith(func() {
+				view := ui.Current()
 				i18n.Bind(view, catalog)
 				theme.Apply(view, "", theme.Dark)
 				terminal(view, state)
@@ -36,8 +35,12 @@ func TestTerminalTranslations(t *testing.T) {
 					t.Errorf("%s did not display %s as %q: %q", language, key, translated, tester.Texts())
 				}
 			}
-			editor := state.TerminalEnvEditor()
-			*editor = settings.TerminalEnvEditor{Open: true, Index: -1}
+			defer tester.Close()
+			add, ok := tester.AccessByRole(ui.RoleButton, catalog.In(language, "settings_add"))
+			if !ok {
+				t.Fatal("missing add button")
+			}
+			tester.ClickAt(ui.Point{X: add.Bounds.X + add.Bounds.W/2, Y: add.Bounds.Y + add.Bounds.H/2})
 			tester.Frame()
 			if title := catalog.In(language, "terminal_environment_add"); !tester.HasText(title) {
 				t.Fatalf("dialog title is not translated: %q", tester.Texts())

@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package botdesktop
 
 import (
@@ -17,41 +15,48 @@ func TestSidebarRowCacheLiveChanges(t *testing.T) {
 	node := protocol.NodeID{1}
 	contact := ContactView{Kind: "bot", Key: "role:one", Name: "One", Node: node}
 	connected := true
-	p := &controller{cfg: defaultConfig(), contacts: []ContactView{contact}, selectedKey: contact.Key,
+	p := &controller{revision: ui.NewSignal(uint64(0)), cfg: defaultConfig(), contacts: []ContactView{contact}, selectedKey: contact.Key,
 		services: viewapi.Services{Node: node, Connected: func() bool { return connected }}}
 	var row shell.SidebarSectionRow
 	cat := i18n.New(Locales)
 	tt := uitest.Fast(func(c *ui.Context) {
 		i18n.Bind(c, cat)
-		row = p.sidebarSections(c)[0].Rows[0]
+		ui.Dynamic(func() { row = p.sidebarSections(c)[0].Rows[0] })
 	}, 320, 520, "en")
+	t.Cleanup(tt.Close)
 	before := row
+	p.publish()
 	tt.Frame()
 	if !row.Selected || row.Collapsible || len(row.Children) != 0 || len(row.Menu) == 0 || &row.Menu[0] != &before.Menu[0] {
 		t.Fatalf("expected a cached flat contact: %+v", row)
 	}
 	p.contacts[0].Name = "Renamed"
 	p.selectedKey = ""
+	p.publish()
 	tt.Frame()
 	if row.Selected || row.Title != "Renamed" || before.Title != "One" {
 		t.Fatal("name or selection was stale")
 	}
 	p.contacts[0].Pinned = true
+	p.publish()
 	tt.Frame()
 	if row.Menu[0].Label != cat.In("en", "bot_contact_unpin") {
 		t.Fatal("pin state lost")
 	}
 	tt.SetLocale("zh-CN")
+	p.publish()
 	tt.Frame()
 	if row.Menu[0].Label != cat.In("zh-CN", "bot_contact_unpin") {
 		t.Fatal("old locale menu")
 	}
 	p.contacts[0].Node = protocol.NodeID{2}
+	p.publish()
 	tt.Frame()
 	if row.Key == before.Key {
 		t.Fatal("row kept previous node identity")
 	}
 	connected = false
+	p.publish()
 	tt.Frame()
 	if len(row.Menu) != 0 {
 		t.Fatal("offline contact kept its menu")

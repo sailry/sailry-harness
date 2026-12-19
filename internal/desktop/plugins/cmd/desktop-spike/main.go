@@ -1,4 +1,4 @@
-//go:build integration && !mygo1
+//go:build integration
 
 package main
 
@@ -16,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/jonboulle/clockwork"
 	"github.com/sailry/sailry-harness/internal/desktop/conversation"
@@ -290,10 +291,12 @@ func render(ctx context.Context, info protocol.PluginInfo, bundle protocol.Plugi
 		return report, err
 	}
 	var renderErr error
-	tester := ui.NewTester(func(context *ui.Context) {
+	tester := ui.NewTester(func() {
+		context := ui.Current()
 		theme.Apply(context, "", theme.Light)
 		_, renderErr = mounted.Render(context)
 	}, 1280, 820)
+	defer tester.Close()
 	tester.Frame()
 	if renderErr != nil {
 		return report, renderErr
@@ -385,13 +388,13 @@ func fixtureSurfaces(scope protocol.PluginContext) []desktop.NativeComponent {
 			if props.Terminal != nil {
 				return ui.Element{}, errors.New("the entry fixture has no attached terminal")
 			}
-			return ui.Box(view), nil
+			return ui.Box(), nil
 		}},
 		{Module: "sailry", Export: "Conversation", Render: func(view *ui.Context, _ desktop.NativeElement, _ func(), _ func(desktop.CallbackRef, json.RawMessage)) (ui.Element, error) {
 			if scope.Session == nil {
 				return ui.Element{}, errors.New("the entry fixture has no captured conversation")
 			}
-			result := ui.Column(view).Grow(1).MinHeight(0).Children(func() {
+			result := ui.Column().Style(s.Grow(1), s.MinHeight(0)).Children(func() {
 				conversation.View(view, messages, scope.Session.String(), nil, &conversation.Session{}, actions)
 				conversation.Navigation(view, messages)
 			})

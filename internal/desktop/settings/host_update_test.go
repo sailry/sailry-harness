@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package settings
 
 import (
@@ -7,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/kit"
@@ -15,6 +14,7 @@ import (
 )
 
 type hostUpdateFixture struct {
+	model                  *Model
 	row                    HostUpdateRow
 	view                   *ui.Tester
 	calls, checks, prompts int
@@ -30,6 +30,7 @@ func newHostUpdateFixture(t *testing.T, row HostUpdateRow) *hostUpdateFixture {
 		{ID: "local", Execution: true, Local: true}, {ID: "phone"}, {ID: "controller", Controller: true, Execution: true},
 		{ID: id, Execution: true, Online: true, Name: "Builder", Version: "1.0"},
 	}}
+	f.model = m
 	m.ConnectionActions = &ConnectionActions{
 		HostUpdate: func(key string) HostUpdateRow {
 			if key != id {
@@ -45,16 +46,17 @@ func newHostUpdateFixture(t *testing.T, row HostUpdateRow) *hostUpdateFixture {
 		},
 		CheckHosts: func() { f.checks++ },
 	}
-	f.view = ui.NewTester(func(c *ui.Context) {
+	f.view = ui.NewTester(func() {
+		c := ui.Current()
 		theme.Apply(c, "", theme.Light)
 		kit.BindConfirmations(c, func(prompt kit.Confirmation, answer func(int)) {
 			f.prompts++
 			f.prompt, f.answer = prompt, answer
 		})
-		ui.Column(c).Fill().Center().Children(func() {
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
 			m.CheckHostsButton(c)
 			for _, d := range m.Devices {
-				f.version = m.HostUpdateVersion(c, d)
+				ui.Effect(func() { m.observe(); f.version = m.HostUpdateVersion(c, d) })
 				m.HostUpdateButton(c, d)
 			}
 		})
@@ -144,7 +146,7 @@ func TestHostUpdateDirectAndDisabled(t *testing.T) {
 			t.Fatalf("%s: not disabled: %+v", phase, b)
 		}
 		if phase == "unsupported" {
-			f.view.Move(b.Bounds.X+12, b.Bounds.Y+12)
+			f.view.MoveTo(ui.Point{X: b.Bounds.X + 12, Y: b.Bounds.Y + 12})
 			f.view.Frame()
 			f.view.Advance(time.Second)
 			f.view.Frame()
@@ -163,29 +165,31 @@ func TestHostUpdateDirectAndDisabled(t *testing.T) {
 func TestHostUpdateStatusAndCheckAll(t *testing.T) {
 	f := newHostUpdateFixture(t, HostUpdateRow{})
 	label := i18n.In("en", "live_update_idle")
-	if _, ok := f.view.Access(label); ok {
+	if _, ok := f.view.AccessNamed(label); ok {
 		t.Fatal("empty phase exposed an update action")
 	}
 	f.row = HostUpdateRow{Phase: "success"}
+	f.model.Refresh()
 	f.view.Frame()
 	f.click(t, "host_update_check_all")
 	if f.checks != 1 || f.calls != 0 {
 		t.Fatal("check all did not stay separate")
 	}
-	b, _ := f.view.Access(label)
+	b, _ := f.view.AccessNamed(label)
 	if !strings.Contains(b.Description, i18n.In("en", "host_updated")) {
 		t.Fatal(b.Description)
 	}
 	f.view.Advance(4 * time.Second)
 	f.view.Frame()
-	b, _ = f.view.Access(label)
+	b, _ = f.view.AccessNamed(label)
 	if !strings.Contains(b.Description, i18n.In("en", "live_update_current")) {
 		t.Fatal(b.Description)
 	}
 	for _, key := range []string{"host_update_verify_failed", "host_update_activity_unknown", "host_update_target_changed", "host_update_unsupported", "live_update_failed"} {
 		f.row = HostUpdateRow{Phase: "failed", Error: key}
+		f.model.Refresh()
 		f.view.Frame()
-		b, _ = f.view.Access(label)
+		b, _ = f.view.AccessNamed(label)
 		if !strings.Contains(b.Description, i18n.In("en", key)) || strings.Contains(b.Description, key) {
 			t.Fatalf("%s: %s", key, b.Description)
 		}

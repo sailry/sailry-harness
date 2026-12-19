@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package live
 
 import (
@@ -7,6 +5,7 @@ import (
 	"slices"
 	"strings"
 
+	sty "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/composer"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
@@ -23,7 +22,7 @@ type pluginControlPresentation struct {
 	key      plugins.ContributionKey
 	open     bool
 	header   bool
-	shown    bool
+	visits   int
 	query    string
 	previous string
 	selected int
@@ -370,7 +369,7 @@ func (r *Runtime) pluginIndicators(registry *plugins.Registry) []composer.Indica
 		if entry.Declaration.Handler != nil {
 			ring.Open, ring.Disabled = indicator.Open, !entry.State.Enabled
 			ring.Panel = func(view *ui.Context) {
-				ui.Column(view).Width(320).Padding(8).Children(func() { r.renderPluginContribution(view, entry.Key) })
+				ui.Column().Style(sty.Width(320), sty.Padding(8)).Children(func() { r.renderPluginContribution(view, entry.Key) })
 			}
 			ring.Toggle = func(open bool) { r.invokePluginControl(registry, entry.Key, "change", open) }
 		}
@@ -387,26 +386,31 @@ func (r *Runtime) pluginIndicators(registry *plugins.Registry) []composer.Indica
 // footer slots are not controls: their figures are the context bar's
 // (projectPluginMetrics).
 func (r *Runtime) renderPluginControls(view *ui.Context, registry *plugins.Registry, slot protocol.PluginUiSlot, place composer.ControlPlace) {
-	for _, entry := range registry.Entries(slot) {
+	root := r.localRuntime()
+	root.holdPluginRegistry(registry)
+	ui.For(func() []plugins.ContributionEntry {
+		root.App.Observe()
+		return registry.Entries(slot)
+	}, func(entry plugins.ContributionEntry) string { return pluginControlIdentity(entry.Key) }, func(entry plugins.ContributionEntry) {
 		if r.legacyPluginControlReplaced(entry.Key.Package, entry.Declaration) {
-			continue
+			return
 		}
 		kind := entry.Declaration.Kind
 		switch slot {
 		case protocol.PluginUiSlotComposer:
 			end := entry.Declaration.Align == protocol.PluginUiAlignEnd
 			if kind == "indicator" || place != composer.ControlMenu && end != (place == composer.ControlEnd) {
-				continue
+				return
 			}
 		case protocol.PluginUiSlotHeader:
 			if kind == "indicator" || kind == "metric" {
-				continue
+				return
 			}
 		case protocol.PluginUiSlotStatistics, protocol.PluginUiSlotFooter:
-			continue
+			return
 		}
-		r.renderPluginControl(view.Key(pluginControlIdentity(entry.Key)), registry, entry, place == composer.ControlMenu)
-	}
+		r.renderPluginControl(view, registry, entry, place == composer.ControlMenu)
+	})
 }
 
 // renderPluginControl is one control: in the header Kit's icon button at the
@@ -423,7 +427,13 @@ func (r *Runtime) renderPluginControl(view *ui.Context, registry *plugins.Regist
 		state = &pluginControlPresentation{key: entry.Key, header: entry.Declaration.Slot == protocol.PluginUiSlotHeader}
 		r.pluginControls[identity] = state
 	}
-	state.shown = true
+	state.visits++
+	ui.OnCleanup(func() {
+		state.visits--
+		if state.visits == 0 && state.header {
+			state.open = false
+		}
+	})
 	label, icon := pluginEntryLabel(entry, view.Locale()), pluginEntryIcon(entry)
 	palette := theme.Of(view)
 	selected := false
@@ -431,12 +441,12 @@ func (r *Runtime) renderPluginControl(view *ui.Context, registry *plugins.Regist
 	header := entry.Declaration.Slot == protocol.PluginUiSlotHeader
 	if entry.Retry {
 		if header {
-			kit.IconButton(view.Key(identity+"/retry"), icons.RotateCw, label+" · "+i18n.T(view, "plugins_retry"), shell.HeaderButton, false).
+			kit.IconButton(view, icons.RotateCw, label+" "+i18n.T(view, "plugins_retry"), shell.HeaderButton, false).Key(identity + "/retry").
 				OnClick(func() { r.retryPluginContribution(entry.Key) })
 			return
 		}
 		kit.Ghost(view, label, false).Disabled(true)
-		kit.IconButton(view.Key(identity+"/retry"), icons.RotateCw, i18n.T(view, "plugins_retry"), 28, false).
+		kit.IconButton(view, icons.RotateCw, i18n.T(view, "plugins_retry"), 28, false).Key(identity + "/retry").
 			OnClick(func() { r.retryPluginContribution(entry.Key) })
 		return
 	}
@@ -466,9 +476,9 @@ func (r *Runtime) renderPluginControl(view *ui.Context, registry *plugins.Regist
 				if entry.State.Loading {
 					kit.Busy(view)
 				} else {
-					ui.Icon(view, icon).FontSize(16)
+					ui.Icon(icon).Style(sty.FontSize(16))
 				}
-				ui.Text(view, label).FontSize(kit.RowFont)
+				ui.Text(label).Style(sty.FontSize(kit.RowFont))
 			})
 			return
 		}
@@ -477,18 +487,17 @@ func (r *Runtime) renderPluginControl(view *ui.Context, registry *plugins.Regist
 			composer.ContextButton(view, button, icon, label, selected, entry.Declaration.Kind == "select" || entry.Declaration.Kind == "menu")
 			return
 		}
-		kit.GhostLook(view, button, selected).Label(label).
-			Height(32).PaddingX(12).Gap(6).Radius(16).TextColor(palette.Foreground).
+		kit.GhostLook(view, button, selected).Label(label).Style(sty.Height(32), sty.PaddingX(12), sty.Gap(6), sty.Radius(16), sty.TextColor(palette.Foreground)).
 			Children(func() {
 				if entry.State.Loading {
 					kit.Busy(view)
 				} else if entry.Declaration.Kind == "indicator" {
 					kit.Ring(view, indicatorPercent(indicator), indicator.Loading, indicatorTone(indicator), label)
 				} else {
-					ui.Icon(view, icon).FontSize(16)
+					ui.Icon(icon).Style(sty.FontSize(16))
 				}
 				if entry.Declaration.Slot != "model" && entry.Declaration.Kind != "indicator" {
-					ui.Text(view, label).FontSize(kit.RowFont).SingleLine()
+					ui.Text(label).Style(sty.FontSize(kit.RowFont), sty.SingleLine(true))
 				}
 			})
 		if entry.Declaration.Slot == "model" || entry.Declaration.Kind == "indicator" {
@@ -499,17 +508,13 @@ func (r *Runtime) renderPluginControl(view *ui.Context, registry *plugins.Regist
 	case "select", "menu":
 		kit.MenuButton(view, identity, look, func(menu *kit.Menu) {
 			r.pluginChoiceMenu(view, menu, registry, entry, pluginEntryChoices(entry), entry.State.Enabled)
-		}, kit.MenuOptions{At: ui.AnchorTopStart, Self: ui.AnchorBottomStart, MaxHeight: 360})
+		}, kit.MenuOptions{At: sty.AnchorTopStart, Self: sty.AnchorBottomStart, MaxHeight: 360})
 	case "picker":
-		button := ui.ButtonBase(view)
+		button := ui.ButtonBase().Key(identity)
 		look(button)
-		button.OnClick(func() {
-			state.open, state.query, state.previous, state.selected = true, "", "", 0
-			r.invokePluginControl(registry, entry.Key, "search", "")
-		})
-		r.pluginChoicePicker(view, registry, entry, state)
+		r.pluginChoicePicker(view, button, registry, entry, state)
 	case "popover", "indicator":
-		button := ui.ButtonBase(view)
+		button := ui.ButtonBase().Key(identity)
 		if header && entry.Declaration.Kind == "popover" {
 			// The header's popover is the window's to open and close
 			// (plugins/contributions/header.rs): the package draws the panel
@@ -525,45 +530,42 @@ func (r *Runtime) renderPluginControl(view *ui.Context, registry *plugins.Regist
 			if entry.Declaration.Handler == nil {
 				return
 			}
-			button.HasPopup(ui.PopupDialog).Expanded(state.open).OnClick(func() { state.open = !state.open })
-			width, height := view.Size()
-			panel := kit.Popover(view, button, &state.open, func() {
-				ui.Scroll(view.Key("panel")).FillWidth().MaxHeight(max(height-pluginHeaderPanelRoom, pluginHeaderPanelLeast)).Children(func() {
-					r.renderPluginContribution(view, entry.Key)
-				})
-			})
-			if panel != (ui.Element{}) {
-				declared := float32(pluginHeaderPanelWidth)
-				if entry.Declaration.Width != nil {
-					declared = float32(*entry.Declaration.Width)
-				}
-				panel.AttachTo(button, ui.AnchorBottomEnd, ui.AnchorTopEnd).Padding(0).
-					Width(max(min(declared, width-pluginHeaderPanelMargin), pluginHeaderPanelLeast))
+			open := ui.NewSignal(state.open)
+			ui.Watch(open.Get, func(v, _ bool) { state.open = v })
+			button.HasPopup(ui.PopupDialog).Expanded(open).OnClick(func() { open.Set(!open.Peek()) })
+			size := view.Size()
+			declared := float32(pluginHeaderPanelWidth)
+			if entry.Declaration.Width != nil {
+				declared = float32(*entry.Declaration.Width)
 			}
+			kit.Popover(view, button, open, func(panel ui.Element) {
+				panel.Style(sty.Padding(0), sty.Width(func() float32 {
+					return max(min(declared, size.Get().Width-pluginHeaderPanelMargin), pluginHeaderPanelLeast)
+				}))
+				ui.ScrollView().Key("panel").Style(sty.Width(sty.Fill), sty.MaxHeight(func() float32 { return max(size.Get().Height-pluginHeaderPanelRoom, pluginHeaderPanelLeast) })).Children(func() { r.renderPluginContribution(view, entry.Key) })
+			}, ui.Placement{Side: ui.SideBottom, Align: sty.End})
 			return
 		}
 		look(button)
 		if entry.Declaration.Handler == nil {
 			return
 		}
-		state.open = selected
-		button.HasPopup(ui.PopupDialog).OnClick(func() {
-			r.invokePluginControl(registry, entry.Key, "change", !state.open)
-		})
-		wasOpen := state.open
-		panel := kit.Popover(view, button, &state.open, func() {
+		open := ui.NewSignal(selected)
+		button.HasPopup(ui.PopupDialog).Expanded(open).OnClick(func() { r.invokePluginControl(registry, entry.Key, "change", !open.Peek()) })
+		placement := ui.Placement{Side: ui.SideTop, Align: sty.Start}
+		if header {
+			placement = ui.Placement{Side: ui.SideBottom, Align: sty.End}
+		}
+		kit.Popover(view, button, open, func(panel ui.Element) {
+			panel.Style(sty.Width(320), sty.Padding(12))
 			r.renderPluginContribution(view, entry.Key)
-		})
-		if panel != (ui.Element{}) {
-			if header {
-				panel.AttachTo(button, ui.AnchorBottomEnd, ui.AnchorTopEnd).Width(320).Padding(12)
-			} else {
-				panel.AttachTo(button, ui.AnchorTopStart, ui.AnchorBottomStart).Width(320).Padding(12)
+		}, placement)
+		ui.Watch(open.Get, func(v, was bool) {
+			state.open = v
+			if was && !v {
+				r.invokePluginControl(registry, entry.Key, "change", false)
 			}
-		}
-		if wasOpen && !state.open {
-			r.invokePluginControl(registry, entry.Key, "change", false)
-		}
+		})
 	case "metric":
 		value := string(entry.State.Value)
 		if value == "null" || value == "" {
@@ -574,9 +576,9 @@ func (r *Runtime) renderPluginControl(view *ui.Context, registry *plugins.Regist
 				value = text
 			}
 		}
-		kit.Tooltip(view, ui.Text(view, value).FontSize(kit.CaptionFont).TextColor(palette.MutedForeground), label)
+		kit.Tooltip(view, ui.Text(value).Style(sty.FontSize(kit.CaptionFont), sty.TextColor(palette.MutedForeground)), label)
 	default:
-		button := ui.ButtonBase(view)
+		button := ui.ButtonBase().Key(identity)
 		look(button)
 		button.OnClick(func() {
 			if entry.Declaration.Kind == "toggle" {
@@ -590,10 +592,9 @@ func (r *Runtime) renderPluginControl(view *ui.Context, registry *plugins.Regist
 
 func (r *Runtime) pluginControlsAfterFrame() {
 	for identity, presentation := range r.pluginControls {
-		if presentation.header && !presentation.shown {
-			presentation.open = false
+		if presentation.visits > 0 {
+			continue
 		}
-		presentation.shown = false
 		if owner, _ := r.pluginContribution(presentation.key); owner == nil {
 			delete(r.pluginControls, identity)
 		}
@@ -612,7 +613,7 @@ func (r *Runtime) pluginChoiceMenu(view *ui.Context, menu *kit.Menu, registry *p
 					menu.Separator()
 				}
 				group = label
-				menu.Item(label).Disabled(true).Chosen()
+				menu.Item(label).Disabled(true)
 			}
 		}
 		label := pluginLabel(choice.Label, view.Locale())
@@ -637,37 +638,55 @@ func (r *Runtime) pluginChoiceMenu(view *ui.Context, menu *kit.Menu, registry *p
 	}
 }
 
-func (r *Runtime) pluginChoicePicker(view *ui.Context, registry *plugins.Registry, entry plugins.ContributionEntry, state *pluginControlPresentation) {
-	if !state.open {
-		return
+func (r *Runtime) pluginChoicePicker(view *ui.Context, button ui.Element, registry *plugins.Registry, entry plugins.ContributionEntry, state *pluginControlPresentation) {
+	open := ui.NewSignal(state.open)
+	query := ui.NewSignal(state.query)
+	selected := ui.NewSignal(state.selected)
+	ui.Watch(open.Get, func(v, _ bool) { state.open = v })
+	ui.Watch(selected.Get, func(v, _ int) { state.selected = v })
+	ui.Watch(query.Get, func(v, _ string) {
+		state.query = v
+		if open.Peek() && state.previous != v {
+			state.previous = v
+			r.invokePluginControl(registry, entry.Key, "search", v)
+		}
+	})
+	button.OnClick(func() {
+		state.previous = ""
+		query.Set("")
+		selected.Set(0)
+		open.Set(true)
+		r.invokePluginControl(registry, entry.Key, "search", "")
+	})
+	items := func() []kit.CommandItem {
+		var items []kit.CommandItem
+		search := strings.ToLower(query.Get())
+		for _, choice := range pluginEntryChoices(entry) {
+			label := pluginLabel(choice.Label, view.Locale())
+			if !strings.Contains(strings.ToLower(label), search) {
+				continue
+			}
+			item := kit.CommandItem{ID: choice.ID, Label: label, Disabled: !entry.State.Enabled || !choice.Enabled}
+			if choice.Description != nil {
+				item.Detail = pluginLabel(*choice.Description, view.Locale())
+			}
+			if choice.Group != nil {
+				item.Group = pluginLabel(*choice.Group, view.Locale())
+			}
+			if choice.Icon != nil {
+				item.Icon, _ = icons.Plugin(*choice.Icon)
+			}
+			items = append(items, item)
+		}
+		return items
 	}
-	var items []kit.CommandItem
-	for _, choice := range pluginEntryChoices(entry) {
-		label := pluginLabel(choice.Label, view.Locale())
-		if !strings.Contains(strings.ToLower(label), strings.ToLower(state.query)) {
-			continue
+	kit.Command(view, pluginControlIdentity(entry.Key), open, query, selected, items, kit.CommandProps{Placeholder: i18n.T(view, "connection_search"), Empty: i18n.T(view, "connection_search_empty")}, func(index int) {
+		choices := items()
+		if index >= 0 && index < len(choices) {
+			open.Set(false)
+			r.invokePluginControl(registry, entry.Key, "change", choices[index].ID)
 		}
-		item := kit.CommandItem{ID: choice.ID, Label: label, Disabled: !entry.State.Enabled || !choice.Enabled}
-		if choice.Description != nil {
-			item.Detail = pluginLabel(*choice.Description, view.Locale())
-		}
-		if choice.Group != nil {
-			item.Group = pluginLabel(*choice.Group, view.Locale())
-		}
-		if choice.Icon != nil {
-			item.Icon, _ = icons.Plugin(*choice.Icon)
-		}
-		items = append(items, item)
-	}
-	kit.Command(view, "plugin-picker", &state.open, &state.query, &state.selected, items,
-		kit.CommandProps{Placeholder: i18n.T(view, "connection_search"), Empty: i18n.T(view, "connection_search_empty")}, func(index int) {
-			r.invokePluginControl(registry, entry.Key, "change", items[index].ID)
-			state.open = false
-		})
-	if state.query != state.previous {
-		state.previous = state.query
-		r.invokePluginControl(registry, entry.Key, "search", state.query)
-	}
+	})
 }
 
 // indicatorHint is a published indicator's tooltip. One without a measure

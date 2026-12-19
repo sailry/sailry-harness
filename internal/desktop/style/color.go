@@ -1,5 +1,3 @@
-//go:build mygo1
-
 // Package style exposes MyGo's native color types while desktop packages
 // move to the style package one at a time. No conversion or copying is needed.
 package style

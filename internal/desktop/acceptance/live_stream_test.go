@@ -1,10 +1,10 @@
-//go:build !mygo1
-
 package acceptance
 
 import (
 	"testing"
+	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/conversation"
 	"github.com/sailry/sailry-harness/internal/desktop/kit"
@@ -24,9 +24,12 @@ func TestLiveStreamSamplesEveryPaintedFrameDuringSettle(t *testing.T) {
 	w := &liveWindow{window: &window{ctx: t.Context(), app: shell.NewLive(&viewmodel.Data{Unassigned: []*viewmodel.Conversation{cv}, Workspace: &viewmodel.Workspace{}})},
 		session: protocol.Session{ID: session}, input: input}
 	w.app.Effects, w.app.NavOpen, w.app.Sidebar.Selected = false, false, cv.ID
-	phase, enabled := 0, false
-	w.tester = ui.NewTesterWith(func(c *ui.Context) {
-		if enabled {
+	phase := -1
+	var start func()
+	w.tester = ui.NewTesterWith(func() {
+		c := ui.Current()
+		advance := func() {
+			phase++
 			status := conversation.Running
 			if phase == 2 {
 				status = conversation.Completed
@@ -35,24 +38,23 @@ func TestLiveStreamSamplesEveryPaintedFrameDuringSettle(t *testing.T) {
 				Blocks: []conversation.Block{{Kind: conversation.TextBlock, Text: []string{first, grown, final}[phase]}}}}}
 		}
 		w.view(c)
-		if enabled && phase < 2 {
-			// Advance only after this frame paints. Multiple build passes must
-			// not skip a fixture sample; one Frame() settles all three paints.
-			advanced := false
-			ui.Box(c.Key("advance-stream-fixture")).Absolute().Left(0).Top(0).Size(1, 1).DrawOver(func(*ui.Painter, ui.Rect) {
-				if !advanced {
-					advanced = true
-					phase++
-					c.Invalidate()
-				}
-			})
-		}
+		ui.AfterFrame(func() {
+			if phase >= 0 && phase < 2 {
+				advance()
+				w.app.NotifySession(cv.ID)
+			}
+		})
+		start = advance
 	}, 1280, 820, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true, ReduceMotion: true}})
 	w.tester.SetLocale("en")
-	w.stream, enabled = &liveStreamSamples{}, true
-	w.tester.Frame()
+	defer w.tester.Close()
+	w.stream = &liveStreamSamples{}
+	start()
+	w.app.NotifySession(cv.ID)
+	// One Advance settles all requested paints; Frame paints just once in 1.0.
+	w.tester.Advance(64 * time.Millisecond)
 	if phase != 2 || cv.Turns[0].Reply.Status != conversation.Completed || !w.tester.HasText(final) {
-		t.Fatal("the fixture did not settle to its rendered terminal reply in one Frame call")
+		t.Fatal("the fixture did not settle to its rendered terminal reply in one Advance call")
 	}
 	if _, shown := w.tester.Find(first); shown {
 		t.Fatal("the settled frame still contains the first active sample")
@@ -81,36 +83,41 @@ func TestLiveStreamSamplesRequireVisibleActiveReplyGrowth(t *testing.T) {
 			if fixture == "wrong_turn" {
 				w.turn = protocol.TurnID{8}
 			}
-			text := first
-			w.tester = ui.NewTester(func(c *ui.Context) {
+			text := ui.NewSignal("")
+			w.tester = ui.NewTester(func() {
+				c := ui.Current()
 				theme.Apply(c, "", theme.Light)
-				user, status := input, conversation.Running
-				if fixture == "wrong_input" {
-					user = "Another input"
-				}
-				if fixture == "terminal_only" {
-					status = conversation.Completed
-				}
-				cv.Turns = []conversation.Turn{{ID: turn.String(), User: user, Reply: conversation.Reply{Status: status,
-					Blocks: []conversation.Block{{Kind: conversation.TextBlock, Text: text}}}}}
-				ui.Column(c).Fill().Role(ui.RoleLog).Children(func() {
-					ui.Text(c, input)
-					rendered := text
-					if fixture == "projection_only" {
-						rendered = first
+				ui.DynamicOn(text.Get, func(text string) {
+					user, status := input, conversation.Running
+					if fixture == "wrong_input" {
+						user = "Another input"
 					}
-					if fixture == "clipped" {
-						ui.Column(c).Height(1).Clip().Children(func() { kit.Markdown(c, rendered, kit.MarkdownProps{}) })
-					} else if fixture != "prompt_only" {
-						kit.Markdown(c, rendered, kit.MarkdownProps{})
+					if fixture == "terminal_only" {
+						status = conversation.Completed
 					}
+					cv.Turns = []conversation.Turn{{ID: turn.String(), User: user, Reply: conversation.Reply{Status: status,
+						Blocks: []conversation.Block{{Kind: conversation.TextBlock, Text: text}}}}}
+					ui.Column().Style(style.Size(style.Fill)).Role(ui.RoleLog).Children(func() {
+						ui.Text(input)
+						rendered := text
+						if fixture == "projection_only" {
+							rendered = first
+						}
+						if fixture == "clipped" {
+							ui.Column().Style(style.Height(1), style.Overflow(style.Clip)).Children(func() { kit.Markdown(c, rendered, kit.MarkdownProps{}) })
+						} else if fixture != "prompt_only" {
+							kit.Markdown(c, rendered, kit.MarkdownProps{})
+						}
+					})
 				})
 				w.observeStreamFrame(c)
 			}, 600, 400)
+			defer w.tester.Close()
 			w.stream = &liveStreamSamples{}
+			text.Set(first)
 			w.tester.Frame()
 			if fixture != "unchanged" {
-				text = grown
+				text.Set(grown)
 			}
 			w.tester.Frame()
 			grew := w.stream.first > 0 && w.stream.last > w.stream.first

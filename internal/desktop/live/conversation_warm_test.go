@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package live
 
 import (
@@ -39,25 +37,35 @@ func TestConversationWarmTabAndSplit(t *testing.T) {
 		selected := a
 		mounted := []protocol.SessionID{a}
 		tt := uitest.Fast(func(c *ui.Context) {
-			r.beginConversationFrame()
-			for _, id := range mounted {
-				cv := r.App.Data.Find(id.String())
-				r.conversation(c, cv, r.App.Composer(cv.ID))
+			project := func() {
+				r.beginConversationFrame()
+				for _, id := range mounted {
+					cv := r.App.Data.Find(id.String())
+					r.conversation(c, cv, r.App.Composer(cv.ID))
+				}
+				r.finishFrame()
+				r.finishConversationFrame()
 			}
-			r.finishFrame()
-			r.finishConversationFrame()
+			r.App.OnSession(a.String(), project)
+			r.App.OnSession(b.String(), project)
+			r.App.OnSession(d.String(), project)
+			project()
 		}, 800, 450, "en")
+		defer tt.Close()
 		open := func(id protocol.SessionID) {
 			selected = id
 			r.App.OpenConversation(id.String())
 			mounted = []protocol.SessionID{selected}
+			r.App.NotifySession(selected.String())
 			tt.Frame()
 		}
 		settle := func() {
 			t.Helper()
 			synctest.Wait()
+			r.App.NotifySession(selected.String())
 			tt.Frame()
 			synctest.Wait()
+			r.App.NotifySession(selected.String())
 			tt.Frame()
 			cv := r.App.Data.Find(selected.String())
 			if cv.Session.Loading || len(cv.Turns) != 1 || cv.Turns[0].User != selected.String() {
@@ -74,6 +82,7 @@ func TestConversationWarmTabAndSplit(t *testing.T) {
 		r.App.OpenConversation(b.String())
 		mounted = []protocol.SessionID{a, b}
 		selected = b
+		r.App.NotifySession(selected.String())
 		tt.Frame()
 		settle()
 		<-r.conversationLane
@@ -92,12 +101,14 @@ func TestConversationWarmTabAndSplit(t *testing.T) {
 			t.Fatal("did not bound idle subscriptions")
 		}
 		r.App.Data.Find(a.String()).Offline = true
+		r.App.NotifySession(selected.String())
 		tt.Frame()
 		synctest.Wait()
 		if _, ok := controller.Conversation(a); ok || r.conversationFeeds[a] != nil || len(r.App.Data.Find(a.String()).Turns) > 0 {
 			t.Fatal("offline tab retained data")
 		}
 		mounted = nil
+		r.App.NotifySession(selected.String())
 		tt.Frame()
 		synctest.Wait()
 		if len(r.conversationFeeds) != 0 {

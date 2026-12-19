@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package conversation_test
 
 import (
@@ -14,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	st "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/conversation"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
@@ -77,6 +76,7 @@ func TestTextRules(t *testing.T) {
 
 // recorder keeps the transcript's actions.
 type recorder struct {
+	notify func()
 	noActions
 	opened []conversation.File
 	older  int
@@ -90,6 +90,9 @@ type recorder struct {
 }
 
 func (r *recorder) Edit(turn string) {
+	if r.notify != nil {
+		defer r.notify()
+	}
 	r.edits++
 	for i := range r.turns {
 		if r.turns[i].ID == turn {
@@ -98,6 +101,9 @@ func (r *recorder) Edit(turn string) {
 	}
 }
 func (r *recorder) CancelEdit(turn string) {
+	if r.notify != nil {
+		defer r.notify()
+	}
 	r.cancels++
 	for i := range r.turns {
 		if r.turns[i].ID == turn {
@@ -106,6 +112,9 @@ func (r *recorder) CancelEdit(turn string) {
 	}
 }
 func (r *recorder) SaveEdit(turn, text string) {
+	if r.notify != nil {
+		defer r.notify()
+	}
 	r.saved = append(r.saved, turn+"\x00"+text)
 	for i := range r.turns {
 		if r.turns[i].ID == turn {
@@ -184,9 +193,11 @@ func checkTranscript(t *testing.T) {
 		return conversation.Embed{}, false
 	}
 	sess := &conversation.Session{}
-	tt := ui.NewTester(func(c *ui.Context) {
+	r.notify = func() { s.NotifySession("t") }
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		theme.Apply(c, "", theme.Dark)
-		ui.Column(c).Fill().Children(func() { conversation.View(c, s, "t", r.turns, sess, r) })
+		ui.Column().Style(st.Size(st.Fill)).Children(func() { conversation.View(c, s, "t", r.turns, sess, r) })
 	}, 1024, 1500)
 	tt.SetLocale(lang)
 	tt.Frame()
@@ -254,7 +265,7 @@ func checkTranscript(t *testing.T) {
 		t.Fatal("Cancel did not restore the bubble")
 	}
 	click(T("message_edit"))
-	tt.ClickAt(8, 1490)
+	tt.ClickAt(ui.Point{X: 8, Y: 1490})
 	tt.Frame()
 	if r.cancels != 3 || tt.HasText(T("queue_save")) {
 		t.Fatal("leaving the editor did not restore the bubble")
@@ -275,6 +286,7 @@ func checkTranscript(t *testing.T) {
 	r.turns[0].Editing = nil
 	// A turn whose actions do not apply keeps them disabled and silent.
 	r.turns[0].Controls = conversation.Controls{NoEdit: true, NoFork: true, NoRewind: true, NoWorktree: true}
+	s.NotifySession("t")
 	tt.Frame()
 	if edit, _ := tt.AccessByRole(ui.RoleButton, T("message_edit")); !edit.Disabled {
 		t.Error("Edit is enabled where it cannot apply")
@@ -285,6 +297,8 @@ func checkTranscript(t *testing.T) {
 		t.Fatal("a disabled Edit acted")
 	}
 	r.turns[0].Controls = conversation.Controls{}
+	s.NotifySession("t")
+	tt.Frame()
 	// Consecutive groupable tools fold into one concise summary row; expanding
 	// it reveals each tool's built-in Chinese label, its denial still folded
 	// away, and clicking load_skill opens its output picture.
@@ -310,7 +324,8 @@ func checkTranscript(t *testing.T) {
 	}
 	transcriptShot(t, tt, "transcript-cards-tool-image-retry-zh-dark")
 	// The document card's Save as submenu saves it as HTML and as an image.
-	r.turns = r.turns[1:] // the first turn's menus come before the document's otherwise
+	r.turns = r.turns[1:]
+	s.UpdateSession("t", r.turns, sess, r) // the first turn's menus come before the document's otherwise
 	tt.Frame()
 	click(T("more"))
 	click(T("files_download"))
@@ -339,13 +354,15 @@ func checkTranscript(t *testing.T) {
 	}
 	// Selecting text of a reply offers Quote, Copy and New conversation.
 	sess.ReadOnly = true
+	s.NotifySession("t")
+	tt.Frame()
 	at, ok := tt.Find("只读回复")
 	if !ok {
 		t.Fatal("no reply to select")
 	}
-	tt.Press(at.X+1, at.Y+at.H/2)
-	tt.Move(at.X+at.W-1, at.Y+at.H/2)
-	tt.Release(at.X+at.W-1, at.Y+at.H/2)
+	tt.Press(ui.Point{X: at.X + 1, Y: at.Y + at.H/2}, 0)
+	tt.MoveTo(ui.Point{X: at.X + at.W - 1, Y: at.Y + at.H/2})
+	tt.Release(ui.Point{X: at.X + at.W - 1, Y: at.Y + at.H/2})
 	tt.Frame()
 	if quote, ok := tt.AccessByRole(ui.RoleButton, T("message_quote")); !ok || !quote.Disabled {
 		t.Fatalf("a read-only session's Quote: %+v %q", quote, tt.Texts())
@@ -371,9 +388,10 @@ func scenesTester(t *testing.T, dark bool, lang string) (*conversation.State, []
 		mode = theme.Dark
 	}
 	sess := &conversation.Session{Older: 3}
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		theme.Apply(c, "", mode)
-		ui.Column(c).Fill().Children(func() { conversation.View(c, s, "scenes", turns, sess, r) })
+		ui.Column().Style(st.Size(st.Fill)).Children(func() { conversation.View(c, s, "scenes", turns, sess, r) })
 	}, 1024, 9000)
 	tt.SetLocale(lang)
 	tt.Frame()
@@ -403,7 +421,7 @@ func TestLiveBlocks(t *testing.T) {
 					t.Errorf("%s dark=%v: %q not shown", lang, dark, want)
 				}
 			}
-			if _, ok := tt.Access(i18n.In(lang, "background_notice_title")); ok {
+			if _, ok := tt.AccessNamed(i18n.In(lang, "background_notice_title")); ok {
 				t.Errorf("%s dark=%v: preview shows a background notice bubble", lang, dark)
 			}
 			if r.older == 0 {
@@ -446,9 +464,10 @@ func TestConnectionBanner(t *testing.T) {
 		for _, turns := range [][]conversation.Turn{nil, preview.Turns("scenes", 1, 0), compacted} {
 			t.Run(fmt.Sprintf("%s/%d turns", row.name, len(turns)), func(t *testing.T) {
 				s, sess := conversation.New(), &conversation.Session{Connection: row.connection}
-				tt := ui.NewTester(func(c *ui.Context) {
+				tt := ui.NewTester(func() {
+					c := ui.Current()
 					theme.Apply(c, "", theme.Light)
-					ui.Column(c).Fill().Children(func() { conversation.View(c, s, "chat/connection", turns, sess, &recorder{}) })
+					ui.Column().Style(st.Size(st.Fill)).Children(func() { conversation.View(c, s, "chat/connection", turns, sess, &recorder{}) })
 				}, 1024, 9000)
 				tt.SetLocale("en")
 				tt.Frame()
@@ -517,9 +536,10 @@ func TestOlderPageRequiresVisibleMarker(t *testing.T) {
 	turns := []conversation.Turn{tallHistoryTurn("giant")}
 	turns[0].User = "Keep this message in place"
 	sess := &conversation.Session{Older: 20}
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		theme.Apply(c, "", theme.Light)
-		ui.Column(c).Fill().Children(func() { conversation.View(c, s, "history", turns, sess, r) })
+		ui.Column().Style(st.Size(st.Fill)).Children(func() { conversation.View(c, s, "history", turns, sess, r) })
 	}, 800, 400)
 	for range 4 {
 		tt.Frame()
@@ -528,7 +548,7 @@ func TestOlderPageRequiresVisibleMarker(t *testing.T) {
 		t.Fatalf("opened at end of tall turn but requested older history %d times", r.older)
 	}
 	list := s.List("history")
-	list.ScrollTo(0, ui.Start)
+	list.ScrollTo(0, st.Start)
 	for range 3 {
 		tt.Frame()
 	}
@@ -546,6 +566,7 @@ func TestOlderPageRequiresVisibleMarker(t *testing.T) {
 	}
 	before := messageY()
 	turns = append([]conversation.Turn{tallHistoryTurn("earlier")}, turns...)
+	s.UpdateSession("history", turns, sess, r)
 	for frame := range 4 {
 		tt.Frame()
 		if y := messageY(); y != before {
@@ -559,15 +580,17 @@ func TestOlderPageRequiresVisibleMarker(t *testing.T) {
 
 	// The final page may complete the first turn without adding another row.
 	turns[0].User = "Beginning of history"
-	list.ScrollTo(0, ui.Start)
+	s.NotifySession("history")
+	list.ScrollTo(0, st.Start)
 	tt.Frame()
-	tt.Scroll(100, 200, 0, 12)
+	tt.Scroll(ui.Point{X: 100, Y: 200}, 0, 12)
 	tt.Frame()
 	start, ok := tt.Find(turns[0].User)
 	if !ok {
 		t.Fatal("missing partially scrolled first turn")
 	}
 	sess.Older = 0
+	s.NotifySession("history")
 	tt.Frame()
 	if end, ok := tt.Find(turns[0].User); !ok || end.Y != start.Y {
 		t.Fatalf("removing the history marker moved the message from %.1f to %.1f", start.Y, end.Y)
@@ -578,9 +601,10 @@ func TestFailedHistoryRetriesOnScroll(t *testing.T) {
 	s, r := conversation.New(), &recorder{}
 	turns := []conversation.Turn{tallHistoryTurn("giant")}
 	sess := &conversation.Session{Older: 20, OlderFailed: true}
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		theme.Apply(c, "", theme.Light)
-		ui.Column(c).Fill().Children(func() { conversation.View(c, s, "history", turns, sess, r) })
+		ui.Column().Style(st.Size(st.Fill)).Children(func() { conversation.View(c, s, "history", turns, sess, r) })
 	}, 800, 400)
 	tt.SetLocale("en")
 	for range 4 {
@@ -590,14 +614,14 @@ func TestFailedHistoryRetriesOnScroll(t *testing.T) {
 		t.Fatalf("history retried outside the viewport: %d requests", r.older)
 	}
 	list := s.List("history")
-	list.ScrollTo(0, ui.Start)
+	list.ScrollTo(0, st.Start)
 	for range 4 {
 		tt.Frame()
 	}
 	if r.older != 1 || tt.HasText(i18n.In("en", "chat_retry")) {
 		t.Fatalf("expected one retry on reaching the marker and no button: %d requests, %q", r.older, tt.Texts())
 	}
-	tt.Scroll(100, 200, 0, -64)
+	tt.Scroll(ui.Point{X: 100, Y: 200}, 0, -64)
 	for range 4 {
 		tt.Frame()
 	}
@@ -608,7 +632,7 @@ func TestFailedHistoryRetriesOnScroll(t *testing.T) {
 	for range 4 {
 		tt.Frame()
 	}
-	list.ScrollTo(0, ui.Start)
+	list.ScrollTo(0, st.Start)
 	for range 4 {
 		tt.Frame()
 	}

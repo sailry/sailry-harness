@@ -1,11 +1,10 @@
-//go:build !mygo1
-
 package kit
 
 import (
 	"math"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/icons"
@@ -16,37 +15,41 @@ import (
 // CatalogBanner keeps the artwork behind the trailing side of the page
 // heading. Its decoded image belongs to this section and theme only.
 func CatalogBanner(c *ui.Context, scene, title string, content func()) ui.Element {
-	p := theme.Of(c)
-	palette := p.CatalogCoast(scene)
-	base := ui.Hex(palette.Base)
 	h := float32(172)
 	switch scene {
 	case "market", "plugins", "skills", "media", "memory":
 		h = 124
 	}
-	box := ui.Column(c.Key("coast")).FillWidth().MinHeight(h).Radius(p.RadiusLg).Padding(20, 28).Gap(10).Justify(ui.Center).Background(base)
-	animate := moving(c)
-	art := *ui.Local(box, palette, palette.Artwork)
-	return box.Draw(func(pt *ui.Painter, r ui.Rect) {
-		if art == nil || r.W < 300 {
-			return
-		}
-		scale := r.H / 172
-		width := scale * 780
-		// Keep the lighthouse inside the right edge on narrow screens.
-		crop := min(72*scale, max(0, width-r.W*.76)*.55)
-		artRect := ui.Rect{X: r.X + r.W - width + crop, Y: r.Y, W: width, H: r.H}
-		pt.Clip(r, p.RadiusLg, func() {
-			pt.Image(art, artRect, ui.FillBox)
-			coastLights(pt, artRect, animate)
-			// Shade the cropped landscape behind the labels on narrower windows.
-			end := min(1, max(.65, 590/r.W))
-			start := max(end*.40, (artRect.X-r.X+1)/r.W)
-			end = max(end, min(1, start+.2))
-			pt.FillGradient(r, ui.LinearGradient{From: base, To: base.Alpha(0), Angle: 90, Start: start, End: end}, 0)
+	box := ui.Column().Key("coast").Style(s.Width(s.Fill), s.MinHeight(h), s.Radius(func() float32 { return theme.Of(c).RadiusLg }), s.Padding(20, 28), s.Gap(10), s.Justify(s.Center))
+	palette := ui.NewMemo(func() theme.Coast { return theme.Of(c).CatalogCoast(scene) })
+	artwork := ui.NewMemo(func() *ui.SVG { return palette.Get().Artwork() })
+	box.Style(s.Background(func() s.Color { return s.Hex(palette.Get().Base) }))
+	// Capture the current artwork and motion policy for retained paints. Changing
+	// motion alone must not decode another SVG or remount the banner's children.
+	ui.Effect(func() {
+		art, base, animate, radius := artwork.Get(), s.Hex(palette.Get().Base), moving(c), theme.Of(c).RadiusLg
+		box.Draw(func(pt *ui.Painter, r ui.Rect) {
+			if art == nil || r.W < 300 {
+				return
+			}
+			scale := r.H / 172
+			width := scale * 780
+			// Keep the lighthouse inside the right edge on narrow screens.
+			crop := min(72*scale, max(0, width-r.W*.76)*.55)
+			artRect := ui.Rect{X: r.X + r.W - width + crop, Y: r.Y, W: width, H: r.H}
+			pt.Clip(r, radius, func() {
+				pt.Image(art, artRect, ui.FillBox)
+				coastLights(pt, artRect, animate)
+				// Shade the cropped landscape behind the labels on narrower windows.
+				end := min(1, max(.65, 590/r.W))
+				start := max(end*.40, (artRect.X-r.X+1)/r.W)
+				end = max(end, min(1, start+.2))
+				pt.FillGradient(r, ui.LinearGradient{From: base, To: base.Alpha(0), Angle: 90, Start: start, End: end}, 0)
+			})
 		})
-	}).Children(func() {
-		ui.Text(c, title).FontSize(26).TextColor(p.SurfaceTitle).SingleLine().Ellipsis("…")
+	})
+	return box.Children(func() {
+		ui.Text(title).Style(s.FontSize(26), s.TextColor(func() s.Color { return theme.Of(c).SurfaceTitle }), s.SingleLine(true), s.Ellipsis("…"))
 		if content != nil {
 			content()
 		}
@@ -97,58 +100,56 @@ func coastLights(pt *ui.Painter, r ui.Rect, animate bool) {
 
 // SettingsCard uses the same surface and border for settings grids.
 func SettingsCard(c *ui.Context, el ui.Element) ui.Element {
-	p := theme.Of(c)
-	card := CardSurface(c, el.MinWidth(0).Radius(p.RadiusLg).Border(1, p.Separator()).Clip())
-	if card.Hovered() || card.FocusWithin() {
-		card.Border(1, p.Foreground.Alpha(.18))
-	}
-	return card
+	return CardSurface(c, el.Style(s.MinWidth(0), s.BorderWidth(1), s.Overflow(s.Clip), s.Dynamic(func() s.Attr {
+		p := theme.Of(c)
+		active := s.BorderColor(p.Foreground.Alpha(.18))
+		return s.Of(s.Radius(p.RadiusLg), s.BorderColor(p.Separator()), s.Hover(active), s.FocusWithin(active))
+	})))
 }
 
 // CatalogResource keeps management actions independent from opening details.
 func CatalogResource(c *ui.Context, key, title, description, meta string, tile, open, actions func()) {
-	p := theme.Of(c)
-	SettingsCard(c, ui.Column(c.Key(key)).Padding(16).Gap(12)).Children(func() {
-		ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
-			ui.ButtonBase(c.Key("summary")).Label(title).Grow(1).Shrink(1).MinWidth(0).Gap(12).AlignItems(ui.Center).Justify(ui.Start).Cursor(ui.CursorPointer).OnClick(open).Children(func() {
-				ui.Row(c).Shrink(0).Children(tile)
-				ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(3).Children(func() {
-					ui.Text(c, title).FontSize(16).SingleLine().Ellipsis("…").TextColor(p.SurfaceTitle)
+	SettingsCard(c, ui.Column().Key(key).Style(s.Padding(16), s.Gap(12))).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
+			ui.ButtonBase().Key("summary").Label(title).Style(s.Grow(1), s.Shrink(1), s.MinWidth(0), s.Gap(12), s.Align(s.Center), s.Justify(s.Start), s.Cursor(s.CursorPointer)).OnClick(open).Children(func() {
+				ui.Row().Style(s.Shrink(0)).Children(tile)
+				ui.Column().Style(s.Grow(1), s.Shrink(1), s.MinWidth(0), s.Gap(3)).Children(func() {
+					ui.Text(title).Style(s.FontSize(16), s.SingleLine(true), s.Ellipsis("…"), s.TextColor(func() s.Color { return theme.Of(c).SurfaceTitle }))
 					if meta != "" {
-						ui.Text(c, meta).FontSize(RowFont).SingleLine().Ellipsis("…").TextColor(p.MutedForeground)
+						ui.Text(meta).Style(s.FontSize(RowFont), s.SingleLine(true), s.Ellipsis("…"), s.TextColor(func() s.Color { return theme.Of(c).MutedForeground }))
 					}
 				})
 			})
-			ui.Row(c).Shrink(0).Gap(6).AlignItems(ui.Center).Children(actions)
+			ui.Row().Style(s.Shrink(0), s.Gap(6), s.Align(s.Center)).Children(actions)
 		})
-		ui.Text(c, description).FillWidth().Height(42).FontSize(RowFont).LineHeight(1.45).MaxLines(2).Ellipsis("…").TextColor(p.Description()).
-			Cursor(ui.CursorPointer).OnClick(open)
+		ui.Text(description).Style(s.Width(s.Fill), s.Height(42), s.FontSize(RowFont), s.LineHeight(1.45), s.MaxLines(2), s.Ellipsis("…"), s.TextColor(func() s.Color { return theme.Of(c).Description() }), s.Cursor(s.CursorPointer)).OnClick(open)
 	})
 }
 
 // CatalogView swaps presentation without changing the current query or selection.
-func CatalogView(c *ui.Context, grid *bool) {
-	ui.Row(c.Key("view")).Shrink(0).AlignItems(ui.Center).Gap(2).Radius(theme.Of(c).Radius).Background(theme.Of(c).Muted).Children(func() {
-		IconButton(c.Key("list"), icons.List, i18n.T(c, "directory_list"), 32, !*grid).OnClick(func() { *grid = false })
-		IconButton(c.Key("grid"), icons.Grid, i18n.T(c, "directory_grid"), 32, *grid).OnClick(func() { *grid = true })
+func CatalogView(c *ui.Context, grid *ui.Signal[bool]) {
+	ui.Row().Key("view").Style(s.Shrink(0), s.Align(s.Center), s.Gap(2), s.Radius(func() float32 { return theme.Of(c).Radius }), s.Background(func() s.Color { return theme.Of(c).Muted })).Children(func() {
+		ui.Dynamic(func() {
+			IconButton(c, icons.List, i18n.T(c, "directory_list"), 32, !grid.Get()).Key("list").OnClick(func() { grid.Set(false) })
+			IconButton(c, icons.Grid, i18n.T(c, "directory_grid"), 32, grid.Get()).Key("grid").OnClick(func() { grid.Set(true) })
+		})
 	})
 }
 
 func CatalogWidth(c *ui.Context, el ui.Element) float32 {
-	if w := el.LayoutBounds().W; w > 0 {
+	if w := el.Size().Get().Width; w > 0 {
 		return w
 	}
-	w, _ := c.Size()
-	return min(1024, w-48)
+	return min(1024, c.Size().Get().Width-48)
 }
 
 func CatalogGrid(c *ui.Context, width float32, cards func()) {
 	cols := max(1, min(3, int((width+16)/308)))
-	ui.Grid(c.Key("tiles")).Columns(cols).Gap(16).FillWidth().Children(cards)
+	ui.Box().Key("tiles").Style(s.Columns(s.Repeat(cols, s.Fr(1))), s.Gap(16), s.Width(s.Fill)).Children(cards)
 }
 
 // CatalogTint matches an assistant's accent to its actual portrait.
-func CatalogTint(id, avatar string) ui.Color {
+func CatalogTint(id, avatar string) s.Color {
 	if !protocol.ValidBotAvatar(avatar) {
 		if seed, ok := protocol.RoleAvatarSeed(avatar); ok {
 			id = seed
@@ -162,78 +163,82 @@ func CatalogTint(id, avatar string) ui.Color {
 }
 
 // CatalogPanel puts a light wash of the record's color behind its lead icon.
-func CatalogPanel(c *ui.Context, panel ui.Element, tint ui.Color) ui.Element {
-	p := theme.Of(c)
-	panel.MinWidth(0).Radius(p.RadiusLg).Border(1, p.Separator()).Clip()
-	bg := p.Surface
-	if panel.Hovered() || panel.FocusWithin() {
-		bg = p.Hover
-		panel.Border(1, p.Foreground.Alpha(.18))
-	}
-	return panel.Background(bg).LinearGradient(ui.LinearGradient{From: tint.Alpha(.15), To: tint.Alpha(0), Angle: 140, End: .89, Oklab: true})
+func CatalogPanel(c *ui.Context, panel ui.Element, tint s.Color) ui.Element {
+	return panel.Style(s.MinWidth(0), s.BorderWidth(1), s.Overflow(s.Clip), s.Dynamic(func() s.Attr {
+		p := theme.Of(c)
+		active := s.Of(s.Background(p.Hover), s.BorderColor(p.Foreground.Alpha(.18)))
+		return s.Of(s.Radius(p.RadiusLg), s.Background(p.Surface), s.BorderColor(p.Separator()), s.Hover(active), s.FocusWithin(active))
+	}), ui.GradientFill(ui.LinearGradient{From: tint.Alpha(.15), To: tint.Alpha(0), Angle: 140, End: .89, Oklab: true}))
 }
 
 // CatalogEditor keeps the form first in focus order and on narrow screens.
 // Reverse only the wide layout so the fields sit to the right of related items.
-func CatalogEditor(c *ui.Context, open *bool, title, name string, mark, primary, secondary, footer func()) {
-	w, h := c.Size()
-	width := min(w-48, 1000)
-	if secondary == nil {
-		width = min(width, 760)
+func CatalogEditor(c *ui.Context, open *ui.Signal[bool], title, name string, mark, primary, secondary, footer func()) {
+	size := c.Size()
+	width := func() float32 {
+		w := min(size.Get().Width-48, 1000)
+		if secondary == nil {
+			return min(w, 760)
+		}
+		return w
 	}
-	Dialog(c, open, func() {
-		p := theme.Of(c)
+	Dialog(c, open, func(panel ui.Element) {
+		panel.Style(s.Width(width), s.MaxHeight(func() float32 { return size.Get().Height - 48 })).Label(title)
 		DialogHeaderRow(c, func() {
 			mark()
-			ui.Column(c).MinWidth(0).Grow(1).Shrink(1).Gap(4).Children(func() {
+			heading := name
+			ui.Column().Style(s.MinWidth(0), s.Grow(1), s.Shrink(1), s.Gap(4)).Children(func() {
 				if name != "" {
-					ui.Text(c, title).FontSize(RowFont).TextColor(p.MutedForeground).SingleLine().Ellipsis("…")
+					ui.Text(title).Style(s.FontSize(RowFont), s.TextColor(func() s.Color { return theme.Of(c).MutedForeground }), s.SingleLine(true), s.Ellipsis("…"))
 				} else {
-					name = title
+					heading = title
 				}
-				ui.Text(c, name).FontSize(DialogTitleFont).SingleLine().Ellipsis("…").TextColor(p.PopoverForeground)
+				ui.Text(heading).Style(s.FontSize(DialogTitleFont), s.SingleLine(true), s.Ellipsis("…"), s.TextColor(func() s.Color { return theme.Of(c).PopoverForeground }))
 			})
-		}).Padding(14, 52, 14, 24).Gap(12)
-		rule := func() { ui.Box(c).FillWidth().Height(1).Shrink(0).Background(p.Separator()) }
-		rule()
-		if secondary == nil || width < 820 {
-			ui.Scroll(c.Key("main")).Grow(1).Shrink(1).MinHeight(0).FillWidth().Padding(20, 24).Gap(18).Children(func() {
-				primary()
-				if secondary != nil {
-					rule()
-					secondary()
-				}
-			})
-		} else {
-			ui.Row(c.Key("panes")).Reverse().FillWidth().Grow(1).Shrink(1).MinHeight(0).AlignItems(ui.Stretch).Children(func() {
-				ui.Scroll(c.Key("primary")).Basis(0).Grow(5).MinWidth(0).Padding(22, 24).Gap(16).Children(primary)
-				ui.Box(c).Width(1).Shrink(0).Background(p.Separator())
-				ui.Scroll(c.Key("secondary")).Basis(0).Grow(6).MinWidth(0).Padding(22, 24).Gap(16).Background(p.Muted.Alpha(.25)).Children(secondary)
-			})
+		}).Style(s.Padding(14, 52, 14, 24), s.Gap(12))
+		rule := func() {
+			ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Shrink(0), s.Background(func() s.Color { return theme.Of(c).Separator() }))
 		}
+		rule()
+		ui.DynamicOn(func() bool { return secondary == nil || width() < 820 }, func(narrow bool) {
+			if narrow {
+				ui.ScrollView().Key("main").Style(s.Grow(1), s.Shrink(1), s.MinHeight(0), s.Width(s.Fill), s.Padding(20, 24), s.Gap(18)).Children(func() {
+					primary()
+					if secondary != nil {
+						rule()
+						secondary()
+					}
+				})
+			} else {
+				ui.Row().Key("panes").Style(s.Reverse(true), s.Width(s.Fill), s.Grow(1), s.Shrink(1), s.MinHeight(0), s.Align(s.Stretch)).Children(func() {
+					ui.ScrollView().Key("primary").Style(s.Basis(0), s.Grow(5), s.MinWidth(0), s.Padding(22, 24), s.Gap(16)).Children(primary)
+					ui.Box().Style(s.Width(1), s.Shrink(0), s.Background(func() s.Color { return theme.Of(c).Separator() }))
+					ui.ScrollView().Key("secondary").Style(s.Basis(0), s.Grow(6), s.MinWidth(0), s.Padding(22, 24), s.Gap(16), s.Background(func() s.Color { return theme.Of(c).Muted.Alpha(.25) })).Children(secondary)
+				})
+			}
+		})
 		if footer == nil {
 			return
 		}
 		rule()
-		ui.Column(c.Key("actions")).FillWidth().Shrink(0).Padding(0, 24, 14, 24).Children(footer)
-	}, DialogOptions{Bleed: true}).Width(width).MaxHeight(h - 48).Label(title)
+		ui.Column().Key("actions").Style(s.Width(s.Fill), s.Shrink(0), s.Padding(0, 24, 14, 24)).Children(footer)
+	}, DialogOptions{Bleed: true})
 }
 
 // CatalogChoice is a full keyboard target shared by the two setup pickers.
 func CatalogChoice(c *ui.Context, label, description string, mark func(), disabled bool, choose func()) {
-	p := theme.Of(c)
-	b := ui.ButtonBase(c).Label(label).Disabled(disabled).Padding(14).MinHeight(68).AlignItems(ui.Center).Justify(ui.Start).Gap(12).OnClick(choose)
+	b := ui.ButtonBase().Label(label).Disabled(disabled).Style(s.Padding(14), s.MinHeight(68), s.Align(s.Center), s.Justify(s.Start), s.Gap(12)).OnClick(choose)
 	if !disabled {
-		b.Cursor(ui.CursorPointer)
+		b.Style(s.Cursor(s.CursorPointer))
 	}
 	SettingsCard(c, b).Children(func() {
 		mark()
-		ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(4).Children(func() {
-			ui.Text(c, label).FontSize(15).SingleLine().Ellipsis("…")
+		ui.Column().Style(s.Grow(1), s.Shrink(1), s.MinWidth(0), s.Gap(4)).Children(func() {
+			ui.Text(label).Style(s.FontSize(15), s.SingleLine(true), s.Ellipsis("…"))
 			if description != "" {
-				ui.Text(c, description).FontSize(RowFont).TextColor(p.MutedForeground).SingleLine().Ellipsis("…")
+				ui.Text(description).Style(s.FontSize(RowFont), s.TextColor(func() s.Color { return theme.Of(c).MutedForeground }), s.SingleLine(true), s.Ellipsis("…"))
 			}
 		})
-		ui.Icon(c, icons.ChevronRight).FontSize(16).TextColor(p.MutedForeground).Shrink(0)
+		ui.Icon(icons.ChevronRight).Style(s.FontSize(16), s.TextColor(func() s.Color { return theme.Of(c).MutedForeground }), s.Shrink(0))
 	})
 }

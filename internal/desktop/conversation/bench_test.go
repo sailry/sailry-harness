@@ -1,11 +1,10 @@
-//go:build !mygo1
-
 package conversation_test
 
 import (
 	"testing"
 	"time"
 
+	st "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/conversation"
 	"github.com/sailry/sailry-harness/internal/desktop/kit"
@@ -57,8 +56,9 @@ func plainTester(tb testing.TB) (*conversation.State, *preview.Conversation, *ui
 
 func show(cv *preview.Conversation) (*conversation.State, *preview.Conversation, *ui.Tester) {
 	s := conversation.New()
-	tt := ui.NewTester(func(c *ui.Context) {
-		ui.Column(c).Fill().Children(func() {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
+		ui.Column().Style(st.Size(st.Fill)).Children(func() {
 			conversation.View(c, s, cv.ID, cv.Turns, &cv.Session, noActions{})
 			conversation.Navigation(c, s)
 		})
@@ -80,7 +80,7 @@ func TestBigConversationScrolls(t *testing.T) {
 	if last != len(cv.Turns)-1 || last-first > 10 {
 		t.Fatalf("opened at turns %d..%d of %d", first, last, len(cv.Turns))
 	}
-	l.ScrollTo(500, ui.Center)
+	l.ScrollTo(500, st.Center)
 	tt.Frame()
 	if first, last = l.Visible(); first > 500 || last < 500 {
 		t.Fatalf("ScrollTo(500) shows turns %d..%d", first, last)
@@ -89,7 +89,7 @@ func TestBigConversationScrolls(t *testing.T) {
 		t.Errorf("turn 500 is not shown")
 	}
 	for range 50 {
-		tt.Scroll(500, 300, 0, -400) // negative: toward the start
+		tt.Scroll(ui.Point{X: 500, Y: 300}, 0, -400) // negative: toward the start
 	}
 	if f, _ := l.Visible(); f >= first {
 		t.Errorf("scrolling up did not move: %d then %d", first, f)
@@ -104,7 +104,7 @@ func TestBigConversationScrolls(t *testing.T) {
 func BenchmarkScroll(b *testing.B) {
 	s, cv, tt := plainTester(b)
 	l := s.List(cv.ID)
-	tt.Scroll(500, 300, 0, -120) // the jump button shows from here on
+	tt.Scroll(ui.Point{X: 500, Y: 300}, 0, -120) // the jump button shows from here on
 	settle(tt)
 	b.ReportAllocs()
 	b.ResetTimer()
@@ -113,24 +113,24 @@ func BenchmarkScroll(b *testing.B) {
 			b.StopTimer()
 			l.ScrollToEnd()
 			tt.Frame()
-			tt.Scroll(500, 300, 0, -120)
+			tt.Scroll(ui.Point{X: 500, Y: 300}, 0, -120)
 			settle(tt)
 			b.StartTimer()
 		}
-		tt.Scroll(500, 300, 0, -120)
+		tt.Scroll(ui.Point{X: 500, Y: 300}, 0, -120)
 	}
 }
 
 // BenchmarkSteady is a frame with nothing changed, as while the pointer moves.
 func BenchmarkSteady(b *testing.B) {
 	s, cv, tt := bigTester(b)
-	s.List(cv.ID).ScrollTo(500, ui.Center)
+	s.List(cv.ID).ScrollTo(500, st.Center)
 	tt.Frame()
 	settle(tt)
 	b.ReportAllocs()
 	b.ResetTimer()
 	for b.Loop() {
-		tt.Move(500, float32(300+b.N%2))
+		tt.MoveTo(ui.Point{X: 500, Y: float32(300 + b.N%2)})
 	}
 }
 
@@ -140,7 +140,7 @@ func BenchmarkSteady(b *testing.B) {
 func BenchmarkJump(b *testing.B) {
 	s, cv, tt := bigTester(b)
 	l := s.List(cv.ID)
-	l.ScrollTo(0, ui.Center)
+	l.ScrollTo(0, st.Center)
 	tt.Frame()
 	settle(tt)
 	turn := 0
@@ -148,7 +148,7 @@ func BenchmarkJump(b *testing.B) {
 	b.ResetTimer()
 	for b.Loop() {
 		turn = (turn + 37) % len(cv.Turns)
-		l.ScrollTo(turn, ui.Center)
+		l.ScrollTo(turn, st.Center)
 		tt.Frame()
 	}
 }
@@ -158,7 +158,7 @@ func BenchmarkJump(b *testing.B) {
 // element under it looks at its hover builds the rows in view again.
 func BenchmarkHover(b *testing.B) {
 	s, cv, tt := bigTester(b)
-	s.List(cv.ID).ScrollTo(500, ui.Center)
+	s.List(cv.ID).ScrollTo(500, st.Center)
 	tt.Frame()
 	settle(tt)
 	b.ReportAllocs()
@@ -166,7 +166,7 @@ func BenchmarkHover(b *testing.B) {
 	i := 0
 	for b.Loop() {
 		i++
-		tt.Move(320, float32(40+(i%28)*24))
+		tt.MoveTo(ui.Point{X: 320, Y: float32(40 + (i%28)*24)})
 	}
 }
 
@@ -182,13 +182,14 @@ func BenchmarkDockResize(b *testing.B) {
 		b.Run(name, func(b *testing.B) {
 			s := conversation.New()
 			turns := preview.PlainTurns("resize", count, 0)
-			nav := float32(240)
-			tt := ui.NewTester(func(c *ui.Context) {
-				ui.Row(c).Fill().Children(func() {
-					ui.Box(c).Width(nav).Shrink(0)
-					ui.Column(c).Grow(1).MinWidth(0).Children(func() {
+			nav := ui.NewSignal(float32(240))
+			tt := ui.NewTester(func() {
+				c := ui.Current()
+				ui.Row().Style(st.Size(st.Fill)).Children(func() {
+					ui.Box().Style(st.Width(nav.Get), st.Shrink(0))
+					ui.Column().Style(st.Grow(1), st.MinWidth(0)).Children(func() {
 						conversation.Docked(c, s, "resize", turns, &conversation.Session{}, noActions{}, func() {
-							ui.Box(c).FillWidth().Height(180)
+							ui.Box().Style(st.Width(st.Fill), st.Height(180))
 						})
 					})
 				})
@@ -201,9 +202,9 @@ func BenchmarkDockResize(b *testing.B) {
 			b.ResetTimer()
 			for b.Loop() {
 				step = (step + 1) % 24
-				nav = float32(step * 20)
+				nav.Set(float32(step * 20))
 				if step > 12 {
-					nav = float32((24 - step) * 20)
+					nav.Set(float32((24 - step) * 20))
 				}
 				tt.Frame()
 			}

@@ -1,4 +1,4 @@
-//go:build integration && !mygo1
+//go:build integration
 
 package live
 
@@ -53,7 +53,8 @@ func auditPluginPages(t *testing.T, runtime *Runtime, do func(context.Context, p
 		}
 	}
 	runtime.App.NavOpen, runtime.App.PanelOpen = true, false
-	tester := ui.NewTesterWith(runtime.App.View, 1280, 820, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
+	tester := ui.NewTesterWith(func() { runtime.App.View(ui.Current()) }, 1280, 820, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
+	defer tester.Close()
 	settle := func(label string, ready func() bool) {
 		t.Helper()
 		deadline := time.Now().Add(20 * time.Second)
@@ -114,6 +115,7 @@ func auditPluginPages(t *testing.T, runtime *Runtime, do func(context.Context, p
 			tester.SetLocale(locale)
 			tester.SetDark(mode == theme.Dark)
 			runtime.App.Mode = mode
+			runtime.App.Notify()
 			settle("package locale "+locale, func() bool { return runtime.packageLocale() == locale })
 			tester.Frame()
 			entries := make([]pluginNavigationEntry, 0, len(runtime.pluginViews.navigation))
@@ -169,11 +171,13 @@ func auditPluginPages(t *testing.T, runtime *Runtime, do func(context.Context, p
 				}
 				runtime.App.Settings.Open(section)
 				runtime.App.Navigate(shell.SettingsPage)
+				runtime.App.Notify()
 				rest()
 				auditFixturePage(t, tester, locale)
 				save(fmt.Sprintf("%s-settings-%s", name, suffix))
 			}
 			runtime.App.Navigate(shell.ConversationPage)
+			runtime.App.Notify()
 			tester.Frame()
 		}
 	}
@@ -182,11 +186,13 @@ func auditPluginPages(t *testing.T, runtime *Runtime, do func(context.Context, p
 	tester.SetLocale("zh-CN")
 	tester.SetDark(true)
 	runtime.App.Mode = theme.Dark
+	runtime.App.Notify()
 	settle("package locale zh-CN", func() bool { return runtime.packageLocale() == "zh-CN" })
 	// Keep every service menu inside the viewport for the bounds audit.
-	tester.SetSize(1280, 1000)
+	tester.Resize(1280, 1000)
 	runtime.App.Settings.Open(settings.Search)
 	runtime.App.Navigate(shell.SettingsPage)
+	runtime.App.Notify()
 	rest()
 	auditSearchSettings(t, ctx, runtime, tester, do, settle, rest, func(step string) { save("web-search-" + step + "-zh-CN-dark") })
 	for _, mounted := range runtime.pluginViews.mounts {
@@ -219,7 +225,7 @@ func auditFixturePageControls(t *testing.T, tester *ui.Tester, locale string, se
 		"zh-CN": {"已就绪", "夹具项目", "全部项目", "暂无夹具任务", "打开夹具对话框", "夹具对话框内容", "本地项目"},
 	}[locale]
 	description, _ := tester.Find(labels[0])
-	field, found := tester.Access(labels[1])
+	field, found := tester.AccessNamed(labels[1])
 	create, exists := tester.AccessByRole(ui.RoleButton, labels[4])
 	const columnWidth = kit.PageWidth - 2*24
 	if !found || !exists || field.Bounds.X != description.X || field.Bounds.W != 192 || field.Bounds.H < 30 ||
@@ -231,7 +237,7 @@ func auditFixturePageControls(t *testing.T, tester *ui.Tester, locale string, se
 		empty.Y-field.Bounds.Y-field.Bounds.H < 24+40+48+12 {
 		t.Fatalf("fixture %s: empty state %v is not centered under select %v", locale, empty, field.Bounds)
 	}
-	tester.ClickAt(field.Bounds.X+10, field.Bounds.Y+5)
+	tester.ClickAt(ui.Point{X: field.Bounds.X + 10, Y: field.Bounds.Y + 5})
 	settle("the fixture SelectField opens the Kit menu", func() bool {
 		menu, open := tester.AccessByRole(ui.RoleMenu, "")
 		return open && menu.Bounds.W == field.Bounds.W && tester.HasText(labels[6])
@@ -267,7 +273,7 @@ func auditSearchSettings(t *testing.T, ctx context.Context, runtime *Runtime, te
 		}
 		return box
 	}
-	named := func(role ui.Role, name string) (found []ui.AccessInfo) {
+	named := func(role ui.AccessRole, name string) (found []ui.AccessInfo) {
 		for _, info := range tester.AccessAll() {
 			if info.Role == role && info.Name == name {
 				found = append(found, info)
@@ -333,9 +339,9 @@ func auditSearchSettings(t *testing.T, ctx context.Context, runtime *Runtime, te
 	grip, targetGrip := handles[firstService].Bounds, handles[firstService+2].Bounds
 	x, y := grip.X+grip.W/2, grip.Y+grip.H/2
 	target := targetGrip.Y + targetGrip.H/2
-	tester.Press(x, y)
+	tester.Press(ui.Point{X: x, Y: y}, 0)
 	for step := 1; step <= 8; step++ {
-		tester.Move(x, y+(target-y)*float32(step)/8)
+		tester.MoveTo(ui.Point{X: x, Y: y + (target-y)*float32(step)/8})
 		tester.Advance(16 * time.Millisecond)
 		tester.Frame()
 		if step == 5 {
@@ -345,7 +351,7 @@ func auditSearchSettings(t *testing.T, ctx context.Context, runtime *Runtime, te
 			save("drag")
 		}
 	}
-	tester.Release(x, target)
+	tester.Release(ui.Point{X: x, Y: target})
 	settle("search services reordered by drag", func() bool {
 		first, second, third := find("TinyFish"), find("Tavily"), find("Exa")
 		handles := named(ui.RoleButton, "拖动排序")
@@ -361,7 +367,7 @@ func auditSearchSettings(t *testing.T, ctx context.Context, runtime *Runtime, te
 	// The keyboard moves it back: Space lifts the row of the focused
 	// handle, Up moves it, Space drops it.
 	lifted := named(ui.RoleButton, "拖动排序")[firstService+2].Bounds
-	tester.ClickAt(lifted.X+lifted.W/2, lifted.Y+lifted.H/2)
+	tester.ClickAt(ui.Point{X: lifted.X + lifted.W/2, Y: lifted.Y + lifted.H/2})
 	for _, key := range []ui.Key{ui.KeySpace, ui.KeyUp, ui.KeyUp, ui.KeySpace} {
 		tester.Key(0, key)
 		tester.Advance(16 * time.Millisecond)
@@ -379,6 +385,7 @@ func auditSearchSettings(t *testing.T, ctx context.Context, runtime *Runtime, te
 	save("restored")
 	// A core page beside it, for the same rows.
 	runtime.App.Settings.Open(settings.General)
+	runtime.App.Notify()
 	rest()
 	save("core-general")
 }
@@ -442,7 +449,7 @@ func auditContextRing(t *testing.T, runtime *Runtime, tester *ui.Tester, session
 	if _, open := tester.AccessByRole(ui.RoleButton, showDetails); open {
 		t.Fatal("the meter summary was open before hovering")
 	}
-	tester.Move(x, y)
+	tester.MoveTo(ui.Point{X: x, Y: y})
 	tester.Advance(time.Second)
 	if tester.HasText(showDetails) {
 		t.Fatal("hovering opened a click-only meter")
@@ -453,8 +460,8 @@ func auditContextRing(t *testing.T, runtime *Runtime, tester *ui.Tester, session
 			tester.Frame()
 		}
 	}
-	tester.ClickAt(x, y)
-	tester.Move(1, 1)
+	tester.ClickAt(ui.Point{X: x, Y: y})
+	tester.MoveTo(ui.Point{X: 1, Y: 1})
 	settle()
 	details, ok := tester.AccessByRole(ui.RoleButton, showDetails)
 	if !ok || !tester.HasText(i18n.In("zh-CN", "meter_state_unknown")) {
@@ -488,7 +495,7 @@ func auditContextRing(t *testing.T, runtime *Runtime, tester *ui.Tester, session
 		tester.SetDark(false)
 	}
 	shoot("session-meter-summary")
-	tester.ClickAt(details.Bounds.X+details.Bounds.W/2, details.Bounds.Y+details.Bounds.H/2)
+	tester.ClickAt(ui.Point{X: details.Bounds.X + details.Bounds.W/2, Y: details.Bounds.Y + details.Bounds.H/2})
 	settle()
 	if _, expanded := tester.AccessByRole(ui.RoleButton, hideDetails); !expanded {
 		t.Fatalf("Show details did not expand the meter: %q", tester.Texts())
@@ -507,8 +514,9 @@ func auditContextRing(t *testing.T, runtime *Runtime, tester *ui.Tester, session
 // auditDraftRing checks that a draft, which has no session, is given no
 // meter and shows none, and goes back to the session.
 func auditDraftRing(runtime *Runtime, tester *ui.Tester, session string, wait func(string, func() bool), project func(), metered *bool, find func() (ui.AccessInfo, bool)) {
-	tester.Move(1, 1)
+	tester.MoveTo(ui.Point{X: 1, Y: 1})
 	runtime.App.Sidebar.NewChat()
+	runtime.App.Notify()
 	wait("the draft without a meter", func() bool {
 		project()
 		_, shown := find()

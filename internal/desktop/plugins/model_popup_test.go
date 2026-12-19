@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package plugins
 
 import (
@@ -7,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	sty "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/kit"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
@@ -33,10 +32,12 @@ func TestModelPopup(t *testing.T) {
 		return []kit.ModelOption{{ID: fast, Name: "GPT-5.5", Provider: "OpenAI"}}
 	}
 	var failure error
-	tester := ui.NewTesterWith(func(view *ui.Context) {
+	revision := ui.NewSignal(0)
+	tester := ui.NewTesterWith(func() {
+		view := ui.Current()
 		theme.Apply(view, "", theme.Light)
-		ui.Column(view).Fill().Padding(20).Children(func() {
-			if _, err := native.renderModelPopup(view, "model", props); err != nil && failure == nil {
+		ui.Column().Style(sty.Size(sty.Fill), sty.Padding(20)).Children(func() {
+			if _, err := native.renderModelPopup(view, "model", func() map[string]json.RawMessage { revision.Get(); return props }); err != nil && failure == nil {
 				failure = err
 			}
 		})
@@ -51,17 +52,17 @@ func TestModelPopup(t *testing.T) {
 	}
 	open := func() {
 		t.Helper()
-		tester.ClickAt(trigger.Bounds.X+trigger.Bounds.W/2, trigger.Bounds.Y+trigger.Bounds.H/2)
+		tester.ClickAt(ui.Point{X: trigger.Bounds.X + trigger.Bounds.W/2, Y: trigger.Bounds.Y + trigger.Bounds.H/2})
 		tester.Frame()
 		tester.Advance(time.Second)
 	}
 	click := func(option string) {
 		t.Helper()
-		row, listed := tester.AccessByRole(ui.RoleOption, option)
+		row, listed := tester.AccessByRole(ui.RoleListItem, option)
 		if !listed {
 			t.Fatalf("no option %q: %q", option, tester.Texts())
 		}
-		tester.ClickAt(row.Bounds.X+row.Bounds.W/2, row.Bounds.Y+row.Bounds.H/2)
+		tester.ClickAt(ui.Point{X: row.Bounds.X + row.Bounds.W/2, Y: row.Bounds.Y + row.Bounds.H/2})
 		tester.Frame()
 		tester.Advance(time.Second)
 	}
@@ -71,7 +72,7 @@ func TestModelPopup(t *testing.T) {
 		if !listed {
 			t.Fatalf("no effort option %q: %q", option, tester.Texts())
 		}
-		tester.ClickAt(row.Bounds.X+row.Bounds.W/2, row.Bounds.Y+row.Bounds.H/2)
+		tester.ClickAt(ui.Point{X: row.Bounds.X + row.Bounds.W/2, Y: row.Bounds.Y + row.Bounds.H/2})
 		tester.Frame()
 		tester.Advance(time.Second)
 	}
@@ -104,20 +105,23 @@ func TestModelPopup(t *testing.T) {
 	// A model without efforts reports none and closes.
 	click("plain")
 	reported(`{"id":"model","value":{"effort":null,"model":"` + plain + `"}}`)
-	if _, listed := tester.AccessByRole(ui.RoleOption, "plain"); listed {
+	if _, listed := tester.AccessByRole(ui.RoleListItem, "plain"); listed {
 		t.Error("the popover stays open after a model without efforts")
 	}
 	// A model with efforts is chosen at its default, and its effort strip
 	// remains open to pick another level.
 	props["selected"] = json.RawMessage(`"` + plain + `"`)
+	revision.Update(func(v int) int { return v + 1 })
 	open()
 	click("GPT-5.5")
 	reported(`{"id":"model","value":{"effort":"medium","model":"` + fast + `"}}`)
 	props["selected"], props["effort"] = json.RawMessage(`"`+fast+`"`), json.RawMessage(`"medium"`)
+	revision.Update(func(v int) int { return v + 1 })
 	tester.Frame()
 	clickEffort("high")
 	reported(`{"id":"model","value":{"effort":"high","model":"` + fast + `"}}`)
 	props["effort"] = json.RawMessage(`"high"`)
+	revision.Update(func(v int) int { return v + 1 })
 	tester.Frame()
 	tester.Advance(time.Second)
 	if trigger, _ = tester.AccessByRole(ui.RoleButton, "Model"); trigger.Value != "GPT-5.5 · high" {
@@ -129,6 +133,7 @@ func TestModelPopup(t *testing.T) {
 	// A token budget is offered by its number and reported as the catalog
 	// wrote it.
 	props["selected"] = json.RawMessage(`"` + plain + `"`)
+	revision.Update(func(v int) int { return v + 1 })
 	tester.Frame()
 	open()
 	click("GPT-5.5")

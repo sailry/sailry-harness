@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package kit
 
 import (
@@ -16,40 +14,56 @@ import (
 const mediaReveal = 360 * time.Millisecond
 
 type mosaicState struct {
-	pending bool
+	loading bool
 	ready   time.Time
+	fps     float32
 }
 
-func mediaCover(c *ui.Context, box ui.Element, radius float32, loading, inView bool) {
-	st := ui.Local(box, "media-cover", func() mosaicState { return mosaicState{} })
-	fps := ActivityFrameRate(c)
-	if loading {
-		// A cached tile scrolling back into view needs no second reveal.
-		st.pending = inView && fps > 0
-		st.ready = time.Time{}
-	} else {
-		if st.pending {
-			st.pending = false
+// The mounted box owns one painter. Only input changes adjust its clock;
+// motion itself is paint-only, including the final frame of the reveal.
+func mediaCover(c *ui.Context, box ui.Element, radius float32, loading, inView func() bool) {
+	var st mosaicState
+	pending := false
+	ui.Effect(func() {
+		st.fps = ActivityFrameRate(c)
+		st.loading = loading()
+		if st.loading {
+			pending = inView() && st.fps > 0
+			st.ready = time.Time{}
+		} else if pending {
+			pending = false
 			st.ready = c.Now()
 		}
-		if fps == 0 || st.ready.IsZero() || c.Now().Sub(st.ready) >= mediaReveal {
+		if st.fps == 0 {
 			st.ready = time.Time{}
-			return
 		}
-	}
-	paintMosaic(c, box, radius, st.ready, fps)
+		box.Repaint()
+	})
+	paintMosaic(c, box, radius, &st)
 }
 
-func paintMosaic(c *ui.Context, box ui.Element, radius float32, ready time.Time, fps float32) {
-	pal := theme.Of(c)
-	base := pal.Surface.Mix(pal.Muted, .5)
+func paintMosaic(c *ui.Context, box ui.Element, radius float32, st *mosaicState) {
+	var pal *theme.Palette
+	ui.Effect(func() {
+		pal = theme.Of(c)
+		box.Repaint()
+	})
 	blue, violet, mint := theme.Tints[0][0], theme.Tints[1][0], theme.Tints[2][0]
 	phase := float64(box.ID()%997) * (2 * math.Pi / 997)
 	draw := box.Draw
-	if !ready.IsZero() {
+	if st != nil {
 		draw = box.DrawOver
 	}
 	draw(func(p *ui.Painter, r ui.Rect) {
+		var ready time.Time
+		var fps float32
+		if st != nil {
+			if !st.loading && st.ready.IsZero() {
+				return
+			}
+			ready, fps = st.ready, st.fps
+		}
+		base := pal.Surface.Mix(pal.Muted, .5)
 		visible := visibleMotionRect(p, r)
 		if visible.W <= 0 || visible.H <= 0 {
 			return
@@ -58,11 +72,15 @@ func paintMosaic(c *ui.Context, box ui.Element, radius float32, ready time.Time,
 		if !ready.IsZero() {
 			reveal = float64(p.Now().Sub(ready)) / float64(mediaReveal)
 			if reveal >= 1 {
+				st.ready = time.Time{}
 				return
 			}
 		}
-		t := phase
+		// A static tile may be remounted when only its accessible label
+		// changes. Its pixels must not depend on the new native node ID.
+		t := 0.
 		if fps > 0 {
+			t = phase
 			p.AnimationFrameRate(fps)
 			t += float64(p.Now().UnixMilli()%12000) * (2 * math.Pi / 12000)
 		}

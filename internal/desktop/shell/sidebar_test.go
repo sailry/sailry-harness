@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package shell
 
 import (
@@ -18,6 +16,7 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/preview"
 	"github.com/sailry/sailry-harness/internal/desktop/sidebar"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
+	"github.com/sailry/sailry-harness/internal/desktop/uitest"
 	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
 )
 
@@ -106,9 +105,9 @@ func testSidebarGroups(t *testing.T) {
 	zh := func(key string) string { return i18n.In("zh-CN", key) }
 	open := func(a *App) *ui.Tester {
 		a.Mode = theme.Dark
-		tt := ui.NewTesterWith(a.View, 1280, 820, opaque)
-		tt.SetLocale("zh-CN")
-		tt.Move(900, 600) // away from the sidebar: nothing in it is hovered
+		tt := uitest.New(a.View, 1280, 820, 1, "zh-CN", opaque)
+		t.Cleanup(tt.Close)
+		tt.MoveTo(ui.Point{X: 900, Y: 600}) // away from the sidebar: nothing in it is hovered
 		settle(tt)
 		return tt
 	}
@@ -204,9 +203,9 @@ func testSidebarGroups(t *testing.T) {
 	}
 	choose := func(key string) {
 		t.Helper()
-		tt.Move(900, 600)
+		tt.MoveTo(ui.Point{X: 900, Y: 600})
 		sort, _ := actions(tt)
-		tt.ClickAt(sort.Bounds.X+sort.Bounds.W/2, sort.Bounds.Y+sort.Bounds.H/2)
+		tt.ClickAt(ui.Point{X: sort.Bounds.X + sort.Bounds.W/2, Y: sort.Bounds.Y + sort.Bounds.H/2})
 		settle(tt)
 		if key == "" {
 			return
@@ -289,8 +288,8 @@ func testSidebarGroups(t *testing.T) {
 	loaded := LoadPrefs(old)
 	b := New(preview.Load())
 	b.SetPrefs(loaded)
-	bt := ui.NewTesterWith(b.View, 1280, 820, opaque)
-	bt.SetLocale("en")
+	bt := uitest.New(b.View, 1280, 820, 1, "en", opaque)
+	t.Cleanup(bt.Close)
 	bt.Frame()
 	if loaded.NavWidth != 300 || b.NavWidth != 300 || b.Settings.Model.SessionOrder != int(sidebar.SortUpdated) {
 		t.Errorf("the old UI state loaded as %+v, order %d", loaded, b.Settings.Model.SessionOrder)
@@ -335,6 +334,7 @@ func testSidebarNewSession(t *testing.T) {
 	pr := a.Data.Projects[0]
 	before, selected := len(pr.Conversations), a.Sidebar.Selected
 	a.Sidebar.NewSession(pr)
+	a.Notify()
 	settle(tt)
 	draft := a.Sidebar.Selected
 	if draft == selected || len(pr.Conversations) != before+1 || !tt.HasText(i18n.In("en", "welcome_title")) {
@@ -352,6 +352,7 @@ func testSidebarNewSession(t *testing.T) {
 		t.Fatalf("the details toggle left the focus in the editor")
 	}
 	a.Sidebar.NewSession(pr)
+	a.Notify()
 	settle(tt)
 	if !tt.Focused(editor) || a.Sidebar.Selected != draft || len(pr.Conversations) != before+1 {
 		t.Fatalf("NewSession over the draft focused the editor %v, selected %q among %d", tt.Focused(editor), a.Sidebar.Selected, len(pr.Conversations))
@@ -363,16 +364,18 @@ func testSidebarNewSession(t *testing.T) {
 		name string
 		do   func()
 	}{
-		{"NewSession", func() { a.Sidebar.NewSession(pr); settle(tt) }},
+		{"NewSession", func() { a.Sidebar.NewSession(pr); a.Notify(); settle(tt) }},
 		{"the selected row", func() {
 			a.Sidebar.Selected = "sailry-go/theme"
 			a.openHost("remote", false)
+			a.Notify()
 			settle(tt)
 			click(t, tt, "Port the neutral theme tokens")
 			settle(tt)
 		}},
 	} {
 		a.openHost("remote", false)
+		a.Notify()
 		settle(tt)
 		back.do()
 		if a.Page != ConversationPage {
@@ -382,8 +385,10 @@ func testSidebarNewSession(t *testing.T) {
 	// Once something is sent in it, NewSession opens another draft in the project.
 	a.Sidebar.Selected = draft
 	a.Data.Find(draft).Title = "Sent"
+	a.Notify()
 	settle(tt)
 	a.Sidebar.NewSession(pr)
+	a.Notify()
 	settle(tt)
 	if a.Sidebar.Selected == draft || len(pr.Conversations) != before+2 {
 		t.Fatalf("NewSession after sending opened %q among %d", a.Sidebar.Selected, len(pr.Conversations))
@@ -410,10 +415,11 @@ func testSidebarNewSession(t *testing.T) {
 		live.Page, live.Sidebar.Selected = ConversationPage, "draft/1"
 	}}
 	live.Sidebar.Selected = "saved"
-	a, tt = live, ui.NewTesterWith(live.View, 1280, 820, opaque)
-	tt.SetLocale("en")
+	a, tt = live, uitest.New(live.View, 1280, 820, 1, "en", opaque)
+	t.Cleanup(tt.Close)
 	tt.Frame()
 	a.Sidebar.NewSession(proj)
+	a.Notify()
 	settle(tt)
 	if drafts != 1 || a.Sidebar.Selected != "draft/1" {
 		t.Fatalf("live NewSession made %d drafts, selected %q", drafts, a.Sidebar.Selected)
@@ -429,6 +435,7 @@ func testSidebarNewSession(t *testing.T) {
 		t.Fatal("the details toggle left the focus in the live draft's editor")
 	}
 	a.Sidebar.NewSession(proj)
+	a.Notify()
 	settle(tt)
 	if !tt.Focused(editor) {
 		t.Fatal("NewSession over the live draft did not focus its editor")
@@ -485,8 +492,8 @@ func testSidebarDoubleClickRenamesInPlace(t *testing.T) {
 		target.Title = title
 		done(true)
 	}}
-	tt := ui.NewTesterWith(a.View, 1280, 1280, opaque)
-	tt.SetLocale("en")
+	tt := uitest.New(a.View, 1280, 1280, 1, "en", opaque)
+	t.Cleanup(tt.Close)
 	settle(tt)
 	original := cv.Title
 	rows := sidebarNamed(tt, original)
@@ -496,14 +503,14 @@ func testSidebarDoubleClickRenamesInPlace(t *testing.T) {
 	field := i18n.In("en", "workspace_rename")
 	row := rows[1].Bounds
 	x, y := row.X+row.W/4, row.Y+row.H/2
-	tt.Move(x, y)
+	tt.MoveTo(ui.Point{X: x, Y: y})
 	const clickGap = time.Second / 60
-	tt.ClickAt(x, y)
+	tt.ClickAt(ui.Point{X: x, Y: y})
 	tt.Advance(clickGap)
 	if _, editing := tt.AccessByRole(ui.RoleTextField, field); editing || a.Sidebar.Selected != cv.ID {
 		t.Fatalf("single click selected %q with editor open = %v", a.Sidebar.Selected, editing)
 	}
-	tt.ClickAt(x, y)
+	tt.ClickCount(ui.Point{X: x, Y: y}, 2)
 	tt.Frame()
 	in, ok := tt.AccessByRole(ui.RoleTextField, field)
 	if !ok || !in.Focused || in.Value != original {
@@ -521,9 +528,9 @@ func testSidebarDoubleClickRenamesInPlace(t *testing.T) {
 	}
 
 	tt.Advance(time.Second)
-	tt.ClickAt(x, y)
+	tt.ClickAt(ui.Point{X: x, Y: y})
 	tt.Advance(clickGap)
-	tt.ClickAt(x, y)
+	tt.ClickCount(ui.Point{X: x, Y: y}, 2)
 	tt.Frame()
 	tt.Key(ui.Cmd, ui.KeyA)
 	tt.Type("  Updated theme tokens  ")
@@ -538,6 +545,7 @@ func testSidebarRenameKeepsEmptyTitleOut(t *testing.T) {
 	a, tt := newTester(t)
 	cv := a.Data.Find("sailry-go/theme")
 	a.Sidebar.StartRename(cv)
+	a.Notify()
 	tt.Frame()
 	tt.Key(ui.Cmd, ui.KeyA)
 	tt.Key(0, ui.KeyBackspace)
@@ -576,8 +584,8 @@ func testSidebarReordersPins(t *testing.T) {
 func testSidebarReordersSessions(t *testing.T) {
 	// Tall enough to show the project's rows under either order.
 	a := New(preview.Load())
-	tt := ui.NewTesterWith(a.View, 1280, 1600, opaque)
-	tt.SetLocale("en")
+	tt := uitest.New(a.View, 1280, 1600, 1, "en", opaque)
+	t.Cleanup(tt.Close)
 	tt.Frame()
 	var project *viewmodel.Project
 	var rows []*viewmodel.Conversation
@@ -596,7 +604,7 @@ func testSidebarReordersSessions(t *testing.T) {
 	if project == nil {
 		t.Fatal("no project with two unpinned sessions")
 	}
-	a.Sidebar.Reveal(rows[0].ID)
+	a.Sidebar.Reveal(project.ID)
 	ids := func() []string {
 		var out []string
 		for _, cv := range project.Conversations {
@@ -606,6 +614,7 @@ func testSidebarReordersSessions(t *testing.T) {
 	}
 	drag := func() {
 		t.Helper()
+		a.Sidebar.Refresh()
 		tt.Frame()
 		// The rows, not the header's tab of the selected session.
 		row := func(title string) (ui.AccessInfo, bool) {
@@ -641,6 +650,7 @@ func testSidebarReordersSessions(t *testing.T) {
 		moved = []string{source.ID, target.ID, fmt.Sprint(after)}
 	}}
 	a.Sidebar.MoveSession(rows[1], rows[0], true)
+	a.Notify()
 	if want := []string{rows[1].ID, rows[0].ID, "true"}; !slices.Equal(moved, want) || !slices.Equal(ids(), got) {
 		t.Fatalf("live move = %v, rows %v", moved, ids())
 	}
@@ -677,6 +687,7 @@ func TestProjectEditorAndRemoval(t *testing.T) {
 	}
 	n := len(a.Data.Projects)
 	a.Sidebar.OpenEditor(nil)
+	a.Notify()
 	tt.Frame()
 	newPath := pickSampleProjectFolder(t, a, tt, "new-tool")
 	click(t, tt, "Save preview")
@@ -690,6 +701,7 @@ func TestProjectEditorAndRemoval(t *testing.T) {
 
 	// The appearance: the glyph button opens the colors and the icons.
 	a.Sidebar.OpenEditor(nil)
+	a.Notify()
 	settle(tt)
 	clickButton(t, tt, en("project_appearance"))
 	settle(tt)
@@ -716,7 +728,7 @@ func TestProjectEditorAndRemoval(t *testing.T) {
 		for i := len(all) - 1; i >= 0; i-- {
 			if all[i].Role == ui.RoleButton && all[i].Name == name {
 				b := all[i].Bounds
-				tt.ClickAt(b.X+b.W/2, b.Y+b.H/2)
+				tt.ClickAt(ui.Point{X: b.X + b.W/2, Y: b.Y + b.H/2})
 				settle(tt)
 				return
 			}
@@ -775,6 +787,7 @@ func TestProjectEditorAndRemoval(t *testing.T) {
 	tt.CloseMenu()
 	settle(tt)
 	a.Sidebar.Picker.Create(".cache")
+	a.Notify()
 	settle(tt)
 	if tt.HasText(".cache") || !slices.Contains(tt.Texts(), en("directory_counts_hidden", "directories", 1, "files", 1, "hidden", 1)) {
 		t.Fatalf("a hidden entry shows before the toggle: %q", tt.Texts())
@@ -788,7 +801,7 @@ func TestProjectEditorAndRemoval(t *testing.T) {
 	if i < 0 {
 		t.Fatalf("the picker has no More menu: %q", tt.Texts())
 	}
-	tt.ClickAt(more[i].Bounds.X+more[i].Bounds.W/2, more[i].Bounds.Y+more[i].Bounds.H/2)
+	tt.ClickAt(ui.Point{X: more[i].Bounds.X + more[i].Bounds.W/2, Y: more[i].Bounds.Y + more[i].Bounds.H/2})
 	settle(tt)
 	clickItem(t, tt, en("directory_hidden"))
 	settle(tt)
@@ -810,8 +823,16 @@ func TestProjectEditorAndRemoval(t *testing.T) {
 
 	// Clone keeps its own folder, takes a repository and a branch, and names
 	// the project after the repository.
-	click(t, tt, en("project_clone"))
-	settle(tt)
+	chooseSource := func(key string) {
+		t.Helper()
+		item, ok := tt.AccessByRole(ui.RoleRadio, en(key))
+		if !ok || item.Offscreen || item.Disabled {
+			t.Fatalf("project source unavailable: %s %+v", key, item)
+		}
+		tt.ClickAt(item.Bounds.Center())
+		settle(tt)
+	}
+	chooseSource("project_clone")
 	if d := a.Sidebar.Draft(); d.Path != "" {
 		t.Fatalf("Clone kept the local path %q", d.Path)
 	}
@@ -829,9 +850,8 @@ func TestProjectEditorAndRemoval(t *testing.T) {
 		t.Fatalf("the clone's save button is not Clone: %q", tt.Texts())
 	}
 	snapshot(t, tt, "project-editor-clone")
-	click(t, tt, en("project_local"))
-	settle(tt)
-	if d := a.Sidebar.Draft(); d.Path != "/Users/alex/scratch/new-project" {
+	chooseSource("project_local")
+	if d := a.Sidebar.Draft(); d.Clone != 0 || d.Path != "/Users/alex/scratch/new-project" {
 		t.Fatalf("Local lost its path: %q", d.Path)
 	}
 	click(t, tt, "Save preview")
@@ -918,6 +938,7 @@ func TestProjectEditorAndRemoval(t *testing.T) {
 		all = append(all, pr.ID)
 	}
 	a.Sidebar.SetCollapsed(all)
+	a.Notify()
 	settle(tt)
 	tt.Advance(time.Second)
 	settle(tt)
@@ -958,16 +979,17 @@ func TestProjectEditorAndRemoval(t *testing.T) {
 		zh := func(key string, args ...any) string { return i18n.In("zh-CN", key, args...) }
 		open := func(dark bool) (*App, *ui.Tester) {
 			a := New(preview.Load())
-			tt := ui.NewTesterWith(a.View, 1280, 820, ui.TesterOptions{Dark: dark})
-			tt.SetScale(2)
-			tt.SetLocale("zh-CN")
+			tt := uitest.New(a.View, 1280, 820, 2, "zh-CN", ui.TesterOptions{Dark: dark})
+			t.Cleanup(tt.Close)
 			tt.Frame()
 			// Two of the sample projects live in the sample tree, the
 			// first used last.
 			for i, path := range []string{"/Users/alex/sailry", "/Users/alex/scratch"} {
 				a.Data.Projects[i].Host, a.Data.Projects[i].Path = a.Data.Hosts[0].ID, path
+				a.Notify()
 			}
 			a.Sidebar.OpenEditor(nil)
+			a.Notify()
 			settle(tt)
 			return a, tt
 		}
@@ -976,7 +998,7 @@ func TestProjectEditorAndRemoval(t *testing.T) {
 			clickButton(t, tt, zh("directory_title"))
 			settle(tt)
 			click(t, tt, "scratch")
-			tt.Move(4, 4)
+			tt.MoveTo(ui.Point{X: 4, Y: 4})
 			settle(tt)
 			if !a.Sidebar.Picker.Showing() || !tt.HasText(zh("projects")) || !tt.HasText(zh("directory_modified")) {
 				t.Fatalf("the picker's frame is incomplete: %q", tt.Texts())
@@ -1006,7 +1028,7 @@ func clickField(t *testing.T, tt *ui.Tester, name string) {
 		t.Fatalf("no field %q: %q", name, tt.Texts())
 	}
 	b := info.Bounds
-	tt.ClickAt(b.X+b.W/2, b.Y+b.H/2)
+	tt.ClickAt(ui.Point{X: b.X + b.W/2, Y: b.Y + b.H/2})
 }
 
 // Delete asks first, naming the session once; confirming removes it.

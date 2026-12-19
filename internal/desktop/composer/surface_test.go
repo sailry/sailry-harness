@@ -1,10 +1,9 @@
-//go:build !mygo1
-
 package composer
 
 import (
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
@@ -15,10 +14,10 @@ func TestFocusedComposerSeparatesFromSchemePane(t *testing.T) {
 	for _, mode := range []theme.Mode{theme.Light, theme.Dark} {
 		state := New("")
 		ctx := &Context{Activity: Activity{Connected: true}}
-		var scheme string
+		scheme := ui.NewSignal("")
 		tt := uitest.New(func(c *ui.Context) {
-			theme.ApplyWithScheme(c, "", scheme, mode)
-			ui.Column(c).Fill().Padding(20).Background(theme.Of(c).Sidebar).Children(func() {
+			ui.Watch(scheme.Get, func(id, _ string) { theme.ApplyWithScheme(c, "", id, mode) })
+			ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(20), s.Background(func() s.Color { return theme.Of(c).Sidebar })).Children(func() {
 				View(c, state, ctx, struct{ Actions }{})
 			})
 		}, 480, 170, 1, "en", ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
@@ -26,7 +25,7 @@ func TestFocusedComposerSeparatesFromSchemePane(t *testing.T) {
 		tt.Frame()
 		tt.Frame()
 		for _, sc := range theme.ColorSchemes() {
-			scheme = sc.ID
+			scheme.Set(sc.ID)
 			tt.Frame()
 			im := tt.Image()
 			// Sample an empty part of the editor away from the caret and rim.

@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package live
 
 import (
@@ -39,22 +37,28 @@ func TestDraftConnectionFollowsExecutionHost(t *testing.T) {
 	state.Draft = "Keep this input"
 	state.Host = (protocol.NodeID{2}).String()
 	var context *composer.Context
-	tester := ui.NewTester(func(view *ui.Context) {
+	tester := ui.NewTester(func() {
+		view := ui.Current()
 		theme.Apply(view, "", theme.Light)
-		context, _ = runtime.conversation(view, draft, state)
-		ui.Box(view).Fill()
+		update := func() { context, _ = runtime.conversation(view, draft, state) }
+		update()
+		runtime.App.OnSession(draft.ID, update)
+		ui.Box()
 	}, 800, 600)
+	defer tester.Close()
 	tester.Frame()
 	if context.Readonly || !context.SendBlocked || draft.Session.Connection != conversation.Offline {
 		t.Fatal("the unavailable Host did not leave an editable, unsendable draft")
 	}
 	state.Host = snapshot.Node.String()
+	runtime.App.NotifySession(draft.ID)
 	tester.Frame()
 	if context.Readonly || context.SendBlocked || draft.Session.Connection != conversation.Connected {
 		t.Fatalf("the available Host retained stale connection state: readonly=%v blocked=%v connection=%v", context.Readonly, context.SendBlocked, draft.Session.Connection)
 	}
 	// Reconnection on the same Host also has no session observation yet.
 	draft.Session.Connection = conversation.Reconnecting
+	runtime.App.NotifySession(draft.ID)
 	tester.Frame()
 	if draft.Session.Connection != conversation.Connected || state.Draft != "Keep this input" || !unsentDraft(draft) {
 		t.Fatal("draft recovery did not clear only its connection presentation")

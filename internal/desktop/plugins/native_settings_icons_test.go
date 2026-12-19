@@ -1,11 +1,10 @@
-//go:build !mygo1
-
 package plugins
 
 import (
 	"encoding/json"
 	"testing"
 
+	sty "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/kit"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
@@ -30,17 +29,18 @@ func TestSettingsRowBrandIcons(t *testing.T) {
 			var reference ui.Rect
 			rows := make([]ui.Rect, len(cases))
 			clicked := ""
-			tester := ui.NewTesterWith(func(view *ui.Context) {
+			tester := ui.NewTesterWith(func() {
+				view := ui.Current()
 				theme.Apply(view, "", mode)
-				ui.Column(view).Fill().Padding(24).Background(view.Theme().Background).Children(func() {
+				ui.Column().Style(sty.Size(sty.Fill), sty.Padding(24), sty.Background(view.Theme().Background)).Children(func() {
 					kit.Row(view, "reference", "Reference", "", func() {
-						ui.Button(view, "Configure reference")
+						ui.Button("Configure reference")
 					}).DrawOver(func(_ *ui.Painter, bounds ui.Rect) { reference = bounds })
 					for index, item := range cases {
 						props, _ := json.Marshal([]any{item.name, map[string]any{"label": item.name, "icon": item.icon}})
-						row, err := native.renderLayout(view.Key(index), NativeElement{ID: uint64(index + 1), Module: "sailry/ui", Export: "SettingsRow", Props: props,
+						row, err := native.renderLayout(view, NativeElement{ID: uint64(index + 1), Module: "sailry/ui", Export: "SettingsRow", Props: props,
 							Children: []*NativeElement{{ID: uint64(index + 100)}}}, func() {
-							ui.Button(view, "Configure "+item.name).OnClick(func() { clicked = item.name })
+							ui.Button("Configure " + item.name).OnClick(func() { clicked = item.name })
 						}, nil)
 						if err != nil && failure == nil {
 							failure = err

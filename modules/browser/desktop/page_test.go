@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package desktop
 
 import (
@@ -31,11 +29,13 @@ func TestBrowserSettingsPageInChinese(t *testing.T) {
 	preparations, stores := 0, 0
 	s.BrowserActions.OpenEdgeStore = func() { stores++ }
 	s.BrowserActions.PrepareExtension = func() { preparations++ }
-	view := ui.NewTesterWith(func(c *ui.Context) {
+	view := ui.NewTesterWith(func() {
+		c := ui.Current()
 		i18n.Bind(c, catalog)
 		theme.Apply(c, "", theme.Dark)
 		settings.Page(c, s, nil, settings.Look{})
 	}, 900, 520, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
+	t.Cleanup(view.Close)
 	view.SetLocale(locale)
 	view.Frame()
 	if !view.HasText("从 Chrome 导入") {
@@ -81,28 +81,29 @@ func TestBrowserSettingsPageInChinese(t *testing.T) {
 	if !ok || edge.Disabled || edge.Bounds.X >= button.Bounds.X || edge.Bounds.Y != button.Bounds.Y {
 		t.Fatalf("expected Edge before folder: found=%v, edge=%v, folder=%v", ok, edge.Bounds, button.Bounds)
 	}
-	view.ClickAt(edge.Bounds.X+edge.Bounds.W/2, edge.Bounds.Y+edge.Bounds.H/2)
+	view.ClickAt(ui.Point{X: edge.Bounds.X + edge.Bounds.W/2, Y: edge.Bounds.Y + edge.Bounds.H/2})
 	view.Frame()
 	if stores != 1 || preparations != 0 {
 		t.Fatal("Edge should only run store setup")
 	}
-	view.ClickAt(button.Bounds.X+button.Bounds.W/2, button.Bounds.Y+button.Bounds.H/2)
+	view.ClickAt(ui.Point{X: button.Bounds.X + button.Bounds.W/2, Y: button.Bounds.Y + button.Bounds.H/2})
 	view.Frame()
 	if preparations != 1 || stores != 1 {
 		t.Fatalf("got %d preparations for a single click", preparations)
 	}
 	s.Browser.ExternalStatus = "connections_offline"
+	s.Refresh()
 	view.Frame()
 	if _, ok := view.AccessByRole(ui.RoleSwitch, catalog.In(locale, "browser_external_enabled")); ok || !view.HasText(catalog.In(locale, "connections_offline")) {
 		t.Fatalf("the offline Node still offered external Browser settings: %q", view.Texts())
 	}
-	click := func(role ui.Role, title string) {
+	click := func(role ui.AccessRole, title string) {
 		t.Helper()
 		button, ok := view.AccessByRole(role, title)
 		if !ok || button.Disabled {
 			t.Fatalf("no enabled %q control: %q", title, view.Texts())
 		}
-		view.ClickAt(button.Bounds.X+button.Bounds.W/2, button.Bounds.Y+button.Bounds.H/2)
+		view.ClickAt(ui.Point{X: button.Bounds.X + button.Bounds.W/2, Y: button.Bounds.Y + button.Bounds.H/2})
 		view.Frame()
 	}
 	click(ui.RoleSwitch, retainTitle)
@@ -121,11 +122,13 @@ func TestBrowserSettingsPersistenceWithoutImport(t *testing.T) {
 	s.Browser = settings.BrowserSettings{PersistenceSupported: true, Enabled: true, ExternalStatus: "connections_offline"}
 	var changes []bool
 	s.BrowserActions = &settings.BrowserActions{SetPersistent: func(value bool) { changes = append(changes, value) }}
-	view := ui.NewTester(func(c *ui.Context) {
+	view := ui.NewTester(func() {
+		c := ui.Current()
 		i18n.Bind(c, catalog)
 		theme.Apply(c, "", theme.Dark)
 		settings.Page(c, s, nil, settings.Look{})
 	}, 820, 480)
+	t.Cleanup(view.Close)
 	view.SetLocale("zh-CN")
 	view.Frame()
 	if view.HasText(catalog.In("zh-CN", "browser_import_unavailable")) || view.HasText(catalog.In("zh-CN", "browser_chrome_import")) || !view.HasText("Edge") {
@@ -136,7 +139,7 @@ func TestBrowserSettingsPersistenceWithoutImport(t *testing.T) {
 	if !ok || control.Disabled {
 		t.Fatalf("missing local persistence switch: %q", view.Texts())
 	}
-	view.ClickAt(control.Bounds.X+control.Bounds.W/2, control.Bounds.Y+control.Bounds.H/2)
+	view.ClickAt(ui.Point{X: control.Bounds.X + control.Bounds.W/2, Y: control.Bounds.Y + control.Bounds.H/2})
 	view.Frame()
 	if !slices.Equal(changes, []bool{true}) {
 		t.Fatalf("unexpected local changes: %v", changes)

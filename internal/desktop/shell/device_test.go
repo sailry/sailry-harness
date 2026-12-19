@@ -1,14 +1,12 @@
-//go:build !mygo1
-
 package shell
 
 import (
 	"testing"
 
-	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/host"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/settings"
+	"github.com/sailry/sailry-harness/internal/desktop/uitest"
 	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
 )
 
@@ -20,8 +18,8 @@ func TestDeviceAssembly(t *testing.T) {
 	}
 	a.SetHosts(map[string]*host.Host{"remote": {ID: "remote", Name: "Build node", Live: true}})
 	a.OpenHost("remote")
-	tt := ui.NewTesterWith(a.View, 1280, 820, opaque)
-	tt.SetLocale("en")
+	tt := uitest.New(a.View, 1280, 820, 1, "en", opaque)
+	t.Cleanup(tt.Close)
 	tt.Frame()
 	if a.Page != HostPage || tt.HasText(i18n.In("en", "workspace_running")) || !tt.HasText(i18n.In("en", "port_title")) {
 		t.Fatalf("host actions unavailable: %q", tt.Texts())

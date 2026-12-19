@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package shell
 
 import (
@@ -21,34 +19,31 @@ func TestCreativePaneBesideConversation(t *testing.T) {
 		Kind: kind, Icon: icons.Folder,
 		Exists: func(_ *App, id string) bool { return id == target.ID },
 		Title:  func(*App, *ui.Context, string) string { return "Board" },
-		Render: func(_ *App, c *ui.Context, _ string) { ui.Text(c, "Live board editor") },
+		Render: func(_ *App, c *ui.Context, _ string) { ui.Text("Live board editor") },
 		Close:  func(*App, string) {},
 	})
 	a := NewWithAssembly(preview.Load(), assembly)
 	a.OpenConversation(preview.Big)
-	open := false
-	tt := uitest.Fast(func(c *ui.Context) {
-		if open {
-			open = false
-			if !a.OpenBesideConversation(c, kind, target.ID) {
-				t.Fatal("open failed")
-			}
-		}
-		a.View(c)
-	}, 1500, 900, "en")
+	tt := uitest.Fast(a.View, 1500, 900, "en")
+	t.Cleanup(tt.Close)
 	tt.Frame()
-	open = true
+	if !a.OpenBesideConversation(a.context, kind, target.ID) {
+		t.Fatal("open failed")
+	}
+	a.Notify()
 	tt.Frame()
 	tt.Frame()
 	if !slices.Equal(a.panes.Members(target), []panes.Target{session(preview.Big), target}) || !a.WorkspacePaneVisible(kind, target.ID) || !tt.HasText("Live board editor") {
 		t.Fatalf("split not mounted: %v %v", a.panes.Active, a.panes.Members(target))
 	}
 	a.OpenConversation(preview.Big)
+	a.Notify()
 	tt.Frame()
 	if !a.WorkspacePaneVisible(kind, target.ID) || !tt.HasText("Live board editor") {
 		t.Fatal("focusing chat unmounted canvas")
 	}
 	a.CloseWorkspacePane(kind, target.ID)
+	a.Notify()
 	tt.Frame()
 	if a.WorkspacePaneVisible(kind, target.ID) || a.panes.Active != session(preview.Big) {
 		t.Fatal("closing editor lost conversation")

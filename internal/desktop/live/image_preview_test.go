@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package live
 
 import (
@@ -17,6 +15,7 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/fileview"
 	"github.com/sailry/sailry-harness/internal/desktop/kit"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
+	"github.com/sailry/sailry-harness/internal/desktop/uitest"
 	"github.com/sailry/sailry-harness/internal/link"
 	"github.com/sailry/sailry-harness/internal/protocol"
 	"lukechampine.com/blake3"
@@ -111,10 +110,11 @@ func TestOverviewImagesUseViewer(t *testing.T) {
 func TestEscapeReleasesFilePreview(t *testing.T) {
 	r := &Runtime{ctx: t.Context()}
 	preview, ctx := r.beginFilePreview(conversation.File{ID: "preview", Path: "notes.txt", Text: "sample", Kind: conversation.TextFile, State: conversation.PreviewReady}, fileview.Callbacks{})
-	tester := ui.NewTester(func(c *ui.Context) {
+	tester := uitest.New(func(c *ui.Context) {
 		theme.Apply(c, "", theme.Light)
 		r.renderFilePreview(c)
-	}, 800, 600)
+	}, 800, 600, 1, "", ui.TesterOptions{})
+	t.Cleanup(tester.Close)
 	tester.SetPreferences(ui.Preferences{ReduceMotion: true})
 	tester.Frame()
 	tester.Key(0, ui.KeyEscape)
@@ -225,10 +225,11 @@ func TestFilePreviewGIFPlayback(t *testing.T) {
 	r.attachments.animateGIF(ctx, &animation, data)
 	preview.file.Image = &conversation.Image{ID: "pic", Name: "preview.gif", Source: pic, Animation: animation.player}
 	preview.releaseGIF = animation.releaseGIF
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := uitest.New(func(c *ui.Context) {
 		theme.Apply(c, "", theme.Light)
 		r.renderFilePreview(c)
-	}, 800, 600)
+	}, 800, 600, 1, "", ui.TesterOptions{})
+	t.Cleanup(tt.Close)
 	tt.Frame()
 	tt.Advance(time.Second)
 	// The poster and first frame are black. Only playback can show white.

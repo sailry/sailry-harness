@@ -1,10 +1,9 @@
-//go:build !mygo1
-
 package kit
 
 import (
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
 	"github.com/sailry/sailry-harness/internal/desktop/uitest"
@@ -14,23 +13,26 @@ func TestMetaFitsTextAroundLeadingAndInlineContent(t *testing.T) {
 	uitest.Parallel(t)
 	const title = "Review changes across all shared workspaces"
 	const description = "Compare the project settings across all connected workspaces. Include the shared configuration, pending invitations and recent changes in the review."
-	lines, leading, edits := 1, true, 0
+	lines, leading, edits := ui.NewSignal(1), ui.NewSignal(true), 0
 	tt := uitest.Fast(func(c *ui.Context) {
 		theme.Apply(c, "", theme.Light)
-		ui.Column(c).Fill().Padding(8).Children(func() {
-			ui.Row(c).FillWidth().MinWidth(0).Gap(8).Children(func() {
-				label := MetaProps{Title: title, Description: description, DescriptionLines: lines,
-					BeforeTitle: func() { Tag(c, "Kind").Shrink(0) },
-					AfterTitle:  func() { Tag(c, "New").Shrink(0) },
-				}
-				if leading {
-					label.Leading = func() { ui.Text(c, "JD").Size(28, 28) }
-				}
-				Meta(c, label).Grow(1)
-				ui.Button(c, "Edit").Shrink(0).OnClick(func() { edits++ })
+		ui.Column().Style(s.Size(s.Fill), s.Padding(8)).Children(func() {
+			ui.Row().Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(8)).Children(func() {
+				ui.Dynamic(func() {
+					label := MetaProps{Title: title, Description: description, DescriptionLines: lines.Get(),
+						BeforeTitle: func() { Tag(c, "Kind").Style(s.Shrink(0)) },
+						AfterTitle:  func() { Tag(c, "New").Style(s.Shrink(0)) },
+					}
+					if leading.Get() {
+						label.Leading = func() { ui.Text("JD").Style(s.Size(28)) }
+					}
+					Meta(c, label).Style(s.Grow(1))
+				})
+				ui.Button("Edit").Style(s.Shrink(0)).OnClick(func() { edits++ })
 			})
 		})
 	}, 320, 360, "")
+	t.Cleanup(tt.Close)
 	rect := func(text string) ui.Rect {
 		t.Helper()
 		r, ok := tt.Find(text)
@@ -53,16 +55,16 @@ func TestMetaFitsTextAroundLeadingAndInlineContent(t *testing.T) {
 	if err := tt.Click("Edit"); err != nil || edits != 1 {
 		t.Fatalf("trailing action: clicks %d, error %v", edits, err)
 	}
-	lines = 2
+	lines.Set(2)
 	tt.Frame()
 	double := rect(description)
-	lines = 0
+	lines.Set(0)
 	tt.Frame()
 	full := rect(description)
 	if single.H >= double.H || double.H >= full.H {
 		t.Fatalf("description height with one, two and unlimited lines: %g, %g, %g", single.H, double.H, full.H)
 	}
-	leading = false
+	leading.Set(false)
 	tt.Frame()
 	if tt.HasText("JD") || rect("Kind").X >= prefix.X || rect(description).X != rect("Kind").X {
 		t.Fatal("an absent avatar retained its slot")

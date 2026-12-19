@@ -1,8 +1,7 @@
-//go:build !mygo1
-
 package composer
 
 import (
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/kit"
@@ -16,8 +15,10 @@ import (
 func track(c *ui.Context, value *float64, steps int, highest bool) ui.Element {
 	p := theme.Of(c)
 	hi := float64(steps - 1)
-	s := ui.SliderBase(c.Key("effort"), value, 0, hi).Step(1).Label(i18n.T(c, "composer_effort")).
-		FillWidth().Height(40).PaddingX(16 + 8).Shrink(0)
+	level := ui.NewSignal(*value)
+	s := ui.SliderBase(level, 0, hi, ui.SliderOptions{Step: 1}).Label(i18n.T(c, "composer_effort")).
+		Style(style.Width(style.Fill), style.Height(40), style.Padding(0, 16+8, 0, 16+8), style.NoShrink(true))
+	s.OnChange(func() { *value = level.Peek(); highest = *value == hi; s.Repaint() })
 	s.Draw(func(pt *ui.Painter, r ui.Rect) {
 		surface := p.Floating()
 		frac := float32(min(max(*value/hi, 0), 1))
@@ -63,7 +64,7 @@ func track(c *ui.Context, value *float64, steps int, highest bool) ui.Element {
 		pt.Shadow(t, 16, 0, 1, 2, 0, p.Backdrop().Alpha(0.12))
 		// Opaque, so the fill and dots under it never show through.
 		pt.Fill(t, kit.Opaque(thumb), 16)
-		pt.Stroke(t, p.Border, 16, 1)
+		pt.Border(t, p.Border, 1, 16)
 	})
 	return s
 }

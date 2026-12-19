@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package conversation_test
 
 import (
@@ -7,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	st "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/conversation"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
@@ -22,24 +21,27 @@ func sized(size float32, turns []conversation.Turn) (*ui.Tester, func(text strin
 		text string
 		at   float32
 	}
-	var asked *probe
+	asked := ui.NewSignal[*probe](nil)
 	var width float32
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		theme.Apply(c, "", theme.Light)
 		kit.SetPreferences(c, kit.Preferences{MessageTextSize: uint8(size)})
-		if asked != nil {
-			width, _ = c.MeasureText(0, ui.Span{Text: asked.text, Size: asked.at})
-		}
-		ui.Column(c).Fill().Children(func() { conversation.View(c, s, "sizes", turns, nil, noActions{}) })
+		ui.Effect(func() {
+			if asked := asked.Get(); asked != nil {
+				width = c.ShapeText(asked.text, st.Of(st.FontSize(asked.at)), 0).Width
+			}
+		})
+		ui.Column().Style(st.Size(st.Fill)).Children(func() { conversation.View(c, s, "sizes", turns, nil, noActions{}) })
 	}, chartStageWidth, 700)
 	tt.SetLocale("en")
 	tt.Frame()
 	tt.Frame()
 	tt.Advance(time.Second)
 	return tt, func(text string, at float32) float32 {
-		asked = &probe{text, at}
+		asked.Set(&probe{text, at})
 		tt.Frame()
-		asked = nil
+		asked.Set(nil)
 		return width
 	}
 }
@@ -71,7 +73,7 @@ func checkContentSizes(t *testing.T) {
 				}
 			}
 			b := plot.Bounds
-			tt.Move(b.X+b.W*0.92, b.Y+b.H*0.5)
+			tt.MoveTo(ui.Point{X: b.X + b.W*0.92, Y: b.Y + b.H*0.5})
 			tt.Frame()
 			value, shown := tt.Find("65")
 			if !shown {

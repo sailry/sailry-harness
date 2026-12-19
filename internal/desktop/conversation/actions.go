@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package conversation
 
 import (
@@ -9,6 +7,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	st "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/icons"
@@ -139,28 +138,30 @@ func cited(blocks []Block, cites []Citation) []Block {
 // while the pointer is on it.
 func quiet(c *ui.Context, b ui.Element) ui.Element {
 	p := theme.Of(c)
-	if b.Hovered() || b.Pressed() {
-		return b.TextColor(p.Foreground)
-	}
-	return b.TextColor(p.Description())
+	return b.Style(st.TextColor(p.Description()), st.Hover(st.TextColor(p.Foreground)), st.Pressed(st.TextColor(p.Foreground)))
 }
 
 // footer is the ended run's row: Copy, Read aloud, the fork menu (Fork,
 // Rewind, New worktree), Retry where the run can run again, the export
 // menu (Markdown, HTML, Image), and the time it finished while the pointer
 // is over the reply (over) or the row.
-func (s *State) footer(c *ui.Context, t *Turn, over bool, actions Actions) {
+func (s *State) footer(c *ui.Context, t *Turn, over func() bool, actions Actions) {
 	p := theme.Of(c)
 	text := replyText(t)
 	session := s.renderSession
-	row := ui.Row(c.Key("footer")).FillWidth().Gap(8).AlignItems(ui.Center).TextColor(p.Description())
-	hovered := over || row.Hovered() || row.FocusWithin()
-	if !hovered {
-		row.Opacity(0.55)
-	}
+	row := ui.Row().Key("footer").Style(st.Width(st.Fill), st.Gap(8), st.Align(st.Center), st.TextColor(p.Description()))
+	hover := ui.NewSignal(false)
+	row.OnHover(hover.Set)
+	hovered := func() bool { return over() || hover.Get() || row.FocusWithin() }
+	row.Style(st.Opacity(func() float32 {
+		if hovered() {
+			return 1
+		}
+		return 0.55
+	}))
 	row.Children(func() {
 		if text != "" {
-			quiet(c, kit.IconButton(c.Key("copy"), icons.Copy, i18n.T(c, "turn_copy"), 28, false)).OnClick(func() {
+			quiet(c, kit.IconButton(c, icons.Copy, i18n.T(c, "turn_copy"), 28, false)).OnClick(func() {
 				s.copyText(c, text)
 				kit.Copied(c)
 			})
@@ -172,7 +173,7 @@ func (s *State) footer(c *ui.Context, t *Turn, over bool, actions Actions) {
 			if reading {
 				icon, label = icons.Square, "reader_stop"
 			}
-			quiet(c, kit.IconButton(c.Key("read"), icon, i18n.T(c, label), 28, false)).OnClick(func() {
+			quiet(c, kit.IconButton(c, icon, i18n.T(c, label), 28, false)).OnClick(func() {
 				if s.ReaderActive == nil {
 					if s.reading == t.ID {
 						s.reading = ""
@@ -181,6 +182,7 @@ func (s *State) footer(c *ui.Context, t *Turn, over bool, actions Actions) {
 					}
 				}
 				actions.Read(t.ID, text)
+				s.NotifySession(session)
 			})
 		}
 		if !t.Reply.Notice {
@@ -188,17 +190,17 @@ func (s *State) footer(c *ui.Context, t *Turn, over bool, actions Actions) {
 			if !s.hideTurnMenus {
 				if ctl := t.Controls; ctl.ReadOnly {
 				} else if ctl.Busy {
-					ui.Row(c.Key("fork-busy")).Width(28).Height(28).Center().Label(i18n.T(c, "chat_fork")).Role(ui.RoleStatus).
+					ui.Row().Key("fork-busy").Style(st.Width(28), st.Height(28), st.Align(st.Center), st.Justify(st.Center)).Label(i18n.T(c, "chat_fork")).Role(ui.RoleStatus).
 						Children(func() { kit.Loader(c, kit.IconFont) })
 				} else {
-					kit.MenuButton(c.Key("fork"), "fork-"+t.ID, func(b ui.Element) {
+					kit.MenuButton(c, "fork-"+t.ID, func(b ui.Element) {
 						quiet(c, kit.IconLook(c, b, icons.Network, i18n.T(c, "chat_fork"), "", 28, false))
 					}, func(m *kit.Menu) {
 						if m.Item(i18n.T(c, "chat_fork")).Icon(icons.Network).Disabled(ctl.NoFork).Chosen() {
 							actions.Fork(t.ID)
 						}
 						if m.Item(i18n.T(c, "chat_rewind")).Icon(icons.Undo).Disabled(ctl.NoRewind).Chosen() {
-							s.rewind, s.rewindOf = t.ID, session
+							s.AskRewind(session, t.ID)
 						}
 						if !ctl.HideWorktree && m.Item(i18n.T(c, "worktree_create")).Icon(icons.Plus).Disabled(ctl.NoWorktree).Chosen() {
 							actions.Worktree(t.ID)
@@ -207,15 +209,15 @@ func (s *State) footer(c *ui.Context, t *Turn, over bool, actions Actions) {
 				}
 			}
 			if Resendable(t.Reply.Status) && (!t.Controls.ReadOnly || t.Controls.Retryable) {
-				quiet(c, kit.IconButton(c.Key("retry"), icons.RotateCw, i18n.T(c, "chat_retry"), 28, false)).OnClick(func() { actions.Retry(t.ID) })
+				quiet(c, kit.IconButton(c, icons.RotateCw, i18n.T(c, "chat_retry"), 28, false)).OnClick(func() { actions.Retry(t.ID) })
 			}
 		}
 		// The demo's conversations are in no file: it has no export menu.
 		if !kit.Demo(c) && !s.hideTurnMenus {
 			exportMenu(c, "export-"+t.ID, t.ID, t.Controls.NoExport, actions)
 		}
-		if hovered && !t.Reply.Finished.IsZero() {
-			ui.Text(c, t.Reply.Finished.Format("15:04")).FontSize(kit.RowFont).SingleLine()
+		if !t.Reply.Finished.IsZero() {
+			ui.Show(hovered, func() { ui.Text(t.Reply.Finished.Format("15:04")).Style(st.FontSize(kit.RowFont), st.SingleLine(true)) })
 		}
 		if s.replyFooter != nil && t.ID != "" && !t.Reply.Notice {
 			s.replyFooter(c, t.ID, !t.Reply.Finished.IsZero())
@@ -250,7 +252,7 @@ func ExportSupported(format ExportFormat) bool {
 // exportMenu is the More menu exporting a turn ("" the conversation) as
 // Markdown, HTML or an image; disabled while the Node does not answer.
 func exportMenu(c *ui.Context, id, turn string, disabled bool, actions Actions) {
-	kit.MenuButton(c.Key("export"), id, func(b ui.Element) {
+	kit.MenuButton(c, id, func(b ui.Element) {
 		quiet(c, kit.IconLook(c, b, icons.EllipsisVertical, i18n.T(c, "more"), "", 28, false))
 	}, func(m *kit.Menu) {
 		for i, key := range []string{"conversation_export_markdown", "conversation_export_html", "conversation_export_image"} {
@@ -265,39 +267,43 @@ func exportMenu(c *ui.Context, id, turn string, disabled bool, actions Actions) 
 // while the pointer is over the message (over) or the row, Expand or
 // Collapse for a long message, Copy and Edit. The toggle shows whether the
 // pointer is there or not, after the time so that it stays in place.
-func (s *State) userFooter(c *ui.Context, t *Turn, over bool, fold userFold, actions Actions) {
+func (s *State) userFooter(c *ui.Context, t *Turn, over func() bool, fold userFold, actions Actions) {
 	s.userFooterAligned(c, t, over, fold, actions, false)
 }
 
-func (s *State) userFooterAligned(c *ui.Context, t *Turn, over bool, fold userFold, actions Actions, alignStart bool) {
+func (s *State) userFooterAligned(c *ui.Context, t *Turn, over func() bool, fold userFold, actions Actions, alignStart bool) {
 	p := theme.Of(c)
-	justify := ui.End
+	justify := st.End
 	if alignStart {
-		justify = ui.Start
+		justify = st.Start
 	}
-	row := ui.Row(c.Key("user-footer")).FillWidth().Gap(8).Justify(justify).AlignItems(ui.Center).TextColor(p.Description())
-	hovered := over || row.Hovered() || row.FocusWithin()
-	if !hovered && !fold.long {
-		row.Opacity(0)
-	}
-	row.Children(func() {
-		if hovered && !t.Sent.IsZero() {
-			ui.Text(c, t.Sent.Format("15:04")).FontSize(kit.RowFont).SingleLine()
+	row := ui.Row().Key("user-footer").Style(st.Width(st.Fill), st.Gap(8), st.Justify(justify), st.Align(st.Center)).Style(st.TextColor(p.Description()))
+	hover := ui.NewSignal(false)
+	row.OnHover(hover.Set)
+	hovered := func() bool { return over() || hover.Get() || row.FocusWithin() }
+	row.Style(st.Opacity(func() float32 {
+		if hovered() || fold.long != nil && fold.long() {
+			return 1
 		}
-		if fold.long {
+		return 0
+	}))
+	row.Children(func() {
+		if !t.Sent.IsZero() {
+			ui.Show(hovered, func() { ui.Text(t.Sent.Format("15:04")).Style(st.FontSize(kit.RowFont), st.SingleLine(true)) })
+		}
+		session := s.renderSession
+		ui.Show(func() bool { return fold.long != nil && fold.long() }, func() {
 			label, chevron := i18n.T(c, "message_expand"), icons.ChevronDown
 			if fold.open {
 				label, chevron = i18n.T(c, "message_collapse"), icons.ChevronUp
 			}
-			session := s.renderSession
-			quiet(c, kit.GhostLook(c, ui.ButtonBase(c.Key("fold")).Label(label).Expanded(fold.open), false)).
-				Height(28).PaddingX(8).Gap(4).Children(func() {
-				ui.Text(c, label).FontSize(kit.RowFont).SingleLine()
-				ui.Icon(c, chevron).FontSize(kit.IconFont)
-			}).OnClick(func() { s.toggleFor(session, fold.key) })
-		}
+			quiet(c, kit.GhostLook(c, ui.ButtonBase().Key("fold").Label(label).Expanded(fold.open), false)).Style(st.Height(28), st.PaddingX(8), st.Gap(4)).Children(func() {
+				ui.Text(label).Style(st.FontSize(kit.RowFont), st.SingleLine(true))
+				ui.Icon(chevron).Style(st.FontSize(kit.IconFont))
+			}).OnClick(func() { s.toggleFor(session, fold.key); s.NotifySession(session) })
+		})
 		if t.User != "" {
-			quiet(c, kit.IconButton(c.Key("copy"), icons.Copy, i18n.T(c, "message_copy"), 28, false)).OnClick(func() {
+			quiet(c, kit.IconButton(c, icons.Copy, i18n.T(c, "message_copy"), 28, false)).OnClick(func() {
 				s.copyText(c, t.User)
 				kit.Copied(c)
 			})
@@ -305,7 +311,7 @@ func (s *State) userFooterAligned(c *ui.Context, t *Turn, over bool, fold userFo
 		// A read-only session has no Edit; elsewhere it is disabled while it
 		// cannot apply or an editor is already open.
 		if !t.Controls.ReadOnly {
-			quiet(c, kit.IconButton(c.Key("edit"), icons.Writing, i18n.T(c, "message_edit"), 28, t.Editing != nil)).
+			quiet(c, kit.IconButton(c, icons.Writing, i18n.T(c, "message_edit"), 28, t.Editing != nil)).
 				Disabled(t.Controls.NoEdit || t.Editing != nil).OnClick(func() { actions.Edit(t.ID) })
 		}
 	})
@@ -314,23 +320,22 @@ func (s *State) userFooterAligned(c *ui.Context, t *Turn, over bool, fold userFo
 // confirmRewind asks before a rewind: the turn is kept, the later messages go
 // and the files stay.
 func (s *State) confirmRewind(c *ui.Context, session string, actions Actions) {
-	open := s.rewind != "" && s.rewindOf == session
-	if !open {
-		return
-	}
-	turn := s.rewind
-	if kit.Confirm(c.Key(turn), &open, kit.Confirmation{
-		Title: i18n.T(c, "chat_rewind"), Message: i18n.T(c, "chat_rewind_confirm"),
-		Buttons: []string{i18n.T(c, "interaction_cancel"), i18n.T(c, "chat_rewind_action")}, Default: 1, Destructive: []int{1},
-	}) == 1 {
-		s.rewind = ""
-		actions.Rewind(turn)
-	}
-	if !open {
-		s.rewind = ""
-	}
+	open := ui.NewSignal(s.rewind != "" && s.rewindOf == session)
+	kit.Confirm(c, open, func() kit.Confirmation {
+		return kit.Confirmation{
+			Title: i18n.T(c, "chat_rewind"), Message: i18n.T(c, "chat_rewind_confirm"), Buttons: []string{i18n.T(c, "interaction_cancel"), i18n.T(c, "chat_rewind_action")}, Default: 1, Destructive: []int{1},
+		}
+	}, func(answer int) {
+		turn := s.rewind
+		s.rewind, s.rewindOf = "", ""
+		if answer == 1 {
+			actions.Rewind(turn)
+		}
+	})
 }
 
-// AskRewind opens the rewind confirmation for a turn of session, as the fork
-// menu's Rewind does.
-func (s *State) AskRewind(session, turn string) { s.rewind, s.rewindOf = turn, session }
+// AskRewind opens the rewind confirmation for a turn of session.
+func (s *State) AskRewind(session, turn string) {
+	s.rewind, s.rewindOf = turn, session
+	s.NotifySession(session)
+}

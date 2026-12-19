@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package live
 
 import (
@@ -12,6 +10,7 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/settings"
 	"github.com/sailry/sailry-harness/internal/desktop/shell"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
+	"github.com/sailry/sailry-harness/internal/desktop/uitest"
 	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
 	"github.com/sailry/sailry-harness/internal/link"
 	"github.com/sailry/sailry-harness/internal/protocol"
@@ -93,17 +92,15 @@ func connectorRuntimeFixture(t *testing.T) (*Runtime, *connectorRuntimeTransport
 	r.App.Host = source.Target().String()
 	// Only the queued projection and settings frame are exercised; avoid the
 	// shared raster workers, which cannot join a synctest bubble.
-	tester := ui.NewTesterWith(func(c *ui.Context) {
+	tester := uitest.New(func(c *ui.Context) {
 		theme.Apply(c, "", theme.Light)
-		r.mu.Lock()
-		queue := r.queue
-		r.queue = nil
-		r.mu.Unlock()
-		for _, apply := range queue {
-			apply(c)
-		}
-		r.nodeSettingsFrame()
-	}, 1, 1, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
+		ui.OnFrame(func(ui.Frame) bool {
+			drainRuntimeQueue(r, c)
+			r.nodeSettingsFrame()
+			return true
+		})
+	}, 1, 1, 1, "", ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
+	t.Cleanup(tester.Close)
 	settle := func() {
 		for range 3 {
 			synctest.Wait()

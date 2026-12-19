@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package live
 
 import (
@@ -140,8 +138,10 @@ export default class extends View {
 		}
 		root.pluginViewsFrame(view)
 	}
+	root.App.Hooks.MountWindow = root.mountWindow
 	root.App.Hooks.AfterFrame = root.pluginViewsAfterFrame
-	window := ui.NewTesterWith(root.App.View, 800, 500, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+	window := ui.NewTesterWith(func() { root.App.View(ui.Current()) }, 800, 500, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+	defer window.Close()
 	window.SetLocale("en")
 	window.Frame()
 
@@ -175,6 +175,7 @@ export default class extends View {
 	if !root.App.ClosePage() {
 		t.Fatal("failed to close SSH plugin page")
 	}
+	root.App.Notify()
 	window.Frame()
 	if len(root.pluginViews.mounts) != 0 {
 		t.Fatalf("closed page kept %d mounts", len(root.pluginViews.mounts))

@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package live
 
 import (
@@ -26,6 +24,7 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/shell"
 	"github.com/sailry/sailry-harness/internal/desktop/testplugin"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
+	"github.com/sailry/sailry-harness/internal/desktop/uitest"
 	"github.com/sailry/sailry-harness/internal/link"
 	"github.com/sailry/sailry-harness/internal/node"
 	"github.com/sailry/sailry-harness/internal/node/agent/model"
@@ -228,9 +227,8 @@ func interactionKinds(t *testing.T) {
 	}
 	defer r.Close()
 	r.App.Mode = theme.Dark
-	tester := ui.NewTesterWith(r.App.View, 1280, 820, ui.TesterOptions{Dark: true, Preferences: ui.Preferences{ReduceTransparency: true, ReduceMotion: os.Getenv("SAILRY_UI_SHOTS") == ""}})
-	tester.SetLocale("zh-CN")
-	liveTesterScale(tester, "SAILRY_UI_SHOTS")
+	tester := uitest.New(r.App.View, 1280, 820, liveWindowScale("SAILRY_UI_SHOTS"), "zh-CN", ui.TesterOptions{Dark: true, Preferences: ui.Preferences{ReduceTransparency: true, ReduceMotion: os.Getenv("SAILRY_UI_SHOTS") == ""}})
+	defer tester.Close()
 	text := func(key string, args ...any) string { return i18n.In("zh-CN", key, args...) }
 	frames := func() {
 		for range 2 {
@@ -283,7 +281,7 @@ func interactionKinds(t *testing.T) {
 	// role clicks the element of a role named name, the last of them: a
 	// popover's and a menu's come after the page's. One a popover's scroll
 	// clips is scrolled into view first.
-	role := func(name string, roles ...ui.Role) {
+	role := func(name string, roles ...ui.AccessRole) {
 		t.Helper()
 		for range 12 {
 			var found, box *ui.AccessInfo
@@ -301,7 +299,13 @@ func interactionKinds(t *testing.T) {
 				inside = middle > box.Bounds.Y+4 && middle < box.Bounds.Y+box.Bounds.H-4
 			}
 			if inside {
-				tester.ClickAt(found.Bounds.X+found.Bounds.W/2, found.Bounds.Y+found.Bounds.H/2)
+				if found.Disabled {
+					t.Fatalf("cannot click disabled %q at %v", name, found.Bounds)
+				}
+				tester.ClickAt(found.Bounds.Center())
+				if found.Role == ui.RoleTextField && !tester.Focused(name) {
+					t.Fatalf("field %q did not take focus at %v", name, found.Bounds)
+				}
 				settle()
 				return
 			}
@@ -312,7 +316,7 @@ func interactionKinds(t *testing.T) {
 			if found != nil && found.Bounds.Y < box.Bounds.Y+box.Bounds.H/2 {
 				delta = -80
 			}
-			tester.Scroll(box.Bounds.X+box.Bounds.W/2, box.Bounds.Y+box.Bounds.H/2, 0, delta)
+			tester.Scroll(box.Bounds.Center(), 0, delta)
 			frames()
 		}
 		t.Fatalf("no %v named %q in view; visible text: %q", roles, name, tester.Texts())
@@ -320,6 +324,9 @@ func interactionKinds(t *testing.T) {
 	typed := func(field, value string) {
 		t.Helper()
 		role(field, ui.RoleTextField)
+		if !tester.Focused(field) {
+			t.Fatalf("question input %q lost focus before typing", field)
+		}
 		tester.Type(value)
 		settle()
 	}
@@ -378,6 +385,7 @@ func interactionKinds(t *testing.T) {
 		}
 		wait("the session on screen", func() bool {
 			r.OpenSession(session.ID.String())
+			r.App.Notify()
 			return r.App.Sidebar.Selected == session.ID.String()
 		})
 		return session
@@ -408,14 +416,34 @@ func interactionKinds(t *testing.T) {
 			return len(list) == count && list[len(list)-1].Status == "completed"
 		})
 	}
-	reply, submitLabel, cancelLabel := text("question_reply"), text("interaction_submit"), text("interaction_cancel")
+	// A timed request replaces its static capsule label with a countdown.
+	// Match the actual control, not the prompt also shown in the transcript.
+	capsule := func(fallback, key string) func() string {
+		labels := map[string]bool{fallback: true}
+		for seconds := 1; seconds <= 120; seconds++ {
+			labels[text(key, "seconds", seconds)] = true
+		}
+		return func() string {
+			for _, info := range tester.AccessAll() {
+				switch info.Role {
+				case ui.RoleButton, ui.RolePopUpButton, ui.RoleMenuButton:
+					if labels[info.Name] {
+						return info.Name
+					}
+				}
+			}
+			return ""
+		}
+	}
+	reply := capsule(text("question_reply"), "question_auto_choice")
+	submitLabel, cancelLabel := text("interaction_submit"), text("interaction_cancel")
 	// asked waits for the question's capsule and opens its popover; the
 	// popover stays open from one question to the next.
 	asked := func(prompt string) {
 		t.Helper()
-		wait("the question "+prompt, func() bool { return tester.HasText(reply) })
+		wait("the question "+prompt, func() bool { return reply() != "" })
 		if !tester.HasText(cancelLabel) && !tester.HasText(text("interaction_continue")) {
-			role(reply, ui.RoleButton, ui.RolePopUpButton, ui.RoleMenuButton)
+			role(reply(), ui.RoleButton, ui.RolePopUpButton, ui.RoleMenuButton)
 		}
 		if !tester.HasText(prompt) {
 			t.Fatalf("the question does not show %q: %q", prompt, tester.Texts())
@@ -429,7 +457,7 @@ func interactionKinds(t *testing.T) {
 				t.Fatalf("%s returned %q to the model, want %q in it", call, script.result(call), part)
 			}
 		}
-		if tester.HasText(reply) {
+		if reply() != "" {
 			t.Fatalf("the answered question still waits: %q", tester.Texts())
 		}
 	}
@@ -438,7 +466,11 @@ func interactionKinds(t *testing.T) {
 
 	// A single choice: Submit waits for a choice, then the Node takes it.
 	submit(session, "scenario:choice")
+	wait("the first question to open automatically", func() bool { return tester.HasText(cancelLabel) })
 	asked("Which loader?")
+	if reply() == text("question_reply") {
+		t.Fatal("the recommended answer has no countdown")
+	}
 	shot("question-choice")
 	if !button(submitLabel).Disabled {
 		t.Fatal("Submit is enabled without a choice")
@@ -497,7 +529,7 @@ func interactionKinds(t *testing.T) {
 		if at.Disabled || at.Expanded == open {
 			t.Fatalf("the context panel button before a press: disabled %v, expanded %v", at.Disabled, at.Expanded)
 		}
-		tester.ClickAt(at.Bounds.X+at.Bounds.W/2, at.Bounds.Y+at.Bounds.H/2)
+		tester.ClickAt(at.Bounds.Center())
 		settle()
 		if at = contextPanel(); at.Disabled || at.Expanded != open {
 			t.Fatalf("a press left the context panel button disabled %v, expanded %v, want expanded %v", at.Disabled, at.Expanded, open)
@@ -515,6 +547,9 @@ func interactionKinds(t *testing.T) {
 		t.Fatal("Submit is enabled with an empty other answer")
 	}
 	typed(text("interaction_input"), "A progress bar")
+	if button(submitLabel).Disabled {
+		t.Fatal("Submit is disabled with a filled other answer")
+	}
 	shot("question-other")
 	click(submitLabel)
 	answered(session, 2, "other-ask", "A progress bar")
@@ -633,9 +668,9 @@ func interactionKinds(t *testing.T) {
 	// Deny takes no reason: the popover has no reason field and Deny no
 	// menu (AGENTS.md, Removed UI). The first send loses its outcome: the
 	// request stays for Retry in the approval card.
-	approvals := text("approval_live_count", "count", 1)
+	approvals := capsule(text("approval_live_count", "count", 1), "approval_auto_once")
 	submit(session, "scenario:deny")
-	wait("the approval", func() bool { return tester.HasText(approvals) })
+	wait("the approval", func() bool { return approvals() != "" })
 	fields := func() (count int) {
 		for _, info := range tester.AccessAll() {
 			if info.Role == ui.RoleTextField {
@@ -647,7 +682,7 @@ func interactionKinds(t *testing.T) {
 	closed := fields()
 	// The popover opens by itself for a request that arrives.
 	if !tester.HasText(text("approval_allow_once")) {
-		click(approvals)
+		click(approvals())
 	}
 	wait("the approval's details", func() bool {
 		waiting := r.App.Sidebar.Data.Find(session.String()).Waiting.Approvals
@@ -665,7 +700,7 @@ func interactionKinds(t *testing.T) {
 	})
 	click(text("approval_reject"))
 	wait("the uncertain decision", func() bool { return tester.HasText(text("chat_action_unknown")) })
-	if len(dispatched("resolve_approval")) != 1 || script.result("deny-call") != "" || !tester.HasText(approvals) {
+	if len(dispatched("resolve_approval")) != 1 || script.result("deny-call") != "" || approvals() == "" {
 		t.Fatalf("the lost decision was not kept: %d sent, %q", len(dispatched("resolve_approval")), tester.Texts())
 	}
 	shot("approval-retry")
@@ -679,17 +714,17 @@ func interactionKinds(t *testing.T) {
 		return nil
 	})
 	if !tester.HasText(text("chat_retry")) {
-		click(approvals)
+		click(approvals())
 	}
 	retry := button(text("chat_retry"))
-	tester.ClickAt(retry.Bounds.X+retry.Bounds.W/2, retry.Bounds.Y+retry.Bounds.H/2)
+	tester.ClickAt(retry.Bounds.Center())
 	for end := time.Now().Add(10 * time.Second); len(dispatched("resolve_approval")) < 2 && time.Now().Before(end); time.Sleep(10 * time.Millisecond) {
 		frames()
 	}
 	frames()
 	if !tester.HasText(text("approval_reject")) {
-		capsule := button(approvals)
-		tester.ClickAt(capsule.Bounds.X+capsule.Bounds.W/2, capsule.Bounds.Y+capsule.Bounds.H/2)
+		capsule := button(approvals())
+		tester.ClickAt(capsule.Bounds.Center())
 		frames()
 	}
 	// While the decision travels the request is locked: Deny shows busy
@@ -699,7 +734,7 @@ func interactionKinds(t *testing.T) {
 		t.Fatalf("Deny is enabled while the decision travels: %q", tester.Texts())
 	}
 	shot("approval-busy")
-	tester.ClickAt(busy.Bounds.X+busy.Bounds.W/2, busy.Bounds.Y+busy.Bounds.H/2)
+	tester.ClickAt(busy.Bounds.Center())
 	frames()
 	free()
 	setHook(nil)
@@ -716,15 +751,15 @@ func interactionKinds(t *testing.T) {
 		t.Fatalf("the denied tool ran with %q", value)
 	default:
 	}
-	if tester.HasText(approvals) || tester.HasText(text("approval_receipt")) {
+	if approvals() != "" || tester.HasText(text("approval_receipt")) {
 		t.Fatalf("the decided approval still waits: %q", tester.Texts())
 	}
 
 	// Allow once runs the call.
 	submit(session, "scenario:allow")
-	wait("the second approval", func() bool { return tester.HasText(approvals) })
+	wait("the second approval", func() bool { return approvals() != "" })
 	if !tester.HasText(text("approval_allow_once")) {
-		click(approvals)
+		click(approvals())
 	}
 	wait("the approval's details", func() bool { return !button(text("approval_allow_once")).Disabled })
 	click(text("approval_allow_once"))
@@ -775,7 +810,7 @@ func interactionKinds(t *testing.T) {
 	}
 	shot("question-plan")
 	click(text("interaction_continue"))
-	wait("the plan review to close", func() bool { return !tester.HasText(reply) })
+	wait("the plan review to close", func() bool { return reply() == "" })
 	if current(planning).Config.Mode != protocol.WorkModePlan || len(runs(planning)) != 1 {
 		t.Fatalf("Continue left planning: %s, %d runs", current(planning).Config.Mode, len(runs(planning)))
 	}
@@ -790,7 +825,7 @@ func interactionKinds(t *testing.T) {
 	if got := sentInput(state.Snapshot.Page, runs(planning)[2].Turn).Text; got != text("plan_coding_message") {
 		t.Fatalf("the coding turn was sent %q", got)
 	}
-	if tester.HasText(reply) {
+	if reply() != "" {
 		t.Fatalf("the accepted plan still waits: %q", tester.Texts())
 	}
 	shot("plan-accepted")

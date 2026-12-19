@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package live
 
 import (
@@ -12,6 +10,7 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/preferences"
 	"github.com/sailry/sailry-harness/internal/desktop/settings"
 	"github.com/sailry/sailry-harness/internal/desktop/shell"
+	"github.com/sailry/sailry-harness/internal/desktop/uitest"
 	"github.com/sailry/sailry-harness/internal/link"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
@@ -56,11 +55,15 @@ func TestModelCatalogInitialPageFetch(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer r.Close()
-			tester := ui.NewTester(func(c *ui.Context) {
-				r.drain(c)
-				r.nodeSettingsFrame()
-				ui.ToastViewportBase(c, func(ui.Element, []ui.Toast) {})
-			}, 640, 400)
+			tester := uitest.New(func(c *ui.Context) {
+				ui.ToastViewportBase(func(ui.Element) {}, func(ui.ToastParts) {})
+				ui.OnFrame(func(ui.Frame) bool {
+					r.drain(c)
+					r.nodeSettingsFrame()
+					return true
+				})
+			}, 640, 400, 1, "", ui.TesterOptions{})
+			t.Cleanup(tester.Close)
 			settle := func() {
 				for range 6 {
 					r.workers.Wait()

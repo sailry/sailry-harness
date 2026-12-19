@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package plugins
 
 import (
@@ -37,7 +35,8 @@ export default class extends View {
 }`, RuntimeBindings{})
 		mounted.bundle.Files["dev.sailry.platform/desktop/mark.svg"] = `<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8" viewBox="0 0 8 8"><rect width="8" height="8" fill="red"/></svg>`
 		var renderErr error
-		tester := ui.NewTester(func(view *ui.Context) {
+		tester := ui.NewTester(func() {
+			view := ui.Current()
 			theme.Apply(view, "", theme.Light)
 			_, renderErr = mounted.Render(view)
 		}, 420, 260)
@@ -50,6 +49,9 @@ export default class extends View {
 		tester.Frame()
 		if renderErr != nil || !tester.HasText("Retained 0") || mounted.engine != nil || mounted.Pending() != 0 || len(mounted.images) != 1 || len(mounted.toggles) != 1 {
 			t.Fatalf("disconnect lost the presentation or retained execution: %v", renderErr)
+		}
+		if info, ok := tester.AccessByRole(ui.RoleButton, "Retained 0"); !ok || !info.Disabled {
+			t.Fatalf("disconnected control remains enabled: %+v", info)
 		}
 		if err := mounted.Dispatch(callback, json.RawMessage(`{}`)); err == nil {
 			t.Fatal("disconnected callback executed")
@@ -65,6 +67,7 @@ export default class extends View {
 			t.Fatal("closing the suspended view retained its presentation resources")
 		}
 		tester.Frame()
+		_, renderErr = mounted.Render(nil)
 		if renderErr == nil || tester.HasText("Retained 0") || mounted.focusContext != nil {
 			t.Fatalf("a stale render restored the closed view: %v", renderErr)
 		}
@@ -78,7 +81,10 @@ export default class Counter extends View {
   render() {return div().v_flex().child(new Button("counter").label("Count "+this.count).on_click((event,cx)=>{this.count++;cx.notify();}));}
 }`, RuntimeBindings{})
 		var renderErr error
-		tester := ui.NewTester(func(context *ui.Context) {
+		shellBuilds := 0
+		tester := ui.NewTester(func() {
+			shellBuilds++
+			context := ui.Current()
 			theme.Apply(context, "", theme.Light)
 			_, renderErr = mounted.Render(context)
 		}, 420, 260)
@@ -95,6 +101,9 @@ export default class Counter extends View {
 			t.Fatal(err)
 		}
 		tester.Frame()
+		if shellBuilds != 1 {
+			t.Fatalf("script update rebuilt shell %d times", shellBuilds)
+		}
 		if renderErr != nil || mounted.last == initial || !tester.HasText("Count 1") {
 			t.Fatalf("persistent event did not update native frame: %v", renderErr)
 		}
@@ -217,7 +226,8 @@ export default class DeferredFrame extends View {
 		close(release)
 		<-posted
 		var renderErr error
-		tester := ui.NewTester(func(context *ui.Context) {
+		tester := ui.NewTester(func() {
+			context := ui.Current()
 			theme.Apply(context, "", theme.Light)
 			_, renderErr = mounted.Render(context)
 		}, 420, 260)
@@ -308,7 +318,7 @@ export default class Commands extends View {
 					return ui.Element{}, errors.New("native child renderer is unavailable")
 				}
 				var renderErr error
-				result := ui.Column(context).Children(func() {
+				result := ui.Column().Children(func() {
 					_, renderErr = element.RenderChild(context, element.Children[0])
 				})
 				return result, renderErr
@@ -330,7 +340,8 @@ export default class Commands extends View {
 			},
 		})
 		var renderErr error
-		tester := ui.NewTester(func(context *ui.Context) {
+		tester := ui.NewTester(func() {
+			context := ui.Current()
 			theme.Apply(context, "", theme.Light)
 			_, renderErr = mounted.Render(context)
 		}, 420, 260)
@@ -436,7 +447,8 @@ import {View,div,PathBuilder,Background} from "gpui-kit";
 import {Button,Checkbox,Switch,Toggle,Progress,Spinner,Tag,Field,Accordion,AccordionItem,Icon,Tab,TabBar,Pagination,ShimmerText,Collapsible} from "gpui-component";
 export default class Example extends View {render(){return `+current.expression+`;}}`, RuntimeBindings{})
 			var renderErr error
-			tester := ui.NewTester(func(context *ui.Context) {
+			tester := ui.NewTester(func() {
+				context := ui.Current()
 				theme.Apply(context, "", theme.Light)
 				_, renderErr = mounted.Render(context)
 			}, 480, 300)
@@ -654,7 +666,8 @@ export default class extends View {
 }`, RuntimeBindings{})
 		mounted.bundle.Files["dev.sailry.platform/desktop/dyn.svg"] = `<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8" viewBox="0 0 8 8"><rect width="8" height="8" fill="blue"/></svg>`
 		var renderErr error
-		tester := ui.NewTester(func(view *ui.Context) {
+		tester := ui.NewTester(func() {
+			view := ui.Current()
 			theme.Apply(view, "", theme.Light)
 			_, renderErr = mounted.Render(view)
 		}, 420, 260)

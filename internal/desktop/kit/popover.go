@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 // Popover is adapted from Lobe MyGo's overlay.Popover
 // (github.com/lobehub/lobe-mygo pkg/overlay/popover.go at 5b3ecde):
 //
@@ -35,33 +33,39 @@ package kit
 import (
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
-// popup is Lobe MyGo's motion.Popup.
-var popup = ui.ElementTransition{Duration: 150 * time.Millisecond, Ease: EaseOut, ExitDuration: 75 * time.Millisecond,
-	ExitEase: ui.CubicBezier(0.42, 0, 1, 1), Enter: &ui.Motion{Scale: 0.96, Y: -6, Flip: true},
-	Exit: &ui.Motion{Scale: 0.96, Y: -6, Flip: true}}
-
-// Popover shows content in a floating panel below anchor while *open is
-// true, scaling in from it; pressing outside it or Escape closes it. It
-// returns the panel, empty while closed, for the caller to place and
-// size.
-func Popover(c *ui.Context, anchor ui.Element, open *bool, content func()) ui.Element {
-	return ui.PopoverBase(c, anchor, open, func(panel ui.Element) {
-		Anchored(panel, anchor, PopoverLayer)
-		Floating(c, panel.Margin(4, 0, 0, 0).Padding(4).MinWidth(anchor.Bounds().W)).Transition(popup)
-		layer(c, open, content)
-	})
+var popup = &ui.Transition{
+	Animation:    ui.Animation{Duration: 150 * time.Millisecond, Ease: ui.CubicBezier(.215, .61, .355, 1)},
+	ExitDuration: 75 * time.Millisecond, ExitEase: ui.CubicBezier(.42, 0, 1, 1), Flip: true, Pose: true, Opacity: true, Size: true, Position: true,
 }
 
-// Snapped makes a Popover's panel take the place and the size the layout
-// gives it at once, a change on its way too, and leave as it does: for a
-// page of it that needs its room in the frame it shows, where a panel
-// still easing to the page's size would have part of the page past its
-// edge, and a press there closes it.
+// Popover mounts content beside the anchor. The callback styles and sizes
+// the live panel, including on subsequent opens. Escape and outside presses
+// close it; an anchor click is left to the caller's toggle.
+func Popover(c *ui.Context, anchor ui.Element, open *ui.Signal[bool], content func(ui.Element), placement ...ui.Placement) {
+	place := ui.Placement{Side: ui.SideBottom, Offset: 4}
+	if len(placement) > 0 {
+		place = placement[0]
+	}
+	size := anchor.Size()
+	ui.PopoverBase(anchor, open, func(panel ui.Element) {
+		Anchored(panel, anchor, PopoverLayer)
+		Floating(c, panel).Style(s.Padding(4), s.MinWidth(func() float32 { return size.Get().Width }), popupMotion(place.Side))
+		layer(c, func() { content(panel) })
+	}, place)
+}
+
+func popupMotion(side ui.Side) s.Attr {
+	pose := toward(side, .96, 6)
+	return s.Of(s.Enter(pose), s.Exit(pose), ui.Animate(popup))
+}
+
+// Snapped changes size and position immediately while keeping the exit.
 func Snapped(panel ui.Element) ui.Element {
-	at := popup
-	at.Duration = -1
-	return panel.Transition(at)
+	tr := *popup
+	tr.Size, tr.Position = false, false
+	return panel.Style(ui.Animate(&tr))
 }

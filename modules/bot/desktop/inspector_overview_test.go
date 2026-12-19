@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package botdesktop
 
 import (
@@ -23,6 +21,7 @@ func TestGroupOverviewHeader(t *testing.T) {
 		i18n.Bind(c, cat)
 		ctrl.contactOverview(c, ct).Render(c, nil)
 	}, 280, 520, "zh-CN")
+	t.Cleanup(tt.Close)
 	find := func(label string) ui.Rect {
 		t.Helper()
 		r, ok := tt.Find(label)
@@ -37,6 +36,7 @@ func TestGroupOverviewHeader(t *testing.T) {
 		t.Fatalf("header title=%v members=%v count=%v permission=%v", title, members, count, permission)
 	}
 	ctrl.contactPermissions = map[string]protocol.Permission{ct.Key: protocol.PermissionAsk}
+	ctrl.publish()
 	tt.Frame()
 	find(i18n.In("zh-CN", "composer_permission_ask"))
 }
@@ -48,9 +48,10 @@ func TestBotOverviewDisclosureScope(t *testing.T) {
 	defer ctrl.close()
 	cat := i18n.New(Locales)
 	ct := ContactView{Key: "role:a", Name: "Alpha", Kind: "bot", Node: protocol.NodeID{1}, ModelName: "Model A"}
+	contactKey := ui.NewSignal(ct.Key)
 	tt := uitest.Fast(func(c *ui.Context) {
 		i18n.Bind(c, cat)
-		ctrl.contactOverview(c, ct).Render(c, nil)
+		ui.DynamicOn(contactKey.Get, func(key string) { ct.Key = key; ctrl.contactOverview(c, ct).Render(c, nil) })
 	}, 280, 480, "en")
 	if !tt.HasText("Bot context") || !tt.HasText("Model A") || tt.HasText("Session context") || tt.HasText("Members") {
 		t.Fatalf("incorrect direct contact header: %v", tt.Texts())
@@ -66,7 +67,7 @@ func TestBotOverviewDisclosureScope(t *testing.T) {
 	if !tt.HasText(empty) {
 		t.Fatalf("channels did not open: %v", tt.Texts())
 	}
-	ct.Key = "role:b"
+	contactKey.Set("role:b")
 	tt.Frame()
 	if tt.HasText(empty) {
 		t.Fatal("another contact inherited open channels")
@@ -101,6 +102,7 @@ func TestGroupOverviewActionsAndPinnedSettings(t *testing.T) {
 		i18n.Bind(c, cat)
 		ctrl.contactOverviewFor(c, sctx, viewapi.Conversation{}).Render(c, nil)
 	}, 310, 520, "en")
+	t.Cleanup(tt.Close)
 	var actions []ui.Rect
 	for _, a := range tt.AccessAll() {
 		if a.Role == ui.RoleButton && a.Name == "Group settings" {
@@ -111,7 +113,7 @@ func TestGroupOverviewActionsAndPinnedSettings(t *testing.T) {
 		t.Fatalf("settings placements: %+v", actions)
 	}
 	for _, a := range actions {
-		tt.ClickAt(a.X+a.W/2, a.Y+a.H/2)
+		tt.ClickAt(ui.Point{X: a.X + a.W/2, Y: a.Y + a.H/2})
 		tt.Frame()
 	}
 	if edits != 2 {
@@ -122,17 +124,17 @@ func TestGroupOverviewActionsAndPinnedSettings(t *testing.T) {
 	if !ok || !found || member.Bounds.H != 44 || role.Y < member.Bounds.Y || role.X+role.W > 289.5 || !tt.HasText("Member") {
 		t.Fatalf("member row=%v role=%v texts=%v", member.Bounds, role, tt.Texts())
 	}
-	tt.ClickAt(member.Bounds.X+18, member.Bounds.Y+20)
+	tt.ClickAt(ui.Point{X: member.Bounds.X + 18, Y: member.Bounds.Y + 20})
 	if mention != ct.Members[0].Key || profile != "" {
 		t.Fatalf("click: mention=%s profile=%s", mention, profile)
 	}
-	tt.RightClickAt(member.Bounds.X+18, member.Bounds.Y+20)
+	tt.RightClickAt(ui.Point{X: member.Bounds.X + 18, Y: member.Bounds.Y + 20})
 	tt.Frame()
 	if err := tt.ChooseMenuItem(cat.In("en", "bot_card_member_profile")); err != nil || profile != ct.Members[0].Key {
 		t.Fatalf("profile=%q, err=%v", profile, err)
 	}
-	tt.SetSize(310, 270)
-	tt.Scroll(140, 140, 0, 540)
+	tt.Resize(310, 270)
+	tt.Scroll(ui.Point{X: 140, Y: 140}, 0, 540)
 	tt.Frame()
 	for _, a := range tt.AccessAll() {
 		if a.Role == ui.RoleButton && a.Name == "Group settings" && a.Bounds.Y+a.Bounds.H == 270 && a.Bounds.W == 268 {
@@ -144,11 +146,11 @@ func TestGroupOverviewActionsAndPinnedSettings(t *testing.T) {
 
 func TestOverviewAppliesDefaultsToFirstSnapshot(t *testing.T) {
 	cfg := defaultConfig()
-	loaded := false
+	loaded := ui.NewSignal(false)
 	WithInspectorSections(func(*ui.Context, SlotContext) []InspectorSection {
 		return []InspectorSection{
-			{ID: "projects", Title: "Projects", Empty: !loaded, Order: 30, Render: func(c *ui.Context, _ func()) { ui.Text(c, "Project details") }},
-			{ID: "feedback", Title: "Feedback", Empty: !loaded, Order: 60, Render: func(c *ui.Context, _ func()) { ui.Text(c, "Feedback details") }},
+			{ID: "projects", Title: "Projects", Empty: !loaded.Get(), Order: 30, Render: func(c *ui.Context, _ func()) { ui.Text("Project details") }},
+			{ID: "feedback", Title: "Feedback", Empty: !loaded.Get(), Order: 60, Render: func(c *ui.Context, _ func()) { ui.Text("Feedback details") }},
 		}
 	})(&cfg)
 	ctrl := newController(t.Context(), viewapi.Services{}, func() bool { return true }, cfg, nil)
@@ -157,10 +159,11 @@ func TestOverviewAppliesDefaultsToFirstSnapshot(t *testing.T) {
 	tt := uitest.Fast(func(c *ui.Context) {
 		ctrl.contactOverview(c, ct).Render(c, nil)
 	}, 310, 620, "en")
+	t.Cleanup(tt.Close)
 	if tt.HasText("Project details") || tt.HasText("Feedback details") {
 		t.Fatalf("empty groups expanded: %v", tt.Texts())
 	}
-	loaded = true
+	loaded.Set(true)
 	tt.Frame()
 	if !tt.HasText("Project details") || tt.HasText("Feedback details") {
 		t.Fatalf("wrong defaults after loading data: %v", tt.Texts())
@@ -168,9 +171,9 @@ func TestOverviewAppliesDefaultsToFirstSnapshot(t *testing.T) {
 	if err := tt.Click("Projects"); err != nil {
 		t.Fatal(err)
 	}
-	loaded = false
+	loaded.Set(false)
 	tt.Frame()
-	loaded = true
+	loaded.Set(true)
 	tt.Frame()
 	if tt.HasText("Project details") {
 		t.Fatal("new data overrode the user's fold")

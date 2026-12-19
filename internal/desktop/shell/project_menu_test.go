@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package shell
 
 import (
@@ -15,6 +13,7 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/preview"
 	"github.com/sailry/sailry-harness/internal/desktop/sidebar"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
+	"github.com/sailry/sailry-harness/internal/desktop/uitest"
 )
 
 // visibleSidebarRow scrolls a row into the sidebar's viewport before pointer
@@ -45,7 +44,7 @@ func visibleSidebarRow(t *testing.T, tt *ui.Tester, label string) ui.AccessInfo 
 	}
 	if !visible(row) {
 		x, y := viewport.X+viewport.W/2, viewport.Y+viewport.H/2
-		tt.Scroll(x, y, 0, row.Bounds.Y+row.Bounds.H/2-y)
+		tt.Scroll(ui.Point{X: x, Y: y}, 0, row.Bounds.Y+row.Bounds.H/2-y)
 		tt.Frame()
 		row, ok = find()
 		if !ok || !visible(row) {
@@ -60,7 +59,7 @@ func visibleSidebarRow(t *testing.T, tt *ui.Tester, label string) ui.AccessInfo 
 func clickSidebarRow(t *testing.T, tt *ui.Tester, label string) {
 	t.Helper()
 	row := visibleSidebarRow(t, tt, label)
-	tt.ClickAt(row.Bounds.X+row.Bounds.W/2, row.Bounds.Y+row.Bounds.H/2)
+	tt.ClickAt(ui.Point{X: row.Bounds.X + row.Bounds.W/2, Y: row.Bounds.Y + row.Bounds.H/2})
 	tt.Frame()
 }
 
@@ -79,8 +78,8 @@ func TestProjectMenu(t *testing.T) {
 		options.Dark = true
 		// Menu assertions do not need the running discussions' animation.
 		options.Preferences.ReduceMotion = !snapshots
-		tt := ui.NewTesterWith(a.View, 1280, 820, options)
-		tt.SetLocale("en")
+		tt := uitest.New(a.View, 1280, 820, 1, "en", options)
+		t.Cleanup(tt.Close)
 		// The access tree and pointer coordinates use DIPs at either scale.
 		if snapshots {
 			tt.SetScale(2)
@@ -96,7 +95,7 @@ func TestProjectMenu(t *testing.T) {
 	menu := func(t *testing.T, tt *ui.Tester, row string) []string {
 		t.Helper()
 		info := visibleSidebarRow(t, tt, row)
-		tt.RightClickAt(info.Bounds.X+info.Bounds.W/2, info.Bounds.Y+info.Bounds.H/2)
+		tt.RightClickAt(ui.Point{X: info.Bounds.X + info.Bounds.W/2, Y: info.Bounds.Y + info.Bounds.H/2})
 		return tt.Menu()
 	}
 	choose := func(t *testing.T, tt *ui.Tester, row string, path ...string) {
@@ -160,7 +159,7 @@ func TestProjectMenu(t *testing.T) {
 		title := pr.Conversations[len(pr.Conversations)-1].Title
 		for _, info := range tt.AccessAll() {
 			if info.Name == title && info.Bounds.X > 300 {
-				tt.ClickAt(info.Bounds.X+info.Bounds.W/2, info.Bounds.Y+info.Bounds.H/2)
+				tt.ClickAt(ui.Point{X: info.Bounds.X + info.Bounds.W/2, Y: info.Bounds.Y + info.Bounds.H/2})
 				break
 			}
 		}
@@ -179,6 +178,7 @@ func TestProjectMenu(t *testing.T) {
 		pr := a.overviewProject()
 		archived := pr.Conversations[len(pr.Conversations)-1]
 		archived.Archived = true
+		a.Notify()
 		settle(tt)
 		rows := func() []ui.AccessInfo {
 			var out []ui.AccessInfo
@@ -237,13 +237,14 @@ func TestProjectMenu(t *testing.T) {
 						b.Theme = packages[len(packages)-1].ID
 						options, file = ui.TesterOptions{}, "project-page-backdrop-"+mode
 					}
-					bt := ui.NewTesterWith(b.View, 1280, 820, options)
-					bt.SetLocale("zh-CN")
+					bt := uitest.New(b.View, 1280, 820, 1, "zh-CN", options)
+					t.Cleanup(bt.Close)
 					bt.SetDark(mode == "dark")
 					bt.SetScale(2)
 					bt.Frame()
 					settle(bt)
 					b.Sidebar.OpenOverview(nil, b.Data.Projects[0])
+					b.Notify()
 					settle(bt)
 					snapshot(t, bt, file)
 				}
@@ -252,30 +253,35 @@ func TestProjectMenu(t *testing.T) {
 		// A search filters the rows; one that matches nothing shows the
 		// empty state inside the card, and so does a tab without records.
 		a.overview.Search = pr.Conversations[0].Title
+		a.Notify()
 		settle(tt)
 		if got := rows(); len(got) != 1 || got[0].Name != pr.Conversations[0].Title {
 			t.Fatalf("the search left %d rows", len(got))
 		}
 		a.overview.Search = "no such record"
+		a.Notify()
 		settle(tt)
 		if len(rows()) != 0 || !tt.HasText(en("connection_search_empty")) {
 			t.Fatalf("no empty search state: %q", tt.Texts())
 		}
 		a.overview.Search = ""
+		a.Notify()
 		click(t, tt, en("project_archived"))
 		settle(tt)
 		if got := rows(); len(got) != 1 || got[0].Name != archived.Title || !archived.Archived {
 			t.Fatalf("the archive tab did not isolate the archived session: %v", got)
 		}
 		a.overview.Search = pr.Conversations[0].Title
+		a.Notify()
 		settle(tt)
 		if len(rows()) != 0 || !tt.HasText(en("connection_search_empty")) {
 			t.Fatalf("an active session matched the archive search: %q", tt.Texts())
 		}
 		a.overview.Search = ""
+		a.Notify()
 		settle(tt)
 		row := rows()[0]
-		tt.RightClickAt(row.Bounds.X+row.Bounds.W/2, row.Bounds.Y+row.Bounds.H/2)
+		tt.RightClickAt(ui.Point{X: row.Bounds.X + row.Bounds.W/2, Y: row.Bounds.Y + row.Bounds.H/2})
 		if err := tt.ChooseMenuItem(en("backup_unarchive")); err != nil {
 			t.Fatal(err)
 		}
@@ -395,8 +401,10 @@ func TestProjectMenu(t *testing.T) {
 			t.Fatalf("Fork conversation: %d sessions, selected %q", len(pr.Conversations), a.Sidebar.Selected)
 		}
 		a.Sidebar.Selected = cv.ID
+		a.Notify()
 		settle(tt)
 		a.Sidebar.SetCollapsed(nil)
+		a.Notify()
 		choose(t, tt, cv.Title, en("session_fork"), en("session_fork_worktree"))
 		fork = a.Data.Find(a.Sidebar.Selected)
 		if len(pr.Conversations) != n+2 || len(pr.Worktrees) <= trees || fork.Worktree != pr.Worktrees[len(pr.Worktrees)-1].Branch {
@@ -411,7 +419,7 @@ func TestProjectMenu(t *testing.T) {
 		for i := len(all) - 1; i >= 0; i-- {
 			if all[i].Role == ui.RoleButton && all[i].Name == label {
 				b := all[i].Bounds
-				tt.ClickAt(b.X+b.W/2, b.Y+b.H/2)
+				tt.ClickAt(ui.Point{X: b.X + b.W/2, Y: b.Y + b.H/2})
 				settle(tt)
 				return
 			}
@@ -435,6 +443,7 @@ func TestProjectMenu(t *testing.T) {
 			t.Fatal("Unpin left the session pinned")
 		}
 		cv.Status = preview.Idle
+		a.Notify()
 		settle(tt)
 		choose(t, tt, title, en("session_mark_unread"))
 		if cv.Status != preview.Unread {
@@ -489,7 +498,7 @@ func TestProjectMenu(t *testing.T) {
 				t.Fatalf("the sidebar has no %q: %q", label, tt.Texts())
 			}
 			b := found[0].Bounds
-			tt.ClickAt(b.X+b.W/2, b.Y+b.H/2)
+			tt.ClickAt(ui.Point{X: b.X + b.W/2, Y: b.Y + b.H/2})
 			settle(tt)
 		}
 		press(en("sidebar_sort"))
@@ -518,8 +527,9 @@ func TestProjectMenu(t *testing.T) {
 			}
 		}
 		a.Sidebar.Reveal(pr.ID)
+		a.Notify()
 		// Tall enough for the project's rows to be clear of the window's edge.
-		tt.SetSize(1280, 1400)
+		tt.Resize(1280, 1400)
 		settle(tt)
 		from, to := sidebarNamed(tt, rows[0].Title), sidebarNamed(tt, rows[1].Title)
 		if len(from) == 0 || len(to) == 0 {
@@ -535,6 +545,7 @@ func TestProjectMenu(t *testing.T) {
 	t.Run("HostMenu", func(t *testing.T) {
 		a, tt := demo(t)
 		a.OpenHost("local")
+		a.Notify()
 		settle(tt)
 		openHostMore(t, tt)
 		if _, ok := tt.AccessByRole(ui.RoleMenuItem, en("connection_action_edit")); ok {
@@ -583,6 +594,7 @@ func TestProjectMenu(t *testing.T) {
 	t.Run("Launcher", func(t *testing.T) {
 		a, tt := demo(t)
 		a.Sidebar.Selected = name + "/flaky-test"
+		a.Notify()
 		settle(tt)
 		openLauncher := func() {
 			// The title bar opens context for existing sessions. The panel
@@ -604,6 +616,7 @@ func TestProjectMenu(t *testing.T) {
 			if i != 0 {
 				for _, tab := range a.Panel.Tabs {
 					a.Panel.Close(tab)
+					a.Notify()
 				}
 				settle(tt)
 				assertPanelFolded(t, a, tt)
@@ -624,7 +637,7 @@ func TestProjectMenu(t *testing.T) {
 				t.Fatalf("the launcher has no enabled %q button: %+v", en(r.Label), row)
 			}
 			b := row.Bounds
-			tt.ClickAt(b.X+b.W/2, b.Y+b.H/2)
+			tt.ClickAt(ui.Point{X: b.X + b.W/2, Y: b.Y + b.H/2})
 			settle(tt)
 			if a.Panel.Active.Kind != r.Kind {
 				t.Fatalf("%s opened %v", r.Label, a.Panel.Active)

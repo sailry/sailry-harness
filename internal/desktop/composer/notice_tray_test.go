@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package composer_test
 
 import (
@@ -19,13 +17,9 @@ func TestWarningNoticeTrayStacksAboveSurfaceAndTriggersAction(t *testing.T) {
 		OnAction:    func() { clicked = true },
 		Warning:     true,
 	}
-	tt := tray("en", func() *composer.Context {
-		return &composer.Context{
-			Activity: composer.Activity{Connected: true},
-			MaxWidth: 700,
-			Notice:   notice,
-		}
-	})
+	state := composer.New("demo")
+	ctx := &composer.Context{Activity: composer.Activity{Connected: true}, MaxWidth: 700, Notice: notice}
+	tt := trayOf(state, &owner{}, "en", func() *composer.Context { return ctx })
 	tt.SetScale(1)
 	settle(tt)
 
@@ -43,13 +37,14 @@ func TestWarningNoticeTrayStacksAboveSurfaceAndTriggersAction(t *testing.T) {
 	if btn.Bounds.Y+btn.Bounds.H > field.Bounds.Y-20 {
 		t.Fatalf("notice tray action %+v sits too close to or overlaps composer surface (field %+v)", btn.Bounds, field.Bounds)
 	}
-	tt.ClickAt(btn.Bounds.X+btn.Bounds.W/2, btn.Bounds.Y+btn.Bounds.H/2)
+	tt.ClickAt(btn.Bounds.Center())
 	settle(tt)
 	if !clicked {
 		t.Fatal("clicking notice tray action button did not invoke OnAction")
 	}
 
-	notice = nil
+	ctx.Notice = nil
+	state.Refresh(composer.NoticePart)
 	settle(tt)
 	if _, ok := tt.Find("Choose a coordinator for this group chat first"); ok {
 		t.Fatal("notice tray did not hide when ctx.Notice became nil")
@@ -78,7 +73,7 @@ func TestModelHintHasOneAction(t *testing.T) {
 			t.Fatalf("%s picker: %d actions, texts %v", mode, count, tt.Texts())
 		}
 		button, _ := tt.AccessByRole(ui.RoleButton, hint.ActionLabel)
-		tt.Move(button.Bounds.X+button.Bounds.W/2, button.Bounds.Y+button.Bounds.H/2)
+		tt.MoveTo(button.Bounds.Center())
 		tt.Frame()
 		tt.Advance(time.Second)
 		settle(tt)

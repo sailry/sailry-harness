@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package live
 
 import (
@@ -9,6 +7,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/assembly/desktop"
 	"github.com/sailry/sailry-harness/internal/desktop/shell"
+	"github.com/sailry/sailry-harness/internal/desktop/uitest"
 	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
 	"github.com/sailry/sailry-harness/internal/link"
 	"github.com/sailry/sailry-harness/internal/protocol"
@@ -42,7 +41,13 @@ func TestInvitationRestoresRouteWithoutLeakingAddress(t *testing.T) {
 	r.App.Settings.ConnectPhone()
 	picker := r.newConnectionPicker(nil, nil, &saved)
 	t.Cleanup(picker.close)
-	tt := ui.NewTester(func(c *ui.Context) { r.connectionPickerFrame(c, picker) }, 480, 640)
+	tt := uitest.New(func(c *ui.Context) {
+		ui.OnFrame(func(ui.Frame) bool {
+			r.connectionPickerFrame(c, picker)
+			return true
+		})
+	}, 480, 640, 1, "", ui.TesterOptions{})
+	t.Cleanup(tt.Close)
 	check := func(name string) {
 		t.Helper()
 		tt.Frame()

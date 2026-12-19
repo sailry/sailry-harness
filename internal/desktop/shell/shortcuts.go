@@ -1,49 +1,129 @@
-//go:build !mygo1
-
 package shell
 
 import (
+	"slices"
+
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/kit"
+	"github.com/sailry/sailry-harness/internal/desktop/panel"
 	"github.com/sailry/sailry-harness/internal/desktop/settings"
 )
 
-// Keys go to the innermost scope that takes them, as MyGo dispatches a key:
-// the focused element and those around it first (a text input's editing
-// keys, then a pane's Element.Shortcut: App.pane), then the overlays,
-// the one on top first (Element.OverlayShortcut: PopoverBase and
-// DialogBase close on Escape), then the window (Context.Shortcut, below),
-// which a modal dialog holds. A key taken by one never reaches the next.
-//
-// The native menu takes its items' keys before the window does (menu.go),
-// so their commands come back through Do and run here in the next frame,
-// scoped as the key would have been: none while a modal dialog of the
-// window shows (dialog), then Close Tab by where the focus is
-// (closeFocused). This is the scoping MyGo's menus lack.
-
-// shortcuts runs the window's shortcuts and the commands the menu sent.
-// While the Shortcuts page records a key, the window takes none, so every
-// key reaches the recorder, and a menu item's key is recorded instead of
-// run (the menu takes its keys before the window).
+// shortcuts mounts once per window. Only rebinding a key, entering the
+// recorder or changing the available commands replaces the registrations.
 func (a *App) shortcuts(c *ui.Context) {
+	a.railShortcuts(c)
+	a.viewZoomShortcuts(c)
+	// Kit publishes code-editor focus when the native focus change lands.
+	// A click or Tab need not otherwise change the shell's model. Check
+	// after that event, not on idle frames, to update the menu accelerator.
+	c.Root().ObserveInput(func(ev ui.InputEvent) {
+		if ev.Kind == ui.InputPointerDown || ev.Kind == ui.InputKeyDown && ev.Key == ui.KeyTab {
+			c.Post(func() {
+				if a.localCmdD != a.yieldCmdD(c) {
+					a.Notify()
+				}
+			})
+		}
+	})
+	type binding struct {
+		Shortcut
+		kind panel.Kind
+	}
+	keys := ui.NewMemoFunc(func() []binding {
+		a.Observe()
+		a.Settings.Keys.Observe()
+		if a.Settings.Keys.Recording() {
+			return nil
+		}
+		var keys []binding
+		for _, s := range Shortcuts {
+			if b, ok := a.binding(s); ok {
+				keys = append(keys, binding{Shortcut: b})
+			}
+		}
+		if a.Page == ConversationPage || a.hasModulePagePanel() {
+			for _, r := range a.Panel.ResourceList() {
+				if mods, key := a.Panel.Shortcut(r); key != 0 && a.Panel.Offers(r.Kind) {
+					keys = append(keys, binding{Shortcut{Mods: mods, Key: key}, r.Kind})
+				}
+			}
+		}
+		return keys
+	}, slices.Equal[[]binding])
+	ui.Dynamic(func() {
+		bindings := keys.Get()
+		a.syncMenuKeys()
+		for _, b := range bindings {
+			ui.Shortcut(b.Mods, b.Key, func() {
+				if a.Settings.Keys.Recording() || c.ShortcutRepeated() && b.ID != "conversation.previous" && b.ID != "conversation.next" {
+					return
+				}
+				if b.kind == "" {
+					a.run(c, b.ID)
+				} else {
+					a.runPanelShortcut(b.kind)
+				}
+				a.Notify()
+			})
+		}
+	})
+}
+
+func (a *App) runPanelShortcut(kind panel.Kind) {
+	for _, resource := range a.Panel.ResourceList() {
+		if resource.Kind != kind || !a.Panel.Offers(kind) {
+			continue
+		}
+		if a.PanelOpen && a.Panel.Active.Kind == kind && resource.New != nil {
+			a.Panel.New(kind)
+		} else if a.hasModulePagePanel() {
+			a.RevealPanel()
+			a.Panel.Open(kind)
+		} else if a.Page == ConversationPage {
+			a.openPanel(kind)
+		}
+		return
+	}
+}
+
+// Do delivers a native menu command on the UI thread, including when no
+// animation or other model change is pending.
+func (a *App) Do(id string) {
+	a.sent = append(a.sent, id)
+	// Native menu events delivered together belong to the same recording.
+	// A synchronous Notify would consume the first before the next arrives.
+	if len(a.sent) == 1 && a.context != nil {
+		requests := a.requests
+		a.context.Post(func() {
+			if a.requests == requests && len(a.sent) != 0 {
+				a.Notify()
+			}
+		})
+	}
+}
+
+func (a *App) yieldCmdD(c *ui.Context) bool {
+	if kit.TakeCodeFocus(c) {
+		return true
+	}
+	t := a.panes.Active
+	pane := a.workspacePane(t.Kind)
+	return a.Page == ConversationPage && pane != nil && pane.Split != nil && a.panes.handle(t).FocusWithin()
+}
+
+// dispatchCommands drains only the commands received before this sync. A
+// command sent by a handler owns the next notification, not this batch.
+func (a *App) dispatchCommands(c *ui.Context) {
 	sent := a.sent
 	a.sent = nil
-	a.keyed = ""
 	a.modal = kit.TakeModal(c)
 	kit.SweepMenus(c)
-	a.localCmdD = kit.TakeCodeFocus(c)
-	if t := a.panes.Active; a.Page == ConversationPage {
-		if pane := a.workspacePane(t.Kind); pane != nil && pane.Split != nil && c.FocusWithin(*a.panes.handle(t)) {
-			a.localCmdD = true
-		}
-	}
+	a.localCmdD = a.yieldCmdD(c)
 	a.syncMenuKeys()
 	if a.Settings.Keys.Recording() && (a.Page != SettingsPage || a.Settings.Section != settings.Shortcuts) {
-		// The recorder is not in the window: however the page was left, the
-		// recording ends with it rather than taking the window's keys.
 		a.Settings.Keys.Cancel()
 	}
-	a.railShortcuts(c)
 	if a.Settings.Keys.Recording() {
 		for _, id := range sent {
 			if s, ok := shortcutOf(id); ok {
@@ -53,16 +133,6 @@ func (a *App) shortcuts(c *ui.Context) {
 			}
 		}
 		return
-	}
-	// The view zoom's keys are fixed (settings.Fixed), so no shortcut of the
-	// registry runs on them too.
-	a.viewZoomShortcuts(c)
-	for _, s := range Shortcuts {
-		s, ok := a.binding(s)
-		if !ok || !c.Shortcut(s.Mods, s.Key) || c.ShortcutRepeated() && s.ID != "conversation.previous" && s.ID != "conversation.next" {
-			continue
-		}
-		a.run(c, s.ID)
 	}
 	for _, id := range sent {
 		switch {
@@ -75,49 +145,21 @@ func (a *App) shortcuts(c *ui.Context) {
 			a.run(c, id)
 		}
 	}
-	modulePanel := a.hasModulePagePanel()
-	if a.Page != ConversationPage && !modulePanel {
-		return
-	}
-	for _, resource := range a.Panel.ResourceList() {
-		if !a.Panel.Offers(resource.Kind) {
-			continue
-		}
-		mods, key := a.Panel.Shortcut(resource)
-		if key == 0 || !c.Shortcut(mods, key) || c.ShortcutRepeated() {
-			continue
-		}
-		if a.PanelOpen && a.Panel.Active.Kind == resource.Kind && resource.New != nil {
-			a.Panel.New(resource.Kind)
-		} else if modulePanel {
-			a.RevealPanel()
-			a.Panel.Open(resource.Kind)
-		} else {
-			a.openPanel(resource.Kind)
-		}
-	}
 }
 
-// Do sends a command of the native menu, a Shortcut's ID or another of
-// the menu's (menu.go), to run in the next frame. Call it on the main
-// thread, where menu items' Click runs, then redraw the window.
-func (a *App) Do(id string) {
-	a.sent = append(a.sent, id)
-}
-
-// closeFocused is Close Tab of the menu: ⌘W of the pane the focus is in
-// (App.pane), nothing outside them.
 func (a *App) closeFocused(c *ui.Context) {
 	switch {
 	case a.workspaceDetails() && !a.pluginWorkspacePrefs().Folded && a.panelFocused(c):
 		a.pluginWorkspacePrefs().Folded = true
-		a.mainPane.Focus(c)
+		a.mainPane.Focus()
 	case a.PanelOpen && a.panelFocused(c):
 		a.closeTab(c)
-	case a.workspaceSlots().Close != nil && c.FocusWithin(a.workspaceHeaderPane),
-		(a.workspaceSlots().Close != nil || a.documentPage()) && c.FocusWithin(a.workspaceTabsPane):
+	case a.workspaceSlots().Close != nil && a.workspaceHeaderPane.FocusWithin(),
+		(a.workspaceSlots().Close != nil || a.documentPage()) && a.workspaceTabsPane.FocusWithin():
 		a.closePageTab(c)
-	case c.FocusWithin(a.mainPane):
+	case a.panes.enlarged.ID != "" && a.panes.handle(a.panes.enlarged).FocusWithin():
+		a.closePane(c, a.panes.enlarged)
+	case a.mainPane.FocusWithin():
 		switch {
 		case a.Page == ConversationPage && (a.panes.Displayed() != nil || a.HasWorkspacePane(a.panes.Active.Kind)):
 			a.closePane(c, a.panes.Active)

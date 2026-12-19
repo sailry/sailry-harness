@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package desktop
 
 import (
@@ -25,7 +23,7 @@ func TestCreativePanelRestart(t *testing.T) {
 	last := model.Canvas{ID: "last", Name: "Last board", Revision: 3}
 	list := model.Result{Canvases: []model.Summary{first.Summary(), last.Summary()}}
 	view := func(f *panelFixture) *ui.Tester {
-		return uitest.New(func(c *ui.Context) { f.SyncNativePages(); f.View(c) }, 1536, 810, uitest.Scale, "en", uitest.Quiet)
+		return uitest.New(f.View, 1536, 810, uitest.Scale, "en", uitest.Quiet)
 	}
 	answer := func(t *testing.T, f *panelFixture, tt *ui.Tester, action string, result model.Result) {
 		t.Helper()
@@ -45,11 +43,15 @@ func TestCreativePanelRestart(t *testing.T) {
 		f := newPanelAppWithProfile(t, node, dir, project)
 		w := workspaceFor(f.App)
 		f.OpenConversation(cv.ID)
+		f.Notify()
 		f.PanelOpen, f.PanelWidth = true, 440
+		f.Notify()
 		tt := view(f)
+		t.Cleanup(tt.Close)
 		tt.Frame()
 		tt.Frame()
 		f.Panel.Open(panelKind)
+		f.Notify()
 		tt.Frame()
 		f.post(t) // local recovery
 		answer(t, f, tt, "list", list)
@@ -79,6 +81,7 @@ func TestCreativePanelRestart(t *testing.T) {
 			}
 			f.SetPrefs(prefs)
 			tt := view(f)
+			t.Cleanup(tt.Close)
 			tt.Frame()
 			tt.Frame()
 			if len(f.calls) != 0 || tt.HasText("New canvas") {
@@ -88,12 +91,15 @@ func TestCreativePanelRestart(t *testing.T) {
 			otherHost.Host = (protocol.NodeID{6}).String()
 			otherHost.Conversations = nil
 			f.Data.Projects = []*viewmodel.Project{&otherHost}
+			f.Notify()
 			tt.Frame()
 			if w.current != nil || len(f.calls) != 0 {
 				t.Fatal("restored this project's board on the wrong host")
 			}
 			f.Data.Projects = append(f.Data.Projects, project)
+			f.Notify()
 			f.OpenConversation(cv.ID)
+			f.Notify()
 			tt.Frame()
 			tt.Frame()
 			if w.current == nil || f.Panel.Active.Kind != panelKind {
@@ -132,7 +138,9 @@ func TestCreativePanelRestoreOffline(t *testing.T) {
 	legacy := panel.Tab{Kind: panelKind}
 	f.SetPrefs(shell.Prefs{PanelOpen: true, PanelWidth: 440, PanelOf: cv.ID, PanelTab: legacy, PanelTabs: []panel.Tab{legacy}})
 	f.OpenConversation(cv.ID)
-	tt := uitest.New(func(c *ui.Context) { f.SyncNativePages(); f.View(c) }, 1536, 810, uitest.Scale, "en", uitest.Quiet)
+	f.Notify()
+	tt := uitest.New(f.View, 1536, 810, uitest.Scale, "en", uitest.Quiet)
+	t.Cleanup(tt.Close)
 	frames := func() { tt.Frame(); tt.Frame() }
 	failed := func() {
 		t.Helper()
@@ -150,6 +158,7 @@ func TestCreativePanelRestoreOffline(t *testing.T) {
 	}
 	failed()
 	project.Offline = false
+	f.Notify()
 	frames()
 	f.next(t, testProject, "list").fail <- errors.New("disconnected")
 	f.post(t)

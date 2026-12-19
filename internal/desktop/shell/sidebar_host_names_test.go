@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package shell
 
 import (
@@ -7,6 +5,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
+	"github.com/sailry/sailry-harness/internal/desktop/uitest"
 	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
 )
 
@@ -23,8 +22,8 @@ func TestSidebarHostNamesStayLiteral(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			data := &viewmodel.Data{Workspace: &viewmodel.Workspace{Hosts: []viewmodel.Host{{ID: "device", Name: test.title, Local: test.local}}}}
 			app := NewLive(data)
-			tester := ui.NewTesterWith(app.View, 900, 700, opaque)
-			tester.SetLocale("zh-CN")
+			tester := uitest.New(app.View, 900, 700, 1, "zh-CN", opaque)
+			t.Cleanup(tester.Close)
 			tester.Frame()
 			title := test.title
 			if title == "local_host_name" {

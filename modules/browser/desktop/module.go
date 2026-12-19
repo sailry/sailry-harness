@@ -1,8 +1,9 @@
-//go:build !mygo1
-
 package desktop
 
 import (
+	"slices"
+
+	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/icons"
 	"github.com/sailry/sailry-harness/internal/desktop/panel"
 	"github.com/sailry/sailry-harness/internal/desktop/settings"
@@ -18,6 +19,18 @@ func Register(assembly *shell.Assembly) {
 		if host.BindBrowser != nil {
 			host.BindBrowser()
 			registerLinks(host)
+			// WebView events notify the owning shell. Subscribe only this window's
+			// browser chrome, not the shared assembly or the native page surface.
+			resources := slices.Clone(host.App.Panel.ResourceList())
+			for i := range resources {
+				if resources[i].Kind == panel.Browser {
+					observe := host.App.Observe
+					resources[i].Render = func(c *ui.Context, state *panel.State, tab panel.Tab) { renderBrowser(c, state, tab, observe) }
+					host.App.Panel.SetResources(resources)
+					break
+				}
+			}
+
 		}
 	})
 	page := Page()

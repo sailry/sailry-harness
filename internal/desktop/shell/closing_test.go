@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package shell
 
 import (
@@ -79,7 +77,8 @@ func TestClosePrompt(t *testing.T) {
 	t.Run("redraws only while a save is under way", func(t *testing.T) {
 		// The preview shell animates on its own, so the prompt is built alone.
 		a := New(preview.Load())
-		tt := ui.NewTester(func(c *ui.Context) {
+		tt := ui.NewTester(func() {
+			c := ui.Current()
 			theme.Apply(c, "", theme.Light)
 			a.closeDialog(c)
 		}, 800, 600)
@@ -88,7 +87,7 @@ func TestClosePrompt(t *testing.T) {
 		a.ConfirmClose(r.request())
 		tt.Frame()
 		tt.Advance(time.Second)
-		if tt.FramePending() {
+		if tt.FrameRequested() {
 			t.Fatal("the idle prompt keeps redrawing")
 		}
 		clickButton(t, tt, en("files_save_all"))
@@ -102,7 +101,7 @@ func TestClosePrompt(t *testing.T) {
 			t.Fatalf("the prompt did not notice the save's end by itself: closing=%v proceeded=%d", a.Closing(), r.proceeded)
 		}
 		tt.Advance(time.Second)
-		if tt.FramePending() {
+		if tt.FrameRequested() {
 			t.Fatal("the closed prompt keeps redrawing")
 		}
 	})
@@ -181,7 +180,8 @@ func TestNativeClosePrompt(t *testing.T) {
 			r := &closeRequest{documents: []CloseDocument{{Name: "notes.md"}, {Name: "main.go"}}}
 			var prompts []kit.Confirmation
 			var answer func(int)
-			tester := ui.NewTester(func(c *ui.Context) {
+			tester := ui.NewTester(func() {
+				c := ui.Current()
 				theme.Apply(c, "", theme.Light)
 				kit.BindConfirmations(c, func(request kit.Confirmation, done func(int)) {
 					prompts = append(prompts, request)
@@ -234,7 +234,8 @@ func TestNativeClosePrompt(t *testing.T) {
 		r := &closeRequest{documents: []CloseDocument{{Name: "notes.md"}}}
 		var answer func(int)
 		prompts := 0
-		tester := ui.NewTester(func(c *ui.Context) {
+		tester := ui.NewTester(func() {
+			c := ui.Current()
 			kit.BindConfirmations(c, func(_ kit.Confirmation, done func(int)) { prompts++; answer = done })
 			a.closeDialog(c)
 		}, 600, 400)
@@ -254,7 +255,8 @@ func TestNativeClosePrompt(t *testing.T) {
 			r := &closeRequest{}
 			var request kit.Confirmation
 			var answer func(int)
-			tester := ui.NewTester(func(c *ui.Context) {
+			tester := ui.NewTester(func() {
+				c := ui.Current()
 				kit.BindConfirmations(c, func(value kit.Confirmation, done func(int)) { request, answer = value, done })
 				a.closeDialog(c)
 			}, 600, 400)

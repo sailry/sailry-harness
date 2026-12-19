@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package shell
 
 import (
@@ -7,11 +5,13 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/panes"
 	"github.com/sailry/sailry-harness/internal/desktop/preview"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
+	"github.com/sailry/sailry-harness/internal/desktop/uitest"
 )
 
 // The strip groups sessions by lane, folds a full group into +N and opens
@@ -20,6 +20,7 @@ func TestHeaderStrip(t *testing.T) {
 	a, tt := newTester(t)
 	// Four finished unread: two show, then +2.
 	a.Data.Find("sailry/release").Status = preview.Unread
+	a.Notify()
 	tt.Frame()
 	for _, name := range []string{
 		"Tester coverage for the composer · Needs attention",
@@ -103,11 +104,13 @@ func testStripPlace(t *testing.T) {
 	}
 	for _, open := range []bool{false, true} {
 		a.PanelOpen = open
+		a.Notify()
 		still(tt)
 		checkBand()
 	}
 	a.PanelOpen = false
 	a.Sidebar.NewChat()
+	a.Notify()
 	still(tt)
 	checkBand()
 	for _, key := range []string{"chat_search", "chat_assets_title"} {
@@ -124,14 +127,16 @@ func testStripPlace(t *testing.T) {
 func testStripFolds(t *testing.T) {
 	a, tt := newTester(t)
 	a.Data.Find("sailry/release").Status = preview.Unread
+	a.Notify()
 	still(tt)
 	wide, _, _ := stripButtons(tt)
 	a.PanelOpen = true
+	a.Notify()
 	still(tt)
 	if count, _, _ := stripButtons(tt); count != wide {
 		t.Fatalf("opening the right card changed the strip from %d sessions to %d", wide, count)
 	}
-	tt.SetSize(630, 820)
+	tt.Resize(630, 820)
 	still(tt)
 	sessions, more, box := stripButtons(tt)
 	if sessions >= wide || more == 0 {
@@ -184,30 +189,33 @@ func testStripAtRest(t *testing.T) {
 		rest(pr.Conversations)
 	}
 	rest(a.Data.Unassigned)
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := uitest.New(func(c *ui.Context) {
 		theme.Apply(c, "", theme.Light)
+		a.context = c
+		a.changes = ui.NewSignal(uint64(0))
+		a.requests = a.changes
 		a.followPanes()
-		a.sweepOverviews()
-		root := ui.Column(c.Key("frame")).Fill()
-		f := a.frame(c, root)
-		root.Children(func() {
-			a.header(c, f)
-			ui.Box(c).Height(1)
-			if a.panes.Displayed() == nil {
-				a.mainHeader(c)
-				return
-			}
-			for _, pane := range a.panes.Members(a.panes.Active) {
-				ui.Column(c.Key(pane)).FillWidth().Children(func() { a.paneHeader(c, pane) })
-			}
+		a.bindLayout(c)
+		ui.Column().Key("frame").Style(style.Size(style.Fill)).Children(func() {
+			a.header(c, a.geometry.Peek())
+			ui.Box().Style(style.Height(1))
+			ui.DynamicOn(func() *panes.Node { a.Observe(); return a.panes.Displayed() }, func(tree *panes.Node) {
+				if tree == nil {
+					a.mainHeader(c)
+					return
+				}
+				for _, pane := range a.panes.Members(a.panes.Active) {
+					ui.Column().Key(pane).Style(style.Width(style.Fill)).Children(func() { a.paneHeader(c, pane) })
+				}
+			})
 		})
-	}, 1280, 820)
-	tt.SetLocale("en")
+	}, 1280, 820, 1, "en", ui.TesterOptions{})
+	t.Cleanup(tt.Close)
 	check := func(state string) {
 		t.Helper()
 		tt.Frame()
 		tt.Advance(time.Second)
-		if tt.FramePending() {
+		if tt.FrameRequested() {
 			t.Fatalf("%s: the header at rest keeps redrawing", state)
 		}
 		if _, _, box := stripButtons(tt); box.W == 0 {
@@ -221,6 +229,8 @@ func testStripAtRest(t *testing.T) {
 	if !a.panes.Drop(session(preview.Big), session(themeChat), panes.Right) {
 		t.Fatal("drop")
 	}
+	a.followPanes()
+	a.Notify()
 	check("split")
 	if _, ok := headerButton(tt, i18n.In("en", "chat_search")); ok {
 		t.Fatal("the band keeps Find over a split")

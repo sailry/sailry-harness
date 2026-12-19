@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package composer
 
 import (
@@ -22,7 +20,7 @@ func TestOverviewCustomBodyShownAndMetadata(t *testing.T) {
 		Badge:     3,
 		Attention: true,
 		CustomBody: func(c *ui.Context, close func()) {
-			ui.Text(c, "Custom contact card")
+			ui.Text("Custom contact card")
 		},
 	}
 	if !OverviewCardShown(o) {
@@ -37,7 +35,7 @@ func TestOverviewCardCustomBodyCloseDoesNotPanic(t *testing.T) {
 		Title: "Dev Team",
 		Icon:  icons.Tasks,
 		CustomBody: func(c *ui.Context, close func()) {
-			ui.Button(c.Key("dismiss-custom"), "Dismiss card").OnClick(func() {
+			ui.Button("Dismiss card").OnClick(func() {
 				clicked++
 				close()
 			})

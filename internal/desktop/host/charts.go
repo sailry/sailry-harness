@@ -1,10 +1,9 @@
-//go:build !mygo1
-
 package host
 
 import (
 	"math"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/chart"
 	"github.com/sailry/sailry-harness/internal/desktop/kit"
@@ -20,12 +19,12 @@ import (
 // colours (the reference's Tones). The upload is the chart violet, where
 // the reference draws it in the download's blue.
 type tones struct {
-	cpu, gpu, memory, cache   ui.Color
-	swap                      ui.Color
-	download, upload          ui.Color
-	write, read               ui.Color
-	track, grid               ui.Color
-	warning, danger, positive ui.Color
+	cpu, gpu, memory, cache   style.Color
+	swap                      style.Color
+	download, upload          style.Color
+	write, read               style.Color
+	track, grid               style.Color
+	warning, danger, positive style.Color
 }
 
 func tonesOf(p *theme.Palette) tones {
@@ -38,7 +37,7 @@ func tonesOf(p *theme.Palette) tones {
 }
 
 // load is a load's colour: the series' own, the warning from 80%.
-func (t tones) load(percent float64, own ui.Color) ui.Color {
+func (t tones) load(percent float64, own style.Color) style.Color {
 	if percent >= 80 {
 		return t.warning
 	}
@@ -47,7 +46,7 @@ func (t tones) load(percent float64, own ui.Color) ui.Color {
 
 // capacity is a volume's colour by how full it is: the warning from 70%,
 // the danger from 85%.
-func (t tones) capacity(percent float64) ui.Color {
+func (t tones) capacity(percent float64) style.Color {
 	switch {
 	case percent >= 85:
 		return t.danger
@@ -61,31 +60,51 @@ func (t tones) capacity(percent float64) ui.Color {
 // sample had none, its colour, and the name the chart's tip gives it.
 type series struct {
 	values []float64
-	color  ui.Color
+	color  style.Color
 	name   string
 }
 
-// areaChart is a plot of series over the history: grid lines at the left
-// ticks, each series a line over its area at 12%, from 0 to top. label names
-// it for assistive technology. While the pointer is over the plot, a guide
-// stands at the nearest sample and a tip beside it reads that sample
-// (hover).
-func areaChart(c *ui.Context, key any, height float32, top float64, left, bottom []chart.Tick, label string, read readout, all ...series) ui.Element {
-	p := theme.Of(c)
-	t := tonesOf(p)
-	axes := chart.Axes{Left: left, Bottom: bottom, Label: func(_ chart.Side, tick chart.Tick) {
-		ui.Text(c, tick.Label).FontSize(kit.RowFont).Font("monospace").NoWrap().TextColor(p.MutedForeground)
+// plot is a single snapshot shared by the axes, paint and hover bindings.
+type plot struct {
+	top          float64
+	left, bottom []chart.Tick
+	read         readout
+	all          []series
+}
+
+// areaChart keeps the native plot and its pointer target mounted across
+// samples. Only changed axes are laid out again; the area repaints in place.
+func areaChart(c *ui.Context, height float32, label string, source func() plot) {
+	data := ui.NewMemoFunc(source, nil)
+	font := style.Of(style.FontSize(kit.RowFont), style.Font("monospace"), style.NoWrap(true))
+	axes := chart.Axes{Gap: 6, Ticks: func(side chart.Side) []chart.Tick {
+		switch side {
+		case chart.Left:
+			return data.Get().left
+		case chart.Bottom:
+			return data.Get().bottom
+		}
+		return nil
+	}, Label: func(_ chart.Side, tick chart.Tick) {
+		ui.Text(tick.Label).Style(font, style.TextColor(func() style.Color { return theme.Of(c).MutedForeground }))
 	}}
-	frame := ui.Box(c.Key(key)).FillWidth().Height(height)
-	if len(bottom) > 0 {
-		// Plot centers the last label on the right edge. Keep the entire
-		// timestamp in the frame, including with a wider fallback font.
-		w, _ := c.MeasureText(0, ui.Span{Text: bottom[len(bottom)-1].Label, Font: "monospace", Size: kit.RowFont})
-		frame.PaddingEnd(w / 2)
-	}
-	return frame.Children(func() {
-		chart.Plot(c, axes, func(area ui.Element) {
-			area.Draw(func(pt *ui.Painter, r ui.Rect) {
+	// The last timestamp is centered on the plot's right edge.
+	ui.Themed(func() *ui.Theme {
+		look := *c.Theme()
+		look.TooltipDelay = -1
+		return &look
+	}).Key("chart").Style(style.Background(style.Transparent), style.Width(style.Fill), style.Height(height), style.PaddingEnd(func() float32 {
+		bottom := data.Get().bottom
+		if len(bottom) == 0 {
+			return 0
+		}
+		return c.ShapeText(bottom[len(bottom)-1].Label, font, 0).Width / 2
+	})).Children(func() {
+		chart.Plot(axes, func(area ui.Element) {
+			area.Label(label).Draw(func(pt *ui.Painter, r ui.Rect) {
+				snapshot := data.Peek()
+				left, top, all := snapshot.left, snapshot.top, snapshot.all
+				t := tonesOf(theme.Of(c))
 				for _, tick := range left {
 					y := chart.Y(r, tick.At)
 					pt.Line(r.X, y, r.X+r.W, y, 1, t.grid)
@@ -99,55 +118,72 @@ func areaChart(c *ui.Context, key any, height float32, top float64, left, bottom
 					pt.StrokePath(chart.Line(r, xs, ys, chart.CurveMonotone), 1.5, s.color)
 				}
 			})
-			hover(c, area, top, read, all)
-		}).Fill().Gap(6).Label(label)
+			ui.Effect(func() { data.Get(); area.Repaint() })
+			hover(c, area, label, data)
+		}).Style(style.Size(style.Fill))
 	})
 }
 
-// hover reads the sample under the pointer while it is over area, a plot's
-// area: a guide at the sample, a dot on each series there, and beside the
-// guide a tip of the sample's time over each series' mark, name and value,
-// on Kit's floating surface in the window's overlay. The sample is the one
-// nearest the pointer in every frame, so the guide stays under a resting
-// pointer as the history moves on and only the tip's text changes; the tip
-// goes when the pointer leaves, and neither it nor the marks take the
-// pointer, which scrolls the page through them.
-//
-// MyGo's chart.Select is not used: it keeps the chosen index while the
-// pointer rests, so the guide would drift with a history that still fills,
-// and it makes every chart a stop of Tab.
-func hover(c *ui.Context, area ui.Element, top float64, read readout, all []series) {
-	x, _, over := area.PointerPosition()
-	w := area.Bounds().W
-	if !over || w <= 0 || len(read.history) == 0 || kit.TipsHidden(c) {
-		return
-	}
-	xs := fractions(len(read.history))
-	at := chart.Nearest(xs, x/w)
-	p := theme.Of(c)
-	guide := chart.RuleX(c.Key("guide"), xs[at], 1).Background(p.MutedForeground.Alpha(0.5)).PassThrough()
-	for i, s := range all {
-		if at >= len(s.values) {
-			continue
+// Follow a resting pointer, not the index of a sample that moves with time.
+func hover(c *ui.Context, area ui.Element, label string, data *ui.Memo[plot]) {
+	pointer := ui.NewSignal(float32(-1))
+	area.OnPointerMove(func(x, _ float32) { pointer.Set(x) }).OnHover(func(over bool) {
+		if !over {
+			pointer.Set(-1)
 		}
-		if y := heights(s.values[at:at+1], top)[0]; !math.IsNaN(float64(y)) {
-			chart.Point(c.Key(i), xs[at], y, 6, 6).Radius(3).Background(s.color).PassThrough()
+	})
+	size := area.Size()
+	nearest := ui.NewMemo(func() int {
+		x := pointer.Get()
+		if x < 0 {
+			return -1
 		}
-	}
-	ui.Overlay(c, func() {
-		tip := ui.Column(c)
-		kit.Anchored(tip, guide, kit.TipLayer)
-		kit.Attach(kit.Floating(c, tip), guide, kit.Right, 8)
-		tip.Radius(p.Radius).Padding(6, 10).Gap(4).IgnoreInput(true).Children(func() {
-			ui.Text(c, Clock(read.history[at].At)).FontSize(kit.CaptionFont).Font("monospace").SingleLine().TextColor(p.MutedForeground)
+		w := size.Get().Width
+		if w <= 0 || kit.TipsHidden(c) {
+			return -1
+		}
+		return chart.Nearest(fractions(len(data.Get().read.history)), x/w)
+	})
+	ui.Dynamic(func() {
+		at := nearest.Get()
+		if at < 0 {
+			return
+		}
+		snapshot := data.Get()
+		x := fractions(len(snapshot.read.history))[at]
+		chart.RuleX(x, 1).Key("guide").Style(style.Background(theme.Of(c).MutedForeground.Alpha(.5))).PassThrough(true)
+		for i, s := range snapshot.all {
+			if at >= len(s.values) {
+				continue
+			}
+			if y := heights(s.values[at:at+1], snapshot.top)[0]; !math.IsNaN(float64(y)) {
+				chart.Point(x, y, 6, 6).Key(i).Style(style.Radius(3), style.Background(s.color)).PassThrough(true)
+			}
+		}
+	})
+	// Attached popup panels claim their entire bounds even when their content
+	// ignores input. A native tooltip lets the pointer reach the plot below.
+	area.TooltipPlacement(ui.Placement{Side: ui.SideRight, Align: style.Center, Offset: 8}).TooltipFollowsPointer(style.Horizontal)
+	ui.TooltipBase(area, label, func(tip ui.Element) {
+		p := theme.Of(c)
+		kit.Anchored(tip, area, kit.TipLayer)
+		kit.Floating(c, tip).Style(style.Radius(p.Radius), style.Padding(6, 10), style.Gap(4)).Hidden(func() bool { return nearest.Get() < 0 })
+		ui.Dynamic(func() {
+			at := nearest.Get()
+			if at < 0 {
+				return
+			}
+			snapshot := data.Get()
+			all, read := snapshot.all, snapshot.read
+			ui.Text(Clock(read.history[at].At)).Style(style.FontSize(kit.CaptionFont), style.Font("monospace"), style.SingleLine(true), style.TextColor(p.MutedForeground))
 			for i, s := range all {
 				if at >= len(s.values) {
 					continue
 				}
-				ui.Row(c.Key(i)).Gap(6).AlignItems(ui.Center).Children(func() {
+				ui.Row().Key(i).Style(style.Gap(6), style.Align(style.Center)).Children(func() {
 					tick(c, s.color)
-					ui.Text(c, s.name).FontSize(kit.CaptionFont).SingleLine().Grow(1).TextColor(p.MutedForeground)
-					ui.Text(c, read.text(s.values[at])).FontSize(kit.RowFont).Font("monospace").SingleLine().MinWidth(read.width).TextAlign(ui.End)
+					ui.Text(s.name).Style(style.FontSize(kit.CaptionFont), style.SingleLine(true), style.Grow(1), style.TextColor(p.MutedForeground))
+					ui.Text(read.text(s.values[at])).Style(style.FontSize(kit.RowFont), style.Font("monospace"), style.SingleLine(true), style.MinWidth(read.width), style.TextAlign(style.End))
 				})
 			}
 		})
@@ -157,8 +193,8 @@ func hover(c *ui.Context, area ui.Element, top float64, read readout, all []seri
 // sparkline is a small line of values from 0 to top, without axes or a
 // tip: the processes' loads, which the reference does not read on hover
 // either.
-func sparkline(c *ui.Context, values []float64, top float64, color ui.Color, w, h float32) ui.Element {
-	return ui.Box(c).Size(w, h).Shrink(0).Draw(func(pt *ui.Painter, r ui.Rect) {
+func sparkline(c *ui.Context, values []float64, top float64, color style.Color, w, h float32) ui.Element {
+	return ui.Box().Style(style.Width(w), style.Height(h), style.Shrink(0)).Draw(func(pt *ui.Painter, r ui.Rect) {
 		xs, ys := fractions(len(values)), heights(values, top)
 		pt.FillPath(chart.Area(r, xs, nil, ys, chart.CurveLinear), color.Alpha(0.12))
 		pt.StrokePath(chart.Line(r, xs, ys, chart.CurveLinear), 1, color)
@@ -169,14 +205,14 @@ func sparkline(c *ui.Context, values []float64, top float64, color ui.Color, w, 
 // colour.
 type arc struct {
 	share float64
-	color ui.Color
+	color style.Color
 }
 
 // ring is a donut size across and width thick: the arcs in order from
 // twelve o'clock over a track. center builds what stands in its middle, nil
 // for nothing.
-func ring(c *ui.Context, size, width float32, track ui.Color, label string, center func(), arcs ...arc) ui.Element {
-	return ui.Box(c).Size(size, size).Shrink(0).Center().Label(label).Draw(func(pt *ui.Painter, r ui.Rect) {
+func ring(c *ui.Context, size, width float32, track style.Color, label string, center func(), arcs ...arc) ui.Element {
+	return ui.Box().Style(style.Size(size), style.Shrink(0), style.Align(style.Center), style.Justify(style.Center)).Label(label).Draw(func(pt *ui.Painter, r ui.Rect) {
 		drawRing(pt, r, size/2, width, track, arcs)
 	}).Children(func() {
 		if center != nil {
@@ -185,7 +221,7 @@ func ring(c *ui.Context, size, width float32, track ui.Color, label string, cent
 	})
 }
 
-func drawRing(pt *ui.Painter, r ui.Rect, outer, width float32, track ui.Color, arcs []arc) {
+func drawRing(pt *ui.Painter, r ui.Rect, outer, width float32, track style.Color, arcs []arc) {
 	cx, cy := r.X+r.W/2, r.Y+r.H/2
 	pt.FillPath(chart.Sector(cx, cy, outer-width, outer, chart.Slice{Start: 0, End: 2 * math.Pi}), track)
 	at := 0.0
@@ -201,8 +237,8 @@ func drawRing(pt *ui.Painter, r ui.Rect, outer, width float32, track ui.Color, a
 
 // rings are concentric rings size across, each width thick and gap apart,
 // outermost first: the load averages against the processors.
-func rings(c *ui.Context, size, width, gap float32, track ui.Color, label string, arcs ...arc) ui.Element {
-	return ui.Box(c).Size(size, size).Shrink(0).Label(label).Draw(func(pt *ui.Painter, r ui.Rect) {
+func rings(c *ui.Context, size, width, gap float32, track style.Color, label string, arcs ...arc) ui.Element {
+	return ui.Box().Style(style.Size(size), style.Shrink(0)).Label(label).Draw(func(pt *ui.Painter, r ui.Rect) {
 		outer := size / 2
 		for _, a := range arcs {
 			drawRing(pt, r, outer, width, track, []arc{a})

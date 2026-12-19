@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package live
 
 import (
@@ -16,6 +14,7 @@ import (
 	"github.com/sailry/sailry-harness/internal/client"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/preferences"
+	"github.com/sailry/sailry-harness/internal/desktop/uitest"
 	"github.com/sailry/sailry-harness/internal/link"
 	"github.com/sailry/sailry-harness/internal/protocol"
 	"lukechampine.com/blake3"
@@ -149,10 +148,10 @@ func TestDesktopHistoryLifecycle(t *testing.T) {
 	prefs := app.Prefs()
 	prefs.NavOpen, prefs.PanelOpen, prefs.OverviewHidden = false, false, true
 	app.SetPrefs(prefs)
-	tester := ui.NewTesterWith(app.View, 1120, 700, ui.TesterOptions{
+	tester := uitest.New(app.View, 1120, 700, 1, "en", ui.TesterOptions{
 		Preferences: ui.Preferences{ReduceMotion: true, ReduceTransparency: true},
 	})
-	tester.SetLocale("en")
+	defer tester.Close()
 	frame := func() {
 		time.Sleep(time.Millisecond)
 		tester.Advance(time.Second / 60)
@@ -188,7 +187,7 @@ func TestDesktopHistoryLifecycle(t *testing.T) {
 		}
 		n := float32(turns())
 		height := min(rail.Bounds.H, n*10)
-		tester.ClickAt(rail.Bounds.X+16, rail.Bounds.Y+(rail.Bounds.H-height)/2+height*(float32(row)+0.5)/n)
+		tester.ClickAt(ui.Point{X: rail.Bounds.X + 16, Y: rail.Bounds.Y + (rail.Bounds.H-height)/2 + height*(float32(row)+0.5)/n})
 		frame()
 	}
 	measure := func(stage string) {
@@ -213,6 +212,7 @@ func TestDesktopHistoryLifecycle(t *testing.T) {
 			len(r.attachments.files), cards, r.attachments.thumbnailPixels, mem.HeapAlloc>>10)
 	}
 	app.OpenConversation(first.String())
+	r.App.Notify()
 	settle(func() bool { return turns() == size })
 	layout := app.Messages.List(first.String())
 	frame()
@@ -234,6 +234,7 @@ func TestDesktopHistoryLifecycle(t *testing.T) {
 		return cache != nil && cache.images[oldKey] != nil
 	})
 	app.OpenConversation(other.String())
+	r.App.Notify()
 	settle(func() bool {
 		_, watched := controller.ConversationView(first, client.ConversationState{})
 		return !watched && turns() == 0 && len(app.Data.Find(other.String()).Turns) == 1
@@ -243,6 +244,7 @@ func TestDesktopHistoryLifecycle(t *testing.T) {
 		t.Fatal("unmounted transcript kept its pictures")
 	}
 	app.OpenConversation(first.String())
+	r.App.Notify()
 	settle(func() bool { return turns() == total })
 	layout = app.Messages.List(first.String())
 	frame()
@@ -266,7 +268,7 @@ func TestDesktopHistoryLifecycle(t *testing.T) {
 		if !ok || jump.Disabled {
 			t.Fatal("return-to-latest button is unavailable")
 		}
-		tester.ClickAt(jump.Bounds.X+jump.Bounds.W/2, jump.Bounds.Y+jump.Bounds.H/2)
+		tester.ClickAt(jump.Bounds.Center())
 		settle(layout.AtEnd)
 	}
 	openCard()
@@ -311,9 +313,11 @@ func TestDesktopHistoryLifecycle(t *testing.T) {
 	jumpToLatest()
 	settle(func() bool { return turns() == size })
 	app.OpenConversation(other.String())
+	r.App.Notify()
 	settle(func() bool { return turns() == 0 })
 	measure("left from latest")
 	app.OpenConversation(first.String())
+	r.App.Notify()
 	settle(func() bool { return turns() == size })
 	for range 4 {
 		frame()

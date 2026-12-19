@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package composer
 
 import (
@@ -10,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/conversation"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
@@ -121,14 +120,18 @@ type OverviewAsset struct {
 // OverviewState is the overview's own state, as a popover or a column.
 type OverviewState struct {
 	overviewDetail
-	listView, usageOpen bool
-	hasGroups, anyOpen  bool
-	foldCommand         *bool
+	listView, popup          *ui.Signal[bool]
+	usageOpen                bool
+	groups                   []*ui.Signal[bool]
+	groupStatus              *ui.Signal[int]
+	revision, galleryVersion *ui.Signal[uint64]
+	hasGroups, anyOpen       bool
+	foldCommand              *bool
 
 	open, was bool
 	more      bool // the read that failed was for a further page
 	// Docked disclosures survive switching tabs and unmounting the panel.
-	disclosures map[string]*bool
+	disclosures map[string]*ui.Signal[bool]
 	// folded hides a section without forgetting whether it was shown whole.
 	folded map[string]bool
 	// all are the sections shown whole past their first rows.
@@ -138,6 +141,28 @@ type OverviewState struct {
 	refolded string
 	// Docked means the conversation has room for the overview column.
 	Docked bool
+}
+
+// Refresh publishes an in-place change to the mounted overview model.
+// Local disclosure, preview and scroll state belong to the overview, not the window.
+func (s *OverviewState) Refresh() {
+	if s.revision != nil {
+		s.revision.Set(s.revision.Peek() + 1)
+	}
+}
+
+func (s *OverviewState) observeOverview() {
+	if s.revision == nil {
+		s.revision = ui.NewSignal(uint64(0))
+	}
+	s.revision.Get()
+}
+
+func (s *OverviewState) galleryRevision() *ui.Signal[uint64] {
+	if s.galleryVersion == nil {
+		s.galleryVersion = ui.NewSignal(uint64(0))
+	}
+	return s.galleryVersion
 }
 
 // Open reports whether the popover shows.
@@ -163,7 +188,12 @@ func OverviewButton(c *ui.Context, s *OverviewState, o *Overview, size float32) 
 		s.open = false
 	}
 	s.sync(o)
-	overviewButton(c, s, o, size, s.open, func() { s.open = !s.open })
+	s.popup = ui.NewSignal(s.open)
+	ui.Watch(s.popup.Get, func(v, _ bool) { s.open = v; s.sync(o) })
+	ui.Dynamic(func() {
+		s.observeOverview()
+		overviewButton(c, s, o, size, s.open, func() { s.popup.Set(!s.popup.Peek()) })
+	})
 }
 
 // OverviewPanelButton shares the overview badge and change totals with the
@@ -174,7 +204,22 @@ func OverviewPanelButton(c *ui.Context, s *OverviewState, o *Overview, size floa
 		s.open = false
 		s.sync(o)
 	}
-	overviewButton(c, s, o, size, shown, toggle)
+	// Focusing another pane republishes its inventory between pointer down
+	// and up. Keep the trigger mounted unless its own presentation changed.
+	type presentation struct {
+		title                        string
+		icon                         *ui.SVG
+		badge, added, removed        int
+		available, active, attention bool
+	}
+	ui.DynamicOn(func() presentation {
+		s.observeOverview()
+		v := presentation{title: o.Title, icon: o.Icon, badge: o.Badge, available: OverviewCardShown(o), active: o.Active, attention: o.Attention}
+		if git := o.GitChanges; git != nil {
+			v.added, v.removed = git.Added, git.Removed
+		}
+		return v
+	}, func(presentation) { overviewButton(c, s, o, size, shown, toggle) })
 }
 
 func overviewButton(c *ui.Context, s *OverviewState, o *Overview, size float32, shown bool, toggle func()) {
@@ -197,40 +242,38 @@ func overviewButton(c *ui.Context, s *OverviewState, o *Overview, size float32, 
 	hasDiff := added > 0 || removed > 0
 	if o.Badge > 0 || hasDiff {
 		p := theme.Of(c)
-		bg := ui.Color{}
+		bg := style.Color{}
 		fg := p.MutedForeground
 		if shown {
 			bg = p.SelectionAccent()
 			fg = p.Foreground
 		}
-		btn := ui.ButtonBase(c.Key("overview")).Height(size).PaddingX(8).Gap(6).Radius(8).
-			AlignItems(ui.Center).Cursor(ui.CursorPointer).Background(bg).TextColor(fg).
-			Label(title).Tooltip(title).Disabled(!available).OnClick(toggle)
+		btn := ui.ButtonBase().Key("overview").Style(style.Height(size), style.PaddingX(8), style.Gap(6), style.Radius(8), style.Align(style.Center), style.Cursor(style.CursorPointer), style.Background(bg), style.TextColor(fg)).Label(title).Tooltip(title).Disabled(!available).OnClick(toggle)
 		if hasDiff {
 			btn.Description(fmt.Sprintf("+%d -%d", added, removed))
 		}
-		if !shown && btn.Hovered() {
-			btn.Background(p.Hover)
+		if !shown {
+			btn.Style(style.Hover(style.Background(p.Hover)))
 		}
 		btn.Children(func() {
-			ui.Icon(c, icon).FontSize(14).Shrink(0)
+			ui.Icon(icon).Style(style.FontSize(14), style.Shrink(0))
 			if o.Badge > 0 {
 				if o.Attention {
-					kit.Badge(c.Key("count"), strconv.Itoa(o.Badge), kit.Caution)
+					kit.Badge(c, strconv.Itoa(o.Badge), kit.Caution)
 				} else {
-					kit.Tag(c.Key("count"), strconv.Itoa(o.Badge)).Shrink(0)
+					kit.Tag(c, strconv.Itoa(o.Badge)).Style(style.Shrink(0))
 				}
 			}
 			if hasDiff {
-				ui.Row(c.Key("diff")).Gap(6).AlignItems(ui.Center).Shrink(0).Children(func() {
-					ui.Textf(c, "+%d", added).FontSize(kit.BadgeFont).FontFeatures("tnum").SingleLine().TextColor(p.Success)
-					ui.Textf(c, "-%d", removed).FontSize(kit.BadgeFont).FontFeatures("tnum").SingleLine().TextColor(p.Danger)
+				ui.Row().Key("diff").Style(style.Gap(6), style.Align(style.Center), style.Shrink(0)).Children(func() {
+					ui.Textf("+%d", added).Style(style.FontSize(kit.BadgeFont), style.FontFeatures("tnum"), style.SingleLine(true), style.TextColor(p.Success))
+					ui.Textf("-%d", removed).Style(style.FontSize(kit.BadgeFont), style.FontFeatures("tnum"), style.SingleLine(true), style.TextColor(p.Danger))
 				})
 			}
 		})
 		trigger = btn
 	} else {
-		trigger = kit.IconButton(c.Key("overview"), icon, title, size, shown).Disabled(!available).OnClick(toggle)
+		trigger = kit.IconButton(c, icon, title, size, shown).Disabled(!available).OnClick(toggle)
 		if (o.Active || o.Attention) && !shown {
 			p := theme.Of(c)
 			dot := p.Primary
@@ -238,32 +281,28 @@ func overviewButton(c *ui.Context, s *OverviewState, o *Overview, size float32, 
 				dot = p.Warning
 			}
 			trigger.Children(func() {
-				ui.Box(c.Key("running")).Absolute().Top(size/2-9).Right(size/2-9).Size(6, 6).Radius(3).Background(dot).PassThrough()
+				ui.Box().Key("running").Style(style.Position(style.Absolute), style.Top(size/2-9), style.Right(size/2-9), style.Size(6), style.Radius(3), style.Background(dot)).PassThrough(true)
 			})
 		}
 	}
 	if s.Docked {
 		return
 	}
-	trigger.HasPopup(ui.PopupDialog)
-	_, height := c.Size()
-	maxH := max(height-128, 120)
-	panel := kit.Popover(c, trigger, &s.open, func() {
-		if o.CustomBody != nil {
-			ui.Column(c.Key("overview-custom")).FillWidth().MaxHeight(maxH).Clip().Children(func() {
-				o.CustomBody(c, func() { s.open = false })
-			})
-			return
-		}
-		ui.Scroll(c.Key("overview-body")).MaxHeight(maxH).Children(func() { s.body(c, o, true) })
-	})
-	if panel != (ui.Element{}) {
+	trigger.HasPopup(ui.PopupDialog).Expanded(s.popup)
+	maxH := func() float32 { return max(c.Size().Get().Height-128, 120) }
+	kit.Popover(c, trigger, s.popup, func(panel ui.Element) {
 		pad := float32(12)
 		if o.CustomBody != nil {
 			pad = 0
 		}
-		panel.AttachTo(trigger, ui.AnchorBottomEnd, ui.AnchorTopEnd).Padding(pad).Width(OverviewWidth).Label(title)
-	}
+		panel.Style(style.Padding(pad), style.Width(OverviewWidth)).Label(title).Children(func() {
+			if o.CustomBody != nil {
+				ui.Column().Key("overview-custom").Style(style.Width(style.Fill), style.MaxHeight(maxH), style.Overflow(style.Clip)).Children(func() { o.CustomBody(c, func() { s.popup.Set(false) }) })
+				return
+			}
+			ui.ScrollView().Key("overview-body").Style(style.MaxHeight(maxH)).Children(func() { s.body(c, o, true) })
+		})
+	}, ui.Placement{Side: ui.SideBottom, Align: style.End})
 }
 
 // OverviewCardShown reports whether the overview is a session's, which has
@@ -294,23 +333,27 @@ func OverviewPanel(c *ui.Context, s *OverviewState, o *Overview) {
 	if title == "" {
 		title = i18n.T(c, "chat_assets_title")
 	}
-	ui.Column(c.Key("overview-panel")).Fill().MinHeight(0).MinWidth(0).Clip().
-		Role(ui.RoleComplementary).Label(title).Children(func() {
-		s.buildGroups(c, func() {
-			if o.CustomBody != nil {
-				o.CustomBody(c, func() {})
-				return
-			}
-			if !s.showDetail(c, o) {
-				ui.Scroll(c.Key("overview-body")).TrackScroll(&s.scroll).Grow(1).Basis(0).FillWidth().MinHeight(0).PaddingX(OverviewInset).Scrollbars(false).
-					Children(func() { s.body(c, o, false) })
-			}
-			ui.Column(c.Key("usage")).FillWidth().Shrink(0).PaddingX(OverviewInset).Children(func() {
-				footer := ui.Column(c.Key("footer")).FillWidth().MinWidth(0).BorderWidth(1, 0, 0, 0).BorderColor(theme.Of(c).Separator()).Padding(12, 0, 22, 0)
-				if compactOverview(c) {
-					footer.Padding(7, 0, 16, 0)
+	ui.Column().Key("overview-panel").Style(style.Size(style.Fill), style.MinHeight(0), style.MinWidth(0), style.Overflow(style.Clip)).Role(ui.RoleComplementary).Label(title).Children(func() {
+		if s.scroll == nil {
+			s.scroll = ui.NewScrollState()
+		}
+		ui.Dynamic(func() {
+			s.observeOverview()
+			s.buildGroups(c, func() {
+				if o.CustomBody != nil {
+					o.CustomBody(c, func() {})
+					return
 				}
-				footer.Children(func() { conversation.ContextMeterDisclosure(c, o.Usage, &s.usageOpen) })
+				if !s.showDetail(c, o) {
+					ui.ScrollView().Key("overview-body").TrackScroll(s.scroll).Style(style.Grow(1), style.Basis(0), style.Width(style.Fill), style.MinHeight(0), style.PaddingX(OverviewInset)).Scrollbars(false).Children(func() { s.body(c, o, false) })
+				}
+				ui.Column().Key("usage").Style(style.Width(style.Fill), style.Shrink(0), style.PaddingX(OverviewInset)).Children(func() {
+					footer := ui.Column().Key("footer").Style(style.Width(style.Fill), style.MinWidth(0), style.BorderWidth(1, 0, 0, 0), style.BorderColor(theme.Of(c).Separator()), style.Padding(12, 0, 22, 0))
+					if compactOverview(c) {
+						footer.Style(style.Padding(7, 0, 16, 0))
+					}
+					footer.Children(func() { conversation.ContextMeterDisclosure(c, o.Usage, &s.usageOpen) })
+				})
 			})
 		})
 	})
@@ -335,8 +378,8 @@ func (s *OverviewState) body(c *ui.Context, o *Overview, popover bool) {
 	if popover {
 		height, gap = 30, 8
 	}
-	body := ui.Column(c.Key("overview")).FillWidth().MinWidth(0).Gap(gap)
-	contentWidth := body.LayoutBounds().W
+	body := ui.Column().Key("overview").Style(style.Width(style.Fill), style.MinWidth(0), style.Gap(gap))
+	contentSize := body.Size()
 	body.Children(func() {
 		if popover {
 			s.head(c, o)
@@ -344,17 +387,29 @@ func (s *OverviewState) body(c *ui.Context, o *Overview, popover bool) {
 			o.sessionInfo(c)
 		}
 		if popover && o.empty() {
-			ui.Text(c.Key("empty"), i18n.T(c, "chat_assets_waiting")).PaddingX(6).
-				FontSize(kit.RowFont).TextColor(p.MutedForeground)
+			ui.Text(i18n.T(c, "chat_assets_waiting")).Style(style.PaddingX(6), style.FontSize(kit.RowFont), style.TextColor(p.MutedForeground))
 			return
 		}
+		sections := map[string]*ui.Signal[int]{}
 		section := func(key, label string, count int, progress string, trailing func(), rows func()) {
+			revision := ui.NewSignal(0)
+			original := rows
+			rows = func() {
+				ui.Dynamic(func() {
+					revision.Get()
+					if key == "output" {
+						s.galleryRevision().Get()
+					}
+					original()
+				})
+			}
+			sections[key] = revision
 			if !popover {
 				if s.disclosures == nil {
-					s.disclosures = make(map[string]*bool)
+					s.disclosures = make(map[string]*ui.Signal[bool])
 				}
 				if s.disclosures[key] == nil {
-					s.disclosures[key] = new(key != "sources")
+					s.disclosures[key] = ui.NewSignal(key != "sources")
 				}
 				group := kit.SidebarGroup{Key: key, Title: i18n.T(c, label), Count: count, Open: s.disclosures[key]}
 				var badge func(ui.Element)
@@ -367,59 +422,53 @@ func (s *OverviewState) body(c *ui.Context, o *Overview, popover bool) {
 					trailing = nil
 				}
 				if trailing != nil {
-					group.Actions = func(ui.Color) {
-						if key != "output" || *group.Open {
+					group.Actions = func(style.Color) {
+						if key != "output" || group.Open.Get() {
 							trailing()
 						}
 					}
 				}
 				if key == "sources" {
-					group.Actions = func(ui.Color) {
-						if !*group.Open {
+					group.Actions = func(style.Color) {
+						if !group.Open.Get() {
 							sourceStack(c, o)
 						}
 					}
 				}
-				overviewSection(c.Key("section-"+key), group, false, badge, rows)
+				overviewSection(c, group, false, badge, rows)
 				return
 			}
 			kit.InspectorDivider(c, key)
-			open := !s.folded[key]
+			open := ui.NewSignal(!s.folded[key])
 			kit.InspectorRows(c, key).Children(func() {
 				kit.InspectorHeading(c).Children(func() {
 					title := i18n.T(c, label)
-					toggle := ui.ButtonBase(c.Key("title")).Label(title).Expanded(open).FillHeight().Shrink(1).MinWidth(0).Gap(4).
-						Justify(ui.Start).Cursor(ui.CursorPointer).TextColor(p.Foreground)
-					hovered := toggle.Hovered()
+					toggle := ui.ButtonBase().Key("title").Label(title).Expanded(open).Style(style.Height(style.Fill), style.Shrink(1), style.MinWidth(0), style.Gap(4), style.Justify(style.Start), style.Cursor(style.CursorPointer), style.TextColor(p.Foreground))
+					hovered := ui.NewSignal(false)
+					toggle.OnHover(hovered.Set)
 					toggle.Children(func() {
-						ui.Text(c, title).FontSize(kit.RowFont).SingleLine().Shrink(1).MinWidth(0)
-						chevron := icons.ChevronRight
-						if open {
-							chevron = icons.ChevronDown
-						}
-						arrow := ui.Icon(c, chevron).FontSize(14).Shrink(0)
-						if !hovered {
-							arrow.Opacity(0)
-						}
+						ui.Text(title).Style(style.FontSize(kit.RowFont), style.SingleLine(true), style.Shrink(1), style.MinWidth(0))
+						ui.Icon(icons.ChevronRight).Style(style.FontSize(14), style.Shrink(0), style.Opacity(0), style.When(hovered, style.Opacity(1)), style.When(open, style.Rotate(90)))
 					}).OnClick(func() {
 						if s.folded == nil {
 							s.folded = map[string]bool{}
 						}
-						s.folded[key] = !s.folded[key]
+						s.folded[key] = open.Peek()
+						open.Set(!open.Peek())
 					})
 					if trailing != nil {
 						trailing()
 					}
 				})
-				if open {
-					ui.Column(c.Key("rows")).FillWidth().MinWidth(0).Children(rows)
-				}
+				ui.Show(open, func() {
+					ui.Column().Key("rows").Style(style.Width(style.Fill), style.MinWidth(0)).Children(rows)
+				})
 			})
 		}
 		ghost := func(key, name string, content func()) ui.Element {
-			b := ui.ButtonBase(c.Key(key)).Label(name).Cursor(ui.CursorPointer).FillWidth().MinWidth(0).Height(height).PaddingX(6).Gap(9).Justify(ui.Start).AlignItems(ui.Center)
+			b := ui.ButtonBase().Key(key).Label(name).Style(style.Cursor(style.CursorPointer), style.Width(style.Fill), style.MinWidth(0), style.Height(height), style.PaddingX(6), style.Gap(9), style.Justify(style.Start), style.Align(style.Center))
 			if !popover {
-				b.PaddingX(0).Gap(10)
+				b.Style(style.PaddingX(0), style.Gap(10))
 			}
 			return kit.InspectorLabel(c, b).Children(content)
 		}
@@ -430,12 +479,12 @@ func (s *OverviewState) body(c *ui.Context, o *Overview, popover bool) {
 			if popover {
 				b = ghost(key, name, content)
 			} else {
-				b = kit.InspectorButton(c.Key(key), name).Height(height).Gap(10).Children(content)
+				b = kit.InspectorButton(c, name).Key(key).Style(style.Height(height), style.Gap(10)).Children(content)
 			}
-			b.TextColor(p.BodyInk())
+			b.Style(style.TextColor(p.BodyInk()))
 			return b.OnClick(func() {
 				if popover {
-					s.open = false
+					s.popup.Set(false)
 				}
 				click()
 			})
@@ -446,10 +495,11 @@ func (s *OverviewState) body(c *ui.Context, o *Overview, popover bool) {
 					s.all = map[string]bool{}
 				}
 				s.all[section] = true
+				sections[section].Notify()
 			})
 		}
 		name := func(text string) ui.Element {
-			return ui.Text(c, text).FontSize(kit.RowFont).SingleLine().Ellipsis("…").Grow(1).Shrink(1).MinWidth(0)
+			return ui.Text(text).Style(style.FontSize(kit.RowFont), style.SingleLine(true), style.Ellipsis("…"), style.Grow(1), style.Shrink(1), style.MinWidth(0))
 		}
 		// capped lists a section's first rows, then a row showing it whole.
 		// A foldable section shown whole ends in a row folding it back, so a
@@ -480,20 +530,21 @@ func (s *OverviewState) body(c *ui.Context, o *Overview, popover bool) {
 					label = i18n.T(c, "chat_assets_show_more")
 				}
 				b := expand("all-"+key, label+" "+count, key, func() {
-					ui.Icon(c, icons.ChevronDown).FontSize(15).Shrink(0)
-					ui.Text(c, label).FontSize(kit.RowFont).SingleLine().Shrink(1).MinWidth(0)
+					ui.Icon(icons.ChevronDown).Style(style.FontSize(15), style.Shrink(0))
+					ui.Text(label).Style(style.FontSize(kit.RowFont), style.SingleLine(true), style.Shrink(1), style.MinWidth(0))
 				})
 				if refolded {
-					b.AutoFocus().ScrollIntoView()
+					b.AutoFocus().ScrollIntoView(ui.ScrollIntoViewOptions{})
 				}
 			case foldable && s.all[key]:
 				fold := i18n.T(c, "chat_assets_fold")
 				ghost("fold-"+key, fold, func() {
-					ui.Icon(c, icons.ChevronUp).FontSize(15).Shrink(0)
+					ui.Icon(icons.ChevronUp).Style(style.FontSize(15), style.Shrink(0))
 					name(fold)
 				}).OnClick(func() {
 					delete(s.all, key)
 					s.refolded = key
+					sections[key].Notify()
 				})
 			}
 		}
@@ -506,14 +557,14 @@ func (s *OverviewState) body(c *ui.Context, o *Overview, popover bool) {
 			}
 			progress := fmt.Sprintf("%d/%d", done, n)
 			section("progress", "chat_assets_progress", 0, progress, func() {
-				tag := kit.Tag(c.Key("count"), progress).FontFeatures("tnum").Shrink(0)
+				tag := kit.Tag(c, progress).Style(style.FontFeatures("tnum"), style.Shrink(0))
 				if !popover && done == n && o.Status != conversation.Cancelled && o.Status != conversation.Failed {
-					tag.Background(p.Success.Alpha(0.12)).TextColor(p.Success).Radius(5)
-					ui.Spacer(c)
-					ui.Text(c, i18n.T(c, "activity_completed")).FontSize(kit.RowFont).SingleLine().TextColor(p.Success).Shrink(0)
+					tag.Style(style.Background(p.Success.Alpha(0.12)), style.TextColor(p.Success), style.Radius(5))
+					ui.Spacer()
+					ui.Text(i18n.T(c, "activity_completed")).Style(style.FontSize(kit.RowFont), style.SingleLine(true), style.TextColor(p.Success), style.Shrink(0))
 				}
 			}, func() {
-				ui.Column(c.Key("steps")).FillWidth().MinWidth(0).Children(func() {
+				ui.Column().Key("steps").Style(style.Width(style.Fill), style.MinWidth(0)).Children(func() {
 					conversation.QuietSteps(c, o.Steps, o.Active, o.Status == conversation.Cancelled)
 				})
 			})
@@ -535,15 +586,15 @@ func (s *OverviewState) body(c *ui.Context, o *Overview, popover bool) {
 					summary := i18n.T(c, "subagent_count", "completed", done, "total", n)
 					expand("children", summary, "activity", func() {
 						shown := min(n, 4)
-						ui.Box(c.Key("avatars")).Size(float32(18+12*(shown-1)), 18).Shrink(0).Children(func() {
+						ui.Box().Key("avatars").Style(style.Width(float32(18+12*(shown-1))), style.Height(18), style.Shrink(0)).Children(func() {
 							for i := range shown {
 								k := o.Children[i]
-								ui.Box(c.Key(k.ID)).Absolute().Left(float32(12 * i)).Top(0).Children(func() {
+								ui.Box().Key(k.ID).Style(style.Position(style.Absolute), style.Left(float32(12*i)), style.Top(0)).Children(func() {
 									kit.ChildAvatarState(c, k.ID, k.Avatar, 18, k.Running)
 								})
 							}
 						})
-						kit.Tag(c.Key("count"), fmt.Sprintf("%d/%d", done, n)).FontFeatures("tnum").Shrink(0)
+						kit.Tag(c, fmt.Sprintf("%d/%d", done, n)).Style(style.FontFeatures("tnum"), style.Shrink(0))
 						if running {
 							kit.BusySized(c, 12)
 						}
@@ -559,9 +610,9 @@ func (s *OverviewState) body(c *ui.Context, o *Overview, popover bool) {
 						kit.ChildAvatarState(c, k.ID, k.Avatar, 16, k.Running)
 						name(label)
 						if !popover && k.Running && k.Status != "" {
-							ui.Text(c, i18n.T(c, k.Status)).FontSize(kit.RowFont).SingleLine().TextColor(p.Primary).Shrink(0)
+							ui.Text(i18n.T(c, k.Status)).Style(style.FontSize(kit.RowFont), style.SingleLine(true), style.TextColor(p.Primary), style.Shrink(0))
 						} else if k.Completed {
-							ui.Icon(c, icons.Check).FontSize(16).Shrink(0).TextColor(p.Success)
+							ui.Icon(icons.Check).Style(style.FontSize(16), style.Shrink(0), style.TextColor(p.Success))
 						}
 					}, func() { o.OpenChild(k.ID) })
 					if k.Status != "" {
@@ -579,12 +630,12 @@ func (s *OverviewState) body(c *ui.Context, o *Overview, popover bool) {
 				capped("output", len(o.Output), true, nil)
 			})
 		}
-		fileIcon := func(icon *ui.SVG, ink ui.Color) {
+		fileIcon := func(icon *ui.SVG, ink style.Color) {
 			if icon == nil {
 				icon = icons.File
 			}
-			ui.Box(c).Size(22, 22).Shrink(0).Radius(p.Radius).Center().Background(ink.Alpha(0.13)).Children(func() {
-				ui.Icon(c, icon).FontSize(14).TextColor(ink)
+			ui.Box().Style(style.Size(22), style.Shrink(0), style.Radius(p.Radius), style.Align(style.Center), style.Justify(style.Center), style.Background(ink.Alpha(0.13))).Children(func() {
+				ui.Icon(icon).Style(style.FontSize(14), style.TextColor(ink))
 			})
 		}
 		changes := o.Changes
@@ -606,11 +657,13 @@ func (s *OverviewState) body(c *ui.Context, o *Overview, popover bool) {
 					}
 					file := overviewFileName(ch.Path)
 					b := row("change-"+ch.Path, ch.Path, func() {
-						ui.Image(c, icons.FileTypeIcon(ch.Path)).Size(19, 17).Fit(ui.Contain).Shrink(0)
+						ui.Image(icons.FileTypeIcon(ch.Path)).Fit(ui.Contain).Style(style.Width(19), style.Height(17), style.Shrink(0))
 						name(file)
-						if !popover && file != ch.Path && contentWidth > 298 {
-							dir := path.Dir(strings.ReplaceAll(ch.Path, "\\", "/"))
-							ui.Text(c, dir).FontSize(kit.RowFont).SingleLine().Ellipsis("…").MaxWidth(90).Shrink(1).MinWidth(0).TextColor(p.SecondaryInk())
+						if !popover && file != ch.Path {
+							ui.Show(func() bool { return contentSize.Get().Width > 298 }, func() {
+								dir := path.Dir(strings.ReplaceAll(ch.Path, "\\", "/"))
+								ui.Text(dir).Style(style.FontSize(kit.RowFont), style.SingleLine(true), style.Ellipsis("…"), style.MaxWidth(90), style.Shrink(1), style.MinWidth(0), style.TextColor(p.SecondaryInk()))
+							})
 						}
 						cols.Draw(c, ch.Added, ch.Removed)
 					}, func() {
@@ -624,7 +677,7 @@ func (s *OverviewState) body(c *ui.Context, o *Overview, popover bool) {
 				})
 			})
 		}
-		asset := func(a OverviewAsset, ink ui.Color) {
+		asset := func(a OverviewAsset, ink style.Color) {
 			label := a.Label
 			if label == "" {
 				label = overviewFileName(a.Name)
@@ -633,10 +686,10 @@ func (s *OverviewState) body(c *ui.Context, o *Overview, popover bool) {
 				if popover {
 					fileIcon(a.Icon, ink)
 				} else {
-					overviewThumbnail(c, o, a, ui.Box(c.Key("source")).Size(42, 27).Shrink(0).Radius(4))
+					overviewThumbnail(c, o, a, ui.Box().Key("source").Style(style.Width(42), style.Height(27), style.Shrink(0), style.Radius(4)))
 				}
 				name(label)
-				ui.Icon(c, icons.ChevronRight).FontSize(14).Shrink(0).TextColor(p.MutedForeground)
+				ui.Icon(icons.ChevronRight).Style(style.FontSize(14), style.Shrink(0), style.TextColor(p.MutedForeground))
 			}, func() {
 				if !popover {
 					s.openDetail(o, a, true)
@@ -645,7 +698,7 @@ func (s *OverviewState) body(c *ui.Context, o *Overview, popover bool) {
 				}
 			})
 			if !popover {
-				b.Height(44)
+				b.Style(style.Height(44))
 				s.restoreAsset(b, a.ID)
 			}
 			if label != a.Name {
@@ -669,7 +722,7 @@ func (s *OverviewState) body(c *ui.Context, o *Overview, popover bool) {
 						fileIcon(icons.Globe, p.Info)
 						name(label)
 						if host := siteOf(source.URI); host != "" && host != label {
-							ui.Text(c, host).FontSize(kit.RowFont).SingleLine().Shrink(1).MinWidth(0).MaxWidth(120).TextColor(p.SecondaryInk())
+							ui.Text(host).Style(style.FontSize(kit.RowFont), style.SingleLine(true), style.Shrink(1), style.MinWidth(0), style.MaxWidth(120), style.TextColor(p.SecondaryInk()))
 						}
 					}, func() { o.OpenSource(source.URI) })
 					kit.Tooltip(c, b, source.URI)
@@ -684,26 +737,39 @@ func (s *OverviewState) body(c *ui.Context, o *Overview, popover bool) {
 		// Only the Host's inventory waits for its read; what the transcript
 		// holds shows at once.
 		// The Host's further pages follow a list shown whole.
-		switch {
-		case o.Loading:
-			ui.Row(c.Key("loading")).PaddingX(8).Children(func() { kit.Loader(c, 14) })
-		case o.Failed:
-			ui.Row(c.Key("retry")).FillWidth().Gap(8).PaddingX(8).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, i18n.T(c, "chat_assets_failed")).FontSize(kit.RowFont).Grow(1).Shrink(1).MinWidth(0).TextColor(p.MutedForeground)
-				kit.Secondary(c, i18n.T(c, "chat_retry")).Height(28).OnClick(func() { o.Load(s.more) })
-			})
-		case o.More && s.all["output"] || o.More && s.all["sources"] || o.More && len(o.Output) <= outputLimit && len(o.Sources)+len(o.Citations) <= overviewRows:
-			more := i18n.T(c, "chat_assets_more")
-			ui.Column(c.Key("paging")).FillWidth().Children(func() {
-				ghost("more", more, func() {
-					ui.Icon(c, icons.ChevronDown).FontSize(15).Shrink(0)
-					name(more)
-				}).OnClick(func() {
-					s.more = true
-					o.Load(true)
+		ui.Dynamic(func() {
+			if o.More {
+				for _, key := range []string{"output", "sources"} {
+					if revision := sections[key]; revision != nil {
+						revision.Get()
+					}
+				}
+				if !popover {
+					s.galleryRevision().Get()
+					s.galleryList().Get()
+				}
+			}
+			switch {
+			case o.Loading:
+				ui.Row().Key("loading").Style(style.PaddingX(8)).Children(func() { kit.Loader(c, 14) })
+			case o.Failed:
+				ui.Row().Key("retry").Style(style.Width(style.Fill), style.Gap(8), style.PaddingX(8), style.Align(style.Center)).Children(func() {
+					ui.Text(i18n.T(c, "chat_assets_failed")).Style(style.FontSize(kit.RowFont), style.Grow(1), style.Shrink(1), style.MinWidth(0), style.TextColor(p.MutedForeground))
+					kit.Secondary(c, i18n.T(c, "chat_retry")).Style(style.Height(28)).OnClick(func() { o.Load(s.more) })
 				})
-			})
-		}
+			case o.More && s.all["output"] || o.More && s.all["sources"] || o.More && len(o.Output) <= outputLimit && len(o.Sources)+len(o.Citations) <= overviewRows:
+				more := i18n.T(c, "chat_assets_more")
+				ui.Column().Key("paging").Style(style.Width(style.Fill)).Children(func() {
+					ghost("more", more, func() {
+						ui.Icon(icons.ChevronDown).Style(style.FontSize(15), style.Shrink(0))
+						name(more)
+					}).OnClick(func() {
+						s.more = true
+						o.Load(true)
+					})
+				})
+			}
+		})
 	})
 }
 
@@ -719,30 +785,29 @@ func overviewFileName(name string) string {
 // one line so the sections below keep their place while a turn runs.
 func (s *OverviewState) head(c *ui.Context, o *Overview) {
 	p := theme.Of(c)
-	ui.Column(c.Key("head")).FillWidth().MinWidth(0).PaddingX(6).Children(func() {
-		ui.Row(c.Key("state")).FillWidth().MinWidth(0).Height(24).Gap(8).AlignItems(ui.Center).Children(func() {
-			ui.Box(c.Key("mark")).Size(16, 16).Shrink(0).Center().Children(func() {
+	ui.Column().Key("head").Style(style.Width(style.Fill), style.MinWidth(0), style.PaddingX(6)).Children(func() {
+		ui.Row().Key("state").Style(style.Width(style.Fill), style.MinWidth(0), style.Height(24), style.Gap(8), style.Align(style.Center)).Children(func() {
+			ui.Box().Key("mark").Style(style.Size(16), style.Shrink(0), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
 				switch {
 				case !o.Turn:
-					ui.Icon(c, icons.Tasks).FontSize(15).TextColor(p.MutedForeground)
+					ui.Icon(icons.Tasks).Style(style.FontSize(15), style.TextColor(p.MutedForeground))
 				case o.Status.Active():
 					kit.BusySized(c, 14)
 				case o.Status == conversation.Completed:
-					ui.Icon(c, icons.CircleCheck).FontSize(15).TextColor(p.Success)
+					ui.Icon(icons.CircleCheck).Style(style.FontSize(15), style.TextColor(p.Success))
 				case o.Status == conversation.Failed:
-					ui.Icon(c, icons.CircleX).FontSize(15).TextColor(p.Danger)
+					ui.Icon(icons.CircleX).Style(style.FontSize(15), style.TextColor(p.Danger))
 				default:
-					ui.Box(c).Size(8, 8).Radius(4).Background(p.MutedForeground)
+					ui.Box().Style(style.Size(8), style.Radius(4), style.Background(p.MutedForeground))
 				}
 			})
 			state := i18n.T(c, "chat_assets_title")
 			if o.Turn {
 				state = i18n.T(c, conversation.StatusKey(o.Status))
 			}
-			ui.Text(c, state).FontSize(kit.RowFont).SingleLine().Grow(1).Shrink(1).MinWidth(0)
+			ui.Text(state).Style(style.FontSize(kit.RowFont), style.SingleLine(true), style.Grow(1), style.Shrink(1), style.MinWidth(0))
 			if o.Turn && o.Elapsed > 0 {
-				ui.Text(c, conversation.Elapsed(o.Elapsed)).FontSize(kit.RowFont).FontFeatures("tnum").SingleLine().Shrink(0).
-					TextColor(p.MutedForeground)
+				ui.Text(conversation.Elapsed(o.Elapsed)).Style(style.FontSize(kit.RowFont), style.FontFeatures("tnum"), style.SingleLine(true), style.Shrink(0), style.TextColor(p.MutedForeground))
 			}
 		})
 	})

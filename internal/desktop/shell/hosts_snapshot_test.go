@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package shell
 
 import (
@@ -7,9 +5,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/host"
 	"github.com/sailry/sailry-harness/internal/desktop/preview"
+	"github.com/sailry/sailry-harness/internal/desktop/uitest"
 )
 
 // The host page's review sheets, written only when $SAILRY_SNAPSHOTS names a
@@ -57,15 +55,17 @@ func TestHostPageSnapshots(t *testing.T) {
 	for _, state := range states {
 		for _, mode := range []string{"light", "dark"} {
 			a := New(preview.Load())
-			tt := ui.NewTesterWith(a.View, 1440, 1960, opaque)
-			tt.SetLocale("en")
+			tt := uitest.New(a.View, 1440, 1960, 1, "en", opaque)
+			t.Cleanup(tt.Close)
 			tt.SetDark(mode == "dark")
 			a.openHost(state.id, false)
+			a.Notify()
 			tt.Frame()
 			tt.Advance(2 * time.Second)
 			tt.Frame()
 			h, st := a.hostPage()
 			state.prepare(h, st)
+			a.Notify()
 			tt.Frame()
 			// Past the toast a failure raises, which would cover the header.
 			tt.Advance(12 * time.Second)
@@ -80,10 +80,11 @@ func TestHostPageSnapshots(t *testing.T) {
 	for _, mode := range []string{"light", "dark"} {
 		a := New(preview.Load())
 		a.Settings.Model.DemoMode = true
-		tt := ui.NewTesterWith(a.View, 1440, 1960, opaque)
-		tt.SetLocale("en")
+		tt := uitest.New(a.View, 1440, 1960, 1, "en", opaque)
+		t.Cleanup(tt.Close)
 		tt.SetDark(mode == "dark")
 		a.openHost("local", false)
+		a.Notify()
 		tt.Frame()
 		tt.Advance(2 * time.Second)
 		tt.Frame()
@@ -98,14 +99,17 @@ func TestHostPageSnapshots(t *testing.T) {
 		tt.SetScale(2)
 		tt.SetDark(mode == "dark")
 		a.openHost("local", false)
+		a.Notify()
 		tt.Frame()
 		tt.Advance(2 * time.Second)
 		tt.Frame()
 		h, _ := a.hostPage()
 		live(h, "sailry-mac.local", "macOS · 26.1 · arm64")
+		a.Notify()
 		tt.Frame()
 		snapshot(t, tt, "host-window-"+mode)
 		a.togglePanel()
+		a.Notify()
 		tt.Frame()
 		tt.Advance(time.Second)
 		tt.Frame()

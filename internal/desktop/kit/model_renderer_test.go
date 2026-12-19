@@ -1,11 +1,10 @@
-//go:build !mygo1
-
 package kit
 
 import (
 	"testing"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
 )
@@ -22,17 +21,24 @@ func TestReplacementPickerRoutesAndValidates(t *testing.T) {
 		{ID: "locked", Locked: true}, {ID: "image", Kind: ModelKindImage},
 	}
 	var view ModelPickerView
-	w.Renderer = func(c *ui.Context, v ModelPickerView) bool { view = v; ui.Text(c, "Alternate"); return true }
-	tt := ui.NewTester(func(c *ui.Context) {
+	revision := ui.NewSignal(0)
+	w.Renderer = func(c *ui.Context, v ModelPickerView) bool { view = v; ui.Text("Alternate"); return true }
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		w.BeginFrame(c, "page", "draft", hooks)
 		defer w.FinishFrame()
-		RenderModelPicker(c, &open, ModelSelectProps{
-			SelectionOwner: "dialog", Placement: "form", Hooks: hooks, Model: "one", Models: models,
-			OnChange: func(id, effort string) { picked = id + effort }, OnSpeedChange: func(s string) { speed = s },
-			Roles: []RoleOption{{ID: "r"}}, Teams: []TeamOption{{ID: "t"}},
-			OnSelectRole: func(id string) { role = id }, OnSelectTeam: func(id string) { team = id },
+		TrackModelSelection(c, &open, ModelSelectionRequest{Owner: "dialog", Placement: "form", Model: "one", Hooks: hooks})
+		ui.Dynamic(func() {
+			revision.Get()
+			RenderModelPicker(c, &open, ModelSelectProps{
+				SelectionOwner: "dialog", Placement: "form", Hooks: hooks, Model: "one", Models: models,
+				OnChange: func(id, effort string) { picked = id + effort }, OnSpeedChange: func(s string) { speed = s },
+				Roles: []RoleOption{{ID: "r"}}, Teams: []TeamOption{{ID: "t"}},
+				OnSelectRole: func(id string) { role = id }, OnSelectTeam: func(id string) { team = id },
+			})
 		})
 	}, 320, 240)
+	t.Cleanup(tt.Close)
 	tt.Frame()
 	if !tt.HasText("Alternate") || view.Owner != "dialog" || len(view.Models) != 2 {
 		t.Fatal("replacement missing or unfiltered")
@@ -55,6 +61,7 @@ func TestReplacementPickerRoutesAndValidates(t *testing.T) {
 		t.Fatal("catalog or lock bypassed")
 	}
 	old := view
+	revision.Notify()
 	tt.Frame()
 	old.Choose("one", "high", true)
 	if !open || picked != "" {
@@ -72,6 +79,7 @@ func TestReplacementPickerRoutesAndValidates(t *testing.T) {
 	if picked != "onehigh" {
 		t.Fatal("old account accepted")
 	}
+	w.FinishFrame()
 	tt.Frame()
 	if open || view.Context.Err() == nil {
 		t.Fatal("selection not retired")
@@ -86,30 +94,32 @@ func TestPickerRendererReplacesFormsAndMenus(t *testing.T) {
 		if !use {
 			return false
 		}
-		ui.ButtonBase(c).Label("Custom").Size(110, 32).OnClick(func() { v.Choose(v.Models[0].ID, "", true) })
+		ui.ButtonBase().Label("Custom").Style(s.Size(110, 32)).OnClick(func() { v.Choose(v.Models[0].ID, "", true) })
 		return true
 	}
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		theme.Apply(c, "", theme.Dark)
 		w.BeginFrame(c, "page", "draft", nil)
 		defer w.FinishFrame()
 		change := func(id, _ string) { picked = id }
-		ui.Column(c).Fill().Children(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
 			ModelSelect(c, ModelSelectProps{Label: "Model", Models: []ModelOption{{ID: "chat", Name: "Chat"}}, OnChange: change})
 			options := MenuOptions{}
 			options.SetModelPicker(ModelKindVideo, "", func() ModelSelectProps {
 				return ModelSelectProps{Models: []ModelOption{{ID: "video", Kind: ModelKindVideo}}, OnChange: change}
 			})
-			MenuButton(c, "movies", func(b ui.Element) { b.Size(120, 40).Label("Video") }, func(m *Menu) { m.Item("Default video").Chosen() }, options)
+			MenuButton(c, "movies", func(b ui.Element) { b.Style(s.Size(120, 40)).Label("Video") }, func(m *Menu) { m.Item("Default video").Chosen() }, options)
 		})
 	}, 500, 500)
-	click := func(role ui.Role, name string) {
+	t.Cleanup(tt.Close)
+	click := func(role ui.AccessRole, name string) {
 		t.Helper()
 		b, ok := tt.AccessByRole(role, name)
 		if !ok {
 			t.Fatalf("missing %s: %v", name, tt.Texts())
 		}
-		tt.ClickAt(b.Bounds.X+b.Bounds.W/2, b.Bounds.Y+b.Bounds.H/2)
+		tt.ClickAt(b.Bounds.Center())
 		tt.Advance(350 * time.Millisecond)
 		tt.Frame()
 	}
@@ -126,7 +136,7 @@ func TestPickerRendererReplacesFormsAndMenus(t *testing.T) {
 	}
 	use = false
 	click(ui.RoleButton, "Model")
-	click(ui.RoleOption, "Chat")
+	click(ui.RoleListItem, "Chat")
 	if picked != "chat" {
 		t.Fatal("fallback missing")
 	}

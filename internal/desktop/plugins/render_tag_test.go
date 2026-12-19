@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package plugins
 
 import (
@@ -22,7 +20,8 @@ export default class Example extends View {render(){return div().h(22).h_flex().
   .child(new Tag().variant("secondary").size("small").child("Acting"))
   .child(new Tag().size("small").child("Plain"));}}`, RuntimeBindings{})
 	var renderErr error
-	tester := ui.NewTester(func(context *ui.Context) {
+	tester := ui.NewTester(func() {
+		context := ui.Current()
 		theme.Apply(context, "", theme.Light)
 		_, renderErr = mounted.Render(context)
 	}, 480, 120)

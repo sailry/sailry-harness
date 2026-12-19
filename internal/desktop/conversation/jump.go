@@ -1,8 +1,7 @@
-//go:build !mygo1
-
 package conversation
 
 import (
+	st "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/icons"
@@ -18,38 +17,26 @@ import (
 // shows the end at once, which follows it again. It centers beside the
 // transcript's aside, as the turns do.
 //
-// The fade is Element.AnimateWith, which runs at the display's rate: MyGo
-// has no frame-rate parameter for element transitions (only
-// Painter.AnimationFrameRate for drawings). Reduce Motion makes it instant.
-//
-// It reads only AtEnd: Visible would build another frame each time the rows
-// in view change, doubling the cost of a scroll. A list not laid out yet
-// reads as off its end, so its first build shows no button.
-func jump(c *ui.Context, l *ui.ListState, n int, first bool, above, aside float32, latest func()) {
-	p := theme.Of(c)
-	visible := n > 0 && !l.AtEnd() && !first
-	target := float32(0)
-	if visible {
-		target = 1
-	}
-	wrap := ui.Row(c.Key("jump")).Absolute().Left(0).Right(aside).Justify(ui.Center)
-	v := target
-	if !c.Preferences().ReduceMotion {
-		v = wrap.AnimateWith("jump", target, kit.Fast, kit.EaseOutCubic)
-	}
-	if v <= 0 {
-		return // gone: nothing to hit or announce
-	}
-	label := i18n.T(c, "turn_latest")
-	wrap.Bottom(above + 8 + 8*v).Opacity(v).Children(func() {
-		b := ui.ButtonBase(c.Key("latest"))
-		kit.Tooltip(c, b, label)
-		b.Label(label).Size(32, 32).Radius(16).
-			Border(1, p.Border).Background(p.Background).TextColor(p.Foreground).Center().
-			Cursor(ui.CursorPointer).Disabled(!visible)
-		if visible && b.Hovered() {
-			b.Background(p.Hover)
+// AtEnd is a native reactive read. Scrolling within the middle of the
+// transcript never changes the button or remounts a row.
+func jump(c *ui.Context, l *transcriptList, reserve *ui.Signal[float32]) {
+	m := l.mount
+	ready := ui.NewSignal(false)
+	ui.AfterFrame(func() { ready.Set(true) })
+	visible := func() bool { m.revision.Get(); return ready.Get() && len(m.turns) > 0 && !l.layout.AtEnd() }
+	fade := ui.AnimateTo(func() float32 {
+		if visible() {
+			return 1
 		}
-		b.Children(func() { ui.Icon(c, icons.ArrowDown).FontSize(16) }).OnClick(latest)
+		return 0
+	}, ui.Animation{Duration: kit.Fast, Ease: kit.EaseOutCubic})
+	ui.Show(func() bool { return fade.Get() > 0 }, func() {
+		p := theme.Of(c)
+		label := i18n.T(c, "turn_latest")
+		ui.Row().Key("jump").Style(st.Position(st.Absolute), st.Left(0), st.Right(m.aside), st.Justify(st.Center), st.Bottom(func() float32 { return reserve.Get() + 8 + 8*fade.Get() }), st.Opacity(fade.Get)).Children(func() {
+			b := ui.ButtonBase().Key("latest")
+			kit.Tooltip(c, b, label)
+			b.Label(label).Style(st.Size(32), st.Radius(16), st.BorderWidth(1), st.BorderColor(p.Border), st.Background(p.Background), st.TextColor(p.Foreground), st.Align(st.Center), st.Justify(st.Center), st.Cursor(st.CursorPointer), st.Hover(st.Background(p.Hover))).Disabled(func() bool { return !visible() }).Children(func() { ui.Icon(icons.ArrowDown).Style(st.FontSize(16)) }).OnClick(l.jumpToLatest)
+		})
 	})
 }

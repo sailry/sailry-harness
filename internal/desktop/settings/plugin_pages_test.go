@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package settings
 
 import (
@@ -7,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/icons"
@@ -28,10 +27,10 @@ func TestContributedSettingsPages(t *testing.T) {
 		if state != s {
 			t.Fatal("native page rendered with a different settings state")
 		}
-		ui.Text(c, nativeBody)
+		ui.Text(nativeBody)
 	}}}
 	plugins := []PluginPage{{Section: plugin, Group: aiGroup, Icon: icons.Plug, Order: 120, Label: pluginLabel, Render: func(c *ui.Context) {
-		ui.Text(c, pluginBody)
+		ui.Text(pluginBody)
 	}}}
 	s.SetNativePages(native)
 	s.SetPluginPages(plugins)
@@ -39,12 +38,13 @@ func TestContributedSettingsPages(t *testing.T) {
 
 	var catalog []PluginPage
 	var title string
-	tester := ui.NewTester(func(c *ui.Context) {
+	tester := ui.NewTester(func() {
+		c := ui.Current()
 		theme.Apply(c, "", theme.Dark)
-		catalog, title = s.ContributedPages(c), Title(c, s)
-		ui.Row(c).Fill().Children(func() {
-			ui.Column(c.Key("nav")).Width(220).FillHeight().Children(func() { Nav(c, s) })
-			ui.Column(c.Key("page")).Grow(1).FillHeight().Children(func() { Page(c, s, nil, Look{}) })
+		ui.Effect(func() { catalog, title = s.ContributedPages(c), Title(c, s) })
+		ui.Row().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
+			ui.Column().Key("nav").Style(style.Width(220), style.Height(style.Fill)).Children(func() { Nav(c, s) })
+			ui.Column().Key("page").Style(style.Grow(1), style.Height(style.Fill)).Children(func() { Page(c, s, nil, Look{}) })
 		})
 	}, 1050, 800)
 	for _, lang := range []string{"en", "zh-CN"} {
@@ -128,9 +128,10 @@ func TestMissingSettingsSectionFallsBack(t *testing.T) {
 
 	s.Section = Media
 	var title string
-	tester := ui.NewTester(func(c *ui.Context) {
+	tester := ui.NewTester(func() {
+		c := ui.Current()
 		theme.Apply(c, "", theme.Dark)
-		title = Title(c, s)
+		ui.Effect(func() { title = Title(c, s) })
 		Page(c, s, nil, Look{})
 	}, 800, 600)
 	tester.SetLocale("en")
@@ -145,7 +146,7 @@ func TestNativeSettingsPageLibraryUsesPageScroll(t *testing.T) {
 	s := NewLive()
 	models := LocalModels{Kind: ModelsEmbedding, Tab: 1, Model: -1}
 	s.SetNativePages([]NativePage{{Section: section, Group: "settings_group_ai", Render: func(c *ui.Context, state *State) {
-		ui.Box(c).Height(1400).Shrink(0)
+		ui.Box().Style(style.Height(1400), style.Shrink(0))
 		LocalModelLibrary(c, state.Model, &models, "settings_models", "model_library_select", "", "local_models_none")
 	}}})
 	s.Open(section)
@@ -155,7 +156,8 @@ func TestNativeSettingsPageLibraryUsesPageScroll(t *testing.T) {
 		LibraryMore:    func() { loads++; s.LibraryMore = false },
 		LibraryDetails: func(id string) { detail = id },
 	}
-	tester := ui.NewTester(func(c *ui.Context) {
+	tester := ui.NewTester(func() {
+		c := ui.Current()
 		theme.Apply(c, "", theme.Dark)
 		Page(c, s, nil, Look{})
 	}, 900, 650)
@@ -163,16 +165,17 @@ func TestNativeSettingsPageLibraryUsesPageScroll(t *testing.T) {
 	tester.Frame()
 	s.Library = []preview.LibraryModel{{ID: "hub/embedding", Name: "Embedding model", Kind: ModelsEmbedding, Resolved: true}}
 	s.LibraryLoad, s.LibraryMore = preview.Fetch{Loaded: true}, true
+	s.Refresh()
 	tester.Frame()
 	tester.Frame()
-	if loads != 0 || s.pageScroll.MaxY <= 320 {
-		t.Fatalf("library requested %d more pages at the top of scroll extent %v", loads, s.pageScroll.MaxY)
+	if loads != 0 || s.pageScroll.MaxY() <= 320 {
+		t.Fatalf("library requested %d more pages at the top of scroll extent %v", loads, s.pageScroll.MaxY())
 	}
-	tester.Scroll(450, 300, 0, 4000)
+	tester.Scroll(ui.Point{X: 450, Y: 300}, 0, 4000)
 	tester.Frame()
 	tester.Frame()
-	if loads != 1 || s.pageScroll.Y == 0 {
-		t.Fatalf("library requested %d more pages at scroll offset %v", loads, s.pageScroll.Y)
+	if loads != 1 || s.pageScroll.Y() == 0 {
+		t.Fatalf("library requested %d more pages at scroll offset %v", loads, s.pageScroll.Y())
 	}
 	clickButton(t, tester, i18n.In("en", "knowledge_model_details"))
 	tester.Advance(time.Second)

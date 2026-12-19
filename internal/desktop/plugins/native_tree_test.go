@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package plugins
 
 import (
@@ -7,6 +5,7 @@ import (
 	"slices"
 	"testing"
 
+	sty "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
 )
@@ -22,23 +21,27 @@ func testTreeRows(t *testing.T) {
 			}
 			current := ""
 			var selected []string
-			tester := ui.NewTester(func(view *ui.Context) {
+			revision := ui.NewSignal(0)
+			tester := ui.NewTester(func() {
+				view := ui.Current()
 				theme.Apply(view, "", theme.Light)
-				encoded, err := json.Marshal(items)
-				if err != nil {
-					t.Fatal(err)
-				}
-				props, err := json.Marshal([]any{"tree", map[string]any{
-					"items": string(encoded), "variant": variant, "current": current, "selected": selected,
-				}})
-				if err != nil {
-					t.Fatal(err)
-				}
-				ui.Column(view).Fill().Children(func() {
-					_, err = native.renderTree(view, NativeElement{ID: 1, Module: "sailry/ui", Export: "ResourceTree", Props: props}, nil, nil)
+				ui.DynamicOn(revision.Get, func(int) {
+					encoded, err := json.Marshal(items)
 					if err != nil {
 						t.Fatal(err)
 					}
+					props, err := json.Marshal([]any{"tree", map[string]any{
+						"items": string(encoded), "variant": variant, "current": current, "selected": selected,
+					}})
+					if err != nil {
+						t.Fatal(err)
+					}
+					ui.Column().Style(sty.Size(sty.Fill)).Children(func() {
+						_, err = native.renderTree(view, NativeElement{ID: 1, Module: "sailry/ui", Export: "ResourceTree", Props: props}, nil, nil)
+						if err != nil {
+							t.Fatal(err)
+						}
+					})
 				})
 			}, 400, 300)
 			frame := func() {
@@ -70,7 +73,7 @@ func testTreeRows(t *testing.T) {
 				current = id
 				selected = []string{id}
 				info := row(label)
-				tester.ClickAt(info.Bounds.X+info.Bounds.W/2, info.Bounds.Y+info.Bounds.H/2)
+				tester.ClickAt(ui.Point{X: info.Bounds.X + info.Bounds.W/2, Y: info.Bounds.Y + info.Bounds.H/2})
 				frame()
 				event(id, "select")
 			}
@@ -95,11 +98,13 @@ func testTreeRows(t *testing.T) {
 			// child to another item. Expansion remains package-declared.
 			items[0].Expanded = true
 			items[0], items[1] = items[1], items[0]
+			revision.Set(1)
 			frame()
 			if child := row("Child"); !child.Focused || !child.Selected || child.Level != 2 || row("File").Focused {
 				t.Fatalf("reordered tree lost its child identity: %+v", child)
 			}
 			selected = []string{"child", "file"}
+			revision.Set(2)
 			frame()
 			if !row("Child").Selected || !row("File").Selected || row("Folder").Selected {
 				t.Fatal("multiple selected rows were replaced by the branch cursor")
@@ -123,9 +128,10 @@ func testTreeRows(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		tester := ui.NewTester(func(view *ui.Context) {
+		tester := ui.NewTester(func() {
+			view := ui.Current()
 			theme.Apply(view, "", theme.Light)
-			ui.Column(view).Fill().Children(func() {
+			ui.Column().Style(sty.Size(sty.Fill)).Children(func() {
 				if _, err := native.renderTree(view, NativeElement{ID: 1, Module: "sailry/ui", Export: "ResourceTree", Props: props}, nil, nil); err != nil {
 					t.Fatal(err)
 				}
@@ -153,12 +159,12 @@ func testTreeRows(t *testing.T) {
 				}
 			}
 		}
-		tester.ClickAt(x, y)
+		tester.ClickAt(ui.Point{X: x, Y: y})
 		tester.Frame()
 		if got := kinds(); len(got) != 1 || got[0] != "select" {
 			t.Fatalf("a click sent %v, want only select", got)
 		}
-		tester.ClickAt(x, y)
+		tester.ClickCount(ui.Point{X: x, Y: y}, 2)
 		tester.Frame()
 		if got := kinds(); !slices.Contains(got, "open") {
 			t.Fatalf("a double click sent %v, want open", got)

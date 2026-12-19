@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package panel
 
 import (
@@ -7,12 +5,15 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 	"github.com/egoist/mygo/ui/richtext"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/icons"
 	"github.com/sailry/sailry-harness/internal/desktop/kit"
+	"github.com/sailry/sailry-harness/internal/desktop/theme"
+	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
 )
 
 func (pr *Project) liveFileEditor(c *ui.Context, path string, own bool) {
@@ -20,116 +21,220 @@ func (pr *Project) liveFileEditor(c *ui.Context, path string, own bool) {
 }
 
 func (pr *Project) renderFileEditor(c *ui.Context, path string, own, stacked bool, allowWrite func() bool, save func()) {
-	item := pr.Files.items[path]
-	if path == "" || item == nil || !item.loaded && !item.dirty {
-		empty(c, icons.File, "file_empty")
-		return
-	}
-	if own {
-		// A page can take over a closing panel's editor before its next
-		// Changed callback. Retain that native input before rebinding it.
-		pr.syncDocument(path, item)
-	}
-	if item.documentState().unavailable && !item.dirty {
-		empty(c, icons.File, "file_empty")
-		return
-	}
-	state := item.documentState()
-	writable := func() bool { return own && pr.fileWritable(item) && (allowWrite == nil || allowWrite()) }
-	key := func(key ui.Key, mods ui.Modifiers) bool {
-		if allowWrite == nil {
-			return pr.editorKey(c, path, key, mods)
+	// Loading, replacing or closing a file changes the mounted document. Edits,
+	// focus changes, background updates and toolbar resizing must not do so.
+	ui.DynamicOn(func() *fileItem {
+		pr.updates.read()
+		item := pr.Files.items[path]
+		if path == "" || item == nil || !item.dirty && (!item.loaded || item.documentState().unavailable) {
+			return nil
 		}
-		if save != nil && key == ui.KeyS && mods == editorPrimaryModifier() {
-			if writable() {
-				save()
-			}
-			return true
+		return item
+	}, func(item *fileItem) {
+		if item == nil {
+			empty(c, icons.File, "file_empty")
+			return
 		}
-		return writable() && pr.editorKey(c, path, key, mods)
-	}
-	markdown, notebook := markdownFile(path), strings.HasSuffix(strings.ToLower(path), ".ipynb")
-	if item.pendingLine > 0 {
-		item.source = 1
-	}
-	if markdown && (state.rich == nil || state.richSource != item.draft) {
-		state.richSafe = richMarkdownSafe(item.draft)
-		state.rich = richtext.NewDocument(richtext.ParseMarkdown(item.draft))
-		state.richSource = item.draft
-		state.richOriginal, state.richCanonical = item.draft, state.rich.Text().Markdown()
-		state.richVersion = state.rich.Version()
-	}
-	titled := false
-	if allowWrite == nil {
-		titled = pr.editorToolbar(c, path, markdown, notebook, stacked)
-	}
-	switch {
-	case notebook && item.source == 0:
-		pr.notebookEditorPreview(c, path, own)
-	case markdown && item.source == 0 && state.richSafe:
-		ui.Column(c.Key("document")).Bind(state.focusFor(own)).Disabled(!own || pr.documentsLocked()).
-			Grow(1).MinHeight(0).FillWidth().MaxWidth(912).AlignSelf(ui.Center).Padding(12, 16).Children(func() {
-			typography := richtext.Theme{ParagraphSpacing: 0.55}
-			for i := range typography.Headings {
-				typography.Headings[i] = richtext.HeadingStyle{LineHeight: 1.35, Top: 0.8, Bottom: 0.4}
-			}
-			options := richtext.EditorOptions{
-				Font:     ui.Font{Size: kit.MarkdownBodyFont, LineHeight: 1.75},
-				Theme:    &typography,
-				ReadOnly: !writable(),
-				OnKey:    key,
-				OnLinkCommand: func() {
-					if writable() {
-						pr.runEditorAction(c, path, "link")
-					}
-				},
-			}
-			if richtext.EditorBase(c.Key(path), state.rich, options).Grow(1).MinHeight(0).Changed() && writable() {
-				pr.syncRichDraft(path)
-			}
-		})
-	case markdown && item.source == 0:
-		props := kit.MarkdownProps{Variant: kit.MarkdownFile}
-		if pr.Actions != nil && pr.Actions.DocumentMarkdown != nil {
-			props.Options = pr.Actions.DocumentMarkdown(path)
+		if own {
+			pr.syncDocument(path, item)
 		}
-		ui.Scroll(c.Key("document")).Bind(state.focusFor(own)).TrackScroll(scroll(&item.text, own)).Grow(1).MinHeight(0).Padding(12, 16).Children(func() {
-			ui.Column(c).FillWidth().MaxWidth(880).AlignSelf(ui.Center).Children(func() { kit.Markdown(c, item.draftText(), props) })
-		})
-	default:
-		ui.Scroll(c.Key("text")).Bind(state.focusFor(own)).Disabled(!own || pr.documentsLocked()).TrackScroll(scroll(&item.text, own)).Grow(1).MinHeight(0).Padding(12, 0).Children(func() {
-			kit.Code(c, ui.Column(c.Key(path)), item.draft, kit.CodeOptions{Language: editor.LanguageFor(path), Numbers: true, Editable: writable(), Changed: func(text string) {
+		state := item.documentState()
+		writable := func() bool {
+			pr.updates.read()
+			return own && pr.fileWritable(item) && (allowWrite == nil || allowWrite())
+		}
+		key := func(key ui.Key, mods ui.Modifiers) bool {
+			if allowWrite == nil {
+				return pr.editorKey(c, path, key, mods)
+			}
+			if save != nil && key == ui.KeyS && mods == editorPrimaryModifier() {
 				if writable() {
-					pr.FileChanged(path, text)
+					save()
 				}
-			}, Bind: func(native *editor.State) {
-				if !own || item.editor != native {
-					native.SoftWrap = state.wrap
-				} else {
-					state.wrap = native.SoftWrap
-				}
-				if own {
-					pr.bindEditor(path, native)
-				}
-				native.ReadOnly = !writable()
-				native.OnInput = func(event ui.InputEvent) bool {
-					return event.Kind == ui.InputKeyDown && key(event.Key, event.Mods)
-				}
-				if pending := state.pending; own && pending != nil && (!state.pendingEdit || writable()) {
-					state.pending = nil
-					state.pendingEdit = false
-					pending(native)
-				}
-			}})
-			if own && item.editor != nil {
-				state.wrap = item.editor.SoftWrap
+				return true
 			}
+			return writable() && pr.editorKey(c, path, key, mods)
+		}
+		markdown, notebook := markdownFile(path), strings.HasSuffix(strings.ToLower(path), ".ipynb")
+		if item.pendingLine > 0 {
+			item.source = 1
+		}
+		titled := ui.NewSignal(false)
+		if allowWrite == nil {
+			pr.editorToolbar(c, path, markdown, notebook, stacked, titled)
+		}
+		ui.DynamicOn(func() bool { pr.updates.read(); return (markdown || notebook) && item.source == 0 }, func(document bool) {
+			target := state.focusFor(own)
+			if !document {
+				box := ui.ScrollView().Key("text").Disabled(func() bool { pr.updates.read(); return !own || pr.documentsLocked() }).TrackScroll(scroll(&item.text, own)).Style(style.Grow(1), style.MinHeight(0), style.Padding(12, 0))
+				box.Children(func() { pr.mountSource(c, path, item, own, writable, key) })
+				return
+			}
+			if notebook {
+				type page struct {
+					draft           string
+					data            *viewmodel.EditorNotebook
+					cells           int
+					loading, failed bool
+				}
+				ui.DynamicOn(func() page {
+					pr.updates.read()
+					p := page{draft: item.draft, data: state.notebook}
+					if p.data != nil {
+						p.cells = len(p.data.Cells)
+						p.loading, p.failed = p.data.Loading, p.data.Failed
+					}
+					return p
+				}, func(page) { pr.notebookEditorPreview(c, path, own) })
+				return
+			}
+			// A replacement from disk is different from an echo of an edit made
+			// here. Preserve the rich document (including its history) for echoes.
+			ui.Watch(func() string { pr.updates.read(); return item.draft }, func(text, _ string) {
+				if state.rich != nil && state.richSource == text {
+					return
+				}
+				state.richSafe = richMarkdownSafe(text)
+				state.rich = richtext.NewDocument(richtext.ParseMarkdown(text))
+				state.richSource = text
+				state.richOriginal, state.richCanonical = text, state.rich.Text().Markdown()
+				state.richVersion = state.rich.Version()
+				pr.Refresh()
+			})
+			type richView struct {
+				doc      *richtext.Document
+				readOnly bool
+			}
+			ui.DynamicOn(func() richView { return richView{state.rich, !writable()} }, func(view richView) {
+				if view.doc == nil {
+					return
+				}
+				if !state.richSafe {
+					props := kit.MarkdownProps{Variant: kit.MarkdownFile}
+					if pr.Actions != nil && pr.Actions.DocumentMarkdown != nil {
+						props.Options = pr.Actions.DocumentMarkdown(path)
+					}
+					*target = ui.ScrollView().Key("document").TrackScroll(scroll(&item.text, own)).Style(style.Grow(1), style.MinHeight(0), style.Padding(12, 16)).Children(func() {
+						ui.Column().Style(style.Width(style.Fill), style.MaxWidth(880), style.AlignSelf(style.Center)).Children(func() { kit.Markdown(c, item.draftText(), props) })
+					})
+					return
+				}
+				ui.Column().Key("document").Disabled(!own || pr.documentsLocked()).Style(style.Grow(1), style.MinHeight(0), style.Width(style.Fill), style.MaxWidth(912), style.AlignSelf(style.Center), style.Padding(12, 16)).Children(func() {
+					typography := richtext.Theme{ParagraphSpacing: .55}
+					for i := range typography.Headings {
+						typography.Headings[i] = richtext.HeadingStyle{LineHeight: 1.35, Top: .8, Bottom: .4}
+					}
+					options := richtext.EditorOptions{FontSize: kit.MarkdownBodyFont, LineHeight: 1.75, Theme: &typography, ReadOnly: view.readOnly, OnKey: key,
+						OnChange: func() {
+							if writable() {
+								pr.syncRichDraft(path)
+							}
+						},
+						OnLinkCommand: func() {
+							if writable() {
+								pr.runEditorAction(c, path, "link")
+							}
+						},
+					}
+					*target = richtext.EditorBase(view.doc, options).Key(path).Style(style.Grow(1), style.MinHeight(0))
+				})
+			})
 		})
-	}
-	if allowWrite == nil {
-		pr.editorFooter(c, path, markdown, stacked, titled)
-	}
+		if allowWrite == nil {
+			ui.DynamicOn(func() [4]bool {
+				pr.updates.read()
+				return [4]bool{titled.Get(), state.saving, state.partial, state.changed}
+			}, func(info [4]bool) { pr.editorFooter(c, path, markdown, stacked, info[0]) })
+		}
+	})
 }
+
+// The file, not its current tab, owns the native editor. Reuse the State
+// across language changes, page transfers, responsive layouts and tab switches.
+// A closing copy never attaches the State in use by the accepting page.
+func (pr *Project) mountSource(c *ui.Context, path string, item *fileItem, own bool, writable func() bool, key func(ui.Key, ui.Modifiers) bool) {
+	state := item.documentState()
+	native := item.editor
+	if !own || native == nil {
+		native = &editor.State{Buffer: editor.NewBuffer(item.draft), SoftWrap: state.wrap, FitContent: true, NoScrollbars: true, NoActiveLine: true, NoFolding: true, NoIndentGuides: true, Font: editor.Font{Family: "monospace", Size: kit.RowFont}, LineHeight: 1.6}
+		native.Buffer.SetLanguage(editor.LanguageFor(path))
+	} else if native.Buffer.String() != item.draft {
+		native.Buffer.Set(item.draft)
+	}
+	native.ReadOnly = !ui.Untrack(writable)
+	native.OnInput = func(ev editor.InputEvent) bool { return ev.Kind == editor.InputKeyDown && key(ev.Key, ev.Mods) }
+	if own {
+		pr.bindEditor(path, native)
+	}
+	type options struct {
+		readOnly, wrap bool
+		palette        *theme.Palette
+	}
+	ui.Watch(func() options { return options{!writable(), state.wrap, theme.Of(c)} }, func(o, previous options) {
+		palette := *kit.CodeTheme(c, false)
+		if !o.readOnly {
+			palette.Cursor = o.palette.Caret
+		}
+		native.Theme = &palette
+		native.ReadOnly, native.SoftWrap = o.readOnly, o.wrap
+		if previous.palette != nil {
+			native.Refresh()
+		}
+	})
+	target := state.focusFor(own)
+	element := editor.View(native).Key(path).Style(style.Width(style.Fill))
+	kit.BindCodeFocus(c, element)
+	*target = element
+	ui.OnCleanup(func() {
+		if *target == element {
+			*target = ui.Element{}
+			native.OnInput = nil
+		}
+	})
+	// Do not feed edits back into Buffer.Set: that clears its undo stack.
+	shown := item.draft
+	ui.Watch(func() string { pr.updates.read(); return item.draft }, func(text, _ string) {
+		if shown != text {
+			shown = text
+			if native.Buffer.String() != text {
+				native.Buffer.Set(text)
+			}
+			if own {
+				item.editorVersion = native.Buffer.Version()
+			}
+		}
+	})
+	if !own {
+		return
+	}
+	ui.Watch(native.Version, func(version, _ uint64) {
+		if version == item.editorVersion || !writable() {
+			return
+		}
+		shown = native.Buffer.String()
+		pr.FileChanged(path, shown)
+	})
+	type command struct {
+		edit, pending, writable bool
+		line                    int
+	}
+	ui.Watch(func() command { return command{state.pendingEdit, state.pending != nil, writable(), item.pendingLine} }, func(cmd, _ command) {
+		if item.editor != native {
+			return
+		}
+		if item.pendingLine > 0 {
+			pr.bindEditor(path, native)
+		}
+		if pending := state.pending; pending != nil && (!cmd.edit || cmd.writable) {
+			state.pending = nil
+			state.pendingEdit = false
+			pending(native)
+			pr.Refresh()
+		}
+	})
+	pr.Refresh()
+}
+
 func editorPrimaryModifier() ui.Modifiers {
 	if runtime.GOOS == "darwin" {
 		return ui.Super
@@ -184,16 +289,20 @@ func (pr *Project) syncRichDraft(path string) {
 func (pr *Project) editorFooter(c *ui.Context, path string, markdown, stacked, titled bool) {
 	item := pr.Files.item(path)
 	state := item.documentState()
-	line, column := 1, 1
-	if markdown && item.source == 0 && state.richSafe && state.rich != nil {
-		_, caret := state.rich.Selection()
-		text := []rune(state.rich.Text().String())
-		prefix := string(text[:min(caret, len(text))])
-		line = strings.Count(prefix, "\n") + 1
-		column = utf8.RuneCountInString(prefix[strings.LastIndexByte(prefix, '\n')+1:]) + 1
-	} else if item.editor != nil {
-		position := item.editor.CursorPos()
-		line, column = position.Line+1, position.Col+1
+	positionText := func() string {
+		pr.updates.read()
+		line, column := 1, 1
+		if markdown && item.source == 0 && state.richSafe && state.rich != nil {
+			_, caret := state.rich.Selection()
+			text := []rune(state.rich.Text().String())
+			prefix := string(text[:min(caret, len(text))])
+			line = strings.Count(prefix, "\n") + 1
+			column = utf8.RuneCountInString(prefix[strings.LastIndexByte(prefix, '\n')+1:]) + 1
+		} else if item.editor != nil {
+			position := item.editor.CursorPos()
+			line, column = position.Line+1, position.Col+1
+		}
+		return i18n.T(c, "files_cursor_position", "line", line, "column", column)
 	}
 	language := ""
 	if value := editor.LanguageFor(path); value != nil {
@@ -201,32 +310,28 @@ func (pr *Project) editorFooter(c *ui.Context, path string, markdown, stacked, t
 	}
 	fileFooter(c, !stacked).Children(func() {
 		if titled {
-			ui.Spacer(c)
+			ui.Spacer()
 		} else {
-			ui.Text(c, path).FontSize(kit.BadgeFont).SingleLine().Grow(1).Shrink(1).ContextMenu(pr.editorPathMenu(c, path))
+			ui.Text(path).Style(style.FontSize(kit.BadgeFont), style.SingleLine(true), style.Grow(1), style.Shrink(1)).ContextMenu(pr.editorPathMenu(c, path))
 		}
 		if state.saving {
-			ui.Text(c, i18n.T(c, "files_saving")).FontSize(kit.BadgeFont).SingleLine()
+			ui.Text(i18n.T(c, "files_saving")).Style(style.FontSize(kit.BadgeFont), style.SingleLine(true))
 		} else if state.changed {
-			ui.Text(c, i18n.T(c, "files_changed_on_disk")).FontSize(kit.BadgeFont).SingleLine()
+			ui.Text(i18n.T(c, "files_changed_on_disk")).Style(style.FontSize(kit.BadgeFont), style.SingleLine(true))
 		} else if state.partial {
-			ui.Text(c, i18n.T(c, "files_content_partial")).FontSize(kit.BadgeFont).SingleLine()
+			ui.Text(i18n.T(c, "files_content_partial")).Style(style.FontSize(kit.BadgeFont), style.SingleLine(true))
 		}
-		ui.Text(c, i18n.T(c, "files_cursor_position", "line", line, "column", column)).FontSize(kit.BadgeFont).SingleLine()
-		ui.Text(c, "UTF-8").FontSize(kit.BadgeFont).SingleLine()
+		ui.Text(positionText).Style(style.FontSize(kit.BadgeFont), style.SingleLine(true))
+		ui.Text("UTF-8").Style(style.FontSize(kit.BadgeFont), style.SingleLine(true))
 		if language != "" {
-			ui.Text(c, language).FontSize(kit.BadgeFont).SingleLine()
+			ui.Text(language).Style(style.FontSize(kit.BadgeFont), style.SingleLine(true))
 		}
 	})
 }
 
 func (pr *Project) editorPathMenu(c *ui.Context, path string) func(*ui.Menu) {
 	return func(menu *ui.Menu) {
-		if menu.Item(i18n.T(c, "files_copy_path")).Chosen() {
-			c.WriteClipboard(path)
-		}
-		if menu.Item(i18n.T(c, "files_open_system")).Chosen() {
-			pr.ApplyFileAction(c, FileAction{Kind: "files_open_system", Paths: []string{path}})
-		}
+		menu.Item(i18n.T(c, "files_copy_path")).OnClick(func() { c.WriteClipboard(path) })
+		menu.Item(i18n.T(c, "files_open_system")).OnClick(func() { pr.ApplyFileAction(c, FileAction{Kind: "files_open_system", Paths: []string{path}}) })
 	}
 }

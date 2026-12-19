@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package shell
 
 import (
@@ -11,6 +9,7 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/kit"
 	"github.com/sailry/sailry-harness/internal/desktop/panel"
 	"github.com/sailry/sailry-harness/internal/desktop/panes"
+	"github.com/sailry/sailry-harness/internal/desktop/uitest"
 	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
 )
 
@@ -34,13 +33,12 @@ func panelLifecycleApp() (*App, *panel.Project) {
 }
 
 func panelLifecycleTester(a *App, confirmations kit.ConfirmationPresenter) *ui.Tester {
-	tt := ui.NewTesterWith(func(c *ui.Context) {
+	tt := uitest.New(func(c *ui.Context) {
 		if confirmations != nil {
 			kit.BindConfirmations(c, confirmations)
 		}
 		a.View(c)
-	}, 1280, 820, opaque)
-	tt.SetLocale("en")
+	}, 1280, 820, 1, "en", opaque)
 	tt.Frame()
 	return tt
 }
@@ -57,7 +55,7 @@ func panelToggleButton(t *testing.T, tt *ui.Tester) ui.AccessInfo {
 func clickPanelToggle(t *testing.T, tt *ui.Tester) {
 	t.Helper()
 	b := panelToggleButton(t, tt).Bounds
-	tt.ClickAt(b.X+b.W/2, b.Y+b.H/2)
+	tt.ClickAt(ui.Point{X: b.X + b.W/2, Y: b.Y + b.H/2})
 	tt.Frame()
 }
 
@@ -69,9 +67,9 @@ func clickPanelTabClose(t *testing.T, tt *ui.Tester, label string) {
 	}
 	b := info.Bounds
 	x, y := b.X+b.W-14, b.Y+b.H/2
-	tt.Move(x, y)
+	tt.MoveTo(ui.Point{X: x, Y: y})
 	tt.Frame()
-	tt.ClickAt(x, y)
+	tt.ClickAt(ui.Point{X: x, Y: y})
 	tt.Frame()
 	tt.Frame()
 }
@@ -95,10 +93,12 @@ func TestConversationPanelLifecycle(t *testing.T) {
 		a.RevealConversationPanel()
 		file, terminal := panel.Tab{Kind: panel.Files, ID: "notes.txt"}, panel.Tab{Kind: panel.Terminal, ID: "running"}
 		pr.SetFile(file.ID, "source")
+		a.Notify()
 		pr.FileChanged(file.ID, "unsaved")
 		a.Panel.TerminalActions = &panel.TerminalActions{Close: func(id string) { t.Errorf("toggle stopped terminal %q", id) }}
 		a.Panel.Show(file)
 		a.Panel.Show(terminal)
+		a.Notify()
 		tt.Frame()
 		settle(tt)
 		clickPanelToggle(t, tt)
@@ -122,6 +122,7 @@ func TestConversationPanelLifecycle(t *testing.T) {
 		tt := panelLifecycleTester(a, nil)
 		a.RevealConversationPanel()
 		a.Panel.Show(panel.Tab{Kind: panel.History})
+		a.Notify()
 		tt.Frame()
 		settle(tt)
 		clickPanelTabClose(t, tt, i18n.In("en", "git_view_history"))
@@ -143,6 +144,7 @@ func TestConversationPanelLifecycle(t *testing.T) {
 		pr.Actions.SaveFile = func(_ *ui.Context, path, text string) {
 			savingText = text
 			pr.SetFileStatus(path, true, false)
+			a.Notify()
 		}
 		tt.Frame()
 		settle(tt)
@@ -168,6 +170,7 @@ func TestConversationPanelLifecycle(t *testing.T) {
 		}
 		pr.SavedFile(file.ID, savingText)
 		pr.SetFileStatus(file.ID, false, false)
+		a.Notify()
 		tt.Frame()
 		assertPanelFolded(t, a, tt)
 	})
@@ -178,12 +181,15 @@ func TestConversationPanelLifecycle(t *testing.T) {
 		tt := panelLifecycleTester(a, func(_ kit.Confirmation, done func(int)) { answer = done })
 		var closed []string
 		a.Panel.TerminalActions = &panel.TerminalActions{Close: func(id string) { closed = append(closed, id) }}
+		a.Notify()
 		terminal := panel.Tab{Kind: panel.Terminal, ID: "running"}
 		a.RevealConversationPanel()
 		a.Panel.Show(terminal)
+		a.Notify()
 		tt.Frame()
 		settle(tt)
 		a.Panel.Close(terminal)
+		a.Notify()
 		tt.Frame()
 		if answer == nil || len(closed) != 0 || !a.PanelOpen || !a.HasPanelTab(terminal) {
 			t.Fatalf("terminal close was not guarded: prompt %v, closed %v, panel open %v, tabs %v", answer != nil, closed, a.PanelOpen, a.Panel.Tabs)
@@ -196,10 +202,12 @@ func TestConversationPanelLifecycle(t *testing.T) {
 		a.Sidebar.Selected = secondPanelChat
 		a.RevealConversationPanel()
 		a.DropPanelTab(terminal)
+		a.Notify()
 		if !a.PanelOpen {
 			t.Fatal("the Node acknowledgment folded another conversation's panel")
 		}
 		a.Sidebar.Selected = firstPanelChat
+		a.Notify()
 		tt.Frame()
 		assertPanelFolded(t, a, tt)
 		a.RevealConversationPanel()
@@ -224,6 +232,7 @@ func TestConversationPanelLifecycle(t *testing.T) {
 			t.Fatal("could not split the fixture")
 		}
 		a.focusPane(second)
+		a.Notify()
 		tt.Frame()
 		// Inside a split, the shared right panel stays open with member tabs
 		// merged while underlying ownership stays strictly per-pane.
@@ -235,6 +244,7 @@ func TestConversationPanelLifecycle(t *testing.T) {
 		}
 		// Opening a tab while focused on second attributes it only to second.
 		a.Panel.Show(secondFile)
+		a.Notify()
 		tt.Frame()
 		if !slices.Equal(a.ConversationTabs(secondPanelChat), []panel.Tab{secondFile}) {
 			t.Fatalf("second tab not attributed to second: %v", a.ConversationTabs(secondPanelChat))
@@ -242,6 +252,7 @@ func TestConversationPanelLifecycle(t *testing.T) {
 		// Closing secondFile removes it only from second; first's file and
 		// unsaved draft stay untouched.
 		a.Panel.Close(secondFile)
+		a.Notify()
 		tt.Frame()
 		if !a.PanelOpen || !slices.Equal(a.ConversationTabs(firstPanelChat), []panel.Tab{file}) || len(a.ConversationTabs(secondPanelChat)) != 0 {
 			t.Fatalf("closing second's tab affected first: open=%v first=%v second=%v", a.PanelOpen, a.ConversationTabs(firstPanelChat), a.ConversationTabs(secondPanelChat))
@@ -249,6 +260,7 @@ func TestConversationPanelLifecycle(t *testing.T) {
 		// Dissolving the split restores first's own panel with its unsaved draft.
 		a.panes.Detach(second)
 		a.focusPane(first)
+		a.Notify()
 		tt.Frame()
 		if !a.PanelOpen || a.Panel.Active != file || !slices.Equal(a.Panel.Tabs, []panel.Tab{file}) {
 			t.Fatalf("returning to the first session: open %v, active %v, tabs %v", a.PanelOpen, a.Panel.Active, a.Panel.Tabs)
@@ -264,13 +276,14 @@ func TestConversationPanelLifecycle(t *testing.T) {
 		file := panel.Tab{Kind: panel.Files, ID: "notes.txt"}
 		a.RevealConversationPanel()
 		a.Panel.Show(file)
+		a.Notify()
 		tt.Frame()
-		tt.SetSize(RailWidth+NavWidth+MainMin+PanelMin-20, 820)
+		tt.Resize(RailWidth+NavWidth+MainMin+PanelMin-20, 820)
 		settle(tt)
 		if !panelToggleButton(t, tt).Disabled || !a.PanelOpen || !a.HasPanelTab(file) {
 			t.Fatal("a narrow window closed the panel instead of hiding it")
 		}
-		tt.SetSize(1280, 820)
+		tt.Resize(1280, 820)
 		settle(tt)
 		p := a.Prefs()
 		tt.Key(ui.Cmd, ui.KeyD)
@@ -281,10 +294,12 @@ func TestConversationPanelLifecycle(t *testing.T) {
 		hidden := p
 		hidden.PanelOpen, hidden.PanelTabs, hidden.PanelTab = false, nil, panel.Tab{}
 		a.SetPrefs(hidden)
+		a.Notify()
 		if a.PanelOpen || !slices.Equal(a.Panel.Tabs, []panel.Tab{file}) {
 			t.Fatalf("prefs hide cleared the live tabs: %v", a.Panel.Tabs)
 		}
 		a.SetPrefs(p)
+		a.Notify()
 		tt.Frame()
 		settle(tt)
 		clickPanelToggle(t, tt)

@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package shell
 
 import (
@@ -17,13 +15,14 @@ func TestSplitChoiceFocus(t *testing.T) {
 	for _, focus := range []string{"composer", "message", "message with draft"} {
 		t.Run(focus, func(t *testing.T) {
 			a, tt := newTester(t)
-			tt.SetSize(1580, 930)
+			tt.Resize(1580, 930)
 			a.Panel.TerminalActions = &panel.TerminalActions{Beside: func(id string) func() (string, bool) {
 				return func() (string, bool) {
 					t.Fatal("chooser started a terminal")
 					return "", false
 				}
 			}}
+			a.Notify()
 			settle(tt)
 			if focus == "composer" || focus == "message with draft" {
 				click(t, tt, i18n.In("en", "composer"))
@@ -78,7 +77,7 @@ func TestSplitChoice(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			a, tt := newTester(t)
-			tt.SetSize(1800, 1024)
+			tt.Resize(1800, 1024)
 			tt.Frame()
 			calls, online := 0, true
 			a.Panel.TerminalActions = &panel.TerminalActions{Beside: func(id string) func() (string, bool) {
@@ -135,8 +134,10 @@ func TestSplitChoice(t *testing.T) {
 					tt.Key(0, ui.KeyEscape)
 				case "offline":
 					online = false
+					a.Notify()
 				case "disabled":
 					a.projectsEnabled = false
+					a.Notify()
 				}
 				settle(tt)
 				if tt.HasText(terminal) || calls != 0 || conversationCount(a) != before || len(a.panes.Displayed().Targets()) != 2 {

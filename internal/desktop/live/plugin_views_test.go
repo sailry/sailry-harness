@@ -1,165 +1,59 @@
-//go:build !mygo1
-
 package live
 
 import (
-	"context"
 	"encoding/json"
-	"errors"
-	"path/filepath"
 	"strings"
-	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
 
+	sty "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
-	"github.com/sailry/sailry-harness/internal/client"
 	"github.com/sailry/sailry-harness/internal/desktop/composer"
 	"github.com/sailry/sailry-harness/internal/desktop/conversation"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/icons"
 	"github.com/sailry/sailry-harness/internal/desktop/kit"
 	desktopplugins "github.com/sailry/sailry-harness/internal/desktop/plugins"
-	"github.com/sailry/sailry-harness/internal/desktop/preferences"
 	"github.com/sailry/sailry-harness/internal/desktop/settings"
 	"github.com/sailry/sailry-harness/internal/desktop/shell"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
-	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
 	"github.com/sailry/sailry-harness/internal/link"
 	"github.com/sailry/sailry-harness/internal/protocol"
 	projects "github.com/sailry/sailry-harness/modules/projects/desktop"
 )
 
-type pluginViewTestNode struct {
-	snapshot protocol.Snapshot
-	bundle   chan link.Response
-	reads    chan protocol.Request
-	updates  chan protocol.Update
-	files    chan *pluginViewTestSubscription
-}
-
-type pluginViewTestSubscription struct {
-	initial *protocol.Snapshot
-	closed  chan struct{}
-	once    sync.Once
-	updates <-chan protocol.Update
-}
-
-func (source *pluginViewTestNode) Open(context.Context, protocol.NodeID, protocol.StreamID) (link.Stream, error) {
-	return nil, errors.New("fixture streams are unavailable")
-}
-
-func (source *pluginViewTestNode) Dispatch(_ context.Context, _ protocol.NodeID, request protocol.Request) (link.Admission, error) {
-	switch request.Command.Kind {
-	case "read_plugin_view", "read_plugin_settings", "read_plugin_value":
-	default:
-		return link.Admission{}, errors.New("unexpected fixture command")
-	}
-	if source.bundle == nil {
-		return link.Admission{}, errors.New("unexpected fixture command")
-	}
-	if source.reads != nil {
-		source.reads <- request
-	}
-	return link.Admission{Receipt: protocol.Receipt{ID: request.ID}, Completion: source.bundle}, nil
-}
-
-func (source *pluginViewTestNode) Subscribe(ctx context.Context, _ protocol.NodeID, topic protocol.Topic) (link.Subscription, error) {
-	if topic.Kind == "files" && source.files != nil {
-		stream := &pluginViewTestSubscription{closed: make(chan struct{})}
-		select {
-		case source.files <- stream:
-			return stream, nil
-		case <-ctx.Done():
-			return nil, ctx.Err()
-		}
-	}
-	if topic.Kind != "node" {
-		return nil, errors.New("fixture supports only Node observation")
-	}
-	initial := source.snapshot
-	return &pluginViewTestSubscription{initial: &initial, closed: make(chan struct{}), updates: source.updates}, nil
-}
-
-func (subscription *pluginViewTestSubscription) Next(ctx context.Context) (protocol.Update, error) {
-	if subscription.initial != nil {
-		initial := *subscription.initial
-		subscription.initial = nil
-		return protocol.Update{Kind: "snapshot", Data: initial}, nil
-	}
-	select {
-	case update := <-subscription.updates:
-		return update, nil
-	case <-ctx.Done():
-		return protocol.Update{}, ctx.Err()
-	case <-subscription.closed:
-		return protocol.Update{}, context.Canceled
-	}
-}
-
-func (subscription *pluginViewTestSubscription) Close() error {
-	subscription.once.Do(func() { close(subscription.closed) })
-	return nil
-}
-
 func pluginViewFixture(t testing.TB, source *pluginViewTestNode) *Runtime {
 	t.Helper()
-	ctx, cancel := context.WithCancel(t.Context())
-	controller := client.New(link.NewLocal(source.snapshot.Node, source.snapshot.Node, source))
-	if err := controller.Start(ctx); err != nil {
-		cancel()
-		t.Fatal(err)
-	}
-	data := &viewmodel.Data{Workspace: &viewmodel.Workspace{}}
-	for _, id := range []string{"draft/first", "draft/second"} {
-		data.Unassigned = append(data.Unassigned, &viewmodel.Conversation{ID: id, Node: controller.Target().String()})
-	}
-	root := &Runtime{
-		ctx: ctx, cancel: cancel, controller: controller, packages: newPackageState(),
-		busy: map[string]bool{}, uncertain: map[string]protocol.Request{},
-		App: shell.NewLiveWithAssembly(data, shell.Assemble(projects.Register)), Preferences: preferences.Open(filepath.Join(t.TempDir(), "preferences.json")),
-	}
-	for _, draft := range data.Unassigned {
-		root.App.Composer(draft.ID).Host = controller.Target().String()
-	}
-	root.initPluginViews()
-	t.Cleanup(func() {
-		root.closePluginViews()
-		cancel()
-		root.workers.Wait()
-		root.observers.Wait()
-		_ = controller.Close()
-	})
-	return root
-}
-
-func pluginViewRunQueue(root *Runtime) {
-	root.mu.Lock()
-	queued := root.queue
-	root.queue = nil
-	root.mu.Unlock()
-	for _, apply := range queued {
-		apply(nil)
-	}
+	return pluginWindowFixture(t, source, projects.Register)
 }
 
 func openPluginViewTestPage(t *testing.T, root *Runtime, info protocol.PluginInfo, scope protocol.PluginContext) *pluginMountedView {
 	t.Helper()
+	tester, mounted := showPluginViewTestPage(t, root, info, scope)
+	tester.Close()
+	return mounted
+}
+
+func showPluginViewTestPage(t *testing.T, root *Runtime, info protocol.PluginInfo, scope protocol.PluginContext) (*ui.Tester, *pluginMountedView) {
+	t.Helper()
 	root.pluginViews.navigation["fixture"] = pluginNavigationEntry{owner: root, info: info, scope: scope}
 	root.App.SetPluginFeatures([]shell.Feature{{ID: "fixture", Label: "Fixture view", Icon: icons.Puzzle, DefaultPinned: true}})
-	tester := ui.NewTester(root.App.View, 960, 600)
+	tester := ui.NewTesterWith(func() { root.App.View(ui.Current()) }, 960, 600, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
+	tester.SetLocale("en")
 	tester.Frame()
 	if err := tester.Click("Fixture view"); err != nil {
+		tester.Close()
 		t.Fatal(err)
 	}
 	tester.Frame()
 	key := pluginMountKey{scope: pluginScopeIdentity(root.controller.Target(), scope), role: "navigation", name: scope.Package.Name}
 	mounted := root.pluginViews.mounts[key]
 	if mounted == nil {
+		tester.Close()
 		t.Fatal("the fixture's view did not mount")
 	}
-	return mounted
+	return tester, mounted
 }
 
 func pluginViewRejectedIntent(t *testing.T, root *Runtime, scope protocol.PluginContext, presentation string) {
@@ -194,10 +88,7 @@ func testPluginViewOwnership(t *testing.T) {
 		root := pluginViewFixture(t, source)
 		scope := protocol.DefaultPluginContext()
 		scope.Package, scope.Surface.Kind = packageReference(info.Summary), "workspace"
-		mounted := openPluginViewTestPage(t, root, info, scope)
-		key := mounted.key
-		tester := ui.NewTesterWith(func(view *ui.Context) {
-			theme.Apply(view, "", theme.Light)
+		root.App.Hooks.BeforeFrame = func(view *ui.Context) {
 			root.mu.Lock()
 			queued := root.queue
 			root.queue = nil
@@ -205,20 +96,20 @@ func testPluginViewOwnership(t *testing.T) {
 			for _, apply := range queued {
 				apply(view)
 			}
-			root.renderMountedPlugin(view, root.pluginViews.mounts[key])
-			kit.ToastHost(view)
-		}, 960, 600, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
-		tester.SetLocale("en")
+		}
+		tester, mounted := showPluginViewTestPage(t, root, info, scope)
+		defer tester.Close()
 		source.bundle <- link.Response{Fault: &protocol.Fault{Code: protocol.ErrorCodeUnavailable, Message: "fixture read failed"}}
 		root.workers.Wait()
+		root.App.Notify()
 		for range 3 {
 			tester.Frame()
 		}
-		if tester.HasText(i18n.In("en", "chat_retry")) || !tester.HasText(i18n.In("en", "plugin_initialization_failed")) {
+		if mounted.failure == nil || tester.HasText(i18n.In("en", "chat_retry")) || !tester.HasText(i18n.In("en", "plugin_initialization_failed")) {
 			t.Fatalf("the failure toast should contain only information: %q", tester.Texts())
 		}
 		tester.Advance(6 * time.Second)
-		if root.pluginViews.mounts[key] != mounted {
+		if root.pluginViews.mounts[mounted.key] != mounted {
 			t.Fatal("expiry unexpectedly retried the failed view")
 		}
 	})
@@ -237,27 +128,20 @@ func testPluginViewOwnership(t *testing.T) {
 		root.packages.infos[info.Summary.Name] = info
 		section := pluginSettingsSection(root, info)
 		root.App.Navigate(shell.SettingsPage)
-		tester := ui.NewTesterWith(func(view *ui.Context) {
-			theme.Apply(view, "", theme.Light)
-			root.mu.Lock()
-			queued := root.queue
-			root.queue = nil
-			root.mu.Unlock()
-			for _, apply := range queued {
-				apply(view)
-			}
-			root.pluginViewsFrame(view)
-			ui.Column(view).Fill().Children(func() { settings.Page(view, root.App.Settings, root.App.Data, settings.Look{}) })
-			kit.ToastHost(view)
-		}, 960, 600, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
+		bindPluginWindow(root, nil)
+		tester := ui.NewTesterWith(func() { root.App.View(ui.Current()) }, 960, 600, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
+		defer tester.Close()
 		tester.SetLocale("en")
+		root.App.Notify()
 		tester.Frame()
 		root.App.Settings.Open(section)
 		source.bundle <- link.Response{Fault: &protocol.Fault{Code: protocol.ErrorCodeUnavailable, Message: "fixture read failed"}}
+		root.App.Notify()
 		tester.Frame()
 		failed := root.pluginViews.schemas[section]
 		root.workers.Wait()
 		for range 3 {
+			root.App.Notify()
 			tester.Frame()
 		}
 		if failed == nil || failed.failure == nil || root.pluginViews.schemas[section] != failed ||
@@ -265,6 +149,7 @@ func testPluginViewOwnership(t *testing.T) {
 			t.Fatalf("failed settings did not show an informational toast: %q", tester.Texts())
 		}
 		root.App.Settings.Open(settings.General)
+		root.App.Notify()
 		tester.Frame()
 		if root.pluginViews.schemas[section] != nil || failed.ctx.Err() == nil {
 			t.Fatal("leaving the failed settings section did not release its schema")
@@ -273,9 +158,11 @@ func testPluginViewOwnership(t *testing.T) {
 		state.Package = packageReference(info.Summary)
 		source.bundle <- link.Response{Output: protocol.Output{Kind: "plugin_settings", Data: state}}
 		root.App.Settings.Open(section)
+		root.App.Notify()
 		tester.Frame()
 		root.workers.Wait()
 		for range 2 {
+			root.App.Notify()
 			tester.Frame()
 		}
 		if schema := root.pluginViews.schemas[section]; schema == nil || schema == failed || schema.loading || schema.failure != nil || schema.state.Package != state.Package {
@@ -359,6 +246,9 @@ func testPluginViewOwnership(t *testing.T) {
 				}
 				registries, keys, hooks = append(registries, registry), append(keys, key), append(hooks, binding)
 			}
+			// Finish both registries' initial sync while their drafts still exist.
+			// The stale intent itself must observe and reject the captured owner.
+			pluginViewRunQueue(root)
 			if registries[0] == registries[1] || keys[0].Generation == keys[1].Generation {
 				t.Fatal("two unsent drafts shared a contribution owner or callback generation")
 			}
@@ -456,7 +346,8 @@ func testPluginViewOwnership(t *testing.T) {
 		// The read is the fixture's only worker: its completion is queued.
 		root.workers.Wait()
 		key, drawn := mounted.key, true
-		tester := ui.NewTester(func(view *ui.Context) {
+		tester := ui.NewTester(func() {
+			view := ui.Current()
 			theme.Apply(view, "", theme.Light)
 			root.mu.Lock()
 			queued := root.queue
@@ -465,9 +356,10 @@ func testPluginViewOwnership(t *testing.T) {
 			for _, apply := range queued {
 				apply(view)
 			}
-			ui.Column(view).Fill().Children(func() { drawn = root.renderMountedPlugin(view, root.pluginViews.mounts[key]) })
+			ui.Column().Style(sty.Size(sty.Fill)).Children(func() { drawn = root.renderMountedPlugin(view, root.pluginViews.mounts[key]) })
 			kit.ToastHost(view)
 		}, 960, 600)
+		defer tester.Close()
 		tester.SetLocale("en")
 		for range 3 {
 			tester.Frame()
@@ -535,26 +427,28 @@ func testPluginViewOwnership(t *testing.T) {
 
 		var comp composer.State
 		root.projectPluginMetrics(&comp, registry)
-		compact, open := false, false
+		compact, open := ui.NewSignal(false), false
 		var footer, statistics [][]conversation.Metric
-		tester := ui.NewTester(func(view *ui.Context) {
+		tester := ui.NewTester(func() {
+			view := ui.Current()
 			theme.Apply(view, "", theme.Light)
 			footer = root.pluginMetrics(view, registry, protocol.PluginUiSlotFooter)
 			statistics = root.pluginMetrics(view, registry, protocol.PluginUiSlotStatistics)
-			ui.Column(view).Fill().Children(func() {
-				ui.Row(view.Key("header")).FillWidth().Justify(ui.End).Children(func() {
+			ui.Column().Style(sty.Size(sty.Fill)).Children(func() {
+				ui.Row().Key("header").Style(sty.Width(sty.Fill), sty.Justify(sty.End)).Children(func() {
 					root.renderPluginControls(view, registry, protocol.PluginUiSlotHeader, composer.ControlStart)
 				})
-				ui.Spacer(view)
-				ui.Row(view.Key("bar")).FillWidth().Justify(ui.End).Children(func() {
+				ui.Spacer()
+				ui.Row().Key("bar").Style(sty.Width(sty.Fill), sty.Justify(sty.End)).Children(func() {
 					// Neither slot draws controls of its own any more.
 					root.renderPluginControls(view, registry, protocol.PluginUiSlotStatistics, composer.ControlStart)
 					root.renderPluginControls(view, registry, protocol.PluginUiSlotFooter, composer.ControlStart)
 					set := comp.Metrics(view)
-					conversation.UsageBar(view, set.Lead, set.Groups, compact, &open)
+					ui.DynamicOn(compact.Get, func(v bool) { conversation.UsageBar(view, set.Lead, set.Groups, v, &open) })
 				})
 			})
 		}, 960, 600)
+		defer tester.Close()
 		tester.SetLocale("en")
 		tester.Frame()
 		tester.Frame()
@@ -595,7 +489,7 @@ func testPluginViewOwnership(t *testing.T) {
 			if !ok {
 				t.Fatalf("no figure %s: %q", value, tester.Texts())
 			}
-			tester.Move(at.X+at.W/2, at.Y+at.H/2)
+			tester.MoveTo(ui.Point{X: at.X + at.W/2, Y: at.Y + at.H/2})
 			tester.Frame()
 			tester.Advance(time.Second)
 			tester.Frame()
@@ -604,7 +498,7 @@ func testPluginViewOwnership(t *testing.T) {
 					t.Errorf("the card of %s lacks %q: %q", value, row, tester.Texts())
 				}
 			}
-			tester.Move(0, 0)
+			tester.MoveTo(ui.Point{X: 0, Y: 0})
 			tester.Frame()
 			tester.Advance(time.Second)
 			tester.Frame()
@@ -615,13 +509,13 @@ func testPluginViewOwnership(t *testing.T) {
 
 		// Below the compact width the statistics are one button whose
 		// popover lists them; the provider's figure stays beside it.
-		compact = true
+		compact.Set(true)
 		tester.Frame()
 		button, ok := tester.AccessByRole(ui.RoleButton, i18n.In("en", "composer_statistics"))
 		if !ok || !tester.HasText("64%") || tester.HasText("17") {
 			t.Fatalf("the compact bar: button %v, texts %q", ok, tester.Texts())
 		}
-		tester.ClickAt(button.Bounds.X+button.Bounds.W/2, button.Bounds.Y+button.Bounds.H/2)
+		tester.ClickAt(ui.Point{X: button.Bounds.X + button.Bounds.W/2, Y: button.Bounds.Y + button.Bounds.H/2})
 		tester.Frame()
 		tester.Advance(time.Second)
 		tester.Frame()
@@ -635,7 +529,7 @@ func testPluginViewOwnership(t *testing.T) {
 		}
 		tester.Key(0, ui.KeyEscape)
 		tester.Frame()
-		compact = false
+		compact.Set(false)
 		tester.Frame()
 
 		// The header's popover: a header button, opened and closed by the
@@ -655,7 +549,7 @@ func testPluginViewOwnership(t *testing.T) {
 		}
 		press := func() {
 			at := panel().Bounds
-			tester.ClickAt(at.X+at.W/2, at.Y+at.H/2)
+			tester.ClickAt(ui.Point{X: at.X + at.W/2, Y: at.Y + at.H/2})
 			tester.Frame()
 			tester.Advance(time.Second)
 			tester.Frame()
@@ -702,4 +596,8 @@ func testPluginDiagnostic(t *testing.T) {
 	if err := json.Unmarshal(encoded, &decoded); err != nil {
 		t.Fatalf("the Node would refuse the report: %v", err)
 	}
+}
+
+func TestPluginPagePresentationLifecycle(t *testing.T) {
+	checkPluginPagePresentationLifecycle(t, pluginViewFixture)
 }

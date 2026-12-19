@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package shell
 
 import (
@@ -18,16 +16,17 @@ import (
 // leaves the split.
 func testLiveTerminalPane(t *testing.T) {
 	a, tt := newTester(t)
-	tt.SetSize(1440, 820)
+	tt.Resize(1440, 820)
 	tt.Frame()
 	started := 0
 	a.Panel.TerminalActions = &panel.TerminalActions{
-		View: func(c *ui.Context, id string) { ui.Text(c, "tab screen "+id) },
-		Pane: func(c *ui.Context, id string) { ui.Text(c, "pane screen "+id) },
+		View: func(c *ui.Context, id string) { ui.Text("tab screen " + id) },
+		Pane: func(c *ui.Context, id string) { ui.Text("pane screen " + id) },
 		Split: func(id string) (string, bool) {
 			started++
 			created := fmt.Sprintf("%s-%d", id, started)
 			a.OpenWorkspaceTerminal(created, "")
+			a.Notify()
 			return created, true
 		},
 	}
@@ -39,7 +38,7 @@ func testLiveTerminalPane(t *testing.T) {
 	if !ok {
 		t.Fatal("no terminal pane")
 	}
-	tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
+	tt.ClickAt(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
 	tt.Frame()
 	if a.panes.Active != term {
 		t.Fatalf("active %v", a.panes.Active)
@@ -60,6 +59,7 @@ func testLiveTerminalPane(t *testing.T) {
 		t.Fatalf("the main terminal has conversation ownership: shown %v", a.Panel.Tabs)
 	}
 	a.DropWorkspaceTerminal(term.ID)
+	a.Notify()
 	tt.Frame()
 	if g := a.panes.Displayed(); g == nil || slices.Contains(g.Targets(), term) || len(g.Targets()) != 3 {
 		t.Fatalf("the closed terminal keeps its pane: %v", a.panes.Groups)

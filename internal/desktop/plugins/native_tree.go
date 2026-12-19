@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package plugins
 
 import (
@@ -9,6 +7,7 @@ import (
 	"slices"
 	"strings"
 
+	sty "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/icons"
 	"github.com/sailry/sailry-harness/internal/desktop/kit"
@@ -20,7 +19,9 @@ type treeDraft struct {
 	hasSource bool
 	items     []nativeTreeItem
 	cursor    string
-	expanded  map[string]*bool
+	expanded  *ui.Set[string]
+	paths     map[string][]bool
+	focus     *ui.Signal[string]
 }
 
 type nativeTreeItem struct {
@@ -96,12 +97,25 @@ func (binding *NativeBinding) renderTree(view *ui.Context, element NativeElement
 			return ui.Element{}, hostInvalid("invalid resource tree items")
 		}
 		if state == nil {
-			state = &treeDraft{}
+			state = &treeDraft{focus: ui.NewSignal("")}
 			binding.state.trees[identity] = state
 		}
 		if !state.hasSource || !reflect.DeepEqual(state.items, items) {
 			state.items = items
-			state.expanded = map[string]*bool{}
+			state.expanded = ui.NewSet[string]()
+			state.paths = map[string][]bool{}
+			var indexItems func([]nativeTreeItem, []bool)
+			indexItems = func(items []nativeTreeItem, ancestors []bool) {
+				for i, item := range items {
+					path := append(slices.Clone(ancestors), i+1 < len(items))
+					state.paths[item.ID] = path
+					if item.Expanded {
+						state.expanded.Add(item.ID)
+					}
+					indexItems(item.Children, path)
+				}
+			}
+			indexItems(items, nil)
 		}
 		state.source, state.hasSource = source, true
 	}
@@ -120,169 +134,178 @@ func (binding *NativeBinding) renderTree(view *ui.Context, element NativeElement
 	// it, as a file manager does; a click opens it otherwise.
 	doubleOpen := nativeProp(props, "open", "click") == "double"
 	palette := theme.Of(view)
-	root := ui.Scroll(view).Fill().MinWidth(0)
+	cursor := ui.NewSignal(current)
+	children := func(item nativeTreeItem) []nativeTreeItem {
+		if len(item.Children) > 0 {
+			return item.Children
+		}
+		if item.Folder {
+			return []nativeTreeItem{}
+		}
+		return nil
+	}
+	selectRow := func(id string, modifiers ui.Modifiers) {
+		state.cursor = id
+		emit(id, "select", map[string]any{"shift": modifiers&ui.Shift != 0, "additive": modifiers&(ui.Cmd|ui.Ctrl) != 0})
+	}
+	tree := ui.TreeBase(items, func(item nativeTreeItem) string { return item.ID }, children, func(item nativeTreeItem, parts ui.TreeRow) {
+		decoration := nativeTreeDecoration{}
+		if item.Decoration != nil {
+			decoration = *item.Decoration
+		}
+		folder := parts.HasChildren()
+		row := parts.Element().Label(item.Label).Style(sty.Direction(sty.Horizontal), sty.Align(sty.Center), sty.Height(28), sty.Gap(8), sty.PaddingX(8), sty.MinWidth(0), sty.Radius(palette.Radius)).Disabled(item.Disabled).Tooltip(item.Label)
+		row.FocusBind(state.focus, item.ID).TabStop(false)
+		depth := parts.Depth()
+		left := 8 + indent*float32(max(0, depth-skip))
+		var isSelected bool
+		if selectedSet != nil {
+			_, isSelected = selectedSet[item.ID]
+		} else {
+			isSelected = slices.Contains(selected, item.ID)
+		}
+		active := isSelected && !decoration.Group
+		if variant == "branch" {
+			left = 8 + 20*float32(depth)
+			if len(selected) == 0 {
+				active = state.cursor == item.ID
+			}
+		}
+		row.Style(sty.PaddingStart(left)).AccessSelected(active)
+		if active {
+			row.Style(sty.Background(palette.Active))
+		} else {
+			row.Style(sty.Hover(sty.Background(palette.Hover)))
+		}
+		path := state.paths[item.ID]
+		if variant == "branch" && depth > 0 {
+			row.Draw(func(painter *ui.Painter, bounds ui.Rect) {
+				middle := bounds.Y + bounds.H/2
+				horizontal := bounds.X + left - 14
+				end := bounds.Y + bounds.H
+				if !path[len(path)-1] {
+					end = middle
+				}
+				nativeTreeDashedLine(painter, horizontal, bounds.Y, horizontal, end, bounds.H/14, palette.MutedForeground.Alpha(0.65))
+				nativeTreeDashedLine(painter, horizontal, middle, horizontal+8, middle, bounds.H/14, palette.MutedForeground.Alpha(0.65))
+			})
+		} else if guides {
+			row.Draw(func(painter *ui.Painter, bounds ui.Rect) {
+				visible := max(0, len(path)-1-skip)
+				for column := 0; column < visible; column++ {
+					last := column+1 == visible
+					continued := path[skip+column+1]
+					if !last && !continued {
+						continue
+					}
+					horizontal := bounds.X + 10.5 + indent*float32(column)
+					middle := bounds.Y + bounds.H/2
+					end := bounds.Y + bounds.H
+					if last && !continued {
+						end = middle
+					}
+					guide := palette.MutedForeground.Alpha(0.5)
+					nativeTreeDashedLine(painter, horizontal, bounds.Y, horizontal, end, bounds.H/14, guide)
+					if last {
+						nativeTreeDashedLine(painter, horizontal, middle, horizontal+indent-4, middle, bounds.H/14, guide)
+					}
+				}
+			})
+		}
+		if folder {
+			prior := state.expanded.PeekHas(item.ID)
+			ui.Watch(parts.Expanded, func(next, _ bool) {
+				if prior == next {
+					return
+				}
+				prior = next
+				kind := "collapse"
+				if next {
+					kind = "expand"
+				}
+				emit(item.ID, kind, nil)
+			})
+		}
+		ui.DynamicOn(parts.Expanded, func(expanded bool) {
+			var open *bool
+			if folder {
+				open = &expanded
+			}
+			if variant == "branch" && folder {
+				glyph := icons.ChevronRight
+				if expanded {
+					glyph = icons.ChevronDown
+				}
+				ui.Icon(glyph).Style(sty.Size(12))
+			}
+			if variant == "resource" {
+				binding.renderTreeContent(view, item, decoration, open, emit)
+			} else {
+				nativeText(view, item.Label).Style(sty.SingleLine(true), sty.Grow(1), sty.MinWidth(0))
+			}
+		})
+		var clicks int
+		var modifiers ui.Modifiers
+		row.OnClick(func() {
+			selectRow(item.ID, modifiers)
+			cursor.Set(item.ID)
+			row.Focus()
+			if modifiers&(ui.Shift|ui.Cmd|ui.Ctrl) == 0 {
+				if folder {
+					parts.Toggle()
+				} else if !doubleOpen || clicks == 2 {
+					emit(item.ID, "open", nil)
+				}
+			}
+			clicks, modifiers = 0, 0
+		})
+		row.ObserveInput(func(event ui.InputEvent) {
+			if event.Kind == ui.InputPointerDown && event.Button == 0 {
+				clicks, modifiers = event.Clicks, event.Mods
+			}
+			if event.Kind == ui.InputPointerDown && event.Button == 1 && !item.Disabled {
+				emit(item.ID, "context", nil)
+			}
+		})
+		row.ContextMenu(func(menu *ui.Menu) {
+			nativeTreeMenu(menu, item.Menu, func(entry nativeMenuItem) {
+				emit(item.ID, "menu", nativeTreeAction(entry))
+			})
+		})
+		if !item.Disabled {
+			row.Drag(nativeTreeDrag{owner: binding.state, tree: identity, item: item.ID})
+			row.OnDrop(func(drag nativeTreeDrag, _ ui.Point) {
+				if drag.owner == binding.state && drag.tree == identity && drag.item != item.ID {
+					emit(item.ID, "drop", map[string]any{"source": drag.item})
+				}
+			})
+			if externalFiles {
+				row.OnFileDrop(func(files []string) { binding.publishDroppedFiles(identity, item.ID, files) })
+			}
+		}
+		for _, shortcut := range []struct {
+			modifiers ui.Modifiers
+			key       ui.Key
+			action    string
+		}{{ui.Cmd, ui.KeyA, "select_all"}, {ui.Cmd, ui.KeyC, "copy"}, {ui.Cmd, ui.KeyX, "cut"}, {ui.Cmd, ui.KeyV, "paste"}, {0, ui.KeyF2, "rename"}} {
+			row.OnShortcut(shortcut.modifiers, shortcut.key, func() { emit(item.ID, "command", map[string]any{"action": shortcut.action}) })
+		}
+	}).Expanded(state.expanded).Select(cursor).RowHeight(29).RowLabel(func(item nativeTreeItem) string { return item.Label })
+	root := tree.Element.Style(sty.Size(sty.Fill), sty.MinWidth(0))
+	tree.OnKey(func(event ui.KeyEvent) bool {
+		if next := cursor.Peek(); next != "" && next != state.cursor {
+			selectRow(next, event.Mods)
+		}
+		return false
+	})
 	root.ContextMenu(func(menu *ui.Menu) {
 		nativeTreeMenu(menu, rootMenu, func(entry nativeMenuItem) {
 			emit("", "menu", nativeTreeAction(entry))
 		})
 	})
 	if externalFiles {
-		binding.publishDroppedFiles(identity, "", root.DroppedFiles())
+		root.OnFileDrop(func(files []string) { binding.publishDroppedFiles(identity, "", files) })
 	}
-	root.Children(func() {
-		tree := ui.TreeBase(view)
-		tree.Root.Gap(1).FillWidth().Children(func() {
-			var render func([]nativeTreeItem, []bool)
-			render = func(items []nativeTreeItem, ancestors []bool) {
-				for index, item := range items {
-					decoration := nativeTreeDecoration{}
-					if item.Decoration != nil {
-						decoration = *item.Decoration
-					}
-					var open *bool
-					if len(item.Children) > 0 || item.Folder {
-						open = state.expanded[item.ID]
-						if open == nil {
-							value := item.Expanded
-							open = &value
-							state.expanded[item.ID] = open
-						}
-					}
-					before := open != nil && *open
-					view.Key(item.ID)
-					parts := tree.Item(open)
-					row := parts.Row.Label(item.Label).Height(28).Gap(8).PaddingX(8).MinWidth(0).Radius(palette.Radius).Disabled(item.Disabled).Tooltip(item.Label)
-					depth := parts.Depth()
-					left := 8 + indent*float32(max(0, depth-skip))
-					var isSelected bool
-					if selectedSet != nil {
-						_, isSelected = selectedSet[item.ID]
-					} else {
-						isSelected = slices.Contains(selected, item.ID)
-					}
-					active := isSelected && !decoration.Group
-					if variant == "branch" {
-						left = 8 + 20*float32(depth)
-						if len(selected) == 0 {
-							active = state.cursor == item.ID
-						}
-					}
-					row.PaddingStart(left).AccessSelected(active)
-					if active {
-						row.Background(palette.Active)
-					} else if row.Hovered() {
-						row.Background(palette.Hover)
-					}
-					path := append(append([]bool{}, ancestors...), index+1 < len(items))
-					if variant == "branch" && depth > 0 {
-						row.Draw(func(painter *ui.Painter, bounds ui.Rect) {
-							middle := bounds.Y + bounds.H/2
-							horizontal := bounds.X + left - 14
-							end := bounds.Y + bounds.H
-							if index+1 == len(items) {
-								end = middle
-							}
-							nativeTreeDashedLine(painter, horizontal, bounds.Y, horizontal, end, bounds.H/14, palette.MutedForeground.Alpha(0.65))
-							nativeTreeDashedLine(painter, horizontal, middle, horizontal+8, middle, bounds.H/14, palette.MutedForeground.Alpha(0.65))
-						})
-					} else if guides {
-						row.Draw(func(painter *ui.Painter, bounds ui.Rect) {
-							visible := max(0, len(path)-1-skip)
-							for column := 0; column < visible; column++ {
-								last := column+1 == visible
-								continued := path[skip+column+1]
-								if !last && !continued {
-									continue
-								}
-								horizontal := bounds.X + 10.5 + indent*float32(column)
-								middle := bounds.Y + bounds.H/2
-								end := bounds.Y + bounds.H
-								if last && !continued {
-									end = middle
-								}
-								guide := palette.MutedForeground.Alpha(0.5)
-								nativeTreeDashedLine(painter, horizontal, bounds.Y, horizontal, end, bounds.H/14, guide)
-								if last {
-									nativeTreeDashedLine(painter, horizontal, middle, horizontal+indent-4, middle, bounds.H/14, guide)
-								}
-							}
-						})
-					}
-					row.Children(func() {
-						if variant == "branch" && open != nil {
-							glyph := icons.ChevronRight
-							if *open {
-								glyph = icons.ChevronDown
-							}
-							ui.Icon(view, glyph).Size(12, 12)
-						}
-						if variant == "resource" {
-							binding.renderTreeContent(view, item, decoration, open, emit)
-						} else {
-							nativeText(view, item.Label).SingleLine().Grow(1).MinWidth(0)
-						}
-					})
-					if row.Clicked() {
-						modifiers := row.ClickModifiers()
-						state.cursor = item.ID
-						emit(item.ID, "select", map[string]any{"shift": modifiers&ui.Shift != 0, "additive": modifiers&(ui.Cmd|ui.Ctrl) != 0})
-						if modifiers&(ui.Shift|ui.Cmd|ui.Ctrl) == 0 {
-							if open != nil {
-								*open = !*open
-							} else if !doubleOpen {
-								emit(item.ID, "open", nil)
-							}
-						}
-					}
-					if doubleOpen && open == nil && row.DoubleClicked() {
-						emit(item.ID, "open", nil)
-					}
-					if !row.Clicked() && row.Focused() && state.cursor != item.ID {
-						state.cursor = item.ID
-						modifiers := view.Modifiers()
-						emit(item.ID, "select", map[string]any{"shift": modifiers&ui.Shift != 0, "additive": modifiers&(ui.Cmd|ui.Ctrl) != 0})
-					}
-					row.ObserveInput(func(event ui.InputEvent) {
-						if event.Kind == ui.InputPointerDown && event.Button == 1 && !item.Disabled {
-							emit(item.ID, "context", nil)
-						}
-					})
-					row.ContextMenu(func(menu *ui.Menu) {
-						nativeTreeMenu(menu, item.Menu, func(entry nativeMenuItem) {
-							emit(item.ID, "menu", nativeTreeAction(entry))
-						})
-					})
-					if !item.Disabled {
-						row.Drag(nativeTreeDrag{owner: binding.state, tree: identity, item: item.ID})
-						if drag, dropped := ui.Drop[nativeTreeDrag](row); dropped && drag.owner == binding.state && drag.tree == identity && drag.item != item.ID {
-							emit(item.ID, "drop", map[string]any{"source": drag.item})
-						}
-						if externalFiles {
-							binding.publishDroppedFiles(identity, item.ID, row.DroppedFiles())
-						}
-					}
-					if open != nil && before != *open {
-						kind := "collapse"
-						if *open {
-							kind = "expand"
-						}
-						emit(item.ID, kind, nil)
-					}
-					for _, shortcut := range []struct {
-						modifiers ui.Modifiers
-						key       ui.Key
-						action    string
-					}{{ui.Cmd, ui.KeyA, "select_all"}, {ui.Cmd, ui.KeyC, "copy"}, {ui.Cmd, ui.KeyX, "cut"}, {ui.Cmd, ui.KeyV, "paste"}, {0, ui.KeyF2, "rename"}} {
-						if row.Shortcut(shortcut.modifiers, shortcut.key) {
-							emit(item.ID, "command", map[string]any{"action": shortcut.action})
-						}
-					}
-					parts.Group(func() { render(item.Children, path) })
-				}
-			}
-			render(items, nil)
-		})
-	})
 	return root, nil
 }
 
@@ -300,13 +323,11 @@ func nativeTreeMenu(menu *ui.Menu, items []nativeMenuItem, choose func(nativeMen
 			menu.Separator()
 			continue
 		}
-		if menu.Item(item.Label).Disabled(item.Disabled || item.Enabled != nil && !*item.Enabled).Chosen() {
-			choose(item)
-		}
+		menu.Item(item.Label).Disabled(item.Disabled || item.Enabled != nil && !*item.Enabled).OnClick(func() { choose(item) })
 	}
 }
 
-func nativeTreeDashedLine(painter *ui.Painter, startX, startY, endX, endY, dash float32, color ui.Color) {
+func nativeTreeDashedLine(painter *ui.Painter, startX, startY, endX, endY, dash float32, color sty.Color) {
 	if dash <= 0 {
 		return
 	}
@@ -339,23 +360,23 @@ func (binding *NativeBinding) renderTreeContent(view *ui.Context, item nativeTre
 			size = 16
 		}
 		if icon := nativeIcon(glyph); icon != nil {
-			ui.Icon(view, icon).Size(size, size).TextColor(nativeTone(view, decoration.IconTone))
+			ui.Icon(icon).Style(sty.Size(size), sty.TextColor(nativeTone(view, decoration.IconTone)))
 		}
 	}
-	ui.Row(view).Grow(1).MinWidth(0).Gap(8).Children(func() {
-		nativeText(view, item.Label).Grow(1).MinWidth(0).SingleLine()
+	ui.Row().Style(sty.Grow(1), sty.MinWidth(0), sty.Gap(8)).Children(func() {
+		nativeText(view, item.Label).Style(sty.Grow(1), sty.MinWidth(0), sty.SingleLine(true))
 		if decoration.Detail != "" {
-			nativeText(view, decoration.Detail).TextColor(palette.MutedForeground).SingleLine().Shrink(1)
+			nativeText(view, decoration.Detail).Style(sty.TextColor(palette.MutedForeground), sty.SingleLine(true), sty.Shrink(1))
 		}
 	})
 	if decoration.BadgesWidth != nil || len(decoration.Badges) > 0 {
-		badges := ui.Row(view).Gap(8).Justify(ui.End).Shrink(0)
+		badges := ui.Row().Style(sty.Gap(8), sty.Justify(sty.End), sty.Shrink(0))
 		if decoration.BadgesWidth != nil {
-			badges.Width(*decoration.BadgesWidth)
+			badges.Style(sty.Width(*decoration.BadgesWidth))
 		}
 		badges.Children(func() {
 			for _, badge := range decoration.Badges {
-				nativeText(view, badge.Text).FontSize(kit.BadgeFont).TextColor(nativeTone(view, badge.Tone))
+				nativeText(view, badge.Text).Style(sty.FontSize(kit.BadgeFont), sty.TextColor(nativeTone(view, badge.Tone)))
 			}
 		})
 	}
@@ -364,7 +385,7 @@ func (binding *NativeBinding) renderTreeContent(view *ui.Context, item nativeTre
 		if open != nil && *open {
 			glyph = icons.ChevronDown
 		}
-		ui.Icon(view, glyph).Size(12, 12)
+		ui.Icon(glyph).Style(sty.Size(12))
 	}
 	if check := decoration.Check; check != nil {
 		state := ui.CheckOff
@@ -374,8 +395,6 @@ func (binding *NativeBinding) renderTreeContent(view *ui.Context, item nativeTre
 		if check.Mixed {
 			state = ui.CheckMixed
 		}
-		if ui.CheckboxState(view.Key(check.ID), &state, "").Label(check.Label).Disabled(check.Disabled).Changed() {
-			emit(item.ID, "check", nil)
-		}
+		ui.CheckboxState(ui.NewSignal(state), "").Key(check.ID).Label(check.Label).Disabled(check.Disabled).OnChange(func() { emit(item.ID, "check", nil) })
 	}
 }

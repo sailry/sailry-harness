@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package acceptance
 
 import (
@@ -12,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	core "github.com/sailry/sailry-harness/internal/acceptance"
 	"github.com/sailry/sailry-harness/internal/client"
@@ -201,10 +200,11 @@ func TestRecordedReplayKeepsSameSequenceDraftGrowth(t *testing.T) {
 	// The same words outside the transcript cannot stand in for a missing
 	// reply. In particular, a user prompt must not make this check pass.
 	want := "Replay sample. This is the final sentence."
-	probe.w.tester = ui.NewTester(func(c *ui.Context) {
-		ui.Column(c).Fill().Children(func() {
-			ui.Text(c, want)
-			ui.Column(c).Height(100).Role(ui.RoleLog).Children(func() { ui.Text(c, "Unrelated conversation") })
+	probe.w.tester = ui.NewTester(func() {
+
+		ui.Column().Style(style.Size(style.Fill)).Children(func() {
+			ui.Text(want)
+			ui.Column().Style(style.Height(100)).Role(ui.RoleLog).Children(func() { ui.Text("Unrelated conversation") })
 		})
 	}, 600, 400)
 	probe.w.tester.Frame()

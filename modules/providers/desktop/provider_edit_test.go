@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package desktop
 
 import (
@@ -8,11 +6,13 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/preview"
 	"github.com/sailry/sailry-harness/internal/desktop/settings"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
+	"github.com/sailry/sailry-harness/internal/desktop/uitest"
 	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
 )
 
@@ -57,21 +57,21 @@ func TestSavedProviderProtocolAndKey(t *testing.T) {
 	e := &m.provider
 	e.edit(m, &m.Channels[0])
 	read("fixture-key")
-	tt := ui.NewTesterWith(func(c *ui.Context) {
+	tt := uitest.New(func(c *ui.Context) {
 		i18n.Bind(c, testCatalog)
 		theme.Apply(c, "", theme.Dark)
 		providerEditorDialog(c, m)
-	}, 1100, 900, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true, ReduceMotion: true}})
-	tt.SetLocale("en")
+	}, 1100, 900, 1, "en", ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true, ReduceMotion: true}})
+	t.Cleanup(tt.Close)
 	tt.Frame()
 	tt.Frame()
-	click := func(role ui.Role, label string) {
+	click := func(role ui.AccessRole, label string) {
 		t.Helper()
 		entry, ok := tt.AccessByRole(role, label)
 		if !ok || entry.Disabled {
 			t.Fatalf("missing or disabled editor control %q", label)
 		}
-		tt.ClickAt(entry.Bounds.X+entry.Bounds.W/2, entry.Bounds.Y+entry.Bounds.H/2)
+		tt.ClickAt(entry.Bounds.Center())
 		tt.Advance(time.Second)
 		tt.Frame()
 	}
@@ -207,12 +207,12 @@ func TestProviderTargetRowsRequireSelectableHost(t *testing.T) {
 			if test.selected {
 				e.targets = append(e.targets, "other")
 			}
-			tt := ui.NewTester(func(c *ui.Context) {
+			tt := uitest.New(func(c *ui.Context) {
 				i18n.Bind(c, testCatalog)
 				theme.Apply(c, "", theme.Dark)
-				ui.Column(c).Fill().Children(func() { providerTargets(c, m, e) })
-			}, 640, 400)
-			tt.SetLocale("en")
+				ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() { providerTargets(c, m, e) })
+			}, 640, 400, 1, "en", ui.TesterOptions{})
+			t.Cleanup(tt.Close)
 			tt.Frame()
 			text := strings.Join(tt.Texts(), "\n")
 			for _, key := range []string{"provider_hosts"} {
@@ -282,12 +282,12 @@ func TestProviderMenuCanRemoveLegacyHostChannel(t *testing.T) {
 	m.Live = true
 	channel := preview.Channel{Node: "debian", Source: "controller", ID: "legacy", Name: "Legacy channel", API: "responses", Auth: preview.AuthKey, ConfigurationReadOnly: true}
 	key := channelKey(channel.Node, channel.ID)
-	tt := ui.NewTesterWith(func(c *ui.Context) {
+	tt := uitest.New(func(c *ui.Context) {
 		i18n.Bind(c, testCatalog)
 		theme.Apply(c, "", theme.Dark)
-		ui.Column(c).Fill().Padding(20).Children(func() { channelRow(c, m, &channel) })
-	}, 800, 400, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true, ReduceMotion: true}})
-	tt.SetLocale("en")
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Style(style.Padding(20)).Children(func() { channelRow(c, m, &channel) })
+	}, 800, 400, 1, "en", ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true, ReduceMotion: true}})
+	t.Cleanup(tt.Close)
 	tt.Frame()
 	if strings.Contains(strings.Join(tt.Texts(), "\n"), testCatalog.In("en", "configuration_follow_from_source")) {
 		t.Fatal("the channel row included an obsolete source badge")
@@ -296,13 +296,13 @@ func TestProviderMenuCanRemoveLegacyHostChannel(t *testing.T) {
 	if !ok || more.Disabled {
 		t.Fatal("channel menu is unavailable")
 	}
-	tt.ClickAt(more.Bounds.X+more.Bounds.W/2, more.Bounds.Y+more.Bounds.H/2)
+	tt.ClickAt(more.Bounds.Center())
 	tt.Advance(200 * time.Millisecond)
 	remove, ok := tt.AccessByRole(ui.RoleMenuItem, testCatalog.In("en", "settings_delete"))
 	if !ok || remove.Disabled {
 		t.Fatalf("channel removal is unavailable: %q", tt.Texts())
 	}
-	tt.ClickAt(remove.Bounds.X+remove.Bounds.W/2, remove.Bounds.Y+remove.Bounds.H/2)
+	tt.ClickAt(remove.Bounds.Center())
 	tt.Frame()
 	if m.removing != key {
 		t.Fatalf("delete did not select the channel on its current host: %q", m.removing)
@@ -330,12 +330,12 @@ func TestManagedChannelIsReadOnlyAndHidesMenuAndMissingKeyStatus(t *testing.T) {
 	if m.provider.open {
 		t.Fatal("managed channel must not open provider editor")
 	}
-	tt := ui.NewTesterWith(func(c *ui.Context) {
+	tt := uitest.New(func(c *ui.Context) {
 		i18n.Bind(c, testCatalog)
 		theme.Apply(c, "", theme.Dark)
-		ui.Column(c).Fill().Padding(20).Children(func() { channelRow(c, m, &channel) })
-	}, 800, 400, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true, ReduceMotion: true}})
-	tt.SetLocale("en")
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Style(style.Padding(20)).Children(func() { channelRow(c, m, &channel) })
+	}, 800, 400, 1, "en", ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true, ReduceMotion: true}})
+	t.Cleanup(tt.Close)
 	tt.Frame()
 	if _, ok := tt.AccessByRole(ui.RoleMenuButton, testCatalog.In("en", "more")); ok {
 		t.Fatal("managed channel must not render edit/delete menu button")
@@ -482,18 +482,18 @@ func TestProviderEditorCustomHeaders(t *testing.T) {
 	if !reflect.DeepEqual(e.headers, []header{{"User-Agent", "claude-cli/9"}, {"x-b", "2"}}) {
 		t.Fatalf("headers draft = %q", e.headers)
 	}
-	tt := ui.NewTesterWith(func(c *ui.Context) {
+	tt := uitest.New(func(c *ui.Context) {
 		i18n.Bind(c, testCatalog)
 		theme.Apply(c, "", theme.Dark)
 		providerEditorDialog(c, m)
-	}, 1100, 900, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true, ReduceMotion: true}})
-	tt.SetLocale("en")
+	}, 1100, 900, 1, "en", ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true, ReduceMotion: true}})
+	t.Cleanup(tt.Close)
 	tt.Frame()
 	advanced, ok := tt.AccessByRole(ui.RoleButton, testCatalog.In("en", "provider_oauth_advanced"))
 	if !ok {
 		t.Fatal("an API-key channel has no advanced settings")
 	}
-	tt.ClickAt(advanced.Bounds.X+advanced.Bounds.W/2, advanced.Bounds.Y+advanced.Bounds.H/2)
+	tt.ClickAt(advanced.Bounds.Center())
 	tt.Advance(time.Second)
 	tt.Frame()
 	if _, ok := tt.AccessByRole(ui.RoleButton, testCatalog.In("en", "mcp_add_header")); !ok {
@@ -504,7 +504,7 @@ func TestProviderEditorCustomHeaders(t *testing.T) {
 		t.Fatal("the saved headers show no rows")
 	}
 	add, _ := tt.AccessByRole(ui.RoleButton, testCatalog.In("en", "mcp_add_header"))
-	tt.ClickAt(add.Bounds.X+add.Bounds.W/2, add.Bounds.Y+add.Bounds.H/2)
+	tt.ClickAt(add.Bounds.Center())
 	tt.Frame()
 	if len(e.headers) != 3 || e.headers[2] != (header{}) {
 		t.Fatalf("Add header made %q", e.headers)
@@ -526,7 +526,7 @@ func TestProviderEditorCustomHeaders(t *testing.T) {
 	e.headers, e.advanced = nil, false
 	tt.Frame()
 	advanced, _ = tt.AccessByRole(ui.RoleButton, testCatalog.In("en", "provider_oauth_advanced"))
-	tt.ClickAt(advanced.Bounds.X+advanced.Bounds.W/2, advanced.Bounds.Y+advanced.Bounds.H/2)
+	tt.ClickAt(advanced.Bounds.Center())
 	tt.Frame()
 	if !reflect.DeepEqual(e.headers, []header{{}}) {
 		t.Fatalf("opened with rows %q, want one empty row", e.headers)

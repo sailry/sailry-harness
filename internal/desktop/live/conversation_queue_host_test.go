@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package live
 
 import (
@@ -9,6 +7,7 @@ import (
 	"github.com/sailry/sailry-harness/internal/client"
 	"github.com/sailry/sailry-harness/internal/desktop/composer"
 	"github.com/sailry/sailry-harness/internal/desktop/shell"
+	"github.com/sailry/sailry-harness/internal/desktop/uitest"
 	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
 	"github.com/sailry/sailry-harness/internal/link"
 	"github.com/sailry/sailry-harness/internal/protocol"
@@ -53,19 +52,14 @@ func TestQueuedMessageEditRetainsExecutionHost(t *testing.T) {
 	// Navigation and another draft's host never rebind an existing queue.
 	root.App.Host, root.App.Sidebar.Selected = localSnapshot.Node.String(), "another-draft"
 	comp.Host = localSnapshot.Node.String()
-	tester := ui.NewTester(func(c *ui.Context) {
-		root.mu.Lock()
-		queue := root.queue
-		root.queue = nil
-		root.mu.Unlock()
-		for _, post := range queue {
-			post(c)
-		}
-	}, 640, 480)
+	var window *ui.Context
+	tester := uitest.New(func(c *ui.Context) { window = c }, 640, 480, 1, "", ui.TesterOptions{})
+	defer tester.Close()
 	settle := func() {
 		for range 4 {
 			root.workers.Wait()
 			remote.workers.Wait()
+			window.Post(func() { applyOverviewCallbacks(root, window) })
 			tester.Frame()
 		}
 	}

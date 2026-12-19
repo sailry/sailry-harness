@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 // Tooltip and Placement are adapted from Lobe MyGo's overlay.Tooltip and
 // overlay placement (github.com/lobehub/lobe-mygo pkg/overlay/tooltip.go
 // and pkg/overlay/placement.go at 5b3ecde), with the motion presets they
@@ -36,8 +34,10 @@ package kit
 
 import (
 	"math"
+	"strings"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
 )
@@ -63,97 +63,87 @@ type TooltipProps struct {
 	Hotkey string
 }
 
-// tipContent fades a tip's content in as it shows or its text changes.
-var tipContent = ui.ElementTransition{Duration: 120 * time.Millisecond, Ease: EaseOut, Enter: &ui.Motion{}}
+var tipContent = &ui.Transition{Animation: ui.Animation{Duration: 120 * time.Millisecond, Ease: ui.CubicBezier(.215, .61, .355, 1)}, Opacity: true}
+var tipSpring = spring(.7, .003, 280*time.Millisecond)
 
-// tipSpring is Lobe MyGo's motion.Bouncy(280 ms): damping ratio 0.7,
-// settled within 0.003 at 280 ms.
-var tipSpring = spring(0.7, 0.003, 280*time.Millisecond)
-
-// TipMotion is Lobe MyGo's motion.Tooltip, turned so the tip or card
-// starts at its anchor from side p: a spring scale and a 3 DIP slide in,
-// a 100 ms fade out. One tip shows at a time, so moving to another anchor
-// rebuilds it there rather than animating its box.
-func TipMotion(p Placement) ui.ElementTransition {
-	return toward(ui.ElementTransition{
-		Animation:    &tipSpring,
-		ExitDuration: 100 * time.Millisecond,
-		ExitEase:     ui.CubicBezier(0.4, 0, 1, 1),
-		Enter:        &ui.Motion{Scale: 0.97, Y: -3, Flip: true},
-		Exit:         &ui.Motion{Scale: 0.97, Y: -3, Flip: true},
-		Colors:       true,
-	}, p)
-}
-
-// Attach places tip on side p of anchor, gap apart, scaling from the
-// anchor, with TipMotion.
-func Attach(tip, anchor ui.Element, p Placement, gap float32) ui.Element {
+func (p Placement) side() ui.Side {
 	switch p {
 	case Bottom:
-		tip.AttachTo(anchor, ui.AnchorBottom, ui.AnchorTop).Margin(gap, 0, 0, 0)
+		return ui.SideBottom
 	case Left:
-		tip.AttachTo(anchor, ui.AnchorLeft, ui.AnchorRight).Margin(0, gap, 0, 0)
+		return ui.SideLeft
 	case Right:
-		tip.AttachTo(anchor, ui.AnchorRight, ui.AnchorLeft).Margin(0, 0, 0, gap)
+		return ui.SideRight
 	default:
-		tip.AttachTo(anchor, ui.AnchorTop, ui.AnchorBottom).Margin(0, 0, gap, 0)
+		return ui.SideTop
 	}
-	return tip.AttachedOrigin().Transition(TipMotion(p))
 }
 
-// Tooltip shows text by anchor once the pointer rests on it, or the
-// keyboard focus comes to it (MyGo's TooltipBase and its delay), on a
-// Floating panel, and describes anchor to assistive technology. It
-// returns the tip, empty while it does not show.
-func Tooltip(c *ui.Context, anchor ui.Element, text string, props ...TooltipProps) ui.Element {
-	if text == "" {
-		return ui.Element{}
+func toward(side ui.Side, scale, distance float32) s.Attr {
+	x, y := float32(0), -distance
+	switch side {
+	case ui.SideTop:
+		y = distance
+	case ui.SideLeft:
+		x, y = distance, 0
+	case ui.SideRight:
+		x, y = -distance, 0
 	}
+	return s.Of(s.Opacity(0), s.Scale(scale), s.Translate(x, y))
+}
+
+// TipMotion scales from the actual anchor edge, including after a flip.
+func TipMotion(p Placement) s.Attr {
+	pose := toward(p.side(), .97, 3)
+	return s.Of(s.Enter(pose), s.Exit(pose), ui.Animate(&ui.Transition{
+		Animation: tipSpring, ExitDuration: 100 * time.Millisecond, ExitEase: ui.CubicBezier(.4, 0, 1, 1),
+		Flip: true, Pose: true, Opacity: true, Colors: true,
+	}))
+}
+
+// Attach makes a free-standing hover card next to anchor.
+func Attach(anchor ui.Element, p Placement, gap float32, content func(ui.Element)) {
+	ui.AttachTo(anchor, ui.Placement{Side: p.side(), Align: s.Center, Offset: gap}, func(panel ui.Element) {
+		content(panel.Style(TipMotion(p)))
+	})
+}
+
+func tipBase(c *ui.Context, anchor ui.Element, text string, place Placement, fill func(ui.Element)) {
+	if text == "" {
+		return
+	}
+	anchor.TooltipPlacement(ui.Placement{Side: place.side(), Align: s.Center, Offset: 6})
+	l := windowLayers[c]
+	inside := l != nil && l.inside > 0
+	ui.TooltipBase(anchor, text, func(tip ui.Element) {
+		if !inside && TipsHidden(c) {
+			tip.Hidden(true)
+			return
+		}
+		Anchored(tip, anchor, TipLayer)
+		Floating(c, tip).Style(TipMotion(place), s.Dynamic(func() s.Attr {
+			t := c.Theme()
+			return s.Of(s.Radius(theme.Of(c).Radius), s.MaxWidth(t.Space(80)), s.FontSize(t.FontSize))
+		}))
+		fill(tip)
+	})
+}
+
+// Tooltip describes its anchor even while another layer hides the tip.
+func Tooltip(c *ui.Context, anchor ui.Element, text string, props ...TooltipProps) {
 	var o TooltipProps
 	if len(props) > 0 {
 		o = props[0]
 	}
-	anchor.Description(text)
-	if TipsHidden(c) {
-		return ui.Element{}
-	}
-	p, t := theme.Of(c), c.Theme()
-	return ui.TooltipBase(c, anchor, func(tip ui.Element) {
-		Anchored(tip, anchor, TipLayer)
-		Attach(Floating(c, tip), anchor, o.Placement, t.Space(1.5))
-		tip.Radius(p.Radius).MaxWidth(t.Space(80)).Padding(t.Space(1.25), t.Space(2)).FontSize(t.FontSize)
-		tip.Children(func() {
-			ui.Row(c.Key(text)).Gap(6).Transition(tipContent).Children(func() {
-				ui.Text(c, text)
-				if o.Hotkey != "" {
-					ui.Text(c, o.Hotkey).SingleLine().TextColor(p.MutedForeground)
-				}
-			})
+	tipBase(c, anchor, text, o.Placement, func(tip ui.Element) {
+		tip.Style(s.Padding(5, 8))
+		ui.Row().Style(s.Gap(6), s.Enter(s.Opacity(0)), ui.Animate(tipContent)).Children(func() {
+			ui.Text(text)
+			if o.Hotkey != "" {
+				ui.Text(o.Hotkey).Style(s.SingleLine(true), s.TextColor(func() s.Color { return theme.Of(c).MutedForeground }))
+			}
 		})
 	})
-}
-
-// toward turns the offsets of a motion made for an element below its
-// anchor so it starts at the anchor from side p (Lobe MyGo's
-// motion.Toward).
-func toward(tr ui.ElementTransition, p Placement) ui.ElementTransition {
-	turn := func(m *ui.Motion) *ui.Motion {
-		if m == nil {
-			return nil
-		}
-		t := *m
-		switch p {
-		case Top:
-			t.Y = -m.Y
-		case Right:
-			t.X, t.Y = m.Y, 0
-		case Left:
-			t.X, t.Y = -m.Y, 0
-		}
-		return &t
-	}
-	tr.Enter, tr.Exit = turn(tr.Enter), turn(tr.Exit)
-	return tr
 }
 
 // spring is Lobe MyGo's motion.Spring: a spring of damping ratio zeta
@@ -182,7 +172,7 @@ func stepResponse(zeta, t float64) float64 {
 // (none while Swatch is zero), its label and its value.
 type ChartTipRow struct {
 	Label, Value string
-	Swatch       ui.Color
+	Swatch       s.Color
 }
 
 // ChartTip is what a chart mark shows on hover: a muted heading such as
@@ -197,66 +187,46 @@ type ChartTip struct {
 // ChartTooltip shows tip by anchor as a Tooltip does, laid out as a small
 // card rather than plain lines, so a chart's figures read as a table. The
 // tip's text also describes anchor to assistive technology.
-func ChartTooltip(c *ui.Context, anchor ui.Element, tip ChartTip) ui.Element {
+func ChartTooltip(c *ui.Context, anchor ui.Element, tip ChartTip) {
 	lines := []string{tip.Heading}
 	if tip.Title != "" {
 		lines = append(lines, tip.Title)
 	}
-	for _, row := range tip.Rows {
-		lines = append(lines, row.Label+" "+row.Value)
+	for _, r := range tip.Rows {
+		lines = append(lines, r.Label+" "+r.Value)
 	}
-	if tip.Footer != nil {
-		lines = append(lines, tip.Footer.Label+" "+tip.Footer.Value)
+	if r := tip.Footer; r != nil {
+		lines = append(lines, r.Label+" "+r.Value)
 	}
-	text := ""
-	for i, line := range lines {
-		if i > 0 {
-			text += "\n"
+	tipBase(c, anchor, strings.Join(lines, "\n"), Top, func(panel ui.Element) {
+		panel.Style(s.MinWidth(160), s.Padding(8, 10), s.Gap(6), s.FontSize(RowFont), s.TextColor(func() s.Color { return theme.Of(c).Foreground }))
+		muted := s.TextColor(func() s.Color { return theme.Of(c).MutedForeground })
+		row := func(r ChartTipRow, strong bool) {
+			ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
+				if r.Swatch != (s.Color{}) {
+					ui.Box().Style(s.Size(8, 8), s.Radius(2), s.Shrink(0), s.Background(r.Swatch))
+				}
+				label := ui.Text(r.Label).Style(s.SingleLine(true), s.Grow(1), s.Shrink(1), s.MinWidth(0))
+				if !strong {
+					label.Style(muted)
+				}
+				ui.Text(r.Value).Style(s.SingleLine(true), s.Shrink(0))
+			})
 		}
-		text += line
-	}
-	if text == "" {
-		return ui.Element{}
-	}
-	anchor.Description(text)
-	if TipsHidden(c) {
-		return ui.Element{}
-	}
-	p, t := theme.Of(c), c.Theme()
-	row := func(r ChartTipRow, strong bool) {
-		ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
-			if r.Swatch != (ui.Color{}) {
-				ui.Box(c).Size(8, 8).Radius(2).Shrink(0).Background(r.Swatch)
-			}
-			label := ui.Text(c, r.Label).FontSize(CaptionFont).SingleLine().Grow(1).Shrink(1).MinWidth(0).TextColor(p.MutedForeground)
-			ui.Text(c, r.Value).FontSize(CaptionFont).SingleLine().Shrink(0).TextColor(p.Foreground)
-			if strong {
-				label.TextColor(p.Foreground)
-			}
-		})
-	}
-	return ui.TooltipBase(c, anchor, func(panel ui.Element) {
-		Anchored(panel, anchor, TipLayer)
-		Attach(Floating(c, panel), anchor, Top, t.Space(1.5))
-		panel.Radius(p.Radius).MinWidth(160).MaxWidth(t.Space(80)).Padding(t.Space(2), t.Space(2.5))
-		panel.Children(func() {
-			ui.Column(c.Key(text)).Gap(6).Transition(tipContent).Children(func() {
-				ui.Text(c, tip.Heading).FontSize(CaptionFont).SingleLine().TextColor(p.MutedForeground)
-				if tip.Title != "" {
-					ui.Text(c, tip.Title).FontSize(RowFont).SingleLine().TextColor(p.Foreground)
-				}
-				if len(tip.Rows) > 0 {
-					ui.Column(c).FillWidth().Gap(4).Children(func() {
-						for _, r := range tip.Rows {
-							row(r, false)
-						}
-					})
-				}
-				if tip.Footer != nil {
-					ui.Box(c).FillWidth().Height(1).Background(p.Border)
-					row(*tip.Footer, true)
+		ui.Text(tip.Heading).Style(s.SingleLine(true), muted)
+		if tip.Title != "" {
+			ui.Text(tip.Title).Style(s.SingleLine(true))
+		}
+		if len(tip.Rows) > 0 {
+			ui.Column().Style(s.Width(s.Fill), s.Gap(4)).Children(func() {
+				for _, r := range tip.Rows {
+					row(r, false)
 				}
 			})
-		})
+		}
+		if tip.Footer != nil {
+			ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(func() s.Color { return theme.Of(c).Border }))
+			row(*tip.Footer, true)
+		}
 	})
 }

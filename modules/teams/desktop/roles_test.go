@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package desktop
 
 import (
@@ -17,13 +15,16 @@ func TestRoleRowChannelAndEffort(t *testing.T) {
 	m.TeamChannels = []viewmodel.Channel{{ID: "cloud", Name: "Cloud", Enabled: true,
 		Models: []viewmodel.ChannelModel{{ID: "model", Name: "Model A", Efforts: []string{"high"}}}}}
 	m.Roles = []viewmodel.Role{{ID: "review", Name: "Reviewer", Model: "cloud/model", Effort: "high"}}
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		i18n.Bind(c, testCatalog)
-		roleRows(c, m)
+		ui.Dynamic(func() { m.observe(); roleRows(c, m) })
 	}, 720, 180)
+	t.Cleanup(tt.Close)
 	tt.SetLocale("en")
 	tt.Frame()
-	title, titleOK := tt.Find("Reviewer")
+	heading, titleOK := tt.AccessByRole(ui.RoleText, "Reviewer")
+	title := heading.Bounds
 	channel, channelOK := tt.Find("Cloud")
 	model, modelOK := tt.Find("Model A")
 	effort, effortOK := tt.Find("high")
@@ -32,11 +33,13 @@ func TestRoleRowChannelAndEffort(t *testing.T) {
 		t.Fatalf("title %v, channel %v, model %v, effort %v", title, channel, model, effort)
 	}
 	m.Roles[0].Effort = ""
+	m.changed()
 	tt.Frame()
 	if !tt.HasText(testCatalog.In("en", "role_effort_inherit")) {
 		t.Fatalf("missing automatic effort: %q", tt.Texts())
 	}
 	m.Roles[0].Model = ""
+	m.changed()
 	tt.Frame()
 	if tt.HasText("Cloud") || !tt.HasText(testCatalog.In("en", "role_inherit")) {
 		t.Fatalf("unconfigured model: %q", tt.Texts())
@@ -51,10 +54,12 @@ func TestPresetRolesEditable(t *testing.T) {
 	state.Open(settings.Teams)
 	m := pageFor(state.Model)
 	m.tab = tabBots
-	tt := ui.NewTesterWith(func(c *ui.Context) {
+	tt := ui.NewTesterWith(func() {
+		c := ui.Current()
 		i18n.Bind(c, testCatalog)
 		settings.Page(c, state, nil, settings.Look{})
 	}, 1100, 900, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
+	t.Cleanup(tt.Close)
 	tt.SetLocale("en")
 	settle := func() { tt.Frame(); tt.Advance(time.Second); tt.Frame() }
 	settle()
@@ -70,7 +75,7 @@ func TestPresetRolesEditable(t *testing.T) {
 	if len(menus) != len(m.Roles) {
 		t.Fatalf("%d overflow menus for %d roles", len(menus), len(m.Roles))
 	}
-	tt.ClickAt(menus[0].X+menus[0].W/2, menus[0].Y+menus[0].H/2)
+	tt.ClickAt(ui.Point{X: menus[0].X + menus[0].W/2, Y: menus[0].Y + menus[0].H/2})
 	settle()
 	del, ok := tt.AccessByRole(ui.RoleMenuItem, en("settings_delete"))
 	if !ok || del.Disabled {
@@ -79,6 +84,7 @@ func TestPresetRolesEditable(t *testing.T) {
 	tt.Key(0, ui.KeyEscape)
 	settle()
 	m.roleEdit = roleEditor{open: true, role: *m.role("explore")}
+	m.changed()
 	settle()
 	for _, a := range tt.AccessAll() {
 		if (a.Name == en("settings_name") || a.Name == en("role_id")) && a.Disabled {
@@ -94,10 +100,12 @@ func TestRoleDialogMarketBotsCTAAndPrivateSkills(t *testing.T) {
 		OpenMarketBots: func() { openedMarket = true },
 	}
 	m.roleEdit = roleEditor{open: true, role: viewmodel.Role{Model: "chosen/model", Effort: "high"}}
-	tt := ui.NewTesterWith(func(c *ui.Context) {
+	tt := ui.NewTesterWith(func() {
+		c := ui.Current()
 		i18n.Bind(c, testCatalog)
-		roleDialog(c, m)
+		ui.Dynamic(func() { m.observe(); roleDialog(c, m) })
 	}, 640, 1000, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
+	t.Cleanup(tt.Close)
 	tt.SetLocale("en")
 	settle := func() { tt.Frame(); tt.Advance(time.Second); tt.Frame() }
 	settle()
@@ -110,7 +118,7 @@ func TestRoleDialogMarketBotsCTAAndPrivateSkills(t *testing.T) {
 	if !ok {
 		t.Fatal("missing Browse Bots in Market CTA in new Bot dialog")
 	}
-	tt.ClickAt(browse.Bounds.X+browse.Bounds.W/2, browse.Bounds.Y+browse.Bounds.H/2)
+	tt.ClickAt(ui.Point{X: browse.Bounds.X + browse.Bounds.W/2, Y: browse.Bounds.Y + browse.Bounds.H/2})
 	settle()
 	if !openedMarket || m.roleEdit.open {
 		t.Fatalf("Browse Bots CTA did not close dialog and open Market Bots: openedMarket=%v open=%v", openedMarket, m.roleEdit.open)
@@ -126,6 +134,7 @@ func TestRoleDialogMarketBotsCTAAndPrivateSkills(t *testing.T) {
 	}
 	m.Roles = append(m.Roles, existing)
 	m.roleEdit = roleEditor{open: true, role: existing}
+	m.changed()
 	settle()
 	if !tt.HasText("Doc Audit") {
 		t.Fatalf("existing Bot dialog did not render private skills: %q", tt.Texts())
@@ -138,7 +147,7 @@ func TestRoleDialogMarketBotsCTAAndPrivateSkills(t *testing.T) {
 	if !ok {
 		t.Fatal("missing save action")
 	}
-	tt.ClickAt(save.Bounds.X+save.Bounds.W/2, save.Bounds.Y+save.Bounds.H/2)
+	tt.ClickAt(ui.Point{X: save.Bounds.X + save.Bounds.W/2, Y: save.Bounds.Y + save.Bounds.H/2})
 	settle()
 	if got := m.role(existing.ID); got == nil || got.Key != existing.Key || got.Instructions != existing.Instructions || got.Name != "Project documentation" || m.roleEdit.open {
 		t.Fatal("legacy documentation role did not save its edits")
@@ -149,7 +158,8 @@ func TestEmptyRosterShowsCleanActionsWithoutGroupTemplates(t *testing.T) {
 	m := pageFor(settings.New().Model)
 	m.Teams, m.Roles = nil, nil
 	m.Live = true
-	tt := ui.NewTesterWith(func(c *ui.Context) { i18n.Bind(c, testCatalog); m.render(c, true) }, 1100, 900, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
+	tt := ui.NewTesterWith(func() { c := ui.Current(); i18n.Bind(c, testCatalog); m.render(c, true) }, 1100, 900, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
+	t.Cleanup(tt.Close)
 	tt.SetLocale("en")
 	settle := func() { tt.Frame(); tt.Advance(time.Second); tt.Frame() }
 
@@ -166,6 +176,7 @@ func TestEmptyRosterShowsCleanActionsWithoutGroupTemplates(t *testing.T) {
 	}
 
 	m.tab = tabGroups
+	m.changed()
 	settle()
 	if !tt.HasText("No groups yet") || tt.HasText("Default group") {
 		t.Fatalf("empty Groups tab: %q", tt.Texts())

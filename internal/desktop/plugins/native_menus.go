@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package plugins
 
 import (
@@ -7,6 +5,7 @@ import (
 	"slices"
 	"strings"
 
+	sty "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/icons"
@@ -67,17 +66,22 @@ func (binding *NativeBinding) renderSelect(view *ui.Context, identity string, pr
 		// Kit shows the value itself without a placeholder; none is chosen.
 		placeholder = " "
 	}
-	field, changed := kit.SelectField(view, identity, &chosen, kit.SelectProps{
+	choice := ui.NewSignal(chosen)
+	field := kit.SelectField(view, identity, choice, kit.SelectProps{
 		Label:       nativeProp(props, "label", placeholder),
 		Placeholder: placeholder,
 		Options:     options,
 		Disabled:    nativeProp(props, "disabled", false),
 	})
-	if changed {
-		binding.emit("control", map[string]any{"id": identity, "value": chosen})
-	}
+	ui.Watch(choice.Get, func(value, _ string) {
+		if value == chosen {
+			return
+		}
+		chosen = value
+		binding.emit("control", map[string]any{"id": identity, "value": value})
+	})
 	// The reference's SelectField fills the width its package gives it.
-	return field.FillWidth(), nil
+	return field.Style(sty.Width(sty.Fill)), nil
 }
 
 // renderMenuButton is the reference's MenuButton: a Kit button with its
@@ -93,11 +97,11 @@ func (binding *NativeBinding) renderMenuButton(view *ui.Context, identity string
 	disabled := nativeProp(props, "disabled", false)
 	return kit.MenuButton(view, identity, func(button ui.Element) {
 		kit.SecondaryLook(view, button.Label(label).Disabled(disabled)).Children(func() {
-			nativeText(view, label).SingleLine()
-			ui.Icon(view, icons.ChevronDown).FontSize(14).Shrink(0)
+			nativeText(view, label).Style(sty.SingleLine(true))
+			ui.Icon(icons.ChevronDown).Style(sty.FontSize(14), sty.Shrink(0))
 		})
 		if disabled {
-			button.Opacity(0.5)
+			button.Style(sty.Opacity(0.5))
 		}
 	}, func(menu *kit.Menu) {
 		for _, item := range items {
@@ -130,13 +134,13 @@ func (binding *NativeBinding) renderMenu(view *ui.Context, identity string, prop
 			kit.IconLook(view, button.Disabled(disabled), icon, label, "", size, false)
 			return
 		}
-		kit.GhostLook(view, button.Label(label).Disabled(disabled).Padding(6, 10).Gap(6), false).Children(func() {
+		kit.GhostLook(view, button.Label(label).Disabled(disabled).Style(sty.Padding(6, 10), sty.Gap(6)), false).Children(func() {
 			if icon != nil {
-				ui.Icon(view, icon).Size(16, 16)
+				ui.Icon(icon).Style(sty.Size(16))
 			}
 			nativeText(view, label)
 			if nativeProp(props, "caret", false) {
-				ui.Icon(view, icons.ChevronDown).Size(12, 12)
+				ui.Icon(icons.ChevronDown).Style(sty.Size(12))
 			}
 		})
 	}, func(menu *kit.Menu) {
@@ -155,9 +159,9 @@ func (binding *NativeBinding) renderContextMenu(view *ui.Context, identity strin
 	if len(items) > 256 {
 		return ui.Element{}, hostInvalid("plugin context menu limit exceeded")
 	}
-	region := ui.Column(view).MinWidth(0).MinHeight(0)
+	region := ui.Column().Style(sty.MinWidth(0), sty.MinHeight(0))
 	if nativeProp(props, "fill", true) {
-		region.Grow(1)
+		region.Style(sty.Grow(1))
 	}
 	region.Children(children).ContextMenu(func(menu *ui.Menu) {
 		for _, item := range items {
@@ -166,13 +170,13 @@ func (binding *NativeBinding) renderContextMenu(view *ui.Context, identity strin
 				continue
 			}
 			enabled := item.Enabled == nil || *item.Enabled
-			if menu.Item(item.Label).Disabled(!enabled || item.Disabled).Chosen() {
+			menu.Item(item.Label).Disabled(!enabled || item.Disabled).OnClick(func() {
 				event := map[string]any{"menu": identity, "id": item.ID}
 				if len(item.Value) > 0 {
 					event["value"] = item.Value
 				}
 				binding.emit("context-menu", event)
-			}
+			})
 		}
 	})
 	return region, nil
@@ -190,11 +194,17 @@ func (binding *NativeBinding) renderTabs(view *ui.Context, identity string, prop
 				index = at
 			}
 		}
-		before, disabled := index, nativeProp(props, "disabled", false)
-		track := kit.Segmented(view, identity, &index, labels, kit.SegmentedProps{Block: nativeProp(props, "fill", false), Icons: glyphs, Disabled: disabled})
-		if index != before && !disabled && index >= 0 && index < len(items) {
-			binding.emit("control", map[string]any{"id": identity, "value": nativeProp(items[index], "id", "")})
-		}
+		selection, disabled := ui.NewSignal(index), nativeProp(props, "disabled", false)
+		track := kit.Segmented(view, identity, selection, labels, kit.SegmentedProps{Block: nativeProp(props, "fill", false), Icons: glyphs, Disabled: disabled})
+		ui.Watch(selection.Get, func(next, _ int) {
+			if next == index {
+				return
+			}
+			index = next
+			if !disabled && index >= 0 && index < len(items) {
+				binding.emit("control", map[string]any{"id": identity, "value": nativeProp(items[index], "id", "")})
+			}
+		})
 		return track
 	}
 	closeLabel := nativeProp(props, "close_label", "")
@@ -245,63 +255,66 @@ func (binding *NativeBinding) renderAppearance(view *ui.Context, identity string
 	}), nil
 }
 
-func (binding *NativeBinding) renderModelPopup(view *ui.Context, identity string, props map[string]json.RawMessage) (ui.Element, error) {
-	catalog := nativeProp(props, "catalog", map[string]json.RawMessage{})
-	models := nativeProp(catalog, "models", []map[string]json.RawMessage{})
-	// The catalog's provider models as kit.ModelSelect offers them: under
-	// the application's names, marks and scores where it knows them
-	// (NativeBinding.Models), else under the catalog's provider and model.
-	// An effort is named by its text and sent as the catalog has it.
-	var known []kit.ModelOption
-	if binding.Models != nil {
-		known = binding.Models()
-	}
-	level := func(effort json.RawMessage) string {
-		text := string(effort)
-		if json.Unmarshal(effort, &text) != nil {
-			// A token budget is named by its number.
-			var budget struct {
-				Budget *json.Number `json:"budget"`
+func (binding *NativeBinding) renderModelPopup(view *ui.Context, identity string, read func() map[string]json.RawMessage) (ui.Element, error) {
+	return kit.ModelSelectBound(view, func() kit.ModelSelectProps {
+		props := read()
+		catalog := nativeProp(props, "catalog", map[string]json.RawMessage{})
+		models := nativeProp(catalog, "models", []map[string]json.RawMessage{})
+		// The catalog's provider models as kit.ModelSelect offers them: under
+		// the application's names, marks and scores where it knows them
+		// (NativeBinding.Models), else under the catalog's provider and model.
+		// An effort is named by its text and sent as the catalog has it.
+		var known []kit.ModelOption
+		if binding.Models != nil {
+			known = binding.Models()
+		}
+		level := func(effort json.RawMessage) string {
+			text := string(effort)
+			if json.Unmarshal(effort, &text) != nil {
+				// A token budget is named by its number.
+				var budget struct {
+					Budget *json.Number `json:"budget"`
+				}
+				if json.Unmarshal(effort, &budget) == nil && budget.Budget != nil {
+					text = budget.Budget.String()
+				}
 			}
-			if json.Unmarshal(effort, &budget) == nil && budget.Budget != nil {
-				text = budget.Budget.String()
+			return text
+		}
+		var offered []kit.ModelOption
+		sent := map[string]map[string]json.RawMessage{}
+		for _, model := range models {
+			if nativeProp(model, "kind", "") != "provider" {
+				continue
 			}
-		}
-		return text
-	}
-	var offered []kit.ModelOption
-	sent := map[string]map[string]json.RawMessage{}
-	for _, model := range models {
-		if nativeProp(model, "kind", "") != "provider" {
-			continue
-		}
-		id := nativeProp(model, "id", "")
-		option := kit.ModelOption{ID: id, Name: nativeProp(model, "name", nativeProp(model, "model", id)), Provider: nativeProp(model, "provider", "")}
-		if at := slices.IndexFunc(known, func(named kit.ModelOption) bool { return named.ID == id }); at >= 0 {
-			option.Name, option.Mark, option.Brand, option.BrandName = known[at].Name, known[at].Mark, known[at].Brand, known[at].BrandName
-		}
-		sent[id] = map[string]json.RawMessage{}
-		for _, effort := range nativeProp(model, "efforts", []json.RawMessage{}) {
-			option.Efforts = append(option.Efforts, level(effort))
-			sent[id][level(effort)] = effort
-		}
-		option.DefaultEffort = level(model["default_effort"])
-		offered = append(offered, option)
-	}
-	selection := kit.ModelSelectProps{Placement: "plugin",
-		Label: nativeProp(props, "label", ""), Placeholder: nativeProp(props, "placeholder", ""), Models: offered,
-		Effort: level(props["effort"]), Disabled: nativeProp(props, "disabled", false),
-		OnChange: func(model, effort string) {
-			// A model without efforts sends none, as its menu item did.
-			var value any
-			if raw, listed := sent[model][effort]; listed {
-				value = raw
+			id := nativeProp(model, "id", "")
+			option := kit.ModelOption{ID: id, Name: nativeProp(model, "name", nativeProp(model, "model", id)), Provider: nativeProp(model, "provider", "")}
+			if at := slices.IndexFunc(known, func(named kit.ModelOption) bool { return named.ID == id }); at >= 0 {
+				option.Name, option.Mark, option.Brand, option.BrandName = known[at].Name, known[at].Mark, known[at].Brand, known[at].BrandName
 			}
-			binding.emit("control", map[string]any{"id": identity, "value": map[string]any{"model": model, "effort": value}})
-		},
-	}
-	if selected := nativeProp[*string](props, "selected", nil); selected != nil {
-		selection.Model = *selected
-	}
-	return kit.ModelSelect(view.Key(identity), selection).FillWidth(), nil
+			sent[id] = map[string]json.RawMessage{}
+			for _, effort := range nativeProp(model, "efforts", []json.RawMessage{}) {
+				option.Efforts = append(option.Efforts, level(effort))
+				sent[id][level(effort)] = effort
+			}
+			option.DefaultEffort = level(model["default_effort"])
+			offered = append(offered, option)
+		}
+		selection := kit.ModelSelectProps{Placement: "plugin",
+			Label: nativeProp(props, "label", ""), Placeholder: nativeProp(props, "placeholder", ""), Models: offered,
+			Effort: level(props["effort"]), Disabled: nativeProp(props, "disabled", false),
+			OnChange: func(model, effort string) {
+				// A model without efforts sends none, as its menu item did.
+				var value any
+				if raw, listed := sent[model][effort]; listed {
+					value = raw
+				}
+				binding.emit("control", map[string]any{"id": identity, "value": map[string]any{"model": model, "effort": value}})
+			},
+		}
+		if selected := nativeProp[*string](props, "selected", nil); selected != nil {
+			selection.Model = *selected
+		}
+		return selection
+	}).Key(identity).Style(sty.Width(sty.Fill)), nil
 }

@@ -1,39 +1,35 @@
-//go:build !mygo1
-
 package kit
 
 import (
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
 	"github.com/sailry/sailry-harness/internal/desktop/uitest"
 )
 
 func TestDialogKeepsPressWhenEarlierOverlayAppears(t *testing.T) {
-	uitest.Parallel(t)
-	open, hover := true, false
+
+	open, hover := ui.NewSignal(true), ui.NewSignal(false)
 	clicked := 0
 	tt := uitest.Fast(func(c *ui.Context) {
 		theme.Apply(c, "", theme.Light)
-		background := ui.Box(c.Key("background")).Fill()
-		x, _, inside := background.PointerPosition()
-		hover = inside && x > 100
-		if hover {
-			// A chart behind a modal can show a pointer-following tip.
-			ui.Overlay(c, func() {
-				ui.Box(c.Key("tip")).Absolute().Size(8, 8).IgnoreInput(true)
-			})
-		}
-		Dialog(c.Key("prompt"), &open, func() {
-			Primary(c.Key("continue"), "Continue", false).Children(func() {
-				ui.Text(c, "Continue").FontSize(14)
+		ui.Box().Style(s.Size(s.Fill))
+		ui.Show(hover, func() { ui.Overlay(func() { ui.Box().IgnoreInput(true).Style(s.Position(s.Absolute), s.Size(8, 8)) }) })
+		Dialog(c, open, func(panel ui.Element) {
+			panel.Style(s.Width(240))
+			ui.PrimaryButton("Continue").OnPress(func(down bool) {
+				if down {
+					hover.Set(true)
+				}
 			}).OnClick(func() { clicked++ })
-		}).Width(240)
+		})
 	}, 600, 400, "")
-	tt.Move(4, 4)
+	t.Cleanup(tt.Close)
+	tt.MoveTo(ui.Point{X: 4, Y: 4})
 	tt.Frame()
-	if hover {
+	if hover.Peek() {
 		t.Fatal("the earlier overlay is already present before pressing")
 	}
 	button, ok := tt.AccessByRole(ui.RoleButton, "Continue")
@@ -41,61 +37,61 @@ func TestDialogKeepsPressWhenEarlierOverlayAppears(t *testing.T) {
 		t.Fatal("the dialog action is unavailable")
 	}
 	x, y := button.Bounds.X+button.Bounds.W/2, button.Bounds.Y+button.Bounds.H/2
-	tt.Press(x, y)
-	if !hover {
+	tt.Press(ui.Point{X: x, Y: y}, 0)
+	if !hover.Peek() {
 		t.Fatal("pressing did not introduce the earlier overlay")
 	}
-	tt.Release(x, y)
+	tt.Release(ui.Point{X: x, Y: y})
 	tt.Frame()
-	if clicked != 1 || !open {
-		t.Fatalf("dialog action after the overlay appeared: clicked=%d open=%v", clicked, open)
+	if clicked != 1 || !open.Peek() {
+		t.Fatalf("dialog action after the overlay appeared: clicked=%d open=%v", clicked, open.Peek())
 	}
 }
 
 func TestDialogCloseOptionRunsInsteadOfClearingOpen(t *testing.T) {
-	uitest.Parallel(t)
-	open, closed := true, 0
+
+	open, closed := ui.NewSignal(true), 0
 	tt := uitest.Fast(func(c *ui.Context) {
 		theme.Apply(c, "", theme.Light)
-		Dialog(c.Key("nested"), &open, func() {
-			ui.Text(c.Key("body"), "Edit source").FontSize(14)
+		Dialog(c, open, func(panel ui.Element) {
+			ui.Text("Edit source").Style(s.FontSize(RowFont))
 		}, DialogOptions{Close: func() { closed++ }})
 	}, 600, 400, "")
+	t.Cleanup(tt.Close)
 	tt.Frame()
 	closeButton, ok := tt.AccessByRole(ui.RoleButton, "Close")
 	if !ok {
 		t.Fatal("the dialog has no close button")
 	}
-	tt.ClickAt(closeButton.Bounds.X+closeButton.Bounds.W/2, closeButton.Bounds.Y+closeButton.Bounds.H/2)
+	tt.ClickAt(closeButton.Bounds.Center())
 	tt.Frame()
-	if closed != 1 || !open {
-		t.Fatalf("close button: closed=%d open=%v, want the option to run and the dialog to stay", closed, open)
+	if closed != 1 || !open.Peek() {
+		t.Fatalf("close button: closed=%d open=%v, want the option to run and the dialog to stay", closed, open.Peek())
 	}
 	tt.Key(0, ui.KeyEscape)
 	tt.Frame()
-	if open || closed != 1 {
-		t.Fatalf("Escape: open=%v closed=%d, want Escape to clear open without the option", open, closed)
+	if open.Peek() || closed != 1 {
+		t.Fatalf("Escape: open=%v closed=%d, want Escape to clear open without the option", open.Peek(), closed)
 	}
 }
 
 func TestDialogHeaderAndFooterSpacing(t *testing.T) {
-	uitest.Parallel(t)
 
 	t.Run("DialogHeader clears close button and keeps 20/24 DIP rhythm", func(t *testing.T) {
-		open := true
+		open := ui.NewSignal(true)
 		tt := uitest.Fast(func(c *ui.Context) {
 			theme.Apply(c, "", theme.Light)
-			Dialog(c.Key("modal"), &open, func() {
+			Dialog(c, open, func(panel ui.Element) {
+				panel.Style(s.Width(360)).Label("modal")
 				DialogHeader(c, "A deliberately long dialog title that should stay clear of the close button")
-				ui.Box(c.Key("body")).FillWidth().Height(40).Role(ui.RoleRegion).Label("modal-body")
+				ui.Box().Style(s.Width(s.Fill), s.Height(40)).Role(ui.RoleRegion).Label("modal-body")
 				DialogFooter(c, func() {
-					Secondary(c.Key("cancel"), "Cancel")
-					Primary(c.Key("save"), "Save", false).Children(func() {
-						ui.Text(c, "Save").FontSize(14)
-					})
+					ui.Button("Cancel")
+					ui.PrimaryButton("Save")
 				})
-			}).Width(360).Label("modal")
+			})
 		}, 600, 480, "")
+		t.Cleanup(tt.Close)
 		tt.Frame()
 		tt.Advance(dialogIn.Duration)
 		tt.Frame()
@@ -141,19 +137,21 @@ func TestDialogHeaderAndFooterSpacing(t *testing.T) {
 	})
 
 	t.Run("DialogHeaderRow matches close-button inset and 20 DIP header gap", func(t *testing.T) {
-		open := true
+		open := ui.NewSignal(true)
 		tt := uitest.Fast(func(c *ui.Context) {
 			theme.Apply(c, "", theme.Light)
-			Dialog(c.Key("modal-row"), &open, func() {
+			Dialog(c, open, func(panel ui.Element) {
+				panel.Style(s.Width(360)).Label("modal-row")
 				DialogHeaderRow(c, func() {
-					ui.Box(c.Key("row-fill")).Grow(1).Height(24).Role(ui.RoleRegion).Label("header-row")
+					ui.Box().Style(s.Grow(1), s.Height(24)).Role(ui.RoleRegion).Label("header-row")
 				})
-				ui.Box(c.Key("body")).FillWidth().Height(40).Role(ui.RoleRegion).Label("modal-body")
+				ui.Box().Style(s.Width(s.Fill), s.Height(40)).Role(ui.RoleRegion).Label("modal-body")
 				DialogFooter(c, func() {
-					Secondary(c.Key("cancel"), "Cancel")
+					ui.Button("Cancel")
 				})
-			}).Width(360).Label("modal-row")
+			})
 		}, 600, 480, "")
+		t.Cleanup(tt.Close)
 		tt.Frame()
 		tt.Advance(dialogIn.Duration)
 		tt.Frame()
@@ -185,4 +183,31 @@ func TestDialogHeaderAndFooterSpacing(t *testing.T) {
 			t.Fatalf("body-to-footer gap = %.1f, want 24", footerGap)
 		}
 	})
+}
+
+func TestBareDialogBackdropAndModalLifetime(t *testing.T) {
+	var c *ui.Context
+	open := ui.NewSignal(false)
+	tt := uitest.Fast(func(ctx *ui.Context) {
+		c = ctx
+		theme.Apply(c, "", theme.Dark)
+		BareDialog(c, open, func(panel ui.Element) { panel.Style(s.Size(200, 100)); ui.Text("Details") })
+	}, 600, 400, "")
+	defer tt.Close()
+	if TakeModal(c) {
+		t.Fatal("closed dialog guards commands")
+	}
+	open.Set(true)
+	tt.Frame()
+	if !TakeModal(c) || !TakeModal(c) || !tt.HasText("Details") {
+		t.Fatal("open dialog should guard successive commands")
+	}
+	if _, ok := tt.AccessByRole(ui.RoleButton, "Close"); ok {
+		t.Fatal("bare dialog has close button")
+	}
+	tt.ClickAt(ui.Point{X: 10, Y: 10})
+	tt.Frame()
+	if open.Peek() || TakeModal(c) {
+		t.Fatal("backdrop did not dismiss")
+	}
 }

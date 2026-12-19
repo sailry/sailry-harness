@@ -1,10 +1,9 @@
-//go:build !mygo1
-
 package kit
 
 import (
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
 )
@@ -29,19 +28,23 @@ func spectrumStops(dark bool) []ui.GradientStop {
 func ringStops(hexes []string) []ui.GradientStop {
 	stops := make([]ui.GradientStop, 0, len(hexes)+1)
 	for i, h := range hexes {
-		stops = append(stops, ui.GradientStop{Color: ui.Hex(h), At: float32(i) / float32(len(hexes))})
+		stops = append(stops, ui.GradientStop{Color: style.Hex(h), At: float32(i) / float32(len(hexes))})
 	}
-	return append(stops, ui.GradientStop{Color: ui.Hex(hexes[0]), At: 1})
+	return append(stops, ui.GradientStop{Color: style.Hex(hexes[0]), At: 1})
 }
 
 // SpectrumRing is a ring of diameter d, its stroke width, turning once per
 // period. glint lays a still highlight at its top left, so the colors seem
 // to flow under glass.
 func SpectrumRing(c *ui.Context, key string, d, width float32, period time.Duration, glint bool) ui.Element {
-	ring := ui.Box(c.Key(key)).Size(d, d).Shrink(0).PassThrough()
+	ring := ui.Box().Key(key).Style(style.Size(d), style.Shrink(0)).PassThrough(true)
 	// A view-level loop would rebuild the transcript and sidebar on every tick.
-	fps := ActivityFrameRate(c)
-	stops := spectrumStops(theme.Of(c).Dark)
+	var fps float32
+	var stops []ui.GradientStop
+	ui.Effect(func() {
+		fps, stops = ActivityFrameRate(c), spectrumStops(theme.Of(c).Dark)
+		ring.Repaint()
+	})
 	period = max(period, time.Millisecond)
 	type motion struct {
 		start  time.Time
@@ -49,8 +52,7 @@ func SpectrumRing(c *ui.Context, key string, d, width float32, period time.Durat
 		width  float32
 		path   ui.Path
 	}
-	now := c.Now()
-	state := ui.Local(ring, "turn", func() motion { return motion{start: now} })
+	state := motion{start: c.Now()}
 	ring.Draw(func(p *ui.Painter, r ui.Rect) {
 		if visible := visibleMotionRect(p, r); visible.W <= 0 || visible.H <= 0 {
 			return
@@ -67,8 +69,9 @@ func SpectrumRing(c *ui.Context, key string, d, width float32, period time.Durat
 		p.StrokePathConicGradient(&state.path, width, ui.ConicGradient{Stops: stops, Angle: angle})
 	})
 	if glint {
-		ui.Box(c.Key(key+"-glint")).Absolute().Top(0).Left(0).Size(d, d).Radius(d/2).Border(width, ui.Color{}).PassThrough().
-			BorderLinearGradient(ui.LinearGradient{Angle: 160, Stops: []ui.GradientStop{{Color: white.Alpha(0.8), At: 0}, {Color: white.Alpha(0), At: 0.4}}})
+		white := style.RGB(255, 255, 255)
+		ui.Box().Key(key+"-glint").PassThrough(true).Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Size(d), style.Radius(d/2), style.BorderWidth(width), style.BorderColor(style.Transparent),
+			ui.BorderGradient(ui.LinearGradient{Angle: 160, Stops: []ui.GradientStop{{Color: white.Alpha(0.8), At: 0}, {Color: white.Alpha(0), At: 0.4}}}))
 	}
 	return ring
 }
@@ -83,7 +86,7 @@ func ReplyingRing(c *ui.Context, diameter float32, child func()) {
 		const gap, width = 2, 1.5
 		inset := float32(-(gap + width))
 		outer := diameter - 2*inset
-		ui.Box(c.Key("replying")).Absolute().Top(inset).Left(inset).Size(outer, outer).PassThrough().Children(func() {
+		ui.Box().Key("replying").Style(style.Position(style.Absolute), style.Top(inset), style.Left(inset), style.Size(outer)).PassThrough(true).Children(func() {
 			SpectrumRing(c, "ring", outer, width, 4*time.Second, true)
 		})
 	}
@@ -91,7 +94,7 @@ func ReplyingRing(c *ui.Context, diameter float32, child func()) {
 		draw()
 		return
 	}
-	ui.Row(c).Size(diameter, diameter).Shrink(0).Center().Children(func() {
+	ui.Row().Style(style.Size(diameter), style.Shrink(0), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
 		child()
 		draw()
 	})
@@ -103,19 +106,19 @@ func ScrollFadeMask(el ui.Element, pos, maxPos, angle, edge float32) {
 	if maxPos <= 0.5 {
 		return
 	}
-	// ui.Color channels are uint8 (0..255); A: 255 is fully opaque in an alpha mask.
-	shown := ui.Color{A: 255}
+	// style.Color channels are uint8 (0..255); A: 255 is fully opaque in an alpha mask.
+	shown := style.RGB(0, 0, 0)
 	start, end := shown, shown
 	if pos > 0.5 {
-		start = ui.Color{}
+		start = style.Transparent
 	}
 	if pos < maxPos-0.5 {
-		end = ui.Color{}
+		end = style.Transparent
 	}
-	el.MaskLinearGradient(ui.LinearGradient{Angle: angle, Stops: []ui.GradientStop{
+	el.Mask(ui.Mask{Image: ui.LinearGradient{Angle: angle, Stops: []ui.GradientStop{
 		{Color: start, At: 0},
 		{Color: shown, At: edge},
 		{Color: shown, At: 1 - edge},
 		{Color: end, At: 1},
-	}})
+	}}})
 }

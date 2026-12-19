@@ -1,11 +1,10 @@
-//go:build !mygo1
-
 package shell
 
 import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/icons"
 	"github.com/sailry/sailry-harness/internal/desktop/panel"
@@ -26,17 +25,20 @@ func TestNativePanelFoldsAtItsDraggedWidth(t *testing.T) {
 	a.BindWindow(t.Context())
 	a.Navigate(route)
 	tt := uitest.New(a.View, 1500, 720, .5, "en", ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
+	t.Cleanup(tt.Close)
 	tt.Frame()
 	a.pluginWorkspacePrefs().Width = 360
 	var width float32
 	a.OpenModulePanelTab(panel.Tab{Kind: "review", ID: "one"}, panel.ModuleTab{
 		Title: "Inspector", Icon: icons.FileText, OwnsInset: true,
 		Render: func(c *ui.Context) {
-			body := ui.Row(c).FillWidth()
-			width = body.LayoutBounds().W
-			body.Children(func() { ui.Text(c, "Body") })
+			body := ui.Row().Style(style.Width(style.Fill))
+			size := body.Size()
+			ui.Effect(func() { width = size.Get().Width })
+			body.Children(func() { ui.Text("Body") })
 		},
 	})
+	a.Notify()
 	tt.Frame()
 	tt.Advance(time.Second)
 	tt.Frame()
@@ -47,10 +49,13 @@ func TestNativePanelFoldsAtItsDraggedWidth(t *testing.T) {
 	}
 	initial := width
 	a.togglePanel()
+	a.Notify()
 	tt.Frame()
 	for _, step := range []time.Duration{0, 16, 24} {
-		tt.Advance(step * time.Millisecond)
-		tt.Frame()
+		// Advance ends with a 16 ms frame. Sample at 0, 16 and 40 ms.
+		if step > 0 {
+			tt.Advance((step - 16) * time.Millisecond)
+		}
 		next, ok := tt.Find("Body")
 		title, found := tt.Find("Inspector")
 		if !ok || !found || width != initial || next.X < body.X || (step > 0 && next.X == body.X) || title.X < label.X {

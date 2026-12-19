@@ -1,10 +1,9 @@
-//go:build !mygo1
-
 package conversation
 
 import (
 	"math"
 
+	st "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -24,7 +23,7 @@ func headerOpacity(t float32) float32 { return t * t * (3 - 2*t) }
 
 // Sample the docked header's smooth step in a single gradient over the
 // leading band. This leaves the native scroll bar and body untouched.
-func paintHeaderFade(p *ui.Painter, box ui.Rect, fill ui.Color) {
+func paintHeaderFade(p *ui.Painter, box ui.Rect, fill st.Color) {
 	if box.W <= scrollStrip || box.H <= 0 {
 		return
 	}
@@ -67,13 +66,13 @@ func (f dockFadeEffect) PaintEffect(p *ui.Painter, box ui.Rect, content *ui.Bitm
 		solidTop = pixel(box.Y + min(headerFade, start/3))
 		for y := top; y < solidTop; y++ {
 			t := (y + 0.5 - top) / (solidTop - top)
-			copy(left, y, strip, y+1, ui.ImageOptions{Tint: ui.RGBA(255, 255, 255, headerOpacity(t))})
+			copy(left, y, strip, y+1, ui.ImageOptions{Tint: st.RGBA(255, 255, 255, headerOpacity(t))})
 		}
 	}
 	copy(left, solidTop, strip, fadeStart, ui.ImageOptions{})
 	copy(strip, top, right, bottom, ui.ImageOptions{})
 	for y := fadeStart; y < fadeEnd; y++ {
 		alpha := 1 - (y+0.5-fadeStart)/(fadeEnd-fadeStart)
-		copy(left, y, strip, y+1, ui.ImageOptions{Tint: ui.RGBA(255, 255, 255, alpha)})
+		copy(left, y, strip, y+1, ui.ImageOptions{Tint: st.RGBA(255, 255, 255, alpha)})
 	}
 }

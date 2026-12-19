@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 // Package kit holds Sailry's shared components: the look of the reference
 // app's Kit, built on MyGo's widgets, with every color and size from
 // internal/desktop/theme. Pages compose them and add only their layout.
@@ -11,9 +9,8 @@ import (
 	"strings"
 	"time"
 	"unicode"
-	"unicode/utf16"
-	"unicode/utf8"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
 )
@@ -28,15 +25,26 @@ const sweepPeriod = 1500 * time.Millisecond
 // ActivityFrameRate keeps looping indicators on a shared cadence. MyGo
 // repaints the window at the fastest requested rate. Keep progress visible
 // in unfocused windows without throttling user input or one-shot transitions.
-// Capture this during view construction, never from a retained paint callback.
+// Read this in a binding or effect, not in a retained paint callback.
 func ActivityFrameRate(c *ui.Context) float32 {
-	if c.Preferences().ReduceMotion || c.WindowHidden() {
+	if c.Preferences().ReduceMotion || c.WindowHidden().Get() {
 		return 0
 	}
-	if !c.WindowActive() {
+	if !c.WindowActive().Get() {
 		return 15
 	}
 	return 30
+}
+
+// activityRate follows focus and motion preferences without rebuilding the
+// view. The drawing reads only its mounted state, never the context.
+func activityRate(c *ui.Context, el ui.Element) func() float32 {
+	var fps float32
+	ui.Watch(func() float32 { return ActivityFrameRate(c) }, func(rate, _ float32) {
+		fps = rate
+		el.Repaint()
+	})
+	return func() float32 { return fps }
 }
 
 func visibleMotionRect(p *ui.Painter, r ui.Rect) ui.Rect {
@@ -58,10 +66,10 @@ func EaseOutCubic(t float32) float32 {
 // Shimmer is a label with a highlight sweeping across it every 1.5 s, as Kit's
 // ShimmerText marks the running activity. It is a Sweep of its own; the
 // texts of one row share one with Sweep.Text.
-func Shimmer(c *ui.Context, text string, size float32, color ui.Color) ui.Element {
+func Shimmer(c *ui.Context, text string, size float32, color style.Color) ui.Element {
 	var sw Sweep
-	span := ui.Span{Text: text, Size: size, Color: color}
-	return sw.Text(c, ui.RichText(c, span).SingleLine(), span)
+	span := ui.Span{Text: text, Style: style.Of(style.FontSize(size), style.TextColor(color))}
+	return sw.Text(c, ui.Spans([]ui.Span{span}).Style(style.SingleLine(true)), span)
 }
 
 // Sweep is one shimmer band across a row (Kit's ShimmerText): 12 clipped
@@ -78,90 +86,72 @@ type Sweep struct {
 	labels int
 }
 
-type sweepLabelKey struct{}
-
+// Each retained label owns its span. Shape only when its width, base font or
+// direction changes, never once per layer or animation frame.
 type sweepLabel struct {
-	span      ui.Span
-	font      ui.Font
-	direction ui.Direction
-	width, x  float32
-	layout    *ui.TextLayout
+	width, x float32
+	layout   *ui.TextLayout
 }
 
-// MyGo does not expose the layout of a SingleLine element to DrawOver.
-// Shape its displayed line on width or style changes, then reuse it on every
-// pass. The wrap check uses the same font fallback and line breaking as RichText.
-func (l *sweepLabel) fit(span ui.Span, font ui.Font, direction ui.Direction, width float32) {
+func (l *sweepLabel) fit(span ui.Span, font style.Attr, rtl bool, width float32) {
 	width = max(width, 1)
-	if l.layout != nil && l.span == span && l.font == font && l.direction == direction && l.width == width {
+	if l.width == width {
 		return
 	}
-	*l = sweepLabel{span: span, font: font, direction: direction, width: width}
-	shape := ui.TextShape{Direction: direction, Width: width}
-	layout := ui.ShapeRichTextWith([]ui.Span{span}, font, shape)
-	lines := layout.Lines()
-	if len(lines) == 1 {
-		// Keep the plain-label fast path when its geometry matches RichText.
-		if (span.Size == 0 || span.Size == font.Size) && span == (ui.Span{Text: span.Text, Size: span.Size}) &&
-			strings.TrimSpace(span.Text) == span.Text && !lines[0].RTL && direction != ui.RightToLeft {
-			layout = ui.ShapeText(span.Text, font, 0)
-		}
+	*l = sweepLabel{width: width}
+	layout := ui.ShapeRichTextWith([]ui.Span{span}, font, ui.TextShape{RTL: rtl, Width: width})
+	if len(layout.Lines) <= 1 {
 		l.layout = layout
 		return
 	}
-
-	// SingleLine reserves the theme-sized ellipsis and retains whole graphemes
-	// from the first paragraph. The visible ellipsis takes the last span's font.
+	// SingleLine reserves a theme-sized ellipsis, then keeps whole graphemes
+	// from the first paragraph. MyGo's layout and cluster offsets count runes.
+	markWidth := ui.ShapeText("…", font, 0).Width
+	if markWidth > width {
+		return
+	}
 	paragraph, _, _ := strings.Cut(span.Text, "\n")
-	paragraph = strings.TrimSuffix(paragraph, "\r")
-	span.Text = sweepPrefix(paragraph, font, span, layout, width)
-	if span.Text == "" {
-		span = ui.Span{Text: "…"}
-	} else {
-		span.Text += "…"
-	}
-	l.layout = ui.ShapeRichText([]ui.Span{span}, font, 0)
-	if direction == ui.RightToLeft || lines[0].RTL {
-		w, _ := l.layout.Size()
-		l.x = width - w
-	}
-}
-
-func sweepPrefix(text string, font ui.Font, span ui.Span, layout *ui.TextLayout, width float32) string {
-	markWidth, _ := ui.ShapeText("…", font, 0).Size()
-	if span.Font != "" {
-		font.Family = span.Font
-	}
-	if span.Size != 0 {
-		font.Size = span.Size
-	}
-	font.Weight, font.Italic, font.Features = span.Weight, span.Italic, span.Features
-	if span.Lang != "" {
-		font.Lang = span.Lang
-	}
-	advances := make([]float32, utf8.RuneCountInString(text))
-	for _, glyph := range ui.Shape(text, font) {
-		advances[glyph.Cluster] += glyph.Advance
+	span.Text = strings.TrimSuffix(paragraph, "\r")
+	full := ui.ShapeRichText([]ui.Span{span}, font, 0)
+	advances := make([]float32, len(full.Runes))
+	for _, line := range full.Lines {
+		for _, glyph := range line.Glyphs {
+			advances[glyph.Cluster] += glyph.Advance
+		}
 	}
 	var used float32
-	units, index, cut := 0, 0, 0
-	next := layout.NextBoundary(0)
-	for i, r := range text {
-		if units == next {
-			if used+markWidth > width {
-				break
-			}
-			cut = i
-			next = layout.NextBoundary(units)
+	cut := 0
+	for cut < len(advances) {
+		next := full.NextBoundary(cut)
+		var step float32
+		for _, a := range advances[cut:next] {
+			step += a
 		}
-		used += advances[index]
-		units += utf16.RuneLen(r)
-		index++
+		if used+step+markWidth > width {
+			break
+		}
+		used += step
+		cut = next
 	}
-	if used+markWidth <= width {
-		cut = len(text)
+	// A larger styled ellipsis or changed kerning may cost another grapheme.
+	for {
+		for cut > 0 && unicode.IsSpace(full.Runes[cut-1]) {
+			cut--
+		}
+		if cut == 0 {
+			span = ui.Span{Text: "…"}
+		} else {
+			span.Text = string(full.Runes[:cut]) + "…"
+		}
+		l.layout = ui.ShapeRichText([]ui.Span{span}, font, 0)
+		if l.layout.Width <= width+1e-3 || cut == 0 {
+			break
+		}
+		cut = full.PreviousBoundary(cut)
 	}
-	return strings.TrimRightFunc(text[:cut], unicode.IsSpace)
+	if rtl || layout.Lines[0].RTL {
+		l.x = width - l.layout.Width
+	}
 }
 
 // Frame makes row the box the band crosses. Call it on the row's element
@@ -174,37 +164,48 @@ func (s *Sweep) Frame(row ui.Element) {
 	}
 }
 
-// Text draws the band over e, a ui.RichText(c, span).SingleLine() with
+// Text draws the band over e, a single-line span with constant attributes and
 // the theme's font and size as its base style, so the text and band use
 // the same baseline. Without a Frame, the band crosses e alone.
 func (s *Sweep) Text(c *ui.Context, e ui.Element, span ui.Span) ui.Element {
-	fps := ActivityFrameRate(c)
-	if fps == 0 || span.Text == "" {
+	if span.Text == "" {
 		return e
 	}
 	s.labels++
-	p := theme.Of(c)
-	peak, hi := float32(0.75), p.Background.MixOklab(span.Color, 0.2)
-	if p.Dark {
-		peak, hi = 0.6, p.Foreground.MixOklab(span.Color, 0.2)
-		if span.Color == p.Foreground {
-			hi = p.MutedForeground
-		}
-	}
 	const layers = 12
-	var colors [layers]ui.Color
-	var previous float32
-	for i := range layers {
-		t := float32(i+1) / layers
-		opacity := t * t * (3 - 2*t)
-		colors[i] = hi.Alpha(peak * (opacity - previous))
-		previous = opacity
-	}
-	span.Color = ui.Transparent
-	font := ui.Font{Family: c.Theme().Font, Size: c.Theme().FontSize, Lang: c.Locale()}
-	direction := c.Direction()
-	label := ui.Local(e, sweepLabelKey{}, func() sweepLabel { return sweepLabel{} })
+	var colors [layers]style.Color
+	var label sweepLabel
+	var font style.Attr
+	var rtl bool
+	var fps float32
+	ink := style.Resolve(span.Style).TextColor()
+	ui.Effect(func() {
+		fps = ActivityFrameRate(c)
+		p := theme.Of(c)
+		color := c.Theme().Resolve(ink)
+		peak, hi := float32(0.75), p.Background.MixOklab(color, 0.2)
+		if p.Dark {
+			peak, hi = 0.6, p.Foreground.MixOklab(color, 0.2)
+			if color == p.Foreground {
+				hi = p.MutedForeground
+			}
+		}
+		var previous float32
+		for i := range layers {
+			t := float32(i+1) / layers
+			opacity := t * t * (3 - 2*t)
+			colors[i] = hi.Alpha(peak * (opacity - previous))
+			previous = opacity
+		}
+		font = style.Of(style.Font(c.Theme().Font), style.FontSize(c.Theme().FontSize))
+		rtl = c.Direction() == ui.RightToLeft
+		label = sweepLabel{}
+		e.Repaint()
+	})
 	return e.DrawOver(func(pt *ui.Painter, r ui.Rect) {
+		if fps == 0 {
+			return
+		}
 		visible := visibleMotionRect(pt, r)
 		if visible.W <= 0 || visible.H <= 0 {
 			return
@@ -228,16 +229,19 @@ func (s *Sweep) Text(c *ui.Context, e ui.Element, span ui.Span) ui.Element {
 		now := pt.Now()
 		elapsed := now.Sub(now.Truncate(sweepPeriod))
 		if elapsed < enter {
-			pt.After(enter - elapsed)
+			pt.RepaintAfter(enter - elapsed)
 			return
 		}
 		if elapsed >= leave {
-			pt.After(sweepPeriod - elapsed + enter)
+			pt.RepaintAfter(sweepPeriod - elapsed + enter)
 			return
 		}
 		pt.AnimationFrameRate(fps)
 		center := origin + float32(elapsed)/float32(sweepPeriod)*travel
-		label.fit(span, font, direction, r.W)
+		label.fit(span, font, rtl, r.W)
+		if label.layout == nil {
+			return
+		}
 		pt.Clip(r, 0, func() {
 			for i := range layers {
 				half := spread / 2 * (1 - float32(i)/layers)
@@ -245,7 +249,7 @@ func (s *Sweep) Text(c *ui.Context, e ui.Element, span ui.Span) ui.Element {
 					break // all remaining clips are narrower
 				}
 				pt.Clip(ui.Rect{X: center - half, Y: r.Y, W: 2 * half, H: r.H}, 0, func() {
-					pt.TextLayout(label.layout, r.X+label.x, r.Y, colors[i])
+					pt.Text(label.layout, r.X+label.x, r.Y, colors[i])
 				})
 			}
 		})
@@ -263,7 +267,7 @@ func Identicon(c *ui.Context, id string, running bool, size float32) ui.Element 
 }
 
 // AgentColor is the color an agent's ID picks.
-func AgentColor(c *ui.Context, id string) ui.Color {
+func AgentColor(c *ui.Context, id string) style.Color {
 	_, tint := identity(id)
 	pair := theme.Identicon[tint]
 	if theme.Of(c).Dark {
@@ -276,16 +280,22 @@ func AgentColor(c *ui.Context, id string) ui.Color {
 // drawn as an icon in color. Turning, it makes a 450 ms smoothstep revolution
 // each second (identicon::rotation), at the activity frame rate, and rests under Reduce
 // Motion. Custom drawing: MyGo's Avatar draws initials, not procedural marks,
-// and Element.Loop runs at the display's rate.
-func Agent(c *ui.Context, id string, color ui.Color, turning bool, size float32) ui.Element {
+// and custom drawing lets a resting mark sleep between turns.
+func Agent(c *ui.Context, id string, color style.Color, turning bool, size float32) ui.Element {
 	shape, _ := identity(id)
 	svg := agentDesigns[shape]
-	fps := ActivityFrameRate(c)
-	if !turning || fps == 0 {
-		return ui.Icon(c, svg).FontSize(size).TextColor(color).Shrink(0)
+	if !turning {
+		return ui.Icon(svg).Style(style.FontSize(size), style.TextColor(color), style.Shrink(0))
 	}
-	return ui.Box(c).Size(size, size).Shrink(0).Draw(func(pt *ui.Painter, r ui.Rect) {
+	box := ui.Box().Style(style.Size(size), style.Shrink(0))
+	rate := activityRate(c, box)
+	return box.Draw(func(pt *ui.Painter, r ui.Rect) {
 		if visible := visibleMotionRect(pt, r); visible.W <= 0 || visible.H <= 0 {
+			return
+		}
+		fps := rate()
+		if fps == 0 {
+			pt.Icon(svg, r, color)
 			return
 		}
 		const spin = 450 * time.Millisecond
@@ -293,13 +303,13 @@ func Agent(c *ui.Context, id string, color ui.Color, turning bool, size float32)
 		elapsed := now.Sub(now.Truncate(time.Second))
 		if elapsed >= spin {
 			pt.Icon(svg, r, color)
-			pt.After(time.Second - elapsed)
+			pt.RepaintAfter(time.Second - elapsed)
 			return
 		}
 		pt.AnimationFrameRate(fps)
 		t := float32(elapsed) / float32(spin)
 		turn := t * t * (3 - 2*t) * 360
-		pt.Transform(ui.Rotation(turn), r.X+r.W/2, r.Y+r.H/2, func() { pt.Icon(svg, r, color) })
+		pt.Transform(ui.Rotation(turn).Around(r.X+r.W/2, r.Y+r.H/2), func() { pt.Icon(svg, r, color) })
 	})
 }
 

@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package live
 
 import (
@@ -10,6 +8,7 @@ import (
 	"github.com/sailry/sailry-harness/internal/client"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/preferences"
+	"github.com/sailry/sailry-harness/internal/desktop/uitest"
 	"github.com/sailry/sailry-harness/internal/link"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
@@ -44,18 +43,21 @@ func testInstallationRemoval(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer r.Close()
-	tester := ui.NewTesterWith(r.App.View, 1280, 820, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
-	tester.SetLocale("en")
+	tester := uitest.New(r.App.View, 1280, 820, 1, "en", ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
+	defer tester.Close()
+
 	settle := func() {
 		for range 4 {
 			r.workers.Wait()
 			tester.Advance(100 * time.Millisecond)
+			r.App.Notify()
 			tester.Frame()
 		}
 	}
 	settle()
 	// What the fixture Node's empty answers toasted at startup is gone.
 	tester.Advance(time.Minute)
+	r.App.Notify()
 	tester.Frame()
 	if tester.HasText(i18n.In("en", "plugins_failed")) {
 		t.Fatalf("a startup toast stayed: %q", tester.Texts())
@@ -70,6 +72,7 @@ func testInstallationRemoval(t *testing.T) {
 	}
 	refuse = false
 	tester.Advance(time.Minute)
+	r.App.Notify()
 	tester.Frame()
 	r.dismissInstallation(entry)
 	settle()

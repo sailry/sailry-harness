@@ -1,18 +1,13 @@
-//go:build !mygo1
-
 package kit
 
 import (
-	"strconv"
-	"time"
-
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
 )
 
 // GeneratedMediaRow lays out one ordered run of visual results in a turn.
-// Keep the same parent path when more calls arrive: each child owns its
-// asynchronous state. Scrolling starts only when the previews no longer fit.
+// Sizing follows the viewport without remounting the asynchronous previews.
 func GeneratedMediaRow(c *ui.Context, kind string, count int, draw func(*ui.Context, int)) {
 	if count <= 0 || draw == nil {
 		return
@@ -25,21 +20,21 @@ func GeneratedMediaRow(c *ui.Context, kind string, count int, draw func(*ui.Cont
 		minimum = 0
 	}
 	const gap = 10
-	row := ui.ScrollHorizontal(c.Key("media-row")).FillWidth().MinWidth(0).Shrink(0).AlignItems(ui.Start).Scrollbars(false)
+	row := ui.Row().Key("media-row").Style(s.Overflow(s.ScrollX), s.Width(s.Fill), s.MinWidth(0), s.Shrink(0), s.Align(s.Start), s.Gap(gap)).Scrollbars(false)
 	// A horizontal scroller measures children with unbounded width; divide
 	// the viewport, not the content's intrinsic width, into equal slots.
-	viewport := row.LayoutBounds().W
-	if viewport <= 0 {
-		viewport = 720
-		c.Invalidate()
-	}
+	size := row.Size()
 	cols := float32(min(count, 4))
-	width := max(minimum, (viewport-gap*(cols-1))/cols)
-	row.Gap(gap).Children(func() {
+	width := func() float32 {
+		viewport := size.Get().Width
+		if viewport <= 0 {
+			viewport = 720
+		}
+		return max(minimum, (viewport-gap*(cols-1))/cols)
+	}
+	row.Children(func() {
 		for i := range count {
-			cell := c.Key(strconv.Itoa(i))
-			slot := ui.Column(cell).Width(width).Shrink(0).AlignItems(ui.Start)
-			slot.Children(func() { draw(cell, i) })
+			ui.Column().Key(i).Style(s.Width(width), s.Shrink(0), s.Align(s.Start)).Children(func() { draw(c, i) })
 		}
 	})
 }
@@ -47,28 +42,31 @@ func GeneratedMediaRow(c *ui.Context, kind string, count int, draw func(*ui.Cont
 // GeneratedMediaStage defines the shared frame for every lifecycle state.
 // The caller owns the preview data, playback and localized status text.
 func GeneratedMediaStage(c *ui.Context, width, height float32) ui.Element {
-	return ui.Box(c.Key("media-stage")).WidthPercent(100).MaxWidth(width).AspectRatio(width / height).Radius(GeneratedMediaRadius).Clip().Center()
+	return ui.Box().Key("media-stage").Style(s.Width(s.Fill), s.MaxWidth(width), s.AspectRatio(width/height), s.Radius(GeneratedMediaRadius), s.Overflow(s.Clip), s.Align(s.Center), s.Justify(s.Center))
 }
 
 const GeneratedMediaRadius = 16
 
-// GeneratedMediaCover shares the image loading and reveal treatment with video.
-func GeneratedMediaCover(c *ui.Context, stage ui.Element, loading bool) {
-	mediaCover(c, stage, GeneratedMediaRadius, loading, stage.InView())
+// GeneratedMediaCover follows loading on a retained stage so the same
+// painter can reveal the first video frame without restarting playback.
+func GeneratedMediaCover(c *ui.Context, stage ui.Element, loading func() bool) {
+	mediaCover(c, stage, GeneratedMediaRadius, loading, stage.InView(ui.InViewOptions{}).Get)
 }
 
 // GeneratedMediaPlaceholder deliberately has no action. A failed generation
 // is not necessarily replayable and must not look like a clickable preview.
 func GeneratedMediaPlaceholder(c *ui.Context, stage ui.Element, icon *ui.SVG, label string) {
-	pal := theme.Of(c)
 	// A terminal status keeps the texture still and its explanation readable.
-	paintMosaic(c, stage, GeneratedMediaRadius, time.Time{}, 0)
+	paintMosaic(c, stage, GeneratedMediaRadius, nil)
 	stage.Role(ui.RoleImage).Label(label).Children(func() {
-		ui.Column(c).MaxWidthPercent(100).Padding(8, 12).Radius(pal.RadiusLg).Background(pal.Surface.Alpha(.9)).Gap(8).Center().Children(func() {
+		ui.Column().Style(s.MaxWidth(s.Fill), s.Padding(8, 12), s.Gap(8), s.Align(s.Center), s.Justify(s.Center), s.Dynamic(func() s.Attr {
+			pal := theme.Of(c)
+			return s.Of(s.Radius(pal.RadiusLg), s.Background(pal.Surface.Alpha(.9)), s.TextColor(pal.MutedForeground))
+		})).Children(func() {
 			if icon != nil {
-				ui.Icon(c, icon).FontSize(24).TextColor(pal.MutedForeground)
+				ui.Icon(icon).Style(s.FontSize(24))
 			}
-			ui.Text(c, label).FontSize(RowFont).TextColor(pal.MutedForeground).SingleLine().Ellipsis("…")
+			ui.Text(label).Style(s.FontSize(RowFont), s.SingleLine(true), s.Ellipsis("…"))
 		})
 	})
 }

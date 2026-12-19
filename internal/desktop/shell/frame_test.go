@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package shell
 
 import (
@@ -12,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/conversation"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
@@ -20,6 +19,7 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/preview"
 	"github.com/sailry/sailry-harness/internal/desktop/settings"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
+	"github.com/sailry/sailry-harness/internal/desktop/uitest"
 	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
 )
 
@@ -67,8 +67,8 @@ func TestPanelOpensWithShortcutsAndTabs(t *testing.T) {
 	keepShown := func() {
 		t.Helper()
 		for _, info := range tt.AccessAll() {
-			if b := info.Bounds; info.Role == ui.RoleButton && info.Checked && inPanelBand(b, 1280-cardGap-a.PanelWidth) {
-				tt.RightClickAt(b.X+b.W/2, b.Y+b.H/2)
+			if b := info.Bounds; info.Role == ui.RoleButton && info.Selected && inPanelBand(b, 1280-cardGap-a.PanelWidth) {
+				tt.RightClickAt(ui.Point{X: b.X + b.W/2, Y: b.Y + b.H/2})
 				tt.Frame()
 				if err := tt.ChooseMenuItem(i18n.In("en", "workspace_tab_keep")); err != nil {
 					t.Fatal(err)
@@ -101,6 +101,7 @@ func TestPanelOpensWithShortcutsAndTabs(t *testing.T) {
 	// At this width all four tabs fit in the panel strip.
 	a.PanelWidth = 650
 	setRuns(a, false)
+	a.Notify()
 	tt.Frame()
 	click(t, tt, "README.md")
 	tt.Frame()
@@ -110,9 +111,11 @@ func TestPanelOpensWithShortcutsAndTabs(t *testing.T) {
 	snapshot(t, tt, "panel-changes")
 	for _, k := range []panel.Kind{panel.History, panel.Documents, panel.Browser} {
 		a.Panel.Open(k)
+		a.Notify()
 	}
 	// Use the registered terminal contribution, not an unspecified terminal ID.
 	a.openPanel(panel.Terminal)
+	a.Notify()
 	// Two files, two diffs and four other tabs use one strip.
 	if len(a.Panel.Tabs) != 8 {
 		t.Fatalf("tabs %v", a.Panel.Tabs)
@@ -121,7 +124,7 @@ func TestPanelOpensWithShortcutsAndTabs(t *testing.T) {
 	if !tt.HasText(i18n.In("en", "workspace_terminal_preview")) {
 		t.Errorf("no terminal placeholder: %q", tt.Texts())
 	}
-	if _, ok := tt.Access(i18n.In("en", "navigation_tabs")); !ok {
+	if _, ok := tt.AccessNamed(i18n.In("en", "navigation_tabs")); !ok {
 		t.Error("eight tabs show no overflow menu")
 	}
 	// KEY-013: ⌘F from the conversation's input opens the conversation's
@@ -130,7 +133,7 @@ func TestPanelOpensWithShortcutsAndTabs(t *testing.T) {
 	if !found {
 		t.Fatalf("no composer input: %q", tt.Texts())
 	}
-	tt.ClickAt(input.Bounds.X+input.Bounds.W/2, input.Bounds.Y+input.Bounds.H/2)
+	tt.ClickAt(ui.Point{X: input.Bounds.X + input.Bounds.W/2, Y: input.Bounds.Y + input.Bounds.H/2})
 	tt.Frame()
 	tt.Key(ui.Cmd, ui.KeyF)
 	tt.Frame()
@@ -193,8 +196,7 @@ func TestPanelLauncherCentred(t *testing.T) {
 		return ui.AccessInfo{}, false
 	}
 	for _, lang := range []string{"en", "zh-CN"} {
-		_, tt := newTester(t)
-		tt.SetLocale(lang)
+		_, tt := newTesterLocale(t, lang)
 		tt.Key(ui.Cmd, ui.KeyD)
 		tt.Advance(time.Second)
 		tt.Frame()
@@ -225,7 +227,7 @@ func TestPanelLauncherCentred(t *testing.T) {
 		if !ok {
 			t.Fatalf("the launcher has no %q row", r.Label)
 		}
-		tt.ClickAt(button.Bounds.X+button.Bounds.W/2, button.Bounds.Y+button.Bounds.H/2)
+		tt.ClickAt(ui.Point{X: button.Bounds.X + button.Bounds.W/2, Y: button.Bounds.Y + button.Bounds.H/2})
 		tt.Frame()
 		if a.Panel.Active.Kind != r.Kind || a.Page != ConversationPage {
 			t.Errorf("the %q row opened %v on page %v", r.Label, a.Panel.Active, a.Page)
@@ -307,6 +309,7 @@ func testSideColumns(t *testing.T) {
 	}
 	for _, p := range pages {
 		p.open()
+		a.Notify()
 		// One frame: the destination shows settled, with no motion.
 		tt.Frame()
 		button, shown := headerButton(tt, toggle)
@@ -332,7 +335,7 @@ func testSideColumns(t *testing.T) {
 				t.Errorf("%s: ⌘B kept the column", p.name)
 			}
 			button, _ = headerButton(tt, toggle)
-			tt.ClickAt(button.Bounds.X+button.Bounds.W/2, button.Bounds.Y+button.Bounds.H/2)
+			tt.ClickAt(ui.Point{X: button.Bounds.X + button.Bounds.W/2, Y: button.Bounds.Y + button.Bounds.H/2})
 			settle(tt)
 			if !a.NavOpen || sessionsShown(tt) != p.sessions {
 				t.Errorf("%s: the toggle did not bring the column back", p.name)
@@ -343,13 +346,16 @@ func testSideColumns(t *testing.T) {
 	// project menu. Returning to the conversation restores the same choice.
 	a.Navigate(ConversationPage)
 	a.NavOpen = false
+	a.Notify()
 	settle(tt)
 	a.Navigate(FilesPage)
+	a.Notify()
 	tt.Frame()
 	if a.NavOpen || a.Prefs().NavOpen || sessionsShown(tt) {
 		t.Errorf("Files changed the closed choice: %v", a.NavOpen)
 	}
 	a.Navigate(ConversationPage)
+	a.Notify()
 	tt.Frame()
 	// Past the app's name, which a window without traffic lights keeps.
 	name, _ := tt.Find(i18n.In("en", "app"))
@@ -357,6 +363,7 @@ func testSideColumns(t *testing.T) {
 		t.Errorf("the conversation came back with open %v, toggle %v", a.NavOpen, button.Bounds)
 	}
 	a.Navigate(FilesPage)
+	a.Notify()
 	tt.Frame()
 	project := a.Data.ProjectOf(a.Sidebar.Selected)
 	if project == nil {
@@ -367,7 +374,7 @@ func testSideColumns(t *testing.T) {
 	if !ok || switcher.Bounds.Y+switcher.Bounds.H > HeaderHeight {
 		t.Fatalf("the Files page has no project menu: %q", tt.Texts())
 	}
-	tt.ClickAt(switcher.Bounds.X+switcher.Bounds.W/2, switcher.Bounds.Y+switcher.Bounds.H/2)
+	tt.ClickAt(ui.Point{X: switcher.Bounds.X + switcher.Bounds.W/2, Y: switcher.Bounds.Y + switcher.Bounds.H/2})
 	tt.Frame()
 	clickItem(t, tt, project.Name)
 	settle(tt)
@@ -375,12 +382,13 @@ func testSideColumns(t *testing.T) {
 		t.Errorf("the current project choice left page %q, selected %q, open %v", a.Page, a.Sidebar.Selected, a.NavOpen)
 	}
 	a.Navigate(ConversationPage)
+	a.Notify()
 	tt.Frame()
 	button, ok := headerButton(tt, toggle)
 	if !ok || a.NavOpen || sessionsShown(tt) {
 		t.Fatalf("returning from Files changed the closed choice: open %v, toggle %v", a.NavOpen, ok)
 	}
-	tt.ClickAt(button.Bounds.X+button.Bounds.W/2, button.Bounds.Y+button.Bounds.H/2)
+	tt.ClickAt(ui.Point{X: button.Bounds.X + button.Bounds.W/2, Y: button.Bounds.Y + button.Bounds.H/2})
 	settle(tt)
 	if !a.NavOpen || !sessionsShown(tt) {
 		t.Error("the conversation's toggle did not restore its side column")
@@ -390,10 +398,12 @@ func testSideColumns(t *testing.T) {
 	// before pages owned their columns loads.
 	a.NavWidth = 300
 	a.Navigate(MarketPage)
+	a.Notify()
 	tt.Frame()
 	// The window's diff layout is saved with them: the choice above a diff
 	// writes the app's (kit.DiffSplit), and a file without it is unified.
-	a.Hooks.BeforeFrame = func(c *ui.Context) { *kit.DiffSplit(c) = true }
+	a.Hooks.BeforeFrame = func(c *ui.Context) { kit.DiffSplit(c).Set(true) }
+	a.Notify()
 	tt.Frame()
 	a.Hooks.BeforeFrame = nil
 	dir := t.TempDir()
@@ -415,15 +425,17 @@ func testSideColumns(t *testing.T) {
 	if b.NavOpen || b.NavWidth != 280 || !b.PanelOpen || b.PanelWidth != 420 || b.DiffSplit {
 		t.Errorf("an earlier file did not load: %+v", b.Prefs())
 	}
-	bt := ui.NewTesterWith(b.View, 1280, 820, opaque)
-	bt.SetLocale("en")
+	bt := uitest.New(b.View, 1280, 820, 1, "en", opaque)
+	t.Cleanup(bt.Close)
 	b.Navigate(GitPage)
+	b.Notify()
 	bt.Frame()
 	if _, ok := headerButton(bt, toggle); ok || sessionsShown(bt) {
 		t.Error("the restored app shows a column beside Git")
 	}
 	b.Navigate(ConversationPage)
 	b.toggleNav()
+	b.Notify()
 	settle(bt)
 	if _, ok := headerButton(bt, toggle); !ok || !sessionsShown(bt) {
 		t.Error("the restored app has no sessions beside the conversation")
@@ -475,9 +487,9 @@ func TestSidebarToggleAndPrefs(t *testing.T) {
 					Kind: kind, Label: "Stacked fixture", Icon: panel.ResourceOf(panel.Files).Icon,
 					Render: func(c *ui.Context, _ *panel.State, _ panel.Tab) {
 						panel.WorkspacePair(c, "fixture", &side, panel.WorkspaceBarHeight+3*panel.WorkspaceRowHeight,
-							func(bool) { ui.Text(c.Key("document"), docLabel) },
+							func(bool) { ui.Text(docLabel).Key("document") },
 							func(bool) {
-								ui.Column(c.Key("list")).FillWidth().Height(480).Children(func() { ui.Text(c, listLabel) })
+								ui.Column().Key("list").Style(style.Width(style.Fill), style.Height(480)).Children(func() { ui.Text(listLabel) })
 							})
 					},
 				})
@@ -501,11 +513,12 @@ func TestSidebarToggleAndPrefs(t *testing.T) {
 			return ui.Rect{}
 		}
 		open := func(a *App) *ui.Tester {
-			tt := ui.NewTesterWith(a.View, 900, 820, opaque)
-			tt.SetLocale("en")
+			tt := uitest.New(a.View, 900, 820, 1, "en", opaque)
+			t.Cleanup(tt.Close)
 			a.NavOpen = false
 			a.PanelOpen = true
 			a.Panel.Open(kind)
+			a.Notify()
 			still(tt)
 			tt.Frame()
 			return tt
@@ -517,13 +530,13 @@ func TestSidebarToggleAndPrefs(t *testing.T) {
 			t.Fatalf("the list starts with share %v, saved %v", a.ListShare, a.Prefs().ListShare)
 		}
 		x, y := before.X+before.W/2, before.Y+before.H/2
-		tt.Press(x, y)
+		tt.Press(ui.Point{X: x, Y: y}, 0)
 		tt.Frame()
-		tt.Move(x, y-30)
+		tt.MoveTo(ui.Point{X: x, Y: y - 30})
 		tt.Frame()
-		tt.Move(x, y-60)
+		tt.MoveTo(ui.Point{X: x, Y: y - 60})
 		tt.Frame()
-		tt.Release(x, y-60)
+		tt.Release(ui.Point{X: x, Y: y - 60})
 		tt.Frame()
 		tt.Frame()
 		after := grip(tt)
@@ -582,28 +595,34 @@ func TestSidebarToggleAndPrefs(t *testing.T) {
 		a.openPanel(panel.Terminal)
 		a.openPanel(panel.Browser)
 		a.openPanel(panel.Browser)
+		a.Notify()
 		tt.Frame()
 		first := slices.Clone(a.Panel.Tabs)
 		if got := kinds(first); got != "terminal terminal browser" || !a.PanelOpen || a.Panel.Active != first[2] {
 			t.Fatalf("the first conversation's tabs %q, open %v, active %v", got, a.PanelOpen, a.Panel.Active)
 		}
 		a.PanelWidth = 500
+		a.Notify()
 		// Another conversation never shows them: its panel is closed until
 		// it opens one of its own.
 		a.Sidebar.Selected = themeChat
+		a.Notify()
 		tt.Frame()
 		if a.PanelOpen || len(a.Panel.Tabs) != 0 {
 			t.Fatalf("another conversation shows open %v, tabs %v", a.PanelOpen, a.Panel.Tabs)
 		}
 		a.openPanel(panel.Browser)
+		a.Notify()
 		tt.Frame()
 		second := slices.Clone(a.Panel.Tabs)
 		if kinds(second) != "browser" || slices.Contains(first, second[0]) || !slices.Equal(a.ConversationTabs(preview.Big), first) {
 			t.Fatalf("the second conversation's tabs %v beside %v", second, a.ConversationTabs(preview.Big))
 		}
 		a.PanelWidth = 420
+		a.Notify()
 		// Coming back restores the tabs, the shown one and the column.
 		a.Sidebar.Selected = preview.Big
+		a.Notify()
 		tt.Frame()
 		if !slices.Equal(a.Panel.Tabs, first) || a.Panel.Active != first[2] || !a.PanelOpen || a.PanelWidth != 500 {
 			t.Fatalf("back: tabs %v, active %v, open %v, width %v", a.Panel.Tabs, a.Panel.Active, a.PanelOpen, a.PanelWidth)
@@ -622,12 +641,14 @@ func TestSidebarToggleAndPrefs(t *testing.T) {
 		}
 		b := New(preview.Load())
 		b.SetPrefs(saved)
-		tb := ui.NewTesterWith(b.View, 1280, 820, opaque)
+		tb := ui.NewTesterWith(func() { b.View(ui.Current()) }, 1280, 820, opaque)
+		t.Cleanup(tb.Close)
 		tb.Frame()
 		if b.Sidebar.Selected != preview.Big || !slices.Equal(b.Panel.Tabs, first) || !b.PanelOpen {
 			t.Fatalf("relaunched %q: tabs %v, open %v", b.Sidebar.Selected, b.Panel.Tabs, b.PanelOpen)
 		}
 		b.Sidebar.Selected = themeChat
+		b.Notify()
 		tb.Frame()
 		if !slices.Equal(b.Panel.Tabs, second) || !b.PanelOpen {
 			t.Fatalf("relaunched second: tabs %v, open %v", b.Panel.Tabs, b.PanelOpen)
@@ -652,17 +673,20 @@ func TestSidebarToggleAndPrefs(t *testing.T) {
 		legacy := New(preview.Load())
 		legacy.Sidebar.Selected = themeChat
 		legacy.SetPrefs(old)
-		tl := ui.NewTesterWith(legacy.View, 1280, 820, opaque)
+		tl := ui.NewTesterWith(func() { legacy.View(ui.Current()) }, 1280, 820, opaque)
+		t.Cleanup(tl.Close)
 		tl.Frame()
 		if !slices.Equal(legacy.Panel.Tabs, first) || !legacy.PanelOpen || len(legacy.ConversationTabs(preview.Big)) != 0 {
 			t.Fatalf("an old file's tabs %v, open %v", legacy.Panel.Tabs, legacy.PanelOpen)
 		}
 		// A draft that becomes its session keeps its panel, shown or not.
 		a.ReplaceConversationID(themeChat, "session/created")
+		a.Notify()
 		if !slices.Equal(a.ConversationTabs("session/created"), second) || len(a.ConversationTabs(themeChat)) != 0 {
 			t.Fatalf("the created session's tabs %v", a.ConversationTabs("session/created"))
 		}
 		a.ReplaceConversationID(preview.Big, "session/shown")
+		a.Notify()
 		tt.Frame()
 		if !slices.Equal(a.Panel.Tabs, first) || !slices.Equal(a.ConversationTabs("session/shown"), first) {
 			t.Fatalf("the shown session's tabs %v", a.Panel.Tabs)
@@ -807,6 +831,7 @@ func TestKnowledgeViewer(t *testing.T) {
 			link = ""
 		}
 	}
+	a.Notify()
 	tt.Frame()
 	tt.Frame()
 	if !tt.HasText("docs/shell/frame.md") {
@@ -880,8 +905,10 @@ func TestMoreDragShowsInsertionLine(t *testing.T) {
 	// Off the rail, so their names are the popover's rows alone.
 	for _, id := range []string{"page:activity", "page:files", "page:git", "page:bot", "page:scheduled_tasks", "page:reminders", "page:usage", "page:settings_plugins"} {
 		a.unpinned[id] = true
+		a.Notify()
 	}
 	a.more = true
+	a.Notify()
 	tt.Frame()
 	tt.Advance(time.Second) // the popover's entrance
 	tt.Frame()
@@ -906,12 +933,12 @@ func TestMoreDragShowsInsertionLine(t *testing.T) {
 		t.Fatal("a line shows before any drag")
 	}
 	px, py := activity.X+12, center(activity)
-	tt.Press(px, py)
+	tt.Press(ui.Point{X: px, Y: py}, 0)
 	tt.Frame()
 	// Down to the lower half of Files, then right, so the copy following
 	// the pointer leaves the row's start uncovered.
 	for _, step := range [][2]float32{{px, py + 8}, {px, center(files) + 10}, {px + 160, center(files) + 10}} {
-		tt.Move(step[0], step[1])
+		tt.MoveTo(ui.Point{X: step[0], Y: step[1]})
 		tt.Frame()
 	}
 	tt.Frame()
@@ -922,7 +949,7 @@ func TestMoreDragShowsInsertionLine(t *testing.T) {
 	if dark(gap(activity, files)) || dark(gap(scheduled, reminders)) {
 		t.Error("a line shows away from the pointer")
 	}
-	tt.Release(px+160, center(files)+10)
+	tt.Release(ui.Point{X: px + 160, Y: center(files) + 10})
 	tt.Frame()
 	tt.Frame()
 	want := []string{"page:conversation", "page:files", "page:activity", "page:git", "page:bot", "page:scheduled_tasks", "page:reminders", "page:usage", "page:settings_plugins"}
@@ -937,11 +964,12 @@ func TestHeaderClearsTrafficLights(t *testing.T) {
 	a, tt := newTester(t)
 	tt.SetTitleBar(ui.TitleBar{Height: 28, Left: 70})
 	a.NavOpen = false
+	a.Notify()
 	for range 3 {
 		tt.Advance(time.Second)
 		tt.Frame()
 	}
-	b, ok := tt.Access(i18n.In("en", "sidebar_toggle"))
+	b, ok := tt.AccessNamed(i18n.In("en", "sidebar_toggle"))
 	if !ok || b.Bounds.X < trafficLights {
 		t.Fatalf("the sidebar toggle starts at %v under the lights", b.Bounds)
 	}
@@ -951,7 +979,7 @@ func TestHeaderClearsTrafficLights(t *testing.T) {
 	}
 	tt.SetTitleBar(ui.TitleBar{})
 	tt.Frame()
-	full, ok := tt.Access(i18n.In("en", "sidebar_toggle"))
+	full, ok := tt.AccessNamed(i18n.In("en", "sidebar_toggle"))
 	if !ok || !layoutNear(b.Bounds.X-full.Bounds.X, trafficLights-12) {
 		t.Errorf("unexpected full screen inset: %v -> %v", b.Bounds, full.Bounds)
 	}
@@ -1079,7 +1107,7 @@ func testHeaderSplit(t *testing.T) {
 	}
 	end := func(r ui.Rect) float32 { return r.X + r.W }
 	// below reports a control named name under the band, right of x.
-	below := func(role ui.Role, name string, x float32) bool {
+	below := func(role ui.AccessRole, name string, x float32) bool {
 		for _, info := range tt.AccessAll() {
 			if b := info.Bounds; info.Role == role && info.Name == name && b.W > 0 && b.Y >= HeaderHeight && b.X >= x {
 				return true
@@ -1109,6 +1137,7 @@ func testHeaderSplit(t *testing.T) {
 			setRuns(a, running)
 			for _, open := range []bool{false, true} {
 				a.PanelOpen = open
+				a.Notify()
 				still(tt)
 				split = 1280 - cardGap - a.PanelWidth
 				name := fmt.Sprintf("inset %v, running %v, open %v", inset, running, open)
@@ -1161,12 +1190,14 @@ func testHeaderSplit(t *testing.T) {
 	setRuns(a, true)
 	// The divider follows the middle of the gutter when resized.
 	a.PanelOpen, a.PanelWidth = true, 480
+	a.Notify()
 	still(tt)
 	split = 1280 - cardGap - a.PanelWidth
 	if line, col := headerLine(tt, split-cardGap/2), paneEdgeAt(tt, split); line != split-cardGap/2 || col != split {
 		t.Errorf("resized: the band has divider %v, the card starts at %v, want %v", line, col, split)
 	}
 	a.PanelWidth = PanelWidth
+	a.Notify()
 	still(tt)
 	split = 1280 - cardGap - a.PanelWidth
 	// The panel tabs and their menus share the window header.
@@ -1174,8 +1205,10 @@ func testHeaderSplit(t *testing.T) {
 	still(tt)
 	for _, k := range []panel.Kind{panel.History, panel.Browser, panel.Terminal, panel.Documents} {
 		a.Panel.Open(k)
+		a.Notify()
 	}
 	a.Panel.Show(a.Panel.Tabs[0])
+	a.Notify()
 	still(tt)
 	shot(t, tt, "en-conversation-panel-open")
 	var tabs []ui.Rect
@@ -1211,7 +1244,7 @@ func testHeaderSplit(t *testing.T) {
 	}
 	// A panel tab chosen in the header takes ⌘W, and its close button closes it.
 	n := len(a.Panel.Tabs)
-	tt.ClickAt(tabs[1].X+12, tabs[1].Y+tabs[1].H/2)
+	tt.ClickAt(ui.Point{X: tabs[1].X + 12, Y: tabs[1].Y + tabs[1].H/2})
 	still(tt)
 	if a.Panel.Active != a.Panel.Tabs[1] {
 		t.Fatalf("the card's tab did not show: %v", a.Panel.Active)
@@ -1232,6 +1265,7 @@ func testHeaderSplit(t *testing.T) {
 	// The host page: its summary column is closed until the toggle opens
 	// it, then the metrics title appears in the right card.
 	a.openHost("remote", false)
+	a.Notify()
 	still(tt)
 	if _, shown := tt.Find(en("metrics_title")); shown || a.Metrics {
 		t.Error("the host page opened with its summary column")
@@ -1255,6 +1289,7 @@ func testHeaderSplit(t *testing.T) {
 	// A page without a right column: the toggle shows disabled.
 	for _, page := range []Page{ActivityPage, SettingsPage, MarketPage} {
 		a.Navigate(page)
+		a.Notify()
 		still(tt)
 		if f := fold(); !f.Disabled || end(f.Bounds) != 1280-HeaderInsets(ui.TitleBar{}) {
 			t.Errorf("page %q with nothing to show: the toggle is %+v", page, f)
@@ -1265,7 +1300,7 @@ func testHeaderSplit(t *testing.T) {
 	card := a.Settings.Packages[0].Name
 	for _, info := range tt.AccessAll() {
 		if b := info.Bounds; info.Role == ui.RoleButton && strings.Contains(info.Name, card) && b.Y >= HeaderHeight && b.W > 100 {
-			tt.ClickAt(b.X+b.W/2, b.Y+b.H/2)
+			tt.ClickAt(ui.Point{X: b.X + b.W/2, Y: b.Y + b.H/2})
 			break
 		}
 	}
@@ -1291,6 +1326,7 @@ func testHeaderSplit(t *testing.T) {
 	// The media models' settings have no details: the toggle stays disabled.
 	a.Settings.Open(settings.Media)
 	a.Navigate(SettingsPage)
+	a.Notify()
 	still(tt)
 	if f := fold(); !f.Disabled || end(f.Bounds) != 1280-HeaderInsets(ui.TitleBar{}) {
 		t.Errorf("the media settings: the toggle is %+v", f)
@@ -1302,21 +1338,24 @@ func testHeaderSplit(t *testing.T) {
 	for _, tab := range slices.Clone(a.Panel.Tabs) {
 		if tab.Kind == panel.Browser {
 			a.Panel.Close(tab)
+			a.Notify()
 		}
 	}
 	a.Panel.Show(panel.Tab{Kind: panel.History})
+	a.Notify()
 	still(tt)
 	a.Panel.TakeOpened()
+	a.Notify()
 	plus, ok = tt.AccessByRole(ui.RoleMenuButton, en("details"))
 	if !ok || !inPanelBand(plus.Bounds, 1280-cardGap-a.PanelWidth) {
 		t.Fatalf("no + in the panel: %+v", plus)
 	}
-	tt.ClickAt(plus.Bounds.X+plus.Bounds.W/2, plus.Bounds.Y+plus.Bounds.H/2)
+	tt.ClickAt(ui.Point{X: plus.Bounds.X + plus.Bounds.W/2, Y: plus.Bounds.Y + plus.Bounds.H/2})
 	still(tt)
 	chosen := false
 	for _, info := range tt.AccessAll() {
 		if b := info.Bounds; info.Name == en(panel.ResourceOf(panel.Browser).Label) && b.W > 0 && (info.Role == ui.RoleMenuItem || info.Role == ui.RoleMenuItemCheckBox || info.Role == ui.RoleMenuItemRadio) {
-			tt.ClickAt(b.X+b.W/2, b.Y+b.H/2)
+			tt.ClickAt(ui.Point{X: b.X + b.W/2, Y: b.Y + b.H/2})
 			chosen = true
 			break
 		}
@@ -1334,23 +1373,28 @@ func headerFrames(t *testing.T) {
 		return
 	}
 	a := NewWithAssembly(preview.Load(), TestHarnessAssembly())
-	tt := ui.NewTesterWith(a.View, 1280, 820, opaque)
-	tt.SetLocale("zh-CN")
+	tt := uitest.New(a.View, 1280, 820, 1, "zh-CN", opaque)
+	t.Cleanup(tt.Close)
 	tt.SetDark(true)
 	a.Mode = theme.System
+	a.Notify()
 	still(tt)
 	shot(t, tt, "conversation-panel-closed")
 	setRuns(a, false)
+	a.Notify()
 	still(tt)
 	shot(t, tt, "conversation-panel-closed-idle")
 	a.PanelOpen = true
+	a.Notify()
 	still(tt)
 	shot(t, tt, "conversation-panel-launcher-idle")
 	setRuns(a, true)
+	a.Notify()
 	tt.Key(ui.Cmd, ui.KeyP)
 	still(tt)
 	for _, k := range []panel.Kind{panel.History, panel.Browser, panel.Terminal} {
 		a.Panel.Open(k)
+		a.Notify()
 	}
 	still(tt)
 	shot(t, tt, "conversation-panel-open")
@@ -1358,32 +1402,39 @@ func headerFrames(t *testing.T) {
 	still(tt)
 	shot(t, tt, "conversation-panel-open-right-inset")
 	a.PanelOpen = false
+	a.Notify()
 	still(tt)
 	shot(t, tt, "conversation-panel-closed-right-inset")
 	tt.SetTitleBar(ui.TitleBar{})
 	a.PanelOpen = true
 	a.Navigate(MarketPage)
+	a.Notify()
 	still(tt)
 	shot(t, tt, "market-nothing-selected")
 	a.Settings.ShowDetails(settings.DetailPlugin, a.Settings.Packages[0].ID)
+	a.Notify()
 	still(tt)
 	still(tt)
 	shot(t, tt, "market-details")
 	a.Navigate(SettingsPage)
 	a.Settings.Section = settings.Plugins
 	a.Settings.ShowDetails(settings.DetailPlugin, a.Settings.Packages[0].ID)
+	a.Notify()
 	still(tt)
 	still(tt)
 	shot(t, tt, "settings-plugins-details")
 	a.Settings.Open(settings.Media)
+	a.Notify()
 	still(tt)
 	shot(t, tt, "settings-media")
 	a.openHost("remote", false)
 	a.Metrics = true
+	a.Notify()
 	still(tt)
 	shot(t, tt, "host-metrics")
 	a.Navigate(ConversationPage)
-	tt.SetSize(RailWidth+NavWidth+MainMin+PanelMin-40, 820)
+	a.Notify()
+	tt.Resize(RailWidth+NavWidth+MainMin+PanelMin-40, 820)
 	still(tt)
 	shot(t, tt, "narrow-window")
 }
@@ -1406,12 +1457,12 @@ func testIconButtons(t *testing.T) {
 	}
 	// One hover fill: the same box, and so the same number of pixels, on
 	// each, and nothing outside it.
-	tt.Move(640, 400)
+	tt.MoveTo(ui.Point{X: 640, Y: 400})
 	tt.Frame()
 	rest := tt.Image()
 	fills := map[string]int{}
 	for name, b := range map[string]ui.Rect{"toggle": toggle.Bounds, "details": details.Bounds} {
-		tt.Move(b.X+b.W/2, b.Y+b.H/2)
+		tt.MoveTo(ui.Point{X: b.X + b.W/2, Y: b.Y + b.H/2})
 		tt.Frame()
 		hovered := tt.Image()
 		fills[name] = changed(rest, hovered, b)
@@ -1432,14 +1483,16 @@ func testIconButtons(t *testing.T) {
 	if d := fills["toggle"] - fills["details"]; d > full/10 || d < -full/10 {
 		t.Errorf("hover fills differ: %v", fills)
 	}
-	tt.Move(640, 400)
+	tt.MoveTo(ui.Point{X: 640, Y: 400})
 	// The host page's metrics toggle is the same button in the same place.
 	a.openHost("remote", false)
+	a.Notify()
 	settle(tt)
 	if metrics, ok := headerButton(tt, i18n.In("en", "details")); !ok || metrics.Bounds != details.Bounds {
 		t.Errorf("the host page's toggle is %v, want %v", metrics.Bounds, details.Bounds)
 	}
 	a.Navigate(ConversationPage)
+	a.Notify()
 	settle(tt)
 	// The rail: every button 36 square in one column, the pinned features
 	// 8 apart from 8 under the band.
@@ -1466,20 +1519,21 @@ func testIconButtons(t *testing.T) {
 	// Too narrow for the panel beside the conversation, the details toggle
 	// cannot act: it is disabled, not a dimmed button that takes clicks.
 	narrow := New(preview.Load())
-	nt := ui.NewTesterWith(narrow.View, RailWidth+NavWidth+MainMin+PanelMin-40, 820, opaque)
-	nt.SetLocale("en")
+	nt := uitest.New(narrow.View, RailWidth+NavWidth+MainMin+PanelMin-40, 820, 1, "en", opaque)
+	t.Cleanup(nt.Close)
 	nt.Frame()
 	info, ok := headerButton(nt, i18n.In("en", "details"))
 	snapshot(t, nt, "details-disabled")
 	if !ok || !info.Disabled {
 		t.Fatalf("the details toggle without room is %+v", info)
 	}
-	nt.ClickAt(info.Bounds.X+info.Bounds.W/2, info.Bounds.Y+info.Bounds.H/2)
+	nt.ClickAt(ui.Point{X: info.Bounds.X + info.Bounds.W/2, Y: info.Bounds.Y + info.Bounds.H/2})
 	nt.Frame()
 	if narrow.PanelOpen {
 		t.Error("a disabled details toggle opened the panel")
 	}
 	narrow.NavOpen = false
+	narrow.Notify()
 	settle(nt)
 	if info, _ := headerButton(nt, i18n.In("en", "details")); info.Disabled {
 		t.Error("the details toggle stays disabled with room for the panel")

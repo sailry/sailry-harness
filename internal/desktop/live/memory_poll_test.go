@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package live
 
 import (
@@ -14,6 +12,7 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/host"
 	"github.com/sailry/sailry-harness/internal/desktop/settings"
 	"github.com/sailry/sailry-harness/internal/desktop/shell"
+	"github.com/sailry/sailry-harness/internal/desktop/uitest"
 	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
 	"github.com/sailry/sailry-harness/internal/link"
 	"github.com/sailry/sailry-harness/internal/protocol"
@@ -28,6 +27,7 @@ type memoryPollRead struct {
 type memoryPollTransport struct {
 	conversationTestTransport
 	reads []*memoryPollRead
+	view  *ui.Context
 }
 
 func (source *memoryPollTransport) Dispatch(ctx context.Context, request protocol.Request) (link.Admission, error) {
@@ -76,20 +76,18 @@ func memoryPollFixture(t *testing.T, observe ...func(*ui.Context)) (*Runtime, *m
 	r.App.Page, r.App.Settings.Section = shell.SettingsPage, settings.Experimental
 	// Exercise only the sampler and queued projections. A one-pixel frame
 	// never starts the process-wide raster workers outside this test bubble.
-	tester := ui.NewTesterWith(func(c *ui.Context) {
-		r.mu.Lock()
-		queue := r.queue
-		r.queue = nil
-		r.mu.Unlock()
-		for _, apply := range queue {
-			apply(c)
-		}
-		r.memoryMapFrame(c)
+	tester := uitest.New(func(c *ui.Context) {
+		source.view = c
 		for _, inspect := range observe {
 			inspect(c)
 		}
-	}, 1, 1, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true, ReduceTransparency: true}})
-	tester.SetLocale("en")
+		ui.OnFrame(func(ui.Frame) bool {
+			drainRuntimeQueue(r, c)
+			r.memoryMapFrame(c)
+			return true
+		})
+	}, 1, 1, 1, "en", ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true, ReduceTransparency: true}})
+	t.Cleanup(tester.Close)
 	settle := func() {
 		for range 3 {
 			synctest.Wait()
@@ -131,16 +129,29 @@ func TestPluginMemoryPolling(t *testing.T) {
 			if _, ok := reads[0].request.Command.Data.(protocol.CommandReadPluginMemoryPayload); !ok {
 				t.Fatalf("diagnostic command payload = %T", reads[0].request.Command.Data)
 			}
-			reads[0].completion <- memoryPollResponse(window.Now(), 1024)
+			// Advance ends with a 16 ms frame. Stop exactly one nanosecond
+			// before the deadline, then sample on the timer at the deadline.
+			beforePoll := func() {
+				window.Advance(r.pluginMemory.next.Sub(source.view.Now()) - 16*time.Millisecond - time.Nanosecond)
+				synctest.Wait()
+				if left := r.pluginMemory.next.Sub(source.view.Now()); left != time.Nanosecond {
+					t.Fatalf("time until next poll = %v", left)
+				}
+			}
+			atPoll := func() {
+				source.view.After(time.Nanosecond, func() { r.memoryMapFrame(source.view) })
+				window.Advance(time.Nanosecond)
+				settle()
+			}
+			reads[0].completion <- memoryPollResponse(source.view.Now(), 1024)
+
 			settle()
 			assertMemoryPollValue(t, r, 1024)
-			window.Advance(pluginMemoryInterval - time.Nanosecond)
-			settle()
+			beforePoll()
 			if got := len(source.captured()); got != 1 {
 				t.Fatalf("read repeated before five seconds: %d", got)
 			}
-			window.Advance(time.Nanosecond)
-			settle()
+			atPoll()
 			if got := len(source.captured()); got != 2 {
 				t.Fatalf("read count at five seconds = %d, want 2", got)
 			}
@@ -150,16 +161,14 @@ func TestPluginMemoryPolling(t *testing.T) {
 			if len(reads) != 2 || r.pluginMemory == nil || !r.pluginMemory.pending {
 				t.Fatalf("a pending read overlapped: reads %d, state %+v", len(reads), r.pluginMemory)
 			}
-			reads[1].completion <- memoryPollResponse(window.Now(), 2048)
+			reads[1].completion <- memoryPollResponse(source.view.Now(), 2048)
 			settle()
 			assertMemoryPollValue(t, r, 2048)
-			window.Advance(pluginMemoryInterval - time.Nanosecond)
-			settle()
+			beforePoll()
 			if got := len(source.captured()); got != 2 {
 				t.Fatalf("settling a held read caused an early refresh: %d", got)
 			}
-			window.Advance(time.Nanosecond)
-			settle()
+			atPoll()
 			if got := len(source.captured()); got != 3 {
 				t.Fatalf("sampling did not resume at its next interval: %d", got)
 			}
@@ -169,7 +178,7 @@ func TestPluginMemoryPolling(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			r, source, window, settle := memoryPollFixture(t)
 			settle()
-			source.captured()[0].completion <- memoryPollResponse(window.Now(), 1024)
+			source.captured()[0].completion <- memoryPollResponse(source.view.Now(), 1024)
 			settle()
 			assertMemoryPollValue(t, r, 1024)
 			window.Advance(pluginMemoryInterval)
@@ -183,7 +192,7 @@ func TestPluginMemoryPolling(t *testing.T) {
 			if reads[1].ctx.Err() != context.Canceled || r.pluginMemory != nil || r.App.Settings.Model.Memory != nil {
 				t.Fatal("leaving Experimental retained its request or diagnostic values")
 			}
-			reads[1].completion <- memoryPollResponse(window.Now(), 99*1024)
+			reads[1].completion <- memoryPollResponse(source.view.Now(), 99*1024)
 			window.Advance(6 * pluginMemoryInterval)
 			settle()
 			if len(source.captured()) != 2 || r.pluginMemory != nil || r.App.Settings.Model.Memory != nil {
@@ -195,17 +204,17 @@ func TestPluginMemoryPolling(t *testing.T) {
 			if len(reads) != 3 || r.pluginMemory == nil || r.pluginMemory.backend != nil {
 				t.Fatal("reopening reused the retired page's snapshot")
 			}
-			reads[2].completion <- memoryPollResponse(window.Now(), 2048)
+			reads[2].completion <- memoryPollResponse(source.view.Now(), 2048)
 			settle()
 			assertMemoryPollValue(t, r, 2048)
 		})
 	})
 	t.Run("queued completion cannot affect a new page lifetime", func(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
-			r, source, window, settle := memoryPollFixture(t)
+			r, source, _, settle := memoryPollFixture(t)
 			settle()
 			old := r.pluginMemory
-			source.captured()[0].completion <- memoryPollResponse(window.Now(), 99*1024)
+			source.captured()[0].completion <- memoryPollResponse(source.view.Now(), 99*1024)
 			// The transport has completed, but its UI callback has not run.
 			synctest.Wait()
 			r.mu.Lock()
@@ -224,7 +233,7 @@ func TestPluginMemoryPolling(t *testing.T) {
 			if len(reads) != 2 || r.pluginMemory == nil || r.pluginMemory == old || r.pluginMemory.backend != nil || old.backend != nil {
 				t.Fatal("a queued result revived or mutated its retired diagnostic state")
 			}
-			reads[1].completion <- memoryPollResponse(window.Now(), 4096)
+			reads[1].completion <- memoryPollResponse(source.view.Now(), 4096)
 			settle()
 			assertMemoryPollValue(t, r, 4096)
 			if old.backend != nil {
@@ -239,7 +248,7 @@ func TestPluginMemoryPolling(t *testing.T) {
 				r, source, _, settle := memoryPollFixture(t, func(c *ui.Context) {
 					// Inspect the actual toast queue without drawing its items or
 					// starting raster workers in this synctest bubble.
-					ui.ToastViewportBase(c, func(_ ui.Element, toasts []ui.Toast) { toasted = toasted || len(toasts) != 0 })
+					ui.ToastViewportBase(func(ui.Element) {}, func(ui.ToastParts) { toasted = true })
 				})
 				settle()
 				old := r.pluginMemory

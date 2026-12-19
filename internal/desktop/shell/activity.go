@@ -1,10 +1,9 @@
-//go:build !mygo1
-
 package shell
 
 import (
 	"fmt"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/icons"
@@ -30,7 +29,7 @@ func (l lane) key() string {
 
 // look is the lane's status tone and its color, and the progress glyph that
 // marks it in lists.
-func (l lane) look(p *theme.Palette) (tone kit.Tone, glyph *ui.SVG, color ui.Color) {
+func (l lane) look(p *theme.Palette) (tone kit.Tone, glyph *ui.SVG, color style.Color) {
 	switch l {
 	case laneWaiting:
 		return kit.Caution, icons.ProgressWaiting, p.Warning
@@ -74,10 +73,10 @@ func (a *App) strip(c *ui.Context, plan stripPlan) {
 		return
 	}
 	slots, groups, lanes := plan.slots, plan.groups, plan.lanes
-	ui.Row(c.Key("strip")).Gap(laneGap).Shrink(0).Children(func() {
+	ui.Row().Key("strip").Style(style.Gap(laneGap), style.Shrink(0)).Children(func() {
 		for _, l := range lanes {
 			list := groups[l]
-			ui.Row(c.Key(int(l))).Gap(stripGap).Shrink(0).Children(func() {
+			ui.Row().Key(int(l)).Style(style.Gap(stripGap), style.Shrink(0)).Children(func() {
 				shown := list
 				if len(list) > slots {
 					shown = list[:slots-1]
@@ -128,7 +127,7 @@ func (a *App) planStrip(c *ui.Context, room float32) stripPlan {
 	}
 	// Chats without a project show too, their preview naming none.
 	add(source.Unassigned)
-	w, _ := c.Size()
+	w := c.Size().Get().Width
 	slots := 3
 	if w < 480 {
 		// Keep the header's tools reachable in a narrow window.
@@ -172,18 +171,18 @@ func (a *App) planStrip(c *ui.Context, room float32) stripPlan {
 func (a *App) avatar(c *ui.Context, cv *preview.Conversation, l lane) {
 	p := theme.Of(c)
 	title := sidebar.Title(c, cv)
-	b := ui.ButtonBase(c.Key(sidebar.RowKey(cv))).Label(title+" · "+i18n.T(c, l.key())).Size(28, 28).Radius(p.Radius).Center().Shrink(0).Cursor(ui.CursorPointer)
+	b := ui.ButtonBase().Key(sidebar.RowKey(cv)).Label(title+" · "+i18n.T(c, l.key())).Style(style.Size(28), style.Radius(p.Radius), style.Align(style.Center), style.Justify(style.Center), style.Shrink(0), style.Cursor(style.CursorPointer))
 	b.Children(func() {
 		tone, _, color := l.look(p)
 		if l == laneRunning {
 			kit.Agent(c, cv.ID, kit.AgentColor(c, cv.ID), true, 20)
 			return
 		}
-		ui.Box(c).Size(20, 20).Shrink(0).Children(func() {
+		ui.Box().Style(style.Size(20), style.Shrink(0)).Children(func() {
 			kit.Agent(c, cv.ID, color, false, 20)
-			kit.StatusRing(c, tone, p.Background).Absolute().Right(0).Bottom(0)
+			kit.StatusRing(c, tone, p.Background).Style(style.Position(style.Absolute), style.Right(0), style.Bottom(0))
 		})
-	}).OnClick(func() { a.OpenConversation(cv.ID) })
+	}).OnClick(a.action(func() { a.OpenConversation(cv.ID) }))
 	a.preview(c, b, cv)
 }
 
@@ -197,45 +196,41 @@ func (a *App) overflow(c *ui.Context, l lane, list []*preview.Conversation, rest
 		color = p.Foreground.Alpha(0.9)
 	}
 	name := i18n.T(c, l.key())
-	holder := ui.Box(c.Key("more")).Size(28, 28).Shrink(0)
-	open := ui.Local(holder, "open", func() bool { return false })
-	holder.Children(func() {
-		b := ui.ButtonBase(c.Key("button")).Label(fmt.Sprintf("%s · +%d", name, rest)).Size(28, 28).
-			Radius(p.Radius).Center().Cursor(ui.CursorPointer).OnClick(func() { *open = !*open })
-		b.HasPopup(ui.PopupDialog).Expanded(*open)
+	open := ui.NewSignal(false)
+	size := c.Size()
+	ui.Box().Key("more").Style(style.Size(28), style.Shrink(0)).Children(func() {
+		b := ui.ButtonBase().Key("button").Label(fmt.Sprintf("%s · +%d", name, rest)).Style(style.Size(28), style.Radius(p.Radius), style.Align(style.Center), style.Justify(style.Center), style.Cursor(style.CursorPointer)).OnClick(func() { open.Set(!open.Peek()) })
+		b.HasPopup(ui.PopupDialog).Expanded(open)
 		kit.Tooltip(c, b, name)
 		b.Children(func() {
-			ui.Textf(c, "+%d", rest).FontSize(kit.CaptionFont).TextColor(color)
+			ui.Textf("+%d", rest).Style(style.FontSize(kit.CaptionFont), style.TextColor(color))
 		})
-		_, h := c.Size()
-		panel := kit.Popover(c, b, open, func() {
-			ui.Scroll(c.Key("list")).MaxHeight(min(320, h-96)).Gap(4).Children(func() {
+		kit.Popover(c, b, open, func(panel ui.Element) {
+			panel.Style(style.Width(300))
+			ui.ScrollView().Key("list").Style(style.MaxHeight(func() float32 { return min(320, size.Get().Height-96) }), style.Gap(4)).Children(func() {
 				for _, cv := range list {
 					a.overflowRow(c, cv, l, open)
 				}
 			})
-		})
-		if panel != (ui.Element{}) {
-			panel.AttachTo(b, ui.AnchorBottomEnd, ui.AnchorTopEnd).Margin(4, 0, 0, 0).Width(300)
-		}
+		}, ui.Placement{Side: ui.SideBottom, Align: style.End, Offset: 4})
 	})
 }
 
 // overflowRow is a session in a +N popover: a ghost row with its 16 DIP
 // agent mark, its title and the lane's 16 DIP progress glyph.
-func (a *App) overflowRow(c *ui.Context, cv *preview.Conversation, l lane, open *bool) {
+func (a *App) overflowRow(c *ui.Context, cv *preview.Conversation, l lane, open *ui.Signal[bool]) {
 	p := theme.Of(c)
 	_, glyph, color := l.look(p)
 	title := sidebar.Title(c, cv)
-	row := kit.Ghost(c.Key(sidebar.RowKey(cv)), title+" · "+i18n.T(c, l.key()), false).Height(36).PaddingX(8).Gap(8).Shrink(0).Justify(ui.Start)
+	row := kit.Ghost(c, title+" · "+i18n.T(c, l.key()), false).Key(sidebar.RowKey(cv)).Style(style.Height(36), style.PaddingX(8), style.Gap(8), style.Shrink(0), style.Justify(style.Start))
 	row.Children(func() {
 		kit.Agent(c, cv.ID, kit.AgentColor(c, cv.ID), false, 16)
-		ui.Text(c, title).FontSize(kit.RowFont).SingleLine().Grow(1).Shrink(1).MinWidth(0)
-		ui.Icon(c, glyph).FontSize(16).TextColor(color).Shrink(0)
-	}).OnClick(func() {
-		*open = false
+		ui.Text(title).Style(style.FontSize(kit.RowFont), style.SingleLine(true), style.Grow(1), style.Shrink(1), style.MinWidth(0))
+		ui.Icon(glyph).Style(style.FontSize(16), style.TextColor(color), style.Shrink(0))
+	}).OnClick(a.action(func() {
+		open.Set(false)
 		a.OpenConversation(cv.ID)
-	})
+	}))
 	a.preview(c, row, cv)
 }
 
@@ -247,7 +242,5 @@ func (a *App) preview(c *ui.Context, anchor ui.Element, cv *preview.Conversation
 	if pr := a.Data.ProjectHolding(cv); pr != nil {
 		project = pr.Name
 	}
-	kit.SessionCard(c, anchor, kit.Session{Title: sidebar.Title(c, cv), Project: project}, false, kit.Bottom, func(card ui.Element) {
-		card.AttachTo(anchor, ui.AnchorBottomEnd, ui.AnchorTopEnd).Margin(12, 0, 0, 0)
-	})
+	kit.SessionCard(c, anchor, kit.Session{Title: sidebar.Title(c, cv), Project: project}, false, kit.Bottom, nil)
 }

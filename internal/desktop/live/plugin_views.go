@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package live
 
 import (
@@ -44,18 +42,22 @@ type pluginViewFailure struct {
 }
 
 type pluginViewState struct {
-	accounts     []*pluginRailAccount
-	mounts       map[pluginMountKey]*pluginMountedView
-	registries   map[pluginScopeKey]*pluginContributionOwner
-	drafts       map[string]*viewmodel.Conversation
-	navigation   map[string]pluginNavigationEntry
-	settings     map[settings.Section]pluginSettingsEntry
-	schemas      map[settings.Section]*pluginSchemaSettings
-	failures     map[pluginMountKey]pluginViewFailure
-	icons        map[string]*ui.SVG
-	iconFailures map[string]bool
-	generation   uint64
-	closed       bool
+	overlays                                 *ui.Signal[uint64]
+	accounts                                 []*pluginRailAccount
+	published                                *pluginMountedView
+	drawNavigation, drawHeading, drawDetails func(*ui.Context)
+	slots                                    *ui.Signal[uint64]
+	mounts                                   map[pluginMountKey]*pluginMountedView
+	registries                               map[pluginScopeKey]*pluginContributionOwner
+	drafts                                   map[string]*viewmodel.Conversation
+	navigation                               map[string]pluginNavigationEntry
+	settings                                 map[settings.Section]pluginSettingsEntry
+	schemas                                  map[settings.Section]*pluginSchemaSettings
+	failures                                 map[pluginMountKey]pluginViewFailure
+	icons                                    map[string]*ui.SVG
+	iconFailures                             map[string]bool
+	generation                               uint64
+	closed                                   bool
 	// locale is the window's resolved catalog, which package text follows.
 	locale string
 	// remounts are the bundles of the usage pages the Demo mode switch
@@ -192,6 +194,8 @@ type pluginMountedView struct {
 	failureTitle    string
 	reported        bool
 	seen            bool
+	visits          int
+	prompts         func(*ui.Context)
 	disconnected    bool
 	mountedAt       time.Time
 	providerWarmed  bool
@@ -286,7 +290,8 @@ func (r *Runtime) pluginViewsFrame(view *ui.Context) {
 	state.locale = i18n.Match(view.Locale())
 	r.ensureWarmProviderSlot()
 	for _, owner := range state.registries {
-		owner.seen = false
+		owner.menu = false
+		owner.seen = owner.visits > 0 || owner.scope.Surface.Kind == "provider" && providerSlotShown(r.providerSettingsScope(), owner.owner, r.App.Settings.DemoMode || r.App.DemoOn())
 		if !rootPluginRegistryCurrent(r, owner) {
 			r.closePluginRegistry(owner)
 			continue
@@ -315,7 +320,6 @@ func (r *Runtime) pluginViewsFrame(view *ui.Context) {
 		}
 	}
 	for key, mounted := range state.mounts {
-		mounted.seen = false
 		if !mounted.owner.controller.Connected() {
 			r.disconnectPluginView(mounted)
 		} else if mounted.disconnected {
@@ -483,7 +487,6 @@ func (r *Runtime) ensurePluginView(view *ui.Context, owner *Runtime, info protoc
 	}
 	if mounted := root.pluginViews.mounts[key]; mounted != nil {
 		if mounted.owner == owner && root.pluginViewCurrent(mounted) {
-			mounted.seen = true
 			return mounted
 		}
 		root.dropPluginView(mounted, true)
@@ -497,7 +500,7 @@ func (r *Runtime) ensurePluginView(view *ui.Context, owner *Runtime, info protoc
 	mounted := &pluginMountedView{
 		key: key, owner: owner, info: info, scope: scope, locale: root.packageLocale(),
 		generation: root.pluginViews.generation, ctx: ctx, cancel: cancel, registry: registry,
-		loading: true, seen: true,
+		loading: true,
 	}
 	root.pluginViews.mounts[key] = mounted
 	if registry != nil && info.Extension != nil {
@@ -602,7 +605,7 @@ func (r *Runtime) mountPluginView(view *ui.Context, mounted *pluginMountedView, 
 	if mounted.key.role == accountMenuRole {
 		presentation = accountMenuRole
 	}
-	native := mounted.owner.pluginNativeBinding(mounted.ctx, mounted.scope, presentation)
+	native := mounted.owner.pluginNativeResourceBinding(mounted.ctx, mounted.scope, presentation, nil, func(state *pluginNativeState) { mounted.prompts = state.mountPrompts })
 	if native == nil {
 		r.failPluginView(view, mounted, errors.New("plugin native services are unavailable"), "plugin_initialization_failed")
 		return
@@ -616,13 +619,22 @@ func (r *Runtime) mountPluginView(view *ui.Context, mounted *pluginMountedView, 
 		_, err := decodePluginHeader(content)
 		if err == nil && mounted.headerBody != string(content) {
 			mounted.headerBody = string(content)
-			root.wake()
+			root.App.Notify()
 		}
 		return err
 	}
 	if mounted.key.role == "navigation" {
-		native.Details = func(render func(*ui.Context) error) { mounted.details = render }
-		native.Navigation = func(render func(*ui.Context) error) { mounted.navigation = render }
+
+		publish := func() {
+			if signal := root.pluginViews.slots; signal != nil {
+				signal.Set(signal.Peek() + 1)
+			}
+			if mounted.seen && root.App.Page == shell.PluginPage && root.pluginNavigationRetained(mounted) {
+				root.showPluginDetails(mounted)
+			}
+		}
+		native.Details = func(render func(*ui.Context) error) { mounted.details = render; publish() }
+		native.Navigation = func(render func(*ui.Context) error) { mounted.navigation = render; publish() }
 		mounted.workspaceLayout = native.WorkspaceLayout
 		mounted.detailsHeading = native.DetailsHeading
 	}
@@ -735,6 +747,7 @@ func (r *Runtime) dropPluginView(mounted *pluginMountedView, forget bool) {
 	mounted.bundle = nil
 	mounted.demoFrame = nil
 	mounted.components = nil
+	mounted.prompts = nil
 	mounted.headerFilters, mounted.headerBody, mounted.headerOverflow = nil, "", false
 	mounted.details, mounted.navigation, mounted.detailsHeading, mounted.workspaceLayout = nil, nil, nil, nil
 	mounted.projectedWorkspace = desktopplugins.WorkspaceLayout{}
@@ -803,17 +816,76 @@ func (r *Runtime) failPluginView(view *ui.Context, mounted *pluginMountedView, f
 	kit.Error(view, i18n.T(view, title), failure.Error())
 }
 
+// The runtime owns script updates. Only replacing or completing a bundle
+// changes this branch; model notifications do not rebuild its native children.
+type pluginPresentation struct {
+	view            *pluginMountedView
+	loaded          *desktopplugins.Mounted
+	failed, offline bool
+}
+
+func pluginPresentationOf(m *pluginMountedView) pluginPresentation {
+	if m == nil {
+		return pluginPresentation{}
+	}
+	return pluginPresentation{m, m.mounted, m.failure != nil, m.disconnected}
+}
+
+// Do not restart a retiring branch when the shell has already selected a
+// different route but has not yet disposed its previous children.
+func (r *Runtime) pluginViewRequested(key pluginMountKey, ref protocol.PluginReference) bool {
+	switch key.role {
+	case accountMenuRole:
+		a := r.pluginViews.railAccount(ref)
+		return a != nil && a.open
+	case "navigation":
+		return r.pluginViews.navigation[r.App.PluginFeature()].scope.Package == ref
+	case "settings":
+		return r.App.Page == shell.SettingsPage && r.pluginViews.settings[r.App.Settings.Section].scope.Package == ref
+	}
+	return false
+}
+
+func (r *Runtime) presentPluginView(view *ui.Context, owner *Runtime, info protocol.PluginInfo, scope protocol.PluginContext, role string, draw func(*pluginMountedView)) {
+	key := pluginMountKey{scope: pluginScopeIdentity(owner.controller.Target(), scope), role: role, name: info.Summary.Name}
+	r.ensurePluginView(view, owner, info, scope, role, nil)
+	ui.DynamicOn(func() pluginPresentation {
+		r.App.Observe()
+		return pluginPresentationOf(r.pluginViews.mounts[key])
+	}, func(p pluginPresentation) {
+		if p.view == nil && !r.pluginViews.closed && owner.controller.Connected() && r.pluginViewRequested(key, scope.Package) {
+			// A retry or a reconnect can discard the mount without changing the route.
+			if m := r.ensurePluginView(view, owner, info, scope, role, nil); m != nil {
+				r.App.Notify()
+				return
+			}
+		}
+		draw(p.view)
+	})
+}
+
 func (r *Runtime) renderMountedPlugin(view *ui.Context, mounted *pluginMountedView) bool {
 	if mounted == nil || !r.pluginViewCurrent(mounted) {
 		return false
 	}
+	mounted.visits++
 	mounted.seen = true
+	ui.OnCleanup(func() {
+		mounted.visits--
+		mounted.seen = mounted.visits > 0
+		if !mounted.seen && mounted.key.role == "contribution" {
+			r.pluginViews.updateOverlays()
+		}
+	})
 	if mounted.mounted == nil {
 		// A mount takes a few frames; a spinner would only flash. A failed
 		// view draws nothing either: its toast reports the failure.
 		return false
 	}
-	_, err := mounted.mounted.Render(view.Key(mounted.generation))
+	if mounted.prompts != nil {
+		mounted.prompts(view)
+	}
+	_, err := mounted.mounted.Render(view)
 	if err != nil {
 		r.failPluginView(view, mounted, err, "plugin_callback_failed")
 		return false

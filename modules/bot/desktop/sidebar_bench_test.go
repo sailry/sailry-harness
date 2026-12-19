@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package botdesktop
 
 import (
@@ -39,7 +37,8 @@ func BenchmarkBotSidebarSections(b *testing.B) {
 			p.selectedKey = p.contacts[0].Key
 			cat := i18n.New(Locales)
 			measured := false
-			ui.NewTester(func(c *ui.Context) {
+			tt := ui.NewTester(func() {
+				c := ui.Current()
 				if measured {
 					return
 				}
@@ -55,7 +54,9 @@ func BenchmarkBotSidebarSections(b *testing.B) {
 					}
 					p.sidebarSections(c)
 				}
-			}, 400, 300).Frame()
+			}, 400, 300)
+			defer tt.Close()
+			tt.Frame()
 		})
 	}
 }

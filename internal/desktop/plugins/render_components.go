@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package plugins
 
 import (
@@ -8,6 +6,7 @@ import (
 	"strconv"
 	"time"
 
+	sty "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 	"github.com/sailry/sailry-harness/internal/desktop/icons"
@@ -65,17 +64,17 @@ func (mounted *Mounted) renderTabs(context *ui.Context, element *NativeElement, 
 	identifier := mounted.widgetID(element)
 	selected := mounted.selectors[identifier]
 	if selected == nil {
-		selected = new(int)
+		selected = ui.NewSignal(0)
 		mounted.selectors[identifier] = selected
 	}
-	*selected = int(runtimeFloat(properties["selected_index"]))
+	selected.Set(int(runtimeFloat(properties["selected_index"])))
 	var result ui.Element
 	if runtimeString(properties["variant"]) == "segmented" {
 		result = kit.Segmented(context, mounted.widgetKey(element), selected, labels, kit.SegmentedProps{})
 	} else {
-		result = ui.Tabs(context, selected, labels...)
+		result = ui.Tabs(selected, labels...).Element
 	}
-	result.OnChange(func() { mounted.emitValue(element, "on_change", *selected) })
+	result.OnChange(func() { mounted.emitValue(element, "on_change", selected.Peek()) })
 	return result, nil
 }
 
@@ -83,20 +82,20 @@ func (mounted *Mounted) renderRadioGroup(context *ui.Context, element *NativeEle
 	identifier := mounted.widgetID(element)
 	selected := mounted.selectors[identifier]
 	if selected == nil {
-		selected = new(int)
+		selected = ui.NewSignal(0)
 		mounted.selectors[identifier] = selected
 	}
-	*selected = int(runtimeFloat(properties["selected_index"]))
+	selected.Set(int(runtimeFloat(properties["selected_index"])))
 	var renderErr error
-	result := ui.RadioGroup(context, func() {
+	result := ui.RadioGroup(func() {
 		for index, child := range element.Children {
 			if child.Export != "Radio" {
 				renderErr = fmt.Errorf("RadioGroup accepts only Radio children")
 				return
 			}
 			properties := runtimeProperties(child)
-			item := ui.Radio(context.Key(mounted.widgetKey(child)), selected, index, runtimeString(properties["label"]))
-			item.OnChange(func() { mounted.emitValue(element, "on_change", *selected) })
+			item := ui.Radio(selected, index, runtimeString(properties["label"])).Key(mounted.widgetKey(child))
+			item.OnChange(func() { mounted.emitValue(element, "on_change", selected.Peek()) })
 			if err := mounted.applyStyles(context, item, child); err != nil {
 				renderErr = err
 				return
@@ -104,9 +103,9 @@ func (mounted *Mounted) renderRadioGroup(context *ui.Context, element *NativeEle
 		}
 	})
 	if element.Export == "HorizontalRadioGroup" {
-		result.Row()
+		result.Style(sty.Direction(sty.Horizontal))
 	} else {
-		result.Column()
+		result.Style(sty.Direction(sty.Vertical))
 	}
 	return result, renderErr
 }
@@ -116,21 +115,21 @@ func (mounted *Mounted) renderField(context *ui.Context, element *NativeElement,
 	if runtimeBool(properties["required"]) && label != "" {
 		label += " *"
 	}
-	result := ui.Column(context).Gap(6)
+	result := ui.Column().Style(sty.Gap(6))
 	result.Children(func() {
 		if label != "" {
-			ui.Text(context, label).FontSize(kit.RowFont)
+			ui.Text(label).Style(sty.FontSize(kit.RowFont))
 		}
 		children()
 		if description := runtimeString(properties["description"]); description != "" {
-			ui.Text(context, description).FontSize(kit.CaptionFont).TextColor(theme.Of(context).MutedForeground)
+			ui.Text(description).Style(sty.FontSize(kit.CaptionFont), sty.TextColor(theme.Of(context).MutedForeground))
 		}
 	})
 	return result, nil
 }
 
 func (mounted *Mounted) renderStatusBar(context *ui.Context, element *NativeElement, children func()) (ui.Element, error) {
-	result := ui.Row(context).AlignItems(ui.Center)
+	result := ui.Row().Style(sty.Align(sty.Center))
 	var renderErr error
 	slot := func(name string) {
 		for _, child := range element.Slots[name] {
@@ -141,14 +140,14 @@ func (mounted *Mounted) renderStatusBar(context *ui.Context, element *NativeElem
 	}
 	result.Children(func() {
 		slot("left_content")
-		ui.Row(context).Grow(1).MinWidth(0).Children(children)
+		ui.Row().Style(sty.Grow(1), sty.MinWidth(0)).Children(children)
 		slot("right_content")
 	})
 	return result, renderErr
 }
 
 func (mounted *Mounted) renderCollapsible(context *ui.Context, element *NativeElement, properties map[string]any, children func()) (ui.Element, error) {
-	result := ui.Column(context)
+	result := ui.Column()
 	open := runtimeBool(properties["open"])
 	var renderErr error
 	result.Children(func() {
@@ -157,14 +156,14 @@ func (mounted *Mounted) renderCollapsible(context *ui.Context, element *NativeEl
 		if open {
 			target = 1
 		}
-		progress := result.Animate("reveal", target, 200*time.Millisecond)
-		if !open && progress == 0 {
+		progress := mounted.animate(element, "reveal", target, ui.Animation{Duration: 200 * time.Millisecond, Ease: ui.EaseOut})
+		if !open && progress.Peek() == 0 {
 			return
 		}
-		panel := ui.Column(context).Shrink(0)
+		panel := ui.Column().Style(sty.Shrink(0))
 		var content ui.Element
 		panel.Children(func() {
-			content = ui.Column(context).Shrink(0).Children(func() {
+			content = ui.Column().Style(sty.Shrink(0)).Children(func() {
 				for _, child := range element.Slots["content"] {
 					if _, err := mounted.renderElement(context, child); err != nil && renderErr == nil {
 						renderErr = err
@@ -172,15 +171,15 @@ func (mounted *Mounted) renderCollapsible(context *ui.Context, element *NativeEl
 				}
 			})
 		})
-		if progress < 1 {
-			panel.ClipY().Height(progress * content.Bounds().H)
+		if progress.Peek() < 1 || !open {
+			panel.Style(sty.Overflow(sty.ClipY), sty.Height(func() float32 { return progress.Get() * content.Size().Get().Height }))
 		}
 	})
 	return result, renderErr
 }
 
 func (mounted *Mounted) renderAccordion(context *ui.Context, element *NativeElement, properties map[string]any) (ui.Element, error) {
-	open := make([]*bool, len(element.Children))
+	open := make([]*ui.Signal[bool], len(element.Children))
 	for index, child := range element.Children {
 		if child.Export != "AccordionItem" {
 			return ui.Element{}, fmt.Errorf("Accordion accepts only AccordionItem children")
@@ -188,21 +187,21 @@ func (mounted *Mounted) renderAccordion(context *ui.Context, element *NativeElem
 		identifier := mounted.widgetID(child)
 		value := mounted.toggles[identifier]
 		if value == nil {
-			value = new(bool)
+			value = ui.NewSignal(false)
 			mounted.toggles[identifier] = value
 		}
-		*value = runtimeBool(runtimeProperties(child)["open"])
+		value.Set(runtimeBool(runtimeProperties(child)["open"]))
 		open[index] = value
 	}
-	parts := ui.AccordionBase(context)
+	parts := ui.AccordionBase()
 	result := parts.Root
 	if properties["bordered"] != false {
-		result.Border(1, theme.Of(context).Border)
+		result.Style(sty.BorderWidth(1), sty.BorderColor(theme.Of(context).Border))
 	}
 	var renderErr error
 	result.Children(func() {
 		for index, child := range element.Children {
-			item := ui.Column(context.Key(mounted.widgetKey(child)))
+			item := ui.Column().Key(mounted.widgetKey(child))
 			item.Children(func() {
 				section := parts.Item(open[index])
 				section.Trigger.Disabled(runtimeBool(runtimeProperties(child)["disabled"]))
@@ -214,22 +213,22 @@ func (mounted *Mounted) renderAccordion(context *ui.Context, element *NativeElem
 					}
 				})
 				section.Trigger.OnChange(func() {
-					if *open[index] && !runtimeBool(properties["multiple"]) {
+					if open[index].Peek() && !runtimeBool(properties["multiple"]) {
 						for other, value := range open {
 							if other != index {
-								*value = false
+								value.Set(false)
 							}
 						}
 					}
 					indices := []int{}
 					for index, value := range open {
-						if *value {
+						if value.Peek() {
 							indices = append(indices, index)
 						}
 					}
 					mounted.emitValue(element, "on_toggle", indices)
 				})
-				section.Panel(func() {
+				section.Panel(func(ui.Element) {
 					for _, nested := range child.Children {
 						if _, err := mounted.renderElement(context, nested); err != nil && renderErr == nil {
 							renderErr = err
@@ -261,14 +260,14 @@ func (mounted *Mounted) renderPagination(context *ui.Context, element *NativeEle
 	if value := int(runtimeFloat(properties["visible_pages"])); value > 0 {
 		visible = min(value, maxVisiblePages)
 	}
-	result := ui.Row(context).Gap(4)
+	result := ui.Row().Style(sty.Gap(4))
 	result.Children(func() {
 		previous := kit.IconButton(context, icons.ChevronLeft, "", 28, false).Disabled(current <= 1)
 		previous.OnClick(func() { mounted.emitValue(element, "on_change", max(1, current-1)) })
 		if !runtimeBool(properties["compact"]) {
 			start := max(1, min(current-visible/2, total-visible+1))
 			for page := start; page <= total && page < start+visible; page++ {
-				button := kit.Ghost(context.Key(page), strconv.Itoa(page), page == current)
+				button := kit.Ghost(context, strconv.Itoa(page), page == current).Key(page)
 				button.OnClick(func() { mounted.emitValue(element, "on_change", page) })
 			}
 		}
@@ -285,29 +284,26 @@ func (mounted *Mounted) renderDiff(context *ui.Context, element *NativeElement, 
 	if err != nil {
 		return ui.Element{}, err
 	}
-	result := ui.Column(context).MinWidth(0).MinHeight(0)
+	result := ui.Column().Style(sty.MinWidth(0), sty.MinHeight(0))
 	result.Children(func() {
 		for index, file := range files {
-			box := ui.Column(context.Key(index)).FillWidth().MinHeight(0)
+			box := ui.Column().Key(index).Style(sty.Width(sty.Fill), sty.MinHeight(0))
 			box.Children(func() {
 				if properties["header_visible"] != false {
 					name := file.NewName
 					if name == "" {
 						name = file.OldName
 					}
-					ui.Text(context, name).FontSize(kit.CaptionFont).TextColor(theme.Of(context).MutedForeground)
+					ui.Text(name).Style(sty.FontSize(kit.CaptionFont), sty.TextColor(theme.Of(context).MutedForeground))
 				}
-				diff := *ui.Local(box, "patch", func() *editor.DiffState {
-					value := &editor.DiffState{Layout: editor.DiffUnified, Indicators: editor.DiffClassic, FitContent: true}
-					value.SetPatch(file)
-					return value
-				})
+				diff := &editor.DiffState{Layout: editor.DiffUnified, Indicators: editor.DiffClassic, FitContent: true}
+				diff.SetPatch(file)
 				if runtimeString(state["mode"]) == "split" {
 					diff.Layout = editor.DiffSplit
 				} else {
 					diff.Layout = editor.DiffUnified
 				}
-				leaf := editor.DiffView(context, diff).FillWidth()
+				leaf := editor.DiffView(diff).Style(sty.Width(sty.Fill))
 				if index == 0 {
 					element.Focus = func() bool {
 						leaf.Focus()

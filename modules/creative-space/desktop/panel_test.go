@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package desktop
 
 import (
@@ -105,15 +103,20 @@ func testCreativePanel(t *testing.T, entry string) {
 	f := newPanelApp(t, node, project)
 	app, calls := f.App, f.calls
 	app.OpenConversation(cv.ID)
+	app.Notify()
 	app.PanelOpen = true
+	app.Notify()
 	app.PanelWidth = 440
+	app.Notify()
 	app.Mode = theme.Dark
+	app.Notify()
 	dir := os.Getenv("SAILRY_UI_SHOTS")
 	scale := uitest.Scale
 	if dir != "" {
 		scale = 1
 	}
-	tt := uitest.New(func(c *ui.Context) { app.SyncNativePages(); app.View(c) }, 1536, 810, scale, "zh-CN", uitest.Quiet)
+	tt := uitest.New(app.View, 1536, 810, scale, "zh-CN", uitest.Quiet)
+	t.Cleanup(tt.Close)
 	tt.Frame()
 	tt.Frame()
 	shot := func(name string) {
@@ -168,6 +171,7 @@ func testCreativePanel(t *testing.T, entry string) {
 	}
 	req.Canvas.Revision = 1
 	app.Panel.Open(panelKind)
+	app.Notify()
 	reply(model.Result{Canvas: req.Canvas})
 	next("list")
 	reply(model.Result{Canvases: []model.Summary{req.Canvas.Summary()}})
@@ -184,6 +188,7 @@ func testCreativePanel(t *testing.T, entry string) {
 	}
 	for _, mode := range []theme.Mode{theme.Dark, theme.Light} {
 		app.Mode = mode
+		app.Notify()
 		tt.Frame()
 		tt.Frame()
 		if mode == theme.Dark {
@@ -196,6 +201,7 @@ func testCreativePanel(t *testing.T, entry string) {
 		}
 	}
 	app.PanelWidth = 280
+	app.Notify()
 	tt.Frame()
 	tt.Frame()
 	shot("compact")
@@ -214,8 +220,9 @@ func testCreativePanel(t *testing.T, entry string) {
 		if stage.W == 0 {
 			t.Fatal("missing canvas stage")
 		}
-		for range 2 {
-			tt.ClickAt(stage.X+stage.W-6, stage.Y+stage.H-6)
+		for i := range 2 {
+			tt.PressButton(ui.Point{X: stage.X + stage.W - 6, Y: stage.Y + stage.H - 6}, 0, i+1)
+			tt.ReleaseButton(ui.Point{X: stage.X + stage.W - 6, Y: stage.Y + stage.H - 6}, 0)
 			tt.Frame()
 		}
 	} else {
@@ -238,7 +245,7 @@ func testCreativePanel(t *testing.T, entry string) {
 			t.Fatal("missing composer", field, tt.Texts())
 		}
 		b := field.Bounds
-		tt.ClickAt(b.X+b.W/2, b.Y+b.H/2)
+		tt.ClickAt(ui.Point{X: b.X + b.W/2, Y: b.Y + b.H/2})
 		tt.Frame()
 		tt.Type("聊天草稿")
 		tt.Frame()
@@ -275,6 +282,7 @@ func testCreativePanel(t *testing.T, entry string) {
 		}
 		w.current.closeTab(tab)
 		app.Panel.Open(panelKind)
+		app.Notify()
 		next("list")
 		reply(model.Result{Canvases: []model.Summary{saved.Summary()}})
 		next("read")
@@ -290,10 +298,14 @@ func testCreativePanel(t *testing.T, entry string) {
 		t.Fatal("escape committed an annotation")
 	}
 	app.PanelWidth = 440
+	app.Notify()
 	app.PanelOpen = false
+	app.Notify()
 	tt.Frame()
 	app.PanelOpen = true
+	app.Notify()
 	app.Panel.Open(panelKind)
+	app.Notify()
 	tt.Frame()
 	next("list")
 	reply(model.Result{Canvases: []model.Summary{req.Canvas.Summary()}})
@@ -303,6 +315,7 @@ func testCreativePanel(t *testing.T, entry string) {
 	p := w.current
 	p.drop(p.active)
 	app.Panel.Open(panelKind)
+	app.Notify()
 	next("list")
 	reply(model.Result{Canvases: []model.Summary{req.Canvas.Summary()}})
 	next("read")
@@ -312,11 +325,14 @@ func testCreativePanel(t *testing.T, entry string) {
 	}
 	p.drop(p.active)
 	app.Panel.Open(panelKind)
+	app.Notify()
 	next("list")
 	app.PanelOpen = false
+	app.Notify()
 	tt.Frame()
 	reply(model.Result{})
 	app.PanelOpen = true
+	app.Notify()
 	tt.Frame()
 	next("list")
 	reply(model.Result{})

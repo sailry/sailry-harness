@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package live
 
 import (
@@ -9,6 +7,7 @@ import (
 	"slices"
 	"sync"
 
+	sty "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/plugins"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
@@ -16,24 +15,26 @@ import (
 )
 
 type pluginNativeState struct {
-	runtime       *Runtime
-	scope         protocol.PluginContext
-	presentation  string
-	native        *plugins.NativeBinding
-	mu            sync.Mutex
-	palette       *theme.Palette
-	themeBody     json.RawMessage
-	resource      *attachmentDescriptor
-	artifactViews map[string]*pluginNativeArtifact
-	artifactWatch *pluginNativeArtifactWatch
-	conversations map[string]*pluginNativeConversation
-	toasts        map[string]uint64
-	toastSequence uint64
-	composer      *pluginNativeComposer
+	runtime            *Runtime
+	scope              protocol.PluginContext
+	presentation       string
+	native             *plugins.NativeBinding
+	mu                 sync.Mutex
+	palette            *theme.Palette
+	themeBody          json.RawMessage
+	resource           *attachmentDescriptor
+	artifactViews      map[string]*pluginNativeArtifact
+	artifactWatch      *pluginNativeArtifactWatch
+	conversations      map[string]*pluginNativeConversation
+	conversationVisits map[string]int
+	toasts             map[string]uint64
+	toastSequence      uint64
+	composer           *pluginNativeComposer
 	// assistantTools is the package's calls in the assistants it mounts.
 	assistantTools *pluginNativeAssistantTools
 	providers      *pluginNativeProviders
 	signOut        *pluginProviderSignOut
+	documents      *legacyFileHost
 	// operations are composerOperationsAvailable as of operationsKey.
 	operations    []protocol.ToolOperation
 	operationsKey pluginOperationsKey
@@ -43,7 +44,7 @@ func (r *Runtime) pluginNativeBinding(ctx context.Context, scope protocol.Plugin
 	return r.pluginNativeResourceBinding(ctx, scope, presentation, nil)
 }
 
-func (r *Runtime) pluginNativeResourceBinding(ctx context.Context, scope protocol.PluginContext, presentation string, resource *attachmentDescriptor) *plugins.NativeBinding {
+func (r *Runtime) pluginNativeResourceBinding(ctx context.Context, scope protocol.PluginContext, presentation string, resource *attachmentDescriptor, receive ...func(*pluginNativeState)) *plugins.NativeBinding {
 	if resource != nil {
 		captured := *resource
 		if captured.artifact != nil {
@@ -98,7 +99,6 @@ func (r *Runtime) pluginNativeResourceBinding(ctx context.Context, scope protoco
 		state.setPalette(theme.Of(view))
 		state.refreshComposer()
 		state.refreshProviders()
-		state.confirmProviderSignOut(view)
 		state.refreshAssistantTools()
 	}
 	state.locationOperations()
@@ -108,6 +108,11 @@ func (r *Runtime) pluginNativeResourceBinding(ctx context.Context, scope protoco
 		state.palette, state.themeBody = nil, nil
 		state.mu.Unlock()
 		state.releaseConversations()
+		for _, artifact := range state.artifactViews {
+			if artifact.cancel != nil {
+				artifact.cancel()
+			}
+		}
 		clear(state.artifactViews)
 	}
 	binding.Components = []plugins.NativeComponent{
@@ -115,6 +120,9 @@ func (r *Runtime) pluginNativeResourceBinding(ctx context.Context, scope protoco
 		{Module: "sailry/artifacts", Export: "ArtifactSurface", Render: state.renderArtifact},
 	}
 	state.legacyFileOperations()
+	for _, ready := range receive {
+		ready(state)
+	}
 	context.AfterFunc(binding.Context, func() {
 		state.mu.Lock()
 		toasts := make([]string, 0, len(state.toasts))
@@ -279,7 +287,7 @@ func pluginNativeProps(element plugins.NativeElement) (string, map[string]json.R
 }
 
 func pluginNativeAppearance(palette *theme.Palette) protocol.TerminalAppearance {
-	color := func(value ui.Color) protocol.TerminalRgb {
+	color := func(value sty.Color) protocol.TerminalRgb {
 		return protocol.TerminalRgb{Red: value.R, Green: value.G, Blue: value.B}
 	}
 	value := protocol.TerminalAppearance{
@@ -289,7 +297,7 @@ func pluginNativeAppearance(palette *theme.Palette) protocol.TerminalAppearance 
 	if palette.Dark {
 		value.ColorScheme = protocol.TerminalColorSchemeDark
 	}
-	for index, entry := range []ui.Color{
+	for index, entry := range []sty.Color{
 		palette.Background, palette.Danger, palette.Green, palette.Yellow,
 		palette.Blue, palette.Magenta, palette.Info, palette.Foreground,
 		palette.MutedForeground, palette.Danger, palette.Green, palette.Yellow,
@@ -298,4 +306,35 @@ func pluginNativeAppearance(palette *theme.Palette) protocol.TerminalAppearance 
 		value.Palette[index] = color(entry)
 	}
 	return value
+}
+
+// Prompts belong to a presentation, not to a model refresh. Kit invalidates
+// the answer callback with the request's owner.
+func (state *pluginNativeState) mountPrompts(view *ui.Context) {
+	app := state.runtime.localRuntime().App
+	ui.Watch(func() *pluginProviderSignOut { app.Observe(); return state.signOut }, func(prompt, _ *pluginProviderSignOut) {
+		if prompt == nil {
+			return
+		}
+		state.confirmProviderSignOut(view)
+		ui.OnCleanup(func() {
+			if state.signOut == prompt {
+				state.signOut = nil
+			}
+		})
+	})
+	if host := state.documents; host != nil {
+		ui.Watch(func() *legacyDocumentClose { app.Observe(); return host.documents.closing }, func(closing, _ *legacyDocumentClose) {
+			if closing == nil {
+				return
+			}
+			host.renderDocumentClose(view)
+			ui.OnCleanup(func() {
+				if host.documents.closing == closing {
+					host.documents.closing = nil
+					closing.result <- false
+				}
+			})
+		})
+	}
 }

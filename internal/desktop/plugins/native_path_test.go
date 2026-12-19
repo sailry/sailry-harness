@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package plugins
 
 import (
@@ -7,6 +5,7 @@ import (
 	"math"
 	"testing"
 
+	sty "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
 )
@@ -14,12 +13,15 @@ import (
 func TestPathBar(t *testing.T) {
 	t.Run("segments emit indices and disable together", func(t *testing.T) {
 		native := NewNativeBinding(t.Context())
-		disabled := false
+		disabled := ui.NewSignal(false)
 		var failure error
-		tester := ui.NewTester(func(view *ui.Context) {
+		tester := ui.NewTester(func() {
+			view := ui.Current()
 			theme.Apply(view, "", theme.Light)
-			props, _ := json.Marshal([]any{"path", map[string]any{"segments": []string{"/", "home", "project"}, "disabled": disabled}})
-			_, failure = native.renderPath(view, NativeElement{ID: 1, Module: "sailry/ui", Export: "PathBar", Props: props}, nil, nil)
+			ui.DynamicOn(disabled.Get, func(disabled bool) {
+				props, _ := json.Marshal([]any{"path", map[string]any{"segments": []string{"/", "home", "project"}, "disabled": disabled}})
+				_, failure = native.renderPath(view, NativeElement{ID: 1, Module: "sailry/ui", Export: "PathBar", Props: props}, nil, nil)
+			})
 		}, 400, 80)
 		tester.Frame()
 		for index, label := range []string{"/", "home", "project"} {
@@ -39,14 +41,14 @@ func TestPathBar(t *testing.T) {
 				t.Fatalf("segment %d emitted no event", index)
 			}
 		}
-		disabled = true
+		disabled.Set(true)
 		tester.Frame()
 		for _, label := range []string{"/", "home", "project"} {
 			info, exists := tester.AccessByRole(ui.RoleButton, label)
 			if !exists || !info.Disabled {
 				t.Fatalf("disabled segment %q: %+v", label, info)
 			}
-			tester.ClickAt(info.Bounds.X+info.Bounds.W/2, info.Bounds.Y+info.Bounds.H/2)
+			tester.ClickAt(ui.Point{X: info.Bounds.X + info.Bounds.W/2, Y: info.Bounds.Y + info.Bounds.H/2})
 		}
 		select {
 		case body := <-native.queue("control", 32).events:
@@ -60,9 +62,10 @@ func TestPathBar(t *testing.T) {
 	t.Run("long labels stay inside the path", func(t *testing.T) {
 		native := NewNativeBinding(t.Context())
 		var failure error
-		tester := ui.NewTester(func(view *ui.Context) {
+		tester := ui.NewTester(func() {
+			view := ui.Current()
 			theme.Apply(view, "", theme.Light)
-			ui.Column(view).Width(240).Children(func() {
+			ui.Column().Style(sty.Width(240)).Children(func() {
 				_, failure = native.renderPath(view, NativeElement{ID: 1, Module: "sailry/ui", Export: "PathBar",
 					Props: json.RawMessage(`["path",{"segments":["/","a-very-long-home-directory-name","another-long-project-directory","current-directory-with-a-long-name"]}]`)}, nil, nil)
 			})

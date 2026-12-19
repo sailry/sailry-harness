@@ -1,11 +1,10 @@
-//go:build !mygo1
-
 package conversation_test
 
 import (
 	"slices"
 	"testing"
 
+	st "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/conversation"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
@@ -44,9 +43,10 @@ func TestFileReferencesRetainNavigation(t *testing.T) {
 				{Kind: conversation.TextBlock, Text: row.markdown},
 				{Kind: conversation.FilesBlock, Files: []conversation.File{{ID: "publication/report", Path: "output/report.pdf", Mime: "application/pdf"}}},
 			}}}}
-			tester := ui.NewTester(func(c *ui.Context) {
+			tester := ui.NewTester(func() {
+				c := ui.Current()
 				theme.Apply(c, "", theme.Light)
-				ui.Column(c).Fill().Children(func() { conversation.View(c, state, "owned", turns, nil, fileActions{got: &files}) })
+				ui.Column().Style(st.Size(st.Fill)).Children(func() { conversation.View(c, state, "owned", turns, nil, fileActions{got: &files}) })
 			}, 900, 700)
 			tester.SetLocale("en")
 			tester.Frame()
@@ -60,7 +60,9 @@ func TestFileReferencesRetainNavigation(t *testing.T) {
 				}
 				// A selectable paragraph can have its only link's name. Target
 				// the link's words rather than the paragraph's full-width box.
-				tester.ClickAtWith(modifier, link.Bounds.X+link.Bounds.W/2, link.Bounds.Y+link.Bounds.H/2)
+				tester.HoldModifiers(modifier)
+				tester.ClickAt(link.Bounds.Center())
+				tester.HoldModifiers(0)
 				tester.Frame()
 			}
 			if !slices.Equal(links, []opened{{"owned", row.target, false}, {"owned", row.target, true}}) {
@@ -100,9 +102,10 @@ func TestStandaloneDeliverableLinkIsFileCard(t *testing.T) {
 	turns := []conversation.Turn{{ID: "deliver", Reply: conversation.Reply{Status: conversation.Completed, Blocks: []conversation.Block{
 		{Kind: conversation.TextBlock, Text: "The budget is ready.\n\n[budget.xlsx](output/budget.xlsx)\n\nSee [budget.xlsx](output/budget.xlsx) for totals."},
 	}}}}
-	tester := ui.NewTester(func(c *ui.Context) {
+	tester := ui.NewTester(func() {
+		c := ui.Current()
 		theme.Apply(c, "", theme.Light)
-		ui.Column(c).Fill().Children(func() { conversation.View(c, state, "owned", turns, nil, fileActions{got: &files}) })
+		ui.Column().Style(st.Size(st.Fill)).Children(func() { conversation.View(c, state, "owned", turns, nil, fileActions{got: &files}) })
 	}, 900, 700)
 	tester.SetLocale("en")
 	tester.Frame()

@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package plugins
 
 import (
@@ -35,7 +33,8 @@ export default class extends View {
     .child("Cancelled "+this.cancelled+" Parent "+this.parent);}
 }`, RuntimeBindings{Modules: []HostModule{forms}, Components: components})
 		var renderErr error
-		tester := ui.NewTester(func(view *ui.Context) {
+		tester := ui.NewTester(func() {
+			view := ui.Current()
 			theme.Apply(view, "", theme.Light)
 			_, renderErr = mounted.Render(view)
 		}, 420, 200)
@@ -53,7 +52,7 @@ export default class extends View {
 		tester.Key(ui.Cmd, ui.KeyA)
 		tester.Type("kept")
 		tester.Frame()
-		field, exists := tester.Access("Path editor")
+		field, exists := tester.AccessNamed("Path editor")
 		if !exists || field.Value != "kept" {
 			t.Fatalf("unhandled keys replaced the field's native input: %+v", field)
 		}
@@ -76,7 +75,8 @@ export default class extends View {
     .child("Row "+this.row+" Copies "+this.copies+" Opens "+this.opens+" Parent "+this.parent);}
 }`, RuntimeBindings{})
 		var renderErr error
-		tester := ui.NewTester(func(view *ui.Context) {
+		tester := ui.NewTester(func() {
+			view := ui.Current()
 			theme.Apply(view, "", theme.Light)
 			_, renderErr = mounted.Render(view)
 		}, 500, 220)
@@ -118,7 +118,8 @@ export default class extends View {
 			return json.RawMessage(`null`), nil
 		})}}}})
 		var renderErr error
-		tester := ui.NewTester(func(view *ui.Context) {
+		tester := ui.NewTester(func() {
+			view := ui.Current()
 			theme.Apply(view, "", theme.Light)
 			if !mounted.closed {
 				_, renderErr = mounted.Render(view)

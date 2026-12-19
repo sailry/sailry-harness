@@ -1,10 +1,9 @@
-//go:build !mygo1
-
 package composer
 
 import (
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
 	"github.com/sailry/sailry-harness/internal/desktop/uitest"
@@ -23,19 +22,22 @@ func TestModelPickerChoosesAtAClickedEffort(t *testing.T) {
 	state.layer = layerModels
 	tester := uitest.Fast(func(c *ui.Context) {
 		theme.Apply(c, "", theme.Dark)
-		ui.Column(c).Size(640, 400).Children(func() {
-			if state.layer == layerModels {
-				state.modelPicker(c, ctx, ctx.Models, nil, nil)
-			}
+		ui.Column().Style(s.Width(640), s.Height(400)).Children(func() {
+			ui.Dynamic(func() {
+				state.observe(ToolbarPart)
+				if state.layer == layerModels {
+					state.modelPicker(c, ctx, ctx.Models, nil, nil)
+				}
+			})
 		})
 	}, 640, 400, "en")
 	click := func(name string) {
 		t.Helper()
-		row, ok := tester.Access(name)
+		row, ok := tester.AccessNamed(name)
 		if !ok {
 			t.Fatalf("no %q row: %q", name, tester.Texts())
 		}
-		tester.ClickAt(row.Bounds.X+row.Bounds.W/2, row.Bounds.Y+row.Bounds.H/2)
+		tester.ClickAt(row.Bounds.Center())
 		tester.Frame()
 	}
 
@@ -55,6 +57,7 @@ func TestModelPickerChoosesAtAClickedEffort(t *testing.T) {
 	}
 
 	state.layer = layerModels
+	state.Refresh(ToolbarPart)
 	tester.Frame()
 	click("Gamma")
 	if state.Model != "c" || state.layer != layerMain {
@@ -106,12 +109,15 @@ func TestTeamCardSwitchesExecutionWithoutEditingMember(t *testing.T) {
 	ctx.FixedRecipient.Team = state.Team
 	tester := uitest.Fast(func(c *ui.Context) {
 		theme.Apply(c, "", theme.Dark)
-		ui.Column(c).Size(640, 400).Children(func() {
-			if ctx.Notice != nil {
-				state.modelChip(c, ctx, nil)
-			} else {
-				state.controls(c, ctx, nil)
-			}
+		ui.Column().Style(s.Width(640), s.Height(400)).Children(func() {
+			ui.Dynamic(func() {
+				state.observe(NoticePart)
+				if ctx.Notice != nil {
+					state.modelChip(c, ctx, nil)
+				} else {
+					state.controls(c, ctx, nil)
+				}
+			})
 		})
 	}, 640, 400, "en")
 	if _, ok := tester.AccessByRole(ui.RoleButton, "Squad"); ok {
@@ -119,13 +125,14 @@ func TestTeamCardSwitchesExecutionWithoutEditingMember(t *testing.T) {
 	}
 	ctx.FixedRecipient = FixedRecipient{}
 	ctx.Notice = &TrayNotice{Text: "Unavailable", ActionLabel: "Choose", ModelHint: true, OnAction: state.OpenModelList}
+	state.Refresh(NoticePart)
 	tester.Frame()
 	for _, name := range []string{"Choose", "Squad", "Solo Model"} {
-		row, ok := tester.Access(name)
+		row, ok := tester.AccessNamed(name)
 		if !ok {
 			t.Fatalf("missing %q: %q", name, tester.Texts())
 		}
-		tester.ClickAt(row.Bounds.X+row.Bounds.W/2, row.Bounds.Y+row.Bounds.H/2)
+		tester.ClickAt(row.Bounds.Center())
 		tester.Frame()
 	}
 	if state.Model != "solo" || state.Team != "" || state.member != "" || state.MemberModels != nil || member.Model != "lead" || member.Overridden {
@@ -154,8 +161,8 @@ func TestTeamChipOmitsModelInfo(t *testing.T) {
 	state.Team = "squad"
 	tt := uitest.Fast(func(c *ui.Context) {
 		theme.Apply(c, "", theme.Dark)
-		ui.Row(c).Size(640, 80).Children(func() {
-			state.modelChip(c, ctx, nil)
+		ui.Row().Style(s.Width(640), s.Height(80)).Children(func() {
+			ui.Dynamic(func() { state.observe(ToolbarPart); state.modelChip(c, ctx, nil) })
 		})
 	}, 640, 80, "en")
 	if !tt.HasText("Squad") {
@@ -174,6 +181,7 @@ func TestTeamChipOmitsModelInfo(t *testing.T) {
 	state.MemberModels = map[string]*MemberModel{
 		"lead-bot": {Model: "lead-model", Effort: 1},
 	}
+	state.Refresh(ToolbarPart)
 	tt.Frame()
 	for _, forbidden := range []string{"No models", "Standalone Model", "Lead Model"} {
 		if tt.HasText(forbidden) {

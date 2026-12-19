@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package desktop
 
 import (
@@ -34,26 +32,31 @@ func TestKnowledgeCollections(t *testing.T) {
 		CollectionPause:  func(id string, paused bool) { calls = append(calls, call{id: id, paused: paused}) },
 		CollectionUpdate: func(id string) { calls = append(calls, call{id: id, update: true}) },
 	}
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		i18n.Bind(c, testCatalog)
 		settings.Page(c, m, nil, settings.Look{})
 	}, 900, 700)
+	t.Cleanup(tt.Close)
 	tt.SetLocale("en")
 
 	t.Run("empty, loading and failed collections", func(t *testing.T) {
 		refreshes := 0
 		m.RefreshCollections = func() { refreshes++ }
+		m.Refresh()
 		tt.Frame()
 		if !tt.HasText(en("knowledge_collections_empty")) || !tt.HasText(en("knowledge_collections_hint")) {
 			t.Fatalf("empty host: %q", tt.Texts())
 		}
 		clickButton(t, tt, en("refresh"))
 		m.CollectionsLoading = true
+		m.Refresh()
 		tt.Frame()
 		if _, ok := tt.AccessByRole(ui.RoleButton, en("refresh")); ok || !tt.HasText(en("knowledge_collections_loading")) || tt.HasText(en("knowledge_collections_empty")) {
 			t.Fatalf("loading host: %q", tt.Texts())
 		}
 		m.CollectionsLoading, m.CollectionsFailed = false, true
+		m.Refresh()
 		tt.Frame()
 		if !tt.HasText(en("knowledge_collections_failed")) || tt.HasText(en("knowledge_collections_empty")) {
 			t.Fatalf("failed host: %q", tt.Texts())
@@ -61,6 +64,7 @@ func TestKnowledgeCollections(t *testing.T) {
 		clickButton(t, tt, en("settings_retry"))
 		m.Collections = []viewmodel.KnowledgeCollection{{ID: "notes", Name: "Notes"}}
 		m.CollectionsFailed, m.CollectionsPartial = false, true
+		m.Refresh()
 		tt.Frame()
 		if !tt.HasText(en("knowledge_collections_partial")) || !tt.HasText("Notes") {
 			t.Fatalf("partial catalog: %q", tt.Texts())
@@ -80,6 +84,7 @@ func TestKnowledgeCollections(t *testing.T) {
 			{ID: "d", Name: "Partly", State: viewmodel.KnowledgeReady, Sources: 40, Failed: 2, Reason: "scan.png: OCR failed"},
 			{ID: "e", Name: "Broken", State: viewmodel.KnowledgeFailed, Reason: "worktree is unavailable"},
 		}
+		m.Refresh()
 		tt.Frame()
 		for _, want := range []string{
 			en("knowledge_collections"), "Waiting", en("knowledge_collection_pending"),
@@ -96,10 +101,12 @@ func TestKnowledgeCollections(t *testing.T) {
 
 	t.Run("pause, resume and update name their collection", func(t *testing.T) {
 		m.Collections = []viewmodel.KnowledgeCollection{{ID: "c", Name: "Done", State: viewmodel.KnowledgeReady, Sources: 40}}
+		m.Refresh()
 		tt.Frame()
 		clickButton(t, tt, en("knowledge_pause"))
 		clickButton(t, tt, en("knowledge_update"))
 		m.Collections[0].State = viewmodel.KnowledgePaused
+		m.Refresh()
 		tt.Frame()
 		if !tt.HasText(en("knowledge_collection_paused")) || !findButton(t, tt, en("knowledge_update")).Disabled {
 			t.Fatalf("a paused row: %q", tt.Texts())
@@ -119,6 +126,7 @@ func TestKnowledgeCollections(t *testing.T) {
 	t.Run("a row with an action under way is locked", func(t *testing.T) {
 		calls = nil
 		m.Collections = []viewmodel.KnowledgeCollection{{ID: "c", Name: "Done", State: viewmodel.KnowledgeReady, Busy: true}}
+		m.Refresh()
 		tt.Frame()
 		if !findButton(t, tt, en("knowledge_pause")).Disabled || !findButton(t, tt, en("knowledge_update")).Disabled {
 			t.Fatal("a busy row offers its actions")
@@ -136,14 +144,17 @@ func TestKnowledgeEmbeddingContribution(t *testing.T) {
 	en := func(key string) string { return testCatalog.In("en", key) }
 	s := settings.New()
 	s.Collections = []viewmodel.KnowledgeCollection{{ID: "notes", Name: "Notes", State: viewmodel.KnowledgeReady}}
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		i18n.Bind(c, testCatalog)
 		settings.Page(c, s, nil, settings.Look{})
 	}, 900, 1000)
+	t.Cleanup(tt.Close)
 	tt.SetLocale("en")
 	s.SetNativePages(collections.SettingsPages)
 	s.Open(settings.Knowledge)
 	s.Knowledge.Tab = 1
+	s.Refresh()
 	tt.Frame()
 	if !tt.HasText(en("knowledge_collections")) || tt.HasText(en("knowledge_default_model")) || s.LibraryRequest().Open {
 		t.Fatalf("collection-only page: %q, library: %+v", tt.Texts(), s.LibraryRequest())
@@ -151,6 +162,7 @@ func TestKnowledgeEmbeddingContribution(t *testing.T) {
 
 	s.SetNativePages(embedding.SettingsPages)
 	s.Knowledge.Tab = 0
+	s.Refresh()
 	tt.Frame()
 	model, hasModel := tt.AccessByRole(ui.RoleButton, en("knowledge_default_model"))
 	group, hasGroup := tt.AccessByRole(ui.RoleText, en("knowledge_collections"))
@@ -165,6 +177,7 @@ func TestKnowledgeEmbeddingContribution(t *testing.T) {
 	}
 
 	s.Knowledge.Tab = 1
+	s.Refresh()
 	tt.Frame()
 	if req := s.LibraryRequest(); !req.Open || req.Kind != settings.ModelsEmbedding {
 		t.Fatalf("embedding library request: %+v", req)
@@ -172,6 +185,7 @@ func TestKnowledgeEmbeddingContribution(t *testing.T) {
 	s.Knowledge.Catalog = nil
 	s.LibraryLoad = preview.Fetch{Loaded: true}
 	s.Library = []preview.LibraryModel{{ID: "org/embedder", Kind: settings.ModelsEmbedding, Name: "Embedder", Source: "model_library_huggingface"}}
+	s.Refresh()
 	tt.Frame()
 	clickButton(t, tt, en("knowledge_model_details"))
 	tt.Advance(time.Second)
@@ -180,6 +194,7 @@ func TestKnowledgeEmbeddingContribution(t *testing.T) {
 	}
 
 	s.SetNativePages(collections.SettingsPages)
+	s.Refresh()
 	tt.Frame()
 	tt.Advance(time.Second)
 	if _, open := tt.AccessByRole(ui.RoleTextField, en("model_library_query_prefix")); open || s.LibraryRequest().Open {
@@ -199,6 +214,6 @@ func findButton(t *testing.T, tt *ui.Tester, name string) ui.AccessInfo {
 func clickButton(t *testing.T, tt *ui.Tester, name string) {
 	t.Helper()
 	button := findButton(t, tt, name)
-	tt.ClickAt(button.Bounds.X+button.Bounds.W/2, button.Bounds.Y+button.Bounds.H/2)
+	tt.ClickAt(ui.Point{X: button.Bounds.X + button.Bounds.W/2, Y: button.Bounds.Y + button.Bounds.H/2})
 	tt.Frame()
 }

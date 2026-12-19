@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package acceptance
 
 import (
@@ -297,7 +295,7 @@ func (w *window) copyOutput(text string) error {
 	if !ok || area.W <= 0 || area.H <= 0 {
 		return liveFail("original tool result has no visible text bounds")
 	}
-	w.tester.Move(area.X+8, area.Y+8)
+	w.tester.MoveTo(ui.Point{X: area.X + 8, Y: area.Y + 8})
 	w.tester.Frame()
 	var copy ui.AccessInfo
 	for _, info := range w.tester.AccessAll() {
@@ -312,7 +310,7 @@ func (w *window) copyOutput(text string) error {
 	if copy.Name == "" {
 		return liveFail("expanded tool output has no visible Copy button")
 	}
-	w.tester.ClickAt(copy.Bounds.X+copy.Bounds.W/2, copy.Bounds.Y+copy.Bounds.H/2)
+	w.tester.ClickAt(ui.Point{X: copy.Bounds.X + copy.Bounds.W/2, Y: copy.Bounds.Y + copy.Bounds.H/2})
 	w.tester.Frame()
 	if w.tester.Clipboard() != text {
 		return liveFail("Copy changed the original tool result")
@@ -364,7 +362,9 @@ func fileReferences(w *window) error {
 			// A selectable paragraph can have the same name as its only link.
 			// Click the link's words, not the paragraph's surrounding whitespace.
 			clicked, external = "", false
-			w.tester.ClickAtWith(modifier, link.Bounds.X+link.Bounds.W/2, link.Bounds.Y+link.Bounds.H/2)
+			point := ui.Point{X: link.Bounds.X + link.Bounds.W/2, Y: link.Bounds.Y + link.Bounds.H/2}
+			w.tester.Press(point, modifier)
+			w.tester.Release(point)
 			w.tester.Frame()
 			if clicked != entry.target || external != (modifier&ui.Cmd != 0) {
 				return fmt.Errorf("file reference %q lost its navigation target or modifier", entry.name)

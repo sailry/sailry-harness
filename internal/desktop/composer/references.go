@@ -1,15 +1,12 @@
-//go:build !mygo1
-
 package composer
 
 import (
-	"fmt"
-	"math"
 	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/icons"
@@ -22,7 +19,7 @@ import (
 // matches; Up and Down move, Enter or Tab chooses, Escape closes it until the
 // trigger changes, Backspace on an empty query goes back a page. A chosen
 // reference becomes "@label" in the draft, drawn as a chip (the emphasis
-// color, medium weight) and deleted whole by Backspace; commands put their
+// color, rounded background) and deleted whole by Backspace; commands put their
 // prompt in the draft or choose the mode, the model or the effort.
 
 // refState is the pickers' state.
@@ -32,11 +29,17 @@ type refState struct {
 	dismissed trigger
 	path      []Reference // the pages entered, innermost last
 	sel       int
-	// pointer is where the pointer was last seen over a row, in window
-	// DIPs, once pointed: a row takes the selection as the pointer moves,
-	// not while it rests where the picker opened or the rows scroll under it.
-	pointer [2]int
-	pointed bool
+	selection *ui.Signal[int] // Current picker mount, shared by pointer and keyboard navigation.
+	pointer   ui.Point
+	pointed   bool
+	keyMoved  bool
+}
+
+func (st *refState) selectRow(i int) {
+	st.sel = i
+	if st.selection != nil {
+		st.selection.Set(i)
+	}
 }
 
 // trigger is the @ or / being typed: where its marker is in the draft (in
@@ -159,17 +162,34 @@ func (s *State) syncReferences() {
 	}
 }
 
-// chips styles every reference's token in the draft as a chip: Kit's
-// inline token, as MyGo TextRanges (the text area draws no inline
-// elements). Ranges count runes; the draft is scanned in place each frame.
-func (s *State) chips(c *ui.Context, area ui.Element) {
-	if len(s.References) == 0 {
-		return
-	}
-	link := theme.Of(c).LinkInk()
-	s.chipRanges(func(start, end int) {
-		area.TextRanges(ui.TextRange{Start: start, End: end, Color: link, Weight: 500})
+// Native ranges share the editor's rune offsets, wrapping and horizontal
+// padding, so a chip is drawn and hit-tested with the text even while scrolling.
+func (s *State) chips(c *ui.Context, area *ui.TextAreaElement, selection *ui.Signal[[2]int], settled *ui.Signal[uint64]) {
+	area.TextRanges(func() []ui.TextRange {
+		settled.Get()
+		sel := selection.Get()
+		if len(s.References) == 0 {
+			return nil
+		}
+		link := theme.Of(c).LinkInk()
+		var ranges []ui.TextRange
+		s.chipRanges(func(start, end int) {
+			fill, stroke := float32(.12), float32(.22)
+			if sel == [2]int{start, end} {
+				fill, stroke = .24, .55
+			}
+			ranges = append(ranges, ui.TextRange{Start: start, End: end, Color: link, Background: link.Alpha(fill), BorderColor: link.Alpha(stroke), BorderWidth: 1, Radius: 6, PaddingX: 3})
+		})
+		return ranges
 	})
+	area.Style(style.Dynamic(func() style.Attr {
+		sel := selection.Get()
+		settled.Get()
+		if sel[0] < sel[1] && s.hasExactChipSpan(sel[0], sel[1]) {
+			return style.SelectionColor(style.Transparent)
+		}
+		return style.Of()
+	}))
 }
 
 // chipRanges yields the rune range of every reference's token in the draft.
@@ -294,166 +314,6 @@ func runeOffsetToUTF16(s string, runeIdx int) int {
 		count++
 	}
 	return units
-}
-
-// drawInlineChipPills paints rounded pill backgrounds behind @mention chips
-// inside the composer's TextAreaBase. When an exact chip is selected, it hides
-// the native sharp selection rectangle and paints a highlighted rounded pill.
-func (s *State) drawInlineChipPills(c *ui.Context, area ui.Element, selStart, selEnd int) {
-	spans := s.chipOccurrences()
-	if len(spans) == 0 {
-		return
-	}
-	p := theme.Of(c)
-	bounds := area.LayoutBounds()
-	scrolled := bounds.H > 0 && s.draftLines.Height() > bounds.H+2
-	chipSelected := false
-	if selStart < selEnd {
-		for _, sp := range spans {
-			if sp.start == selStart && sp.end == selEnd {
-				chipSelected = true
-				break
-			}
-		}
-	}
-	if chipSelected && !scrolled {
-		area.SelectionColor(ui.Transparent)
-	}
-	draft := s.Draft
-	const padX = float32(4)
-	type relPill struct {
-		rect  ui.Rect
-		start int
-		end   int
-	}
-	type pillCache struct {
-		draft    string
-		contentW float32
-		linesH   float32
-		spanHash uint64
-		pills    []relPill
-	}
-	cache := ui.Local(area, "chip-pills", func() pillCache { return pillCache{} })
-	spanHash := uint64(len(spans))
-	for _, sp := range spans {
-		spanHash = spanHash*1099511628211 ^ uint64(sp.start)
-		spanHash = spanHash*1099511628211 ^ uint64(sp.end)
-	}
-	area.Draw(func(pt *ui.Painter, r ui.Rect) {
-		linesH := s.draftLines.Height()
-		if r.W <= padX*2 || linesH > r.H+2 {
-			return
-		}
-		contentW := r.W - padX*2
-		if cache.draft != draft || cache.contentW != contentW || cache.linesH != linesH || cache.spanHash != spanHash {
-			var built []relPill
-			font := ui.Font{Size: 14, LineHeight: 1.5}
-			paras := strings.Split(draft, "\n")
-			paraStart := 0
-			const pillPadX = float32(3)
-			const minPillGap = float32(3)
-			for pi, para := range paras {
-				paraRunes := utf8.RuneCountInString(para)
-				paraEnd := paraStart + paraRunes
-				var local []chipSpan
-				for _, sp := range spans {
-					if sp.end <= paraStart || sp.start >= paraEnd {
-						continue
-					}
-					local = append(local, sp)
-				}
-				if len(local) > 0 && para != "" {
-					rs := []rune(para)
-					var rich []ui.Span
-					cursor := 0
-					for _, sp := range local {
-						ls := max(sp.start-paraStart, 0)
-						le := min(sp.end-paraStart, paraRunes)
-						if le <= cursor {
-							continue
-						}
-						if ls < cursor {
-							ls = cursor
-						}
-						if ls > cursor {
-							rich = append(rich, ui.Span{Text: string(rs[cursor:ls])})
-						}
-						if le > ls {
-							rich = append(rich, ui.Span{Text: string(rs[ls:le]), Weight: 500})
-						}
-						cursor = le
-					}
-					if cursor < paraRunes {
-						rich = append(rich, ui.Span{Text: string(rs[cursor:])})
-					}
-					layout := ui.ShapeRichText(rich, font, contentW)
-					paraTop := s.draftLines.Top(pi)
-					startIdx := len(built)
-					for _, sp := range local {
-						ls := max(sp.start-paraStart, 0)
-						le := min(sp.end-paraStart, paraRunes)
-						if le <= ls {
-							continue
-						}
-						uStart := runeOffsetToUTF16(para, ls)
-						uEnd := runeOffsetToUTF16(para, le)
-						rects := layout.SelectionRects(ui.TextInputRange{Start: uStart, End: uEnd})
-						for _, sr := range rects {
-							x0 := max(float32(0), padX+sr.X-pillPadX)
-							x1 := min(r.W, padX+sr.X+sr.W+pillPadX)
-							pillRect := ui.Rect{
-								X: x0,
-								Y: paraTop + sr.Y + 1,
-								W: max(x1-x0, 0),
-								H: max(sr.H-2, 0),
-							}
-							if pillRect.W <= 0 || pillRect.H <= 0 {
-								continue
-							}
-							built = append(built, relPill{rect: pillRect, start: sp.start, end: sp.end})
-						}
-					}
-					// Prevent adjacent inline @mention pills on the same line from
-					// overlapping across a single space and keep a clean visual gap.
-					for i := startIdx; i+1 < len(built); i++ {
-						a, b := &built[i].rect, &built[i+1].rect
-						if a.Y+a.H <= b.Y || b.Y+b.H <= a.Y {
-							continue
-						}
-						aRight := a.X + a.W
-						if gap := b.X - aRight; gap < minPillGap {
-							mid := (aRight + b.X) / 2
-							half := minPillGap / 2
-							newARight := max(a.X+2, mid-half)
-							newBLeft := min(b.X+b.W-2, mid+half)
-							a.W = max(newARight-a.X, 0)
-							bRight := b.X + b.W
-							b.X = newBLeft
-							b.W = max(bRight-b.X, 0)
-						}
-					}
-				}
-				paraStart = paraEnd + 1
-			}
-			*cache = pillCache{draft: draft, contentW: contentW, linesH: linesH, spanHash: spanHash, pills: built}
-		}
-		link := p.LinkInk()
-		for _, pill := range cache.pills {
-			rect := ui.Rect{X: r.X + pill.rect.X, Y: r.Y + pill.rect.Y, W: pill.rect.W, H: pill.rect.H}
-			if rect.W <= 0 || rect.H <= 0 {
-				continue
-			}
-			selected := selStart == pill.start && selEnd == pill.end
-			fill := link.Alpha(0.12)
-			stroke := link.Alpha(0.22)
-			if selected {
-				fill = link.Alpha(0.24)
-				stroke = link.Alpha(0.55)
-			}
-			pt.Fill(rect, fill, 6)
-			pt.Stroke(rect, stroke, 6, 1)
-		}
-	})
 }
 
 // deleteChip deletes a whole chip with Backspace at its end or while selected,
@@ -735,7 +595,7 @@ func (s *State) applyTrigger(t trigger) {
 		t = trigger{}
 	}
 	if t.start != st.at.start || t.marker != st.at.marker || t.ok != st.at.ok {
-		st.path, st.sel = nil, 0
+		st.path, st.sel, st.pointed, st.keyMoved = nil, 0, false, false
 		if t.start != st.dismissed.start || t.marker != st.dismissed.marker {
 			st.dismissed = trigger{}
 		}
@@ -748,7 +608,7 @@ func (s *State) applyTrigger(t trigger) {
 }
 
 // trackTrigger follows the trigger at the caret.
-func (s *State) trackTrigger(area ui.Element) {
+func (s *State) trackTrigger(area *ui.TextAreaElement) {
 	selStart, caret := area.TextSelection()
 	if selStart != caret {
 		s.applyTrigger(trigger{})
@@ -800,27 +660,6 @@ func keyCaret(before, after string, selStart, selEnd int) int {
 	return min(max(selEnd-(oldLen-newLen), low), prefix)
 }
 
-// stepSelection tracks single-rune Left/Right caret steps between frames when
-// multiple keys arrive before the next render pass.
-func stepSelection(text string, selStart, selEnd int, key ui.Key) (int, int) {
-	switch key {
-	case ui.KeyLeft:
-		if selStart < selEnd {
-			return selStart, selStart
-		}
-		next := max(0, selStart-1)
-		return next, next
-	case ui.KeyRight:
-		if selStart < selEnd {
-			return selEnd, selEnd
-		}
-		next := min(utf8.RuneCountInString(text), selEnd+1)
-		return next, next
-	}
-	return selStart, selEnd
-}
-
-// replace puts with in place of the trigger, the caret after it.
 func (s *State) replace(with string) {
 	s.syncChipPositions(-1)
 	rs := []rune(s.Draft)
@@ -879,7 +718,7 @@ func (s *State) choose(c *ui.Context, ctx *Context, actions Actions, r Reference
 	}
 	if stale {
 		// The row is no longer available: say so and show the picker's root.
-		s.inFrame(c, func(c *ui.Context) { kit.Toast(c, kit.Failed, i18n.T(c, "reference_stale")) })
+		kit.Toast(c, kit.Failed, i18n.T(c, "reference_stale"))
 		st.path, st.sel = nil, 0
 		return
 	}
@@ -914,19 +753,14 @@ func (s *State) choose(c *ui.Context, ctx *Context, actions Actions, r Reference
 		st.sel = 0
 		return
 	case Prompt:
-		// Enter chooses between frames: the prompt is put in the next one,
-		// in its language.
-		at := s.ref.at
-		s.inFrame(c, func(c *ui.Context) {
-			s.ref.at = at
-			s.replace(i18n.T(c, r.Insert))
-			s.ref.shown, s.ref.at = false, trigger{}
-		})
+		s.replace(i18n.T(c, r.Insert))
+		s.ref.shown, s.ref.at = false, trigger{}
 	case ModeCommand:
 		if !ctx.modeHidden() {
 			for i, m := range Modes {
 				if m.label == r.Insert {
 					s.selectMode(ctx, Mode(i))
+					s.Refresh(ToolbarPart)
 				}
 			}
 		}
@@ -937,12 +771,14 @@ func (s *State) choose(c *ui.Context, ctx *Context, actions Actions, r Reference
 		}
 		if r.Insert != s.Model || !s.nativeLongTask(ctx, s.Chosen(ctx.Models)) {
 			s.Model, s.Effort = r.Insert, float64(defaultEffort(modelOf(ctx, r.Insert)))
+			s.Refresh(ToolbarPart)
 		}
 		s.replace("")
 	case EffortCommand:
 		model := s.Chosen(ctx.Models)
 		if i := slices.Index(efforts(model), r.Insert); i >= 0 && !s.nativeLongTask(ctx, model) {
 			s.Effort = float64(i)
+			s.Refresh(ToolbarPart)
 		}
 		s.replace("")
 	case NewSession:
@@ -1020,6 +856,7 @@ func (s *State) insertEntities(rows []Reference) {
 }
 
 func (s *State) dropEntity(ctx *Context, row Reference) {
+	defer s.Refresh(DraftPart)
 	rows := row.Children
 	if len(rows) == 0 {
 		rows = []Reference{row}
@@ -1085,7 +922,7 @@ func (s *State) chip(c *ui.Context, ctx *Context, r Reference, track bool) bool 
 				continue
 			}
 			if x.isRecipient() && (x.Kind != r.Kind || x.ID != r.ID) {
-				s.inFrame(c, func(c *ui.Context) { kit.Toast(c, kit.Failed, i18n.T(c, "reference_one_recipient")) })
+				kit.Toast(c, kit.Failed, i18n.T(c, "reference_one_recipient"))
 				return false
 			}
 		}
@@ -1232,6 +1069,7 @@ func (s *State) InsertReference(r Reference) bool {
 // begins with prefix (splicing its "@label" chip and trailing space out of
 // Draft while preserving user text and all other chips).
 func (s *State) RemoveReferencesByPrefix(prefix string) bool {
+	defer s.Refresh(DraftPart)
 	if s.pluginEdit.composing || strings.TrimSpace(prefix) == "" {
 		return false
 	}
@@ -1318,10 +1156,9 @@ func (s *State) pickerKey(c *ui.Context, ctx *Context, actions Actions, k ui.Tex
 	switch {
 	case k.Mods != 0:
 		return false
-	case k.Key == ui.KeyDown:
-		st.sel = next(len(rows), st.sel, false)
-	case k.Key == ui.KeyUp:
-		st.sel = next(len(rows), st.sel, true)
+	case k.Key == ui.KeyDown || k.Key == ui.KeyUp:
+		st.keyMoved = true
+		st.selectRow(next(len(rows), st.sel, k.Key == ui.KeyUp))
 	case k.Key == ui.KeyEnter || k.Key == ui.KeyTab:
 		if st.sel < 0 || st.sel >= len(rows) {
 			return k.Key == ui.KeyEnter
@@ -1346,16 +1183,9 @@ func (s *State) pickerKey(c *ui.Context, ctx *Context, actions Actions, k ui.Tex
 // typing goes on in the draft.
 func (s *State) referencePicker(c *ui.Context, ctx *Context, actions Actions, surface ui.Element) {
 	st := &s.ref
-	if s.area != (ui.Element{}) {
-		s.trackTrigger(s.area)
-		s.area = ui.Element{} // this pass's alone
-	}
 	visible := st.shown && !ctx.Readonly
 	opened := visible && !s.referenceVisible
 	s.referenceVisible = visible
-	if opened {
-		st.pointed = false
-	}
 	if opened && s.referencePickerOpen != nil {
 		s.referencePickerOpen()
 	}
@@ -1367,6 +1197,14 @@ func (s *State) referencePicker(c *ui.Context, ctx *Context, actions Actions, su
 	if st.sel >= len(rows) {
 		st.sel = 0
 	}
+	selection := ui.NewSignal(st.sel)
+	st.selection = selection
+	ui.OnCleanup(func() {
+		if st.selection == selection {
+			st.selection = nil
+		}
+	})
+	selected := ui.NewSelector(selection)
 	title := i18n.T(c, "reference_title")
 	switch {
 	case len(st.path) > 0:
@@ -1376,28 +1214,20 @@ func (s *State) referencePicker(c *ui.Context, ctx *Context, actions Actions, su
 	}
 	// As wide as the composer's surface, with no header or footer: the
 	// keys move, choose and go back (Backspace on an empty query).
-	width := surface.LayoutBounds().W
-	if width <= 0 {
-		w, _ := c.Size()
-		width = min(340, w-48)
-	}
-	ui.Overlay(c, func() {
-		kit.Floating(c, ui.Column(c.Key("reference-picker"))).AttachTo(surface, ui.AnchorTopStart, ui.AnchorBottomStart).Margin(0, 0, 4, 0).
-			Width(width).Padding(4).Role(ui.RoleList).Label(title).Children(func() {
+	size := surface.Size()
+	ui.AttachTo(surface, ui.Placement{Side: ui.SideTop, Align: style.Start, Offset: 4}, func(panel ui.Element) {
+		kit.Floating(c, panel).Style(style.Width(func() float32 { return size.Get().Width }), style.Padding(4)).Role(ui.RoleList).Label(title).Children(func() {
 			if len(st.path) > 0 {
-				back := ui.ButtonBase(c.Key("back")).Label(title).FillWidth().Height(28).PaddingX(8).Gap(6).Radius(p.Radius).
-					Justify(ui.Start).AlignItems(ui.Center).Cursor(ui.CursorPointer).TextColor(p.MutedForeground).
-					BorderWidth(0, 0, 1, 0).BorderColor(p.Separator())
-				if back.Hovered() {
-					back.Background(p.Hover).TextColor(p.Foreground)
-				}
+				back := ui.ButtonBase().Label(title).Style(style.Width(style.Fill), style.Height(28), style.Padding(0, 8, 0, 8), style.Gap(6), style.Radius(p.Radius), style.Justify(style.Start), style.Align(style.Center), style.Cursor(style.CursorPointer), style.TextColor(p.MutedForeground), style.BorderColor(p.Separator()), style.BorderWidth(0, 0, 1, 0))
+				back.Style(style.Hover(style.Background(p.Hover), style.TextColor(p.Foreground)))
 				back.Children(func() {
-					ui.Icon(c, icons.ChevronLeft).FontSize(12).Shrink(0)
-					ui.Text(c, title).FontSize(kit.CaptionFont).SingleLine().Ellipsis("…").Grow(1).Shrink(1).MinWidth(0)
+					ui.Icon(icons.ChevronLeft).Style(style.FontSize(12), style.NoShrink(true))
+					ui.Text(title).Style(style.FontSize(kit.CaptionFont), style.SingleLine(true), style.Ellipsis("…"), style.Grow(1), style.Shrink(1), style.MinWidth(0))
 				}).OnClick(func() {
 					st.path = st.path[:len(st.path)-1]
 					st.sel = 0
-					s.focus = true
+					s.Focus()
+					s.Refresh(ReferencesPart)
 				})
 			}
 			h := float32(max(len(rows), 1) * 36)
@@ -1409,30 +1239,29 @@ func (s *State) referencePicker(c *ui.Context, ctx *Context, actions Actions, su
 					}
 				}
 			}
-			list := ui.Scroll(c.Key(len(st.path))).Height(min(h, 320))
+			list := ui.ScrollView().Style(style.Height(min(h, 320)))
 			// An edge fades while rows lie past it, so a row that happens to
 			// end at the bottom does not read as the list's last.
-			scroll := ui.Local(list, "scroll", func() *ui.ScrollState { return &ui.ScrollState{} })
-			list.TrackScroll(*scroll)
-			kit.ScrollFadeMask(list, (*scroll).Y, (*scroll).MaxY, 180, 0.1)
+			scroll := ui.NewScrollState()
+			list.TrackScroll(scroll)
+			ui.Effect(func() { kit.ScrollFadeMask(list, scroll.Y(), scroll.MaxY(), 180, .1) })
 			list.Children(func() {
 				if len(rows) == 0 {
-					ui.Text(c, i18n.T(c, "reference_empty")).FontSize(kit.RowFont).Padding(12).TextColor(p.MutedForeground)
+					ui.Text(i18n.T(c, "reference_empty")).Style(style.FontSize(kit.RowFont), style.Padding(12), style.TextColor(p.MutedForeground))
 					return
 				}
 				for i, r := range rows {
 					if r.Group != "" && (i == 0 || rows[i-1].Group != r.Group) {
 						if i > 0 {
-							ui.Box(c.Key(fmt.Sprintf("group-sep-%d", i))).FillWidth().Height(1).Shrink(0).Margin(4, 8).Background(p.Separator())
+							ui.Box().Style(style.Width(style.Fill), style.Height(1), style.NoShrink(true), style.Margin(4, 8), style.Background(p.Separator()))
 						}
 						heading := r.Group
 						if !r.GroupLiteral {
 							heading = i18n.T(c, r.Group)
 						}
-						ui.Text(c.Key(fmt.Sprintf("group-%d-%s", i, r.Group)), heading).FontSize(kit.CaptionFont).Height(28).Padding(10, 8, 0, 8).
-							SingleLine().TextColor(p.HeadingInk())
+						ui.Text(heading).Style(style.FontSize(kit.CaptionFont), style.Height(28), style.Padding(10, 8, 0, 8), style.SingleLine(true), style.TextColor(p.HeadingInk()))
 					}
-					s.referenceRow(c, ctx, actions, r, i)
+					s.referenceRow(c, ctx, actions, r, i, selected)
 				}
 			})
 		})
@@ -1441,25 +1270,32 @@ func (s *State) referencePicker(c *ui.Context, ctx *Context, actions Actions, su
 
 // referenceRow is the icon, the label, its muted description, a chevron for a
 // page.
-func (s *State) referenceRow(c *ui.Context, ctx *Context, actions Actions, r Reference, i int) {
+func (s *State) referenceRow(c *ui.Context, ctx *Context, actions Actions, r Reference, i int, rows *ui.Selector[int]) {
 	p := theme.Of(c)
-	st := &s.ref
-	selected := i == st.sel
+	selected := func() bool { return rows.Is(i) }
 	name := label(c, r)
-	b := ui.ButtonBase(c.Key(refKey(r))).Label(name).FillWidth().Height(36).PaddingX(8).Gap(8).Radius(p.Radius).Shrink(0).
-		AlignItems(ui.Center).Role(ui.RoleOption).AccessSelected(selected).TabStop(false)
-	if b.Hovered() {
-		x, y, _ := b.PointerPosition()
-		box := b.Bounds()
-		at := [2]int{int(math.Round(float64(box.X + x))), int(math.Round(float64(box.Y + y)))}
-		if st.pointed && at != st.pointer {
-			st.sel = i
+	b := ui.ButtonBase().Label(name).Style(style.Width(style.Fill), style.Height(36), style.Padding(0, 8, 0, 8), style.Gap(8), style.Radius(p.Radius), style.NoShrink(true), style.Align(style.Center)).Role(ui.RoleOption).AccessSelected(selected).TabStop(false)
+	b.OnPointerMove(func(x, y float32) {
+		// A newly opened or scrolled picker can move a row under a stationary
+		// pointer. Only a change in window coordinates takes over from keys.
+		wx, wy := b.LocalToWindow(x, y)
+		at := ui.Point{X: wx, Y: wy}
+		if s.ref.pointed && s.ref.pointer != at || !s.ref.pointed && s.ref.keyMoved {
+			s.ref.selectRow(i)
 		}
-		st.pointer, st.pointed = at, true
-	}
-	if selected {
-		b.Background(p.Hover).TextColor(p.HoverForeground).ScrollIntoView()
-	}
+		s.ref.pointer, s.ref.pointed = at, true
+	})
+	b.Style(style.Dynamic(func() style.Attr {
+		if selected() {
+			return style.Of(style.Background(p.Hover), style.TextColor(p.HoverForeground))
+		}
+		return style.Of()
+	}))
+	ui.Watch(selected, func(active, _ bool) {
+		if active {
+			b.ScrollIntoView(ui.ScrollIntoViewOptions{})
+		}
+	})
 	icon := r.Icon
 	if icon == nil {
 		switch r.Kind {
@@ -1472,32 +1308,33 @@ func (s *State) referenceRow(c *ui.Context, ctx *Context, actions Actions, r Ref
 		}
 	}
 	b.Children(func() {
-		ui.Box(c.Key("lead")).Size(20, 20).Shrink(0).Center().Children(func() {
+		ui.Box().Style(style.Width(20), style.Height(20), style.NoShrink(true), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
 			switch {
 			case r.Kind == TeamReference:
 				kit.SquadAvatar(c, r.ID, r.Members, 20)
 			case r.Kind == Agent:
 				kit.RoleAvatar(c, r.ID, r.Avatar, 20)
 			case r.DotColor.A > 0:
-				ui.Box(c.Key("dot")).Size(7, 7).Shrink(0).Radius(999).Background(r.DotColor)
+				ui.Box().Style(style.Width(7), style.Height(7), style.NoShrink(true), style.Radius(999), style.Background(r.DotColor))
 			default:
-				ui.Icon(c, icon).FontSize(16).Shrink(0).TextColor(p.MutedForeground)
+				ui.Icon(icon).Style(style.FontSize(16), style.NoShrink(true), style.TextColor(p.MutedForeground))
 			}
 		})
-		ui.Text(c, name).FontSize(kit.RowFont).SingleLine().Shrink(0).MaxWidth(240).Ellipsis("…")
+		ui.Text(name).Style(style.FontSize(kit.RowFont), style.SingleLine(true), style.NoShrink(true), style.MaxWidth(240), style.Ellipsis("…"))
 		if d := description(c, r); d != "" {
-			ui.Text(c, d).FontSize(kit.CaptionFont).SingleLine().Ellipsis("…").Grow(1).Shrink(1).MinWidth(0).TextColor(p.Description())
+			ui.Text(d).Style(style.FontSize(kit.CaptionFont), style.SingleLine(true), style.Ellipsis("…"), style.Grow(1), style.Shrink(1), style.MinWidth(0), style.TextColor(p.Description()))
 		} else {
-			ui.Spacer(c)
+			ui.Spacer()
 		}
 		if r.Badge != "" {
-			kit.Badge(c.Key("badge"), r.Badge, kit.Neutral)
+			kit.Badge(c, r.Badge, kit.Neutral)
 		}
 		if r.Kind == Page || (r.Kind == Folder && r.Insert == "") {
-			ui.Icon(c, icons.ChevronRight).FontSize(12).Shrink(0).TextColor(p.MutedForeground)
+			ui.Icon(icons.ChevronRight).Style(style.FontSize(12), style.NoShrink(true), style.TextColor(p.MutedForeground))
 		}
 	}).OnClick(func() {
 		s.choose(c, ctx, actions, r)
-		s.focus = true
+		s.Focus()
+		s.Refresh(ReferencesPart)
 	})
 }

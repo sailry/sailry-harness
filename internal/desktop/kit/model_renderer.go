@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package kit
 
 import (
@@ -44,14 +42,18 @@ func copyModels(models []ModelOption) []ModelOption {
 // renderReplacement keeps permission checks and accepted values outside the
 // renderer. In particular a transformed catalog cannot unlock a model.
 func renderReplacement(c *ui.Context, o ModelPickerPanelProps, offered []ModelOption) bool {
-	w := *selectionWindow(c)
+	w := currentModelWindow(c)
 	s := o.Selection
 	if w == nil || w.Renderer == nil || s == nil || !s.Active() {
 		return false
 	}
-	s.rendered = true
 	s.revision++
 	revision := s.revision
+	ui.OnCleanup(func() {
+		if s.revision == revision {
+			s.revision++
+		}
+	})
 	valid := func() bool { return s.Active() && revision == s.revision }
 	guard := func(f func()) func() {
 		if f == nil {
@@ -144,7 +146,7 @@ func HasModelPicker(c *ui.Context) bool {
 	if c == nil {
 		return false
 	}
-	w := *selectionWindow(c)
+	w := currentModelWindow(c)
 	return w != nil && w.Renderer != nil
 }
 
@@ -154,15 +156,13 @@ func RenderModelPicker(c *ui.Context, open *bool, o ModelSelectProps) bool {
 	if c == nil || open == nil || !*open || o.Disabled || o.ReadOnly {
 		return false
 	}
-	w := *selectionWindow(c)
+	w := currentModelWindow(c)
 	if w == nil || w.Renderer == nil {
 		return false
 	}
 	s := w.current
-	if s == nil || s.open != open || !w.seen {
+	if s == nil || s.open != open {
 		s = TrackModelSelection(c, open, ModelSelectionRequest{Context: o.SelectionContext, Owner: o.SelectionOwner, Placement: o.Placement, Model: o.Model, Effort: o.Effort, Kinds: o.Kinds, Hooks: o.Hooks})
-	} else {
-		w.seen = true
 	}
 	if s == nil || !s.Active() {
 		return false
@@ -172,7 +172,7 @@ func RenderModelPicker(c *ui.Context, open *bool, o ModelSelectProps) bool {
 		Speed: o.Speed, AutoSpeed: o.AutoSpeed, OnSpeedChange: o.OnSpeedChange, Placement: o.Placement, Hooks: o.Hooks,
 		Roles: o.Roles, Teams: o.Teams, SelectedRole: o.SelectedRole, SelectedTeam: o.SelectedTeam,
 		OnSelectRole: o.OnSelectRole, OnSelectTeam: o.OnSelectTeam,
-		OpenSettings: o.OpenSettings, Close: func() { *open = false },
+		OpenSettings: o.OpenSettings, Close: func() { w.Cancel() },
 		OnSelectModel: func(id, effort string, close bool) {
 			if o.OnChange != nil {
 				o.OnChange(id, effort)

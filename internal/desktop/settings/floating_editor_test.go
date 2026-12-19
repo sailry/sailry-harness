@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package settings
 
 import (
@@ -32,12 +30,12 @@ func TestFloatingEditorDrawsOverAnotherPageUntilItCloses(t *testing.T) {
 				t.Fatal("the floating dialog was given the underlying settings model")
 			}
 			if editing {
-				ui.Text(c.Key("editor"), "Edited Bot")
+				ui.Text("Edited Bot").Key("editor")
 			}
 			return editing
 		},
 	}})
-	window := ui.NewTester(s.FloatingDialogs, 200, 100)
+	window := ui.NewTester(func() { s.FloatingDialogs(ui.Current()) }, 200, 100)
 	frame := func(want int) {
 		t.Helper()
 		window.Frame()
@@ -64,6 +62,7 @@ func TestFloatingEditorDrawsOverAnotherPageUntilItCloses(t *testing.T) {
 	s.Open(Teams)
 	frame(1)
 	editing = false
+	s.Refresh()
 	frame(0)
 	if s.Floating != nil || closed != 1 {
 		t.Fatalf("closing over the Teams page left editor=%v, closed=%d", s.Floating != nil, closed)

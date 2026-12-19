@@ -1,11 +1,10 @@
-//go:build !mygo1
-
 package plugins
 
 import (
 	"encoding/json"
 	"testing"
 
+	sty "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
 )
@@ -27,9 +26,10 @@ func TestCodeText(t *testing.T) {
 		t.Fatal(err)
 	}
 	props, _ := json.Marshal([]any{identity, map[string]any{}})
-	tester := ui.NewTester(func(view *ui.Context) {
+	tester := ui.NewTester(func() {
+		view := ui.Current()
 		theme.Apply(view, "", theme.Dark)
-		ui.Column(view).Fill().Padding(16).Children(func() {
+		ui.Column().Style(sty.Size(sty.Fill), sty.Padding(16)).Children(func() {
 			if _, err := native.renderText(view, NativeElement{ID: 1, Module: "sailry/forms", Export: "TextField", Props: props}, nil, nil); err != nil {
 				t.Fatal(err)
 			}
@@ -37,11 +37,11 @@ func TestCodeText(t *testing.T) {
 	}, 600, 400)
 	tester.Frame()
 	tester.Frame()
-	info, ok := tester.Access("SQL")
+	info, ok := tester.AccessNamed("SQL")
 	if !ok {
 		t.Fatalf("no code editor: %q", tester.Texts())
 	}
-	tester.ClickAt(info.Bounds.X+info.Bounds.W/2, info.Bounds.Y+10)
+	tester.ClickAt(ui.Point{X: info.Bounds.X + info.Bounds.W/2, Y: info.Bounds.Y + 10})
 	tester.Frame()
 	tester.Type(" ")
 	tester.Frame()

@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package settings
 
 import (
@@ -17,7 +15,7 @@ func TestPermissionsShowAppHelp(t *testing.T) {
 	shows := func(list ...preview.Permission) bool {
 		m := NewModel(preview.SettingsData())
 		m.Permissions = list
-		tt := ui.NewTester(func(c *ui.Context) { permissions(c, m) }, 900, 700)
+		tt := ui.NewTester(func() { c := ui.Current(); permissions(c, m) }, 900, 700)
 		tt.SetLocale("en")
 		tt.Frame()
 		return tt.HasText(help)

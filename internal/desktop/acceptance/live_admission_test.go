@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package acceptance
 
 import (
@@ -164,7 +162,7 @@ func TestLiveSendButtonAndEnterAdmitTheExactInputOnce(t *testing.T) {
 			w.app.Hooks.Conversation = func(*ui.Context, *viewmodel.Conversation, *composer.State) (*composer.Context, shell.ConversationActions) {
 				return &composer.Context{Models: models, Activity: composer.Activity{Connected: true}}, actions
 			}
-			w.tester = ui.NewTesterWith(w.app.View, 1280, 820, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true, ReduceMotion: true}})
+			w.tester = ui.NewTesterWith(func() { w.app.View(ui.Current()) }, 1280, 820, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true, ReduceMotion: true}})
 			w.tester.SetLocale("en")
 			// Initial layout can cold-start platform fonts and rasterization.
 			// Bound admission and its subscription after those frames settle.

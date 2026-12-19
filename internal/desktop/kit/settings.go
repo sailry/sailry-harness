@@ -1,8 +1,7 @@
-//go:build !mygo1
-
 package kit
 
 import (
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
 )
@@ -21,19 +20,18 @@ func pageFrame(c *ui.Context, key any, maxWidth, titleFont, headingInset, titleG
 	if maxWidth <= 0 {
 		maxWidth = PageWidth
 	}
-	p := theme.Of(c)
-	return ui.Scroll(c.Key(key)).Fill().Children(func() {
-		ui.Column(c).FillWidth().MaxWidth(maxWidth).Margin(0, ui.Auto).Padding(24).Gap(24).Children(func() {
+	return ui.ScrollView().Key(key).Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+		ui.Column().Style(s.Width(s.Fill), s.MaxWidth(maxWidth), s.Margin(0, s.AutoMargin), s.Padding(24), s.Gap(24)).Children(func() {
 			if title != "" || description != "" || len(actions) > 0 && actions[0] != nil {
-				ui.Row(c.Key("heading")).PaddingY(headingInset).Gap(16).AlignItems(ui.Center).Children(func() {
-					ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(titleGap).Children(func() {
-						ui.Text(c, title).FontSize(titleFont).TextColor(p.Foreground)
+				ui.Row().Key("heading").Style(s.PaddingY(headingInset), s.Gap(16), s.Align(s.Center)).Children(func() {
+					ui.Column().Style(s.Grow(1), s.Shrink(1), s.MinWidth(0), s.Gap(titleGap)).Children(func() {
+						ui.Text(title).Style(s.FontSize(titleFont), s.TextColor(func() s.Color { return theme.Of(c).Foreground }))
 						if description != "" {
-							ui.Text(c, description).FontSize(RowFont).TextColor(p.MutedForeground)
+							ui.Text(description).Style(s.FontSize(RowFont), s.TextColor(func() s.Color { return theme.Of(c).MutedForeground }))
 						}
 					})
 					if len(actions) > 0 && actions[0] != nil {
-						ui.Row(c.Key("actions")).Shrink(0).MaxWidthPercent(50).Gap(8).Children(actions[0])
+						ui.Row().Key("actions").Style(s.Shrink(0), s.MaxWidth(s.Percent(50)), s.Gap(8)).Children(actions[0])
 					}
 				})
 			}
@@ -42,24 +40,23 @@ func pageFrame(c *ui.Context, key any, maxWidth, titleFont, headingInset, titleG
 	})
 }
 
-// Group is a section of a page: a header of a 14 DIP semibold title, an
+// Group is a section of a page: a header of a 14 DIP title, an
 // optional muted description and trailing actions, over its body 12 below.
 // actions may be nil.
 func Group(c *ui.Context, key any, title, description string, actions, body func()) {
-	p := theme.Of(c)
-	ui.Column(c.Key(key)).Gap(12).Children(func() {
+	ui.Column().Key(key).Style(s.Gap(12)).Children(func() {
 		if title != "" || actions != nil {
-			ui.Row(c).MinHeight(32).Gap(8).Children(func() {
-				ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(TitleGap).Children(func() {
+			ui.Row().Style(s.MinHeight(32), s.Gap(8)).Children(func() {
+				ui.Column().Style(s.Grow(1), s.Shrink(1), s.MinWidth(0), s.Gap(TitleGap)).Children(func() {
 					if title != "" {
-						ui.Text(c, title).FontSize(RowFont).TextColor(p.SurfaceTitle)
+						ui.Text(title).Style(s.FontSize(RowFont), s.TextColor(func() s.Color { return theme.Of(c).SurfaceTitle }))
 					}
 					if description != "" {
-						ui.Text(c, description).FontSize(RowFont).TextColor(p.MutedForeground)
+						ui.Text(description).Style(s.FontSize(RowFont), s.TextColor(func() s.Color { return theme.Of(c).MutedForeground }))
 					}
 				})
 				if actions != nil {
-					ui.Row(c).Shrink(0).Gap(8).Children(actions)
+					ui.Row().Style(s.Shrink(0), s.Gap(8)).Children(actions)
 				}
 			})
 		}
@@ -74,10 +71,14 @@ func Group(c *ui.Context, key any, title, description string, actions, body func
 // card's corners: they are the inner column's, as MyGo draws an element's
 // dividers across all of it inside its border, whatever its padding.
 func Card(c *ui.Context, rows func()) ui.Element {
-	p := theme.Of(c)
-	return CardSurface(c, ui.Column(c).Border(1, p.Border.Alpha(0.65)).Radius(p.RadiusLg).PaddingX(16).Clip()).
-		TextColor(p.SurfaceForeground).Children(func() {
-		ui.Column(c).FillWidth().Dividers(1, p.Separator()).Children(rows)
+	card := ui.Column().Style(s.BorderWidth(1), s.PaddingX(16), s.Overflow(s.Clip), s.Dynamic(func() s.Attr {
+		p := theme.Of(c)
+		return s.Of(s.BorderColor(p.Border.Alpha(.65)), s.Radius(p.RadiusLg), s.TextColor(p.SurfaceForeground))
+	}))
+	return CardSurface(c, card).Children(func() {
+		body := ui.Column().Style(s.Width(s.Fill))
+		ui.Effect(func() { body.Dividers(s.Rule{Width: 1, Color: theme.Of(c).Separator()}) })
+		body.Children(rows)
 	})
 }
 
@@ -86,7 +87,7 @@ func Card(c *ui.Context, rows func()) ui.Element {
 // -16. The box around it keeps the card's separators short of the border,
 // as dividers reach as far as the children they lie between.
 func Bleed(c *ui.Context, key any, row func()) {
-	ui.Column(c.Key(key)).Children(row)
+	ui.Column().Key(key).Children(row)
 }
 
 // Row is a setting: a title and a muted description on the left, its
@@ -99,15 +100,15 @@ func Row(c *ui.Context, key any, title, description string, control func()) ui.E
 // RowIcon square, RowIconGap before the text. A nil lead leaves no slot;
 // one that draws nothing keeps the text aligned with its neighbours'.
 func LeadRow(c *ui.Context, key any, lead func(), title, description string, control func()) ui.Element {
-	return ui.Row(c.Key(key)).Padding(RowPad, 0).Gap(16).MinHeight(RowMinHeight).Children(func() {
-		ui.Row(c).Grow(1).Shrink(1).MinWidth(0).Gap(RowIconGap).Children(func() {
+	return ui.Row().Key(key).Style(s.Padding(RowPad, 0), s.Gap(16), s.MinHeight(RowMinHeight)).Children(func() {
+		ui.Row().Style(s.Grow(1), s.Shrink(1), s.MinWidth(0), s.Gap(RowIconGap)).Children(func() {
 			if lead != nil {
-				ui.Row(c.Key("lead")).Size(RowIcon, RowIcon).Shrink(0).Center().Children(lead)
+				ui.Row().Key("lead").Style(s.Size(RowIcon, RowIcon), s.Shrink(0), s.Align(s.Center), s.Justify(s.Center)).Children(lead)
 			}
-			RowText(c, title, description).Grow(1).Shrink(1)
+			RowText(c, title, description).Style(s.Grow(1), s.Shrink(1))
 		})
 		if control != nil {
-			ui.Row(c).Shrink(0).Gap(8).Children(control)
+			ui.Row().Style(s.Shrink(0), s.Gap(8)).Children(control)
 		}
 	})
 }
@@ -115,15 +116,15 @@ func LeadRow(c *ui.Context, key any, lead func(), title, description string, con
 // LeadTagRow is LeadRow with Tags after the title: short facts, such as a
 // price, that read apart from the description instead of joined to it.
 func LeadTagRow(c *ui.Context, key any, lead func(), title string, tags []string, description string, control func()) ui.Element {
-	return ui.Row(c.Key(key)).Padding(RowPad, 0).Gap(16).MinHeight(RowMinHeight).Children(func() {
-		ui.Row(c).Grow(1).Shrink(1).MinWidth(0).Gap(RowIconGap).Children(func() {
+	return ui.Row().Key(key).Style(s.Padding(RowPad, 0), s.Gap(16), s.MinHeight(RowMinHeight)).Children(func() {
+		ui.Row().Style(s.Grow(1), s.Shrink(1), s.MinWidth(0), s.Gap(RowIconGap)).Children(func() {
 			if lead != nil {
-				ui.Row(c.Key("lead")).Size(RowIcon, RowIcon).Shrink(0).Center().Children(lead)
+				ui.Row().Key("lead").Style(s.Size(RowIcon, RowIcon), s.Shrink(0), s.Align(s.Center), s.Justify(s.Center)).Children(lead)
 			}
-			RowText(c, title, description, tags...).Grow(1).Shrink(1)
+			RowText(c, title, description, tags...).Style(s.Grow(1), s.Shrink(1))
 		})
 		if control != nil {
-			ui.Row(c).Shrink(0).Gap(8).Children(control)
+			ui.Row().Style(s.Shrink(0), s.Gap(8)).Children(control)
 		}
 	})
 }
@@ -135,65 +136,60 @@ func RowText(c *ui.Context, title, description string, tags ...string) ui.Elemen
 	p := theme.Of(c)
 	o := MetaProps{Title: title, Description: description, WrapTitle: len(tags) == 0, DescriptionColor: p.Description()}
 	if len(tags) > 0 {
-		o.AfterTitle = func() { Tags(c, tags...).Shrink(0).MaxWidthPercent(50).ClipX() }
+		o.AfterTitle = func() { Tags(c, tags...).Style(s.Shrink(0), s.MaxWidth(s.Percent(50)), s.Overflow(s.ClipX)) }
 	}
-	return Meta(c, o).TextColor(p.SurfaceForeground)
+	return Meta(c, o).Style(s.TextColor(func() s.Color { return theme.Of(c).SurfaceForeground }))
 }
 
 // SwitchRow is a setting turned on and off.
-func SwitchRow(c *ui.Context, key any, title, description string, on *bool) bool {
-	changed := false
-	Row(c, key, title, description, func() {
-		changed = ui.Switch(c.Key("switch"), on).Label(title).Changed()
-	})
-	return changed
+func SwitchRow(c *ui.Context, key any, title, description string, on *ui.Signal[bool]) ui.Element {
+	var control ui.Element
+	Row(c, key, title, description, func() { control = ui.Switch(on, "").Key("switch").Label(title) })
+	return control
 }
 
 // FormSwitch is a compact, rounded-bordered toggle field for forms and dialogs,
 // visually aligned with TextInput and SelectField controls.
-func FormSwitch(c *ui.Context, key any, title, description string, on *bool, disabled bool) bool {
-	p := theme.Of(c)
+func FormSwitch(c *ui.Context, key any, title, description string, on *ui.Signal[bool], disabled bool) ui.Element {
 	padY := float32(8)
 	if description != "" {
 		padY = 10
 	}
-	titleColor := p.Foreground
-	if disabled {
-		titleColor = p.MutedForeground
-	}
-	changed := false
-	row := ui.Row(c.Key(key)).FillWidth().MinHeight(40).Padding(padY, 12).Gap(12).AlignItems(ui.Center).
-		Radius(p.Radius).Border(1, p.Input).Background(p.Foreground.Alpha(0.02))
-	if !disabled && row.Hovered() {
-		row.Background(p.Foreground.Alpha(0.04))
-	}
+	var control ui.Element
+	row := ui.Row().Key(key).Style(s.Width(s.Fill), s.MinHeight(40), s.Padding(padY, 12), s.Gap(12), s.Align(s.Center), s.Dynamic(func() s.Attr {
+		p := theme.Of(c)
+		return s.Of(s.Radius(p.Radius), s.BorderWidth(1), s.BorderColor(p.Input), s.Background(p.Foreground.Alpha(.02)), s.When(!disabled, s.Hover(s.Background(p.Foreground.Alpha(.04)))))
+	}))
 	row.Children(func() {
-		ui.Column(c.Key("text")).Grow(1).Shrink(1).MinWidth(0).Gap(TitleGap).Children(func() {
-			ui.Text(c.Key("title"), title).FontSize(RowFont).TextColor(titleColor)
+		ui.Column().Key("text").Style(s.Grow(1), s.Shrink(1), s.MinWidth(0), s.Gap(TitleGap)).Children(func() {
+			ui.Text(title).Key("title").Style(s.FontSize(RowFont), s.TextColor(func() s.Color {
+				if disabled {
+					return theme.Of(c).MutedForeground
+				}
+				return theme.Of(c).Foreground
+			}))
 			if description != "" {
-				ui.Text(c.Key("desc"), description).FontSize(CaptionFont).TextColor(p.Description())
+				ui.Text(description).Key("desc").Style(s.FontSize(CaptionFont), s.TextColor(func() s.Color { return theme.Of(c).Description() }))
 			}
 		})
-		changed = ui.Switch(c.Key("switch"), on).Label(title).Disabled(disabled).Changed()
+		control = ui.Switch(on, "").Key("switch").Label(title).Disabled(disabled)
 	})
-	return changed
+	return control
 }
 
 // SegmentedRow is a choice among a few labels, side by side.
-func SegmentedRow(c *ui.Context, key any, title, description string, chosen *int, labels ...string) bool {
-	changed := false
-	Row(c, key, title, description, func() {
-		changed = Segmented(c, "segments", chosen, labels, SegmentedProps{}).Label(title).Changed()
-	})
-	return changed
+func SegmentedRow(c *ui.Context, key any, title, description string, chosen *ui.Signal[int], labels ...string) ui.Element {
+	var control ui.Element
+	Row(c, key, title, description, func() { control = Segmented(c, "segments", chosen, labels, SegmentedProps{}).Label(title) })
+	return control
 }
 
 // WideRow is a Row whose control takes 256 DIPs and wraps under the title
 // when the page is narrow: selects, inputs and sliders.
 func WideRow(c *ui.Context, key any, title, description string, control func()) ui.Element {
-	return ui.Row(c.Key(key)).Padding(RowPad, 0).Gap(16).MinHeight(RowMinHeight).Wrap().Children(func() {
-		RowText(c, title, description).Grow(1).Shrink(1).MinWidth(160)
-		ui.Row(c).Width(256).MaxWidthPercent(100).Margin(0, 0, 0, ui.Auto).Gap(8).Justify(ui.End).Children(control)
+	return ui.Row().Key(key).Style(s.Padding(RowPad, 0), s.Gap(16), s.MinHeight(RowMinHeight), s.Wrap(true)).Children(func() {
+		RowText(c, title, description).Style(s.Grow(1), s.Shrink(1), s.MinWidth(160))
+		ui.Row().Style(s.Width(256), s.MaxWidth(s.Percent(100)), s.Margin(0, 0, 0, s.AutoMargin), s.Gap(8), s.Justify(s.End)).Children(control)
 	})
 }
 
@@ -201,13 +197,13 @@ func WideRow(c *ui.Context, key any, title, description string, control func()) 
 // and small ghost actions, at the row metrics. control and actions may be
 // nil.
 func Entry(c *ui.Context, key any, content, control, actions func()) ui.Element {
-	return ui.Row(c.Key(key)).Padding(RowPad, 0).Gap(12).MinHeight(RowMinHeight).Children(func() {
-		ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Children(content)
+	return ui.Row().Key(key).Style(s.Padding(RowPad, 0), s.Gap(12), s.MinHeight(RowMinHeight)).Children(func() {
+		ui.Column().Style(s.Grow(1), s.Shrink(1), s.MinWidth(0)).Children(content)
 		if control != nil {
-			ui.Row(c).Shrink(0).Children(control)
+			ui.Row().Style(s.Shrink(0)).Children(control)
 		}
 		if actions != nil {
-			ui.Row(c).Shrink(0).Gap(8).Children(actions)
+			ui.Row().Style(s.Shrink(0), s.Gap(8)).Children(actions)
 		}
 	})
 }
@@ -215,15 +211,14 @@ func Entry(c *ui.Context, key any, content, control, actions func()) ui.Element 
 // Record is an entry's content: a medium title over a muted detail,
 // TitleGap below, each on one line; detail may be "".
 func Record(c *ui.Context, title, detail string) {
-	Meta(c, MetaProps{Title: title, Description: detail, DescriptionLines: 1}).TextColor(theme.Of(c).SurfaceForeground)
+	Meta(c, MetaProps{Title: title, Description: detail, DescriptionLines: 1}).Style(s.TextColor(func() s.Color { return theme.Of(c).SurfaceForeground }))
 }
 
 // TagRecord is Record with its facts as Tags under the title in place of
 // a detail line.
 func TagRecord(c *ui.Context, title string, tags ...string) {
-	p := theme.Of(c)
-	ui.Column(c).MinWidth(0).Gap(TitleGap).Children(func() {
-		ui.Text(c, title).FontSize(RowFont).SingleLine().TextColor(p.SurfaceForeground)
+	ui.Column().Style(s.MinWidth(0), s.Gap(TitleGap)).Children(func() {
+		ui.Text(title).Style(s.FontSize(RowFont), s.SingleLine(true), s.TextColor(func() s.Color { return theme.Of(c).SurfaceForeground }))
 		if len(tags) > 0 {
 			Tags(c, tags...)
 		}
@@ -235,17 +230,16 @@ func TagRecord(c *ui.Context, title string, tags ...string) {
 func Action(c *ui.Context, icon *ui.SVG, label string, disabled bool) ui.Element {
 	b := IconButton(c, icon, label, 28, false).Disabled(disabled)
 	if disabled {
-		b.Opacity(0.5)
+		b.Style(s.Opacity(0.5))
 	}
 	return b
 }
 
 // TextAction is an entry's small ghost button with a label.
 func TextAction(c *ui.Context, label string, disabled bool) ui.Element {
-	b := GhostLook(c, ui.ButtonBase(c).Label(label).Disabled(disabled), false).Height(28).PaddingX(8).
-		Children(func() { ui.Text(c, label).FontSize(RowFont).SingleLine() })
+	b := GhostLook(c, ui.ButtonBase().Label(label).Disabled(disabled), false).Style(s.Height(28), s.PaddingX(8)).Children(func() { ui.Text(label).Style(s.FontSize(RowFont), s.SingleLine(true)) })
 	if disabled {
-		b.Opacity(0.5)
+		b.Style(s.Opacity(0.5))
 	}
 	return b
 }
@@ -253,15 +247,14 @@ func TextAction(c *ui.Context, label string, disabled bool) ui.Element {
 // TextActionBusy is TextAction, and while the operation it started runs the
 // busy mark (Busy) before its label and no press.
 func TextActionBusy(c *ui.Context, label string, disabled, busy bool) ui.Element {
-	b := GhostLook(c, ui.ButtonBase(c).Label(label).Disabled(disabled || busy).Busy(busy), false).Height(28).PaddingX(8).Gap(6).
-		Children(func() {
-			if busy {
-				Busy(c)
-			}
-			ui.Text(c, label).FontSize(RowFont).SingleLine()
-		})
+	b := GhostLook(c, ui.ButtonBase().Label(label).Disabled(disabled || busy).Busy(busy), false).Style(s.Height(28), s.PaddingX(8), s.Gap(6)).Children(func() {
+		if busy {
+			Busy(c)
+		}
+		ui.Text(label).Style(s.FontSize(RowFont), s.SingleLine(true))
+	})
 	if disabled && !busy {
-		b.Opacity(0.5)
+		b.Style(s.Opacity(0.5))
 	}
 	return b
 }

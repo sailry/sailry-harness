@@ -1,11 +1,10 @@
-//go:build !mygo1
-
 package conversation_test
 
 import (
 	"image"
 	"testing"
 
+	st "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/conversation"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
@@ -17,14 +16,15 @@ import (
 // panel transcript beside the conversation does: "a" on the left, "b" in a
 // column right wide on the right, each with its navigation.
 func pair(s *conversation.State, a, b []conversation.Turn, ra, rb conversation.Actions, right float32) *ui.Tester {
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		theme.Apply(c, "", theme.Light)
-		ui.Row(c).Fill().Children(func() {
-			ui.Column(c.Key("a")).Grow(1).FillHeight().Children(func() {
+		ui.Row().Style(st.Size(st.Fill)).Children(func() {
+			ui.Column().Key("a").Style(st.Grow(1), st.Height(st.Fill)).Children(func() {
 				conversation.View(c, s, "a", a, &conversation.Session{}, ra)
 				conversation.Navigation(c, s)
 			})
-			ui.Column(c.Key("b")).Width(right).FillHeight().Children(func() {
+			ui.Column().Key("b").Style(st.Width(right), st.Height(st.Fill)).Children(func() {
 				conversation.View(c, s, "b", b, &conversation.Session{}, rb)
 				conversation.Navigation(c, s)
 			})
@@ -56,16 +56,16 @@ func TestSelectionBesideAnotherTranscript(t *testing.T) {
 		_, ok := tt.AccessByRole(ui.RoleButton, i18n.In("en", "message_quote"))
 		return ok
 	}
-	tt.Press(at.X+1, at.Y+at.H/2)
-	tt.Move(at.X+at.W/2, at.Y+at.H/2)
+	tt.Press(ui.Point{X: at.X + 1, Y: at.Y + at.H/2}, 0)
+	tt.MoveTo(ui.Point{X: at.X + at.W/2, Y: at.Y + at.H/2})
 	tt.Frame()
-	tt.Move(at.X+at.W-1, at.Y+at.H/2)
+	tt.MoveTo(ui.Point{X: at.X + at.W - 1, Y: at.Y + at.H/2})
 	tt.Frame()
 	tt.Frame()
 	if quote() {
 		t.Fatal("the pill shows while the button is held")
 	}
-	tt.Release(at.X+at.W-1, at.Y+at.H/2)
+	tt.Release(ui.Point{X: at.X + at.W - 1, Y: at.Y + at.H/2})
 	tt.Frame()
 	tt.Frame()
 	if !quote() {
@@ -147,9 +147,10 @@ func TestEmbedTwice(t *testing.T) {
 	s.Embed = func(_, dest, _ string, image bool) (conversation.Embed, bool) {
 		return conversation.Embed{File: &conversation.File{ID: "file/" + dest, Path: dest}}, image
 	}
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		theme.Apply(c, "", theme.Light)
-		ui.Column(c).Fill().Children(func() { conversation.View(c, s, "t", turns, nil, noActions{}) })
+		ui.Column().Style(st.Size(st.Fill)).Children(func() { conversation.View(c, s, "t", turns, nil, noActions{}) })
 	}, 900, 700)
 	tt.SetLocale("en")
 	tt.Frame()

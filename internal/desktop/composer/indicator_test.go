@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package composer_test
 
 import (
@@ -21,7 +19,7 @@ func TestIndicators(t *testing.T) {
 	ring := func(id, hint string, percent float64) composer.Indicator {
 		return composer.Indicator{ID: id, Percent: percent, Hint: hint, Open: open[id],
 			Toggle: func(shows bool) { open[id] = shows },
-			Panel:  func(c *ui.Context) { ui.Text(c, "panel of "+hint) }}
+			Panel:  func(c *ui.Context) { ui.Text("panel of " + hint) }}
 	}
 	tt := tray("en", func() *composer.Context {
 		return &composer.Context{Activity: composer.Activity{Connected: true}, Indicators: []composer.Indicator{
@@ -40,11 +38,11 @@ func TestIndicators(t *testing.T) {
 		t.Fatalf("the rings overlap: %+v and %+v", context.Bounds, budget.Bounds)
 	}
 	for _, hint := range []string{"Plain ring", "Other plain ring"} {
-		if _, drawn := tt.Access(hint); !drawn {
+		if _, drawn := tt.AccessNamed(hint); !drawn {
 			t.Errorf("no ring named %q", hint)
 		}
 	}
-	tt.ClickAt(budget.Bounds.X+budget.Bounds.W/2, budget.Bounds.Y+budget.Bounds.H/2)
+	tt.ClickAt(budget.Bounds.Center())
 	tt.Frame()
 	tt.Frame()
 	if open[first] || !open[second] {
@@ -66,7 +64,7 @@ func TestDockedHasNoContextBar(t *testing.T) {
 		tt := tray("en", func() *composer.Context {
 			return &composer.Context{Activity: composer.Activity{Connected: true}, Docked: docked}
 		})
-		if _, drawn := tt.Access("No projects"); drawn == docked {
+		if _, drawn := tt.AccessNamed("No projects"); drawn == docked {
 			t.Errorf("docked=%v: location shown=%v: %q", docked, drawn, tt.Texts())
 		}
 	}

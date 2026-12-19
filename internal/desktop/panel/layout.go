@@ -1,10 +1,9 @@
-//go:build !mygo1
-
 package panel
 
 import (
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/kit"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
@@ -42,215 +41,223 @@ const (
 	filesLeast = barHeight + 3*rowHeight
 	gitLeast   = 3*barHeight + 3*rowHeight
 )
-
-// hostLayout remembers the panel's width and whether its list stacks. A
-// tab's box is new with every tab, so the layout belongs to the window.
-type hostLayout struct {
-	width          float32
-	known, stacked bool
-}
-
-type hostKey struct{}
-
-// layoutOf starts stacked until the panel has a measured width.
-func layoutOf(c *ui.Context, box ui.Element) *hostLayout {
-	h := ui.Local(c.Root(), hostKey{}, func() hostLayout { return hostLayout{stacked: true} })
-	w := box.LayoutBounds().W
-	if w <= 0 {
-		return h
-	}
-	switch {
-	case !h.known:
-		h.stacked = w < stackBelow
-	case h.stacked:
-		h.stacked = w < stackBelow+stackSlack
-	default:
-		h.stacked = w < stackBelow
-	}
-	h.width, h.known = w, true
-	return h
-}
-
-// listShare is a window's share of the height for a stacked list: its
-// owner's (BindListShare) or, in a window without one, its own.
-type listShare struct {
-	bound *float32
-	own   float32
-}
-
-type listShareKey struct{}
-
-// BindListShare makes share the window's stacked list height, a share of
-// the host's, which its owner keeps across launches; it runs before the
-// window's panel and pages are built. 0 is ListShare.
-func BindListShare(c *ui.Context, share *float32) {
-	ui.Local(c.Root(), listShareKey{}, func() listShare { return listShare{} }).bound = share
-}
-
-func shareOf(c *ui.Context) *float32 {
-	v := ui.Local(c.Root(), listShareKey{}, func() listShare { return listShare{} })
-	s := &v.own
-	if v.bound != nil {
-		s = v.bound
-	}
-	if *s <= 0 {
-		*s = ListShare
-	}
-	*s = min(max(*s, listShareMin), listShareMax)
-	return s
-}
-
-// A full page owns its gutter. In a pair the host already insets the
-// viewport, so Git only needs the same inner gutter as its controls.
 const GitRowInset = 6
+
+var shares = make(map[*ui.Context]*ui.Signal[float32])
+
+// BindListShare installs the window's persisted stacked list height before mounting its pages.
+func BindListShare(c *ui.Context, share *ui.Signal[float32]) {
+	shares[c] = share
+	ui.OnCleanup(func() {
+		if shares[c] == share {
+			delete(shares, c)
+		}
+	})
+}
+
+func shareOf(c *ui.Context) *ui.Signal[float32] {
+	share := shares[c]
+	if share == nil {
+		share = ui.NewSignal(float32(ListShare))
+		BindListShare(c, share)
+	}
+	v := share.Peek()
+	if v <= 0 {
+		v = ListShare
+	}
+	share.Set(min(max(v, listShareMin), listShareMax))
+	return share
+}
 
 type documentLayout struct {
 	inset             float32
 	preview, fitFiles bool
 }
 
+// A document's immediate children report whether their file list fits the
+// stacked preview. The scope ends as soon as its own mount returns.
+var documents = make(map[*ui.Context]*documentLayout)
+
 func documentLayoutOf(c *ui.Context) *documentLayout {
-	return ui.Local(c.Root(), documentLayout{}, func() documentLayout {
-		return documentLayout{inset: kit.PanelInset}
-	})
+	if d := documents[c]; d != nil {
+		return d
+	}
+	return &documentLayout{inset: kit.PanelInset}
 }
 
-// pair lays out a list and its document in a host. With room they sit side
-// by side: the main area, then the list at its own width past a drag
-// handle. Custom, not MyGo's Split: that sizes its first pane, so keeping
-// the list's width meant converting it from the last frame's layout, and a
-// first frame (a page switched to, a tab chosen, the panel opening) drew
-// the main area at its minimum. Under stackBelow they stack: the list on
-// top, taking its share of the host height, then the
-// same handle and the document in the rest. least is the list's least
-// height under a drag: its bars and a few rows.
-func pair(c *ui.Context, key string, side *float32, least float32, listOnlyWhenStacked bool, main func(narrow, stacked bool), list func(bool)) {
-	box := ui.Box(c.Key(key)).Grow(1).MinHeight(0).MinWidth(0).AlignItems(ui.Stretch).Clip()
-	h := layoutOf(c, box)
-	room := h.width
-	if !h.stacked {
-		room -= *side + pairGap
-	}
-	narrow := h.known && room < diffSplitMin || !h.known && h.stacked
-	document := func() {
-		doc := ui.Column(c.Key("main")).MinWidth(0).MinHeight(0).Radius(theme.Of(c).Radius).Clip()
-		preview := h.stacked && key == "changes"
-		if preview {
-			doc.Shrink(0).MaxHeightPercent(100 - max(.5, *shareOf(c))*100)
-		} else {
-			doc.Grow(1)
-		}
-		doc.Children(func() {
-			layout := documentLayoutOf(c)
-			previous := *layout
-			defer func() { *layout = previous }()
-			*layout = documentLayout{}
-			if key == "changes" {
-				*layout = documentLayout{inset: GitRowInset, preview: preview}
-			}
-			main(narrow, h.stacked)
-			if preview && !layout.fitFiles {
-				doc.BasisPercent(100)
-			}
-		})
-	}
-	if !h.stacked {
-		box.Row().Children(func() {
-			document()
-			divider(c, side, h.width-pairGap)
-			ui.Column(c.Key("side")).Width(*side).Shrink(0).MinHeight(0).Children(func() { list(false) })
-		})
-		return
-	}
+func pair(c *ui.Context, key string, side *float32, least float32, listOnlyWhenStacked bool, main func(bool, bool), list func(bool)) {
+	mountPair(c, key, side, least, func() bool { return listOnlyWhenStacked }, main, list)
+}
+
+func mountPair(c *ui.Context, key string, side *float32, least float32, listOnly func() bool, main func(bool, bool), list func(bool)) {
+	box := ui.Box().Key(key).Style(style.Grow(1), style.MinHeight(0), style.MinWidth(0), style.Align(style.Stretch), style.Overflow(style.Clip))
+	size := box.Size()
+	width := ui.NewSignal(*side)
 	share := shareOf(c)
-	height := box.LayoutBounds().H
-	if key == "files" {
-		// Move a full-size document with the tree's lower edge. The exit
-		// copy lets the editor release its resources immediately on close.
-		target := float32(1)
-		if listOnlyWhenStacked {
-			target = 0
+	stacked := ui.NewSignal(true)
+	known := false
+	ui.Watch(func() float32 { return size.Get().Width }, func(w, _ float32) {
+		if w <= 0 {
+			return
 		}
-		slide := ui.Animation{Duration: 200 * time.Millisecond, Ease: ui.CubicBezier(0.2, 0, 0, 1)}
-		box.Column().Children(func() {
-			stack := ui.Column(c.Key("stacked-files")).Fill().MinWidth(0).MinHeight(0).Clip()
-			progress := stack.AnimateTo("document", target, slide)
-			stack.Children(func() {
-				listHeight := *share + (1-progress)*(1-*share)
-				top := ui.Column(c.Key("side")).HeightPercent(listHeight * 100).Shrink(0).MinHeight(0).Clip()
-				top.Children(func() { list(true) })
-				if listOnlyWhenStacked {
-					return
+		threshold := float32(stackBelow)
+		if known && stacked.Peek() {
+			threshold += stackSlack
+		}
+		known = true
+		stacked.Set(w < threshold)
+	})
+	box.Style(style.Direction(func() style.Axis {
+		if stacked.Get() {
+			return style.Vertical
+		}
+		return style.Horizontal
+	}))
+	box.Children(func() {
+		ui.DynamicOn(stacked.Get, func(vertical bool) {
+			document := func() {
+				doc := ui.Column().Key("main").Style(style.MinWidth(0), style.MinHeight(0), style.Radius(theme.Of(c).Radius), style.Overflow(style.Clip))
+				layout := &documentLayout{}
+				if key == "changes" {
+					layout.inset = GitRowInset
+					layout.preview = vertical
 				}
-				ui.Column(c.Key("drawer")).HeightPercent((1 - *share) * 100).Shrink(0).MinWidth(0).MinHeight(0).Transition(ui.ElementTransition{
-					Animation: &slide, Colors: true, Exit: &ui.Motion{YPercent: 100, Opacity: 1},
-				}).Children(func() {
-					grip(c, share, top.LayoutBounds().H, height, least, true)
-					document()
+				if layout.preview {
+					doc.Style(style.Shrink(0), style.MaxHeight(func() style.Length { return style.Percent(100 - 100*max(.5, share.Get())) }))
+				} else {
+					doc.Style(style.Grow(1))
+				}
+				doc.Children(func() {
+					ui.DynamicOn(func() bool {
+						if key == "files" {
+							return false
+						}
+						room := size.Get().Width
+						if !vertical {
+							room -= width.Get() + pairGap
+						}
+						return room < diffSplitMin
+					}, func(narrow bool) {
+						prev := documents[c]
+						documents[c] = layout
+						defer func() {
+							if prev == nil {
+								delete(documents, c)
+							} else {
+								documents[c] = prev
+							}
+						}()
+						layout.fitFiles = false
+						main(narrow, vertical)
+						if layout.preview && !layout.fitFiles {
+							doc.Style(style.Basis(style.Fill))
+						}
+					})
 				})
-			})
+			}
+			if !vertical {
+				document()
+				divider(c, false, false, func(delta float32) {
+					limit := min(float32(sideMax), max(sideMin, size.Peek().Width-pairGap-sideMin))
+					*side = min(max(width.Peek()-delta, sideMin), limit)
+					width.Set(*side)
+				}, nil)
+				ui.Column().Key("side").Style(style.Width(width), style.Shrink(0), style.MinHeight(0)).Children(func() { list(false) })
+				return
+			}
+			top := ui.Column().Key("side").Style(style.Shrink(0), style.MinHeight(0), style.Overflow(style.Clip))
+			grip := func() {
+				divider(c, true, key == "files", func(delta float32) {
+					height := size.Peek().Height
+					if height <= 0 || delta == 0 {
+						return
+					}
+					lo := max(float32(listShareMin), least/height)
+					if key == "changes" {
+						lo = max(lo, .5)
+					}
+					share.Set(min(max((top.LayoutBounds().H+delta)/height, lo), listShareMax))
+				}, func() { share.Set(ListShare) })
+			}
+			if key == "files" {
+				slide := ui.Animation{Duration: 200 * time.Millisecond, Ease: ui.CubicBezier(.2, 0, 0, 1)}
+				progress := ui.AnimateTo(func() float32 {
+					if listOnly() {
+						return 0
+					}
+					return 1
+				}, slide)
+				top.Style(style.Height(func() style.Length { return style.Percent(100 * (1 - progress.Get()*(1-share.Get()))) }))
+				top.Children(func() { list(true) })
+				ui.Show(func() bool { return !listOnly() }, func() {
+					ui.Column().Key("drawer").Style(style.Height(func() style.Length { return style.Percent((1 - share.Get()) * 100) }), style.Shrink(0), style.MinHeight(0), style.MinWidth(0), style.Exit(style.TranslatePercent(0, 100)), ui.Animate(&ui.Transition{Animation: slide, Pose: true})).Children(func() { grip(); document() })
+				})
+				return
+			}
+			if key == "changes" {
+				top.Style(style.Grow(1), style.Height(0))
+			} else {
+				top.Style(style.MaxHeight(func() style.Length { return style.Percent(share.Get() * 100) }))
+			}
+			top.Children(func() { list(true) })
+			grip()
+			document()
 		})
-		return
-	}
-	box.Column().Children(func() {
-		// Keep at least half the panel for the repository, including its
-		// commit controls. A drag can give it more room.
-		top := ui.Column(c.Key("side")).Shrink(0).MinHeight(0)
-		if key == "changes" {
-			top.Grow(1).Height(0).Clip()
-			least = max(least, height/2)
-		} else {
-			top.MaxHeightPercent(*share * 100)
-		}
-		top.Children(func() { list(true) })
-		grip(c, share, top.LayoutBounds().H, height, least, false)
-		document()
 	})
 }
 
-// The gutter reserves its own width so the drag target never covers the
-// document scrollbar or the list controls.
-func divider(c *ui.Context, side *float32, w float32) {
-	p := theme.Of(c)
-	h := ui.Box(c.Key("divider")).Width(pairGap).Cursor(ui.CursorResizeEW).Shrink(0).Center()
-	if h.Hovered() || h.Pressed() {
-		h.Children(func() { ui.Box(c).Size(3, 40).Radius(2).Background(p.MutedForeground) })
-	}
-	if dx, _, ok := h.Dragged(); ok {
-		limit := float32(sideMax)
-		if w > 0 {
-			limit = min(limit, max(w-sideMin, sideMin))
+func divider(c *ui.Context, vertical, persistent bool, move func(float32), reset func()) {
+	h := ui.Box().Key("divider").Role(ui.RoleSplitter).Style(style.Shrink(0), style.Align(style.Center), style.Justify(style.Center))
+	w, height := float32(3), float32(40)
+	if vertical {
+		w, height = 40, 3
+		h.Style(style.Cursor(style.CursorResizeNS))
+		if persistent {
+			h.Style(style.Height(15))
+		} else {
+			h.Style(style.Height(handle), style.Margin(-handle/2, 0), style.ZIndex(1))
 		}
-		*side = min(max(*side-dx, sideMin), limit)
-	}
-}
-
-// grip is divider between a stacked list and its document: dragging down
-// gives the list more of the height, from the height it has (a list of few
-// rows is no higher than they are), and a double click puts the first share
-// back.
-func grip(c *ui.Context, share *float32, list, height, least float32, persistent bool) {
-	p := theme.Of(c)
-	h := ui.Box(c.Key("divider")).Cursor(ui.CursorResizeNS).Shrink(0).Role(ui.RoleSplitter).Center()
-	if persistent {
-		// Leave six pixels on either side of the bar, clear of both controls.
-		h.Height(15)
 	} else {
-		h.Height(handle).Margin(-handle/2, 0).ZIndex(1)
+		h.Style(style.Width(pairGap), style.Cursor(style.CursorResizeEW))
 	}
-	active := h.Hovered() || h.Pressed()
-	if persistent || active {
-		color := p.MutedForeground
-		if active && persistent {
-			color = p.Foreground
+	hover, drag := ui.NewSignal(false), ui.NewSignal(false)
+	var last float32
+	h.OnHover(hover.Set).OnPointer(func(ev ui.PointerEvent) {
+		if ev.Button != 0 {
+			return
 		}
-		h.Children(func() { ui.Box(c).Size(40, 3).Radius(2).Background(color).PassThrough() })
-	}
-	if _, dy, ok := h.Dragged(); ok && dy != 0 && height > 0 {
-		lo := min(max(listShareMin, least/height), listShareMax)
-		*share = min(max((list+dy)/height, lo), listShareMax)
-	}
-	if h.DoubleClicked() {
-		*share = ListShare
-	}
+		at := ev.Window.X
+		if vertical {
+			at = ev.Window.Y
+		}
+		switch ev.Kind {
+		case ui.PointerPress:
+			last = at
+			drag.Set(true)
+			if ev.Clicks == 2 && reset != nil {
+				reset()
+			}
+		case ui.PointerMove:
+			if drag.Peek() {
+				move(at - last)
+				last = at
+			}
+		case ui.PointerCancel, ui.PointerRelease:
+			drag.Set(false)
+		}
+	}).Children(func() {
+		ui.Box().PassThrough(true).Style(style.Width(w), style.Height(height), style.Radius(2), style.Background(func() style.Color {
+			p := theme.Of(c)
+			if hover.Get() || drag.Get() {
+				if persistent {
+					return p.Foreground
+				}
+				return p.MutedForeground
+			}
+			if persistent {
+				return p.MutedForeground
+			}
+			return p.MutedForeground.Alpha(0)
+		}))
+	})
 }

@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package conversation
 
 import (
@@ -14,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	st "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/kit"
@@ -61,7 +60,7 @@ func clickRow(t *testing.T, tt *ui.Tester, label string) {
 		t.Fatalf("no row %q: %q", label, tt.Texts())
 	}
 	r := rows[len(rows)-1].Bounds
-	tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
+	tt.ClickAt(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
 }
 
 // inOrder reports whether texts holds want in that order, other texts
@@ -116,11 +115,12 @@ func TestConsecutiveToolRowsFold(t *testing.T) {
 					return nil
 				}
 				turns := []Turn{{ID: "turn", User: "Inspect", Reply: Reply{Status: Running, Phase: ExecutingTool, Blocks: callBlocks(running...)}}}
-				tt := ui.NewTester(func(c *ui.Context) {
+				tt := ui.NewTester(func() {
+					c := ui.Current()
 					theme.Apply(c, "", theme.Light)
 					kit.SetPreferences(c, kit.Preferences{MessageTextSize: size})
-					ui.Column(c).Fill().Background(theme.Of(c).Background).Children(func() { View(c, s, "session", turns, nil, still{}) })
-				}, width, 700)
+					ui.Column().Style(st.Size(st.Fill), st.Background(theme.Of(c).Background)).Children(func() { View(c, s, "session", turns, nil, still{}) })
+				}, float32(width), 700)
 				tt.SetLocale("en")
 				tt.SetPreferences(ui.Preferences{ReduceMotion: true})
 				tt.Frame()
@@ -219,7 +219,8 @@ func TestFailedToolGroupRequiresManualDisclosure(t *testing.T) {
 	}
 	turns := []Turn{{ID: "run", User: "Review", Reply: Reply{Status: Running, Phase: ExecutingTool,
 		Blocks: []Block{{Kind: ToolsBlock, Calls: calls}}}}}
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		theme.Apply(c, "", theme.Light)
 		View(c, s, "session", turns, nil, still{})
 	}, 900, 700)
@@ -238,6 +239,7 @@ func TestFailedToolGroupRequiresManualDisclosure(t *testing.T) {
 		return nil
 	}
 	turns[0].Reply.Status, turns[0].Reply.Phase = Failed, PhaseNone
+	s.NotifySession("session")
 	tt.Frame()
 	if rows := rowButtons(tt, i18n.In("en", "tool_summary_worked")); len(rows) != 1 || rows[0].Expanded || tt.HasText("src/") || tt.HasText(failure) || loads != 0 {
 		t.Fatalf("the failed run did not keep the summary row folded: %q, %d detail loads", tt.Texts(), loads)
@@ -267,7 +269,8 @@ func TestToolRowPathList(t *testing.T) {
 		{ID: "find", Name: "find", Label: "Find files", Icon: "search", Output: &Output{Text: "aggregate", Paths: []string{"a/one.go", "a/two.go", "a/one.go"}}},
 		{ID: "find2", Name: "find", Label: "Find more", Icon: "search", Output: &Output{Failure: "partial listing", Paths: []string{"b/three.go", "b/four.go"}, Notices: []string{"One folder was skipped"}}},
 	}
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		theme.Apply(c, "", theme.Light)
 		s.tools(c, calls, false)
 	}, 900, 600)
@@ -332,7 +335,8 @@ func TestToolRowCommandKeyboard(t *testing.T) {
 		{ID: "cmd", Name: "command", Label: "Run", Icon: "square-terminal", Detail: "make", Code: true, Output: &Output{Text: text, Command: true}},
 		{ID: "cmd2", Name: "command", Label: "Run", Icon: "square-terminal", Detail: "make test", Code: true, Output: &Output{Text: "ok", Command: true}},
 	}
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		theme.Apply(c, "", theme.Light)
 		s.tools(c, calls, true)
 	}, 900, 2400)
@@ -394,7 +398,7 @@ func TestToolRowCommandKeyboard(t *testing.T) {
 	if !ok {
 		t.Fatal("no Copy action on the command's output")
 	}
-	tt.Move(b.Bounds.X+b.Bounds.W/2, b.Bounds.Y+b.Bounds.H/2)
+	tt.MoveTo(ui.Point{X: b.Bounds.X + b.Bounds.W/2, Y: b.Bounds.Y + b.Bounds.H/2})
 	tt.Frame()
 	if err := tt.Click(copyLabel); err != nil {
 		t.Fatal(err)
@@ -426,11 +430,12 @@ func TestPendingToolCopyYieldsToLaterCopy(t *testing.T) {
 	s := New()
 	var pending context.Context
 	output := Output{Text: "Retained preview", Command: true, Copy: func(ctx context.Context) { pending = ctx }}
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		theme.Apply(c, "", theme.Light)
-		ui.Column(c).Children(func() {
+		ui.Column().Children(func() {
 			s.output(c, &output, false)
-			ui.Button(c, "Copy newer text").OnClick(func() { s.copyText(c, "newer text") })
+			ui.Button("Copy newer text").OnClick(func() { s.copyText(c, "newer text") })
 		})
 	}, 900, 600)
 	tt.SetLocale("en")
@@ -440,7 +445,7 @@ func TestPendingToolCopyYieldsToLaterCopy(t *testing.T) {
 	if !ok {
 		t.Fatal("retained output is missing its Copy action")
 	}
-	tt.Move(button.Bounds.X+button.Bounds.W/2, button.Bounds.Y+button.Bounds.H/2)
+	tt.MoveTo(ui.Point{X: button.Bounds.X + button.Bounds.W/2, Y: button.Bounds.Y + button.Bounds.H/2})
 	tt.Frame()
 	if err := tt.Click(copyLabel); err != nil || pending == nil || pending.Err() != nil {
 		t.Fatalf("asynchronous copy did not start: %v", err)
@@ -496,15 +501,17 @@ func TestStreamingToolRunKeepsItsPlace(t *testing.T) {
 	}
 	s := New()
 	turns := sweepTurn(ExecutingTool, steps[0]...)
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		theme.Apply(c, "", theme.Light)
-		ui.Column(c).Fill().Background(theme.Of(c).Background).Children(func() { View(c, s, "session", turns, nil, still{}) })
+		ui.Column().Style(st.Size(st.Fill), st.Background(theme.Of(c).Background)).Children(func() { View(c, s, "session", turns, nil, still{}) })
 	}, 900, 700)
 	tt.SetLocale("en")
 	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
 	var header, card ui.Rect
 	for i, blocks := range steps {
 		turns[0].Reply.Blocks = blocks
+		s.NotifySession("session")
 		tt.Frame()
 		groups := rowButtons(tt, wantLabels[i]+" "+wantDetails[i])
 		if len(groups) != 1 || groups[0].Expanded || !tt.HasText(wantDetails[i]) {
@@ -559,9 +566,11 @@ func TestToolJoiningOpenGroupEnters(t *testing.T) {
 			{ID: "b", Name: "list", Label: "List dir", Detail: "b.go", Code: true},
 		}
 		s := New()
-		tt := ui.NewTester(func(c *ui.Context) {
+		count := ui.NewSignal(len(calls))
+		tt := ui.NewTester(func() {
+			c := ui.Current()
 			theme.Apply(c, "", theme.Light)
-			s.tools(c, calls, true)
+			ui.DynamicOn(count.Get, func(n int) { s.tools(c, calls[:n], true) })
 		}, 600, 400)
 		tt.SetLocale("en")
 		tt.SetPreferences(ui.Preferences{ReduceMotion: reduce})
@@ -574,13 +583,26 @@ func TestToolJoiningOpenGroupEnters(t *testing.T) {
 		// d follows c, so the header repeats d and c.go names c's row alone.
 		calls = append(calls, Call{ID: "c", Name: "grep", Label: "Search", Detail: "c.go", Code: true, Running: true},
 			Call{ID: "d", Name: "command", Label: "Command", Detail: "d.go", Code: true, Running: true})
+		count.Set(len(calls))
 		tt.Frame()
 		tt.Advance(30 * time.Millisecond)
 		tt.Frame()
-		// Find reports the row's text as its clip shows it.
-		mid, _ := tt.Find("c.go")
+		// AccessNamed returns the visible clip; Find returns the full layout box.
+		midAccess, ok := tt.AccessNamed("c.go")
+		mid := midAccess.Bounds
+		if !ok {
+			t.Fatal("joining tool has no accessible text")
+		}
 		if a, _ := tt.Find("a.go"); a != before {
 			t.Fatalf("reduce %v: an earlier row moved from %v to %v", reduce, before, a)
+		}
+		// A real clip reveals part of the text before the whole line, not a
+		// hidden row that switches on at the end of the animation.
+		tt.Advance(100 * time.Millisecond)
+		tt.Frame()
+		partial, ok := tt.AccessNamed("c.go")
+		if !ok || !reduce && (partial.Bounds.H <= 0 || partial.Bounds.H >= before.H) {
+			t.Fatalf("reduce %v: expected a visible entry, got %v (full height %v)", reduce, partial.Bounds, before.H)
 		}
 		tt.Advance(time.Second)
 		tt.Frame()
@@ -608,11 +630,13 @@ func TestToolGroupShowsLatestRowsWithoutInnerScroll(t *testing.T) {
 	for range 10 {
 		appendTool()
 	}
-	tt := ui.NewTesterWith(func(c *ui.Context) {
+	count := ui.NewSignal(len(calls))
+	tt := ui.NewTesterWith(func() {
+		c := ui.Current()
 		theme.Apply(c, "", theme.Light)
-		ui.Scroll(c.Key("transcript")).Fill().Children(func() {
-			s.tools(c, calls, true)
-			ui.Box(c.Key("tail")).Height(600)
+		ui.ScrollView().Key("transcript").Style(st.Size(st.Fill)).Children(func() {
+			ui.DynamicOn(count.Get, func(n int) { s.tools(c, calls[:n], true) })
+			ui.Box().Key("tail").Style(st.Height(600), st.Shrink(0))
 		})
 	}, 600, 400, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
 	tt.SetLocale("en")
@@ -630,6 +654,7 @@ func TestToolGroupShowsLatestRowsWithoutInnerScroll(t *testing.T) {
 	}
 	latest("open")
 	appendTool()
+	count.Set(len(calls))
 	tt.Frame()
 	latest("append")
 	earlier := i18n.In("en", "tool_rows_earlier", "count", len(calls)-shownRows)
@@ -646,7 +671,7 @@ func TestToolGroupShowsLatestRowsWithoutInnerScroll(t *testing.T) {
 		t.Fatalf("Show earlier stayed with nothing left to show: %q", tt.Texts())
 	}
 	row, _ := tt.Find("tool-05")
-	tt.Scroll(row.X+row.W/2, row.Y+row.H/2, 0, 120)
+	tt.Scroll(ui.Point{X: row.X + row.W/2, Y: row.Y + row.H/2}, 0, 120)
 	if moved, _ := tt.Find("tool-05"); moved.Y >= row.Y {
 		t.Fatalf("the wheel over the group did not scroll the transcript: %v then %v", row, moved)
 	}
@@ -662,9 +687,11 @@ func TestToolGroupKeepsExpandedCallVisibleWhenAppending(t *testing.T) {
 	for i := 1; i <= 10; i++ {
 		appendRead(i)
 	}
-	tt := ui.NewTester(func(c *ui.Context) {
+	count := ui.NewSignal(len(calls))
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		theme.Apply(c, "", theme.Light)
-		s.tools(c, calls, true)
+		ui.DynamicOn(count.Get, func(n int) { s.tools(c, calls[:n], true) })
 	}, 700, 640)
 	tt.SetLocale("en")
 	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
@@ -682,6 +709,7 @@ func TestToolGroupKeepsExpandedCallVisibleWhenAppending(t *testing.T) {
 
 	for i := 11; i <= 17; i++ {
 		appendRead(i)
+		count.Set(len(calls))
 	}
 	tt.Frame()
 	if !tt.HasText("read-08.txt") || !tt.HasText("read result") {
@@ -702,9 +730,10 @@ func TestToolTableShowsAndCopiesRowsPastExpandedTextLimit(t *testing.T) {
 	output := &Output{Table: &Table{Columns: []string{"id"}, Rows: rows}}
 	calls := []Call{{ID: "query", Name: "database_query", Label: "Query database", Output: output}}
 	s := New()
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		theme.Apply(c, "", theme.Light)
-		ui.Scroll(c).Fill().Children(func() { s.tools(c, calls, true) })
+		ui.ScrollView().Style(st.Size(st.Fill)).Children(func() { ui.Column().Style(st.Shrink(0)).Children(func() { s.tools(c, calls, true) }) })
 	}, 600, 720)
 	tt.SetLocale("en")
 	if err := tt.Click("Query database"); err != nil {
@@ -715,7 +744,8 @@ func TestToolTableShowsAndCopiesRowsPastExpandedTextLimit(t *testing.T) {
 		t.Fatalf("show all table rows: %v; %q", err, tt.Texts())
 	}
 	tt.Frame()
-	tt.Scroll(300, 650, 0, 100000)
+	tt.Advance(time.Second)
+	tt.Scroll(ui.Point{X: 300, Y: 650}, 0, 100000)
 	tt.Frame()
 	if row, ok := tt.Find("row-400"); !ok || row.Y+row.H <= 0 || row.Y >= 720 {
 		t.Fatalf("the last table row cannot be reached by scrolling: %+v, found %v", row, ok)
@@ -731,7 +761,8 @@ func TestFailedCommandStaysFoldedAfterStop(t *testing.T) {
 	s := New()
 	call := Call{ID: "command", Name: "run_command", Label: "Command", Detail: "make", Code: true, Standalone: true, Failed: true, Output: &Output{Failure: failure, Command: true}}
 	turns := []Turn{{ID: "run", User: "Build", Reply: Reply{Blocks: []Block{{Kind: ToolsBlock, Calls: []Call{call}}}}}}
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		theme.Apply(c, "", theme.Light)
 		View(c, s, "session", turns, nil, still{})
 	}, 900, 700)
@@ -739,6 +770,7 @@ func TestFailedCommandStaysFoldedAfterStop(t *testing.T) {
 	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
 	for _, status := range []RunStatus{Running, Stopping, Cancelled} {
 		turns[0].Reply.Status = status
+		s.NotifySession("session")
 		tt.Frame()
 		if !tt.HasText(call.Label) || !tt.HasText(call.Detail) || tt.HasText(failure) {
 			t.Fatalf("status %d did not show just the command summary: %q", status, tt.Texts())
@@ -775,12 +807,13 @@ func TestToolGroupExpandNoHoverJitter(t *testing.T) {
 					}
 				}
 				const marker = "below-group-marker"
-				tt := ui.NewTester(func(c *ui.Context) {
+				tt := ui.NewTester(func() {
+					c := ui.Current()
 					theme.Apply(c, "", theme.Dark)
 					kit.SetPreferences(c, kit.Preferences{MessageTextSize: size})
-					ui.Column(c).FillWidth().Gap(8).Children(func() {
+					ui.Column().Style(st.Width(st.Fill), st.Gap(8)).Children(func() {
 						s.tools(c, calls, false)
-						ui.Text(c, marker).FontSize(float32(size))
+						ui.Text(marker).Style(st.FontSize(float32(size)))
 					})
 				}, 700, 600)
 				tt.SetLocale("en")
@@ -804,7 +837,7 @@ func TestToolGroupExpandNoHoverJitter(t *testing.T) {
 				}
 
 				// Move pointer over the expanded row and rebuild (simulating hover).
-				tt.Move(rowBox.X+rowBox.W/2, rowBox.Y+rowBox.H/2)
+				tt.MoveTo(ui.Point{X: rowBox.X + rowBox.W/2, Y: rowBox.Y + rowBox.H/2})
 				tt.Frame()
 				afterHover, _ := tt.Find(marker)
 				if afterHover != afterExpand {
@@ -822,7 +855,7 @@ func TestToolGroupExpandNoHoverJitter(t *testing.T) {
 					if afterRowOpen.Y <= afterExpand.Y {
 						t.Fatalf("expanding inner row did not push content below down: before=%v after=%v", afterExpand, afterRowOpen)
 					}
-					tt.Move(afterRowOpen.X+4, afterRowOpen.Y+4)
+					tt.MoveTo(ui.Point{X: afterRowOpen.X + 4, Y: afterRowOpen.Y + 4})
 					tt.Frame()
 					if afterRowHover, _ := tt.Find(marker); afterRowHover != afterRowOpen {
 						t.Fatalf("hover after inner row expand moved content below from %v to %v", afterRowOpen, afterRowHover)
@@ -835,7 +868,7 @@ func TestToolGroupExpandNoHoverJitter(t *testing.T) {
 					if afterRowClose != afterExpand {
 						t.Fatalf("collapsing inner row did not restore height immediately: got=%v want=%v", afterRowClose, afterExpand)
 					}
-					tt.Move(rowBox.X+rowBox.W/2, rowBox.Y+rowBox.H/2)
+					tt.MoveTo(ui.Point{X: rowBox.X + rowBox.W/2, Y: rowBox.Y + rowBox.H/2})
 					tt.Frame()
 					if afterCloseHover, _ := tt.Find(marker); afterCloseHover != afterExpand {
 						t.Fatalf("hover after inner row collapse moved content below from %v to %v", afterExpand, afterCloseHover)
@@ -856,7 +889,8 @@ func TestTreeToolGroupsAndScrollReveal(t *testing.T) {
 				Output: &Output{Text: fmt.Sprintf("diff chunk %d", i)},
 			}
 		}
-		tt := ui.NewTester(func(c *ui.Context) {
+		tt := ui.NewTester(func() {
+			c := ui.Current()
 			theme.Apply(c, "", theme.Dark)
 			s.tools(c, calls, false)
 		}, 700, 500)
@@ -887,7 +921,8 @@ func TestTreeToolGroupsAndScrollReveal(t *testing.T) {
 		for i := range calls {
 			calls[i] = Call{ID: fmt.Sprintf("bare-%d", i), Name: "ping", Label: "Check status", Icon: "code"}
 		}
-		tt := ui.NewTester(func(c *ui.Context) {
+		tt := ui.NewTester(func() {
+			c := ui.Current()
 			theme.Apply(c, "", theme.Dark)
 			s.tools(c, calls, false)
 		}, 700, 400)
@@ -917,7 +952,8 @@ func TestTreeToolGroupsAndScrollReveal(t *testing.T) {
 			{ID: "r3", Name: "read_file", Label: "Read file", Icon: "file-text", Detail: "missing.go", Code: true, Warning: true, Output: &Output{Failure: "not found", ToolFailure: true}},
 			{ID: "cmd", Name: "run_command", Label: "Command", Icon: "square-terminal", Detail: "pwd && ls", Code: true, Output: &Output{Text: "/workspace\nREADME.md", Command: true}},
 		}
-		tt := ui.NewTester(func(c *ui.Context) {
+		tt := ui.NewTester(func() {
+			c := ui.Current()
 			theme.Apply(c, "", theme.Dark)
 			s.tools(c, calls, false)
 		}, 700, 600)
@@ -945,7 +981,7 @@ func TestTreeToolGroupsAndScrollReveal(t *testing.T) {
 		if len(branch) != 1 || branch[0].Expanded {
 			t.Fatalf("expected one closed Read file row, got %+v", branch)
 		}
-		tt.ClickAt(branch[0].Bounds.X+branch[0].Bounds.W/2, branch[0].Bounds.Y+branch[0].Bounds.H/2)
+		tt.ClickAt(ui.Point{X: branch[0].Bounds.X + branch[0].Bounds.W/2, Y: branch[0].Bounds.Y + branch[0].Bounds.H/2})
 		tt.Frame()
 		if !tt.HasText("ARCHITECTURE.md") || !tt.HasText("go.mod") || textCount(tt, "missing.go") != 2 || len(rowButtons(tt, "Read file")) != 4 {
 			t.Fatalf("opening the Read file row did not reveal each of its calls: %q", tt.Texts())
@@ -979,9 +1015,10 @@ func TestTreeToolGroupsAndScrollReveal(t *testing.T) {
 						return nil
 					},
 				}
-				tt := ui.NewTester(func(c *ui.Context) {
+				tt := ui.NewTester(func() {
+					c := ui.Current()
 					theme.Apply(c, "", theme.Dark)
-					ui.Column(c).FillWidth().Children(func() {
+					ui.Column().Style(st.Width(st.Fill)).Children(func() {
 						s.tools(c, calls, false)
 					})
 				}, 700, 600)

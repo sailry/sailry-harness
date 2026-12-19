@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package desktop
 
 import (
@@ -12,6 +10,7 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/preview"
 	"github.com/sailry/sailry-harness/internal/desktop/settings"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
+	"github.com/sailry/sailry-harness/internal/desktop/uitest"
 	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
 )
 
@@ -32,12 +31,12 @@ func TestProviderModelCapabilityLookup(t *testing.T) {
 	m.ProviderActions.LookupModel = func(draft settings.ProviderDraft, id string, reply func(*viewmodel.ChannelModel)) {
 		calls = append(calls, call{draft: draft, id: id, reply: reply})
 	}
-	tt := ui.NewTesterWith(func(c *ui.Context) {
+	tt := uitest.New(func(c *ui.Context) {
 		i18n.Bind(c, testCatalog)
 		theme.Apply(c, "", theme.Light)
 		providerEditorDialog(c, m)
-	}, 1000, 1100, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
-	tt.SetLocale("en")
+	}, 1000, 1100, 1, "en", ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+	t.Cleanup(tt.Close)
 	tt.Frame()
 	tt.Advance(time.Second)
 	if err := tt.Click(testCatalog.In("en", "provider_add_model")); err != nil {
@@ -50,7 +49,7 @@ func TestProviderModelCapabilityLookup(t *testing.T) {
 	}
 	row := &e.models[0]
 	row.context, row.efforts = "172000", []string{"high"}
-	tt.ClickAt(field.Bounds.X+field.Bounds.W/2, field.Bounds.Y+field.Bounds.H/2)
+	tt.ClickAt(field.Bounds.Center())
 	tt.Type("fixture-")
 	tt.Frame()
 	tt.Advance(modelCapabilityLookupDelay / 2)
@@ -83,11 +82,13 @@ func TestProviderModelCapabilityLookup(t *testing.T) {
 		t.Fatalf("automatic lookup changed choices beyond capability tags: %+v", row)
 	}
 	row.id = "old"
+	row.changedCapabilities()
 	settle()
 	if len(calls) != 2 || calls[1].id != "old" {
 		t.Fatalf("lookup did not follow the changed ID: %+v", calls)
 	}
 	row.id = "replacement"
+	row.changedCapabilities()
 	calls[1].reply(&viewmodel.ChannelModel{ID: "old", Vision: true})
 	if row.model.Vision || row.catalog != nil {
 		t.Fatal("an old reply changed the replacement model")
@@ -100,7 +101,7 @@ func TestProviderModelCapabilityLookup(t *testing.T) {
 	if !ok || box.Checked {
 		t.Fatal("model image control was unavailable before a manual override")
 	}
-	tt.ClickAt(box.Bounds.X+box.Bounds.H/2, box.Bounds.Y+box.Bounds.H/2)
+	tt.ClickAt(ui.Point{X: box.Bounds.X + box.Bounds.H/2, Y: box.Bounds.Y + box.Bounds.H/2})
 	tt.Frame()
 	calls[2].reply(&viewmodel.ChannelModel{ID: "replacement", Vision: false, Generates: []string{viewmodel.GenerateSpeech}})
 	settle()
@@ -126,13 +127,13 @@ func TestProviderModelFollowCatalog(t *testing.T) {
 		asked, reply = append(asked, id), done
 	}
 	const width = 320
-	tt := ui.NewTesterWith(func(c *ui.Context) {
+	tt := uitest.New(func(c *ui.Context) {
 		i18n.Bind(c, testCatalog)
 		theme.Apply(c, "", theme.Light)
 		e.lookupModelCapabilities(c, m, row)
 		capabilityForm(c, row, "responses")
-	}, width, 600, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
-	tt.SetLocale("en")
+	}, width, 600, 1, "en", ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+	t.Cleanup(tt.Close)
 	tt.Frame()
 	box := func(group, name string) ui.AccessInfo {
 		t.Helper()
@@ -151,7 +152,7 @@ func TestProviderModelFollowCatalog(t *testing.T) {
 		return node
 	}
 	click := func(node ui.AccessInfo) {
-		tt.ClickAt(node.Bounds.X+node.Bounds.H/2, node.Bounds.Y+node.Bounds.H/2)
+		tt.ClickAt(ui.Point{X: node.Bounds.X + node.Bounds.H/2, Y: node.Bounds.Y + node.Bounds.H/2})
 		tt.Frame()
 	}
 	lines := map[float32]bool{}
@@ -211,12 +212,14 @@ func TestProviderModelCapabilityLookupRestoresSavedID(t *testing.T) {
 		reply = done
 	}
 	row := &e.models[0]
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := uitest.New(func(c *ui.Context) {
 		i18n.Bind(c, testCatalog)
 		e.lookupModelCapabilities(c, m, row)
-	}, 400, 300)
+	}, 400, 300, 1, "", ui.TesterOptions{})
+	t.Cleanup(tt.Close)
 	tt.Frame()
 	row.id = "replacement"
+	row.changedCapabilities()
 	tt.Frame()
 	tt.Advance(modelCapabilityLookupDelay + time.Millisecond)
 	tt.Frame()
@@ -228,6 +231,7 @@ func TestProviderModelCapabilityLookupRestoresSavedID(t *testing.T) {
 		t.Fatal("replacement model did not apply its own capabilities")
 	}
 	row.id = "saved"
+	row.changedCapabilities()
 	tt.Frame()
 	if row.lookup != nil || row.model.Vision || row.model.Tools || !row.model.Reasoning || !slices.Equal(row.model.Generates, []string{viewmodel.GenerateVideo}) {
 		t.Fatal("the saved ID did not recover its original capabilities")

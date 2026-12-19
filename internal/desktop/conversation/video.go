@@ -1,8 +1,7 @@
-//go:build !mygo1
-
 package conversation
 
 import (
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/icons"
@@ -13,44 +12,39 @@ import (
 func (s *State) videoRow(c *ui.Context, files []File, actions Actions) {
 	kit.GeneratedMediaRow(c, "video", len(files), func(c *ui.Context, i int) {
 		f := files[i]
-		c = c.Key(f.ID)
 		p := theme.Of(c)
 		const width = 426
-		stage := kit.GeneratedMediaStage(c, width, 240).Background(p.Muted)
-		player, failed := s.resolveVideo(stage, s.renderSession, f)
-		if failed || player != nil && player.Err() != nil {
+		stage := kit.GeneratedMediaStage(c, width, 240).Style(style.Background(p.Muted))
+		session := s.renderSession
+		player, failed := s.resolveVideo(stage, session, f)
+		if failed {
 			kit.GeneratedMediaPlaceholder(c, stage, icons.Video, i18n.T(c, "artifact_preview_failed"))
 		} else {
 			if player != nil {
-				if w, h := player.Size(); w > 0 && h > 0 {
-					ratio := float32(w) / float32(h)
-					stage.MaxWidth(min(width, 240*ratio)).AspectRatio(ratio)
-				}
+				stage.Style(style.Dynamic(func() style.Attr {
+					if w, h := player.Size(); w > 0 && h > 0 {
+						ratio := float32(w) / float32(h)
+						return style.Of(style.MaxWidth(min(width, 240*ratio)), style.AspectRatio(ratio))
+					}
+					return style.Of(style.MaxWidth(width), style.AspectRatio(float32(width)/240))
+				}))
 				stage.Children(func() {
-					ui.Video(c, player).Fill().Fit(ui.Contain).PassThrough()
-					if !player.Ready() {
-						return
-					}
-					glyph, action := icons.Play, player.Play
-					if player.Playing() {
-						glyph, action = icons.Pause, player.Pause
-					}
-					button := ui.ButtonBase(c.Key("play")).Absolute().Top(0).Left(0).Fill().Center().Label(f.Name()).Cursor(ui.CursorPointer).OnClick(action)
-					if !player.Playing() || button.Hovered() || button.Focused() {
-						button.Children(func() {
-							ui.Box(c).Size(40, 40).Radius(20).Background(p.Surface.Alpha(.87)).Center().Children(func() {
-								ui.Icon(c, glyph).FontSize(20).TextColor(p.Foreground)
-							})
+					ui.Show(func() bool { return player.Err() != nil }, func() {
+						kit.GeneratedMediaPlaceholder(c, ui.Box().Style(style.Size(style.Fill), style.Align(style.Center), style.Justify(style.Center)), icons.Video, i18n.T(c, "artifact_preview_failed"))
+					}, func() {
+						ui.Video(player).Fit(ui.Contain).Style(style.Size(style.Fill)).PassThrough(true)
+						ui.Show(player.Ready, func() {
+							videoControl(c, player, f.Name())
 						})
-					}
+					})
 				})
 			}
-			kit.GeneratedMediaCover(c, stage, player == nil || !player.Ready())
+			kit.GeneratedMediaCover(c, stage, func() bool { return player == nil || player.Err() == nil && !player.Ready() })
 		}
-		ui.Row(c).FillWidth().MaxWidth(width).MinWidth(0).Gap(4).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, f.Name()).FontSize(kit.RowFont).TextColor(p.MutedForeground).SingleLine().Ellipsis("…").Grow(1).Shrink(1).MinWidth(0)
-			kit.IconButton(c.Key("open"), icons.ExternalLink, i18n.T(c, "files_open_system"), 28, false).OnClick(func() { actions.FileAction(f, OpenExternal) })
-			kit.MenuButton(c.Key("more"), "video-"+f.ID, func(b ui.Element) {
+		ui.Row().Style(style.Width(style.Fill), style.MaxWidth(width), style.MinWidth(0), style.Gap(4), style.Align(style.Center)).Children(func() {
+			ui.Text(f.Name()).Style(style.FontSize(kit.RowFont), style.TextColor(p.MutedForeground), style.SingleLine(true), style.Ellipsis("…"), style.Grow(1), style.Shrink(1), style.MinWidth(0))
+			kit.IconButton(c, icons.ExternalLink, i18n.T(c, "files_open_system"), 28, false).OnClick(func() { actions.FileAction(f, OpenExternal) })
+			kit.MenuButton(c, "video-"+f.ID, func(b ui.Element) {
 				kit.IconLook(c, b, icons.EllipsisVertical, i18n.T(c, "more"), "", 28, false)
 			}, func(m *kit.Menu) {
 				if m.Item(i18n.T(c, revealKey())).Chosen() {
@@ -59,7 +53,32 @@ func (s *State) videoRow(c *ui.Context, files []File, actions Actions) {
 				if m.Item(i18n.T(c, "files_download")).Chosen() {
 					actions.FileAction(f, Download)
 				}
-			}, kit.MenuOptions{At: ui.AnchorBottomEnd, Self: ui.AnchorTopEnd})
+			}, kit.MenuOptions{At: style.AnchorBottomEnd, Self: style.AnchorTopEnd})
 		})
+	})
+}
+
+func videoControl(c *ui.Context, player *ui.VideoPlayer, label string) {
+	p := theme.Of(c)
+	hover := ui.NewSignal(false)
+	button := ui.ButtonBase().Key("play").Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Size(style.Fill), style.Align(style.Center), style.Justify(style.Center), style.Cursor(style.CursorPointer)).Label(label).OnHover(hover.Set).OnClick(func() {
+		if player.Playing() {
+			player.Pause()
+		} else {
+			player.Play()
+		}
+	})
+	button.Children(func() {
+		ui.Show(func() bool { return !player.Playing() || hover.Get() || button.Focused() }, func() {
+			ui.Box().Style(style.Size(40), style.Radius(20), style.Background(p.Surface.Alpha(.87)), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
+				ui.Icon(func() *ui.SVG {
+					if player.Playing() {
+						return icons.Pause
+					}
+					return icons.Play
+				}).Style(style.FontSize(20), style.TextColor(p.Foreground))
+			})
+		})
+
 	})
 }

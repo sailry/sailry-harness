@@ -1,10 +1,9 @@
-//go:build !mygo1
-
 package conversation_test
 
 import (
 	"testing"
 
+	st "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/conversation"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
@@ -19,9 +18,10 @@ func TestRetryWaitBudgetShowsDistinctTerminalLabel(t *testing.T) {
 			turns := []conversation.Turn{{ID: "stopped", User: "Task", Reply: conversation.Reply{Status: conversation.Failed,
 				Blocks: []conversation.Block{{Kind: conversation.RetryBlock, Retry: retry}},
 			}}}
-			tester := ui.NewTester(func(c *ui.Context) {
+			tester := ui.NewTester(func() {
+				c := ui.Current()
 				theme.Apply(c, "", theme.Light)
-				ui.Column(c).Fill().Children(func() { conversation.View(c, state, "session", turns, &conversation.Session{}, noActions{}) })
+				ui.Column().Style(st.Size(st.Fill)).Children(func() { conversation.View(c, state, "session", turns, &conversation.Session{}, noActions{}) })
 			}, 800, 500)
 			tester.SetLocale(language)
 			tester.SetPreferences(ui.Preferences{ReduceMotion: true})
@@ -74,9 +74,10 @@ func TestWorkRegionFoldsOnlyAfterSuccessfulCompletion(t *testing.T) {
 				{Kind: conversation.ToolsBlock, Calls: []conversation.Call{{ID: "command", Name: "command", Label: "Command", Detail: "make check", Code: true}}},
 				{Kind: conversation.TextBlock, Text: "Done"},
 			}}}}
-			tester := ui.NewTester(func(c *ui.Context) {
+			tester := ui.NewTester(func() {
+				c := ui.Current()
 				theme.Apply(c, "", theme.Light)
-				ui.Column(c).Fill().Children(func() { conversation.View(c, state, "session", turns, &conversation.Session{}, noActions{}) })
+				ui.Column().Style(st.Size(st.Fill)).Children(func() { conversation.View(c, state, "session", turns, &conversation.Session{}, noActions{}) })
 			}, 800, 500)
 			tester.SetLocale("en")
 			tester.SetPreferences(ui.Preferences{ReduceMotion: true})
@@ -97,9 +98,10 @@ func TestRetryLabelDoesNotChangeWithActivity(t *testing.T) {
 			turns := []conversation.Turn{{ID: "retry", User: "Task", Reply: conversation.Reply{Status: conversation.Running,
 				Blocks: []conversation.Block{{Kind: conversation.RetryBlock, Retry: retry}},
 			}}}
-			tester := ui.NewTester(func(c *ui.Context) {
+			tester := ui.NewTester(func() {
+				c := ui.Current()
 				theme.Apply(c, "", theme.Light)
-				ui.Column(c).Fill().Children(func() { conversation.View(c, state, "session", turns, &conversation.Session{}, noActions{}) })
+				ui.Column().Style(st.Size(st.Fill)).Children(func() { conversation.View(c, state, "session", turns, &conversation.Session{}, noActions{}) })
 			}, 800, 500)
 			tester.SetLocale(language)
 			tester.SetPreferences(ui.Preferences{ReduceMotion: true})
@@ -109,18 +111,20 @@ func TestRetryLabelDoesNotChangeWithActivity(t *testing.T) {
 				t.Fatalf("active retry has no label: %q", tester.Texts())
 			}
 			retry.Attempt = 3
+			state.NotifySession("session")
 			tester.Frame()
 			latest := i18n.In(language, "chat_model_reconnecting", "attempt", 3, "limit", 9)
 			if !tester.HasText(latest) || tester.HasText(first) {
 				t.Fatalf("retry counter did not update its row: %q", tester.Texts())
 			}
 			turns[0].Reply.Status = conversation.Completed
+			state.NotifySession("session")
 			tester.Frame()
 			work, ok := tester.AccessByRole(ui.RoleButton, i18n.In(language, "turn_completed"))
 			if !ok {
 				t.Fatal("the completed turn has no work disclosure")
 			}
-			tester.ClickAt(work.Bounds.X+work.Bounds.W/2, work.Bounds.Y+work.Bounds.H/2)
+			tester.ClickAt(ui.Point{X: work.Bounds.X + work.Bounds.W/2, Y: work.Bounds.Y + work.Bounds.H/2})
 			tester.Frame()
 			if !tester.HasText(latest) || tester.HasText(i18n.In(language, "chat_model_retried", "attempt", 3, "limit", 9)) {
 				t.Fatalf("finishing the request renamed its retry row: %q", tester.Texts())

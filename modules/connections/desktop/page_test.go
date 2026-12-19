@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package desktop
 
 import (
@@ -11,11 +9,13 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/kit"
 	"github.com/sailry/sailry-harness/internal/desktop/settings"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
+	"github.com/sailry/sailry-harness/internal/desktop/uitest"
 	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
 )
 
@@ -31,13 +31,13 @@ func TestConnectionRelayLabelsOnlyShowMeasuredLatency(t *testing.T) {
 		{LabelKey: "pairing_relay_custom", Custom: true},
 		{Label: "Pending relay", Pending: true},
 	}
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := uitest.New(func(c *ui.Context) {
 		i18n.Bind(c, testCatalog)
-		ui.Column(c).Fill().Padding(24).Children(func() {
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Style(style.Padding(24)).Children(func() {
 			connectionRelayFields(c, &relay, &address, nil, choices, false, true)
 		})
-	}, 420, 320)
-	tt.SetLocale("en")
+	}, 420, 320, 1, "en", ui.TesterOptions{})
+	t.Cleanup(tt.Close)
 	tt.Frame()
 	if texts := tt.Texts(); !slices.Contains(texts, "Direct only (LAN)") {
 		t.Fatalf("closed selector does not show the plain name: %q", texts)
@@ -46,7 +46,7 @@ func TestConnectionRelayLabelsOnlyShowMeasuredLatency(t *testing.T) {
 	if !ok {
 		t.Fatal("connection server selector is missing")
 	}
-	tt.ClickAt(trigger.Bounds.X+trigger.Bounds.W/2, trigger.Bounds.Y+trigger.Bounds.H/2)
+	tt.ClickAt(trigger.Bounds.Center())
 	tt.Advance(250 * time.Millisecond)
 	if _, ok := tt.AccessByRole(ui.RoleMenuItemCheckBox, "Direct only (LAN)"); !ok {
 		t.Errorf("selected menu option does not show the plain name: %q", tt.Texts())
@@ -56,6 +56,22 @@ func TestConnectionRelayLabelsOnlyShowMeasuredLatency(t *testing.T) {
 			t.Errorf("missing menu option %q: %q", label, tt.Texts())
 		}
 	}
+	custom, _ := tt.AccessByRole(ui.RoleMenuItem, "Custom")
+	tt.ClickAt(custom.Bounds.Center())
+	tt.Advance(time.Second)
+	field, ok := tt.AccessByRole(ui.RoleTextField, testCatalog.In("en", "pairing_relay_address"))
+	if !ok || relay != 2 {
+		t.Fatal("custom relay did not reveal its address")
+	}
+	tt.ClickAt(field.Bounds.Center())
+	tt.Type("https://")
+	tt.Frame()
+	tt.Type("example.test")
+	tt.Frame()
+	if address != "https://example.test" {
+		t.Fatalf("relay address lost focus: %q", address)
+	}
+
 }
 
 func TestConnectionHostUpdateEntry(t *testing.T) {
@@ -72,13 +88,13 @@ func TestConnectionHostUpdateEntry(t *testing.T) {
 		CheckHosts:    func() { checks++ },
 		RunHostUpdate: func(string, settings.HostUpdateRow) { t.Fatal("update without confirmation") },
 	}
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := uitest.New(func(c *ui.Context) {
 		i18n.Bind(c, testCatalog)
 		theme.Apply(c, "", theme.Dark)
 		kit.BindConfirmations(c, func(prompt kit.Confirmation, answer func(int)) { prompts++ })
-		ui.Column(c).Fill().Padding(24).Children(func() { Page().Render(c, state) })
-	}, 720, 780)
-	tt.SetLocale("en")
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Style(style.Padding(24)).Children(func() { Page().Render(c, state) })
+	}, 720, 780, 1, "en", ui.TesterOptions{})
+	t.Cleanup(tt.Close)
 	tt.Frame()
 	for _, key := range []string{"host_update_check_all", "host_update"} {
 		if err := tt.Click(testCatalog.In("en", key)); err != nil {
@@ -101,17 +117,17 @@ func TestConnectionsDeviceMonitor(t *testing.T) {
 			state.Devices = []viewmodel.Device{device}
 			inspected := ""
 			state.ConnectionActions = &settings.ConnectionActions{Inspect: func(value viewmodel.Device) { inspected = value.ID }}
-			tt := ui.NewTester(func(c *ui.Context) {
+			tt := uitest.New(func(c *ui.Context) {
 				i18n.Bind(c, testCatalog)
-				ui.Column(c).Fill().Padding(24).Children(func() { Page().Render(c, state) })
-			}, 900, 1000)
-			tt.SetLocale("en")
+				ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Style(style.Padding(24)).Children(func() { Page().Render(c, state) })
+			}, 900, 1000, 1, "en", ui.TesterOptions{})
+			t.Cleanup(tt.Close)
 			tt.Frame()
 			info, ok := tt.AccessByRole(ui.RoleMenuButton, testCatalog.In("en", "more"))
 			if !ok {
 				t.Fatal("device has no More menu")
 			}
-			tt.ClickAt(info.Bounds.X+info.Bounds.W/2, info.Bounds.Y+info.Bounds.H/2)
+			tt.ClickAt(info.Bounds.Center())
 			tt.Advance(250 * time.Millisecond)
 			monitor, offered := tt.AccessByRole(ui.RoleMenuItem, testCatalog.In("en", "workspace_host"))
 			if offered != device.Execution {
@@ -120,7 +136,7 @@ func TestConnectionsDeviceMonitor(t *testing.T) {
 			if !device.Execution {
 				return
 			}
-			tt.ClickAt(monitor.Bounds.X+monitor.Bounds.W/2, monitor.Bounds.Y+monitor.Bounds.H/2)
+			tt.ClickAt(monitor.Bounds.Center())
 			tt.Advance(250 * time.Millisecond)
 			if inspected != device.ID {
 				t.Fatalf("monitor targeted %q, want %q", inspected, device.ID)
@@ -134,22 +150,23 @@ func TestConnectionsDeviceMonitor(t *testing.T) {
 func TestConnectionPrompts(t *testing.T) {
 	state := settings.New()
 	m := state.Model
-	tt := ui.NewTesterWith(func(c *ui.Context) {
+	tt := uitest.New(func(c *ui.Context) {
 		i18n.Bind(c, testCatalog)
 		Page().Render(c, state)
-	}, 900, 700, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
-	tt.SetLocale("en")
+	}, 900, 700, 1, "en", ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
+	t.Cleanup(tt.Close)
 	answer := func(key string) (confirmed bool) {
 		t.Helper()
 		m.ConnectionPending = true
 		m.HostTrust = &settings.HostTrust{Host: "example.com:22", Algorithm: "ssh-ed25519", Fingerprint: "SHA256:abc", Confirm: func() { confirmed = true }}
+		m.Refresh()
 		tt.Frame()
 		tt.Advance(time.Second)
 		button, ok := tt.AccessByRole(ui.RoleButton, testCatalog.In("en", key))
 		if !ok {
 			t.Fatalf("no %s: %q", key, tt.Texts())
 		}
-		tt.ClickAt(button.Bounds.X+button.Bounds.W/2, button.Bounds.Y+button.Bounds.H/2)
+		tt.ClickAt(button.Bounds.Center())
 		tt.Frame()
 		tt.Advance(time.Second)
 		return confirmed
@@ -161,6 +178,7 @@ func TestConnectionPrompts(t *testing.T) {
 		t.Errorf("canceled: prompt %v, pending %v", m.HostTrust, m.ConnectionPending)
 	}
 	m.NetworkEditor = &settings.NetworkEditor{Pending: true}
+	m.Refresh()
 	tt.Frame()
 	tt.Advance(time.Second)
 	tt.Key(0, ui.KeyEscape)
@@ -169,6 +187,7 @@ func TestConnectionPrompts(t *testing.T) {
 		t.Fatal("Escape dropped the network editor while it saved")
 	}
 	m.NetworkEditor.Pending = false
+	m.Refresh()
 	tt.Frame()
 	tt.Key(0, ui.KeyEscape)
 	tt.Frame()
@@ -187,11 +206,11 @@ func TestConnectionRows(t *testing.T) {
 		{ID: strings.Repeat("a1b2c3d4", 8), Name: "Studio PC", Platform: "windows", Execution: true},
 		{ID: mobile, Name: "iPhone", Platform: "ios", Online: true, Route: "relay", RTT: 64, Version: "0.1.6"},
 	}
-	tt := ui.NewTesterWith(func(c *ui.Context) {
+	tt := uitest.New(func(c *ui.Context) {
 		i18n.Bind(c, testCatalog)
-		ui.Scroll(c).Fill().Children(func() { ui.Column(c).Padding(24, 24).Children(func() { Page().Render(c, state) }) })
-	}, 900, 900, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
-	tt.SetLocale("zh-CN")
+		ui.ScrollView().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() { ui.Column().Style(style.Padding(24, 24)).Children(func() { Page().Render(c, state) }) })
+	}, 900, 900, 1, "zh-CN", ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
+	t.Cleanup(tt.Close)
 	tt.Frame()
 	if tt.HasText("MacBook Pro") {
 		t.Fatal("the local desktop appeared in the executor list")
@@ -217,13 +236,12 @@ func TestConnectionRows(t *testing.T) {
 	// For review: $SAILRY_SNAPSHOTS/settings-connections-status-<mode>.png at 2x.
 	if os.Getenv("SAILRY_SNAPSHOTS") != "" {
 		for _, mode := range []theme.Mode{theme.Light, theme.Dark} {
-			sheet := ui.NewTesterWith(func(c *ui.Context) {
+			sheet := uitest.New(func(c *ui.Context) {
 				i18n.Bind(c, testCatalog)
 				theme.Apply(c, "", mode)
-				ui.Column(c).Fill().Padding(24).Background(theme.Of(c).Background).Children(func() { Page().Render(c, state) })
-			}, 760, 620, ui.TesterOptions{Dark: mode == theme.Dark, Preferences: ui.Preferences{ReduceTransparency: true}})
-			sheet.SetLocale("en")
-			sheet.SetScale(2)
+				ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Style(style.Padding(24)).Style(style.Background(theme.Of(c).Background)).Children(func() { Page().Render(c, state) })
+			}, 760, 620, 2, "en", ui.TesterOptions{Dark: mode == theme.Dark, Preferences: ui.Preferences{ReduceTransparency: true}})
+			t.Cleanup(sheet.Close)
 			sheet.Frame()
 			sheet.Advance(time.Second)
 			sheet.Frame()
@@ -251,12 +269,16 @@ func TestConnectionRows(t *testing.T) {
 		}
 	}
 	// A pairing being removed shows it in place of its menu.
-	if _, ok := tt.Access(testCatalog.In("zh-CN", "live_revoke")); ok {
+	hasRemoval := func() bool {
+		return slices.ContainsFunc(tt.AccessAll(), func(a ui.AccessInfo) bool { return a.Name == testCatalog.In("zh-CN", "live_revoke") })
+	}
+	if hasRemoval() {
 		t.Fatal("an idle row shows a removal")
 	}
 	m.SetConnectionStatus(settings.ConnectionStatus{Revoking: map[string]bool{remote: true}})
+	m.Refresh()
 	tt.Frame()
-	if _, ok := tt.Access(testCatalog.In("zh-CN", "live_revoke")); !ok {
+	if !hasRemoval() {
 		t.Fatal("a row whose pairing is being removed does not show it")
 	}
 }
@@ -281,11 +303,11 @@ func TestAddHostFromSettings(t *testing.T) {
 		},
 		CheckStatus: func(func(bool)) { checks, m.ConnectionPending = checks+1, true },
 	}
-	tt := ui.NewTesterWith(func(c *ui.Context) {
+	tt := uitest.New(func(c *ui.Context) {
 		i18n.Bind(c, testCatalog)
 		settings.Page(c, state, nil, settings.Look{})
-	}, 900, 1000, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
-	tt.SetLocale("en")
+	}, 900, 1000, 1, "en", ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
+	t.Cleanup(tt.Close)
 	click := func(text string) {
 		t.Helper()
 		tt.Frame()
@@ -300,6 +322,7 @@ func TestAddHostFromSettings(t *testing.T) {
 	alpha, beta := settings.ProjectChoice{ID: "a", Name: "Alpha"}, settings.ProjectChoice{ID: "b", Name: "Beta"}
 	state.AddHost()
 	m.SetConnectionStatus(settings.ConnectionStatus{Projects: []settings.ProjectChoice{alpha, beta}})
+	m.Refresh()
 	tt.Frame()
 	tt.Advance(time.Second)
 	tt.Frame()
@@ -336,6 +359,7 @@ func TestAddHostFromSettings(t *testing.T) {
 	}
 	// An installation under way lists its steps.
 	m.ConnectionStage = "host_install_installing"
+	m.Refresh()
 	tt.Frame()
 	for _, key := range []string{"host_step_connect", "host_install_detecting", "host_install_installing", "host_step_pair"} {
 		if !tt.HasText(en(key)) {
@@ -346,6 +370,7 @@ func TestAddHostFromSettings(t *testing.T) {
 	// A failed one says why in the dialog, until the next attempt.
 	m.ConnectionPending, m.ConnectionStage = false, ""
 	m.ConnectionFailure = &settings.ConnectionFailure{Tone: kit.Negative, Title: "host_install_failed", Detail: "permission denied (publickey)"}
+	m.Refresh()
 	tt.Frame()
 	if !slices.Contains(tt.Texts(), en("host_install_failed")+"\npermission denied (publickey)") || tt.HasText(en("host_step_connect")) {
 		t.Fatalf("the failure is not in the dialog: %q", tt.Texts())
@@ -359,6 +384,7 @@ func TestAddHostFromSettings(t *testing.T) {
 	// An uncertain installation is checked, never sent again.
 	m.ConnectionPending = false
 	m.SetConnectionStatus(settings.ConnectionStatus{Recovery: true, Projects: []settings.ProjectChoice{alpha, beta}})
+	m.Refresh()
 	tt.Frame()
 	if tt.HasText(en("host_install")) || !tt.HasText(en("host_check_status")) {
 		t.Fatalf("uncertain installation: %q", tt.Texts())
@@ -373,6 +399,7 @@ func TestAddHostFromSettings(t *testing.T) {
 	// A secret left blank keeps the one saved for the same method.
 	m.ConnectionPending = false
 	m.SetConnectionStatus(settings.ConnectionStatus{Saved: settings.ByPrivateKey})
+	m.Refresh()
 	click(en("ssh_private_key"))
 	if !tt.HasText(en("ssh_keep_credential")) {
 		t.Fatalf("no hint for the saved credential: %q", tt.Texts())
@@ -387,6 +414,7 @@ func TestAddHostFromSettings(t *testing.T) {
 	hostOS = "windows"
 	state.AddHost()
 	m.SetConnectionStatus(settings.ConnectionStatus{DistributionsLoaded: true})
+	m.Refresh()
 	tt.Frame()
 	tt.Advance(time.Second)
 	tt.Frame()
@@ -402,6 +430,7 @@ func TestAddHostFromSettings(t *testing.T) {
 		t.Fatalf("installed without a distribution: %+v", added)
 	}
 	m.SetConnectionStatus(settings.ConnectionStatus{DistributionsLoaded: true, Distributions: []string{"Ubuntu", "Debian"}})
+	m.Refresh()
 	tt.Frame()
 	shot("connections-add-wsl-en")
 	click(en("host_install"))
@@ -411,6 +440,7 @@ func TestAddHostFromSettings(t *testing.T) {
 	state.AddHost()
 	m.ConnectionForm().Method = settings.ByWSL
 	m.SetConnectionStatus(settings.ConnectionStatus{WSLUnavailable: true})
+	m.Refresh()
 	tt.Frame()
 	if tt.HasText(en("host_wsl")) || !tt.HasText(en("host_ssh_mode")) || m.ConnectionDraft().Method != settings.ByPairing || !tt.HasText(en("pairing_connect")) {
 		t.Fatalf("without a Host feed, WSL should fall back to pairing and leave SSH available: %q", tt.Texts())
@@ -422,6 +452,7 @@ func TestAddHostFromSettings(t *testing.T) {
 	state.AddHost()
 	m.ConnectionForm().Method = settings.ByPassword
 	m.SetConnectionStatus(settings.ConnectionStatus{SSHUnavailable: true})
+	m.Refresh()
 	tt.Frame()
 	if tt.HasText(en("host_ssh_mode")) {
 		t.Fatalf("SSH installation tab shown when SSHUnavailable: %q", tt.Texts())
@@ -439,12 +470,12 @@ func TestDevicePairingEntryRoles(t *testing.T) {
 		{ID: "desktop", Name: "Controller desktop", Controller: true},
 		{ID: "phone", Name: "Phone"},
 	}
-	tt := ui.NewTesterWith(func(c *ui.Context) {
+	tt := uitest.New(func(c *ui.Context) {
 		i18n.Bind(c, testCatalog)
-		ui.Column(c).Fill().Children(func() { Page().Render(c, s) })
-	}, 480, 640, ui.TesterOptions{Dark: true})
-	tt.SetLocale("en")
-	frame := func() { tt.Frame(); tt.Advance(time.Second); tt.Frame() }
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() { Page().Render(c, s) })
+	}, 480, 640, 1, "en", ui.TesterOptions{Dark: true})
+	t.Cleanup(tt.Close)
+	frame := func() { s.Refresh(); tt.Frame(); tt.Advance(time.Second); tt.Frame() }
 	frame()
 	if !tt.HasText("Sync failed: package missing · 3 cached plugins") {
 		t.Fatalf("executor sync failure: %q", tt.Texts())
@@ -470,7 +501,7 @@ func TestDevicePairingEntryRoles(t *testing.T) {
 	tt.SetLocale("zh-CN")
 	frame()
 	snapshot(t, "executor-pin", tt)
-	tt.SetSize(300, 640)
+	tt.Resize(300, 640)
 	s.Share.Code = "123456"
 	frame()
 	bounds, ok := tt.AccessByRole(ui.RoleButton, testCatalog.In("zh-CN", "menu_copy"))
@@ -485,7 +516,7 @@ func TestDevicePairingEntryRoles(t *testing.T) {
 		}
 		previous = rect.X + rect.W
 	}
-	tt.SetSize(480, 640)
+	tt.Resize(480, 640)
 	tt.SetLocale("en")
 	s.ConnectPhone()
 	s.Share = settings.ShareState{Kind: "ready", Code: "001234", PhoneQR: "sailry://pair?role=remote&code=001234"}
@@ -538,16 +569,30 @@ func TestRelayChoicesNeverUseRawAddressesAsLabels(t *testing.T) {
 	for _, addr := range []string{"https://relay.example:4001", "/dns4/relay.example/tcp/4001", "192.0.2.1:4001", "relay.example", "West (relay.example)", "relay.example 33 ms", "[2001:db8::4]:4001"} {
 		index, address := 1, ""
 		choices := []settings.RelayChoice{{Label: "U.S. West"}, {Label: addr}, {Custom: true}}
-		tt := ui.NewTester(func(c *ui.Context) {
+		tt := uitest.New(func(c *ui.Context) {
 			i18n.Bind(c, testCatalog)
-			ui.Column(c).Fill().Children(func() { connectionRelayFields(c, &index, &address, nil, choices, false, true) })
-		}, 420, 320)
-		tt.SetLocale("en")
+			ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() { connectionRelayFields(c, &index, &address, nil, choices, false, true) })
+		}, 420, 320, 1, "en", ui.TesterOptions{})
+		t.Cleanup(tt.Close)
 		tt.Frame()
 		if tt.HasText(addr) || !tt.HasText(testCatalog.In("en", "pairing_relay_selected")) {
 			t.Errorf("raw server visible: %q", tt.Texts())
 		}
-		index = 0
+		trigger, ok := tt.AccessByRole(ui.RoleMenuButton, testCatalog.In("en", "pairing_relay_server"))
+		if !ok {
+			t.Fatal("missing relay picker")
+		}
+		tt.ClickAt(trigger.Bounds.Center())
+		tt.Advance(time.Second)
+		option, ok := tt.AccessByRole(ui.RoleMenuItem, "U.S. West")
+		if !ok {
+			t.Fatalf("named relay not offered: %q", tt.Texts())
+		}
+		tt.ClickAt(option.Bounds.Center())
+		tt.Advance(time.Second)
+		if index != 0 {
+			t.Fatal("relay choice did not update")
+		}
 		tt.Frame()
 		if !tt.HasText("U.S. West") {
 			t.Errorf("named relay hidden: %q", tt.Texts())
@@ -566,22 +611,22 @@ func TestConnectionsRenameHost(t *testing.T) {
 		id, alias = target, name
 		return true
 	}}
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := uitest.New(func(c *ui.Context) {
 		i18n.Bind(c, testCatalog)
-		ui.Column(c).Fill().Padding(24).Children(func() { Page().Render(c, state) })
-	}, 900, 800)
-	tt.SetLocale("en")
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Style(style.Padding(24)).Children(func() { Page().Render(c, state) })
+	}, 900, 800, 1, "en", ui.TesterOptions{})
+	t.Cleanup(tt.Close)
 	tt.Frame()
 	if !tt.HasText("debian (01234567)") || !tt.HasText("debian (98765432)") {
 		t.Fatal(tt.Texts())
 	}
-	click := func(role ui.Role, key string) {
+	click := func(role ui.AccessRole, key string) {
 		t.Helper()
 		info, ok := tt.AccessByRole(role, testCatalog.In("en", key))
 		if !ok {
 			t.Fatalf("missing %s: %q", key, tt.Texts())
 		}
-		tt.ClickAt(info.Bounds.X+info.Bounds.W/2, info.Bounds.Y+info.Bounds.H/2)
+		tt.ClickAt(info.Bounds.Center())
 		tt.Advance(250 * time.Millisecond)
 	}
 	click(ui.RoleMenuButton, "more")

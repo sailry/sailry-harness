@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package panel
 
 import (
@@ -101,7 +99,7 @@ func testSessionResources(t *testing.T) {
 	// tab leaves when its Node has closed the terminal.
 	var closed []string
 	s.TerminalActions.Close = func(id string) { closed = append(closed, id) }
-	tt := ui.NewTester(func(c *ui.Context) { View(c, s, nil, kit.KeyText) }, 560, 600)
+	tt := ui.NewTester(func() { c := ui.Current(); View(c, s, nil, kit.KeyText) }, 560, 600)
 	tt.SetLocale("en")
 	if s.Close(Tab{Kind: Terminal, ID: "3"}); len(s.Tabs) != 3 || len(closed) != 0 {
 		t.Fatalf("a terminal tab closed unasked: %v, %v", s.Tabs, closed)
@@ -199,7 +197,8 @@ func testEmptyStates(t *testing.T) {
 	s.Actions = &Actions{Loading: func(Kind) bool { return loading }}
 	live := NewLiveProject("worktree", &viewmodel.Workspace{Files: &viewmodel.FileNode{Name: "worktree"}}, &Actions{})
 	var pr *Project
-	tt := ui.NewTester(func(c *ui.Context) { View(c, s, pr, kit.KeyText) }, 560, 600)
+	project := ui.NewSignal(pr)
+	tt := ui.NewTester(func() { c := ui.Current(); ui.DynamicOn(project.Get, func(p *Project) { View(c, s, p, kit.KeyText) }) }, 560, 600)
 	text := func(key string) string { return i18n.In("en", key) }
 	for _, row := range []struct {
 		name    string
@@ -218,6 +217,8 @@ func testEmptyStates(t *testing.T) {
 		{"a subagent without a renderer", Tab{Kind: Subagent, ID: "gone"}, nil, "chat_child_unavailable"},
 	} {
 		s.Tabs, s.Active, pr = []Tab{row.tab}, row.tab, row.project
+		project.Set(pr)
+		s.Refresh()
 		tt.Frame()
 		tt.Frame()
 		if !tt.HasText(text(row.want)) {
@@ -231,6 +232,8 @@ func testEmptyStates(t *testing.T) {
 	// While the session's checkpoints are read the tab shows a spinner.
 	loading, pr = true, nil
 	s.Tabs, s.Active = []Tab{{Kind: History}}, Tab{Kind: History}
+	project.Set(pr)
+	s.Refresh()
 	tt.Frame()
 	tt.Frame()
 	if _, spinner := tt.AccessByRole(ui.RoleProgress, text("git_view_history")); !spinner || tt.HasText(text("panel_history_empty")) {

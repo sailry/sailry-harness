@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 // Package conversation is the transcript of a conversation: a virtualized
 // list of turns, each a user message and the assistant's reply with its work
 // region, tool calls and Markdown answer. The view models and actions are in
@@ -14,6 +12,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	st "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/icons"
@@ -40,6 +39,7 @@ const (
 // each keeps its place, the disclosures opened and view-only mention bindings.
 // Canonical conversation data remains in Client.
 type State struct {
+	anchorsMD            map[string]string
 	toolCards            map[string]map[string]func(*ui.Context)
 	copyCancel           context.CancelFunc
 	renderSlot           string
@@ -51,8 +51,8 @@ type State struct {
 	hideTurnChanges      bool
 	replyFooter          func(*ui.Context, string, bool)
 	lists                map[string]*transcriptList
-	boundLists           []*transcriptList
-	spareBindings        []transcriptBindings
+	mounts               map[*sessionMount]struct{}
+	cache                *turnCache
 	anchors              map[string]transcriptAnchor
 	anchorOrder          uint64
 	open                 map[string]bool                // the disclosures open
@@ -64,7 +64,6 @@ type State struct {
 	ownerOrder           map[string]uint64              // LRU touch order for openOwner/workOwner eviction
 	ownerClock           uint64
 	built                map[string]bool    // lists built once, so laid out
-	presses              map[string]*press  // the pointer's button over each conversation's transcript
 	spans                []textSpan         // the turn being built's text boxes, for its selection pill
 	area                 map[string]ui.Rect // each conversation's list above its dock: what shows of it
 	docks                map[string]*dock   // what floats over each conversation's end (Docked)
@@ -78,7 +77,7 @@ type State struct {
 	rewindOf             string             // the conversation it is of
 	reading              string             // the turn read aloud
 	finds                map[string]*search // the search bar of each conversation
-	navigated            *transcriptList    // the transcript built last, when it has a rail not built yet
+	navigated            *sessionMount      // the transcript built last, when it has a rail not built yet
 	// Split is whether the transcripts show in the panes of a split, which have
 	// no navigation rail.
 	Split bool
@@ -143,7 +142,7 @@ type State struct {
 // hover tooltip, and interactivity flag for a custom Markdown link scheme.
 type LinkDecoration struct {
 	Icon           *ui.SVG
-	Color          ui.Color
+	Color          st.Color
 	Draw           func(p *ui.Painter, r ui.Rect)
 	Tooltip        string
 	HideTooltip    bool
@@ -161,7 +160,7 @@ func (s *State) follow(c *ui.Context, session, link string) bool {
 	if s.OpenLink != nil && s.OpenLink(c, session, link) {
 		return true
 	}
-	s.followDefault(c, link)
+	s.followDefault(c, session, link)
 	return false
 }
 
@@ -179,18 +178,21 @@ func (s *State) followTurn(c *ui.Context, slot, session, turn, link string) bool
 		if l.frame.session.OpenTurnLink(c, session, turn, link) {
 			return true
 		}
-		s.followDefault(c, link)
+		s.followDefault(c, session, link)
 		return false
 	}
 	return s.follow(c, session, link)
 }
 
-func (s *State) followDefault(c *ui.Context, link string) {
+func (s *State) followDefault(c *ui.Context, session, link string) {
 	switch {
 	case strings.HasPrefix(link, "#"):
 		// OnLink takes every link, so a heading link scrolls here.
-		s.md.Anchor = strings.TrimPrefix(link, "#")
-		s.md.AnchorVersion++
+		if s.anchorsMD == nil {
+			s.anchorsMD = make(map[string]string)
+		}
+		s.anchorsMD[session] = strings.TrimPrefix(link, "#")
+		s.NotifySession(session)
 	case ui.SafeToOpen(link):
 		c.OpenURL(link)
 	}
@@ -203,7 +205,23 @@ func pathLink(path string) string {
 }
 
 func New() *State {
-	return &State{lists: map[string]*transcriptList{}, open: map[string]bool{}, work: map[string]bool{}, built: map[string]bool{}, area: map[string]ui.Rect{}, docks: map[string]*dock{}}
+	s := &State{mounts: make(map[*sessionMount]struct{}), lists: map[string]*transcriptList{}, open: map[string]bool{}, work: map[string]bool{}, built: map[string]bool{}, area: map[string]ui.Rect{}, docks: map[string]*dock{}}
+	s.resolveImage = s.resolveMountedImage
+	return s
+}
+
+// Media blocks can appear after the row builder has returned (a Markdown
+// fence closed or a tool was expanded). Resolve against their mounted slot,
+// never against the session most recently drawn in an adjacent pane.
+func (s *State) resolveMountedImage(id string, im Image) Image {
+	l := s.lists[s.renderSlot]
+	if l == nil || l.frame.id != id {
+		l = s.lists[id]
+	}
+	if l != nil && l.frame.id == id && l.frame.session != nil && l.frame.session.ResolveImage != nil {
+		return l.frame.session.ResolveImage(id, im)
+	}
+	return im
 }
 
 // Forget releases retained per-session transcript state after a session is
@@ -273,6 +291,7 @@ func (s *State) touchOwner(session string) {
 }
 
 func (s *State) setOpen(session, key string, open bool) {
+
 	if open {
 		s.open[key] = true
 		if session != "" {
@@ -302,6 +321,7 @@ func (s *State) setOpen(session, key string, open bool) {
 }
 
 func (s *State) setWork(session, key string, open bool) {
+	defer s.NotifySession(session)
 	s.work[key] = open
 	if session != "" {
 		if s.workOwner == nil {
@@ -323,27 +343,20 @@ func (s *State) setWork(session, key string, open bool) {
 // height rather than in the list's. It builds nothing for a transcript
 // without one.
 func Navigation(c *ui.Context, s *State) {
-	if l := s.navigated; l != nil {
-		s.navigated = nil
-		if l.nav == nil {
-			l.nav = &navigation{}
-		}
-		l.nav.view(c, l)
+	m := s.navigated
+	s.navigated = nil
+	if m == nil {
+		return
 	}
-}
-
-// pressOf returns the press tracker of a conversation: two transcripts on
-// screen each watch their own pane.
-func (s *State) pressOf(id string) *press {
-	p := s.presses[id]
-	if p == nil {
-		p = &press{}
-		if s.presses == nil {
-			s.presses = map[string]*press{}
+	ui.DynamicOn(m.rail.Get, func(l *transcriptList) {
+		if l == nil {
+			return
 		}
-		s.presses[id] = p
-	}
-	return p
+		u := &navigation{hover: -1, went: -1}
+		l.nav = u
+		ui.OnCleanup(func() { u.c, u.transcript = nil, nil })
+		u.view(c, l)
+	})
 }
 
 // viewOf returns the image viewer of a conversation, so the transcript
@@ -425,23 +438,28 @@ func (s *State) rememberDock(size dockSize) {
 	s.recentDocks = recent
 }
 
-type dock struct {
-	c            *ui.Context
-	state        *State
-	key          dockKey
-	showLoaderAt time.Time
-	reserve      float32
-	check        func(*ui.Painter, ui.Rect)
+// Place the sheet and update the transcript inset in the same layout pass;
+// Size() reports after paint, a frame too late when the input grows.
+func (d *dock) ContentSize() (float32, float32) { return 0, d.reserve }
+func (d *dock) Place(w, h float32) {
+	if !d.sheet.Valid() {
+		return
+	}
+	width := min(w, theme.ContentWidth)
+	_, height := d.sheet.MeasureWithin(width, 1e6)
+	d.sheet.Place((w-width)/2, h-height, width, height)
+	if d.reserve != height {
+		d.reserve = height
+		d.reserveSignal.Set(height)
+	}
 }
 
-// Record the actual sheet height after layout. An estimate only applies to
-// the first frame, even when a composer intentionally shrinks to zero.
-func (d *dock) settle(_ *ui.Painter, r ui.Rect) {
-	d.state.rememberDock(dockSize{key: d.key, height: r.H, provisional: !d.showLoaderAt.IsZero()})
-	if h := r.H - d.reserve; h > 0.5 || h < -0.5 {
-		d.c.Invalidate()
-	}
-	d.reserve = r.H
+type dock struct {
+	sheet         ui.Element
+	reserveSignal *ui.Signal[float32]
+	key           dockKey
+	reserve       float32
+	showLoaderAt  time.Time
 }
 
 // Docked is View with below, the composer and what goes with it, floating
@@ -460,7 +478,7 @@ func Docked(c *ui.Context, s *State, id string, turns []Turn, sess *Session, act
 
 // DockedSlot is Docked with an explicit UI slot key separate from the canonical
 // session id, allowing a docked panel to display the same session alongside the
-// main conversation pane without sharing a MyGo ListState or dock measurement.
+// main conversation pane without sharing a virtual list or dock measurement.
 func DockedSlot(c *ui.Context, s *State, slot, id string, turns []Turn, sess *Session, actions Actions, below func()) {
 	if slot == "" {
 		slot = id
@@ -469,30 +487,97 @@ func DockedSlot(c *ui.Context, s *State, slot, id string, turns []Turn, sess *Se
 }
 
 func docked(c *ui.Context, s *State, slot, id string, turns []Turn, sess *Session, actions Actions, below func()) {
-	previousSlot, previousSession := s.renderSlot, s.renderSession
-	previousSpeaker, previousAvatar, previousMode := s.defaultSpeaker, s.defaultSpeakerAvatar, s.speakers
-	previousHideTurnMenus, previousHideTurnChanges := s.hideTurnMenus, s.hideTurnChanges
-	previousReplyFooter := s.replyFooter
-	s.renderSlot, s.renderSession = slot, id
+	m := &sessionMount{slot: slot, transcriptFrame: transcriptFrame{state: s, c: c, id: id, turns: turns, session: sess, actions: actions, aside: s.Aside}, revision: ui.NewSignal(uint64(0)), rail: ui.NewSignal[*transcriptList](nil)}
+	s.mounts[m] = struct{}{}
+	s.navigated = m
+	ui.OnCleanup(func() {
+		delete(s.mounts, m)
+		if s.navigated == m {
+			s.navigated = nil
+		}
+	})
+	waiting := func() bool { m.revision.Get(); return m.session != nil && m.session.Loading }
+	key := dockKey{slot: slot, split: s.Split, embedded: slot != id}
+	d := &dock{key: key, reserve: s.dockReserve(key)}
+	reserve := ui.NewSignal(float32(0))
+	if below != nil {
+		reserve.Set(d.reserve)
+		ui.OnCleanup(func() {
+			if s.docks[slot] == d {
+				delete(s.docks, slot)
+			}
+		})
+	}
+	ui.Column().Key(slot).Style(st.Grow(1), st.Shrink(1), st.MinHeight(0), st.MinWidth(0)).Children(func() {
+		ui.DynamicOn(waiting, func(loadingNow bool) {
+			if loadingNow {
+				delete(s.docks, slot)
+				if below == nil {
+					loading(c)
+					return
+				}
+				d.showLoaderAt = c.Now().Add(switchGrace)
+				elapsed := ui.NewSignal(false)
+				ui.OnCleanup(c.After(switchGrace, func() { elapsed.Set(true) }))
+				ui.Show(func() bool { m.revision.Get(); return elapsed.Get() || len(m.turns) > 0 }, func() {
+					ui.Column().Key("loader").Style(st.Size(st.Fill), st.PaddingRight(m.aside), st.PaddingBottom(reserve.Get)).Children(func() { loading(c) })
+				})
+				return
+			}
+			d.showLoaderAt = time.Time{}
+			if below != nil {
+				s.docks[slot] = d
+			}
+			ui.DynamicOn(func() Connection {
+				m.revision.Get()
+				if len(m.turns) == 0 && m.session != nil {
+					return m.session.Connection
+				}
+				return Connected
+			}, func(Connection) { banner(c, m.session) })
+			s.transcript(m, reserve)
+			ui.DynamicOn(m.revision.Get, func(uint64) {
+				s.viewer(c, id, m.actions, m.session)
+				s.confirmRewind(c, id, m.actions)
+				s.searchResult(c, id)
+			})
+			s.referenceDialog(c, id)
+		})
+		if below != nil {
+			d.reserveSignal = reserve
+			ui.Column().Key("dock").Style(st.Position(st.Absolute), st.Left(0), st.Right(m.aside), st.Bottom(0)).PassThrough(true).Placer(d).Children(func() {
+				d.sheet = ui.Column().Key("sheet").Style(st.Width(st.Fill), st.MaxWidth(theme.ContentWidth)).Children(below)
+			})
+			ui.Effect(func() { s.rememberDock(dockSize{key: key, height: reserve.Get(), provisional: waiting()}) })
+		}
+	})
+}
+
+// Virtual rows can mount long after their pane. Bind all projection-dependent
+// options together and restore the previous slot when the row is finished.
+func (m *sessionMount) withSession(build func()) {
+	s, c, id, slot, sess := m.state, m.c, m.id, m.slot, m.session
+	oldSlot, oldID, oldImage, oldVideo := s.renderSlot, s.renderSession, s.resolveImage, s.resolveVideo
+	oldSpeaker, oldAvatar, oldMode := s.defaultSpeaker, s.defaultSpeakerAvatar, s.speakers
+	menus, changes, footer, aside := s.hideTurnMenus, s.hideTurnChanges, s.replyFooter, s.Aside
+	s.renderSlot, s.renderSession, s.Aside = slot, id, m.aside
 	s.speakers = sess.speakerMode()
 	if sess != nil {
 		s.defaultSpeaker, s.defaultSpeakerAvatar = sess.DefaultSpeaker, sess.DefaultSpeakerAvatar
-		s.hideTurnMenus = sess.HideTurnMenus
-		s.hideTurnChanges = sess.HideTurnChanges
-		s.replyFooter = sess.ReplyFooter
+		s.hideTurnMenus, s.hideTurnChanges, s.replyFooter = sess.HideTurnMenus, sess.HideTurnChanges, sess.ReplyFooter
+		s.resolveImage, s.resolveVideo = sess.ResolveImage, sess.ResolveVideo
 	} else {
 		s.defaultSpeaker, s.defaultSpeakerAvatar = "", nil
-		s.hideTurnMenus = false
-		s.hideTurnChanges = false
-		s.replyFooter = nil
+		s.hideTurnMenus, s.hideTurnChanges, s.replyFooter = false, false, nil
+		s.resolveImage, s.resolveVideo = nil, nil
 	}
 	defer func() {
-		s.renderSlot, s.renderSession = previousSlot, previousSession
-		s.defaultSpeaker, s.defaultSpeakerAvatar, s.speakers = previousSpeaker, previousAvatar, previousMode
-		s.hideTurnMenus, s.hideTurnChanges = previousHideTurnMenus, previousHideTurnChanges
-		s.replyFooter = previousReplyFooter
+		s.renderSlot, s.renderSession, s.resolveImage, s.resolveVideo = oldSlot, oldID, oldImage, oldVideo
+		s.defaultSpeaker, s.defaultSpeakerAvatar, s.speakers = oldSpeaker, oldAvatar, oldMode
+		s.hideTurnMenus, s.hideTurnChanges, s.replyFooter, s.Aside = menus, changes, footer, aside
 	}()
 	s.messageTheme(c)
+	s.md.Anchor = s.anchorsMD[id]
 	s.md.ShareSelection = true
 	s.md.CodeBlock = kit.CodeBlock
 	kit.BindMermaid(&s.md, drawMermaidChart)
@@ -513,7 +598,7 @@ func docked(c *ui.Context, s *State, slot, id string, turns []Turn, sess *Sessio
 		if fn == nil {
 			return LinkDecoration{}, false
 		}
-		return fn(c, s.renderSession, dest)
+		return fn(c, id, dest)
 	}
 	pal := theme.Of(c)
 	defaultColor := pal.LinkInk()
@@ -537,7 +622,7 @@ func docked(c *ui.Context, s *State, slot, id string, turns []Turn, sess *Sessio
 				}
 				if dec.Icon != nil {
 					color := dec.Color
-					if color == (ui.Color{}) {
+					if color == (st.Color{}) {
 						color = defaultColor
 					}
 					icon := dec.Icon
@@ -578,175 +663,122 @@ func docked(c *ui.Context, s *State, slot, id string, turns []Turn, sess *Sessio
 			}
 			return func(tip ui.Element) {
 				t := c.Theme()
-				kit.Floating(c, tip).Radius(theme.Of(c).Radius).
-					MaxWidth(t.Space(80)).Padding(t.Space(1.25), t.Space(2)).FontSize(t.FontSize).
-					Margin(0, 0, t.Space(1.5), 0).
-					Children(func() { ui.Text(c, tipText) })
+				kit.Floating(c, tip).Style(st.Radius(theme.Of(c).Radius), st.MaxWidth(t.Space(80))).Style(st.Padding(t.Space(1.25), t.Space(2)), st.FontSize(t.FontSize), st.Margin(0, 0, t.Space(1.5), 0)).
+					Children(func() { ui.Text(tipText) })
 			}
 		}
 	}
-	waiting := sess != nil && sess.Loading
-	if waiting {
-		s.navigated = nil
-		if below == nil {
-			loading(c)
-			return
-		}
-	} else if len(turns) == 0 {
-		banner(c, sess)
-	}
-	// The dock is not in the box that watches the transcript's presses: a
-	// press on it is one the transcript does not see.
-	pane := ui.Box(c.Key(slot)).Grow(1)
-	if below == nil {
-		s.transcript(c, pane, slot, id, turns, sess, actions, 0)
-	} else {
-		key := dockKey{slot: slot, split: s.Split, embedded: slot != id}
-		d := s.docks[slot]
-		if waiting {
-			// A loading view has no transcript. Keep its measurement binding
-			// local to the pane so leaving it cannot orphan a mounted dock.
-			d = ui.Local(pane, "loading-dock", func() dock {
-				return dock{showLoaderAt: c.Now().Add(switchGrace)}
-			})
-		} else if d == nil {
-			d = &dock{}
-			s.docks[slot] = d
-		}
-		if d.check == nil || d.key != key {
-			d.key, d.reserve = key, s.dockReserve(key)
-			d.check = d.settle
-		}
-		d.c, d.state = c, s
-		pane.Children(func() {
-			if waiting {
-				// A quick switch should not flash a spinner between two transcripts.
-				if delay := d.showLoaderAt.Sub(c.Now()); delay > 0 && len(turns) == 0 {
-					c.After(delay)
-				} else {
-					ui.Column(c.Key("loader")).Fill().Padding(0, s.Aside, d.reserve, 0).Children(func() { loading(c) })
-				}
-			} else {
-				s.transcript(c, ui.Box(c.Key("transcript")).Fill(), slot, id, turns, sess, actions, d.reserve)
-			}
-			ui.Column(c.Key("dock")).Absolute().Left(0).Right(s.Aside).Bottom(0).PassThrough().DrawOver(d.check).Children(func() {
-				ui.Column(c.Key("sheet")).FillWidth().MaxWidth(theme.ContentWidth).Margin(0, ui.Auto).Children(below)
-			})
-		})
-		if waiting {
-			return
-		}
-	}
-	s.viewer(c, id, actions, sess)
-	s.confirmRewind(c, id, actions)
-	s.searchResult(c, id)
-	s.referenceDialog(c, id)
+	build()
 }
 
-// transcript fills pane with the list of turns, the jump button and the
-// search bar, over the theme's conversation effects. reserve is the room the
-// list leaves under its last turn: the height of what floats over its end.
-func (s *State) transcript(c *ui.Context, pane ui.Element, slot, id string, turns []Turn, sess *Session, actions Actions, reserve float32) {
-	kit.Draws(pane, kit.Backdrop(c, "conversation"))
-	s.pressOf(slot).watch(pane)
-	pane.Children(func() {
-		// Only the main slot restores a session bookmark. Embedded slots
-		// measure their own viewport even when the main slot has an anchor.
-		opening := !s.built[slot] && (slot != id || !s.HasTranscriptAnchor(id))
-		l, n := s.bindTranscript(c, slot, id, turns, sess, actions), len(turns)
-		s.navigated = nil
-		// A watched conversation can publish its newest page just before
-		// recovering the saved row. Avoid flashing the tail in between. A
-		// missing bookmark must not delay reading when no request follows.
-		if !s.built[slot] && slot == id && sess != nil && sess.Older > 0 && s.HasTranscriptAnchor(id) {
-			until := ui.Local(pane, "restore-until", func() time.Time { return c.Now().Add(switchGrace) })
-			if delay := until.Sub(c.Now()); delay > 0 {
-				c.After(delay)
-				return
-			}
-			if sess.LoadingOlder {
-				ui.Column(c.Key("loader")).Fill().Padding(0, s.Aside, reserve, 0).Children(func() { loading(c) })
-				return
-			}
+func (s *State) transcript(m *sessionMount, reserve *ui.Signal[float32]) {
+	c, slot, id := m.c, m.slot, m.id
+	l := s.bindTranscript(m)
+	pending := slot == id && s.HasTranscriptAnchor(id) && m.session != nil && m.session.Older > 0
+	if !pending {
+		s.mountList(l, reserve)
+		return
+	}
+	// Suppress the newest page during recovery of an older bookmark.
+	elapsed := ui.NewSignal(false)
+	ui.OnCleanup(c.After(switchGrace, func() { elapsed.Set(true) }))
+	ui.DynamicOn(func() int {
+		m.revision.Get()
+		l.frame = m.transcriptFrame
+		if !s.built[slot] {
+			s.restoreTranscript(l)
 		}
-		// Grouped tool events can leave a short viewport. Paint the tail now
-		// and measure the history marker on the next frame to backfill it.
-		if opening && n > 0 && sess != nil && sess.Older > 0 && sess.FillOnOpen {
-			l.filling = true
-		}
-		// Read last frame's geometry before ui.List builds the new first row.
-		measured := false
-		wasVisible := l.olderVisible
-		l.olderVisible = false
-		filling := l.filling
-		// A failed read did not change the geometry. Keep the visible marker
-		// observed so the next frame cannot mistake it for a scroll retry.
-		remeasure := filling && sess != nil && l.wasLoading && !sess.LoadingOlder && !sess.OlderFailed
-		if filling && sess != nil {
-			l.wasLoading = sess.LoadingOlder
-			if sess.LoadingOlder || n > 0 && l.olderTurn != turns[0].ID {
-				l.openingRead = false
+		if s.HasTranscriptAnchor(id) && !s.built[slot] {
+			if !elapsed.Get() {
+				return 0
+			}
+			if m.session != nil && m.session.LoadingOlder {
+				return 1
 			}
 		}
-		if !remeasure && sess != nil && sess.Older > 0 && n > 0 && l.olderTurn == turns[0].ID {
-			// MyGo builds rows outside the viewport, and one turn can be much taller
-			// than the entire pane. Request history only when its marker is on screen.
-			area := s.area[slot]
-			first, last := l.layout.Visible()
-			marker := l.olderMarker.Bounds(c)
-			measured = last >= first && area.H > 0 && (first > 0 || marker.H > 0)
-			l.olderVisible = measured && first == 0 && marker.Y < area.Y+area.H && marker.Y+marker.H > area.Y
-			request := !sess.OlderFailed || !wasVisible || l.olderRetry
-			if filling {
-				request = !l.openingRead && !sess.OlderFailed
-			}
-			if l.olderVisible && !sess.LoadingOlder && request {
-				l.openingRead = filling
-				actions.LoadOlder()
-			}
+		return 2
+	}, func(phase int) {
+		if phase == 1 {
+			loading(c)
+		} else if phase == 2 {
+			s.mountList(l, reserve)
 		}
-		l.olderRetry = false
-		// What shows of the transcript is the list above the dock.
-		// ScrollTo anchors the row at the start. Shift the content origin
-		// for that first layout so a partially visible row paints in place.
-		// Equal trailing space keeps the scroll extent unchanged.
-		inset := l.restoreInset
-		list := l.view(c, n).TrackScroll(&l.scroll).Fill().Padding(-inset, s.Aside, reserve+inset, 0).Role(ui.RoleLog).Draw(l.paint)
-		if filling {
-			first, _ := l.layout.Visible()
-			filled := first > 0 || measured && !l.olderVisible
-			if n == 0 || sess == nil || sess.Older == 0 || sess.OlderFailed || sess.Connection != Connected || filled && !sess.LoadingOlder {
-				l.filling = false
-			} else if opening || remeasure {
-				c.Invalidate()
-			}
-		}
-		if l.latest != nil || l.jumping || l.olderVisible && sess.OlderFailed && !sess.LoadingOlder {
-			list.HandleInput(l.input)
-		}
-		area := list.Bounds()
-		fadeUnder(c, list, area, reserve, l.scroll.Y > 0.5)
-		area.H = max(area.H-reserve, 0)
-		s.area[slot] = area
+	})
+}
 
-		// A delegated session's transcript, the child panel's (no session), is
-		// read-only and has no navigation. The pane builds it (Navigation).
-		if sess != nil && n > 0 && !s.Split {
-			s.navigated = l
+func (s *State) mountList(l *transcriptList, reserve *ui.Signal[float32]) {
+	m := l.mount
+	c, slot := m.c, m.slot
+	pane := ui.Box().Key("transcript").Style(st.Grow(1), st.Shrink(1), st.MinHeight(0), st.Width(st.Fill))
+	kit.Draws(pane, kit.Backdrop(c, "conversation"))
+	pane.OnScroll(l.handleInput)
+	if sess := m.session; sess != nil && sess.Older > 0 && sess.FillOnOpen && !l.layout.pending {
+		l.filling = true
+	}
+	s.built[slot] = true
+	pane.Children(func() {
+		inset := ui.NewSignal(l.restoreInset)
+		list := l.view().Style(st.Size(st.Fill), st.PaddingRight(m.aside), st.PaddingTop(func() float32 { return -inset.Get() }), st.PaddingBottom(func() float32 { return reserve.Get() + inset.Get() }))
+		if l.restoreInset > 0 {
+			ui.AfterFrame(func() {
+				if !list.Valid() || l.restoreInset == 0 {
+					return
+				}
+				l.layout.list.ScrollBy(l.restoreInset)
+				l.restoreInset = 0
+				inset.Set(0)
+			})
 		}
-		if l.jumping && l.layout.AtEnd() {
-			l.jumping = false
-			if source, ok := actions.(interface{ ReturnToLatest(context.Context) }); ok {
-				ctx, cancel := context.WithCancel(context.Background())
-				l.latest = cancel
-				source.ReturnToLatest(ctx)
+		size := list.Size()
+		scrolled := ui.NewMemo(func() bool { return l.scroll != nil && l.scroll.Y() > 0.5 })
+		ui.Effect(func() {
+			m.revision.Get()
+			size.Get()
+			atTop := !scrolled.Get()
+			h := reserve.Get()
+			r := list.Bounds()
+			r.H = max(0, r.H-h)
+			s.area[slot] = r
+
+			if l.latest != nil && !l.layout.AtEnd() {
+				l.cancelLatest()
 			}
-		} else if l.latest != nil && !l.layout.AtEnd() {
-			l.cancelLatest()
+			if l.jumping && l.layout.AtEnd() {
+				l.jumping = false
+				if source, ok := m.actions.(interface{ ReturnToLatest(context.Context) }); ok {
+					ctx, cancel := context.WithCancel(context.Background())
+					l.latest = cancel
+					source.ReturnToLatest(ctx)
+				}
+			}
+
+			if h > 0 || theme.Of(c).Variant != nil {
+				fadeUnder(c, list, r, h, !atTop)
+			}
+		})
+		ui.AfterFrame(func() {
+			if list.Valid() {
+				l.checkOlder()
+			}
+		})
+		ui.Watch(m.revision.Get, func(_, _ uint64) { l.wasLoading = false })
+		if theme.Of(c).Variant == nil {
+			list.DrawOver(func(p *ui.Painter, r ui.Rect) {
+				if reserve.Peek() == 0 && l.scroll != nil && l.scroll.Y() > 0.5 {
+					paintHeaderFade(p, r, theme.Of(c).Sidebar)
+				}
+			})
 		}
-		jump(c, &l.layout, n, !s.built[slot], reserve, s.Aside, l.jump)
-		s.built[slot] = true
-		s.searchBar(c, id, turns)
+		ui.Effect(func() {
+			m.revision.Get()
+			if m.session != nil && len(m.turns) > 0 && !s.Split {
+				m.rail.Set(l)
+			} else {
+				m.rail.Set(nil)
+			}
+		})
+		jump(c, l, reserve)
+		s.searchBar(c, m)
 	})
 }
 
@@ -795,16 +827,16 @@ func (s *State) turn(c *ui.Context, session string, i int, t *Turn, n int, sess 
 		bottom = 24
 	}
 	q, current, marked := s.highlight(session, i, t)
-	col := ui.Column(c).FillWidth().MaxWidth(theme.ContentWidth).Margin(0, ui.Auto).Padding(turnTop, padX, bottom, padX).Gap(turnGap).Selectable()
+	col := ui.Column().Style(st.Width(st.Fill), st.MaxWidth(theme.ContentWidth), st.Margin(0, st.AutoMargin), st.Padding(turnTop, padX, bottom, padX)).Style(st.Gap(turnGap)).Selectable()
 	if t.Arriving {
-		col.Transition(blockEnter)
+		col.Style(blockEnter)
 	}
 	s.spans = s.spans[:0]
 	renderedResult := false
 	renderResult := func(c *ui.Context) {
 		if !renderedResult && sess != nil && sess.RenderTurnResult != nil {
 			renderedResult = true
-			sess.RenderTurnResult(c.Key("turn-results"), t.ID)
+			sess.RenderTurnResult(c, t.ID)
 		}
 	}
 	col.Children(func() {
@@ -834,47 +866,17 @@ func (s *State) turn(c *ui.Context, session string, i int, t *Turn, n int, sess 
 		if marked {
 			mark = q
 		}
-		cachedCited := func(blocks []Block, citations []Citation) []Block {
-			if len(citations) == 0 || len(blocks) == 0 {
-				return blocks
-			}
-			type citedCache struct {
-				blocksPtr    *Block
-				blocksLen    int
-				citationsPtr *Citation
-				citationsLen int
-				sig          uint64
-				out          []Block
-			}
-			cache := ui.Local(col, "cited-cache", func() citedCache { return citedCache{} })
-			sig := blocksSignature(blocks)
-			if cache.blocksPtr == &blocks[0] && cache.blocksLen == len(blocks) &&
-				cache.citationsPtr == &citations[0] && cache.citationsLen == len(citations) &&
-				cache.sig == sig {
-				return cache.out
-			}
-			out := cited(blocks, citations)
-			*cache = citedCache{
-				blocksPtr:    &blocks[0],
-				blocksLen:    len(blocks),
-				citationsPtr: &citations[0],
-				citationsLen: len(citations),
-				sig:          sig,
-				out:          out,
-			}
-			return out
-		}
 		if len(t.Segments) == 0 {
 			s.user(c, session, sess, t, q, current, marked, actions)
 			if !t.InputOnly {
-				s.replyPart(c, t, cachedCited(t.Reply.Blocks, t.Reply.Citations), mark, actions, true, t.ID, renderResult)
+				s.replyPart(c, t, cited(t.Reply.Blocks, t.Reply.Citations), mark, actions, true, t.ID, renderResult)
 			}
 			return
 		}
-		blocks := cachedCited(t.Reply.Blocks, t.Reply.Citations)
+		blocks := cited(t.Reply.Blocks, t.Reply.Citations)
 		for index, segment := range t.Segments {
 			key := fmt.Sprintf("%s-segment-%d", t.ID, index)
-			ui.Column(c.Key(key)).FillWidth().Gap(turnGap).Children(func() {
+			ui.Column().Key(key).Style(st.Width(st.Fill), st.Gap(turnGap)).Children(func() {
 				for inputIndex, input := range segment.Inputs {
 					message := Turn{ID: input.ID, User: input.User, ExternalSender: input.ExternalSender, Origin: input.Origin, Sent: input.Sent, Controls: t.Controls}
 					if message.ID == t.ID {
@@ -888,7 +890,7 @@ func (s *State) turn(c *ui.Context, session string, i int, t *Turn, n int, sess 
 					for _, file := range input.Files {
 						message.Files = append(message.Files, t.Files[file])
 					}
-					ui.Column(c.Key(inputIndex)).FillWidth().Children(func() {
+					ui.Column().Key(inputIndex).Style(st.Width(st.Fill)).Children(func() {
 						s.user(c, session, sess, &message, q, current, marked, actions)
 					})
 					if marked {
@@ -918,8 +920,10 @@ func (s *State) user(c *ui.Context, session string, sess *Session, t *Turn, q st
 		s.systemParticipantMessage(c, session, sess, t, q, current, marked, actions)
 		return
 	}
-	col := ui.Column(c.Key("user")).Gap(8)
-	over := col.Hovered()
+	col := ui.Column().Key("user").Style(st.Gap(8))
+	hover := ui.NewSignal(false)
+	col.OnHover(hover.Set)
+	over := hover.Get
 	col.Children(func() {
 		if t.ExternalSender != nil {
 			externalSender(c, session, sess, t)
@@ -939,15 +943,15 @@ func (s *State) user(c *ui.Context, session string, sess *Session, t *Turn, q st
 			fold.key = "user-more-" + t.ID
 			fold.open = s.opened(fold.key)
 			text, shown, long := userMessage(c, t.User, hl, s.turnReferences(session, sess, t.ID), fold.open || reveal)
-			fold.long = long && !reveal
+			fold.long = func() bool { return long() && !reveal }
 			s.span(shown, text.ID(), 0, 14)
 		}
 		if len(t.Images) > 0 {
 			s.thumbnails(c, "user-images", t.Images, true)
 		}
 		if len(t.Files) > 0 {
-			ui.Row(c).Justify(ui.End).Children(func() {
-				ui.Column(c).Width(bubbleMax).Children(func() { s.files(c, "user-files", t.Files, actions) })
+			ui.Row().Style(st.Justify(st.End)).Children(func() {
+				ui.Column().Style(st.Width(bubbleMax)).Children(func() { s.files(c, "user-files", t.Files, actions) })
 			})
 		}
 		s.userFooter(c, t, over, fold, actions)
@@ -998,21 +1002,22 @@ func (s *State) systemParticipantMessage(c *ui.Context, session string, sess *Se
 	}
 	channel := strings.TrimSpace(t.ExternalSender.Channel)
 	accent := p.Primary
-	col := ui.Column(c.Key("system-participant")).FillWidth().Gap(6).Padding(10, 12).Radius(p.RadiusLg).
-		Background(p.Background.Mix(accent, 0.05)).InsetShadow(0, 0, 0, 1, accent.Alpha(0.14))
-	over := col.Hovered()
+	col := ui.Column().Key("system-participant").Style(st.Width(st.Fill), st.Gap(6), st.Padding(10, 12), st.Radius(p.RadiusLg)).Style(st.Background(p.Background.Mix(accent, 0.05)), st.BorderWidth(1), st.BorderColor(accent.Alpha(0.14)))
+	hover := ui.NewSignal(false)
+	col.OnHover(hover.Set)
+	over := hover.Get
 	col.Children(func() {
 		var fold userFold
-		ui.Row(c.Key("head")).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
-			ui.Icon(c.Key("icon"), systemParticipantIcon(t.ExternalSender.ExternalID)).FontSize(15).TextColor(accent).Shrink(0)
+		ui.Row().Key("head").Style(st.Width(st.Fill), st.Align(st.Center), st.Gap(8)).Children(func() {
+			ui.Icon(systemParticipantIcon(t.ExternalSender.ExternalID)).Key("icon").Style(st.FontSize(15), st.TextColor(accent), st.Shrink(0))
 			if name != "" {
-				ui.Text(c.Key("name"), name).FontSize(size).TextColor(p.Foreground).SingleLine()
+				ui.Text(name).Key("name").Style(st.FontSize(size), st.TextColor(p.Foreground), st.SingleLine(true))
 			}
 			if channel != "" {
-				kit.Tag(c.Key("channel"), channel)
+				kit.Tag(c, channel)
 			}
 			if !t.Sent.IsZero() {
-				ui.Text(c.Key("time"), t.Sent.Format("15:04")).FontSize(kit.CaptionFont).TextColor(p.MutedForeground).SingleLine().Margin(0, 0, 0, ui.Auto)
+				ui.Text(t.Sent.Format("15:04")).Key("time").Style(st.FontSize(kit.CaptionFont), st.TextColor(p.MutedForeground), st.SingleLine(true), st.Margin(0, 0, 0, st.AutoMargin))
 			}
 		})
 		if t.User != "" {
@@ -1027,39 +1032,36 @@ func (s *State) systemParticipantMessage(c *ui.Context, session string, sess *Se
 			expanded := fold.open || reveal
 			line := size * userLeading
 			limit := (collapsedLines + 0.5) * line
-			shown := ui.Column(c.Key("text")).FillWidth().MinWidth(0).ClipY()
+			shown := ui.Column().Key("text").Style(st.Width(st.Fill), st.MinWidth(0), st.Overflow(st.Clip))
 			var body ui.Element
 			shown.Children(func() {
 				refs := s.turnReferences(session, sess, t.ID)
 				if len(refs) > 0 {
 					body = referenceText(c, t.User, hl, refs)
 				} else if hl != nil {
-					body = ui.RichText(c, hl...)
+					body = ui.Spans(hl)
 				} else {
-					body = ui.Text(c, t.User)
+					body = ui.Text(t.User)
 				}
-				body.FontSize(size).LineHeight(userLeading).TextColor(p.Foreground).FillWidth().MinWidth(0).Shrink(0)
+				body.Style(st.FontSize(size), st.LineHeight(userLeading), st.TextColor(p.Foreground)).Style(st.Width(st.Fill), st.MinWidth(0), st.Shrink(0))
 			})
-			long := body.LayoutBounds().H > limit
+			sz := body.Size()
+			long := func() bool { return sz.Get().Height > limit }
 			if !expanded {
-				body.MaxLines(collapsedLines + 1)
-				shown.MaxHeight(collapsedLines * line)
+				body.Style(st.MaxLines(collapsedLines + 1))
+				shown.Style(st.MaxHeight(collapsedLines * line))
 			}
-			body.Draw(func(_ *ui.Painter, r ui.Rect) {
-				if (r.H > limit) != long {
-					c.Invalidate()
-				}
-			})
-			fold.long = long && !reveal
+
+			fold.long = func() bool { return long() && !reveal }
 			s.span(shown, body.ID(), 0, 0)
 		}
 		if len(t.Images) > 0 {
 			s.thumbnails(c, "user-images", t.Images, false)
 		}
 		if len(t.Files) > 0 {
-			ui.Column(c.Key("files")).FillWidth().MinWidth(0).Children(func() { s.files(c, "user-files", t.Files, actions) })
+			ui.Column().Key("files").Style(st.Width(st.Fill), st.MinWidth(0)).Children(func() { s.files(c, "user-files", t.Files, actions) })
 		}
-		if fold.long || t.User != "" {
+		if t.User != "" {
 			footerTurn := *t
 			footerTurn.Sent = time.Time{}
 			footerTurn.Controls.ReadOnly = true
@@ -1071,28 +1073,39 @@ func (s *State) systemParticipantMessage(c *ui.Context, session string, sess *Se
 func externalSender(c *ui.Context, session string, sess *Session, turn *Turn) {
 	sender := turn.ExternalSender
 	name := strings.TrimSpace(sender.Name)
-	var face ui.ImageSource
-	if len(sender.AvatarURL) >= 8 && strings.EqualFold(sender.AvatarURL[:8], "https://") && sess != nil && sess.Embed != nil && sess.ResolveImage != nil {
-		embed, ok := sess.Embed(session, turn.ID, sender.AvatarURL, name, true)
-		if ok && embed.Image != nil {
-			face = sess.ResolveImage(session, *embed.Image).Source
-		}
-	}
-	ui.Row(c.Key("external-sender")).FillWidth().Justify(ui.End).AlignItems(ui.Center).Gap(6).Children(func() {
-		if face != nil || name != "" {
-			ui.Row(c).Size(24, 24).Radius(12).Clip().Center().Background(theme.Of(c).Muted).Children(func() {
+	row := ui.Row().Key("external-sender").Style(st.Width(st.Fill), st.Justify(st.End), st.Align(st.Center), st.Gap(6))
+	row.Children(func() {
+		avatar := func(face ui.ImageSource) {
+			if face == nil && name == "" {
+				return
+			}
+			ui.Row().Style(st.Size(24), st.Radius(12), st.Overflow(st.Clip), st.Align(st.Center), st.Justify(st.Center)).Style(st.Background(theme.Of(c).Muted)).Children(func() {
 				if face != nil {
-					ui.Image(c, face).Fill().Fit(ui.Cover)
+					ui.Image(func() ui.ImageSource { return face }).Fit(ui.Cover).Style(st.Size(st.Fill))
 					return
 				}
 				r, _ := utf8.DecodeRuneInString(name)
-				if name != "" {
-					ui.Text(c, string(r)).FontSize(kit.CaptionFont)
-				}
+				ui.Text(string(r)).Style(st.FontSize(kit.CaptionFont))
 			})
 		}
+		url, id := sender.AvatarURL, turn.ID
+		if len(url) >= 8 && strings.EqualFold(url[:8], "https://") && sess != nil && sess.Embed != nil && sess.ResolveImage != nil {
+			if name == "" && sender.Channel == "" {
+				// An avatar-only row needs a measurable host before it loads.
+				row.Style(st.MinHeight(1))
+			}
+			visibleImage(row, func() ui.ImageSource {
+				embed, ok := sess.Embed(session, id, url, name, true)
+				if !ok || embed.Image == nil {
+					return nil
+				}
+				return sess.ResolveImage(session, *embed.Image).Source
+			}, avatar)
+		} else {
+			avatar(nil)
+		}
 		if name != "" {
-			ui.Text(c, name).FontSize(kit.RowFont)
+			ui.Text(name).Style(st.FontSize(kit.RowFont))
 		}
 		if sender.Channel != "" {
 			kit.Tag(c, sender.Channel)
@@ -1104,8 +1117,9 @@ func externalSender(c *ui.Context, session string, sess *Session, turn *Turn) {
 // more lines than a collapsed message shows, open while the user expanded it
 // (the disclosure key).
 type userFold struct {
-	key        string
-	long, open bool
+	key  string
+	long func() bool
+	open bool
 }
 
 // userMessage is the muted bubble on the right, in the package's user message
@@ -1114,45 +1128,38 @@ type userFold struct {
 // collapsedLines lines of the text as it wraps at the bubble's width. It
 // returns the text's paragraph, the box that shows it and whether the text
 // lays out in more lines than a collapsed bubble shows.
-func userMessage(c *ui.Context, text string, marks []ui.Span, references []Reference, expanded bool) (body, shown ui.Element, long bool) {
+func userMessage(c *ui.Context, text string, marks []ui.Span, references []Reference, expanded bool) (body, shown ui.Element, long func() bool) {
 	size := textSize(c)
 	// Every line is at least the leading high, and system fonts reach no
 	// higher at 1.6 ems: half a line past the collapsed ones is a line more.
 	line := size * userLeading
 	limit := (collapsedLines + 0.5) * line
-	ui.Row(c).Justify(ui.End).Children(func() {
+	ui.Row().Style(st.Justify(st.End)).Children(func() {
 		// The text keeps the bubble's sides as its padding, and the bubble its
 		// top and bottom, so the clip ends at a line.
-		bubble(c, ui.Column(c.Key("bubble")).Padding(9, 0).MaxWidth(bubbleMax)).Children(func() {
-			shown = ui.Column(c.Key("text")).ClipY()
+		bubble(c, ui.Column().Key("bubble").Style(st.Padding(9, 0), st.MaxWidth(bubbleMax))).Children(func() {
+			shown = ui.Column().Key("text").Style(st.Overflow(st.Clip))
 			shown.Children(func() {
 				if len(references) > 0 {
 					body = referenceText(c, text, marks, references)
 				} else if marks != nil {
-					body = ui.RichText(c, marks...)
+					body = ui.Spans(marks)
 				} else {
-					body = ui.Text(c, text)
+					body = ui.Text(text)
 				}
-				body.FontSize(size).LineHeight(userLeading).PaddingX(14).Shrink(0)
+				body.Style(st.FontSize(size), st.LineHeight(userLeading), st.PaddingX(14)).Style(st.Shrink(0))
 			})
 		})
 	})
-	// MyGo v0.10.0 reports neither a text's lines nor that MaxLines cut it,
-	// only the box its layout takes. Collapsed, the text lays out one line
-	// past those shown, under a clip, so that box tells a longer text without
-	// a second layout or laying out the rest of it; expanded, it is all of it.
-	// The box is the last frame's: painting a box on the other side of the
-	// limit builds again, so the toggle follows a new width or text size.
-	long = body.LayoutBounds().H > limit
+	// Measure at most one line past the visible clip. Only the footer
+	// subscribes to the line count, leaving the selection owner intact.
+	sz := body.Size()
+	long = func() bool { return sz.Get().Height > limit }
 	if !expanded {
-		body.MaxLines(collapsedLines + 1)
-		shown.MaxHeight(collapsedLines * line)
+		body.Style(st.MaxLines(collapsedLines + 1))
+		shown.Style(st.MaxHeight(collapsedLines * line))
 	}
-	body.Draw(func(_ *ui.Painter, r ui.Rect) {
-		if (r.H > limit) != long {
-			c.Invalidate()
-		}
-	})
+
 	return body, shown, long
 }
 
@@ -1166,18 +1173,18 @@ func bubble(c *ui.Context, b ui.Element) ui.Element {
 	if p.Dark {
 		fill = fill.Mix(kit.Opaque(p.Foreground), userLift)
 	}
-	b.Radius(p.RadiusLg * 1.5).Background(kit.Veil(c, fill)).TextColor(p.Foreground)
+	b.Style(st.Radius(p.RadiusLg*1.5), st.Background(kit.Veil(c, fill))).Style(st.TextColor(p.Foreground))
 	v := p.Variant
 	if v == nil {
 		return b
 	}
 	if m, ok := v.Messages["user"]; ok {
-		b.Background(kit.Veil(c, m.Background.Or(p.Muted))).TextColor(m.Foreground.Or(p.Foreground))
+		b.Style(st.Background(kit.Veil(c, m.Background.Or(p.Muted))), st.TextColor(m.Foreground.Or(p.Foreground)))
 		if m.Radius != nil {
-			b.Radius(*m.Radius)
+			b.Style(st.Radius(*m.Radius))
 		}
 		if m.BorderWidth > 0 {
-			b.Border(m.BorderWidth, m.Border.Or(p.Border))
+			b.Style(st.BorderWidth(m.BorderWidth), st.BorderColor(m.Border.Or(p.Border)))
 		}
 	}
 	if v.Asset("message.user.top_left") != nil || v.Asset("message.user.bottom_right") != nil {
@@ -1286,8 +1293,19 @@ func (s *State) replyPart(c *ui.Context, t *Turn, blocks []Block, mark string, a
 		defaultSpeaker = true
 	}
 	render := func() {
-		col := ui.Column(c.Key("reply"))
-		parts := cachedPartitionReply(col, blocks, stripSpeaker, workOpen)
+		col := ui.Column().Key("reply")
+		var parts replySections
+		if len(blocks) > 0 {
+			cache := &replyPartitionCache{}
+			if s.cache != nil {
+				if saved := s.cache.parts[key]; saved != nil {
+					cache = saved
+				} else {
+					s.cache.parts[key] = cache
+				}
+			}
+			parts = cache.partition(blocks, stripSpeaker, workOpen)
+		}
 		active := r.Status.Active()
 		live := latest && active && r.Status != Unsynced
 		phaseVisible := live && showPhase(r, parts)
@@ -1300,45 +1318,44 @@ func (s *State) replyPart(c *ui.Context, t *Turn, blocks []Block, mark string, a
 		if parts.hasWork {
 			gap = workGap
 		}
-		col.Gap(gap)
-		over := col.Hovered()
+		col.Style(st.Gap(gap))
+		hover := ui.NewSignal(false)
+		col.OnHover(hover.Set)
+		over := hover.Get
 		col.Children(func() {
 			// The header: the status, its time, and the work region's trigger.
 			// Every part keeps it, so a reply answered before consumed guidance
 			// still reads as its own reply and its work can be folded.
 			{
-				ui.Column(c).Gap(8).Children(func() {
+				ui.Column().Style(st.Gap(8)).Children(func() {
 					label := i18n.T(c, StatusKey(partStatus))
 					// A quiet line: the speaker name stays crisp and static, while
 					// the status and work disclosure sit beside it as a quiet pill.
 					statusText := func() {
-						row := ui.Row(c).Gap(6).Shrink(1).MinWidth(0).AlignItems(ui.Center)
+						row := ui.Row().Style(st.Gap(6), st.Shrink(1), st.MinWidth(0), st.Align(st.Center))
 						if latest && (r.Status == Failed || r.Status == Interrupted) {
-							row.TextColor(p.Danger)
+							row.Style(st.TextColor(p.Danger))
 						}
 						row.Children(func() {
 							if live && r.Phase == ExecutingTool && !parts.runningToolVisible() {
 								kit.Shimmer(c, label, size, p.MutedForeground)
 							} else {
-								ui.Text(c, label).FontSize(size).SingleLine()
+								ui.Text(label).Style(st.FontSize(size), st.SingleLine(true))
 							}
 							if latest && r.Elapsed > 0 {
-								ui.Text(c, Elapsed(r.Elapsed)).FontSize(size).FontFeatures("tnum").SingleLine()
+								ui.Text(Elapsed(r.Elapsed)).Style(st.FontSize(size), st.FontFeatures("tnum"), st.SingleLine(true))
 							}
 						})
 					}
-					ui.Row(c).Height(rowHeight(size)).Gap(8).AlignItems(ui.Center).Children(func() {
+					ui.Row().Style(st.Height(rowHeight(size)), st.Gap(8), st.Align(st.Center)).Children(func() {
 						if speaker != "" {
-							ui.Text(c, speaker).FontSize(size).SingleLine().Shrink(1).MinWidth(0).TextColor(p.Foreground)
+							ui.Text(speaker).Style(st.FontSize(size), st.SingleLine(true), st.Shrink(1), st.MinWidth(0)).Style(st.TextColor(p.Foreground))
 						}
 						if !parts.hasWork {
-							ui.Row(c).AlignItems(ui.Center).TextColor(p.SecondaryInk()).Children(statusText)
+							ui.Row().Style(st.Align(st.Center), st.TextColor(p.SecondaryInk())).Children(statusText)
 						} else {
-							b := ui.ButtonBase(c.Key("work")).Label(label).Height(rowHeight(size)).MaxWidthPercent(100).Gap(4).
-								Justify(ui.Start).AlignItems(ui.Center).Expanded(workOpen).Cursor(ui.CursorPointer).TextColor(p.SecondaryInk())
-							if b.Hovered() || b.FocusVisible() {
-								b.TextColor(p.Foreground)
-							}
+							b := ui.ButtonBase().Key("work").Label(label).Style(st.Height(rowHeight(size)), st.MaxWidth(st.Percent(100))).Style(st.Gap(4), st.Justify(st.Start), st.Align(st.Center)).Expanded(workOpen).Style(st.Cursor(st.CursorPointer), st.TextColor(p.SecondaryInk()))
+							b.Style(st.Hover(st.TextColor(p.Foreground)), st.FocusVisible(st.TextColor(p.Foreground)))
 							session := s.renderSession
 							b.Children(func() {
 								statusText()
@@ -1346,7 +1363,7 @@ func (s *State) replyPart(c *ui.Context, t *Turn, blocks []Block, mark string, a
 								if workOpen {
 									chevron = icons.ChevronDown
 								}
-								ui.Icon(c, chevron).FontSize(rowIcon(size) - 2).Shrink(0)
+								ui.Icon(chevron).Style(st.FontSize(rowIcon(size)-2), st.Shrink(0))
 							}).OnClick(func() { s.setWork(session, workKey, !workOpen) })
 						}
 					})
@@ -1354,7 +1371,7 @@ func (s *State) replyPart(c *ui.Context, t *Turn, blocks []Block, mark string, a
 						phaseRow(c, r, t.ID, actions)
 					}
 					if parts.hasWork && workOpen {
-						ui.Column(c.Key("work-body")).Gap(workGap).Children(func() {
+						ui.Column().Key("work-body").Style(st.Gap(workGap)).Children(func() {
 							s.blocks(c, workKey, parts.work, live && len(parts.answer) == 0 && len(parts.failures) == 0, shimmerTools, false, r.Phase, actions)
 						})
 					}
@@ -1365,7 +1382,7 @@ func (s *State) replyPart(c *ui.Context, t *Turn, blocks []Block, mark string, a
 				if mark != "" {
 					answer = markBlocks(answer, mark)
 				}
-				ui.Column(c.Key("answer")).Gap(workGap).Children(func() {
+				ui.Column().Key("answer").Style(st.Gap(workGap)).Children(func() {
 					s.blocks(c, key, answer, live, shimmerTools, r.Status == Completed, r.Phase, actions)
 				})
 				if trailingModelLine {
@@ -1376,7 +1393,7 @@ func (s *State) replyPart(c *ui.Context, t *Turn, blocks []Block, mark string, a
 				s.changes(c, t.ID, r.Changes, actions)
 			}
 			if len(parts.failures) > 0 {
-				ui.Column(c.Key("errors")).Gap(workGap).Children(func() {
+				ui.Column().Key("errors").Style(st.Gap(workGap)).Children(func() {
 					s.blocks(c, key+"-errors", parts.failures, false, false, false, PhaseNone, actions)
 				})
 			}
@@ -1404,8 +1421,8 @@ func (s *State) replyPart(c *ui.Context, t *Turn, blocks []Block, mark string, a
 	if replying {
 		motion = kit.BotWorking
 	}
-	ui.Row(c.Key("speaker-reply")).FillWidth().Gap(8).AlignItems(ui.Start).Children(func() {
-		ui.Row(c.Key("speaker-avatar")).Size(avatar, avatar).Shrink(0).Center().Margin(max(0, (rowHeight(size)-avatar)/2), 0, 0, 0).Children(func() {
+	ui.Row().Key("speaker-reply").Style(st.Width(st.Fill), st.Gap(8), st.Align(st.Start)).Children(func() {
+		ui.Row().Key("speaker-avatar").Style(st.Size(avatar), st.Shrink(0), st.Align(st.Center), st.Justify(st.Center)).Style(st.Margin(max(0, (rowHeight(size)-avatar)/2), 0, 0, 0)).Children(func() {
 			kit.WithBotMotion(c, motion, func() {
 				if defaultSpeaker && s.defaultSpeakerAvatar != nil {
 					s.defaultSpeakerAvatar(c, avatar)
@@ -1414,7 +1431,7 @@ func (s *State) replyPart(c *ui.Context, t *Turn, blocks []Block, mark string, a
 				}
 			})
 		})
-		ui.Column(c.Key("speaker-body")).Grow(1).Shrink(1).MinWidth(0).Children(render)
+		ui.Column().Key("speaker-body").Style(st.Grow(1), st.Shrink(1), st.MinWidth(0)).Children(render)
 	})
 }
 
@@ -1427,21 +1444,43 @@ type streamPreview struct {
 	next  time.Time
 }
 
-func streamSource(c *ui.Context, row ui.Element, src string, streaming bool) string {
-	p := ui.Local(row, "stream-preview", func() streamPreview { return streamPreview{} })
-	if !streaming || len(src) < 1024 {
-		*p = streamPreview{}
-		return src
+func (s *State) streamSource(c *ui.Context, key string, src string, streaming bool) func() string {
+	if s.cache == nil {
+		return func() string { return src }
 	}
-	if src != p.shown {
+	read := func() string { return src }
+	if v := s.cache.stream; v != nil && !v.bound && v.text.Peek() == src {
+		v.bound = true
+		read = v.text.Get
+	}
+	if !streaming {
+		return read
+	}
+	p := s.cache.previews[key]
+	if p == nil {
+		p = &streamPreview{}
+		s.cache.previews[key] = p
+	}
+	output := ui.NewSignal(p.shown)
+	ui.Effect(func() {
+		src := read()
+		if len(src) < 1024 {
+			*p = streamPreview{}
+			output.Set(src)
+			return
+		}
 		now := c.Now()
-		if now.Before(p.next) && strings.HasPrefix(src, p.shown) {
-			c.After(p.next.Sub(now))
-			return p.shown
+		if p.shown != "" && now.Before(p.next) && strings.HasPrefix(src, p.shown) {
+			if src != p.shown {
+				ui.OnCleanup(c.After(p.next.Sub(now), func() { p.shown, p.next = src, c.Now().Add(streamPreviewInterval); output.Set(src) }))
+			}
+			output.Set(p.shown)
+			return
 		}
 		p.shown, p.next = src, now.Add(streamPreviewInterval)
-	}
-	return src
+		output.Set(src)
+	})
+	return output.Get
 }
 
 // replySpeaker is the one speaker a reply's text all names, "" for a plain
@@ -1488,13 +1527,13 @@ func withoutSpeaker(blocks []Block, speaker string) []Block {
 func (s *State) speaker(c *ui.Context, name, role string, size float32) {
 	p := theme.Of(c)
 	avatar := rowHeight(size)
-	ui.Row(c.Key("speaker")).Gap(8).AlignItems(ui.Center).Margin(0, 0, 6, 0).Children(func() {
-		ui.Row(c.Key("avatar")).Size(avatar, avatar).Shrink(0).Center().Children(func() {
+	ui.Row().Key("speaker").Style(st.Gap(8), st.Align(st.Center), st.Margin(0, 0, 6, 0)).Children(func() {
+		ui.Row().Key("avatar").Style(st.Size(avatar), st.Shrink(0), st.Align(st.Center), st.Justify(st.Center)).Children(func() {
 			if !s.drawSpeakerAvatar(c, name, role, avatar) {
 				kit.BeamAvatar(c, name, avatar)
 			}
 		})
-		ui.Text(c, name).FontSize(size).SingleLine().Shrink(1).MinWidth(0).TextColor(p.Foreground)
+		ui.Text(name).Style(st.FontSize(size), st.SingleLine(true), st.Shrink(1), st.MinWidth(0)).Style(st.TextColor(p.Foreground))
 	})
 }
 
@@ -1524,7 +1563,7 @@ func (s *State) blocks(c *ui.Context, turn string, blocks []Block, continuing, s
 			}
 		}
 		last := i == len(blocks)-1
-		row := ui.Column(c.Key(key)).Transition(blockEnter)
+		row := ui.Column().Key(key).Style(blockEnter)
 		row.Children(func() {
 			switch b.Kind {
 			case TextBlock:
@@ -1532,20 +1571,20 @@ func (s *State) blocks(c *ui.Context, turn string, blocks []Block, continuing, s
 					s.speaker(c, b.Label, b.SpeakerRole, size)
 				}
 				streaming := continuing && last && phase == Generating
-				text := streamSource(c, row, b.Text, streaming)
-				s.span(s.replyMarkdown(c, row, b.SourceTurn, text, streaming, allowEmbeds), 0, 0, 0)
+				text := s.streamSource(c, key, b.Text, streaming)
+				s.span(s.replyMarkdownStream(c, row, b.SourceTurn, text, func() bool { return streaming }, func() bool { return allowEmbeds }), 0, 0, 0)
 			case ReasoningBlock:
 				if s.CompactDisplay {
 					return
 				}
 				head := Call{Label: i18n.T(c, "turn_reasoning"), Icon: "bot", Running: continuing && last && phase == Thinking}
 				s.disclosure(c, "reasoning-"+key, func(hovered, open bool, sw *kit.Sweep) { summary(c, head, hovered, true, open, sw) }, 4, 8, func() {
-					scrollBox := ui.Scroll(c.Key("reasoning-scroll")).MaxHeight(160)
-					st := ui.Local(scrollBox, "scroll", func() *ui.ScrollState { return &ui.ScrollState{} })
-					scrollBox.TrackScroll(*st)
-					kit.ScrollFadeMask(scrollBox, (*st).Y, (*st).MaxY, 120, 0.12)
+					scrollBox := ui.ScrollView().Key("reasoning-scroll").Style(st.MaxHeight(160))
+					scroll := ui.NewScrollState()
+					scrollBox.TrackScroll(scroll)
+					ui.Effect(func() { kit.ScrollFadeMask(scrollBox, scroll.Y(), scroll.MaxY(), 120, 0.12) })
 					scrollBox.Children(func() {
-						ui.Text(c, b.Text).FontSize(size).LineHeight(1.55).TextColor(p.MutedForeground)
+						ui.Text(b.Text).Style(st.FontSize(size), st.LineHeight(1.55), st.TextColor(p.MutedForeground))
 					})
 				})
 			case ToolsBlock:
@@ -1560,7 +1599,7 @@ func (s *State) blocks(c *ui.Context, turn string, blocks []Block, continuing, s
 				s.thumbnails(c, "images", b.Images, false)
 			case FilesBlock:
 				if videos {
-					s.videoRow(c.Key(key), b.Files, actions)
+					s.videoRow(c, b.Files, actions)
 				} else {
 					s.files(c, "files", b.Files, actions)
 				}
@@ -1573,7 +1612,7 @@ func (s *State) blocks(c *ui.Context, turn string, blocks []Block, continuing, s
 			case CompactionBlock:
 				s.compaction(c, &Turn{ID: turn + "-" + b.Label, Compaction: &Compaction{State: Compacted, Summary: b.Text}})
 			case ScreenWaitBlock:
-				ui.Text(c.Key("screen-wait"), i18n.T(c, "chat_screen_wait", "owner", b.Text)).FontSize(kit.RowFont).TextColor(p.MutedForeground)
+				ui.Text(i18n.T(c, "chat_screen_wait", "owner", b.Text)).Key("screen-wait").Style(st.FontSize(kit.RowFont), st.TextColor(p.MutedForeground))
 			case LimitBlock:
 				// Label names another runtime limit; none is the output limit.
 				label := "chat_output_limit"
@@ -1692,17 +1731,17 @@ func phaseRow(c *ui.Context, r *Reply, turn string, actions Actions) {
 	// One band across the row, past the indicator.
 	sw := &kit.Sweep{}
 	size := textSize(c)
-	row := ui.Row(c.Key("phase")).Gap(8).Height(rowHeight(size)).AlignItems(ui.Center).MinWidth(0).Shrink(1)
+	row := ui.Row().Key("phase").Style(st.Gap(8), st.Height(rowHeight(size)), st.Align(st.Center), st.MinWidth(0)).Style(st.Shrink(1))
 	row.Children(func() {
 		kit.Indicator(c, mark, rowIcon(size))
 		if r.Status == Queued { // The status already names the queue.
 			return
 		}
 		// Laid out as the sweep draws it (kit.Sweep.Text): a RichText.
-		span := ui.Span{Text: label, Size: size, Color: p.MutedForeground}
-		sw.Text(c, levelSpan(c, ui.RichText(c, span).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0), span, size, false), span)
+		span := ui.Span{Text: label, Style: st.Of(st.FontSize(size), st.TextColor(p.MutedForeground))}
+		sw.Text(c, levelSpan(c, ui.Spans([]ui.Span{span}).Style(st.SingleLine(true), st.Ellipsis("…"), st.Shrink(1), st.MinWidth(0)), span, size, false), span)
 		if r.Phase == WaitingController && r.LoginRecovery {
-			kit.Secondary(c.Key("resume-login"), i18n.T(c, "controller_login_restore")).
+			kit.Secondary(c, i18n.T(c, "controller_login_restore")).
 				OnClick(func() { actions.ResumeLogin(turn) })
 		}
 	})

@@ -1,4 +1,4 @@
-//go:build integration && !mygo1
+//go:build integration
 
 package live
 
@@ -27,6 +27,7 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/settings"
 	"github.com/sailry/sailry-harness/internal/desktop/shell"
 	desktop "github.com/sailry/sailry-harness/internal/desktop/testassembly"
+	"github.com/sailry/sailry-harness/internal/desktop/uitest"
 	"github.com/sailry/sailry-harness/internal/link"
 	"github.com/sailry/sailry-harness/internal/node"
 	"github.com/sailry/sailry-harness/internal/protocol"
@@ -201,8 +202,8 @@ func newCrawlDesk(t *testing.T, ctx context.Context) *crawlDesk {
 	r.App.NavOpen = true
 	r.SetUpdate(func(func()) {})
 	d.runtime = r
-	d.tester = ui.NewTester(r.App.View, 1440, 1200)
-	d.tester.SetLocale("en")
+	d.tester = uitest.New(r.App.View, 1440, 1200, 1, "en", ui.TesterOptions{})
+	t.Cleanup(d.tester.Close)
 	d.settle()
 	if d.tester.HasText(i18n.In("en", "close")) {
 		_ = d.tester.Click(i18n.In("en", "close"))
@@ -213,6 +214,7 @@ func newCrawlDesk(t *testing.T, ctx context.Context) *crawlDesk {
 
 // settle lets the window's work end and its animations run out.
 func (d *crawlDesk) settle() {
+	d.runtime.App.Notify()
 	for range 2 {
 		d.runtime.workers.Wait()
 		d.tester.Frame()
@@ -243,10 +245,10 @@ type crawlControl struct {
 	chosen bool // already the chosen one of its group
 }
 
-var crawlRoles = map[ui.Role]string{ui.RoleButton: "button", ui.RoleLink: "link", ui.RoleCheckBox: "checkbox", ui.RoleRadio: "radio",
+var crawlRoles = map[ui.AccessRole]string{ui.RoleButton: "button", ui.RoleLink: "link", ui.RoleCheckBox: "checkbox", ui.RoleRadio: "radio",
 	ui.RoleSwitch: "switch", ui.RolePopUpButton: "popup button", ui.RoleTab: "tab", ui.RoleMenuButton: "menu button",
 	ui.RoleToggleButton: "toggle", ui.RoleComboBox: "combo box", ui.RoleDisclosure: "disclosure", ui.RoleTreeItem: "tree item",
-	ui.RoleMenuItem: "menu item", ui.RoleMenuItemCheckBox: "menu checkbox", ui.RoleMenuItemRadio: "menu radio", ui.RoleOption: "option"}
+	ui.RoleMenuItem: "menu item", ui.RoleMenuItemCheckBox: "menu checkbox", ui.RoleMenuItemRadio: "menu radio", ui.RoleListItem: "option"}
 
 // controls are the controls a press can reach. A radio button, a menu's
 // radio item, a tab or an option that is already the chosen one is marked
@@ -270,7 +272,7 @@ func (d *crawlDesk) controls() []crawlControl {
 		switch x.Role {
 		case ui.RoleRadio, ui.RoleMenuItemRadio:
 			chosen = x.Checked
-		case ui.RoleTab, ui.RoleOption:
+		case ui.RoleTab, ui.RoleListItem:
 			chosen = x.Selected
 		}
 		out = append(out, crawlControl{id: fmt.Sprintf("%s #%d", key, seen[key]), name: x.Name, x: cx, y: cy, chosen: chosen})
@@ -300,10 +302,10 @@ func (d *crawlDesk) overlays() (n int) {
 // press compares the window under the resting pointer with the window after
 // the press, and reports whether the press changed it.
 func (d *crawlDesk) press(x crawlControl) bool {
-	d.tester.Move(x.x, x.y)
+	d.tester.MoveTo(ui.Point{X: x.x, Y: x.y})
 	d.settle()
 	before := d.signature()
-	d.tester.ClickAt(x.x, x.y)
+	d.tester.ClickAt(ui.Point{X: x.x, Y: x.y})
 	d.settle()
 	return d.signature() != before
 }
@@ -370,7 +372,7 @@ func crawlScenes() []crawlScene {
 						entry = x
 					}
 				}
-				d.tester.ClickAt(entry.Bounds.X+entry.Bounds.W/2, entry.Bounds.Y+entry.Bounds.H/2)
+				d.tester.ClickAt(ui.Point{X: entry.Bounds.X + entry.Bounds.W/2, Y: entry.Bounds.Y + entry.Bounds.H/2})
 			}
 		}})
 	}
@@ -460,7 +462,7 @@ func (scene crawlScene) crawl(t *testing.T, ctx context.Context, deadOut, notesO
 			d.tester.Key(0, ui.KeyEscape)
 			d.tester.Frame()
 		}
-		d.tester.Move(1, 1)
+		d.tester.MoveTo(ui.Point{X: 1, Y: 1})
 		d.runtime.App.NavOpen = true
 		scene.enter(d)
 		d.settle()
@@ -535,7 +537,7 @@ func (scene crawlScene) crawl(t *testing.T, ctx context.Context, deadOut, notesO
 					break
 				}
 			}
-			d.tester.ClickAt(parent.x, parent.y)
+			d.tester.ClickAt(ui.Point{X: parent.x, Y: parent.y})
 			d.settle()
 			child, found := d.control(id)
 			if !found || child.chosen {

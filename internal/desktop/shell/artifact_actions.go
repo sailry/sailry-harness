@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package shell
 
 import "github.com/egoist/mygo/ui"
@@ -29,6 +27,6 @@ func (a *App) artifactActions(c *ui.Context, source ArtifactSource) {
 				return
 			}
 		}
-		page.ArtifactAction(c.Key(page.Page), scope)
+		page.ArtifactAction(c, scope)
 	}
 }

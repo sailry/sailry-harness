@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package live
 
 import (
@@ -17,6 +15,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/client"
 	"github.com/sailry/sailry-harness/internal/desktop/composer"
@@ -31,6 +30,7 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/sidebar"
 	"github.com/sailry/sailry-harness/internal/desktop/testassembly"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
+	"github.com/sailry/sailry-harness/internal/desktop/uitest"
 	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
 	"github.com/sailry/sailry-harness/internal/link"
 	"github.com/sailry/sailry-harness/internal/protocol"
@@ -511,11 +511,11 @@ func TestConversationProjection(t *testing.T) {
 		opened := 0
 		state.SetReferences("session", map[string][]conversation.Reference{"turn": {{ID: "host", Label: "Host", Open: func() { opened++ }}}})
 		turns := []conversation.Turn{{ID: "turn", User: "Read @Host", Reply: conversation.Reply{Status: conversation.Completed}}}
-		tester := ui.NewTester(func(c *ui.Context) {
+		tester := uitest.New(func(c *ui.Context) {
 			theme.Apply(c, "", theme.Light)
-			ui.Column(c).Fill().Children(func() { conversation.View(c, state, "session", turns, &conversation.Session{}, referenceViewActions{}) })
-		}, 700, 400)
-		tester.SetLocale("en")
+			ui.Column().Style(style.Size(style.Fill)).Children(func() { conversation.View(c, state, "session", turns, &conversation.Session{}, referenceViewActions{}) })
+		}, 700, 400, 1, "en", ui.TesterOptions{})
+		defer tester.Close()
 		tester.Frame()
 		tester.Frame()
 		if _, ok := tester.AccessByRole(ui.RoleLink, "Host"); !ok {
@@ -830,12 +830,15 @@ func TestTurnRetryAcrossLinkFailures(t *testing.T) {
 			cv := &viewmodel.Conversation{ID: session.String()}
 			x := &conversationActions{r: r, cv: cv, comp: composer.New(cv.ID)}
 			x.comp.Draft = input.Text
-			tester := ui.NewTester(func(c *ui.Context) { drainRuntimeQueue(r, c) }, 320, 240)
+			var window *ui.Context
+			tester := uitest.New(func(c *ui.Context) { window = c }, 320, 240, 1, "", ui.TesterOptions{})
+			defer tester.Close()
 			var output protocol.Output
 			send := func() (protocol.RequestID, error) {
 				var failure error
 				id := x.turn(command, func(out protocol.Output, err error) { output, failure = out, err })
 				r.workers.Wait()
+				window.Post(func() { applyOverviewCallbacks(r, window) })
 				tester.Frame()
 				return id, failure
 			}
@@ -958,7 +961,7 @@ func TestComposerSendRouting(t *testing.T) {
 		if !renameCompleted || !projectCompleted {
 			t.Fatal("revoked remote save did not preserve its failed draft")
 		}
-		tester := ui.NewTester(func(c *ui.Context) {
+		tester := uitest.New(func(c *ui.Context) {
 			theme.Apply(c, "", theme.Light)
 			captured.c = c
 			captured.Compact()
@@ -972,7 +975,8 @@ func TestComposerSendRouting(t *testing.T) {
 			actions.Compact()
 			actions.Fork((protocol.TurnID{6}).String())
 			actions.Export("", conversation.ExportMarkdown)
-		}, 640, 400)
+		}, 640, 400, 1, "", ui.TesterOptions{})
+		defer tester.Close()
 		tester.Frame()
 		for index, owner := range owners {
 			owner.workers.Wait()
@@ -1227,32 +1231,47 @@ func TestComposerSendRouting(t *testing.T) {
 			}
 			var context *ui.Context
 			var toastDuration time.Duration
-			var frame func(*ui.Context)
-			tester := ui.NewTesterWith(func(c *ui.Context) {
+			// A projected session can remain active without a visible transcript.
+			// Only attach or detach the transcript when its visibility actually changes.
+			const (
+				idle = iota
+				shown
+				absent
+				view
+			)
+			mode := idle
+			showing := ui.NewSignal(false)
+			var act shell.ConversationActions
+			tester := uitest.New(func(c *ui.Context) {
 				context = c
 				r.drain(c)
 				toastDuration = kit.ToastDuration(c)
-				if frame != nil {
-					frame(c)
+				kit.ToastHost(c)
+				r.App.OnSession(id, func() {
+					r.drain(c)
+					if mode == idle {
+						return
+					}
+					if mode != absent {
+						_, act = r.conversation(c, cv, comp)
+						r.App.Messages.UpdateSession(id, cv.Turns, &cv.Session, act)
+					}
+					showing.Set(mode == view)
 					r.App.Messages.FinishFrame()
 					r.finishFrame()
 					r.finishConversationFrame()
-				}
-			}, 640, 400, liveTesterOptions(""))
-			tester.SetLocale("en")
-			tester.SetScale(0.125)
-			tester.Frame()
+				})
+				ui.Show(showing, func() {
+					ui.Column().Style(style.Size(style.Fill)).Children(func() { conversation.View(c, r.App.Messages, id, cv.Turns, &cv.Session, act) })
+				})
+			}, 640, 400, 0.125, "en", liveTesterOptions(""))
+			defer tester.Close()
+			frame := func() { r.App.NotifySession(id); tester.Frame() }
+			frame()
 			r.workers.Wait()
-			tester.Frame()
+			frame()
 			actions := &conversationActions{r: r, c: context, cv: cv, comp: comp}
-			// shown renders one frame with the conversation on screen, absent one without it.
-			shown := func(c *ui.Context) { r.conversation(c, cv, comp) }
-			absent := func(*ui.Context) {}
-			render := func(step func(*ui.Context)) {
-				frame = step
-				tester.Frame()
-				frame = nil
-			}
+			render := func(step int) { mode = step; frame(); mode = idle }
 			turns := func() []protocol.Request {
 				transport.mu.Lock()
 				defer transport.mu.Unlock()
@@ -1265,16 +1284,10 @@ func TestComposerSendRouting(t *testing.T) {
 				return sent
 			}
 			message := composer.Message{Text: "Captured draft", Model: comp.Model, Mode: composer.Code, Permission: composer.ProjectAccess}
-			// view draws the transcript as the shell does, so its controls take the pointer.
-			view := func(c *ui.Context) {
-				_, act := r.conversation(c, cv, comp)
-				ui.Column(c).Fill().Children(func() { conversation.View(c, r.App.Messages, id, cv.Turns, &cv.Session, act) })
-				kit.ToastHost(c)
-			}
 			settle := func() {
 				for range 4 {
 					r.workers.Wait()
-					tester.Frame()
+					frame()
 				}
 			}
 			if row.running {
@@ -1319,23 +1332,23 @@ func TestComposerSendRouting(t *testing.T) {
 			if row.name == "replace_references" {
 				// The message is edited in its bubble; the composer's draft is not involved.
 				comp.Draft = "Unsent draft"
-				frame = view
-				tester.Frame()
+				mode = view
+				frame()
 				awaitConversationFeed(t, r, session)
-				tester.Frame()
+				frame()
 				editing := func() bool { return len(r.conversationEdits) == 1 && cv.Turns[0].Editing != nil }
 				open := func() {
 					t.Helper()
 					tester.Click("Edit")
-					tester.Frame()
+					frame()
 					if !editing() || cv.Turns[0].Editing.Text != "Captured draft @Host" || !tester.HasText("Save") || comp.Draft != "Unsent draft" {
 						t.Fatal("Edit did not open the sent message in its bubble", len(r.conversationEdits), comp.Draft)
 					}
 				}
 				closed := func(how string) {
 					t.Helper()
-					tester.Frame()
-					tester.Frame()
+					frame()
+					frame()
 					if editing() || len(r.conversationEdits) != 0 || tester.HasText("Save") || len(turns()) != 0 || comp.Draft != "Unsent draft" {
 						t.Fatal(how+" did not restore the bubble", len(r.conversationEdits), len(turns()))
 					}
@@ -1347,7 +1360,7 @@ func TestComposerSendRouting(t *testing.T) {
 				tester.Click("Cancel")
 				closed("Cancel")
 				open()
-				tester.ClickAt(8, 392) // the focus leaves the editor
+				tester.ClickAt(ui.Point{X: 8, Y: 392}) // the focus leaves the editor
 				closed("blur")
 				// An abandoned editor never turns a composer send into a replacement.
 				open()
@@ -1359,8 +1372,8 @@ func TestComposerSendRouting(t *testing.T) {
 				comp.Draft = "Unsent draft"
 				// Sending follows the new message. Return to the older bubble
 				// before interacting with its editor again.
-				tester.Scroll(320, 200, 0, -1000)
-				tester.Frame()
+				tester.Scroll(ui.Point{X: 320, Y: 200}, 0, -1000)
+				frame()
 				if !editing() {
 					open()
 				}
@@ -1370,8 +1383,8 @@ func TestComposerSendRouting(t *testing.T) {
 					transport.mu.Unlock()
 					t.Fatal(err)
 				}
-				tester.Frame()
-				tester.Frame()
+				frame()
+				frame()
 				flying := cv.Turns[0].Editing
 				transport.mu.Unlock()
 				if flying == nil || !flying.Pending {
@@ -1422,7 +1435,7 @@ func TestComposerSendRouting(t *testing.T) {
 			}
 			for range 4 {
 				r.workers.Wait()
-				tester.Frame()
+				frame()
 			}
 			if row.name == "new_session_after_navigation" {
 				// The first send created the one session, now listed; the
@@ -1451,7 +1464,7 @@ func TestComposerSendRouting(t *testing.T) {
 				actions.Send(message)
 				for range 4 {
 					r.workers.Wait()
-					tester.Frame()
+					frame()
 				}
 			}
 			transport.mu.Lock()
@@ -1562,7 +1575,7 @@ func TestComposerSendRouting(t *testing.T) {
 				// A rejected replacement keeps the editor and its text, and toasts once.
 				for _, failure := range []protocol.ErrorCode{protocol.ErrorCodeConflict, protocol.ErrorCodeUnavailable, protocol.ErrorCodeOutcomeUnknown} {
 					tester.Click("Edit")
-					tester.Frame()
+					frame()
 					tester.Type(" more")
 					transport.mu.Lock()
 					transport.failure = failure
@@ -1584,35 +1597,37 @@ func TestComposerSendRouting(t *testing.T) {
 					transport.failure = ""
 					transport.mu.Unlock()
 					// Let this outcome's toast leave before the next interaction.
-					tester.Move(0, 0)
+					tester.MoveTo(ui.Point{X: 0, Y: 0})
 					tester.Advance(toastDuration + time.Second)
 					if err := tester.Click("Cancel"); err != nil {
 						t.Fatal(err)
 					}
-					tester.Frame()
-					tester.Frame()
+					frame()
+					frame()
 				}
 				// A message of a conversation that left the screen is no longer edited.
 				tester.Click("Edit")
-				tester.Frame()
+				frame()
 				render(absent)
 				if len(r.conversationEdits) != 0 {
 					t.Fatal("an edit survived leaving its conversation")
 				}
 				comp.Draft = ""
-				frame = view
-				tester.Frame()
+				mode = view
+				frame()
 				awaitConversationFeed(t, r, session)
-				r.App.Messages.List(id).ScrollTo(0, ui.Start)
-				tester.Frame()
+				r.App.Messages.List(id).ScrollTo(0, style.Start)
+				frame()
 				clickLink := func(label string, mods ui.Modifiers) {
 					t.Helper()
 					link, ok := tester.AccessByRole(ui.RoleLink, label)
 					if !ok || link.Disabled || link.Offscreen || link.Bounds.W <= 0 || link.Bounds.H <= 0 {
 						t.Fatalf("link %q is not clickable: %+v; %q", label, link, tester.Texts())
 					}
-					tester.ClickAtWith(mods, link.Bounds.X+link.Bounds.W/2, link.Bounds.Y+link.Bounds.H/2)
-					tester.Frame()
+					tester.HoldModifiers(mods)
+					tester.ClickAt(link.Bounds.Center())
+					tester.HoldModifiers(0)
+					frame()
 				}
 				// Each link of a reply goes where its kind belongs.
 				backup := (protocol.SessionID{10}).String()
@@ -1640,11 +1655,11 @@ func TestComposerSendRouting(t *testing.T) {
 				}
 				// A file outside the worktree is revealed on this device only.
 				clickLink("outside", 0)
-				tester.Frame()
+				frame()
 				if !tester.HasText(i18n.In("en", "files_remote_path")) {
 					t.Fatal("a path outside the worktree on another device reported nothing", tester.Texts())
 				}
-				tester.Move(0, 0)
+				tester.MoveTo(ui.Point{X: 0, Y: 0})
 				tester.Advance(toastDuration + time.Second)
 				own := r.attachments.native
 				var system []string
@@ -1665,7 +1680,7 @@ func TestComposerSendRouting(t *testing.T) {
 					t.Fatalf("a modifier click did not request the file for external open: %+v, active %+v", downloads, r.App.Panel.Active)
 				}
 				r.SetNativeFileActions(own)
-				tester.Move(0, 0)
+				tester.MoveTo(ui.Point{X: 0, Y: 0})
 				tester.Advance(toastDuration + time.Second)
 				for link, want := range map[string]fileTarget{
 					"src/main.go#L12":                   {workspace: true, path: "src/main.go", line: 12},
@@ -1690,7 +1705,7 @@ func TestComposerSendRouting(t *testing.T) {
 					t.Fatal("a session link did not open its session", r.App.Sidebar.Selected)
 				}
 				r.OpenSession(id)
-				tester.Frame()
+				frame()
 				// Rewinding to the first turn reports its outcome without changing the open session.
 				if got := actions.controls(protocol.TurnID{7}); !got.NoRewind || got.NoFork || got.ReadOnly {
 					t.Fatalf("head turn controls = %+v", got)
@@ -1698,12 +1713,12 @@ func TestComposerSendRouting(t *testing.T) {
 				if err := tester.Click(i18n.In("en", "chat_fork")); err != nil {
 					t.Fatal(err)
 				}
-				tester.Frame()
+				frame()
 				if err := tester.Click(i18n.In("en", "chat_rewind")); err != nil {
 					t.Fatal(err)
 				}
-				tester.Frame()
-				tester.Frame()
+				frame()
+				frame()
 				if err := tester.Click(i18n.In("en", "chat_rewind_action")); err != nil {
 					t.Fatal(err)
 				}
@@ -1722,7 +1737,7 @@ func TestComposerSendRouting(t *testing.T) {
 				}
 				synctest.Wait()
 				for feed.latest.Load() != nil {
-					tester.Frame()
+					frame()
 					synctest.Wait()
 				}
 				r.mu.Lock()
@@ -1749,7 +1764,7 @@ func TestComposerSendRouting(t *testing.T) {
 				}
 			}
 			if row.name == "replace_references" {
-				frame = nil
+				mode = idle
 			}
 			if row.name == "failure_retains_draft" {
 				// A send that fails after its text left an empty composer restores the draft.
@@ -1769,7 +1784,7 @@ func TestComposerSendRouting(t *testing.T) {
 					t.Fatal("New conversation did not start a draft with the quote", started)
 				}
 				r.OpenSession(id)
-				tester.Frame()
+				frame()
 			}
 			if row.failure != "" && comp.Draft != "Captured draft" {
 				t.Fatal("failed request discarded the draft")
@@ -1812,7 +1827,7 @@ func TestComposerSendRouting(t *testing.T) {
 					before := len(turns())
 					actions.Send(message)
 					r.workers.Wait()
-					tester.Frame()
+					frame()
 					sent := turns()
 					if len(sent) != before+1 || sent[before].Command.Kind != "submit_turn" {
 						t.Fatalf("Send did not submit exactly one request: %+v", sent[before:])
@@ -1974,18 +1989,13 @@ func TestComposerSendRouting(t *testing.T) {
 		r.App.Page = shell.SettingsPage
 		r.App.Settings.Open(settings.Connectors)
 		r.syncSettingsPages()
-		settle := ui.NewTester(func(c *ui.Context) {
-			r.mu.Lock()
-			queue := r.queue
-			r.queue = nil
-			r.mu.Unlock()
-			for _, complete := range queue {
-				complete(c)
-			}
-		}, 640, 400)
+		var window *ui.Context
+		settle := uitest.New(func(c *ui.Context) { window = c }, 640, 400, 1, "", ui.TesterOptions{})
+		defer settle.Close()
 		reads := func() (count int) {
 			for range 4 {
 				r.workers.Wait()
+				window.Post(func() { applyOverviewCallbacks(r, window) })
 				settle.Frame()
 			}
 			transport.mu.Lock()
@@ -2068,35 +2078,33 @@ func testSessionForwarding(t *testing.T) {
 	local.bindings = map[string]*Runtime{remoteNode.String(): remote}
 	local.project()
 	var context *ui.Context
-	var toasts []string
-	// rendered is the conversation on screen, if any.
 	var rendered *viewmodel.Conversation
 	var sendInFrame func(*ui.Context)
-	tester := ui.NewTesterWith(func(c *ui.Context) {
+	tester := uitest.New(func(c *ui.Context) {
 		context = c
-		local.drain(c)
-		if sendInFrame != nil {
-			pending := sendInFrame
-			sendInFrame = nil
-			pending(c)
-		}
-		if rendered != nil {
-			local.conversation(c, rendered, local.App.Composer(rendered.ID))
-			local.finishFrame()
-		}
-		ui.ToastViewportBase(c, func(_ ui.Element, shown []ui.Toast) {
-			toasts = toasts[:0]
-			for _, toast := range shown {
-				toasts = append(toasts, toast.Title)
+		kit.ToastHost(c)
+	}, 640, 400, 1, "en", ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
+	defer tester.Close()
+	frame := func() {
+		context.Post(func() {
+			local.drain(context)
+			if sendInFrame != nil {
+				pending := sendInFrame
+				sendInFrame = nil
+				pending(context)
+			}
+			if rendered != nil {
+				local.conversation(context, rendered, local.App.Composer(rendered.ID))
+				local.finishFrame()
 			}
 		})
-	}, 640, 400, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
-	tester.SetLocale("en")
+		tester.Frame()
+	}
 	settle := func() {
 		for range 4 {
 			local.workers.Wait()
 			remote.workers.Wait()
-			tester.Frame()
+			frame()
 		}
 	}
 	settle()
@@ -2137,7 +2145,7 @@ func testSessionForwarding(t *testing.T) {
 			actions.c = c
 			actions.Send(composer.Message{Text: comp.Draft, Model: comp.Model, Mode: composer.Code, Permission: composer.AskFirst})
 		}
-		tester.Frame()
+		frame()
 		settle()
 	}
 	offered := func(cv *viewmodel.Conversation) (ids []string) {
@@ -2164,8 +2172,8 @@ func testSessionForwarding(t *testing.T) {
 	comp.Draft = "Keep the remote draft"
 	send(actions, comp)
 	if len(sent(0, "start_session")) != 0 || len(sent(1, "start_session")) != 0 ||
-		!strings.HasPrefix(cv.ID, "draft/") || comp.Draft != "Keep the remote draft" || !slices.Contains(toasts, i18n.In("en", "chat_config_unavailable")) {
-		t.Fatalf("controller model was borrowed: local=%+v remote=%+v draft=%q toasts=%q", sent(0, "start_session"), sent(1, "start_session"), comp.Draft, toasts)
+		!strings.HasPrefix(cv.ID, "draft/") || comp.Draft != "Keep the remote draft" || !slices.Contains(tester.Texts(), i18n.In("en", "chat_config_unavailable")) {
+		t.Fatalf("controller model was borrowed: local=%+v remote=%+v draft=%q toasts=%q", sent(0, "start_session"), sent(1, "start_session"), comp.Draft, tester.Texts())
 	}
 	comp.Model = modelKey(remoteProvider, "fixture")
 	comp.Draft = "Create on the remote Node"
@@ -2207,19 +2215,31 @@ func testSessionForwarding(t *testing.T) {
 	// names them.
 	paired := []viewmodel.Host{{ID: localNode.String(), Name: "local_host_name", Local: true}, {ID: remoteNode.String(), Name: "Build box"}}
 	var shown *composer.Context
-	window := ui.NewTesterWith(func(c *ui.Context) {
+	window := uitest.New(func(c *ui.Context) {
 		local.drain(c)
 		local.App.Data.Hosts = paired
 		ctx, owner := local.conversation(c, cv, comp)
 		shown = ctx
-		ui.Column(c).Fill().Justify(ui.End).Children(func() { composer.View(c, comp, ctx, owner) })
+		local.App.OnSession(cv.ID, func() {
+			local.drain(c)
+			local.App.Data.Hosts = paired
+			next, act := local.conversation(c, cv, comp)
+			if x, ok := owner.(*conversationActions); ok {
+				x.RebindConversation(act)
+			}
+			*ctx = *next
+			comp.Refresh()
+			local.finishFrame()
+		})
+		ui.Column().Style(style.Size(style.Fill), style.Justify(style.End)).Children(func() { composer.View(c, comp, ctx, owner) })
 		local.finishFrame()
-	}, 960, 520, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
-	window.SetLocale("zh-CN")
+	}, 960, 520, 1, "zh-CN", ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
+	defer window.Close()
 	window.SetDark(true)
 	for range 4 {
 		local.workers.Wait()
 		remote.workers.Wait()
+		local.App.NotifySession(cv.ID)
 		window.Advance(100 * time.Millisecond)
 		window.Frame()
 	}

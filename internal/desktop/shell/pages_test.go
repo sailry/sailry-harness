@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package shell
 
 import (
@@ -8,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/icons"
@@ -16,6 +15,7 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/preview"
 	"github.com/sailry/sailry-harness/internal/desktop/sidebar"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
+	"github.com/sailry/sailry-harness/internal/desktop/uitest"
 	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
 )
 
@@ -62,11 +62,13 @@ func TestRailOpensPages(t *testing.T) {
 	// page has no session sidebar, so the selection comes from elsewhere, as
 	// from search or a notification.
 	a.Navigate(FilesPage)
+	a.Notify()
 	tt.Frame()
 	if a.Sidebar.Selected == "sailry-go/theme" {
 		t.Fatal("the fixture already selects the session")
 	}
 	a.OpenConversation("sailry-go/theme")
+	a.Notify()
 	tt.Frame()
 	if a.Page != ConversationPage {
 		t.Errorf("selecting a conversation kept page %q", a.Page)
@@ -105,8 +107,8 @@ func TestRailOpensPages(t *testing.T) {
 				done(false)
 			},
 		})
-		tester := ui.NewTesterWith(app.View, 1280, 820, opaque)
-		tester.SetLocale("en")
+		tester := uitest.New(app.View, 1280, 820, 1, "en", opaque)
+		t.Cleanup(tester.Close)
 		tester.Frame()
 		if node, project, shown := app.ProjectOwner(); node != remote.Host || project != remote.ID || !shown {
 			t.Fatalf("overview owner = %q %q %v", node, project, shown)
@@ -132,6 +134,7 @@ func TestRailOpensPages(t *testing.T) {
 		}
 		for _, query := range []string{"ARCHIVED", "WORKTREES/ARCHIVE"} {
 			app.overview.Search = query
+			app.Notify()
 			tester.Frame()
 			if !tester.HasText("Archived remote session") || tester.HasText("Remote session") {
 				t.Fatalf("query %q has wrong records: %q", query, tester.Texts())
@@ -145,10 +148,12 @@ func TestRailOpensPages(t *testing.T) {
 		// the sidebar row's.
 		var restored *viewmodel.Conversation
 		app.Sidebar.Actions = &sidebar.Actions{Unarchive: func(session *viewmodel.Conversation) { restored = session }}
+		app.Notify()
 		app.Sidebar.Actions.RegisterProjectMenu(sidebar.ProjectMenuAction{
 			BeforeCopy: func(c *ui.Context, m *kit.Menu, _ *viewmodel.Project) { m.Item(i18n.T(c, "worktree_create")) },
 			AfterCopy:  func(c *ui.Context, m *kit.Menu, _ *viewmodel.Project) { m.Item(i18n.T(c, "worktree_remove")) },
 		})
+		tester.Frame()
 		if err := tester.RightClick("Archived remote session"); err != nil {
 			t.Fatal(err)
 		}
@@ -164,6 +169,7 @@ func TestRailOpensPages(t *testing.T) {
 			t.Fatalf("Unarchive restored %v", restored)
 		}
 		app.overview.Search = ""
+		app.Notify()
 		settle(tester)
 		click(t, tester, i18n.In("en", "workspace_sessions"))
 		settle(tester)
@@ -194,11 +200,13 @@ func TestRailOpensPages(t *testing.T) {
 			t.Fatalf("Copy path wrote %q", got)
 		}
 		app.overview.Search = "missing"
+		app.Notify()
 		tester.Frame()
 		if !tester.HasText(i18n.In("en", "connection_search_empty")) || tester.HasText("Archived remote session") {
 			t.Fatalf("missing query did not show the empty result: %q", tester.Texts())
 		}
 		app.Data.Projects = []*viewmodel.Project{local}
+		app.Notify()
 		tester.Frame()
 		if !tester.HasText(i18n.In("en", "unavailable")) || tester.HasText("Local project") || tester.HasText("/remote/project") {
 			t.Fatalf("missing remote project fell back to another owner: %q", tester.Texts())
@@ -222,8 +230,8 @@ func testLiveProjectPages(t *testing.T) {
 	if filesPage < 0 {
 		t.Fatal("the test assembly did not register the Files page")
 	}
-	assembly.WorkspacePages[filesPage].RenderDetails = func(c *ui.Context, _ *App, owner *panel.Project) {
-		ui.Button(c.Key("open-fixture"), selectFile).OnClick(func() { owner.Files.Show(file) })
+	assembly.WorkspacePages[filesPage].RenderDetails = func(c *ui.Context, app *App, owner *panel.Project) {
+		ui.Button(selectFile).Key("open-fixture").OnClick(func() { owner.Files.Show(file); app.Notify() })
 	}
 	app := NewLiveWithAssembly(&viewmodel.Data{
 		Projects:   []*viewmodel.Project{project, other},
@@ -256,8 +264,8 @@ func testLiveProjectPages(t *testing.T) {
 		}
 		return nil
 	}
-	tester := ui.NewTesterWith(app.View, 1280, 820, opaque)
-	tester.SetLocale("en")
+	tester := uitest.New(app.View, 1280, 820, 1, "en", opaque)
+	t.Cleanup(tester.Close)
 	tester.Frame()
 	unavailable, prompt, create := i18n.In("en", "unavailable"), i18n.In("en", "resource_project_empty"), i18n.In("en", "project_new")
 
@@ -269,6 +277,7 @@ func testLiveProjectPages(t *testing.T) {
 	}
 
 	shown = live
+	app.Notify()
 	tester.Frame()
 	if tester.HasText(unavailable) {
 		t.Fatalf("the live Files page is unavailable: %q", tester.Texts())
@@ -280,6 +289,7 @@ func testLiveProjectPages(t *testing.T) {
 	}
 
 	app.SetResourceTarget(otherTarget)
+	app.Notify()
 	tester.Frame()
 	if app.ResourceProject() != other || switched.Files.File() != "" || codeHas(tester, "Code editor", "package live") || len(read) != 1 {
 		t.Fatalf("selecting a project retained the previous document or read an unopened one: project %v, read %v", app.ResourceProject(), read)
@@ -291,6 +301,7 @@ func testLiveProjectPages(t *testing.T) {
 		t.Fatalf("identical file paths did not use distinct project owners: read %v, %q", read, tester.Texts())
 	}
 	app.SetResourceTarget(ResourceTarget{})
+	app.Notify()
 	tester.Frame()
 	if app.ResourceProject() != project || !codeHas(tester, "Code editor", "package live") || !slices.Equal(read, wantReads) {
 		t.Fatalf("returning to the first project did not restore its document: read %v, %q", read, tester.Texts())
@@ -306,6 +317,7 @@ func testLiveProjectPages(t *testing.T) {
 	// The panel's tabs are the page's items once the conversation shows.
 	app.Navigate(ConversationPage)
 	app.openPanel(panel.Files)
+	app.Notify()
 	tester.Frame()
 	if !slices.Contains(app.Panel.Tabs, panel.Tab{Kind: panel.Files, ID: "main.go"}) {
 		t.Fatalf("the panel lost the page's file: %v", app.Panel.Tabs)
@@ -314,8 +326,10 @@ func testLiveProjectPages(t *testing.T) {
 	// Without a project either page asks for one.
 	app.PanelOpen = false
 	app.Sidebar.Selected, shown = "loose", nil
+	app.Notify()
 	for _, page := range []Page{FilesPage, GitPage} {
 		app.Navigate(page)
+		app.Notify()
 		tester.Frame()
 		if !tester.HasText(prompt) || tester.HasText(unavailable) || app.Sidebar.Editing() {
 			t.Fatalf("page %q without a project: %q", page, tester.Texts())
@@ -345,7 +359,7 @@ func testLivePluginNavigation(t *testing.T) {
 		return true
 	}
 	app.Hooks.PluginPage = func(context *ui.Context, id string) {
-		ui.Text(context, "Mounted "+id)
+		ui.Text("Mounted " + id)
 	}
 	app.Hooks.BeforeFrame = func(context *ui.Context) {
 		choices = nil
@@ -353,8 +367,8 @@ func testLivePluginNavigation(t *testing.T) {
 			choices = append(choices, group.Choices...)
 		}
 	}
-	tester := ui.NewTesterWith(app.View, 1280, 820, opaque)
-	tester.SetLocale("en")
+	tester := uitest.New(app.View, 1280, 820, 1, "en", opaque)
+	t.Cleanup(tester.Close)
 	tester.Frame()
 	for _, feature := range features {
 		if !slices.ContainsFunc(choices, func(choice Choice) bool { return choice.ID == feature.ID }) {
@@ -392,10 +406,12 @@ func testLivePluginNavigation(t *testing.T) {
 		t.Fatal("⌘B changed the sidebar over a plugin page")
 	}
 	app.SetPluginFeatures(features)
+	app.Notify()
 	if !app.unpinned[features[1].ID] {
 		t.Fatal("metadata refresh changed the rail pin choice")
 	}
 	app.SetPluginFeatures(features[1:])
+	app.Notify()
 	tester.Frame()
 	if app.Page != ConversationPage || app.PluginFeature() != "" {
 		t.Fatal("a withdrawn plugin retained its active page")
@@ -422,12 +438,12 @@ func testLivePluginNavigation(t *testing.T) {
 	}
 	rail := NewLive(&viewmodel.Data{Workspace: &viewmodel.Workspace{}})
 	rail.SetPluginFeatures(declared)
-	tester = ui.NewTesterWith(rail.View, 1280, 820, opaque)
-	tester.SetLocale("zh-CN")
+	tester = uitest.New(rail.View, 1280, 820, 1, "zh-CN", opaque)
+	t.Cleanup(tester.Close)
 	glyph := func(label string) string {
 		t.Helper()
 		settle(tester)
-		if tester.FramePending() {
+		if tester.FrameRequested() {
 			t.Fatal("the rail at rest asks for frames")
 		}
 		button, found := tester.AccessByRole(ui.RoleButton, label)
@@ -443,6 +459,7 @@ func testLivePluginNavigation(t *testing.T) {
 	}
 	for _, mode := range []string{"dark", "light"} {
 		rail.Mode = map[string]theme.Mode{"dark": theme.Dark, "light": theme.Light}[mode]
+		rail.Notify()
 		tester.SetDark(mode == "dark")
 		settle(tester)
 		shot(t, tester, "rail-plugin-features-zh-CN-"+mode)
@@ -453,6 +470,7 @@ func testLivePluginNavigation(t *testing.T) {
 	}
 	declared[3].Icon = icons.Puzzle
 	rail.SetPluginFeatures(declared)
+	rail.Notify()
 	if glyph("定时任务") == drawn {
 		t.Fatal("the rail button draws the placeholder for its declared icon")
 	}
@@ -467,14 +485,15 @@ func TestPageAndTabShareProjectState(t *testing.T) {
 		t.Fatal("the selected project has no single state")
 	}
 	a.Navigate(FilesPage)
+	a.Notify()
 	tt.Frame()
 	// This test keeps both documents to compare their shared state across
 	// hosts; an ordinary click otherwise replaces the passing tab.
 	keepShown := func(label string) {
 		t.Helper()
 		for _, info := range tt.AccessAll() {
-			if info.Role == ui.RoleButton && info.Checked && info.Name == label {
-				tt.RightClickAt(info.Bounds.X+info.Bounds.W/2, info.Bounds.Y+info.Bounds.H/2)
+			if info.Role == ui.RoleButton && info.Selected && info.Name == label {
+				tt.RightClickAt(ui.Point{X: info.Bounds.X + info.Bounds.W/2, Y: info.Bounds.Y + info.Bounds.H/2})
 				tt.Frame()
 				if err := tt.ChooseMenuItem(i18n.In("en", "workspace_tab_keep")); err != nil {
 					t.Fatal(err)
@@ -494,6 +513,7 @@ func TestPageAndTabShareProjectState(t *testing.T) {
 	// The panel's file tabs reuse the page's open files and active document.
 	a.Navigate(ConversationPage)
 	a.openPanel(panel.Files)
+	a.Notify()
 	tt.Frame()
 	tt.Advance(time.Second)
 	tt.Frame()
@@ -509,6 +529,7 @@ func TestPageAndTabShareProjectState(t *testing.T) {
 	snapshot(t, tt, "tab-files-shared")
 	// And the reverse: a change chosen in the Git tab shows on the page.
 	a.openPanel(panel.Changes)
+	a.Notify()
 	tt.Frame()
 	keepShown(path.Base(first.Git.Change()))
 	clickTree(t, tt, "example.md")
@@ -517,6 +538,7 @@ func TestPageAndTabShareProjectState(t *testing.T) {
 		t.Fatalf("the change does not show in the Git tab: %v %q", a.Panel.Tabs, tt.Texts())
 	}
 	a.Navigate(GitPage)
+	a.Notify()
 	tt.Frame()
 	if first.Git.Change() != "docs/example.md" || !codeHas(tt, "New text", "search: command palette") {
 		t.Fatalf("the page does not show the tab's change %q: %q", first.Git.Change(), tt.Texts())
@@ -535,6 +557,7 @@ func TestPageAndTabShareProjectState(t *testing.T) {
 	other := a.Data.Projects[1]
 	a.Sidebar.Selected = other.Conversations[0].ID
 	a.Navigate(FilesPage)
+	a.Notify()
 	tt.Frame()
 	second := a.project()
 	if second == first || second.ID != other.ID || second.Files.File() == "sailry-go/go.mod" {
@@ -561,14 +584,14 @@ func TestSplitFirstFrame(t *testing.T) {
 		box   ui.Rect
 	}
 	var document, details region
-	frame := 0
+	frame := 1
 	probe := func(c *ui.Context, label string, first *region) {
-		ui.Column(c.Key(label)).Grow(1).MinHeight(0).FillWidth().Role(ui.RoleRegion).Label(label).
+		ui.Column().Key(label).Style(style.Grow(1), style.MinHeight(0), style.Width(style.Fill)).Role(ui.RoleRegion).Label(label).
 			Draw(func(_ *ui.Painter, r ui.Rect) {
 				if first.frame == 0 {
 					*first = region{frame, r}
 				}
-			}).Children(func() { ui.Text(c, label) })
+			}).Children(func() { ui.Text(label) })
 	}
 	assembly := Assemble(func(a *Assembly) {
 		a.WorkspacePages = append(a.WorkspacePages, NativePage{
@@ -581,13 +604,17 @@ func TestSplitFirstFrame(t *testing.T) {
 		})
 	})
 	a := NewWithAssembly(preview.Load(), assembly)
-	tt := ui.NewTesterWith(func(c *ui.Context) {
-		if a.Page == FilesPage {
-			frame++
-		}
-		a.View(c)
+	tt := ui.NewTesterWith(func() {
+		ui.AfterFrame(func() {
+			if a.Page == FilesPage {
+				frame++
+			}
+		})
+		a.View(ui.Current())
 	}, width, height, opaque)
+	t.Cleanup(tt.Close)
 	a.Navigate(FilesPage)
+	a.Notify()
 	tt.Frame()
 	// The tester can run more than one frame to settle invalidations.
 	if document.frame != 1 || details.frame != 1 {
@@ -622,6 +649,7 @@ func testSearchOpensProject(t *testing.T) {
 	choose := func(a *App, tt *ui.Tester, name string) {
 		t.Helper()
 		a.search = search{open: true, folder: "projects"}
+		a.Notify()
 		tt.Frame()
 		tt.Type(name)
 		tt.Frame()
@@ -635,8 +663,8 @@ func testSearchOpensProject(t *testing.T) {
 	app := NewLive(&viewmodel.Data{Projects: []*viewmodel.Project{project}, Workspace: &viewmodel.Workspace{}})
 	var opened *viewmodel.Project
 	app.Sidebar.Actions = &sidebar.Actions{Overview: func(pr *viewmodel.Project) { opened = pr }}
-	tester := ui.NewTesterWith(app.View, 1280, 820, opaque)
-	tester.SetLocale("en")
+	tester := uitest.New(app.View, 1280, 820, 1, "en", opaque)
+	t.Cleanup(tester.Close)
 	tester.Frame()
 	choose(app, tester, "Live project")
 	if opened != project {
@@ -645,6 +673,7 @@ func testSearchOpensProject(t *testing.T) {
 	a, tt := newTester(t)
 	a.Navigate(ActivityPage)
 	a.NavOpen = false
+	a.Notify()
 	tt.Frame()
 	choose(a, tt, a.Data.Projects[0].Name)
 	if a.Page != ConversationPage || !a.NavOpen {

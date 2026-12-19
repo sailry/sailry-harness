@@ -1,4 +1,4 @@
-//go:build sailry_with_onnx && !sailry_no_speech && !sailry_no_onnx && !mygo1
+//go:build sailry_with_onnx && !sailry_no_speech && !sailry_no_onnx
 
 package live
 
@@ -28,6 +28,7 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/preferences"
 	"github.com/sailry/sailry-harness/internal/desktop/settings"
 	"github.com/sailry/sailry-harness/internal/desktop/shell"
+	"github.com/sailry/sailry-harness/internal/desktop/uitest"
 	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
 	"github.com/sailry/sailry-harness/internal/protocol"
 	"github.com/sailry/sailry-harness/internal/speech"
@@ -217,28 +218,27 @@ func walkDictation(t *testing.T) {
 		toasts []string
 		click  func() // a click, which runs inside a frame as in the window
 	)
-	tester := ui.NewTester(func(view *ui.Context) {
-		c = view
-		if click != nil {
-			click()
-			click = nil
-		}
-		r.mu.Lock()
-		queue := r.queue
-		r.queue = nil
-		r.mu.Unlock()
-		for _, post := range queue {
-			post(view)
-		}
-		r.dictationFrame(view)
-		ui.ToastViewportBase(view, func(_ ui.Element, shown []ui.Toast) {
-			toasts = toasts[:0]
-			for _, toast := range shown {
-				toasts = append(toasts, toast.Title)
-			}
+	tester := uitest.New(func(view *ui.Context) {
+		ui.ToastViewportBase(func(ui.Element) {}, func(toast ui.ToastParts) {
+			toasts = append(toasts, toast.Title)
+			ui.OnCleanup(func() {
+				if i := slices.Index(toasts, toast.Title); i >= 0 {
+					toasts = slices.Delete(toasts, i, i+1)
+				}
+			})
 		})
-	}, 640, 400)
-	tester.SetLocale("en")
+		ui.OnFrame(func(ui.Frame) bool {
+			c = view
+			if click != nil {
+				click()
+				click = nil
+			}
+			drainRuntimeQueue(r, view)
+			r.dictationFrame(view)
+			return true
+		})
+	}, 640, 400, 1, "en", ui.TesterOptions{})
+	t.Cleanup(tester.Close)
 	tester.Frame()
 	await := func(what string, done func() bool) {
 		t.Helper()

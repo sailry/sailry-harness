@@ -1,11 +1,10 @@
-//go:build !mygo1
-
 package composer
 
 import (
 	"fmt"
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
@@ -44,19 +43,23 @@ func TestFixedModelRecipientPopovers(t *testing.T) {
 				t.Fatalf("fixed role controls missing model/effort: %q", tt.Texts())
 			}
 			state.TeamLocked = true
+			state.Refresh(ToolbarPart)
 			tt.Frame()
 			if _, ok := tt.AccessByRole(ui.RoleSlider, i18n.In("en", "composer_effort")); !ok {
 				t.Fatal("TeamLocked during background config save should not hide or disable effort slider")
 			}
 			state.TeamLocked = false
+			state.Refresh(ToolbarPart)
+			tt.Frame()
 			// Opening the model picker from the fixed role controls and picking another model syncs via SaveRoleModel.
 			clickModelControl(t, tt, ui.RoleButton, "Role model")
-			clickModelControl(t, tt, ui.RoleOption, "Plain role model")
+			clickModelControl(t, tt, ui.RoleListItem, "Plain role model")
 			if savedRoleID != "reviewer" || savedChoice == nil || savedChoice.Model != "plain" || !savedChoice.Overridden {
 				t.Fatalf("SaveRoleModel = (%q, %+v), want (reviewer, model=plain overridden=true)", savedRoleID, savedChoice)
 			}
 			state.picker, state.settings = true, true
 			delete(state.MemberModels, "reviewer")
+			state.Refresh(ToolbarPart)
 			tt.Frame()
 			if _, ok := tt.AccessByRole(ui.RoleButton, "Lead model"); ok || !tt.HasText(i18n.In("en", "composer_model_empty")) {
 				t.Fatal("a missing fixed role fell back to editing the lead")
@@ -124,14 +127,14 @@ func TestUnscopedModelPopoverKeepsTeamSwitching(t *testing.T) {
 		t.Fatal("switch footer button should be removed from team card")
 	}
 	clickModelControl(t, tt, ui.RoleButton, "Current team")
-	clickModelControl(t, tt, ui.RoleOption, "Groups")
-	clickModelControl(t, tt, ui.RoleOption, "Other team")
+	clickModelControl(t, tt, ui.RoleListItem, "Groups")
+	clickModelControl(t, tt, ui.RoleListItem, "Other team")
 	if selected != "other" || state.Team != "other" {
 		t.Fatalf("team switching no longer uses SelectTeam: %q, %q", selected, state.Team)
 	}
 	// Switching back to a standalone model clears the team selection.
 	clickModelControl(t, tt, ui.RoleButton, "Other team")
-	clickModelControl(t, tt, ui.RoleOption, "Other lead model")
+	clickModelControl(t, tt, ui.RoleListItem, "Other lead model")
 	if selected != "" || state.Team != "" || state.Model != "other-lead" {
 		t.Fatalf("switching back to standalone model failed: selected=%q team=%q model=%q", selected, state.Team, state.Model)
 	}
@@ -155,8 +158,8 @@ func TestUnscopedBotPopoverSwitchesViaTitle(t *testing.T) {
 		t.Fatalf("bot card missing bio or model summary: %q", tt.Texts())
 	}
 	clickModelControl(t, tt, ui.RoleButton, "Reviewer")
-	clickModelControl(t, tt, ui.RoleOption, i18n.In("en", "provider_all"))
-	clickModelControl(t, tt, ui.RoleOption, "Other lead model")
+	clickModelControl(t, tt, ui.RoleListItem, i18n.In("en", "provider_all"))
+	clickModelControl(t, tt, ui.RoleListItem, "Other lead model")
 	if selectedRole != "" || state.Role != "" || state.Model != "other-lead" {
 		t.Fatalf("switching from bot to standalone model failed: selectedRole=%q role=%q model=%q", selectedRole, state.Role, state.Model)
 	}
@@ -199,18 +202,20 @@ func openModelControls(state *State, ctx *Context, width int, page layer) *ui.Te
 	state.layer = page
 	return uitest.Fast(func(c *ui.Context) {
 		theme.Apply(c, "", theme.Dark)
-		root := ui.Column(c).Fill().Justify(ui.End).Padding(12)
-		root.AlignItems(ui.End).Children(func() { state.modelChip(c, ctx, nil) })
+		root := ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Justify(s.End), s.Padding(12))
+		root.Style(s.Align(s.End)).Children(func() {
+			ui.Dynamic(func() { state.observe(ToolbarPart); state.observe(RunPart); state.modelChip(c, ctx, nil) })
+		})
 	}, width, 680, "en")
 }
 
-func clickModelControl(t *testing.T, tt *ui.Tester, role ui.Role, label string) {
+func clickModelControl(t *testing.T, tt *ui.Tester, role ui.AccessRole, label string) {
 	t.Helper()
 	button, ok := tt.AccessByRole(role, label)
 	if !ok {
 		t.Fatalf("missing control %q: %q", label, tt.Texts())
 	}
-	tt.ClickAt(button.Bounds.X+button.Bounds.W/2, button.Bounds.Y+button.Bounds.H/2)
+	tt.ClickAt(button.Bounds.Center())
 	tt.Frame()
 }
 

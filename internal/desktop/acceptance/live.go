@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package acceptance
 
 import (
@@ -215,21 +213,15 @@ func (w *liveWindow) run(profile string, run func(*liveWindow) error) (err error
 	}
 	w.app = w.runtime.App
 	w.app.Effects = false
-	afterFrame := w.app.Hooks.AfterFrame
-	w.app.Hooks.AfterFrame = func() {
-		if afterFrame != nil {
-			afterFrame()
-		}
-		w.recordFrame()
-	}
 	// Select only our session before the first frame. If its sidebar event is
 	// still in flight, OpenSession completes selection when it is projected.
 	w.app.Sidebar.Selected = w.session.ID.String()
 	w.runtime.OpenSession(w.session.ID.String())
 	w.runtime.SetInvalidate(w.notify)
-	w.tester = ui.NewTesterWith(w.view, 1280, 820, ui.TesterOptions{
+	w.tester = ui.NewTesterWith(func() { w.view(ui.Current()) }, 1280, 820, ui.TesterOptions{
 		Preferences: ui.Preferences{ReduceTransparency: true, ReduceMotion: true},
 	})
+	defer w.tester.Close()
 	w.tester.SetLocale("en")
 	w.lastFrame = time.Now()
 	lastSetup := ""
@@ -250,6 +242,7 @@ func (w *liveWindow) run(profile string, run func(*liveWindow) error) (err error
 
 func (w *liveWindow) view(c *ui.Context) {
 	w.app.View(c)
+	ui.AfterFrame(w.recordFrame)
 	w.observeStreamFrame(c)
 }
 

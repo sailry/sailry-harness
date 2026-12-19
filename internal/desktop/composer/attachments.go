@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package composer
 
 import (
@@ -11,6 +9,7 @@ import (
 	"strings"
 	"sync/atomic"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/transfer"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
@@ -42,6 +41,7 @@ func (s *State) add(c *ui.Context, list []*Attachment, actions Actions) {
 		}
 		return
 	}
+	defer s.Refresh(AttachmentsPart)
 	for _, a := range list {
 		a.ID = fmt.Sprintf("attachment-%d", seq.Add(1))
 		s.Attachments = append(s.Attachments, a)
@@ -78,11 +78,11 @@ func (s *State) paste(c *ui.Context, text string, actions Actions) bool {
 	if s.attachmentsLocked() {
 		return false
 	}
-	sv := c.Services()
-	offered := sv.ClipboardFormats()
+	sv := c.Clipboard()
+	offered := sv.Formats()
 	var list []*Attachment
 	if slices.Contains(offered, transfer.FileList) {
-		if paths, err := sv.ReadClipboardData(transfer.FileList).Files(); err == nil {
+		if paths, err := sv.Data(transfer.FileList).Files(); err == nil {
 			for _, path := range paths {
 				list = append(list, &Attachment{Name: filepath.Base(path), Path: path, Mime: mimeOf(path)})
 			}
@@ -93,11 +93,11 @@ func (s *State) paste(c *ui.Context, text string, actions Actions) bool {
 			if !slices.Contains(offered, image.format) {
 				continue
 			}
-			data, err := sv.ReadClipboardData(image.format).Read(image.format)
+			data, err := sv.Data(image.format).Read(image.format)
 			if err != nil || len(data) == 0 {
 				continue
 			}
-			// Named in the frame, which knows the language.
+			// Number pasted images after collecting the supported formats.
 			a := &Attachment{Name: "." + image.extension, Mime: string(image.format), Size: int64(len(data)), Data: data}
 			if b, err := ui.DecodeBitmapScaled(data, pastedImageThumbnailEdge); err == nil {
 				a.Image = b
@@ -109,14 +109,13 @@ func (s *State) paste(c *ui.Context, text string, actions Actions) bool {
 	if len(list) == 0 {
 		return false
 	}
-	s.inFrame(c, func(c *ui.Context) {
-		for _, a := range list {
-			if a.Data != nil {
-				a.Name = i18n.T(c, "chat_clipboard_image", "count", len(s.Attachments)+1) + a.Name
-			}
+
+	for _, a := range list {
+		if a.Data != nil {
+			a.Name = i18n.T(c, "chat_clipboard_image", "count", len(s.Attachments)+1) + a.Name
 		}
-		s.add(c, list, actions)
-	})
+	}
+	s.add(c, list, actions)
 	return true
 }
 
@@ -194,7 +193,7 @@ func (v *attachmentViewer) releaseOriginal() {
 
 func (v *attachmentViewer) close() {
 	v.releaseOriginal()
-	v.Viewer = kit.Viewer[*Attachment]{}
+	v.Viewer.Close()
 }
 
 func (s *State) viewerImage(a *Attachment) ui.ImageSource {
@@ -228,9 +227,18 @@ func (s *State) attachments(c *ui.Context, actions Actions) {
 		}
 		kit.PreviewNotice(c)
 	})
-	if !s.view.Open && s.view.originalFor != nil {
-		s.view.close()
-	}
+	ui.Watch(s.view.IsOpen, func(open, _ bool) {
+		if !open {
+			s.view.releaseOriginal()
+		}
+	})
+	ui.Dynamic(func() {
+		s.observe(AttachmentsPart)
+		s.attachmentCards(c, actions)
+	})
+}
+
+func (s *State) attachmentCards(c *ui.Context, actions Actions) {
 	// A file behind a chip of the draft has no card.
 	var cards []*Attachment
 	for _, a := range s.Attachments {
@@ -244,7 +252,7 @@ func (s *State) attachments(c *ui.Context, actions Actions) {
 	if s.attachmentsLocked() {
 		actions = nil
 	}
-	s.strip(c.Key("attachments"), cards, actions).FillWidth().Shrink(0).Padding(8, 2, 2, 2)
+	s.strip(c, cards, actions).Style(style.Width(style.Fill), style.NoShrink(true), style.Padding(8, 2, 2, 2))
 }
 
 // strip is the row of list's cards. With actions nil the cards only show
@@ -254,13 +262,13 @@ func (s *State) strip(c *ui.Context, list []*Attachment, actions Actions) ui.Ele
 	// are opaque, as a theme's muted fill may be all but transparent.
 	shown := theme.Of(c).Muted
 	shown.A = 255
-	return ui.ScrollHorizontal(c).Gap(8).Children(func() {
+	return ui.ScrollView().Style(style.Direction(style.Horizontal), style.Overflow(style.ScrollX), style.Gap(8)).Children(func() {
 		for _, a := range list {
 			s.card(c, a, list, actions)
 		}
-	}).MaskLinearGradient(ui.LinearGradient{Angle: 90, Stops: []ui.GradientStop{
+	}).Mask(ui.Mask{Image: ui.LinearGradient{Angle: 90, Stops: []ui.GradientStop{
 		{Color: shown.Alpha(0), At: 0}, {Color: shown, At: 0.03}, {Color: shown, At: 0.97}, {Color: shown.Alpha(0), At: 1},
-	}})
+	}}})
 }
 
 // card is Kit's Attachment: a picture as its rounded thumbnail; a file as
@@ -277,30 +285,29 @@ func (s *State) card(c *ui.Context, a *Attachment, list []*Attachment, actions A
 	if tip == "" {
 		tip = a.Name
 	}
-	box := ui.Row(c.Key(a.ID)).Shrink(0).Radius(p.Radius2xl()).Border(1, p.Border).Background(p.Background).
-		AlignItems(ui.Center).Label(a.Name)
+	box := ui.Row().Style(style.NoShrink(true), style.Radius(p.Radius2xl()), style.BorderWidth(1), style.BorderColor(p.Border), style.Background(p.Background), style.Align(style.Center)).Label(a.Name)
 	kit.Tooltip(c, box, tip)
-	box.Transition(ui.ElementTransition{
-		Enter: &ui.Motion{Opacity: 0, Scale: 0.9}, Exit: &ui.Motion{Opacity: 0, Scale: 0.9}})
+	pose := style.Of(style.Opacity(0), style.Scale(.9))
+	box.Style(style.Enter(pose), style.Exit(pose), ui.Animate(&ui.Transition{Opacity: true, Pose: true}))
 	if failed {
-		box.Border(1, p.Danger)
+		box.Style(style.BorderColor(p.Danger))
 	}
 	if a.Image != nil {
-		box.Padding(4)
+		box.Style(style.Padding(4))
 	} else {
-		box.Padding(6, 12, 6, 6).Gap(8)
+		box.Style(style.Padding(6, 12, 6, 6), style.Gap(8))
 	}
 	media := func(w, h float32) {
-		ui.Box(c.Key("media")).Size(w, h).Shrink(0).Radius(p.RadiusLg).Background(p.Muted).Clip().Center().Children(func() {
+		ui.Box().Style(style.Width(w), style.Height(h), style.NoShrink(true), style.Radius(p.RadiusLg), style.Background(p.Muted), style.Overflow(style.Clip), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
 			if a.Image != nil {
-				kit.Image(c, a.Image, kit.ImageProps{Fill: true, Variant: kit.ImageBorderless, Alt: a.Name, OnOpen: func() { s.showImage(a, list) }})
+				kit.Image(c, a.Image, kit.ImageProps{Width: w, Height: h, Variant: kit.ImageBorderless, Alt: a.Name, OnOpen: func() { s.showImage(a, list) }})
 			} else {
-				ui.Image(c, icons.FileTypeIcon(cmp.Or(a.Path, a.Name))).Size(24, 24).Fit(ui.Contain)
+				ui.Image(icons.FileTypeIcon(cmp.Or(a.Path, a.Name))).Fit(ui.Contain).Style(style.Width(24), style.Height(24))
 			}
 			if busy {
-				ui.Box(c).Absolute().Left(0).Top(0).Right(0).Bottom(0).Center().Background(p.Background.Alpha(0.6)).Children(func() {
+				ui.Box().Style(style.Position(style.Absolute), style.Left(0), style.Top(0), style.Right(0), style.Bottom(0), style.Align(style.Center), style.Justify(style.Center), style.Background(p.Background.Alpha(0.6))).Children(func() {
 					if a.Status == Sending {
-						ui.Text(c, fmt.Sprintf("%d%%", int(a.Progress*100))).FontSize(kit.CaptionFont)
+						ui.Textf("%d%%", int(a.Progress*100)).Style(style.FontSize(kit.CaptionFont))
 					} else {
 						kit.Busy(c).Label(tip)
 					}
@@ -313,8 +320,8 @@ func (s *State) card(c *ui.Context, a *Attachment, list []*Attachment, actions A
 			media(56, 56)
 		} else {
 			media(40, 40)
-			ui.Column(c.Key("text")).MaxWidth(180).MinWidth(0).Gap(kit.TitleGap).Children(func() {
-				ui.Text(c, a.Name).FontSize(kit.RowFont).SingleLine()
+			ui.Column().Style(style.MaxWidth(180), style.MinWidth(0), style.Gap(kit.TitleGap)).Children(func() {
+				ui.Text(a.Name).Style(style.FontSize(kit.RowFont), style.SingleLine(true))
 				line := status(c, a)
 				if line == "" {
 					kind := i18n.T(c, "chat_attachment_file")
@@ -323,28 +330,32 @@ func (s *State) card(c *ui.Context, a *Attachment, list []*Attachment, actions A
 					}
 					line = i18n.T(c, "chat_attachment_metadata", "kind", kind, "size", size(c, a.Size))
 				}
-				t := ui.Text(c, line).FontSize(kit.CaptionFont).SingleLine().TextColor(p.MutedForeground)
+				t := ui.Text(line).Style(style.FontSize(kit.CaptionFont), style.SingleLine(true), style.TextColor(p.MutedForeground))
 				if failed {
-					t.TextColor(p.Danger)
+					t.Style(style.TextColor(p.Danger))
 				}
 			})
 		}
 		if a.Status == Sending {
-			ui.Box(c.Key("progress")).Absolute().Left(8).Right(8).Bottom(2).Height(2).Radius(1).Background(p.Border).
+			ui.Box().Style(style.Position(style.Absolute), style.Left(8), style.Right(8), style.Bottom(2), style.Height(2), style.Radius(1), style.Background(p.Border)).
 				Children(func() {
-					ui.Box(c).WidthPercent(a.Progress * 100).FillHeight().Radius(1).Background(p.Primary)
+					ui.Box().Style(style.Width(style.Percent(a.Progress*100)), style.Height(style.Fill), style.Radius(1), style.Background(p.Primary))
 				})
 		}
 		if actions == nil {
 			return
 		}
-		corner := ui.Row(c.Key("actions")).Absolute().Top(-6).Right(-6).Gap(2)
+		corner := ui.Row().Style(style.Position(style.Absolute), style.Top(-6), style.Right(-6), style.Gap(2))
+		hover := ui.NewSignal(false)
+		box.OnHover(hover.Set)
 		corner.Children(func() {
 			if failed {
 				round(c, "retry", icons.RotateCw, i18n.T(c, "chat_retry"), func() { actions.Upload(a) })
 			}
-			if (box.Hovered() || failed) && a.Status != Removing && a.Status != Publishing {
-				round(c, "remove", icons.Close, i18n.T(c, "chat_attachment_remove"), func() { s.remove(a, actions) })
+			if a.Status != Removing && a.Status != Publishing {
+				ui.Show(func() bool { return hover.Get() || failed }, func() {
+					round(c, "remove", icons.Close, i18n.T(c, "chat_attachment_remove"), func() { s.remove(a, actions) })
+				})
 			}
 		})
 	})
@@ -369,13 +380,10 @@ func (s *State) showImage(a *Attachment, list []*Attachment) {
 // round is a card's 20 DIP round action over its corner.
 func round(c *ui.Context, key string, icon *ui.SVG, label string, fn func()) {
 	p := theme.Of(c)
-	b := ui.ButtonBase(c.Key(key)).Label(label)
+	b := ui.ButtonBase().Label(label)
 	kit.Tooltip(c, b, label)
-	b.Size(20, 20).Radius(10).Center().Cursor(ui.CursorPointer).Background(p.Foreground).TextColor(p.Background)
-	if b.Hovered() {
-		b.Background(p.Foreground.Alpha(0.85))
-	}
-	b.Children(func() { ui.Icon(c, icon).FontSize(12) }).OnClick(fn)
+	b.Style(style.Size(20), style.Radius(10), style.Align(style.Center), style.Justify(style.Center), style.Cursor(style.CursorPointer), style.Background(p.Foreground), style.TextColor(p.Background), style.Hover(style.Background(p.Foreground.Alpha(.85))))
+	b.Children(func() { ui.Icon(icon).Style(style.FontSize(12)) }).OnClick(fn)
 }
 
 // remove takes a file out of the active draft. A saved or outgoing draft can

@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package shell_test
 
 import (
@@ -14,6 +12,7 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/settings"
 	"github.com/sailry/sailry-harness/internal/desktop/shell"
 	"github.com/sailry/sailry-harness/internal/desktop/testassembly"
+	"github.com/sailry/sailry-harness/internal/desktop/uitest"
 	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
 )
 
@@ -72,11 +71,10 @@ func TestSampleProjectTerminalMenuFollowsAssembly(t *testing.T) {
 					app.Settings.Model.DemoMode = true
 				}
 				t.Run(mode, func(t *testing.T) {
-					tester := ui.NewTesterWith(app.View, 1280, 1000, ui.TesterOptions{Preferences: ui.Preferences{
+					tester := uitest.New(app.View, 1280, 1000, 0.125, "en", ui.TesterOptions{Preferences: ui.Preferences{
 						ReduceTransparency: true, ReduceMotion: true,
 					}})
-					tester.SetLocale("en")
-					tester.SetScale(0.125)
+					t.Cleanup(tester.Close)
 					project := app.Data.Projects[0].Name
 					var row ui.Rect
 					for _, entry := range tester.AccessAll() {
@@ -88,7 +86,7 @@ func TestSampleProjectTerminalMenuFollowsAssembly(t *testing.T) {
 					if row.W <= 0 || row.H <= 0 {
 						t.Fatalf("no sidebar project row for %q", project)
 					}
-					tester.RightClickAt(row.X+row.W/2, row.Y+row.H/2)
+					tester.RightClickAt(ui.Point{X: row.X + row.W/2, Y: row.Y + row.H/2})
 					label := i18n.In("en", "workspace_new_terminal")
 					items := tester.Menu()
 					if !slices.Contains(items, i18n.In("en", "workspace_new_session")) || slices.Contains(items, label) != installed {
@@ -125,8 +123,8 @@ func TestOptionalDesktopControls(t *testing.T) {
 			app := shell.NewLiveWithAssembly(&viewmodel.Data{Projects: []*viewmodel.Project{project}, Workspace: &viewmodel.Workspace{}}, test.assembly)
 			app.Navigate(shell.SettingsPage)
 			app.Settings.Open(settings.Conversation)
-			tester := ui.NewTesterWith(app.View, 1100, 900, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
-			tester.SetLocale("en")
+			tester := uitest.New(app.View, 1100, 900, 1, "en", ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
+			t.Cleanup(tester.Close)
 			tester.Frame()
 			if tester.HasText(i18n.In("en", "settings_code_index")) != test.code {
 				t.Fatal("the built-in code-index control disagrees with the assembly")
@@ -136,6 +134,7 @@ func TestOptionalDesktopControls(t *testing.T) {
 				actions.NewTerminal = func(*viewmodel.Project) {}
 			}
 			app.OpenProject(project, actions)
+			app.Notify()
 			tester.Frame()
 			label := i18n.In("en", "workspace_new_terminal")
 			if _, found := tester.AccessByRole(ui.RoleButton, label); found != test.code {

@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package settings
 
 import (
@@ -19,12 +17,12 @@ func TestModelFields(t *testing.T) {
 		t *testing.T
 	}
 	show := func(t *testing.T, view func(c *ui.Context)) window {
-		tt := ui.NewTesterWith(view, 900, 700, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
+		tt := ui.NewTesterWith(func() { view(ui.Current()) }, 900, 700, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
 		tt.SetLocale("en")
 		tt.Frame()
 		return window{tt, t}
 	}
-	click := func(w window, role ui.Role, name string) {
+	click := func(w window, role ui.AccessRole, name string) {
 		w.t.Helper()
 		var found []ui.AccessInfo
 		for _, x := range w.AccessAll() {
@@ -35,7 +33,7 @@ func TestModelFields(t *testing.T) {
 		if len(found) != 1 {
 			w.t.Fatalf("%d of %q: %q", len(found), name, w.Texts())
 		}
-		w.ClickAt(found[0].Bounds.X+found[0].Bounds.W/2, found[0].Bounds.Y+found[0].Bounds.H/2)
+		w.ClickAt(ui.Point{X: found[0].Bounds.X + found[0].Bounds.W/2, Y: found[0].Bounds.Y + found[0].Bounds.H/2})
 		w.Frame()
 		w.Advance(time.Second)
 	}
@@ -73,12 +71,12 @@ func TestModelFields(t *testing.T) {
 				t.Errorf("a field that stores a model offers the effort %q", level)
 			}
 		}
-		click(w, ui.RoleOption, x.Name)
+		click(w, ui.RoleListItem, x.Name)
 		if field := m.config.fields[0]; field.Value != id || m.config.Check() != "" {
 			t.Fatalf("stored %q, check %q, want %q", field.Value, m.config.Check(), id)
 		}
 		click(w, ui.RoleButton, "Summary model")
-		click(w, ui.RoleOption, "custom-model")
+		click(w, ui.RoleListItem, "custom-model")
 		if field := m.config.fields[0]; field.Value != unknown {
 			t.Errorf("stored %q, want %q", field.Value, unknown)
 		}

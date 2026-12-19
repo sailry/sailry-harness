@@ -1,10 +1,9 @@
-//go:build !mygo1
-
 // Package testassembly supplies native contribution fixtures for core Desktop tests.
 // These pages exercise shell routing and settings binding, not a shipped product's UI.
 package testassembly
 
 import (
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	harness "github.com/sailry/sailry-harness/internal/assembly/desktop"
 	"github.com/sailry/sailry-harness/internal/desktop/icons"
@@ -89,18 +88,25 @@ func Register(assembly *shell.Assembly) {
 		Usage: protocol.FeatureUsePageGit, Resource: panel.Changes, CheckpointHistory: true,
 		Render: func(c *ui.Context, app *shell.App) {
 			app.RenderResource(c, func(project *panel.Project) {
-				column := ui.Column(c.Key(panel.Changes)).Grow(1).MinWidth(0).MinHeight(0)
-				width := column.LayoutBounds().W
+				column := ui.Column().Key(panel.Changes).Style(style.Grow(1), style.MinWidth(0), style.MinHeight(0))
+				size := column.Size()
 				column.Children(func() {
 					project.ActionDialog(c)
-					project.GitDiff(c, project.Git.Change(), width)
+					type selection struct {
+						path  string
+						width float32
+					}
+					ui.DynamicOn(func() selection {
+						app.Observe()
+						return selection{project.Git.Change(), size.Get().Width}
+					}, func(v selection) { project.GitDiff(c, v.path, v.width) })
 					project.GitDialogs(c)
 				})
 			})
 		},
 		RenderDetails: func(c *ui.Context, app *shell.App, project *panel.Project) {
-			ui.Column(c.Key(panel.Changes)).Grow(1).MinWidth(0).MinHeight(0).Children(func() {
-				project.GitRepository(c, true, false, project.Git.Show, app.RevealResourceFile())
+			ui.Column().Key(panel.Changes).Style(style.Grow(1), style.MinWidth(0), style.MinHeight(0)).Children(func() {
+				project.GitRepository(c, true, false, func(path string) { project.Git.Show(path); app.Notify() }, app.RevealResourceFile())
 			})
 		},
 		BindKeys: func(c *ui.Context, project *panel.Project, scope ui.Element) { project.GitKeys(c, scope) },

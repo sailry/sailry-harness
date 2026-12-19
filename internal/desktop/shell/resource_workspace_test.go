@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package shell
 
 import (
@@ -18,13 +16,13 @@ func TestResourceWorkspaceDetails(t *testing.T) {
 		page  Page
 		key   string
 		row   string
-		role  ui.Role
+		role  ui.AccessRole
 		width float32
 	}{
 		{FilesPage, "page:files", "Open fixture go.mod", ui.RoleButton, 380},
 		{GitPage, "page:git", "README.md", ui.RoleTreeItem, 420},
 	}
-	row := func(role ui.Role, name string) ui.AccessInfo {
+	row := func(role ui.AccessRole, name string) ui.AccessInfo {
 		t.Helper()
 		var result ui.AccessInfo
 		count := 0
@@ -41,6 +39,7 @@ func TestResourceWorkspaceDetails(t *testing.T) {
 	}
 	for _, page := range pages {
 		a.Navigate(page.page)
+		a.Notify()
 		tester.Frame()
 		state := a.pluginWorkspacePrefs()
 		if state.Width != 320 || state.Folded || a.pluginWorkspace != page.key {
@@ -53,7 +52,7 @@ func TestResourceWorkspaceDetails(t *testing.T) {
 			t.Fatalf("page %v list is outside the Shell column: %+v", page.page, bounds)
 		}
 		entry := row(page.role, page.row).Bounds
-		tester.ClickAt(entry.X+entry.W/2, entry.Y+entry.H/2)
+		tester.ClickAt(ui.Point{X: entry.X + entry.W/2, Y: entry.Y + entry.H/2})
 		still(tester)
 		project := a.project()
 		if page.page == FilesPage && project.Files.File() != "sailry-go/go.mod" || page.page == GitPage && project.Git.Change() != page.row {
@@ -63,7 +62,7 @@ func TestResourceWorkspaceDetails(t *testing.T) {
 		if page.page == GitPage {
 			label = page.row
 		}
-		if tab := row(ui.RoleButton, label); tab.Bounds.Y+tab.Bounds.H > HeaderHeight || !tab.Checked {
+		if tab := row(ui.RoleButton, label); tab.Bounds.Y+tab.Bounds.H > HeaderHeight || !tab.Selected {
 			t.Fatalf("page %v document tab %q was not active in the Shell header", page.page, label)
 		}
 		clickButton(t, tester, details)
@@ -82,9 +81,9 @@ func TestResourceWorkspaceDetails(t *testing.T) {
 		row(page.role, page.row)
 		edge := float32(1280-cardGap-cardGap/2) - state.Width
 		delta := state.Width - page.width
-		tester.Press(edge, 200)
-		tester.Move(edge+delta, 200)
-		tester.Release(edge+delta, 200)
+		tester.Press(ui.Point{X: edge, Y: 200}, 0)
+		tester.MoveTo(ui.Point{X: edge + delta, Y: 200})
+		tester.Release(ui.Point{X: edge + delta, Y: 200})
 		still(tester)
 		if state.Width != page.width {
 			t.Fatalf("page %v Shell resize saved %v, want %v", page.page, state.Width, page.width)
@@ -93,7 +92,7 @@ func TestResourceWorkspaceDetails(t *testing.T) {
 			t.Fatalf("page %v list did not follow the resized column: %+v", page.page, bounds)
 		}
 		entry = row(page.role, page.row).Bounds
-		tester.ClickAt(entry.X+entry.W/2, entry.Y+entry.H/2)
+		tester.ClickAt(ui.Point{X: entry.X + entry.W/2, Y: entry.Y + entry.H/2})
 		tester.Frame()
 		a.Do("close")
 		still(tester)
@@ -101,6 +100,7 @@ func TestResourceWorkspaceDetails(t *testing.T) {
 			t.Fatalf("page %v native Close Tab did not fold only its details", page.page)
 		}
 		a.RevealDetails()
+		a.Notify()
 		still(tester)
 		clickButton(t, tester, label)
 		tester.Key(ui.Cmd, ui.KeyW)
@@ -111,19 +111,23 @@ func TestResourceWorkspaceDetails(t *testing.T) {
 	}
 	for _, page := range pages {
 		a.Navigate(page.page)
+		a.Notify()
 		still(tester)
 		if state := a.pluginWorkspacePrefs(); state.Width != page.width || state.Folded {
 			t.Fatalf("page %v lost its independent details choice: %+v", page.page, state)
 		}
 	}
 	a.Navigate(FilesPage)
+	a.Notify()
 	still(tester)
 	clickButton(t, tester, details)
 	settle(tester)
 	a.Navigate(GitPage)
+	a.Notify()
 	tester.Frame()
 	row(ui.RoleTreeItem, "README.md")
 	a.Navigate(FilesPage)
+	a.Notify()
 	tester.Frame()
 	if !a.pluginWorkspacePrefs().Folded {
 		t.Fatal("switching pages lost the Files fold choice")
@@ -132,17 +136,19 @@ func TestResourceWorkspaceDetails(t *testing.T) {
 		t.Fatal("the first frame of the folded Files page retained another page's details")
 	}
 	a.RevealDetails()
+	a.Notify()
 	still(tester)
 	row(ui.RoleButton, "Open fixture go.mod")
-	tester.SetSize(620, 820)
+	tester.Resize(620, 820)
 	still(tester)
 	if _, exists := tester.AccessByRole(ui.RoleButton, "Open fixture go.mod"); exists || a.pluginWorkspacePrefs().Folded {
 		t.Fatal("a narrow window retained a nested list or changed its saved fold choice")
 	}
-	tester.SetSize(1280, 820)
+	tester.Resize(1280, 820)
 	still(tester)
 	row(ui.RoleButton, "Open fixture go.mod")
 	a.Navigate(ConversationPage)
+	a.Notify()
 	still(tester)
 	if a.PanelWidth != 520 || a.PanelOpen {
 		t.Fatal("resource details changed the conversation panel's width or visibility")

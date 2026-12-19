@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 // SortableList is adapted from Lobe MyGo's layout.SortableList
 // (github.com/lobehub/lobe-mygo pkg/layout/sortablelist.go at 5b3ecde):
 //
@@ -37,6 +35,7 @@ import (
 	"slices"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/icons"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
@@ -61,13 +60,15 @@ type SortableListProps struct {
 
 type sortState struct {
 	active, over int
-	lifted       string // the key of the row at active
+	lifted       string
 	keyboard     bool
-	dy           float32
+	origin       float32
 	bounds       []ui.Rect
-	reset        bool
-	dropping     string
-	dropTop      float32
+}
+
+type sortRow struct {
+	box   ui.Element
+	shift *ui.Animated
 }
 
 // sortLift is how far a divided row's lifted panel reaches past its place
@@ -94,62 +95,195 @@ func SortableList[T any](c *ui.Context, items *[]T, key func(T) string, o Sortab
 	if o.Divided {
 		gap = 0
 	}
-	list := ui.Column(c).Gap(gap).AlignSelf(ui.Stretch)
+	list := ui.Column().Style(s.Gap(gap), s.AlignSelf(s.Stretch))
 	if o.Divided {
-		list.Dividers(1, theme.Of(c).Border)
+		ui.Effect(func() { list.Dividers(s.Rule{Width: 1, Color: theme.Of(c).Border}) })
 	}
-	st := ui.Local(list, "sortable", func() sortState { return sortState{active: -1} })
-	n := len(*items)
-	if o.Disabled {
-		st.active, st.keyboard, st.dy = -1, false, 0
+	// For keeps each handle (including its keyboard focus) with its item.
+	order := ui.NewSignalFunc(*items, nil)
+	rows := make(map[string]*sortRow)
+	st := sortState{active: -1}
+	top := ui.NewAnimated(0, sortShift)
+	lift := ui.NewSignal[*sortRow](nil)
+	moving := ui.NewSignal(false)
+	visible := func() bool { return moving.Get() || !top.Settled() }
+	reset := func(jump bool) {
+		for _, r := range rows {
+			if jump {
+				r.shift.Jump(0)
+			} else {
+				r.shift.Set(0)
+			}
+		}
+		st.active = -1
+		moving.Set(false)
 	}
-	if st.active >= 0 {
-		// The caller may have changed the list under the lifted row: it is
-		// followed by its key with its target as far from it as before, or
-		// put back when it is gone, so no index outlives the list it was
-		// taken from.
-		at := slices.IndexFunc(*items, func(it T) bool { return key(it) == st.lifted })
+	cancel := func() {
+		if st.active < 0 {
+			return
+		}
+		top.Jump(0)
+		reset(false)
+	}
+	// Re-find the lifted item by key before each gesture step. A caller may
+	// have reordered or removed it while the pointer was captured.
+	locate := func(k string) bool {
+		at := slices.IndexFunc(*items, func(it T) bool { return key(it) == k })
 		if at < 0 {
-			st.active, st.keyboard, st.dy = -1, false, 0
+			cancel()
+			order.Set(*items)
+			return false
+		}
+		if st.active < 0 {
+			st.over = at
 		} else {
-			st.active, st.over = at, min(max(st.over+at-st.active, 0), n-1)
+			st.over = min(max(st.over+at-st.active, 0), len(*items)-1)
+		}
+		st.active = at
+		st.bounds = st.bounds[:0]
+		for _, it := range *items {
+			r := rows[key(it)]
+			if r == nil {
+				// For mounts newly inserted rows after this event. The key and
+				// target are still valid; only the layout is incomplete.
+				order.Set(*items)
+				st.bounds = st.bounds[:0]
+				break
+			}
+			st.bounds = append(st.bounds, r.box.LayoutBounds())
+		}
+		return true
+	}
+	start := func(k string, keyboard bool, y float32) {
+		if st.active >= 0 || !locate(k) {
+			return
+		}
+		st.lifted, st.keyboard, st.origin = k, keyboard, y
+		top.Jump(rows[k].box.LayoutBounds().Y)
+		lift.Set(rows[k])
+		moving.Set(true)
+	}
+	shift := func() {
+		for i, it := range *items {
+			rows[key(it)].shift.Set(sortShiftOf(&st, i, gap))
 		}
 	}
-	if st.active >= 0 && !st.keyboard && len(st.bounds) == n {
-		st.over = sortOver(st.bounds, st.active, st.dy)
+	drop := func() {
+		from, to := st.active, st.over
+		if len(st.bounds) != 0 {
+			top.Animate(sortSlotTop(&st), sortSettle)
+		} else {
+			top.Jump(top.Peek())
+		}
+		reset(from != to)
+		if from == to {
+			return
+		}
+		it := (*items)[from]
+		next := slices.Delete(slices.Clone(*items), from, from+1)
+		*items = slices.Insert(next, to, it)
+		if o.OnMove != nil {
+			o.OnMove(from, to)
+		}
+		order.Set(*items)
 	}
-	reset := st.reset
-	st.reset = false
-	bounds := make([]ui.Rect, n)
-	released := false
 	list.Children(func() {
-		for i, it := range *items {
+		ui.For(order, key, func(it T) {
 			k := key(it)
-			r := ui.Row(c.Key(k)).AlignItems(ui.Center).FillWidth().MinWidth(0)
-			shift := sortShiftOf(st, i, gap)
-			if reset {
-				r.Translate(0, r.Jump("shift", 0))
-			} else {
-				r.Translate(0, r.AnimateTo("shift", shift, sortShift))
-			}
-			if i == st.active || k == st.dropping {
-				r.Opacity(0.4)
-			}
-			bounds[i] = r.LayoutBounds()
-			r.Children(func() {
+			r := &sortRow{box: ui.Row().Key(k), shift: ui.NewAnimated(0, sortShift)}
+			rows[k] = r
+			ui.OnCleanup(func() {
+				if rows[k] == r {
+					delete(rows, k)
+				}
+			})
+			r.box.Style(s.Align(s.Center), s.Width(s.Fill), s.MinWidth(0), ui.LivePose(ui.AnimatedPose{Y: r.shift}),
+				s.When(func() bool { return lift.Get() == r && visible() }, s.Opacity(.4))).Children(func() {
 				row(it, func() {
-					if sortHandle(c, st, i, n, k, o.Handle, o.Disabled) {
-						released = true
+					h := IconButton(c, icons.EllipsisVertical, o.Handle, 24, false).Key("sort-handle").Style(s.Radius(12))
+					if o.Disabled {
+						h.Disabled(true)
+						return
 					}
+					h.Style(s.Cursor(s.CursorGrab), s.Pressed(s.Cursor(s.CursorGrabbing)))
+					h.OnPointer(func(ev ui.PointerEvent) {
+						if ev.Button != 0 {
+							return
+						}
+						if ev.Kind == ui.PointerPress {
+							start(k, false, ev.Window.Y)
+							return
+						}
+						if st.active < 0 || st.keyboard || st.lifted != k || !locate(k) {
+							return
+						}
+						if ev.Kind == ui.PointerCancel || len(st.bounds) == 0 {
+							cancel()
+							return
+						}
+						dy := ev.Window.Y - st.origin
+						top.Jump(max(0, st.bounds[st.active].Y+dy))
+						st.over = sortOver(st.bounds, st.active, dy)
+						if ev.Kind == ui.PointerRelease {
+							drop()
+						} else {
+							shift()
+						}
+					})
+					h.OnKey(func(ev ui.KeyEvent) bool {
+						if ev.Mods != 0 {
+							return false
+						}
+						activate := ev.Key == ui.KeyEnter || ev.Key == ui.KeySpace
+						if st.active < 0 {
+							if activate && !ev.Repeat {
+								start(k, true, 0)
+							}
+							return activate
+						}
+						if !st.keyboard || st.lifted != k || !locate(k) {
+							return false
+						}
+						switch ev.Key {
+						case ui.KeyEnter, ui.KeySpace:
+							if !ev.Repeat {
+								drop()
+							}
+							return true
+						case ui.KeyUp:
+							st.over = max(0, st.over-1)
+						case ui.KeyDown:
+							st.over = min(len(*items)-1, st.over+1)
+						case ui.KeyEscape:
+							cancel()
+							return true
+						default:
+							return false
+						}
+						if len(st.bounds) != 0 {
+							top.Set(sortSlotTop(&st))
+							shift()
+						}
+						return true
+					})
 				})
 			})
-		}
+			ui.Show(func() bool { return lift.Get() == r && visible() }, func() {
+				b := r.box.LayoutBounds()
+				ui.Overlay(func() {
+					lifted := ui.Row().Key("sortable-overlay").IgnoreInput(true).Style(s.Position(s.Absolute), s.Left(b.X), s.Top(0), s.Width(b.W), s.Align(s.Center), ui.LivePose(ui.AnimatedPose{Y: top}))
+					if o.Divided {
+						Floating(c, lifted.Style(s.Left(b.X-sortLift), s.Width(b.W+2*sortLift), s.PaddingX(sortLift)))
+					}
+					lifted.Children(func() {
+						row(it, func() {
+							IconButton(c, icons.EllipsisVertical, "", 24, false).Key("sort-handle").Style(s.Radius(12)).TabStop(false)
+						})
+					})
+				})
+			})
+		})
 	})
-	st.bounds = bounds
-	sortOverlay(c, list, st, items, key, row, o.Divided)
-	if released {
-		sortDrop(c, st, items, key, o.OnMove)
-	}
 	return list
 }
 
@@ -193,117 +327,4 @@ func sortShiftOf(st *sortState, i int, gap float32) float32 {
 		return room
 	}
 	return 0
-}
-
-// sortHandle is a row's handle; it reports a drop.
-func sortHandle(c *ui.Context, st *sortState, i, n int, key, label string, disabled bool) bool {
-	h := IconButton(c.Key("sort-handle"), icons.EllipsisVertical, label, 24, false).Radius(12)
-	if disabled {
-		h.Disabled(true)
-		return false
-	}
-	h.Cursor(ui.CursorGrab)
-	_, dy, held := h.Dragged()
-	switch {
-	case held && st.active != i:
-		st.active, st.over, st.lifted, st.keyboard, st.dy = i, i, key, false, 0
-		fallthrough
-	case held:
-		st.dy += dy
-		h.Cursor(ui.CursorGrabbing)
-		c.Invalidate()
-		return false
-	case st.active == i && !st.keyboard:
-		return true
-	}
-	if !h.Focused() {
-		return false
-	}
-	lifted := st.active == i && st.keyboard
-	switch {
-	case h.Shortcut(0, ui.KeySpace) || h.Shortcut(0, ui.KeyEnter):
-		if lifted {
-			return true
-		}
-		if st.active < 0 {
-			st.active, st.over, st.lifted, st.keyboard, st.dy = i, i, key, true, 0
-		}
-	case lifted && h.Shortcut(0, ui.KeyDown):
-		st.over = min(st.over+1, n-1)
-	case lifted && h.Shortcut(0, ui.KeyUp):
-		st.over = max(st.over-1, 0)
-	case lifted && h.Shortcut(0, ui.KeyEscape):
-		st.active = -1
-	}
-	return false
-}
-
-// sortOverlay is the row following the pointer, and settling on a drop.
-func sortOverlay[T any](c *ui.Context, list ui.Element, st *sortState, items *[]T, key func(T) string, row func(item T, handle func()), divided bool) {
-	idx := st.active
-	if idx < 0 && st.dropping != "" {
-		for i, it := range *items {
-			if key(it) == st.dropping {
-				idx = i
-			}
-		}
-	}
-	if idx < 0 || idx >= len(st.bounds) || idx >= len(*items) {
-		st.dropping = ""
-		return
-	}
-	b := st.bounds[idx]
-	var top float32
-	switch {
-	case st.dropping != "":
-		top = list.AnimateTo("overlay", st.dropTop, sortSettle)
-		if top == st.dropTop {
-			st.dropping = ""
-			c.Invalidate()
-		}
-	case st.keyboard:
-		top = list.AnimateTo("overlay", sortSlotTop(st), sortShift)
-	default:
-		top = list.Jump("overlay", max(0, b.Y+st.dy))
-	}
-	it := (*items)[idx]
-	ui.Overlay(c, func() {
-		lifted := ui.Row(c.Key("sortable-overlay")).Absolute().Left(b.X).Top(top).Width(b.W).IgnoreInput(true).AlignItems(ui.Center)
-		if divided {
-			// A divided row has no look of its own: lifted, it is a
-			// floating panel a little wider than its place.
-			Floating(c, lifted.Left(b.X-sortLift).Width(b.W+2*sortLift).PaddingX(sortLift))
-		}
-		lifted.
-			Children(func() {
-				row(it, func() {
-					IconButton(c.Key("sort-handle"), icons.EllipsisVertical, "", 24, false).Radius(12)
-				})
-			})
-	})
-}
-
-func sortDrop[T any](c *ui.Context, st *sortState, items *[]T, key func(T) string, moved func(from, to int)) {
-	from, to := st.active, st.over
-	if from < 0 || from >= len(*items) || to < 0 || to >= len(*items) {
-		// A row's own action changed the list in the frame of the drop.
-		st.active, st.keyboard, st.dy = -1, false, 0
-		return
-	}
-	if len(st.bounds) > max(from, to) {
-		st.dropTop = sortSlotTop(st)
-	}
-	st.dropping = key((*items)[from])
-	st.active, st.keyboard, st.dy = -1, false, 0
-	if from != to {
-		m := (*items)[from]
-		s := append((*items)[:from:from], (*items)[from+1:]...)
-		s = append(s[:to], append([]T{m}, s[to:]...)...)
-		*items = s
-		st.reset = true
-		if moved != nil {
-			moved(from, to)
-		}
-	}
-	c.Invalidate()
 }

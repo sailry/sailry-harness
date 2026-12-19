@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package composer
 
 import (
@@ -10,6 +8,7 @@ import (
 	"strconv"
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/transfer"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
@@ -42,12 +41,12 @@ func TestPastedImageThumbnail(t *testing.T) {
 	}
 
 	state := New("model")
-	shown := state
+	shown := ui.NewSignal(state)
 	actions := &pastedImageActions{}
 	ctx := &Context{Models: []Model{{ID: "model"}}, Activity: Activity{Connected: true}}
 	tt := uitest.Fast(func(c *ui.Context) {
 		kit.SetPreferences(c, kit.Preferences{})
-		ui.Column(c).Fill().Justify(ui.End).Children(func() { View(c, shown, ctx, actions) })
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Justify(s.End)).Children(func() { ui.Dynamic(func() { View(c, shown.Get(), ctx, actions) }) })
 	}, 760, 640, "en")
 	if err := tt.Click(i18n.In("en", "composer")); err != nil {
 		t.Fatal(err)
@@ -76,7 +75,7 @@ func TestPastedImageThumbnail(t *testing.T) {
 	if w, h := ui.ImageSize(view); w != width || h != height {
 		t.Fatalf("viewer bitmap = %gx%g; want %dx%d", w, h, width, height)
 	}
-	shown = New("model")
+	shown.Set(New("model"))
 	tt.Frame()
 	if w, h := view.Size(); w != 0 || h != 0 || state.view.Open || len(state.view.Images) != 0 {
 		t.Fatal("switching composers retained the open gallery or its original pixels")
@@ -85,7 +84,7 @@ func TestPastedImageThumbnail(t *testing.T) {
 		t.Fatal("switching composers lost the draft or its original PNG")
 	}
 
-	shown = state
+	shown.Set(state)
 	tt.Frame()
 	if err := tt.Click(i18n.In("en", "composer")); err != nil {
 		t.Fatal(err)

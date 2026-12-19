@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package desktop
 
 import (
@@ -7,6 +5,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/icons"
@@ -146,6 +145,7 @@ func (m *page) OpenMCPConfiguration(configuration settings.MCPConfiguration) {
 	}
 	m.editServer(&configuration.Service, configuration.Saved)
 	m.mcp.declared = configuration.Declared
+	m.update()
 }
 
 // FailMCPConfiguration leaves the editor waiting for the service unloaded,
@@ -153,6 +153,7 @@ func (m *page) OpenMCPConfiguration(configuration settings.MCPConfiguration) {
 func (m *page) FailMCPConfiguration(id, detail string) {
 	if m.mcp.loading && m.mcp.original == id {
 		m.mcp.loading, m.mcp.unread, m.mcp.detail = false, true, detail
+		m.update()
 	}
 }
 
@@ -162,7 +163,8 @@ func (m *page) FailMCPConfiguration(id, detail string) {
 // Reload, Details, Cancel and Save. A connector that authorizes the server is
 // the row's, not the editor's. A saved server's editor
 // is locked until its configuration is read, and while a save is uncertain.
-func mcpDialog(c *ui.Context, m *page) {
+func mcpDialog(c *ui.Context, m *page) { ui.Dynamic(func() { m.observe(); serverEditor(c, m) }) }
+func serverEditor(c *ui.Context, m *page) {
 	e := &m.mcp
 	if !e.open {
 		return
@@ -175,47 +177,47 @@ func mcpDialog(c *ui.Context, m *page) {
 	}
 	locked := e.locked()
 	live := m.Live && m.ConnectorActions != nil
-	kit.CatalogEditor(c.Key("mcp-editor"), &e.open, title, e.original, func() {
-		ui.Icon(c, icons.Network).FontSize(34).TextColor(theme.Tints[2][0])
+	kit.CatalogEditor(c, draft(&e.open, m.update), title, e.original, func() {
+		ui.Icon(icons.Network).Style(style.FontSize(34), style.TextColor(theme.Tints[2][0]))
 		if e.loading {
 			kit.Busy(c)
 		}
 	}, func() {
-		ui.Column(c.Key("body")).FillWidth().Gap(16).Busy(e.loading).Children(func() {
+		ui.Column().Key("body").Style(style.Width(style.Fill), style.Gap(16)).Busy(e.loading).Children(func() {
 			kit.Field(c, "name", t("settings_name"), "", func() {
 				// A saved server keeps the name it was added under.
-				ui.TextInput(c.Key("input"), &e.name).Label(t("settings_name")).FillWidth().Disabled(locked || e.original != "")
+				ui.TextInput(draft(&e.name)).Key("input").Label(t("settings_name")).Style(style.Width(style.Fill)).Disabled(locked || e.original != "")
 			})
 			kit.Field(c, "transport", t("mcp_transport"), "", func() {
-				kit.Segmented(c, "tabs", &e.transport, []string{t("plugins_stdio"), t("plugins_http"), t("plugins_sse")}, kit.SegmentedProps{Block: true, Natural: true}).
-					Label(t("mcp_transport")).Disabled(locked || e.declared)
+				kit.Segmented(c, "tabs", draft(&e.transport, m.update), []string{t("plugins_stdio"), t("plugins_http"), t("plugins_sse")}, kit.SegmentedProps{Block: true, Natural: true}).Label(t("mcp_transport")).Disabled(locked || e.declared)
 			})
 			if e.transport == 0 {
 				kit.Field(c, "command", t("mcp_command"), "", func() {
-					ui.TextInput(c.Key("input"), &e.command).Label(t("mcp_command")).Placeholder(t("mcp_command_hint")).FillWidth().Font("monospace").Disabled(locked)
+					ui.TextInput(draft(&e.command)).Key("input").Label(t("mcp_command")).Placeholder(t("mcp_command_hint")).Style(style.Width(style.Fill), style.Font("monospace")).Disabled(locked)
 				})
 				kit.Field(c, "args", t("mcp_arguments"), "", func() {
-					ui.Column(c).Gap(6).Children(func() {
+					ui.Column().Style(style.Gap(6)).Children(func() {
 						for i := range e.args {
-							ui.Row(c.Key([2]int{e.removed, i})).Gap(4).Children(func() {
-								ui.TextInput(c.Key("input"), &e.args[i]).Label(t("mcp_argument")).Grow(1).Font("monospace").Disabled(locked)
-								kit.Action(c.Key("remove"), icons.Close, t("mcp_remove_argument"), locked).OnClick(func() {
+							ui.Row().Key([2]int{e.removed, i}).Style(style.Gap(4)).Children(func() {
+								ui.TextInput(draft(&e.args[i])).Key("input").Label(t("mcp_argument")).Style(style.Grow(1), style.Font("monospace")).Disabled(locked)
+								kit.Action(c, icons.Close, t("mcp_remove_argument"), locked).Key("remove").OnClick(func() {
 									e.args = slices.Delete(e.args, i, i+1)
 									e.removed++
+									m.update()
 								})
 							})
 						}
-						kit.Secondary(c.Key("add"), t("mcp_add_argument")).AlignSelf(ui.Start).Disabled(locked).OnClick(func() { e.args = append(e.args, "") })
+						kit.Secondary(c, t("mcp_add_argument")).Key("add").Style(style.AlignSelf(style.Start)).Disabled(locked).OnClick(func() { e.args = append(e.args, ""); m.update() })
 					})
 				})
 			} else {
 				kit.Field(c, "url", t("mcp_url"), "", func() {
-					ui.TextInput(c.Key("input"), &e.url).Label(t("mcp_url")).Placeholder(t("mcp_url_hint")).FillWidth().Disabled(locked)
+					ui.TextInput(draft(&e.url)).Key("input").Label(t("mcp_url")).Placeholder(t("mcp_url_hint")).Style(style.Width(style.Fill)).Disabled(locked)
 				})
 			}
 		})
 		if e.details && e.detail != "" {
-			ui.Text(c.Key("detail"), e.detail).FontSize(kit.RowFont).TextColor(p.MutedForeground).Selectable()
+			ui.Text(e.detail).Key("detail").Style(style.FontSize(kit.RowFont), style.TextColor(p.MutedForeground)).Selectable()
 		}
 	}, func() {
 		slots, add := "mcp_environment", "mcp_add_environment"
@@ -223,39 +225,42 @@ func mcpDialog(c *ui.Context, m *page) {
 			slots, add = "mcp_headers", "mcp_add_header"
 		}
 		kit.Field(c, "slots", t(slots), "", func() {
-			ui.Column(c).Gap(6).Children(func() {
+			ui.Column().Style(style.Gap(6)).Children(func() {
 				for i := range e.slots {
-					ui.Column(c.Key([2]int{e.removed, i})).Gap(4).Children(func() {
-						ui.Row(c).Gap(4).Children(func() {
-							ui.TextInput(c.Key("name"), &e.slots[i].Key).Label(t("mcp_slot_name")).Placeholder(t("mcp_slot_name")).Width(160).Disabled(locked)
+					ui.Column().Key([2]int{e.removed, i}).Style(style.Gap(4)).Children(func() {
+						ui.Row().Style(style.Gap(4)).Children(func() {
+							ui.TextInput(draft(&e.slots[i].Key)).Key("name").Label(t("mcp_slot_name")).Placeholder(t("mcp_slot_name")).Style(style.Width(160)).Disabled(locked)
 							// A saved value stays unless typed over; the row's
 							// removal drops it.
 							hint := "form_secret_hint"
 							if e.kept(i) {
 								hint = "mcp_secret_saved"
 							}
-							ui.Box(c.Key("value")).Grow(1).MinWidth(0).Children(func() {
-								kit.SecretInput(c, &e.slots[i].Value, &e.mark(i).shown, kit.SecretInputProps{Label: t("mcp_slot_value"), Placeholder: t(hint), Disabled: locked})
+							ui.Box().Key("value").Style(style.Grow(1), style.MinWidth(0)).Children(func() {
+								kit.SecretInput(c, draft(&e.slots[i].Value), draft(&e.mark(i).shown), kit.SecretInputProps{Label: t("mcp_slot_value"), Placeholder: t(hint), Disabled: locked})
 							})
-							kit.Action(c.Key("remove"), icons.Close, t("mcp_remove_slot"), locked).OnClick(func() {
+							kit.Action(c, icons.Close, t("mcp_remove_slot"), locked).Key("remove").OnClick(func() {
 								e.mark(i)
 								e.slots, e.marks = slices.Delete(e.slots, i, i+1), slices.Delete(e.marks, i, i+1)
 								e.removed++
+								m.update()
 							})
 						})
 					})
 				}
-				kit.Secondary(c.Key("add"), t(add)).AlignSelf(ui.Start).Disabled(locked).OnClick(func() { e.slots = append(e.slots, preview.EnvVar{}) })
+				kit.Secondary(c, t(add)).Key("add").Style(style.AlignSelf(style.Start)).Disabled(locked).OnClick(func() { e.slots = append(e.slots, preview.EnvVar{}); m.update() })
 			})
 		})
 	}, func() {
 		reload := func() {
+			defer m.update()
 			if live && m.ConnectorActions.ConfigureMCP != nil && !e.loading {
 				e.loading = true
 				m.ConnectorActions.ConfigureMCP(e.original)
 			}
 		}
 		save := func() {
+			defer m.update()
 			if e.request != nil || e.loading || e.unread {
 				return
 			}
@@ -276,6 +281,7 @@ func mcpDialog(c *ui.Context, m *page) {
 					if e.request != request {
 						return
 					}
+					defer m.update()
 					e.request = nil
 					if ok {
 						e.open = false
@@ -289,12 +295,12 @@ func mcpDialog(c *ui.Context, m *page) {
 		}
 		kit.DialogFooter(c, func() {
 			if e.unread {
-				kit.Secondary(c.Key("reload"), t("plugins_settings_reload")).Disabled(e.loading).OnClick(reload)
+				kit.Secondary(c, t("plugins_settings_reload")).Key("reload").Disabled(e.loading).OnClick(reload)
 			}
 			if e.detail != "" {
-				kit.TextAction(c.Key("diagnostics"), t("plugins_settings_diagnostics"), false).OnClick(func() { e.details = !e.details })
+				kit.TextAction(c, t("plugins_settings_diagnostics"), false).Key("diagnostics").OnClick(func() { e.details = !e.details; m.update() })
 			}
-			kit.Secondary(c.Key("cancel"), t("settings_cancel")).OnClick(func() { e.open = false })
+			kit.Secondary(c, t("settings_cancel")).Key("cancel").OnClick(func() { e.open = false; m.update() })
 			// A save whose outcome is unknown is asked for again as it was.
 			action := t("settings_save")
 			if e.uncertain {

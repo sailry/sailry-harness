@@ -1,11 +1,10 @@
-//go:build !mygo1
-
 package composer
 
 import (
 	"testing"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/conversation"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
@@ -32,9 +31,9 @@ func TestUnsyncedConversationPausesComposerAnimations(t *testing.T) {
 			}
 			tester := uitest.New(func(c *ui.Context) {
 				theme.Apply(c, "", theme.Light)
-				ui.Column(c).Fill().Justify(ui.End).Padding(20).Children(func() {
+				ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Justify(s.End), s.Padding(20)).Children(func() {
 					if name == "indicator" {
-						state.indicators(c, ctx, false)
+						ui.Dynamic(func() { state.observe(ActivityPart); state.indicators(c, ctx, false) })
 					} else {
 						state.activity(c, ctx, nil)
 					}
@@ -43,16 +42,17 @@ func TestUnsyncedConversationPausesComposerAnimations(t *testing.T) {
 			tester.Advance(time.Second)
 			tester.Frame()
 			tester.Frame()
-			if tester.FramePending() {
+			if tester.FrameRequested() || tester.Timers() != 0 {
 				t.Fatal("an unsynced conversation still schedules activity animation")
 			}
 			if name == "indicator" && !ctx.Indicators[0].Loading {
 				t.Fatal("presentation mutated the package indicator")
 			}
 			ctx.Activity.Unsynced = false
+			state.Refresh(ActivityPart)
 			tester.Frame()
 			tester.Frame()
-			if !tester.FramePending() {
+			if delay, ok := tester.NextTimer(); !tester.FrameRequested() && (!ok || delay > 67*time.Millisecond) {
 				t.Fatal("valid conversation observation did not resume activity animation")
 			}
 		})
@@ -73,7 +73,7 @@ func TestUnsyncedConversationKeepsStopAvailable(t *testing.T) {
 	if !ok || button.Disabled {
 		t.Fatal("conversation failure disabled the reachable Host's Stop action", button)
 	}
-	tester.ClickAt(button.Bounds.X+button.Bounds.W/2, button.Bounds.Y+button.Bounds.H/2)
+	tester.ClickAt(button.Bounds.Center())
 	tester.Frame()
 	if !stopped {
 		t.Fatal("Stop did not reach its action")
@@ -91,11 +91,13 @@ func TestQuestionDraftSurvivesUnobservedConversation(t *testing.T) {
 	tester.Frame()
 	state.in.text = "unsent answer"
 	ctx.Activity.Unsynced, ctx.Interactions.Question = true, nil
+	state.Refresh(InteractionPart)
 	tester.Frame()
 	if state.Idle() || state.in.text != "unsent answer" {
 		t.Fatal("a pending answer became eligible for eviction")
 	}
 	ctx.Activity.Unsynced = false
+	state.Refresh(InteractionPart)
 	tester.Frame()
 	if !state.Idle() || state.in.text != "" {
 		t.Fatal("completed question still retains its composer")

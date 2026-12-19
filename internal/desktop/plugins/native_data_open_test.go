@@ -1,11 +1,10 @@
-//go:build !mygo1
-
 package plugins
 
 import (
 	"encoding/json"
 	"testing"
 
+	sty "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
 )
@@ -14,9 +13,10 @@ import (
 func TestTableOpen(t *testing.T) {
 	native := NewNativeBinding(t.Context())
 	props := json.RawMessage(`["table",{"revision":"1","columns":["SQL"],"rows":[["SELECT 1"],["SELECT 2"]]}]`)
-	tester := ui.NewTester(func(view *ui.Context) {
+	tester := ui.NewTester(func() {
+		view := ui.Current()
 		theme.Apply(view, "", theme.Dark)
-		ui.Column(view).Fill().Children(func() {
+		ui.Column().Style(sty.Size(sty.Fill)).Children(func() {
 			if _, err := native.renderTable(view, NativeElement{ID: 1, Module: "sailry/ui", Export: "DataTable", Props: props}, nil, nil); err != nil {
 				t.Fatal(err)
 			}
@@ -28,9 +28,9 @@ func TestTableOpen(t *testing.T) {
 	if !ok {
 		t.Fatalf("missing row: %q", tester.Texts())
 	}
-	tester.ClickAt(row.X+row.W/2, row.Y+row.H/2)
+	tester.ClickAt(ui.Point{X: row.X + row.W/2, Y: row.Y + row.H/2})
 	tester.Frame()
-	tester.ClickAt(row.X+row.W/2, row.Y+row.H/2)
+	tester.ClickCount(ui.Point{X: row.X + row.W/2, Y: row.Y + row.H/2}, 2)
 	tester.Frame()
 	for {
 		select {

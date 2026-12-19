@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package kit
 
 import (
@@ -7,8 +5,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
+	"github.com/sailry/sailry-harness/internal/desktop/uitest"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
@@ -43,7 +43,8 @@ func TestBotAvatarForIsStableAndValid(t *testing.T) {
 }
 
 func TestRuneglowFlatShapesAndAnimation(t *testing.T) {
-	blank := ui.NewTesterWith(func(c *ui.Context) { ui.Box(c).Size(64, 64) }, 64, 64, ui.TesterOptions{})
+	blank := uitest.New(func(c *ui.Context) { ui.Box().Style(style.Size(64)) }, 64, 64, 1, "", ui.TesterOptions{})
+	t.Cleanup(blank.Close)
 	blank.Frame()
 	ground := blank.Image().At(0, 0)
 
@@ -53,9 +54,10 @@ func TestRuneglowFlatShapesAndAnimation(t *testing.T) {
 	}
 	for _, shape := range shapes {
 		id := BotAvatarID(shape, protocol.BotAvatarDefaultColor)
-		view := ui.NewTesterWith(func(c *ui.Context) {
+		view := uitest.New(func(c *ui.Context) {
 			BotAvatarMoving(c, id, 64, BotStill)
-		}, 64, 64, ui.TesterOptions{})
+		}, 64, 64, 1, "", ui.TesterOptions{})
+		t.Cleanup(view.Close)
 		view.Frame()
 		img := view.Image()
 		if img.At(0, 0) != ground || img.At(32, 32) == ground {
@@ -64,9 +66,10 @@ func TestRuneglowFlatShapesAndAnimation(t *testing.T) {
 	}
 
 	// BotStill / ReduceMotion stays static across time.
-	still := ui.NewTesterWith(func(c *ui.Context) {
+	still := uitest.New(func(c *ui.Context) {
 		BotAvatarMoving(c, "bot-clover-default", 64, BotStill)
-	}, 64, 64, ui.TesterOptions{})
+	}, 64, 64, 1, "", ui.TesterOptions{})
+	t.Cleanup(still.Close)
 	still.Frame()
 	firstStill := bytes.Clone(still.Image().Pix)
 	still.Advance(600 * time.Millisecond)
@@ -76,9 +79,10 @@ func TestRuneglowFlatShapesAndAnimation(t *testing.T) {
 	}
 
 	// BotWorking animates dynamically across frames.
-	moving := ui.NewTesterWith(func(c *ui.Context) {
+	moving := uitest.New(func(c *ui.Context) {
 		BotAvatarMoving(c, "bot-clover-default", 64, BotWorking)
-	}, 64, 64, ui.TesterOptions{})
+	}, 64, 64, 1, "", ui.TesterOptions{})
+	t.Cleanup(moving.Close)
 	moving.Frame()
 	firstMoving := bytes.Clone(moving.Image().Pix)
 	for range 12 {
@@ -90,7 +94,7 @@ func TestRuneglowFlatShapesAndAnimation(t *testing.T) {
 	}
 
 	// BotAvatarCustom supports custom hex color, mouth face, and sleeping state.
-	custom := ui.NewTesterWith(func(c *ui.Context) {
+	custom := uitest.New(func(c *ui.Context) {
 		BotAvatarCustom(c, BotAvatarOptions{
 			Shape:  "hexagon",
 			Color:  "#ff6b6b",
@@ -99,7 +103,8 @@ func TestRuneglowFlatShapesAndAnimation(t *testing.T) {
 			Size:   64,
 			Paused: true,
 		})
-	}, 64, 64, ui.TesterOptions{})
+	}, 64, 64, 1, "", ui.TesterOptions{})
+	t.Cleanup(custom.Close)
 	custom.Frame()
 	if custom.Image().At(32, 32) == ground {
 		t.Error("BotAvatarCustom rendered empty center")
@@ -116,9 +121,10 @@ func TestStoredBotAndLegacyRolePortraits(t *testing.T) {
 		}
 	}
 	picture := func(draw func(c *ui.Context)) []byte {
-		tt := ui.NewTesterWith(draw, 64, 64, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true, ReduceMotion: true}})
+		tt := uitest.New(draw, 64, 64, 1, "", ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true, ReduceMotion: true}})
+		defer tt.Close()
 		tt.Frame()
-		return tt.Image().Pix
+		return bytes.Clone(tt.Image().Pix)
 	}
 	for _, tc := range []struct {
 		icon string
@@ -149,10 +155,11 @@ func TestStoredBotAndLegacyRolePortraits(t *testing.T) {
 
 func TestChildAvatarStateRunningAndMuted(t *testing.T) {
 	render := func(draw func(c *ui.Context)) []byte {
-		tt := ui.NewTesterWith(func(c *ui.Context) {
+		tt := uitest.New(func(c *ui.Context) {
 			theme.Apply(c, "", theme.Dark)
 			draw(c)
-		}, 64, 64, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true, ReduceMotion: true}})
+		}, 64, 64, 1, "", ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true, ReduceMotion: true}})
+		defer tt.Close()
 		tt.Frame()
 		return append([]byte(nil), tt.Image().Pix...)
 	}
@@ -200,26 +207,30 @@ func TestChildAvatarStateRunningAndMuted(t *testing.T) {
 }
 
 func TestSmallIdleAvatarOnlyAnimatesOnHover(t *testing.T) {
-	motion := BotIdle
-	view := ui.NewTester(func(c *ui.Context) {
-		BotAvatarMoving(c, "bot-clover-default", 24, motion)
-	}, 120, 80)
+	motion := ui.NewSignal(BotIdle)
+	view := uitest.New(func(c *ui.Context) {
+		ui.DynamicOn(motion.Get, func(m BotMotion) { BotAvatarMoving(c, "bot-clover-default", 24, m) })
+	}, 120, 80, 1, "", ui.TesterOptions{})
+	t.Cleanup(view.Close)
 	check := func(animate bool) {
 		t.Helper()
 		view.Frame()
+		before := view.Stats().Frames
 		view.Advance(100 * time.Millisecond)
-		if view.FramePending() != animate {
-			t.Fatalf("motion=%v pending=%v, want %v", motion, view.FramePending(), animate)
+		// AnimationFrameRate wakes through a timer on the next paced tick.
+		// Verify both the pending tick and actual paints during the interval.
+		if pending, painted := motionDue(view), view.Stats().Frames > before; pending != animate || painted != animate {
+			t.Fatalf("motion=%v pending=%v painted=%v, want %v", motion.Peek(), pending, painted, animate)
 		}
 	}
-	view.Move(100, 70)
+	view.MoveTo(ui.Point{X: 100, Y: 70})
 	check(false)
-	view.Move(12, 12)
+	view.MoveTo(ui.Point{X: 12, Y: 12})
 	check(true)
-	view.Move(100, 70)
+	view.MoveTo(ui.Point{X: 100, Y: 70})
 	check(false)
-	motion = BotWorking
+	motion.Set(BotWorking)
 	check(true)
-	motion = BotUnread
+	motion.Set(BotUnread)
 	check(true)
 }

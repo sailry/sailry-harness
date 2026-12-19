@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package plugins
 
 import (
@@ -7,14 +5,15 @@ import (
 	"strconv"
 	"time"
 
+	sty "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
 type dateDraft struct {
 	original  int64
 	label     string
-	date      time.Time
-	timestamp time.Time
+	date      *ui.Signal[time.Time]
+	timestamp *ui.Signal[time.Time]
 	mounted   bool
 }
 
@@ -39,7 +38,7 @@ func (binding *NativeBinding) dateOperation(name string, arguments []json.RawMes
 		}
 		binding.state.sequence++
 		identity := "date-" + strconv.FormatUint(binding.state.sequence, 10)
-		binding.state.dates[identity] = &dateDraft{original: value, label: label, date: at, timestamp: at}
+		binding.state.dates[identity] = &dateDraft{original: value, label: label, date: ui.NewSignal(at), timestamp: ui.NewSignal(at)}
 		return hostJSON(identity)
 	}
 	identity, err := hostValue[string](arguments, 0)
@@ -57,11 +56,11 @@ func (binding *NativeBinding) dateOperation(name string, arguments []json.RawMes
 	if !draft.mounted {
 		return hostJSON(draft.original)
 	}
-	if draft.date.IsZero() || draft.timestamp.IsZero() {
+	if draft.date.Peek().IsZero() || draft.timestamp.Peek().IsZero() {
 		return nil, hostInvalid("invalid local date or time")
 	}
-	year, month, day := draft.date.Date()
-	hour, minute, second := draft.timestamp.Clock()
+	year, month, day := draft.date.Peek().Date()
+	hour, minute, second := draft.timestamp.Peek().Clock()
 	wall := time.Date(year, month, day, hour, minute, second, 0, time.UTC)
 	possible := map[int64]bool{}
 	for _, observed := range []time.Time{wall.Add(-48 * time.Hour), wall, wall.Add(48 * time.Hour)} {
@@ -94,14 +93,14 @@ func (binding *NativeBinding) renderDateTime(view *ui.Context, element NativeEle
 	draft := binding.state.dates[identity]
 	binding.state.mu.Unlock()
 	if draft == nil {
-		return ui.Box(view), nil
+		return ui.Box(), nil
 	}
 	draft.mounted = true
 	disabled := nativeProp(props, "disabled", false)
-	row := ui.Row(view.Key(identity)).FillWidth().Gap(8)
+	row := ui.Row().Key(identity).Style(sty.Width(sty.Fill), sty.Gap(8))
 	row.Children(func() {
-		ui.DateInput(view.Key("date"), &draft.date).Grow(1).MinWidth(0).Disabled(disabled)
-		ui.TimeInput(view.Key("time"), &draft.timestamp).Label(draft.label).Width(128).Disabled(disabled)
+		ui.DateInput(draft.date).Key("date").Style(sty.Grow(1), sty.MinWidth(0)).Disabled(disabled)
+		ui.TimeInput(draft.timestamp).Key("time").Label(draft.label).Style(sty.Width(128)).Disabled(disabled)
 	})
 	return row, nil
 }

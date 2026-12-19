@@ -1,11 +1,10 @@
-//go:build !mygo1
-
 package panel
 
 import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
@@ -40,10 +39,11 @@ func TestLiveFileDrafts(t *testing.T) {
 		s := New(&viewmodel.Workspace{Checkpoints: []viewmodel.Checkpoint{{ID: "turn", Turn: "Turn"}}})
 		s.Live = true
 		s.Show(Tab{Kind: History})
-		tt := ui.NewTesterWith(func(c *ui.Context) {
+		tt := ui.NewTesterWith(func() {
+			c := ui.Current()
 			theme.Apply(c, "", theme.Light)
 			s.Data.Checkpoints[0].Time = c.Now().Add(-5 * time.Minute)
-			ui.Column(c).Fill().Children(func() { View(c, s, nil, nil) })
+			ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() { View(c, s, nil, nil) })
 		}, 480, 400, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
 		tt.SetLocale("en")
 		tt.Frame()

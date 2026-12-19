@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package shell
 
 import (
@@ -27,6 +25,7 @@ func busy(tt *ui.Tester) bool {
 func TestSettingsSkeletons(t *testing.T) {
 	a, tt := newTester(t)
 	a.Navigate(MarketPage)
+	a.Notify()
 	tt.Frame()
 	if !a.Settings.MarketLoad.Loading || !busy(tt) || tt.HasText("Jira") {
 		t.Fatalf("no market skeleton: %q", tt.Texts())
@@ -49,6 +48,7 @@ func TestSettingsSkeletons(t *testing.T) {
 		{settings.DetailTheme, "paper", i18n.In("en", "market_details_formats")},
 	} {
 		a.Settings.ShowDetails(x.kind, x.id)
+		a.Notify()
 		tt.Frame()
 		tt.Advance(400 * time.Millisecond) // the right column opens
 		tt.Frame()
@@ -79,12 +79,14 @@ func TestSettingsSkeletons(t *testing.T) {
 	a.Settings.SetNativePages(pages)
 	a.Navigate(SettingsPage)
 	a.Settings.Open(settings.Knowledge)
+	a.Notify()
 	tt.Frame()
 	a.Settings.Knowledge.Tab = 1 // Available
+	a.Notify()
 	tt.Frame()
 	tt.Frame()
 	if !a.Settings.LibraryLoad.Loading || !busy(tt) || tt.HasText("BGE Small Chinese") {
-		t.Fatalf("no library skeleton: %q", tt.Texts())
+		t.Fatalf("no library skeleton: load=%+v busy=%v texts=%q", a.Settings.LibraryLoad, busy(tt), tt.Texts())
 	}
 	snapshot(t, tt, "library-loading")
 	tt.Advance(time.Second)
@@ -93,11 +95,11 @@ func TestSettingsSkeletons(t *testing.T) {
 		t.Fatalf("library not loaded: %q", tt.Texts())
 	}
 	// A later search keeps the rows under the spinner.
-	field, ok := tt.Access(i18n.In("en", "model_library_query"))
+	field, ok := tt.AccessNamed(i18n.In("en", "model_library_query"))
 	if !ok {
 		t.Fatalf("no model search: %q", tt.Texts())
 	}
-	tt.ClickAt(field.Bounds.X+field.Bounds.W/2, field.Bounds.Y+field.Bounds.H/2)
+	tt.ClickAt(ui.Point{X: field.Bounds.X + field.Bounds.W/2, Y: field.Bounds.Y + field.Bounds.H/2})
 	tt.Type("bge")
 	tt.Key(0, ui.KeyEnter)
 	tt.Frame()
@@ -116,6 +118,7 @@ func TestSettingsSkeletons(t *testing.T) {
 func TestProcessSkeleton(t *testing.T) {
 	a, tt := newTester(t)
 	a.openHost("local", false)
+	a.Notify()
 	tt.Frame()
 	tt.Advance(400 * time.Millisecond)
 	tt.Frame()

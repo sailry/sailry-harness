@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package plugins
 
 import (
@@ -7,6 +5,7 @@ import (
 	"errors"
 	"testing"
 
+	sty "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/icons"
 	"github.com/sailry/sailry-harness/internal/desktop/kit"
@@ -33,20 +32,18 @@ func TestWorkspaceLayout(t *testing.T) {
 			if err := json.Unmarshal(element.Props, &text); err != nil {
 				return ui.Element{}, err
 			}
-			return ui.Text(view.Key(element.ID), text[0]["text"]), nil
+			return ui.Text(text[0]["text"]).Key(element.ID), nil
 		}
-		tester := ui.NewTester(func(view *ui.Context) {
+		tester := ui.NewTester(func() {
+			view := ui.Current()
 			clear(calls)
 			theme.Apply(view, "", theme.Light)
-			ui.Row(view).Fill().Children(func() {
-				if navigation != nil && *navigation != nil {
-					ui.Column(view.Key("navigation")).Width(240).Children(func() {
-						if err := (*navigation)(view); err != nil {
-							t.Fatal(err)
-						}
-					})
+			ui.Row().Style(sty.Size(sty.Fill)).Children(func() {
+				var nav ui.Element
+				if navigation != nil {
+					nav = ui.Column().Key("navigation").Style(sty.Width(240))
 				}
-				ui.Column(view.Key("page")).Grow(1).Basis(0).Children(func() {
+				ui.Column().Key("page").Style(sty.Grow(1), sty.Basis(0)).Children(func() {
 					if _, err := native.renderLayout(view, *workspace, func() {
 						for _, child := range workspace.Children {
 							_, _ = workspace.RenderChild(view, child)
@@ -55,8 +52,15 @@ func TestWorkspaceLayout(t *testing.T) {
 						t.Fatal(err)
 					}
 				})
+				if navigation != nil && *navigation != nil {
+					nav.Children(func() {
+						if err := (*navigation)(view); err != nil {
+							t.Fatal(err)
+						}
+					})
+				}
 				if sidebar != nil && *sidebar != nil {
-					ui.Column(view.Key("sidebar")).Width(320).Children(func() {
+					ui.Column().Key("sidebar").Style(sty.Width(320)).Children(func() {
 						if err := (*sidebar)(view); err != nil {
 							t.Fatal(err)
 						}
@@ -134,15 +138,16 @@ func TestPanelHeader(t *testing.T) {
 	}{{"default", "", 48}, {"table row", "row", 32}} {
 		t.Run(test.name, func(t *testing.T) {
 			native := NewNativeBinding(t.Context())
-			tester := ui.NewTester(func(view *ui.Context) {
+			tester := ui.NewTester(func() {
+				view := ui.Current()
 				theme.Apply(view, "", theme.Light)
-				view.Root().Background(theme.Of(view).Muted)
+				view.Root().Style(sty.Background(theme.Of(view).Muted))
 				props, _ := json.Marshal([]any{"header", map[string]any{"size": test.size, "bordered": true, "surface": "content"}})
-				ui.Column(view).Fill().Padding(8).Children(func() {
+				ui.Column().Style(sty.Size(sty.Fill), sty.Padding(8)).Children(func() {
 					header, err := native.renderLayout(view, NativeElement{Export: "PanelHeader", Props: props}, func() {
-						ui.Row(view.Key("contents")).FillWidth().MinWidth(0).Children(func() {
-							ui.Text(view, "Panel title").Grow(1).SingleLine()
-							kit.IconButton(view.Key("close"), icons.Close, "Close", 28, false)
+						ui.Row().Key("contents").Style(sty.Width(sty.Fill), sty.MinWidth(0)).Children(func() {
+							ui.Text("Panel title").Style(sty.Grow(1), sty.SingleLine(true))
+							kit.IconButton(view, icons.Close, "Close", 28, false).Key("close")
 						})
 					}, nil)
 					if err != nil {
@@ -189,24 +194,27 @@ func TestHeaderKeepsValidContent(t *testing.T) {
 		return nil
 	}
 	native.Invalidate = func() { invalidations++ }
-	content := `{"title":"First"}`
-	tester := ui.NewTester(func(view *ui.Context) {
-		props, _ := json.Marshal([]any{"header", map[string]any{"content": content}})
-		if _, err := native.renderHeader(view, NativeElement{Props: props}, nil, nil); err != nil {
-			t.Fatal(err)
-		}
+	content := ui.NewSignal(`{"title":"First"}`)
+	tester := ui.NewTester(func() {
+		view := ui.Current()
+		ui.DynamicOn(content.Get, func(value string) {
+			props, _ := json.Marshal([]any{"header", map[string]any{"content": value}})
+			if _, err := native.renderHeader(view, NativeElement{Props: props}, nil, nil); err != nil {
+				t.Fatal(err)
+			}
+		})
 	}, 300, 200)
 	tester.Frame()
 	for _, value := range []string{`{`, `{"actions":[]}`} {
-		content = value
+		content.Set(value)
 		tester.Frame()
 		if accepted != `{"title":"First"}` || string(native.state.header) != accepted || invalidations != 1 {
 			t.Fatal("invalid content replaced the last valid header")
 		}
 	}
-	content = `{"title":"Second"}`
+	content.Set(`{"title":"Second"}`)
 	tester.Frame()
-	if accepted != content || invalidations != 2 {
+	if accepted != content.Peek() || invalidations != 2 {
 		t.Fatal("a valid header did not recover after invalid content")
 	}
 }
@@ -220,14 +228,15 @@ func TestDetailsHeaderJoinsSidebar(t *testing.T) {
 		element := &NativeElement{ID: 1, Module: "sailry/ui", Export: "PanelHeader", Props: json.RawMessage(props),
 			Children: []*NativeElement{{ID: 2, Module: "test", Export: "Label", Props: tabs}}}
 		element.RenderChild = func(view *ui.Context, child *NativeElement) (ui.Element, error) {
-			return ui.Text(view.Key(child.ID), "Tabs"), nil
+			return ui.Text("Tabs").Key(child.ID), nil
 		}
 		return element
 	}
 	draw := func(t *testing.T, props string, details bool) (*NativeBinding, *ui.Tester) {
 		native := NewNativeBinding(t.Context())
 		element := header(props)
-		tester := ui.NewTester(func(view *ui.Context) {
+		tester := ui.NewTester(func() {
+			view := ui.Current()
 			theme.Apply(view, "", theme.Light)
 			native.state.detailsHeading, native.state.drawingDetails = nil, details
 			if _, err := native.renderLayout(view, *element, func() {
@@ -247,9 +256,10 @@ func TestDetailsHeaderJoinsSidebar(t *testing.T) {
 		if native.DetailsHeading() == nil || tester.HasText("Tabs") {
 			t.Fatalf("heading claimed %v, texts %q: want the header's content in the sidebar header only", native.DetailsHeading() != nil, tester.Texts())
 		}
-		sidebar := ui.NewTester(func(view *ui.Context) {
+		sidebar := ui.NewTester(func() {
+			view := ui.Current()
 			theme.Apply(view, "", theme.Light)
-			ui.Row(view).Height(48).Children(func() {
+			ui.Row().Style(sty.Height(48)).Children(func() {
 				if err := native.DetailsHeading()(view); err != nil {
 					t.Fatal(err)
 				}

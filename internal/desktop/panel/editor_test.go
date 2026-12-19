@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package panel
 
 import (
@@ -11,6 +9,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 	"github.com/egoist/mygo/ui/richtext"
@@ -42,7 +41,8 @@ func TestEditorUnmappedSelectionRecordsFailure(t *testing.T) {
 	item := pr.Files.item(path)
 	state := item.documentState()
 	state.rich, state.richSafe = richtext.NewDocument(richtext.ParseMarkdown("other text")), true
-	tester := ui.NewTester(func(c *ui.Context) {
+	tester := ui.NewTester(func() {
+		c := ui.Current()
 		theme.Apply(c, "", theme.Light)
 		if item.source == 0 {
 			pr.editorSourceAction(c, path, "link", "private-link")
@@ -75,11 +75,12 @@ func TestEditorContracts(t *testing.T) {
 				if fixture.path == "note.txt" {
 					item.documentState().pending = func(native *editor.State) { pending = native }
 				}
-				tester := ui.NewTester(func(c *ui.Context) {
+				tester := ui.NewTester(func() {
+					c := ui.Current()
 					theme.Apply(c, "", theme.Light)
-					ui.Row(c).Fill().Children(func() {
+					ui.Row().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
 						render := func(own bool) {
-							ui.Column(c.Key(own)).Grow(1).MinWidth(0).FillHeight().Children(func() { pr.liveFileEditor(c, fixture.path, own) })
+							ui.Column().Key(own).Style(style.Grow(1), style.MinWidth(0), style.Height(style.Fill)).Children(func() { pr.liveFileEditor(c, fixture.path, own) })
 							if own {
 								owner = item.editor
 							}
@@ -92,7 +93,7 @@ func TestEditorContracts(t *testing.T) {
 				tester.Frame()
 				tester.Frame()
 				if fixture.path == "note.txt" && (pending == nil || pending != owner || item.editor != owner) {
-					t.Fatal("closing host stole the native source editor or pending action")
+					t.Fatalf("closing host stole the native source editor or pending action: ownedFirst=%v pending=%p owner=%p bound=%p", ownedFirst, pending, owner, item.editor)
 				}
 			}
 		}
@@ -255,9 +256,10 @@ func TestEditorContracts(t *testing.T) {
 				pr.SetFileChanged("note.txt", false)
 			})
 		}
-		tester := ui.NewTester(func(c *ui.Context) {
+		tester := ui.NewTester(func() {
+			c := ui.Current()
 			theme.Apply(c, "", theme.Light)
-			ui.Column(c).Fill().Children(func() {
+			ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
 				pr.liveFileEditor(c, "note.txt", true)
 				pr.ActionDialog(c)
 			})
@@ -338,9 +340,10 @@ func TestFileEditorMermaidDocumentAndSource(t *testing.T) {
 	badge := ui.MustParseSVG([]byte(`<svg viewBox="0 0 80 24"><path d="M0 0h80v24H0z"/></svg>`))
 	options := markdown.Options{LoadImage: func(string) (ui.ImageSource, error) { return badge, nil }}
 	pr.Actions.DocumentMarkdown = func(string) *markdown.Options { return &options }
-	tester := ui.NewTester(func(c *ui.Context) {
+	tester := ui.NewTester(func() {
+		c := ui.Current()
 		theme.Apply(c, "", theme.Light)
-		ui.Column(c).Fill().Children(func() { pr.filePreview(c, path, true) })
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() { pr.filePreview(c, path, true) })
 	}, 1000, 700)
 	tester.SetLocale("en")
 	checkDiagram := func() {
@@ -381,17 +384,18 @@ func editorFixture(path, source string) *Project {
 func TestStackedEditorTitle(t *testing.T) {
 	const path = "cmd/main.go"
 	pr := editorFixture(path, "package main")
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		theme.Apply(c, "", theme.Dark)
-		ui.Column(c).Fill().Children(func() {
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
 			pr.fileView(c, path, true, nil, func() {}, func(_ *Project, c *ui.Context, _ bool, _ func(string)) {
-				ui.Box(c).Height(150)
+				ui.Box().Style(style.Height(150))
 			})
 		})
 	}, 420, 700)
 	tt.SetLocale("en")
 	for _, width := range []int{420, 900, 380} {
-		tt.SetSize(width, 700)
+		tt.Resize(float32(width), 700)
 		for range 4 {
 			tt.Frame()
 		}
@@ -413,15 +417,16 @@ func TestStackedEditorTitle(t *testing.T) {
 }
 
 func TestStackedFileDrawerMotion(t *testing.T) {
-	empty := true
+	empty := ui.NewSignal(true)
 	side := float32(sideWidth)
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		theme.Apply(c, "", theme.Dark)
-		ui.Column(c).Fill().Children(func() {
-			pair(c, "files", &side, filesLeast, empty, func(_, _ bool) {
-				ui.Text(c, "Document")
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
+			mountPair(c, "files", &side, filesLeast, empty.Get, func(_, _ bool) {
+				ui.Text("Document")
 			}, func(bool) {
-				ui.Box(c).Grow(1).Role(ui.RoleList).Label("Tree")
+				ui.Box().Style(style.Grow(1)).Role(ui.RoleList).Label("Tree")
 			})
 		})
 	}, 400, 700)
@@ -435,18 +440,18 @@ func TestStackedFileDrawerMotion(t *testing.T) {
 		return tree.Bounds.H
 	}
 	full := height(time.Second)
-	empty = false
+	empty.Set(false)
 	height(0)
 	opening := height(60 * time.Millisecond)
 	open := height(time.Second)
-	empty = true
+	empty.Set(true)
 	height(0)
 	closing := height(60 * time.Millisecond)
 	if end := height(time.Second); !(open < opening && opening < full && open < closing && closing < full && end == full) {
 		t.Fatalf("tree heights: %v > %v > %v < %v < %v", full, opening, open, closing, end)
 	}
 	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
-	empty = false
+	empty.Set(false)
 	if got := height(0); got != open {
 		t.Fatalf("reduced motion height %v, want %v", got, open)
 	}
@@ -475,13 +480,14 @@ func TestSharedFileCardClose(t *testing.T) {
 func TestMarkdownEditorResizesWithoutEditing(t *testing.T) {
 	const path, draft = "notes.md", "# Notes\n\n1. **First**\n   - Nested list with `code`"
 	pr := editorFixture(path, draft)
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		theme.Apply(c, "", theme.Dark)
-		ui.Column(c).Fill().Children(func() { pr.liveFileEditor(c, path, true) })
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() { pr.liveFileEditor(c, path, true) })
 	}, 1280, 580)
 	tt.SetLocale("en")
 	for _, width := range []int{1280, 430, 330, 1280} {
-		tt.SetSize(width, 580)
+		tt.Resize(float32(width), 580)
 		for range 4 {
 			tt.Frame()
 		}
@@ -505,16 +511,17 @@ func TestStackedMarkdownClose(t *testing.T) {
 	s.Sync(pr)
 	tab := Tab{Kind: Files, ID: name}
 	s.Show(tab)
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		theme.Apply(c, "", theme.Dark)
-		ui.Column(c).Fill().Children(func() {
-			RenderFilePanelResource(c, s, s.Active, func(_ *Project, c *ui.Context, _ bool, _ func(string)) { ui.Box(c).Height(120) })
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
+			RenderFilePanelResource(c, s, s.Active, func(_ *Project, c *ui.Context, _ bool, _ func(string)) { ui.Box().Style(style.Height(120)) })
 		})
 	}, 432, 700)
 	for _, lang := range []string{"en", "zh-CN"} {
 		tt.SetLocale(lang)
 		for _, width := range []int{430, 330, 520} {
-			tt.SetSize(width, 700)
+			tt.Resize(float32(width), 700)
 			for range 4 {
 				tt.Frame()
 			}

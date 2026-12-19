@@ -1,10 +1,9 @@
-//go:build !mygo1
-
 package desktop
 
 import (
 	"slices"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/icons"
@@ -24,6 +23,10 @@ func Page() settings.NativePage {
 }
 
 func render(c *ui.Context, s *settings.State) {
+	ui.Dynamic(func() { settings.Title(c, s); renderRows(c, s) })
+}
+
+func renderRows(c *ui.Context, s *settings.State) {
 	m := &s.Computer
 	act := s.ComputerActions
 	t := func(key string) string { return i18n.T(c, key) }
@@ -41,16 +44,16 @@ func render(c *ui.Context, s *settings.State) {
 			}
 			disabled := !m.Loaded || m.Enabled.Pending || (!m.Available && !m.Enabled.Draft)
 			kit.Row(c, "enabled", t("computer_enabled"), desc, func() {
-				if ui.Switch(c.Key("switch"), &m.Enabled.Draft).
-					Label(t("computer_enabled")).
-					Disabled(disabled).
-					Changed() {
+				value := ui.NewSignal(m.Enabled.Draft)
+				ui.Switch(value, "").Key("switch").Label(t("computer_enabled")).Disabled(disabled).OnChange(func() {
+					defer s.Refresh()
+					m.Enabled.Draft = value.Peek()
 					if s.Live && act != nil && act.Save != nil {
 						act.Save()
 					} else {
 						m.Enabled.Commit()
 					}
-				}
+				})
 			})
 		})
 	})
@@ -61,10 +64,10 @@ func render(c *ui.Context, s *settings.State) {
 
 	kit.Group(c, "computer_permissions", t("computer_permissions_section"), "", func() {
 		if m.Checking {
-			kit.BusyAction(c.Key("check"), t("computer_permissions_refresh"))
+			kit.BusyAction(c, t("computer_permissions_refresh")).Key("check")
 			return
 		}
-		kit.Action(c.Key("check"), icons.Reload, t("computer_permissions_refresh"), !m.Loaded).OnClick(func() {
+		kit.Action(c, icons.Reload, t("computer_permissions_refresh"), !m.Loaded).Key("check").OnClick(func() {
 			if s.Live && act != nil && act.CheckPermissions != nil {
 				act.CheckPermissions()
 			} else {
@@ -86,7 +89,7 @@ func render(c *ui.Context, s *settings.State) {
 						return
 					}
 					if granted && perm.Settings && act.OpenSettings != nil {
-						kit.Action(c.Key("settings"), icons.Settings2, t("permission_settings"), false).OnClick(func() {
+						kit.Action(c, icons.Settings2, t("permission_settings"), false).Key("settings").OnClick(func() {
 							act.OpenSettings(perm.Resource)
 						})
 					}
@@ -95,7 +98,7 @@ func render(c *ui.Context, s *settings.State) {
 						if perm.Settings {
 							actionKey = "permission_settings"
 						}
-						kit.Secondary(c.Key("request"), t(actionKey)).Height(28).Disabled(absent || m.Checking).OnClick(func() {
+						kit.Secondary(c, t(actionKey)).Key("request").Style(style.Height(28)).Disabled(absent || m.Checking).OnClick(func() {
 							if perm.Settings && act.OpenSettings != nil {
 								act.OpenSettings(perm.Resource)
 							} else {
@@ -113,9 +116,9 @@ func render(c *ui.Context, s *settings.State) {
 		}) {
 			kit.Alert(c, "disk-help", kit.Info, t("permission_disk_help"), func() {
 				label := t("permission_show_app")
-				kit.GhostLook(c, ui.ButtonBase(c.Key("show-app")).Label(label), false).Height(28).PaddingX(8).Gap(6).Shrink(0).Children(func() {
-					ui.Icon(c, icons.FolderOpen).FontSize(14)
-					ui.Text(c, label).FontSize(kit.RowFont).SingleLine()
+				kit.GhostLook(c, ui.ButtonBase().Key("show-app").Label(label), false).Style(style.Height(28), style.PaddingX(8), style.Gap(6), style.Shrink(0)).Children(func() {
+					ui.Icon(icons.FolderOpen).Style(style.FontSize(14))
+					ui.Text(label).Style(style.FontSize(kit.RowFont), style.SingleLine(true))
 				}).OnClick(func() {
 					if act != nil && act.ShowApp != nil {
 						act.ShowApp()

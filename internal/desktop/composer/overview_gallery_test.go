@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package composer
 
 import (
@@ -11,6 +9,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/conversation"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
@@ -43,9 +42,9 @@ func TestOverviewGalleryGridAndList(t *testing.T) {
 	}
 	tt := uitest.New(func(c *ui.Context) {
 		theme.Apply(c, "", theme.Dark)
-		ui.Column(c).Fill().Children(func() {
-			ui.Row(c).FillWidth().Children(func() { s.galleryActions(c) })
-			s.gallery(c, o, len(o.Output))
+		ui.Column().Style(style.Size(style.Fill)).Children(func() {
+			ui.Row().Style(style.Width(style.Fill)).Children(func() { s.galleryActions(c) })
+			ui.Dynamic(func() { s.galleryRevision().Get(); s.gallery(c, o, len(o.Output)) })
 		})
 	}, 318, 400, 1, "en", uitest.Quiet)
 	tt.Frame()
@@ -109,7 +108,7 @@ func TestOverviewGalleryGridAndList(t *testing.T) {
 func TestOverviewGalleryResolvesOnlyVisibleTiles(t *testing.T) {
 	uitest.Parallel(t)
 	s := OverviewState{all: map[string]bool{"output": true}}
-	var scroll ui.ScrollState
+	scroll := ui.NewScrollState()
 	var reads []string
 	o := &Overview{Session: true, Output: []OverviewAsset{
 		{ID: "one", Name: "one.png"},
@@ -124,21 +123,24 @@ func TestOverviewGalleryResolvesOnlyVisibleTiles(t *testing.T) {
 	tt := uitest.Fast(func(c *ui.Context) {
 		theme.Apply(c, "", theme.Light)
 		reads = reads[:0]
-		ui.Scroll(c).Fill().TrackScroll(&scroll).Children(func() {
-			s.gallery(c, o, len(o.Output))
+		ui.ScrollView().Style(style.Size(style.Fill)).TrackScroll(scroll).Children(func() {
+			ui.Dynamic(func() { s.galleryRevision().Get(); s.gallery(c, o, len(o.Output)) })
 		})
 	}, 318, 96, "en")
 	tt.Frame()
 	if !slices.Equal(reads, []string{"one", "two", "three"}) {
 		t.Fatalf("visible tile requests %v, want first row", reads)
 	}
-	scroll.Y = 106
+	reads = reads[:0]
+	scroll.ScrollTo(0, 106)
 	tt.Frame()
 	tt.Frame()
 	if !slices.Equal(reads, []string{"four", "five"}) {
 		t.Fatalf("visible tile requests %v, want last row", reads)
 	}
+	reads = reads[:0]
 	s.all["output"] = false
+	s.galleryRevision().Notify()
 	tt.Frame()
 	tt.Frame()
 	if !slices.Equal(reads, []string{"one", "two", "three"}) {
@@ -157,10 +159,10 @@ func TestOverviewGalleryRespondsToPaneWidth(t *testing.T) {
 	}
 	tt := uitest.Fast(func(c *ui.Context) {
 		theme.Apply(c, "", theme.Dark)
-		ui.Column(c).Fill().Children(func() { shown = s.gallery(c, o, len(o.Output)) })
+		ui.Column().Style(style.Size(style.Fill)).Children(func() { ui.Dynamic(func() { s.galleryRevision().Get(); shown = s.gallery(c, o, len(o.Output)) }) })
 	}, 320, 650, "en")
 	for _, tc := range []struct{ width, columns int }{{318, 3}, {724, 6}, {470, 4}, {970, 8}, {200, 1}, {226, 2}, {318, 3}} {
-		tt.SetSize(tc.width, 650)
+		tt.Resize(float32(tc.width), 650)
 		tt.Frame()
 		tt.Frame()
 		if shown != tc.columns {
@@ -182,12 +184,14 @@ func TestOverviewGalleryRespondsToPaneWidth(t *testing.T) {
 		}
 	}
 	s.all = map[string]bool{"output": true}
+	s.galleryRevision().Notify()
 	tt.Frame()
 	fourth, ok := tt.AccessByRole(ui.RoleButton, o.Output[3].Name)
 	if shown != len(o.Output) || !ok || fourth.Bounds.Y != 5+93+11 || fourth.Bounds.X != 0 {
 		t.Fatalf("expanded gallery returned %d, fourth tile %v", shown, fourth.Bounds)
 	}
 	o.Output = o.Output[:1]
+	s.galleryRevision().Notify()
 	tt.Frame()
 	b, _ := tt.AccessByRole(ui.RoleButton, o.Output[0].Name)
 	if shown != 1 || b.Bounds.W != 100 || b.Bounds.X != 0 {

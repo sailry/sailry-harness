@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package live
 
 import (
@@ -13,6 +11,7 @@ import (
 	"github.com/sailry/sailry-harness/internal/client"
 	"github.com/sailry/sailry-harness/internal/desktop/conversation"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
+	"github.com/sailry/sailry-harness/internal/desktop/uitest"
 	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
 	"github.com/sailry/sailry-harness/internal/link"
 	"github.com/sailry/sailry-harness/internal/protocol"
@@ -333,26 +332,19 @@ func newControllerLoginFixture(t *testing.T, language string) *controllerLoginFi
 	fixture := &controllerLoginFixture{root: root, owner: owner, transport: transport, run: run, recovery: recovery,
 		replacement: protocol.CredentialRef{Node: target, ID: protocol.CredentialID{8}}}
 	var view *ui.Context
-	tester := ui.NewTesterWith(func(c *ui.Context) {
-		view = c
-		root.mu.Lock()
-		queue := root.queue
-		root.queue = nil
-		root.mu.Unlock()
-		for _, apply := range queue {
-			apply(c)
-		}
-		root.resumeReadsOnReconnect()
-		for _, bound := range root.bindings {
-			bound.resumeReadsOnReconnect()
-		}
-		ui.ToastViewportBase(c, func(_ ui.Element, toasts []ui.Toast) {
-			if len(toasts) > 0 {
-				fixture.toast = toasts[len(toasts)-1].Title
+	tester := uitest.New(func(c *ui.Context) {
+		ui.ToastViewportBase(func(ui.Element) {}, func(toast ui.ToastParts) { fixture.toast = toast.Title })
+		ui.OnFrame(func(ui.Frame) bool {
+			view = c
+			drainRuntimeQueue(root, c)
+			root.resumeReadsOnReconnect()
+			for _, bound := range root.bindings {
+				bound.resumeReadsOnReconnect()
 			}
+			return true
 		})
-	}, 1, 1, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
-	tester.SetLocale(language)
+	}, 1, 1, 1, language, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
+	t.Cleanup(tester.Close)
 	fixture.frame = func() *ui.Context {
 		for range 3 {
 			synctest.Wait()

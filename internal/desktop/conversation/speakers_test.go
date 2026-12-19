@@ -1,11 +1,10 @@
-//go:build !mygo1
-
 package conversation_test
 
 import (
 	"slices"
 	"testing"
 
+	st "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/conversation"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
@@ -33,9 +32,10 @@ func TestReplySpeakerModes(t *testing.T) {
 			s := conversation.New()
 			sess := row.sess
 			turns := []conversation.Turn{{ID: "t1", User: "Check the docs", Reply: row.reply}}
-			tt := ui.NewTester(func(c *ui.Context) {
+			tt := ui.NewTester(func() {
+				c := ui.Current()
 				theme.Apply(c, "", theme.Dark)
-				ui.Column(c).Fill().Children(func() { conversation.View(c, s, "speakers", turns, &sess, &recorder{}) })
+				ui.Column().Style(st.Size(st.Fill)).Children(func() { conversation.View(c, s, "speakers", turns, &sess, &recorder{}) })
 			}, 1024, 800)
 			tt.Frame()
 			tt.Frame()

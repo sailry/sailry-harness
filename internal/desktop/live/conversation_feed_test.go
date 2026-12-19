@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package live
 
 import (
@@ -13,6 +11,7 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/conversation"
 	"github.com/sailry/sailry-harness/internal/desktop/preferences"
 	"github.com/sailry/sailry-harness/internal/desktop/shell"
+	"github.com/sailry/sailry-harness/internal/desktop/uitest"
 	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
@@ -74,20 +73,26 @@ func TestConversationSwitchDoesNotWaitForPreparation(t *testing.T) {
 		r.conversationLane <- struct{}{}
 		selected := first
 		var pending bool
-		tester := ui.NewTester(func(c *ui.Context) {
-			r.beginConversationFrame()
-			if selected != (protocol.SessionID{}) {
-				cv := r.App.Data.Find(selected.String())
-				ctx, _ := r.conversation(c, cv, r.App.Composer(cv.ID))
-				if ctx.Readonly {
-					t.Fatal("loading disabled the whole composer")
+		tester := uitest.New(func(c *ui.Context) {
+			project := func() {
+				r.beginConversationFrame()
+				if selected != (protocol.SessionID{}) {
+					cv := r.App.Data.Find(selected.String())
+					ctx, _ := r.conversation(c, cv, r.App.Composer(cv.ID))
+					if ctx.Readonly {
+						t.Fatal("loading disabled the whole composer")
+					}
+					pending = ctx.AwaitingWelcome
 				}
-				pending = ctx.AwaitingWelcome
+				r.finishFrame()
+				r.finishConversationFrame()
 			}
-			r.finishFrame()
-			r.finishConversationFrame()
-		}, 640, 400)
-		tester.SetLocale("en")
+			r.App.OnSession(first.String(), project)
+			r.App.OnSession(second.String(), project)
+			project()
+		}, 640, 400, 1, "en", ui.TesterOptions{})
+		defer tester.Close()
+		r.App.NotifySession(first.String())
 		tester.Frame()
 		synctest.Wait()
 		// The Client has the whole range; only Desktop preparation is held.
@@ -100,6 +105,7 @@ func TestConversationSwitchDoesNotWaitForPreparation(t *testing.T) {
 		r.App.WelcomeRenderer = func(*ui.Context, shell.WelcomeContext) bool { return false }
 		old := r.conversationFeeds[first]
 		selected = second
+		r.App.NotifySession(second.String())
 		tester.Frame()
 		synctest.Wait()
 		cv := r.App.Data.Find(second.String())
@@ -111,6 +117,7 @@ func TestConversationSwitchDoesNotWaitForPreparation(t *testing.T) {
 		}
 		comp := r.App.Composer(cv.ID)
 		comp.Draft = "saved draft"
+		r.App.NotifySession(second.String())
 		tester.Frame()
 		if pending || comp.Draft != "saved draft" {
 			t.Fatal("loading blocked an existing draft")
@@ -118,6 +125,7 @@ func TestConversationSwitchDoesNotWaitForPreparation(t *testing.T) {
 		comp.Draft = ""
 		<-r.conversationLane
 		synctest.Wait()
+		r.App.NotifySession(second.String())
 		tester.Frame()
 		if pending {
 			t.Fatal("composer did not unlock with the first publication")
@@ -126,11 +134,13 @@ func TestConversationSwitchDoesNotWaitForPreparation(t *testing.T) {
 			t.Fatal("new mount did not receive its complete prepared transcript")
 		}
 		row := &cv.Turns[0]
+		r.App.NotifySession(second.String())
 		tester.Frame()
 		if row != &cv.Turns[0] {
 			t.Fatal("unchanged frame rebuilt prepared rows")
 		}
 		selected = protocol.SessionID{}
+		r.App.NotifySession(second.String())
 		tester.Frame()
 		synctest.Wait()
 		if len(r.conversationFeeds) != 0 || len(r.conversationCache) != 0 || len(r.conversationPresentations) != 0 || cv.Turns != nil {

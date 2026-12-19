@@ -1,18 +1,17 @@
-//go:build !mygo1
-
 package conversation
 
 import (
 	"fmt"
 	"testing"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
 )
 
 type videoActions struct {
-	still
+	Actions
 	file   File
 	action FileAction
 }
@@ -32,18 +31,23 @@ func TestReplyVideoCards(t *testing.T) {
 			}
 			actions := &videoActions{}
 			state := New()
-			stages := map[string]ui.Rect{}
+			mounted := map[string]ui.Element{}
 			state.resolveVideo = func(stage ui.Element, _ string, f File) (*ui.VideoPlayer, bool) {
-				stages[f.ID] = stage.LayoutBounds()
+				mounted[f.ID] = stage
 				return nil, true
 			}
-			w := ui.NewTesterWith(func(c *ui.Context) {
+			w := ui.NewTesterWith(func() {
+				c := ui.Current()
 				theme.Apply(c, "", theme.Dark)
-				ui.Column(c).Fill().Children(func() { state.blocks(c, "turn", blocks, false, false, false, AwaitingResponse, actions) })
-			}, tc.width, 500, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+				ui.Column().Style(style.Size(style.Fill)).Children(func() { state.blocks(c, "turn", blocks, false, false, false, AwaitingResponse, actions) })
+			}, float32(tc.width), 500, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
 			w.SetLocale("en")
 			for range 4 {
 				w.Frame()
+			}
+			stages := map[string]ui.Rect{}
+			for id, stage := range mounted {
+				stages[id] = stage.LayoutBounds()
 			}
 			if len(stages) != tc.count || w.HasText("video/mp4") {
 				t.Fatalf("video cards: %v %q", stages, w.Texts())

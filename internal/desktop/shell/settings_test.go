@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package shell
 
 import (
@@ -18,9 +16,9 @@ import (
 func TestSettingsSectionsOpen(t *testing.T) {
 	for _, lang := range []string{"en", "zh-CN"} {
 		for _, mode := range []theme.Mode{theme.Light, theme.Dark} {
-			a, tt := newTester(t)
-			tt.SetLocale(lang)
+			a, tt := newTesterLocale(t, lang)
 			a.Mode = mode
+			a.Notify()
 			tt.Frame()
 			click(t, tt, i18n.In(lang, "settings"))
 			header, ok := tt.Find(i18n.In(lang, "settings_general_description"))
@@ -37,6 +35,7 @@ func TestSettingsSectionsOpen(t *testing.T) {
 			for _, it := range items {
 				title := i18n.In(lang, string(it.Section))
 				a.Settings.Open(it.Section)
+				a.Notify()
 				tt.Frame()
 				if !tt.HasText(title) {
 					t.Errorf("%s %v: %s lacks its title %q", lang, mode, it.Section, title)
@@ -127,7 +126,7 @@ func TestShortcutRecorder(t *testing.T) {
 	if _, found := tt.AccessByRole(ui.RoleButton, i18n.In("en", "close")); found {
 		t.Fatal("the conflict toast has a close button")
 	}
-	tt.Move(1, 1)
+	tt.MoveTo(ui.Point{X: 1, Y: 1})
 	tt.Advance(time.Duration(settings.ToastSeconds[a.Settings.Toast])*time.Second + time.Second)
 	if tt.HasText(i18n.In("en", "shortcut_conflict")) || !a.Settings.Keys.Recording() {
 		t.Fatalf("the toast did not expire with the recorder active: %q", tt.Texts())
@@ -162,7 +161,7 @@ func TestShortcutRecorder(t *testing.T) {
 		do   func()
 	}{
 		{"navigation", func() { clickButton(t, tt, i18n.In("en", string(settings.General))) }},
-		{"assignment", func() { a.Settings.Section = settings.General }},
+		{"assignment", func() { a.Settings.Section = settings.General; a.Notify() }},
 	} {
 		click(t, tt, kit.KeyText(ui.Cmd|ui.Shift, ui.KeyN))
 		if !a.Settings.Keys.Recording() {
@@ -174,6 +173,7 @@ func TestShortcutRecorder(t *testing.T) {
 			t.Fatalf("%s: section %q, recording %v", leave.name, a.Settings.Section, a.Settings.Keys.Recording())
 		}
 		a.Settings.Open(settings.Shortcuts)
+		a.Notify()
 		tt.Frame()
 	}
 	// SNAV-002: leaving the page by the rail ends the recording, so the
@@ -210,7 +210,7 @@ func TestSettingsSaveToasts(t *testing.T) {
 	if power := a.Settings.Power; power.Saved || power.Draft || power.Revision != 1 {
 		t.Fatalf("the setting starts as %+v", power)
 	}
-	tt.ClickAt(sw.Bounds.X+sw.Bounds.W/2, sw.Bounds.Y+sw.Bounds.H/2)
+	tt.ClickAt(ui.Point{X: sw.Bounds.X + sw.Bounds.W/2, Y: sw.Bounds.Y + sw.Bounds.H/2})
 	// The preview's save commits the draft as the next revision and is Done.
 	if power := a.Settings.Power; !power.Saved || !power.Draft || power.Revision != 2 || !tt.HasText(i18n.In("en", "power_settings_saved")) {
 		t.Errorf("save not reported: %+v %q", power, tt.Texts())
@@ -226,6 +226,7 @@ func TestTerminalVariableDialog(t *testing.T) {
 	add := a.translations.In("en", "terminal_environment_add")
 	click(t, tt, i18n.In("en", "settings"))
 	a.Settings.Open(settings.Terminal)
+	a.Notify()
 	tt.Frame()
 	click(t, tt, i18n.In("en", "settings_add"))
 	click(t, tt, variable)
@@ -244,7 +245,7 @@ func TestTerminalVariableDialog(t *testing.T) {
 			t.Fatal("the failure toast has a close button")
 		}
 	}
-	tt.Move(1, 1)
+	tt.MoveTo(ui.Point{X: 1, Y: 1})
 	tt.Advance(time.Duration(settings.ToastSeconds[a.Settings.Toast])*time.Second + time.Second)
 	if tt.HasText(invalid) || !tt.HasText(add) {
 		t.Fatalf("failure toast outlived its duration: %q", tt.Texts())
@@ -268,6 +269,7 @@ func TestPluginsHeaderActions(t *testing.T) {
 	a, tt := newTester(t)
 	a.Settings.Open(settings.Plugins)
 	a.Page = SettingsPage
+	a.Notify()
 	tt.Frame()
 	all, review := i18n.In("en", "plugins_update_all"), i18n.In("en", "plugins_review_updates")
 	if !tt.HasText(i18n.In("en", "plugins_download")) || tt.HasText(all) || tt.HasText(review) {

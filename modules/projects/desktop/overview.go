@@ -1,10 +1,9 @@
-//go:build !mygo1
-
 package projectsdesktop
 
 import (
 	"strings"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/icons"
@@ -15,46 +14,47 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
 )
 
-// renderOverview receives the current projection on each frame. The window
-// owns the selection and draft until the overview is replaced.
+// The window owns selection and search across overview mounts.
 func renderOverview(c *ui.Context, state *shell.ProjectOverview, data shell.ProjectView) {
+	revision := ui.NewSignal(0)
+	refresh := func() { revision.Set(revision.Peek() + 1) }
 	project := data.Project
 	palette := theme.Of(c)
-	ui.Scroll(c.Key("project-overview")).Grow(1).MinHeight(0).Padding(24).Children(func() {
-		ui.Column(c.Key("content")).FillWidth().MaxWidth(theme.ContentWidth).Margin(16, ui.Auto).Gap(16).Children(func() {
-			ui.Row(c.Key("heading")).Gap(12).Children(func() {
-				ui.Text(c, project.Name).FontSize(20).SingleLine().Shrink(1).MinWidth(0)
+	ui.ScrollView().Key("project-overview").Style(style.Grow(1), style.MinHeight(0), style.Padding(24)).Children(func() {
+		ui.Column().Key("content").Style(style.Width(style.Fill), style.MaxWidth(theme.ContentWidth), style.Margin(16, float32(style.Auto)), style.Gap(16)).Children(func() {
+			ui.Row().Key("heading").Style(style.Gap(12)).Children(func() {
+				ui.Text(project.Name).Style(style.FontSize(20), style.SingleLine(true), style.Shrink(1), style.MinWidth(0))
 				if project.Offline {
-					badge := ui.Text(c, i18n.T(c, "resource_offline")).FontSize(kit.RowFont).TextColor(palette.MutedForeground)
+					badge := ui.Text(i18n.T(c, "resource_offline")).Style(style.FontSize(kit.RowFont), style.TextColor(palette.MutedForeground))
 					kit.Tooltip(c, badge, i18n.T(c, "resource_offline_action"))
 				}
 				if data.HostName != "" {
-					ui.Text(c, data.HostName).FontSize(kit.RowFont).SingleLine().Shrink(1).TextColor(palette.MutedForeground)
+					ui.Text(data.HostName).Style(style.FontSize(kit.RowFont), style.SingleLine(true), style.Shrink(1), style.TextColor(palette.MutedForeground))
 				}
 			})
 			repository := shell.ProjectRepository{Known: project.Branch != "", Branch: project.Branch}
 			if state.Actions.Repository != nil {
 				repository = state.Actions.Repository()
 			}
-			ui.Column(c.Key("location")).FillWidth().Gap(4).Children(func() {
+			ui.Column().Key("location").Style(style.Width(style.Fill), style.Gap(4)).Children(func() {
 				// The path and the branch each lead with a 16 DIP icon, their
 				// text level with each other's.
-				ui.Row(c.Key("path")).Gap(8).AlignItems(ui.Center).MinWidth(0).Children(func() {
-					ui.Icon(c, icons.Folder).FontSize(16).Shrink(0).TextColor(palette.MutedForeground)
-					ui.Text(c, project.Path).FontSize(kit.RowFont).SingleLine().Shrink(1).MinWidth(0).TextColor(palette.MutedForeground)
+				ui.Row().Key("path").Style(style.Gap(8), style.Align(style.Center), style.MinWidth(0)).Children(func() {
+					ui.Icon(icons.Folder).Style(style.FontSize(16), style.Shrink(0), style.TextColor(palette.MutedForeground))
+					ui.Text(project.Path).Style(style.FontSize(kit.RowFont), style.SingleLine(true), style.Shrink(1), style.MinWidth(0), style.TextColor(palette.MutedForeground))
 				})
 				if repository.Branch != "" && !(repository.Known && repository.Directory) {
-					ui.Row(c.Key("repository")).Gap(8).AlignItems(ui.Center).Children(func() {
-						ui.Icon(c, icons.GitBranch).FontSize(16).Shrink(0).TextColor(palette.MutedForeground)
-						ui.Text(c, repository.Branch).FontSize(kit.RowFont).TextColor(palette.MutedForeground)
+					ui.Row().Key("repository").Style(style.Gap(8), style.Align(style.Center)).Children(func() {
+						ui.Icon(icons.GitBranch).Style(style.FontSize(16), style.Shrink(0), style.TextColor(palette.MutedForeground))
+						ui.Text(repository.Branch).Style(style.FontSize(kit.RowFont), style.TextColor(palette.MutedForeground))
 					})
 				}
 			})
-			ui.Row(c.Key("actions")).Gap(8).Wrap().Children(func() {
+			ui.Row().Key("actions").Style(style.Gap(8), style.Wrap(true)).Children(func() {
 				label := i18n.T(c, "workspace_new_session")
-				kit.Primary(c.Key("new-session"), label, state.Actions.NewSession == nil).Children(func() {
-					ui.Icon(c, icons.Plus).FontSize(16)
-					ui.Text(c, label).FontSize(kit.RowFont)
+				kit.Primary(c, label, state.Actions.NewSession == nil).Key("new-session").Children(func() {
+					ui.Icon(icons.Plus).Style(style.FontSize(16))
+					ui.Text(label).Style(style.FontSize(kit.RowFont))
 				}).OnClick(func() { state.Actions.NewSession(project) })
 				if state.Actions.NewTerminal != nil {
 					projectResourceButton(c, project, "", sidebar.ProjectResourceAction{
@@ -68,141 +68,164 @@ func renderOverview(c *ui.Context, state *shell.ProjectOverview, data shell.Proj
 				// A plain directory offers Git beside the project's other
 				// actions; a repository shows its branch above them instead.
 				if repository.Known && repository.Directory {
-					label := i18n.T(c, "git_initialize")
-					kit.SecondaryLook(c, ui.ButtonBase(c.Key("initialize")).Label(label)).
-						Disabled(project.Offline || state.Pending || state.Actions.Initialize == nil).Children(func() {
-						if state.Pending && state.Opening == "" && !state.Initialize {
-							kit.Busy(c)
-						} else {
-							ui.Icon(c, icons.GitBranch).FontSize(16)
-						}
-						ui.Text(c, label).FontSize(kit.RowFont)
-					}).OnClick(func() {
-						if len(repository.Repositories) > 0 {
-							state.Repositories = append([]string(nil), repository.Repositories...)
-							state.Initialize = true
-						} else {
-							initializeGit(state)
-						}
+					ui.Dynamic(func() {
+						revision.Get()
+						label := i18n.T(c, "git_initialize")
+						kit.SecondaryLook(c, ui.ButtonBase().Key("initialize").Label(label)).
+							Disabled(project.Offline || state.Pending || state.Actions.Initialize == nil).Children(func() {
+							if state.Pending && state.Opening == "" && !state.Initialize {
+								kit.Busy(c)
+							} else {
+								ui.Icon(icons.GitBranch).Style(style.FontSize(16))
+							}
+							ui.Text(label).Style(style.FontSize(kit.RowFont))
+						}).OnClick(func() {
+							if len(repository.Repositories) > 0 {
+								state.Repositories = append([]string(nil), repository.Repositories...)
+								state.Initialize = true
+								refresh()
+							} else {
+								initializeGit(state, refresh)
+							}
+						})
 					})
 				}
 				if state.Actions.Controls != nil {
 					state.Actions.Controls(c)
 				}
 			})
-			projectRecordsView(c, data, state)
+			projectRecordsView(c, data, state, revision, refresh)
 		})
 	})
-	initializeDialog(c, state)
+	ui.Dynamic(func() { revision.Get(); initializeDialog(c, state, refresh) })
 }
 
 func projectResourceButton(c *ui.Context, project *viewmodel.Project, path string, action sidebar.ProjectResourceAction) {
 	label := i18n.T(c, action.Label)
-	kit.SecondaryLook(c, ui.ButtonBase(c.Key(action.Label)).Label(label)).Disabled(project.Offline || action.Open == nil).Children(func() {
+	kit.SecondaryLook(c, ui.ButtonBase().Key(action.Label).Label(label)).Disabled(project.Offline || action.Open == nil).Children(func() {
 		if action.Icon != nil {
-			ui.Icon(c, action.Icon).FontSize(16)
+			ui.Icon(action.Icon).Style(style.FontSize(16))
 		}
-		ui.Text(c, label).FontSize(kit.RowFont)
+		ui.Text(label).Style(style.FontSize(kit.RowFont))
 	}).OnClick(func() { action.Open(project, path) })
 }
 
 // projectRecordsView is the project's active or archived sessions, searched
 // in the list Settings pages use (kit.List: the filled
 // card, rows apart by hairlines, the empty state inside it).
-func projectRecordsView(c *ui.Context, data shell.ProjectView, state *shell.ProjectOverview) {
+func projectRecordsView(c *ui.Context, data shell.ProjectView, state *shell.ProjectOverview, revision *ui.Signal[int], refresh func()) {
 	project := data.Project
-	ui.Column(c.Key("project-records")).FillWidth().Gap(12).Padding(16, 0, 0, 0).Children(func() {
-		previousTab := state.Tab
-		ui.Row(c.Key("toolbar")).Gap(16).Wrap().Children(func() {
+	ui.Column().Key("project-records").Style(style.Width(style.Fill), style.Gap(12), style.Padding(16, 0, 0, 0)).Children(func() {
+		if state.Actions.Terminals == nil && state.Tab > 1 {
+			state.Tab = 0
+			state.Selection.Reset()
+		}
+		tab := ui.NewSignal(state.Tab)
+		search := ui.NewSignal(state.Search)
+		if data.Observe != nil {
+			ui.Watch(func() string { data.Observe(); return state.Search }, func(query, _ string) { search.Set(query) })
+		}
+		ui.Watch(tab.Get, func(value, _ int) {
+			if state.Tab == value {
+				return
+			}
+			state.Tab = value
+			state.Selection.Reset()
+		})
+		ui.Row().Key("toolbar").Style(style.Gap(16), style.Wrap(true)).Children(func() {
 			tabs := []string{i18n.T(c, "workspace_sessions"), i18n.T(c, "project_archived")}
 			if state.Actions.Terminals != nil {
 				tabs = append(tabs, i18n.T(c, "project_terminals"))
-			} else if state.Tab > 1 {
-				state.Tab = 0
 			}
-			kit.Segmented(c, "tabs", &state.Tab, tabs, kit.SegmentedProps{})
-			ui.Spacer(c)
+			kit.Segmented(c, "tabs", tab, tabs, kit.SegmentedProps{})
+			ui.Spacer()
 			label := i18n.T(c, "search")
-			ui.SearchField(c.Key("search"), &state.Search).Placeholder(label).Label(label).Width(240).MinWidth(0)
+			ui.SearchField(search).OnChange(func() { state.Search = search.Peek() }).Placeholder(label).Key("search").Label(label).Style(style.Width(240), style.MinWidth(0))
 		})
-		if state.Tab != previousTab {
-			state.Selection.Reset()
-		}
-		query := strings.ToLower(strings.TrimSpace(state.Search))
-		matches := func(title, path string) bool {
-			return query == "" || strings.Contains(strings.ToLower(title), query) || strings.Contains(strings.ToLower(path), query)
-		}
-		var rows []func()
-		icon, none := icons.Bot, "project_sessions_empty"
-		archived := state.Tab == 1
-		if archived {
-			icon, none = icons.Archive, "backup_no_archived"
-		}
-		sessions := project.Conversations
-		if state.Tab == 2 {
-			sessions, icon, none = nil, icons.Terminal, "project_terminals_empty"
-			for _, terminal := range state.Actions.Terminals() {
-				title := terminal.Title
-				if title == "" {
-					title = i18n.T(c, "terminal")
+		ui.Dynamic(func() {
+			revision.Get()
+			if data.Observe != nil {
+				data.Observe()
+			}
+			current := tab.Get()
+			query := strings.ToLower(strings.TrimSpace(search.Get()))
+			matches := func(title, path string) bool {
+				return query == "" || strings.Contains(strings.ToLower(title), query) || strings.Contains(strings.ToLower(path), query)
+			}
+			var rows []func()
+			icon, none := icons.Bot, "project_sessions_empty"
+			archived := current == 1
+			if archived {
+				icon, none = icons.Archive, "backup_no_archived"
+			}
+			sessions := project.Conversations
+			if current == 2 {
+				sessions, icon, none = nil, icons.Terminal, "project_terminals_empty"
+				for _, terminal := range state.Actions.Terminals() {
+					title := terminal.Title
+					if title == "" {
+						title = i18n.T(c, "terminal")
+					}
+					if !matches(title, terminal.Path) {
+						continue
+					}
+					rows = append(rows, func() {
+						projectRecord(c, "terminal/"+terminal.ID, title, terminal.Path, icons.Terminal, false, false, nil).
+							Disabled(state.Actions.OpenTerminal == nil).OnClick(func() { state.Actions.OpenTerminal(terminal.ID) })
+					})
 				}
-				if !matches(title, terminal.Path) {
+			}
+			var order []string
+			visible := make(map[string]*viewmodel.Conversation)
+			for _, session := range sessions {
+				if session.Archived != archived || (!data.Sampled && session.Node != state.Node) || (state.Actions.VisibleSession != nil && !state.Actions.VisibleSession(session)) {
 					continue
 				}
+				title := sidebar.Title(c, session)
+				path := session.WorktreePath
+				if path == "" {
+					path = project.Path
+				}
+				if !matches(title, path) {
+					continue
+				}
+				id := session.Node + "/" + session.ID
+				order = append(order, id)
+				visible[id] = session
 				rows = append(rows, func() {
-					projectRecord(c, "terminal/"+terminal.ID, title, terminal.Path, icons.Terminal, false, false, nil).
-						Disabled(state.Actions.OpenTerminal == nil).OnClick(func() { state.Actions.OpenTerminal(terminal.ID) })
+					selected := state.Selection.Has(id)
+					row := projectRecord(c, id, title, path, nil, state.Pending && state.Opening == id, selected, project).
+						Disabled(state.Pending || state.Actions.OpenSession == nil)
+					row.ContextMenu(func(m *ui.Menu) {
+						keys := state.Selection.Context(id, order)
+						if !selected {
+							refresh()
+						}
+						targets := make([]*viewmodel.Conversation, 0, len(keys))
+						for _, key := range keys {
+							targets = append(targets, visible[key])
+						}
+						data.BatchSessionMenu(c, m, targets)
+					})
+					row.OnClick(func() {
+						if mods := c.Modifiers(); mods&(ui.Ctrl|ui.Cmd|ui.Shift) != 0 {
+							state.Selection.Click(id, order, mods)
+							refresh()
+							return
+						}
+						state.Selection.Reset()
+						state.Pending, state.Opening = true, id
+						refresh()
+						state.Actions.OpenSession(session, func(bool) { state.Pending, state.Opening = false, ""; refresh() })
+					})
 				})
 			}
-		}
-		var order []string
-		visible := make(map[string]*viewmodel.Conversation)
-		for _, session := range sessions {
-			if session.Archived != archived || (!data.Sampled && session.Node != state.Node) || (state.Actions.VisibleSession != nil && !state.Actions.VisibleSession(session)) {
-				continue
+			if query != "" {
+				none = "connection_search_empty"
 			}
-			title := sidebar.Title(c, session)
-			path := session.WorktreePath
-			if path == "" {
-				path = project.Path
-			}
-			if !matches(title, path) {
-				continue
-			}
-			id := session.Node + "/" + session.ID
-			order = append(order, id)
-			visible[id] = session
-			rows = append(rows, func() {
-				selected := state.Selection.Has(id)
-				row := projectRecord(c, id, title, path, nil, state.Pending && state.Opening == id, selected, project).
-					Disabled(state.Pending || state.Actions.OpenSession == nil)
-				row.ContextMenu(func(m *ui.Menu) {
-					keys := state.Selection.Context(id, order)
-					if !selected {
-						c.Invalidate()
-					}
-					targets := make([]*viewmodel.Conversation, 0, len(keys))
-					for _, key := range keys {
-						targets = append(targets, visible[key])
-					}
-					data.BatchSessionMenu(c, m, targets)
-				})
-				row.OnClick(func() {
-					if mods := c.Modifiers(); mods&(ui.Ctrl|ui.Cmd|ui.Shift) != 0 {
-						state.Selection.Click(id, order, mods)
-						return
-					}
-					state.Selection.Reset()
-					state.Pending, state.Opening = true, id
-					state.Actions.OpenSession(session, func(bool) { state.Pending, state.Opening = false, "" })
-				})
+			kit.List(c, len(rows), func(i int) { rows[i]() }, func() {
+				kit.Result(c, kit.ResultProps{Icon: icon, Title: i18n.T(c, none)}).Style(style.Width(style.Fill))
 			})
-		}
-		if query != "" {
-			none = "connection_search_empty"
-		}
-		kit.List(c, len(rows), func(i int) { rows[i]() }, func() {
-			kit.Result(c, kit.ResultProps{Icon: icon, Title: i18n.T(c, none)}).FillWidth()
 		})
 	})
 }
@@ -214,37 +237,38 @@ func projectRecordsView(c *ui.Context, data shell.ProjectView, state *shell.Proj
 // in place of icon.
 func projectRecord(c *ui.Context, key, title, path string, icon *ui.SVG, busy, selected bool, project *viewmodel.Project) ui.Element {
 	palette := theme.Of(c)
-	row := ui.ButtonBase(c.Key(key)).Label(title).Padding(kit.RowPad, 16).Margin(0, -16).Gap(kit.RowIconGap).MinHeight(kit.RowMinHeight).
-		Justify(ui.Start).Cursor(ui.CursorPointer).TextColor(palette.SurfaceForeground)
+	row := ui.ButtonBase().Key(key).Label(title).Style(style.Padding(kit.RowPad, 16), style.Margin(0, -16), style.Gap(kit.RowIconGap), style.MinHeight(kit.RowMinHeight), style.Justify(style.Start), style.Cursor(style.CursorPointer), style.TextColor(palette.SurfaceForeground))
 	switch {
 	case selected:
-		row.Background(palette.Selected()).AccessSelected(true)
-	case row.Hovered():
-		row.Background(palette.Hover)
+		row.Style(style.Background(palette.Selected())).AccessSelected(true)
+	default:
+		row.Style(style.Hover(style.Background(palette.Hover)))
 	}
 	return row.Children(func() {
-		ui.Row(c.Key("lead")).Size(kit.RowIcon, kit.RowIcon).Shrink(0).Center().Children(func() {
+		ui.Row().Key("lead").Style(style.Size(kit.RowIcon, kit.RowIcon), style.Shrink(0), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
 			if busy {
 				kit.Busy(c)
 			} else if project != nil {
 				kit.ProjectGlyph(c, project.Icon, project.Color, 18)
 			} else {
-				ui.Icon(c, icon).FontSize(18).TextColor(palette.MutedForeground)
+				ui.Icon(icon).Style(style.FontSize(18), style.TextColor(palette.MutedForeground))
 			}
 		})
-		ui.Column(c.Key("details")).Grow(1).Shrink(1).MinWidth(0).Gap(kit.TitleGap).Children(func() {
-			ui.Text(c, title).FontSize(kit.RowFont).SingleLine()
-			ui.Text(c, path).FontSize(kit.RowFont).SingleLine().TextColor(palette.Description())
+		ui.Column().Key("details").Style(style.Grow(1), style.Shrink(1), style.MinWidth(0), style.Gap(kit.TitleGap)).Children(func() {
+			ui.Text(title).Style(style.FontSize(kit.RowFont), style.SingleLine(true))
+			ui.Text(path).Style(style.FontSize(kit.RowFont), style.SingleLine(true), style.TextColor(palette.Description()))
 		})
 	})
 }
 
-func initializeGit(state *shell.ProjectOverview) {
+func initializeGit(state *shell.ProjectOverview, refresh func()) {
 	if state.Actions.Initialize == nil || state.Pending {
 		return
 	}
 	state.Pending = true
+	refresh()
 	state.Actions.Initialize(func(ok bool) {
+		defer refresh()
 		state.Pending = false
 		if ok {
 			state.Initialize = false
@@ -252,19 +276,22 @@ func initializeGit(state *shell.ProjectOverview) {
 	})
 }
 
-func initializeDialog(c *ui.Context, state *shell.ProjectOverview) {
+func initializeDialog(c *ui.Context, state *shell.ProjectOverview, refresh func()) {
 	if !state.Initialize || state.Pending {
 		return
 	}
 	label := i18n.T(c, "git_initialize")
-	open := state.Initialize
-	switch kit.Confirm(c.Key("initialize-project").Key(state), &open, kit.Confirmation{
-		Title: label, Message: i18n.T(c, "git_initialize_nested_confirm") + "\n\n" + strings.Join(state.Repositories, "\n"),
-		Buttons: []string{i18n.T(c, "settings_cancel"), label}, Default: 1,
-	}) {
-	case 0:
-		state.Initialize = false
-	case 1:
-		initializeGit(state)
-	}
+	kit.Confirm(c, ui.NewSignal(true), func() kit.Confirmation {
+		return kit.Confirmation{
+			Title: label, Message: i18n.T(c, "git_initialize_nested_confirm") + "\n\n" + strings.Join(state.Repositories, "\n"),
+			Buttons: []string{i18n.T(c, "settings_cancel"), label}, Default: 1,
+		}
+	}, func(choice int) {
+		if choice == 1 {
+			initializeGit(state, refresh)
+		} else {
+			state.Initialize = false
+			refresh()
+		}
+	})
 }

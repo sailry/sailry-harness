@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package desktop
 
 import (
@@ -11,6 +9,7 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/settings"
 	"github.com/sailry/sailry-harness/internal/desktop/shell"
+	"github.com/sailry/sailry-harness/internal/desktop/uitest"
 )
 
 func TestSearchDefaultAndRetryActions(t *testing.T) {
@@ -29,19 +28,19 @@ func TestSearchDefaultAndRetryActions(t *testing.T) {
 		ForgetPending: func() { actions = append(actions, "forget") },
 		Reload:        func() { actions = append(actions, "reload") },
 	}
-	view := ui.NewTesterWith(func(c *ui.Context) {
+	view := uitest.New(func(c *ui.Context) {
 		i18n.Bind(c, catalog)
 		settings.Page(c, s, nil, settings.Look{})
-	}, 900, 700, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true, ReduceMotion: true}})
-	view.SetLocale("en")
+	}, 900, 700, 1, "en", ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true, ReduceMotion: true}})
+	t.Cleanup(view.Close)
 	view.Frame()
-	click := func(role ui.Role, label string) {
+	click := func(role ui.AccessRole, label string) {
 		t.Helper()
 		x, ok := view.AccessByRole(role, label)
 		if !ok || x.Disabled {
 			t.Fatalf("no enabled %q control: %q", label, view.Texts())
 		}
-		view.ClickAt(x.Bounds.X+x.Bounds.W/2, x.Bounds.Y+x.Bounds.H/2)
+		view.ClickAt(x.Bounds.Center())
 		view.Frame()
 		view.Advance(time.Second)
 	}
@@ -52,6 +51,7 @@ func TestSearchDefaultAndRetryActions(t *testing.T) {
 		t.Fatalf("choosing the model driver did not disable fallback: %+v", fallback)
 	}
 	s.Search.Retryable = true
+	s.Refresh()
 	view.Frame()
 	if driver, ok := view.AccessByRole(ui.RoleMenuButton, en("search_default_driver")); !ok || !driver.Disabled {
 		t.Fatal("unknown result allows changing the default driver")

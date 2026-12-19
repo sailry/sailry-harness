@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package live
 
 import (
@@ -13,6 +11,7 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/composer"
 	"github.com/sailry/sailry-harness/internal/desktop/preferences"
 	"github.com/sailry/sailry-harness/internal/desktop/shell"
+	"github.com/sailry/sailry-harness/internal/desktop/uitest"
 	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
 	"github.com/sailry/sailry-harness/internal/link"
 	"github.com/sailry/sailry-harness/internal/node/mcp"
@@ -74,15 +73,25 @@ func TestComposerCatalogAndContextMeterSurviveActivityUpdatesAndRelease(t *testi
 		}
 	})
 	var ctx *composer.Context
-	render := true
-	tester := ui.NewTester(func(c *ui.Context) {
-		r.drain(c)
-		if render {
-			ctx, _ = r.conversation(c, cv, comp)
-		}
-		r.afterFrame()
-	}, 640, 400)
-	tester.SetLocale("en")
+	render := ui.NewSignal(true)
+	tester := uitest.New(func(c *ui.Context) {
+		// Retain the same registry as the mounted composer controls. A lookup
+		// alone lets afterFrame retire it and enqueue a new sync every tick.
+		ui.DynamicOn(render.Get, func(visible bool) {
+			if visible {
+				r.holdPluginRegistry(r.pluginRegistry(composerPluginScope(r, cv, comp), cv.ID))
+			}
+		})
+		ui.OnFrame(func(ui.Frame) bool {
+			r.drain(c)
+			if render.Peek() {
+				ctx, _ = r.conversation(c, cv, comp)
+			}
+			r.afterFrame()
+			return true
+		})
+	}, 640, 400, 1, "en", ui.TesterOptions{})
+	t.Cleanup(tester.Close)
 
 	deadline := time.After(2 * time.Second)
 	for {
@@ -161,7 +170,7 @@ func TestComposerCatalogAndContextMeterSurviveActivityUpdatesAndRelease(t *testi
 	}
 
 	// Leaving the conversation releases the per-conversation catalog and meter cache.
-	render = false
+	render.Set(false)
 	tester.Frame()
 	if len(r.composerCatalogs) != 0 {
 		t.Fatalf("unmounted conversation retained %d composer catalogs", len(r.composerCatalogs))

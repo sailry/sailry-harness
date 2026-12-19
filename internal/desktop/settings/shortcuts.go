@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package settings
 
 import (
@@ -97,17 +95,27 @@ func fixed(ch Chord) bool {
 // Keys is the Shortcuts page's state: the user's keys over the defaults, and
 // the shortcut being recorded.
 type Keys struct {
-	set     map[string]Chord // a zero Chord turns the shortcut off
-	version uint64
-	panel   iter.Seq[Shortcut]
-	Active  string // the shortcut being recorded, "" for none
-	problem string // a refused key's i18n key, toasted next frame
-	focus   ui.Handle
-	// buttons are the shortcuts' key buttons; refocus is the one that takes
-	// the focus back when the page ends its recording, and landed the one
-	// whose new key presses its cap once.
-	buttons         map[string]*ui.Handle
+	set             map[string]Chord // a zero Chord turns the shortcut off
+	version         uint64
+	panel           iter.Seq[Shortcut]
+	Active          string // the shortcut being recorded, "" for none
+	problem         string // a refused key's i18n key, toasted next frame
+	changed         *ui.Signal[uint64]
 	refocus, landed string
+}
+
+// Observe subscribes window accelerators to edits made by the recorder.
+func (k *Keys) Observe() {
+	if k.changed == nil {
+		k.changed = ui.NewSignal(uint64(0))
+	}
+	k.changed.Get()
+}
+
+func (k *Keys) refresh() {
+	if k.changed != nil {
+		k.changed.Set(k.changed.Peek() + 1)
+	}
 }
 
 // NewKeys has every shortcut on its default key.
@@ -213,13 +221,19 @@ func (k *Keys) Recording() bool {
 }
 
 // Record starts recording the shortcut id.
-func (k *Keys) Record(id string) { k.Active, k.problem = id, "" }
+func (k *Keys) Record(id string) { k.Active, k.problem = id, ""; k.refresh() }
 
 // Cancel stops recording, keeping the key.
-func (k *Keys) Cancel() { k.Active = "" }
+func (k *Keys) Cancel() {
+	if k.Active != "" {
+		k.Active = ""
+		k.refresh()
+	}
+}
 
 // Reset puts the shortcut being recorded back on its default.
 func (k *Keys) Reset() {
+	defer k.refresh()
 	delete(k.set, k.Active)
 	k.version++
 	k.Active = ""
@@ -227,6 +241,7 @@ func (k *Keys) Reset() {
 
 // Clear turns the shortcut being recorded off.
 func (k *Keys) Clear() {
+	defer k.refresh()
 	k.set[k.Active] = Chord{}
 	k.version++
 	k.Active = ""
@@ -259,6 +274,7 @@ func (k *Keys) Capture(ch Chord) string {
 // returns the focus to its shortcut's button. Without a recording it does
 // nothing, so a second key sent in the same frame is not refused.
 func (k *Keys) Take(ch Chord) {
+	defer k.refresh()
 	id := k.Active
 	if id == "" {
 		return

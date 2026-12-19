@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package desktop
 
 import (
@@ -16,6 +14,69 @@ import (
 	"github.com/sailry/sailry-harness/sdk/desktop/native"
 )
 
+func TestCreativeRetainedInlineDraft(t *testing.T) {
+	var a native.Assembly
+	Register(&a)
+	catalog := i18n.New(a.Locales...)
+	p, tab := fixture(t)
+	preview := newPreviewFixture(t, p.node)
+	delete(p.projects, p.scope)
+	p.scope, p.services = preview.key, preview.services
+	p.projects[p.scope] = p
+	tab.node("hero").Path = preview.file.Path
+	tab.committed = tab.canvas.Clone()
+	tt := uitest.New(func(c *ui.Context) {
+		i18n.Bind(c, catalog)
+		theme.Apply(c, "", theme.Dark)
+		p.renderPanel(c)
+	}, 440, 720, 1, "en", uitest.Quiet)
+	e := &tab.editor
+	t.Cleanup(func() {
+		tt.Close()
+		if e.stage != (ui.Element{}) || e.repaint != nil || e.preview != nil || e.beforeChange != nil || p.previews.repaint != nil || p.previews.ctx != nil {
+			t.Error("unmounted stage retained callbacks or preview resources")
+		}
+	})
+	frame := func() { tt.Frame(); tt.Frame() }
+	frame()
+	stage, width := e.stage, e.width
+	if stage == (ui.Element{}) || preview.worker == nil {
+		t.Fatal("missing stage or image request")
+	}
+	tab.insertTextAt(100, 100)
+	p.publish()
+	frame()
+	draft := tab.inline
+	tt.Type("草稿")
+	frame()
+	// A streamed workspace change, thumbnail completion and layout pass
+	// must leave the same input focused, without committing the pending card.
+	p.listing = true
+	p.publish()
+	frame()
+	preview.run()
+	preview.apply()
+	frame()
+	tt.Resize(640, 560)
+	frame()
+	if e.stage != stage || e.width == width || p.previews.entries[preview.file.Path].src == nil {
+		t.Fatal("stage replaced or did not receive size and preview updates")
+	}
+	if draft == nil || tab.inline != draft || draft.value != "草稿" || tab.dirty() {
+		t.Fatal("workspace updates lost or committed the draft")
+	}
+	tt.Type("保留")
+	frame()
+	if draft.value != "草稿保留" {
+		t.Fatal("input lost focus or selection", draft.value)
+	}
+	tt.Key(0, ui.KeyEscape)
+	frame()
+	if tab.inline != nil || tab.dirty() {
+		t.Fatal("cancelling the draft changed the canvas")
+	}
+}
+
 func TestCreativeInlineGestures(t *testing.T) {
 	var a native.Assembly
 	Register(&a)
@@ -26,6 +87,7 @@ func TestCreativeInlineGestures(t *testing.T) {
 	tab.committed = tab.canvas.Clone()
 	tab.selected = ""
 	tt := uitest.New(func(c *ui.Context) { i18n.Bind(c, catalog); theme.Apply(c, "", theme.Dark); p.renderPanel(c) }, 440, 720, 1, "zh-CN", uitest.Quiet)
+	t.Cleanup(tt.Close)
 	frame := func() { tt.Frame(); tt.Frame() }
 	frame()
 	shot := func(name string) {
@@ -48,10 +110,17 @@ func TestCreativeInlineGestures(t *testing.T) {
 			t.Fatal("missing button", label, tt.Texts())
 		}
 		r := b.Bounds
-		tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
+		tt.ClickAt(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
 		frame()
 	}
-	double := func(x, y float32) { tt.Advance(time.Second); tt.ClickAt(x, y); frame(); tt.ClickAt(x, y); frame() }
+	double := func(x, y float32) {
+		tt.Advance(time.Second)
+		tt.ClickAt(ui.Point{X: x, Y: y})
+		frame()
+		tt.PressButton(ui.Point{X: x, Y: y}, 0, 2)
+		tt.ReleaseButton(ui.Point{X: x, Y: y}, 0)
+		frame()
+	}
 	// Create a group from two real cards; the toolbar cannot make an empty frame.
 	for _, text := range []string{"参考一", "参考二"} {
 		click("creative_text")
@@ -66,7 +135,9 @@ func TestCreativeInlineGestures(t *testing.T) {
 	frame()
 	const stageY = 54 // Panel header; tools are below the canvas.
 	first := tab.editor.rect(tab.canvas.Nodes[0])
-	tt.ClickAtWith(ui.Shift, first.X+first.W/2, stageY+first.Y+first.H/2)
+	tt.HoldModifiers(ui.Shift)
+	tt.ClickAt(ui.Point{X: first.X + first.W/2, Y: stageY + first.Y + first.H/2})
+	tt.HoldModifiers(0)
 	frame()
 	click("creative_group")
 	if tab.inline != nil || p.dialog != nil || len(tab.canvas.Nodes) != 3 || tab.canvas.Nodes[2].Kind != "frame" {
@@ -92,7 +163,7 @@ func TestCreativeInlineGestures(t *testing.T) {
 	tt.Type("主视觉：暖色逆光")
 	frame()
 	shot("note")
-	tt.ClickAt(15, 80)
+	tt.ClickAt(ui.Point{X: 15, Y: 80})
 	frame()
 	if len(tab.canvas.Nodes) != 4 || tab.canvas.Nodes[3].Parent != container.ID || tab.canvas.Nodes[3].Text != "主视觉：暖色逆光" || tab.inline != nil {
 		t.Fatal("text was not placed on blur", tab.canvas, tab.inline)

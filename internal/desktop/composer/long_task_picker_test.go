@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package composer
 
 import (
@@ -47,17 +45,19 @@ func TestLongTaskEffortControls(t *testing.T) {
 				if tt.HasText("low") || tt.HasText("high") {
 					t.Fatalf("picker exposed fixed efforts: %v", tt.Texts())
 				}
-				clickModelControl(t, tt, ui.RoleOption, "Lead model")
+				clickModelControl(t, tt, ui.RoleListItem, "Lead model")
 			}
 			if msg := s.message(ctx); !msg.LongTask || msg.Effort != "high" {
 				t.Fatalf("long task lost the fixed effort: %+v", msg)
 			}
 			*ctx.LongTaskMode, s.Running, ctx.ActiveLongTask = false, true, true
+			s.Refresh(RunPart)
 			tt.Frame()
 			if tt.HasText("Persistent") != native || tt.HasText("high") == native || s.message(ctx).LongTask {
 				t.Fatalf("running task changed the next draft or lost its mode: %v", tt.Texts())
 			}
 			s.Running, ctx.ActiveLongTask = false, false
+			s.Refresh(RunPart)
 			tt.Frame()
 			if _, ok := tt.AccessByRole(ui.RoleSlider, i18n.In("en", "composer_effort")); !ok || tt.HasText("Persistent") || !tt.HasText("high") {
 				t.Fatalf("did not restore effort: %v", tt.Texts())
@@ -101,6 +101,7 @@ func TestLongTaskGeometryAcrossAdmission(t *testing.T) {
 	tt, s, ctx, _ := discussionComposer(t, false, 760)
 	ctx.LongTaskMode = new(true)
 	s.Mode = Code
+	s.Refresh(ToolbarPart)
 	label := i18n.In("en", "composer_long_task")
 	tt.Frame()
 	tt.Frame()
@@ -113,6 +114,7 @@ func TestLongTaskGeometryAcrossAdmission(t *testing.T) {
 		ctx.ActiveLongTask = stage == "admitting" || stage == "running"
 		s.Running = stage == "running"
 		s.Thinking = s.Running
+		s.Refresh(RunPart)
 		tt.Frame()
 		role := ui.RoleButton
 		if ctx.ActiveLongTask {
@@ -132,11 +134,13 @@ func TestLongTaskHintShowsOneBlocker(t *testing.T) {
 	ctx.LongTaskMode = new(false)
 	s.Mode, s.Running, ctx.Models[0].NoTools = Plan, true, true
 	var got string
-	tt := ui.NewTester(func(c *ui.Context) {
-		got = s.longTaskHint(c, ctx)
+	tt := ui.NewTester(func() {
+		c := ui.Current()
+		ui.Effect(func() { s.observe(ToolbarPart); got = s.longTaskHint(c, ctx) })
 	}, 390, 100)
 	check := func(key string) {
 		t.Helper()
+		s.Refresh(ToolbarPart)
 		tt.Frame()
 		if s.canRunLongTask(ctx, s.Chosen(ctx.Models)) && !s.Running || got != i18n.In("en", key) {
 			t.Fatalf("expected disabled hint %s, got %q", key, got)

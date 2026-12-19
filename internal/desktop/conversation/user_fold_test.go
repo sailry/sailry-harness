@@ -1,11 +1,10 @@
-//go:build !mygo1
-
 package conversation
 
 import (
 	"strings"
 	"testing"
 
+	st "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
@@ -15,10 +14,11 @@ import (
 func foldTester(text string, width int) *ui.Tester {
 	state := New()
 	turns := []Turn{{ID: "turn", User: text, InputOnly: true}}
-	tester := ui.NewTester(func(c *ui.Context) {
+	tester := ui.NewTester(func() {
+		c := ui.Current()
 		theme.Apply(c, "", theme.Light)
-		ui.Column(c).Fill().Children(func() { View(c, state, "session", turns, nil, still{}) })
-	}, width, 800)
+		ui.Column().Style(st.Size(st.Fill)).Children(func() { View(c, state, "session", turns, nil, still{}) })
+	}, float32(width), 800)
 	tester.SetLocale("en")
 	tester.SetPreferences(ui.Preferences{ReduceMotion: true})
 	tester.Frame()
@@ -129,13 +129,13 @@ func TestUserMessageFoldFollowsWidth(t *testing.T) {
 	if _, ok := foldButton(tester); ok {
 		t.Fatal("a message of a few lines offers to expand in a wide window")
 	}
-	tester.SetSize(200, 800)
+	tester.Resize(200, 800)
 	tester.Frame()
 	tester.Frame()
 	if b, ok := foldButton(tester); !ok || b.Expanded {
 		t.Fatalf("the message wrapped past five lines in a narrow pane does not fold: %+v %v", b, ok)
 	}
-	tester.SetSize(900, 800)
+	tester.Resize(900, 800)
 	tester.Frame()
 	tester.Frame()
 	if _, ok := foldButton(tester); ok {

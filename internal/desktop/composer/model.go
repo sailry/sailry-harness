@@ -1,10 +1,9 @@
-//go:build !mygo1
-
 package composer
 
 import (
 	"os"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/kit"
 	"github.com/sailry/sailry-harness/internal/desktop/viewapi"
@@ -18,8 +17,8 @@ import (
 // from the backend's data. The composer reads it and changes none of it;
 // conversation changes go to State and the backend through Actions.
 type Context struct {
-	// EntityDrop accepts native, project-scoped reference drops only.
-	EntityDrop  func(surface ui.Element) (row Reference, over bool)
+	// EntityDrop binds native, project-scoped drag handlers once at mount.
+	EntityDrop  func(surface ui.Element, over func(bool), drop func(Reference))
 	EndControls []EndControl
 	// ActiveLongTask belongs to the submitted or running turn, never to the next draft.
 	ActiveLongTask bool
@@ -427,7 +426,7 @@ type Reference struct {
 	// Badge is an optional trailing tag shown on picker rows (e.g. project name).
 	Badge string
 	// DotColor, when non-transparent, draws a status dot on picker rows and chips.
-	DotColor ui.Color
+	DotColor s.Color
 	// chipStarts holds the selected occurrences in the draft (rune offsets).
 	// Nil leaves legacy text-backed references unchanged.
 	chipStarts []int

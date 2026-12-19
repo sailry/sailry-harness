@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package desktop
 
 import (
@@ -43,7 +41,8 @@ func TestMarketPageUsesDesktop(t *testing.T) {
 		},
 	}
 	app, page := &shell.App{Settings: s}, Page()
-	tt := ui.NewTesterWith(func(c *ui.Context) {
+	tt := ui.NewTesterWith(func() {
+		c := ui.Current()
 		i18n.Bind(c, testCatalog)
 		id, name := "local-plugin", "Local Plugin"
 		if s.ManagedNode == "remote" {
@@ -52,6 +51,7 @@ func TestMarketPageUsesDesktop(t *testing.T) {
 		s.MarketPlugins = []preview.Package{{ID: id, Name: name, Source: "market_details_source_official", Installable: true}}
 		page.Render(c, app)
 	}, 900, 700, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
+	t.Cleanup(tt.Close)
 	tt.SetLocale("en")
 	tt.Frame()
 	clickButton(t, tt, "Local Plugin")
@@ -74,12 +74,15 @@ func TestMarketPageKeepsRendererStatePerWindow(t *testing.T) {
 	second.MarketKind = 1
 	window := func(s *settings.State) *ui.Tester {
 		app := &shell.App{Settings: s}
-		return ui.NewTesterWith(func(c *ui.Context) {
+		return ui.NewTesterWith(func() {
+			c := ui.Current()
 			i18n.Bind(c, testCatalog)
 			page.Render(c, app)
 		}, 900, 700, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
 	}
 	a, b := window(first), window(second)
+	t.Cleanup(a.Close)
+	t.Cleanup(b.Close)
 	a.Frame()
 	first.ShowDetails(settings.DetailPlugin, "example")
 	b.Frame()
@@ -99,10 +102,12 @@ func TestLiveSkillMarketShowsNodeSearch(t *testing.T) {
 		// The Node matched both on content the cards do not show, and ranked
 		// Zeta first.
 		s.MarketSkills = []preview.Skill{{ID: "hub/zeta", Name: "Zeta", Description: "Reads documents", Origin: "Hub"}, {ID: "hub/alpha", Name: "Alpha", Description: "Writes reports", Origin: "Hub"}}
-		tt := ui.NewTesterWith(func(c *ui.Context) {
+		tt := ui.NewTesterWith(func() {
+			c := ui.Current()
 			i18n.Bind(c, testCatalog)
-			r.render(c, s.MarketScope())
-		}, width, 1000, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
+			r.render(c, s)
+		}, float32(width), 1000, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
+		t.Cleanup(tt.Close)
 		tt.SetLocale("en")
 		tt.Frame()
 		zeta, zetaShown := tt.Find("Zeta")
@@ -116,6 +121,7 @@ func TestLiveSkillMarketShowsNodeSearch(t *testing.T) {
 		}
 		// A source failed: its cards stay with Retry.
 		s.MarketFailed = true
+		s.Refresh()
 		tt.Frame()
 		if !tt.HasText("Zeta") {
 			t.Fatalf("%v: a partial failure hid the cards read", width)
@@ -123,6 +129,7 @@ func TestLiveSkillMarketShowsNodeSearch(t *testing.T) {
 		clickButton(t, tt, retry)
 		// Every source failed: the failure, not an empty search, with Retry.
 		s.MarketSkills, s.MarketMore = nil, false
+		s.Refresh()
 		tt.Frame()
 		if !tt.HasText(testCatalog.In("en", "skill_catalog_load_failed")) || tt.HasText(testCatalog.In("en", "skills_no_matches")) {
 			t.Fatalf("%v: a failed search reads as no matches: %q", width, tt.Texts())
@@ -135,6 +142,7 @@ func TestLiveSkillMarketShowsNodeSearch(t *testing.T) {
 			t.Fatalf("%v: actions ran %q", width, calls)
 		}
 		s.MarketFailed = false
+		s.Refresh()
 		tt.Frame()
 		if !tt.HasText(testCatalog.In("en", "skills_no_matches")) {
 			t.Fatalf("%v: an empty search does not say so: %q", width, tt.Texts())
@@ -164,16 +172,18 @@ func TestSkillMarketPagesAtScrollEnd(t *testing.T) {
 		pictures[address] = true
 		return nil
 	}
-	tt := ui.NewTesterWith(func(c *ui.Context) {
+	tt := ui.NewTesterWith(func() {
+		c := ui.Current()
 		i18n.Bind(c, testCatalog)
-		r.render(c, s.MarketScope())
+		r.render(c, s)
 	}, 900, 600, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true, ReduceTransparency: true}})
+	t.Cleanup(tt.Close)
 	tt.SetLocale("en")
 	tt.Advance(time.Second)
 	if !pictures["Skill 00"] || pictures["Skill 25"] {
 		t.Fatalf("initial picture requests cover the wrong cards: %v", pictures)
 	}
-	if calls != 0 || r.scroll.MaxY <= 320 {
+	if calls != 0 || r.scroll.MaxY() <= 320 {
 		t.Fatalf("near-end load before scrolling: %d requests, scroll %+v", calls, r.scroll)
 	}
 	more := testCatalog.In("en", "market_load_more")
@@ -181,13 +191,13 @@ func TestSkillMarketPagesAtScrollEnd(t *testing.T) {
 		t.Fatal("skill market still has a Load more button")
 	}
 	search := testCatalog.In("en", "market_search_skills")
-	field, found := tt.Access(search)
+	field, found := tt.AccessByRole(ui.RoleTextField, search)
 	if !found || slices.Contains(tt.Texts(), testCatalog.In("en", "market_title")) {
 		t.Fatalf("missing search field or repeated market heading: %q", tt.Texts())
 	}
-	tt.Scroll(450, 400, 0, 10_000)
+	tt.Scroll(ui.Point{X: 450, Y: 400}, 0, 10_000)
 	tt.Advance(time.Second)
-	if now, ok := tt.Access(search); !ok || now.Bounds != field.Bounds || now.Offscreen {
+	if now, ok := tt.AccessByRole(ui.RoleTextField, search); !ok || now.Bounds != field.Bounds || now.Offscreen {
 		t.Fatalf("market toolbar scrolled out of position: %+v -> %+v", field, now)
 	}
 	if !pictures["Skill 25"] {
@@ -202,13 +212,14 @@ func TestSkillMarketPagesAtScrollEnd(t *testing.T) {
 	}
 	s.MarketPaging, s.MarketPagingFailed = false, true
 	s.SetBusy(settings.BusyMarket, false)
+	s.Refresh()
 	tt.Frame()
 	tt.Advance(time.Second)
 	if calls != 1 || !tt.HasText("Skill 25") {
 		t.Fatalf("failed page retried automatically or hid existing cards: %d requests", calls)
 	}
 	// The shorter idle footer may leave the retry below the current view.
-	tt.Scroll(450, 400, 0, 10_000)
+	tt.Scroll(ui.Point{X: 450, Y: 400}, 0, 10_000)
 	clickButton(t, tt, testCatalog.In("en", "settings_retry"))
 	if calls != 2 {
 		t.Fatalf("page retry left %d requests", calls)
@@ -216,6 +227,7 @@ func TestSkillMarketPagesAtScrollEnd(t *testing.T) {
 	s.MarketPaging, s.MarketMore = false, false
 	s.SetBusy(settings.BusyMarket, false)
 	s.MarketSkills = append(s.MarketSkills, preview.Skill{ID: "last", Name: "Last skill"})
+	s.Refresh()
 	tt.Frame()
 	tt.Advance(time.Second)
 	if _, ok := tt.AccessByRole(ui.RoleProgress, mark); ok || calls != 2 {
@@ -231,10 +243,12 @@ func TestSkillMarketContinuesAnEmptyPage(t *testing.T) {
 		s.MarketPaging = true
 		s.SetBusy(settings.BusyMarket, true)
 	}}
-	tt := ui.NewTesterWith(func(c *ui.Context) {
+	tt := ui.NewTesterWith(func() {
+		c := ui.Current()
 		i18n.Bind(c, testCatalog)
-		r.render(c, s.MarketScope())
+		r.render(c, s)
 	}, 900, 600, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true, ReduceTransparency: true}})
+	t.Cleanup(tt.Close)
 	tt.SetLocale("en")
 	tt.Frame()
 	tt.Advance(time.Second)
@@ -260,10 +274,12 @@ func TestThemeMarketHasNoHostLabel(t *testing.T) {
 	s.PackageActions = &settings.PackageActions{Theme: func(id string) { installed = id }}
 	r := &renderer{}
 	s.MarketKind, s.MarketLoad = 2, preview.Fetch{Loaded: true}
-	tt := ui.NewTesterWith(func(c *ui.Context) {
+	tt := ui.NewTesterWith(func() {
+		c := ui.Current()
 		i18n.Bind(c, testCatalog)
-		r.render(c, s.MarketScope())
+		r.render(c, s)
 	}, 900, 600, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
+	t.Cleanup(tt.Close)
 	tt.SetLocale("en")
 	tt.Frame()
 	_, hasSelector := tt.AccessByRole(ui.RoleMenuButton, testCatalog.In("en", "project_host"))
@@ -292,14 +308,18 @@ func TestSkillMarketInstalledAndDetails(t *testing.T) {
 		MarketSkill: func(id string) { installed = id },
 		LoadDetails: func(kind settings.DetailKind, id string, done func(string, string)) { done("", "") },
 	}
-	tt := ui.NewTesterWith(func(c *ui.Context) {
+	tt := ui.NewTesterWith(func() {
+		c := ui.Current()
 		i18n.Bind(c, testCatalog)
-		if s.Details != nil {
-			settings.DetailsPanel(c, s)
-			return
-		}
-		r.render(c, s.MarketScope())
+		ui.DynamicOn(func() bool { settings.Title(c, s); return s.Details != nil }, func(details bool) {
+			if details {
+				settings.DetailsPanel(c, s)
+			} else {
+				r.render(c, s)
+			}
+		})
 	}, 1040, 640, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
+	t.Cleanup(tt.Close)
 	tt.SetLocale("en")
 	tt.Frame()
 	clickButton(t, tt, testCatalog.In("en", "market_install"))
@@ -310,6 +330,7 @@ func TestSkillMarketInstalledAndDetails(t *testing.T) {
 	var pages int
 	s.MarketMore = true
 	s.PackageActions.MoreMarket = func() { pages++ }
+	s.Refresh()
 	tt.Frame()
 	tt.Advance(time.Second)
 	if pages != 0 {
@@ -334,15 +355,20 @@ func TestMarketSearchShortcut(t *testing.T) {
 	s := settings.New()
 	r := &renderer{}
 	s.MarketLoad = preview.Fetch{Loaded: true}
-	tt := ui.NewTesterWith(func(c *ui.Context) {
+	tt := ui.NewTesterWith(func() {
+		c := ui.Current()
 		i18n.Bind(c, testCatalog)
-		r.render(c, s.MarketScope())
+		r.render(c, s)
 	}, 1200, 660, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
+	t.Cleanup(tt.Close)
 	tt.SetLocale("en")
 	tt.Frame()
 	tt.Key(0, ui.KeySlash)
 	tt.Frame()
-	tt.Type("jira")
+	tt.Type("ji")
+	s.Refresh()
+	tt.Frame()
+	tt.Type("ra")
 	tt.Frame()
 	if s.MarketQuery != "jira" {
 		t.Fatalf("search shortcut did not focus the query: %q", s.MarketQuery)
@@ -355,10 +381,12 @@ func TestPreviewSkillMarketFiltersLocally(t *testing.T) {
 	s.MarketKind, s.MarketQuery, s.MarketLoad = 1, "pdf", preview.Fetch{Loaded: true}
 	s.MarketSkills = []preview.Skill{{ID: "a", Name: "PDF tools", Origin: "skills.sh/hub"}, {ID: "b", Name: "Zeta", Description: "Reads documents", Origin: "skills.sh/hub"}}
 	s.MarketMore, s.MarketFailed = true, true
-	tt := ui.NewTesterWith(func(c *ui.Context) {
+	tt := ui.NewTesterWith(func() {
+		c := ui.Current()
 		i18n.Bind(c, testCatalog)
-		r.render(c, s.MarketScope())
+		r.render(c, s)
 	}, 900, 1000, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
+	t.Cleanup(tt.Close)
 	tt.SetLocale("en")
 	tt.Frame()
 	if !tt.HasText("PDF tools") || tt.HasText("Zeta") {
@@ -375,16 +403,18 @@ func TestMarketBannerAboveToolbar(t *testing.T) {
 	s := settings.New()
 	s.MarketLoad = preview.Fetch{Loaded: true}
 	r := &renderer{}
-	tt := ui.NewTesterWith(func(c *ui.Context) {
+	tt := ui.NewTesterWith(func() {
+		c := ui.Current()
 		i18n.Bind(c, testCatalog)
-		r.render(c, s.MarketScope())
+		r.render(c, s)
 	}, 1540, 780, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+	t.Cleanup(tt.Close)
 	tt.SetLocale("en")
 	tt.Frame()
 	tt.Frame()
 	title, found := tt.Find(testCatalog.In("en", "market_discover_plugins"))
 	search := testCatalog.In("en", "market_search_plugins")
-	field, ok := tt.Access(search)
+	field, ok := tt.AccessByRole(ui.RoleTextField, search)
 	if !found || !ok || title.Y+title.H >= field.Bounds.Y {
 		t.Fatalf("expected banner above search: %v, %v", title, field.Bounds)
 	}
@@ -392,8 +422,9 @@ func TestMarketBannerAboveToolbar(t *testing.T) {
 		t.Fatalf("no room for four cards on a wide screen: %v", r.width)
 	}
 	s.MarketQuery = "jira"
+	s.Refresh()
 	tt.Frame()
-	if after, ok := tt.Access(search); !ok || after.Bounds.Y != field.Bounds.Y {
+	if after, ok := tt.AccessByRole(ui.RoleTextField, search); !ok || after.Bounds.Y != field.Bounds.Y {
 		t.Fatalf("typing moved search: %v -> %v", field.Bounds, after.Bounds)
 	}
 }
@@ -403,17 +434,20 @@ func TestMarketToolbarAlignment(t *testing.T) {
 		s := settings.New()
 		r := &renderer{}
 		s.MarketKind, s.MarketLoad = 1, preview.Fetch{Loaded: true}
-		tt := ui.NewTesterWith(func(c *ui.Context) {
+		tt := ui.NewTesterWith(func() {
+			c := ui.Current()
 			i18n.Bind(c, testCatalog)
-			r.render(c, s.MarketScope())
-		}, width, 480, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
+			r.render(c, s)
+		}, float32(width), 480, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
+		t.Cleanup(tt.Close)
 		tt.SetLocale("zh-CN")
 		for _, q := range []string{"", "pdf"} {
 			s.MarketQuery = q
+			s.Refresh()
 			tt.Frame()
 			tt.Frame()
 			label := func(key string) string { return testCatalog.In("zh-CN", key) }
-			search, found := tt.Access(label("market_search_skills"))
+			search, found := tt.AccessByRole(ui.RoleTextField, label("market_search_skills"))
 			source, ok := tt.AccessByRole(ui.RoleMenuButton, label("market_details_source"))
 			// SearchField exposes its inner text editor to accessibility.
 			offset := search.Bounds.Y + search.Bounds.H/2 - (source.Bounds.Y + source.Bounds.H/2)
@@ -428,10 +462,12 @@ func TestSkillMarketSourceSelector(t *testing.T) {
 	s := settings.New()
 	r := &renderer{}
 	s.MarketKind, s.MarketLoad = 0, preview.Fetch{Loaded: true}
-	tt := ui.NewTesterWith(func(c *ui.Context) {
+	tt := ui.NewTesterWith(func() {
+		c := ui.Current()
 		i18n.Bind(c, testCatalog)
-		r.render(c, s.MarketScope())
+		r.render(c, s)
 	}, 640, 1000, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
+	t.Cleanup(tt.Close)
 	tt.SetLocale("en")
 	tt.Frame()
 	label := func(key string) string { return testCatalog.In("en", key) }
@@ -442,6 +478,7 @@ func TestSkillMarketSourceSelector(t *testing.T) {
 
 	// English defaults to skills.sh.
 	s.MarketKind = 1
+	s.Refresh()
 	tt.Frame()
 	if !tt.HasText("changelog") || tt.HasText("pr-describe") {
 		t.Fatalf("english default skill source should show skills.sh catalog: %q", tt.Texts())
@@ -457,7 +494,7 @@ func TestSkillMarketSourceSelector(t *testing.T) {
 	// Switch back to English and verify manual selection between the 2 configured skill sources.
 	tt.SetLocale("en")
 	tt.Frame()
-	search, found := tt.Access(label("market_search_skills"))
+	search, found := tt.AccessByRole(ui.RoleTextField, label("market_search_skills"))
 	if !found {
 		t.Fatal("no search field in the skills market")
 	}
@@ -477,7 +514,7 @@ func TestSkillMarketSourceSelector(t *testing.T) {
 			search.Bounds.Y+search.Bounds.H <= source.Bounds.Y || int(source.Bounds.X+source.Bounds.W) > 640 {
 			t.Fatalf("source selector is not beside the search field: search=%+v source=%+v", search.Bounds, source.Bounds)
 		}
-		tt.ClickAt(source.Bounds.X+source.Bounds.W/2, source.Bounds.Y+source.Bounds.H/2)
+		tt.ClickAt(ui.Point{X: source.Bounds.X + source.Bounds.W/2, Y: source.Bounds.Y + source.Bounds.H/2})
 		tt.Frame()
 		tt.Advance(time.Second)
 		var names []string
@@ -494,7 +531,7 @@ func TestSkillMarketSourceSelector(t *testing.T) {
 		if !slices.Equal(names, []string{"SkillHub", "skills.sh"}) {
 			t.Fatalf("skill source choices: %q", names)
 		}
-		tt.ClickAt(choice.Bounds.X+choice.Bounds.W/2, choice.Bounds.Y+choice.Bounds.H/2)
+		tt.ClickAt(ui.Point{X: choice.Bounds.X + choice.Bounds.W/2, Y: choice.Bounds.Y + choice.Bounds.H/2})
 		tt.Frame()
 		tt.Advance(time.Second)
 		if !tt.HasText(want.shown) || tt.HasText(want.hidden) {
@@ -538,14 +575,18 @@ func TestMarketBotsTabAndDetails(t *testing.T) {
 		},
 	}
 	r := &renderer{}
-	tt := ui.NewTesterWith(func(c *ui.Context) {
+	tt := ui.NewTesterWith(func() {
+		c := ui.Current()
 		i18n.Bind(c, testCatalog)
-		if s.Details != nil {
-			settings.DetailsPanel(c, s)
-			return
-		}
-		r.render(c, s.MarketScope())
+		ui.DynamicOn(func() bool { settings.Title(c, s); return s.Details != nil }, func(details bool) {
+			if details {
+				settings.DetailsPanel(c, s)
+			} else {
+				r.render(c, s)
+			}
+		})
 	}, 960, 720, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
+	t.Cleanup(tt.Close)
 	tt.SetLocale("en")
 	tt.Frame()
 
@@ -582,10 +623,12 @@ func TestMarketDynamicCategoriesForBotsAndPlugins(t *testing.T) {
 		{ID: "office-bot", Version: "1.0.0", Category: "office", Name: "Office Bot", Description: "Slides and sheets."},
 	}
 	rb := &renderer{}
-	tb := ui.NewTesterWith(func(c *ui.Context) {
+	tb := ui.NewTesterWith(func() {
+		c := ui.Current()
 		i18n.Bind(c, testCatalog)
-		rb.render(c, sb.MarketScope())
+		rb.render(c, sb)
 	}, 960, 720, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
+	t.Cleanup(tb.Close)
 	tb.SetLocale("zh-CN")
 	tb.Frame()
 	openCategory(t, tb, "zh-CN")
@@ -609,10 +652,12 @@ func TestMarketDynamicCategoriesForBotsAndPlugins(t *testing.T) {
 		{ID: "growth-kit", Name: "Growth Kit", Description: "Marketing tools", Category: "market_category_marketing", Source: "market_details_source_official", Installable: true},
 	}
 	rp := &renderer{}
-	tp := ui.NewTesterWith(func(c *ui.Context) {
+	tp := ui.NewTesterWith(func() {
+		c := ui.Current()
 		i18n.Bind(c, testCatalog)
-		rp.render(c, sp.MarketScope())
+		rp.render(c, sp)
 	}, 960, 720, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
+	t.Cleanup(tp.Close)
 	tp.SetLocale("en")
 	tp.Frame()
 	openCategory(t, tp, "en")
@@ -635,7 +680,7 @@ func openCategory(t *testing.T, tt *ui.Tester, locale string) {
 	if !ok {
 		t.Fatalf("no category selector: %q", tt.Texts())
 	}
-	tt.ClickAt(b.Bounds.X+b.Bounds.W/2, b.Bounds.Y+b.Bounds.H/2)
+	tt.ClickAt(ui.Point{X: b.Bounds.X + b.Bounds.W/2, Y: b.Bounds.Y + b.Bounds.H/2})
 	tt.Frame()
 	tt.Advance(time.Second)
 }
@@ -646,7 +691,7 @@ func pickCategory(t *testing.T, tt *ui.Tester, label string) {
 		switch item.Role {
 		case ui.RoleMenuItem, ui.RoleMenuItemRadio, ui.RoleMenuItemCheckBox:
 			if item.Name == label {
-				tt.ClickAt(item.Bounds.X+item.Bounds.W/2, item.Bounds.Y+item.Bounds.H/2)
+				tt.ClickAt(ui.Point{X: item.Bounds.X + item.Bounds.W/2, Y: item.Bounds.Y + item.Bounds.H/2})
 				tt.Frame()
 				tt.Advance(time.Second)
 				return
@@ -662,7 +707,7 @@ func clickButton(t *testing.T, tt *ui.Tester, name string) {
 	if !found || b.Disabled {
 		t.Fatalf("no enabled %q button: %q", name, tt.Texts())
 	}
-	tt.ClickAt(b.Bounds.X+b.Bounds.W/2, b.Bounds.Y+b.Bounds.H/2)
+	tt.ClickAt(ui.Point{X: b.Bounds.X + b.Bounds.W/2, Y: b.Bounds.Y + b.Bounds.H/2})
 	tt.Frame()
 }
 
@@ -745,10 +790,12 @@ func TestThemePreviewImageFetchLimitsAndRetry(t *testing.T) {
 		},
 	}
 	r := &renderer{}
-	tt := ui.NewTesterWith(func(c *ui.Context) {
+	tt := ui.NewTesterWith(func() {
+		c := ui.Current()
 		i18n.Bind(c, testCatalog)
-		r.render(c, s.MarketScope())
+		r.render(c, s)
 	}, 960, 720, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
+	t.Cleanup(tt.Close)
 	tt.SetLocale("en")
 	tt.Frame()
 	tt.Frame()

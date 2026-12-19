@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package conversation
 
 import (
@@ -11,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	st "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/kit"
@@ -50,12 +49,13 @@ func testUsageSize(t *testing.T) {
 		for _, compact := range []bool{false, true} {
 			var want float32
 			open := false
-			tt := ui.NewTester(func(c *ui.Context) {
+			tt := ui.NewTester(func() {
+				c := ui.Current()
 				theme.Apply(c, "", theme.Light)
 				kit.SetPreferences(c, kit.Preferences{MessageTextSize: size})
-				want, _ = c.MeasureText(0, ui.Span{Text: value, Size: 14})
-				ui.Column(c).Fill().AlignItems(ui.End).Padding(40).Children(func() {
-					ui.Spacer(c)
+				want = c.ShapeText(value, st.Of(st.FontSize(14)), 0).Width
+				ui.Column().Style(st.Size(st.Fill), st.Align(st.End), st.Padding(40)).Children(func() {
+					ui.Spacer()
 					UsageBar(c, nil, figures, compact, &open)
 				})
 			}, 600, 400)
@@ -65,7 +65,7 @@ func testUsageSize(t *testing.T) {
 			if !ok || math.Abs(float64(figure.W-want)) > 1 {
 				t.Fatalf("size %d, compact %v: the figure is %v wide, its text %v at 14: %q", size, compact, figure.W, want, tt.Texts())
 			}
-			tt.Move(figure.X+figure.W/2, figure.Y+figure.H/2)
+			tt.MoveTo(ui.Point{X: figure.X + figure.W/2, Y: figure.Y + figure.H/2})
 			tt.Advance(time.Second)
 			tt.Frame()
 			tt.Advance(time.Second)
@@ -136,12 +136,13 @@ func testTextSize(t *testing.T) {
 			{Kind: ToolsBlock, Calls: []Call{{ID: "b", Name: "read", Label: second, Icon: "file-text", Output: &Output{Text: "ok"}}}},
 		}}}}
 		var userWidth, labelWidth float32
-		tt := ui.NewTester(func(c *ui.Context) {
+		tt := ui.NewTester(func() {
+			c := ui.Current()
 			theme.Apply(c, "", theme.Light)
 			kit.SetPreferences(c, kit.Preferences{MessageTextSize: uint8(size)})
-			userWidth, _ = c.MeasureText(0, ui.Span{Text: user, Size: size})
-			labelWidth, _ = c.MeasureText(0, ui.Span{Text: first, Size: size})
-			ui.Column(c).Fill().Background(theme.Of(c).Background).Children(func() { View(c, s, "session", turns, nil, still{}) })
+			userWidth = c.ShapeText(user, st.Of(st.FontSize(size)), 0).Width
+			labelWidth = c.ShapeText(first, st.Of(st.FontSize(size)), 0).Width
+			ui.Column().Style(st.Size(st.Fill), st.Background(theme.Of(c).Background)).Children(func() { View(c, s, "session", turns, nil, still{}) })
 		}, 900, 600)
 		tt.SetLocale("en")
 		tt.SetScale(scale)
@@ -248,7 +249,8 @@ func testDisclosures(t *testing.T) {
 		{Kind: ToolsBlock, Calls: []Call{{ID: "call", Name: "shell", Label: "Run the checks", Output: &Output{Text: "all passed"}}}},
 		{Kind: ReasoningBlock, Text: "Next"},
 	}}}}
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		theme.Apply(c, "", theme.Light)
 		View(c, s, "session", turns, nil, still{})
 	}, 900, 600)
@@ -358,7 +360,7 @@ func testRowColor(t *testing.T) {
 		for _, row := range []struct {
 			name        string
 			call        Call
-			want, hover ui.Color
+			want, hover st.Color
 		}{
 			{"settled", Call{}, p.SecondaryInk(), p.HeadingInk()},
 			{"running", Call{Running: true}, p.SecondaryInk(), p.HeadingInk()},
@@ -411,10 +413,11 @@ func testBackground(t *testing.T) {
 				blocks = append(blocks, Block{Kind: ToolsBlock, Calls: []Call{call}})
 			}
 			turns := []Turn{{ID: "turn", User: "Go", Reply: Reply{Status: Completed, Blocks: append(blocks, Block{Kind: TextBlock, Text: "Done"})}}}
-			tt := ui.NewTester(func(c *ui.Context) {
+			tt := ui.NewTester(func() {
+				c := ui.Current()
 				theme.Apply(c, "", theme.Light)
 				kit.SetPreferences(c, kit.Preferences{MessageTextSize: uint8(size)})
-				ui.Column(c).Fill().Background(theme.Of(c).Background).Children(func() { View(c, s, "session", turns, nil, still{}) })
+				ui.Column().Style(st.Size(st.Fill), st.Background(theme.Of(c).Background)).Children(func() { View(c, s, "session", turns, nil, still{}) })
 			}, 900, 700)
 			tt.SetLocale(lang)
 			tt.Frame()

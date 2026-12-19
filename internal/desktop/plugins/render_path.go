@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package plugins
 
 import (
@@ -84,7 +82,7 @@ func (mounted *Mounted) renderPath(context *ui.Context, element *NativeElement, 
 	color = color.Alpha(runtimeFloat(properties["opacity"]))
 	width := runtimeFloat(properties["width"])
 	fill := runtimeBool(properties["fill"])
-	return ui.Box(context).Draw(func(painter *ui.Painter, bounds ui.Rect) {
+	return ui.Box().Draw(func(painter *ui.Painter, bounds ui.Rect) {
 		vector := &ui.Path{}
 		for _, command := range commands {
 			values := make([]float32, len(command.arguments))

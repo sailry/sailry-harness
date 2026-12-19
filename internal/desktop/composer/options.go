@@ -1,11 +1,11 @@
-//go:build !mygo1
-
 package composer
 
 import (
 	"fmt"
 	"hash/fnv"
+	"slices"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/icons"
@@ -29,7 +29,7 @@ const (
 // Modes are the modes' copy, icons and tints, in the menu's order: Code
 // neutral, Plan blue, Flagship violet.
 var Modes = []choice{
-	{"composer_mode_code", "composer_mode_code_description", icons.Code, [2]ui.Color{}},
+	{"composer_mode_code", "composer_mode_code_description", icons.Code, [2]style.Color{}},
 	{"composer_mode_plan", "composer_mode_plan_description", icons.ListChecks, theme.Tints[0]},
 	{"composer_mode_flagship", "composer_mode_flagship_description", icons.Users, theme.Tints[1]},
 }
@@ -47,7 +47,7 @@ const (
 // Permissions are the permission modes' copy, icons and tints: asking
 // neutral, smart blue, project access teal, full access amber.
 var Permissions = []choice{
-	{"composer_permission_ask", "composer_permission_ask_description", icons.ShieldQuestion, [2]ui.Color{}},
+	{"composer_permission_ask", "composer_permission_ask_description", icons.ShieldQuestion, [2]style.Color{}},
 	{"composer_permission_smart", "composer_permission_smart_description", icons.ShieldCheck, theme.Tints[0]},
 	{"composer_permission_project", "composer_permission_project_description", icons.Shield, theme.Tints[2]},
 	{"composer_permission_full", "composer_permission_full_description", icons.ShieldAlert, theme.Tints[3]},
@@ -81,14 +81,14 @@ func (s *State) effectivePermission() Permission {
 type choice struct {
 	label, description string
 	icon               *ui.SVG
-	tint               [2]ui.Color
+	tint               [2]style.Color
 }
 
 // modeTint is the tint of a package's mode, which declares none: one of the
 // colored theme.Tints (the last is the neutral gray, the built-in Code
 // mode's) by the FNV hash of the mode's key, as kit.Tint chooses an emblem's,
 // so a mode keeps its color and the packages' modes tell apart.
-func modeTint(key string) [2]ui.Color {
+func modeTint(key string) [2]style.Color {
 	h := fnv.New32a()
 	h.Write([]byte(key))
 	return theme.Tints[h.Sum32()%uint32(len(theme.Tints)-1)]
@@ -96,7 +96,7 @@ func modeTint(key string) [2]ui.Color {
 
 // subtle is Kit's Subtle trigger (crate::theme::subtle_button) with icon
 // before its label in color.
-func subtle(c *ui.Context, b ui.Element, icon *ui.SVG, label string, color ui.Color) ui.Element {
+func subtle(c *ui.Context, b ui.Element, icon *ui.SVG, label string, color style.Color) ui.Element {
 	return kit.Subtle(c, b, kit.SubtleProps{Text: label, Icon: icon, Color: color})
 }
 
@@ -149,6 +149,7 @@ func (ctx *Context) modeHidden() bool { return ctx.DiscussionOnly || ctx.HideMod
 // selectMode chooses a built-in mode, which ends a package's.
 func (s *State) selectMode(ctx *Context, m Mode) {
 	s.Mode = m
+	s.Refresh(ToolbarPart)
 	if ctx.SelectMode != nil {
 		ctx.SelectMode(modeKeys[m])
 	}
@@ -177,6 +178,7 @@ func (s *State) cycleMode(ctx *Context) {
 		return
 	}
 	ctx.SelectMode(plugins[next-len(Modes)].Key)
+	s.Refresh(ToolbarPart)
 }
 
 // modeMenu is a pure icon button opening a menu of the modes as Kit's choice
@@ -187,15 +189,13 @@ func (s *State) modeMenu(c *ui.Context, ctx *Context) {
 	icon, label := s.modeLook(c, ctx)
 	active := activeMode(ctx)
 	id := s.menuID("mode")
-	kit.MenuButton(c.Key("mode"), id, func(b ui.Element) {
-		btn := kit.GhostLook(c, b.Disabled(ctx.Readonly), kit.MenuOpen(c, id)).
-			Label(label).Size(32, 32).Radius(16).TextColor(theme.Of(c).Foreground).Shrink(0).
-			Children(func() { ui.Icon(c, icon).FontSize(16) })
+	kit.MenuButton(c, id, func(b ui.Element) {
+		b.Key("mode")
+		btn := kit.GhostLook(c, b.Disabled(ctx.Readonly), false).Label(label).Style(style.Size(32), style.Radius(16), style.TextColor(theme.Of(c).Foreground), style.Shrink(0), style.When(func() bool { return kit.MenuOpen(c, id) }, style.Background(theme.Of(c).Active))).Children(func() { ui.Icon(icon).Style(style.FontSize(16)) })
 		kit.Tooltip(c, btn, label)
 	}, func(menu *kit.Menu) {
 		for i, m := range Modes {
-			if menu.Item(i18n.T(c, m.label)).Description(i18n.T(c, m.description)).Icon(m.icon).Tint(m.tint).
-				Checked(active == nil && Mode(i) == s.Mode).Chosen() {
+			if menu.Item(i18n.T(c, m.label)).Description(i18n.T(c, m.description)).Icon(m.icon).Tint(m.tint).Checked(active == nil && Mode(i) == s.Mode).Chosen() {
 				s.selectMode(ctx, Mode(i))
 			}
 		}
@@ -210,9 +210,10 @@ func (s *State) modeMenu(c *ui.Context, ctx *Context) {
 			}
 			if item.Chosen() {
 				ctx.SelectMode(m.Key)
+				s.Refresh(ToolbarPart)
 			}
 		}
-	}, kit.MenuOptions{At: ui.AnchorTopStart, Self: ui.AnchorBottomStart, CheckRight: true})
+	}, kit.MenuOptions{At: style.AnchorTopStart, Self: style.AnchorBottomStart, CheckRight: true})
 }
 
 // permissionMenu is a pure icon button (warning color for full access) over a
@@ -223,30 +224,29 @@ func (s *State) permissionMenu(c *ui.Context, ctx *Context) {
 	m := Permissions[active]
 	label := i18n.T(c, m.label)
 	id := s.menuID("permission")
-	kit.MenuButton(c.Key("permission"), id, func(b ui.Element) {
-		btn := kit.GhostLook(c, b.Disabled(ctx.Readonly), kit.MenuOpen(c, id)).
-			Label(label).Size(32, 32).Radius(16).TextColor(permissionColor(theme.Of(c), active)).Shrink(0).
-			Children(func() { ui.Icon(c, m.icon).FontSize(16) })
+	kit.MenuButton(c, id, func(b ui.Element) {
+		b.Key("permission")
+		btn := kit.GhostLook(c, b.Disabled(ctx.Readonly), false).Label(label).Style(style.Size(32), style.Radius(16), style.TextColor(permissionColor(theme.Of(c), active)), style.Shrink(0), style.When(func() bool { return kit.MenuOpen(c, id) }, style.Background(theme.Of(c).Active))).Children(func() { ui.Icon(m.icon).Style(style.FontSize(16)) })
 		kit.Tooltip(c, btn, label)
 	}, func(menu *kit.Menu) {
 		for _, perm := range s.allowedPermissions() {
 			choice := Permissions[perm]
-			item := menu.Item(i18n.T(c, choice.label)).Description(i18n.T(c, choice.description)).Icon(choice.icon).Tint(choice.tint).
-				Checked(perm == active)
+			item := menu.Item(i18n.T(c, choice.label)).Description(i18n.T(c, choice.description)).Icon(choice.icon).Tint(choice.tint).Checked(perm == active)
 			if perm == FullAccess {
 				item.Warning()
 			}
 			if item.Chosen() {
 				s.Permission = perm
+				s.Refresh(ToolbarPart)
 			}
 		}
-	}, kit.MenuOptions{At: ui.AnchorTopStart, Self: ui.AnchorBottomStart, CheckRight: true})
+	}, kit.MenuOptions{At: style.AnchorTopStart, Self: style.AnchorBottomStart, CheckRight: true})
 }
 
 // permissionColor is the permission control's color: the warning color for
 // a permission that changes files without asking. The danger color stays
 // for errors and destructive actions.
-func permissionColor(p *theme.Palette, m Permission) ui.Color {
+func permissionColor(p *theme.Palette, m Permission) style.Color {
 	// Only full access carries the warning, on the trigger as in the menu.
 	if m == FullAccess {
 		return p.Warning
@@ -266,6 +266,7 @@ func (s *State) project(ctx *Context) *Project {
 
 func (s *State) OpenProjectPicker() {
 	s.projectPicker = true
+	s.Refresh(LocationPart, ToolbarPart)
 }
 
 // controlForm is where a location control shows (contributions Form): on
@@ -283,12 +284,11 @@ const (
 // label 4 apart, at most 192 wide; caret adds a menu's caret. The packages'
 // context controls wear it too.
 func ContextButton(c *ui.Context, b ui.Element, icon *ui.SVG, label string, selected, caret bool) ui.Element {
-	return kit.GhostLook(c, b, selected).Label(label).Height(24).PaddingX(8).Gap(4).Radius(12).MaxWidth(192).MinWidth(0).Shrink(1).
-		TextColor(theme.Of(c).MutedForeground).Children(func() {
-		ui.Icon(c, icon).FontSize(14).Shrink(0)
-		kit.Level(c, ui.Text(c, label).FontSize(kit.RowFont).SingleLine().Shrink(1).MinWidth(0), 14, label)
+	return kit.GhostLook(c, b, selected).Label(label).Style(style.Height(24), style.PaddingX(8), style.Gap(4), style.Radius(12), style.MaxWidth(192), style.MinWidth(0), style.Shrink(1), style.TextColor(theme.Of(c).MutedForeground)).Children(func() {
+		ui.Icon(icon).Style(style.FontSize(14), style.Shrink(0))
+		kit.Level(c, ui.Text(label).Style(style.FontSize(kit.RowFont), style.SingleLine(true), style.Shrink(1), style.MinWidth(0)), 14, label)
 		if caret {
-			ui.Icon(c, icons.ChevronDown).FontSize(12).Shrink(0)
+			ui.Icon(icons.ChevronDown).Style(style.FontSize(12), style.Shrink(0))
 		}
 	})
 }
@@ -297,10 +297,9 @@ func ContextButton(c *ui.Context, b ui.Element, icon *ui.SVG, label string, sele
 // icon and label without its button, as an admitted session shows where it
 // runs.
 func ContextLabel(c *ui.Context, icon *ui.SVG, label string) ui.Element {
-	return ui.Row(c).Height(24).PaddingX(8).Gap(4).MaxWidth(192).MinWidth(0).Shrink(1).AlignItems(ui.Center).
-		TextColor(theme.Of(c).MutedForeground).Children(func() {
-		ui.Icon(c, icon).FontSize(14).Shrink(0)
-		kit.Level(c, ui.Text(c, label).FontSize(kit.RowFont).SingleLine().Shrink(1).MinWidth(0), 14, label)
+	return ui.Row().Style(style.Height(24), style.PaddingX(8), style.Gap(4), style.MaxWidth(192), style.MinWidth(0), style.Shrink(1), style.Align(style.Center), style.TextColor(theme.Of(c).MutedForeground)).Children(func() {
+		ui.Icon(icon).Style(style.FontSize(14), style.Shrink(0))
+		kit.Level(c, ui.Text(label).Style(style.FontSize(kit.RowFont), style.SingleLine(true), style.Shrink(1), style.MinWidth(0)), 14, label)
 	})
 }
 
@@ -332,6 +331,7 @@ func (s *State) chooseLocation(ctx *Context, host, project, worktree string) {
 		s.Features, s.Effort = map[string]string{}, 2
 	}
 	s.Project, s.Worktree = project, worktree
+	s.Refresh(LocationPart, ToolbarPart)
 }
 
 // projectButton locates a draft. Every project supplies its own host.
@@ -343,7 +343,7 @@ func (s *State) projectButton(c *ui.Context, ctx *Context, actions Actions, form
 	locked := ctx.Readonly || ctx.LocationLocked || len(s.Attachments) > 0
 	if ctx.LocationLocked && form == toolbarForm {
 		s.projectPicker = false
-		ContextLabel(c.Key("project"), icon, label)
+		ContextLabel(c, icon, label).Key("project")
 		return
 	}
 	if s.projectPicker {
@@ -352,7 +352,8 @@ func (s *State) projectButton(c *ui.Context, ctx *Context, actions Actions, form
 			kit.OpenMenu(c, s.menuID("project"), true)
 		}
 	}
-	kit.MenuButton(c.Key("project"), s.menuID("project"), func(b ui.Element) {
+	kit.MenuButton(c, s.menuID("project"), func(b ui.Element) {
+		b.Key("project")
 		contextButton(c, b.Disabled(locked), icon, label, form)
 	}, func(m *kit.Menu) {
 		for _, pr := range ctx.Projects {
@@ -373,7 +374,7 @@ func (s *State) projectButton(c *ui.Context, ctx *Context, actions Actions, form
 		if m.Item(i18n.T(c, "project_add")).Icon(icons.Plus).Chosen() {
 			actions.AddProject()
 		}
-	}, kit.MenuOptions{At: ui.AnchorTopStart, Self: ui.AnchorBottomStart})
+	}, kit.MenuOptions{At: style.AnchorTopStart, Self: style.AnchorBottomStart})
 }
 
 // workspaceProjectButton changes only what the caller's workspace shows.
@@ -387,11 +388,13 @@ func (s *State) workspaceProjectButton(c *ui.Context, ctx *Context) {
 			break
 		}
 	}
-	kit.MenuButton(c.Key("workspace-project"), s.menuID("workspace-project"), func(b ui.Element) {
+	kit.MenuButton(c, s.menuID("workspace-project"), func(b ui.Element) {
+		b.Key("workspace-project")
 		ContextButton(c, b, icon, label, false, true)
 	}, func(m *kit.Menu) {
 		if m.Item(noProject).Icon(icons.Inbox).Checked(picker.Selected == "").Chosen() && picker.Selected != "" {
 			picker.Select("")
+			s.Refresh(LocationPart)
 		}
 		for _, project := range ctx.Projects {
 			if project.Host != picker.Node {
@@ -400,9 +403,10 @@ func (s *State) workspaceProjectButton(c *ui.Context, ctx *Context) {
 			selected := project.ID == picker.Selected
 			if m.Item(project.Name).Icon(icons.Folder).Checked(selected).Chosen() && !selected {
 				picker.Select(project.ID)
+				s.Refresh(LocationPart)
 			}
 		}
-	}, kit.MenuOptions{At: ui.AnchorTopStart, Self: ui.AnchorBottomStart})
+	}, kit.MenuOptions{At: style.AnchorTopStart, Self: style.AnchorBottomStart})
 }
 
 // hostButton sits beside the location choice for a projectless chat. A
@@ -420,10 +424,11 @@ func (s *State) hostButton(c *ui.Context, ctx *Context, form controlForm) {
 	}
 	locked := ctx.Readonly || ctx.LocationLocked || len(s.Attachments) > 0
 	if ctx.LocationLocked && form == toolbarForm {
-		kit.Tooltip(c, ContextLabel(c.Key("host"), icons.Platform(platform), label), i18n.T(c, "composer_execution_host"))
+		kit.Tooltip(c, ContextLabel(c, icons.Platform(platform), label).Key("host"), i18n.T(c, "composer_execution_host"))
 		return
 	}
-	kit.MenuButton(c.Key("host"), s.menuID("host"), func(b ui.Element) {
+	kit.MenuButton(c, s.menuID("host"), func(b ui.Element) {
+		b.Key("host")
 		button := contextButton(c, b.Disabled(locked), icons.Platform(platform), label, form)
 		kit.Tooltip(c, button, i18n.T(c, "composer_execution_host"))
 	}, func(m *kit.Menu) {
@@ -433,7 +438,7 @@ func (s *State) hostButton(c *ui.Context, ctx *Context, form controlForm) {
 				s.chooseLocation(ctx, host.ID, "", "")
 			}
 		}
-	}, kit.MenuOptions{At: ui.AnchorTopStart, Self: ui.AnchorBottomStart})
+	}, kit.MenuOptions{At: style.AnchorTopStart, Self: style.AnchorBottomStart})
 }
 
 // branchLabel is the worktree's branch as the inspection reads it: the
@@ -455,33 +460,57 @@ func branchLabel(c *ui.Context, ctx *Context, worktree string) string {
 // yet inspected have none, and where a package's context control chooses the
 // branch (Context.PackageBranch) that one shows instead.
 func (s *State) worktreeMenu(c *ui.Context, ctx *Context, actions Actions, form controlForm) {
-	pr := s.project(ctx)
-	if pr == nil || ctx.Repository.Kind != Git || ctx.PackageBranch {
-		return
+	// The trigger owns its popup. A new projection with the same location
+	// must leave it mounted; changing the choices must retire the old indices.
+	type location struct {
+		host, project, name, path, label    string
+		disabled, readonly, create, options bool
 	}
-	main := true
-	for _, w := range pr.Worktrees {
-		if w.Branch == s.Worktree {
-			main = w.Main
+	type menu struct {
+		location
+		trees []Worktree
+	}
+	state := ui.NewMemoFunc(func() menu {
+		s.observe(LocationPart)
+		pr := s.project(ctx)
+		if pr == nil || ctx.Repository.Kind != Git || ctx.PackageBranch {
+			return menu{}
+		}
+		disabled := ctx.Readonly || ctx.LocationLocked
+		if s.ActivityCallbacks != nil && s.ActivityCallbacks.WorktreeEnabled != nil {
+			disabled = ctx.Readonly || !s.ActivityCallbacks.WorktreeEnabled()
+		}
+		return menu{location{pr.Host, pr.ID, pr.Name, s.Worktree, branchLabel(c, ctx, s.Worktree),
+			disabled, ctx.Readonly, !ctx.NoWorktreeCreate, ctx.WorktreeOptions != nil}, slices.Clone(pr.Worktrees)}
+	}, func(a, b menu) bool { return a.location == b.location && slices.Equal(a.trees, b.trees) })
+	ui.Dynamic(func() {
+		v := state.Get()
+		if v.label != "" {
+			s.worktreeTrigger(c, ctx, actions, form, v.label, v.disabled, v.trees)
+		}
+	})
+}
+
+func (s *State) worktreeTrigger(c *ui.Context, ctx *Context, actions Actions, form controlForm, label string, disabled bool, trees []Worktree) {
+	icon := icons.Folder
+	for _, w := range trees {
+		if w.Branch == s.Worktree && !w.Main {
+			icon = icons.Network
 		}
 	}
-	icon := icons.Folder
-	if !main {
-		icon = icons.Network
-	}
-	label := branchLabel(c, ctx, s.Worktree)
-	disabled := ctx.Readonly || ctx.LocationLocked
-	if s.ActivityCallbacks != nil && s.ActivityCallbacks.WorktreeEnabled != nil {
-		disabled = ctx.Readonly || !s.ActivityCallbacks.WorktreeEnabled()
-	}
 	if disabled && !ctx.Readonly && form == toolbarForm {
-		ContextLabel(c.Key("worktree"), icon, label)
+		ContextLabel(c, icon, label).Key("worktree")
 		return
 	}
-	kit.MenuButton(c.Key("worktree"), s.menuID("worktree"), func(b ui.Element) {
+	kit.MenuButton(c, s.menuID("worktree"), func(b ui.Element) {
+		b.Key("worktree")
 		contextButton(c, b.Disabled(disabled), icon, label, form)
 	}, func(m *kit.Menu) {
-		for _, w := range pr.Worktrees {
+		pr := s.project(ctx)
+		if pr == nil || !slices.Equal(pr.Worktrees, trees) {
+			return
+		}
+		for _, w := range trees {
 			name := w.Branch
 			if s.ActivityCallbacks != nil && s.ActivityCallbacks.WorktreeLabel != nil {
 				name = s.ActivityCallbacks.WorktreeLabel(w.Branch)
@@ -495,6 +524,7 @@ func (s *State) worktreeMenu(c *ui.Context, ctx *Context, actions Actions, form 
 				} else {
 					s.Worktree = w.Branch
 				}
+				s.Refresh(LocationPart)
 			}
 		}
 		if !ctx.NoWorktreeCreate || ctx.WorktreeOptions != nil {
@@ -506,9 +536,13 @@ func (s *State) worktreeMenu(c *ui.Context, ctx *Context, actions Actions, form 
 			}
 		}
 		if ctx.WorktreeOptions != nil {
-			ctx.WorktreeOptions(c, m)
+			m.DynamicTail(func(m *kit.Menu) {
+				if ctx.WorktreeOptions != nil {
+					ctx.WorktreeOptions(c, m)
+				}
+			})
 		}
-	}, kit.MenuOptions{At: ui.AnchorTopStart, Self: ui.AnchorBottomStart})
+	}, kit.MenuOptions{At: style.AnchorTopStart, Self: style.AnchorBottomStart})
 }
 
 // next moves a selection among n rows, round at either end; -1 for none.
@@ -551,98 +585,104 @@ func (s *State) settingsButton(c *ui.Context, ctx *Context, actions Actions) {
 	} else {
 		hint += " · " + i18n.T(c, Permissions[s.effectivePermission()].label)
 	}
-	b := kit.IconButton(c.Key("settings"), icons.Settings2, hint, 32, s.settings).Radius(16).Shrink(0).Disabled(ctx.Readonly)
-	b.HasPopup(ui.PopupDialog).Expanded(s.settings).OnClick(func() {
-		s.settings, s.page, s.layer = !s.settings, settingsMain, layerMain
+	open := ui.NewSignal(s.settings)
+	b := kit.IconButton(c, icons.Settings2, hint, 32, false).Key("settings").Style(style.Radius(16), style.Shrink(0), style.When(open, style.Background(p.Active))).Disabled(ctx.Readonly)
+	b.HasPopup(ui.PopupDialog).OnClick(func() {
+		s.page, s.layer = settingsMain, layerMain
+		open.Set(!open.Peek())
 	})
-	panel := kit.Popover(c, b, &s.settings, func() {
-		// row_text: a 16 icon, the label, and a 16 chevron, 8 apart, in a
-		// small ghost button 32 high.
-		row := func(key string, icon *ui.SVG, label string, color ui.Color, page settingsPage) {
-			MenuRow(c, kit.Ghost(c.Key(key), label, false), icon, label, color, icons.ChevronRight).
-				OnClick(func() { s.page = page })
+	ui.Watch(open.Get, func(show, was bool) {
+		s.settings = show
+		if was && !show {
+			s.Refresh(ToolbarPart)
 		}
-		back := func() {
-			label := i18n.T(c, "composer_back")
-			MenuRow(c, kit.Ghost(c.Key("back"), label, false), icons.ChevronLeft, label, p.Foreground, nil).
-				OnClick(func() { s.page = settingsMain })
-		}
-		// option is a choice of a page, the row the permission menu has
-		// (kit.ChoiceRow), selected while it is the one chosen.
-		option := func(key string, o kit.Choice, pick func()) {
-			b := ui.ButtonBase(c.Key(key)).Label(o.Label).FillWidth().AccessSelected(o.Checked).Disabled(o.Disabled)
-			o.Highlighted = b.Hovered() || b.Pressed()
-			kit.ChoiceRow(c, b, o).OnClick(func() { pick(); s.page = settingsMain })
-		}
-		switch s.page {
-		case settingsPermission:
-			back()
-			active := s.effectivePermission()
-			for _, perm := range s.allowedPermissions() {
-				m := Permissions[perm]
-				chosenPerm := perm
-				option(m.label, kit.Choice{
-					Label: i18n.T(c, m.label), Description: i18n.T(c, m.description), Icon: m.icon,
-					Tint: m.tint, Checked: chosenPerm == active, Warning: chosenPerm == FullAccess,
-				}, func() { s.Permission = chosenPerm })
+	})
+	place := ui.Placement{Side: ui.SideTop, Align: style.Start, Offset: 8}
+	if ctx.modeHidden() {
+		place.Align = style.End
+	}
+	kit.Popover(c, b, open, func(panel ui.Element) {
+		s.mountModelPanel(open, func(page *modelPanel) {
+			width := float32(panelWidth + 16)
+			if s.page == settingsMain && len(ctx.Models) > 0 {
+				width = s.popoverWidth(c, 8)
 			}
-		default:
-			activePerm := s.effectivePermission()
-			pm := Permissions[activePerm]
-			if len(ctx.Models) > 0 {
-				s.controls(c, ctx, actions)
-			} else if ctx.SelectModel != nil {
-				label := i18n.T(c, "composer_select_model")
-				kit.Ghost(c.Key("select-model"), label, false).FillWidth().Height(32).
-					Children(func() { ui.Text(c, label).FontSize(kit.RowFont).SingleLine() }).
-					OnClick(ctx.SelectModel)
+			panel.Style(style.Padding(8), style.Width(width), style.Gap(4))
+			if s.page == settingsMain {
+				s.sizePopover(panel)
 			}
-			// The model picker and the team list are pages of their own:
-			// the menu's other rows wait under them until Back.
-			if len(ctx.Models) > 0 && s.layer != layerMain {
-				return
+			navigate := func(target settingsPage) {
+				s.page = target
+				page.changed.Notify()
 			}
-			if !ctx.modeHidden() {
-				row("permission-page", pm.icon, i18n.T(c, pm.label), permissionColor(p, activePerm), settingsPermission)
+			// row_text: a 16 icon, the label, and a 16 chevron, 8 apart, in a
+			// small ghost button 32 high.
+			row := func(key string, icon *ui.SVG, label string, color style.Color, target settingsPage) {
+				MenuRow(c, kit.Ghost(c, label, false).Key(key), icon, label, color, icons.ChevronRight).OnClick(func() { navigate(target) })
 			}
-			s.renderPluginControls(c, "composer", ControlMenu)
-			if narrow && !ctx.HideExecutionLocation {
-				s.projectButton(c, ctx, actions, menuForm)
-				s.hostButton(c, ctx, menuForm)
-				s.worktreeMenu(c, ctx, actions, menuForm)
-				if ctx.CheckoutControl != nil {
-					ctx.CheckoutControl(c, true)
+			back := func() {
+				label := i18n.T(c, "composer_back")
+				MenuRow(c, kit.Ghost(c, label, false).Key("back"), icons.ChevronLeft, label, p.Foreground, nil).OnClick(func() { navigate(settingsMain) })
+			}
+			// option is a choice of a page, the row the permission menu has
+			// (kit.ChoiceRow), selected while it is the one chosen.
+			option := func(key string, o kit.Choice, pick func()) {
+				b := ui.ButtonBase().Key(key).Label(o.Label).Style(style.Width(style.Fill)).AccessSelected(o.Checked).Disabled(o.Disabled)
+				kit.ChoiceRow(c, b, o).Style(style.When(!o.Checked && !o.Disabled, style.Hover(style.Background(p.Hover)), style.Pressed(style.Background(p.Hover)))).OnClick(func() { pick(); navigate(settingsMain) })
+			}
+			switch s.page {
+			case settingsPermission:
+				back()
+				active := s.effectivePermission()
+				for _, perm := range s.allowedPermissions() {
+					m := Permissions[perm]
+					chosenPerm := perm
+					option(m.label, kit.Choice{
+						Label: i18n.T(c, m.label), Description: i18n.T(c, m.description), Icon: m.icon,
+						Tint: m.tint, Checked: chosenPerm == active, Warning: chosenPerm == FullAccess,
+					}, func() { s.Permission = chosenPerm })
+				}
+			default:
+				activePerm := s.effectivePermission()
+				pm := Permissions[activePerm]
+				if len(ctx.Models) > 0 {
+					page.controls(c, ctx, actions)
+				} else if ctx.SelectModel != nil {
+					label := i18n.T(c, "composer_select_model")
+					kit.Ghost(c, label, false).Key("select-model").Style(style.Width(style.Fill), style.Height(32)).Children(func() { ui.Text(label).Style(style.FontSize(kit.RowFont), style.SingleLine(true)) }).OnClick(ctx.SelectModel)
+				}
+				// The model picker and the team list are pages of their own:
+				// the menu's other rows wait under them until Back.
+				if len(ctx.Models) > 0 && s.layer != layerMain {
+					return
+				}
+				if !ctx.modeHidden() {
+					row("permission-page", pm.icon, i18n.T(c, pm.label), permissionColor(p, activePerm), settingsPermission)
+				}
+				s.renderPluginControls(c, "composer", ControlMenu)
+				if narrow && !ctx.HideExecutionLocation {
+					s.projectButton(c, ctx, actions, menuForm)
+					s.hostButton(c, ctx, menuForm)
+					s.worktreeMenu(c, ctx, actions, menuForm)
+					if ctx.CheckoutControl != nil {
+						ctx.CheckoutControl(c, true)
+					}
 				}
 			}
-		}
-	})
-	if panel != (ui.Element{}) {
-		// As wide as the controls, which the model picker widens.
-		width := float32(panelWidth + 16)
-		if s.page == settingsMain && len(ctx.Models) > 0 {
-			width = s.popoverWidth(c, 8)
-		}
-		anchor, self := ui.AnchorTopStart, ui.AnchorBottomStart
-		if ctx.modeHidden() {
-			anchor, self = ui.AnchorTopEnd, ui.AnchorBottomEnd
-		}
-		panel.AttachTo(b, anchor, self).Margin(0, 0, 8, 0).Padding(8).Width(width).Gap(4)
-		if s.page == settingsMain {
-			s.sizePopover(panel)
-		}
-	}
+		})
+	}, place)
 }
 
 // MenuRow is a control as a row of the settings popover (Form::Menu): a
 // small ghost button 32 high and as wide as the panel, a 16 icon, the label
 // and a 16 slot for the chevron, 8 apart.
-func MenuRow(c *ui.Context, b ui.Element, icon *ui.SVG, label string, color ui.Color, chevron *ui.SVG) ui.Element {
-	return b.FillWidth().MinWidth(0).Height(32).PaddingX(8).Gap(8).Justify(ui.Start).TextColor(color).Children(func() {
-		ui.Icon(c, icon).FontSize(16).Shrink(0)
-		kit.Level(c, ui.Text(c, label).FontSize(kit.RowFont).SingleLine().Grow(1).MinWidth(0), 14, label)
-		slot := ui.Box(c).Size(16, 16).Shrink(0)
+func MenuRow(c *ui.Context, b ui.Element, icon *ui.SVG, label string, color style.Color, chevron *ui.SVG) ui.Element {
+	return b.Style(style.Width(style.Fill), style.MinWidth(0), style.Height(32), style.PaddingX(8), style.Gap(8), style.Justify(style.Start), style.TextColor(color)).Children(func() {
+		ui.Icon(icon).Style(style.FontSize(16), style.Shrink(0))
+		kit.Level(c, ui.Text(label).Style(style.FontSize(kit.RowFont), style.SingleLine(true), style.Grow(1), style.MinWidth(0)), 14, label)
+		slot := ui.Box().Style(style.Size(16, 16), style.Shrink(0))
 		if chevron != nil {
-			slot.Children(func() { ui.Icon(c, chevron).FontSize(16) })
+			slot.Children(func() { ui.Icon(chevron).Style(style.FontSize(16)) })
 		}
 	})
 }

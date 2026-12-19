@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package shell
 
 import (
@@ -44,7 +42,7 @@ func TestActivityStrip(t *testing.T) {
 		if !ok {
 			t.Fatalf("no capsule %q: %q", name, tt.Texts())
 		}
-		tt.ClickAt(trigger.Bounds.X+trigger.Bounds.W/2, trigger.Bounds.Y+trigger.Bounds.H/2)
+		tt.ClickAt(ui.Point{X: trigger.Bounds.X + trigger.Bounds.W/2, Y: trigger.Bounds.Y + trigger.Bounds.H/2})
 		tt.Advance(time.Second) // the popover's entrance
 		tt.Frame()
 		if !tt.HasText(shows) {
@@ -66,13 +64,14 @@ func TestActivityStrip(t *testing.T) {
 	for _, e := range tt.AccessAll() {
 		b := e.Bounds
 		if e.Role == ui.RoleButton && e.Name == i18n.In("en", "background_end") && b.Y < row.Bounds.Y+row.Bounds.H && b.Y+b.H > row.Bounds.Y {
-			tt.ClickAt(b.X+b.W/2, b.Y+b.H/2)
+			tt.ClickAt(ui.Point{X: b.X + b.W/2, Y: b.Y + b.H/2})
 			stopped = true
 		}
 	}
 	if !stopped {
 		t.Fatalf("the command row has no Stop")
 	}
+	tt.Frame()
 	if !tt.HasText(i18n.In("en", "preview_notice")) {
 		t.Errorf("stopping a command does not say it is a preview: %q", tt.Texts())
 	}
@@ -112,7 +111,7 @@ func TestActivityStrip(t *testing.T) {
 	// overview card/popover showing changed files; clicking a file opens its diff.
 	first := a.Data.Workspace.Changes[0].Path
 	if !tt.HasText(first) {
-		tt.ClickAt(badge.X+badge.W/2, badge.Y+badge.H/2)
+		tt.ClickAt(ui.Point{X: badge.X + badge.W/2, Y: badge.Y + badge.H/2})
 		tt.Advance(time.Second)
 		tt.Frame()
 	}
@@ -127,12 +126,14 @@ func TestActivityStrip(t *testing.T) {
 	// Compare activity rows at the same width. The file opened a detail
 	// panel, whose compact context bar has a different height.
 	a.PanelOpen = false
+	a.Notify()
 	tt.Advance(time.Second)
 	tt.Frame()
 	tt.Frame()
 	draft, _ := tt.AccessByRole(ui.RoleTextField, i18n.In("en", "composer"))
 	// Switching to a project conversation without git changes keeps the composer row height steady.
 	a.Data.Workspace.Changes = nil
+	a.Notify()
 	clickSidebarRow(t, tt, "Outline for the trip report")
 	tt.Frame()
 	if tt.HasText(git[0]) {

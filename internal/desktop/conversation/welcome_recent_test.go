@@ -1,8 +1,7 @@
-//go:build !mygo1
-
 package conversation
 
 import (
+	style "github.com/egoist/mygo/style"
 	"testing"
 	"time"
 
@@ -24,9 +23,9 @@ func TestWelcomeRecentSessionsStayWithinComposerWidth(t *testing.T) {
 	tt := uitest.Fast(func(c *ui.Context) {
 		theme.Apply(c, "", theme.Dark)
 		Welcome(c, st, func() {
-			box := ui.Box(c.Key("composer-stub")).FillWidth().MaxWidth(theme.ContentWidth).Margin(0, ui.Auto).Padding(8, 24, 16, 24).Children(func() {
-				surface := ui.Box(c.Key("surface")).FillWidth().Height(88)
-				composerBox = surface.Bounds()
+			box := ui.Box().Key("composer-stub").Style(style.Width(style.Fill), style.MaxWidth(theme.ContentWidth), style.Margin(0, style.AutoMargin), style.Padding(8, 24, 16, 24)).Children(func() {
+				surface := ui.Box().Key("surface").Style(style.Width(style.Fill), style.Height(88))
+				ui.AfterFrame(func() { composerBox = surface.Bounds() })
 			})
 			_ = box
 		})

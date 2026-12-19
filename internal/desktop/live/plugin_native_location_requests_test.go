@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package live
 
 import (
@@ -7,6 +5,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"lukechampine.com/blake3"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -15,6 +14,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	sty "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/client"
 	"github.com/sailry/sailry-harness/internal/desktop/composer"
@@ -26,7 +26,6 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
 	"github.com/sailry/sailry-harness/internal/link"
 	"github.com/sailry/sailry-harness/internal/protocol"
-	"lukechampine.com/blake3"
 )
 
 type pluginLocationTestNode struct {
@@ -208,18 +207,23 @@ func pluginLocationTestArguments(t *testing.T, values ...any) []json.RawMessage 
 	return arguments
 }
 
-func pluginLocationTestFrame(_ *testing.T, root *Runtime) func() {
-	tester := ui.NewTester(func(view *ui.Context) {
+func pluginLocationTestFrame(t *testing.T, root *Runtime) func() {
+	step := ui.NewSignal(0)
+	tester := ui.NewTester(func() {
+		view := ui.Current()
 		theme.Apply(view, "", theme.Light)
-		root.mu.Lock()
-		queue := root.queue
-		root.queue = nil
-		root.mu.Unlock()
-		for _, apply := range queue {
-			apply(view)
-		}
+		ui.Watch(step.Get, func(int, int) {
+			root.mu.Lock()
+			queue := root.queue
+			root.queue = nil
+			root.mu.Unlock()
+			for _, apply := range queue {
+				apply(view)
+			}
+		})
 	}, 800, 600)
-	return func() { tester.Frame() }
+	t.Cleanup(tester.Close)
+	return func() { step.Set(step.Peek() + 1); tester.Frame() }
 }
 
 func (fixture pluginLocationTestFixture) call(t *testing.T, operation string, arguments []json.RawMessage) (json.RawMessage, error) {
@@ -524,10 +528,6 @@ func testPluginLocationPicker(t *testing.T) {
 		fixture := newPluginLocationTestFixture(t)
 		root := fixture.root
 		first, second := root.App.Composer("draft/first"), root.App.Composer("draft/second")
-		body, err := fixture.call(t, "sailry/ui.selectLocation", pluginLocationTestArguments(t, "1", map[string]any{"projects": true}))
-		if err != nil || string(body) != "true" {
-			t.Fatalf("captured draft did not request its retained project picker: %s, %v", body, err)
-		}
 		context := func(current, choice, id, path string) *composer.Context {
 			return &composer.Context{
 				Models: []composer.Model{{ID: "fixture", Name: "Fixture", Provider: "Provider"}},
@@ -542,18 +542,27 @@ func testPluginLocationPicker(t *testing.T) {
 		firstContext := context("First current project", "First picker target", firstProject, "/fixture/first")
 		secondContext := context("Second current project", "Second picker target", secondProject, "/fixture/second")
 		first.Model, second.Model = "fixture", "fixture"
-		tester := ui.NewTesterWith(func(view *ui.Context) {
+		tester := ui.NewTesterWith(func() {
+			view := ui.Current()
 			theme.Apply(view, "", theme.Light)
-			ui.Column(view).Fill().Children(func() {
-				ui.Column(view).Key("second").Children(func() {
+			ui.Column().Style(sty.Size(sty.Fill)).Children(func() {
+				ui.Column().Key("second").Children(func() {
 					composer.View(view, second, secondContext, &conversationActions{r: root, c: view, cv: root.App.Data.Find("draft/second"), comp: second})
 				})
-				ui.Column(view).Key("first").Children(func() {
+				ui.Column().Key("first").Children(func() {
 					composer.View(view, first, firstContext, &conversationActions{r: root, c: view, cv: root.App.Data.Find("draft/first"), comp: first})
 				})
 			})
 		}, 1000, 1000, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}}) // no frost to rasterize
+		defer tester.Close()
 		tester.SetLocale("en")
+		tester.Frame()
+		// The plugin requests a picker from an already visible composer, after
+		// both toolbars have measured their available width.
+		body, err := fixture.call(t, "sailry/ui.selectLocation", pluginLocationTestArguments(t, "1", map[string]any{"projects": true}))
+		if err != nil || string(body) != "true" {
+			t.Fatalf("captured draft did not request its retained project picker: %s, %v", body, err)
+		}
 		tester.Frame()
 		tester.Advance(time.Second)
 		tester.Frame()

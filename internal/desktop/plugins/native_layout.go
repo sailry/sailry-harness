@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package plugins
 
 import (
@@ -7,6 +5,7 @@ import (
 	"slices"
 	"strings"
 
+	sty "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/icons"
@@ -36,12 +35,12 @@ func (binding *NativeBinding) renderLayout(view *ui.Context, element NativeEleme
 		if headerAction {
 			first = 1
 		}
-		result := ui.Column(view).FillWidth().Gap(12).Children(func() {
+		result := ui.Column().Style(sty.Width(sty.Fill), sty.Gap(12)).Children(func() {
 			if nativeProp(props, "heading", true) {
-				ui.Row(view).FillWidth().MinHeight(28).Gap(12).Children(func() {
-					nativeText(view, nativeProp(props, "title", "")).Grow(1).TextColor(palette.Foreground)
+				ui.Row().Style(sty.Width(sty.Fill), sty.MinHeight(28), sty.Gap(12)).Children(func() {
+					nativeText(view, nativeProp(props, "title", "")).Style(sty.Grow(1), sty.TextColor(palette.Foreground))
 					if headerAction {
-						ui.Row(view).Shrink(0).Gap(8).Justify(ui.End).Children(func() {
+						ui.Row().Style(sty.Shrink(0), sty.Gap(8), sty.Justify(sty.End)).Children(func() {
 							renderErr = renderNativeChildren(view, element, element.Children[:1])
 						})
 					}
@@ -63,7 +62,7 @@ func (binding *NativeBinding) renderLayout(view *ui.Context, element NativeEleme
 				}
 			}
 			if nativeProp(props, "variant", "") == "outline" {
-				ui.Column(view).Border(1, palette.Border).Radius(palette.RadiusLg).PaddingX(16).Dividers(1, palette.Border).TextColor(palette.SurfaceForeground).Children(rows)
+				ui.Column().Style(sty.BorderWidth(1), sty.BorderColor(palette.Border), sty.Radius(palette.RadiusLg), sty.PaddingX(16)).Dividers(sty.Rule{Width: 1, Color: palette.Border}).Style(sty.TextColor(palette.SurfaceForeground)).Children(rows)
 			} else {
 				kit.Card(view, rows)
 			}
@@ -88,9 +87,9 @@ func (binding *NativeBinding) renderLayout(view *ui.Context, element NativeEleme
 			lead = func() {
 				if icon != nil {
 					if colored {
-						ui.Image(view, icon).Size(rowIconSize, rowIconSize).Fit(ui.Contain)
+						ui.Image(icon).Fit(ui.Contain).Element.Style(sty.Size(rowIconSize))
 					} else {
-						ui.Icon(view, icon).FontSize(rowIconSize)
+						ui.Icon(icon).Style(sty.FontSize(rowIconSize))
 					}
 				}
 			}
@@ -98,68 +97,68 @@ func (binding *NativeBinding) renderLayout(view *ui.Context, element NativeEleme
 		return kit.LeadRow(view, identity, lead, label, description, control), nil
 	case "CardList":
 		// Rows stand 8 apart, as a card SelectableRow list's gap_2 does.
-		return ui.Column(view).FillWidth().Gap(8).Children(func() {
+		return ui.Column().Style(sty.Width(sty.Fill), sty.Gap(8)).Children(func() {
 			if len(element.Children) > 0 {
 				children()
 				return
 			}
 			if nativeProp(props, "loading", false) {
 				// The reference's loading card: two skeleton lines.
-				kit.CardSurface(view, ui.Column(view).FillWidth().Padding(24, 16).Gap(12).Radius(palette.RadiusLg).Border(1, palette.Border)).Children(func() {
+				kit.CardSurface(view, ui.Column().Style(sty.Width(sty.Fill), sty.Padding(24, 16), sty.Gap(12), sty.Radius(palette.RadiusLg), sty.BorderWidth(1), sty.BorderColor(palette.Border))).Children(func() {
 					kit.Skeleton(view, kit.SkeletonProps{Width: 160, Height: 16})
 					kit.Skeleton(view, kit.SkeletonProps{Width: 256, Height: 16, Secondary: true})
 				})
 				return
 			}
 			if label := nativeProp(props, "empty_label", ""); label != "" && nativeProp(props, "loaded", true) {
-				kit.Result(view, kit.ResultProps{Title: label, Icon: nativeIconOr(nativeProp(props, "empty_icon", ""), icons.Inbox), Card: true}).FillWidth()
+				kit.Result(view, kit.ResultProps{Title: label, Icon: nativeIconOr(nativeProp(props, "empty_icon", ""), icons.Inbox), Card: true}).Style(sty.Width(sty.Fill))
 			}
 		}), nil
 	case "CardRow":
 		// A card row keeps the application's row metrics.
-		return kit.CardSurface(view, ui.Row(view).FillWidth().MinWidth(0).MinHeight(kit.RowMinHeight).Padding(kit.RowPad, 16).Gap(12).Radius(palette.RadiusLg).Border(1, palette.Border)).Children(children), nil
+		return kit.CardSurface(view, ui.Row().Style(sty.Width(sty.Fill), sty.MinWidth(0), sty.MinHeight(kit.RowMinHeight), sty.Padding(kit.RowPad, 16), sty.Gap(12), sty.Radius(palette.RadiusLg), sty.BorderWidth(1), sty.BorderColor(palette.Border))).Children(children), nil
 	case "CardColumn":
 		// The reference's column widths: w_32 and w_48 metadata, a w_12
 		// control, a title that takes the rest from min_w_24.
-		column := ui.Column(view).MinWidth(0).Gap(4).FontSize(14)
+		column := ui.Column().Style(sty.MinWidth(0), sty.Gap(4), sty.FontSize(14))
 		switch nativeProp(props, "variant", "content") {
 		case "leading":
-			column.Shrink(0)
+			column.Style(sty.Shrink(0))
 		case "title":
-			column.Grow(1).Basis(0).MinWidth(96)
+			column.Style(sty.Grow(1), sty.Basis(0), sty.MinWidth(96))
 		case "metadata":
-			column.Width(128).Shrink(0).TextColor(palette.MutedForeground)
+			column.Style(sty.Width(128), sty.Shrink(0), sty.TextColor(palette.MutedForeground))
 		case "wide_metadata":
-			column.Width(192).Shrink(0).TextColor(palette.MutedForeground)
+			column.Style(sty.Width(192), sty.Shrink(0), sty.TextColor(palette.MutedForeground))
 		case "control":
-			column.Width(48).Shrink(0).Center()
+			column.Style(sty.Width(48), sty.Shrink(0), sty.Align(sty.Center), sty.Justify(sty.Center))
 		case "inline":
-			column = ui.Row(view).Shrink(0).Gap(8).FontSize(14).TextColor(palette.MutedForeground)
+			column = ui.Row().Style(sty.Shrink(0), sty.Gap(8), sty.FontSize(14), sty.TextColor(palette.MutedForeground))
 		case "actions":
 			gap := float32(8)
 			if nativeProp(props, "spacing", "") == "regular" {
 				gap = 12
 			}
-			column = ui.Row(view).Shrink(0).Gap(gap)
+			column = ui.Row().Style(sty.Shrink(0), sty.Gap(gap))
 		default:
-			column.Grow(1).Basis(0)
+			column.Style(sty.Grow(1), sty.Basis(0))
 		}
 		return column.Children(children), nil
 	case "CardSummary":
-		return ui.Row(view).MinWidth(0).Grow(1).Basis(0).Gap(12).Children(func() {
+		return ui.Row().Style(sty.MinWidth(0), sty.Grow(1), sty.Basis(0), sty.Gap(12)).Children(func() {
 			children()
-			ui.Column(view).Grow(1).Basis(0).MinWidth(0).Gap(kit.TitleGap).Children(func() {
-				nativeText(view, nativeProp(props, "title", "")).FontSize(kit.RowFont).SingleLine()
+			ui.Column().Style(sty.Grow(1), sty.Basis(0), sty.MinWidth(0), sty.Gap(kit.TitleGap)).Children(func() {
+				nativeText(view, nativeProp(props, "title", "")).Style(sty.FontSize(kit.RowFont), sty.SingleLine(true))
 				subtitle := nativeProp(props, "subtitle", "")
 				icon := nativeIcon(nativeProp(props, "icon", ""))
 				if subtitle == "" && icon == nil {
 					return
 				}
-				ui.Row(view).MinWidth(0).Gap(8).TextColor(palette.MutedForeground).Children(func() {
+				ui.Row().Style(sty.MinWidth(0), sty.Gap(8), sty.TextColor(palette.MutedForeground)).Children(func() {
 					if icon != nil {
-						ui.Icon(view, icon).FontSize(16).Shrink(0)
+						ui.Icon(icon).Style(sty.FontSize(16), sty.Shrink(0))
 					}
-					nativeText(view, subtitle).FontSize(kit.RowFont).SingleLine().Shrink(1).MinWidth(0)
+					nativeText(view, subtitle).Style(sty.FontSize(kit.RowFont), sty.SingleLine(true), sty.Shrink(1), sty.MinWidth(0))
 				})
 			})
 		}), nil
@@ -175,19 +174,19 @@ func (binding *NativeBinding) renderLayout(view *ui.Context, element NativeEleme
 			gap, content := nativeProp(props, "gap", float32(8)), element.Children
 			binding.SetDetailsHeading(func(header *ui.Context) error {
 				var err error
-				ui.Row(header.Key("panel-header")).Grow(1).MinWidth(0).FillHeight().AlignItems(ui.Center).Gap(gap).Children(func() {
+				ui.Row().Key("panel-header").Style(sty.Grow(1), sty.MinWidth(0), sty.Height(sty.Fill), sty.Align(sty.Center), sty.Gap(gap)).Children(func() {
 					err = renderNativeChildren(header, element, content)
 				})
 				return err
 			})
-			return ui.Box(view).Size(0, 0), nil
+			return ui.Box().Style(sty.Size(0)), nil
 		}
-		header := ui.Row(view).FillWidth().Height(height).Shrink(0).PaddingX(nativeProp(props, "padding", float32(12))).Gap(nativeProp(props, "gap", float32(8)))
+		header := ui.Row().Style(sty.Width(sty.Fill), sty.Height(height), sty.Shrink(0), sty.PaddingX(nativeProp(props, "padding", float32(12))), sty.Gap(nativeProp(props, "gap", float32(8))))
 		if nativeProp(props, "bordered", false) {
-			header.BorderWidth(0, 0, 1, 0).BorderColor(palette.Border)
+			header.Style(sty.BorderWidth(0, 0, 1, 0), sty.BorderColor(palette.Border))
 		}
 		if nativeProp(props, "surface", "") == "content" {
-			header.Background(palette.Background)
+			header.Style(sty.Background(palette.Background))
 		}
 		return header.Children(children), nil
 	case "EmptyState":
@@ -195,21 +194,21 @@ func (binding *NativeBinding) renderLayout(view *ui.Context, element NativeEleme
 		// panel centers it in the space it is given, a list keeps its own
 		// height, a card frames it.
 		variant := nativeProp(props, "variant", "panel")
-		result := ui.Column(view).FillWidth().MinWidth(0).AlignItems(ui.Center).Justify(ui.Center)
+		result := ui.Column().Style(sty.Width(sty.Fill), sty.MinWidth(0), sty.Align(sty.Center), sty.Justify(sty.Center))
 		switch {
 		case variant == "panel":
 			// The reference's panel is size_full in whatever holds it.
-			result.Fill().Grow(1).MinHeight(0)
+			result.Style(sty.Size(sty.Fill), sty.Grow(1), sty.MinHeight(0))
 		case nativeProp(props, "fill_height", false):
-			result.Grow(1).HeightPercent(100).MinHeight(0)
+			result.Style(sty.Grow(1), sty.Height(sty.Percent(100)), sty.MinHeight(0))
 		}
 		if nativeProp(props, "vertical_align", "") == "start" {
-			result.Justify(ui.Start)
+			result.Style(sty.Justify(sty.Start))
 		}
 		if variant == "panel" {
 			// The reference pads the panel 24 and stacks the package's own
 			// children 16 under the state.
-			result.Padding(24).Gap(16)
+			result.Style(sty.Padding(24), sty.Gap(16))
 		}
 		return result.Children(func() {
 			state := kit.Result(view, kit.ResultProps{
@@ -219,16 +218,16 @@ func (binding *NativeBinding) renderLayout(view *ui.Context, element NativeEleme
 			})
 			switch variant {
 			case "panel":
-				state.Padding(0)
+				state.Style(sty.Padding(0))
 			case "card":
-				state.FillWidth()
+				state.Style(sty.Width(sty.Fill))
 			}
 			children()
 		}), nil
 	case "Loading":
-		return ui.Box(view).Fill().Center().Children(func() { kit.Loader(view, 20) }), nil
+		return ui.Box().Style(sty.Size(sty.Fill), sty.Align(sty.Center), sty.Justify(sty.Center)).Children(func() { kit.Loader(view, 20) }), nil
 	case "InputSurface":
-		return ui.Column(view).FillWidth().Gap(8).Radius(palette.RadiusLg).Background(palette.Muted).Children(children), nil
+		return ui.Column().Style(sty.Width(sty.Fill), sty.Gap(8), sty.Radius(palette.RadiusLg), sty.Background(palette.Muted)).Children(children), nil
 	case "StatusList":
 		return binding.renderStatusList(view, props, children), nil
 	case "ScrollRegion":
@@ -236,21 +235,21 @@ func (binding *NativeBinding) renderLayout(view *ui.Context, element NativeEleme
 		if !finiteNumber(float64(height)) || height <= 0 {
 			height = 520
 		}
-		return ui.Scroll(view).FillWidth().MaxHeight(height).MinWidth(0).MinHeight(0).Gap(12).Children(children), nil
+		return ui.ScrollView().Style(sty.Width(sty.Fill), sty.MaxHeight(height), sty.MinWidth(0), sty.MinHeight(0), sty.Gap(12)).Children(children), nil
 	case "TextLine":
 		return binding.renderTextLine(view, props)
 	case "Tooltip":
 		// The reference's trigger is a block filling its parent, so what
 		// it holds is laid out as if the trigger were not there.
-		result := ui.Column(view).Fill().MinWidth(0).MinHeight(0).Children(children)
+		result := ui.Column().Style(sty.Size(sty.Fill), sty.MinWidth(0), sty.MinHeight(0)).Children(children)
 		kit.Tooltip(view, result, nativeProp(props, "text", ""))
 		return result, nil
 	case "Modal":
 		return binding.renderModal(view, element, identity, props)
 	case "Details":
-		return ui.Column(view).Gap(12).Children(func() {
+		return ui.Column().Style(sty.Gap(12)).Children(func() {
 			if subtitle := nativeProp(props, "subtitle", ""); subtitle != "" {
-				nativeText(view, subtitle).TextColor(palette.MutedForeground)
+				nativeText(view, subtitle).Style(sty.TextColor(palette.MutedForeground))
 			}
 			kit.Markdown(view, nativeProp(props, "content", ""), kit.MarkdownProps{})
 		}), nil
@@ -269,7 +268,7 @@ func (binding *NativeBinding) renderLayout(view *ui.Context, element NativeEleme
 		if nativeProp(props, "danger", false) {
 			color = palette.Danger
 		}
-		return nativeText(view, nativeProp(props, "text", "")).MaxLines(lines).MaxHeight(float32(lines) * 20).TextColor(color).Clip(), nil
+		return nativeText(view, nativeProp(props, "text", "")).Style(sty.MaxLines(lines), sty.MaxHeight(float32(lines)*20), sty.TextColor(color), sty.Overflow(sty.Clip)), nil
 	case "HoverSwap":
 		return binding.renderHoverSwap(view, element, children)
 	case "ThinkingIcon":
@@ -349,14 +348,14 @@ func (binding *NativeBinding) renderWorkspace(view *ui.Context, element NativeEl
 		}
 	}
 	if !details && !navigation {
-		return ui.Column(view).Fill().MinWidth(0).MinHeight(0).Children(children), nil
+		return ui.Column().Style(sty.Size(sty.Fill), sty.MinWidth(0), sty.MinHeight(0)).Children(children), nil
 	}
 	content := element.Children[:min(count, 2)]
 	if details {
 		content = content[:1]
 	}
 	var renderErr error
-	result := ui.Column(view.Key("content")).Fill().MinWidth(0).MinHeight(0).Children(func() {
+	result := ui.Column().Key("content").Style(sty.Size(sty.Fill), sty.MinWidth(0), sty.MinHeight(0)).Children(func() {
 		renderErr = renderNativeChildren(view, element, content)
 	})
 	return result, renderErr
@@ -422,7 +421,7 @@ func (binding *NativeBinding) renderSortable(view *ui.Context, element NativeEle
 		},
 	}, func(row *NativeElement, handle func()) {
 		handle()
-		ui.Column(view).Grow(1).Basis(0).MinWidth(0).MarginStart(8).Children(func() {
+		ui.Column().Style(sty.Grow(1), sty.Basis(0), sty.MinWidth(0), sty.MarginStart(8)).Children(func() {
 			if renderErr == nil {
 				renderErr = renderNativeChildren(view, element, []*NativeElement{row})
 			}
@@ -434,20 +433,20 @@ func (binding *NativeBinding) renderSortable(view *ui.Context, element NativeEle
 func (binding *NativeBinding) renderStatusList(view *ui.Context, props map[string]json.RawMessage, children func()) ui.Element {
 	palette := theme.Of(view)
 	rows := nativeProp(props, "items", []map[string]json.RawMessage{})
-	return ui.Column(view).Fill().MinWidth(0).Children(func() {
-		ui.Scroll(view).Grow(1).MinHeight(0).Gap(8).Children(func() {
+	return ui.Column().Style(sty.Size(sty.Fill), sty.MinWidth(0)).Children(func() {
+		ui.ScrollView().Style(sty.Grow(1), sty.MinHeight(0), sty.Gap(8)).Children(func() {
 			if body := nativeProp(props, "body", ""); body != "" && len(body) <= 32768 {
 				nativeText(view, body)
 			}
 			if len(rows) == 0 {
-				nativeText(view, nativeProp(props, "empty", "")).TextColor(palette.MutedForeground)
+				nativeText(view, nativeProp(props, "empty", "")).Style(sty.TextColor(palette.MutedForeground))
 			}
 			for _, row := range rows {
 				text := nativeProp(row, "text", "")
 				if len(text) > 32768 {
 					continue
 				}
-				ui.Row(view.Key(nativeProp(row, "id", ""))).Gap(8).Children(func() {
+				ui.Row().Key(nativeProp(row, "id", "")).Style(sty.Gap(8)).Children(func() {
 					state := nativeProp(row, "state", "")
 					if state == "in_progress" {
 						kit.Busy(view)
@@ -456,13 +455,13 @@ func (binding *NativeBinding) renderStatusList(view *ui.Context, props map[strin
 						if state == "completed" {
 							icon = icons.Check
 						}
-						ui.Icon(view, icon).Size(14, 14).TextColor(palette.MutedForeground)
+						ui.Icon(icon).Style(sty.Size(14), sty.TextColor(palette.MutedForeground))
 					}
 					nativeText(view, text)
 				})
 			}
 		})
-		ui.Row(view).Justify(ui.End).Gap(8).Children(children)
+		ui.Row().Style(sty.Justify(sty.End), sty.Gap(8)).Children(children)
 	})
 }
 
@@ -485,12 +484,12 @@ func (binding *NativeBinding) renderTextLine(view *ui.Context, props map[string]
 		}
 		size = max(size, font)
 	}
-	return ui.Row(view).AlignItems(ui.End).Height(size * lineHeight).Children(func() {
+	return ui.Row().Style(sty.Align(sty.End), sty.Height(size*lineHeight)).Children(func() {
 		for _, run := range runs {
 			font := nativeProp(run, "size", float32(14))
-			text := nativeText(view, nativeProp(run, "text", "")).FontSize(font).FontWeight(int(nativeProp(run, "weight", float32(400)))).MarginStart(nativeProp(run, "gap", float32(0)))
+			text := nativeText(view, nativeProp(run, "text", "")).Style(sty.FontSize(font), sty.FontWeight(int(nativeProp(run, "weight", float32(400)))), sty.MarginStart(nativeProp(run, "gap", float32(0))))
 			if color, err := nativeColor(nativeProp(run, "color", "")); err == nil {
-				text.TextColor(color)
+				text.Style(sty.TextColor(color))
 			}
 		}
 	}), nil
@@ -509,13 +508,15 @@ func (binding *NativeBinding) renderModal(view *ui.Context, element NativeElemen
 	}
 	binding.state.mu.Unlock()
 	if !state.open {
-		return ui.Box(view).Size(0, 0), nil
+		return ui.Box().Style(sty.Size(0)), nil
 	}
+	shown := ui.NewSignal(true)
 	dismissable := nativeProp(props, "dismissable", true)
 	form := nativeProp(props, "form", false)
 	close := func() {
 		if state.open && dismissable {
 			state.open = false
+			shown.Set(false)
 			binding.emit("modal", identity)
 		}
 	}
@@ -523,56 +524,57 @@ func (binding *NativeBinding) renderModal(view *ui.Context, element NativeElemen
 	if !finiteNumber(float64(width)) || width <= 0 {
 		width = 560
 	}
-	windowWidth, windowHeight := view.Size()
+	size := view.Size().Peek()
+	windowWidth, windowHeight := size.Width, size.Height
 	width = min(width, max(0, windowWidth-48))
 	var dialog ui.Element
 	var renderErr error
 	palette := theme.Of(view)
 	// The window holds its native menu's commands behind a modal dialog.
-	kit.NoteModal(view)
-	ui.Overlay(view, func() {
-		backdrop := ui.Box(view).Absolute().Left(0).Top(0).Right(0).Bottom(0).Background(palette.Backdrop()).Modal().AlignItems(ui.Center)
-		if form {
-			backdrop.Justify(ui.Start).Padding(windowHeight/10, 0, 0, 0)
-		} else {
-			backdrop.Justify(ui.Center)
-		}
-		backdrop.OnClick(func() {
-			if !form {
-				close()
-			}
-		})
-		if backdrop.OverlayShortcut(0, ui.KeyEscape) {
-			close()
-		}
-		backdrop.Children(func() {
-			panel := ui.Column(view).MinWidth(0).MinHeight(0)
+	ui.Show(shown, func() {
+		kit.NoteModal(view)
+		ui.Overlay(func() {
+			backdrop := ui.Box().Style(sty.Position(sty.Absolute), sty.Left(0), sty.Top(0), sty.Right(0), sty.Bottom(0), sty.Background(palette.Backdrop())).Modal().Style(sty.Align(sty.Center))
 			if form {
-				panel.Width(width).MinHeight(96).MaxHeight(windowHeight * 0.8).Gap(12).Padding(20)
+				backdrop.Style(sty.Justify(sty.Start), sty.Padding(windowHeight/10, 0, 0, 0))
 			} else {
-				panel.Padding(40, 20, 20, 20)
+				backdrop.Style(sty.Justify(sty.Center))
 			}
-			dialog = kit.FloatingWithTint(view, panel, kit.DialogTint).OnClick(func() {})
-			dialog.Children(func() {
-				if form {
-					kit.DialogHeader(view, nativeProp(props, "title", ""))
-					if len(element.Children) > 0 {
-						ui.Scroll(view).Grow(1).Shrink(1).MinHeight(0).FillWidth().Gap(16).Children(func() {
-							renderErr = renderNativeChildren(view, element, element.Children[:1])
-						})
-					}
-					if len(element.Children) > 1 {
-						// Kit's dialog footer ends its actions at the right.
-						kit.DialogFooter(view, func() {
-							if renderErr == nil {
-								renderErr = renderNativeChildren(view, element, element.Children[1:2])
-							}
-						})
-					}
-				} else {
-					renderErr = renderNativeChildren(view, element, element.Children)
+			backdrop.OnClick(func() {
+				if !form {
+					close()
 				}
-				kit.IconButton(view, icons.Close, i18n.T(view, "close"), 28, false).Absolute().Top(12).Right(12).Disabled(!dismissable).OnClick(close)
+			})
+			backdrop.OverlayShortcut(0, ui.KeyEscape, close)
+			backdrop.Children(func() {
+				panel := ui.Column().Style(sty.MinWidth(0), sty.MinHeight(0))
+				if form {
+					panel.Style(sty.Width(width), sty.MinHeight(96), sty.MaxHeight(windowHeight*0.8), sty.Gap(12), sty.Padding(20))
+				} else {
+					panel.Style(sty.Padding(40, 20, 20, 20))
+				}
+				dialog = kit.FloatingWithTint(view, panel, kit.DialogTint).OnClick(func() {})
+				dialog.Children(func() {
+					if form {
+						kit.DialogHeader(view, nativeProp(props, "title", ""))
+						if len(element.Children) > 0 {
+							ui.ScrollView().Style(sty.Grow(1), sty.Shrink(1), sty.MinHeight(0), sty.Width(sty.Fill), sty.Gap(16)).Children(func() {
+								renderErr = renderNativeChildren(view, element, element.Children[:1])
+							})
+						}
+						if len(element.Children) > 1 {
+							// Kit's dialog footer ends its actions at the right.
+							kit.DialogFooter(view, func() {
+								if renderErr == nil {
+									renderErr = renderNativeChildren(view, element, element.Children[1:2])
+								}
+							})
+						}
+					} else {
+						renderErr = renderNativeChildren(view, element, element.Children)
+					}
+					kit.IconButton(view, icons.Close, i18n.T(view, "close"), 28, false).Style(sty.Position(sty.Absolute), sty.Top(12), sty.Right(12)).Disabled(!dismissable).OnClick(close)
+				})
 			})
 		})
 	})
@@ -581,9 +583,9 @@ func (binding *NativeBinding) renderModal(view *ui.Context, element NativeElemen
 
 func (binding *NativeBinding) renderCollapse(view *ui.Context, element NativeElement, identity string, props map[string]json.RawMessage, children func()) (ui.Element, error) {
 	if element.Export == "CollapseSlot" {
-		slot := ui.Column(view).MinWidth(0)
+		slot := ui.Column().Style(sty.MinWidth(0))
 		if nativeProp(props, "variant", "") != "actions" {
-			slot.FillWidth()
+			slot.Style(sty.Width(sty.Fill))
 		}
 		return slot.Children(children), nil
 	}
@@ -595,6 +597,7 @@ func (binding *NativeBinding) renderCollapse(view *ui.Context, element NativeEle
 		binding.state.collapses[identity] = open
 	}
 	binding.state.mu.Unlock()
+	expanded := ui.NewSignal(*open)
 	headerCount, contentCount, actionsCount := 0, 0, 0
 	slots := map[string]*NativeElement{}
 	for _, child := range element.Children {
@@ -628,40 +631,38 @@ func (binding *NativeBinding) renderCollapse(view *ui.Context, element NativeEle
 		}
 	}
 	plain := nativeProp(props, "variant", "") == "plain"
-	result := ui.Column(view).FillWidth().MinWidth(0).Children(func() {
-		heading := ui.Row(view).FillWidth().MinWidth(0)
+	result := ui.Column().Style(sty.Width(sty.Fill), sty.MinWidth(0)).Children(func() {
+		heading := ui.Row().Group().Style(sty.Width(sty.Fill), sty.MinWidth(0))
 		heading.Children(func() {
-			button := kit.Ghost(view, nativeProp(props, "label", ""), false).Grow(1).MinWidth(0).Justify(ui.Start).Height(36).Gap(6)
+			button := kit.Ghost(view, nativeProp(props, "label", ""), false).Style(sty.Grow(1), sty.MinWidth(0), sty.Justify(sty.Start), sty.Height(36), sty.Gap(6))
 			if plain {
-				button.Height(32).PaddingX(4)
+				button.Style(sty.Height(32), sty.PaddingX(4))
 			}
 			button.Children(func() {
-				icon := icons.ChevronRight
-				if *open {
-					icon = icons.ChevronDown
-				}
-				ui.Icon(view, icon).Size(14, 14)
+				ui.Icon(func() *ui.SVG {
+					if expanded.Get() {
+						return icons.ChevronDown
+					}
+					return icons.ChevronRight
+				}).Style(sty.Size(14))
 				draw("header")
 			}).OnClick(func() {
 				*open = !*open
+				expanded.Set(*open)
 				if binding.Invalidate != nil {
 					binding.Invalidate()
 				}
 			})
 			if slots["actions"] != nil {
-				actions := ui.Row(view).Shrink(0).Gap(8)
+				actions := ui.Row().Style(sty.Shrink(0), sty.Gap(8))
 				actions.Children(func() { draw("actions") })
-				if !heading.Hovered() && !actions.FocusWithin() {
-					actions.Opacity(0)
-				}
+				actions.Style(sty.Opacity(0), sty.GroupHover(sty.Opacity(1)), sty.FocusWithin(sty.Opacity(1)))
 			}
 		})
-		if *open {
-			draw("content")
-		}
+		ui.Show(expanded, func() { draw("content") })
 	})
 	if !plain {
-		result.Background(theme.Of(view).Muted).Border(1, theme.Of(view).Border).Radius(theme.Of(view).Radius).Clip()
+		result.Style(sty.Background(theme.Of(view).Muted), sty.BorderWidth(1), sty.BorderColor(theme.Of(view).Border), sty.Radius(theme.Of(view).Radius), sty.Overflow(sty.Clip))
 	}
 	return result, renderErr
 }
@@ -671,18 +672,19 @@ func (binding *NativeBinding) renderHoverSwap(view *ui.Context, element NativeEl
 	if err != nil {
 		return ui.Element{}, err
 	}
-	region := ui.Box(view).Width(112).Height(16).Shrink(0)
+	region := ui.Box().Style(sty.Width(112), sty.Height(16), sty.Shrink(0))
 	if len(element.Children) == 0 {
 		return region, nil
 	}
-	index := 0
-	group := nativeProp(props, "group", "")
-	if active := binding.state.hoverGroups[group]; active != nil && active() && len(element.Children) > 1 {
-		index = 1
-	}
+	active := binding.state.hoverGroups[nativeProp(props, "group", "")]
 	var renderErr error
 	region.Children(func() {
-		renderErr = renderNativeChildren(view, element, element.Children[index:index+1])
+		show := func(index int) { renderErr = renderNativeChildren(view, element, element.Children[index:index+1]) }
+		if active != nil && len(element.Children) > 1 {
+			ui.Show(active, func() { show(1) }, func() { show(0) })
+		} else {
+			show(0)
+		}
 	})
 	return region, renderErr
 }

@@ -1,10 +1,9 @@
-//go:build !mygo1
-
 package host
 
 import (
 	"strconv"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/kit"
@@ -14,7 +13,7 @@ import (
 // processStop is the request to end a process that waits for its
 // confirmation: the process as the menu was opened on it.
 type processStop struct {
-	open    bool
+	open    *ui.Signal[bool]
 	process Process
 	force   bool
 }
@@ -26,23 +25,22 @@ type processStop struct {
 // The two are disabled for a process that cannot be ended, while a request
 // runs, and on a host whose window cannot send one.
 func (s *State) processMenu(c *ui.Context, m *ui.Menu, h *Host, x Process, act Actions) {
-	if m.Item(i18n.T(c, "host_process_details")).Chosen() {
-		s.detail, s.detailed = x, true
-	}
-	if m.Item(i18n.T(c, "host_process_copy_pid")).Disabled(x.PID == 0).Chosen() {
-		c.WriteClipboard(strconv.FormatUint(uint64(x.PID), 10))
-	}
-	if m.Item(i18n.T(c, "host_process_copy_name")).Chosen() {
-		c.WriteClipboard(x.Name)
-	}
+	m.Item(i18n.T(c, "host_process_details")).OnClick(func() { s.detail = x; s.detailed.Set(true) })
+	m.Item(i18n.T(c, "host_process_copy_pid")).Disabled(x.PID == 0).OnClick(func() { c.WriteClipboard(strconv.FormatUint(uint64(x.PID), 10)) })
+	m.Item(i18n.T(c, "host_process_copy_name")).OnClick(func() { c.WriteClipboard(x.Name) })
 	m.Separator()
 	blocked := act.StopProcess == nil || h.Stopping || !x.Stoppable()
-	if h.OS != "windows" && m.Item(i18n.T(c, "host_process_stop")).Disabled(blocked).Chosen() {
-		s.stop = processStop{open: true, process: x}
+	ask := func(force bool) {
+		if blocked || h.Stopping {
+			return
+		}
+		s.stop.process, s.stop.force = x, force
+		s.stop.open.Set(true)
 	}
-	if m.Item(i18n.T(c, "host_process_force_stop")).Disabled(blocked).Chosen() {
-		s.stop = processStop{open: true, process: x, force: true}
+	if h.OS != "windows" {
+		m.Item(i18n.T(c, "host_process_stop")).Disabled(blocked).OnClick(func() { ask(false) })
 	}
+	m.Item(i18n.T(c, "host_process_force_stop")).Disabled(blocked).OnClick(func() { ask(true) })
 }
 
 // processDialogs are the process menu's dialogs: the details, and the
@@ -50,43 +48,46 @@ func (s *State) processMenu(c *ui.Context, m *ui.Menu, h *Host, x Process, act A
 // what follows once and sends the request on its action
 // (Actions.StopProcess). The request's outcome is the window's toast.
 func processDialogs(c *ui.Context, s *State, h *Host, act Actions) {
-	if act.StopProcess == nil || h.Stopping {
-		s.stop.open = false
-	}
-	if s.stop.open {
+	ui.Watch(func() bool { s.changes.Get(); return s.stop.open.Get() && (act.StopProcess == nil || h.Stopping) }, func(blocked, _ bool) {
+		if blocked {
+			s.stop.open.Set(false)
+		}
+	})
+	kit.Confirm(c, s.stop.open, func() kit.Confirmation {
 		title, consequence := "host_process_stop", "host_process_stop_confirm"
 		if s.stop.force {
 			title, consequence = "host_process_force_stop", "host_process_force_confirm"
 		}
 		x := s.stop.process
 		message := x.Name + " · PID " + strconv.FormatUint(uint64(x.PID), 10) + "\n" + i18n.T(c, consequence)
-		if kit.AlertDialog(c.Key("process-stop"), &s.stop.open, i18n.T(c, title), message, i18n.T(c, "settings_cancel"), i18n.T(c, title)) == 1 {
-			act.StopProcess(x, s.stop.force)
+		label := i18n.T(c, title)
+		return kit.Confirmation{Title: label, Message: message, Buttons: []string{i18n.T(c, "settings_cancel"), label}, Default: 1}
+	}, func(answer int) {
+		if answer == 1 && act.StopProcess != nil && !h.Stopping {
+			act.StopProcess(s.stop.process, s.stop.force)
 		}
-	}
-	if !s.detailed {
-		return
-	}
-	p := theme.Of(c)
-	w, _ := c.Size()
-	title := i18n.T(c, "host_process_details")
-	x := s.detail
-	pid := dash
-	if x.PID != 0 {
-		pid = strconv.FormatUint(uint64(x.PID), 10)
-	}
-	kit.Dialog(c.Key("process-details"), &s.detailed, func() {
+	})
+	size := c.Size()
+	kit.Dialog(c, s.detailed, func(panel ui.Element) {
+		p := theme.Of(c)
+		title := i18n.T(c, "host_process_details")
+		x := s.detail
+		pid := dash
+		if x.PID != 0 {
+			pid = strconv.FormatUint(uint64(x.PID), 10)
+		}
+		panel.Key("process-details").Label(title).Style(style.Width(func() float32 { return max(0, min(420, size.Get().Width-48)) }))
 		kit.DialogHeader(c, title)
-		ui.Column(c.Key("facts")).Gap(6).Children(func() {
+		ui.Column().Key("facts").Style(style.Gap(6)).Children(func() {
 			for _, f := range []Fact{
 				{"host_process_name", x.Name}, {"host_pid", pid},
 				{"metrics_cpu", orDash(Percent(x.CPU))}, {"metrics_memory", orDash(Bytes(float64(x.Memory)))},
 			} {
-				ui.Row(c.Key(f.Label)).Gap(12).AlignItems(ui.Start).Children(func() {
-					ui.Text(c, i18n.T(c, f.Label)).FontSize(kit.RowFont).Width(96).Shrink(0).TextColor(p.MutedForeground)
-					ui.Text(c, f.Value).FontSize(kit.RowFont).Grow(1).Shrink(1).MinWidth(0).Selectable().TextColor(p.PopoverForeground)
+				ui.Row().Key(f.Label).Style(style.Gap(12), style.Align(style.Start)).Children(func() {
+					ui.Text(i18n.T(c, f.Label)).Style(style.FontSize(kit.RowFont), style.Width(96), style.Shrink(0), style.TextColor(p.MutedForeground))
+					ui.Text(f.Value).Style(style.FontSize(kit.RowFont), style.Grow(1), style.Shrink(1), style.MinWidth(0)).Selectable().Style(style.TextColor(p.PopoverForeground))
 				})
 			}
 		})
-	}).Width(min(420, w-48)).Label(title)
+	})
 }

@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package acceptance
 
 import (
@@ -41,7 +39,12 @@ type liveStreamSamples struct {
 }
 
 func (w *liveWindow) observeStreamFrame(c *ui.Context) {
-	if w.stream == nil || w.input == "" || w.app.Sidebar.Selected != w.session.ID.String() {
+	ui.AfterFrame(w.sampleStream)
+}
+
+// Sample the projection after presentation, including intermediate paints settled by Tester.Frame.
+func (w *liveWindow) sampleStream() {
+	if w.tester == nil || w.stream == nil || w.input == "" || w.app.Sidebar.Selected != w.session.ID.String() {
 		return
 	}
 	cv := w.app.Data.Find(w.session.ID.String())
@@ -60,25 +63,15 @@ func (w *liveWindow) observeStreamFrame(c *ui.Context) {
 	if sample == "" || strings.Contains(w.input, sample) {
 		return
 	}
-	// Shell's AfterFrame runs before layout. Tester.Frame may settle several
-	// frames, so observe each final build pass after its children paint instead.
-	// Capture this pass's projection, never a newer Controller draft; discarded
-	// build passes have no paint callback. Atlas repaints must not count twice.
-	stream, painted := w.stream, false
-	c.Root().DrawOver(func(*ui.Painter, ui.Rect) {
-		if painted || w.tester == nil {
-			return
-		}
-		painted = true
-		if !w.visibleStreamParagraph(sample) || stream.turn != (protocol.TurnID{}) && stream.turn != id {
-			return
-		}
-		stream.turn = id
-		if stream.first == 0 {
-			stream.first = len(text)
-		}
-		stream.last = max(stream.last, len(text))
-	})
+	stream := w.stream
+	if !w.visibleStreamParagraph(sample) || stream.turn != (protocol.TurnID{}) && stream.turn != id {
+		return
+	}
+	stream.turn = id
+	if stream.first == 0 {
+		stream.first = len(text)
+	}
+	stream.last = max(stream.last, len(text))
 }
 
 func (w *liveWindow) visibleStreamParagraph(sample string) bool {

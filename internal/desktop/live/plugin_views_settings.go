@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package live
 
 import (
@@ -8,6 +6,7 @@ import (
 	"slices"
 	"strconv"
 
+	sty "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/kit"
@@ -51,6 +50,23 @@ func (r *Runtime) activeFailedPluginSettingsView() *pluginMountedView {
 }
 
 func (r *Runtime) renderPluginSettings(view *ui.Context, entry pluginSettingsEntry) {
+	type settingsKey struct {
+		owner                       *Runtime
+		reference                   protocol.PluginReference
+		status, locale              string
+		connected, current, enabled bool
+	}
+	ui.DynamicOn(func() settingsKey {
+		r.App.Observe()
+		next := r.pluginViews.settings[entry.section]
+		return settingsKey{next.owner, next.scope.Package, next.status, r.packageLocale(), next.owner != nil && next.owner.controller.Connected(), r.pluginSettingsTargetCurrent(next), next.info.Summary.Enabled}
+	}, func(k settingsKey) {
+		if k.owner != nil {
+			r.mountPluginSettings(view, r.pluginViews.settings[entry.section])
+		}
+	})
+}
+func (r *Runtime) mountPluginSettings(view *ui.Context, entry pluginSettingsEntry) {
 	page := entry.info.Extension.SettingsPage
 	model := r.App.Settings.Model
 	render := func() {
@@ -65,7 +81,7 @@ func (r *Runtime) renderPluginSettings(view *ui.Context, entry pluginSettingsEnt
 		if !r.pluginSettingsTargetCurrent(entry) {
 			return
 		}
-		r.renderPluginSettingsContent(view.Key(entry.owner.controller.Target().String()).Key(entry.scope.Package.Digest), entry)
+		r.renderPluginSettingsContent(view, entry)
 		settings.PackageConfigurationDialog(view, model)
 	}
 	if page.FullWidth {
@@ -82,13 +98,13 @@ func (r *Runtime) renderPluginSettings(view *ui.Context, entry pluginSettingsEnt
 func (r *Runtime) renderPluginSettingsContent(view *ui.Context, entry pluginSettingsEntry) {
 	page := entry.info.Extension.SettingsPage
 	if page.EnabledControl {
-		enabled := entry.info.Summary.Enabled
+		enabled := ui.NewSignal(entry.info.Summary.Enabled)
 		kit.Card(view, func() {
 			kit.Row(view, "plugin-enabled", i18n.T(view, "plugins_enabled"), "", func() {
-				ui.Switch(view, &enabled).Label(i18n.T(view, "plugins_enabled")).Disabled(!entry.owner.controller.Connected()).OnChange(func() {
+				ui.Switch(enabled, "").Label(i18n.T(view, "plugins_enabled")).Disabled(!entry.owner.controller.Connected()).OnChange(func() {
 					current, exists := r.pluginViews.settings[entry.section]
 					if exists && current.owner == entry.owner && current.scope.Package == entry.scope.Package && r.pluginSettingsTargetCurrent(current) {
-						entry.owner.togglePackage(entry.info.Summary.Name, enabled)
+						entry.owner.togglePackage(entry.info.Summary.Name, enabled.Peek())
 					}
 				})
 			})
@@ -100,18 +116,19 @@ func (r *Runtime) renderPluginSettingsContent(view *ui.Context, entry pluginSett
 		}
 		return
 	}
-	mounted := r.ensurePluginView(view, entry.owner, entry.info, entry.scope, "settings", nil)
-	if !r.renderMountedPlugin(view, mounted) {
-		if mounted != nil && mounted.failure != nil {
-			key := "plugins_view_load_failed"
-			if faultCode(mounted.failure) == protocol.ErrorCodePermissionDenied {
-				key = "permission_denied"
+	r.presentPluginView(view, entry.owner, entry.info, entry.scope, "settings", func(mounted *pluginMountedView) {
+		if !r.renderMountedPlugin(view, mounted) {
+			if mounted != nil && mounted.failure != nil {
+				key := "plugins_view_load_failed"
+				if faultCode(mounted.failure) == protocol.ErrorCodePermissionDenied {
+					key = "permission_denied"
+				}
+				kit.Result(view, kit.ResultProps{Title: i18n.T(view, key), Card: true})
+				return
 			}
-			kit.Result(view, kit.ResultProps{Title: i18n.T(view, key), Card: true})
-			return
+			ui.Box().Style(sty.Width(sty.Fill))
 		}
-		ui.Box(view).FillWidth()
-	}
+	})
 }
 
 func rootPluginSchemaCurrent(root *Runtime, section settings.Section, schema *pluginSchemaSettings) bool {
@@ -196,6 +213,16 @@ func (r *Runtime) renderPluginSchema(view *ui.Context, entry pluginSettingsEntry
 	if schema == nil {
 		return
 	}
+	type schemaKey struct {
+		loading, pending, failed bool
+		reference                protocol.PluginReference
+	}
+	ui.DynamicOn(func() schemaKey {
+		r.App.Observe()
+		return schemaKey{schema.loading, schema.pending, schema.failure != nil, schema.reference}
+	}, func(schemaKey) { r.mountPluginSchema(view, entry, schema) })
+}
+func (r *Runtime) mountPluginSchema(view *ui.Context, entry pluginSettingsEntry, schema *pluginSchemaSettings) {
 	if schema.loading {
 		kit.Busy(view)
 		return
@@ -218,43 +245,44 @@ func (r *Runtime) renderPluginSchema(view *ui.Context, entry pluginSettingsEntry
 		kit.Field(view, field.Name, label, "", func() {
 			switch field.Kind {
 			case "bool":
-				value := field.Value == "true"
-				if ui.Switch(view, &value).Label(label).Disabled(disabled).Changed() {
-					field.Value = strconv.FormatBool(value)
-				}
+				value := ui.NewSignal(field.Value == "true")
+				ui.Switch(value, "").Label(label).Disabled(disabled).OnChange(func() { field.Value = strconv.FormatBool(value.Peek()) })
 			case "choice":
-				control, _ := kit.Select(view.Key(field.Name), "value", label, &field.Value, field.Options, disabled)
-				control.FillWidth()
+				value := ui.NewSignal(field.Value)
+				kit.Select(view, field.Name, label, value, field.Options, disabled).Style(sty.Width(sty.Fill))
+				ui.Watch(value.Get, func(next, _ string) { field.Value = next })
 			case "model":
-				settings.PluginModelField(view.Key(field.Name), schema.fields, field, entry.owner.modelOptions(), label, disabled)
+				settings.PluginModelField(view, schema.fields, field, entry.owner.modelOptions(), label, disabled)
 			case "secret":
-				action := schema.secrets[field.Name]
+				action := ui.NewSignal(schema.secrets[field.Name])
 				if field.Set {
-					kit.Segmented(view, field.Name, &action, []string{
-						i18n.T(view, "plugins_settings_keep"), i18n.T(view, "plugins_settings_replace"), i18n.T(view, "plugins_settings_clear"),
-					}, kit.SegmentedProps{Block: true}).Label(label).Disabled(disabled)
-					schema.secrets[field.Name] = action
+					kit.Segmented(view, field.Name, action, []string{i18n.T(view, "plugins_settings_keep"), i18n.T(view, "plugins_settings_replace"), i18n.T(view, "plugins_settings_clear")}, kit.SegmentedProps{Block: true}).Label(label).Disabled(disabled).OnChange(func() { schema.secrets[field.Name] = action.Peek() })
 				}
-				if !field.Set || action == 1 {
-					ui.TextInput(view.Key(field.Name), &field.Value).Password().Label(label).FillWidth().Disabled(disabled)
-				} else {
-					key := "plugins_settings_configured"
-					if action == 2 {
-						key = "plugins_settings_clear_effect"
+				ui.DynamicOn(action.Get, func(choice int) {
+					if !field.Set || choice == 1 {
+						value := ui.NewSignal(field.Value)
+						ui.TextInput(value).Password(true).Key(field.Name).Label(label).Style(sty.Width(sty.Fill)).Disabled(disabled).OnChange(func() { field.Value = value.Peek() })
+					} else {
+						key := "plugins_settings_configured"
+						if choice == 2 {
+							key = "plugins_settings_clear_effect"
+						}
+						ui.Text(i18n.T(view, key)).Style(sty.FontSize(kit.RowFont), sty.TextColor(theme.Of(view).MutedForeground))
 					}
-					ui.Text(view, i18n.T(view, key)).FontSize(kit.RowFont).TextColor(theme.Of(view).MutedForeground)
-				}
+				})
 			default:
-				ui.TextInput(view.Key(field.Name), &field.Value).Label(label).FillWidth().Disabled(disabled)
+				value := ui.NewSignal(field.Value)
+				ui.TextInput(value).Key(field.Name).Label(label).Style(sty.Width(sty.Fill)).Disabled(disabled).OnChange(func() { field.Value = value.Peek() })
 			}
 		})
 	}
 	// PrimaryBusy also draws the label, which the bare Primary left out.
-	kit.PrimaryBusy(view.Key("save"), i18n.T(view, "settings_save"), !entry.owner.controller.Connected(), schema.pending).OnClick(func() {
+	kit.PrimaryBusy(view, i18n.T(view, "settings_save"), !entry.owner.controller.Connected(), schema.pending).Key("save").OnClick(func() {
 		if schema.pending || !entry.owner.controller.Connected() || !rootPluginSchemaCurrent(r.localRuntime(), entry.section, schema) {
 			return
 		}
 		schema.pending = true
+		r.App.Notify()
 		entry.owner.savePackageSettings(entry.info, schema.state, slices.Clone(schema.fields), schema.secrets, func(state protocol.PluginSettingsState, saved bool) {
 			if !rootPluginSchemaCurrent(r.localRuntime(), entry.section, schema) {
 				return

@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package conversation
 
 import (
@@ -7,9 +5,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/kit"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
+	"github.com/sailry/sailry-harness/internal/desktop/uitest"
 )
 
 func TestPickPrimaryQuotaChipLowestRemainingAcrossProviders(t *testing.T) {
@@ -96,13 +96,13 @@ func TestQuotaChipAndPopoverConsistentRemainingPercent(t *testing.T) {
 		},
 	}
 	stats := &ContextStats{Model: "gemini-4"}
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := uitest.Fast(func(c *ui.Context) {
 		theme.Apply(c, "", theme.Dark)
-		ui.Column(c).Fill().Justify(ui.End).AlignItems(ui.End).Padding(24).Children(func() {
+		ui.Column().Style(style.Size(style.Fill), style.Justify(style.End), style.Align(style.End), style.Padding(24)).Children(func() {
 			ContextMeter(c, state, stats)
 		})
-	}, 900, 900)
-	tt.SetLocale("en")
+	}, 900, 900, "en")
+	t.Cleanup(tt.Close)
 	tt.Frame()
 	tt.Frame()
 	if err := tt.Click("7d 59%"); err != nil {
@@ -151,10 +151,10 @@ func TestResolvePeerStatsPrimaryMergedWhenActivePeerEmpty(t *testing.T) {
 }
 
 func TestQuotaPopoverSingleMeterTileDoesNotCollapseHeight(t *testing.T) {
-	var bounds ui.Rect
-	tt := ui.NewTester(func(c *ui.Context) {
+	var tile ui.Element
+	tt := uitest.Fast(func(c *ui.Context) {
 		theme.Apply(c, "", theme.Dark)
-		ui.Column(c).Width(356).Padding(14, 16).Children(func() {
+		ui.Column().Style(style.Width(356), style.Padding(14, 16)).Children(func() {
 			renderQuotaPopoverBody(c, []Metric{{
 				ID:      "codex",
 				Label:   "user@example.com",
@@ -164,16 +164,16 @@ func TestQuotaPopoverSingleMeterTileDoesNotCollapseHeight(t *testing.T) {
 					{Label: "Credits", Value: "24122.97"},
 				},
 			}})
-			tile := renderQuotaMeterTile(c, "single-check", Row{
+			tile = renderQuotaMeterTile(c, "single-check", Row{
 				Key: "seven_day", Label: "7d", Value: "97%", Detail: "12-10 20:29", Meter: true, Progress: 97,
 			}, true, true)
-			bounds = tile.Bounds()
+
 		})
-	}, 400, 400)
-	tt.SetLocale("en")
+	}, 400, 400, "en")
+	t.Cleanup(tt.Close)
 	tt.Frame()
 	tt.Frame()
-	if bounds.H < 40 {
+	if bounds := tile.Bounds(); bounds.H < 40 {
 		t.Fatalf("single quota meter tile collapsed vertically: bounds=%+v, want H>=40", bounds)
 	}
 	texts := tt.Texts()
@@ -183,9 +183,9 @@ func TestQuotaPopoverSingleMeterTileDoesNotCollapseHeight(t *testing.T) {
 }
 
 func TestUsageDetailsRendersSemanticMeterTiles(t *testing.T) {
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := uitest.Fast(func(c *ui.Context) {
 		theme.Apply(c, "", theme.Light)
-		ui.Column(c).Width(428).Padding(14, 16).Children(func() {
+		ui.Column().Style(style.Width(428), style.Padding(14, 16)).Children(func() {
 			usageDetails(c, Metric{
 				ID:    "antigravity",
 				Label: "Antigravity",
@@ -198,8 +198,8 @@ func TestUsageDetailsRendersSemanticMeterTiles(t *testing.T) {
 				},
 			})
 		})
-	}, 480, 300)
-	tt.SetLocale("en")
+	}, 480, 300, "en")
+	t.Cleanup(tt.Close)
 	tt.Frame()
 
 	texts := tt.Texts()
@@ -234,10 +234,11 @@ func TestQuotaChipWithOnlyBalance(t *testing.T) {
 		t.Fatalf("meter lost priority %+v", chip)
 	}
 	state := &ContextMeterState{Metrics: func(*ui.Context) MetricSet { return MetricSet{Lead: []Metric{balance}} }}
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := uitest.Fast(func(c *ui.Context) {
 		theme.Apply(c, "", theme.Dark)
-		ui.Column(c).Fill().Justify(ui.End).AlignItems(ui.End).Padding(24).Children(func() { ContextMeter(c, state, &ContextStats{Model: "fixture"}) })
-	}, 720, 480)
+		ui.Column().Style(style.Size(style.Fill), style.Justify(style.End), style.Align(style.End), style.Padding(24)).Children(func() { ContextMeter(c, state, &ContextStats{Model: "fixture"}) })
+	}, 720, 480, "en")
+	t.Cleanup(tt.Close)
 	tt.Frame()
 	tt.Frame()
 	if err := tt.Click("Example 0"); err != nil {

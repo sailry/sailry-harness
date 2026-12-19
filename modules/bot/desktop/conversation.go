@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package botdesktop
 
 import (
@@ -7,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/icons"
@@ -30,6 +29,7 @@ func (p *controller) setContactPermission(target string, perm protocol.Permissio
 		p.contactPermissions = make(map[string]protocol.Permission)
 	}
 	p.contactPermissions[target] = perm
+	p.publish()
 	p.invalidate()
 	p.callBotAction("set_permission", map[string]any{
 		"target":     target,
@@ -274,7 +274,11 @@ func (p *controller) mountConversation(ct ContactView) viewapi.Conversation {
 		render := mounted.Render
 		mounted.Render = func(c *ui.Context) {
 			renderCtx = c
-			defer func() { renderCtx = nil }()
+			ui.OnCleanup(func() {
+				if renderCtx == c {
+					renderCtx = nil
+				}
+			})
 			render(c)
 		}
 		p.conversations[key] = mounted
@@ -287,7 +291,7 @@ type permissionOption struct {
 	labelKey string
 	descKey  string
 	icon     *ui.SVG
-	tint     [2]ui.Color
+	tint     [2]style.Color
 	warning  bool
 }
 
@@ -316,6 +320,13 @@ var permissionOptions = []permissionOption{
 }
 
 func (p *controller) renderPermissionPicker(c *ui.Context, ct ContactView) {
+	type state struct {
+		permission protocol.Permission
+		connected  bool
+	}
+	ui.DynamicOn(func() state { p.observe(); return state{p.contactPermission(ct.Key), p.connected()} }, func(state) { p.permissionButton(c, ct) })
+}
+func (p *controller) permissionButton(c *ui.Context, ct ContactView) {
 	current := p.contactPermission(ct.Key)
 	active := permissionOptions[1]
 	for _, opt := range permissionOptions {
@@ -335,11 +346,11 @@ func (p *controller) renderPermissionPicker(c *ui.Context, ct ContactView) {
 	if disabled && kit.MenuOpen(c, menuID) {
 		kit.OpenMenu(c, menuID, false)
 	}
-	kit.MenuButton(c.Key("bot-permission"), menuID, func(b ui.Element) {
+	kit.MenuButton(c, menuID, func(b ui.Element) {
 		kit.Tooltip(c, kit.GhostLook(c, b.Disabled(disabled), kit.MenuOpen(c, menuID)).
-			Label(label).Size(32, 32).Radius(16).TextColor(ink).Shrink(0).
+			Label(label).Style(style.Width(32), style.Height(32), style.Radius(16), style.TextColor(ink), style.Shrink(0)).
 			Children(func() {
-				ui.Icon(c, active.icon).FontSize(16)
+				ui.Icon(active.icon).Style(style.FontSize(16))
 			}), label)
 	}, func(menu *kit.Menu) {
 		for _, opt := range permissionOptions {
@@ -356,5 +367,5 @@ func (p *controller) renderPermissionPicker(c *ui.Context, ct ContactView) {
 				p.setContactPermission(ct.Key, opt.value)
 			}
 		}
-	}, kit.MenuOptions{At: ui.AnchorTopStart, Self: ui.AnchorBottomStart, CheckRight: true})
+	}, kit.MenuOptions{At: style.AnchorTopStart, Self: style.AnchorBottomStart, CheckRight: true}).Key("bot-permission")
 }

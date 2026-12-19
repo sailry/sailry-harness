@@ -1,10 +1,9 @@
-//go:build !mygo1
-
 package kit
 
 import (
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
 	"github.com/sailry/sailry-harness/internal/desktop/uitest"
@@ -17,26 +16,26 @@ func TestSidebarIconEntryTrailing(t *testing.T) {
 	const longTitle = "Very long project title that should truncate without clipping trailing"
 	tt := uitest.New(func(c *ui.Context) {
 		theme.Apply(c, "", theme.Light)
-		ui.Column(c).Width(240).Padding(8).Gap(4).Children(func() {
+		ui.Column().Style(s.Width(240), s.Padding(8), s.Gap(4)).Children(func() {
 			SidebarIconEntryTrailing(
 				c, "top", "Inbox", false, false,
-				func() { ui.Text(c, "L1").FontSize(12).Shrink(0) },
-				func() { Badge(c, "7", Info).Shrink(0) },
+				func() { ui.Text("L1").Style(s.FontSize(12), s.Shrink(0)) },
+				func() { Badge(c, "7", Info).Style(s.Shrink(0)) },
 				func() { activated = "top" },
 			)
 			SidebarIconEntryTrailing(
 				c, "nested", "Alpha", true, true,
-				func() { ui.Text(c, "L2").FontSize(12).Shrink(0) },
+				func() { ui.Text("L2").Style(s.FontSize(12), s.Shrink(0)) },
 				func() {
 					StatusDot(c, Caution, "Attention")
-					ui.Text(c, "3").FontSize(12).Shrink(0)
+					ui.Text("3").Style(s.FontSize(12), s.Shrink(0))
 				},
 				func() { activated = "nested" },
 			)
 			SidebarIconEntryTrailing(
 				c, "long", longTitle, false, false,
 				nil,
-				func() { Badge(c, "99", Neutral).Shrink(0) },
+				func() { Badge(c, "99", Neutral).Style(s.Shrink(0)) },
 				func() { activated = "long" },
 			)
 			SidebarIconEntryTrailing(
@@ -51,11 +50,12 @@ func TestSidebarIconEntryTrailing(t *testing.T) {
 			)
 		})
 	}, 260, 220, 1, "", uitest.Quiet)
+	t.Cleanup(tt.Close)
 	tt.Frame()
 
 	access := func(name string) ui.AccessInfo {
 		t.Helper()
-		a, ok := tt.Access(name)
+		a, ok := tt.AccessByRole(ui.RoleButton, name)
 		if !ok {
 			t.Fatalf("missing accessible element %q in %q", name, tt.Texts())
 		}
@@ -130,9 +130,9 @@ func TestSidebarIconEntryTrailing(t *testing.T) {
 	if topRow.Selected || topRow.Checked {
 		t.Errorf("unselected top row access state = %+v, want unselected", topRow)
 	}
-	at := func(x, y float32) ui.Color {
+	at := func(x, y float32) s.Color {
 		px := tt.Image().RGBAAt(int(x), int(y))
-		return ui.RGBA(px.R, px.G, px.B, 1)
+		return s.RGBA(px.R, px.G, px.B, 1)
 	}
 	if at(nestedRow.Bounds.X+4, nestedRow.Bounds.Y+nestedRow.Bounds.H/2) == at(plainRow.Bounds.X+4, plainRow.Bounds.Y+plainRow.Bounds.H/2) {
 		t.Errorf("selected nested row did not paint distinct selection background from unselected row")
@@ -163,7 +163,7 @@ func TestConnectionRowsShareTreeGuideAndStatusColumn(t *testing.T) {
 	uitest.Parallel(t)
 	tt := uitest.Fast(func(c *ui.Context) {
 		theme.Apply(c, "", theme.Dark)
-		ui.Column(c).Fill().Children(func() {
+		ui.Column().Style(s.Size(s.Fill)).Children(func() {
 			SidebarTree(c, func() {
 				SidebarListRow{Key: "local", Title: "Local", Active: true}.DrawConnection(c)
 				SidebarFolderRow{Key: "lab", Title: "Lab"}.Draw(c, func() {
@@ -172,6 +172,7 @@ func TestConnectionRowsShareTreeGuideAndStatusColumn(t *testing.T) {
 			})
 		})
 	}, 240, 150, "en")
+	t.Cleanup(tt.Close)
 	bounds := func(label string) ui.Rect {
 		t.Helper()
 		r, ok := tt.Find(label)
@@ -194,42 +195,43 @@ func TestConnectionRowsShareTreeGuideAndStatusColumn(t *testing.T) {
 
 func TestSidebarSearchInsetAction(t *testing.T) {
 	uitest.Parallel(t)
-	open, query := true, "long connection name beyond the visible field"
+	open, query := ui.NewSignal(true), ui.NewSignal("long connection name beyond the visible field")
 	tt := uitest.Fast(func(c *ui.Context) {
 		theme.Apply(c, "", theme.Dark)
-		ui.Column(c).Fill().Children(func() {
-			if open {
-				SidebarSearch(c, &query, &open, "Search", "Filter", "Close")
-			}
+		ui.Column().Style(s.Size(s.Fill)).Children(func() {
+			ui.Show(open, func() {
+				SidebarSearch(c, query, open, "Search", "Filter", "Close")
+			})
 		})
 	}, 188, 80, "en")
+	t.Cleanup(tt.Close)
 	field, ok := tt.AccessByRole(ui.RoleTextField, "Search")
 	button, found := tt.AccessByRole(ui.RoleButton, "Close")
 	f, b := field.Bounds, button.Bounds
 	if !ok || !found || b.X <= f.X+f.W/2 || b.X+b.W > f.X+f.W || b.Y < f.Y || b.Y+b.H > f.Y+f.H {
 		t.Fatalf("close control %v outside field %v", b, f)
 	}
-	tt.ClickAt(f.X+10, f.Y+f.H/2)
+	tt.ClickAt(ui.Point{X: f.X + 10, Y: f.Y + f.H/2})
 	tt.Frame()
-	click := func() { tt.ClickAt(b.X+b.W/2, b.Y+b.H/2); tt.Frame() }
+	click := func() { tt.ClickAt(ui.Point{X: b.X + b.W/2, Y: b.Y + b.H/2}); tt.Frame() }
 	click()
-	if query != "" || !open {
+	if query.Peek() != "" || !open.Peek() {
 		t.Fatal("clearing text closed the search")
 	}
 	tt.Type("again")
 	tt.Frame()
-	if query != "again" {
+	if query.Peek() != "again" {
 		t.Fatal("clearing lost input focus")
 	}
 	tt.Key(0, ui.KeyEscape)
 	tt.Frame()
-	if open || query != "" {
+	if open.Peek() || query.Peek() != "" {
 		t.Fatal("Escape kept the search open or filtered")
 	}
-	open = true
+	open.Set(true)
 	tt.Frame()
 	click()
-	if open {
+	if open.Peek() {
 		t.Fatal("empty search did not close")
 	}
 }

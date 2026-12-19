@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package plugins
 
 import (
@@ -11,9 +9,10 @@ import (
 	"unicode/utf8"
 	"unsafe"
 
+	sty "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/kit"
-	"github.com/sailry/sailry-harness/internal/desktop/rows"
+
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
 )
 
@@ -50,9 +49,9 @@ func sameTableRows(a, b [][]string) bool {
 }
 
 type tableDraft struct {
-	list      ui.ListState
-	selected  int
-	selection rows.Selection[int]
+	layout    *ui.Signal[ui.TableLayout]
+	selected  *ui.Signal[int]
+	selection *ui.Set[int]
 	revision  string
 	page      int
 	rows      [][]string
@@ -210,18 +209,18 @@ func (binding *NativeBinding) renderTable(view *ui.Context, element NativeElemen
 	binding.state.mu.Lock()
 	state := binding.state.tables[identity]
 	if state == nil {
-		state = &tableDraft{selected: -1}
+		state = &tableDraft{selected: ui.NewSignal(-1), selection: ui.NewSet[int](), layout: ui.NewSignalFunc(ui.TableLayout{}, ui.TableLayout.Equal)}
 		binding.state.tables[identity] = state
 	}
 	if state.revision != revision || state.page != page || !sameTableRows(state.rows, rows) {
 		retained := map[string]struct{}{}
-		for index := range state.selection.All() {
+		for _, index := range state.selection.PeekKeys() {
 			absolute := index + state.page*50
 			if absolute >= 0 && absolute < len(state.rowIDs) {
 				retained[state.rowIDs[absolute]] = struct{}{}
 			}
 		}
-		state.selected = -1
+		state.selected.Set(-1)
 		state.selection.Clear()
 		for index := 0; index < count; index++ {
 			if first+index >= len(rowIDs) {
@@ -229,19 +228,18 @@ func (binding *NativeBinding) renderTable(view *ui.Context, element NativeElemen
 			}
 			if _, exists := retained[rowIDs[first+index]]; exists {
 				state.selection.Add(index)
-				if state.selected < 0 {
-					state.selected = index
+				if state.selected.Peek() < 0 {
+					state.selected.Set(index)
 				}
 			}
 		}
-		state.list = ui.ListState{Columns: state.list.Columns}
+
 		state.revision, state.page = revision, page
 	}
 	state.rows = rows
 	state.rowIDs = rowIDs
 	binding.state.mu.Unlock()
-	state.list.Selected = &state.selected
-	state.list.Selection = &state.selection
+
 	definitions := make([]ui.TableColumn, len(columns))
 	fixed := !cached.resizable
 	for index, label := range columns {
@@ -250,7 +248,7 @@ func (binding *NativeBinding) renderTable(view *ui.Context, element NativeElemen
 			column.Width = widths[index]
 		}
 		if index < len(alignments) && alignments[index] == "end" {
-			column.Align = ui.End
+			column.Align = sty.End
 		}
 		if fill != nil && *fill == index {
 			column.MinWidth = column.Width
@@ -260,7 +258,7 @@ func (binding *NativeBinding) renderTable(view *ui.Context, element NativeElemen
 	}
 	emit := func(kind string, row, column *int, action string) {
 		selected := []int{}
-		for index := range state.selection.All() {
+		for _, index := range state.selection.PeekKeys() {
 			selected = append(selected, index+first)
 		}
 		slices.Sort(selected)
@@ -271,16 +269,16 @@ func (binding *NativeBinding) renderTable(view *ui.Context, element NativeElemen
 		binding.emit("table", event)
 	}
 	menuItems := cached.menu
-	state.list.CellMenu = func(menu *ui.Menu, row, column int) {
+	cellMenu := func(menu *ui.Menu, row, column int) {
 		for _, item := range menuItems {
 			if item.Separator {
 				menu.Separator()
 				continue
 			}
-			if menu.Item(item.Label).Disabled(item.Disabled || item.Enabled != nil && !*item.Enabled).Chosen() {
+			menu.Item(item.Label).Disabled(item.Disabled || item.Enabled != nil && !*item.Enabled).OnClick(func() {
 				absolute := row + first
 				emit("action", &absolute, &column, item.ID)
-			}
+			})
 		}
 	}
 	// The frame, the header's fill and the rows' separators are Kit's table
@@ -288,14 +286,14 @@ func (binding *NativeBinding) renderTable(view *ui.Context, element NativeElemen
 	rowHeight := cached.rowHeight
 	header := cached.header
 	stripe := cached.stripe
-	headHeight := theme.Neutral(view).Space(8)
-	cellPadding := theme.Neutral(view).Space(1.5)
+	const headHeight float32 = 32
+	const cellPadding float32 = 6
 	// Keep any optional alternate-row tint whisper-light so data stays primary.
 	stripeColor := theme.Of(view).Foreground.Alpha(0.018)
-	state.list.HeaderCell = func(cell ui.Element, _ int) {
-		cell.Hidden(!header).FontSize(kit.RowFont).TextColor(theme.Of(view).MutedForeground)
+	headerCell := func(cell ui.Element, _ int) {
+		cell.Hidden(!header).Style(sty.FontSize(kit.RowFont), sty.TextColor(theme.Of(view).MutedForeground))
 	}
-	result := ui.Column(view).Fill().MinWidth(0)
+	result := ui.Column().Style(sty.Size(sty.Fill), sty.MinWidth(0))
 	if len(columns) > 0 {
 		// bordered:false is a table filling a region whose own edges bound
 		// it, where a frame would draw a second border inside the first.
@@ -308,8 +306,9 @@ func (binding *NativeBinding) renderTable(view *ui.Context, element NativeElemen
 			result.Draw(nil)
 		}
 	}
-	_, pointerY, over := result.PointerPosition()
-	pointerY += result.Bounds().Y
+	hovered := ui.NewSignal(false)
+	pointer := ui.NewSignal(float32(0))
+	result.OnHover(hovered.Set).OnPointerMove(func(_, y float32) { pointer.Set(y + result.Bounds().Y) })
 	result.Children(func() {
 		// MyGo fills a chosen row with its theme's accent, the app's
 		// emphasis color: the table is built under the neutral theme, so a
@@ -317,33 +316,40 @@ func (binding *NativeBinding) renderTable(view *ui.Context, element NativeElemen
 		// and the host's processes do.
 		var table ui.Element
 		if len(columns) > 0 && (count > 0 || header) {
-			area := ui.Themed(view.Key("neutral"), theme.Neutral(view)).Background(ui.Transparent).FillWidth().MinHeight(0)
+			area := ui.Themed(theme.Neutral(view)).Key("neutral").Style(sty.Background(sty.Transparent), sty.Width(sty.Fill), sty.MinHeight(0))
 			if count > 0 {
-				area.Grow(1)
+				area.Style(sty.Grow(1))
 			} else {
-				area.Height(headHeight + 1).Shrink(0)
+				area.Style(sty.Height(headHeight+1), sty.Shrink(0))
 			}
 			if !header {
 				// The pinned MyGo table always builds a header and divider.
 				// Hide its header cells from display and accessibility, and clip
 				// that fixed-height strip above the frame; row interaction and
 				// column layout still belong to ui.Table.
-				area.Margin(-headHeight-1, 0, 0, 0)
+				area.Style(sty.Margin(-headHeight-1, 0, 0, 0))
 			}
 			area.Children(func() {
-				table = ui.Table(view, &state.list, definitions, count, func(row, column int) {
+				indices := make([]int, count)
+				for i := range indices {
+					indices[i] = i
+				}
+				grid := ui.Table(indices, func(i int) int { return i }, definitions, func(row, column int) {
 					absolute := first + row
 					// A row is row_height high with the cell's padding, and
 					// its content is centered in it.
-					cell := kit.TableCell(view, rowHeight, row+1 == count, func(bounds ui.Rect) ui.Color {
-						hovered := over && pointerY >= bounds.Y-cellPadding && pointerY < bounds.Y+bounds.H+cellPadding
-						if stripe && absolute%2 == 1 && !state.selection.Has(row) && !hovered {
+					cell := kit.TableCell(view, rowHeight, row+1 == count, func(bounds ui.Rect) sty.Color {
+						over := hovered.Peek() && pointer.Peek() >= bounds.Y-cellPadding && pointer.Peek() < bounds.Y+bounds.H+cellPadding
+						if stripe && absolute%2 == 1 && !state.selection.PeekHas(row) && !over {
 							return stripeColor
 						}
-						return ui.Transparent
-					}).Gap(3)
+						return sty.Transparent
+					}).Style(sty.Gap(3))
+					if stripe && absolute%2 == 1 {
+						ui.Effect(func() { hovered.Get(); pointer.Get(); state.selection.Has(row); cell.Repaint() })
+					}
 					if index := column; index < len(alignments) && alignments[index] == "end" {
-						cell.AlignItems(ui.End)
+						cell.Style(sty.Align(sty.End))
 					}
 					if absolute < len(details) {
 						cell.Tooltip(details[absolute][column])
@@ -357,34 +363,33 @@ func (binding *NativeBinding) renderTable(view *ui.Context, element NativeElemen
 								binding.renderTableLine(view, *secondary, true)
 							}
 						} else {
-							nativeText(view, rows[absolute][column]).FontFeatures("tnum").SingleLine()
+							nativeText(view, rows[absolute][column]).Style(sty.FontFeatures("tnum"), sty.SingleLine(true))
 						}
 					})
-				}).Grow(1).FillWidth()
+				}).Style(sty.Grow(1), sty.Width(sty.Fill))
+				grid.HeaderCell(headerCell).CellMenu(cellMenu).Select(state.selected).SelectMany(state.selection).Columns(state.layout).RowHeight(rowHeight)
+				grid.Rows.RowStyle(sty.Of(sty.BorderWidth(0, 0, 1, 0), sty.BorderColor(theme.Of(view).Border.Alpha(0.55))))
+				grid.OnActivate(func(row int) { absolute := first + row; emit("open", &absolute, nil, "") })
+				table = grid.Element
 			})
 		}
 		if count == 0 {
-			ui.Column(view.Key("empty")).Grow(1).FillWidth().MinHeight(0).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
+			ui.Column().Key("empty").Style(sty.Grow(1), sty.Width(sty.Fill), sty.MinHeight(0), sty.Align(sty.Center), sty.Justify(sty.Center)).Children(func() {
 				kit.Result(view, kit.ResultProps{Title: cached.empty, Icon: nativeIcon(cached.emptyIcon)})
 			})
 			return
 		}
 		table.OnChange(func() {
 			var row *int
-			if state.selected >= 0 {
-				absolute := state.selected + first
+			if state.selected.Peek() >= 0 {
+				absolute := state.selected.Peek() + first
 				row = &absolute
 			}
 			emit("selection", row, nil, "")
 		})
-		// A double click or Enter on a row opens it, as the package says.
-		if table.Submitted() && state.selected >= 0 {
-			absolute := state.selected + first
-			emit("open", &absolute, nil, "")
-		}
-		if table.Shortcut(ui.Cmd, ui.KeyC) {
+		table.OnShortcut(ui.Cmd, ui.KeyC, func() {
 			selected := []int{}
-			for index := range state.selection.All() {
+			for _, index := range state.selection.PeekKeys() {
 				selected = append(selected, index+first)
 			}
 			slices.Sort(selected)
@@ -394,13 +399,17 @@ func (binding *NativeBinding) renderTable(view *ui.Context, element NativeElemen
 					lines = append(lines, strings.Join(rows[row], "\t"))
 				}
 			}
-			view.Services().WriteClipboard(strings.Join(lines, "\n"))
+			view.WriteClipboardThen(strings.Join(lines, "\n"), func(err error) {
+				if err != nil {
+					binding.fail(err)
+				}
+			})
 			var firstSelected *int
 			if len(selected) > 0 {
 				firstSelected = &selected[0]
 			}
 			emit("copy", firstSelected, nil, "")
-		}
+		})
 	})
 	return result, nil
 }
@@ -417,13 +426,13 @@ func validTableLine(line nativeTableLine) bool {
 
 func (binding *NativeBinding) renderTableLine(view *ui.Context, line nativeTableLine, secondary bool) {
 	palette := theme.Of(view)
-	ui.Row(view).Gap(8).MinWidth(0).AlignItems(ui.Center).Children(func() {
+	ui.Row().Style(sty.Gap(8), sty.MinWidth(0), sty.Align(sty.Center)).Children(func() {
 		if line.Badge != "" || line.BadgeIcon != "" {
-			ui.Box(view).Size(18, 18).Radius(5).Background(palette.Muted).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
+			ui.Box().Style(sty.Size(18), sty.Radius(5), sty.Background(palette.Muted), sty.Align(sty.Center), sty.Justify(sty.Center)).Children(func() {
 				if icon := nativeIcon(line.BadgeIcon); icon != nil {
-					ui.Icon(view, icon).Size(12, 12)
+					ui.Icon(icon).Style(sty.Size(12))
 				} else {
-					nativeText(view, line.Badge).FontSize(kit.BadgeFont).TextColor(palette.MutedForeground)
+					nativeText(view, line.Badge).Style(sty.FontSize(kit.BadgeFont), sty.TextColor(palette.MutedForeground))
 				}
 			})
 		}
@@ -436,14 +445,14 @@ func (binding *NativeBinding) renderTableLine(view *ui.Context, line nativeTable
 			if line.Tone != "" {
 				tint = nativeTone(view, line.Tone)
 			}
-			ui.Icon(view, icon).Size(15, 15).TextColor(tint)
+			ui.Icon(icon).Style(sty.Size(15), sty.TextColor(tint))
 		}
 		if line.TextTone != "" {
 			color = nativeTone(view, line.TextTone)
 		}
-		nativeText(view, line.Text).FontFeatures("tnum").SingleLine().TextColor(color)
+		nativeText(view, line.Text).Style(sty.FontFeatures("tnum"), sty.SingleLine(true), sty.TextColor(color))
 		if line.Note != "" {
-			nativeText(view, line.Note).TextColor(palette.MutedForeground).SingleLine()
+			nativeText(view, line.Note).Style(sty.TextColor(palette.MutedForeground), sty.SingleLine(true))
 		}
 		if line.Chip != "" {
 			kit.Badge(view, line.Chip, kit.Neutral)
@@ -454,18 +463,18 @@ func (binding *NativeBinding) renderTableLine(view *ui.Context, line nativeTable
 				width = *meter.Width
 			}
 			width = min(max(width, 16), 240)
-			progress := ui.Progress(view, min(max(meter.Value, 0), 100)/100).Label(meter.Label).Width(width).TextColor(nativeTone(view, meter.Tone))
+			progress := ui.ProgressBar(min(max(meter.Value, 0), 100)/100).Label(meter.Label).Style(sty.Width(width), sty.TextColor(nativeTone(view, meter.Tone)))
 			if meter.Fill {
-				progress.Grow(1)
+				progress.Style(sty.Grow(1))
 			}
 			if icon := nativeIcon(meter.Icon); icon != nil {
-				ui.Icon(view, icon).Size(12, 12).TextColor(nativeTone(view, meter.Tone))
+				ui.Icon(icon).Style(sty.Size(12), sty.TextColor(nativeTone(view, meter.Tone)))
 			}
 		}
 	})
 }
 
-func nativeTone(view *ui.Context, name string) ui.Color {
+func nativeTone(view *ui.Context, name string) sty.Color {
 	palette := theme.Of(view)
 	switch name {
 	case "primary":
@@ -487,10 +496,10 @@ func nativeTone(view *ui.Context, name string) ui.Color {
 }
 
 type pickerDraft struct {
-	open     bool
+	open     *ui.Signal[bool]
 	source   bool
-	query    string
-	selected int
+	query    *ui.Signal[string]
+	selected *ui.Signal[int]
 }
 
 func (binding *NativeBinding) renderPicker(view *ui.Context, element NativeElement, _ func(), _ func(CallbackRef, json.RawMessage)) (ui.Element, error) {
@@ -505,34 +514,41 @@ func (binding *NativeBinding) renderPicker(view *ui.Context, element NativeEleme
 	binding.state.mu.Lock()
 	state := binding.state.pickers[identity]
 	if state == nil {
-		state = &pickerDraft{}
+		state = &pickerDraft{open: ui.NewSignal(false), query: ui.NewSignal(""), selected: ui.NewSignal(0)}
 		binding.state.pickers[identity] = state
 	}
 	source := nativeProp(props, "open", false)
 	if source != state.source {
-		state.open, state.source = source, source
+		state.source = source
+		state.open.Set(source)
 	}
 	binding.state.mu.Unlock()
-	commands := []kit.CommandItem{}
-	values := []map[string]json.RawMessage{}
-	for _, item := range items {
-		label := nativeProp(item, "label", "")
-		if !strings.Contains(strings.ToLower(label+" "+nativeProp(item, "detail", "")), strings.ToLower(state.query)) {
-			continue
+	var values []map[string]json.RawMessage
+	commands := func() []kit.CommandItem {
+		commands := []kit.CommandItem{}
+		values = nil
+		query := strings.ToLower(state.query.Get())
+		for _, item := range items {
+			label := nativeProp(item, "label", "")
+			if !strings.Contains(strings.ToLower(label+" "+nativeProp(item, "detail", "")), query) {
+				continue
+			}
+			commands = append(commands, kit.CommandItem{ID: nativeProp(item, "id", ""), Label: label, Detail: nativeProp(item, "detail", ""), Icon: nativeIcon(nativeProp(item, "icon", "")), Group: nativeProp(item, "group", ""), Folder: nativeProp(item, "submenu", false), Checked: nativeProp(item, "checked", false), Disabled: nativeProp(item, "disabled", false)})
+			values = append(values, item)
 		}
-		commands = append(commands, kit.CommandItem{ID: nativeProp(item, "id", ""), Label: label, Detail: nativeProp(item, "detail", ""), Icon: nativeIcon(nativeProp(item, "icon", "")), Group: nativeProp(item, "group", ""), Folder: nativeProp(item, "submenu", false), Checked: nativeProp(item, "checked", false), Disabled: nativeProp(item, "disabled", false)})
-		values = append(values, item)
+		return commands
 	}
-	was := state.open
-	kit.Command(view, identity, &state.open, &state.query, &state.selected, commands, kit.CommandProps{Placeholder: nativeProp(props, "title", ""), Empty: nativeProp(props, "empty", "")}, func(index int) {
+	kit.Command(view, identity, state.open, state.query, state.selected, commands, kit.CommandProps{Placeholder: nativeProp(props, "title", ""), Empty: nativeProp(props, "empty", "")}, func(index int) {
 		if index < 0 || index >= len(values) {
 			return
 		}
 		item := values[index]
 		binding.emit("picker", map[string]any{"picker": identity, "kind": "select", "id": nativeProp(item, "id", ""), "value": optionalRaw(item, "value")})
 	})
-	if was && !state.open {
-		binding.emit("picker", map[string]any{"picker": identity, "kind": "close"})
-	}
-	return ui.Box(view).Size(0, 0), nil
+	ui.Watch(state.open.Get, func(open, was bool) {
+		if was && !open {
+			binding.emit("picker", map[string]any{"picker": identity, "kind": "close"})
+		}
+	})
+	return ui.Box().Style(sty.Size(0)), nil
 }

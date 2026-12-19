@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package kit
 
 import (
@@ -29,16 +27,18 @@ type ModelSelectionResult struct {
 // ModelSelection is a UI-thread ticket for a single picker. Background work
 // can observe Context and must dispatch any completion to the same window.
 type ModelSelection struct {
-	request    ModelSelectionRequest
-	open       *bool
-	ctx        context.Context
-	cancel     context.CancelFunc
-	epoch      func() uint64
-	generation uint64
-	revision   uint64
-	rendered   bool
-	result     ModelSelectionResult
-	done       bool
+	request     ModelSelectionRequest
+	open        *bool
+	ctx         context.Context
+	cancel      context.CancelFunc
+	epoch       func() uint64
+	generation  uint64
+	revision    uint64
+	result      ModelSelectionResult
+	done        bool
+	window      *ModelSelectionWindow
+	onFinish    func()
+	stopContext func() bool
 }
 
 // Request returns the starting values and last observed anchor position.
@@ -71,7 +71,17 @@ func (s *ModelSelection) finish(result ModelSelectionResult) {
 	s.done = true
 	s.result = result
 	*s.open = false
+	if s.stopContext != nil {
+		s.stopContext()
+	}
 	s.cancel()
+	if s.window.current == s {
+		s.window.current = nil
+	}
+	if s.onFinish != nil {
+		s.onFinish()
+		s.onFinish = nil
+	}
 }
 
 // ModelSelectionWindow owns at most one active model picker across the
@@ -79,33 +89,37 @@ func (s *ModelSelection) finish(result ModelSelectionResult) {
 type ModelSelectionWindow struct {
 	Renderer    ModelPickerRenderer
 	current     *ModelSelection
-	seen        bool
 	page, draft string
 	hooks       *ModelPickerHooks
 }
 
-type modelSelectionKey struct{}
+// Bound by the window root, not by individual popovers. Retained pickers
+// register once on mount and retire when their branch is disposed.
+var modelWindows = make(map[*ui.Context]*ModelSelectionWindow)
 
-func selectionWindow(c *ui.Context) **ModelSelectionWindow {
-	return ui.Local(c.Root(), modelSelectionKey{}, func() *ModelSelectionWindow { return nil })
-}
+func currentModelWindow(c *ui.Context) *ModelSelectionWindow { return modelWindows[c] }
 
 func (w *ModelSelectionWindow) BeginFrame(c *ui.Context, page, draft string, hooks *ModelPickerHooks) {
+	if previous := modelWindows[c]; previous != w {
+		if previous != nil {
+			previous.Cancel()
+		}
+		modelWindows[c] = w
+		ui.OnCleanup(func() {
+			if modelWindows[c] == w {
+				delete(modelWindows, c)
+				w.Cancel()
+			}
+		})
+	}
 	if w.current != nil && (w.page != page || w.draft != draft || !w.current.Active()) {
 		w.Cancel()
 	}
-	w.page, w.draft, w.hooks, w.seen = page, draft, hooks, false
-	if w.current != nil {
-		w.current.rendered = false
-	}
-	*selectionWindow(c) = w
+	w.page, w.draft, w.hooks = page, draft, hooks
 }
 
 func (w *ModelSelectionWindow) FinishFrame() {
-	if w.current != nil && !w.current.rendered {
-		w.current.revision++
-	}
-	if w.current != nil && (!w.seen || !w.current.Active()) {
+	if w.current != nil && !w.current.Active() {
 		w.Cancel()
 	}
 }
@@ -117,18 +131,16 @@ func (w *ModelSelectionWindow) Cancel() {
 			err = context.Canceled
 		}
 		s.finish(ModelSelectionResult{Err: err})
-		w.current = nil
 	}
 }
 
-// TrackModelSelection is called on every pass while an overlay is open.
-// The window and the open flag identify its owner. Owner further distinguishes
-// drafts that reuse the same control. Nil means no open window-owned picker.
+// TrackModelSelection registers a mounted overlay with its window. A nested
+// picker may reuse the original open flag without acquiring another ticket.
 func TrackModelSelection(c *ui.Context, open *bool, r ModelSelectionRequest) *ModelSelection {
 	if c == nil || open == nil || !*open {
 		return nil
 	}
-	w := *selectionWindow(c)
+	w := currentModelWindow(c)
 	if w == nil {
 		return nil
 	}
@@ -138,7 +150,6 @@ func TrackModelSelection(c *ui.Context, open *bool, r ModelSelectionRequest) *Mo
 				w.Cancel()
 				return nil
 			}
-			w.seen = true
 			if r.Anchor != (ui.Rect{}) {
 				s.request.Anchor = r.Anchor
 			}
@@ -163,7 +174,22 @@ func TrackModelSelection(c *ui.Context, open *bool, r ModelSelectionRequest) *Mo
 		s.epoch = r.Hooks.selectionEpoch
 		s.generation = s.epoch()
 	}
-	w.current, w.seen = s, true
+	s.window, w.current = w, s
+	if r.Context.Done() != nil {
+		s.stopContext = context.AfterFunc(r.Context, func() {
+			c.Post(func() {
+				if w.current == s {
+					w.Cancel()
+				}
+			})
+		})
+	}
+	ui.OnCleanup(func() {
+		if w.current == s {
+			w.Cancel()
+		}
+	})
+
 	return s
 }
 

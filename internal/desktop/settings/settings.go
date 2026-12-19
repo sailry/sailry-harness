@@ -1,9 +1,8 @@
-//go:build !mygo1
-
 // Package settings implements the settings navigation, page frame and shared view model.
 package settings
 
 import (
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/icons"
@@ -68,6 +67,8 @@ var Groups = []struct {
 
 // State holds the current settings section and the window's settings view model.
 type State struct {
+	route          *ui.Signal[routeKey]
+	floating       *ui.Signal[*FloatingEditor]
 	HideMicrophone bool
 	Section        Section
 	Query          string // the providers' search
@@ -93,19 +94,23 @@ func NewLive() *State {
 
 // Nav builds the settings navigation in place of the sessions.
 func Nav(c *ui.Context, s *State) {
+	ui.Dynamic(func() { s.observe(); navigation(c, s) })
+}
+
+func navigation(c *ui.Context, s *State) {
 	p := theme.Of(c)
 	active, _, _ := s.activePage()
 	pages := s.ContributedPages(c)
-	ui.Scroll(c.Key("settings-nav")).Grow(1).Padding(8, 12).Children(func() {
+	ui.ScrollView().Key("settings-nav").Style(style.Grow(1), style.Padding(8, 12)).Children(func() {
 		for _, g := range Groups {
 			entries := settingsGroupNavigation(c, g.Title, g.Items, pages)
 			if len(entries) == 0 {
 				continue
 			}
-			ui.Column(c.Key(g.Title)).Gap(2).Margin(0, 0, 12, 0).Children(func() {
-				ui.Row(c.Key("heading")).FillWidth().Height(32).PaddingX(8).AlignItems(ui.Center).Children(func() {
+			ui.Column().Key(g.Title).Style(style.Gap(2), style.Margin(0, 0, 12, 0)).Children(func() {
+				ui.Row().Key("heading").Style(style.Width(style.Fill), style.Height(32), style.PaddingX(8), style.Align(style.Center)).Children(func() {
 					label := i18n.T(c, g.Title)
-					kit.Level(c, ui.Text(c, label).FontSize(kit.RowFont).TextColor(p.MutedForeground).SingleLine(), kit.RowFont, label)
+					kit.Level(c, ui.Text(label).Style(style.FontSize(kit.RowFont), style.TextColor(p.MutedForeground), style.SingleLine(true)), kit.RowFont, label)
 				})
 				for _, entry := range entries {
 					settingsNavigation(c, s, entry, entry.Section == active)
@@ -124,6 +129,7 @@ func (s *State) Open(sec Section) {
 		s.Keys.Cancel()
 	}
 	s.Section, s.Details = sec, nil
+	s.Refresh()
 	if editor := s.Floating; editor != nil && !editor.Current() {
 		s.CloseFloatingEditor()
 	}
@@ -131,6 +137,7 @@ func (s *State) Open(sec Section) {
 
 // Title is the header's title for the section.
 func Title(c *ui.Context, s *State) string {
+	s.observe()
 	section, _, plugin := s.activePage()
 	if plugin != nil {
 		return plugin.Label
@@ -141,7 +148,14 @@ func Title(c *ui.Context, s *State) string {
 // Page builds the section's page in the settings frame: its title and
 // description over its groups (SettingsPage).
 func Page(c *ui.Context, s *State, d *preview.Data, look Look) {
-	section, native, plugin := s.activePage()
+	ui.Dynamic(func() {
+		section, native, plugin := s.activePage()
+		s.routeSignal().Get()
+		renderPage(c, s, section, native, plugin, look)
+	})
+}
+
+func renderPage(c *ui.Context, s *State, section Section, native *NativePage, plugin *PluginPage, look Look) {
 	if section != s.Section {
 		s.Open(section)
 	}
@@ -161,7 +175,7 @@ func Page(c *ui.Context, s *State, d *preview.Data, look Look) {
 	// Each section's page starts at its top; the model pages' Available
 	// tab loads the hub's next page as it nears the end (moreLibrary).
 	if s.scrolled != section {
-		s.scrolled, s.pageScroll = section, ui.ScrollState{}
+		s.scrolled, s.pageScroll = section, *ui.NewScrollState()
 	}
 	// The library is open while a page's Available tab shows this frame.
 	s.library.open = false
@@ -192,7 +206,7 @@ func Page(c *ui.Context, s *State, d *preview.Data, look Look) {
 func builtInPage(c *ui.Context, s *State, section Section, look Look) {
 	switch section {
 	case General:
-		general(c, s.Model)
+		ui.Dynamic(func() { s.observe(); general(c, s.Model) })
 	case Appearance:
 		look.Live, look.Busy = s.Live, s.Busy[BusyThemes]
 		look.Actions = s.AppearanceActions
@@ -213,8 +227,3 @@ func builtInPage(c *ui.Context, s *State, section Section, look Look) {
 		experimental(c, s.Model)
 	}
 }
-
-type settingsView struct{}
-
-// Refresh is implicit in the legacy frame loop.
-func (*Model) Refresh() {}

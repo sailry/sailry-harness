@@ -1,8 +1,7 @@
-//go:build !mygo1
-
 package settings
 
 import (
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/icons"
@@ -15,19 +14,6 @@ import (
 // cap with room for the hover fill around it.
 const keyButtonHeight = 28
 
-// button is the handle of a shortcut's key button.
-func (k *Keys) button(id string) *ui.Handle {
-	if k.buttons == nil {
-		k.buttons = map[string]*ui.Handle{}
-	}
-	h := k.buttons[id]
-	if h == nil {
-		h = &ui.Handle{}
-		k.buttons[id] = h
-	}
-	return h
-}
-
 // shortcuts is the global commands, each a row whose button shows its key and
 // records a new one when clicked, then the fixed commands' keys, which record
 // nothing. Every key is one key cap written as
@@ -37,14 +23,17 @@ func (k *Keys) button(id string) *ui.Handle {
 // follow the button; when recording ends here, the focus returns to the
 // button. Kit and CrychicUI have no shortcut recorder (CrychicUI's
 // ShortcutButton fires a shortcut, it does not record one); this is MyGo's
-// buttons over a focusable column taking raw keys (HandleInput).
+// buttons over a focusable column taking raw keys.
 func shortcuts(c *ui.Context, k *Keys) {
+	if k.changed == nil {
+		k.changed = ui.NewSignal(uint64(0))
+	}
 	if k.problem != "" {
 		kit.Toast(c, kit.Failed, i18n.T(c, k.problem))
 		k.problem = ""
 	}
-	page := ui.Column(c.Key("shortcuts")).Focusable().FocusRing(false).Bind(&k.focus).HandleInput(func(ev ui.InputEvent) bool {
-		if !k.Recording() || ev.Kind != ui.InputKeyDown {
+	page := ui.Column().Key("shortcuts").Focusable().FocusRing(false).OnKey(func(ev ui.KeyEvent) bool {
+		if !k.Recording() {
 			return false
 		}
 		id := k.Active
@@ -55,24 +44,51 @@ func shortcuts(c *ui.Context, k *Keys) {
 		case ev.Repeat, ev.Key == ui.KeyUnknown:
 		default:
 			k.Take(Chord{ev.Mods, ev.Key})
+			k.refresh()
 		}
 		return true
 	})
-	// The recorder keeps the keys when a click elsewhere, as on a toast's
-	// close button, took the focus.
-	if k.Recording() && !k.focus.FocusWithin(c) {
-		k.focus.Focus(c)
-	}
+	page.OnFocusLeave(func() {
+		if k.Recording() {
+			page.Focus()
+		}
+	})
+	ui.Effect(func() {
+		k.changed.Get()
+		if k.problem != "" {
+			kit.Toast(c, kit.Failed, i18n.T(c, k.problem))
+			k.problem = ""
+		}
+	})
 	page.Children(func() {
 		kit.Group(c, "commands", i18n.T(c, "settings_global_commands"), "", nil, func() {
 			kit.Card(c, func() {
-				for s := range k.commands {
-					description := ""
-					if k.Active != s.ID && (k.Reserved(s) || panelShortcut(s.ID) && k.Chord(s).Key != 0 && k.Effective(s).Key == 0) {
-						description = i18n.T(c, "shortcut_reserved")
+				ui.DynamicOn(func() string {
+					k.changed.Get()
+					var ids string
+					for s := range k.commands {
+						ids += s.ID + "\x00" + s.Label + "\x00"
 					}
-					kit.WideRow(c, s.ID, i18n.T(c, s.Label), description, func() { shortcutControl(c, k, s) })
-				}
+					return ids
+				}, func(string) {
+					for s := range k.commands {
+						type keyState struct {
+							active           bool
+							chord, effective Chord
+							reserved         bool
+						}
+						ui.DynamicOn(func() keyState {
+							k.changed.Get()
+							return keyState{k.Active == s.ID, k.Chord(s), k.Effective(s), k.Reserved(s)}
+						}, func(state keyState) {
+							description := ""
+							if !state.active && (state.reserved || panelShortcut(s.ID) && state.chord.Key != 0 && state.effective.Key == 0) {
+								description = i18n.T(c, "shortcut_reserved")
+							}
+							kit.WideRow(c, s.ID, i18n.T(c, s.Label), description, func() { shortcutControl(c, k, s, page) })
+						})
+					}
+				})
 			})
 		})
 		kit.Group(c, "panes", i18n.T(c, "settings_pane_commands"), "", nil, func() {
@@ -90,10 +106,9 @@ func shortcuts(c *ui.Context, k *Keys) {
 // listedControl is a fixed command's keys: muted caps, no button, wrapping
 // right-aligned inside the row's control width.
 func listedControl(c *ui.Context, l ListedKeys) {
-	ui.Row(c.Key("caps")).Grow(1).MinWidth(0).MinHeight(keyButtonHeight).Wrap().Justify(ui.End).AlignItems(ui.Center).
-		Gap(6).TextColor(theme.Of(c).MutedForeground).Children(func() {
-		for i, ch := range l.Chords {
-			crychic.KeyCap(c.Key(i), kit.KeyText(ch.Mods, ch.Key), false)
+	ui.Row().Key("caps").Style(style.Grow(1), style.MinWidth(0), style.MinHeight(keyButtonHeight), style.Wrap(true), style.Justify(style.End), style.Align(style.Center), style.Gap(6), style.TextColor(theme.Of(c).MutedForeground)).Children(func() {
+		for _, ch := range l.Chords {
+			crychic.KeyCap(c, kit.KeyText(ch.Mods, ch.Key), false)
 		}
 	})
 }
@@ -102,7 +117,7 @@ func listedControl(c *ui.Context, l ListedKeys) {
 // clear. The ghost button provides the hit target and keyboard focus. Assistive technology
 // reads the command as the button's name and what the cap shows as its
 // value, so the buttons of unset shortcuts stay apart.
-func shortcutControl(c *ui.Context, k *Keys, s Shortcut) {
+func shortcutControl(c *ui.Context, k *Keys, s Shortcut, page ui.Element) {
 	p := theme.Of(c)
 	recording := k.Active == s.ID
 	configured := k.Chord(s)
@@ -118,20 +133,19 @@ func shortcutControl(c *ui.Context, k *Keys, s Shortcut) {
 	case ch.Key != 0:
 		label = kit.KeyText(ch.Mods, ch.Key)
 	}
-	h := k.button(s.ID)
-	b := kit.GhostLook(c, ui.ButtonBase(c.Key("key")).Label(i18n.T(c, s.Label)).Value(label).Bind(h), false).
-		MinHeight(keyButtonHeight).MinWidth(keyButtonHeight).PaddingX(2).Shrink(0)
+
+	b := kit.GhostLook(c, ui.ButtonBase().Key("key").Label(i18n.T(c, s.Label)).Value(label), false).Style(style.MinHeight(keyButtonHeight), style.MinWidth(keyButtonHeight), style.PaddingX(2), style.Shrink(0))
 	switch {
 	case recording:
-		b.TextColor(p.Primary)
+		b.Style(style.TextColor(p.Primary))
 	case ch.Key == 0:
-		b.TextColor(p.MutedForeground)
+		b.Style(style.TextColor(p.MutedForeground))
 	case k.Reserved(s):
-		b.TextColor(p.Warning)
+		b.Style(style.TextColor(p.Warning))
 	}
 	b.Children(func() {
 		if panel && ch.Key == 0 && !recording {
-			ui.Text(c, label).FontSize(kit.CaptionFont).Shrink(0)
+			ui.Text(label).Style(style.FontSize(kit.CaptionFont), style.Shrink(0))
 			return
 		}
 		crychic.KeyCap(c, label, recording || k.landed == s.ID)
@@ -141,21 +155,21 @@ func shortcutControl(c *ui.Context, k *Keys, s Shortcut) {
 	}
 	b.OnClick(func() {
 		k.Record(s.ID)
-		k.focus.Focus(c)
+		page.Focus()
 	})
 	if k.refocus == s.ID && !k.Recording() {
 		k.refocus = ""
-		h.Focus(c)
+		b.Focus()
 	}
 	if !recording {
 		return
 	}
 	_, custom := k.set[s.ID]
-	kit.Action(c.Key("reset"), icons.RotateCw, i18n.T(c, "shortcut_reset"), !custom).OnClick(func() {
+	kit.Action(c, icons.RotateCw, i18n.T(c, "shortcut_reset"), !custom).Key("reset").OnClick(func() {
 		k.Reset()
 		k.refocus = s.ID
 	})
-	kit.Action(c.Key("clear"), icons.Close, i18n.T(c, "shortcut_clear"), configured.Key == 0).OnClick(func() {
+	kit.Action(c, icons.Close, i18n.T(c, "shortcut_clear"), configured.Key == 0).Key("clear").OnClick(func() {
 		k.Clear()
 		k.refocus = s.ID
 	})

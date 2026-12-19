@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package live
 
 import (
@@ -146,7 +144,7 @@ func (state *pluginNativeState) openProvider(ctx context.Context, args []json.Ra
 		err = r.showPluginProvider(view, state.scope.Package, preset.ID)
 		if err == nil && state.presentation == accountMenuRole {
 			if a := r.pluginViews.railAccount(state.scope.Package); a != nil {
-				a.open = false
+				a.setOpen(false)
 			}
 		}
 		return json.RawMessage("null"), err
@@ -241,7 +239,7 @@ func (state *pluginNativeState) signOutProvider(ctx context.Context, args []json
 			return nil, err
 		}
 		state.signOut = &pluginProviderSignOut{id: id, revision: revision, user: settingsTargetUser(state.runtime), credential: *p.Credential, name: strings.Join(strings.Fields(p.Name), " "), open: true}
-		view.Invalidate()
+		state.runtime.localRuntime().App.Notify()
 		return json.RawMessage("null"), nil
 	})
 }
@@ -253,33 +251,38 @@ func (state *pluginNativeState) confirmProviderSignOut(view *ui.Context) {
 	}
 	r := state.runtime
 	title := i18n.T(view, "provider_disconnect")
-	answer := kit.Confirm(view.Key("provider-sign-out").Key(prompt), &prompt.open, kit.Confirmation{
-		Title: title, Message: prompt.name + "\n" + i18n.T(view, "provider_logout_effect"),
-		Buttons: []string{i18n.T(view, "settings_cancel"), title}, Destructive: []int{1},
-	})
-	if answer < 0 {
-		return
-	}
-	state.signOut = nil
-	if answer != 1 {
-		return
-	}
-	p, err := state.signOutTarget(prompt.id, prompt.revision)
-	if err != nil || settingsTargetUser(r) != prompt.user || *p.Credential != prompt.credential {
-		kit.Toast(view, kit.Conflict, i18n.T(view, "provider_revision_changed"))
-		return
-	}
-	p.Credential = nil
-	command := protocol.Command{Kind: "put_provider", Data: protocol.CommandPutProviderPayload{Provider: p, ExpectedRevision: p.Revision, DisconnectCredential: &prompt.credential.ID}}
-	r.execute(command, func(c *ui.Context, _ protocol.Output, err error) {
-		if err != nil {
-			r.reportKeys(c, err, "provider_logout_failed", "provider_revision_changed", "provider_logout_unknown")
+	kit.Confirm(view, ui.NewSignal(prompt.open), func() kit.Confirmation {
+		return kit.Confirmation{
+			Title: title, Message: prompt.name + "\n" + i18n.T(view, "provider_logout_effect"),
+			Buttons: []string{i18n.T(view, "settings_cancel"), title}, Destructive: []int{1},
+		}
+	}, func(answer int) {
+		if state.signOut != prompt {
 			return
 		}
-		if r.authorizations != nil {
-			delete(r.authorizations.savedProviders, prompt.id)
+		prompt.open = false
+		state.signOut = nil
+		defer r.localRuntime().App.Notify()
+		if answer != 1 {
+			return
 		}
-		kit.Toast(c, kit.Done, i18n.T(c, "provider_logout_done"))
-		r.refreshProviderSnapshot()
+		p, err := state.signOutTarget(prompt.id, prompt.revision)
+		if err != nil || settingsTargetUser(r) != prompt.user || *p.Credential != prompt.credential {
+			kit.Toast(view, kit.Conflict, i18n.T(view, "provider_revision_changed"))
+			return
+		}
+		p.Credential = nil
+		command := protocol.Command{Kind: "put_provider", Data: protocol.CommandPutProviderPayload{Provider: p, ExpectedRevision: p.Revision, DisconnectCredential: &prompt.credential.ID}}
+		r.execute(command, func(c *ui.Context, _ protocol.Output, err error) {
+			if err != nil {
+				r.reportKeys(c, err, "provider_logout_failed", "provider_revision_changed", "provider_logout_unknown")
+				return
+			}
+			if r.authorizations != nil {
+				delete(r.authorizations.savedProviders, prompt.id)
+			}
+			kit.Toast(c, kit.Done, i18n.T(c, "provider_logout_done"))
+			r.refreshProviderSnapshot()
+		})
 	})
 }

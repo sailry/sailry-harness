@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package settings
 
 import (
@@ -9,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/icons"
@@ -50,7 +49,7 @@ type Updater struct {
 	details       bool      // the failure's details
 	shown         UpdateState
 	shownFailure  *UpdateFailure
-	notesScroll   ui.ScrollState
+	notesScroll   *ui.ScrollState
 }
 
 // UpdateActions are the real updater's actions. Its state arrives in Updater.
@@ -66,37 +65,49 @@ func (u *Updater) mirrorPicker(c *ui.Context, hosts []string) {
 	u.Mirrors = slices.DeleteFunc(u.Mirrors, func(host string) bool { return !slices.Contains(hosts, host) })
 	title := i18n.T(c, "updates_mirrors")
 	kit.Row(c, "mirrors", title, i18n.T(c, "updates_mirrors_hint"), func() {
-		shown := i18n.T(c, "updates_direct")
-		if len(u.Mirrors) > 0 {
-			shown = u.Mirrors[0]
-			if n := len(u.Mirrors) - 1; n > 0 {
-				shown += fmt.Sprintf(" +%d", n)
+		open := bind(&u.mirrorsOpen)
+		version := ui.NewSignal(0)
+		shown := func() string {
+			version.Get()
+			if len(u.Mirrors) == 0 {
+				return i18n.T(c, "updates_direct")
 			}
+			if len(u.Mirrors) > 1 {
+				return fmt.Sprintf("%s +%d", u.Mirrors[0], len(u.Mirrors)-1)
+			}
+			return u.Mirrors[0]
 		}
 		if u.Locked() {
-			u.mirrorsOpen = false
+			open.Set(false)
 		}
-		b := ui.ButtonBase(c.Key("mirror-trigger")).Label(title).Disabled(u.Locked()).OnClick(func() { u.mirrorsOpen = !u.mirrorsOpen })
-		kit.SelectTrigger(c, b, shown, false, u.mirrorsOpen).Width(192).MinWidth(0)
-		kit.Popover(c, b, &u.mirrorsOpen, func() {
-			ui.Column(c).Padding(8).Gap(12).Children(func() {
-				direct := len(u.Mirrors) == 0
-				if ui.Checkbox(c.Key("direct"), &direct, i18n.T(c, "updates_direct")).Changed() {
-					u.Mirrors = nil
+		b := ui.ButtonBase().Key("mirror-trigger").Label(title).Disabled(u.Locked()).OnClick(func() { open.Set(!open.Peek()) })
+		kit.SelectTrigger(c, b, shown, func() bool { return false }, open.Get).Style(style.Width(192), style.MinWidth(0))
+		kit.Popover(c, b, open, func(panel ui.Element) {
+			panel.Style(style.Padding(8), style.Gap(12))
+			direct := ui.NewSignal(len(u.Mirrors) == 0)
+			selected := make([]*ui.Signal[bool], len(hosts))
+			ui.Checkbox(direct, i18n.T(c, "updates_direct")).Key("direct").OnChange(func() {
+				direct.Set(true)
+				for _, sel := range selected {
+					sel.Set(false)
 				}
-				for _, host := range hosts {
-					index := slices.Index(u.Mirrors, host)
-					selected := index >= 0
-					if ui.Checkbox(c.Key(host), &selected, host).Changed() {
-						if selected {
-							u.Mirrors = append(u.Mirrors, host)
-						} else {
-							u.Mirrors = slices.Delete(u.Mirrors, index, index+1)
-						}
-					}
-				}
+				u.Mirrors = nil
+				version.Set(version.Peek() + 1)
 			})
-		}).AttachTo(b, ui.AnchorBottomEnd, ui.AnchorTopEnd)
+			for i, host := range hosts {
+				sel := ui.NewSignal(slices.Contains(u.Mirrors, host))
+				selected[i] = sel
+				ui.Checkbox(sel, host).Key(host).OnChange(func() {
+					if sel.Peek() {
+						u.Mirrors = append(u.Mirrors, host)
+					} else {
+						u.Mirrors = slices.DeleteFunc(u.Mirrors, func(h string) bool { return h == host })
+					}
+					direct.Set(len(u.Mirrors) == 0)
+					version.Set(version.Peek() + 1)
+				})
+			}
+		})
 	})
 }
 
@@ -185,7 +196,8 @@ func (u *Updater) start(s UpdateState, now time.Time) {
 // row that carries the state's actions. A download's progress spans the
 // row; a ready update states what a restart stops and restarts in place,
 // so installing needs no dialog. Later folds the ready row to its action.
-func updates(c *ui.Context, m *Model) {
+func updates(c *ui.Context, m *Model) { ui.Dynamic(func() { m.observe(); updateRows(c, m) }) }
+func updateRows(c *ui.Context, m *Model) {
 	u := &m.Updater
 	p := theme.Of(c)
 	name := cmp.Or(m.DisplayProductName(c.Locale()), i18n.T(c, "app"))
@@ -193,7 +205,7 @@ func updates(c *ui.Context, m *Model) {
 	live := m.UpdateActions
 	if live == nil {
 		if u.advance(c.Now(), m.Channel == 1) {
-			c.After(50 * time.Millisecond)
+			ui.OnCleanup(c.After(50*time.Millisecond, m.Refresh))
 		}
 		u.notify(c, name)
 	}
@@ -206,6 +218,7 @@ func updates(c *ui.Context, m *Model) {
 	// run is an action: the real updater's, or the preview's step.
 	run := func(action func(*UpdateActions) func(), preview func()) func() {
 		return func() {
+			defer m.Refresh()
 			if live != nil {
 				action(live)()
 			} else {
@@ -215,13 +228,13 @@ func updates(c *ui.Context, m *Model) {
 	}
 	check := run(func(a *UpdateActions) func() { return a.Check }, func() { u.start(UpdateChecking, c.Now()) })
 	cancel := func() {
-		kit.Secondary(c.Key("cancel"), i18n.T(c, "settings_cancel")).OnClick(run(func(a *UpdateActions) func() { return a.Cancel }, func() { u.start(UpdateIdle, c.Now()) }))
+		kit.Secondary(c, i18n.T(c, "settings_cancel")).Key("cancel").OnClick(run(func(a *UpdateActions) func() { return a.Cancel }, func() { u.start(UpdateIdle, c.Now()) }))
 	}
-	busy := func(label string) { kit.SecondaryBusy(c.Key("busy"), label, true) }
-	mark := func(icon *ui.SVG, color ui.Color) func() {
+	busy := func(label string) { kit.SecondaryBusy(c, label, true).Key("busy") }
+	mark := func(icon *ui.SVG, color style.Color) func() {
 		return func() {
-			ui.Box(c.Key("badge")).Size(32, 32).Radius(8).Background(color.Alpha(0.12)).Center().Shrink(0).Children(func() {
-				ui.Icon(c, icon).FontSize(16).TextColor(color)
+			ui.Box().Key("badge").Style(style.Size(32, 32), style.Radius(8), style.Background(color.Alpha(0.12)), style.Align(style.Center), style.Justify(style.Center), style.Shrink(0)).Children(func() {
+				ui.Icon(icon).Style(style.FontSize(16), style.TextColor(color))
 			})
 		}
 	}
@@ -230,13 +243,16 @@ func updates(c *ui.Context, m *Model) {
 		if notes == "" {
 			return
 		}
-		ui.Column(c.Key("release-notes")).FillWidth().Gap(8).Padding(12, 14).Radius(p.Radius).Border(1, p.Border).Background(p.Muted.Alpha(0.45)).Children(func() {
-			ui.Row(c.Key("notes-head")).Gap(6).AlignItems(ui.Center).Children(func() {
-				ui.Icon(c, icons.FileText).FontSize(14).TextColor(p.HeadingInk())
-				ui.Text(c, i18n.T(c, "updates_release_notes")).FontSize(kit.RowFont).TextColor(p.HeadingInk()).SingleLine()
+		ui.Column().Key("release-notes").Style(style.Width(style.Fill), style.Gap(8), style.Padding(12, 14), style.Radius(p.Radius), style.BorderWidth(1), style.BorderColor(p.Border), style.Background(p.Muted.Alpha(0.45))).Children(func() {
+			ui.Row().Key("notes-head").Style(style.Gap(6), style.Align(style.Center)).Children(func() {
+				ui.Icon(icons.FileText).Style(style.FontSize(14), style.TextColor(p.HeadingInk()))
+				ui.Text(i18n.T(c, "updates_release_notes")).Style(style.FontSize(kit.RowFont), style.TextColor(p.HeadingInk()), style.SingleLine(true))
 			})
-			ui.Scroll(c.Key("notes-scroll")).MaxHeight(260).FillWidth().TrackScroll(&u.notesScroll).Children(func() {
-				kit.Markdown(c.Key("notes-md"), notes, kit.MarkdownProps{})
+			if u.notesScroll == nil {
+				u.notesScroll = ui.NewScrollState()
+			}
+			ui.ScrollView().Key("notes-scroll").Style(style.MaxHeight(260), style.Width(style.Fill)).TrackScroll(u.notesScroll).Children(func() {
+				kit.Markdown(c, notes, kit.MarkdownProps{}).Key("notes-md")
 			})
 		})
 	}
@@ -244,27 +260,27 @@ func updates(c *ui.Context, m *Model) {
 	// optional inline version pill or a secondary detail line), the actions,
 	// and what spans the row below it.
 	row := func(lead func(), title, badge, description string, actions, below func()) {
-		ui.Column(c.Key("status")).Padding(kit.RowPad, 0).Gap(12).MinHeight(kit.RowMinHeight).Children(func() {
-			ui.Row(c).Gap(16).MinHeight(kit.RowMinHeight - 2*kit.RowPad).AlignItems(ui.Center).Children(func() {
-				ui.Row(c).Grow(1).Shrink(1).MinWidth(0).Gap(12).AlignItems(ui.Center).Children(func() {
+		ui.Column().Key("status").Style(style.Padding(kit.RowPad, 0), style.Gap(12), style.MinHeight(kit.RowMinHeight)).Children(func() {
+			ui.Row().Style(style.Gap(16), style.MinHeight(kit.RowMinHeight-2*kit.RowPad), style.Align(style.Center)).Children(func() {
+				ui.Row().Style(style.Grow(1), style.Shrink(1), style.MinWidth(0), style.Gap(12), style.Align(style.Center)).Children(func() {
 					if lead != nil {
 						lead()
 					}
 					if description != "" {
-						kit.RowText(c, title, description).Grow(1).Shrink(1)
+						kit.RowText(c, title, description).Style(style.Grow(1), style.Shrink(1))
 					} else {
-						ui.Row(c.Key("headline")).Grow(1).Shrink(1).MinWidth(0).Gap(8).AlignItems(ui.Center).Children(func() {
-							ui.Text(c, title).FontSize(kit.RowFont).SingleLine()
+						ui.Row().Key("headline").Style(style.Grow(1), style.Shrink(1), style.MinWidth(0), style.Gap(8), style.Align(style.Center)).Children(func() {
+							ui.Text(title).Style(style.FontSize(kit.RowFont), style.SingleLine(true))
 							if strings.TrimSpace(badge) != "" {
-								ui.Row(c.Key("ver-pill")).Height(22).PaddingX(8).Radius(999).Background(p.Secondary).AlignItems(ui.Center).Shrink(0).Children(func() {
-									ui.Text(c, badge).FontSize(kit.CaptionFont).Font("monospace").TextColor(p.MutedForeground).SingleLine()
+								ui.Row().Key("ver-pill").Style(style.Height(22), style.PaddingX(8), style.Radius(999), style.Background(p.Secondary), style.Align(style.Center), style.Shrink(0)).Children(func() {
+									ui.Text(badge).Style(style.FontSize(kit.CaptionFont), style.Font("monospace"), style.TextColor(p.MutedForeground), style.SingleLine(true))
 								})
 							}
 						})
 					}
 				})
 				if actions != nil {
-					ui.Row(c).Shrink(0).Gap(8).Children(actions)
+					ui.Row().Style(style.Shrink(0), style.Gap(8)).Children(actions)
 				}
 			})
 			if below != nil {
@@ -275,8 +291,8 @@ func updates(c *ui.Context, m *Model) {
 	kit.Group(c, "updates", i18n.T(c, "updates"), "", nil, func() {
 		kit.Card(c, func() {
 			kit.Row(c, "channel", i18n.T(c, "updates_channel"), "", func() {
-				pick(c, "channel", i18n.T(c, "updates_channel"), &m.Channel,
-					labels(c, []string{"updates_channel_stable", "updates_channel_experience"}), u.Locked()).Width(192)
+				Pick(c, "channel", i18n.T(c, "updates_channel"), &m.Channel,
+					labels(c, []string{"updates_channel_stable", "updates_channel_experience"}), u.Locked()).Style(style.Width(192))
 			})
 			if live != nil && len(live.MirrorHosts) > 0 {
 				u.mirrorPicker(c, live.MirrorHosts)
@@ -285,12 +301,12 @@ func updates(c *ui.Context, m *Model) {
 			switch {
 			case u.Failure != nil && (u.State == UpdateIdle || u.State == UpdateAvailable):
 				row(mark(icons.TriangleAlert, p.Danger), i18n.T(c, u.Failure.Key, "app", name), m.Version, "", func() {
-					kit.Secondary(c.Key("details"), i18n.T(c, "updates_details")).OnClick(func() { u.details = true })
-					kit.Secondary(c.Key("check"), i18n.T(c, "updates_check")).OnClick(check)
+					kit.Secondary(c, i18n.T(c, "updates_details")).Key("details").OnClick(func() { u.details = true; m.Refresh() })
+					kit.Secondary(c, i18n.T(c, "updates_check")).Key("check").OnClick(check)
 				}, nil)
 			case u.State == UpdateIdle:
 				row(nil, i18n.T(c, "updates_version"), m.Version, "", func() {
-					kit.Secondary(c.Key("check"), i18n.T(c, "updates_check")).OnClick(check)
+					kit.Secondary(c, i18n.T(c, "updates_check")).Key("check").OnClick(check)
 				}, nil)
 			case u.State == UpdateChecking:
 				row(nil, i18n.T(c, "updates_checking"), m.Version, "", cancel, nil)
@@ -311,7 +327,7 @@ func updates(c *ui.Context, m *Model) {
 					if u.Verifying {
 						v = -1
 					}
-					ui.Progress(c.Key("bar"), v).FillWidth().Height(6).Label(title)
+					ui.ProgressBar(v).Key("bar").Style(style.Width(style.Fill), style.Height(6)).Label(title)
 					releaseNotes()
 				})
 			case u.State == UpdateReady:
@@ -324,7 +340,7 @@ func updates(c *ui.Context, m *Model) {
 					break
 				}
 				row(mark(icons.CircleCheck, p.Success), i18n.T(c, "updates_ready_now", "version", version), "", i18n.T(c, "updates_restart_description"), func() {
-					kit.Secondary(c.Key("later"), i18n.T(c, "updates_later")).OnClick(func() { u.deferred = version })
+					kit.Secondary(c, i18n.T(c, "updates_later")).Key("later").OnClick(func() { u.deferred = version; m.Refresh() })
 					restart()
 				}, releaseNotes)
 			case u.State == UpdateInstalling:
@@ -340,7 +356,7 @@ func updates(c *ui.Context, m *Model) {
 		})
 	})
 	if u.Failure != nil {
-		kit.Details(c.Key("details"), &u.details, i18n.T(c, "updates_details"), "", u.Failure.Detail)
+		kit.Details(c, bind(&u.details), i18n.T(c, "updates_details"), "", u.Failure.Detail)
 	}
 }
 

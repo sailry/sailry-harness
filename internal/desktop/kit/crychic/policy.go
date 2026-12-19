@@ -1,6 +1,4 @@
-// Package crychic holds Sailry's policy for CrychicUI and the native MyGo
-// replacements for components used by the desktop. The original adapters
-// and their third-party behavior probes run on the original MyGo only.
+// Package crychic holds Sailry's sound policy and native MyGo components.
 package crychic
 
 import (

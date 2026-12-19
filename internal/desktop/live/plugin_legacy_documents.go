@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package live
 
 import (
@@ -10,6 +8,7 @@ import (
 	"slices"
 	"strings"
 
+	sty "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/client"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
@@ -65,6 +64,7 @@ type legacyDocumentView struct {
 }
 
 func (host *legacyFileHost) documentOperations() {
+	host.state.documents = host
 	ops := host.state.native.Operations
 	ops["sailry/documents.readDocuments"] = func(context.Context, []json.RawMessage) (json.RawMessage, error) {
 		if err := host.check(false); err != nil {
@@ -110,8 +110,9 @@ func (host *legacyFileHost) publishDocuments(view *ui.Context) {
 	if host.check(false) != nil {
 		return
 	}
-	if view != nil {
-		host.renderDocumentClose(view)
+	if closing := host.documents.closing; closing != nil && (closing.ctx.Err() != nil || host.check(true) != nil || host.document(closing.document.id) != closing.document || closing.document.pending != nil) {
+		host.documents.closing = nil
+		closing.result <- false
 	}
 	write := host.check(true) == nil
 	reveal := host.workspace.reveal
@@ -461,6 +462,7 @@ func (host *legacyFileHost) closeDocument(ctx context.Context, args []json.RawMe
 			}
 			closing := &legacyDocumentClose{ctx: ctx, document: doc, open: true, result: make(chan bool, 1)}
 			host.documents.closing, result = closing, closing.result
+			host.state.runtime.localRuntime().App.Notify()
 			return nil, nil
 		}
 		if state.Dirty && host.check(true) != nil {
@@ -499,17 +501,26 @@ func (host *legacyFileHost) renderDocumentClose(view *ui.Context) {
 		closing.result <- false
 		return
 	}
-	choice := kit.Confirm(view.Key("plugin-document-close").Key(closing), &closing.open, kit.Confirmation{
-		Title: i18n.T(view, "files_discard_title"), Message: closing.document.path + "\n\n" + i18n.T(view, "files_discard_description"),
-		Buttons: []string{i18n.T(view, "settings_cancel"), i18n.T(view, "files_discard")}, Destructive: []int{1},
-	})
-	if !closing.open {
+	kit.Confirm(view, ui.NewSignal(closing.open), func() kit.Confirmation {
+		return kit.Confirmation{
+			Title: i18n.T(view, "files_discard_title"), Message: closing.document.path + "\n\n" + i18n.T(view, "files_discard_description"),
+			Buttons: []string{i18n.T(view, "settings_cancel"), i18n.T(view, "files_discard")}, Destructive: []int{1},
+		}
+	}, func(choice int) {
+		if host.documents.closing != closing {
+			return
+		}
+		closing.open = false
 		host.documents.closing = nil
+		if closing.ctx.Err() != nil || host.check(true) != nil || host.document(closing.document.id) != closing.document || closing.document.pending != nil {
+			choice = 0
+		}
 		if choice == 1 {
 			host.dropDocument(closing.document)
 		}
 		closing.result <- choice == 1
-	}
+		host.state.runtime.localRuntime().App.Notify()
+	})
 }
 
 func (host *legacyFileHost) renderDocument(view *ui.Context, element plugins.NativeElement, _ func(), _ func(plugins.CallbackRef, json.RawMessage)) (ui.Element, error) {
@@ -523,10 +534,10 @@ func (host *legacyFileHost) renderDocument(view *ui.Context, element plugins.Nat
 	}
 	doc := host.document(id)
 	if doc == nil || host.check(false) != nil {
-		return ui.Box(view).Fill(), nil
+		return ui.Box().Style(sty.Size(sty.Fill)), nil
 	}
-	return ui.Column(view.Key(id)).Fill().MinWidth(0).MinHeight(0).Children(func() {
-		host.project.panel.RenderDocumentEditor(view.Key("editor"), doc.path, func() bool {
+	return ui.Column().Key(id).Style(sty.Size(sty.Fill), sty.MinWidth(0), sty.MinHeight(0)).Children(func() {
+		host.project.panel.RenderDocumentEditor(view, doc.path, func() bool {
 			return doc.pending == nil && !doc.uncertain && host.check(true) == nil
 		}, func() {
 			if _, err := host.startDocumentSave(doc); err != nil {

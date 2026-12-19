@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package plugins
 
 import (
@@ -34,13 +32,14 @@ export default class extends View {
     .child(new Button("move").label("Move").on_click((_,cx)=>{this.width=120;cx.notify();}));}
 }`, test.easing), RuntimeBindings{})
 			var renderErr error
-			window := ui.NewTester(func(view *ui.Context) {
+			window := ui.NewTester(func() {
+				view := ui.Current()
 				theme.Apply(view, "", theme.Light)
 				_, renderErr = mounted.Render(view)
 			}, 300, 150)
 			checkWidth := func(want float32) {
 				t.Helper()
-				tile, exists := window.Access("Animated tile")
+				tile, exists := window.AccessNamed("Animated tile")
 				if renderErr != nil || !exists || math.Abs(float64(tile.Bounds.W-want)) > 0.05 {
 					t.Fatalf("animated width = %v, want %.4f (visible %t): %v", tile.Bounds, want, exists, renderErr)
 				}
@@ -50,12 +49,11 @@ export default class extends View {
 			if err := window.Click("Move"); err != nil {
 				t.Fatal(err)
 			}
-			window.Frame()
-			window.Advance(75 * time.Millisecond)
-			window.Frame()
+			// Click and each Advance include one 16 ms frame in beta.14.
+			const frame = 16 * time.Millisecond
+			window.Advance(75*time.Millisecond - 2*frame)
 			checkWidth(20)
-			window.Advance(75 * time.Millisecond)
-			window.Frame()
+			window.Advance(75*time.Millisecond - frame)
 			checkWidth(test.width)
 			window.Advance(200 * time.Millisecond)
 			window.Frame()

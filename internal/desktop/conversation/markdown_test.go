@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package conversation_test
 
 import (
@@ -8,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	st "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/conversation"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
@@ -34,14 +33,15 @@ func TestReplyCodeRenderersFollowFenceChanges(t *testing.T) {
 	s := conversation.New()
 	s.MarkdownBlocks = map[string]func(*ui.Context, string, string) bool{
 		"sample": func(c *ui.Context, id, code string) bool {
-			ui.Text(c, id+":"+strings.TrimSpace(code))
+			ui.Text(id + ":" + strings.TrimSpace(code))
 			return true
 		},
 	}
 	turns := []conversation.Turn{{ID: "turn", User: "Question", Reply: conversation.Reply{
 		Status: conversation.Completed, Blocks: []conversation.Block{{Kind: conversation.TextBlock}},
 	}}}
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		defer s.FinishFrame()
 		theme.Apply(c, "", theme.Light)
 		conversation.View(c, s, "active", turns, &conversation.Session{}, noActions{})
@@ -52,6 +52,7 @@ func TestReplyCodeRenderersFollowFenceChanges(t *testing.T) {
 			text = fence + "sample\nvalue\n" + fence
 		}
 		turns[0].Reply.Blocks[0].Text = text
+		s.NotifySession("active")
 		tt.Frame()
 		if tt.HasText("active:value") != (fence != "") || tt.HasText("Plain answer") != (fence == "") {
 			t.Fatalf("wrong renderer after fence %q: %q", fence, tt.Texts())
@@ -67,10 +68,11 @@ func TestLiveMarkdownBatchesLongAppends(t *testing.T) {
 		Blocks: []conversation.Block{{Kind: conversation.TextBlock, Text: base}},
 	}}}
 	var sess conversation.Session
-	tt := ui.NewTesterWith(func(c *ui.Context) {
+	tt := ui.NewTesterWith(func() {
+		c := ui.Current()
 		defer s.FinishFrame()
 		theme.Apply(c, "", theme.Light)
-		ui.Column(c).Fill().Children(func() {
+		ui.Column().Style(st.Size(st.Fill)).Children(func() {
 			conversation.View(c, s, "stream", turns, &sess, noActions{})
 			conversation.Navigation(c, s)
 		})
@@ -81,8 +83,10 @@ func TestLiveMarkdownBatchesLongAppends(t *testing.T) {
 	}
 	for range 8 {
 		b.Text += " append"
-		tt.Frame()
+		s.NotifySession("stream")
+		// Publish the burst within one display deadline. Each Frame adds 16 ms.
 	}
+	tt.Frame()
 	if tt.HasText(" append") {
 		t.Fatal("rapid appends reshaped the paragraph before the display deadline")
 	}
@@ -91,12 +95,14 @@ func TestLiveMarkdownBatchesLongAppends(t *testing.T) {
 		t.Fatal("last append did not become visible without another input event")
 	}
 	b.Text = "# Replacement\n\n" + base
+	s.NotifySession("stream")
 	tt.Frame()
 	if n, _ := roles(tt, ui.RoleHeading); n == 0 || tt.HasText(" append") {
 		t.Fatal("replacement was not rendered as Markdown immediately")
 	}
 	b.Text += "\n\n# Finished"
 	turns[0].Reply.Status = conversation.Completed
+	s.NotifySession("stream")
 	tt.Frame()
 	if n, _ := roles(tt, ui.RoleHeading); n != 2 || !tt.HasText("Finished") || tt.HasText("# Finished") {
 		t.Fatal("completion did not immediately flush formatted Markdown")
@@ -104,7 +110,7 @@ func TestLiveMarkdownBatchesLongAppends(t *testing.T) {
 }
 
 // roles counts the elements of a role, and those among them checked.
-func roles(tt *ui.Tester, role ui.Role) (n, checked int) {
+func roles(tt *ui.Tester, role ui.AccessRole) (n, checked int) {
 	for _, a := range tt.AccessAll() {
 		if a.Role == role {
 			n++
@@ -176,9 +182,10 @@ func checkMarkdown(t *testing.T) {
 		turns := []conversation.Turn{{ID: "gfm", User: "Show it", Reply: conversation.Reply{Status: conversation.Completed,
 			Blocks: []conversation.Block{{Kind: conversation.TextBlock, Text: gfmReply}}}}}
 		s := conversation.New()
-		tt := ui.NewTester(func(c *ui.Context) {
+		tt := ui.NewTester(func() {
+			c := ui.Current()
 			theme.Apply(c, "", mode)
-			ui.Column(c).Fill().Children(func() { conversation.View(c, s, "gfm", turns, nil, noActions{}) })
+			ui.Column().Style(st.Size(st.Fill)).Children(func() { conversation.View(c, s, "gfm", turns, nil, noActions{}) })
 		}, 900, 1400)
 		tt.SetLocale("en")
 		tt.Frame()
@@ -192,17 +199,24 @@ func checkMarkdown(t *testing.T) {
 		text := ""
 		status := conversation.Running
 		s := conversation.New()
-		tt := ui.NewTester(func(c *ui.Context) {
+		publish := func() {
+			turns := []conversation.Turn{{ID: "gfm", User: "Show it", Reply: conversation.Reply{Status: status, Phase: conversation.Generating,
+				Blocks: []conversation.Block{{Kind: conversation.TextBlock, Text: text}}}}}
+			s.UpdateSession("gfm", turns, nil, noActions{})
+		}
+		tt := ui.NewTester(func() {
+			c := ui.Current()
 			theme.Apply(c, "", theme.Light)
 			turns := []conversation.Turn{{ID: "gfm", User: "Show it", Reply: conversation.Reply{Status: status, Phase: conversation.Generating,
 				Blocks: []conversation.Block{{Kind: conversation.TextBlock, Text: text}}}}}
-			ui.Column(c).Fill().Children(func() { conversation.View(c, s, "gfm", turns, nil, noActions{}) })
+			ui.Column().Style(st.Size(st.Fill)).Children(func() { conversation.View(c, s, "gfm", turns, nil, noActions{}) })
 		}, 900, 1400)
 		tt.SetPreferences(ui.Preferences{ReduceMotion: true, TextScale: 1})
 		tt.SetLocale("en")
 		delimiters := 0
 		for i, r := range gfmReply {
 			text = gfmReply[:i+len(string(r))]
+			publish()
 			tt.Frame()
 			// MyGo's stream holds a table's header back until its delimiter
 			// row only at the top level: the header of the table in the
@@ -226,6 +240,7 @@ func checkMarkdown(t *testing.T) {
 			t.Fatalf("%d delimiter rows written, want 4", delimiters)
 		}
 		status = conversation.Completed
+		publish()
 		for range 4 {
 			tt.Frame()
 		}

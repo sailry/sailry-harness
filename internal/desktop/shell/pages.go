@@ -1,10 +1,9 @@
-//go:build !mygo1
-
 package shell
 
 import (
 	"strings"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/icons"
@@ -131,6 +130,7 @@ func (a *App) Navigate(p Page) {
 		return
 	}
 	if p != a.Page {
+		defer a.Notify()
 		a.Settings.CloseFloatingEditor()
 		a.Settings.CloseDetails()
 	}
@@ -193,14 +193,14 @@ func (a *App) ClosePage() bool {
 func (a *App) closePageTab(c *ui.Context) bool {
 	if close := a.workspaceSlots().Close; close != nil {
 		close(c)
-		a.mainPane.Focus(c)
+		a.mainPane.Focus()
 		return true
 	}
 	k, pr := a.paged(), a.project()
 	if k == "" || pr == nil || !pr.CloseShown(k) {
 		return false
 	}
-	a.mainPane.Focus(c)
+	a.mainPane.Focus()
 	return true
 }
 
@@ -313,11 +313,11 @@ func (a *App) RenderResource(c *ui.Context, render func(*panel.Project)) {
 func (a *App) projectPrompt(c *ui.Context, k panel.Kind) {
 	kit.Result(c, kit.ResultProps{Icon: panel.ResourceOf(k).Icon, Title: i18n.T(c, "resource_project_empty"), Extra: func() {
 		label := i18n.T(c, "project_new")
-		kit.Primary(c.Key("new-project"), label, false).Children(func() {
-			ui.Icon(c, icons.Plus).FontSize(16)
-			ui.Text(c, label).FontSize(kit.RowFont)
-		}).OnClick(func() { a.Sidebar.OpenEditor(nil) })
-	}}).Grow(1).Justify(ui.Center)
+		kit.Primary(c, label, false).Children(func() {
+			ui.Icon(icons.Plus).Style(s.FontSize(16))
+			ui.Text(label).Style(s.FontSize(kit.RowFont))
+		}).OnClick(a.action(func() { a.Sidebar.OpenEditor(nil) }))
+	}}).Style(s.Grow(1), s.Justify(s.Center))
 }
 
 // paged is the project resource the page shows, "" for none.

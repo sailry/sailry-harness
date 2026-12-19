@@ -1,14 +1,14 @@
-//go:build !mygo1
-
 package shell
 
 import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 	"github.com/sailry/sailry-harness/internal/desktop/kit"
+	"github.com/sailry/sailry-harness/internal/desktop/preview"
 	"github.com/sailry/sailry-harness/internal/desktop/settings"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
 	"github.com/sailry/sailry-harness/internal/desktop/uitest"
@@ -17,9 +17,8 @@ import (
 func TestRailHintDelayAndRelease(t *testing.T) {
 	a, tt := newFastTester(t)
 	tt.HoldModifiers(ui.Cmd)
-	tt.Frame()
-	tt.Advance(499 * time.Millisecond)
-	tt.Frame()
+	// HoldModifiers and Advance each paint one 16 ms frame.
+	tt.Advance(499*time.Millisecond - 2*16*time.Millisecond)
 	if a.railHint(0) != "" || a.Sidebar.NewChatHint != "" {
 		t.Fatal("hints appeared before the hold delay")
 	}
@@ -50,6 +49,7 @@ func TestRailPositionsAndOverrides(t *testing.T) {
 	files, git := a.nativePage(FilesPage).Feature.ID, a.nativePage(GitPage).Feature.ID
 	a.features = []string{"unavailable", git, files}
 	a.unpinned[git] = true
+	a.Notify()
 	tt.Frame()
 	tt.Key(ui.Cmd, ui.Key1)
 	tt.Frame()
@@ -57,6 +57,7 @@ func TestRailPositionsAndOverrides(t *testing.T) {
 		t.Fatal("unavailable or unpinned pages consumed a position")
 	}
 	a.unpinned[git] = false
+	a.Notify()
 	tt.Frame()
 	tt.Key(ui.Cmd, ui.Key1)
 	tt.Frame()
@@ -71,6 +72,7 @@ func TestRailPositionsAndOverrides(t *testing.T) {
 	a.more = false
 	a.Settings.Keys.Record("conversation.new")
 	a.Settings.Keys.Take(settings.Chord{Mods: ui.Cmd, Key: ui.Key2})
+	a.Notify()
 	tt.HoldModifiers(0)
 	tt.Frame()
 	tt.HoldModifiers(ui.Cmd)
@@ -84,12 +86,14 @@ func TestRailPositionsAndOverrides(t *testing.T) {
 func TestRailZeroOnlyOverridesZoomWithBadge(t *testing.T) {
 	a, tt := newFastTester(t)
 	a.Settings.ViewZoom = 1
+	a.Notify()
 	tt.Key(ui.Cmd, ui.Key0)
 	tt.Frame()
 	if a.Settings.ViewZoom != 0 || a.more {
 		t.Fatal("quick Cmd+0 failed to reset zoom")
 	}
 	a.Settings.ViewZoom = 1
+	a.Notify()
 	tt.HoldModifiers(ui.Cmd)
 	tt.Frame()
 	tt.Advance(time.Second)
@@ -125,6 +129,7 @@ func TestPanelToggleShortcutHint(t *testing.T) {
 	}
 	a.Settings.Keys.Record("panel.toggle")
 	a.Settings.Keys.Take(settings.Chord{Mods: ui.Cmd, Key: ui.KeyJ})
+	a.Notify()
 	tt.Frame()
 	if a.panelHint != "J" {
 		t.Fatalf("hint did not follow rebound key: %q", a.panelHint)
@@ -141,6 +146,7 @@ func TestPanelToggleShortcutHint(t *testing.T) {
 	}
 	a.Settings.Keys.Record("panel.toggle")
 	a.Settings.Keys.Clear()
+	a.Notify()
 	tt.Frame()
 	if a.panelHint != "" {
 		t.Fatal("disabled shortcut retained a hint")
@@ -148,7 +154,7 @@ func TestPanelToggleShortcutHint(t *testing.T) {
 }
 
 func TestPanelShortcutYieldsToCodeEditor(t *testing.T) {
-	a, _ := newFastTester(t)
+	a := NewWithAssembly(preview.Load(), TestHarnessAssembly())
 	menu := a.Menu("en", func(string) {})
 	key := func() string {
 		for _, group := range menu {
@@ -164,13 +170,18 @@ func TestPanelShortcutYieldsToCodeEditor(t *testing.T) {
 	var st *editor.State
 	tt := uitest.Fast(func(c *ui.Context) {
 		theme.Apply(c, "", theme.Dark)
+		a.context = c
+		a.changes = ui.NewSignal(uint64(0))
+		a.requests = a.changes
 		a.shortcuts(c)
-		ui.Column(c).Fill().Children(func() {
-			kit.Code(c, ui.Column(c).FillWidth(), "hello hello", kit.CodeOptions{Editable: true, Bind: func(state *editor.State) { st = state }})
-			ui.ButtonBase(c).Label("Outside").Size(80, 32)
+		ui.Effect(func() { a.Observe(); a.dispatchCommands(c) })
+		ui.Column().Style(style.Size(style.Fill)).Children(func() {
+			kit.Code(c, ui.Column().Style(style.Width(style.Fill)), "hello hello", kit.CodeOptions{Editable: true, Bind: func(state *editor.State) { st = state }})
+			ui.ButtonBase().Label("Outside").Style(style.Size(80, 32))
 		})
 	}, 300, 110, "en")
-	tt.ClickAt(12, 9)
+	t.Cleanup(tt.Close)
+	tt.ClickAt(ui.Point{X: 12, Y: 9})
 	tt.Frame()
 	tt.HoldModifiers(ui.Cmd)
 	settle(tt)
@@ -184,7 +195,7 @@ func TestPanelShortcutYieldsToCodeEditor(t *testing.T) {
 		t.Fatalf("selections %v, panel open %v", st.Selections(), a.PanelOpen)
 	}
 	outside, _ := tt.AccessByRole(ui.RoleButton, "Outside")
-	tt.ClickAt(outside.Bounds.X+10, outside.Bounds.Y+10)
+	tt.ClickAt(ui.Point{X: outside.Bounds.X + 10, Y: outside.Bounds.Y + 10})
 	settle(tt)
 	if key() != Accelerator(ui.Cmd, ui.KeyD) {
 		t.Fatalf("menu key not restored: %q", key())

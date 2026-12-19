@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package live
 
 import (
@@ -8,6 +6,7 @@ import (
 	"strings"
 	"sync/atomic"
 
+	sty "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	desktopplugins "github.com/sailry/sailry-harness/internal/desktop/plugins"
 	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
@@ -15,14 +14,16 @@ import (
 )
 
 type pluginContributionOwner struct {
-	key      pluginScopeKey
-	owner    *Runtime
-	scope    protocol.PluginContext
-	registry *desktopplugins.Registry
-	draft    string
-	seen     bool
-	queued   bool
-	intents  atomic.Int32
+	status     *pluginStatusFeed
+	key        pluginScopeKey
+	owner      *Runtime
+	scope      protocol.PluginContext
+	registry   *desktopplugins.Registry
+	draft      string
+	seen, menu bool
+	visits     int
+	queued     bool
+	intents    atomic.Int32
 }
 
 func (r *Runtime) pluginComposerView(id string) *viewmodel.Conversation {
@@ -81,12 +82,15 @@ func (r *Runtime) pluginRegistry(scope protocol.PluginContext, presentation ...s
 		key.presentation = draft
 	}
 	owner := root.pluginViews.registries[key]
-	// Every frame synchronizes the registries it starts with. Only one made
-	// or rebound while a frame is built asks for the next frame; asking on
-	// each lookup would redraw an idle window forever.
+	// A lookup is not a presentation. Only a new or rebound registry needs synchronization.
 	changed := false
 	if owner == nil {
 		owner = &pluginContributionOwner{key: key, owner: r, scope: scope, draft: draft}
+		// A session can arrive before its worktree. Creating a registry that
+		// sync immediately retires would wake the same projection forever.
+		if !rootPluginRegistryCurrent(root, owner) {
+			return nil
+		}
 		owner.registry = desktopplugins.NewRegistry(desktopplugins.RegistryOptions{
 			Node: r.controller.Target(), Context: scope, Invalidate: root.wake,
 		})
@@ -102,7 +106,6 @@ func (r *Runtime) pluginRegistry(scope protocol.PluginContext, presentation ...s
 		owner.owner, owner.scope, owner.draft = r, scope, draft
 		changed = true
 	}
-	owner.seen = true
 	if changed && !owner.queued {
 		owner.queued = true
 		root.enqueue(func(current *ui.Context) {
@@ -272,13 +275,54 @@ func pluginSessionKey(session *protocol.SessionID) string {
 	return session.String()
 }
 
+func (r *Runtime) registryOwner(registry *desktopplugins.Registry) *pluginContributionOwner {
+	if r.pluginViews != nil {
+		for _, owner := range r.pluginViews.registries {
+			if owner.registry == registry {
+				return owner
+			}
+		}
+	}
+	return nil
+}
+
+func (r *Runtime) holdPluginRegistry(registry *desktopplugins.Registry) {
+	owner := r.registryOwner(registry)
+	if owner == nil {
+		return
+	}
+	owner.visits++
+	if !owner.seen {
+		owner.seen = true
+		r.pluginViews.updateOverlays()
+	}
+	ui.OnCleanup(func() {
+		owner.visits--
+		if owner.visits == 0 {
+			owner.seen = owner.menu
+			r.pluginViews.updateOverlays()
+		}
+	})
+}
+
 func (r *Runtime) renderPluginContribution(view *ui.Context, key desktopplugins.ContributionKey) bool {
 	owner, mounted := r.pluginContribution(key)
 	if owner == nil {
 		return false
 	}
-	owner.seen = true
-	return r.localRuntime().renderMountedPlugin(view, mounted)
+	root := r.localRuntime()
+	root.holdPluginRegistry(owner.registry)
+	ui.DynamicOn(func() pluginPresentation {
+		root.App.Observe()
+		_, current := r.pluginContribution(key)
+		return pluginPresentationOf(current)
+	}, func(p pluginPresentation) {
+		if p.view != nil {
+			root.renderMountedPlugin(view, p.view)
+			root.pluginViews.updateOverlays()
+		}
+	})
+	return mounted.mounted != nil
 }
 
 func (r *Runtime) retryPluginContribution(key desktopplugins.ContributionKey) bool {
@@ -300,44 +344,61 @@ func (r *Runtime) retryPluginContribution(key desktopplugins.ContributionKey) bo
 	return true
 }
 
+func (state *pluginViewState) updateOverlays() {
+	if state != nil && state.overlays != nil {
+		state.overlays.Set(state.overlays.Peek() + 1)
+	}
+}
 func (r *Runtime) renderPluginOverlays(view *ui.Context) {
 	if view == nil || r.pluginViews == nil || r.pluginViews.closed {
 		return
 	}
-	var mountedViews []*pluginMountedView
-	for _, mounted := range r.pluginViews.mounts {
-		owner := r.pluginViews.registries[mounted.key.scope]
-		if mounted.key.role != "contribution" || mounted.seen || owner == nil || !owner.seen ||
-			mounted.info.Extension == nil || mounted.info.Extension.Desktop == nil || !mounted.info.Extension.Desktop.UiOverlay ||
-			mounted.mounted == nil || !r.pluginViewCurrent(mounted) {
-			continue
-		}
-		mountedViews = append(mountedViews, mounted)
+	if r.pluginViews.overlays == nil {
+		r.pluginViews.overlays = ui.NewSignal(uint64(0))
 	}
-	slices.SortFunc(mountedViews, func(first, second *pluginMountedView) int {
-		if order := cmp.Compare(first.key.scope.node.String(), second.key.scope.node.String()); order != 0 {
-			return order
+	ui.For(func() []*pluginMountedView {
+		r.pluginViews.overlays.Get()
+		r.App.Observe()
+		var mountedViews []*pluginMountedView
+		for _, mounted := range r.pluginViews.mounts {
+			owner := r.pluginViews.registries[mounted.key.scope]
+			if mounted.key.role != "contribution" || mounted.seen || owner == nil || !owner.seen ||
+				mounted.info.Extension == nil || mounted.info.Extension.Desktop == nil || !mounted.info.Extension.Desktop.UiOverlay ||
+				mounted.mounted == nil || !r.pluginViewCurrent(mounted) {
+				continue
+			}
+			mountedViews = append(mountedViews, mounted)
 		}
-		if order := cmp.Compare(first.key.scope.worktree, second.key.scope.worktree); order != 0 {
-			return order
-		}
-		if order := cmp.Compare(first.key.scope.session, second.key.scope.session); order != 0 {
-			return order
-		}
-		if order := cmp.Compare(first.key.scope.surface, second.key.scope.surface); order != 0 {
-			return order
-		}
-		if order := cmp.Compare(first.key.scope.presentation, second.key.scope.presentation); order != 0 {
-			return order
-		}
-		return cmp.Compare(first.key.name, second.key.name)
-	})
-	for _, mounted := range mountedViews {
-		current := view.Key("plugin-overlay").Key(mounted.generation)
-		ui.Overlay(current, func() {
-			ui.Box(current).Absolute().Left(0).Right(0).Top(0).Bottom(0).PassThrough().Children(func() {
-				r.renderMountedPlugin(current, mounted)
+		slices.SortFunc(mountedViews, func(first, second *pluginMountedView) int {
+			if order := cmp.Compare(first.key.scope.node.String(), second.key.scope.node.String()); order != 0 {
+				return order
+			}
+			if order := cmp.Compare(first.key.scope.worktree, second.key.scope.worktree); order != 0 {
+				return order
+			}
+			if order := cmp.Compare(first.key.scope.session, second.key.scope.session); order != 0 {
+				return order
+			}
+			if order := cmp.Compare(first.key.scope.surface, second.key.scope.surface); order != 0 {
+				return order
+			}
+			if order := cmp.Compare(first.key.scope.presentation, second.key.scope.presentation); order != 0 {
+				return order
+			}
+			return cmp.Compare(first.key.name, second.key.name)
+		})
+		return mountedViews
+	}, func(m *pluginMountedView) *pluginMountedView { return m }, func(mounted *pluginMountedView) {
+		ui.Overlay(func() {
+			ui.Box().Key([2]any{"plugin-overlay", mounted.generation}).Style(sty.Position(sty.Absolute), sty.Left(0), sty.Right(0), sty.Top(0), sty.Bottom(0)).PassThrough(true).Children(func() {
+				// Overlays follow their registry. Do not count them as inline presenters.
+				if mounted.prompts != nil {
+					mounted.prompts(view)
+				}
+				if _, err := mounted.mounted.Render(view); err != nil {
+					r.failPluginView(view, mounted, err, "plugin_callback_failed")
+				}
 			})
 		})
-	}
+	})
 }

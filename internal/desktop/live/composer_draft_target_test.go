@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package live
 
 import (
@@ -36,6 +34,7 @@ func TestWorkspaceDraftRequiresTarget(t *testing.T) {
 	comp.Attachments = []*composer.Attachment{file}
 	comp.Draft = "Keep this draft"
 	comp.Team = snapshot.Teams[0].ID.String()
+	r.App.Notify()
 	window.Frame()
 	send := func(disabled bool) ui.Rect {
 		t.Helper()
@@ -46,7 +45,7 @@ func TestWorkspaceDraftRequiresTarget(t *testing.T) {
 		return button.Bounds
 	}
 	click := func(bounds ui.Rect) {
-		window.ClickAt(bounds.X+bounds.W/2, bounds.Y+bounds.H/2)
+		window.ClickAt(bounds.Center())
 		window.Frame()
 	}
 	click(send(true))
@@ -64,18 +63,23 @@ func TestWorkspaceDraftRequiresTarget(t *testing.T) {
 	snapshot.Projects = projects
 	f.update(t, snapshot.Cursor, protocol.Update{Kind: "snapshot", Data: snapshot})
 	comp.Project = (protocol.ProjectID{99}).String()
+	r.App.Notify()
 	window.Frame()
 	send(true)
 	comp.Project = projects[0].ID.String()
+	r.App.Notify()
 	window.Frame()
 	send(false)
 
 	// The project can disappear between drawing the button and dispatch.
 	var captured *conversationActions
-	ui.NewTester(func(c *ui.Context) {
+	probe := ui.NewTester(func() {
+		c := ui.Current()
 		_, actions := r.conversation(c, draft, comp)
 		captured = actions.(*conversationActions)
-	}, 800, 600).Frame()
+	}, 800, 600)
+	defer probe.Close()
+	probe.Frame()
 	if !captured.sendAllowed() {
 		t.Fatal("valid workspace target was rejected")
 	}
@@ -93,10 +97,13 @@ func TestWorkspaceDraftRequiresTarget(t *testing.T) {
 	comp.Project = ""
 	group := &viewapi.ConversationDraft{Team: snapshot.Teams[0].ID}
 	comp.Team = group.Team.String()
-	ui.NewTester(func(c *ui.Context) {
+	groupProbe := ui.NewTester(func() {
+		c := ui.Current()
 		ctx, actions := r.scopedConversation(c, draft, comp, group, protocol.RoleID{}, false, true, false)
 		if ctx.SendBlocked || !actions.(*conversationActions).sendAllowed() {
 			t.Fatalf("mounted group draft blocked: canSend=%v notice=%+v", actions.(*conversationActions).sendAllowed(), ctx.Notice)
 		}
-	}, 800, 600).Frame()
+	}, 800, 600)
+	defer groupProbe.Close()
+	groupProbe.Frame()
 }

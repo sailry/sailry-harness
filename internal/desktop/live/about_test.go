@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package live
 
 import (
@@ -7,12 +5,14 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/kit"
 	"github.com/sailry/sailry-harness/internal/desktop/panel"
 	"github.com/sailry/sailry-harness/internal/desktop/settings"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
+	"github.com/sailry/sailry-harness/internal/desktop/uitest"
 	"github.com/sailry/sailry-harness/internal/desktop/updater"
 	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
 	"github.com/sailry/sailry-harness/internal/identity"
@@ -36,13 +36,19 @@ func updateEditorWindow(fixture pluginLocationTestFixture, path string) (*ui.Tes
 	project.panel.SetFile(path, "Original text")
 	project.panel.SetFileWritable(path, true)
 	project.panel.Files.Show(path)
-	tester := ui.NewTester(func(c *ui.Context) {
-		root.beforeUpdateFrame()
+	tester := uitest.New(func(c *ui.Context) {
+		ui.OnFrame(func(ui.Frame) bool {
+			root.beforeUpdateFrame()
+			if root.documentsLocked() {
+				c.Root().Repaint()
+			}
+			return true
+		})
 		theme.Apply(c, "", theme.Light)
-		ui.Column(c).Fill().Children(func() { project.panel.FileEditor(c, path, true) })
-		root.afterUpdateFrame()
-	}, 1000, 650)
-	tester.SetLocale("en")
+		ui.Column().Style(style.Size(style.Fill)).Children(func() { project.panel.FileEditor(c, path, true) })
+		ui.AfterFrame(root.afterUpdateFrame)
+	}, 1000, 650, 1, "en", ui.TesterOptions{})
+	tester.Frame()
 	return tester, project
 }
 
@@ -55,15 +61,16 @@ func TestUpdatePendingNativeInput(t *testing.T) {
 			first.root.SetUpdates(updates, func() bool { return true })
 			second.root.SetUpdates(updates, func() bool { return false })
 			window, project := updateEditorWindow(second, path)
+			defer window.Close()
 			label := "Code editor"
 			if path == "note.md" {
 				label = "Rich text"
 			}
-			field, ok := window.Access(label)
+			field, ok := window.AccessNamed(label)
 			if !ok {
 				t.Fatal("editor is missing", label)
 			}
-			window.ClickAt(field.Bounds.X+40, field.Bounds.Y+8)
+			window.ClickAt(ui.Point{X: field.Bounds.X + 40, Y: field.Bounds.Y + 8})
 			// The first window has applied its lock, while the second has
 			// not rendered since the request. Type delivers native input
 			// before its next frame invokes beforeUpdateFrame.
@@ -92,7 +99,9 @@ func TestUpdateFlushPendingWindows(t *testing.T) {
 			first.root.SetUpdates(updates, func() bool { return true })
 			second.root.SetUpdates(updates, func() bool { return false })
 			visible, _ := updateEditorWindow(first, "first.txt")
+			defer visible.Close()
 			other, _ := updateEditorWindow(second, "second.md")
+			defer other.Close()
 			var callbacks []func()
 			first.root.SetUpdate(func(fn func()) { callbacks = append(callbacks, fn) })
 			callbacks = nil
@@ -139,6 +148,7 @@ func TestUpdateFlushWithoutLockFrame(t *testing.T) {
 		t.Fatal("an unacknowledged refresh left installation waiting or editors locked")
 	}
 	window := closeTestWindow(first.root)
+	defer window.Close()
 	if !window.HasText(i18n.In("en", "updates_install_failed", "app", "Sailry")) {
 		t.Fatal("the rejected installation did not report its failure")
 	}

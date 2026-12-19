@@ -1,8 +1,7 @@
-//go:build !mygo1
-
 package kit
 
 import (
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
 )
@@ -18,7 +17,7 @@ type MetaProps struct {
 	WrapTitle        bool
 	DescriptionLines int
 	// DescriptionColor defaults to the theme's muted foreground.
-	DescriptionColor ui.Color
+	DescriptionColor s.Color
 }
 
 // Meta draws the identity of a record at the theme's body size. The title
@@ -27,17 +26,18 @@ func Meta(c *ui.Context, o MetaProps) ui.Element { return renderMeta(c, o, nil) 
 
 // A media record can supply a second line with its own tags or tooltip.
 func renderMeta(c *ui.Context, o MetaProps, detail func()) ui.Element {
+	body := s.FontSize(func() float32 { return c.Theme().FontSize })
 	texts := func() {
 		title := func() {
-			label := ui.Text(c.Key("title"), o.Title).FontSize(c.Theme().FontSize).Shrink(1).MinWidth(0)
+			label := ui.Text(o.Title).Key("title").Style(body, s.Shrink(1), s.MinWidth(0))
 			if !o.WrapTitle {
-				label.SingleLine().Ellipsis("…")
+				label.Style(s.SingleLine(true), s.Ellipsis("…"))
 			}
 		}
 		if o.BeforeTitle == nil && o.AfterTitle == nil {
 			title()
 		} else {
-			ui.Row(c.Key("heading")).FillWidth().MinWidth(0).Gap(8).AlignItems(ui.Center).Children(func() {
+			ui.Row().Key("heading").Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(8), s.Align(s.Center)).Children(func() {
 				if o.BeforeTitle != nil {
 					o.BeforeTitle()
 				}
@@ -50,26 +50,27 @@ func renderMeta(c *ui.Context, o MetaProps, detail func()) ui.Element {
 		if detail != nil {
 			detail()
 		} else if o.Description != "" {
-			color := o.DescriptionColor
-			if color == (ui.Color{}) {
-				color = theme.Of(c).MutedForeground
-			}
-			desc := ui.Text(c.Key("description"), o.Description).FillWidth().MinWidth(0).FontSize(c.Theme().FontSize).TextColor(color)
+			desc := ui.Text(o.Description).Key("description").Style(s.Width(s.Fill), s.MinWidth(0), body, s.TextColor(func() s.Color {
+				if o.DescriptionColor != (s.Color{}) {
+					return o.DescriptionColor
+				}
+				return theme.Of(c).MutedForeground
+			}))
 			if o.DescriptionLines == 1 {
-				desc.SingleLine().Ellipsis("…")
+				desc.Style(s.SingleLine(true), s.Ellipsis("…"))
 			} else if o.DescriptionLines > 1 {
-				desc.MaxLines(o.DescriptionLines).Ellipsis("…")
+				desc.Style(s.MaxLines(o.DescriptionLines), s.Ellipsis("…"))
 			}
 		}
 	}
-	column := func(c *ui.Context) ui.Element {
-		return ui.Column(c).Shrink(1).MinWidth(0).Gap(TitleGap).Children(texts)
+	column := func() ui.Element {
+		return ui.Column().Style(s.Shrink(1), s.MinWidth(0), s.Gap(TitleGap)).Children(texts)
 	}
 	if o.Leading == nil {
-		return column(c)
+		return column()
 	}
-	return ui.Row(c).Shrink(1).MinWidth(0).Gap(12).AlignItems(ui.Center).Children(func() {
-		ui.Row(c.Key("leading")).Shrink(0).Children(o.Leading)
-		column(c.Key("text")).Grow(1)
+	return ui.Row().Style(s.Shrink(1), s.MinWidth(0), s.Gap(12), s.Align(s.Center)).Children(func() {
+		ui.Row().Key("leading").Style(s.Shrink(0)).Children(o.Leading)
+		column().Key("text").Style(s.Grow(1))
 	})
 }

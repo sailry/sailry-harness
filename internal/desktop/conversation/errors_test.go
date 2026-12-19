@@ -1,10 +1,9 @@
-//go:build !mygo1
-
 package conversation
 
 import (
 	"testing"
 
+	st "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/kit"
@@ -35,9 +34,10 @@ func TestReplyFailureStaysAboveActionsOutsideWork(t *testing.T) {
 					}
 				}
 				state := New()
-				tester := ui.NewTester(func(c *ui.Context) {
+				tester := ui.NewTester(func() {
+					c := ui.Current()
 					theme.Apply(c, "", theme.Light)
-					ui.Column(c).Fill().Children(func() { View(c, state, "session", []Turn{turn}, nil, still{}) })
+					ui.Column().Style(st.Size(st.Fill)).Children(func() { View(c, state, "session", []Turn{turn}, nil, still{}) })
 				}, 900, 1000)
 				tester.SetLocale(language)
 				tester.SetPreferences(ui.Preferences{ReduceMotion: true})
@@ -68,7 +68,7 @@ func TestReplyFailureStaysAboveActionsOutsideWork(t *testing.T) {
 				for _, button := range tester.AccessAll() {
 					middle := header.Y + header.H/2
 					if button.Role == ui.RoleButton && button.Name == i18n.In(language, "content_copy") && button.Bounds.Y <= middle && button.Bounds.Y+button.Bounds.H >= middle {
-						tester.ClickAt(button.Bounds.X+button.Bounds.W/2, button.Bounds.Y+button.Bounds.H/2)
+						tester.ClickAt(ui.Point{X: button.Bounds.X + button.Bounds.W/2, Y: button.Bounds.Y + button.Bounds.H/2})
 						copies++
 					}
 				}
@@ -96,10 +96,11 @@ func TestDiagnosticUsesMessageSize(t *testing.T) {
 	d := Diagnostic{Title: "Failure", Fields: [][2]string{{"code", "unavailable"}}, Detail: "HTTP 409"}
 	for _, size := range []uint8{kit.RowFont, 18} {
 		var want float32
-		tt := ui.NewTester(func(c *ui.Context) {
+		tt := ui.NewTester(func() {
+			c := ui.Current()
 			theme.Apply(c, "", theme.Dark)
 			kit.SetPreferences(c, kit.Preferences{MessageTextSize: size})
-			want, _ = c.MeasureText(0, ui.Span{Text: "code", Size: float32(size)})
+			want = c.ShapeText("code", st.Of(st.FontSize(float32(size))), 0).Width
 			state.diagnostic(c, &d)
 		}, 600, 200)
 		tt.Frame()
@@ -118,7 +119,7 @@ func TestDiagnosticUsesMessageSize(t *testing.T) {
 func TestRecoveryHintKeepsOriginalDiagnosticForCopy(t *testing.T) {
 	state := New()
 	d := Diagnostic{Title: "Interrupted", Fields: [][2]string{{"code", "outcome_unknown"}}, Detail: "Raw host detail", RecoveryHint: "Check changes first"}
-	tt := ui.NewTester(func(c *ui.Context) { theme.Apply(c, "", theme.Dark); state.diagnostic(c, &d) }, 500, 200)
+	tt := ui.NewTester(func() { c := ui.Current(); theme.Apply(c, "", theme.Dark); state.diagnostic(c, &d) }, 500, 200)
 	tt.Frame()
 	_, hint := tt.Find(d.RecoveryHint)
 	_, detail := tt.Find(d.Detail)

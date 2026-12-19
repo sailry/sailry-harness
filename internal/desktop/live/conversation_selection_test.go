@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package live
 
 import (
@@ -17,6 +15,7 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/preferences"
 	"github.com/sailry/sailry-harness/internal/desktop/shell"
 	desktop "github.com/sailry/sailry-harness/internal/desktop/testassembly"
+	"github.com/sailry/sailry-harness/internal/desktop/uitest"
 	"github.com/sailry/sailry-harness/internal/link"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
@@ -47,10 +46,14 @@ func selectionSnapshot(titles ...string) protocol.Snapshot {
 	project := protocol.DefaultProject()
 	project.ID, project.Name, project.Path = protocol.ProjectID{1}, "Selection project", "/selection"
 	snapshot.Projects = []protocol.Project{project}
+	// Full mounts a composer contribution registry for each selected session.
+	// Its scope must resolve to a worktree in the same Node snapshot.
+	tree := protocol.Worktree{ID: protocol.WorktreeID{1}, Project: &project.ID, Path: project.Path, Main: true}
+	snapshot.Worktrees = []protocol.Worktree{tree}
 	for i, title := range titles {
 		session := protocol.DefaultSession()
 		session.ID, session.Revision, session.Activity.Title = protocol.SessionID{byte(i + 1)}, 1, title
-		session.Project = &project.ID
+		session.Project, session.Worktree = &project.ID, tree.ID
 		snapshot.Sessions = append(snapshot.Sessions, session)
 	}
 	return snapshot
@@ -116,10 +119,15 @@ func selectionWindowWithAssembly(t *testing.T, snapshot protocol.Snapshot, assem
 		default:
 		}
 	})
-	window := ui.NewTesterWith(r.App.View, 1280, 820, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true, ReduceTransparency: true}})
-	window.SetLocale("en")
+	window := uitest.New(r.App.View, 1280, 820, 1, "en", ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true, ReduceTransparency: true}})
+	t.Cleanup(window.Close)
 	window.Frame()
 	return selectionTestWindow{r: r, window: window, source: source, changes: changes}
+}
+
+func (f selectionTestWindow) frame() {
+	f.r.App.Notify()
+	f.window.Frame()
 }
 
 func (f selectionTestWindow) update(t *testing.T, cursor uint64, update protocol.Update) {
@@ -129,7 +137,7 @@ func (f selectionTestWindow) update(t *testing.T, cursor uint64, update protocol
 		select {
 		case got := <-f.changes:
 			if got == cursor {
-				f.window.Frame()
+				f.frame()
 				return
 			}
 		case <-f.r.ctx.Done():
@@ -163,11 +171,11 @@ func TestSessionDeletionReturnsToDraft(t *testing.T) {
 	r, app := f.r, f.r.App
 	for _, id := range []protocol.SessionID{first, second} {
 		r.OpenSession(id.String())
-		f.window.Frame()
+		f.frame()
 		cv := app.Data.Find(id.String())
 		r.removeSession(cv)
 		r.workers.Wait()
-		f.window.Frame()
+		f.frame()
 		if next := app.SelectedConversation(); app.Sidebar.Data.Find(cv.ID) != nil || next == nil || !unsentDraft(next) {
 			t.Fatal("deleting the focused conversation did not open a draft while awaiting the Node event")
 		}
@@ -192,9 +200,9 @@ func TestSessionDeletionReturnsToDraft(t *testing.T) {
 		t.Fatalf("selected %q instead of a draft with only the embedded assistant left", draft)
 	}
 	field := f.composer(t)
-	f.window.ClickAt(field.Bounds.X+field.Bounds.W/2, field.Bounds.Y+field.Bounds.H/2)
+	f.window.ClickAt(field.Bounds.Center())
 	f.window.Type("Local input")
-	f.window.Frame()
+	f.frame()
 	if got := app.Composer(draft).Draft; got != "Local input" {
 		t.Fatalf("typing did not reach the fallback composer: %q", got)
 	}
@@ -220,12 +228,12 @@ func TestEmptySessionSnapshotReusesDraft(t *testing.T) {
 			composer := app.Composer(draft)
 			composer.Draft = "Keep this draft"
 			r.OpenSession(snapshot.Sessions[0].ID.String())
-			f.window.Frame()
+			f.frame()
 			target := shell.ResourceTarget{Node: snapshot.Node.String(), Project: project.ID.String()}
 			if test.page == shell.GitPage {
 				app.SetResourceTarget(target)
 				app.Navigate(test.page)
-				f.window.Frame()
+				f.frame()
 			}
 			snapshot.Cursor++
 			snapshot.Sessions = nil
@@ -238,7 +246,7 @@ func TestEmptySessionSnapshotReusesDraft(t *testing.T) {
 					t.Fatal("empty snapshot changed the resource target or selected the background draft")
 				}
 				app.Navigate(shell.ConversationPage)
-				f.window.Frame()
+				f.frame()
 			}
 			if app.FocusedConversation() != draft || app.Composer(draft) != composer || f.composer(t).Value != "Keep this draft" {
 				t.Fatalf("the conversation page did not restore editable draft %q: selected %q", draft, app.FocusedConversation())
@@ -269,7 +277,7 @@ func TestSessionDeletionKeepsSurvivingSplit(t *testing.T) {
 	app.SetPrefs(prefs)
 	r.OpenSession(current.ID)
 	app.Composer(sibling.ID).Draft = "Split input"
-	f.window.Frame()
+	f.frame()
 
 	backgroundID, _ := protocol.ParseSessionID(background.ID)
 	f.event(t, "sessions_removed", []protocol.SessionID{backgroundID})
@@ -295,7 +303,9 @@ func TestSessionDeletionKeepsSurvivingSplit(t *testing.T) {
 // and a session ID another host still lists keeps its tab.
 func TestSessionTabsForgottenOnlyOnRemoval(t *testing.T) {
 	snapshot := selectionSnapshot("Deleted here", "Withdrawn", "Deleted elsewhere", "Shared")
-	snapshot.Sessions[3].Project = nil
+	sharedTree := protocol.Worktree{ID: protocol.WorktreeID{2}, Path: "/shared"}
+	snapshot.Worktrees = append(snapshot.Worktrees, sharedTree)
+	snapshot.Sessions[3].Project, snapshot.Sessions[3].Worktree = nil, sharedTree.ID
 	deleted, withdrawn, background, shared := snapshot.Sessions[0].ID, snapshot.Sessions[1].ID, snapshot.Sessions[2].ID, snapshot.Sessions[3].ID
 	f := selectionWindow(t, snapshot)
 	r, app := f.r, f.r.App
@@ -310,7 +320,8 @@ func TestSessionTabsForgottenOnlyOnRemoval(t *testing.T) {
 	remote := protocol.DefaultSnapshot()
 	remote.Node = protocol.NodeID{2}
 	listed := protocol.DefaultSession()
-	listed.ID = shared
+	remote.Worktrees = []protocol.Worktree{sharedTree}
+	listed.ID, listed.Worktree = shared, sharedTree.ID
 	remote.Sessions = []protocol.Session{listed}
 	bound := r.newBinding(ownershipClient(t, remote))
 	t.Cleanup(func() { _ = bound.Close() })
@@ -320,7 +331,7 @@ func TestSessionTabsForgottenOnlyOnRemoval(t *testing.T) {
 	prefs.Panes = []*panes.Node{selectionSplit(target(withdrawn), target(background))}
 	app.SetPrefs(prefs)
 	r.OpenSession(withdrawn.String())
-	f.window.Frame()
+	f.frame()
 	wantSplit := []panes.Target{target(withdrawn), target(background)}
 	if got := saved(); !slices.Equal(got, wantSplit) || !r.conversationSeen[withdrawn] || !r.conversationSeen[background] {
 		t.Fatalf("the initial split is not displayed: panes %v, shown %v", got, r.conversationSeen)
@@ -332,7 +343,7 @@ func TestSessionTabsForgottenOnlyOnRemoval(t *testing.T) {
 		next.Sessions = sessions
 		next.Cursor = r.controller.Snapshot().Cursor + 1
 		f.update(t, next.Cursor, protocol.Update{Kind: "snapshot", Data: next})
-		f.window.Frame()
+		f.frame()
 	}
 	snapshotAt(slices.DeleteFunc(slices.Clone(snapshot.Sessions), func(s protocol.Session) bool { return s.ID == withdrawn }))
 	if app.Data.Find(withdrawn.String()) != nil || r.conversationSeen[withdrawn] {
@@ -366,8 +377,8 @@ func TestSessionTabsForgottenOnlyOnRemoval(t *testing.T) {
 
 	r.removeSession(app.Data.Find(deleted.String()))
 	r.workers.Wait()
-	f.window.Frame()
-	f.window.Frame()
+	f.frame()
+	f.frame()
 	if slices.Contains(app.Prefs().Tabs, target(deleted)) {
 		t.Fatalf("a confirmed delete kept its tab: %v", app.Prefs().Tabs)
 	}
@@ -384,30 +395,28 @@ func TestSessionDeletionKeepsWorkspaceTerminal(t *testing.T) {
 	if app.Panel.TerminalActions == nil {
 		app.Panel.TerminalActions = &panel.TerminalActions{}
 	}
-	app.Panel.TerminalActions.Pane = func(c *ui.Context, _ string) { ui.Text(c, screen) }
+	app.Panel.TerminalActions.Pane = func(c *ui.Context, _ string) { ui.Text(screen) }
 	prefs := app.Prefs()
 	prefs.WorkspaceTerminals = []shell.WorkspaceTerminal{{ID: terminal.String(), Title: "Workspace shell"}}
 	prefs.Panes = []*panes.Node{selectionSplit(panes.Target{Kind: panes.Session, ID: inside.String()}, panes.Target{Kind: panes.Terminal, ID: terminal.String()})}
 	app.SetPrefs(prefs)
 	r.OpenSession(outside.String())
 	app.OpenWorkspaceTerminal(terminal.String(), "Workspace shell")
-	f.window.Frame()
+	f.frame()
 	f.event(t, "sessions_removed", []protocol.SessionID{outside})
 	if app.FocusedConversation() != "" || !f.window.HasText(screen) || r.drafts != 0 {
 		t.Fatal("deleting a session in the background displaced the focused terminal")
 	}
 	r.OpenSession(inside.String())
-	f.window.Frame()
+	f.frame()
 	f.event(t, "sessions_removed", []protocol.SessionID{inside})
 	if app.FocusedConversation() != "" || !f.window.HasText(screen) || r.drafts != 0 {
 		t.Fatal("deleting the last session displaced a surviving split terminal")
 	}
 	app.DropWorkspaceTerminal(terminal.String())
-	f.window.Frame()
+	f.frame()
 	if cv := app.Data.Find(app.FocusedConversation()); cv == nil || !unsentDraft(cv) {
 		t.Fatal("leaving the terminal did not recover the empty conversation view")
 	}
 	f.composer(t)
 }
-
-func (f selectionTestWindow) frame() { f.window.Frame() }

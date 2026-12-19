@@ -1,10 +1,9 @@
-//go:build !mygo1
-
 package desktop
 
 import (
 	"testing"
 
+	st "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/shell"
@@ -59,9 +58,12 @@ func TestBoardClearMenu(t *testing.T) {
 	tt := uitest.New(func(c *ui.Context) {
 		i18n.Bind(c, catalog)
 		theme.Apply(c, "", theme.Light)
-		ui.Column(c).Fill().Children(func() { ui.Row(c).FillWidth().Height(44).Children(func() { p.slots().Header(c) }); p.render(c) })
-	}, 840, 580, 1, "", ui.TesterOptions{})
-	tt.SetLocale("en")
+		ui.Column().Style(st.Size(st.Fill)).Children(func() {
+			ui.Row().Style(st.Width(st.Fill), st.Height(44)).Children(func() { p.slots().Header(c) })
+			p.render(c)
+		})
+	}, 840, 580, 1, "en", ui.TesterOptions{})
+	t.Cleanup(tt.Close)
 	tt.Frame()
 	tt.Frame()
 	click := func(key string) {
@@ -91,7 +93,7 @@ func TestBoardClearMenu(t *testing.T) {
 	if !ok || confirm.Disabled {
 		t.Fatal("missing confirm action")
 	}
-	tt.ClickAt(confirm.Bounds.X+confirm.Bounds.W/2, confirm.Bounds.Y+confirm.Bounds.H/2)
+	tt.ClickAt(ui.Point{X: confirm.Bounds.X + confirm.Bounds.W/2, Y: confirm.Bounds.Y + confirm.Bounds.H/2})
 	tt.Frame()
 	tt.Frame()
 	if len(tab.canvas.Nodes) != 0 || !tt.HasText(catalog.In("en", "creative_empty_hint")) {

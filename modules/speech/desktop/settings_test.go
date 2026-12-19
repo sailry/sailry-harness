@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package desktop
 
 import (
@@ -9,6 +7,7 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/settings"
 	"github.com/sailry/sailry-harness/internal/desktop/shell"
+	"github.com/sailry/sailry-harness/internal/desktop/uitest"
 	"github.com/sailry/sailry-harness/internal/localmodels/features"
 )
 
@@ -29,8 +28,8 @@ func TestDictationBuildControls(t *testing.T) {
 	state.Open(settings.Dictation)
 	m := state.Model
 	m.SpeechTab = 1
-	tt := ui.NewTesterWith(func(c *ui.Context) { settings.Page(c, state, nil, settings.Look{}) }, 1100, 900, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
-	tt.SetLocale("en")
+	tt := uitest.New(func(c *ui.Context) { settings.Page(c, state, nil, settings.Look{}) }, 1100, 900, 1, "en", ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
+	t.Cleanup(tt.Close)
 	tt.Frame()
 	if !tt.HasText(i18n.In("en", "dictation_microphone_label")) {
 		t.Fatal("missing microphone choice")

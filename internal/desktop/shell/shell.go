@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 // Package shell is the main window's frame: the header band, the feature
 // rail, the sidebar column and the right panel beside the page, each column
 // opening, closing and resizing with the reference's motion, and the window's
@@ -15,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/composer"
 	"github.com/sailry/sailry-harness/internal/desktop/conversation"
@@ -80,6 +79,7 @@ const (
 
 // App is the window's state.
 type App struct {
+	windowUI
 	Data                 *viewmodel.Data
 	Preview              bool
 	Hooks                Hooks
@@ -94,10 +94,6 @@ type App struct {
 	ThemeSources         *theme.SourceRegistry
 	ModelPickerHooks     *kit.ModelPickerHooks
 	modelSelections      kit.ModelSelectionWindow
-	// frosted is whether this frame's theme has window art, which the
-	// columns blur (kit.Pane).
-	frosted     bool
-	surfaceFill ui.Color
 	// Theme is the selected theme package's ID; empty is the built-in one.
 	Theme string
 	// ColorScheme is the selected built-in color scheme ID when Theme is empty.
@@ -157,8 +153,8 @@ type App struct {
 	// as part of the conversation page, until another page is shown.
 	sidebarPage         Page
 	nativeWorkspace     WorkspaceSlots
-	workspaceHeaderPane ui.Handle
-	workspaceTabsPane   ui.Handle
+	workspaceHeaderPane ui.Element
+	workspaceTabsPane   ui.Element
 	// DiffSplit is the window's diff layout, side by side when set: the
 	// button at the end of a diff's footer writes it (kit.DiffSplit), and
 	// it is saved with the window's other choices (prefs.go).
@@ -255,7 +251,7 @@ type App struct {
 	overview         *ProjectOverview
 	// The panes that take the focus: the main column, where the
 	// conversation or a page shows, and the right panel (pane).
-	mainPane, panelPane, panelHeaderPane ui.Handle
+	mainPane, panelPane, panelHeaderPane ui.Element
 	sent                                 []string // the native menu's commands (Do)
 	modal                                bool     // a modal dialog of Kit's showed in the last frame
 	fileSaveEnabled                      bool
@@ -273,12 +269,13 @@ type App struct {
 	// column shows the metrics summary (layout.panel_open of Page::Host):
 	// closed until the user opens it, as the reference's, since the page
 	// itself is the monitor.
-	Host       string
-	hosts      map[string]*host.Host
-	hostUI     map[string]*host.State
-	hostRename settings.HostRename
-	samples    map[string]*sample
-	Metrics    bool
+	Host              string
+	hosts             map[string]*host.Host
+	hostUI            map[string]*host.State
+	hostRename        settings.HostRename
+	hostRenameVersion uint64
+	samples           map[string]*sample
+	Metrics           bool
 
 	// installs is the installation queue the rail's button shows;
 	// download is the Save as dialog's transfer, played from downloaded
@@ -417,17 +414,11 @@ func (a *App) Composer(id string) *composer.State {
 	return s
 }
 
-func (*App) Notify() {}
-
-// View builds the window.
-func (a *App) View(c *ui.Context) {
-	i18n.Bind(c, a.translations)
+// syncWindow applies pending commands and controller snapshots on the UI thread.
+func (a *App) syncWindow(c *ui.Context) {
 	if !a.hasPage(a.Page) {
 		a.Navigate(a.homePage())
 	}
-	defer a.updateFileSaveMenu(c)
-	kit.BindDiffSplit(c, &a.DiffSplit)
-	panel.BindListShare(c, &a.ListShare)
 	kit.SetPreferences(c, kit.Preferences{ToastSeconds: uint64(settings.ToastSeconds[min(max(a.Settings.Toast, 0), len(settings.ToastSeconds)-1)]), MessageTextSize: uint8(a.Settings.TextSize)})
 	// The panel is the selected conversation's before anything opens a tab
 	// in it (panels.go).
@@ -441,36 +432,32 @@ func (a *App) View(c *ui.Context) {
 	if a.Hooks.BeforeFrame != nil {
 		a.underneath(func() { a.Hooks.BeforeFrame(c) })
 	}
-	if a.Hooks.AfterFrame != nil {
-		defer a.underneath(a.Hooks.AfterFrame)
-	}
-	defer a.Messages.FinishFrame()
 	if a.Mode != a.applied && a.OnMode != nil {
 		a.OnMode(a.Mode)
 	}
 	a.applied = a.Mode
-	// The system's appearance, before the app's mode replaces it.
-	system := c.Theme().Dark
-	theme.ApplyWithScheme(c, a.Theme, a.ColorScheme, a.Mode)
 	kit.SetEffects(a.Effects)
 	if a.panels.focusMain {
 		a.panels.focusMain = false
 		if a.panelFocused(c) {
-			a.mainPane.Focus(c)
+			a.mainPane.Focus()
 		}
 	}
 	// The live workspace was resolved by BeforeFrame for the mounted session.
 	// A selection changed by a shortcut takes that binding on the next frame.
 	boundConversation := a.panels.mounted
-	a.shortcuts(c)
+	a.dispatchCommands(c)
 	a.applyViewZoom(c)
 	a.MountPanel()
 	a.followSelection()
 	a.followPanes()
 	a.modelSelections.BeginFrame(c, string(a.Page), a.FocusedConversation(), a.ModelPickerHooks)
-	defer a.modelSelections.FinishFrame()
 	a.SyncNativePages()
 	a.syncNativeWorkspace()
+	// A native page can supply its panel scope only after its slots bind.
+	if a.hasModulePagePanel() && !a.panelMounted() {
+		a.MountPanel()
+	}
 	a.handOverFocus(c)
 	a.panes.enlargedFrame = a.panes.enlarged
 	if target := a.panes.enlargedFocus; target != (panes.Target{}) {
@@ -482,89 +469,17 @@ func (a *App) View(c *ui.Context) {
 	if (a.Page == ConversationPage && (a.sampled() || a.panels.mounted == boundConversation)) || a.hasModulePagePanel() {
 		a.syncPanel()
 	}
-	a.sweepOverviews()
-	defer a.finishOverviews()
 	if a.paged() != "" {
 		a.SetPluginWorkspace(a.feature(), 0, 260, 320)
 	}
-	p := theme.Of(c)
-	vibrant := c.Vibrancy() && theme.IsDark(c, a.Mode) == system
-	// The title bar and the rail are one outer band in title_bar's color.
-	band := p.TitleBar
-	if vibrant {
-		band = p.TitleBar.Alpha(a.Surfaces.Sidebar)
+	a.syncSidebar()
+	a.Sidebar.Refresh()
+	a.Settings.Refresh()
+	a.Panel.Refresh()
+	if st := a.hostUI[a.Host]; st != nil {
+		st.Refresh()
 	}
-	c.Root().Background(band)
-	// The window's art and effects lie under the band and the panel, which
-	// turns translucent over them as over the window material.
-	window := kit.CustomBackdrop(c, a.CustomBackground)
-	if window == nil {
-		window = kit.Backdrop(c, "background.window")
-	}
-	// Navigation, content and details share the sidebar color and the
-	// container opacity. The window opacity only affects the outer band.
-	fill := p.Sidebar
-	if vibrant || window != nil {
-		fill = fill.Alpha(a.Surfaces.Main)
-	}
-	a.frosted = window != nil
-	a.surfaceFill = fill
-	root := kit.Draws(ui.Column(c.Key("frame")).Fill(), window)
-	f := a.frame(c, root)
-	a.overviewFits = f.fitted
-	a.mainLayoutWidth = f.mainWidth
-	root.Children(func() {
-		a.header(c, f)
-		ui.Row(c).Grow(1).MinHeight(0).AlignItems(ui.Stretch).Children(func() {
-			a.rail(c, f.rail)
-			// Only the three content surfaces have chrome. The rail and gutters
-			// share the window backdrop, including during column transitions.
-			body := ui.Row(c.Key("panel")).Grow(1).MinWidth(0).AlignItems(ui.Stretch).Padding(0, f.gap, f.gap, 0)
-			if page := a.nativePage(a.Page); page != nil && page.Resource != "" && page.BindKeys != nil {
-				if pr := a.project(); pr != nil {
-					page.BindKeys(c, pr, body)
-				}
-			}
-			body.Children(func() {
-				a.nav(c, f)
-				split := a.Page == ConversationPage && a.panes.Displayed() != nil
-				main := ui.Column(c.Key("main")).Grow(1).MinWidth(0)
-				if !split {
-					main = a.contentCard(c, main)
-				}
-				// On the conversation standing alone ⌘W closes its tab, when
-				// it has one; its pane keys work with or without.
-				a.pane(c, main, &a.mainPane, a.closable() || a.tabClosable() || a.workspaceSlots().Close != nil, func() {
-					if !a.closePageTab(c) && !a.ClosePage() {
-						a.closeShownTab(c)
-					}
-				})
-				if a.standsAlone() && a.Data.Find(a.panes.Active.ID) != nil {
-					a.paneKeys(c, main, a.panes.Active)
-				}
-				main.Children(func() {
-					if !split {
-						a.mainHeader(c)
-					}
-					content := ui.Column(c.Key("page-content")).Grow(1).MinHeight(0).MinWidth(0).AlignItems(ui.Stretch)
-					if !split {
-						content.Clip()
-					}
-					a.mainColumn(c, content, f)
-				})
-				a.details(c, f)
-				a.enlargedPane(c)
-			})
-		})
-	})
-	a.overlays(c)
-	a.renderWorkspaceOverlay(c)
-	if a.Hooks.PluginOverlays != nil {
-		a.Hooks.PluginOverlays(c)
-	}
-	a.Settings.FloatingDialogs(c)
-	// Last, over every dialog: a toast shown while one is open stays reachable.
-	kit.ToastHost(c)
+	a.presentPending = true
 }
 
 // Each split leaf owns its background and outline. The split tree itself
@@ -573,20 +488,8 @@ func (a *App) contentCard(c *ui.Context, el ui.Element) ui.Element {
 	return kit.Draws(a.surface(c, el), kit.Backdrop(c, "background.content"))
 }
 
-// The pane itself clips its contents. Only clip the slot while the pane
-// slides, otherwise the horizontal part of its shadow is cut off.
-func paneSlot(c *ui.Context, width, open float32) ui.Element {
-	slot := ui.Row(c).Width(width * open).Shrink(0).AlignItems(ui.Stretch)
-	if open < 1 {
-		slot.ClipX()
-	}
-	return slot
-}
-
 func (a *App) surface(c *ui.Context, el ui.Element) ui.Element {
-	p := theme.Of(c)
-	el = kit.Pane(c, el, a.surfaceFill, a.frosted, a.Surfaces.Blur*theme.PaneBlurMax)
-	return kit.WorkspaceRim(p, el)
+	return kit.WorkspaceRim(c, kit.BindPane(c, el, a.surfaceAppearance))
 }
 
 // frame is where the columns are in this frame: how open each is, from 0
@@ -638,25 +541,17 @@ func (a *App) toggleNav() {
 	}
 }
 
-// frame animates the columns' openness on root, which stays from frame to
-// frame.
-func (a *App) frame(c *ui.Context, root ui.Element) frame {
+// frame computes the destination independently of the animation clock.
+func (a *App) frame(c *ui.Context, _ ui.Element) frame {
 	z := c.Zoom()
-	w, _ := c.Size()
+	w := c.Size().Get().Width
 	w *= z
 	f := frame{navWidth: a.clampNavigation(a.NavWidth), zoom: z, gap: cardGap / z}
 	navTarget := float32(0)
 	if a.NavShown() {
 		navTarget = 1
 	}
-	if navigated := a.HasNavigation(); navigated && a.navigated {
-		f.nav = root.AnimateTo("nav", navTarget, Motion)
-	} else {
-		// The column belongs to the page: going to or from a page without
-		// one shows the destination settled, with no motion.
-		f.nav = root.Jump("nav", navTarget)
-		a.navigated = navigated
-	}
+	f.nav = navTarget
 	// Whether the panel fits is judged where the sidebar will end, so the
 	// sidebar's motion does not toggle it.
 	nav := f.navWidth * navTarget
@@ -706,28 +601,10 @@ func (a *App) frame(c *ui.Context, root ui.Element) frame {
 		f.navWidth += min(112*(z-1), space)
 		nav = f.navWidth * navTarget
 	}
-	var resource Page
-	if a.resourceDetails() {
-		resource = a.Page
-	}
-	owner := ""
-	if a.Page == ConversationPage || a.hasModulePagePanel() {
-		owner = a.panelOwner()
-	}
-	if resource != a.resourceColumn || owner != a.detailsOwner {
-		// Restore the destination pane in one frame. Only explicit folds
-		// within the same session should move the transcript sideways.
-		a.detailsOwner = owner
-		f.details = root.Jump("details", target)
-		a.resourceColumn = resource
-	} else {
-		f.details = root.AnimateTo("details", target, Motion)
-	}
+	f.details = target
 	// Lay out text at its destination once, even while the gutters animate.
 	available := w - rail - cardGap - 2*z
 	f.mainWidth = max(available-(f.navWidth+cardGap)*navTarget-(f.panelW+cardGap)*target, 0)
-	actual := max(available-(f.navWidth+cardGap)*f.nav-(f.panelW+cardGap)*f.details, 0)
-	f.mainShift = (actual - f.mainWidth) / 2
 	f.rail, f.navWidth, f.panelW, f.mainWidth, f.mainShift = rail/z, f.navWidth/z, f.panelW/z, f.mainWidth/z, f.mainShift/z
 	return f
 }
@@ -738,13 +615,8 @@ func (a *App) openConnections() {
 	a.Settings.Open(settings.Connections)
 }
 
-// nav is the sidebar's column: its full width clipped to how open it is, so
-// its content slides rather than reflows, and the resize handle on its edge
-// while it is fully open.
-func (a *App) nav(c *ui.Context, f frame) {
-	if f.nav <= 0.001 {
-		return
-	}
+func (a *App) syncSidebar() {
+	a.Sidebar.Changed = a.Notify
 	a.Sidebar.SelectedHost = ""
 	if a.Page == HostPage {
 		a.Sidebar.SelectedHost = a.Host
@@ -759,144 +631,79 @@ func (a *App) nav(c *ui.Context, f frame) {
 	a.Sidebar.ProjectRowBadge, a.Sidebar.ProjectMenuActions = a.projectRowBadge, a.projectMenuActions
 	a.Sidebar.SectionShown = a.sidebarShown()
 	a.Sidebar.Preview = a.Preview || a.Demo()
-	paneSlot(c.Key("nav"), f.navWidth, f.nav).Children(func() {
-		col := a.surface(c, ui.Column(c.Key("content")).Width(f.navWidth).Shrink(0))
-		kit.Draws(col, kit.Backdrop(c, "background.sidebar")).Children(func() {
-			if a.Page == SettingsPage {
-				settings.Nav(c, a.Settings)
-			} else if navigation := a.workspaceSlots().Navigation; navigation != nil && !a.Sidebar.SectionShown {
-				if a.Page == PluginPage {
-					navigation(c)
-				} else {
-					workspaceSlot(c, navigation)
-				}
-			} else {
-				a.Sidebar.Terminal = a.ActiveTerminal()
-				sidebar.Navigation(c, a.Sidebar)
-			}
-		})
-	})
-	if f.nav < 0.999 {
-		ui.Box(c.Key("nav-gap")).Width(f.gap * f.nav).Shrink(0)
-	} else {
-		clamp := a.clampNavigation
-		if f.showsPanel {
-			// Drag from the visible edge even when a narrow window temporarily
-			// clips the saved width. Leave the preference intact at the limit.
-			limit := f.window - RailWidth - MainMin - f.panelW*f.zoom
-			clamp = func(v float32) float32 { return min(a.clampNavigation(v), limit) }
-		}
-		resize(c, "nav-handle", i18n.T(c, "sidebar_toggle"), 1, &a.NavWidth, NavWidth, clamp, f.zoom)
-	}
+	a.Sidebar.Terminal = a.ActiveTerminal()
 }
 
-// details is the right panel's column, anchored at the window's right
-// edge as it slides open and closed.
-func (a *App) details(c *ui.Context, f frame) {
-	if f.details <= 0.001 {
-		return
-	}
-	if f.details < 0.999 {
-		ui.Box(c.Key("details-gap")).Width(f.gap * f.details).Shrink(0)
-	} else {
-		// The fit helpers already subtract the base rail; count only its zoom allowance here.
-		nav := (f.navWidth*f.nav+f.rail)*f.zoom - RailWidth
-		usingPlugin := a.workspaceDetails() || a.wideNativePanel() || a.scopedNativePanelWidth()
-		if usingPlugin {
-			width, reset := &a.pluginWorkspacePrefs().Width, a.pluginDetailsDefault
-			clamp := func(v float32) float32 { return a.clampPluginDetails(v, f.window, nav) }
-			before := *width
-			resize(c, "panel-handle", i18n.T(c, "details"), -1, width, reset, clamp, f.zoom)
-			if (a.pluginDetailsWide || a.pluginDetailsRatio > 0) && *width != before && *width == clamp(0) {
-				*width = 0
-			}
-		} else {
-			room := f.window - RailWidth - nav
-			reset := a.defaultPanelWidth(room)
-			clamp := func(v float32) float32 { return ClampPanel(v, f.window, nav) }
-			before := a.PanelWidth
-			resize(c, "panel-handle", i18n.T(c, "details"), -1, &a.PanelWidth, reset, clamp, f.zoom)
-			if a.PanelWidth != before {
-				if a.PanelWidth == clamp(reset) {
-					a.panelResized = false
-					a.panelAutoWidth = a.PanelWidth
-				} else {
-					a.panelResized = true
-				}
-			}
+func (a *App) panelContent(c *ui.Context, col ui.Element) {
+	a.pane(c, col, &a.panelPane, true, func() {
+		if a.extensionDetails() {
+			a.Settings.CloseDetails()
+			return
 		}
-	}
-	// Keep the leading edge attached to the moving gutter. Clip the trailing
-	// edge as the full-size panel slides out of the window.
-	paneSlot(c.Key("details"), f.panelW, f.details).Justify(ui.Start).Children(func() {
-		col := a.surface(c, ui.Column(c.Key("content")).Width(f.panelW).Shrink(0))
-		a.pane(c, col, &a.panelPane, true, func() {
-			if a.extensionDetails() {
-				a.Settings.CloseDetails()
-				return
+		if a.paged() != "" || a.workspaceSlots().Details != nil {
+			a.pluginWorkspacePrefs().Folded = true
+			a.mainPane.Focus()
+			return
+		}
+		if a.Page == HostPage {
+			a.Metrics = false
+			a.mainPane.Focus()
+			return
+		}
+		a.closeTab(c)
+	})
+	col.Children(func() {
+		a.panelHeader(c)
+		if a.extensionDetails() {
+			settings.DetailsPanel(c, a.Settings)
+			return
+		}
+		if draw := a.workspaceSlots().Details; draw != nil {
+			if a.Page == PluginPage {
+				draw(c)
+			} else {
+				workspaceSlot(c, draw)
 			}
-			if a.paged() != "" || a.workspaceSlots().Details != nil {
-				a.pluginWorkspacePrefs().Folded = true
-				a.mainPane.Focus(c)
-				return
+			return
+		}
+		if page := a.nativePage(a.Page); page != nil && page.Resource != "" && page.RenderDetails != nil {
+			if pr := a.project(); pr != nil {
+				ui.Column().Key("resource-details").Style(s.Grow(1), s.MinWidth(0), s.MinHeight(0), s.MarginX(kit.PanelInset), s.Overflow(s.Clip)).Children(func() {
+					page.RenderDetails(c, a, pr)
+				})
 			}
-			if a.Page == HostPage {
-				a.Metrics = false
-				a.mainPane.Focus(c)
-				return
+			return
+		}
+		if a.Page == HostPage {
+			if a.hasDeviceMonitor() {
+				h, st := a.hostPage()
+				a.sample(c, h)
+				host.MetricsPanel(c, st, h)
 			}
-			a.closeTab(c)
-		})
-		col.Children(func() {
-			a.panelHeader(c)
-			if a.extensionDetails() {
-				settings.DetailsPanel(c, a.Settings)
-				return
-			}
-			if draw := a.workspaceSlots().Details; draw != nil {
-				if a.Page == PluginPage {
-					draw(c)
-				} else {
-					workspaceSlot(c, draw)
-				}
-				return
-			}
-			if page := a.nativePage(a.Page); page != nil && page.Resource != "" && page.RenderDetails != nil {
-				if pr := a.project(); pr != nil {
-					ui.Column(c.Key("resource-details")).Grow(1).MinWidth(0).MinHeight(0).Margin(0, kit.PanelInset).Clip().Children(func() {
-						page.RenderDetails(c, a, pr)
-					})
-				}
-				return
-			}
-			if a.Page == HostPage {
-				if a.hasDeviceMonitor() {
-					h, st := a.hostPage()
-					a.sample(c, h)
-					host.MetricsPanel(c, st, h)
-				}
-				return
-			}
-			if (a.Page == ConversationPage || a.hasNativePanel()) && (a.PanelOpen || len(a.Panel.Tabs) > 0) {
-				pr := a.detailsProject()
-				// Full-width scroll views inset their content, keeping the
-				// scrollbar at the card edge.
-				body := ui.Column(c.Key("panel-body")).Grow(1).MinWidth(0).MinHeight(0).Clip()
+			return
+		}
+		if (a.Page == ConversationPage || a.hasNativePanel()) && (a.PanelOpen || len(a.Panel.Tabs) > 0) {
+			pr := a.detailsProject()
+			// Full-width scroll views inset their content, keeping the
+			// scrollbar at the card edge.
+			body := ui.Column().Key("panel-body").Style(s.Grow(1), s.MinWidth(0), s.MinHeight(0), s.Overflow(s.Clip), s.Dynamic(func() s.Attr {
+				a.Observe()
 				if a.Panel.Active.Kind != overviewKind && !a.Panel.ActiveOwnsInset() {
-					body.Margin(0, kit.PanelInset)
-				} else {
-					// Keep edge-to-edge content inside the curved rim as well as the straight edges.
-					body.Radius(kit.WorkspaceInnerRadius(theme.Of(c)))
+					return s.MarginX(kit.PanelInset)
 				}
-				body.Children(func() { panel.View(c, a.Panel, pr, kit.KeyText) })
-			}
-		})
+				return s.Radius(kit.WorkspaceInnerRadius(theme.Of(c)))
+			}))
+			body.Children(func() { panel.View(c, a.Panel, pr, kit.KeyText) })
+		}
 	})
 }
 
 func (a *App) detailsProject() *panel.Project {
 	if a.Page == ConversationPage {
 		return a.panels.project
+	}
+	if a.paged() != "" {
+		return a.project()
 	}
 	return a.modulePanelProject()
 }
@@ -964,32 +771,10 @@ func (a *App) syncPanel() {
 	}
 	a.Panel.Focus = func(c *ui.Context) {
 		if a.PanelOpen {
-			a.panelPane.Focus(c)
+			a.panelPane.Focus()
 		} else {
-			a.mainPane.Focus(c)
+			a.mainPane.Focus()
 		}
-	}
-}
-
-// The handle occupies the gutter, including each card's one-DIP border.
-// The gutter and grip stay in window DIPs while the borders scale with zoom.
-// Drag by dir (1 for the right edge, -1 for the left), double-click to reset.
-func resize(c *ui.Context, key, label string, dir float32, width *float32, reset float32, clamp func(float32) float32, zoom float32) {
-	h := ui.Box(c.Key(key)).Width(cardGap/zoom+2).Margin(0, -1).Shrink(0).
-		ZIndex(1).Cursor(ui.CursorResizeEW).Label(label)
-	if h.Hovered() || h.Pressed() {
-		h.Center().Children(func() {
-			ui.Box(c).Size(3/zoom, 36/zoom).Radius(2 / zoom).Background(theme.Of(c).MutedForeground).PassThrough()
-		})
-	}
-	if dx, _, ok := h.Dragged(); ok {
-		start := clamp(*width)
-		if next := clamp(start + dir*dx*zoom); next != start {
-			*width = next
-		}
-	}
-	if h.DoubleClicked() {
-		*width = clamp(reset)
 	}
 }
 
@@ -1105,15 +890,24 @@ func (a *App) openPanel(k panel.Kind) {
 // (CloseFocused) while the focus is inside it and it can close: the
 // innermost element taking a key gets it (Element.Shortcut), so the panel
 // and a page close only themselves, and nothing outside them sees the key.
-func (a *App) pane(c *ui.Context, e ui.Element, ref *ui.Handle, closes bool, close func()) {
-	e.Focusable().FocusRing(false).Bind(ref)
-	if closes && e.Shortcut(CloseFocused.Mods, CloseFocused.Key) && !c.ShortcutRepeated() {
-		close()
+func (a *App) pane(c *ui.Context, e ui.Element, ref *ui.Element, closes bool, close func()) {
+	e.Focusable().FocusRing(false).Ref(ref)
+	if closes {
+		e.OnKey(func(k ui.KeyEvent) bool {
+			if k.Mods != CloseFocused.Mods || k.Key != CloseFocused.Key {
+				return false
+			}
+			if !k.Repeat {
+				close()
+				a.Notify()
+			}
+			return true
+		})
 	}
 }
 
 func (a *App) panelFocused(c *ui.Context) bool {
-	return c.FocusWithin(a.panelPane) || c.FocusWithin(a.panelHeaderPane)
+	return a.panelPane.FocusWithin() || a.panelHeaderPane.FocusWithin()
 }
 
 // closeTab is ⌘W in the right panel: its active tab, the focus staying in the
@@ -1124,11 +918,11 @@ func (a *App) closeTab(c *ui.Context) {
 		return
 	}
 	if a.Panel.Active != (panel.Tab{}) && a.Panel.Close(a.Panel.Active) {
-		a.panelPane.Focus(c)
+		a.panelPane.Focus()
 		return
 	}
 	a.foldConversationPanel()
-	a.mainPane.Focus(c)
+	a.mainPane.Focus()
 }
 
 // adjacent is the conversation after or before the selected one in the
@@ -1157,20 +951,23 @@ func (a *App) page(c *ui.Context) {
 	}
 	switch a.Page {
 	case SettingsPage:
-		settings.Page(c, a.Settings, a.Data, settings.Look{Theme: &a.Theme, ColorScheme: &a.ColorScheme, Mode: &a.Mode, Effects: &a.Effects, Surfaces: &a.Surfaces, CustomBackground: &a.CustomBackground, WelcomeCompact: &a.Messages.WelcomeCompact})
+		settings.Page(c, a.Settings, a.Data, settings.Look{Changed: a.Notify, Theme: &a.Theme, ColorScheme: &a.ColorScheme, Mode: &a.Mode, Effects: &a.Effects, Surfaces: &a.Surfaces, CustomBackground: &a.CustomBackground, WelcomeCompact: &a.Messages.WelcomeCompact})
 		return
 	case PluginPage:
 		if a.Hooks.PluginPage != nil {
 			a.Hooks.PluginPage(c, a.pluginPage)
 		} else if f, ok := a.lookupFeature(a.pluginPage); ok {
-			kit.Result(c, kit.ResultProps{Icon: f.Icon, Title: i18n.T(c, f.Label), SubTitle: i18n.T(c, "unavailable")}).Grow(1).Justify(ui.Center)
+			kit.Result(c, kit.ResultProps{Icon: f.Icon, Title: i18n.T(c, f.Label), SubTitle: i18n.T(c, "unavailable")}).Style(s.Grow(1), s.Justify(s.Center))
 		}
 		return
 	case HostPage:
 		a.hostView(c)
 		return
 	case ProjectPage:
-		a.projectView(c, nil)
+		ui.DynamicOn(func() *viewmodel.Project {
+			a.Observe()
+			return a.overviewProject()
+		}, func(*viewmodel.Project) { a.projectView(c, a.Observe) })
 		return
 	}
 	if a.split(c) {
@@ -1189,22 +986,18 @@ func showsWelcome(cv *viewmodel.Conversation) bool {
 	return cv != nil && len(cv.Turns) == 0 && !cv.Session.Loading && cv.Session.Connection == conversation.Connected
 }
 
-// conversation is a session's transcript and composer, alone in the main
-// column or in a pane of a split, focus being where it takes its keys.
-// Each session keeps its own list, composer and search: the transcript's
-// state is kept by session, and a session shows in one pane at most.
-func (a *App) conversation(c *ui.Context, cv *preview.Conversation, focus ui.Handle) {
+// projectSession reads the latest snapshot without replacing a mounted editor.
+func (a *App) projectSession(c *ui.Context, cv *preview.Conversation, comp *composer.State) (*composer.Context, ConversationActions, *conversation.ContextStats) {
 	// Only the explicit preview advances simulated replies.
 	if a.sampled() {
 		preview.Advance(cv, c.Now())
 	}
 	if a.sampled() && cv.Playing() {
-		c.After(preview.Tick)
+		a.WakeAfter(c, preview.Tick)
 	}
 	if a.Demo() {
 		a.demoControls(cv)
 	}
-	comp := a.Composer(cv.ID)
 	comp.Running, comp.Thinking = cv.Running(), cv.Thinking()
 	comp.Searching = a.Messages.SearchOpenIn(cv.ID)
 	// A sample conversation's figures are its own usage. A live session's
@@ -1231,11 +1024,11 @@ func (a *App) conversation(c *ui.Context, cv *preview.Conversation, focus ui.Han
 		comp.SetAttachmentCallbacks(&composer.AttachmentCallbacks{Pick: func() { a.sampleAttach(c, cv, comp, act) }})
 	}
 	if a.sampled() && a.transfers.Advance(comp.Attachments, c.Now()) {
-		c.After(preview.Tick)
+		a.WakeAfter(c, preview.Tick)
 	}
 	if a.sampled() {
 		if changing, done := a.voice.Advance(&comp.Dictation, c.Now()); changing {
-			c.After(preview.Tick)
+			a.WakeAfter(c, preview.Tick)
 		} else if done {
 			// The demo hears what its catalog says; the preview says that no
 			// microphone opened.
@@ -1272,11 +1065,6 @@ func (a *App) conversation(c *ui.Context, cv *preview.Conversation, focus ui.Han
 		}
 		a.keyed = ""
 	}
-	// Escape in the conversation after the picker and the search bar: the
-	// queue's editor, then Stop.
-	if comp.Escapes() && c.FocusWithin(focus) && c.Shortcut(0, ui.KeyEscape) {
-		comp.Escape(act)
-	}
 	if cv.ID == a.Sidebar.Selected {
 		if !a.sampled() && a.Hooks.RenderChild != nil {
 			a.Panel.Child = a.Hooks.RenderChild
@@ -1293,63 +1081,57 @@ func (a *App) conversation(c *ui.Context, cv *preview.Conversation, focus ui.Han
 	if ctx.Placeholder == "" && a.ComposerPlaceholder != nil {
 		ctx.Placeholder = strings.TrimSpace(a.ComposerPlaceholder(c))
 	}
-	if showsWelcome(cv) {
-		// A new session welcomes with the product's logo, the mode
-		// shortcuts over the composer, whose prompts go to it as drafts, and
-		// the sessions to resume.
-		if ctx.AboveSlot == nil {
-			ctx.AboveSlot = a.WelcomeShortcutSlot(func(prompt string) { comp.FillPrompt(prompt) })
-		}
-		a.Messages.Recent, a.Messages.OpenRecent = nil, nil
-		renderComposer := func() {
-			composer.View(c, comp, ctx, act)
-		}
-		renderDefault := func() {
-			conversation.Welcome(c, a.Messages, renderComposer)
-		}
-		if a.WelcomeRenderer != nil {
-			wctx := WelcomeContext{
-				ConversationID: cv.ID,
-				NodeID:         cmp.Or(cv.Node, a.Host),
-				Compact:        a.Messages.WelcomeCompact,
-				Effects:        a.Effects,
-				RenderComposer: renderComposer,
-				RenderDefault:  renderDefault,
-				FillPrompt:     func(prompt string) { comp.FillPrompt(prompt) },
-				OpenSettings:   func(sec settings.Section) { a.Settings.Open(sec); a.Navigate(SettingsPage) },
-			}
-			a.PopulateWelcomeTargets(c, &wctx)
-			for _, shortcut := range conversation.WelcomeShortcuts(c, a.Messages) {
-				wctx.Starters = append(wctx.Starters, WelcomeStarter{Label: shortcut.Card.Title, Run: func() { a.ActivateWelcomeCard(c, shortcut.Card, wctx.FillPrompt) }})
-			}
-			wctx.RenderWithStarters = func(height float32, draw func(*ui.Context)) {
-				custom := *ctx
-				custom.Welcome = &composer.WelcomeStrip{Height: height, Draw: draw}
-				composer.View(c, comp, &custom, act)
-			}
-			if a.WelcomeRenderer(c, wctx) {
-				return
-			}
-		}
-		renderDefault()
-		return
+	if showsWelcome(cv) && ctx.AboveSlot == nil {
+		ctx.AboveSlot = a.WelcomeShortcutSlot(func(prompt string) { comp.FillPrompt(prompt) })
 	}
-	// The transcript and composer share the entire main card. Its activity
-	// is owned by the conversation's right panel.
-	entry := a.overviewEntry(cv.ID)
-	entry.act = act
-	overview := a.conversationOverview(c, cv, act)
-	if overview.Session && a.PanelOpen && a.Panel.Active.Kind == overviewKind {
-		if stats != nil {
-			overview.Usage = stats
-		}
-		overview.BindSession(c, comp, ctx, sidebar.Title(c, cv))
+	return ctx, act, stats
+}
+
+// BindWelcomeTargets supplies both the initial choices and later catalog
+// updates for project and docked drafts on the same Node.
+func (a *App) BindWelcomeTargets(c *ui.Context, w *WelcomeContext) {
+	a.PopulateWelcomeTargets(c, w)
+	node := w.NodeID
+	w.ReadTargets = func() []WelcomeTarget {
+		a.Observe()
+		return a.welcomeTargets(c, node)
 	}
-	a.publishOverview(c, cv.ID, overview)
-	conversation.Docked(c, a.Messages, cv.ID, cv.Turns, &cv.Session, act, func() {
+}
+
+func (a *App) welcomeConversation(c *ui.Context, cv *preview.Conversation, comp *composer.State, ctx *composer.Context, act ConversationActions) {
+	a.Messages.Recent, a.Messages.OpenRecent = nil, nil
+	renderComposer := func() {
 		composer.View(c, comp, ctx, act)
-	})
-	conversation.Navigation(c, a.Messages)
+	}
+	renderDefault := func() {
+		conversation.Welcome(c, a.Messages, renderComposer)
+	}
+	if a.WelcomeRenderer != nil {
+		wctx := WelcomeContext{
+			ConversationID: cv.ID,
+			NodeID:         cmp.Or(cv.Node, a.Host),
+			Compact:        a.Messages.WelcomeCompact,
+			Effects:        a.Effects,
+			RenderComposer: renderComposer,
+			RenderDefault:  renderDefault,
+			FillPrompt:     func(prompt string) { comp.FillPrompt(prompt) },
+			OpenSettings:   func(sec settings.Section) { a.Settings.Open(sec); a.Navigate(SettingsPage); a.Notify() },
+		}
+		a.BindWelcomeTargets(c, &wctx)
+		for _, shortcut := range conversation.WelcomeShortcuts(c, a.Messages) {
+			wctx.Starters = append(wctx.Starters, WelcomeStarter{Label: shortcut.Card.Title, Run: func() { a.ActivateWelcomeCard(c, shortcut.Card, wctx.FillPrompt) }})
+		}
+		wctx.RenderWithStarters = func(height float32, draw func(*ui.Context)) {
+			custom := ctx
+			custom.Welcome = &composer.WelcomeStrip{Height: height, Draw: draw}
+			composer.View(c, comp, custom, act)
+		}
+		if a.WelcomeRenderer(c, wctx) {
+			return
+		}
+	}
+	renderDefault()
+	return
 }
 
 // actions carries out the page's actions on the preview data. Preview
@@ -1372,7 +1154,8 @@ func (x *actions) Send(m composer.Message) {
 	if text == "" && len(m.Attachments) > 0 {
 		text = i18n.T(x.c, "chat_attachment_count", "count", len(m.Attachments))
 	}
-	preview.Send(x.cv, text, x.a.clock)
+	preview.Send(x.cv, text, x.c.Now())
+	x.a.Notify()
 	x.a.Messages.List(x.cv.ID).ScrollToEnd()
 }
 
@@ -1381,7 +1164,8 @@ func (x *actions) Guide(m composer.Message) {
 	if x.blocked() {
 		return
 	}
-	preview.Guide(x.cv, m, x.a.clock)
+	preview.Guide(x.cv, m, x.c.Now())
+	x.a.Notify()
 	x.a.Messages.List(x.cv.ID).ScrollToEnd()
 }
 
@@ -1389,7 +1173,8 @@ func (x *actions) Queue(m composer.Message) {
 	if x.blocked() {
 		return
 	}
-	preview.Queue(x.cv, m, x.a.clock)
+	preview.Queue(x.cv, m, x.c.Now())
+	x.a.Notify()
 	x.a.Messages.List(x.cv.ID).ScrollToEnd()
 }
 
@@ -1397,7 +1182,8 @@ func (x *actions) SendQueued(id string) {
 	if x.blocked() {
 		return
 	}
-	preview.SendQueued(x.cv, id, x.a.clock)
+	preview.SendQueued(x.cv, id, x.c.Now())
+	x.a.Notify()
 	x.a.Messages.List(x.cv.ID).ScrollToEnd()
 }
 
@@ -1406,24 +1192,28 @@ func (x *actions) WithdrawGuidance(id string) {
 		return
 	}
 	preview.WithdrawGuidance(x.cv, id)
+	x.a.Notify()
 }
 func (x *actions) SaveQueued(id, text string) {
 	if x.blocked() {
 		return
 	}
 	preview.SaveQueued(x.cv, id, text)
+	x.a.Notify()
 }
 func (x *actions) RemoveQueued(id string) {
 	if x.blocked() {
 		return
 	}
 	preview.RemoveQueued(x.cv, id)
+	x.a.Notify()
 }
 func (x *actions) MoveQueued(id, before string) {
 	if x.blocked() {
 		return
 	}
 	preview.MoveQueued(x.cv, id, before)
+	x.a.Notify()
 }
 
 // Upload plays a transfer on the clock; the file is not read, which the
@@ -1433,8 +1223,8 @@ func (x *actions) Upload(a *composer.Attachment) {
 		return
 	}
 	x.notice()
-	x.a.transfers.Start(a, x.a.clock)
-	x.c.After(preview.Tick)
+	x.a.transfers.Start(a, x.c.Now())
+	x.a.WakeAfter(x.c, preview.Tick)
 }
 
 func (x *actions) Discard(a *composer.Attachment) {
@@ -1449,8 +1239,8 @@ func (x *actions) Dictate(d *composer.Dictation, cmd composer.DictationCommand) 
 	if x.blocked() {
 		return
 	}
-	x.a.voice.Command(d, cmd, x.a.clock)
-	x.c.After(preview.Tick)
+	x.a.voice.Command(d, cmd, x.c.Now())
+	x.a.WakeAfter(x.c, preview.Tick)
 }
 
 // Compact, a new worktree, a new project and the teams' settings would
@@ -1463,7 +1253,8 @@ func (x *actions) Compact() {
 		x.notice()
 		return
 	}
-	preview.Compact(x.cv, x.a.clock)
+	preview.Compact(x.cv, x.c.Now())
+	x.a.Notify()
 	x.a.Messages.List(x.cv.ID).ScrollToEnd()
 }
 
@@ -1506,6 +1297,7 @@ func (x *actions) Stop() {
 		return
 	}
 	preview.Stop(x.cv)
+	x.a.Notify()
 }
 
 // The activity strip: a file of the Git badge opens its diff; a plugin's
@@ -1525,6 +1317,7 @@ func (x *actions) StopCommand(id string) {
 		return
 	}
 	x.cv.Commands = slices.DeleteFunc(slices.Clone(x.cv.Commands), func(k composer.Command) bool { return k.ID == id })
+	x.a.NotifySession(x.cv.ID)
 }
 
 // OpenService in the demo shows the service in the panel's browser.
@@ -1541,6 +1334,7 @@ func (x *actions) Decide(id string, d composer.Decision, reason string) {
 		return
 	}
 	preview.Decide(x.cv, id, d)
+	x.a.Notify()
 	if !x.a.Demo() {
 		kit.Message(x.c, i18n.T(x.c, "approval_preview_result"))
 	}
@@ -1560,6 +1354,7 @@ func (x *actions) Answer(id string, ans composer.Answer) {
 		answers = append(answers, ans.Text)
 	}
 	preview.Resolve(x.cv, id, conversation.QuestionAccepted, answers)
+	x.a.Notify()
 	x.notice()
 }
 
@@ -1568,6 +1363,7 @@ func (x *actions) CancelQuestion(id string) {
 		return
 	}
 	preview.Resolve(x.cv, id, conversation.QuestionCancelled, nil)
+	x.a.Notify()
 }
 
 func (x *actions) DeclineQuestion(id string) {
@@ -1575,6 +1371,7 @@ func (x *actions) DeclineQuestion(id string) {
 		return
 	}
 	preview.Resolve(x.cv, id, conversation.QuestionDeclined, nil)
+	x.a.Notify()
 }
 
 // OpenChild shows a subagent's session in a tab of the right panel: the
@@ -1626,7 +1423,8 @@ func (x *actions) Retry(turn string) {
 		x.notice()
 		return
 	}
-	preview.Retry(x.cv, turn, x.a.clock)
+	preview.Retry(x.cv, turn, x.c.Now())
+	x.a.Notify()
 	x.a.Messages.List(x.cv.ID).ScrollToEnd()
 }
 
@@ -1655,6 +1453,7 @@ func (x *actions) Rewind(turn string) {
 		return
 	}
 	preview.Rewind(x.cv, turn)
+	x.a.Notify()
 }
 
 // Export writes a file: the demo's transcript has no export menu.
@@ -1679,6 +1478,7 @@ func (a *App) demoControls(cv *preview.Conversation) {
 // it changes nothing, the demo's replaces the message in memory, and Cancel
 // restores the bubble.
 func (x *actions) Edit(turn string) {
+	defer x.a.Notify()
 	for i := range x.cv.Turns {
 		t := &x.cv.Turns[i]
 		t.Editing = nil
@@ -1695,11 +1495,13 @@ func (x *actions) SaveEdit(turn, text string) {
 		x.notice()
 		return
 	}
-	preview.Resend(x.cv, turn, text, x.a.clock)
+	preview.Resend(x.cv, turn, text, x.c.Now())
+	x.a.Notify()
 	x.a.Messages.List(x.cv.ID).ScrollToEnd()
 }
 
 func (x *actions) CancelEdit(turn string) {
+	defer x.a.Notify()
 	for i := range x.cv.Turns {
 		if x.cv.Turns[i].ID == turn {
 			x.cv.Turns[i].Editing = nil
@@ -1768,6 +1570,7 @@ func (x *actions) Quote(text string) {
 		comp.Draft += "\n\n"
 	}
 	comp.Draft += text
+	comp.Refresh(composer.DraftPart)
 }
 
 // LoadOlder reveals the next page of the preview's older turns.
@@ -1776,6 +1579,7 @@ func (x *actions) LoadOlder() {
 		return
 	}
 	preview.LoadOlder(x.cv)
+	x.a.Notify()
 }
 
 // FileAction opens a file in the system's app; saving and asking for
@@ -1849,7 +1653,7 @@ func (a *App) WelcomeShortcutSlot(fill func(string)) func(*ui.Context) {
 				Lead:    func(c *ui.Context) { shortcut.Icon(c, 16) },
 				OnClick: func() { a.ActivateWelcomeCard(c, shortcut.Card, fill) }}
 		}
-		composer.CapsuleStrip(c.Key("welcome-shortcuts"), capsules)
+		composer.CapsuleStrip(c, capsules)
 	}
 }
 

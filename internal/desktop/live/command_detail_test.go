@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package live
 
 import (
@@ -8,10 +6,12 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/conversation"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
+	"github.com/sailry/sailry-harness/internal/desktop/uitest"
 	"github.com/sailry/sailry-harness/internal/link"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
@@ -139,26 +139,21 @@ func TestHistoricalCommandDisclosure(t *testing.T) {
 	}
 	transport.mu.Unlock()
 	view := conversation.New()
-	var completions []func(*ui.Context)
-	tester := ui.NewTesterWith(func(c *ui.Context) {
-		defer r.pruneCommandDetails()
-		defer view.FinishFrame()
+	// Only the command read changes; the historical page stays mounted.
+	cacheTestFrame(t, r, cv, session)
+	var window *ui.Context
+	tester := uitest.New(func(c *ui.Context) {
+		window = c
 		theme.Apply(c, "", theme.Light)
-		for _, complete := range completions {
-			complete(c)
-		}
-		completions = nil
-		ui.Column(c).Fill().Children(func() { conversation.View(c, view, cv.ID, cv.Turns, &cv.Session, referenceViewActions{}) })
-	}, 900, 1240, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true, ReduceTransparency: true}})
-	tester.SetLocale("en")
+		ui.Column().Style(style.Size(style.Fill)).Children(func() { conversation.View(c, view, cv.ID, cv.Turns, &cv.Session, referenceViewActions{}) })
+	}, 900, 1240, 1, "en", ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true, ReduceTransparency: true}})
+	defer tester.Close()
 	render := func() {
 		r.workers.Wait()
-		r.mu.Lock()
-		completions = r.queue
-		r.queue = nil
-		r.mu.Unlock()
-		cacheTestFrame(t, r, cv, session)
+		window.Post(func() { applyOverviewCallbacks(r, window) })
 		tester.Frame()
+		view.FinishFrame()
+		r.pruneCommandDetails()
 	}
 	requests := func() []string {
 		transport.mu.Lock()
@@ -203,7 +198,7 @@ func TestHistoricalCommandDisclosure(t *testing.T) {
 	if !ok {
 		t.Fatal("retained command has no Copy action")
 	}
-	tester.Move(copyButton.Bounds.X+copyButton.Bounds.W/2, copyButton.Bounds.Y+copyButton.Bounds.H/2)
+	tester.MoveTo(copyButton.Bounds.Center())
 	tester.Frame()
 	click(copyLabel)
 	render()

@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package composer
 
 import "github.com/egoist/mygo/ui"
@@ -30,7 +28,7 @@ func (s *State) controlContext(ctx *Context, actions Actions) ControlContext {
 		Readonly: ctx.Readonly, Running: s.Running, Compact: s.inlineToolbarCompact(),
 		Phase: s.Dictation.Phase, ChatActive: s.Dictation.Chat != nil,
 		CanChat:     ok && s.Dictation.Phase == Idle && !ctx.Readonly && !ctx.Child && !s.Running && !ctx.SendBlocked && owner.VoiceChatAvailable(),
-		Dictate:     func(cmd DictationCommand) { actions.Dictate(&s.Dictation, cmd) },
+		Dictate:     func(cmd DictationCommand) { actions.Dictate(&s.Dictation, cmd); s.Refresh(RunPart) },
 		Preparation: s.Dictation.Preparation,
 	}
 	if chat := s.Dictation.Chat; chat != nil {
@@ -49,7 +47,7 @@ func (s *State) endControls(c *ui.Context, ctx *Context, actions Actions) {
 	controls := s.controlContext(ctx, actions)
 	for _, item := range ctx.EndControls {
 		if item.Render != nil {
-			item.Render(c.Key(item.ID), controls)
+			item.Render(c, controls)
 		}
 	}
 }
@@ -65,7 +63,7 @@ func (s *State) endCaptions(c *ui.Context, ctx *Context, actions Actions) {
 	}
 	for _, item := range ctx.EndControls {
 		if item.Caption != nil {
-			item.Caption(c.Key(item.ID), s.controlContext(ctx, actions))
+			item.Caption(c, s.controlContext(ctx, actions))
 		}
 	}
 }

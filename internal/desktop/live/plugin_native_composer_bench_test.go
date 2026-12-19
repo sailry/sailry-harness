@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package live
 
 import (
@@ -81,7 +79,7 @@ func newSizedNativeComposerFrameFixture(t testing.TB, extra int) nativeComposerF
 		}
 	}
 	source := &pluginViewTestNode{snapshot: snapshot, bundle: make(chan link.Response, 1), updates: make(chan protocol.Update, 1)}
-	root := pluginViewFixture(t, source)
+	root := pluginWindowFixture(t, source)
 	root.packages.infos[info.Summary.Name] = info
 	for _, extraSession := range snapshot.Sessions[1:] {
 		root.App.Data.Unassigned = append(root.App.Data.Unassigned, &viewmodel.Conversation{ID: extraSession.ID.String(), Node: node.String()})
@@ -102,7 +100,7 @@ func newSizedNativeComposerFrameFixture(t testing.TB, extra int) nativeComposerF
 	scope := protocol.DefaultPluginContext()
 	scope.Package, scope.Surface.Kind, scope.Session, scope.Worktree = packageReference(info.Summary), "composer", &id, &worktree
 	root.pluginRegistry(scope)
-	window := ui.NewTesterWith(func(view *ui.Context) {
+	root.App.Hooks.BeforeFrame = func(view *ui.Context) {
 		theme.Apply(view, root.App.Theme, root.App.Mode)
 		root.beginConversationFrame()
 		root.conversationSeen[id] = true
@@ -114,10 +112,19 @@ func newSizedNativeComposerFrameFixture(t testing.TB, extra int) nativeComposerF
 			apply(view)
 		}
 		root.pluginViewsFrame(view)
-		root.pluginRegistry(scope)
-		root.pluginViewsAfterFrame()
-		root.finishConversationFrame()
+	}
+	root.App.Hooks.AfterFrame = func() { root.pluginViewsAfterFrame(); root.finishConversationFrame() }
+	window := ui.NewTesterWith(func() {
+		root.App.View(ui.Current())
+		ui.Watch(func() *pluginContributionOwner {
+			root.App.Observe()
+			return root.pluginViews.registries[pluginScopeIdentity(node, scope)]
+		}, func(owner, _ *pluginContributionOwner) {
+			registry := root.pluginRegistry(scope)
+			root.holdPluginRegistry(registry)
+		})
 	}, 960, 620, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+	t.Cleanup(window.Close)
 	window.SetLocale("en")
 	source.bundle <- link.Response{Output: protocol.Output{Kind: "plugin_view", Data: protocol.PluginDesktopBundle{
 		Package: scope.Package, Entry: entry,
@@ -126,6 +133,7 @@ export default class extends View { render(){return div().child("Composer frame 
 	}}}
 	window.Frame()
 	root.workers.Wait()
+	root.App.Notify()
 	window.Frame()
 	key := pluginMountKey{scope: pluginScopeIdentity(node, scope), role: "contribution", name: scope.Package.Name}
 	mounted := root.pluginViews.mounts[key]
@@ -216,10 +224,10 @@ func BenchmarkPluginNativeComposerOpenCloseCycle(b *testing.B) {
 		fixture.source.bundle <- link.Response{Output: protocol.Output{Kind: "plugin_view", Data: bundle}}
 		// The first frame makes the registry, the second mounts its view and
 		// reads the bundle, and the third mounts the bundle read.
-		fixture.window.Frame()
-		fixture.window.Frame()
+		fixture.publish()
+		fixture.publish()
 		fixture.root.workers.Wait()
-		fixture.window.Frame()
+		fixture.publish()
 		if len(views.mounts) != 1 || len(views.registries) != 1 {
 			b.Fatalf("reopening the composer kept %d mounts and %d registries", len(views.mounts), len(views.registries))
 		}
@@ -262,7 +270,7 @@ func benchmarkNativeComposerFrames(b *testing.B, fixture nativeComposerFrameFixt
 		if update != nil {
 			update()
 		}
-		fixture.window.Frame()
+		fixture.publish()
 	}
 	for b.Loop() {
 		frame()
@@ -298,4 +306,7 @@ func benchmarkNativeComposerFrames(b *testing.B, fixture nativeComposerFrameFixt
 	b.ReportMetric(float64(owners), "closed-owners")
 }
 
-func (fixture nativeComposerFrameFixture) publish() { fixture.window.Frame() }
+func (fixture nativeComposerFrameFixture) publish() {
+	fixture.root.App.Notify()
+	fixture.window.Frame()
+}

@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package desktop
 
 import (
@@ -7,6 +5,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/icons"
@@ -22,7 +21,32 @@ func Page() settings.NativePage {
 		Group:   "settings_group_tools",
 		Icon:    icons.Settings2,
 		Order:   500,
-		Render:  func(c *ui.Context, s *settings.State) { pageFor(s.Model).render(c) },
+		Render: func(c *ui.Context, s *settings.State) {
+			m := pageFor(s.Model)
+			// Title follows the settings revision. Key the editor separately so
+			// unrelated host updates leave its native text controls mounted.
+			ui.Dynamic(func() { settings.Title(c, s); m.render(c) })
+			type editorKey struct {
+				open, canSave bool
+				node          string
+			}
+			ui.DynamicOn(func() editorKey {
+				settings.Title(c, s)
+				target := settings.HookTarget{}
+				available := true
+				if m.Live {
+					available = false
+					if m.HooksContext != nil {
+						target, available = m.HooksContext()
+					}
+				}
+				return editorKey{m.hook.open && m.hook.binding.target.Node == target.Node, !m.Live || available && m.HooksStatus == "" && m.SaveHooks != nil && !m.Hooks.Pending, target.Node}
+			}, func(k editorKey) {
+				if k.open {
+					hookDialog(c, m, k.canSave)
+				}
+			})
+		},
 	}
 }
 
@@ -126,7 +150,6 @@ func (m *page) render(c *ui.Context) {
 			}
 			settings.TargetStatus(c, status)
 			m.consent, m.hook.removing = consent{}, ""
-			hookDialog(c, m, false)
 			return
 		}
 	}
@@ -142,21 +165,26 @@ func (m *page) render(c *ui.Context) {
 		kit.Card(c, func() {
 			on := h.Draft.Enabled
 			kit.Row(c, "enabled", i18n.T(c, "hooks_enabled"), "", func() {
-				if ui.Switch(c.Key("switch"), &on).Label(i18n.T(c, "hooks_enabled")).Disabled(h.Pending || len(h.Draft.Scripts) == 0).Changed() {
+				value := ui.NewSignal(on)
+				ui.Switch(value, "").Key("switch").Label(i18n.T(c, "hooks_enabled")).Disabled(h.Pending || len(h.Draft.Scripts) == 0).OnChange(func() {
+					on := value.Peek()
+					defer m.Refresh()
+
 					s := clone(h.Draft)
 					s.Enabled = on
 					enable(s)
-				}
+				})
 			})
 		})
 	})
 	kit.Group(c, "scripts", i18n.T(c, "hooks_scripts"), "", func() {
 		if m.Live && h.Pending {
-			kit.BusyAction(c.Key("add"), i18n.T(c, "hooks_add")) // the hooks are being read or saved
+			kit.BusyAction(c, i18n.T(c, "hooks_add")).Key("add") // the hooks are being read or saved
 			return
 		}
-		kit.Action(c.Key("add"), icons.Plus, i18n.T(c, "hooks_add"), h.Pending).OnClick(func() {
+		kit.Action(c, icons.Plus, i18n.T(c, "hooks_add"), h.Pending).Key("add").OnClick(func() {
 			m.hook = hookEditor{open: true, index: -1, script: preview.Hook{Phase: preview.BeforeTool}, timeout: "30000", binding: binding}
+			m.Refresh()
 		})
 	}, func() {
 		if len(h.Draft.Scripts) == 0 {
@@ -171,21 +199,31 @@ func (m *page) render(c *ui.Context) {
 				}
 				kit.Entry(c, x.ID, func() { kit.Record(c, title, detail) }, func() {
 					on := x.Enabled
-					if ui.Switch(c.Key("switch"), &on).Label(i18n.T(c, "hooks_enabled") + " " + title).Disabled(h.Pending).Changed() {
+					value := ui.NewSignal(on)
+					ui.Switch(value, "").Key("switch").Label(i18n.T(c, "hooks_enabled") + " " + title).Disabled(h.Pending).OnChange(func() {
+						on := value.Peek()
+						defer m.Refresh()
+
 						s := clone(h.Draft)
+						if i >= len(s.Scripts) || s.Scripts[i].ID != x.ID {
+							kit.Toast(c, kit.Conflict, i18n.T(c, "hooks_conflict"))
+							return
+						}
 						s.Scripts[i].Enabled = on
 						if on {
 							enable(s)
 						} else {
 							binding.submit(c, m.Model, s)
 						}
-					}
-				}, func() {
-					kit.Action(c.Key("edit"), icons.Settings2, i18n.T(c, "hooks_configure"), h.Pending).OnClick(func() {
-						m.hook = hookEditor{open: true, index: i, script: x, timeout: strconv.Itoa(x.TimeoutMS), binding: binding}
 					})
-					kit.Action(c.Key("remove"), icons.CircleX, i18n.T(c, "hooks_remove"), h.Pending).OnClick(func() {
+				}, func() {
+					kit.Action(c, icons.Settings2, i18n.T(c, "hooks_configure"), h.Pending).Key("edit").OnClick(func() {
+						m.hook = hookEditor{open: true, index: i, script: x, timeout: strconv.Itoa(x.TimeoutMS), binding: binding}
+						m.Refresh()
+					})
+					kit.Action(c, icons.CircleX, i18n.T(c, "hooks_remove"), h.Pending).Key("remove").OnClick(func() {
 						m.hook.removing, m.hook.binding = x.ID, binding
+						m.Refresh()
 					})
 				})
 			}
@@ -198,22 +236,27 @@ func (m *page) render(c *ui.Context) {
 			name = x.Command
 		}
 		open := true
-		if settings.Confirm(c, "remove-hook", &open, i18n.T(c, "hooks_remove"), name, i18n.T(c, "hooks_remove")) {
+		settings.Confirm(c, "remove-hook", &open, i18n.T(c, "hooks_remove"), name, i18n.T(c, "hooks_remove"), func(ok bool) {
+			m.hook.removing = ""
+			defer m.Refresh()
+			if !ok {
+				return
+			}
 			s := clone(h.Draft)
+			if i >= len(s.Scripts) || s.Scripts[i].ID != x.ID {
+				kit.Toast(c, kit.Conflict, i18n.T(c, "hooks_conflict"))
+				return
+			}
 			s.Scripts = slices.Delete(s.Scripts, i, i+1)
 			if len(s.Scripts) == 0 {
 				s.Enabled = false
 			}
 			m.hook.binding.submit(c, m.Model, s)
-			open = false
-		}
-		if !open {
-			m.hook.removing = ""
-		}
+		})
 	} else {
 		m.hook.removing = ""
 	}
-	hookDialog(c, m, !m.Live || m.SaveHooks != nil && !h.Pending)
+
 	consentDialog(c, m)
 }
 
@@ -238,35 +281,41 @@ func hookDialog(c *ui.Context, m *page, canSave bool) {
 		return
 	}
 	title := i18n.T(c, "hooks_configure")
-	kit.Dialog(c.Key("hook"), &e.open, func() {
+	open := ui.NewSignal(true)
+	ui.Watch(open.Get, func(v, _ bool) {
+		if !v {
+			e.open = false
+			m.Refresh()
+		}
+	})
+	kit.Dialog(c, open, func(panel ui.Element) {
+		panel.Key("hook").Style(style.Width(func() float32 { return settings.DialogWidth(c, 600) })).Label(title)
 		kit.DialogHeader(c, title)
-		kit.DialogBody(c.Key("body")).Grow(1).Shrink(1).Gap(16).Children(func() {
+		kit.DialogBody(c).Key("body").Style(style.Grow(1), style.Shrink(1), style.Gap(16)).Children(func() {
 			label := i18n.T(c, "hooks_name")
 			kit.Field(c, "name", label, "", func() {
-				ui.TextInput(c.Key("input"), &e.script.Name).Label(label).Placeholder(i18n.T(c, "form_name_hint")).FillWidth()
+				ui.TextInput(draftSignal(&e.script.Name)).Key("input").Label(label).Placeholder(i18n.T(c, "form_name_hint")).Style(style.Width(style.Fill))
 			})
 			label = i18n.T(c, "hooks_phase")
 			kit.Field(c, "phase", label, "", func() {
 				phase := int(e.script.Phase)
-				if settings.Pick(c, "select", label, &phase, settings.Labels(c, phases), e.script.ID == "before_tool" || e.script.ID == "after_tool" || e.script.ID == "turn_end").Fill().Changed() {
-					e.script.Phase = preview.HookPhase(phase)
-				}
+				settings.Pick(c, "select", label, &phase, settings.Labels(c, phases), e.script.ID == "before_tool" || e.script.ID == "after_tool" || e.script.ID == "turn_end").Style(style.Width(style.Fill), style.Height(style.Fill)).OnChange(func() { e.script.Phase = preview.HookPhase(phase) })
 			})
 			label = i18n.T(c, "hooks_command")
 			kit.Field(c, "command", label, "", func() {
-				ui.TextInput(c.Key("input"), &e.script.Command).Label(label).FillWidth().Font("monospace")
+				ui.TextInput(draftSignal(&e.script.Command)).Key("input").Label(label).Style(style.Width(style.Fill), style.Font("monospace"))
 			})
 			label = i18n.T(c, "hooks_timeout")
 			kit.Field(c, "timeout", label, "", func() {
-				ui.TextInput(c.Key("input"), &e.timeout).Label(label).FillWidth()
+				ui.TextInput(draftSignal(&e.timeout)).Key("input").Label(label).Style(style.Width(style.Fill))
 			})
 		})
 		kit.DialogFooter(c, func() {
 			if !canSave {
-				kit.Secondary(c.Key("cancel"), i18n.T(c, "settings_cancel")).OnClick(func() { e.open = false })
+				kit.Secondary(c, i18n.T(c, "settings_cancel")).Key("cancel").OnClick(func() { open.Set(false) })
 				return
 			}
-			kit.Secondary(c.Key("close"), i18n.T(c, "close")).OnClick(func() {
+			kit.Secondary(c, i18n.T(c, "close")).Key("close").OnClick(func() {
 				if problem := e.Check(); problem != "" {
 					kit.Toast(c, kit.Failed, i18n.T(c, problem))
 					return
@@ -282,11 +331,11 @@ func hookDialog(c *ui.Context, m *page, canSave bool) {
 					return
 				}
 				if e.binding.submit(c, m.Model, s) {
-					e.open = false
+					open.Set(false)
 				}
 			})
 		})
-	}).Width(settings.DialogWidth(c, 600)).Label(title)
+	})
 }
 
 // consentDialog asks before scripts run: what they may do, where, and each
@@ -307,7 +356,17 @@ func consentDialog(c *ui.Context, m *page) {
 			message = append(message, i18n.T(c, phases[x.Phase])+"\n"+x.Command+"\n"+i18n.T(c, "hooks_timeout")+": "+strconv.Itoa(x.TimeoutMS))
 		}
 	}
-	if kit.AlertDialog(c.Key("consent"), &k.open, title, strings.Join(message, "\n\n"), i18n.T(c, "settings_cancel"), title) == 1 {
-		k.binding.submit(c, m.Model, k.settings)
-	}
+	kit.AlertDialog(c, ui.NewSignal(true), title, strings.Join(message, "\n\n"), func(answer int) {
+		k.open = false
+		if answer == 1 {
+			k.binding.submit(c, m.Model, k.settings)
+		}
+		m.Refresh()
+	}, i18n.T(c, "settings_cancel"), title)
+}
+
+func draftSignal(field *string) *ui.Signal[string] {
+	value := ui.NewSignal(*field)
+	ui.Watch(value.Get, func(v, _ string) { *field = v })
+	return value
 }

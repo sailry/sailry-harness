@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package live
 
 import (
@@ -8,6 +6,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	sty "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/client"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
@@ -151,28 +150,34 @@ func testPluginCardRevisit(t *testing.T) {
 		summary.Key, summary.Fallback.Label = "fixture", "Card fallback"
 		card := &pluginCardInstance{key: pluginCardKey{node: node, receipt: summary.Receipt}, owner: root, summary: summary, reference: summary.Package}
 		root.initPluginCards().cards[card.key] = card
-		presentations := 2
-		window := ui.NewTester(func(view *ui.Context) {
+		presentations := ui.NewSignal(2)
+		step := ui.NewSignal(0)
+		window := ui.NewTester(func() {
+			view := ui.Current()
 			theme.Apply(view, "", theme.Light)
 			kit.SetPreferences(view, kit.Preferences{ToastSeconds: 3})
-			root.mu.Lock()
-			queue := root.queue
-			root.queue = nil
-			root.mu.Unlock()
-			for _, apply := range queue {
-				apply(view)
-			}
-			ui.Column(view).Fill().Children(func() {
-				for index := range presentations {
-					root.renderPluginCard(view.Key(index), card)
+			ui.Watch(step.Get, func(int, int) {
+				root.mu.Lock()
+				queue := root.queue
+				root.queue = nil
+				root.mu.Unlock()
+				for _, apply := range queue {
+					apply(view)
 				}
+			})
+			ui.Column().Style(sty.Size(sty.Fill)).Children(func() {
+				ui.For(func() []int { return []int{0, 1}[:presentations.Get()] }, func(i int) int { return i }, func(i int) {
+					ui.Column().Key(i).Style(sty.Width(sty.Fill)).Children(func() { root.renderPluginCard(view, card) })
+				})
 			})
 			kit.ToastHost(view)
 		}, 600, 400)
+		defer window.Close()
 		window.SetLocale("en")
 		window.SetPreferences(ui.Preferences{ReduceMotion: true, ReduceTransparency: true})
 		settle := func() {
 			for range 4 {
+				step.Set(step.Peek() + 1)
 				window.Frame()
 				synctest.Wait()
 			}
@@ -191,17 +196,17 @@ func testPluginCardRevisit(t *testing.T) {
 		if requests() != 1 || window.HasText(i18n.In("en", "plugin_initialization_failed")) || !window.HasText("Card fallback") {
 			t.Fatal("toast expiry retried the card or removed its fallback")
 		}
-		presentations = 1
+		presentations.Set(1)
 		settle()
 		if requests() != 1 || !card.attempted {
 			t.Fatal("closing one pane retried a card still shown in another")
 		}
-		presentations = 0
+		presentations.Set(0)
 		settle()
 		if card.attempted || card.failure != nil {
 			t.Fatal("leaving the last failed presentation kept its attempt locked")
 		}
-		presentations = 1
+		presentations.Set(1)
 		settle()
 		if requests() != 2 || card.failure == nil || !card.attempted || !window.HasText(i18n.In("en", "plugin_initialization_failed")) {
 			t.Fatalf("reopening did not make exactly one new attempt: requests=%d failure=%v attempted=%t", requests(), card.failure, card.attempted)

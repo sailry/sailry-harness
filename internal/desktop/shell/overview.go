@@ -1,8 +1,8 @@
-//go:build !mygo1
-
 package shell
 
 import (
+	"slices"
+
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/composer"
 	"github.com/sailry/sailry-harness/internal/desktop/conversation"
@@ -11,6 +11,7 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/kit"
 	"github.com/sailry/sailry-harness/internal/desktop/panel"
 	"github.com/sailry/sailry-harness/internal/desktop/preview"
+	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
 const overviewKind panel.Kind = "session-overview"
@@ -26,8 +27,24 @@ func (a *App) publishOverview(c *ui.Context, key string, o *composer.Overview) *
 	host := a.CapturePanelHost(key)
 	if entry.host != host {
 		entry.close()
-		*entry = overviewPopover{host: host, shown: true}
+		entry = &overviewPopover{host: host, shown: true, act: entry.act}
+		a.overviews[key] = entry
 	}
+	entry.mounts++
+	ui.OnCleanup(func() {
+		entry.mounts--
+		if entry.mounts != 0 {
+			return
+		}
+		entry.shown = false
+		// Rebinding a publisher in the same batch keeps the inventory read.
+		c.After(0, func() {
+			if a.overviews[key] == entry && entry.mounts == 0 {
+				a.sweepOverviews()
+				a.Notify()
+			}
+		})
+	})
 	entry.title = i18n.T(c, "reference_group_context")
 	entry.observe(o)
 	return entry
@@ -40,19 +57,24 @@ func (a *App) RenderOverviewButton(c *ui.Context, key string, o *composer.Overvi
 		return
 	}
 	entry := a.publishOverview(c, key, o)
-	o = entry.observed
-	if !a.overviewFits || !a.ShowsPanelHost(entry.host) {
-		composer.OverviewButton(c, &entry.state, o, size)
-		return
-	}
-	tab := overviewTab(entry.host)
-	shown := a.PanelOpen && a.Panel.Active == tab
-	composer.OverviewPanelButton(c, &entry.state, o, size, shown, func() {
-		if shown {
-			a.foldConversationPanel()
+	type display struct{ dock, shown bool }
+	mode := ui.NewMemo(func() display {
+		a.Observe()
+		return display{a.overviewFits && a.ShowsPanelHost(entry.host), a.PanelOpen && a.Panel.Active == overviewTab(entry.host)}
+	})
+	ui.Dynamic(func() {
+		where := mode.Get()
+		if !where.dock {
+			composer.OverviewButton(c, &entry.state, entry.observed, size)
 			return
 		}
-		a.openOverview(key)
+		composer.OverviewPanelButton(c, &entry.state, entry.observed, size, where.shown, a.action(func() {
+			if where.shown {
+				a.foldConversationPanel()
+				return
+			}
+			a.openOverview(key)
+		}))
 	})
 }
 
@@ -101,31 +123,33 @@ func (a *App) openOverview(key string) bool {
 		Title: entry.title, Icon: icons.ChartPie,
 		DefaultWidth: PanelMin,
 		HeaderActions: func(c *ui.Context) {
-			// The strip precedes the transcript, which republishes the overview
-			// later in this frame. Use the last group state of this host only.
-			if current := resolve(); a.overviewFits && current != nil {
-				current.state.GroupButton(c.Key(host.key))
-			}
+			source := ui.NewMemo(func() *overviewPopover {
+				a.Observe()
+				if !a.overviewFits {
+					return nil
+				}
+				return resolve()
+			})
+			ui.Dynamic(func() {
+				if current := source.Get(); current != nil {
+					current.state.GroupButton(c)
+				}
+			})
 		},
 		Render: func(c *ui.Context) {
-			if !a.overviewFits {
-				return
-			}
-			current := resolve()
-			if current == nil || !current.shown {
-				// A retained tab can outlive a disconnected module. Never reuse a
-				// stale body or dispatch its actions to the newly selected page.
-				if current != nil {
-					c.Invalidate() // Drop the previous header action on the next sweep.
-				}
-				kit.EmptyBox(c, "overview-unavailable", i18n.T(c, "unavailable"))
-				return
-			}
-			current.inPanel = true
-			composer.OverviewPanel(c, &current.state, current.observed)
-			if source, ok := current.act.(ArtifactSource); ok && !a.sampled() {
-				a.artifactActions(c.Key(host.key), source)
-			}
+			source := ui.NewMemo(func() *overviewPopover { a.Observe(); return resolve() })
+			ui.Show(func() bool { a.Observe(); return a.overviewFits }, func() {
+				ui.Dynamic(func() {
+					current := source.Get()
+					if current == nil || !current.shown {
+						kit.EmptyBox(c, "overview-unavailable", i18n.T(c, "unavailable"))
+						return
+					}
+					a.mountPanelOverview(c, current)
+					composer.OverviewPanel(c, &current.state, current.observed)
+					a.overviewArtifacts(c, key, current)
+				})
+			})
 		},
 	}
 	return a.OpenScopedPanel(host, func(s *panel.State) {
@@ -133,14 +157,99 @@ func (a *App) openOverview(key string) bool {
 	})
 }
 
-// finishOverviews releases the inventory read when the tab is hidden,
-// another tab takes focus, or the source is no longer mounted.
-func (a *App) finishOverviews() {
-	for _, entry := range a.overviews {
-		if !entry.inPanel && (!entry.shown || !entry.state.Open()) {
-			composer.OverviewClosed(&entry.state, entry.observed)
-			entry.close()
+// The mounted overview and its actions can both change in place. Subscribe
+// only the artifact controls and retain an open picker across unrelated updates.
+func (a *App) overviewArtifacts(c *ui.Context, key string, current *overviewPopover) {
+	if !slices.ContainsFunc(a.nativePages, func(p NativePage) bool { return p.ArtifactAction != nil }) {
+		return
+	}
+	inventory := ui.NewSignal((*overviewArtifactSnapshot)(nil))
+	var cancel func()
+	refresh := func() {
+		cancel = nil
+		var next ArtifactContext
+		if source, ok := current.act.(ArtifactSource); ok && !a.sampled() && current.shown {
+			next = ui.Untrack(source.ProjectArtifacts)
 		}
+		if len(next.Paths) == 0 {
+			inventory.Set(nil)
+			return
+		}
+		if old := inventory.Peek(); old != nil && old.matches(next) {
+			old.Execute, old.Report = next.Execute, next.Report
+			return
+		}
+		next.Paths = slices.Clone(next.Paths)
+		inventory.Set(&overviewArtifactSnapshot{next})
+	}
+	refresh()
+	// Feed notifications also run the transcript projection. Wait for it to
+	// finish before sampling the delivered files, regardless of listener order.
+	a.OnSession(key, func() {
+		if cancel == nil {
+			cancel = c.After(0, refresh)
+		}
+	})
+	ui.OnCleanup(func() {
+		if cancel != nil {
+			cancel()
+		}
+	})
+	ui.DynamicOn(inventory.Get, func(scope *overviewArtifactSnapshot) {
+		if scope != nil {
+			a.artifactActions(c, scope)
+		}
+	})
+}
+
+type overviewArtifactSnapshot struct{ ArtifactContext }
+
+func (s *overviewArtifactSnapshot) matches(next ArtifactContext) bool {
+	return s.App == next.App && s.Node == next.Node && s.OwnerNode == next.OwnerNode &&
+		s.Session == next.Session && s.Project == next.Project && slices.Equal(s.Paths, next.Paths) &&
+		(s.Execute == nil) == (next.Execute == nil) && (s.Report == nil) == (next.Report == nil)
+}
+
+// A new Node snapshot can rebind actions without changing the inventory.
+// Keep the latest callbacks for this owner, never redirect an old picker.
+func (s *overviewArtifactSnapshot) ProjectArtifacts() ArtifactContext {
+	out := s.ArtifactContext
+	if s.Execute != nil {
+		out.Execute = func(cmd protocol.Command, done func(*ui.Context, protocol.Output, error)) { s.Execute(cmd, done) }
+	}
+	if s.Report != nil {
+		out.Report = func(c *ui.Context, err error) { s.Report(c, err) }
+	}
+	return out
+}
+
+type overviewMount struct{ entry *overviewPopover }
+
+// Release the previous reader before opening another scope. A rebind of
+// the same reader within one batch must not restart its inventory request.
+func (a *App) mountPanelOverview(c *ui.Context, current *overviewPopover) {
+	if previous := a.panelOverview; previous != nil && previous.entry != current {
+		previous.entry.leavePanel()
+	}
+	mount := &overviewMount{current}
+	a.panelOverview = mount
+	current.inPanel = true
+	ui.OnCleanup(func() {
+		c.After(0, func() {
+			if a.panelOverview == mount {
+				a.panelOverview = nil
+				current.leavePanel()
+			}
+		})
+	})
+}
+
+// A compact popover owns its own open signal and can outlive a panel transition.
+func (entry *overviewPopover) leavePanel() {
+	entry.inPanel = false
+	if !entry.state.Open() {
+		composer.OverviewClosed(&entry.state, entry.observed)
+		entry.close()
 	}
 }
 

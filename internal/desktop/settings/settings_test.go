@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package settings
 
 import (
@@ -10,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/kit"
@@ -20,7 +19,7 @@ import (
 
 func TestSettingsHeaderUsesDesktop(t *testing.T) {
 	state := NewLive()
-	body := func(c *ui.Context, _ *State) { ui.Text(c, "Native page body") }
+	body := func(c *ui.Context, _ *State) { ui.Text("Native page body") }
 	state.SetNativePages([]NativePage{
 		{Section: Knowledge, Group: "settings_group_ai", Render: body},
 		{Section: Terminal, Group: "settings_group_tools", Render: body},
@@ -33,7 +32,8 @@ func TestSettingsHeaderUsesDesktop(t *testing.T) {
 		}
 	}
 	state.PermissionActions = &PermissionActions{}
-	tester := ui.NewTester(func(c *ui.Context) {
+	tester := ui.NewTester(func() {
+		c := ui.Current()
 		theme.Apply(c, "", theme.Dark)
 		Page(c, state, nil, Look{})
 	}, 940, 700)
@@ -61,7 +61,8 @@ func TestConversationCustomPrompt(t *testing.T) {
 	var submitted string
 	state.EditPersonalInstructions = func() { submitted = editor.Draft }
 	state.SaveSandbox = func() {}
-	tester := ui.NewTester(func(c *ui.Context) {
+	tester := ui.NewTester(func() {
+		c := ui.Current()
 		theme.Apply(c, "", theme.Light)
 		SettleEdits(c, state.Model)
 		Page(c, state, nil, Look{})
@@ -79,15 +80,26 @@ func TestConversationCustomPrompt(t *testing.T) {
 	if !ok || field.Disabled {
 		t.Fatal("custom prompt field unavailable")
 	}
-	tester.ClickAt(field.Bounds.X+10, field.Bounds.Y+10)
-	tester.Type("Use the project formatter.")
+	tester.ClickAt(ui.Point{X: field.Bounds.X + 10, Y: field.Bounds.Y + 10})
+	tester.Type("Use the formatter.")
+	tester.Key(0, ui.KeyHome)
+	for range len("Use the ") {
+		tester.Key(0, ui.KeyRight)
+	}
+	state.Compaction = stored(80.0)
+	state.Refresh()
+	tester.Frame()
+	if focused, ok := tester.AccessByRole(ui.RoleTextField, i18n.In("en", "settings_custom_prompt")); !ok || !focused.Focused || submitted != "" {
+		t.Fatalf("refresh interrupted the edit: %+v, submitted %q", focused, submitted)
+	}
+	tester.Type("project ")
 	tester.Frame()
 	tester.Frame()
 	// Typing keeps the draft; leaving the editor saves it.
 	if submitted != "" {
 		t.Fatalf("submitted %q while editing", submitted)
 	}
-	tester.ClickAt(toggle.Bounds.X+10, toggle.Bounds.Y+10)
+	tester.ClickAt(ui.Point{X: toggle.Bounds.X + 10, Y: toggle.Bounds.Y + 10})
 	tester.Frame()
 	tester.Frame()
 	if submitted != "Use the project formatter." {
@@ -135,22 +147,18 @@ func TestDraftChecks(t *testing.T) {
 	t.Run("a language choice has no toast", func(t *testing.T) {
 		m := New().Model
 		var toasts []string
-		tt := ui.NewTesterWith(func(c *ui.Context) {
+		tt := ui.NewTesterWith(func() {
+			c := ui.Current()
 			general(c, m)
-			ui.ToastViewportBase(c, func(_ ui.Element, shown []ui.Toast) {
-				toasts = toasts[:0]
-				for _, toast := range shown {
-					toasts = append(toasts, toast.Title)
-				}
-			})
+			ui.ToastViewportBase(func(ui.Element) {}, func(toast ui.ToastParts) { toasts = append(toasts, toast.Title) })
 		}, 900, 1600, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
 		tt.SetLocale("en")
 		tt.Frame()
-		click := func(role ui.Role, name string) {
+		click := func(role ui.AccessRole, name string) {
 			t.Helper()
 			for _, x := range tt.AccessAll() {
 				if (x.Role == role || role == ui.RoleMenuItem && (x.Role == ui.RoleMenuItemRadio || x.Role == ui.RoleMenuItemCheckBox)) && x.Name == name {
-					tt.ClickAt(x.Bounds.X+x.Bounds.W/2, x.Bounds.Y+x.Bounds.H/2)
+					tt.ClickAt(ui.Point{X: x.Bounds.X + x.Bounds.W/2, Y: x.Bounds.Y + x.Bounds.H/2})
 					tt.Frame()
 					tt.Advance(time.Second)
 					return
@@ -223,7 +231,7 @@ func TestExtensions(t *testing.T) {
 			Download: func(_, _, _ string, completed func(bool)) { done = append(done, completed) },
 		}
 		s := &State{Model: m}
-		tt := ui.NewTesterWith(func(c *ui.Context) { plugins(c, s) }, 1100, 900, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
+		tt := ui.NewTesterWith(func() { c := ui.Current(); plugins(c, s) }, 1100, 900, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
 		tt.SetLocale("en")
 		tt.Frame()
 		press := func(key string, last bool) {
@@ -241,7 +249,7 @@ func TestExtensions(t *testing.T) {
 			if last {
 				r = found[len(found)-1]
 			}
-			tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
+			tt.ClickAt(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
 			tt.Frame()
 			tt.Advance(time.Second)
 		}
@@ -279,7 +287,8 @@ func TestExtensions(t *testing.T) {
 	t.Run("details close", func(t *testing.T) {
 		m := NewModel(preview.SettingsData())
 		m.Speech = []preview.LocalModel{{Status: preview.ModelInstalled}}
-		tt := ui.NewTesterWith(func(c *ui.Context) {
+		tt := ui.NewTesterWith(func() {
+			c := ui.Current()
 			testModelLibrary(c, m)
 			libraryDialogs(c, m)
 		}, 1100, 900, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
@@ -296,6 +305,7 @@ func TestExtensions(t *testing.T) {
 		}
 		tt.Advance(time.Second)
 		m.library.open, m.library.info = true, m.Library[0].ID
+		m.Refresh()
 		tt.Frame()
 		tt.Advance(time.Second)
 		clickButton(t, tt, i18n.In("en", "settings_cancel"))
@@ -322,12 +332,15 @@ func TestExtensions(t *testing.T) {
 		want := i18n.In("en", "market_details_added_permissions") + ": " + i18n.In("en", "market_permission_artifacts_write")
 		m.updates = pluginUpdates{open: true, chosen: map[string]bool{}}
 		d := &Detail{Kind: DetailPlugin, ID: pk.ID, Tab: 1}
-		tt := ui.NewTesterWith(func(c *ui.Context) {
-			if m.updates.open {
-				pluginUpdatesDialog(c, m)
-			} else {
-				pluginDetails(c, s, pk, d)
-			}
+		tt := ui.NewTesterWith(func() {
+			c := ui.Current()
+			ui.DynamicOn(func() bool { m.observe(); return m.updates.open }, func(show bool) {
+				if show {
+					pluginUpdatesDialog(c, m)
+				} else {
+					pluginDetails(c, s, pk, d)
+				}
+			})
 		}, 900, 900, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
 		tt.SetLocale("en")
 		tt.Frame()
@@ -335,12 +348,14 @@ func TestExtensions(t *testing.T) {
 			t.Errorf("the review lacks %q: %q", want, tt.Texts())
 		}
 		m.updates.open = false
+		m.Refresh()
 		tt.Frame()
 		tt.Advance(time.Second)
 		if !tt.HasText(want) {
 			t.Errorf("the details lack %q: %q", want, tt.Texts())
 		}
 		pk.AddedPermissions = nil
+		m.Refresh()
 		tt.Frame()
 		if tt.HasText(i18n.In("en", "market_details_added_permissions")) {
 			t.Error("an update without new permissions names some")
@@ -371,7 +386,9 @@ func TestExtensions(t *testing.T) {
 			Delete:         func(kind, id string) { calls = append(calls, "delete "+kind+" "+id) },
 			Cancel:         func(kind, id string) { calls = append(calls, "cancel "+kind+" "+id) },
 		}
-		tt := ui.NewTesterWith(func(c *ui.Context) {
+		tt := ui.NewTesterWith(func() {
+			c := ui.Current()
+			m.pageScroll = *ui.NewScrollState()
 			m.library.open = false
 			testModelLibrary(c, m)
 			libraryDialogs(c, m)
@@ -379,6 +396,7 @@ func TestExtensions(t *testing.T) {
 		tt.SetLocale("en")
 		tt.Frame()
 		m.SpeechTab = 1
+		m.Refresh()
 		tt.Frame()
 		if !m.library.open || m.library.kind != ModelsSpeech {
 			t.Fatalf("Available opened %+v", m.library)
@@ -389,6 +407,7 @@ func TestExtensions(t *testing.T) {
 		m.Library = []preview.LibraryModel{{ID: "hub/a", Name: "Embedder", Repo: "org/a", Kind: ModelsEmbedding, Source: "model_library_huggingface",
 			Size: "1.0 MiB", License: "mit", Versions: []string{"main", "v1"}, Resolved: true, QueryPrefix: "query: "}}
 		m.LibraryLoad, m.LibraryMore = preview.Fetch{Loaded: true}, true
+		m.Refresh()
 		// The rows arrive, the page lays them out, and the page not
 		// filling its height reads the next page once.
 		for range 3 {
@@ -406,7 +425,7 @@ func TestExtensions(t *testing.T) {
 				details = x // the hub's row is last
 			}
 		}
-		tt.ClickAt(details.Bounds.X+details.Bounds.W/2, details.Bounds.Y+details.Bounds.H/2)
+		tt.ClickAt(ui.Point{X: details.Bounds.X + details.Bounds.W/2, Y: details.Bounds.Y + details.Bounds.H/2})
 		tt.Frame()
 		tt.Advance(time.Second)
 		for _, name := range []string{"model_library_query_prefix", "model_library_document_prefix"} {
@@ -420,7 +439,7 @@ func TestExtensions(t *testing.T) {
 		for _, x := range tt.AccessAll() {
 			// The row's icon button shares the name; the footer's is the text one.
 			if x.Role == ui.RoleButton && x.Name == en("knowledge_install") && x.Bounds.W > 48 {
-				tt.ClickAt(x.Bounds.X+x.Bounds.W/2, x.Bounds.Y+x.Bounds.H/2)
+				tt.ClickAt(ui.Point{X: x.Bounds.X + x.Bounds.W/2, Y: x.Bounds.Y + x.Bounds.H/2})
 			}
 		}
 		tt.Frame()
@@ -429,6 +448,7 @@ func TestExtensions(t *testing.T) {
 		}
 		// An unresolved version cannot be installed from the details.
 		m.Library[0].Resolved = false
+		m.Refresh()
 		tt.Frame()
 		for _, x := range tt.AccessAll() {
 			if x.Role == ui.RoleButton && x.Name == en("knowledge_install") && x.Bounds.W > 48 && !x.Disabled {
@@ -438,6 +458,7 @@ func TestExtensions(t *testing.T) {
 		m.library = library{}
 		calls = nil
 		m.info = &modelInfo{"Speech", ModelsSpeech, preview.LocalModel{ID: "x", Repo: "org/speech", Status: preview.ModelInstalled, Removable: true, Version: "0123abc", License: "mit", Size: "2.0 MiB"}}
+		m.Refresh()
 		tt.Frame()
 		tt.Advance(time.Second)
 		for _, want := range []string{"0123abc", "mit", "2.0 MiB", en("knowledge_installed")} {
@@ -460,6 +481,7 @@ func TestExtensions(t *testing.T) {
 		calls = nil
 		m.Speech[0].Status, m.Speech[0].Percent = preview.ModelDownloading, 40
 		m.info = &modelInfo{"Recommended", ModelsSpeech, m.Speech[0]}
+		m.Refresh()
 		tt.Frame()
 		tt.Advance(time.Second)
 		for _, x := range tt.AccessAll() {
@@ -501,8 +523,9 @@ func TestExtensions(t *testing.T) {
 			{General, "telemetry_send_action", BusyDiagnostics},
 		} {
 			s.Section = x.section
-			tt := ui.NewTesterWith(func(c *ui.Context) {
-				ui.Scroll(c).Fill().Children(func() { Page(c, s, data, Look{Theme: &name, Mode: &dark, Effects: &effects, Surfaces: &surfaces}) })
+			tt := ui.NewTesterWith(func() {
+				c := ui.Current()
+				ui.ScrollView().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() { Page(c, s, data, Look{Theme: &name, Mode: &dark, Effects: &effects, Surfaces: &surfaces}) })
 			}, 1100, 2400, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
 			tt.SetLocale("en")
 			tt.Frame()
@@ -515,6 +538,7 @@ func TestExtensions(t *testing.T) {
 			}
 			m.SetBusy(x.op, false)
 			m.Telemetry.Pending = false
+			m.Refresh()
 			tt.Frame()
 			if b := findButton(t, tt, label); b.Busy || b.Disabled {
 				t.Errorf("%s: the finished %s stayed busy %v, disabled %v", x.section, label, b.Busy, b.Disabled)
@@ -522,8 +546,9 @@ func TestExtensions(t *testing.T) {
 		}
 		page := func(section Section) *ui.Tester {
 			s.Section = section
-			tt := ui.NewTesterWith(func(c *ui.Context) {
-				ui.Scroll(c).Fill().Children(func() { Page(c, s, data, Look{Theme: &name, Mode: &dark, Effects: &effects, Surfaces: &surfaces}) })
+			tt := ui.NewTesterWith(func() {
+				c := ui.Current()
+				ui.ScrollView().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() { Page(c, s, data, Look{Theme: &name, Mode: &dark, Effects: &effects, Surfaces: &surfaces}) })
 			}, 1100, 2400, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
 			tt.SetLocale("en")
 			tt.Frame()
@@ -593,6 +618,7 @@ func TestExtensions(t *testing.T) {
 		}
 		m.SetBusy(BusyBackup+"now", false)
 		m.Backup.Pending = false
+		m.Refresh()
 		tt.Frame()
 		if b := findButton(t, tt, now); b.Busy || b.Disabled {
 			t.Errorf("the finished backup stayed busy %v, disabled %v", b.Busy, b.Disabled)
@@ -612,9 +638,11 @@ func TestExtensions(t *testing.T) {
 			t.Error("a Node that never backed up shows a last backup")
 		}
 		m.Backup.Saved.Last = BackupLast{At: time.Date(2026, 3, 7, 12, 0, 0, 0, time.Local), Skipped: 2}
+		m.Refresh()
 		tt.Frame()
 		shows(i18n.In("en", "backup_last"), "2026-03-07 12:00", i18n.In("en", "backup_last_skipped", "count", 2), i18n.In("en", "backup_last_done"))
 		m.Backup.Saved.Last = BackupLast{At: time.Date(2026, 3, 8, 12, 0, 0, 0, time.Local), Problem: "backup_denied", Reason: "backup folder is not writable"}
+		m.Refresh()
 		tt.Frame()
 		shows("2026-03-08 12:00", i18n.In("en", "backup_denied"))
 		// Keeping fewer backups deletes stored ones: it is confirmed once,
@@ -625,14 +653,14 @@ func TestExtensions(t *testing.T) {
 			t.Helper()
 			for _, x := range tt.AccessAll() {
 				if x.Role == ui.RoleMenuButton && x.Name == i18n.In("en", "backup_keep") {
-					tt.ClickAt(x.Bounds.X+x.Bounds.W/2, x.Bounds.Y+x.Bounds.H/2)
+					tt.ClickAt(ui.Point{X: x.Bounds.X + x.Bounds.W/2, Y: x.Bounds.Y + x.Bounds.H/2})
 					tt.Frame()
 					tt.Advance(time.Second)
 				}
 			}
 			for _, x := range tt.AccessAll() {
 				if (x.Role == ui.RoleMenuItem || x.Role == ui.RoleMenuItemRadio || x.Role == ui.RoleMenuItemCheckBox) && x.Name == label {
-					tt.ClickAt(x.Bounds.X+x.Bounds.W/2, x.Bounds.Y+x.Bounds.H/2)
+					tt.ClickAt(ui.Point{X: x.Bounds.X + x.Bounds.W/2, Y: x.Bounds.Y + x.Bounds.H/2})
 					tt.Frame()
 					tt.Advance(time.Second)
 					return
@@ -660,6 +688,7 @@ func TestExtensions(t *testing.T) {
 		}
 		// A count the Node holds that the page does not offer is listed.
 		m.Backup.Saved.Keep = 5
+		m.Refresh()
 		tt.Frame()
 		shows(i18n.In("en", "backup_keep_last", "count", 5))
 		// A storage save the Node has not confirmed keeps the dialog's draft
@@ -675,6 +704,7 @@ func TestExtensions(t *testing.T) {
 		}
 		m.BackupActions.Retry = true
 		answer(false)
+		m.Refresh()
 		tt.Frame()
 		if _, ok := tt.AccessByRole(ui.RoleButton, i18n.In("en", "settings_save")); ok || findButton(t, tt, i18n.In("en", "plugins_retry")).Disabled {
 			t.Fatalf("after an unconfirmed storage save: %q", tt.Texts())
@@ -688,12 +718,14 @@ func TestExtensions(t *testing.T) {
 		}
 		m.BackupActions.Retry = false
 		answer(false)
+		m.Refresh()
 		tt.Frame()
 		if _, ok := tt.AccessByRole(ui.RoleButton, i18n.In("en", "plugins_retry")); ok || findButton(t, tt, i18n.In("en", "backup_choose_directory")).Disabled {
 			t.Fatalf("after a storage save that failed: %q", tt.Texts())
 		}
 		clickButton(t, tt, i18n.In("en", "settings_save"))
 		answer(true)
+		m.Refresh()
 		tt.Frame()
 		if len(saves) != 3 || m.backups.editing {
 			t.Fatalf("a confirmed storage save left the dialog open after %d saves", len(saves))
@@ -712,6 +744,7 @@ func TestExtensions(t *testing.T) {
 		clickButton(t, tt, i18n.In("en", "settings_save"))
 		m.BackupActions.Retry = true
 		answer(false)
+		m.Refresh()
 		tt.Frame()
 		clickButton(t, tt, i18n.In("en", "settings_cancel"))
 		tt.Frame()
@@ -732,6 +765,7 @@ func TestExtensions(t *testing.T) {
 		m.BackupActions.PrepareDelete = func(id string) func() { return func() { deleted = append(deleted, id) } }
 		for _, x := range []viewmodel.Archived{{ID: "project", Title: "Project notes"}, {ID: "chat", Title: "Chat notes", Private: true}} {
 			m.Archived, m.backups.archives = []viewmodel.Archived{x}, true
+			m.Refresh()
 			tt.Frame()
 			clickButton(t, tt, i18n.In("en", "backup_delete"))
 			tt.Frame()
@@ -744,6 +778,7 @@ func TestExtensions(t *testing.T) {
 				t.Fatalf("deleting %q asks %q, want %q", x.Title, texts, want)
 			}
 			m.backups.archives = false
+			m.Refresh()
 			tt.Frame()
 			clickButton(t, tt, i18n.In("en", "backup_delete"))
 			tt.Frame()
@@ -756,6 +791,7 @@ func TestExtensions(t *testing.T) {
 		var restarted []string
 		m.BackupActions.Restart = func(target string) { restarted = append(restarted, target) }
 		m.backups.restart, m.backups.restarting = "/profiles/restored", true
+		m.Refresh()
 		tt.Frame()
 		shows(i18n.In("en", "backup_restart_restored")+"?", i18n.In("en", "backup_restart_consequence"))
 		clickButton(t, tt, i18n.In("en", "settings_cancel"))
@@ -763,6 +799,7 @@ func TestExtensions(t *testing.T) {
 			t.Fatalf("a declined restart ran: %v", restarted)
 		}
 		m.backups.restarting = true
+		m.Refresh()
 		tt.Frame()
 		clickButton(t, tt, i18n.In("en", "updates_restart"))
 		if !slices.Equal(restarted, []string{"/profiles/restored"}) || m.backups.restarting {
@@ -772,16 +809,17 @@ func TestExtensions(t *testing.T) {
 	// Action rows keep the button semantics and hover style.
 	t.Run("action row", func(t *testing.T) {
 		var clicked bool
-		tt := ui.NewTesterWith(func(c *ui.Context) {
-			ui.Column(c).Width(400).Children(func() { ListRow{OnClick: func() { clicked = true }}.Render(c, "action", "Action") })
+		tt := ui.NewTesterWith(func() {
+			c := ui.Current()
+			ui.Column().Style(style.Width(400)).Children(func() { ListRow{OnClick: func() { clicked = true }}.Render(c, "action", "Action") })
 		}, 1100, 900, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
 		tt.SetLocale("en")
-		tt.Move(2, 890)
+		tt.MoveTo(ui.Point{X: 2, Y: 890})
 		tt.Frame()
 		tt.Advance(time.Second)
 		idle := bytes.Clone(tt.Image().Pix)
 		b := findButton(t, tt, "Action")
-		tt.Move(b.Bounds.X+b.Bounds.W/2, b.Bounds.Y+b.Bounds.H/2)
+		tt.MoveTo(ui.Point{X: b.Bounds.X + b.Bounds.W/2, Y: b.Bounds.Y + b.Bounds.H/2})
 		tt.Frame()
 		tt.Advance(time.Second)
 		if bytes.Equal(idle, tt.Image().Pix) {
@@ -811,7 +849,7 @@ func findButton(t *testing.T, tt *ui.Tester, name string) (found ui.AccessInfo) 
 func clickButton(t *testing.T, tt *ui.Tester, name string) {
 	t.Helper()
 	b := findButton(t, tt, name)
-	tt.ClickAt(b.Bounds.X+b.Bounds.W/2, b.Bounds.Y+b.Bounds.H/2)
+	tt.ClickAt(ui.Point{X: b.Bounds.X + b.Bounds.W/2, Y: b.Bounds.Y + b.Bounds.H/2})
 	tt.Frame()
 }
 
@@ -834,7 +872,7 @@ func TestPermissionRowActions(t *testing.T) {
 	}
 	var requested []string
 	m.PermissionActions = &PermissionActions{Request: func(resource string) { requested = append(requested, resource) }}
-	tt := ui.NewTester(func(c *ui.Context) { permissions(c, m) }, 900, 700)
+	tt := ui.NewTester(func() { c := ui.Current(); permissions(c, m) }, 900, 700)
 	tt.SetLocale("en")
 	tt.Frame()
 	opens, request := i18n.In("en", "permission_settings"), i18n.In("en", "permission_request")
@@ -851,7 +889,7 @@ func TestPermissionRowActions(t *testing.T) {
 	if len(settings) != 2 || len(requests) != 1 || !requests[0].Disabled {
 		t.Fatalf("settings buttons %d, request buttons %+v", len(settings), requests)
 	}
-	tt.ClickAt(requests[0].Bounds.X+requests[0].Bounds.W/2, requests[0].Bounds.Y+requests[0].Bounds.H/2)
+	tt.ClickAt(ui.Point{X: requests[0].Bounds.X + requests[0].Bounds.W/2, Y: requests[0].Bounds.Y + requests[0].Bounds.H/2})
 	if len(requested) != 0 {
 		t.Fatalf("an unavailable row requested %v", requested)
 	}
@@ -861,7 +899,8 @@ func TestPermissionRowActions(t *testing.T) {
 // only while the runtime projects classes into it.
 func TestExperimentalMemory(t *testing.T) {
 	m := &Model{}
-	tt := ui.NewTesterWith(func(c *ui.Context) {
+	tt := ui.NewTesterWith(func() {
+		c := ui.Current()
 		theme.Apply(c, "", theme.Dark)
 		experimental(c, m)
 	}, 900, 700, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true, ReduceMotion: true}})
@@ -871,6 +910,7 @@ func TestExperimentalMemory(t *testing.T) {
 		t.Fatal("the memory map shows with no classes")
 	}
 	m.Memory = []kit.TreemapGroup{{ID: "ram_heap", Label: "Heap", Detail: "64.0 MiB", Items: []kit.TreemapItem{{ID: "ram_objects", Label: "Live objects", Detail: "60.0 MiB", Value: 60 << 20}}}}
+	m.Refresh()
 	for range 3 {
 		tt.Frame()
 	}
@@ -894,7 +934,8 @@ func TestPackageConfigurationTabs(t *testing.T) {
 		{Name: "player_1_effort", Title: "Reasoning", Kind: "effort", Model: "player_1_model", Value: "none", Efforts: map[string][]string{"m1": {"low", "high"}}},
 	}, viewmodel.SettingsTab{ID: "one", Title: "You", Fields: []string{"player_name"}},
 		viewmodel.SettingsTab{ID: "two", Title: "Rival", Fields: []string{"player_1_enabled", "player_1_model", "player_1_effort"}, Enabled: "player_1_enabled"})
-	tt := ui.NewTesterWith(func(c *ui.Context) {
+	tt := ui.NewTesterWith(func() {
+		c := ui.Current()
 		theme.Apply(c, "", theme.Dark)
 		PackageConfigurationDialog(c, m)
 	}, 900, 900, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true, ReduceMotion: true}})
@@ -907,12 +948,26 @@ func TestPackageConfigurationTabs(t *testing.T) {
 	if tt.HasText(i18n.In("en", "plugins_settings_required")) {
 		t.Fatal("a required hint shows before Save")
 	}
+	field, ok := tt.AccessByRole(ui.RoleTextField, "Your name")
+	if !ok {
+		t.Fatal("missing player name editor")
+	}
+	tt.ClickAt(ui.Point{X: field.Bounds.X + 10, Y: field.Bounds.Y + 10})
+	tt.Type("Ali")
+	m.Refresh()
+	frame()
+	tt.Type("ce")
+	if active, ok := tt.AccessByRole(ui.RoleTextField, "Your name"); !ok || !active.Focused || m.config.fields[0].Value != "Alice" {
+		t.Fatalf("refresh lost the plugin draft: %+v", active)
+	}
 	m.config.tab = 1
+	m.Refresh()
 	frame()
 	if !tt.HasText("Enabled") || tt.HasText("Model") {
 		t.Fatalf("a disabled tab shows more than its switch: %q", tt.Texts())
 	}
 	m.config.fields[1].Value = "true"
+	m.Refresh()
 	frame()
 	if !tt.HasText("Model") || tt.HasText("Reasoning") {
 		t.Fatalf("want the model's picker alone, no effort row: %q", tt.Texts())
@@ -921,13 +976,13 @@ func TestPackageConfigurationTabs(t *testing.T) {
 	if m.config.fields[3].Value != "" {
 		t.Fatalf("an effort the model lacks stays: %q", m.config.fields[3].Value)
 	}
-	click := func(role ui.Role, name string) {
+	click := func(role ui.AccessRole, name string) {
 		t.Helper()
 		target, ok := tt.AccessByRole(role, name)
 		if !ok {
 			t.Fatalf("no %q: %q", name, tt.Texts())
 		}
-		tt.ClickAt(target.Bounds.X+target.Bounds.W/2, target.Bounds.Y+target.Bounds.H/2)
+		tt.ClickAt(ui.Point{X: target.Bounds.X + target.Bounds.W/2, Y: target.Bounds.Y + target.Bounds.H/2})
 		frame()
 	}
 	click(ui.RoleButton, "Model")

@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package live
 
 import (
@@ -10,6 +8,7 @@ import (
 	"github.com/sailry/sailry-harness/internal/client"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/shell"
+	"github.com/sailry/sailry-harness/internal/desktop/uitest"
 	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
 	"github.com/sailry/sailry-harness/internal/node/knowledge"
 	"github.com/sailry/sailry-harness/internal/protocol"
@@ -102,17 +101,20 @@ func testKnowledgeViewer(t *testing.T) {
 		queue = append(queue, func(c *ui.Context) { done(c, output, err) })
 	}
 	opened := false
-	tester := ui.NewTester(func(c *ui.Context) {
-		if !opened {
-			opened = true
-			viewer.show(c, input, first)
-		}
-		for _, operation := range queue {
-			operation(c)
-		}
-		queue = nil
-	}, 640, 400)
-	tester.SetLocale("en")
+	tester := uitest.New(func(c *ui.Context) {
+		ui.OnFrame(func(ui.Frame) bool {
+			if !opened {
+				opened = true
+				viewer.show(c, input, first)
+			}
+			for _, operation := range queue {
+				operation(c)
+			}
+			queue = nil
+			return true
+		})
+	}, 640, 400, 1, "en", ui.TesterOptions{})
+	t.Cleanup(tester.Close)
 	tester.Frame()
 	if shown.Title != "frame.md" || shown.Path != "notes/frame.md" || shown.Position != i18n.In("en", "knowledge_lines", "start", 12, "end", 30) ||
 		shown.Text != texts[0] || !shown.First || shown.Last {
@@ -185,11 +187,12 @@ func testKnowledgeViewer(t *testing.T) {
 			})
 		}, func(*ui.Context) string { return link.node })
 	}
-	order := ui.NewTester(func(c *ui.Context) {
+	order := uitest.New(func(c *ui.Context) {
 		for _, index := range []int{1, 0} {
 			answers[index](c)
 		}
-	}, 320, 200)
+	}, 320, 200, 1, "", ui.TesterOptions{})
+	t.Cleanup(order.Close)
 	order.Frame()
 	if reading := root.App.Reading(); reading == nil || reading.Title != "later.md" || reading.Host != "" {
 		t.Fatalf("after the earlier link answered last the viewer shows %+v", reading)

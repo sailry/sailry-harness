@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package settings
 
 import (
@@ -8,6 +6,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/icons"
@@ -21,64 +20,68 @@ import (
 // the application to a list while one of them is missing. Asking the system and opening its settings are the system's,
 // which the preview does not do.
 func permissions(c *ui.Context, m *Model) {
-	// The live page checks, asks and opens the system's settings; a row is
-	// named by its resource.
-	act := func(live func(*PermissionActions)) func() {
-		return func() {
-			if m.PermissionActions == nil {
-				notice(c)
+	ui.Dynamic(func() {
+		m.observe()
+
+		// The live page checks, asks and opens the system's settings; a row is
+		// named by its resource.
+		act := func(live func(*PermissionActions)) func() {
+			return func() {
+				if m.PermissionActions == nil {
+					notice(c)
+					return
+				}
+				live(m.PermissionActions)
+			}
+		}
+		kit.Group(c, "permissions", i18n.T(c, "permission_title"), "", func() {
+			if m.Busy[BusyPermissions] {
+				// Checking: the spinner in the icon's place, and no press.
+				kit.BusyAction(c, i18n.T(c, "permission_check")).Key("check")
 				return
 			}
-			live(m.PermissionActions)
-		}
-	}
-	kit.Group(c, "permissions", i18n.T(c, "permission_title"), "", func() {
-		if m.Busy[BusyPermissions] {
-			// Checking: the spinner in the icon's place, and no press.
-			kit.BusyAction(c.Key("check"), i18n.T(c, "permission_check"))
-			return
-		}
-		kit.Action(c.Key("check"), icons.Reload, i18n.T(c, "permission_check"), false).OnClick(act(func(a *PermissionActions) { a.Check() }))
-	}, func() {
-		permissionSettingsRows(c, m.Permissions,
-			func(resource string) { act(func(a *PermissionActions) { a.Request(resource) })() },
-			func(resource string) { act(func(a *PermissionActions) { a.Settings(resource) })() })
-	})
-	rows := m.Permissions
-	if a := m.PermissionActions; m.Live && a != nil {
-		kit.Group(c, "host-permissions", i18n.T(c, "permission_host_title"), "", nil, func() {
-			switch {
-			case a.HostUnavailable:
-				settingsTargetStatus(c, "connections_offline")
-			case len(a.HostPermissions) == 0:
-				kit.Result(c, kit.ResultProps{Icon: icons.Inbox, Title: i18n.T(c, "settings_empty"), Card: true})
-			case a.HostReadOnly:
-				permissionSettingsRows(c, a.HostPermissions, nil, nil)
-			default:
-				permissionSettingsRows(c, a.HostPermissions, a.HostRequest, a.HostSettings)
+			kit.Action(c, icons.Reload, i18n.T(c, "permission_check"), false).Key("check").OnClick(act(func(a *PermissionActions) { a.Check() }))
+		}, func() {
+			permissionSettingsRows(c, m.Permissions,
+				func(resource string) { act(func(a *PermissionActions) { a.Request(resource) })() },
+				func(resource string) { act(func(a *PermissionActions) { a.Settings(resource) })() })
+		})
+		rows := m.Permissions
+		if a := m.PermissionActions; m.Live && a != nil {
+			kit.Group(c, "host-permissions", i18n.T(c, "permission_host_title"), "", nil, func() {
+				switch {
+				case a.HostUnavailable:
+					settingsTargetStatus(c, "connections_offline")
+				case len(a.HostPermissions) == 0:
+					kit.Result(c, kit.ResultProps{Icon: icons.Inbox, Title: i18n.T(c, "settings_empty"), Card: true})
+				case a.HostReadOnly:
+					permissionSettingsRows(c, a.HostPermissions, nil, nil)
+				default:
+					permissionSettingsRows(c, a.HostPermissions, a.HostRequest, a.HostSettings)
+				}
+			})
+			if !a.HostReadOnly {
+				rows = slices.Concat(rows, a.HostPermissions)
 			}
-		})
-		if !a.HostReadOnly {
-			rows = slices.Concat(rows, a.HostPermissions)
 		}
-	}
-	// Full disk access, accessibility and screen recording are granted by
-	// adding the application to a list in the system's settings: the help
-	// and Show app stay while any of them is missing here.
-	if slices.ContainsFunc(rows, func(x preview.Permission) bool {
-		switch x.Resource {
-		case "permission_full_disk", "permission_accessibility", "permission_screen":
-		default:
-			return false
+		// Full disk access, accessibility and screen recording are granted by
+		// adding the application to a list in the system's settings: the help
+		// and Show app stay while any of them is missing here.
+		if slices.ContainsFunc(rows, func(x preview.Permission) bool {
+			switch x.Resource {
+			case "permission_full_disk", "permission_accessibility", "permission_screen":
+			default:
+				return false
+			}
+			return x.Status != "permission_granted" && x.Status != "permission_not_needed" && x.Status != "permission_remote" && x.Status != "permission_unavailable"
+		}) {
+			kit.Alert(c, "disk-help", kit.Info, i18n.T(c, "permission_disk_help"), func() {
+				label := i18n.T(c, "permission_show_app")
+				ghostIcon(c, icons.FolderOpen, label).OnClick(act(func(a *PermissionActions) { a.ShowApp() }))
+			})
 		}
-		return x.Status != "permission_granted" && x.Status != "permission_not_needed" && x.Status != "permission_remote" && x.Status != "permission_unavailable"
-	}) {
-		kit.Alert(c, "disk-help", kit.Info, i18n.T(c, "permission_disk_help"), func() {
-			label := i18n.T(c, "permission_show_app")
-			ghostIcon(c, icons.FolderOpen, label).OnClick(act(func(a *PermissionActions) { a.ShowApp() }))
-		})
-	}
-	standingApprovalsSection(c, m)
+		standingApprovalsSection(c, m)
+	})
 }
 
 func permissionSettingsRows(c *ui.Context, rows []preview.Permission, request, openSettings func(string)) {
@@ -88,7 +91,7 @@ func permissionSettingsRows(c *ui.Context, rows []preview.Permission, request, o
 			absent := x.Status == "permission_unavailable" || x.Status == "permission_remote"
 			kit.Row(c, x.Resource, i18n.T(c, x.Resource), i18n.T(c, x.Status), func() {
 				if granted && x.Settings && openSettings != nil {
-					kit.Action(c.Key("settings"), icons.Settings2, i18n.T(c, "permission_settings"), false).OnClick(func() { openSettings(x.Resource) })
+					kit.Action(c, icons.Settings2, i18n.T(c, "permission_settings"), false).Key("settings").OnClick(func() { openSettings(x.Resource) })
 				}
 				if !granted && request != nil {
 					action := "permission_request"
@@ -120,9 +123,9 @@ type PermissionActions struct {
 
 // ghostIcon is a small ghost button with an icon and a label.
 func ghostIcon(c *ui.Context, icon *ui.SVG, label string) ui.Element {
-	return kit.GhostLook(c, ui.ButtonBase(c.Key(label)).Label(label), false).Height(28).PaddingX(8).Gap(6).Shrink(0).Children(func() {
-		ui.Icon(c, icon).FontSize(14)
-		ui.Text(c, label).FontSize(kit.RowFont).SingleLine()
+	return kit.GhostLook(c, ui.ButtonBase().Key(label).Label(label), false).Style(style.Height(28), style.PaddingX(8), style.Gap(6), style.Shrink(0)).Children(func() {
+		ui.Icon(icon).Style(style.FontSize(14))
+		ui.Text(label).Style(style.FontSize(kit.RowFont), style.SingleLine(true))
 	})
 }
 
@@ -131,7 +134,9 @@ func ghostIcon(c *ui.Context, icon *ui.SVG, label string) ui.Element {
 func about(c *ui.Context, m *Model) {
 	p := theme.Of(c)
 	text := func(s string) func() {
-		return func() { ui.Text(c, s).FontSize(kit.RowFont).Selectable().TextColor(p.MutedForeground) }
+		return func() {
+			ui.Text(s).Style(style.FontSize(kit.RowFont)).Selectable().Style(style.TextColor(p.MutedForeground))
+		}
 	}
 	kit.Group(c, "app", cmp.Or(m.DisplayProductName(c.Locale()), i18n.T(c, "app")), "", nil, func() {
 		kit.Card(c, func() {
@@ -140,16 +145,11 @@ func about(c *ui.Context, m *Model) {
 			kit.Row(c, "license", i18n.T(c, "settings_license"), "", text("Apache-2.0"))
 			if website, display, ok := safeWebsiteURL(m.Website); ok {
 				kit.Row(c, "website", i18n.T(c, "menu_website"), "", func() {
-					btn := ui.ButtonBase(c.Key("open-website")).Label(display).Cursor(ui.CursorPointer).
-						AlignItems(ui.Center).Gap(6).Padding(4, 6).Radius(p.Radius)
-					color := p.MutedForeground
-					if btn.Hovered() {
-						color = p.Foreground
-						btn.Background(p.Hover)
-					}
+					btn := ui.ButtonBase().Key("open-website").Label(display).Style(style.Cursor(style.CursorPointer), style.Align(style.Center), style.Gap(6), style.Padding(4, 6), style.Radius(p.Radius))
+					btn.Style(style.TextColor(p.MutedForeground), style.Hover(style.Background(p.Hover), style.TextColor(p.Foreground)))
 					btn.OnClick(func() { c.OpenURL(website) }).Children(func() {
-						ui.Text(c, display).FontSize(kit.RowFont).TextColor(color).SingleLine()
-						ui.Icon(c, icons.ExternalLink).FontSize(13).TextColor(color).Shrink(0)
+						ui.Text(display).Style(style.FontSize(kit.RowFont), style.SingleLine(true))
+						ui.Icon(icons.ExternalLink).Style(style.FontSize(13), style.Shrink(0))
 					})
 				})
 			}

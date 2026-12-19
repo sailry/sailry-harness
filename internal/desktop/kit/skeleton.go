@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 // Skeleton, SkeletonText and SkeletonAvatar are adapted from Lobe MyGo's
 // display.Skeleton, display.SkeletonText and display.SkeletonAvatar
 // (github.com/lobehub/lobe-mygo pkg/display/skeleton.go at 5b3ecde), with
@@ -40,6 +38,7 @@ package kit
 import (
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
 )
@@ -76,38 +75,42 @@ const (
 // Skeleton holds the place of content that is loading. Callers may size
 // it further (WidthPercent, Grow); the block fills the box it gets.
 func Skeleton(c *ui.Context, p SkeletonProps) ui.Element {
-	pal := theme.Of(c)
-	color := pal.Active
-	if p.Secondary {
-		color = color.Alpha(0.5)
-	}
-	e := ui.Box(c).Shrink(0).Unselectable()
+	e := ui.Box().Style(style.Shrink(0)).Unselectable()
 	if p.Width > 0 {
-		e.Width(p.Width)
+		e.Style(style.Width(p.Width))
 	} else {
-		e.FillWidth()
+		e.Style(style.Width(style.Fill))
 	}
 	h := p.Height
 	if h == 0 {
 		h = 14
 	}
-	e.Height(h)
-	radius := p.Radius
-	if radius == 0 {
-		radius = pal.Radius
-	}
-	if p.Circle {
-		radius = h / 2
-	}
-	a := p.Animation
-	fps := ActivityFrameRate(c)
-	if fps == 0 {
-		a = SkeletonStatic
-	}
-	band := pal.Hover
+	e.Style(style.Height(h))
+	var color, band style.Color
+	var radius, fps float32
+	ui.Effect(func() {
+		pal := theme.Of(c)
+		color, band = pal.Active, pal.Hover
+		if p.Secondary {
+			color = color.Alpha(.5)
+		}
+		radius = p.Radius
+		if radius == 0 {
+			radius = pal.Radius
+		}
+		if p.Circle {
+			radius = h / 2
+		}
+		fps = ActivityFrameRate(c)
+		e.Repaint()
+	})
 	return e.Draw(func(pt *ui.Painter, r ui.Rect) {
 		if visible := visibleMotionRect(pt, r); visible.W <= 0 || visible.H <= 0 {
 			return
+		}
+		a := p.Animation
+		if fps == 0 {
+			a = SkeletonStatic
 		}
 		switch a {
 		case SkeletonFade:

@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package botdesktop
 
 import (
@@ -91,13 +89,15 @@ func TestIndependentSidebarAndWelcomeRegistration(t *testing.T) {
 			b.Sync()
 			var targets []shell.WelcomeTarget
 			cat := i18n.New(Locales)
-			tt := ui.NewTester(func(c *ui.Context) {
+			tt := ui.NewTester(func() {
+				c := ui.Current()
 				i18n.Bind(c, cat)
 				targets = b.WelcomeTargets(c, node.String())
 				if len(b.WelcomeTargets(c, "other")) != 0 {
 					t.Fatal("contact leaked across nodes")
 				}
 			}, 400, 300)
+			t.Cleanup(tt.Close)
 			tt.Frame()
 			idx := slices.IndexFunc(targets, func(target shell.WelcomeTarget) bool { return target.Label == "Alpha" })
 			if idx < 0 || drafts != 0 {
@@ -121,9 +121,12 @@ func TestBotWithoutModelLeavesSelectionToComposer(t *testing.T) {
 	if ready, _, _, _ := p.contactReadiness(ct); ready {
 		t.Fatal("an unconfigured Bot must still block sending")
 	}
-	ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		if n := p.contactComposerNotice(c, ct); n != nil {
 			t.Fatal("Bot notice would replace the composer's model picker or provider setup")
 		}
-	}, 800, 600).Frame()
+	}, 800, 600)
+	defer tt.Close()
+	tt.Frame()
 }

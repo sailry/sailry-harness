@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package conversation_test
 
 import (
@@ -7,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	st "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/conversation"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
@@ -44,12 +43,13 @@ func TestSelectionPill(t *testing.T) {
 		}}},
 	}
 	s := conversation.New()
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		theme.Apply(c, "", theme.Dark)
-		ui.Column(c).Fill().Children(func() {
-			ui.Box(c).Height(head).FillWidth()
+		ui.Column().Style(st.Size(st.Fill)).Children(func() {
+			ui.Box().Style(st.Height(head), st.Width(st.Fill))
 			conversation.View(c, s, "t", r.turns, &conversation.Session{}, r)
-			ui.Box(c).Height(foot).FillWidth()
+			ui.Box().Style(st.Height(foot), st.Width(st.Fill))
 		})
 	}, width, height)
 	tt.SetLocale("en")
@@ -79,12 +79,12 @@ func TestSelectionPill(t *testing.T) {
 	// reports whether the pill showed while the button was held.
 	drag := func(from, to ui.Rect) bool {
 		t.Helper()
-		tt.Press(from.X+1, from.Y+from.H/2)
-		tt.Move((from.X+to.X+to.W)/2, (from.Y+to.Y+to.H)/2)
-		tt.Move(to.X+to.W-1, to.Y+to.H/2)
+		tt.Press(ui.Point{X: from.X + 1, Y: from.Y + from.H/2}, 0)
+		tt.MoveTo(ui.Point{X: (from.X + to.X + to.W) / 2, Y: (from.Y + to.Y + to.H) / 2})
+		tt.MoveTo(ui.Point{X: to.X + to.W - 1, Y: to.Y + to.H/2})
 		tt.Frame()
 		_, held := pill()
-		tt.Release(to.X+to.W-1, to.Y+to.H/2)
+		tt.Release(ui.Point{X: to.X + to.W - 1, Y: to.Y + to.H/2})
 		tt.Frame()
 		tt.Frame()
 		return held
@@ -175,11 +175,11 @@ func TestSelectionPill(t *testing.T) {
 
 		// A quick drag, its selection told a frame after the release, is
 		// placed from the pointer as well.
-		tt.ClickAt(reply.X+reply.W+200, reply.Y+reply.H/2)
+		tt.ClickAt(ui.Point{X: reply.X + reply.W + 200, Y: reply.Y + reply.H/2})
 		tt.Frame()
-		tt.Press(reply.X+1, reply.Y+reply.H/2)
-		tt.Move(reply.X+reply.W-1, reply.Y+reply.H/2)
-		tt.Release(reply.X+reply.W-1, reply.Y+reply.H/2)
+		tt.Press(ui.Point{X: reply.X + 1, Y: reply.Y + reply.H/2}, 0)
+		tt.MoveTo(ui.Point{X: reply.X + reply.W - 1, Y: reply.Y + reply.H/2})
+		tt.Release(ui.Point{X: reply.X + reply.W - 1, Y: reply.Y + reply.H/2})
 		tt.Frame()
 		shown(reply)
 		tt.Key(0, ui.KeyEscape)
@@ -188,7 +188,7 @@ func TestSelectionPill(t *testing.T) {
 
 	t.Run("long reply", func(t *testing.T) {
 		// Scroll into the long reply, so that its ends are out of view.
-		tt.Scroll(width/2, view.Y+view.H/2, 0, -900)
+		tt.Scroll(ui.Point{X: width / 2, Y: view.Y + view.H/2}, 0, -900)
 		tt.Frame()
 		tt.Frame()
 		if _, ok := tt.Find("Go on"); ok {
@@ -218,7 +218,7 @@ func TestSelectionPill(t *testing.T) {
 		}
 		// A press elsewhere dismisses it.
 		other := find(visible(8))
-		tt.ClickAt(other.X+other.W+120, other.Y+other.H/2)
+		tt.ClickAt(ui.Point{X: other.X + other.W + 120, Y: other.Y + other.H/2})
 		gone("a press elsewhere")
 
 		// Several paragraphs: clear of each and still in view.
@@ -235,7 +235,7 @@ func TestSelectionPill(t *testing.T) {
 		line := find(visible(4))
 		drag(line, line)
 		shown(line)
-		tt.Scroll(width/2, view.Y+view.H/2, 0, -120)
+		tt.Scroll(ui.Point{X: width / 2, Y: view.Y + view.H/2}, 0, -120)
 		gone("scrolling")
 		tt.Frame()
 		gone("the frame after scrolling")
@@ -269,9 +269,10 @@ func TestSelectionPillInToolOutput(t *testing.T) {
 		},
 	}}
 	s := conversation.New()
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		theme.Apply(c, "", theme.Dark)
-		ui.Column(c).Fill().Children(func() {
+		ui.Column().Style(st.Size(st.Fill)).Children(func() {
 			conversation.View(c, s, "t", r.turns, &conversation.Session{}, r)
 		})
 	}, width, height)
@@ -298,16 +299,16 @@ func TestSelectionPillInToolOutput(t *testing.T) {
 	}
 	selectText := func(target ui.Rect) ui.Rect {
 		t.Helper()
-		tt.Press(target.X+1, target.Y+target.H/2)
-		tt.Move(target.X+target.W/2, target.Y+target.H/2)
-		tt.Move(target.X+target.W-1, target.Y+target.H/2)
+		tt.Press(ui.Point{X: target.X + 1, Y: target.Y + target.H/2}, 0)
+		tt.MoveTo(ui.Point{X: target.X + target.W/2, Y: target.Y + target.H/2})
+		tt.MoveTo(ui.Point{X: target.X + target.W - 1, Y: target.Y + target.H/2})
 		tt.Frame()
-		tt.Release(target.X+target.W-1, target.Y+target.H/2)
+		tt.Release(ui.Point{X: target.X + target.W - 1, Y: target.Y + target.H/2})
 		tt.Frame()
 		tt.Frame()
 		p, ok := pill()
 		if !ok {
-			t.Fatalf("no selection pill for %+v", target)
+			t.Fatalf("no selection pill for %+v: all=%q", target, tt.Texts())
 		}
 		return p
 	}

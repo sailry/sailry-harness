@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package live
 
 import (
@@ -68,11 +66,11 @@ func TestRestoredUnfinishedTurnExpandsOnlyProcess(t *testing.T) {
 			run.Status = status
 			snapshot.Page.Runs = []protocol.ConversationRun{run}
 			r, cv, _, frame := watchCallbackTranscript(t, snapshot)
-			tester := transcriptActivityTester(&cv.Turns)
-			tester.SetLocale("en")
+			tester, notify := transcriptActivityTester(t, &cv.Turns, "en")
 			show := func() {
 				t.Helper()
 				cacheTestFrame(t, r, cv, session)
+				notify()
 				tester.Frame()
 				tester.Frame()
 			}

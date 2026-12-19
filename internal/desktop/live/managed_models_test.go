@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package live
 
 import (
@@ -34,6 +32,7 @@ func TestManagedModelsWithoutProviderSettings(t *testing.T) {
 	f := selectionWindowWithAssembly(t, selectionSnapshot(), assembly)
 	r, w := f.r, f.window
 	r.newDraft(nil)
+	r.App.Notify()
 	w.Frame()
 	if r.App.Settings.HasSection(settings.Providers) || r.App.ProviderUI != nil {
 		t.Fatal("provider settings registered without their module")
@@ -67,14 +66,17 @@ func TestManagedModelsWithoutProviderSettings(t *testing.T) {
 		},
 	}
 	f.event(t, "provider_changed", provider)
+	r.workers.Wait()
 	w.Frame()
 	comp := r.App.Composer(r.App.FocusedConversation())
+	// OpenModelList refreshes the toolbar itself. A second global refresh
+	// would retire the newly opened picker's selection ticket.
 	comp.OpenModelList()
 	w.Frame()
 	if len(offered) != 2 || offered[1].Name != "Account Pro" || offered[1].ManagedSource != "account" || offered[1].Badge != "Pro" {
 		t.Fatalf("unexpected managed catalog: %+v, UI %q", offered, w.Texts())
 	}
-	click(t, w, ui.RoleOption, "Account Pro")
+	click(t, w, ui.RoleListItem, "Account Pro")
 	cfg, _, err := r.composerConfig(comp, composer.Message{Model: comp.Model})
 	if err != nil || cfg.Provider != provider.ID || cfg.Model != "gpt-5" {
 		t.Fatalf("account selection = %s/%s, error %v", cfg.Provider, cfg.Model, err)
@@ -83,6 +85,7 @@ func TestManagedModelsWithoutProviderSettings(t *testing.T) {
 	w.Frame()
 	checkEmpty()
 	r.App.ModelPickerHooks = nil
+	r.App.Notify()
 	w.Frame()
 	checkEmpty()
 	for _, name := range []string{empty, i18n.In("en", "composer_select_model")} {
@@ -95,8 +98,9 @@ func TestManagedModelsWithoutProviderSettings(t *testing.T) {
 		t.Fatal("an unavailable settings target changed the active page")
 	}
 	r.App.Navigate(shell.SettingsPage)
+	r.App.Notify()
 	w.Frame()
-	if _, ok := w.Access(i18n.In("en", "settings_providers")); ok {
+	if _, ok := w.AccessNamed(i18n.In("en", "settings_providers")); ok {
 		t.Fatal("provider settings appeared in navigation")
 	}
 }

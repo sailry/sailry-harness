@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package plugins
 
 import (
@@ -8,6 +6,7 @@ import (
 	"strconv"
 	"unicode/utf8"
 
+	sty "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/kit"
 	"github.com/sailry/sailry-harness/internal/protocol"
@@ -18,7 +17,8 @@ type secretDraft struct {
 	label       string
 	placeholder string
 	multiline   bool
-	shown       bool
+	shown       *ui.Signal[bool]
+	input       *ui.Signal[string]
 	imported    string
 	picking     bool
 	version     uint64
@@ -58,7 +58,7 @@ func (binding *NativeBinding) credentialOperation(ctx context.Context, name stri
 	draft := binding.state.secrets[identity]
 	if name == "releaseSecret" {
 		if draft != nil {
-			draft.value = ""
+			draft.setValue("")
 		}
 		delete(binding.state.secrets, identity)
 		return json.RawMessage("null"), nil
@@ -74,7 +74,8 @@ func (binding *NativeBinding) credentialOperation(ctx context.Context, name stri
 		}
 		return hostJSON(map[string]any{"filled": draft.value != "", "file": filename, "picking": draft.picking, "version": draft.version})
 	case "clearSecret":
-		draft.value, draft.imported = "", ""
+		draft.setValue("")
+		draft.imported = ""
 		draft.version++
 		if binding.Invalidate != nil {
 			binding.Invalidate()
@@ -164,7 +165,8 @@ func (binding *NativeBinding) chooseSecret(ctx context.Context, arguments []json
 		}
 		draft.picking = false
 		if selectedErr == nil && content != nil {
-			draft.value, draft.imported = string(content), filename
+			draft.setValue(string(content))
+			draft.imported = filename
 		}
 		return selectedErr
 	})
@@ -187,37 +189,47 @@ func (binding *NativeBinding) renderSecret(view *ui.Context, element NativeEleme
 	draft := binding.state.secrets[identity]
 	binding.state.mu.Unlock()
 	if draft == nil {
-		return ui.Box(view), nil
+		return ui.Box(), nil
 	}
 	disabled := draft.picking || nativeProp(props, "disabled", false)
-	var input ui.Element
-	if draft.multiline {
-		input = ui.TextArea(view.Key(identity), &draft.value).MinHeight(78).MaxHeight(144).
-			Label(draft.label).Placeholder(draft.placeholder).FillWidth().Disabled(disabled)
-	} else {
-		input = kit.SecretInput(view.Key(identity), &draft.value, &draft.shown, kit.SecretInputProps{
-			Label:       draft.label,
-			Placeholder: draft.placeholder,
-			Disabled:    disabled,
-		})
-	}
 	send := func(kind string) {
 		binding.emit("secret", map[string]any{"id": identity, "kind": kind, "version": draft.version, "filled": draft.value != ""})
 	}
+	if draft.input == nil {
+		draft.input = ui.NewSignal(draft.value)
+		draft.shown = ui.NewSignal(false)
+	}
+	submit := func() { send("enter") }
+	var input ui.Element
+	if draft.multiline {
+		input = ui.TextArea(draft.input).OnSubmit(submit).Element.Key(identity).Style(sty.MinHeight(78), sty.MaxHeight(144)).
+			Label(draft.label).Placeholder(draft.placeholder).Style(sty.Width(sty.Fill)).Disabled(disabled)
+	} else {
+		input = kit.SecretInput(view, draft.input, draft.shown, kit.SecretInputProps{
+			Label:       draft.label,
+			Placeholder: draft.placeholder,
+			Disabled:    disabled,
+		}).OnSubmit(submit).Element.Key(identity)
+	}
 	input.OnChange(func() {
+		draft.value = draft.input.Peek()
 		draft.imported = ""
 		draft.version++
 		send("change")
-	}).OnSubmit(func() { send("enter") })
-	if focused := input.Focused(); focused != draft.focused {
+	}).OnFocus(func(focused bool) {
 		draft.focused = focused
 		if focused {
 			send("focus")
 		} else {
 			send("blur")
 		}
-	}
+	})
 	return input, nil
 }
 
-func (d *secretDraft) setValue(value string) { d.value = value }
+func (d *secretDraft) setValue(value string) {
+	d.value = value
+	if d.input != nil {
+		d.input.Set(value)
+	}
+}

@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package acceptance
 
 import (
@@ -17,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown/parser"
 	core "github.com/sailry/sailry-harness/internal/acceptance"
@@ -117,10 +116,16 @@ func replayRecording(ctx context.Context, recording core.RecordingSession, resul
 	// The default live shell is read-only without action adapters. Links are
 	// also retained locally if a recorded result happens to contain one.
 	w.app.Messages.OpenLink = func(*ui.Context, string, string) bool { return true }
-	w.tester = ui.NewTesterWith(w.app.View, 1280, 1000, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true, ReduceMotion: true}})
+	w.tester = ui.NewTesterWith(func() { w.app.View(ui.Current()) }, 1280, 1000, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true, ReduceMotion: true}})
+	defer w.tester.Close()
 	w.tester.SetLocale("en")
 	var at time.Duration
 	probe := &recordedReplyProbe{}
+	defer func() {
+		if probe.w != nil && probe.w.tester != nil {
+			probe.w.tester.Close()
+		}
+	}()
 	rendered := 0
 	for index, frame := range recording.Frames {
 		if err := ctx.Err(); err != nil {
@@ -130,6 +135,7 @@ func replayRecording(ctx context.Context, recording core.RecordingSession, resul
 		if err := verifyRecordedText(frame.Snapshot, cv.Turns); err != nil {
 			return fail(fmt.Errorf("Snapshot %d: %w", index+1, err))
 		}
+		w.app.NotifySession(cv.ID)
 		w.app.Messages.List(cv.ID).ScrollToEnd()
 		w.tester.Advance(frame.At - at)
 		w.tester.Frame()
@@ -165,6 +171,7 @@ func replayRecording(ctx context.Context, recording core.RecordingSession, resul
 		// A focused turn retains the complete recorded turn and production
 		// controls while making every result inspectable in a long history.
 		cv.Turns, cv.Session, cv.Queue = []conversation.Turn{*turn}, session, nil
+		w.app.NotifySession(cv.ID)
 		w.app.Messages.List(cv.ID).ScrollToEnd()
 		w.tester.Frame()
 		if checked, err := probe.check(w, cv.Turns, 0); err != nil {
@@ -457,10 +464,11 @@ func (probe *recordedReplyProbe) check(parent *window, turns []conversation.Turn
 		probe.w.app = shell.NewLiveWithAssembly(&viewmodel.Data{Unassigned: []*viewmodel.Conversation{probe.cv}, Workspace: &viewmodel.Workspace{}}, probe.w.assembly)
 		probe.w.app.Effects, probe.w.app.NavOpen = false, false
 		probe.w.app.Sidebar.Selected = probe.cv.ID
-		probe.w.tester = ui.NewTesterWith(probe.w.app.View, 1280, 1000, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true, ReduceMotion: true}})
+		probe.w.tester = ui.NewTesterWith(func() { probe.w.app.View(ui.Current()) }, 1280, 1000, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true, ReduceMotion: true}})
 		probe.w.tester.SetLocale("en")
 	}
 	probe.cv.Turns = []conversation.Turn{{ID: turn.ID, Reply: conversation.Reply{Status: turn.Reply.Status, Blocks: []conversation.Block{block}}}}
+	probe.w.app.NotifySession(probe.cv.ID)
 	probe.w.app.Messages.List(probe.cv.ID).ScrollToEnd()
 	probe.w.tester.Advance(elapsed)
 	probe.w.tester.Frame()
@@ -587,7 +595,7 @@ func inspectRecordedTools(w *window, turn *conversation.Turn, loaded map[string]
 	}
 	// Open only recorded work and tool disclosures. Every clicked control
 	// is inside this focused turn; replay supplies no execution adapter.
-	w.app.Messages.List(w.result.Session).ScrollTo(0, ui.Start)
+	w.app.Messages.List(w.result.Session).ScrollTo(0, style.Start)
 	w.tester.Frame()
 	clicked := map[string]bool{}
 	for {
@@ -604,7 +612,7 @@ func inspectRecordedTools(w *window, turn *conversation.Turn, loaded map[string]
 			identity := fmt.Sprintf("%s/%v", control.Name, control.Bounds)
 			if (work || tool) && !clicked[identity] {
 				clicked[identity] = true
-				w.tester.ClickAt(control.Bounds.X+4, control.Bounds.Y+control.Bounds.H/2)
+				w.tester.ClickAt(ui.Point{X: control.Bounds.X + 4, Y: control.Bounds.Y + control.Bounds.H/2})
 				w.tester.Frame()
 				opened = true
 				break
@@ -614,7 +622,7 @@ func inspectRecordedTools(w *window, turn *conversation.Turn, loaded map[string]
 			if w.app.Messages.List(w.result.Session).AtEnd() {
 				break
 			}
-			w.tester.Scroll(1260, 500, 0, 500)
+			w.tester.Scroll(ui.Point{X: 1260, Y: 500}, 0, 500)
 			w.tester.Frame()
 		}
 	}
@@ -653,7 +661,8 @@ func inspectRecordedCall(parent *window, turn *conversation.Turn, call conversat
 	w.app.Effects, w.app.NavOpen = false, false
 	w.app.Sidebar.Selected = cv.ID
 	w.app.Messages.OpenLink = func(*ui.Context, string, string) bool { return true }
-	w.tester = ui.NewTesterWith(w.app.View, 1280, 1000, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true, ReduceMotion: true}})
+	w.tester = ui.NewTesterWith(func() { w.app.View(ui.Current()) }, 1280, 1000, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true, ReduceMotion: true}})
+	defer w.tester.Close()
 	w.tester.SetLocale("en")
 	// Work and the single call (or its path group) are the only disclosure
 	// buttons in this transcript. Both retain the production labels and state.
@@ -672,7 +681,7 @@ func inspectRecordedCall(parent *window, turn *conversation.Turn, call conversat
 			if !work && !tool {
 				continue
 			}
-			w.tester.ClickAt(control.Bounds.X+4, control.Bounds.Y+control.Bounds.H/2)
+			w.tester.ClickAt(ui.Point{X: control.Bounds.X + 4, Y: control.Bounds.Y + control.Bounds.H/2})
 			w.tester.Frame()
 			opened = true
 			break
@@ -725,7 +734,7 @@ func copyRecordedOutput(w *window, output *conversation.Output) error {
 	button := buttons[0]
 	// Hover the button itself: text bounds can extend beyond the inner output
 	// scroll viewport, while the output's own Copy action stays at its top.
-	w.tester.Move(button.Bounds.X+button.Bounds.W/2, button.Bounds.Y+button.Bounds.H/2)
+	w.tester.MoveTo(ui.Point{X: button.Bounds.X + button.Bounds.W/2, Y: button.Bounds.Y + button.Bounds.H/2})
 	w.tester.Frame()
 	if err := w.tester.Click(label("tool_copy")); err != nil {
 		return errors.New("The recorded tool result Copy action is covered or unreachable")

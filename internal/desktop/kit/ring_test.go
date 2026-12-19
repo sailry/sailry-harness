@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package kit
 
 import (
@@ -11,19 +9,19 @@ import (
 )
 
 func TestRingSizedReusesPathsAcrossFramesAndUnmounts(t *testing.T) {
-	show := true
-	loading := false
-	percent := 65.0
+	show := ui.NewSignal(true)
+	loading := ui.NewSignal(false)
+	percent := ui.NewSignal(65.0)
 	var paths *ringPaths
-	tester := ui.NewTester(func(c *ui.Context) {
+	tester := ui.NewTester(func() {
+		c := ui.Current()
 		theme.Apply(c, "", theme.Dark)
-		if show {
-			box := RingSized(c, 16, 2.4, percent, loading, Neutral, "progress")
-			paths = ui.Local(box, "ring", func() ringPaths { return ringPaths{} })
-		} else {
-			paths = nil
-		}
+		ui.Show(show.Get, func() {
+			_, paths = ringSized(c, 16, 2.4, percent.Get, loading.Get, Neutral, "progress")
+			ui.OnCleanup(func() { paths = nil })
+		})
 	}, 120, 120)
+	t.Cleanup(tester.Close)
 
 	// Static ring builds track and arc once, then reuses them across frames.
 	tester.Frame()
@@ -39,7 +37,7 @@ func TestRingSizedReusesPathsAcrossFramesAndUnmounts(t *testing.T) {
 	}
 
 	// Animated ring sweeps across frames while reusing its path storage.
-	loading = true
+	loading.Set(true)
 	tester.Frame()
 	var prevFrom, prevTo float64
 	changed := false
@@ -61,9 +59,9 @@ func TestRingSizedReusesPathsAcrossFramesAndUnmounts(t *testing.T) {
 	// Unmount and remount cycles must create fresh local state when remounted.
 	prev := initial
 	for range 3 {
-		show = false
+		show.Set(false)
 		tester.Frame()
-		show = true
+		show.Set(true)
 		tester.Frame()
 		if paths == nil || paths == prev || !paths.hasTrack {
 			t.Fatalf("remounted ring did not recreate local path state cleanly: %+v", paths)

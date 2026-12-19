@@ -1,115 +1,128 @@
-//go:build !mygo1
-
 package kit
 
 import (
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
 )
 
-// MyGo's ui/chart draws axes, lines, bars and pies but no treemap, and
-// CrychicUI's chart package is not used: the treemap is drawn here, each
-// tile a positioned element so it keeps its tooltip, hover and accessible
-// label, and moves to its new place when the values change.
-
-// Treemap draws groups as a squarified treemap over a legend: the groups
-// share the area by their totals, each group's items share its part by
-// value, and every tile keeps close to square. A tile too small for its
-// label shows it in its tooltip.
-func Treemap(c *ui.Context, key any, groups []TreemapGroup, o TreemapOptions) ui.Element {
-	p := theme.Of(c)
+// Treemap divides the plot between groups, then their items, in proportion
+// to their totals. The legend and each tile use the group's series color.
+// A live list updates the measured plot in place as values change.
+func Treemap[V ui.ListValue[TreemapGroup]](c *ui.Context, key any, source V, o TreemapOptions) ui.Element {
 	height := o.Height
 	if height <= 0 {
 		height = 280
 	}
-	root := ui.Column(c.Key(key)).FillWidth().Gap(14)
-	root.Children(func() {
-		plot := ui.Box(c.Key("plot")).FillWidth().Height(height)
-		bounds := plot.Bounds()
-		if bounds.W <= 0 {
-			// The first frame has no width to divide yet.
-			c.Invalidate()
+	type series struct {
+		groups []TreemapGroup
+		totals []float64
+	}
+	data := ui.NewMemo(func() *series {
+		var groups []TreemapGroup
+		switch v := any(source).(type) {
+		case []TreemapGroup:
+			groups = v
+		case func() []TreemapGroup:
+			groups = v()
+		case interface{ Get() []TreemapGroup }:
+			groups = v.Get()
 		}
-		area := ui.Rect{W: bounds.W, H: height}
 		totals := make([]float64, len(groups))
 		for i, group := range groups {
 			for _, item := range group.Items {
 				totals[i] += max(0, item.Value)
 			}
 		}
+		return &series{groups, totals}
+	})
+	return ui.Column().Key(key).Style(s.Width(s.Fill), s.Gap(14)).Children(func() {
+		plot := ui.Box().Key("plot").Style(s.Width(s.Fill), s.Height(height))
+		size := plot.Size()
 		plot.Children(func() {
-			for i, frame := range squarify(totals, inflate(area, treemapGap/2)) {
-				if totals[i] <= 0 {
-					continue
+			// Follow the measured plot, including the first layout and resizes,
+			// without polling or invalidating an unmeasured window.
+			ui.Dynamic(func() {
+				area := ui.Rect{W: size.Get().Width, H: height}
+				if area.W <= 0 {
+					return
 				}
-				color := p.Series(i)
-				values := make([]float64, len(groups[i].Items))
-				for j, item := range groups[i].Items {
-					values[j] = max(0, item.Value)
-				}
-				for j, tile := range squarify(values, frame) {
-					if values[j] <= 0 {
+				d := data.Get()
+				for i, frame := range squarify(d.totals, inflate(area, treemapGap/2)) {
+					if d.totals[i] <= 0 {
 						continue
 					}
-					treemapTile(c, groups[i], groups[i].Items[j], inflate(tile, -treemapGap/2), color)
-				}
-			}
-		})
-		ui.Row(c.Key("legend")).FillWidth().Wrap().Gap(18).Children(func() {
-			for i, group := range groups {
-				if totals[i] <= 0 {
-					continue
-				}
-				ui.Row(c.Key("legend-" + group.ID)).Gap(8).AlignItems(ui.Center).Children(func() {
-					ui.Box(c).Size(10, 10).Radius(3).Background(p.Series(i))
-					ui.Text(c, group.Label).FontSize(RowFont)
-					if group.Detail != "" {
-						ui.Text(c, group.Detail).FontSize(RowFont).TextColor(p.MutedForeground)
+					group := d.groups[i]
+					values := make([]float64, len(group.Items))
+					for j, item := range group.Items {
+						values[j] = max(0, item.Value)
 					}
-				})
-			}
+					for j, tile := range squarify(values, frame) {
+						if values[j] > 0 {
+							treemapTile(c, key, group, group.Items[j], inflate(tile, -treemapGap/2), theme.Of(c).Series(i))
+						}
+					}
+				}
+			})
+		})
+		ui.Row().Key("legend").Style(s.Width(s.Fill), s.Wrap(true), s.Gap(18)).Children(func() {
+			ui.Dynamic(func() {
+				d := data.Get()
+				for i, group := range d.groups {
+					if d.totals[i] <= 0 {
+						continue
+					}
+					ui.Row().Key("legend-"+group.ID).Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+						ui.Box().Style(s.Size(10), s.Radius(3), s.Background(func() s.Color { return theme.Of(c).Series(i) }))
+						ui.Text(group.Label).Style(s.FontSize(RowFont))
+						if group.Detail != "" {
+							ui.Text(group.Detail).Style(s.FontSize(RowFont), s.TextColor(func() s.Color { return theme.Of(c).MutedForeground }))
+						}
+					})
+				}
+			})
 		})
 	})
-	return root
 }
 
-func treemapTile(c *ui.Context, group TreemapGroup, item TreemapItem, r ui.Rect, color ui.Color) {
-	p := theme.Of(c)
+// Match identifies a tile across plot and data changes, so MyGo can animate
+// its position and size while honoring the window's reduced-motion setting.
+type treemapMatch struct {
+	plot        any
+	group, item string
+}
+
+func treemapTile(c *ui.Context, key any, group TreemapGroup, item TreemapItem, r ui.Rect, color s.Color) {
 	if r.W <= 0 || r.H <= 0 {
 		return
 	}
-	// MyGo keeps a box at least as large as its padding and border. Keep
-	// label padding inside the tile so a small tile preserves its gap.
-	tile := ui.Column(c.Key("tile-" + group.ID + "/" + item.ID)).Absolute().Clip().Radius(p.Radius)
-	x := tile.Animate("x", r.X, treemapDuration)
-	y := tile.Animate("y", r.Y, treemapDuration)
-	w := tile.Animate("w", r.W, treemapDuration)
-	h := tile.Animate("h", r.H, treemapDuration)
-	fill := float32(0.14)
-	if tile.Hovered() {
-		fill = 0.24
-	}
 	label := item.Label
 	if item.Detail != "" {
-		label += " · " + item.Detail
+		label = joinDetail(label, item.Detail)
 	}
 	if group.Label != "" {
-		label += " · " + group.Label
+		label = joinDetail(label, group.Label)
 	}
-	tile.Left(x).Top(y).Width(w).Height(h).Border(min(1, w/2, h/2), color.Alpha(0.38)).
-		Background(color.Alpha(fill)).Label(label).Tooltip(label)
+	motion := &ui.Transition{Animation: ui.Animation{Duration: treemapDuration}, Position: true, Size: true,
+		Match: treemapMatch{key, group.ID, item.ID}}
+	// Keep padding inside the tile and cap its border, so neither can
+	// enlarge a small tile into the gap next to it.
+	tile := ui.Column().Key("tile-"+group.ID+"/"+item.ID).Label(label).Tooltip(label).Style(
+		s.Position(s.Absolute), s.Overflow(s.Clip), s.Radius(theme.Of(c).Radius), s.Left(r.X), s.Top(r.Y), s.Width(r.W), s.Height(r.H),
+		s.BorderWidth(min(1, r.W/2, r.H/2)), s.BorderColor(color.Alpha(0.38)), s.Background(color.Alpha(0.14)),
+		s.Hover(s.Background(color.Alpha(0.24))), ui.Animate(motion))
+	if r.W < treemapLabelW || r.H < treemapLabelH {
+		return
+	}
 	tile.Children(func() {
-		if r.W < treemapLabelW || r.H < treemapLabelH {
-			return
-		}
-		ui.Column(c).Fill().Padding(10, 12).Gap(2).Children(func() {
-			ui.Text(c, item.Label).FontSize(RowFont).TextColor(color).SingleLine()
+		ui.Column().Style(s.Size(s.Fill), s.Padding(10, 12), s.Gap(2)).Children(func() {
+			ui.Text(item.Label).Style(s.FontSize(RowFont), s.TextColor(color), s.SingleLine(true))
 			if r.H >= treemapDetailH {
 				detail := item.Detail
 				if group.Label != "" {
 					detail = joinDetail(detail, group.Label)
 				}
-				ui.Text(c, detail).FontSize(CaptionFont).TextColor(color.Alpha(0.72)).SingleLine()
+				ui.Text(detail).Style(s.FontSize(CaptionFont), s.TextColor(color.Alpha(0.72)), s.SingleLine(true))
 			}
 		})
 	})

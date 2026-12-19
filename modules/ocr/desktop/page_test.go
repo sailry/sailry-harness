@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package desktop
 
 import (
@@ -12,6 +10,7 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/preview"
 	"github.com/sailry/sailry-harness/internal/desktop/settings"
 	"github.com/sailry/sailry-harness/internal/desktop/shell"
+	"github.com/sailry/sailry-harness/internal/desktop/uitest"
 )
 
 func TestOCRModelChoices(t *testing.T) {
@@ -33,13 +32,13 @@ func TestOCRModelChoices(t *testing.T) {
 		}
 		saves = append(saves, s.OCR.Model)
 	}}
-	view := ui.NewTesterWith(func(c *ui.Context) {
+	view := uitest.New(func(c *ui.Context) {
 		i18n.Bind(c, catalog)
 		settings.Page(c, s, nil, settings.Look{})
-	}, 900, 700, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
-	view.SetLocale("en")
+	}, 900, 700, 1, "en", ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
+	t.Cleanup(view.Close)
 	view.Frame()
-	find := func(role ui.Role, name string) ui.AccessInfo {
+	find := func(role ui.AccessRole, name string) ui.AccessInfo {
 		t.Helper()
 		x, ok := view.AccessByRole(role, name)
 		if !ok {
@@ -47,9 +46,9 @@ func TestOCRModelChoices(t *testing.T) {
 		}
 		return x
 	}
-	click := func(role ui.Role, name string) {
+	click := func(role ui.AccessRole, name string) {
 		x := find(role, name)
-		view.ClickAt(x.Bounds.X+x.Bounds.W/2, x.Bounds.Y+x.Bounds.H/2)
+		view.ClickAt(x.Bounds.Center())
 		view.Frame()
 		view.Advance(time.Second)
 	}
@@ -58,24 +57,26 @@ func TestOCRModelChoices(t *testing.T) {
 		t.Fatalf("no model reads %q, want %q", got, auto)
 	}
 	click(ui.RoleButton, label)
-	if _, listed := view.AccessByRole(ui.RoleOption, "Not installed"); listed {
+	if _, listed := view.AccessByRole(ui.RoleListItem, "Not installed"); listed {
 		t.Error("a model that is not installed is offered")
 	}
-	click(ui.RoleOption, "Beta")
+	click(ui.RoleListItem, "Beta")
 	if got := find(ui.RoleButton, label).Value; s.OCR.Model != 1 || got != "Beta" {
 		t.Fatalf("Beta stored %d and showed %q", s.OCR.Model, got)
 	}
 	click(ui.RoleButton, label)
-	click(ui.RoleOption, auto)
+	click(ui.RoleListItem, auto)
 	if s.OCR.Model != -1 || !slices.Equal(saves, []int{1, -1}) {
 		t.Fatalf("%s stored %d; saved %v", auto, s.OCR.Model, saves)
 	}
 	s.OCR.Model, s.OCR.Missing = 2, "Gamma"
+	s.Refresh()
 	view.Frame()
 	if got := find(ui.RoleButton, label).Value; got != "Gamma" {
 		t.Errorf("the missing model reads %q", got)
 	}
 	s.OCR.Enabled.Draft = false
+	s.Refresh()
 	view.Frame()
 	if !find(ui.RoleButton, label).Disabled {
 		t.Error("the select of a disabled kind is enabled")

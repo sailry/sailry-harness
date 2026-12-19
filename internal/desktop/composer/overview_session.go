@@ -1,10 +1,9 @@
-//go:build !mygo1
-
 package composer
 
 import (
 	"strings"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/icons"
@@ -41,24 +40,24 @@ func (o *Overview) sessionInfo(c *ui.Context) {
 	}
 	OverviewHeader(c, title, description, OverviewProject, func() {
 		if pr == nil {
-			ui.Icon(c, icons.MessagesSquare).FontSize(40).Shrink(0).TextColor(theme.Of(c).MutedForeground)
+			ui.Icon(icons.MessagesSquare).Style(style.FontSize(40), style.Shrink(0), style.TextColor(theme.Of(c).MutedForeground))
 		} else {
 			kit.ProjectOverviewGlyph(c, pr.Icon, pr.Color)
 		}
 	}, func() {
 		p := theme.Of(c)
-		ui.Row(c.Key("meta")).FillWidth().MinWidth(0).Gap(8).AlignItems(ui.Center).TextColor(p.MutedForeground).Children(func() {
-			ui.Icon(c, icons.Cpu).FontSize(15).Shrink(0)
+		ui.Row().Key("meta").Style(style.Width(style.Fill), style.MinWidth(0), style.Gap(8), style.Align(style.Center), style.TextColor(p.MutedForeground)).Children(func() {
+			ui.Icon(icons.Cpu).Style(style.FontSize(15), style.Shrink(0))
 			model := o.model
 			if model == "" {
 				model = i18n.T(c, "composer_no_model")
 			}
-			label := ui.Text(c, model).FontSize(kit.RowFont).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0)
+			label := ui.Text(model).Style(style.FontSize(kit.RowFont), style.SingleLine(true), style.Ellipsis("…"), style.Shrink(1), style.MinWidth(0))
 			kit.Tooltip(c, label, model)
 			if o.permission != "" {
-				ui.Box(c).Width(1).Height(13).MarginX(6).Shrink(0).Background(p.Border)
-				ui.Icon(c, icons.Shield).FontSize(15).Shrink(0)
-				permission := ui.Text(c, o.permission).FontSize(kit.RowFont).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0)
+				ui.Box().Style(style.Width(1), style.Height(13), style.MarginX(6), style.Shrink(0), style.Background(p.Border))
+				ui.Icon(icons.Shield).Style(style.FontSize(15), style.Shrink(0))
+				permission := ui.Text(o.permission).Style(style.FontSize(kit.RowFont), style.SingleLine(true), style.Ellipsis("…"), style.Shrink(1), style.MinWidth(0))
 				kit.Tooltip(c, permission, o.permission)
 			}
 		})

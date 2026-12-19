@@ -1,10 +1,9 @@
-//go:build !mygo1
-
 package composer
 
 import (
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/kit"
@@ -30,7 +29,7 @@ func TestDictationPreviewNotSent(t *testing.T) {
 	tt := uitest.Fast(func(c *ui.Context) {
 		theme.Apply(c, "", theme.Dark)
 		kit.SetPreferences(c, kit.Preferences{})
-		ui.Column(c).Fill().Children(func() { View(c, state, ctx, actions) })
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() { View(c, state, ctx, actions) })
 	}, 760, 680, "en")
 	tt.Frame()
 	tt.Frame()
@@ -39,6 +38,7 @@ func TestDictationPreviewNotSent(t *testing.T) {
 	}
 	tt.Type("preview")
 	state.Dictation.Phase = Recording
+	state.Refresh(RunPart)
 	tt.Frame()
 	for _, key := range []ui.Key{ui.KeyTab, ui.KeyEnter, ui.KeyEnter} {
 		tt.Key(0, key)
@@ -48,6 +48,7 @@ func TestDictationPreviewNotSent(t *testing.T) {
 		t.Fatalf("draft %q, sent %d, finished %d", state.Draft, len(actions.sent), actions.finished)
 	}
 	state.Dictation.Phase = Idle
+	state.Refresh(RunPart)
 	tt.Frame()
 	tt.Key(0, ui.KeyEnter)
 	tt.Frame()

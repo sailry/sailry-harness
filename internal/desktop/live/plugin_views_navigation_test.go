@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package live
 
 import (
@@ -15,7 +13,6 @@ import (
 	desktopplugins "github.com/sailry/sailry-harness/internal/desktop/plugins"
 	"github.com/sailry/sailry-harness/internal/desktop/settings"
 	"github.com/sailry/sailry-harness/internal/desktop/shell"
-	"github.com/sailry/sailry-harness/internal/desktop/theme"
 	"github.com/sailry/sailry-harness/internal/link"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
@@ -73,7 +70,7 @@ func TestPluginSettingsUseDesktop(t *testing.T) {
 			snapshot.Plugins = append(snapshot.Plugins, item.Summary)
 		}
 		source := &pluginViewTestNode{snapshot: snapshot, bundle: make(chan link.Response, 1), reads: make(chan protocol.Request, 4)}
-		owner := pluginViewFixture(t, source)
+		owner := pluginWindowFixture(t, source)
 		for _, item := range plugins {
 			owner.packages.infos[item.Summary.Name] = item
 		}
@@ -115,25 +112,9 @@ func TestPluginSettingsUseDesktop(t *testing.T) {
 	if root.openPluginSettings(alpha, alphaVersion) || !root.openPluginSettings(root, localVersion) || root.App.Page != shell.SettingsPage || root.App.Settings.Section != section {
 		t.Fatalf("opening the plugin settings selected page %v and section %q", root.App.Page, root.App.Settings.Section)
 	}
-	tester := ui.NewTester(func(view *ui.Context) {
-		theme.Apply(view, "", theme.Light)
-		root.mu.Lock()
-		queued := root.queue
-		root.queue = nil
-		root.mu.Unlock()
-		for _, apply := range queued {
-			apply(view)
-		}
-		root.pluginViewsFrame(view)
-		ui.Row(view).Fill().Children(func() {
-			ui.Column(view.Key("test-settings-nav")).Width(216).FillHeight().Children(func() {
-				settings.Nav(view, root.App.Settings)
-			})
-			ui.Column(view.Key("test-settings-page")).Grow(1).MinWidth(0).FillHeight().Children(func() {
-				settings.Page(view, root.App.Settings, nil, settings.Look{})
-			})
-		})
-	}, 976, 460)
+	bindPluginWindow(root, nil)
+	tester := ui.NewTester(func() { root.App.View(ui.Current()) }, 976, 460)
+	defer tester.Close()
 	tester.SetLocale("en")
 	checkNavigation := func(owner *Runtime, info protocol.PluginInfo, want bool) {
 		t.Helper()
@@ -146,6 +127,7 @@ func TestPluginSettingsUseDesktop(t *testing.T) {
 	}
 	renderFrom := func(owner *Runtime, source *pluginViewTestNode, expected protocol.PluginInfo, text string) {
 		t.Helper()
+		root.App.Notify()
 		tester.Frame()
 		select {
 		case request := <-source.reads:
@@ -157,6 +139,7 @@ func TestPluginSettingsUseDesktop(t *testing.T) {
 			t.Fatal("selected host did not receive a view read")
 		}
 		owner.workers.Wait()
+		root.App.Notify()
 		tester.Frame()
 		if !tester.HasText(text) || tester.HasText("Alpha search view") || root.App.Settings.Section != section {
 			t.Fatalf("active settings view did not follow its owner: %v", tester.Texts())

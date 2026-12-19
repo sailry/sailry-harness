@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package shell
 
 import (
@@ -14,6 +12,7 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/panel"
 	"github.com/sailry/sailry-harness/internal/desktop/preview"
+	"github.com/sailry/sailry-harness/internal/desktop/uitest"
 	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
 )
 
@@ -29,8 +28,8 @@ func overviewLayoutFixture(t *testing.T, width int) (*App, *ui.Tester) {
 	a.Hooks.Overview = func(*ui.Context, *viewmodel.Conversation) *composer.Overview {
 		return &composer.Overview{Session: true, Output: []composer.OverviewAsset{{ID: "output", Name: "Fixture output"}}}
 	}
-	tt := ui.NewTesterWith(a.View, width, 820, opaque)
-	tt.SetLocale("en")
+	tt := uitest.New(a.View, width, 820, 1, "en", opaque)
+	t.Cleanup(tt.Close)
 	settleOverviewLayout(t, tt)
 	return a, tt
 }
@@ -80,14 +79,14 @@ func TestOverviewUsesCompactFallbackOnlyWhenPanelCannotFit(t *testing.T) {
 	if f.app.PanelOpen || !f.app.overviews["overview-session"].state.Open() || !f.tester.HasText(i18n.In("en", "chat_assets_waiting")) {
 		t.Fatal("a window too narrow for the panel lost access to its activity")
 	}
-	f.tester.SetSize(1380, 820)
+	f.tester.Resize(1380, 820)
 	f.settle()
 	if f.app.overviews["overview-session"].state.Open() || !slices.Equal(f.opened, []bool{true, false}) {
 		t.Fatalf("the compact presentation did not release its owner: %v", f.opened)
 	}
 	clickOverviewHeader(t, f.tester)
 	for _, width := range []int{1800, 1300, 700, 1800} {
-		f.tester.SetSize(width, 820)
+		f.tester.Resize(float32(width), 820)
 		f.settle()
 		log, input := overviewLayout(t, f.tester)
 		_, visible := f.tester.AccessByRole(ui.RoleComplementary, i18n.In("en", "chat_assets_title"))
@@ -108,6 +107,7 @@ func TestOverviewResumesInOwnSession(t *testing.T) {
 		t.Fatalf("unexpected overview owner: %v", a.Panel.Active)
 	}
 	a.OpenConversation(themeChat)
+	a.Notify()
 	settle(tt)
 	if a.PanelOpen || overviewOpen(a, preview.Big) {
 		t.Fatal("activity leaked to a different session")
@@ -117,6 +117,7 @@ func TestOverviewResumesInOwnSession(t *testing.T) {
 		t.Fatalf("second owner = %v", a.Panel.Active)
 	}
 	a.OpenConversation(preview.Big)
+	a.Notify()
 	settle(tt)
 	if a.Panel.Active.ID != preview.Big || !overviewOpen(a, preview.Big) || overviewOpen(a, themeChat) {
 		t.Fatal("the parked tab failed to resolve the remounted session")
@@ -137,6 +138,8 @@ func TestOverviewGroupButtonFollowsActivePanel(t *testing.T) {
 		}
 	}
 	fold, unfold := i18n.In("en", "chat_assets_fold_all"), i18n.In("en", "chat_assets_unfold_all")
+	a.Notify()
+	tt.Frame()
 	check := func(id string, expanded bool) ui.Rect {
 		t.Helper()
 		still(tt)
@@ -153,23 +156,26 @@ func TestOverviewGroupButtonFollowsActivePanel(t *testing.T) {
 		}
 		return b.Bounds
 	}
-	press := func(b ui.Rect) { tt.ClickAt(b.X+b.W/2, b.Y+b.H/2) }
+	press := func(b ui.Rect) { tt.ClickAt(ui.Point{X: b.X + b.W/2, Y: b.Y + b.H/2}) }
 	clickOverviewHeader(t, tt)
 	press(check(first, true))
 	press(check(first, false))
 	check(first, true)
 	overview := a.Panel.Active
 	a.OpenModulePanelTab(panel.Tab{Kind: "fixture", ID: "other"}, panel.ModuleTab{
-		Title: "Other", Render: func(c *ui.Context) { ui.Text(c, "Other panel") },
+		Title: "Other", Render: func(c *ui.Context) { ui.Text("Other panel") },
 	})
+	a.Notify()
 	still(tt)
 	if !tt.HasText("Other panel") || tt.HasText(fold) || tt.HasText(unfold) {
 		t.Fatal("a different panel tab inherited the overview action")
 	}
 	a.Panel.Show(overview)
+	a.Notify()
 	press(check(first, true))
 	check(first, false)
 	a.OpenConversation(second.ID)
+	a.Notify()
 	still(tt)
 	if tt.HasText(fold) || tt.HasText(unfold) {
 		t.Fatal("a new conversation inherited the previous header action")
@@ -178,6 +184,7 @@ func TestOverviewGroupButtonFollowsActivePanel(t *testing.T) {
 	press(check(second.ID, true))
 	check(second.ID, false)
 	a.Navigate(SettingsPage)
+	a.Notify()
 	still(tt)
 	if tt.HasText(fold) || tt.HasText(unfold) {
 		t.Fatal("settings inherited a conversation action")
@@ -191,7 +198,7 @@ func settleOverviewLayout(t *testing.T, tt *ui.Tester) {
 		tt.Advance(300 * time.Millisecond)
 	}
 	tt.Frame()
-	if tt.FramePending() {
+	if tt.FrameRequested() {
 		t.Fatal("the settled overview keeps requesting frames")
 	}
 }
@@ -236,7 +243,7 @@ func clickOverviewHeader(t *testing.T, tt *ui.Tester) {
 	if !found {
 		t.Fatalf("the header has no overview button: %q", tt.Texts())
 	}
-	tt.ClickAt(button.Bounds.X+button.Bounds.W/2, button.Bounds.Y+button.Bounds.H/2)
+	tt.ClickAt(ui.Point{X: button.Bounds.X + button.Bounds.W/2, Y: button.Bounds.Y + button.Bounds.H/2})
 	settle(tt)
 	settle(tt)
 }

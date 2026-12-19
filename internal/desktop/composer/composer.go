@@ -1,22 +1,18 @@
-//go:build !mygo1
-
 // Package composer is the message composer under the transcript: the queue
 // strip, the attachment chips, the draft with its inline reference chips and
 // the @ and / pickers, the toolbar (attach, mode, permission, the model chip
 // and its controls, dictation, send and stop), and the context bar (project
 // and worktree, usage).
 //
-// Custom drawing, each for a verified MyGo gap: the model controls' effort
-// track (track.go: MyGo's StepSlider has no gradient fill or step dots),
-// the dictation level meter (four bars of live levels), and the inline
-// reference chips, which are MyGo TextRanges (a text area draws no inline
-// elements).
+// Mention chips are native text ranges; the effort slider draws a custom
+// gradient and step dots on MyGo’s accessible slider base.
 package composer
 
 import (
 	"slices"
 	"strings"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/conversation"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
@@ -69,9 +65,7 @@ type WelcomeStrip struct {
 // choices the user makes for it, kept per conversation, and which of its
 // popovers show.
 type State struct {
-	// later is what a key or a paste asked of a frame: their callbacks run
-	// between frames, where the context shows no toast and has no locale.
-	later             []func(*ui.Context)
+	parts             [partCount]*ui.Signal[uint64]
 	pluginControls    func(*ui.Context, string, ControlPlace)
 	pluginCommand     func(Reference) (string, bool)
 	statusCallbacks   *StatusCallbacks
@@ -118,9 +112,6 @@ type State struct {
 	Attachments             []*Attachment
 	References              []Reference // chipped into the draft
 	referenceDraft          string      // draft at the last tracked chip edit
-	prevSel                 [2]int      // last observed draft selection (rune offsets)
-	arrowMoved              bool        // true when last selection change came from Left/Right keys
-	draftLines              ui.TextLines
 	Dictation               Dictation
 	recovery                draftRecovery
 
@@ -140,14 +131,13 @@ type State struct {
 	in         interaction
 	act        activity
 	queue      queueState
-	queueOpen  bool      // the queue tray's rows show: folded until the user unfolds it; kept while the queue empties
-	queueBox   ui.Handle // the queue tray, whose height last frame is the room it takes over the surface
-	noticeBox  ui.Handle // the notice tray stacked over the queue/surface
+	queueOpen  bool       // the queue tray's rows show: folded until the user unfolds it; kept while the queue empties
+	queueBox   ui.Element // the queue tray, whose height last frame is the room it takes over the surface
+	noticeBox  ui.Element // the notice tray stacked over the queue/surface
 	ref        refState
 	caret      int // a caret to put in the draft next frame, -1 for none
 	focus      bool
-	area       ui.Element
-	draftInput ui.Handle
+	area       *ui.TextAreaElement
 	pluginEdit pluginEditState
 }
 
@@ -164,18 +154,19 @@ func (s *State) MoveInputTo(dst *State) bool {
 	dst.Draft, dst.References, dst.Attachments = s.Draft, s.References, s.Attachments
 	dst.referenceDraft, dst.caret = s.referenceDraft, len([]rune(s.Draft))
 	s.clear()
+	dst.Refresh(AttachmentsPart)
 	dst.Focus()
 	return true
 }
 
 // Focus puts the keyboard focus in the draft at the next frame that builds
 // the composer: New session over the draft already shown asks for it.
-func (s *State) Focus() { s.focus = true }
+func (s *State) Focus() { s.focus = true; s.Refresh(DraftPart) }
 
 // EmptyDraftFocused lets pane shortcuts use selection keys only when the
 // editor has no text or pending IME input to select.
 func (s *State) EmptyDraftFocused(c *ui.Context) bool {
-	return s.draftInput.Focused(c) && s.Draft == "" && !s.pluginEdit.composing
+	return s.area != nil && s.area.Focused() && s.Draft == "" && !s.pluginEdit.composing
 }
 
 // FillPrompt places text in the native editor and focuses its end. It never
@@ -204,18 +195,8 @@ func (s *State) OpenModels(ctx *Context) {
 		}
 	default:
 		s.picker, s.layer = true, layerMain
+		s.Refresh(ToolbarPart)
 	}
-}
-
-// inFrame runs fn with a context that is building a frame: now when c is,
-// in the next frame when c is called from a key's or a paste's callback.
-func (s *State) inFrame(c *ui.Context, fn func(*ui.Context)) {
-	if c.Valid() {
-		fn(c)
-		return
-	}
-	s.later = append(s.later, fn)
-	c.Invalidate()
 }
 
 // Chosen returns the model chosen, the first one when the ID is unknown.
@@ -236,6 +217,10 @@ func (s *State) Chosen(models []Model) Model {
 func (s *State) EffortName(c *ui.Context, m Model) string {
 	list := efforts(m)
 	if len(list) == 0 {
+		// Configuration snapshots have no UI context and must not store a translated label.
+		if c == nil {
+			return ""
+		}
 		return i18n.T(c, "composer_effort_unavailable")
 	}
 	return list[min(max(int(s.Effort), 0), len(list)-1)]
@@ -323,6 +308,7 @@ func (s *State) clear() {
 	s.Draft, s.Attachments, s.References = "", nil, nil
 	s.ref = refState{}
 	s.view.close()
+	s.Refresh(DraftPart, AttachmentsPart)
 }
 
 // hasInput reports whether the draft has anything to send: text, a file or a
@@ -363,12 +349,6 @@ func (s *State) readyForDelivery(ctx *Context, guiding bool) bool {
 // queue strip, the input surface with its chips, draft and toolbar, and
 // the context bar. The page builds it under the transcript.
 func View(c *ui.Context, s *State, ctx *Context, actions Actions) {
-	for len(s.later) > 0 {
-		next := s.later[0]
-		s.later[0] = nil
-		s.later = s.later[1:]
-		next(c)
-	}
 	// submit sends the draft, or guides the running reply with it
 	// (Delivery::enter), and reports whether it went.
 	submit := func() bool {
@@ -403,18 +383,11 @@ func View(c *ui.Context, s *State, ctx *Context, actions Actions) {
 		return true
 	}
 	if ctx.Child {
-		// A delegated session has no composer; it still receives queued
-		// guidance, so its queue tray stays, read-only.
-		if len(ctx.Queue) > 0 || s.queue.editing != "" {
-			ui.Column(c.Key("composer")).FillWidth().MaxWidth(Width).Margin(0, ui.Auto).Padding(8, 24, 16, 24).Children(func() {
-				s.queueTray(c, ctx, actions)
-			})
-		}
+		ui.Show(func() bool { s.observe(QueuePart); return len(ctx.Queue) > 0 || s.queue.editing != "" }, func() {
+			ui.Column().Style(style.Width(style.Fill), style.MaxWidth(Width), style.Margin(0, style.AutoMargin), style.Padding(8, 24, 16, 24)).Children(func() { s.queueTray(c, ctx, actions) })
+		})
 		return
 	}
-	s.syncReferences()
-	s.dropChipped(actions)
-	s.offer(ctx.Interactions.Approvals, ctx.Interactions.Question)
 	width, gutter := float32(Width), float32(24)
 	if ctx.MaxWidth > 0 {
 		width, gutter = ctx.MaxWidth, 0
@@ -425,29 +398,35 @@ func View(c *ui.Context, s *State, ctx *Context, actions Actions) {
 		// The context row already has breathing room below its controls.
 		bottom = 8
 	}
-	ui.Column(c.Key("composer")).FillWidth().MaxWidth(width).Margin(0, ui.Auto).Padding(8, gutter, bottom, gutter).Gap(8).Children(func() {
+	ui.Column().Style(style.Width(style.Fill), style.MaxWidth(width), style.Margin(0, style.AutoMargin), style.Padding(8, gutter, bottom, gutter), style.Gap(8)).Children(func() {
 		s.activity(c, ctx, actions)
 		// the queue tray and the reference picker over the surface, the context bar
 		// under it.
-		ui.Column(c.Key("stack")).FillWidth().Shrink(0).Children(func() {
-			if strip := ctx.Welcome; strip != nil {
-				ui.Column(c.Key("welcome-strip")).FillWidth().MinHeight(strip.Height).Justify(ui.End).Children(func() {
-					if strip.Draw != nil && (ctx.Notice == nil || ctx.inlineModelHint()) {
-						strip.Draw(c.Key("starters"))
+		ui.Column().Style(style.Width(style.Fill), style.NoShrink(true)).Children(func() {
+			ui.Dynamic(func() {
+				s.observe(NoticePart)
+				if ctx.Notice != nil {
+					s.observe(QueuePart)
+				}
+				if strip := ctx.Welcome; strip != nil {
+					ui.Column().Style(style.Width(style.Fill), style.MinHeight(strip.Height), style.Justify(style.End)).Children(func() {
+						if strip.Draw != nil && (ctx.Notice == nil || ctx.inlineModelHint()) {
+							strip.Draw(c)
+						}
+						s.noticeTray(c, ctx)
+					})
+				} else {
+					if ctx.AboveSlot != nil {
+						ui.Column().Style(style.Width(style.Fill), style.MinWidth(0), style.Margin(0, 0, aboveGap, 0)).Children(func() { ctx.AboveSlot(c) })
 					}
 					s.noticeTray(c, ctx)
-				})
-			} else {
-				if ctx.AboveSlot != nil {
-					ui.Column(c.Key("above")).FillWidth().MinWidth(0).Margin(0, 0, aboveGap, 0).Children(func() { ctx.AboveSlot(c.Key("native-above")) })
 				}
-				s.noticeTray(c, ctx)
-			}
+			})
 			s.queueTray(c, ctx, actions)
 			surface := s.surface(c, ctx, actions, submit)
-			s.referencePicker(c, ctx, actions, surface)
+			ui.Dynamic(func() { s.observe(ReferencesPart); s.referencePicker(c, ctx, actions, surface) })
 			if ctx.Welcome != nil && ctx.Docked {
-				ui.Box(c.Key("reserved-context")).Height(welcomeFooterHeight).Shrink(0).PassThrough()
+				ui.Box().Style(style.Height(welcomeFooterHeight), style.NoShrink(true)).PassThrough(true)
 			} else if showContext {
 				s.contextBar(c, ctx, actions)
 			}
@@ -458,7 +437,7 @@ func View(c *ui.Context, s *State, ctx *Context, actions Actions) {
 // surfaceFill is the composer's neutral base: the muted fill,
 // and in dark mode the hover tint over it, a step brighter than the page's
 // cards so the input reads as the surface to type on.
-func surfaceFill(p *theme.Palette) ui.Color {
+func surfaceFill(p *theme.Palette) style.Color {
 	if p.Dark {
 		return p.Hover.Over(p.Muted)
 	}
@@ -467,7 +446,7 @@ func surfaceFill(p *theme.Palette) ui.Color {
 
 // composerFill is the surface's fill under the theme variant's composer
 // color, shared by the capsules above it so both read as one material.
-func composerFill(p *theme.Palette) ui.Color {
+func composerFill(p *theme.Palette) style.Color {
 	if p.Dark && p.Variant == nil {
 		return kit.RaisedFill(p, kit.SurfaceTint)
 	}
@@ -485,22 +464,36 @@ func (s *State) surface(c *ui.Context, ctx *Context, actions Actions, submit fun
 	p := theme.Of(c)
 	fill := composerFill(p)
 	radius := p.Radius2xl()
-	surface := ui.Column(c.Key(s)).OnUnmount(s.view.close).FillWidth().Padding(12).Gap(8)
+	surface := ui.Column().Style(style.Width(style.Fill), style.Padding(12), style.Gap(8))
 	if p.Variant == nil {
 		if !p.Dark {
 			fill = p.Tokens.FillSecondary.Over(p.Background)
 		}
-		if surface.FocusWithin() {
-			fill = fill.Mix(p.Primary, .035)
-		}
 		radius = 22
 		if ctx.Welcome != nil {
-			surface.Padding(20, 15, 12, 17)
+			surface.Style(style.Padding(20, 15, 12, 17))
 		}
 	}
-	surface = kit.Frost(c, surface.Radius(radius), fill, kit.SurfaceTint)
-	// What draws over the surface: a theme's edge art, then the border
-	// beam from sending until the reply's answer starts, fading out then.
+	surface.Style(style.Radius(radius))
+	// Keep theme and focus changes on a background layer. Changing the frost
+	// material must not remount the editor or reset an in-progress composition.
+	surface.Children(func() {
+		ui.Dynamic(func() {
+			palette := theme.Of(c)
+			base := composerFill(palette)
+			if palette.Variant == nil {
+				if !palette.Dark {
+					base = palette.Tokens.FillSecondary.Over(palette.Background)
+				}
+				if surface.FocusWithin() {
+					base = base.Mix(palette.Primary, .035)
+				}
+			}
+			bg := ui.Box().PassThrough(true).Style(style.Position(style.Absolute), style.Left(0), style.Top(0), style.Right(0), style.Bottom(0), style.Radius(radius))
+			kit.Frost(c, bg, base, kit.SurfaceTint)
+		})
+	})
+	// The theme's edge art and the beam paint over the surface.
 	var over []func(pt *ui.Painter, r ui.Rect)
 	if v := p.Variant; v != nil {
 		if w := v.Composer.BorderWidth; w > 0 {
@@ -513,11 +506,11 @@ func (s *State) surface(c *ui.Context, ctx *Context, actions Actions, submit fun
 					kit.GradientEdge(pt, r, radius, w, edge, end)
 				})
 			} else {
-				surface.Border(w, edge)
+				surface.Style(style.BorderWidth(w), style.BorderColor(edge))
 			}
 		}
 		if g := v.Composer.Glow; g.OK {
-			surface.Shadow(0, 0, 24, 0, g.V)
+			surface.Style(style.Shadow(style.BoxShadow{Blur: 24, Color: g.V}))
 		}
 		if v.Asset("composer.top_left") != nil || v.Asset("composer.bottom_right") != nil {
 			surface.Draw(func(pt *ui.Painter, r ui.Rect) { kit.Corners(pt, r, v, "composer") })
@@ -525,47 +518,73 @@ func (s *State) surface(c *ui.Context, ctx *Context, actions Actions, submit fun
 	} else {
 		kit.Raised(p, surface)
 	}
-	if beam := kit.BorderBeamLevel(surface, s.Running && s.Thinking && !ctx.Readonly); beam > 0 {
-		dark, fps := p.Dark, kit.ActivityFrameRate(c)
-		over = append(over, func(pt *ui.Painter, r ui.Rect) { kit.BorderBeamAtRate(pt, r, radius, beam, dark, fps) })
-	}
-	if len(over) > 0 {
-		surface.DrawOver(func(pt *ui.Painter, r ui.Rect) {
-			for _, draw := range over {
-				draw(pt, r)
+	beam := kit.BorderBeamLevel(surface, func() bool { s.observe(RunPart); return s.Running && s.Thinking && !ctx.Readonly })
+	dark := p.Dark
+	var fps float32
+	ui.Watch(func() float32 { return kit.ActivityFrameRate(c) }, func(rate, _ float32) {
+		fps = rate
+		surface.Repaint()
+	})
+	surface.DrawOver(func(pt *ui.Painter, r ui.Rect) {
+		for _, draw := range over {
+			draw(pt, r)
+		}
+		if level := beam.Peek(); level > 0 {
+			kit.BorderBeamAtRate(pt, r, radius, level, dark, fps)
+		}
+	})
+	ui.OnCleanup(s.view.close)
+	drag := ui.NewSignal(false)
+	if ctx.EntityDrop != nil {
+		canDrop := func() bool { return !ctx.Readonly && !s.pluginEdit.composing }
+		ctx.EntityDrop(surface, func(over bool) { drag.Set(over && canDrop()) }, func(row Reference) {
+			drag.Set(false)
+			if canDrop() && row.Kind == Entity && (row.Insert != "" || len(row.Children) > 0) {
+				s.dropEntity(ctx, row)
 			}
 		})
 	}
-	if !ctx.Readonly && ctx.EntityDrop != nil {
-		row, over := ctx.EntityDrop(surface)
-		if over {
-			surface.Background(fill.Mix(p.Primary, 0.12)).Border(1, p.Primary)
+	surface.OnFileDragOver(func(over bool) { drag.Set(over && !ctx.Readonly && !s.attachmentsLocked()) }).OnFileDrop(func(paths []string) {
+		drag.Set(false)
+		if ctx.Readonly || s.attachmentsLocked() || len(paths) == 0 {
+			return
 		}
-		if row.Kind == Entity && (row.Insert != "" || len(row.Children) > 0) {
-			s.dropEntity(ctx, row)
+		if callbacks := s.attachmentCallbacks; callbacks != nil && callbacks.Drop != nil {
+			callbacks.Drop(paths)
+		} else {
+			s.attachPaths(c, paths, actions)
 		}
-	}
-	if !ctx.Readonly && !s.attachmentsLocked() {
-		if surface.FileDragOver() {
-			surface.Background(fill.Mix(p.Primary, 0.12)).Border(1, p.Primary)
+	})
+	surface.Style(style.Dynamic(func() style.Attr {
+		if drag.Get() {
+			return style.Of(style.Background(fill.Mix(p.Primary, .12)), style.BorderWidth(1), style.BorderColor(p.Primary))
 		}
-		if paths := surface.DroppedFiles(); len(paths) > 0 {
-			if callbacks := s.attachmentCallbacks; callbacks != nil && callbacks.Drop != nil {
-				callbacks.Drop(paths)
-			} else {
-				s.attachPaths(c, paths, actions)
-			}
+
+		return style.Of()
+	}))
+	size := surface.Size()
+	ui.Watch(func() float32 { return size.Get().Width }, func(width, _ float32) {
+		if width <= 0 || width-24 == s.width {
+			return
 		}
-	}
-	if b := surface.LayoutBounds(); b.W > 0 {
-		s.width = b.W - 24
-	}
+		// Keep existing controls (including open menus) while resizing within
+		// the same responsive tier. Only crossing a breakpoint changes the tree.
+		before := s.width
+		s.width = width - 24
+		crossed := func(limit float32) bool { return (before > 0 && before < limit) != (s.width > 0 && s.width < limit) }
+		if crossed(510) || crossed(compactWidth) || crossed(s.compactThreshold(ctx)) {
+			s.Refresh(ToolbarPart)
+		}
+		if crossed(iconWidth) || crossed(s.compactThreshold(ctx)) || ctx.LocationLocked && crossed(lockedProjectWidth) {
+			s.Refresh(LocationPart)
+		}
+	})
 	surface.Children(func() {
 		if ctx.TopSlot != nil {
-			ctx.TopSlot(c.Key("native-top"))
+			ctx.TopSlot(c)
 		}
 		s.attachments(c, actions)
-		s.endCaptions(c, ctx, actions)
+		ui.Dynamic(func() { s.observe(RunPart); s.endCaptions(c, ctx, actions) })
 		s.input(c, ctx, actions, submit)
 		s.toolbar(c, ctx, actions, submit)
 	})
@@ -573,7 +592,7 @@ func (s *State) surface(c *ui.Context, ctx *Context, actions Actions, submit fun
 }
 
 // placeholder is the empty draft's color: the package's, else the standalone second tier.
-func placeholder(p *theme.Palette) ui.Color {
+func placeholder(p *theme.Palette) style.Color {
 	if v := p.Variant; v != nil {
 		return v.Composer.Placeholder.Or(p.HeadingInk())
 	}
@@ -586,92 +605,154 @@ func placeholder(p *theme.Palette) ui.Color {
 // back in an empty draft or moves the picker, and the picker takes Down, Tab,
 // Enter and Escape while it shows.
 func (s *State) input(c *ui.Context, ctx *Context, actions Actions, submit func() bool) {
-	p := theme.Of(c)
-	placeholderText := strings.TrimSpace(ctx.Placeholder)
-	if placeholderText == "" {
-		placeholderText = i18n.T(c, "composer")
-	}
-	area := ui.TextAreaBase(c.Key("draft"), &s.Draft).Bind(&s.draftInput).Label(i18n.T(c, "composer")).Placeholder(placeholderText).
-		PlaceholderColor(placeholder(p)).Lines(2, 6).FontSize(14).LineHeight(1.5).PaddingX(4).TextColor(p.Foreground).
-		ReadOnly(ctx.Readonly || ctx.AwaitingWelcome).TrackLines(&s.draftLines)
-	if ctx.EditorMinHeight > 0 {
-		area.MinHeight(ctx.EditorMinHeight)
-	}
+	draft := ui.NewSignal(s.Draft)
+	area := ui.TextAreaBase(draft).Lines(2, 6).Placeholder(func() string {
+		s.observe(DraftPart)
+		if text := strings.TrimSpace(ctx.Placeholder); text != "" {
+			return text
+		}
+		return i18n.T(c, "composer")
+	}).ReadOnly(func() bool { s.observe(DraftPart); return ctx.Readonly || ctx.AwaitingWelcome })
+	area.Label(i18n.T(c, "composer")).Style(style.PlaceholderColor(func() style.Color { return placeholder(theme.Of(c)) }), style.FontSize(14), style.LineHeight(1.5), style.Padding(0, 4), style.TextColor(func() style.Color { return theme.Of(c).Foreground }), style.MinHeight(ctx.EditorMinHeight))
 	s.area = area
-	if s.referenceDraft != "" && s.referenceDraft != s.Draft {
+	ui.OnCleanup(func() {
+		if s.area == area {
+			s.area = nil
+			s.pluginEdit.composing = false
+		}
+	})
+	selection := ui.NewSignal([2]int{})
+	settled := ui.NewSignal(uint64(0))
+	// The native editor owns its selection. Read it after pointer handling and
+	// navigation, not from the previous key's text or a simulated caret.
+	syncSelection := func(pointer bool) {
+		if area.Composing() {
+			return
+		}
+		a, b := area.TextSelection()
+		if pointer && a == b {
+			if span, ok := s.chipContaining(a); ok {
+				a, b = span.start, span.end
+				area.SetTextSelection(a, b)
+			}
+		}
+		s.pluginEdit.selection = [2]int{a, b}
+		selection.Set(s.pluginEdit.selection)
+		before, shown := s.ref.at, s.ref.shown
+		s.trackTrigger(area)
+		if before != s.ref.at || shown != s.ref.shown || s.referenceVisible != (s.ref.shown && !ctx.Readonly) {
+			s.Refresh(ReferencesPart)
+		}
+	}
+	// Install model text before applying a queued rune selection. Native text
+	// edits have already set draft and never feed a replacement back into IME.
+	ui.Watch(func() uint64 { return s.observe(DraftPart) }, func(version, _ uint64) {
+		if area.Composing() {
+			return
+		}
+		if draft.Peek() != s.Draft {
+			draft.Set(s.Draft)
+		}
+		// SetTextSelection clamps against the current buffer. Publish this after
+		// the text signal so the area sees the new length first.
+		settled.Set(version)
+	})
+	ui.Watch(settled.Get, func(_, _ uint64) {
+		if area.Composing() {
+			return
+		}
 		_, caret := area.TextSelection()
+		if s.caret >= 0 {
+			caret = s.caret
+		}
 		s.syncChipPositions(caret)
 		s.syncReferences()
-	}
-	if s.caret >= 0 {
-		area.SetTextSelection(s.caret, s.caret)
-		s.caret = -1
-	}
-	if s.pluginEdit.pending != nil {
-		area.SetTextSelection(s.pluginEdit.pending[0], s.pluginEdit.pending[1])
-		s.pluginEdit.pending = nil
-	}
-	if s.focus {
-		area.Focus()
-		s.focus = false
-	}
-	s.chips(c, area)
-	area.OnPaste(func(text string) bool { return s.paste(c, text, actions) })
-	// The element is this pass's: the callback runs later, so it reads
-	// what the pass saw.
-	composing := area.Composing()
-	selStart, selEnd := area.TextSelection()
-	// Clicking inside an @mention chip selects the whole token atomically so
-	// Backspace/Delete removes it in one keystroke; arrow-key stepping keeps
-	// normal character-by-character navigation.
-	if s.arrowMoved {
-		s.arrowMoved = false
-	} else if !composing && selStart == selEnd && [2]int{selStart, selEnd} != s.prevSel {
-		if span, ok := s.chipContaining(selStart); ok {
-			area.SetTextSelection(span.start, span.end)
-			selStart, selEnd = span.start, span.end
+		s.dropChipped(actions)
+		if s.caret >= 0 {
+			area.SetTextSelection(s.caret, s.caret)
+			s.caret = -1
 		}
-	}
-	s.prevSel = [2]int{selStart, selEnd}
-	s.drawInlineChipPills(c, area, selStart, selEnd)
-	s.pluginEdit.composing = composing
-	s.pluginEdit.selection = [2]int{selStart, selEnd}
-	curSelStart, curSelEnd := selStart, selEnd
-	area.OnTextKey(func(k ui.TextKey) bool {
+		if sel := s.pluginEdit.pending; sel != nil {
+			area.SetTextSelection(sel[0], sel[1])
+			s.pluginEdit.pending = nil
+		}
+		if s.focus {
+			if area.Bounds().W > 0 {
+				area.Focus()
+			} else {
+				area.AutoFocus()
+			}
+			s.focus = false
+		}
+		syncSelection(false)
+	})
+	s.chips(c, area, selection, settled)
+	ui.Watch(area.Composing, func(composing, was bool) {
+		s.pluginEdit.composing = composing
 		if composing {
+			s.applyTrigger(trigger{})
+			s.Refresh(ReferencesPart)
+		} else if was {
+			s.Refresh(DraftPart)
+		}
+	})
+	// Undo and redo restore the native value without always firing OnChange.
+	// Model writes already match s.Draft and must not echo into another refresh.
+	ui.Watch(draft.Get, func(text, _ string) {
+		if text != s.Draft && !area.Composing() {
+			s.Draft = text
+			s.Refresh(DraftPart)
+		}
+	})
+	area.OnPaste(func(text string) bool { return !ctx.Readonly && s.paste(c, text, actions) })
+	area.OnPointer(func(e ui.PointerEvent) {
+		if e.Kind == ui.PointerRelease {
+			c.Post(func() {
+				if area.Valid() {
+					syncSelection(true)
+				}
+			})
+		}
+	})
+	ui.AfterFrame(func() {
+		a, b := area.TextSelection()
+		if [2]int{a, b} != s.pluginEdit.selection {
+			syncSelection(false)
+		}
+	})
+	area.OnTextKey(func(k ui.TextKey) bool {
+		if area.Composing() || ctx.AwaitingWelcome || ctx.Readonly {
 			return false
 		}
-		// The key may come before the frame that takes what was typed.
-		prevDraft := s.Draft
+		// Native editing shortcuts own the buffer and selection. Don't publish
+		// their pre-edit text as the draft before the editor handles the key.
+		if k.Mods&ui.Cmd != 0 {
+			return false
+		}
 		text := k.Text()
+		curSelStart, curSelEnd := area.TextSelection()
 		caret := curSelEnd
-		if text != prevDraft {
-			caret = keyCaret(prevDraft, text, curSelStart, curSelEnd)
-			curSelStart, curSelEnd = caret, caret
-		}
 		s.Draft = text
-		if s.referenceDraft != "" && s.referenceDraft != s.Draft {
-			s.syncChipPositions(caret)
-			s.syncReferences()
-		}
+		syncSelection(false)
+		defer func() {
+			if s.caret >= 0 || s.focus || s.Draft != text {
+				s.Refresh(DraftPart)
+			}
+		}()
 		// A preview is not ready to send or enqueue. Enter finishes the
 		// recording and leaves the final transcript in the draft.
 		if s.Dictation.Phase != Idle && k.Mods == 0 && (k.Key == ui.KeyEnter || k.Key == ui.KeyTab) {
-			if !ctx.Readonly && k.Key == ui.KeyEnter && s.Dictation.Phase == Recording {
+			if k.Key == ui.KeyEnter && s.Dictation.Phase == Recording {
 				actions.Dictate(&s.Dictation, FinishDictation)
+				s.Refresh(RunPart)
 			}
 			return true
 		}
-		if !ctx.Readonly {
-			if text != prevDraft {
-				s.applyTrigger(parseTrigger(text, caret))
+		if s.ref.shown && s.pickerKey(c, ctx, actions, k, caret) {
+			if k.Key != ui.KeyDown && k.Key != ui.KeyUp {
+				s.Refresh(ReferencesPart)
 			}
-			if s.ref.shown && s.pickerKey(c, ctx, actions, k, caret) {
-				if s.caret >= 0 {
-					curSelStart, curSelEnd = s.caret, s.caret
-				}
-				return true
-			}
+			return true
 		}
 		switch {
 		case k.Key == ui.KeyEnter && k.Mods == 0:
@@ -687,7 +768,7 @@ func (s *State) input(c *ui.Context, ctx *Context, actions Actions, submit func(
 			}
 			return true
 		case k.Key == ui.KeyTab && k.Mods == 0:
-			if !s.hasInput() || ctx.Readonly {
+			if !s.hasInput() {
 				return false
 			}
 			guiding := s.Running && ctx.EnterQueuesWhenRunning
@@ -705,53 +786,29 @@ func (s *State) input(c *ui.Context, ctx *Context, actions Actions, submit func(
 			k.SetText(s.Draft)
 			return true
 		case k.Key == ui.KeyUp && k.Mods == 0:
-			s.arrowMoved = true
 			// recall_message: an empty draft takes the last message.
-			if text != "" || ctx.Last == "" || ctx.Readonly {
+			if text != "" || ctx.Last == "" {
 				return false
 			}
+			s.Draft = ctx.Last
 			k.SetText(ctx.Last)
 			s.caret = len([]rune(ctx.Last))
-			curSelStart, curSelEnd = s.caret, s.caret
 			return true
 		case k.Key == ui.KeyTab && k.Mods == ui.Shift:
 			// Mode selection is removed; swallow Shift+Tab so focus stays in the composer.
 			return true
 		case k.Key == ui.KeyBackspace && k.Mods == 0:
-			if text != prevDraft {
-				return false
-			}
-			if s.deleteChip(curSelStart, curSelEnd, k) {
-				if s.caret >= 0 {
-					curSelStart, curSelEnd = s.caret, s.caret
-				}
-				return true
-			}
-			return false
+			return s.deleteChip(curSelStart, curSelEnd, k)
 		case k.Key == ui.KeyDelete && k.Mods == 0:
-			if text != prevDraft {
-				return false
-			}
-			if s.deleteChipForward(curSelStart, curSelEnd, k) {
-				if s.caret >= 0 {
-					curSelStart, curSelEnd = s.caret, s.caret
-				}
-				return true
-			}
-			return false
-		case k.Key == ui.KeyLeft || k.Key == ui.KeyRight || k.Key == ui.KeyUp || k.Key == ui.KeyDown || k.Key == ui.KeyHome || k.Key == ui.KeyEnd:
-			s.arrowMoved = true
-			if k.Mods == 0 && (k.Key == ui.KeyLeft || k.Key == ui.KeyRight) && curSelStart < curSelEnd && s.hasExactChipSpan(curSelStart, curSelEnd) {
+			return s.deleteChipForward(curSelStart, curSelEnd, k)
+		case k.Key == ui.KeyLeft || k.Key == ui.KeyRight:
+			if k.Mods == 0 && curSelStart < curSelEnd && s.hasExactChipSpan(curSelStart, curSelEnd) {
 				if k.Key == ui.KeyLeft {
 					s.caret = curSelStart
 				} else {
 					s.caret = curSelEnd
 				}
-				curSelStart, curSelEnd = s.caret, s.caret
 				return true
-			}
-			if k.Mods == 0 {
-				curSelStart, curSelEnd = stepSelection(text, curSelStart, curSelEnd, k.Key)
 			}
 		}
 		return false
@@ -782,23 +839,23 @@ func (s *State) longTaskControl(c *ui.Context, ctx *Context) {
 		if !available {
 			hint = s.longTaskHint(c, ctx)
 		}
-		kit.IconButtonHint(c, icons.Clock, label, hint, 32, false).Radius(16).Disabled(!available).
-			Shrink(0).OnClick(func() { *ctx.LongTaskMode = true })
+		kit.IconButtonHint(c, icons.Clock, label, hint, 32, false).Style(style.Radius(16)).Disabled(!available).
+			Style(style.NoShrink(true)).OnClick(func() { *ctx.LongTaskMode = true; s.Refresh(ToolbarPart) })
 		return
 	}
 	// The submitted status and the idle toggle share geometry and ink.
 	// Only Stop can interrupt an admitted turn.
 	var base ui.Element
 	if ctx.ActiveLongTask {
-		base = ui.Row(c).Role(ui.RoleStatus)
+		base = ui.Row().Role(ui.RoleStatus)
 	} else {
-		base = ui.ButtonBase(c).AccessSelected(true).OnClick(func() { *ctx.LongTaskMode = false })
+		base = ui.ButtonBase().AccessSelected(true).OnClick(func() { *ctx.LongTaskMode = false; s.Refresh(ToolbarPart) })
 	}
-	chip := kit.Subtle(c, base, kit.SubtleProps{Text: label, Icon: icons.Clock, Color: theme.Of(c).Info, Selected: true}).Shrink(0)
+	chip := kit.Subtle(c, base, kit.SubtleProps{Text: label, Icon: icons.Clock, Color: theme.Of(c).Info, Selected: true}).Style(style.NoShrink(true))
 	hint := i18n.T(c, "composer_long_task_on")
 	switch {
 	case ctx.ActiveLongTask:
-		chip.Cursor(ui.CursorDefault)
+		chip.Style(style.Cursor(style.CursorDefault))
 		hint = i18n.T(c, "composer_long_task_active")
 	case !available && !s.Running:
 		hint = s.longTaskHint(c, ctx)
@@ -818,124 +875,137 @@ func (s *State) longTaskControl(c *ui.Context, ctx *Context) {
 // dictation, and send or stop (hidden while dictating, unless a reply runs).
 // Everything is 4 apart.
 func (s *State) toolbar(c *ui.Context, ctx *Context, actions Actions, submit func() bool) {
-	slot := ctx.ToolbarSlot
-	if s.inlineToolbarCompact() && ctx.ToolbarCompactSlot != nil {
-		slot = ctx.ToolbarCompactSlot
-	}
-	bar := ui.Row(c.Key("toolbar")).FillWidth().MinWidth(0).MinHeight(32).Gap(4).AlignItems(ui.Center)
-	if slot == nil {
-		bar.Wrap()
-	}
-	bar.Children(func() {
-		start := ui.Row(c.Key("start")).Gap(4).AlignItems(ui.Center)
-		if slot == nil {
-			start.Wrap()
-		} else {
-			start.MinWidth(0).Shrink(1)
+	ui.Dynamic(func() {
+		s.observe(ToolbarPart)
+		s.observe(RunPart)
+		s.observe(NoticePart)
+		slot := ctx.ToolbarSlot
+		if s.inlineToolbarCompact() && ctx.ToolbarCompactSlot != nil {
+			slot = ctx.ToolbarCompactSlot
 		}
-		start.Children(func() {
-			if ctx.AttachMenu != nil && !ctx.Readonly {
-				var pickLocal func()
-				if s.canPickFiles(ctx) {
-					pickLocal = func() { s.openFiles(c, ctx) }
-				}
-				kit.MenuButton(c.Key("attach"), "composer-attach", func(b ui.Element) {
-					kit.IconLook(c, b, icons.Plus, i18n.T(c, "composer_attachment"), "", 32, false)
-					b.Radius(16).Shrink(0)
-				}, func(m *kit.Menu) {
-					ctx.AttachMenu(c, m, pickLocal)
-				}, kit.MenuOptions{At: ui.AnchorTopStart, Self: ui.AnchorBottomStart, Fill: true, MaxHeight: 360})
+		bar := ui.Row().Style(style.Width(style.Fill), style.MinWidth(0), style.MinHeight(32), style.Gap(4), style.Align(style.Center))
+		if slot == nil {
+			bar.Style(style.Wrap(true))
+		}
+		bar.Children(func() {
+			start := ui.Row().Style(style.Gap(4), style.Align(style.Center))
+			if slot == nil {
+				start.Style(style.Wrap(true))
 			} else {
-				kit.IconButton(c.Key("attach"), icons.Plus, i18n.T(c, "composer_attachment"), 32, false).Radius(16).
-					Shrink(0).Disabled(!s.canPickFiles(ctx)).OnClick(func() { s.openFiles(c, ctx) })
+				start.Style(style.MinWidth(0), style.Shrink(1))
 			}
-			if slot != nil {
-				slot(c.Key("native-toolbar"))
+			start.Children(func() {
+				if ctx.AttachMenu != nil && !ctx.Readonly {
+					var pickLocal func()
+					if s.canPickFiles(ctx) {
+						pickLocal = func() { s.openFiles(c, ctx) }
+					}
+					kit.MenuButton(c, "composer-attach", func(b ui.Element) {
+						kit.IconLook(c, b, icons.Plus, i18n.T(c, "composer_attachment"), "", 32, false)
+						b.Style(style.Radius(16)).Style(style.NoShrink(true))
+					}, func(m *kit.Menu) {
+						ctx.AttachMenu(c, m, pickLocal)
+					}, kit.MenuOptions{At: style.AnchorTopStart, Self: style.AnchorBottomStart, Fill: true, MaxHeight: 360})
+				} else {
+					kit.IconButton(c, icons.Plus, i18n.T(c, "composer_attachment"), 32, false).Style(style.Radius(16)).
+						Style(style.NoShrink(true)).Disabled(!s.canPickFiles(ctx)).OnClick(func() { s.openFiles(c, ctx) })
+				}
+				if slot != nil {
+					slot(c)
+				}
+				if ctx.OutputDestination != nil && !ctx.Readonly && !ctx.Child && !ctx.DiscussionOnly && !ctx.Docked {
+					ctx.OutputDestination(c)
+				}
+				if !ctx.HideDevelopment && !ctx.modeHidden() {
+					s.permissionMenu(c, ctx)
+				}
+				if ctx.LongTaskMode != nil && !ctx.Child && !ctx.Readonly {
+					s.longTaskControl(c, ctx)
+				}
+				if !ctx.HideDevelopment {
+					s.indicators(c, ctx, true)
+					s.renderPluginControls(c, "composer", ControlStart)
+				}
+			})
+			end := ui.Row().Style(style.Gap(4), style.Justify(style.End), style.Align(style.Center), style.MinWidth(0), style.Margin(0, 0, 0, style.AutoMargin))
+			if slot == nil {
+				end.Style(style.Wrap(true), style.Shrink(1))
+			} else {
+				end.Style(style.NoShrink(true))
 			}
-			if ctx.OutputDestination != nil && !ctx.Readonly && !ctx.Child && !ctx.DiscussionOnly && !ctx.Docked {
-				ctx.OutputDestination(c.Key("output-destination"))
-			}
-			if !ctx.HideDevelopment && !ctx.modeHidden() {
-				s.permissionMenu(c, ctx)
-			}
-			if ctx.LongTaskMode != nil && !ctx.Child && !ctx.Readonly {
-				s.longTaskControl(c.Key("long-task"), ctx)
-			}
-			if !ctx.HideDevelopment {
-				s.indicators(c, ctx, true)
-				s.renderPluginControls(c, "composer", ControlStart)
-			}
-		})
-		end := ui.Row(c.Key("end")).Gap(4).Justify(ui.End).AlignItems(ui.Center).MinWidth(0).Margin(0, 0, 0, ui.Auto)
-		if slot == nil {
-			end.Wrap().Shrink(1)
-		} else {
-			end.Shrink(0)
-		}
-		end.Children(func() {
-			if !ctx.HideDevelopment {
-				s.renderPluginControls(c, "composer", ControlEnd)
-				s.renderPluginControls(c, "model", ControlStart)
-				s.indicators(c, ctx, false)
-			}
-			if ctx.Docked && !ctx.HideModelPicker && s.Indicator != nil && s.Meter.SimpleFooter != nil {
-				s.Meter.Metrics = s.Metrics
-				s.Meter.Compact = true
-				s.Meter.Simple = true
-				s.Indicator(c)
-			}
-			if ctx.ModelControl != nil && !ctx.SingleModel && !ctx.Readonly && !ctx.Child {
-				name := ""
-				var render func(*ui.Context)
-				if !ctx.HideModelPicker {
-					if len(ctx.Models) > 0 {
-						name = s.Chosen(ctx.Models).Name
-						if t := s.team(ctx); t != nil {
-							name = t.Name
-						} else if r := s.activeRole(ctx); r != nil {
-							name = r.Name
-						}
-						render = func(c *ui.Context) { s.controls(c, ctx, actions) }
-					} else if ctx.SelectModel != nil || ctx.ModelPickerHooks != nil && ctx.ModelPickerHooks.OnEmptyClick != nil {
-						render = func(c *ui.Context) {
-							kit.Secondary(c, i18n.T(c, "composer_select_model")).FillWidth().OnClick(func() {
-								s.picker = false
-								if ctx.ModelPickerHooks != nil && ctx.ModelPickerHooks.OnEmptyClick != nil && ctx.ModelPickerHooks.OnEmptyClick(c) {
-									return
+			end.Children(func() {
+				if !ctx.HideDevelopment {
+					s.renderPluginControls(c, "composer", ControlEnd)
+					s.renderPluginControls(c, "model", ControlStart)
+					s.indicators(c, ctx, false)
+				}
+				if ctx.Docked && !ctx.HideModelPicker && s.Indicator != nil && s.Meter.SimpleFooter != nil {
+					s.Meter.Metrics = s.Metrics
+					s.Meter.Compact = true
+					s.Meter.Simple = true
+					s.Indicator(c)
+				}
+				if ctx.ModelControl != nil && !ctx.SingleModel && !ctx.Readonly && !ctx.Child {
+					ui.Dynamic(func() {
+						s.observe(DraftPart)
+						name := ""
+						var render func(*ui.Context)
+						if !ctx.HideModelPicker {
+							if len(ctx.Models) > 0 {
+								name = s.Chosen(ctx.Models).Name
+								if t := s.team(ctx); t != nil {
+									name = t.Name
+								} else if r := s.activeRole(ctx); r != nil {
+									name = r.Name
 								}
-								if ctx.SelectModel != nil {
-									ctx.SelectModel()
+								render = func(c *ui.Context) { s.controls(c, ctx, actions) }
+							} else if ctx.SelectModel != nil || ctx.ModelPickerHooks != nil && ctx.ModelPickerHooks.OnEmptyClick != nil {
+								render = func(c *ui.Context) {
+									kit.Secondary(c, i18n.T(c, "composer_select_model")).Style(style.Width(style.Fill)).OnClick(func() {
+										s.picker = false
+										if ctx.ModelPickerHooks != nil && ctx.ModelPickerHooks.OnEmptyClick != nil && ctx.ModelPickerHooks.OnEmptyClick(c) {
+											return
+										}
+										if ctx.SelectModel != nil {
+											ctx.SelectModel()
+										}
+									})
 								}
-							})
+							}
 						}
+						s.trackModelSelection(c, ctx, ui.Rect{})
+						ctx.ModelControl(c, name, s.Draft, s.inlineToolbarCompact(), &s.picker, s.popoverWidth(c, 12), render)
+						if !s.picker {
+							s.layer = layerMain
+						}
+					})
+				} else if ctx.HideModelPicker && ctx.inlineModelHint() {
+					// Group chats hide the picker. Keep the editor or settings action
+					// available without opening a second, unanchored model popover.
+					s.modelHintButton(c, ctx, *ctx.Notice, s.width > 0 && s.width < compactWidth)
+				} else if !ctx.HideModelPicker {
+					if ctx.SingleModel {
+						s.profileModelMenu(c, ctx)
+					} else {
+						s.modelChip(c, ctx, actions)
 					}
 				}
-				s.trackModelSelection(c, ctx, ui.Rect{})
-				ctx.ModelControl(c, name, s.Draft, s.inlineToolbarCompact(), &s.picker, s.popoverWidth(c, 12), render)
-				if !s.picker {
-					s.layer = layerMain
+				if ctx.Docked && ctx.HideModelPicker && s.Indicator != nil {
+					s.Meter.Metrics = s.Metrics
+					s.Meter.Compact = true
+					s.Meter.Simple = true
+					s.Indicator(c)
 				}
-			} else if ctx.HideModelPicker && ctx.inlineModelHint() {
-				// Group chats hide the picker. Keep the editor or settings action
-				// available without opening a second, unanchored model popover.
-				s.modelHintButton(c, ctx, *ctx.Notice, s.width > 0 && s.width < compactWidth)
-			} else if !ctx.HideModelPicker {
-				if ctx.SingleModel {
-					s.profileModelMenu(c, ctx)
-				} else {
-					s.modelChip(c, ctx, actions)
+				s.endControls(c, ctx, actions)
+				if s.Dictation.Chat == nil && (s.Running || s.Dictation.Phase == Idle) {
+					state := ui.NewMemo(func() [2]bool {
+						s.observe(DraftPart)
+						s.observe(AttachmentsPart)
+						return [2]bool{s.Stops(), s.deliverable(ctx)}
+					})
+					ui.Dynamic(func() { state.Get(); s.sendButton(c, ctx, submit, actions.Stop) })
 				}
-			}
-			if ctx.Docked && ctx.HideModelPicker && s.Indicator != nil {
-				s.Meter.Metrics = s.Metrics
-				s.Meter.Compact = true
-				s.Meter.Simple = true
-				s.Indicator(c)
-			}
-			s.endControls(c, ctx, actions)
-			if s.Dictation.Chat == nil && (s.Running || s.Dictation.Phase == Idle) {
-				s.sendButton(c, ctx, submit, actions.Stop)
-			}
+			})
 		})
 	})
 }
@@ -952,16 +1022,16 @@ func (s *State) sendButton(c *ui.Context, ctx *Context, submit func() bool, stop
 		if !s.Running {
 			label = "subagent_stop"
 		}
-		b := kit.Primary(c.Key("stop"), i18n.T(c, label), ctx.Readonly).Disabled(ctx.Readonly).Size(32, 32).PaddingX(0).Radius(16)
+		b := kit.Primary(c, i18n.T(c, label), ctx.Readonly).Disabled(ctx.Readonly).Style(style.Size(32), style.Padding(0), style.Radius(16))
 		if v != nil {
 			kit.Fill(c, b, v.Composer.Stop, false)
 		}
 		kit.Tooltip(c, b, i18n.T(c, label))
-		b.Children(func() { ui.Icon(c, icons.Stop).FontSize(16) }).OnClick(stop)
+		b.Children(func() { ui.Icon(icons.Stop).Style(style.FontSize(16)) }).OnClick(stop)
 		return
 	}
 	blocked := !s.deliverable(ctx)
-	b := kit.Primary(c.Key("send"), i18n.T(c, "send"), blocked).Size(32, 32).PaddingX(0).Radius(16)
+	b := kit.Primary(c, i18n.T(c, "send"), blocked).Style(style.Size(32), style.Padding(0), style.Radius(16))
 	if v != nil {
 		kit.Fill(c, b, v.Composer.Send, blocked)
 	}
@@ -974,7 +1044,7 @@ func (s *State) sendButton(c *ui.Context, ctx *Context, submit func() bool, stop
 		}
 	}
 	kit.Tooltip(c, b, tip)
-	b.Children(func() { ui.Icon(c, icons.ArrowUp).FontSize(16) }).OnClick(func() { submit() })
+	b.Children(func() { ui.Icon(icons.ArrowUp).Style(style.FontSize(16)) }).OnClick(func() { submit() })
 }
 
 // contextBar is under the surface, inset to its controls: the project and
@@ -982,46 +1052,61 @@ func (s *State) sendButton(c *ui.Context, ctx *Context, submit func() bool, stop
 // below the icon width the execution location moves to settings. A docked
 // workspace picker stays here at every width.
 func (s *State) contextBar(c *ui.Context, ctx *Context, actions Actions) {
-	p := theme.Of(c)
-	compact := s.isCompact(ctx)
-	narrow := s.width > 0 && s.width < iconWidth
-	bar := ui.Row(c.Key("context")).MinHeight(32).MinWidth(0).MarginX(12).Padding(4, 8).Gap(4).TextColor(p.MutedForeground).
-		AlignItems(ui.Center)
-	if ctx.Welcome != nil {
-		bar.Height(welcomeFooterHeight).Shrink(0)
-	}
-	if !compact && ctx.Welcome == nil {
-		bar.Wrap()
-	}
-	bar.Children(func() {
-		location := ui.Row(c.Key("location")).Grow(1).MinWidth(0).Gap(4).AlignItems(ui.Center)
+	type layout struct{ compact, narrow, welcome, docked bool }
+	ui.DynamicOn(func() layout {
+		s.observe(LocationPart)
+		return layout{s.isCompact(ctx), s.width > 0 && s.width < iconWidth, ctx.Welcome != nil, ctx.Docked}
+	}, func(l layout) {
+		p := theme.Of(c)
+		compact, narrow := l.compact, l.narrow
+		bar := ui.Row().Style(style.MinHeight(32), style.MinWidth(0), style.Margin(0, 12, 0, 12), style.Padding(4, 8), style.Gap(4), style.TextColor(p.MutedForeground), style.Align(style.Center))
+		if ctx.Welcome != nil {
+			bar.Style(style.Height(welcomeFooterHeight)).Style(style.NoShrink(true))
+		}
 		if !compact && ctx.Welcome == nil {
-			location.Wrap()
+			bar.Style(style.Wrap(true))
 		}
-		location.Children(func() {
-			if ctx.Docked {
-				s.workspaceProjectButton(c, ctx)
-				return
+		bar.Children(func() {
+			location := ui.Row().Style(style.Grow(1), style.MinWidth(0), style.Gap(4), style.Align(style.Center))
+			if !compact && ctx.Welcome == nil {
+				location.Style(style.Wrap(true))
 			}
-			if !ctx.LocationLocked || s.width == 0 || s.width >= lockedProjectWidth {
-				s.projectButton(c, ctx, actions, toolbarForm)
-			}
-			s.hostButton(c, ctx, toolbarForm)
-			s.worktreeMenu(c, ctx, actions, toolbarForm)
-			if ctx.CheckoutControl != nil {
-				ctx.CheckoutControl(c, false)
-			}
-			s.renderPluginControls(c, "context", ControlStart)
+			location.Children(func() {
+				ui.Dynamic(func() {
+					s.observe(LocationPart)
+					if l.docked {
+						s.workspaceProjectButton(c, ctx)
+						return
+					}
+					if !ctx.LocationLocked || s.width == 0 || s.width >= lockedProjectWidth {
+						s.projectButton(c, ctx, actions, toolbarForm)
+					}
+					s.hostButton(c, ctx, toolbarForm)
+				})
+				if !l.docked {
+					s.worktreeMenu(c, ctx, actions, toolbarForm)
+					ui.Dynamic(func() {
+						s.observe(LocationPart)
+						if ctx.CheckoutControl != nil {
+							ctx.CheckoutControl(c, false)
+						}
+						s.renderPluginControls(c, "context", ControlStart)
+					})
+				}
+			})
+			// The telemetry strip (quota, TPS, turns, and context ring pinned at
+			// the far right) renders for standard and docked Bot/Squad chats, unless
+			// the docked toolbar already rendered the compact simple ring.
+			ui.Dynamic(func() {
+				s.observe(LocationPart)
+				if s.Indicator != nil && !(l.docked && (ctx.HideModelPicker || s.Meter.SimpleFooter != nil)) {
+					s.Meter.Metrics = s.Metrics
+					s.Meter.Compact = compact || narrow
+					s.Meter.Simple = false
+					s.Indicator(c)
+				}
+			})
 		})
-		// The telemetry strip (quota, TPS, turns, and context ring pinned at
-		// the far right) renders for standard and docked Bot/Squad chats, unless
-		// the docked toolbar already rendered the compact simple ring.
-		if s.Indicator != nil && !(ctx.Docked && (ctx.HideModelPicker || s.Meter.SimpleFooter != nil)) {
-			s.Meter.Metrics = s.Metrics
-			s.Meter.Compact = compact || narrow
-			s.Meter.Simple = false
-			s.Indicator(c)
-		}
 	})
 }
 
@@ -1035,6 +1120,7 @@ func (s *State) Escape(actions Actions) bool {
 		return false
 	case s.queue.editing != "":
 		s.queue.editing = ""
+		s.Refresh(QueuePart)
 		return true
 	case s.Stops():
 		actions.Stop()

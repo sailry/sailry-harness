@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package live
 
 import (
@@ -7,12 +5,14 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/client"
 	"github.com/sailry/sailry-harness/internal/desktop/composer"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/preferences"
 	"github.com/sailry/sailry-harness/internal/desktop/shell"
+	"github.com/sailry/sailry-harness/internal/desktop/uitest"
 	view "github.com/sailry/sailry-harness/internal/desktop/viewapi"
 	"github.com/sailry/sailry-harness/internal/protocol"
 	providersdesktop "github.com/sailry/sailry-harness/modules/providers/desktop"
@@ -68,12 +68,13 @@ func TestExistingSessionAutoSelectsDefaultModelAndHidesTopBanner(t *testing.T) {
 	}
 	defer mounted.close()
 
-	w := ui.NewTester(func(c *ui.Context) {
+	w := uitest.New(func(c *ui.Context) {
 		r.drain(c)
-		ui.Column(c).Fill().Children(func() { mounted.render(c) })
-		r.finishFrame()
-	}, 720, 480)
-	w.SetLocale("zh-CN")
+		mountDockedTest(c, mounted, func() {
+			ui.Column().Style(style.Size(style.Fill)).Children(func() { mounted.render(c) })
+		})
+	}, 720, 480, 1, "zh-CN", ui.TesterOptions{})
+	defer w.Close()
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
 		r.workers.Wait()
@@ -116,12 +117,13 @@ func TestExistingSessionAutoSelectsDefaultModelAndHidesTopBanner(t *testing.T) {
 	}
 	defer mounted2.close()
 
-	w2 := ui.NewTester(func(c *ui.Context) {
+	w2 := uitest.New(func(c *ui.Context) {
 		r2.drain(c)
-		ui.Column(c).Fill().Children(func() { mounted2.render(c) })
-		r2.finishFrame()
-	}, 720, 480)
-	w2.SetLocale("zh-CN")
+		mountDockedTest(c, mounted2, func() {
+			ui.Column().Style(style.Size(style.Fill)).Children(func() { mounted2.render(c) })
+		})
+	}, 720, 480, 1, "zh-CN", ui.TesterOptions{})
+	defer w2.Close()
 	for range 5 {
 		r2.workers.Wait()
 		w2.Frame()

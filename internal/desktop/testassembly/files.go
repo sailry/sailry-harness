@@ -1,8 +1,7 @@
-//go:build !mygo1
-
 package testassembly
 
 import (
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/icons"
 	"github.com/sailry/sailry-harness/internal/desktop/panel"
@@ -29,43 +28,48 @@ func FileResourcePage() shell.NativePage {
 		Page: shell.FilesPage, Resource: panel.Files, Usage: protocol.FeatureUsePageFiles,
 		Feature: shell.Feature{ID: string(shell.FilesPage), Icon: icons.Folder, Label: "files", DefaultPinned: true},
 		Render: func(c *ui.Context, app *shell.App) {
-			app.RenderResource(c, func(project *panel.Project) { FileDocument(c, project) })
+			app.RenderResource(c, func(project *panel.Project) {
+				if selectInitialFile(project) {
+					app.Notify()
+				}
+				ui.DynamicOn(func() string { app.Observe(); return project.Files.File() }, func(path string) { project.FileEditor(c, path, true) })
+			})
 		},
-		RenderDetails: func(c *ui.Context, _ *shell.App, project *panel.Project) {
-			ui.Column(c.Key("file-resource-fixture")).Grow(1).MinWidth(0).MinHeight(0).Children(func() {
-				fileResourceChoices(project, c, true, project.Files.Show)
+		RenderDetails: func(c *ui.Context, app *shell.App, project *panel.Project) {
+			ui.Column().Key("file-resource-fixture").Style(style.Grow(1), style.MinWidth(0), style.MinHeight(0)).Children(func() {
+				fileResourceChoices(project, c, true, func(path string) { project.Files.Show(path); app.Notify() })
 			})
 		},
 	}
 }
 
 func FileDocument(c *ui.Context, project *panel.Project) {
-	if project.Actions == nil {
-		placeholder := ui.Box(c.Key("initial-fixture-document")).Size(0, 0)
-		ui.Local(placeholder, project, func() bool {
-			if len(project.Files.Open()) == 0 && project.Data.Files != nil {
-				path := project.Files.File()
-				if path == "" {
-					path = "sailry-go/README.md"
-				}
-				project.Files.Show(path)
-			}
-			return true
-		})
-	}
+	selectInitialFile(project)
 	project.FileEditor(c, project.Files.File(), true)
+}
+
+func selectInitialFile(project *panel.Project) bool {
+	if project.Actions == nil && len(project.Files.Open()) == 0 && project.Data.Files != nil {
+		path := project.Files.File()
+		if path == "" {
+			path = "sailry-go/README.md"
+		}
+		project.Files.Show(path)
+		return true
+	}
+	return false
 }
 
 func fileResourceChoices(project *panel.Project, c *ui.Context, _ bool, open func(string)) {
 	if project.Actions != nil {
 		// A narrow live panel shows only its tree root until a file opens.
-		ui.Text(c, project.FileDirectory.Name)
+		ui.Text(project.FileDirectory.Name)
 		return
 	}
 	if project.Data.Files == nil {
 		return
 	}
 	for _, name := range []string{"README.md", "go.mod"} {
-		ui.Button(c.Key(name), "Open fixture "+name).OnClick(func() { open("sailry-go/" + name) })
+		ui.Button("Open fixture " + name).Key(name).OnClick(func() { open("sailry-go/" + name) })
 	}
 }

@@ -1,11 +1,10 @@
-//go:build !mygo1
-
 package conversation
 
 import (
 	"testing"
 	"time"
 
+	st "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
@@ -16,8 +15,8 @@ func TestTurnResultRendersAboveAssistantFooter(t *testing.T) {
 	sess := &Session{
 		RenderTurnResult: func(c *ui.Context, turnID string) {
 			if turnID == "turn-1" {
-				ui.Box(c.Key("card")).Padding(8).Children(func() {
-					ui.Text(c, "展示短片卡片")
+				ui.Box().Key("card").Style(st.Padding(8)).Children(func() {
+					ui.Text("展示短片卡片")
 				})
 			}
 		},
@@ -30,7 +29,8 @@ func TestTurnResultRendersAboveAssistantFooter(t *testing.T) {
 			Blocks: []Block{{Text: "已生成 4 秒产品推进展示短片。"}},
 		},
 	}
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		theme.Apply(c, "", theme.Light)
 		s.turn(c, "sess-1", 0, &turn, 1, sess, still{})
 	}, 720, 560)
@@ -53,7 +53,7 @@ func TestTurnResultFallbackOnInputOnlyTurn(t *testing.T) {
 	sess := &Session{
 		RenderTurnResult: func(c *ui.Context, turnID string) {
 			if turnID == "turn-input-only" {
-				ui.Text(c, "仅输入回合卡片")
+				ui.Text("仅输入回合卡片")
 			}
 		},
 	}
@@ -62,7 +62,8 @@ func TestTurnResultFallbackOnInputOnlyTurn(t *testing.T) {
 		User:      "用户输入",
 		InputOnly: true,
 	}
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		theme.Apply(c, "", theme.Light)
 		s.turn(c, "sess-1", 0, &turn, 1, sess, still{})
 	}, 720, 420)
@@ -76,18 +77,17 @@ func TestTurnResultFallbackOnInputOnlyTurn(t *testing.T) {
 
 func TestLiveResultKeepsCompletedReplySpacing(t *testing.T) {
 	s := New()
-	sess := &Session{RenderTurnResult: func(c *ui.Context, id string) { ui.Text(c, "Result") }}
+	sess := &Session{RenderTurnResult: func(c *ui.Context, id string) { ui.Text("Result") }}
 	turn := Turn{ID: "t", User: "Request", Reply: Reply{Status: Running, Phase: Generating, Blocks: []Block{{Text: "Answer"}}}}
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		theme.Apply(c, "", theme.Dark)
-		s.turn(c, "session", 0, &turn, 1, sess, still{})
+		View(c, s, "session", []Turn{turn}, sess, still{})
 	}, 720, 560)
 	gap := func() float32 {
 		tt.Frame()
 		answerText := "Answer"
-		if turn.Reply.Status.Active() {
-			answerText = "Ans"
-		}
+
 		reply, a := tt.Find(answerText)
 		result, b := tt.Find("Result")
 		if !a || !b {
@@ -97,6 +97,7 @@ func TestLiveResultKeepsCompletedReplySpacing(t *testing.T) {
 	}
 	live := gap()
 	turn.Reply.Status = Completed
+	s.UpdateSession("session", []Turn{turn}, sess, still{})
 	if done := gap(); live != done || live > workGap {
 		t.Fatalf("live gap %v, completed %v", live, done)
 	}
@@ -104,11 +105,12 @@ func TestLiveResultKeepsCompletedReplySpacing(t *testing.T) {
 
 func TestTurnResultOutsideWorkDisclosure(t *testing.T) {
 	s := New()
-	sess := &Session{RenderTurnResult: func(c *ui.Context, id string) { ui.Text(c, "Result") }}
+	sess := &Session{RenderTurnResult: func(c *ui.Context, id string) { ui.Text("Result") }}
 	turn := Turn{ID: "t", User: "Request", Reply: Reply{Status: Running, Phase: WaitingChildren, Waiting: 1, Blocks: []Block{{Kind: ReasoningBlock, Text: "Intermediate reasoning"}, {Kind: TextBlock, Text: "Answer"}}}}
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		theme.Apply(c, "", theme.Dark)
-		s.turn(c, "session", 0, &turn, 1, sess, still{})
+		View(c, s, "session", []Turn{turn}, sess, still{})
 	}, 720, 560)
 	tt.SetLocale("en")
 	tt.Frame()
@@ -133,10 +135,11 @@ func TestPhaseOutsideTimedDisclosure(t *testing.T) {
 			Status: Running, Phase: Compacting, Elapsed: 110 * time.Second, PhaseElapsed: 92 * time.Second,
 			Blocks: []Block{{Kind: ReasoningBlock, Text: "Intermediate reasoning"}, {Kind: TextBlock, Text: "Answer"}},
 		}}
-		sess := &Session{RenderTurnResult: func(c *ui.Context, id string) { ui.Text(c, "Result") }}
-		tt := ui.NewTester(func(c *ui.Context) {
+		sess := &Session{RenderTurnResult: func(c *ui.Context, id string) { ui.Text("Result") }}
+		tt := ui.NewTester(func() {
+			c := ui.Current()
 			theme.Apply(c, "", theme.Dark)
-			s.turn(c, "session", 0, &turn, 1, sess, still{})
+			View(c, s, "session", []Turn{turn}, sess, still{})
 		}, 360, 420)
 		tt.SetLocale(locale)
 		for _, open := range []bool{true, false, true} {
@@ -162,6 +165,7 @@ func TestPhaseOutsideTimedDisclosure(t *testing.T) {
 			}
 		}
 		turn.Reply.Phase = WaitingController
+		s.UpdateSession("session", []Turn{turn}, sess, still{})
 		tt.Frame()
 		phase, p := tt.Find(i18n.In(locale, "turn_waiting_controller"))
 		header, h := tt.Find(i18n.In(locale, "chat_running"))
@@ -169,6 +173,7 @@ func TestPhaseOutsideTimedDisclosure(t *testing.T) {
 			t.Fatal(tt.Texts())
 		}
 		turn.Reply.Status, turn.Reply.Phase = Completed, Compacting
+		s.UpdateSession("session", []Turn{turn}, sess, still{})
 		tt.Frame()
 		if tt.HasText(i18n.In(locale, "turn_compacting") + " " + Elapsed(turn.Reply.PhaseElapsed)) {
 			t.Fatal(tt.Texts())
@@ -182,9 +187,10 @@ func TestWaitingChildrenBelowTimedStatusWithoutAnswer(t *testing.T) {
 		turn := Turn{ID: "t", User: "Request", Reply: Reply{
 			Status: Running, Phase: WaitingChildren, Waiting: waiting, Elapsed: 9*time.Minute + 6*time.Second,
 		}}
-		tt := ui.NewTester(func(c *ui.Context) {
+		tt := ui.NewTester(func() {
+			c := ui.Current()
 			theme.Apply(c, "", theme.Dark)
-			s.turn(c, "session", 0, &turn, 1, &Session{}, still{})
+			View(c, s, "session", []Turn{turn}, &Session{}, still{})
 		}, 720, 300)
 		tt.SetLocale("en")
 		tt.Frame()
@@ -207,9 +213,10 @@ func TestModelPhaseBelowStatus(t *testing.T) {
 	for _, phase := range []Phase{PhaseNone, Thinking, AwaitingResponse, Generating} {
 		s := New()
 		turn := Turn{ID: "t", User: "Request", Reply: Reply{Status: Running, Phase: phase, Elapsed: 5 * time.Second}}
-		tt := ui.NewTester(func(c *ui.Context) {
+		tt := ui.NewTester(func() {
+			c := ui.Current()
 			theme.Apply(c, "", theme.Dark)
-			s.turn(c, "session", 0, &turn, 1, &Session{}, still{})
+			View(c, s, "session", []Turn{turn}, &Session{}, still{})
 		}, 720, 300)
 		tt.SetLocale("zh-CN")
 		tt.Frame()
@@ -227,6 +234,7 @@ func TestModelPhaseBelowStatus(t *testing.T) {
 			t.Fatalf("phase %v: header %v, elapsed %v, activity %v: %v", phase, header, elapsed, activity, tt.Texts())
 		}
 		turn.Reply.Blocks = []Block{{Kind: TextBlock, Text: "Earlier"}}
+		s.UpdateSession("session", []Turn{turn}, &Session{}, still{})
 		tt.Frame()
 		answer, ok := tt.Find("Earlier")
 		if !ok {

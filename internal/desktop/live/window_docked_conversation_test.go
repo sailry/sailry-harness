@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package live
 
 import (
@@ -209,15 +207,18 @@ func TestWindowConversationWorkspaceProjectNavigation(t *testing.T) {
 			comp.Draft = "Unsent draft"
 			tester := uitest.Fast(func(c *ui.Context) {
 				theme.Apply(c, "", theme.Light)
-				mounted.render(c)
+				key := ui.NewSignal(mounted.currentSurface())
+				ui.OnCleanup(r.delivery.bind(c.Post, func(map[string]struct{}) { key.Set(mounted.currentSurface()) }))
+				ui.DynamicOn(key.Get, func(dockedSurfaceKey) { mounted.render(c) })
 			}, 560, 740, "en")
+			defer tester.Close()
 			tester.Frame()
 			if !tester.HasText(i18n.In("en", "welcome_title")) {
 				t.Fatalf("no native welcome for %s: %v", scope.name, tester.Texts())
 			}
 			checkPicker := func(option string) {
 				t.Helper()
-				_, found := tester.Access("Captured project")
+				_, found := tester.AccessNamed("Captured project")
 				if found != (scope.name != "global") {
 					t.Fatalf("picker present = %v for %s: %v", found, scope.name, tester.Texts())
 				}
@@ -237,6 +238,8 @@ func TestWindowConversationWorkspaceProjectNavigation(t *testing.T) {
 			if !mounted.focusSession(session) {
 				t.Fatal("fixture session did not become active")
 			}
+			tester.Frame()
+			// The newly mounted dock measures its sheet before placing it.
 			tester.Frame()
 			if tester.HasText(i18n.In("en", "welcome_title")) {
 				t.Fatal("history still rendered the welcome surface")
@@ -342,9 +345,11 @@ func TestDockedConnectionResourceDraftDoesNotBorrowLocalProject(t *testing.T) {
 
 	// Render through scopedConversation (the exact path that previously
 	// auto-populated comp.Project with the most recent local project).
-	tester := ui.NewTester(func(c *ui.Context) {
+	tester := ui.NewTester(func() {
+		c := ui.Current()
 		_, _ = r.scopedConversation(c, mounted.draft, comp, nil, protocol.RoleID{}, false, false, false)
 	}, 400, 300)
+	defer tester.Close()
 	tester.Frame()
 	if comp.Project != "" || comp.Worktree != "" {
 		t.Fatalf("docked connection draft borrowed local project/worktree: project=%q worktree=%q", comp.Project, comp.Worktree)

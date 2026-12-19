@@ -1,23 +1,20 @@
-//go:build !mygo1
-
 package shell
 
-import (
-	"github.com/egoist/mygo/ui"
-)
+import "github.com/egoist/mygo/ui"
 
-// viewZoomShortcuts runs the zoom's keys as the window's (shortcuts): a
-// focused element that takes one, such as the image viewer, keeps it, and
-// a modal dialog holds them. A held key steps once.
+// These keys are fixed. A focused viewer or a modal takes them before the window.
 func (a *App) viewZoomShortcuts(c *ui.Context) {
-	for _, s := range viewZoomKeys {
-		if c.Shortcut(s.Mods, s.Key) && !c.ShortcutRepeated() {
-			// A visible 0 badge takes precedence over a quick zoom reset.
-			if s.ID == ViewZoomReset && a.railHints[9] != "" {
-				a.openRailPosition(c, 9)
-				continue
+	for _, key := range viewZoomKeys {
+		ui.Shortcut(key.Mods, key.Key, func() {
+			if c.ShortcutRepeated() || a.Settings.Keys.Recording() {
+				return
 			}
-			a.runViewZoom(s.ID)
-		}
+			if key.ID == ViewZoomReset && a.railHints[9] != "" {
+				a.openRailPosition(c, 9)
+			} else {
+				a.runViewZoom(key.ID)
+			}
+			a.Notify()
+		})
 	}
 }

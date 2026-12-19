@@ -1,11 +1,10 @@
-//go:build !mygo1
-
 package conversation
 
 import (
 	"strings"
 	"time"
 
+	st "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/icons"
@@ -41,15 +40,15 @@ func (s *State) WelcomeCardAt(c *ui.Context, slot int) WelcomeCard {
 type mode struct {
 	key, title, detail, prompt string
 	icon                       *ui.SVG
-	color                      func(*theme.Palette) ui.Color
+	color                      func(*theme.Palette) st.Color
 }
 
 var modes = []mode{
-	{"explore", "welcome_explore", "welcome_explore_detail", "welcome_explore_prompt", icons.Search, func(p *theme.Palette) ui.Color { return p.MutedForeground }},
-	{"build", "welcome_build", "welcome_build_detail", "welcome_build_prompt", icons.Terminal, func(p *theme.Palette) ui.Color { return p.MutedForeground }},
-	{"review", "welcome_review", "welcome_review_detail", "welcome_review_prompt", icons.Eye, func(p *theme.Palette) ui.Color { return p.MutedForeground }},
-	{"plan", "welcome_plan", "welcome_plan_detail", "welcome_plan_prompt", icons.List, func(p *theme.Palette) ui.Color { return p.MutedForeground }},
-	{"fix", "welcome_fix", "welcome_fix_detail", "welcome_fix_prompt", icons.CircleAlert, func(p *theme.Palette) ui.Color { return p.MutedForeground }},
+	{"explore", "welcome_explore", "welcome_explore_detail", "welcome_explore_prompt", icons.Search, func(p *theme.Palette) st.Color { return p.MutedForeground }},
+	{"build", "welcome_build", "welcome_build_detail", "welcome_build_prompt", icons.Terminal, func(p *theme.Palette) st.Color { return p.MutedForeground }},
+	{"review", "welcome_review", "welcome_review_detail", "welcome_review_prompt", icons.Eye, func(p *theme.Palette) st.Color { return p.MutedForeground }},
+	{"plan", "welcome_plan", "welcome_plan_detail", "welcome_plan_prompt", icons.List, func(p *theme.Palette) st.Color { return p.MutedForeground }},
+	{"fix", "welcome_fix", "welcome_fix_detail", "welcome_fix_prompt", icons.CircleAlert, func(p *theme.Palette) st.Color { return p.MutedForeground }},
 }
 
 // WelcomeShortcut is a mode shortcut over the welcome page's composer: its
@@ -142,15 +141,20 @@ func WelcomeIdentity(c *ui.Context, s *State, composer func(), name string, avat
 	if len(description) > 0 {
 		desc = strings.TrimSpace(description[0])
 	}
-	scroll := ui.Scroll(c.Key("welcome")).Grow(1)
-	width := min(scroll.LayoutBounds().W, theme.ContentWidth)
-	if width <= 0 {
-		width = theme.ContentWidth
+	scroll := ui.ScrollView().Key("welcome").Style(st.Grow(1))
+	size := scroll.Size()
+	width := func() float32 {
+		w := size.Get().Width
+		if w <= 0 {
+			return theme.ContentWidth
+		}
+		return min(w, theme.ContentWidth)
 	}
-	compact := width < 320
-	padding := float32(24)
-	if compact {
-		padding = 8
+	padding := func() float32 {
+		if width() < 320 {
+			return 8
+		}
+		return 24
 	}
 	scroll.Children(func() {
 		// At least the scroll's height (last frame's), so the page centers
@@ -159,27 +163,25 @@ func WelcomeIdentity(c *ui.Context, s *State, composer func(), name string, avat
 		// On its first frame the scroll has no height yet: the page stays
 		// hidden for that frame and draws centered on the next, rather than
 		// showing at the top and jumping down.
-		h := scroll.LayoutBounds().H
-		page := ui.Column(c).FillWidth().MinHeight(h).MaxWidth(theme.ContentWidth).Margin(0, ui.Auto)
-		if h <= 0 {
-			page.Opacity(0)
-			c.Invalidate()
-		}
-		page.Padding(48, 0).Justify(ui.Center).Children(func() {
-			ui.Column(c.Key("hero")).FillWidth().PaddingX(padding).Margin(0, 0, welcomeLead, 0).Gap(10).AlignItems(ui.Center).Children(func() {
+		page := ui.Column().Style(st.Width(st.Fill), st.MinHeight(func() float32 { return size.Get().Height }), st.MaxWidth(theme.ContentWidth), st.Margin(0, st.AutoMargin))
+		page.Style(st.Opacity(func() float32 {
+			if size.Get().Height <= 0 {
+				return 0
+			}
+			return 1
+		}), st.Padding(48, 0), st.Justify(st.Center)).Children(func() {
+			ui.Column().Key("hero").Style(st.Width(st.Fill), st.PaddingX(padding), st.Margin(0, 0, welcomeLead, 0), st.Gap(10)).Style(st.Align(st.Center)).Children(func() {
 				if name != "" {
-					agentHero(c, name, desc, avatar, compact, width-2*padding)
+					ui.DynamicOn(width, func(w float32) { agentHero(c, name, desc, avatar, w < 320, w-2*padding()) })
 					return
 				}
 				kit.Banner(c, "hero.new_session")
 				welcomeMark(c, s)
-				ui.Text(c, i18n.T(c, "welcome_title")).FontSize(welcomeTitle).LineHeight(1.25).
-					TextAlign(ui.Center).FillWidth()
-				ui.Text(c, i18n.T(c, "welcome_subtitle")).FontSize(kit.RowFont).TextColor(theme.Of(c).MutedForeground).
-					TextAlign(ui.Center).FillWidth()
+				ui.Text(i18n.T(c, "welcome_title")).Style(st.FontSize(welcomeTitle), st.LineHeight(1.25), st.TextAlign(st.Center), st.Width(st.Fill))
+				ui.Text(i18n.T(c, "welcome_subtitle")).Style(st.FontSize(kit.RowFont), st.TextColor(theme.Of(c).MutedForeground), st.TextAlign(st.Center), st.Width(st.Fill))
 			})
 			if nearInput {
-				ui.Column(c.Key("composer-near")).FillWidth().Margin(-nearInputPull, 0, 0, 0).Children(composer)
+				ui.Column().Key("composer-near").Style(st.Width(st.Fill), st.Margin(-nearInputPull, 0, 0, 0)).Children(composer)
 			} else {
 				composer()
 			}
@@ -194,13 +196,13 @@ func WelcomeIdentity(c *ui.Context, s *State, composer func(), name string, avat
 // it has one, else the product's (State.Logo).
 func welcomeMark(c *ui.Context, s *State) {
 	if theme.Of(c).Variant.Asset("brand") != nil {
-		ui.Box(c.Key("mark")).Margin(0, 0, 14, 0).Children(func() { kit.Brand(c, welcomeLogo) })
+		ui.Box().Key("mark").Style(st.Margin(0, 0, 14, 0)).Children(func() { kit.Brand(c, welcomeLogo) })
 		return
 	}
 	if s.Logo == nil {
 		return
 	}
-	ui.Image(c.Key("mark"), s.Logo).Size(welcomeLogo, welcomeLogo).Fit(ui.Contain).Shrink(0).Margin(0, 0, 14, 0)
+	ui.Image(s.Logo).Fit(ui.Contain).Key("mark").Style(st.Size(welcomeLogo), st.Shrink(0), st.Margin(0, 0, 14, 0))
 }
 
 // recentSessions lists the sessions to resume under the composer, two a
@@ -212,14 +214,14 @@ func recentSessions(c *ui.Context, s *State) {
 		return
 	}
 	recent := s.Recent[:min(len(s.Recent), recentShown)]
-	ui.Column(c.Key("recent")).FillWidth().MinWidth(0).PaddingX(welcomeInset).Margin(recentGap, 0, 0, 0).Gap(recentRowGap).Children(func() {
+	ui.Column().Key("recent").Style(st.Width(st.Fill), st.MinWidth(0), st.PaddingX(welcomeInset), st.Margin(recentGap, 0, 0, 0)).Style(st.Gap(recentRowGap)).Children(func() {
 		for i := 0; i < len(recent); i += 2 {
-			ui.Row(c.Key(i)).FillWidth().MinWidth(0).Gap(recentColGap).Children(func() {
+			ui.Row().Key(i).Style(st.Width(st.Fill), st.MinWidth(0), st.Gap(recentColGap)).Children(func() {
 				for _, r := range recent[i:min(i+2, len(recent))] {
 					recentRow(c, s, r)
 				}
 				if i+1 >= len(recent) {
-					ui.Box(c.Key("pad")).Grow(1).Shrink(1).Basis(0).MinWidth(0)
+					ui.Box().Key("pad").Style(st.Grow(1), st.Shrink(1), st.Basis(0), st.MinWidth(0))
 				}
 			})
 		}
@@ -228,33 +230,30 @@ func recentSessions(c *ui.Context, s *State) {
 
 func recentRow(c *ui.Context, s *State, r RecentSession) {
 	p := theme.Of(c)
-	b := ui.ButtonBase(c.Key("session-"+r.Node+"/"+r.ID)).Label(r.Title).Grow(1).Shrink(1).Basis(0).MinWidth(0).
-		Padding(recentRowPadY, 16, recentRowPadY, 14).Gap(12).Radius(12).AlignItems(ui.Center).Cursor(ui.CursorPointer)
-	if b.Hovered() || b.Pressed() {
-		b.Background(p.Hover)
-	}
+	b := ui.ButtonBase().Key("session-"+r.Node+"/"+r.ID).Label(r.Title).Style(st.Grow(1), st.Shrink(1), st.Basis(0), st.MinWidth(0)).Style(st.Padding(recentRowPadY, 16, recentRowPadY, 14), st.Gap(12), st.Radius(12), st.Align(st.Center)).Style(st.Cursor(st.CursorPointer))
+	b.Style(st.Hover(st.Background(p.Hover)), st.Pressed(st.Background(p.Hover)))
 	b.Children(func() {
 		tint := kit.ProjectColor(c, r.Color)
-		ui.Box(c.Key("glyph")).Size(recentAvatar, recentAvatar).Shrink(0).Radius(9).Background(tint.Alpha(0.16)).Center().Children(func() {
+		ui.Box().Key("glyph").Style(st.Size(recentAvatar), st.Shrink(0), st.Radius(9), st.Background(tint.Alpha(0.16))).Style(st.Align(st.Center), st.Justify(st.Center)).Children(func() {
 			if r.Icon == "" {
-				ui.Icon(c, icons.Chat).FontSize(16).TextColor(tint)
+				ui.Icon(icons.Chat).Style(st.FontSize(16), st.TextColor(tint))
 			} else {
 				kit.ProjectGlyph(c, r.Icon, r.Color, 16)
 			}
 			if r.Running {
-				ui.Box(c.Key("live")).Absolute().Right(-2).Bottom(-2).Size(10, 10).Radius(5).Background(p.Primary).Border(2, p.Background)
+				ui.Box().Key("live").Style(st.Position(st.Absolute), st.Right(-2), st.Bottom(-2), st.Size(10)).Style(st.Radius(5), st.Background(p.Primary), st.BorderWidth(2), st.BorderColor(p.Background))
 			}
 		})
-		ui.Column(c.Key("texts")).Grow(1).Shrink(1).MinWidth(0).Gap(kit.TitleGap).Children(func() {
-			ui.Text(c, r.Title).FontSize(kit.RowFont).SingleLine().Ellipsis("…").FillWidth().Shrink(1).MinWidth(0)
+		ui.Column().Key("texts").Style(st.Grow(1), st.Shrink(1), st.MinWidth(0), st.Gap(kit.TitleGap)).Children(func() {
+			ui.Text(r.Title).Style(st.FontSize(kit.RowFont), st.SingleLine(true), st.Ellipsis("…"), st.Width(st.Fill)).Style(st.Shrink(1), st.MinWidth(0))
 			if r.Place != "" {
-				ui.Text(c, r.Place).FontSize(kit.CaptionFont).TextColor(p.Description()).SingleLine().Ellipsis("…").FillWidth().Shrink(1).MinWidth(0)
+				ui.Text(r.Place).Style(st.FontSize(kit.CaptionFont), st.TextColor(p.Description()), st.SingleLine(true), st.Ellipsis("…")).Style(st.Width(st.Fill), st.Shrink(1), st.MinWidth(0))
 			}
 		})
 		if r.Running {
-			ui.Text(c.Key("when"), i18n.T(c, "chat_running")).FontSize(kit.CaptionFont).TextColor(p.Primary).Shrink(0)
+			ui.Text(i18n.T(c, "chat_running")).Key("when").Style(st.FontSize(kit.CaptionFont), st.TextColor(p.Primary), st.Shrink(0))
 		} else if !r.Updated.IsZero() {
-			ui.Text(c.Key("when"), i18n.Ago(c, r.Updated, c.Now())).FontSize(kit.CaptionFont).TextColor(p.Description()).Shrink(0)
+			ui.Text(i18n.Ago(c, r.Updated, c.Now())).Key("when").Style(st.FontSize(kit.CaptionFont), st.TextColor(p.Description()), st.Shrink(0))
 		}
 	}).OnClick(func() { s.OpenRecent(r) })
 }
@@ -267,18 +266,13 @@ func agentHero(c *ui.Context, name, description string, avatar func(*ui.Context,
 	if compact {
 		size, picture = 18, 60
 	}
-	ui.Column(c.Key("agent")).MaxWidth(max(room, 0)).Gap(8).Padding(4, 0).AlignItems(ui.Center).Children(func() {
+	ui.Column().Key("agent").Style(st.MaxWidth(max(room, 0)), st.Gap(8), st.Padding(4, 0)).Style(st.Align(st.Center)).Children(func() {
 		if avatar != nil {
-			ui.Box(c.Key("avatar")).Margin(0, 0, 6, 0).Children(func() { avatar(c, picture) })
+			ui.Box().Key("avatar").Style(st.Margin(0, 0, 6, 0)).Children(func() { avatar(c, picture) })
 		}
-		ui.Text(c, name).FontSize(size).MinWidth(0).TextAlign(ui.Center)
+		ui.Text(name).Style(st.FontSize(size), st.MinWidth(0), st.TextAlign(st.Center))
 		if description != "" {
-			ui.Text(c, description).
-				FontSize(kit.RowFont).
-				LineHeight(21.0 / 14).
-				TextColor(p.MutedForeground).
-				TextAlign(ui.Center).
-				MaxWidth(min(max(room, 0), 460))
+			ui.Text(description).Style(st.FontSize(kit.RowFont), st.LineHeight(21.0/14), st.TextColor(p.MutedForeground), st.TextAlign(st.Center)).Style(st.MaxWidth(min(max(room, 0), 460)))
 		}
 	})
 }

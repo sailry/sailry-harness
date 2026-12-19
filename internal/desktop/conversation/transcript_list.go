@@ -1,46 +1,175 @@
-//go:build !mygo1
-
 package conversation
 
 import (
 	"context"
+	"reflect"
+	"strings"
+	"time"
 
+	st "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
-// MyGo retains its last row frame in ListState. Keep it only while mounted.
-type transcriptList struct {
-	slotKey      string
-	layout       ui.ListState
-	listTheme    ui.Theme
-	scroll       ui.ScrollState
-	olderMarker  ui.Handle
-	olderTurn    string
-	olderVisible bool
-	olderRetry   bool
-	filling      bool
-	openingRead  bool
-	wasLoading   bool
-	row          func(int)
-	paint        func(*ui.Painter, ui.Rect)
-	jump         func()
-	input        func(ui.InputEvent) bool
-	nav          *navigation
-	frame        transcriptFrame
-	paintTop     float32
-	painted      transcriptAnchor
-	restoreRow   int
-	restoreInset float32
-	latest       context.CancelFunc
-	jumping      bool
-	mounted      bool
+// TranscriptPosition accepts explicit jumps before the slot is mounted. Once
+// mounted, the native list owns the viewport and all scrolling state.
+type TranscriptPosition struct {
+	list    *ui.ListElement[string, string]
+	Key     func(int) any
+	pending bool
+	row     int
+	align   st.Alignment
 }
 
-// MyGo keeps handle bindings until the window closes. Reuse only those
-// identities within this window, never the list, scroll offsets or callbacks.
-// A set becomes available after a full pass without its old transcript.
-type transcriptBindings struct {
-	layout, scroll, older ui.Handle
+func (p *TranscriptPosition) Visible() (int, int) {
+	if p.list == nil {
+		return 0, -1
+	}
+	first, end := p.list.Visible()
+	return first, end - 1
+}
+func (p *TranscriptPosition) AtEnd() bool { return p.list != nil && p.list.AtEnd() }
+func (p *TranscriptPosition) ScrollTo(i int, align st.Alignment) {
+	if p.list == nil {
+		p.pending, p.row, p.align = true, i, align
+		return
+	}
+	p.list.ScrollTo(i, align)
+}
+func (p *TranscriptPosition) ScrollToEnd() {
+	p.pending = false
+	if p.list != nil {
+		p.list.ScrollToEnd()
+	}
+}
+
+type sessionMount struct {
+	stream *mountedStream
+	transcriptFrame
+	slot     string
+	revision *ui.Signal[uint64]
+	rail     *ui.Signal[*transcriptList]
+}
+
+// A mounted streaming cell is independent of the row owner. In particular,
+// replacing an immutable projection or mutating the source block in place
+// must not discard selection, open tools or the Markdown parser on append.
+type mountedStream struct {
+	bound bool
+	row   int
+	shape streamShape
+	text  *ui.Signal[string]
+}
+
+// Keep the shape by value: the host may reuse the very same pointers and
+// backing arrays for a new projection. A simultaneous status, timer or
+// paging change must not disappear behind a text-only update.
+type streamShape struct {
+	prefix                                         uint64
+	id, user, source, speaker, role                string
+	blocks, waiting, older                         int
+	phase                                          Phase
+	status                                         RunStatus
+	elapsed, phaseElapsed                          time.Duration
+	controls                                       Controls
+	changes                                        *Changes
+	connection                                     Connection
+	loading, loadingOlder, failed, readonly, login bool
+}
+
+func (m *sessionMount) streamTail() (streamShape, string) {
+	if len(m.turns) == 0 || m.state.SearchOpenIn(m.id) {
+		return streamShape{}, ""
+	}
+	t := &m.turns[len(m.turns)-1]
+	r := &t.Reply
+	if !r.Status.Active() || len(r.Blocks) == 0 || len(r.Citations) > 0 || len(t.Segments) > 0 || t.Editing != nil || t.InputOnly {
+		return streamShape{}, ""
+	}
+	b := &r.Blocks[len(r.Blocks)-1]
+	if b.Kind != TextBlock || b.Text == "" {
+		return streamShape{}, ""
+	}
+	shape := streamShape{prefix: blocksSignature(r.Blocks[:len(r.Blocks)-1]), id: t.ID, user: t.User, controls: t.Controls, source: b.SourceTurn, speaker: b.Label, role: b.SpeakerRole, blocks: len(r.Blocks), waiting: r.Waiting, phase: r.Phase, status: r.Status, elapsed: r.Elapsed, phaseElapsed: r.PhaseElapsed, changes: r.Changes, login: r.LoginRecovery}
+	if s := m.session; s != nil {
+		shape.older, shape.connection = s.Older, s.Connection
+		shape.loading, shape.loadingOlder, shape.failed, shape.readonly = s.Loading, s.LoadingOlder, s.OlderFailed, s.ReadOnly
+	}
+	return shape, b.Text
+}
+
+func (m *sessionMount) appendText() bool {
+	v := m.stream
+	if v == nil || v.row != len(m.turns)-1 {
+		return false
+	}
+	shape, next := m.streamTail()
+	previous := v.text.Peek()
+	if shape != v.shape || len(next) <= len(previous) || !strings.HasPrefix(next, previous) {
+		return false
+	}
+	v.text.Set(next)
+	return true
+}
+
+func (m *sessionMount) notify() {
+	if !m.appendText() {
+		m.revision.Set(m.revision.Peek() + 1)
+	}
+}
+
+// NotifySession re-reads an in-place update on the UI thread. Only slots
+// displaying this canonical session receive the notification.
+func (s *State) NotifySession(id string) {
+	for m := range s.mounts {
+		if m.id == id {
+			m.notify()
+		}
+	}
+}
+
+// UpdateSession replaces only the ordinary View or Docked projection.
+func (s *State) UpdateSession(id string, turns []Turn, sess *Session, actions Actions) {
+	s.UpdateSlot(id, id, turns, sess, actions)
+}
+
+// UpdateSlot replaces the projection of one DockedSlot on the UI thread.
+// As in DockedSlot, an empty slot means id. Ignore late updates after the
+// slot closed or switched to another session, including while loading.
+func (s *State) UpdateSlot(slot, id string, turns []Turn, sess *Session, actions Actions) {
+	if slot == "" {
+		slot = id
+	}
+	for m := range s.mounts {
+		if m.slot != slot || m.id != id {
+			continue
+		}
+		// A text-only append cannot rebind previously mounted callbacks.
+		if m.session != sess || !reflect.ValueOf(actions).Comparable() || m.actions != actions {
+			m.stream = nil
+		}
+		m.turns, m.session, m.actions = turns, sess, actions
+		if l := s.lists[slot]; l != nil && l.mount == m {
+			l.frame = m.transcriptFrame
+		}
+		m.notify()
+	}
+}
+
+type transcriptList struct {
+	slotKey                                                    string
+	layout                                                     TranscriptPosition
+	scroll                                                     *ui.ScrollState
+	olderMarker                                                ui.Element
+	olderTurn                                                  string
+	olderVisible, olderRetry, filling, openingRead, wasLoading bool
+	nav                                                        *navigation
+	frame                                                      transcriptFrame
+	mount                                                      *sessionMount
+	painted                                                    transcriptAnchor
+	restoreRow                                                 int
+	restoreInset                                               float32
+	latest                                                     context.CancelFunc
+	jumping                                                    bool
 }
 
 type transcriptAnchor struct {
@@ -59,13 +188,13 @@ type transcriptFrame struct {
 	turns   []Turn
 	session *Session
 	actions Actions
-	theme   *ui.Theme
-	aside   float32
+
+	aside float32
 }
 
 // List returns a mounted layout, or prepares one for an explicit scroll
 // request before the conversation is shown.
-func (s *State) List(id string) *ui.ListState {
+func (s *State) List(id string) *TranscriptPosition {
 	l := s.listOf(id)
 	l.cancelLatest()
 	delete(s.anchors, id)
@@ -85,72 +214,46 @@ func (s *State) listOf(slot string) *transcriptList {
 	if l := s.lists[slot]; l != nil {
 		return l
 	}
-	l := &transcriptList{slotKey: slot}
-	if n := len(s.spareBindings); n > 0 {
-		b := s.spareBindings[n-1]
-		s.spareBindings[n-1] = transcriptBindings{}
-		s.spareBindings = s.spareBindings[:n-1]
-		l.layout.Handle, l.scroll.Handle, l.olderMarker = b.layout, b.scroll, b.older
-	}
-	l.layout.FollowEnd, l.layout.Key = true, l.key
-	l.row, l.paint = l.buildRow, l.beginPaint
-	l.jump, l.input = l.jumpToLatest, l.handleInput
+	l := &transcriptList{slotKey: slot, scroll: ui.NewScrollState()}
+	l.layout.Key = l.key
 	s.lists[slot] = l
 	return l
 }
 
-func (s *State) bindTranscript(c *ui.Context, slot, id string, turns []Turn, sess *Session, actions Actions) *transcriptList {
-	l := s.listOf(slot)
-	l.slotKey = slot
-	if l.frame.state == nil {
-		s.boundLists = append(s.boundLists, l)
+// FinishFrame clears an unconsumed navigation target. List lifetime is
+// governed by the native owner, not by the number of window frames.
+func (s *State) FinishFrame() { s.navigated = nil }
+
+func (s *State) bindTranscript(m *sessionMount) *transcriptList {
+	// A replacement branch may mount before its predecessor is disposed.
+	if prior := s.lists[m.slot]; prior != nil && prior.mount != nil {
+		s.releaseTranscript(prior, true)
 	}
-	l.frame = transcriptFrame{state: s, c: c, id: id, turns: turns, session: sess, actions: actions, aside: s.Aside}
-	l.mounted = true
-	if slot == id {
+	l := s.listOf(m.slot)
+	l.frame, l.mount = m.transcriptFrame, m
+	if m.slot == m.id {
 		s.restoreTranscript(l)
 	}
+	ui.OnCleanup(func() {
+		stillMounted := false
+		for _, other := range s.lists {
+			if other != l && other.frame.id == m.id {
+				stillMounted = true
+				break
+			}
+		}
+		if s.lists[m.slot] == l {
+			s.releaseTranscript(l, stillMounted)
+		}
+		l.layout, l.frame, l.mount, l.olderMarker, l.scroll = TranscriptPosition{}, transcriptFrame{}, nil, ui.Element{}, nil
+		if l.nav != nil {
+			l.nav.c, l.nav.transcript = nil, nil
+		}
+		if m.rail.Peek() == l {
+			m.rail.Set(nil)
+		}
+	})
 	return l
-}
-
-// FinishFrame releases lists and rails left out of this pass. Call it after
-// building every pane and overlay. Mounted lists can build more rows in layout.
-func (s *State) FinishFrame() {
-	s.navigated = nil
-	bound := s.boundLists[:0]
-	mountedSessions := make(map[string]bool)
-	for _, l := range s.boundLists {
-		if l.mounted && l.frame.id != "" {
-			mountedSessions[l.frame.id] = true
-		}
-	}
-	for _, l := range s.boundLists {
-		if u := l.nav; u != nil {
-			if !u.mounted {
-				u.c, u.transcript = nil, nil
-			}
-			u.mounted = false
-		}
-		if l.mounted {
-			l.mounted = false
-			bound = append(bound, l)
-		} else {
-			s.releaseTranscript(l, mountedSessions[l.frame.id])
-			l.frame = transcriptFrame{}
-			b := transcriptBindings{l.layout.Handle, l.scroll.Handle, l.olderMarker}
-			if b != (transcriptBindings{}) {
-				b.layout.CancelFocus()
-				b.scroll.CancelFocus()
-				b.older.CancelFocus()
-				s.spareBindings = append(s.spareBindings, b)
-			}
-			l.olderMarker, l.olderTurn = ui.Handle{}, ""
-			l.olderVisible, l.olderRetry = false, false
-			l.layout, l.scroll = ui.ListState{}, ui.ScrollState{}
-		}
-	}
-	clear(s.boundLists[len(bound):])
-	s.boundLists = bound
 }
 
 func (s *State) releaseTranscript(l *transcriptList, sessionStillMounted bool) {
@@ -177,13 +280,13 @@ func (s *State) releaseTranscript(l *transcriptList, sessionStillMounted bool) {
 		}
 	}
 	delete(s.lists, slot)
-	delete(s.docks, slot)
-	delete(s.presses, slot)
+
 	delete(s.area, slot)
 	delete(s.built, slot)
 	if sessionStillMounted {
 		return
 	}
+	delete(s.anchorsMD, id)
 	delete(s.views, id)
 	delete(s.toolCards, id)
 	s.CloseSearchIn(id)
@@ -222,12 +325,13 @@ func (l *transcriptList) jumpToLatest() {
 	}
 }
 
-func (l *transcriptList) handleInput(ev ui.InputEvent) bool {
-	if ev.Kind == ui.InputScroll && ev.DY < 0 && !ev.Momentum && ev.Mods&(ui.Ctrl|ui.Shift) == 0 {
+func (l *transcriptList) handleInput(ev ui.ScrollEvent) bool {
+	if ev.DY < 0 && !ev.Momentum && ev.Mods&(ui.Ctrl|ui.Shift) == 0 {
 		l.cancelLatest()
 		if sess := l.frame.session; l.olderVisible && sess != nil && sess.OlderFailed && !sess.LoadingOlder {
 			l.olderRetry = true
-			l.frame.c.Invalidate()
+			l.wasLoading = false
+			l.checkOlder()
 		}
 	}
 	return false
@@ -275,7 +379,7 @@ func (s *State) restoreTranscript(l *transcriptList) {
 		}
 	}
 	if row < len(f.turns) {
-		l.layout.ScrollTo(row, ui.Start)
+		l.layout.ScrollTo(row, st.Start)
 		l.restoreRow, l.restoreInset = row, place.inset
 		delete(s.anchors, f.id)
 		return
@@ -286,27 +390,11 @@ func (s *State) restoreTranscript(l *transcriptList) {
 	}
 }
 
-func (l *transcriptList) beginPaint(_ *ui.Painter, rect ui.Rect) {
-	l.paintTop = rect.Y
-	// Transfer the temporary content shift to the list's pixel offset for
-	// the next layout. The row and its neighbours stay in the same place.
-	if l.restoreInset > 0 {
-		if first, _ := l.layout.Visible(); first > l.restoreRow {
-			// Reflow or a collapsed reply can make the old offset fall
-			// outside the row. Keep the saved turn in view in that case.
-			l.layout.ScrollTo(l.restoreRow, ui.Start)
-		} else {
-			l.scroll.Y = min(l.scroll.Y+l.restoreInset, l.scroll.MaxY)
-		}
-		l.restoreInset = 0
-		l.frame.c.Invalidate()
-	}
-}
-
 func (l *transcriptList) paintRow(turn string, rect ui.Rect) {
-	// MyGo exposes scrolling in pixels and scrolling to a row separately.
-	// Measure the row's inset here, after the virtual list has laid it out.
-	inset := l.paintTop - rect.Y
+	if l.layout.list == nil {
+		return
+	}
+	inset := l.layout.list.Bounds().Y - rect.Y
 	if inset >= -0.5 && inset < rect.H {
 		l.painted = transcriptAnchor{turn: turn, inset: max(0, inset)}
 	}
@@ -319,54 +407,129 @@ func (l *transcriptList) key(i int) any {
 	return i
 }
 
-// MyGo seeds unknown list rows with theme.Space(8), normally just 32 DIP.
-// A transcript row contains an entire exchange. Scope a larger estimate to
-// the list shell only. Actual row heights are still measured, and MyGo builds
-// any missing rows during layout, including on the first paint after a jump.
-func (l *transcriptList) view(c *ui.Context, n int) ui.Element {
-	l.frame.theme = c.Theme()
-	l.listTheme = *l.frame.theme
-	const estimatedTurnHeight = 384
-	l.listTheme.Spacing = estimatedTurnHeight / 8
-	var list ui.Element
-	ui.Themed(c, &l.listTheme).Background(ui.Transparent).Fill().Children(func() {
-		list = ui.List(c, &l.layout, n, l.row)
-	})
-	return list
+// Keep parsing, streaming and open detail state only for the lifetime of
+// this slot's keyed virtual row.
+type turnCache struct {
+	details  map[string]*toolRead
+	stream   *mountedStream
+	parts    map[string]*replyPartitionCache
+	previews map[string]*streamPreview
 }
 
-func (l *transcriptList) buildRow(i int) {
-	// Restore the original metrics for both planned and late-built rows.
-	ui.Themed(l.frame.c, l.frame.theme).Background(ui.Transparent).FillWidth().Children(func() {
-		l.buildTurn(i)
-	})
+func (l *transcriptList) view() ui.Element {
+	m := l.mount
+	keys := func() []string {
+		m.revision.Get()
+		l.frame = m.transcriptFrame
+		ids := make([]string, len(m.turns))
+		for i := range m.turns {
+			ids[i] = m.turns[i].ID
+		}
+		return ids
+	}
+	list := ui.List(keys, func(id string) string { return id }, func(id string, row ui.ListRow) {
+		cache := turnCache{parts: make(map[string]*replyPartitionCache), previews: make(map[string]*streamPreview)}
+		type projection struct {
+			revision uint64
+			index    int
+		}
+		ui.DynamicOn(func() projection {
+			revision, i := m.revision.Get(), row.Index()
+			// The projection can be newer than ListRow.Index while a page
+			// is prepended. Avoid mounting a transient empty row and tearing
+			// down open details before the list publishes the new index.
+			if i < 0 || i >= len(m.turns) || m.turns[i].ID != id {
+				i = -1
+				for j := range m.turns {
+					if m.turns[j].ID == id {
+						i = j
+						break
+					}
+				}
+			}
+			return projection{revision, i}
+		}, func(v projection) {
+			i := v.index
+			if i < 0 {
+				return
+			}
+			s := m.state
+			previous := s.cache
+			s.cache = &cache
+			defer func() { s.cache = previous }()
+			m.withSession(func() {
+				t := m.turns[i]
+				cache.stream = nil
+				if i == len(m.turns)-1 {
+					if shape, src := m.streamTail(); src != "" {
+						v := &mountedStream{row: i, shape: shape, text: ui.NewSignal(src)}
+						cache.stream = v
+						ui.OnCleanup(func() {
+							if m.stream == v {
+								m.stream = nil
+							}
+						})
+					}
+				}
+				turn := s.turn(m.c, m.id, i, &t, len(m.turns), m.session, m.actions)
+				ui.AfterFrame(func() {
+					if turn.Valid() {
+						l.paintRow(id, turn.Bounds())
+					}
+				})
+				if cache.stream != nil && cache.stream.bound {
+					m.stream = cache.stream
+				}
+			})
+		})
+	}).EstimatedRowHeight(384).RowStyle(st.Of(st.Padding(0), st.Gap(0), st.Align(st.Start))).FollowEnd().Role(ui.RoleLog)
+	l.layout.list = list
+	list.TrackScroll(l.scroll)
+	if l.layout.pending {
+		l.layout.pending = false
+		list.ScrollTo(l.layout.row, l.layout.align)
+	}
+	return list.Element
 }
 
-func (l *transcriptList) buildTurn(i int) {
+func (l *transcriptList) checkOlder() {
 	f := &l.frame
-	if i < 0 || i >= len(f.turns) {
+	sess := f.session
+	if sess == nil || sess.Older == 0 || len(f.turns) == 0 || l.layout.list == nil {
 		return
 	}
-	s := f.state
-	resolveImage, resolveVideo := s.resolveImage, s.resolveVideo
-	s.resolveImage, s.resolveVideo = nil, nil
-	if f.session != nil {
-		s.resolveImage, s.resolveVideo = f.session.ResolveImage, f.session.ResolveVideo
+	if sess.LoadingOlder || l.olderTurn != f.turns[0].ID {
+		l.openingRead = false
 	}
-	slot, session := s.renderSlot, s.renderSession
-	s.renderSlot = l.slotKey
-	if s.renderSlot == "" {
-		s.renderSlot = f.id
+	if l.olderTurn != f.turns[0].ID {
+		return
 	}
-	s.renderSession = f.id
-	defer func() {
-		s.renderSlot, s.renderSession, s.resolveImage, s.resolveVideo = slot, session, resolveImage, resolveVideo
-	}()
-	// Row actions can keep a turn, but must not keep the whole slice alive
-	// through a pointer into its backing array.
-	t := f.turns[i]
-	turn, n := t.ID, len(f.turns)
-	s.turn(f.c, f.id, i, &t, n, f.session, f.actions).DrawOver(func(_ *ui.Painter, rect ui.Rect) {
-		l.paintRow(turn, rect)
-	})
+	first, last := l.layout.Visible()
+	area := f.state.area[l.slotKey]
+	marker := l.olderMarker.Bounds()
+	if last < first || area.H <= 0 || first == 0 && marker.H <= 0 {
+		return
+	}
+	was := l.olderVisible
+	l.olderVisible = first == 0 && marker.Y < area.Y+area.H && marker.Y+marker.H > area.Y
+	if !l.olderVisible {
+		l.wasLoading = false
+	}
+	if l.filling && sess.OlderFailed {
+		l.filling = false
+		return
+	}
+	if l.filling && (sess.Connection != Connected || !l.olderVisible && !sess.LoadingOlder) {
+		l.filling = false
+	}
+	request := !sess.OlderFailed || !was || l.olderRetry
+	if l.filling {
+		request = !l.openingRead && !sess.OlderFailed
+	}
+	l.olderRetry = false
+	if l.olderVisible && !sess.LoadingOlder && request && !l.wasLoading {
+		l.openingRead = l.filling
+		l.wasLoading = true
+		f.actions.LoadOlder()
+	}
 }

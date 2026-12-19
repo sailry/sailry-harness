@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package live
 
 import (
@@ -10,6 +8,7 @@ import (
 	"strconv"
 	"unicode/utf8"
 
+	sty "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/client"
 	"github.com/sailry/sailry-harness/internal/desktop/composer"
@@ -120,7 +119,7 @@ func (state *pluginNativeState) setComposerOption(ctx context.Context, arguments
 		default:
 			return nil, pluginNativeFault(protocol.ErrorCodeInvalidRequest, "unknown composer option")
 		}
-		view.Invalidate()
+		state.runtime.localRuntime().App.Notify()
 		state.refreshComposer()
 		return state.composerValue(false)
 	})
@@ -202,7 +201,7 @@ func (state *pluginNativeState) revealComposerEntry(_ context.Context, arguments
 			Turn: -1, Target: target.Turn.String(), TurnSequence: sequence, Entry: target.Entry, Revision: history.Snapshot.Page.Revision,
 		}, func(index int, found bool) {
 			if found && state.native.Context.Err() == nil {
-				state.runtime.App.Messages.List(session).ScrollTo(index, ui.Center)
+				state.runtime.App.Messages.List(session).ScrollTo(index, sty.Center)
 			}
 		})
 		context.AfterFunc(state.native.Context, cancel)

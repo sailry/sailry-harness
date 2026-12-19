@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package live
 
 import (
@@ -8,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	sty "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/conversation"
 	desktopplugins "github.com/sailry/sailry-harness/internal/desktop/plugins"
@@ -25,7 +24,7 @@ func TestPluginHeaderKeepsTitleAndControlsDistinct(t *testing.T) {
 	info.Summary.Compatibility.Kind = "compatible"
 	snapshot := protocol.DefaultSnapshot()
 	snapshot.Node, snapshot.Plugins = protocol.NodeID{1}, []protocol.PluginSummary{info.Summary}
-	root := pluginViewFixture(t, &pluginViewTestNode{snapshot: snapshot})
+	root := pluginWindowFixture(t, &pluginViewTestNode{snapshot: snapshot})
 	scope := protocol.DefaultPluginContext()
 	scope.Package, scope.Surface.Kind = packageReference(info.Summary), "settings"
 	section := settings.Section("plugin:header-fixture")
@@ -50,24 +49,30 @@ func TestPluginHeaderKeepsTitleAndControlsDistinct(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	tester := ui.NewTester(func(view *ui.Context) {
+	generationSignal := ui.NewSignal(uint64(44))
+	tester := ui.NewTester(func() {
+		view := ui.Current()
 		theme.Apply(view, "", theme.Light)
-		for _, component := range components {
-			if component.Module == "sailry" && component.Export == "Header" {
-				if _, err := component.Render(view.Key("publication"), desktopplugins.NativeElement{Props: props}, nil, nil); err != nil {
-					t.Fatal(err)
+		ui.DynamicOn(generationSignal.Get, func(generation uint64) {
+			mounted.generation = generation
+			for _, component := range components {
+				if component.Module == "sailry" && component.Export == "Header" {
+					if _, err := component.Render(view, desktopplugins.NativeElement{Props: props}, nil, nil); err != nil {
+						t.Fatal(err)
+					}
 				}
 			}
-		}
-		ui.Row(view.Key("shared-header")).Children(func() {
-			if !root.renderPluginTitle(view) {
-				t.Fatal("plugin title was not rendered")
-			}
-			root.renderPluginHeader(view)
+			ui.Row().Key("shared-header").Children(func() {
+				if !root.renderPluginTitle(view) {
+					t.Fatal("plugin title was not rendered")
+				}
+				root.renderPluginHeader(view)
+			})
 		})
 	}, 640, 120)
+	defer tester.Close()
 	for _, generation := range []uint64{44, 44, 45, 45} {
-		mounted.generation = generation
+		generationSignal.Set(generation)
 		tester.Frame()
 		if !tester.HasText("Overview") || !tester.HasText("Requests") || !tester.HasText("1") {
 			t.Fatalf("plugin header lost independent content: %v", tester.Texts())
@@ -88,7 +93,7 @@ func TestPluginConversationHeaderWaitsForFirstTurn(t *testing.T) {
 	snapshot := protocol.DefaultSnapshot()
 	snapshot.Node, snapshot.Plugins, snapshot.Sessions = protocol.NodeID{1}, []protocol.PluginSummary{info.Summary}, []protocol.Session{session}
 	snapshot.Worktrees = []protocol.Worktree{{ID: session.Worktree}}
-	root := pluginViewFixture(t, &pluginViewTestNode{snapshot: snapshot, bundle: make(chan link.Response)})
+	root := pluginWindowFixture(t, &pluginViewTestNode{snapshot: snapshot, bundle: make(chan link.Response)})
 	current := &viewmodel.Conversation{ID: session.ID.String(), Node: snapshot.Node.String()}
 	root.App.Data.Unassigned = append(root.App.Data.Unassigned, current)
 	draft := root.App.Data.Find("draft/first")
@@ -111,44 +116,59 @@ func TestPluginConversationHeaderWaitsForFirstTurn(t *testing.T) {
 	mount(draft)
 	registry := mount(current)
 	root.App.Page, root.App.Sidebar.Selected = shell.ConversationPage, draft.ID
-	tester := ui.NewTesterWith(func(view *ui.Context) {
-		theme.Apply(view, "", theme.Light)
-		ui.Row(view).FillWidth().Children(func() { root.renderPluginHeader(view) })
-		root.pluginControlsAfterFrame()
+	root.App.Hooks.PluginHeader = nil
+	root.App.Hooks.AfterFrame = root.pluginControlsAfterFrame
+	tester := ui.NewTesterWith(func() {
+		view := ui.Current()
+		ui.Box().Style(sty.Size(0)).Children(func() { root.App.View(view) })
+		ui.Row().Style(sty.Width(sty.Fill)).Children(func() { root.renderPluginHeader(view) })
 	}, 640, 400, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+	defer tester.Close()
 	tester.SetLocale("en")
 	for _, id := range []string{draft.ID, current.ID} {
 		root.App.Sidebar.Selected = id
+		root.App.Notify()
 		tester.Frame()
 		if _, visible := tester.AccessByRole(ui.RoleButton, "Context"); visible {
 			t.Fatal("a conversation without a turn shows its context control")
 		}
 	}
 	current.Turns = []conversation.Turn{{ID: "first"}}
+	root.App.Notify()
 	tester.Frame()
 	button, visible := tester.AccessByRole(ui.RoleButton, "Context")
 	if !visible || button.Disabled {
-		t.Fatal("the admitted conversation's first turn has no context control")
+		t.Fatalf("the admitted conversation's first turn has no context control: selected=%q page=%s controls=%v entries=%v visible=%t disabled=%t", root.App.Sidebar.Selected, root.App.Page, root.pluginControls, len(registry.Entries(protocol.PluginUiSlotHeader)), visible, button.Disabled)
 	}
-	tester.ClickAt(button.Bounds.X+button.Bounds.W/2, button.Bounds.Y+button.Bounds.H/2)
+	tester.ClickAt(ui.Point{X: button.Bounds.X + button.Bounds.W/2, Y: button.Bounds.Y + button.Bounds.H/2})
 	tester.Frame()
 	key, exists := registry.Key(packageReference(info.Summary), "context")
 	state := root.pluginControls[pluginControlIdentity(key)]
 	if !exists || state == nil || !state.open {
-		t.Fatal("the admitted conversation's context popover did not open")
+		t.Fatalf("the admitted conversation's context popover did not open: button=%+v state=%+v", button, state)
+	}
+	for range 3 {
+		root.App.Notify()
+		tester.Frame()
+	}
+	if !state.open || state.visits != 1 || root.pluginControls[pluginControlIdentity(key)] != state {
+		t.Fatal("unrelated updates closed or duplicated the header panel")
 	}
 	root.App.Sidebar.Selected = draft.ID
+	root.App.Notify()
 	tester.Frame()
 	if _, visible := tester.AccessByRole(ui.RoleButton, "Context"); visible || state.open {
 		t.Fatal("switching to a new conversation retained its context control or popover")
 	}
 	root.App.Sidebar.Selected = current.ID
+	root.App.Notify()
 	tester.Frame()
 	if button, visible := tester.AccessByRole(ui.RoleButton, "Context"); !visible || button.Expanded || state.open {
 		t.Fatal("returning to the conversation reopened its hidden context popover")
 	}
 	draft.Turns = current.Turns
 	root.App.Sidebar.Selected = draft.ID
+	root.App.Notify()
 	tester.Frame()
 	if _, visible := tester.AccessByRole(ui.RoleButton, "Context"); visible {
 		t.Fatal("an unadmitted draft shows a session context control")

@@ -1,12 +1,12 @@
-//go:build !mygo1
-
 package shell
 
 import (
 	"testing"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/icons"
+	"github.com/sailry/sailry-harness/internal/desktop/uitest"
 	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
 )
 
@@ -20,12 +20,12 @@ func TestAssemblyDefaultPage(t *testing.T) {
 			{
 				Page:    botPage,
 				Feature: Feature{ID: string(botPage), Icon: icons.Chat, Label: "bots", DefaultPinned: true},
-				Render:  func(c *ui.Context, _ *App) { ui.Box(c).Fill() },
+				Render:  func(c *ui.Context, _ *App) { ui.Box().Style(style.Size(style.Fill)) },
 			},
 			{
 				Page:    extraPage,
 				Feature: Feature{ID: string(extraPage), Icon: icons.Grid, Label: "extra", DefaultPinned: true},
-				Render:  func(c *ui.Context, _ *App) { ui.Box(c).Fill() },
+				Render:  func(c *ui.Context, _ *App) { ui.Box().Style(style.Size(style.Fill)) },
 			},
 		},
 	}
@@ -67,12 +67,12 @@ func TestProjectsOptInDisabled(t *testing.T) {
 		{
 			Page:    botPage,
 			Feature: Feature{ID: string(botPage), Icon: icons.Chat, Label: "bots", DefaultPinned: true},
-			Render:  func(c *ui.Context, _ *App) { ui.Box(c).Fill() },
+			Render:  func(c *ui.Context, _ *App) { ui.Box().Style(style.Size(style.Fill)) },
 		},
 		{
 			Page:    extraPage,
 			Feature: Feature{ID: string(extraPage), Icon: icons.Grid, Label: "extra", DefaultPinned: true},
-			Render:  func(c *ui.Context, _ *App) { ui.Box(c).Fill() },
+			Render:  func(c *ui.Context, _ *App) { ui.Box().Style(style.Size(style.Fill)) },
 		},
 	}
 
@@ -137,7 +137,7 @@ func TestProjectsOptInDisabled(t *testing.T) {
 		var rootIDs []string
 		var sessionsCount, projectsCount int
 		checked := false
-		tt := ui.NewTesterWith(func(c *ui.Context) {
+		tt := uitest.New(func(c *ui.Context) {
 			a.View(c)
 			if !checked {
 				checked = true
@@ -152,8 +152,8 @@ func TestProjectsOptInDisabled(t *testing.T) {
 					a.run(c, cmd)
 				}
 			}
-		}, 1000, 700, opaque)
-		tt.SetLocale("en")
+		}, 1000, 700, 1, "en", opaque)
+		t.Cleanup(tt.Close)
 		tt.Frame()
 		if sessionsCount != 0 || projectsCount != 0 {
 			t.Errorf("search returned sessions=%d projects=%d when Projects disabled", sessionsCount, projectsCount)

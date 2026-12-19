@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package live
 
 import (
@@ -11,12 +9,14 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/client"
 	"github.com/sailry/sailry-harness/internal/desktop/composer"
 	"github.com/sailry/sailry-harness/internal/desktop/conversation"
 	"github.com/sailry/sailry-harness/internal/desktop/shell"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
+	"github.com/sailry/sailry-harness/internal/desktop/uitest"
 	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
 	"github.com/sailry/sailry-harness/internal/link"
 	"github.com/sailry/sailry-harness/internal/protocol"
@@ -195,15 +195,16 @@ func TestConversationFeedSlowOpeningHistory(t *testing.T) {
 	painted := false
 	session.RenderTurnResult = func(c *ui.Context, turn string) {
 		if turn == turnID {
-			ui.Box(c).Height(8).FillWidth().Draw(func(_ *ui.Painter, _ ui.Rect) { painted = true })
+			ui.Box().Style(style.Height(8), style.Width(style.Fill)).Draw(func(_ *ui.Painter, _ ui.Rect) { painted = true })
 		}
 	}
 	view := conversation.New()
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := uitest.New(func(c *ui.Context) {
 		defer view.FinishFrame()
 		theme.Apply(c, "", theme.Dark)
 		conversation.View(c, view, "chat", turns, &session, referenceViewActions{})
-	}, 900, 600)
+	}, 900, 600, 1, "", ui.TesterOptions{})
+	defer tt.Close()
 	tt.Frame()
 	if !painted {
 		t.Fatal("the first frame did not paint the available reply during read_turn")

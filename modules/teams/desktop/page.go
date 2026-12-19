@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package desktop
 
 import (
@@ -9,6 +7,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/icons"
@@ -28,12 +27,21 @@ func Page() settings.NativePage {
 		Icon:       icons.Users,
 		Order:      140,
 		HeadingActions: func(c *ui.Context, s *settings.State) {
-			ui.Row(c).Wrap().Gap(12).AlignItems(ui.Center).Children(func() {
-				settings.HeadingCount(c, i18n.T(c, "teams_roles"), len(s.Roles))
-				settings.HeadingCount(c, i18n.T(c, "teams_groups"), len(s.Teams))
+			ui.Dynamic(func() {
+				settings.Title(c, s)
+				pageFor(s.Model).observe()
+				ui.Row().Style(style.Wrap(true), style.Gap(12), style.Align(style.Center)).Children(func() {
+					settings.HeadingCount(c, i18n.T(c, "teams_roles"), len(s.Roles))
+					settings.HeadingCount(c, i18n.T(c, "teams_groups"), len(s.Teams))
+				})
 			})
 		},
-		Render: func(c *ui.Context, s *settings.State) { pageFor(s.Model).render(c, s.Floating == nil) },
+		Render: func(c *ui.Context, s *settings.State) {
+			m := pageFor(s.Model)
+			// Title observes the settings model revision, including host snapshots.
+			m.observeModel = func() { settings.Title(c, s) }
+			m.render(c, s.Floating == nil)
+		},
 		Dialogs: func(c *ui.Context, model *settings.Model) bool {
 			m := pageFor(model)
 			m.dialogs(c)
@@ -43,14 +51,16 @@ func Page() settings.NativePage {
 }
 
 type page struct {
+	observeModel func()
 	*settings.Model
 	*pageState
 }
 
 type pageState struct {
-	tab   int
-	grid  [2]bool
-	query [2]string
+	revision *ui.Signal[uint64]
+	tab      int
+	grid     [2]bool
+	query    [2]string
 	*editors
 }
 
@@ -97,7 +107,7 @@ type editors struct {
 func pageFor(m *settings.Model) *page {
 	state, ok := m.TeamPageState.(*pageState)
 	if !ok {
-		state = &pageState{editors: &editors{}, grid: [2]bool{true, true}}
+		state = &pageState{revision: ui.NewSignal(uint64(0)), editors: &editors{}, grid: [2]bool{true, true}}
 		m.TeamPageState = state
 	}
 	return &page{Model: m, pageState: state}
@@ -109,6 +119,7 @@ func (s *pageState) CloseDialogs() {
 		s.editors.botSkillInstall.stop()
 	}
 	s.editors = &editors{}
+	s.changed()
 }
 
 // teamEditor edits a team: the Default team (default), a new one
@@ -212,6 +223,12 @@ func seedGroupLeadModel(e *teamEditor) {
 }
 
 func (m *page) openRosterEditor(kind, id string) bool {
+	previous := m.editors
+	defer func() {
+		if m.editors != previous {
+			m.changed()
+		}
+	}()
 	switch kind {
 	case "templates":
 		if id != "" {
@@ -285,69 +302,88 @@ func (m *page) openRosterEditor(kind, id string) bool {
 	return true
 }
 
+func (s *pageState) changed() { s.revision.Set(s.revision.Peek() + 1) }
+func (m *page) observe() {
+	m.revision.Get()
+	if m.observeModel != nil {
+		m.observeModel()
+	}
+}
+
 func (m *page) render(c *ui.Context, showDialogs bool) {
 	t := func(k string, a ...any) string { return i18n.T(c, k, a...) }
-	botsEmpty := len(m.Roles) == 0
-	groupsEmpty := len(m.Teams) == 0
-	ui.Column(c.Key("teams")).Gap(16).Children(func() {
-		ui.Row(c.Key("bar")).Gap(10).AlignItems(ui.Center).Wrap().Children(func() {
-			kit.Segmented(c, "tabs", &m.tab, []string{t("teams_roles"), t("teams_groups")}, kit.SegmentedProps{}).Label(t("settings_teams"))
-			ui.Spacer(c)
-			if m.tab == tabBots && !botsEmpty || m.tab == tabGroups && !groupsEmpty {
-				ui.SearchField(c.Key(m.tab), &m.query[m.tab]).Placeholder(t("settings_search")).Label(t("settings_search")).Width(186)
-				kit.CatalogView(c, &m.grid[m.tab])
-			}
-			if m.tab == tabBots {
-				if botsEmpty {
-					return
+	type toolbar struct {
+		tab                    int
+		botsEmpty, groupsEmpty bool
+	}
+	ui.Column().Key("teams").Style(style.Width(style.Fill), style.Gap(16)).Children(func() {
+		ui.DynamicOn(func() toolbar { m.observe(); return toolbar{m.tab, len(m.Roles) == 0, len(m.Teams) == 0} }, func(state toolbar) {
+			botsEmpty, groupsEmpty := state.botsEmpty, state.groupsEmpty
+			ui.Row().Key("bar").Style(style.Gap(10), style.Align(style.Center), style.Wrap(true)).Children(func() {
+				kit.Segmented(c, "tabs", draftSignal(&m.tab, m.changed), []string{t("teams_roles"), t("teams_groups")}, kit.SegmentedProps{}).Label(t("settings_teams"))
+				ui.Spacer()
+				if m.tab == tabBots && !botsEmpty || m.tab == tabGroups && !groupsEmpty {
+					ui.SearchField(draftSignal(&m.query[m.tab], m.changed)).Key(m.tab).Placeholder(t("settings_search")).Label(t("settings_search")).Style(style.Width(186))
+					kit.CatalogView(c, draftSignal(&m.grid[m.tab], m.changed))
 				}
-				ui.Row(c.Key("bot-actions")).Gap(8).AlignItems(ui.Center).Children(func() {
-					kit.Secondary(c.Key("market-bots"), t("role_browse_market")).OnClick(func() {
-						if m.TeamActions != nil && m.TeamActions.OpenMarketBots != nil {
-							m.TeamActions.OpenMarketBots()
-							return
-						}
-						kit.PreviewNotice(c)
-					})
-					settings.IconButton(c, "new", icons.Plus, t("role_new"), true, false).OnClick(func() {
-						m.roleEdit = roleEditor{open: true}
-					})
-				})
-				return
-			}
-			if groupsEmpty {
-				return
-			}
-			settings.IconButton(c, "new", icons.Plus, t("team_new"), true, false).OnClick(func() {
-				m.teamEdit = teamEditor{open: true, team: viewmodel.Team{DraftID: protocol.NewTeamID().String()}}
-			})
-		})
-		if m.tab == tabBots {
-			if botsEmpty {
-				kit.Result(c, kit.ResultProps{Icon: icons.Bot, Title: t("teams_roles_empty"), Card: true, Extra: func() {
-					ui.Row(c.Key("empty-bot-actions")).Gap(8).AlignItems(ui.Center).Children(func() {
-						kit.PrimaryBusy(c.Key("market-bots"), t("role_browse_market"), false, false).OnClick(func() {
+				if m.tab == tabBots {
+					if botsEmpty {
+						return
+					}
+					ui.Row().Key("bot-actions").Style(style.Gap(8), style.Align(style.Center)).Children(func() {
+						kit.Secondary(c, t("role_browse_market")).Key("market-bots").OnClick(func() {
 							if m.TeamActions != nil && m.TeamActions.OpenMarketBots != nil {
 								m.TeamActions.OpenMarketBots()
 								return
 							}
 							kit.PreviewNotice(c)
 						})
-						kit.Secondary(c.Key("new-bot"), t("role_new")).OnClick(func() { m.roleEdit = roleEditor{open: true} })
+						settings.IconButton(c, "new", icons.Plus, t("role_new"), true, false).OnClick(func() {
+							m.roleEdit = roleEditor{open: true}
+							m.changed()
+						})
+					})
+					return
+				}
+				if groupsEmpty {
+					return
+				}
+				settings.IconButton(c, "new", icons.Plus, t("team_new"), true, false).OnClick(func() {
+					m.teamEdit = teamEditor{open: true, team: viewmodel.Team{DraftID: protocol.NewTeamID().String()}}
+					m.changed()
+				})
+			})
+		})
+		ui.Dynamic(func() {
+			m.observe()
+			if m.tab == tabBots {
+				if len(m.Roles) == 0 {
+					kit.Result(c, kit.ResultProps{Icon: icons.Bot, Title: t("teams_roles_empty"), Card: true, Extra: func() {
+						ui.Row().Key("empty-bot-actions").Style(style.Gap(8), style.Align(style.Center)).Children(func() {
+							kit.PrimaryBusy(c, t("role_browse_market"), false, false).Key("market-bots").OnClick(func() {
+								if m.TeamActions != nil && m.TeamActions.OpenMarketBots != nil {
+									m.TeamActions.OpenMarketBots()
+									return
+								}
+								kit.PreviewNotice(c)
+							})
+							kit.Secondary(c, t("role_new")).Key("new-bot").OnClick(func() { m.roleEdit = roleEditor{open: true}; m.changed() })
+						})
+					}})
+				} else {
+					roleRows(c, m)
+				}
+			} else if len(m.Teams) == 0 {
+				kit.Result(c, kit.ResultProps{Icon: icons.Users, Title: t("teams_groups_empty"), Card: true, Extra: func() {
+					kit.PrimaryBusy(c, t("team_new"), false, false).Key("new-group").OnClick(func() {
+						m.teamEdit = teamEditor{open: true, team: viewmodel.Team{DraftID: protocol.NewTeamID().String()}}
+						m.changed()
 					})
 				}})
 			} else {
-				roleRows(c, m)
+				teamRows(c, m)
 			}
-		} else if groupsEmpty {
-			kit.Result(c, kit.ResultProps{Icon: icons.Users, Title: t("teams_groups_empty"), Card: true, Extra: func() {
-				kit.PrimaryBusy(c.Key("new-group"), t("team_new"), false, false).OnClick(func() {
-					m.teamEdit = teamEditor{open: true, team: viewmodel.Team{DraftID: protocol.NewTeamID().String()}}
-				})
-			}})
-		} else {
-			teamRows(c, m)
-		}
+		})
 	})
 	if showDialogs {
 		m.dialogs(c)
@@ -358,111 +394,120 @@ func (m *page) render(c *ui.Context, showDialogs bool) {
 // draws them over its list; opened from elsewhere (openRosterEditor), they
 // float over the window's current page alone.
 func (m *page) dialogs(c *ui.Context) {
+	ui.OnCleanup(func() { m.botSkillInstall.stop() })
+	ui.Dynamic(func() { m.revision.Get(); m.renderDialogs(c) })
+}
+
+func (m *page) renderDialogs(c *ui.Context) {
 	t := func(k string, a ...any) string { return i18n.T(c, k, a...) }
 	teamDialog(c, m)
 	roleDialog(c, m)
 	drafts := m.editors
 	if tm := m.team(drafts.teamRemoving); tm != nil {
 		open := true
-		if settings.Confirm(c, "delete-team", &open, t("team_delete"), t("team_delete_prompt", "name", tm.Name), t("settings_delete")) {
-			if m.Live && m.TeamActions != nil {
-				// The editor it was deleted from closes; one opened since for
-				// another team keeps its draft.
-				id := tm.ID
-				if drafts.teamDeleting != id {
-					drafts.teamDeleting = id
-					if drafts.teamEdit.open && drafts.teamEdit.team.ID == id {
-						drafts.teamEdit.pending = true
+		settings.Confirm(c, "delete-team", &open, t("team_delete"), t("team_delete_prompt", "name", tm.Name), t("settings_delete"), func(answer bool) {
+			defer m.changed()
+			if answer {
+				if m.Live && m.TeamActions != nil {
+					// The editor it was deleted from closes; one opened since for
+					// another team keeps its draft.
+					id := tm.ID
+					if drafts.teamDeleting != id {
+						drafts.teamDeleting = id
+						if drafts.teamEdit.open && drafts.teamEdit.team.ID == id {
+							drafts.teamEdit.pending = true
+						}
+						m.TeamActions.RemoveTeam(*tm, func(outcome kit.Outcome) {
+							defer m.changed()
+							if drafts.teamDeleting == id {
+								drafts.teamDeleting = ""
+							}
+							if drafts.teamEdit.team.ID == id {
+								drafts.teamEdit.pending = false
+							}
+							if outcome != kit.Done {
+								return
+							}
+							if drafts.teamEdit.team.ID == id {
+								drafts.teamEdit.open = false
+							}
+							if drafts.teamRemoving == id {
+								drafts.teamRemoving = ""
+							}
+							if m.editors == drafts {
+								m.Teams = slices.DeleteFunc(m.Teams, func(x viewmodel.Team) bool { return x.ID == id })
+							}
+						})
 					}
-					m.TeamActions.RemoveTeam(*tm, func(outcome kit.Outcome) {
-						if drafts.teamDeleting == id {
-							drafts.teamDeleting = ""
-						}
-						if drafts.teamEdit.team.ID == id {
-							drafts.teamEdit.pending = false
-						}
-						if outcome != kit.Done {
-							return
-						}
-						if drafts.teamEdit.team.ID == id {
-							drafts.teamEdit.open = false
-						}
-						if drafts.teamRemoving == id {
-							drafts.teamRemoving = ""
-						}
-						if m.editors == drafts {
-							m.Teams = slices.DeleteFunc(m.Teams, func(x viewmodel.Team) bool { return x.ID == id })
-						}
-					})
+				} else {
+					m.Teams = slices.DeleteFunc(m.Teams, func(x viewmodel.Team) bool { return x.ID == tm.ID })
+					if drafts.teamEdit.team.ID == tm.ID {
+						drafts.teamEdit.open = false
+					}
+					kit.Toast(c, kit.Done, t("team_deleted"))
 				}
-			} else {
-				m.Teams = slices.DeleteFunc(m.Teams, func(x viewmodel.Team) bool { return x.ID == tm.ID })
-				if drafts.teamEdit.team.ID == tm.ID {
-					drafts.teamEdit.open = false
-				}
-				kit.Toast(c, kit.Done, t("team_deleted"))
 			}
-		}
-		if !open {
 			drafts.teamRemoving = ""
-		}
+		})
 	}
 	if r := m.role(drafts.roleRemoving); r != nil {
 		open := true
-		if settings.Confirm(c, "delete-role", &open, t("settings_delete"), t("teams_role_delete_prompt", "name", r.Name), t("settings_delete")) {
-			if m.Live && m.TeamActions != nil {
-				id := r.ID
-				if drafts.roleDeleting != id {
-					drafts.roleDeleting = id
-					if drafts.roleEdit.open && drafts.roleEdit.role.ID == id {
-						drafts.roleEdit.pending = true
-					}
-					m.TeamActions.RemoveRole(*r, func(outcome kit.Outcome) {
-						if drafts.roleDeleting == id {
-							drafts.roleDeleting = ""
+		settings.Confirm(c, "delete-role", &open, t("settings_delete"), t("teams_role_delete_prompt", "name", r.Name), t("settings_delete"), func(answer bool) {
+			defer m.changed()
+			if answer {
+				if m.Live && m.TeamActions != nil {
+					id := r.ID
+					if drafts.roleDeleting != id {
+						drafts.roleDeleting = id
+						if drafts.roleEdit.open && drafts.roleEdit.role.ID == id {
+							drafts.roleEdit.pending = true
 						}
-						if drafts.roleEdit.role.ID == id {
-							drafts.roleEdit.pending = false
-						}
-						if outcome != kit.Done {
-							return
-						}
-						if drafts.roleEdit.role.ID == id {
-							drafts.roleEdit.open = false
-						}
-						if drafts.roleRemoving == id {
-							drafts.roleRemoving = ""
-						}
-						if m.editors == drafts {
-							m.Roles = slices.DeleteFunc(m.Roles, func(x viewmodel.Role) bool { return x.ID == id })
-							for i := range m.Teams {
-								m.Teams[i].Members = slices.DeleteFunc(m.Teams[i].Members, func(member string) bool { return member == id })
-								if m.Teams[i].GroupLead == id {
-									m.Teams[i].GroupLead = ""
-								}
-								delete(m.Teams[i].MemberModels, id)
+						m.TeamActions.RemoveRole(*r, func(outcome kit.Outcome) {
+							defer m.changed()
+							if drafts.roleDeleting == id {
+								drafts.roleDeleting = ""
 							}
-						}
-					})
-				}
-			} else {
-				m.Roles = slices.DeleteFunc(m.Roles, func(x viewmodel.Role) bool { return x.ID == r.ID })
-				for i := range m.Teams {
-					m.Teams[i].Members = slices.DeleteFunc(m.Teams[i].Members, func(id string) bool { return id == r.ID })
-					if m.Teams[i].GroupLead == r.ID {
-						m.Teams[i].GroupLead = ""
+							if drafts.roleEdit.role.ID == id {
+								drafts.roleEdit.pending = false
+							}
+							if outcome != kit.Done {
+								return
+							}
+							if drafts.roleEdit.role.ID == id {
+								drafts.roleEdit.open = false
+							}
+							if drafts.roleRemoving == id {
+								drafts.roleRemoving = ""
+							}
+							if m.editors == drafts {
+								m.Roles = slices.DeleteFunc(m.Roles, func(x viewmodel.Role) bool { return x.ID == id })
+								for i := range m.Teams {
+									m.Teams[i].Members = slices.DeleteFunc(m.Teams[i].Members, func(member string) bool { return member == id })
+									if m.Teams[i].GroupLead == id {
+										m.Teams[i].GroupLead = ""
+									}
+									delete(m.Teams[i].MemberModels, id)
+								}
+							}
+						})
 					}
-					delete(m.Teams[i].MemberModels, r.ID)
+				} else {
+					m.Roles = slices.DeleteFunc(m.Roles, func(x viewmodel.Role) bool { return x.ID == r.ID })
+					for i := range m.Teams {
+						m.Teams[i].Members = slices.DeleteFunc(m.Teams[i].Members, func(id string) bool { return id == r.ID })
+						if m.Teams[i].GroupLead == r.ID {
+							m.Teams[i].GroupLead = ""
+						}
+						delete(m.Teams[i].MemberModels, r.ID)
+					}
+					if drafts.roleEdit.role.ID == r.ID {
+						drafts.roleEdit.open = false
+					}
+					kit.Toast(c, kit.Done, t("teams_role_deleted"))
 				}
-				if drafts.roleEdit.role.ID == r.ID {
-					drafts.roleEdit.open = false
-				}
-				kit.Toast(c, kit.Done, t("teams_role_deleted"))
 			}
-		}
-		if !open {
 			drafts.roleRemoving = ""
-		}
+		})
 	}
 }
 
@@ -481,10 +526,10 @@ func (m *page) matches(fields ...string) bool {
 }
 
 func (m *page) roster(c *ui.Context, rows func()) {
-	el := ui.Column(c.Key("roster")).FillWidth()
+	el := ui.Column().Key("roster").Style(style.Width(style.Fill))
 	el.Children(func() {
 		if m.grid[m.tab] {
-			kit.CatalogGrid(c, kit.CatalogWidth(c, el), rows)
+			ui.DynamicOn(func() float32 { return kit.CatalogWidth(c, el) }, func(width float32) { kit.CatalogGrid(c, width, rows) })
 		} else {
 			kit.Card(c, rows)
 		}
@@ -497,30 +542,30 @@ func (m *page) rosterItem(c *ui.Context, id, name, desc string, tags []string, a
 		kit.Entry(c, id, func() {
 			row := kit.MediaRecord(c, name, func() { avatar(kit.TileSize) }, func() { kit.Tags(c, tags...) }, details)
 			if open != nil {
-				row.Cursor(ui.CursorPointer).OnClick(open)
+				row.Style(style.Cursor(style.CursorPointer)).OnClick(open)
 			}
 		}, nil, actions)
 		return
 	}
-	card := kit.SettingsCard(c, ui.Column(c.Key(id)).Padding(18).Gap(12))
+	card := kit.SettingsCard(c, ui.Column().Key(id).Style(style.Padding(18), style.Gap(12)))
 	card.Children(func() {
 		if open != nil {
-			ui.ButtonBase(c.Key("edit")).Label(name).Absolute().Left(0).Top(0).Right(0).Bottom(0).Cursor(ui.CursorPointer).OnClick(open)
+			ui.ButtonBase().Key("edit").Label(name).Style(style.Position(style.Absolute), style.Left(0), style.Top(0), style.Right(0), style.Bottom(0), style.Cursor(style.CursorPointer)).OnClick(open)
 		}
-		ui.Row(c).PassThrough().ZIndex(1).AlignItems(ui.Start).FillWidth().Children(func() {
-			ui.Row(c).IgnoreInput(true).Children(func() { avatar(56) })
-			ui.Spacer(c)
+		ui.Row().PassThrough(true).Style(style.ZIndex(1), style.Align(style.Start), style.Width(style.Fill)).Children(func() {
+			ui.Row().IgnoreInput(true).Children(func() { avatar(56) })
+			ui.Spacer()
 			actions()
 		})
-		ui.Column(c).IgnoreInput(true).Gap(5).MinWidth(0).Children(func() {
-			ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
-				ui.Text(c, name).FontSize(17).SingleLine().Ellipsis("…").MinWidth(0).Shrink(1)
-				ui.Row(c).MaxWidthPercent(53).ClipX().Children(func() { kit.Tags(c, tags...) })
+		ui.Column().IgnoreInput(true).Style(style.Gap(5), style.MinWidth(0)).Children(func() {
+			ui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
+				ui.Text(name).Style(style.FontSize(17), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0), style.Shrink(1))
+				ui.Row().Style(style.MaxWidth(style.Percent(53))).Style(style.Overflow(style.ClipX)).Children(func() { kit.Tags(c, tags...) })
 			})
-			ui.Text(c, desc).Height(22).FontSize(kit.RowFont).SingleLine().Ellipsis("…").TextColor(p.MutedForeground)
+			ui.Text(desc).Style(style.Height(22), style.FontSize(kit.RowFont), style.SingleLine(true), style.Ellipsis("…"), style.TextColor(p.MutedForeground))
 		})
-		ui.Box(c).FillWidth().Height(1).Background(p.Separator())
-		ui.Row(c).FillWidth().MinWidth(0).Gap(8).AlignItems(ui.Center).IgnoreInput(true).Children(details)
+		ui.Box().Style(style.Width(style.Fill), style.Height(1), style.Background(p.Separator()))
+		ui.Row().Style(style.Width(style.Fill), style.MinWidth(0), style.Gap(8), style.Align(style.Center)).IgnoreInput(true).Children(details)
 	})
 }
 
@@ -561,6 +606,7 @@ func teamRows(c *ui.Context, m *page) {
 				}
 				x := cloneTeamView(tm)
 				m.teamEdit = teamEditor{open: true, hadGroupLead: x.GroupLead != "", team: x}
+				m.changed()
 			}
 			var edit func()
 			if !tm.ConfigurationReadOnly && !busy {
@@ -581,15 +627,15 @@ func teamRows(c *ui.Context, m *page) {
 			}
 			m.rosterItem(c, tm.ID, tm.Name, desc, tags, func(size float32) { kit.SquadAvatar(c, tm.ID, faces, size) }, func() {
 				if m.grid[m.tab] {
-					ui.Icon(c, icons.Users).FontSize(16).TextColor(theme.Of(c).MutedForeground)
+					ui.Icon(icons.Users).Style(style.FontSize(16), style.TextColor(theme.Of(c).MutedForeground))
 				}
-				ui.Text(c, summary).FontSize(kit.RowFont).TextColor(theme.Of(c).MutedForeground).SingleLine().Ellipsis("…").MinWidth(0).Shrink(1)
+				ui.Text(summary).Style(style.FontSize(kit.RowFont), style.TextColor(theme.Of(c).MutedForeground), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0), style.Shrink(1))
 			}, edit, func() {
 				if busy {
-					kit.BusyAction(c.Key("busy"), tm.Name)
+					kit.BusyAction(c, tm.Name).Key("busy")
 					return
 				}
-				kit.MenuButton(c.Key("menu"), "team-menu-"+tm.ID, func(b ui.Element) {
+				kit.MenuButton(c, "team-menu-"+tm.ID, func(b ui.Element) {
 					kit.IconLook(c, b, icons.EllipsisVertical, t("more"), "", 28, false)
 				}, func(menu *kit.Menu) {
 					if menu.Item(t("settings_edit")).Icon(icons.Pencil).Disabled(tm.ConfigurationReadOnly).Chosen() {
@@ -599,12 +645,14 @@ func teamRows(c *ui.Context, m *page) {
 						x := cloneTeamView(tm)
 						x.ID, x.DraftID, x.Key, x.Name, x.Revision = "", protocol.NewTeamID().String(), "", t("team_copy_name", "name", x.Name), 0
 						m.teamEdit = teamEditor{open: true, team: x}
+						m.changed()
 					}
 					menu.Separator()
 					if menu.Item(t("team_delete")).Icon(icons.Trash).Danger().Disabled(tm.ConfigurationReadOnly).Chosen() {
 						m.teamRemoving = tm.ID
+						m.changed()
 					}
-				}, kit.MenuOptions{At: ui.AnchorBottomEnd, Self: ui.AnchorTopEnd})
+				}, kit.MenuOptions{At: style.AnchorBottomEnd, Self: style.AnchorTopEnd}).Key("menu")
 			})
 		}
 	})
@@ -666,6 +714,7 @@ func roleRows(c *ui.Context, m *page) {
 					return
 				}
 				m.roleEdit = roleEditor{open: true, role: r}
+				m.changed()
 			}
 			var edit func()
 			if !r.ConfigurationReadOnly && !busy {
@@ -676,13 +725,13 @@ func roleRows(c *ui.Context, m *page) {
 				desc = r.Key
 			}
 			m.rosterItem(c, r.ID, r.Name, desc, tags, func(size float32) { kit.RoleAvatar(c, r.ID, r.Avatar, size) }, func() {
-				ui.Row(c).FillWidth().MinWidth(0).Gap(8).AlignItems(ui.Center).Children(func() {
+				ui.Row().Style(style.Width(style.Fill), style.MinWidth(0), style.Gap(8), style.Align(style.Center)).Children(func() {
 					if m.grid[m.tab] {
-						ui.Icon(c, icons.Cpu).FontSize(16).TextColor(p.MutedForeground)
+						ui.Icon(icons.Cpu).Style(style.FontSize(16), style.TextColor(p.MutedForeground))
 					}
-					ui.Text(c, model).FontSize(kit.RowFont).TextColor(p.MutedForeground).SingleLine().Ellipsis("…").Grow(1).Shrink(1).MinWidth(0)
+					ui.Text(model).Style(style.FontSize(kit.RowFont), style.TextColor(p.MutedForeground), style.SingleLine(true), style.Ellipsis("…"), style.Grow(1), style.Shrink(1), style.MinWidth(0))
 					if effort != "" {
-						ui.Text(c, effort).FontSize(kit.RowFont).TextColor(p.SecondaryInk()).SingleLine().Ellipsis("…").MaxWidthPercent(32)
+						ui.Text(effort).Style(style.FontSize(kit.RowFont), style.TextColor(p.SecondaryInk()), style.SingleLine(true), style.Ellipsis("…"), style.MaxWidth(style.Percent(32)))
 					}
 					if m.grid[m.tab] && len(r.BotSkills) > 0 {
 						kit.Badge(c, t("market_bot_skills_count", "count", len(r.BotSkills)), kit.Neutral)
@@ -690,10 +739,10 @@ func roleRows(c *ui.Context, m *page) {
 				})
 			}, edit, func() {
 				if busy {
-					kit.BusyAction(c.Key("busy"), r.Name)
+					kit.BusyAction(c, r.Name).Key("busy")
 					return
 				}
-				kit.MenuButton(c.Key("menu"), "role-menu-"+r.ID, func(b ui.Element) {
+				kit.MenuButton(c, "role-menu-"+r.ID, func(b ui.Element) {
 					kit.IconLook(c, b, icons.EllipsisVertical, t("more"), "", 28, false)
 				}, func(menu *kit.Menu) {
 					if menu.Item(t("settings_edit")).Icon(icons.Pencil).Disabled(r.ConfigurationReadOnly).Chosen() {
@@ -702,8 +751,9 @@ func roleRows(c *ui.Context, m *page) {
 					menu.Separator()
 					if menu.Item(t("settings_delete")).Icon(icons.Trash).Danger().Disabled(r.ConfigurationReadOnly).Chosen() {
 						m.roleRemoving = r.ID
+						m.changed()
 					}
-				}, kit.MenuOptions{At: ui.AnchorBottomEnd, Self: ui.AnchorTopEnd})
+				}, kit.MenuOptions{At: style.AnchorBottomEnd, Self: style.AnchorTopEnd}).Key("menu")
 			})
 		}
 	})
@@ -752,30 +802,41 @@ func hasNonSpeedFeatures(features []viewmodel.ModelFeature) bool {
 
 func modelField(c *ui.Context, m *page, key, label, follow string, model, effort *string, features *map[string]string) {
 	kit.Field(c, key, label, "", func() {
-		ui.Row(c).Gap(8).Wrap().Children(func() {
-			kit.ModelSelect(c.Key("model"), kit.ModelSelectProps{Label: label, None: i18n.T(c, follow), Models: m.TeamModelOptions,
-				Model: *model, Effort: *effort, AutoEffort: i18n.T(c, "role_effort_inherit"),
-				Speed: featureSpeed(*features), AutoSpeed: i18n.T(c, "role_effort_inherit"),
-				Hooks: m.ModelPickerHooks, Placement: "settings",
-				OnSpeedChange: func(speed string) {
-					setFeatureSpeed(features, speed)
-				},
-				OnChange: func(id, level string) {
-					if id != *model {
-						level, *features = "", nil
-					}
-					*model, *effort = id, level
-				}}).Grow(1)
-			_, selected := m.roleChannelModel(*model)
-			if selected == nil || !hasNonSpeedFeatures(selected.Features) {
-				return
-			}
-			renderModelFeaturePickers(c, features, selected)
+		ui.Row().Style(style.Gap(8), style.Wrap(true)).Children(func() {
+			revision := ui.NewSignal(uint64(0))
+			refresh := func() { revision.Set(revision.Peek() + 1) }
+			kit.ModelSelectBound(c, func() kit.ModelSelectProps {
+				revision.Get()
+				m.observe()
+				return kit.ModelSelectProps{Label: label, None: i18n.T(c, follow), Models: m.TeamModelOptions,
+					Model: *model, Effort: *effort, AutoEffort: i18n.T(c, "role_effort_inherit"),
+					Speed: featureSpeed(*features), AutoSpeed: i18n.T(c, "role_effort_inherit"),
+					Hooks: m.ModelPickerHooks, Placement: "settings",
+					OnSpeedChange: func(speed string) {
+						setFeatureSpeed(features, speed)
+						refresh()
+					},
+					OnChange: func(id, level string) {
+						if id != *model {
+							level, *features = "", nil
+						}
+						*model, *effort = id, level
+						refresh()
+					}}
+			}).Key("model").Style(style.Grow(1))
+			ui.Dynamic(func() {
+				revision.Get()
+				_, selected := m.roleChannelModel(*model)
+				if selected == nil || !hasNonSpeedFeatures(selected.Features) {
+					return
+				}
+				renderModelFeaturePickers(c, features, selected, refresh)
+			})
 		})
 	})
 }
 
-func renderModelFeaturePickers(c *ui.Context, features *map[string]string, selected *viewmodel.ChannelModel) {
+func renderModelFeaturePickers(c *ui.Context, features *map[string]string, selected *viewmodel.ChannelModel, changed ...func()) {
 	if selected == nil || len(selected.Features) == 0 {
 		return
 	}
@@ -798,7 +859,7 @@ func renderModelFeaturePickers(c *ui.Context, features *map[string]string, selec
 				at = i + 2
 			}
 		}
-		if settings.Pick(c, "feature-"+f.ID, f.Name, &at, shown, false).Width(140).Changed() {
+		settings.Pick(c, "feature-"+f.ID, f.Name, &at, shown, false).Style(style.Width(140)).OnChange(func() {
 			switch at {
 			case 0:
 				*features = nil
@@ -813,7 +874,10 @@ func renderModelFeaturePickers(c *ui.Context, features *map[string]string, selec
 				}
 				*features = set
 			}
-		}
+			for _, fn := range changed {
+				fn()
+			}
+		})
 	}
 }
 
@@ -841,18 +905,18 @@ func teamDialog(c *ui.Context, m *page) {
 		kit.SquadAvatar(c, e.team.ID, faces, 48)
 	}
 	fields := func() {
-		ui.Column(c.Key("fields")).FillWidth().Gap(16).Disabled(e.pending || e.locked).Children(func() {
+		ui.Column().Key("fields").Style(style.Width(style.Fill), style.Gap(16)).Disabled(e.pending || e.locked).Children(func() {
 			if e.def {
-				ui.Text(c, t("team_default_description")).FontSize(kit.RowFont).TextColor(theme.Of(c).MutedForeground)
+				ui.Text(t("team_default_description")).Style(style.FontSize(kit.RowFont), style.TextColor(theme.Of(c).MutedForeground))
 			} else {
 				kit.Field(c, "name", t("settings_name"), "", func() {
-					ui.TextInput(c.Key("input"), &e.team.Name).Label(t("settings_name")).Placeholder(t("form_name_hint")).FillWidth()
+					ui.TextInput(draftSignal(&e.team.Name)).Key("input").Label(t("settings_name")).Placeholder(t("form_name_hint")).Style(style.Width(style.Fill))
 				})
 				kit.Field(c, "description", t("teams_description"), "", func() {
-					ui.TextInput(c.Key("input"), &e.team.Description).Label(t("teams_description")).Placeholder(t("teams_description")).FillWidth()
+					ui.TextInput(draftSignal(&e.team.Description)).Key("input").Label(t("teams_description")).Placeholder(t("teams_description")).Style(style.Width(style.Fill))
 				})
 				kit.Field(c, "instructions", t("team_lead_instructions"), t("team_instructions_hint"), func() {
-					ui.TextArea(c.Key("input"), &e.team.Instructions).Label(t("team_lead_instructions")).FillWidth().MinHeight(80)
+					ui.TextArea(draftSignal(&e.team.Instructions)).Key("input").Label(t("team_lead_instructions")).Style(style.Width(style.Fill), style.MinHeight(80))
 				})
 				var candidateRoles []*viewmodel.Role
 				candidates := e.team.Members
@@ -869,14 +933,13 @@ func teamDialog(c *ui.Context, m *page) {
 				leadRole := m.role(e.team.GroupLead)
 				kit.Field(c, "coordinator", t("team_group_lead"), "", func() {
 					const menuID = "teams-group-lead-pick"
-					kit.MenuButton(c.Key("coordinator-pick"), menuID, func(b ui.Element) {
+					kit.MenuButton(c, menuID, func(b ui.Element) {
 						p := theme.Of(c)
 						disabled := len(candidateRoles) == 0
 						open := kit.MenuOpen(c, menuID)
-						b.Label(t("team_group_lead")).FillWidth().Height(32).PaddingX(10).Gap(8).Radius(p.Radius).
-							Border(1, p.Input).Background(p.Surface).AlignItems(ui.Center).Disabled(disabled)
-						if !disabled && (open || b.Hovered() || b.Pressed()) {
-							b.Background(p.Hover)
+						b.Label(t("team_group_lead")).Style(style.Width(style.Fill), style.Height(32), style.PaddingX(10), style.Gap(8), style.Radius(p.Radius), style.BorderWidth(1), style.BorderColor(p.Input), style.Background(p.Surface), style.Align(style.Center)).Disabled(disabled)
+						if !disabled {
+							b.Style(style.When(open, style.Background(p.Hover)), style.Hover(style.Background(p.Hover)), style.Pressed(style.Background(p.Hover)))
 						}
 						chevron := icons.ChevronDown
 						if open {
@@ -885,15 +948,16 @@ func teamDialog(c *ui.Context, m *page) {
 						b.Children(func() {
 							if leadRole != nil {
 								kit.RoleAvatar(c, leadRole.ID, leadRole.Avatar, 20)
-								ui.Text(c, leadRole.Name).FontSize(kit.RowFont).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
+								ui.Text(leadRole.Name).Style(style.FontSize(kit.RowFont), style.SingleLine(true), style.Ellipsis("…"), style.Grow(1), style.MinWidth(0))
 							} else {
-								ui.Text(c, t("team_group_lead_none")).FontSize(kit.RowFont).TextColor(p.MutedForeground).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
+								ui.Text(t("team_group_lead_none")).Style(style.FontSize(kit.RowFont), style.TextColor(p.MutedForeground), style.SingleLine(true), style.Ellipsis("…"), style.Grow(1), style.MinWidth(0))
 							}
-							ui.Icon(c, chevron).FontSize(14).Shrink(0).TextColor(p.MutedForeground)
+							ui.Icon(chevron).Style(style.FontSize(14), style.Shrink(0), style.TextColor(p.MutedForeground))
 						})
 					}, func(menu *kit.Menu) {
 						if menu.Item(t("team_group_lead_none")).Checked(e.team.GroupLead == "").Chosen() {
 							e.team.GroupLead = ""
+							m.changed()
 						}
 						if len(candidateRoles) > 0 {
 							menu.Separator()
@@ -901,6 +965,7 @@ func teamDialog(c *ui.Context, m *page) {
 						for _, role := range candidateRoles {
 							r := role
 							if menu.Item(r.Name).Mark(func() { kit.RoleAvatar(c, r.ID, r.Avatar, kit.MenuMark) }).Checked(e.team.GroupLead == r.ID).Chosen() {
+								defer m.changed()
 								e.team.GroupLead = r.ID
 								if !slices.Contains(e.team.Members, r.ID) {
 									e.team.Members = append(e.team.Members, r.ID)
@@ -908,14 +973,14 @@ func teamDialog(c *ui.Context, m *page) {
 								seedGroupLeadModel(e)
 							}
 						}
-					}, kit.MenuOptions{MaxHeight: 320, Match: true})
+					}, kit.MenuOptions{MaxHeight: 320, Match: true}).Key("coordinator-pick")
 				})
 			}
 
 		})
 	}
 	membersForm := func() {
-		ui.Column(c.Key("members-form")).FillWidth().Gap(16).Disabled(e.pending || e.locked).Children(func() {
+		ui.Column().Key("members-form").Style(style.Width(style.Fill), style.Gap(16)).Disabled(e.pending || e.locked).Children(func() {
 			members := e.team.Members
 			settings.ModalList(c, "members", t("team_members"), "", t("team_members_empty"), len(members), func() {
 				for i, id := range members {
@@ -932,10 +997,10 @@ func teamDialog(c *ui.Context, m *page) {
 						row.Tags = append(row.Tags, t("team_group_lead"))
 					}
 					if !e.def {
-						row.Remove, row.RemoveLabel = func() { removeSquadMember(&e.team, i) }, t("team_member_remove")
+						row.Remove, row.RemoveLabel = func() { removeSquadMember(&e.team, i); m.changed() }, t("team_member_remove")
 						mm := e.team.MemberModels[id]
 						row.Trailing = func() {
-							kit.ModelSelect(c.Key("member-model-"+id), kit.ModelSelectProps{
+							kit.ModelSelect(c, kit.ModelSelectProps{
 								Label:      r.Name + " " + t("teams_model"),
 								None:       t("team_group_member_inherit"),
 								Models:     m.TeamModelOptions,
@@ -956,12 +1021,14 @@ func teamDialog(c *ui.Context, m *page) {
 										e.team.MemberModels = map[string]viewmodel.TeamMemberModel{}
 									}
 									e.team.MemberModels[id] = next
+									m.changed()
 								},
 								OnChange: func(modelID, level string) {
 									next := e.team.MemberModels[id]
 									if modelID == "" {
 										if len(e.team.MemberModels) > 0 {
 											delete(e.team.MemberModels, id)
+											m.changed()
 										}
 										return
 									}
@@ -973,18 +1040,18 @@ func teamDialog(c *ui.Context, m *page) {
 										e.team.MemberModels = map[string]viewmodel.TeamMemberModel{}
 									}
 									e.team.MemberModels[id] = next
+									m.changed()
 								},
-							}).Width(190).Shrink(0)
+							}).Key("member-model-"+id).Style(style.Width(190), style.Shrink(0))
 						}
 					}
 					row.Render(c, id, r.Name)
 					if !e.def {
 						if mm := e.team.MemberModels[id]; mm.Model != "" {
 							if _, selected := m.roleChannelModel(mm.Model); selected != nil && hasNonSpeedFeatures(selected.Features) {
-								ui.Row(c.Key("member-features-"+id)).Padding(0, 16, 12, 56).Gap(8).Wrap().Children(func() {
-									renderModelFeaturePickers(c, &mm.Features, selected)
+								ui.Row().Key("member-features-"+id).Style(style.Padding(0, 16, 12, 56), style.Gap(8), style.Wrap(true)).Children(func() {
+									renderModelFeaturePickers(c, &mm.Features, selected, func() { e.team.MemberModels[id] = mm; m.changed() })
 								})
-								e.team.MemberModels[id] = mm
 							}
 						}
 					}
@@ -993,10 +1060,10 @@ func teamDialog(c *ui.Context, m *page) {
 				if e.def {
 					return
 				}
-				kit.MenuButton(c.Key("add-role"), "team-add-role", func(b ui.Element) {
-					kit.GhostLook(c, b.Label(t("team_add_role")), false).Height(24).PaddingX(6).Gap(4).Shrink(0).Children(func() {
-						ui.Icon(c, icons.Plus).FontSize(14)
-						ui.Text(c, t("team_add_role")).FontSize(c.Theme().FontSize).SingleLine()
+				kit.MenuButton(c, "team-add-role", func(b ui.Element) {
+					kit.GhostLook(c, b.Label(t("team_add_role")), false).Style(style.Height(24), style.PaddingX(6), style.Gap(4), style.Shrink(0)).Children(func() {
+						ui.Icon(icons.Plus).Style(style.FontSize(14))
+						ui.Text(t("team_add_role")).Style(style.FontSize(c.Theme().FontSize), style.SingleLine(true))
 					})
 				}, func(menu *kit.Menu) {
 					for _, r := range m.Roles {
@@ -1004,6 +1071,7 @@ func teamDialog(c *ui.Context, m *page) {
 							continue
 						}
 						if menu.Item(r.Name).Mark(func() { kit.RoleAvatar(c, r.ID, r.Avatar, kit.MenuMark) }).Chosen() {
+							defer m.changed()
 							e.team.Members = append(e.team.Members, r.ID)
 							if e.team.GroupLead == "" {
 								e.team.GroupLead = r.ID
@@ -1011,7 +1079,7 @@ func teamDialog(c *ui.Context, m *page) {
 							}
 						}
 					}
-				})
+				}).Key("add-role")
 			})
 		})
 
@@ -1022,31 +1090,33 @@ func teamDialog(c *ui.Context, m *page) {
 		fields = func() { details(); membersForm() }
 		secondary = nil
 	}
-	kit.CatalogEditor(c.Key("team-editor"), &e.open, title, e.team.Name, mark, fields, secondary, func() {
+	kit.CatalogEditor(c, editorOpen(&e.open, e.pending || e.locked, m.changed), title, e.team.Name, mark, fields, secondary, func() {
 		kit.DialogFooter(c, func() {
 			deleting := e.team.ID != "" && m.teamDeleting == e.team.ID
 			busy := e.pending || e.locked || deleting
 			if !e.def && e.team.ID != "" {
-				kit.Secondary(c.Key("duplicate"), t("team_duplicate")).Disabled(busy).OnClick(func() {
+				kit.Secondary(c, t("team_duplicate")).Key("duplicate").Disabled(busy).OnClick(func() {
 					x := cloneTeamView(e.team)
 					x.ID, x.DraftID, x.Key, x.Name, x.Revision = "", protocol.NewTeamID().String(), "", t("team_copy_name", "name", x.Name), 0
 					e.team = x
+					m.changed()
 					e.hadGroupLead = false
 					e.seededLeadModel = false
 				})
-				kit.Danger(c.Key("delete"), t("team_delete")).Disabled(busy).OnClick(func() { m.teamRemoving = e.team.ID })
+				kit.Danger(c, t("team_delete")).Key("delete").Disabled(busy).OnClick(func() { m.teamRemoving = e.team.ID; m.changed() })
 			}
-			ui.Spacer(c)
+			ui.Spacer()
 			if e.def {
-				kit.Secondary(c.Key("close"), t("close")).OnClick(func() { e.open = false })
+				kit.Secondary(c, t("close")).Key("close").OnClick(func() { e.open = false; m.changed() })
 				return
 			}
-			kit.Secondary(c.Key("cancel"), t("settings_cancel")).Disabled(busy).OnClick(func() { e.open = false })
+			kit.Secondary(c, t("settings_cancel")).Key("cancel").Disabled(busy).OnClick(func() { e.open = false; m.changed() })
 			action := t("settings_save")
 			if e.team.ID == "" {
 				action = t("team_create")
 			}
-			kit.PrimaryBusy(c.Key("ok"), action, false, e.pending || deleting).OnClick(func() {
+			kit.PrimaryBusy(c, action, false, e.pending || deleting).Key("ok").OnClick(func() {
+				defer m.changed()
 				if e.team.GroupLead == "" {
 					if len(e.team.Members) == 1 {
 						e.team.GroupLead = e.team.Members[0]
@@ -1061,6 +1131,7 @@ func teamDialog(c *ui.Context, m *page) {
 					token := new(bool)
 					e.request = token
 					m.TeamActions.SaveTeam(e.team, func(outcome kit.Outcome) {
+						defer m.changed()
 						if e.request != token {
 							return
 						}
@@ -1081,9 +1152,7 @@ func teamDialog(c *ui.Context, m *page) {
 			})
 		})
 	})
-	if !e.open && (e.pending || e.locked) {
-		e.open = true
-	}
+
 }
 
 // saveTeam checks and stores a team: the i18n key of the problem, or "".
@@ -1142,6 +1211,8 @@ func (m *page) saveRole(r viewmodel.Role) string {
 func roleDialog(c *ui.Context, m *page) {
 	e := &m.roleEdit
 	if !e.open {
+		m.botSkillInstall.stop()
+		m.botSkillInstall.open = false
 		return
 	}
 	t := func(k string, a ...any) string { return i18n.T(c, k, a...) }
@@ -1150,44 +1221,45 @@ func roleDialog(c *ui.Context, m *page) {
 		title = t("role_new")
 	}
 	locked := e.pending || e.locked
-	kit.CatalogEditor(c.Key("role-editor"), &e.open, title, e.role.Name, func() {
-		kit.BotAvatarPicker(c, "picker", &e.role.Avatar, kit.BotAvatarPickerProps{
+	kit.CatalogEditor(c, editorOpen(&e.open, e.pending || e.locked, m.changed), title, e.role.Name, func() {
+		kit.BotAvatarPicker(c, "picker", draftSignal(&e.role.Avatar), kit.BotAvatarPickerProps{
 			Label: t("role_avatar"), None: t("role_avatar_none"), Shuffle: t("role_avatar_shuffle"),
 			Default: protocol.BotAvatarFor(e.role.ID), Disabled: locked,
 		})
 	}, func() {
-		ui.Row(c.Key("identity-fields")).Gap(14).AlignItems(ui.Start).Children(func() {
-			ui.Column(c).Grow(1).Basis(0).MinWidth(0).Children(func() {
+		ui.Row().Key("identity-fields").Style(style.Gap(14), style.Align(style.Start)).Children(func() {
+			ui.Column().Style(style.Grow(1), style.Basis(0), style.MinWidth(0)).Children(func() {
 				kit.Field(c, "name", t("settings_name"), "", func() {
-					ui.TextInput(c.Key("input"), &e.role.Name).Label(t("settings_name")).Placeholder(t("form_name_hint")).FillWidth().Disabled(locked)
+					ui.TextInput(draftSignal(&e.role.Name)).Key("input").Label(t("settings_name")).Placeholder(t("form_name_hint")).Style(style.Width(style.Fill)).Disabled(locked)
 				})
 			})
-			ui.Column(c).Grow(1).Basis(0).MinWidth(0).Children(func() {
+			ui.Column().Style(style.Grow(1), style.Basis(0), style.MinWidth(0)).Children(func() {
 				kit.Field(c, "key", t("role_id"), "", func() {
-					ui.TextInput(c.Key("input"), &e.role.Key).Label(t("role_id")).Placeholder(t("teams_key_hint")).FillWidth().Disabled(locked)
+					ui.TextInput(draftSignal(&e.role.Key)).Key("input").Label(t("role_id")).Placeholder(t("teams_key_hint")).Style(style.Width(style.Fill)).Disabled(locked)
 				})
 			})
 		})
 		kit.Field(c, "description", t("teams_description"), t("role_description_hint"), func() {
-			ui.TextInput(c.Key("input"), &e.role.Description).Label(t("teams_description")).Placeholder(t("role_description_placeholder")).FillWidth().Disabled(locked)
+			ui.TextInput(draftSignal(&e.role.Description)).Key("input").Label(t("teams_description")).Placeholder(t("role_description_placeholder")).Style(style.Width(style.Fill)).Disabled(locked)
 		})
-		ui.Column(c.Key("model-wrap")).Disabled(locked).Children(func() {
+		ui.Column().Key("model-wrap").Disabled(locked).Children(func() {
 			modelField(c, m, "model", t("teams_model"), "role_inherit", &e.role.Model, &e.role.Effort, &e.role.Features)
 		})
 		kit.Field(c, "instructions", t("role_instructions"), "", func() {
-			ui.TextArea(c.Key("input"), &e.role.Instructions).Label(t("role_instructions")).FillWidth().MinHeight(192).Disabled(locked)
+			ui.TextArea(draftSignal(&e.role.Instructions)).Key("input").Label(t("role_instructions")).Style(style.Width(style.Fill), style.MinHeight(192)).Disabled(locked)
 		})
 	}, func() {
 		if e.role.ID == "" {
 			p := theme.Of(c)
-			ui.Row(c.Key("market-banner")).FillWidth().Padding(12, 14).Gap(12).AlignItems(ui.Center).Radius(p.Radius).Border(1, p.Border).Background(p.Surface).Children(func() {
-				ui.Icon(c, icons.Bot).FontSize(18).TextColor(p.MutedForeground)
-				ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(kit.TitleGap).Children(func() {
-					ui.Text(c, t("role_browse_market")).FontSize(kit.RowFont).SingleLine()
-					ui.Text(c, t("role_browse_market_hint")).FontSize(kit.RowFont).TextColor(p.MutedForeground).FillWidth()
+			ui.Row().Key("market-banner").Style(style.Width(style.Fill), style.Padding(12, 14), style.Gap(12), style.Align(style.Center), style.Radius(p.Radius), style.BorderWidth(1), style.BorderColor(p.Border), style.Background(p.Surface)).Children(func() {
+				ui.Icon(icons.Bot).Style(style.FontSize(18), style.TextColor(p.MutedForeground))
+				ui.Column().Style(style.Grow(1), style.Shrink(1), style.MinWidth(0), style.Gap(kit.TitleGap)).Children(func() {
+					ui.Text(t("role_browse_market")).Style(style.FontSize(kit.RowFont), style.SingleLine(true))
+					ui.Text(t("role_browse_market_hint")).Style(style.FontSize(kit.RowFont), style.TextColor(p.MutedForeground), style.Width(style.Fill))
 				})
-				kit.Secondary(c.Key("open-market"), t("role_browse_market")).Disabled(locked).OnClick(func() {
+				kit.Secondary(c, t("role_browse_market")).Key("open-market").Disabled(locked).OnClick(func() {
 					e.open = false
+					m.changed()
 					if m.TeamActions != nil && m.TeamActions.OpenMarketBots != nil {
 						m.TeamActions.OpenMarketBots()
 						return
@@ -1202,14 +1274,15 @@ func roleDialog(c *ui.Context, m *page) {
 			if liveRole := m.role(e.role.ID); liveRole != nil {
 				e.role.BotSkills = liveRole.BotSkills
 			}
-			ui.Column(c.Key("bot-skills")).FillWidth().Gap(8).Children(func() {
-				ui.Row(c.Key("head")).FillWidth().AlignItems(ui.Center).Children(func() {
-					ui.Text(c, t("role_bot_skills_title")).FontSize(kit.RowFont).TextColor(p.Foreground)
-					ui.Spacer(c)
+			ui.Column().Key("bot-skills").Style(style.Width(style.Fill), style.Gap(8)).Children(func() {
+				ui.Row().Key("head").Style(style.Width(style.Fill), style.Align(style.Center)).Children(func() {
+					ui.Text(t("role_bot_skills_title")).Style(style.FontSize(kit.RowFont), style.TextColor(p.Foreground))
+					ui.Spacer()
 					if e.role.ID != "" && !locked {
-						kit.Action(c.Key("add-skill"), icons.Plus, t("bot_skill_add"), false).OnClick(func() {
+						kit.Action(c, icons.Plus, t("bot_skill_add"), false).Key("add-skill").OnClick(func() {
 							m.botSkillInstall.stop()
 							m.botSkillInstall.open = true
+							m.changed()
 							m.botSkillInstall.tab = 0
 							m.botSkillInstall.query = ""
 							m.botSkillInstall.loaded = false
@@ -1225,34 +1298,30 @@ func roleDialog(c *ui.Context, m *page) {
 				if len(e.role.BotSkills) == 0 {
 					kit.EmptyBox(c, "empty", t("bot_skill_empty"))
 				} else {
-					ui.Column(c.Key("rows")).FillWidth().Gap(6).Children(func() {
+					ui.Column().Key("rows").Style(style.Width(style.Fill), style.Gap(6)).Children(func() {
 						for _, sk := range e.role.BotSkills {
 							skill := sk
 							isPreinstalled := skill.Origin == "" || skill.Origin == string(protocol.RoleSkillOriginPreinstalled)
-							ui.Row(c.Key(skill.ID)).FillWidth().Padding(10, 12).Gap(10).AlignItems(ui.Center).Radius(p.Radius).Border(1, p.Border).Background(p.Surface).Children(func() {
-								ui.Icon(c, icons.BookOpen).FontSize(14).TextColor(p.MutedForeground).Shrink(0)
-								ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(4).Children(func() {
-									ui.Row(c.Key("title")).FillWidth().Gap(6).AlignItems(ui.Center).Children(func() {
-										ui.Text(c, skill.Name).FontSize(kit.RowFont).SingleLine().Ellipsis("…")
+							ui.Row().Key(skill.ID).Style(style.Width(style.Fill), style.Padding(10, 12), style.Gap(10), style.Align(style.Center), style.Radius(p.Radius), style.BorderWidth(1), style.BorderColor(p.Border), style.Background(p.Surface)).Children(func() {
+								ui.Icon(icons.BookOpen).Style(style.FontSize(14), style.TextColor(p.MutedForeground), style.Shrink(0))
+								ui.Column().Style(style.Grow(1), style.Shrink(1), style.MinWidth(0), style.Gap(4)).Children(func() {
+									ui.Row().Key("title").Style(style.Width(style.Fill), style.Gap(6), style.Align(style.Center)).Children(func() {
+										ui.Text(skill.Name).Style(style.FontSize(kit.RowFont), style.SingleLine(true), style.Ellipsis("…"))
 										if isPreinstalled {
-											kit.Badge(c, t("bot_skill_preinstalled"), kit.Neutral).Shrink(0)
+											kit.Badge(c, t("bot_skill_preinstalled"), kit.Neutral).Style(style.Shrink(0))
 										}
 									})
 									if skill.Description != "" {
-										ui.Text(c, skill.Description).FontSize(kit.RowFont).TextColor(p.MutedForeground).FillWidth().MaxLines(2).Ellipsis("…")
+										ui.Text(skill.Description).Style(style.FontSize(kit.RowFont), style.TextColor(p.MutedForeground), style.Width(style.Fill), style.MaxLines(2), style.Ellipsis("…"))
 									}
 								})
 								enabled := skill.Enabled
 								if m.Live && m.TeamActions != nil && m.TeamActions.ToggleRoleSkill != nil {
-									prev := enabled
-									ui.Switch(c.Key("toggle"), &enabled).Label(skill.Name).Disabled(locked)
-									if enabled != prev {
-										m.TeamActions.ToggleRoleSkill(e.role.ID, skill.ID, enabled, func(kit.Outcome) {})
-									}
+									ui.Switch(draftSignal(&enabled, func() { m.TeamActions.ToggleRoleSkill(e.role.ID, skill.ID, enabled, func(kit.Outcome) { m.changed() }) }), "").Key("toggle").Label(skill.Name).Disabled(locked)
 								}
 								if !isPreinstalled && !locked && m.Live && m.TeamActions != nil && m.TeamActions.RemoveRoleSkill != nil {
-									kit.Action(c.Key("remove"), icons.Trash, t("bot_skill_remove"), false).OnClick(func() {
-										m.TeamActions.RemoveRoleSkill(e.role.ID, skill.ID, func(kit.Outcome) {})
+									kit.Action(c, icons.Trash, t("bot_skill_remove"), false).Key("remove").OnClick(func() {
+										m.TeamActions.RemoveRoleSkill(e.role.ID, skill.ID, func(kit.Outcome) { m.changed() })
 									})
 								}
 							})
@@ -1263,13 +1332,11 @@ func roleDialog(c *ui.Context, m *page) {
 		}
 
 	}, func() {
-		teamFooter(c, t("role_save"), e.pending, e.locked, func() { e.open = false }, func() {
+		teamFooter(c, t("role_save"), e.pending, e.locked, func() { e.open = false; m.changed() }, func() {
 			m.submitRole(c)
 		})
 	})
-	if !e.open && (e.pending || e.locked) {
-		e.open = true
-	}
+
 	botSkillInstallDialog(c, m)
 }
 
@@ -1291,6 +1358,7 @@ func syncBotSkillSources(m *page) {
 	if !catNode.Run(func() {
 		listed, err := catNode.ListMarketSources(catNode.Context)
 		enqueue(func(*ui.Context) {
+			defer m.changed()
 			if err != nil || m.PackageActions == nil || m.PackageActions.Catalog == nil || m.PackageActions.Catalog.Node() != catNode {
 				return
 			}
@@ -1353,6 +1421,7 @@ func syncBotSkillMarket(c *ui.Context, m *page, activeSource string, force bool)
 			})
 		}
 		enqueue(func(*ui.Context) {
+			defer m.changed()
 			if ctx.Err() != nil || st.cancel == nil {
 				cancel()
 				return
@@ -1427,17 +1496,20 @@ func botSkillInstallDialog(c *ui.Context, m *page) {
 	if st.tab == 1 {
 		syncBotSkillMarket(c, m, activeSource, false)
 	}
-	kit.Dialog(c.Key("bot-skill-install"), &st.open, func() {
+	kit.Dialog(c, draftSignal(&st.open, func() { st.stop(); m.changed() }), func(panel ui.Element) {
+		panel.Key("bot-skill-install").Style(style.Width(func() float32 { return settings.DialogWidth(c, 560) })).Label(t("bot_skill_install_title"))
 		kit.DialogHeader(c, t("bot_skill_install_title"))
-		kit.DialogBody(c.Key("body")).Grow(1).Shrink(1).Gap(12).Children(func() {
-			ui.Row(c.Key("controls")).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
-				kit.Segmented(c, "tab", &st.tab, []string{t("bot_skill_tab_global"), t("bot_skill_tab_market")}, kit.SegmentedProps{}).Shrink(0)
-				ui.Spacer(c)
-				ui.SearchField(c.Key("query"), &st.query).Placeholder(t("search")).Label(t("search")).Width(160).OnSubmit(func() {
+		kit.DialogBody(c).Key("body").Style(style.Grow(1), style.Shrink(1), style.Gap(12)).Children(func() {
+			query := draftSignal(&st.query)
+			ui.Row().Key("controls").Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center)).Children(func() {
+				kit.Segmented(c, "tab", draftSignal(&st.tab, m.changed), []string{t("bot_skill_tab_global"), t("bot_skill_tab_market")}, kit.SegmentedProps{}).Style(style.Shrink(0))
+				ui.Spacer()
+				ui.SearchField(query).OnSubmit(func() {
 					if st.tab == 1 {
 						syncBotSkillMarket(c, m, activeSource, true)
+						m.changed()
 					}
-				})
+				}).Key("query").Placeholder(t("search")).Label(t("search")).Style(style.Width(160))
 				if st.tab == 1 && len(sources) > 1 {
 					locale := c.Locale()
 					activeLabel := activeSource
@@ -1447,7 +1519,7 @@ func botSkillInstallDialog(c *ui.Context, m *page) {
 							break
 						}
 					}
-					kit.MenuButton(c.Key("source"), "bot-skill-source", func(b ui.Element) {
+					kit.MenuButton(c, "bot-skill-source", func(b ui.Element) {
 						kit.Subtle(c, b, kit.SubtleProps{Text: activeLabel, Color: p.Foreground})
 					}, func(menu *kit.Menu) {
 						for _, src := range sources {
@@ -1455,102 +1527,105 @@ func botSkillInstallDialog(c *ui.Context, m *page) {
 							lbl := protocol.LocalizedMarketSourceLabel(s, locale)
 							if menu.Item(lbl).Checked(s.ID == activeSource).Chosen() {
 								st.sourceID = s.ID
+								m.changed()
 								st.loaded = false
 								syncBotSkillMarket(c, m, s.ID, false)
 							}
 						}
-					}, kit.MenuOptions{At: ui.AnchorBottomEnd, Self: ui.AnchorTopEnd, CheckRight: true})
+					}, kit.MenuOptions{At: style.AnchorBottomEnd, Self: style.AnchorTopEnd, CheckRight: true}).Key("source")
 				}
 			})
-			isGlobal := st.tab == 0
-			if !isGlobal && st.loading && len(st.results) == 0 {
-				ui.Row(c.Key("loading")).FillWidth().Height(140).Center().Gap(8).Children(func() {
-					kit.BusyAction(c.Key("spin"), t("loading"))
-					ui.Text(c, t("loading")).FontSize(kit.RowFont).TextColor(p.MutedForeground)
-				})
-				return
-			}
-			if !isGlobal && st.failed && len(st.results) == 0 {
-				kit.Result(c, kit.ResultProps{
-					Icon:  icons.BookOpen,
-					Title: t("unavailable"),
-					Card:  true,
-					Extra: func() {
-						kit.Secondary(c.Key("retry"), t("settings_retry")).OnClick(func() {
-							syncBotSkillMarket(c, m, activeSource, true)
-						})
-					},
-				})
-				return
-			}
-			q := strings.ToLower(strings.TrimSpace(st.query))
-			var list []viewmodel.Skill
-			if isGlobal {
-				list = m.SkillList
-			} else if m.Live {
-				list = st.results
-			} else {
-				list = m.MarketSkills
-			}
-			var filtered []viewmodel.Skill
-			for _, sk := range list {
-				if isGlobal && q != "" && !strings.Contains(strings.ToLower(sk.Name+" "+sk.Description), q) {
-					continue
+			ui.Dynamic(func() {
+				q := strings.ToLower(strings.TrimSpace(query.Get()))
+				isGlobal := st.tab == 0
+				if !isGlobal && st.loading && len(st.results) == 0 {
+					ui.Row().Key("loading").Style(style.Width(style.Fill), style.Height(140), style.Align(style.Center), style.Justify(style.Center), style.Gap(8)).Children(func() {
+						kit.BusyAction(c, t("loading")).Key("spin")
+						ui.Text(t("loading")).Style(style.FontSize(kit.RowFont), style.TextColor(p.MutedForeground))
+					})
+					return
 				}
-				filtered = append(filtered, sk)
-			}
-			if len(filtered) == 0 {
-				kit.Result(c, kit.ResultProps{Icon: icons.BookOpen, Title: t("bot_skill_empty"), Card: true})
-			} else {
-				ui.Scroll(c.Key("scroll")).FillWidth().MaxHeight(340).Children(func() {
-					ui.Column(c.Key("items")).FillWidth().Gap(6).Children(func() {
-						for _, sk := range filtered {
-							item := sk
-							installed := hasSkill(item.ID, item.Name)
-							busy := st.pending[item.ID]
-							ui.Row(c.Key(item.ID)).FillWidth().Padding(10, 12).Gap(10).AlignItems(ui.Center).Radius(p.Radius).Border(1, p.Border).Background(p.Surface).Children(func() {
-								ui.Icon(c, icons.BookOpen).FontSize(14).TextColor(p.MutedForeground).Shrink(0)
-								ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(4).Children(func() {
-									ui.Text(c, item.Name).FontSize(kit.RowFont).SingleLine().Ellipsis("…")
-									if item.Description != "" {
-										ui.Text(c, item.Description).FontSize(kit.CaptionFont).TextColor(p.MutedForeground).SingleLine().Ellipsis("…")
-									}
-								})
-								switch {
-								case busy:
-									kit.BusyAction(c.Key("busy"), t("market_install"))
-								case installed:
-									kit.Action(c.Key("done"), icons.CircleCheck, t("market_installed"), true).TextColor(p.Success)
-								default:
-									kit.Action(c.Key("install"), icons.Download, t("market_install"), false).OnClick(func() {
-										if !m.Live || m.TeamActions == nil {
-											kit.PreviewNotice(c)
-											return
-										}
-										st.pending[item.ID] = true
-										done := func(kit.Outcome) { delete(st.pending, item.ID) }
-										if isGlobal && m.TeamActions.InstallRoleSkillFromGlobal != nil {
-											m.TeamActions.InstallRoleSkillFromGlobal(roleID, item.ID, done)
-										} else if !isGlobal && m.TeamActions.InstallRoleSkillFromMarket != nil {
-											m.TeamActions.InstallRoleSkillFromMarket(roleID, item.ID, done)
-										} else {
-											delete(st.pending, item.ID)
+				if !isGlobal && st.failed && len(st.results) == 0 {
+					kit.Result(c, kit.ResultProps{
+						Icon:  icons.BookOpen,
+						Title: t("unavailable"),
+						Card:  true,
+						Extra: func() {
+							kit.Secondary(c, t("settings_retry")).Key("retry").OnClick(func() {
+								syncBotSkillMarket(c, m, activeSource, true)
+							})
+						},
+					})
+					return
+				}
+				var list []viewmodel.Skill
+				if isGlobal {
+					list = m.SkillList
+				} else if m.Live {
+					list = st.results
+				} else {
+					list = m.MarketSkills
+				}
+				var filtered []viewmodel.Skill
+				for _, sk := range list {
+					if isGlobal && q != "" && !strings.Contains(strings.ToLower(sk.Name+" "+sk.Description), q) {
+						continue
+					}
+					filtered = append(filtered, sk)
+				}
+				if len(filtered) == 0 {
+					kit.Result(c, kit.ResultProps{Icon: icons.BookOpen, Title: t("bot_skill_empty"), Card: true})
+				} else {
+					ui.ScrollView().Key("scroll").Style(style.Width(style.Fill), style.MaxHeight(340)).Children(func() {
+						ui.Column().Key("items").Style(style.Width(style.Fill), style.Gap(6)).Children(func() {
+							for _, sk := range filtered {
+								item := sk
+								installed := hasSkill(item.ID, item.Name)
+								busy := st.pending[item.ID]
+								ui.Row().Key(item.ID).Style(style.Width(style.Fill), style.Padding(10, 12), style.Gap(10), style.Align(style.Center), style.Radius(p.Radius), style.BorderWidth(1), style.BorderColor(p.Border), style.Background(p.Surface)).Children(func() {
+									ui.Icon(icons.BookOpen).Style(style.FontSize(14), style.TextColor(p.MutedForeground), style.Shrink(0))
+									ui.Column().Style(style.Grow(1), style.Shrink(1), style.MinWidth(0), style.Gap(4)).Children(func() {
+										ui.Text(item.Name).Style(style.FontSize(kit.RowFont), style.SingleLine(true), style.Ellipsis("…"))
+										if item.Description != "" {
+											ui.Text(item.Description).Style(style.FontSize(kit.CaptionFont), style.TextColor(p.MutedForeground), style.SingleLine(true), style.Ellipsis("…"))
 										}
 									})
-								}
-							})
-						}
+									switch {
+									case busy:
+										kit.BusyAction(c, t("market_install")).Key("busy")
+									case installed:
+										kit.Action(c, icons.CircleCheck, t("market_installed"), true).Key("done").Style(style.TextColor(p.Success))
+									default:
+										kit.Action(c, icons.Download, t("market_install"), false).Key("install").OnClick(func() {
+											if !m.Live || m.TeamActions == nil {
+												kit.PreviewNotice(c)
+												return
+											}
+											st.pending[item.ID] = true
+											m.changed()
+											done := func(kit.Outcome) { delete(st.pending, item.ID); m.changed() }
+											if isGlobal && m.TeamActions.InstallRoleSkillFromGlobal != nil {
+												m.TeamActions.InstallRoleSkillFromGlobal(roleID, item.ID, done)
+											} else if !isGlobal && m.TeamActions.InstallRoleSkillFromMarket != nil {
+												m.TeamActions.InstallRoleSkillFromMarket(roleID, item.ID, done)
+											} else {
+												delete(st.pending, item.ID)
+											}
+										})
+									}
+								})
+							}
+						})
 					})
-				})
-			}
+				}
+			})
 		})
-	}).Width(settings.DialogWidth(c, 560)).Label(t("bot_skill_install_title"))
-	if !st.open {
-		st.stop()
-	}
+	})
+
 }
 
 func (m *page) submitRole(c *ui.Context) {
+	defer m.changed()
 	e := &m.roleEdit
 	if e.pending {
 		return
@@ -1561,6 +1636,7 @@ func (m *page) submitRole(c *ui.Context) {
 		token := new(bool)
 		e.request = token
 		m.TeamActions.SaveRole(e.role, func(outcome kit.Outcome) {
+			defer m.changed()
 			if e.request != token {
 				return
 			}
@@ -1583,7 +1659,35 @@ func (m *page) submitRole(c *ui.Context) {
 // teamFooter keeps uncertain drafts available for an explicit retry.
 func teamFooter(c *ui.Context, action string, pending, locked bool, cancel, save func()) {
 	kit.DialogFooter(c, func() {
-		kit.Secondary(c.Key("cancel"), i18n.T(c, "settings_cancel")).Disabled(pending || locked).OnClick(cancel)
-		kit.PrimaryBusy(c.Key("ok"), action, false, pending).OnClick(save)
+		kit.Secondary(c, i18n.T(c, "settings_cancel")).Key("cancel").Disabled(pending || locked).OnClick(cancel)
+		kit.PrimaryBusy(c, action, false, pending).Key("ok").OnClick(save)
 	})
+}
+
+func editorOpen(field *bool, locked bool, refresh func()) *ui.Signal[bool] {
+	open := ui.NewSignal(*field)
+	ui.Watch(open.Get, func(next, _ bool) {
+		if !next {
+			if locked {
+				open.Set(true)
+				return
+			}
+			*field = false
+			refresh()
+		}
+	})
+	return open
+}
+func draftSignal[T comparable](field *T, changed ...func()) *ui.Signal[T] {
+	value := ui.NewSignal(*field)
+	ui.Watch(value.Get, func(next, _ T) {
+		if *field == next {
+			return
+		}
+		*field = next
+		for _, fn := range changed {
+			fn()
+		}
+	})
+	return value
 }

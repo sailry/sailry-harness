@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package shell
 
 import (
@@ -9,11 +7,13 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/panel"
 	"github.com/sailry/sailry-harness/internal/desktop/preview"
 	"github.com/sailry/sailry-harness/internal/desktop/settings"
+	"github.com/sailry/sailry-harness/internal/desktop/uitest"
 	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
 	"github.com/sailry/sailry-harness/internal/identity"
 )
@@ -87,7 +87,7 @@ func testCloseTabFromPanelHeaderTabClick(t *testing.T) {
 	if !ok {
 		t.Fatalf("missing Files tab in panel header; tabs=%v", a.Panel.Tabs)
 	}
-	tt.ClickAt(filesTab.Bounds.X+filesTab.Bounds.W/2, filesTab.Bounds.Y+filesTab.Bounds.H/2)
+	tt.ClickAt(ui.Point{X: filesTab.Bounds.X + filesTab.Bounds.W/2, Y: filesTab.Bounds.Y + filesTab.Bounds.H/2})
 	tt.Frame()
 	if a.Panel.Active.Kind != panel.Files {
 		t.Fatalf("clicking Files tab left active %v", a.Panel.Active)
@@ -112,7 +112,7 @@ func testCloseTabFromPanelHeaderTabClick(t *testing.T) {
 		BindWindow: func(WindowContext) WindowBinding {
 			return WindowBinding{
 				Render: func(c *ui.Context) {
-					ui.ButtonBase(c.Key("main-btn")).Label("Main area").Size(120, 32)
+					ui.ButtonBase().Key("main-btn").Label("Main area").Style(style.Size(120, 32))
 				},
 				Slots: func() WorkspaceSlots {
 					return WorkspaceSlots{PanelScope: func() string { return scope }}
@@ -122,13 +122,14 @@ func testCloseTabFromPanelHeaderTabClick(t *testing.T) {
 	})
 	modApp.BindWindow(t.Context())
 	modApp.Navigate(modRoute)
-	modTester := ui.NewTesterWith(modApp.View, 1280, 820, opaque)
-	modTester.SetLocale("en")
+	modTester := uitest.New(modApp.View, 1280, 820, 1, "en", opaque)
+	t.Cleanup(modTester.Close)
 	modTester.Frame()
 	tab1 := panel.Tab{Kind: panel.Kind("module:task-session"), ID: "t1"}
 	tab2 := panel.Tab{Kind: panel.Kind("module:task-session"), ID: "t2"}
 	modApp.OpenModulePanelTab(tab1, panel.ModuleTab{Title: "Task Alpha"})
 	modApp.OpenModulePanelTab(tab2, panel.ModuleTab{Title: "Task Beta"})
+	modApp.Notify()
 	modTester.Frame()
 	settle(modTester)
 
@@ -137,7 +138,7 @@ func testCloseTabFromPanelHeaderTabClick(t *testing.T) {
 	if !ok {
 		t.Fatal("missing Task Alpha tab in module panel header")
 	}
-	modTester.ClickAt(alphaTab.Bounds.X+alphaTab.Bounds.W/2, alphaTab.Bounds.Y+alphaTab.Bounds.H/2)
+	modTester.ClickAt(ui.Point{X: alphaTab.Bounds.X + alphaTab.Bounds.W/2, Y: alphaTab.Bounds.Y + alphaTab.Bounds.H/2})
 	modTester.Frame()
 	if modApp.Panel.Active != tab1 {
 		t.Fatalf("clicking Task Alpha left active %v", modApp.Panel.Active)
@@ -184,11 +185,11 @@ func testCloseFocusedPage(t *testing.T) {
 			t.Fatalf("%s: ⌘W from the rail closed the page", f.label)
 		}
 		if f.page == GitPage {
-			info, ok := tt.Access(f.inside)
+			info, ok := tt.AccessNamed(f.inside)
 			if !ok {
 				t.Fatal("the Git page has no diff document")
 			}
-			tt.ClickAt(info.Bounds.X+info.Bounds.W/2, info.Bounds.Y+info.Bounds.H/2)
+			tt.ClickAt(ui.Point{X: info.Bounds.X + info.Bounds.W/2, Y: info.Bounds.Y + info.Bounds.H/2})
 		} else {
 			click(t, tt, f.inside)
 		}
@@ -276,7 +277,8 @@ func TestEscapeClosesOnlyPopover(t *testing.T) {
 // whatever the window binds.
 func TestInputKeepsEditingKeys(t *testing.T) {
 	a, tt := newTester(t)
-	click(t, tt, i18n.In("en", "composer"))
+	label := i18n.In("en", "composer")
+	click(t, tt, label)
 	tt.Type("hello")
 	tt.Key(ui.Cmd, ui.KeyA)
 	tt.Type("x")
@@ -285,8 +287,9 @@ func TestInputKeepsEditingKeys(t *testing.T) {
 		t.Fatalf("⌘A did not select the draft: %q", comp.Draft)
 	}
 	tt.Key(ui.Cmd, ui.KeyZ)
-	if comp.Draft != "hello" {
-		t.Errorf("⌘Z did not undo: %q", comp.Draft)
+	field, ok := tt.AccessByRole(ui.RoleTextField, label)
+	if !ok || field.Value != "hello" || comp.Draft != "hello" {
+		t.Errorf("⌘Z did not undo: draft %q, editor %q, focused %v", comp.Draft, field.Value, tt.Focused(label))
 	}
 }
 
@@ -350,6 +353,7 @@ func TestMenu(t *testing.T) {
 		a.Settings.Keys.Take(settings.Chord{Mods: ui.Cmd | ui.Shift, Key: ui.KeyN})
 		a.Settings.Keys.Record("sidebar.toggle")
 		a.Settings.Keys.Clear()
+		a.Notify()
 		tt.Frame()
 		for _, menu := range [][]*mygo.MenuItem{menu, a.Menu("en", func(string) {})} {
 			got := keys(menu)
@@ -359,6 +363,7 @@ func TestMenu(t *testing.T) {
 		}
 		a.Settings.Keys.Record("conversation.new")
 		a.Settings.Keys.Reset()
+		a.Notify()
 		tt.Frame()
 		if got := keys(a.Menu("en", func(string) {})); got["conversation.new"] != cmd(ui.Cmd, ui.KeyN) {
 			t.Errorf("a key reset to its default shows %q", got["conversation.new"])

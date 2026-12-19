@@ -1,11 +1,10 @@
-//go:build !mygo1
-
 package desktop
 
 import (
 	"slices"
 	"strings"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/icons"
@@ -29,6 +28,11 @@ func Page() settings.NativePage {
 // A single shared model picker per registered capability. Legacy nodes
 // publish only the media candidates. Neither route creates provider models.
 func render(c *ui.Context, s *settings.State) {
+	body := ui.Column().Key("capabilities").Style(style.Width(style.Fill))
+	body.Children(func() { ui.Dynamic(func() { settings.Title(c, s); renderRows(c, s, body) }) })
+}
+
+func renderRows(c *ui.Context, s *settings.State, body ui.Element) {
 	options := s.ModelOptions(s.ManagedNode)
 	known := make(map[string]kit.ModelOption, len(options))
 	for _, opt := range options {
@@ -38,20 +42,17 @@ func render(c *ui.Context, s *settings.State) {
 	if s.AI != nil && len(s.AI.Saved.Capabilities) == 0 {
 		return
 	}
-	body := ui.Column(c.Key("capabilities")).FillWidth()
 	controlWidth := min(264, max(112, (kit.CatalogWidth(c, body)-32)*.41))
-	body.Children(func() {
-		kit.Card(c, func() {
-			if s.AI == nil {
-				for i, k := range viewmodel.MediaKinds {
-					modelRow(c, s, known, controlWidth, protocol.AICapability(k), i18n.T(c, mediaTitles[i]))
-				}
-				return
+	kit.Card(c, func() {
+		if s.AI == nil {
+			for i, k := range viewmodel.MediaKinds {
+				modelRow(c, s, known, controlWidth, protocol.AICapability(k), i18n.T(c, mediaTitles[i]))
 			}
-			for _, k := range s.AI.Saved.Capabilities {
-				modelRow(c, s, known, controlWidth, k, capabilityLabel(c, s.AI, k))
-			}
-		})
+			return
+		}
+		for _, k := range s.AI.Saved.Capabilities {
+			modelRow(c, s, known, controlWidth, k, capabilityLabel(c, s.AI, k))
+		}
 	})
 }
 
@@ -136,15 +137,16 @@ func modelRow(c *ui.Context, s *settings.State, known map[string]kit.ModelOption
 	if glyph == nil {
 		glyph = icons.Cpu
 	}
-	lead := func() { ui.Icon(c, glyph).FontSize(20).TextColor(theme.Of(c).SecondaryInk()) }
+	lead := func() { ui.Icon(glyph).Style(style.FontSize(20), style.TextColor(theme.Of(c).SecondaryInk())) }
 	description := ""
 	if i >= 0 {
 		description = i18n.T(c, mediaDescriptions[i])
 	}
 	kit.LeadRow(c, kind, lead, title, description, func() {
-		kit.ModelSelect(c.Key("select-"+kind), kit.ModelSelectProps{Placement: "media", SelectionOwner: kind, Label: title, None: none, Models: models, Kinds: []kit.ModelKind{kit.ModelKindAll},
+		kit.ModelSelect(c, kit.ModelSelectProps{Placement: "media", SelectionOwner: kind, Label: title, None: none, Models: models, Kinds: []kit.ModelKind{kit.ModelKindAll},
 			Model: selected, Stored: stored, Unavailable: unavailable, Disabled: disabled,
 			OnChange: func(id, _ string) {
+				defer s.Refresh()
 				if id == selected || s.AI != a || s.Media.Pending || a != nil && (a.Pending || a.Saved.Bindings[k] != saved) {
 					return
 				}
@@ -178,7 +180,7 @@ func modelRow(c *ui.Context, s *settings.State, known map[string]kit.ModelOption
 						saveBinding(a, k, protocol.AIBinding{})
 					}
 				}
-			}}).Width(controlWidth)
+			}}).Key("select-" + kind).Style(style.Width(controlWidth))
 	})
 }
 

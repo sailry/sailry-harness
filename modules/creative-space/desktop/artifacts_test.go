@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package desktop
 
 import (
@@ -24,7 +22,10 @@ type artifactActions struct {
 	shell.ArtifactContext
 }
 
-func (a *artifactActions) ProjectArtifacts() shell.ArtifactContext { return a.ArtifactContext }
+func (a *artifactActions) ProjectArtifacts() shell.ArtifactContext {
+	a.App.Observe()
+	return a.ArtifactContext
+}
 
 func TestCreativeArtifactFromChatAssetsPanel(t *testing.T) {
 	uitest.Parallel(t)
@@ -35,7 +36,7 @@ func TestCreativeArtifactFromChatAssetsPanel(t *testing.T) {
 	cv := &viewmodel.Conversation{ID: protocol.NewSessionID().String(), Node: protocol.NodeID{4}.String(), Title: "Design", Turns: []conversation.Turn{{ID: "turn", User: "Generate cover", Reply: conversation.Reply{Status: conversation.Completed}}}}
 	app := shell.NewLiveWithAssembly(&viewmodel.Data{Unassigned: []*viewmodel.Conversation{cv}, Workspace: &viewmodel.Workspace{}}, assembly)
 	app.Sidebar.Selected, app.NavOpen = cv.ID, false
-	act := &artifactActions{ArtifactContext: shell.ArtifactContext{Node: cv.Node, OutputContext: shell.OutputContext{Session: cv.ID, Project: testProject}, Paths: []string{"generated/poster.png", "docs/spec.pdf", "../outside.mp4", "/tmp/bad.obj", "https://example.org/clip.mov"}}}
+	act := &artifactActions{ArtifactContext: shell.ArtifactContext{Node: cv.Node, OutputContext: shell.OutputContext{App: app, Session: cv.ID, Project: testProject}, Paths: []string{"generated/poster.png", "docs/spec.pdf", "../outside.mp4", "/tmp/bad.obj", "https://example.org/clip.mov"}}}
 	app.Hooks.Conversation = func(*ui.Context, *viewmodel.Conversation, *composer.State) (*composer.Context, shell.ConversationActions) {
 		return &composer.Context{Readonly: true}, act
 	}
@@ -86,8 +87,8 @@ func TestCreativeArtifactFromChatAssetsPanel(t *testing.T) {
 		}
 		done(nil, protocol.Output{Kind: protocol.NativeModuleResultKind, Data: &protocol.NativeModuleResult{Output: data}}, nil)
 	}
-	tt := uitest.New(app.View, 1380, 820, 1, "", ui.TesterOptions{})
-	tt.SetLocale("en")
+	tt := uitest.New(app.View, 1380, 820, 1, "en", ui.TesterOptions{})
+	t.Cleanup(tt.Close)
 	settle := func() {
 		for range 3 {
 			tt.Frame()
@@ -103,7 +104,7 @@ func TestCreativeArtifactFromChatAssetsPanel(t *testing.T) {
 			t.Fatalf("missing actionable button %q after %v: %v", label, requests, tt.Texts())
 		}
 		b := button.Bounds
-		tt.ClickAt(b.X+b.W/2, b.Y+b.H/2)
+		tt.ClickAt(ui.Point{X: b.X + b.W/2, Y: b.Y + b.H/2})
 		settle()
 	}
 	settle()
@@ -133,6 +134,7 @@ func TestCreativeArtifactFromChatAssetsPanel(t *testing.T) {
 	click("docs/spec.pdf")
 	click("Launch")
 	act.Node = protocol.NodeID{9}.String()
+	app.Notify()
 	settle()
 	if tt.HasText("Cover") {
 		t.Fatal("stale target on different node", tt.Texts())
@@ -141,6 +143,7 @@ func TestCreativeArtifactFromChatAssetsPanel(t *testing.T) {
 	click("docs/spec.pdf")
 	click("Launch")
 	act.Project = protocol.ProjectID{8}.String()
+	app.Notify()
 	settle()
 	if tt.HasText("Cover") {
 		t.Fatal("stale target in different project", tt.Texts())
@@ -149,6 +152,7 @@ func TestCreativeArtifactFromChatAssetsPanel(t *testing.T) {
 	// even after navigating back to that owner.
 	var pending func(*ui.Context, protocol.Output, error)
 	act.Execute = func(_ protocol.Command, done func(*ui.Context, protocol.Output, error)) { pending = done }
+	app.Notify()
 	settle()
 	click(trigger)
 	click("docs/spec.pdf")
@@ -156,8 +160,10 @@ func TestCreativeArtifactFromChatAssetsPanel(t *testing.T) {
 		t.Fatal("no asynchronous list request")
 	}
 	act.Project = testProject
+	app.Notify()
 	settle()
 	act.Project = protocol.ProjectID{8}.String()
+	app.Notify()
 	settle()
 	pending(nil, protocol.Output{}, nil) // A stale response must not even be decoded.
 	click(trigger)
@@ -165,6 +171,7 @@ func TestCreativeArtifactFromChatAssetsPanel(t *testing.T) {
 		t.Fatal("picker retained old owner state", tt.Texts())
 	}
 	act.Paths = nil
+	app.Notify()
 	settle()
 	if tt.HasText(trigger) {
 		t.Fatal("no project files")

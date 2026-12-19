@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package conversation
 
 import (
@@ -36,10 +34,11 @@ func TestHTMLPreviewCardFitsScreenshotWithPadding(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			state, actions := New(), &previewCardActions{}
-			tester := ui.NewTester(func(c *ui.Context) {
+			tester := ui.NewTester(func() {
+				c := ui.Current()
 				theme.Apply(c, "", theme.Light)
 				state.fileCard(c, "preview", file, actions)
-			}, test.width, 300)
+			}, float32(test.width), 300)
 			tester.SetLocale("en")
 			tester.Frame()
 			var preview ui.Rect
@@ -72,7 +71,7 @@ func TestHTMLPreviewCardFitsScreenshotWithPadding(t *testing.T) {
 			if !painted.In(slot.Inset(10)) {
 				t.Errorf("image %v must have padding inside preview %v", painted, slot)
 			}
-			tester.ClickAt(preview.X+preview.W/2, preview.Y+preview.H/2)
+			tester.ClickAt(ui.Point{X: preview.X + preview.W/2, Y: preview.Y + preview.H/2})
 			if actions.opened != file.ID {
 				t.Errorf("preview opened %q, want %q", actions.opened, file.ID)
 			}

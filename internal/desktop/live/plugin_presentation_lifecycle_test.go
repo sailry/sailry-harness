@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package live
 
 import (
@@ -13,7 +11,51 @@ import (
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
-func TestPluginPagePresentationLifecycle(t *testing.T) {
+func TestPluginRegistryWaitsForWorktree(t *testing.T) {
+	session := protocol.DefaultSession()
+	session.ID, session.Worktree = protocol.SessionID{1}, protocol.WorktreeID{2}
+	snapshot := protocol.DefaultSnapshot()
+	snapshot.Node, snapshot.Sessions = protocol.NodeID{1}, []protocol.Session{session}
+	source := &pluginViewTestNode{snapshot: snapshot, updates: make(chan protocol.Update, 1)}
+	root := pluginWindowFixture(t, source)
+	scope := protocol.DefaultPluginContext()
+	scope.Surface.Kind, scope.Session, scope.Worktree = "composer", &session.ID, &session.Worktree
+	queued := func() int {
+		root.mu.Lock()
+		defer root.mu.Unlock()
+		return len(root.queue)
+	}
+	before := queued()
+	for range 3 {
+		if root.pluginRegistry(scope) != nil || len(root.pluginViews.registries) != 0 || queued() != before {
+			t.Fatal("a missing worktree must not allocate a registry or schedule another projection")
+		}
+	}
+	snapshot.Cursor++
+	snapshot.Worktrees = []protocol.Worktree{{ID: session.Worktree}}
+	applied := make(chan struct{}, 1)
+	defer root.controller.OnChange(func() {
+		if root.snapshot().Cursor == snapshot.Cursor {
+			select {
+			case applied <- struct{}{}:
+			default:
+			}
+		}
+	})()
+	source.updates <- protocol.Update{Kind: "snapshot", Data: snapshot}
+	select {
+	case <-applied:
+	case <-time.After(2 * time.Second):
+		t.Fatal("the worktree did not arrive")
+	}
+	registry := root.pluginRegistry(scope)
+	if registry == nil || root.pluginRegistry(scope) != registry || queued() != before+1 {
+		t.Fatal("the arriving worktree did not create a single reusable registry")
+	}
+}
+
+func checkPluginPagePresentationLifecycle(t *testing.T, fixture func(testing.TB, *pluginViewTestNode) *Runtime) {
+	t.Helper()
 	const entry = "dev.sailry.platform/desktop/main.js"
 	makePlugin := func(name, digest string) protocol.PluginInfo {
 		info := protocol.DefaultPluginInfo()
@@ -37,22 +79,13 @@ func TestPluginPagePresentationLifecycle(t *testing.T) {
 	snapshot.Worktrees = []protocol.Worktree{{ID: tree}}
 	source := &pluginViewTestNode{snapshot: snapshot, bundle: make(chan link.Response, 1), reads: make(chan protocol.Request, 1),
 		updates: make(chan protocol.Update, 1), files: make(chan *pluginViewTestSubscription, 1)}
-	root := pluginViewFixture(t, source)
+	root := fixture(t, source)
 	root.workspace = &workspaceState{selected: tree}
 	root.packages.infos[one.Summary.Name] = one
 	root.packages.infos[two.Summary.Name] = two
-	root.App.Hooks.BeforeFrame = func(view *ui.Context) {
-		root.mu.Lock()
-		queue := root.queue
-		root.queue = nil
-		root.mu.Unlock()
-		for _, apply := range queue {
-			apply(view)
-		}
-		root.pluginViewsFrame(view)
-	}
-	root.App.Hooks.AfterFrame = root.pluginViewsAfterFrame
-	window := ui.NewTesterWith(root.App.View, 960, 620, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+	bindPluginWindow(root, nil)
+	window := ui.NewTesterWith(func() { root.App.View(ui.Current()) }, 960, 620, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+	defer window.Close()
 	window.SetLocale("en")
 	finishMount := func(info protocol.PluginInfo) (*pluginMountedView, *pluginViewTestSubscription) {
 		t.Helper()
@@ -116,6 +149,14 @@ export default class extends View {
 	window.Frame()
 	for range 3 {
 		first, firstObserver := open(one)
+		originalHost, originalRuntime, originalView := first.host, first.runtime, first.mounted
+		for range 3 {
+			root.App.Notify()
+			window.Frame()
+		}
+		if first.host != originalHost || first.runtime != originalRuntime || first.mounted != originalView || first.visits != 1 || first.ctx.Err() != nil || len(source.reads) != 0 {
+			t.Fatal("ordinary notifications replaced a mounted plugin page")
+		}
 		late := false
 		if !first.host.Native().Post(func(*ui.Context) { late = true }) {
 			t.Fatal("active view rejected a native post")
@@ -123,6 +164,7 @@ export default class extends View {
 		if !root.App.ClosePage() {
 			t.Fatal("the plugin page could not close")
 		}
+		root.App.Notify()
 		window.Frame()
 		checkClosed(first, firstObserver)
 		if late || len(root.pluginViews.mounts) != 0 {
@@ -134,6 +176,7 @@ export default class extends View {
 		if !root.App.ClosePage() {
 			t.Fatal("the second plugin page could not close")
 		}
+		root.App.Notify()
 		window.Frame()
 		checkClosed(second, secondObserver)
 	}
@@ -155,6 +198,7 @@ export default class extends View {
 		source.updates <- protocol.Update{Kind: "snapshot", Data: snapshot}
 		select {
 		case <-applied:
+			root.App.Notify()
 		case <-time.After(2 * time.Second):
 			t.Fatal("Client did not project the package update")
 		}
@@ -177,4 +221,8 @@ export default class extends View {
 	if len(root.pluginViews.mounts) != 0 {
 		t.Fatal("disabled package retained its view")
 	}
+}
+
+func TestPluginPageMountWithoutModules(t *testing.T) {
+	checkPluginPagePresentationLifecycle(t, func(t testing.TB, source *pluginViewTestNode) *Runtime { return pluginWindowFixture(t, source) })
 }

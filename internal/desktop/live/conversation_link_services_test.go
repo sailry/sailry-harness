@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package live
 
 import (
@@ -11,6 +9,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/client"
 	"github.com/sailry/sailry-harness/internal/desktop/shell"
+	"github.com/sailry/sailry-harness/internal/desktop/uitest"
 	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
 	"github.com/sailry/sailry-harness/internal/link"
 	"github.com/sailry/sailry-harness/internal/node/knowledge"
@@ -76,21 +75,19 @@ func TestKnowledgeConversationLinkFollowsSourceNode(t *testing.T) {
 					citation.Node, want = local, local
 				}
 				address := knowledge.CitationURL(citation)
-				tester := ui.NewTester(func(c *ui.Context) {
+				var viewContext *ui.Context
+				tester := uitest.New(func(c *ui.Context) {
+					viewContext = c
 					if address != "" {
 						root.openChatLink(c, session, address)
 						address = ""
 					}
-					root.mu.Lock()
-					pending := root.queue
-					root.queue = nil
-					root.mu.Unlock()
-					for _, run := range pending {
-						run(c)
-					}
-				}, 320, 240)
+					applyOverviewCallbacks(root, c)
+				}, 320, 240, 1, "", ui.TesterOptions{})
+				defer tester.Close()
 				tester.Frame()
 				synctest.Wait()
+				viewContext.Post(func() { applyOverviewCallbacks(root, viewContext) })
 				tester.Frame()
 				localReads, remoteReads := len(localSource.sent("read_knowledge_citation")), len(remoteSource.sent("read_knowledge_citation"))
 				view := root.App.Reading()

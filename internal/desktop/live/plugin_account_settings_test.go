@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package live
 
 import (
@@ -8,9 +6,7 @@ import (
 	"testing"
 
 	"github.com/egoist/mygo/ui"
-	"github.com/sailry/sailry-harness/internal/desktop/settings"
 	"github.com/sailry/sailry-harness/internal/desktop/shell"
-	"github.com/sailry/sailry-harness/internal/desktop/theme"
 	"github.com/sailry/sailry-harness/internal/link"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
@@ -38,7 +34,7 @@ func TestPluginAccountSettings(t *testing.T) {
 		snapshot := protocol.DefaultSnapshot()
 		snapshot.Node, snapshot.Plugins = node, []protocol.PluginSummary{item.Summary}
 		source := &pluginViewTestNode{snapshot: snapshot, reads: make(chan protocol.Request, 4), bundle: make(chan link.Response, 4)}
-		r := pluginViewFixture(t, source)
+		r := pluginWindowFixture(t, source)
 		r.packages.infos[item.Summary.Name] = item
 		return r, source
 	}
@@ -63,22 +59,9 @@ func TestPluginAccountSettings(t *testing.T) {
 		Files: map[string]string{path: `import {View,div} from "gpui-kit";
 			export default class extends View {render(){return div().child("Local usage");}}`},
 	}}}
-	tester := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c, "", theme.Light)
-		root.mu.Lock()
-		queued := root.queue
-		root.queue = nil
-		root.mu.Unlock()
-		for _, apply := range queued {
-			apply(c)
-		}
-		root.pluginViewsFrame(c)
-		ui.Row(c).Fill().Children(func() {
-			ui.Column(c.Key("nav")).Width(216).FillHeight().Children(func() { settings.Nav(c, root.App.Settings) })
-			ui.Column(c.Key("page")).Grow(1).MinWidth(0).FillHeight().Children(func() { settings.Page(c, root.App.Settings, nil, settings.Look{}) })
-		})
-		root.pluginViewsAfterFrame()
-	}, 960, 600)
+	bindPluginWindow(root, nil)
+	tester := ui.NewTester(func() { root.App.View(ui.Current()) }, 960, 600)
+	defer tester.Close()
 	tester.SetLocale("en")
 	tester.Frame()
 	root.workers.Wait()

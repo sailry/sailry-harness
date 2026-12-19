@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package conversation
 
 import (
@@ -7,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	st "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
@@ -20,24 +19,34 @@ func TestDockFirstFrameAfterSwitch(t *testing.T) {
 	sess := &Session{}
 	turns := []Turn{{ID: "t", User: "A message", InputOnly: true}}
 	var first []float32
+	key := ui.NewSignal(dockKey{slot: id})
+	heightSignal := ui.NewSignal(h)
 	tt := uitest.Fast(func(c *ui.Context) {
 		defer s.FinishFrame()
 		theme.Apply(c, "", theme.Light)
-		ui.Column(c).Fill().Children(func() {
-			Docked(c, s, id, turns, sess, still{}, func() {
-				ui.Box(c.Key("input")).FillWidth().Height(h).Role(ui.RoleRegion).Label("Composer")
+		ui.Column().Style(st.Size(st.Fill)).Children(func() {
+			ui.DynamicOn(key.Get, func(dockKey) {
+				Docked(c, s, id, turns, sess, still{}, func() {
+					ui.Box().Key("input").Style(st.Width(st.Fill), st.Height(heightSignal.Get)).Role(ui.RoleRegion).Label("Composer")
+				})
+				// Capture the pre-layout reservation, before the tester settles any
+				// corrections on subsequent frames.
+				if d := s.docks[id]; d != nil && !sess.Loading {
+					first = append(first, d.reserve)
+				}
 			})
-			// Capture the pre-layout reservation, before the tester settles any
-			// corrections on subsequent frames.
-			if d := s.docks[id]; d != nil && !sess.Loading {
-				first = append(first, d.reserve)
-			}
 		})
 	}, 1200, 640, "en")
 	show := func(next string, height, want float32) {
 		t.Helper()
 		id, h = next, height
 		first = nil
+		k := dockKey{slot: id, split: s.Split, embedded: sess.Loading}
+		if key.Peek() == k {
+			first = append(first, s.docks[id].reserve)
+		}
+		heightSignal.Set(h)
+		key.Set(k)
 		tt.Frame()
 		if len(first) == 0 || first[0] != want {
 			t.Fatalf("session %s reservations %v, want first %v", id, first, want)
@@ -62,6 +71,8 @@ func TestDockFirstFrameAfterSwitch(t *testing.T) {
 
 	id, h, sess.Loading = "c", 128, true
 	turns = nil
+	heightSignal.Set(h)
+	key.Set(dockKey{slot: id, embedded: true})
 	tt.Frame()
 	loader := i18n.In("en", "chat_history_loading")
 	if tt.HasText(loader) {
@@ -88,6 +99,8 @@ func TestDockFirstFrameAfterSwitch(t *testing.T) {
 	// The loading composer lacks the per-session controls that return with
 	// history. It must not overwrite a known height from a previous visit.
 	id, h, sess.Loading = "b", 128, true
+	heightSignal.Set(h)
+	key.Set(dockKey{slot: id, embedded: true})
 	tt.Frame()
 	sess.Loading = false
 	show("b", 200, 200)

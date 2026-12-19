@@ -1,11 +1,10 @@
-//go:build !mygo1
-
 package sidebar
 
 import (
 	"slices"
 	"testing"
 
+	st "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/kit"
@@ -17,7 +16,7 @@ func TestConfirmDeleteKeepsShownHostAndRevision(t *testing.T) {
 	s := New(&viewmodel.Data{Unassigned: []*viewmodel.Conversation{row}}, row.ID)
 	var removed []*viewmodel.Conversation
 	s.Actions = &Actions{Delete: func(targets []*viewmodel.Conversation) { removed = targets }}
-	window := ui.NewTester(func(c *ui.Context) { s.confirmDelete(c, row) }, 300, 200)
+	window := ui.NewTester(func() { c := ui.Current(); s.confirmDelete(c, row) }, 300, 200)
 	window.SetLocale("en")
 	window.Frame()
 	if !s.confirm.open || s.confirm.message != i18n.In("en", "session_delete_private_named", "name", row.Title) || len(removed) != 0 {
@@ -48,7 +47,7 @@ func TestConfirmDeleteNamesRunningSessionsOnce(t *testing.T) {
 			s := New(&viewmodel.Data{Unassigned: []*viewmodel.Conversation{idle, running, waiting}}, idle.ID)
 			var removed []*viewmodel.Conversation
 			s.Actions = &Actions{Delete: func(rows []*viewmodel.Conversation) { removed = rows }}
-			window := ui.NewTester(func(c *ui.Context) { s.confirmDelete(c, test.targets...) }, 300, 200)
+			window := ui.NewTester(func() { c := ui.Current(); s.confirmDelete(c, test.targets...) }, 300, 200)
 			window.SetLocale("en")
 			window.Frame()
 			if !s.confirm.open || s.confirm.message != test.want {
@@ -73,12 +72,13 @@ func TestSidebarBatchDeleteConfirmsCapturedTargetsOnce(t *testing.T) {
 	var prompts []kit.Confirmation
 	var answer func(int)
 	const label = "Selected sessions"
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		kit.BindConfirmations(c, func(request kit.Confirmation, done func(int)) {
 			prompts = append(prompts, request)
 			answer = done
 		})
-		ui.ButtonBase(c.Key("selection")).Label(label).Size(160, 28).ContextMenu(func(m *ui.Menu) {
+		ui.ButtonBase().Key("selection").Label(label).Style(st.Size(160, 28)).ContextMenu(func(m *ui.Menu) {
 			s.BatchSessionMenu(c, m, targets)
 		})
 		Dialogs(c, s)
@@ -137,7 +137,7 @@ func TestPreviewBatchDeletePreservesRemainingHost(t *testing.T) {
 	remoteProject := &viewmodel.Project{ID: "remote-project", Host: "remote", Conversations: []*viewmodel.Conversation{remaining}}
 	s := New(&viewmodel.Data{Projects: []*viewmodel.Project{localProject, remoteProject}}, "")
 	s.SelectOn(selected.Node, selected.ID)
-	tt := ui.NewTester(func(c *ui.Context) { s.confirmDelete(c, selected, projectRow) }, 300, 200)
+	tt := ui.NewTester(func() { c := ui.Current(); s.confirmDelete(c, selected, projectRow) }, 300, 200)
 	tt.Frame()
 	if s.Current() != selected || len(localProject.Conversations) != 2 || len(remoteProject.Conversations) != 1 {
 		t.Fatal("prompt changed the preview before confirmation")

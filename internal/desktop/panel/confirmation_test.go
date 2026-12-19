@@ -1,5 +1,3 @@
-//go:build !mygo1
-
 package panel
 
 import (
@@ -16,7 +14,8 @@ func TestNativeProjectConfirmation(t *testing.T) {
 	pr := editorFixture("note.txt", "source")
 	var requests []kit.Confirmation
 	var answer func(int)
-	tester := ui.NewTester(func(c *ui.Context) {
+	tester := ui.NewTester(func() {
+		c := ui.Current()
 		theme.Apply(c, "", theme.Light)
 		kit.BindConfirmations(c, func(request kit.Confirmation, done func(int)) {
 			requests = append(requests, request)
@@ -65,7 +64,8 @@ func TestNativeFileConfirmationChoices(t *testing.T) {
 		pr.requestEditorClose("note.txt", func() { closed++ })
 		var request kit.Confirmation
 		var answer func(int)
-		tester := ui.NewTester(func(c *ui.Context) {
+		tester := ui.NewTester(func() {
+			c := ui.Current()
 			kit.BindConfirmations(c, func(value kit.Confirmation, done func(int)) { request, answer = value, done })
 			pr.editorCloseDialog(c)
 		}, 600, 400)
@@ -87,7 +87,8 @@ func TestNativeFileConfirmationChoices(t *testing.T) {
 		pr.FileConflict("note.txt", func(*ui.Context) { writes++ }, nil)
 		var request kit.Confirmation
 		var answer func(int)
-		tester := ui.NewTester(func(c *ui.Context) {
+		tester := ui.NewTester(func() {
+			c := ui.Current()
 			kit.BindConfirmations(c, func(value kit.Confirmation, done func(int)) { request, answer = value, done })
 			pr.editorConflictDialog(c)
 		}, 600, 400)
