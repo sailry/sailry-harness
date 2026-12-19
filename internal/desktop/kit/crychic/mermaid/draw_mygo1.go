@@ -4,6 +4,7 @@ package mermaid
 
 import (
 	"fmt"
+	"log/slog"
 	"regexp"
 	"strconv"
 	"strings"
@@ -88,8 +89,10 @@ func (p *scene) draw(c *ui.Context, source string, o Options) (ui.Element, bool)
 	theme := c.Theme()
 	img := p.vector(theme)
 	if img == nil {
+		slog.Debug("crychic: Mermaid failed", "bytes", len(source), "code", "svg")
 		return ui.Element{}, false
 	}
+	slog.Debug("crychic: Mermaid drew", "bytes", len(source), "width", p.Width, "height", p.Height)
 	box := ui.Box().Role(ui.RoleImage).Label(o.Label).Style(s.AlignSelf(s.Start), s.NoShrink(true))
 	// A local Themed marks its children for paint without changing the
 	// window's theme signal. Read the scoped theme from the painter and

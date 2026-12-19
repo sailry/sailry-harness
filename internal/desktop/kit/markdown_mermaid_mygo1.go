@@ -56,24 +56,34 @@ func showMermaid(c *ui.Context, box ui.Element, src, title string, size float32,
 		}
 		// Size follows both the initial layout and subsequent pane resizes.
 		bounds := box.Size()
-		ui.Dynamic(func() {
+		// Clipping subtracts float32 window coordinates. Leave a subpixel
+		// below the hard cap so a fractional top cannot round the height up.
+		const viewportHeight = diagramHeight - 1.0/64
+		scale := ui.NewMemo(func() float32 {
 			k := min(float32(1), diagramHeight/pic.Height)
 			if width := bounds.Get().Width; width > 0 {
 				k = min(k, width/pic.Width)
 			}
-			scrolls := k < diagramScale
-			k = max(k, diagramScale)
-			w := pic.Width * k
+			return k
+		})
+		width := func() float32 {
+			k := max(scale.Get(), diagramScale)
 			if k < 1 {
-				w = float32(int(w))
+				return float32(int(pic.Width * k))
 			}
+			return pic.Width
+		}
+		ui.DynamicOn(func() bool { return scale.Get() < diagramScale }, func(scrolls bool) {
 			view := func() {
-				ui.Themed(look).Key("picture").Style(s.Background(s.Transparent), s.Width(w), s.NoShrink(true), s.AlignSelf(s.Start)).Children(func() {
-					mermaid.Draw(c, src, mermaid.Options{Label: name, Failed: i18n.T(c, "artifact_preview_failed")})
+				ui.Themed(look).Key("picture").Style(s.Background(s.Transparent), s.Width(width), s.NoShrink(true), s.AlignSelf(s.Start)).Children(func() {
+					image, ok := mermaid.Draw(c, src, mermaid.Options{Label: name, Failed: i18n.T(c, "artifact_preview_failed")})
+					if ok && !scrolls {
+						image.Style(s.MaxHeight(viewportHeight))
+					}
 				})
 			}
 			if scrolls {
-				ui.Column().Key("diagram").Style(s.Overflow(s.ScrollBoth), s.Width(s.Fill), s.Height(min(pic.Height*k, diagramHeight))).Children(view)
+				ui.Column().Key("diagram").Style(s.Overflow(s.ScrollBoth), s.Width(s.Fill), s.Height(min(pic.Height*diagramScale, viewportHeight))).Children(view)
 			} else {
 				view()
 			}
