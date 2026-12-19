@@ -1,3 +1,5 @@
+//go:build !mygo1
+
 // ToastHost is adapted from Lobe MyGo's feedback.ToastHost
 // (github.com/lobehub/lobe-mygo pkg/feedback/toast.go at 5b3ecde):
 //

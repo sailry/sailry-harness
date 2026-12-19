@@ -56,6 +56,7 @@ func TestPreferencesApplyAtPublication(t *testing.T) {
 	window := ui.NewTester(func() {
 		c = ui.Current()
 		SetPreferences(c, Preferences{ToastSeconds: 3})
+		ToastHost(c)
 	}, 400, 300)
 	t.Cleanup(window.Close)
 	Message(c, "First")
