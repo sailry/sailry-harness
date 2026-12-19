@@ -313,7 +313,7 @@ func (d *Decoder) name(raw []byte) []byte {
 // encoding/json.
 func (d *Decoder) unquote(raw []byte) string {
 	if bytes.IndexByte(raw, '\\') < 0 && utf8.Valid(raw) {
-		return string(raw[1 : len(raw)-1])
+		return d.decodedString(raw[1 : len(raw)-1])
 	}
 	// Escaped logs can recur in every history record. Reuse scratch space
 	// across fields and records, but never pool an oversized payload.
@@ -321,7 +321,7 @@ func (d *Decoder) unquote(raw []byte) string {
 	if cap(decoded) <= 64<<10 {
 		d.stringsBuf = decoded[:0]
 	}
-	return string(decoded)
+	return d.decodedString(decoded)
 }
 
 // normal returns raw in the form encoding/json gives a nested raw value when
@@ -1406,6 +1406,9 @@ func kindCodec(target reflect.Type, building map[reflect.Type]*codec) func(*Deco
 			}
 			err := d.entries(value, target, key, text, element)
 			if err == nil {
+				if d.history != nil && created && d.tolerance == Authored {
+					d.history.sharePresentationMap(source.data[start:source.text.InputOffset()], value)
+				}
 				return nil
 			}
 			// A member the strict pass refuses may be shadowed by a later
