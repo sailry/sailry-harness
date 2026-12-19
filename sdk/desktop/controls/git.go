@@ -3,7 +3,6 @@ package controls
 import (
 	"log/slog"
 
-	"github.com/ELY-Open-Source/CrychicUI/code"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/kit"
 	"github.com/sailry/sailry-harness/internal/desktop/kit/crychic"
@@ -12,6 +11,7 @@ import (
 type (
 	CodeOptions    = kit.CodeOptions
 	DiffOptions    = kit.DiffOptions
+	GraphCommit    = crychic.GraphCommit
 	CommandItem    = kit.CommandItem
 	CommandProps   = kit.CommandProps
 	Menu           = kit.Menu
@@ -28,7 +28,7 @@ func Code(c *ui.Context, box ui.Element, text string, opts CodeOptions) { kit.Co
 func Diff(c *ui.Context, box ui.Element, old, next string, opts DiffOptions) {
 	kit.Diff(c, box, old, next, opts)
 }
-func CommitGraph(c *ui.Context, label string, commits []code.GraphCommit) (ui.Element, bool) {
+func CommitGraph(c *ui.Context, label string, commits []GraphCommit) (ui.Element, bool) {
 	return crychic.CommitGraph(c, label, commits)
 }
 func CommitGraphPad(c *ui.Context) float32              { return crychic.CommitGraphPad(c) }

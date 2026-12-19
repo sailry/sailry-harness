@@ -1,11 +1,5 @@
-// Package crychic holds Sailry's policy for CrychicUI
-// (github.com/ELY-Open-Source/CrychicUI), the application's second UI
-// library after MyGo's own controls. It is not a second Kit: a component that
-// is safe with the data it is given is called from its own package, and only
-// the ones that panic on data Sailry does not author, or that would cover a
-// Kit floating surface, have an adapter here. The verified components are
-// listed in AGENTS.md; crychic_test.go probes each with the copy a caller
-// supplies and the inputs it panics on.
+//go:build !mygo1
+
 package crychic
 
 import (
@@ -22,24 +16,8 @@ import (
 	"github.com/ELY-Open-Source/CrychicUI/media"
 	"github.com/ELY-Open-Source/CrychicUI/navigation"
 	"github.com/ELY-Open-Source/CrychicUI/overlay"
-	"github.com/ELY-Open-Source/CrychicUI/sound"
 	"github.com/egoist/mygo/ui"
 )
-
-// Setup applies Sailry's policy to the library; Desktop calls it once before
-// its first window. The library plays a synthesized cue on every interaction
-// unless told otherwise, and a muted cue returns before any sound is rendered
-// or the audio output is started.
-func Setup() { sound.SetEnabled(false) }
-
-// Unit keeps a share inside 0 to 1, a missing one (NaN) at 0: the components
-// panic on a level, a progress or a played share outside it.
-func Unit(v float64) float64 {
-	if math.IsNaN(v) {
-		return 0
-	}
-	return min(max(v, 0), 1)
-}
 
 // ImageGenerating is agent.ImageGenerating for a prompt and a progress that
 // come from a model run. It builds nothing for an empty prompt.
@@ -230,54 +208,12 @@ func LogView(c *ui.Context, lines []devtools.LogLine, query *string, follow *boo
 	return devtools.LogView(c, kept, query, follow, o)
 }
 
-// CommitGraph is code.CommitGraph for a repository's history. A commit
-// without a message shows its hash and lanes fold onto the eight drawn. It
-// builds nothing for a history the graph cannot draw: none, an unnamed or
-// repeated commit, or a parent listed before its child.
-func CommitGraph(c *ui.Context, label string, commits []code.GraphCommit) (ui.Element, bool) {
-	if label == "" || len(commits) == 0 {
-		return ui.Element{}, false
-	}
-	kept := make([]code.GraphCommit, len(commits))
-	row := make(map[string]int, len(commits))
-	for i, k := range commits {
-		if k.Hash == "" || row[k.Hash] > 0 {
-			return ui.Element{}, false
-		}
-		row[k.Hash] = i + 1
-		if k.Message == "" {
-			k.Message = k.Hash
-		}
-		k.Lane = max(k.Lane, 0) % 8
-		kept[i] = k
-	}
-	for i, k := range kept {
-		for _, p := range k.Parents {
-			if j := row[p]; j > 0 && j-1 <= i {
-				return ui.Element{}, false
-			}
-		}
-	}
-	return code.CommitGraph(c, label, kept), true
-}
+// GraphCommit keeps the SDK's existing commit type on the original MyGo.
+type GraphCommit = code.GraphCommit
 
-// CommitGraphRows is where code.CommitGraph lays its rows, for a caller that
-// puts a row of its own over each (the graph's rows take no click): the
-// first starts top below the graph's top edge and each is height tall.
-func CommitGraphRows(c *ui.Context) (top, height float32) {
-	t := c.Theme()
-	return t.Space(1), t.Space(9)
+func drawCommitGraph(c *ui.Context, label string, commits []GraphCommit, _ map[string]int) ui.Element {
+	return code.CommitGraph(c, label, commits)
 }
-
-// CommitGraphLanes is the width code.CommitGraph keeps for lanes drawn side
-// by side before a row's text, and CommitGraphPad the space at each end of
-// a row.
-func CommitGraphLanes(c *ui.Context, lanes int) float32 {
-	return float32(min(max(lanes, 0), 8)) * c.Theme().Space(4)
-}
-
-// CommitGraphPad is the space code.CommitGraph leaves at each end of a row.
-func CommitGraphPad(c *ui.Context) float32 { return c.Theme().Space(3) }
 
 // BranchPicker is code.BranchPicker for a repository's branches. Counts
 // below zero read as zero and the current index stays within the list. It
