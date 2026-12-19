@@ -1,3 +1,5 @@
+//go:build !mygo1
+
 // Package conversation is the transcript of a conversation: a virtualized
 // list of turns, each a user message and the assistant's reply with its work
 // region, tool calls and Markdown answer. The view models and actions are in
