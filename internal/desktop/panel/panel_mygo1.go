@@ -36,11 +36,21 @@ func notice(c *ui.Context) { kit.PreviewNotice(c) }
 // Shortcut is a shortcut's text as menus and the launcher show it.
 type Shortcut func(mods ui.Modifiers, key ui.Key) string
 
+// A retained strip or body can receive a last update while its host is
+// switching projects. Never bind the outgoing project back into the model.
+func (s *State) syncMounted(pr *Project) {
+	if s.pr == pr && (s.TabProject == nil || s.projectOf(s.Active) == pr) {
+		s.Sync(pr)
+		s.nameDocument()
+	}
+}
+
 // View builds the panel's content, the tab host's body: the active tab's
 // item, or the launcher. The host places Strip above the content.
 // pr is the shown project's state,
 // nil when the conversation has none; keys writes the launcher's shortcuts.
 func View(c *ui.Context, s *State, pr *Project, keys Shortcut) {
+	s.BindProject(pr)
 	s.confirmClose(c)
 	if pr != nil {
 		ui.Show(func() bool { s.updates.read(); return len(s.Tabs) > 0 }, func() { pr.ActionDialog(c) })
@@ -55,8 +65,7 @@ func View(c *ui.Context, s *State, pr *Project, keys Shortcut) {
 		if pr != nil {
 			pr.updates.read()
 		}
-		s.Sync(pr)
-		s.nameDocument()
+		s.syncMounted(pr)
 		t := s.Active
 		mt := s.moduleTabs[t]
 		// The file tree belongs to the resource, not the selected document.
@@ -467,6 +476,7 @@ func scroll(s *ui.ScrollState, own bool) *ui.ScrollState {
 // launcher lists, with the same shortcuts. Without a tab it builds nothing:
 // the launcher lists the resources.
 func Strip(c *ui.Context, s *State, pr *Project, keys Shortcut) {
+	s.BindProject(pr)
 	type stripItem struct {
 		t                                                      Tab
 		icon                                                   *ui.SVG
@@ -478,8 +488,7 @@ func Strip(c *ui.Context, s *State, pr *Project, keys Shortcut) {
 		if pr != nil {
 			pr.updates.read()
 		}
-		s.Sync(pr)
-		s.nameDocument()
+		s.syncMounted(pr)
 		rows := make([]stripItem, 0, len(s.Tabs))
 		for i, t := range s.Tabs {
 			icon, label := s.look(c, t)

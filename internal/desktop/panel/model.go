@@ -831,9 +831,18 @@ func (s *State) Sync(pr *Project) {
 			continue
 		}
 		for _, id := range pr.items(k) {
-			if t := (Tab{Kind: k, ID: id}); !slices.Contains(s.ignored, t) && s.projectOf(t) == pr {
-				add(t)
+			t := Tab{Kind: k, ID: id}
+			if seen[t] || slices.Contains(s.ignored, t) || s.projectOf(t) != pr {
+				continue
 			}
+			// After the first owner closes a shared path, the other owner's
+			// scoped tab still represents this item. Keep its stable key.
+			if s.TabProject != nil && slices.ContainsFunc(s.Tabs, func(other Tab) bool {
+				return other.Owner != "" && other.Unscoped() == t && s.projectOf(other) == pr && seen[other]
+			}) {
+				continue
+			}
+			add(t)
 		}
 	}
 	if len(seen) <= 512 && len(s.Tabs) <= 512 {
