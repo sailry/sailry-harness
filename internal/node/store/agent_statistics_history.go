@@ -18,6 +18,7 @@ type AgentStatisticsHistory struct {
 	turns                 map[string]agentStatisticsTurn
 	usage                 [2]agentStatisticsUsage
 	events                agentStatisticEventTotals
+	calls                 agentStatisticCallHistory
 	result                protocol.ConversationStatistics
 	callBytes, faultBytes int
 	untrackedCalls        bool
@@ -202,6 +203,7 @@ func ReadAgentStatisticsReusing(ctx context.Context, db *sql.Conn, session proto
 		old, result = previous.turns, previous.result
 		next.callBytes, next.faultBytes = previous.callBytes, previous.faultBytes
 		next.untrackedCalls = previous.untrackedCalls
+		next.calls = previous.calls
 		if !rewrote && previous.visible != next.visible {
 			err = db.QueryRowContext(ctx, agentStatisticsVisibleTail, session.String(), previous.visible, result.ContextEstimate != nil).Scan(&newObservation, &newCompaction, &newContext)
 			if err != nil {
@@ -241,13 +243,29 @@ func ReadAgentStatisticsReusing(ctx context.Context, db *sql.Conn, session proto
 	result.Cost, result.Generation, result.Throughput = metrics.Cost, metrics.Generation, metrics.Throughput
 	result.Delegated = next.usage[1].metrics
 
-	rebuildCalls := newObservation || next.untrackedCalls || (changes.captures || changes.rounds) && result.Observations.Calls != 0
-	if rebuildCalls {
+	resetCalls := rewrote || next.untrackedCalls || (changes.captures || changes.rounds) && result.Observations.Calls != 0
+	if newObservation || resetCalls {
+		var after uint64
+		if !resetCalls {
+			after = previous.visible
+		}
 		var observed []string
 		next.work.callReads++
-		calls, err := readAgentStatisticCalls(ctx, db, session, &observed)
+		calls, err := readAgentStatisticCalls(ctx, db, session, after, &observed)
 		if err != nil {
 			return result, nil, err
+		}
+		if !resetCalls && next.calls.overlaps(calls) {
+			resetCalls = true
+			next.work.callReads++
+			calls, err = readAgentStatisticCalls(ctx, db, session, 0, &observed)
+			if err != nil {
+				return result, nil, err
+			}
+		}
+		if resetCalls {
+			next.calls = agentStatisticCallHistory{}
+			result.Observations = protocol.DefaultConversationObservationSummary()
 		}
 		next.untrackedCalls = false
 		for _, id := range observed {
@@ -256,7 +274,7 @@ func ReadAgentStatisticsReusing(ctx context.Context, db *sql.Conn, session proto
 				break
 			}
 		}
-		result.Observations = agentStatisticsCallsSummary(calls)
+		next.calls.extend(&result.Observations, calls)
 		next.callBytes = agentStatisticsProjectedBytes(result.Observations.Recent)
 	}
 	if changes.events {
@@ -268,7 +286,7 @@ func ReadAgentStatisticsReusing(ctx context.Context, db *sql.Conn, session proto
 	if err = next.events.extend(ctx, db, session, eventRanges, &next.work); err != nil {
 		return result, nil, err
 	}
-	if rebuildCalls || changes.events || changes.outcomes || len(eventRanges) != 0 {
+	if resetCalls || changes.events || changes.outcomes || len(eventRanges) != 0 {
 		next.events.apply(&result.Observations, next.turns)
 	}
 	result.Observations.CacheRead = nil
@@ -311,7 +329,7 @@ func agentStatisticsProjectedBytes(value any) int {
 // Weight charges the retained projection and its dependency keys against the
 // Runtime cache, including the variable-size policy and observation fields.
 func (h *AgentStatisticsHistory) Weight() int {
-	weight := 1024 + len(h.turns)*128 + len(h.events.phases)*128 + len(h.events.replies)*64 + h.callBytes*4 + h.faultBytes*2
+	weight := 1024 + h.calls.weight + len(h.turns)*128 + len(h.events.phases)*128 + len(h.events.replies)*64 + h.callBytes*4 + h.faultBytes*2
 	for tool := range h.events.tools {
 		weight += 64 + len(tool)
 	}

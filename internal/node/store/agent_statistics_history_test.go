@@ -94,7 +94,7 @@ func TestAgentStatisticsHistoryReads(t *testing.T) {
 	if result := read("append without observation", 0, 1, 0, 1, history+1, history+2); result.ContextTokens != nil {
 		t.Fatalf("unmetered response retained stale context: %+v", result)
 	}
-	for _, elapsed := range []uint64{10, 20} {
+	for i, elapsed := range []uint64{10, 20} {
 		attempt := protocol.DefaultConversationObservationAttempt()
 		attempt.Index, attempt.ElapsedUs = 1, &elapsed
 		attempt.Outcome, attempt.Transport = protocol.ConversationObservationOutcomeSucceeded, "http"
@@ -105,12 +105,45 @@ func TestAgentStatisticsHistoryReads(t *testing.T) {
 			_, _, err := AppendCanonical(ctx, db, session.ID, record)
 			return err
 		})
-		result := read("observation snapshot", 0, 1, 1, 0, history+1, history+2+int(elapsed/10))
+		result := read("observation snapshot", 0, 1, i+1, 0, history+1, history+3+i)
 		if result.Observations.Calls != 1 || result.Observations.ModelUs != elapsed {
 			t.Fatalf("new snapshot did not replace the previous attempt: %+v", result.Observations)
 		}
 	}
 	read("unchanged observation", 0, 0, 0, 0, history+1, history+4)
+}
+
+func TestAgentStatisticsCallTail(t *testing.T) {
+	calls := make([]agentStatisticCall, 0, 20)
+	for i := range 20 {
+		a := protocol.DefaultConversationObservationAttempt()
+		a.ElapsedUs = ptr(uint64(10 + i))
+		a.ResponseUs = ptr(uint64(2))
+		a.FirstTokenUs = ptr(uint64(5))
+		a.Categories = []protocol.ConversationObservationCategory{{Kind: "tools", Items: ptr(uint64(1)), Tokens: ptr(uint64(i))}}
+		// A new request on an old turn must replace its earlier recent entry.
+		request := protocol.ConversationObservationRequest{ID: fmt.Sprint(i), Turn: protocol.TurnID{byte(i%18 + 1)}, Attempts: []protocol.ConversationObservationAttempt{a}}
+		calls = append(calls, agentStatisticCall{uint64(i + 1), request})
+	}
+	var history agentStatisticCallHistory
+	head := protocol.DefaultConversationObservationSummary()
+	history.extend(&head, calls[:16])
+	next, summary := history, head
+	next.extend(&summary, calls[16:])
+	if len(history.ids) != 16 || head.Recent[0].ID != "0" || head.ModelUs != 280 || *head.Composition[0].Items != 16 {
+		t.Fatal("appending mutated a shared snapshot")
+	}
+	if !next.overlaps(calls[:1]) || history.overlaps(calls[16:]) || next.weight <= history.weight {
+		t.Fatal("lost call dependencies")
+	}
+	if summary.Calls != 20 || summary.ModelUs != 390 || *summary.Latency.ElapsedUs != 19 || *summary.Latency.WaitingUs != 3 || *summary.Composition[0].Tokens != 190 || len(summary.Recent) != 16 {
+		t.Fatalf("incorrect call totals: %+v", summary)
+	}
+	for i, req := range summary.Recent {
+		if req.ID != fmt.Sprint(i+4) {
+			t.Fatalf("unexpected recent call at %d: %s", i, req.ID)
+		}
+	}
 }
 
 func TestAgentStatisticsHistoryPricingAndBudget(t *testing.T) {
@@ -335,9 +368,17 @@ func BenchmarkReadAgentStatisticsHistory(b *testing.B) {
 	ctx := b.Context()
 	text := strings.Repeat("a", 8<<10)
 	const turns, responses = 20, 8
+	var prefix *AgentStatisticsHistory
 	if err := storage.Node.Write(ctx, func(db *sql.Conn) error {
 		for i := range turns {
 			for j := range responses {
+				if i == turns-1 && j == responses-1 {
+					var err error
+					_, prefix, err = ReadAgentStatisticsReusing(ctx, db, session.ID, nil)
+					if err != nil {
+						return err
+					}
+				}
 				message := canonical.NewMessage(canonical.Assistant, canonical.Text(0, text))
 				message.Usage = &canonical.Usage{Input: ptr(uint64(100)), Output: ptr(uint64(20))}
 				record := canonical.NewRecord(turn, "message", &message, now)
@@ -377,7 +418,7 @@ func BenchmarkReadAgentStatisticsHistory(b *testing.B) {
 	for _, test := range []struct {
 		name  string
 		prior *AgentStatisticsHistory
-	}{{"full_aggregation", nil}, {"reuse_unchanged", committed}} {
+	}{{"full_aggregation", nil}, {"reuse_unchanged", committed}, {"append_response", prefix}} {
 		b.Run(test.name, func(b *testing.B) {
 			b.ReportAllocs()
 			var next *AgentStatisticsHistory

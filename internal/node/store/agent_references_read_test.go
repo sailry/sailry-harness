@@ -242,9 +242,18 @@ func TestAgentReferenceTurnUsageWithoutRevision(t *testing.T) {
 				request.ID, request.Turn, request.Model, request.TimestampMs = id, turn, *message.Model, record.Created.UnixMilli()
 				attempt := protocol.DefaultConversationObservationAttempt()
 				attempt.Index, attempt.Transport, attempt.Outcome = 1, "http", protocol.ConversationObservationOutcomeSucceeded
+				if i == 0 {
+					attempt.Categories = []protocol.ConversationObservationCategory{
+						{Kind: "system", Characters: ptr(uint64(77)), Tokens: ptr(uint64(20)), Method: ptr("private fixture method")},
+						{Kind: "skills", Characters: ptr(uint64(11)), Tokens: ptr(uint64(3))},
+						{Kind: "results", Characters: ptr(uint64(0))},
+						{Kind: "injected", Tokens: ptr(uint64(7))},
+					}
+				}
 				if i == 1 {
 					expectedBoundary = &protocol.ConversationResponsesBoundary{
-						PreviousRequestID: requestIDs[0], PreviousAttempt: 1, PreviousCachedInput: tokens[0].CacheRead,
+						PreviousRequestID: requestIDs[0], PreviousAttempt: 1, PreviousCachedInput: tokens[0].CacheRead, PreviousInputTokens: tokens[0].Input,
+						CacheKeyState: "equal", InputItemBytes: &protocol.ConversationResponsesFieldBytes{Previous: 95, Current: 192}, SharedInputBytes: ptr(uint64(95)),
 						InstructionsEqual: true, ToolsEqual: true, CacheOptionsEqual: true, OtherFieldsEqual: true,
 						SharedInputItems: 2, PreviousInputItems: 2, InputItems: 4,
 					}
@@ -255,6 +264,7 @@ func TestAgentReferenceTurnUsageWithoutRevision(t *testing.T) {
 			}
 			switch i {
 			case 1:
+				record.Metadata.Execution.CacheProbe = true
 				runtime := canonical.DefaultRuntime()
 				runtime.UserVisible, runtime.AgentVisible = false, false
 				record.Metadata.Runtime = &runtime
@@ -268,6 +278,17 @@ func TestAgentReferenceTurnUsageWithoutRevision(t *testing.T) {
 				return err
 			}
 			entries = append(entries, entry)
+			if i == 1 {
+				for _, measured := range []bool{false, true} {
+					observation, err := readAgentContextObservation(ctx, db, session.ID, measured)
+					if err != nil {
+						return err
+					}
+					if observation == nil || observation.sequence != entries[0].Sequence {
+						return fmt.Errorf("cache probe replaced context baseline (measured=%t)", measured)
+					}
+				}
+			}
 		}
 		if _, _, err := FinishTurn(ctx, db, turn, protocol.ConversationStatusCompleted, nil, now.Add(time.Minute)); err != nil {
 			return err
@@ -293,8 +314,8 @@ func TestAgentReferenceTurnUsageWithoutRevision(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if strings.Contains(string(body), "Unrelated to usage projection") {
-			t.Fatalf("usage included a message body: %s", body)
+		if strings.Contains(string(body), "Unrelated to usage projection") || strings.Contains(string(body), "private fixture method") {
+			t.Fatalf("usage included message or diagnostic text: %s", body)
 		}
 		var result referenceUsage
 		if err := json.Unmarshal(body, &result); err != nil {
@@ -321,6 +342,23 @@ func TestAgentReferenceTurnUsageWithoutRevision(t *testing.T) {
 		if row.EntrySequence != entries[index].Sequence || row.EntryPublic != (index != 1) || row.TimestampMs != now.Add(time.Duration(index+1)*time.Second).UnixMilli() || row.Model != "fixture-model" || !reflect.DeepEqual(row.Usage, want) {
 			t.Errorf("request %d returned %+v, want sequence %d and usage %+v", index, row, entries[index].Sequence, want)
 		}
+		if row.CacheProbe != (index == 1) {
+			t.Errorf("request %d cache probe = %t", index, row.CacheProbe)
+		}
+		var characters map[protocol.ConversationObservationCategoryKind]uint64
+		if index == 0 {
+			characters = map[protocol.ConversationObservationCategoryKind]uint64{"system": 77, "skills": 11, "results": 0}
+		}
+		if !reflect.DeepEqual(row.InputCharacters, characters) {
+			t.Errorf("request %d input characters = %v, want %v", index, row.InputCharacters, characters)
+		}
+		if index == 1 {
+			if row.InputRelation != "appended" || row.InputDelta == nil || *row.InputDelta != -28 || row.CachedInputDelta == nil || *row.CachedInputDelta != -6 {
+				t.Errorf("usage continuation lost the measured comparison: %+v", row)
+			}
+		} else if row.InputRelation != "" || row.InputDelta != nil || row.CachedInputDelta != nil {
+			t.Errorf("request %d invented a comparison from other usage rows", index)
+		}
 		if index < 2 {
 			if row.RequestID != requestIDs[index] || row.Attempt != 1 || index == 0 && row.ResponsesBoundary != nil || index == 1 && !reflect.DeepEqual(row.ResponsesBoundary, expectedBoundary) {
 				t.Errorf("request %d lost its measured adjacency: %+v", index, row)
@@ -333,6 +371,77 @@ func TestAgentReferenceTurnUsageWithoutRevision(t *testing.T) {
 	var invalidQuery *protocol.Fault
 	if !errors.As(err, &invalidQuery) || invalidQuery.Code != protocol.ErrorCodeInvalidRequest {
 		t.Fatalf("usage cursor without revision returned %v", err)
+	}
+}
+
+func TestAgentReferenceTurnUsageResponsesRestart(t *testing.T) {
+	t.Parallel()
+	storage, node, session, previous, now := agentHistoryFixture(t, protocol.WorkModeCode)
+	ctx := t.Context()
+	var turn protocol.TurnID
+	first, next := protocol.NewRequestID().String(), protocol.NewRequestID().String()
+	boundaries := []protocol.ConversationResponsesBoundary{
+		{AfterRestart: true, PreviousTurn: previous, PreviousRequestID: protocol.NewRequestID().String(), PreviousAttempt: 2,
+			PreviousInputTokens: ptr(uint64(40)), PreviousCachedInput: ptr(uint64(0)), SharedInputItems: 2, PreviousInputItems: 2, InputItems: 3,
+			Transport: &protocol.ConversationResponsesTransport{RouteEqual: true, AffinityEqual: true, PreviousStatus: 200}},
+		{PreviousRequestID: first, PreviousAttempt: 1, SharedInputItems: 3, PreviousInputItems: 3, InputItems: 4},
+		{PreviousRequestID: next, PreviousAttempt: 1, SharedInputItems: 4, PreviousInputItems: 4, InputItems: 4},
+	}
+	if err := storage.Node.Write(ctx, func(db *sql.Conn) error {
+		if _, _, err := FinishTurn(ctx, db, previous, protocol.ConversationStatusCompleted, nil, now); err != nil {
+			return err
+		}
+		var err error
+		turn, err = delegationFixtureParent(ctx, db, node, session, now.Add(time.Second))
+		if err != nil {
+			return err
+		}
+		for i, id := range []string{first, next, next} {
+			message := canonical.NewMessage(canonical.Assistant)
+			message.Usage = &canonical.Usage{Input: ptr(uint64(50)), CacheRead: ptr(uint64(8))}
+			record := canonical.NewRecord(turn, "message", &message, now.Add(time.Duration(i+2)*time.Second))
+			record.Provenance.Author = "assistant"
+			request := protocol.DefaultConversationObservationRequest()
+			request.ID, request.Turn, request.Model, request.TimestampMs = id, turn, "fixture", record.Created.UnixMilli()
+			attempt := protocol.DefaultConversationObservationAttempt()
+			attempt.Index, attempt.Transport, attempt.Outcome = 1, "http", protocol.ConversationObservationOutcomeSucceeded
+			switch i {
+			case 1:
+				attempt.Outcome = protocol.ConversationObservationOutcomeFailed
+			case 2:
+				attempt.Index = 2
+			}
+			attempt.ResponsesBoundary = &boundaries[i]
+			request.Attempts = []protocol.ConversationObservationAttempt{attempt}
+			record.Metadata.Execution = &canonical.Execution{Observation: &request}
+			if _, _, err := AppendCanonical(ctx, db, session.ID, record); err != nil {
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	source := AgentHistorySource{Caller: node, Session: session.ID, Turn: turn}
+	body, err := queryAgentHistoryFixture(ctx, storage, node, source, fmt.Sprintf(`{"session":%q,"mode":"usage","turn":%q}`, session.ID.String(), turn.String()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var result referenceUsage
+	if err := json.Unmarshal(body, &result); err != nil || len(result.Requests) != len(boundaries) {
+		t.Fatalf("usage = %s, error = %v", body, err)
+	}
+	for i, row := range result.Requests {
+		if !reflect.DeepEqual(row.ResponsesBoundary, &boundaries[len(boundaries)-1-i]) {
+			t.Fatalf("request %d boundary = %+v", i, row.ResponsesBoundary)
+		}
+	}
+	if retry := result.Requests[0]; retry.RequestID != next || retry.Attempt != 2 {
+		t.Fatalf("lost retry identity: %+v", retry)
+	}
+	// Same-turn and retry boundaries must omit both keys, not emit zero values.
+	if strings.Count(string(body), `"after_restart"`) != 1 || strings.Count(string(body), `"previous_turn"`) != 1 {
+		t.Fatalf("expected restart evidence only on the first request: %s", body)
 	}
 }
 

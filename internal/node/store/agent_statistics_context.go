@@ -27,6 +27,7 @@ type agentContextObservation struct {
 }
 
 const agentContextCandidates = `json_extract(e.body,'$.metadata.execution.media') IS NULL
+ AND coalesce(json_extract(e.body,'$.metadata.execution.cache_probe'),0)=0
  AND coalesce(json_extract(e.body,'$.metadata.execution.purpose'),'')!='search'
  AND (coalesce(json_extract(e.body,'$.metadata.execution.purpose'),'')!='compaction' OR json_extract(e.body,'$.kind')='compaction')
  AND ((json_extract(e.body,'$.role')='assistant' AND json_extract(e.body,'$.part_count')>0)
@@ -34,6 +35,7 @@ const agentContextCandidates = `json_extract(e.body,'$.metadata.execution.media'
   OR json_type(e.body,'$.metadata.execution.context_tokens')='integer')`
 
 const agentContextTail = `json_extract(e.body,'$.kind')!='compaction'
+ AND coalesce(json_extract(e.body,'$.metadata.execution.cache_probe'),0)=0
  AND json_extract(e.body,'$.metadata.execution.media') IS NULL
  AND coalesce(json_extract(e.body,'$.metadata.execution.purpose'),'') NOT IN ('compaction','search')`
 

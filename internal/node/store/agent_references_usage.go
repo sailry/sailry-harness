@@ -36,14 +36,67 @@ func (tokens *referenceUsageTokens) scanTargets() []any {
 }
 
 type referenceUsageRequest struct {
-	EntrySequence     uint64                                  `json:"entry_sequence"`
-	EntryPublic       bool                                    `json:"entry_public"`
-	TimestampMs       int64                                   `json:"timestamp_ms"`
-	Model             string                                  `json:"model,omitempty"`
-	Usage             referenceUsageTokens                    `json:"usage"`
-	RequestID         string                                  `json:"request_id,omitempty"`
-	Attempt           uint64                                  `json:"attempt,omitempty"`
-	ResponsesBoundary *protocol.ConversationResponsesBoundary `json:"responses_boundary,omitempty"`
+	EntrySequence     uint64                                                  `json:"entry_sequence"`
+	EntryPublic       bool                                                    `json:"entry_public"`
+	TimestampMs       int64                                                   `json:"timestamp_ms"`
+	Model             string                                                  `json:"model,omitempty"`
+	Usage             referenceUsageTokens                                    `json:"usage"`
+	RequestID         string                                                  `json:"request_id,omitempty"`
+	Attempt           uint64                                                  `json:"attempt,omitempty"`
+	ResponsesBoundary *protocol.ConversationResponsesBoundary                 `json:"responses_boundary,omitempty"`
+	InputRelation     string                                                  `json:"input_item_relation,omitempty"`
+	InputDelta        *int64                                                  `json:"input_delta,omitempty"`
+	CachedInputDelta  *int64                                                  `json:"cached_input_delta,omitempty"`
+	InputCharacters   map[protocol.ConversationObservationCategoryKind]uint64 `json:"input_characters,omitempty"`
+	CacheProbe        bool                                                    `json:"cache_probe,omitempty"`
+}
+
+// Keep measured text lengths separate from provider usage. Missing or
+// incompatible diagnostics must not prevent reading historical billing data.
+func (item *referenceUsageRequest) readCharacters(data []byte) {
+	var categories []protocol.ConversationObservationCategory
+	if len(data) == 0 || json.Unmarshal(data, &categories) != nil {
+		return
+	}
+	for _, category := range categories {
+		if category.Kind == "" || category.Characters == nil {
+			continue
+		}
+		if item.InputCharacters == nil {
+			item.InputCharacters = make(map[protocol.ConversationObservationCategoryKind]uint64, len(categories))
+		}
+		item.InputCharacters[category.Kind] = *category.Characters
+	}
+}
+
+// Compare only the recorded predecessor, never the next row on a usage page.
+// Retries, unreported attempts and turn boundaries can separate those rows.
+// The relation describes serialized input items, not a provider token prefix.
+func (item *referenceUsageRequest) compareResponses() {
+	b := item.ResponsesBoundary
+	if b == nil {
+		return
+	}
+	switch {
+	case b.SharedInputItems < min(b.PreviousInputItems, b.InputItems):
+		item.InputRelation = "diverged"
+	case b.SharedInputItems > min(b.PreviousInputItems, b.InputItems):
+		return
+	case b.InputItems > b.PreviousInputItems:
+		item.InputRelation = "appended"
+	case b.InputItems < b.PreviousInputItems:
+		item.InputRelation = "truncated"
+	default:
+		item.InputRelation = "equal"
+	}
+	delta := func(previous, current *uint64) *int64 {
+		if previous == nil || current == nil || *previous > math.MaxInt64 || *current > math.MaxInt64 {
+			return nil
+		}
+		return new(int64(*current) - int64(*previous))
+	}
+	item.InputDelta = delta(b.PreviousInputTokens, item.Usage.Input)
+	item.CachedInputDelta = delta(b.PreviousCachedInput, item.Usage.CachedInput)
 }
 
 type referenceUsage struct {
@@ -81,7 +134,9 @@ func readAgentReferenceUsage(ctx context.Context, db *sql.Conn, session protocol
  substr(coalesce(json_extract(e.body,'$.metadata.execution.source.model'),json_extract(e.body,'$.model'),json_extract(e.body,'$.summary.model'),''),1,128),
  coalesce(json_extract(e.body,'$.metadata.execution.observation.id'),''),
  coalesce(json_extract(e.body,'$.metadata.execution.observation.attempts[0].index'),0),
- json_extract(e.body,'$.metadata.execution.observation.attempts[0].responses_boundary'),` +
+ json_extract(e.body,'$.metadata.execution.observation.attempts[0].responses_boundary'),
+ json_extract(e.body,'$.metadata.execution.observation.attempts[0].categories'),
+ coalesce(json_extract(e.body,'$.metadata.execution.cache_probe'),0)=1,` +
 		referenceUsageColumns + referenceUsageFrom + ` AND e.sequence<?3 ORDER BY e.sequence DESC LIMIT ?4`
 	rows, err := db.QueryContext(ctx, requests, session.String(), turn.String(), boundary, limit+1)
 	if err != nil {
@@ -95,15 +150,17 @@ func readAgentReferenceUsage(ctx context.Context, db *sql.Conn, session protocol
 		}
 		var item referenceUsageRequest
 		var created string
-		var responseBoundary []byte
-		targets = append([]any{&item.EntrySequence, &item.EntryPublic, &created, &item.Model, &item.RequestID, &item.Attempt, &responseBoundary}, item.Usage.scanTargets()...)
+		var responseBoundary, categories []byte
+		targets = append([]any{&item.EntrySequence, &item.EntryPublic, &created, &item.Model, &item.RequestID, &item.Attempt, &responseBoundary, &categories, &item.CacheProbe}, item.Usage.scanTargets()...)
 		if err = rows.Scan(targets...); err != nil {
 			return nil, err
 		}
+		item.readCharacters(categories)
 		if len(responseBoundary) != 0 {
 			if err = json.Unmarshal(responseBoundary, &item.ResponsesBoundary); err != nil {
 				return nil, err
 			}
+			item.compareResponses()
 		}
 		at, err := time.Parse(time.RFC3339Nano, created)
 		if err != nil {
