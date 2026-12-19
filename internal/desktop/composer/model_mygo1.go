@@ -434,19 +434,6 @@ type Reference struct {
 	chipStarts []int
 }
 
-// AttachmentStatus is where an attachment is on its way to the host.
-type AttachmentStatus int
-
-const (
-	Preparing AttachmentStatus = iota
-	Sending                    // Progress tells how far
-	Publishing
-	Ready
-	Failed // Error names why
-	Uncertain
-	Removing
-)
-
 // Attachment is a file of the draft (live/attachments). The composer adds
 // one for each file chosen, dropped or pasted and hands it to
 // Actions.Upload; the backend moves its Status and Progress on.

@@ -74,16 +74,6 @@ type Trust struct {
 	Changed                bool
 }
 
-// ChangeKind is what a change does to its file.
-type ChangeKind int
-
-const (
-	Added ChangeKind = iota
-	Modified
-	Renamed
-	Deleted
-)
-
 // Change is a file of a change set.
 type Change struct {
 	Path, Destination string // Destination: a rename's new path
@@ -91,21 +81,6 @@ type Change struct {
 	Added, Removed    int
 	Truncated         bool
 }
-
-// AskKind is what a question asks for.
-type AskKind int
-
-const (
-	// AskChoice is a choice of Options (Multi for several), Other for a free
-	// answer, or a free answer alone without them.
-	AskChoice AskKind = iota
-	// AskPlan reviews a plan: continue planning or start coding.
-	AskPlan
-	// AskForm fills Fields.
-	AskForm
-	// AskLink opens URL in the system browser.
-	AskLink
-)
 
 // Ask is a question the model, a plan review or a connector asked.
 type Ask struct {
@@ -130,16 +105,6 @@ type QuestionReceipt struct {
 	Busy       bool
 	Check      func()
 }
-
-// FieldKind is the input of a form field.
-type FieldKind int
-
-const (
-	FieldText FieldKind = iota
-	FieldNumber
-	FieldBoolean
-	FieldChoice
-)
 
 // Field is one input of a form. The bounds that are nil do not apply.
 type Field struct {

@@ -133,14 +133,6 @@ type PanelButton struct {
 	Ghost bool
 }
 
-// CommandStatus is a background command's state.
-type CommandStatus int
-
-const (
-	CommandRunning CommandStatus = iota
-	CommandStopping
-)
-
 // Command is a background command (sailry_protocol process::Info).
 type Command struct {
 	ID, Command string
