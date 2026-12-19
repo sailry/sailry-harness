@@ -72,6 +72,9 @@ func inkHeight(img *image.RGBA, scale float32, r ui.Rect) (height, middle float6
 			bottom = i
 		}
 	}
+	if top < 0 {
+		return 0, math.NaN()
+	}
 	return float64(bottom-top+1) / float64(scale), (float64(first+top) + float64(first+bottom) + 1) / 2 / float64(scale)
 }
 
@@ -134,23 +137,25 @@ func testLoadingMarks(t *testing.T) {
 		if !ok || r.W != kit.BusySize || r.H != kit.BusySize || r.X < RailWidth+a.NavWidth-50 || r.X > RailWidth+a.NavWidth {
 			t.Fatalf("%s: the sidebar's loader: %+v, %v", name, r, ok)
 		}
-		// A running capsule's loader is where the port capsule's globe is,
-		// 12 DIPs in, and no larger: both in the middle of the capsule.
+		// The running capsule's loader and the port button's globe are
+		// centred vertically, with different leading insets.
 		img := tt.Image()
 		var inks [2]float64
-		for i, chip := range []string{i18n.In("zh-CN", "background_count", "count", 2) + ": " + i18n.In("zh-CN", "chat_running"), i18n.In("zh-CN", "port_mappings") + ": 8080"} {
-			b, ok := tt.AccessByRole(ui.RoleButton, chip)
+		for i, chip := range []struct {
+			name  string
+			inset float32
+		}{
+			{i18n.In("zh-CN", "background_count", "count", 2) + ": " + i18n.In("zh-CN", "chat_running"), 12},
+			{i18n.In("zh-CN", "port_mappings") + ": 8080", 8},
+		} {
+			b, ok := tt.AccessByRole(ui.RoleButton, chip.name)
 			if !ok {
-				// The ports' capsule opens a menu.
-				b, ok = tt.AccessByRole(ui.RoleMenuButton, chip)
-			}
-			if !ok {
-				t.Fatalf("%s: no capsule %q: %q", name, chip, tt.Texts())
+				t.Fatalf("%s: no capsule %q: %q", name, chip.name, tt.Texts())
 			}
 			// Inside the capsule's border.
-			height, middle := inkHeight(img, 2, ui.Rect{X: b.Bounds.X + 12, Y: b.Bounds.Y + 8, W: 14, H: b.Bounds.H - 16})
-			if off := math.Abs(middle - float64(b.Bounds.Y+b.Bounds.H/2)); height > 14 || off > 0.5 {
-				t.Errorf("%s: the mark of %q is %.2f DIPs high, %.2f off the capsule's middle", name, chip, height, off)
+			height, middle := inkHeight(img, 2, ui.Rect{X: b.Bounds.X + chip.inset, Y: b.Bounds.Y + 8, W: 14, H: b.Bounds.H - 16})
+			if off := math.Abs(middle - float64(b.Bounds.Y+b.Bounds.H/2)); height == 0 || height > 14 || off > 0.5 {
+				t.Errorf("%s: the mark of %q is %.2f DIPs high, %.2f off the capsule's middle", name, chip.name, height, off)
 			}
 			inks[i] = height
 		}
@@ -189,6 +194,8 @@ func testLoadingMarks(t *testing.T) {
 			}
 			for _, scale := range []float32{1, 2} {
 				tt.SetScale(scale)
+				// Find also returns rows laid out below the viewport.
+				a.Messages.List(cv.ID).ScrollToEnd()
 				tt.Frame()
 				img = tt.Image()
 				for _, r := range shown {
@@ -197,7 +204,8 @@ func testLoadingMarks(t *testing.T) {
 						t.Fatalf("%s: no row %q: %q", name, r.label, tt.Texts())
 					}
 					// The icon is the 16 DIPs before the label's 8 DIP gap.
-					icon := inkMiddle(img, scale, ui.Rect{X: label.X - 24, Y: label.Y, W: 16, H: label.H})
+					// Trim inkRows' padding to 2 DIPs to exclude the guide below.
+					icon := inkMiddle(img, scale, ui.Rect{X: label.X - 24, Y: label.Y + 4, W: 16, H: label.H - 8})
 					text := inkCentre(img, scale, label)
 					off := math.Abs(text - icon)
 					if r.detail != "" {
@@ -218,7 +226,7 @@ func testLoadingMarks(t *testing.T) {
 					} else {
 						t.Logf("%s, scale %v, %q: icon %.2f, label %+.2f", name, scale, r.label, icon, text-icon)
 					}
-					if off > 0.5 {
+					if math.IsNaN(off) || off > 0.5 {
 						t.Errorf("%s, scale %v: the row %q is %.9f DIPs off level", name, scale, r.label, off)
 					}
 				}

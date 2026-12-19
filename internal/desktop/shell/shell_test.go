@@ -456,7 +456,7 @@ func TestSettingsNavigation(t *testing.T) {
 		t.Errorf("search did not filter: %q", tt.Texts())
 	}
 	click(t, tt, i18n.In("en", "settings_plugins"))
-	if a.Settings.Section != settings.Plugins || !tt.HasText("Terminal") || !tt.HasText(i18n.In("en", "plugins_installed")) {
+	if a.Settings.Section != settings.Plugins || !tt.HasText("Terminal") || !tt.HasText(i18n.In("en", "settings_filter_all")) {
 		t.Fatalf("Plugins not shown: %q", tt.Texts())
 	}
 	snapshot(t, tt, "plugins-light")
@@ -470,6 +470,15 @@ func TestSettingsNavigation(t *testing.T) {
 	if plugin.Enabled {
 		t.Error("the switch did not turn the plugin off")
 	}
+	click(t, tt, i18n.In("en", "settings_filter_enabled"))
+	if tt.HasText(plugin.Description) || !tt.HasText("Linear") {
+		t.Errorf("enabled plugins: %q", tt.Texts())
+	}
+	click(t, tt, i18n.In("en", "settings_filter_disabled"))
+	if !tt.HasText(plugin.Description) || tt.HasText("Linear") {
+		t.Errorf("disabled plugins: %q", tt.Texts())
+	}
+	click(t, tt, i18n.In("en", "settings_filter_all"))
 	// Without a card selected the fold toggle has nothing to show. A card
 	// opens the plugin's titled details in the right card. The toggle shuts them.
 	if fold, ok := headerButton(tt, i18n.In("en", "details")); !ok || !fold.Disabled {
