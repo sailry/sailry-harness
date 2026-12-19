@@ -26,6 +26,7 @@ func (item *fileItem) closePreview() {
 }
 
 func (pr *Project) ShowFilePreview(path string, draw func(*ui.Context, *fileview.View, bool), suspend func()) {
+	defer pr.updates.notify()
 	pr.Files.Show(path)
 	item := pr.Files.item(path)
 	item.closePreview()
@@ -42,6 +43,7 @@ func (pr *Project) SuspendFilePreviews() {
 }
 
 func (pr *Project) ClearFilePreview(path string) {
+	defer pr.updates.notify()
 	if item := pr.Files.items[path]; item != nil {
 		item.closePreview()
 	}

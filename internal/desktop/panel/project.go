@@ -14,6 +14,7 @@ import (
 // in the page's strip and the panel's, each with its own state, and the
 // item shown last is the one either host shows first.
 type Project struct {
+	updates             panelUpdates
 	ID                  string
 	Actions             *Actions
 	prompt              prompt
@@ -120,7 +121,7 @@ func openPassing(open []string, old, path string) ([]string, string) {
 func (v *FileView) item(path string) *fileItem {
 	it := v.items[path]
 	if it == nil {
-		it = &fileItem{}
+		it = &fileItem{text: newFileScroll()}
 		v.items[path] = it
 	}
 	return it

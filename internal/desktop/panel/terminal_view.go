@@ -1,4 +1,4 @@
-//go:build !sailry_no_terminal
+//go:build !sailry_no_terminal && !mygo1
 
 package panel
 

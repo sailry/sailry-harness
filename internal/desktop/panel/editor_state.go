@@ -25,7 +25,7 @@ type documentEditor struct {
 	notebook                    *viewmodel.EditorNotebook
 	notebookRequested           bool
 	notebookDraft               string
-	focus                       [2]ui.Handle
+	focus                       [2]focusTarget
 	unavailable                 bool
 	// changed is the file changing on disk while its draft is open.
 	changed bool
@@ -44,7 +44,7 @@ func (item *fileItem) documentState() *documentEditor {
 	}
 	return item.document
 }
-func (state *documentEditor) focusFor(own bool) *ui.Handle {
+func (state *documentEditor) focusFor(own bool) *focusTarget {
 	if own {
 		return &state.focus[1]
 	}
@@ -87,10 +87,12 @@ func (pr *Project) ReleaseClosedFile(path string) bool {
 }
 
 func (pr *Project) SetFileStatus(path string, saving, partial bool) {
+	defer pr.updates.notify()
 	state := pr.Files.item(path).documentState()
 	state.saving, state.partial = saving, partial
 }
 func (pr *Project) SetFileUnavailable(path string, unavailable bool) {
+	defer pr.updates.notify()
 	if item := pr.Files.items[path]; item != nil {
 		item.documentState().unavailable = unavailable
 		if unavailable {
@@ -115,10 +117,12 @@ func (pr *Project) requestEditorClose(path string, confirmed func()) bool {
 	}
 	if pr.closing == nil {
 		pr.closing = &editorCloseRequest{path: path, open: true, saving: item.documentState().saving, confirmed: confirmed}
+		pr.updates.notify()
 	}
 	return true
 }
 func (pr *Project) finishEditorClose(request *editorCloseRequest) {
+	defer pr.updates.notify()
 	if pr.closing != request {
 		return
 	}
@@ -128,6 +132,7 @@ func (pr *Project) finishEditorClose(request *editorCloseRequest) {
 	}
 }
 func (pr *Project) SetEditorNotebook(path string, notebook *viewmodel.EditorNotebook) {
+	defer pr.updates.notify()
 	item := pr.Files.items[path]
 	if item == nil {
 		return
@@ -143,6 +148,7 @@ func (pr *Project) EditorNotebook(path string) *viewmodel.EditorNotebook {
 	return nil
 }
 func (pr *Project) ResetEditorNotebook(path string) {
+	defer pr.updates.notify()
 	if item := pr.Files.items[path]; item != nil {
 		state := item.documentState()
 		state.notebook, state.notebookRequested, state.notebookDraft = nil, false, ""
@@ -168,13 +174,14 @@ func (pr *Project) focusedEditor(c *ui.Context) (string, *fileItem) {
 		return "", nil
 	}
 	for path, item := range pr.Files.items {
-		if item.document != nil && (item.document.focus[0].FocusWithin(c) || item.document.focus[1].FocusWithin(c)) {
+		if item.document != nil && (focusedWithin(c, item.document.focus[0]) || focusedWithin(c, item.document.focus[1])) {
 			return path, item
 		}
 	}
 	return "", nil
 }
 func (pr *Project) editorSourceAction(c *ui.Context, path, action, value string) {
+	defer pr.updates.notify()
 	item := pr.Files.item(path)
 	if !pr.fileWritable(item) {
 		return

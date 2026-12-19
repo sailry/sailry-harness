@@ -97,12 +97,13 @@ func (pr *Project) RenderDocumentEditor(c *ui.Context, path string, writable fun
 }
 
 func (pr *Project) DocumentEditorAction(c *ui.Context, path, action string, line int) {
+	defer pr.updates.notify()
 	item := pr.Files.item(path)
 	state := item.documentState()
 	pr.syncDocument(path, item)
 	switch action {
 	case "focus":
-		state.focusFor(true).Focus(c)
+		focusElement(c, *state.focusFor(true))
 	case "source":
 		item.source = 1
 	case "document":
@@ -119,7 +120,7 @@ func (pr *Project) DocumentEditorAction(c *ui.Context, path, action string, line
 						state.rich.Insert(richtext.Text{})
 					}
 				}
-			} else if text := c.ReadClipboard(); text != "" {
+			} else if text := clipboardText(c); text != "" {
 				state.rich.Insert(richtext.ParseMarkdown(text))
 			}
 		} else if item.editor != nil && (item.source != 0 || !markdownFile(path) && !strings.HasSuffix(strings.ToLower(path), ".ipynb")) {

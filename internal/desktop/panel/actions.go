@@ -109,6 +109,7 @@ func (item *fileItem) draftMatches(text string) bool {
 }
 
 func (pr *Project) SetFile(path, text string) {
+	defer pr.updates.notify()
 	item := pr.Files.item(path)
 	if !item.loaded || !item.dirty {
 		item.base, item.joinedDraft = text, text
@@ -122,6 +123,7 @@ func (pr *Project) SetFile(path, text string) {
 	}
 }
 func (pr *Project) SavedFile(path, text string) {
+	defer pr.updates.notify()
 	item := pr.Files.item(path)
 	if !item.draftMatches(text) {
 		item.base = text
@@ -141,6 +143,7 @@ func (pr *Project) SavedFile(path, text string) {
 	}
 }
 func (pr *Project) SetFileWritable(path string, writable bool) {
+	defer pr.updates.notify()
 	pr.Files.item(path).writable = writable
 }
 
@@ -162,6 +165,7 @@ func (pr *Project) DiffOpen(path, scope string) {
 	pr.readDiff(path, scope)
 }
 func (pr *Project) FileChanged(path, text string) {
+	defer pr.updates.notify()
 	if pr.documentsLocked() {
 		return
 	}
@@ -177,6 +181,7 @@ func (pr *Project) FileChanged(path, text string) {
 	}
 }
 func (pr *Project) FileOpenAt(path string, line int) {
+	defer pr.updates.notify()
 	pr.FileOpen(path)
 	item := pr.Files.item(path)
 	item.pendingLine = max(1, line)
@@ -189,7 +194,7 @@ func (pr *Project) bindEditor(path string, state *editor.State) {
 	if item.loaded && item.pendingLine > 0 {
 		line := item.pendingLine - 1
 		state.GoTo(editor.Pos{Line: line})
-		item.text.Y = float32(state.LineTop(line))
+		revealLine(&item.text, float32(state.LineTop(line)))
 		item.pendingLine = 0
 	}
 }

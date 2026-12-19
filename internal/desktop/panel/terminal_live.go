@@ -40,6 +40,7 @@ func RenderTerminalTab(c *ui.Context, state *State, tab Tab) { state.TerminalVie
 
 func FindTerminalTab(state *State, tab Tab) bool {
 	state.termOf(tab.ID).find = true
+	state.updates.notify()
 	return true
 }
 

@@ -66,14 +66,14 @@ func (s *State) OpenBrowserTab() {
 // BrowserAddress is the editable address of one tab, including unsubmitted text.
 type BrowserAddress struct {
 	Text, Shown string
-	Field       ui.Handle
+	Field       focusTarget
 }
 
 func (s *State) BrowserAddress(c *ui.Context, tab Tab) *BrowserAddress {
 	address := &s.pageOf(tab.ID).live
 	if tab == s.Active && tab.ID == s.focusAddress {
 		s.focusAddress = ""
-		address.Field.Focus(c)
+		focusElement(c, address.Field)
 	}
 	return address
 }

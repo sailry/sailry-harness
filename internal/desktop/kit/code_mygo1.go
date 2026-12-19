@@ -70,18 +70,7 @@ func Code[V ui.StringValue](c *ui.Context, box ui.Element, text V, o CodeOptions
 			native.Style(s.Grow(1), s.MinHeight(0))
 		}
 	})
-	ui.Watch(native.FocusWithin, func(focused, _ bool) {
-		if focused {
-			codeFocus[c] = native
-		} else if codeFocus[c] == native {
-			delete(codeFocus, c)
-		}
-	})
-	ui.OnCleanup(func() {
-		if codeFocus[c] == native {
-			delete(codeFocus, c)
-		}
-	})
+	BindCodeFocus(c, native)
 	ui.Watch(value, func(next, _ string) {
 		if next != shown {
 			shown = next
@@ -101,6 +90,24 @@ func Code[V ui.StringValue](c *ui.Context, box ui.Element, text V, o CodeOptions
 
 // The focus binding belongs to the editor, including its find bar.
 var codeFocus = make(map[*ui.Context]ui.Element)
+
+// BindCodeFocus keeps shell keyboard shortcuts out of an editor that owns
+// its native buffer, including while its find bar has keyboard focus.
+func BindCodeFocus(c *ui.Context, native ui.Element) {
+	clear := func() {
+		if codeFocus[c] == native {
+			delete(codeFocus, c)
+		}
+	}
+	ui.Watch(native.FocusWithin, func(focused, _ bool) {
+		if focused {
+			codeFocus[c] = native
+		} else {
+			clear()
+		}
+	})
+	ui.OnCleanup(clear)
+}
 
 func TakeCodeFocus(c *ui.Context) bool { return codeFocus[c].Valid() }
 

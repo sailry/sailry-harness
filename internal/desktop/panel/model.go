@@ -149,6 +149,7 @@ func ClosedWithHistory(tabs, history []Tab, t, active Tab) ([]Tab, []Tab, Tab) {
 // row of tabs, each an open item, and the resources no project keeps.
 // Files and Git keep theirs in the shown Project, shared with their pages.
 type State struct {
+	updates         panelUpdates
 	resources       []Resource
 	createResource  func(Kind) bool
 	ShortcutBinding func(Resource) (ui.Modifiers, ui.Key)
@@ -291,6 +292,7 @@ func (s *State) OpenModuleTab(t Tab, mt ModuleTab) {
 
 // UpdateModuleTab updates an already-registered module tab in place.
 func (s *State) UpdateModuleTab(t Tab, mt ModuleTab) bool {
+	defer s.updates.notify()
 	if s.moduleTabs == nil || s.moduleTabs[t] == nil {
 		return false
 	}
@@ -301,6 +303,7 @@ func (s *State) UpdateModuleTab(t Tab, mt ModuleTab) bool {
 
 // CloseModuleTab closes and unregisters a module-owned tab.
 func (s *State) CloseModuleTab(t Tab) bool {
+	defer s.updates.notify()
 	if s.moduleTabs == nil {
 		return false
 	}
@@ -377,6 +380,7 @@ func NewSample(w *preview.Workspace) *State {
 // Open shows a resource from the launcher, the "+" menu or a shortcut.
 // By default it focuses an existing tab or opens the first one.
 func (s *State) Open(k Kind) {
+	defer s.updates.notify()
 	resource, exists := s.resource(k)
 	if exists {
 		if resource.Available != nil && !resource.Available(s) {
@@ -423,6 +427,7 @@ func (s *State) Open(k Kind) {
 // New explicitly requests another tab, even if the resource's launcher entry
 // is unavailable. An installed resource can report why it cannot open.
 func (s *State) New(k Kind) {
+	defer s.updates.notify()
 	if resource, exists := s.resource(k); exists {
 		if resource.New != nil {
 			resource.New(s)
@@ -441,6 +446,7 @@ func (s *State) projectOf(t Tab) *Project {
 
 // Show shows t, opening its tab if needed.
 func (s *State) Show(t Tab) {
+	defer s.updates.notify()
 	if s.ResolveTab != nil {
 		t = s.ResolveTab(t)
 	}
@@ -487,7 +493,7 @@ func (s *State) keeper(t Tab) (keep, release func()) {
 	if !item(t.Kind) || pr == nil || t.ID == "" {
 		return nil, nil
 	}
-	return func() { pr.keep(t.Kind, t.ID) }, func() { pr.release(t.Kind, t.ID) }
+	return func() { pr.keep(t.Kind, t.ID); pr.updates.notify() }, func() { pr.release(t.Kind, t.ID); pr.updates.notify() }
 }
 
 // History returns a copy of the panel's most-recently-visited tab order.
@@ -510,6 +516,7 @@ func (s *State) closeTab(t Tab) {
 
 // DropTab removes t from the mounted strip while updating MRU history.
 func (s *State) DropTab(t Tab) {
+	defer s.updates.notify()
 	s.closeTab(t)
 }
 
@@ -520,6 +527,7 @@ func (s *State) Mount(tabs []Tab, active Tab) {
 
 // MountWithHistory replaces the strip and restores its MRU tab history.
 func (s *State) MountWithHistory(tabs []Tab, active Tab, history []Tab) {
+	defer s.updates.notify()
 	s.cancelClose()
 	s.keepProjectTabs()
 	s.pr, s.bound, s.ignored = nil, nil, nil
@@ -549,6 +557,7 @@ func (s *State) MountWithHistory(tabs []Tab, active Tab, history []Tab) {
 // Clear closes the strip, not the resources shared with the workspace. File
 // drafts stay in the project's editors, and terminal shells stay on the Node.
 func (s *State) Clear() {
+	defer s.updates.notify()
 	s.cancelClose()
 	s.keepProjectTabs()
 	for _, t := range s.Tabs {
@@ -614,6 +623,7 @@ func (s *State) Close(t Tab) bool {
 }
 
 func (s *State) close(t Tab, keepTree bool) bool {
+	defer s.updates.notify()
 	if !slices.Contains(s.Tabs, t) {
 		return len(s.Tabs) > 0
 	}

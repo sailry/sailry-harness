@@ -9,6 +9,7 @@ import (
 )
 
 func (pr *Project) runEditorAction(c *ui.Context, path, action string) {
+	defer pr.updates.notify()
 	item := pr.Files.item(path)
 	state := item.documentState()
 	if action == "wrap" {
