@@ -12,22 +12,20 @@ type Preferences struct {
 	MessageTextSize uint8
 }
 
-type preferencesKey struct{}
-
-func preferencesOf(c *ui.Context) *Preferences {
-	return ui.Local(c.Root(), preferencesKey{}, func() Preferences { return Preferences{ToastSeconds: 5, MessageTextSize: RowFont} })
-}
-
-// SetPreferences keeps preferences on the window root, including its overlays.
-// It must run before rendering controls or draining asynchronous UI outcomes.
-func SetPreferences(c *ui.Context, p Preferences) {
+func (p Preferences) withDefaults() Preferences {
 	if p.ToastSeconds == 0 {
 		p.ToastSeconds = 5
 	}
 	if p.MessageTextSize == 0 {
 		p.MessageTextSize = RowFont
 	}
-	*preferencesOf(c) = p
+	return p
+}
+
+// SetPreferences keeps preferences on the window root, including its overlays.
+// It must run before rendering controls or draining asynchronous UI outcomes.
+func SetPreferences(c *ui.Context, p Preferences) {
+	setWindowPreferences(c, p.withDefaults())
 }
 
 // ToastDuration is the selected timeout for an ordinary expiring toast.

@@ -283,8 +283,6 @@ const (
 	settingsTitleFont = 20
 	// DialogTitleFont is the size of a modal dialog's title.
 	DialogTitleFont = 16
-	// RowFont is the minimum size for regular text, including group headings.
-	RowFont = 14
 	// IconFont is the standard glyph size for inline and icon-button icons.
 	IconFont = 14
 	// CaptionFont keeps secondary text readable. Use color for hierarchy.

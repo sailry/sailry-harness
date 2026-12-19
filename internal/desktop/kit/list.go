@@ -39,28 +39,3 @@ func Toolbar(c *ui.Context, title string, count int, query *string, placeholder 
 		}
 	})
 }
-
-// Outcome is what a toast tells of an operation.
-type Outcome int
-
-const (
-	Done      Outcome = iota // it succeeded
-	Failed                   // it failed: the draft stays
-	Conflict                 // someone changed it first
-	Uncertain                // its result is unknown, as after a timeout
-)
-
-// Toast tells an operation's outcome for the window's toast duration, as
-// the reference's notifications do. Pages show outcomes only as toasts.
-func Toast(c *ui.Context, outcome Outcome, message string) {
-	t := ui.Toast{Title: message, Timeout: ToastDuration(c)}
-	switch outcome {
-	case Done:
-		t.Type = "success"
-	case Failed:
-		t.Type = "error"
-	case Conflict, Uncertain:
-		t.Type = "warning"
-	}
-	c.AddToast(t)
-}
