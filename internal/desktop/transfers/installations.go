@@ -1,3 +1,5 @@
+//go:build !mygo1
+
 package transfers
 
 import (
@@ -9,10 +11,6 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/kit"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
 )
-
-// Visible reports whether the rail shows the button: while there are
-// requests (installations::visible).
-func Visible(q *Queue) bool { return q != nil && len(q.Entries) > 0 }
 
 // Button is the rail's installations button: a 36 DIP ghost button with the
 // download arrow, smaller inside a progress ring while requests run, with a
@@ -88,31 +86,8 @@ func Button(c *ui.Context, q *Queue, open *bool, retry func(e Entry)) {
 // Status and actions share the trailing edge so the name stays in place.
 func row(c *ui.Context, e Entry, remove, retry func()) {
 	p := theme.Of(c)
-	phase := i18n.T(c, e.Label())
-	if !e.Connected && !e.Terminal() {
-		phase = i18n.T(c, "installation_offline", "phase", phase)
-	}
-	where := i18n.T(c, "installation_node")
-	if e.Controller {
-		where = i18n.T(c, "installation_controller")
-	}
-	status := phase + ", " + where
-	measure := e.Measure()
-	if measure != "" {
-		status += ", " + measure
-		if e.Speed > 0 {
-			status += ", " + i18n.T(c, "installation_speed", "value", formatMiB(e.Speed))
-		}
-	}
-	detail := e.Title + "\n" + status
-	if e.Error != "" {
-		detail += "\n" + e.Error
-	}
+	status, detail, label := entryLabels(c, e)
 	running := e.Active() && e.Connected
-	label := phase
-	if running && measure != "" {
-		label = measure
-	}
 	item := ui.Row(c.Key(e.Key)).MinHeight(36).PaddingX(8).Gap(10).AlignItems(ui.Center).Label(detail).Radius(p.Radius)
 	reveal := e.Actionable && (item.Hovered() || item.FocusWithin())
 	if reveal {
@@ -156,9 +131,6 @@ func row(c *ui.Context, e Entry, remove, retry func()) {
 	})
 }
 
-// formatMiB writes bytes a second in MiB with one decimal.
-func formatMiB(v float64) string { return strconv.FormatFloat(v/1048576, 'f', 1, 64) }
-
 // ring is the progress ring around the installing arrow: a 1.5 DIP track and
 // arc from the top, turning while unmeasured, at most 60 frames a second.
 // Custom drawing: MyGo's Progress is a bar and its Spinner has spokes.
@@ -178,16 +150,4 @@ func ring(c *ui.Context, color ui.Color, value float64, spinning bool) {
 			pt.StrokePath(circle(cx, cy, rad).Trim(from, to), width, color)
 		}
 	})
-}
-
-// circle is a circle from its top, clockwise.
-func circle(cx, cy, r float32) *ui.Path {
-	const k = 0.5522847498
-	path := &ui.Path{}
-	path.MoveTo(cx, cy-r)
-	path.CubeTo(cx+r*k, cy-r, cx+r, cy-r*k, cx+r, cy)
-	path.CubeTo(cx+r, cy+r*k, cx+r*k, cy+r, cx, cy+r)
-	path.CubeTo(cx-r*k, cy+r, cx-r, cy+r*k, cx-r, cy)
-	path.CubeTo(cx-r, cy-r*k, cx-r*k, cy-r, cx, cy-r)
-	return path
 }

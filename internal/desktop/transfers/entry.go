@@ -1,3 +1,5 @@
+//go:build !mygo1
+
 package transfers
 
 import (
@@ -9,43 +11,6 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
 )
 
-type EntryTransferStatus int
-
-const (
-	EntryReady EntryTransferStatus = iota
-	EntryRunning
-	EntryDone
-	EntryFailed
-	EntryUncertain
-	EntryCancelled
-	EntryExists
-)
-
-// EntryTransfer is a captured copy or move, separate from byte-stream downloads.
-type EntryTransfer struct {
-	Open                                 bool
-	Move                                 bool
-	Upload                               bool
-	Phase                                string
-	Copied, Size                         uint64
-	Cancelable                           bool
-	SourceLabel, SourcePath, Destination string
-	Remaining                            []string
-	Status                               EntryTransferStatus
-	Canceling                            bool
-}
-type EntryTransferActions struct {
-	Start   func(string)
-	Check   func()
-	Cancel  func()
-	Close   func()
-	Replace func()
-}
-
-func (d *EntryTransfer) Actionable() bool {
-	return d.Status == EntryReady || d.Status == EntryFailed || d.Status == EntryCancelled || d.Status == EntryUncertain || d.Status == EntryExists
-}
-
 // EntryTransferDialog uses the existing transfer form's destination draft,
 // remaining entries and outcome-check action. Effects stay with its owner.
 func EntryTransferDialog(c *ui.Context, d *EntryTransfer, actions EntryTransferActions) {
@@ -54,14 +19,7 @@ func EntryTransferDialog(c *ui.Context, d *EntryTransfer, actions EntryTransferA
 	}
 	p := theme.Of(c)
 	w, _ := c.Size()
-	titleKey := "files_paste"
-	if d.Move {
-		titleKey = "files_move"
-	}
-	if d.Upload {
-		titleKey = "files_upload"
-	}
-	title := i18n.T(c, titleKey)
+	title := i18n.T(c, d.titleKey())
 	open := d.Open
 	kit.Dialog(c.Key("entry-transfer"), &d.Open, func() {
 		kit.DialogHeader(c, title)
@@ -100,17 +58,7 @@ func EntryTransferDialog(c *ui.Context, d *EntryTransfer, actions EntryTransferA
 				ui.Text(c, i18n.T(c, "files_move_recycle")).FontSize(kit.RowFont).TextColor(p.MutedForeground)
 			}
 			if d.Status == EntryRunning || d.Upload && d.Status == EntryDone {
-				progress := -1.0
-				key := "files_paste_copying"
-				if d.Upload {
-					key = d.Phase
-					if d.Status == EntryDone || key == "files_upload_sending" {
-						progress = 1
-						if d.Status != EntryDone && d.Size > 0 {
-							progress = float64(d.Copied) / float64(d.Size)
-						}
-					}
-				}
+				key, progress := d.progress()
 				ui.Progress(c.Key("progress"), progress).FillWidth().Height(4).Label(title)
 				if d.Status == EntryRunning {
 					ui.Text(c, i18n.T(c, key)).FontSize(kit.RowFont).TextColor(p.MutedForeground)
@@ -118,14 +66,8 @@ func EntryTransferDialog(c *ui.Context, d *EntryTransfer, actions EntryTransferA
 			}
 		})
 		kit.DialogFooter(c, func() {
-			cancel := d.Status == EntryReady || d.Status == EntryRunning && (d.Cancelable || len(d.Remaining) > 0)
-			label := i18n.T(c, "files_download_close")
-			if cancel {
-				label = i18n.T(c, "settings_cancel")
-				if d.Status == EntryRunning && !d.Cancelable {
-					label = i18n.T(c, "files_cancel_remaining")
-				}
-			}
+			key, cancel := d.closeKey()
+			label := i18n.T(c, key)
 			kit.Secondary(c.Key("close"), label).Disabled(d.Canceling).OnClick(func() {
 				if cancel {
 					if actions.Cancel != nil {
@@ -136,27 +78,8 @@ func EntryTransferDialog(c *ui.Context, d *EntryTransfer, actions EntryTransferA
 				}
 			})
 			if d.Actionable() {
-				label := title
-				if d.Status == EntryUncertain {
-					label = i18n.T(c, "files_check_result")
-				} else if d.Status == EntryExists {
-					label = i18n.T(c, "files_upload_replace")
-				} else if d.Status == EntryFailed || d.Status == EntryCancelled {
-					label = i18n.T(c, "files_upload_retry")
-				}
-				kit.Primary(c.Key("start"), label, false).Children(func() { ui.Text(c, label).FontSize(kit.RowFont) }).OnClick(func() {
-					if d.Status == EntryUncertain {
-						if actions.Check != nil {
-							actions.Check()
-						}
-					} else if d.Status == EntryExists {
-						if actions.Replace != nil {
-							actions.Replace()
-						}
-					} else if actions.Start != nil {
-						actions.Start(d.Destination)
-					}
-				})
+				label := i18n.T(c, d.actionKey())
+				kit.Primary(c.Key("start"), label, false).Children(func() { ui.Text(c, label).FontSize(kit.RowFont) }).OnClick(func() { d.activate(actions) })
 			}
 		})
 	}).Width(min(508, w-48)).Label(title)

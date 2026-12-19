@@ -130,6 +130,13 @@ type Queue struct {
 	RetryAction func(Entry)
 }
 
+// Visible reports whether the rail shows the button: while there are
+// requests (installations::visible).
+func Visible(q *Queue) bool { return q != nil && len(q.Entries) > 0 }
+
+// formatMiB writes bytes a second in MiB with one decimal.
+func formatMiB(v float64) string { return strconv.FormatFloat(v/1048576, 'f', 1, 64) }
+
 // Remove drops a request, as its Remove does.
 func (q *Queue) Remove(key string) {
 	q.Entries = slices.DeleteFunc(q.Entries, func(e Entry) bool { return e.Key == key })
