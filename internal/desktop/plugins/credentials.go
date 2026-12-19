@@ -1,3 +1,5 @@
+//go:build !mygo1
+
 package plugins
 
 import (
@@ -217,3 +219,5 @@ func (binding *NativeBinding) renderSecret(view *ui.Context, element NativeEleme
 	}
 	return input, nil
 }
+
+func (d *secretDraft) setValue(value string) { d.value = value }

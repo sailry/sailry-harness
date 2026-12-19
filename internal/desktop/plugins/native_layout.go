@@ -1,3 +1,5 @@
+//go:build !mygo1
+
 package plugins
 
 import (
@@ -675,7 +677,7 @@ func (binding *NativeBinding) renderHoverSwap(view *ui.Context, element NativeEl
 	}
 	index := 0
 	group := nativeProp(props, "group", "")
-	if binding.state.hoverGroups[group] && len(element.Children) > 1 {
+	if active := binding.state.hoverGroups[group]; active != nil && active() && len(element.Children) > 1 {
 		index = 1
 	}
 	var renderErr error

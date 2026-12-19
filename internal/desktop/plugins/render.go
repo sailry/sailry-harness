@@ -1,3 +1,5 @@
+//go:build !mygo1
+
 package plugins
 
 import (
@@ -16,6 +18,32 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/kit"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
 )
+
+type mountedControls struct {
+	keyboard     []nativeKeyCallbacks
+	inputs       map[uint64]*string
+	toggles      map[uint64]*bool
+	popovers     map[uint64]*bool
+	selectors    map[uint64]*int
+	focusHandles map[uint64]*ui.Handle
+}
+
+func newMountedControls() mountedControls {
+	return mountedControls{
+		inputs: map[uint64]*string{}, toggles: map[uint64]*bool{},
+		popovers: map[uint64]*bool{}, selectors: map[uint64]*int{},
+		focusHandles: map[uint64]*ui.Handle{},
+	}
+}
+
+func (mounted *Mounted) refreshView() {}
+
+func (mounted *Mounted) suspendView() {
+	for _, handle := range mounted.focusHandles {
+		handle.CancelFocus()
+	}
+	clear(mounted.focusHandles)
+}
 
 func (mounted *Mounted) Render(context *ui.Context) (ui.Element, error) {
 	if mounted.closed {

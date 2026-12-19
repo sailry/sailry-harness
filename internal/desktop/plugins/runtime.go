@@ -41,33 +41,31 @@ type Runtime struct {
 }
 
 type Mounted struct {
-	runtime     *Runtime
-	engine      *moejs.Runtime
-	bundle      Bundle
-	context     PluginContext
-	stop        context.Context
-	cancel      context.CancelFunc
-	closed      bool
-	suspended   bool
-	helper      moejs.Value
-	modules     map[string]*moejs.Module
-	execution   context.Context
-	jobsHeld    bool
-	jobsPosted  bool
-	unroot      func()
-	transient   []moejs.Value
-	next        uint64
-	pending     map[uint64]*desktopPromise
-	timers      map[uint64]clockwork.Timer
-	asyncSlots  chan struct{}
-	queueMu     sync.Mutex
-	queue       []runtimeCompletion
-	failure     error
-	last        *NativeElement
-	inputs      map[uint64]*string
-	toggles     map[uint64]*bool
-	popovers    map[uint64]*bool
-	selectors   map[uint64]*int
+	runtime    *Runtime
+	engine     *moejs.Runtime
+	bundle     Bundle
+	context    PluginContext
+	stop       context.Context
+	cancel     context.CancelFunc
+	closed     bool
+	suspended  bool
+	helper     moejs.Value
+	modules    map[string]*moejs.Module
+	execution  context.Context
+	viewDirty  bool
+	jobsHeld   bool
+	jobsPosted bool
+	unroot     func()
+	transient  []moejs.Value
+	next       uint64
+	pending    map[uint64]*desktopPromise
+	timers     map[uint64]clockwork.Timer
+	asyncSlots chan struct{}
+	queueMu    sync.Mutex
+	queue      []runtimeCompletion
+	failure    error
+	last       *NativeElement
+	mountedControls
 	widgetIDs   map[string]uint64
 	seenWidgets map[uint64]struct{}
 	seenKeys    map[string]struct{}
@@ -84,8 +82,6 @@ type Mounted struct {
 	// container's truncate or whitespace_nowrap asks.
 	truncating   bool
 	scrollBoxes  map[uint64]ui.Rect
-	keyboard     []nativeKeyCallbacks
-	focusHandles map[uint64]*ui.Handle
 	focusContext *ui.Context
 }
 
@@ -176,12 +172,10 @@ func (runtime *Runtime) Mount(bundle Bundle, pluginContext PluginContext) (_ *Mo
 	mounted := &Mounted{
 		runtime: runtime, bundle: bundle, context: pluginContext, stop: stop, cancel: cancel,
 		modules: map[string]*moejs.Module{}, pending: map[uint64]*desktopPromise{}, timers: map[uint64]clockwork.Timer{},
-		asyncSlots: make(chan struct{}, maxPluginAsync),
-		inputs:     map[uint64]*string{}, toggles: map[uint64]*bool{}, popovers: map[uint64]*bool{},
-		selectors: map[uint64]*int{}, widgetIDs: map[string]uint64{},
+		asyncSlots:      make(chan struct{}, maxPluginAsync),
+		mountedControls: newMountedControls(), widgetIDs: map[string]uint64{},
 		seenWidgets: map[uint64]struct{}{}, seenKeys: map[string]struct{}{}, seenImages: map[string]struct{}{},
-		focusHandles: map[uint64]*ui.Handle{},
-		nativeText:   map[uint64]string{}, images: map[string]ui.ImageSource{},
+		nativeText: map[uint64]string{}, images: map[string]ui.ImageSource{},
 	}
 	mounted.engine = moejs.NewRuntime(moejs.Options{
 		MemoryLimit: nodeplugins.ScriptMemoryBytes,
@@ -239,6 +233,7 @@ func (mounted *Mounted) installBridge(ctx context.Context) error {
 			return moejs.Undefined(), nil
 		},
 		"__desktop_notify": func(_ *moejs.Realm, _ moejs.Value, _ []moejs.Value) (moejs.Value, error) {
+			mounted.viewDirty = true
 			if mounted.runtime.bindings.Invalidate != nil {
 				mounted.runtime.bindings.Invalidate()
 			}
@@ -562,10 +557,7 @@ func (mounted *Mounted) Suspend() {
 		return
 	}
 	mounted.suspended = true
-	for _, handle := range mounted.focusHandles {
-		handle.CancelFocus()
-	}
-	clear(mounted.focusHandles)
+	mounted.suspendView()
 	mounted.focusContext = nil
 	mounted.cancel()
 	for _, timer := range mounted.timers {
@@ -592,9 +584,10 @@ func (mounted *Mounted) Close() error {
 	}
 	mounted.Suspend()
 	mounted.closed = true
+	mounted.refreshView()
 	mounted.last = nil
 	mounted.bundle = Bundle{}
-	mounted.inputs, mounted.toggles, mounted.popovers, mounted.selectors = nil, nil, nil, nil
+	mounted.mountedControls = mountedControls{}
 	mounted.widgetIDs, mounted.nativeText, mounted.scrollBoxes, mounted.images = nil, nil, nil, nil
 	delete(mounted.runtime.mounts, mounted)
 	return nil
@@ -730,6 +723,14 @@ func (mounted *Mounted) execute(budget time.Duration, body func(context.Context)
 		if !mounted.jobsHeld {
 			result = errors.Join(result, engine.RebaseAllocation(nil))
 			engine.ReleaseCallData()
+		}
+		// A signal write can run its readers synchronously. Do it only after
+		// the outermost script call has returned and its jobs have settled.
+		if mounted.viewDirty {
+			mounted.viewDirty = false
+			if result == nil {
+				mounted.refreshView()
+			}
 		}
 	}()
 	return body(ctx)

@@ -60,7 +60,7 @@ type nativeState struct {
 	measure      map[string]uint32
 	loadMore     map[string]bool
 	droppedFiles map[string][]string
-	hoverGroups  map[string]bool
+	hoverGroups  map[string]func() bool
 	focus        string
 	// drawingDetails and detailsHeading belong to the frame's goroutine.
 	drawingDetails bool
@@ -117,7 +117,7 @@ func (binding *NativeBinding) ensure(ctx context.Context) {
 		trees: map[string]*treeDraft{}, modals: map[string]*modalDraft{}, pickers: map[string]*pickerDraft{},
 		measure: map[string]uint32{}, loadMore: map[string]bool{},
 		booleans: map[string]*bool{}, strings: map[string]*string{}, collapses: map[string]*bool{},
-		droppedFiles: map[string][]string{}, hoverGroups: map[string]bool{},
+		droppedFiles: map[string][]string{}, hoverGroups: map[string]func() bool{},
 		actionElements: map[uint64]ui.Element{},
 	}
 }
@@ -132,7 +132,7 @@ func (binding *NativeBinding) close() {
 	binding.state.suspended = false
 	binding.state.cancel()
 	for _, secret := range binding.state.secrets {
-		secret.value = ""
+		secret.setValue("")
 	}
 	clear(binding.state.text)
 	clear(binding.state.dates)
@@ -173,7 +173,7 @@ func (binding *NativeBinding) suspend() {
 	binding.state.suspended = true
 	binding.state.cancel()
 	for _, secret := range binding.state.secrets {
-		secret.value = ""
+		secret.setValue("")
 	}
 	clear(binding.state.droppedFiles)
 	clear(binding.state.actionElements)

@@ -1,3 +1,5 @@
+//go:build !mygo1
+
 package plugins
 
 import (
@@ -31,7 +33,8 @@ func (binding *NativeBinding) renderActivityButton(view *ui.Context, element Nat
 			button.Size(size, size).Padding(0)
 		}
 	}
-	binding.state.hoverGroups[identity] = button.Hovered() || button.FocusWithin()
+	active := button.Hovered() || button.FocusWithin()
+	binding.state.hoverGroups[identity] = func() bool { return active }
 	button.Children(children).OnClick(func() { binding.emit("card", identity) })
 	if tooltip := nativeProp(props, "tooltip", ""); tooltip != "" {
 		kit.Tooltip(view, button, tooltip)
