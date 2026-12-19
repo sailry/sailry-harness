@@ -46,10 +46,12 @@ func (w *workspace) openPanel() {
 		}
 	}
 	defer w.publish()
-	a.ShowConversationTab(owner, tab)
+	// Revealing the tab can synchronously resume the retained panel. Mark
+	// the refresh pending first so it cannot read a stale canvas summary.
 	if p := w.current; p != nil && p.scope == key && p.active == nil && !p.listing {
 		p.retryPanel()
 	}
+	a.ShowConversationTab(owner, tab)
 }
 
 // A split can change focus without changing its active panel target. Never
