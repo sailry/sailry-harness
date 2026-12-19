@@ -132,7 +132,7 @@ func Veil(c *ui.Context, base ui.Color) ui.Color {
 // blur is the radius in DIP (Appearance's blur slider); 0 leaves the art
 // sharp under the translucent fill.
 func Pane(c *ui.Context, el ui.Element, fill ui.Color, frosted bool, blur float32) ui.Element {
-	if !frosted || blur <= 0 {
+	if !frosted || blur <= 0 || fill.A == 255 {
 		return el.Background(fill)
 	}
 	solid := Opaque(fill).Over(Opaque(theme.Of(c).Background))

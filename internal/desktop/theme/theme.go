@@ -427,7 +427,12 @@ func IsDark(c *ui.Context, m Mode) bool {
 // first in the view, where c.Theme() is still the system's appearance, so
 // switching either repaints the whole window.
 func Apply(c *ui.Context, id string, m Mode) {
-	c.SetTheme(Widget(id, IsDark(c, m)))
+	applyLook(c, current.Load().appearance(id, IsDark(c, m)))
+}
+
+func applyLook(c *ui.Context, selected look) {
+	c.SetTheme(selected.widget)
+	bindPictures(c.Root(), selected.palette.Variant, nil)
 }
 
 // ApplyWithScheme sets the window's theme to pkgID when an installed package is
@@ -437,11 +442,11 @@ func ApplyWithScheme(c *ui.Context, pkgID, schemeID string, m Mode) {
 	reg := current.Load()
 	if pkgID != "" {
 		if selected, ok := reg.looks[key{pkgID, dark}]; ok {
-			c.SetTheme(selected.widget)
+			applyLook(c, selected)
 			return
 		}
 	}
-	c.SetTheme(reg.schemeAppearance(schemeID, dark).widget)
+	applyLook(c, reg.schemeAppearance(schemeID, dark))
 }
 
 // SidebarItem is the sidebar row fill.

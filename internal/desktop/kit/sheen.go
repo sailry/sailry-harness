@@ -37,8 +37,14 @@ const sheenSweep = 0.6
 // r, through mask. Each sweeps a diagonal band size × 2% of the hero wide
 // once a cycle over a glow breathing with it.
 func paintSheen(pt *ui.Painter, mask *theme.Decoration, r ui.Rect, layers []theme.Effect) {
+	if mask == nil || len(layers) == 0 || mask.Opacity <= 0 {
+		return
+	}
+	if v := visibleMotionRect(pt, r); v.W <= 0 || v.H <= 0 {
+		return
+	}
 	b := mask.Bitmap()
-	if b == nil || r.W <= 0 || r.H <= 0 {
+	if b == nil {
 		return
 	}
 	iw, ih := b.Size()

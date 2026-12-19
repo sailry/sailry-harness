@@ -56,12 +56,23 @@ func paintEffects(pt *ui.Painter, r ui.Rect, layers []theme.Effect) {
 	if len(layers) == 0 || r.W <= 0 || r.H <= 0 {
 		return
 	}
-	pt.AnimationFrameRate(FPS)
 	ms := pt.Now().UnixMilli()
 	for _, e := range layers {
 		if e.Kind == theme.Sheen {
 			continue // over the picture (paintSheen)
 		}
+		// Include the largest particle, its horizontal sway and the halo
+		// outside the strip. A clipped layer must not keep the window awake.
+		pad := max(float32(1), e.Size*1.35) + 2/pt.Scale()
+		dx, dy := pad+.05*r.W, pad
+		if e.Kind == theme.Pulse {
+			dx, dy = pad+.65*r.H, pad+.65*r.H
+		}
+		bounds := ui.Rect{X: r.X - dx, Y: r.Y - dy, W: r.W + 2*dx, H: r.H + 2*dy}
+		if v := visibleMotionRect(pt, bounds); v.W <= 0 || v.H <= 0 {
+			continue
+		}
+		pt.AnimationFrameRate(FPS)
 		period := int64(e.Duration * 1000)
 		phase := float32(ms%period) / float32(period)
 		particles(pt, r, e, phase)
@@ -70,6 +81,7 @@ func paintEffects(pt *ui.Painter, r ui.Rect, layers []theme.Effect) {
 
 // particles paints one layer at phase, from 0 to 1 over its duration.
 func particles(pt *ui.Painter, r ui.Rect, e theme.Effect, phase float32) {
+	var petal ui.Path
 	for i := range uint32(e.Count) {
 		s := sample(i, e.Seed, phase)
 		extent := e.Size * s.scale
@@ -108,7 +120,7 @@ func particles(pt *ui.Painter, r ui.Rect, e theme.Effect, phase float32) {
 		case theme.Scan:
 			pt.Fill(ui.Rect{X: r.X, Y: cy, W: r.W, H: extent}, ink, 0)
 		case theme.Petals:
-			path := new(ui.Path).MoveTo(cx-extent, cy-extent*0.6).
+			path := petal.Reset().MoveTo(cx-extent, cy-extent*0.6).
 				QuadTo(cx+extent, cy-extent, cx+extent, cy+extent*0.6).
 				QuadTo(cx-extent, cy+extent, cx-extent, cy-extent*0.6).Close()
 			pt.FillPath(path, ink)

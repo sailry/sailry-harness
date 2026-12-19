@@ -250,10 +250,74 @@ type diskBitmap struct {
 	load func() (bitmap *ui.Bitmap, final bool)
 
 	mu      sync.Mutex
+	owners  int
+	discard bool
 	value   *ui.Bitmap
 	final   bool
 	retry   time.Time
 	loading chan struct{}
+}
+
+// A window owns the full pictures of its current variant. Each gallery tile
+// owns its preview, which may share the full bitmap for small pictures.
+// MyGo closes these locals when the window or tile goes away.
+type pictureScope struct {
+	variant *Variant
+	preview *diskBitmap
+}
+
+func (s *pictureScope) Close() error {
+	s.bind(nil, nil)
+	return nil
+}
+
+func (s *pictureScope) bind(v *Variant, preview *diskBitmap) {
+	if s.variant == v && s.preview == preview {
+		return
+	}
+	// Acquire first so a picture shared between modes stays warm.
+	adjust := func(variant *Variant, tile *diskBitmap, delta int) {
+		if tile != nil {
+			tile.adjustOwners(delta)
+		}
+		if variant != nil {
+			for _, asset := range variant.Assets {
+				if asset != nil && asset.pic != nil && len(asset.pic.loads) > 0 {
+					asset.pic.loads[0].adjustOwners(delta)
+				}
+			}
+		}
+	}
+	adjust(v, preview, 1)
+	adjust(s.variant, s.preview, -1)
+	s.variant, s.preview = v, preview
+}
+
+func (d *diskBitmap) adjustOwners(delta int) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.owners += delta
+	d.discard = d.owners == 0 && d.loading != nil
+	if d.owners == 0 {
+		d.value = nil
+	}
+}
+
+func bindPictures(el ui.Element, variant *Variant, preview *diskBitmap) {
+	s := ui.Local(el, pictureScopeKey{}, func() pictureScope { return pictureScope{} })
+	s.bind(variant, preview)
+}
+
+type pictureScopeKey struct{}
+
+// BindPreview keeps the gallery bitmap while its tile shows this decoration.
+// Bind a nil decoration too, since a tile can change themes in place.
+func (d *Decoration) BindPreview(tile ui.Element) {
+	var preview *diskBitmap
+	if d != nil && d.pic != nil && len(d.pic.loads) > 0 {
+		preview = d.pic.loads[len(d.pic.loads)-1]
+	}
+	bindPictures(tile, nil, preview)
 }
 
 func (d *diskBitmap) get() *ui.Bitmap {
@@ -269,6 +333,14 @@ func (d *diskBitmap) get() *ui.Bitmap {
 		bitmap, final := d.load()
 		<-pictureLoads
 		d.mu.Lock()
+		if d.discard {
+			// The last owner left during the read. Do not repopulate the
+			// cache or wake windows that no longer show this picture.
+			d.loading, d.discard = nil, false
+			d.mu.Unlock()
+			close(done)
+			return
+		}
 		d.value, d.final, d.loading = bitmap, bitmap == nil && final, nil
 		if bitmap == nil && !final {
 			d.retry = time.Now().Add(pictureRetry)
