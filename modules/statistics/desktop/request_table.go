@@ -147,9 +147,7 @@ func renderRequestCell(c *ui.Context, row *requestRowView, column string, projec
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {
 			ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
 				ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
-					ui.Column(c).Width(88).Children(func() {
-						metric(icons.ArrowDown, row.cells[3].text, row.cells[3].tooltip, p.Success, p.Foreground)
-					})
+					metric(icons.ArrowDown, row.cells[3].text, row.cells[3].tooltip, p.Success, p.Foreground)
 					metric(icons.ArrowUp, row.cells[5].text, row.cells[5].tooltip, colors[2], p.Foreground)
 				})
 				metric(icons.Inbox, row.compactRead, t("usage_detail_read"), colors[1], colors[1])

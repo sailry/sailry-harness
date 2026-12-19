@@ -69,7 +69,7 @@ func TestRequestTableInteractions(t *testing.T) {
 		CacheWrite: u64(45), FirstTokenUs: u64(1_000_000), ElapsedUs: u64(3_000_000), UsdMicros: u64(123456),
 	}, {
 		Position: protocol.UsagePosition{TimestampMs: now.UnixMilli(), Sequence: 2},
-		Model:    "Second model", Tokens: protocol.ConversationUsage{Input: 10, Output: 5},
+		Model:    "Second model", Tokens: protocol.ConversationUsage{Input: 10, Output: 86}, CachedInputReported: true,
 	}}}}
 	st.view = &usageViewState{report: data, connected: true}
 	host := &requestTableHost{projects: true}
@@ -87,6 +87,19 @@ func TestRequestTableInteractions(t *testing.T) {
 		if !tester.HasText(text) {
 			t.Fatalf("request row missing %q", text)
 		}
+	}
+	// The output follows the input's intrinsic width, not a fixed subcolumn.
+	gap := func(input, output string) float32 {
+		t.Helper()
+		left, ok1 := tester.Find(input)
+		right, ok2 := tester.Find(output)
+		if !ok1 || !ok2 || left.Y != right.Y {
+			t.Fatalf("expected %s and %s on one line", input, output)
+		}
+		return right.X - left.X - left.W
+	}
+	if a, b := gap("1,000", "301"), gap("10", "86"); a < 8 || a-b > 1 || b-a > 1 {
+		t.Fatalf("uneven token gaps: %v and %v", a, b)
 	}
 	click := func(label string) {
 		t.Helper()
