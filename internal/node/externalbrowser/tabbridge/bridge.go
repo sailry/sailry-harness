@@ -16,7 +16,8 @@ import (
 const (
 	Origin            = "chrome-extension://dkhhgkhbbkaofdlpmiekalbcolkibadp/"
 	ChromeStoreOrigin = "chrome-extension://eammlaihojbccpgdlapebjilbijfcfmj/"
-	EdgeStoreOrigin   = "chrome-extension://dhfflhebjclegfiihfcndifgiblolpbl/"
+	EdgeStoreID       = "dhfflhebjclegfiihfcndifgiblolpbl"
+	EdgeStoreOrigin   = "chrome-extension://" + EdgeStoreID + "/"
 	PairTimeout       = 2 * time.Minute
 	GrantTimeout      = 10 * time.Minute
 	BackgroundTimeout = 2 * time.Hour

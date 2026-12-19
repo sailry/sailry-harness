@@ -4,5 +4,6 @@ browser_external_description: "Permite que agentes abram e interajam com página
 browser_external_unavailable: "A extensão do navegador não está disponível neste host"
 browser_windows_site_data: "Ative esta opção e entre no navegador integrado para manter os dados dos sites. As sessões do Chrome e do Edge não são importadas."
 browser_extension_title: "Extensão do navegador local"
-browser_extension_hint: "Registre o host local no Chrome e no Edge e carregue a pasta em Extensões."
+browser_extension_hint: "Instale pela loja do Edge ou abra a pasta para instalar offline."
+browser_edge_store: "Registrar o host local e abrir a loja do Edge"
 browser_extension_action: "Registrar e abrir a pasta da extensão"

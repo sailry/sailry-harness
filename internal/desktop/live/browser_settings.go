@@ -79,35 +79,59 @@ func (r *Runtime) BindBrowserSettings() settings.WindowBinding {
 				return ctx.Err() == nil && r.settingsSectionVisible(settings.Browser) && m.HasNativePage(settings.Browser)
 			}
 			closeProfiles := func() { local.profileList, local.profiles = nil, nil }
-			m.BrowserActions = &settings.BrowserActions{
-				PrepareExtension: func() {
-					if !current() || r.App.Demo() || local.preparingExtension {
-						return
+			prepareExtension := func(edgeStore bool) {
+				if !current() || r.App.Demo() || local.preparingExtension {
+					return
+				}
+				local.preparingExtension = true
+				r.async(func() {
+					var result browserextension.Preparation
+					var err error
+					if edgeStore {
+						err = browserextension.RegisterEdge()
+					} else {
+						result, err = browserextension.Prepare()
 					}
-					local.preparingExtension = true
-					r.async(func() {
-						result, err := browserextension.Prepare()
-						r.enqueue(func(c *ui.Context) {
-							local.preparingExtension = false
-							if !current() {
-								return
-							}
-							if result.Path == "" || mygo.Shell.OpenPath(result.Path) != nil {
-								kit.Toast(c, kit.Failed, i18n.T(c, "browser_extension_failed"))
-								return
-							}
+					r.enqueue(func(c *ui.Context) {
+						local.preparingExtension = false
+						if !current() {
+							return
+						}
+						if edgeStore {
 							if err != nil {
-								kit.Toast(c, kit.Failed, i18n.T(c, "browser_extension_registration_failed"))
+								kit.Toast(c, kit.Failed, i18n.T(c, "browser_edge_registration_failed"))
 								return
 							}
-							if result.FailedBrowser != "" {
-								kit.Toast(c, kit.Failed, i18n.T(c, "browser_extension_partial", "browser", result.FailedBrowser))
-								return
-							}
-							kit.Toast(c, kit.Done, i18n.T(c, "browser_extension_ready"))
-						})
+							c.OpenURLThen(browserextension.EdgeStoreURL, func(err error) {
+								if err != nil {
+									r.enqueue(func(c *ui.Context) {
+										if current() {
+											kit.Toast(c, kit.Failed, i18n.T(c, "browser_edge_store_failed"))
+										}
+									})
+								}
+							})
+							return
+						}
+						if result.Path == "" || mygo.Shell.OpenPath(result.Path) != nil {
+							kit.Toast(c, kit.Failed, i18n.T(c, "browser_extension_failed"))
+							return
+						}
+						if err != nil {
+							kit.Toast(c, kit.Failed, i18n.T(c, "browser_extension_registration_failed"))
+							return
+						}
+						if result.FailedBrowser != "" {
+							kit.Toast(c, kit.Failed, i18n.T(c, "browser_extension_partial", "browser", result.FailedBrowser))
+							return
+						}
+						kit.Toast(c, kit.Done, i18n.T(c, "browser_extension_ready"))
 					})
-				},
+				})
+			}
+			m.BrowserActions = &settings.BrowserActions{
+				PrepareExtension: func() { prepareExtension(false) },
+				OpenEdgeStore:    func() { prepareExtension(true) },
 				SetPersistent: func(value bool) {
 					if !current() {
 						return

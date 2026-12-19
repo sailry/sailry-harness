@@ -26,7 +26,8 @@ func TestBrowserSettingsPageInChinese(t *testing.T) {
 	var changes []bool
 	scans := 0
 	s.BrowserActions = &settings.BrowserActions{SetPersistent: func(value bool) { changes = append(changes, value) }, ScanChrome: func() { scans++ }}
-	preparations := 0
+	preparations, stores := 0, 0
+	s.BrowserActions.OpenEdgeStore = func() { stores++ }
 	s.BrowserActions.PrepareExtension = func() { preparations++ }
 	view := ui.NewTesterWith(func(c *ui.Context) {
 		i18n.Bind(c, catalog)
@@ -74,9 +75,18 @@ func TestBrowserSettingsPageInChinese(t *testing.T) {
 	if !ok || button.Disabled || !view.HasText(catalog.In(locale, "browser_extension_title")) {
 		t.Fatalf("missing extension setup: %q", view.Texts())
 	}
+	edge, ok := view.AccessByRole(ui.RoleButton, catalog.In(locale, "browser_edge_store"))
+	if !ok || edge.Disabled || edge.Bounds.X >= button.Bounds.X || edge.Bounds.Y != button.Bounds.Y {
+		t.Fatalf("expected Edge before folder: found=%v, edge=%v, folder=%v", ok, edge.Bounds, button.Bounds)
+	}
+	view.ClickAt(edge.Bounds.X+edge.Bounds.W/2, edge.Bounds.Y+edge.Bounds.H/2)
+	view.Frame()
+	if stores != 1 || preparations != 0 {
+		t.Fatal("Edge should only run store setup")
+	}
 	view.ClickAt(button.Bounds.X+button.Bounds.W/2, button.Bounds.Y+button.Bounds.H/2)
 	view.Frame()
-	if preparations != 1 {
+	if preparations != 1 || stores != 1 {
 		t.Fatalf("got %d preparations for a single click", preparations)
 	}
 	s.Browser.ExternalStatus = "connections_offline"

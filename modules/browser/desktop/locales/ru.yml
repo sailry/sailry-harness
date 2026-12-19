@@ -4,5 +4,6 @@ browser_external_description: "Разрешает агентам открыва�
 browser_external_unavailable: "Расширение браузера недоступно на этом хосте"
 browser_windows_site_data: "Включите эту настройку и войдите на сайт во встроенном браузере, чтобы сохранить данные. Сеансы Chrome и Edge не импортируются."
 browser_extension_title: "Локальное расширение браузера"
-browser_extension_hint: "Зарегистрируйте локальный хост для Chrome и Edge и загрузите папку в разделе расширений."
+browser_extension_hint: "Установите из магазина Edge или откройте папку для автономной установки."
+browser_edge_store: "Зарегистрировать локальный хост и открыть магазин Edge"
 browser_extension_action: "Зарегистрировать и открыть папку расширения"

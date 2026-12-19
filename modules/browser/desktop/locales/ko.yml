@@ -4,5 +4,6 @@ browser_external_description: "에이전트가 로컬 브라우저로 웹 페이
 browser_external_unavailable: "이 호스트에서는 브라우저 확장 프로그램을 사용할 수 없습니다"
 browser_windows_site_data: "켜고 내장 브라우저에서 로그인하면 사이트 데이터가 유지됩니다. Chrome 및 Edge 로그인 상태는 가져오지 않습니다."
 browser_extension_title: "로컬 브라우저 확장 프로그램"
-browser_extension_hint: "Chrome과 Edge에 로컬 호스트를 등록하고 확장 프로그램 관리에서 이 폴더를 로드하세요."
+browser_extension_hint: "Edge 추가 기능에서 설치하거나 폴더를 열어 오프라인으로 설치하세요."
+browser_edge_store: "로컬 호스트 등록 및 Edge 추가 기능 열기"
 browser_extension_action: "등록하고 확장 프로그램 폴더 열기"
