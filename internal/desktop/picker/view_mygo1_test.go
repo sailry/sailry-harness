@@ -1,0 +1,131 @@
+//go:build mygo1
+
+package picker
+
+import (
+	"slices"
+	"testing"
+
+	st "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+	"github.com/sailry/sailry-harness/internal/desktop/kit"
+	"github.com/sailry/sailry-harness/internal/desktop/theme"
+)
+
+// bench is a picker in a window of its own, and the host it browses.
+type bench struct {
+	t  *testing.T
+	s  *State
+	tt *ui.Tester
+	// ctx owns the demo flag and the window palette.
+	ctx     *ui.Context
+	palette *theme.Palette
+}
+
+func newBench(t *testing.T, o Options) *bench {
+	t.Helper()
+	b := &bench{t: t, s: &State{}}
+	b.tt = ui.NewTesterWith(func() {
+		c := ui.Current()
+		b.ctx = c
+		theme.Apply(c, theme.BuiltinID, theme.Light)
+		kit.SetDemo(c, false)
+		b.palette = theme.Of(c)
+		b.s.View(c)
+		kit.ToastHost(c)
+	}, 1280, 820, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
+	t.Cleanup(b.tt.Close)
+	b.tt.SetLocale("en")
+	if o.Title == "" {
+		o.Title, o.Confirm = "directory_title", "directory_title"
+	}
+	b.s.Open(o)
+	b.tt.Frame()
+	b.settle()
+	return b
+}
+
+// control is the topmost control of a role named name.
+func (b *bench) control(name string, roles ...ui.AccessRole) (ui.AccessInfo, bool) {
+	all := b.tt.AccessAll()
+	for i := len(all) - 1; i >= 0; i-- {
+		if all[i].Name == name && slices.Contains(roles, all[i].Role) {
+			return all[i], true
+		}
+	}
+	return ui.AccessInfo{}, false
+}
+
+type testInk = st.Color
+
+func (b *bench) idle() bool              { return !b.tt.FrameRequested() }
+func (b *bench) windowSize(w, h int)     { b.tt.Resize(float32(w), float32(h)); b.settle() }
+func (b *bench) scrollDown(r ui.Rect)    { b.tt.Wheel(r.Center(), 0, 4000, false, 0); b.settle() }
+func (b *bench) scrollToRow(i int)       { b.s.list.ScrollTo(i, st.Start); b.settle() }
+func (b *bench) enterFilter(text string) { b.s.filterText.Set(text); b.tt.Frame() }
+func (b *bench) toggleHidden()           { b.s.setHidden(!b.s.Hidden); b.tt.Frame() }
+func (b *bench) markDemo()               { kit.SetDemo(b.ctx, true); b.settle() }
+func (b *bench) addRow(name string) {
+	b.t.Helper()
+	point := b.row(name).Bounds.Center()
+	b.tt.Press(point, ui.Cmd)
+	b.tt.Release(point)
+}
+func (b *bench) hover(x, y float32) { b.tt.MoveTo(ui.Point{X: x, Y: y}) }
+func (b *bench) tap(x, y float32)   { b.tt.ClickAt(ui.Point{X: x, Y: y}) }
+func (b *bench) doubleTap(x, y float32) {
+	p := ui.Point{X: x, Y: y}
+	b.tt.ClickAt(p)
+	b.tt.ClickCount(p, 2)
+	b.settle()
+}
+func (b *bench) dragTitle(x, y, dx, dy float32) {
+	b.tt.Press(ui.Point{X: x, Y: y}, 0)
+	end := ui.Point{X: x + dx, Y: y + dy}
+	b.tt.MoveTo(end)
+	b.tt.Frame()
+	b.tt.Release(end)
+	b.settle()
+}
+
+func TestDeferredCrumbMenu(t *testing.T) {
+	host := newRemote()
+	b := newBench(t, Options{Source: host.source(), Initial: "/Users/alex/scratch/new-project"})
+	host.hold = true
+	b.press("/Users/alex ›")
+	if !b.item(en("plugins_loading")).Disabled || len(host.held) != 1 {
+		t.Fatal("missing pending read")
+	}
+	host.held[0]()
+	b.settle()
+	b.lacks(en("plugins_loading"))
+	b.item("sailry")
+	host.hold = false
+	b.click("sailry")
+	if b.s.listing.Path != "/Users/alex/sailry" {
+		t.Fatalf("menu led to %q", b.s.listing.Path)
+	}
+}
+
+func TestCallerStateKeepsPickerMounted(t *testing.T) {
+	valid, pending := ui.NewSignal(true), ui.NewSignal(false)
+	b := newBench(t, Options{Source: NewCatalog(false).Source(), Valid: valid.Get, Pending: pending.Get, Choose: func([]string) bool { pending.Set(true); return false }})
+	list := b.s.list
+	b.click("scratch")
+	b.press(en("directory_title"))
+	if !b.s.Showing() || !b.button(en("directory_title")).Disabled || b.s.list != list {
+		t.Fatal("pending choice replaced the list or left Confirm enabled")
+	}
+	pending.Set(false)
+	valid.Set(false)
+	b.settle()
+	b.has(en("directory_stale"))
+	if !b.button(en("directory_title")).Disabled || b.s.current != "scratch" || b.s.list != list {
+		t.Fatal("stale picker lost its state or allowed confirmation")
+	}
+	valid.Set(true)
+	b.settle()
+	if b.button(en("directory_title")).Disabled || b.s.list != list {
+		t.Fatal("recovering the caller replaced the list or left Confirm disabled")
+	}
+}

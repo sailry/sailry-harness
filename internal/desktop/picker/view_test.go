@@ -13,57 +13,14 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
-	"github.com/sailry/sailry-harness/internal/desktop/kit"
-	"github.com/sailry/sailry-harness/internal/desktop/theme"
 )
 
 func en(key string, args ...any) string { return i18n.In("en", key, args...) }
-
-// bench is a picker in a window of its own, and the host it browses.
-type bench struct {
-	t  *testing.T
-	s  *State
-	tt *ui.Tester
-	// demo shows the frames as the demo's; palette is the frame's.
-	demo    bool
-	palette *theme.Palette
-}
-
-func newBench(t *testing.T, o Options) *bench {
-	t.Helper()
-	b := &bench{t: t, s: &State{}}
-	b.tt = ui.NewTesterWith(func(c *ui.Context) {
-		theme.Apply(c, theme.BuiltinID, theme.Light)
-		kit.SetDemo(c, b.demo)
-		b.palette = theme.Of(c)
-		b.s.View(c)
-		kit.ToastHost(c)
-	}, 1280, 820, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
-	b.tt.SetLocale("en")
-	if o.Title == "" {
-		o.Title, o.Confirm = "directory_title", "directory_title"
-	}
-	b.s.Open(o)
-	b.tt.Frame()
-	b.settle()
-	return b
-}
 
 func (b *bench) settle() {
 	b.tt.Frame()
 	b.tt.Advance(time.Second)
 	b.tt.Frame()
-}
-
-// control is the topmost control of a role named name.
-func (b *bench) control(name string, roles ...ui.Role) (ui.AccessInfo, bool) {
-	all := b.tt.AccessAll()
-	for i := len(all) - 1; i >= 0; i-- {
-		if all[i].Name == name && slices.Contains(roles, all[i].Role) {
-			return all[i], true
-		}
-	}
-	return ui.AccessInfo{}, false
 }
 
 func (b *bench) button(name string) ui.AccessInfo {
@@ -81,7 +38,7 @@ func (b *bench) press(name string) {
 	if e.Disabled {
 		b.t.Fatalf("the button %q is disabled", name)
 	}
-	b.tt.ClickAt(e.Bounds.X+e.Bounds.W/2, e.Bounds.Y+e.Bounds.H/2)
+	b.tap(e.Bounds.X+e.Bounds.W/2, e.Bounds.Y+e.Bounds.H/2)
 	b.settle()
 }
 
@@ -110,9 +67,7 @@ func (b *bench) double(name string) {
 	if !ok {
 		b.t.Fatalf("no entry %q: %q", name, b.tt.Texts())
 	}
-	b.tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
-	b.tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
-	b.settle()
+	b.doubleTap(r.X+r.W/2, r.Y+r.H/2)
 }
 
 func (b *bench) row(name string) ui.AccessInfo {
@@ -125,14 +80,14 @@ func (b *bench) row(name string) ui.AccessInfo {
 }
 
 // pixel is the color of the last frame at a point, in DIPs.
-func (b *bench) pixel(x, y float32) ui.Color {
+func (b *bench) pixel(x, y float32) testInk {
 	c := b.tt.Image().RGBAAt(int(x), int(y))
-	return ui.Color{R: c.R, G: c.G, B: c.B, A: c.A}
+	return testInk{R: c.R, G: c.G, B: c.B, A: c.A}
 }
 
 // near reports whether two opaque colors are the same within the rounding of
 // a blend.
-func near(a, b ui.Color) bool {
+func near(a, b testInk) bool {
 	apart := func(x, y uint8) bool { return x > y+2 || y > x+2 }
 	return !apart(a.R, b.R) && !apart(a.G, b.G) && !apart(a.B, b.B)
 }
@@ -241,7 +196,7 @@ func views(t *testing.T) {
 			t.Fatalf("sorting by Modified gives %v and %q first", header.Sort, b.tt.AccessAll()[first].Name)
 		}
 		// An idle picker asks for no frame.
-		if b.tt.FramePending() {
+		if !b.idle() {
 			t.Fatal("the idle picker asks for another frame")
 		}
 
@@ -263,8 +218,7 @@ func views(t *testing.T) {
 			{760, 560, []string{en("files_entry_name"), en("directory_size"), en("directory_title")},
 				[]string{en("directory_kind"), en("directory_modified"), en("directory_locations")}},
 		} {
-			b.tt.SetSize(size.width, size.height)
-			b.settle()
+			b.windowSize(size.width, size.height)
 			b.has(size.shown...)
 			b.lacks(size.gone...)
 			if dialog, _ := b.tt.AccessByRole(ui.RoleDialog, en("directory_title")); dialog.Bounds.W != float32(size.width-48) {
@@ -296,8 +250,7 @@ func views(t *testing.T) {
 		}
 		// Nothing is chosen: a sort shows the top of the new order, not
 		// where the old order's rows went.
-		b.tt.Wheel(table.Bounds.X+table.Bounds.W/2, table.Bounds.Y+table.Bounds.H/2, 0, 4000)
-		b.settle()
+		b.scrollDown(table.Bounds)
 		if top := name(0); whole(top) {
 			t.Fatalf("the list did not scroll: %q", top)
 		}
@@ -326,8 +279,7 @@ func views(t *testing.T) {
 			t.Fatal("a frame without a change rebuilt the rows")
 		}
 		name := b.s.listing.Entries[rows[len(rows)-1]].Name
-		b.s.filter = strings.ToUpper(name)
-		b.tt.Frame()
+		b.enterFilter(strings.ToUpper(name))
 		if same(rows) || len(b.s.rows) == 0 || len(b.s.rows) >= len(rows) {
 			t.Fatalf("the filter %q left %d of %d rows", b.s.filter, len(b.s.rows), len(rows))
 		}
@@ -336,13 +288,11 @@ func views(t *testing.T) {
 				t.Fatalf("the filter %q shows %q", b.s.filter, b.s.listing.Entries[i].Name)
 			}
 		}
-		b.s.filter = ""
-		b.tt.Frame()
+		b.enterFilter("")
 		if rows = b.s.rows; len(rows) == 0 {
 			t.Fatal("clearing the filter showed nothing")
 		}
-		b.s.Hidden = !b.s.Hidden
-		b.tt.Frame()
+		b.toggleHidden()
 		if same(rows) {
 			t.Fatal("the hidden toggle kept the rows")
 		}
@@ -445,9 +395,7 @@ func views(t *testing.T) {
 		if c := b.button(en("directory_open")); c.Disabled || c.Description != "/Users/alex/banner.png" {
 			t.Fatalf("with one file chosen Confirm is %+v", c)
 		}
-		if err := b.tt.ClickWith(ui.Cmd, "release-notes.md"); err != nil {
-			t.Fatal(err)
-		}
+		b.addRow("release-notes.md")
 		b.settle()
 		b.has(en("directory_selected_files", "count", 2))
 		b.lacks("/Users/alex/banner.png")
@@ -593,7 +541,7 @@ func views(t *testing.T) {
 		host.held[1]()
 		b.settle()
 		b.has("main.go")
-		if busy() || b.tt.FramePending() || b.s.listing.Path != "/Users/alex/sailry" {
+		if busy() || !b.idle() || b.s.listing.Path != "/Users/alex/sailry" {
 			t.Fatalf("the read that arrived still shows as loading at %q", b.s.listing.Path)
 		}
 		host.held[0]()
@@ -664,7 +612,7 @@ func views(t *testing.T) {
 		// Cmd+Shift+G asks for a path; Escape clears it, closes it, then
 		// closes the picker. The pointer rests on no button, whose tip
 		// Escape would close first.
-		b.tt.Move(4, 4)
+		b.hover(4, 4)
 		b.tt.Key(ui.Cmd|ui.Shift, ui.KeyG)
 		b.settle()
 		if !b.s.jump.open || b.s.jump.query != "/Users/alex/scratch" {
@@ -694,7 +642,7 @@ func views(t *testing.T) {
 		b := newBench(t, Options{Mode: Directory, Source: NewCatalog(false).Source()})
 		p := b.palette
 		// over is the fill as it shows over what is beside the control.
-		check := func(what string, got, around ui.Color) {
+		check := func(what string, got, around testInk) {
 			t.Helper()
 			if want := p.Selected().Over(around); !near(got, want) || near(got, around) {
 				t.Fatalf("%s is filled with %+v over %+v, want the neutral %+v", what, got, around, want)
@@ -703,17 +651,17 @@ func views(t *testing.T) {
 				t.Fatalf("%s is filled with the emphasis color %+v", what, got)
 			}
 		}
-		b.tt.Move(4, 4)
+		b.hover(4, 4)
 		b.settle()
 		list, grid := b.button(en("directory_list")).Bounds, b.button(en("directory_grid")).Bounds
 		// A point inside each button's fill, beside its glyph.
-		in := func(r ui.Rect) ui.Color { return b.pixel(r.X+3, r.Y+r.H/2) }
+		in := func(r ui.Rect) testInk { return b.pixel(r.X+3, r.Y+r.H/2) }
 		if !b.button(en("directory_list")).Checked || b.button(en("directory_grid")).Checked {
 			t.Fatal("the list view is not announced as the one in use")
 		}
 		check("the view in use", in(list), in(grid))
 		b.press(en("directory_grid"))
-		b.tt.Move(4, 4)
+		b.hover(4, 4)
 		b.settle()
 		check("the grid view in use", in(grid), in(list))
 		b.press(en("directory_list"))
@@ -721,12 +669,12 @@ func views(t *testing.T) {
 		// The place that holds the directory, against the one below it; the
 		// place under the pointer is fainter.
 		home, desktop := b.button(en("directory_home")).Bounds, b.button(en("directory_desktop")).Bounds
-		end := func(r ui.Rect) ui.Color { return b.pixel(r.X+r.W-6, r.Y+r.H/2) }
-		b.tt.Move(4, 4)
+		end := func(r ui.Rect) testInk { return b.pixel(r.X+r.W-6, r.Y+r.H/2) }
+		b.hover(4, 4)
 		b.settle()
 		plain := end(desktop)
 		check("the current place", end(home), plain)
-		b.tt.Move(desktop.X+12, desktop.Y+desktop.H/2)
+		b.hover(desktop.X+12, desktop.Y+desktop.H/2)
 		b.settle()
 		if hover := end(desktop); !near(hover, p.Hover.Over(plain)) || near(hover, end(home)) {
 			t.Fatalf("the hovered place is %+v, the current one %+v", hover, end(home))
@@ -734,7 +682,7 @@ func views(t *testing.T) {
 
 		// A chosen row, against the row below it.
 		b.click("scratch")
-		b.tt.Move(4, 4)
+		b.hover(4, 4)
 		b.settle()
 		chosen, other := b.row("scratch").Bounds, b.row("restricted").Bounds
 		if !b.row("scratch").Selected {
@@ -744,17 +692,15 @@ func views(t *testing.T) {
 		// Several chosen files, and a chosen tile of the grid.
 		b = newBench(t, Options{Mode: Files, Title: "files_open", Confirm: "directory_open", Source: NewCatalog(false).Source()})
 		b.click("banner.png")
-		if err := b.tt.ClickWith(ui.Cmd, "release-notes.md"); err != nil {
-			t.Fatal(err)
-		}
-		b.tt.Move(4, 4)
+		b.addRow("release-notes.md")
+		b.hover(4, 4)
 		b.settle()
 		for _, name := range []string{"banner.png", "release-notes.md"} {
 			check("the chosen file "+name, end(b.row(name).Bounds), end(b.row("scratch").Bounds))
 		}
 		b.press(en("directory_grid"))
 		b.click("banner.png")
-		b.tt.Move(4, 4)
+		b.hover(4, 4)
 		b.settle()
 		tile, ok := b.tt.Find("banner.png")
 		beside, found := b.tt.Find("architecture-review.pdf")
@@ -808,12 +754,12 @@ func views(t *testing.T) {
 		// A click on the sidebar's empty space, and on the footer's.
 		edit("zz")
 		places, _ := b.tt.Find(en("directory_devices"))
-		b.tt.ClickAt(places.X+60, 700)
+		b.tap(places.X+60, 700)
 		b.settle()
 		shown("a click in the sidebar")
 		edit("zz")
 		cancel := b.button(en("settings_cancel")).Bounds
-		b.tt.ClickAt(cancel.X-200, cancel.Y+cancel.H/2)
+		b.tap(cancel.X-200, cancel.Y+cancel.H/2)
 		b.settle()
 		shown("a click in the footer")
 		// A click on another control does what it does, and ends the edit.
@@ -836,7 +782,7 @@ func views(t *testing.T) {
 		// Escape leaves the field, the picker staying open with the keys in
 		// its entries; the next Escape closes it. The pointer rests on no
 		// button, whose tip Escape would close first.
-		b.tt.Move(4, 4)
+		b.hover(4, 4)
 		b.tt.Key(0, ui.KeyEscape)
 		b.settle()
 		shown("Escape")
@@ -893,8 +839,7 @@ func views(t *testing.T) {
 		if texts := b.tt.Texts(); slices.Index(texts, en("directory_locations")+" · build-box") < slices.Index(texts, en("directory_title")) {
 			t.Fatalf("the host is named before the title: %q", texts)
 		}
-		b.tt.SetSize(760, 560)
-		b.settle()
+		b.windowSize(760, 560)
 		title := b.text(en("directory_title"))
 		host, ok := b.tt.Find("build-box")
 		if apart := host.Y + host.H/2 - title.Y - title.H/2; !ok || apart < -2 || apart > 2 || host.X < title.X+title.W {
@@ -961,8 +906,7 @@ func views(t *testing.T) {
 			t.Fatalf("the volume crumb has no chevron dropdown at %q", b.s.listing.Path)
 		}
 		// The more menu holds the same groups once the sidebar gives way.
-		b.tt.SetSize(760, 560)
-		b.settle()
+		b.windowSize(760, 560)
 		b.press(en("more"))
 		b.item(en("directory_devices"))
 
@@ -1004,8 +948,7 @@ func views(t *testing.T) {
 	t.Run("demo", func(t *testing.T) {
 		b := newBench(t, Options{Mode: Directory, Source: NewCatalog(false).Source(), Preview: true})
 		b.has(en("directory_preview"))
-		b.demo = true
-		b.settle()
+		b.markDemo()
 		b.lacks(en("directory_preview"))
 		said := func() {
 			t.Helper()
@@ -1040,9 +983,7 @@ func views(t *testing.T) {
 		grid, create := b.button(en("directory_grid")).Bounds, b.button(en("directory_create")).Bounds
 		for _, at := range [][2]float32{{title.X + title.W + 30, title.Y + title.H/2}, {title.X + 4, title.Y - 10},
 			{(grid.X + grid.W + create.X) / 2, grid.Y - 6}, {create.X + create.W + 2, create.Y + create.H/2}} {
-			b.tt.ClickAt(at[0], at[1])
-			b.tt.ClickAt(at[0], at[1])
-			b.settle()
+			b.doubleTap(at[0], at[1])
 			if !b.s.Showing() || b.s.editing || b.s.listing.Path != home || b.s.current != "scratch" || b.s.Grid || b.s.naming.open {
 				t.Fatalf("a click at %v of the top band did something", at)
 			}
@@ -1054,7 +995,7 @@ func views(t *testing.T) {
 		if !b.s.Grid || !b.s.editing || !ok {
 			t.Fatalf("the band's controls lost their clicks: %v %v %v", b.s.Grid, b.s.editing, ok)
 		}
-		b.tt.ClickAt(field.Bounds.X+field.Bounds.W/2, field.Bounds.Y+field.Bounds.H/2)
+		b.tap(field.Bounds.X+field.Bounds.W/2, field.Bounds.Y+field.Bounds.H/2)
 		b.tt.Type("zz")
 		b.settle()
 		if b.s.filter != "zz" || b.s.editing {
@@ -1069,11 +1010,7 @@ func views(t *testing.T) {
 		before := b.button(en("directory_up")).Bounds
 		from := b.text(en("directory_title"))
 		x, y := from.X+from.W+30, from.Y+from.H/2
-		b.tt.Press(x, y)
-		b.tt.Move(x+40, y+25)
-		b.tt.Frame()
-		b.tt.Release(x+40, y+25)
-		b.settle()
+		b.dragTitle(x, y, 40, 25)
 		after := b.button(en("directory_up")).Bounds
 		if dx, dy := after.X-before.X, after.Y-before.Y; dx < 39 || dx > 41 || dy < 24 || dy > 26 {
 			t.Fatalf("the drag moved the dialog by %v, %v, want 40, 25", dx, dy)
@@ -1199,8 +1136,7 @@ func TestDirectoryOpensAtItsTop(t *testing.T) {
 	b := newBench(t, Options{Mode: File, Source: catalog.Source(), Preview: true})
 	b.s.navigate("/Users/alex/big", push, 0)
 	b.settle()
-	b.s.list.ScrollTo(200, ui.Start)
-	b.settle()
+	b.scrollToRow(200)
 	if first, _ := b.s.list.Visible(); first < 100 {
 		t.Fatalf("the list did not scroll: row %d first", first)
 	}

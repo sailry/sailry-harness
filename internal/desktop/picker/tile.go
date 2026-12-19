@@ -9,8 +9,6 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
-	"github.com/sailry/sailry-harness/internal/desktop/icons"
-	"github.com/sailry/sailry-harness/internal/desktop/theme"
 	"github.com/sailry/sailry-harness/internal/memory"
 )
 
@@ -127,7 +125,7 @@ func (s *State) systemImage(c *ui.Context, e Entry, side float32) (ui.ImageSourc
 		iconFrame, iconReads = now, 0
 	}
 	if iconReads >= iconBudget {
-		c.After(time.Millisecond)
+		s.deferIcon(c)
 		return nil, false
 	}
 	iconReads++
@@ -145,43 +143,4 @@ func (s *State) systemImage(c *ui.Context, e Entry, side float32) (ui.ImageSourc
 	}
 	(*cache)[key] = icon
 	return icon.image, icon.image != nil
-}
-
-// tile is an entry's icon: the system's, image across, where the desktop
-// provides it, else a glyph side across in the status color of the entry's
-// class. A system icon draws its own shape inside its square, so it takes
-// more room than a glyph. A chosen row or cell is filled with the neutral
-// selected color, over which the icon keeps its own.
-func (s *State) tile(c *ui.Context, e Entry, side, image float32) ui.Element {
-	if icon, ok := s.systemImage(c, e, image); ok {
-		return ui.Image(c, icon).Size(image, image).Shrink(0).Fit(ui.Contain)
-	}
-	p := theme.Of(c)
-	icon, ink := icons.File, p.MutedForeground
-	switch Class(e) {
-	case "folder":
-		icon, ink = icons.Folder, p.Warning
-	case "text":
-		icon = icons.FileText
-	case "pdf":
-		icon, ink = icons.FileText, p.Danger
-	case "sheet":
-		icon, ink = icons.FileText, p.Success
-	case "code":
-		icon, ink = icons.FileCode, p.Primary
-	case "image":
-		icon, ink = icons.FileImage, p.Success
-	case "archive":
-		icon, ink = icons.Archive, p.Warning
-	case "package":
-		icon, ink = icons.Package, p.Magenta
-	case "audio":
-		icon, ink = icons.Volume, p.Danger
-	case "video":
-		icon, ink = icons.Video, p.Danger
-	}
-	// The glyph alone, in its class's color: no wash behind it.
-	return ui.Box(c).Size(side, side).Shrink(0).Center().Children(func() {
-		ui.Icon(c, icon).FontSize(side).TextColor(ink)
-	})
 }

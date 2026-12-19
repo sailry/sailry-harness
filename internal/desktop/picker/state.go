@@ -1,14 +1,11 @@
 package picker
 
 import (
-	"math"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/kit"
-	"github.com/sailry/sailry-harness/internal/desktop/rows"
 )
 
 // Options open the picker for one caller.
@@ -72,17 +69,6 @@ type notice struct {
 	path    string // what the text's %{path} names
 }
 
-// arrangement is every input of the rows shown: the listing, the filter, the
-// hidden-files toggle, the order, and the language the kinds are sorted in.
-type arrangement struct {
-	built    bool
-	revision int
-	filter   string
-	hidden   bool
-	sort     ui.SortOrder
-	locale   string
-}
-
 // State is the one picker of a window. Grid, Hidden and LastDirectory are the
 // view preferences, kept across uses; Changed reports that the user set one.
 type State struct {
@@ -90,11 +76,8 @@ type State struct {
 	LastDirectory string
 	Changed       func()
 
-	open bool
-	o    Options
-	// moved is how far the user dragged the dialog from the window's
-	// centre, by its top band; a new opening starts at the centre.
-	moved      [2]float32
+	open       bool
+	o          Options
 	generation int
 	busy       bool   // a file action runs, and the directory waits for its outcome
 	reading    bool   // a directory is being read; navigating elsewhere replaces the read
@@ -111,32 +94,20 @@ type State struct {
 	filter  string
 	address string
 	editing bool
-	typing  bool // the address field has held the keyboard focus
-	refocus bool // the entries take the keyboard focus in the next frame
-	crumbs  ui.ScrollState
+	refocus bool   // the entries take the keyboard focus in the next frame
 	current string // the selected entry's name, "" for none
-	// chosen are the names of the entries chosen in Files mode, which takes
-	// several: Cmd and Shift add to the click's, as in any list.
-	chosen rows.Selection[string]
-	row    int
-	rows   []int
-	// arranged is what rows were last built from. The view arranges the
-	// entries before each part that reads them, and rebuilds rows only when
-	// one of these changed; lower are the listing's names lower-cased.
-	arranged arrangement
+	viewState
+	// notify publishes completed state changes to a mounted picker.
+	notify   func()
+	row      int
+	rows     []int
 	revision int // counts the listings shown
 	lower    []string
-	// refused is the frame in which a click or a key landed on an entry
-	// the mode cannot choose.
-	refused time.Time
-	list    ui.ListState
-	grid    ui.GridState
-	sort    ui.SortOrder
+	sort     ui.SortOrder
 	// sorted is the order the entries were last arranged in: a column
 	// header that changes it moves the list to the chosen entry, or to its
 	// top.
 	sorted ui.SortOrder
-	view   int
 
 	clipboard []string
 	cut       bool
@@ -167,7 +138,7 @@ func (s *State) Open(o Options) {
 	remoteLast := s.remoteLast
 	*s = State{
 		Grid: s.Grid, Hidden: s.Hidden, LastDirectory: s.LastDirectory, Changed: s.Changed,
-		remoteLast: remoteLast,
+		remoteLast: remoteLast, notify: s.notify,
 		generation: s.generation, open: true, o: o, row: -1,
 		children: map[string][]Crumb{}, childrenBusy: map[string]bool{},
 	}
@@ -183,7 +154,15 @@ func (s *State) Open(o Options) {
 			}
 		}
 	}
+	s.startView()
 	s.navigate(initial, first, 0)
+	s.publish()
+}
+
+func (s *State) publish() {
+	if s.notify != nil {
+		s.notify()
+	}
 }
 
 // Showing reports whether the picker is open.
@@ -194,6 +173,7 @@ func (s *State) Close() {
 	s.generation++
 	s.open, s.busy, s.reading = false, false, false
 	s.naming.open, s.trashing.open, s.jump.open = false, false, false
+	s.publish()
 }
 
 func (s *State) valid() bool { return s.o.Valid == nil || s.o.Valid() }
@@ -215,10 +195,12 @@ func (s *State) navigate(path string, how visit, cursor int) {
 	generation := s.generation
 	s.reading, s.target, s.problem = true, path, ""
 	clear(s.childrenBusy)
+	s.publish()
 	s.o.Source.Browse(path, func(l Listing, problem string) {
 		if !s.open || s.generation != generation {
 			return
 		}
+		defer s.publish()
 		s.reading = false
 		switch {
 		case !s.valid():
@@ -280,14 +262,10 @@ func (s *State) arrive(l Listing, how visit, cursor int) {
 	s.lower = lowerNames(l.Entries)
 	s.revision++
 	s.address, s.editing, s.refocus = l.Path, false, true
-	s.crumbs.X = math.MaxFloat32
+	s.resetScroll(changed)
 	if changed {
 		s.filter, s.current, s.row = "", "", -1
 		s.chosen.Clear()
-		// MyGo keeps a list's place when it is built anew under another
-		// element: another directory starts at its top.
-		s.list.ScrollTo(0, ui.Start)
-		s.grid.ScrollTo(0, ui.Start)
 	} else if !slices.ContainsFunc(l.Entries, func(e Entry) bool { return e.Name == s.current }) {
 		s.current, s.row = "", -1
 	}
@@ -376,6 +354,8 @@ func (s *State) confirm() {
 	}
 	if s.o.Choose == nil || s.o.Choose(paths) {
 		s.Close()
+	} else {
+		s.publish()
 	}
 }
 
@@ -387,10 +367,12 @@ func (s *State) manage(a Action) {
 	}
 	generation := s.generation
 	s.busy = true
+	s.publish()
 	s.o.Source.Manage(a, func(problem string) {
 		if !s.open || s.generation != generation {
 			return
 		}
+		defer s.publish()
 		s.busy = false
 		n := notice{outcome: kit.Done, key: "task_completed", host: true}
 		switch problem {
@@ -425,6 +407,7 @@ func (s *State) paste(conflict string) {
 
 // saveName creates the folder or renames the entry the name dialog is for.
 func (s *State) saveName() {
+	defer s.publish()
 	name := strings.TrimSpace(s.naming.value)
 	if !ValidName(name) {
 		s.notices = append(s.notices, notice{outcome: kit.Failed, key: "directory_invalid_name"})
@@ -459,6 +442,7 @@ func (s *State) loadChildren(path string) {
 		if !s.open || s.generation != generation {
 			return
 		}
+		defer s.publish()
 		delete(s.childrenBusy, path)
 		if problem != "" {
 			s.notices = append(s.notices, notice{outcome: kit.Failed, key: problem})
