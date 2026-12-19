@@ -218,7 +218,7 @@ func workPart(part protocol.ConversationPart) bool {
 		if e == nil {
 			var kind string
 			_ = json.Unmarshal(v["type"], &kind)
-			return kind != "tool_started" && kind != "provider_context" && kind != "output_limit" && kind != "turn_limit"
+			return kind != "tool_started" && kind != "tool_skipped" && kind != "provider_context" && kind != "output_limit" && kind != "turn_limit"
 		}
 	}
 	return true
@@ -297,6 +297,7 @@ func exportImageSpans(text string) []exportImageSpan {
 	return spans
 }
 func composeExport(page protocol.ConversationPage, referenced map[exportImageKey]protocol.ConversationImage, title string, format ExportFormat, assets string) (ExportDocument, error) {
+	page.Entries = VisibleToolEntries(page.Entries)
 	result := ExportDocument{Attachments: []protocol.Attachment{}, Images: []protocol.ConversationImage{}}
 	if format != ExportMarkdown && format != ExportHTML {
 		return result, fault(protocol.ErrorCodeInvalidRequest, "export format is invalid")

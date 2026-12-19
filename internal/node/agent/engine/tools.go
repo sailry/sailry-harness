@@ -425,7 +425,7 @@ func (r *Runtime) deferredContext(x *execution, state store.AgentState) string {
 	if len(deferred) == 0 {
 		return ""
 	}
-	return "Deferred tools\n" + strings.Join(deferred, ", ") + "\nUse tool_search to load a needed tool by exact name (select:name) or search by capability, then run it with call_tool."
+	return "Deferred tools\n" + strings.Join(deferred, ", ") + "\nLoad with tool_search (select:name or capability), then run with call_tool."
 }
 
 func (r *Runtime) deferredToolNames(x *execution, state store.AgentState) []string {
@@ -953,7 +953,7 @@ func (r *Runtime) runToolBatch(x *execution, step context.Context, state store.A
 		if (executable[i] || step.Err() != nil || batchErr != nil) && results[i].Value == nil && results[i].Failure == nil && (!results[i].Error || step.Err() != nil) {
 			results[i] = interruptedTool(startedCalls[i])
 			if !startedCalls[i] && Steered(step) {
-				results[i].Failure.Message = "Tool call did not start before queued guidance redirected the turn"
+				results[i].Failure.Message = canonical.SteeredBeforeStartMessage
 			}
 		}
 	}

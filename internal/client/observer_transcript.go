@@ -175,6 +175,9 @@ func indexTranscriptSources(snapshot protocol.ConversationSnapshot, calls []Tool
 }
 
 func visibleTranscriptRun(sources transcriptSources, run protocol.ConversationRun) bool {
+	if run.Status == protocol.ConversationStatusCancelled && run.QueueInputOnly(protocol.ConversationQueue{}) && run.Error == nil && len(run.Notices) == 0 && len(sources.entries[run.Turn]) == 0 && len(sources.drafts[run.Turn]) == 0 {
+		return false
+	}
 	if run.Continuation == nil || run.Status != "continued" {
 		return true
 	}
@@ -296,6 +299,9 @@ func TranscriptInputs(page protocol.ConversationPage) map[protocol.TurnID][]Tran
 		}
 		if run.Joined != nil && known[*run.Joined] {
 			owner = *run.Joined
+		}
+		if run.Input != nil && run.QueueInputOnly(page.Queue) {
+			run.Input = nil
 		}
 		if source := turnInputs(entries[run.Turn], run); !run.Notice || len(source) > 0 {
 			if len(inputs[owner]) == 0 && len(source) > 0 {

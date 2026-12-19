@@ -15,7 +15,38 @@ const (
 )
 
 func (c *Client) ReadConversation(ctx context.Context, session protocol.SessionID, before *protocol.TurnID) (protocol.ConversationHistory, error) {
-	out, err := c.read(ctx, protocol.Command{Kind: "read_conversation", Data: protocol.CommandReadConversationPayload{Session: session, Before: before, Limit: 20}})
+	return c.readHistoryPage(ctx, protocol.CommandReadConversationPayload{Session: session, Before: before, Limit: 20})
+}
+
+// ReadOpeningPreview is display-only. It must never seed the live projection,
+// determine a paging cursor, or authorize actions while subscribing.
+func (c *Client) ReadOpeningPreview(ctx context.Context, session protocol.SessionID) (protocol.ConversationPage, error) {
+	h, err := c.readHistoryPage(ctx, protocol.CommandReadConversationPayload{Session: session, Limit: 3, OpeningPreview: true})
+	if err != nil {
+		return protocol.ConversationPage{}, err
+	}
+	// Older hosts may return an ordinary history page. Never expose interactive
+	// controls, pending queue items or incomplete tool pairs in a preview.
+	p := protocol.DefaultConversationPage()
+	p.Session, p.Revision, p.Runs = session, h.Page.Revision, slices.Clone(h.Page.Runs)
+	for i := range p.Runs {
+		p.Runs[i].Input = nil
+	}
+	for _, e := range h.Page.Entries {
+		if e.Author != "user" && e.Author != "assistant" {
+			continue
+		}
+		e.Parts = slices.DeleteFunc(slices.Clone(e.Parts), func(part protocol.ConversationPart) bool { return part.Kind != "text" })
+		if len(e.Parts) > 0 {
+			p.Entries = append(p.Entries, e)
+		}
+	}
+	return p, nil
+}
+
+func (c *Client) readHistoryPage(ctx context.Context, query protocol.CommandReadConversationPayload) (protocol.ConversationHistory, error) {
+	session := query.Session
+	out, err := c.read(ctx, protocol.Command{Kind: "read_conversation", Data: query})
 	if err != nil {
 		return protocol.ConversationHistory{}, err
 	}
@@ -318,6 +349,9 @@ func mergeConversationPage(current *protocol.ConversationPage, incoming protocol
 		byTurn[merged.Runs[i].Turn] = i
 	}
 	for _, r := range incoming.Runs {
+		if r.QueueInputOnly(incoming.Queue) {
+			r.Input = nil
+		}
 		if i, found := byTurn[r.Turn]; found {
 			previous, current := merged.Runs[i], r
 			if keep {
