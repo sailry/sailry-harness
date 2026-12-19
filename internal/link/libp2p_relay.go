@@ -299,9 +299,15 @@ func (endpoint *libp2pEndpoint) reserveRelay(ctx context.Context, relay *libp2pR
 	}
 	if scoped.Err() != nil {
 		endpoint.mu.Lock()
-		selected := slices.Contains(endpoint.activeRelays, relay)
+		closeLeg := h.leg != nil && ctx.Err() == nil && slices.Contains(endpoint.activeRelays, relay)
+		if closeLeg && relay.leg == h.leg {
+			// The renewal worker owns this timeout and its retry. Detach before
+			// Close can trigger pathChanged and bypass the worker's backoff.
+			relay.leg = nil
+			endpoint.notifyReservationsLocked()
+		}
 		endpoint.mu.Unlock()
-		if selected && ctx.Err() == nil && h.leg != nil {
+		if closeLeg {
 			_ = h.leg.Close()
 		}
 		return nil, time.Time{}, "reserve", scoped.Err()

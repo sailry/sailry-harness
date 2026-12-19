@@ -36,6 +36,9 @@ func TestLinkOutageDiagnostics(t *testing.T) {
 		outage.failed(t.Context(), "peer_reconnect", "dial", linkFailureReason(err), time.Now())
 	}
 	outage.failed(t.Context(), "peer_reconnect", "inspect", linkFailureReason(context.DeadlineExceeded), time.Now())
+	// Flapping between failures during one outage must not re-arm either alert.
+	outage.failed(t.Context(), "peer_reconnect", "dial", "dns", time.Now())
+	outage.failed(t.Context(), "peer_reconnect", "inspect", "timeout", time.Now())
 	if strings.Contains(buf.String(), "private") || strings.Count(buf.String(), "\n") != 2 || !strings.Contains(buf.String(), `"reason":"dns"`) || !strings.Contains(buf.String(), `"reason":"timeout"`) {
 		t.Fatalf("unexpected diagnostics: %s", buf.String())
 	}
