@@ -33,6 +33,7 @@ func TestRemoteSSHFields(t *testing.T) {
 		{"non-string stage", "command", "check_ssh", Failed, protocol.ErrorCodeUnavailable, true, string(protocol.SSHAuthFailed), false},
 		{"wrong area", "desktop", "check_ssh", Failed, protocol.ErrorCodeUnavailable, "authenticate", string(protocol.SSHAuthFailed), false},
 		{"wrong operation", "command", "install_wsl_host", Failed, protocol.ErrorCodeUnavailable, "read_result", string(protocol.SSHCommandNonzeroExit), false},
+		{"update unknown dial reason", "command", "update_ssh_host", Failed, protocol.ErrorCodeUnavailable, "dial", "private_token", false},
 		{"completed", "command", "check_ssh", Completed, protocol.ErrorCodeUnavailable, "authenticate", string(protocol.SSHAuthFailed), false},
 		{"interrupted", "command", "install_host", Interrupted, protocol.ErrorCodeOutcomeUnknown, "wait_command", string(protocol.SSHCommandInterrupted), false},
 		{"cancelled phase", "command", "check_ssh", Cancelled, protocol.ErrorCodeUnavailable, "authenticate", string(protocol.SSHAuthFailed), false},
