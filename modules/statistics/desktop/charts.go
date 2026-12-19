@@ -22,18 +22,6 @@ const (
 	dayMs      int64 = 86_400_000
 )
 
-type seriesSpec struct {
-	id       string
-	colorIdx int // index into theme.Palette.Chart (chart_2=1, chart_3=2, chart_4=3)
-	labelKey string
-}
-
-var tokenSeries = [3]seriesSpec{
-	{id: "cache", colorIdx: 2, labelKey: "usage_cache_hits"},     // chart_3
-	{id: "input", colorIdx: 1, labelKey: "usage_uncached_input"}, // chart_2
-	{id: "output", colorIdx: 3, labelKey: "usage_column_output"}, // chart_4
-}
-
 const heatmapColorIdx = 1 // chart_2
 
 func floorDiv(a, b int64) int64 {
@@ -91,17 +79,6 @@ func tokenParts(tokens *protocol.ConversationUsage) ([3]uint64, bool) {
 	}
 	cached := min(tokens.CachedInput, tokens.Input)
 	return [3]uint64{cached, tokens.Input - cached, tokens.Output}, true
-}
-
-func heatmapColumns(width float32) int {
-	if width <= 0 {
-		return 1
-	}
-	return max(1, int(math.Ceil(float64(width)/18)))
-}
-
-func heatmapDays(width float32) int {
-	return min(366, heatmapColumns(width)*7)
 }
 
 func addUsagePtr(a, b *protocol.ConversationUsage) *protocol.ConversationUsage {
@@ -174,12 +151,11 @@ func mergeDays(lists [][]protocol.UsagePoint) []protocol.UsagePoint {
 }
 
 type heatmapCell struct {
-	column     int
-	row        int
-	intensity  float32
-	label      string
-	labelGroup string
-	tip        kit.ChartTip
+	column    int
+	row       int
+	intensity float32
+	label     string
+	tip       kit.ChartTip
 }
 
 type heatmapGrid struct {
@@ -190,12 +166,9 @@ type heatmapGrid struct {
 
 var heatmapLevels = [5]float32{0, 0.25, 0.45, 0.7, 1}
 
-func buildHeatmap(points []protocol.UsagePoint, t translateFunc, width float32, startMs, endMs int64, offsetMinutes int32) heatmapGrid {
-	first := calendarDayNumber(startMs, offsetMinutes)
+func annualHeatmapGrid(points []protocol.UsagePoint, t translateFunc, endMs int64, offsetMinutes int32) heatmapGrid {
 	last := calendarDayNumber(endMs-1, offsetMinutes)
-	columns := heatmapColumns(width)
-	spanDays := max(int64(1), last-first+1)
-	rows := max(7, int(math.Ceil(float64(spanDays)/float64(columns))))
+	first := last - annualHeatmapDays + 1
 
 	type modelCount struct {
 		name   string
@@ -243,24 +216,21 @@ func buildHeatmap(points []protocol.UsagePoint, t translateFunc, width float32, 
 		days[day] = dayInfo{known: known, tokens: tok, models: models}
 	}
 
-	totalCells := columns * rows
-	cells := make([]heatmapCell, totalCells)
+	// Right-align the year without creating tooltip targets for the six
+	// empty slots in the first column.
+	const padding = annualHeatmapColumns*annualHeatmapRows - annualHeatmapDays
+	cells := make([]heatmapCell, annualHeatmapDays)
 	unknown := t("composer_metric_unknown")
 	tokensLabel := t("composer_tokens")
 
-	for pos := 0; pos < totalCells; pos++ {
-		day := last - int64(totalCells) + 1 + int64(pos)
+	for i := range cells {
+		day := first + int64(i)
 		info, exists := days[day]
 		level := 0
 		if exists && info.known && info.tokens > 0 && maximum > 0 {
 			level = min(4, int(math.Ceil(math.Sqrt(float64(info.tokens)/float64(maximum))*4)))
 		}
 		date := time.UnixMilli(day * dayMs).UTC()
-		inRange := day >= first
-		lbl := ""
-		if inRange {
-			lbl = t("usage_month", "month", int(date.Month()))
-		}
 		tip := kit.ChartTip{
 			Heading: formatCalendarDate(date),
 		}
@@ -277,19 +247,26 @@ func buildHeatmap(points []protocol.UsagePoint, t translateFunc, width float32, 
 				}
 			}
 		}
-		cells[pos] = heatmapCell{
-			column:     pos / rows,
-			row:        pos % rows,
-			intensity:  heatmapLevels[level],
-			label:      lbl,
-			labelGroup: fmt.Sprintf("%d-%d", date.Year(), int(date.Month())),
-			tip:        tip,
+		pos := padding + i
+		cells[i] = heatmapCell{
+			column:    pos / annualHeatmapRows,
+			row:       pos % annualHeatmapRows,
+			intensity: heatmapLevels[level],
+			tip:       tip,
 		}
 	}
-	return heatmapGrid{rows: rows, columns: columns, cells: cells}
+	// Keep both month-axis endpoints even for leap years and month ends.
+	month := int(shiftedUTC(endMs-1, offsetMinutes).Month())
+	for i := 0; i <= 12; i++ {
+		tick := &cells[i*(annualHeatmapDays-1)/12]
+		tick.label = t("usage_month", "month", (month-1+i)%12+1)
+	}
+	return heatmapGrid{rows: annualHeatmapRows, columns: annualHeatmapColumns, cells: cells}
 }
 
 type trendBucket struct {
+	responses    uint64
+	cost         plotCost
 	missingCache bool
 	start        time.Time
 	first        time.Time
@@ -323,6 +300,8 @@ func buildBuckets(points []protocol.UsagePoint, unit string, offsetMinutes int32
 		if date.After(bucket.last) {
 			bucket.last = date
 		}
+		bucket.responses += pt.Metrics.Responses
+		bucket.cost.add(pt.Metrics.Cost)
 		if bucket.incomplete {
 			continue
 		}
@@ -404,39 +383,46 @@ func trendHeading(bucket trendBucket, unit string) string {
 
 func trendLabels(grouped []trendBucket, unit string) []string {
 	labels := make([]string, len(grouped))
+	format := formatMonthDay
 	if unit == "half_hour" {
-		for i, b := range grouped {
-			if b.start.Minute() == 0 && b.start.Hour()%3 == 0 {
-				labels[i] = formatClock(b.start)
-			}
-		}
-		return labels
+		format = formatClock
 	}
-	step := max(1, int(math.Ceil(float64(len(grouped))/7)))
-	for i, b := range grouped {
-		if (len(grouped)-1-i)%step == 0 {
-			labels[i] = formatMonthDay(b.start)
+	if len(grouped) > 0 {
+		for tick := range 4 {
+			i := (tick*(len(grouped)-1) + 1) / 3
+			labels[i] = format(grouped[i].first)
 		}
 	}
 	return labels
 }
 
 type trendBar struct {
-	label      string
-	incomplete bool
-	values     [3]float64
-	heading    string
-	rowLabels  [3]string
-	rowValues  [3]string
-	footerLbl  string
-	footerVal  string
+	startMs, endMs int64
+	responses      uint64
+	cost           plotCost
+	label          string
+	incomplete     bool
+	values         [3]float64
+	heading        string
+	rowLabels      [3]string
+	rowValues      [3]string
+	footerLbl      string
+	footerVal      string
 }
 
 type trendData struct {
-	maximum float64
-	ticks   []axisTick
-	buckets []trendBar
-	height  float32
+	maximum          float64
+	ticks            []axisTick
+	buckets          []trendBar
+	costMaximum      float64
+	costTicks        []axisTick
+	requestMaximum   float64
+	requestTicks     []axisTick
+	hasWrites        bool
+	missingCache     bool
+	missingBreakdown bool
+	hasBreakdown     bool
+	hasCost          bool
 }
 
 func buildTrend(days, recent []protocol.UsagePoint, unit string, offsetMinutes int32, t translateFunc) trendData {
@@ -445,8 +431,16 @@ func buildTrend(days, recent []protocol.UsagePoint, unit string, offsetMinutes i
 		source = recent
 	}
 	grouped := buildBuckets(source, unit, offsetMinutes)
-	var peak uint64
+	var trend trendData
+	var peak, requestPeak, costPeak uint64
 	for _, b := range grouped {
+		requestPeak = max(requestPeak, b.responses)
+		costPeak = max(costPeak, b.cost.total)
+		trend.hasCost = trend.hasCost || b.cost.known
+		trend.hasWrites = trend.hasWrites || b.cost.hasWrites
+		trend.missingBreakdown = trend.missingBreakdown || b.cost.missing
+		trend.hasBreakdown = trend.hasBreakdown || b.cost.known && !b.cost.missing
+		trend.missingCache = trend.missingCache || b.missingCache
 		if b.incomplete {
 			continue
 		}
@@ -455,21 +449,33 @@ func buildTrend(days, recent []protocol.UsagePoint, unit string, offsetMinutes i
 			peak = sum
 		}
 	}
-	maximum, ticks := computeAxis(peak)
+	trend.maximum, trend.ticks = computeAxis(peak)
+	trend.requestMaximum, trend.requestTicks = computeAxis(requestPeak)
+	trend.costMaximum, trend.costTicks = computeAxis(costPeak)
+	for i, tick := range trend.costTicks {
+		trend.costTicks[i].label = plotUSD(uint64(math.Round(tick.value)), true)
+	}
 	unknown := t("composer_metric_unknown")
-	tokensLabel := t("composer_tokens")
+	tokensLabel := t("usage_column_tokens")
+	width := dayMs
+	if unit == "half_hour" {
+		width = halfHourMs
+	}
+	shift := int64(offsetMinutes) * minuteMs
 	names := trendLabels(grouped, unit)
 	bars := make([]trendBar, len(grouped))
 	for i, b := range grouped {
 		bar := trendBar{
+			startMs:    b.first.UnixMilli() - shift,
+			endMs:      b.last.UnixMilli() - shift + width,
+			responses:  b.responses,
+			cost:       b.cost,
 			label:      names[i],
 			incomplete: b.incomplete,
 			heading:    trendHeading(b, unit),
 			footerLbl:  tokensLabel,
 		}
-		for s := 0; s < 3; s++ {
-			bar.rowLabels[s] = t(tokenSeries[s].labelKey)
-		}
+		bar.rowLabels = [3]string{t("usage_plot_cache"), t("usage_plot_input"), t("usage_column_output")}
 		if b.incomplete {
 			bar.rowValues = [3]string{unknown, unknown, unknown}
 			bar.footerVal = unknown
@@ -488,24 +494,38 @@ func buildTrend(days, recent []protocol.UsagePoint, unit string, offsetMinutes i
 		}
 		bars[i] = bar
 	}
-	return trendData{
-		maximum: maximum,
-		ticks:   ticks,
-		buckets: bars,
-		height:  200,
-	}
+	trend.buckets = bars
+	return trend
 }
 
-func renderStackedChart(c *ui.Context, data trendData) ui.Element {
+func renderStackedChart(c *ui.Context, data trendData, metric int, open func(int64, int64), t translateFunc) {
 	p := theme.Of(c)
-	colors := [3]ui.Color{
-		p.Chart[tokenSeries[0].colorIdx],
-		p.Chart[tokenSeries[1].colorIdx],
-		p.Chart[tokenSeries[2].colorIdx],
+	colors := plotColors(c)
+	labels := plotLabels(t, metric == plotCostMetric && data.hasWrites)
+	maximum, ticks := data.maximum, data.ticks
+	switch metric {
+	case plotCostMetric:
+		maximum, ticks = data.costMaximum, data.costTicks
+	case plotRequestsMetric:
+		maximum, ticks = data.requestMaximum, data.requestTicks
+	case plotTokensMetric:
+		if data.missingCache {
+			labels[0] = t("usage_column_input")
+		}
 	}
-	scale := chart.NewLinear(0, max(data.maximum, 1))
-	leftTicks := make([]chart.Tick, len(data.ticks))
-	for i, tk := range data.ticks {
+	if data.requestMaximum == 0 || metric == plotCostMetric && !data.hasCost {
+		message := t("usage_plot_empty")
+		if data.requestMaximum > 0 {
+			message = t("usage_plot_no_priced")
+		}
+		ui.Row(c).FillWidth().Height(252).Center().Children(func() {
+			ui.Text(c, message).FontSize(kit.RowFont).TextColor(p.MutedForeground)
+		})
+		return
+	}
+	scale := chart.NewLinear(0, max(maximum, 1))
+	leftTicks := make([]chart.Tick, len(ticks))
+	for i, tk := range ticks {
 		leftTicks[i] = chart.Tick{At: scale.At(tk.value), Value: tk.value, Label: tk.label}
 	}
 	bottomTicks := make([]chart.Tick, 0, len(data.buckets))
@@ -518,7 +538,7 @@ func renderStackedChart(c *ui.Context, data trendData) ui.Element {
 		}
 	}
 
-	return chart.Plot(c, chart.Axes{Left: leftTicks, Bottom: bottomTicks}, func(area ui.Element) {
+	chart.Plot(c, chart.Axes{Left: leftTicks, Bottom: bottomTicks}, func(area ui.Element) {
 		for _, tk := range leftTicks {
 			chart.RuleY(c, tk.At, 1).Background(p.Border)
 		}
@@ -529,42 +549,51 @@ func renderStackedChart(c *ui.Context, data trendData) ui.Element {
 		band := float32(1) / float32(len(data.buckets))
 		barW := band * 0.8
 		if width > 0 {
-			barW = min(barW, 28/width)
+			barW = min(barW, 40/width)
 		}
 		for i, b := range data.buckets {
 			middle := (float32(i) + 0.5) * band
 			x := chart.Span{Lo: middle - barW/2, Hi: middle + barW/2}
-			tip := kit.ChartTip{
-				Heading: b.heading,
-				Rows: []kit.ChartTipRow{
-					{Label: b.rowLabels[0], Value: b.rowValues[0], Swatch: colors[0]},
-					{Label: b.rowLabels[1], Value: b.rowValues[1], Swatch: colors[1]},
-					{Label: b.rowLabels[2], Value: b.rowValues[2], Swatch: colors[2]},
-				},
-				Footer: &kit.ChartTipRow{Label: b.footerLbl, Value: b.footerVal},
-			}
-			if b.incomplete {
-				// Omitted from peak and bars, but still exposes the "—" tooltip on hover.
-				hit := chart.Rect(c.Key(fmt.Sprintf("incomplete/%d", i)), x, chart.Span{Lo: 0, Hi: 1}).Background(ui.Transparent)
-				kit.ChartTooltip(c, hit, tip)
-				continue
-			}
+			values := b.plotValues(metric)
 			total := 0.0
-			for s := 0; s < 3; s++ {
-				val := b.values[s]
-				if val > 0 {
-					mark := chart.Rect(c.Key(fmt.Sprintf("bar/%d/%d", i, s)), x, scale.Span(total, total+val)).Background(colors[s])
-					mark.Label(b.label + " " + b.rowValues[s])
-					kit.ChartTooltip(c, mark, tip)
-					total += val
+			for s, val := range values {
+				if val <= 0 {
+					continue
+				}
+				color := colors[s]
+				if metric == plotCostMetric && b.cost.missing {
+					color = p.MutedForeground
+				}
+				chart.Rect(c.Key(fmt.Sprintf("bar/%d/%d", i, s)), x, scale.Span(total, total+val)).Background(color).IgnoreInput(true)
+				total += val
+			}
+			// One target per interval keeps short, stacked and missing bars usable.
+			hit := chart.Rect(c.Key(b.startMs), chart.Span{Lo: float32(i) * band, Hi: float32(i+1) * band}, chart.Span{Lo: 0, Hi: 1})
+			tip := b.plotTip(metric, t)
+			hit.Label(b.heading + " " + tip.Rows[metric].Value)
+			if open != nil {
+				hit.Role(ui.RoleButton).Focusable().Cursor(ui.CursorPointer).OnClick(func() { open(b.startMs, b.endMs) })
+				if hit.Hovered() || hit.Focused() {
+					hit.Background(p.MutedForeground.Alpha(0.08))
 				}
 			}
-			if total == 0 {
-				mark := chart.Rect(c.Key(fmt.Sprintf("zero/%d", i)), x, chart.Span{Lo: 0, Hi: 0.005}).Background(p.MutedForeground)
-				kit.ChartTooltip(c, mark, tip)
+			kit.ChartTooltip(c, hit, tip)
+		}
+	}).Height(220).FillWidth().Gap(8)
+	ui.Row(c.Key("legend")).FillWidth().MinHeight(20).Wrap().Gap(14).AlignItems(ui.Center).Children(func() {
+		if metric == plotRequestsMetric {
+			plotSwatch(c, t("usage_column_responses"), colors[0])
+			return
+		}
+		if metric != plotCostMetric || data.hasBreakdown {
+			for i, label := range labels {
+				plotSwatch(c.Key(i), label, colors[i])
 			}
 		}
-	}).Height(data.height).FillWidth().Gap(8)
+		if metric == plotCostMetric && data.missingBreakdown {
+			plotSwatch(c, t("usage_plot_unavailable"), p.MutedForeground)
+		}
+	})
 }
 
 func renderHeatmap(c *ui.Context, grid heatmapGrid) ui.Element {
@@ -592,17 +621,10 @@ func renderHeatmap(c *ui.Context, grid heatmapGrid) ui.Element {
 			}).Fill()
 		})
 		ui.Box(c.Key("months")).FillWidth().Height(24).Children(func() {
-			previous := ""
-			lastColumn := -2
 			for i, cell := range grid.cells {
-				if cell.label == "" || previous == cell.labelGroup {
+				if cell.label == "" {
 					continue
 				}
-				previous = cell.labelGroup
-				if cell.column-lastColumn < 2 {
-					continue
-				}
-				lastColumn = cell.column
 				lbl := ui.Text(c.Key(i), cell.label).FontSize(kit.RowFont).SingleLine().TextColor(p.MutedForeground).Absolute().Top(4)
 				if cell.column == grid.columns-1 {
 					lbl.Right(0)

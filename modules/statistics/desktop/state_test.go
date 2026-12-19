@@ -123,10 +123,10 @@ func TestNiceAxisSteps(t *testing.T) {
 	}
 }
 
-func TestHeatmapDynamicSpanSqrtLevelsAndTop8Models(t *testing.T) {
+func TestHeatmapAnnualSpanSqrtLevelsAndTop8Models(t *testing.T) {
 	tr := testT(t, "en")
 	end := time.Date(2026, 4, 30, 0, 0, 0, 0, time.UTC)
-	start := end.AddDate(0, 0, -30)
+	start := end.AddDate(0, 0, -365)
 	models := map[string]protocol.ConversationUsage{}
 	for i := 0; i < 10; i++ {
 		models[string(rune('a'+i))] = protocol.ConversationUsage{Input: uint64((10 - i) * 100)}
@@ -139,9 +139,17 @@ func TestHeatmapDynamicSpanSqrtLevelsAndTop8Models(t *testing.T) {
 		},
 		Models: models,
 	}
-	grid := buildHeatmap([]protocol.UsagePoint{pt}, tr, 360, start.UnixMilli(), end.UnixMilli(), 0)
-	if grid.columns != 20 || grid.rows != 7 {
-		t.Fatalf("grid dims = %dx%d, want 20x7", grid.columns, grid.rows)
+	// Values outside the year must not change the peak or get hover targets.
+	before := protocol.UsagePoint{StartMs: start.UnixMilli() - 1, Metrics: protocol.UsageMetrics{Tokens: &protocol.ConversationUsage{Input: 1_000_000}}}
+	after := before
+	after.StartMs = end.UnixMilli()
+	first := protocol.UsagePoint{StartMs: start.UnixMilli(), Metrics: protocol.UsageMetrics{Tokens: &protocol.ConversationUsage{Input: 1375}}}
+	grid := annualHeatmapGrid([]protocol.UsagePoint{before, first, pt, after}, tr, end.UnixMilli(), 0)
+	if grid.columns != 53 || grid.rows != 7 || len(grid.cells) != 365 {
+		t.Fatalf("grid dims = %dx%d, %d cells, want 53x7 with 365 days", grid.columns, grid.rows, len(grid.cells))
+	}
+	if got := grid.cells[0].intensity; got != 0.45 {
+		t.Fatalf("quarter-peak intensity = %v, want second level", got)
 	}
 	last := grid.cells[len(grid.cells)-1]
 	if last.intensity != 1 {
@@ -149,9 +157,6 @@ func TestHeatmapDynamicSpanSqrtLevelsAndTop8Models(t *testing.T) {
 	}
 	if len(last.tip.Rows) != 9 || last.tip.Rows[8].Label != "Other models" || last.tip.Rows[8].Value != "300" {
 		t.Fatalf("expected top-8 + Other models, got %+v", last.tip.Rows)
-	}
-	if heatmapDays(2000) != 366 {
-		t.Fatalf("heatmapDays(2000) = %d, want capped at 366", heatmapDays(2000))
 	}
 }
 

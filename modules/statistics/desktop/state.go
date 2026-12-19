@@ -43,10 +43,6 @@ func rangeUnit(key string) string {
 	return "day"
 }
 
-func rangeHasCalendar(key string) bool {
-	return key == "30d" || key == "90d" || key == "1y"
-}
-
 func nodeHex(id protocol.NodeID) string {
 	return hex.EncodeToString(id[:])
 }
@@ -149,9 +145,7 @@ type filterChoices struct {
 }
 
 type heatmapCache struct {
-	span   int
 	cursor string
-	start  int64
 	end    int64
 	offset int32
 	days   []protocol.UsagePoint
@@ -179,6 +173,7 @@ type usagePageState struct {
 	project    string
 	provider   string
 	rangeKey   string
+	interval   bool
 	breakdown  string
 	expanded   bool
 	query      protocol.UsageQuery
@@ -256,6 +251,9 @@ func (s *usagePageState) resetPagination() {
 }
 
 func (s *usagePageState) advance() bool {
+	if s.interval {
+		return false
+	}
 	cur := buildUsageQuery(s.rangeKey, s.now(), s.query.Dimension)
 	if cur.StartMs == s.query.StartMs && cur.EndMs == s.query.EndMs && cur.UtcOffsetMinutes == s.query.UtcOffsetMinutes {
 		return false
@@ -266,11 +264,26 @@ func (s *usagePageState) advance() bool {
 	return true
 }
 
+func (s *usagePageState) setInterval(start, end int64) bool {
+	if start >= end || start < s.query.StartMs || end > s.query.EndMs {
+		return false
+	}
+	s.interval = true
+	s.query.StartMs, s.query.EndMs = start, end
+	s.query.RequestPricing = ""
+	s.resetPagination()
+	s.view = nil
+	return true
+}
+
 func (s *usagePageState) selectFilter(field, value string) bool {
-	prev := s.data()
-	if field == "range" {
-		prev = nil
-		if _, ok := rangeByKey(value); !ok || value == s.rangeKey {
+	if field == "pricing" {
+		if value == s.query.RequestPricing || value != "" && value != "priced" && value != "unpriced" {
+			return false
+		}
+		s.query.RequestPricing = value
+	} else if field == "range" {
+		if _, ok := rangeByKey(value); !ok || value == s.rangeKey && !s.interval {
 			return false
 		}
 		dim := s.query.Dimension
@@ -278,6 +291,7 @@ func (s *usagePageState) selectFilter(field, value string) bool {
 		providers := slices.Clone(s.query.Providers)
 		models := slices.Clone(s.query.Models)
 		s.rangeKey = value
+		s.interval = false
 		s.query = buildUsageQuery(value, s.now(), dim)
 		s.query.Projects = projects
 		s.query.Providers = providers
@@ -343,8 +357,14 @@ func (s *usagePageState) selectFilter(field, value string) bool {
 	} else {
 		return false
 	}
+	if field != "pricing" {
+		s.query.RequestPricing = ""
+		if s.interval {
+			s.interval = false
+			s.advance()
+		}
+	}
 	s.resetPagination()
-	s.previous = prev
 	s.view = nil
 	return true
 }
@@ -401,10 +421,7 @@ func (s *usagePageState) accept(view usageViewState, generation uint64) bool {
 	}
 	cp := view
 	s.view = &cp
-	if isRevokedFault(s.view.err) {
-		s.previous = nil
-	}
-	if s.view.report != nil && !s.view.refreshing {
+	if isRevokedFault(view.err) || !view.refreshing && (view.report != nil || view.err != nil) {
 		s.previous = nil
 	}
 	return true

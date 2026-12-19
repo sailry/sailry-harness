@@ -28,10 +28,8 @@ type pendingChoiceUpdate struct {
 }
 
 type pendingHeatUpdate struct {
-	generation uint64
-	request    uint64
-	cursor     string
-	cache      *heatmapCache
+	request uint64
+	cache   *heatmapCache
 }
 
 // liveUsageController manages WatchOverview subscriptions, choice/heatmap reads,
@@ -57,7 +55,8 @@ type liveUsageController struct {
 	resources       []scopedResourceKey
 	choiceCursor    string
 	heat            *heatmapCache
-	activityWidth   float32
+	heatScope       annualHeatmapScope
+	heatCursor      string
 	heatRequest     uint64
 	errorKey        string
 	lastToastKey    string
@@ -212,6 +211,7 @@ func (c *liveUsageController) resetStateForLedgerChange() {
 	c.resources = nil
 	c.choiceCursor = ""
 	c.heat = nil
+	c.heatScope = annualHeatmapScope{}
 	c.errorKey = ""
 	c.lastToastKey = ""
 	c.renderer = newUsagePageRenderer()
@@ -292,19 +292,27 @@ func (c *liveUsageController) refreshSourcesAndInventory() bool {
 }
 
 func (c *liveUsageController) stopWatchAndReads() {
+	c.stopWatch()
+	c.stopHeatmapRead()
+}
+
+func (c *liveUsageController) stopHeatmapRead() {
+	if c.heatCancel != nil {
+		c.heatCancel()
+		c.heatCancel = nil
+		c.heatRequest++
+	}
+}
+
+func (c *liveUsageController) stopWatch() {
 	watch := c.watch
 	c.watch = viewapi.UsageWatch{}
 	c.watchCtx = nil
 	watchCancel := c.watchCancel
 	c.watchCancel = nil
-	heatCancel := c.heatCancel
-	c.heatCancel = nil
 
 	if watchCancel != nil {
 		watchCancel()
-	}
-	if heatCancel != nil {
-		heatCancel()
 	}
 	if watch.Close != nil {
 		watch.Close()
@@ -312,7 +320,8 @@ func (c *liveUsageController) stopWatchAndReads() {
 }
 
 func (c *liveUsageController) observe() {
-	c.stopWatchAndReads()
+	c.stopWatch()
+	c.syncHeatmapScope()
 	if c.isClosed() || !c.active || c.services.Usage == nil || c.services.Usage.WatchOverview == nil {
 		return
 	}
@@ -320,14 +329,12 @@ func (c *liveUsageController) observe() {
 	gen := c.state.nextGeneration()
 	c.choiceCursor = ""
 	c.resources = nil
-	c.heat = nil
 	c.errorKey = ""
 	c.lastToastKey = ""
 
 	c.mu.Lock()
 	c.pendingView = nil
 	c.pendingChoices = nil
-	c.pendingHeat = nil
 	c.mu.Unlock()
 
 	readCtx, readCancel := context.WithCancel(c.ctx)
@@ -345,7 +352,7 @@ func (c *liveUsageController) observe() {
 	query := cloneUsageQuery(c.state.query)
 	watch, err := c.services.Usage.WatchOverview(readCtx, target, query, func(ov viewapi.UsageOverview, err error) {
 		c.mu.Lock()
-		if c.closed {
+		if c.closed || readCtx.Err() != nil {
 			c.mu.Unlock()
 			return
 		}
@@ -358,7 +365,7 @@ func (c *liveUsageController) observe() {
 		c.wake()
 	})
 	if err != nil {
-		c.reportErrorKey(errorKeyForErr(err))
+		c.watchFailed(err)
 		return
 	}
 	c.watch = watch
@@ -388,10 +395,9 @@ func (c *liveUsageController) drainPending() {
 			c.resources = append(c.resources, scopedResourceKey{node: pc.node, key: k})
 		}
 	}
-	if ph != nil {
-		if ph.generation == c.state.generation && ph.request == c.heatRequest && ph.cursor == c.state.resourceCursor() {
-			c.heat = ph.cache
-		}
+	if ph != nil && ph.request == c.heatRequest {
+		c.stopHeatmapRead()
+		c.heat = ph.cache
 	}
 }
 
@@ -401,7 +407,7 @@ func (c *liveUsageController) applyOverviewUpdate(u pendingOverviewUpdate) {
 	}
 	if u.err != nil {
 		if c.ctx.Err() == nil {
-			c.reportErrorKey(errorKeyForErr(u.err))
+			c.watchFailed(u.err)
 		}
 		return
 	}
@@ -427,8 +433,28 @@ func (c *liveUsageController) applyOverviewUpdate(u pendingOverviewUpdate) {
 		if c.watchCtx != nil {
 			c.loadChoices(c.watchCtx, u.generation, cursor)
 		}
+	}
+	// A fresh watch may first emit an empty snapshot or a subset of the
+	// nodes, before any have started refreshing. Neither is a new year.
+	revoked := isRevokedFault(viewState.err) || slices.ContainsFunc(u.overview.Sources, func(src viewapi.UsageNodeSource) bool {
+		return isRevokedFault(src.View.Error)
+	})
+	if revoked || viewState.err != nil && !viewState.refreshing {
+		c.stopHeatmapRead()
+		c.heat = nil
+	} else if !viewState.refreshing && !viewState.partial && viewState.report != nil {
 		c.loadHeatmap(u.generation)
 	}
+}
+
+func (c *liveUsageController) watchFailed(err error) {
+	fault := usageReadFault(err)
+	c.state.accept(usageViewState{err: fault}, c.state.generation)
+	if isRevokedFault(fault) {
+		c.stopHeatmapRead()
+		c.heat = nil
+	}
+	c.reportErrorKey(errorKeyForFault(fault))
 }
 
 func (c *liveUsageController) reportErrorKey(key string) {
@@ -450,6 +476,7 @@ func (c *liveUsageController) loadChoices(parent context.Context, gen uint64, cu
 	choiceQuery.Providers = []protocol.ProviderID{}
 	choiceQuery.Models = []string{}
 	choiceQuery.Before = nil
+	choiceQuery.RequestPricing = ""
 	all := c.state.allNodes()
 	selectedNode := c.state.node
 
@@ -483,97 +510,79 @@ func (c *liveUsageController) loadChoices(parent context.Context, gen uint64, cu
 	}
 }
 
-func (c *liveUsageController) loadHeatmap(gen uint64) {
-	usageSvc := c.services.Usage
-	if usageSvc == nil || usageSvc.ReadUsage == nil || c.activityWidth <= 0 || c.state.view == nil || c.state.view.report == nil {
-		return
+func (c *liveUsageController) syncHeatmapScope() {
+	next := annualHeatmapScope{query: c.state.annualHeatmapQuery()}
+	for _, src := range c.sources {
+		if c.state.allNodes() || nodeHex(src.ID) == c.state.node {
+			next.nodes = append(next.nodes, src.ID)
+		}
 	}
-	span := heatmapDays(c.activityWidth)
-	spec, _ := rangeByKey(c.state.rangeKey)
-	if spec.days < 30 || span <= spec.days {
-		return
+	if !c.heatScope.equal(next) {
+		c.stopHeatmapRead()
+		c.heatScope = next
+		c.heat = nil
 	}
-	if c.heatCancel != nil {
-		c.heatCancel()
-		c.heatCancel = nil
-	}
-	parent := c.watchCtx
-	if parent == nil {
-		parent = c.ctx
-	}
-	hCtx, hCancel := context.WithCancel(parent)
-	c.heatCancel = hCancel
+}
 
+func (c *liveUsageController) loadHeatmap(gen uint64) {
+	if gen != c.state.generation || c.state.view == nil || c.state.view.report == nil || !c.active {
+		return
+	}
+	cursor := c.state.resourceCursor()
+	heatQuery, nodes := c.heatScope.query, c.heatScope.nodes
+	if c.heatCancel != nil && c.heatCursor != cursor {
+		c.stopHeatmapRead()
+	}
+	if c.heat != nil && c.heat.cursor == cursor {
+		return
+	}
+	// The 1y overview already supplies the daily buckets, including per-model
+	// values. Keep it available when the user switches to a shorter range.
+	if c.state.query.StartMs == heatQuery.StartMs && c.state.query.EndMs == heatQuery.EndMs {
+		c.stopHeatmapRead()
+		c.heat = newAnnualHeatmapCache(heatQuery, cursor, c.state.view.report.days)
+		return
+	}
+	usageSvc := c.services.Usage
+	if c.heatCancel != nil || len(nodes) == 0 || usageSvc == nil || usageSvc.ReadUsage == nil {
+		return
+	}
+
+	// The watch is replaced on range/page changes, but an in-flight year read
+	// is still valid. Its own lifetime ends on scope or cursor change, hide or close.
+	hCtx, hCancel := context.WithCancel(c.ctx)
+	c.heatCancel = hCancel
+	c.heatCursor = cursor
 	c.heatRequest++
 	reqID := c.heatRequest
-	cursor := c.state.resourceCursor()
-	endMs := c.state.query.EndMs
-	heatQuery := cloneUsageQuery(c.state.query)
-	heatQuery.StartMs = endMs - int64(span)*dayMs
-	heatQuery.Dimension = protocol.UsageDimensionModel
-	heatQuery.Before = nil
-
-	var nodes []protocol.NodeID
-	if c.state.allNodes() {
-		for _, src := range c.sources {
-			nodes = append(nodes, src.ID)
-		}
-	} else if id, ok := parseNodeHex(c.state.node); ok {
-		nodes = []protocol.NodeID{id}
-	}
-	if len(nodes) == 0 {
-		hCancel()
-		c.heatCancel = nil
-		return
-	}
 
 	c.wg.Add(1)
 	go func() {
 		defer c.wg.Done()
-		var (
-			wg    sync.WaitGroup
-			mu    sync.Mutex
-			lists [][]protocol.UsagePoint
-		)
-		for _, nodeID := range nodes {
-			wg.Add(1)
-			go func(target protocol.NodeID) {
-				defer wg.Done()
+		var wg sync.WaitGroup
+		lists := make([][]protocol.UsagePoint, len(nodes))
+		errs := make([]error, len(nodes))
+		for i, target := range nodes {
+			wg.Go(func() {
 				report, err := usageSvc.ReadUsage(hCtx, target, heatQuery)
-				if err != nil || hCtx.Err() != nil {
-					return
-				}
-				mu.Lock()
-				lists = append(lists, report.Days)
-				mu.Unlock()
-			}(nodeID)
+				lists[i], errs[i] = report.Days, err
+			})
 		}
 		wg.Wait()
 		if hCtx.Err() != nil {
 			return
 		}
+		// Never present an incomplete set of Nodes as an annual total.
 		var cache *heatmapCache
-		if len(lists) > 0 {
-			cache = &heatmapCache{
-				span:   span,
-				cursor: cursor,
-				start:  heatQuery.StartMs,
-				end:    endMs,
-				offset: heatQuery.UtcOffsetMinutes,
-				days:   mergeDays(lists),
-			}
+		if !slices.ContainsFunc(errs, func(err error) bool { return err != nil }) {
+			cache = newAnnualHeatmapCache(heatQuery, cursor, mergeDays(lists))
 		}
 		c.mu.Lock()
-		if c.closed {
+		if c.closed || hCtx.Err() != nil {
 			c.mu.Unlock()
 			return
 		}
-		c.pendingHeat = &pendingHeatUpdate{
-			generation: gen,
-			request:    reqID,
-			cursor:     cursor,
-			cache:      cache,
-		}
+		c.pendingHeat = &pendingHeatUpdate{request: reqID, cache: cache}
 		c.mu.Unlock()
 		c.wake()
 	}()
@@ -650,13 +659,6 @@ func (c *liveUsageController) Refresh() {
 		defer c.wg.Done()
 		_ = refresh(watchCtx)
 	}()
-}
-
-func (c *liveUsageController) OnActivityWidth(width float32) {
-	c.activityWidth = width
-	if c.heat == nil || heatmapDays(width) > c.heat.span {
-		c.loadHeatmap(c.state.generation)
-	}
 }
 
 func (c *liveUsageController) WriteClipboard(text string) bool {
@@ -757,12 +759,9 @@ func errorKeyForFault(f *protocol.Fault) string {
 	return "usage_read_failed"
 }
 
-func errorKeyForErr(err error) string {
-	if err == nil {
-		return ""
-	}
+func usageReadFault(err error) *protocol.Fault {
 	if f, ok := err.(*protocol.Fault); ok {
-		return errorKeyForFault(f)
+		return f
 	}
-	return "usage_read_failed"
+	return &protocol.Fault{Code: protocol.ErrorCodeUnavailable}
 }

@@ -12,7 +12,7 @@ import (
 
 const (
 	breakdownVisible   = 6
-	breakdownNameWidth = 280
+	breakdownNameWidth = 200
 	breakdownNameRoom  = breakdownNameWidth - 20
 )
 
@@ -28,10 +28,7 @@ type usageCatalogNames struct {
 }
 
 type breakdownItem struct {
-	id           string
-	name         string
-	note         string
-	provider     string
+	breakdownIdentity
 	responses    uint64
 	reported     uint64
 	tokens       *protocol.ConversationUsage
@@ -40,11 +37,10 @@ type breakdownItem struct {
 	hasHit       bool
 	missingCache bool
 	hit          float64
-	hasShare     bool
-	share        float64
-	hasCost      bool
-	cost         string
-	costData     *protocol.UsageCost
+	priced       uint64
+	usdMicros    uint64
+	costShare    float64
+	hasCostShare bool
 }
 
 func estimateTextWidth(text string) int {
@@ -147,7 +143,27 @@ type breakdownIdentity struct {
 	id       string
 	name     string
 	note     string
-	provider string
+	node     string
+	filterID string
+}
+
+// filterValue keeps the table's synthetic row keys out of the query. Only
+// providers and projects use node-qualified UUIDs; models use the raw name.
+func (id breakdownIdentity) filterValue(st *usagePageState, mode string) string {
+	if strings.TrimSpace(id.filterID) == "" {
+		return ""
+	}
+	if mode == "model" {
+		return id.filterID
+	}
+	node := id.node
+	if node == "" {
+		node = st.node
+	}
+	if _, ok := parseNodeHex(node); !ok || (mode == "provider" && st.project != "" && node != st.node) {
+		return ""
+	}
+	return makeResourceID(node, id.filterID)
 }
 
 func groupIdentity(sg scopedUsageGroup, mode string, names usageCatalogNames, t translateFunc) (breakdownIdentity, bool) {
@@ -178,16 +194,21 @@ func groupIdentity(sg scopedUsageGroup, mode string, names usageCatalogNames, t 
 			return breakdownIdentity{
 				id:       prefix + provID + ":" + payload.Model,
 				name:     payload.Model,
-				note:     strings.Join(noteParts, " · "),
-				provider: provID,
+				note:     strings.Join(noteParts, ", "),
+				node:     sg.Node,
+				filterID: payload.Model,
 			}, true
 		case "provider":
-			return breakdownIdentity{
-				id:       prefix + provID,
-				name:     provName,
-				note:     host,
-				provider: provID,
-			}, true
+			ident := breakdownIdentity{
+				id:   prefix + provID,
+				name: provName,
+				note: host,
+				node: sg.Node,
+			}
+			if payload.Provider != (protocol.ProviderID{}) {
+				ident.filterID = provID
+			}
+			return ident, true
 		default:
 			return breakdownIdentity{}, false
 		}
@@ -209,11 +230,16 @@ func groupIdentity(sg scopedUsageGroup, mode string, names usageCatalogNames, t 
 			return breakdownIdentity{}, false
 		}
 		idStr := projID.String()
-		return breakdownIdentity{
+		ident := breakdownIdentity{
 			id:   prefix + "project:" + idStr,
 			name: lookupProjectName(g, prefix, idStr, names),
 			note: host,
-		}, true
+			node: sg.Node,
+		}
+		if projID != (protocol.ProjectID{}) {
+			ident.filterID = idStr
+		}
+		return ident, true
 	case "connection", "assistant":
 		if mode != "project" {
 			return breakdownIdentity{}, false
@@ -235,6 +261,7 @@ func groupIdentity(sg scopedUsageGroup, mode string, names usageCatalogNames, t 
 
 func buildBreakdown(groups []scopedUsageGroup, mode string, names usageCatalogNames, t translateFunc) []breakdownItem {
 	byID := map[string]*breakdownItem{}
+	var totalCost uint64
 	for _, sg := range groups {
 		ident, ok := groupIdentity(sg, mode, names, t)
 		if !ok {
@@ -242,12 +269,7 @@ func buildBreakdown(groups []scopedUsageGroup, mode string, names usageCatalogNa
 		}
 		row := byID[ident.id]
 		if row == nil {
-			row = &breakdownItem{
-				id:       ident.id,
-				name:     ident.name,
-				note:     ident.note,
-				provider: ident.provider,
-			}
+			row = &breakdownItem{breakdownIdentity: ident}
 			byID[ident.id] = row
 		}
 		cov := tokenCoverage(sg.Group.Metrics)
@@ -256,7 +278,7 @@ func buildBreakdown(groups []scopedUsageGroup, mode string, names usageCatalogNa
 		}
 		row.responses += cov.responses
 		row.reported += cov.reported
-		if cov.tokens != nil {
+		if cov.reported > 0 {
 			if row.tokens == nil {
 				row.tokens = &protocol.ConversationUsage{}
 			}
@@ -265,35 +287,26 @@ func buildBreakdown(groups []scopedUsageGroup, mode string, names usageCatalogNa
 			row.tokens.CachedInput += cov.tokens.CachedInput
 			row.tokens.Reasoning += cov.tokens.Reasoning
 		}
-		if sg.Group.Metrics.Cost != nil {
-			if row.costData == nil {
-				row.costData = &protocol.UsageCost{}
-			}
-			row.costData.UsdMicros += sg.Group.Metrics.Cost.UsdMicros
-			row.costData.Responses += sg.Group.Metrics.Cost.Responses
+		if cost := sg.Group.Metrics.Cost; cost != nil && cost.Responses > 0 && cost.Responses <= cov.responses {
+			row.priced += cost.Responses
+			row.usdMicros += cost.UsdMicros
+			totalCost += cost.UsdMicros
 		}
 	}
 
 	list := make([]breakdownItem, 0, len(byID))
-	var knownSum uint64
 	for _, row := range byID {
 		if p, ok := tokenParts(row.tokens); ok {
 			row.hasTotal = true
 			row.total = p[0] + p[1] + p[2]
-			knownSum += row.total
 			if !row.missingCache && row.responses > 0 {
 				row.hit, row.hasHit = conversation.CacheHitRate(&row.tokens.Input, &row.tokens.CachedInput)
 			}
 		}
-		if row.costData != nil {
-			row.cost, row.hasCost = formatCost(row.costData, row.responses)
+		if row.priced > 0 {
+			row.costShare, row.hasCostShare = ratioPercent(row.usdMicros, totalCost)
 		}
 		list = append(list, *row)
-	}
-	for i := range list {
-		if list[i].hasTotal {
-			list[i].share, list[i].hasShare = ratioPercent(list[i].total, knownSum)
-		}
 	}
 	slices.SortFunc(list, func(a, b breakdownItem) int {
 		if a.hasTotal != b.hasTotal {

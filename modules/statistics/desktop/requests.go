@@ -30,10 +30,32 @@ type requestCell struct {
 	tooltip string
 }
 
+// The clipboard keeps the original nine fields even though the table groups
+// several measurements into one cell. All detail values are per request.
 type requestRowView struct {
-	id    string
-	cells [9]requestCell
-	tsv   [9]string
+	id                                                string
+	cells                                             [9]requestCell
+	tsv                                               [9]string
+	project, cost                                     string
+	input, read, compactRead, write, total, reasoning string
+	postFirst, fullTPS                                string
+}
+
+func requestSpeeds(req protocol.UsageRequest, t translateFunc) (postFirst, full string) {
+	unknown := t("composer_metric_unknown")
+	if req.MissingOutputTokens || req.ElapsedUs == nil || *req.ElapsedUs == 0 {
+		return unknown, unknown
+	}
+	rate := func(count, us uint64) string {
+		v, _ := formatSpeed(&protocol.UsageGeneration{OutputTokens: count, ElapsedUs: us})
+		return v + " " + t("usage_speed_unit")
+	}
+	full = rate(req.Tokens.Output, *req.ElapsedUs)
+	if req.FirstTokenUs == nil || *req.FirstTokenUs >= *req.ElapsedUs || req.Tokens.Output <= 1 {
+		return unknown, full
+	}
+	// TTFT already includes the first token, not just the wait for it.
+	return "≈ " + rate(req.Tokens.Output-1, *req.ElapsedUs-*req.FirstTokenUs), full
 }
 
 func formatWhen(ms int64, now time.Time, loc *time.Location) string {
@@ -83,11 +105,11 @@ func formatRequestRows(items []protocol.UsageRequest, t translateFunc, now time.
 		}
 		return strconv.FormatUint(*v, 10)
 	}
-	compactUint := func(v *uint64) string {
+	grouped := func(v *uint64) string {
 		if v == nil {
 			return unknown
 		}
-		return formatCompact(*v)
+		return formatGrouped(*v)
 	}
 	timingUs := func(v *uint64) string {
 		if v == nil {
@@ -111,15 +133,29 @@ func formatRequestRows(items []protocol.UsageRequest, t translateFunc, now time.
 			v := req.Tokens.CachedInput
 			cachedPtr = &v
 		}
-		reasoning := req.Tokens.Reasoning
+		// The wire already includes cache reads and writes in input, and
+		// reasoning in output. Writes are part of the non-hit input.
+		var uncached, total *uint64
+		if inputPtr != nil && cachedPtr != nil {
+			v := *inputPtr - *cachedPtr
+			uncached = &v
+		}
+		if inputPtr != nil && outputPtr != nil && *inputPtr <= ^uint64(0)-*outputPtr {
+			v := *inputPtr + *outputPtr
+			total = &v
+		}
+		reasoning := unknown
+		if req.Tokens.Reasoning > 0 {
+			reasoning = formatGrouped(req.Tokens.Reasoning)
+		}
+		postFirst, fullTPS := requestSpeeds(req, t)
+		compactRead := unknown
+		if cachedPtr != nil {
+			compactRead = formatCompact(*cachedPtr)
+		}
 
 		rate, hasRate := conversation.CacheHitRate(inputPtr, cachedPtr)
 		lowCache := hasRate && rate < lowCacheThreshold
-
-		cacheTipLines := []string{fmt.Sprintf("%s: %s", t("usage_column_cached"), exactUint(cachedPtr))}
-		if req.CacheWrite != nil {
-			cacheTipLines = append(cacheTipLines, fmt.Sprintf("%s: %s", t("usage_cache_write"), exactUint(req.CacheWrite)))
-		}
 
 		title := t("usage_untitled")
 		titleTone := toneMuted
@@ -137,10 +173,12 @@ func formatRequestRows(items []protocol.UsageRequest, t translateFunc, now time.
 		firstUs := timingUs(req.FirstTokenUs)
 		elapsedUs := timingUs(req.ElapsedUs)
 
+		var cost string
 		exactCost := unknown
 		costCell := requestCell{text: unknown, tone: toneMuted, tooltip: unknown}
 		if req.UsdMicros != nil {
 			exactCost = formatExactUSD(*req.UsdMicros)
+			cost = "$" + exactCost
 			costCell = requestCell{
 				text:    "$" + formatPriceUSD(*req.UsdMicros),
 				tone:    toneNormal,
@@ -149,7 +187,7 @@ func formatRequestRows(items []protocol.UsageRequest, t translateFunc, now time.
 		}
 
 		rateText := unknown
-		cachedCell := requestCell{text: unknown, tone: toneMuted, tooltip: strings.Join(cacheTipLines, "\n")}
+		cachedCell := requestCell{text: unknown, tone: toneMuted}
 		if hasRate {
 			rateText = conversation.CacheHitLabel(rate)
 			tone := toneNormal
@@ -157,9 +195,8 @@ func formatRequestRows(items []protocol.UsageRequest, t translateFunc, now time.
 				tone = toneWarning
 			}
 			cachedCell = requestCell{
-				text:    rateText,
-				tone:    tone,
-				tooltip: strings.Join(cacheTipLines, "\n"),
+				text: rateText,
+				tone: tone,
 			}
 		}
 
@@ -183,24 +220,18 @@ func formatRequestRows(items []protocol.UsageRequest, t translateFunc, now time.
 			durCell.tone = tone
 		}
 
-		inputTone := toneNormal
-		if inputPtr == nil {
-			inputTone = toneMuted
-		}
-		outputTone := toneNormal
-		if outputPtr == nil {
-			outputTone = toneMuted
-		}
-
 		out[i] = requestRowView{
-			id: fmt.Sprintf("%s:%d:%d", req.Position.Node.String(), req.Position.TimestampMs, req.Position.Sequence),
+			id:      fmt.Sprintf("%s:%d:%d", req.Position.Node.String(), req.Position.TimestampMs, req.Position.Sequence),
+			project: scope, cost: cost,
+			input: grouped(inputPtr), read: grouped(cachedPtr), compactRead: compactRead, write: grouped(req.CacheWrite),
+			total: grouped(total), reasoning: reasoning, postFirst: postFirst, fullTPS: fullTPS,
 			cells: [9]requestCell{
 				{text: whenText, tone: toneMuted, tooltip: fullTime},
-				{text: title, tone: titleTone, tooltip: title + "\n" + scope},
+				{text: title, tone: titleTone, tooltip: fmt.Sprintf("%s: %s\n%s: %s", t("usage_column_session"), title, t("usage_column_project"), scope)},
 				{text: req.Model, tone: toneNormal, tooltip: fmt.Sprintf("%s: %s\n%s: %s", t("usage_column_model"), req.Model, t("usage_column_provider"), req.ProviderName)},
-				{text: compactUint(inputPtr), tone: inputTone, tooltip: fmt.Sprintf("%s: %s", t("usage_column_input"), exactUint(inputPtr))},
+				{text: grouped(uncached), tooltip: t("composer_uncached_input")},
 				cachedCell,
-				{text: compactUint(outputPtr), tone: outputTone, tooltip: fmt.Sprintf("%s: %s\n%s: %d", t("usage_column_output"), exactUint(outputPtr), t("usage_column_reasoning"), reasoning)},
+				{text: grouped(outputPtr), tooltip: t("usage_column_output")},
 				firstCell,
 				durCell,
 				costCell,

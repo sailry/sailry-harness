@@ -43,7 +43,7 @@ func TestDemoUsagePageRenderFiltersBreakdownAndLocaleReset(t *testing.T) {
 	tester.Frame()
 
 	// Core cards render with DemoUsage data without touching any Node.
-	for _, want := range []string{"30 days", "Token trend", "Activity heatmap", "Breakdown", "Requests", "Local time"} {
+	for _, want := range []string{"30 days", "Usage trend", "Activity heatmap", "Breakdown", "Overview", "Request details"} {
 		if !tester.HasText(want) {
 			t.Fatalf("expected %q in rendered Usage page", want)
 		}
@@ -52,14 +52,14 @@ func TestDemoUsagePageRenderFiltersBreakdownAndLocaleReset(t *testing.T) {
 		t.Fatalf("expected default 30d range, got %+v", activeCtrl)
 	}
 
-	// Switch to 7d: Activity heatmap card must disappear.
+	// The activity calendar stays independent of the report range.
 	activeCtrl.SelectFilter("range", "7d")
 	tester.Frame()
-	if tester.HasText("Activity heatmap") {
-		t.Fatal("Activity heatmap must be hidden for 7d range")
+	if !tester.HasText("Activity heatmap") {
+		t.Fatal("Activity heatmap must remain visible for 7d range")
 	}
 
-	// Switch back to 90d: Activity heatmap reappears.
+	// Changing range again keeps the same annual calendar.
 	activeCtrl.SelectFilter("range", "90d")
 	tester.Frame()
 	if !tester.HasText("Activity heatmap") {
@@ -81,7 +81,7 @@ func TestDemoUsagePageRenderFiltersBreakdownAndLocaleReset(t *testing.T) {
 		t.Fatalf("expected Demo/locale change to reset state to 30d/model, got range=%q breakdown=%q",
 			activeCtrl.state.rangeKey, activeCtrl.state.breakdown)
 	}
-	if !tester.HasText("Token 趋势") || !tester.HasText("活跃热力图") {
+	if !tester.HasText("用量趋势") || !tester.HasText("活跃热力图") {
 		t.Fatal("expected Simplified Chinese labels after locale switch")
 	}
 }
@@ -101,7 +101,7 @@ func TestUsagePageNarrowViewportRendersCleanly(t *testing.T) {
 	tester.Frame()
 	tester.Frame()
 
-	for _, want := range []string{"Cache hit rate", "Responses", "End-to-end TPS", "Estimated cost (USD)"} {
+	for _, want := range []string{"Cache hit rate", "Requests", "Total tokens", "Estimated cost (USD)"} {
 		if !tester.HasText(want) {
 			t.Fatalf("narrow layout missing KPI %q", want)
 		}
@@ -126,10 +126,10 @@ func (h *stubHost) Refreshing() bool                  { return false }
 func (h *stubHost) PendingErrorKey() string           { return "" }
 func (h *stubHost) ClearErrorKey()                    {}
 func (h *stubHost) SelectFilter(string, string)       {}
+func (h *stubHost) SelectInterval(start, end int64)   { h.st.setInterval(start, end) }
 func (h *stubHost) SelectBreakdown(string)            {}
 func (h *stubHost) TurnPage(int)                      {}
 func (h *stubHost) Refresh()                          {}
-func (h *stubHost) OnActivityWidth(float32)           {}
 func (h *stubHost) WriteClipboard(s string) bool      { h.copied = s; return true }
 func (h *stubHost) ProjectsEnabled() bool             { return true }
 
@@ -157,7 +157,7 @@ func TestBreakdownFoldingAndProjectionReuse(t *testing.T) {
 	}
 
 	st := newUsagePageState(node, func() time.Time { return clock })
-	st.rangeKey = "7d" // keep heatmap off for a fast focused breakdown test
+	st.rangeKey = "7d"
 	gen := st.nextGeneration()
 	st.accept(usageViewState{
 		connected: true,
