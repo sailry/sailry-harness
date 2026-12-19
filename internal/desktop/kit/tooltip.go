@@ -1,3 +1,5 @@
+//go:build !mygo1
+
 // Tooltip and Placement are adapted from Lobe MyGo's overlay.Tooltip and
 // overlay placement (github.com/lobehub/lobe-mygo pkg/overlay/tooltip.go
 // and pkg/overlay/placement.go at 5b3ecde), with the motion presets they

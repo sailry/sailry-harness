@@ -1,3 +1,5 @@
+//go:build !mygo1
+
 // Menu's motion and Select's chevron are adapted from Lobe MyGo's
 // overlay.DropdownMenu and field.Select (github.com/lobehub/lobe-mygo
 // pkg/overlay/dropdown.go and pkg/field/select.go at 5b3ecde):

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/sailry/sailry-harness/internal/desktop/style"
 )
 
 // BotAvatarFace selects what features are drawn on a Runeglow Flat bot avatar.
@@ -430,31 +431,31 @@ func buildTransformedPath(dst *ui.Path, shape parsedShape, m affine2D) *ui.Path 
 // ── Color helpers (color.ts) ──
 
 var (
-	runeglowDarkInk  = ui.Hex("#1E1A33")
-	runeglowLightInk = ui.Hex("#F7F5F2")
+	runeglowDarkInk  = style.Hex("#1E1A33")
+	runeglowLightInk = style.Hex("#F7F5F2")
 )
 
-func resolveRuneglowColor(shape, colorSpec string) ui.Color {
+func resolveRuneglowColor(shape, colorSpec string) style.Color {
 	c := strings.TrimSpace(colorSpec)
 	if c == "" || c == "default" {
 		if p, ok := runeglowPresets[shape]; ok {
-			return ui.Hex(p.Color)
+			return style.Hex(p.Color)
 		}
-		return ui.Hex("#41C4FF")
+		return style.Hex("#41C4FF")
 	}
 	if hex, ok := botNamedColors[c]; ok {
-		return ui.Hex(hex)
+		return style.Hex(hex)
 	}
 	if strings.HasPrefix(c, "#") {
-		return ui.Hex(c)
+		return style.Hex(c)
 	}
 	if p, ok := runeglowPresets[shape]; ok {
-		return ui.Hex(p.Color)
+		return style.Hex(p.Color)
 	}
-	return ui.Hex("#41C4FF")
+	return style.Hex("#41C4FF")
 }
 
-func wcagLuminance(c ui.Color) float64 {
+func wcagLuminance(c style.Color) float64 {
 	lin := func(v uint8) float64 {
 		x := float64(v) / 255
 		if x <= 0.03928 {
@@ -465,14 +466,14 @@ func wcagLuminance(c ui.Color) float64 {
 	return 0.2126*lin(c.R) + 0.7152*lin(c.G) + 0.0722*lin(c.B)
 }
 
-func runeglowAutoInk(body ui.Color) ui.Color {
+func runeglowAutoInk(body style.Color) style.Color {
 	if wcagLuminance(body) < 0.13 {
 		return runeglowLightInk
 	}
 	return runeglowDarkInk
 }
 
-func colorToHSL(c ui.Color) (h, s, l float64) {
+func colorToHSL(c style.Color) (h, s, l float64) {
 	r, g, b := float64(c.R)/255, float64(c.G)/255, float64(c.B)/255
 	mx := math.Max(r, math.Max(g, b))
 	mn := math.Min(r, math.Min(g, b))
@@ -500,12 +501,12 @@ func colorToHSL(c ui.Color) (h, s, l float64) {
 	return h / 6, s, l
 }
 
-func hslToColor(h, s, l float64) ui.Color {
+func hslToColor(h, s, l float64) style.Color {
 	clamp := func(v float64) float64 { return math.Max(0, math.Min(1, v)) }
 	s, l = clamp(s), clamp(l)
 	if s == 0 {
 		v := uint8(math.Round(l * 255))
-		return ui.RGB(v, v, v)
+		return style.RGB(v, v, v)
 	}
 	var q float64
 	if l < 0.5 {
@@ -527,14 +528,14 @@ func hslToColor(h, s, l float64) ui.Color {
 			return p
 		}
 	}
-	return ui.RGB(
+	return style.RGB(
 		uint8(math.Round(clamp(hue(h+1.0/3.0))*255)),
 		uint8(math.Round(clamp(hue(h))*255)),
 		uint8(math.Round(clamp(hue(h-1.0/3.0))*255)),
 	)
 }
 
-func shadeHSL(c ui.Color, dl, ds float64) (float64, float64, float64) {
+func shadeHSL(c style.Color, dl, ds float64) (float64, float64, float64) {
 	h, s, l := colorToHSL(c)
 	if dl < 0 {
 		ds += -dl * 0.25
@@ -1275,12 +1276,12 @@ func rgOnSphere(x, y, yaw, pitch float64) rgSpherePt {
 
 // The animation moves the geometry, not the far-to-near shading.
 type botSlicePalette struct {
-	body   ui.Color
+	body   style.Color
 	shadow float64
-	colors [rgSlices]ui.Color
+	colors [rgSlices]style.Color
 }
 
-func (p *botSlicePalette) forBody(bodyColor ui.Color, shadow float64) *[rgSlices]ui.Color {
+func (p *botSlicePalette) forBody(bodyColor style.Color, shadow float64) *[rgSlices]style.Color {
 	if p.body == bodyColor && p.shadow == shadow && shadow > 0 {
 		return &p.colors
 	}
@@ -1314,7 +1315,7 @@ type botRestPaths struct {
 	paths [rgSlices/2 + 1]ui.Path
 }
 
-func drawRuneglowFlat(pt *ui.Painter, r ui.Rect, sim *botSim, pose botPose, shape string, bodyColor, ink ui.Color, face BotAvatarFace, depth, shadow float64) {
+func drawRuneglowFlat(pt *ui.Painter, r ui.Rect, sim *botSim, pose botPose, shape string, bodyColor, ink style.Color, face BotAvatarFace, depth, shadow float64) {
 	ensureParsedShapes()
 	preset, ok := runeglowPresets[shape]
 	if !ok {
@@ -1431,7 +1432,7 @@ func drawRuneglowFlat(pt *ui.Painter, r ui.Rect, sim *botSim, pose botPose, shap
 type botFeature struct {
 	path  *ui.Path
 	width float32
-	color ui.Color
+	color style.Color
 }
 
 type botFeatures struct {
@@ -1517,7 +1518,7 @@ func (f *botFeatures) inside(body parsedShape, m affine2D, scale float32) bool {
 	return winding != 0
 }
 
-func buildRuneglowFace(paths *[3]ui.Path, pose botPose, face BotAvatarFace, ink ui.Color, faceMat affine2D, faceScaleScreen float64) botFeatures {
+func buildRuneglowFace(paths *[3]ui.Path, pose botPose, face BotAvatarFace, ink style.Color, faceMat affine2D, faceScaleScreen float64) botFeatures {
 	var features botFeatures
 	wd, ww, ws := pose.w[0], pose.w[1], pose.w[2]
 	ey := 1.0
@@ -1642,117 +1643,8 @@ func buildRuneglowFace(paths *[3]ui.Path, pose botPose, face BotAvatarFace, ink 
 	return features
 }
 
-type botSimKey struct {
-	shape string
-	color string
-	seed  uint32
-}
-
 func hashAvatarSeed(s string) uint32 {
 	h := fnv.New32a()
 	_, _ = h.Write([]byte(s))
 	return h.Sum32()
-}
-
-// BotAvatarCustom renders a customizable Runeglow Flat animated bot avatar.
-func BotAvatarCustom(c *ui.Context, opts BotAvatarOptions) ui.Element {
-	return botAvatarCustom(c, opts, false)
-}
-
-func botAvatarCustom(c *ui.Context, opts BotAvatarOptions, animateOnHover bool) ui.Element {
-	shape := opts.Shape
-	preset, ok := runeglowPresets[shape]
-	if !ok {
-		shape = "clover"
-		preset = runeglowPresets[shape]
-	}
-	size := opts.Size
-	if size <= 0 {
-		size = 32
-	}
-	depth := float64(opts.Depth)
-	if depth <= 0 {
-		depth = 0.65
-	}
-	shadow := float64(opts.Shadow)
-	if shadow <= 0 {
-		shadow = 0.35
-	}
-	speed := float64(opts.Speed)
-	if speed <= 0 {
-		speed = 1.0
-	}
-	face := opts.Face
-	if face == BotFaceDefault {
-		face = preset.Face
-	}
-	state := opts.State
-	if state == "" {
-		state = BotStateDefault
-	}
-	bodyColor := resolveRuneglowColor(shape, opts.Color)
-	ink := runeglowAutoInk(bodyColor)
-	if strings.HasPrefix(strings.TrimSpace(opts.Ink), "#") {
-		ink = ui.Hex(strings.TrimSpace(opts.Ink))
-	}
-	seed := opts.Seed
-	if seed == 0 {
-		seed = hashAvatarSeed(shape + "|" + opts.Color)
-	}
-
-	box := ui.Box(c).Size(size, size).Shrink(0)
-	sim := ui.Local(box, botSimKey{shape: shape, color: opts.Color, seed: seed}, func() botSim {
-		return *newBotSim(seed, state)
-	})
-	turnK := float64(opts.Turn)
-	if turnK <= 0 {
-		turnK = 1.0
-		if size <= 24 {
-			turnK = 0.45
-		}
-	}
-	sim.setTurn(turnK)
-	sim.setJumpEvery(float64(opts.JumpEvery))
-	sim.setState(state, false)
-
-	if opts.Interactive {
-		box.Cursor(ui.CursorPointer).OnClick(func() {
-			sim.poke()
-		})
-	}
-
-	fps := ActivityFrameRate(c)
-	paused := opts.Paused || fps == 0 || animateOnHover && !box.Hovered()
-	box.Draw(func(pt *ui.Painter, r ui.Rect) {
-		var pose botPose
-		if paused {
-			sim.lastNow = time.Time{}
-			pose = restBotPose(state)
-			// Scrolling past an avatar once should not allocate cached paths.
-			if state == BotStateDefault && sim.rest == nil {
-				if sim.lastRest == r {
-					sim.rest = &botRestPaths{}
-				}
-				sim.lastRest = r
-			}
-		} else if visible := visibleMotionRect(pt, r); visible.W <= 0 || visible.H <= 0 {
-			// A hop or antenna can still cross the clip edge. Paint the last
-			// pose without keeping the entire window ticking offscreen.
-			sim.lastNow = time.Time{}
-			pose = sim.pose
-		} else {
-			now := pt.Now()
-			if !sim.lastNow.IsZero() {
-				dt := now.Sub(sim.lastNow).Seconds() * speed
-				if dt > 0 {
-					sim.update(dt)
-				}
-			}
-			sim.lastNow = now
-			pose = sim.pose
-			pt.AnimationFrameRate(fps)
-		}
-		drawRuneglowFlat(pt, r, sim, pose, shape, bodyColor, ink, face, depth, shadow)
-	})
-	return box
 }

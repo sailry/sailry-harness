@@ -71,20 +71,20 @@ type MarkdownProps struct {
 	// in: what is half written shows as it will most likely end. Clear it
 	// once the source is complete, in the same place.
 	Animated bool
+	// Done, when set, follows completion of a retained stream instead of Animated.
+	Done func() bool
 	// Options are MyGo's, every one of them the caller's. Markdown fills
 	// Theme (the Variant's, following the app theme while it stays
 	// Kit's), Reveal, CodeBlock, the mermaid fence and, for a Document, HTML in
-	// place when they are unset, so pass the same Options each frame: they also keep the
-	// view's images. nil uses the window's shared Options of the Variant.
+	// place when they are unset. Reuse the Options for a document so its
+	// image cache stays with the view. nil uses Kit's variant defaults.
 	Options *markdown.Options
 	// OnLink, when set, handles link clicks inside rendered Markdown.
 	OnLink func(dest string)
 	// DecorateLink, when set, resolves an inline leading icon, color, and
 	// optional hover tooltip for custom link schemes.
-	DecorateLink func(dest string) (icon *ui.SVG, color ui.Color, tooltip string, ok bool)
+	DecorateLink func(dest string) (icon *ui.SVG, color markdown.Color, tooltip string, ok bool)
 }
-
-type sharedMarkdownOptionsKey struct{}
 
 // MyGo reshapes a paragraph on every reveal frame. Cap the source being
 // paced, including its old prefix, so large blocks keep the caller's cadence.
@@ -95,28 +95,14 @@ var (
 	staticReveal = markdown.Reveal{Unit: markdown.AtOnce, Fade: -1}
 )
 
-// Markdown shows src, MyGo's markdown.View, or markdown.Stream while
-// Animated: CommonMark with MyGo's extensions, selectable and copying as
-// text, HTML or Markdown, links opening as Options say.
-func Markdown(c *ui.Context, src string, p MarkdownProps) ui.Element {
-	o := p.Options
-	if o == nil {
-		if p.OnLink != nil || p.DecorateLink != nil {
-			o = &markdown.Options{OnLink: p.OnLink}
-		} else {
-			shared := *ui.Local(c.Root(), sharedMarkdownOptionsKey{}, func() *[markdownVariantCount]markdown.Options { return new([markdownVariantCount]markdown.Options) })
-			o = &shared[p.Variant]
-		}
-	} else if p.OnLink != nil {
-		o.OnLink = p.OnLink
-	}
+func configureMarkdown(c *ui.Context, p MarkdownProps, o *markdown.Options) {
 	pal := theme.Of(c)
 	if p.DecorateLink != nil {
 		decorate := p.DecorateLink
 		defaultColor := pal.LinkInk()
 		o.LinkIcon = func(dest string, size float32) (markdown.InlineObject, bool) {
 			if icon, color, _, ok := decorate(dest); ok && icon != nil {
-				if color == (ui.Color{}) {
+				if color == (markdown.Color{}) {
 					color = defaultColor
 				}
 				return markdown.InlineObject{Width: size + 4, Height: size * 0.85, Depth: size * 0.15, Draw: func(painter *ui.Painter, r ui.Rect) {
@@ -132,11 +118,7 @@ func Markdown(c *ui.Context, src string, p MarkdownProps) ui.Element {
 				return nil
 			}
 			return func(tip ui.Element) {
-				t := c.Theme()
-				Floating(c, tip).Radius(theme.Of(c).Radius).
-					MaxWidth(t.Space(80)).Padding(t.Space(1.25), t.Space(2)).FontSize(t.FontSize).
-					Margin(0, 0, t.Space(1.5), 0).
-					Children(func() { ui.Text(c, tipText) })
+				markdownTooltip(c, tip, tipText)
 			}
 		}
 	} else if o.LinkIcon == nil {
@@ -147,35 +129,15 @@ func Markdown(c *ui.Context, src string, p MarkdownProps) ui.Element {
 	if o.Theme == nil || isMarkdownTheme(o.Theme) {
 		o.Theme = MarkdownTheme(c, p.Variant)
 	}
-	if o.Reveal == nil || o.Reveal == &streamReveal || o.Reveal == &staticReveal {
-		o.Reveal = &streamReveal
-		// MyGo's ReduceMotion disables fading, but still paces characters.
-		// Finished revisions also flush immediately instead of replaying history.
-		if !p.Animated || c.Preferences().ReduceMotion || len(src) >= streamRevealLimit {
-			o.Reveal = &staticReveal
-		}
-	}
 	if o.CodeBlock == nil {
 		o.CodeBlock = CodeBlock
 	}
 	BindMermaid(o, nil)
-	// A document's HTML blocks show rendered (markdown_html.go); a reply's
-	// show as their source.
-	if p.Variant != Chat && o.HTML == nil {
-		o.HTML = htmlBlock(o)
-	}
-	if p.Variant != Chat && o.LoadImage != nil && o.Block == nil {
-		o.Block = documentImageBlock(o)
-	}
 	// A reply's tables span the message with rounded corners
 	// (markdown_table.go).
 	if p.Variant == Chat && o.Block == nil {
 		o.Block = chatTableBlock(o)
 	}
-	if p.Animated {
-		return markdown.Stream(c, src, o)
-	}
-	return markdown.View(c, src, o)
 }
 
 type markdownThemeKey struct {
@@ -333,10 +295,10 @@ func DefaultLinkObject(dest string, size float32, p *theme.Palette) (markdown.In
 
 // DefaultLinkIcon chooses a semantic leading icon for standard Markdown link
 // destinations when no custom scheme decorator claimed the link.
-func DefaultLinkIcon(dest string, p *theme.Palette) (*ui.SVG, ui.Color, bool) {
+func DefaultLinkIcon(dest string, p *theme.Palette) (*ui.SVG, markdown.Color, bool) {
 	d := strings.TrimSpace(dest)
 	if d == "" || strings.HasPrefix(d, "#") {
-		return nil, ui.Color{}, false
+		return nil, markdown.Color{}, false
 	}
 	lower := strings.ToLower(d)
 	color := p.LinkInk()
@@ -356,21 +318,21 @@ func DefaultLinkIcon(dest string, p *theme.Palette) (*ui.SVG, ui.Color, bool) {
 
 // assistant is the reply's text color: the package's assistant message
 // foreground, else the theme's.
-func assistant(p *theme.Palette) ui.Color {
+func assistant(p *theme.Palette) markdown.Color {
 	if p.Variant != nil {
 		return p.Variant.Messages["assistant"].Foreground.Or(p.Foreground)
 	}
 	return p.Foreground
 }
 
-func strongInk(p *theme.Palette) ui.Color {
+func strongInk(p *theme.Palette) markdown.Color {
 	if p == nil {
-		return ui.Color{}
+		return markdown.Color{}
 	}
 	return p.LinkInk()
 }
 
-func linkHoverInk(p *theme.Palette, base ui.Color) ui.Color {
+func linkHoverInk(p *theme.Palette, base markdown.Color) markdown.Color {
 	if p == nil {
 		return base
 	}

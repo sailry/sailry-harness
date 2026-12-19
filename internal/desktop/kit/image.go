@@ -1,3 +1,5 @@
+//go:build !mygo1
+
 // Image and ImageGroup are adapted from Lobe MyGo's display.Image and
 // display.ImageGroup (github.com/lobehub/lobe-mygo pkg/display/image.go
 // at 5b3ecde):

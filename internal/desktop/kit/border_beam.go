@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/sailry/sailry-harness/internal/desktop/style"
 )
 
 // The border beam follows Runeglow's border beam ('md', colorful;
@@ -27,21 +28,21 @@ const BorderBeamFastTurn = 750 * time.Millisecond
 // fractions of the box from its top left (outside 0..1 sits past the edge),
 // and how wide it reaches in DIP.
 type beamLight struct {
-	color ui.Color
+	color style.Color
 	x, y  float32
 	reach float32
 }
 
 var beamLights = [...]beamLight{
-	{ui.RGB(255, 50, 100), 0.33, -0.074, 70},
-	{ui.RGB(40, 140, 255), 0.12, -0.05, 60},
-	{ui.RGB(50, 200, 80), 0.021, 0.683, 70},
-	{ui.RGB(30, 185, 170), 0.021, 0.683, 35},
-	{ui.RGB(100, 70, 255), 0.744, 1, 180},
-	{ui.RGB(40, 140, 255), 0.55, 1, 85},
-	{ui.RGB(255, 120, 40), 0.939, 0, 74},
-	{ui.RGB(240, 50, 180), 1, 0.271, 42},
-	{ui.RGB(180, 40, 240), 1, 0.271, 52},
+	{style.RGB(255, 50, 100), 0.33, -0.074, 70},
+	{style.RGB(40, 140, 255), 0.12, -0.05, 60},
+	{style.RGB(50, 200, 80), 0.021, 0.683, 70},
+	{style.RGB(30, 185, 170), 0.021, 0.683, 35},
+	{style.RGB(100, 70, 255), 0.744, 1, 180},
+	{style.RGB(40, 140, 255), 0.55, 1, 85},
+	{style.RGB(255, 120, 40), 0.939, 0, 74},
+	{style.RGB(240, 50, 180), 1, 0.271, 42},
+	{style.RGB(180, 40, 240), 1, 0.271, 52},
 }
 
 var (
@@ -76,16 +77,6 @@ func ramp(u float32, at, v []float32) float32 {
 	return 0
 }
 
-// BorderBeamLevel eases a box's beam toward shown while running, on el,
-// and is how much of it shows now.
-func BorderBeamLevel(el ui.Element, running bool) float32 {
-	target := float32(0)
-	if running {
-		target = 1
-	}
-	return el.Animate("border-beam", target, BorderBeamFade)
-}
-
 // BorderBeam draws the beam over r's rounded edge, of radius, at level
 // (0 hidden, 1 shown), lit for a dark or a light page. It asks for the
 // next frame while it shows, and keeps still where the system asks for
@@ -108,41 +99,6 @@ func BorderBeamAtRate(pt *ui.Painter, r ui.Rect, radius, level float32, dark boo
 		turn = float32(math.Mod(t/BorderBeamTurn.Seconds(), 1))
 		hue = 30 * float32(math.Sin(2*math.Pi*t/12))
 		pt.AnimationFrameRate(fps)
-	}
-	drawBeam(pt, r, radius, level, dark, turn, hue)
-}
-
-// BorderBeamSweep draws a single-revolution (one-shot) border beam sweep
-// starting at startedAt and ending cleanly after BorderBeamFastTurn.
-func BorderBeamSweep(pt *ui.Painter, r ui.Rect, radius float32, startedAt time.Time, dark bool) {
-	if startedAt.IsZero() || r.W <= 1.5 || r.H <= 1.5 {
-		return
-	}
-	elapsed := pt.Now().Sub(startedAt)
-	if elapsed < 0 || elapsed >= BorderBeamFastTurn {
-		return
-	}
-	progress := float32(elapsed.Seconds() / BorderBeamFastTurn.Seconds())
-	var level float32
-	switch {
-	case progress < 0.15:
-		level = progress / 0.15
-	case progress > 0.78:
-		level = (1 - progress) / 0.22
-	default:
-		level = 1
-	}
-	if level <= 0 {
-		return
-	}
-	turn := progress
-	var hue float32
-	if pt.Preferences().ReduceMotion {
-		turn = 0
-		pt.After(BorderBeamFastTurn - elapsed)
-	} else {
-		hue = 30 * float32(math.Sin(2*math.Pi*float64(progress)))
-		pt.AnimationFrameRate(FPS)
 	}
 	drawBeam(pt, r, radius, level, dark, turn, hue)
 }
@@ -182,7 +138,7 @@ func beamEdge(r ui.Rect, radius float32) *ui.Path {
 const beamSteps = 28
 
 type beamStopTemplate struct {
-	col   ui.Color
+	col   style.Color
 	alpha float32
 	at    float32
 }
@@ -196,7 +152,7 @@ func buildBeamTemplate(r ui.Rect, turn, hue float32, dark bool) beamTemplate {
 	cx, cy := r.W/2, r.H/2
 	var dirs [len(beamLights)]struct {
 		angle, invTwoVar float32
-		col              ui.Color
+		col              style.Color
 	}
 	for i, l := range beamLights {
 		dx, dy := l.x*r.W-cx, l.y*r.H-cy
@@ -206,17 +162,17 @@ func buildBeamTemplate(r ui.Rect, turn, hue float32, dark bool) beamTemplate {
 		reach := max(4, l.reach/dist*180/math.Pi/2)
 		dirs[i] = struct {
 			angle, invTwoVar float32
-			col              ui.Color
+			col              style.Color
 		}{angle: a, invTwoVar: 1 / (2 * reach * reach), col: beamHue(l.color, hue)}
 	}
-	head := ui.RGB(255, 255, 255)
+	head := style.RGB(255, 255, 255)
 	headAlpha := float32(1)
 	if !dark {
-		head, headAlpha = ui.RGB(0, 0, 0), 0.7
+		head, headAlpha = style.RGB(0, 0, 0), 0.7
 	}
 	const from, to = 0.30, 0.95
 	tmpl := beamTemplate{angle: turn * 360}
-	tmpl.stops[0] = beamStopTemplate{col: ui.Transparent, alpha: 0, at: 0}
+	tmpl.stops[0] = beamStopTemplate{col: style.Transparent, alpha: 0, at: 0}
 	for i := 0; i <= beamSteps; i++ {
 		u := from + (to-from)*float32(i)/beamSteps
 		angle := (turn + u) * 360
@@ -231,14 +187,14 @@ func buildBeamTemplate(r ui.Rect, turn, hue float32, dark bool) beamTemplate {
 		}
 		col := head
 		if sum > 0 {
-			col = ui.RGB(uint8(sr/sum), uint8(sg/sum), uint8(sb/sum))
+			col = style.RGB(uint8(sr/sum), uint8(sg/sum), uint8(sb/sum))
 		}
 		lit := min(1, sum) * beamWindow(u)
 		w := beamHead(u) * headAlpha
 		col = col.Mix(head, w/max(w+lit, 0.001))
 		tmpl.stops[i+1] = beamStopTemplate{col: col, alpha: min(1, lit+w), at: u}
 	}
-	tmpl.stops[beamSteps+2] = beamStopTemplate{col: ui.Transparent, alpha: 0, at: 1}
+	tmpl.stops[beamSteps+2] = beamStopTemplate{col: style.Transparent, alpha: 0, at: 1}
 	return tmpl
 }
 
@@ -263,7 +219,7 @@ func beamGradient(r ui.Rect, turn, hue float32, dark bool, alpha float32) ui.Con
 }
 
 // beamHue turns a color's hue by deg.
-func beamHue(c ui.Color, deg float32) ui.Color {
+func beamHue(c style.Color, deg float32) style.Color {
 	if deg == 0 {
 		return c
 	}
@@ -271,7 +227,7 @@ func beamHue(c ui.Color, deg float32) ui.Color {
 	return hslToRGB(h+deg/360, s, l, c.A)
 }
 
-func rgbToHSL(c ui.Color) (h, s, l float32) {
+func rgbToHSL(c style.Color) (h, s, l float32) {
 	r, g, b := float32(c.R)/255, float32(c.G)/255, float32(c.B)/255
 	hi, lo := max(r, g, b), min(r, g, b)
 	l = (hi + lo) / 2
@@ -298,10 +254,10 @@ func rgbToHSL(c ui.Color) (h, s, l float32) {
 	return h / 6, s, l
 }
 
-func hslToRGB(h, s, l float32, a uint8) ui.Color {
+func hslToRGB(h, s, l float32, a uint8) style.Color {
 	if s == 0 {
 		v := uint8(l*255 + 0.5)
-		return ui.Color{R: v, G: v, B: v, A: a}
+		return style.RGBA(v, v, v, float32(a)/255)
 	}
 	q := l + s - l*s
 	if l < 0.5 {
@@ -323,5 +279,5 @@ func hslToRGB(h, s, l float32, a uint8) ui.Color {
 		}
 		return uint8(v*255 + 0.5)
 	}
-	return ui.Color{R: f(h + 1.0/3), G: f(h), B: f(h - 1.0/3), A: a}
+	return style.RGBA(f(h+1.0/3), f(h), f(h-1.0/3), float32(a)/255)
 }

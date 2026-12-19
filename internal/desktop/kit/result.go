@@ -1,3 +1,5 @@
+//go:build !mygo1
+
 // Result is adapted from Lobe MyGo's feedback.Result
 // (github.com/lobehub/lobe-mygo pkg/feedback/result.go at 5b3ecde):
 //

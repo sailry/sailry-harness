@@ -6,9 +6,9 @@ import (
 	"time"
 	"weak"
 
-	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 	"github.com/sailry/sailry-harness/internal/desktop/markdown"
+	"github.com/sailry/sailry-harness/internal/desktop/style"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
 )
 
@@ -19,18 +19,18 @@ func TestRetiredThemeCachesReleaseAfterGC(t *testing.T) {
 
 	func() {
 		p := &theme.Palette{
-			Background:      ui.RGB(10, 20, 30),
-			Foreground:      ui.RGB(230, 230, 230),
-			Muted:           ui.RGB(40, 40, 40),
-			MutedForeground: ui.RGB(140, 140, 140),
-			Primary:         ui.RGB(90, 150, 240),
-			Link:            ui.RGB(90, 150, 240),
-			Border:          ui.RGB(60, 60, 60),
-			Selection:       ui.RGB(70, 90, 120),
-			Caret:           ui.RGB(255, 255, 255),
-			Success:         ui.RGB(50, 200, 100),
-			Danger:          ui.RGB(220, 80, 80),
-			Warning:         ui.RGB(230, 180, 60),
+			Background:      style.RGB(10, 20, 30),
+			Foreground:      style.RGB(230, 230, 230),
+			Muted:           style.RGB(40, 40, 40),
+			MutedForeground: style.RGB(140, 140, 140),
+			Primary:         style.RGB(90, 150, 240),
+			Link:            style.RGB(90, 150, 240),
+			Border:          style.RGB(60, 60, 60),
+			Selection:       style.RGB(70, 90, 120),
+			Caret:           style.RGB(255, 255, 255),
+			Success:         style.RGB(50, 200, 100),
+			Danger:          style.RGB(220, 80, 80),
+			Warning:         style.RGB(230, 180, 60),
 		}
 		mdKey = markdownThemeKey{weak.Make(p), Chat}
 		codeKey = codeThemeKey{weak.Make(p), lookPlain}

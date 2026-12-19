@@ -1,3 +1,5 @@
+//go:build !mygo1
+
 // Skeleton, SkeletonText and SkeletonAvatar are adapted from Lobe MyGo's
 // display.Skeleton, display.SkeletonText and display.SkeletonAvatar
 // (github.com/lobehub/lobe-mygo pkg/display/skeleton.go at 5b3ecde), with

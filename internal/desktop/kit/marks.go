@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/sailry/sailry-harness/internal/desktop/style"
 )
 
 // These indicators follow loading-dev's
@@ -19,36 +20,6 @@ const markBox = 24
 
 // markStroke is the width of their strokes in that viewBox.
 const markStroke = 2.5
-
-// markTimer is how long a mark has run, and the path it draws with, its
-// storage kept from frame to frame.
-type markTimer struct {
-	start time.Time
-	path  ui.Path
-}
-
-type markKey struct{}
-
-// mark creates a mark size across whose draw paints it cycles into its
-// motion, at rest when still.
-func mark(c *ui.Context, size float32, cycle time.Duration, draw func(p *ui.Painter, r ui.Rect, path *ui.Path, cycles float64, still bool)) ui.Element {
-	fps := ActivityFrameRate(c)
-	e := ui.Box(c).Size(size, size).Shrink(0).Role(ui.RoleProgress).Range(0, 1, -1)
-	now := c.Now()
-	k := ui.Local(e, markKey{}, func() markTimer { return markTimer{start: now} })
-	e.Draw(func(p *ui.Painter, r ui.Rect) {
-		if visible := visibleMotionRect(p, r); visible.W <= 0 || visible.H <= 0 {
-			return
-		}
-		cycles := 0.0
-		if fps > 0 {
-			cycles = float64(p.Now().Sub(k.start)) / float64(cycle)
-			p.AnimationFrameRate(fps)
-		}
-		draw(p, r, &k.path, cycles, fps == 0)
-	})
-	return e
-}
 
 // loopCurves are the cubic curves of Loop's path, a figure of eight on its
 // side, in the viewBox: from the middle up and round the left circle, back
@@ -88,7 +59,7 @@ const loopDash = 0.3
 
 // Loop creates loading.dev's Loop in color: a dash going round a figure of
 // eight on its side, over the faint figure, once in 1.6 s.
-func Loop(c *ui.Context, size float32, color ui.Color) ui.Element {
+func Loop(c *ui.Context, size float32, color style.Color) ui.Element {
 	return mark(c, size, 1600*time.Millisecond, func(p *ui.Painter, r ui.Rect, path *ui.Path, cycles float64, _ bool) {
 		k := min(r.W, r.H) / markBox
 		x, y := r.X+(r.W-k*markBox)/2, r.Y+(r.H-k*markBox)/2
@@ -119,7 +90,7 @@ var chevronStarts = [3]float32{3.5, 9, 14.5}
 // Chevrons creates loading.dev's Chevrons in color: three chevrons pointing
 // right that light in turn and fade to a fifth, once a second; at rest all
 // three are at 0.6.
-func Chevrons(c *ui.Context, size float32, color ui.Color) ui.Element {
+func Chevrons(c *ui.Context, size float32, color style.Color) ui.Element {
 	return mark(c, size, time.Second, func(p *ui.Painter, r ui.Rect, path *ui.Path, cycles float64, still bool) {
 		k := min(r.W, r.H) / markBox
 		x, y := r.X+(r.W-k*markBox)/2, r.Y+(r.H-k*markBox)/2

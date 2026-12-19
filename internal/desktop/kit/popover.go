@@ -1,3 +1,5 @@
+//go:build !mygo1
+
 // Popover is adapted from Lobe MyGo's overlay.Popover
 // (github.com/lobehub/lobe-mygo pkg/overlay/popover.go at 5b3ecde):
 //

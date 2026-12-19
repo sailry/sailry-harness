@@ -41,6 +41,7 @@ import (
 	"unicode/utf16"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/sailry/sailry-harness/internal/desktop/style"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
 	"github.com/sailry/sailry-harness/internal/memory"
 )
@@ -89,9 +90,9 @@ var (
 	boringLightLightYIQ     [len(theme.Identicon)]bool
 )
 
-func grayscaleColor(c ui.Color) ui.Color {
+func grayscaleColor(c style.Color) style.Color {
 	y := uint8((int(c.R)*299 + int(c.G)*587 + int(c.B)*114) / 1000)
-	return ui.Color{R: y, G: y, B: y, A: c.A}
+	return style.Color{R: y, G: y, B: y, A: c.A}
 }
 
 func init() {
@@ -106,7 +107,7 @@ func init() {
 	memory.Default().Register("desktop/boring-avatars", trimBoringCache)
 }
 
-func yiqLight(c ui.Color) bool {
+func yiqLight(c style.Color) bool {
 	return (int(c.R)*299+int(c.G)*587+int(c.B)*114)/1000 >= 128
 }
 
@@ -125,7 +126,7 @@ func boringMutedColors(dark bool) []string {
 	return boringMutedLightPalette[:]
 }
 
-func svgHex(c ui.Color) string { return fmt.Sprintf("#%02x%02x%02x", c.R, c.G, c.B) }
+func svgHex(c style.Color) string { return fmt.Sprintf("#%02x%02x%02x", c.R, c.G, c.B) }
 
 func svgRGBHex(c [3]uint8) string { return fmt.Sprintf("#%02x%02x%02x", c[0], c[1], c[2]) }
 
@@ -285,59 +286,58 @@ func cachedBoringPicture(key boringCacheKey, build func() string) *ui.SVG {
 	return pic
 }
 
-func paletteInkRGB(c ui.Color) [3]uint8 {
+func paletteInkRGB(c style.Color) [3]uint8 {
 	o := Opaque(c)
 	return [3]uint8{o.R, o.G, o.B}
-}
-
-// boringTile clips a full-bleed avatar picture to a circle of size.
-func boringTile(c *ui.Context, key boringCacheKey, build func() string, size float32) ui.Element {
-	return ui.Box(c).Size(size, size).Shrink(0).Radius(size / 2).Clip().Children(func() {
-		ui.Image(c, cachedBoringPicture(key, build)).Fill().Fit(ui.Contain)
-	})
 }
 
 // BeamAvatar is a role's generated face (Boring Avatars' beam) for its ID,
 // in the theme's identicon colors.
 func BeamAvatar(c *ui.Context, id string, size float32) ui.Element {
-	p := theme.Of(c)
-	key := boringCacheKey{kind: boringKindBeam, seed: id, dark: p.Dark, fg: paletteInkRGB(p.Foreground), bg: paletteInkRGB(p.Background)}
-	return boringTile(c, key, func() string {
-		yiq := &boringLightLightYIQ
-		if p.Dark {
-			yiq = &boringDarkLightYIQ
-		}
-		darkHex, lightHex := svgRGBHex(key.bg), svgRGBHex(key.fg)
-		if !p.Dark {
-			darkHex, lightHex = lightHex, darkHex
-		}
-		colors := boringColors(p.Dark)
-		n := boringHash(id)
-		wrapperSlot := int(n % int64(len(colors)))
-		faceHex := lightHex
-		if yiq[wrapperSlot] {
-			faceHex = darkHex
-		}
-		return beamSVG(id, colors, func(string) string { return faceHex })
+	return boringTile(c, func() *ui.SVG {
+		p := theme.Of(c)
+		key := boringCacheKey{kind: boringKindBeam, seed: id, dark: p.Dark, fg: paletteInkRGB(p.Foreground), bg: paletteInkRGB(p.Background)}
+		return cachedBoringPicture(key, func() string {
+			yiq := &boringLightLightYIQ
+			if p.Dark {
+				yiq = &boringDarkLightYIQ
+			}
+			darkHex, lightHex := svgRGBHex(key.bg), svgRGBHex(key.fg)
+			if !p.Dark {
+				darkHex, lightHex = lightHex, darkHex
+			}
+			colors := boringColors(p.Dark)
+			n := boringHash(id)
+			wrapperSlot := int(n % int64(len(colors)))
+			faceHex := lightHex
+			if yiq[wrapperSlot] {
+				faceHex = darkHex
+			}
+			return beamSVG(id, colors, func(string) string { return faceHex })
+		})
 	}, size)
 }
 
 // BauhausAvatar is a team's generated mark (Boring Avatars' bauhaus) for
 // its ID, in the theme's identicon colors.
 func BauhausAvatar(c *ui.Context, id string, size float32) ui.Element {
-	dark := theme.Of(c).Dark
-	key := boringCacheKey{kind: boringKindBauhaus, seed: id, dark: dark}
-	return boringTile(c, key, func() string {
-		return bauhausSVG(id, boringColors(dark))
+	return boringTile(c, func() *ui.SVG {
+		dark := theme.Of(c).Dark
+		key := boringCacheKey{kind: boringKindBauhaus, seed: id, dark: dark}
+		return cachedBoringPicture(key, func() string {
+			return bauhausSVG(id, boringColors(dark))
+		})
 	}, size)
 }
 
 // BauhausAvatarMuted renders BauhausAvatar in neutral grayscale for inactive
 // subagents.
 func BauhausAvatarMuted(c *ui.Context, id string, size float32) ui.Element {
-	dark := theme.Of(c).Dark
-	key := boringCacheKey{kind: boringKindBauhausMuted, seed: id, dark: dark}
-	return boringTile(c, key, func() string {
-		return bauhausSVG(id, boringMutedColors(dark))
+	return boringTile(c, func() *ui.SVG {
+		dark := theme.Of(c).Dark
+		key := boringCacheKey{kind: boringKindBauhausMuted, seed: id, dark: dark}
+		return cachedBoringPicture(key, func() string {
+			return bauhausSVG(id, boringMutedColors(dark))
+		})
 	}, size)
 }

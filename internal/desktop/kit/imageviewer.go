@@ -1,3 +1,5 @@
+//go:build !mygo1
+
 // The image viewer is adapted from Lobe MyGo's display image viewer
 // (github.com/lobehub/lobe-mygo pkg/display/imageviewer.go at 5b3ecde),
 // with the ease it uses (pkg/motion/easing.go EaseOut):

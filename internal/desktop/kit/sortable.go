@@ -1,3 +1,5 @@
+//go:build !mygo1
+
 // SortableList is adapted from Lobe MyGo's layout.SortableList
 // (github.com/lobehub/lobe-mygo pkg/layout/sortablelist.go at 5b3ecde):
 //

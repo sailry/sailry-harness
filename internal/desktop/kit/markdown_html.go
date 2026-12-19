@@ -39,46 +39,6 @@ func (cache *htmlBlockCache) convert(source string) []htmlChunk {
 	return cache.chunks
 }
 
-// htmlBlock builds an HTML block of the document o shows.
-func htmlBlock(o *markdown.Options) func(c *ui.Context, source string) {
-	inner, centred := &markdown.Options{}, &markdown.Options{}
-	inner.Block = documentImageBlock(inner)
-	centred.Block = alignedDocumentImageBlock(centred, ui.Center)
-	return func(c *ui.Context, source string) {
-		copyNestedOptions(c, inner, o)
-		copyNestedOptions(c, centred, o)
-		block := ui.Column(c).FillWidth()
-		cache := ui.Local(block, "html-block", func() htmlBlockCache { return htmlBlockCache{} })
-		block.Children(func() {
-			for i, chunk := range cache.convert(source) {
-				opts := inner
-				if chunk.centred {
-					opts = centred
-				}
-				prevImageSize := opts.ImageSize
-				if len(chunk.imageSizes) > 0 {
-					sizes := chunk.imageSizes
-					opts.ImageSize = func(dest string) (float32, float32) {
-						if sz, ok := sizes[dest]; ok {
-							return sz[0], sz[1]
-						}
-						if prevImageSize != nil {
-							return prevImageSize(dest)
-						}
-						return 0, 0
-					}
-				}
-				if chunk.centred {
-					markdown.View(c.Key(i), chunk.markdown, opts).AlignSelf(ui.Center)
-				} else {
-					markdown.View(c.Key(i), chunk.markdown, opts)
-				}
-				opts.ImageSize = prevImageSize
-			}
-		})
-	}
-}
-
 // copyNestedOptions supplies the views within o's document with its look
 // and links, sharing its selection. Links forward through the outer document
 // so its headings remain the fragment targets. They take no HTML of their own,
@@ -86,7 +46,9 @@ func htmlBlock(o *markdown.Options) func(c *ui.Context, source string) {
 func copyNestedOptions(c *ui.Context, inner, o *markdown.Options) {
 	inner.Theme, inner.Extensions, inner.CodeBlock = o.Theme, o.Extensions, o.CodeBlock
 	inner.LinkMenu, inner.Preview, inner.LoadImage, inner.ImageSize = o.LinkMenu, o.Preview, o.LoadImage, o.ImageSize
-	inner.LinkIcon, inner.Resolve = o.LinkIcon, o.Resolve
+	inner.LinkIcon, inner.Resolve, inner.CodeLink = o.LinkIcon, o.Resolve, o.CodeLink
+	inner.Router, inner.ImagePlaceholder = o.Router, o.ImagePlaceholder
+	inner.LinkInteractive, inner.LinkSuppressDefaultTooltip = o.LinkInteractive, o.LinkSuppressDefaultTooltip
 	inner.Code, inner.WrapCode, inner.Math, inner.InlineMath = o.Code, o.WrapCode, o.Math, o.InlineMath
 	inner.Reveal, inner.ShareSelection = o.Reveal, true
 	inner.OnLink = func(dest string) { openDocumentLink(c, o, dest) }

@@ -2,7 +2,6 @@ package kit
 
 import (
 	"math"
-	"sync/atomic"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
@@ -23,12 +22,6 @@ import (
 // They are off with Reduce Motion or the Appearance switch, and a hidden
 // or occluded window paints no frames, so they stop with it.
 
-var effectsOff atomic.Bool
-
-// SetEffects turns the theme's effects on or off (Settings › Appearance,
-// the reference's theme_effects preference).
-func SetEffects(on bool) { effectsOff.Store(!on) }
-
 // effects returns the theme's visible effect layers of a surface, or nil
 // when effects are off.
 func effects(c *ui.Context, v *theme.Variant, surface string) []theme.Effect {
@@ -42,12 +35,6 @@ func effects(c *ui.Context, v *theme.Variant, surface string) []theme.Effect {
 		}
 	}
 	return out
-}
-
-// moving reports whether theme motion is on: effects enabled, motion not
-// reduced and the window showing.
-func moving(c *ui.Context) bool {
-	return !effectsOff.Load() && !c.Preferences().ReduceMotion && !c.WindowHidden()
 }
 
 // paintEffects paints effect layers into r at the current frame's time,

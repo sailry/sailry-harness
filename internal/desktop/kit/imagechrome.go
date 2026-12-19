@@ -1,3 +1,5 @@
+//go:build !mygo1
+
 // The image viewer's chrome is adapted from Lobe MyGo's display image
 // viewer chrome (github.com/lobehub/lobe-mygo pkg/display/imagechrome.go
 // at 5b3ecde):

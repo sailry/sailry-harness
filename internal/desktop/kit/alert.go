@@ -1,3 +1,5 @@
+//go:build !mygo1
+
 // Alert is adapted from Lobe MyGo's feedback.Alert
 // (github.com/lobehub/lobe-mygo pkg/feedback/alert.go at 5b3ecde):
 //

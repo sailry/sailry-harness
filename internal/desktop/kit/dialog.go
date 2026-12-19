@@ -1,3 +1,5 @@
+//go:build !mygo1
+
 // Dialog's body is adapted from Lobe MyGo's feedback.Modal and present
 // (github.com/lobehub/lobe-mygo pkg/feedback/modal.go and dialog.go at
 // 5b3ecde):
