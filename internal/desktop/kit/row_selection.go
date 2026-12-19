@@ -4,12 +4,13 @@ import (
 	"slices"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/sailry/sailry-harness/internal/desktop/rows"
 )
 
 // RowSelection applies list selection gestures to rows rendered by custom layouts.
 // The caller supplies the current visible order, including any filtering or sorting.
 type RowSelection[K comparable] struct {
-	ui.Selection[K]
+	rows.Selection[K]
 	anchor   K
 	anchored bool
 }

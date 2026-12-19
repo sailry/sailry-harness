@@ -8,6 +8,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/kit"
+	"github.com/sailry/sailry-harness/internal/desktop/rows"
 )
 
 // Options open the picker for one caller.
@@ -116,7 +117,7 @@ type State struct {
 	current string // the selected entry's name, "" for none
 	// chosen are the names of the entries chosen in Files mode, which takes
 	// several: Cmd and Shift add to the click's, as in any list.
-	chosen ui.Selection[string]
+	chosen rows.Selection[string]
 	row    int
 	rows   []int
 	// arranged is what rows were last built from. The view arranges the

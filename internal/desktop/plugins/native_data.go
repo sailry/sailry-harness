@@ -11,6 +11,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/kit"
+	"github.com/sailry/sailry-harness/internal/desktop/rows"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
 )
 
@@ -49,7 +50,7 @@ func sameTableRows(a, b [][]string) bool {
 type tableDraft struct {
 	list      ui.ListState
 	selected  int
-	selection ui.Selection[int]
+	selection rows.Selection[int]
 	revision  string
 	page      int
 	rows      [][]string
