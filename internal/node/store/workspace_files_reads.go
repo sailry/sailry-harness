@@ -42,7 +42,7 @@ func ReadFilesCommand(ctx context.Context, db *sql.Conn, caller protocol.NodeID,
 		return protocol.Output{Kind: "file_checkpoints", Data: value}, err
 	case "read_turn_diff":
 		v := request.Command.Data.(*protocol.CommandReadTurnDiffPayload)
-		value, err := ReadTurnDiff(ctx, db, v.Session, v.Turn)
+		value, err := readTurnDiff(ctx, db, v.Session, v.Turn, v.StatsOnly)
 		return protocol.Output{Kind: "turn_diff", Data: value}, err
 	case "read_turn_hunks":
 		v := request.Command.Data.(*protocol.CommandReadTurnHunksPayload)

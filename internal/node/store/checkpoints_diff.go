@@ -78,6 +78,10 @@ func turnCheckpointVersions(ctx context.Context, db *sql.Conn, session protocol.
 	return out, partial, nil
 }
 func ReadTurnDiff(ctx context.Context, db *sql.Conn, session protocol.SessionID, turn protocol.TurnID) (protocol.ConversationCheckpointTurnDiff, error) {
+	return readTurnDiff(ctx, db, session, turn, false)
+}
+
+func readTurnDiff(ctx context.Context, db *sql.Conn, session protocol.SessionID, turn protocol.TurnID, statsOnly bool) (protocol.ConversationCheckpointTurnDiff, error) {
 	out := protocol.ConversationCheckpointTurnDiff{Session: session, Turn: turn, Files: []protocol.GitDiff{}}
 	versions, partial, err := turnCheckpointVersions(ctx, db, session, turn, nil)
 	if err != nil {
@@ -96,6 +100,12 @@ func ReadTurnDiff(ctx context.Context, db *sql.Conn, session protocol.SessionID,
 			before := ""
 			if segment.before != nil {
 				before = *segment.before
+			}
+			if statsOnly {
+				added, deleted := files.TextDiffStats(before, segment.after)
+				file.Additions += added
+				file.Deletions += deleted
+				continue
 			}
 			text, added, deleted := files.TextDiff(name, before, segment.after)
 			file.Additions += added

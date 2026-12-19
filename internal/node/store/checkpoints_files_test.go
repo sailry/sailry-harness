@@ -115,6 +115,27 @@ func TestFileCheckpointAndAttachmentOwnership(t *testing.T) {
 		if diff.Partial || len(diff.Files) != 1 || diff.Files[0].Additions != 1 || diff.Files[0].Deletions != 1 {
 			return fmt.Errorf("turn diff: %+v", diff)
 		}
+		overview, err := ReadAgentCommand(ctx, db, node, protocol.Command{Kind: "read_conversation", Data: &protocol.CommandReadConversationPayload{Session: session.ID, Limit: 100, CheckpointsOnly: true}})
+		if err != nil {
+			return err
+		}
+		summary := overview.Data.(protocol.ConversationHistory).Page
+		if summary.Session != session.ID || len(summary.Runs) != 1 || summary.Runs[0].Turn != turn || summary.Runs[0].Worktree != session.Worktree || summary.Runs[0].StartedMs == nil || summary.Runs[0].Status != protocol.ConversationStatusCompleted || summary.Runs[0].Input != nil || len(summary.Entries)+len(summary.Approvals) != 0 {
+			return fmt.Errorf("checkpoint overview: %+v", summary)
+		}
+		stats, err := ReadFilesCommand(ctx, db, node, protocol.NewRequest(node, protocol.Command{Kind: "read_turn_diff", Data: &protocol.CommandReadTurnDiffPayload{Session: session.ID, Turn: turn, StatsOnly: true}}))
+		if err != nil {
+			return err
+		}
+		counted := stats.Data.(protocol.ConversationCheckpointTurnDiff)
+		want := diff.Files[0]
+		if want.Text == "" {
+			return errors.New("full review lost its patch")
+		}
+		want.Text = ""
+		if counted.Partial || len(counted.Files) != 1 || counted.Files[0] != want {
+			return fmt.Errorf("diff stats: %+v", counted)
+		}
 		call, result := "files-fixture", json.RawMessage(`{}`)
 		raw := &rawAgentTool{ID: &call, Result: &result}
 		detail := protocol.ToolDetail{Resolved: &protocol.ToolDetailResolved{Output: &protocol.ToolDetailOutput{Preview: "replacement fragment"}}}

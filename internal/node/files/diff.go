@@ -2,12 +2,13 @@ package files
 
 import (
 	"bytes"
+	"strings"
+
 	"github.com/go-git/go-git/v5/plumbing"
 	"github.com/go-git/go-git/v5/plumbing/filemode"
 	fdiff "github.com/go-git/go-git/v5/plumbing/format/diff"
 	udiff "github.com/go-git/go-git/v5/utils/diff"
 	"github.com/sergi/go-diff/diffmatchpatch"
-	"strings"
 )
 
 type diffFile struct {
@@ -40,26 +41,52 @@ type diffPatch struct{ file textPatch }
 
 func (p diffPatch) FilePatches() []fdiff.FilePatch { return []fdiff.FilePatch{p.file} }
 func (p diffPatch) Message() string                { return "" }
+
 func TextDiff(path, before, after string) (string, uint64, uint64) {
 	p := textPatch{from: diffFile{path, plumbing.ComputeHash(plumbing.BlobObject, []byte(before))}, to: diffFile{path, plumbing.ComputeHash(plumbing.BlobObject, []byte(after))}}
-	var added, removed uint64
-	for _, d := range udiff.Do(before, after) {
-		kind := fdiff.Equal
-		count := uint64(strings.Count(d.Text, "\n"))
-		if len(d.Text) > 0 && !strings.HasSuffix(d.Text, "\n") {
-			count++
-		}
-		switch d.Type {
-		case diffmatchpatch.DiffInsert:
-			kind = fdiff.Add
-			added += count
-		case diffmatchpatch.DiffDelete:
-			kind = fdiff.Delete
-			removed += count
-		}
-		p.chunks = append(p.chunks, diffChunk{d.Text, kind})
-	}
+	added, removed := diffLines(before, after, &p)
 	var out bytes.Buffer
 	_ = fdiff.NewUnifiedEncoder(&out, 3).Encode(diffPatch{p})
 	return out.String(), added, removed
+}
+
+// TextDiffStats counts the same edits as TextDiff without hashing blobs or
+// constructing a unified patch for a summary that never displays it.
+func TextDiffStats(before, after string) (uint64, uint64) {
+	switch {
+	case before == after:
+		return 0, 0
+	case before == "":
+		return diffLineCount(after), 0
+	case after == "":
+		return 0, diffLineCount(before)
+	}
+	return diffLines(before, after, nil)
+}
+
+func diffLineCount(text string) uint64 {
+	n := uint64(strings.Count(text, "\n"))
+	if text != "" && !strings.HasSuffix(text, "\n") {
+		n++
+	}
+	return n
+}
+
+func diffLines(before, after string, p *textPatch) (uint64, uint64) {
+	var added, removed uint64
+	for _, d := range udiff.Do(before, after) {
+		kind := fdiff.Equal
+		switch d.Type {
+		case diffmatchpatch.DiffInsert:
+			kind = fdiff.Add
+			added += diffLineCount(d.Text)
+		case diffmatchpatch.DiffDelete:
+			kind = fdiff.Delete
+			removed += diffLineCount(d.Text)
+		}
+		if p != nil {
+			p.chunks = append(p.chunks, diffChunk{d.Text, kind})
+		}
+	}
+	return added, removed
 }
