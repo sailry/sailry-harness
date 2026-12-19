@@ -124,28 +124,41 @@ func restrictedResourceSource(source protocol.ResourceSource) bool {
 // resourceSidebar keeps live session observations separate from the durable
 // directory: a cached project is not a cached filesystem or conversation.
 func resourceSidebar(source protocol.ResourceSource, snapshot protocol.Snapshot, connected bool, prefs preferences.Data) *viewmodel.Data {
+	// The directory also reports knowledge metadata errors. Only a connected
+	// project subscription can confirm a cached row when the directory faults.
+	connected = connected && snapshot.Node == source.Node && !restrictedResourceSource(source)
+	var confirmed map[string]string
+	if connected && source.Fault != nil && source.Revision >= snapshot.Cursor {
+		confirmed = make(map[string]string, len(snapshot.Projects))
+		for _, project := range snapshot.Projects {
+			confirmed[project.ID.String()] = project.Path
+		}
+	}
 	snapshot.Node = source.Node
 	if source.Revision >= snapshot.Cursor {
 		snapshot.Projects, snapshot.Worktrees = source.Projects, source.Worktrees
 	}
 	data := Sidebar(snapshot, prefs)
-	offline := source.Fault != nil || !connected
 	var synced time.Time
 	if source.LastSyncedAtMs != nil {
 		synced = time.UnixMilli(int64(*source.LastSyncedAtMs))
 	}
-	mark := func(cv *viewmodel.Conversation) {
+	mark := func(cv *viewmodel.Conversation, offline bool) {
 		cv.Offline, cv.LastSyncedAt = offline, synced
 		markOfflineConversation(cv)
 	}
 	for _, project := range data.Projects {
-		project.Offline, project.LastSyncedAt = offline, synced
+		project.Offline, project.LastSyncedAt = !connected, synced
+		if confirmed != nil {
+			path, ok := confirmed[project.ID]
+			project.Offline = !ok || path != project.Path
+		}
 		for _, cv := range project.Conversations {
-			mark(cv)
+			mark(cv, project.Offline)
 		}
 	}
 	for _, cv := range data.Unassigned {
-		mark(cv)
+		mark(cv, !connected)
 	}
 	return data
 }

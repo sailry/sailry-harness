@@ -1,6 +1,8 @@
 package sidebar
 
 import (
+	"os"
+	"path/filepath"
 	"slices"
 	"testing"
 
@@ -157,6 +159,89 @@ func renderEditorDialog(t *testing.T, s *State) *ui.Tester {
 	return tester
 }
 
+func TestProjectEditorDirectoryCard(t *testing.T) {
+	s := New(preview.Load(), preview.Big)
+	s.OpenEditor(nil)
+	tt := renderEditorDialog(t, s)
+	en := func(key string) string { return i18n.In("en", key) }
+	card, ok := tt.AccessByRole(ui.RoleButton, en("directory_title"))
+	if !ok || card.Bounds.W < 400 || card.Bounds.H < 60 || !tt.HasText(en("project_path_drop")) {
+		t.Fatalf("missing directory card: %+v, %q", card, tt.Texts())
+	}
+	x, y := card.Bounds.X+8, card.Bounds.Y+8
+	if !tt.DragFiles(x, y) {
+		t.Fatal("the edge of the card did not accept a drag")
+	}
+	tt.Frame()
+	if !tt.HasText(en("project_path_release")) || s.Draft().Path != "" {
+		t.Fatal("drag preview should prompt without selecting a directory")
+	}
+	drop := func(paths ...string) {
+		t.Helper()
+		if !tt.DropFiles(x, y, paths...) {
+			t.Fatalf("card missed drop: %q", paths)
+		}
+		tt.Frame()
+		tt.Frame()
+	}
+	root := t.TempDir()
+	folder := filepath.Join(root, "new project")
+	if err := os.Mkdir(folder, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(root, "file")
+	if err := os.WriteFile(file, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	drop(root)
+	drop(folder)
+	if d := s.Draft(); d.Path != folder || d.Name != "new project" || !tt.HasText(folder) || !tt.HasText(en("project_path_change")) {
+		t.Fatalf("selection did not follow the replacement: %+v, %q", d, tt.Texts())
+	}
+	s.editor.Name = "Custom"
+	for _, paths := range [][]string{{file}, {root, folder}, {filepath.Join(root, "missing")}, {"."}} {
+		drop(paths...)
+		if d := s.Draft(); d.Path != folder || d.Name != "Custom" {
+			t.Fatalf("invalid drop %q changed draft: %+v", paths, d)
+		}
+	}
+	drop(root)
+	if d := s.Draft(); d.Path != root || d.Name != "Custom" {
+		t.Fatalf("replacement lost the edited name: %+v", d)
+	}
+	tt.ClickAt(card.Bounds.X+card.Bounds.W-8, y)
+	tt.Frame()
+	if !s.Picker.Showing() {
+		t.Fatal("clicking the edge of the selected card did not open the picker")
+	}
+}
+
+func TestProjectEditorDirectoryDropGuards(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		open func(*State)
+	}{
+		{"remote", func(s *State) { s.OpenEditorAtHost("remote") }},
+		{"unknown", func(s *State) { s.OpenEditorAtHost("gone") }},
+		{"clone", (*State).OpenCloneEditor},
+		{"pending", func(s *State) { s.OpenEditor(nil); s.editor.Pending = true }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := New(preview.Load(), preview.Big)
+			tc.open(s)
+			tt := renderEditorDialog(t, s)
+			browse, ok := tt.AccessByRole(ui.RoleButton, i18n.In("en", "directory_title"))
+			if !ok || tt.DropFiles(browse.Bounds.X+8, browse.Bounds.Y+8, t.TempDir()) {
+				t.Fatalf("expected a picker without system drops: %+v", browse)
+			}
+			tt.Frame()
+			if d := s.Draft(); d.Path != "" || d.Name != "" {
+				t.Fatalf("local path reached another target: %+v", d)
+			}
+		})
+	}
+}
+
 func TestProjectEditorCloneGating(t *testing.T) {
 	cloneLabel := i18n.In("en", "project_clone")
 	repoLabel := i18n.In("en", "project_repository")
@@ -283,4 +368,35 @@ func TestProjectEditorCloneGating(t *testing.T) {
 			t.Fatalf("clone UI still visible after switching to non-clone host: %q", tester.Texts())
 		}
 	})
+}
+
+func TestProjectEditorDuplicateHostNames(t *testing.T) {
+	data := &viewmodel.Data{Workspace: &viewmodel.Workspace{Hosts: []viewmodel.Host{
+		{ID: "local", Name: "local_host_name", Local: true},
+		{ID: "01234567abcd", Name: "debian"},
+		{ID: "98765432dcba", Name: "debian"},
+	}}}
+	s := New(data, "")
+	s.Actions = &Actions{}
+	s.HostConnection = func(id string) (bool, bool) { return id != "01234567abcd", true }
+	s.OpenEditor(nil)
+	tt := renderEditorDialog(t, s)
+	trigger, ok := tt.AccessByRole(ui.RoleMenuButton, i18n.In("en", "project_host"))
+	if !ok {
+		t.Fatal(tt.Texts())
+	}
+	tt.ClickAt(trigger.Bounds.X+trigger.Bounds.W/2, trigger.Bounds.Y+trigger.Bounds.H/2)
+	tt.Frame()
+	if item, ok := tt.AccessByRole(ui.RoleMenuItem, "debian (01234567)  Offline"); !ok || !item.Disabled {
+		t.Fatalf("offline duplicate was selectable: %q", tt.Texts())
+	}
+	if err := tt.Click("debian (98765432)"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	data.Hosts[2].Name = "Build lab"
+	tt.Frame()
+	if d := s.Draft(); d.host != "98765432dcba" || d.Host != "Build lab" {
+		t.Fatalf("selected host after rename: %+v", d)
+	}
 }

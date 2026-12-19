@@ -2,6 +2,8 @@ package sidebar
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -12,6 +14,7 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/picker"
 	"github.com/sailry/sailry-harness/internal/desktop/preview"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
+	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
@@ -83,12 +86,20 @@ func (s *State) hostCanClone(id string) bool {
 	return false
 }
 
+func (s *State) hostOffline(id string) bool {
+	if s.HostConnection == nil {
+		return false
+	}
+	connected, known := s.HostConnection(id)
+	return known && !connected
+}
+
 func (s *State) firstCloneHost() (string, bool) {
 	if s.Data == nil {
 		return "", false
 	}
 	for _, h := range s.Data.Hosts {
-		if h.CanClone {
+		if h.CanClone && (h.Local || !s.hostOffline(h.ID)) {
 			return h.ID, true
 		}
 	}
@@ -112,7 +123,7 @@ func (s *State) OpenCloneEditor() {
 	if preferred == "" && s.Data != nil && len(s.Data.Hosts) > 0 {
 		preferred = s.Data.Hosts[0].ID
 	}
-	if preferred != "" && s.hostCanClone(preferred) {
+	if preferred != "" && s.hostCanClone(preferred) && !s.hostOffline(preferred) {
 		s.editor.host = preferred
 		s.editor.Clone, s.editor.mode = 1, 1
 		return
@@ -153,6 +164,11 @@ func (e *Editor) suggestName() {
 		e.Name = name
 	}
 	e.suggest, e.source = name, source
+}
+
+func (e *Editor) selectDirectory(path string) {
+	e.Path = path
+	e.suggestName()
 }
 
 func (e *Editor) cloning() bool { return e.Clone == 1 && e.Project == nil }
@@ -218,19 +234,30 @@ func (s *State) editorDialog(c *ui.Context) {
 		return
 	}
 	p := theme.Of(c)
-	hosts := make([]string, len(s.Data.Hosts))
-	hostIDs := make([]string, len(s.Data.Hosts))
-	for i, h := range s.Data.Hosts {
-		hosts[i], hostIDs[i] = s.hostLabel(c, h), h.ID
-		if e.host == "" && i == 0 {
-			e.host = h.ID
-		}
-		if e.host == h.ID {
-			e.Host = hosts[i]
-		}
-	}
 	if e.Project != nil {
 		e.host = e.Project.Host
+	}
+	hosts := make([]kit.SelectOption, len(s.Data.Hosts))
+	counts := viewmodel.HostNameCounts{}
+	for i, h := range s.Data.Hosts {
+		name := s.hostLabel(c, h)
+		hosts[i] = kit.SelectOption{Value: h.ID, Label: name, Disabled: !h.Local && s.hostOffline(h.ID)}
+		counts[name]++
+	}
+	// If the selected peer disappeared, keep the draft bound to it.
+	offline := e.host != "" && !s.HideHosts
+	for i := range hosts {
+		h := &hosts[i]
+		h.Label = counts.Label(h.Label, h.Value)
+		if h.Disabled {
+			h.Label += "  " + i18n.T(c, "resource_offline")
+		}
+		if e.host == "" && i == 0 {
+			e.host = h.Value
+		}
+		if e.host == h.Value {
+			e.Host, offline = h.Label, h.Disabled
+		}
 	}
 	canClone := e.Project == nil && s.hostCanClone(e.host)
 	if !canClone && (e.Clone != 0 || e.mode != 0 || e.Repo != "" || e.Branch != "") {
@@ -276,7 +303,7 @@ func (s *State) editorDialog(c *ui.Context) {
 			if !s.HideHosts {
 				kit.Field(c, "host", i18n.T(c, "project_host"), "", func() {
 					before := e.host
-					b, _ := kit.Select(c.Key("select"), "project-host", i18n.T(c, "project_host"), &e.host, hosts, e.Project != nil || e.Pending, hostIDs)
+					b, _ := kit.SelectField(c.Key("select"), "project-host", &e.host, kit.SelectProps{Label: i18n.T(c, "project_host"), Options: hosts, Disabled: e.Project != nil || e.Pending})
 					b.FillWidth()
 					if e.host != before {
 						// A path belongs to the host it was chosen on.
@@ -311,6 +338,15 @@ func (s *State) editorDialog(c *ui.Context) {
 				}
 			}
 			kit.Field(c, "path", label, hint, func() {
+				// Only a new project on this device can use a path from the OS.
+				if e.Project == nil && !e.cloning() {
+					for _, h := range s.Data.Hosts {
+						if h.ID == e.host && h.Local {
+							s.projectDirectoryCard(c, e.Pending || offline)
+							return
+						}
+					}
+				}
 				// Browse is the field's trailing control, inside its frame, as
 				// the appearance is the name's leading one.
 				box := ui.Row(c.Key("box")).Height(32).PaddingStart(10).PaddingEnd(2).Gap(4).Radius(p.Radius).Border(1, p.Input).AlignItems(ui.Center)
@@ -322,7 +358,7 @@ func (s *State) editorDialog(c *ui.Context) {
 						PlaceholderColor(p.HeadingInk()).Label(label).Disabled(e.Pending)
 					// The demo browses the sample catalog, as the preview does.
 					kit.IconButton(c.Key("browse"), icons.FolderOpen, i18n.T(c, "directory_title"), 28, false).
-						Disabled(e.Pending).OnClick(func() { s.browse(c, false) })
+						Disabled(e.Pending || offline).OnClick(func() { s.browse(c, false) })
 				})
 			})
 		})
@@ -336,9 +372,57 @@ func (s *State) editorDialog(c *ui.Context) {
 				saveKey = "settings_save"
 			}
 			save := i18n.T(c, saveKey)
-			kit.PrimaryBusy(c.Key("save"), save, false, e.Pending).OnClick(func() { s.submit(c) })
+			kit.PrimaryBusy(c.Key("save"), save, offline, e.Pending).OnClick(func() { s.submit(c) })
 		})
 	}).Width(560).Label(title)
+}
+
+func (s *State) projectDirectoryCard(c *ui.Context, disabled bool) {
+	e, p := &s.editor, theme.Of(c)
+	card := ui.ButtonBase(c.Key("browse")).FillWidth().Height(76).Padding(12).Gap(8).Center().
+		Radius(p.RadiusLg).Border(1, kit.DashedBorder(p)).BorderStyle(ui.BorderDashed).Disabled(disabled)
+	over := !disabled && card.FileDragOver()
+	if !disabled {
+		card.Cursor(ui.CursorPointer).OnClick(func() { s.browse(c, false) })
+		if card.Hovered() || over {
+			card.Background(p.Hover)
+		}
+		if card.FocusWithin() || over {
+			card.Border(1, p.Ring)
+		}
+		if paths := card.DroppedFiles(); len(paths) > 0 {
+			if !singleLocalDirectory(paths) {
+				kit.Toast(c, kit.Failed, i18n.T(c, "project_path_invalid_drop"))
+			} else {
+				e.selectDirectory(paths[0])
+			}
+		}
+	}
+	label, prompt := i18n.T(c, "directory_title"), i18n.T(c, "project_path_drop")
+	if e.Path != "" {
+		label = i18n.T(c, "project_path_change")
+		prompt = label
+		card.Description(e.Path)
+		kit.Tooltip(c, card, e.Path)
+	}
+	if over {
+		prompt = i18n.T(c, "project_path_release")
+	}
+	card.Label(label).Children(func() {
+		ui.Icon(c, icons.FolderOpen).FontSize(20).TextColor(p.MutedForeground).Shrink(0)
+		if e.Path != "" && !over {
+			ui.Text(c, e.Path).FontSize(kit.RowFont).SingleLine().Ellipsis("…").Grow(1).Shrink(1).MinWidth(0)
+		}
+		ui.Text(c, prompt).FontSize(kit.RowFont).TextColor(p.MutedForeground)
+	})
+}
+
+func singleLocalDirectory(paths []string) bool {
+	if len(paths) != 1 || !filepath.IsAbs(paths[0]) {
+		return false
+	}
+	info, err := os.Stat(paths[0])
+	return err == nil && info.IsDir()
 }
 
 // submit checks the draft and saves it. The preview checks the name, the
@@ -479,8 +563,7 @@ func (s *State) browse(c *ui.Context, register bool) {
 			if !current() || len(paths) != 1 {
 				return false
 			}
-			e.Path = paths[0]
-			e.suggestName()
+			e.selectDirectory(paths[0])
 			if !register {
 				return true
 			}

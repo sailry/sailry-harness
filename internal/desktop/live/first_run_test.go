@@ -822,11 +822,13 @@ func firstRunProjects(t *testing.T, r *Runtime, tester *ui.Tester, zh func(strin
 	if draft := r.App.Sidebar.Draft(); draft.Icon != "terminal" || draft.Color != "blue" || !draft.Open {
 		t.Fatalf("the draft's appearance is %q %q", draft.Icon, draft.Color)
 	}
-	field(zh("project_path"))
-	tester.Type(root)
+	card, ok := tester.AccessByRole(ui.RoleButton, zh("directory_title"))
+	if !ok || !tester.DropFiles(card.Bounds.X+8, card.Bounds.Y+8, root) {
+		t.Fatal("the local project card did not accept a directory")
+	}
 	settle()
 	before := count("browse_files")
-	press(zh("directory_title"))
+	press(zh("project_path_change"))
 	settle()
 	if count("browse_files") == before || !r.App.Sidebar.Picker.Showing() {
 		t.Fatal("the folder button did not browse the Node")

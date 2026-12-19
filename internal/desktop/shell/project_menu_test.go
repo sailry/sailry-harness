@@ -501,9 +501,7 @@ func TestProjectMenu(t *testing.T) {
 		if !a.Sidebar.Draft().Open {
 			t.Fatal("Add project opened no editor")
 		}
-		clickField(t, tt, en("project_path"))
-		tt.Type("~/Work/demo-tool")
-		tt.Frame()
+		pickSampleProjectFolder(t, a, tt, "demo-tool")
 		last(t, tt, en("settings_save"))
 		if len(a.Data.Projects) != projects+1 || a.Data.Projects[projects].Name != "demo-tool" {
 			t.Fatalf("the editor added %d projects", len(a.Data.Projects)-projects)

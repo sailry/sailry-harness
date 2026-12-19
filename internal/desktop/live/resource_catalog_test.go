@@ -40,6 +40,41 @@ func TestResourceDirectoryProjectsBeforeRemoteClient(t *testing.T) {
 	if shown := resourceSidebar(source, snapshot, false, preferences.Default()).Projects[0]; shown.Name != "Newer project" || !shown.Offline {
 		t.Fatalf("offline catalog replaced a newer complete snapshot: %#v", shown)
 	}
+	if shown := resourceSidebar(source, snapshot, true, preferences.Default()).Projects[0]; shown.Offline || shown.Name != "Newer project" {
+		t.Fatalf("stale directory outage masked a connected newer snapshot: %#v", shown)
+	}
+}
+
+func TestResourceDirectoryFaultDoesNotLockConfirmedProjects(t *testing.T) {
+	node := protocol.NodeID{2}
+	live := protocol.Project{ID: protocol.ProjectID{3}, Name: "test-hy", Path: "/test-hy"}
+	cached := protocol.Project{ID: protocol.ProjectID{4}, Name: "runtime", Path: "/runtime"}
+	snapshot := protocol.Snapshot{Node: node, Cursor: 9, Projects: []protocol.Project{live}}
+	for _, code := range []protocol.ErrorCode{protocol.ErrorCodeNotConfigured, protocol.ErrorCodeUnavailable, protocol.ErrorCodeBusy} {
+		for _, rev := range []uint64{9, 10} {
+			source := protocol.ResourceSource{Node: node, Revision: rev, Projects: []protocol.Project{live, cached}, Fault: &protocol.Fault{Code: code}}
+			for _, connected := range []bool{false, true} {
+				data := resourceSidebar(source, snapshot, connected, preferences.Default())
+				if len(data.Projects) != 2 {
+					t.Fatal("lost a project while another resource was unavailable")
+				}
+				for _, p := range data.Projects {
+					wantOnline := connected && p.ID == live.ID.String()
+					if p.Offline == wantOnline || p.Host != node.String() {
+						t.Fatalf("fault %s, revision %d, connected %t: %+v", code, rev, connected, p)
+					}
+				}
+			}
+			for _, code := range []protocol.ErrorCode{protocol.ErrorCodePermissionDenied, protocol.ErrorCodeExpired, protocol.ErrorCodeNotFound} {
+				source.Fault.Code = code
+				for _, p := range resourceSidebar(source, snapshot, true, preferences.Default()).Projects {
+					if !p.Offline {
+						t.Fatal("a connection overrode a restricted resource")
+					}
+				}
+			}
+		}
+	}
 }
 
 func TestResourceDirectoryReconnectKeepsDraftAndResourceIdentity(t *testing.T) {
@@ -237,5 +272,25 @@ func TestProjectOverviewReentryRefreshesUnobservedRepository(t *testing.T) {
 	settle()
 	if r.workspace.projects[worktreeID] != workspace || workspaceString(workspace.status.Branch) != "changed-externally" || inspections != 2 {
 		t.Fatal("reentering the overview reused stale Git state")
+	}
+}
+
+func TestSavedProjectWaitsForItsOwnHost(t *testing.T) {
+	local, online, offline := protocol.NodeID{1}, protocol.NodeID{2}, protocol.NodeID{3}
+	id := protocol.ProjectID{4}.String()
+	controller := client.New(&conversationTestTransport{snapshot: protocol.Snapshot{Node: local}})
+	t.Cleanup(func() { _ = controller.Close() })
+	data := Sidebar(protocol.Snapshot{Node: local}, preferences.Default())
+	data.Projects = []*viewmodel.Project{{ID: id, Name: "Demo", Host: offline.String(), Offline: true}}
+	target := shell.ResourceTarget{Node: online.String(), Project: id}
+	r := &Runtime{controller: controller, App: shell.NewLiveWithAssembly(data, testassembly.Full()), savedProject: target}
+	r.openSavedProject()
+	if r.savedProject != target || r.App.Host == offline.String() {
+		t.Fatal("opened the offline copy before the intended host updated")
+	}
+	data.Projects = append(data.Projects, &viewmodel.Project{ID: id, Name: "Demo", Host: online.String()})
+	r.openSavedProject()
+	if node, project, shown := r.App.ProjectOwner(); !shown || node != online.String() || project != id || r.savedProject.Project != "" {
+		t.Fatalf("opened %q on %q, shown=%v", project, node, shown)
 	}
 }
