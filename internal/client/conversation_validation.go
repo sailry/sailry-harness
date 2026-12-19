@@ -174,6 +174,25 @@ func validateConversationAnswer(spec protocol.ConversationQuestionSpec, a protoc
 	return nil
 }
 
+func validChildTransition(previous, next protocol.ConversationRun, keep bool) bool {
+	if activeConversationRun(previous.Status) {
+		return keep || previous.Status != "stopping" || next.Status != "running"
+	}
+	if keep {
+		// A late history page can predate the live terminal state.
+		if activeConversationRun(next.Status) {
+			return true
+		}
+		previous, next = next, previous
+	}
+	// Stopping an unstarted child records cancellation first. Settlement
+	// supplies only the finish time; all other terminal fields are frozen.
+	if previous.Status == protocol.ConversationStatusCancelled && previous.StartedMs == nil && previous.FinishedMs == nil {
+		previous.FinishedMs = next.FinishedMs
+	}
+	return reflect.DeepEqual(previous, next)
+}
+
 func mergeConversationChild(page *protocol.ConversationPage, c protocol.ConversationChild, keep bool) error {
 	parent := slices.IndexFunc(page.Runs, func(r protocol.ConversationRun) bool { return r.Turn == c.Origin.Turn })
 	if parent < 0 {
@@ -223,7 +242,7 @@ func mergeConversationChild(page *protocol.ConversationPage, c protocol.Conversa
 			}
 			continue
 		}
-		if !reflect.DeepEqual(previous.Origin, c.Origin) || !reflect.DeepEqual(previous.Name, c.Name) || !sameRun(previous.Run, c.Run) || !activeConversationRun(previous.Run.Status) && !activeConversationRun(c.Run.Status) && !reflect.DeepEqual(previous.Run, c.Run) || !keep && (!activeConversationRun(previous.Run.Status) && !reflect.DeepEqual(previous.Run, c.Run) || previous.Run.Status == "stopping" && c.Run.Status == "running") {
+		if !reflect.DeepEqual(previous.Origin, c.Origin) || !reflect.DeepEqual(previous.Name, c.Name) || !sameRun(previous.Run, c.Run) || !validChildTransition(previous.Run, c.Run, keep) {
 			return fault(protocol.ErrorCodeInvalidRequest, "child identity or terminal state changed")
 		}
 		if !keep {

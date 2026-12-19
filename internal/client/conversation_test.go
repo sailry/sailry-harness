@@ -525,6 +525,88 @@ func TestConversationChildFrameOutsideLoadedHistory(t *testing.T) {
 	}
 }
 
+func TestConversationChildQueuedCancellation(t *testing.T) {
+	t.Parallel()
+	s := conversationFixture()
+	parent := s.Page.Runs[0].Turn
+	s.Page.Entries = append(s.Page.Entries, protocol.ConversationEntry{ID: "spawn", Turn: parent, Sequence: 2, Author: "assistant",
+		Parts: []protocol.ConversationPart{{Kind: "tool_call", Data: protocol.ConversationPartToolCallPayload{Name: "spawn_agent", Summary: &protocol.ToolDetailSummary{}}}}})
+	child := protocol.ConversationChild{
+		Run:    protocol.ConversationRun{Session: protocol.SessionID{2}, Turn: protocol.TurnID{2}, Sequence: 2, Revision: 1, Kind: "task", Status: "queued"},
+		Origin: protocol.Delegation{Session: s.Page.Session, Turn: parent, Entry: "spawn"},
+	}
+	s.Page.Children = []protocol.ConversationChild{child}
+	p := NewConversationProjection(s.Node, s.Page.Session, 1)
+	if got, err := p.Apply(1, protocol.Update{Kind: "conversation_snapshot", Data: s}); got != Applied || err != nil {
+		t.Fatalf("snapshot: %v, %v", got, err)
+	}
+	apply := func(c protocol.ConversationChild, accept bool) {
+		t.Helper()
+		before := p.Snapshot()
+		got, err := p.Apply(1, conversationFrame(*p.snapshot, "child", c))
+		if !accept {
+			if err == nil || got != Ignored || !reflect.DeepEqual(before, p.Snapshot()) {
+				t.Fatalf("invalid child update was not rejected atomically: %v, %v", got, err)
+			}
+			return
+		}
+		if err != nil || got != Applied || p.snapshot.Sequence != before.Sequence+1 || !reflect.DeepEqual(p.snapshot.Page.Children[0], c) {
+			t.Fatalf("child update %s (finished=%t): %v, %v", c.Run.Status, c.Run.FinishedMs != nil, got, err)
+		}
+	}
+	// Stop records cancellation before the claim pass closes the queued run.
+	child.Run.Status = "cancelled"
+	apply(child, true)
+	pending := p.Snapshot().Page
+	child.Run.FinishedMs = new(int64(42))
+	bad := child
+	bad.Run.Status = "running"
+	apply(bad, false)
+	bad = child
+	bad.Run.StartedMs = new(int64(40))
+	apply(bad, false)
+	bad = child
+	bad.Run.Sequence++
+	apply(bad, false)
+	bad = child
+	bad.Run.Session = protocol.SessionID{3}
+	apply(bad, false)
+	apply(child, true)
+	apply(child, true)
+	if err := mergeConversationPage(&p.snapshot.Page, pending, true, nil); err != nil || !reflect.DeepEqual(p.snapshot.Page.Children[0], child) {
+		t.Fatalf("stale page overwrote the settled cancellation: %v", err)
+	}
+	older := pending
+	if err := mergeConversationPage(&older, p.Snapshot().Page, false, nil); err != nil || !reflect.DeepEqual(older.Children[0], child) {
+		t.Fatalf("newer page did not settle cancellation: %v", err)
+	}
+	apply(pending.Children[0], false)
+	bad = child
+	bad.Run.FinishedMs = new(int64(43))
+	apply(bad, false)
+	bad = child
+	bad.Run.Status = "completed"
+	apply(bad, false)
+	if got, err := p.Apply(1, conversationFrame(*p.snapshot, "run", s.Page.Runs[0])); err != nil || got != Applied {
+		t.Fatalf("parent feed did not continue: %v, %v", got, err)
+	}
+}
+
+func TestChildFinishTimeIsFrozenOutsideQueuedCancellation(t *testing.T) {
+	t.Parallel()
+	for _, run := range []protocol.ConversationRun{
+		{Status: "cancelled", StartedMs: new(int64(1))},
+		{Status: "completed"},
+		{Status: "failed"},
+	} {
+		next := run
+		next.FinishedMs = new(int64(2))
+		if validChildTransition(run, next, false) || validChildTransition(next, run, true) {
+			t.Fatalf("accepted finish time change for %s", run.Status)
+		}
+	}
+}
+
 func TestConversationChildSettlesDuringPagination(t *testing.T) {
 	t.Parallel()
 	for _, status := range []protocol.ConversationStatus{"completed", "failed", "cancelled"} {
