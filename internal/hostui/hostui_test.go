@@ -15,6 +15,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/client"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
+	"github.com/sailry/sailry-harness/internal/desktop/uitest"
 	"github.com/sailry/sailry-harness/internal/identity"
 	"github.com/sailry/sailry-harness/internal/link"
 	"github.com/sailry/sailry-harness/internal/node"
@@ -135,8 +136,11 @@ func TestPermissionGuideWindowUI(t *testing.T) {
 	}
 	model.Items[0].Granted = true
 
-	tt := ui.NewTester(func(c *ui.Context) { RenderPermissionGuide(c, model) }, 720, 740)
-	tt.SetLocale("zh-CN")
+	pc := &PermissionController{model: *model}
+	tt := uitest.New(pc.mount, 720, 740, 1, "zh-CN", ui.TesterOptions{})
+	if closer, ok := any(tt).(interface{ Close() }); ok {
+		t.Cleanup(closer.Close)
+	}
 	tt.Frame()
 
 	for _, expected := range []string{
@@ -170,8 +174,9 @@ func TestPermissionGuideWindowUI(t *testing.T) {
 
 	// Simulate closed-loop live permission grant completion across dark & light modes.
 	tt.SetDark(true)
-	model.Items[1].Granted = true
-	model.Items[2].Granted = true
+	pc.model.Items[1].Granted = true
+	pc.model.Items[2].Granted = true
+	pc.invalidate()
 	tt.Frame()
 
 	for _, expected := range []string{
@@ -264,8 +269,11 @@ func TestShareWindowUI(t *testing.T) {
 		OnRefreshCode:    func() { refreshed = true },
 	}
 
-	tt := ui.NewTester(func(c *ui.Context) { RenderShareWindow(c, model) }, 680, 660)
-	tt.SetLocale("zh-CN")
+	sc := &ShareController{model: *model}
+	tt := uitest.New(sc.mount, 680, 660, 1, "zh-CN", ui.TesterOptions{})
+	if closer, ok := any(tt).(interface{ Close() }); ok {
+		t.Cleanup(closer.Close)
+	}
 	tt.Frame()
 
 	for _, expected := range []string{
@@ -310,8 +318,9 @@ func TestShareWindowUI(t *testing.T) {
 
 	// Switch to custom relay input view and paired state in dark mode.
 	tt.SetDark(true)
-	model.SelectedNodeID = "custom"
-	model.StateKind = "paired"
+	sc.model.SelectedNodeID = "custom"
+	sc.model.StateKind = "paired"
+	sc.invalidate()
 	tt.Frame()
 	if !tt.HasText("应用节点") || !tt.HasText("配对成功，设备已加入托盘主机列表") {
 		t.Fatal("Share Window missing custom node apply button or paired confirmation")
