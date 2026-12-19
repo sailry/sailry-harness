@@ -1,0 +1,200 @@
+//go:build mygo1
+
+package composer
+
+import (
+	"fmt"
+	"image"
+	"testing"
+
+	"github.com/egoist/mygo/ui"
+	"github.com/sailry/sailry-harness/internal/desktop/conversation"
+	"github.com/sailry/sailry-harness/internal/desktop/i18n"
+	"github.com/sailry/sailry-harness/internal/desktop/theme"
+	"github.com/sailry/sailry-harness/internal/desktop/uitest"
+)
+
+func TestOverviewDetailNavigation(t *testing.T) {
+	bitmap := ui.NewBitmap(image.NewRGBA(image.Rect(0, 0, 64, 48)))
+	defer bitmap.ReleasePixels()
+	var opened string
+	img := func(name string) OverviewAsset {
+		return OverviewAsset{ID: name, Name: "images/" + name, Picture: true, Thumbnail: &conversation.Image{Source: bitmap}}
+	}
+	o := &Overview{
+		Session:   true,
+		Output:    []OverviewAsset{img("one.png"), {ID: "readme", Name: "README.md"}, img("two.png")},
+		Sources:   []OverviewAsset{img("src.png"), img("other.png")},
+		OpenAsset: func(id string) { opened = id },
+	}
+	s := OverviewState{Docked: true, disclosures: map[string]*ui.Signal[bool]{"sources": ui.NewSignal(true)}}
+	tt := uitest.Fast(func(c *ui.Context) { theme.Apply(c, "", theme.Dark); OverviewPanel(c, &s, o) }, 358, 760, "en")
+	click := func(label string) {
+		t.Helper()
+		if err := tt.Click(label); err != nil {
+			t.Fatal(err)
+		}
+		tt.Frame()
+	}
+	check := func(id, index string) {
+		t.Helper()
+		if s.detailID != id || !tt.HasText(index) || !tt.HasText(id) {
+			t.Fatalf("want %s %s: got %q %q", id, index, s.detailID, tt.Texts())
+		}
+	}
+	back := i18n.In("en", "chat_assets_back")
+	click("images/one.png")
+	check("one.png", "1 / 2")
+	if opened != "" || !tt.Focused(back) || tt.HasText("README.md") || !s.hasGroups || !s.anyOpen {
+		t.Fatalf("unexpected detail state: opened=%q back=%v texts=%v", opened, tt.Focused(back), tt.Texts())
+	}
+	tt.Key(0, ui.KeyLeft)
+	tt.Frame()
+	check("two.png", "2 / 2")
+	tt.Key(0, ui.KeyRight)
+	tt.Frame()
+	check("one.png", "1 / 2")
+	click(i18n.In("en", "chat_image_next"))
+	check("two.png", "2 / 2")
+	click(i18n.In("en", "chat_image_previous"))
+	check("one.png", "1 / 2")
+	click("images/two.png")
+	check("two.png", "2 / 2")
+	click(i18n.In("en", "chat_image_preview"))
+	if opened != "two.png" {
+		t.Fatalf("full viewer opened %q", opened)
+	}
+	tt.Key(0, ui.KeyEscape)
+	tt.Frame()
+	if !tt.Focused("images/one.png") || tt.HasText(back) {
+		t.Fatalf("Escape lost original focus %v", tt.Texts())
+	}
+	click("README.md")
+	if opened != "readme" || tt.HasText(back) {
+		t.Fatalf("ordinary file opened %q", opened)
+	}
+	click("images/src.png")
+	check("src.png", "1 / 2")
+	click(i18n.In("en", "chat_image_next"))
+	check("other.png", "2 / 2")
+	click(back)
+	if !tt.Focused("images/src.png") {
+		t.Fatal("back lost source focus")
+	}
+	click("images/src.png")
+	s.foldCommand = new(false)
+	s.Refresh()
+	tt.Frame()
+	if s.detailID != "" || tt.HasText(back) || s.anyOpen {
+		t.Fatalf("fold left detail active: %v", tt.Texts())
+	}
+}
+
+func TestOverviewDetailVisibilityAndScroll(t *testing.T) {
+	if galleryColumns(316) != 3 || galleryColumns(970) != 8 {
+		t.Fatal("pane border changed the number of columns")
+	}
+	s := OverviewState{Docked: true, all: map[string]bool{"output": true}}
+	reads := map[string]int{}
+	o := &Overview{Session: true, ResolveThumbnail: func(id string) *conversation.Image {
+		reads[id]++
+		return &conversation.Image{ID: id}
+	}}
+	for i := range 40 {
+		id := fmt.Sprintf("%d.png", i)
+		o.Output = append(o.Output, OverviewAsset{ID: id, Name: id, Picture: true})
+	}
+	tt := uitest.Fast(func(c *ui.Context) { theme.Apply(c, "", theme.Light); OverviewPanel(c, &s, o) }, 358, 550, "en")
+	clear(reads)
+	s.scroll.ScrollTo(0, 530)
+	tt.Frame()
+	tt.Frame()
+	original := s.scroll.Y()
+	a := o.Output[18]
+	clear(reads)
+	if err := tt.Click(a.Name); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	tt.Frame()
+	if original <= 0 || s.detailID != a.ID || reads[a.ID] == 0 || reads["39.png"] != 0 || len(reads) > 8 {
+		t.Fatalf("scroll=%v detail=%q reads=%v", original, s.detailID, reads)
+	}
+	clear(reads)
+	s.detailScroll.ScrollTo(0, s.detailScroll.MaxY())
+	tt.Frame()
+	tt.Frame()
+	if reads["39.png"] == 0 || reads["0.png"] != 0 || reads[a.ID] != 0 {
+		t.Fatalf("offscreen tiles retained: %v", reads)
+	}
+	// A background inventory update must not remount the detail or jump to
+	// the selected item while the user is browsing other thumbnails.
+	detailY := s.detailScroll.Y()
+	prior := o.Output
+	o.Output = append([]OverviewAsset{{ID: "new", Name: "new.png", Picture: true}}, prior...)
+	s.Refresh()
+	tt.Frame()
+	tt.Frame()
+	if detailY <= 0 || s.detailScroll.Y() != detailY || s.detailID != a.ID || !tt.HasText("20 / 41") {
+		t.Fatalf("inventory update lost selection or scroll: id=%q scroll=%v want %v", s.detailID, s.detailScroll.Y(), detailY)
+	}
+	o.Output = prior
+	s.Refresh()
+	tt.Frame()
+	tt.Key(0, ui.KeyEscape)
+	tt.Frame()
+	tt.Frame()
+	if s.scroll.Y() != original || !tt.Focused(a.Name) {
+		t.Fatalf("restored scroll=%v, want %v, focused=%v", s.scroll.Y(), original, tt.Focused(a.Name))
+	}
+	s.openDetail(o, a, false)
+	tt.Frame()
+	o.Output = o.Output[:4]
+	s.Refresh()
+	tt.Frame()
+	if s.detailID != "" || tt.HasText(i18n.In("en", "chat_assets_back")) {
+		t.Fatal("removed image kept its detail open")
+	}
+}
+
+func TestOverviewDetailRestoresNarrowGalleryEnd(t *testing.T) {
+	s := OverviewState{Docked: true, all: map[string]bool{"output": true}}
+	o := &Overview{Session: true, ResolveThumbnail: func(id string) *conversation.Image { return &conversation.Image{ID: id} }}
+	for i := range 40 {
+		id := fmt.Sprintf("%d.png", i)
+		o.Output = append(o.Output, OverviewAsset{ID: id, Name: id, Picture: true})
+	}
+	tt := uitest.Fast(func(c *ui.Context) { theme.Apply(c, "", theme.Light); OverviewPanel(c, &s, o) }, 310, 530, "en")
+	tt.Frame()
+	s.scroll.ScrollTo(0, s.scroll.MaxY())
+	tt.Frame()
+	tt.Frame()
+	original := s.scroll.Y()
+	if err := tt.Click("39.png"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if err := tt.Click(i18n.In("en", "chat_assets_back")); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	tt.Frame()
+	if original <= 0 || s.scroll.Y() != original || !tt.Focused("39.png") {
+		t.Fatalf("restored narrow gallery scroll=%v, want %v, focused=%v", s.scroll.Y(), original, tt.Focused("39.png"))
+	}
+}
+
+func TestOverviewDetailWithoutThumbnailOpensOriginal(t *testing.T) {
+	var s OverviewState
+	var opened string
+	o := &Overview{OpenAsset: func(id string) { opened = id }}
+	for _, a := range []OverviewAsset{
+		{ID: "unavailable", Picture: true},
+		{ID: "missing", Picture: true, Thumbnail: &conversation.Image{Missing: true}},
+	} {
+		s.openDetail(o, a, false)
+		if s.detailID != "" || opened != a.ID {
+			t.Fatalf("unavailable image %q: detail=%q opened=%q", a.ID, s.detailID, opened)
+		}
+	}
+}

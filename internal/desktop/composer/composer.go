@@ -1,3 +1,5 @@
+//go:build !mygo1
+
 // Package composer is the message composer under the transcript: the queue
 // strip, the attachment chips, the draft with its inline reference chips and
 // the @ and / pickers, the toolbar (attach, mode, permission, the model chip

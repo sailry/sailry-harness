@@ -1,3 +1,5 @@
+//go:build !mygo1
+
 package composer_test
 
 import (

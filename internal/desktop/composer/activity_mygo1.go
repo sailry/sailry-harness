@@ -1,0 +1,631 @@
+//go:build mygo1
+
+package composer
+
+import (
+	"fmt"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+	"github.com/sailry/sailry-harness/internal/desktop/conversation"
+	"github.com/sailry/sailry-harness/internal/desktop/i18n"
+	"github.com/sailry/sailry-harness/internal/desktop/icons"
+	"github.com/sailry/sailry-harness/internal/desktop/kit"
+	"github.com/sailry/sailry-harness/internal/desktop/theme"
+)
+
+// This file holds the composer's activity strip: one row over the composer of
+// capsules, left to right the worktree's Git changes, the plugins' Status
+// badges, the task progress, the background commands and their services, the
+// running subagents, then, right-aligned, the approvals and the question
+// (interactions.go). An empty strip still takes a row, so the composer never
+// moves.
+
+// Activity is what runs around the conversation, from the backend.
+type Activity struct {
+	// Changes is the worktree's Git changes, nil outside a repository.
+	Changes *Changes
+	// Badges are the plugins' Status-slot contributions, in their order.
+	Badges        []StatusBadge
+	ResourceBadge *StatusBadge
+	// Progress is the running turn's task progress, nil for none.
+	Progress []conversation.Step
+	// Commands are the session's background commands.
+	Commands []Command
+	// Children are the session's running subagents.
+	Children []conversation.Child
+	// Connected keeps Host controls available while the transport is up.
+	Connected bool
+	// Unsynced pauses conversation animations without disabling Host actions.
+	Unsynced bool
+}
+
+// Changes are the totals of the worktree's Git status and its files
+// changed last.
+type Changes struct {
+	Added, Removed, Files int
+	Recent                []ChangedFile // the files changed last, newest first, at most RecentChanges
+}
+
+// ActivityCallbacks adds labels for host-owned worktree identities.
+type ActivityCallbacks struct {
+	ChildElapsed func(string, time.Time) string
+	// StopChild stops that subagent only; ChildBusy is true while the stop
+	// is in flight. Without StopChild the rows carry no Stop.
+	StopChild func(string)
+	ChildBusy func(string) bool
+	// StopChildren stops every running subagent of the conversation; Stop
+	// calls it once the reply has ended.
+	StopChildren    func()
+	CommandState    func() (bool, bool)
+	CommandError    func(string) bool
+	CommandBusy     func(string) bool
+	ServiceLabel    func(int) string
+	ServiceBusy     func(int) bool
+	WorktreeLabel   func(string) string
+	Worktree        func(*ui.Context, string)
+	WorktreeEnabled func() bool
+}
+
+// RecentChanges is how many changed files the Git badge lists.
+const RecentChanges = 10
+
+// ChangedFile is a file of the worktree's Git status.
+type ChangedFile struct {
+	Path           string
+	Status         string // M, A, D
+	Added, Removed int
+}
+
+// Text is a plugin's label: its English and its translations by locale.
+type Text struct {
+	Label   string
+	Locales map[string]string
+}
+
+func (t Text) in(c *ui.Context) string {
+	if s, ok := t.Locales[i18n.Match(c.Locale())]; ok {
+		return s
+	}
+	return t.Label
+}
+
+// Segment is a part of a badge's label in a tone (plugin ui SegmentTone:
+// Neutral is muted, Info the accent).
+type Segment struct {
+	Text Text
+	Tone kit.Tone
+}
+
+// Detail is a line of a badge's tooltip, "label: value".
+type Detail struct {
+	Label Text
+	Value string
+}
+
+// StatusBadge is a plugin's Status-slot control: a capsule of its icon and
+// segments, or its label without them, the details as its tooltip. A popover
+// badge opens its Panel.
+type StatusBadge struct {
+	ID       string // package/contribution
+	Label    Text
+	Icon     *ui.SVG // nil: Settings2
+	Segment  []Segment
+	Details  []Detail
+	Panel    *Panel // nil for a button
+	Activate func()
+}
+
+// Panel is a plugin's status popover in the StatusList form: its body, or
+// Empty without one, and its buttons at the end.
+type Panel struct {
+	Body, Empty Text
+	Buttons     []PanelButton
+}
+
+// PanelButton is a button of a plugin's panel; Ghost for the quiet one.
+type PanelButton struct {
+	ID    string
+	Label Text
+	Ghost bool
+}
+
+// CommandStatus is a background command's state.
+type CommandStatus int
+
+const (
+	CommandRunning CommandStatus = iota
+	CommandStopping
+)
+
+// Command is a background command (sailry_protocol process::Info).
+type Command struct {
+	ID, Command string
+	Started     time.Time
+	Status      CommandStatus
+	Output      string // its last output, shown when the row opens
+	Ports       []int  // the services it listens on
+}
+
+// activity is the State's part for the strip: which popovers are open.
+type activity struct {
+	progress, commands, services, children bool
+	badges                                 map[string]*bool
+	command                                string // the command row open
+}
+
+// activity builds the strip: min_h_7, px_4, gap_2, inset from the surface
+// as the prompts above it are.
+func (s *State) activity(c *ui.Context, ctx *Context, actions Actions) {
+	ui.Row().Style(style.Width(style.Fill), style.MinHeight(28), style.Padding(0, 16, 0, 16), style.Gap(8), style.Wrap(true), style.Align(style.Center)).Children(func() {
+		// Scroll activity in the space left by the pinned interaction controls.
+		capsuleRow(c).Style(style.Grow(1), style.Basis(0), style.Height(28), style.Align(style.Center)).Children(func() {
+			ui.Dynamic(func() {
+				s.observe(ActivityPart)
+				a := ctx.Activity
+				if a.ResourceBadge != nil {
+					s.badge(c, *a.ResourceBadge, actions)
+				}
+				for _, b := range a.Badges {
+					s.badge(c, b, actions)
+				}
+				s.progress(c, a.Progress, a.Connected && !a.Unsynced)
+				s.commandActivity(c, a, actions)
+				if !ctx.Readonly {
+					s.subagents(c, a, actions)
+				}
+			})
+		})
+		ui.Dynamic(func() { s.observe(ActivityPart); s.draftRecovery(c, ctx) })
+		ui.Dynamic(func() {
+			s.observe(InteractionPart)
+			a := ctx.Activity
+			in := ctx.Interactions
+			s.offer(in.Approvals, in.Question)
+			if len(in.Approvals) > 0 {
+				s.approvals(c, in.Approvals, actions)
+			} else {
+				s.in.approvals = false
+			}
+			s.questionReceipts(c, in.QuestionReceipts)
+			if in.Question != nil {
+				s.ask(c, in.Question, actions)
+			} else if a.Connected && !a.Unsynced && s.in.asked != "" {
+				s.in.question, s.in.asked, s.in.text = false, "", ""
+				s.in.choices, s.in.fields = nil, nil
+			}
+		})
+	})
+}
+
+// tone is a segment's color.
+func tone(p *theme.Palette, t kit.Tone) style.Color {
+	switch t {
+	case kit.Info:
+		return p.Primary
+	case kit.Positive:
+		return p.Success
+	case kit.Caution:
+		return p.Warning
+	case kit.Negative:
+		return p.Danger
+	}
+	return p.MutedForeground
+}
+
+// badge is a plugin's Status capsule; a popover one opens its panel above
+// it at its start (Anchor::BottomLeft, bottom_2).
+func (s *State) badge(c *ui.Context, b StatusBadge, actions Actions) {
+	p := theme.Of(c)
+	if s.act.badges == nil {
+		s.act.badges = map[string]*bool{}
+	}
+	open := s.act.badges[b.ID]
+	if open == nil {
+		open = new(bool)
+		s.act.badges[b.ID] = open
+	}
+	if b.Activate == nil && s.statusCallbacks != nil && s.statusCallbacks.Open != nil {
+		*open = s.statusCallbacks.Open(b.ID)
+	}
+	icon := b.Icon
+	if icon == nil {
+		icon = icons.Settings2
+	}
+	label := b.Label.in(c)
+	trigger := chip(c, label, *open, func() {
+		ui.Icon(icon).Style(style.FontSize(14))
+		ui.Row().Style(style.Gap(8)).Children(func() {
+			for _, sg := range b.Segment {
+				chipText(c, sg.Text.in(c)).Style(style.TextColor(tone(p, sg.Tone)))
+			}
+			if len(b.Segment) == 0 {
+				chipText(c, label)
+			}
+		})
+	})
+	if b.Activate == nil && s.statusCallbacks != nil && s.statusCallbacks.Enabled != nil {
+		trigger.Disabled(!*open && !s.statusCallbacks.Enabled(b.ID))
+	}
+	var tip []string
+	for _, d := range b.Details {
+		line := d.Label.in(c)
+		if d.Value != "" {
+			line += ": " + d.Value
+		}
+		tip = append(tip, line)
+	}
+	kit.Tooltip(c, trigger, strings.Join(tip, "\n"))
+	if b.Panel == nil {
+		if b.Activate != nil {
+			trigger.OnClick(b.Activate)
+			return
+		}
+		trigger.OnClick(func() { actions.Badge(b.ID, "") })
+		return
+	}
+	shown := ui.NewSignal(*open)
+	trigger.HasPopup(ui.PopupDialog).Expanded(shown).OnClick(func() {
+		next := !shown.Peek()
+		if s.statusCallbacks == nil || s.statusCallbacks.SetOpen == nil || s.statusCallbacks.SetOpen(b.ID, next) {
+			*open = next
+			shown.Set(next)
+		}
+	})
+	ui.Watch(shown.Get, func(on, _ bool) {
+		if *open != on && s.statusCallbacks != nil && s.statusCallbacks.SetOpen != nil {
+			s.statusCallbacks.SetOpen(b.ID, on)
+		}
+		*open = on
+	})
+	pn := b.Panel
+	activityPanel(c, trigger, shown, 320, 12, func() {
+		if s.statusCallbacks != nil && s.statusCallbacks.Render != nil && s.statusCallbacks.Render(c, b.ID) {
+			return
+		}
+		if body := pn.Body.in(c); body != "" {
+			ui.Text(body).Style(style.FontSize(kit.RowFont), style.TextColor(p.Foreground)).Selectable()
+		} else {
+			ui.Text(pn.Empty.in(c)).Style(style.FontSize(kit.RowFont), style.TextColor(p.MutedForeground))
+		}
+		if len(pn.Buttons) > 0 {
+			ui.Row().Style(style.Gap(8), style.Padding(8, 0, 0, 0), style.Justify(style.End)).Children(func() {
+				for _, x := range pn.Buttons {
+					text := x.Label.in(c)
+					var bt ui.Element
+					if x.Ghost {
+						bt = kit.Ghost(c, text, false).Style(style.Padding(0, 8)).Children(func() { ui.Text(text).Style(style.FontSize(kit.RowFont)) })
+					} else {
+						bt = kit.Secondary(c, text)
+					}
+					bt.Style(style.Height(24)).OnClick(func() { actions.Badge(b.ID, x.ID) })
+				}
+			})
+		}
+	})
+}
+
+// progress is the running turn's task capsule, while steps remain: its
+// done/total and a popover of the steps.
+func (s *State) progress(c *ui.Context, steps []conversation.Step, animated bool) {
+	done := 0
+	for _, st := range steps {
+		if st.State == conversation.StepCompleted || st.State == conversation.StepSkipped {
+			done++
+		}
+	}
+	if done >= len(steps) {
+		s.act.progress = false
+		return
+	}
+	label := i18n.T(c, "composer_todo_count", "completed", done, "total", len(steps))
+	trigger := chip(c, i18n.T(c, "task_progress"), s.act.progress, func() {
+		ui.Icon(icons.Tasks).Style(style.FontSize(14))
+		chipText(c, label)
+	}).HasPopup(ui.PopupDialog)
+	open := activityToggle(trigger, &s.act.progress)
+	activityPanel(c, trigger, open, 320, 12, func() {
+		ui.ScrollView().Style(style.MaxHeight(320), style.PaddingStart(8)).Children(func() { conversation.Steps(c, steps, animated) })
+	})
+}
+
+// working is a capsule whose icon is the loader (kit.Loader), the icon's
+// size and in the chip's muted color, while the session is connected.
+func working(c *ui.Context, icon *ui.SVG, label string, running, open bool) ui.Element {
+	name := label
+	if running {
+		name += ": " + i18n.T(c, "chat_running")
+	}
+	return chip(c, name, open, func() {
+		if running {
+			kit.Loader(c, chipIcon)
+		} else {
+			ui.Icon(icon).Style(style.FontSize(chipIcon))
+		}
+		chipText(c, label)
+	}).HasPopup(ui.PopupDialog)
+}
+
+// chipIcon is the size of a chip's icon, and of the busy mark in its place.
+const chipIcon = 14
+
+// count is one item has its own key.
+func count(c *ui.Context, one, many string, n int) string {
+	if n == 1 {
+		return i18n.T(c, one)
+	}
+	return i18n.T(c, many, "count", n)
+}
+
+// commandActivity is the running commands' capsule and popover, then the
+// capsule of the ports they listen on.
+func (s *State) commandActivity(c *ui.Context, a Activity, actions Actions) {
+	connected, unavailable := a.Connected, false
+	if s.ActivityCallbacks != nil && s.ActivityCallbacks.CommandState != nil {
+		connected, unavailable = s.ActivityCallbacks.CommandState()
+	}
+	var running []Command
+	for _, cmd := range a.Commands {
+		if cmd.Status == CommandRunning || cmd.Status == CommandStopping {
+			running = append(running, cmd)
+		}
+	}
+	if len(running) == 0 {
+		s.act.commands, s.act.services = false, false
+		return
+	}
+	label := count(c, "background_one", "background_count", len(running))
+	trigger := working(c, icons.Terminal, label, connected, s.act.commands)
+	open := activityToggle(trigger, &s.act.commands)
+	activityPanel(c, trigger, open, 400, 8, func() {
+
+		if unavailable {
+			ui.Text(i18n.T(c, "background_unavailable")).Style(style.FontSize(kit.RowFont), style.TextColor(theme.Of(c).MutedForeground))
+		}
+		ui.ScrollView().Style(style.MaxHeight(320), style.Gap(4)).Children(func() {
+			expanded := ui.NewSignal(s.act.command)
+			for _, cmd := range running {
+				ui.Dynamic(func() { expanded.Get(); s.commandRow(c, cmd, connected, actions, expanded) })
+			}
+		})
+	})
+	s.services(c, running, connected, actions)
+}
+
+// service is a port a running command listens on.
+type service struct {
+	port    int
+	command string
+}
+
+// serviceList is the ports the running commands listen on, each once, in
+// the commands' order, with the first command serving it on one line.
+func serviceList(running []Command) []service {
+	var list []service
+	seen := map[int]bool{}
+	for _, cmd := range running {
+		for _, port := range cmd.Ports {
+			if !seen[port] {
+				seen[port] = true
+				list = append(list, service{port, strings.Join(strings.Fields(cmd.Command), " ")})
+			}
+		}
+	}
+	return list
+}
+
+// serviceState is a port's shown label (with its local listener once
+// forwarded) and whether its forward is being opened.
+func (s *State) serviceState(port int) (string, bool) {
+	label, busy := strconv.Itoa(port), false
+	if s.ActivityCallbacks != nil {
+		if s.ActivityCallbacks.ServiceLabel != nil {
+			label = s.ActivityCallbacks.ServiceLabel(port)
+		}
+		if s.ActivityCallbacks.ServiceBusy != nil {
+			busy = s.ActivityCallbacks.ServiceBusy(port)
+		}
+	}
+	return label, busy
+}
+
+// A single port opens directly. Multiple ports share one activity chip
+// and the same anchored, scrollable list layout as background commands.
+func (s *State) services(c *ui.Context, running []Command, connected bool, actions Actions) {
+	list := serviceList(running)
+	if len(list) < 2 {
+		s.act.services = false
+		if len(list) == 1 {
+			s.serviceButton(c, list[0], connected, actions, nil)
+		}
+		return
+	}
+	label := i18n.T(c, "port_count", "count", len(list))
+	trigger := working(c, icons.Globe, label, false, s.act.services)
+	open := activityToggle(trigger, &s.act.services)
+	activityPanel(c, trigger, open, 208, 8, func() {
+		ui.ScrollView().Style(style.MaxHeight(320), style.Gap(4)).Children(func() {
+			for _, item := range list {
+				s.serviceButton(c, item, connected, actions, open)
+			}
+		})
+	})
+}
+
+// serviceKey names one of this composer's port elements.
+func (s *State) serviceKey(name string) string {
+	return fmt.Sprintf("composer-%p-%s", s, name)
+}
+
+// serviceButton keeps the direct chip and each list row on the same
+// forward, busy state and accessible command description.
+func (s *State) serviceButton(c *ui.Context, item service, connected bool, actions Actions, open *ui.Signal[bool]) {
+	label, busy := s.serviceState(item.port)
+	name := i18n.T(c, "port_mappings") + ": " + strconv.Itoa(item.port)
+	key := s.serviceKey("service-" + strconv.Itoa(item.port))
+	content := func() {
+		if busy {
+			kit.Loader(c, chipIcon)
+		} else {
+			ui.Icon(icons.Globe).Style(style.FontSize(chipIcon))
+		}
+		chipText(c, label)
+	}
+	var button ui.Element
+	if open != nil {
+		button = kit.Ghost(c, name, false).Key(key).Style(style.Width(style.Fill)).Style(style.Height(26), style.Padding(0, 8), style.Gap(8), style.Justify(style.Start)).Children(content)
+	} else {
+		button = chipLook(c, ui.ButtonBase().Key(key).Label(name), false, content).Style(style.Padding(0, 7))
+	}
+	button.Disabled(!connected || busy).Description(item.command).OnClick(func() {
+		if open != nil {
+			open.Set(false)
+		}
+		actions.OpenService(item.port)
+	})
+}
+
+// commandRow is the status icon, the command (a click shows its output), the
+// time it has run and Stop, a chevron until the row is hovered.
+func (s *State) commandRow(c *ui.Context, cmd Command, connected bool, actions Actions, expanded *ui.Signal[string]) {
+	p := theme.Of(c)
+	open := s.act.command == cmd.ID
+	status := i18n.T(c, "chat_running")
+	if cmd.Status == CommandStopping {
+		status = i18n.T(c, "chat_stopping")
+	}
+	ui.Column().Children(func() {
+		row := ui.Row().Style(style.Height(24), style.Gap(8), style.Align(style.Center))
+		hovered := ui.NewSignal(false)
+		row.OnHover(hovered.Set)
+		row.Children(func() {
+			kit.Tooltip(c, ui.Icon(icons.Terminal).Style(style.FontSize(14), style.NoShrink(true), style.TextColor(p.MutedForeground)), status)
+			text := strings.Join(strings.Fields(cmd.Command), " ")
+			ui.ButtonBase().Label(text).Style(style.Grow(1), style.Shrink(1), style.MinWidth(0), style.Height(24), style.Justify(style.Start), style.Cursor(style.CursorPointer)).Children(func() {
+				ui.Text(text).Style(style.FontSize(kit.RowFont), style.SingleLine(true), style.TextColor(p.MutedForeground))
+			}).OnClick(func() {
+				if open {
+					s.act.command = ""
+				} else {
+					s.act.command = cmd.ID
+				}
+				expanded.Set(s.act.command)
+			})
+			clock := activityClock(c)
+			ui.Text(func() string { return conversation.Elapsed(clock.Get().Sub(cmd.Started)) }).Style(style.FontSize(kit.CaptionFont), style.NoShrink(true), style.TextColor(p.MutedForeground))
+			ui.Dynamic(func() {
+				icon := icons.ChevronRight
+				switch {
+				case hovered.Get():
+					icon = icons.Square
+				case open:
+					icon = icons.ChevronDown
+				}
+				kit.IconButton(c, icon, i18n.T(c, "background_end"), 24, false).
+					Disabled(!connected || cmd.Status == CommandStopping || s.ActivityCallbacks != nil && s.ActivityCallbacks.CommandBusy != nil && s.ActivityCallbacks.CommandBusy(cmd.ID)).OnClick(func() { actions.StopCommand(cmd.ID) })
+			})
+		})
+		if open && s.ActivityCallbacks != nil && s.ActivityCallbacks.CommandError != nil && s.ActivityCallbacks.CommandError(cmd.ID) {
+			ui.Text(i18n.T(c, "background_unavailable")).Style(style.FontSize(kit.RowFont), style.TextColor(p.MutedForeground))
+		} else if open && cmd.Output != "" {
+			ui.ScrollView().Style(style.MaxHeight(160), style.Margin(6, 0, 4, 0), style.Padding(8, 12), style.Radius(p.Radius), style.Background(p.Background)).Children(func() {
+				ui.Text(cmd.Output).Style(style.Font("monospace"), style.FontSize(kit.CaptionFont), style.LineHeight(18.0/12), style.TextColor(p.MutedForeground)).Selectable()
+
+			})
+		}
+	})
+}
+
+// subagents is the running subagents' capsule and its picker, a row each
+// opening its session.
+func (s *State) subagents(c *ui.Context, a Activity, actions Actions) {
+	if len(a.Children) == 0 {
+		s.act.children = false
+		return
+	}
+	label := count(c, "composer_subagent_one", "composer_subagent_count", len(a.Children))
+	running := false
+	for _, child := range a.Children {
+		running = running || !child.Unsynced && child.Status.Active()
+	}
+	live := a.Connected && !a.Unsynced
+	trigger := working(c, icons.Bot, label, live && running, s.act.children)
+	open := activityToggle(trigger, &s.act.children)
+	activityPanel(c, trigger, open, 360, 8, func() {
+
+		ui.ScrollView().Style(style.MaxHeight(6*28), style.Gap(2)).Children(func() {
+			for _, k := range a.Children {
+				name := k.Title
+				if name == "" {
+					name = i18n.T(c, "chat_child")
+				}
+				stop := s.ActivityCallbacks != nil && s.ActivityCallbacks.StopChild != nil && (k.Status == conversation.ChildRunning || k.Status == conversation.ChildStopping)
+				if stop {
+					ui.Row().Style(style.Gap(2), style.Align(style.Center)).Children(func() {
+						s.subagentRow(c, k, name, live, actions, open).Style(style.Grow(1), style.Shrink(1), style.MinWidth(0))
+						busy := k.Status == conversation.ChildStopping || s.ActivityCallbacks.ChildBusy != nil && s.ActivityCallbacks.ChildBusy(k.ID)
+						kit.IconButton(c, icons.Square, i18n.T(c, "subagent_stop"), 24, false).
+							Disabled(!a.Connected || busy).OnClick(func() { s.ActivityCallbacks.StopChild(k.ID) })
+					})
+					continue
+				}
+				s.subagentRow(c, k, name, live, actions, open).Style(style.Width(style.Fill))
+			}
+		})
+	})
+}
+
+// subagentRow is a subagent's identicon, title and running time; a click opens
+// its session.
+func (s *State) subagentRow(c *ui.Context, k conversation.Child, name string, live bool, actions Actions, open *ui.Signal[bool]) ui.Element {
+	row := kit.Ghost(c, name, false).Style(style.Height(26), style.Padding(0, 8), style.Gap(8), style.Justify(style.Start)).
+		Children(func() {
+			kit.ChildAvatarState(c, k.ID, k.Avatar, 16, live && !k.Unsynced && k.Status.Active())
+			ui.Text(name).Style(style.FontSize(kit.RowFont), style.SingleLine(true), style.Grow(1), style.Shrink(1), style.MinWidth(0), style.TextColor(theme.Of(c).MutedForeground))
+			if live && !k.Unsynced && s.ActivityCallbacks != nil && s.ActivityCallbacks.ChildElapsed != nil {
+				clock := activityClock(c)
+				elapsed := ui.NewMemo(func() string { return s.ActivityCallbacks.ChildElapsed(k.ID, clock.Get()) })
+				ui.Show(func() bool { return elapsed.Get() != "" }, func() {
+					ui.Text(elapsed).Style(style.FontSize(kit.CaptionFont), style.NoShrink(true), style.TextColor(theme.Of(c).MutedForeground))
+				})
+			}
+		}).OnClick(func() {
+		open.Set(false)
+		actions.OpenChild(k.ID)
+	})
+	status := "chat_running"
+	if k.Status == conversation.ChildQueued {
+		status = "turn_queued"
+	} else if k.Status == conversation.ChildStopping {
+		status = "chat_stopping"
+	}
+	kit.Tooltip(c, row, i18n.T(c, status))
+	return row
+}
+
+// A mounted panel owns the timer, never the window or the draft.
+func activityClock(c *ui.Context) *ui.Signal[time.Time] {
+	now := ui.NewSignal(c.Now())
+	var tick func()
+	var cancel func()
+	tick = func() { now.Set(c.Now()); cancel = c.After(time.Second, tick) }
+	cancel = c.After(time.Second, tick)
+	ui.OnCleanup(func() { cancel() })
+	return now
+}
+
+func activityToggle(trigger ui.Element, state *bool) *ui.Signal[bool] {
+	open := ui.NewSignal(*state)
+	trigger.Expanded(open).OnClick(func() { open.Set(!open.Peek()) })
+	ui.Watch(open.Get, func(on, _ bool) { *state = on })
+	return open
+}
+
+func activityPanel(c *ui.Context, trigger ui.Element, open *ui.Signal[bool], width, pad float32, body func()) {
+	kit.Popover(c, trigger, open, func(panel ui.Element) {
+		panel.Style(style.Width(width+2*pad), style.Padding(pad), style.Gap(0)).Children(body)
+	}, ui.Placement{Side: ui.SideTop, Align: style.Start, Offset: 8})
+}
