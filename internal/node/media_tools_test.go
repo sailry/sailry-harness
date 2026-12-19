@@ -179,6 +179,10 @@ func TestMediaTools(t *testing.T) {
 	movie := append([]byte{0, 0, 0, 24}, []byte("ftypmp42 fixture video")...)
 	var mu sync.Mutex
 	requests := map[string][]map[string]any{}
+	const batchSize = 5
+	batchReady := make(chan struct{})
+	releaseBatch := sync.OnceFunc(func() { close(batchReady) })
+	batchStarted := 0
 	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 		body, _ := io.ReadAll(request.Body)
 		var input map[string]any
@@ -220,6 +224,22 @@ func TestMediaTools(t *testing.T) {
 		case "/v1/videos/video_2/content":
 			_, _ = writer.Write(movie)
 		case "/v1/images/generations":
+			if input["prompt"] == "A batch" {
+				mu.Lock()
+				batchStarted++
+				if batchStarted == batchSize {
+					releaseBatch()
+				}
+				mu.Unlock()
+				select {
+				case <-batchReady:
+				case <-time.After(5 * time.Second):
+					t.Error("independent image requests did not overlap")
+					releaseBatch()
+					http.Error(writer, "batch timeout", http.StatusRequestTimeout)
+					return
+				}
+			}
 			writer.Header().Set("Content-Type", "application/json")
 			_ = json.NewEncoder(writer).Encode(map[string]any{"data": []any{map[string]any{"b64_json": base64.StdEncoding.EncodeToString(picture.Bytes())}}, "usage": map[string]any{"input_tokens": 7, "output_tokens": 5, "total_tokens": 12}})
 		case "/v1/audio/speech":
@@ -271,6 +291,14 @@ func TestMediaTools(t *testing.T) {
 		{discover},
 		{{"one", tool("generate_image"), `{"prompt":"A twin","file_name":"twin.png"}`}, {"two", tool("generate_image"), `{"prompt":"A twin","file_name":"twin.png"}`}},
 	}}
+	batch := &mediaScript{results: map[string]string{}, steps: [][][3]string{{discover}, {}}}
+	for i := range batchSize {
+		args := fmt.Sprintf(`{"prompt":"A batch","file_name":"batch-%d.png"}`, i)
+		if i == batchSize-1 {
+			args = `{"prompt":"A batch"}`
+		}
+		batch.steps[1] = append(batch.steps[1], [3]string{fmt.Sprintf("batch-%d", i), tool("generate_image"), args})
+	}
 	eyes := &mediaEyes{}
 	var bound []string
 	environment := process.NewEnvironment([]string{"PATH=/usr/bin:/bin"})
@@ -294,6 +322,8 @@ func TestMediaTools(t *testing.T) {
 				return asker, nil
 			case "filmer":
 				return filmer, nil
+			case "batch":
+				return batch, nil
 			case "twin":
 				return twin, nil
 			case "eyes":
@@ -394,7 +424,7 @@ func TestMediaTools(t *testing.T) {
 	provider.ID, provider.Name, provider.Enabled = protocol.NewProviderID(), "Media fixture", true
 	provider.Api, provider.Authentication, provider.Endpoint, provider.DefaultModel = protocol.ConversationModelApiChatCompletions, protocol.AuthenticationApiKey, server.URL+"/v1", "plain"
 	provider.BillingRateBps = new(uint32(15_000))
-	for _, id := range []string{"plain", "planner", "bare", "asker", "filmer", "twin", "eyes", "painter", "voice", "extension"} {
+	for _, id := range []string{"plain", "planner", "bare", "asker", "filmer", "twin", "eyes", "painter", "voice", "extension", "batch"} {
 		entry := protocol.DefaultConversationModel()
 		entry.ID, entry.Context, entry.Output, entry.Tools, entry.CustomCapabilities = id, 32000, 8000, true, true
 		switch id {
@@ -484,6 +514,41 @@ func TestMediaTools(t *testing.T) {
 		return session, history
 	}
 
+	checkPresentations := func(t *testing.T, history protocol.ConversationHistory, want int) {
+		t.Helper()
+		shown := 0
+		for _, entry := range history.Page.Entries {
+			body, err := json.Marshal(entry)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var walk func(any)
+			walk = func(value any) {
+				switch value := value.(type) {
+				case map[string]any:
+					if images, ok := value["images"].([]any); ok && value["name"] == tool("generate_image") {
+						shown += len(images)
+					}
+					for _, child := range value {
+						walk(child)
+					}
+				case []any:
+					for _, child := range value {
+						walk(child)
+					}
+				}
+			}
+			var projected any
+			if err := json.Unmarshal(body, &projected); err != nil {
+				t.Fatal(err)
+			}
+			walk(projected)
+		}
+		if shown != want {
+			t.Fatalf("generated image presentations = %d, want %d", shown, want)
+		}
+	}
+
 	var session protocol.Session
 	t.Run("turn generates and inspects an image", func(t *testing.T) {
 		if err := node.profile.Store.Node.Write(t.Context(), func(db *sql.Conn) error {
@@ -540,38 +605,7 @@ func TestMediaTools(t *testing.T) {
 		if !slices.Equal(images, []string{"image/png", "image/png"}) || !slices.Contains(models, "eyes") || slices.Contains(models, "painter") {
 			t.Fatalf("vision model received %v; chat bindings %v", images, models)
 		}
-		// The generated image is recorded with its tool result for display.
-		shown := 0
-		for _, entry := range history.Page.Entries {
-			body, err := json.Marshal(entry)
-			if err != nil {
-				t.Fatal(err)
-			}
-			var walk func(any)
-			walk = func(value any) {
-				switch value := value.(type) {
-				case map[string]any:
-					if images, ok := value["images"].([]any); ok && value["name"] == tool("generate_image") {
-						shown += len(images)
-					}
-					for _, child := range value {
-						walk(child)
-					}
-				case []any:
-					for _, child := range value {
-						walk(child)
-					}
-				}
-			}
-			var projected any
-			if err := json.Unmarshal(body, &projected); err != nil {
-				t.Fatal(err)
-			}
-			walk(projected)
-		}
-		if shown != 1 {
-			t.Fatalf("generated image presentations = %d", shown)
-		}
+		checkPresentations(t, history, 1)
 		// Usage names the provider and model that actually ran.
 		query := protocol.DefaultUsageQuery()
 		query.StartMs, query.EndMs, query.Dimension = time.Now().Add(-time.Hour).UnixMilli(), time.Now().Add(time.Hour).UnixMilli(), protocol.UsageDimensionModel
@@ -648,6 +682,45 @@ func TestMediaTools(t *testing.T) {
 		}
 		if prompts != 1 || len(seen("/v1/images/generations")) != before+2 {
 			t.Fatalf("two generations asked %d times and reached the provider %d times", prompts, len(seen("/v1/images/generations"))-before)
+		}
+	})
+
+	t.Run("independent images overlap after approval", func(t *testing.T) {
+		before := len(seen("/v1/images/generations"))
+		priorPrompts := prompts
+		session, history := run(t, "batch", protocol.WorkModeCode, "approve_session")
+		checkPresentations(t, history, batchSize)
+		query := protocol.DefaultUsageQuery()
+		query.StartMs, query.EndMs, query.Dimension = time.Now().Add(-time.Hour).UnixMilli(), time.Now().Add(time.Hour).UnixMilli(), protocol.UsageDimensionModel
+		counted := 0
+		for _, item := range commandFixture(t, node, protocol.Command{Kind: "read_usage", Data: query}).Data.(protocol.UsageReport).Requests.Items {
+			if item.Session == session.ID && item.Model == "painter" {
+				if item.Tokens.Input != 7 || item.Tokens.Output != 5 {
+					t.Fatalf("incorrect image usage: %+v", item)
+				}
+				counted++
+			}
+		}
+		if counted != batchSize {
+			t.Fatalf("batch usage records = %d, want %d", counted, batchSize)
+		}
+		if prompts-priorPrompts != 1 || len(seen("/v1/images/generations")) != before+batchSize {
+			t.Fatalf("batch approvals = %d, requests = %d", prompts-priorPrompts, len(seen("/v1/images/generations"))-before)
+		}
+		batch.mu.Lock()
+		defer batch.mu.Unlock()
+		paths := map[string]bool{}
+		for _, call := range batch.steps[1] {
+			var result struct {
+				Path string `json:"path"`
+			}
+			if json.Unmarshal([]byte(batch.results[call[0]]), &result) != nil || paths[result.Path] || !strings.HasPrefix(result.Path, "assets/generated/") {
+				t.Fatalf("bad image result: %s", batch.results[call[0]])
+			}
+			paths[result.Path] = true
+			if data, err := os.ReadFile(filepath.Join(root, result.Path)); err != nil || !bytes.Equal(data, picture.Bytes()) {
+				t.Fatalf("image %s: %v", result.Path, err)
+			}
 		}
 	})
 

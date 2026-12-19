@@ -135,7 +135,7 @@ type mediaCall struct {
 
 // mediaAction checks the arguments and returns the action the approval
 // names. Generated files are saved under assets/generated.
-func mediaAction(kind protocol.MediaKind, arguments json.RawMessage) (protocol.MediaAction, error) {
+func mediaAction(kind protocol.MediaKind, arguments json.RawMessage, defaultID protocol.RequestID) (protocol.MediaAction, error) {
 	var input mediaArguments
 	decoder := json.NewDecoder(bytes.NewReader(arguments))
 	decoder.DisallowUnknownFields()
@@ -174,7 +174,7 @@ func mediaAction(kind protocol.MediaKind, arguments json.RawMessage) (protocol.M
 	if kind == protocol.MediaKindVideo {
 		extension = ".mp4"
 	}
-	name := protocol.NewRequestID().String() + extension
+	name := defaultID.String() + extension
 	if input.FileName != nil {
 		name = *input.FileName
 	}
@@ -210,8 +210,34 @@ func (node *Node) mediaTool(inv *store.AgentInvocation, spec operations.MediaSpe
 		ReadOnly: spec.ReadOnly, Concurrent: spec.Concurrent, Deferred: true, Approval: !spec.ReadOnly,
 		Binding: &store.ApprovalBinding{Tool: spec.Name, Operation: &operation}}
 	tool.ReleasePrepared = releasePrepared(&mu, calls)
+	outputID := func(string) protocol.RequestID { return protocol.NewRequestID() }
+	if kind == protocol.MediaKindImage && route.aiRevision == nil {
+		// Keep the same default file name through scheduling and approval.
+		ids := make(map[string]protocol.RequestID)
+		outputID = func(id string) protocol.RequestID {
+			mu.Lock()
+			defer mu.Unlock()
+			if _, ok := ids[id]; !ok {
+				ids[id] = protocol.NewRequestID()
+			}
+			return ids[id]
+		}
+		tool.ReleasePrepared = func(call canonical.ToolRequest) {
+			mu.Lock()
+			defer mu.Unlock()
+			delete(ids, call.ID)
+			delete(calls, call.ID)
+		}
+		tool.FilePaths = func(call canonical.ToolRequest) []string {
+			action, err := mediaAction(kind, call.Arguments, outputID(call.ID))
+			if err != nil {
+				return nil
+			}
+			return []string{workspaceFileKey(inv.Worktree.Path, action.Data.(*protocol.MediaActionImagePayload).Path)}
+		}
+	}
 	tool.Prepare = func(_ context.Context, call canonical.ToolRequest) error {
-		action, err := mediaAction(kind, call.Arguments)
+		action, err := mediaAction(kind, call.Arguments, outputID(call.ID))
 		if err != nil {
 			return err
 		}
@@ -621,6 +647,7 @@ func (node *Node) generateMedia(ctx context.Context, inv *store.AgentInvocation,
 		}
 		result.Attachments = []canonical.Attachment{{Asset: canonical.AssetRef{Digest: digest, Mime: output.MediaType, Size: uint64(len(output.Data))}}}
 	}
+	node.notifyProjectOutput(ctx, inv, []string{target})
 	return result, nil
 }
 

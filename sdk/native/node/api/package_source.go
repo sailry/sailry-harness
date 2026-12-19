@@ -12,6 +12,8 @@ type (
 	WorkSourcePluginHost      = moduleapi.WorkSourcePluginHost
 	TurnCompletionEvent       = moduleapi.TurnCompletionEvent
 	TurnCompletionObserver    = moduleapi.TurnCompletionObserver
+	ProjectOutputEvent        = moduleapi.ProjectOutputEvent
+	ProjectOutputObserver     = moduleapi.ProjectOutputObserver
 	SessionTranscriptEntry    = moduleapi.SessionTranscriptEntry
 	SessionTranscriptHost     = moduleapi.SessionTranscriptHost
 	SessionArtifactHost       = moduleapi.SessionArtifactHost

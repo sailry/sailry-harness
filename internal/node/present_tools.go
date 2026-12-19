@@ -48,10 +48,13 @@ func (node *Node) presentTools(inv *store.AgentInvocation) ([]engine.Tool, error
 		}
 		content := protocol.ToolContent{Version: 1}
 		presented := make([]map[string]any, 0, len(files))
+		paths := make([]string, 0, len(files))
 		for index := range files {
+			paths = append(paths, files[index].Path)
 			content.Blocks = append(content.Blocks, protocol.ToolContentBlock{Kind: "file", Data: &files[index]})
 			presented = append(presented, map[string]any{"path": files[index].Path, "size": *files[index].Size})
 		}
+		node.notifyProjectOutput(ctx, inv, paths)
 		return engine.ToolResult{Value: map[string]any{"presented": presented, "sailry_content": content}}
 	}
 	return []engine.Tool{tool}, nil

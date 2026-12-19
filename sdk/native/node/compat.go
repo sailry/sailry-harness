@@ -110,6 +110,8 @@ type (
 	WorkSourcePluginHost                  = api.WorkSourcePluginHost
 	TurnCompletionEvent                   = api.TurnCompletionEvent
 	TurnCompletionObserver                = api.TurnCompletionObserver
+	ProjectOutputEvent                    = api.ProjectOutputEvent
+	ProjectOutputObserver                 = api.ProjectOutputObserver
 	SessionTranscriptEntry                = api.SessionTranscriptEntry
 	SessionTranscriptHost                 = api.SessionTranscriptHost
 	SessionArtifactHost                   = api.SessionArtifactHost
