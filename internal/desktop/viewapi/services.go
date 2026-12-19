@@ -29,6 +29,16 @@ type Receipt struct {
 	Fault  *protocol.Fault
 }
 
+// FileImport creates a new project file. Exactly one source is allowed: an
+// absolute path captured from a native picker/drop, or native clipboard data.
+// Path is the requested worktree-relative destination, never a local path.
+type FileImport struct {
+	Worktree protocol.WorktreeID
+	Path     string
+	Source   string
+	Data     []byte
+}
+
 type SourceFile struct {
 	Reader   io.ReadCloser
 	Size     uint64
@@ -609,12 +619,15 @@ type MemorySummary = protocol.MemorySummary
 // Requests and local file paths must come from those native operations, not
 // directly from a template. Persistent operations outlive a template.
 type Services struct {
-	Node      protocol.NodeID
-	Connected func() bool
-	Next      func(context.Context, string) (Change, error)
-	Post      func(func(*ui.Context)) bool
-	Wake      func()
-	Async     func(func()) bool
+	// ProfileDir is the absolute desktop preferences directory for private
+	// native state. Empty for windows without a persistent local profile.
+	ProfileDir string
+	Node       protocol.NodeID
+	Connected  func() bool
+	Next       func(context.Context, string) (Change, error)
+	Post       func(func(*ui.Context)) bool
+	Wake       func()
+	Async      func(func()) bool
 
 	Prepare func(protocol.Command) protocol.Request
 	Execute func(context.Context, protocol.Request) (protocol.Output, error)
@@ -721,6 +734,9 @@ type Services struct {
 	PickSecret      func(context.Context, string) ([]byte, string, error)
 	WriteClipboard  func(string) error
 	Preview         func(string, func(context.Context, uint64, func(uint64, uint64)) ([]byte, error)) error
+	// ImportFile streams to the specified Node without replacing existing files.
+	// Call off the UI thread. A nil error means publication was acknowledged.
+	ImportFile func(context.Context, protocol.NodeID, FileImport) error
 	// File paths are captured by a native picker or drop, not by the template.
 	OpenSource      func(context.Context, string, uint64) (SourceFile, error)
 	OpenDestination func(string) (Destination, error)

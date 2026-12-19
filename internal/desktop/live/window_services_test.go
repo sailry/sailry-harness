@@ -60,6 +60,9 @@ func bindWindowServicesFixture(t *testing.T, node protocol.NodeID, handler link.
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = r.Close() })
+	if !filepath.IsAbs(services.ProfileDir) || services.ProfileDir != filepath.Dir(r.Preferences.Path) {
+		t.Fatal("window lost its private desktop profile directory")
+	}
 	if !services.Connected() {
 		t.Fatal("the native binding is not connected to its window")
 	}

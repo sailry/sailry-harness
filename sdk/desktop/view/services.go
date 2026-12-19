@@ -14,6 +14,7 @@ type (
 	TerminalInfo            = viewapi.TerminalInfo
 	Change                  = viewapi.Change
 	Receipt                 = viewapi.Receipt
+	FileImport              = viewapi.FileImport
 	SourceFile              = viewapi.SourceFile
 	Destination             = viewapi.Destination
 	Terminal                = viewapi.Terminal

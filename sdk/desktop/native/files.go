@@ -12,6 +12,14 @@ const UsagePageFiles = protocol.FeatureUsePageFiles
 
 var FilesIcon = icons.Folder
 
+// FileDrag carries a workspace-relative entry, not a local OS path. A drop
+// target must match the source Node and worktree before using the path.
+type FileDrag struct {
+	Source    *Project
+	Path      string
+	Directory bool
+}
+
 type FileAction = panel.FileAction
 type FileDirectoryHost = panel.FileDirectoryHost
 type FileNode = viewmodel.FileNode

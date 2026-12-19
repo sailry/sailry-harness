@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"maps"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -148,8 +149,11 @@ func (h *windowViewHost) services() view.Services {
 		MountConversation: h.mountConversation,
 		PickFiles:         h.pickFiles, PickFilesOf: h.pickFilesOf, PickFolder: h.pickFolder, PickDestination: h.pickDestination, PickSecret: h.pickSecret,
 		WriteClipboard: h.writeClipboard, Preview: h.preview,
-		OpenSource: h.openSource, OpenDestination: h.openDestination,
+		OpenSource: h.openSource, OpenDestination: h.openDestination, ImportFile: h.importFile,
 		Upload: h.upload, Download: h.download, ReleaseStream: h.releaseStream,
+	}
+	if r.Preferences != nil && filepath.IsAbs(r.Preferences.Path) {
+		services.ProfileDir = filepath.Dir(r.Preferences.Path)
 	}
 	services.OpenConnectorAccount = h.openConnectorAccount
 	h.installTerminalServices(&services)
