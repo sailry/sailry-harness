@@ -482,6 +482,15 @@ func TestAgentManagementTools(t *testing.T) {
 	})
 	t.Run("full permission", func(t *testing.T) {
 		var results map[string]string
+		var preview struct {
+			Output     protocol.ToolOutputOutputReference `json:"output"`
+			Truncated  bool                               `json:"preview_truncated"`
+			Bytes      int                                `json:"bytes"`
+			Head       string                             `json:"head"`
+			HeadBytes  int                                `json:"head_bytes"`
+			Tail       string                             `json:"tail"`
+			TailOffset int                                `json:"tail_offset"`
+		}
 		_, approvals, history := turn(t, protocol.WorkModeCode, protocol.PermissionFull, func(protocol.ConversationApproval) string {
 			t.Fatal("full permission must not ask")
 			return "deny"
@@ -505,7 +514,13 @@ func TestAgentManagementTools(t *testing.T) {
 				}
 			case 3:
 				id, revision := field(t, current, "agent", "id"), field(t, current, "agent", "revision")
+				// Ten calls share a 32 KiB batch, so the OCR list exceeds the 4 KiB per-call budget.
+				if err := json.Unmarshal([]byte(current["ocr-models"]), &preview); err != nil {
+					t.Errorf("decode OCR preview: %v", err)
+				}
+				ref, _ := json.Marshal(preview.Output)
 				return [][3]string{
+					{"ocr-readback", "read_tool_output", `{"output":` + string(ref) + `,"offset":0}`},
 					{"mcp-list", "manage_mcp", `{"action":"list"}`},
 					{"mcp-update", "manage_mcp", `{"action":"update","name":"mcp-fixture","expected_revision":` + field(t, current, "mcp-install", "revision") + `,"clear_credentials":["TOKEN"]}`},
 					{"plugin-remove", "manage_plugins", `{"action":"uninstall","name":"mcp-fixture","expected_revision":1}`},
@@ -562,7 +577,8 @@ func TestAgentManagementTools(t *testing.T) {
 			"skill-uninstall": {"only standalone skill packages can be managed by this tool"},
 			"agents":          {`{"agents":[]}`},
 			"agent":           {`"key":"reviewer"`, `"revision":"1"`},
-			"ocr-models":      {`"models"`},
+			"ocr-models":      {"read_tool_output"},
+			"ocr-readback":    {`"models"`},
 			"ocr-install":     {"local model is not registered"},
 			"ocr-remove":      {"local model is not registered"},
 			"mcp-list":        {`"servers":[`, `"name":"mcp-fixture"`},
@@ -583,6 +599,34 @@ func TestAgentManagementTools(t *testing.T) {
 			"drop":            {`"kind":"roles"`, `"data":[]`},
 			"delete-missing":  {"role does not exist"},
 		})
+		if !preview.Truncated || preview.Bytes <= 4<<10 || len(results["ocr-models"]) > 4<<10 ||
+			preview.Output.Call != "ocr-models" || preview.Output.Revision == "" ||
+			preview.Head == "" || preview.Tail == "" || preview.HeadBytes != len(preview.Head) ||
+			preview.HeadBytes >= preview.TailOffset || preview.TailOffset != preview.Bytes-len(preview.Tail) {
+			t.Fatalf("invalid OCR preview: %.300q", results["ocr-models"])
+		}
+		// read_tool_output renders the original bytes between a range header and a JSON cursor.
+		_, rest, _ := strings.Cut(results["ocr-readback"], "\n")
+		if len(rest) <= preview.Bytes || rest[preview.Bytes] != '\n' {
+			t.Fatalf("expected %d OCR bytes before the readback cursor: %.300q", preview.Bytes, results["ocr-readback"])
+		}
+		original, cursor := rest[:preview.Bytes], rest[preview.Bytes+1:]
+		var footer struct {
+			Output     protocol.ToolOutputOutputReference `json:"output"`
+			NextOffset json.RawMessage                    `json:"next_offset"`
+		}
+		if err := json.Unmarshal([]byte(cursor), &footer); err != nil || footer.Output != preview.Output || string(footer.NextOffset) != "null" {
+			t.Fatalf("invalid OCR readback cursor %.300q: %v", cursor, err)
+		}
+		if !strings.HasPrefix(original, preview.Head) || !strings.HasSuffix(original, preview.Tail) {
+			t.Fatalf("OCR readback did not match the complete %d-byte result: %.300q", preview.Bytes, original)
+		}
+		var listing struct {
+			Models []json.RawMessage `json:"models"`
+		}
+		if err := json.Unmarshal([]byte(original), &listing); err != nil || len(listing.Models) == 0 {
+			t.Fatalf("expected a nonempty OCR model list in %.300q: %v", original, err)
+		}
 		expectCodes(t, history, map[string]protocol.ErrorCode{
 			"skill-uninstall": protocol.ErrorCodePermissionDenied, "ocr-install": protocol.ErrorCodeNotFound,
 			"ocr-remove": protocol.ErrorCodeNotFound, "plugin-remove": protocol.ErrorCodeInvalidRequest,
