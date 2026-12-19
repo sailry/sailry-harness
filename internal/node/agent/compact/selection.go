@@ -21,7 +21,7 @@ type Selection struct {
 // Select keeps recent complete turns within a soft budget of 20% of context,
 // capped at 20,000 tokens. A long turn can split only between complete tool
 // exchanges. The newest exchange stays whole even when it exceeds the budget.
-// keepRecent=false selects all visible history; the caller preserves any
+// keepRecent=false selects all completed history; the caller preserves any
 // unprocessed user input when using that fallback.
 func Select(records []canonical.Record, contextLimit uint64, keepRecent bool) (Selection, bool) {
 	visible := Visible(records)
@@ -41,7 +41,33 @@ func Select(records []canonical.Record, contextLimit uint64, keepRecent bool) (S
 	if start == len(visible) {
 		return Selection{}, false
 	}
+	// Even a full-history fallback must leave an unfinished tool group in
+	// the tail so later results still have their original requests.
+	cuts := []int{start}
+	pending := map[string]int{}
+	for i := start; i < len(visible); i++ {
+		for _, block := range selectionBlocks(visible[i]) {
+			switch value := block.Data.(type) {
+			case *canonical.ToolRequest:
+				if value.Error == nil {
+					pending[value.ID]++
+				}
+			case *canonical.ToolResponse:
+				if pending[value.ID] > 1 {
+					pending[value.ID]--
+				} else {
+					delete(pending, value.ID)
+				}
+			}
+		}
+		if len(pending) == 0 && i+1 < len(visible) && !turnContext(visible[i]) {
+			cuts = append(cuts, i+1)
+		}
+	}
 	cut := len(visible)
+	if !keepRecent && len(pending) != 0 {
+		cut = cuts[len(cuts)-1]
+	}
 	if keepRecent {
 		budget := min(uint64(20000), contextLimit/5)
 		var cache output.Cache
@@ -67,36 +93,16 @@ func Select(records []canonical.Record, contextLimit uint64, keepRecent bool) (S
 			}
 			suffix[i] = suffix[i+1] + size
 		}
-		cuts := []int{start}
-		pending := map[string]bool{}
-		for i := start; i < len(visible); i++ {
-			for _, block := range selectionBlocks(visible[i]) {
-				switch value := block.Data.(type) {
-				case *canonical.ToolRequest:
-					if value.Error == nil {
-						pending[value.ID] = true
-					}
-				case *canonical.ToolResponse:
-					delete(pending, value.ID)
-				}
-			}
-			if len(pending) == 0 && !turnContext(visible[i]) {
-				cuts = append(cuts, i+1)
-			}
-		}
-		if cuts[len(cuts)-1] != len(visible) {
-			cuts = append(cuts, len(visible))
-		}
 		cut = -1
-		for _, candidate := range cuts[:len(cuts)-1] {
+		for _, candidate := range cuts {
 			if !turnContext(visible[candidate]) && kickoff(visible[candidate]) && suffix[candidate] <= budget {
 				cut = candidate
 				break
 			}
 		}
 		if cut < 0 {
-			cut = cuts[len(cuts)-2]
-			for _, candidate := range cuts[:len(cuts)-1] {
+			cut = cuts[len(cuts)-1]
+			for _, candidate := range cuts {
 				if suffix[candidate] <= budget {
 					cut = candidate
 					break

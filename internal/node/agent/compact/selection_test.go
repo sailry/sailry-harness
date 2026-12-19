@@ -69,6 +69,32 @@ func TestSelectKeepsCompleteToolExchanges(t *testing.T) {
 			t.Fatalf("tool exchange was split at length %d: %+v", end, selected)
 		}
 	}
+	// A manual or overflow fallback may absorb complete exchanges, but
+	// must leave the whole parallel group until its final result arrives.
+	partial := records[:len(records)-1]
+	selected, ok := Select(partial, 1000, false)
+	if !ok || selected.Boundary.ID != firstResult.ID || len(selected.Tail) != 2 || selected.Tail[0].ID != last.ID {
+		t.Fatal("full-history fallback covered an in-flight tool exchange")
+	}
+	if _, ok := Select(partial[3:], 1000, false); ok {
+		t.Fatal("an in-flight tool exchange alone is not a compactable prefix")
+	}
+	// A reused ID still needs a result for each occurrence.
+	duplicated := []canonical.Record{first, firstResult, request("same", "same"), response("same"), response("same")}
+	for _, recent := range []bool{false, true} {
+		end := len(duplicated)
+		if !recent {
+			end--
+		}
+		selected, ok := Select(duplicated[:end], 1000, recent)
+		if !ok || selected.Boundary.ID != firstResult.ID {
+			t.Fatalf("duplicate call ID split a tool group (keepRecent=%v)", recent)
+		}
+	}
+	selected, ok = Select(records, 1000, false)
+	if !ok || selected.Boundary.ID != records[len(records)-1].ID || len(selected.Tail) != 0 {
+		t.Fatal("full-history fallback kept an already completed tool exchange")
+	}
 }
 
 func TestSelectChargesMediaAndThinking(t *testing.T) {
