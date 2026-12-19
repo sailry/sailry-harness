@@ -24,11 +24,15 @@ func writePlan(w io.Writer, p buildprofile.Plan, asJSON, tags bool) error {
 	return err
 }
 
+// Explicit preset tags override GOFLAGS. Carry the UI engine selection into
+// nested builds as well as the dependency graph they are checked against.
+var uiBuildTags []string
+
 // Both graph and binary inspection must use the exact same build selection.
 func goCommand(ctx context.Context, action string, tags []string, args ...string) *exec.Cmd {
 	options := []string{action, "-mod=readonly"}
 	if len(tags) > 0 {
-		options = append(options, "-tags="+strings.Join(tags, ","))
+		options = append(options, "-tags="+strings.Join(slices.Concat(tags, uiBuildTags), ","))
 	}
 	return exec.CommandContext(ctx, "go", append(options, args...)...)
 }

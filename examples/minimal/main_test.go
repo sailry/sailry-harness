@@ -15,6 +15,9 @@ func TestOfflineChat(t *testing.T) {
 	}
 	defer w.Close()
 	app := uitest.Fast(w.View, 520, 400, "en")
+	if closer, ok := any(app).(interface{ Close() }); ok {
+		defer closer.Close()
+	}
 	for _, value := range []string{"first", "second"} {
 		if err := app.Click("Message"); err != nil {
 			t.Fatal(err, app.Texts())

@@ -122,7 +122,7 @@ func allowed(path string, headless bool) bool {
 		return false
 	}
 	switch path {
-	case base + "examples/minimal", base + "sdk/desktop/shell", base + "internal/desktop/theme",
+	case base + "examples/minimal", base + "sdk/desktop/shell", base + "internal/desktop/theme", base + "internal/desktop/style",
 		base + "internal/protocol", base + "internal/portraits",
 		"golang.org/x/net/publicsuffix": // MyGo content rules on Windows.
 		return true

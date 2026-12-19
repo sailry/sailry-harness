@@ -6,7 +6,6 @@ import (
 	"context"
 	"log"
 
-	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/sdk/desktop/shell"
 	"github.com/sailry/sailry-harness/sdk/kernel"
 	"github.com/sailry/sailry-harness/sdk/runtime"
@@ -26,31 +25,21 @@ func modules() []kernel.Module {
 }
 
 func registerChat(s *kernel.Scope) error {
-	var input, output string
-	return kernel.Provide[shell.View](s, "chat", func(c *ui.Context) {
+	// Only the synchronous echo fixture runs on the UI thread. Run a
+	// network provider on a worker and publish its events on the UI thread.
+	return kernel.Provide[shell.View](s, "chat", chat(func(input string) (string, error) {
 		agent, _ := runtime.Lookup(s.Kit(), "local")
-		ui.Column(c).Fill().Padding(24).Gap(12).Children(func() {
-			ui.TextInput(c, &input).FillWidth().Label("Message")
-			if ui.PrimaryButton(c, "Send").Disabled(input == "").Clicked() {
-				output = ""
-				// Only the synchronous echo fixture runs on the UI thread. Run a
-				// network provider on a worker and publish its events on the UI thread.
-				err := agent.Run(s.Context(), runtime.Request{SessionID: "demo", Text: input}, func(e runtime.Event) error {
-					if e.Kind == runtime.Text {
-						output += e.Text
-					}
-					return nil
-				})
-				if err != nil {
-					output = err.Error()
-				} else {
-					input = ""
-				}
+		var output string
+		err := agent.Run(s.Context(), runtime.Request{SessionID: "demo", Text: input}, func(e runtime.Event) error {
+			if e.Kind == runtime.Text {
+				output += e.Text
 			}
-			ui.Text(c, output).FontSize(14)
+			return nil
 		})
-	})
+		return output, err
+	}))
 }
+
 func main() {
 	if err := shell.Run(shell.Options{Title: "Local echo", Root: "chat", Modules: modules()}); err != nil {
 		log.Fatal(err)

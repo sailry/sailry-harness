@@ -8,12 +8,11 @@ import (
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
-	"github.com/sailry/sailry-harness/internal/desktop/theme"
 	"github.com/sailry/sailry-harness/sdk/kernel"
 )
 
-// View is called only during a build pass. Retain durable state in the
-// module's closure, never retain a Context or Element between passes.
+// View builds a module in the window's current context. On MyGo 1.0 it
+// mounts once; bind changing values to signals rather than polling them.
 type View func(*ui.Context)
 
 // Options selects a view by its kernel contribution name. With no Root the
@@ -46,14 +45,7 @@ func Mount(ctx context.Context, o Options) (*Window, error) {
 	}
 	return w, nil
 }
-func (w *Window) View(c *ui.Context) {
-	theme.Apply(c, "", theme.System)
-	ui.Column(c).Fill().Background(theme.Of(c).Background).Children(func() {
-		if w.root != nil {
-			w.root(c)
-		}
-	})
-}
+
 func (w *Window) Close() error { return w.kit.Close() }
 
 // Run owns one native window and the application main loop. Call on the main
@@ -65,7 +57,7 @@ func Run(o Options) (err error) {
 	}
 	defer func() { err = errors.Join(err, w.Close()) }()
 	mygo.App.WhenReady(func() {
-		win := mygo.NewWindow(mygo.WindowOptions{Title: o.Title, Width: o.Width, Height: o.Height, Content: ui.View(w.View)})
+		win := mygo.NewWindow(mygo.WindowOptions{Title: o.Title, Width: o.Width, Height: o.Height, Content: w.content()})
 		win.OnClosed(mygo.App.Quit)
 	})
 	return mygo.App.Run()

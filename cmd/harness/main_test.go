@@ -35,7 +35,7 @@ func TestMinimalProfile(t *testing.T) {
 			t.Errorf("unexpected minimal dependency: %s", dep)
 		}
 	}
-	for _, dep := range []string{"github.com/egoist/mygo/ui", base + "internal/desktop/theme", base + "sdk/desktop/shell"} {
+	for _, dep := range []string{"github.com/egoist/mygo/ui", base + "internal/desktop/theme", base + "internal/desktop/style", base + "sdk/desktop/shell"} {
 		if !allowed(dep, false) || allowed(dep, true) {
 			t.Errorf("unexpected desktop/loop split: %s", dep)
 		}
