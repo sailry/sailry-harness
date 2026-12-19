@@ -2,7 +2,6 @@ package conversation
 
 import (
 	"context"
-	"time"
 
 	"github.com/egoist/mygo/ui"
 )
@@ -11,12 +10,13 @@ import (
 type transcriptList struct {
 	slotKey      string
 	layout       ui.ListState
+	listTheme    ui.Theme
 	scroll       ui.ScrollState
 	olderMarker  ui.Handle
 	olderTurn    string
 	olderVisible bool
 	olderRetry   bool
-	openingSince time.Time
+	filling      bool
 	openingRead  bool
 	wasLoading   bool
 	row          func(int)
@@ -43,6 +43,7 @@ type transcriptBindings struct {
 
 type transcriptAnchor struct {
 	turn  string
+	row   int // hint only; the turn ID survives changes to the loaded range
 	inset float32
 	order uint64
 }
@@ -56,6 +57,7 @@ type transcriptFrame struct {
 	turns   []Turn
 	session *Session
 	actions Actions
+	theme   *ui.Theme
 	aside   float32
 }
 
@@ -161,7 +163,7 @@ func (s *State) releaseTranscript(l *transcriptList, sessionStillMounted bool) {
 		if !l.layout.AtEnd() && first >= 0 && first <= last && first < len(l.frame.turns) {
 			delete(s.anchors, id)
 			turn := l.frame.turns[first].ID
-			place := transcriptAnchor{turn: turn}
+			place := transcriptAnchor{turn: turn, row: first}
 			if l.painted.turn == turn {
 				place.inset = l.painted.inset
 			}
@@ -262,13 +264,19 @@ func (s *State) restoreTranscript(l *transcriptList) {
 	if len(f.turns) == 0 {
 		return
 	}
-	for row := range f.turns {
-		if f.turns[row].ID == place.turn {
-			l.layout.ScrollTo(row, ui.Start)
-			l.restoreRow, l.restoreInset = row, place.inset
-			delete(s.anchors, f.id)
-			return
+	row := place.row
+	if row < 0 || row >= len(f.turns) || f.turns[row].ID != place.turn {
+		// A different page may be loaded when the session reopens.
+		row = 0
+		for row < len(f.turns) && f.turns[row].ID != place.turn {
+			row++
 		}
+	}
+	if row < len(f.turns) {
+		l.layout.ScrollTo(row, ui.Start)
+		l.restoreRow, l.restoreInset = row, place.inset
+		delete(s.anchors, f.id)
+		return
 	}
 	// A reopening can render its newest page while Client restores older turns.
 	if f.session == nil || f.session.Older == 0 {
@@ -309,7 +317,30 @@ func (l *transcriptList) key(i int) any {
 	return i
 }
 
+// MyGo seeds unknown list rows with theme.Space(8), normally just 32 DIP.
+// A transcript row contains an entire exchange. Scope a larger estimate to
+// the list shell only. Actual row heights are still measured, and MyGo builds
+// any missing rows during layout, including on the first paint after a jump.
+func (l *transcriptList) view(c *ui.Context, n int) ui.Element {
+	l.frame.theme = c.Theme()
+	l.listTheme = *l.frame.theme
+	const estimatedTurnHeight = 384
+	l.listTheme.Spacing = estimatedTurnHeight / 8
+	var list ui.Element
+	ui.Themed(c, &l.listTheme).Background(ui.Transparent).Fill().Children(func() {
+		list = ui.List(c, &l.layout, n, l.row)
+	})
+	return list
+}
+
 func (l *transcriptList) buildRow(i int) {
+	// Restore the original metrics for both planned and late-built rows.
+	ui.Themed(l.frame.c, l.frame.theme).Background(ui.Transparent).FillWidth().Children(func() {
+		l.buildTurn(i)
+	})
+}
+
+func (l *transcriptList) buildTurn(i int) {
 	f := &l.frame
 	if i < 0 || i >= len(f.turns) {
 		return

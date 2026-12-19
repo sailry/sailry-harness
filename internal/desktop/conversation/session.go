@@ -273,6 +273,11 @@ func (s *State) selection(c *ui.Context, session string, turn ui.Element, readon
 		// MyGo tells the selection as of the last frame: a quick drag's shows
 		// in the frame after the pointer let go.
 		at.keyboard = !held && !at.pointed
+		// A pane command can move focus before MyGo reports the selection
+		// made by the same key. Don't offer actions on that inactive text.
+		if at.keyboard && !turn.FocusWithin() {
+			at.hidden = true
+		}
 	}
 	if (held || released) && !at.onPill {
 		x, y, _ := turn.PointerPosition()

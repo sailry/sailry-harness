@@ -194,34 +194,35 @@ func (u *navigation) draw(pt *ui.Painter, r ui.Rect) {
 	// from the hover to widen) paints as one rect in the alpha the run's
 	// overlapping ticks add up to, rather than a fill per turn.
 	spacing := min(r.H, float32(n)*tickSlot) / float32(n)
-	band, from := ui.Color{}, -1
+	var band ui.Color
 	if spacing < tickHeight {
 		band = u.muted.Alpha(float32(1 - math.Pow(1-0.32, float64(tickHeight/spacing))))
 	}
-	flush := func(to int) {
-		if from >= 0 {
-			y := r.Y + tickY(r.H, n, from)
-			pt.Fill(ui.Rect{X: x, Y: y, W: 5, H: r.Y + tickY(r.H, n, to-1) + tickHeight - y}, band, 0)
-			from = -1
-		}
-	}
-	for i := range n {
+	for i := 0; i < n; {
 		near := u.hover >= 0 && i-u.hover <= tickReach && u.hover-i <= tickReach
 		if band.A != 0 && i != cur && !near {
-			if from < 0 {
-				from = i
+			// Skip directly to the next individually painted tick. Dense rails
+			// need at most three bands, regardless of the history length.
+			to := n
+			if cur > i {
+				to = min(to, cur)
 			}
+			if start := u.hover - tickReach; start > i {
+				to = min(to, start)
+			}
+			y := r.Y + tickY(r.H, n, i)
+			pt.Fill(ui.Rect{X: x, Y: y, W: 5, H: r.Y + tickY(r.H, n, to-1) + tickHeight - y}, band, 0)
+			i = to
 			continue
 		}
-		flush(i)
 		s := strength(i, u.hover)
 		col := u.tick
 		if i != cur {
 			col = u.muted.Alpha(0.32 + s*0.46)
 		}
 		pt.Fill(ui.Rect{X: x, Y: r.Y + tickY(r.H, n, i), W: 5 + 25*s, H: tickHeight}, col, 0)
+		i++
 	}
-	flush(n)
 }
 
 // hits reports whether (x, y) is on a tick, or near one, rather than on

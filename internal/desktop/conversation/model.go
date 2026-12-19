@@ -661,7 +661,7 @@ type Session struct {
 	Older        int
 	LoadingOlder bool
 	OlderFailed  bool
-	// FillOnOpen opts live, paged transcripts into measuring before display.
+	// FillOnOpen fills a short viewport in the background while showing the tail.
 	// Static views can show a history marker without a paging backend.
 	FillOnOpen bool `json:"-"`
 	// Loading is the first page loading: no turns to show yet.

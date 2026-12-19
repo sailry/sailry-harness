@@ -129,11 +129,12 @@ func TestPhaseOutsideTimedDisclosure(t *testing.T) {
 		s := New()
 		turn := Turn{ID: "t", User: "Request", Reply: Reply{
 			Status: Running, Phase: Compacting, Elapsed: 110 * time.Second, PhaseElapsed: 92 * time.Second,
-			Blocks: []Block{{Kind: ReasoningBlock, Text: "Intermediate reasoning"}},
+			Blocks: []Block{{Kind: ReasoningBlock, Text: "Intermediate reasoning"}, {Kind: TextBlock, Text: "Answer"}},
 		}}
+		sess := &Session{RenderTurnResult: func(c *ui.Context, id string) { ui.Text(c, "Result") }}
 		tt := ui.NewTester(func(c *ui.Context) {
 			theme.Apply(c, "", theme.Dark)
-			s.turn(c, "session", 0, &turn, 1, &Session{}, still{})
+			s.turn(c, "session", 0, &turn, 1, sess, still{})
 		}, 360, 420)
 		tt.SetLocale(locale)
 		for _, open := range []bool{true, false, true} {
@@ -143,6 +144,11 @@ func TestPhaseOutsideTimedDisclosure(t *testing.T) {
 			elapsed, e := tt.Find(Elapsed(turn.Reply.Elapsed))
 			label := i18n.In(locale, "turn_compacting") + " " + Elapsed(turn.Reply.PhaseElapsed)
 			phase, p := tt.Find(label)
+			answer, a := tt.Find("Answer")
+			result, hasResult := tt.Find("Result")
+			if !a || !hasResult || !p || result.Y < answer.Y+answer.H || phase.Y < result.Y+result.H {
+				t.Fatalf("open=%v: answer %v, result %v, phase %v: %v", open, answer, result, phase, tt.Texts())
+			}
 			count := 0
 			for _, text := range tt.Texts() {
 				if text == label {

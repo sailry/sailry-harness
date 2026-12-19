@@ -28,6 +28,35 @@ const gfmReply = "Intro\n\n| A | B |\n|---|---|\n| 1 | 2 |\n\n" +
 	"Inline $y^2$ here.\n\n" +
 	"> [!NOTE]\n> An alert.\n"
 
+func TestReplyCodeRenderersFollowFenceChanges(t *testing.T) {
+	s := conversation.New()
+	s.MarkdownBlocks = map[string]func(*ui.Context, string, string) bool{
+		"sample": func(c *ui.Context, id, code string) bool {
+			ui.Text(c, id+":"+strings.TrimSpace(code))
+			return true
+		},
+	}
+	turns := []conversation.Turn{{ID: "turn", User: "Question", Reply: conversation.Reply{
+		Status: conversation.Completed, Blocks: []conversation.Block{{Kind: conversation.TextBlock}},
+	}}}
+	tt := ui.NewTester(func(c *ui.Context) {
+		defer s.FinishFrame()
+		theme.Apply(c, "", theme.Light)
+		conversation.View(c, s, "active", turns, &conversation.Session{}, noActions{})
+	}, 900, 460)
+	for _, fence := range []string{"", "```", "", "~~~", ""} {
+		text := "Plain answer"
+		if fence != "" {
+			text = fence + "sample\nvalue\n" + fence
+		}
+		turns[0].Reply.Blocks[0].Text = text
+		tt.Frame()
+		if tt.HasText("active:value") != (fence != "") || tt.HasText("Plain answer") != (fence == "") {
+			t.Fatalf("wrong renderer after fence %q: %q", fence, tt.Texts())
+		}
+	}
+}
+
 func TestLiveMarkdownBatchesLongAppends(t *testing.T) {
 	s := conversation.New()
 	base := strings.Repeat("existing text ", 96) + "end"

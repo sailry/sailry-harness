@@ -54,7 +54,12 @@ func (s *State) replyMarkdown(c *ui.Context, row ui.Element, turn, text string, 
 	}
 	binding.list, binding.turn = s.lists[listKey], turn
 	bindReplyOptions(&binding.options, &s.md)
-	binding.bindCodeBlocks(s)
+	// Custom renderers require an info string on a fenced block. Plain
+	// replies and inline code keep the base options, even when a previous
+	// frame had a fence. Recheck as the streaming text grows.
+	if strings.Contains(text, "```") || strings.Contains(text, "~~~") {
+		binding.bindCodeBlocks(s)
+	}
 	binding.options.OnLink = binding.open
 	binding.options.Block = nil
 	binding.options.ImagePlaceholder = nil
