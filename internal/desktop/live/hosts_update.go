@@ -7,10 +7,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/host"
-	"github.com/sailry/sailry-harness/internal/desktop/i18n"
-	"github.com/sailry/sailry-harness/internal/desktop/kit"
 	"github.com/sailry/sailry-harness/internal/desktop/settings"
-	"github.com/sailry/sailry-harness/internal/desktop/theme"
 	"github.com/sailry/sailry-harness/internal/identity"
 	"github.com/sailry/sailry-harness/internal/link"
 	"github.com/sailry/sailry-harness/internal/node/wsl"
@@ -66,6 +63,7 @@ func (r *Runtime) advanceHostUpdate(id string, expected host.Update) {
 	if !ok || state.install != nil && (state.install.active || state.install.running) {
 		return
 	}
+	defer r.hostUpdateChanged()
 	if !state.view.Local {
 		switch action {
 		case host.Check:
@@ -172,99 +170,49 @@ func (r *Runtime) failHostCheck(c *ui.Context, state *liveHost, err error) {
 	r.reportSSH(c, err, true)
 }
 
-func (r *Runtime) hostUpdateFrame(c *ui.Context, state *liveHost) {
+func (r *Runtime) closeHostUpdate(state *liveHost) {
+	state.update.form = false
+	if state.install != nil && state.install.active {
+		r.cancelSSH(state.install)
+		state.view.Update.Phase = host.Staged
+	}
+}
+
+func (r *Runtime) submitHostUpdate(c *ui.Context, state *liveHost) {
 	update := state.update
-	if !update.form {
+	if !update.form || state.install != nil && (state.install.active || state.install.running) {
 		return
 	}
-	title := i18n.T(c, "host_update")
-	pending := state.install != nil && (state.install.active || state.install.running)
 	recovery := state.install != nil && (state.install.uncertain || state.install.partial || state.install.networkFix != nil)
-	if state.install != nil && state.install.trusting && r.App.Settings.HostTrust == state.install.prompt && state.install.prompt != nil {
-		trust := r.App.Settings.HostTrust
-		trustTitle := i18n.T(c, "ssh_trust_title")
-		if trust.Changed {
-			trustTitle = i18n.T(c, "ssh_key_changed")
-		}
-		open := true
-		if kit.AlertDialog(c.Key("host-update-key-"+state.view.ID), &open, trustTitle, trust.Host+"\n"+trust.Algorithm+"\n"+trust.Fingerprint, i18n.T(c, "settings_cancel"), i18n.T(c, "ssh_trust")) == 1 {
-			r.App.Settings.HostTrust = nil
-			trust.Confirm()
-		}
-		if !open {
-			r.App.Settings.HostTrust = nil
-		}
+	if recovery {
+		state.install.active = true
+		r.recoverSSH(state.install)
 		return
 	}
-	width, _ := c.Size()
-	open := true
-	kit.Dialog(c.Key("host-update-credentials-"+state.view.ID), &open, func() {
-		kit.DialogHeader(c, title)
-		ui.Text(c, i18n.T(c, "host_update_restart")).FontSize(kit.RowFont)
-		if pending {
-			stage := sshProgressKey(state.install.stage)
-			kit.Shimmer(c, i18n.T(c, stage), 14, theme.Of(c).MutedForeground)
-			ui.Progress(c.Key("progress"), -1).FillWidth().Height(4).Label(i18n.T(c, stage))
-		} else if !recovery {
-			var saved *protocol.SshProfile
-			if state.install != nil {
-				saved = state.install.profile
-			}
-			r.sshCredentialFields(c, &update.draft, saved)
-		}
-		kit.DialogFooter(c, func() {
-			kit.Secondary(c.Key("cancel"), i18n.T(c, "settings_cancel")).OnClick(func() {
-				update.form = false
-				if state.install != nil && state.install.active {
-					r.cancelSSH(state.install)
-					state.view.Update.Phase = host.Staged
-				}
-			})
-			label := i18n.T(c, "live_update_apply")
-			if recovery {
-				label = i18n.T(c, "live_update_retry")
-			}
-			// The stage and the bar above show the progress: the button only looks disabled.
-			kit.Primary(c.Key("apply"), label, pending).Children(func() { ui.Text(c, label).FontSize(kit.RowFont) }).OnClick(func() {
-				if recovery {
-					state.install.active = true
-					r.recoverSSH(state.install)
-					return
-				}
-				if state.install != nil && state.install.draft == update.draft && state.install.retry.Kind != "" {
-					state.install.active = true
-					r.executeSSH(state.install, state.install.retry)
-					return
-				}
-				// The connection this Host was updated through is saved
-				// again at its revision, keeping a credential left blank.
-				var saved *protocol.SshProfile
-				if state.install != nil {
-					saved = state.install.profile
-				}
-				command, err := sshSaveCommand(update.draft, saved)
-				if err != nil {
-					r.reportSSH(c, err, true)
-					return
-				}
-				node := state.node
-				operation := &sshInstallation{state: state, draft: update.draft, profile: saved, expected: &node, active: true, stage: "connecting", completed: func(ok bool) {
-					if ok {
-						update.form = false
-						update.draft.Password, update.draft.Key, update.draft.Passphrase = "", "", ""
-					}
-				}}
-				state.install = operation
-				state.view.Update.Error = ""
-				r.executeSSH(operation, command)
-			})
-		})
-	}).Width(min(520, width-48)).Gap(16).Label(title)
-	if !open {
-		update.form = false
-		if state.install != nil && state.install.active {
-			r.cancelSSH(state.install)
-			state.view.Update.Phase = host.Staged
-		}
+	if state.install != nil && state.install.draft == update.draft && state.install.retry.Kind != "" {
+		state.install.active = true
+		r.executeSSH(state.install, state.install.retry)
+		return
 	}
+	// The connection this Host was updated through is saved
+	// again at its revision, keeping a credential left blank.
+	var saved *protocol.SshProfile
+	if state.install != nil {
+		saved = state.install.profile
+	}
+	command, err := sshSaveCommand(update.draft, saved)
+	if err != nil {
+		r.reportSSH(c, err, true)
+		return
+	}
+	node := state.node
+	operation := &sshInstallation{state: state, draft: update.draft, profile: saved, expected: &node, active: true, stage: "connecting", completed: func(ok bool) {
+		if ok {
+			update.form = false
+			update.draft.Password, update.draft.Key, update.draft.Passphrase = "", "", ""
+		}
+	}}
+	state.install = operation
+	state.view.Update.Error = ""
+	r.executeSSH(operation, command)
 }

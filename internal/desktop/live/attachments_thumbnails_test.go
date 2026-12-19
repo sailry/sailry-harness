@@ -277,21 +277,12 @@ func TestLongTurnThumbnailLoadsAfterScrollingPastFullBudget(t *testing.T) {
 	}}
 	view := conversation.New()
 	layout := view.List(id)
-	layout.ScrollTo(0, ui.Start)
+	layout.ScrollTo(0, workspaceStart)
 	const width, height = 220, 180
-	tt := ui.NewTesterWith(func(c *ui.Context) {
+	tt := mountFixtureWindow(t, func(c *ui.Context) {
 		theme.Apply(c, "", theme.Light)
-		r.mu.Lock()
-		queue := r.queue
-		r.queue = nil
-		r.mu.Unlock()
-		for _, apply := range queue {
-			apply(c)
-		}
-		defer r.pruneAttachmentImages()
-		defer view.FinishFrame()
-		ui.Column(c).Fill().Children(func() { conversation.View(c, view, id, turns, sess, referenceViewActions{}) })
-	}, width, height, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true, ReduceTransparency: true}})
+		thumbnailTranscript(c, r, view, id, turns, sess)
+	}, width, height, "", ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true, ReduceTransparency: true}})
 	tt.Frame()
 	cache := r.attachmentImages(id)
 	last := pictures[len(pictures)-1]
@@ -313,10 +304,12 @@ func TestLongTurnThumbnailLoadsAfterScrollingPastFullBudget(t *testing.T) {
 	}
 	old, facts := cache.images[first].bitmap, cache.facts[first]
 	requestPixels = true
+	notifyWorkspaceSession(r.App, id)
 	layout.ScrollToEnd()
 	tt.Frame()
 	for range 5 {
 		r.workers.Wait()
+		notifyWorkspaceSession(r.App, id)
 		tt.Frame()
 		if r.retainedThumbnailPixels() > attachmentThumbnailBudget {
 			t.Fatal("scrolling exceeded the window pixel budget")

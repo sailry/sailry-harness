@@ -7,12 +7,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/conversation"
 	"github.com/sailry/sailry-harness/internal/desktop/fileview"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/shell"
+	"github.com/sailry/sailry-harness/internal/desktop/uitest"
 	view "github.com/sailry/sailry-harness/internal/desktop/viewapi"
 	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
 )
@@ -34,7 +34,7 @@ func newDocumentTabTestHarness(t *testing.T, pages ...shell.NativePage) (*Runtim
 		rt.workers.Wait()
 	})
 
-	tester := ui.NewTester(func(c *ui.Context) {
+	_, tick := previewActions(t, func(c *ui.Context) {
 		for {
 			rt.mu.Lock()
 			if len(rt.queue) == 0 {
@@ -48,12 +48,12 @@ func newDocumentTabTestHarness(t *testing.T, pages ...shell.NativePage) (*Runtim
 				apply(c)
 			}
 		}
-	}, 200, 200)
+	}, nil)
 
 	drain := func() {
-		tester.Frame()
+		tick()
 		rt.workers.Wait()
-		tester.Frame()
+		tick()
 	}
 	return rt, host, drain
 }
@@ -237,8 +237,8 @@ func TestOpenDocumentTabFallbackWhenPageOwnsDetails(t *testing.T) {
 	rt.App.Navigate(route)
 	rt.App.SyncNativePages()
 	// One Shell frame binds the native page's WorkspaceSlots so Details is active.
-	shellTester := ui.NewTesterWith(rt.App.View, 1280, 820, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
-	shellTester.SetLocale("en")
+	shellTester := uitest.New(rt.App.View, 1280, 820, 1, "en", ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
+	defer closePreviewTester(shellTester)
 	shellTester.Frame()
 
 	if rt.App.CanHostModulePanel() {
@@ -298,8 +298,8 @@ func TestOpenDocumentTabDefaultOpenExternalAndDownload(t *testing.T) {
 	}
 	drain()
 
-	tt := ui.NewTesterWith(rt.App.View, 1280, 820, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
-	tt.SetLocale("en")
+	tt := uitest.New(rt.App.View, 1280, 820, 1, "en", ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
+	defer closePreviewTester(tt)
 	tt.Frame()
 
 	// Default external open writes bytes to a managed temp file and invokes OpenLocal.
@@ -359,8 +359,8 @@ func TestDocumentTabHTMLPreviewAndSource(t *testing.T) {
 		t.Fatal("HTML tab unavailable")
 	}
 	drain()
-	tt := ui.NewTesterWith(rt.App.View, 1280, 820, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true, ReduceMotion: true}})
-	tt.SetLocale("en")
+	tt := uitest.New(rt.App.View, 1280, 820, 1, "en", ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true, ReduceMotion: true}})
+	defer closePreviewTester(tt)
 	tt.Frame()
 	tt.Frame()
 	if !rt.App.Panel.ActiveOwnsInset() || tt.HasText("Code editor") {
@@ -378,13 +378,14 @@ func TestDocumentTabHTMLPreviewAndSource(t *testing.T) {
 	if !ok {
 		t.Fatal("preview command unavailable")
 	}
-	tt.ClickAt(preview.Bounds.X+preview.Bounds.W/2, preview.Bounds.Y+preview.Bounds.H/2)
+	clickPreviewControl(tt, preview)
 	tt.Frame()
 	tt.Frame()
 	if tt.HasText("Code editor") {
 		t.Fatal("HTML did not return to preview")
 	}
 	rt.browser.available = false
+	rt.notifyPreviewChange()
 	tt.Frame()
 	tt.Frame()
 	if !tt.HasText("Code editor") {
@@ -414,8 +415,8 @@ func TestDocumentTabOnlyPreviewsReadyHTML(t *testing.T) {
 			if file.State != tc.state || file.Kind != tc.kind {
 				t.Fatalf("file state %v kind %v", file.State, file.Kind)
 			}
-			tt := ui.NewTesterWith(rt.App.View, 1280, 820, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true, ReduceMotion: true}})
-			tt.SetLocale("en")
+			tt := uitest.New(rt.App.View, 1280, 820, 1, "en", ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true, ReduceMotion: true}})
+			defer closePreviewTester(tt)
 			tt.Frame()
 			tt.Frame()
 			if _, ok := tt.AccessByRole(ui.RoleButton, i18n.In("en", "content_source")); ok {
@@ -427,23 +428,20 @@ func TestDocumentTabOnlyPreviewsReadyHTML(t *testing.T) {
 
 func TestNativePreviewPanelCorners(t *testing.T) {
 	for _, edges := range []previewEdges{previewFull, previewTop, previewBottom, 0} {
-		tt := ui.NewTester(func(c *ui.Context) {
-			ui.Column(c).Fill().Children(func() {
-				previewWebView(c, "test-page", (*mygo.WebView)(nil), edges)
-			})
-		}, 240, 160)
+		tt := uitest.New(func(c *ui.Context) { previewWebView(c, "test-page", previewTestPage(), edges) }, 240, 160, 1, "", uitest.Quiet)
+		defer closePreviewTester(tt)
 		for _, scale := range []float32{1, 2} {
 			tt.SetScale(scale)
 			tt.Frame()
-			if tt.WebViewAt(120, 80) == nil {
+			if previewWebViewAt(tt, 120, 80) == nil {
 				t.Fatal("missing page")
 			}
 			for _, x := range []float32{1, 239} {
-				if (tt.WebViewAt(x, 1) == nil) != (edges&previewTop != 0) ||
-					(tt.WebViewAt(x, 159) == nil) != (edges&previewBottom != 0) {
+				if (previewWebViewAt(tt, x, 1) == nil) != (edges&previewTop != 0) ||
+					(previewWebViewAt(tt, x, 159) == nil) != (edges&previewBottom != 0) {
 					t.Fatalf("wrong native corner mask for edges %d at x=%v scale=%v", edges, x, scale)
 				}
-				if tt.WebViewAt(x, 80) == nil {
+				if previewWebViewAt(tt, x, 80) == nil {
 					t.Fatal("preview has an extra horizontal inset")
 				}
 			}

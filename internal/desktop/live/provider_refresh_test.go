@@ -69,12 +69,13 @@ func TestProviderStartupWaitsForCredentialMetadata(t *testing.T) {
 			}
 			defer r.Close()
 			var toasts []ui.Toast
-			tester := ui.NewTester(func(c *ui.Context) {
-				r.drain(c)
-				r.finishFrame()
-				ui.ToastViewportBase(c, func(_ ui.Element, values []ui.Toast) { toasts = slices.Clone(values) })
-			}, 640, 400)
-			tester.SetLocale("en")
+			tester := mountRuntimeTest(t, func(c *ui.Context) {
+				runtimeTestFrame(func() {
+					r.drain(c)
+					r.finishFrame()
+				})
+				runtimeTestToasts(c, func(_ ui.Element, values []ui.Toast) { toasts = slices.Clone(values) })
+			}, 640, 400, 1, "en", ui.TesterOptions{})
 			r.workers.Wait()
 			tester.Frame()
 			baseline := len(toasts)
@@ -170,13 +171,14 @@ func TestProviderLoginRefreshesOpenDraft(t *testing.T) {
 			cv, comp := r.App.Data.Find(id), r.App.Composer(id)
 			var offered *composer.Context
 			var toasts []ui.Toast
-			tester := ui.NewTester(func(c *ui.Context) {
-				r.drain(c)
-				offered, _ = r.conversation(c, cv, comp)
-				r.finishFrame()
-				ui.ToastViewportBase(c, func(_ ui.Element, values []ui.Toast) { toasts = slices.Clone(values) })
-			}, 640, 400)
-			tester.SetLocale("en")
+			tester := mountRuntimeTest(t, func(c *ui.Context) {
+				runtimeTestFrame(func() {
+					r.drain(c)
+					offered, _ = r.conversation(c, cv, comp)
+					r.finishFrame()
+				})
+				runtimeTestToasts(c, func(_ ui.Element, values []ui.Toast) { toasts = slices.Clone(values) })
+			}, 640, 400, 1, "en", ui.TesterOptions{})
 			settle := func() {
 				for range 6 {
 					r.workers.Wait()
@@ -335,12 +337,14 @@ func TestSavedProviderRefreshesOpenDraft(t *testing.T) {
 			}
 			comp := r.App.Composer(id)
 			var offered *composer.Context
-			tester := ui.NewTester(func(c *ui.Context) {
-				r.drain(c)
-				offered, _ = r.conversation(c, cv, comp)
-				r.finishFrame()
-				ui.ToastViewportBase(c, func(ui.Element, []ui.Toast) {})
-			}, 640, 400)
+			tester := mountRuntimeTest(t, func(c *ui.Context) {
+				runtimeTestFrame(func() {
+					r.drain(c)
+					offered, _ = r.conversation(c, cv, comp)
+					r.finishFrame()
+				})
+				runtimeTestToasts(c, func(ui.Element, []ui.Toast) {})
+			}, 640, 400, 1, "", ui.TesterOptions{})
 			settle := func() {
 				for range 6 {
 					r.workers.Wait()

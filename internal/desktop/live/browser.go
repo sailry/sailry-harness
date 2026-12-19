@@ -13,9 +13,7 @@ import (
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/docviewer"
-	"github.com/sailry/sailry-harness/internal/desktop/i18n"
-	"github.com/sailry/sailry-harness/internal/desktop/icons"
-	"github.com/sailry/sailry-harness/internal/desktop/kit"
+
 	"github.com/sailry/sailry-harness/internal/desktop/panel"
 	"github.com/sailry/sailry-harness/internal/desktop/settings"
 	"github.com/sailry/sailry-harness/internal/desktop/shell"
@@ -39,6 +37,8 @@ type browserState struct {
 	docViews        map[string]*richDocView
 	docFailed       map[string]string
 	docSeen         map[string]bool
+	placements      map[previewPlacement]int
+	fallbacks       map[string]int
 	docDigests      map[string]cachedDocDigest
 	sources         map[string]documentSource
 	// drafts are the unsent form answers of document revisions, by form,
@@ -296,6 +296,8 @@ func (r *Runtime) closeDocuments() {
 		state.docServerFailed = false
 		clear(state.docFailed)
 		clear(state.docSeen)
+		clear(state.placements)
+		clear(state.fallbacks)
 		clear(state.docDigests)
 		clear(state.sources)
 		clear(state.drafts)
@@ -655,11 +657,11 @@ func (r *Runtime) browserNavigationEvents(tab *browserTab) {
 		// A link or a script takes the page elsewhere.
 		tab.endPick()
 		tab.begin()
-		r.wake()
+		r.notifyPreviewChange()
 	})
 	history := func() {
 		tab.back, tab.forward = page.CanGoBack(), page.CanGoForward()
-		r.wake()
+		r.notifyPreviewChange()
 	}
 	page.OnDidNavigate(func(address string) {
 		if browserAddress(address) {
@@ -672,7 +674,7 @@ func (r *Runtime) browserNavigationEvents(tab *browserTab) {
 	page.OnDidFinishLoad(func() {
 		tab.loading = false
 		tab.syncLocation(page)
-		r.wake()
+		r.notifyPreviewChange()
 	})
 	page.OnDidFailLoad(func(failure *mygo.LoadError) {
 		// WebKit reports a navigation replaced by another, or stopped, as
@@ -694,11 +696,11 @@ func (r *Runtime) browserNavigationEvents(tab *browserTab) {
 	page.OnRenderProcessGone(func(string) {
 		tab.endPick()
 		tab.loading, tab.failure = false, "browser_load_failed"
-		r.wake()
+		r.notifyPreviewChange()
 	})
 	page.OnPageTitleUpdated(func(event *mygo.TitleEvent) {
 		tab.title = event.Title
-		r.wake()
+		r.notifyPreviewChange()
 	})
 }
 
@@ -711,23 +713,8 @@ func (r *Runtime) browserView(c *ui.Context, id string) bool {
 	if tab == nil {
 		return false
 	}
-	if tab.view == nil || tab.view.IsDestroyed() {
-		// No page yet: the address field above takes the first one.
-		kit.Result(c, kit.ResultProps{Icon: icons.Web, Title: i18n.T(c, "browser_empty")}).Grow(1).Justify(ui.Center)
-		return true
-	}
-	// The user brought the tab forward.
-	tab.background = false
-	browserSurface(c, tab.view)
+	r.mountBrowserSurface(c, tab)
 	return true
-}
-
-// browserSurface places a page's native view over the whole body of its tab,
-// the rest of the column under the toolbar. MyGo moves the view to the
-// element's box on every frame, so the page follows the panel's handle, the
-// window, a split and the display's scale with the layout.
-func browserSurface(c *ui.Context, view ui.NativeWebView) ui.Element {
-	return ui.WebView(c.Key("page"), view).Grow(1).MinWidth(0).MinHeight(0).FillWidth()
 }
 
 func (r *Runtime) browserPage(id string) panel.BrowserPage {

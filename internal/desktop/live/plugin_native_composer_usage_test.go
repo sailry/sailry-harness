@@ -32,7 +32,7 @@ func TestPluginNativeComposerStreamedUsage(t *testing.T) {
 
 	// A streamed view carries its own copy of unchanged statistics.
 	feed.latest.Store(nativeComposerFixtureHistory(node, id, 7))
-	fixture.window.Frame()
+	fixture.publish()
 	if current := fixture.root.conversationCache[id].composer; current != history {
 		t.Fatal("an equal usage copy did not keep the composer usage projection")
 	}
@@ -41,7 +41,7 @@ func TestPluginNativeComposerStreamedUsage(t *testing.T) {
 	}
 
 	feed.latest.Store(nativeComposerFixtureHistory(node, id, 9))
-	fixture.window.Frame()
+	fixture.publish()
 	body, current := read()
 	if current == cursor || bytes.Equal(body, first) {
 		t.Fatalf("a changed usage was not published: %s", body)

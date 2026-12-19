@@ -12,6 +12,7 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/panel"
 	"github.com/sailry/sailry-harness/internal/desktop/preferences"
 	"github.com/sailry/sailry-harness/internal/desktop/shell"
+	"github.com/sailry/sailry-harness/internal/desktop/uitest"
 	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
 	"github.com/sailry/sailry-harness/internal/link"
 	"github.com/sailry/sailry-harness/internal/protocol"
@@ -143,7 +144,8 @@ func TestBrowserPanelWithoutModuleOpensExternalLinks(t *testing.T) {
 		App:     shell.NewLive(&viewmodel.Data{Workspace: &viewmodel.Workspace{}}),
 		browser: &browserState{available: true},
 	}
-	tester := ui.NewTester(func(c *ui.Context) { r.openChatLink(c, "", address) }, 320, 240)
+	tester := uitest.Fast(func(c *ui.Context) { r.openChatLink(c, "", address) }, 320, 240, "en")
+	defer closePreviewTester(tester)
 	tester.Frame()
 	if opened := tester.OpenedURLs(); len(opened) == 0 || opened[0] != address || len(r.App.Panel.Tabs) != 0 {
 		t.Fatalf("without Browser a web link must open externally: %v, tabs %v", opened, r.App.Panel.Tabs)

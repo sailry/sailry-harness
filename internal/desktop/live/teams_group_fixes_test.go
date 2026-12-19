@@ -61,13 +61,14 @@ func checkProjectTeamSwitchToModel(t *testing.T, model string) {
 	r.initTeams()
 	cv := &viewmodel.Conversation{ID: session.ID.String(), Node: snap.Node.String()}
 	comp := r.App.Composer(cv.ID)
-	tester := ui.NewTester(func(c *ui.Context) {
+	run := windowActions(t, 720, 480)
+	projectComposer := func(c *ui.Context) {
 		ctx, _ := r.conversation(c, cv, comp)
 		if len(ctx.Models) != 2 {
 			t.Fatalf("expected both models to be available, got %+v", ctx.Models)
 		}
-	}, 720, 480)
-	tester.Frame()
+	}
+	run(projectComposer)
 	// Picking the same underlying model still changes execution.
 	if comp.Team != team.String() || !comp.SelectTeam("") {
 		t.Fatalf("could not leave project team %q", comp.Team)
@@ -75,7 +76,7 @@ func checkProjectTeamSwitchToModel(t *testing.T, model string) {
 	comp.Model = modelKey(provider, model)
 	// Allow the config write and the execution write to settle separately.
 	for range 3 {
-		tester.Frame()
+		run(projectComposer)
 		settle()
 	}
 	if len(writes) != 1 || writes[0].Session != session.ID || writes[0].Execution != protocol.ConversationExecutionModel || writes[0].Team != nil || writes[0].Role != nil || len(writes[0].Models) != 0 {
@@ -355,26 +356,29 @@ func TestOrdinaryComposerBlocksUnsetBotAndUnsetTeamLeadModel(t *testing.T) {
 	comp := composer.New(modelKey(provider, "claude-sonnet"))
 	ctx := &composer.Context{Models: []composer.Model{{ID: modelKey(provider, "claude-sonnet"), Name: "Claude Sonnet"}}}
 
-	// Unset Bot must block sending on a fresh draft.
-	comp.Role, comp.Team = unsetBotID.String(), ""
-	if blocked, notice := r.composerRecipientModelIssue(nil, nil, comp, ctx); !blocked || notice == nil || !notice.Warning {
-		t.Fatalf("expected unset Bot to block sending with warning notice, got blocked=%v notice=%+v", blocked, notice)
-	}
-	// Configured Bot must allow sending.
-	comp.Role, comp.Team = setBotID.String(), ""
-	if blocked, notice := r.composerRecipientModelIssue(nil, nil, comp, ctx); blocked || notice != nil {
-		t.Fatalf("expected configured Bot to allow sending, got blocked=%v notice=%+v", blocked, notice)
-	}
-	// Team whose Lead has no model must block sending on a fresh draft.
-	comp.Role, comp.Team = "", unsetTeamID.String()
-	if blocked, notice := r.composerRecipientModelIssue(nil, nil, comp, ctx); !blocked || notice == nil || !notice.Warning {
-		t.Fatalf("expected team with unset lead model to block sending, got blocked=%v notice=%+v", blocked, notice)
-	}
-	// Team whose Lead has a model must allow sending (even when another member is unset).
-	comp.Role, comp.Team = "", setTeamID.String()
-	if blocked, notice := r.composerRecipientModelIssue(nil, nil, comp, ctx); blocked || notice != nil {
-		t.Fatalf("expected team with configured lead model to allow sending, got blocked=%v notice=%+v", blocked, notice)
-	}
+	run := windowActions(t, 720, 480)
+	run(func(c *ui.Context) {
+		// Unset Bot must block sending on a fresh draft.
+		comp.Role, comp.Team = unsetBotID.String(), ""
+		if blocked, notice := r.composerRecipientModelIssue(c, nil, comp, ctx); !blocked || notice == nil || !notice.Warning {
+			t.Fatalf("expected unset Bot to block sending with warning notice, got blocked=%v notice=%+v", blocked, notice)
+		}
+		// Configured Bot must allow sending.
+		comp.Role, comp.Team = setBotID.String(), ""
+		if blocked, notice := r.composerRecipientModelIssue(c, nil, comp, ctx); blocked || notice != nil {
+			t.Fatalf("expected configured Bot to allow sending, got blocked=%v notice=%+v", blocked, notice)
+		}
+		// Team whose Lead has no model must block sending on a fresh draft.
+		comp.Role, comp.Team = "", unsetTeamID.String()
+		if blocked, notice := r.composerRecipientModelIssue(c, nil, comp, ctx); !blocked || notice == nil || !notice.Warning {
+			t.Fatalf("expected team with unset lead model to block sending, got blocked=%v notice=%+v", blocked, notice)
+		}
+		// Team whose Lead has a model must allow sending (even when another member is unset).
+		comp.Role, comp.Team = "", setTeamID.String()
+		if blocked, notice := r.composerRecipientModelIssue(c, nil, comp, ctx); blocked || notice != nil {
+			t.Fatalf("expected team with configured lead model to allow sending, got blocked=%v notice=%+v", blocked, notice)
+		}
+	})
 
 	// Persisted single-role task session whose role inherited a working model
 	// onto session.Config (or session.Roles.Models) must NOT block sending or
@@ -413,13 +417,15 @@ func TestOrdinaryComposerBlocksUnsetBotAndUnsetTeamLeadModel(t *testing.T) {
 	r2, _ := mountSettingsPageFixture(t, local2, shell.Assemble(teamsdesktop.Register))
 	r2.initTeams()
 
-	comp.Role, comp.Team = unsetBotID.String(), ""
-	if blocked, notice := r2.composerRecipientModelIssue(nil, &viewmodel.Conversation{ID: taskSessID.String()}, comp, ctx); blocked || notice != nil {
-		t.Fatalf("expected persisted task session with session.Config model to allow sending, got blocked=%v notice=%+v", blocked, notice)
-	}
-	if blocked, notice := r2.composerRecipientModelIssue(nil, &viewmodel.Conversation{ID: overrideSessID.String()}, comp, ctx); blocked || notice != nil {
-		t.Fatalf("expected persisted session with session.Roles.Models override to allow sending, got blocked=%v notice=%+v", blocked, notice)
-	}
+	run(func(c *ui.Context) {
+		comp.Role, comp.Team = unsetBotID.String(), ""
+		if blocked, notice := r2.composerRecipientModelIssue(c, &viewmodel.Conversation{ID: taskSessID.String()}, comp, ctx); blocked || notice != nil {
+			t.Fatalf("expected persisted task session with session.Config model to allow sending, got blocked=%v notice=%+v", blocked, notice)
+		}
+		if blocked, notice := r2.composerRecipientModelIssue(c, &viewmodel.Conversation{ID: overrideSessID.String()}, comp, ctx); blocked || notice != nil {
+			t.Fatalf("expected persisted session with session.Roles.Models override to allow sending, got blocked=%v notice=%+v", blocked, notice)
+		}
+	})
 }
 
 func TestSingleRoleSessionSnapshotDropsStaleOverride(t *testing.T) {
@@ -493,13 +499,15 @@ func TestTeamComposerStaleModelBlocksAndRecovers(t *testing.T) {
 	r, _ := mountSettingsPageFixture(t, local, shell.Assemble(teamsdesktop.Register))
 	r.initTeams()
 
-	// 1. Named Team whose Lead references a deleted/disabled model must be blocked with a notice.
-	comp := composer.New(modelKey(provider, "new-model"))
-	comp.Team = staleTeamID.String()
-	ctx := &composer.Context{Models: []composer.Model{{ID: modelKey(provider, "new-model"), Name: "New Model"}}}
-	if blocked, notice := r.composerRecipientModelIssue(nil, nil, comp, ctx); !blocked || notice == nil || !notice.Warning {
-		t.Fatalf("expected team with deleted lead model to block sending, got blocked=%v notice=%+v", blocked, notice)
-	}
+	windowActions(t, 720, 480)(func(c *ui.Context) {
+		// 1. Named Team whose Lead references a deleted/disabled model must be blocked with a notice.
+		comp := composer.New(modelKey(provider, "new-model"))
+		comp.Team = staleTeamID.String()
+		ctx := &composer.Context{Models: []composer.Model{{ID: modelKey(provider, "new-model"), Name: "New Model"}}}
+		if blocked, notice := r.composerRecipientModelIssue(c, nil, comp, ctx); !blocked || notice == nil || !notice.Warning {
+			t.Fatalf("expected team with deleted lead model to block sending, got blocked=%v notice=%+v", blocked, notice)
+		}
+	})
 
 	// 2. Ordinary unsent draft in Default Team with stale comp.Model auto-recovers to valid default model.
 	cv := &viewmodel.Conversation{ID: "draft/stale-team", Node: snap.Node.String()}
@@ -507,9 +515,9 @@ func TestTeamComposerStaleModelBlocksAndRecovers(t *testing.T) {
 	staleComp.Team = defaultTeamID
 	r.composerInitialized[cv.ID] = true
 	var gotCtx *composer.Context
-	tester := ui.NewTester(func(c *ui.Context) {
+	tester := mountRuntimeTest(t, func(c *ui.Context) {
 		gotCtx, _ = r.conversation(c, cv, staleComp)
-	}, 720, 480)
+	}, 720, 480, 1, "", ui.TesterOptions{})
 	tester.Frame()
 	if staleComp.Model != modelKey(provider, "new-model") {
 		t.Fatalf("expected stale default-team draft model to recover to %q, got %q", modelKey(provider, "new-model"), staleComp.Model)
@@ -525,9 +533,9 @@ func TestTeamComposerStaleModelBlocksAndRecovers(t *testing.T) {
 	namedComp := composer.New(staleKey)
 	namedComp.Team = validTeamID.String()
 	r.composerInitialized[cv2.ID] = true
-	tester2 := ui.NewTester(func(c *ui.Context) {
+	tester2 := mountRuntimeTest(t, func(c *ui.Context) {
 		gotCtx, _ = r.conversation(c, cv2, namedComp)
-	}, 720, 480)
+	}, 720, 480, 1, "", ui.TesterOptions{})
 	tester2.Frame()
 	if namedComp.Model != staleKey {
 		t.Fatalf("named-team draft should not overwrite comp.Model with global default: got %q, want %q", namedComp.Model, staleKey)
@@ -540,9 +548,9 @@ func TestTeamComposerStaleModelBlocksAndRecovers(t *testing.T) {
 	cv3 := &viewmodel.Conversation{ID: "draft/single-model-stale", Node: snap.Node.String()}
 	singleComp := composer.New(staleKey)
 	r.composerInitialized[cv3.ID] = true
-	tester3 := ui.NewTester(func(c *ui.Context) {
+	tester3 := mountRuntimeTest(t, func(c *ui.Context) {
 		gotCtx, _ = r.conversation(c, cv3, singleComp)
-	}, 720, 480)
+	}, 720, 480, 1, "", ui.TesterOptions{})
 	tester3.Frame()
 	if singleComp.Model != modelKey(provider, "new-model") {
 		t.Fatalf("expected stale single-model draft to recover to %q, got %q", modelKey(provider, "new-model"), singleComp.Model)
@@ -617,21 +625,23 @@ func TestSetSessionTeamRevisionConflictRetriesAndClearsStaleSelection(t *testing
 	r.initTeams()
 
 	drain := func() {
-		tester := ui.NewTester(func(c *ui.Context) {
-			for {
-				r.mu.Lock()
-				if len(r.queue) == 0 {
+		tester := mountRuntimeTest(t, func(c *ui.Context) {
+			runtimeTestFrame(func() {
+				for {
+					r.mu.Lock()
+					if len(r.queue) == 0 {
+						r.mu.Unlock()
+						break
+					}
+					pending := r.queue
+					r.queue = nil
 					r.mu.Unlock()
-					break
+					for _, fn := range pending {
+						fn(c)
+					}
 				}
-				pending := r.queue
-				r.queue = nil
-				r.mu.Unlock()
-				for _, fn := range pending {
-					fn(c)
-				}
-			}
-		}, 120, 120)
+			})
+		}, 120, 120, 1, "", ui.TesterOptions{})
 		r.workers.Wait()
 		tester.Frame()
 		r.workers.Wait()

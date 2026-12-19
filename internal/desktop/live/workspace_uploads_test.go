@@ -16,7 +16,6 @@ import (
 	"github.com/sailry/sailry-harness/internal/client"
 	"github.com/sailry/sailry-harness/internal/desktop/panel"
 	"github.com/sailry/sailry-harness/internal/desktop/shell"
-	"github.com/sailry/sailry-harness/internal/desktop/theme"
 	"github.com/sailry/sailry-harness/internal/desktop/transfers"
 	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
 	"github.com/sailry/sailry-harness/internal/link"
@@ -159,20 +158,11 @@ func testWorkspaceUploads(t *testing.T) {
 			}
 			state.current, state.items[upload.id] = upload, upload
 			upload.prepare(true)
-			tester := ui.NewTester(func(c *ui.Context) {
-				theme.Apply(c, "", theme.Light)
-				r.mu.Lock()
-				queue := r.queue
-				r.queue = nil
-				r.mu.Unlock()
-				for _, complete := range queue {
-					complete(c)
-				}
-			}, 600, 400)
+			drain := workspaceUploadTestDrain(t, r)
 			pump := func(done func() bool) {
 				t.Helper()
 				for !done() {
-					tester.Frame()
+					drain()
 					if done() {
 						return
 					}
@@ -264,16 +254,7 @@ func testWorkspaceUploads(t *testing.T) {
 		worktree, session := protocol.NewWorktreeID(), protocol.SessionID{5}
 		r.workspace = &workspaceState{projects: map[protocol.WorktreeID]*workspaceProject{}}
 		p := r.workspaceFor(protocol.Worktree{ID: worktree, Path: "/fixture"})
-		tester := ui.NewTester(func(c *ui.Context) {
-			theme.Apply(c, "", theme.Light)
-			r.mu.Lock()
-			queue := r.queue
-			r.queue = nil
-			r.mu.Unlock()
-			for _, complete := range queue {
-				complete(c)
-			}
-		}, 600, 400)
+		drain := workspaceUploadTestDrain(t, r)
 		// run starts a batch and returns its result with the entries it sent.
 		run := func(start func(func(bool))) (bool, string) {
 			transport.mu.Lock()
@@ -283,7 +264,7 @@ func testWorkspaceUploads(t *testing.T) {
 			start(func(ok bool) { results = append(results, ok) })
 			for range 4 {
 				r.workers.Wait()
-				tester.Frame()
+				drain()
 			}
 			transport.mu.Lock()
 			defer transport.mu.Unlock()
@@ -359,16 +340,7 @@ func testWorkspaceUploads(t *testing.T) {
 		r.App = &shell.App{Page: shell.ConversationPage, Panel: &panel.State{Active: panel.Tab{Kind: panel.History}}}
 		worktree, session := protocol.NewWorktreeID(), protocol.SessionID{5}
 		p := &workspaceProject{runtime: r, owner: protocol.Worktree{ID: worktree}, session: session}
-		tester := ui.NewTester(func(c *ui.Context) {
-			theme.Apply(c, "", theme.Light)
-			r.mu.Lock()
-			queue := r.queue
-			r.queue = nil
-			r.mu.Unlock()
-			for _, complete := range queue {
-				complete(c)
-			}
-		}, 600, 400)
+		drain := workspaceUploadTestDrain(t, r)
 		older := protocol.TurnID{1}
 		page := protocol.ConversationPage{Session: session, NextBefore: &older, Runs: []protocol.ConversationRun{
 			{Session: session, Turn: protocol.TurnID{2}, Worktree: worktree, Status: protocol.ConversationStatusCompleted},
@@ -385,7 +357,7 @@ func testWorkspaceUploads(t *testing.T) {
 			p.readCheckpointHistory(page)
 			for range 4 {
 				r.workers.Wait()
-				tester.Frame()
+				drain()
 			}
 			transport.mu.Lock()
 			defer transport.mu.Unlock()
@@ -428,18 +400,20 @@ func testQueuedReadRepeated(t *testing.T) {
 		r.readQueued(item, func(protocol.ConversationQueuedMessage, bool) { answered++ })
 	}
 	r.workers.Wait()
-	tester := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c, "", theme.Light)
-		r.mu.Lock()
-		queue := r.queue
-		r.queue = nil
-		r.mu.Unlock()
-		for _, complete := range queue {
-			complete(c)
-		}
-	}, 600, 400)
-	tester.Frame()
+	drain := workspaceUploadTestDrain(t, r)
+	drain()
 	if answered != 2 {
 		t.Fatalf("two reads of one queued message answered %d times", answered)
+	}
+}
+
+// Drain just the captured UI work, leaving the next delivery for the next pump.
+func drainUploadTestQueue(c *ui.Context, r *Runtime) {
+	r.mu.Lock()
+	queue := r.queue
+	r.queue = nil
+	r.mu.Unlock()
+	for _, complete := range queue {
+		complete(c)
 	}
 }

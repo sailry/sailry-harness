@@ -114,6 +114,7 @@ func TestLiveStandingApprovalsLifecycle(t *testing.T) {
 	r.App.Navigate(shell.SettingsPage)
 	r.App.Settings.Open(settings.Permissions)
 	window := uitest.Fast(r.App.View, 900, 700, "")
+	closeLiveTester(t, window)
 
 	wait := func(desc string, ready func() bool) {
 		t.Helper()
@@ -168,6 +169,7 @@ func TestLiveStandingApprovalsLifecycle(t *testing.T) {
 
 	// Leaving Settings -> Permissions releases the scope and clears actions cleanly.
 	r.App.Settings.Open(settings.General)
+	notifyWindow(r.App)
 	window.Frame()
 	if r.App.Settings.StandingApprovalActions != nil || r.standingApprovals.visible || r.standingApprovals.cancel != nil {
 		t.Fatalf("leaving Permissions leaked standing approvals state: actions=%v state=%+v", r.App.Settings.StandingApprovalActions, r.standingApprovals)
@@ -317,16 +319,18 @@ func TestStandingApprovalsCreateSupersedesStaleInFlightRead(t *testing.T) {
 		t.Fatal(err)
 	}
 	r := standingTestRuntime(t, controller)
-	tester := ui.NewTester(func(c *ui.Context) {
-		r.mu.Lock()
-		queued := r.queue
-		r.queue = nil
-		r.mu.Unlock()
-		for _, fn := range queued {
-			fn(c)
-		}
-		r.standingApprovalsFrame()
-	}, 900, 700)
+	tester := mountRuntimeTest(t, func(c *ui.Context) {
+		runtimeTestFrame(func() {
+			r.mu.Lock()
+			queued := r.queue
+			r.queue = nil
+			r.mu.Unlock()
+			for _, fn := range queued {
+				fn(c)
+			}
+			r.standingApprovalsFrame()
+		})
+	}, 900, 700, 1, "", ui.TesterOptions{})
 
 	wait := func(desc string, ready func() bool) {
 		t.Helper()

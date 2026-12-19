@@ -51,8 +51,7 @@ func TestMountedComposerCapturesAndRestoresAssociationAtSend(t *testing.T) {
 			t.Fatal("conversation did not mount")
 		}
 		t.Cleanup(conv.Close)
-		window := ui.NewTester(func(c *ui.Context) { r.drain(c); conv.RenderComposer(c) }, 700, 460)
-		window.SetLocale("en")
+		window := mountFixtureWindow(t, windowSurface(r, conv.RenderComposer), 700, 460, "en", ui.TesterOptions{})
 		return r, conv, window
 	}
 	folder, reads := "initial", 0

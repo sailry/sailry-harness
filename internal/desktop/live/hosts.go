@@ -448,7 +448,7 @@ func (r *Runtime) hostsFrame(c *ui.Context) {
 				r.readHostInfo(state)
 			}
 			if r.App.Page == shell.HostPage && r.App.Host == id {
-				c.After(30 * time.Second)
+				r.wakeAfter(c, 30*time.Second)
 			}
 		}
 		if enabled || state.metricsDemand {

@@ -15,6 +15,7 @@ import (
 
 func (r *Runtime) watchChild(id protocol.SessionID) {
 	r.conversationSeen[id] = true
+	r.trackSession(id.String(), nil)
 	if _, ok := r.conversationWatches[id]; !ok {
 		r.startConversationFeed(id, "")
 	}

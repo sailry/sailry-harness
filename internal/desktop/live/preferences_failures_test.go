@@ -54,6 +54,7 @@ func TestStartupPreferencesSaveFailureIsNotReplayedByAnotherWindow(t *testing.T)
 		}
 		t.Cleanup(func() { _ = r.Close() })
 		window := closeTestWindow(r)
+		closeLiveTester(t, window)
 		window.Frame()
 		window.Frame()
 		if window.HasText(i18n.In("en", "preferences_read_failed")) || window.HasText(i18n.In("en", "preferences_save_failed")) != (index == 0) {
@@ -93,6 +94,7 @@ func TestUnreadablePreferencesErrorRemainsInEachWindow(t *testing.T) {
 		}
 		t.Cleanup(func() { _ = r.Close() })
 		window := closeTestWindow(r)
+		closeLiveTester(t, window)
 		window.Frame()
 		window.Frame()
 		if !window.HasText(i18n.In("en", "preferences_read_failed")) || window.HasText(i18n.In("en", "preferences_save_failed")) {

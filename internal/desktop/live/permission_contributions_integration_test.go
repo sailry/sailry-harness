@@ -89,7 +89,7 @@ func TestComputerPermissionsAssemblyLive(t *testing.T) {
 			}}
 			r.App.Navigate(shell.SettingsPage)
 			r.App.Settings.Open(settings.Permissions)
-			window := ui.NewTester(r.App.View, 900, 650)
+			window := mountRuntimeTest(t, r.App.View, 900, 650, 1, "", ui.TesterOptions{})
 			wait := func(ready func() bool) {
 				t.Helper()
 				deadline := time.After(8 * time.Second)
@@ -114,6 +114,7 @@ func TestComputerPermissionsAssemblyLive(t *testing.T) {
 			actions := r.App.Settings.PermissionActions
 			if test.wantRows == 0 {
 				actions.Check()
+				notifyWindow(r.App)
 				r.workers.Wait()
 				window.Frame()
 				if len(actions.HostPermissions) != 0 || len(trace.sent("")) != 0 {
@@ -125,6 +126,7 @@ func TestComputerPermissionsAssemblyLive(t *testing.T) {
 				t.Fatalf("grants from the helper: %v", rows)
 			}
 			actions.HostRequest("permission_screen")
+			notifyWindow(r.App)
 			wait(func() bool {
 				return !r.permissions.pending && !r.permissions.checking && len(actions.HostPermissions) == 2 && actions.HostPermissions[1].Status == "permission_granted"
 			})

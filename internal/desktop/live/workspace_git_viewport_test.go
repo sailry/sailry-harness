@@ -164,7 +164,7 @@ func TestWorkspaceStatusRefreshKeepsLiveTranscripts(t *testing.T) {
 	views := func() [2]*viewmodel.Conversation {
 		return [2]*viewmodel.Conversation{r.App.Data.Find(parent.String()), r.childConversations[child]}
 	}
-	lists := [2]*ui.ListState{r.App.Messages.List(parent.String()), r.App.Messages.List(child.String())}
+	lists := [2]*workspaceTranscript{r.App.Messages.List(parent.String()), r.App.Messages.List(child.String())}
 	type paneFrame struct {
 		view        *viewmodel.Conversation
 		firstTurn   *conversation.Turn
@@ -177,7 +177,7 @@ func TestWorkspaceStatusRefreshKeepsLiveTranscripts(t *testing.T) {
 	}
 	var frames []windowFrame
 	watchFrames := false
-	tester := ui.NewTesterWith(func(c *ui.Context) {
+	tester := mountFixtureWindow(t, func(c *ui.Context) {
 		r.App.View(c)
 		c.Root().DrawOver(func(*ui.Painter, ui.Rect) {
 			if !watchFrames {
@@ -195,8 +195,7 @@ func TestWorkspaceStatusRefreshKeepsLiveTranscripts(t *testing.T) {
 			}
 			frames = append(frames, frame)
 		})
-	}, 1320, 700, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true, ReduceMotion: true}})
-	tester.SetLocale("en")
+	}, 1320, 700, "en", ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true, ReduceMotion: true}})
 	wait := func(label string, ready func() bool) {
 		t.Helper()
 		deadline := time.NewTimer(5 * time.Second)
@@ -208,6 +207,7 @@ func TestWorkspaceStatusRefreshKeepsLiveTranscripts(t *testing.T) {
 			}
 			select {
 			case <-wakeup:
+			case <-time.After(time.Millisecond): // Mounted windows receive Context.Post instead of invalidation.
 			case <-deadline.C:
 				p, _ := controller.Conversation(parent)
 				c, _ := controller.Conversation(child)
@@ -217,15 +217,16 @@ func TestWorkspaceStatusRefreshKeepsLiveTranscripts(t *testing.T) {
 			}
 		}
 	}
-	has := func(label string) bool { _, ok := tester.Access(label); return ok }
+	has := func(label string) bool { _, ok := windowAccess(tester, label); return ok }
 	wait("initial parent and badges", func() bool {
 		cv := views()[0]
 		return cv != nil && len(cv.Turns) == count && tester.HasText("+9") && tester.HasText("-2") && has("Plugin 1")
 	})
 	r.openLiveChild(views()[0], child.String())
+	notifyWindow(r.App)
 	wait("child tab", func() bool { return views()[1] != nil && len(views()[1].Turns) == count })
 	const anchor = 15
-	lists[0].ScrollTo(anchor, ui.Start)
+	lists[0].ScrollTo(anchor, workspaceStart)
 	tester.Frame()
 	before, visible := tester.Find("Parent message 15")
 	if !visible || lists[0].AtEnd() || !lists[1].AtEnd() {

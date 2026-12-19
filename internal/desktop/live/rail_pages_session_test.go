@@ -39,10 +39,10 @@ func railPagesSession(t *testing.T) {
 		Page: shell.FilesPage, Resource: panel.Files,
 		Feature: shell.Feature{ID: string(shell.FilesPage), Label: "files", Icon: icons.Folder, DefaultPinned: true},
 		Render: func(c *ui.Context, app *shell.App) {
-			app.RenderResource(c, func(project *panel.Project) { ui.Text(c, mainLabel+project.ID) })
+			app.RenderResource(c, func(project *panel.Project) { windowText(c, mainLabel+project.ID) })
 		},
 		RenderDetails: func(c *ui.Context, _ *shell.App, project *panel.Project) {
-			ui.Text(c, detailsLabel+project.ID)
+			windowText(c, detailsLabel+project.ID)
 		},
 	}}}
 	r, err := NewWithAssembly(ctx, controller, preferences.ForStartup(profile), assembly)
@@ -59,9 +59,7 @@ func railPagesSession(t *testing.T) {
 	app := r.App
 	app.SetWelcome(true)
 	app.Effects = false
-	tester := ui.NewTesterWith(app.View, 1280, 820, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true, ReduceTransparency: true}})
-	tester.SetScale(0.125)
-	tester.SetLocale("en")
+	tester := mountRuntimeTest(t, app.View, 1280, 820, 0.125, "en", ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true, ReduceTransparency: true}})
 	wait := func(what string, done func() bool) {
 		t.Helper()
 		ticker := time.NewTicker(time.Millisecond)
@@ -104,6 +102,7 @@ func railPagesSession(t *testing.T) {
 			t.Fatalf("expected a session with its own worktree and no project: %+v", session)
 		}
 		r.OpenSession(session.ID.String())
+		notifyWindow(app)
 		wait("the selected session and its worktree", func() bool {
 			return app.Page == shell.ConversationPage && app.Sidebar.Selected == session.ID.String() && r.workspace.selected == session.Worktree
 		})
@@ -118,11 +117,12 @@ func railPagesSession(t *testing.T) {
 			}
 			return false
 		})
-		tester.ClickAt(rail.X+rail.W/2, rail.Y+rail.H/2)
+		runtimeTestClick(tester, rail.X+rail.W/2, rail.Y+rail.H/2)
 		wait("the contributed page bound to the session", func() bool {
 			return app.Page == shell.FilesPage && tester.HasText(mainLabel+session.Worktree.String())
 		})
 		app.RevealDetails()
+		notifyWindow(app)
 		wait("the contributed details bound to the same worktree", func() bool {
 			return tester.HasText(detailsLabel + session.Worktree.String())
 		})

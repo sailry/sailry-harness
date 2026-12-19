@@ -28,18 +28,7 @@ func (v *inlineVideo) close() {
 	*v = inlineVideo{}
 }
 
-// Each visible placement owns a paused native player. A virtualized row can
-// disappear or be reused while its revision-checked transfer is in flight.
-func (r *Runtime) resolveConversationVideo(stage ui.Element, session string, file conversation.File) (*ui.VideoPlayer, bool) {
-	v := ui.Local(stage, "video", func() inlineVideo { return inlineVideo{} })
-	stage.OnUnmount(v.close)
-	if !stage.InView() {
-		v.close()
-		return nil, false
-	}
-	if v.cancel != nil {
-		return v.player, v.failed
-	}
+func (r *Runtime) startInlineVideo(v *inlineVideo, session string, file conversation.File, changed func()) (*ui.VideoPlayer, bool) {
 	d, ok := r.attachmentDescriptor(session, file.ID)
 	if !ok || d.artifact != nil || d.remoteURL != "" || d.path == "" && d.attachment == nil {
 		return nil, true
@@ -54,6 +43,9 @@ func (r *Runtime) resolveConversationVideo(stage ui.Element, session string, fil
 					release()
 				}
 				return
+			}
+			if changed != nil {
+				defer changed()
 			}
 			if err != nil {
 				v.failed = true

@@ -39,25 +39,27 @@ func TestWindowDirectoryFolderPixels(t *testing.T) {
 		}
 		native := false
 		var selected protocol.ProjectID
-		tt := ui.NewTester(func(c *ui.Context) {
+		setNative, nativeView := windowFixtureBranch()
+		tt := mountFixtureWindow(t, func(c *ui.Context) {
 			theme.Apply(c, "", theme.Dark)
-			ui.Column(c).Fill().Background(theme.Of(c).Sidebar).Children(func() {
-				if native {
-					sidebar.View(c, r.App.Sidebar)
-					return
-				}
-				ui.Scroll(c).Fill().Padding(8, 12).Gap(4).Children(func() {
-					services.ProjectActions.DrawDirectory(c, "Workbench projects", func(id protocol.ProjectID, _ bool) {
-						name := "Atlas document"
-						if id == birch {
-							name = "Birch document"
-						}
-						kit.SidebarEntry(c, "work", name, id == selected, true, func() { selected = id })
+			fixtureSidebar(c, true, func() {
+				nativeView(func(native bool) {
+					if native {
+						sidebar.View(c, r.App.Sidebar)
+						return
+					}
+					fixtureDirectory(c, func() {
+						services.ProjectActions.DrawDirectory(c, "Workbench projects", func(id protocol.ProjectID, _ bool) {
+							name := "Atlas document"
+							if id == birch {
+								name = "Birch document"
+							}
+							kit.SidebarEntry(c, "work", name, id == selected, true, func() { selected = id })
+						})
 					})
 				})
 			})
-		}, 320, 600)
-		tt.SetLocale("en")
+		}, 320, 600, "en", ui.TesterOptions{})
 		settle := func() { tt.Frame(); tt.Advance(time.Second); tt.Frame() }
 		settle()
 		rect := func(name string) ui.Rect {
@@ -68,7 +70,7 @@ func TestWindowDirectoryFolderPixels(t *testing.T) {
 			}
 			return b
 		}
-		click := func(name string) { b := rect(name); tt.ClickAt(b.X+b.W/2, b.Y+b.H/2); settle() }
+		click := func(name string) { b := rect(name); clickWindowControl(tt, ui.AccessInfo{Bounds: b}); settle() }
 		if !tt.HasText("Atlas document") || !tt.HasText("Birch document") {
 			t.Fatal("both folders should be visible")
 		}
@@ -80,23 +82,24 @@ func TestWindowDirectoryFolderPixels(t *testing.T) {
 		sections := [2][3]*image.RGBA{}
 		for side := range 2 {
 			native = side == 1
+			setNative(native)
 			settle()
 			if !tt.HasText("Sort") {
 				t.Fatal("native project sort missing")
 			}
-			if a, ok := tt.Access("Atlas"); !ok || !a.Expanded {
+			if a, ok := windowAccess(tt, "Atlas"); !ok || !a.Expanded {
 				t.Fatal("initial folder not expanded")
 			}
 			for state := range 3 {
 				b := rect("Atlas")
 				switch state {
 				case 1:
-					tt.Move(b.X+95, b.Y+b.H/2)
+					moveInSidebar(tt, b.X+95, b.Y+b.H/2)
 				case 2:
 					click("Atlas")
-					tt.Move(1, 2)
+					moveInSidebar(tt, 1, 2)
 				default:
-					tt.Move(1, 2)
+					moveInSidebar(tt, 1, 2)
 				}
 				settle()
 				b = rect("Atlas")
@@ -109,7 +112,7 @@ func TestWindowDirectoryFolderPixels(t *testing.T) {
 				draw.Draw(section, section.Bounds(), frame, box.Min, draw.Src)
 				sections[side][state] = section
 				if state == 2 {
-					if a, _ := tt.Access("Atlas"); a.Expanded {
+					if a, _ := windowAccess(tt, "Atlas"); a.Expanded {
 						t.Fatal("click did not collapse folder")
 					}
 					if !native && (!tt.HasText("Birch document") || tt.HasText("Atlas document") || selected != atlas) {
@@ -118,9 +121,9 @@ func TestWindowDirectoryFolderPixels(t *testing.T) {
 				}
 			}
 			click("Atlas")
-			tt.Move(1, 2)
+			moveInSidebar(tt, 1, 2)
 			settle()
-			if a, _ := tt.Access("Atlas"); !a.Expanded {
+			if a, _ := windowAccess(tt, "Atlas"); !a.Expanded {
 				t.Fatalf("folder failed to reopen in view %d, collapsed %v", side, r.App.Sidebar.Collapsed())
 			}
 		}

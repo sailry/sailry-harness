@@ -129,18 +129,20 @@ func readRecoveryFixture(t *testing.T) (*Runtime, *readRecoveryTransport, func()
 	r.initAttachments()
 	// Only queued UI callbacks are under test. Keep the frame below the
 	// raster worker threshold: its shared workers cannot join a synctest bubble.
-	tester := ui.NewTesterWith(func(c *ui.Context) {
+	tester := mountRuntimeTest(t, func(c *ui.Context) {
 		theme.Apply(c, "", theme.Light)
-		r.mu.Lock()
-		queue := r.queue
-		r.queue = nil
-		r.mu.Unlock()
-		for _, apply := range queue {
-			apply(c)
-		}
-		r.resumeReadsOnReconnect()
-		r.syncSettingsPages()
-	}, 1, 1, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
+		runtimeTestFrame(func() {
+			r.mu.Lock()
+			queue := r.queue
+			r.queue = nil
+			r.mu.Unlock()
+			for _, apply := range queue {
+				apply(c)
+			}
+			r.resumeReadsOnReconnect()
+			r.syncSettingsPages()
+		})
+	}, 1, 1, 1, "", ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
 	settle := func() {
 		for range 3 {
 			synctest.Wait()

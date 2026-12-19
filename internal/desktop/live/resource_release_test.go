@@ -8,12 +8,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/composer"
 	"github.com/sailry/sailry-harness/internal/desktop/panel"
+	"github.com/sailry/sailry-harness/internal/desktop/plugins"
 	"github.com/sailry/sailry-harness/internal/desktop/settings"
 	"github.com/sailry/sailry-harness/internal/desktop/shell"
-	"github.com/sailry/sailry-harness/internal/desktop/theme"
 	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
 	"github.com/sailry/sailry-harness/internal/link"
 	"github.com/sailry/sailry-harness/internal/protocol"
@@ -158,28 +157,17 @@ func TestPluginContributionUnmountsOnConversationSwitch(t *testing.T) {
 		scope.Surface.Kind, scope.Worktree, scope.Session = "composer", &worktree, &id
 		return scope
 	}
-	tester := ui.NewTesterWith(func(view *ui.Context) {
-		theme.Apply(view, "", theme.Light)
-		root.mu.Lock()
-		queued := root.queue
-		root.queue = nil
-		root.mu.Unlock()
-		for _, apply := range queued {
-			apply(view)
-		}
-		root.pluginViewsFrame(view)
-		if active != nil {
-			reg := root.pluginRegistry(scopeFor(*active))
-			comp := root.App.Composer(active.String())
-			root.projectPluginMetrics(comp, reg)
-		}
-		root.pluginViewsAfterFrame()
-	}, 640, 400, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
-	tester.SetLocale("en")
+	tester := releaseWindow(t, root, 640, 400, func() *protocol.SessionID { return active }, func() *plugins.Registry {
+		reg := root.pluginRegistry(scopeFor(*active))
+		comp := root.App.Composer(active.String())
+		root.projectPluginMetrics(comp, reg)
+		return reg
+	})
 
 	mountActive := func(id protocol.SessionID) *pluginMountedView {
 		t.Helper()
 		active = &id
+		notifyWindow(root.App)
 		source.bundle <- bundle
 		tester.Frame()
 		tester.Frame()
@@ -217,6 +205,7 @@ func TestPluginContributionUnmountsOnConversationSwitch(t *testing.T) {
 
 	// Leaving conversations altogether releases the last contribution mount.
 	active = nil
+	notifyWindow(root.App)
 	tester.Frame()
 	if prev.ctx.Err() == nil || prev.host != nil || prev.runtime != nil || len(root.pluginViews.registries) != 0 || len(root.pluginViews.mounts) != 0 {
 		t.Fatalf("leaving conversations retained registries=%d mounts=%d", len(root.pluginViews.registries), len(root.pluginViews.mounts))
@@ -242,25 +231,11 @@ func TestPluginSettingsUnmountsOnSectionSwitch(t *testing.T) {
 
 	section := pluginSettingsSection(root, info)
 	root.App.Navigate(shell.SettingsPage)
-	tester := ui.NewTesterWith(func(view *ui.Context) {
-		theme.Apply(view, "", theme.Light)
-		root.mu.Lock()
-		queued := root.queue
-		root.queue = nil
-		root.mu.Unlock()
-		for _, apply := range queued {
-			apply(view)
-		}
-		root.pluginViewsFrame(view)
-		if root.App.Page == shell.SettingsPage {
-			ui.Column(view).Fill().Children(func() { settings.Page(view, root.App.Settings, root.App.Data, settings.Look{}) })
-		}
-		root.pluginViewsAfterFrame()
-	}, 800, 500, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
-	tester.SetLocale("en")
+	tester := releaseWindow(t, root, 800, 500, nil, nil)
 
 	tester.Frame()
 	root.App.Settings.Open(section)
+	notifyWindow(root.App)
 	source.bundle <- link.Response{Output: protocol.Output{Kind: "plugin_view", Data: protocol.PluginDesktopBundle{
 		Package: packageReference(info.Summary), Entry: entry,
 		Files: map[string]string{entry: `import {View, div} from "gpui-kit"; export default class extends View { render() { return div().child("Settings view"); } }`},
@@ -277,6 +252,7 @@ func TestPluginSettingsUnmountsOnSectionSwitch(t *testing.T) {
 
 	// Switching to another settings section unmounts the previous plugin settings VM.
 	root.App.Settings.Open(settings.General)
+	notifyWindow(root.App)
 	tester.Frame()
 	if mounted.ctx.Err() == nil || mounted.host != nil || mounted.runtime != nil || len(root.pluginViews.mounts) != 0 {
 		t.Fatalf("switching settings section retained mount: mounts=%d host=%v", len(root.pluginViews.mounts), mounted.host != nil)

@@ -53,7 +53,7 @@ func TestHelpLogsWithUnavailableWriter(t *testing.T) {
 	if item.Disabled || item.Click == nil {
 		t.Fatalf("Help › Logs with earlier local logs: %+v", item)
 	}
-	window := ui.NewTesterWith(r.App.View, 1280, 820, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
+	window := mountRuntimeTest(t, r.App.View, 1280, 820, 1, "", ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
 	item.Click(item, nil)
 	window.Frame()
 	if !slices.Equal(opened, []string{folder}) {

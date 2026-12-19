@@ -41,8 +41,7 @@ func TestMountedComposerMaxWidthSpansHostContent(t *testing.T) {
 			ComposerEditorMinHeight: minHeight,
 		})
 		t.Cleanup(mount.Close)
-		window := ui.NewTester(func(c *ui.Context) { r.drain(c); mount.RenderComposer(c) }, width, 400)
-		window.SetLocale("en")
+		window := mountFixtureWindow(t, windowSurface(r, mount.RenderComposer), width, 400, "en", ui.TesterOptions{})
 		window.Frame()
 		window.Frame()
 		var ok bool
@@ -112,8 +111,7 @@ func TestMountedComposerAboveSitsOnTheSurface(t *testing.T) {
 			ComposerAbove:    above,
 		})
 		t.Cleanup(mount.Close)
-		window = ui.NewTester(func(c *ui.Context) { r.drain(c); mount.RenderComposer(c) }, 1200, 400)
-		window.SetLocale("en")
+		window = mountFixtureWindow(t, windowSurface(r, mount.RenderComposer), 1200, 400, "en", ui.TesterOptions{})
 		window.Frame()
 		window.Frame()
 		var ok bool
@@ -125,7 +123,7 @@ func TestMountedComposerAboveSitsOnTheSurface(t *testing.T) {
 	near := func(a, b float32) bool { return math.Abs(float64(a-b)) <= 0.5 }
 	base, _ := measure("base", nil)
 	field, window := measure("above", func(c *ui.Context) {
-		ui.ButtonBase(c.Key("shortcut")).Label("shortcut").FillWidth().Height(rowH)
+		windowAbove(c, "shortcut", rowH, true)
 	})
 	row, ok := window.AccessByRole(ui.RoleButton, "shortcut")
 	if !ok {

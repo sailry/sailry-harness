@@ -8,8 +8,9 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/client"
+	"github.com/sailry/sailry-harness/internal/desktop/icons"
 	"github.com/sailry/sailry-harness/internal/desktop/preferences"
-	"github.com/sailry/sailry-harness/internal/desktop/theme"
+	"github.com/sailry/sailry-harness/internal/desktop/shell"
 	"github.com/sailry/sailry-harness/internal/desktop/uitest"
 	view "github.com/sailry/sailry-harness/internal/desktop/viewapi"
 	"github.com/sailry/sailry-harness/internal/link"
@@ -17,6 +18,11 @@ import (
 )
 
 func TestMountedSwitchFirstPaintIncludesResults(t *testing.T) {
+	t.Run("ready", func(t *testing.T) { testResultSwitch(t, false) })
+	t.Run("pending", func(t *testing.T) { testResultSwitch(t, true) })
+}
+
+func testResultSwitch(t *testing.T, stalled bool) {
 	synctest.Test(t, func(t *testing.T) {
 		id := protocol.SessionID{1}
 		session := protocol.DefaultSession()
@@ -49,9 +55,19 @@ func TestMountedSwitchFirstPaintIncludesResults(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		// Use a fresh Client for the delayed response so a cached result cannot
+		// satisfy the observer before the first layout.
+		requested, release := make(chan struct{}, 1), make(chan struct{})
 		source.handle = func(request protocol.Request) (link.Response, bool) {
 			if request.Command.Kind != "read_tool_detail" {
 				return link.Response{}, false
+			}
+			if stalled {
+				select {
+				case requested <- struct{}{}:
+				default:
+				}
+				<-release
 			}
 			in := request.Command.Data.(protocol.CommandReadToolDetailPayload)
 			return link.Response{Output: protocol.Output{Kind: "tool_detail", Data: protocol.ToolDetailPage{
@@ -64,7 +80,9 @@ func TestMountedSwitchFirstPaintIncludesResults(t *testing.T) {
 			t.Fatal(err)
 		}
 		defer controller.Close()
-		r, err := NewWithPreferences(t.Context(), controller, preferences.Open(t.TempDir()+"/preferences.json"))
+		var render func(*ui.Context)
+		resultPage := shell.NativePage{Page: "results", Feature: shell.Feature{ID: "results", Icon: icons.Tasks, Label: "activity"}, Render: func(c *ui.Context, _ *shell.App) { render(c) }}
+		r, err := NewWithPreferences(t.Context(), controller, preferences.Open(t.TempDir()+"/preferences.json"), resultPage)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -74,43 +92,63 @@ func TestMountedSwitchFirstPaintIncludesResults(t *testing.T) {
 		var previous, results int
 		present := func(view.ConversationToolCall) *view.ActionCard {
 			return &view.ActionCard{Body: func(c *ui.Context) {
-				ui.Box(c).Size(240, 360).Draw(func(*ui.Painter, ui.Rect) { results++ })
+				resultSwitchPaint(c, 240, 360, func(*ui.Painter, ui.Rect) { results++ })
 			}}
 		}
 		spec := view.ConversationSpec{
 			Session: id, Tools: &view.ConversationToolObserver{Names: []string{"illustrate"}, Present: present},
 			ReplyFooter: func(c *ui.Context, turn string, _ bool) {
 				if turn == page.Runs[0].Turn.String() {
-					ui.Box(c).Size(10, 10).Draw(func(*ui.Painter, ui.Rect) { previous++ })
+					resultSwitchPaint(c, 10, 10, func(*ui.Painter, ui.Rect) { previous++ })
 				}
 			},
 		}
 		m := (&windowViewHost{runtime: r}).mountConversation(spec)
 		defer m.Close()
-		show, observe := false, true
-		tt := uitest.Fast(func(c *ui.Context) {
-			theme.Apply(c, "", theme.Light)
-			r.drain(c)
-			ui.Column(c).Fill().Children(func() {
-				if show {
-					m.Render(c)
-				} else {
-					ui.Text(c, "Other conversation")
-				}
+		setShown, branch := windowFixtureBranch()
+		render = func(c *ui.Context) {
+			windowColumn(c, func() {
+				branch(func(shown bool) {
+					if shown {
+						m.Render(c)
+					} else {
+						windowText(c, "Other conversation")
+					}
+				})
 			})
-			r.App.Messages.FinishFrame()
+		}
+		r.App.Navigate(resultPage.Page)
+		r.App.Hooks.AfterFrame = func() {
+			collectResultSessions(r)
 			r.finishFrame()
 			r.finishConversationFrame()
-			if observe {
-				r.finishNativeWindowResources()
-			}
-		}, 920, 600, "en")
+			r.finishNativeWindowResources()
+		}
+		tt := uitest.Fast(r.App.View, 920, 600, "en")
+		closeLiveTester(t, tt)
 		open := func() {
-			show = true
+			setShown(true)
+			notifyWindow(r.App)
 			for range 8 {
 				tt.Frame()
 				synctest.Wait()
 			}
+		}
+		if stalled {
+			defer close(release)
+			open()
+			if len(requested) == 0 {
+				t.Fatal("observer did not request the missing detail")
+			}
+			if tt.HasText("Latest turn") || previous != 0 || results != 0 {
+				t.Fatal("transcript visible before its results")
+			}
+			tt.Advance(time.Second)
+			tt.Frame()
+			if !tt.HasText("Latest turn") {
+				t.Fatal("missing detail blocked the transcript")
+			}
+			return
 		}
 		for range 2 {
 			previous, results = 0, 0
@@ -118,20 +156,10 @@ func TestMountedSwitchFirstPaintIncludesResults(t *testing.T) {
 			if previous != 0 || results == 0 || !tt.HasText("Latest turn") {
 				t.Fatalf("painted previous turn %d times, result %d times, texts %v", previous, results, tt.Texts())
 			}
-			show = false
+			setShown(false)
+			notifyWindow(r.App)
 			tt.Frame()
 			synctest.Wait()
-		}
-		// A stalled observer must not block the transcript indefinitely.
-		observe = false
-		open()
-		if tt.HasText("Latest turn") {
-			t.Fatal("transcript visible before its results")
-		}
-		tt.Advance(time.Second)
-		tt.Frame()
-		if !tt.HasText("Latest turn") {
-			t.Fatal("missing detail blocked the transcript")
 		}
 	})
 }

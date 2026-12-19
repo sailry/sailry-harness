@@ -152,6 +152,7 @@ func TestSystemShortcutsUI(t *testing.T) {
 	app := window.runtime.App
 	app.Navigate(shell.ConversationPage)
 	window.runtime.OpenSession(session.ID.String())
+	notifyWindow(window.runtime.App)
 	settle(window, "the conversation shows", systemUIWait, func() bool { return app.Page == shell.ConversationPage && app.Sidebar.Selected == session.ID.String() })
 	fields := func() []ui.AccessInfo {
 		var found []ui.AccessInfo

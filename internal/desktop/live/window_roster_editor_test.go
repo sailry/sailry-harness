@@ -60,8 +60,7 @@ func TestRosterEditorValidatesTheTargetAndFloatsOverThePage(t *testing.T) {
 	if h.openRosterEditor(remote.Target(), "bot", mutable.String()) || app.Settings.Floating != editor || !editor.Current() {
 		t.Fatal("a missing Bot on another Node displaced the open editor")
 	}
-	w := ui.NewTesterWith(app.View, 1120, 900, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
-	w.SetLocale("en")
+	w := mountFixtureWindow(t, app.View, 1120, 900, "en", ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
 	w.Frame()
 	w.Advance(time.Second)
 	if name, ok := w.AccessByRole(ui.RoleTextField, "Name"); !ok || name.Value != "Desktop Bot" {
@@ -71,7 +70,8 @@ func TestRosterEditorValidatesTheTargetAndFloatsOverThePage(t *testing.T) {
 	if !ok {
 		t.Fatal("the displayed editor has no Cancel button")
 	}
-	w.ClickAt(cancel.Bounds.X+cancel.Bounds.W/2, cancel.Bounds.Y+cancel.Bounds.H/2)
+	clickWindowControl(w, cancel)
+	notifyWindow(app)
 	w.Frame()
 	w.Frame()
 	if app.Settings.Floating != nil || editor.Context.Err() == nil || editor.Model.TeamActions != nil ||
@@ -92,13 +92,14 @@ func TestRosterEditorValidatesTheTargetAndFloatsOverThePage(t *testing.T) {
 	if !h.openRosterEditor(local.Target(), "bot", "") || app.Settings.Floating != nil {
 		t.Fatal("the visible Teams page did not reuse its own Bot editor")
 	}
+	notifyWindow(app)
 	w.Frame()
 	w.Advance(time.Second)
 	name, ok := w.AccessByRole(ui.RoleTextField, "Name")
 	if !ok {
 		t.Fatal("the local Bot editor is missing its name field")
 	}
-	w.ClickAt(name.Bounds.X+name.Bounds.W/2, name.Bounds.Y+name.Bounds.H/2)
+	clickWindowControl(w, name)
 	w.Type("Local draft")
 	w.Frame()
 	if h.openRosterEditor(remote.Target(), "bot", mutable.String()) || app.Settings.Floating != nil || !localPage.target.Current() {

@@ -69,13 +69,13 @@ func panelTabs(t *testing.T) {
 	// Opaque surfaces: the software renderer spends the test's time on the
 	// translucent ones otherwise.
 	options := ui.TesterOptions{Dark: true, Preferences: ui.Preferences{ReduceTransparency: true}}
-	tester := ui.NewTesterWith(r.App.View, width, height, options)
-	tester.SetLocale("zh-CN")
+	tester := mountRuntimeTest(t, r.App.View, width, height, 1, "zh-CN", options)
 	liveTesterScale(tester, "SAILRY_SNAPSHOTS")
 	text := func(key string) string { return i18n.In("zh-CN", key) }
 	app := r.App
 	settle := func() {
 		t.Helper()
+		notifyWindow(app)
 		for range 2 {
 			r.workers.Wait()
 			tester.Advance(200 * time.Millisecond)
@@ -200,7 +200,7 @@ func panelTabs(t *testing.T) {
 			}
 			if by == "⌘W" {
 				// The focus goes into the panel as its tab is chosen.
-				tester.ClickAt(button.Bounds.X+12, button.Bounds.Y+button.Bounds.H/2)
+				runtimeTestClick(tester, button.Bounds.X+12, button.Bounds.Y+button.Bounds.H/2)
 				settle()
 				if !has(tab) {
 					t.Fatalf("%s: choosing the tab closed it", name)
@@ -209,9 +209,9 @@ func panelTabs(t *testing.T) {
 			} else {
 				// The close button floats at the tab's end.
 				x, y := button.Bounds.X+button.Bounds.W-14, button.Bounds.Y+button.Bounds.H/2
-				tester.Move(x, y)
+				runtimeTestMove(tester, x, y)
 				tester.Frame()
-				tester.ClickAt(x, y)
+				runtimeTestClick(tester, x, y)
 			}
 			settle()
 			if has(tab) || len(app.Panel.Tabs) != 0 {
@@ -264,7 +264,7 @@ func panelTabs(t *testing.T) {
 		if !found {
 			t.Fatalf("%s: no + button in the strip: %q", state, tester.Texts())
 		}
-		tester.ClickAt(add.Bounds.X+add.Bounds.W/2, add.Bounds.Y+add.Bounds.H/2)
+		runtimeTestClick(tester, add.Bounds.X+add.Bounds.W/2, add.Bounds.Y+add.Bounds.H/2)
 		settle()
 		items := map[string]bool{}
 		for _, info := range tester.AccessAll() {
@@ -491,9 +491,9 @@ func panelTabs(t *testing.T) {
 		t.Fatalf("no History tab among three: %q", tester.Texts())
 	}
 	x, y := button.Bounds.X+button.Bounds.W-14, button.Bounds.Y+button.Bounds.H/2
-	tester.Move(x, y)
+	runtimeTestMove(tester, x, y)
 	tester.Frame()
-	tester.ClickAt(x, y)
+	runtimeTestClick(tester, x, y)
 	settle()
 	if !slices.Equal(app.Panel.Tabs, []panel.Tab{second, third}) || app.Panel.Active != third {
 		t.Fatalf("closing a tab behind the shown one: %v, active %v", app.Panel.Tabs, app.Panel.Active)
@@ -516,8 +516,8 @@ func panelTabs(t *testing.T) {
 	defer again.Close()
 	again.App.SetPrefs(shell.LoadPrefs(dir))
 	again.OpenSession(session.ID.String())
-	relaunched := ui.NewTesterWith(again.App.View, width, height, options)
-	relaunched.SetLocale("zh-CN")
+	notifyWindow(again.App)
+	relaunched := mountRuntimeTest(t, again.App.View, width, height, 1, "zh-CN", options)
 	liveTesterScale(relaunched, "SAILRY_SNAPSHOTS")
 	for range 8 {
 		again.workers.Wait()

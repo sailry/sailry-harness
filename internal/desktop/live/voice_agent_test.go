@@ -84,7 +84,11 @@ func testVoiceTurn(t *testing.T, scenario string) {
 	ctx, node, id := r.ctx, transport.snapshot.Node, transport.snapshot.Sessions[0].ID
 	original := composerFingerprint(comp)
 	agent := actions.voiceAgent()
-	tester := ui.NewTester(func(c *ui.Context) { drainRuntimeQueue(r, c) }, 480, 320)
+	tester := mountRuntimeTest(t, func(c *ui.Context) {
+		runtimeTestFrame(func() {
+			drainRuntimeQueue(r, c)
+		})
+	}, 480, 320, 1, "", ui.TesterOptions{})
 	agentCtx, interrupt := context.WithCancel(ctx)
 	defer interrupt()
 	result := make(chan error, 1)

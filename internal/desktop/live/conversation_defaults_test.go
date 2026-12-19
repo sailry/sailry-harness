@@ -51,13 +51,13 @@ func TestNewConversationSelectionPersistsWithoutSend(t *testing.T) {
 			f := selectionWindow(t, snapshot)
 			r := f.r
 			r.newDraft(nil)
-			f.window.Frame()
+			f.frame()
 			draft := r.App.Sidebar.Selected
 			comp := r.App.Composer(draft)
 			if comp.SelectTeam == nil || !comp.SelectTeam(snapshot.Teams[0].ID.String()) {
 				t.Fatal("team selection was not accepted")
 			}
-			f.window.Frame()
+			f.frame()
 			r.workers.Wait()
 			reopened := preferences.Open(r.Preferences.Path)
 			if !reopened.Readable || reopened.Err != nil {
@@ -81,7 +81,7 @@ func TestNewConversationSelectionPersistsWithoutSend(t *testing.T) {
 
 			comp.Model = modelKey(snapshot.Providers[1].ID, snapshot.Providers[1].DefaultModel)
 			comp.SelectTeam("")
-			f.window.Frame()
+			f.frame()
 			r.workers.Wait()
 			saved = preferences.Open(r.Preferences.Path).Data.Composer
 			if saved == nil || saved.Team != "" || saved.Model.Provider != snapshot.Providers[1].ID {
@@ -156,7 +156,7 @@ func TestRememberedDraftDoesNotRewriteExistingSession(t *testing.T) {
 	r.Preferences.Data.Composer = saved
 	existing := snapshot.Sessions[0]
 	r.OpenSession(existing.ID.String())
-	f.window.Frame()
+	f.frame()
 	comp := r.App.Composer(existing.ID.String())
 	if comp.Model != modelKey(existing.Config.Provider, existing.Config.Model) || comp.Team != selectedTeam(existing.Roles) {
 		t.Fatal("a remembered selection replaced the existing session capture")
@@ -201,7 +201,7 @@ func TestFreshConversationDraftKeepsInputAndSeedsLatestSelection(t *testing.T) {
 	f := selectionWindow(t, snapshot)
 	r, app := f.r, f.r.App
 	r.newDraft(nil)
-	f.window.Frame()
+	f.frame()
 	before := app.Sidebar.Selected
 	first := app.Composer(before)
 	first.Draft = "Keep the first draft"
@@ -214,7 +214,7 @@ func TestFreshConversationDraftKeepsInputAndSeedsLatestSelection(t *testing.T) {
 	if before == after || app.Data.Find(before) == nil || app.Composer(before) != first || first.Draft != "Keep the first draft" {
 		t.Fatal("fresh draft creation reused or discarded the typed draft")
 	}
-	f.window.Frame()
+	f.frame()
 	second := app.Composer(after)
 	if second == first || second.Draft != "" || second.Model != first.Model || second.Team != first.Team {
 		t.Fatal("fresh draft did not independently seed the latest selection")
@@ -222,7 +222,7 @@ func TestFreshConversationDraftKeepsInputAndSeedsLatestSelection(t *testing.T) {
 	second.Draft = "Keep the second draft"
 	r.newConversationDraft(nil)
 	third := app.Sidebar.Selected
-	f.window.Frame()
+	f.frame()
 	if third == before || third == after || app.Data.Find(before) == nil || app.Data.Find(after) == nil ||
 		first.Draft != "Keep the first draft" || second.Draft != "Keep the second draft" {
 		t.Fatal("repeated explicit creation lost a draft or reused an identifier")

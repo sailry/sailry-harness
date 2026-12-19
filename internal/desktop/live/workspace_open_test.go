@@ -58,7 +58,7 @@ func TestWorkspaceFileClickOpensOnlyPreviewableContent(t *testing.T) {
 			out, err := nodefiles.Inspect(root.ctx, directory, command, core.ManualFiles, nil)
 			return workspaceFilesAdmission(request, out, err)
 		}
-		window := workspaceFilesWindow(root, project, nil)
+		window := workspaceFilesWindow(t, root, project, nil)
 		settle := func() {
 			for range 4 {
 				synctest.Wait()

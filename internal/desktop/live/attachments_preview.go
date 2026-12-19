@@ -22,6 +22,7 @@ import (
 const attachmentPreviewMaximum = 2 << 20
 
 type attachmentDocumentImage struct {
+	placement                attachmentVisibility
 	image                    *conversation.Image
 	thumbnail                *attachmentThumbnail
 	cancel                   context.CancelFunc
@@ -539,14 +540,21 @@ func (r *Runtime) projectDocumentThumbnail(session, id string, descriptor attach
 	image := state.documents[key]
 	if image == nil {
 		if len(state.documents) >= 48 {
+			r.observePendingAttachment()
 			return nil
 		}
 		image = &attachmentDocumentImage{}
 		state.documents[key] = image
 	}
-	image.visible = true
-	if image.image != nil || image.loading || image.failed || !r.controller.Connected() {
+	if !r.observeAttachmentImage(&image.placement) {
+		image.visible = true
+	}
+	if image.image != nil {
 		return image.image
+	}
+	r.observePendingAttachment()
+	if image.loading || image.failed || !r.controller.Connected() {
+		return nil
 	}
 	ctx, cancel := context.WithCancel(r.attachmentImages(session).ctx)
 	if r.loadAttachmentThumbnail(ctx, documentThumbnailEdge, func(finish attachmentThumbnailResult) {
@@ -591,6 +599,7 @@ func (r *Runtime) projectDocumentThumbnail(session, id string, descriptor attach
 		}
 		cancel()
 		image.loading, image.failed, image.cancel = false, err != nil, nil
+		defer image.placement.changed()
 		if err != nil {
 			return false
 		}

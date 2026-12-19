@@ -84,7 +84,7 @@ func TestPluginNativeComposerFrameInvalidation(t *testing.T) {
 		t.Fatalf("unexpected initial provider revision %d", revision)
 	}
 	for range 8 {
-		fixture.window.Frame()
+		fixture.publish()
 	}
 	if unchanged := read(); unchanged.Cursor != previous.Cursor {
 		t.Fatalf("unchanged frames advanced the composer cursor from %s to %s", previous.Cursor, unchanged.Cursor)
@@ -96,7 +96,7 @@ func TestPluginNativeComposerFrameInvalidation(t *testing.T) {
 		t.Fatal("mutating a theme response changed the retained projection")
 	}
 	r.App.Mode = theme.Dark
-	fixture.window.Frame()
+	fixture.publish()
 	if dark := fixture.native.Theme(); bytes.Equal(light, dark) || !bytes.Contains(dark, []byte(`"is_dark":true`)) {
 		t.Fatalf("theme change did not refresh native colors: %s", dark)
 	}
@@ -104,7 +104,7 @@ func TestPluginNativeComposerFrameInvalidation(t *testing.T) {
 		t.Fatal("a theme-only update advanced the composer cursor")
 	}
 	r.App.NavOpen = false
-	fixture.window.Frame()
+	fixture.publish()
 	previous = next(previous.Cursor)
 	if previous.Sidebar {
 		t.Fatal("composer retained the old sidebar layout")
@@ -115,13 +115,13 @@ func TestPluginNativeComposerFrameInvalidation(t *testing.T) {
 	if err := fixture.mounted.hooks.Publish(json.RawMessage(`[{"id":"sample","visible":true,"enabled":false}]`)); err != nil {
 		t.Fatal(err)
 	}
-	fixture.window.Frame()
+	fixture.publish()
 	previous = next(previous.Cursor)
 	if previous.Command != nil {
 		t.Fatal("a disabled plugin command remained in the composer")
 	}
 	r.App.Composer(fixture.scope.Session.String()).Mode = composer.Plan
-	fixture.window.Frame()
+	fixture.publish()
 	previous = next(previous.Cursor)
 	if previous.Mode != "plan" {
 		t.Fatal("composer retained the old mode")
@@ -138,14 +138,14 @@ func TestPluginNativeComposerFrameInvalidation(t *testing.T) {
 		}
 		config.Options = map[string]map[string]json.RawMessage{fixture.scope.Package.Name: {"budget": encoded}}
 		r.setComposerBase(comp, config)
-		fixture.window.Frame()
+		fixture.publish()
 		previous = next(previous.Cursor)
 		if got := previous.Options["budget"]; got != option {
 			t.Fatalf("the same model and mode retained old options: %s", got)
 		}
 	}
 	publishNativeComposerFixtureHistory(r.conversationFeeds[id], node, id, 19)
-	fixture.window.Frame()
+	fixture.publish()
 	previous = next(previous.Cursor)
 	if previous.Statistics.ContextTokens != "19" {
 		t.Fatal("composer retained the old statistics after a same-session publication")
@@ -169,7 +169,7 @@ func TestPluginNativeComposerFrameInvalidation(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatal("provider update did not reach the Client")
 	}
-	fixture.window.Frame()
+	fixture.publish()
 	if cursor, revision := modelContext("nextModelContext", []json.RawMessage{json.RawMessage(`"` + modelCursor + `"`)}); cursor == modelCursor || revision != 2 {
 		t.Fatalf("model context retained provider revision %d at cursor %s", revision, cursor)
 	}
@@ -178,12 +178,12 @@ func TestPluginNativeComposerFrameInvalidation(t *testing.T) {
 	}
 	view := r.App.Data.Find(id.String())
 	view.Node = (protocol.NodeID{9}).String()
-	fixture.window.Frame()
+	fixture.publish()
 	if body, err := fixture.native.Operations["sailry/ui.readModelContext"](ctx, nil); len(body) != 0 || faultCode(err) != protocol.ErrorCodeUnavailable {
 		t.Fatalf("readModelContext for another Host: %s, %v", body, err)
 	}
 	view.Node = node.String()
-	fixture.window.Frame()
+	fixture.publish()
 	if restored := read(); !restored.Connected || restored.Statistics.ContextTokens != "19" {
 		t.Fatalf("restored Host returned the wrong composer state: %+v", restored)
 	}

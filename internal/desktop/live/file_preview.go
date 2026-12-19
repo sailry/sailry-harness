@@ -16,12 +16,9 @@ import (
 // filePreview is the window's file or image preview, read by the captured
 // source owner. A newer preview replaces it and cancels its pending read.
 type filePreview struct {
-	owner       *Runtime
-	worktree    protocol.WorktreeID
-	open        bool
-	file        conversation.File
-	view        fileview.View
-	callbacks   fileview.Callbacks
+	owner    *Runtime
+	worktree protocol.WorktreeID
+	previewDialog
 	cancel      context.CancelFunc
 	releaseGIF  func()
 	raw         []byte
@@ -34,8 +31,9 @@ func (r *Runtime) beginFilePreview(file conversation.File, callbacks fileview.Ca
 	root := r.localRuntime()
 	root.invalidateFilePreview(nil)
 	ctx, cancel := context.WithCancel(r.ctx)
-	preview := &filePreview{owner: r, open: true, file: file, callbacks: callbacks, cancel: cancel}
+	preview := &filePreview{owner: r, cancel: cancel, previewDialog: previewDialog{open: true, file: file, callbacks: callbacks}}
 	root.filePreview = preview
+	root.fileDialogsChanged()
 	return preview, ctx
 }
 
@@ -56,6 +54,7 @@ func (r *Runtime) invalidateFilePreview(worktree *protocol.WorktreeID) {
 	}
 	*preview = filePreview{}
 	root.filePreview = nil
+	root.fileDialogsChanged()
 }
 
 func releasePreviewImage(img *conversation.Image) {
@@ -194,20 +193,5 @@ func (r *Runtime) openFilePreviewWithCallbacks(path string, callbacks fileview.C
 	}) {
 		preview.cancel()
 		preview.file.State = conversation.PreviewFailed
-	}
-}
-
-// renderFilePreview draws the preview dialog while it is open; closing it
-// stops a read still running.
-func (r *Runtime) renderFilePreview(c *ui.Context) {
-	preview := r.localRuntime().filePreview
-	if preview == nil {
-		return
-	}
-	if preview.open {
-		fileview.Dialog(c, "file-preview", &preview.view, preview.file, &preview.open, preview.callbacks)
-	}
-	if !preview.open {
-		r.localRuntime().invalidateFilePreview(nil)
 	}
 }

@@ -110,8 +110,7 @@ func TestWindowServicesReleaseOnLeaving(t *testing.T) {
 	r, services, _ := bindWindowServicesFixture(t, snapshot.Node, source, func(binding shell.WindowContext) shell.WindowBinding {
 		return shell.WindowBinding{
 			Render: func(c *ui.Context) {
-				terminal.Render(c.Key("terminal"))
-				conversation.Header(c.Key("conversation"), "Conversation")
+				renderWindowResources(c, terminal, conversation)
 			},
 			Slots: func() shell.WorkspaceSlots { return shell.WorkspaceSlots{PreferenceKey: layoutKey} },
 			Sync: func() {
@@ -124,13 +123,19 @@ func TestWindowServicesReleaseOnLeaving(t *testing.T) {
 	if services.MountTerminal != nil || services.TerminalLaunch != nil {
 		t.Fatal("unregistered terminal advertised services")
 	}
+	var focus *string
+	var mounts, renders int
 	r.terminalBinding = &shell.TerminalRuntimeBinding{
 		MountEmbedded: func(ctx context.Context, _ protocol.NodeID, id protocol.TerminalID, do func(context.Context, protocol.Command) (protocol.Output, error), _ func(protocol.TerminalInfo) bool) (func(*ui.Context, bool, *string), func(), func(), func() bool) {
+			mounts++
 			opCtx, cancel := context.WithCancel(ctx)
 			go func() {
 				_, _ = do(opCtx, protocol.Command{Kind: "inspect_terminal", Data: protocol.CommandInspectTerminalPayload{Terminal: id}})
 			}()
-			return func(*ui.Context, bool, *string) {}, cancel, cancel, func() bool { return false }
+			return func(_ *ui.Context, _ bool, target *string) {
+				renders++
+				focus = target
+			}, cancel, cancel, func() bool { return false }
 		},
 	}
 	(&windowViewHost{runtime: r}).installTerminalServices(&services)
@@ -140,14 +145,15 @@ func TestWindowServicesReleaseOnLeaving(t *testing.T) {
 		}
 		return
 	}
-	terminal = services.MountTerminal(protocol.TerminalID{1}, func(view.TerminalInfo) bool { return true })
+	terminalID := protocol.TerminalID{1}
+	terminal = services.MountTerminal(terminalID, func(view.TerminalInfo) bool { return true })
 	conversation = services.MountConversation(fixtureConversationSpec(profile))
 	prefs := r.App.Prefs()
 	saved := shell.PluginWorkspacePrefs{Width: 352, Folded: true}
 	prefs.PluginWorkspaces = map[string]shell.PluginWorkspacePrefs{layoutKey: saved}
 	r.App.SetPrefs(prefs)
 	r.App.Navigate(servicesTestPage)
-	tester := ui.NewTester(r.App.View, 1024, 768)
+	tester := mountFixtureWindow(t, r.App.View, 1024, 768, "", ui.TesterOptions{})
 	read := awaitWindowValue(t, source.inspecting)
 	var draftID string
 	for id := range r.pluginViews.drafts {
@@ -156,7 +162,15 @@ func TestWindowServicesReleaseOnLeaving(t *testing.T) {
 	if read.Err() != nil || len(r.pluginViews.drafts) != 1 || r.App.Prefs().PluginWorkspaces[layoutKey] != saved {
 		t.Fatal("the visible workspace did not retain its view, draft and stored layout")
 	}
+	before := renders
+	terminal.Focus()
+	notifyWindow(r.App)
+	tester.Frame()
+	if focus == nil || *focus != terminalID.String() || mounts != 1 || read.Err() != nil || (retainedTerminalView && renders != before) {
+		t.Fatalf("focus did not reach the existing terminal: mounts=%d renders=%d (was %d)", mounts, renders, before)
+	}
 	r.App.Navigate(shell.ConversationPage)
+	notifyWindow(r.App)
 	tester.Frame()
 	awaitWindowValue(t, read.Done())
 	if r.pluginViews.drafts[draftID] != nil || r.App.DropComposer(draftID) != nil || len(source.sent("close_terminal")) != 0 || len(source.sent("close_ssh_terminal")) != 0 {

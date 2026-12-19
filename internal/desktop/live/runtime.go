@@ -389,7 +389,7 @@ func NewWithAssembly(ctx context.Context, controller *client.Client, prefs *pref
 		}
 	}
 	r.applyPreferences()
-	r.App.Hooks = shell.Hooks{BeforeFrame: r.drain, AfterFrame: r.afterFrame, Refresh: r.Refresh, NewConversationDraft: r.newConversationDraft,
+	r.App.Hooks = shell.Hooks{MountWindow: r.mountWindow, BeforeFrame: r.drain, AfterFrame: r.afterFrame, Refresh: r.Refresh, NewConversationDraft: r.newConversationDraft,
 		OpenKnowledge:    r.openKnowledge,
 		CaptureSelection: func() { r.CaptureSelection(nil) }}
 	r.App.Messages.SessionLink = func(link string) bool { return client.SessionLink(normalizeLink(link)) != nil }
@@ -726,6 +726,7 @@ func (r *Runtime) drain(c *ui.Context) {
 }
 
 func (r *Runtime) afterFrame() {
+	r.collectMountedSessions()
 	r.documentFrame()
 	for _, bound := range r.bindings {
 		bound.finishFrame()
@@ -1679,9 +1680,16 @@ func (r *Runtime) OpenSession(id string) {
 	if id == "" {
 		return
 	}
+	// Opening an absent session selects a fallback draft. The resulting UI
+	// notification can synchronously project the requested session before
+	// OpenConversation returns, so check availability before the call.
+	missing := r.App.Data.Find(id) == nil
 	r.App.OpenConversation(id)
-	if r.App.Page == shell.ConversationPage && r.App.Data.Find(id) == nil {
+	if missing && r.App.Page == shell.ConversationPage && r.App.Sidebar.Selected != id {
 		r.pendingSession, r.pendingSelected = id, r.App.Sidebar.Selected
+		if r.App.Data.Find(id) != nil {
+			r.selectPendingSession()
+		}
 	}
 }
 
@@ -1710,8 +1718,9 @@ func (r *Runtime) selectPendingSession() {
 	} else if r.App.Data.Find(r.pendingSession) == nil {
 		return
 	}
-	r.App.OpenConversationOn(r.pendingSessionNode, r.pendingSession)
+	node, id := r.pendingSessionNode, r.pendingSession
 	r.pendingSession, r.pendingSessionNode = "", ""
+	r.App.OpenConversationOn(node, id)
 }
 
 // fallBackSelection keeps a pending OpenSession across a selection the runtime

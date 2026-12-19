@@ -1078,7 +1078,7 @@ func (r *Runtime) saveRoleModel(roleID string, choice *composer.MemberModel) {
 			return
 		}
 		r.applyTeamOutput(output)
-		c.Invalidate()
+		r.requestUpdate(c)
 	})
 }
 
@@ -1129,7 +1129,7 @@ func (r *Runtime) saveTeamMemberModel(teamID, roleID string, choice *composer.Me
 			return
 		}
 		r.applyTeamOutput(output)
-		c.Invalidate()
+		r.requestUpdate(c)
 	})
 }
 

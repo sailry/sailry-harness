@@ -39,8 +39,7 @@ func TestMountedHandoffAppendsToUnsentDraft(t *testing.T) {
 		Profile:     &view.ComposerProfile{RequireTools: true},
 	})
 	t.Cleanup(mount.Close)
-	window := ui.NewTester(func(c *ui.Context) { r.drain(c); mount.RenderComposer(c) }, 900, 400)
-	window.SetLocale("en")
+	window := mountFixtureWindow(t, windowSurface(r, mount.RenderComposer), 900, 400, "en", ui.TesterOptions{})
 	window.Frame()
 	if !mount.FillPrompt("Earlier draft") || !mount.AppendPrompt("Project handoff") {
 		t.Fatal("composer refused the draft")
@@ -65,11 +64,10 @@ func TestMountedConversationPrompts(t *testing.T) {
 		Prompts: func() []view.ConversationPrompt {
 			return []view.ConversationPrompt{{Label: "Summarize", Text: "Summarize this document."}, {Label: "Translate"}, {Text: "no label"}}
 		},
-		ComposerAbove: func(c *ui.Context) { ui.ButtonBase(c.Key("above")).Label("above").Height(20) },
+		ComposerAbove: func(c *ui.Context) { windowAbove(c, "above", 20, false) },
 	})
 	t.Cleanup(mount.Close)
-	window := ui.NewTester(func(c *ui.Context) { r.drain(c); mount.RenderComposer(c) }, 900, 400)
-	window.SetLocale("en")
+	window := mountFixtureWindow(t, windowSurface(r, mount.RenderComposer), 900, 400, "en", ui.TesterOptions{})
 	window.Frame()
 	window.Frame()
 	for _, name := range []string{"Summarize", "Translate", "above"} {
@@ -139,11 +137,9 @@ func TestMountedConversationHideNewSession(t *testing.T) {
 			Profile:        &view.ComposerProfile{RequireTools: true, HideDevelopment: true},
 			HideNewSession: hide,
 		})
-		window := ui.NewTester(func(c *ui.Context) {
-			r.drain(c)
-			ui.Row(c).Children(func() { mount.Header(c, "Bot") })
-		}, 600, 200)
-		window.SetLocale("en")
+		window := mountFixtureWindow(t, windowSurface(r, func(c *ui.Context) {
+			windowRow(c, func() { mount.Header(c, "Bot") })
+		}), 600, 200, "en", ui.TesterOptions{})
 		window.Frame()
 		window.Frame()
 		if _, ok := window.AccessByRole(ui.RoleButton, i18n.In("en", "chat_connection_history")); !ok {

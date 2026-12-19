@@ -233,7 +233,7 @@ func TestSystemAboutUI(t *testing.T) {
 	settle(window, "the deferred restart retains its staged update", systemUIWait, func() bool {
 		return u.State == settings.UpdateReady && shown(window, consequence) == 0 && len(window.buttons("Later")) == 0 && len(aboutActions(window, "Restart now")) == 1
 	})
-	window.tester.Move(1, 1)
+	runtimeTestMove(window.tester, 1, 1)
 	window.tester.Advance(6 * time.Second)
 	if shown(window, ready) != 0 || u.State != settings.UpdateReady || shown(window, stable+" is ready") != 1 {
 		t.Fatalf("after the ready toast ran out: %d toasts, state %v", shown(window, ready), u.State)

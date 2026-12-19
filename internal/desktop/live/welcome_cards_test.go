@@ -19,6 +19,7 @@ func TestWelcomeCardProductDefaults(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "prefs.json")
 	r, window := welcomeWindow(t, path)
 	r.App.Messages.DefaultCards = []preferences.WelcomeCard{{Title: "Studio", Navigate: string(shell.SettingsPage)}}
+	notifyWindow(r.App)
 	window.Frame()
 	if !window.HasText(i18n.In("en", "welcome_build")) {
 		t.Fatal("an unconfigured slot lost its default")
@@ -50,14 +51,13 @@ func TestMountedComposerPresentationAndAssociation(t *testing.T) {
 	host := &windowViewHost{runtime: r}
 	key := view.ConversationAssociation{Namespace: "studio", Kind: "document", ID: "first"}
 	mount := host.mountConversation(view.ConversationSpec{Association: &key, Project: project.String(), Profile: &view.ComposerProfile{RequireTools: true, HideDevelopment: true},
-		ComposerTop:     func(c *ui.Context) { ui.Text(c, "Document context") },
-		ComposerToolbar: func(c *ui.Context) { ui.Text(c, "Studio controls") },
+		ComposerTop:     func(c *ui.Context) { windowText(c, "Document context") },
+		ComposerToolbar: func(c *ui.Context) { windowText(c, "Studio controls") },
 	})
 	if mount.FillPrompt == nil || !mount.FillPrompt("Draft 文本") {
 		t.Fatal("could not fill the native draft")
 	}
-	window := ui.NewTester(mount.RenderComposer, 430, 720)
-	window.SetLocale("en")
+	window := mountFixtureWindow(t, mount.RenderComposer, 430, 720, "en", ui.TesterOptions{})
 	window.Frame()
 	window.Frame()
 	if !window.HasText("Document context") || !window.HasText("Studio controls") {
@@ -106,8 +106,7 @@ func TestMountedComposerPresentationAndAssociation(t *testing.T) {
 	if !blocked.FillPrompt("keep my draft") {
 		t.Fatal("unmatched model discarded draft")
 	}
-	empty := ui.NewTester(blocked.RenderComposer, 360, 360)
-	empty.SetLocale("en")
+	empty := mountFixtureWindow(t, blocked.RenderComposer, 360, 360, "en", ui.TesterOptions{})
 	empty.Frame()
 	empty.Frame()
 	label := i18n.In("en", "composer_no_model")
@@ -163,19 +162,10 @@ func TestMountedComposerInlineToolbarAndFirstSend(t *testing.T) {
 	t.Cleanup(func() { r.workers.Wait(); _ = r.Close() })
 	host := &windowViewHost{runtime: r}
 	parameter, reads := "docx", 0
-	slot := func(extra string) func(*ui.Context) {
-		return func(c *ui.Context) {
-			ui.Row(c.Key("options")).Gap(4).AlignItems(ui.Center).Children(func() {
-				ui.ButtonBase(c.Key("project")).Label("Studio project").Size(80, 32)
-				ui.ButtonBase(c.Key("format")).Label("Studio format").Size(70, 32)
-				ui.ButtonBase(c.Key("extra")).Label(extra).Size(32, 32)
-			})
-		}
-	}
 	mount := host.mountConversation(view.ConversationSpec{
 		Association:     &view.ConversationAssociation{Namespace: "studio", Kind: "document", ID: "inline"},
 		Profile:         &view.ComposerProfile{RequireTools: true, HideDevelopment: true},
-		ComposerToolbar: slot("Secondary"), ComposerToolbarCompact: slot("More"),
+		ComposerToolbar: windowToolbar("Secondary"), ComposerToolbarCompact: windowToolbar("More"),
 		FirstMessageContext: func() string { reads++; return "Format: " + parameter },
 	})
 	defer mount.Close()
@@ -188,13 +178,12 @@ func TestMountedComposerInlineToolbarAndFirstSend(t *testing.T) {
 		draftID = id
 	}
 	comp := r.App.Composer(draftID)
-	render := func(c *ui.Context) { r.drain(c); mount.RenderComposer(c) }
+	window := mountFixtureWindow(t, toolbarSurface(r, mount.RenderComposer), 700, 460, "en", ui.TesterOptions{})
 	for _, layout := range []struct {
 		width         int
 		extra, absent string
 	}{{700, "Secondary", "More"}, {380, "More", "Secondary"}} {
-		window := ui.NewTester(render, layout.width, 460)
-		window.SetLocale("en")
+		resizeBrowserTester(window, layout.width, 460)
 		window.Frame()
 		window.Frame()
 		attach, ok := window.AccessByRole(ui.RoleButton, i18n.In("en", "composer_attachment"))
@@ -216,8 +205,7 @@ func TestMountedComposerInlineToolbarAndFirstSend(t *testing.T) {
 	if reads != 0 {
 		t.Fatal("read settings before send")
 	}
-	window := ui.NewTester(render, 700, 460)
-	window.SetLocale("en")
+	resizeBrowserTester(window, 700, 460)
 	window.Frame()
 	trigger := click(t, window, ui.RoleButton, provider.Models[0].ID)
 	if trigger.HasPopup != ui.PopupListBox {
@@ -225,13 +213,13 @@ func TestMountedComposerInlineToolbarAndFirstSend(t *testing.T) {
 	}
 	window.Advance(300 * time.Millisecond)
 	window.Frame()
-	click(t, window, ui.RoleOption, alternate.ID)
+	click(t, window, runtimeTestOption, alternate.ID)
 	if comp.Model != modelKey(provider.ID, alternate.ID) {
 		t.Fatalf("mounted model picker chose %q", comp.Model)
 	}
 	window.Advance(300 * time.Millisecond)
 	window.Frame()
-	if _, open := window.AccessByRole(ui.RoleOption, alternate.ID); open {
+	if _, open := window.AccessByRole(runtimeTestOption, alternate.ID); open {
 		t.Fatal("mounted model picker stayed open after selecting a model")
 	}
 	parameter = "xlsx"

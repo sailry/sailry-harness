@@ -23,7 +23,7 @@ const liveWorkspaceBenchmarkTurns = 1000
 type liveWorkspaceBenchmark struct {
 	runtime *Runtime
 	tester  *ui.Tester
-	target  *ui.ListState
+	target  *workspaceTranscript
 	x, y    float32
 }
 
@@ -161,12 +161,11 @@ func newLiveWorkspaceBenchmark(b *testing.B, count int) *liveWorkspaceBenchmark 
 		runtime.beginConversationFrame()
 	}
 	app.Hooks.AfterFrame = runtime.finishConversationFrame
-	tester := ui.NewTesterWith(app.View, 1800, 1000, ui.TesterOptions{
+	tester := mountFixtureWindow(b, app.View, 1800, 1000, "en", ui.TesterOptions{
 		Preferences: ui.Preferences{ReduceTransparency: true, ReduceMotion: true},
 	})
-	tester.SetLocale("en")
 	for _, id := range ids {
-		app.Messages.List(id.String()).ScrollTo(liveWorkspaceBenchmarkTurns/2, ui.Center)
+		app.Messages.List(id.String()).ScrollTo(liveWorkspaceBenchmarkTurns/2, workspaceCenter)
 	}
 	tester.Advance(time.Second)
 	tester.Frame()
@@ -188,7 +187,7 @@ func newLiveWorkspaceBenchmark(b *testing.B, count int) *liveWorkspaceBenchmark 
 	})
 	f := &liveWorkspaceBenchmark{runtime: runtime, tester: tester, target: app.Messages.List(ids[0].String()),
 		x: logs[0].X + logs[0].W/2, y: logs[0].Y + min(120, logs[0].H/3)}
-	tester.Scroll(f.x, f.y, 0, -120)
+	scrollWorkspace(tester, f.x, f.y, -120)
 	tester.Advance(time.Second)
 	tester.Frame()
 	for _, id := range ids {
@@ -208,12 +207,12 @@ func BenchmarkLiveWorkspaceScroll(b *testing.B) {
 			for b.Loop() {
 				if first, _ := f.target.Visible(); first < 2 {
 					b.StopTimer()
-					f.target.ScrollTo(3*liveWorkspaceBenchmarkTurns/4, ui.Center)
+					f.target.ScrollTo(3*liveWorkspaceBenchmarkTurns/4, workspaceCenter)
 					f.tester.Frame()
 					f.tester.Advance(time.Second)
 					b.StartTimer()
 				}
-				f.tester.Scroll(f.x, f.y, 0, -120)
+				scrollWorkspace(f.tester, f.x, f.y, -120)
 			}
 		})
 	}

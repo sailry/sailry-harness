@@ -98,7 +98,7 @@ func (r *Runtime) pluginMemoryFrame(c *ui.Context) {
 			state.views[mount.mounted] = pluginMemoryValue{name: mount.name, kind: "view", bytes: &bytes, at: now}
 		}
 		if state.index < len(state.refresh) {
-			c.Invalidate()
+			r.requestUpdate(c)
 		} else {
 			state.refresh = nil
 			state.index = 0
@@ -112,7 +112,7 @@ func (r *Runtime) pluginMemoryFrame(c *ui.Context) {
 		r.projectPluginMemory(c, state)
 		state.dirty = false
 	}
-	c.After(max(0, state.next.Sub(now)))
+	r.wakeAfter(c, max(0, state.next.Sub(now)))
 }
 
 func (r *Runtime) memoryMounts() []pluginMemoryMount {

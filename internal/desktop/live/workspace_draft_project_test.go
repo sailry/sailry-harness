@@ -117,6 +117,7 @@ func testDraftProjectSelectionReadFailure(t *testing.T, fileFault, inspectionFau
 
 	root.App.Sidebar.Selected = "draft/first"
 	window := closeTestWindow(root)
+	closeLiveTester(t, window)
 	settle := func() {
 		for range 3 {
 			root.workspaceFrame(nil)

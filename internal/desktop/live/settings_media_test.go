@@ -106,26 +106,31 @@ func TestMediaSettings(t *testing.T) {
 	r.App.Page = shell.SettingsPage
 	m.Open(settings.Media)
 	var toasts []string
-	tester := ui.NewTesterWith(func(c *ui.Context) {
+	tester := mountRuntimeTest(t, func(c *ui.Context) {
 		i18n.Bind(c, catalog)
-		r.mu.Lock()
-		queue := r.queue
-		r.queue = nil
-		r.mu.Unlock()
-		for _, post := range queue {
-			post(c)
-		}
-		r.delivered++
-		r.syncSettingsPages()
+		runtimeTestFrame(func() {
+			r.mu.Lock()
+			queue := r.queue
+			r.queue = nil
+			r.mu.Unlock()
+			for _, post := range queue {
+				post(c)
+			}
+			r.delivered++
+			r.syncSettingsPages()
+
+			if len(queue) != 0 {
+				runtimeTestRefresh(r)
+			}
+		})
 		settings.Page(c, m, r.App.Data, settings.Look{Theme: &r.App.Theme, Mode: &r.App.Mode, Effects: &r.App.Effects, Surfaces: &r.App.Surfaces})
-		ui.ToastViewportBase(c, func(_ ui.Element, shown []ui.Toast) {
+		runtimeTestToasts(c, func(_ ui.Element, shown []ui.Toast) {
 			toasts = toasts[:0]
 			for _, toast := range shown {
 				toasts = append(toasts, toast.Title)
 			}
 		})
-	}, 900, 1200, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
-	tester.SetLocale("en")
+	}, 900, 1200, 1, "en", ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
 	await := func(what string, done func() bool) {
 		t.Helper()
 		deadline := time.Now().Add(10 * time.Second)
@@ -138,7 +143,7 @@ func TestMediaSettings(t *testing.T) {
 	}
 	items := func() (found []ui.AccessInfo) {
 		for _, x := range tester.AccessAll() {
-			if x.Role == ui.RoleOption {
+			if x.Role == runtimeTestOption {
 				found = append(found, x)
 			}
 		}
@@ -148,7 +153,7 @@ func TestMediaSettings(t *testing.T) {
 		t.Helper()
 		for _, x := range tester.AccessAll() {
 			if x.Role == ui.RoleButton && x.Name == row {
-				tester.ClickAt(x.Bounds.X+x.Bounds.W/2, x.Bounds.Y+x.Bounds.H/2)
+				clickWindowControl(tester, x)
 				tester.Frame()
 				tester.Advance(time.Second)
 				return
@@ -161,7 +166,7 @@ func TestMediaSettings(t *testing.T) {
 		open(row)
 		for _, item := range items() {
 			if item.Name == label {
-				tester.ClickAt(item.Bounds.X+item.Bounds.W/2, item.Bounds.Y+item.Bounds.H/2)
+				clickWindowControl(tester, item)
 				tester.Frame()
 				tester.Advance(time.Second)
 				return
@@ -171,13 +176,13 @@ func TestMediaSettings(t *testing.T) {
 		// expand folded provider disclosures before selecting the option.
 		for _, x := range tester.AccessAll() {
 			if x.Role == ui.RoleDisclosure {
-				tester.ClickAt(x.Bounds.X+x.Bounds.W/2, x.Bounds.Y+x.Bounds.H/2)
+				clickWindowControl(tester, x)
 				tester.Frame()
 			}
 		}
 		for _, item := range items() {
 			if item.Name == label {
-				tester.ClickAt(item.Bounds.X+item.Bounds.W/2, item.Bounds.Y+item.Bounds.H/2)
+				clickWindowControl(tester, item)
 				tester.Frame()
 				tester.Advance(time.Second)
 				return
@@ -393,15 +398,17 @@ func TestMediaSaveCompletionFollowsSettingsBinding(t *testing.T) {
 		app.Page = shell.SettingsPage
 		app.Settings.Open(settings.Media)
 		r.syncSettingsPages()
-		tester := ui.NewTester(func(c *ui.Context) {
-			r.mu.Lock()
-			queue := r.queue
-			r.queue = nil
-			r.mu.Unlock()
-			for _, complete := range queue {
-				complete(c)
-			}
-		}, 1, 1)
+		tester := mountRuntimeTest(t, func(c *ui.Context) {
+			runtimeTestFrame(func() {
+				r.mu.Lock()
+				queue := r.queue
+				r.queue = nil
+				r.mu.Unlock()
+				for _, complete := range queue {
+					complete(c)
+				}
+			})
+		}, 1, 1, 1, "", ui.TesterOptions{})
 		provider := protocol.ProviderID{2}
 		candidates := []protocol.MediaCandidate{{Provider: provider, Model: "first"}, {Provider: provider, Model: "second"}}
 		field := &r.App.Settings.Media

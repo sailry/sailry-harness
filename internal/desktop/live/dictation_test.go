@@ -1,4 +1,4 @@
-//go:build sailry_with_onnx && !sailry_no_speech && !sailry_no_onnx
+//go:build sailry_with_onnx && !sailry_no_speech && !sailry_no_onnx && !mygo1
 
 package live
 

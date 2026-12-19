@@ -33,10 +33,10 @@ func TestAttachmentLocalIO(t *testing.T) {
 		transfer := &workspaceTransfer{view: transfers.EntryTransfer{Open: true, SourcePath: "remote-result.bin", Status: transfers.EntryRunning}}
 		remote := &Runtime{parent: local, workspace: &workspaceState{transfer: transfer}}
 		local.bindings = map[string]*Runtime{"remote": remote}
-		tester := ui.NewTester(func(c *ui.Context) {
+		tester := mountFixtureWindow(t, func(c *ui.Context) {
 			theme.Apply(c, "", theme.Light)
 			local.transferDialogs(c)
-		}, 640, 480)
+		}, 640, 480, "", ui.TesterOptions{})
 		tester.Frame()
 		if !tester.HasText("remote-result.bin") || !local.transferModalBusy() {
 			t.Fatal("remote transfer dialog was not presented by its window")
@@ -317,13 +317,13 @@ func TestAttachmentTooLargeLogsWarningNotError(t *testing.T) {
 
 	r := &Runtime{}
 	ran := false
-	window := ui.NewTester(func(c *ui.Context) {
+	window := mountFixtureWindow(t, func(c *ui.Context) {
 		if ran {
 			return
 		}
 		ran = true
 		r.attachmentOutcome(c, sourceAttachmentFault("files_upload_too_large", "too_large", protocol.ErrorCodeInvalidRequest, "attachment exceeds the size limit"))
-	}, 320, 120)
+	}, 320, 120, "", ui.TesterOptions{})
 	window.Frame()
 	if fields == nil || level != slog.LevelWarn || fields["operation"] != "files_upload_too_large" || fields["cause_code"] != "attachment_too_large" {
 		t.Fatalf("too_large attachment logged %v %v, want WARN files_upload_too_large", level, fields)

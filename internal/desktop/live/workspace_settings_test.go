@@ -8,7 +8,6 @@ import (
 	"github.com/sailry/sailry-harness/internal/client"
 	"github.com/sailry/sailry-harness/internal/desktop/settings"
 	"github.com/sailry/sailry-harness/internal/desktop/shell"
-	"github.com/sailry/sailry-harness/internal/desktop/theme"
 	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
 	"github.com/sailry/sailry-harness/internal/link"
 	"github.com/sailry/sailry-harness/internal/protocol"
@@ -79,21 +78,17 @@ func testHostHooksSettings(t *testing.T) {
 	app.Page = shell.SettingsPage
 	m := app.Settings
 	m.Open(settings.Hooks)
-	tester := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c, "", theme.Light)
-		local.mu.Lock()
-		queue := local.queue
-		local.queue = nil
-		local.mu.Unlock()
-		for _, complete := range queue {
-			complete(c)
-		}
-	}, 640, 480)
+	run := windowActions(t, 640, 480)
+	tester := func() {
+		run(func(c *ui.Context) {
+			drainRuntimeQueue(local, c)
+		})
+	}
 	settle := func() {
 		local.workers.Wait()
 		remote.workers.Wait()
 		viewer.workers.Wait()
-		tester.Frame()
+		tester()
 	}
 	show := func(node string) {
 		m.ManagedNode = node

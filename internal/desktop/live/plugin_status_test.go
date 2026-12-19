@@ -50,7 +50,7 @@ func testPluginStatusClick(t *testing.T) {
 			completion <- link.Response{Output: protocol.Output{Kind: "plugin_result", Data: json.RawMessage("null")}}
 			return link.Admission{Receipt: protocol.Receipt{ID: request.ID}, Completion: completion}, nil
 		}
-		frame := pluginLocationTestFrame(root)
+		frame := pluginLocationTestFrame(t, root)
 		click := func() {
 			if !root.invokePluginStatus(context, id) {
 				t.Fatal("badge click was not accepted")

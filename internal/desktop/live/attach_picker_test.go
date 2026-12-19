@@ -14,7 +14,6 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/preferences"
 	"github.com/sailry/sailry-harness/internal/desktop/shell"
 	"github.com/sailry/sailry-harness/internal/desktop/sidebar"
-	"github.com/sailry/sailry-harness/internal/desktop/theme"
 	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
 	"github.com/sailry/sailry-harness/internal/link"
 	"github.com/sailry/sailry-harness/internal/protocol"
@@ -79,11 +78,10 @@ func attachmentPickerCommands(t *testing.T) {
 	r.SetNativeFileActions(NativeFileActions{PickFiles: func(func([]string)) { native++ }})
 	r.App.Sidebar.Selected = session.String()
 	var view *ui.Context
-	tester := ui.NewTesterWith(func(c *ui.Context) {
+	tester := mountFixtureWindow(t, func(c *ui.Context) {
 		view = c
 		r.App.View(c)
-	}, 1280, 820, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
-	tester.SetLocale("en")
+	}, 1280, 820, "en", ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
 	liveTesterScale(tester, "SAILRY_UI_SHOTS")
 	text := func(key string, args ...any) string { return i18n.In("en", key, args...) }
 	settle := func() {
@@ -106,7 +104,7 @@ func attachmentPickerCommands(t *testing.T) {
 	}
 	// press clicks the topmost enabled control of a role named name: the
 	// picker's over the page's.
-	press := func(role ui.Role, name string, mods ui.Modifiers) {
+	press := func(role windowRole, name string, mods ui.Modifiers) {
 		t.Helper()
 		all := tester.AccessAll()
 		for i := len(all) - 1; i >= 0; i-- {
@@ -116,7 +114,7 @@ func attachmentPickerCommands(t *testing.T) {
 				if role == ui.RoleRow {
 					x = b.X + 48 // the name's cell
 				}
-				tester.ClickAtWith(mods, x, b.Y+b.H/2)
+				pressAttachment(tester, mods, x, b.Y+b.H/2)
 				settle()
 				return
 			}
@@ -193,9 +191,10 @@ func attachmentPickerCommands(t *testing.T) {
 		}
 	}
 	comp.Draft = "Do not submit"
+	notifyWindow(r.App)
 	settle()
-	box, ok := tester.Access(text("composer"))
-	if !ok || !tester.DropFiles(box.Bounds.X+box.Bounds.W/2, box.Bounds.Y+box.Bounds.H/2, filepath.Join(root, "direct.txt"), folder) {
+	box, ok := windowAccess(tester, text("composer"))
+	if !ok || !dropAttachments(tester, box.Bounds, filepath.Join(root, "direct.txt"), folder) {
 		t.Fatal("cannot drop on the live editor", tester.Texts())
 	}
 	settle()
@@ -263,25 +262,16 @@ func attachmentPickerHost(t *testing.T) {
 		}
 		return asked
 	}
-	var open func(c *ui.Context)
-	tester := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c, "", theme.Light)
-		if open != nil {
-			open(c)
-			open = nil
-		}
-	}, 640, 400)
-	open = func(c *ui.Context) {
+	open := windowActions(t, 640, 400)
+	open(func(c *ui.Context) {
 		remote.chooseAttachments(&conversationActions{r: remote, c: c, cv: remoteConversation, comp: composer.New("")})
-	}
-	tester.Frame()
+	})
 	if got := listings(0); !slices.Equal(got, []string{""}) || len(listings(1)) != 0 || !local.App.Sidebar.Picker.Showing() {
 		t.Fatalf("a remote conversation's picker listed %q locally and %q on its Host", got, listings(1))
 	}
-	open = func(c *ui.Context) {
+	open(func(c *ui.Context) {
 		local.chooseAttachments(&conversationActions{r: local, c: c, cv: localConversation, comp: composer.New("")})
-	}
-	tester.Frame()
+	})
 	if got := listings(0); !slices.Equal(got, []string{"", "/fixture/worktree"}) || len(listings(1)) != 0 {
 		t.Fatalf("a local conversation's picker listed %q locally and %q on the Host", got, listings(1))
 	}

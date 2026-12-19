@@ -52,7 +52,7 @@ func productAttachmentFixture(t *testing.T, snapshot protocol.Snapshot, publishi
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = r.Close() })
-	window := ui.NewTester(r.drain, 640, 480)
+	window := mountFixtureWindow(t, windowSurface(r, nil), 640, 480, "", ui.TesterOptions{})
 	settle := func() {
 		for range 2 {
 			r.workers.Wait()

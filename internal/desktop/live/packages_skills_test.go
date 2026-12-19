@@ -89,9 +89,9 @@ func TestSkillSelectionDialog(t *testing.T) {
 	})
 	selection := r.App.Settings.PackageActions.Selection
 	var installed []int
-	selection.Install = func(indices []int, done func(bool)) { installed = indices; done(true) }
-	tt := ui.NewTesterWith(r.skillSelectionDialog, 850, 680, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true, ReduceTransparency: true}})
-	tt.SetLocale("en")
+	var finish func(bool)
+	selection.Install = func(indices []int, done func(bool)) { installed, finish = indices, done }
+	tt := packageDialogTester(t, r, r.skillSelectionDialog)
 	tt.Frame()
 	click := func(label string) {
 		t.Helper()
@@ -111,16 +111,33 @@ func TestSkillSelectionDialog(t *testing.T) {
 	if tt.HasText(description) {
 		t.Fatal("description still expanded")
 	}
-	selection.Query = "INPUT-system"
+	click("Search")
+	tt.Type("INPUT-system")
 	tt.Frame()
 	if tt.HasText(slug) || !tt.HasText(display) {
 		t.Fatalf("filtered: %q", tt.Texts())
 	}
 	click("Select All")
-	selection.Query = ""
+	r.enqueue(func(*ui.Context) { selection.Query = "" })
 	tt.Frame()
 	click("Install")
-	if len(installed) != 1 || installed[0] != 1 {
-		t.Fatalf("wrong source indices: %v", installed)
+	if len(installed) != 1 || installed[0] != 1 || !selection.Pending || finish == nil {
+		t.Fatalf("wrong source indices or no pending install: %v", installed)
+	}
+	r.enqueue(func(*ui.Context) { finish(false) })
+	tt.Frame()
+	if selection.Pending || !selection.Open || !tt.HasText(slug) || !selection.Candidates[1].Selected {
+		t.Fatalf("failed install lost the selection: %q", tt.Texts())
+	}
+	finish = nil
+	click("Install")
+	if !selection.Pending || finish == nil {
+		t.Fatal("retry did not submit the selection")
+	}
+	r.enqueue(func(*ui.Context) { finish(true) })
+	tt.Frame()
+	tt.Frame()
+	if selection.Pending || selection.Open || tt.HasText(slug) {
+		t.Fatalf("successful retry did not dismiss the selection: %q", tt.Texts())
 	}
 }

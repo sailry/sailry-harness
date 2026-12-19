@@ -139,11 +139,12 @@ func TestProviderBillingRateDroppedByOlderNode(t *testing.T) {
 			root.App.Page = shell.SettingsPage
 			root.App.Settings.Open(settings.Providers)
 			var shown []ui.Toast
-			window := ui.NewTester(func(c *ui.Context) {
-				root.drain(c)
-				ui.ToastViewportBase(c, func(_ ui.Element, toasts []ui.Toast) { shown = slices.Clone(toasts) })
-			}, 320, 240)
-			window.SetLocale("en")
+			window := mountRuntimeTest(t, func(c *ui.Context) {
+				runtimeTestFrame(func() {
+					root.drain(c)
+				})
+				runtimeTestToasts(c, func(_ ui.Element, toasts []ui.Toast) { shown = slices.Clone(toasts) })
+			}, 320, 240, 1, "en", ui.TesterOptions{})
 			settle := func() {
 				for range 5 {
 					root.workers.Wait()

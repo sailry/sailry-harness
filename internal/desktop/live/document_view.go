@@ -26,22 +26,6 @@ const (
 	previewFull = previewTop | previewBottom
 )
 
-func previewWebView(c *ui.Context, key string, view ui.NativeWebView, edges previewEdges) {
-	page := ui.WebView(c.Key(key), view).Grow(1)
-	if edges == 0 {
-		return
-	}
-	radius := kit.WorkspaceInnerRadius(theme.Of(c))
-	var top, bottom float32
-	if edges&previewTop != 0 {
-		top = radius
-	}
-	if edges&previewBottom != 0 {
-		bottom = radius
-	}
-	page.Radius(top, top, bottom, bottom)
-}
-
 // documentSource is a session document as a view shows it: the revision
 // read, the runtime that read it and the conversation whose history shows
 // it. Only that conversation's own document can take form answers.
@@ -200,12 +184,47 @@ func (r *Runtime) documentMount(c *ui.Context, source documentSource) documentMo
 	return mount
 }
 
+// A placement survives general model updates. HTML and rich documents can
+// have the same file ID but own different native resources.
+type previewPlacement struct {
+	id   string
+	rich bool
+}
+
+func (state *browserState) releasePlacement(key previewPlacement) {
+	id := key.id
+	if !key.rich {
+		if d := state.documents[id]; d != nil {
+			delete(state.documents, id)
+			d.close()
+		}
+		return
+	}
+	if d := state.docViews[id]; d != nil {
+		delete(state.docViews, id)
+		d.close()
+	}
+	delete(state.docDigests, id)
+	if state.fallbacks[id] == 0 {
+		delete(state.docFailed, id)
+	}
+	delete(state.docSeen, id)
+	state.closeIdleDocServer()
+}
+
+func (state *browserState) closeIdleDocServer() {
+	if len(state.docViews) == 0 && state.docServer != nil {
+		_ = state.docServer.Close()
+		state.docServer = nil
+	}
+}
+
 // Sweep after this build marks visible pages. Waiting for the next build
 // leaves the last hidden page running indefinitely in an idle window.
 func (r *Runtime) documentFrame() {
 	if state := r.browser; state != nil {
 		for id, document := range state.documents {
-			if !document.shown || !documentSourceAlive(document.source) {
+			if (!document.shown && state.placements[previewPlacement{id: id}] == 0) || !documentSourceAlive(document.source) {
 				document.close()
 				delete(state.documents, id)
 				continue
@@ -213,7 +232,7 @@ func (r *Runtime) documentFrame() {
 			document.shown = false
 		}
 		for id, doc := range state.docViews {
-			if !doc.shown || (doc.resource != nil && !doc.resource.alive()) {
+			if (!doc.shown && state.placements[previewPlacement{id: id, rich: true}] == 0) || (doc.resource != nil && !doc.resource.alive()) {
 				doc.close()
 				delete(state.docViews, id)
 				delete(state.docDigests, id)
@@ -224,20 +243,17 @@ func (r *Runtime) documentFrame() {
 		}
 		// Failed and unavailable views have no live entry to release their keys.
 		for id := range state.docFailed {
-			if !state.docSeen[id] {
+			if state.fallbacks[id] == 0 && !state.docSeen[id] && state.placements[previewPlacement{id: id, rich: true}] == 0 {
 				delete(state.docFailed, id)
 			}
 		}
 		for id := range state.docDigests {
-			if !state.docSeen[id] {
+			if !state.docSeen[id] && state.placements[previewPlacement{id: id, rich: true}] == 0 {
 				delete(state.docDigests, id)
 			}
 		}
 		clear(state.docSeen)
-		if len(state.docViews) == 0 && state.docServer != nil {
-			_ = state.docServer.Close()
-			state.docServer = nil
-		}
+		state.closeIdleDocServer()
 	}
 }
 
@@ -253,6 +269,12 @@ func (r *Runtime) documentView(c *ui.Context, source documentSource) bool {
 		return false
 	}
 	id := source.id()
+	return root.mountPreviewPage(c, state, previewPlacement{id: id}, func(active func() bool, refresh func()) {
+		root.drawDocumentPage(c, state, source, id, active, refresh)
+	})
+}
+
+func (root *Runtime) drawDocumentPage(c *ui.Context, state *browserState, source documentSource, id string, active func() bool, refresh func()) {
 	document := state.documents[id]
 	dark := theme.Of(c).Dark
 	if document == nil || document.stale(source, dark) {
@@ -260,7 +282,8 @@ func (r *Runtime) documentView(c *ui.Context, source documentSource) bool {
 		// The WebView is made, or loads the new revision, before the next
 		// frame builds.
 		root.enqueue(func(*ui.Context) {
-			if root.ctx.Err() != nil || root.browser != state || !state.available || state.window == nil || state.window.IsDestroyed() || !documentSourceAlive(source) {
+			defer refresh()
+			if !active() || root.ctx.Err() != nil || root.browser != state || !state.available || state.window == nil || state.window.IsDestroyed() || !documentSourceAlive(source) {
 				return
 			}
 			document := state.documents[id]
@@ -298,14 +321,14 @@ func (r *Runtime) documentView(c *ui.Context, source documentSource) bool {
 			state.documents[id] = document
 		})
 		if document == nil {
-			ui.Row(c.Key("document")).Grow(1).Center().Children(func() { kit.Loader(c, 20) })
-			return true
+			previewLoading(c, "document", true)
+			return
 		}
 	}
 	document.shown = true
-	root.syncDocument(c, document)
+	root.bindDocumentState(c, document)
 	previewWebView(c, "document", document.view, source.edges)
-	return true
+
 }
 
 // loadDocument shows a source's page. A renderer that cannot compose its

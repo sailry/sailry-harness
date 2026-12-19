@@ -130,8 +130,14 @@ func (state *pluginNativeState) composerSelection(comp *composer.State, session 
 	}
 	config.Mode = []protocol.WorkMode{"code", "plan", "flagship"}[min(max(int(comp.Mode), 0), 2)]
 	config.Permission = []protocol.Permission{"ask", "project", "full"}[min(max(int(comp.Permission), 0), 2)]
+	// A missing or non-reasoning model has no effort setting. The localized
+	// unavailable label is only for the picker, never a configuration value.
+	effort := ""
+	if chosen := comp.Chosen(runtime.models()); chosen.Reasoning {
+		effort = comp.EffortName(nil, chosen)
+	}
 	if selected, _, err := runtime.composerConfig(comp, composer.Message{
-		Model: comp.Model, Effort: comp.EffortName(nil, comp.Chosen(runtime.models())),
+		Model: comp.Model, Effort: effort,
 		Features: comp.Features, Mode: comp.Mode, Permission: comp.Permission,
 	}); err == nil {
 		config = selected

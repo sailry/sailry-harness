@@ -7,7 +7,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/client"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
-	"github.com/sailry/sailry-harness/internal/desktop/theme"
+	"github.com/sailry/sailry-harness/internal/desktop/shell"
 	view "github.com/sailry/sailry-harness/internal/desktop/viewapi"
 	"github.com/sailry/sailry-harness/internal/link"
 	"github.com/sailry/sailry-harness/internal/protocol"
@@ -51,34 +51,32 @@ func TestMountedConversationOnPeerNode(t *testing.T) {
 		}
 		return peer
 	}
-	r, services, _ := newWindowServicesFixture(t, localSource, nil)
+	var mount view.Conversation
+	r, services, _ := newWindowServicesFixture(t, localSource, func(shell.WindowContext) shell.WindowBinding {
+		return shell.WindowBinding{Render: func(c *ui.Context) {
+			windowColumn(c, func() {
+				windowRow(c, func() { mount.Header(c, "Maya") })
+				mount.Render(c)
+			})
+		}}
+	})
 	r.bindings = map[string]*Runtime{peerNode.String(): r.newBinding(connectPeer())}
-	window := ui.NewTester(r.App.View, 960, 600)
-	window.SetLocale("en")
-	window.Frame()
 
 	if away := services.MountConversation(view.ConversationSpec{Node: protocol.NodeID{9}, Association: &association, Draft: &view.ConversationDraft{}}); away.Render != nil {
 		t.Fatal("a mount on a Node that is not connected was made")
 	}
 	spec := view.ConversationSpec{Node: peerNode, Association: &association, Draft: &view.ConversationDraft{}, HideWelcomeShortcuts: true}
-	mount := services.MountConversation(spec)
+	mount = services.MountConversation(spec)
 	if mount.Render == nil || mount.FocusSession == nil {
 		t.Fatal("no mount on the connected peer")
 	}
 	defer mount.Close()
-	surface := ui.NewTester(func(c *ui.Context) {
-		theme.Apply(c, "", theme.Light)
-		ui.Column(c).Fill().Children(func() {
-			ui.Row(c).Children(func() { mount.Header(c, "Maya") })
-			mount.Render(c)
-		})
-	}, 640, 480)
-	surface.SetLocale("en")
+	r.App.Navigate(servicesTestPage)
+	surface := mountFixtureWindow(t, r.App.View, 960, 600, "en", ui.TesterOptions{})
 	surface.Frame()
 	if got := mount.SelectedSession(); got != peerSession {
 		t.Fatalf("the peer mount selected %v, want the peer's session %v", got, peerSession)
 	}
-	window.Frame()
 	surface.Frame()
 	if _, ok := surface.AccessByRole(ui.RoleTextField, i18n.In("en", "composer")); !ok {
 		t.Errorf("the peer mount draws no composer: %v", surface.Texts())
@@ -95,6 +93,7 @@ func TestMountedConversationOnPeerNode(t *testing.T) {
 
 	// The peer goes away: the mount is unavailable, not the local Node's.
 	delete(r.bindings, peerNode.String())
+	notifyWindow(r.App)
 	surface.Frame()
 	if _, ok := surface.AccessByRole(ui.RoleTextField, i18n.In("en", "composer")); ok {
 		t.Error("a mount whose peer is away still draws a composer")
@@ -111,7 +110,7 @@ func TestMountedConversationOnPeerNode(t *testing.T) {
 
 	// The peer reconnects with a new client: the mount follows it.
 	r.bindings[peerNode.String()] = r.newBinding(connectPeer())
-	window.Frame()
+	notifyWindow(r.App)
 	surface.Frame()
 	if !mount.FocusSession(peerSession) || mount.SelectedSession() != peerSession {
 		t.Error("the mount did not resume on the reconnected peer")

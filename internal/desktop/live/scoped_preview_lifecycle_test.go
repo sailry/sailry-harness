@@ -13,7 +13,6 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/icons"
 	"github.com/sailry/sailry-harness/internal/desktop/panel"
 	"github.com/sailry/sailry-harness/internal/desktop/shell"
-	"github.com/sailry/sailry-harness/internal/desktop/theme"
 	view "github.com/sailry/sailry-harness/internal/desktop/viewapi"
 	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
 	"github.com/sailry/sailry-harness/internal/link"
@@ -313,12 +312,12 @@ func TestScopedDocumentReplyGatesReboundPeerOwner(t *testing.T) {
 		root.App.Data.Unassigned = []*viewmodel.Conversation{{ID: session.ID.String(), Node: peerSnap.Node.String()}}
 
 		called, accepted := false, true
-		tester := ui.NewTester(func(c *ui.Context) {
+		run := windowActions(t, 1, 1)
+		run(func(c *ui.Context) {
 			root.sendDocumentReply(c, documentSource{owner: peerOld, conversation: session.ID}, "hello", func(ok bool) {
 				called, accepted = true, ok
 			})
-		}, 1, 1)
-		tester.Frame()
+		})
 
 		if !called || accepted || len(peerNode.commands) != 0 {
 			t.Fatalf("rebound peer owner was allowed to submit: called=%v accepted=%v commands=%v", called, accepted, peerNode.commands)
@@ -354,10 +353,10 @@ func TestScopedDispatchReferenceAttachment(t *testing.T) {
 			valid: func() bool { return true },
 		}
 		ref := protocol.ConversationReference{Target: protocol.ConversationReferenceTarget{Kind: "attachment", Data: attID}}
-		tester := ui.NewTester(func(c *ui.Context) {
+		run := windowActions(t, 1, 1)
+		run(func(c *ui.Context) {
 			r.dispatchReference(c, session.String(), protocol.TurnID{}, ref, deadSrc)
-		}, 1, 1)
-		tester.Frame()
+		})
 		settle()
 		if len(deadSrc.tabs) != 0 {
 			t.Fatalf("dead source opened attachment reference tab: %v", deadSrc.tabs)
@@ -368,10 +367,9 @@ func TestScopedDispatchReferenceAttachment(t *testing.T) {
 			id: "gen-wrong", host: host, owner: r, session: (protocol.SessionID{99}).String(),
 			valid: func() bool { return true },
 		}
-		tester = ui.NewTester(func(c *ui.Context) {
+		run(func(c *ui.Context) {
 			r.dispatchReference(c, session.String(), protocol.TurnID{}, ref, wrongSession)
-		}, 1, 1)
-		tester.Frame()
+		})
 		settle()
 		if len(wrongSession.tabs) != 0 {
 			t.Fatalf("mismatched session source opened attachment reference tab: %v", wrongSession.tabs)
@@ -395,10 +393,9 @@ func TestScopedDispatchReferenceAttachment(t *testing.T) {
 			id: "gen-ref2", host: host2, owner: r2, session: session.String(),
 			valid: func() bool { return r2.App.ShowsPanelHost(host2) },
 		}
-		tester = ui.NewTester(func(c *ui.Context) {
+		run(func(c *ui.Context) {
 			r2.dispatchReference(c, session.String(), protocol.TurnID{}, ref, src2)
-		}, 1, 1)
-		tester.Frame()
+		})
 		expectedTab := panel.Tab{Kind: panel.Artifact, ID: scopedPreviewID(r2.controller.Target().String(), session.String(), attID.String(), src2)}
 		if _, ok := src2.tabs[expectedTab]; !ok {
 			t.Fatalf("live source did not track scoped attachment reference tab %v; got %v", expectedTab, src2.tabs)
@@ -428,16 +425,9 @@ func TestScopedDispatchReferenceAttachment(t *testing.T) {
 			t.Fatalf("scopedConversationReferences did not bind attachment opener: %+v", refs)
 		}
 		refs[0].Open()
-		tester = ui.NewTester(func(c *ui.Context) {
-			r2.mu.Lock()
-			pending := r2.queue
-			r2.queue = nil
-			r2.mu.Unlock()
-			for _, fn := range pending {
-				fn(c)
-			}
-		}, 1, 1)
-		tester.Frame()
+		run(func(c *ui.Context) {
+			drainRuntimeQueue(r2, c)
+		})
 		if _, ok := src2.tabs[expectedTab]; !ok {
 			t.Fatalf("bound scoped attachment reference did not open in scoped panel %v; got %v", expectedTab, src2.tabs)
 		}
@@ -670,19 +660,7 @@ func newTwoProjectScopedEnv(t *testing.T) *twoProjectScopedEnv {
 		t.Fatal("the local project mounts are unavailable")
 	}
 
-	var apply func(*ui.Context)
-	tester := ui.NewTesterWith(func(c *ui.Context) {
-		theme.Apply(c, "", theme.Light)
-		if apply != nil {
-			action := apply
-			apply = nil
-			action(c)
-		}
-	}, 1, 1, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
-	frame := func(action func(*ui.Context)) {
-		apply = action
-		tester.Frame()
-	}
+	frame := windowActions(t, 1, 1)
 
 	return &twoProjectScopedEnv{
 		r: r, node: node, page: page, scope: scope,

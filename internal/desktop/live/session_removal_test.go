@@ -49,7 +49,7 @@ func TestSessionRemovalInspectsOriginalRequestAcrossRevisionChange(t *testing.T)
 		return link.Response{}, false
 	}
 	w.source.mu.Unlock()
-	remove := func() { r.removeSession(row); r.workers.Wait(); w.window.Frame() }
+	remove := func() { r.removeSession(row); r.workers.Wait(); w.frame() }
 	remove()
 	if len(r.sessionRemovals) != 1 {
 		t.Fatal("uncertain removal lost its original request")
@@ -101,7 +101,7 @@ func TestSelectedSessionRemovalBatchesByNode(t *testing.T) {
 	t.Cleanup(func() { _ = controller.Close() })
 	r.bindings = map[string]*Runtime{remote.Node.String(): r.newBinding(controller)}
 	r.changed()
-	w.window.Frame()
+	w.frame()
 
 	draft := r.createDraftIn(nil)
 	draft.Node = protocol.NodeID{3}.String()
@@ -133,7 +133,7 @@ func TestSelectedSessionRemovalBatchesByNode(t *testing.T) {
 		{ID: draft.ID, Node: draft.Node}, row(local.Node, localExpected[1]), row(remote.Node, remoteExpected[1]),
 	})
 	r.workers.Wait()
-	w.window.Frame()
+	w.frame()
 
 	checkBatch := func(source *selectionTestTransport, node protocol.NodeID, want []protocol.SessionRevision) {
 		t.Helper()
@@ -192,7 +192,7 @@ func TestRunningSessionRemovalLeavesStopsToNode(t *testing.T) {
 		{ID: ids[1].String(), Node: snapshot.Node.String(), Revision: 1},
 	})
 	r.workers.Wait()
-	w.window.Frame()
+	w.frame()
 	w.source.mu.Lock()
 	defer w.source.mu.Unlock()
 	var removals int
@@ -251,7 +251,7 @@ func TestSelectedSessionRemovalRecoversOnlyMatchingTargets(t *testing.T) {
 	remove := func(rows ...*viewmodel.Conversation) {
 		r.App.Sidebar.Actions.Delete(rows)
 		r.workers.Wait()
-		w.window.Frame()
+		w.frame()
 	}
 	remove(rows[0], rows[1])
 	if len(removals) != 1 || len(inspections) != 1 || len(r.sessionRemovals) != 1 {
@@ -387,7 +387,7 @@ func TestSessionRemovalDoesNotHoldNavigationOnBindingRetirement(t *testing.T) {
 			go func() {
 				w.r.App.Navigate(shell.SettingsPage)
 				w.r.retireBinding(host, owner)
-				w.window.Frame()
+				w.frame()
 				close(switched)
 			}()
 			select {
@@ -408,13 +408,13 @@ func TestSessionRemovalDoesNotHoldNavigationOnBindingRetirement(t *testing.T) {
 				t.Fatal("deletion was not admitted")
 			}
 			w.r.App.Navigate(shell.ConversationPage)
-			w.window.Frame()
+			w.frame()
 			if w.r.App.Page != shell.ConversationPage || len(w.r.sessionRemovals) != 1 {
 				t.Fatal("slow receipt blocked navigation or lost its pending removal")
 			}
 			complete()
 			w.r.workers.Wait()
-			w.window.Frame()
+			w.frame()
 			if source.calls.Load() != 1 || len(w.r.sessionRemovals) != 0 {
 				t.Fatalf("submitted %d removals, %d pending", source.calls.Load(), len(w.r.sessionRemovals))
 			}

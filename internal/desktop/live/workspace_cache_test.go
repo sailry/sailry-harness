@@ -61,6 +61,7 @@ func TestWorkspaceReleasesClosedContent(t *testing.T) {
 			return link.Admission{Receipt: protocol.Receipt{ID: request.ID}, Completion: completion}, nil
 		}
 		window := closeTestWindow(fixture.root)
+		closeLiveTester(t, window)
 		project.turnView = new(protocol.TurnID{1})
 		project.readDiff(diff, "all")
 		synctest.Wait()

@@ -46,40 +46,18 @@ func DocumentProbe(ctx context.Context, done func(error)) {
 	p := &documentProbe{Runtime: &Runtime{ctx: ctx, App: &shell.App{Panel: &panel.State{}}}}
 	// Keep this inactive window away from the center, where other test
 	// windows can fully cover it and suspend drawing and WebKit timers.
-	w := mygo.NewWindow(mygo.WindowOptions{Title: "Sailry document probe", Hidden: true, X: 28, Y: 48, Width: 560, Height: 680, Content: ui.View(func(c *ui.Context) {
-		// Drain only work owned by this probe and sweep after the build, as
-		// Runtime.afterFrame does. Do not wake the UI to help a close succeed.
-		p.mu.Lock()
-		queue := p.queue
-		p.queue = nil
-		p.mu.Unlock()
-		for _, f := range queue {
-			f(c)
-		}
-		ok := true
+	w := mygo.NewWindow(mygo.WindowOptions{Title: "Sailry document probe", Hidden: true, X: 28, Y: 48, Width: 560, Height: 680, Content: p.probeContent(func(c *ui.Context) bool {
 		switch p.mode {
 		case "html":
-			ok = p.documentView(c, html)
+			return p.documentView(c, html)
 		case "artifact":
-			ok = p.documentView(c, artifact)
+			return p.documentView(c, artifact)
 		case "pdf":
-			ok = p.richDocumentView(c, src)
-		default:
-			ui.Row(c).Grow(1)
+			return p.richDocumentView(c, src)
 		}
-		p.documentFrame()
-		if p.closedFrame != nil {
-			if len(p.browser.documents)+len(p.browser.docViews) != 0 || p.browser.docServer != nil {
-				p.failure = fmt.Errorf("first close frame retained document resources")
-			}
-			close(p.closedFrame)
-			p.closedFrame = nil
-		}
-		if !ok {
-			p.failure = fmt.Errorf("%s preview unavailable", p.mode)
-		}
+		return true
 	})})
-	p.invalidate = w.Invalidate
+	p.bindProbeWindow(w)
 	p.SetWebViewWindow(w)
 	w.ShowInactive()
 	go func() {
@@ -303,4 +281,24 @@ func probePDF() []byte {
 	}
 	fmt.Fprintf(&document, "trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n", len(objects)+1, start)
 	return document.Bytes()
+}
+
+func (p *documentProbe) drainProbe(c *ui.Context) {
+	p.mu.Lock()
+	queue := p.queue
+	p.queue = nil
+	p.mu.Unlock()
+	for _, f := range queue {
+		f(c)
+	}
+}
+func (p *documentProbe) checkProbeFrame() {
+	p.documentFrame()
+	if p.closedFrame != nil {
+		if len(p.browser.documents)+len(p.browser.docViews) != 0 || p.browser.docServer != nil {
+			p.failure = fmt.Errorf("first close frame retained document resources")
+		}
+		close(p.closedFrame)
+		p.closedFrame = nil
+	}
 }

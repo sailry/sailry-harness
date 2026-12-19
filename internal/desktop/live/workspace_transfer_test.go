@@ -7,7 +7,6 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/panel"
-	"github.com/sailry/sailry-harness/internal/desktop/theme"
 	"github.com/sailry/sailry-harness/internal/desktop/transfers"
 	"github.com/sailry/sailry-harness/internal/link"
 	"github.com/sailry/sailry-harness/internal/protocol"
@@ -32,27 +31,16 @@ func TestWorkspaceTransferInspectsOriginalAfterCancellingRemaining(t *testing.T)
 				return workspaceFilesAdmission(request, protocol.Output{}, fileActionFault(protocol.ErrorCodeInvalidRequest, "unexpected transfer command"))
 			}
 		}
-		var run func(*ui.Context)
-		window := ui.NewTester(func(c *ui.Context) {
-			theme.Apply(c, "", theme.Light)
-			root.mu.Lock()
-			queue := root.queue
-			root.queue = nil
-			root.mu.Unlock()
-			for _, complete := range queue {
-				complete(c)
-			}
-			if run != nil {
-				action := run
-				run = nil
-				action(c)
-			}
-		}, 560, 380)
+		run := windowActions(t, 560, 380)
 		step := func(action func(*ui.Context)) {
-			run = action
-			window.Frame()
+			run(func(c *ui.Context) {
+				drainRuntimeQueue(root, c)
+				if action != nil {
+					action(c)
+				}
+			})
 			synctest.Wait()
-			window.Frame()
+			run(func(c *ui.Context) { drainRuntimeQueue(root, c) })
 		}
 		step(func(c *ui.Context) {
 			project.fileAction(c, panel.FileAction{Kind: "files_cut", Paths: []string{"one.txt", "two.txt"}})

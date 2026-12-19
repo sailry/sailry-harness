@@ -1,3 +1,5 @@
+//go:build !mygo1
+
 package live
 
 import (
@@ -295,3 +297,5 @@ func benchmarkNativeComposerFrames(b *testing.B, fixture nativeComposerFrameFixt
 	b.ReportMetric(float64(int64(sample.HeapAlloc)-int64(baseline.HeapAlloc)), "live-closed-delta_B")
 	b.ReportMetric(float64(owners), "closed-owners")
 }
+
+func (fixture nativeComposerFrameFixture) publish() { fixture.window.Frame() }

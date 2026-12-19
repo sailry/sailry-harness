@@ -29,14 +29,15 @@ func TestOfflineProviderSaveShowsOneToast(t *testing.T) {
 		t.Fatalf("offline save result: %+v", result)
 	}
 	var shown []ui.Toast
-	window := ui.NewTester(func(c *ui.Context) {
-		for _, deliver := range root.queue {
-			deliver(c)
-		}
-		root.queue = nil
-		ui.ToastViewportBase(c, func(_ ui.Element, toasts []ui.Toast) { shown = slices.Clone(toasts) })
-	}, 320, 240)
-	window.SetLocale("en")
+	window := mountRuntimeTest(t, func(c *ui.Context) {
+		runtimeTestFrame(func() {
+			for _, deliver := range root.queue {
+				deliver(c)
+			}
+			root.queue = nil
+		})
+		runtimeTestToasts(c, func(_ ui.Element, toasts []ui.Toast) { shown = slices.Clone(toasts) })
+	}, 320, 240, 1, "en", ui.TesterOptions{})
 	window.Frame()
 	window.Frame()
 	if len(shown) != 1 || shown[0].Title != i18n.In("en", "provider_save_failed") {
@@ -193,7 +194,11 @@ func TestManagedProviderRowWritesOnlyItsNode(t *testing.T) {
 	root.App.Settings.Open(settings.Providers)
 	root.App.Settings.ManagedNode = nodes[1].String()
 	root.nodeSettingsFrame()
-	window := ui.NewTester(func(c *ui.Context) { root.drain(c) }, 320, 240)
+	window := mountRuntimeTest(t, func(c *ui.Context) {
+		runtimeTestFrame(func() {
+			root.drain(c)
+		})
+	}, 320, 240, 1, "", ui.TesterOptions{})
 	settle := func() {
 		for range 5 {
 			root.workers.Wait()
@@ -312,7 +317,11 @@ func testPartialProviderSave(t *testing.T, deselectDestination bool, terminalAt 
 	}}
 	var result settings.ProviderSaveResult
 	done := func(r settings.ProviderSaveResult) { result = r }
-	window := ui.NewTester(func(c *ui.Context) { root.drain(c) }, 320, 240)
+	window := mountRuntimeTest(t, func(c *ui.Context) {
+		runtimeTestFrame(func() {
+			root.drain(c)
+		})
+	}, 320, 240, 1, "", ui.TesterOptions{})
 	settle := func() {
 		for range 5 {
 			root.workers.Wait()
@@ -436,7 +445,11 @@ func TestProviderCopyFinishesWhenDestinationDetaches(t *testing.T) {
 		t.Fatal(err)
 	}
 	delete(root.bindings, remote.String())
-	window := ui.NewTester(func(c *ui.Context) { root.drain(c) }, 320, 240)
+	window := mountRuntimeTest(t, func(c *ui.Context) {
+		runtimeTestFrame(func() {
+			root.drain(c)
+		})
+	}, 320, 240, 1, "", ui.TesterOptions{})
 	for range 5 {
 		root.workers.Wait()
 		window.Frame()

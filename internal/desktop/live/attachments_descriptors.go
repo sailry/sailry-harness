@@ -407,12 +407,18 @@ func (r *Runtime) resolveImageTile(session string, image conversation.Image, req
 		return image
 	}
 	if r.attachments == nil || !r.attachmentConversationVisible(session) {
+		if !image.ThumbnailFactsOnly() {
+			r.observePendingAttachment()
+		}
 		return image
 	}
 	cache := r.attachmentImages(session)
 	key := attachmentKey(session, image.ID)
 	descriptor := r.attachments.files[key]
 	if descriptor.artifact != nil {
+		if image.ThumbnailFactsOnly() {
+			return image
+		}
 		if thumbnail := r.projectDocumentThumbnail(session, image.ID, descriptor); thumbnail != nil {
 			image.Source, image.Width, image.Height = thumbnail.Source, thumbnail.Width, thumbnail.Height
 		}
@@ -424,6 +430,9 @@ func (r *Runtime) resolveImageTile(session string, image conversation.Image, req
 	if thumbnail := r.resolveAttachmentImage(cache, key, request); thumbnail != nil && request != thumbnailFacts {
 		image.Source = thumbnail.source()
 		image.Animation = thumbnail.player
+	} else if request != thumbnailFacts && !cache.missing[key] {
+		// Capacity can run out or reconnect can replace an in-flight read.
+		r.observePendingAttachment()
 	}
 	if known, ok := cache.facts[key]; ok {
 		image.Width, image.Height, image.OriginalRevision = known.width, known.height, known.revision
@@ -438,7 +447,7 @@ func (r *Runtime) attachmentImages(session string) *attachmentImageState {
 	if connected && !state.imageConnected {
 		for _, cache := range state.imageSessions {
 			cache.cancel()
-			cache.ctx, cache.cancel = context.WithCancel(state.ctx)
+			cache.ctx, cache.cancel = attachmentSessionContext(state.ctx, cache.ctx)
 			cache.loading = map[string]context.CancelFunc{}
 			clear(cache.failed)
 		}
@@ -454,20 +463,34 @@ func (r *Runtime) attachmentImages(session string) *attachmentImageState {
 	state.imageConnected = connected
 	cache := state.imageSessions[session]
 	if cache == nil {
-		ctx, cancel := context.WithCancel(state.ctx)
+		ctx, cancel := attachmentSessionContext(state.ctx, nil)
 		cache = &attachmentImageState{ctx: ctx, cancel: cancel, images: map[string]*attachmentThumbnail{}, sources: map[string]attachmentDescriptor{}, facts: map[string]attachmentImageFacts{}, loading: map[string]context.CancelFunc{}, failed: map[string]bool{}, missing: map[string]bool{}}
 		state.imageSessions[session] = cache
 	}
 	return cache
 }
-func (r *Runtime) resolveAttachmentImage(cache *attachmentImageState, key string, request thumbnailRequest) *attachmentThumbnail {
-	visible := request != thumbnailFacts
-	if visible {
-		if cache.visible == nil {
-			cache.visible = map[string]bool{}
-		}
-		cache.visible[key] = true
+
+func (r *Runtime) markAttachmentTile(cache *attachmentImageState, key string) {
+	if !r.observeAttachmentTile(cache, key) {
+		cache.markProjectedTile(key)
 	}
+}
+
+func (cache *attachmentImageState) markProjectedTile(key string) {
+	if cache.visible == nil {
+		cache.visible = map[string]bool{}
+	}
+	cache.visible[key] = true
+}
+
+func (r *Runtime) resolveAttachmentImage(cache *attachmentImageState, key string, request thumbnailRequest) *attachmentThumbnail {
+	if request != thumbnailFacts {
+		r.markAttachmentTile(cache, key)
+	}
+	return r.attachmentThumbnailFor(cache, key, request)
+}
+
+func (r *Runtime) attachmentThumbnailFor(cache *attachmentImageState, key string, request thumbnailRequest) *attachmentThumbnail {
 	state := r.attachments
 	descriptor, ok := state.files[key]
 	if previous, tracked := cache.sources[key]; tracked && (!ok || !previous.sameImageSource(descriptor)) {
@@ -491,7 +514,7 @@ func (r *Runtime) resolveAttachmentImage(cache *attachmentImageState, key string
 		state.releaseThumbnail(source)
 		delete(cache.images, key)
 	}
-	if !visible || !ok || cache.loading[key] != nil || cache.failed[key] || cache.missing[key] || descriptor.remoteURL == "" && !state.imageConnected {
+	if request == thumbnailFacts || !ok || cache.loading[key] != nil || cache.failed[key] || cache.missing[key] || descriptor.remoteURL == "" && !state.imageConnected {
 		return nil
 	}
 	ctx, cancel := context.WithCancel(cache.ctx)
@@ -503,6 +526,7 @@ func (r *Runtime) resolveAttachmentImage(cache *attachmentImageState, key string
 		}
 		delete(cache.loading, key)
 		cancel()
+		defer r.attachmentTileChanged(cache, key)
 		if current, ok := state.files[key]; !ok || !descriptor.sameImageSource(current) {
 			// Leave the old source associated with its facts so the next
 			// lookup invalidates them before projecting the new source.
@@ -599,7 +623,11 @@ func (r *Runtime) projectDraftAttachmentImages(x *conversationActions) {
 			continue
 		}
 		attachment.Image, attachment.ImageRevision = nil, ""
-		if thumbnail := r.resolveAttachmentImage(cache, attachmentKey(x.cv.ID, attachment.ID), thumbnailStill); thumbnail != nil {
+		// Composer projection runs on model updates, not in the tile's owner.
+		// Its frame mark must never subscribe a window or session to this image.
+		key := attachmentKey(x.cv.ID, attachment.ID)
+		cache.markProjectedTile(key)
+		if thumbnail := r.attachmentThumbnailFor(cache, key, thumbnailStill); thumbnail != nil {
 			attachment.Image, attachment.ImageRevision = thumbnail.source(), thumbnail.originalRevision
 		}
 	}
@@ -613,7 +641,7 @@ func (r *Runtime) pruneAttachmentImages() {
 	}
 	before := state.thumbnailPixels
 	for key, document := range state.documents {
-		if document.visible {
+		if document.visible || document.placement.mounted() {
 			document.visible = false
 			continue
 		}
@@ -627,13 +655,14 @@ func (r *Runtime) pruneAttachmentImages() {
 		id, err := protocol.ParseSessionID(session)
 		if err == nil && r.conversationSeen[id] || r.localRuntime().draftsShown[session] {
 			if viewer := cache.viewer; viewer != nil {
-				if viewer.visible {
+				if viewer.visible || viewer.placement.mounted() {
 					viewer.visible = false
 				} else {
 					viewer.release()
 					cache.viewer = nil
 				}
 			}
+			r.pruneAttachmentMounts(cache)
 			for key, thumbnail := range cache.images {
 				if !cache.visible[key] {
 					state.releaseThumbnail(thumbnail)

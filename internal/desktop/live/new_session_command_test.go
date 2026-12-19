@@ -16,6 +16,64 @@ import (
 	teamsdesktop "github.com/sailry/sailry-harness/modules/teams/desktop"
 )
 
+func mountBotSlashNew(t *testing.T, snapshot protocol.Snapshot, mounted *windowDockedConversation) *ui.Tester {
+	t.Helper()
+	existing := snapshot.Sessions[0]
+	feed := protocol.DefaultConversationSnapshot()
+	feed.Node, feed.Page.Session, feed.Page.Revision = snapshot.Node, existing.ID, existing.Revision
+	controller := client.New(&conversationTestTransport{snapshot: snapshot, conversation: feed})
+	if err := controller.Start(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = controller.Close() })
+
+	// The shell owns snapshot delivery and rebinds the dock's command callbacks
+	// when a new projection replaces the selected conversation object.
+	const page shell.Page = "page:bot"
+	assembly := shell.Assembly{DefaultPage: page, EnableProjects: true, WorkspacePages: []shell.NativePage{{
+		Page:    page,
+		Feature: shell.Feature{ID: string(page), Label: "Bot"},
+		Render:  func(c *ui.Context, _ *shell.App) { mounted.render(c) },
+	}}}
+	r, err := NewWithAssembly(t.Context(), controller, preferences.Open(filepath.Join(t.TempDir(), "prefs.json")), assembly)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { r.workers.Wait(); _ = r.Close() })
+	mounted.runtime = r
+	t.Cleanup(mounted.close)
+	r.App.SetWelcome(true)
+	window := mountRuntimeTest(t, r.App.View, 1080, 780, 1, "zh-CN", ui.TesterOptions{})
+	for deadline := time.Now().Add(2 * time.Second); time.Now().Before(deadline); time.Sleep(time.Millisecond) {
+		window.Advance(17 * time.Millisecond)
+		window.Frame()
+		state, watched := controller.Conversation(existing.ID)
+		field, ok := window.AccessByRole(ui.RoleTextField, i18n.In("zh-CN", "composer"))
+		if mounted.selectedSession() == existing.ID && controller.Connected() && watched && state.Connected && !state.Loading &&
+			ok && !field.Disabled && !field.Offscreen && field.Bounds.W > 0 && field.Bounds.H > 0 {
+			return window
+		}
+	}
+	t.Fatalf("Bot composer not ready: page=%q selected=%v connected=%v texts=%q", r.App.Page, mounted.selectedSession(), controller.Connected(), window.Texts())
+	return nil
+}
+
+func enterMountedBotSlashNew(t *testing.T, window *ui.Tester, mounted *windowDockedConversation) {
+	t.Helper()
+	comp := mounted.runtime.App.Composer(mounted.selectedSession().String())
+	if err := window.Click(i18n.In("zh-CN", "composer")); err != nil {
+		t.Fatal(err)
+	}
+	window.Type("/new")
+	window.Frame()
+	if comp.Draft != "/new" {
+		t.Fatalf("mounted Bot composer input = %q, want /new", comp.Draft)
+	}
+	window.Key(0, ui.KeyEnter)
+	window.Frame()
+	window.Frame()
+}
+
 func TestMountedBotConversationSlashNewStartsFreshDraft(t *testing.T) {
 	snapshot := protocol.DefaultSnapshot()
 	snapshot.Node = protocol.NodeID{1}
@@ -25,9 +83,7 @@ func TestMountedBotConversationSlashNewStartsFreshDraft(t *testing.T) {
 	existing.Activity.Title = "Old Bot history"
 	snapshot.Sessions = []protocol.Session{existing}
 
-	r, _, _ := newWindowServicesFixture(t, &terminalTabsTestNode{pluginViewTestNode: pluginViewTestNode{snapshot: snapshot}}, nil)
 	mounted := &windowDockedConversation{
-		runtime: r,
 		spec: view.ConversationSpec{
 			Draft:            &view.ConversationDraft{},
 			Match:            func(view.Session) bool { return true },
@@ -36,27 +92,11 @@ func TestMountedBotConversationSlashNewStartsFreshDraft(t *testing.T) {
 			HideModeControls: true,
 		},
 	}
-	defer mounted.close()
-
-	window := ui.NewTester(func(c *ui.Context) {
-		r.drain(c)
-		ui.Column(c).Fill().Children(func() { mounted.render(c) })
-		r.finishFrame()
-	}, 720, 480)
-	window.SetLocale("zh-CN")
-	window.Frame()
-	window.Frame()
-
+	window := mountBotSlashNew(t, snapshot, mounted)
 	if mounted.selectedSession() != existing.ID {
 		t.Fatalf("initial selectedSession = %v, want %v", mounted.selectedSession(), existing.ID)
 	}
-	comp := r.App.Composer(existing.ID.String())
-	comp.Draft = "/new"
-	comp.Focus()
-	window.Frame()
-	window.Key(0, ui.KeyEnter)
-	window.Frame()
-	window.Frame()
+	enterMountedBotSlashNew(t, window, mounted)
 
 	if mounted.selectedSession() != (protocol.SessionID{}) {
 		t.Fatalf("after /new, selectedSession = %v, want empty draft", mounted.selectedSession())
@@ -64,7 +104,7 @@ func TestMountedBotConversationSlashNewStartsFreshDraft(t *testing.T) {
 	if mounted.draft == nil {
 		t.Fatal("after /new, expected a fresh draft conversation")
 	}
-	if got := r.App.Composer(mounted.draft.ID).Draft; got != "" {
+	if got := mounted.runtime.App.Composer(mounted.draft.ID).Draft; got != "" {
 		t.Fatalf("fresh draft text = %q, want empty", got)
 	}
 }
@@ -102,12 +142,7 @@ func TestMountedBotConversationSlashCompactStaysOnSession(t *testing.T) {
 	}
 	defer mounted.close()
 
-	window := ui.NewTester(func(c *ui.Context) {
-		r.drain(c)
-		ui.Column(c).Fill().Children(func() { mounted.render(c) })
-		r.finishFrame()
-	}, 720, 480)
-	window.SetLocale("zh-CN")
+	window := mountRuntimeTest(t, runtimeTestDock(r, mounted.render), 720, 480, 1, "zh-CN", ui.TesterOptions{})
 	window.Frame()
 	window.Frame()
 
@@ -121,7 +156,7 @@ func TestMountedBotConversationSlashCompactStaysOnSession(t *testing.T) {
 	window.Frame()
 	var options []string
 	for _, info := range window.AccessAll() {
-		if info.Role == ui.RoleOption {
+		if info.Role == runtimeTestOption {
 			options = append(options, info.Name)
 		}
 	}
@@ -192,12 +227,7 @@ func TestPinnedMissingSessionRendersEditableDraft(t *testing.T) {
 	}
 	defer mounted.close()
 
-	window := ui.NewTester(func(c *ui.Context) {
-		r.drain(c)
-		ui.Column(c).Fill().Children(func() { mounted.render(c) })
-		r.finishFrame()
-	}, 520, 360)
-	window.SetLocale("zh-CN")
+	window := mountRuntimeTest(t, runtimeTestDock(r, mounted.render), 520, 360, 1, "zh-CN", ui.TesterOptions{})
 	window.Frame()
 	window.Frame()
 
@@ -206,6 +236,7 @@ func TestPinnedMissingSessionRendersEditableDraft(t *testing.T) {
 	}
 	draft := mounted.draft
 	r.App.Composer(draft.ID).Draft = "New work"
+	notifyWindow(r.App)
 	window.Frame()
 	if mounted.target() != draft || r.App.Composer(draft.ID).Draft != "New work" {
 		t.Fatal("the next frame replaced the unsent draft")
@@ -226,12 +257,12 @@ func TestPinnedReplacementKeepsFirstAdmissionBeforeInventory(t *testing.T) {
 	t.Cleanup(func() { r.workers.Wait(); _ = r.Close() })
 	mounted := (&windowViewHost{runtime: r}).mountConversation(view.ConversationSpec{Session: protocol.SessionID{99}})
 	t.Cleanup(mounted.Close)
-	window := ui.NewTester(func(c *ui.Context) { r.drain(c); mounted.RenderComposer(c) }, 640, 360)
-	window.SetLocale("en")
+	window := mountRuntimeTest(t, runtimeTestDock(r, mounted.RenderComposer), 640, 360, 1, "en", ui.TesterOptions{})
 	window.Frame()
 	if !mounted.FillPrompt("Start from the missing session") {
 		t.Fatal("could not edit the replacement draft")
 	}
+	notifyWindow(r.App)
 	window.Frame()
 	click(t, window, ui.RoleButton, i18n.In("en", "send"))
 	for range 6 {
@@ -276,7 +307,11 @@ func TestWindowOpenDraftAtUsesOriginalNodeAndBranch(t *testing.T) {
 	}
 	existing := r.draftIn(localProject, local.Node.String())
 	r.App.Composer(existing.ID).Draft = "Independent draft"
-	window := ui.NewTester(func(c *ui.Context) { r.drain(c) }, 640, 480)
+	window := mountRuntimeTest(t, func(c *ui.Context) {
+		runtimeTestFrame(func() {
+			r.drain(c)
+		})
+	}, 640, 480, 1, "", ui.TesterOptions{})
 	services.OpenDraftAt(remote.Node, project, branch)
 	window.Frame()
 	draft := r.App.SelectedConversation()
@@ -362,12 +397,7 @@ func TestComposerPlaceholderOverridesDefaultAndPerMount(t *testing.T) {
 		},
 	}
 	defer inherited.close()
-	w1 := ui.NewTester(func(c *ui.Context) {
-		r.drain(c)
-		ui.Column(c).Fill().Children(func() { inherited.render(c) })
-		r.finishFrame()
-	}, 640, 360)
-	w1.SetLocale("en")
+	w1 := mountRuntimeTest(t, runtimeTestDock(r, inherited.render), 640, 360, 1, "en", ui.TesterOptions{})
 	w1.Frame()
 	w1.Frame()
 	box1, ok := w1.AccessByRole(ui.RoleTextField, i18n.In("en", "composer"))
@@ -390,12 +420,7 @@ func TestComposerPlaceholderOverridesDefaultAndPerMount(t *testing.T) {
 		},
 	}
 	defer custom.close()
-	w2 := ui.NewTester(func(c *ui.Context) {
-		r.drain(c)
-		ui.Column(c).Fill().Children(func() { custom.render(c) })
-		r.finishFrame()
-	}, 640, 360)
-	w2.SetLocale("en")
+	w2 := mountRuntimeTest(t, runtimeTestDock(r, custom.render), 640, 360, 1, "en", ui.TesterOptions{})
 	w2.Frame()
 	w2.Frame()
 	box2, ok := w2.AccessByRole(ui.RoleTextField, i18n.In("en", "composer"))
@@ -431,12 +456,7 @@ func TestComposerPlaceholderOverridesDefaultAndPerMount(t *testing.T) {
 		},
 	}
 	defer projMounted.close()
-	w3 := ui.NewTester(func(c *ui.Context) {
-		r3.drain(c)
-		ui.Column(c).Fill().Children(func() { projMounted.render(c) })
-		r3.finishFrame()
-	}, 640, 420)
-	w3.SetLocale("en")
+	w3 := mountRuntimeTest(t, runtimeTestDock(r3, projMounted.render), 640, 420, 1, "en", ui.TesterOptions{})
 	w3.Frame()
 	w3.Frame()
 	box3, ok := w3.AccessByRole(ui.RoleTextField, i18n.In("en", "composer"))
@@ -475,20 +495,7 @@ func TestMountedBotSlashNewResolvesUpdatedRoleModelAndActionableNotice(t *testin
 	existing.Config.Model = "deleted-old-model"
 	snapshot.Sessions = []protocol.Session{existing}
 
-	source := &conversationTestTransport{snapshot: snapshot}
-	controller := client.New(source)
-	if err := controller.Start(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = controller.Close() })
-	r, err := NewWithAssembly(t.Context(), controller, preferences.Open(filepath.Join(t.TempDir(), "prefs.json")), shell.Assembly{EnableProjects: true})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { r.workers.Wait(); _ = r.Close() })
-
 	mounted := &windowDockedConversation{
-		runtime: r,
 		spec: view.ConversationSpec{
 			Draft: &view.ConversationDraft{
 				Role: botID,
@@ -500,27 +507,14 @@ func TestMountedBotSlashNewResolvesUpdatedRoleModelAndActionableNotice(t *testin
 			HideModelControls: true,
 		},
 	}
-	defer mounted.close()
-
-	window := ui.NewTester(func(c *ui.Context) {
-		r.drain(c)
-		ui.Column(c).Fill().Children(func() { mounted.render(c) })
-		r.finishFrame()
-	}, 720, 480)
-	window.SetLocale("zh-CN")
-	window.Frame()
-	window.Frame()
+	window := mountBotSlashNew(t, snapshot, mounted)
+	r := mounted.runtime
 
 	// Seed the existing session's composer with the deleted old model to
 	// mirror changing a Bot's model before typing /new.
 	oldComp := r.App.Composer(existing.ID.String())
 	oldComp.Model = modelKey(staleProvider, "deleted-old-model")
-	oldComp.Draft = "/new"
-	oldComp.Focus()
-	window.Frame()
-	window.Key(0, ui.KeyEnter)
-	window.Frame()
-	window.Frame()
+	enterMountedBotSlashNew(t, window, mounted)
 
 	if mounted.draft == nil {
 		t.Fatal("after /new, expected a fresh draft")
@@ -577,12 +571,7 @@ func TestMountedBotSlashNewResolvesUpdatedRoleModelAndActionableNotice(t *testin
 	}
 	defer mounted2.close()
 
-	w2 := ui.NewTester(func(c *ui.Context) {
-		r2.drain(c)
-		ui.Column(c).Fill().Children(func() { mounted2.render(c) })
-		r2.finishFrame()
-	}, 720, 480)
-	w2.SetLocale("zh-CN")
+	w2 := mountRuntimeTest(t, runtimeTestDock(r2, mounted2.render), 720, 480, 1, "zh-CN", ui.TesterOptions{})
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
 		r2.workers.Wait()
@@ -653,12 +642,7 @@ func TestMountedBotComposerModelSelectionSyncsToRoleProfile(t *testing.T) {
 	}
 	defer mounted.close()
 
-	w := ui.NewTester(func(c *ui.Context) {
-		r.drain(c)
-		ui.Column(c).Fill().Children(func() { mounted.render(c) })
-		r.finishFrame()
-	}, 720, 480)
-	w.SetLocale("en")
+	w := mountRuntimeTest(t, runtimeTestDock(r, mounted.render), 720, 480, 1, "en", ui.TesterOptions{})
 	w.Frame()
 	w.Frame()
 
@@ -714,18 +698,14 @@ func TestMountedBotFirstModelFromDraft(t *testing.T) {
 		CanSend:          func() bool { return false },
 	}}
 	defer mounted.close()
-	w := ui.NewTester(func(c *ui.Context) {
-		r.drain(c)
-		ui.Column(c).Fill().Children(func() { mounted.render(c) })
-		r.finishFrame()
-	}, 1080, 780)
-	w.SetLocale("en")
+	w := mountRuntimeTest(t, runtimeTestDock(r, mounted.render), 1080, 780, 1, "en", ui.TesterOptions{})
 	w.Frame()
 	w.Frame()
 	const draft = "Keep this draft"
 	if !mounted.fillPrompt(draft) {
 		t.Fatal("cannot fill Bot draft")
 	}
+	notifyWindow(r.App)
 	w.Frame()
 	click(t, w, ui.RoleButton, i18n.In("en", "composer_select_model"))
 	w.Frame()
@@ -734,7 +714,7 @@ func TestMountedBotFirstModelFromDraft(t *testing.T) {
 	if !w.HasText(provider.DefaultModel) {
 		t.Fatalf("model list did not open: %q", w.Texts())
 	}
-	click(t, w, ui.RoleOption, provider.DefaultModel)
+	click(t, w, runtimeTestOption, provider.DefaultModel)
 	r.workers.Wait()
 	w.Frame()
 	comp := r.App.Composer(mounted.draft.ID)

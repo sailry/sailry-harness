@@ -190,6 +190,12 @@ func (r *Runtime) richDocumentView(c *ui.Context, source richDocumentSource) boo
 	if state.docViews == nil {
 		state.docViews = map[string]*richDocView{}
 	}
+	return root.mountPreviewPage(c, state, previewPlacement{id: id, rich: true}, func(active func() bool, refresh func()) {
+		root.drawRichPage(c, state, source, id, active, refresh)
+	})
+}
+
+func (root *Runtime) drawRichPage(c *ui.Context, state *browserState, source richDocumentSource, id string, active func() bool, refresh func()) {
 	entry := state.docViews[id]
 	// Non-destructive modal occlusion: keep background WebViews alive (preserving
 	// scroll/page/sheet state) without mounting them underneath an active dialog.
@@ -197,8 +203,8 @@ func (r *Runtime) richDocumentView(c *ui.Context, source richDocumentSource) boo
 		if entry != nil {
 			entry.shown = true
 		}
-		ui.Row(c.Key("rich-document-occluded")).Grow(1)
-		return true
+		previewLoading(c, "rich-document-occluded", false)
+		return
 	}
 	p := theme.Of(c)
 	fontSize := c.Theme().FontSize
@@ -222,7 +228,8 @@ func (r *Runtime) richDocumentView(c *ui.Context, source richDocumentSource) boo
 	navigating := entry == nil || entry.view == nil || entry.view.IsDestroyed() || entry.digest != source.digest || entry.name != source.name
 	if navigating {
 		root.enqueue(func(*ui.Context) {
-			if root.ctx.Err() != nil || root.browser != state || state.window == nil || state.window.IsDestroyed() || !state.available || state.docServerFailed {
+			defer refresh()
+			if !active() || root.ctx.Err() != nil || root.browser != state || state.window == nil || state.window.IsDestroyed() || !state.available || state.docServerFailed {
 				return
 			}
 			if source.resource != nil && !source.resource.alive() {
@@ -340,8 +347,8 @@ func (r *Runtime) richDocumentView(c *ui.Context, source richDocumentSource) boo
 			state.docViews[id] = newEntry
 		})
 		if entry == nil || entry.view == nil || entry.view.IsDestroyed() {
-			ui.Row(c.Key("rich-document-loading")).Grow(1)
-			return true
+			previewLoading(c, "rich-document-loading", false)
+			return
 		}
 	}
 	entry.shown = true
@@ -367,5 +374,5 @@ func (r *Runtime) richDocumentView(c *ui.Context, source richDocumentSource) boo
 		}
 	}
 	previewWebView(c, "rich-document", entry.view, source.edges)
-	return true
+
 }

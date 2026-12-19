@@ -15,7 +15,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/client"
 	"github.com/sailry/sailry-harness/internal/desktop/composer"
@@ -25,6 +24,7 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/preferences"
 	"github.com/sailry/sailry-harness/internal/desktop/shell"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
+	"github.com/sailry/sailry-harness/internal/desktop/uitest"
 	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
 	"github.com/sailry/sailry-harness/internal/link"
 	"github.com/sailry/sailry-harness/internal/node"
@@ -36,7 +36,7 @@ import (
 // a real Node, in Chinese and dark: the address policy, the loading, loaded
 // and failed states, the menu, the page's frame against the tab's body
 // through every change of the layout, and a picked element reaching the
-// composer. The page's native view is a typed nil placed by the production
+// composer. The page's native view is a test surface placed by the production
 // layout: the headless window records where it goes, and nothing loads. It
 // runs as a step of TestPanelProjection. SAILRY_SNAPSHOTS names a folder that
 // takes the frames; a native page never shows in them.
@@ -71,13 +71,10 @@ func browserChrome(t *testing.T) {
 	// those change the tab's state as the page's events would.
 	var navigated []string
 	reloads, inspected, configured := 0, 0, 0
+	page := previewTestPage()
 	r.App.Panel.BrowserActions = &panel.BrowserActions{
 		View: func(c *ui.Context, id string) bool {
-			if tab := r.browser.tabs[id]; tab != nil && tab.url != "" {
-				browserSurface(c, (*mygo.WebView)(nil))
-				return true
-			}
-			return r.browserView(c, id)
+			return r.browserTestView(c, id, page)
 		},
 		Page: r.browserPage,
 		Navigate: func(id, address string) bool {
@@ -98,12 +95,13 @@ func browserChrome(t *testing.T) {
 	const inset = 10 + 1 // gutter and card border
 	width, height := 1280, 820
 	options := ui.TesterOptions{Dark: true, Preferences: ui.Preferences{ReduceTransparency: true}}
-	tester := ui.NewTesterWith(r.App.View, width, height, options)
-	tester.SetLocale("zh-CN")
+	tester := uitest.New(r.App.View, width, height, 1, "zh-CN", options)
+	defer closePreviewTester(tester)
 	text := func(key string) string { return i18n.In("zh-CN", key) }
 	app := r.App
 	settle := func() {
 		t.Helper()
+		r.notifyPreviewChange()
 		for range 6 {
 			r.workers.Wait()
 			tester.Advance(200 * time.Millisecond)
@@ -126,7 +124,7 @@ func browserChrome(t *testing.T) {
 		}
 	}
 	// control is a control of the tab's chrome or body, under the header.
-	control := func(role ui.Role, name string) (ui.AccessInfo, bool) {
+	control := func(role browserAccessRole, name string) (ui.AccessInfo, bool) {
 		for _, info := range tester.AccessAll() {
 			if info.Role == role && info.Name == name && info.Bounds.Y >= shell.HeaderHeight && info.Bounds.X >= float32(width)-inset-app.PanelWidth {
 				return info, true
@@ -134,7 +132,7 @@ func browserChrome(t *testing.T) {
 		}
 		return ui.AccessInfo{}, false
 	}
-	need := func(role ui.Role, name string) ui.AccessInfo {
+	need := func(role browserAccessRole, name string) ui.AccessInfo {
 		t.Helper()
 		info, found := control(role, name)
 		if !found {
@@ -143,13 +141,13 @@ func browserChrome(t *testing.T) {
 		return info
 	}
 	click := func(info ui.AccessInfo) {
-		tester.ClickAt(info.Bounds.X+info.Bounds.W/2, info.Bounds.Y+info.Bounds.H/2)
+		clickPreviewControl(tester, info)
 		settle()
 	}
 	// expire lets the toast over the toolbar leave without changing focus.
 	expire := func(message string) {
 		t.Helper()
-		tester.Move(1, 1)
+		moveBrowserPointer(tester, 1, 1)
 		tester.Advance(time.Duration(r.Preferences.Data.ToastSeconds)*time.Second + time.Second)
 		if tester.HasText(message) {
 			t.Fatalf("the toast did not expire: %q", tester.Texts())
@@ -182,7 +180,7 @@ func browserChrome(t *testing.T) {
 	frame := func() (ui.Rect, bool) {
 		want := body()
 		x, y := want.X+want.W/2, want.Y+want.H/2
-		if tester.WebViewAt(x, y) == nil {
+		if previewWebViewAt(tester, x, y) == nil {
 			return ui.Rect{}, false
 		}
 		edge := func(inside, outside float32, at func(float32) bool) float32 {
@@ -196,8 +194,8 @@ func browserChrome(t *testing.T) {
 			}
 			return (inside + outside) / 2
 		}
-		horizontal := func(value float32) bool { return tester.WebViewAt(value, y) != nil }
-		vertical := func(value float32) bool { return tester.WebViewAt(x, value) != nil }
+		horizontal := func(value float32) bool { return previewWebViewAt(tester, value, y) != nil }
+		vertical := func(value float32) bool { return previewWebViewAt(tester, x, value) != nil }
 		left, right := edge(x, -8, horizontal), edge(x, float32(width)+8, horizontal)
 		top, bottom := edge(y, -8, vertical), edge(y, float32(height)+8, vertical)
 		return ui.Rect{X: left, Y: top, W: right - left, H: bottom - top}, true
@@ -254,7 +252,7 @@ func browserChrome(t *testing.T) {
 
 	settle()
 	if closeBtn, ok := tester.AccessByRole(ui.RoleButton, text("close")); ok {
-		tester.ClickAt(closeBtn.Bounds.X+closeBtn.Bounds.W/2, closeBtn.Bounds.Y+closeBtn.Bounds.H/2)
+		clickPreviewControl(tester, closeBtn)
 		settle()
 	}
 	tester.Key(ui.Cmd, ui.KeyD)
@@ -355,12 +353,13 @@ func browserChrome(t *testing.T) {
 	// The page fills the body through every change of the layout.
 	for _, panelWidth := range []float32{360, 520, 700, 440} {
 		app.PanelWidth = panelWidth
+		r.notifyPreviewChange()
 		tester.Frame()
 		fills("panel resized")
 	}
 	for _, size := range [][2]int{{1600, 1000}, {900, 600}, {1280, 820}} {
 		width, height = size[0], size[1]
-		tester.SetSize(width, height)
+		resizeBrowserTester(tester, width, height)
 		tester.Frame()
 		fills("window resized")
 	}
@@ -381,7 +380,7 @@ func browserChrome(t *testing.T) {
 			tester.Advance(16 * time.Millisecond)
 			tester.Frame()
 			if _, found := control(ui.RoleButton, text("browser_back")); !found {
-				if tester.WebViewAt(float32(width)-40, float32(height)-40) != nil {
+				if previewWebViewAt(tester, float32(width)-40, float32(height)-40) != nil {
 					t.Fatal("the page stays on screen without its tab")
 				}
 			} else if _, placed := frame(); placed {
@@ -597,7 +596,7 @@ func browserChrome(t *testing.T) {
 	if slices.Contains(app.Panel.Tabs, open) || !slices.Contains(app.ConversationTabs(home), open) || r.browser.tabs[id] != tab {
 		t.Fatalf("the page did not stay with its conversation: shown %v, its own %v, page %v", app.Panel.Tabs, app.ConversationTabs(home), r.browser.tabs[id])
 	}
-	if tester.WebViewAt(float32(width)-40, float32(height)-40) != nil {
+	if previewWebViewAt(tester, float32(width)-40, float32(height)-40) != nil {
 		t.Fatal("the page stays on screen with another conversation")
 	}
 	expire(text("browser_annotation_stale"))

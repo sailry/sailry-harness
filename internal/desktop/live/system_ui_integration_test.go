@@ -166,7 +166,7 @@ func toast(w *terminalUI, text string) {
 	seen[text] = shown(w, text)
 	// Toasts, including recovery actions, run out on the frame clock.
 	// Move off the stack so hovering cannot pause its timer.
-	w.tester.Move(1, 1)
+	runtimeTestMove(w.tester, 1, 1)
 	for range 48 {
 		w.tester.Advance(250 * time.Millisecond)
 		w.tester.Frame()
@@ -239,7 +239,7 @@ func leaked(w *terminalUI, secret string) bool {
 // reveal scrolls a dialog's body until the single element of a role named
 // name lies above the dialog's footer, and returns it there. Without a
 // Cancel button no dialog with a footer is open and nothing scrolls.
-func reveal(w *terminalUI, role ui.Role, name string) ui.AccessInfo {
+func reveal(w *terminalUI, role windowRole, name string) ui.AccessInfo {
 	w.t.Helper()
 	direction := float32(1)
 	for range 40 {
@@ -249,7 +249,7 @@ func reveal(w *terminalUI, role ui.Role, name string) ui.AccessInfo {
 			return target
 		}
 		x, _ := center(target.Bounds)
-		w.tester.Scroll(x, cancels[0].Bounds.Y-80, 0, 60*direction)
+		runtimeTestScroll(w.tester, x, cancels[0].Bounds.Y-80, 60*direction)
 		w.frame()
 		if moved := w.one(role, name); moved.Bounds.Y > target.Bounds.Y {
 			direction = -direction

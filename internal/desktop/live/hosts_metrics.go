@@ -71,7 +71,7 @@ func (r *Runtime) hostMetricsFrame(c *ui.Context, state *liveHost, demand, detai
 	if !state.metricsPending && !c.Now().Before(state.metricsNext) {
 		r.readHostMetrics(state, detailed)
 	}
-	c.After(time.Second)
+	r.wakeAfter(c, time.Second)
 }
 
 func (r *Runtime) readHostMetrics(state *liveHost, detailed bool) {

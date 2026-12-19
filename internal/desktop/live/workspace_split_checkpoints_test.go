@@ -155,8 +155,6 @@ func TestVisibleSplitShowsFinishedTurnDiffWithoutFocus(t *testing.T) {
 			layout.Panes = []*panes.Node{selectionSplit(panes.Target{Kind: panes.Session, ID: first.ID.String()}, panes.Target{Kind: panes.Session, ID: second.ID.String()})}
 			app.SetPrefs(layout)
 			root.OpenSession(first.ID.String())
-			window := ui.NewTesterWith(app.View, 1280, 820, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true, ReduceTransparency: true}})
-			window.SetLocale("en")
 			wakes := make(chan struct{}, 1)
 			root.SetInvalidate(func() {
 				select {
@@ -164,6 +162,7 @@ func TestVisibleSplitShowsFinishedTurnDiffWithoutFocus(t *testing.T) {
 				default:
 				}
 			})
+			window := mountFixtureWindow(t, app.View, 1280, 820, "en", ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true, ReduceTransparency: true}})
 			until := func(label string, ready func() bool) {
 				t.Helper()
 				for {
@@ -173,6 +172,9 @@ func TestVisibleSplitShowsFinishedTurnDiffWithoutFocus(t *testing.T) {
 					}
 					select {
 					case <-wakes:
+						notifyWorkspaceSession(app, first.ID.String())
+						notifyWorkspaceSession(app, second.ID.String())
+					case <-time.After(time.Millisecond): // Process posts from either mounted Node.
 					case <-ctx.Done():
 						t.Fatalf("waiting for %s (focus %s): %q", label, app.FocusedConversation(), window.Texts())
 					}
@@ -197,6 +199,7 @@ func TestVisibleSplitShowsFinishedTurnDiffWithoutFocus(t *testing.T) {
 				if !app.OpenScopedPanel(host, func(p *panel.State) { p.Show(panel.Tab{Kind: panel.Files, ID: "sibling.go"}) }) {
 					t.Fatal("could not open sibling panel")
 				}
+				notifyWindow(app)
 				until("sibling workspace without moving focus", func() bool {
 					pr := owner.selectedWorkspace()
 					return pr != nil && app.Panel.Data == pr.data && app.PanelTarget().ID == second.ID.String()
@@ -221,6 +224,7 @@ func TestVisibleSplitShowsFinishedTurnDiffWithoutFocus(t *testing.T) {
 				state, ok := owner.controller.Conversation(second.ID)
 				return ok && state.Connected && len(state.Snapshot.Page.Runs) == 1 && state.Snapshot.Page.Runs[0].Status == protocol.ConversationStatusCompleted
 			})
+			notifyWorkspaceSession(app, second.ID.String())
 			until("the sibling's diff card", func() bool {
 				entry, shown := window.AccessByRole(ui.RoleButton, path)
 				return shown && entry.Bounds.W > 0 && entry.Bounds.H > 0
@@ -271,6 +275,7 @@ func TestVisibleSplitShowsFinishedTurnDiffWithoutFocus(t *testing.T) {
 			assertReads(other, 1)
 			layout.Panes = nil
 			app.SetPrefs(layout)
+			notifyWindow(app)
 			root.OpenSession(first.ID.String())
 			until("the focused pane without its sibling", func() bool {
 				return app.FocusedConversation() == first.ID.String() && !owner.conversationSeen[second.ID] && !window.HasText("Sibling reply")

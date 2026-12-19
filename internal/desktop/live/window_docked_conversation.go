@@ -8,7 +8,6 @@ import (
 	"math/rand/v2"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/composer"
@@ -16,9 +15,7 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/icons"
 	"github.com/sailry/sailry-harness/internal/desktop/kit"
-	"github.com/sailry/sailry-harness/internal/desktop/settings"
 	"github.com/sailry/sailry-harness/internal/desktop/shell"
-	"github.com/sailry/sailry-harness/internal/desktop/theme"
 	view "github.com/sailry/sailry-harness/internal/desktop/viewapi"
 	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
 	"github.com/sailry/sailry-harness/internal/protocol"
@@ -50,6 +47,7 @@ func bindMountedModelControl(c *ui.Context, ctx *composer.Context, spec *view.Co
 }
 
 type windowDockedConversation struct {
+	dockedResultState
 	lastScope    view.ConversationDraft
 	lastWorktree protocol.WorktreeID
 	lastRevision protocol.SessionRevision
@@ -180,9 +178,7 @@ func (h *windowViewHost) mountConversation(spec view.ConversationSpec) view.Conv
 				if mounted.runtime.controller.Connected() && !available {
 					mounted.releaseDraft()
 				}
-				if mounted.tools != nil {
-					mounted.observeTools(available && (!mounted.readOnlyHistory || mounted.spec.Tools.PresentReadOnly != nil))
-				}
+				mounted.syncTools(available)
 			},
 			close: mounted.close,
 		}),
@@ -241,6 +237,12 @@ func (h *windowViewHost) mountConversation(spec view.ConversationSpec) view.Conv
 		result.RenderComposer = func(c *ui.Context) { mounted.renderSurface(c, true) }
 	}
 	return result
+}
+
+func (mounted *windowDockedConversation) syncTools(available bool) {
+	if mounted.tools != nil && !mounted.closed {
+		mounted.observeTools(available && (!mounted.readOnlyHistory || mounted.spec.Tools.PresentReadOnly != nil))
+	}
 }
 
 func (mounted *windowDockedConversation) resourceAvailable() bool {
@@ -612,101 +614,10 @@ func (mounted *windowDockedConversation) overview(c *ui.Context) (string, *compo
 	}
 }
 
-func (mounted *windowDockedConversation) header(c *ui.Context, heading string) {
-	if !mounted.available() {
-		return
-	}
-	if heading != "" {
-		ui.Text(c, heading).FontSize(kit.RowFont).SingleLine().Grow(1).Shrink(1).MinWidth(0)
-	}
+// projectDockedComposer applies the mount's fixed scope and callbacks to a
+// fresh projection. Neither creating nor refreshing it builds an editor.
+func (mounted *windowDockedConversation) projectDockedComposer(c *ui.Context, target *viewmodel.Conversation, comp *composer.State, composerOnly bool) (*composer.Context, shell.ConversationActions, *conversationResourceSource) {
 	r := mounted.runtime
-	overviewKey, overview := mounted.overview(c)
-	if mounted.spec.Session != (protocol.SessionID{}) {
-		if overview != nil {
-			r.App.RenderOverviewButton(c, overviewKey, overview, shell.HeaderButton)
-		}
-		return
-	}
-	target := mounted.target()
-	selected, readOnly := mounted.session, mounted.readOnlyHistory
-	if readOnly {
-		c = c.Key("read-only-history").Key(selected.String())
-	} else if target != nil {
-		c = c.Key(target.ID)
-	}
-	controls := ui.Row(c.Key("native-session-controls")).Gap(4).AlignItems(ui.Center).Shrink(0)
-	type headerState struct {
-		dockedSessionHistory
-		retired bool
-	}
-	state := ui.Local(controls, "history", func() headerState { return headerState{} })
-	blocked := func() bool {
-		return !readOnly && (target == nil || !r.controller.Connected() || target.Running() || r.draftSubmitted(target))
-	}
-	controls.OnUnmount(func() { state.retired = true }).Children(func() {
-		hideNew := mounted.spec.HideNewSession
-		hideHistory := mounted.spec.HideHistory
-		if !hideNew || !hideHistory {
-			if mounted.historyPreviews == nil {
-				mounted.historyPreviews = &dockedHistoryPreviewCache{}
-			}
-			var identityName string
-			if mounted.spec.Identity != nil {
-				identityName = mounted.spec.Identity().Name
-			}
-			dockedSessionControls(c, &state.dockedSessionHistory, blocked(), selected == (protocol.SessionID{}), hideNew, hideHistory, selected, mounted.sessions, func(session *protocol.Session) {
-				if state.retired || mounted.closed || blocked() || mounted.target() != target || mounted.session != selected || mounted.readOnlyHistory != readOnly {
-					return
-				}
-				if session == nil {
-					if hideNew {
-						return // a continuous conversation never starts another
-					}
-					if readOnly {
-						mounted.newDraft(nil)
-					} else if selected != (protocol.SessionID{}) {
-						mounted.newDraft(r.App.Composer(target.ID))
-					}
-					if mounted.draft != nil {
-						r.App.Composer(mounted.draft.ID).Focus()
-					}
-					return
-				}
-				mounted.focusSession(session.ID)
-			}, dockedHistoryOptions{runtime: r, identityName: identityName, previews: mounted.historyPreviews})
-		}
-		if overview != nil {
-			r.App.RenderOverviewButton(c, overviewKey, overview, shell.HeaderButton)
-		}
-	})
-}
-
-func (mounted *windowDockedConversation) render(c *ui.Context) {
-	mounted.renderSurface(c, false)
-}
-
-func (mounted *windowDockedConversation) renderSurface(c *ui.Context, composerOnly bool) {
-	if !mounted.available() {
-		return
-	}
-	if mounted.spec.ReadOnly {
-		if !composerOnly && mounted.listedReadOnlyHistory(mounted.session) {
-			mounted.renderReadOnlyHistory(c)
-		}
-		return // A removed transcript releases its own observation on unmount.
-	}
-	target := mounted.target()
-	if mounted.readOnlyHistory {
-		if !composerOnly {
-			mounted.renderReadOnlyHistory(c)
-		}
-		return
-	}
-	if target == nil {
-		return
-	}
-	r := mounted.runtime
-	comp := r.App.Composer(target.ID)
 	if mounted.session != (protocol.SessionID{}) {
 		if mounted.spec.Draft == nil && mounted.spec.Session == (protocol.SessionID{}) && mounted.viewed != mounted.session {
 			mounted.viewed = mounted.session
@@ -727,310 +638,256 @@ func (mounted *windowDockedConversation) renderSurface(c *ui.Context, composerOn
 			return turn.InputOnly && turn.ID == "outgoing/"+target.ID
 		})
 	}
-	c = c.Key(target.ID)
-	body := ui.Column(c).FillWidth().MinWidth(0)
-	if !composerOnly {
-		body.Fill().MinHeight(0)
+	var draftScope *view.ConversationDraft
+	if target == mounted.draft {
+		draftScope = mounted.spec.Draft
+		if mounted.project != nil {
+			comp.Project = mounted.project.String()
+		} else if mounted.resource != nil {
+			comp.Project = ""
+			comp.Worktree = ""
+		}
 	}
-	if mounted.draft == target {
-		draftID := target.ID
-		body.OnUnmount(func() {
-			// Adoption moves this composer to the new session before unmount.
-			if target.ID == draftID {
-				comp.ClearLiveCallbacks()
-			}
+	models := mounted.profileModels(target.ID)
+	if len(models) > 0 && !slices.ContainsFunc(models, func(m composer.Model) bool { return m.ID == comp.Model }) {
+		comp.Model, comp.Features, comp.Effort = models[0].ID, nil, 0
+	}
+	if mounted.spec.Permission != nil {
+		if r.composerPermissions == nil {
+			r.composerPermissions = map[*composer.State]func() protocol.Permission{}
+		}
+		r.composerPermissions[comp] = mounted.spec.Permission
+	}
+	var fixedRole protocol.RoleID
+	if mounted.spec.Draft != nil {
+		fixedRole = mounted.spec.Draft.Role
+	}
+	context, actions := r.scopedConversation(c, target, comp, draftScope, fixedRole, mounted.spec.ProjectMentions, mounted.spec.HideModeControls, mounted.spec.HideModelControls)
+	if r.App.LongTasks && (context.DiscussionOnly || mounted.spec.ProjectMentions) {
+		context.LongTaskMode = &r.App.LongTaskMode
+	}
+	if profile := mounted.spec.Profile; profile != nil {
+		context.SingleModel, context.HideDevelopment = true, profile.HideDevelopment
+		context.Models, context.Teams = models, nil
+		context.Commands = slices.DeleteFunc(slices.Clone(context.Commands), func(ref composer.Reference) bool {
+			return ref.Kind != composer.Compact && ref.Kind != composer.Skill
+		})
+		comp.Team, comp.MemberModels = "", nil
+		if len(models) == 0 {
+			context.ProfileModels = r.emptyProfileModelStatus(target.ID)
+			context.SendBlocked = true
+		}
+	}
+	if mounted.spec.HideModelControls && len(context.Commands) > 0 {
+		context.Commands = slices.DeleteFunc(slices.Clone(context.Commands), func(ref composer.Reference) bool {
+			return ref.Kind == composer.ModelCommand || ref.Kind == composer.EffortCommand ||
+				ref.Kind == composer.Page && (ref.ID == "model" || ref.ID == "reasoning")
 		})
 	}
-	body.Children(func() {
-		var draftScope *view.ConversationDraft
-		if target == mounted.draft {
-			draftScope = mounted.spec.Draft
-			if mounted.project != nil {
-				comp.Project = mounted.project.String()
-			} else if mounted.resource != nil {
-				comp.Project = ""
-				comp.Worktree = ""
+	if mounted.spec.Session != (protocol.SessionID{}) || mounted.spec.ReadOnly || mounted.readOnlyHistory ||
+		mounted.session == (protocol.SessionID{}) || target.Running() || r.draftSubmitted(target) {
+		context.NewSession = nil
+		context.Commands = slices.DeleteFunc(slices.Clone(context.Commands), func(ref composer.Reference) bool {
+			return ref.Kind == composer.NewSession
+		})
+	} else {
+		// Mounted continuous chats (such as Bot and Group chats with HideNewSession)
+		// still expose /new so the user can clear history and start fresh.
+		if !slices.ContainsFunc(context.Commands, func(ref composer.Reference) bool { return ref.Kind == composer.NewSession }) {
+			context.Commands = append([]composer.Reference{{
+				ID:          "new",
+				Kind:        composer.NewSession,
+				Label:       "/new",
+				Description: "chat_new",
+				Key:         true,
+				Icon:        icons.Plus,
+				Group:       "composer_group_session",
+			}}, context.Commands...)
+		}
+		selected := mounted.session
+		context.NewSession = func() {
+			if mounted.closed || mounted.readOnlyHistory || mounted.target() != target || mounted.session != selected ||
+				!r.controller.Connected() || target.Running() || r.draftSubmitted(target) {
+				return
+			}
+			mounted.newDraft(r.App.Composer(target.ID))
+			if mounted.draft != nil {
+				r.App.Composer(mounted.draft.ID).Focus()
 			}
 		}
-		models := mounted.profileModels(target.ID)
-		if len(models) > 0 && !slices.ContainsFunc(models, func(m composer.Model) bool { return m.ID == comp.Model }) {
-			comp.Model, comp.Features, comp.Effort = models[0].ID, nil, 0
+	}
+	projectSessionMode := false
+	if mounted.spec.Session != (protocol.SessionID{}) && !mounted.spec.HideModeControls &&
+		mounted.spec.ComposerToolbar == nil && mounted.spec.Profile == nil {
+		if s, ok := r.session(target.ID); ok && s.Project != nil && !isDiscussionOnlySession(s) && !delegated(s) {
+			projectSessionMode = true
 		}
-		if mounted.spec.Permission != nil {
-			if r.composerPermissions == nil {
-				r.composerPermissions = map[*composer.State]func() protocol.Permission{}
-			}
-			r.composerPermissions[comp] = mounted.spec.Permission
+	}
+	if projectSessionMode {
+		context.LocationLocked, context.Docked, context.HideExecutionLocation = true, false, false
+		if mounted.spec.ComposerPlaceholder == nil {
+			context.Placeholder = ""
 		}
-		var fixedRole protocol.RoleID
-		if mounted.spec.Draft != nil {
-			fixedRole = mounted.spec.Draft.Role
-		}
-		context, actions := r.scopedConversation(c, target, comp, draftScope, fixedRole, mounted.spec.ProjectMentions, mounted.spec.HideModeControls, mounted.spec.HideModelControls)
-		if r.App.LongTasks && (context.DiscussionOnly || mounted.spec.ProjectMentions) {
-			context.LongTaskMode = &r.App.LongTaskMode
-		}
-		if profile := mounted.spec.Profile; profile != nil {
-			context.SingleModel, context.HideDevelopment = true, profile.HideDevelopment
-			context.Models, context.Teams = models, nil
-			context.Commands = slices.DeleteFunc(slices.Clone(context.Commands), func(ref composer.Reference) bool {
-				return ref.Kind != composer.Compact && ref.Kind != composer.Skill
-			})
-			comp.Team, comp.MemberModels = "", nil
-			if len(models) == 0 {
-				context.ProfileModels = r.emptyProfileModelStatus(target.ID)
-				context.SendBlocked = true
-			}
-		}
-		if mounted.spec.HideModelControls && len(context.Commands) > 0 {
-			context.Commands = slices.DeleteFunc(slices.Clone(context.Commands), func(ref composer.Reference) bool {
-				return ref.Kind == composer.ModelCommand || ref.Kind == composer.EffortCommand ||
-					ref.Kind == composer.Page && (ref.ID == "model" || ref.ID == "reasoning")
-			})
-		}
-		if mounted.spec.Session != (protocol.SessionID{}) || mounted.spec.ReadOnly || mounted.readOnlyHistory ||
-			mounted.session == (protocol.SessionID{}) || target.Running() || r.draftSubmitted(target) {
-			context.NewSession = nil
-			context.Commands = slices.DeleteFunc(slices.Clone(context.Commands), func(ref composer.Reference) bool {
-				return ref.Kind == composer.NewSession
-			})
-		} else {
-			// Mounted continuous chats (such as Bot and Group chats with HideNewSession)
-			// still expose /new so the user can clear history and start fresh.
-			if !slices.ContainsFunc(context.Commands, func(ref composer.Reference) bool { return ref.Kind == composer.NewSession }) {
-				context.Commands = append([]composer.Reference{{
-					ID:          "new",
-					Kind:        composer.NewSession,
-					Label:       "/new",
-					Description: "chat_new",
-					Key:         true,
-					Icon:        icons.Plus,
-					Group:       "composer_group_session",
-				}}, context.Commands...)
-			}
-			selected := mounted.session
-			context.NewSession = func() {
-				if mounted.closed || mounted.readOnlyHistory || mounted.target() != target || mounted.session != selected ||
-					!r.controller.Connected() || target.Running() || r.draftSubmitted(target) {
-					return
-				}
-				mounted.newDraft(r.App.Composer(target.ID))
-				if mounted.draft != nil {
-					r.App.Composer(mounted.draft.ID).Focus()
-				}
-			}
-		}
-		projectSessionMode := false
-		if mounted.spec.Session != (protocol.SessionID{}) && !mounted.spec.HideModeControls &&
-			mounted.spec.ComposerToolbar == nil && mounted.spec.Profile == nil {
-			if s, ok := r.session(target.ID); ok && s.Project != nil && !isDiscussionOnlySession(s) && !delegated(s) {
-				projectSessionMode = true
-			}
-		}
-		if projectSessionMode {
-			context.LocationLocked, context.Docked, context.HideExecutionLocation = true, false, false
-			if mounted.spec.ComposerPlaceholder == nil {
-				context.Placeholder = ""
-			}
-		} else {
-			context.LocationLocked, context.Docked, context.HideExecutionLocation = true, true, true
-		}
-		context.HideModelPicker = mounted.spec.HideModelControls
-		// A custom panel can expose sign-in independently from the explicit
-		// management action. Keep the latter pointing at provider settings.
-		if mounted.spec.ModelControl != nil && context.SelectModel != nil && context.Notice != nil &&
-			context.Notice.ModelHint && context.Notice.ActionLabel == i18n.T(c, "composer_manage_models") {
+	} else {
+		context.LocationLocked, context.Docked, context.HideExecutionLocation = true, true, true
+	}
+	context.HideModelPicker = mounted.spec.HideModelControls
+	// A custom panel can expose sign-in independently from the explicit
+	// management action. Keep the latter pointing at provider settings.
+	if mounted.spec.ModelControl != nil && context.SelectModel != nil && context.Notice != nil &&
+		context.Notice.ModelHint && context.Notice.ActionLabel == i18n.T(c, "composer_manage_models") {
+		context.Notice.OnAction = context.SelectModel
+	}
+	if context.HideModelPicker && context.Notice != nil && context.Notice.ActionLabel == i18n.T(c, "composer_select_model") {
+		// When the composer's inline model picker chip is hidden, OpenModelPicker
+		// has no rendered anchor; route the notice action to the Bot/Group editor
+		// or provider settings instead of a dead button.
+		switch {
+		case mounted.spec.Draft != nil && mounted.spec.Draft.Role != (protocol.RoleID{}) && context.EditRole != nil:
+			roleID := mounted.spec.Draft.Role.String()
+			context.Notice.OnAction = func() { context.EditRole(roleID) }
+		case mounted.spec.Draft != nil && mounted.spec.Draft.Team != (protocol.TeamID{}) && context.EditTeam != nil:
+			teamID := mounted.spec.Draft.Team.String()
+			context.Notice.OnAction = func() { context.EditTeam(teamID) }
+		case context.SelectModel != nil:
 			context.Notice.OnAction = context.SelectModel
+		default:
+			context.Notice.ActionLabel, context.Notice.OnAction = "", nil
 		}
-		if context.HideModelPicker && context.Notice != nil && context.Notice.ActionLabel == i18n.T(c, "composer_select_model") {
-			// When the composer's inline model picker chip is hidden, OpenModelPicker
-			// has no rendered anchor; route the notice action to the Bot/Group editor
-			// or provider settings instead of a dead button.
-			switch {
-			case mounted.spec.Draft != nil && mounted.spec.Draft.Role != (protocol.RoleID{}) && context.EditRole != nil:
-				roleID := mounted.spec.Draft.Role.String()
-				context.Notice.OnAction = func() { context.EditRole(roleID) }
-			case mounted.spec.Draft != nil && mounted.spec.Draft.Team != (protocol.TeamID{}) && context.EditTeam != nil:
-				teamID := mounted.spec.Draft.Team.String()
-				context.Notice.OnAction = func() { context.EditTeam(teamID) }
-			case context.SelectModel != nil:
-				context.Notice.OnAction = context.SelectModel
-			default:
-				context.Notice.ActionLabel, context.Notice.OnAction = "", nil
-			}
+	}
+	context.ExecutorMentions = mounted.spec.ExecutorMentions
+	if mounted.spec.ComposerPlaceholder != nil {
+		if ph := strings.TrimSpace(mounted.spec.ComposerPlaceholder(c)); ph != "" {
+			context.Placeholder = ph
 		}
-		context.ExecutorMentions = mounted.spec.ExecutorMentions
-		if mounted.spec.ComposerPlaceholder != nil {
-			if ph := strings.TrimSpace(mounted.spec.ComposerPlaceholder(c)); ph != "" {
-				context.Placeholder = ph
-			}
+	}
+	context.TopSlot, context.ToolbarSlot = mounted.spec.ComposerTop, mounted.spec.ComposerToolbar
+	context.ToolbarCompactSlot = mounted.spec.ComposerToolbarCompact
+	context.AttachMenu = mounted.spec.ComposerAttachMenu
+	comp.Meter.SimpleFooter = mounted.spec.SimpleMeterFooter
+	if mounted.spec.ComposerNotice != nil && (context.Notice == nil || context.Notice.ModelHint && len(context.Models) > 0) {
+		if notice := mounted.spec.ComposerNotice(c); notice != nil && strings.TrimSpace(notice.Text) != "" {
+			context.Notice = notice
 		}
-		context.TopSlot, context.ToolbarSlot = mounted.spec.ComposerTop, mounted.spec.ComposerToolbar
-		context.ToolbarCompactSlot = mounted.spec.ComposerToolbarCompact
-		context.AttachMenu = mounted.spec.ComposerAttachMenu
-		comp.Meter.SimpleFooter = mounted.spec.SimpleMeterFooter
-		if mounted.spec.ComposerNotice != nil && (context.Notice == nil || context.Notice.ModelHint && len(context.Models) > 0) {
-			if notice := mounted.spec.ComposerNotice(c); notice != nil && strings.TrimSpace(notice.Text) != "" {
-				context.Notice = notice
-			}
-		}
-		if mounted.spec.ModelControl != nil {
-			bindMountedModelControl(c, context, &mounted.spec, r.modelProjection.ready && r.controller.Connected() && !comp.Running)
-		}
-		var resourceSource *conversationResourceSource
-		if live, valid := actions.(*conversationActions); valid {
-			live.mounted = mounted
-			if !composerOnly {
-				resourceSource = mounted.bindResources(target, false)
-				live.resourceSource = resourceSource
-			}
-			if mounted.spec.Draft != nil {
-				live.fixedRole = mounted.spec.Draft.Role
-			}
-			if mounted.spec.CanSend != nil || mounted.spec.SendBlocked != nil || mounted.spec.Session == (protocol.SessionID{}) {
-				session := mounted.session
-				live.canSend = func() bool {
-					return !mounted.closed && !mounted.readOnlyHistory && mounted.session == session &&
-						(session != (protocol.SessionID{}) || mounted.draft == target) &&
-						(mounted.spec.CanSend == nil || mounted.spec.CanSend()) &&
-						(mounted.spec.SendBlocked == nil || !mounted.spec.SendBlocked())
-				}
-				context.SendBlocked = !live.sendAllowed() || context.SendBlocked
-			}
-			if mounted.draft == target {
-				live.draft = draftScope
-				live.association = mounted.spec.Association
-				live.mountedDraft = mounted
-				context.SendBlocked = context.SendBlocked || mounted.project != nil && r.draftWorktree(comp, mounted.project) == nil
-				live.created = func(session protocol.Session) {
-					if mounted.closed || mounted.draft != target {
-						return
-					}
-					if mounted.spec.Session != (protocol.SessionID{}) {
-						// The first send in a replacement draft pins its own new session.
-						mounted.spec.Session = session.ID
-						mounted.awaitingInventory = session.ID
-					}
-					if mounted.match(session) {
-						mounted.releaseDraft()
-						if mounted.session == (protocol.SessionID{}) {
-							mounted.session = session.ID
-							mounted.explicitSession = true
-						}
-						r.wake()
-					}
-				}
-			}
+	}
+	if mounted.spec.ModelControl != nil {
+		bindMountedModelControl(c, context, &mounted.spec, r.modelProjection.ready && r.controller.Connected() && !comp.Running)
+	}
+	var resourceSource *conversationResourceSource
+	if live, valid := actions.(*conversationActions); valid {
+		live.mounted = mounted
+		if !composerOnly {
+			resourceSource = mounted.bindResources(target, false)
+			live.resourceSource = resourceSource
 		}
 		if mounted.spec.Draft != nil {
-			// The mount owns execution scope; compact settings must not offer it as
-			// another project picker alongside the caller's workspace navigation.
-			context.HideExecutionLocation = true
-			context.WorkspaceProject = mounted.workspaceProjectPicker(target)
-			mounted.projectScope(target, comp, context)
+			live.fixedRole = mounted.spec.Draft.Role
 		}
-		if context.Notice != nil {
-			context.AboveSlot = nil
-		} else if starters := mounted.promptSlot(target, comp); starters != nil {
-			context.AboveSlot = starters
+		if mounted.spec.CanSend != nil || mounted.spec.SendBlocked != nil || mounted.spec.Session == (protocol.SessionID{}) {
+			session := mounted.session
+			live.canSend = func() bool {
+				return !mounted.closed && !mounted.readOnlyHistory && mounted.session == session &&
+					(session != (protocol.SessionID{}) || mounted.draft == target) &&
+					(mounted.spec.CanSend == nil || mounted.spec.CanSend()) &&
+					(mounted.spec.SendBlocked == nil || !mounted.spec.SendBlocked())
+			}
+			context.SendBlocked = !live.sendAllowed() || context.SendBlocked
 		}
-		if composerOnly {
-			context.MaxWidth = max(mounted.spec.ComposerMaxWidth, 0)
-			context.EditorMinHeight = max(mounted.spec.ComposerEditorMinHeight, 0)
-			context.AboveSlot = joinSlots(mounted.spec.ComposerAbove, context.AboveSlot)
-			composer.View(c, comp, context, actions)
-			return
-		}
-		overviewKey, overview := mounted.overview(c)
-		r.App.PublishOverview(c, overviewKey, overview)
-		if mounted.spec.Draft != nil && len(target.Turns) == 0 && (mounted.draft == target || !target.Session.Loading &&
-			target.Session.Connection == conversation.Connected && target.Session.Diagnostic == nil && !context.Activity.Unsynced) {
-			var identity view.ConversationIdentity
-			if mounted.spec.Identity != nil {
-				identity = mounted.spec.Identity()
-			}
-			if !mounted.spec.HideWelcomeShortcuts && context.AboveSlot == nil {
-				context.AboveSlot = r.App.WelcomeShortcutSlot(func(prompt string) { comp.FillPrompt(prompt) })
-			}
-			renderComposer := func() {
-				composer.View(c, comp, context, actions)
-			}
-			renderDefault := func() {
-				conversation.WelcomeIdentity(c, r.App.Messages, renderComposer, identity.Name, identity.Avatar, context.DiscussionOnly, identity.Description)
-			}
-			if r.App.WelcomeRenderer != nil {
-				wctx := shell.WelcomeContext{
-					ConversationID: target.ID,
-					NodeID:         cmp.Or(target.Node, r.App.Host),
-					AgentName:      identity.Name,
-					Description:    identity.Description,
-					Compact:        r.App.Messages.WelcomeCompact,
-					Effects:        r.App.Effects,
-					RenderComposer: renderComposer,
-					RenderDefault:  renderDefault,
-					FillPrompt:     func(prompt string) { comp.FillPrompt(prompt) },
-					OpenSettings:   func(sec settings.Section) { r.App.Settings.Open(sec); r.App.Navigate(shell.SettingsPage) },
-				}
-				if id := mounted.spec.WelcomeTargetID; id != "" {
-					wctx.TargetID = id
-					r.App.PopulateWelcomeTargets(c, &wctx)
-					wctx.RenderWithStarters = func(height float32, draw func(*ui.Context)) {
-						custom := *context
-						custom.Welcome = &composer.WelcomeStrip{Height: height, Draw: draw}
-						composer.View(c, comp, &custom, actions)
-					}
-				}
-				if r.App.WelcomeRenderer(c, wctx) {
+		if mounted.draft == target {
+			live.draft = draftScope
+			live.association = mounted.spec.Association
+			live.mountedDraft = mounted
+			context.SendBlocked = context.SendBlocked || mounted.project != nil && r.draftWorktree(comp, mounted.project) == nil
+			live.created = func(session protocol.Session) {
+				if mounted.closed || mounted.draft != target {
 					return
 				}
-			}
-			renderDefault()
-			return
-		}
-		display := target
-		var local viewmodel.Conversation
-		cloned := false
-		ensureLocal := func() *viewmodel.Conversation {
-			if !cloned {
-				local = *target
-				display = &local
-				cloned = true
-			}
-			return &local
-		}
-		if mounted.awaitingFirstResults(c, body, target) {
-			local := ensureLocal()
-			local.Session.Loading, local.Turns = true, nil
-		} else if mounted.resultSession != (protocol.SessionID{}) && mounted.resultSession.String() == target.ID && len(mounted.results) != 0 {
-			ensureLocal().Session.RenderTurnResult = mounted.renderResults
-		}
-		if mounted.spec.DefaultSpeaker != nil {
-			if def := mounted.spec.DefaultSpeaker(); def.Name != "" {
-				s := &ensureLocal().Session
-				s.DefaultSpeaker, s.DefaultSpeakerAvatar = def.Name, def.Avatar
-			}
-		}
-		if mounted.spec.HideTurnMenus {
-			ensureLocal().Session.HideTurnMenus = true
-		}
-		if mounted.spec.HideTurnChanges {
-			ensureLocal().Session.HideTurnChanges = true
-		}
-		if mounted.spec.ReplyFooter != nil {
-			ensureLocal().Session.ReplyFooter = mounted.spec.ReplyFooter
-		}
-		if resourceSource != nil {
-			localSession := &ensureLocal().Session
-			localSession.OpenTurnLink = resourceSource.openTurnLink
-			if id, err := protocol.ParseSessionID(target.ID); err == nil {
-				if state, ok := r.conversationState(id); ok && !state.Removed {
-					localSession.References = r.scopedConversationReferences(resourceSource, state.Snapshot.Page)
+				if mounted.spec.Session != (protocol.SessionID{}) {
+					// The first send in a replacement draft pins its own new session.
+					mounted.spec.Session = session.ID
+					mounted.awaitingInventory = session.ID
+				}
+				if mounted.match(session) {
+					mounted.releaseDraft()
+					if mounted.session == (protocol.SessionID{}) {
+						mounted.session = session.ID
+						mounted.explicitSession = true
+					}
+					r.wake()
 				}
 			}
 		}
-		slot := fmt.Sprintf("docked/%p/%s", mounted, display.ID)
-		r.drawDockedConversation(c, slot, display, comp, context, actions, mounted.spec.Draft == nil, mounted.spec.EmptyState)
-	})
+	}
+	if mounted.spec.Draft != nil {
+		// The mount owns execution scope; compact settings must not offer it as
+		// another project picker alongside the caller's workspace navigation.
+		context.HideExecutionLocation = true
+		context.WorkspaceProject = mounted.workspaceProjectPicker(target)
+		mounted.projectScope(target, comp, context)
+	}
+	if context.Notice != nil {
+		context.AboveSlot = nil
+	} else if starters := mounted.promptSlot(target, comp); starters != nil {
+		context.AboveSlot = starters
+	}
+	if composerOnly {
+		context.MaxWidth = max(mounted.spec.ComposerMaxWidth, 0)
+		context.EditorMinHeight = max(mounted.spec.ComposerEditorMinHeight, 0)
+		context.AboveSlot = joinSlots(mounted.spec.ComposerAbove, context.AboveSlot)
+	}
+	return context, actions, resourceSource
+}
+
+func (mounted *windowDockedConversation) showsWelcome(target *viewmodel.Conversation, context *composer.Context) bool {
+	return mounted.spec.Draft != nil && len(target.Turns) == 0 && (mounted.draft == target || !target.Session.Loading &&
+		target.Session.Connection == conversation.Connected && target.Session.Diagnostic == nil && !context.Activity.Unsynced)
+}
+
+func (mounted *windowDockedConversation) dockedDisplay(c *ui.Context, body ui.Element, target *viewmodel.Conversation, resourceSource *conversationResourceSource) *viewmodel.Conversation {
+	r := mounted.runtime
+	display := target
+	var local viewmodel.Conversation
+	cloned := false
+	ensureLocal := func() *viewmodel.Conversation {
+		if !cloned {
+			local = *target
+			display = &local
+			cloned = true
+		}
+		return &local
+	}
+	if mounted.awaitingFirstResults(c, body, target) {
+		local := ensureLocal()
+		local.Session.Loading, local.Turns = true, nil
+	}
+	if mounted.spec.Tools != nil || mounted.resultSession != (protocol.SessionID{}) && mounted.resultSession.String() == target.ID && len(mounted.results) != 0 {
+		ensureLocal().Session.RenderTurnResult = mounted.renderResults
+	}
+	if mounted.spec.DefaultSpeaker != nil {
+		if def := mounted.spec.DefaultSpeaker(); def.Name != "" {
+			s := &ensureLocal().Session
+			s.DefaultSpeaker, s.DefaultSpeakerAvatar = def.Name, def.Avatar
+		}
+	}
+	if mounted.spec.HideTurnMenus {
+		ensureLocal().Session.HideTurnMenus = true
+	}
+	if mounted.spec.HideTurnChanges {
+		ensureLocal().Session.HideTurnChanges = true
+	}
+	if mounted.spec.ReplyFooter != nil {
+		ensureLocal().Session.ReplyFooter = mounted.spec.ReplyFooter
+	}
+	if resourceSource != nil {
+		localSession := &ensureLocal().Session
+		localSession.OpenTurnLink = resourceSource.openTurnLink
+		if id, err := protocol.ParseSessionID(target.ID); err == nil {
+			if state, ok := r.conversationState(id); ok && !state.Removed {
+				localSession.References = r.scopedConversationReferences(resourceSource, state.Snapshot.Page)
+			}
+		}
+	}
+	return display
 }
 
 // promptSlot is the row of the spec's Prompts over the composer, while the
@@ -1061,137 +918,6 @@ func (mounted *windowDockedConversation) starters(target string, prompts []view.
 		mounted.starterFor, mounted.starterSeed = target, rand.Uint64()
 	}
 	return pickStarters(prompts, mounted.starterSeed)
-}
-
-// promptsMotion brings the capsules in as their line opens and rises into
-// place, and takes them out the way they came, a little quicker.
-var promptsMotion = ui.ElementTransition{
-	Duration: 380 * time.Millisecond, Ease: ui.CubicBezier(0.22, 1, 0.36, 1),
-	ExitDuration: 240 * time.Millisecond, ExitEase: ui.CubicBezier(0.4, 0, 1, 1),
-	Colors: true,
-	Enter:  &ui.Motion{Collapse: true, Y: 6},
-	Exit:   &ui.Motion{Collapse: true, Y: 4},
-}
-
-// promptCapsules draws prompts as capsules on one line that scrolls
-// sideways, inset as the activity strip is; an edge fades out while
-// capsules lie past it. Choosing one passes its text (its label when
-// empty) to fill.
-func promptCapsules(c *ui.Context, prompts []view.ConversationPrompt, fill func(string)) {
-	p := theme.Of(c)
-	capsules := make([]composer.Capsule, len(prompts))
-	for i, prompt := range prompts {
-		text := prompt.Text
-		if text == "" {
-			text = prompt.Label
-		}
-		// The activity strip's capsule, a muted hash before its prompt.
-		capsules[i] = composer.Capsule{Label: prompt.Label, OnClick: func() { fill(text) },
-			Lead: func(c *ui.Context) { composer.ChipText(c, "#").TextColor(p.Description()) }}
-	}
-	composer.CapsuleStrip(c.Key("native-prompts"), capsules).Transition(promptsMotion)
-}
-
-// joinSlots draws the slots given, skipping nil ones, one under the other.
-func joinSlots(slots ...func(*ui.Context)) func(*ui.Context) {
-	slots = slices.DeleteFunc(slots, func(slot func(*ui.Context)) bool { return slot == nil })
-	switch len(slots) {
-	case 0:
-		return nil
-	case 1:
-		return slots[0]
-	}
-	return func(c *ui.Context) {
-		ui.Column(c).FillWidth().MinWidth(0).Gap(8).Children(func() {
-			for i, slot := range slots {
-				slot(c.Key(i))
-			}
-		})
-	}
-}
-
-// History shares the observed transcript feed, not its writable presentation,
-// optimistic composer rows, editor state or plugin action cards.
-func (mounted *windowDockedConversation) renderReadOnlyHistory(c *ui.Context) {
-	r, id := mounted.runtime, mounted.session
-	overviewKey, overview := mounted.overview(c)
-	r.App.PublishOverview(c, overviewKey, overview)
-	c = c.Key("native-read-only-history").Key(id.String()).Key(r)
-	body := ui.Column(c).Fill().MinWidth(0).MinHeight(0)
-	type transcript struct {
-		viewmodel.Conversation
-		messages *conversation.State
-		ctx      context.Context
-		cancel   context.CancelFunc
-	}
-	history := ui.Local(body, "transcript", func() transcript {
-		ctx, cancel := context.WithCancel(r.ctx)
-		messages := conversation.New()
-		messages.SpeakerAvatar = r.speakerAvatar
-		messages.SpeakerRoleAvatar = r.speakerRoleAvatar
-		messages.MarkdownBlocks = r.markdownBlocks()
-		messages.LinkDecorations = r.linkDecorations()
-		return transcript{Conversation: viewmodel.Conversation{ID: id.String(), Node: r.controller.Target().String(),
-			Session: conversation.Session{Loading: true, ReadOnly: true}}, messages: messages, ctx: ctx, cancel: cancel}
-	})
-	cv := &history.Conversation
-	body.OnUnmount(func() {
-		history.cancel()
-		delete(r.conversationPresentations, cv)
-	}).Children(func() {
-		r.projectDockedHistory(history.ctx, c, id, cv, history.messages)
-		if mounted.awaitingFirstResults(c, body, cv) {
-			return
-		}
-		if mounted.resultSession == id && len(mounted.results) != 0 {
-			cv.Session.RenderTurnResult = mounted.renderResults
-		} else {
-			cv.Session.RenderTurnResult = nil
-		}
-		resourceSource := mounted.bindResources(cv, true)
-		if resourceSource != nil {
-			cv.Session.OpenTurnLink = resourceSource.openTurnLink
-			if state, ok := r.conversationState(id); ok && !state.Removed {
-				cv.Session.References = r.scopedConversationReferences(resourceSource, state.Snapshot.Page)
-			}
-		}
-		actions := dockedHistoryActions{
-			live: &conversationActions{r: r, c: c, cv: cv, resourceSource: resourceSource},
-			current: func() bool {
-				return history.ctx.Err() == nil && mounted.readOnlyHistory && mounted.selectedSession() == id
-			},
-			older: func() {
-				r.async(func() { _ = r.controller.LoadOlderConversation(history.ctx, id) })
-			},
-			start: func(text string) {
-				if mounted.spec.ReadOnly {
-					return
-				}
-				mounted.newDraft(nil)
-				comp := r.App.Composer(mounted.draftID)
-				if comp.Draft != "" {
-					comp.Draft += "\n\n"
-				}
-				comp.Draft += text
-			},
-		}
-		if mounted.spec.DefaultSpeaker != nil {
-			if def := mounted.spec.DefaultSpeaker(); def.Name != "" {
-				cv.Session.DefaultSpeaker, cv.Session.DefaultSpeakerAvatar = def.Name, def.Avatar
-			}
-		}
-		if mounted.spec.HideTurnMenus {
-			cv.Session.HideTurnMenus = true
-		}
-		if mounted.spec.HideTurnChanges {
-			cv.Session.HideTurnChanges = true
-		}
-		if mounted.spec.ReplyFooter != nil {
-			cv.Session.ReplyFooter = mounted.spec.ReplyFooter
-		}
-		conversation.View(c, history.messages, cv.ID, cv.Turns, &cv.Session, actions)
-		conversation.Navigation(c, history.messages)
-	})
 }
 
 func (r *Runtime) projectDockedHistory(ctx context.Context, c *ui.Context, id protocol.SessionID, cv *viewmodel.Conversation, messages *conversation.State) {

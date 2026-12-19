@@ -9,10 +9,9 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/conversation"
 	"github.com/sailry/sailry-harness/internal/desktop/fileview"
-	"github.com/sailry/sailry-harness/internal/desktop/i18n"
-	"github.com/sailry/sailry-harness/internal/desktop/kit"
+
 	"github.com/sailry/sailry-harness/internal/desktop/panel"
-	"github.com/sailry/sailry-harness/internal/desktop/theme"
+
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
@@ -63,46 +62,27 @@ type worktreeDocumentPreview struct {
 }
 
 func (p *worktreeDocumentPreview) draw(c *ui.Context, view *fileview.View, r *Runtime, stacked bool, open func()) {
-	file := p.file
-	callbacks := fileview.Callbacks{
-		OpenExternal: open, Markdown: p.images.options(),
-		Render: func(c *ui.Context, _ conversation.File) bool {
-			if htmlFile(file.Path) {
-				return r.documentView(c, documentSource{edges: previewBottom, content: p.html, page: file.ID})
-			}
-			if r.richDocumentView(c, richDocumentSource{edges: previewBottom, id: file.ID, name: file.Name(), digest: p.digest, data: p.raw, immutable: true}) {
-				return true
-			}
-			if p.hasFallback {
-				p.document.DrawPanel(c, file.ID)
-				return true
-			}
-			return false
-		},
-	}
-	ui.Column(c.Key(file.ID)).Grow(1).MinHeight(0).Children(func() {
-		bar := ui.Row(c.Key("toolbar")).Height(36).Shrink(0).PaddingX(8).Gap(4).AlignItems(ui.Center).Label(i18n.T(c, "content_preview"))
-		if stacked {
-			bar.Height(44).PaddingStart(14).PaddingEnd(40)
+	r.mountWorkspacePreview(p, func() {
+		file := p.file
+		callbacks := fileview.Callbacks{
+			OpenExternal: open, Markdown: p.images.options(),
+			Render: func(c *ui.Context, _ conversation.File) bool {
+				if htmlFile(file.Path) {
+					return r.documentView(c, documentSource{edges: previewBottom, content: p.html, page: file.ID})
+				}
+				if r.richDocumentView(c, richDocumentSource{edges: previewBottom, id: file.ID, name: file.Name(), digest: p.digest, data: p.raw, immutable: true}) {
+					return true
+				}
+				if p.hasFallback {
+					p.document.DrawPanel(c, file.ID)
+					return true
+				}
+				return false
+			},
 		}
-		bar.Children(func() {
-			if stacked {
-				ui.Row(c.Key("filename")).Grow(1).MinWidth(0).Gap(7).AlignItems(ui.Center).Children(func() {
-					ui.Icon(c, conversation.FileIcon(file)).FontSize(kit.IconFont).TextColor(theme.Of(c).Primary).Shrink(0)
-					ui.Text(c, file.Name()).FontSize(kit.RowFont).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0).Tooltip(file.Path)
-				})
-			} else {
-				fileview.Title(c, file)
-			}
-			fileview.Tools(c, file, callbacks)
-		})
-		content := func() { fileview.Content(c, view, file.ID, file, callbacks) }
-		if stacked {
-			ui.Column(c.Key("preview")).Grow(1).MinHeight(0).MinWidth(0).Clip().Children(content)
-		} else {
-			content()
-		}
+		drawWorkspacePreview(c, view, stacked, file, callbacks)
 	})
+
 }
 
 func (r *Runtime) readWorktreeDocument(descriptor attachmentDescriptor, preview *worktreeDocumentPreview) {

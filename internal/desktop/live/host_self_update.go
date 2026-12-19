@@ -319,14 +319,14 @@ func (r *Runtime) verifyHost(c *ui.Context, s *liveHost) {
 		u.lastCheck = time.Now()
 		s.infoNext = time.Time{}
 		kit.Toast(c, kit.Done, i18n.T(c, "host_updated"))
-		c.After(4 * time.Second)
+		r.wakeAfter(c, 4*time.Second)
 		return
 	}
 	if !now.Before(u.nextVerify) {
 		u.nextVerify = now.Add(4 * time.Second)
 		r.network.inspect(s.node)
 	}
-	c.After(u.nextVerify.Sub(now))
+	r.wakeAfter(c, u.nextVerify.Sub(now))
 }
 
 func (r *Runtime) hostUpdatesFrame(c *ui.Context) {

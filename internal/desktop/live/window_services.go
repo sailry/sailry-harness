@@ -20,6 +20,7 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/kit"
 	"github.com/sailry/sailry-harness/internal/desktop/panel"
 	"github.com/sailry/sailry-harness/internal/desktop/preview"
+	"github.com/sailry/sailry-harness/internal/desktop/shell"
 	view "github.com/sailry/sailry-harness/internal/desktop/viewapi"
 	"github.com/sailry/sailry-harness/internal/link"
 	"github.com/sailry/sailry-harness/internal/protocol"
@@ -837,9 +838,13 @@ func (h *windowViewHost) openSession(node protocol.NodeID, id protocol.SessionID
 			return
 		}
 		root.project()
+		missing := !known && root.App.Data.FindOn(node.String(), id.String()) == nil
 		root.App.OpenConversationOn(node.String(), id.String())
-		if !known && root.App.Data.FindOn(node.String(), id.String()) == nil {
+		if missing && root.App.Page == shell.ConversationPage {
 			root.pendingSession, root.pendingSessionNode, root.pendingSelected = id.String(), node.String(), root.App.Sidebar.Selected
+			if root.App.Data.FindOn(node.String(), id.String()) != nil {
+				root.selectPendingSession()
+			}
 		}
 	})
 }

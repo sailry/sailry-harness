@@ -76,23 +76,28 @@ func testProviderLoginRestart(t *testing.T) {
 	m := r.App.Settings
 	r.App.Page = shell.SettingsPage
 	m.Open(settings.Providers)
-	tester := ui.NewTesterWith(func(c *ui.Context) {
+	tester := mountRuntimeTest(t, func(c *ui.Context) {
 		i18n.Bind(c, catalog)
-		r.mu.Lock()
-		queue := r.queue
-		r.queue = nil
-		r.mu.Unlock()
-		for _, post := range queue {
-			post(c)
-		}
-		if len(queue) != 0 {
-			r.delivered++
-		}
-		r.syncSettingsPages()
+		runtimeTestFrame(func() {
+			r.mu.Lock()
+			queue := r.queue
+			r.queue = nil
+			r.mu.Unlock()
+			for _, post := range queue {
+				post(c)
+			}
+			if len(queue) != 0 {
+				r.delivered++
+			}
+			r.syncSettingsPages()
+
+			if len(queue) != 0 {
+				runtimeTestRefresh(r)
+			}
+		})
 		settings.Page(c, m, r.App.Data, settings.Look{Theme: &r.App.Theme, Mode: &r.App.Mode, Effects: &r.App.Effects, Surfaces: &r.App.Surfaces})
-		ui.ToastViewportBase(c, func(ui.Element, []ui.Toast) {})
-	}, 1100, 900, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
-	tester.SetLocale("en")
+		runtimeTestToasts(c, func(ui.Element, []ui.Toast) {})
+	}, 1100, 900, 1, "en", ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
 	await := func(what string, done func() bool) {
 		t.Helper()
 		deadline := time.Now().Add(10 * time.Second)
@@ -170,6 +175,7 @@ func testProviderLoginRestart(t *testing.T) {
 	}
 	m.Channels = nil
 	remoteAttempt.view.Flow, remoteAttempt.view.Callback, remoteAttempt.view.Pasted = settings.FlowBrowser, true, "remote callback"
+	runtimeTestRefresh(r)
 	tester.Frame()
 	tester.Advance(time.Second)
 	tester.Frame()
@@ -177,7 +183,7 @@ func testProviderLoginRestart(t *testing.T) {
 	if !ok {
 		t.Fatal("the callback action was unavailable after the provider list changed")
 	}
-	tester.ClickAt(continueButton.Bounds.X+continueButton.Bounds.W/2, continueButton.Bounds.Y+continueButton.Bounds.H/2)
+	clickWindowControl(tester, continueButton)
 	tester.Frame()
 	remote.workers.Wait()
 	peer.mu.Lock()

@@ -102,12 +102,11 @@ func TestOptionalDesktopSettingsAndTerminals(t *testing.T) {
 
 				listed := root.App.Data.Projects[0]
 				terminal := i18n.In("en", "workspace_new_terminal")
-				menu := ui.NewTester(func(view *ui.Context) {
-					ui.ButtonBase(view.Key("project-menu")).Label("Project menu").Size(160, 28).ContextMenu(func(menu *ui.Menu) {
+				menu := mountRuntimeTest(t, func(view *ui.Context) {
+					runtimeTestMenu(view, func(menu *ui.Menu) {
 						root.projectPluginMenu(view, menu, listed)
 					})
-				}, 400, 300)
-				menu.SetLocale("en")
+				}, 400, 300, 1, "en", ui.TesterOptions{})
 				menu.Frame()
 				if err := menu.RightClick("Project menu"); err != nil {
 					t.Fatal(err)

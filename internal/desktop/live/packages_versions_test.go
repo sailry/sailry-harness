@@ -4,7 +4,6 @@ import (
 	"testing"
 	"testing/synctest"
 
-	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/settings"
 	"github.com/sailry/sailry-harness/internal/link"
 	"github.com/sailry/sailry-harness/internal/protocol"
@@ -129,15 +128,7 @@ func TestOfficialPluginVersionCommands(t *testing.T) {
 				}
 				// Only queued command projections run here. Shared raster workers
 				// cannot join a synctest bubble, so keep this surface unrendered.
-				tester := ui.NewTesterWith(func(c *ui.Context) {
-					r.mu.Lock()
-					queue := r.queue
-					r.queue = nil
-					r.mu.Unlock()
-					for _, run := range queue {
-						run(c)
-					}
-				}, 1, 1, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
+				tester := pluginUpdateQueueTester(r)
 				if test.update {
 					r.updatePackages([]string{"notes"})
 				} else if test.version == nil {

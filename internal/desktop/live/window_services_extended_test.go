@@ -32,7 +32,7 @@ func TestWindowRemovedNodeAvailability(t *testing.T) {
 	removed := protocol.NodeID{2}
 	r.network = &Network{removedNames: map[protocol.NodeID]string{removed: "Former executor"}}
 	defer func() { r.network = nil }()
-	ui.NewTester(r.App.View, 960, 600).Frame()
+	mountFixtureWindow(t, r.App.View, 960, 600, "", ui.TesterOptions{}).Frame()
 	if got := services.NodeAvailability(removed); got.Online || !got.Removed || got.Label != "Former executor" {
 		t.Fatalf("removed executor: %+v", got)
 	}
@@ -58,7 +58,7 @@ func TestWindowProviderAccountLookup(t *testing.T) {
 			credID: {ID: credID, Provider: id, Revision: 5},
 		},
 	}
-	tester := ui.NewTester(r.App.View, 960, 600)
+	tester := mountFixtureWindow(t, r.App.View, 960, 600, "", ui.TesterOptions{})
 	tester.Frame()
 	if allocs := testing.AllocsPerRun(100, func() {
 		account, ok = services.ProviderAccount(snap.Node, id)
@@ -67,6 +67,7 @@ func TestWindowProviderAccountLookup(t *testing.T) {
 	}
 	r.authorizations.credentialKey = "v2"
 	r.authorizations.credentials[credID] = protocol.Credential{ID: credID, Provider: id, Revision: 6, Revoked: true}
+	notifyWindow(r.App)
 	tester.Frame()
 	if _, ok := services.ProviderAccount(snap.Node, id); ok {
 		t.Fatal("revoked credential still available")
@@ -168,8 +169,7 @@ func TestWindowServicesMultiNodeAndUsage(t *testing.T) {
 		credentials: map[protocol.CredentialID]protocol.Credential{},
 	}
 
-	tester := ui.NewTester(r.App.View, 960, 600)
-	tester.SetLocale("en")
+	tester := mountFixtureWindow(t, r.App.View, 960, 600, "en", ui.TesterOptions{})
 	tester.Frame()
 
 	if unloaded := services.Credentials(localNodeID); unloaded != nil {
@@ -178,6 +178,7 @@ func TestWindowServicesMultiNodeAndUsage(t *testing.T) {
 
 	r.authorizations.credentialKey = "v1"
 	r.authorizations.credentials[credID] = protocol.Credential{ID: credID, Revision: 4}
+	notifyWindow(r.App)
 	tester.Frame()
 
 	nodes := services.Nodes()
@@ -209,6 +210,7 @@ func TestWindowServicesMultiNodeAndUsage(t *testing.T) {
 			Name: "Build Box",
 		}},
 	}
+	notifyWindow(r.App)
 	tester.Frame()
 	if got := services.NodeLabel(offlinePeerID); got != "Offline Lab" {
 		t.Fatalf("NodeLabel(remembered offline peer) = %q, want Offline Lab", got)
@@ -387,6 +389,7 @@ func TestWindowServicesMultiNodeAndUsage(t *testing.T) {
 	defer unsubDemo()
 
 	r.App.Settings.DemoMode = true
+	notifyWindow(r.App)
 	tester.Frame()
 	sample1, ok := services.Usage.Sample()
 	if !ok || sample1 == nil {
@@ -552,6 +555,7 @@ func TestNativeMetricContributionsAndLegacyReplacement(t *testing.T) {
 		set := comp.Metrics(c)
 		conversation.UsageBar(c, set.Lead, set.Groups, false, &open)
 	}, 960, 600, "en")
+	closeLiveTester(t, tester)
 	tester.Frame()
 
 	if !tester.HasText("99%") || !tester.HasText("12.3k") || !tester.HasText("third-party-stat") {
@@ -568,13 +572,12 @@ func TestNativeMetricContributionsAndLegacyReplacement(t *testing.T) {
 
 	// Demo mode invokes native MetricStatistics without requiring moejs!
 	root.App.Settings.DemoMode = true
-	appTester := ui.NewTester(root.App.View, 960, 600)
-	appTester.SetLocale("en")
+	appTester := mountFixtureWindow(t, root.App.View, 960, 600, "en", ui.TesterOptions{})
 	appTester.Frame()
 	// The figures are the context meter's summary's: open it.
 	for _, info := range appTester.AccessAll() {
 		if info.Role == ui.RoleButton && strings.HasPrefix(info.Name, i18n.In("en", "meter_title")+" · ") {
-			appTester.ClickAt(info.Bounds.X+info.Bounds.W/2, info.Bounds.Y+info.Bounds.H/2)
+			clickWindowControl(appTester, info)
 			appTester.Frame()
 			appTester.Advance(time.Second)
 			appTester.Frame()

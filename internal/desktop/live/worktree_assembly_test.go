@@ -63,12 +63,11 @@ func TestWorktreeEntriesFollowAssembly(t *testing.T) {
 			}
 
 			// The project page's More menu.
-			more := ui.NewTester(func(view *ui.Context) {
-				kit.MenuButton(view.Key("more"), "project-more", func(b ui.Element) {
+			more := mountFixtureWindow(t, func(view *ui.Context) {
+				kit.MenuButton(worktreeMenuContext(view), "project-more", func(b ui.Element) {
 					kit.IconLook(view, b, icons.Ellipsis, "More", "", 28, false)
 				}, func(m *kit.Menu) { root.App.Sidebar.ProjectActions(view, m, listed) })
-			}, 480, 360)
-			more.SetLocale("en")
+			}, 480, 360, "en", ui.TesterOptions{})
 			more.Frame()
 			if err := more.Click("More"); err != nil {
 				t.Fatal(err)
@@ -82,12 +81,11 @@ func TestWorktreeEntriesFollowAssembly(t *testing.T) {
 			}
 
 			// The sidebar session menu's Fork submenu.
-			menu := ui.NewTester(func(view *ui.Context) {
-				ui.ButtonBase(view.Key("session-menu")).Label("Session menu").Size(160, 28).ContextMenu(func(m *ui.Menu) {
+			menu := mountFixtureWindow(t, func(view *ui.Context) {
+				worktreeSessionMenu(view, func(m *ui.Menu) {
 					root.App.Sidebar.SessionMenu(view, m, cv)
 				})
-			}, 400, 300)
-			menu.SetLocale("en")
+			}, 400, 300, "en", ui.TesterOptions{})
 			menu.Frame()
 			if err := menu.RightClick("Session menu"); err != nil {
 				t.Fatal(err)
@@ -105,7 +103,7 @@ func TestWorktreeEntriesFollowAssembly(t *testing.T) {
 			comp := root.App.Composer(cv.ID)
 			turn := protocol.TurnID{3}.String()
 			var ctx composer.Context
-			frame := ui.NewTester(func(view *ui.Context) {
+			frame := mountFixtureWindow(t, func(view *ui.Context) {
 				probe := &viewmodel.Conversation{ID: cv.ID, Node: cv.Node, Turns: []conversation.Turn{{ID: turn}, {ID: "unparsed"}}}
 				root.projectControls(view, probe, comp)
 				for _, row := range probe.Turns {
@@ -119,7 +117,7 @@ func TestWorktreeEntriesFollowAssembly(t *testing.T) {
 					x.Worktree(turn)
 					x.CreateWorktree()
 				}
-			}, 320, 200)
+			}, 320, 200, "", ui.TesterOptions{})
 			frame.Frame()
 			root.workers.Wait()
 			if ctx.NoWorktreeCreate == test.code {

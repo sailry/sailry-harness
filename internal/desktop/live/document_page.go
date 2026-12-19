@@ -13,6 +13,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/exporter"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
+	"github.com/sailry/sailry-harness/internal/desktop/style"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
 	"github.com/sailry/sailry-harness/internal/protocol"
 	nethtml "golang.org/x/net/html"
@@ -237,7 +238,7 @@ func documentTheme(palette *theme.Palette, fontSize float32) map[string]string {
 		"font_size":        fmt.Sprintf("%gpx", fontSize),
 		"radius":           fmt.Sprintf("%gpx", palette.Radius),
 	}
-	for name, value := range map[string]ui.Color{
+	for name, value := range map[string]style.Color{
 		"background": palette.Background, "foreground": palette.Foreground,
 		"primary": palette.Primary, "primary_foreground": palette.PrimaryForeground,
 		"secondary": palette.Secondary, "secondary_foreground": palette.SecondaryForeground,

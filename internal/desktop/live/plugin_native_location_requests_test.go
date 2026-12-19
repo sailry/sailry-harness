@@ -1,3 +1,5 @@
+//go:build !mygo1
+
 package live
 
 import (
@@ -206,7 +208,7 @@ func pluginLocationTestArguments(t *testing.T, values ...any) []json.RawMessage 
 	return arguments
 }
 
-func pluginLocationTestFrame(root *Runtime) func() {
+func pluginLocationTestFrame(_ *testing.T, root *Runtime) func() {
 	tester := ui.NewTester(func(view *ui.Context) {
 		theme.Apply(view, "", theme.Light)
 		root.mu.Lock()
@@ -231,7 +233,7 @@ func (fixture pluginLocationTestFixture) call(t *testing.T, operation string, ar
 		body, err := fixture.state.native.Operations[operation](fixture.root.ctx, arguments)
 		completed <- result{body, err}
 	}()
-	frame := pluginLocationTestFrame(fixture.root)
+	frame := pluginLocationTestFrame(t, fixture.root)
 	for range 2 {
 		synctest.Wait()
 		frame()
@@ -265,7 +267,7 @@ func testPluginLocationHandoffs(t *testing.T) {
 				)
 				completed <- err
 			}()
-			frame := pluginLocationTestFrame(fixture.root)
+			frame := pluginLocationTestFrame(t, fixture.root)
 			synctest.Wait()
 			frame()
 			synctest.Wait()
@@ -483,7 +485,7 @@ func testPluginSessionBase(t *testing.T) {
 			completion <- link.Response{Output: protocol.Output{Kind: "worktree", Data: fixture.target}}
 			return link.Admission{Receipt: protocol.Receipt{ID: request.ID}, Completion: completion}, nil
 		}
-		frame := pluginLocationTestFrame(root)
+		frame := pluginLocationTestFrame(t, root)
 		settled := 0
 		start := func() {
 			(&conversationActions{r: root, cv: view, comp: comp}).startSessionBase(root.pendingSessionBase(comp), func(_ *ui.Context, err error) {
@@ -590,7 +592,7 @@ func testPluginLocationReleases(t *testing.T) {
 				)
 				completed <- err
 			}()
-			frame := pluginLocationTestFrame(fixture.root)
+			frame := pluginLocationTestFrame(t, fixture.root)
 			synctest.Wait()
 			frame()
 			synctest.Wait()

@@ -60,6 +60,7 @@ func TestStartupWithoutHostManagement(t *testing.T) {
 			}
 			defer runtime.Close()
 			window := closeTestWindow(runtime)
+			closeLiveTester(t, window)
 			runtime.enqueue(func(c *ui.Context) { runtime.networkFrame(c) })
 			window.Frame()
 			runtime.workers.Wait()

@@ -12,7 +12,6 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/kit"
-	"github.com/sailry/sailry-harness/internal/desktop/theme"
 	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
 	"github.com/sailry/sailry-harness/internal/node/plugins"
 	"github.com/sailry/sailry-harness/internal/protocol"
@@ -157,84 +156,27 @@ func archiveLabel(value string) string {
 	}, value)), " ")
 }
 
-func (r *Runtime) pluginArchiveDialog(c *ui.Context) {
-	if r.packages == nil || r.packages.archiveReview == nil {
-		return
-	}
-	a := r.packages.archiveReview
-	w, h := c.Size()
-	p := theme.Of(c)
-	title := i18n.T(c, "plugins_link_title")
-	kit.Dialog(c.Key("install-archive"), &a.open, func() {
-		kit.DialogHeader(c, title)
-		kit.DialogBody(c.Key("preview")).MaxHeight(min(480, h*.58)).Gap(12).Children(func() {
-			field := func(key, value string) {
-				if value == "" {
-					return
-				}
-				ui.Column(c.Key(key)).FillWidth().Gap(4).Children(func() {
-					ui.Text(c, i18n.T(c, key)).FontSize(kit.RowFont).TextColor(p.MutedForeground)
-					ui.Text(c, archiveLabel(value)).FillWidth().FontSize(kit.RowFont).TextColor(p.PopoverForeground)
-				})
-			}
-			field("market_details_source", a.source)
-			row := a.row
-			if row.ID != "" {
-				field("plugins_identifier", row.ID)
-				field("plugins_version", row.Version)
-				if a.current.Revision != 0 {
-					field("plugins_already_installed", stringValue(a.current.Version))
-				}
-				field("plugins_name", row.Name)
-				field("plugins_information", row.Description)
-				perms := make([]string, 0, len(row.Permissions))
-				for _, key := range row.Permissions {
-					perms = append(perms, i18n.T(c, key))
-				}
-				if len(perms) == 0 {
-					perms = append(perms, i18n.T(c, "market_details_permission_none"))
-				}
-				field("market_details_permissions", strings.Join(perms, ", "))
-				field("market_details_tools", strings.Join(row.Tools, ", "))
-				field("market_details_skills", strings.Join(row.Skills, ", "))
-				field("market_details_mcp", strings.Join(row.MCP, ", "))
-			}
-			switch {
-			case a.failure != "":
-				ui.Text(c, i18n.T(c, a.failure)).FontSize(kit.RowFont).TextColor(p.Danger)
-			case row.ID == "":
-				ui.Text(c, i18n.T(c, "plugins_preparing_package")).FontSize(kit.RowFont)
-			default:
-				ui.Text(c, i18n.T(c, "plugins_link_trust")).FillWidth().FontSize(kit.RowFont).TextColor(p.MutedForeground)
-			}
-		})
-		kit.DialogFooter(c, func() {
-			if a.failure != "" {
-				kit.Secondary(c.Key("close"), i18n.T(c, "close")).OnClick(func() { a.open = false })
-				return
-			}
-			kit.Secondary(c.Key("cancel"), i18n.T(c, "settings_cancel")).Disabled(a.pending).OnClick(func() { a.open = false })
-			if a.row.ID == "" {
-				return
-			}
-			label := "plugins_install"
-			if a.current.Revision != 0 {
-				label = "plugins_settings_replace"
-			}
-			kit.PrimaryBusy(c.Key("confirm"), i18n.T(c, label), false, a.pending).OnClick(func() {
-				if a.open && !a.pending && a.failure == "" {
-					a.pending = true
-					a.confirm <- a.current.Revision
-				}
-			})
-		})
-	}).Width(min(500, w-48)).Label(title)
-	if !a.open {
-		if a.pending {
-			a.open = true
-			return
+func (a *pluginArchiveReview) fields(c *ui.Context, field func(string, string)) {
+	field("market_details_source", a.source)
+	row := a.row
+	if row.ID != "" {
+		field("plugins_identifier", row.ID)
+		field("plugins_version", row.Version)
+		if a.current.Revision != 0 {
+			field("plugins_already_installed", stringValue(a.current.Version))
 		}
-		a.cancel()
-		r.packages.archiveReview = nil
+		field("plugins_name", row.Name)
+		field("plugins_information", row.Description)
+		perms := make([]string, 0, len(row.Permissions))
+		for _, key := range row.Permissions {
+			perms = append(perms, i18n.T(c, key))
+		}
+		if len(perms) == 0 {
+			perms = append(perms, i18n.T(c, "market_details_permission_none"))
+		}
+		field("market_details_permissions", strings.Join(perms, ", "))
+		field("market_details_tools", strings.Join(row.Tools, ", "))
+		field("market_details_skills", strings.Join(row.Skills, ", "))
+		field("market_details_mcp", strings.Join(row.MCP, ", "))
 	}
 }

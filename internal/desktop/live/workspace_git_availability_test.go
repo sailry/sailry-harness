@@ -66,6 +66,7 @@ func TestWorkspaceGitReadsFollowAssembly(t *testing.T) {
 			t.Cleanup(func() { _ = root.Close() })
 			workspace := root.workspaceFor(tree)
 			window := closeTestWindow(root)
+			closeLiveTester(t, window)
 			settle := func() {
 				root.workers.Wait()
 				window.Frame()

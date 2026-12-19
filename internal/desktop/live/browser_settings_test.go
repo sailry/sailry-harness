@@ -106,23 +106,8 @@ INSERT INTO cookies VALUES('.example.test','other','',x'763131aa','/',1,1,1,0,0,
 	}
 	root.browserSources = sources
 
-	// The headless window stands for the UI thread: each frame runs what
-	// the services posted, then shows the settings page once it is opened.
-	var page *pluginSettingsEntry
-	tester := ui.NewTesterWith(func(c *ui.Context) {
-		root.mu.Lock()
-		queued := root.queue
-		root.queue = nil
-		root.mu.Unlock()
-		for _, apply := range queued {
-			apply(c)
-		}
-		if page != nil {
-			root.renderPluginSettings(c, *page)
-		}
-	}, 900, 420, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
-	tester.SetLocale("zh-CN")
-
+	// Apply host operations on the mounted UI owner.
+	_, tick := previewActions(t, func(c *ui.Context) { drainRuntimeQueue(root, c) }, nil)
 	// call runs a host operation as a package callback does, off the UI
 	// thread.
 	call := func(t *testing.T, operations map[string]desktopplugins.HostOperation, name string, arguments ...any) (string, error) {
@@ -148,7 +133,7 @@ INSERT INTO cookies VALUES('.example.test','other','',x'763131aa','/',1,1,1,0,0,
 			case <-deadline:
 				t.Fatalf("%s did not answer", name)
 			case <-time.After(time.Millisecond):
-				tester.Frame()
+				tick()
 			}
 		}
 	}

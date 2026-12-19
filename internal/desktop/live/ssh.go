@@ -574,7 +574,7 @@ func (r *Runtime) sshFrame(c *ui.Context, operation *sshInstallation) {
 	if !operation.polling && !c.Now().Before(operation.nextPoll) {
 		r.pollSSH(operation)
 	}
-	c.After(300 * time.Millisecond)
+	r.wakeAfter(c, 300*time.Millisecond)
 }
 
 func (r *Runtime) pollSSH(operation *sshInstallation) {

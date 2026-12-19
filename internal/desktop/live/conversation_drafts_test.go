@@ -25,7 +25,7 @@ func TestUntouchedDraftPruningReleasesComposer(t *testing.T) {
 	r, app := f.r, f.r.App
 	existing := snapshot.Sessions[0].ID.String()
 	r.OpenSession(existing)
-	f.window.Frame()
+	f.frame()
 	existingComposer := app.Composer(existing)
 	type counts struct{ open, initialized, observed, bases, teams int }
 	resources := func() counts {
@@ -36,7 +36,7 @@ func TestUntouchedDraftPruningReleasesComposer(t *testing.T) {
 	for cycle := range 8 {
 		app.Sidebar.Actions.NewDraft(nil)
 		draft := app.Sidebar.Selected
-		f.window.Frame()
+		f.frame()
 		if cv := app.Data.Find(draft); cv == nil || !unsentDraft(cv) || draft == last || !r.composerInitialized[draft] {
 			t.Fatalf("cycle %d did not show and initialize a new draft: %q", cycle, draft)
 		}
@@ -47,7 +47,7 @@ func TestUntouchedDraftPruningReleasesComposer(t *testing.T) {
 		}
 
 		r.OpenSession(existing)
-		f.window.Frame()
+		f.frame()
 		if _, tracked := r.openDrafts[draft]; tracked || app.Data.Find(draft) != nil {
 			t.Fatalf("cycle %d did not discard untouched draft %q", cycle, draft)
 		}
@@ -82,12 +82,12 @@ func TestDraftPruningRetainsInput(t *testing.T) {
 			r, app := f.r, f.r.App
 			r.newDraft(nil)
 			draft := app.Sidebar.Selected
-			f.window.Frame()
+			f.frame()
 			comp := app.Composer(draft)
 			comp.Draft, comp.Attachments, comp.References = input.text, slices.Clone(input.attachments), slices.Clone(input.references)
 
 			r.OpenSession(snapshot.Sessions[0].ID.String())
-			f.window.Frame()
+			f.frame()
 			r.newDraft(nil)
 			if _, tracked := r.openDrafts[draft]; !tracked || app.Sidebar.Selected != draft || app.Composer(draft) != comp || !r.composerInitialized[draft] {
 				t.Fatal("hiding a draft with input did not leave it available to New session")
@@ -106,24 +106,24 @@ func TestDraftPruningRetainsFirstSendRecovery(t *testing.T) {
 	r, app := f.r, f.r.App
 	r.newDraft(nil)
 	draft := app.Sidebar.Selected
-	f.window.Frame()
+	f.frame()
 	comp := app.Composer(draft)
 	// First send was captured and the editor was cleared before navigating away.
 	r.conversationCreating[draft] = true
 	r.OpenSession(snapshot.Sessions[0].ID.String())
-	f.window.Frame()
+	f.frame()
 	if app.Data.Find(draft) == nil || app.Composer(draft) != comp {
 		t.Fatal("hiding the pending first send discarded its draft")
 	}
 
 	delete(r.conversationCreating, draft)
 	comp.KeepFailedDraft(composer.Message{Text: "Captured first message"}, false)
-	f.window.Frame()
+	f.frame()
 	r.newDraft(nil)
 	if app.Sidebar.Selected != draft || app.Composer(draft) != comp || comp.Draft != "" {
 		t.Fatal("hiding a draft with recovery-only input replaced or rewrote it")
 	}
-	f.window.Frame()
+	f.frame()
 	if _, ok := f.window.AccessByRole(ui.RoleButton, i18n.In("en", "chat_restore_draft")); !ok {
 		t.Fatal("the reopened draft no longer offers to recover the first send")
 	}
@@ -135,7 +135,7 @@ func TestDraftPruningRetainsKeptTab(t *testing.T) {
 	r, app := f.r, f.r.App
 	r.newDraft(nil)
 	draft := app.Sidebar.Selected
-	f.window.Frame()
+	f.frame()
 	comp := app.Composer(draft)
 	target := panes.Target{Kind: panes.Session, ID: draft}
 	prefs := app.Prefs()
@@ -143,7 +143,7 @@ func TestDraftPruningRetainsKeptTab(t *testing.T) {
 	app.SetPrefs(prefs)
 
 	r.OpenSession(snapshot.Sessions[0].ID.String())
-	f.window.Frame()
+	f.frame()
 	if r.draftsShown[draft] || app.Data.Find(draft) == nil || app.Composer(draft) != comp || !r.composerInitialized[draft] {
 		t.Fatal("a kept tab did not preserve its hidden draft")
 	}
@@ -151,7 +151,7 @@ func TestDraftPruningRetainsKeptTab(t *testing.T) {
 	prefs = app.Prefs()
 	prefs.Tabs = slices.DeleteFunc(prefs.Tabs, func(t panes.Target) bool { return t == target })
 	app.SetPrefs(prefs)
-	f.window.Frame()
+	f.frame()
 	if _, tracked := r.openDrafts[draft]; tracked || app.Data.Find(draft) != nil || r.composerInitialized[draft] || app.DropComposer(draft) != nil {
 		t.Fatal("releasing a kept tab left its empty, unselected draft behind")
 	}
@@ -164,7 +164,7 @@ func TestDraftPruningRetainsHiddenSplit(t *testing.T) {
 	r, app := f.r, f.r.App
 	r.newDraft(nil)
 	draft := app.Sidebar.Selected
-	f.window.Frame()
+	f.frame()
 	comp := app.Composer(draft)
 	target := panes.Target{Kind: panes.Session, ID: draft}
 	companion := panes.Target{Kind: panes.Session, ID: inside}
@@ -173,12 +173,12 @@ func TestDraftPruningRetainsHiddenSplit(t *testing.T) {
 	app.SetPrefs(prefs)
 
 	r.OpenSession(inside)
-	f.window.Frame()
+	f.frame()
 	if !r.draftsShown[draft] {
 		t.Fatal("the split did not show the draft alongside the other pane")
 	}
 	r.OpenSession(outside)
-	f.window.Frame()
+	f.frame()
 	if r.draftsShown[draft] || app.FocusedConversation() != outside {
 		t.Fatal("the draft's split did not become a background workspace")
 	}
@@ -194,13 +194,13 @@ func TestStartNewConversationOverridesExistingSessionAndSurvivesSync(t *testing.
 	f := selectionWindow(t, snapshot)
 	r, app := f.r, f.r.App
 	r.OpenSession(existing)
-	f.window.Frame()
+	f.frame()
 	if got := app.SelectedConversation(); got == nil || got.ID != existing {
 		t.Fatalf("expected existing session selected first, got %+v", got)
 	}
 
 	r.StartNewConversation()
-	f.window.Frame()
+	f.frame()
 	draft := app.SelectedConversation()
 	if draft == nil || !unsentDraft(draft) {
 		t.Fatalf("StartNewConversation selected %+v, want unsent draft", draft)
@@ -209,7 +209,7 @@ func TestStartNewConversationOverridesExistingSessionAndSurvivesSync(t *testing.
 	// Re-applying snapshot data must keep the fresh draft selected instead of
 	// jumping back to the last historical session.
 	r.applyConversationData(app.Data)
-	f.window.Frame()
+	f.frame()
 	if got := app.SelectedConversation(); got == nil || got.ID != draft.ID {
 		t.Fatalf("after sync selected %+v, want draft %q", got, draft.ID)
 	}

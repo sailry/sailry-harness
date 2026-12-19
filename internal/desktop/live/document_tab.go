@@ -13,10 +13,9 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/conversation"
 	"github.com/sailry/sailry-harness/internal/desktop/fileview"
-	"github.com/sailry/sailry-harness/internal/desktop/i18n"
+
 	"github.com/sailry/sailry-harness/internal/desktop/icons"
-	"github.com/sailry/sailry-harness/internal/desktop/kit"
-	"github.com/sailry/sailry-harness/internal/desktop/theme"
+
 	view "github.com/sailry/sailry-harness/internal/desktop/viewapi"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
@@ -117,7 +116,6 @@ func (h *windowViewHost) openDocumentTab(spec view.DocumentTabSpec) bool {
 		if isHTML {
 			kind = conversation.CodeFile
 		}
-		var showSource bool
 		initialState := conversation.PreviewLoading
 		if kind == conversation.OtherFile {
 			initialState = conversation.PreviewReady
@@ -157,65 +155,7 @@ func (h *windowViewHost) openDocumentTab(spec view.DocumentTabSpec) bool {
 				state.mu.Unlock()
 				return busy
 			},
-			Render: func(c *ui.Context) {
-				state.mu.Lock()
-				curFile := state.file
-				raw := state.raw
-				digest := state.digest
-				doc := state.doc
-				hasFallback := state.hasFallback
-				state.mu.Unlock()
-
-				callbacks := fileview.Callbacks{
-					OpenExternal: openExternal,
-				}
-				if curFile.State == conversation.PreviewReady && len(raw) > 0 {
-					if callbacks.OpenExternal == nil && root.canOpenLocalBytes() {
-						callbacks.OpenExternal = func() { root.openLocalBytes(base, raw) }
-					}
-					if root.canSaveLocalBytes() {
-						callbacks.Download = func() { root.saveLocalBytes(base, raw) }
-					}
-				}
-				// Keep HTML inside the same read-only sandbox used for worktree pages.
-				// Source remains available when the platform cannot create a WebView.
-				htmlPreview := isHTML && curFile.State == conversation.PreviewReady && curFile.Kind == conversation.CodeFile &&
-					root.browser != nil && root.browser.available
-				if htmlPreview && !showSource {
-					callbacks.Render = func(c *ui.Context, f conversation.File) bool {
-						return root.documentView(c, documentSource{edges: previewBottom, content: protocol.ArtifactContent{Html: f.Text}, page: tabID})
-					}
-				}
-				if curFile.Kind == conversation.DocumentFile && curFile.State == conversation.PreviewReady {
-					callbacks.Render = func(c *ui.Context, f conversation.File) bool {
-						if root.richDocumentView(c, richDocumentSource{edges: previewBottom, id: tabID, name: f.Name(), digest: digest, data: raw, immutable: inline}) {
-							return true
-						}
-						if hasFallback {
-							doc.DrawPanel(c, f.ID)
-							return true
-						}
-						return false
-					}
-				}
-				pal := theme.Of(c)
-				ui.Column(c.Key(tabID)).Fill().MinWidth(0).MinHeight(0).Children(func() {
-					ui.Row(c.Key("toolbar")).Height(36).PaddingX(8).AlignItems(ui.Center).
-						BorderWidth(0, 0, 1, 0).BorderColor(pal.Border).
-						Label(i18n.T(c, "content_preview")).Children(func() {
-						fileview.Title(c, curFile)
-						if htmlPreview {
-							icon, label := icons.FileCode, "content_source"
-							if showSource {
-								icon, label = icons.Eye, "content_preview"
-							}
-							kit.IconButton(c.Key("html-mode"), icon, i18n.T(c, label), 32, false).OnClick(func() { showSource = !showSource })
-						}
-						fileview.Tools(c, curFile, callbacks)
-					})
-					fileview.Content(c, &state.view, tabID, curFile, callbacks)
-				})
-			},
+			Render: root.documentRenderer(state, tabID, base, isHTML, inline, openExternal),
 			OnClose: func() {
 				h.mu.Lock()
 				if h.docTabs[key] == state {
@@ -240,7 +180,7 @@ func (h *windowViewHost) openDocumentTab(spec view.DocumentTabSpec) bool {
 					active := !state.closed && ctx.Err() == nil
 					state.mu.Unlock()
 					if active {
-						state.view.Progress = share
+						state.setProgress(share)
 					}
 				})
 			})
@@ -298,7 +238,7 @@ func (h *windowViewHost) openDocumentTab(spec view.DocumentTabSpec) bool {
 				if err != nil {
 					root.downloadOutcome(c, err)
 				}
-				c.Invalidate()
+				root.requestUpdate(c)
 			})
 		}) {
 			cancel()
@@ -309,4 +249,53 @@ func (h *windowViewHost) openDocumentTab(spec view.DocumentTabSpec) bool {
 			state.mu.Unlock()
 		}
 	})
+}
+
+func (root *Runtime) documentRenderer(state *documentTabPreview, tabID, base string, isHTML, inline bool, openExternal func()) func(*ui.Context) {
+	var showSource bool
+	return func(c *ui.Context) {
+		root.mountDocumentPreview(state, tabID, func() bool { return showSource }, func() {
+			state.mu.Lock()
+			curFile := state.file
+			raw := state.raw
+			digest := state.digest
+			doc := state.doc
+			hasFallback := state.hasFallback
+			state.mu.Unlock()
+
+			callbacks := fileview.Callbacks{
+				OpenExternal: openExternal,
+			}
+			if curFile.State == conversation.PreviewReady && len(raw) > 0 {
+				if callbacks.OpenExternal == nil && root.canOpenLocalBytes() {
+					callbacks.OpenExternal = func() { root.openLocalBytes(base, raw) }
+				}
+				if root.canSaveLocalBytes() {
+					callbacks.Download = func() { root.saveLocalBytes(base, raw) }
+				}
+			}
+			// Keep HTML inside the same read-only sandbox used for worktree pages.
+			// Source remains available when the platform cannot create a WebView.
+			htmlPreview := isHTML && curFile.State == conversation.PreviewReady && curFile.Kind == conversation.CodeFile &&
+				root.browser != nil && root.browser.available
+			if htmlPreview && !showSource {
+				callbacks.Render = func(c *ui.Context, f conversation.File) bool {
+					return root.documentView(c, documentSource{edges: previewBottom, content: protocol.ArtifactContent{Html: f.Text}, page: tabID})
+				}
+			}
+			if curFile.Kind == conversation.DocumentFile && curFile.State == conversation.PreviewReady {
+				callbacks.Render = func(c *ui.Context, f conversation.File) bool {
+					if root.richDocumentView(c, richDocumentSource{edges: previewBottom, id: tabID, name: f.Name(), digest: digest, data: raw, immutable: inline}) {
+						return true
+					}
+					if hasFallback {
+						doc.DrawPanel(c, f.ID)
+						return true
+					}
+					return false
+				}
+			}
+			drawDocumentPreview(c, &state.view, tabID, curFile, callbacks, htmlPreview, showSource, func() { showSource = !showSource; root.notifyPreviewChange() })
+		})
+	}
 }

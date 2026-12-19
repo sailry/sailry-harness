@@ -147,10 +147,20 @@ func (r *Runtime) draftIn(p *viewmodel.Project, node string) *viewmodel.Conversa
 
 func (r *Runtime) draftInWorktree(p *viewmodel.Project, node, path string) *viewmodel.Conversation {
 	if list := r.draftList(p); list != nil {
+		// An unmounted draft can still have an implicit checkout. As on
+		// first send, an empty path means this project's main worktree.
+		main := p != nil && path != "" && slices.ContainsFunc(p.Worktrees, func(tree viewmodel.Worktree) bool {
+			return tree.Main && tree.Path == path
+		})
 		for _, current := range *list {
 			// A submitted draft is becoming its session.
-			if unsentDraft(current) && (node == "" || node == current.Node) && !r.draftSubmitted(current) &&
-				(path == "" || r.App.Composer(current.ID).Worktree == path) {
+			if !unsentDraft(current) || node != "" && node != current.Node || r.draftSubmitted(current) {
+				continue
+			}
+			if path == "" {
+				return current
+			}
+			if checkout := r.App.Composer(current.ID).Worktree; checkout == path || main && checkout == "" {
 				return current
 			}
 		}

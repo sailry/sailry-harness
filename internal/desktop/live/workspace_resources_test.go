@@ -42,16 +42,13 @@ func TestWorkspaceHunkReads(t *testing.T) {
 					}
 					// Drain only queued effects; no drawing or process-wide raster
 					// workers are needed to check the resource owner.
-					window := ui.NewTester(func(c *ui.Context) {
-						root.mu.Lock()
-						queue := root.queue
-						root.queue = nil
-						root.mu.Unlock()
-						for _, apply := range queue {
-							apply(c)
-						}
-					}, 1, 1)
-					settle := func() { synctest.Wait(); window.Frame(); synctest.Wait() }
+					run := windowActions(t, 1, 1)
+					window := func() {
+						run(func(c *ui.Context) {
+							drainRuntimeQueue(root, c)
+						})
+					}
+					settle := func() { synctest.Wait(); window(); synctest.Wait() }
 					project.session = oldSession
 					project.reviewTurns[relative] = oldTurn
 					project.readTurnHunks(relative)
@@ -144,16 +141,13 @@ func TestWorkspaceTurnReview(t *testing.T) {
 					reads <- query.Turn
 					return link.Admission{Receipt: protocol.Receipt{ID: request.ID}, Completion: pending[query.Turn]}, nil
 				}
-				window := ui.NewTester(func(c *ui.Context) {
-					root.mu.Lock()
-					queue := root.queue
-					root.queue = nil
-					root.mu.Unlock()
-					for _, apply := range queue {
-						apply(c)
-					}
-				}, 1, 1)
-				settle := func() { synctest.Wait(); window.Frame(); synctest.Wait() }
+				run := windowActions(t, 1, 1)
+				window := func() {
+					run(func(c *ui.Context) {
+						drainRuntimeQueue(root, c)
+					})
+				}
+				settle := func() { synctest.Wait(); window(); synctest.Wait() }
 				x := &conversationActions{r: root, cv: cv}
 				root.reviewWorkspaceTurn(x, oldTurn.String(), "first.go")
 				settle()

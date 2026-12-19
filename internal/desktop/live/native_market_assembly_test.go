@@ -4,6 +4,7 @@ import (
 	"context"
 	"path/filepath"
 	"slices"
+	"sync"
 	"testing"
 	"time"
 
@@ -83,12 +84,16 @@ func TestNativeMarketAssembly(t *testing.T) {
 				}}
 				return protocol.Output{Kind: "plugin", Data: info}
 			}
+			lookup := make(chan struct{})
 			source.handle = func(request protocol.Request) (link.Response, bool) {
 				var out protocol.Output
 				switch request.Command.Kind {
 				case "read_python_settings":
 					out = protocol.Output{Kind: "python_settings", Data: protocol.DefaultPythonInfo()}
 				case "search_plugin_catalog":
+					if name == "switched-link" {
+						<-lookup
+					}
 					out = protocol.Output{Kind: "plugin_catalog", Data: protocol.PluginCatalogPage{Entries: []protocol.PluginCatalogEntry{entry}, Page: 1, Pages: 1}}
 				case "read_catalog_plugin_info":
 					out = protocol.Output{Kind: "catalog_details", Data: protocol.PluginCatalogDetails{Kind: "plugin", Data: info}}
@@ -124,10 +129,10 @@ func TestNativeMarketAssembly(t *testing.T) {
 				page := testassembly.FileResourcePage()
 				page.Render = func(c *ui.Context, app *shell.App) {
 					app.RenderResource(c, func(workspace *panel.Project) {
-						ui.Text(c, "Selected file: "+workspace.Files.File())
+						runtimeTestResource(app, func() { windowText(c, "Selected file: "+workspace.Files.File()) })
 					})
 				}
-				page.RenderDetails = func(c *ui.Context, _ *shell.App, workspace *panel.Project) {
+				page.RenderDetails = func(c *ui.Context, app *shell.App, workspace *panel.Project) {
 					if files != workspace {
 						files, entries = workspace, nil
 						directory := workspace.FileDirectory
@@ -140,12 +145,15 @@ func TestNativeMarketAssembly(t *testing.T) {
 									t.Fatalf("Files slot could not read its workspace: %v", err)
 								}
 								entries = page.Entries
+								notifyWindow(app)
 							}
 						})
 					}
-					for _, entry := range entries {
-						ui.Button(c.Key(entry.Name), entry.Name).OnClick(func() { workspace.Files.Show(entry.Name) })
-					}
+					runtimeTestResource(app, func() {
+						for _, entry := range entries {
+							runtimeTestFile(c, app, entry.Name, func() { workspace.Files.Show(entry.Name) })
+						}
+					})
 				}
 				assembly.WorkspacePages = append(assembly.WorkspacePages, page)
 			}
@@ -162,15 +170,10 @@ func TestNativeMarketAssembly(t *testing.T) {
 			}
 			defer root.Close()
 			app := root.App
-			tester := ui.NewTesterWith(app.View, 1280, 820, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true, ReduceTransparency: true}})
-			tester.SetLocale("en")
-			wakes := make(chan struct{}, 1)
-			root.SetInvalidate(func() {
-				select {
-				case wakes <- struct{}{}:
-				default:
-				}
-			})
+			tester := mountRuntimeTest(t, app.View, 1280, 820, 1, "en", ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true, ReduceTransparency: true}})
+			// A mounted window receives worker posts directly instead of SetInvalidate.
+			frames := time.NewTicker(time.Millisecond)
+			defer frames.Stop()
 			until := func(description string, ready func() bool) {
 				t.Helper()
 				timeout := time.NewTimer(5 * time.Second)
@@ -181,13 +184,13 @@ func TestNativeMarketAssembly(t *testing.T) {
 						return
 					}
 					select {
-					case <-wakes:
+					case <-frames.C:
 					case <-timeout.C:
 						t.Fatalf("waiting for %s: %q", description, tester.Texts())
 					}
 				}
 			}
-			click := func(role ui.Role, label string, inDetails bool) {
+			click := func(role windowRole, label string, inDetails bool) {
 				t.Helper()
 				until(label, func() bool {
 					for _, item := range tester.AccessAll() {
@@ -195,7 +198,7 @@ func TestNativeMarketAssembly(t *testing.T) {
 						if item.Role != role || item.Name != label || item.Disabled || b.W <= 0 || b.H <= 0 || (inDetails && b.X < 1280-app.PanelWidth) {
 							continue
 						}
-						tester.ClickAt(b.X+b.W/2, b.Y+b.H/2)
+						clickWindowControl(tester, item)
 						tester.Frame()
 						return true
 					}
@@ -218,23 +221,31 @@ func TestNativeMarketAssembly(t *testing.T) {
 				switch name {
 				case "installed-link":
 					root.OpenPluginInstall(pluginName)
+					notifyWindow(app)
 					until("installed local package", func() bool { return app.Settings.Details != nil && app.Settings.Details.ID == pluginName })
 					if app.Page != shell.SettingsPage || len(requests("search_plugin_catalog")) != 0 || len(requests("install_catalog_plugin")) != 0 {
 						t.Fatal("opening an installed package consulted or replaced it from the market")
 					}
 					return
 				case "switched-link":
+					// Keep the first response pending until the test changes targets.
+					release := sync.OnceFunc(func() { close(lookup) })
+					defer release()
 					root.OpenPluginInstall(pluginName)
+					notifyWindow(app)
 					tester.Frame()
 					if app.Settings.LinkedPlugin != pluginName {
 						t.Fatal("expected an outstanding local lookup")
 					}
 					app.Settings.ManagedNode = protocol.NodeID{9}.String()
+					notifyWindow(app)
 					tester.Frame()
 					if app.Settings.LinkedPlugin != "" || app.Settings.Details != nil {
 						t.Fatal("the linked review survived a target change")
 					}
+					release()
 					app.Settings.ManagedNode = ""
+					notifyWindow(app)
 					until("local search after switching back", func() bool { return len(app.Settings.MarketPlugins) > 0 })
 					if app.Settings.Details != nil || len(requests("install_catalog_plugin")) != 0 {
 						t.Fatal("a stale response reopened or installed the plugin")
@@ -248,6 +259,7 @@ func TestNativeMarketAssembly(t *testing.T) {
 						id = "fixture"
 					}
 					root.OpenPluginInstall(id)
+					notifyWindow(app)
 					until("official search", func() bool {
 						return app.Page == shell.MarketPage && app.Settings.LinkedPlugin == "" && app.Settings.MarketLoad.Loaded
 					})
@@ -291,6 +303,7 @@ func TestNativeMarketAssembly(t *testing.T) {
 			}
 
 			app.Navigate(shell.MarketPage)
+			notifyWindow(app)
 			tester.Frame()
 			if _, found := tester.AccessByRole(ui.RoleButton, market); found || app.Page != shell.ConversationPage {
 				t.Fatalf("omitted marketplace remains available: page=%q", app.Page)
@@ -298,12 +311,14 @@ func TestNativeMarketAssembly(t *testing.T) {
 			target := shell.ResourceTarget{Node: snapshot.Node.String(), Project: project.ID.String()}
 			app.SetResourceTarget(target)
 			app.Navigate(shell.FilesPage)
+			notifyWindow(app)
 			click(ui.RoleButton, fileName, true)
 			if files == nil || files.ID != tree.ID.String() || !tester.HasText("Selected file: "+fileName) {
 				t.Fatal("Files page did not receive the native details slot's selection on the requested worktree")
 			}
 			beforeGit := len(requests("inspect_git"))
 			app.Navigate(shell.GitPage)
+			notifyWindow(app)
 			until("Git changes", func() bool { _, shown := tester.AccessByRole(ui.RoleTreeItem, changedName); return shown })
 			listing, inspection := requests("list_directory"), requests("inspect_git")[beforeGit:]
 			if len(listing) != 1 || listing[0].Target != snapshot.Node || listing[0].Command.Data != (protocol.CommandListDirectoryPayload{Worktree: tree.ID}) {
@@ -317,10 +332,13 @@ func TestNativeMarketAssembly(t *testing.T) {
 			}
 			app.Navigate(shell.SettingsPage)
 			app.Settings.Open(settings.Plugins)
+			notifyWindow(app)
 			click(ui.RoleButton, pluginLabel, false)
 			if app.Settings.Details == nil || app.Settings.Details.ID != pluginName {
 				t.Fatal("the installed plugin did not open its settings details")
 			}
+			root.workers.Wait()
+			notifyWindow(app)
 			tester.Advance(250 * time.Millisecond)
 			tester.Frame()
 			if !tester.HasText(toolName) {

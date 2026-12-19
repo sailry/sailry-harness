@@ -103,9 +103,15 @@ func TestLiveRealNodeColdRestartPreservesTranscript(t *testing.T) {
 	}
 
 	tester1 := uitest.Fast(rt1.App.View, 1280, 820, "en")
+	closeLiveTester(t, tester1)
 	deadline := time.Now().Add(20 * time.Second)
 	for time.Now().Before(deadline) {
-		rt1.OpenSession(sess.ID.String())
+		if rt1.App.FocusedConversation() != sess.ID.String() {
+			rt1.OpenSession(sess.ID.String())
+			notifyWindow(rt1.App)
+		} else {
+			notifyWorkspaceSession(rt1.App, sess.ID.String())
+		}
 		rt1.workers.Wait()
 		tester1.Frame()
 		if tester1.HasText("Persisted across cold restart.") {
@@ -132,9 +138,15 @@ func TestLiveRealNodeColdRestartPreservesTranscript(t *testing.T) {
 		_ = owner2.Stop(context.Background())
 	}()
 	tester2 := uitest.Fast(rt2.App.View, 1280, 820, "en")
+	closeLiveTester(t, tester2)
 	deadline = time.Now().Add(20 * time.Second)
 	for time.Now().Before(deadline) {
-		rt2.OpenSession(sess.ID.String())
+		if rt2.App.FocusedConversation() != sess.ID.String() {
+			rt2.OpenSession(sess.ID.String())
+			notifyWindow(rt2.App)
+		} else {
+			notifyWorkspaceSession(rt2.App, sess.ID.String())
+		}
 		rt2.workers.Wait()
 		tester2.Frame()
 		if tester2.HasText("Remember this before restart") && tester2.HasText("Persisted across cold restart.") {

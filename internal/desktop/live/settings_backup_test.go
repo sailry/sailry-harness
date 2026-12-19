@@ -58,17 +58,19 @@ func TestManagedSystemSettings(t *testing.T) {
 	remoteID := remote.controller.Target().String()
 	root.bindings = map[string]*Runtime{remoteID: remote}
 	m := app.Settings
-	tester := ui.NewTester(func(c *ui.Context) {
+	tester := mountRuntimeTest(t, func(c *ui.Context) {
 		theme.Apply(c, "", theme.Light)
-		root.mu.Lock()
-		queue := root.queue
-		root.queue = nil
-		root.mu.Unlock()
-		for _, finish := range queue {
-			finish(c)
-		}
-		root.backupSettingsFrame(c)
-	}, 640, 480)
+		runtimeTestFrame(func() {
+			root.mu.Lock()
+			queue := root.queue
+			root.queue = nil
+			root.mu.Unlock()
+			for _, finish := range queue {
+				finish(c)
+			}
+			root.backupSettingsFrame(c)
+		})
+	}, 640, 480, 1, "", ui.TesterOptions{})
 	settle := func() {
 		for range 4 {
 			tester.Frame()
@@ -335,13 +337,15 @@ func checkBackupSettingsHelpers(t *testing.T) {
 		r.attachments = &attachmentState{items: map[*composer.Attachment]*attachmentRecord{item: record}}
 		pending, expected := protocol.Request{}, protocol.AttachmentSpec{Name: "notes.txt", Size: 4}
 		r.finishAttachment(item, record, protocol.Output{Kind: "attachment", Data: protocol.Attachment{Spec: protocol.AttachmentSpec{Name: "other.txt"}}}, nil, &pending, expected)
-		ui.NewTesterWith(func(c *ui.Context) {
-			queue := r.queue
-			r.queue = nil
-			for _, f := range queue {
-				f(c)
-			}
-		}, 320, 240, ui.TesterOptions{}).Frame()
+		mountRuntimeTest(t, func(c *ui.Context) {
+			runtimeTestFrame(func() {
+				queue := r.queue
+				r.queue = nil
+				for _, f := range queue {
+					f(c)
+				}
+			})
+		}, 320, 240, 1, "", ui.TesterOptions{}).Frame()
 		if record.pending != nil || record.running || record.ready != nil || item.Status != composer.Failed {
 			t.Errorf("an unexpected publication left pending %v, status %v", record.pending != nil, item.Status)
 		}

@@ -193,6 +193,7 @@ func TestPersonalInstructionsSaveAfterEditing(t *testing.T) {
 			return link.Response{Output: protocol.Output{Kind: "personal_instructions", Data: protocol.PersonalInstructions{Text: input.Text, Revision: &input.Text}}}
 		}
 		tester := pluginUpdateQueueTester(r)
+		closeLiveTester(t, tester)
 		frame := func() {
 			synctest.Wait()
 			tester.Frame()

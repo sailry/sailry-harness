@@ -288,11 +288,10 @@ func TestTeamsProjection(t *testing.T) {
 		})
 		context := &composer.Context{Models: []composer.Model{{ID: "fixture", Name: "Fixture"}}}
 		actions := &pickerViewActions{}
-		tester := ui.NewTester(func(c *ui.Context) {
+		tester := mountRuntimeTest(t, func(c *ui.Context) {
 			theme.Apply(c, "", theme.Light)
-			ui.Column(c).Fill().Children(func() { composer.View(c, comp, context, actions) })
-		}, 800, 500)
-		tester.SetLocale("en")
+			windowColumn(c, func() { composer.View(c, comp, context, actions) })
+		}, 800, 500, 1, "en", ui.TesterOptions{})
 		tester.Frame()
 		tester.Frame()
 		if opened != 0 || !state.skillReads[failed] {
@@ -495,11 +494,10 @@ func TestTeamsProjection(t *testing.T) {
 		comp.Draft = "Keep this draft"
 		context := &composer.Context{Readonly: true, Models: []composer.Model{{ID: "fixture", Name: "Fixture"}}}
 		actions := &pickerViewActions{}
-		tester := ui.NewTester(func(c *ui.Context) {
+		tester := mountRuntimeTest(t, func(c *ui.Context) {
 			theme.Apply(c, "", theme.Light)
-			ui.Column(c).Fill().Children(func() { composer.View(c, comp, context, actions) })
-		}, 800, 500)
-		tester.SetLocale("en")
+			windowColumn(c, func() { composer.View(c, comp, context, actions) })
+		}, 800, 500, 1, "en", ui.TesterOptions{})
 		tester.Frame()
 		tester.Frame()
 		button, ok := tester.AccessByRole(ui.RoleButton, i18n.In("en", "chat_stop"))

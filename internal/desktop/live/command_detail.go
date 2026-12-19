@@ -20,8 +20,8 @@ type commandDetailKey struct {
 
 type commandDetailRead struct {
 	cancel context.CancelFunc
-	seen   bool
-	value  conversation.BackgroundDetail
+	commandDetailMount
+	value conversation.BackgroundDetail
 }
 
 type retainedCommand struct {
@@ -173,6 +173,7 @@ func (r *Runtime) historicalCommandDetail(ref client.HistoricalCommandReference)
 			r.enqueue(func(*ui.Context) {
 				if ctx.Err() == nil {
 					read.value = detail
+					read.publish()
 				}
 			})
 		}) {
@@ -181,7 +182,7 @@ func (r *Runtime) historicalCommandDetail(ref client.HistoricalCommandReference)
 			return conversation.BackgroundDetail{}
 		}
 	}
-	read.seen = true
+	r.observeCommandDetail(key, read)
 	return read.value
 }
 
@@ -200,10 +201,9 @@ func projectHistoricalCommand(value client.HistoricalCommandOutput, err error) c
 
 func (r *Runtime) pruneCommandDetails() {
 	for key, read := range r.commands.details {
-		if !read.seen || !r.conversationSeen[key.ref.Detail.Session] {
+		if !read.visible() || !r.conversationSeen[key.ref.Detail.Session] {
 			read.cancel()
 			delete(r.commands.details, key)
 		}
-		read.seen = false
 	}
 }

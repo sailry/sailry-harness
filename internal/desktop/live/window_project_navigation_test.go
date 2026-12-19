@@ -25,34 +25,42 @@ func TestWindowProjectNavigationSharesSidebar(t *testing.T) {
 		// An empty project has no disclosure. Exercise sharing with a visible child.
 		pr := r.App.Sidebar.Data.Projects[0]
 		pr.Conversations = []*viewmodel.Conversation{{Node: pr.Host, ID: "session", Title: "Conversation in Atlas"}}
-		selected, filtered, native, activated := false, false, false, 0
-		tt := ui.NewTester(func(c *ui.Context) {
+		selected, activated := false, 0
+		setNative, nativeView := windowFixtureBranch()
+		setFiltered, filteredView := windowFixtureBranch()
+		setSelected, selectedView := windowFixtureBranch()
+		tt := mountFixtureWindow(t, func(c *ui.Context) {
 			theme.Apply(c, "", theme.Dark)
-			ui.Column(c).Fill().Children(func() {
-				if native {
-					sidebar.View(c, r.App.Sidebar)
-					return
-				}
-				kit.SidebarGroup{Key: "projects", Title: "Workbench projects"}.Draw(c, func() {
-					if filtered {
+			fixtureSidebar(c, false, func() {
+				nativeView(func(native bool) {
+					if native {
+						sidebar.View(c, r.App.Sidebar)
 						return
 					}
-					if !services.ProjectActions.DrawRow(c, id, selected, func() { selected = true; activated++ }, func() {
-						if selected {
-							kit.SidebarEntry(c, "doc", "Studio document", true, true, func() {})
-						}
-					}) {
-						t.Fatal("project absent from local UI projection")
-					}
+					kit.SidebarGroup{Key: "projects", Title: "Workbench projects"}.Draw(c, func() {
+						filteredView(func(filtered bool) {
+							if filtered {
+								return
+							}
+							selectedView(func(active bool) {
+								if !services.ProjectActions.DrawRow(c, id, active, func() { selected = true; setSelected(true); activated++ }, func() {
+									if active {
+										kit.SidebarEntry(c, "doc", "Studio document", true, true, func() {})
+									}
+								}) {
+									t.Fatal("project absent from local UI projection")
+								}
+							})
+						})
+					})
 				})
 			})
-		}, 320, 800)
-		tt.SetLocale("en")
+		}, 320, 800, "en", ui.TesterOptions{})
 		settle := func() { tt.Frame(); tt.Advance(time.Second); tt.Frame() }
 		settle()
 		row := func(name string) ui.AccessInfo {
 			t.Helper()
-			a, ok := tt.Access(name)
+			a, ok := windowAccess(tt, name)
 			if !ok {
 				t.Fatalf("missing %s in %v", name, tt.Texts())
 			}
@@ -61,12 +69,12 @@ func TestWindowProjectNavigationSharesSidebar(t *testing.T) {
 		click := func(name string) {
 			t.Helper()
 			a := row(name)
-			tt.ClickAt(a.Bounds.X+a.Bounds.W/2, a.Bounds.Y+a.Bounds.H/2)
+			clickWindowControl(tt, a)
 			settle()
 		}
 		menu := func(name string) []string {
 			a := row(name)
-			tt.RightClickAt(a.Bounds.X+16, a.Bounds.Y+a.Bounds.H/2)
+			rightClickInSidebar(tt, a.Bounds.X+16, a.Bounds.Y+a.Bounds.H/2)
 			return slices.Clone(tt.Menu())
 		}
 		// The first project follows the 32 DIP header and 2 DIP group inset.
@@ -83,18 +91,18 @@ func TestWindowProjectNavigationSharesSidebar(t *testing.T) {
 		if project := row("Atlas"); project.Expanded || project.Bounds.H != kit.SidebarParentHeight || tt.HasText("Studio document") || !slices.Equal(r.App.Prefs().Collapsed, []string{id.String()}) {
 			t.Fatal("collapse did not reach native preferences")
 		}
-		filtered = true
+		setFiltered(true)
 		settle()
 		if tt.HasText("Atlas") {
 			t.Fatal("filter retained hidden project")
 		}
-		filtered = false
+		setFiltered(false)
 		settle()
 		studioMenu := menu("Atlas")
 		if len(studioMenu) < 4 {
 			t.Fatalf("missing project actions %v", studioMenu)
 		}
-		native = true
+		setNative(true)
 		settle()
 		if row("Atlas").Expanded {
 			t.Fatal("conversation sidebar lost the workbench collapse")
@@ -103,7 +111,7 @@ func TestWindowProjectNavigationSharesSidebar(t *testing.T) {
 			t.Fatalf("native menu %v workbench %v", got, studioMenu)
 		}
 		click("Atlas")
-		native = false
+		setNative(false)
 		settle()
 		if !tt.HasText("Studio document") || !row("Atlas").Expanded || activated != 1 {
 			t.Fatal("conversation disclosure did not reopen workbench children")

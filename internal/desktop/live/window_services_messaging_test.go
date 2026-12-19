@@ -108,11 +108,7 @@ func TestWindowServicesSendMessage(t *testing.T) {
 	}
 	t.Cleanup(func() { r.workers.Wait(); _ = r.Close() })
 
-	window := ui.NewTester(func(c *ui.Context) {
-		r.drain(c)
-		c.Invalidate()
-	}, 800, 600)
-	window.SetLocale("en")
+	window := mountFixtureWindow(t, r.App.View, 800, 600, "en", ui.TesterOptions{})
 	pump := func() {
 		for range 4 {
 			window.Frame()
@@ -230,7 +226,7 @@ func TestWindowServicesPanelTabOrdersAfterOpenPage(t *testing.T) {
 		WorkspacePages: []shell.NativePage{{
 			Page:    "work",
 			Feature: shell.Feature{ID: "work", Icon: icons.Tasks, Label: "activity"},
-			Render:  func(c *ui.Context, _ *shell.App) { ui.Text(c, "Work page") },
+			Render:  func(c *ui.Context, _ *shell.App) { windowText(c, "Work page") },
 		}},
 	}
 	r, err := NewWithAssembly(t.Context(), controller, preferences.Open(filepath.Join(t.TempDir(), "prefs.json")), assembly)
@@ -239,11 +235,7 @@ func TestWindowServicesPanelTabOrdersAfterOpenPage(t *testing.T) {
 	}
 	t.Cleanup(func() { r.workers.Wait(); _ = r.Close() })
 
-	window := ui.NewTester(func(c *ui.Context) {
-		r.drain(c)
-		c.Invalidate()
-	}, 960, 640)
-	window.SetLocale("en")
+	window := mountFixtureWindow(t, r.App.View, 960, 640, "en", ui.TesterOptions{})
 	window.Frame()
 
 	host := &windowViewHost{runtime: r}
@@ -255,7 +247,7 @@ func TestWindowServicesPanelTabOrdersAfterOpenPage(t *testing.T) {
 		Title:   "#42",
 		Icon:    icons.Tasks,
 		Busy:    true,
-		Render:  func(c *ui.Context) { ui.Text(c, "Task detail") },
+		Render:  func(c *ui.Context) { windowText(c, "Task detail") },
 		OnClose: func() { closed++ },
 	}) {
 		t.Fatal("openPanelTab returned false")
@@ -266,7 +258,7 @@ func TestWindowServicesPanelTabOrdersAfterOpenPage(t *testing.T) {
 		Title:   "#42 Ready",
 		Icon:    icons.Tasks,
 		Busy:    false,
-		Render:  func(c *ui.Context) { ui.Text(c, "Task detail") },
+		Render:  func(c *ui.Context) { windowText(c, "Task detail") },
 		OnClose: func() { closed++ },
 	}) {
 		t.Fatal("updatePanelTab returned false for queued open tab")

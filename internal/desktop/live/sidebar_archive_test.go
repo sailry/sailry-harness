@@ -86,6 +86,7 @@ func TestArchiveKeepsTabSplitSessionIdentity(t *testing.T) {
 				selected = second
 			}
 			r.OpenSession(selected)
+			notifyWindow(app)
 			f.window.Frame()
 			app.Composer(first).Draft, app.Composer(second).Draft = "Input A", "Input B"
 			shown := map[string]*composer.State{}
@@ -121,6 +122,7 @@ func TestArchiveKeepsTabSplitSessionIdentity(t *testing.T) {
 			}
 			f.event(t, "session_changed", archived)
 			clear(shown)
+			notifyWindow(app)
 			f.window.Frame()
 			if app.Sidebar.Selected != selected || app.FocusedConversation() != selected || shown[selected] != app.Composer(selected) {
 				t.Fatalf("archive rebound selection or its rendered composer: sidebar %q, focused %q", app.Sidebar.Selected, app.FocusedConversation())

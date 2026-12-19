@@ -188,17 +188,18 @@ func testConnectionReferences(t *testing.T) {
 			}
 		}
 		defer func() { cancel(); r.workers.Wait() }()
-		tester := ui.NewTester(func(c *ui.Context) {
+		tester := mountRuntimeTest(t, func(c *ui.Context) {
 			theme.Apply(c, "", theme.Light)
-			r.mu.Lock()
-			queue := r.queue
-			r.queue = nil
-			r.mu.Unlock()
-			for _, complete := range queue {
-				complete(c)
-			}
-		}, 600, 400)
-		tester.SetLocale("en")
+			runtimeTestFrame(func() {
+				r.mu.Lock()
+				queue := r.queue
+				r.queue = nil
+				r.mu.Unlock()
+				for _, complete := range queue {
+					complete(c)
+				}
+			})
+		}, 600, 400, 1, "en", ui.TesterOptions{})
 		pump := func(done func() bool) {
 			t.Helper()
 			for !done() {
@@ -382,18 +383,10 @@ func TestConnectionReferencesFollowAssembly(t *testing.T) {
 			cv := &viewmodel.Conversation{Node: snapshot.Node.String(), ID: sessionID.String()}
 			comp := r.App.Composer(cv.ID)
 			var ctx *composer.Context
-			tester := ui.NewTesterWith(func(c *ui.Context) {
+			tester := mountRuntimeTest(t, func(c *ui.Context) {
 				theme.Apply(c, "", theme.Light)
-				r.drain(c)
-				var actions shell.ConversationActions
-				ctx, actions = r.conversation(c, cv, comp)
-				ui.Column(c).Fill().Justify(ui.End).Children(func() {
-					composer.View(c, comp, ctx, actions)
-				})
-				r.afterFrame()
-			}, 720, 520, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true, ReduceMotion: true}})
-			tester.SetLocale("en")
-			tester.SetScale(0.125)
+				runtimeTestReferences(c, r, cv, comp, &ctx)
+			}, 720, 520, 0.125, "en", ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true, ReduceMotion: true}})
 
 			settle := func() {
 				for range 4 {
@@ -430,8 +423,8 @@ func TestConnectionReferencesFollowAssembly(t *testing.T) {
 			}
 			tester.Type("@")
 			settle()
-			_, hasDBOption := tester.AccessByRole(ui.RoleOption, i18n.In("en", "reference_databases"))
-			_, hasSSHOption := tester.AccessByRole(ui.RoleOption, i18n.In("en", "reference_ssh"))
+			_, hasDBOption := tester.AccessByRole(runtimeTestOption, i18n.In("en", "reference_databases"))
+			_, hasSSHOption := tester.AccessByRole(runtimeTestOption, i18n.In("en", "reference_ssh"))
 			hasGroupHeading := tester.HasText(i18n.In("en", "reference_group_connections"))
 			if hasDBOption != variant.wantDatabases || hasSSHOption != variant.ssh || hasGroupHeading != (variant.wantDatabases || variant.ssh) {
 				t.Fatalf("picker options db=%v ssh=%v group=%v, want db=%v ssh=%v (texts=%q)",
@@ -443,16 +436,16 @@ func TestConnectionReferencesFollowAssembly(t *testing.T) {
 					t.Fatal(err)
 				}
 				settle()
-				if _, ok := tester.AccessByRole(ui.RoleOption, billing.Name); !ok {
+				if _, ok := tester.AccessByRole(runtimeTestOption, billing.Name); !ok {
 					t.Fatalf("global database %q not listed: %q", billing.Name, tester.Texts())
 				}
-				if _, ok := tester.AccessByRole(ui.RoleOption, "cache"); !ok {
+				if _, ok := tester.AccessByRole(runtimeTestOption, "cache"); !ok {
 					t.Fatalf("project-shared database not listed: %q", tester.Texts())
 				}
-				if _, ok := tester.AccessByRole(ui.RoleOption, "foreign"); ok {
+				if _, ok := tester.AccessByRole(runtimeTestOption, "foreign"); ok {
 					t.Fatalf("foreign database leaked into picker: %q", tester.Texts())
 				}
-				if _, ok := tester.AccessByRole(ui.RoleOption, "private"); ok {
+				if _, ok := tester.AccessByRole(runtimeTestOption, "private"); ok {
 					t.Fatalf("private database leaked into picker: %q", tester.Texts())
 				}
 				if err := tester.Click(billing.Name); err != nil {
@@ -462,7 +455,7 @@ func TestConnectionReferencesFollowAssembly(t *testing.T) {
 				if browseCalls == 0 {
 					t.Fatal("browsing a database profile did not dispatch browse_database")
 				}
-				if _, ok := tester.AccessByRole(ui.RoleOption, "main"); !ok {
+				if _, ok := tester.AccessByRole(runtimeTestOption, "main"); !ok {
 					t.Fatalf("browsed database child %q not listed: %q", "main", tester.Texts())
 				}
 			} else if browseCalls != 0 {
@@ -472,6 +465,7 @@ func TestConnectionReferencesFollowAssembly(t *testing.T) {
 			if variant.ssh && variant.withProfiles {
 				comp.Draft = ""
 				comp.References = nil
+				notifyWindow(r.App)
 				settle()
 				if err := tester.Click(i18n.In("en", "composer")); err != nil {
 					t.Fatal(err)
@@ -482,10 +476,10 @@ func TestConnectionReferencesFollowAssembly(t *testing.T) {
 					t.Fatal(err)
 				}
 				settle()
-				if _, ok := tester.AccessByRole(ui.RoleOption, "build"); !ok {
+				if _, ok := tester.AccessByRole(runtimeTestOption, "build"); !ok {
 					t.Fatalf("project-shared SSH profile not listed: %q", tester.Texts())
 				}
-				if _, ok := tester.AccessByRole(ui.RoleOption, "foreign"); ok {
+				if _, ok := tester.AccessByRole(runtimeTestOption, "foreign"); ok {
 					t.Fatalf("foreign SSH profile leaked into picker: %q", tester.Texts())
 				}
 				if err := tester.Click("build"); err != nil {
@@ -535,13 +529,14 @@ func TestConnectionReferencesLegacyPluginFallback(t *testing.T) {
 	cv := &viewmodel.Conversation{Node: snapshot.Node.String(), ID: sessionID.String()}
 	comp := r.App.Composer(cv.ID)
 	var ctx *composer.Context
-	tester := ui.NewTester(func(c *ui.Context) {
+	tester := mountRuntimeTest(t, func(c *ui.Context) {
 		theme.Apply(c, "", theme.Light)
-		r.drain(c)
-		ctx, _ = r.conversation(c, cv, comp)
-		r.afterFrame()
-	}, 640, 400)
-	tester.SetLocale("en")
+		runtimeTestFrame(func() {
+			r.drain(c)
+			ctx, _ = r.conversation(c, cv, comp)
+			r.afterFrame()
+		})
+	}, 640, 400, 1, "en", ui.TesterOptions{})
 
 	hasRef := func(id string) bool {
 		return slices.ContainsFunc(ctx.References, func(ref composer.Reference) bool { return ref.ID == id })
@@ -658,16 +653,17 @@ func TestHistoricalConnectionReferencesRemainDecodableWithoutModules(t *testing.
 	// Clicking a historical reference when the module is absent must fail closed cleanly.
 	refs[0].Open()
 	refs[1].Open()
-	tester := ui.NewTester(func(c *ui.Context) {
-		r.mu.Lock()
-		pending := r.queue
-		r.queue = nil
-		r.mu.Unlock()
-		for _, run := range pending {
-			run(c)
-		}
+	tester := mountRuntimeTest(t, func(c *ui.Context) {
+		runtimeTestFrame(func() {
+			r.mu.Lock()
+			pending := r.queue
+			r.queue = nil
+			r.mu.Unlock()
+			for _, run := range pending {
+				run(c)
+			}
+		})
 		kit.ToastHost(c)
-	}, 400, 240)
-	tester.SetLocale("en")
+	}, 400, 240, 1, "en", ui.TesterOptions{})
 	tester.Frame()
 }

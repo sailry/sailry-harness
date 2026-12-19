@@ -197,7 +197,7 @@ func TestWindowServicesRequestsAndClose(t *testing.T) {
 func TestWindowOpenSessionUsesDraftOnRequestedNode(t *testing.T) {
 	snapshot := selectionSnapshot("Existing chat")
 	r, services, _ := newWindowServicesFixture(t, &terminalTabsTestNode{pluginViewTestNode: pluginViewTestNode{snapshot: snapshot}}, nil)
-	tester := ui.NewTester(r.App.View, 960, 700)
+	tester := mountFixtureWindow(t, r.App.View, 960, 700, "", ui.TesterOptions{})
 	tester.Frame()
 	node := protocol.NodeID{9}
 	var draft string
@@ -230,7 +230,7 @@ func TestWindowServicesFileInteractions(t *testing.T) {
 		SaveFile:  func(name string, reply func(string)) { reply(filepath.Join(dir, name)) },
 	})
 	r.SetPickDirectory(func(func(string)) {}) // The platform returned without a selection.
-	tester := ui.NewTester(r.App.View, 960, 700)
+	tester := mountFixtureWindow(t, r.App.View, 960, 700, "", ui.TesterOptions{})
 	ctx := t.Context()
 	if err := services.WriteClipboard("selected"); err != nil {
 		t.Fatal(err)
@@ -239,11 +239,11 @@ func TestWindowServicesFileInteractions(t *testing.T) {
 	if tester.Clipboard() != "selected" {
 		t.Fatal("clipboard write did not reach the window")
 	}
-	folder := runWindowInteraction(t, r, tester, func() (string, error) { return services.PickFolder(ctx) })
+	folder := runWindowInteraction(t, tester, func() (string, error) { return services.PickFolder(ctx) })
 	if folder != "" {
 		t.Fatal("dismissed picker reported a path")
 	}
-	content := runWindowInteraction(t, r, tester, func() ([]byte, error) {
+	content := runWindowInteraction(t, tester, func() ([]byte, error) {
 		data, name, err := services.PickSecret(ctx, "key")
 		if err == nil && name != filepath.Base(key) {
 			return data, errors.New("credential picker exposed more than the file name")
@@ -272,7 +272,7 @@ func TestWindowServicesFileInteractions(t *testing.T) {
 	if err != nil || string(data) != "fixture" || source.Size != 7 || source.Revision == "" {
 		t.Fatalf("invalid source descriptor: %d, %v", source.Size, err)
 	}
-	path := runWindowInteraction(t, r, tester, func() (string, error) { return services.PickDestination(ctx, "chosen.txt") })
+	path := runWindowInteraction(t, tester, func() (string, error) { return services.PickDestination(ctx, "chosen.txt") })
 	target, err := services.OpenDestination(path)
 	if err != nil {
 		t.Fatal(err)
@@ -303,16 +303,11 @@ func TestWindowServicesFileInteractions(t *testing.T) {
 	}
 }
 
-func runWindowInteraction[Value any](t *testing.T, r *Runtime, tester *ui.Tester, apply func() (Value, error)) Value {
+func runWindowInteraction[Value any](t *testing.T, tester *ui.Tester, apply func() (Value, error)) Value {
 	t.Helper()
-	wake := make(chan struct{}, 1)
-	r.SetInvalidate(func() {
-		select {
-		case wake <- struct{}{}:
-		default:
-		}
-	})
-	defer r.SetInvalidate(nil)
+	// Mounted windows post directly to the UI queue, bypassing SetInvalidate.
+	frames := time.NewTicker(time.Second / 60)
+	defer frames.Stop()
 	var value Value
 	var err error
 	done := make(chan struct{})
@@ -321,7 +316,7 @@ func runWindowInteraction[Value any](t *testing.T, r *Runtime, tester *ui.Tester
 	defer timeout.Stop()
 	for {
 		select {
-		case <-wake:
+		case <-frames.C:
 			tester.Frame()
 		case <-done:
 			if err != nil {
@@ -357,17 +352,18 @@ func TestWindowServicesConversationMountLifecycle(t *testing.T) {
 		t.Fatal("a resource absent on the local Node mounted a conversation")
 	}
 	var mount view.Conversation
-	tester := ui.NewTester(func(c *ui.Context) {
+	tester, publish := windowHeaderFixture(t, func(c *ui.Context) {
 		theme.Apply(c, "", theme.Light)
 		if mount.Header != nil {
 			mount.Header(c, "Conversation")
 		}
-	}, 480, 320)
+	})
 	for range 3 {
 		mount = services.MountConversation(spec)
 		if len(r.pluginViews.drafts) != 0 {
 			t.Fatal("mount eagerly created a draft")
 		}
+		publish()
 		tester.Frame()
 		if len(r.pluginViews.drafts) != 1 {
 			t.Fatal("mounted conversation did not create one draft")
@@ -382,12 +378,14 @@ func TestWindowServicesConversationMountLifecycle(t *testing.T) {
 		}
 		mount.Close()
 		mount.Close()
+		publish()
 		tester.Frame()
 		if len(r.pluginViews.drafts) != 0 || windowServiceMountTrackers(r) != 1 || r.App.DropComposer(draftID) != nil {
 			t.Fatal("closing or redrawing a retired mount retained window resources")
 		}
 	}
 	mount = services.MountConversation(spec)
+	publish()
 	tester.Frame()
 	if err := r.Close(); err != nil {
 		t.Fatal(err)

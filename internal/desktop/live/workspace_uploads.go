@@ -94,17 +94,6 @@ func (r *Runtime) UploadWorkspaceFiles(worktree protocol.WorktreeID, directory s
 	})
 }
 
-func (r *Runtime) workspaceUploadDialog(c *ui.Context) {
-	if !r.workspaceUploadOpen() {
-		return
-	}
-	upload := r.workspace.uploads.current
-	transfers.EntryTransferDialog(c, &upload.view, transfers.EntryTransferActions{
-		Start: func(string) { upload.start(false) }, Replace: func() { upload.start(true) },
-		Check: upload.check, Cancel: upload.close, Close: upload.close,
-	})
-}
-
 func (u *workspaceUpload) prepare(open bool) {
 	name := filepath.Base(u.paths[u.index])
 	remaining := make([]string, 0, len(u.paths)-u.index-1)
@@ -167,6 +156,7 @@ func (p *workspaceProject) pendingWorkspaceUploads() []panel.PendingOperation {
 				return
 			}
 			upload.owner.current, upload.view.Open = upload, true
+			r.fileDialogsChanged()
 		}})
 	}
 	return result

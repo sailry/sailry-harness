@@ -1,15 +1,12 @@
 package live
 
-import (
-	"slices"
-
-	"github.com/egoist/mygo/ui"
-)
+import "slices"
 
 func (r *Runtime) transferModalBusy() bool {
 	return r.transferDialogElsewhere() || r.workspaceUploadOpen()
 }
-func (r *Runtime) transferDialogs(c *ui.Context) {
+
+func (r *Runtime) activeTransferOwner() *Runtime {
 	root := r.localRuntime()
 	owner := root.transferDialogOwner
 	if owner == nil || !owner.hasTransferDialog() {
@@ -31,10 +28,9 @@ func (r *Runtime) transferDialogs(c *ui.Context) {
 		}
 		root.transferDialogOwner = owner
 	}
-	if owner != nil {
-		owner.ownedTransferDialogs(c)
-	}
+	return owner
 }
+
 func (r *Runtime) hasTransferDialog() bool {
 	return r.workspaceUploadOpen() || r.workspaceTransferOpen()
 }
@@ -49,13 +45,4 @@ func (r *Runtime) transferDialogElsewhere() bool {
 		}
 	}
 	return false
-}
-func (r *Runtime) ownedTransferDialogs(c *ui.Context) {
-	if r.workspaceUploadOpen() {
-		r.workspaceUploadDialog(c)
-		return
-	}
-	if r.workspaceTransferOpen() {
-		r.workspaceTransferDialog(c)
-	}
 }

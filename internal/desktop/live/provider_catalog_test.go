@@ -174,21 +174,22 @@ func TestProviderDiscoveryCatalogFailureRetainsModels(t *testing.T) {
 			previous := map[string]protocol.ConversationModel{"existing": {ID: "existing", Context: 200000, Output: 32000}}
 			r := &Runtime{ctx: t.Context(), controller: controller, providerModels: map[string]providerDiscovery{provider.ID.String(): {models: previous}}}
 			var shown string
-			tester := ui.NewTester(func(c *ui.Context) {
-				r.mu.Lock()
-				queue := r.queue
-				r.queue = nil
-				r.mu.Unlock()
-				for _, post := range queue {
-					post(c)
-				}
-				ui.ToastViewportBase(c, func(_ ui.Element, toasts []ui.Toast) {
+			tester := mountRuntimeTest(t, func(c *ui.Context) {
+				runtimeTestFrame(func() {
+					r.mu.Lock()
+					queue := r.queue
+					r.queue = nil
+					r.mu.Unlock()
+					for _, post := range queue {
+						post(c)
+					}
+				})
+				runtimeTestToasts(c, func(_ ui.Element, toasts []ui.Toast) {
 					if len(toasts) > 0 {
 						shown = toasts[len(toasts)-1].Title
 					}
 				})
-			}, 800, 500)
-			tester.SetLocale("en")
+			}, 800, 500, 1, "en", ui.TesterOptions{})
 			pending, completed := true, false
 			known := map[string]protocol.ConversationModel{"new": {ID: "new", Context: 128000, Output: 16384}}
 			r.finishDiscovery(provider, 1, []protocol.ConversationDiscoveryModel{{ID: "new"}}, known, r.providerModels, func(models []viewmodel.ChannelModel) {
@@ -348,19 +349,20 @@ func TestSyncProviderModelsAbortsOnCatalogFailureAndToastsOnSuccess(t *testing.T
 		}
 		id := provider.ID.String()
 		var shown []ui.Toast
-		tester := ui.NewTester(func(c *ui.Context) {
-			r.mu.Lock()
-			pending := r.queue
-			r.queue = nil
-			r.mu.Unlock()
-			for _, fn := range pending {
-				fn(c)
-			}
-			ui.ToastViewportBase(c, func(_ ui.Element, list []ui.Toast) {
+		tester := mountRuntimeTest(t, func(c *ui.Context) {
+			runtimeTestFrame(func() {
+				r.mu.Lock()
+				pending := r.queue
+				r.queue = nil
+				r.mu.Unlock()
+				for _, fn := range pending {
+					fn(c)
+				}
+			})
+			runtimeTestToasts(c, func(_ ui.Element, list []ui.Toast) {
 				shown = slices.Clone(list)
 			})
-		}, 320, 240)
-		tester.SetLocale("en")
+		}, 320, 240, 1, "en", ui.TesterOptions{})
 		r.syncProviderModels(id)
 		for range 5 {
 			r.workers.Wait()

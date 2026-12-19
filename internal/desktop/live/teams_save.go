@@ -325,6 +325,6 @@ func (r *Runtime) teamCommand(scope string, command protocol.Command, team bool,
 			r.teamsFrame()
 		}
 		done(outcome)
-		c.Invalidate()
+		r.requestUpdate(c)
 	})
 }

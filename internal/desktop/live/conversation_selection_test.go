@@ -1,3 +1,5 @@
+//go:build !mygo1
+
 package live
 
 import (
@@ -407,3 +409,5 @@ func TestSessionDeletionKeepsWorkspaceTerminal(t *testing.T) {
 	}
 	f.composer(t)
 }
+
+func (f selectionTestWindow) frame() { f.window.Frame() }

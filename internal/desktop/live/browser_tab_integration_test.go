@@ -18,6 +18,7 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/panel"
 	"github.com/sailry/sailry-harness/internal/desktop/preferences"
 	"github.com/sailry/sailry-harness/internal/desktop/shell"
+	"github.com/sailry/sailry-harness/internal/desktop/uitest"
 	"github.com/sailry/sailry-harness/internal/link"
 	"github.com/sailry/sailry-harness/internal/node"
 	"github.com/sailry/sailry-harness/internal/node/moduleapi"
@@ -134,8 +135,8 @@ func TestLiveBrowserTabIntegration(t *testing.T) {
 	}
 
 	runtime.OpenSession(shown.ID.String())
-	tester := ui.NewTester(runtime.App.View, 1440, 1000)
-	tester.SetLocale("en")
+	tester := uitest.New(runtime.App.View, 1440, 1000, 1, "en", ui.TesterOptions{})
+	defer closePreviewTester(tester)
 	type job struct {
 		call  protocol.BrowserCall
 		reply chan protocol.BrowserResult
@@ -189,7 +190,7 @@ func TestLiveBrowserTabIntegration(t *testing.T) {
 			time.Sleep(5 * time.Millisecond)
 		}
 	}
-	element := func(role ui.Role, name string) ui.AccessInfo {
+	element := func(role browserAccessRole, name string) ui.AccessInfo {
 		t.Helper()
 		var found []ui.AccessInfo
 		for _, entry := range tester.AccessAll() {
@@ -203,7 +204,7 @@ func TestLiveBrowserTabIntegration(t *testing.T) {
 		return found[0]
 	}
 	click := func(entry ui.AccessInfo) {
-		tester.ClickAt(entry.Bounds.X+entry.Bounds.W/2, entry.Bounds.Y+entry.Bounds.H/2)
+		clickPreviewControl(tester, entry)
 	}
 	browserTabs := func() []string {
 		var ids []string
@@ -314,7 +315,7 @@ func TestLiveBrowserTabIntegration(t *testing.T) {
 
 	// The page's state in the chrome. The fake history finishes a load at
 	// once, so the states are the tab's, set as the page's events set them.
-	named := func(role ui.Role, name string) []ui.AccessInfo {
+	named := func(role browserAccessRole, name string) []ui.AccessInfo {
 		var found []ui.AccessInfo
 		for _, entry := range tester.AccessAll() {
 			if entry.Role == role && entry.Name == name && entry.Bounds.W > 0 && entry.Bounds.H > 0 {

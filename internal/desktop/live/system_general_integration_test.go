@@ -245,7 +245,7 @@ var systemEventMessage = regexp.MustCompile(`"message":"[^"]*"`)
 
 // bring scrolls the page until the single element of a role named name is
 // inside the window, and returns it there.
-func bring(w *terminalUI, role ui.Role, name string) ui.AccessInfo {
+func bring(w *terminalUI, role windowRole, name string) ui.AccessInfo {
 	w.t.Helper()
 	settle(w, fmt.Sprintf("one %q on the page", name), systemUIWait, func() bool { return len(w.named(role, name)) == 1 })
 	direction := float32(1)
@@ -260,10 +260,10 @@ func bring(w *terminalUI, role ui.Role, name string) ui.AccessInfo {
 			direction = 1
 		}
 		x, _ := center(target.Bounds)
-		w.tester.Scroll(x, 500, 0, 60*direction)
+		runtimeTestScroll(w.tester, x, 500, 60*direction)
 		w.frame()
 		if moved := w.one(role, name); moved.Bounds.Y == target.Bounds.Y {
-			w.tester.Scroll(x, 500, 0, -60*direction)
+			runtimeTestScroll(w.tester, x, 500, -60*direction)
 			w.frame()
 			if again := w.one(role, name); again.Bounds.Y == target.Bounds.Y {
 				break

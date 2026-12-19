@@ -129,18 +129,21 @@ func TestDraftAttachmentStartsConversationOnlyOnSend(t *testing.T) {
 			var view *ui.Context
 			var composeContext *composer.Context
 			var actions *conversationActions
-			tester := ui.NewTester(func(c *ui.Context) {
-				view = c
-				r.drain(c)
-				context, action := r.conversation(c, cv, comp)
-				composeContext = context
-				actions = action.(*conversationActions)
-				r.finishFrame()
-			}, 660, 480)
+			run := windowActions(t, 660, 480)
+			tester := func() {
+				run(func(c *ui.Context) {
+					view = c
+					r.drain(c)
+					context, action := r.conversation(c, cv, comp)
+					composeContext = context
+					actions = action.(*conversationActions)
+					r.finishFrame()
+				})
+			}
 			settle := func() {
 				for range 6 {
 					r.workers.Wait()
-					tester.Frame()
+					tester()
 				}
 			}
 			settle()
@@ -299,7 +302,7 @@ func TestDraftAttachmentStartsConversationOnlyOnSend(t *testing.T) {
 					bound := r.newBinding(other)
 					r.bindings = map[string]*Runtime{other.Target().String(): bound}
 					comp.Host = other.Target().String()
-					tester.Frame()
+					tester()
 					if actions.r != r || !composeContext.LocationLocked || comp.Host != node.String() {
 						t.Fatal("an alternate Host displaced the guarded draft's execution binding")
 					}
@@ -511,15 +514,12 @@ func TestExecuteScopedUsesTypedForwardRecovery(t *testing.T) {
 			controller := client.New(base)
 			defer controller.Close()
 			r := &Runtime{ctx: t.Context(), controller: controller, busy: map[string]bool{}, uncertain: map[string]protocol.Request{}}
-			tester := ui.NewTester(func(c *ui.Context) {
-				r.mu.Lock()
-				queue := r.queue
-				r.queue = nil
-				r.mu.Unlock()
-				for _, complete := range queue {
-					complete(c)
-				}
-			}, 320, 240)
+			run := windowActions(t, 320, 240)
+			tester := func() {
+				run(func(c *ui.Context) {
+					drainRuntimeQueue(r, c)
+				})
+			}
 			command := protocol.Command{Kind: "create_session_at", Data: &protocol.CommandCreateSessionAtPayload{Target: target}}
 			execute := func() protocol.RequestID {
 				t.Helper()
@@ -532,7 +532,7 @@ func TestExecuteScopedUsesTypedForwardRecovery(t *testing.T) {
 					}
 				})
 				r.workers.Wait()
-				tester.Frame()
+				tester()
 				if !called || id == (protocol.RequestID{}) {
 					t.Fatal("scoped command did not complete")
 				}

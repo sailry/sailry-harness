@@ -105,6 +105,7 @@ func (r *Runtime) conversation(c *ui.Context, cv *viewmodel.Conversation, comp *
 func (r *Runtime) scopedConversation(c *ui.Context, cv *viewmodel.Conversation, comp *composer.State, draft *viewapi.ConversationDraft, fixedRole protocol.RoleID, projectMentions, hideModeControls, hideModelControls bool) (*composer.Context, shell.ConversationActions) {
 	if root := r.localRuntime(); unsentDraft(cv) && root.draftsShown != nil {
 		root.draftsShown[cv.ID] = true
+		root.trackSession(cv.ID, cv)
 	}
 	if owner := r.conversationRuntime(cv, comp); owner == nil {
 		cv.Session.Connection = conversation.Offline
@@ -125,6 +126,7 @@ func (r *Runtime) scopedConversation(c *ui.Context, cv *viewmodel.Conversation, 
 	id, idErr := protocol.ParseSessionID(cv.ID)
 	if idErr == nil {
 		r.conversationSeen[id] = true
+		r.trackSession(cv.ID, cv)
 		if _, ok := r.conversationWatches[id]; !ok {
 			r.startConversationFeed(id, c.Locale())
 		}
@@ -146,7 +148,7 @@ func (r *Runtime) scopedConversation(c *ui.Context, cv *viewmodel.Conversation, 
 						if turn.Reply.Phase == conversation.Compacting && turn.Reply.PhaseElapsed > 0 {
 							next = min(next, time.Second-turn.Reply.PhaseElapsed%time.Second)
 						}
-						c.After(next)
+						r.wakeSessionAfter(c, cv.ID, next)
 					}
 				}
 			}
@@ -165,7 +167,7 @@ func (r *Runtime) scopedConversation(c *ui.Context, cv *viewmodel.Conversation, 
 	}
 	if hadTurns != (len(cv.Turns) > 0) {
 		// The header above the transcript uses the presence of its rows.
-		c.Invalidate()
+		r.requestUpdate(c)
 	}
 	r.projectControls(c, cv, comp)
 	if cv.Session.Diagnostic != nil {

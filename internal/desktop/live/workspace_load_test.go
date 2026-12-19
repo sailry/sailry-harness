@@ -270,10 +270,15 @@ func newLoadWorkspace(t testing.TB, n, k, turns int) *loadWorkspace {
 	prefs.NavOpen, prefs.PanelOpen, prefs.OverviewHidden = false, false, true
 	app.SetPrefs(prefs)
 	app.Hooks.BeforeFrame = func(*ui.Context) { r.beginConversationFrame() }
-	app.Hooks.AfterFrame = func() { r.finishFrame(); r.finishConversationFrame() }
+	app.Hooks.AfterFrame = func() {
+		// Feed-only projections can mark rows between window frames. Reconcile
+		// the mounted surfaces before sweeping, just as Runtime.afterFrame does.
+		r.collectMountedSessions()
+		r.finishFrame()
+		r.finishConversationFrame()
+	}
 	app.OpenConversation(streams[0].run.Session.String())
-	f.ui = ui.NewTesterWith(app.View, 1440, 900, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true, ReduceMotion: true}})
-	f.ui.SetLocale("en")
+	f.ui = mountFixtureWindow(t, app.View, 1440, 900, "en", ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true, ReduceMotion: true}})
 	f.drawUntil(streams[0])
 	return f
 }
@@ -332,6 +337,8 @@ func (f *loadWorkspace) drawUntil(s *loadStream) {
 		}
 		select {
 		case <-f.wake:
+			notifyWorkspaceSession(f.r.App, id.String())
+		case <-time.After(time.Millisecond): // Allow the mounted window to service Context.Post.
 		case <-deadline.C:
 			f.t.Fatalf("draw %s stuck at %d, want %d selected=%s", id, state.Snapshot.Sequence, s.seq, f.r.App.Sidebar.Selected)
 		}
@@ -423,6 +430,7 @@ func (f *loadWorkspace) update(s *loadStream, tick int, commit bool, scroll func
 			f.t.Fatal(err)
 		}
 	}
+	notifyWorkspaceSession(f.r.App, s.run.Session.String())
 	f.drawUntil(s)
 	if commit {
 		f.record("commit", start)
@@ -472,6 +480,7 @@ func runWorkspaceLoad(t testing.TB, b *testing.B) *loadWorkspace {
 			previous := app.SelectedConversation()
 			start := time.Now()
 			app.OpenConversation(id)
+			notifyWindow(app)
 			f.ui.Frame()
 			f.record("switch", start)
 			f.drawUntil(s)
@@ -497,7 +506,7 @@ func runWorkspaceLoad(t testing.TB, b *testing.B) *loadWorkspace {
 					t.Fatalf("%s tick=%d restored %+v, want %+v", id, tick, got, want)
 				}
 			} else {
-				list.ScrollTo(turns/3+((tick-1)%n)*turns/(3*n), ui.Center)
+				list.ScrollTo(turns/3+((tick-1)%n)*turns/(3*n), workspaceCenter)
 				f.ui.Frame()
 			}
 			tick++
@@ -509,7 +518,7 @@ func runWorkspaceLoad(t testing.TB, b *testing.B) *loadWorkspace {
 				}
 				f.update(s, tick, commit, func() {
 					start := time.Now()
-					f.ui.Scroll(log.X+log.W/2, log.Y+log.H/3, 0, dy)
+					scrollWorkspace(f.ui, log.X+log.W/2, log.Y+log.H/3, dy)
 					f.record("scroll", start)
 				})
 				f.ui.Advance(time.Second)

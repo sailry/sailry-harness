@@ -11,7 +11,8 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/client"
-	"github.com/sailry/sailry-harness/internal/desktop/theme"
+	"github.com/sailry/sailry-harness/internal/desktop/shell"
+	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
 	"github.com/sailry/sailry-harness/internal/link"
 	"github.com/sailry/sailry-harness/internal/node/plugins"
 	"github.com/sailry/sailry-harness/internal/protocol"
@@ -62,7 +63,7 @@ func TestPluginArchiveReview(t *testing.T) {
 			}
 			ctx, cancel := context.WithCancel(t.Context())
 			controller := client.New(link.NewLocal(node.snapshot.Node, node.snapshot.Node, node))
-			r := &Runtime{ctx: ctx, controller: controller, packages: newPackageState(), busy: map[string]bool{}}
+			r := &Runtime{App: shell.NewLive(&viewmodel.Data{Workspace: &viewmodel.Workspace{}}), ctx: ctx, controller: controller, packages: newPackageState(), busy: map[string]bool{}}
 			defer func() { cancel(); r.workers.Wait(); controller.Close() }()
 			if err := controller.Start(ctx); err != nil {
 				t.Fatal(err)
@@ -82,18 +83,7 @@ func TestPluginArchiveReview(t *testing.T) {
 			}
 			r.beginPluginArchive("https://example.org/path?private=value", download)
 			r.beginPluginArchive("https://other.example.org/path", download)
-			tester := ui.NewTester(func(c *ui.Context) {
-				theme.Apply(c, "", theme.Dark)
-				r.mu.Lock()
-				queued := r.queue
-				r.queue = nil
-				r.mu.Unlock()
-				for _, apply := range queued {
-					apply(c)
-				}
-				r.pluginArchiveDialog(c)
-			}, 850, 720)
-			tester.SetLocale("en")
+			tester := packageDialogTester(t, r, r.pluginArchiveDialog)
 			waitReview := func() *pluginArchiveReview {
 				review := r.packages.archiveReview
 				for until := time.Now().Add(4 * time.Second); time.Now().Before(until) && review.row.ID == "" && review.failure == ""; {

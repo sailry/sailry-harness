@@ -82,23 +82,28 @@ func testProviderLoginWarning(t *testing.T) {
 	m := r.App.Settings
 	r.App.Page = shell.SettingsPage
 	m.Open(settings.Providers)
-	tester := ui.NewTesterWith(func(c *ui.Context) {
+	tester := mountRuntimeTest(t, func(c *ui.Context) {
 		i18n.Bind(c, catalog)
-		r.mu.Lock()
-		queue := r.queue
-		r.queue = nil
-		r.mu.Unlock()
-		for _, post := range queue {
-			post(c)
-		}
-		if len(queue) != 0 {
-			r.delivered++
-		}
-		r.syncSettingsPages()
+		runtimeTestFrame(func() {
+			r.mu.Lock()
+			queue := r.queue
+			r.queue = nil
+			r.mu.Unlock()
+			for _, post := range queue {
+				post(c)
+			}
+			if len(queue) != 0 {
+				r.delivered++
+			}
+			r.syncSettingsPages()
+
+			if len(queue) != 0 {
+				runtimeTestRefresh(r)
+			}
+		})
 		settings.Page(c, m, r.App.Data, settings.Look{Theme: &r.App.Theme, Mode: &r.App.Mode, Effects: &r.App.Effects, Surfaces: &r.App.Surfaces})
-		ui.ToastViewportBase(c, func(ui.Element, []ui.Toast) {})
-	}, 1100, 900, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
-	tester.SetLocale("en")
+		runtimeTestToasts(c, func(ui.Element, []ui.Toast) {})
+	}, 1100, 900, 1, "en", ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
 	en := func(key string) string { return catalog.In("en", key) }
 	await := func(what string, done func() bool) {
 		t.Helper()
@@ -116,7 +121,7 @@ func testProviderLoginWarning(t *testing.T) {
 		if !ok {
 			t.Fatalf("no button %q among %q", name, tester.Texts())
 		}
-		tester.ClickAt(x.Bounds.X+x.Bounds.W/2, x.Bounds.Y+x.Bounds.H/2)
+		clickWindowControl(tester, x)
 		tester.Advance(time.Second)
 		tester.Frame()
 	}

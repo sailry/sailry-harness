@@ -1034,8 +1034,7 @@ func TestSystemBackupUI(t *testing.T) {
 	}
 	defer again.Close()
 	again.App.NavOpen = true
-	tester := ui.NewTester(again.App.View, 1440, 1000)
-	tester.SetLocale("en")
+	tester := mountRuntimeTest(t, again.App.View, 1440, 1000, 1, "en", ui.TesterOptions{})
 	for deadline := time.Now().Add(systemUIWait); ; time.Sleep(10 * time.Millisecond) {
 		tester.Advance(16 * time.Millisecond)
 		tester.Frame()

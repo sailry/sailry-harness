@@ -9,6 +9,7 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/settings"
 	"github.com/sailry/sailry-harness/internal/desktop/shell"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
+	"github.com/sailry/sailry-harness/internal/desktop/uitest"
 	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
@@ -23,11 +24,11 @@ func TestPackageConfigurationOnPackagePage(t *testing.T) {
 	title := i18n.In("en", "plugins_settings_title")
 	draw := func(page shell.Page) bool {
 		r.App.Page = page
-		tester := ui.NewTester(func(c *ui.Context) {
+		tester := uitest.Fast(func(c *ui.Context) {
 			theme.Apply(c, "", theme.Dark)
 			r.packageDialogs(c)
-		}, 900, 700)
-		tester.SetLocale("en")
+		}, 900, 700, "en")
+		closePackageTester(t, tester)
 		tester.Frame()
 		tester.Frame()
 		return tester.HasText(title)
@@ -71,11 +72,11 @@ func TestPackageConfigurationOffSelectedHost(t *testing.T) {
 	r := &Runtime{App: &shell.App{Settings: settings.New()}}
 	r.App.Page = shell.PluginPage
 	r.App.Settings.OpenPackageConfiguration("poker", "Poker", []viewmodel.Setting{{Name: "player_name", Title: "Your name", Kind: "string"}})
-	tester := ui.NewTester(func(c *ui.Context) {
+	tester := uitest.Fast(func(c *ui.Context) {
 		theme.Apply(c, "", theme.Dark)
 		r.packageDialogs(c)
-	}, 900, 700)
-	tester.SetLocale("en")
+	}, 900, 700, "en")
+	closePackageTester(t, tester)
 	tester.Frame()
 	tester.Frame()
 	if !tester.HasText("Your name") || !tester.HasText(i18n.In("en", "plugins_settings_title")) {

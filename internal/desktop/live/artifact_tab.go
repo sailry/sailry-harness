@@ -9,10 +9,9 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/conversation"
 	"github.com/sailry/sailry-harness/internal/desktop/fileview"
-	"github.com/sailry/sailry-harness/internal/desktop/i18n"
+
 	"github.com/sailry/sailry-harness/internal/desktop/icons"
-	"github.com/sailry/sailry-harness/internal/desktop/kit"
-	"github.com/sailry/sailry-harness/internal/desktop/theme"
+
 	view "github.com/sailry/sailry-harness/internal/desktop/viewapi"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
@@ -130,7 +129,7 @@ func (owner *Runtime) artifactPanel(key string, session protocol.SessionID, arti
 			}
 			state.mu.Unlock()
 			if !closed {
-				c.Invalidate()
+				owner.requestUpdate(c)
 			}
 		})
 	})
@@ -147,49 +146,7 @@ func (owner *Runtime) artifactPanel(key string, session protocol.SessionID, arti
 		Title:     initialTitle,
 		TitleFunc: titleFor,
 		Icon:      icons.FileText,
-		Render: func(c *ui.Context) {
-			state.mu.Lock()
-			loading := state.loading
-			errMsg := state.errMsg
-			content := state.content
-			file := state.file
-			state.mu.Unlock()
-			if loading {
-				ui.Column(c.Key("artifact-loading")).Fill().Center().Children(func() {
-					kit.Loader(c, 18)
-				})
-				return
-			}
-			if errMsg != "" || content == nil {
-				ui.Box(c.Key("artifact-error")).Fill().Padding(16).Children(func() {
-					kit.EmptyBox(c, "empty", cmp.Or(errMsg, i18n.T(c, "unavailable")))
-				})
-				return
-			}
-			art := content.Artifact
-			desc := attachmentDescriptor{session: session, name: file.Path, artifact: &art}
-			// Zero conversation keeps the preview strictly read-only across sessions.
-			source := documentSource{edges: previewBottom, content: *content, owner: owner, page: pageID, viewID: pageID}
-			callbacks := fileview.Callbacks{
-				OpenExternal: func() {
-					owner.openExternalArtifact(desc, owner.documentMount(c, source))
-				},
-				Markdown: images.options(),
-				Render: func(c *ui.Context, _ conversation.File) bool {
-					return owner.documentView(c, source)
-				},
-			}
-			pal := theme.Of(c)
-			ui.Column(c.Key(pageID)).Fill().MinWidth(0).MinHeight(0).Children(func() {
-				ui.Row(c.Key("toolbar")).Height(36).PaddingX(8).AlignItems(ui.Center).
-					BorderWidth(0, 0, 1, 0).BorderColor(pal.Border).
-					Label(i18n.T(c, "content_preview")).Children(func() {
-					fileview.Title(c, file)
-					fileview.Tools(c, file, callbacks)
-				})
-				fileview.Content(c, &state.view, pageID, file, callbacks)
-			})
-		},
+		Render:    owner.artifactRenderer(state, images, session, pageID),
 		OnClose: func() {
 			state.mu.Lock()
 			state.closed = true
@@ -199,5 +156,33 @@ func (owner *Runtime) artifactPanel(key string, session protocol.SessionID, arti
 			state.mu.Unlock()
 			images.cancel()
 		},
+	}
+}
+
+func (owner *Runtime) artifactRenderer(state *crossArtifactPreview, images *documentImages, session protocol.SessionID, pageID string) func(*ui.Context) {
+	return func(c *ui.Context) {
+		mountArtifactPreview(owner.localRuntime(), state, func() {
+			state.mu.Lock()
+			loading := state.loading
+			errMsg := state.errMsg
+			content := state.content
+			file := state.file
+			state.mu.Unlock()
+			drawArtifactPreview(c, &state.view, pageID, loading, errMsg, file, func() fileview.Callbacks {
+				art := content.Artifact
+				desc := attachmentDescriptor{session: session, name: file.Path, artifact: &art}
+				// Zero conversation keeps the preview strictly read-only across sessions.
+				source := documentSource{edges: previewBottom, content: *content, owner: owner, page: pageID, viewID: pageID}
+				return fileview.Callbacks{
+					OpenExternal: func() {
+						owner.openExternalArtifact(desc, owner.documentMount(c, source))
+					},
+					Markdown: images.options(),
+					Render: func(c *ui.Context, _ conversation.File) bool {
+						return owner.documentView(c, source)
+					},
+				}
+			})
+		})
 	}
 }

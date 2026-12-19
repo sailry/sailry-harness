@@ -49,6 +49,7 @@ func TestWorkspaceSaveFailureRecords(t *testing.T) {
 			})
 			defer logging.SetReport(nil)
 			window := closeTestWindow(fixture.root)
+			closeLiveTester(t, window)
 			fixture.root.SaveDocuments()
 			window.Frame()
 			fixture.root.workers.Wait()

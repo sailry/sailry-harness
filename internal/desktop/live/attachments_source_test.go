@@ -103,17 +103,20 @@ func testDraftAttachmentSourceRejection(t *testing.T, path, key, reason, code st
 	cv, comp := r.App.Data.Find(draft), r.App.Composer(draft)
 	var view *ui.Context
 	var actions *conversationActions
-	tester := ui.NewTester(func(c *ui.Context) {
-		view = c
-		r.drain(c)
-		_, action := r.conversation(c, cv, comp)
-		actions = action.(*conversationActions)
-		r.finishFrame()
-	}, 660, 480)
+	run := windowActions(t, 660, 480)
+	tester := func() {
+		run(func(c *ui.Context) {
+			view = c
+			r.drain(c)
+			_, action := r.conversation(c, cv, comp)
+			actions = action.(*conversationActions)
+			r.finishFrame()
+		})
+	}
 	settle := func() {
 		for range 6 {
 			r.workers.Wait()
-			tester.Frame()
+			tester()
 		}
 	}
 	settle()
@@ -175,12 +178,12 @@ func TestAttachmentSourceInvalidRequestsRemainErrors(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			fields = nil
 			shown := false
-			tester := ui.NewTester(func(c *ui.Context) {
+			tester := mountFixtureWindow(t, func(c *ui.Context) {
 				if !shown {
 					shown = true
 					(&Runtime{}).attachmentOutcome(c, test.err)
 				}
-			}, 400, 200)
+			}, 400, 200, "", ui.TesterOptions{})
 			tester.Frame()
 			if fields == nil || severity != slog.LevelError || fields["code"] != "invalid_request" {
 				t.Fatalf("an invalid request was incorrectly downgraded: %v, %v", severity, fields)
@@ -264,12 +267,12 @@ func TestFolderAttachmentRejectionsWarnWithoutInternalSentryError(t *testing.T) 
 			}
 			fields = nil
 			shown := false
-			tester := ui.NewTester(func(c *ui.Context) {
+			tester := mountFixtureWindow(t, func(c *ui.Context) {
 				if !shown {
 					shown = true
 					(&Runtime{}).attachmentOutcome(c, pickErr)
 				}
-			}, 400, 200)
+			}, 400, 200, "", ui.TesterOptions{})
 			tester.Frame()
 			if fields == nil || severity != slog.LevelWarn || fields["operation"] != tc.wantOp || fields["reason"] != tc.wantReason {
 				t.Fatalf("expected warn log operation=%q reason=%q, got level=%v fields=%v", tc.wantOp, tc.wantReason, severity, fields)

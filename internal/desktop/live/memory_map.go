@@ -65,7 +65,7 @@ func (r *Runtime) memoryMapFrame(c *ui.Context) {
 	}
 	r.pluginMemoryFrame(c)
 	m.Memory = memoryWithPlugins(r.memoryBase, r.pluginMemory.group)
-	c.After(r.memoryNext.Sub(now))
+	r.wakeAfter(c, r.memoryNext.Sub(now))
 }
 
 // memoryGroups reads the classes once, an item's classes of one key summed.

@@ -8,12 +8,13 @@ import (
 )
 
 type attachmentViewerImage struct {
-	key      string
-	revision string
-	ctx      context.Context
-	cancel   context.CancelFunc
-	visible  bool
-	bitmap   *ui.Bitmap
+	placement attachmentVisibility
+	key       string
+	revision  string
+	ctx       context.Context
+	cancel    context.CancelFunc
+	visible   bool
+	bitmap    *ui.Bitmap
 }
 
 func (view *attachmentViewerImage) release() {
@@ -42,20 +43,20 @@ func (r *Runtime) attachmentViewerSource(session, id, revision string, thumbnail
 	cache := r.attachmentImages(session)
 	key := attachmentKey(session, id)
 	if ready := cache.images[key]; ready != nil && ready.originalRevision == revision {
-		if cache.visible == nil {
-			cache.visible = map[string]bool{}
-		}
-		cache.visible[key] = true
+		r.markAttachmentTile(cache, key)
 		thumbnail = ready.source()
 	} else if w, h := ui.ImageSize(thumbnail); w == 0 || h == 0 {
 		thumbnail = nil
 	}
 	if current := cache.viewer; current != nil {
 		if current.key == key && current.revision == revision && (current.bitmap != nil || current.ctx.Err() == nil) {
-			current.visible = true
+			if !r.observeAttachmentImage(&current.placement) {
+				current.visible = true
+			}
 			if current.bitmap != nil {
 				return current.bitmap
 			}
+			r.observePendingAttachment()
 			return thumbnail
 		}
 		current.release()
@@ -63,6 +64,7 @@ func (r *Runtime) attachmentViewerSource(session, id, revision string, thumbnail
 	}
 	descriptor, ok := state.files[key]
 	if !ok || descriptor.remoteURL == "" && !state.imageConnected {
+		r.observePendingAttachment()
 		return thumbnail
 	}
 	if descriptor.attachment != nil && descriptor.attachment.Spec.Revision != revision {
@@ -70,7 +72,9 @@ func (r *Runtime) attachmentViewerSource(session, id, revision string, thumbnail
 	}
 	descriptor.revision = &revision
 	ctx, cancel := context.WithCancel(cache.ctx)
-	view := &attachmentViewerImage{key: key, revision: revision, ctx: ctx, cancel: cancel, visible: true}
+	view := &attachmentViewerImage{key: key, revision: revision, ctx: ctx, cancel: cancel}
+	view.visible = !r.observeAttachmentImage(&view.placement)
+	r.observePendingAttachment()
 	cache.viewer = view
 	r.async(func() {
 		if !state.takeImageSlot(ctx) {
@@ -89,6 +93,7 @@ func (r *Runtime) attachmentViewerSource(session, id, revision string, thumbnail
 			bitmap, err = decodeAttachmentBitmap(data)
 		}
 		if err != nil || ctx.Err() != nil {
+			releaseAttachmentBitmap(bitmap)
 			release()
 			return
 		}
@@ -96,6 +101,7 @@ func (r *Runtime) attachmentViewerSource(session, id, revision string, thumbnail
 			defer release()
 			if ctx.Err() == nil && cache.viewer == view {
 				view.bitmap = bitmap
+				view.placement.changed()
 			} else {
 				releaseAttachmentBitmap(bitmap)
 			}

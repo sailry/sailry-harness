@@ -153,7 +153,11 @@ func mountSettingsPageFixture(t *testing.T, controller *client.Client, assembly 
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = r.Close() })
-	window := ui.NewTesterWith(r.drain, 1, 1, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
+	window := mountRuntimeTest(t, func(c *ui.Context) {
+		runtimeTestFrame(func() {
+			r.drain(c)
+		})
+	}, 1, 1, 1, "", ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
 	return r, func() {
 		for range 5 {
 			r.workers.Wait()

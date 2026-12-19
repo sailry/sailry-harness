@@ -53,6 +53,7 @@ func TestBackupUnarchiveManySettlesSelectedSessions(t *testing.T) {
 	}
 	w.source.mu.Unlock()
 	w.r.openNodeSettings(settings.Backup)
+	notifyWindow(w.r.App)
 	w.window.Frame()
 	w.r.workers.Wait()
 	w.window.Frame()
@@ -131,6 +132,7 @@ func TestBackupPrepareDeleteManyCapturesSelectedRevisions(t *testing.T) {
 	w.source.mu.Unlock()
 	controller := w.r.controller
 	w.r.openNodeSettings(settings.Backup)
+	notifyWindow(w.r.App)
 	w.window.Frame()
 	actions := w.r.App.Settings.BackupActions
 	if actions.PrepareDeleteMany(nil) != nil {
@@ -167,6 +169,7 @@ func TestBackupPrepareDeleteManyCapturesSelectedRevisions(t *testing.T) {
 		t.Fatal("the new revision was not projected")
 	}
 	w.r.openNodeSettings(settings.Backup)
+	notifyWindow(w.r.App)
 	w.window.Frame()
 	confirm()
 	w.r.workers.Wait()
@@ -181,6 +184,7 @@ func TestBackupPrepareDeleteManyCapturesSelectedRevisions(t *testing.T) {
 		t.Fatalf("confirmation sent %+v to %s, want %+v on %s", got.Expected, requests[0].Target, want, snapshot.Node)
 	}
 	w.r.openNodeSettings(settings.Backup)
+	notifyWindow(w.r.App)
 	w.window.Frame()
 	if m := w.r.App.Settings; m.BackupActions.ArchiveBusy || len(m.Archived) != 3 {
 		t.Fatalf("a rejected delete changed the archive or left it busy: %+v", m.Archived)
@@ -232,6 +236,7 @@ func TestBackupConfirmedDeletionProjectsArchive(t *testing.T) {
 			}
 			w.source.mu.Unlock()
 			w.r.openNodeSettings(settings.Backup)
+			notifyWindow(w.r.App)
 			w.window.Frame()
 			w.r.workers.Wait()
 			w.window.Frame()

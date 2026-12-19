@@ -345,14 +345,12 @@ func TestPassivePluginInspectionFailurePreservesReview(t *testing.T) {
 	}
 }
 
-func pluginUpdateQueueTester(r *Runtime) *ui.Tester {
-	return ui.NewTesterWith(func(c *ui.Context) {
-		r.mu.Lock()
-		queue := r.queue
-		r.queue = nil
-		r.mu.Unlock()
-		for _, run := range queue {
-			run(c)
-		}
-	}, 1, 1, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
+func drainPackageQueue(r *Runtime, c *ui.Context) {
+	r.mu.Lock()
+	queue := r.queue
+	r.queue = nil
+	r.mu.Unlock()
+	for _, run := range queue {
+		run(c)
+	}
 }

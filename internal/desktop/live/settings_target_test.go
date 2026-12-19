@@ -221,18 +221,19 @@ func TestSettingsTarget(t *testing.T) {
 		}
 		return setting
 	}
-	tester := ui.NewTester(func(c *ui.Context) {
+	tester := mountRuntimeTest(t, func(c *ui.Context) {
 		theme.Apply(c, "", theme.Light)
-		root.mu.Lock()
-		queue := root.queue
-		root.queue = nil
-		root.mu.Unlock()
-		for _, post := range queue {
-			post(c)
-		}
+		runtimeTestFrame(func() {
+			root.mu.Lock()
+			queue := root.queue
+			root.queue = nil
+			root.mu.Unlock()
+			for _, post := range queue {
+				post(c)
+			}
+		})
 		kit.ToastHost(c)
-	}, 640, 480)
-	tester.SetLocale("en")
+	}, 640, 480, 1, "en", ui.TesterOptions{})
 	// settle runs the commands under way to their answers, and the commands
 	// those answers start in turn.
 	settle := func() {
@@ -640,7 +641,11 @@ func TestSettingsTarget(t *testing.T) {
 		comp.Project = ""
 		var ctx *composer.Context
 		var actions shell.ConversationActions
-		conversationView := ui.NewTester(func(c *ui.Context) { ctx, actions = root.conversation(c, cv, comp) }, 320, 240)
+		conversationView := mountRuntimeTest(t, func(c *ui.Context) {
+			runtimeTestFrame(func() {
+				ctx, actions = root.conversation(c, cv, comp)
+			})
+		}, 320, 240, 1, "", ui.TesterOptions{})
 		conversationView.Frame()
 		liveActions, ok := actions.(*conversationActions)
 		if !ok || liveActions.r != remote {
@@ -810,15 +815,17 @@ func TestPowerAndTeamSettingsFollowSaveBinding(t *testing.T) {
 		r := &Runtime{ctx: ctx, controller: controller, App: app, teams: newTeamState(), busy: map[string]bool{}, uncertain: map[string]protocol.Request{}}
 		r.bindSettingsPages(assembly.SettingsPages)
 		defer r.closeSettingsPages()
-		tester := ui.NewTester(func(c *ui.Context) {
-			r.mu.Lock()
-			queue := r.queue
-			r.queue = nil
-			r.mu.Unlock()
-			for _, complete := range queue {
-				complete(c)
-			}
-		}, 1, 1)
+		tester := mountRuntimeTest(t, func(c *ui.Context) {
+			runtimeTestFrame(func() {
+				r.mu.Lock()
+				queue := r.queue
+				r.queue = nil
+				r.mu.Unlock()
+				for _, complete := range queue {
+					complete(c)
+				}
+			})
+		}, 1, 1, 1, "", ui.TesterOptions{})
 		returnToHost := func() {
 			r.settingsShown = &Runtime{}
 			r.settingsGeneration++

@@ -64,16 +64,18 @@ func testSSHHostInstall(t *testing.T) {
 	{
 		root.initHosts()
 		root.App.Settings.AddHost()
-		tester := ui.NewTester(func(c *ui.Context) {
+		tester := mountRuntimeTest(t, func(c *ui.Context) {
 			theme.Apply(c, "", theme.Light)
-			root.mu.Lock()
-			queue := root.queue
-			root.queue = nil
-			root.mu.Unlock()
-			for _, apply := range queue {
-				apply(c)
-			}
-		}, 800, 600)
+			runtimeTestFrame(func() {
+				root.mu.Lock()
+				queue := root.queue
+				root.queue = nil
+				root.mu.Unlock()
+				for _, apply := range queue {
+					apply(c)
+				}
+			})
+		}, 800, 600, 1, "", ui.TesterOptions{})
 		// Each completion may start the next step: wait for the workers,
 		// apply what they queued, and again until nothing is queued.
 		settle := func() {
@@ -168,11 +170,10 @@ func testSSHHostInstall(t *testing.T) {
 			host.Protocol(local.view.Runtime.ProtocolMin, local.view.Runtime.ProtocolMax) != fmt.Sprintf("v%d", protocol.VERSION) {
 			t.Fatalf("the header's facts: %q, version %q, protocol %d-%d", local.view.Detail, local.view.Runtime.Version, local.view.Runtime.ProtocolMin, local.view.Runtime.ProtocolMax)
 		}
-		header := ui.NewTesterWith(func(c *ui.Context) {
+		header := mountRuntimeTest(t, func(c *ui.Context) {
 			theme.Apply(c, "", theme.Light)
-			ui.Column(c).Fill().Children(func() { host.Page(c, &host.State{}, local.view, host.Actions{}) })
-		}, 1200, 1600, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
-		header.SetLocale("en")
+			windowColumn(c, func() { host.Page(c, &host.State{}, local.view, host.Actions{}) })
+		}, 1200, 1600, 1, "en", ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
 		header.Frame()
 		header.Frame()
 		for _, tag := range []string{"darwin 27.2 arm64", fmt.Sprintf("%s %s", i18n.In("en", "host_version"), link.CurrentProductVersion()), fmt.Sprintf("%s v%d", i18n.In("en", "host_protocol"), protocol.VERSION)} {

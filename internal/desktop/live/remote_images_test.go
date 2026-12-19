@@ -204,20 +204,20 @@ func TestRemoteConversationImageActions(t *testing.T) {
 
 		// ImageOpen opens the remote URL in the browser.
 		var openErr error
-		tt := ui.NewTester(func(c *ui.Context) {
+		tt := mountFixtureWindow(t, func(c *ui.Context) {
 			theme.Apply(c, "", theme.Light)
-			ui.Row(c).Gap(8).Children(func() {
-				if ui.ButtonBase(c).Size(80, 30).Label("open").Clicked() {
+			attachmentActions(c, func() {
+				attachmentButton(c, "open", func() {
 					r.attachmentImageDescriptorAction(c, kit.ImageOpen, descriptor)
-				}
-				if ui.ButtonBase(c).Size(80, 30).Label("copy").Clicked() {
+				})
+				attachmentButton(c, "copy", func() {
 					r.attachmentImageDescriptorAction(c, kit.ImageCopy, descriptor)
-				}
-				if ui.ButtonBase(c).Size(80, 30).Label("save").Clicked() {
+				})
+				attachmentButton(c, "save", func() {
 					r.attachmentImageDescriptorAction(c, kit.ImageSave, descriptor)
-				}
+				})
 			})
-		}, 400, 300)
+		}, 400, 300, "", ui.TesterOptions{})
 		tt.Frame()
 		openErr = tt.Click("open")
 		if openErr != nil {
@@ -409,12 +409,12 @@ func TestRemoteConversationImageActionsMatchShownPicture(t *testing.T) {
 			t.Helper()
 			// Share the image cache, not the previous action's overlay: a failure
 			// toast can cover the only button in this small test window.
-			tt := ui.NewTester(func(c *ui.Context) {
+			tt := mountFixtureWindow(t, func(c *ui.Context) {
 				theme.Apply(c, "", theme.Light)
-				if ui.ButtonBase(c).Size(80, 30).Label("act").Clicked() {
+				attachmentButton(c, "act", func() {
 					r.attachmentImageAction(&conversationActions{r: r, c: c, cv: cv}, action, *embed.Image)
-				}
-			}, 200, 100)
+				})
+			}, 200, 100, "", ui.TesterOptions{})
 			tt.Frame()
 			if err := tt.Click("act"); err != nil {
 				t.Fatal(err)

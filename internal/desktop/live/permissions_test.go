@@ -205,27 +205,28 @@ func TestPermissionsMapping(t *testing.T) {
 			pending = append(pending, r.permissionStep(card, false)(t.Context()))
 		}
 		var toasts []string
-		tester := ui.NewTester(func(view *ui.Context) {
-			for _, apply := range pending {
-				apply(view)
-			}
-			if pending != nil {
-				// Work still running holds the toast back.
-				r.permissions.checking = true
-				r.permissions.report(view)
-				r.permissions.checking = false
-				r.permissions.report(view)
-				r.permissions.report(view)
-			}
-			pending = nil
-			ui.ToastViewportBase(view, func(_ ui.Element, shown []ui.Toast) {
+		tester := mountRuntimeTest(t, func(view *ui.Context) {
+			runtimeTestFrame(func() {
+				for _, apply := range pending {
+					apply(view)
+				}
+				if pending != nil {
+					// Work still running holds the toast back.
+					r.permissions.checking = true
+					r.permissions.report(view)
+					r.permissions.checking = false
+					r.permissions.report(view)
+					r.permissions.report(view)
+				}
+				pending = nil
+			})
+			runtimeTestToasts(view, func(_ ui.Element, shown []ui.Toast) {
 				toasts = toasts[:0]
 				for _, toast := range shown {
 					toasts = append(toasts, toast.Title)
 				}
 			})
-		}, 320, 200)
-		tester.SetLocale("en")
+		}, 320, 200, 1, "en", ui.TesterOptions{})
 		tester.Frame()
 		tester.Frame()
 		if !reflect.DeepEqual(toasts, []string{i18n.In("en", "permission_failed")}) || r.permissions.cards[1].status != "permission_unknown" {
@@ -257,22 +258,23 @@ func TestPermissionsMapping(t *testing.T) {
 		r.requestPermission(permissionKinds[microphone].key, true)
 		r.workers.Wait()
 		var toasts []string
-		tester := ui.NewTester(func(view *ui.Context) {
-			r.mu.Lock()
-			queue := r.queue
-			r.queue = nil
-			r.mu.Unlock()
-			for _, apply := range queue {
-				apply(view)
-			}
-			ui.ToastViewportBase(view, func(_ ui.Element, shown []ui.Toast) {
+		tester := mountRuntimeTest(t, func(view *ui.Context) {
+			runtimeTestFrame(func() {
+				r.mu.Lock()
+				queue := r.queue
+				r.queue = nil
+				r.mu.Unlock()
+				for _, apply := range queue {
+					apply(view)
+				}
+			})
+			runtimeTestToasts(view, func(_ ui.Element, shown []ui.Toast) {
 				toasts = toasts[:0]
 				for _, toast := range shown {
 					toasts = append(toasts, toast.Title)
 				}
 			})
-		}, 320, 200)
-		tester.SetLocale("en")
+		}, 320, 200, 1, "en", ui.TesterOptions{})
 		tester.Frame()
 		tester.Frame()
 		if !reflect.DeepEqual(toasts, []string{i18n.In("en", "permission_failed")}) || r.permissions.pending {

@@ -5,9 +5,41 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/sailry/sailry-harness/internal/desktop/composer"
 	"github.com/sailry/sailry-harness/internal/desktop/panel"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
+
+func TestPluginComposerSelectionWithoutWindow(t *testing.T) {
+	provider := protocol.DefaultConversationProvider()
+	provider.ID, provider.Enabled = protocol.ProviderID{2}, true
+	model := protocol.DefaultConversationModel()
+	model.ID, model.DefaultEffort = "fixture", protocol.Effort{Kind: "low"}
+	provider.DefaultModel, provider.Models = model.ID, []protocol.ConversationModel{model}
+	snapshot := protocol.DefaultSnapshot()
+	snapshot.Node, snapshot.Providers = protocol.NodeID{1}, []protocol.ConversationProvider{provider}
+	root := pluginViewFixture(t, &pluginViewTestNode{snapshot: snapshot})
+	state := pluginNativeState{runtime: root}
+	comp := root.App.Composer("draft/first")
+	comp.Model, comp.Effort = modelKey(provider.ID, model.ID), 1
+	for _, test := range []struct {
+		name   string
+		models []composer.Model
+		want   string
+	}{
+		{"before catalog", nil, "low"},
+		{"plain model", []composer.Model{{ID: comp.Model}}, "low"},
+		{"reasoning model", []composer.Model{{ID: comp.Model, Reasoning: true, Efforts: []string{"low", "high"}}}, "high"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			root.App.Data.Models = test.models
+			got := state.composerSelection(comp, protocol.Session{})
+			if got.Model != model.ID || got.Effort.Kind != test.want {
+				t.Fatalf("composer selection = %q/%q, want %q/%q", got.Model, got.Effort.Kind, model.ID, test.want)
+			}
+		})
+	}
+}
 
 func TestDelegatedPluginComposerUsesOpenChild(t *testing.T) {
 	parent, child, worktree := protocol.SessionID{1}, protocol.SessionID{2}, protocol.WorktreeID{3}

@@ -9,7 +9,6 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/preferences"
 	"github.com/sailry/sailry-harness/internal/desktop/shell"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
@@ -105,15 +104,7 @@ func TestExportThemeReloadsFromDisk(t *testing.T) {
 		}},
 	}
 	r.packages.profile = profile
-	tester := ui.NewTester(func(c *ui.Context) {
-		r.mu.Lock()
-		queue := r.queue
-		r.queue = nil
-		r.mu.Unlock()
-		for _, fn := range queue {
-			fn(c)
-		}
-	}, 320, 200)
+	tester := pluginUpdateQueueTester(r)
 
 	r.readInstalledThemes()
 	r.workers.Wait()

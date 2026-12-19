@@ -1,4 +1,4 @@
-//go:build integration
+//go:build integration && !mygo1
 
 package live
 

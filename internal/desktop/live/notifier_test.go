@@ -167,6 +167,7 @@ func TestNotifierDelivery(t *testing.T) {
 			fixture := newPluginLocationTestFixture(t)
 			root := fixture.root
 			window := closeTestWindow(root)
+			closeLiveTester(t, window)
 			root.PresentNotice(&viewmodel.Notice{ID: "plain", Kind: viewmodel.NoticeInfo, Title: "Index", Message: "Rebuilt"})
 			reminder := &viewmodel.Notice{ID: "reminder", Kind: viewmodel.NoticeInfo, Title: "Call the bank",
 				Presentation: &protocol.NotificationPresentation{Heading: "Reminder", Persistent: true}}

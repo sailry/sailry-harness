@@ -39,9 +39,9 @@ func welcomeWindow(t *testing.T, path string) (*Runtime, *ui.Tester) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { r.workers.Wait(); _ = r.Close() })
-	window := ui.NewTesterWith(r.App.View, 1280, 820, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true, ReduceTransparency: true}})
-	window.SetLocale("en")
+	window := mountFixtureWindow(t, r.App.View, 1280, 820, "en", ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true, ReduceTransparency: true}})
 	r.newDraft(nil)
+	notifyWindow(r.App)
 	window.Frame()
 	window.Frame()
 	return r, window
@@ -59,13 +59,13 @@ func welcome(t *testing.T, r *Runtime, window *ui.Tester, shortcuts bool) {
 }
 
 // click presses the control with role and label.
-func click(t *testing.T, window *ui.Tester, role ui.Role, label string) ui.AccessInfo {
+func click(t *testing.T, window *ui.Tester, role windowRole, label string) ui.AccessInfo {
 	t.Helper()
 	field, ok := window.AccessByRole(role, label)
 	if !ok || field.Disabled {
 		t.Fatalf("no %q to click in %q", label, window.Texts())
 	}
-	window.ClickAt(field.Bounds.X+field.Bounds.W/2, field.Bounds.Y+field.Bounds.H/2)
+	clickWindowControl(window, field)
 	window.Frame()
 	return field
 }
@@ -100,6 +100,8 @@ func TestWelcomeCompactEndToEnd(t *testing.T) {
 	welcome(t, r, window, true)
 	openAppearance(t, r, window)
 	click(t, window, ui.RoleSwitch, title)
+	notifyWindow(r.App)
+	window.Frame()
 	if !stored(r) {
 		t.Fatal("the compact welcome was not saved")
 	}
@@ -112,6 +114,8 @@ func TestWelcomeCompactEndToEnd(t *testing.T) {
 	welcome(t, r, window, false)
 	openAppearance(t, r, window)
 	click(t, window, ui.RoleSwitch, title)
+	notifyWindow(r.App)
+	window.Frame()
 	if stored(r) {
 		t.Fatal("the compact welcome stayed on")
 	}
@@ -127,6 +131,7 @@ func TestLongTaskPreferenceSurvivesRelaunch(t *testing.T) {
 		t.Fatal("a new profile opted in to long tasks")
 	}
 	r.App.LongTaskMode = true
+	notifyWindow(r.App)
 	window.Frame()
 	r.workers.Wait()
 	_ = r.Close()
@@ -134,6 +139,7 @@ func TestLongTaskPreferenceSurvivesRelaunch(t *testing.T) {
 	r, window = welcomeWindow(t, path)
 	r.App.LongTasks = true
 	r.newDraft(nil)
+	notifyWindow(r.App)
 	window.Frame()
 	window.Frame()
 	label := i18n.In("en", "composer_long_task")
@@ -141,6 +147,7 @@ func TestLongTaskPreferenceSurvivesRelaunch(t *testing.T) {
 		t.Fatal("the new session lost the saved long task toggle")
 	}
 	click(t, window, ui.RoleButton, label)
+	notifyWindow(r.App)
 	window.Frame()
 	r.workers.Wait()
 	if r.App.LongTaskMode || preferences.Open(path).Data.LongTaskMode {

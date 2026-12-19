@@ -73,17 +73,17 @@ func newDocumentSubmissionFixture(t *testing.T) *documentSubmissionFixture {
 		return link.Response{Fault: &protocol.Fault{Code: protocol.ErrorCodeUnavailable, Message: "unexpected fixture command"}}
 	}
 	var apply func(*ui.Context)
-	tester := ui.NewTesterWith(func(c *ui.Context) {
+	_, tick := previewActions(t, func(c *ui.Context) {
 		theme.Apply(c, "", theme.Light)
 		if apply != nil {
 			action := apply
 			apply = nil
 			action(c)
 		}
-	}, 1, 1, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
+	}, nil)
 	f.frame = func(action func(*ui.Context)) {
 		apply = action
-		tester.Frame()
+		tick()
 	}
 	return f
 }

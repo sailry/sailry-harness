@@ -10,7 +10,6 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/client"
-	"github.com/sailry/sailry-harness/internal/desktop/composer"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/preferences"
 	"github.com/sailry/sailry-harness/internal/desktop/settings"
@@ -91,18 +90,9 @@ func TestProviderSaveWhileSwitchingSession(t *testing.T) {
 			defer r.Close()
 			first, second := snapshot.Sessions[0].ID.String(), snapshot.Sessions[1].ID.String()
 			r.App.OpenConversation(first)
-			window := ui.NewTesterWith(func(c *ui.Context) {
-				r.drain(c)
-				id := r.App.FocusedConversation()
-				cv, state := r.App.Data.Find(id), r.App.Composer(id)
-				ui.Column(c).Fill().Justify(ui.End).Children(func() {
-					ctx, actions := r.App.Hooks.Conversation(c, cv, state)
-					composer.View(c, state, ctx, actions)
-				})
-				r.finishFrame()
-				ui.ToastViewportBase(c, func(ui.Element, []ui.Toast) {})
-			}, test.width, 700, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true, ReduceTransparency: true}})
-			window.SetLocale("en")
+			window := mountRuntimeTest(t, func(c *ui.Context) {
+				runtimeTestProvider(c, r)
+			}, test.width, 700, 1, "en", ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true, ReduceTransparency: true}})
 			window.Frame()
 			r.App.Composer(first).Draft = "Keep this input"
 			r.App.Settings.Open(settings.Providers)
@@ -118,6 +108,7 @@ func TestProviderSaveWhileSwitchingSession(t *testing.T) {
 				t.Fatal("save did not request its provider directory")
 			}
 			r.App.OpenConversation(second)
+			notifyWindow(r.App)
 			window.Frame()
 			if r.App.FocusedConversation() != second || completed || r.App.Composer(first).Draft != "Keep this input" {
 				t.Fatal("pending directory read interfered with switching sessions")
@@ -130,11 +121,11 @@ func TestProviderSaveWhileSwitchingSession(t *testing.T) {
 			if !completed || source.subscriptions.Load() != 1 || controller.Snapshot().Cursor != snapshot.Cursor {
 				t.Fatal("save did not finish on the existing observation with its events held back")
 			}
-			click := func(role ui.Role, name string, prefix bool) {
+			click := func(role windowRole, name string, prefix bool) {
 				t.Helper()
 				for _, row := range window.AccessAll() {
 					if row.Role == role && (row.Name == name || prefix && strings.HasPrefix(row.Name, name)) {
-						window.ClickAt(row.Bounds.X+row.Bounds.W/2, row.Bounds.Y+row.Bounds.H/2)
+						clickWindowControl(window, row)
 						window.Frame()
 						return
 					}
@@ -156,9 +147,9 @@ func TestProviderSaveWhileSwitchingSession(t *testing.T) {
 						break
 					}
 				}
-				click(ui.RoleOption, familyLabel, false)
+				click(runtimeTestOption, familyLabel, false)
 			}
-			if _, ok := window.AccessByRole(ui.RoleOption, "new-model"); !ok {
+			if _, ok := window.AccessByRole(runtimeTestOption, "new-model"); !ok {
 				t.Fatalf("saved model was missing from the model picker in the newly focused session: %q", window.Texts())
 			}
 		})

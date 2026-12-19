@@ -29,13 +29,7 @@ type workspaceTransfer struct {
 func (r *Runtime) workspaceTransferOpen() bool {
 	return r.workspace != nil && r.workspace.transfer != nil && r.workspace.transfer.view.Open
 }
-func (r *Runtime) workspaceTransferDialog(c *ui.Context) {
-	if !r.workspaceTransferOpen() {
-		return
-	}
-	transfer := r.workspace.transfer
-	transfers.EntryTransferDialog(c, &transfer.view, transfers.EntryTransferActions{Start: func(destination string) { transfer.start(c, destination) }, Check: transfer.check, Cancel: func() { transfer.cancel(c) }, Close: transfer.dismiss})
-}
+
 func (p *workspaceProject) startWorkspaceTransfer(c *ui.Context, commands []protocol.Command, applied func(protocol.Command)) {
 	if len(commands) == 0 {
 		return
@@ -59,6 +53,7 @@ func (p *workspaceProject) startWorkspaceTransfer(c *ui.Context, commands []prot
 	if existing != nil {
 		existing.view.Open = true
 		state.transfer = existing
+		p.runtime.fileDialogsChanged()
 		return
 	}
 	if state.transfers == nil {
@@ -68,6 +63,7 @@ func (p *workspaceProject) startWorkspaceTransfer(c *ui.Context, commands []prot
 	state.transfers[key] = transfer
 	state.transfer = transfer
 	transfer.prepare()
+	p.runtime.fileDialogsChanged()
 }
 
 func (state *workspaceState) busyTransfer(next *workspaceTransfer) bool {
@@ -290,6 +286,7 @@ func (p *workspaceProject) pendingWorkspaceOperations() []panel.PendingOperation
 			}
 			state.transfer = transfer
 			transfer.view.Open = true
+			p.runtime.fileDialogsChanged()
 		}})
 	}
 	for key, command := range p.uncertainOperations {

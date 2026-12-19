@@ -82,9 +82,7 @@ func TestProjectPluginMenuCapturesContribution(t *testing.T) {
 		}
 		const enabled = `[{"id":"open","visible":true,"enabled":true}]`
 		mount(enabled)
-		tt := ui.NewTester(root.App.View, 1240, 900)
-		tt.SetLocale("en")
-		tt.SetScale(0.125)
+		tt := mountRuntimeTest(t, root.App.View, 1240, 900, 0.125, "en", ui.TesterOptions{})
 		tt.Frame()
 		open(tt)
 		current := mount(enabled)
@@ -178,9 +176,7 @@ export default class extends View {
 			root.pluginViewsFrame(view)
 		}
 		root.App.Hooks.AfterFrame = root.pluginViewsAfterFrame
-		tt := ui.NewTester(root.App.View, 1240, 900)
-		tt.SetLocale("en")
-		tt.SetScale(0.125)
+		tt := mountRuntimeTest(t, root.App.View, 1240, 900, 0.125, "en", ui.TesterOptions{})
 		wait := func(label string, ready func() bool) {
 			t.Helper()
 			for range 8 {
@@ -210,6 +206,7 @@ export default class extends View {
 		}
 		wait("menu invokes action", func() bool { return len(calls) == 1 && calls[0] == "menu" })
 		root.App.OpenProject(project, shell.ProjectActions{Controls: func(view *ui.Context) { root.renderProjectControls(view, project, "") }})
+		notifyWindow(root.App)
 		tt.Frame()
 		if err := tt.Click("Project tools toolbar"); err != nil {
 			t.Fatal(err)

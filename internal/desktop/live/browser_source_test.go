@@ -136,17 +136,14 @@ func TestBrowserConversationLinkOrdinarySessionDraftAndExternalFallback(t *testi
 		)
 
 		var step func(*ui.Context)
-		tester := ui.NewTester(func(c *ui.Context) {
+		tester, tick := previewActions(t, func(c *ui.Context) {
 			if step != nil {
 				fn := step
 				step = nil
 				fn(c)
 			}
-		}, 480, 320)
-		run := func(fn func(*ui.Context)) {
-			step = fn
-			tester.Frame()
-		}
+		}, nil)
+		run := func(fn func(*ui.Context)) { step = fn; tick() }
 
 		// Ordinary session link binds explicit owner synchronously before queued navigation.
 		var sessionTabID string
@@ -266,20 +263,18 @@ func TestBrowserConversationLinkMountedScopedSourceAndStaleAsyncGuard(t *testing
 
 		var step func(*ui.Context)
 		var onButton func(*ui.Context)
-		tester := ui.NewTester(func(c *ui.Context) {
+		tester, tick := previewActions(t, func(c *ui.Context) {
 			if step != nil {
 				fn := step
 				step = nil
 				fn(c)
 			}
-			if onButton != nil && ui.Button(c, "cmd-link").Clicked() {
+		}, func(c *ui.Context) {
+			if onButton != nil {
 				onButton(c)
 			}
-		}, 480, 320)
-		run := func(fn func(*ui.Context)) {
-			step = fn
-			tester.Frame()
-		}
+		})
+		run := func(fn func(*ui.Context)) { step = fn; tick() }
 
 		const mountedURL = "https://mounted-peer.invalid/"
 		var tabID string
@@ -358,7 +353,7 @@ func TestBrowserConversationLinkMountedScopedSourceAndStaleAsyncGuard(t *testing
 			r.routeChatLink(c, peerSession.String(), deadCmdURL, peer, "", source)
 		}
 		tester.Frame()
-		if err := tester.ClickWith(ui.Cmd|ui.Ctrl, "cmd-link"); err != nil {
+		if err := clickBrowserLink(tester); err != nil {
 			t.Fatal(err)
 		}
 		tester.Frame()
@@ -596,17 +591,14 @@ func TestBrowserPickBindsExactScopedSourceAndGuardsReadOnly(t *testing.T) {
 		element := &browserElement{URL: "https://picked.invalid/", Title: "Picked", Selector: "#btn", Tag: "button", Text: "Save"}
 
 		var step func(*ui.Context)
-		tester := ui.NewTester(func(c *ui.Context) {
+		_, tick := previewActions(t, func(c *ui.Context) {
 			if step != nil {
 				fn := step
 				step = nil
 				fn(c)
 			}
-		}, 480, 320)
-		run := func(fn func(*ui.Context)) {
-			step = fn
-			tester.Frame()
-		}
+		}, nil)
+		run := func(fn func(*ui.Context)) { step = fn; tick() }
 
 		// Live writable scoped source attaches to mountedTarget's composer, not Sidebar.Selected.
 		run(func(c *ui.Context) {
