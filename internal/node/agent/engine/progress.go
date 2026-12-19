@@ -11,15 +11,46 @@ import (
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
+const planReceiptKey = "sailry.plan_recorded"
+
 func updatePlanTool() Tool {
-	return jsonTool(operations.UpdatePlanTool, "Record a full ordered plan snapshot for substantial multi-step work, including unchanged steps; skip for simple or small changes. Batch with independent real tool calls in the same turn; do not use a standalone call to create a plan. Update the plan alongside tool calls whenever a phase completes, and before your final reply settle any open plan (marking verified steps completed and unrun or dropped steps pending or skipped rather than leaving them in_progress); a standalone call is allowed to close an existing plan after reading the final verification result when no other tool calls remain. Parallel steps may all be in_progress. Mark a step completed only after the work and required checks are verified. A matching successful result confirms that the snapshot was recorded. This tool does not execute or approve work or replace an assistant progress update.", operations.UpdatePlanSchema(), true, true,
+	// The schema already specifies full snapshots, phase updates and final closure.
+	return jsonTool(operations.UpdatePlanTool, "For substantial multi-step work only. Create plans with independent tool calls, never alone. Parallel steps may be in_progress. Verify work and required checks before marking steps completed. A matching success confirms recording, not approval or execution. Report progress too.", operations.UpdatePlanSchema(), true, true,
 		func(_ context.Context, call canonical.ToolRequest) ToolResult {
 			var progress protocol.ConversationProgress
 			if err := json.Unmarshal(call.Arguments, &progress); err != nil || !store.ValidAgentProgress(progress) {
 				return invalidTool("invalid task progress")
 			}
-			return ToolResult{Value: map[string]protocol.ConversationProgress{"progress": progress}}
+			return ToolResult{
+				Value: map[string]protocol.ConversationProgress{"progress": progress},
+				Meta:  &map[string]json.RawMessage{planReceiptKey: json.RawMessage(`true`)},
+			}
 		})
+}
+
+// The call already carries the full snapshot. Keep the verified plan in
+// turn context, and acknowledge it once instead of echoing it a third time.
+// Only touch detached model copies of new receipts: replay of earlier calls
+// must keep its original prefix, and the store still needs the full result.
+func projectPlanReceipts(records []canonical.Record) {
+	for i := range records {
+		if records[i].Provenance.Author != "tool" {
+			continue
+		}
+		m := records[i].Message()
+		if m == nil || m.Role != canonical.User {
+			continue
+		}
+		for _, block := range m.Content {
+			res, ok := block.Data.(*canonical.ToolResponse)
+			if !ok || res == nil || res.Meta == nil || !operations.IsUpdatePlanTool(res.Name) ||
+				res.Status != canonical.ToolSuccess || res.Format != canonical.JSON ||
+				string((*res.Meta)[planReceiptKey]) != "true" || len(res.Attachments) != 0 || len(res.Result.Assets) != 0 {
+				continue
+			}
+			res.Result.Value = json.RawMessage(`{"recorded":true}`)
+		}
+	}
 }
 
 const stalePlanReminderInterval = 5

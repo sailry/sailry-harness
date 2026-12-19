@@ -932,15 +932,25 @@ observed and billed as compaction requests; Messages usage sums the reported
 
 The active history holds stored tool payloads and asset references. A request
 hydrates eligible tool results after selecting its visible, answered history.
-Hidden history is filtered before materialization. In ordinary main requests,
-older tool pages can be shortened at answered batch boundaries. The tool
-output budget varies from 96 KiB to 1.5 MiB with the model window recorded
-for that batch. The first answered batch of a later turn can fold prior work
-at 256 KiB or the smaller window's budget. High observed input can also
-trigger folding. With
-exact output recovery available, eligible older tool results use a short receipt
-with the original call and revision. File and history pages retain pagination
-facts. Successful command receipts retain the exit status and stream references.
+Hidden history is filtered before materialization. For windows above 256K
+tokens with automatic compaction enabled, a successful first attempt with
+consistent measured usage and valuable cache reads can defer bulk tool
+folding to the context checkpoint. The same captured model and policy set
+the threshold for the main loop. An in-place summary can reuse the prior
+prefix. Only after a successful checkpoint do eligible older results in its
+retained tail become receipts; the newest exchange stays readable. No extra
+summary request is scheduled. A 4 MiB admission backstop, explicit folds and
+context overflow recovery remain independent safeguards.
+
+If compaction is disabled or paused, usage is missing, or cache reads are
+not valuable, the ordinary policy still applies. Its tool output budget ranges
+from 96 to 512 KiB, with a bounded 1 MiB reserve for qualifying hot segments.
+Under either extended policy, starting at 256 KiB of prior admitted work,
+eligible new previews use 4–8 KiB per call without discounting the admission
+charge. The originating reply records the decision; replay never grants it
+retroactively. With exact output recovery available, eligible older tool
+results use a short receipt with the original call and revision. File and
+history pages retain pagination facts. Successful command receipts retain the exit status and stream references.
 After a checkpoint, new batches can also shorten the retained history tail.
 The latest batch, errors and media keep their normal projection. A session
 overview returns bounded intent and reply excerpts with evidence locations;
@@ -961,7 +971,19 @@ input prefix, added, removed and reordered input items by wire category, and
 changes to instructions, tools and cache settings. Sizes count serialized JSON
 value bytes. Temporary keyed digests support the comparison. A completed turn
 can hand off its last measured attempt to the next turn in the same session
-using a bounded, process-local cache. Upstream cached tokens are reported separately.
+using a bounded in-memory history. On clean shutdown, the Node can leave an
+authenticated, encrypted handoff for up to 16 sessions (4 MiB total) in the
+exclusively owned profile. The encryption key is derived separately for each
+profile identity and path. Only comparison keys, keyed digests, item kinds and
+sizes, scope and attempt identifiers, timing and usage facts are retained, never
+request bodies, raw headers, credentials or turn state. Startup consumes the file
+once. Entries expire 30 minutes after completion, not by a timer while shut down;
+unused restored entries are not saved again. Only the first comparable attempt
+can report `after_restart`, and only when the same session and user scope's
+latest committed, successful HTTP attempt matches. Missing or invalid evidence
+leaves the comparison absent. This diagnostic neither replays a request nor
+changes admission, billing or upstream retention. Upstream cached tokens are
+reported separately.
 Text estimates remain separate from provider-reported tokens. Attempt-relative
 timings distinguish HTTP dispatch after preparation, successful request write,
 response headers and first model content; unavailable transport facts stay absent.

@@ -9,9 +9,13 @@ import (
 	"os"
 	"sync/atomic"
 	"testing"
+	"testing/fstest"
 
+	"github.com/sailry/sailry-harness/internal/node/agent/canonical"
 	"github.com/sailry/sailry-harness/internal/node/agent/feed"
 	"github.com/sailry/sailry-harness/internal/node/agent/model"
+	"github.com/sailry/sailry-harness/internal/node/agent/observation"
+	"github.com/sailry/sailry-harness/internal/node/agent/operations"
 	"github.com/sailry/sailry-harness/internal/node/store"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
@@ -45,6 +49,11 @@ func TestResponsesObservationHandoffAndRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.r.model = model.New
+	f.r.nativeSkills = []operations.NativeSkillPackage{{
+		Package: "fixture", Skills: []protocol.PluginSkill{{Name: "inspect", Description: "Inspect a fixture", Path: "skills/inspect/SKILL.md"}},
+		Tree: fstest.MapFS{"skills/inspect/SKILL.md": {Data: []byte("Fixture instructions")}},
+	}}
+	f.r.responsesCheckpoint = observation.NewResponsesCheckpoint(f.r.profile, [32]byte{1})
 	finished := make(chan struct{})
 	gate, release := context.WithCancel(f.ctx)
 	defer release()
@@ -80,6 +89,17 @@ func TestResponsesObservationHandoffAndRestart(t *testing.T) {
 		t.Fatal("first execution did not settle")
 	}
 	firstObservation := readObservation(first)
+	if skillsEnabled {
+		var found bool
+		for _, c := range firstObservation.Attempts[0].Categories {
+			if c.Kind == protocol.ConversationObservationCategoryKindSkills && c.Characters != nil && *c.Characters > 0 {
+				found = true
+			}
+		}
+		if !found {
+			t.Fatal("the skill catalog was not attributed separately")
+		}
+	}
 	if firstObservation.Attempts[0].ResponsesBoundary != nil {
 		t.Fatal("first attempt has no predecessor")
 	}
@@ -88,7 +108,7 @@ func TestResponsesObservationHandoffAndRestart(t *testing.T) {
 	f.waitRun(second, protocol.ConversationStatusCompleted)
 	secondObservation := readObservation(second)
 	boundary := secondObservation.Attempts[0].ResponsesBoundary
-	if boundary == nil || boundary.PreviousTurn != first || boundary.PreviousRequestID != firstObservation.ID || boundary.PreviousAttempt != 1 || boundary.PreviousCachedInput == nil || *boundary.PreviousCachedInput != 8 {
+	if boundary == nil || boundary.AfterRestart || boundary.PreviousTurn != first || boundary.PreviousRequestID != firstObservation.ID || boundary.PreviousAttempt != 1 || boundary.PreviousCachedInput == nil || *boundary.PreviousCachedInput != 8 {
 		t.Fatalf("persisted cross-turn boundary = %+v", boundary)
 	}
 	var userAdded, assistantAdded bool
@@ -105,17 +125,67 @@ func TestResponsesObservationHandoffAndRestart(t *testing.T) {
 	prior := f.r
 	release()
 	prior.Stop()
-	f.r = New(f.db.Node, f.node, prior.profile, feed.New(f.node), prior.publish, Options{Clock: prior.clock, Model: model.New})
+	prior.SaveResponsesCheckpoint()
+	records := f.state().Records
+	current := protocol.NewTurnID()
+	if got := restartPredecessor(records, current); got == nil || got.ID != secondObservation.ID {
+		t.Fatal("latest record is not the last observed response")
+	}
+	for _, scenario := range []string{"deleted reply", "interrupted", "another turn", "current attempt", "hidden"} {
+		history := append([]canonical.Record(nil), records...)
+		for i := range history {
+			exec := history[i].Metadata.Execution
+			if exec == nil || exec.Observation == nil || exec.Observation.ID != secondObservation.ID {
+				continue
+			}
+			switch scenario {
+			case "deleted reply":
+				history[i].Metadata.Execution = nil
+			case "interrupted":
+				m := *history[i].Message()
+				m.Finish = new(canonical.Interrupted)
+				history[i].Data = &m
+			case "another turn", "current attempt":
+				extra := history[i]
+				extra.Turn = protocol.NewTurnID()
+				if scenario == "current attempt" {
+					extra.Turn = current
+				}
+				history = append(history, extra)
+			case "hidden":
+				history[i].Metadata.Runtime = &canonical.Runtime{AgentVisible: false}
+			}
+			break
+		}
+		if restartPredecessor(history, current) != nil {
+			t.Fatalf("used a stale predecessor: %s", scenario)
+		}
+	}
+	f.r = New(f.db.Node, f.node, prior.profile, feed.New(f.node), prior.publish, Options{Clock: prior.clock, Model: model.New, NativeSkills: prior.nativeSkills, ResponsesCheckpoint: observation.NewResponsesCheckpoint(prior.profile, [32]byte{1})})
 	if err := f.r.Recover(f.ctx); err != nil {
 		t.Fatal(err)
 	}
 	f.start()
 	third := f.submit("Request after restart")
 	f.waitRun(third, protocol.ConversationStatusCompleted)
-	if readObservation(third).Attempts[0].ResponsesBoundary != nil || requests.Load() != 3 {
-		t.Fatal("runtime restart invented a predecessor or replayed a request")
+	if got := readObservation(third).Attempts[0].ResponsesBoundary; got == nil || !got.AfterRestart || got.PreviousTurn != second || got.PreviousRequestID != secondObservation.ID || got.SharedInputItems != got.PreviousInputItems || got.SharedInputItems == 0 || !got.ToolsEqual || !got.CacheOptionsEqual || got.Transport == nil || !got.Transport.RouteEqual || !got.Transport.AffinityEqual || requests.Load() != 3 {
+		t.Fatalf("restart comparison = %+v, requests = %d", got, requests.Load())
 	}
 	if got := readObservation(second).Attempts[0].ResponsesBoundary; got == nil || got.PreviousRequestID != firstObservation.ID {
 		t.Fatal("runtime restart lost the persisted comparison")
+	}
+
+	// Simulate an exit that never reached the clean checkpoint stage.
+	prior = f.r
+	prior.Stop()
+	f.r = New(f.db.Node, f.node, prior.profile, feed.New(f.node), prior.publish, Options{Clock: prior.clock, Model: model.New, NativeSkills: prior.nativeSkills, ResponsesCheckpoint: observation.NewResponsesCheckpoint(prior.profile, [32]byte{1})})
+	if err := f.r.Recover(f.ctx); err != nil {
+		t.Fatal(err)
+	}
+	f.start()
+	fourth := f.submit("No clean handoff")
+	f.waitRun(fourth, protocol.ConversationStatusCompleted)
+	if readObservation(fourth).Attempts[0].ResponsesBoundary != nil || requests.Load() != 4 {
+		t.Fatal("runtime restart invented a predecessor or replayed a request")
 	}
 }

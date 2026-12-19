@@ -5,11 +5,13 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"charm.land/fantasy"
 	"github.com/sailry/sailry-harness/internal/node/agent/canonical"
 	"github.com/sailry/sailry-harness/internal/node/agent/operations"
 	"github.com/sailry/sailry-harness/internal/node/store"
@@ -26,10 +28,49 @@ func TestNativePlanDescribesOptionalVerifiedClose(t *testing.T) {
 		t.Fatal(err)
 	}
 	const closeRule = "before your final reply settle any open plan (marking verified steps completed and unrun or dropped steps pending or skipped rather than leaving them in_progress); a standalone call is allowed to close an existing plan after reading the final verification result when no other tool calls remain."
-	for _, description := range []string{tool.Definition.Description, schema.Description} {
-		if !strings.Contains(description, closeRule) {
-			t.Errorf("missing plan close guidance: %q", description)
+	// The native tool is used by both parents and children. The rule must
+	// survive without parent instructions, but only once per declaration.
+	if strings.Count(schema.Description, closeRule) != 1 || strings.Contains(tool.Definition.Description, "standalone call") {
+		t.Fatal("missing or duplicated plan close guidance")
+	}
+	for _, rule := range []string{"full ordered snapshot, including unchanged steps", "alongside tool calls whenever a phase completes"} {
+		if !strings.Contains(schema.Description, rule) || strings.Contains(tool.Definition.Description, rule) {
+			t.Errorf("missing or duplicated schema guidance: %s", rule)
 		}
+	}
+	for _, rule := range []string{
+		"substantial multi-step work only",
+		"Create plans with independent tool calls, never alone",
+		"Parallel steps may be in_progress",
+		"Verify work and required checks before marking steps completed",
+		"confirms recording, not approval or execution",
+		"Report progress too",
+	} {
+		if !strings.Contains(tool.Definition.Description, rule) {
+			t.Errorf("missing plan guidance: %s", rule)
+		}
+	}
+	if string(tool.SchemaJSON) != operations.UpdatePlanSchema() {
+		t.Fatal("changed plan argument contract")
+	}
+}
+
+func assertNativePlanDeclaration(t *testing.T, request fantasy.Call, selected bool) {
+	t.Helper()
+	want := updatePlanTool().Definition
+	count := 0
+	for _, declaration := range request.Tools {
+		if declaration.GetName() != want.Name {
+			continue
+		}
+		count++
+		got, ok := declaration.(fantasy.FunctionTool)
+		if !ok || got.Description != want.Description || !reflect.DeepEqual(got.InputSchema, want.InputSchema) {
+			t.Error("model request changed update_plan description or schema")
+		}
+	}
+	if count > 1 || (count > 0) != selected {
+		t.Errorf("model request has %d update_plan declarations, selected=%t", count, selected)
 	}
 }
 
@@ -91,6 +132,55 @@ func TestNativePlanPersistsOrderedProgressInPlanMode(t *testing.T) {
 	}
 	close(release)
 	f.waitRun(turn, protocol.ConversationStatusCompleted)
+	assertNativePlanDeclaration(t, model.calls[0], true)
+	// Retain the call and verified context, not a third copy in the receipt.
+	if got := pressureToolText(model.calls[1], "current"); got != `{"recorded":true}` {
+		t.Fatalf("expected a recording acknowledgment, got %s", got)
+	}
+	stored := pressureStoredResults(f.state().Records)["current"]
+	if stored == nil || !strings.Contains(string(stored.Result.Value), "Run checks") || stored.Revision == "" {
+		t.Fatal("model projection discarded the stored plan")
+	}
+	t.Logf("plan receipt bytes: %d -> %d", len(stored.Result.Value), len(pressureToolText(model.calls[1], "current")))
+	wire, err := json.Marshal(model.calls[1].Prompt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if copies := strings.Count(string(wire), "Run checks"); copies != 2 {
+		t.Fatalf("same-turn plan copies = %d, want call and one confirmation", copies)
+	}
+}
+
+func TestNativePlanReceiptReplay(t *testing.T) {
+	t.Parallel()
+	call := canonical.ToolRequest{ID: "plan", Name: operations.UpdatePlanTool, Arguments: json.RawMessage(`{"title":null,"steps":[{"description":"Keep this step","state":"in_progress"}]}`)}
+	result := updatePlanTool().Execute(t.Context(), call)
+	block := responseBlock(0, call, result)
+	record := canonical.NewRecord(protocol.NewTurnID(), "message", canonical.NewMessage(canonical.User, block), time.Time{})
+	record.Provenance.Author = "tool"
+	data, err := json.Marshal([]canonical.Record{record})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, test := range []string{"new", "legacy", "failed", "other"} {
+		var records []canonical.Record
+		if err := json.Unmarshal(data, &records); err != nil {
+			t.Fatal(err)
+		}
+		r := records[0].Message().Content[0].Data.(*canonical.ToolResponse)
+		switch test {
+		case "legacy":
+			r.Meta = nil
+		case "failed":
+			r.Status = canonical.ToolErrorStatus
+		case "other":
+			r.Name = "other"
+		}
+		projectPlanReceipts(records)
+		if (string(r.Result.Value) == `{"recorded":true}`) != (test == "new") {
+			t.Errorf("unexpected plan projection for %s", test)
+		}
+	}
 }
 
 func TestChildRestoresCompactedPlanOnlyWithItsPlanTool(t *testing.T) {
@@ -132,6 +222,7 @@ func TestChildRestoresCompactedPlanOnlyWithItsPlanTool(t *testing.T) {
 			if err := f.r.infer(x, binding, m, f.state(), childBudget{}); err != nil {
 				t.Fatal(err)
 			}
+			assertNativePlanDeclaration(t, m.calls[0], selected)
 			prompt := promptText(m.calls[0])
 			if !strings.Contains(prompt, "Earlier task work") || strings.Contains(prompt, `<context-section name="plan">`) != selected || strings.Contains(prompt, plan) != selected {
 				t.Fatalf("compacted child plan restoration did not match the captured role: %s", prompt)

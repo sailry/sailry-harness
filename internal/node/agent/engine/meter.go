@@ -63,19 +63,19 @@ func runtimeMeter(x *execution, binding model.Binding, state store.AgentState, n
 	return b.String()
 }
 
-// attachRuntimeMeter appends meter as a standalone trailing user message so
-// every persisted message and its provider KV cache breakpoints remain
-// byte-identical across consecutive model calls.
-func attachRuntimeMeter(call *fantasy.Call, meter string) {
+// Keep the meter separate from persisted content. The Responses adapter can
+// place this trusted, request-only part outside the reusable input window.
+func attachRuntimeMeter(call *fantasy.Call, meter string) string {
 	if call == nil || meter == "" || len(call.Prompt) == 0 {
-		return
+		return ""
 	}
 	last := call.Prompt[len(call.Prompt)-1]
 	if last.Role != fantasy.MessageRoleUser && last.Role != fantasy.MessageRoleTool {
-		return
+		return ""
 	}
 	call.Prompt = append(call.Prompt, fantasy.Message{
 		Role:    fantasy.MessageRoleUser,
 		Content: []fantasy.MessagePart{fantasy.TextPart{Text: meter}},
 	})
+	return meter
 }

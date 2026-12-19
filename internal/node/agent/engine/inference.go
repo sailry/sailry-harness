@@ -20,6 +20,44 @@ import (
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
+// A completed turn ends with a hidden timing record, not a model attempt.
+// Never search past another turn or an unmeasured or interrupted reply.
+func restartPredecessor(records []canonical.Record, current protocol.TurnID) *protocol.ConversationObservationRequest {
+	var prior protocol.TurnID
+	for i := len(records) - 1; i >= 0; i-- {
+		rec := &records[i]
+		exec := rec.Metadata.Execution
+		if rec.Turn == (protocol.TurnID{}) || rec.Kind == "compaction" {
+			return nil
+		}
+		if rec.Turn == current && prior == (protocol.TurnID{}) && exec == nil {
+			if m := rec.Message(); m != nil && m.Role == canonical.Assistant {
+				return nil
+			}
+			continue
+		}
+		if prior == (protocol.TurnID{}) {
+			prior = rec.Turn
+		}
+		if rec.Turn != prior || prior == current || rec.Metadata.Input != nil {
+			return nil
+		}
+		if exec != nil && exec.Phases != nil && exec.Observation == nil && rec.Provenance.Author == "system" {
+			continue
+		}
+		m := rec.Message()
+		if exec == nil && (m == nil || m.Role != canonical.Assistant) {
+			continue
+		}
+		if exec == nil || exec.Observation == nil || exec.Observation.Turn != prior || exec.Retry != nil ||
+			m == nil || m.Role != canonical.Assistant || m.Error != nil || m.Finish == nil || !completedUsageRecord(*rec, m) {
+			return nil
+		}
+		return exec.Observation
+	}
+	return nil
+}
+
 type streamOutput struct {
 	sources   canonical.Sources
 	record    canonical.Record
@@ -97,6 +135,9 @@ func (r *Runtime) infer(x *execution, captured model.Binding, languageModel fant
 			x.renewedSecret = *binding.Secret
 		}
 		languageModel = x.renewedModel
+	}
+	if trace := observation.ResponsesTraceFrom(x.ctx); x.modelSteps == 1 && trace.RestartPending() {
+		trace.ConfirmRestart(restartPredecessor(state.Records, x.inv.Run.Turn), r.clock.Now())
 	}
 	finalHandoff := budget.handoff()
 	hasTools := capturedModel(binding).Tools && !finalHandoff
@@ -246,10 +287,10 @@ func (r *Runtime) infer(x *execution, captured model.Binding, languageModel fant
 		return err
 	}
 	attachModelContext(&call, x.modelContext)
-	if hasTools && !finalHandoff && request.Persistent != model.PersistentResponses {
-		attachRuntimeMeter(&call, runtimeMeter(x, binding, state, r.clock.Now()))
-	}
 	inventory := &observation.Inventory{System: system}
+	if hasTools && !finalHandoff && request.Persistent != model.PersistentResponses {
+		inventory.RuntimeMeter = attachRuntimeMeter(&call, runtimeMeter(x, binding, state, r.clock.Now()))
+	}
 	for _, part := range prompt.SystemParts(instruction, state.Context)[1:] {
 		inventory.Sources = append(inventory.Sources, observation.Source{Kind: protocol.ConversationObservationCategoryKindInjected, Text: part})
 	}
@@ -261,7 +302,13 @@ func (r *Runtime) infer(x *execution, captured model.Binding, languageModel fant
 					parts = append(parts, text.Text)
 				}
 			}
-			inventory.Contexts = append(inventory.Contexts, observation.PersistedContext(strings.Join(parts, ""), nil))
+			// Attribute only the catalog emitted in this runtime section. A
+			// historical catalog that no longer matches remains injected text.
+			var catalog []string
+			if skills != "" && runtime.Notes != nil && runtime.Notes.Context != nil && runtime.Notes.Context.Parts["skills"] != "" {
+				catalog = []string{skills}
+			}
+			inventory.Contexts = append(inventory.Contexts, observation.PersistedContext(strings.Join(parts, ""), catalog))
 		}
 	}
 	if call.ProviderOptions == nil {
@@ -470,6 +517,18 @@ func (r *Runtime) infer(x *execution, captured model.Binding, languageModel fant
 		billing = billing[:len(billing)-1]
 		message.Usage = last.Message().Usage
 		out.record.Metadata.Execution = last.Metadata.Execution
+		if execution := out.record.Metadata.Execution; execution != nil && mainContextWindow(out.record) > mediumContextWindowThreshold {
+			for _, block := range message.Content {
+				if block.Kind == "tool_request" {
+					execution.CostAwareAdmission = true
+					execution.ColdPreviewBytes = coldPreviewBytes(out.record, &message)
+					execution.HotPrefixReserve = hotPrefixReserve(out.record, &message)
+					execution.FoldAtCompaction = deferToolFold(binding, x.inv.Compaction, state.Records, out.record)
+					execution.PreservePaidSegment = preservePaidSegment(state.Records, out.record)
+					break
+				}
+			}
+		}
 	}
 	if finalHandoff && err == nil && !steered && x.ctx.Err() == nil {
 		if keepReply {
@@ -886,6 +945,7 @@ func (r *Runtime) mainRequest(x *execution, binding model.Binding, state store.A
 		projectContextPressure(projected, state.Records, tools)
 	}
 	projected = x.output.Project(projected)
+	projectPlanReceipts(projected)
 	hydrated, attachmentAssets, err := r.hydrateAttachments(x, projected)
 	if err != nil {
 		return model.Request{}, err

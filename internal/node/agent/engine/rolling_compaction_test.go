@@ -10,6 +10,7 @@ import (
 	"github.com/sailry/sailry-harness/internal/node/agent/canonical"
 	"github.com/sailry/sailry-harness/internal/node/agent/model"
 	"github.com/sailry/sailry-harness/internal/node/store"
+	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
 func compactionOverflow(t *testing.T, f *engineFixture, x *execution) store.AgentState {
@@ -43,21 +44,26 @@ func TestRollingCompactionPreservesTailAcrossUpdatesAndFailure(t *testing.T) {
 		response(text(`{"user_intent":["unfinished`), finish()),
 	}}
 	f, x, binding, _ := compactionFixture(t, modelScript)
-	compactionPrefix(t, f, x)
 	message := func(role canonical.Role, blocks ...canonical.Block) canonical.Record {
 		return canonical.NewRecord(x.inv.Run.Turn, "message", canonical.NewMessage(role, blocks...), f.r.clock.Now())
 	}
 	pair := func(id, evidence string) []canonical.Record {
-		call := canonical.ToolRequest{ID: id, Name: "read_file", Arguments: json.RawMessage(`{"path":"fixture.go"}`)}
+		call := canonical.ToolRequest{ID: id, Name: "read_file", Arguments: json.RawMessage(`{"path":"` + id + `.go"}`)}
 		return []canonical.Record{
 			message(canonical.Assistant, canonical.Block{Kind: "tool_request", Data: &call}),
 			message(canonical.User, responseBlock(0, call, ToolResult{Value: evidence})),
 		}
 	}
+	archived := pair("archived-read", "Archived evidence")
+	original := archived[1].Message().Content[0].Data.(*canonical.ToolResponse)
+	if err := f.r.save(f.ctx, f.session.ID, archived...); err != nil {
+		t.Fatal(err)
+	}
+	compactionPrefix(t, f, x)
 	if err := f.r.save(f.ctx, f.session.ID, pair("first-read", "First retained evidence")...); err != nil {
 		t.Fatal(err)
 	}
-	check := func(before store.AgentState, tail []canonical.Record, manual bool) canonical.Record {
+	check := func(before store.AgentState, tail []canonical.Record, manual bool, handoff, id, evidence string) canonical.Record {
 		t.Helper()
 		original, _ := json.Marshal(before.Records)
 		if err := f.r.compact(x, binding, model.Route{}, before, manual); err != nil {
@@ -72,6 +78,31 @@ func TestRollingCompactionPreservesTailAcrossUpdatesAndFailure(t *testing.T) {
 		if len(projected) != len(tail)+1 || projected[0].ID != summary.ID || !reflect.DeepEqual(projected[1:], tail) || !reflect.DeepEqual(model.Answered(projected), projected) {
 			t.Fatal("rolling projection lost summary order, original tail or a complete tool exchange")
 		}
+		request, err := f.r.mainRequest(x, binding, after, "Continue the task", true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		call, err := model.BuildVisibleProjectedCall(binding, request)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var pairs []string
+		for _, message := range call.Prompt {
+			for _, part := range message.Content {
+				switch value := part.(type) {
+				case fantasy.ToolCallPart:
+					pairs = append(pairs, "call:"+value.ToolCallID)
+				case fantasy.ToolResultPart:
+					pairs = append(pairs, "result:"+value.ToolCallID)
+				}
+			}
+		}
+		body := promptText(call)
+		if !reflect.DeepEqual(pairs, []string{"call:" + id, "result:" + id}) ||
+			strings.Count(body, handoff) != 1 || !strings.Contains(body, evidence) ||
+			strings.Contains(body, "Archived evidence") || id != "first-read" && strings.Contains(body, "First retained evidence") {
+			t.Fatalf("main request after %q lost the handoff or replayed the wrong tool history: %v", handoff, pairs)
+		}
 		unchanged, _ := json.Marshal(after.Records[:len(before.Records)])
 		if string(original) != string(unchanged) {
 			t.Fatal("rolling compaction rewrote canonical history")
@@ -80,7 +111,10 @@ func TestRollingCompactionPreservesTailAcrossUpdatesAndFailure(t *testing.T) {
 	}
 	firstState := f.state()
 	firstTail := firstState.Records[len(firstState.Records)-3:]
-	first := check(firstState, firstTail, false)
+	first := check(firstState, firstTail, false, "First rolling state", "first-read", "First retained evidence")
+	if body := promptText(modelScript.calls[0]); !strings.Contains(body, "archived-read.go") || !strings.Contains(body, "Archived evidence") {
+		t.Fatal("first summary did not see the exchange it covered")
+	}
 	beforeSkip := f.state()
 	if err := f.r.compact(x, binding, model.Route{}, beforeSkip, false); err != nil || modelScript.count() != 1 || len(f.state().Records) != len(beforeSkip.Records) {
 		t.Fatal("unchanged retained tail caused another summary request")
@@ -93,7 +127,7 @@ func TestRollingCompactionPreservesTailAcrossUpdatesAndFailure(t *testing.T) {
 	}
 	secondState := f.state()
 	secondTail = secondState.Records[len(secondState.Records)-3:]
-	second := check(secondState, secondTail, true)
+	second := check(secondState, secondTail, true, "Second rolling state", "second-read", "Newest retained evidence")
 	if first.ID == second.ID || first.Data.(*canonical.Compaction).Boundary == second.Data.(*canonical.Compaction).Boundary {
 		t.Fatal("the next rolling summary did not advance coverage")
 	}
@@ -102,9 +136,22 @@ func TestRollingCompactionPreservesTailAcrossUpdatesAndFailure(t *testing.T) {
 			t.Fatal("the old summary remained beside the updated summary")
 		}
 	}
-	system := modelScript.calls[1].Prompt[0].Content[0].(fantasy.TextPart).Text
-	if strings.Count(system, "First rolling state") != 1 || !strings.Contains(system, "First retained evidence") || strings.Contains(system, "Newest retained evidence") {
+	system := promptText(modelScript.calls[1])
+	if strings.Contains(system, "archived-read") || strings.Contains(system, "Archived evidence") {
+		t.Fatal("second summary replayed an exchange already covered by the first checkpoint")
+	}
+	if strings.Count(system, "First rolling state") != 1 || strings.Count(system, "First retained evidence") != 1 || strings.Contains(system, "Newest retained evidence") {
 		t.Fatal("the next summary did not absorb the earlier handoff and newly covered evidence exactly once")
+	}
+	read := findTool(f.r.builtins(x), "read_tool_output")
+	if read == nil {
+		t.Fatal("read_tool_output unavailable after compaction")
+	}
+	args := json.RawMessage(`{"output":{"call":"archived-read","revision":"` + original.Revision + `"}}`)
+	result := read.Execute(f.ctx, canonical.ToolRequest{ID: "readback", Name: "read_tool_output", Arguments: args})
+	page, ok := result.Value.(protocol.ToolOutputOutputPage)
+	if !ok || page.Text != string(original.Result.Value) || page.NextOffset != nil {
+		t.Fatalf("original output unavailable after two checkpoints: %+v", result)
 	}
 	more := message(canonical.Assistant, canonical.Text(0, strings.Repeat("Further completed evidence to summarize. ", 1800)))
 	last := message(canonical.User, canonical.Text(0, "Keep this pending task"))
