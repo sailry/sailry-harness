@@ -1,0 +1,10 @@
+host_update_check_all: Buscar actualizaciones en todos los hosts
+host_update_waiting: Esperando a que el host esté inactivo
+host_update_cancel_wait: Cancelar espera
+host_update_when_idle: Actualizar cuando esté inactivo
+host_update_confirm: El servicio del host se reiniciará durante la actualización y la conexión se interrumpirá brevemente
+host_update_confirm_busy: El host está ocupado. Cuando finalicen las tareas y los terminales, el servicio se actualizará y reiniciará automáticamente. La conexión se interrumpirá brevemente
+host_update_unsupported: Este host no puede actualizarse por sí solo. Actualízalo primero en el propio host
+host_update_verify_failed: No se pudo verificar la versión de destino tras la reconexión. Vuelve a comprobarla
+host_update_activity_unknown: No se puede determinar si el host está inactivo. Inténtalo más tarde
+host_update_target_changed: La versión de destino ha cambiado. Vuelve a confirmar

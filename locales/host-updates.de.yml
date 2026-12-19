@@ -1,0 +1,10 @@
+host_update_check_all: Alle Hosts auf Updates prüfen
+host_update_waiting: Warten, bis der Host im Leerlauf ist
+host_update_cancel_wait: Warten abbrechen
+host_update_when_idle: Im Leerlauf aktualisieren
+host_update_confirm: Beim Update wird der Hostdienst neu gestartet und die Verbindung kurz unterbrochen
+host_update_confirm_busy: Der Host ist beschäftigt. Sobald Aufgaben und Terminals beendet sind, wird der Dienst automatisch aktualisiert und neu gestartet. Die Verbindung wird kurz unterbrochen
+host_update_unsupported: Dieser Host kann sich nicht selbst aktualisieren. Führen Sie das Upgrade zuerst direkt auf dem Host durch
+host_update_verify_failed: Die Zielversion konnte nach dem Wiederverbinden nicht bestätigt werden. Bitte erneut prüfen
+host_update_activity_unknown: Es ist unklar, ob der Host im Leerlauf ist. Bitte später erneut versuchen
+host_update_target_changed: Die Zielversion hat sich geändert. Bitte erneut bestätigen

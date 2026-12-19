@@ -1,0 +1,5 @@
+creative_destination: Link output canvas
+creative_destination_canvas: Canvas root
+creative_destination_clear: Unlink canvas
+creative_destination_empty: Create a canvas in Creative Space first.
+creative_destination_hint: Choose a destination for this conversation’s outputs.

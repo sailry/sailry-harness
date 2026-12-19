@@ -106,6 +106,9 @@ settings_delete: 刪除
 provider_auth_oauth: OAuth
 provider_auth_key: API 金鑰
 provider_auth_plugin: 外掛
+settings_filter_all: 全部
+settings_filter_enabled: 啟用
+settings_filter_disabled: 停用
 plugins_installed: 已安裝外掛
 plugins_enabled: 啟用外掛
 plugins_configure: 設定
@@ -381,6 +384,10 @@ project_clone: 克隆
 project_editor_preview: 專案示例，不修改檔案
 project_name_placeholder: 輸入名稱
 project_path_placeholder: 選擇目錄
+project_path_drop: 點擊選擇或拖入資料夾
+project_path_release: 放開以選擇資料夾
+project_path_change: 更換資料夾
+project_path_invalid_drop: 請拖入一個本機資料夾
 project_repository_placeholder: https://github.com/org/repository.git
 project_branch_placeholder: 預設分支
 directory_title: 選擇目錄
@@ -1018,7 +1025,7 @@ shortcut_reset: 恢復預設
 shortcut_selection: 使用選取文字
 shortcut_unavailable: 快捷鍵不可用
 shortcut_reserved: '%{app} now uses this key. Choose another'
-shortcut_pane_split: New conversation beside
+shortcut_pane_split: Split pane in a direction
 shortcut_pane_tab: New conversation tab
 shortcut_pane_enlarge: Enlarge conversation
 shortcut_zoom_in: Zoom in
@@ -1277,6 +1284,7 @@ onboarding_description: 連接一個模型即可開始
 workspace_host_status: 未連線 · UI 預覽
 local_host_detail: macOS · aarch64 · 示例
 remote_host_detail: Linux · x86_64 · 示例
+host_alias_hint: 留空以恢復主機原名
 host_update: 更新主機
 workspace_worktrees: 工作樹
 workspace_sessions: 會話
@@ -1662,8 +1670,23 @@ host_network_load_failed: 無法載入網路設定
 host_network_saved: 網路已切換
 host_network_unavailable: 網路設定無法使用
 host_network_unknown: 無法確認網路是否已切換
+creative_destination: 關聯輸出畫布
+creative_destination_canvas: 畫布根區域
+creative_destination_clear: 解除畫布關聯
+creative_destination_empty: 請先在創作空間新增畫布
+creative_destination_hint: 選擇本次對話產物的放置位置
 host_update_local_artifacts: 使用本機建置的主機程式，套用時進行驗證
 host_update_restart: 此 Host 將重新啟動，執行中的任務將停止
+host_update_check_all: 檢查所有執行端更新
+host_update_waiting: 等候執行端閒置
+host_update_cancel_wait: 取消等候
+host_update_when_idle: 閒置後更新
+host_update_confirm: 更新時執行端服務將重新啟動，連線會短暫中斷
+host_update_confirm_busy: 執行端忙碌中。工作和終端機結束後將自動更新並重新啟動服務，連線會短暫中斷
+host_update_unsupported: 目前的執行端不支援自動更新，請先在主機上升級
+host_update_verify_failed: 重新連線後無法確認目標版本，請重新檢查
+host_update_activity_unknown: 無法確認執行端是否閒置，請稍後再試
+host_update_target_changed: 目標版本已變更，請重新確認
 host_updated: Host 已更新
 pairing_failed: 配對失敗，請檢查配對碼或網路後重試
 pairing_invalid_endpoint: 請輸入有效的 HTTPS 配對服務 URL
@@ -2134,6 +2157,7 @@ meter_request_time: 請求耗時
 meter_output_speed: 生成速度
 meter_cache_hit: 快取命中
 meter_cache_read: 快取讀取
+composer_cache_hit: 命中率
 meter_input_note: 累計輸入包含快取讀取
 meter_output_note: 累計輸出包含推理 token
 meter_headers_note: 從請求開始到 API 回應，不代表網路往返時間
@@ -2211,6 +2235,8 @@ browser_extension_ready: 請在擴充功能管理頁啟用開發人員模式，�
 browser_extension_partial: 已開啟資料夾，%{browser} 的本機連線註冊失敗
 browser_extension_failed: 無法開啟擴充功能資料夾，請檢查目錄與檔案權限
 browser_extension_registration_failed: 已開啟擴充功能資料夾，但 Chrome 和 Edge 本機連線註冊失敗
+browser_edge_registration_failed: 無法為 Edge 註冊本機連線
+browser_edge_store_failed: 無法開啟 Edge 擴充功能商店
 browser_chrome_empty: 此檔案沒有網站 Cookie
 browser_chrome_key_denied: 無法讀取 Chrome 金鑰，請檢查鑰匙串授權
 browser_chrome_cipher: 無法解密此 Cookie

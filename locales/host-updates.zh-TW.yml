@@ -1,0 +1,10 @@
+host_update_check_all: 檢查所有執行端更新
+host_update_waiting: 等候執行端閒置
+host_update_cancel_wait: 取消等候
+host_update_when_idle: 閒置後更新
+host_update_confirm: 更新時執行端服務將重新啟動，連線會短暫中斷
+host_update_confirm_busy: 執行端忙碌中。工作和終端機結束後將自動更新並重新啟動服務，連線會短暫中斷
+host_update_unsupported: 目前的執行端不支援自動更新，請先在主機上升級
+host_update_verify_failed: 重新連線後無法確認目標版本，請重新檢查
+host_update_activity_unknown: 無法確認執行端是否閒置，請稍後再試
+host_update_target_changed: 目標版本已變更，請重新確認

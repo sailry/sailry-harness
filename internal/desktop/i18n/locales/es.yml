@@ -106,6 +106,9 @@ settings_delete: Eliminar
 provider_auth_oauth: OAuth
 provider_auth_key: Clave de API
 provider_auth_plugin: Plugin
+settings_filter_all: Todos
+settings_filter_enabled: Activos
+settings_filter_disabled: Inactivos
 plugins_installed: Plugins instalados
 plugins_enabled: Habilitar el plugin
 plugins_configure: Configurar
@@ -381,6 +384,10 @@ project_clone: Clonar
 project_editor_preview: Vista previa del proyecto; no se cambian los archivos
 project_name_placeholder: Ingrese un nombre
 project_path_placeholder: Seleccione el directorio
+project_path_drop: Haz clic para elegir una carpeta o arrástrala aquí
+project_path_release: Suelta la carpeta para seleccionarla
+project_path_change: Cambiar carpeta
+project_path_invalid_drop: Arrastra una sola carpeta local
 project_repository_placeholder: https://github.com/org/repository.git
 project_branch_placeholder: Rama por defecto
 directory_title: Seleccione el directorio
@@ -1018,7 +1025,7 @@ shortcut_reset: Restablecer a la configuración predeterminada
 shortcut_selection: Usar texto seleccionado
 shortcut_unavailable: Atajo no disponible
 shortcut_reserved: '%{app} now uses this key. Choose another'
-shortcut_pane_split: New conversation beside
+shortcut_pane_split: Split pane in a direction
 shortcut_pane_tab: New conversation tab
 shortcut_pane_enlarge: Enlarge conversation
 shortcut_zoom_in: Zoom in
@@ -1277,6 +1284,7 @@ onboarding_description: Conecta un modelo para empezar
 workspace_host_status: Desconectado · Vista previa de interfaz de usuario
 local_host_detail: macOS · aarch64 · Vista previa
 remote_host_detail: Linux · x86_64
+host_alias_hint: Déjalo en blanco para usar el nombre original del host
 host_update: Actualizar el host
 workspace_worktrees: Árboles de trabajo
 workspace_sessions: Sesiones
@@ -1662,8 +1670,23 @@ host_network_load_failed: No se pudo cargar la configuración de red
 host_network_saved: Red cambiada
 host_network_unavailable: La configuración de red no está disponible
 host_network_unknown: No se pudo confirmar el cambio de red
+creative_destination: Vincular lienzo de salida
+creative_destination_canvas: Raíz del lienzo
+creative_destination_clear: Desvincular lienzo
+creative_destination_empty: Primero crea un lienzo en el espacio creativo.
+creative_destination_hint: Elige dónde colocar los resultados de esta conversación.
 host_update_local_artifacts: Usa artefactos del host compilados localmente; se verifican al aplicar
 host_update_restart: Host se reiniciará; las tareas en curso se detendrán
+host_update_check_all: Buscar actualizaciones en todos los hosts
+host_update_waiting: Esperando a que el host esté inactivo
+host_update_cancel_wait: Cancelar espera
+host_update_when_idle: Actualizar cuando esté inactivo
+host_update_confirm: El servicio del host se reiniciará durante la actualización y la conexión se interrumpirá brevemente
+host_update_confirm_busy: El host está ocupado. Cuando finalicen las tareas y los terminales, el servicio se actualizará y reiniciará automáticamente. La conexión se interrumpirá brevemente
+host_update_unsupported: Este host no puede actualizarse por sí solo. Actualízalo primero en el propio host
+host_update_verify_failed: No se pudo verificar la versión de destino tras la reconexión. Vuelve a comprobarla
+host_update_activity_unknown: No se puede determinar si el host está inactivo. Inténtalo más tarde
+host_update_target_changed: La versión de destino ha cambiado. Vuelve a confirmar
 host_updated: Host actualizado
 pairing_failed: El emparejamiento falló; comprueba el código o la red e inténtalo de nuevo
 pairing_invalid_endpoint: Ingrese una URL de servicio de emparejamiento HTTPS válida
@@ -2134,6 +2157,7 @@ meter_request_time: Tiempo de solicitud
 meter_output_speed: Velocidad de generación
 meter_cache_hit: Aciertos de caché
 meter_cache_read: Lectura de caché
+composer_cache_hit: Caché hit rate
 meter_input_note: La entrada incluye lecturas de caché
 meter_output_note: La salida incluye tokens de razonamiento
 meter_headers_note: Desde la solicitud hasta la respuesta API; no es RTT de red
@@ -2211,6 +2235,8 @@ browser_extension_ready: Activa el modo de desarrollador en Extensiones y carga 
 browser_extension_partial: Carpeta abierta. No se pudo registrar el host local para %{browser}
 browser_extension_failed: No se pudo abrir la carpeta de la extensión. Revisa los permisos.
 browser_extension_registration_failed: Carpeta abierta. Error al registrar el host local para Chrome y Edge.
+browser_edge_registration_failed: No se pudo registrar el host local para Edge
+browser_edge_store_failed: No se pudo abrir Complementos de Edge
 browser_chrome_empty: Este perfil no tiene cookies de sitio web
 browser_chrome_key_denied: No se pudo leer la clave de Chrome; comprueba el acceso al llavero
 browser_chrome_cipher: No se pudo descifrar esta cookie

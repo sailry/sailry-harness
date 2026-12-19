@@ -112,6 +112,9 @@ provider_auth_oauth
 provider_auth_key
 provider_auth_plugin
 # Plugins
+settings_filter_all
+settings_filter_enabled
+settings_filter_disabled
 plugins_installed
 plugins_enabled
 plugins_configure
@@ -395,6 +398,10 @@ project_clone
 project_editor_preview
 project_name_placeholder
 project_path_placeholder
+project_path_drop
+project_path_release
+project_path_change
+project_path_invalid_drop
 project_repository_placeholder
 project_branch_placeholder
 directory_title
@@ -1297,6 +1304,7 @@ onboarding_description
 workspace_host_status
 local_host_detail
 remote_host_detail
+host_alias_hint
 host_update
 workspace_worktrees
 workspace_sessions
@@ -1682,8 +1690,23 @@ host_network_load_failed
 host_network_saved
 host_network_unavailable
 host_network_unknown
+creative_destination
+creative_destination_canvas
+creative_destination_clear
+creative_destination_empty
+creative_destination_hint
 host_update_local_artifacts
 host_update_restart
+host_update_check_all
+host_update_waiting
+host_update_cancel_wait
+host_update_when_idle
+host_update_confirm
+host_update_confirm_busy
+host_update_unsupported
+host_update_verify_failed
+host_update_activity_unknown
+host_update_target_changed
 host_updated
 pairing_failed
 pairing_invalid_endpoint
@@ -2155,6 +2178,7 @@ meter_request_time
 meter_output_speed
 meter_cache_hit
 meter_cache_read
+composer_cache_hit
 meter_input_note
 meter_output_note
 meter_headers_note
@@ -2238,6 +2262,8 @@ browser_extension_ready
 browser_extension_partial
 browser_extension_failed
 browser_extension_registration_failed
+browser_edge_registration_failed
+browser_edge_store_failed
 browser_chrome_empty
 browser_chrome_key_denied
 browser_chrome_cipher

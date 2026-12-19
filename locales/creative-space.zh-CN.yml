@@ -1,0 +1,5 @@
+creative_destination: 关联输出画布
+creative_destination_canvas: 画布根区域
+creative_destination_clear: 解除画布关联
+creative_destination_empty: 请先在创作空间新建画布
+creative_destination_hint: 选择本会话产物的放置位置

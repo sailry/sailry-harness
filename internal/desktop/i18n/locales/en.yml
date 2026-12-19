@@ -106,6 +106,9 @@ settings_delete: Delete
 provider_auth_oauth: OAuth
 provider_auth_key: API Key
 provider_auth_plugin: Plugin
+settings_filter_all: All
+settings_filter_enabled: Enabled
+settings_filter_disabled: Disabled
 plugins_installed: Installed plugins
 plugins_enabled: Enable plugin
 plugins_configure: Configure
@@ -381,6 +384,10 @@ project_clone: Clone
 project_editor_preview: Project preview; no files are changed
 project_name_placeholder: Enter a name
 project_path_placeholder: Select directory
+project_path_drop: Click to select or drop a folder here
+project_path_release: Release to select this folder
+project_path_change: Change folder
+project_path_invalid_drop: Drop a single local folder
 project_repository_placeholder: https://github.com/org/repository.git
 project_branch_placeholder: Default branch
 directory_title: Select folder
@@ -1018,7 +1025,7 @@ shortcut_reset: Reset to default
 shortcut_selection: Use selected text
 shortcut_unavailable: Shortcut unavailable
 shortcut_reserved: '%{app} now uses this key. Choose another'
-shortcut_pane_split: New conversation beside
+shortcut_pane_split: Split pane in a direction
 shortcut_pane_tab: New conversation tab
 shortcut_pane_enlarge: Enlarge conversation
 shortcut_zoom_in: Zoom in
@@ -1277,6 +1284,7 @@ onboarding_description: Connect a model to get started
 workspace_host_status: Disconnected · UI preview
 local_host_detail: macOS · aarch64 · Preview
 remote_host_detail: Linux · x86_64 · Preview
+host_alias_hint: Leave blank to use the original host name
 host_update: Update host
 workspace_worktrees: Worktrees
 workspace_sessions: Sessions
@@ -1662,8 +1670,23 @@ host_network_load_failed: Could not load network settings
 host_network_saved: Network changed
 host_network_unavailable: Network settings are unavailable
 host_network_unknown: Network change could not be confirmed
+creative_destination: Link output canvas
+creative_destination_canvas: Canvas root
+creative_destination_clear: Unlink canvas
+creative_destination_empty: Create a canvas in Creative Space first.
+creative_destination_hint: Choose a destination for this conversation’s outputs.
 host_update_local_artifacts: Uses locally built Host artifacts; verified when applying
 host_update_restart: This Host will restart; running tasks will stop
+host_update_check_all: Check all hosts for updates
+host_update_waiting: Waiting for the host to become idle
+host_update_cancel_wait: Cancel wait
+host_update_when_idle: Update when idle
+host_update_confirm: The host service will restart during the update, briefly interrupting the connection
+host_update_confirm_busy: The host is busy. Once tasks and terminals finish, it will update automatically and restart the service, briefly interrupting the connection
+host_update_unsupported: This host cannot update itself. Upgrade it directly on the host first
+host_update_verify_failed: Could not verify the target version after reconnecting. Check again
+host_update_activity_unknown: Could not determine whether the host is idle. Try again later
+host_update_target_changed: The target version has changed. Confirm again
 host_updated: Host updated
 pairing_failed: Pairing failed; check the code or network and retry
 pairing_invalid_endpoint: Enter a valid HTTPS pairing service URL
@@ -2134,6 +2157,7 @@ meter_request_time: Request time
 meter_output_speed: Generation speed
 meter_cache_hit: Cache hit
 meter_cache_read: Cache read
+composer_cache_hit: Cache hit rate
 meter_input_note: Input includes cache reads
 meter_output_note: Output includes reasoning tokens
 meter_headers_note: Request start to API response; not network RTT
@@ -2211,6 +2235,8 @@ browser_extension_ready: Enable developer mode in Extensions and load this folde
 browser_extension_partial: Folder opened. Local host registration failed for %{browser}
 browser_extension_failed: Could not open the extension folder. Check file permissions.
 browser_extension_registration_failed: Folder opened. Local host registration failed for both Chrome and Edge.
+browser_edge_registration_failed: Could not register the local host for Edge
+browser_edge_store_failed: Could not open Edge Add-ons
 browser_chrome_empty: This profile has no website cookies
 browser_chrome_key_denied: Could not read the Chrome key; check Keychain access
 browser_chrome_cipher: Could not decrypt this cookie

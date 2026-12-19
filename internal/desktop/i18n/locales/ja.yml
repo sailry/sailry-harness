@@ -106,6 +106,9 @@ settings_delete: 削除
 provider_auth_oauth: OAuth
 provider_auth_key: API キー
 provider_auth_plugin: プラグイン
+settings_filter_all: すべて
+settings_filter_enabled: 有効
+settings_filter_disabled: 無効
 plugins_installed: インストールされたプラグイン
 plugins_enabled: プラグインを有効にする
 plugins_configure: 設定
@@ -381,6 +384,10 @@ project_clone: クローン
 project_editor_preview: プロジェクトのプレビュー;ファイルは変更されません
 project_name_placeholder: 名前を入力
 project_path_placeholder: ディレクトリを選択
+project_path_drop: クリックして選択するか、フォルダをここにドロップ
+project_path_release: ドロップしてフォルダを選択
+project_path_change: フォルダを変更
+project_path_invalid_drop: ローカルフォルダを1つだけドロップしてください
 project_repository_placeholder: https://github.com/org/repository.git
 project_branch_placeholder: デフォルトのブランチ
 directory_title: ディレクトリを選択
@@ -1018,7 +1025,7 @@ shortcut_reset: デフォルトにリセット
 shortcut_selection: 選択した文字を使用
 shortcut_unavailable: ショートカットが利用できません
 shortcut_reserved: '%{app} now uses this key. Choose another'
-shortcut_pane_split: New conversation beside
+shortcut_pane_split: Split pane in a direction
 shortcut_pane_tab: New conversation tab
 shortcut_pane_enlarge: Enlarge conversation
 shortcut_zoom_in: Zoom in
@@ -1277,6 +1284,7 @@ onboarding_description: モデルを接続して始めましょう
 workspace_host_status: UI プレビューを切断
 local_host_detail: macOS · aarch64 · プレビュー
 remote_host_detail: Linux · x86_64 · プレビュー
+host_alias_hint: 空欄で元のホスト名に戻す
 host_update: 更新ホスト
 workspace_worktrees: ワークツリー
 workspace_sessions: セッション
@@ -1662,8 +1670,23 @@ host_network_load_failed: ネットワーク設定を読み込めませんでし
 host_network_saved: ネットワークを変更しました
 host_network_unavailable: ネットワーク設定は利用できません
 host_network_unknown: ネットワークの変更を確認できませんでした
+creative_destination: 出力先のキャンバスを連携
+creative_destination_canvas: キャンバス直下
+creative_destination_clear: キャンバスの連携を解除
+creative_destination_empty: 先に創作スペースでキャンバスを作成してください。
+creative_destination_hint: この会話の成果物を配置する場所を選択します。
 host_update_local_artifacts: ローカルでビルドしたホストの成果物を使用します。適用時に検証されます
 host_update_restart: この Host は再起動し、実行中のタスクは停止します
+host_update_check_all: すべてのホストの更新を確認
+host_update_waiting: ホストがアイドル状態になるのを待機中
+host_update_cancel_wait: 待機をキャンセル
+host_update_when_idle: アイドル時に更新
+host_update_confirm: 更新時にホストのサービスが再起動し、接続が一時的に切れます
+host_update_confirm_busy: ホストは使用中です。タスクとターミナルの終了後に自動更新とサービスの再起動が行われ、接続が一時的に切れます
+host_update_unsupported: このホストは自己更新に対応していません。先にホスト上でアップグレードしてください
+host_update_verify_failed: 再接続後に対象バージョンを確認できませんでした。再度確認してください
+host_update_activity_unknown: ホストがアイドル状態か確認できません。しばらくしてから再試行してください
+host_update_target_changed: 対象バージョンが変更されました。もう一度確認してください
 host_updated: Host を更新しました
 pairing_failed: ペアリングに失敗しました。コードまたはネットワークを確認し、やり直してください
 pairing_invalid_endpoint: 有効な HTTPS ペアリングサービス URL を入力
@@ -2134,6 +2157,7 @@ meter_request_time: リクエスト時間
 meter_output_speed: 生成速度
 meter_cache_hit: キャッシュ命中
 meter_cache_read: キャッシュ読み取り
+composer_cache_hit: キャッシュヒット率
 meter_input_note: 入力にはキャッシュ読み取りを含みます
 meter_output_note: 出力には推論 Token を含みます
 meter_headers_note: リクエスト開始から API 応答まで。ネットワーク RTT ではありません
@@ -2211,6 +2235,8 @@ browser_extension_ready: 拡張機能の管理画面でデベロッパーモー�
 browser_extension_partial: フォルダを開きました。%{browser} のローカルホスト登録に失敗しました
 browser_extension_failed: 拡張機能フォルダを開けません。ファイル権限を確認してください
 browser_extension_registration_failed: フォルダを開きました。Chrome と Edge のローカルホスト登録に失敗しました
+browser_edge_registration_failed: Edge のローカルホストを登録できません
+browser_edge_store_failed: Edge アドオンを開けません
 browser_chrome_empty: このプロファイルにはウェブサイトのクッキーがありません
 browser_chrome_key_denied: Chrome キーを読み込めませんでした。キーチェーンアクセスを確認してください
 browser_chrome_cipher: このクッキーを復号できませんでした

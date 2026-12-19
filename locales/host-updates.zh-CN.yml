@@ -1,0 +1,10 @@
+host_update_check_all: 检查全部执行端更新
+host_update_waiting: 等待执行端空闲
+host_update_cancel_wait: 取消等待
+host_update_when_idle: 空闲后更新
+host_update_confirm: 更新时执行端服务将重启，连接会短暂中断
+host_update_confirm_busy: 执行端正忙。任务和终端结束后将自动更新并重启服务，连接会短暂中断
+host_update_unsupported: 当前执行端不支持自更新，请先在主机上升级
+host_update_verify_failed: 重连后未确认目标版本，请重新检查
+host_update_activity_unknown: 无法确认执行端是否空闲，请稍后重试
+host_update_target_changed: 目标版本已变化，请重新确认

@@ -1,0 +1,10 @@
+host_update_check_all: Rechercher les mises à jour de tous les hôtes
+host_update_waiting: En attente de la disponibilité de l’hôte
+host_update_cancel_wait: Annuler l’attente
+host_update_when_idle: Mettre à jour dès que possible
+host_update_confirm: Le service de l’hôte redémarrera pendant la mise à jour, interrompant brièvement la connexion
+host_update_confirm_busy: L’hôte est occupé. Une fois les tâches et les terminaux fermés, le service sera automatiquement mis à jour et redémarré. La connexion sera brièvement interrompue
+host_update_unsupported: Cet hôte ne peut pas se mettre à jour lui-même. Effectuez d’abord la mise à niveau directement sur l’hôte
+host_update_verify_failed: Impossible de vérifier la version cible après la reconnexion. Relancez la vérification
+host_update_activity_unknown: Impossible de déterminer si l’hôte est inactif. Réessayez plus tard
+host_update_target_changed: La version cible a changé. Veuillez confirmer à nouveau

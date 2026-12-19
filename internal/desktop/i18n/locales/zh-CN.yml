@@ -106,6 +106,9 @@ settings_delete: 删除
 provider_auth_oauth: OAuth
 provider_auth_key: API 密钥
 provider_auth_plugin: 插件
+settings_filter_all: 全部
+settings_filter_enabled: 启用
+settings_filter_disabled: 禁用
 plugins_installed: 已安装插件
 plugins_enabled: 启用插件
 plugins_configure: 配置
@@ -381,6 +384,10 @@ project_clone: 克隆
 project_editor_preview: 项目示例，不修改文件
 project_name_placeholder: 输入名称
 project_path_placeholder: 选择目录
+project_path_drop: 点击选择或拖入文件夹
+project_path_release: 松开以选择文件夹
+project_path_change: 更换文件夹
+project_path_invalid_drop: 请拖入一个本机文件夹
 project_repository_placeholder: https://github.com/org/repository.git
 project_branch_placeholder: 默认分支
 directory_title: 选择文件夹
@@ -1018,7 +1025,7 @@ shortcut_reset: 恢复默认
 shortcut_selection: 使用选中文字
 shortcut_unavailable: 快捷键不可用
 shortcut_reserved: '%{app} 已占用此快捷键，请另选'
-shortcut_pane_split: 在旁边新建会话
+shortcut_pane_split: 按方向分屏
 shortcut_pane_tab: 新建会话标签页
 shortcut_pane_enlarge: 放大会话
 shortcut_zoom_in: 放大界面
@@ -1277,6 +1284,7 @@ onboarding_description: 连接一个模型就可以开始
 workspace_host_status: 未连接 · UI 预览
 local_host_detail: macOS · aarch64 · 示例
 remote_host_detail: Linux · x86_64 · 示例
+host_alias_hint: 留空恢复主机原名
 host_update: 更新主机
 workspace_worktrees: 工作树
 workspace_sessions: 会话
@@ -1662,8 +1670,23 @@ host_network_load_failed: 无法加载网络设置
 host_network_saved: 网络已切换
 host_network_unavailable: 网络设置不可用
 host_network_unknown: 无法确认网络是否已切换
+creative_destination: 关联输出画布
+creative_destination_canvas: 画布根区域
+creative_destination_clear: 解除画布关联
+creative_destination_empty: 请先在创作空间新建画布
+creative_destination_hint: 选择本会话产物的放置位置
 host_update_local_artifacts: 使用本地构建的主机程序，在应用时校验
 host_update_restart: 此 Host 将重启，运行中的任务将停止
+host_update_check_all: 检查全部执行端更新
+host_update_waiting: 等待执行端空闲
+host_update_cancel_wait: 取消等待
+host_update_when_idle: 空闲后更新
+host_update_confirm: 更新时执行端服务将重启，连接会短暂中断
+host_update_confirm_busy: 执行端正忙。任务和终端结束后将自动更新并重启服务，连接会短暂中断
+host_update_unsupported: 当前执行端不支持自更新，请先在主机上升级
+host_update_verify_failed: 重连后未确认目标版本，请重新检查
+host_update_activity_unknown: 无法确认执行端是否空闲，请稍后重试
+host_update_target_changed: 目标版本已变化，请重新确认
 host_updated: Host 已更新
 pairing_failed: 配对失败，请检查配对码或网络后重试
 pairing_invalid_endpoint: 请输入有效的 HTTPS 配对服务地址
@@ -2134,6 +2157,7 @@ meter_request_time: 请求耗时
 meter_output_speed: 生成速度
 meter_cache_hit: 缓存命中
 meter_cache_read: 缓存读取
+composer_cache_hit: 命中率
 meter_input_note: 累计输入包含缓存读取
 meter_output_note: 累计输出包含推理 token
 meter_headers_note: 从请求开始到 API 响应，不代表网络往返时间
@@ -2211,6 +2235,8 @@ browser_extension_ready: 请在扩展管理页开启开发者模式，加载此�
 browser_extension_partial: 已打开文件夹，%{browser} 的本机连接注册失败
 browser_extension_failed: 无法打开扩展文件夹，请检查目录和文件权限
 browser_extension_registration_failed: 已打开扩展文件夹，但 Chrome 和 Edge 本机连接注册失败
+browser_edge_registration_failed: 无法为 Edge 注册本机连接
+browser_edge_store_failed: 无法打开 Edge 扩展商店
 browser_chrome_empty: 此档案没有网站 Cookie
 browser_chrome_key_denied: 无法读取 Chrome 密钥，请检查钥匙串授权
 browser_chrome_cipher: 无法解密此 Cookie

@@ -1,0 +1,10 @@
+host_update_check_all: すべてのホストの更新を確認
+host_update_waiting: ホストがアイドル状態になるのを待機中
+host_update_cancel_wait: 待機をキャンセル
+host_update_when_idle: アイドル時に更新
+host_update_confirm: 更新時にホストのサービスが再起動し、接続が一時的に切れます
+host_update_confirm_busy: ホストは使用中です。タスクとターミナルの終了後に自動更新とサービスの再起動が行われ、接続が一時的に切れます
+host_update_unsupported: このホストは自己更新に対応していません。先にホスト上でアップグレードしてください
+host_update_verify_failed: 再接続後に対象バージョンを確認できませんでした。再度確認してください
+host_update_activity_unknown: ホストがアイドル状態か確認できません。しばらくしてから再試行してください
+host_update_target_changed: 対象バージョンが変更されました。もう一度確認してください

@@ -106,6 +106,9 @@ settings_delete: Löschen
 provider_auth_oauth: OAuth
 provider_auth_key: API-Schlüssel
 provider_auth_plugin: Plugin
+settings_filter_all: Alle
+settings_filter_enabled: Aktiv
+settings_filter_disabled: Inaktiv
 plugins_installed: Installierte Plugins
 plugins_enabled: Plugin aktivieren
 plugins_configure: Konfigurieren
@@ -381,6 +384,10 @@ project_clone: Clone
 project_editor_preview: Projektvorschau; es werden keine Dateien geändert
 project_name_placeholder: Geben Sie einen Namen ein
 project_path_placeholder: Verzeichnis auswählen
+project_path_drop: Klicken oder einen Ordner hierher ziehen
+project_path_release: Zum Auswählen des Ordners loslassen
+project_path_change: Ordner ändern
+project_path_invalid_drop: Bitte nur einen lokalen Ordner ablegen
 project_repository_placeholder: https://github.com/org/repository.git
 project_branch_placeholder: Standard-Branch
 directory_title: Verzeichnis auswählen
@@ -1018,7 +1025,7 @@ shortcut_reset: Zurücksetzen auf Standard
 shortcut_selection: Auswahl verwenden
 shortcut_unavailable: Shortcut nicht verfügbar
 shortcut_reserved: '%{app} now uses this key. Choose another'
-shortcut_pane_split: New conversation beside
+shortcut_pane_split: Split pane in a direction
 shortcut_pane_tab: New conversation tab
 shortcut_pane_enlarge: Enlarge conversation
 shortcut_zoom_in: Zoom in
@@ -1277,6 +1284,7 @@ onboarding_description: Verbinde ein Modell, um loszulegen
 workspace_host_status: Getrennt · UI-Vorschau
 local_host_detail: macOS · aarch64 · Vorschau
 remote_host_detail: Linux · x86_64
+host_alias_hint: Leer lassen, um den ursprünglichen Hostnamen zu verwenden
 host_update: Host aktualisieren
 workspace_worktrees: Worktrees
 workspace_sessions: Sitzungen
@@ -1662,8 +1670,23 @@ host_network_load_failed: Netzwerkeinstellungen konnten nicht geladen werden
 host_network_saved: Netzwerk geändert
 host_network_unavailable: Netzwerkeinstellungen sind nicht verfügbar
 host_network_unknown: Netzwerkänderung konnte nicht bestätigt werden
+creative_destination: Ausgabefläche verknüpfen
+creative_destination_canvas: Auf der Leinwand
+creative_destination_clear: Leinwand trennen
+creative_destination_empty: Erstelle zuerst eine Leinwand im Kreativbereich.
+creative_destination_hint: Ziel für die Ergebnisse dieses Chats auswählen.
 host_update_local_artifacts: Verwendet lokal erstellte Host-Artefakte; beim Anwenden überprüft
 host_update_restart: Host startet neu; laufende Aufgaben werden gestoppt
+host_update_check_all: Alle Hosts auf Updates prüfen
+host_update_waiting: Warten, bis der Host im Leerlauf ist
+host_update_cancel_wait: Warten abbrechen
+host_update_when_idle: Im Leerlauf aktualisieren
+host_update_confirm: Beim Update wird der Hostdienst neu gestartet und die Verbindung kurz unterbrochen
+host_update_confirm_busy: Der Host ist beschäftigt. Sobald Aufgaben und Terminals beendet sind, wird der Dienst automatisch aktualisiert und neu gestartet. Die Verbindung wird kurz unterbrochen
+host_update_unsupported: Dieser Host kann sich nicht selbst aktualisieren. Führen Sie das Upgrade zuerst direkt auf dem Host durch
+host_update_verify_failed: Die Zielversion konnte nach dem Wiederverbinden nicht bestätigt werden. Bitte erneut prüfen
+host_update_activity_unknown: Es ist unklar, ob der Host im Leerlauf ist. Bitte später erneut versuchen
+host_update_target_changed: Die Zielversion hat sich geändert. Bitte erneut bestätigen
 host_updated: Host aktualisiert
 pairing_failed: Kopplung fehlgeschlagen; überprüfen Sie den Code oder das Netzwerk und versuchen Sie es erneut
 pairing_invalid_endpoint: Geben Sie eine gültige HTTPS Pairing Service URL ein
@@ -2134,6 +2157,7 @@ meter_request_time: Anfragedauer
 meter_output_speed: Generierungsgeschwindigkeit
 meter_cache_hit: Cache-Treffer
 meter_cache_read: Cache-Lesen
+composer_cache_hit: Cache-Trefferrate
 meter_input_note: Eingabe enthält Cache-Lesen
 meter_output_note: Ausgabe enthält Reasoning-Tokens
 meter_headers_note: Vom Anfragestart bis zur API-Antwort, keine Netzwerk-RTT
@@ -2211,6 +2235,8 @@ browser_extension_ready: Entwicklermodus unter Erweiterungen aktivieren und dies
 browser_extension_partial: Ordner geöffnet. Lokale Registrierung für %{browser} fehlgeschlagen
 browser_extension_failed: Erweiterungsordner konnte nicht geöffnet werden. Dateirechte prüfen.
 browser_extension_registration_failed: Ordner geöffnet. Lokale Registrierung für Chrome und Edge fehlgeschlagen.
+browser_edge_registration_failed: Lokaler Host für Edge konnte nicht registriert werden
+browser_edge_store_failed: Edge-Add-ons konnten nicht geöffnet werden
 browser_chrome_empty: Dieses Profil hat keine Website Cookies
 browser_chrome_key_denied: Der Chrome-Schlüssel konnte nicht gelesen werden; überprüfen Sie den Schlüsselbundzugriff
 browser_chrome_cipher: Dieses Cookie konnte nicht entschlüsselt werden

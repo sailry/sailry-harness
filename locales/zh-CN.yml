@@ -264,6 +264,10 @@ project_outcome_unknown: 结果未确认，请先检查目标目录，重试将�
 project_appearance: 项目外观
 project_name_placeholder: 输入名称
 project_path_placeholder: 选择目录
+project_path_drop: 点击选择或拖入文件夹
+project_path_release: 松开以选择文件夹
+project_path_change: 更换文件夹
+project_path_invalid_drop: 请拖入一个本机文件夹
 project_icon_folder: 文件夹
 project_icon_code: 代码
 project_icon_terminal: 终端
@@ -397,6 +401,7 @@ tunnel_route: "本地 %{local} → 主机 %{remote}"
 tunnel_open: 打开地址（预览）
 tunnel_open_hint: 此处仅展示映射地址，未启动浏览器或发起网络请求
 tunnel_close: 关闭示例隧道
+host_alias_hint: "留空恢复主机原名"
 host_update: 更新主机
 update_preview: UI 状态预览，按钮仅切换示例快照；不会检查网络、下载、安装或重启主机
 update_idle: 尚未检查（示例）
@@ -2046,6 +2051,8 @@ browser_extension_ready: "请在扩展管理页开启开发者模式，加载此
 browser_extension_partial: "已打开文件夹，%{browser} 的本机连接注册失败"
 browser_extension_failed: "无法打开扩展文件夹，请检查目录和文件权限"
 browser_extension_registration_failed: "已打开扩展文件夹，但 Chrome 和 Edge 本机连接注册失败"
+browser_edge_registration_failed: "无法为 Edge 注册本机连接"
+browser_edge_store_failed: "无法打开 Edge 扩展商店"
 browser_chrome_empty: 此档案没有网站 Cookie
 browser_chrome_key_denied: 无法读取 Chrome 密钥，请检查钥匙串授权
 browser_chrome_cipher: 无法解密此 Cookie
@@ -2261,7 +2268,7 @@ shortcut_reset: 恢复默认
 shortcut_invalid: 快捷键格式不正确
 shortcut_conflict: 快捷键与现有操作冲突
 shortcut_reserved: "%{app} 已占用此快捷键，请另选"
-shortcut_pane_split: 在旁边新建会话
+shortcut_pane_split: 按方向分屏
 shortcut_pane_tab: 新建会话标签页
 shortcut_pane_enlarge: 放大会话
 shortcut_zoom_in: 放大界面

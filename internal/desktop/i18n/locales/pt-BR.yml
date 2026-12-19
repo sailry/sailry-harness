@@ -106,6 +106,9 @@ settings_delete: Excluir
 provider_auth_oauth: OAuth
 provider_auth_key: Chave de API
 provider_auth_plugin: Plugin
+settings_filter_all: Todos
+settings_filter_enabled: Ativos
+settings_filter_disabled: Inativos
 plugins_installed: Plugins instalados
 plugins_enabled: Ativar o plugin
 plugins_configure: Configurar
@@ -381,6 +384,10 @@ project_clone: Clonar
 project_editor_preview: Pré-visualização do projeto; nenhum arquivo é alterado
 project_name_placeholder: Digite um nome
 project_path_placeholder: Selecione o diretório
+project_path_drop: Clique para selecionar ou solte uma pasta aqui
+project_path_release: Solte para selecionar esta pasta
+project_path_change: Alterar pasta
+project_path_invalid_drop: Solte uma única pasta local
 project_repository_placeholder: https://github.com/org/repository.git
 project_branch_placeholder: Branch padrão
 directory_title: Selecione o diretório
@@ -1018,7 +1025,7 @@ shortcut_reset: Redefinir para padrão
 shortcut_selection: Usar texto selecionado
 shortcut_unavailable: Atalho não disponível
 shortcut_reserved: '%{app} now uses this key. Choose another'
-shortcut_pane_split: New conversation beside
+shortcut_pane_split: Split pane in a direction
 shortcut_pane_tab: New conversation tab
 shortcut_pane_enlarge: Enlarge conversation
 shortcut_zoom_in: Zoom in
@@ -1277,6 +1284,7 @@ onboarding_description: Conecte um modelo para começar
 workspace_host_status: Desconectado · Visualização da interface do usuário
 local_host_detail: macOS · aarch64 · Visualização prévia
 remote_host_detail: Linux · x86_64
+host_alias_hint: Deixe em branco para usar o nome original do host
 host_update: Atualizar o host
 workspace_worktrees: Árvores de trabalho
 workspace_sessions: Sessões
@@ -1662,8 +1670,23 @@ host_network_load_failed: Não foi possível carregar as configurações de rede
 host_network_saved: Rede alterada
 host_network_unavailable: As configurações de rede não estão disponíveis
 host_network_unknown: Não foi possível confirmar a alteração da rede
+creative_destination: Vincular tela de saída
+creative_destination_canvas: Raiz da tela
+creative_destination_clear: Desvincular tela
+creative_destination_empty: Primeiro crie uma tela no espaço criativo.
+creative_destination_hint: Escolha onde colocar os resultados desta conversa.
 host_update_local_artifacts: Usa artefatos do host compilados localmente; verificados ao aplicar
 host_update_restart: O Host será reiniciado; as tarefas em execução serão interrompidas
+host_update_check_all: Verificar atualizações em todos os hosts
+host_update_waiting: Aguardando o host ficar ocioso
+host_update_cancel_wait: Cancelar espera
+host_update_when_idle: Atualizar quando ocioso
+host_update_confirm: O serviço do host será reiniciado durante a atualização, interrompendo a conexão por alguns instantes
+host_update_confirm_busy: O host está ocupado. Quando as tarefas e os terminais forem encerrados, o serviço será atualizado e reiniciado automaticamente. A conexão será interrompida por alguns instantes
+host_update_unsupported: Este host não pode se atualizar sozinho. Primeiro, atualize-o diretamente no host
+host_update_verify_failed: Não foi possível verificar a versão de destino após a reconexão. Verifique novamente
+host_update_activity_unknown: Não foi possível determinar se o host está ocioso. Tente novamente mais tarde
+host_update_target_changed: A versão de destino mudou. Confirme novamente
 host_updated: Host atualizado
 pairing_failed: O emparelhamento falhou; verifique o código ou a rede e tente novamente
 pairing_invalid_endpoint: Insira um URL de serviço de emparelhamento HTTPS válido
@@ -2134,6 +2157,7 @@ meter_request_time: Tempo da solicitação
 meter_output_speed: Velocidade de geração
 meter_cache_hit: Acertos de cache
 meter_cache_read: Leitura de cache
+composer_cache_hit: Cache hit rate
 meter_input_note: A entrada inclui leituras de cache
 meter_output_note: A saída inclui tokens de raciocínio
 meter_headers_note: Do início da solicitação à resposta API, não o RTT da rede
@@ -2211,6 +2235,8 @@ browser_extension_ready: Ative o modo de desenvolvedor em Extensões e carregue 
 browser_extension_partial: Pasta aberta. Falha ao registrar o host local para %{browser}
 browser_extension_failed: Não foi possível abrir a pasta da extensão. Verifique as permissões.
 browser_extension_registration_failed: Pasta aberta. Falha ao registrar o host local no Chrome e no Edge.
+browser_edge_registration_failed: Não foi possível registrar o host local para o Edge
+browser_edge_store_failed: Não foi possível abrir a loja do Edge
 browser_chrome_empty: Este perfil não tem cookies do site
 browser_chrome_key_denied: Não foi possível ler a chave do Chrome; verifique o acesso ao chaveiro
 browser_chrome_cipher: Não foi possível descriptografar este cookie

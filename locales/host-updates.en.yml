@@ -1,0 +1,10 @@
+host_update_check_all: Check all hosts for updates
+host_update_waiting: Waiting for the host to become idle
+host_update_cancel_wait: Cancel wait
+host_update_when_idle: Update when idle
+host_update_confirm: The host service will restart during the update, briefly interrupting the connection
+host_update_confirm_busy: The host is busy. Once tasks and terminals finish, it will update automatically and restart the service, briefly interrupting the connection
+host_update_unsupported: This host cannot update itself. Upgrade it directly on the host first
+host_update_verify_failed: Could not verify the target version after reconnecting. Check again
+host_update_activity_unknown: Could not determine whether the host is idle. Try again later
+host_update_target_changed: The target version has changed. Confirm again

@@ -106,6 +106,9 @@ settings_delete: 삭제
 provider_auth_oauth: OAuth
 provider_auth_key: API 키
 provider_auth_plugin: 플러그인
+settings_filter_all: 전체
+settings_filter_enabled: 활성화
+settings_filter_disabled: 비활성화
 plugins_installed: 설치된 플러그인
 plugins_enabled: 플러그인 사용하기
 plugins_configure: 설정
@@ -381,6 +384,10 @@ project_clone: 복제
 project_editor_preview: 프로젝트 미리보기; 파일이 변경되지 않음
 project_name_placeholder: 이름 입력
 project_path_placeholder: 디렉터리 선택
+project_path_drop: 클릭하여 선택하거나 폴더를 여기로 드래그하세요
+project_path_release: 놓아서 폴더 선택
+project_path_change: 폴더 변경
+project_path_invalid_drop: 로컬 폴더 하나만 놓으세요
 project_repository_placeholder: https://github.com/org/repository.git
 project_branch_placeholder: 기본 브랜치
 directory_title: 디렉터리 선택
@@ -1018,7 +1025,7 @@ shortcut_reset: 기본값으로 초기화
 shortcut_selection: 선택한 텍스트 사용
 shortcut_unavailable: 단축키를 사용할 수 없음
 shortcut_reserved: '%{app} now uses this key. Choose another'
-shortcut_pane_split: New conversation beside
+shortcut_pane_split: Split pane in a direction
 shortcut_pane_tab: New conversation tab
 shortcut_pane_enlarge: Enlarge conversation
 shortcut_zoom_in: Zoom in
@@ -1277,6 +1284,7 @@ onboarding_description: 모델을 연결하고 시작하세요
 workspace_host_status: 연결 끊김 · UI 미리보기
 local_host_detail: macOS · aarch64 · 미리보기
 remote_host_detail: Linux · x86_64 · 미리보기
+host_alias_hint: 비워 두면 원래 호스트 이름을 사용합니다
 host_update: 호스트 업데이트
 workspace_worktrees: 작업 트리
 workspace_sessions: 세션
@@ -1662,8 +1670,23 @@ host_network_load_failed: 네트워크 설정을 불러올 수 없습니다
 host_network_saved: 네트워크 변경됨
 host_network_unavailable: 네트워크 설정을 사용할 수 없습니다
 host_network_unknown: 네트워크 변경 여부를 확인할 수 없습니다
+creative_destination: 출력 캔버스 연결
+creative_destination_canvas: 캔버스 최상위
+creative_destination_clear: 캔버스 연결 해제
+creative_destination_empty: 먼저 창작 공간에서 캔버스를 만드세요.
+creative_destination_hint: 이 대화의 결과물을 배치할 위치를 선택하세요.
 host_update_local_artifacts: 로컬에서 빌드한 호스트 아티팩트를 사용하며 적용 시 검증합니다
 host_update_restart: Host가 다시 시작되며 실행 중인 작업이 중지됩니다
+host_update_check_all: 모든 호스트의 업데이트 확인
+host_update_waiting: 호스트가 유휴 상태가 되기를 기다리는 중
+host_update_cancel_wait: 대기 취소
+host_update_when_idle: 유휴 상태일 때 업데이트
+host_update_confirm: 업데이트 중 호스트 서비스가 다시 시작되어 연결이 잠시 끊깁니다
+host_update_confirm_busy: 호스트가 사용 중입니다. 작업과 터미널이 종료되면 자동으로 업데이트되고 서비스가 다시 시작되어 연결이 잠시 끊깁니다
+host_update_unsupported: 이 호스트는 자체 업데이트를 지원하지 않습니다. 먼저 호스트에서 직접 업그레이드하세요
+host_update_verify_failed: 다시 연결한 후 대상 버전을 확인하지 못했습니다. 다시 확인하세요
+host_update_activity_unknown: 호스트가 유휴 상태인지 확인할 수 없습니다. 나중에 다시 시도하세요
+host_update_target_changed: 대상 버전이 변경되었습니다. 다시 확인하세요
 host_updated: Host가 업데이트되었습니다
 pairing_failed: 페어링 실패; 코드 또는 네트워크를 확인하고 다시 시도하십시오
 pairing_invalid_endpoint: 유효한 HTTPS 페어링 서비스 URL 입력
@@ -2134,6 +2157,7 @@ meter_request_time: 요청 시간
 meter_output_speed: 생성 속도
 meter_cache_hit: 캐시 적중
 meter_cache_read: 캐시 읽기
+composer_cache_hit: 캐시 히트율
 meter_input_note: 입력에 캐시 읽기 포함
 meter_output_note: 출력에 추론 Token 포함
 meter_headers_note: 요청 시작부터 API 응답까지이며 네트워크 RTT가 아닙니다
@@ -2211,6 +2235,8 @@ browser_extension_ready: 확장 프로그램 관리에서 개발자 모드를 �
 browser_extension_partial: 폴더를 열었지만 %{browser} 로컬 호스트 등록에 실패했습니다
 browser_extension_failed: 확장 프로그램 폴더를 열 수 없습니다. 파일 권한을 확인하세요.
 browser_extension_registration_failed: 폴더를 열었지만 Chrome과 Edge의 로컬 호스트 등록에 실패했습니다.
+browser_edge_registration_failed: Edge용 로컬 호스트를 등록할 수 없습니다
+browser_edge_store_failed: Edge 추가 기능을 열 수 없습니다
 browser_chrome_empty: 이 프로필에는 웹사이트 쿠키가 없습니다
 browser_chrome_key_denied: Chrome 키를 읽을 수 없습니다. 키체인 액세스 확인
 browser_chrome_cipher: 이 쿠키를 복호화할 수 없음

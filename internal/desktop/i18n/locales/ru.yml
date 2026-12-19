@@ -106,6 +106,9 @@ settings_delete: Удалить
 provider_auth_oauth: OAuth
 provider_auth_key: API-ключ
 provider_auth_plugin: Плагин
+settings_filter_all: Все
+settings_filter_enabled: Включены
+settings_filter_disabled: Отключены
 plugins_installed: Установленные плагины
 plugins_enabled: Включить плагин
 plugins_configure: Настроить
@@ -381,6 +384,10 @@ project_clone: Клон
 project_editor_preview: Предварительный просмотр проекта; файлы не изменяются
 project_name_placeholder: Введите имя
 project_path_placeholder: Выберите каталог
+project_path_drop: Нажмите для выбора или перетащите папку сюда
+project_path_release: Отпустите, чтобы выбрать папку
+project_path_change: Сменить папку
+project_path_invalid_drop: Перетащите одну локальную папку
 project_repository_placeholder: https://github.com/org/repository.git
 project_branch_placeholder: Ветка по умолчанию
 directory_title: Выберите каталог
@@ -1018,7 +1025,7 @@ shortcut_reset: Сброс по умолчанию
 shortcut_selection: Использовать выделенный текст
 shortcut_unavailable: Ярлык недоступен
 shortcut_reserved: '%{app} now uses this key. Choose another'
-shortcut_pane_split: New conversation beside
+shortcut_pane_split: Split pane in a direction
 shortcut_pane_tab: New conversation tab
 shortcut_pane_enlarge: Enlarge conversation
 shortcut_zoom_in: Zoom in
@@ -1277,6 +1284,7 @@ onboarding_description: Подключите модель, чтобы начат
 workspace_host_status: Отключено · Предварительный просмотр интерфейса
 local_host_detail: macOS · aarch64 · Предварительный просмотр
 remote_host_detail: Linux · x86_64 · Предварительный просмотр
+host_alias_hint: Оставьте пустым для исходного имени хоста
 host_update: Обновить хост
 workspace_worktrees: Рабочие деревья
 workspace_sessions: Сеансы
@@ -1662,8 +1670,23 @@ host_network_load_failed: Не удалось загрузить настрой�
 host_network_saved: Сеть изменена
 host_network_unavailable: Настройки сети недоступны
 host_network_unknown: Не удалось подтвердить изменение сети
+creative_destination: Привязать холст для результатов
+creative_destination_canvas: На самом холсте
+creative_destination_clear: Отвязать холст
+creative_destination_empty: Сначала создайте холст в творческом пространстве.
+creative_destination_hint: Выберите место для результатов этого разговора.
 host_update_local_artifacts: Используются локально собранные артефакты хоста; проверка при применении
 host_update_restart: Host перезапустится; выполняемые задачи остановятся
+host_update_check_all: Проверить обновления на всех хостах
+host_update_waiting: Ожидание освобождения хоста
+host_update_cancel_wait: Отменить ожидание
+host_update_when_idle: Обновить при простое
+host_update_confirm: Во время обновления служба хоста перезапустится, и соединение ненадолго прервётся
+host_update_confirm_busy: Хост занят. Когда задачи и терминалы завершат работу, служба автоматически обновится и перезапустится. Соединение ненадолго прервётся
+host_update_unsupported: Этот хост не поддерживает самообновление. Сначала обновите его непосредственно на хосте
+host_update_verify_failed: Не удалось подтвердить целевую версию после повторного подключения. Повторите проверку
+host_update_activity_unknown: Не удалось определить, свободен ли хост. Повторите попытку позже
+host_update_target_changed: Целевая версия изменилась. Подтвердите ещё раз
 host_updated: Host обновлён
 pairing_failed: Парирование не удалось; проверьте код или сеть и повторите попытку
 pairing_invalid_endpoint: Введите допустимый URL-адрес службы парирования HTTPS
@@ -2134,6 +2157,7 @@ meter_request_time: Время запроса
 meter_output_speed: Скорость генерации
 meter_cache_hit: Попадания в кэш
 meter_cache_read: Чтение кэша
+composer_cache_hit: Частота кэша
 meter_input_note: Вход включает чтение кэша
 meter_output_note: Выход включает Token рассуждений
 meter_headers_note: От начала запроса до ответа API, не сетевой RTT
@@ -2211,6 +2235,8 @@ browser_extension_ready: Включите режим разработчика в
 browser_extension_partial: Папка открыта. Не удалось зарегистрировать локальный хост для %{browser}
 browser_extension_failed: Не удалось открыть папку расширения. Проверьте права доступа.
 browser_extension_registration_failed: Папка открыта. Не удалось зарегистрировать локальный хост для Chrome и Edge.
+browser_edge_registration_failed: Не удалось зарегистрировать локальный хост для Edge
+browser_edge_store_failed: Не удалось открыть магазин Edge
 browser_chrome_empty: Этот профиль не имеет cookie-файлов
 browser_chrome_key_denied: Не удалось прочитать ключ Chrome; проверьте доступ к цепочки ключей
 browser_chrome_cipher: Не удалось расшифровать этот файл cookie

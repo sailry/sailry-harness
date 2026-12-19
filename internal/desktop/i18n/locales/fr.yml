@@ -106,6 +106,9 @@ settings_delete: Supprimer
 provider_auth_oauth: OAuth
 provider_auth_key: Clé API
 provider_auth_plugin: Plugin
+settings_filter_all: Tous
+settings_filter_enabled: Activés
+settings_filter_disabled: Désactivés
 plugins_installed: Plugins installés
 plugins_enabled: Activer le plugin
 plugins_configure: Configurer
@@ -381,6 +384,10 @@ project_clone: Clone
 project_editor_preview: Aperçu du projet; aucun fichier n'est modifié
 project_name_placeholder: Entrez un nom
 project_path_placeholder: Sélectionner un répertoire
+project_path_drop: Cliquez pour choisir un dossier ou déposez-le ici
+project_path_release: Relâchez pour sélectionner ce dossier
+project_path_change: Changer de dossier
+project_path_invalid_drop: Déposez un seul dossier local
 project_repository_placeholder: https://github.com/org/repository.git
 project_branch_placeholder: Branche par défaut
 directory_title: Sélectionner un répertoire
@@ -1018,7 +1025,7 @@ shortcut_reset: Réinitialiser à la valeur par défaut
 shortcut_selection: Utiliser la sélection
 shortcut_unavailable: Raccourci non disponible
 shortcut_reserved: '%{app} now uses this key. Choose another'
-shortcut_pane_split: New conversation beside
+shortcut_pane_split: Split pane in a direction
 shortcut_pane_tab: New conversation tab
 shortcut_pane_enlarge: Enlarge conversation
 shortcut_zoom_in: Zoom in
@@ -1277,6 +1284,7 @@ onboarding_description: Connectez un modèle pour commencer
 workspace_host_status: · Aperçu de l'interface utilisateur
 local_host_detail: macOS · aarch64 · Aperçu
 remote_host_detail: Linux · x86_64
+host_alias_hint: Laissez vide pour utiliser le nom d’hôte d’origine
 host_update: Mettre à jour l'hôte
 workspace_worktrees: Arbres de travail
 workspace_sessions: Sessions
@@ -1662,8 +1670,23 @@ host_network_load_failed: Impossible de charger les paramètres réseau
 host_network_saved: Réseau modifié
 host_network_unavailable: Les paramètres réseau sont indisponibles
 host_network_unknown: Le changement de réseau n’a pas pu être confirmé
+creative_destination: Associer un canevas de sortie
+creative_destination_canvas: Racine du canevas
+creative_destination_clear: Dissocier le canevas
+creative_destination_empty: Créez d’abord un canevas dans l’espace de création.
+creative_destination_hint: Choisissez où placer les résultats de cette conversation.
 host_update_local_artifacts: Utilise des artefacts Host compilés localement ; vérifiés lors de l’application
 host_update_restart: Host va redémarrer ; les tâches en cours seront arrêtées
+host_update_check_all: Rechercher les mises à jour de tous les hôtes
+host_update_waiting: En attente de la disponibilité de l’hôte
+host_update_cancel_wait: Annuler l’attente
+host_update_when_idle: Mettre à jour dès que possible
+host_update_confirm: Le service de l’hôte redémarrera pendant la mise à jour, interrompant brièvement la connexion
+host_update_confirm_busy: L’hôte est occupé. Une fois les tâches et les terminaux fermés, le service sera automatiquement mis à jour et redémarré. La connexion sera brièvement interrompue
+host_update_unsupported: Cet hôte ne peut pas se mettre à jour lui-même. Effectuez d’abord la mise à niveau directement sur l’hôte
+host_update_verify_failed: Impossible de vérifier la version cible après la reconnexion. Relancez la vérification
+host_update_activity_unknown: Impossible de déterminer si l’hôte est inactif. Réessayez plus tard
+host_update_target_changed: La version cible a changé. Veuillez confirmer à nouveau
 host_updated: Host mis à jour
 pairing_failed: L'appairage a échoué; vérifiez le code ou le réseau et réessayez
 pairing_invalid_endpoint: Entrez une URL de service d'appairage HTTPS valide
@@ -2134,6 +2157,7 @@ meter_request_time: Durée de requête
 meter_output_speed: Vitesse de génération
 meter_cache_hit: Succès du cache
 meter_cache_read: Lecture du cache
+composer_cache_hit: Taux de succès du cache
 meter_input_note: L’entrée inclut les lectures du cache
 meter_output_note: La sortie inclut les tokens de raisonnement
 meter_headers_note: Du début de la requête à la réponse API, pas le RTT réseau
@@ -2211,6 +2235,8 @@ browser_extension_ready: Activez le mode développeur dans Extensions et chargez
 browser_extension_partial: Dossier ouvert. Échec de l’enregistrement de l’hôte local pour %{browser}
 browser_extension_failed: Impossible d’ouvrir le dossier de l’extension. Vérifiez les permissions.
 browser_extension_registration_failed: Dossier ouvert. Échec de l’enregistrement de l’hôte local pour Chrome et Edge.
+browser_edge_registration_failed: Impossible d’enregistrer l’hôte local pour Edge
+browser_edge_store_failed: Impossible d’ouvrir la boutique Edge
 browser_chrome_empty: Ce profil n'a pas de cookies
 browser_chrome_key_denied: Impossible de lire la clé Chrome ; vérifiez l'accès au trousseau de clés
 browser_chrome_cipher: Impossible de déchiffrer ce cookie
