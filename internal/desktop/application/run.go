@@ -463,6 +463,9 @@ func runInterface(ctx context.Context, cancel context.CancelFunc, config Options
 			}
 		}
 		if active != nil {
+			if runtime.GOOS == "windows" && active.window.IsMinimized() {
+				active.window.Restore()
+			}
 			guard.raise(active)
 		}
 		return active
@@ -485,8 +488,8 @@ func runInterface(ctx context.Context, cancel context.CancelFunc, config Options
 			_ = speech.Close()
 		}
 	}()
-	pluginLinks := config.PluginInstallScheme != "" && !options.Preview && !options.Demo && options.DataDir == ""
-	if pluginLinks {
+	links := newPluginLinkDelivery(config.PluginInstallScheme, options, runtime.GOOS, mygo.App.IsPackaged())
+	if links.scheme != "" {
 		// The macOS bundle declares the handler. Portable desktop builds
 		// may have no installer to register the current executable.
 		if runtime.GOOS != "darwin" && mygo.App.IsPackaged() && !mygo.App.IsURLSchemeRegistered(config.PluginInstallScheme) {
@@ -494,26 +497,18 @@ func runInterface(ctx context.Context, cancel context.CancelFunc, config Options
 				log.Printf("desktop URL registration: %v", err)
 			}
 		}
-		// MyGo delivers both launch URLs and URLs forwarded by the instance
-		// lock. Register before Run for macOS open events during startup.
-		listen(mygo.App.OnOpenURL(func(raw string) {
-			id := pluginInstallTarget(config.PluginInstallScheme, raw)
-			if id == "" {
-				return
-			}
-			// The initial command line is handled explicitly after the window
-			// opens. Ignore its OnOpenURL delivery here to avoid enqueueing the
-			// same installation twice.
-			if id == options.pluginInstall {
-				return
-			}
-			mygo.App.WhenReady(func() {
-				if entry := raiseWindow(); entry != nil && entry.live != nil {
-					entry.live.OpenPluginInstall(id)
-				}
-			})
-		}))
+		if runtime.GOOS != "windows" {
+			// macOS also sends native URL events without a second process.
+			listen(mygo.App.OnOpenURL(func(raw string) {
+				mygo.App.WhenReady(func() { links.openURL(raw) })
+			}))
+		}
 	}
+	// Listen before Run: another process can hand off its arguments while
+	// the first process is still opening its backend and has no window yet.
+	listen(mygo.App.OnSecondInstance(func(args []string, _ string) {
+		links.secondInstance(args)
+	}))
 	mygo.App.WhenReady(func() {
 		windowPrefs.directory, _ = mygo.App.Path(mygo.PathUserData)
 		if backend.Preferences != nil {
@@ -560,21 +555,11 @@ func runInterface(ctx context.Context, cancel context.CancelFunc, config Options
 		if updates != nil && updates.Service != nil {
 			updates.Service.Startup()
 		}
-		// Process the initial command-line link after the first window exists.
-		// MyGo also reports packaged URLs through OnOpenURL, which the listener
-		// above ignores for this same target.
-		plain := pluginLinks && !mygo.App.IsPackaged()
-		if pluginLinks && options.pluginInstall != "" && active != nil && active.live != nil {
-			active.live.OpenPluginInstall(options.pluginInstall)
-		}
-		listen(mygo.App.OnSecondInstance(func(args []string, _ string) {
-			entry := raiseWindow()
-			if plain && len(args) == 1 && entry != nil && entry.live != nil {
-				if id := pluginInstallTarget(config.PluginInstallScheme, args[0]); id != "" {
-					entry.live.OpenPluginInstall(id)
-				}
+		links.ready(func(target string) {
+			if entry := raiseWindow(); target != "" && entry != nil && entry.live != nil {
+				entry.live.OpenPluginInstall(target)
 			}
-		}))
+		})
 		listen(mygo.App.OnNotificationClick(func(id string) {
 			if noticeTray != nil {
 				id = noticeTray.logicalID(id)

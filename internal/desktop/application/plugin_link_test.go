@@ -1,6 +1,7 @@
 package application
 
 import (
+	"slices"
 	"strings"
 	"testing"
 )
@@ -37,6 +38,56 @@ func TestPluginInstallLinkStartup(t *testing.T) {
 		if _, err := prepareStartup([]string{flag, prefix + id}, opt); err == nil {
 			t.Errorf("accepted mixed launch arguments including %q", flag)
 		}
+	}
+}
+
+func TestPluginInstallWindowsDelivery(t *testing.T) {
+	const scheme = "sailry-code"
+	const link = "sailry-code://plugin-install?url=https%3a%2f%2fcdn.sailry.dux.plus%2fplugins%2flingfan-compute%2flatest%2flingfan-compute.zip"
+	const target = "https://cdn.sailry.dux.plus/plugins/lingfan-compute/latest/lingfan-compute.zip"
+	opts, err := prepareStartup([]string{link}, Options{PluginInstallScheme: scheme})
+	if err != nil || opts.pluginInstall != target {
+		t.Fatalf("cold start: %q, %v", opts.pluginInstall, err)
+	}
+	d := newPluginLinkDelivery(scheme, opts, "windows", true)
+	var got []string
+	show := func(id string) { got = append(got, id) }
+	d.secondInstance([]string{scheme + "://plugin-install?id=notes"})
+	d.ready(show)
+	d.secondInstance([]string{link})
+	d.secondInstance([]string{link})
+	if !slices.Equal(got, []string{target, "notes", target, target}) {
+		t.Fatalf("cold, queued and repeated activations: %q", got)
+	}
+	got = nil
+	d.secondInstance(nil)
+	d.secondInstance([]string{link, "--demo"})
+	d.secondInstance([]string{link + "&node=remote"})
+	for _, disabled := range []pluginLinkDelivery{
+		newPluginLinkDelivery("", opts, "windows", true),
+		newPluginLinkDelivery(scheme, startupOptions{Preview: true}, "windows", true),
+		newPluginLinkDelivery(scheme, startupOptions{Demo: true}, "windows", true),
+		newPluginLinkDelivery(scheme, startupOptions{DataDir: "isolated"}, "windows", true),
+	} {
+		disabled.ready(show)
+		disabled.secondInstance([]string{link})
+	}
+	if !slices.Equal(got, []string{"", "", "", "", "", "", ""}) {
+		t.Fatalf("expected window activation only: %q", got)
+	}
+}
+
+func TestPluginInstallNativeReplay(t *testing.T) {
+	const raw = "example-app://plugin-install?id=notes"
+	d := pluginLinkDelivery{scheme: "example-app", initial: "notes"}
+	var got []string
+	d.ready(func(id string) { got = append(got, id) })
+	d.openURL(raw)
+	d.secondInstance([]string{raw})
+	d.openURL(raw)
+	d.openURL(raw)
+	if !slices.Equal(got, []string{"notes", "", "notes", "notes"}) {
+		t.Fatalf("launch replay or later click mishandled: %q", got)
 	}
 }
 
