@@ -142,9 +142,26 @@ func Veil(c *ui.Context, base style.Color) style.Color {
 // blur is the radius in DIP (Appearance's blur slider); 0 leaves the art
 // sharp under the translucent fill.
 func Pane(c *ui.Context, el ui.Element, fill style.Color, frosted bool, blur float32) ui.Element {
-	if !frosted || blur <= 0 || fill.A == 255 {
-		return el.Style(style.Background(fill))
-	}
-	solid := Opaque(fill).Over(Opaque(theme.Of(c).Background))
-	return frost{blur: blur, base: solid, tint: solid.Alpha(float32(fill.A) / 255)}.on(c, el)
+	return BindPane(c, el, func() (style.Color, bool, float32) { return fill, frosted, blur })
+}
+
+// BindPane updates the column material without replacing its editors.
+func BindPane(c *ui.Context, el ui.Element, appearance func() (style.Color, bool, float32)) ui.Element {
+	return el.Style(style.Dynamic(func() style.Attr {
+		fill, frosted, blur := appearance()
+		if !frosted || blur <= 0 || fill.A == 255 {
+			return style.Background(fill)
+		}
+		if c.Preferences().ReduceTransparency {
+			return style.Background(Opaque(fill))
+		}
+		return style.Attr{}
+	})).MaterialFunc(func() ui.Material {
+		fill, frosted, blur := appearance()
+		if !frosted || blur <= 0 || fill.A == 255 || c.Preferences().ReduceTransparency {
+			return nil
+		}
+		solid := Opaque(fill).Over(Opaque(theme.Of(c).Background))
+		return frost{blur: blur, base: solid, tint: solid.Alpha(float32(fill.A) / 255)}
+	})
 }

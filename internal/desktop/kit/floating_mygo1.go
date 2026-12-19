@@ -49,8 +49,8 @@ func WorkspaceInnerRadius(p *theme.Palette) float32 {
 }
 
 // WorkspaceRim is for a large workspace pane with a fixed corner radius.
-func WorkspaceRim(p *theme.Palette, el ui.Element) ui.Element {
-	return floating.WorkspaceRim(p, el)
+func WorkspaceRim(c *ui.Context, el ui.Element) ui.Element {
+	return floating.WorkspaceRim(c, el)
 }
 
 // Raised gives floating surfaces and the composer an extra degree of depth.

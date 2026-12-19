@@ -27,16 +27,31 @@ func workspaceRadius(p *theme.Palette) float32 { return p.RadiusLg + p.Radius/2 
 func WorkspaceInnerRadius(p *theme.Palette) float32 { return max(0, workspaceRadius(p)-1) }
 
 // WorkspaceRim is for a large workspace pane with a fixed corner radius.
-func WorkspaceRim(p *theme.Palette, el ui.Element) ui.Element {
-	radius := workspaceRadius(p)
-	el.Style(style.Radius(radius), style.Overflow(style.Clip))
-	if p.Variant != nil || p.Dark {
-		return PaneRim(p, el)
-	}
+func WorkspaceRim(c *ui.Context, el ui.Element) ui.Element {
+	el.Style(style.Radius(func() float32 { return workspaceRadius(theme.Of(c)) }), style.Overflow(style.Clip),
+		style.Dynamic(func() style.Attr {
+			if theme.Of(c).Variant != nil {
+				return style.BorderWidth(1)
+			}
+			return style.Padding(1)
+		}), style.Dynamic(func() style.Attr {
+			p := theme.Of(c)
+			if p.Variant != nil {
+				return style.BorderColor(p.WorkspaceBorder())
+			}
+			if p.Dark {
+				return style.Shadow(darkRim(p))
+			}
+			return style.Attr{}
+		}))
 	// With only a vertical offset, the shadow can only fall below the
 	// bottom edge and rounded corners. Limit rasterization to this strip.
-	shadow := lightShadow(p)
-	return el.Style(style.Padding(1)).DrawOver(func(pt *ui.Painter, box ui.Rect) {
+	return el.DrawOver(func(pt *ui.Painter, box ui.Rect) {
+		p := theme.Of(c)
+		if p.Variant != nil || p.Dark {
+			return
+		}
+		radius, shadow := workspaceRadius(p), lightShadow(p)
 		depth := min(box.H, radius*2+2)
 		strip := ui.Rect{X: box.X, Y: box.Y + box.H - depth, W: box.W, H: depth + 2}
 		pt.Clip(strip, 0, func() { pt.Shadow(box, radius, 0, shadow.Y, 0, 0, shadow.Color) })
