@@ -1075,25 +1075,36 @@ func (s *State) systemParticipantMessage(c *ui.Context, session string, sess *Se
 func externalSender(c *ui.Context, session string, sess *Session, turn *Turn) {
 	sender := turn.ExternalSender
 	name := strings.TrimSpace(sender.Name)
-	var face ui.ImageSource
-	if len(sender.AvatarURL) >= 8 && strings.EqualFold(sender.AvatarURL[:8], "https://") && sess != nil && sess.Embed != nil && sess.ResolveImage != nil {
-		embed, ok := sess.Embed(session, turn.ID, sender.AvatarURL, name, true)
-		if ok && embed.Image != nil {
-			face = sess.ResolveImage(session, *embed.Image).Source
-		}
-	}
-	ui.Row().Key("external-sender").Style(st.Width(st.Fill), st.Justify(st.End), st.Align(st.Center), st.Gap(6)).Children(func() {
-		if face != nil || name != "" {
+	row := ui.Row().Key("external-sender").Style(st.Width(st.Fill), st.Justify(st.End), st.Align(st.Center), st.Gap(6))
+	row.Children(func() {
+		avatar := func(face ui.ImageSource) {
+			if face == nil && name == "" {
+				return
+			}
 			ui.Row().Style(st.Size(24), st.Radius(12), st.Overflow(st.Clip), st.Align(st.Center), st.Justify(st.Center)).Style(st.Background(theme.Of(c).Muted)).Children(func() {
 				if face != nil {
 					ui.Image(func() ui.ImageSource { return face }).Fit(ui.Cover).Style(st.Size(st.Fill))
 					return
 				}
 				r, _ := utf8.DecodeRuneInString(name)
-				if name != "" {
-					ui.Text(string(r)).Style(st.FontSize(kit.CaptionFont))
-				}
+				ui.Text(string(r)).Style(st.FontSize(kit.CaptionFont))
 			})
+		}
+		url, id := sender.AvatarURL, turn.ID
+		if len(url) >= 8 && strings.EqualFold(url[:8], "https://") && sess != nil && sess.Embed != nil && sess.ResolveImage != nil {
+			if name == "" && sender.Channel == "" {
+				// An avatar-only row needs a measurable host before it loads.
+				row.Style(st.MinHeight(1))
+			}
+			visibleImage(row, func() ui.ImageSource {
+				embed, ok := sess.Embed(session, id, url, name, true)
+				if !ok || embed.Image == nil {
+					return nil
+				}
+				return sess.ResolveImage(session, *embed.Image).Source
+			}, avatar)
+		} else {
+			avatar(nil)
 		}
 		if name != "" {
 			ui.Text(name).Style(st.FontSize(kit.RowFont))

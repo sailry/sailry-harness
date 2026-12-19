@@ -48,19 +48,6 @@ func (s *State) renderMarkdownCard(
 		Chips:      spec.Chips,
 		Open:       openURL(spec.URL),
 	}
-	if imgURL := safeCardURL(spec.Image); imgURL != "" && resolveEmbed != nil {
-		if embed, ok := resolveEmbed(imgURL, spec.ImageAlt, true); ok && embed.Image != nil {
-			img := *embed.Image
-			if s.resolveImage != nil {
-				img = s.resolveImage(session, img)
-			}
-			if img.Source != nil {
-				card.Image = img.Source
-				card.ImageAlt = spec.ImageAlt
-				card.ImageOpen = openURL(imgURL)
-			}
-		}
-	}
 	for _, r := range spec.Rows {
 		if strings.TrimSpace(r.Title) == "" && strings.TrimSpace(r.Code) == "" {
 			continue
@@ -88,7 +75,33 @@ func (s *State) renderMarkdownCard(
 			Run:      run,
 		})
 	}
-	wrap.Children(func() { card.Render(c) })
+	wrap.Children(func() {
+		imgURL := safeCardURL(spec.Image)
+		if imgURL == "" || resolveEmbed == nil {
+			card.Render(c)
+			return
+		}
+		resolve, scope := s.resolveImage, s.contentScope()
+		visibleImage(wrap, func() ui.ImageSource {
+			embed, ok := resolveEmbed(imgURL, spec.ImageAlt, true)
+			if !ok || embed.Image == nil {
+				return nil
+			}
+			img := *embed.Image
+			if resolve != nil {
+				scope(func() { img = resolve(session, img) })
+			}
+			return img.Source
+		}, func(source ui.ImageSource) {
+			current := card
+			if source != nil {
+				current.Image = source
+				current.ImageAlt = spec.ImageAlt
+				current.ImageOpen = openURL(imgURL)
+			}
+			current.Render(c)
+		})
+	})
 }
 
 func (s *State) bindDataCards(opts *markdown.Options) {

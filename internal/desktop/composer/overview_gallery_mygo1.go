@@ -144,19 +144,26 @@ func overviewImage(c *ui.Context, o *Overview, a OverviewAsset, tile ui.Element,
 	tile.Style(style.Align(style.Center), style.Justify(style.Center), style.Overflow(style.Clip), style.Background(p.Muted)).Children(func() {
 		visible := tile.InView(ui.InViewOptions{})
 		ui.Show(visible.Get, func() {
-			thumbnail := a.Thumbnail
-			if thumbnail == nil && o.ResolveThumbnail != nil {
-				thumbnail = o.ResolveThumbnail(a.ID)
-			}
-			if thumbnail != nil && thumbnail.Source != nil {
-				ui.Image(func() ui.ImageSource { return thumbnail.Source }).Fit(fit).Style(style.Size(style.Fill))
-				return
-			}
-			icon := a.Icon
-			if icon == nil {
-				icon = icons.File
-			}
-			ui.Icon(icon).Style(style.FontSize(kit.IconFont), style.TextColor(p.SecondaryInk()))
+			ui.DynamicOn(func() ui.ImageSource {
+				thumbnail := a.Thumbnail
+				if thumbnail == nil && o.ResolveThumbnail != nil {
+					thumbnail = o.ResolveThumbnail(a.ID)
+				}
+				if thumbnail != nil {
+					return thumbnail.Source
+				}
+				return nil
+			}, func(source ui.ImageSource) {
+				if source != nil {
+					ui.Image(func() ui.ImageSource { return source }).Fit(fit).Style(style.Size(style.Fill))
+					return
+				}
+				icon := a.Icon
+				if icon == nil {
+					icon = icons.File
+				}
+				ui.Icon(icon).Style(style.FontSize(kit.IconFont), style.TextColor(p.SecondaryInk()))
+			})
 		})
 	})
 }

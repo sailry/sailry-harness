@@ -17,6 +17,18 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
 )
 
+// Resolve in the key, not the builder: a thumbnail can finish while its
+// enclosing row stays mounted. The row still renders its fallback offscreen.
+func visibleImage(host ui.Element, resolve func() ui.ImageSource, render func(ui.ImageSource)) {
+	visible := host.InView(ui.InViewOptions{})
+	ui.DynamicOn(func() ui.ImageSource {
+		if !visible.Get() {
+			return nil
+		}
+		return resolve()
+	}, render)
+}
+
 // fileCard is a 2xl-rounded group box, a 40 DIP icon tile, the name over its
 // kind, Open and the More menu: Preview, then Show in the file manager for a
 // worktree file or Open in the system's app for a published document, Save
@@ -41,13 +53,31 @@ func (s *State) fileCard(c *ui.Context, key string, f File, actions Actions) {
 	}
 	card := ui.Column().Key(key).Style(style.Width(style.Fill), style.MinWidth(0), style.Radius(p.Radius2xl()), style.BorderWidth(1), style.BorderColor(p.Border), style.Background(p.Surface.Alpha(0.8)), style.Overflow(style.Clip))
 	card.Children(func() {
-		if f.Image != nil && f.Kind != ImageFile && s.resolveImage != nil {
-			image := s.resolveImage(s.renderSession, *f.Image)
-			f.Image = &image
-		}
-		if f.Image != nil && f.Image.Source != nil && f.Kind != ImageFile {
-			kit.Image(c, f.Image.Source, kit.ImageProps{Fill: true, Height: 200, Contain: true, Variant: kit.ImageBorderless,
-				Alt: i18n.T(c, "artifact_open"), OnOpen: open}).Style(style.Width(style.Fill), style.Padding(12), style.Radius(0), style.BorderWidth(0, 0, 1, 0), style.BorderColor(p.Border))
+		if f.Image != nil && f.Kind != ImageFile {
+			preview := func(source ui.ImageSource) {
+				if source != nil {
+					kit.Image(c, source, kit.ImageProps{Fill: true, Height: 200, Contain: true, Variant: kit.ImageBorderless,
+						Alt: i18n.T(c, "artifact_open"), OnOpen: open}).Style(style.Width(style.Fill), style.Padding(12), style.Radius(0), style.BorderWidth(0, 0, 1, 0), style.BorderColor(p.Border))
+				}
+			}
+			if resolve := s.resolveImage; resolve == nil {
+				preview(f.Image.Source)
+			} else {
+				// Actions use the current projection, but a retry must always
+				// start from the original descriptor, never a released bitmap.
+				image, session, scope := *f.Image, s.renderSession, s.contentScope()
+				visible := card.InView(ui.InViewOptions{})
+				ui.DynamicOn(func() Image {
+					current := image
+					if visible.Get() {
+						scope(func() { current = resolve(session, image) })
+					}
+					return current
+				}, func(current Image) {
+					f.Image = &current
+					preview(current.Source)
+				})
+			}
 		}
 		ui.Row().Style(style.Width(style.Fill), style.MinWidth(0), style.Padding(8), style.Gap(8), style.Align(style.Center)).Children(func() {
 			ui.Row().Style(style.Height(56), style.Grow(1), style.MinWidth(0), style.Gap(12), style.PaddingX(8), style.Align(style.Center)).Children(func() {
