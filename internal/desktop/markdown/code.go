@@ -4,7 +4,6 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
-	"github.com/egoist/mygo/ui/editor"
 )
 
 // CodeBlockView is a code block as Options.CodeBlock and Options.Code build
@@ -39,10 +38,10 @@ func (b *CodeBlockView) SourceLine() int {
 // and the spans of its chunks of lines, to highlight only what changed.
 type codeState struct {
 	lang     string
-	tok      editor.Tokenizer
+	tok      tokenizer
 	lines    []string
 	ends     []uint64
-	toks     [][]editor.Token
+	toks     [][]token
 	chunks   []codeChunk
 	copiedAt time.Time
 	seen     bool
@@ -51,7 +50,7 @@ type codeState struct {
 // codeChunk is chunkLines lines of a code block, laid out as one text, so
 // that a block growing as it streams lays out only its last chunk anew.
 type codeChunk struct {
-	spans []ui.Span
+	spans []span
 	n     int // lines
 	ok    bool
 }
@@ -67,54 +66,15 @@ func (st *viewState) codeState(i int) *codeState {
 	lang := b.Language()
 	if cs == nil || cs.lang != lang {
 		cs = &codeState{lang: lang}
-		if l := editor.LanguageNamed(lang); l != nil && lang != "" {
-			cs.tok = l.Tokenizer
-		}
+		cs.tok = languageTokenizer(lang)
 		st.codes[b.Start] = cs
 	}
 	cs.seen = true
 	return cs
 }
 
-// codeBlock builds code block i, through the hooks of the options.
-func (st *viewState) codeBlock(c *ui.Context, i int) ui.Element {
-	b := st.doc.Block(i)
-	cb := &CodeBlockView{Language: b.Language(), Info: b.Info(), Open: b.Open, Index: i, st: st}
-	if f := st.o.Code[cb.Language]; f != nil {
-		box := ui.Column(c)
-		return box.Children(func() { f(c, cb) })
-	}
-	if st.o.CodeBlock != nil {
-		box := ui.Column(c)
-		return box.Children(func() { st.o.CodeBlock(c, cb) })
-	}
-	return DefaultCodeBlock(c, cb)
-}
-
-// DefaultCodeBlock shows highlighted code with an icon-only copy action.
-func DefaultCodeBlock(c *ui.Context, b *CodeBlockView) ui.Element {
-	return b.Card(c, b.CopyButton)
-}
-
 // CodeCopySize is the space reserved for a code card's copy button in DIPs.
 const CodeCopySize = 24
-
-// Card keeps the action outside the horizontal scroller. Reserving its space
-// even while hidden keeps long lines visible and wrapping stable on hover.
-func (b *CodeBlockView) Card(c *ui.Context, copyButton func(*ui.Context) ui.Element) ui.Element {
-	th := &b.st.th
-	const inset = 8
-	box := ui.Column(c).Direction(ui.LeftToRight).AlignSelf(ui.Stretch).MinWidth(0).
-		Background(th.CodeBlockBackground).Border(1, th.CodeBlockBorder).Radius(th.CodeBlockRadius).Clip().
-		MinHeight(2*inset + CodeCopySize).Role(ui.RoleGroup).Label(codeLabel(b.Language))
-	return box.Children(func() {
-		b.Body(c).MarginRight(inset + CodeCopySize)
-		btn := copyButton(c.Key("copy")).Absolute().Top(inset).Right(inset)
-		if !box.Hovered() && !btn.FocusVisible() {
-			btn.Opacity(0)
-		}
-	})
-}
 
 func codeLabel(lang string) string {
 	if lang == "" {
@@ -127,70 +87,6 @@ var (
 	copyIcon  = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><rect x="5.5" y="5.5" width="8" height="8" rx="1.6"/><path d="M10.5 3.6V3.2A1.7 1.7 0 0 0 8.8 1.5H4.2A1.7 1.7 0 0 0 2.5 3.2v4.6a1.7 1.7 0 0 0 1.7 1.7h.4"/></svg>`))
 	checkIcon = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 8.5l3 3 6-7"/></svg>`))
 )
-
-// CopyButton builds a button copying the block's code, which shows that
-// it did for two seconds, and waits for a block being written to close.
-func (b *CodeBlockView) CopyButton(c *ui.Context) ui.Element {
-	st := b.st
-	th := &st.th
-	cs := st.codeState(b.Index)
-	copied := !cs.copiedAt.IsZero() && c.Now().Sub(cs.copiedAt) < 2*time.Second
-	tx := localized(c.Locale())
-	btn := ui.ButtonBase(c).Size(CodeCopySize, CodeCopySize).Radius(5).Center().Label(tx.copyCode).Disabled(b.Open)
-	if btn.Hovered() {
-		btn.Background(th.Text.Alpha(0.08))
-	}
-	icon := copyIcon
-	if copied {
-		icon = checkIcon
-		btn.Label(tx.copied)
-	}
-	btn.Children(func() {
-		size := th.em(0.95)
-		ui.Icon(c, icon).Size(size, size).TextColor(th.Muted)
-	})
-	if btn.Clicked() {
-		c.WriteClipboard(b.Code())
-		cs.copiedAt = c.Now()
-		c.After(2 * time.Second)
-	}
-	return btn
-}
-
-// Body builds the block's code, highlighted, selectable with the view's
-// text, scrolling sideways unless Options.WrapCode.
-func (b *CodeBlockView) Body(c *ui.Context) ui.Element {
-	st := b.st
-	th := &st.th
-	cs := st.codeState(b.Index)
-	st.highlight(cs, b.Index)
-	pad := th.em(th.CodeBlockPadding)
-	var outer ui.Element
-	if st.o.WrapCode {
-		outer = ui.Column(c)
-	} else {
-		outer = ui.ScrollHorizontal(c)
-	}
-	// Code reads left to right in a right-to-left interface too, as in
-	// editors.
-	outer.Direction(ui.LeftToRight).AlignSelf(ui.Stretch).Font(th.CodeFont).FontSize(th.em(th.CodeSize)).LineHeight(th.CodeLineHeight)
-	return outer.Children(func() {
-		col := ui.Column(c).Padding(pad)
-		if !st.o.WrapCode {
-			col.Shrink(0)
-		}
-		col.Children(func() {
-			for k := range cs.chunks {
-				ch := &cs.chunks[k]
-				el := ui.RichText(c, ch.spans...)
-				if !st.o.WrapCode {
-					el.NoWrap()
-				}
-				st.note(el.ID(), b.Index, k*chunkLines)
-			}
-		})
-	})
-}
 
 // highlight tokenizes the lines of code block i that changed, and makes
 // the spans of the chunks they are in anew.
@@ -216,7 +112,7 @@ func (st *viewState) highlight(cs *codeState, i int) {
 	}
 	for k := k0; k < n; k++ {
 		line, _ := d.Line(i, k)
-		var toks []editor.Token
+		var toks []token
 		if cs.tok != nil {
 			toks, state = cs.tok.Tokenize(line, state, nil)
 		}
@@ -246,14 +142,14 @@ func (st *viewState) highlight(cs *codeState, i int) {
 		last := min(first+chunkLines, n)
 		for l := first; l < last; l++ {
 			if l > first {
-				ch.spans = append(ch.spans, ui.Span{Text: "\n"})
+				ch.spans = append(ch.spans, span{Text: "\n"})
 			}
 			line := cs.lines[l]
 			start := 0
 			for _, t := range cs.toks[l] {
 				end := min(t.End, len(line))
 				if end > start {
-					sp := ui.Span{Text: line[start:end], Color: ct.TokenColor(t.Kind)}
+					sp := span{Text: line[start:end], Color: tokenColor(ct, t)}
 					if s := ct.Tokens[t.Kind]; s.Bold {
 						sp.Weight = 600
 					} else if s.Italic {
@@ -264,13 +160,28 @@ func (st *viewState) highlight(cs *codeState, i int) {
 				start = max(start, end)
 			}
 			if start < len(line) {
-				ch.spans = append(ch.spans, ui.Span{Text: line[start:], Color: ct.Text})
+				ch.spans = append(ch.spans, span{Text: line[start:], Color: ct.Text})
 			}
 		}
 		if len(ch.spans) == 0 {
-			ch.spans = append(ch.spans, ui.Span{Text: " "})
+			ch.spans = append(ch.spans, span{Text: " "})
 		}
 		ch.n = last - first
 		ch.ok = true
 	}
+}
+
+func (st *viewState) codeView(i int) (*CodeBlockView, func(*ui.Context, *CodeBlockView)) {
+	b := st.doc.Block(i)
+	cb := &CodeBlockView{Language: b.Language(), Info: b.Info(), Open: b.Open, Index: i, st: st}
+	f := st.o.Code[cb.Language]
+	if f == nil {
+		f = st.o.CodeBlock
+	}
+	return cb, f
+}
+
+// DefaultCodeBlock shows highlighted code with an icon-only copy action.
+func DefaultCodeBlock(c *ui.Context, b *CodeBlockView) ui.Element {
+	return b.Card(c, b.CopyButton)
 }

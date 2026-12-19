@@ -9,12 +9,8 @@ import (
 func TestTableFillsWidthAndScrollsInternally(t *testing.T) {
 	t.Run("narrow table fills container width", func(t *testing.T) {
 		src := "| 角色 | 职责 |\n| --- | --- |\n| 后端 | API |\n"
-		o := &Options{Theme: &Theme{FontSize: 14, TableBorder: ui.Hex("#444444"), TableHeader: ui.Hex("#222222")}}
-		tt := ui.NewTester(func(c *ui.Context) {
-			ui.Column(c).Fill().Children(func() {
-				View(c, src, o)
-			})
-		}, 600, 240)
+		o := &Options{Theme: &Theme{FontSize: 14, TableBorder: hex("#444444"), TableHeader: hex("#222222")}}
+		tt, _ := tableWindow(t, src, o, 600)
 		tt.Frame()
 		tt.Frame()
 		tt.Frame()
@@ -34,18 +30,13 @@ func TestTableFillsWidthAndScrollsInternally(t *testing.T) {
 		src := "| Col1 | Col2 | Col3 | Col4 | Col5 | Col6 |\n" +
 			"| --- | --- | --- | --- | --- | --- |\n" +
 			"| Alpha value | Beta value | Gamma value | Delta value | Epsilon value | Zeta value |\n"
-		o := &Options{Theme: &Theme{FontSize: 14, TableBorder: ui.Hex("#444444"), TableHeader: ui.Hex("#222222")}}
-		var viewBounds ui.Rect
-		tt := ui.NewTester(func(c *ui.Context) {
-			ui.Column(c).Fill().Children(func() {
-				viewEl := View(c, src, o)
-				viewBounds = viewEl.LayoutBounds()
-			})
-		}, 320, 240)
+		o := &Options{Theme: &Theme{FontSize: 14, TableBorder: hex("#444444"), TableHeader: hex("#222222")}}
+		tt, view := tableWindow(t, src, o, 320)
 		tt.Frame()
 		tt.Frame()
 		tt.Frame()
 
+		viewBounds := view()
 		if viewBounds.W > 321 {
 			t.Fatalf("outer markdown view overflowed container width: %.1f > 320", viewBounds.W)
 		}

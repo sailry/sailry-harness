@@ -10,25 +10,25 @@ import (
 )
 
 func TestLinkStrongAndCodePillsWithMargins(t *testing.T) {
-	linkBg := ui.Hex("#60a5fa").Alpha(0.12)
-	strongBg := ui.Hex("#60a5fa").Alpha(0.11)
-	codeBg := ui.Hex("#262626")
+	linkBg := hex("#60a5fa").Alpha(0.12)
+	strongBg := hex("#60a5fa").Alpha(0.11)
+	codeBg := hex("#262626")
 	th := Theme{
 		FontSize:         14,
-		Link:             ui.Hex("#60a5fa"),
+		Link:             hex("#60a5fa"),
 		LinkBackground:   linkBg,
 		LinkRadius:       6,
 		LinkPaddingX:     5,
 		LinkPaddingY:     1,
 		LinkMarginX:      4,
-		Strong:           ui.Hex("#60a5fa"),
+		Strong:           hex("#60a5fa"),
 		StrongWeight:     400,
 		StrongBackground: strongBg,
 		StrongRadius:     5,
 		StrongPaddingX:   4,
 		StrongPaddingY:   0.5,
 		StrongMarginX:    3,
-		Code:             ui.Hex("#e5e5e5"),
+		Code:             hex("#e5e5e5"),
 		CodeBackground:   codeBg,
 		CodeSize:         0.9,
 		CodePaddingX:     4,
@@ -77,7 +77,7 @@ func TestLinkStrongAndCodePillsWithMargins(t *testing.T) {
 			switch sp.Text {
 			case "开发小队":
 				foundLinkText = true
-				if !pc.iconPill || sp.PaddingStart != 0 || sp.Background != (ui.Color{}) {
+				if !pc.iconPill || sp.PaddingStart != 0 || sp.Background != (Color{}) {
 					t.Fatalf("icon pill link span = %+v (iconPill=%v), want paragraph-drawn pill with full icon hit width", sp, pc.iconPill)
 				}
 			case "只读复核":
@@ -105,15 +105,15 @@ func TestLinkStrongAndCodePillsWithMargins(t *testing.T) {
 func TestFadingPillDoesNotSplitPaddingAcrossFadeMarks(t *testing.T) {
 	th := &Theme{
 		FontSize:         14,
-		Text:             ui.Hex("#e4e4e7"),
-		Strong:           ui.Hex("#60a5fa"),
+		Text:             hex("#e4e4e7"),
+		Strong:           hex("#60a5fa"),
 		StrongWeight:     400,
-		StrongBackground: ui.Hex("#60a5fa").Alpha(0.14),
+		StrongBackground: hex("#60a5fa").Alpha(0.14),
 		StrongRadius:     5,
 		StrongPaddingX:   4,
 		StrongPaddingY:   0.5,
-		Code:             ui.Hex("#e4e4e7"),
-		CodeBackground:   ui.Hex("#27272a"),
+		Code:             hex("#e4e4e7"),
+		CodeBackground:   hex("#27272a"),
 		CodeSize:         0.9,
 		CodePaddingX:     5,
 		CodePaddingY:     0.5,
@@ -150,14 +150,14 @@ func TestFadingPillDoesNotSplitPaddingAcrossFadeMarks(t *testing.T) {
 }
 
 func TestLinkHoverIncludesLeadingIcon(t *testing.T) {
-	linkBg := ui.Hex("#60a5fa").Alpha(0.12)
-	linkHoverBg := ui.Hex("#60a5fa").Alpha(0.24)
+	linkBg := hex("#60a5fa").Alpha(0.12)
+	linkHoverBg := hex("#60a5fa").Alpha(0.24)
 	var iconRect ui.Rect
 	o := &Options{
 		Theme: &Theme{
 			FontSize:            14,
-			Link:                ui.Hex("#60a5fa"),
-			LinkHover:           ui.Hex("#bfdbfe"),
+			Link:                hex("#60a5fa"),
+			LinkHover:           hex("#bfdbfe"),
 			LinkBackground:      linkBg,
 			LinkHoverBackground: linkHoverBg,
 			LinkRadius:          6,
@@ -177,8 +177,8 @@ func TestLinkHoverIncludesLeadingIcon(t *testing.T) {
 		},
 		OnLink: func(string) {},
 	}
-	tt := ui.NewTester(func(c *ui.Context) {
-		View(c, "查看[#T-17](sample-work://17)结果", o)
+	tt := testWindow(t, func(c *ui.Context) {
+		testView(c, "查看[#T-17](sample-work://17)结果", o)
 	}, 400, 120)
 	tt.Frame()
 	tt.Frame()
@@ -198,7 +198,7 @@ func TestLinkHoverIncludesLeadingIcon(t *testing.T) {
 	normalPx := tt.Image().RGBAAt(px, py)
 	// Hovering directly over the leading icon must activate link hover state
 	// and brighten the pill background behind the icon.
-	tt.Move(iconRect.X+7, iconRect.Y+7)
+	testMove(tt, iconRect.X+7, iconRect.Y+7)
 	tt.Frame()
 	tt.Frame()
 	hoverPx := tt.Image().RGBAAt(px, py)
@@ -207,9 +207,9 @@ func TestLinkHoverIncludesLeadingIcon(t *testing.T) {
 		t.Fatalf("hovering leading icon did not brighten pill background (normal=%+v hover=%+v)", normalPx, hoverPx)
 	}
 	// Clicking text and clicking the leading icon must both trigger OnLink.
-	tt.ClickAt(link.Bounds.X+link.Bounds.W-10, link.Bounds.Y+10)
+	testClick(tt, link.Bounds.X+link.Bounds.W-10, link.Bounds.Y+10)
 	tt.Frame()
-	tt.ClickAt(iconRect.X+7, iconRect.Y+7)
+	testClick(tt, iconRect.X+7, iconRect.Y+7)
 	tt.Frame()
 	if clicked != 2 {
 		t.Fatalf("clicking text and leading icon triggered OnLink %d times, want 2", clicked)
@@ -224,15 +224,15 @@ func (identityEffect) PaintEffect(p *ui.Painter, box ui.Rect, content *ui.Bitmap
 }
 
 func TestLinkIconPillOffsetInsideEffectLayer(t *testing.T) {
-	linkBg := ui.Hex("#60a5fa").Alpha(0.20)
-	linkHoverBg := ui.Hex("#60a5fa").Alpha(0.45)
+	linkBg := hex("#60a5fa").Alpha(0.20)
+	linkHoverBg := hex("#60a5fa").Alpha(0.45)
 	var iconRect ui.Rect
 	clicked := 0
 	o := &Options{
 		Theme: &Theme{
 			FontSize:            14,
-			Link:                ui.Hex("#60a5fa"),
-			LinkHover:           ui.Hex("#bfdbfe"),
+			Link:                hex("#60a5fa"),
+			LinkHover:           hex("#bfdbfe"),
 			LinkBackground:      linkBg,
 			LinkHoverBackground: linkHoverBg,
 			LinkRadius:          6,
@@ -252,18 +252,7 @@ func TestLinkIconPillOffsetInsideEffectLayer(t *testing.T) {
 		},
 		OnLink: func(string) { clicked++ },
 	}
-	var listState ui.ListState
-	tt := ui.NewTester(func(c *ui.Context) {
-		ui.Row(c).Fill().Children(func() {
-			ui.Box(c).Width(200).FillHeight()
-			ui.Column(c).Grow(1).FillHeight().Children(func() {
-				ui.Box(c).FillWidth().Height(80)
-				ui.List(c, &listState, 1, func(_ int) {
-					View(c.Key("item"), "查看[#T-17](sample-work://17)结果", o)
-				}).Fill().Effect(identityEffect{}).Cache()
-			})
-		})
-	}, 600, 300)
+	tt := effectWindow(t, "查看[#T-17](sample-work://17)结果", o)
 	tt.Frame()
 	tt.Frame()
 
@@ -286,7 +275,7 @@ func TestLinkIconPillOffsetInsideEffectLayer(t *testing.T) {
 		t.Fatalf("pill background leaked to shifted offset (+200,+80): shiftedPx=%+v", shiftedPx)
 	}
 	// Hovering over the leading icon inside the Effect layer must brighten the pill.
-	tt.Move(iconWindowX+4, iconWindowY)
+	testMove(tt, iconWindowX+4, iconWindowY)
 	tt.Frame()
 	tt.Frame()
 	hoverPx := tt.Image().RGBAAt(int(iconWindowX), int(iconWindowY))
@@ -294,7 +283,7 @@ func TestLinkIconPillOffsetInsideEffectLayer(t *testing.T) {
 		t.Fatalf("hovering leading icon inside Effect layer did not brighten pill (normal=%+v hover=%+v)", bgPx, hoverPx)
 	}
 	// Clicking directly on the leading icon inside the Effect layer must trigger OnLink.
-	tt.ClickAt(iconWindowX+4, iconWindowY)
+	testClick(tt, iconWindowX+4, iconWindowY)
 	tt.Frame()
 	if clicked != 1 {
 		t.Fatalf("clicking leading icon inside Effect layer triggered OnLink %d times, want 1", clicked)
@@ -302,21 +291,21 @@ func TestLinkIconPillOffsetInsideEffectLayer(t *testing.T) {
 }
 
 func TestFileLinkSplitsLineSuffixAndSkipsNestedCodePill(t *testing.T) {
-	lineGray := ui.Hex("#9ca3af")
-	fileText := ui.Hex("#f3f4f6")
-	fileBg := ui.Hex("#ffffff").Alpha(0.05)
-	codeBg := ui.Hex("#262626")
+	lineGray := hex("#9ca3af")
+	fileText := hex("#f3f4f6")
+	fileBg := hex("#ffffff").Alpha(0.05)
+	codeBg := hex("#262626")
 	th := Theme{
 		FontSize:           14,
-		Link:               ui.Hex("#60a5fa"),
-		LinkBackground:     ui.Hex("#60a5fa").Alpha(0.12),
+		Link:               hex("#60a5fa"),
+		LinkBackground:     hex("#60a5fa").Alpha(0.12),
 		LinkRadius:         6,
 		LinkPaddingX:       5,
 		LinkPaddingY:       1,
 		FileLinkText:       fileText,
 		FileLinkLine:       lineGray,
 		FileLinkBackground: fileBg,
-		Code:               ui.Hex("#e5e5e5"),
+		Code:               hex("#e5e5e5"),
 		CodeBackground:     codeBg,
 		CodeSize:           0.9,
 		CodePaddingX:       4,
@@ -356,7 +345,7 @@ func TestFileLinkSplitsLineSuffixAndSkipsNestedCodePill(t *testing.T) {
 			switch sp.Text {
 			case "auth.go":
 				foundAuthBase = true
-				if sp.Weight != 500 || sp.Color != (ui.Color{}) {
+				if sp.Weight != 500 || sp.Color != (Color{}) {
 					t.Fatalf("auth.go span = %+v, want weight 500 inheriting file text ink", sp)
 				}
 			case ":31-43":
@@ -385,10 +374,10 @@ func TestLinkInteractiveFalseAndSuppressDefaultTooltip(t *testing.T) {
 	o := &Options{
 		Theme: &Theme{
 			FontSize:            14,
-			Link:                ui.Hex("#60a5fa"),
-			LinkHover:           ui.Hex("#bfdbfe"),
-			LinkBackground:      ui.Hex("#60a5fa").Alpha(0.12),
-			LinkHoverBackground: ui.Hex("#60a5fa").Alpha(0.24),
+			Link:                hex("#60a5fa"),
+			LinkHover:           hex("#bfdbfe"),
+			LinkBackground:      hex("#60a5fa").Alpha(0.12),
+			LinkHoverBackground: hex("#60a5fa").Alpha(0.24),
 			LinkRadius:          6,
 			LinkPaddingX:        5,
 			LinkPaddingY:        1,
@@ -412,8 +401,8 @@ func TestLinkInteractiveFalseAndSuppressDefaultTooltip(t *testing.T) {
 		},
 		OnLink: func(string) { clicked++ },
 	}
-	tt := ui.NewTester(func(c *ui.Context) {
-		View(c, "协调 [后端工程师](sailry-bot://role/abc-123) 与 [#T-9](sailry-task://9)", o)
+	tt := testWindow(t, func(c *ui.Context) {
+		testView(c, "协调 [后端工程师](sailry-bot://role/abc-123) 与 [#T-9](sailry-task://9)", o)
 	}, 600, 120)
 	tt.Frame()
 	tt.Frame()
@@ -444,24 +433,13 @@ func TestLinkInteractiveFalseAndSuppressDefaultTooltip(t *testing.T) {
 }
 
 func TestLinkPillsSurviveParagraphExit(t *testing.T) {
-	shown := true
 	o := &Options{
-		Theme: &Theme{FontSize: 14, LinkBackground: ui.Hex("#3355cc"), LinkPaddingX: 4},
+		Theme: &Theme{FontSize: 14, LinkBackground: hex("#3355cc"), LinkPaddingX: 4},
 		LinkIcon: func(_ string, size float32) (InlineObject, bool) {
 			return InlineObject{Width: size, Height: size}, true
 		},
 	}
-	tt := ui.NewTester(func(c *ui.Context) {
-		ui.Column(c).Fill().Children(func() {
-			if shown {
-				ui.Column(c.Key("reply")).FillWidth().Transition(ui.ElementTransition{
-					Duration: 200 * time.Millisecond, Exit: &ui.Motion{Opacity: 0.5},
-				}).Children(func() {
-					View(c, "See [one](https://example.com/1) and [two](https://example.com/2)", o)
-				})
-			}
-		})
-	}, 420, 120)
+	tt, hide := exitWindow(t, "See [one](https://example.com/1) and [two](https://example.com/2)", o)
 	tt.Frame()
 	tt.Frame()
 	link, ok := tt.AccessByRole(ui.RoleLink, "two")
@@ -476,7 +454,7 @@ func TestLinkPillsSurviveParagraphExit(t *testing.T) {
 		}
 	}
 	check()
-	shown = false
+	hide()
 	tt.Frame()
 	tt.Advance(50 * time.Millisecond)
 	check()

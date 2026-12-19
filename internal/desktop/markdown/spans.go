@@ -16,7 +16,7 @@ import (
 // block's inlines), else plain text.
 type piece struct {
 	link  int
-	spans []ui.Span
+	spans []span
 	// dest is where a mention, a reference (Options.Resolve) or code
 	// (Options.CodeLink) goes.
 	dest string
@@ -123,7 +123,7 @@ func (sb *spanBuilder) build(p *para, base spanStyle) {
 	sb.inlines(0, len(sb.in), base)
 	// A paragraph's pieces keep their own slices: they outlive the build.
 	for i := range p.pieces {
-		p.pieces[i].spans = append([]ui.Span(nil), p.pieces[i].spans...)
+		p.pieces[i].spans = append([]span(nil), p.pieces[i].spans...)
 	}
 }
 
@@ -257,7 +257,7 @@ func (sb *spanBuilder) addSpan(text string, src, end int, exact bool, s spanStyl
 
 func (sb *spanBuilder) addSingleSpan(text string, src, end int, exact bool, s spanStyle, link int, alpha float32, fileLineSuffix bool) {
 	th := sb.th
-	sp := ui.Span{Text: text, Font: th.Font, Size: th.FontSize, Weight: s.weight, Italic: s.italic, Strikethrough: s.strike, Underline: s.underline}
+	sp := span{Text: text, Font: th.Font, Size: th.FontSize, Weight: s.weight, Italic: s.italic, Strikethrough: s.strike, Underline: s.underline}
 	if s.size != 0 {
 		sp.Size = s.size
 	}
@@ -565,7 +565,7 @@ func (sb *spanBuilder) addLinkIcon(n *parser.Inline, s spanStyle, k int) {
 		}
 	}
 	p.objects = append(p.objects, mathObject{rune: p.runes, src: n.Start, end: n.Start, draw: draw})
-	sp := ui.Span{Text: "\uFFFC", Size: size, ObjectWidth: objWidth, ObjectHeight: max(o.Height, 0), ObjectDescent: max(o.Depth, 0)}
+	sp := span{Text: "\uFFFC", Size: size, ObjectWidth: objWidth, ObjectHeight: max(o.Height, 0), ObjectDescent: max(o.Depth, 0)}
 	if sb.fade != nil {
 		p.fading = p.fading || sb.fade(n.Start) < 1
 	}
@@ -593,7 +593,7 @@ func (sb *spanBuilder) addLinkTailPad(at int, s spanStyle, link int, width float
 	sb.addSpan(string(linkIconJoiner), at, at, false, s, link, 1)
 	p := sb.p
 	p.objects = append(p.objects, mathObject{rune: p.runes, src: at, end: at})
-	sp := ui.Span{Text: "\uFFFC", Size: size, ObjectWidth: width}
+	sp := span{Text: "\uFFFC", Size: size, ObjectWidth: width}
 	pc := sb.piece(link)
 	pc.spans = append(pc.spans, sp)
 	p.marks = append(p.marks, runMark{rune: p.runes, src: at, end: at})
@@ -676,7 +676,7 @@ func (sb *spanBuilder) addLinkSpacer(at int, s spanStyle, width float32) {
 	}
 	p := sb.p
 	p.objects = append(p.objects, mathObject{rune: p.runes, src: at, end: at})
-	sp := ui.Span{Text: "\uFFFC", Size: size, ObjectWidth: width}
+	sp := span{Text: "\uFFFC", Size: size, ObjectWidth: width}
 	pc := sb.piece(-1)
 	pc.spans = append(pc.spans, sp)
 	p.marks = append(p.marks, runMark{rune: p.runes, src: at, end: at})
@@ -749,7 +749,7 @@ func (sb *spanBuilder) mathObject(n *parser.Inline, s spanStyle, link int) bool 
 	}
 	p := sb.p
 	p.objects = append(p.objects, mathObject{rune: p.runes, src: n.Start, end: n.End, draw: o.Draw})
-	sp := ui.Span{Text: "\uFFFC", Size: size, ObjectWidth: o.Width, ObjectHeight: max(o.Height, 0), ObjectDescent: max(o.Depth, 0)}
+	sp := span{Text: "\uFFFC", Size: size, ObjectWidth: o.Width, ObjectHeight: max(o.Height, 0), ObjectDescent: max(o.Depth, 0)}
 	if sb.fade != nil {
 		sb.p.fading = sb.p.fading || sb.fade(n.Start) < 1
 	}

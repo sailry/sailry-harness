@@ -1,0 +1,222 @@
+//go:build mygo1
+
+package markdown
+
+import (
+	"strings"
+
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/markdown/parser"
+)
+
+// Inline objects are real children of RichText in MyGo 1. Keeping the joiners
+// and objects in their original order also keeps selection offsets exact.
+func (st *viewState) paragraph(c *ui.Context, i int, base spanStyle) ui.Element {
+	p := st.para(i, base)
+	var pills []*nativePill
+	el := ui.RichText(func() {
+		obj := 0
+		for _, pc := range p.pieces {
+			var link *nativePill
+			if pc.link != -1 {
+				link = st.pill(i, pc)
+				if pc.iconPill {
+					pills = append(pills, link)
+				}
+			}
+			spans := pc.spans
+			for len(spans) > 0 {
+				sp := spans[0]
+				var run ui.Element
+				if sp.ObjectWidth > 0 {
+					draw := p.objects[obj].draw
+					obj++
+					spans = spans[1:]
+					height := sp.ObjectHeight + sp.ObjectDescent
+					if height <= 0 {
+						height = sp.Size
+					}
+					run = ui.Box().Style(s.Width(sp.ObjectWidth), s.Height(height), s.NoShrink(true), s.BaselineShift(-sp.ObjectDescent)).AccessHidden(true)
+					if draw != nil {
+						run.Draw(draw)
+					}
+					if link != nil && pc.iconPill {
+						if !link.icon.Valid() {
+							link.icon = run
+						} else {
+							link.tail = run
+						}
+					}
+				} else {
+					end := 1
+					for end < len(spans) && spans[end].ObjectWidth == 0 {
+						end++
+					}
+					runs := spans[:end]
+					spans = spans[end:]
+					if link != nil && pc.iconPill {
+						run = ui.Spans(func() []ui.Span {
+							return nativeSpans(st.linkSpans(runs, true, link.wrapped.Get(), false, link.linkLook))
+						})
+					} else {
+						run = ui.Spans(nativeSpans(runs))
+					}
+					if link != nil {
+						link.text = run
+					}
+				}
+				if link != nil {
+					st.bindLink(c, run, link)
+				}
+			}
+		}
+	})
+	if len(pills) > 0 {
+		// A link spanning lines needs per-run backgrounds rather than a
+		// rectangle covering unrelated words. Follow the paragraph's layout.
+		ui.Watch(el.Size().Get, func(_, _ ui.Size) {
+			for _, pill := range pills {
+				pill.wrapped.Set(pill.text.LayoutBounds().H > pill.lineHeight*1.45)
+			}
+		})
+		el.Draw(func(pa *ui.Painter, box ui.Rect) {
+			for _, p := range pills {
+				p.paint(pa, el, box)
+			}
+		})
+		el.OnPointerMove(func(x, y float32) {
+			for _, p := range pills {
+				p.hover(el, p.bounds.Contains(ui.Point{X: x, Y: y}))
+			}
+		}).OnHover(func(in bool) {
+			if !in {
+				for _, p := range pills {
+					p.hover(el, false)
+				}
+			}
+		})
+	}
+	st.note(el.ID(), i, -1)
+	return el
+}
+
+type nativePill struct {
+	in               parser.Inline
+	note, label      string
+	interactive, hot bool
+	icon, text, tail ui.Element
+	bounds           ui.Rect
+	linkLook
+	height  float32
+	wrapped *ui.Signal[bool]
+}
+
+func (st *viewState) pill(block int, pc piece) *nativePill {
+	d, th := st.doc, &st.th
+	p := &nativePill{interactive: true, label: linkPlainLabel(pc.spans), linkLook: st.linkLook(pc.spans, pc.filePill)}
+	if pc.link < -1 {
+		p.note = d.Inlines(block)[-2-pc.link].Text
+		return p
+	}
+	p.in = d.Inlines(block)[pc.link]
+	if pc.dest != "" {
+		p.in.Dest, p.in.Auto = pc.dest, true
+	}
+	if f := st.o.LinkInteractive; f != nil && !p.in.Pending && p.in.Dest != "" {
+		p.interactive = f(p.in.Dest)
+	}
+	p.height = p.size*1.32 + 2*th.LinkPaddingY
+	if pc.iconPill {
+		p.wrapped = ui.NewSignal(false).OwnedWrite()
+	}
+	return p
+}
+
+func (p *nativePill) hover(el ui.Element, hot bool) {
+	if p.interactive && !p.in.Pending && hot != p.hot {
+		p.hot = hot
+		el.Repaint()
+	}
+}
+
+func (p *nativePill) paint(pa *ui.Painter, el ui.Element, box ui.Rect) {
+	if p.icon.Valid() && p.text.Valid() && el.Valid() {
+		parent, icon, text := el.LayoutBounds(), p.icon.LayoutBounds(), p.text.LayoutBounds()
+		x, end := min(icon.X, text.X), max(icon.X+icon.W, text.X+text.W)
+		if p.tail.Valid() {
+			tail := p.tail.LayoutBounds()
+			x, end = min(x, tail.X), max(end, tail.X+tail.W)
+		}
+		p.bounds = ui.Rect{X: x - parent.X, Y: text.Y - parent.Y, W: end - x, H: text.H}
+	}
+	r := p.bounds
+	if r.W <= 0 || r.H <= 0 || r.H > 1.45*p.lineHeight {
+		return
+	}
+	r.X += box.X
+	r.Y += box.Y + (r.H-p.height)/2
+	r.H = p.height
+	bg, border := p.bg, p.border
+	if p.hot {
+		if p.hoverBG.A > 0 {
+			bg = p.hoverBG
+		}
+		if p.hoverBorder.A > 0 {
+			border = p.hoverBorder
+		}
+	}
+	pa.Fill(r, bg, p.radius)
+	if border.A > 0 {
+		pa.Border(r, border, 1, p.radius)
+	}
+}
+
+func (st *viewState) bindLink(c *ui.Context, el ui.Element, p *nativePill) {
+	o := st.o
+	dest := p.in.Dest
+	el.Style(s.TextColor(p.ink))
+	if p.label != "" {
+		el.Label(p.label)
+	}
+	if p.interactive && !p.in.Pending {
+		el.Style(s.Cursor(s.CursorPointer))
+		hover := s.Underline(false)
+		if p.hoverInk.A > 0 {
+			hover = s.Of(hover, s.TextColor(p.hoverInk))
+		}
+		if p.wrapped == nil && p.bg.A > 0 && p.hoverBG.A > 0 {
+			hover = s.Of(hover, s.Background(p.hoverBG))
+		}
+		el.Style(s.Hover(hover))
+		el.OnClick(func() {
+			switch {
+			case p.note != "":
+				if i, ok := st.doc.Footnote(p.note); ok {
+					st.scroll(i)
+				}
+			case o.OnLink != nil:
+				o.OnLink(dest)
+			case strings.HasPrefix(dest, "#"):
+				st.scroll(st.anchorNamed(dest[1:]))
+			case o.Router != nil && !strings.Contains(dest, ":") && linkAllowed(dest, true):
+				o.Router.Push(dest)
+			case linkAllowed(dest, false):
+				c.OpenURL(dest)
+			}
+		})
+		if o.LinkMenu != nil && dest != "" && !strings.HasPrefix(dest, "#") {
+			el.ContextMenu(func(m *ui.Menu) { o.LinkMenu(m, dest) })
+		}
+	}
+	tip := st.linkTooltip(&p.in, p.interactive)
+	if o.Preview != nil && !p.in.Pending && dest != "" {
+		ui.TooltipBase(el, tip, func(t ui.Element) {
+			if f := o.Preview(c, dest); f != nil {
+				f(t)
+			}
+		})
+	} else if tip != "" {
+		el.Tooltip(tip)
+	}
+}

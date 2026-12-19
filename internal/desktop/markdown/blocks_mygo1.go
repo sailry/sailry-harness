@@ -1,0 +1,164 @@
+//go:build mygo1
+
+package markdown
+
+import (
+	"strings"
+
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/markdown/parser"
+)
+
+func (st *viewState) blocks(c *ui.Context, i int, tight bool, base spanStyle) {
+	st.eachBlock(i, tight, func(j int, top float32) {
+		ui.Column().Style(s.PaddingTop(top)).Children(func() { st.block(c, j, base) })
+	})
+}
+
+func (st *viewState) block(c *ui.Context, i int, base spanStyle) {
+	prev := st.cur
+	st.cur = i
+	defer func() { st.cur = prev }()
+	b, th, o := st.doc.Block(i), &st.th, st.o
+	box := ui.Column().Style(s.MinWidth(0))
+	st.target(i, box)
+	if st.fade != nil && b.Kind != parser.Paragraph && b.Kind != parser.Heading && b.Kind != parser.List {
+		box.Style(s.Opacity(st.fade(b.Start)))
+	}
+	box.Children(func() {
+		if o.Block != nil && o.Block(c, st.doc, i) {
+			return
+		}
+		switch b.Kind {
+		case parser.Paragraph:
+			if imagesOnly(st.doc.Inlines(i)) {
+				st.images(c, i)
+			} else {
+				st.paragraph(c, i, base)
+			}
+		case parser.Heading:
+			h := th.Headings[b.Level-1]
+			base.weight, base.size, base.color = h.Weight, th.em(h.Size), h.Color
+			st.paragraph(c, i, base).Role(ui.RoleHeading).Level(b.Level)
+			if h.Rule {
+				ui.Box().Style(s.MarginTop(th.em(.3)), s.Height(1), s.Background(th.Rule))
+			}
+		case parser.ThematicBreak:
+			ui.Box().Style(s.Height(1), s.Background(th.Rule), s.MarginY(th.em(.25)))
+		case parser.CodeBlock:
+			cb, f := st.codeView(i)
+			if f != nil {
+				f(c, cb)
+			} else {
+				DefaultCodeBlock(c, cb)
+			}
+		case parser.HTMLBlock, parser.MathBlock:
+			text := strings.TrimRight(st.doc.Lines(i), "\n")
+			math := b.Kind == parser.MathBlock
+			f := o.HTML
+			if math {
+				f = o.Math
+			}
+			if f != nil {
+				f(c, text)
+				return
+			}
+			if math {
+				box.Style(s.Overflow(s.ScrollX), s.Align(s.Center))
+			}
+			el := ui.Text(text).Style(s.Font(th.CodeFont), s.FontSize(th.em(th.CodeSize)), s.TextColor(th.Muted), s.NoWrap(math))
+			st.note(el.ID(), i, 0)
+		case parser.Quote:
+			color := th.QuoteBar
+			if a := b.Alert; a != parser.NoAlert {
+				color = th.Alerts[a-1]
+				ui.Row().Style(s.Align(s.Center), s.Gap(th.em(.5)), s.TextColor(color), s.MarginBottom(th.em(th.ItemSpacing*2))).Children(func() {
+					if icon := alertIcon(a); icon != nil {
+						ui.Icon(icon)
+					}
+					ui.Text(a.String()).Style(s.FontWeight(s.Weight(th.StrongWeight)))
+				})
+			} else {
+				base.color = th.QuoteText
+				box.Style(s.TextColor(base.color))
+			}
+			bar := s.BorderWidth(0, 0, 0, th.QuoteBarWidth)
+			if c.Direction() == ui.RightToLeft {
+				bar = s.BorderWidth(0, th.QuoteBarWidth, 0, 0)
+			}
+			box.Style(bar, s.BorderColor(color), s.PaddingStart(th.em(.85)))
+			st.blocks(c, i, false, base)
+		case parser.List:
+			box.Role(ui.RoleList)
+			depth, width := st.listMetrics(c, i)
+			gap := th.BlockSpacing
+			if b.Tight {
+				gap = th.ItemSpacing
+			}
+			box.Style(s.Gap(th.em(gap)))
+			n := b.Number
+			for j := i + 1; j < b.Next; j = st.doc.Block(j).Next {
+				row := ui.Row().Style(s.Align(s.Start)).Role(ui.RoleListItem)
+				st.target(j, row)
+				row.Children(func() {
+					st.marker(b, j, n, depth, width)
+					ui.Column().Style(s.Grow(1), s.MinWidth(0)).Children(func() { st.blocks(c, j, b.Tight, base) })
+				})
+				n++
+			}
+		case parser.Table:
+			st.table(c, i, base)
+		}
+	})
+}
+
+func (st *viewState) marker(list *parser.Block, j, n, depth int, width float32) {
+	th, item := &st.th, st.doc.Block(j)
+	box := ui.Row().Style(s.Width(width), s.NoShrink(true)).Unselectable()
+	if st.fade != nil {
+		box.Style(s.Opacity(st.fade(item.Start)))
+	}
+	box.Children(func() {
+		switch {
+		case item.Task != parser.NoTask:
+			size := th.em(.95)
+			checked := item.Task == parser.Checked
+			cb := ui.Box().Style(s.Width(size), s.Height(size), s.Radius(max(3, size/5)), s.MarginTop(max(0, (th.FontSize*th.LineHeight*1.2-size)/2-1))).Role(ui.RoleCheckBox).Checked(checked)
+			if onTask := st.o.OnTask; onTask != nil {
+				line := lineAt(st.doc.Source(), item.Start)
+				cb.Focusable().Label(st.taskName(j)).OnClick(func() { onTask(line, !checked) })
+			} else {
+				cb.ReadOnly(true)
+			}
+			if checked {
+				cb.Style(s.Background(th.Checkbox)).Draw(func(p *ui.Painter, r ui.Rect) {
+					path := &ui.Path{}
+					path.MoveTo(r.X+r.W*.25, r.Y+r.H*.52)
+					path.LineTo(r.X+r.W*.43, r.Y+r.H*.7)
+					path.LineTo(r.X+r.W*.76, r.Y+r.H*.32)
+					p.StrokePath(path, max(1.5, r.W/9), s.RGB(255, 255, 255))
+				})
+			} else {
+				cb.Style(s.BorderWidth(1.5), s.BorderColor(th.Muted))
+			}
+		case list.Ordered:
+			ui.Text(itoa(n)+string(list.Marker)).Style(s.TextColor(th.Muted), s.Width(width-th.em(.4)), s.TextAlign(s.End), s.FontFeatures("tnum"))
+		default:
+			ui.Text([...]string{"•", "◦", "▪"}[min(depth, 2)]).Style(s.TextColor(th.Muted), s.Width(width-th.em(.5)), s.TextAlign(s.Center))
+		}
+	})
+}
+
+func (st *viewState) footnote(c *ui.Context, i int, first bool) {
+	th := &st.th
+	if first {
+		ui.Box().Style(s.Height(1), s.Background(th.Rule), s.Margin(th.em(1.2), 0, th.em(.6), 0))
+	}
+	row := ui.Row().Style(s.Align(s.Start), s.MarginTop(th.em(.25)))
+	st.target(i, row)
+	row.Children(func() {
+		ui.Text(itoa(st.noteNumber(st.doc.Block(i).Label()))+".").Style(s.TextColor(th.Muted), s.Width(th.em(1.6)), s.NoShrink(true)).Unselectable()
+		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.TextColor(th.Muted)).Children(func() { st.blocks(c, i, false, spanStyle{color: th.Muted, size: th.em(.875)}) })
+	})
+}

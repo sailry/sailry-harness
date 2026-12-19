@@ -31,7 +31,7 @@ func (st *viewState) copyText(parts []ui.SelectedText) string {
 	var b strings.Builder
 	var prev elemInfo
 	for k, p := range parts {
-		inf, ok := st.elem(p.ID)
+		inf, ok := st.elem(selectedID(p))
 		if k > 0 {
 			if ok {
 				b.WriteString(st.separator(prev, inf))
@@ -58,12 +58,15 @@ func (st *viewState) writeText(b *strings.Builder, inf elemInfo, p ui.SelectedTe
 		b.WriteString(text)
 		return
 	}
-	objects := st.paras[inf.block].p.objects
+	para := &st.paras[inf.block].p
+	objects := para.objects
 	src := st.doc.Source()
 	r := p.Start
 	for _, c := range text {
 		if c == linkIconJoiner {
-			if k, found := slices.BinarySearchFunc(objects, r-1, func(o mathObject, r int) int { return o.rune - r }); found && objects[k].src == objects[k].end {
+			// The leading joiner follows its icon; the trailing joiner comes
+			// before its padding. Only generated joiners have no source bytes.
+			if k, found := slices.BinarySearchFunc(para.marks, r, func(m runMark, r int) int { return m.rune - r }); found && para.marks[k].src == para.marks[k].end {
 				r++
 				continue
 			}
@@ -236,7 +239,7 @@ type mdRun struct {
 func (st *viewState) runs(parts []ui.SelectedText) []mdRun {
 	var runs []mdRun
 	for k, p := range parts {
-		owner, at, ok := st.owner(p.ID)
+		owner, at, ok := st.owner(selectedID(p))
 		if !ok {
 			continue
 		}
@@ -276,8 +279,8 @@ func (st *viewState) knows(id uint64) bool {
 func (st *viewState) ownMarkdown(parts []ui.SelectedText) string {
 	d := st.doc
 	first, last := parts[0], parts[len(parts)-1]
-	fi, ok1 := st.elem(first.ID)
-	li, ok2 := st.elem(last.ID)
+	fi, ok1 := st.elem(selectedID(first))
+	li, ok2 := st.elem(selectedID(last))
 	if !ok1 || !ok2 {
 		return st.copyText(parts)
 	}

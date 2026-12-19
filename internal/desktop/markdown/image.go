@@ -12,6 +12,7 @@ import (
 
 // imageEntry is an image loading or loaded.
 type imageEntry struct {
+	imageWaiters
 	mu   sync.Mutex
 	src  ui.ImageSource
 	err  error
@@ -41,34 +42,59 @@ func FileImages(dir string) func(url string) (ui.ImageSource, error) {
 	}
 }
 
-// image returns the image at url once loaded, starting to load it the
-// first time.
-func (st *viewState) image(c *ui.Context, url string) ui.ImageSource {
-	o := st.o
+func (o *Options) imageDimensions(src ui.ImageSource, dest string) (width, height, ratio float32) {
+	var w, h float32
+	switch s := src.(type) {
+	case *ui.Bitmap:
+		iw, ih := s.Size()
+		w, h = float32(iw), float32(ih)
+	case *ui.SVG:
+		w, h = s.Size()
+	}
+	var reqW, reqH float32
+	if o.ImageSize != nil {
+		reqW, reqH = o.ImageSize(dest)
+	}
+
+	if reqW > 0 && reqH > 0 {
+		return reqW, reqH, reqW / reqH
+	}
+	if w > 0 && h > 0 {
+		ratio = w / h
+		if reqW > 0 {
+			reqH = reqW * h / w
+		} else if reqH > 0 {
+			reqW = reqH * w / h
+		}
+	}
+	return reqW, reqH, ratio
+}
+
+// imageEntry starts one load per URL across all views using these options.
+// The host decides how to notify the mounted views when it completes.
+func (o *Options) imageEntry(c *ui.Context, url string) *imageEntry {
 	if o.LoadImage == nil || url == "" {
 		return nil
+	}
+	if e, ok := o.images.Load(url); ok {
+		return e.(*imageEntry)
 	}
 	v, loaded := o.images.LoadOrStore(url, &imageEntry{})
 	e := v.(*imageEntry)
 	if !loaded {
-		load, services := o.LoadImage, c.Services()
+		load, notify := o.LoadImage, e.notifier(c)
 		go func() {
 			src, err := load(url)
 			e.mu.Lock()
 			e.src, e.err, e.done = src, err, true
 			e.mu.Unlock()
-			services.Invalidate()
+			notify(src)
 		}()
 	}
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	return e.src
+	return e
 }
 
-// images builds a paragraph of images alone: each as large as it is, at
-// most as wide as the view, its description showing until it loads.
-func (st *viewState) images(c *ui.Context, i int) ui.Element {
-	th := &st.th
+func (st *viewState) imageInlines(i int) ([]parser.Inline, int) {
 	in := st.doc.Inlines(i)
 	count := 0
 	if st.o.ImagePlaceholder != nil {
@@ -78,63 +104,5 @@ func (st *viewState) images(c *ui.Context, i int) ui.Element {
 			}
 		}
 	}
-	row := ui.Row(c).Wrap().Gap(th.em(0.5)).AlignSelf(ui.Stretch)
-	return row.Children(func() {
-		for k := 0; k < len(in); k = in[k].Next {
-			n := &in[k]
-			if n.Kind != parser.Image {
-				continue
-			}
-			alt := parser.PlainText(in[k+1 : n.Next])
-			src := st.image(c, n.Dest)
-			if src == nil || n.Pending {
-				label := alt
-				if label == "" {
-					label = localized(c.Locale()).image
-				}
-				if st.o.ImagePlaceholder != nil {
-					st.o.ImagePlaceholder(c.Key(k), label, count)
-					continue
-				}
-				ph := ui.Row(c).Padding(th.em(0.5), th.em(0.75)).Radius(th.em(0.3)).Background(th.CodeBackground)
-				ph.Role(ui.RoleImage).Label(alt)
-				ph.Children(func() { ui.Text(c, label).TextColor(th.Muted).FontSize(th.FontSize) })
-				continue
-			}
-			img := ui.Image(c, src).Radius(th.em(0.3)).MaxWidthPercent(100).Label(alt)
-			var w, h float32
-			switch s := src.(type) {
-			case *ui.Bitmap:
-				iw, ih := s.Size()
-				w, h = float32(iw), float32(ih)
-			case *ui.SVG:
-				w, h = s.Size()
-			}
-			var reqW, reqH float32
-			if st.o.ImageSize != nil {
-				reqW, reqH = st.o.ImageSize(n.Dest)
-			}
-			switch {
-			case reqW > 0 && reqH > 0:
-				img.Width(reqW).Height(reqH).AspectRatio(reqW / reqH)
-			case reqW > 0:
-				img.Width(reqW)
-				if w > 0 && h > 0 {
-					img.Height(reqW * h / w).AspectRatio(w / h)
-				}
-			case reqH > 0:
-				img.Height(reqH)
-				if w > 0 && h > 0 {
-					img.Width(reqH * w / h).AspectRatio(w / h)
-				}
-			default:
-				if w > 0 && h > 0 {
-					img.AspectRatio(w / h)
-				}
-			}
-			if n.Title != "" {
-				img.Tooltip(n.Title)
-			}
-		}
-	})
+	return in, count
 }
