@@ -29,7 +29,10 @@ type liveChildScopes struct {
 type childTabKey struct{ selected, node, id string }
 
 func (r *Runtime) childTabKey(id string) childTabKey {
-	owner := r.App.PanelOwner()
+	return r.childTabKeyFor(r.App.PanelTabOwner(panel.Tab{Kind: panel.Subagent, ID: id}), id)
+}
+
+func (r *Runtime) childTabKeyFor(owner, id string) childTabKey {
 	key := childTabKey{selected: owner, id: id}
 	if selected := r.App.Data.Find(owner); selected != nil {
 		key.node = selected.Node
@@ -219,7 +222,19 @@ func (r *Runtime) openLiveChild(parent *viewmodel.Conversation, id string) {
 		return
 	}
 	scope := childTabScope{node: state.Snapshot.Node, parent: parentID, revision: state.Snapshot.Page.Revision, target: target}
-	key, page := r.childTabKey(id), r.App.Page
+	// An open originates in a particular pane, even if focus moves while
+	// read_session is in flight. Nested children inherit their parent's tab.
+	owner := r.App.PanelOwner()
+	host := r.App.CaptureActiveModulePanelHost()
+	if r.App.Page == shell.ConversationPage {
+		if r.App.CapturePanelHost(parent.ID) != (shell.PanelHost{}) {
+			owner = parent.ID
+		} else if r.App.Panel.Active == (panel.Tab{Kind: panel.Subagent, ID: parent.ID}) {
+			owner = r.App.PanelTabOwner(r.App.Panel.Active)
+		}
+		host = r.App.CapturePanelHost(owner)
+	}
+	key, page := r.childTabKeyFor(owner, id), r.App.Page
 	busy := "child-tab/" + key.selected + "/" + id
 	if r.busy[busy] {
 		return
@@ -240,7 +255,10 @@ func (r *Runtime) openLiveChild(parent *viewmodel.Conversation, id string) {
 		}
 		r.enqueue(func(c *ui.Context) {
 			delete(r.busy, busy)
-			if r.childTabKey(id) != key || r.App.Page != page || r.conversationRuntime(parent, nil) != r {
+			if r.App.Page != page || r.childTabKeyFor(owner, id) != key || r.conversationRuntime(parent, nil) != r {
+				return
+			}
+			if host != (shell.PanelHost{}) && !r.App.ShowsPanelHost(host) || host == (shell.PanelHost{}) && r.App.PanelOwner() != owner {
 				return
 			}
 			if active := r.App.Data.Find(parent.ID); active != nil && active.Node != scope.node.String() {
@@ -284,7 +302,12 @@ func (r *Runtime) openLiveChild(parent *viewmodel.Conversation, id string) {
 			r.localRuntime().pruneClosedChildTabs()
 			r.teams.childParents[id] = parentID
 			(*tabs)[key] = scope
-			r.App.OpenChildPanelTab(id, liveChildTitle(&fresh.Snapshot.Page, target, c.Locale()))
+			title := liveChildTitle(&fresh.Snapshot.Page, target, c.Locale())
+			if page == shell.ConversationPage && host != (shell.PanelHost{}) {
+				r.App.OpenScopedPanel(host, func(s *panel.State) { s.ShowChild(id, title) })
+			} else {
+				r.App.OpenChildPanelTab(id, title)
+			}
 		})
 	}) {
 		delete(r.busy, busy)

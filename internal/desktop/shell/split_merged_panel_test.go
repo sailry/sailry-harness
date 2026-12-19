@@ -55,6 +55,38 @@ func newMultiKindSplitTestApp() (*App, map[string]bool) {
 	return a, bots
 }
 
+func TestSplitChildTabKeepsParentAcrossFocus(t *testing.T) {
+	a, _ := newMultiKindSplitTestApp()
+	left := session(a.Data.Projects[0].Conversations[0].ID)
+	right := session(a.Data.Projects[1].Conversations[0].ID)
+	if !a.panes.Drop(left, right, panes.Right) {
+		t.Fatal("split")
+	}
+	a.focusPane(right)
+	a.MountPanel()
+	host := a.CapturePanelHost(right.ID)
+	a.focusPane(left)
+	a.MountPanel()
+	if !a.OpenScopedPanel(host, func(s *panel.State) { s.ShowChild("child-right", "Right child") }) {
+		t.Fatal("lost parent during open")
+	}
+	child := panel.Tab{Kind: panel.Subagent, ID: "child-right"}
+	other := panel.Tab{Kind: panel.Subagent, ID: "child-left"}
+	if !a.OpenScopedPanel(a.CapturePanelHost(left.ID), func(s *panel.State) { s.ShowChild(other.ID, "Left child") }) {
+		t.Fatal("lost left parent")
+	}
+	for _, pane := range []panes.Target{right, left, right} {
+		a.focusPane(pane)
+		a.MountPanel()
+		for _, tab := range []panel.Tab{other, child} {
+			a.Panel.Show(tab)
+			if a.PanelOwner() != pane.ID || a.PanelTabOwner(child) != right.ID || a.PanelTabOwner(other) != left.ID || !a.PanelHostOwnsTab(host, child) || len(a.Panel.Tabs) != 2 {
+				t.Fatalf("pane=%v tabs=%v child owner=%q", pane, a.Panel.Tabs, a.PanelTabOwner(child))
+			}
+		}
+	}
+}
+
 func TestMultiKindSplitSessionBotTerminal(t *testing.T) {
 	a, _ := newMultiKindSplitTestApp()
 	tt := ui.NewTester(func(c *ui.Context) { a.View(c) }, 1440, 880)

@@ -726,6 +726,9 @@ func (pr *Project) RenderChangeDiff(c *ui.Context, path string, narrow bool, act
 			bar.Row().Gap(4)
 			bar.Children(func() {
 				editor.DefaultHunkActions(c, ui.Row(c.Key("hunk")), a)
+				if state := pr.GitStatus(); pr.Actions != nil && (!state.Known || state.Kind == "directory") {
+					return
+				}
 				stage := i18n.T(c, "hunks_stage")
 				kit.Ghost(c.Key("stage"), stage, false).Height(20).PaddingX(8).Children(func() {
 					ui.Text(c, stage).FontSize(kit.CaptionFont)

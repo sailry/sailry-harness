@@ -141,6 +141,17 @@ func (a *App) panelMounted() bool {
 // PanelOwner returns the active right-panel owner key for the current page or pane.
 func (a *App) PanelOwner() string { return a.panelOwner() }
 
+// PanelTabOwner resolves an existing tab independently of split focus.
+// New tabs still use PanelOwner or an explicitly captured host.
+func (a *App) PanelTabOwner(tab panel.Tab) string {
+	if a.Page == ConversationPage && a.panels.splitMounted {
+		if owner := a.panels.tabOwners[tab]; owner != "" {
+			return owner
+		}
+	}
+	return a.panelOwner()
+}
+
 // OpenChildPanelTab opens a subagent tab in the active page's right panel
 // without navigating away when the current page owns a native module panel.
 func (a *App) OpenChildPanelTab(id, title string) {

@@ -20,6 +20,8 @@ type TerminalActions struct {
 	// Split starts a terminal beside the given one, in its worktree, and
 	// returns the new workspace terminal's ID.
 	Split func(string) (string, bool)
+	// Beside returns a launcher for the selected conversation's worktree, or nil.
+	Beside func(string) func() (string, bool)
 }
 
 // OpenTerminalTab starts a live terminal or opens the isolated preview view.

@@ -148,3 +148,28 @@ func delegationRedrawRuntime(b *testing.B, source *conversationTestTransport) (*
 		conversationCache: map[protocol.SessionID]conversationCopy{parent: {state: state, ok: true, generation: 1}}}
 	return r, cv
 }
+
+func BenchmarkComposerMetricScope(b *testing.B) {
+	snap, history := liveChildFixture()
+	for i := range 32 {
+		p := protocol.DefaultConversationProvider()
+		p.ID, p.Enabled, p.Name = protocol.ProviderID{byte(i + 1)}, true, fmt.Sprint("provider-", i)
+		p.Models = []protocol.ConversationModel{{ID: "fixture"}}
+		snap.Providers = append(snap.Providers, p)
+	}
+	snap.Sessions[0].Config.Provider = snap.Providers[0].ID
+	snap.Sessions[1].Config.Provider = snap.Providers[1].ID
+	r, cv := delegationRedrawRuntime(b, &conversationTestTransport{snapshot: snap, conversation: history})
+	comp := r.App.Composer(cv.ID)
+	selected := snap.Providers[31].ID.String()
+	comp.Model = selected + "/fixture"
+	r.conversationCopies = r.conversationCache
+	scope := r.composerMetricScope(cv, comp, history.Page.Session)
+	if scope.Provider != selected || len(scope.TeamProviders) != 2 || !scope.TeamProviders[0].Primary || scope.TeamProviders[1].Provider != snap.Providers[1].ID.String() {
+		b.Fatal("unexpected composer provider selection")
+	}
+	b.ReportAllocs()
+	for b.Loop() {
+		r.composerMetricScope(cv, comp, history.Page.Session)
+	}
+}

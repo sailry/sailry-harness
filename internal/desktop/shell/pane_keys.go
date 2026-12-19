@@ -16,8 +16,8 @@ import (
 // The focused conversation's keys (settings.Listed). They belong to the
 // conversation pane the keyboard focus is in: the conversation standing
 // alone in the main column, a split's session pane or the enlarged pane.
-// Each such pane takes them as Element shortcuts (paneKeys), so a text input
-// inside keeps its editing keys (Cmd+Shift and an arrow select), and with the
+// Each pane scopes its keys to its own subtree. A nonempty composer keeps
+// Cmd+Shift+arrow for selection; an empty composer can split. With the
 // focus in the sidebar, the panel, a terminal or a page they go on to the
 // window: Cmd+T then opens the panel's browser as before. Cmd+N and Minimize
 // come from the native menu, which takes their keys first, and decide by the
@@ -27,8 +27,7 @@ import (
 // conversation pane in a split, and minimizes the window anywhere else.
 const WindowMinimize = "window.minimize"
 
-// splitKeys put a new conversation on a side of the focused one, with
-// Cmd+Shift.
+// splitKeys place a new pane on a side of the focused conversation.
 var splitKeys = []struct {
 	key ui.Key
 	at  panes.Placement
@@ -60,11 +59,7 @@ func (a *App) paneKeys(c *ui.Context, e ui.Element, t panes.Target) {
 	if a.panes.Group(t) >= 0 && e.Shortcut(ui.Cmd, ui.KeyM) && !c.ShortcutRepeated() {
 		a.toggleEnlarged(c, t)
 	}
-	for _, k := range splitKeys {
-		if e.Shortcut(ui.Cmd|ui.Shift, k.key) && !c.ShortcutRepeated() {
-			a.newConversationBeside(c, t, k.at)
-		}
-	}
+	a.splitShortcut(c, e, t)
 }
 
 // newConversationFrom opens a fresh conversation where from is, in its
@@ -118,17 +113,21 @@ func (a *App) sampleConversation(pr *preview.Project) string {
 // keeps its place and shares. A full workspace takes none: it says so, and
 // nothing is created or selected.
 func (a *App) newConversationBeside(c *ui.Context, from panes.Target, p panes.Placement) {
-	if len(a.panes.Members(from)) >= panes.Limit {
-		kit.Toast(c, kit.Failed, i18n.T(c, "pane_limit", "count", strconv.Itoa(panes.Limit)))
+	if !a.splitAllowed(c, from, p) {
 		return
 	}
-	if !a.canSplitPane(c, from, p) {
-		return
-	}
-	a.panes.enlarged = panes.Target{}
 	if created, ok := a.newConversationFrom(from); ok {
+		a.panes.enlarged = panes.Target{}
 		a.dropPane(c, from, created, "", p)
 	}
+}
+
+func (a *App) splitAllowed(c *ui.Context, from panes.Target, side panes.Placement) bool {
+	if len(a.panes.Members(from)) >= panes.Limit {
+		kit.Toast(c, kit.Failed, i18n.T(c, "pane_limit", "count", strconv.Itoa(panes.Limit)))
+		return false
+	}
+	return a.canSplitPane(c, from, side)
 }
 
 // newConversationTab opens a fresh conversation in a tab of its own: what

@@ -474,6 +474,7 @@ func (a *App) paneView(c *ui.Context, t panes.Target, header bool) {
 	// selection just left (handOverFocus).
 	if w.Active == active && w.Active != t && w.handover != w.Active && w.Group(t) >= 0 && c.FocusWithin(*h) {
 		a.focusPane(t)
+		a.Sidebar.Acknowledge(a.paneSession(t))
 	}
 	pane := a.workspacePane(t.Kind)
 	if pane != nil && pane.Split != nil {
