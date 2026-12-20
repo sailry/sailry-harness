@@ -17,6 +17,7 @@ func TestNativeWorkspaceSlots(t *testing.T) {
 	const key = "plugin:fixture/ssh/ssh-workspace"
 	const details = "Fixture Assistant"
 	active, closes := false, 0
+	headerMounts := 0
 	page := NativePage{
 		Page: route, Feature: Feature{ID: string(route), Label: "Fixture SSH", Icon: icons.Terminal, DefaultPinned: true},
 		Render: func(c *ui.Context, _ *App) { ui.Button("Fixture PTY") },
@@ -31,7 +32,10 @@ func TestNativeWorkspaceSlots(t *testing.T) {
 				slots.Tabs = func(c *ui.Context) { ui.Button("Fixture document") }
 				slots.Navigation = func(c *ui.Context) { ui.Text("Fixture files") }
 				slots.Details = func(c *ui.Context) { ui.Text("Fixture session") }
-				slots.DetailsHeader = func(c *ui.Context) { ui.Text("Fixture session heading") }
+				slots.DetailsHeader = func(c *ui.Context) {
+					headerMounts++
+					ui.Text("Fixture session heading")
+				}
 			}
 			return slots
 		},
@@ -71,6 +75,13 @@ func TestNativeWorkspaceSlots(t *testing.T) {
 	heading, headingShown := tester.Find("Fixture session heading")
 	if !panelShown || !headingShown || panel.X != 1280-cardGap-360+1 || heading.X != 1280-cardGap-360+1+14 || !inPanelStrip(heading, 1280-cardGap-360) || panel.Y != HeaderHeight+1+panelStripHeight {
 		t.Fatalf("details %v and header %v were not drawn in their shell slots", panel, heading)
+	}
+	// A terminal update must not discard an open history picker in the header.
+	before := headerMounts
+	a.Notify()
+	still(tester)
+	if headerMounts != before || !tester.HasText("Fixture session heading") {
+		t.Fatalf("window refresh replaced the details header: mounts %d -> %d", before, headerMounts)
 	}
 	tester.Key(ui.Cmd, ui.KeyB)
 	settle(tester)

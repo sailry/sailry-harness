@@ -492,6 +492,21 @@ func (a *App) hasDetails() bool {
 
 // panelHeader renders the title supplied by pages with a dedicated details view.
 func (a *App) panelHeader(c *ui.Context) {
+	// The panel already owns page and resource changes. A native slot binds
+	// its own content, so a terminal tick must not replace its picker or input.
+	if a.Page == a.nativeWorkspacePage && !a.extensionDetails() {
+		type heading struct {
+			workspace, label string
+			visible          bool
+		}
+		identity := ui.NewMemo(func() heading {
+			a.Observe()
+			slots := a.workspaceSlots()
+			return heading{slots.PreferenceKey, slots.DetailsLabel, slots.DetailsHeader != nil}
+		})
+		ui.Dynamic(func() { identity.Get(); a.panelHeaderContent(c) })
+		return
+	}
 	ui.Dynamic(func() { a.Observe(); a.panelHeaderContent(c) })
 }
 
