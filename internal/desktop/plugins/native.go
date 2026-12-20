@@ -62,7 +62,8 @@ type nativeState struct {
 	droppedFiles map[string][]string
 	hoverGroups  map[string]func() bool
 	focus        string
-	// drawingDetails and detailsHeading belong to the frame's goroutine.
+	// Modal and details rendering belong to the frame's goroutine.
+	drawingModal   bool
 	drawingDetails bool
 	detailsHeading func(*ui.Context) error
 	workspace      WorkspaceLayout

@@ -529,51 +529,57 @@ func (binding *NativeBinding) renderModal(view *ui.Context, element NativeElemen
 	width = min(width, max(0, windowWidth-48))
 	var dialog ui.Element
 	var renderErr error
-	palette := theme.Of(view)
 	// The window holds its native menu's commands behind a modal dialog.
 	ui.Show(shown, func() {
 		kit.NoteModal(view)
 		ui.Overlay(func() {
-			backdrop := ui.Box().Style(sty.Position(sty.Absolute), sty.Left(0), sty.Top(0), sty.Right(0), sty.Bottom(0), sty.Background(palette.Backdrop())).Modal().Style(sty.Align(sty.Center))
-			if form {
-				backdrop.Style(sty.Justify(sty.Start), sty.Padding(windowHeight/10, 0, 0, 0))
-			} else {
-				backdrop.Style(sty.Justify(sty.Center))
-			}
-			backdrop.OnClick(func() {
-				if !form {
-					close()
-				}
-			})
-			backdrop.OverlayShortcut(0, ui.KeyEscape, close)
-			backdrop.Children(func() {
-				panel := ui.Column().Style(sty.MinWidth(0), sty.MinHeight(0))
+			// The overlay owns its branch independently of the plugin's page.
+			ui.Dynamic(func() {
+				backdrop := ui.Box().Style(sty.Position(sty.Absolute), sty.Left(0), sty.Top(0), sty.Right(0), sty.Bottom(0), sty.Background(theme.Of(view).Backdrop())).Modal().Style(sty.Align(sty.Center))
 				if form {
-					panel.Style(sty.Width(width), sty.MinHeight(96), sty.MaxHeight(windowHeight*0.8), sty.Gap(12), sty.Padding(20))
+					backdrop.Style(sty.Justify(sty.Start), sty.Padding(windowHeight/10, 0, 0, 0))
 				} else {
-					panel.Style(sty.Padding(40, 20, 20, 20))
+					backdrop.Style(sty.Justify(sty.Center))
 				}
-				dialog = kit.FloatingWithTint(view, panel, kit.DialogTint).OnClick(func() {})
-				dialog.Children(func() {
-					if form {
-						kit.DialogHeader(view, nativeProp(props, "title", ""))
-						if len(element.Children) > 0 {
-							ui.ScrollView().Style(sty.Grow(1), sty.Shrink(1), sty.MinHeight(0), sty.Width(sty.Fill), sty.Gap(16)).Children(func() {
-								renderErr = renderNativeChildren(view, element, element.Children[:1])
-							})
-						}
-						if len(element.Children) > 1 {
-							// Kit's dialog footer ends its actions at the right.
-							kit.DialogFooter(view, func() {
-								if renderErr == nil {
-									renderErr = renderNativeChildren(view, element, element.Children[1:2])
-								}
-							})
-						}
-					} else {
-						renderErr = renderNativeChildren(view, element, element.Children)
+				backdrop.OnClick(func() {
+					if !form {
+						close()
 					}
-					kit.IconButton(view, icons.Close, i18n.T(view, "close"), 28, false).Style(sty.Position(sty.Absolute), sty.Top(12), sty.Right(12)).Disabled(!dismissable).OnClick(close)
+				})
+				backdrop.OverlayShortcut(0, ui.KeyEscape, close)
+				backdrop.Children(func() {
+					panel := ui.Column().Style(sty.MinWidth(0), sty.MinHeight(0))
+					if form {
+						panel.Style(sty.Width(width), sty.MinHeight(96), sty.MaxHeight(windowHeight*0.8), sty.Gap(12), sty.Padding(20))
+					} else {
+						panel.Style(sty.Padding(40, 20, 20, 20))
+					}
+					dialog = kit.FloatingWithTint(view, panel, kit.DialogTint).OnClick(func() {})
+					dialog.Children(func() {
+						// An overlay is outside the Dynamic's tree and does not inherit its focus path.
+						previous := binding.state.drawingModal
+						binding.state.drawingModal = true
+						defer func() { binding.state.drawingModal = previous }()
+						if form {
+							kit.DialogHeader(view, nativeProp(props, "title", ""))
+							if len(element.Children) > 0 {
+								ui.ScrollView().Style(sty.Grow(1), sty.Shrink(1), sty.MinHeight(0), sty.Width(sty.Fill), sty.Gap(16)).Children(func() {
+									renderErr = renderNativeChildren(view, element, element.Children[:1])
+								})
+							}
+							if len(element.Children) > 1 {
+								// Kit's dialog footer ends its actions at the right.
+								kit.DialogFooter(view, func() {
+									if renderErr == nil {
+										renderErr = renderNativeChildren(view, element, element.Children[1:2])
+									}
+								})
+							}
+						} else {
+							renderErr = renderNativeChildren(view, element, element.Children)
+						}
+						kit.IconButton(view, icons.Close, i18n.T(view, "close"), 28, false).Style(sty.Position(sty.Absolute), sty.Top(12), sty.Right(12)).Disabled(!dismissable).OnClick(close)
+					})
 				})
 			})
 		})

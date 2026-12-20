@@ -15,6 +15,8 @@ import (
 
 type textDraft struct {
 	value       *ui.Signal[string]
+	selection   editor.Selection
+	modalCaret  func() (int, int)
 	label       string
 	placeholder string
 	multiline   bool
@@ -53,7 +55,14 @@ func (binding *NativeBinding) formOperation(ctx context.Context, name string, ar
 		}
 	}
 	binding.state.mu.Lock()
-	defer binding.state.mu.Unlock()
+	var focus ui.Element
+	defer func() {
+		binding.state.mu.Unlock()
+		// Focus may synchronously enqueue a text event, which also takes mu.
+		if focus.Valid() {
+			focus.Focus()
+		}
+	}()
 	switch name {
 	case "createText":
 		value, err := hostValue[string](arguments, 0)
@@ -100,7 +109,7 @@ func (binding *NativeBinding) formOperation(ctx context.Context, name string, ar
 			return hostJSON(draft.focused)
 		case "focusText":
 			if draft.input.Valid() {
-				draft.input.Focus()
+				focus = draft.input
 			} else {
 				draft.focus = true
 			}
@@ -181,6 +190,7 @@ func (binding *NativeBinding) renderText(view *ui.Context, element NativeElement
 	}
 	var input ui.Element
 	var field *ui.TextInputElement
+	var area *ui.TextAreaElement
 	number := element.Export == "NumberField"
 	var renderErr error
 	adornment := func() {
@@ -195,7 +205,8 @@ func (binding *NativeBinding) renderText(view *ui.Context, element NativeElement
 			adornment()
 		}
 		if draft.multiline {
-			input = ui.TextArea(draft.value).Element.Key("input")
+			area = ui.TextArea(draft.value)
+			input = area.Element.Key("input")
 			if len(draft.rows) == 2 {
 				input.Style(sty.MinHeight(float32(draft.rows[0])*22+12), sty.MaxHeight(float32(draft.rows[1])*22+12))
 			}
@@ -226,7 +237,6 @@ func (binding *NativeBinding) renderText(view *ui.Context, element NativeElement
 	if renderErr != nil {
 		return ui.Element{}, renderErr
 	}
-	draft.input = input
 	input.Label(draft.label).Placeholder(draft.placeholder).Style(sty.Width(sty.Fill)).Disabled(disabled).ReadOnly(readonly)
 	if !nativeProp(props, "bordered", true) {
 		input.Style(sty.BorderWidth(0))
@@ -237,18 +247,23 @@ func (binding *NativeBinding) renderText(view *ui.Context, element NativeElement
 	if height := nativeProp(props, "height", float32(0)); height > 0 {
 		input.Style(sty.Height(height))
 	}
-	if draft.focus {
-		input.Focus()
-		draft.focus = false
-	}
-	input.OnFocus(func(focused bool) {
-		draft.focused = focused
-		kind := "blur"
-		if focused {
-			kind = "focus"
+	if binding.state.drawingModal {
+		// MyGo carries selection within a Dynamic, but not across overlay roots.
+		if draft.focused && draft.modalCaret != nil {
+			start, end := draft.modalCaret()
+			if area != nil {
+				area.SetTextSelection(start, end)
+			} else {
+				field.SetTextSelection(start, end)
+			}
 		}
-		binding.emit("text", map[string]any{"id": identity, "kind": kind})
-	})
+		if area != nil {
+			draft.modalCaret = area.TextSelection
+		} else {
+			draft.modalCaret = field.TextSelection
+		}
+	}
+	binding.bindTextFocus(identity, draft, input, disabled)
 	input.OnChange(func() {
 		binding.emit("text", map[string]any{"id": identity, "kind": "change"})
 	})
@@ -311,13 +326,12 @@ func finiteNumber(value float64) bool {
 // numbers and the language's highlighting, in an input's frame, as high as
 // its rows. ⌘↵ (Ctrl+Enter) sends "submit", Enter being a line break.
 func (binding *NativeBinding) renderCodeText(view *ui.Context, identity string, draft *textDraft, props map[string]json.RawMessage) ui.Element {
-	p := theme.Of(view)
 	locked := nativeProp(props, "disabled", false) || nativeProp(props, "readonly", false)
 	lines := 8
 	if len(draft.rows) == 2 {
 		lines = draft.rows[0]
 	}
-	box := ui.Column().Key(identity).Style(sty.Width(sty.Fill), sty.MinWidth(0), sty.Height(float32(lines)*20+16), sty.PaddingY(8), sty.BorderWidth(1), sty.BorderColor(p.Input), sty.Radius(p.Radius), sty.Overflow(sty.Clip))
+	box := ui.Column().Key(identity).Style(sty.Width(sty.Fill), sty.MinWidth(0), sty.Height(float32(lines)*20+16), sty.PaddingY(8), sty.BorderWidth(1), sty.BorderColor(func() sty.Color { return theme.Of(view).Input }), sty.Radius(func() float32 { return theme.Of(view).Radius }), sty.Overflow(sty.Clip))
 	if nativeProp(props, "height", float32(0)) > 0 {
 		box.Style(sty.Height(nativeProp(props, "height", float32(0))))
 	}
@@ -327,6 +341,10 @@ func (binding *NativeBinding) renderCodeText(view *ui.Context, identity string, 
 			binding.emit("text", map[string]any{"id": identity, "kind": "change"})
 		},
 		Bind: func(st *editor.State) {
+			if draft.focused {
+				st.SetSelections(draft.selection)
+			}
+			ui.Watch(st.Selection, func(next, _ editor.Selection) { draft.selection = next })
 			st.ReadOnly = locked
 			st.Placeholder, st.Label = draft.placeholder, draft.label
 			st.OnInput = func(event editor.InputEvent) bool {
@@ -337,18 +355,44 @@ func (binding *NativeBinding) renderCodeText(view *ui.Context, identity string, 
 				return true
 			}
 		}})
-	draft.input = leaf
-	if draft.focus {
-		leaf.Focus()
-		draft.focus = false
-	}
-	leaf.OnFocus(func(focused bool) {
+	disabled := nativeProp(props, "disabled", false)
+	binding.bindTextFocus(identity, draft, leaf.Disabled(disabled), disabled)
+	return box
+}
+
+// A snapshot builds the replacement before removing the old field. Report
+// the draft's focus, not the transient blur of the departing element. Watch
+// rather than overriding the code editor's own focus handler.
+func (binding *NativeBinding) bindTextFocus(identity string, draft *textDraft, input ui.Element, disabled bool) {
+	draft.input = input
+	set := func(focused bool) {
+		if draft.focused == focused {
+			return
+		}
 		draft.focused = focused
 		kind := "blur"
 		if focused {
 			kind = "focus"
 		}
 		binding.emit("text", map[string]any{"id": identity, "kind": kind})
+	}
+	if draft.focus || (draft.focused && binding.state.drawingModal) {
+		input.AutoFocus()
+		draft.focus = false
+	}
+	ui.Watch(input.Focused, func(focused, was bool) {
+		if focused {
+			draft.input = input
+		}
+		if draft.input == input && (focused || was || disabled) {
+			set(focused)
+		}
 	})
-	return box
+	ui.OnCleanup(func() {
+		if draft.input == input {
+			draft.input = ui.Element{}
+			draft.modalCaret = nil
+			set(false)
+		}
+	})
 }
