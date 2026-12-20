@@ -105,13 +105,12 @@ func TestMemoryBotFilterAndOwnershipLabels(t *testing.T) {
 		{ID: "three", Title: "Archived owner", Kind: "feedback", Bot: "deleted"},
 	}
 	var refreshed string
-	s.MemoryActions = &settings.MemoryActions{Refresh: func() { refreshed = m.Bot }}
 	view := ui.NewTesterWith(func() {
 		c := ui.Current()
 		i18n.Bind(c, catalog)
 		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
 			st := memoryPageFor(s.Model)
-			renderToolbar(c, s, st, m, s.MemoryActions)
+			renderToolbar(c, s, st, m)
 			renderCatalog(c, s, st, m, s.MemoryActions)
 		})
 	}, 1350, 800, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
@@ -123,6 +122,10 @@ func TestMemoryBotFilterAndOwnershipLabels(t *testing.T) {
 			t.Fatalf("missing ownership %q among %q", label, view.Texts())
 		}
 	}
+	// A retained toolbar can mount before the live page binds its actions.
+	s.MemoryActions = &settings.MemoryActions{Refresh: func() { refreshed = m.Bot }}
+	s.Refresh()
+	view.Frame()
 	trigger, ok := view.AccessByRole(ui.RoleMenuButton, "Bot")
 	if !ok {
 		t.Fatal("missing Bot filter")

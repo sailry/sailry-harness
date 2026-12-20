@@ -67,7 +67,7 @@ func TestDesktopMemoryUIHidesProjectKindAndScopeWhenUnregistered(t *testing.T) {
 
 	view := ui.NewTesterWith(func() {
 		c := ui.Current()
-		i18n.Bind(c, catalog)
+		i18n.BindAssembly(c, catalog)
 		settings.Page(c, s, nil, settings.Look{})
 	}, 1100, 850, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true, ReduceMotion: true}})
 
@@ -96,6 +96,9 @@ func TestDesktopMemoryUIHidesProjectKindAndScopeWhenUnregistered(t *testing.T) {
 	view.ClickAt(ui.Point{X: createBtn.Bounds.X + createBtn.Bounds.W/2, Y: createBtn.Bounds.Y + createBtn.Bounds.H/2})
 	view.Frame()
 
+	if sites := view.Untracked(); len(sites) != 0 {
+		t.Fatalf("untracked reads opening the memory editor: %v", sites)
+	}
 	hasKindOption := func(label string) bool {
 		for _, item := range view.AccessAll() {
 			if item.Name == label && (item.Role == ui.RoleRadio || item.Role == ui.RoleTab || item.Role == ui.RoleButton) {

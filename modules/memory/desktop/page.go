@@ -162,7 +162,7 @@ func render(c *ui.Context, s *settings.State) {
 			m.Scope = "all"
 		}
 		ui.Dynamic(func() { observe(); renderConfiguration(c, s, m, s.MemoryActions) })
-		renderToolbar(c, s, st, m, s.MemoryActions)
+		renderToolbar(c, s, st, m)
 		ui.Dynamic(func() { observe(); renderCatalog(c, s, st, m, s.MemoryActions) })
 		// Unrelated catalog updates must not replace an active text editor.
 		type editorKey struct {
@@ -298,7 +298,13 @@ func renderConfiguration(c *ui.Context, s *settings.State, m *settings.MemorySet
 	})
 }
 
-func renderToolbar(c *ui.Context, s *settings.State, st *pageState, m *settings.MemorySettingsState, act *settings.MemoryActions) {
+func renderToolbar(c *ui.Context, s *settings.State, st *pageState, m *settings.MemorySettingsState) {
+	// The toolbar outlives individual page bindings. Resolve the target on input.
+	refresh := func() {
+		if a := s.MemoryActions; a != nil && a.Refresh != nil {
+			a.Refresh()
+		}
+	}
 	t := func(key string) string { return i18n.T(c, key) }
 	busy := func() bool {
 		settings.Title(c, s)
@@ -319,16 +325,14 @@ func renderToolbar(c *ui.Context, s *settings.State, st *pageState, m *settings.
 				}
 				viewIdx = value
 				m.View = memoryViews[viewIdx]
-				if act != nil && act.Refresh != nil {
-					act.Refresh()
-				}
+				refresh()
 			})
 			ui.Box().Key("gap").Style(style.Grow(1))
 			create := kit.Primary(c, t("memory_create"), false).Disabled(busy).Key("memory-create").Style(style.Size(32, 32), style.PaddingX(0))
 			kit.Tooltip(c, create, t("memory_create"))
 			create.Children(func() { ui.Icon(icons.Plus).Style(style.FontSize(18)) }).
 				OnClick(func() {
-					if act != nil && act.ForgetPending != nil {
+					if act := s.MemoryActions; act != nil && act.ForgetPending != nil {
 						act.ForgetPending()
 					}
 					startMemoryDraft(st, m)
@@ -340,9 +344,7 @@ func renderToolbar(c *ui.Context, s *settings.State, st *pageState, m *settings.
 			ui.Watch(func() string { settings.Title(c, s); return m.Query }, func(v, _ string) { query.Set(v) })
 			ui.SearchField(query).OnChange(func() {
 				m.Query = query.Peek()
-				if a := s.MemoryActions; a != nil && a.Refresh != nil {
-					a.Refresh()
-				}
+				refresh()
 			}).Placeholder(t("memory_search")).Key("memory-search").Label(t("memory_search")).Style(style.Grow(1), style.Shrink(1), style.MinWidth(120))
 			ui.Dynamic(func() {
 				settings.Title(c, s)
@@ -369,9 +371,7 @@ func renderToolbar(c *ui.Context, s *settings.State, st *pageState, m *settings.
 						}
 						scope = value
 						m.Scope = scope
-						if act != nil && act.Refresh != nil {
-							act.Refresh()
-						}
+						refresh()
 					})
 				}
 				if IsScopeRegistered("bot") {
@@ -387,9 +387,7 @@ func renderToolbar(c *ui.Context, s *settings.State, st *pageState, m *settings.
 						}
 						bot = value
 						m.Bot = bot
-						if act != nil && act.Refresh != nil {
-							act.Refresh()
-						}
+						refresh()
 					})
 				}
 			})
@@ -555,7 +553,6 @@ func openMemoryEditor(st *pageState, entry settings.MemoryEntryItem, live bool, 
 
 func renderEditor(c *ui.Context, s *settings.State, st *pageState, m *settings.MemorySettingsState, act *settings.MemoryActions) {
 	t := func(key string) string { return i18n.T(c, key) }
-	p := theme.Of(c)
 	open := ui.NewSignal(st.editorOpen)
 	loadFailed := st.loadFailed
 	locked := st.editorLoading || st.editorSaving || st.editorRetry || loadFailed
@@ -566,7 +563,7 @@ func renderEditor(c *ui.Context, s *settings.State, st *pageState, m *settings.M
 	}
 
 	kit.Dialog(c, open, func(dialog ui.Element) {
-		dialog.Key("memory-editor-dialog").Style(style.Width(settings.DialogWidth(c, 580+2*kit.DialogInset))).Label(dialogTitle)
+		dialog.Key("memory-editor-dialog").Style(style.Width(func() float32 { return settings.DialogWidth(c, 580+2*kit.DialogInset) })).Label(dialogTitle)
 		kit.DialogHeader(c, dialogTitle)
 		if st.editorLoading {
 			ui.Row().Style(style.Height(120), style.Align(style.Center), style.Justify(style.Center)).Children(func() { kit.Busy(c) })
@@ -626,7 +623,7 @@ func renderEditor(c *ui.Context, s *settings.State, st *pageState, m *settings.M
 			if st.editingRev > 0 {
 				ui.Row().Key("archive-row").Style(style.Align(style.Center), style.Gap(8)).Children(func() {
 					ui.Switch(draft(&st.archived, s.Refresh), "").Key("switch").Label(t("memory_archived")).Disabled(locked || len(st.sources) > 0)
-					ui.Text(t("memory_archived")).Style(style.FontSize(kit.RowFont), style.TextColor(p.PopoverForeground))
+					ui.Text(t("memory_archived")).Style(style.FontSize(kit.RowFont), style.TextColor(func() style.Color { return theme.Of(c).PopoverForeground }))
 				})
 				var candidates []settings.MemoryEntryItem
 				for _, cand := range m.AllActive {
@@ -667,7 +664,7 @@ func renderEditor(c *ui.Context, s *settings.State, st *pageState, m *settings.M
 					}, kit.MenuOptions{MaxHeight: 280})
 				}
 				if len(st.sources) > 0 {
-					ui.Text(t("memory_merge_description")).Style(style.FontSize(kit.RowFont), style.TextColor(p.MutedForeground))
+					ui.Text(t("memory_merge_description")).Style(style.FontSize(kit.RowFont), style.TextColor(func() style.Color { return theme.Of(c).MutedForeground }))
 				}
 			}
 		}
