@@ -435,11 +435,10 @@ func PackageConfigurationDialog(c *ui.Context, m *Model) {
 		if name == "" {
 			name = p.Name
 		}
-		pal := theme.Of(c)
 		t := func(k string, a ...any) string { return i18n.T(c, k, a...) }
 		title := t("plugins_settings_title")
 		kit.Dialog(c, bind(&e.open, m.Refresh), func(panel ui.Element) {
-			panel.Key("plugin-config").Style(style.Width(min(560, width(c)-48))).Label(title)
+			panel.Key("plugin-config").Style(style.Width(func() float32 { return min(560, width(c)-48) })).Label(title)
 			kit.DialogHeader(c, title)
 			if len(e.tabs) > 0 {
 				titles := make([]string, len(e.tabs))
@@ -451,7 +450,7 @@ func PackageConfigurationDialog(c *ui.Context, m *Model) {
 			}
 			kit.DialogBody(c).Key("body").Style(style.Grow(1), style.Shrink(1), style.Gap(16)).Children(func() {
 				if len(e.fields) == 0 {
-					ui.Text(t("plugins_settings_none")).Style(style.FontSize(kit.RowFont), style.TextColor(pal.MutedForeground))
+					ui.Text(t("plugins_settings_none")).Style(style.FontSize(kit.RowFont), style.TextColor(func() style.Color { return theme.Of(c).MutedForeground }))
 				}
 				// A required setting is checked on Save, as a toast names it,
 				// not marked under every field.
@@ -483,9 +482,9 @@ func PackageConfigurationDialog(c *ui.Context, m *Model) {
 							case !f.Set || action == 1:
 								textInput(&f.Value).Password(true).Key("input").Label(label).Placeholder(t("plugins_settings_input_hint", "field", label)).Style(style.Width(style.Fill)).Disabled(e.pending)
 							case action == 0:
-								ui.Text(t("plugins_settings_configured")).Style(style.FontSize(kit.RowFont), style.TextColor(pal.MutedForeground))
+								ui.Text(t("plugins_settings_configured")).Style(style.FontSize(kit.RowFont), style.TextColor(func() style.Color { return theme.Of(c).MutedForeground }))
 							default:
-								ui.Text(t("plugins_settings_clear_effect")).Style(style.FontSize(kit.CaptionFont), style.TextColor(pal.Warning))
+								ui.Text(t("plugins_settings_clear_effect")).Style(style.FontSize(kit.CaptionFont), style.TextColor(func() style.Color { return theme.Of(c).Warning }))
 							}
 						default:
 							textInput(&f.Value).Key("input").Label(label).Placeholder(t("plugins_settings_input_hint", "field", label)).Style(style.Width(style.Fill)).Disabled(e.pending)
@@ -546,7 +545,7 @@ func pluginInstallDialog(c *ui.Context, m *Model) {
 		}
 		title := i18n.T(c, "plugins_install")
 		kit.Dialog(c, bind(&e.open, m.Refresh), func(panel ui.Element) {
-			panel.Key("plugin-install").Style(style.Width(min(520, width(c)-48))).Label(title)
+			panel.Key("plugin-install").Style(style.Width(func() float32 { return min(520, width(c)-48) })).Label(title)
 			kit.DialogHeader(c, title)
 			for _, field := range []struct {
 				label, hint string
@@ -620,11 +619,10 @@ func pluginDownloadDialog(c *ui.Context, m *Model) {
 	if !e.open {
 		return
 	}
-	pal := theme.Of(c)
 	t := func(k string, a ...any) string { return i18n.T(c, k, a...) }
 	title := t("plugins_download")
 	kit.Dialog(c, bind(&e.open, m.Refresh), func(panel ui.Element) {
-		panel.Key("plugin-download").Style(style.Width(min(520, width(c)-48))).Label(title)
+		panel.Key("plugin-download").Style(style.Width(func() float32 { return min(520, width(c)-48) })).Label(title)
 		kit.DialogHeader(c, title)
 		for _, f := range []struct {
 			label, hint string
@@ -638,7 +636,7 @@ func pluginDownloadDialog(c *ui.Context, m *Model) {
 			if m.PackageActions != nil {
 				ui.Column().Key("progress").Style(style.Gap(6)).Children(func() {
 					ui.ProgressBar(-1).Style(style.Width(style.Fill), style.Height(4))
-					ui.Text(t("plugins_preparing_package")).Style(style.FontSize(kit.CaptionFont), style.TextColor(pal.MutedForeground))
+					ui.Text(t("plugins_preparing_package")).Style(style.FontSize(kit.CaptionFont), style.TextColor(func() style.Color { return theme.Of(c).MutedForeground }))
 				})
 			} else {
 				// The preview's download: progress over two seconds, then the
@@ -661,7 +659,7 @@ func pluginDownloadDialog(c *ui.Context, m *Model) {
 				ui.OnCleanup(func() { cancel() })
 				ui.Column().Key("progress").Style(style.Gap(6)).Children(func() {
 					ui.ProgressBar(fraction.Get).Style(style.Width(style.Fill), style.Height(4))
-					ui.Text(t("plugins_preparing_package")).Style(style.FontSize(kit.CaptionFont), style.TextColor(pal.MutedForeground))
+					ui.Text(t("plugins_preparing_package")).Style(style.FontSize(kit.CaptionFont), style.TextColor(func() style.Color { return theme.Of(c).MutedForeground }))
 				})
 			}
 		}
@@ -713,7 +711,7 @@ func pluginUpdatesDialog(c *ui.Context, m *Model) {
 	t := func(k string, a ...any) string { return i18n.T(c, k, a...) }
 	title := t("plugins_updates_title")
 	kit.Dialog(c, bind(&e.open, m.Refresh), func(panel ui.Element) {
-		panel.Key("plugin-updates").Style(style.Width(min(560, width(c)-48))).Label(title)
+		panel.Key("plugin-updates").Style(style.Width(func() float32 { return min(560, width(c)-48) })).Label(title)
 		kit.DialogHeader(c, title)
 		kit.DialogBody(c).Key("body").Style(style.Grow(1), style.Shrink(1), style.Gap(12)).Children(func() {
 			for i := range m.Packages {
@@ -729,7 +727,7 @@ func pluginUpdatesDialog(c *ui.Context, m *Model) {
 						IconTile(c, p.Name, p.Icon, p.Tint, icons.Puzzle, 28)
 						ui.Column().Style(style.Grow(1), style.Gap(kit.TitleGap)).Children(func() {
 							ui.Text(p.Name).Style(style.FontSize(kit.RowFont))
-							ui.Text(t("plugins_update_version", "version", p.Latest)).Style(style.FontSize(kit.CaptionFont), style.TextColor(pal.MutedForeground))
+							ui.Text(t("plugins_update_version", "version", p.Latest)).Style(style.FontSize(kit.CaptionFont), style.TextColor(func() style.Color { return theme.Of(c).MutedForeground }))
 						})
 					})
 					releaseNotes(c, p.Notes)

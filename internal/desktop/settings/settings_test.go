@@ -272,6 +272,9 @@ func TestExtensions(t *testing.T) {
 		tt.Frame()
 		tt.Advance(time.Second)
 		press("plugins_download", false)
+		if sites := tt.Untracked(); len(sites) != 0 {
+			t.Fatalf("untracked reads opening package dialogs: %v", sites)
+		}
 		m.download.repository = "https://example.com/first"
 		press("plugins_install", true)
 		if len(done) != 3 || !m.download.pending {
@@ -698,6 +701,9 @@ func TestExtensions(t *testing.T) {
 		var answer func(bool)
 		m.BackupActions.Save = func(target BackupTarget, done func(bool)) { saves, answer = append(saves, target), done }
 		clickButton(t, tt, i18n.In("en", "backup_configure"))
+		if sites := tt.Untracked(); len(sites) != 0 {
+			t.Fatalf("untracked reads opening backup configuration: %v", sites)
+		}
 		clickButton(t, tt, i18n.In("en", "settings_save"))
 		if len(saves) != 1 {
 			t.Fatalf("the storage dialog saved %d times: %q", len(saves), tt.Texts())

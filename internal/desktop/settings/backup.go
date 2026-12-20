@@ -386,7 +386,7 @@ func storageDialog(c *ui.Context, m *Model) {
 		action = t("plugins_retry")
 	}
 	kit.Dialog(c, bind(&d.editing, m.Refresh), func(panel ui.Element) {
-		panel.Key("storage").Style(style.Width(min(600, width(c)-48))).Label(title)
+		panel.Key("storage").Style(style.Width(func() float32 { return min(600, width(c)-48) })).Label(title)
 		kit.DialogHeader(c, title)
 		kit.DialogBody(c).Key("body").Style(style.Grow(1), style.Shrink(1), style.Gap(16)).Children(func() {
 			kit.Segmented(c, "tabs", bind(&x.Tab, m.Refresh), []string{t("backup_webdav"), t("backup_s3"), t("backup_local")}, kit.SegmentedProps{Block: true, Disabled: retry}).Label(title)
