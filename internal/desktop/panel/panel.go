@@ -655,7 +655,7 @@ func separator(c *ui.Context) {
 func diffStatus(c *ui.Context, path string, narrow bool, counts func(), system ...func()) {
 	status(c, path, func() {
 		counts()
-		ui.DynamicOn(func() bool { return diffSplit(c, narrow) }, func(bool) { diffToggle(c, narrow) })
+		ui.DynamicOn(func() bool { return diffSplit(c, narrow) }, func(split bool) { diffToggle(c, narrow, split) })
 	}, system...)
 }
 
@@ -668,18 +668,21 @@ func diffSplit(c *ui.Context, narrow bool) bool { return kit.DiffSplit(c).Get() 
 // columns while unified, the rows while side by side. A document too
 // narrow for two columns shows unified whatever the choice, which it
 // leaves alone: the button is disabled and its tooltip says why.
-func diffToggle(c *ui.Context, narrow bool) {
+func diffToggle(c *ui.Context, narrow, sideBySide bool) {
 	split := kit.DiffSplit(c)
 	icon, label := icons.DiffColumns, i18n.T(c, "git_diff_side_by_side")
-	if diffSplit(c, narrow) {
+	if sideBySide {
 		icon, label = icons.DiffRows, i18n.T(c, "git_diff_inline")
 	}
 	tip := label
 	if narrow {
 		tip = i18n.T(c, "git_diff_needs_width")
 	}
-	b := kit.GhostLook(c, ui.ButtonBase().Key("diff-layout").Label(label), false).Style(style.Size(24, 24), style.Shrink(0), style.TextColor(theme.Of(c).MutedForeground)).Disabled(narrow)
-	b.Style(style.Hover(style.TextColor(theme.Of(c).Foreground)))
+	b := kit.GhostLook(c, ui.ButtonBase().Key("diff-layout").Label(label), false).Style(style.Size(24, 24), style.Shrink(0)).Disabled(narrow)
+	b.Style(style.Dynamic(func() style.Attr {
+		p := theme.Of(c)
+		return style.Of(style.TextColor(p.MutedForeground), style.Hover(style.TextColor(p.Foreground)))
+	}))
 	kit.Tooltip(c, b, tip)
 	b.Children(func() { ui.Icon(icon).Style(style.FontSize(15)) }).OnClick(func() { split.Set(!split.Peek()) })
 }

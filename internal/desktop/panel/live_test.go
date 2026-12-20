@@ -7,7 +7,10 @@ import (
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
+	"github.com/sailry/sailry-harness/internal/desktop/i18n"
+	"github.com/sailry/sailry-harness/internal/desktop/kit"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
+	"github.com/sailry/sailry-harness/internal/desktop/uitest"
 	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
 )
 
@@ -72,6 +75,24 @@ func TestLiveFileDrafts(t *testing.T) {
 		t.Fatal("successful matching save remained dirty")
 	}
 }
+
+func TestDiffFooterLayout(t *testing.T) {
+	split := ui.NewSignal(false)
+	tt := uitest.Fast(func(c *ui.Context) {
+		kit.BindDiffSplit(c, split)
+		diffStatus(c, "source.go", false, func() {})
+	}, 640, 100, "en")
+	t.Cleanup(tt.Close)
+	for _, key := range []string{"git_diff_side_by_side", "git_diff_inline"} {
+		before := split.Peek()
+		if err := tt.Click(i18n.In("en", key)); err != nil || split.Peek() == before {
+			t.Fatalf("toggle %s: %v, split=%v", key, err, split.Peek())
+		}
+		tt.SetDark(!before)
+	}
+	uitest.CheckSignals(t, tt)
+}
+
 func TestLiveDiffHunkSelection(t *testing.T) {
 	t.Run("captured git documents retain immutable native contents", func(t *testing.T) {
 		data := &viewmodel.Workspace{}
