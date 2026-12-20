@@ -33,6 +33,10 @@ import (
 	websearch "github.com/sailry/sailry-harness/modules/web-search/desktop"
 )
 
+func init() {
+	shell.TestRegisterOCR = ocr.Register
+}
+
 func TestNativeSettingsPageAssembly(t *testing.T) {
 	sections := []settings.Section{
 		settings.Providers, settings.Connectors, settings.Teams, settings.Skills,

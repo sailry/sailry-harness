@@ -370,6 +370,9 @@ func TestDragOntoNativePagePromotesToSplit(t *testing.T) {
 	}
 }
 
+// The external test package supplies the optional OCR module without an import cycle.
+var TestRegisterOCR func(*Assembly)
+
 // TestVisualQASnapshots renders high-value UI states to $SAILRY_SNAPSHOTS for
 // automated visual QA inspection. Skips immediately when SAILRY_SNAPSHOTS is unset.
 func TestVisualQASnapshots(t *testing.T) {
@@ -491,17 +494,36 @@ func TestVisualQASnapshots(t *testing.T) {
 
 	// 4. Dark mode: Local Models (OCR) settings page (flat single-line list, English hubs, info icon).
 	t.Run("SettingsLocalModelsDark", func(t *testing.T) {
-		a, _ := newMultiKindSplitTestApp()
+		assembly := TestHarnessAssembly()
+		if !slices.ContainsFunc(assembly.SettingsPages, func(p settings.NativePage) bool { return p.Section == settings.OCR }) {
+			TestRegisterOCR(&assembly)
+		}
+		a := NewWithAssembly(preview.Load(), assembly)
 		a.Mode = theme.Dark
-		a.Settings.Section = settings.OCR
-		a.Settings.Model.OCR.Tab = 1 // Available tab
+		// Builds without ONNX omit the OCR preview fixtures as well as the page.
+		ocr := &a.Settings.Model.OCR
+		ocr.Models = []preview.LocalModel{
+			{ID: "ppocr", Name: "PP-OCRv5", Repo: "PaddlePaddle/PP-OCRv5_mobile", Status: preview.ModelInstalled},
+			{ID: "got", Name: "GOT-OCR 2.0", Repo: "stepfun-ai/GOT-OCR2_0", Status: preview.ModelInstalled},
+		}
+		ocr.Catalog = append(slices.Clone(ocr.Models),
+			preview.LocalModel{ID: "florence", Name: "Florence-2", Repo: "microsoft/Florence-2-base", Status: preview.ModelDownloading, Percent: 42},
+			preview.LocalModel{ID: "trocr", Name: "TrOCR", Repo: "microsoft/trocr-base-printed", Status: preview.ModelMissing},
+		)
+		ocr.Tab = 1 // Available
 		a.Navigate(SettingsPage)
+		a.Settings.Open(settings.OCR)
 		opts := opaque
 		opts.Dark = true
 		tt := uitest.New(a.View, 1360, 880, 1, "zh-CN", opts)
 		t.Cleanup(tt.Close)
 		tt.Frame()
 		settle(tt)
+		// TrOCR is catalog-only: neither General nor Installed can show it.
+		row, found := tt.AccessNamed("TrOCR")
+		if a.Settings.Section != settings.OCR || ocr.Tab != 1 || !found || row.Offscreen || row.Bounds.W <= 0 || row.Bounds.H <= 0 {
+			t.Fatalf("expected visible Available OCR catalog, section=%q tab=%d row=%+v texts=%q", a.Settings.Section, ocr.Tab, row, tt.Texts())
+		}
 		snapshot(t, tt, "04-settings-local-models-dark")
 	})
 }
