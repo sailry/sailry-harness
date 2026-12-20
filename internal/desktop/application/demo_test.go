@@ -330,6 +330,39 @@ func TestDesktopDemoSeedFailureRetries(t *testing.T) {
 	}
 }
 
+func TestDesktopDemoUsesWindowLanguage(t *testing.T) {
+	isolateDesktopDemoConfig(t)
+	// A launcher can have a different locale from the system display language.
+	want := preferenceLocale(nil)
+	other := "zh-CN"
+	if want == other {
+		other = "en"
+	}
+	for _, key := range []string{"LC_ALL", "LC_MESSAGES", "LANG"} {
+		t.Setenv(key, other)
+	}
+	var seeded string
+	config := Options{
+		Identity: identity.Desktop{ID: "example-system-language", DefaultProfile: filepath.Join(t.TempDir(), "regular")},
+		DemoSeed: func(_ context.Context, w DemoWorkspace) error {
+			seeded = w.Locale
+			return nil
+		},
+	}
+	regular, _ := startDemoTestDesktop(t, nil, config)
+	bot := protocol.DefaultBotTemplateForLocale(want)
+	if roles := regular.Client.Snapshot().Roles; len(roles) != 1 || roles[0].Name != bot.Name || roles[0].Description != bot.Description || seeded != "" {
+		t.Fatalf("ordinary first launch did not seed the %q starter Bot alone", want)
+	}
+	if err := regular.Close(); err != nil {
+		t.Fatal(err)
+	}
+	demo, _ := startDemoTestDesktop(t, []string{"--demo"}, config)
+	if seeded != want || demo.Preferences.Data.Language != nil {
+		t.Fatalf("bare demo seeded %q, want window language %q without an override", seeded, want)
+	}
+}
+
 func TestDesktopDemoSkipsFirstRunModelGuide(t *testing.T) {
 	isolateDesktopDemoConfig(t)
 	config := Options{

@@ -9,14 +9,11 @@ import (
 	"log/slog"
 	"os"
 	"slices"
-	"strings"
 	"sync"
 	"sync/atomic"
 
-	mygoi18n "github.com/egoist/mygo/i18n"
 	"github.com/sailry/sailry-harness/internal/client"
 	"github.com/sailry/sailry-harness/internal/core"
-	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/live"
 	"github.com/sailry/sailry-harness/internal/desktop/preferences"
 	"github.com/sailry/sailry-harness/internal/identity"
@@ -194,7 +191,7 @@ func openBackend(ctx context.Context, options startupOptions, product identity.D
 		options.demo.configureNode(&nodeOptions)
 	} else {
 		nodeOptions.SeedDefaultRoster = true
-		nodeOptions.DefaultRosterLocale = startupLocale(backend.Preferences.Data.Language)
+		nodeOptions.DefaultRosterLocale = preferenceLocale(backend.Preferences.Data.Language)
 		nodeOptions.MCP = &mcp.Options{Warm: true}
 		if !options.disableRemoteHosts && link.RemoteAvailable {
 			nodeOptions.Network = startupScope(options.Relays)
@@ -207,7 +204,7 @@ func openBackend(ctx context.Context, options startupOptions, product identity.D
 	if options.Demo {
 		// A second demo launch must not write logs to the occupied profile.
 		backend.installLogs()
-		if err := options.demo.seedNode(ctx, backend.Node); err != nil {
+		if err := options.demo.seedNode(ctx, backend.Node, backend.Preferences.Data.Language); err != nil {
 			return nil, err
 		}
 	}
@@ -253,29 +250,6 @@ func (backend *desktopBackend) closeLogs() {
 	if backend.logs != nil {
 		backend.logs()
 	}
-}
-
-func startupLocale(language *string) string {
-	if language != nil && *language != "" && *language != "system" {
-		if resolved := preferenceLocale(language); resolved != "" {
-			return resolved
-		}
-	}
-	if locale := strings.TrimSpace(mygoi18n.Locale()); locale != "" {
-		if matched := i18n.MatchPreferred(locale); matched != "" {
-			return matched
-		}
-	}
-	var env []string
-	for _, key := range []string{"LC_ALL", "LC_MESSAGES", "LANG"} {
-		if value := strings.TrimSpace(os.Getenv(key)); value != "" {
-			env = append(env, value)
-		}
-	}
-	if len(env) > 0 {
-		return i18n.MatchPreferred(env...)
-	}
-	return i18n.Languages[0]
 }
 
 func (backend *desktopBackend) Close() error {

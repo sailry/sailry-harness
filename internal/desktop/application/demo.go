@@ -12,7 +12,6 @@ import (
 
 	"github.com/egoist/mygo"
 	"github.com/sailry/sailry-harness/internal/core"
-	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/preferences"
 	"github.com/sailry/sailry-harness/internal/identity"
 	"github.com/sailry/sailry-harness/internal/link"
@@ -333,22 +332,6 @@ func (p *demoProfile) profileDir() string { return filepath.Join(p.root, "profil
 
 func (p *demoProfile) projectRoot() string { return filepath.Join(p.root, "projects") }
 
-func (p *demoProfile) activeLocale() string {
-	if p.lang != "" {
-		return p.lang
-	}
-	var env []string
-	for _, key := range []string{"LC_ALL", "LC_MESSAGES", "LANG"} {
-		if value := strings.TrimSpace(os.Getenv(key)); value != "" {
-			env = append(env, value)
-		}
-	}
-	if len(env) > 0 {
-		return i18n.MatchPreferred(env...)
-	}
-	return i18n.Languages[0]
-}
-
 func (p *demoProfile) openPreferences() *preferences.Store {
 	prefs := preferences.Open(filepath.Join(p.profileDir(), "desktop", "preferences.json"))
 	// The demo opens at its workspace without requiring a model. This skips
@@ -393,7 +376,7 @@ func (p *demoProfile) configureNode(options *node.Options) {
 
 // seedNode runs under the started Node's profile lock. Only a successful
 // callback marks the workspace complete; a later launch can retry an error.
-func (p *demoProfile) seedNode(ctx context.Context, n *node.Node) error {
+func (p *demoProfile) seedNode(ctx context.Context, n *node.Node, language *string) error {
 	if p.seed == nil {
 		return nil
 	}
@@ -405,7 +388,7 @@ func (p *demoProfile) seedNode(ctx context.Context, n *node.Node) error {
 		Root:        p.root,
 		ProfileDir:  p.profileDir(),
 		ProjectRoot: p.projectRoot(),
-		Locale:      p.activeLocale(),
+		Locale:      preferenceLocale(language),
 		Node:        n,
 	}
 	if err := p.seed(ctx, workspace); err != nil {
