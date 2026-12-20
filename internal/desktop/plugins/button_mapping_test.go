@@ -12,6 +12,38 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
 )
 
+func TestIconButtonTooltipName(t *testing.T) {
+	_, mounted := runtimeFixture(t, `
+import {View,div} from 'gpui-kit';
+import {Button,Icon} from 'gpui-component';
+export default class Example extends View {
+  render(){
+    return div().v_flex()
+      .child(new Button('next').ghost().tooltip('Next').child(new Icon('icons/chevron-right.svg'))
+        .on_click((_,cx)=>{this.next=true;cx.notify();}))
+      .child(new Button('prev').ghost().accessibility_label('Previous').tooltip('Go back').child(new Icon('icons/chevron-left.svg')))
+      .child(this.next?'Second floor':'First floor');
+  }
+}`, RuntimeBindings{})
+	tester := ui.NewTester(func() {
+		c := ui.Current()
+		theme.Apply(c, "", theme.Light)
+		if _, err := mounted.Render(c); err != nil {
+			t.Fatal(err)
+		}
+	}, 400, 240)
+	defer tester.Close()
+	tester.Frame()
+	for _, name := range []string{"Previous", "Next"} {
+		if _, ok := tester.AccessByRole(ui.RoleButton, name); !ok {
+			t.Fatalf("missing button %q: %q", name, tester.Texts())
+		}
+	}
+	if err := tester.Click("Next"); err != nil || !tester.HasText("Second floor") {
+		t.Fatalf("icon button click: %v, %q", err, tester.Texts())
+	}
+}
+
 // testSizedButtons asserts a package's own size, padding and alignment win
 // over a button's defaults: a step of testKitMapping. The tree is the
 // statistics context panel's history, a flex row of 16 slots with gap 4

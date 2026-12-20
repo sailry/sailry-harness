@@ -12,6 +12,107 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
 )
 
+func TestCollapsedActivityCard(t *testing.T) {
+	native := NewNativeBinding(t.Context())
+	defer native.close()
+	components, err := NativeComponents(native)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, mounted := runtimeFixture(t, `
+import {View,div} from 'gpui-kit';
+import {Collapse,CollapseSlot,CardButton} from 'sailry/ui';
+export default class Example extends View {
+  render(){
+    return Collapse.new('group',{label:'Project',default_open:true,variant:'plain'})
+      .child(CollapseSlot.new('heading',{variant:'header'}).child(div().child('Project')))
+      .child(CollapseSlot.new('body',{variant:'content'}).child(CardButton.new('card',{label:'Activity'}).child(div().child('Task'))));
+  }
+}`, RuntimeBindings{Components: components})
+	tester := ui.NewTester(func() {
+		c := ui.Current()
+		theme.Apply(c, "", theme.System)
+		if _, err := mounted.Render(c); err != nil {
+			t.Fatal(err)
+		}
+	}, 480, 320)
+	defer tester.Close()
+	tester.Frame()
+	for _, dark := range []bool{true, false} {
+		tester.SetDark(dark)
+		for _, visible := range []bool{false, true} {
+			if err := tester.Click("Project"); err != nil {
+				t.Fatal(err)
+			}
+			tester.Frame()
+			if tester.HasText("Task") != visible {
+				t.Fatalf("card visibility: want %t, got %q", visible, tester.Texts())
+			}
+		}
+	}
+	if reads := tester.Untracked(); len(reads) != 0 {
+		t.Fatalf("untracked activity card reads: %v", reads)
+	}
+}
+
+func TestWorkspaceRemovedFromSnapshot(t *testing.T) {
+	native := NewNativeBinding(t.Context())
+	defer native.close()
+	var navigation, details func(*ui.Context) error
+	invalidations := 0
+	native.Invalidate = func() { invalidations++ }
+	native.Navigation = func(render func(*ui.Context) error) { navigation = render }
+	native.Details = func(render func(*ui.Context) error) { details = render }
+	components, err := NativeComponents(native)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, mounted := runtimeFixture(t, `
+import {View,div} from "gpui-kit";
+import {Button} from "gpui-component";
+import {Workspace} from "sailry/ui";
+export default class Example extends View {
+  render(){
+    const toggle=new Button("toggle").label("Toggle").on_click((_,cx)=>{this.plain=!this.plain;cx.notify();});
+    if(this.plain) return div().v_flex().child("Plain").child(toggle);
+    return Workspace.new("project",{navigation:"resource",has_details:true})
+      .child(div().child(toggle)).child(div().child("Details")).child(div().child("Navigation"));
+  }
+}`, RuntimeBindings{Components: components})
+	tester := ui.NewTester(func() {
+		c := ui.Current()
+		theme.Apply(c, "", theme.Light)
+		if _, err := mounted.Render(c); err != nil {
+			t.Fatal(err)
+		}
+	}, 600, 420)
+	defer tester.Close()
+	tester.Frame()
+	for pass := range 2 {
+		if navigation == nil || details == nil || native.WorkspaceLayout().ID != "project" {
+			t.Fatalf("workspace did not publish both sidebars on pass %d: %+v", pass, native.WorkspaceLayout())
+		}
+		native.SetDetailsHeading(func(*ui.Context) error { return nil })
+		before := invalidations
+		if err := tester.Click("Toggle"); err != nil {
+			t.Fatal(err)
+		}
+		for range 3 {
+			tester.Frame()
+		}
+		if native.state.detailsHeading != nil || native.state.navigationID != 0 || invalidations != before+1 {
+			t.Fatalf("workspace cleanup: heading %t, navigation %d, invalidations %d", native.state.detailsHeading != nil, native.state.navigationID, invalidations-before)
+		}
+		if !tester.HasText("Plain") || navigation != nil || details != nil || native.WorkspaceLayout() != (WorkspaceLayout{}) {
+			t.Fatalf("plain page retained workspace: navigation %v, details %v, layout %+v, texts %q", navigation != nil, details != nil, native.WorkspaceLayout(), tester.Texts())
+		}
+		if err := tester.Click("Toggle"); err != nil {
+			t.Fatal(err)
+		}
+		tester.Frame()
+	}
+}
+
 // TestWorkspaceLayout asserts that resource navigation and details are
 // supplied to the Shell and never drawn twice inside the page.
 func TestWorkspaceLayout(t *testing.T) {

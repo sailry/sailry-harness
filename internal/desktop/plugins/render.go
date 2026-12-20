@@ -26,6 +26,7 @@ type mountedControls struct {
 	focus        *ui.Signal[uint64]
 	focusTargets map[uint64]ui.Element
 	revision     *ui.Signal[uint64]
+	workspace    *NativeBinding
 	animations   map[uint64]map[string]*ui.Animated
 }
 
@@ -151,9 +152,20 @@ func (mounted *Mounted) renderFrame(context *ui.Context, root *NativeElement) (u
 	clear(mounted.seenKeys)
 	clear(mounted.seenWidgets)
 	clear(mounted.seenImages)
+	// A Workspace publishes slots outside the page tree. Retire them only
+	// after a successful frame that no longer renders the component.
+	previous := mounted.workspace
+	mounted.workspace = nil
 	result, err := mounted.renderElement(context, root)
-	if err != nil || mounted.closed {
+	if mounted.closed {
 		return result, err
+	}
+	if err != nil {
+		mounted.workspace = previous
+		return result, err
+	}
+	if previous != nil && mounted.workspace == nil {
+		previous.clearWorkspace()
 	}
 	for key, id := range mounted.widgetIDs {
 		if _, ok := mounted.seenKeys[key]; !ok {
@@ -259,6 +271,9 @@ func (mounted *Mounted) renderElement(context *ui.Context, element *NativeElemen
 		}
 	} else if component, exists := mounted.runtime.components[element.Module+"/"+element.Export]; exists {
 		var err error
+		if component.workspace != nil {
+			mounted.workspace = component.workspace
+		}
 		result, err = component.Render(context, *element, children, emit)
 		if err != nil {
 			return ui.Element{}, err
@@ -519,6 +534,13 @@ func (mounted *Mounted) renderCore(context *ui.Context, element *NativeElement, 
 			// button, as the application's own secondary actions.
 			result = kit.Secondary(context, label)
 			look.border = [4]float32{1, 1, 1, 1}
+		}
+		// An icon-only button has no text from which to derive its name.
+		// Keep the tooltip out of the visual label and respect explicit names.
+		if element.Export == "Button" && label == "" && len(element.Children) == 1 && element.Children[0].Export == "Icon" && runtimeString(properties["accessibility_label"]) == "" {
+			if hint := runtimeString(properties["tooltip"]); hint != "" {
+				result.Label(hint)
+			}
 		}
 		if !labeled && len(element.Children) == 0 && label != "" {
 			result.Children(func() { ui.Text(label).Style(sty.FontSize(kit.RowFont), sty.SingleLine(true)) })

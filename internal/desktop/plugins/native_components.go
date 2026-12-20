@@ -45,10 +45,12 @@ func (binding *NativeBinding) components() []NativeComponent {
 		"SettingsPage", "SettingsGroup", "SettingsRow", "CardList", "CardRow", "CardSummary", "CardColumn",
 		"PanelHeader", "EmptyState", "Loading", "InputSurface", "StatusList", "ScrollRegion", "TextLine",
 		"Tooltip", "Modal", "Details", "Collapse", "CollapseSlot",
-		"Workspace", "CardButton", "ComposedButton", "ClampedText", "HoverSwap", "ThinkingIcon", "StatusRing",
+		"CardButton", "ComposedButton", "ClampedText", "HoverSwap", "ThinkingIcon", "StatusRing",
 	} {
 		add("sailry/ui", name, binding.renderLayout)
 	}
+	add("sailry/ui", "Workspace", binding.renderLayout)
+	components[len(components)-1].workspace = binding
 	add("sailry/ui", "DataTable", binding.renderTable)
 	add("sailry/ui", "PathBar", binding.renderPath)
 	add("sailry/ui", "ResourceTree", binding.renderTree)

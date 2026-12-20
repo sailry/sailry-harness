@@ -291,6 +291,21 @@ type WorkspaceLayout struct {
 
 func (binding *NativeBinding) WorkspaceLayout() WorkspaceLayout { return binding.state.workspace }
 
+func (binding *NativeBinding) clearWorkspace() {
+	binding.state.workspace = WorkspaceLayout{}
+	binding.state.navigationID = 0
+	binding.state.detailsHeading = nil
+	if binding.Navigation != nil {
+		binding.Navigation(nil)
+	}
+	if binding.Details != nil {
+		binding.Details(nil)
+	}
+	if binding.Invalidate != nil {
+		binding.Invalidate()
+	}
+}
+
 // renderWorkspace lays out a Workspace's children: its content, then the
 // details the Shell's right sidebar shows unless has_details is false, then a
 // resource column supplied to the Shell's left sidebar. A child with no place of
@@ -344,6 +359,7 @@ func (binding *NativeBinding) renderWorkspace(view *ui.Context, element NativeEl
 				return err
 			})
 		} else {
+			binding.state.detailsHeading = nil
 			binding.Details(nil)
 		}
 	}
@@ -665,7 +681,13 @@ func (binding *NativeBinding) renderCollapse(view *ui.Context, element NativeEle
 				actions.Style(sty.Opacity(0), sty.GroupHover(sty.Opacity(1)), sty.FocusWithin(sty.Opacity(1)))
 			}
 		})
-		ui.Show(expanded, func() { draw("content") })
+		// The slot builds native children that read their own theme and
+		// control signals, independently of the collapse header.
+		ui.Dynamic(func() {
+			if expanded.Get() {
+				draw("content")
+			}
+		})
 	})
 	if !plain {
 		result.Style(sty.Background(theme.Of(view).Muted), sty.BorderWidth(1), sty.BorderColor(theme.Of(view).Border), sty.Radius(theme.Of(view).Radius), sty.Overflow(sty.Clip))
