@@ -3,9 +3,7 @@ package botdesktop
 import (
 	"encoding/json"
 	"fmt"
-	"slices"
 	"strings"
-	"sync"
 
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -13,47 +11,72 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/icons"
 	"github.com/sailry/sailry-harness/internal/desktop/kit"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
+	"github.com/sailry/sailry-harness/internal/desktop/viewapi"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
-var (
-	botAskCtrlsMu sync.RWMutex
-	botAskCtrls   []*controller
-)
-
-func attachBotAskController(p *controller) {
-	if p == nil {
-		return
+// Each page or split owns its renderer and sender. Never look up a controller
+// by Node: two windows can display the very same contact and session.
+func (p *controller) mountDeskConversation(spec viewapi.ConversationSpec, contact string, pane bool) viewapi.Conversation {
+	var mounted viewapi.Conversation
+	closed := false
+	node := spec.Node
+	spec.MarkdownBlocks = map[string]func(*ui.Context, string, string) bool{
+		"sailry-ask": func(c *ui.Context, session, code string) bool {
+			id, err := protocol.ParseSessionID(session)
+			if err != nil || id == (protocol.SessionID{}) || node == (protocol.NodeID{}) || contact == "" {
+				return false
+			}
+			writable := func() bool {
+				p.observe()
+				if closed || p.closed || p.ctx.Err() != nil || !p.connected() || p.activeNode() != node || !pane && p.selectedKey != contact {
+					return false
+				}
+				ct, ok := p.contactByKey[contact]
+				s := p.sessions[id]
+				return ok && ct.Node == node && ct.SessionID == id && s != nil && !s.Archived && p.deskRecipient(*s) == contact &&
+					(spec.CanSend == nil || spec.CanSend()) && (spec.SendBlocked == nil || !spec.SendBlocked()) &&
+					mounted.SelectedSession != nil && mounted.SelectedSession() == id && mounted.SendMessage != nil
+			}
+			return renderBotAskMarkdownBlock(c, code, writable, func(text string, settled func(bool)) bool {
+				return p.currentAskRecipient(node, id, contact) && mounted.SendMessage(viewapi.SendMessageRequest{Text: text, OnSettled: settled})
+			})
+		},
 	}
-	botAskCtrlsMu.Lock()
-	if !slices.Contains(botAskCtrls, p) {
-		botAskCtrls = append(botAskCtrls, p)
+	mounted = p.services.MountConversation(spec)
+	if closeMount := mounted.Close; closeMount != nil {
+		mounted.Close = func() { closed = true; closeMount() }
 	}
-	botAskCtrlsMu.Unlock()
+	return mounted
 }
 
-func detachBotAskController(p *controller) {
-	if p == nil {
-		return
+// A click can precede the next catalog sync. Recheck the current Node
+// inventory once on submit, not for each button on every signal update.
+func (p *controller) currentAskRecipient(node protocol.NodeID, id protocol.SessionID, contact string) bool {
+	if p.services.Snapshot == nil {
+		return false
 	}
-	botAskCtrlsMu.Lock()
-	botAskCtrls = slices.DeleteFunc(botAskCtrls, func(cur *controller) bool { return cur == p })
-	botAskCtrlsMu.Unlock()
-}
-
-func activeBotAskController(node protocol.NodeID) *controller {
-	botAskCtrlsMu.RLock()
-	defer botAskCtrlsMu.RUnlock()
-	for i := len(botAskCtrls) - 1; i >= 0; i-- {
-		ctrl := botAskCtrls[i]
-		if node == (protocol.NodeID{}) || ctrl.activeNode() == node {
-			return ctrl
+	snap, ok := p.services.Snapshot(node)
+	if !ok || snap == nil || snap.Node != node {
+		return false
+	}
+	current := p.sessions[id]
+	if current == nil {
+		return false
+	}
+	found := false
+	for i := range snap.Sessions {
+		s := &snap.Sessions[i]
+		if s.ID == id {
+			if found || s.Archived || s.CreationOrder != current.CreationOrder || p.deskRecipient(*s) != contact {
+				return false
+			}
+			found = true
+		} else if !s.Archived && s.CreationOrder >= current.CreationOrder && p.catalogDesk(s) != nil && p.deskRecipient(*s) == contact {
+			return false
 		}
 	}
-	if len(botAskCtrls) > 0 {
-		return botAskCtrls[len(botAskCtrls)-1]
-	}
-	return nil
+	return found
 }
 
 type botAskBlockSpec struct {
@@ -111,12 +134,17 @@ func renderBotAskOptionRow(c *ui.Context, key, label string, selected, disabled 
 	}).OnClick(onClick)
 }
 
-func renderBotAskMarkdownBlock(c *ui.Context, node protocol.NodeID, raw string) bool {
+// A Node alone never identifies a writable transcript. History and other
+// surfaces without an exact sender keep the question readable but disabled.
+func renderSessionAsk(c *ui.Context, code string, send func(string, func(bool)) bool) bool {
+	return renderBotAskMarkdownBlock(c, code, nil, send)
+}
+
+func renderBotAskMarkdownBlock(c *ui.Context, raw string, writable func() bool, send func(string, func(bool)) bool) bool {
 	spec, ok := parseBotAskBlock(raw)
 	if !ok {
 		return false
 	}
-	ctrl := activeBotAskController(node)
 	pal := theme.Of(c)
 
 	card := ui.Column().Key("sailry-ask").Style(style.Width(style.Fill), style.Gap(8), style.Padding(12, 14), style.Radius(pal.RadiusLg), style.Background(pal.Foreground.Alpha(0.03)), style.BorderWidth(1), style.BorderColor(pal.Border))
@@ -129,12 +157,12 @@ func renderBotAskMarkdownBlock(c *ui.Context, node protocol.NodeID, raw string) 
 	confirmLabel := i18n.T(c, "bot_ask_confirm")
 	cancelLabel := i18n.T(c, "bot_ask_cancel")
 	unavailableMsg := i18n.T(c, "bot_ask_send_unavailable")
+	retired := false
+	ui.OnCleanup(func() { retired = true })
+	pending := ui.NewSignal(false)
+	var attempt uint64
 	canWrite := func() bool {
-		if ctrl == nil {
-			return false
-		}
-		ctrl.observe()
-		return !ctrl.closed && ctrl.connected()
+		return !retired && !pending.Get() && send != nil && (writable == nil || writable())
 	}
 	otherIdx := len(spec.Options)
 
@@ -177,15 +205,32 @@ func renderBotAskMarkdownBlock(c *ui.Context, node protocol.NodeID, raw string) 
 				ui.Row().Key("actions").Style(style.Width(style.Fill), style.Justify(style.End), style.Gap(8), style.MarginTop(4)).Children(func() {
 					kit.Secondary(c, cancelLabel).Key("cancel").Disabled(func() bool { return !canWrite() || selected.Get() < 0 && strings.TrimSpace(custom.Get()) == "" }).OnClick(func() { selected.Set(-1); custom.Set("") })
 					kit.Primary(c, confirmLabel, false).Key("confirm").Disabled(func() bool { return !canWrite() || finalAnswer() == "" }).Children(func() { ui.Text(confirmLabel).Style(style.FontSize(kit.RowFont), style.SingleLine(true)) }).OnClick(func() {
+						if !canWrite() || chosen.Peek() != "" {
+							return
+						}
 						reply := finalAnswer()
-						if reply == "" || chosen.Peek() != "" {
+						if reply == "" {
 							return
 						}
-						if !canWrite() || !ctrl.sendContactPrompt(node, "", reply) {
-							kit.Toast(c, kit.Failed, unavailableMsg)
-							return
+						// Acceptance only queues a send. Keep the answer editable on
+						// failure and ignore duplicate or retired completions.
+						attempt++
+						current := attempt
+						pending.Set(true)
+						settle := func(ok bool) {
+							if retired || current != attempt || !pending.Peek() {
+								return
+							}
+							if ok {
+								chosen.Set(reply)
+							} else {
+								kit.Toast(c, kit.Failed, unavailableMsg)
+							}
+							pending.Set(false)
 						}
-						chosen.Set(reply)
+						if !send(reply, settle) {
+							settle(false)
+						}
 					})
 				})
 			}

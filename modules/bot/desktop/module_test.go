@@ -605,19 +605,33 @@ func TestBotAskMarkdownBlockImmediateSend(t *testing.T) {
 	nodeID := protocol.NodeID{9}
 	roleID := protocol.NewRoleID()
 	roleKey := "role:" + roleID.String()
+	sid := protocol.NewSessionID()
+	role := protocol.RoleProfile{ID: roleID, Name: "Coordinator", Model: &protocol.RoleModel{Model: "provider/model"}}
 	snap := &protocol.Snapshot{
 		Node:  nodeID,
-		Roles: []protocol.RoleProfile{{ID: roleID, Name: "Coordinator"}},
+		Roles: []protocol.RoleProfile{role},
+		Sessions: []protocol.Session{{
+			ID: sid, Association: &protocol.ConversationAssociation{Namespace: bot.DefaultAssociationNamespace, Kind: bot.BotDeskAssociation, ID: roleID.String()},
+			Roles: protocol.RoleSnapshot{Profiles: []protocol.RoleProfile{role}},
+		}},
 	}
+	var render func(*ui.Context, string, string) bool
 	var sent []string
 	services := viewapi.Services{
 		Node:      nodeID,
 		Connected: func() bool { return true },
 		Snapshot:  func(protocol.NodeID) (*protocol.Snapshot, bool) { return snap, true },
 		MountConversation: func(spec viewapi.ConversationSpec) viewapi.Conversation {
+			render = spec.MarkdownBlocks["sailry-ask"]
 			return viewapi.Conversation{
+				Render: func(*ui.Context) {}, Close: func() {},
+				SelectedSession: func() protocol.SessionID { return sid },
 				SendMessage: func(req viewapi.SendMessageRequest) bool {
 					sent = append(sent, req.Text)
+					if req.OnSettled == nil {
+						t.Fatal("missing send settlement callback")
+					}
+					req.OnSettled(true)
 					return true
 				},
 			}
@@ -628,12 +642,13 @@ func TestBotAskMarkdownBlockImmediateSend(t *testing.T) {
 	defer ctrl.close()
 	ctrl.sync()
 	ctrl.selectedKey = roleKey
+	ctrl.mountConversation(ctrl.contactByKey[roleKey])
 
 	code := `{"question":"Choose deployment strategy?","options":["Canary (Recommended)","Blue/Green"]}`
 	tt := ui.NewTester(func() {
 		c := ui.Current()
 		i18n.Bind(c, cat)
-		if !renderBotAskMarkdownBlock(c, nodeID, code) {
+		if render == nil || !render(c, sid.String(), code) {
 			t.Fatal("renderBotAskMarkdownBlock returned false")
 		}
 	}, 520, 420)

@@ -269,7 +269,7 @@ func (p *controller) mountConversation(ct ContactView) viewapi.Conversation {
 		},
 	}
 
-	mounted := p.services.MountConversation(spec)
+	mounted := p.mountDeskConversation(spec, ct.Key, false)
 	if mounted.Render != nil && mounted.Close != nil {
 		render := mounted.Render
 		mounted.Render = func(c *ui.Context) {

@@ -357,7 +357,7 @@ func (p *controller) mountPaneConversation(paneID string, ct ContactView, pinned
 			return i18n.T(c, "bot_composer_placeholder_bot", "name", name)
 		},
 	}
-	mounted := p.services.MountConversation(spec)
+	mounted := p.mountDeskConversation(spec, ct.Key, true)
 	if mounted.Render != nil && mounted.Close != nil {
 		if pinnedSession != (protocol.SessionID{}) && mounted.FocusSession != nil {
 			mounted.FocusSession(pinnedSession)

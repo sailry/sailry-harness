@@ -106,7 +106,7 @@ func Register(opts ...Option) shell.Module {
 			return
 		}
 		router.register(assembly, 0)
-		assembly.RegisterMarkdownBlock("sailry-ask", renderBotAskMarkdownBlock)
+		assembly.RegisterReplyBlock("sailry-ask", renderSessionAsk)
 		if !assembly.HasWorkspacePane(PaneKind) {
 			assembly.RegisterWorkspacePane(paneHost.workspacePane())
 		}
@@ -352,7 +352,6 @@ func newController(parent context.Context, services viewapi.Services, visible fu
 	if router != nil {
 		router.attach(ctrl)
 	}
-	attachBotAskController(ctrl)
 	if services.OnChange != nil {
 		ctrl.unsubscribe = services.OnChange(func() {
 			ctrl.invalidate()
@@ -394,7 +393,6 @@ func (p *controller) close() {
 	if p.paneHost != nil {
 		p.paneHost.detach(p.windowApp, p)
 	}
-	detachBotAskController(p)
 	if p.unsubscribe != nil {
 		p.unsubscribe()
 		p.unsubscribe = nil
