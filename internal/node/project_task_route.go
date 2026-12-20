@@ -41,14 +41,20 @@ func (h nodeModuleHost) QueueProjectTaskStop(ctx context.Context, task protocol.
 		peer, err = store.QueueTaskRouteStop(ctx, db, task, session)
 		return err
 	})
-	if w := h.node.syncRuntime; err == nil && w != nil {
+	if err == nil {
+		h.node.wakeRoutedTasks(peer)
+	}
+	return err
+}
+
+func (n *Node) wakeRoutedTasks(peer protocol.NodeID) {
+	if w := n.syncRuntime; w != nil {
 		w.mu.Lock()
 		if worker := w.workers[peer]; worker != nil {
 			wakeSync(worker.work)
 		}
 		w.mu.Unlock()
 	}
-	return err
 }
 
 func (n *Node) admitRoutedProjectTask(ctx context.Context, caller protocol.NodeID, req protocol.Request, body []byte) (link.Admission, error) {
@@ -200,6 +206,11 @@ func (n *Node) routeProjectTask(ctx context.Context, input protocol.StartProject
 		route = &task
 	}
 	work, err := n.refreshRoutedTask(op, remote, *route)
+	// Switch an idle peer to active reconciliation as soon as its first
+	// receipt is durable. A fast executor may already have a report ready.
+	if err == nil && route.Revision == 0 {
+		n.wakeRoutedTasks(remote.Target())
+	}
 	if err != nil && isTransientRoutedTaskError(err, n.ctx) {
 		return empty, &protocol.Fault{Code: protocol.ErrorCodeOutcomeUnknown, Message: "routed project task could not be confirmed; retry or wait for executor reconciliation"}
 	}
