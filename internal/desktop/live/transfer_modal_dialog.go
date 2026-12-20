@@ -14,10 +14,14 @@ func mountTransferDialog(c *ui.Context, app *shell.App, view *transfers.EntryTra
 	if app == nil {
 		return
 	}
-	ui.Effect(func() {
+	ui.WatchFunc(func() *transfers.EntryTransfer {
 		app.Observe()
-		state.Notify()
-	})
+		return view
+	}, func(_, prev *transfers.EntryTransfer) {
+		if prev != nil {
+			state.Notify()
+		}
+	}, nil)
 	ui.Watch(func() bool { return state.Get().Open }, func(open, was bool) {
 		if was && !open {
 			app.Notify()

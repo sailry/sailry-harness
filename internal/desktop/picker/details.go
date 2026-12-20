@@ -80,7 +80,7 @@ func (s *State) status(c *ui.Context) {
 func (s *State) footer(c *ui.Context, b bindings) {
 	p := theme.Of(c)
 	paths, icon, text, path := s.summary(c)
-	pending := b.pending.Get()
+	pending, off, reading := b.pending.Get(), b.off.Get(), b.reading.Get()
 	ui.Row().Key("footer").Style(st.Width(st.Fill), st.Height(52), st.Shrink(0), st.Padding(0, 12, 0, 16), st.Gap(12), st.Align(st.Center), st.BorderWidth(1, 0, 0, 0), st.BorderColor(p.Border)).Children(func() {
 		ui.Row().Key("selection").Style(st.Grow(1), st.Shrink(1), st.MinWidth(0), st.Gap(8), st.Align(st.Center), st.TextColor(p.MutedForeground)).Children(func() {
 			if text == "" {
@@ -93,12 +93,12 @@ func (s *State) footer(c *ui.Context, b bindings) {
 			}
 		})
 		if s.o.Alternate != nil {
-			kit.Secondary(c, i18n.T(c, s.o.AlternateLabel)).Key("alternate").Disabled(b.off.Get() || pending).OnClick(func() { alternate := s.o.Alternate; s.Close(); alternate(c) })
+			kit.Secondary(c, i18n.T(c, s.o.AlternateLabel)).Key("alternate").Disabled(off || pending).OnClick(func() { alternate := s.o.Alternate; s.Close(); alternate(c) })
 		} else if s.loaded {
 			s.status(c)
 		}
 		kit.Secondary(c, i18n.T(c, "settings_cancel")).Key("cancel").OnClick(s.Close)
-		button := kit.PrimaryBusy(c, i18n.T(c, s.o.Confirm), b.off.Get() || b.reading.Get() || paths == nil, pending).Key("confirm").OnClick(s.confirm)
+		button := kit.PrimaryBusy(c, i18n.T(c, s.o.Confirm), off || reading || paths == nil, pending).Key("confirm").OnClick(s.confirm)
 		if text != "" && paths != nil {
 			kit.Tooltip(c, button, text)
 		}

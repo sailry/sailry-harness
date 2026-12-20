@@ -28,8 +28,7 @@ func (s *State) entries(c *ui.Context, b bindings, width func() float32) ui.Read
 		}
 		return items
 	}, nil)
-	ui.Effect(func() {
-		items := rows.Get()
+	ui.WatchFunc(rows.Get, func(items, _ []Entry) {
 		if s.chosen.PeekLen() > 0 {
 			visible := make(map[string]bool, len(items))
 			for _, e := range items {
@@ -41,10 +40,12 @@ func (s *State) entries(c *ui.Context, b bindings, width func() float32) ui.Read
 				}
 			}
 		}
-	})
-	ui.Effect(func() {
-		items := rows.Get()
-		name := s.cursorKey.Get()
+	}, nil)
+	ui.WatchFunc(func() string {
+		rows.Get()
+		return s.cursorKey.Get()
+	}, func(name, _ string) {
+		items := rows.Peek()
 		at := slices.IndexFunc(items, func(e Entry) bool { return e.Name == name })
 		if at >= 0 && !s.selectable(items[at]) {
 			at = slices.IndexFunc(items, func(e Entry) bool { return e.Name == s.current })
@@ -66,7 +67,7 @@ func (s *State) entries(c *ui.Context, b bindings, width func() float32) ui.Read
 				}
 			}
 		}
-	})
+	}, nil)
 	area := ui.Themed(func() *ui.Theme { return theme.Neutral(c) }).Key("entries").Style(st.Background(st.Transparent), st.Grow(1), st.MinHeight(0)).Focusable().Busy(b.reading.Get)
 	area.ContextMenu(func(m *ui.Menu) {
 		if b.off.Get() || !s.loaded {
@@ -225,8 +226,13 @@ func (s *State) entryMenu(c *ui.Context, m *ui.Menu, e Entry) {
 	if s.busy || !s.valid() {
 		return
 	}
-	if s.selectable(e) {
-		s.cursorKey.Set(e.Name)
+	if s.selectable(e) && s.cursorKey.Peek() != e.Name {
+		key, generation := s.cursorKey, s.generation
+		c.Post(func() {
+			if s.open && s.generation == generation && s.cursorKey == key {
+				key.Set(e.Name)
+			}
+		})
 	}
 	m.Item(i18n.T(c, "directory_open")).Disabled(!e.Dir() && s.o.Mode == Directory).OnClick(func() { s.openEntry(e) })
 	if s.o.BrowseOnly {

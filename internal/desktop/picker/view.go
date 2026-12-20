@@ -67,8 +67,7 @@ func (s *State) View(c *ui.Context) {
 		updates.Set(updates.Peek() + 1)
 	}
 	ui.OnCleanup(func() { s.notify = nil })
-	ui.Effect(func() {
-		updates.Get()
+	ui.Watch(updates.Get, func(_, _ int) {
 		for _, n := range s.notices {
 			text := i18n.T(c, n.key, "path", n.path)
 			if n.host && s.o.Host != "" {
@@ -77,7 +76,6 @@ func (s *State) View(c *ui.Context) {
 			kit.Toast(c, n.outcome, text)
 		}
 		s.notices = nil
-
 	})
 	ui.DynamicOn(func() *ui.Signal[bool] { updates.Get(); return s.shown }, func(shown *ui.Signal[bool]) {
 		if shown == nil {

@@ -111,6 +111,18 @@ func (b *bench) dragTitle(x, y, dx, dy float32) {
 	b.settle()
 }
 
+func TestFilteredCursorDoesNotWriteDuringRender(t *testing.T) {
+	b := newBench(t, Options{Source: NewCatalog(false).Source()})
+	b.click("scratch")
+	if b.s.current != "scratch" {
+		t.Fatal("missing initial folder selection")
+	}
+	b.enterFilter("Desktop")
+	if b.s.current != "" || b.s.cursorKey.Peek() != "" || len(b.tt.OwnedWrites()) != 0 {
+		t.Fatalf("filtered selection=%q cursor=%q writes=%v", b.s.current, b.s.cursorKey.Peek(), b.tt.OwnedWrites())
+	}
+}
+
 func TestDeferredCrumbMenu(t *testing.T) {
 	host := newRemote()
 	b := newBench(t, Options{Source: host.source(), Initial: "/Users/alex/scratch/new-project"})

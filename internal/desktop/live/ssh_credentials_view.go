@@ -14,7 +14,7 @@ func (r *Runtime) sshCredentialFields(c *ui.Context, draft *settings.ConnectionD
 	labels := []string{i18n.T(c, "ssh_password"), i18n.T(c, "ssh_private_key"), i18n.T(c, "ssh_key_file")}
 	index := func() int { return min(max(int(draft.Method)-1, 0), len(labels)-1) }
 	method := ui.NewSignal(index())
-	ui.Effect(func() { r.App.Observe(); method.Set(index()) })
+	ui.Watch(func() int { r.App.Observe(); return index() }, func(v, _ int) { method.Set(v) })
 	kit.Segmented(c, "authentication", method, labels, kit.SegmentedProps{Block: true}).Label(i18n.T(c, "connection"))
 	ui.Watch(method.Get, func(index, _ int) {
 		if next := settings.Method(index + 1); next != draft.Method {
@@ -26,7 +26,7 @@ func (r *Runtime) sshCredentialFields(c *ui.Context, draft *settings.ConnectionD
 	// editor's selection when the draft hasn't changed underneath it.
 	bind := func(field *string) *ui.Signal[string] {
 		value := ui.NewSignal(*field)
-		ui.Effect(func() { r.App.Observe(); value.Set(*field) })
+		ui.Watch(func() string { r.App.Observe(); return *field }, func(v, _ string) { value.Set(v) })
 		return value
 	}
 	input := func(field *string, label string) *ui.TextInputElement {

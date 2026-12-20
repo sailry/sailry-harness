@@ -41,6 +41,9 @@ func TestTransferDialogHostUpdates(t *testing.T) {
 	progress(0)
 	tt.Key(0, ui.KeyEscape)
 	tt.Frame()
+	if writes := tt.OwnedWrites(); len(writes) != 0 {
+		t.Fatalf("transfer dialog wrote signals during rendering: %v", writes)
+	}
 	if view.Open || !observed || closed != 1 {
 		t.Fatalf("close did not notify the owner: open=%v observed=%v closed=%d", view.Open, observed, closed)
 	}

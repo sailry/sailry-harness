@@ -100,18 +100,30 @@ func (s *State) toolbar(c *ui.Context, b bindings, wide func() bool) {
 // items so the trigger and the open menu keep focus until a choice is made.
 func (s *State) crumbMenu(c *ui.Context, b bindings, path, next string) {
 	open := ui.NewSignal(false)
+	ui.Watch(open.Get, func(shown, _ bool) {
+		if shown {
+			s.loadChildren(path)
+		}
+	})
 	menu := ui.MenuBase(open)
 	kit.GhostLook(c, menu.Trigger.Label(path+" ›"), false).Style(st.Width(20), st.Height(24), st.Shrink(0)).Disabled(b.off.Get).Children(func() {
 		ui.Icon(icons.ChevronRight).PassThrough(true).Style(st.FontSize(14), st.TextColor(func() st.Color { return theme.Of(c).MutedForeground }))
 	})
 	menu.Popup(func(panel ui.Element) {
 		kit.Floating(c, panel).Style(st.Padding(4), st.Gap(2), st.MinWidth(128), st.MaxWidth(500), st.MaxHeight(320), st.Overflow(st.Scroll))
-		s.loadChildren(path)
+		ui.Watch(func() bool {
+			b.updates.Get()
+			_, loaded := s.children[path]
+			return !loaded && !s.childrenBusy[path]
+		}, func(failed, _ bool) {
+			if failed {
+				open.Set(false)
+			}
+		})
 		ui.Dynamic(func() {
 			b.updates.Get()
 			list, ok := s.children[path]
 			if !ok && !s.childrenBusy[path] {
-				open.Set(false)
 				return
 			}
 			p := theme.Of(c)
