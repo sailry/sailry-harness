@@ -48,6 +48,11 @@ func TestCapabilityRows(t *testing.T) {
 		}
 	}
 	click(t, tt, ui.RoleButton, "OCR")
+	s.Refresh()
+	tt.Frame()
+	if _, ok := tt.AccessByRole(ui.RoleListItem, "scan"); !ok {
+		t.Fatal("an unchanged settings refresh dismissed the capability picker")
+	}
 	for _, id := range []string{"locked", "not-configured", "BAAI/bge-m3"} {
 		if _, ok := tt.AccessByRole(ui.RoleListItem, id); ok {
 			t.Fatal(id)

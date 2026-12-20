@@ -29,34 +29,53 @@ func Page() settings.NativePage {
 // publish only the media candidates. Neither route creates provider models.
 func render(c *ui.Context, s *settings.State) {
 	body := ui.Column().Key("capabilities").Style(style.Width(style.Fill))
-	body.Children(func() { ui.Dynamic(func() { settings.Title(c, s); renderRows(c, s, body) }) })
-}
-
-func renderRows(c *ui.Context, s *settings.State, body ui.Element) {
-	options := s.ModelOptions(s.ManagedNode)
-	known := make(map[string]kit.ModelOption, len(options))
-	for _, opt := range options {
-		opt.Efforts, opt.DefaultEffort = nil, ""
-		known[opt.ID] = opt
+	// Only the set of rows owns the pickers. Data refreshes update their
+	// choices in place, without dismissing the active popover.
+	type row struct {
+		kind  protocol.AICapability
+		title string
 	}
-	if s.AI != nil && len(s.AI.Saved.Capabilities) == 0 {
-		return
-	}
-	controlWidth := min(264, max(112, (kit.CatalogWidth(c, body)-32)*.41))
-	kit.Card(c, func() {
+	rows := ui.NewMemoFunc(func() []row {
+		settings.Title(c, s)
+		var list []row
 		if s.AI == nil {
 			for i, k := range viewmodel.MediaKinds {
-				modelRow(c, s, known, controlWidth, protocol.AICapability(k), i18n.T(c, mediaTitles[i]))
+				list = append(list, row{protocol.AICapability(k), i18n.T(c, mediaTitles[i])})
 			}
-			return
+		} else {
+			for _, k := range s.AI.Saved.Capabilities {
+				list = append(list, row{k, capabilityLabel(c, s.AI, k)})
+			}
 		}
-		for _, k := range s.AI.Saved.Capabilities {
-			modelRow(c, s, known, controlWidth, k, capabilityLabel(c, s.AI, k))
+		return list
+	}, slices.Equal[[]row])
+	known := ui.NewMemoFunc(func() map[string]kit.ModelOption {
+		settings.Title(c, s)
+		options := s.ModelOptions(s.ManagedNode)
+		byID := make(map[string]kit.ModelOption, len(options))
+		for _, opt := range options {
+			opt.Efforts, opt.DefaultEffort = nil, ""
+			byID[opt.ID] = opt
 		}
+		return byID
+	}, nil)
+	width := func() float32 { return min(264, max(112, (kit.CatalogWidth(c, body)-32)*.41)) }
+	body.Children(func() {
+		ui.Dynamic(func() {
+			list := rows.Get()
+			if len(list) == 0 {
+				return
+			}
+			kit.Card(c, func() {
+				for _, r := range list {
+					modelRow(c, s, known.Get, width, r.kind, r.title)
+				}
+			})
+		})
 	})
 }
 
-func modelRow(c *ui.Context, s *settings.State, known map[string]kit.ModelOption, controlWidth float32, k protocol.AICapability, title string) {
+func modelProps(c *ui.Context, s *settings.State, known map[string]kit.ModelOption, k protocol.AICapability, title string) kit.ModelSelectProps {
 	kind := string(k)
 	i := slices.Index(viewmodel.MediaKinds[:], kind)
 	a := s.AI
@@ -121,6 +140,49 @@ func modelRow(c *ui.Context, s *settings.State, known map[string]kit.ModelOption
 		}
 	}
 	disabled := s.Media.Pending || a != nil && a.Pending
+	return kit.ModelSelectProps{Placement: "media", SelectionOwner: kind, Label: title, None: none, Models: models, Kinds: []kit.ModelKind{kit.ModelKindAll},
+		Model: selected, Stored: stored, Unavailable: unavailable, Disabled: disabled,
+		OnChange: func(id, _ string) {
+			defer s.Refresh()
+			if id == selected || s.AI != a || s.Media.Pending || a != nil && (a.Pending || a.Saved.Bindings[k] != saved) {
+				return
+			}
+			if b, ok := routes[id]; ok {
+				saveBinding(a, k, b)
+				return
+			}
+			if i < 0 {
+				if id == "" {
+					saveBinding(a, k, protocol.AIBinding{})
+				}
+				return
+			}
+			if id != "" && !slices.ContainsFunc(s.MediaOptions, func(x viewmodel.MediaOption) bool { return x.Key == id && slices.Contains(x.Kinds, kind) }) {
+				return
+			}
+			s.Media.Draft[i] = id
+			if saved.Model != "" && s.Media.Saved[i] == id {
+				saveBinding(a, k, protocol.AIBinding{})
+				return
+			}
+			if saved.Model != "" && a.UseMedia != nil {
+				a.UseMedia(k)
+				return
+			}
+			if s.Live && s.SaveMedia != nil {
+				s.SaveMedia()
+			} else {
+				settings.Report(c, s.Media.Commit(), settings.MediaMessages)
+				if saved.Model != "" {
+					saveBinding(a, k, protocol.AIBinding{})
+				}
+			}
+		}}
+}
+
+func modelRow(c *ui.Context, s *settings.State, known func() map[string]kit.ModelOption, controlWidth func() float32, k protocol.AICapability, title string) {
+	kind := string(k)
+	i := slices.Index(viewmodel.MediaKinds[:], kind)
 	glyph := icons.Capabilities[kind]
 	switch k {
 	case protocol.AIOCR:
@@ -143,44 +205,10 @@ func modelRow(c *ui.Context, s *settings.State, known map[string]kit.ModelOption
 		description = i18n.T(c, mediaDescriptions[i])
 	}
 	kit.LeadRow(c, kind, lead, title, description, func() {
-		kit.ModelSelect(c, kit.ModelSelectProps{Placement: "media", SelectionOwner: kind, Label: title, None: none, Models: models, Kinds: []kit.ModelKind{kit.ModelKindAll},
-			Model: selected, Stored: stored, Unavailable: unavailable, Disabled: disabled,
-			OnChange: func(id, _ string) {
-				defer s.Refresh()
-				if id == selected || s.AI != a || s.Media.Pending || a != nil && (a.Pending || a.Saved.Bindings[k] != saved) {
-					return
-				}
-				if b, ok := routes[id]; ok {
-					saveBinding(a, k, b)
-					return
-				}
-				if i < 0 {
-					if id == "" {
-						saveBinding(a, k, protocol.AIBinding{})
-					}
-					return
-				}
-				if id != "" && !slices.ContainsFunc(s.MediaOptions, func(x viewmodel.MediaOption) bool { return x.Key == id && slices.Contains(x.Kinds, kind) }) {
-					return
-				}
-				s.Media.Draft[i] = id
-				if saved.Model != "" && s.Media.Saved[i] == id {
-					saveBinding(a, k, protocol.AIBinding{})
-					return
-				}
-				if saved.Model != "" && a.UseMedia != nil {
-					a.UseMedia(k)
-					return
-				}
-				if s.Live && s.SaveMedia != nil {
-					s.SaveMedia()
-				} else {
-					settings.Report(c, s.Media.Commit(), settings.MediaMessages)
-					if saved.Model != "" {
-						saveBinding(a, k, protocol.AIBinding{})
-					}
-				}
-			}}).Key("select-" + kind).Style(style.Width(controlWidth))
+		props := ui.NewMemoFunc(func() kit.ModelSelectProps {
+			return modelProps(c, s, known(), k, title)
+		}, nil)
+		kit.ModelSelectBound(c, props.Get).Key("select-" + kind).Style(style.Width(controlWidth))
 	})
 }
 
