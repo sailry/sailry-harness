@@ -269,14 +269,14 @@ func (r *Runtime) documentView(c *ui.Context, source documentSource) bool {
 		return false
 	}
 	id := source.id()
-	return root.mountPreviewPage(c, state, previewPlacement{id: id}, func(active func() bool, refresh func()) {
-		root.drawDocumentPage(c, state, source, id, active, refresh)
+	return root.mountPreviewPage(c, state, previewPlacement{id: id}, func(surface previewSurface, active func() bool, refresh func()) {
+		root.drawDocumentPage(c, state, source, id, surface, active, refresh)
 	})
 }
 
-func (root *Runtime) drawDocumentPage(c *ui.Context, state *browserState, source documentSource, id string, active func() bool, refresh func()) {
-	document := state.documents[id]
-	dark := theme.Of(c).Dark
+func (root *Runtime) drawDocumentPage(c *ui.Context, state *browserState, source documentSource, id string, surface previewSurface, active func() bool, refresh func()) {
+	document := surface.html
+	dark := surface.palette.Dark
 	if document == nil || document.stale(source, dark) {
 		mount := root.documentMount(c, source)
 		// The WebView is made, or loads the new revision, before the next
@@ -619,7 +619,7 @@ func (r *Runtime) sendDocumentReply(c *ui.Context, source documentSource, text s
 			done(false)
 			return
 		}
-		comp := root.App.Composer(cv.ID)
+		comp := root.App.ComposerOn(cv.Node, cv.ID)
 		actions := &conversationActions{
 			r:               capturedOwner,
 			c:               c,
@@ -650,7 +650,7 @@ func (r *Runtime) sendDocumentReply(c *ui.Context, source documentSource, text s
 		done(false)
 		return
 	}
-	comp := root.App.Composer(cv.ID)
+	comp := root.App.ComposerOn(cv.Node, cv.ID)
 	owner := root.conversationRuntime(cv, comp)
 	if owner == nil || capturedOwner != nil && owner != capturedOwner {
 		kit.Toast(c, kit.Failed, i18n.T(c, "unavailable"))

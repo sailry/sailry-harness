@@ -190,26 +190,24 @@ func (r *Runtime) richDocumentView(c *ui.Context, source richDocumentSource) boo
 	if state.docViews == nil {
 		state.docViews = map[string]*richDocView{}
 	}
-	return root.mountPreviewPage(c, state, previewPlacement{id: id, rich: true}, func(active func() bool, refresh func()) {
-		root.drawRichPage(c, state, source, id, active, refresh)
+	return root.mountPreviewPage(c, state, previewPlacement{id: id, rich: true}, func(surface previewSurface, active func() bool, refresh func()) {
+		root.drawRichPage(c, state, source, id, surface, active, refresh)
 	})
 }
 
-func (root *Runtime) drawRichPage(c *ui.Context, state *browserState, source richDocumentSource, id string, active func() bool, refresh func()) {
-	entry := state.docViews[id]
+func (root *Runtime) drawRichPage(c *ui.Context, state *browserState, source richDocumentSource, id string, surface previewSurface, active func() bool, refresh func()) {
+	entry := surface.rich
 	// Non-destructive modal occlusion: keep background WebViews alive (preserving
 	// scroll/page/sheet state) without mounting them underneath an active dialog.
-	if fp := root.filePreview; fp != nil && fp.open && !strings.HasPrefix(id, "dialog-preview/") {
+	if surface.covered {
 		if entry != nil {
 			entry.shown = true
 		}
 		previewLoading(c, "rich-document-occluded", false)
 		return
 	}
-	p := theme.Of(c)
-	fontSize := c.Theme().FontSize
+	p, fontSize, locale := surface.palette, surface.font, surface.locale
 	dark := p.Dark
-	locale := c.Locale()
 	themeName := "light"
 	if dark {
 		themeName = "dark"

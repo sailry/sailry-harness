@@ -37,9 +37,18 @@ func previewLoading(c *ui.Context, key string, spinner bool) {
 	}
 }
 
+type previewSurface struct {
+	html    *documentView
+	rich    *richDocView
+	palette *theme.Palette
+	font    float32
+	locale  string
+	covered bool
+}
+
 // Hold the page outside the changing surface. An occluding dialog replaces
 // the surface only, not the server registration, scroll state or relay.
-func (r *Runtime) mountPreviewPage(c *ui.Context, state *browserState, key previewPlacement, draw func(func() bool, func())) bool {
+func (r *Runtime) mountPreviewPage(c *ui.Context, state *browserState, key previewPlacement, draw func(previewSurface, func() bool, func())) bool {
 	if state.placements == nil {
 		state.placements = make(map[previewPlacement]int)
 	}
@@ -54,22 +63,14 @@ func (r *Runtime) mountPreviewPage(c *ui.Context, state *browserState, key previ
 		delete(state.placements, key)
 		state.releasePlacement(key)
 	})
-	type surface struct {
-		html    *documentView
-		rich    *richDocView
-		palette *theme.Palette
-		font    float32
-		locale  string
-		covered bool
-	}
 	// The view may be created by a standalone probe without a mounted shell.
 	changed := ui.NewSignal(uint64(0))
-	ui.DynamicOn(func() surface {
+	ui.DynamicOn(func() previewSurface {
 		changed.Get()
 		if r.App != nil {
 			r.App.Observe()
 		}
-		v := surface{palette: theme.Of(c), font: c.Theme().FontSize, locale: c.Locale()}
+		v := previewSurface{palette: theme.Of(c), font: c.Theme().FontSize, locale: c.Locale()}
 		if key.rich {
 			v.rich = state.docViews[key.id]
 			v.covered = r.filePreview != nil && r.filePreview.open && !strings.HasPrefix(key.id, "dialog-preview/")
@@ -77,10 +78,10 @@ func (r *Runtime) mountPreviewPage(c *ui.Context, state *browserState, key previ
 			v.html = state.documents[key.id]
 		}
 		return v
-	}, func(surface) {
+	}, func(surface previewSurface) {
 		current := true
 		ui.OnCleanup(func() { current = false })
-		draw(func() bool { return mounted && current }, func() {
+		draw(surface, func() bool { return mounted && current }, func() {
 			if mounted && current {
 				changed.Set(changed.Peek() + 1)
 			}

@@ -19,8 +19,8 @@ func TestDocumentMountedPlacementLifetime(t *testing.T) {
 	var active func() bool
 	app.Hooks.FilePreview = func(c *ui.Context) {
 		ui.Show(show.Get, func() {
-			r.mountPreviewPage(c, state, previewPlacement{id: id}, func(current func() bool, _ func()) { draws++; active = current })
-			r.mountPreviewPage(c, state, previewPlacement{id: id, rich: true}, func(func() bool, func()) {})
+			r.mountPreviewPage(c, state, previewPlacement{id: id}, func(_ previewSurface, current func() bool, _ func()) { draws++; active = current })
+			r.mountPreviewPage(c, state, previewPlacement{id: id, rich: true}, func(previewSurface, func() bool, func()) {})
 		})
 	}
 	tt := uitest.Fast(app.View, 1000, 700, "en")
