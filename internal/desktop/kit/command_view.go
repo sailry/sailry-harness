@@ -22,8 +22,11 @@ func Command(c *ui.Context, key any, open *ui.Signal[bool], query *ui.Signal[str
 		panel.Key(key).Label(props.Placeholder).Style(s.Width(func() float32 { return max(0, min(width, size.Get().Width-40)) }),
 			s.MaxHeight(s.Percent(60)), s.Padding(0), s.Gap(0), s.Overflow(s.Clip))
 		matches := ui.NewMemoFunc(items, nil)
-		ui.Effect(func() {
-			if i := sel.Get(); i < 0 || i >= len(matches.Get()) {
+		ui.Watch(func() bool {
+			i := sel.Get()
+			return i != 0 && (i < 0 || i >= len(matches.Get()))
+		}, func(invalid, _ bool) {
+			if invalid {
 				sel.Set(0)
 			}
 		})

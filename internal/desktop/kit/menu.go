@@ -160,29 +160,38 @@ func MenuButton(c *ui.Context, id string, look func(ui.Element), build func(*Men
 	})
 	parts := ui.MenuBase(entry.open)
 	look(parts.Trigger)
-	place := menuPlacement(c, o)
-	parts.Popup(func(panel ui.Element) {
-		layer(c, func() {
-			menuPanel(c, panel, o.MaxHeight).Style(popupMotion(place.Side))
-			if o.modelPicker != nil && o.modelPicker(c, id, entry.open) {
-				return
-			}
-			m := &Menu{collect: true}
-			build(m)
-			m.rows(c, parts, parts, o, func(index int) { build(&Menu{chosen: index}) })
-			if m.tail != nil {
-				ui.Dynamic(func() {
-					tail := &Menu{collect: true}
-					m.tail(tail)
-					tail.rows(c, parts, parts, o, func(index int) { m.tail(&Menu{chosen: index}) })
-				})
-			}
-		})
-	}, place)
+	// MenuParts stores placement by value. Keep the trigger and open signal
+	// mounted, replacing only the popup subscription if its placement changes.
+	popup := func(place ui.Placement) {
+		parts.Popup(func(panel ui.Element) {
+			layer(c, func() {
+				menuPanel(c, panel, o.MaxHeight).Style(popupMotion(place.Side))
+				if o.modelPicker != nil && o.modelPicker(c, id, entry.open) {
+					return
+				}
+				m := &Menu{collect: true}
+				build(m)
+				m.rows(c, parts, parts, o, func(index int) { build(&Menu{chosen: index}) })
+				if m.tail != nil {
+					ui.Dynamic(func() {
+						tail := &Menu{collect: true}
+						m.tail(tail)
+						tail.rows(c, parts, parts, o, func(index int) { m.tail(&Menu{chosen: index}) })
+					})
+				}
+			})
+		}, place)
+	}
+	if o.At == 0 && o.Self == 0 {
+		popup(menuPlacement(ui.LeftToRight, o))
+	} else {
+		// Dispose the previous layer before reusing the same MenuParts.
+		ui.Watch(func() ui.Placement { return menuPlacement(c.Direction(), o) }, func(place, _ ui.Placement) { popup(place) })
+	}
 	return parts.Trigger
 }
 
-func menuPlacement(c *ui.Context, o MenuOptions) ui.Placement {
+func menuPlacement(direction ui.Direction, o MenuOptions) ui.Placement {
 	p := ui.Placement{Side: ui.SideBottom, Align: s.Start, Offset: 4, MatchWidth: o.Match}
 	at, self := o.At, o.Self
 	if at == 0 && self == 0 {
@@ -198,7 +207,7 @@ func menuPlacement(c *ui.Context, o MenuOptions) ui.Placement {
 		if end(at) && !end(self) {
 			p.Side = ui.SideRight
 		}
-		if (at == s.AnchorEnd || at == s.AnchorStart || at == s.AnchorTopEnd || at == s.AnchorTopStart || at == s.AnchorBottomEnd || at == s.AnchorBottomStart) && c.Direction() == ui.RightToLeft {
+		if (at == s.AnchorEnd || at == s.AnchorStart || at == s.AnchorTopEnd || at == s.AnchorTopStart || at == s.AnchorBottomEnd || at == s.AnchorBottomStart) && direction == ui.RightToLeft {
 			if p.Side == ui.SideLeft {
 				p.Side = ui.SideRight
 			} else {
@@ -218,11 +227,11 @@ func menuPlacement(c *ui.Context, o MenuOptions) ui.Placement {
 	case s.AnchorTopEnd, s.AnchorBottomEnd:
 		p.Align = s.End
 	case s.AnchorTopLeft, s.AnchorBottomLeft:
-		if c.Direction() == ui.RightToLeft {
+		if direction == ui.RightToLeft {
 			p.Align = s.End
 		}
 	case s.AnchorTopRight, s.AnchorBottomRight:
-		if c.Direction() != ui.RightToLeft {
+		if direction != ui.RightToLeft {
 			p.Align = s.End
 		}
 	}

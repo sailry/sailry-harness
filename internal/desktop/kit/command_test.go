@@ -67,4 +67,7 @@ func TestCommandNavigationAndFiltering(t *testing.T) {
 	if open.Peek() {
 		t.Fatal("Escape did not close at the root")
 	}
+	if writes := tt.OwnedWrites(); len(writes) != 0 {
+		t.Fatalf("command selection wrote while rendering: %v", writes)
+	}
 }

@@ -20,7 +20,7 @@ func ModelSelect(c *ui.Context, o ModelSelectProps) ui.Element {
 // ModelSelectBound follows form values and a changing catalog without
 // replacing the trigger, popover or its selection ticket.
 func ModelSelectBound(c *ui.Context, read func() ModelSelectProps) ui.Element {
-	open := ui.NewSignal(false).OwnedWrite()
+	open := ui.NewSignal(false)
 	b := selectFrame(c, ui.ButtonBase().HasPopup(ui.PopupListBox).Expanded(open))
 	b.Label(func() string { return read().Label }).Disabled(func() bool { return read().Disabled })
 	b.Style(s.When(func() bool { return read().ReadOnly }, s.Cursor(s.CursorDefault)))
@@ -142,20 +142,27 @@ func ModelSelectBound(c *ui.Context, read func() ModelSelectProps) ui.Element {
 		o := ui.Untrack(read)
 		active := true
 		selection := TrackModelSelection(c, &active, ModelSelectionRequest{Context: o.SelectionContext, Owner: o.SelectionOwner, Placement: o.Placement, Model: o.Model, Effort: o.Effort, Kinds: o.Kinds, Anchor: b.Bounds(), Hooks: o.Hooks})
-		if !active {
-			open.Set(false)
-			return
-		}
 		if selection != nil {
 			selection.onFinish = func() { open.Set(false) }
 			ui.Effect(func() { size.Get(); selection.request.Anchor = b.Bounds() })
 		}
-		ui.Dynamic(func() {
+		available := ui.NewMemo(func() bool {
+			if !open.Get() || !active {
+				return false
+			}
 			o := read()
-			if o.Disabled || o.ReadOnly || selection != nil && (selection.request.Owner != o.SelectionOwner || !selection.Active()) {
+			return !o.Disabled && !o.ReadOnly && (selection == nil || selection.request.Owner == o.SelectionOwner && selection.Active())
+		})
+		ui.Watch(available.Get, func(ok, _ bool) {
+			if !ok {
 				open.Set(false)
+			}
+		})
+		ui.Dynamic(func() {
+			if !available.Get() {
 				return
 			}
+			o := read()
 			ModelPickerPanel(c, &picker, ModelPickerPanelProps{
 				Selection:     selection,
 				Label:         o.Label,
