@@ -58,6 +58,50 @@ func newFastTester(t *testing.T) (*App, *ui.Tester) {
 	return a, tt
 }
 
+// Changing the retained settings route must drive the controller even when
+// no background work happens to wake the window.
+func TestSettingsNavigationDrivesWindow(t *testing.T) {
+	a, tt := newFastTester(t)
+	var bound settings.Section
+	a.Hooks.BeforeFrame = func(*ui.Context) {
+		if a.Page == SettingsPage {
+			bound = a.Settings.Section
+		}
+	}
+	a.Navigate(SettingsPage)
+	still(tt)
+	for _, section := range []settings.Section{settings.Conversation, settings.Shortcuts, settings.General, settings.Conversation} {
+		name := i18n.In("en", string(section))
+		button, ok := tt.AccessByRole(ui.RoleButton, name)
+		if !ok || button.Offscreen || button.Disabled {
+			t.Fatalf("missing settings button %q", name)
+		}
+		tt.ClickAt(button.Bounds.Center())
+		tt.Frame()
+		if a.Settings.Section != section || bound != section {
+			t.Fatalf("clicked %s: visible %s, controller still bound to %s", section, a.Settings.Section, bound)
+		}
+	}
+}
+
+func TestSettingsPreferenceDrivesWindow(t *testing.T) {
+	a, tt := newFastTester(t)
+	var notifications bool
+	a.Hooks.BeforeFrame = func(*ui.Context) { notifications = a.Settings.Notify[0] }
+	a.Navigate(SettingsPage)
+	a.Settings.Open(settings.General)
+	still(tt)
+	item, ok := tt.AccessByRole(ui.RoleSwitch, i18n.In("en", "settings_notify_system"))
+	if !ok || item.Disabled || item.Offscreen {
+		t.Fatal("no notification switch")
+	}
+	tt.ClickAt(item.Bounds.Center())
+	tt.Frame()
+	if notifications == item.Checked || notifications != a.Settings.Notify[0] {
+		t.Fatal("the window did not receive the notification preference change")
+	}
+}
+
 // clickTree clicks the file tree's row labelled label, not a tab of the
 // same name.
 func clickTree(t *testing.T, tt *ui.Tester, label string) {

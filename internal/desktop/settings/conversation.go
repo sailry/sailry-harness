@@ -59,9 +59,9 @@ func conversation(c *ui.Context, m *Model) {
 	kit.Group(c, "messages", i18n.T(c, "settings_messages"), "", nil, func() {
 		kit.Card(c, func() {
 			kit.SegmentedRow(c, "display", i18n.T(c, "settings_message_display"), i18n.T(c, "settings_message_display_description"),
-				bind(&m.MessageDisplay), i18n.T(c, "message_display_detailed"), i18n.T(c, "message_display_compact"))
+				bind(&m.MessageDisplay, m.PreferenceChanged), i18n.T(c, "message_display_detailed"), i18n.T(c, "message_display_compact"))
 			kit.SegmentedRow(c, "send-mode", i18n.T(c, "settings_message_send_mode"), i18n.T(c, "settings_message_send_mode_description"),
-				bind(&m.MessageSendMode), i18n.T(c, "message_send_mode_tab"), i18n.T(c, "message_send_mode_enter"))
+				bind(&m.MessageSendMode, m.PreferenceChanged), i18n.T(c, "message_send_mode_tab"), i18n.T(c, "message_send_mode_enter"))
 		})
 	})
 }

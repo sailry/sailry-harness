@@ -23,11 +23,35 @@ var notifications = []string{"settings_notify_system", "settings_notify_approval
 // general is the language, the power and sidebar switches, the notifications
 // and the diagnostics.
 func general(c *ui.Context, m *Model) {
+	type controls struct {
+		language, toast int
+		notify          [4]bool
+		power           Stored[bool]
+		status          string
+	}
+	values := ui.NewMemo(func() controls {
+		m.observe()
+		return controls{m.Language, m.Toast, m.Notify, m.Power, m.ExecutionSettingsStatus}
+	})
+	ui.Dynamic(func() {
+		values.Get()
+		generalControls(c, m)
+	})
+	ui.Dynamic(func() { m.observe(); telemetry(c, m) })
+}
+
+func (m *Model) PreferenceChanged() {
+	if m.PreferencesChanged != nil {
+		m.PreferencesChanged()
+	}
+}
+
+func generalControls(c *ui.Context, m *Model) {
 	kit.Group(c, "general", "", "", nil, func() {
 		kit.Card(c, func() {
 			// The window takes the language in the frame that saves it, so
 			// the choice has no toast.
-			choose(c, "language", i18n.T(c, "settings_language"), "", &m.Language, labels(c, Languages), 192)
+			choose(c, "language", i18n.T(c, "settings_language"), "", &m.Language, labels(c, Languages), 192, m.PreferenceChanged)
 			power := i18n.T(c, "power_prevent_sleep")
 			if m.ExecutionSettingsStatus != "" {
 				kit.Row(c, "power", power, i18n.T(c, m.ExecutionSettingsStatus), nil)
@@ -45,16 +69,15 @@ func general(c *ui.Context, m *Model) {
 	kit.Group(c, "notifications", i18n.T(c, "settings_notifications"), "", nil, func() {
 		kit.Card(c, func() {
 			for i, key := range notifications {
-				kit.SwitchRow(c, key, i18n.T(c, key), i18n.T(c, key+"_description"), bind(&m.Notify[i]))
+				kit.SwitchRow(c, key, i18n.T(c, key), i18n.T(c, key+"_description"), bind(&m.Notify[i], m.PreferenceChanged))
 			}
 			var seconds []string
 			for _, s := range ToastSeconds {
 				seconds = append(seconds, i18n.T(c, "settings_seconds", "count", s))
 			}
-			choose(c, "toast", i18n.T(c, "settings_toast_duration"), i18n.T(c, "settings_toast_description"), &m.Toast, seconds, 128)
+			choose(c, "toast", i18n.T(c, "settings_toast_duration"), i18n.T(c, "settings_toast_description"), &m.Toast, seconds, 128, m.PreferenceChanged)
 		})
 	})
-	telemetry(c, m)
 }
 
 // telemetry is what diagnostics send, the identity reset and sending
@@ -127,8 +150,10 @@ func labels(c *ui.Context, keys []string) []string {
 	return out
 }
 
-func choose(c *ui.Context, key any, title, description string, chosen *int, options []string, width float32) {
-	kit.Row(c, key, title, description, func() { Pick(c, key, title, chosen, options, false).Style(style.Width(width), style.MinWidth(0)) })
+func choose(c *ui.Context, key any, title, description string, chosen *int, options []string, width float32, changed func()) {
+	kit.Row(c, key, title, description, func() {
+		Pick(c, key, title, chosen, options, false).OnChange(changed).Style(style.Width(width), style.MinWidth(0))
+	})
 }
 
 // Pick builds an indexed select for a settings page. OnChange runs after the index is updated.

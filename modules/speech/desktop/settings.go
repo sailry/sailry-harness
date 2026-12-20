@@ -37,7 +37,7 @@ func dictation(c *ui.Context, state *settings.State) {
 			mics := append([]string{i18n.T(c, "dictation_microphone_default")}, m.Microphones...)
 			micTitle := i18n.T(c, "dictation_microphone_label")
 			kit.WideRow(c, "microphone", micTitle, "", func() {
-				settings.Pick(c, "select", micTitle, &m.Microphone, mics, false).Style(style.Width(style.Fill), style.MinWidth(0))
+				settings.Pick(c, "select", micTitle, &m.Microphone, mics, false).OnChange(m.PreferenceChanged).Style(style.Width(style.Fill), style.MinWidth(0))
 			})
 			if !features.Speech {
 				return
@@ -45,7 +45,7 @@ func dictation(c *ui.Context, state *settings.State) {
 			title := i18n.T(c, "dictation_language")
 			kit.WideRow(c, "language", title, "", func() {
 				languages := []string{i18n.T(c, "dictation_language_auto"), i18n.T(c, "dictation_language_chinese"), i18n.T(c, "dictation_language_english")}
-				settings.Pick(c, "select", title, &m.SpeechLanguage, languages, false).Style(style.Width(style.Fill), style.MinWidth(0))
+				settings.Pick(c, "select", title, &m.SpeechLanguage, languages, false).OnChange(m.PreferenceChanged).Style(style.Width(style.Fill), style.MinWidth(0))
 			})
 		})
 	})

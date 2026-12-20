@@ -292,7 +292,7 @@ func updateRows(c *ui.Context, m *Model) {
 		kit.Card(c, func() {
 			kit.Row(c, "channel", i18n.T(c, "updates_channel"), "", func() {
 				Pick(c, "channel", i18n.T(c, "updates_channel"), &m.Channel,
-					labels(c, []string{"updates_channel_stable", "updates_channel_experience"}), u.Locked()).Style(style.Width(192))
+					labels(c, []string{"updates_channel_stable", "updates_channel_experience"}), u.Locked()).OnChange(m.PreferenceChanged).Style(style.Width(192))
 			})
 			if live != nil && len(live.MirrorHosts) > 0 {
 				u.mirrorPicker(c, live.MirrorHosts)

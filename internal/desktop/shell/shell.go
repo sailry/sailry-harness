@@ -373,6 +373,8 @@ func newApp(d *viewmodel.Data, selected string, st *settings.State) *App {
 		drafts: map[string]*composer.State{}, unpinned: map[string]bool{}, Host: "local",
 		Welcome: onboarding.Guide{Seen: true},
 	}
+	st.SectionChanged = a.Notify
+	st.PreferencesChanged = a.Notify
 	st.Keys.SetPanelShortcuts(a.panelShortcuts)
 	a.Panel.ShortcutBinding = a.panelShortcutBinding
 	st.ConnectionActions = &settings.ConnectionActions{Inspect: func(device viewmodel.Device) { a.OpenHost(device.ID) }}

@@ -73,6 +73,7 @@ type State struct {
 	floating       *ui.Signal[*FloatingEditor]
 	HideMicrophone bool
 	Section        Section
+	SectionChanged func() // Ask the window to switch its live page bindings.
 	Query          string // the providers' search
 	// Details is the extension details page shown in the right column, nil for
 	// none.
@@ -143,10 +144,14 @@ func (s *State) Open(sec Section) {
 	if s.Model != nil {
 		s.Keys.Cancel()
 	}
+	changed := s.Section != sec
 	s.Section, s.Details = sec, nil
 	s.Refresh()
 	if editor := s.Floating; editor != nil && !editor.Current() {
 		s.CloseFloatingEditor()
+	}
+	if changed && s.SectionChanged != nil {
+		s.SectionChanged()
 	}
 }
 
@@ -221,7 +226,7 @@ func renderPage(c *ui.Context, s *State, section Section, native *NativePage, pl
 func builtInPage(c *ui.Context, s *State, section Section, look Look) {
 	switch section {
 	case General:
-		ui.Dynamic(func() { s.observe(); general(c, s.Model) })
+		general(c, s.Model)
 	case Appearance:
 		look.Live, look.Busy = s.Live, s.Busy[BusyThemes]
 		look.Actions = s.AppearanceActions

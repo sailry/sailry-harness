@@ -174,10 +174,11 @@ type Model struct {
 	// PermissionActions are the live permissions page's; the preview has none.
 	PermissionActions *PermissionActions
 	// General.
-	Language          int // of Languages
-	HideHosts         bool
-	HideDeviceMetrics bool
-	SidebarMetrics    bool
+	PreferencesChanged func() // Wake the window to persist a local preference.
+	Language           int    // of Languages
+	HideHosts          bool
+	HideDeviceMetrics  bool
+	SidebarMetrics     bool
 	// Memory is this Desktop's memory by class, projected by the live
 	// runtime while Experimental shows; nil hides its map.
 	Memory []kit.TreemapGroup

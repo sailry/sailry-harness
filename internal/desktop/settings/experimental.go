@@ -13,7 +13,7 @@ func experimental(c *ui.Context, m *Model) {
 	if !m.HideHosts && !m.HideDeviceMetrics {
 		kit.Group(c, "experimental", "", "", nil, func() {
 			kit.Card(c, func() {
-				kit.SwitchRow(c, "metrics", i18n.T(c, "settings_sidebar_metrics"), "", bind(&m.SidebarMetrics))
+				kit.SwitchRow(c, "metrics", i18n.T(c, "settings_sidebar_metrics"), "", bind(&m.SidebarMetrics, m.PreferenceChanged))
 			})
 		})
 	}
