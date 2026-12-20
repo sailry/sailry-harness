@@ -41,7 +41,9 @@ func Page() settings.NativePage {
 		Render: func(c *ui.Context, state *settings.State) {
 			m := state.Model
 			kit.Group(c, "python", i18n.T(c, "runtime_python"), "", nil, func() {
-				ui.DynamicOn(func() string { updates.Get(); return m.PythonStatus }, func(status string) {
+				pythonStatus := ui.NewMemo(func() string { updates.Get(); return m.PythonStatus })
+				ui.Dynamic(func() {
+					status := pythonStatus.Get()
 					if status != "" {
 						kit.Result(c, kit.ResultProps{Title: i18n.T(c, status), Card: true})
 						return
@@ -50,13 +52,14 @@ func Page() settings.NativePage {
 						kit.LeadTagRow(c, "version", nil, i18n.T(c, "runtime_python_version"), []string{i18n.T(c, "runtime_python_bundled")}, "", func() {
 							ui.Text(func() string { updates.Get(); return m.PythonVersion }).Style(style.FontSize(kit.RowFont))
 						})
-						options := ui.NewSignalFunc([]string(nil), slices.Equal[[]string])
-						preparing := ui.NewSignalFunc([]settings.PythonPreparation(nil), slices.Equal[[]settings.PythonPreparation])
-						ui.Effect(func() {
+						options := ui.NewMemoFunc(func() []string {
 							updates.Get()
-							options.Set(slices.Clone(m.Indexes))
-							preparing.Set(slices.Clone(m.PythonPreparing))
-						})
+							return slices.Clone(m.Indexes)
+						}, slices.Equal[[]string])
+						preparing := ui.NewMemoFunc(func() []settings.PythonPreparation {
+							updates.Get()
+							return slices.Clone(m.PythonPreparing)
+						}, slices.Equal[[]settings.PythonPreparation])
 						ui.Dynamic(func() {
 							labels := slices.Clone(options.Get())
 							if len(labels) == 0 {
@@ -91,7 +94,9 @@ func pythonIndex(c *ui.Context, m *settings.Model, options []string, updates *ui
 		index   int
 		pending bool
 	}
-	ui.DynamicOn(func() choice { updates.Get(); return choice{py.Draft.Index, py.Pending} }, func(current choice) {
+	selection := ui.NewMemo(func() choice { updates.Get(); return choice{py.Draft.Index, py.Pending} })
+	ui.Dynamic(func() {
+		current := selection.Get()
 		title := i18n.T(c, "runtime_python_index")
 		kit.WideRow(c, "index", title, "", func() {
 			settings.Pick(c, "select", title, &py.Draft.Index, options, current.pending).Style(style.Width(style.Fill), style.MinWidth(0)).OnChange(func() {
@@ -108,7 +113,7 @@ func pythonIndex(c *ui.Context, m *settings.Model, options []string, updates *ui
 		label := i18n.T(c, "runtime_python_custom_url")
 		kit.WideRow(c, "custom", label, "", func() {
 			url := ui.NewSignal(py.Draft.Custom)
-			ui.Effect(func() { updates.Get(); url.Set(py.Draft.Custom) })
+			ui.Watch(func() string { updates.Get(); return py.Draft.Custom }, func(value, _ string) { url.Set(value) })
 			ui.TextInput(url).OnChange(func() { py.Draft.Custom = url.Peek() }).OnSubmit(save).Key("input").Label(label).Placeholder("https://").Disabled(current.pending).Style(style.Width(style.Fill))
 		})
 	})

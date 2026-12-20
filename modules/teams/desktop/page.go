@@ -529,7 +529,7 @@ func (m *page) roster(c *ui.Context, rows func()) {
 	el := ui.Column().Key("roster").Style(style.Width(style.Fill))
 	el.Children(func() {
 		if m.grid[m.tab] {
-			ui.DynamicOn(func() float32 { return kit.CatalogWidth(c, el) }, func(width float32) { kit.CatalogGrid(c, width, rows) })
+			ui.Dynamic(func() { kit.CatalogGrid(c, kit.CatalogWidth(c, el), rows) })
 		} else {
 			kit.Card(c, rows)
 		}
@@ -936,14 +936,10 @@ func teamDialog(c *ui.Context, m *page) {
 					kit.MenuButton(c, menuID, func(b ui.Element) {
 						p := theme.Of(c)
 						disabled := len(candidateRoles) == 0
-						open := kit.MenuOpen(c, menuID)
+						open := func() bool { return kit.MenuOpen(c, menuID) }
 						b.Label(t("team_group_lead")).Style(style.Width(style.Fill), style.Height(32), style.PaddingX(10), style.Gap(8), style.Radius(p.Radius), style.BorderWidth(1), style.BorderColor(p.Input), style.Background(p.Surface), style.Align(style.Center)).Disabled(disabled)
 						if !disabled {
 							b.Style(style.When(open, style.Background(p.Hover)), style.Hover(style.Background(p.Hover)), style.Pressed(style.Background(p.Hover)))
-						}
-						chevron := icons.ChevronDown
-						if open {
-							chevron = icons.ChevronUp
 						}
 						b.Children(func() {
 							if leadRole != nil {
@@ -952,7 +948,13 @@ func teamDialog(c *ui.Context, m *page) {
 							} else {
 								ui.Text(t("team_group_lead_none")).Style(style.FontSize(kit.RowFont), style.TextColor(p.MutedForeground), style.SingleLine(true), style.Ellipsis("…"), style.Grow(1), style.MinWidth(0))
 							}
-							ui.Icon(chevron).Style(style.FontSize(14), style.Shrink(0), style.TextColor(p.MutedForeground))
+							ui.Dynamic(func() {
+								chevron := icons.ChevronDown
+								if open() {
+									chevron = icons.ChevronUp
+								}
+								ui.Icon(chevron).Style(style.FontSize(14), style.Shrink(0), style.TextColor(p.MutedForeground))
+							})
 						})
 					}, func(menu *kit.Menu) {
 						if menu.Item(t("team_group_lead_none")).Checked(e.team.GroupLead == "").Chosen() {

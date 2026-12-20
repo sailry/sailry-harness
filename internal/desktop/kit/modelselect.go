@@ -24,11 +24,8 @@ func ModelSelectBound(c *ui.Context, read func() ModelSelectProps) ui.Element {
 	b := selectFrame(c, ui.ButtonBase().HasPopup(ui.PopupListBox).Expanded(open))
 	b.Label(func() string { return read().Label }).Disabled(func() bool { return read().Disabled })
 	b.Style(s.When(func() bool { return read().ReadOnly }, s.Cursor(s.CursorDefault)))
-	ui.Watch(func() bool { o := read(); return o.Disabled || o.ReadOnly }, func(off, _ bool) {
-		if off {
-			open.Set(false)
-		}
-	})
+	// The click handler checks availability before opening, and the mounted
+	// popover follows it while open. Snapshot props have nothing to watch.
 	var picker ModelPickerState
 	b.Children(func() {
 		ui.Dynamic(func() {

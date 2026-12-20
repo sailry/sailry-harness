@@ -417,7 +417,7 @@ func TestGroupEditorRendersInlineMemberModelPickersWithoutExpandOrLabel(t *testi
 	tt := ui.NewTesterWith(func() {
 		c := ui.Current()
 		i18n.Bind(c, testCatalog)
-		teamDialog(c, m)
+		m.dialogs(c)
 	}, 1100, 900, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
 	t.Cleanup(tt.Close)
 	tt.SetLocale("zh-CN")
@@ -444,6 +444,9 @@ func TestGroupEditorRendersInlineMemberModelPickersWithoutExpandOrLabel(t *testi
 	membersIdx := slices.Index(tt.Texts(), testCatalog.In("zh-CN", "team_members"))
 	if leadIdx < 0 || membersIdx < 0 || leadIdx >= membersIdx {
 		t.Fatalf("expected group lead field (%d) above members (%d) in %q", leadIdx, membersIdx, tt.Texts())
+	}
+	if len(tt.Untracked())+len(tt.OwnedWrites())+len(tt.StoreWrites())+len(tt.StaticEffects()) != 0 {
+		t.Fatalf("reads=%v writes=%v store=%v static=%v", tt.Untracked(), tt.OwnedWrites(), tt.StoreWrites(), tt.StaticEffects())
 	}
 }
 

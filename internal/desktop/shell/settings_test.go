@@ -76,6 +76,7 @@ func TestSettingsSectionsOpen(t *testing.T) {
 					t.Errorf("%s %v: %s has %d Media models entries and %d media selects, want 1 and %d", lang, mode, it.Section, entries, follows, want)
 				}
 			}
+			checkShellSignals(t, tt)
 		}
 	}
 }

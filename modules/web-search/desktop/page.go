@@ -192,44 +192,47 @@ func renderDrivers(c *ui.Context, s *settings.State, st *pageState) {
 			}, func(driver settings.SearchDriver, handle func()) {
 				ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(8)).Children(func() {
 					handle()
-					detail, tags := driverDetail(c, m, driver)
-					kit.LeadTagRow(c, driver.ID, func() { driverLeadIcon(c, driver.ID) },
-						t("search_driver_"+driver.ID), tags, detail,
-						func() {
-							enabled := driver.Enabled
-							value := ui.NewSignal(enabled)
-							ui.Switch(value, "").Key("enabled").Label(t("search_driver_" + driver.ID)).Disabled(locked)
-							ui.Watch(value.Get, func(next, _ bool) {
-								if enabled == next {
-									return
-								}
-								enabled = next
-								for i := range m.Drivers {
-									if m.Drivers[i].ID == driver.ID {
-										m.Drivers[i].Enabled = enabled
-										break
+					ui.Dynamic(func() {
+						detail, tags := driverDetail(c, m, driver)
+						kit.LeadTagRow(c, driver.ID, func() { driverLeadIcon(c, driver.ID) },
+							t("search_driver_"+driver.ID), tags, detail,
+							func() {
+								enabled := driver.Enabled
+								value := ui.NewSignal(enabled)
+								ui.Switch(value, "").Key("enabled").Label(t("search_driver_" + driver.ID)).Disabled(locked)
+								ui.Watch(value.Get, func(next, _ bool) {
+									if enabled == next {
+										return
 									}
-								}
-								if s.Live && act != nil && act.SetEnabled != nil {
-									act.SetEnabled(driver.ID, enabled)
-								}
-							})
-							kit.MenuButton(c, "search-more-"+driver.ID, func(b ui.Element) {
-								kit.IconLook(c, b.Disabled(locked), icons.EllipsisVertical, t("search_more"), "", 28, kit.MenuOpen(c, "search-more-"+driver.ID))
-							}, func(menu *kit.Menu) {
-								if menu.Item(t("settings_edit")).Icon(icons.Settings2).Chosen() {
-									openEditor(st, m, driver)
-									s.Refresh()
-								}
-								if menu.Item(t("search_test")).Icon(icons.Play).Chosen() {
-									if s.Live && act != nil && act.Test != nil {
-										act.Test(driver.ID)
-									} else {
-										kit.Message(c, t("preview_notice"))
+									enabled = next
+									for i := range m.Drivers {
+										if m.Drivers[i].ID == driver.ID {
+											m.Drivers[i].Enabled = enabled
+											break
+										}
 									}
-								}
-							}, kit.MenuOptions{At: style.AnchorBottomEnd, Self: style.AnchorTopEnd})
-						}).Style(style.Grow(1), style.Shrink(1), style.MinWidth(0))
+									if s.Live && act != nil && act.SetEnabled != nil {
+										act.SetEnabled(driver.ID, enabled)
+									}
+								})
+								kit.MenuButton(c, "search-more-"+driver.ID, func(b ui.Element) {
+									kit.IconLook(c, b.Disabled(locked), icons.EllipsisVertical, t("search_more"), "", 28, false)
+									kit.MenuGhostLook(c, b, "search-more-"+driver.ID)
+								}, func(menu *kit.Menu) {
+									if menu.Item(t("settings_edit")).Icon(icons.Settings2).Chosen() {
+										openEditor(st, m, driver)
+										s.Refresh()
+									}
+									if menu.Item(t("search_test")).Icon(icons.Play).Chosen() {
+										if s.Live && act != nil && act.Test != nil {
+											act.Test(driver.ID)
+										} else {
+											kit.Message(c, t("preview_notice"))
+										}
+									}
+								}, kit.MenuOptions{At: style.AnchorBottomEnd, Self: style.AnchorTopEnd})
+							}).Style(style.Grow(1), style.Shrink(1), style.MinWidth(0))
+					})
 				})
 			})
 		})

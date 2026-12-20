@@ -77,10 +77,12 @@ func shortcuts(c *ui.Context, k *Keys) {
 							chord, effective Chord
 							reserved         bool
 						}
-						ui.DynamicOn(func() keyState {
+						key := ui.NewMemo(func() keyState {
 							k.changed.Get()
 							return keyState{k.Active == s.ID, k.Chord(s), k.Effective(s), k.Reserved(s)}
-						}, func(state keyState) {
+						})
+						ui.Dynamic(func() {
+							state := key.Get()
 							description := ""
 							if !state.active && (state.reserved || panelShortcut(s.ID) && state.chord.Key != 0 && state.effective.Key == 0) {
 								description = i18n.T(c, "shortcut_reserved")

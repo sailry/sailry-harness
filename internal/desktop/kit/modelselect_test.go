@@ -63,6 +63,40 @@ func modelSelectTester(t *testing.T, props *ModelSelectProps, mode theme.Mode, s
 	return tt, state.Notify
 }
 
+func TestModelSelectSnapshotAndBoundAvailability(t *testing.T) {
+	for _, bound := range []bool{false, true} {
+		disabled := ui.NewSignal(false)
+		tt := uitest.New(func(c *ui.Context) {
+			theme.Apply(c, "", theme.Light)
+			o := ModelSelectProps{Label: "Model", Models: modelSelectFixture()}
+			if !bound {
+				ModelSelect(c, o)
+				return
+			}
+			ModelSelectBound(c, func() ModelSelectProps { o.Disabled = disabled.Get(); return o })
+		}, 640, 520, 1, "en", uitest.Quiet)
+		t.Cleanup(tt.Close)
+		tt.Frame()
+		if err := tt.Click("Model"); err != nil {
+			t.Fatal(err)
+		}
+		tt.Frame()
+		if !tt.HasText("GPT-5.5") {
+			t.Fatalf("bound=%t: missing model choices: %q", bound, tt.Texts())
+		}
+		disabled.Set(true)
+		tt.Frame()
+		tt.Advance(time.Second)
+		tt.Frame()
+		if tt.HasText("GPT-5.5") == bound {
+			t.Fatalf("bound=%t: unexpected picker visibility after disabling the bound control", bound)
+		}
+		if len(tt.StaticEffects())+len(tt.Untracked())+len(tt.OwnedWrites())+len(tt.StoreWrites()) > 0 {
+			t.Errorf("bound=%t: static=%v reads=%v writes=%v store=%v", bound, tt.StaticEffects(), tt.Untracked(), tt.OwnedWrites(), tt.StoreWrites())
+		}
+	}
+}
+
 // The model select names models by their display names, groups them under
 // their providers, tells the chosen one by its fill, shows the efforts of a
 // model that has any beside the list, and reports what is chosen.

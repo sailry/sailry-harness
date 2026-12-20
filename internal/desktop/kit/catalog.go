@@ -200,28 +200,34 @@ func CatalogEditor(c *ui.Context, open *ui.Signal[bool], title, name string, mar
 			ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Shrink(0), s.Background(func() s.Color { return theme.Of(c).Separator() }))
 		}
 		rule()
-		ui.DynamicOn(func() bool { return secondary == nil || width() < 820 }, func(narrow bool) {
+		// DynamicOn tracks the layout breakpoint, not the contents of a pane.
+		panes := func(narrow bool) {
 			if narrow {
 				ui.ScrollView().Key("main").Style(s.Grow(1), s.Shrink(1), s.MinHeight(0), s.Width(s.Fill), s.Padding(20, 24), s.Gap(18)).Children(func() {
-					primary()
+					ui.Dynamic(primary)
 					if secondary != nil {
 						rule()
-						secondary()
+						ui.Dynamic(secondary)
 					}
 				})
 			} else {
 				ui.Row().Key("panes").Style(s.Reverse(true), s.Width(s.Fill), s.Grow(1), s.Shrink(1), s.MinHeight(0), s.Align(s.Stretch)).Children(func() {
-					ui.ScrollView().Key("primary").Style(s.Basis(0), s.Grow(5), s.MinWidth(0), s.Padding(22, 24), s.Gap(16)).Children(primary)
+					ui.ScrollView().Key("primary").Style(s.Basis(0), s.Grow(5), s.MinWidth(0), s.Padding(22, 24), s.Gap(16)).Children(func() { ui.Dynamic(primary) })
 					ui.Box().Style(s.Width(1), s.Shrink(0), s.Background(func() s.Color { return theme.Of(c).Separator() }))
-					ui.ScrollView().Key("secondary").Style(s.Basis(0), s.Grow(6), s.MinWidth(0), s.Padding(22, 24), s.Gap(16), s.Background(func() s.Color { return theme.Of(c).Muted.Alpha(.25) })).Children(secondary)
+					ui.ScrollView().Key("secondary").Style(s.Basis(0), s.Grow(6), s.MinWidth(0), s.Padding(22, 24), s.Gap(16), s.Background(func() s.Color { return theme.Of(c).Muted.Alpha(.25) })).Children(func() { ui.Dynamic(secondary) })
 				})
 			}
-		})
+		}
+		if secondary == nil {
+			panes(true)
+		} else {
+			ui.DynamicOn(func() bool { return width() < 820 }, panes)
+		}
 		if footer == nil {
 			return
 		}
 		rule()
-		ui.Column().Key("actions").Style(s.Width(s.Fill), s.Shrink(0), s.Padding(0, 24, 14, 24)).Children(footer)
+		ui.Column().Key("actions").Style(s.Width(s.Fill), s.Shrink(0), s.Padding(0, 24, 14, 24)).Children(func() { ui.Dynamic(footer) })
 	}, DialogOptions{Bleed: true})
 }
 
