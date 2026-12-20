@@ -43,7 +43,8 @@ func (p *TranscriptPosition) ScrollToEnd() {
 }
 
 type sessionMount struct {
-	stream *mountedStream
+	stream       *mountedStream
+	invalidation uint64
 	transcriptFrame
 	slot     string
 	revision *ui.Signal[uint64]
@@ -122,6 +123,7 @@ func (m *sessionMount) notify() {
 func (s *State) NotifySession(id string) {
 	for m := range s.mounts {
 		if m.id == id {
+			m.invalidation++
 			m.notify()
 		}
 	}
@@ -146,6 +148,7 @@ func (s *State) UpdateSlot(slot, id string, turns []Turn, sess *Session, actions
 		// A text-only append cannot rebind previously mounted callbacks.
 		if m.session != sess || !reflect.ValueOf(actions).Comparable() || m.actions != actions {
 			m.stream = nil
+			m.invalidation++
 		}
 		m.turns, m.session, m.actions = turns, sess, actions
 		if l := s.lists[slot]; l != nil && l.mount == m {
@@ -432,6 +435,7 @@ func (l *transcriptList) view() ui.Element {
 		type projection struct {
 			revision uint64
 			index    int
+			text     textProjection
 		}
 		position := ui.NewMemo(func() projection {
 			revision, i := m.revision.Get(), row.Index()
@@ -447,7 +451,10 @@ func (l *transcriptList) view() ui.Element {
 					}
 				}
 			}
-			return projection{revision, i}
+			if text, ok := m.completedText(i); ok {
+				return projection{index: i, text: text}
+			}
+			return projection{revision: revision, index: i}
 		})
 		// Follow row-local presentation (palette, language and message size)
 		// without remounting the list or subscribing it to streaming text.

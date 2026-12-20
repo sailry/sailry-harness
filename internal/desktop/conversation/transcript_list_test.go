@@ -400,6 +400,80 @@ type slotActions struct {
 
 func (a *slotActions) Edit(turn string) { a.edited = turn }
 
+type feedActions struct {
+	slotActions
+	generation uint64
+}
+
+func (a *feedActions) TranscriptGeneration() uint64 { return a.generation }
+
+func TestCompletedTextRetainsOnlyUnchangedRows(t *testing.T) {
+	const id = "feed"
+	s, sess := New(), &Session{}
+	a := &feedActions{generation: 1}
+	turns := []Turn{{ID: "turn", User: "question", Reply: Reply{Blocks: []Block{{Text: "first answer"}}}}}
+	tt := ui.NewTester(func() {
+		c := ui.Current()
+		theme.Apply(c, "", theme.Light)
+		View(c, s, id, turns, sess, a)
+	}, 720, 520)
+	defer tt.Close()
+	tt.Frame()
+	refresh := func(changed bool) {
+		t.Helper()
+		before := len(tt.Remakes())
+		s.UpdateSession(id, turns, sess, a)
+		tt.Frame()
+		remade := false
+		for _, r := range tt.Remakes()[before:] {
+			if strings.Contains(r.At, "transcript_list.go:") && r.Remade() {
+				remade = true
+			}
+		}
+		if remade != changed {
+			t.Fatalf("row rebuilt=%v, want %v: %v", remade, changed, tt.Remakes()[before:])
+		}
+	}
+	for range 8 {
+		refresh(false)
+	}
+	turns[0].Reply.Blocks[0].Text = "other answer"
+	refresh(true)
+	if !tt.HasText("other answer") || tt.HasText("first answer") {
+		t.Fatal("same-length reply edit lost")
+	}
+	turns[0].Controls.NoEdit = true
+	refresh(true)
+	turns[0].Controls.NoEdit = false
+	refresh(true)
+	sess.Connection = Offline
+	refresh(true)
+	sess.Connection = Connected
+	refresh(true)
+	a.generation++
+	refresh(true)
+	reading := false
+	s.ReaderActive = func(string) bool { return reading }
+	refresh(false)
+	reading = true
+	refresh(true)
+	refresh(false)
+	old := a
+	a = &feedActions{generation: old.generation}
+	refresh(true)
+	buttons := rowButtons(tt, i18n.In("en", "message_edit"))
+	if len(buttons) == 0 {
+		t.Fatal("missing edit button")
+	}
+	tt.ClickAt(buttons[0].Bounds.Center())
+	if old.edited != "" || a.edited != "turn" {
+		t.Fatal("retained the previous action target")
+	}
+	s.OpenSearch(id)
+	tt.Frame()
+	refresh(true)
+}
+
 func TestUpdateSlotIsolatesSameSessionProjections(t *testing.T) {
 	const id, panel = "shared", "docked/panel/shared"
 	s := New()

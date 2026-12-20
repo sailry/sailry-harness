@@ -117,14 +117,26 @@ func (r *Runtime) wakeSessionAfter(c *ui.Context, id string, delay time.Duration
 	r.localRuntime().App.WakeSessionAfter(c, id, delay)
 }
 
+// TranscriptGeneration identifies immutable feed content in the ordinary
+// conversation. Local controls and presentation still vary within a generation.
+func (x *conversationActions) TranscriptGeneration() uint64 {
+	p := x.r.conversationPresentations[x.cv]
+	if x.mounted != nil || x.mountedDraft != nil || p.preview || p.offline || p.overlay != nil {
+		return 0
+	}
+	return p.generation
+}
+
 // RebindConversation updates the editor's action target after a Node snapshot.
 // Never redirect a pending operation to a different conversation.
-func (x *conversationActions) RebindConversation(value shell.ConversationActions) {
+func (x *conversationActions) RebindConversation(value shell.ConversationActions) bool {
 	next, ok := value.(*conversationActions)
 	if !ok || next == x || x.cv.ID != next.cv.ID || next.comp != x.comp {
-		return
+		return false
 	}
+	sameRuntime := x.r == next.r
 	x.r, x.cv, x.c = next.r, next.cv, next.c
 	x.resourceSource = next.resourceSource
 	x.canSend, x.hideModeControls = next.canSend, next.hideModeControls
+	return sameRuntime
 }

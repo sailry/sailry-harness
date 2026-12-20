@@ -176,7 +176,9 @@ func (a *App) WakeSessionAfter(c *ui.Context, id string, delay time.Duration) {
 
 // Live actions captured by the editor must follow replaced Node snapshots.
 // This preserves their concrete type and optional action interfaces.
-type actionBinding interface{ RebindConversation(ConversationActions) }
+type actionBinding interface {
+	RebindConversation(ConversationActions) bool
+}
 
 func (a *App) conversation(c *ui.Context, cv *preview.Conversation, focus ui.Element) {
 	id, node := cv.ID, cv.Node
@@ -215,7 +217,11 @@ func (a *App) conversation(c *ui.Context, cv *preview.Conversation, focus ui.Ele
 			ctx, act = next, actions
 		} else {
 			if b, ok := act.(actionBinding); ok {
-				b.RebindConversation(actions)
+				// Reuse the editor's controller only after a successful rebind.
+				// Active streams keep their existing update path.
+				if b.RebindConversation(actions) && !cv.Running() {
+					actions = act
+				}
 			} else if x, ok := act.(*actionsPreview); ok {
 				x.cv = cv
 			}
