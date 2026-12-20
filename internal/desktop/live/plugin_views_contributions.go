@@ -137,7 +137,7 @@ func rootPluginRegistryCurrent(root *Runtime, owner *pluginContributionOwner) bo
 	if conversation == nil {
 		return false
 	}
-	composer := root.App.Composer(conversation.ID)
+	composer := root.App.ComposerOn(conversation.Node, conversation.ID)
 	current := root.conversationRuntime(conversation, composer)
 	return current == owner.owner &&
 		pluginScopeIdentity(current.controller.Target(), composerPluginScope(current, conversation, composer)) ==
@@ -170,7 +170,7 @@ func (r *Runtime) syncPluginRegistry(view *ui.Context, owner *pluginContribution
 			}
 		} else if owner.draft != "" {
 			if conversation := root.pluginComposerView(owner.draft); conversation != nil {
-				composer := root.App.Composer(conversation.ID)
+				composer := root.App.ComposerOn(conversation.Node, conversation.ID)
 				if config, exists := owner.owner.composerBases[composer]; exists {
 					assistant = config.Assistant
 				}

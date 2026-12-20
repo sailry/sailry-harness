@@ -182,7 +182,7 @@ type actionBinding interface {
 
 func (a *App) conversation(c *ui.Context, cv *preview.Conversation, focus ui.Element) {
 	id, node := cv.ID, cv.Node
-	comp := a.Composer(id)
+	comp := a.ComposerOn(node, id)
 	var ctx *composer.Context
 	var act ConversationActions
 	var stats *conversation.ContextStats
@@ -205,7 +205,7 @@ func (a *App) conversation(c *ui.Context, cv *preview.Conversation, focus ui.Ele
 	project := func(feedOnly bool) {
 		if ctx != nil {
 			next := a.paneSession(session(id))
-			if next == nil || next.Node != node || a.DraftComposer(id) != comp {
+			if next == nil || next.Node != node || a.DraftComposerOn(node, id) != comp {
 				return
 			}
 			cv = next

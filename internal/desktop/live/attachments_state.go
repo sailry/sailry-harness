@@ -236,7 +236,7 @@ func (r *Runtime) attachEntries(x *conversationActions, paths []string) {
 	r.async(func() {
 		cards, err := collectEntries(r.ctx, paths, capacity)
 		r.enqueue(func(c *ui.Context) {
-			if r.ctx.Err() != nil || r.App.DraftComposer(id) != comp || x.readonly() || x.attachmentsLocked() ||
+			if r.ctx.Err() != nil || r.App.DraftComposerOn(x.cv.Node, id) != comp || x.readonly() || x.attachmentsLocked() ||
 				comp.Project != project || comp.Worktree != tree {
 				return
 			}

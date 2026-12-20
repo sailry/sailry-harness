@@ -48,7 +48,7 @@ func (p *workspaceProject) runWorkspaceAction(c *ui.Context, id, target, seconda
 	if root.shownResourceWorkspace() == p {
 		action(c, p.workflowResourceWorkspace(), target, secondary)
 	} else if cv := r.App.SelectedConversation(); cv != nil && r.selectedWorkspace() == p {
-		comp := r.App.Composer(cv.ID)
+		comp := r.App.ComposerOn(cv.Node, cv.ID)
 		focused := r.App.FocusedConversation()
 		if r.conversationRuntime(cv, comp) != r || focused != "" && focused != cv.ID {
 			return
@@ -83,7 +83,7 @@ func (r *Runtime) workflowDraft(project *viewmodel.Project) (shell.WorkflowConve
 	if cv == nil {
 		return shell.WorkflowConversation{}, false
 	}
-	comp := r.App.Composer(cv.ID)
+	comp := r.App.ComposerOn(cv.Node, cv.ID)
 	comp.Project = project.ID
 	return owner.workflowConversation(cv, comp), true
 }
@@ -111,7 +111,7 @@ func (r *Runtime) workflowConversation(cv *viewmodel.Conversation, comp *compose
 			}
 			r.App.ShowConversationTab(cv.ID, panel.Tab{Kind: panel.Changes, ID: ":changes"})
 			if comp == nil {
-				comp = r.App.Composer(cv.ID)
+				comp = r.App.ComposerOn(cv.Node, cv.ID)
 			}
 			return p.workflowConversationWorkspace(cv.ID, comp), true
 		},

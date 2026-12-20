@@ -99,7 +99,7 @@ func (r *Runtime) projectChild(c *ui.Context, id string) (out childProjection) {
 		root.teams.childScopes.tabs[key] = scope
 	}
 	cv := r.childConversationView(session.ID, liveChildTitle(page, scope.target, c.Locale()))
-	comp := r.App.Composer(id)
+	comp := r.App.ComposerOn(cv.Node, id)
 	ctx, actions := r.conversation(c, cv, comp)
 	ctx.Readonly = true
 	resourceSource := r.bindChildResources(&scope, cv)

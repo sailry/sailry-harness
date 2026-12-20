@@ -499,6 +499,9 @@ func (r *Runtime) releaseDraftComposer(id string) {
 
 func (r *Runtime) releaseComposerMetadata(id string, comp *composer.State) {
 	release := func(owner *Runtime) {
+		if comp != nil && comp.Host != "" && !strings.HasPrefix(id, "draft/") && owner.controller != nil && owner.controller.Target().String() != comp.Host {
+			return
+		}
 		delete(owner.composerCatalogs, id)
 		delete(owner.composerInitialized, id)
 		delete(owner.composerObserved, id)

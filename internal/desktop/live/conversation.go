@@ -23,6 +23,44 @@ import (
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
+// bindReplyBlocks captures the presenting runtime and session, not the
+// window's currently selected conversation. History uses the read-only
+// registration; a dock can override this with its own stricter sender.
+func (r *Runtime) bindReplyBlocks(cv *viewmodel.Conversation, id protocol.SessionID) {
+	cv.Session.MarkdownBlocks = r.replyBlocks(cv, id, nil)
+}
+
+func (r *Runtime) replyBlocks(cv *viewmodel.Conversation, id protocol.SessionID, mount *windowDockedConversation) map[string]func(*ui.Context, string, string) bool {
+	blocks := r.App.ReplyBlocks()
+	if len(blocks) == 0 || id == (protocol.SessionID{}) || cv.Session.ReadOnly {
+		return nil
+	}
+	node := r.controller.Target()
+	if node == (protocol.NodeID{}) || cv.Node != node.String() {
+		return nil
+	}
+	h := &windowViewHost{runtime: r.localRuntime()}
+	bound := make(map[string]func(*ui.Context, string, string) bool, len(blocks))
+	for lang, render := range blocks {
+		bound[lang] = func(c *ui.Context, session, code string) bool {
+			if session != id.String() {
+				return false
+			}
+			return render(c, code, func(text string, settled func(bool)) bool {
+				if cv.Session.ReadOnly || cv.ID != session || cv.Node != node.String() || r.controller.Target() != node {
+					return false
+				}
+				req := viewapi.SendMessageRequest{Text: text, OnSettled: settled}
+				if mount != nil {
+					return mount.sendMessage(h, id, req)
+				}
+				return h.sendMessage(node, id, req)
+			})
+		}
+	}
+	return bound
+}
+
 func (r *Runtime) SetReadAloud(f func(string, string, string)) {
 	r.readAloud = f
 	for _, bound := range r.bindings {
@@ -99,10 +137,18 @@ func (r *Runtime) session(id string) (protocol.Session, bool) {
 }
 
 func (r *Runtime) conversation(c *ui.Context, cv *viewmodel.Conversation, comp *composer.State) (*composer.Context, shell.ConversationActions) {
-	return r.scopedConversation(c, cv, comp, nil, protocol.RoleID{}, false, false, false)
+	return r.scopedConversation(c, cv, comp, nil, nil)
 }
 
-func (r *Runtime) scopedConversation(c *ui.Context, cv *viewmodel.Conversation, comp *composer.State, draft *viewapi.ConversationDraft, fixedRole protocol.RoleID, projectMentions, hideModeControls, hideModelControls bool) (*composer.Context, shell.ConversationActions) {
+func (r *Runtime) scopedConversation(c *ui.Context, cv *viewmodel.Conversation, comp *composer.State, draft *viewapi.ConversationDraft, mount *windowDockedConversation) (*composer.Context, shell.ConversationActions) {
+	var fixedRole protocol.RoleID
+	var projectMentions, hideModeControls, hideModelControls bool
+	if mount != nil {
+		projectMentions, hideModeControls, hideModelControls = mount.spec.ProjectMentions, mount.spec.HideModeControls, mount.spec.HideModelControls
+		if mount.spec.Draft != nil {
+			fixedRole = mount.spec.Draft.Role
+		}
+	}
 	if root := r.localRuntime(); unsentDraft(cv) && root.draftsShown != nil {
 		root.draftsShown[cv.ID] = true
 		root.trackSession(cv.ID, cv)
@@ -113,7 +159,7 @@ func (r *Runtime) scopedConversation(c *ui.Context, cv *viewmodel.Conversation, 
 		return &composer.Context{Readonly: !unsentDraft(cv), SendBlocked: true, LocationLocked: r.draftSubmitted(cv), Interactions: cv.Waiting, Queue: cv.Queue, Projects: r.composerProjects(), Hosts: r.composerHosts(c)},
 			&conversationActions{r: r, c: c, cv: cv, comp: comp}
 	} else if owner != r {
-		return owner.conversation(c, cv, comp)
+		return owner.scopedConversation(c, cv, comp, draft, mount)
 	}
 	if unsentDraft(cv) {
 		// Drafts have no conversation observation to clear an old Host's
@@ -170,6 +216,7 @@ func (r *Runtime) scopedConversation(c *ui.Context, cv *viewmodel.Conversation, 
 		r.requestUpdate(c)
 	}
 	r.projectControls(c, cv, comp)
+	r.bindReplyBlocks(cv, id)
 	if cv.Session.Diagnostic != nil {
 		cv.Session.Diagnostic.Title = i18n.T(c, cv.Session.Diagnostic.Title)
 	}
@@ -192,27 +239,19 @@ func (r *Runtime) scopedConversation(c *ui.Context, cv *viewmodel.Conversation, 
 	}
 	session, hasSession := r.session(cv.ID)
 	clampMode := hideModeControls || (hasSession && isDiscussionOnlySession(session))
-	overridePerm, hasOverridePerm := r.composerPermissionOverride(comp)
-	if clampMode {
-		comp.Mode = composer.Code
-		if hasOverridePerm {
-			comp.Permission = overridePerm
-		} else {
-			comp.Permission = composer.AskFirst
-		}
+	// A mount owns its send policy, not the shared session editor. Merely
+	// rendering another view must not change or auto-save its permissions.
+	clampEditor := clampMode && (mount == nil || !hasSession)
+	if clampEditor {
+		comp.Mode, comp.Permission = composer.Code, mount.discussionPermission()
 	}
 	if hasSession && session.Revision != r.composerRevisions[cv.ID] && !r.composerSaving[cv.ID] {
-		if key := r.effectiveComposerKey(comp, session, hasSession, clampMode); key == r.composerObserved[cv.ID] {
+		if key := r.effectiveComposerKey(comp, session, hasSession, clampEditor); key == r.composerObserved[cv.ID] {
 			r.applyComposer(comp, session.Config)
-			if clampMode {
-				comp.Mode = composer.Code
-				if hasOverridePerm {
-					comp.Permission = overridePerm
-				} else {
-					comp.Permission = composer.AskFirst
-				}
+			if clampEditor {
+				comp.Mode, comp.Permission = composer.Code, mount.discussionPermission()
 			}
-			r.composerObserved[cv.ID] = r.effectiveComposerKey(comp, session, hasSession, clampMode)
+			r.composerObserved[cv.ID] = r.effectiveComposerKey(comp, session, hasSession, clampEditor)
 			delete(r.composerObservedConfig, cv.ID)
 		}
 		r.composerRevisions[cv.ID] = session.Revision
@@ -383,7 +422,10 @@ func (r *Runtime) scopedConversation(c *ui.Context, cv *viewmodel.Conversation, 
 			}
 		}
 	}
-	if err == nil && !ctx.Readonly && !teamUnsettled {
+	if mount != nil && hasSession && clampMode {
+		config.Mode, config.Permission = s.Config.Mode, s.Config.Permission
+	}
+	if err == nil && !ctx.Readonly && !teamUnsettled && (mount == nil || !mount.spec.ReadOnly && !mount.readOnlyHistory) {
 		observedCfg, haveCfg := r.composerObservedConfig[cv.ID]
 		observedKey := r.composerObserved[cv.ID]
 		if !haveCfg || observedKey == "" || !sameSessionConfig(observedCfg, config) {
@@ -487,20 +529,6 @@ func permissionChoice(p protocol.Permission) composer.Permission {
 	return composer.AskFirst
 }
 
-func (r *Runtime) composerPermissionOverride(comp *composer.State) (composer.Permission, bool) {
-	if r.composerPermissions == nil {
-		return composer.AskFirst, false
-	}
-	fn := r.composerPermissions[comp]
-	if fn == nil {
-		return composer.AskFirst, false
-	}
-	perm := fn()
-	if perm == "" {
-		perm = protocol.PermissionSmart
-	}
-	return permissionChoice(perm), true
-}
 func (r *Runtime) applyComposer(c *composer.State, config protocol.SessionConfig) {
 	r.setComposerBase(c, config)
 	c.Model = ""
@@ -541,11 +569,7 @@ func (r *Runtime) effectiveComposerMessage(comp *composer.State, session protoco
 	settings := m
 	if hideModeControls || (exists && isDiscussionOnlySession(session)) {
 		settings.Mode = composer.Code
-		if overridePerm, ok := r.composerPermissionOverride(comp); ok {
-			settings.Permission = overridePerm
-		} else {
-			settings.Permission = composer.AskFirst
-		}
+		settings.Permission = composer.AskFirst
 	}
 	if fixedRole != (protocol.RoleID{}) {
 		// Mounted Bot conversations bind their speaker directly to fixedRole;
@@ -1113,6 +1137,9 @@ func (x *conversationActions) submit(m composer.Message, guide, queue bool, draf
 		return
 	}
 	settings := x.r.effectiveComposerMessage(x.comp, session, exists, x.fixedRole, x.hideModeControls, m)
+	if x.mounted != nil && (x.hideModeControls || exists && isDiscussionOnlySession(session)) {
+		settings.Permission = x.mounted.discussionPermission()
+	}
 	config, _, err := x.r.composerConfig(x.comp, settings)
 	if err != nil {
 		x.r.discardCapturedOutgoing(x.cv.ID, pending)

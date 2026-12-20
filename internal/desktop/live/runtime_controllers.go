@@ -42,7 +42,7 @@ type pluginController struct {
 	packages         *packageState
 }
 
-// composerController owns per-conversation composer revision, permission, base,
+// composerController owns per-conversation composer revision, base,
 // and catalog projection state.
 type composerController struct {
 	requireDraftTarget   bool
@@ -50,7 +50,6 @@ type composerController struct {
 	composerSaving       map[string]bool
 	composerWaiters      map[string][]func(bool)
 	composerBases        map[*composer.State]protocol.SessionConfig
-	composerPermissions  map[*composer.State]func() protocol.Permission
 	composerBaseRevision uint64
 	sessionBases         map[*composer.State]*sessionBaseStart
 	// composerCatalogs are the composer catalogs by conversation.

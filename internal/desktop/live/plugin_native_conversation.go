@@ -158,7 +158,7 @@ func (state *pluginNativeState) mountConversation(view *ui.Context, identity str
 				return ui.Element{}, pluginNativeFault(protocol.ErrorCodeUnavailable, "captured conversation is unavailable")
 			}
 			if mounted.composer == nil {
-				mounted.composer = state.runtime.App.Composer(target.ID)
+				mounted.composer = state.runtime.App.ComposerOn(target.Node, target.ID)
 				state.runtime.read(target, true)
 			}
 		}

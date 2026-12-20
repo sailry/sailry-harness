@@ -347,7 +347,7 @@ func TestDockedConnectionResourceDraftDoesNotBorrowLocalProject(t *testing.T) {
 	// auto-populated comp.Project with the most recent local project).
 	tester := ui.NewTester(func() {
 		c := ui.Current()
-		_, _ = r.scopedConversation(c, mounted.draft, comp, nil, protocol.RoleID{}, false, false, false)
+		_, _ = r.scopedConversation(c, mounted.draft, comp, nil, nil)
 	}, 400, 300)
 	defer tester.Close()
 	tester.Frame()

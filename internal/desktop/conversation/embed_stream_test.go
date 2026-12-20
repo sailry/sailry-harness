@@ -57,6 +57,81 @@ func TestReplyListTracksEmbedPermission(t *testing.T) {
 	}
 }
 
+func TestReplyStreamBindsMarkdownBlocksToTranscript(t *testing.T) {
+	const fence = "```probe\nfirst\n```\n\n"
+	text := ui.NewSignal("Prelude\n\n")
+	s := New()
+	blocks := func(label string) map[string]func(*ui.Context, string, string) bool {
+		return map[string]func(*ui.Context, string, string) bool{
+			"probe": func(_ *ui.Context, session, code string) bool {
+				ui.Text(label + ":" + session)
+				return true
+			},
+		}
+	}
+	s.MarkdownBlocks = blocks("window")
+	w := ui.NewTesterWith(func() {
+		c := ui.Current()
+		theme.Apply(c, "", theme.Light)
+		ui.Column().Style(style.Size(style.Fill)).Children(func() {
+			for _, id := range []string{"first", "second", "history", "ordinary"} {
+				s.renderSession = id
+				sess := &Session{ReadOnly: id == "history"}
+				if id != "ordinary" {
+					sess.MarkdownBlocks = blocks(id)
+				}
+				s.listOf(id).frame = transcriptFrame{state: s, id: id, session: sess}
+				row := ui.Column().Key(id).Style(style.Width(style.Fill))
+				row.Children(func() {
+					s.replyMarkdownStream(c, row, "turn", text.Get, func() bool { return true }, func() bool { return false })
+				})
+			}
+		})
+	}, 600, 500, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+	t.Cleanup(w.Close)
+	w.Frame()
+	text.Set("Prelude\n\n" + fence + "tail")
+	w.Frame()
+	for _, want := range []string{"first:first", "second:second", "window:history", "window:ordinary"} {
+		if !w.HasText(want) {
+			t.Fatalf("missing %q in %q", want, w.Texts())
+		}
+	}
+}
+
+func TestReplyFenceFollowsPreviewAndWritableTransitions(t *testing.T) {
+	s := New()
+	blocks := func(label string) map[string]func(*ui.Context, string, string) bool {
+		return map[string]func(*ui.Context, string, string) bool{
+			"probe": func(*ui.Context, string, string) bool { ui.Text(label); return true },
+		}
+	}
+	s.MarkdownBlocks = blocks("Read only")
+	sess := &Session{ReadOnly: true}
+	turns := []Turn{{ID: "turn", User: "Question", Reply: Reply{Status: Completed,
+		Blocks: []Block{{Kind: TextBlock, Text: "```probe\nquestion\n```"}},
+	}}}
+	act := &still{}
+	tt := ui.NewTesterWith(func() {
+		c := ui.Current()
+		defer s.FinishFrame()
+		theme.Apply(c, "", theme.Light)
+		View(c, s, "session", turns, sess, act)
+	}, 720, 480, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+	defer tt.Close()
+	for _, readOnly := range []bool{true, false, true} {
+		sess.ReadOnly = readOnly
+		if !readOnly {
+			sess.MarkdownBlocks = blocks("Writable")
+		}
+		s.UpdateSession("session", turns, sess, act)
+		tt.Frame()
+		if tt.HasText("Read only") != readOnly || tt.HasText("Writable") == readOnly {
+			t.Fatalf("readOnly=%t texts=%q", readOnly, tt.Texts())
+		}
+	}
+}
+
 func TestReplyStreamRetainsCompletedFence(t *testing.T) {
 	const prefix = "```probe\nfirst\n```\n\n"
 	text := ui.NewSignal(prefix + "a")

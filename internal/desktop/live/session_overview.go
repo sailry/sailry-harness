@@ -98,7 +98,7 @@ func (r *Runtime) overviewReadFor(session protocol.SessionID) *overviewRead {
 // subagents, the current turn's progress and cited pages from the
 // transcript, and the Host's inventory of outputs and sources.
 func (r *Runtime) sessionOverview(c *ui.Context, cv *viewmodel.Conversation) *composer.Overview {
-	owner := r.conversationRuntime(cv, r.App.Composer(cv.ID))
+	owner := r.conversationRuntime(cv, r.App.ComposerOn(cv.Node, cv.ID))
 	if owner == nil {
 		return &composer.Overview{}
 	}

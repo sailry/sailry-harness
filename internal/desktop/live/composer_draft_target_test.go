@@ -99,7 +99,7 @@ func TestWorkspaceDraftRequiresTarget(t *testing.T) {
 	comp.Team = group.Team.String()
 	groupProbe := ui.NewTester(func() {
 		c := ui.Current()
-		ctx, actions := r.scopedConversation(c, draft, comp, group, protocol.RoleID{}, false, true, false)
+		ctx, actions := r.scopedConversation(c, draft, comp, group, &windowDockedConversation{spec: viewapi.ConversationSpec{Draft: group, HideModeControls: true}})
 		if ctx.SendBlocked || !actions.(*conversationActions).sendAllowed() {
 			t.Fatalf("mounted group draft blocked: canSend=%v notice=%+v", actions.(*conversationActions).sendAllowed(), ctx.Notice)
 		}

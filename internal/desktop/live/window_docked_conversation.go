@@ -192,7 +192,7 @@ func (h *windowViewHost) mountConversation(spec view.ConversationSpec) view.Conv
 			}
 			var prev *composer.State
 			if target := mounted.target(); target != nil {
-				prev = mounted.runtime.App.Composer(target.ID)
+				prev = mounted.runtime.App.ComposerOn(target.Node, target.ID)
 			}
 			mounted.newDraft(prev)
 			if mounted.draft != nil {
@@ -220,23 +220,39 @@ func (h *windowViewHost) mountConversation(spec view.ConversationSpec) view.Conv
 		result.AppendPrompt = func(text string) bool { return mounted.stagePrompt(text, true) }
 		result.InsertMention = mounted.insertMention
 		result.SendMessage = func(req view.SendMessageRequest) bool {
-			if !mounted.available() || mounted.readOnlyHistory || mounted.session == (protocol.SessionID{}) {
-				return false
-			}
-			if mounted.spec.TurnContext != nil {
-				if extra := strings.TrimSpace(mounted.spec.TurnContext()); extra != "" {
-					if existing := strings.TrimSpace(req.Context); existing != "" {
-						req.Context = extra + "\n\n" + existing
-					} else {
-						req.Context = extra
-					}
-				}
-			}
-			return h.sendMessage(mounted.node, mounted.session, req)
+			return mounted.sendMessage(h, mounted.session, req)
 		}
 		result.RenderComposer = func(c *ui.Context) { mounted.renderSurface(c, true) }
 	}
 	return result
+}
+
+func (mounted *windowDockedConversation) discussionPermission() composer.Permission {
+	if mounted == nil || mounted.spec.Permission == nil {
+		return composer.AskFirst
+	}
+	if perm := mounted.spec.Permission(); perm != "" {
+		return permissionChoice(perm)
+	}
+	return composer.SmartAccess
+}
+
+func (mounted *windowDockedConversation) sendAllowed() bool {
+	return (mounted.spec.CanSend == nil || mounted.spec.CanSend()) &&
+		(mounted.spec.SendBlocked == nil || !mounted.spec.SendBlocked())
+}
+
+func (mounted *windowDockedConversation) canReply(id protocol.SessionID) bool {
+	return id != (protocol.SessionID{}) && mounted.session == id && !mounted.spec.ReadOnly && !mounted.readOnlyHistory &&
+		mounted.available() && mounted.canFocusSession(id) && mounted.sendAllowed()
+}
+
+func (mounted *windowDockedConversation) sendMessage(h *windowViewHost, id protocol.SessionID, req view.SendMessageRequest) bool {
+	if !mounted.canReply(id) {
+		return false
+	}
+	// Local mounts may have a zero node. Capture the actual execution owner.
+	return h.queueMessage(mounted.runtime.controller.Target(), id, req, mounted)
 }
 
 func (mounted *windowDockedConversation) syncTools(available bool) {
@@ -300,7 +316,7 @@ func (mounted *windowDockedConversation) hasComposerDraft(id string) bool {
 	if _, retrying := r.turnRetries[id]; retrying || r.composerOutgoing[id] != nil || r.composerTrayOutgoing[id] != nil {
 		return true
 	}
-	if comp := r.App.DraftComposer(id); comp != nil {
+	if comp := r.App.DraftComposerOn(r.controller.Target().String(), id); comp != nil {
 		// Keep composer recovery and pending editor input, but an admitted
 		// run does not need its view to stay mounted.
 		state := *comp
@@ -652,17 +668,7 @@ func (mounted *windowDockedConversation) projectDockedComposer(c *ui.Context, ta
 	if len(models) > 0 && !slices.ContainsFunc(models, func(m composer.Model) bool { return m.ID == comp.Model }) {
 		comp.Model, comp.Features, comp.Effort = models[0].ID, nil, 0
 	}
-	if mounted.spec.Permission != nil {
-		if r.composerPermissions == nil {
-			r.composerPermissions = map[*composer.State]func() protocol.Permission{}
-		}
-		r.composerPermissions[comp] = mounted.spec.Permission
-	}
-	var fixedRole protocol.RoleID
-	if mounted.spec.Draft != nil {
-		fixedRole = mounted.spec.Draft.Role
-	}
-	context, actions := r.scopedConversation(c, target, comp, draftScope, fixedRole, mounted.spec.ProjectMentions, mounted.spec.HideModeControls, mounted.spec.HideModelControls)
+	context, actions := r.scopedConversation(c, target, comp, draftScope, mounted)
 	if r.App.LongTasks && (context.DiscussionOnly || mounted.spec.ProjectMentions) {
 		context.LongTaskMode = &r.App.LongTaskMode
 	}
@@ -710,7 +716,7 @@ func (mounted *windowDockedConversation) projectDockedComposer(c *ui.Context, ta
 				!r.controller.Connected() || target.Running() || r.draftSubmitted(target) {
 				return
 			}
-			mounted.newDraft(r.App.Composer(target.ID))
+			mounted.newDraft(r.App.ComposerOn(target.Node, target.ID))
 			if mounted.draft != nil {
 				r.App.Composer(mounted.draft.ID).Focus()
 			}
@@ -788,8 +794,7 @@ func (mounted *windowDockedConversation) projectDockedComposer(c *ui.Context, ta
 			live.canSend = func() bool {
 				return !mounted.closed && !mounted.readOnlyHistory && mounted.session == session &&
 					(session != (protocol.SessionID{}) || mounted.draft == target) &&
-					(mounted.spec.CanSend == nil || mounted.spec.CanSend()) &&
-					(mounted.spec.SendBlocked == nil || !mounted.spec.SendBlocked())
+					mounted.sendAllowed()
 			}
 			context.SendBlocked = !live.sendAllowed() || context.SendBlocked
 		}
@@ -877,6 +882,16 @@ func (mounted *windowDockedConversation) dockedDisplay(c *ui.Context, body ui.El
 	}
 	if mounted.spec.ReplyFooter != nil {
 		ensureLocal().Session.ReplyFooter = mounted.spec.ReplyFooter
+	}
+	if mounted.spec.ReadOnly || mounted.readOnlyHistory || target.Session.ReadOnly {
+		if target.Session.MarkdownBlocks != nil {
+			ensureLocal().Session.MarkdownBlocks = nil
+		}
+	} else if len(mounted.spec.MarkdownBlocks) != 0 {
+		ensureLocal().Session.MarkdownBlocks = mounted.spec.MarkdownBlocks
+	} else if len(target.Session.MarkdownBlocks) != 0 {
+		// Never inherit the main transcript's unrestricted sender in a dock.
+		ensureLocal().Session.MarkdownBlocks = r.replyBlocks(target, mounted.session, mounted)
 	}
 	if resourceSource != nil {
 		localSession := &ensureLocal().Session
@@ -1306,10 +1321,6 @@ func (mounted *windowDockedConversation) scopeDraft(comp *composer.State) {
 		base.Resource = mounted.resource
 	}
 	if mounted.spec.Permission != nil {
-		if r.composerPermissions == nil {
-			r.composerPermissions = map[*composer.State]func() protocol.Permission{}
-		}
-		r.composerPermissions[comp] = mounted.spec.Permission
 		perm := mounted.spec.Permission()
 		if perm == "" {
 			perm = protocol.PermissionSmart
@@ -1499,7 +1510,7 @@ func (mounted *windowDockedConversation) stagePrompt(text string, appendText boo
 	if target == nil || mounted.readOnlyHistory || r.draftSubmitted(target) || mounted.draft == nil && !r.controller.Connected() || strings.TrimSpace(text) == "" {
 		return false
 	}
-	editor := r.App.Composer(target.ID)
+	editor := r.App.ComposerOn(target.Node, target.ID)
 	if appendText && editor.Draft != "" {
 		text = editor.Draft + "\n\n" + text
 	}
@@ -1516,7 +1527,7 @@ func (mounted *windowDockedConversation) insertMention(kind, id string) bool {
 	if target == nil || mounted.readOnlyHistory || r.draftSubmitted(target) || mounted.draft == nil && !r.controller.Connected() || id == "" {
 		return false
 	}
-	comp := r.App.Composer(target.ID)
+	comp := r.App.ComposerOn(target.Node, target.ID)
 	var draftScope *view.ConversationDraft
 	if target == mounted.draft {
 		draftScope = mounted.spec.Draft

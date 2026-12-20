@@ -6,10 +6,68 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sailry/sailry-harness/internal/desktop/composer"
 	"github.com/sailry/sailry-harness/internal/desktop/panes"
 	"github.com/sailry/sailry-harness/internal/desktop/uitest"
 	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
 )
+
+func TestRestoredComposersKeepTheirNode(t *testing.T) {
+	const id = "shared"
+	a := NewLive(&viewmodel.Data{Workspace: &viewmodel.Workspace{}, Unassigned: []*viewmodel.Conversation{
+		{Node: "a", ID: id}, {Node: "b", ID: id},
+	}})
+	a.Sidebar.SelectOn("b", id)
+	b := a.Composer(id)
+	b.Draft, b.Permission = "private", composer.FullAccess
+	a.Sidebar.SelectOn("a", id)
+	first := a.Composer(id)
+	if first == b || first.Draft != "" || first.Permission == b.Permission || first.Host != "a" {
+		t.Fatal("restored session inherited the other node's editor")
+	}
+	a.Sidebar.SelectOn("b", id)
+	if a.DraftComposer(id) != b || b.Draft != "private" {
+		t.Fatal("switching back lost the original draft")
+	}
+	a.Sidebar.SelectOn("", id)
+	if a.Composer(id) != first {
+		t.Fatal("ID-only selection did not follow the first listed row")
+	}
+	if dropped := a.PruneComposers(nil); len(dropped) != 1 || dropped[id] != first || a.DraftComposer(id) != nil || a.DraftComposerOn("b", id) != b {
+		t.Fatalf("idle cleanup lost the typed draft or exposed a private key: %v", dropped)
+	}
+	first = a.ComposerOn("a", id)
+	if a.DropComposerOn("b", id) != b || a.DraftComposerOn("b", id) != nil || a.DraftComposer(id) != first {
+		t.Fatal("removing the first owner released its sibling")
+	}
+	b = a.ComposerOn("b", id)
+	released := map[*composer.State]string{}
+	a.PruneComposersOn(nil, func(key string, comp *composer.State) { released[comp] = key })
+	if len(released) != 2 || released[first] != id || released[b] != id || a.DraftComposer(id) != nil {
+		t.Fatalf("expected two independent releases under the same session ID: %v", released)
+	}
+}
+
+func TestDraftAdoptionKeepsRestoredPeer(t *testing.T) {
+	a := NewLive(&viewmodel.Data{Workspace: &viewmodel.Workspace{}, Unassigned: []*viewmodel.Conversation{
+		{ID: "shared", Node: "peer"}, {ID: "draft/1", Node: "local"},
+	}})
+	peer := a.Composer("shared")
+	peer.Draft = "peer draft"
+	a.Sidebar.SelectOn("local", "draft/1")
+	draft := a.Composer("draft/1")
+	if draft != a.ComposerOn("peer", "draft/1") {
+		t.Fatal("changing the target split a movable draft")
+	}
+	a.ReplaceConversationID("draft/1", "shared")
+	if a.Composer("shared") != draft || a.DraftComposerOn("peer", "shared") != peer || peer.Draft != "peer draft" || a.DraftComposer("draft/1") != nil {
+		t.Fatal("draft adoption overwrote the other node's restored editor")
+	}
+	unbound := a.Composer("later")
+	if a.ComposerOn("local", "later") != unbound || unbound.Host != "local" || a.ComposerOn("peer", "later") == unbound {
+		t.Fatal("the first explicit owner did not bind the unassigned editor")
+	}
+}
 
 // A session pane chosen from one host's row shows that host's session from
 // then on: clicked, dropped, focused away and back, shown beside another

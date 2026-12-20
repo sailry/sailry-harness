@@ -144,7 +144,7 @@ func (r *Runtime) pruneCommands() {
 	}
 	active := map[commandViewKey]bool{}
 	for session := range r.conversationSeen {
-		if id, err := protocol.ParseRequestID(r.App.Composer(session.String()).ActiveCommand()); err == nil {
+		if id, err := protocol.ParseRequestID(r.App.ComposerOn(r.controller.Target().String(), session.String()).ActiveCommand()); err == nil {
 			active[commandViewKey{session, id}] = true
 		}
 	}

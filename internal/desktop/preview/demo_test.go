@@ -40,6 +40,7 @@ var unshown = map[string]string{
 	"conversation.Diagnostic.RecoveryHint":      "the localized explanation of a live interrupted execution",
 	"conversation.Image.Animation":              "owned by a visible live GIF tile; demo images are static",
 	"conversation.Image.OriginalRevision":       "the revision of a thumbnail's original on a live Node",
+	"conversation.Session.MarkdownBlocks":       "only live writable transcripts own reply senders; demos must never have one",
 	"conversation.Session.RenderTurnResult":     "a mounted product supplies its turn result renderer",
 	"conversation.Session.Speakers":             "a mounted product's Bot or group chat chooses it; Chat conversations keep the default",
 	"conversation.Session.DefaultSpeaker":       "a mounted product or group chat names its default speaker; Chat conversations keep the default",
@@ -279,6 +280,9 @@ func TestDemo(t *testing.T) {
 	// Every field the view model declares is set somewhere, but the ones
 	// listed with a reason.
 	t.Run("fields", func(t *testing.T) {
+		if s.fields["conversation.Session.MarkdownBlocks"] {
+			t.Fatal("a demo transcript owns live reply actions")
+		}
 		for key := range unshown {
 			if !fields[key] {
 				t.Errorf("unshown names %s, which the view model does not declare", key)

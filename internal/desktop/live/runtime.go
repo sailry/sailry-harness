@@ -971,7 +971,7 @@ func (r *Runtime) pruneIdleComposers() {
 			owner.composerSaving[id] ||
 			len(owner.composerWaiters[id]) > 0
 	}
-	dropped := r.App.PruneComposers(func(id string) bool {
+	r.App.PruneComposersOn(func(id string, comp *composer.State) bool {
 		if id == r.App.Sidebar.Selected || r.draftsShown[id] || r.openDrafts[id] || open[id] {
 			return true
 		}
@@ -987,7 +987,6 @@ func (r *Runtime) pruneIdleComposers() {
 				return true
 			}
 		}
-		comp := r.App.DraftComposer(id)
 		if comp != nil {
 			if inUseByAttachment(r, comp) {
 				return true
@@ -999,10 +998,7 @@ func (r *Runtime) pruneIdleComposers() {
 			}
 		}
 		return false
-	})
-	for id, comp := range dropped {
-		r.releaseComposerMetadata(id, comp)
-	}
+	}, r.releaseComposerMetadata)
 }
 
 func (r *Runtime) trimMemory() {
@@ -1385,7 +1381,9 @@ func (r *Runtime) forgetRemovedSessions(ids []protocol.SessionID) {
 	for _, id := range ids {
 		if removed[id] {
 			r.App.ForgetSession(id.String())
-			r.localRuntime().releaseDraftComposer(id.String())
+		}
+		if comp := r.App.DropComposerOn(r.controller.Target().String(), id.String()); comp != nil {
+			r.localRuntime().releaseComposerMetadata(id.String(), comp)
 		}
 	}
 }

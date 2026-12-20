@@ -101,6 +101,31 @@ func TestWindowDockedSessionDeliveryIsSlotLocal(t *testing.T) {
 	}
 }
 
+func TestWindowDockedMarkdownBlocksStayOnWritableMount(t *testing.T) {
+	id := protocol.SessionID{1}
+	target := &viewmodel.Conversation{ID: id.String()}
+	mounted := &windowDockedConversation{session: id, spec: view.ConversationSpec{
+		MarkdownBlocks: map[string]func(*ui.Context, string, string) bool{
+			"probe": func(*ui.Context, string, string) bool { return true },
+		},
+	}}
+	display := mounted.dockedDisplay(nil, ui.Element{}, target, nil)
+	if display.Session.MarkdownBlocks["probe"] == nil || target.Session.MarkdownBlocks != nil {
+		t.Fatal("mount-specific renderer absent or leaked into the shared transcript")
+	}
+	// A writable main transcript may already have a default reply sender.
+	target.Session.MarkdownBlocks = display.Session.MarkdownBlocks
+	mounted.readOnlyHistory = true
+	if mounted.dockedDisplay(nil, ui.Element{}, target, nil).Session.MarkdownBlocks != nil {
+		t.Fatal("history inherited writable actions")
+	}
+	mounted.readOnlyHistory = false
+	target.Session.ReadOnly = true
+	if mounted.dockedDisplay(nil, ui.Element{}, target, nil).Session.MarkdownBlocks != nil {
+		t.Fatal("read-only transcript inherited writable actions")
+	}
+}
+
 func TestWindowDockedBindsToolResultsBeforeFirstCard(t *testing.T) {
 	id := protocol.SessionID{1}
 	mounted := &windowDockedConversation{session: id, spec: view.ConversationSpec{Tools: &view.ConversationToolObserver{}}}

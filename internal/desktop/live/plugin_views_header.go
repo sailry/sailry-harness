@@ -257,7 +257,7 @@ func (r *Runtime) mountPluginHeader(view *ui.Context) {
 					root.renderPluginControls(view, registry, protocol.PluginUiSlotHeader, composer.ControlStart)
 				}
 			} else {
-				draft := root.App.Composer(conversation.ID)
+				draft := root.App.ComposerOn(conversation.Node, conversation.ID)
 				if owner := root.conversationRuntime(conversation, draft); owner != nil {
 					scope := composerPluginScope(owner, conversation, draft)
 					if scope.Session != nil {

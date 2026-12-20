@@ -32,6 +32,27 @@ func (a *Assembly) RegisterMarkdownBlock(lang string, render MarkdownBlockRender
 	a.markdownBlocks[lang] = render
 }
 
+// ReplyBlockRenderer receives a sender only for a writable transcript. A nil
+// sender must still allow history and previews to show the block read-only.
+type ReplyBlockRenderer func(c *ui.Context, code string, send func(text string, settled func(bool)) bool) bool
+
+func (a *Assembly) RegisterReplyBlock(lang string, render ReplyBlockRenderer) {
+	if render == nil {
+		panic("shell: nil reply block renderer")
+	}
+	lang = strings.ToLower(strings.TrimSpace(lang))
+	a.RegisterMarkdownBlock(lang, func(c *ui.Context, _ protocol.NodeID, code string) bool {
+		return render(c, code, nil)
+	})
+	if a.replyBlocks == nil {
+		a.replyBlocks = make(map[string]ReplyBlockRenderer)
+	}
+	a.replyBlocks[lang] = render
+}
+
+// ReplyBlocks is the window's immutable set of interactive reply renderers.
+func (a *App) ReplyBlocks() map[string]ReplyBlockRenderer { return a.replyBlocks }
+
 // MarkdownBlock returns the registered Markdown block renderer for lang, if any.
 func (a *App) MarkdownBlock(lang string) MarkdownBlockRenderer {
 	if a == nil {
@@ -55,6 +76,7 @@ func (a *App) MarkdownBlockNames() []string {
 
 func (a *App) installMarkdownBlocks(assembly Assembly) {
 	a.markdownBlocks = maps.Clone(assembly.markdownBlocks)
+	a.replyBlocks = maps.Clone(assembly.replyBlocks)
 }
 
 // LinkDecoration supplies an inline leading icon or custom artwork, optional

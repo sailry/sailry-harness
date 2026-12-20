@@ -20,7 +20,7 @@ func (m *windowDockedConversation) attachmentTarget(c *ui.Context) *conversation
 	if target == nil {
 		return nil
 	}
-	x := &conversationActions{r: m.runtime, c: c, cv: target, comp: m.runtime.App.Composer(target.ID)}
+	x := &conversationActions{r: m.runtime, c: c, cv: target, comp: m.runtime.App.ComposerOn(target.Node, target.ID)}
 	if x.readonly() || x.attachmentsLocked() {
 		return nil
 	}

@@ -1218,6 +1218,10 @@ func resolveModuleMessageReference(owner *Runtime, sessionID string, ref view.Me
 }
 
 func (h *windowViewHost) sendMessage(node protocol.NodeID, session protocol.SessionID, req view.SendMessageRequest) bool {
+	return h.queueMessage(node, session, req, nil)
+}
+
+func (h *windowViewHost) queueMessage(node protocol.NodeID, session protocol.SessionID, req view.SendMessageRequest, mount *windowDockedConversation) bool {
 	if !h.open() || session == (protocol.SessionID{}) || strings.TrimSpace(req.Text) == "" {
 		return false
 	}
@@ -1241,38 +1245,41 @@ func (h *windowViewHost) sendMessage(node protocol.NodeID, session protocol.Sess
 		}
 		root.project()
 		targetNode := target.controller.Target().String()
-		cv := root.App.Data.Resolve(targetNode, session.String())
-		if cv != nil && node != (protocol.NodeID{}) && cv.Node != "" && cv.Node != targetNode {
-			cv = nil
-		}
-		if cv == nil {
+		// Resolve's by-ID fallback is for restoring layouts, never for sends.
+		cv := root.App.Data.FindOn(targetNode, session.String())
+		current, present := target.session(session.String())
+		if cv == nil || cv.Session.ReadOnly || !present || current.Archived || delegated(current) || !target.controller.Connected() ||
+			mount != nil && (!mount.canReply(session) || mount.runtime != target) ||
+			node != (protocol.NodeID{}) && target.controller.Target() != node {
 			if req.OnSettled != nil {
 				req.OnSettled(false)
 			}
 			return
 		}
-		comp := root.App.Composer(cv.ID)
-		owner := root.conversationRuntime(cv, comp)
-		if owner == nil {
-			owner = target
-		}
+		comp := root.App.ComposerOn(targetNode, cv.ID)
+		owner := target
 		if !owner.composerInitialized[cv.ID] {
-			if s, ok := owner.session(cv.ID); ok {
-				owner.applyComposer(comp, s.Config)
-				if isDiscussionOnlySession(s) {
-					comp.Mode, comp.Permission = composer.Code, composer.AskFirst
-				}
-				owner.composerObserved[cv.ID] = owner.composerKey(comp)
-				owner.composerRevisions[cv.ID] = s.Revision
-			} else {
-				owner.initializeDraftComposer(comp)
+			owner.applyComposer(comp, current.Config)
+			owner.applyTeamComposer(comp, current, owner.models())
+			if isDiscussionOnlySession(current) {
+				comp.Mode, comp.Permission = composer.Code, composer.AskFirst
 			}
+			owner.composerObserved[cv.ID] = owner.composerKey(comp)
+			owner.composerRevisions[cv.ID] = current.Revision
 			owner.composerInitialized[cv.ID] = true
 		}
 		if comp.Model == "" {
 			owner.defaultComposer(comp)
 		}
 		actions := &conversationActions{r: owner, c: c, cv: cv, comp: comp, settled: req.OnSettled, extraContext: req.Context}
+		if mount != nil {
+			actions.mounted, actions.hideModeControls = mount, mount.spec.HideModeControls
+			if mount.spec.Draft != nil {
+				actions.fixedRole = mount.spec.Draft.Role
+			}
+			// A config or team save may finish after the mount changed sessions.
+			actions.admitSubmission = func() bool { return mount.canReply(session) && mount.runtime == owner }
+		}
 		message := comp.Reply(owner.models(), req.Text)
 		for _, ref := range req.References {
 			if resolved, ok := resolveModuleMessageReference(owner, cv.ID, ref); ok {
@@ -1303,7 +1310,7 @@ func (h *windowViewHost) fillSessionDraft(node protocol.NodeID, session protocol
 	if !ok || sess.Archived {
 		return false
 	}
-	comp := root.App.Composer(session.String())
+	comp := root.App.ComposerOn(target.controller.Target().String(), session.String())
 	if !comp.FillPrompt(text) {
 		return false
 	}

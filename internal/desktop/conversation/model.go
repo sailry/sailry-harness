@@ -646,6 +646,8 @@ const (
 // connected session at its start.
 type Session struct {
 	RenderTurnResult func(*ui.Context, string) `json:"-"`
+	// MarkdownBlocks is local to this transcript, not shared by the window.
+	MarkdownBlocks map[string]func(c *ui.Context, session, code string) bool `json:"-"`
 	// ResolveImage belongs to the Node that owns this transcript, including child panes.
 	ResolveImage       func(session string, image Image) Image                           `json:"-"`
 	ResolveVideo       VideoResolver                                                     `json:"-"`

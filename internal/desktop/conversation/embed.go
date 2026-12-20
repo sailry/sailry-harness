@@ -89,6 +89,22 @@ func (m *replyMarkup) bindCodeBlocks(s *State) {
 			}
 		}
 	}
+	// Bind mount-specific actions only on the reply's private options. A
+	// retained fence (including one completed later) belongs to this original
+	// session, never another transcript using the window's Markdown state.
+	if m.list != nil && m.list.frame.session != nil && !m.list.frame.session.ReadOnly {
+		id := m.list.frame.id
+		for lang, render := range m.list.frame.session.MarkdownBlocks {
+			if lang == "" || lang == "mermaid" || lang == "card" || render == nil {
+				continue
+			}
+			code[lang] = func(c *ui.Context, b *markdown.CodeBlockView) {
+				if id == "" || m.list.frame.id != id || !render(c, id, b.Code()) {
+					fallback(c, b)
+				}
+			}
+		}
+	}
 	m.options.Code = code
 }
 

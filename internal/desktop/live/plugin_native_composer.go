@@ -108,7 +108,7 @@ func (state *pluginNativeState) resolveComposer() (*viewmodel.Conversation, *com
 	} else if view.Node != node {
 		return nil, nil, protocol.Session{}, errPluginComposerSourceUnavailable
 	}
-	comp := runtime.App.Composer(source)
+	comp := runtime.App.ComposerOn(node, source)
 	if exists {
 		if state.scope.Session == nil || session.ID != *state.scope.Session ||
 			state.scope.Worktree != nil && session.Worktree != *state.scope.Worktree {

@@ -215,6 +215,7 @@ type App struct {
 	composerReferences   map[ComposerReference]bool
 	entityReferences     []EntityReferenceProvider
 	markdownBlocks       map[string]MarkdownBlockRenderer
+	replyBlocks          map[string]ReplyBlockRenderer
 	linkDecorations      map[string]LinkDecorationFunc
 	nativePageSync       []func()
 	windowBound          bool
@@ -385,7 +386,44 @@ func newApp(d *viewmodel.Data, selected string, st *settings.State) *App {
 
 // Composer returns the composer of a conversation, which keeps its draft.
 func (a *App) Composer(id string) *composer.State {
-	if s, ok := a.drafts[id]; ok {
+	return a.ComposerOn(a.composerNode(id), id)
+}
+
+func (a *App) composerNode(id string) string {
+	if a.Sidebar != nil && id == a.Sidebar.Selected {
+		if node := a.Sidebar.SelectedNode(); node != "" {
+			return node
+		}
+	}
+	if node := a.panes.hosts[session(id)]; node != "" {
+		return node
+	}
+	if a.Data != nil {
+		if cv := a.Data.Find(id); cv != nil {
+			return cv.Node
+		}
+	}
+	return ""
+}
+
+// Keep the original key for single-owner sessions and movable drafts. A
+// restored session on another Node must not inherit its twin's editor state.
+func (a *App) composerKeyOn(node, id string) string {
+	if node != "" && !strings.HasPrefix(id, "draft/") {
+		if first := a.drafts[id]; first != nil && first.Host != "" && first.Host != node {
+			return id + "\x00" + node
+		}
+	}
+	return id
+}
+
+// ComposerOn binds an editor to an explicitly identified execution Node.
+func (a *App) ComposerOn(node, id string) *composer.State {
+	key := a.composerKeyOn(node, id)
+	if s, ok := a.drafts[key]; ok {
+		if s.Host == "" && node != "" && !strings.HasPrefix(id, "draft/") {
+			s.Host = node
+		}
 		return s
 	}
 	model := ""
@@ -399,12 +437,23 @@ func (a *App) Composer(id string) *composer.State {
 			break
 		}
 	}
-	if cv := a.Data.Find(id); cv != nil && cv.Node != "" {
+	cv := a.Data.Find(id)
+	if node != "" && !strings.HasPrefix(id, "draft/") {
+		s.Host = node
+		cv = a.Data.FindOn(node, id)
+	} else if cv != nil && cv.Node != "" {
 		s.Host = cv.Node
 	}
-	if pr := a.Data.ProjectOf(id); pr != nil {
-		s.Host, s.Project, s.Worktree = pr.Host, pr.ID, pr.Branch
-		if cv := a.Data.Find(id); cv != nil && cv.Worktree != "" {
+	var pr *viewmodel.Project
+	if cv != nil {
+		pr = a.Data.ProjectHolding(cv)
+	}
+	if pr != nil {
+		s.Project, s.Worktree = pr.ID, pr.Branch
+		if cv.Node == "" || strings.HasPrefix(id, "draft/") {
+			s.Host = pr.Host
+		}
+		if cv.Worktree != "" {
 			s.Worktree = cv.Worktree
 		}
 	} else if strings.HasPrefix(id, "draft/") {
@@ -412,7 +461,7 @@ func (a *App) Composer(id string) *composer.State {
 			s.Host, s.Project, s.Worktree = pr.Host, pr.ID, pr.Branch
 		}
 	}
-	a.drafts[id] = s
+	a.drafts[key] = s
 	return s
 }
 
@@ -1573,7 +1622,7 @@ func (x *actions) ImageAction(kit.ImageAction, conversation.Image) { x.notice() 
 
 // Quote adds the quoted selection to the end of the draft.
 func (x *actions) Quote(text string) {
-	comp := x.a.Composer(x.cv.ID)
+	comp := x.a.ComposerOn(x.cv.Node, x.cv.ID)
 	if comp.Draft != "" && !strings.HasSuffix(comp.Draft, "\n\n") {
 		comp.Draft += "\n\n"
 	}

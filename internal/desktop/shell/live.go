@@ -2,6 +2,7 @@ package shell
 
 import (
 	"slices"
+	"strings"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/composer"
@@ -68,14 +69,28 @@ type ConversationActions interface {
 
 // DraftComposer returns the retained composer state for id without creating one.
 func (a *App) DraftComposer(id string) *composer.State {
-	return a.drafts[id]
+	return a.DraftComposerOn(a.composerNode(id), id)
+}
+
+// DraftComposerOn looks up the exact editor without allocating it.
+func (a *App) DraftComposerOn(node, id string) *composer.State {
+	return a.drafts[a.composerKeyOn(node, id)]
 }
 
 // DropComposer forgets the input state of a draft that is gone and returns
 // it, nil when there was none.
 func (a *App) DropComposer(id string) *composer.State {
-	state := a.drafts[id]
-	delete(a.drafts, id)
+	return a.DropComposerOn(a.composerNode(id), id)
+}
+
+// DropComposerOn leaves any other Node's restored copy intact.
+func (a *App) DropComposerOn(node, id string) *composer.State {
+	key := a.composerKeyOn(node, id)
+	state := a.drafts[key]
+	delete(a.drafts, key)
+	if key == id && state != nil && !strings.HasPrefix(id, "draft/") {
+		a.promoteComposers()
+	}
 	return state
 }
 
@@ -105,28 +120,49 @@ func (a *App) OpenSessionIDs() map[string]bool {
 	return open
 }
 
+// Keep the legacy ID-only lookup usable after the first copy is released.
+func (a *App) promoteComposers() {
+	for key, comp := range a.drafts {
+		if id, _, scoped := strings.Cut(key, "\x00"); scoped && a.drafts[id] == nil {
+			a.drafts[id] = comp
+			delete(a.drafts, key)
+		}
+	}
+}
+
 // PruneComposers releases idle composers not kept by keep, and strips stale
 // controller callbacks from non-idle off-screen composers.
 func (a *App) PruneComposers(keep func(id string) bool) map[string]*composer.State {
-	if len(a.drafts) == 0 {
-		return nil
-	}
 	var dropped map[string]*composer.State
-	for id, comp := range a.drafts {
-		if keep != nil && keep(id) {
+	a.PruneComposersOn(func(id string, _ *composer.State) bool { return keep != nil && keep(id) }, func(id string, comp *composer.State) {
+		if dropped == nil {
+			dropped = map[string]*composer.State{}
+		}
+		dropped[id] = comp
+	})
+	return dropped
+}
+
+// PruneComposersOn checks the actual editor, including restored copies.
+func (a *App) PruneComposersOn(keep func(string, *composer.State) bool, release func(string, *composer.State)) {
+	before := len(a.drafts)
+	for key, comp := range a.drafts {
+		id, _, _ := strings.Cut(key, "\x00")
+		if keep != nil && keep(id, comp) {
 			continue
 		}
 		if comp.Idle() {
-			delete(a.drafts, id)
-			if dropped == nil {
-				dropped = map[string]*composer.State{}
+			delete(a.drafts, key)
+			if release != nil {
+				release(id, comp)
 			}
-			dropped[id] = comp
 		} else {
 			comp.ClearLiveCallbacks()
 		}
 	}
-	return dropped
+	if len(a.drafts) < before {
+		a.promoteComposers()
+	}
 }
 
 // ReplaceConversationID retains local input state when a draft is created on Node.
@@ -134,12 +170,14 @@ func (a *App) ReplaceConversationID(before, after string) {
 	if cv := a.Data.Find(before); cv != nil {
 		cv.ID = after
 	}
+	node := a.Sidebar.SelectedNode()
 	if state := a.drafts[before]; state != nil {
-		a.drafts[after] = state
+		node = state.Host
+		a.drafts[a.composerKeyOn(node, after)] = state
 		delete(a.drafts, before)
 	}
 	if a.Sidebar.Selected == before {
-		a.Sidebar.Selected = after
+		a.Sidebar.SelectOn(node, after)
 	}
 	a.renamePanel(before, after)
 	if a.panes.Active == session(before) {

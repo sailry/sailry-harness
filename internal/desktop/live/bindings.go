@@ -115,7 +115,7 @@ func (r *Runtime) selectedRuntime() *Runtime {
 	if cv == nil {
 		return root
 	}
-	return root.conversationRuntime(cv, root.App.Composer(cv.ID))
+	return root.conversationRuntime(cv, root.App.ComposerOn(cv.Node, cv.ID))
 }
 
 // panelRuntime resolves the Node runtime for the right panel's active tab
@@ -150,7 +150,7 @@ func (r *Runtime) panelRuntime() *Runtime {
 	if cv == nil {
 		return root
 	}
-	return root.conversationRuntime(cv, root.App.Composer(cv.ID))
+	return root.conversationRuntime(cv, root.App.ComposerOn(cv.Node, cv.ID))
 }
 
 func (r *Runtime) SessionClient(sessionID string) (*client.Client, bool) {

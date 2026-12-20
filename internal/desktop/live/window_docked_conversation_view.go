@@ -77,7 +77,7 @@ func (mounted *windowDockedConversation) headerControls(c *ui.Context, heading s
 					if readOnly {
 						mounted.newDraft(nil)
 					} else if selected != (protocol.SessionID{}) {
-						mounted.newDraft(r.App.Composer(target.ID))
+						mounted.newDraft(r.App.ComposerOn(target.Node, target.ID))
 					}
 					if mounted.draft != nil {
 						r.App.Composer(mounted.draft.ID).Focus()
@@ -160,7 +160,7 @@ func (mounted *windowDockedConversation) renderSurface(c *ui.Context, composerOn
 			return
 		}
 		r := key.runtime
-		comp := r.App.Composer(key.id)
+		comp := r.App.ComposerOn(r.controller.Target().String(), key.id)
 		body := ui.Column().Key(key.id).Style(style.Width(style.Fill), style.MinWidth(0))
 		var slot string
 		if !composerOnly {
