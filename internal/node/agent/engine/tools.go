@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"bytes"
 	"container/list"
 	"context"
 	"encoding/json"
@@ -1389,8 +1390,11 @@ func responseBlock(index uint64, call canonical.ToolRequest, result ToolResult) 
 		value = map[string]any{}
 	}
 	raw, _ := json.Marshal(value)
+	// Sort object keys without rounding integer results through float64.
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.UseNumber()
 	var normalized any
-	if json.Unmarshal(raw, &normalized) == nil {
+	if decoder.Decode(&normalized) == nil {
 		raw, _ = json.Marshal(normalized)
 	}
 	sum := blake3.Sum256(raw)
