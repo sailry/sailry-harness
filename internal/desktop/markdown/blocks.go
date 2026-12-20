@@ -81,10 +81,12 @@ func (st *viewState) block(c *ui.Context, i int, base spanStyle, items *ui.Signa
 				base.color = th.QuoteText
 				box.Style(s.TextColor(base.color))
 			}
-			bar := s.BorderWidth(0, 0, 0, th.QuoteBarWidth)
-			if c.Direction() == ui.RightToLeft {
-				bar = s.BorderWidth(0, th.QuoteBarWidth, 0, 0)
-			}
+			bar := s.Dynamic(func() s.Attr {
+				if c.Direction() == ui.RightToLeft {
+					return s.BorderWidth(0, th.QuoteBarWidth, 0, 0)
+				}
+				return s.BorderWidth(0, 0, 0, th.QuoteBarWidth)
+			})
 			box.Style(bar, s.BorderColor(color), s.PaddingStart(th.em(.85)))
 			st.blocks(c, i, false, base)
 		case parser.List:

@@ -83,8 +83,7 @@ func (l palette) apply(svg string) string {
 	})
 }
 
-func (p *scene) draw(c *ui.Context, source string, o Options) (ui.Element, bool) {
-	theme := c.Theme()
+func (p *scene) draw(theme *ui.Theme, source string, o Options) (ui.Element, bool) {
 	img := p.vector(theme)
 	if img == nil {
 		slog.Debug("crychic: Mermaid failed", "bytes", len(source), "code", "svg")

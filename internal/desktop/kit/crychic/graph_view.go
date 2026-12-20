@@ -14,16 +14,24 @@ type GraphCommit struct {
 }
 
 func drawCommitGraph(c *ui.Context, label string, commits []GraphCommit, rows map[string]int) ui.Element {
-	top, height := CommitGraphRows(c)
-	pad, pitch := CommitGraphPad(c), CommitGraphLanes(c, 1)
 	lanes := 0
 	for _, k := range commits {
 		lanes = max(lanes, k.Lane+1)
 	}
-	gutter := pad + CommitGraphLanes(c, lanes)
+	// Keep rows and painted lanes on one geometry, including when a retained
+	// graph changes density without a new history page.
+	spacing := ui.NewMemo(func() float32 { return c.Theme().Space(1) })
 	list := ui.Column().Direction(ui.LeftToRight).Role(ui.RoleList).Label(label).IgnoreInput(true).
-		Style(s.Width(s.Fill), s.NoShrink(true), s.PaddingY(top), s.Overflow(s.Clip))
-	list.Draw(graphPainter(commits, rows, pad, pitch, top, height))
+		Style(s.Width(s.Fill), s.NoShrink(true), s.PaddingY(spacing.Get), s.Overflow(s.Clip))
+	var paint func(*ui.Painter, ui.Rect)
+	ui.Watch(spacing.Get, func(unit, _ float32) {
+		paint = graphPainter(commits, rows, 3*unit, 4*unit, unit, 9*unit)
+		list.Repaint()
+	})
+	list.Draw(func(p *ui.Painter, r ui.Rect) { paint(p, r) })
+	height := func() float32 { return 9 * spacing.Get() }
+	pad := func() float32 { return 3 * spacing.Get() }
+	gutter := func() float32 { return pad() + float32(lanes)*4*spacing.Get() }
 	list.Children(func() {
 		for i, k := range commits {
 			ui.Row().Role(ui.RoleListItem).Label(k.Message).PositionInSet(i+1, len(commits)).

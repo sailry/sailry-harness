@@ -127,6 +127,38 @@ func TestCommitGraphRowsAndLanes(t *testing.T) {
 	}
 }
 
+func TestRetainedCommitGraphFollowsSpacing(t *testing.T) {
+	light, dark := ui.LightTheme(), ui.DarkTheme()
+	light.Spacing, dark.Spacing = 4, 6
+	var graph ui.Element
+	tt := ui.NewTester(func() {
+		c := ui.Current()
+		c.SetThemes(light, dark)
+		graph, _ = CommitGraph(c, "history", []GraphCommit{{Hash: "abc", Message: "issue"}})
+	}, 420, 120)
+	defer tt.Close()
+	for _, dark := range []bool{false, true, false} {
+		tt.SetDark(dark)
+		tt.Frame()
+		unit := float32(4)
+		if dark {
+			unit = 6
+		}
+		row, ok := tt.AccessByRole(ui.RoleListItem, "issue")
+		hash, found := tt.Find("abc")
+		if !graph.Valid() || !ok || !found || row.Bounds.H != 9*unit || row.Bounds.Y != unit || hash.X != 7*unit {
+			t.Fatalf("spacing=%v: row=%v hash=%v", unit, row.Bounds, hash)
+		}
+		img := tt.Image()
+		if img.RGBAAt(int(5*unit), int(5.5*unit)) == img.RGBAAt(1, 1) {
+			t.Fatalf("spacing=%v: missing commit dot", unit)
+		}
+	}
+	if reads := tt.Untracked(); len(reads) != 0 {
+		t.Fatalf("untracked graph geometry: %v", reads)
+	}
+}
+
 func TestCommitGraphLongHistoryRests(t *testing.T) {
 	const n = 400
 	commits := make([]GraphCommit, n)

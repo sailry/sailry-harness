@@ -163,7 +163,10 @@ func PictureOf(c *ui.Context, source string) (Picture, bool) {
 // Draw builds a still diagram, not an arrival that replays on each scroll.
 // The caller owns failure presentation and falls back to the original source.
 func Draw(c *ui.Context, source string, o Options) (ui.Element, bool) {
-	p := lookup(c.Theme(), source)
+	// Resolve the initial vector synchronously for fallback and measurement.
+	// The retained painter owns subsequent scoped theme changes.
+	theme := ui.Untrack(c.Theme)
+	p := lookup(theme, source)
 	if p == nil {
 		return ui.Element{}, false
 	}
@@ -173,5 +176,5 @@ func Draw(c *ui.Context, source string, o Options) (ui.Element, bool) {
 	if o.Label == "" {
 		o.Label = p.Kind
 	}
-	return p.draw(c, source, o)
+	return p.draw(theme, source, o)
 }
