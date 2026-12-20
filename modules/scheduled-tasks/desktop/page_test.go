@@ -622,6 +622,9 @@ func TestScheduledTasksUIAndDetailsAndDeleteConfirm(t *testing.T) {
 
 	// Open New task editor dialog, trigger concurrent OnChange while rendering, and close cleanly.
 	clickEnabledButton("New task")
+	if sites := tester.Untracked(); len(sites) != 0 {
+		t.Fatalf("untracked reads opening the task editor: %v", sites)
+	}
 	if !tester.HasText("Name") || !tester.HasText("Schedule") || !tester.HasText("Execution") {
 		t.Fatalf("editor dialog did not render expected fields: %v", tester.Texts())
 	}

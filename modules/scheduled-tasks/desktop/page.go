@@ -299,7 +299,6 @@ func (ctrl *controller) renderEditorDialog(c *ui.Context, t Translate, changes *
 	if ed == nil {
 		return
 	}
-	p := theme.Of(c)
 	disabled := busy || hasPending
 	title := t("scheduled_tasks_create")
 	if ed.editing {
@@ -421,6 +420,7 @@ func (ctrl *controller) renderEditorDialog(c *ui.Context, t Translate, changes *
 				ui.Dynamic(func() {
 					timing.Get()
 					if ed.timingKind == "weekly" {
+						p := theme.Of(c)
 						kit.Field(c, "field-weekdays", t("scheduled_tasks_weekdays"), "", func() {
 							ui.Row().Style(style.Width(style.Fill), style.Wrap(true), style.Gap(6)).Children(func() {
 								for day := uint8(1); day <= 7; day++ {
