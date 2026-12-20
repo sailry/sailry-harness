@@ -35,7 +35,10 @@ func (s *State) replyMarkdownStream(c *ui.Context, row ui.Element, turn string, 
 	embeds := ui.NewMemo(allowEmbeds)
 	binding.options.DefaultLists = true // Embeds replace paragraphs only.
 	binding.options.Block = func(c *ui.Context, d *parser.Document, i int) bool {
-		if !embeds.Get() || binding.list == nil || s.Embed == nil && (binding.list.frame.session == nil || binding.list.frame.session.Embed == nil) {
+		if d.Block(i).Kind != parser.Paragraph || !embeds.Get() || binding.list == nil {
+			return false
+		}
+		if session := binding.list.frame.session; s.Embed == nil && (session == nil || session.Embed == nil) {
 			return false
 		}
 		rendered := false
@@ -96,9 +99,6 @@ func (m *replyMarkup) embedBlock(c *ui.Context, d *parser.Document, i int) bool 
 
 // embed builds paragraph i of d as its cards and reports whether it did.
 func (s *State) embed(c *ui.Context, d *parser.Document, i int, actions Actions, m *replyMarkup) bool {
-	if d.Block(i).Kind != parser.Paragraph {
-		return false
-	}
 	inlines := d.Inlines(i)
 	parentKind := d.Block(d.Block(i).Parent).Kind
 	var entries []embedEntry

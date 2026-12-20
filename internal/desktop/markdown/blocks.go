@@ -107,10 +107,19 @@ func (st *viewState) block(c *ui.Context, i int, base spanStyle, items *ui.Signa
 			}
 			if items != nil {
 				ui.For(items, func(it listItem) int { return it.index }, func(it listItem) {
-					prev := outerView(c)
-					setBuilding(c, st)
-					defer setBuilding(c, prev)
-					build(it.index, it.number)
+					render := func() {
+						prev := outerView(c)
+						setBuilding(c, st)
+						defer setBuilding(c, prev)
+						build(it.index, it.number)
+					}
+					// For mounts items outside the parent block's binding. Track
+					// custom block dependencies on the retained item itself.
+					if o.Block != nil {
+						ui.Dynamic(render)
+					} else {
+						render()
+					}
 				})
 				return
 			}
