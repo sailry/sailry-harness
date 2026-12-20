@@ -2,6 +2,8 @@
 package settings
 
 import (
+	"slices"
+
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
@@ -94,13 +96,26 @@ func NewLive() *State {
 
 // Nav builds the settings navigation in place of the sessions.
 func Nav(c *ui.Context, s *State) {
-	ui.Dynamic(func() { s.observe(); navigation(c, s) })
+	// Controller updates and new render callbacks do not change the menu.
+	// Opening an entry resolves its section against the latest page registry.
+	pages := ui.NewMemoFunc(func() []PluginPage {
+		s.observe()
+		entries := s.ContributedPages(c)
+		for i := range entries {
+			entries[i].Render = nil
+		}
+		return entries
+	}, func(a, b []PluginPage) bool {
+		return slices.EqualFunc(a, b, func(x, y PluginPage) bool {
+			return x.Section == y.Section && x.Group == y.Group && x.Order == y.Order && x.Icon == y.Icon && x.Label == y.Label
+		})
+	})
+	active := ui.NewMemo(func() Section { return s.routeSignal().Get().section })
+	ui.Dynamic(func() { navigation(c, s, active.Get(), pages.Get()) })
 }
 
-func navigation(c *ui.Context, s *State) {
+func navigation(c *ui.Context, s *State, active Section, pages []PluginPage) {
 	p := theme.Of(c)
-	active, _, _ := s.activePage()
-	pages := s.ContributedPages(c)
 	ui.ScrollView().Key("settings-nav").Style(style.Grow(1), style.Padding(8, 12)).Children(func() {
 		for _, g := range Groups {
 			entries := settingsGroupNavigation(c, g.Title, g.Items, pages)

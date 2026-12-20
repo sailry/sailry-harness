@@ -11,7 +11,42 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/icons"
 	"github.com/sailry/sailry-harness/internal/desktop/preview"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
+	"github.com/sailry/sailry-harness/internal/desktop/uitest"
 )
+
+func TestSettingsNavigationRefresh(t *testing.T) {
+	s := NewLive()
+	pages := []PluginPage{{Section: "plugin:sample", Label: "Sample", Icon: icons.Plug, Group: "settings_group_ai"}}
+	s.SetPluginPages(pages)
+	tt := ui.NewTester(func() {
+		c := ui.Current()
+		theme.Apply(c, "", theme.Dark)
+		Nav(c, s)
+	}, 240, 840)
+	defer tt.Close()
+	defer uitest.CheckSignals(t, tt)
+	clickButton(t, tt, "Sample")
+	if !findButton(t, tt, "Sample").Selected {
+		t.Fatal("plugin selection did not follow the route")
+	}
+	before := len(tt.Remakes())
+	for range 8 {
+		s.Refresh()
+		s.SetPluginPages(pages)
+		tt.Frame()
+	}
+	for _, r := range tt.Remakes()[before:] {
+		if r.Remade() {
+			t.Fatalf("unchanged navigation rebuilt %d nodes at %s", r.Made, r.At)
+		}
+	}
+	pages[0].Label = "Renamed"
+	s.SetPluginPages(pages)
+	tt.Frame()
+	if !findButton(t, tt, "Renamed").Selected || tt.HasText("Sample") {
+		t.Fatal("navigation did not follow the plugin label")
+	}
+}
 
 func TestContributedSettingsPages(t *testing.T) {
 	const (

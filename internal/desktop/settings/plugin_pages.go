@@ -220,9 +220,11 @@ func settingsNavigation(view *ui.Context, state *State, page PluginPage, selecte
 	button.Children(func() {
 		ui.Icon(page.Icon).Style(style.FontSize(16))
 		ui.Text(page.Label).Style(style.FontSize(kit.RowFont), style.SingleLine(true))
-		if page.Section == About && state.Updater.Attention() {
-			ui.Spacer()
-			ui.Box().Key("update").Style(style.Size(6, 6), style.Radius(3), style.Background(palette.Danger), style.Shrink(0))
+		if page.Section == About {
+			ui.Show(func() bool { state.observe(); return state.Updater.Attention() }, func() {
+				ui.Spacer()
+				ui.Box().Key("update").Style(style.Size(6, 6), style.Radius(3), style.Background(palette.Danger), style.Shrink(0))
+			})
 		}
 	}).OnClick(func() { state.Open(page.Section) })
 }
