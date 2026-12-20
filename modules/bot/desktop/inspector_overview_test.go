@@ -18,8 +18,8 @@ func TestGroupOverviewHeader(t *testing.T) {
 	}}
 	cat := i18n.New(Locales)
 	tt := uitest.Fast(func(c *ui.Context) {
-		i18n.Bind(c, cat)
-		ctrl.contactOverview(c, ct).Render(c, nil)
+		i18n.BindAssembly(c, cat)
+		ui.Dynamic(func() { ctrl.contactOverview(c, ct).Render(c, nil) })
 	}, 280, 520, "zh-CN")
 	t.Cleanup(tt.Close)
 	find := func(label string) ui.Rect {
@@ -39,6 +39,17 @@ func TestGroupOverviewHeader(t *testing.T) {
 	ctrl.publish()
 	tt.Frame()
 	find(i18n.In("zh-CN", "composer_permission_ask"))
+	defer uitest.CheckSignals(t, tt)
+	find("Alpha")
+	membersLabel := cat.In("zh-CN", "bot_card_tab_members") + " 3"
+	if err := tt.Click(membersLabel); err != nil || tt.HasText("Alpha") {
+		t.Fatalf("collapse members: %v, %v", err, tt.Texts())
+	}
+	tt.SetDark(true)
+	if err := tt.Click(membersLabel); err != nil {
+		t.Fatal(err)
+	}
+	find("Alpha")
 }
 
 func TestBotOverviewDisclosureScope(t *testing.T) {

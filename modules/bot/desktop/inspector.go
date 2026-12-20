@@ -305,7 +305,7 @@ func (p *controller) renderInspectorPanel(c *ui.Context, sctx SlotContext, mount
 	sections := slices.Clone(extra)
 	if group {
 		people := InspectorSection{ID: "members", Title: i18n.T(c, "bot_card_tab_members"), Order: 20, Count: len(ct.Members), Render: func(c *ui.Context, close func()) {
-			p.renderMembers(c, sctx, close)
+			p.renderMembers(c, sctx, pal, close)
 		}}
 		if editable {
 			people.Actions = func(c *ui.Context, _ func()) {
@@ -340,7 +340,7 @@ func (p *controller) renderInspectorPanel(c *ui.Context, sctx SlotContext, mount
 					})
 					return
 				}
-				kit.InspectorList(c, len(bound), 2, func(c *ui.Context, i int) { p.renderChannelRow(c, bound[i], close) })
+				kit.InspectorList(c, len(bound), 2, func(c *ui.Context, i int) { p.renderChannelRow(c, bound[i], pal, close) })
 			}})
 	}
 	sections = slices.DeleteFunc(sections, func(sec InspectorSection) bool { return sec.Render == nil || sec.GroupOnly && !group })
@@ -455,9 +455,9 @@ func (p *controller) renderInspectorMeta(c *ui.Context, ct ContactView, session 
 	})
 }
 
-func (p *controller) renderMembers(c *ui.Context, sctx SlotContext, close func()) {
+// Disclosure bodies mount outside the binding that tracks the panel palette.
+func (p *controller) renderMembers(c *ui.Context, sctx SlotContext, pal *theme.Palette, close func()) {
 	ct := sctx.Contact
-	pal := theme.Of(c)
 	team := p.teamDetails[ct.Key]
 	if len(ct.Members) == 0 {
 		kit.SidebarEmptyRow(c, i18n.T(c, "bot_group_members_needed"))
@@ -515,8 +515,7 @@ func (p *controller) renderMembers(c *ui.Context, sctx SlotContext, close func()
 	})
 }
 
-func (p *controller) renderChannelRow(c *ui.Context, channel bot.ChannelConfig, closePopover func()) {
-	pal := theme.Of(c)
+func (p *controller) renderChannelRow(c *ui.Context, channel bot.ChannelConfig, pal *theme.Palette, closePopover func()) {
 	dlg := &p.channel
 	platform, _ := i18n.Lookup(c, "bot_channel_driver_"+channel.Driver)
 	platform = cmp.Or(platform, channel.PackageID, channel.Driver)
