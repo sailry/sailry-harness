@@ -127,6 +127,16 @@ func (x *conversationActions) TranscriptGeneration() uint64 {
 	return p.generation
 }
 
+// DockedTextGeneration also tracks the host catalog used for speaker avatars
+// and inline links. Drafts and provisional projections have no stable feed.
+func (x *conversationActions) DockedTextGeneration() (uint64, uint64) {
+	p := x.r.conversationPresentations[x.cv]
+	if x.mounted == nil || x.mountedDraft != nil || p.preview || p.offline || p.overlay != nil {
+		return 0, 0
+	}
+	return p.generation, x.r.controller.Revision()
+}
+
 // RebindConversation updates the editor's action target after a Node snapshot.
 // Never redirect a pending operation to a different conversation.
 func (x *conversationActions) RebindConversation(value shell.ConversationActions) bool {

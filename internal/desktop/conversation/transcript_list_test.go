@@ -474,6 +474,83 @@ func TestCompletedTextRetainsOnlyUnchangedRows(t *testing.T) {
 	refresh(true)
 }
 
+type dockedFeedActions struct {
+	feedActions
+	catalog uint64
+}
+
+func (a *dockedFeedActions) DockedTextGeneration() (uint64, uint64) {
+	return a.generation, a.catalog
+}
+
+func TestDockedCompletedTextRefresh(t *testing.T) {
+	const id, slot = "feed", "embedded/feed"
+	s := New()
+	a := &dockedFeedActions{feedActions: feedActions{generation: 1}}
+	sess := Session{DefaultSpeaker: "Sender", HideTurnMenus: true, HideTurnChanges: true}
+	turns := []Turn{{ID: "turn", Reply: Reply{Blocks: []Block{{Label: "Sender", Text: "See [report](app://42) for details."}}}}}
+	tt := ui.NewTester(func() {
+		c := ui.Current()
+		theme.Apply(c, "", theme.Light)
+		DockedSlot(c, s, slot, id, turns, &sess, a, nil)
+	}, 720, 520)
+	defer tt.Close()
+	tt.Frame()
+	refresh := func(changed bool) {
+		t.Helper()
+		before := len(tt.Remakes())
+		copy := sess
+		s.UpdateSlot(slot, id, turns, &copy, a)
+		tt.Frame()
+		remade := false
+		for _, r := range tt.Remakes()[before:] {
+			if strings.Contains(r.At, "transcript_list.go:") && r.Remade() {
+				remade = true
+			}
+		}
+		if remade != changed {
+			t.Fatalf("docked row rebuilt=%v, want %v: %v", remade, changed, tt.Remakes()[before:])
+		}
+	}
+	var opened string
+	sess.OpenTurnLink = func(_ *ui.Context, _, _, dest string) bool { opened = dest; return true }
+	for range 8 {
+		refresh(false)
+	}
+	link, ok := tt.AccessByRole(ui.RoleLink, "report")
+	if !ok {
+		t.Fatal(tt.Texts())
+	}
+	tt.ClickAt(link.Bounds.Center())
+	if opened != "app://42" {
+		t.Fatalf("retained link did not use the latest session: %q", opened)
+	}
+	a.catalog++
+	refresh(true)
+	turns[0].Reply.Blocks[0].Label = "Other"
+	refresh(true)
+	if !tt.HasText("Other") {
+		t.Fatal("speaker did not change")
+	}
+	turns[0].Reply.Blocks[0].Text = "See [report](app://43) for details."
+	refresh(true)
+	refresh(false)
+	turns[0].Reply.Blocks[0].Text = "[report](app://43) is ready.\n\n| Metric | Limit |\n| --- | --- |\n| Latency | < 2s |"
+	refresh(true)
+	refresh(false)
+	for _, embed := range []string{"[document](file:///report)", "![image](file:///image)", "```card\n{}\n```"} {
+		turns[0].Reply.Blocks[0].Text = embed
+		refresh(true)
+		refresh(true)
+	}
+	turns[0].Reply.Blocks[0].Text = "Complete"
+	refresh(true)
+	refresh(false)
+	sess.ReplyFooter = func(*ui.Context, string, bool) { ui.Text("Custom footer") }
+	refresh(true)
+	refresh(true)
+}
+
 func TestUpdateSlotIsolatesSameSessionProjections(t *testing.T) {
 	const id, panel = "shared", "docked/panel/shared"
 	s := New()

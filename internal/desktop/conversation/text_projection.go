@@ -5,10 +5,11 @@ import (
 	"time"
 )
 
-// Only the ordinary live feed can vouch for a generation. Retain a value
-// snapshot per visible row, never a pointer into a mutable projection.
+// Retain a value snapshot per visible row, never a pointer into a mutable
+// projection. Only live feeds can vouch for a generation.
 type textProjection struct {
-	generation, invalidation                               uint64
+	generation, invalidation, catalog                      uint64
+	speakers                                               SpeakerMode
 	user, text, source, label, role                        string
 	sent, finished                                         time.Time
 	elapsed                                                time.Duration
@@ -20,11 +21,8 @@ type textProjection struct {
 }
 
 func (m *sessionMount) completedText(i int) (textProjection, bool) {
-	feed, ok := m.actions.(interface{ TranscriptGeneration() uint64 })
 	s := m.session
-	if !ok || i < 0 || m.slot != m.id || s == nil || s.Loading || s.Diagnostic != nil ||
-		s.RenderTurnResult != nil || s.ReplyFooter != nil || s.DefaultSpeaker != "" || s.DefaultSpeakerAvatar != nil || s.Speakers != SpeakersOff ||
-		len(s.References) != 0 || len(m.state.references[m.id]) != 0 || m.state.SearchOpenIn(m.id) {
+	if i < 0 || s == nil || s.Loading || s.Diagnostic != nil || s.RenderTurnResult != nil || s.ReplyFooter != nil || m.state.SearchOpenIn(m.id) {
 		return textProjection{}, false
 	}
 	t := &m.turns[i]
@@ -34,9 +32,29 @@ func (m *sessionMount) completedText(i int) (textProjection, bool) {
 		return textProjection{}, false
 	}
 	b := &r.Blocks[0]
-	generation := feed.TranscriptGeneration()
-	// Links and embeds can depend on a resource outside the feed.
-	if generation == 0 || b.Kind != TextBlock || strings.ContainsAny(b.Text, "[<") || strings.Contains(b.Text, "://") {
+	if b.Kind != TextBlock {
+		return textProjection{}, false
+	}
+	var generation, catalog uint64
+	if m.slot == m.id {
+		feed, ok := m.actions.(interface{ TranscriptGeneration() uint64 })
+		if !ok || s.DefaultSpeaker != "" || s.DefaultSpeakerAvatar != nil || s.Speakers != SpeakersOff ||
+			len(s.References) != 0 || len(m.state.references[m.id]) != 0 || strings.ContainsAny(b.Text, "[<") || strings.Contains(b.Text, "://") {
+			return textProjection{}, false
+		}
+		generation = feed.TranscriptGeneration()
+	} else {
+		// Only an explicitly named speaker uses the catalog rather than a
+		// caller-supplied avatar. Inline links open through the latest slot
+		// frame. Keep reference chips and resource embeds on the full path.
+		feed, ok := m.actions.(interface{ DockedTextGeneration() (uint64, uint64) })
+		if !ok || !s.HideTurnMenus || !s.HideTurnChanges || b.Label == "" ||
+			t.User != "" && len(m.state.turnReferences(m.id, s, t.ID)) != 0 || !inlineReply(b.Text) {
+			return textProjection{}, false
+		}
+		generation, catalog = feed.DockedTextGeneration()
+	}
+	if generation == 0 {
 		return textProjection{}, false
 	}
 	reading := m.state.reading == t.ID
@@ -44,10 +62,40 @@ func (m *sessionMount) completedText(i int) (textProjection, bool) {
 		reading = active(t.ID)
 	}
 	return textProjection{
-		generation: generation, invalidation: m.invalidation, user: t.User, text: b.Text, source: b.SourceTurn, label: b.Label, role: b.SpeakerRole,
+		generation: generation, invalidation: m.invalidation, catalog: catalog, speakers: s.speakerMode(),
+		user: t.User, text: b.Text, source: b.SourceTurn, label: b.Label, role: b.SpeakerRole,
 		sent: t.Sent, finished: r.Finished, elapsed: r.Elapsed, controls: t.Controls, notice: r.Notice,
 		reading: reading, compact: m.state.CompactDisplay, last: i == len(m.turns)-1,
 		older: s.Older, loadingOlder: s.LoadingOlder, failed: s.OlderFailed, readonly: s.ReadOnly, connection: s.Connection,
 		hideMenus: s.HideTurnMenus, hideChanges: s.HideTurnChanges,
 	}, true
+}
+
+// Standalone links can turn into file cards independently of the transcript.
+// Leave images, custom code blocks and ambiguous markup to the embed resolver.
+func inlineReply(text string) bool {
+	if strings.Contains(text, "![") || strings.Contains(text, "```") || strings.Contains(text, "~~~") {
+		return false
+	}
+	for line := range strings.Lines(text) {
+		line = strings.TrimSpace(line)
+		// A comparison in prose or a table is not an autolink or HTML.
+		for rest := line; ; {
+			_, after, found := strings.Cut(rest, "<")
+			if !found {
+				break
+			}
+			if !strings.HasPrefix(after, " ") {
+				return false
+			}
+			rest = after
+		}
+		if strings.HasPrefix(line, "[") {
+			_, dest, ok := strings.Cut(line, "](")
+			if !ok || !strings.Contains(dest, ")") || strings.HasSuffix(line, ")") {
+				return false
+			}
+		}
+	}
+	return true
 }

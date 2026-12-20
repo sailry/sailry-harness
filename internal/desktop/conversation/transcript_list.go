@@ -146,9 +146,14 @@ func (s *State) UpdateSlot(slot, id string, turns []Turn, sess *Session, actions
 			continue
 		}
 		// A text-only append cannot rebind previously mounted callbacks.
-		if m.session != sess || !reflect.ValueOf(actions).Comparable() || m.actions != actions {
+		retargeted := !reflect.ValueOf(actions).Comparable() || m.actions != actions
+		if m.session != sess || retargeted {
 			m.stream = nil
-			m.invalidation++
+			// Docked displays copy Session to install slot-local presentation
+			// on every delivery. Their completed rows compare that data by value.
+			if retargeted || m.slot == m.id {
+				m.invalidation++
+			}
 		}
 		m.turns, m.session, m.actions = turns, sess, actions
 		if l := s.lists[slot]; l != nil && l.mount == m {
