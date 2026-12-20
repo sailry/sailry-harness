@@ -116,15 +116,17 @@ func (a *App) watchSession(id string, bind bool, update func(feedOnly bool)) {
 	}, func(v, prev revision) {
 		if initial {
 			initial = false
+			// BindSession needs its first projection synchronously, but like
+			// later deliveries it publishes state and belongs in Watch's apply.
+			if bind {
+				project(false)
+			}
 			return
 		}
 		if m.messages == a.Messages {
 			project(v.general == prev.general)
 		}
 	})
-	if bind {
-		project(false)
-	}
 }
 
 // NotifySession does not wake the sidebar, selection, layout or sibling editors.
@@ -183,6 +185,7 @@ func (a *App) conversation(c *ui.Context, cv *preview.Conversation, focus ui.Ele
 	var act ConversationActions
 	var stats *conversation.ContextStats
 	var entry *overviewPopover
+	var initialOverview *composer.Overview
 	welcome := ui.NewSignal(false)
 	var running, thinking, searching bool
 	var draft string
@@ -238,7 +241,13 @@ func (a *App) conversation(c *ui.Context, cv *preview.Conversation, focus ui.Ele
 					comp.Refresh(composer.DraftPart)
 				}
 			}
-			if entry != nil && !welcome.Peek() {
+		}
+		if !welcome.Peek() {
+			// Read the overview's controller snapshot during projection, not
+			// while constructing the transcript and its editor.
+			if entry == nil {
+				initialOverview = overview()
+			} else {
 				entry.act = actions
 				entry.observe(overview())
 			}
@@ -262,7 +271,8 @@ func (a *App) conversation(c *ui.Context, cv *preview.Conversation, focus ui.Ele
 		})
 	}
 	ui.Show(welcome, func() { a.welcomeConversation(c, cv, comp, ctx, act) }, func() {
-		entry = a.publishOverview(c, id, overview())
+		entry = a.publishOverview(c, id, initialOverview)
+		initialOverview = nil
 		entry.act = act
 		ui.OnCleanup(func() { entry = nil })
 		conversation.Docked(c, a.Messages, id, cv.Turns, &cv.Session, act, func() { composer.View(c, comp, ctx, act) })

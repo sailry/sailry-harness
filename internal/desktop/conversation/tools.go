@@ -254,7 +254,10 @@ func (s *State) wrapping(c *ui.Context, key string, wrap bool, head func(hovered
 	col.Children(func() {
 		t := rowSize(ui.ButtonBase(), size, wrap).Style(style.Gap(8), style.AlignSelf(style.Start), style.MaxWidth(style.Fill), style.Justify(style.Start), style.Cursor(style.CursorPointer)).Expanded(open).OnClick(toggle)
 		toolHead(t, open.Get, head)
-		ui.Show(open, func() {
+		ui.Dynamic(func() {
+			if !open.Get() {
+				return
+			}
 			revealing := s.revealOpen == key
 			if revealing {
 				s.revealWaiting = false
@@ -362,7 +365,8 @@ func (s *State) toolAppendStart(c *ui.Context, n int, key func(int) string) int 
 // Clip only during entry. A persistent height transition would animate
 // ordinary disclosure changes and move the following rows on hover.
 func toolRowEnter(c *ui.Context, row ui.Element) {
-	h := rowHeight(textSize(c))
+	// Only the entry animation uses this initial height. The row itself is live.
+	h := rowHeight(ui.Untrack(func() float32 { return textSize(c) }))
 	arrival := ui.NewAnimated(0, ui.Animation{Duration: 480 * time.Millisecond, Ease: flowEaseInOut})
 	arrival.Set(1)
 	row.Style(style.Dynamic(func() style.Attr {
@@ -416,12 +420,18 @@ func (s *State) rows(c *ui.Context, rail ui.Element, n int, key func(int) string
 	})
 	ui.For(func() []int { return shown.Get().indices }, key, func(i int) {
 		row := ui.Column().Key("enter-" + key(i)).Style(style.Shrink(0))
-		if i >= joining && !c.Preferences().ReduceMotion {
+		// Entry motion is decided once, not replayed on preference changes.
+		if i >= joining && !ui.Untrack(func() bool { return c.Preferences().ReduceMotion }) {
 			toolRowEnter(c, row)
 		}
 		row.Children(func() {
-			ui.Show(func() bool { p := shown.Get(); return p.hidden > 0 || len(p.indices) > 0 && p.indices[0] != i }, func() { connector(c) })
-			scope(func() { render(i) })
+			ui.Dynamic(func() {
+				p := shown.Get()
+				if p.hidden > 0 || len(p.indices) > 0 && p.indices[0] != i {
+					connector(c)
+				}
+			})
+			ui.Dynamic(func() { scope(func() { render(i) }) })
 		})
 	})
 }
@@ -472,15 +482,20 @@ func (cache *turnCache) readDetail(rail ui.Element, call Call) *ui.Signal[*Outpu
 	}
 	read := reads[call.ID]
 	if read == nil || read.rail != rail {
-		read = &toolRead{revision: call.DetailRevision, rail: rail, result: ui.NewSignal[*Output](nil)}
+		read = &toolRead{revision: call.DetailRevision, rail: rail}
 		if reads != nil {
 			reads[call.ID] = read
 		}
+		// A cache hit can deliver synchronously while the rail is being built.
+		var initial *Output
 		read.cancel = call.Load(func(output *Output) {
-			if read.rail.Valid() {
+			if read.result == nil {
+				initial = output
+			} else if read.rail.Valid() {
 				read.result.Set(output)
 			}
 		})
+		read.result = ui.NewSignal(initial)
 	}
 	ui.OnCleanup(func() {
 		if read.rail != rail {
@@ -524,11 +539,12 @@ func (s *State) row(c *ui.Context, call Call) {
 		// it. The callback may deliver immediately, or later on the UI thread.
 		ui.Show(visible, func() {
 			if call.Load == nil {
-				scope(func() { s.callOutput(c, call, card, true) })
+				ui.Dynamic(func() { scope(func() { s.callOutput(c, call, card, true) }) })
 				return
 			}
 			result := cache.readDetail(rail, call)
-			ui.DynamicOn(result.Get, func(output *Output) {
+			ui.Dynamic(func() {
+				output := result.Get()
 				scope(func() {
 					if output == nil {
 						s.callOutput(c, call, nil, true)
@@ -551,7 +567,9 @@ func (s *State) row(c *ui.Context, call Call) {
 					}
 				})
 			})
-		}, func() { scope(func() { s.callOutput(c, call, nil, false) }) })
+		}, func() {
+			ui.Dynamic(func() { scope(func() { s.callOutput(c, call, nil, false) }) })
+		})
 	})
 }
 
@@ -762,13 +780,15 @@ func (s *State) previewToggle(c *ui.Context, key string, full *ui.Signal[bool], 
 	if total <= previewLines {
 		return
 	}
-	ui.Show(full, func() {
+	ui.Dynamic(func() {
+		if !full.Get() {
+			s.revealRow(c, key, "chevron-down", i18n.T(c, "output_show_all", "count", total), func() { full.Set(true) })
+			return
+		}
 		if hidden > 0 {
 			s.notice(c, i18n.T(c, "diff_more_lines", "count", hidden), theme.Of(c).MutedForeground)
 		}
 		s.revealRow(c, key, "chevron-up", i18n.T(c, "output_show_less"), func() { full.Set(false) })
-	}, func() {
-		s.revealRow(c, key, "chevron-down", i18n.T(c, "output_show_all", "count", total), func() { full.Set(true) })
 	})
 }
 

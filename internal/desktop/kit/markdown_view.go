@@ -18,9 +18,9 @@ func Markdown[V ui.StringValue](c *ui.Context, src V, p MarkdownProps) *markdown
 		o.OnLink = p.OnLink
 	}
 	configureMarkdown(c, p, o)
-	if isMarkdownTheme(o.Theme) {
+	if o.Theme == nil || isMarkdownTheme(o.Theme) {
 		ui.Watch(func() *markdown.Theme { return MarkdownTheme(c, p.Variant) }, func(next, _ *markdown.Theme) {
-			if isMarkdownTheme(o.Theme) {
+			if o.Theme == nil || isMarkdownTheme(o.Theme) {
 				o.Theme = next
 			}
 		})
@@ -66,8 +66,9 @@ func Markdown[V ui.StringValue](c *ui.Context, src V, p MarkdownProps) *markdown
 }
 
 func markdownTooltip(c *ui.Context, tip ui.Element, text string) {
-	t := c.Theme()
-	Floating(c, tip).Style(s.Radius(theme.Of(c).Radius), s.MaxWidth(t.Space(80)),
-		s.Padding(t.Space(1.25), t.Space(2)), s.FontSize(t.FontSize), s.MarginBottom(t.Space(1.5))).
-		Children(func() { ui.Text(text) })
+	Floating(c, tip).Style(s.Dynamic(func() s.Attr {
+		t := c.Theme()
+		return s.Of(s.Radius(theme.Of(c).Radius), s.MaxWidth(t.Space(80)),
+			s.Padding(t.Space(1.25), t.Space(2)), s.FontSize(t.FontSize), s.MarginBottom(t.Space(1.5)))
+	})).Children(func() { ui.Text(text) })
 }

@@ -446,8 +446,23 @@ func TestWorktreeMenu(t *testing.T) {
 	}
 }
 
+func checkShellSignals(t *testing.T, tt *ui.Tester) {
+	t.Helper()
+	for kind, sites := range map[string][]string{
+		"untracked read": tt.Untracked(),
+		"owned write":    tt.OwnedWrites(),
+		"store write":    tt.StoreWrites(),
+		"static effect":  tt.StaticEffects(),
+	} {
+		if len(sites) != 0 {
+			t.Errorf("%s (%d), first at %s", kind, len(sites), sites[0])
+		}
+	}
+}
+
 func TestSettingsNavigation(t *testing.T) {
 	a, tt := newTester(t)
+	defer checkShellSignals(t, tt)
 	click(t, tt, "Settings")
 	if a.Page != SettingsPage || a.Settings.Section != settings.General {
 		t.Fatalf("page %q section %q", a.Page, a.Settings.Section)
@@ -545,6 +560,7 @@ func TestSettingsNavigation(t *testing.T) {
 
 func TestThemeSwitch(t *testing.T) {
 	a, tt := newTester(t)
+	defer checkShellSignals(t, tt)
 	bg := func() string {
 		c := tt.Image().At(640, 600)
 		r, g, b, _ := c.RGBA()

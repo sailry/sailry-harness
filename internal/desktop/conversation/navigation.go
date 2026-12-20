@@ -74,12 +74,16 @@ func (u *navigation) view(c *ui.Context, l *transcriptList) {
 	if u.paint == nil {
 		u.paint, u.hit, u.build, u.went = u.draw, u.hits, u.children, -1
 	}
-	p := theme.Of(c)
-	u.c, u.transcript = c, l
-	u.aside, u.tick, u.muted = l.frame.aside, p.Foreground, p.MutedForeground
+	u.c, u.transcript, u.aside = c, l, l.frame.aside
 	u.box = ui.Box().Key("navigation").Style(st.Position(st.Absolute), st.Left(0), st.Top(0), st.Right(u.aside), st.Bottom(0)).PassThrough(true)
 	u.box.Draw(u.paint).Children(u.build)
-	ui.Effect(func() { l.mount.revision.Get(); l.scroll.Y(); u.box.Repaint() })
+	ui.Effect(func() {
+		l.mount.revision.Get()
+		l.scroll.Y()
+		p := theme.Of(c)
+		u.tick, u.muted = p.Foreground, p.MutedForeground
+		u.box.Repaint()
+	})
 }
 
 func (u *navigation) turns() []Turn {
@@ -94,7 +98,7 @@ func (u *navigation) children() {
 	size := u.box.Size()
 	ui.Show(func() bool { w := size.Get().Width; return w >= railMin || w == 0 && c.Size().Get().Width >= railMin }, func() {
 		hover := ui.NewSignal(-1)
-		rail := ui.Box().Key("rail").Style(st.Position(st.Absolute), st.Left(0), st.Top(0), st.Bottom(0), st.Width(railWidth)).HitTest(u.hit).Role(ui.RoleSlider).Label(i18n.T(c, "chat_navigation")).Focusable()
+		rail := ui.Box().Key("rail").Style(st.Position(st.Absolute), st.Left(0), st.Top(0), st.Bottom(0), st.Width(railWidth)).HitTest(u.hit).Role(ui.RoleSlider).Label(func() string { return i18n.T(c, "chat_navigation") }).Focusable()
 		rail.Value(func() string {
 			l.mount.revision.Get()
 			l.scroll.Y()

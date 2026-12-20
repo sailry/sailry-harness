@@ -498,16 +498,16 @@ func docked(c *ui.Context, s *State, slot, id string, turns []Turn, sess *Sessio
 	})
 	waiting := func() bool { m.revision.Get(); return m.session != nil && m.session.Loading }
 	key := dockKey{slot: slot, split: s.Split, embedded: slot != id}
-	d := &dock{key: key, reserve: s.dockReserve(key)}
-	reserve := ui.NewSignal(float32(0))
+	d := &dock{key: key}
 	if below != nil {
-		reserve.Set(d.reserve)
+		d.reserve = s.dockReserve(key)
 		ui.OnCleanup(func() {
 			if s.docks[slot] == d {
 				delete(s.docks, slot)
 			}
 		})
 	}
+	reserve := ui.NewSignal(d.reserve)
 	ui.Column().Key(slot).Style(st.Grow(1), st.Shrink(1), st.MinHeight(0), st.MinWidth(0)).Children(func() {
 		ui.DynamicOn(waiting, func(loadingNow bool) {
 			if loadingNow {
@@ -528,15 +528,15 @@ func docked(c *ui.Context, s *State, slot, id string, turns []Turn, sess *Sessio
 			if below != nil {
 				s.docks[slot] = d
 			}
-			ui.DynamicOn(func() Connection {
+			ui.Dynamic(func() {
 				m.revision.Get()
-				if len(m.turns) == 0 && m.session != nil {
-					return m.session.Connection
+				if len(m.turns) == 0 {
+					banner(c, m.session)
 				}
-				return Connected
-			}, func(Connection) { banner(c, m.session) })
+			})
 			s.transcript(m, reserve)
-			ui.DynamicOn(m.revision.Get, func(uint64) {
+			ui.Dynamic(func() {
+				m.revision.Get()
 				s.viewer(c, id, m.actions, m.session)
 				s.confirmRewind(c, id, m.actions)
 				s.searchResult(c, id)
@@ -604,7 +604,7 @@ func (m *sessionMount) withSession(build func()) {
 	defaultColor := pal.LinkInk()
 	var baseIcon func(string, float32) (markdown.InlineObject, bool)
 	if sessionLink != nil {
-		baseIcon = sessionIcon(c, sessionLink)
+		baseIcon = sessionIcon(pal, sessionLink)
 	}
 	s.md.LinkIcon = func(dest string, size float32) (markdown.InlineObject, bool) {
 		if baseIcon != nil {
@@ -662,9 +662,10 @@ func (m *sessionMount) withSession(build func()) {
 				return nil
 			}
 			return func(tip ui.Element) {
-				t := c.Theme()
-				kit.Floating(c, tip).Style(st.Radius(theme.Of(c).Radius), st.MaxWidth(t.Space(80))).Style(st.Padding(t.Space(1.25), t.Space(2)), st.FontSize(t.FontSize), st.Margin(0, 0, t.Space(1.5), 0)).
-					Children(func() { ui.Text(tipText) })
+				kit.Floating(c, tip).Style(st.Dynamic(func() st.Attr {
+					t := c.Theme()
+					return st.Of(st.Radius(theme.Of(c).Radius), st.MaxWidth(t.Space(80)), st.Padding(t.Space(1.25), t.Space(2)), st.FontSize(t.FontSize), st.Margin(0, 0, t.Space(1.5), 0))
+				})).Children(func() { ui.Text(tipText) })
 			}
 		}
 	}
@@ -710,7 +711,7 @@ func (s *State) mountList(l *transcriptList, reserve *ui.Signal[float32]) {
 	m := l.mount
 	c, slot := m.c, m.slot
 	pane := ui.Box().Key("transcript").Style(st.Grow(1), st.Shrink(1), st.MinHeight(0), st.Width(st.Fill))
-	kit.Draws(pane, kit.Backdrop(c, "conversation"))
+	ui.Effect(func() { pane.Draw(kit.Backdrop(c, "conversation")) })
 	pane.OnScroll(l.handleInput)
 	if sess := m.session; sess != nil && sess.Older > 0 && sess.FillOnOpen && !l.layout.pending {
 		l.filling = true
@@ -761,16 +762,20 @@ func (s *State) mountList(l *transcriptList, reserve *ui.Signal[float32]) {
 				l.checkOlder()
 			}
 		})
-		ui.Watch(m.revision.Get, func(_, _ uint64) { l.wasLoading = false })
-		if theme.Of(c).Variant == nil {
+		ui.Effect(func() {
+			palette := theme.Of(c)
+			if palette.Variant != nil {
+				list.DrawOver(nil)
+				return
+			}
 			list.DrawOver(func(p *ui.Painter, r ui.Rect) {
 				if reserve.Peek() == 0 && l.scroll != nil && l.scroll.Y() > 0.5 {
-					paintHeaderFade(p, r, theme.Of(c).Sidebar)
+					paintHeaderFade(p, r, palette.Sidebar)
 				}
 			})
-		}
-		ui.Effect(func() {
-			m.revision.Get()
+		})
+		ui.Watch(m.revision.Get, func(_, _ uint64) {
+			l.wasLoading = false
 			if m.session != nil && len(m.turns) > 0 && !s.Split {
 				m.rail.Set(l)
 			} else {
@@ -1448,38 +1453,49 @@ func (s *State) streamSource(c *ui.Context, key string, src string, streaming bo
 	if s.cache == nil {
 		return func() string { return src }
 	}
-	read := func() string { return src }
+	var live *ui.Signal[string]
 	if v := s.cache.stream; v != nil && !v.bound && v.text.Peek() == src {
 		v.bound = true
-		read = v.text.Get
+		live = v.text
 	}
 	if !streaming {
-		return read
+		if live != nil {
+			return live.Get
+		}
+		return func() string { return src }
 	}
 	p := s.cache.previews[key]
 	if p == nil {
 		p = &streamPreview{}
 		s.cache.previews[key] = p
 	}
-	output := ui.NewSignal(p.shown)
-	ui.Effect(func() {
-		src := read()
+	var output *ui.Signal[string]
+	preview := func(src string) string {
 		if len(src) < 1024 {
 			*p = streamPreview{}
-			output.Set(src)
-			return
+			return src
 		}
 		now := c.Now()
 		if p.shown != "" && now.Before(p.next) && strings.HasPrefix(src, p.shown) {
 			if src != p.shown {
-				ui.OnCleanup(c.After(p.next.Sub(now), func() { p.shown, p.next = src, c.Now().Add(streamPreviewInterval); output.Set(src) }))
+				ui.OnCleanup(c.After(p.next.Sub(now), func() {
+					p.shown, p.next = src, c.Now().Add(streamPreviewInterval)
+					output.Set(src)
+				}))
 			}
-			output.Set(p.shown)
-			return
+			return p.shown
 		}
 		p.shown, p.next = src, now.Add(streamPreviewInterval)
-		output.Set(src)
-	})
+		return src
+	}
+	if live == nil {
+		// A projected block has no signal to watch. Its row owns any timer.
+		output = ui.NewSignal(preview(src))
+	} else {
+		output = ui.NewSignal(p.shown)
+		// Each append cancels the previous apply's timer before scheduling another.
+		ui.Watch(live.Get, func(next, _ string) { output.Set(preview(next)) })
+	}
 	return output.Get
 }
 

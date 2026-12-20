@@ -128,8 +128,8 @@ func inlineRun(text string, ext parser.Extensions) (string, bool) {
 
 // sessionIcon gives a link that opens a session the agent's icon before
 // its text, in the link's color.
-func sessionIcon(c *ui.Context, session func(string) bool) func(string, float32) (markdown.InlineObject, bool) {
-	color := theme.Of(c).Primary
+func sessionIcon(palette *theme.Palette, session func(string) bool) func(string, float32) (markdown.InlineObject, bool) {
+	color := palette.Primary
 	return func(dest string, size float32) (markdown.InlineObject, bool) {
 		if !session(dest) {
 			return markdown.InlineObject{}, false

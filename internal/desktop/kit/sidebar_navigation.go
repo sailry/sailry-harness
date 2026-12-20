@@ -145,8 +145,12 @@ func (g *SidebarGroup) header(c *ui.Context, row ui.Element) *ui.CollapsiblePart
 		}))
 		parts.Trigger.Style(s.Grow(1), s.Shrink(1), s.MinWidth(0), s.Height(32), s.PaddingX(8), s.Gap(6), s.Cursor(s.CursorPointer)).Children(func() {
 			sidebarChevron(c, g.Open, 12)
-			if g.Art != "" && HasArtIcon(c, g.Art) {
-				ArtIcon(c, g.Art, nil, 14, s.Color{})
+			if g.Art != "" {
+				ui.Dynamic(func() {
+					if HasArtIcon(c, g.Art) {
+						ArtIcon(c, g.Art, nil, 14, s.Color{})
+					}
+				})
 			}
 			Level(c, ui.Text(g.Title).Style(s.FontSize(RowFont), s.SingleLine(true), s.Shrink(1), s.MinWidth(0), s.Ellipsis("…")), RowFont, g.Title)
 			if g.Count > 0 {
@@ -323,15 +327,14 @@ func (r SidebarListRow) Draw(c *ui.Context) ui.Element {
 	}
 	hovered := ui.NewSignal(false)
 	row.OnHover(hovered.Set)
-	SidebarRowLook(c, row, r.Selected, r.Active, false, inset)
-	color := func() s.Color { return sidebarInk(c, r.Selected, r.Active || stackedDetail) }
+	SidebarRowLook(c, row, r.Selected, r.Active || stackedDetail, false, inset)
 	if r.Menu != nil {
 		row.ContextMenu(r.Menu)
 	}
 	if stackedDetail {
 		row.Style(s.Height(SidebarDetailRowHeight), s.Gap(10), s.Align(s.Center))
 	}
-	row.Style(s.TextColor(color)).Children(func() {
+	row.Children(func() {
 		if r.Leading != nil {
 			r.Leading()
 		}
@@ -472,20 +475,24 @@ func (r SidebarProjectRow) Draw(c *ui.Context, children func()) {
 }
 
 // SidebarRowLook applies the session row geometry and the theme's hover and
-// selection colors to a native button (or an inline editor).
+// selection colors to a native button (or an inline editor). The row follows
+// theme changes; the return value is its initial text color.
 func SidebarRowLook(c *ui.Context, row ui.Element, selected, active, editing bool, inset float32) s.Color {
-	row.Style(s.Height(28), s.PaddingStart(inset), s.PaddingEnd(8), s.Gap(8), ui.Animate(&controlHover), s.Dynamic(func() s.Attr {
+	ink := ui.NewMemo(func() s.Color { return sidebarInk(c, selected, active) })
+	row.Style(s.Height(28), s.PaddingStart(inset), s.PaddingEnd(8), s.Gap(8), s.TextColor(ink), ui.Animate(&controlHover), s.Dynamic(func() s.Attr {
 		p := theme.Of(c)
 		hover := s.Background(p.SidebarItem(selected, true))
-		if !selected {
+		if !selected && !editing {
 			hover = s.Of(hover, s.TextColor(p.SidebarForeground))
 		}
 		return s.Of(s.Radius(p.Radius), s.Background(p.SidebarItem(selected, false)), s.Hover(hover))
 	}))
-	if selected && !editing {
+	if editing {
+		row.Style(s.CaretColor(ink))
+	} else if selected {
 		row.AccessSelected(true)
 	}
-	return sidebarInk(c, selected, active)
+	return ink.Peek()
 }
 
 func sidebarInk(c *ui.Context, selected, active bool) s.Color {
@@ -522,8 +529,7 @@ func SidebarIconEntryTrailing(c *ui.Context, key, title string, selected, nested
 	}
 	row := ui.ButtonBase().Key(key).Label(title)
 	SidebarRowLook(c, row, selected, false, false, inset)
-	color := func() s.Color { return sidebarInk(c, selected, false) }
-	return row.Style(s.TextColor(color)).Children(func() {
+	return row.Children(func() {
 		if leading != nil {
 			leading()
 		}
@@ -555,8 +561,7 @@ func SidebarDetailEntry(c *ui.Context, key, title, detail string, selected, nest
 	}
 	row := ui.ButtonBase().Key(key).Label(title).Description(detail)
 	SidebarRowLook(c, row, selected, true, false, inset)
-	color := func() s.Color { return sidebarInk(c, selected, true) }
-	row.Style(s.Height(SidebarDetailRowHeight), s.Gap(10), s.Align(s.Center), s.TextColor(color)).Children(func() {
+	row.Style(s.Height(SidebarDetailRowHeight), s.Gap(10), s.Align(s.Center)).Children(func() {
 		if leading != nil {
 			leading()
 		}
@@ -580,8 +585,7 @@ func SidebarDetailEntryTrailing(c *ui.Context, key, title, detail string, select
 	}
 	row := ui.ButtonBase().Key(key).Label(title).Description(detail)
 	SidebarRowLook(c, row, selected, true, false, inset)
-	color := func() s.Color { return sidebarInk(c, selected, true) }
-	return row.Style(s.Height(SidebarDetailRowHeight), s.Gap(8), s.Align(s.Center), s.TextColor(color)).Children(func() {
+	return row.Style(s.Height(SidebarDetailRowHeight), s.Gap(8), s.Align(s.Center)).Children(func() {
 		if leading != nil {
 			leading()
 		}

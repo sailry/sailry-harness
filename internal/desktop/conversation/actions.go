@@ -292,7 +292,10 @@ func (s *State) userFooterAligned(c *ui.Context, t *Turn, over func() bool, fold
 			ui.Show(hovered, func() { ui.Text(t.Sent.Format("15:04")).Style(st.FontSize(kit.RowFont), st.SingleLine(true)) })
 		}
 		session := s.renderSession
-		ui.Show(func() bool { return fold.long != nil && fold.long() }, func() {
+		ui.Dynamic(func() {
+			if fold.long == nil || !fold.long() {
+				return
+			}
 			label, chevron := i18n.T(c, "message_expand"), icons.ChevronDown
 			if fold.open {
 				label, chevron = i18n.T(c, "message_collapse"), icons.ChevronUp

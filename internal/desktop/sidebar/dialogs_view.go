@@ -10,7 +10,7 @@ import (
 func Dialogs(c *ui.Context, s *State) {
 	s.editorDialog(c)
 	open := ui.NewSignal(s.confirm.open)
-	ui.Effect(func() { s.revision.Get(); open.Set(s.confirm.open) })
+	ui.Watch(func() bool { s.revision.Get(); return s.confirm.open }, func(on, _ bool) { open.Set(on) })
 	kit.Confirm(c, open, func() kit.Confirmation {
 		s.revision.Get()
 		return kit.Confirmation{Title: s.confirm.title, Message: s.confirm.message, Buttons: []string{i18n.T(c, "settings_cancel"), s.confirm.action}, Default: 1, Cancel: 0}

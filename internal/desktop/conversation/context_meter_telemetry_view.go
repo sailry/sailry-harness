@@ -83,7 +83,7 @@ func meterPopover(c *ui.Context, s *ContextMeterState, anchor ui.Element, id str
 	})
 	kit.Popover(c, anchor, open, func(panel ui.Element) {
 		panel.Style(style.Padding(0))
-		content(panel)
+		ui.Dynamic(func() { content(panel) })
 	}, ui.Placement{Side: ui.SideTop, Align: style.End, Offset: 8})
 }
 

@@ -91,7 +91,10 @@ func ContextMeterDisclosure(c *ui.Context, d *ContextStats, open *bool) {
 			if open == nil && hasLimit {
 				contextOverviewTrack(c, d, parts, 8)
 			}
-			ui.Show(func() bool { return !disclose || expanded.Get() }, func() {
+			ui.Dynamic(func() {
+				if disclose && !expanded.Get() {
+					return
+				}
 				if disclose {
 					if left := d.remaining(d.Limit); left != nil {
 						ui.Row().Key("remaining").Style(style.Width(style.Fill), style.MinWidth(0), style.Gap(8), style.Align(style.Center),

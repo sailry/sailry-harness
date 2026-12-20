@@ -49,7 +49,6 @@ func (s *State) conversation(c *ui.Context, cv *preview.Conversation, kind rowKi
 }
 
 func (s *State) conversationButton(c *ui.Context, cv *preview.Conversation, kind rowKind) {
-	p := theme.Of(c)
 	position := sessionPosition{selectionKey(cv), kind}
 	indent := float32(pinnedIndent)
 	if kind == rowTree {
@@ -66,10 +65,17 @@ func (s *State) conversationButton(c *ui.Context, cv *preview.Conversation, kind
 			}
 		}
 	}
+	look := func(b ui.Element) {
+		kit.SidebarRowLook(c, b, false, !editing && cv.Status == preview.Running, editing, indent)
+		b.Style(st.Height(rowHeight), st.Dynamic(func() st.Attr {
+			p := theme.Of(c)
+			return st.When(selected.Get(), st.Background(p.SidebarItem(true, false)), st.TextColor(p.SidebarAccentForeground), st.CaretColor(p.SidebarAccentForeground), st.Hover(st.Background(p.SidebarItem(true, true)), st.TextColor(p.SidebarAccentForeground)))
+		}))
+	}
 	if editing {
 		b := ui.Row().Key(RowKey(cv))
-		ink := kit.SidebarRowLook(c, b, selected.Get(), false, true, indent)
-		b.Style(st.Height(rowHeight), st.Align(st.Center), st.Shrink(0)).Children(func() { s.renameTitle(c, cv, ink) })
+		look(b)
+		b.Style(st.Align(st.Center), st.Shrink(0)).Children(func() { s.renameTitle(c, cv) })
 		return
 	}
 	title := Title(c, cv)
@@ -88,8 +94,9 @@ func (s *State) conversationButton(c *ui.Context, cv *preview.Conversation, kind
 			s.changed()
 		}
 	})
-	ink := kit.SidebarRowLook(c, b, false, cv.Status == preview.Running, false, indent)
-	b.AccessSelected(selected.Get).Style(st.Height(rowHeight), st.TextColor(ink), st.When(selected.Get, st.Background(p.SidebarItem(true, false)), st.TextColor(p.SidebarAccentForeground), st.Hover(st.Background(p.SidebarItem(true, true)), st.TextColor(p.SidebarAccentForeground))))
+	look(b)
+	b.AccessSelected(selected.Get)
+	muted := func() st.Color { return theme.Of(c).MutedForeground }
 	twoLine := s.TwoLine
 	if twoLine {
 		b.Style(st.Height(kit.SidebarDetailRowHeight), st.Align(st.Center))
@@ -116,25 +123,25 @@ func (s *State) conversationButton(c *ui.Context, cv *preview.Conversation, kind
 	}
 	s.details(c, b, cv)
 	titleLine := func() {
-		name = sessionTitle(c, title, false).Style(st.When(selected.Get, st.TextColor(p.SidebarAccentForeground)))
+		name = sessionTitle(c, title, selected.Get)
 		if !cv.Offline && s.nonMainWorktree(cv) {
-			ui.Icon(icons.Network).Style(st.FontSize(14), st.TextColor(p.MutedForeground)).Label(cv.Worktree)
+			ui.Icon(icons.Network).Style(st.FontSize(14), st.TextColor(muted)).Label(cv.Worktree)
 		}
 		ui.Show(hovered, func() {
 			if cv.Archived {
-				kit.IconButton(c, icons.Inbox, i18n.T(c, "backup_unarchive"), 20, false).Key("unarchive").Style(st.TextColor(p.MutedForeground)).OnClick(func() { s.unarchive(cv); s.changed() })
+				kit.IconButton(c, icons.Inbox, i18n.T(c, "backup_unarchive"), 20, false).Key("unarchive").Style(st.TextColor(muted)).OnClick(func() { s.unarchive(cv); s.changed() })
 				return
 			}
 			icon, label := icons.Pin, i18n.T(c, "workspace_pin")
 			if cv.Pinned {
 				icon, label = icons.PinOff, i18n.T(c, "workspace_unpin")
 			}
-			kit.IconButton(c, icon, label, 20, false).Key("pin").Style(st.TextColor(p.MutedForeground)).OnClick(func() { s.TogglePin(cv); s.changed() })
+			kit.IconButton(c, icon, label, 20, false).Key("pin").Style(st.TextColor(muted)).OnClick(func() { s.TogglePin(cv); s.changed() })
 			// A disabled archive target focuses the enclosing row without
 			// activating it. MyGo otherwise blocks the entire disabled subtree.
 			allowed := s.canArchive(cv)
 			ui.Box().Style(st.Size(20), st.Shrink(0)).Children(func() {
-				kit.IconButton(c, icons.Inbox, i18n.T(c, "workspace_archive"), 20, false).Key("archive").Style(st.TextColor(p.MutedForeground)).Disabled(!allowed).OnClick(func() { s.archive(c, cv); s.changed() })
+				kit.IconButton(c, icons.Inbox, i18n.T(c, "workspace_archive"), 20, false).Key("archive").Style(st.TextColor(muted)).Disabled(!allowed).OnClick(func() { s.archive(c, cv); s.changed() })
 				if !allowed {
 					ui.Box().Style(st.Position(st.Absolute), st.Size(20)).OnPointer(func(ev ui.PointerEvent) {
 						if ev.Kind == ui.PointerPress {
@@ -149,11 +156,11 @@ func (s *State) conversationButton(c *ui.Context, cv *preview.Conversation, kind
 		}, func() {
 			if kind == rowPinned && !twoLine {
 				if pr := s.Data.ProjectHolding(cv); pr != nil {
-					ui.Text(pr.Name).Style(st.FontSize(kit.RowFont), st.SingleLine(true), st.MaxWidth(80), st.TextColor(p.MutedForeground))
+					ui.Text(pr.Name).Style(st.FontSize(kit.RowFont), st.SingleLine(true), st.MaxWidth(80), st.TextColor(muted))
 				}
 			}
 			if cv.Offline {
-				ui.Icon(icons.Network).Label(i18n.T(c, "resource_offline")).Style(st.FontSize(14), st.Shrink(0), st.TextColor(p.MutedForeground))
+				ui.Icon(icons.Network).Label(i18n.T(c, "resource_offline")).Style(st.FontSize(14), st.Shrink(0), st.TextColor(muted))
 				return
 			}
 			now := preview.Now
@@ -173,9 +180,9 @@ func (s *State) conversationButton(c *ui.Context, cv *preview.Conversation, kind
 			if icon, detail := s.conversationSubtitle(c, cv, kind); detail != "" {
 				ui.Row().Key("sub").Style(st.Width(st.Fill), st.Gap(4), st.Align(st.Center)).Children(func() {
 					if icon != nil {
-						ui.Icon(icon).Style(st.FontSize(11), st.TextColor(p.MutedForeground.Alpha(.7)), st.Shrink(0))
+						ui.Icon(icon).Style(st.FontSize(11), st.TextColor(func() st.Color { return muted().Alpha(.7) }), st.Shrink(0))
 					}
-					ui.Text(detail).Key("sub-text").Style(st.FontSize(kit.RowFont), st.SingleLine(true), st.Ellipsis("…"), st.TextColor(p.SecondaryInk()))
+					ui.Text(detail).Key("sub-text").Style(st.FontSize(kit.RowFont), st.SingleLine(true), st.Ellipsis("…"), st.TextColor(func() st.Color { return theme.Of(c).SecondaryInk() }))
 				})
 			}
 		})
@@ -214,7 +221,7 @@ func (s *State) reorder(c *ui.Context, b ui.Element, cv *preview.Conversation, a
 			if side == 0 {
 				return
 			}
-			line := ui.Box().Key("drop").Style(st.Position(st.Absolute), st.Left(0), st.Right(0), st.Height(2), st.Radius(1), st.Background(theme.Of(c).Primary)).PassThrough(true)
+			line := ui.Box().Key("drop").Style(st.Position(st.Absolute), st.Left(0), st.Right(0), st.Height(2), st.Radius(1), st.Background(func() st.Color { return theme.Of(c).Primary })).PassThrough(true)
 			if side > 0 {
 				line.Style(st.Bottom(-1))
 			} else {
@@ -224,7 +231,7 @@ func (s *State) reorder(c *ui.Context, b ui.Element, cv *preview.Conversation, a
 	})
 }
 
-func (s *State) renameTitle(c *ui.Context, cv *preview.Conversation, text st.Color) {
+func (s *State) renameTitle(c *ui.Context, cv *preview.Conversation) {
 	generation := s.renameGeneration
 	draft := ui.NewSignal(s.draft)
 	active := func() bool { return generation == s.renameGeneration && s.renamingRow(cv) && !s.renamePending }
@@ -262,7 +269,7 @@ func (s *State) renameTitle(c *ui.Context, cv *preview.Conversation, text st.Col
 		s.changed()
 	}
 	input := ui.TextInputBase(draft).OnChange(func() { s.draft = draft.Peek() }).OnSubmit(commit)
-	input.Key("rename").Style(st.Grow(1), st.Shrink(1), st.FontSize(kit.RowFont), st.TextColor(text), st.CaretColor(text)).FocusRing(false).Label(i18n.T(c, "workspace_rename")).AutoFocus().Disabled(s.renamePending).OnShortcut(0, ui.KeyEscape, cancel).OnFocusLeave(func() {
+	input.Key("rename").Style(st.Grow(1), st.Shrink(1), st.FontSize(kit.RowFont)).FocusRing(false).Label(i18n.T(c, "workspace_rename")).AutoFocus().Disabled(s.renamePending).OnShortcut(0, ui.KeyEscape, cancel).OnFocusLeave(func() {
 		if _, ok := ValidTitle(draft.Peek()); ok {
 			commit()
 		} else {

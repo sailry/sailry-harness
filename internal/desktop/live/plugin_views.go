@@ -42,7 +42,7 @@ type pluginViewFailure struct {
 }
 
 type pluginViewState struct {
-	overlays                                 *ui.Signal[uint64]
+	overlays                                 *ui.Signal[struct{}]
 	accounts                                 []*pluginRailAccount
 	published                                *pluginMountedView
 	drawNavigation, drawHeading, drawDetails func(*ui.Context)

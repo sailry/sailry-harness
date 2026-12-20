@@ -533,8 +533,11 @@ func customBackground(c *ui.Context, look Look, m *Model) {
 	if look.CustomBackground == nil {
 		return
 	}
+	ui.Dynamic(func() { backgroundControls(c, look, m, theme.Of(c)) })
+}
+
+func backgroundControls(c *ui.Context, look Look, m *Model, p *theme.Palette) {
 	bg := look.CustomBackground
-	p := theme.Of(c)
 	hasImage := bg.File != ""
 	choose := func() {
 		if look.Actions != nil && look.Actions.ChooseBackground != nil {

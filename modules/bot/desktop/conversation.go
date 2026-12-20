@@ -335,19 +335,25 @@ func (p *controller) permissionButton(c *ui.Context, ct ContactView) {
 			break
 		}
 	}
-	pal := theme.Of(c)
 	label := i18n.T(c, active.labelKey)
-	ink := pal.Foreground
-	if active.warning {
-		ink = pal.Warning
+	ink := func() style.Color {
+		pal := theme.Of(c)
+		if active.warning {
+			return pal.Warning
+		}
+		return pal.Foreground
 	}
 	disabled := !p.connected()
 	menuID := fmt.Sprintf("bot-permission-%p-%s-%s", p, ct.Node.String(), ct.Key)
-	if disabled && kit.MenuOpen(c, menuID) {
-		kit.OpenMenu(c, menuID, false)
-	}
 	kit.MenuButton(c, menuID, func(b ui.Element) {
-		kit.Tooltip(c, kit.GhostLook(c, b.Disabled(disabled), kit.MenuOpen(c, menuID)).
+		if disabled {
+			ui.Watch(func() bool { return kit.MenuOpen(c, menuID) }, func(open, _ bool) {
+				if open {
+					kit.OpenMenu(c, menuID, false)
+				}
+			})
+		}
+		kit.Tooltip(c, kit.MenuGhostLook(c, b.Disabled(disabled), menuID).
 			Label(label).Style(style.Width(32), style.Height(32), style.Radius(16), style.TextColor(ink), style.Shrink(0)).
 			Children(func() {
 				ui.Icon(active.icon).Style(style.FontSize(16))

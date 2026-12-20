@@ -176,7 +176,7 @@ func (s *State) moreButton(c *ui.Context, key string, indent float32) {
 	if s.more[key] {
 		label, arrow = i18n.T(c, "sidebar_sessions_less"), icons.ChevronUp
 	}
-	kit.Ghost(c, label, false).Key(key+"/more").Style(st.Width(st.Fill), st.Height(rowHeight), st.PaddingStart(indent), st.Gap(8), st.Justify(st.Start), st.TextColor(theme.Of(c).MutedForeground)).Children(func() {
+	kit.Ghost(c, label, false).Key(key+"/more").Style(st.Width(st.Fill), st.Height(rowHeight), st.PaddingStart(indent), st.Gap(8), st.Justify(st.Start), st.TextColor(func() st.Color { return theme.Of(c).MutedForeground })).Children(func() {
 		ui.Icon(arrow).Style(st.FontSize(kit.IconFont), st.Shrink(0))
 		ui.Text(label).Style(st.FontSize(kit.RowFont), st.SingleLine(true), st.Shrink(1), st.MinWidth(0), st.Ellipsis("…"))
 	}).OnClick(func() { s.more[key] = !s.more[key]; s.changed() })
@@ -277,12 +277,11 @@ func (s *State) DirectoryProject(c *ui.Context, pr *viewmodel.Project, selected 
 }
 
 func (s *State) directoryProject(c *ui.Context, pr *viewmodel.Project, selected bool, selectProject func(), extra func(*ui.Menu), children func()) {
-	p := theme.Of(c)
 	row := kit.SidebarProjectRow{Key: pr.Host + "/" + pr.ID, Title: pr.Name, Icon: pr.Icon, Color: pr.Color, Open: s.opened("project/" + pr.ID), Selected: selected, Select: selectProject,
 		Menu: func(m *ui.Menu) { s.projectMenuWith(c, m, pr, extra) },
 		Trailing: func(hovered bool) {
 			if pr.Offline {
-				badge := ui.Text(i18n.T(c, "resource_offline")).Style(st.FontSize(kit.CaptionFont), st.TextColor(p.MutedForeground))
+				badge := ui.Text(i18n.T(c, "resource_offline")).Style(st.FontSize(kit.CaptionFont), st.TextColor(func() st.Color { return theme.Of(c).MutedForeground }))
 				label := i18n.T(c, "resource_offline_action")
 				if !pr.LastSyncedAt.IsZero() {
 					label = i18n.T(c, "resource_last_synced", "time", pr.LastSyncedAt.Format(time.RFC3339))
@@ -290,7 +289,7 @@ func (s *State) directoryProject(c *ui.Context, pr *viewmodel.Project, selected 
 				kit.Tooltip(c, badge, label)
 			}
 			if hovered {
-				kit.IconButton(c, icons.Plus, i18n.T(c, "workspace_new_session"), 20, false).Key("new").Style(st.TextColor(p.MutedForeground)).OnClick(func() { s.newIn(pr); s.changed() })
+				kit.IconButton(c, icons.Plus, i18n.T(c, "workspace_new_session"), 20, false).Key("new").Style(st.TextColor(func() st.Color { return theme.Of(c).MutedForeground })).OnClick(func() { s.newIn(pr); s.changed() })
 				projectStatusDot(c, pr)
 			}
 		},
@@ -300,12 +299,20 @@ func (s *State) directoryProject(c *ui.Context, pr *viewmodel.Project, selected 
 	badge := ui.NewSignal("")
 	row.Badge = func() string {
 		ui.Dynamic(func() {
-			s.revision.Get()
+			revision := s.revision.Get()
 			var label string
 			if s.ProjectRowBadge != nil {
 				label = s.ProjectRowBadge(c, pr)
 			}
-			badge.Set(label)
+			if label != badge.Peek() {
+				// The contribution draws and returns its label in one call. Publish
+				// only while this rendering still owns the current revision.
+				ui.Watch(s.revision.Get, func(current, _ uint64) {
+					if current == revision {
+						badge.Set(label)
+					}
+				})
+			}
 		})
 		desc := badge.Peek()
 		if statusDesc := projectStatusDot(c, pr); statusDesc != "" {
@@ -322,21 +329,20 @@ func (s *State) directoryProject(c *ui.Context, pr *viewmodel.Project, selected 
 // projectStatusDot draws the project's aggregate active status dot centered
 // inside a 14x14 slot next to the disclosure chevron.
 func projectStatusDot(c *ui.Context, pr *preview.Project) string {
-	p := theme.Of(c)
-	var tone st.Color
+	var tone func() st.Color
 	var label string
 	switch projectStatus(pr) {
 	case preview.Unread:
-		tone = p.Success
+		tone = func() st.Color { return theme.Of(c).Success }
 		label = i18n.T(c, "notification_unread")
 	case viewmodel.FailedUnread:
-		tone = p.Primary
+		tone = func() st.Color { return theme.Of(c).Primary }
 		label = i18n.T(c, "notification_unread")
 	case preview.Waiting:
-		tone = p.Warning
+		tone = func() st.Color { return theme.Of(c).Warning }
 		label = i18n.T(c, "activity_waiting")
 	case preview.Running:
-		tone = p.Primary
+		tone = func() st.Color { return theme.Of(c).Primary }
 		label = i18n.T(c, "activity_running")
 	default:
 		return ""
@@ -347,11 +353,15 @@ func projectStatusDot(c *ui.Context, pr *preview.Project) string {
 	return label
 }
 
-func sessionTitle(c *ui.Context, title string, selected bool) ui.Element {
+func sessionTitle(c *ui.Context, title string, selected func() bool) ui.Element {
 	name := ui.Text(title).Key("title").Style(st.FontSize(kit.RowFont), st.SingleLine(true), st.Ellipsis("…"), st.Grow(1), st.Shrink(1), st.MinWidth(0))
-	if !selected {
-		name.Style(st.TextColor(theme.Of(c).SecondaryInk()))
-	}
+	name.Style(st.TextColor(func() st.Color {
+		p := theme.Of(c)
+		if selected() {
+			return p.SidebarAccentForeground
+		}
+		return p.SecondaryInk()
+	}))
 	return kit.Level(c, name, kit.RowFont, title)
 }
 
@@ -377,17 +387,18 @@ func (s *State) details(c *ui.Context, row ui.Element, cv *preview.Conversation)
 // SessionIndicator is the shared trailing slot for project and contact
 // sessions. A live status takes the place of the timestamp.
 func SessionIndicator(c *ui.Context, status viewmodel.Status, updated, now time.Time) {
-	p := theme.Of(c)
 	if status == viewmodel.Idle {
 		if age := ageAt(c, updated, now); age != "" {
-			ui.Text(age).Key("age").Style(st.FontSize(kit.BadgeFont), st.FontFeatures("tnum"), st.SingleLine(true), st.Shrink(0), st.TextColor(p.SecondaryInk()))
+			ui.Text(age).Key("age").Style(st.FontSize(kit.BadgeFont), st.FontFeatures("tnum"), st.SingleLine(true), st.Shrink(0), st.TextColor(func() st.Color { return theme.Of(c).SecondaryInk() }))
 		}
 		return
 	}
 	ui.Box().Key("status").Style(st.Size(20), st.Shrink(0), st.Align(st.Center), st.Justify(st.Center)).PassThrough(true).Children(func() {
 		switch status {
 		case viewmodel.Running:
-			kit.BusyIn(c, p.Primary).Label(i18n.T(c, "activity_running"))
+			ui.DynamicOn(func() st.Color { return theme.Of(c).Primary }, func(color st.Color) {
+				kit.BusyIn(c, color).Label(i18n.T(c, "activity_running"))
+			})
 		case viewmodel.Waiting:
 			kit.StatusDot(c, kit.Caution, i18n.T(c, "activity_waiting")).Style(st.Size(6))
 		case viewmodel.Unread, viewmodel.FailedUnread:
@@ -403,7 +414,9 @@ func StatusMark(c *ui.Context, status preview.Status) ui.Element {
 	slot := ui.Box().Style(st.Size(12), st.Shrink(0), st.Align(st.Center), st.Justify(st.Center))
 	switch status {
 	case preview.Running:
-		slot.Children(func() { kit.LoaderIn(c, 12, theme.Of(c).Primary) })
+		slot.Children(func() {
+			ui.DynamicOn(func() st.Color { return theme.Of(c).Primary }, func(color st.Color) { kit.LoaderIn(c, 12, color) })
+		})
 	case preview.Waiting:
 		slot.Children(func() { kit.StatusDot(c, kit.Caution, i18n.T(c, "activity_waiting")) })
 	case preview.Unread, viewmodel.FailedUnread:
@@ -411,7 +424,7 @@ func StatusMark(c *ui.Context, status preview.Status) ui.Element {
 	default:
 		// At rest: a small dim dot, so every one has its mark.
 		slot.Children(func() {
-			ui.Box().Style(st.Size(6), st.Shrink(0), st.Radius(3), st.Background(theme.Of(c).MutedForeground.Alpha(0.45)))
+			ui.Box().Style(st.Size(6), st.Shrink(0), st.Radius(3), st.Background(func() st.Color { return theme.Of(c).MutedForeground.Alpha(0.45) }))
 		})
 	}
 	return slot

@@ -18,10 +18,11 @@ import (
 
 // loading is the transcript before its first page: a loader and its label.
 func loading(c *ui.Context) {
-	p := theme.Of(c)
 	ui.Column().Key("loading").Style(st.Grow(1), st.Align(st.Center), st.Justify(st.Center), st.Gap(12)).Children(func() {
-		kit.Loader(c, 20)
-		ui.Text(i18n.T(c, "chat_history_loading")).Style(st.FontSize(kit.RowFont), st.TextColor(p.MutedForeground))
+		ui.Dynamic(func() {
+			kit.Loader(c, 20)
+			ui.Text(i18n.T(c, "chat_history_loading")).Style(st.FontSize(kit.RowFont), st.TextColor(theme.Of(c).MutedForeground))
+		})
 	})
 }
 
@@ -182,8 +183,8 @@ func (s *State) selection(c *ui.Context, session string, turn ui.Element, readon
 	}
 	at := &selectionAt{}
 	spans := append([]textSpan(nil), s.spans...)
-	dismiss := ui.NewSignal(false)
-	hide := func() { at.hidden = true; dismiss.Set(true) }
+	dismiss := ui.NewSignal(uint64(0))
+	hide := func() { at.hidden = true; dismiss.Set(dismiss.Peek() + 1) }
 	turn.ObserveInput(func(ev ui.InputEvent) {
 		switch ev.Kind {
 		case ui.InputKeyDown:
@@ -225,9 +226,8 @@ func (s *State) selection(c *ui.Context, session string, turn ui.Element, readon
 			return
 		}
 		changed := text != at.text
-		if text != at.text {
+		if changed {
 			at.text, at.hidden = text, false
-			dismiss.Set(false)
 			// MyGo tells the selection as of the last frame: a quick drag's shows
 			// in the frame after the pointer let go.
 			at.keyboard = !held && !at.pointed

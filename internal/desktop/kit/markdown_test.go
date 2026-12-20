@@ -342,6 +342,35 @@ func TestChatThemeUnifiesStrongAndLinkPalette(t *testing.T) {
 	}
 }
 
+func TestMarkdownFollowsPaletteWithoutRemount(t *testing.T) {
+	var options markdown.Options
+	mounts := 0
+	tt := uitest.Fast(func(c *ui.Context) {
+		mounts++
+		theme.Apply(c, "", theme.System)
+		Markdown(c, "A [link](https://example.com)", MarkdownProps{Variant: MarkdownFile, Options: &options})
+	}, 480, 240, "en")
+	defer func() {
+		tt.Close()
+		if options.LinkIcon != nil {
+			t.Error("unmounted markdown retained its window link callback")
+		}
+	}()
+	for _, dark := range []bool{false, true, false} {
+		tt.SetDark(dark)
+		tt.Frame()
+		if options.LinkIcon == nil {
+			t.Fatal("missing link callback")
+		}
+		if mounts != 1 || options.Theme == nil || options.Theme.Link != theme.Look("", dark).LinkInk() {
+			t.Fatalf("dark=%v mounts=%d theme=%+v", dark, mounts, options.Theme)
+		}
+	}
+	if len(tt.Untracked())+len(tt.OwnedWrites()) != 0 {
+		t.Fatalf("reads=%v writes=%v", tt.Untracked(), tt.OwnedWrites())
+	}
+}
+
 func TestMarkdownFileBodySize(t *testing.T) {
 	uitest.Parallel(t)
 	var file, chat *markdown.Theme

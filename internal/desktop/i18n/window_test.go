@@ -6,6 +6,33 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
+func TestAssemblyCatalogFollowsWindowLocale(t *testing.T) {
+	catalog := windowTestCatalog()
+	var window *ui.Context
+	tt := ui.NewTester(func() {
+		window = ui.Current()
+		BindAssembly(window, catalog)
+		ui.Text(T(window, "module_title", "name", "Sailry"))
+		ui.Text(func() string { return T(window, "settings") })
+	}, 300, 150)
+	t.Cleanup(func() {
+		tt.Close()
+		if assemblies[window] != nil {
+			t.Error("closed window retained its assembly")
+		}
+	})
+	for _, locale := range []string{"en", "zh-CN", "en"} {
+		tt.SetLocale(locale)
+		tt.Frame()
+		if !tt.HasExactText(catalog.In(locale, "module_title", "name", "Sailry")) || !tt.HasExactText(In(locale, "settings")) {
+			t.Fatalf("%s: %q", locale, tt.Texts())
+		}
+	}
+	if len(tt.Untracked())+len(tt.OwnedWrites()) != 0 {
+		t.Fatalf("untracked=%v, writes=%v", tt.Untracked(), tt.OwnedWrites())
+	}
+}
+
 func TestBindUsesWindowAssembly(t *testing.T) {
 	assembled := windowTestCatalog()
 	var first, second *ui.Context

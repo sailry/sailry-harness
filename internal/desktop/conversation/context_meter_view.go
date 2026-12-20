@@ -187,7 +187,11 @@ func renderContextRingChip(c *ui.Context, s *ContextMeterState, d *ContextStats)
 			return 320
 		}))
 		meterPeerBody(c, s, d, panel, func(viewStats *ContextStats) {
-			ui.Show(expanded.Get, func() { contextFull(c, s, viewStats) }, func() {
+			ui.Dynamic(func() {
+				if expanded.Get() {
+					contextFull(c, s, viewStats)
+					return
+				}
 				ui.ScrollView().Key("summary-scroll").Style(style.Width(style.Fill), usageMaxHeight(c), style.PaddingX(16)).Children(func() { contextSummary(c, s, viewStats) })
 			})
 		})

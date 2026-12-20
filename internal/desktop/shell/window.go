@@ -93,7 +93,7 @@ func (a *App) WakeAfter(c *ui.Context, delay time.Duration) {
 }
 
 func (a *App) View(c *ui.Context) {
-	i18n.Bind(c, a.translations)
+	i18n.BindAssembly(c, a.translations)
 	requests := ui.NewSignal(uint64(0))
 	a.windowUI = windowUI{context: c, requests: requests, changes: ui.NewSignal(uint64(0)), sessions: make(map[*conversationMount]struct{})}
 	ui.OnCleanup(func() {
@@ -119,17 +119,23 @@ func (a *App) View(c *ui.Context) {
 	kit.BindDiffSplit(c, diff)
 	share := ui.NewSignal(a.ListShare)
 	panel.BindListShare(c, share)
-	systemDark := c.Theme().Dark
-	a.syncWindow(c)
+	// Capture the host appearance before applying the user's override.
+	systemDark := ui.Untrack(c.Theme).Dark
+	// These signals belong to the root, not to an individual sync pass.
+	kit.SetPreferences(c, a.windowPreferences())
+	kit.SetDemo(c, a.DemoOn())
 	ui.Watch(share.Get, func(v, _ float32) { a.ListShare = v })
 	ui.Watch(diff.Get, func(v, _ bool) { a.DiffSplit = v })
 	ui.Watch(requests.Get, func(n, _ uint64) {
+		if n != 0 {
+			diff.Set(a.DiffSplit)
+			share.Set(a.ListShare)
+		}
+		// Initial controller delivery publishes signals just like later ones.
+		a.syncWindow(c)
 		if n == 0 {
 			return
 		}
-		diff.Set(a.DiffSplit)
-		share.Set(a.ListShare)
-		a.syncWindow(c)
 		a.changes.Set(n)
 		// A no-op projection can still be the requested installation lock frame.
 		if a.Hooks.AfterFrame != nil {
@@ -160,24 +166,20 @@ func (a *App) View(c *ui.Context) {
 	root := ui.Column().Key("frame").Style(s.Size(s.Fill))
 	// Art gets its own paint layer, independent of the lifetime of editors.
 	root.Children(func() {
-		frosted := ui.NewSignal(false)
-		type art struct {
-			bg      theme.CustomBackground
-			palette *theme.Palette
-			effects bool
-		}
-		ui.DynamicOn(func() art { a.Observe(); return art{a.CustomBackground, theme.Of(c), a.Effects} }, func(v art) {
-			draw := kit.CustomBackdrop(c, v.bg)
-			if draw == nil {
-				draw = kit.Backdrop(c, "background.window")
+		background := ui.NewMemo(func() theme.CustomBackground { a.Observe(); return a.CustomBackground })
+		backdrop := ui.NewMemoFunc(func() func(*ui.Painter, ui.Rect) {
+			if draw := kit.CustomBackdrop(c, background.Get()); draw != nil {
+				return draw
 			}
-			frosted.Set(draw != nil)
-			if draw != nil {
+			return kit.Backdrop(c, "background.window")
+		}, nil)
+		ui.Dynamic(func() {
+			if draw := backdrop.Get(); draw != nil {
 				ui.Box().Key("art").Style(s.Position(s.Absolute), s.Size(s.Fill)).PassThrough(true).Draw(draw)
 			}
 		})
 		a.surfaceAppearance = func() (s.Color, bool, float32) {
-			fill, art := theme.Of(c).Sidebar, frosted.Get()
+			fill, art := theme.Of(c).Sidebar, backdrop.Get() != nil
 			if vibrant() || art {
 				fill = fill.Alpha(a.Surfaces.Main)
 			}
@@ -379,7 +381,8 @@ func (a *App) nav(c *ui.Context) {
 		width := func() float32 { return a.layout().navWidth }
 		paneSlot("nav", width, func() float32 { return a.layout().nav }).Children(func() {
 			col := a.surface(c, ui.Column().Key("content").Style(s.Width(width), s.Shrink(0)))
-			kit.Draws(col, kit.Backdrop(c, "background.sidebar")).Children(func() {
+			ui.Effect(func() { col.Draw(kit.Backdrop(c, "background.sidebar")) })
+			col.Children(func() {
 				type source struct {
 					page     Page
 					side     *sidebar.State

@@ -208,11 +208,11 @@ func usageButton(c *ui.Context, groups [][]Metric, open *bool) {
 		}
 		kit.Anchored(card, b, kit.CardLayer)
 		kit.Floating(c, card).Style(style.Padding(12, usageInset), width, kit.TipMotion(kit.Top))
-		figures()
+		ui.Dynamic(figures)
 	})
 	kit.Popover(c, b, shown, func(panel ui.Element) {
 		panel.Style(style.Padding(12, usageInset), width)
-		figures()
+		ui.Dynamic(figures)
 	}, place)
 }
 

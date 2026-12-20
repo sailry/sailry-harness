@@ -83,7 +83,10 @@ func contextFold(c *ui.Context, s *ContextMeterState, id, label, value string, b
 				return icons.ChevronRight
 			}).Style(style.FontSize(14))
 		})
-		ui.Show(open.Get, func() {
+		ui.Dynamic(func() {
+			if !open.Get() {
+				return
+			}
 			ui.Column().Key("body").Style(style.Width(style.Fill), style.MinWidth(0), style.Padding(4, 0, 0, 0)).Children(body)
 		})
 	})

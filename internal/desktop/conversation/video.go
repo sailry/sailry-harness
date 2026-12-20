@@ -30,11 +30,13 @@ func (s *State) videoRow(c *ui.Context, files []File, actions Actions) {
 				}))
 				stage.Children(func() {
 					ui.Show(func() bool { return player.Err() != nil }, func() {
-						kit.GeneratedMediaPlaceholder(c, ui.Box().Style(style.Size(style.Fill), style.Align(style.Center), style.Justify(style.Center)), icons.Video, i18n.T(c, "artifact_preview_failed"))
+						ui.Dynamic(func() {
+							kit.GeneratedMediaPlaceholder(c, ui.Box().Style(style.Size(style.Fill), style.Align(style.Center), style.Justify(style.Center)), icons.Video, i18n.T(c, "artifact_preview_failed"))
+						})
 					}, func() {
 						ui.Video(player).Fit(ui.Contain).Style(style.Size(style.Fill)).PassThrough(true)
 						ui.Show(player.Ready, func() {
-							videoControl(c, player, f.Name())
+							ui.Dynamic(func() { videoControl(c, player, f.Name()) })
 						})
 					})
 				})

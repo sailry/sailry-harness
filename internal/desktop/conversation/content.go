@@ -24,7 +24,9 @@ func visibleImage(host ui.Element, resolve func() ui.ImageSource, render func(ui
 			return nil
 		}
 		return resolve()
-	}, render)
+	}, func(source ui.ImageSource) {
+		ui.Dynamic(func() { render(source) })
+	})
 }
 
 // fileCard is a 2xl-rounded group box, a 40 DIP icon tile, the name over its
@@ -73,7 +75,7 @@ func (s *State) fileCard(c *ui.Context, key string, f File, actions Actions) {
 					return current
 				}, func(current Image) {
 					f.Image = &current
-					preview(current.Source)
+					ui.Dynamic(func() { preview(current.Source) })
 				})
 			}
 		}
@@ -559,14 +561,18 @@ func (s *State) changes(c *ui.Context, turn string, ch *Changes, actions Actions
 				dir := f.Path[:strings.LastIndexByte(f.Path, '/')+1]
 				ui.Spans([]ui.Span{{Text: dir, Style: style.TextColor(p.MutedForeground)}, {Text: f.Path[len(dir):]}}).Style(style.FontSize(size), style.SingleLine(true), style.Grow(1), style.Shrink(1), style.MinWidth(0))
 				ui.Row().Style(style.Width(deltaWidth), style.Shrink(0), style.Justify(style.End)).Children(func() {
-					ui.Show(hovered, func() {
+					ui.Dynamic(func() {
+						if !hovered() {
+							diffBadge(c, f.Added, f.Removed)
+							return
+						}
 						kit.IconButton(c, icons.ListChecks, i18n.T(c, "hunks_review"), 28, false).OnClick(func() { actions.Review(turn, f.Path) })
 						label := "turn_changes_undo"
 						if done {
 							label = "turn_changes_undone"
 						}
 						kit.IconButton(c, icons.Undo, i18n.T(c, label), 28, false).Disabled(done).OnClick(func() { actions.Undo(turn, f.Path) })
-					}, func() { diffBadge(c, f.Added, f.Removed) })
+					})
 				})
 			}).OnClick(func() {
 				// A click reviews the change in the right panel; with the
@@ -582,7 +588,10 @@ func (s *State) changes(c *ui.Context, turn string, ch *Changes, actions Actions
 			fileRow(i)
 		}
 		if n > previewFiles {
-			ui.Show(more, func() {
+			ui.Dynamic(func() {
+				if !more.Get() {
+					return
+				}
 				for i := previewFiles; i < n; i++ {
 					fileRow(i)
 				}

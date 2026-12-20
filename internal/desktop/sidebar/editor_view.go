@@ -19,10 +19,9 @@ func (s *State) editorDialog(c *ui.Context) {
 	ui.DynamicOn(func() uint64 { s.revision.Get(); return s.editorGeneration }, func(generation uint64) {
 		e := &s.editor
 		shown := ui.NewSignal(e.Open)
-		ui.Effect(func() {
-			s.revision.Get()
+		ui.Watch(func() bool { s.revision.Get(); return e.Open }, func(open, _ bool) {
 			if generation == s.editorGeneration {
-				shown.Set(e.Open)
+				shown.Set(open)
 			}
 		})
 		ui.Watch(shown.Get, func(open, _ bool) {
@@ -52,7 +51,12 @@ func (s *State) editorDialog(c *ui.Context) {
 				return a.offline == b.offline && a.clone == b.clone && a.local == b.local && a.pending == b.pending && a.hidden == b.hidden && a.cloning == b.cloning && a.host == b.host && slices.Equal(a.hosts, b.hosts)
 			})
 			name, path := ui.NewSignal(e.Name), ui.NewSignal(e.Path)
-			ui.Effect(func() { s.revision.Get(); fields.Get(); name.Set(e.Name); path.Set(e.Path) })
+			// Typing does not publish a revision. A source switch can restore
+			// the previous snapshot even though the input now differs from it.
+			ui.WatchFunc(func() layout { s.revision.Get(); return fields.Get() }, func(_, _ layout) {
+				name.Set(e.Name)
+				path.Set(e.Path)
+			}, nil)
 			ui.Dynamic(func() {
 				f := fields.Get()
 				p := theme.Of(c)

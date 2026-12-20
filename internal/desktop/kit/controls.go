@@ -53,6 +53,11 @@ func GhostLook(c *ui.Context, b ui.Element, selected bool) ui.Element {
 	return b.Style(style.Dynamic(func() style.Attr { return ghostStyle(theme.Of(c), selected) }))
 }
 
+// MenuGhostLook follows the open state without replacing the native trigger.
+func MenuGhostLook(c *ui.Context, b ui.Element, id string) ui.Element {
+	return b.Style(style.Dynamic(func() style.Attr { return ghostStyle(theme.Of(c), MenuOpen(c, id)) }))
+}
+
 // IconButton is a square ghost button named by label for its tooltip and accessibility.
 func IconButton(c *ui.Context, icon *ui.SVG, label string, size float32, selected bool) ui.Element {
 	return IconButtonHint(c, icon, label, "", size, selected)

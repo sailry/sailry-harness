@@ -457,81 +457,83 @@ func composerFill(p *theme.Palette) style.Color {
 	return fill
 }
 
+func surfaceRadius(p *theme.Palette) float32 {
+	if p.Variant == nil {
+		return 22
+	}
+	return p.Radius2xl()
+}
+
+func surfaceBase(p *theme.Palette) style.Color {
+	if p.Variant == nil && !p.Dark {
+		return p.Tokens.FillSecondary.Over(p.Background)
+	}
+	return composerFill(p)
+}
+
 // surface is padding 12, radius_2xl, muted, the package's border width in the
 // input border color and its corner art; files dropped on it attach, tinting
 // it while they are over it (drop_target).
 func (s *State) surface(c *ui.Context, ctx *Context, actions Actions, submit func() bool) ui.Element {
-	p := theme.Of(c)
-	fill := composerFill(p)
-	radius := p.Radius2xl()
-	surface := ui.Column().Style(style.Width(style.Fill), style.Padding(12), style.Gap(8))
-	if p.Variant == nil {
-		if !p.Dark {
-			fill = p.Tokens.FillSecondary.Over(p.Background)
+	surface := ui.Column().Style(style.Width(style.Fill), style.Padding(12), style.Gap(8), style.Dynamic(func() style.Attr {
+		p := theme.Of(c)
+		radius := style.Radius(surfaceRadius(p))
+		if v := p.Variant; v != nil {
+			var border, shadow style.Attr
+			if w := v.Composer.BorderWidth; w > 0 && !v.Composer.BorderGradient.OK && v.Composer.InnerGlow <= 0 {
+				border = style.Of(style.BorderWidth(w), style.BorderColor(v.Composer.Border.Or(p.Input)))
+			}
+			if g := v.Composer.Glow; g.OK {
+				shadow = style.Shadow(style.BoxShadow{Blur: 24, Color: g.V})
+			}
+			return style.Of(radius, border, shadow)
 		}
-		radius = 22
 		if ctx.Welcome != nil {
-			surface.Style(style.Padding(20, 15, 12, 17))
+			return style.Of(radius, style.Padding(20, 15, 12, 17))
 		}
-	}
-	surface.Style(style.Radius(radius))
+		return radius
+	}))
 	// Keep theme and focus changes on a background layer. Changing the frost
 	// material must not remount the editor or reset an in-progress composition.
 	surface.Children(func() {
 		ui.Dynamic(func() {
 			palette := theme.Of(c)
-			base := composerFill(palette)
+			base := surfaceBase(palette)
+			bg := ui.Box().PassThrough(true).Style(style.Position(style.Absolute), style.Left(0), style.Top(0), style.Right(0), style.Bottom(0), style.Radius(surfaceRadius(palette)))
 			if palette.Variant == nil {
-				if !palette.Dark {
-					base = palette.Tokens.FillSecondary.Over(palette.Background)
-				}
+				kit.Raised(palette, bg)
 				if surface.FocusWithin() {
 					base = base.Mix(palette.Primary, .035)
 				}
 			}
-			bg := ui.Box().PassThrough(true).Style(style.Position(style.Absolute), style.Left(0), style.Top(0), style.Right(0), style.Bottom(0), style.Radius(radius))
 			kit.Frost(c, bg, base, kit.SurfaceTint)
 		})
 	})
-	// The theme's edge art and the beam paint over the surface.
-	var over []func(pt *ui.Painter, r ui.Rect)
-	if v := p.Variant; v != nil {
-		if w := v.Composer.BorderWidth; w > 0 {
-			edge, radius := v.Composer.Border.Or(p.Input), p.Radius2xl()
-			end := v.Composer.BorderGradient.Or(edge)
-			glow := v.Composer.InnerGlow
-			if v.Composer.BorderGradient.OK || glow > 0 {
-				over = append(over, func(pt *ui.Painter, r ui.Rect) {
-					kit.InnerGlow(pt, r, radius, glow, edge, end)
-					kit.GradientEdge(pt, r, radius, w, edge, end)
-				})
-			} else {
-				surface.Style(style.BorderWidth(w), style.BorderColor(edge))
-			}
-		}
-		if g := v.Composer.Glow; g.OK {
-			surface.Style(style.Shadow(style.BoxShadow{Blur: 24, Color: g.V}))
-		}
-		if v.Asset("composer.top_left") != nil || v.Asset("composer.bottom_right") != nil {
-			surface.Draw(func(pt *ui.Painter, r ui.Rect) { kit.Corners(pt, r, v, "composer") })
-		}
-	} else {
-		kit.Raised(p, surface)
-	}
+	// Keep the paint callbacks in sync without reading the theme at paint time.
 	beam := kit.BorderBeamLevel(surface, func() bool { s.observe(RunPart); return s.Running && s.Thinking && !ctx.Readonly })
-	dark := p.Dark
 	var fps float32
 	ui.Watch(func() float32 { return kit.ActivityFrameRate(c) }, func(rate, _ float32) {
 		fps = rate
 		surface.Repaint()
 	})
-	surface.DrawOver(func(pt *ui.Painter, r ui.Rect) {
-		for _, draw := range over {
-			draw(pt, r)
+	ui.Watch(func() *theme.Palette { return theme.Of(c) }, func(p, _ *theme.Palette) {
+		v, radius := p.Variant, surfaceRadius(p)
+		if v != nil && (v.Asset("composer.top_left") != nil || v.Asset("composer.bottom_right") != nil) {
+			surface.Draw(func(pt *ui.Painter, r ui.Rect) { kit.Corners(pt, r, v, "composer") })
+		} else {
+			surface.Draw(nil)
 		}
-		if level := beam.Peek(); level > 0 {
-			kit.BorderBeamAtRate(pt, r, radius, level, dark, fps)
-		}
+		surface.DrawOver(func(pt *ui.Painter, r ui.Rect) {
+			if v != nil && v.Composer.BorderWidth > 0 && (v.Composer.BorderGradient.OK || v.Composer.InnerGlow > 0) {
+				edge := v.Composer.Border.Or(p.Input)
+				end := v.Composer.BorderGradient.Or(edge)
+				kit.InnerGlow(pt, r, radius, v.Composer.InnerGlow, edge, end)
+				kit.GradientEdge(pt, r, radius, v.Composer.BorderWidth, edge, end)
+			}
+			if level := beam.Peek(); level > 0 {
+				kit.BorderBeamAtRate(pt, r, radius, level, p.Dark, fps)
+			}
+		})
 	})
 	ui.OnCleanup(s.view.close)
 	drag := ui.NewSignal(false)
@@ -557,7 +559,8 @@ func (s *State) surface(c *ui.Context, ctx *Context, actions Actions, submit fun
 	})
 	surface.Style(style.Dynamic(func() style.Attr {
 		if drag.Get() {
-			return style.Of(style.Background(fill.Mix(p.Primary, .12)), style.BorderWidth(1), style.BorderColor(p.Primary))
+			p := theme.Of(c)
+			return style.Of(style.Background(surfaceBase(p).Mix(p.Primary, .12)), style.BorderWidth(1), style.BorderColor(p.Primary))
 		}
 
 		return style.Of()
@@ -1057,9 +1060,8 @@ func (s *State) contextBar(c *ui.Context, ctx *Context, actions Actions) {
 		s.observe(LocationPart)
 		return layout{s.isCompact(ctx), s.width > 0 && s.width < iconWidth, ctx.Welcome != nil, ctx.Docked}
 	}, func(l layout) {
-		p := theme.Of(c)
 		compact, narrow := l.compact, l.narrow
-		bar := ui.Row().Style(style.MinHeight(32), style.MinWidth(0), style.Margin(0, 12, 0, 12), style.Padding(4, 8), style.Gap(4), style.TextColor(p.MutedForeground), style.Align(style.Center))
+		bar := ui.Row().Style(style.MinHeight(32), style.MinWidth(0), style.Margin(0, 12, 0, 12), style.Padding(4, 8), style.Gap(4), style.TextColor(func() style.Color { return theme.Of(c).MutedForeground }), style.Align(style.Center))
 		if ctx.Welcome != nil {
 			bar.Style(style.Height(welcomeFooterHeight)).Style(style.NoShrink(true))
 		}

@@ -414,12 +414,16 @@ func (a *App) Composer(id string) *composer.State {
 	return s
 }
 
+func (a *App) windowPreferences() kit.Preferences {
+	return kit.Preferences{ToastSeconds: uint64(settings.ToastSeconds[min(max(a.Settings.Toast, 0), len(settings.ToastSeconds)-1)]), MessageTextSize: uint8(a.Settings.TextSize)}
+}
+
 // syncWindow applies pending commands and controller snapshots on the UI thread.
 func (a *App) syncWindow(c *ui.Context) {
 	if !a.hasPage(a.Page) {
 		a.Navigate(a.homePage())
 	}
-	kit.SetPreferences(c, kit.Preferences{ToastSeconds: uint64(settings.ToastSeconds[min(max(a.Settings.Toast, 0), len(settings.ToastSeconds)-1)]), MessageTextSize: uint8(a.Settings.TextSize)})
+	kit.SetPreferences(c, a.windowPreferences())
 	// The panel is the selected conversation's before anything opens a tab
 	// in it (panels.go).
 	a.clock = c.Now()
@@ -485,7 +489,9 @@ func (a *App) syncWindow(c *ui.Context) {
 // Each split leaf owns its background and outline. The split tree itself
 // stays transparent so the window shows through the resize gutters.
 func (a *App) contentCard(c *ui.Context, el ui.Element) ui.Element {
-	return kit.Draws(a.surface(c, el), kit.Backdrop(c, "background.content"))
+	el = a.surface(c, el)
+	ui.Effect(func() { el.Draw(kit.Backdrop(c, "background.content")) })
+	return el
 }
 
 func (a *App) surface(c *ui.Context, el ui.Element) ui.Element {

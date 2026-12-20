@@ -96,14 +96,24 @@ var (
 )
 
 func configureMarkdown(c *ui.Context, p MarkdownProps, o *markdown.Options) {
-	pal := theme.Of(c)
-	if p.DecorateLink != nil {
-		decorate := p.DecorateLink
-		defaultColor := pal.LinkInk()
+	// Options can outlive this view. Drop window-bound callbacks on unmount
+	// and restore any caller-provided decorators they temporarily replaced.
+	decorate := p.DecorateLink
+	if decorate != nil || o.LinkIcon == nil {
+		icon, preview := o.LinkIcon, o.Preview
+		ui.OnCleanup(func() {
+			o.LinkIcon = icon
+			if decorate != nil {
+				o.Preview = preview
+			}
+		})
+	}
+	if decorate != nil {
 		o.LinkIcon = func(dest string, size float32) (markdown.InlineObject, bool) {
+			pal := theme.Of(c)
 			if icon, color, _, ok := decorate(dest); ok && icon != nil {
 				if color == (markdown.Color{}) {
-					color = defaultColor
+					color = pal.LinkInk()
 				}
 				return markdown.InlineObject{Width: size + 4, Height: size * 0.85, Depth: size * 0.15, Draw: func(painter *ui.Painter, r ui.Rect) {
 					painter.Icon(icon, ui.Rect{X: r.X, Y: r.Y, W: size, H: size}, color)
@@ -123,11 +133,8 @@ func configureMarkdown(c *ui.Context, p MarkdownProps, o *markdown.Options) {
 		}
 	} else if o.LinkIcon == nil {
 		o.LinkIcon = func(dest string, size float32) (markdown.InlineObject, bool) {
-			return DefaultLinkObject(dest, size, pal)
+			return DefaultLinkObject(dest, size, theme.Of(c))
 		}
-	}
-	if o.Theme == nil || isMarkdownTheme(o.Theme) {
-		o.Theme = MarkdownTheme(c, p.Variant)
 	}
 	if o.CodeBlock == nil {
 		o.CodeBlock = CodeBlock

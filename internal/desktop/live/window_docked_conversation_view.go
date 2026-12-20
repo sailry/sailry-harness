@@ -132,6 +132,22 @@ func (mounted *windowDockedConversation) transcriptSlot(id string) string {
 	return fmt.Sprintf("docked/%p/%s", mounted, id)
 }
 
+// Project custom overview dependencies in compute. The apply owns each
+// publication and releases it before replacing it or leaving this session.
+func (mounted *windowDockedConversation) watchOverview(c *ui.Context, app *shell.App, version *ui.Signal[uint64]) {
+	type publication struct {
+		key   string
+		model *composer.Overview
+	}
+	ui.WatchFunc(func() publication {
+		version.Get()
+		key, model := mounted.overview(c)
+		return publication{key, model}
+	}, func(next, _ publication) {
+		app.PublishOverview(c, next.key, next.model)
+	}, nil)
+}
+
 func (mounted *windowDockedConversation) renderSurface(c *ui.Context, composerOnly bool) {
 	ui.DynamicOn(mounted.surfaceKey, func(key dockedSurfaceKey) {
 		if key.runtime == nil || key.id == "" {
@@ -171,7 +187,9 @@ func (mounted *windowDockedConversation) renderSurface(c *ui.Context, composerOn
 			// Ordinary host changes can replace catalogs, plugins and attachment
 			// metadata. A feed delivery alone must not reset a picker or text input.
 			general := true
-			ui.WatchFunc(func() bool { r.App.Observe(); return true }, func(bool, bool) { general = true }, nil)
+			if r.App.WindowMounted() {
+				ui.WatchFunc(func() bool { r.App.Observe(); return true }, func(bool, bool) { general = true }, nil)
+			}
 			type controls struct{ running, thinking, searching, blocked, readonly bool }
 			var previous controls
 			var draft string
@@ -231,7 +249,7 @@ func (mounted *windowDockedConversation) renderSurface(c *ui.Context, composerOn
 			}
 			r.App.BindSession(key.id, update)
 			if !composerOnly {
-				ui.Dynamic(func() { version.Get(); k, o := mounted.overview(c); r.App.PublishOverview(c, k, o) })
+				mounted.watchOverview(c, r.App, version)
 			}
 			ui.DynamicOn(mode.Get, func(shape layout) {
 				if context == nil {
@@ -416,7 +434,7 @@ func (mounted *windowDockedConversation) renderReadOnlyHistory(c *ui.Context, sl
 			}
 		}
 		r.App.BindSession(cv.ID, update)
-		ui.Dynamic(func() { version.Get(); k, o := mounted.overview(c); r.App.PublishOverview(c, k, o) })
+		mounted.watchOverview(c, r.App, version)
 		ui.Show(ready, func() {
 			conversation.DockedSlot(c, messages, slot, cv.ID, cv.Turns, &cv.Session, actions, nil)
 			conversation.Navigation(c, messages)

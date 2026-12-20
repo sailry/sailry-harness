@@ -13,11 +13,11 @@ import (
 
 func (s *State) terminal(c *ui.Context, t Terminal, title string) {
 	b := ui.ButtonBase().Key("terminal/" + t.ID).Label(title)
-	text := kit.SidebarRowLook(c, b, s.Terminal == t.ID, false, false, treeIndent)
-	b.Style(st.Height(rowHeight), st.TextColor(text)).ContextMenu(func(m *ui.Menu) { s.terminalMenu(c, m, t, title) }).OnClick(func() { s.openTerminal(t.ID); s.changed() })
+	kit.SidebarRowLook(c, b, s.Terminal == t.ID, false, false, treeIndent)
+	b.Style(st.Height(rowHeight)).ContextMenu(func(m *ui.Menu) { s.terminalMenu(c, m, t, title) }).OnClick(func() { s.openTerminal(t.ID); s.changed() })
 	content := func() {
 		kit.Level(c, ui.Text(title).Style(st.FontSize(kit.RowFont), st.SingleLine(true), st.Ellipsis("…"), st.Grow(1), st.Shrink(1), st.MinWidth(0)), kit.RowFont, title)
-		ui.Icon(icons.Terminal).Style(st.FontSize(12), st.Shrink(0), st.TextColor(theme.Of(c).MutedForeground.Alpha(.6))).PassThrough(true)
+		ui.Icon(icons.Terminal).Style(st.FontSize(12), st.Shrink(0), st.TextColor(func() st.Color { return theme.Of(c).MutedForeground.Alpha(.6) })).PassThrough(true)
 		if t.Status != preview.Idle {
 			SessionIndicator(c, t.Status, t.Updated, c.Now())
 		}

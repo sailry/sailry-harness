@@ -143,14 +143,6 @@ func (s *State) noticeTray(c *ui.Context, ctx *Context) {
 // flow and is bottom aligned so a height change cannot move the input.
 func (s *State) queueTray(c *ui.Context, ctx *Context, actions Actions) {
 	q := &s.queue
-	p := theme.Of(c)
-	r := p.Radius2xl()
-	// The tray tucks behind the composer; a child session has none, so
-	// its tray is closed below too.
-	below, tuck := float32(0), r
-	if ctx.Child {
-		below, tuck = r, 0
-	}
 	ui.Column().Key("queue-slot").Style(style.Width(style.Fill), style.PaddingX(16), style.Justify(style.End), trayHeight).Children(func() {
 		ui.Show(func() bool {
 			s.observe(QueuePart)
@@ -159,15 +151,22 @@ func (s *State) queueTray(c *ui.Context, ctx *Context, actions Actions) {
 			}
 			return waiting(ctx) > 0
 		}, func() {
-			// The tray and the neutral input overlap. Tint only the tray,
-			// including its single-message and editing states.
-			tint := float32(0.10)
-			if p.Dark {
-				tint = 0.18
-			}
-			fill := p.Primary.Alpha(tint).Over(p.Sidebar)
-			tray := ui.Column().Key("queue").Style(style.Width(style.Fill), style.Shrink(1), style.MinHeight(0), style.MarginBottom(-tuck), style.Padding(4, 4, 4+tuck, 4), style.Radius(r, r, below, below), trayFade)
-			s.queueBox = kit.Frost(c, tray, fill, kit.SurfaceTint)
+			// Bind the tray's geometry and material without remounting its editor.
+			tray := ui.Column().Key("queue").Style(style.Width(style.Fill), style.Shrink(1), style.MinHeight(0), trayFade, style.Dynamic(func() style.Attr {
+				r := theme.Of(c).Radius2xl()
+				// A child session has no composer to tuck behind.
+				if ctx.Child {
+					return style.Of(style.Padding(4), style.Radius(r))
+				}
+				return style.Of(style.MarginBottom(-r), style.Padding(4, 4, 4+r, 4), style.Radius(r, r, 0, 0))
+			}))
+			s.queueBox = kit.FrostFunc(c, tray, func(p *theme.Palette) style.Color {
+				tint := float32(0.10)
+				if p.Dark {
+					tint = 0.18
+				}
+				return p.Primary.Alpha(tint).Over(p.Sidebar)
+			}, kit.SurfaceTint)
 			tray.Label(func() string { s.observe(QueuePart); return i18n.T(c, "queue_count", "count", len(ctx.Queue)) }).Children(func() {
 				ui.Show(func() bool { s.observe(QueuePart); return waiting(ctx) > 1 }, func() { s.queueHeader(c, ctx, s.queueOpen || q.editing != "") })
 				ui.Dynamic(func() {
@@ -184,7 +183,7 @@ func (s *State) queueTray(c *ui.Context, ctx *Context, actions Actions) {
 					}
 					body.Children(func() {
 						if folds {
-							ui.Divider().Key("queue-line").Style(style.Background(p.Primary.Alpha(0.18)))
+							ui.Divider().Key("queue-line").Style(style.Background(func() style.Color { return theme.Of(c).Primary.Alpha(0.18) }))
 						}
 						if q.editing != "" {
 							s.queueEditor(c, ctx, actions)
@@ -215,7 +214,6 @@ func waiting(ctx *Context) int {
 // Enter or Space folds and unfolds the rows. It takes no fold while a
 // message is edited.
 func (s *State) queueHeader(c *ui.Context, ctx *Context, open bool) {
-	p := theme.Of(c)
 	label := func() string {
 		s.observe(QueuePart)
 		return count(c, "queue_messages_one", "queue_messages_count", waiting(ctx))
@@ -223,11 +221,15 @@ func (s *State) queueHeader(c *ui.Context, ctx *Context, open bool) {
 	expanded := func() bool { s.observe(QueuePart); return s.queueOpen || s.queue.editing != "" }
 	editing := func() bool { s.observe(QueuePart); return s.queue.editing != "" }
 	t := ui.ButtonBase().Key("queue-header").Label(label).Expanded(expanded).Disabled(editing).
-		Style(style.Width(style.Fill), style.MinWidth(0), style.Height(32), style.PaddingX(8), style.Gap(8), style.Radius(p.Radius2xl()), style.Shrink(0), style.Justify(style.Start), style.Align(style.Center), style.TextColor(p.MutedForeground), queueFade,
-			style.When(func() bool { return !editing() }, style.Cursor(style.CursorPointer), style.Hover(style.Background(p.Hover)), style.FocusVisible(style.Background(p.Hover))))
+		Style(style.Width(style.Fill), style.MinWidth(0), style.Height(32), style.PaddingX(8), style.Gap(8), style.Shrink(0), style.Justify(style.Start), style.Align(style.Center), queueFade,
+			style.Dynamic(func() style.Attr {
+				p := theme.Of(c)
+				return style.Of(style.Radius(p.Radius2xl()), style.TextColor(p.MutedForeground),
+					style.When(!editing(), style.Cursor(style.CursorPointer), style.Hover(style.Background(p.Hover)), style.FocusVisible(style.Background(p.Hover))))
+			}))
 	t.Children(func() {
 		ui.Show(expanded, func() { queueLead(c, false, icons.ChevronDown) }, func() { queueLead(c, false, icons.ChevronRight) })
-		ui.Text(label).Style(style.FontSize(kit.RowFont), style.SingleLine(true), style.Ellipsis("…"), style.Grow(1), style.Shrink(1), style.MinWidth(0), style.TextColor(p.MutedForeground))
+		ui.Text(label).Style(style.FontSize(kit.RowFont), style.SingleLine(true), style.Ellipsis("…"), style.Grow(1), style.Shrink(1), style.MinWidth(0))
 	}).OnClick(func() { s.queueOpen = !s.queueOpen; s.Refresh(QueuePart) })
 }
 
@@ -301,7 +303,7 @@ func queueLead(c *ui.Context, loading bool, icon *ui.SVG) {
 			kit.Loader(c, 14)
 			return
 		}
-		ui.Icon(icon).Style(style.FontSize(14), style.TextColor(theme.Of(c).MutedForeground))
+		ui.Icon(icon).Style(style.FontSize(14), style.TextColor(func() style.Color { return theme.Of(c).MutedForeground }))
 	})
 }
 
@@ -315,11 +317,13 @@ func queueLead(c *ui.Context, loading bool, icon *ui.SVG) {
 // notice, which is delivered in its own order. A child session's row has
 // Read in Edit's place and no Send now.
 func (s *State) queueRow(c *ui.Context, ctx *Context, actions Actions, item Queued, handle func()) {
-	p := theme.Of(c)
 	label := queueLabel(c, item)
 	blocked := queueBlocked(ctx)
-	row := ui.Row().Key(item.ID).Style(style.Width(style.Fill), style.MinWidth(0), style.Height(32), style.PaddingX(8), style.Gap(8), style.Radius(p.Radius2xl()), style.Align(style.Center), style.Shrink(0)).Label(label).Style(queueFade)
-	row.Style(style.Hover(style.Background(p.Hover)))
+	row := ui.Row().Key(item.ID).Style(style.Width(style.Fill), style.MinWidth(0), style.Height(32), style.PaddingX(8), style.Gap(8), style.Align(style.Center), style.Shrink(0)).Label(label).Style(queueFade)
+	row.Style(style.Dynamic(func() style.Attr {
+		p := theme.Of(c)
+		return style.Of(style.Radius(p.Radius2xl()), style.Hover(style.Background(p.Hover)))
+	}))
 	row.Children(func() {
 		switch {
 		case item.Guided:
@@ -335,7 +339,7 @@ func (s *State) queueRow(c *ui.Context, ctx *Context, actions Actions, item Queu
 		}
 		if item.Marker != nil && strings.TrimSpace(item.Summary) != "" {
 			ui.Text(label).Style(style.FontSize(kit.RowFont), style.SingleLine(true), style.Shrink(0))
-			ui.Text(strings.TrimSpace(item.Summary)).Style(style.FontSize(kit.RowFont), style.TextColor(p.MutedForeground), style.SingleLine(true), style.Ellipsis("…"), style.Grow(1), style.Shrink(1), style.MinWidth(0))
+			ui.Text(strings.TrimSpace(item.Summary)).Style(style.FontSize(kit.RowFont), style.TextColor(func() style.Color { return theme.Of(c).MutedForeground }), style.SingleLine(true), style.Ellipsis("…"), style.Grow(1), style.Shrink(1), style.MinWidth(0))
 		} else {
 			ui.Text(label).Style(style.FontSize(kit.RowFont), style.SingleLine(true), style.Ellipsis("…"), style.Grow(1), style.Shrink(1), style.MinWidth(0))
 		}
@@ -419,7 +423,6 @@ func after(list []Queued, id string) string {
 // order, State.Escape). A child session's is read-only: the text, then Copy,
 // Close and Remove.
 func (s *State) queueEditor(c *ui.Context, ctx *Context, actions Actions) {
-	p := theme.Of(c)
 	q := &s.queue
 	var item Queued
 	for _, x := range ctx.Queue {
@@ -460,7 +463,7 @@ func (s *State) queueEditor(c *ui.Context, ctx *Context, actions Actions) {
 			name = "queue_read"
 		}
 		area := ui.TextAreaBase(draft).Lines(1, 6).ReadOnly(ctx.Child).OnChange(func() { q.text = draft.Peek() })
-		area.Key("queue-input").Label(i18n.T(c, name)).Style(style.FontSize(14), style.LineHeight(1.5), style.TextColor(p.Foreground), style.Padding(4)).AutoFocus().Disabled(q.loading || q.saving)
+		area.Key("queue-input").Label(i18n.T(c, name)).Style(style.FontSize(14), style.LineHeight(1.5), style.TextColor(func() style.Color { return theme.Of(c).Foreground }), style.Padding(4)).AutoFocus().Disabled(q.loading || q.saving)
 		area.OnTextKey(func(k ui.TextKey) bool {
 			if k.Key == ui.KeyEnter && k.Mods == 0 && !area.Composing() && !ctx.Child {
 				save()
@@ -472,11 +475,13 @@ func (s *State) queueEditor(c *ui.Context, ctx *Context, actions Actions) {
 		// the room they have, then the actions at the end.
 		ui.Row().Key("queue-actions").Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center)).Children(func() {
 			if len(item.Attachments) > 0 {
-				s.strip(c, item.Attachments, nil).Style(style.Shrink(1), style.MinWidth(0), style.PaddingX(4))
+				ui.Dynamic(func() {
+					s.strip(c, item.Attachments, nil).Style(style.Shrink(1), style.MinWidth(0), style.PaddingX(4))
+				})
 			}
 			ui.Spacer()
 			button := func(key, label string) ui.Element {
-				return kit.Ghost(c, label, false).Key(key).Style(style.Height(28), style.PaddingX(12), style.Radius(14), style.BorderWidth(1), style.BorderColor(p.Border)).Children(func() { ui.Text(label).Style(style.FontSize(kit.RowFont)) })
+				return kit.Ghost(c, label, false).Key(key).Style(style.Height(28), style.PaddingX(12), style.Radius(14), style.BorderWidth(1), style.BorderColor(func() style.Color { return theme.Of(c).Border })).Children(func() { ui.Text(label).Style(style.FontSize(kit.RowFont)) })
 			}
 			if ctx.Child {
 				kit.IconButton(c, icons.Copy, i18n.T(c, "message_copy"), 28, false).Style(style.Radius(14)).Disabled(q.loading).OnClick(func() {

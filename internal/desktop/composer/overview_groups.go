@@ -36,7 +36,7 @@ func (s *OverviewState) buildGroups(c *ui.Context, build func()) {
 	if s.groupStatus == nil {
 		s.groupStatus = ui.NewSignal(0).OwnedWrite()
 	}
-	ui.Effect(func() {
+	update := func() {
 		s.hasGroups, s.anyOpen = detail || len(groups) > 0, detail
 		for _, open := range groups {
 			if open.Get() {
@@ -51,7 +51,12 @@ func (s *OverviewState) buildGroups(c *ui.Context, build func()) {
 			status = 2
 		}
 		s.groupStatus.Set(status)
-	})
+	}
+	if len(groups) == 0 {
+		update()
+		return
+	}
+	ui.Effect(update)
 }
 
 // GroupButton controls the active overview's sections from its tab strip.

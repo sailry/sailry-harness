@@ -35,22 +35,6 @@ type frost struct {
 	base, tint style.Color
 }
 
-// on gives el the frost, or its opaque base where the desktop asks for
-// reduced transparency, as MyGo's materials fall back.
-func (f frost) on(c *ui.Context, el ui.Element) ui.Element {
-	return el.Style(style.Dynamic(func() style.Attr {
-		if c.Preferences().ReduceTransparency {
-			return style.Background(f.base)
-		}
-		return style.Attr{}
-	})).MaterialFunc(func() ui.Material {
-		if c.Preferences().ReduceTransparency {
-			return nil
-		}
-		return f
-	})
-}
-
 // PaintMaterial paints the frost over box, rounded by radii.
 func (f frost) PaintMaterial(p *ui.Painter, box ui.Rect, radii [4]float32) {
 	draw := func(r ui.Rect) {
@@ -100,14 +84,31 @@ func CardSurface(c *ui.Context, el ui.Element) ui.Element {
 // tint is how strongly the color covers the blurred backdrop (SurfaceTint,
 // CardTint): the app sets it, never a theme.
 func Frost(c *ui.Context, el ui.Element, base style.Color, tint float32) ui.Element {
-	p := theme.Of(c)
-	if !p.Dark {
-		// As a floating panel's: a light card over a dark control nearby
-		// takes its blur as a gray smudge at the dark tints.
-		tint = max(tint, FloatingTintLight)
-	}
-	solid := base.Over(Opaque(p.Background))
-	return frost{blur: SurfaceBlur, base: solid, tint: solid.Alpha(tint)}.on(c, el)
+	return FrostFunc(c, el, func(*theme.Palette) style.Color { return base }, tint)
+}
+
+// FrostFunc follows the palette in both the material and its opaque fallback
+// without replacing the element or its children.
+func FrostFunc(c *ui.Context, el ui.Element, base func(*theme.Palette) style.Color, tint float32) ui.Element {
+	solid := func(p *theme.Palette) style.Color { return base(p).Over(Opaque(p.Background)) }
+	return el.Style(style.Dynamic(func() style.Attr {
+		if c.Preferences().ReduceTransparency {
+			return style.Background(solid(theme.Of(c)))
+		}
+		return style.Attr{}
+	})).MaterialFunc(func() ui.Material {
+		if c.Preferences().ReduceTransparency {
+			return nil
+		}
+		p := theme.Of(c)
+		amount := tint
+		if !p.Dark {
+			// A light card over a dark control takes its blur as a gray smudge at dark tints.
+			amount = max(amount, FloatingTintLight)
+		}
+		fill := solid(p)
+		return frost{blur: SurfaceBlur, base: fill, tint: fill.Alpha(amount)}
+	})
 }
 
 const (

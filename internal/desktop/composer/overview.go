@@ -120,13 +120,14 @@ type OverviewAsset struct {
 // OverviewState is the overview's own state, as a popover or a column.
 type OverviewState struct {
 	overviewDetail
-	listView, popup          *ui.Signal[bool]
-	usageOpen                bool
-	groups                   []*ui.Signal[bool]
-	groupStatus              *ui.Signal[int]
-	revision, galleryVersion *ui.Signal[uint64]
-	hasGroups, anyOpen       bool
-	foldCommand              *bool
+	listView, popup    *ui.Signal[bool]
+	usageOpen          bool
+	groups             []*ui.Signal[bool]
+	groupStatus        *ui.Signal[int]
+	revision           *ui.Signal[struct{}]
+	galleryVersion     *ui.Signal[uint64]
+	hasGroups, anyOpen bool
+	foldCommand        *bool
 
 	open, was bool
 	more      bool // the read that failed was for a further page
@@ -147,13 +148,15 @@ type OverviewState struct {
 // Local disclosure, preview and scroll state belong to the overview, not the window.
 func (s *OverviewState) Refresh() {
 	if s.revision != nil {
-		s.revision.Set(s.revision.Peek() + 1)
+		s.revision.Notify()
 	}
 }
 
 func (s *OverviewState) observeOverview() {
 	if s.revision == nil {
-		s.revision = ui.NewSignal(uint64(0))
+		// The header and transcript can rebind the shared model as they
+		// mount. Notify its existing views without replacing their state.
+		s.revision = ui.NewSignal(struct{}{}).OwnedWrite()
 	}
 	s.revision.Get()
 }
@@ -241,19 +244,15 @@ func overviewButton(c *ui.Context, s *OverviewState, o *Overview, size float32, 
 	}
 	hasDiff := added > 0 || removed > 0
 	if o.Badge > 0 || hasDiff {
-		p := theme.Of(c)
-		bg := style.Color{}
-		fg := p.MutedForeground
-		if shown {
-			bg = p.SelectionAccent()
-			fg = p.Foreground
-		}
-		btn := ui.ButtonBase().Key("overview").Style(style.Height(size), style.PaddingX(8), style.Gap(6), style.Radius(8), style.Align(style.Center), style.Cursor(style.CursorPointer), style.Background(bg), style.TextColor(fg)).Label(title).Tooltip(title).Disabled(!available).OnClick(toggle)
+		btn := ui.ButtonBase().Key("overview").Style(style.Height(size), style.PaddingX(8), style.Gap(6), style.Radius(8), style.Align(style.Center), style.Cursor(style.CursorPointer), style.Dynamic(func() style.Attr {
+			p := theme.Of(c)
+			if shown {
+				return style.Of(style.Background(p.SelectionAccent()), style.TextColor(p.Foreground))
+			}
+			return style.Of(style.Background(style.Transparent), style.TextColor(p.MutedForeground), style.Hover(style.Background(p.Hover)))
+		})).Label(title).Tooltip(title).Disabled(!available).OnClick(toggle)
 		if hasDiff {
 			btn.Description(fmt.Sprintf("+%d -%d", added, removed))
-		}
-		if !shown {
-			btn.Style(style.Hover(style.Background(p.Hover)))
 		}
 		btn.Children(func() {
 			ui.Icon(icon).Style(style.FontSize(14), style.Shrink(0))
@@ -266,8 +265,8 @@ func overviewButton(c *ui.Context, s *OverviewState, o *Overview, size float32, 
 			}
 			if hasDiff {
 				ui.Row().Key("diff").Style(style.Gap(6), style.Align(style.Center), style.Shrink(0)).Children(func() {
-					ui.Textf("+%d", added).Style(style.FontSize(kit.BadgeFont), style.FontFeatures("tnum"), style.SingleLine(true), style.TextColor(p.Success))
-					ui.Textf("-%d", removed).Style(style.FontSize(kit.BadgeFont), style.FontFeatures("tnum"), style.SingleLine(true), style.TextColor(p.Danger))
+					ui.Textf("+%d", added).Style(style.FontSize(kit.BadgeFont), style.FontFeatures("tnum"), style.SingleLine(true), style.TextColor(func() style.Color { return theme.Of(c).Success }))
+					ui.Textf("-%d", removed).Style(style.FontSize(kit.BadgeFont), style.FontFeatures("tnum"), style.SingleLine(true), style.TextColor(func() style.Color { return theme.Of(c).Danger }))
 				})
 			}
 		})
@@ -275,10 +274,12 @@ func overviewButton(c *ui.Context, s *OverviewState, o *Overview, size float32, 
 	} else {
 		trigger = kit.IconButton(c, icon, title, size, shown).Disabled(!available).OnClick(toggle)
 		if (o.Active || o.Attention) && !shown {
-			p := theme.Of(c)
-			dot := p.Primary
-			if o.Attention {
-				dot = p.Warning
+			dot := func() style.Color {
+				p := theme.Of(c)
+				if o.Attention {
+					return p.Warning
+				}
+				return p.Primary
 			}
 			trigger.Children(func() {
 				ui.Box().Key("running").Style(style.Position(style.Absolute), style.Top(size/2-9), style.Right(size/2-9), style.Size(6), style.Radius(3), style.Background(dot)).PassThrough(true)

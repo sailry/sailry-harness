@@ -324,12 +324,18 @@ func (s *State) searchBar(c *ui.Context, m *sessionMount) {
 				s.CloseSearchIn(id)
 			}
 		})
-		ui.Effect(func() {
-			m.revision.Get()
+		type searchInput struct {
+			revision uint64
+			query    string
+			index    int
+		}
+		ui.Watch(func() searchInput {
+			return searchInput{m.revision.Get(), query.Get(), index.Get()}
+		}, func(input, _ searchInput) {
 			if !f.open {
 				return
 			}
-			q, i := query.Get(), index.Get()
+			q, i := input.query, input.index
 			if q != f.query || i != f.index || f.query != f.shown {
 				changed := f.query != q || f.shown != q
 				f.query = q

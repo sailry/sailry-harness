@@ -231,17 +231,12 @@ func (a *App) rail(c *ui.Context, width float32) {
 
 // Queue updates may replace the queue or change its entries in place.
 func (a *App) installationButton(c *ui.Context) {
-	queue := ui.NewSignal(a.installs)
+	queue := ui.NewSignalFunc(a.installs, nil)
 	open := ui.NewSignal(a.installsOpen)
-	ui.Effect(func() {
-		a.Observe()
-		if queue.Peek() == a.installs {
-			queue.Notify()
-		} else {
-			queue.Set(a.installs)
-		}
-		open.Set(a.installsOpen)
-	})
+	ui.WatchFunc(func() *transfers.Queue { a.Observe(); return a.installs }, func(q, _ *transfers.Queue) {
+		queue.Set(q)
+	}, nil)
+	ui.Watch(func() bool { a.Observe(); return a.installsOpen }, func(on, _ bool) { open.Set(on) })
 	ui.Watch(open.Get, func(on, _ bool) {
 		if a.installsOpen != on {
 			a.installsOpen = on

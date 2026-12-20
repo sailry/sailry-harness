@@ -14,6 +14,15 @@ import (
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
+func assertDockedDiagnostics(t *testing.T, tester *ui.Tester) {
+	t.Helper()
+	reads, writes := tester.Untracked(), tester.OwnedWrites()
+	static, stores := tester.StaticEffects(), tester.StoreWrites()
+	if len(reads)+len(writes)+len(static)+len(stores) != 0 {
+		t.Errorf("docked conversation diagnostics: untracked=%v owned=%v static=%v store=%v", reads, writes, static, stores)
+	}
+}
+
 func TestWindowDockedSessionDeliveryIsSlotLocal(t *testing.T) {
 	id := protocol.SessionID{1}
 	snapshot := protocol.DefaultSnapshot()
@@ -62,6 +71,7 @@ func TestWindowDockedSessionDeliveryIsSlotLocal(t *testing.T) {
 		})
 	}, 2400, 720, "en")
 	defer tester.Close()
+	defer assertDockedDiagnostics(t, tester)
 	check := func(text string, want int) {
 		t.Helper()
 		tester.Frame()
@@ -106,6 +116,7 @@ func TestWindowDockedBindsToolResultsBeforeFirstCard(t *testing.T) {
 		display.Session.RenderTurnResult(c, "turn")
 	}, 400, 300)
 	defer tester.Close()
+	defer assertDockedDiagnostics(t, tester)
 	tester.Frame()
 	seq := "1"
 	history := view.ConversationToolHistory{Session: &id, Calls: []view.ConversationToolCall{{Key: "call", Turn: "turn", Sequence: &seq}}}

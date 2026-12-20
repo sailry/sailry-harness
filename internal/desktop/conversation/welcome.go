@@ -65,15 +65,17 @@ func WelcomeShortcuts(c *ui.Context, s *State) []WelcomeShortcut {
 	if s.WelcomeCompact {
 		return nil
 	}
-	p := theme.Of(c)
 	shortcuts := make([]WelcomeShortcut, len(modes))
 	for i, m := range modes {
-		color := m.color(p)
-		if p.Variant != nil {
-			color = p.Variant.Cards[m.key].Icon.Or(color)
-		}
 		shortcuts[i] = WelcomeShortcut{Card: s.WelcomeCardAt(c, i), Icon: func(c *ui.Context, size float32) {
-			kit.ArtIcon(c, m.key, m.icon, size, color)
+			ui.Dynamic(func() {
+				p := theme.Of(c)
+				color := m.color(p)
+				if p.Variant != nil {
+					color = p.Variant.Cards[m.key].Icon.Or(color)
+				}
+				kit.ArtIcon(c, m.key, m.icon, size, color)
+			})
 		}}
 	}
 	return shortcuts
@@ -143,15 +145,15 @@ func WelcomeIdentity(c *ui.Context, s *State, composer func(), name string, avat
 	}
 	scroll := ui.ScrollView().Key("welcome").Style(st.Grow(1))
 	size := scroll.Size()
-	width := func() float32 {
+	width := ui.NewMemo(func() float32 {
 		w := size.Get().Width
 		if w <= 0 {
 			return theme.ContentWidth
 		}
 		return min(w, theme.ContentWidth)
-	}
+	})
 	padding := func() float32 {
-		if width() < 320 {
+		if width.Get() < 320 {
 			return 8
 		}
 		return 24
@@ -171,14 +173,17 @@ func WelcomeIdentity(c *ui.Context, s *State, composer func(), name string, avat
 			return 1
 		}), st.Padding(48, 0), st.Justify(st.Center)).Children(func() {
 			ui.Column().Key("hero").Style(st.Width(st.Fill), st.PaddingX(padding), st.Margin(0, 0, welcomeLead, 0), st.Gap(10)).Style(st.Align(st.Center)).Children(func() {
-				if name != "" {
-					ui.DynamicOn(width, func(w float32) { agentHero(c, name, desc, avatar, w < 320, w-2*padding()) })
-					return
-				}
-				kit.Banner(c, "hero.new_session")
-				welcomeMark(c, s)
-				ui.Text(i18n.T(c, "welcome_title")).Style(st.FontSize(welcomeTitle), st.LineHeight(1.25), st.TextAlign(st.Center), st.Width(st.Fill))
-				ui.Text(i18n.T(c, "welcome_subtitle")).Style(st.FontSize(kit.RowFont), st.TextColor(theme.Of(c).MutedForeground), st.TextAlign(st.Center), st.Width(st.Fill))
+				ui.Dynamic(func() {
+					if name != "" {
+						w := width.Get()
+						agentHero(c, name, desc, avatar, w < 320, w-2*padding())
+						return
+					}
+					kit.Banner(c, "hero.new_session")
+					welcomeMark(c, s)
+					ui.Text(i18n.T(c, "welcome_title")).Style(st.FontSize(welcomeTitle), st.LineHeight(1.25), st.TextAlign(st.Center), st.Width(st.Fill))
+					ui.Text(i18n.T(c, "welcome_subtitle")).Style(st.FontSize(kit.RowFont), st.TextColor(theme.Of(c).MutedForeground), st.TextAlign(st.Center), st.Width(st.Fill))
+				})
 			})
 			if nearInput {
 				ui.Column().Key("composer-near").Style(st.Width(st.Fill), st.Margin(-nearInputPull, 0, 0, 0)).Children(composer)
@@ -186,7 +191,7 @@ func WelcomeIdentity(c *ui.Context, s *State, composer func(), name string, avat
 				composer()
 			}
 			if name == "" && !s.WelcomeCompact {
-				recentSessions(c, s)
+				ui.Dynamic(func() { recentSessions(c, s) })
 			}
 		})
 	})

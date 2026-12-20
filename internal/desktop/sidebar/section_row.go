@@ -63,7 +63,7 @@ func (s *State) sectionRow(c *ui.Context, sectionKey string, row SectionRow, nes
 	if !row.Collapsible {
 		if row.OnRename != nil && s.secRenameKey == itemKey {
 			b := ui.Row().Key(itemKey)
-			text := kit.SidebarRowLook(c, b, row.Selected, row.Running, true, treeIndent)
+			kit.SidebarRowLook(c, b, row.Selected, row.Running, true, treeIndent)
 			b.Style(st.Height(rowHeight), st.Align(st.Center)).Children(func() {
 				if leading != nil {
 					leading()
@@ -81,14 +81,14 @@ func (s *State) sectionRow(c *ui.Context, sectionKey string, row SectionRow, nes
 					s.changed()
 				}
 				in := ui.TextInputBase(value).OnChange(func() { s.secRenameText = value.Peek() }).OnSubmit(func() { finish(true) })
-				in.Key("sec-rename").Style(st.Grow(1), st.Shrink(1), st.MinWidth(0), st.FontSize(kit.RowFont), st.TextColor(text), st.CaretColor(text)).FocusRing(false).Label(i18n.T(c, "workspace_rename")).AutoFocus().OnShortcut(0, ui.KeyEscape, func() { finish(false) }).OnFocusLeave(func() { finish(true) })
+				in.Key("sec-rename").Style(st.Grow(1), st.Shrink(1), st.MinWidth(0), st.FontSize(kit.RowFont)).FocusRing(false).Label(i18n.T(c, "workspace_rename")).AutoFocus().OnShortcut(0, ui.KeyEscape, func() { finish(false) }).OnFocusLeave(func() { finish(true) })
 				kit.Level(c, in.Element, kit.RowFont, row.Title)
 			})
 			return
 		}
 		b := ui.ButtonBase().Key(itemKey).Label(row.Title)
-		text := kit.SidebarRowLook(c, b, row.Selected, row.Running, false, treeIndent)
-		b.Style(st.Height(rowHeight), st.TextColor(text))
+		kit.SidebarRowLook(c, b, row.Selected, row.Running, false, treeIndent)
+		b.Style(st.Height(rowHeight))
 		if row.Open != nil {
 			b.OnClick(func() { row.Open(); s.changed() })
 		}
@@ -117,14 +117,14 @@ func (s *State) sectionRow(c *ui.Context, sectionKey string, row SectionRow, nes
 			if leading != nil {
 				leading()
 			}
-			name = sessionTitle(c, row.Title, row.Selected)
+			name = sessionTitle(c, row.Title, func() bool { return row.Selected })
 			if trailing != nil {
 				trailing()
 			}
 		})
 		return
 	}
-	p := theme.Of(c)
+	muted := func() st.Color { return theme.Of(c).MutedForeground }
 	open := s.sectionRowOpened("section-row/"+itemKey, row.DefaultOpen)
 	hasChildren := len(row.Children) > 0
 	ui.Column().Key(itemKey).Children(func() {
@@ -140,9 +140,16 @@ func (s *State) sectionRow(c *ui.Context, sectionKey string, row SectionRow, nes
 			}
 		}
 		hover := ui.NewSignal(false)
-		b.OnHover(hover.Set).Label(row.Title).Description(row.Description).Style(st.Height(kit.SidebarParentHeight), st.PaddingX(8), st.Gap(9), st.Radius(p.Radius), st.Cursor(st.CursorPointer), st.Background(p.SidebarItem(row.Selected, false)), st.Hover(st.Background(p.SidebarItem(row.Selected, true))), st.TextColor(p.BodyInk()))
+		b.OnHover(hover.Set).Label(row.Title).Description(row.Description).Style(st.Height(kit.SidebarParentHeight), st.PaddingX(8), st.Gap(9), st.Cursor(st.CursorPointer), st.Dynamic(func() st.Attr {
+			p := theme.Of(c)
+			ink := p.BodyInk()
+			if row.Selected {
+				ink = p.SidebarAccentForeground
+			}
+			return st.Of(st.Radius(p.Radius), st.Background(p.SidebarItem(row.Selected, false)), st.Hover(st.Background(p.SidebarItem(row.Selected, true))), st.TextColor(ink))
+		}))
 		if row.Selected {
-			b.AccessSelected(true).Style(st.TextColor(p.SidebarAccentForeground))
+			b.AccessSelected(true)
 		}
 		s.attachSectionRowMenu(b, row.Menu)
 		content(b, func() {
@@ -158,7 +165,7 @@ func (s *State) sectionRow(c *ui.Context, sectionKey string, row SectionRow, nes
 				if label == "" {
 					label = i18n.T(c, "workspace_new_session")
 				}
-				kit.IconButton(c, icons.Plus, label, 20, false).Key("add").Style(st.TextColor(p.MutedForeground)).OnClick(func() {
+				kit.IconButton(c, icons.Plus, label, 20, false).Key("add").Style(st.TextColor(muted)).OnClick(func() {
 					if hasChildren {
 						open.Set(true)
 					}
@@ -170,7 +177,7 @@ func (s *State) sectionRow(c *ui.Context, sectionKey string, row SectionRow, nes
 					trailing()
 				}
 			})
-			arrow := ui.Icon(icons.ChevronDown).Style(st.FontSize(14), st.Shrink(0), st.TextColor(p.MutedForeground), st.Rotate(-90))
+			arrow := ui.Icon(icons.ChevronDown).Style(st.FontSize(14), st.Shrink(0), st.TextColor(muted), st.Rotate(-90))
 			if hasChildren {
 				arrow.Style(st.When(open, st.Rotate(0))).Label(func() string {
 					if open.Get() {

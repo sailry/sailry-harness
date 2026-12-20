@@ -346,15 +346,18 @@ func (r *Runtime) retryPluginContribution(key desktopplugins.ContributionKey) bo
 
 func (state *pluginViewState) updateOverlays() {
 	if state != nil && state.overlays != nil {
-		state.overlays.Set(state.overlays.Peek() + 1)
+		state.overlays.Notify()
 	}
 }
+
 func (r *Runtime) renderPluginOverlays(view *ui.Context) {
 	if view == nil || r.pluginViews == nil || r.pluginViews.closed {
 		return
 	}
 	if r.pluginViews.overlays == nil {
-		r.pluginViews.overlays = ui.NewSignal(uint64(0))
+		// Registry and inline presenter mounts and cleanups change overlay
+		// membership during tree construction, before the next model event.
+		r.pluginViews.overlays = ui.NewSignal(struct{}{}).OwnedWrite()
 	}
 	ui.For(func() []*pluginMountedView {
 		r.pluginViews.overlays.Get()

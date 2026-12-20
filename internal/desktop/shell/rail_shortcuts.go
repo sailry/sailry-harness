@@ -46,13 +46,17 @@ const railHintDelay = 500 * time.Millisecond
 func (a *App) railShortcuts(c *ui.Context) {
 	a.shortcutHints = ui.NewSignal(uint64(0))
 	active := c.WindowActive()
-	held := ui.NewMemo(func() bool {
+	enabled := ui.NewMemo(func() bool {
 		a.Observe()
-		return active.Get() && !a.Settings.Keys.Recording() && !a.dialog() && c.Modifiers() == ui.Cmd
+		a.Settings.Keys.Observe()
+		// Recording may cancel a vanished resource's binding. Only read here.
+		return active.Get() && a.Settings.Keys.Active == "" && !a.dialog()
 	})
 	show := ui.NewSignal(false)
-	ui.Effect(func() {
-		if !held.Get() {
+	// Measure the physical hold independently of recording. Rebinding a key
+	// hides hints temporarily but does not release the modifier.
+	ui.Watch(func() bool { return active.Get() && c.Modifiers() == ui.Cmd }, func(held, _ bool) {
+		if !held {
 			a.railHeldSince = time.Time{}
 			show.Set(false)
 			return
@@ -66,30 +70,50 @@ func (a *App) railShortcuts(c *ui.Context) {
 			show.Set(true)
 		}
 	})
-	ui.Dynamic(func() {
+	positions := ui.NewMemo(func() railPositions {
+		if !enabled.Get() {
+			return railPositions{}
+		}
 		a.Observe()
-		a.bindRailPositions(c, active.Get(), show.Get())
+		a.Settings.Keys.Observe()
+		return a.railPositions(show.Get())
+	})
+	ui.Watch(positions.Get, func(next, _ railPositions) {
+		// Releasing modifiers during a pointer press must not replace the
+		// pressed control (or refresh the entire active panel).
+		if a.railHints != next.hints || a.panelHint != next.panel {
+			a.railHints, a.panelHint = next.hints, next.panel
+			a.shortcutHints.Notify()
+		}
+		if a.Sidebar.NewChatHint != next.chat {
+			a.Sidebar.NewChatHint = next.chat
+			a.Sidebar.Refresh()
+		}
+	})
+	// Keep registrations in a render scope so changing the keys removes the old shortcuts.
+	ui.DynamicOn(func() [10]ui.Key { return positions.Get().keys }, func(keys [10]ui.Key) {
+		for position, key := range keys {
+			if key == 0 {
+				continue
+			}
+			ui.Shortcut(ui.Cmd, key, func() {
+				if !c.ShortcutRepeated() && !a.dialog() && !a.Settings.Keys.Recording() {
+					a.openRailPosition(c, position)
+					a.Notify()
+				}
+			})
+		}
 	})
 }
 
-func (a *App) bindRailPositions(c *ui.Context, active, show bool) {
-	old, chat, panel := a.railHints, a.Sidebar.NewChatHint, a.panelHint
-	defer func() {
-		// Releasing modifiers during a pointer press must not replace the
-		// pressed control (or refresh the entire active panel).
-		if old != a.railHints || panel != a.panelHint {
-			a.shortcutHints.Notify()
-		}
-		if chat != a.Sidebar.NewChatHint {
-			a.Sidebar.Refresh()
-		}
-	}()
-	a.railHints = [10]string{}
-	a.Sidebar.NewChatHint = ""
-	a.panelHint = ""
-	if !active || a.Settings.Keys.Recording() || a.dialog() {
-		return
-	}
+type railPositions struct {
+	keys        [10]ui.Key
+	hints       [10]string
+	chat, panel string
+}
+
+func (a *App) railPositions(show bool) railPositions {
+	var out railPositions
 	// Keep explicit bindings ahead of positional shortcuts, including panel
 	// resources. A claimed digit stays empty rather than shifting the others.
 	var reserved [10]bool
@@ -102,10 +126,10 @@ func (a *App) bindRailPositions(c *ui.Context, active, show bool) {
 				switch b.ID {
 				case "conversation.new":
 					if a.projectsEnabled {
-						a.Sidebar.NewChatHint = kit.KeyName(b.Key)
+						out.chat = kit.KeyName(b.Key)
 					}
 				case "panel.toggle":
-					a.panelHint = kit.KeyName(b.Key)
+					out.panel = kit.KeyName(b.Key)
 				}
 			}
 		}
@@ -121,7 +145,7 @@ func (a *App) bindRailPositions(c *ui.Context, active, show bool) {
 	count := 1 // More
 	for range a.pinnedFeatures {
 		count++
-		if count == len(a.railHints) {
+		if count == len(out.hints) {
 			break
 		}
 	}
@@ -132,16 +156,12 @@ func (a *App) bindRailPositions(c *ui.Context, active, show bool) {
 		}
 		key := ui.Key0 + ui.Key(digit)
 		if show {
-			a.railHints[position] = kit.KeyName(key)
+			out.hints[position] = kit.KeyName(key)
 		}
 		// Zoom owns Cmd+0 and routes it here only while the tenth hint is up.
 		if digit != 0 {
-			ui.Shortcut(ui.Cmd, key, func() {
-				if !c.ShortcutRepeated() && !a.dialog() && !a.Settings.Keys.Recording() {
-					a.openRailPosition(c, position)
-					a.Notify()
-				}
-			})
+			out.keys[position] = key
 		}
 	}
+	return out
 }

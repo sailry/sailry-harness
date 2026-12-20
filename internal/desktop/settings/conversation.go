@@ -129,7 +129,6 @@ func personalInstructions(c *ui.Context, m *Model) {
 		}
 		// A Kit surface like the settings cards: their frost, border and
 		// corners, with the input's focus and hover borders.
-		p := theme.Of(c)
 		draft := ui.NewSignal(e.Draft)
 		ui.Watch(func() string { m.observe(); return e.Draft }, func(v, _ string) {
 			if !e.focus {
@@ -140,14 +139,17 @@ func personalInstructions(c *ui.Context, m *Model) {
 			Disabled(func() bool {
 				m.observe()
 				return !e.Known || e.Uncertain || m.Live && m.EditPersonalInstructions == nil
-			}).Style(style.Width(style.Fill), style.Height(120), style.FontSize(14), style.Padding(12, 16), style.Radius(p.RadiusLg), style.BorderWidth(1), style.BorderColor(p.Border), style.Background(style.Color{})).Style(style.TextColor(p.SurfaceForeground)).OnFocus(func(focused bool) {
+			}).Style(style.Width(style.Fill), style.Height(120), style.FontSize(14), style.Padding(12, 16), style.BorderWidth(1), style.Background(style.Color{}), style.Dynamic(func() style.Attr {
+			p := theme.Of(c)
+			return style.Of(style.Radius(p.RadiusLg), style.BorderColor(p.Border), style.TextColor(p.SurfaceForeground))
+		})).OnFocus(func(focused bool) {
 			e.focus = focused
 			if !focused {
 				SettleEdits(c, m)
 			}
 		})
 		ui.OnCleanup(func() { e.focus = false; SettleEdits(c, m) })
-		kit.Frost(c, area, p.Surface, kit.CardTint).OnChange(func() {
+		kit.FrostFunc(c, area, func(p *theme.Palette) style.Color { return p.Surface }, kit.CardTint).OnChange(func() {
 			e.Draft = draft.Peek()
 			if m.Live {
 				e.edited = true

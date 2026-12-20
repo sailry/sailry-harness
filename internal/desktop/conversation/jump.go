@@ -30,7 +30,11 @@ func jump(c *ui.Context, l *transcriptList, reserve *ui.Signal[float32]) {
 		}
 		return 0
 	}, ui.Animation{Duration: kit.Fast, Ease: kit.EaseOutCubic})
-	ui.Show(func() bool { return fade.Get() > 0 }, func() {
+	shown := ui.NewMemo(func() bool { return fade.Get() > 0 })
+	ui.Dynamic(func() {
+		if !shown.Get() {
+			return
+		}
 		p := theme.Of(c)
 		label := i18n.T(c, "turn_latest")
 		ui.Row().Key("jump").Style(st.Position(st.Absolute), st.Left(0), st.Right(m.aside), st.Justify(st.Center), st.Bottom(func() float32 { return reserve.Get() + 8 + 8*fade.Get() }), st.Opacity(fade.Get)).Children(func() {

@@ -433,7 +433,7 @@ func (l *transcriptList) view() ui.Element {
 			revision uint64
 			index    int
 		}
-		ui.DynamicOn(func() projection {
+		position := ui.NewMemo(func() projection {
 			revision, i := m.revision.Get(), row.Index()
 			// The projection can be newer than ListRow.Index while a page
 			// is prepended. Avoid mounting a transient empty row and tearing
@@ -448,8 +448,11 @@ func (l *transcriptList) view() ui.Element {
 				}
 			}
 			return projection{revision, i}
-		}, func(v projection) {
-			i := v.index
+		})
+		// Follow row-local presentation (palette, language and message size)
+		// without remounting the list or subscribing it to streaming text.
+		ui.Dynamic(func() {
+			i := position.Get().index
 			if i < 0 {
 				return
 			}
