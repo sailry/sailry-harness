@@ -78,7 +78,9 @@ func TestLiveBrowserTabIntegration(t *testing.T) {
 	}
 	shown, other := create(), create()
 
-	runtime, err := NewWithAssembly(ctx, controller, preferences.Open(filepath.Join(profile, "desktop", "preferences.json")), shell.Assemble(browserdesktop.Register))
+	assembly := shell.Assemble(browserdesktop.Register)
+	assembly.EnableProjects = true
+	runtime, err := NewWithAssembly(ctx, controller, preferences.Open(filepath.Join(profile, "desktop", "preferences.json")), assembly)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -102,6 +104,7 @@ func TestLiveBrowserTabIntegration(t *testing.T) {
 		tab.url, tab.back, tab.forward = past.entries[past.at], past.at > 0, past.at < len(past.entries)-1
 		// As OnDidNavigate and OnDidFinishLoad: the page is there and loaded.
 		tab.loading, tab.failure = false, ""
+		runtime.notifyPreviewChange()
 	}
 	actions := runtime.App.Panel.BrowserActions
 	actions.Navigate = func(id, address string) bool {
@@ -137,6 +140,7 @@ func TestLiveBrowserTabIntegration(t *testing.T) {
 	runtime.OpenSession(shown.ID.String())
 	tester := uitest.New(runtime.App.View, 1440, 1000, 1, "en", ui.TesterOptions{})
 	defer closePreviewTester(tester)
+	defer uitest.CheckSignals(t, tester)
 	type job struct {
 		call  protocol.BrowserCall
 		reply chan protocol.BrowserResult
@@ -337,6 +341,7 @@ func TestLiveBrowserTabIntegration(t *testing.T) {
 		t.Fatal("a loaded page shows a progress bar or Stop, or offers no element selection")
 	}
 	page.begin()
+	runtime.notifyPreviewChange()
 	wait("a loading page", func() bool {
 		return bar() && len(named(ui.RoleButton, "Stop")) == 1 && len(named(ui.RoleButton, "Reload")) == 0
 	})
@@ -346,6 +351,7 @@ func TestLiveBrowserTabIntegration(t *testing.T) {
 	click(element(ui.RoleButton, "Stop"))
 	wait("Stop", func() bool { return !page.loading && !bar() && len(named(ui.RoleButton, "Reload")) == 1 })
 	page.loading, page.failure = false, "browser_load_failed"
+	runtime.notifyPreviewChange()
 	wait("a failed page", func() bool {
 		return tester.HasText("Page failed to load") && len(named(ui.RoleButton, "Reload")) == 2 && !bar()
 	})
@@ -362,6 +368,7 @@ func TestLiveBrowserTabIntegration(t *testing.T) {
 	page.loading, page.failure = false, ""
 	// A selection under way shows as Cancel selection, which ends it.
 	page.pick = &browserPick{token: "probe", cancel: func() {}}
+	runtime.notifyPreviewChange()
 	wait("a selecting page", func() bool { return len(named(ui.RoleButton, "Cancel selection")) == 1 })
 	click(element(ui.RoleButton, "Cancel selection"))
 	wait("Cancel selection", func() bool { return page.pick == nil && len(named(ui.RoleButton, "Select element")) == 1 })

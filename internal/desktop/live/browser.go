@@ -776,6 +776,8 @@ func (r *Runtime) browserStop(id string) {
 		return
 	}
 	tab.loading = false
+	// A cancelled navigation need not produce another WebView event.
+	r.notifyPreviewChange()
 	if tab.view != nil && !tab.view.IsDestroyed() {
 		tab.view.Page().Stop()
 	}
@@ -820,6 +822,7 @@ func (r *Runtime) browserStep(id string, step int) {
 	page := tab.view.Page()
 	tab.endPick()
 	tab.begin()
+	r.notifyPreviewChange()
 	switch {
 	case step < 0:
 		page.GoBack()

@@ -361,6 +361,7 @@ func (r *Runtime) browserPickToggle(id string) {
 	}
 	if tab.pick != nil {
 		tab.endPick()
+		r.notifyPreviewChange()
 		return
 	}
 	if tab.view == nil || tab.view.IsDestroyed() || tab.loading || tab.failed() || !browserAddress(tab.url) {
@@ -384,7 +385,9 @@ func (r *Runtime) browserPickToggle(id string) {
 	if !r.async(func() { r.browserPicking(ctx, tab, pick, view) }) {
 		tab.pick = nil
 		cancel()
+		return
 	}
+	r.notifyPreviewChange()
 }
 
 // browserPicking follows one selection off the main thread. The page is
@@ -517,9 +520,9 @@ func (r *Runtime) browserAttachElement(c *ui.Context, tab *browserTab, element *
 			kit.Toast(c, kit.Failed, i18n.T(c, "browser_annotation_stale"))
 			return false
 		}
-		owner = root.conversationRuntime(cv, root.App.Composer(cv.ID))
+		owner = root.conversationRuntime(cv, root.App.ComposerOn(cv.Node, cv.ID))
 	}
-	comp := root.App.Composer(cv.ID)
+	comp := root.App.ComposerOn(cv.Node, cv.ID)
 	actions := &conversationActions{r: owner, c: c, cv: cv, comp: comp, resourceSource: tab.source}
 	if tab.source != nil && tab.source.canWrite != nil {
 		actions.canSend = tab.source.canWrite
