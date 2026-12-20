@@ -2,9 +2,7 @@ package shell
 
 import (
 	"fmt"
-	"image/png"
 	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -881,7 +879,7 @@ func composerModels(t *testing.T) {
 // clicked model chooses that model at that effort and leaves
 // the popover open on its controls; and Back gives the popover its size
 // again. With SAILRY_SNAPSHOTS
-// set the picker is saved, dark and light, under .runtime/ui-shots.
+// set the picker is saved there in both dark and light appearances.
 func pickerInShell(t *testing.T) {
 	heading := i18n.In("en", "composer_effort")
 	models := []string{"Claude Opus 5.5", "Claude Sonnet 5.5", "Claude Haiku 5.5"}
@@ -921,26 +919,24 @@ func pickerInShell(t *testing.T) {
 				}
 				if size == [2]int{1280, 820} && scale == 2 && os.Getenv("SAILRY_SNAPSHOTS") != "" {
 					clickRest(tt, modelRow(t, tt, "Claude Opus 5.5"))
-					tt.SetLocale("zh-CN")
-					shots := filepath.Join("..", "..", "..", ".runtime", "ui-shots")
-					if err := os.MkdirAll(shots, 0o755); err != nil {
-						t.Fatal(err)
-					}
+					// Changing locale remounts a MyGo window and closes its popovers.
+					// Keep the English Back gesture on the original picker.
+					shots := uitest.New(New(preview.Load()).View, size[0], size[1], scale, "zh-CN", opaque)
+					t.Cleanup(shots.Close)
+					shots.Frame()
+					openControls(t, shots, zh("composer_model_settings"), zh("composer_settings"))
+					clickButton(t, shots, "Claude Opus 5.5")
 					for _, mode := range []string{"dark", "light"} {
-						tt.SetDark(mode == "dark")
-						rest(tt)
-						file, err := os.Create(filepath.Join(shots, "composer-model-picker-zh-CN-"+mode+".png"))
-						if err != nil {
-							t.Fatal(err)
-						}
-						err = png.Encode(file, tt.Image())
-						file.Close()
-						if err != nil {
-							t.Fatal(err)
-						}
+						shots.SetDark(mode == "dark")
+						rest(shots)
+						pickerContained(t, shots, mode, zh("composer_effort"), window, models...)
+						snapshot(t, shots, "composer-model-picker-zh-CN-"+mode)
 					}
-					tt.SetLocale("en")
-					rest(tt)
+					shots.SetLocale("en")
+					rest(shots)
+					if panels, _ := popups(shots); len(panels) != 0 {
+						t.Fatal("locale remount retained a stale picker")
+					}
 				}
 				clickButton(t, tt, i18n.In("en", "composer_model_settings")) // Back
 				rest(tt)

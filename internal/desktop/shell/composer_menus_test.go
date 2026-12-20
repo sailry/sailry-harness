@@ -1,9 +1,6 @@
 package shell
 
 import (
-	"image/png"
-	"os"
-	"path/filepath"
 	"testing"
 	"time"
 
@@ -117,7 +114,7 @@ func (p probe) hover(e ui.AccessInfo) {
 // the fill the highlight's alone, Full access in the warning color on its
 // description and on the control, and a package's mode in its key's tint.
 // With SAILRY_SNAPSHOTS set the open permission menu is saved, dark and
-// light, under .runtime/ui-shots.
+// light, in the requested directory.
 func composerMenus(t *testing.T) {
 	items := []ui.AccessRole{ui.RoleMenuItem, ui.RoleMenuItemCheckBox, ui.RoleMenuItemRadio}
 	smart, project, full := zh("composer_permission_smart"), zh("composer_permission_project"), zh("composer_permission_full")
@@ -173,21 +170,7 @@ func composerMenus(t *testing.T) {
 			if got, want := p.edge(chosen), p.edge(rest); same(got, want) {
 				t.Errorf("the chosen row lost its fill beside the highlight: %v", got)
 			}
-			if os.Getenv("SAILRY_SNAPSHOTS") == "" {
-				return
-			}
-			shots := filepath.Join("..", "..", "..", ".runtime", "ui-shots")
-			if err := os.MkdirAll(shots, 0o755); err != nil {
-				t.Fatal(err)
-			}
-			file, err := os.Create(filepath.Join(shots, "composer-menus-zh-CN-"+mode+".png"))
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer file.Close()
-			if err := png.Encode(file, tt.Image()); err != nil {
-				t.Fatal(err)
-			}
+			snapshot(t, tt, "composer-menus-zh-CN-"+mode)
 		})
 	}
 }
