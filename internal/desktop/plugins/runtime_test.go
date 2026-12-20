@@ -21,6 +21,42 @@ import (
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
+func TestWindowRefreshPhase(t *testing.T) {
+	_, mounted := runtimeFixture(t, `
+import {View,div} from "gpui-kit";
+import {Button} from "gpui-component";
+export default class Example extends View {
+  render(){
+    if(!this.result){
+      this.result="Unexpected render refresh";
+      try {window.refresh();} catch(error) {this.result=String(error);}
+    }
+    return div().v_flex().child(this.result).child(new Button("refresh").label("Refresh").on_click(()=>{
+      this.result="Refreshed";window.refresh();
+    }));
+  }
+}`, RuntimeBindings{})
+	tester := ui.NewTester(func() {
+		c := ui.Current()
+		theme.Apply(c, "", theme.Light)
+		if _, err := mounted.Render(c); err != nil {
+			t.Fatal(err)
+		}
+	}, 600, 240)
+	defer tester.Close()
+	tester.Frame()
+	if !strings.Contains(strings.Join(tester.Texts(), " "), "not allowed during render or layout") || len(tester.OwnedWrites()) != 0 {
+		t.Fatalf("render refresh was not rejected: %q, writes %v", tester.Texts(), tester.OwnedWrites())
+	}
+	if err := tester.Click("Refresh"); err != nil {
+		t.Fatal(err)
+	}
+	tester.Frame()
+	if !tester.HasText("Refreshed") {
+		t.Fatalf("event refresh failed: %q", tester.Texts())
+	}
+}
+
 func TestRuntimeLifecycle(t *testing.T) {
 	t.Run("disconnect retains presentation without execution", func(t *testing.T) {
 		_, mounted := runtimeFixture(t, `

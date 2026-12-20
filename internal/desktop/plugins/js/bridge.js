@@ -268,7 +268,10 @@ globalThis.__desktop = (() => {
   globalThis.__window_is_active=()=>true;
   globalThis.__window_is_fullscreen=()=>false;
   globalThis.__window_is_maximized=()=>false;
-  globalThis.__window_refresh=()=>{dirty=true;__desktop_notify();};
+  globalThis.__window_refresh=()=>{
+    if(phase==="render"||phase==="layout") throw new Error("window.refresh is not allowed during render or layout");
+    dirty=true;__desktop_notify();
+  };
   globalThis.__path=(fill,kind,values,opacity,colorSpace,width)=>create("Path",{fill,kind,color:values[0],opacity,colorSpace,width},"gpui-kit");
   globalThis.__state=(id,name)=>{
     const child=create("Style");
