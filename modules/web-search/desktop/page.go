@@ -295,7 +295,7 @@ func renderEditor(c *ui.Context, s *settings.State, st *pageState) {
 	open := ui.NewSignal(true)
 	title := t("search_driver_" + st.driver)
 	kit.Dialog(c, open, func(panel ui.Element) {
-		panel.Key("search-editor-" + st.driver).Style(style.Width(settings.DialogWidth(c, 480+2*kit.DialogInset))).Label(title)
+		panel.Key("search-editor-" + st.driver).Style(style.Width(func() float32 { return settings.DialogWidth(c, 480+2*kit.DialogInset) })).Label(title)
 		p := theme.Of(c)
 		kit.DialogHeader(c, title)
 		if st.driver == "model" {

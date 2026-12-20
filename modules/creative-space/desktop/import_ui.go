@@ -74,9 +74,12 @@ func (w *workspace) importArea(c *ui.Context, p *projectState, t *canvasTab, ren
 	var pointer, drop ui.Point
 	var over bool
 	area.OnPointerMove(func(x, y float32) { pointer = ui.Point{X: x, Y: y}; over = true }).OnHover(func(in bool) { over = in })
-	area.OnShortcut(ui.Cmd, ui.KeyV, func() {
-		if !valid() || t.inline != nil || c.FocusTakesText() || c.ShortcutRepeated() {
-			return
+	area.OnKey(func(ev ui.KeyEvent) bool {
+		if ev.Mods != ui.Cmd || ev.Key != ui.KeyV {
+			return false
+		}
+		if ev.Repeat || !valid() || t.inline != nil || c.FocusTakesText() {
+			return true
 		}
 		point := importCenter(t)
 		if over {
@@ -84,6 +87,7 @@ func (w *workspace) importArea(c *ui.Context, p *projectState, t *canvasTab, ren
 		}
 		p.pasteClipboard(c, t, point, true)
 		w.publish()
+		return true
 	})
 	area.OnDrop(func(d native.FileDrag, point ui.Point) {
 		if !valid() {

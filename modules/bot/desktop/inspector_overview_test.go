@@ -144,6 +144,19 @@ func TestGroupOverviewActionsAndPinnedSettings(t *testing.T) {
 	if err := tt.ChooseMenuItem(cat.In("en", "bot_card_member_profile")); err != nil || profile != ct.Members[0].Key {
 		t.Fatalf("profile=%q, err=%v", profile, err)
 	}
+	for _, size := range []struct{ window, footer float32 }{{930, 65}, {929, 54}} {
+		tt.Resize(310, size.window)
+		tt.Frame()
+		found := false
+		for _, a := range tt.AccessAll() {
+			if a.Role == ui.RoleButton && a.Name == "Group settings" && a.Bounds.Y+a.Bounds.H == size.window {
+				found = a.Bounds.H == size.footer
+			}
+		}
+		if !found {
+			t.Fatalf("footer height did not update to %g at %g", size.footer, size.window)
+		}
+	}
 	tt.Resize(310, 270)
 	tt.Scroll(ui.Point{X: 140, Y: 140}, 0, 540)
 	tt.Frame()

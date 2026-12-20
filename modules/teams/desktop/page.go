@@ -1065,7 +1065,7 @@ func teamDialog(c *ui.Context, m *page) {
 				kit.MenuButton(c, "team-add-role", func(b ui.Element) {
 					kit.GhostLook(c, b.Label(t("team_add_role")), false).Style(style.Height(24), style.PaddingX(6), style.Gap(4), style.Shrink(0)).Children(func() {
 						ui.Icon(icons.Plus).Style(style.FontSize(14))
-						ui.Text(t("team_add_role")).Style(style.FontSize(c.Theme().FontSize), style.SingleLine(true))
+						ui.Text(t("team_add_role")).Style(style.FontSize(kit.RowFont), style.SingleLine(true))
 					})
 				}, func(menu *kit.Menu) {
 					for _, r := range m.Roles {

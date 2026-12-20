@@ -404,10 +404,12 @@ func (p *controller) renderInspectorPanel(c *ui.Context, sctx SlotContext, mount
 			}
 		})
 		if editable {
-			h := c.Size().Get().Height
-			height := float32(65)
-			if h < 930 {
-				height = 54
+			size := c.Size()
+			height := func() float32 {
+				if size.Get().Height < 930 {
+					return 54
+				}
+				return 65
 			}
 			ui.Box().Key("footer").Style(style.Width(style.Fill), style.Shrink(0), style.PaddingX(composer.OverviewInset)).Children(func() {
 				button := ui.ButtonBase().Key("settings").Style(style.Width(style.Fill), style.Height(height), style.Gap(10), style.Align(style.Center), style.BorderWidth(1, 0, 0, 0), style.BorderColor(pal.Separator())).Label(settings).Style(style.TextColor(pal.MutedForeground), style.Cursor(style.CursorPointer)).OnClick(edit)

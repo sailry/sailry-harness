@@ -92,13 +92,12 @@ func usageDynamicOn[K comparable](key func() K, render func(K)) {
 func (r *usagePageRenderer) render(c *ui.Context, host usagePageHost) {
 	t := func(key string, args ...any) string { return i18n.T(c, key, args...) }
 	st := host.State()
-	ui.Effect(func() {
-		r.revision.Get()
+	ui.WatchFunc(r.revision.Get, func(_, _ struct{}) {
 		if key := host.PendingErrorKey(); key != "" {
 			kit.Toast(c, kit.Failed, t(key))
 			host.ClearErrorKey()
 		}
-	})
+	}, nil)
 	r.openInterval = func(start, end int64) {
 		if st.previous != nil {
 			return
@@ -352,16 +351,18 @@ func (s *usageTableState) syncRevision(revision string, rowIDs []string) {
 			}
 		}
 	}
-	s.selected = ui.NewSignal(-1)
-	s.selection = ui.NewSet[int]()
+	var indices []int
 	for idx, id := range rowIDs {
 		if retained[id] {
-			s.selection.Add(idx)
-			if s.selected.Peek() < 0 {
-				s.selected.Set(idx)
-			}
+			indices = append(indices, idx)
 		}
 	}
+	first := -1
+	if len(indices) > 0 {
+		first = indices[0]
+	}
+	s.selected = ui.NewSignal(first)
+	s.selection = ui.NewSet(indices...)
 	s.revision = revision
 	s.rowIDs = slices.Clone(rowIDs)
 }

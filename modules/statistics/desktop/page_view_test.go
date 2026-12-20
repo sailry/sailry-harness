@@ -139,6 +139,12 @@ func TestUsagePageResponsiveSignalBindings(t *testing.T) {
 		}
 	}
 	checkLayout(false)
+	ctrl.errorKey = "usage_read_failed"
+	r.publish()
+	frame()
+	if ctrl.PendingErrorKey() != "" || !tester.HasText(tr("usage_read_failed")) {
+		t.Fatal("usage error was not shown and consumed on revision change")
+	}
 	r.metric.Set(plotTokensMetric)
 	ctrl.state.view.partial = true
 	r.publish()

@@ -821,8 +821,6 @@ func modelForm(c *ui.Context, d *modelDraft, api string) {
 // effort it was as others go. CrychicUI's TagInput has neither a default
 // nor a tag's own removal, and takes its input apart from its tags.
 func effortsForm(c *ui.Context, d *modelDraft) {
-	p := theme.Of(c)
-	th := c.Theme()
 	t := func(k string) string { return i18n.T(c, k) }
 	tags := ui.NewSignal(struct{}{})
 	// add takes a typed effort; it reports whether the input may clear.
@@ -850,8 +848,11 @@ func effortsForm(c *ui.Context, d *modelDraft) {
 		}
 	}
 	kit.Field(c, "efforts", t("provider_efforts"), "", func() {
-		field := ui.Row().Key("field").Style(style.Width(style.Fill), style.Wrap(true), style.GapX(6), style.GapY(6), style.Align(style.Center), style.Padding(th.Space(1.5), th.Space(2.5)), style.Radius(th.Radius), style.Background(th.Surface), style.BorderWidth(1), style.BorderColor(th.Border))
-		field.Style(style.FocusWithin(style.BorderColor(p.Ring)))
+		field := ui.Row().Key("field").Style(style.Width(style.Fill), style.Wrap(true), style.GapX(6), style.GapY(6), style.Align(style.Center), style.BorderWidth(1))
+		field.Style(style.Dynamic(func() style.Attr {
+			th := c.Theme()
+			return style.Of(style.Padding(th.Space(1.5), th.Space(2.5)), style.Radius(th.Radius), style.Background(th.Surface), style.BorderColor(th.Border), style.FocusWithin(style.BorderColor(theme.Of(c).Ring)))
+		}))
 		field.Children(func() {
 			ui.Dynamic(func() {
 				tags.Get()
@@ -998,9 +999,11 @@ func capabilityFields(c *ui.Context, d *modelDraft, api string) {
 			})
 		})
 		// The form's surface, not the window's, under the unchecked boxes.
-		surface := *c.Theme()
-		surface.Background = style.Transparent
-		ui.Themed(&surface).Style(style.Background(style.Transparent)).Children(func() {
+		ui.Themed(func() *ui.Theme {
+			surface := *c.Theme()
+			surface.Background = style.Transparent
+			return &surface
+		}).Style(style.Background(style.Transparent)).Children(func() {
 			ui.Box().Style(style.Columns(style.Tracks(style.FitContent(), style.Fr(1))), style.GapX(16), style.GapY(10)).Children(func() {
 				// Inputs are what the model accepts, not what every protocol
 				// and attachment kind sends.

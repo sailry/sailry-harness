@@ -72,9 +72,15 @@ func TestImportAreaTreeDropPasteAndExternalFiles(t *testing.T) {
 	v.ClickAt(ui.Point{X: 20, Y: 550})
 	v.Frame()
 	v.SetClipboardData(transfer.New(transfer.NewItem(transfer.Bytes(transfer.PNG, imageData.Bytes()))))
-	v.Key(ui.Cmd, ui.KeyV)
+	v.KeyPress(ui.Cmd, ui.KeyV)
 	v.Frame()
 	finish()
+	v.KeyRepeat(ui.Cmd, ui.KeyV)
+	v.KeyRelease(ui.Cmd, ui.KeyV)
+	v.Frame()
+	if tab.importing {
+		t.Fatal("a held paste shortcut started another import")
+	}
 	if len(uploaded) != 1 || uploaded[0].Source != "" || !bytes.Equal(uploaded[0].Data, imageData.Bytes()) || !strings.HasSuffix(uploaded[0].Path, ".png") || len(tab.canvas.Nodes) != 4 {
 		t.Fatal("paste changed or lost the image")
 	}

@@ -755,7 +755,7 @@ func renderDelete(c *ui.Context, s *settings.State, st *pageState, m *settings.M
 	open := ui.NewSignal(st.deleteOpen)
 	title := t("memory_delete")
 	kit.Dialog(c, open, func(dialog ui.Element) {
-		dialog.Key("memory-delete-dialog").Style(style.Width(settings.DialogWidth(c, 420+2*kit.DialogInset))).Label(title)
+		dialog.Key("memory-delete-dialog").Style(style.Width(func() float32 { return settings.DialogWidth(c, 420+2*kit.DialogInset) })).Label(title)
 		kit.DialogHeader(c, title)
 		ui.Text(st.deleteTarget.Title).Style(style.FontSize(kit.RowFont), style.TextColor(p.PopoverForeground))
 		ui.Text(t("memory_delete_confirm")).Style(style.FontSize(kit.RowFont), style.TextColor(p.MutedForeground))

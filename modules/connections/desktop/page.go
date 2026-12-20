@@ -119,12 +119,16 @@ func devices(c *ui.Context, m *settings.Model, execution bool) {
 					// a device that is reachable and muted for one that is
 					// not, with the label at the rows' 14 (CrychicUI's own
 					// text is fixed at 0.85rem).
-					text, tint := i18n.T(c, deviceStatus(d)), c.Theme().TextMuted
-					if d.Online {
-						tint = c.Theme().Success
+					text := i18n.T(c, deviceStatus(d))
+					tint := func() style.Color {
+						if d.Online {
+							return theme.Of(c).Success
+						}
+						return theme.Of(c).MutedForeground
 					}
-					ui.Row().Key("status").Style(style.Shrink(0), style.AlignSelf(style.Center), style.Align(style.Center), style.Gap(c.Theme().Space(2))).Role(ui.RoleStatus).Label(text).Style(style.TextColor(p.MutedForeground)).Children(func() {
-						ui.Box().Style(style.Size(c.Theme().Space(2)), style.Radius(999), style.Background(tint))
+					dot := func() float32 { return c.Theme().Space(2) }
+					ui.Row().Key("status").Style(style.Shrink(0), style.AlignSelf(style.Center), style.Align(style.Center), style.Gap(dot)).Role(ui.RoleStatus).Label(text).Style(style.TextColor(p.MutedForeground)).Children(func() {
+						ui.Box().Style(style.Size(dot), style.Radius(999), style.Background(tint))
 						ui.Text(text).Style(style.FontSize(kit.RowFont))
 					})
 					if execution {
