@@ -45,9 +45,8 @@ func Render(c *ui.Context, w desktop.WelcomeContext, cfg Config) bool {
 			} else {
 				heading(c, width.Get, cfg)
 			}
-			composer(width.Get, w, cfg.Cards, pinned)
-			// Contacts may arrive after the editor has mounted. Update only the
-			// destination strip, keeping the draft, focus and starter cards intact.
+			// Contacts can arrive after the editor mounts. Update the strip and
+			// any starters that need them independently of the draft.
 			catalog := ui.NewMemoFunc(func() []desktop.WelcomeTarget {
 				if cfg.Targets == nil && w.ReadTargets != nil {
 					return destinationsFor(w.ReadTargets(), pinned)
@@ -60,12 +59,12 @@ func Render(c *ui.Context, w desktop.WelcomeContext, cfg Config) bool {
 						x.AvatarKey == y.AvatarKey && (x.Avatar == nil) == (y.Avatar == nil)
 				})
 			})
-			ui.Dynamic(func() {
-				current := w
-				current.Targets = slices.Clone(choices.Get())
-				for i, target := range current.Targets {
-					// Actions can change without changing the visible tile.
-					current.Targets[i].Open = func() {
+			// The strip and target starters share availability and resolve the
+			// latest action on click, even if only the callback changed.
+			readTargets := func() []desktop.WelcomeTarget {
+				current := slices.Clone(choices.Get())
+				for i, target := range current {
+					current[i].Open = func() {
 						for _, latest := range catalog.Peek() {
 							if latest.ID == target.ID {
 								latest.Open()
@@ -74,6 +73,12 @@ func Render(c *ui.Context, w desktop.WelcomeContext, cfg Config) bool {
 						}
 					}
 				}
+				return current
+			}
+			composer(width.Get, w, cfg.Cards, pinned, readTargets)
+			ui.Dynamic(func() {
+				current := w
+				current.Targets = readTargets()
 				if len(current.Targets) > 0 {
 					destinations(c, width.Get, current, pinned)
 				} else if cfg.Empty != nil {
@@ -85,25 +90,34 @@ func Render(c *ui.Context, w desktop.WelcomeContext, cfg Config) bool {
 	return true
 }
 
-func composer(width func() float32, w desktop.WelcomeContext, cards []Card, pinned *desktop.WelcomeTarget) {
+func composer(width func() float32, w desktop.WelcomeContext, cards []Card, pinned *desktop.WelcomeTarget, readTargets func() []desktop.WelcomeTarget) {
 	if w.Compact || len(cards) == 0 {
 		w.RenderWithStarters(0, nil)
 		return
 	}
-	// Only crossing between an empty and a nonempty fan changes the
-	// composer's reserved height. Other changes are local to the strip.
-	visible := ui.NewMemoFunc(func() []Card { return visibleCards(cards, w, pinned) }, nil)
-	ui.DynamicOn(func() bool { return len(visible.Get()) > 0 }, func(show bool) {
-		if !show {
+	hasTargets := slices.ContainsFunc(cards, func(card Card) bool { return card.TargetID != "" })
+	visible := ui.NewMemoFunc(func() []Card {
+		current := w
+		if hasTargets {
+			current.Targets = readTargets()
+		}
+		return visibleCards(cards, current, pinned)
+	}, nil)
+	// The fan has its own intrinsic height. Reserve a minimum only for a
+	// fixed strip; a live strip can collapse without remounting the editor.
+	var minimum float32
+	if !hasTargets && !slices.ContainsFunc(cards, func(card Card) bool { return card.Visible != nil || card.Page != "" }) {
+		if len(visible.Peek()) == 0 {
 			w.RenderWithStarters(0, nil)
 			return
 		}
-		w.RenderWithStarters(fanHeight, func(c *ui.Context) {
-			ui.Dynamic(func() {
-				if list := visible.Get(); len(list) != 0 {
-					fan(c, func() float32 { return max(0, width()-48) }, list)
-				}
-			})
+		minimum = fanHeight
+	}
+	w.RenderWithStarters(minimum, func(c *ui.Context) {
+		ui.Dynamic(func() {
+			if list := visible.Get(); len(list) != 0 {
+				fan(c, func() float32 { return max(0, width()-48) }, list)
+			}
 		})
 	})
 }

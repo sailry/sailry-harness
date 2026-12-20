@@ -167,6 +167,140 @@ func TestWelcomeCatalogKeepsDraftAndUsesCurrentAction(t *testing.T) {
 	}
 }
 
+func TestWelcomeTargetStarterTracksLiveCatalog(t *testing.T) {
+	version := ui.NewSignal(0)
+	var opened, mounts int
+	tt := ui.NewTester(func() {
+		c := ui.Current()
+		theme.Apply(c, "", theme.Light)
+		w := desktop.WelcomeContext{
+			ReadTargets: func() []desktop.WelcomeTarget {
+				v := version.Get()
+				if v == 0 || v == 3 {
+					return nil
+				}
+				return []desktop.WelcomeTarget{{ID: "bot", Label: "Bot", Open: func() { opened = v }}}
+			},
+			RenderWithStarters: func(_ float32, draw func(*ui.Context)) {
+				mounts++
+				draw(c)
+				ui.TextInput(ui.NewSignal("")).Label("Draft")
+			},
+		}
+		ui.Column().Style(s.Size(s.Fill)).Children(func() {
+			Render(c, w, Config{Cards: []Card{
+				{ID: "always", Label: "Always", Run: func() {}},
+				{ID: "starter", Label: "Ask bot", TargetID: "bot"},
+			}})
+		})
+	}, 720, 480)
+	t.Cleanup(tt.Close)
+	tt.Frame()
+	if err := tt.Focus("Draft"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Type("kept")
+	for v := 0; v <= 3; v++ {
+		version.Set(v)
+		tt.Frame()
+		show := v == 1 || v == 2
+		field, ok := tt.AccessByRole(ui.RoleTextField, "Draft")
+		if !ok || !field.Focused || field.Value != "kept" || mounts != 1 || tt.HasText("Ask bot") != show || tt.HasText("Bot") != show {
+			t.Fatalf("catalog %d: mounts=%d draft=%+v texts=%q", v, mounts, field, tt.Texts())
+		}
+		if show {
+			if err := tt.Click("Ask bot"); err != nil || opened != v {
+				t.Fatalf("catalog %d: action=%d err=%v", v, opened, err)
+			}
+			if err := tt.Focus("Draft"); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+}
+
+func TestWelcomeOnlyStarterCanAppearAndDisappearWithoutReplacingDraft(t *testing.T) {
+	for _, card := range []Card{
+		{ID: "target", Label: "Ask bot", TargetID: "bot"},
+		{ID: "page", Label: "Open page", Page: "settings"},
+	} {
+		t.Run(card.ID, func(t *testing.T) { checkOnlyStarter(t, card) })
+	}
+}
+
+func checkOnlyStarter(t *testing.T, card Card) {
+	available := ui.NewSignal(false)
+	mounts := 0
+	tt := ui.NewTester(func() {
+		c := ui.Current()
+		theme.Apply(c, "", theme.Light)
+		w := desktop.WelcomeContext{
+			ReadTargets: func() []desktop.WelcomeTarget {
+				if available.Get() {
+					return []desktop.WelcomeTarget{{ID: "bot", Label: "Bot", Open: func() {}}}
+				}
+				return nil
+			},
+			PageAction: func(page string) func() {
+				if available.Get() && page == "settings" {
+					return func() {}
+				}
+				return nil
+			},
+			RenderWithStarters: func(height float32, draw func(*ui.Context)) {
+				mounts++
+				ui.Column().Style(s.MinHeight(height)).Children(func() {
+					if draw != nil {
+						draw(c)
+					}
+				})
+				ui.TextInput(ui.NewSignal("")).Label("Draft")
+			},
+		}
+		Render(c, w, Config{Cards: []Card{card}})
+	}, 720, 480)
+	defer tt.Close()
+	if err := tt.Focus("Draft"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Type("kept")
+	for _, show := range []bool{false, true, false} {
+		available.Set(show)
+		tt.Frame()
+		field, ok := tt.AccessByRole(ui.RoleTextField, "Draft")
+		if !ok || !field.Focused || field.Value != "kept" || mounts != 1 || tt.HasText(card.Label) != show {
+			t.Fatalf("show=%t mounts=%d field=%+v texts=%q", show, mounts, field, tt.Texts())
+		}
+	}
+}
+
+func TestDestinationWheelBubblesAtHorizontalBoundary(t *testing.T) {
+	var bubbled []float32
+	w := desktop.WelcomeContext{}
+	for _, label := range []string{"Alpha", "Beta", "Gamma", "Delta", "Epsilon"} {
+		w.Targets = append(w.Targets, desktop.WelcomeTarget{ID: label, Label: label, Open: func() {}})
+	}
+	tt := ui.NewTester(func() {
+		c := ui.Current()
+		theme.Apply(c, "", theme.Light)
+		ui.Column().Style(s.Size(s.Fill)).OnScroll(func(ev ui.ScrollEvent) bool {
+			bubbled = append(bubbled, ev.DY)
+			return true
+		}).Children(func() { destinations(c, func() float32 { return 320 }, w, nil) })
+	}, 320, 200)
+	t.Cleanup(tt.Close)
+	tt.Frame()
+	tt.Frame()
+	for _, dy := range []float32{-20, 800, 20, -800, -20} {
+		tt.Scroll(ui.Point{X: 160, Y: 60}, 0, dy)
+		tt.Frame()
+		tt.Frame()
+	}
+	if len(bubbled) != 3 || bubbled[0] != -20 || bubbled[1] != 20 || bubbled[2] != -20 {
+		t.Fatalf("wheel deltas passed to parent: %v", bubbled)
+	}
+}
+
 func TestDestinationRevealAndWheel(t *testing.T) {
 	var opened string
 	w := desktop.WelcomeContext{TargetID: "Zeta", RenderWithStarters: func(float32, func(*ui.Context)) {}}

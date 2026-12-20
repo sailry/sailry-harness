@@ -64,7 +64,12 @@ func destinations(c *ui.Context, width func() float32, w desktop.WelcomeContext,
 			if ev.DX != 0 || ev.DY == 0 || pos.MaxX() <= 0 {
 				return false
 			}
-			pos.ScrollTo(min(pos.MaxX(), max(0, pos.X()+ev.DY)), 0)
+			x := pos.X()
+			next := min(pos.MaxX(), max(0, x+ev.DY))
+			if next == x {
+				return false
+			}
+			pos.ScrollTo(next, 0)
 			return true
 		}).Children(func() {
 			for _, t := range w.Targets {
