@@ -13,6 +13,7 @@ func BindWorkspaceLayout(c *ui.Context, split *bool, share *float32) {
 		kit.BindDiffSplit(c, preference(split))
 	}
 	if share != nil {
+		*share = panel.ClampListShare(*share)
 		panel.BindListShare(c, preference(share))
 	}
 }
