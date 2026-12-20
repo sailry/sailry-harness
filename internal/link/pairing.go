@@ -178,7 +178,8 @@ type pairingOffer struct {
 	paired      chan struct{}
 	peer        *protocol.NodeID
 	peerHasNode *bool
-	claims      int // connections being served for this offer; guarded by offerMu
+	firstPair   bool // new Node relationship, guarded by offerMu
+	claims      int  // connections being served for this offer; guarded by offerMu
 	close       sync.Once
 	accept      sync.Once
 }
@@ -426,6 +427,7 @@ func (link *Link) acceptPairingIdentity(ctx context.Context, token pairingToken,
 	}
 	if !resume {
 		offer.peer = &peer
+		offer.firstPair = hasNode != nil && *hasNode && !link.isTrusted(peer)
 		if hasNode != nil {
 			offer.peerHasNode = new(*hasNode)
 		}
@@ -447,6 +449,34 @@ func (link *Link) acceptPairingIdentity(ctx context.Context, token pairingToken,
 		return InvitationScope{}, nil, err
 	}
 	return scope, offer, nil
+}
+
+// Saving the inviter's trust wakes observers before the claimant can save
+// its side. Only a new Node relationship needs to wait; a repair must not
+// interrupt existing traffic. Never hold a trust or offer lock across the wait.
+func (link *Link) waitFirstPairing(ctx context.Context, peer protocol.NodeID) error {
+	link.offerMu.Lock()
+	offer := link.offer
+	pending := offer != nil && offer.firstPair && offer.peer != nil && *offer.peer == peer &&
+		!channelClosed(offer.paired) && !channelClosed(offer.stop) && link.now().Before(offer.deadline)
+	link.offerMu.Unlock()
+	if !pending {
+		return nil
+	}
+	bounded, cancel := link.timeoutContext(ctx, min(ioTimeout, offer.deadline.Sub(link.now())))
+	defer cancel()
+	select {
+	case <-offer.paired:
+		return nil
+	case <-offer.stop:
+		// The invitation can be closed as soon as Paired returns.
+		if channelClosed(offer.paired) {
+			return nil
+		}
+		return &protocol.Fault{Code: protocol.ErrorCodeUnavailable, Message: "pairing was not confirmed"}
+	case <-bounded.Done():
+		return linkNetwork(bounded.Err())
+	}
 }
 
 func (link *Link) confirmPairing(offer *pairingOffer) {

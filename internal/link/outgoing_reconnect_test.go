@@ -77,6 +77,56 @@ func TestPeerReconnectReportsAgainAfterRecovery(t *testing.T) {
 	}
 }
 
+func TestFirstDialWaitsForPairingAcknowledgement(t *testing.T) {
+	for _, scenario := range []string{"confirmed", "canceled", "revoked", "closed"} {
+		t.Run(scenario, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				reports := captureLinkReports(t)
+				link := newFixtureLink(t)
+				ep := &reconnectEndpoint{}
+				link.endpoint = ep
+				peer := EndpointAddress{ID: protocol.NodeID{2}, Addrs: []json.RawMessage{json.RawMessage(`{"Libp2p":"/ip4/127.0.0.1/tcp/4001"}`)}}
+				offer := &pairingOffer{role: PairingExecutor, deadline: link.now().Add(invitationLifetime), stop: make(chan struct{}), paired: make(chan struct{})}
+				link.offer = offer
+				hasNode := true
+				if _, _, err := link.acceptPairingIdentity(t.Context(), offer.token, peer.ID, peer, &hasNode, offer.role); err != nil {
+					t.Fatal(err)
+				}
+				ctx, cancel := context.WithCancel(t.Context())
+				defer cancel()
+				done := make(chan error, 1)
+				go func() { _, err := link.Inspect(ctx, peer); done <- err }()
+				synctest.Wait()
+				if ep.attempts != 0 {
+					t.Fatal("observer dialed before the claimant saved the pairing")
+				}
+				switch scenario {
+				case "confirmed":
+					link.confirmPairing(offer)
+				case "canceled":
+					cancel()
+				case "revoked":
+					if err := link.SetTrust(ctx, peer.ID, false); err != nil {
+						t.Fatal(err)
+					}
+				case "closed":
+					offer.cancel()
+				}
+				// The fixture transport fails its first dial. Only confirmation
+				// should have let this observer reach that transport.
+				err := <-done
+				want := 0
+				if scenario == "confirmed" {
+					want = 1
+				}
+				if err == nil || ep.attempts != want || strings.Count(reports.String(), "peer_reconnect") != want {
+					t.Fatalf("inspect: %v, attempts = %d, want %d, reports: %s", err, ep.attempts, want, reports.String())
+				}
+			})
+		})
+	}
+}
+
 func TestConcurrentPeerReconnect(t *testing.T) {
 	for _, scenario := range []string{"same", "inspect-failed", "identity-mismatch", "changed-address", "canceled-owner", "revoked"} {
 		t.Run(scenario, func(t *testing.T) {

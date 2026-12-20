@@ -152,15 +152,18 @@ func (link *Link) connection(ctx context.Context, address EndpointAddress, execu
 	case <-slot.dial:
 	}
 	defer func() { slot.dial <- struct{}{} }()
+	slotContext, release := link.operation(ctx, false)
+	stopSlot := context.AfterFunc(slot.ctx, release)
+	defer func() { stopSlot(); release() }()
+	if err := link.waitFirstPairing(slotContext, address.ID); err != nil {
+		return nil, false, err
+	}
 	if err := link.registered(address.ID, slot); err != nil {
 		return nil, false, err
 	}
 	if execution && !link.Direction(address.ID).AllowsOutbound() {
 		return nil, false, &protocol.Fault{Code: protocol.ErrorCodePermissionDenied, Message: "peer is not an execution host"}
 	}
-	slotContext, release := link.operation(ctx, false)
-	stopSlot := context.AfterFunc(slot.ctx, release)
-	defer func() { stopSlot(); release() }()
 	target := link.currentAddress(address)
 	dialAddress, err := libp2pDialAddress(target)
 	if err != nil {
