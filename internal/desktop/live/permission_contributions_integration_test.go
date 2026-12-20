@@ -15,6 +15,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	hostassembly "github.com/sailry/sailry-harness/internal/assembly/host"
 	"github.com/sailry/sailry-harness/internal/client"
+	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/preferences"
 	"github.com/sailry/sailry-harness/internal/desktop/settings"
 	"github.com/sailry/sailry-harness/internal/desktop/shell"
@@ -89,7 +90,7 @@ func TestComputerPermissionsAssemblyLive(t *testing.T) {
 			}}
 			r.App.Navigate(shell.SettingsPage)
 			r.App.Settings.Open(settings.Permissions)
-			window := mountRuntimeTest(t, r.App.View, 900, 650, 1, "", ui.TesterOptions{})
+			window := mountRuntimeTest(t, r.App.View, 1080, 1100, 1, "en", ui.TesterOptions{})
 			wait := func(ready func() bool) {
 				t.Helper()
 				deadline := time.After(8 * time.Second)
@@ -125,6 +126,27 @@ func TestComputerPermissionsAssemblyLive(t *testing.T) {
 			if rows := actions.HostPermissions; rows[0].Status != "permission_granted" || rows[1].Status != "permission_required" {
 				t.Fatalf("grants from the helper: %v", rows)
 			}
+			checkGrants := func() {
+				t.Helper()
+				for _, key := range []string{"permission_accessibility", "permission_screen", "permission_granted", "permission_required"} {
+					if !window.HasText(i18n.In("en", key)) {
+						t.Fatalf("missing %s on %s: %q", key, r.App.Settings.Section, window.Texts())
+					}
+				}
+			}
+			checkGrants()
+			r.App.Settings.Open(settings.Computer)
+			wait(func() bool {
+				m := r.App.Settings.Computer
+				return m.Loaded && !m.Checking && len(m.Permissions) == 2
+			})
+			checkGrants()
+			r.App.Settings.Open(settings.Permissions)
+			wait(func() bool {
+				actions = r.App.Settings.PermissionActions
+				return actions != nil && !r.permissions.checking && len(actions.HostPermissions) == 2
+			})
+			checkGrants()
 			actions.HostRequest("permission_screen")
 			notifyWindow(r.App)
 			wait(func() bool {
