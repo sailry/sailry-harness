@@ -349,8 +349,9 @@ func (r *renderer) controls(c *ui.Context, m settings.MarketScope, narrow bool) 
 			field.OnFocus(focused.Set)
 			field.Children(func() {
 				ui.Show(func() bool { return query.Get() == "" && !focused.Get() }, func() {
-					p := theme.Of(c)
-					ui.Row().Key("shortcut").Style(style.Align(style.Center), style.Justify(style.Center), style.Size(16, 16), style.Radius(5), style.BorderWidth(1), style.BorderColor(p.Border)).IgnoreInput(true).Children(func() { ui.Text("/").Style(style.FontSize(kit.BadgeFont), style.TextColor(p.MutedForeground)) })
+					ui.Row().Key("shortcut").Style(style.Align(style.Center), style.Justify(style.Center), style.Size(16, 16), style.Radius(5), style.BorderWidth(1), style.BorderColor(func() style.Color { return theme.Of(c).Border })).IgnoreInput(true).Children(func() {
+						ui.Text("/").Style(style.FontSize(kit.BadgeFont), style.TextColor(func() style.Color { return theme.Of(c).MutedForeground }))
+					})
 				})
 			})
 		}

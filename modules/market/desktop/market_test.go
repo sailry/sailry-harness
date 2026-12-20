@@ -17,6 +17,7 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/preview"
 	"github.com/sailry/sailry-harness/internal/desktop/settings"
 	"github.com/sailry/sailry-harness/internal/desktop/shell"
+	"github.com/sailry/sailry-harness/internal/desktop/uitest"
 	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
 )
 
@@ -357,12 +358,17 @@ func TestMarketSearchShortcut(t *testing.T) {
 	s.MarketLoad = preview.Fetch{Loaded: true}
 	tt := ui.NewTesterWith(func() {
 		c := ui.Current()
-		i18n.Bind(c, testCatalog)
+		i18n.BindAssembly(c, testCatalog)
 		r.render(c, s)
 	}, 1200, 660, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
 	t.Cleanup(tt.Close)
 	tt.SetLocale("en")
 	tt.Frame()
+	defer uitest.CheckSignals(t, tt)
+	tt.SetDark(true)
+	if !tt.HasText("/") {
+		t.Fatal("empty market search has no shortcut hint")
+	}
 	tt.Key(0, ui.KeySlash)
 	tt.Frame()
 	tt.Type("ji")
