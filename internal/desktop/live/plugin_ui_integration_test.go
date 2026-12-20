@@ -21,6 +21,7 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/shell"
 	"github.com/sailry/sailry-harness/internal/desktop/testassembly"
 	"github.com/sailry/sailry-harness/internal/desktop/testplugin"
+	"github.com/sailry/sailry-harness/internal/desktop/uitest"
 	"github.com/sailry/sailry-harness/internal/link"
 	"github.com/sailry/sailry-harness/internal/node"
 	"github.com/sailry/sailry-harness/internal/protocol"
@@ -138,6 +139,7 @@ func TestPluginUIIntegration(t *testing.T) {
 	runtime.App.NavOpen = true
 	tester := ui.NewTester(func() { runtime.App.View(ui.Current()) }, 1440, 1000)
 	defer tester.Close()
+	defer uitest.CheckSignals(t, tester)
 	tester.SetLocale("en")
 	wait := func(label string, ready func() bool) {
 		t.Helper()
@@ -253,6 +255,14 @@ func TestPluginUIIntegration(t *testing.T) {
 		state.Text != "Exercise the real plugin status lifecycle" {
 		t.Fatalf("the Node did not persist paused fixture status: %+v", paused)
 	}
+	click("Resume")
+	wait("resumed fixture popover and badge", func() bool {
+		return badge("Running", "Just started") && tester.HasText("Pause") && tester.HasText("End")
+	})
+	resumed := readStatus()
+	if !resumed.Present || resumed.Revision <= paused.Revision || json.Unmarshal(resumed.Value, &state) != nil || state.Phase != "active" || state.Detail != "Just started" {
+		t.Fatalf("the Node did not resume fixture status: %+v", resumed)
+	}
 	click("End")
 	wait("hidden fixture status", func() bool {
 		for _, feed := range runtime.pluginStatus {
@@ -267,7 +277,7 @@ func TestPluginUIIntegration(t *testing.T) {
 		}
 		return false
 	})
-	if ended := readStatus(); ended.Present || ended.Revision <= paused.Revision {
+	if ended := readStatus(); ended.Present || ended.Revision <= resumed.Revision {
 		t.Fatalf("the Node did not remove the ended fixture status: %+v", ended)
 	}
 	runtime.enqueue(func(view *ui.Context) {

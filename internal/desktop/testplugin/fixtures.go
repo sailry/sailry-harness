@@ -23,7 +23,7 @@ import {View,div} from 'gpui-kit';
 import {Button} from 'gpui-component';
 import {context} from 'sailry';
 import {readSettings,listKeys,readResourceCatalog,listModels,listTeams,readActivityCatalog} from 'sailry/sdk';
-import {SettingsPage,SelectField,CardList,Modal,modal_closed} from 'sailry/ui';
+import {SettingsPage,SelectField,CardList,Modal,modal_closed,nextControlEvent} from 'sailry/ui';
 export default class Fixture extends View {
   init(_props,cx) {
     const scope=JSON.parse(context());
@@ -40,6 +40,11 @@ export default class Fixture extends View {
       }
       this.ready=true; cx.notify();
     });
+    this.project=null;
+    cx.spawn(async cx=>{while(true){
+      const event=await nextControlEvent();
+      if(event.id==='fixture-project'){this.project=event.value;cx.notify();}
+    }});
     cx.spawn(async cx=>{while(true){await modal_closed();this.open=false;cx.notify();}});
   }
   label(en,zh){return this.zh?zh:en;}
@@ -48,7 +53,7 @@ export default class Fixture extends View {
         description:this.ready?this.label('Fixture ready','已就绪'):this.label('Reading fixture','正在读取')})
       .child(div().h_flex().w_full().justify_between().gap(12)
         .child(div().w(192).child(SelectField.new('fixture-project',{
-          label:this.label('Fixture project','夹具项目'),placeholder:this.label('All projects','全部项目'),selected:null,
+          label:this.label('Fixture project','夹具项目'),placeholder:this.label('All projects','全部项目'),selected:this.project,
           items:[{id:'local',label:this.label('Local project','本地项目')}]})))
         .child(div().h_flex().gap(8)
           .child(new Button('increment').label(this.label('Increment','递增')).on_click((_event,cx)=>{this.count++;cx.notify();}))

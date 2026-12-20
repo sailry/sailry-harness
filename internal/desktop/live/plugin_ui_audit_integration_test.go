@@ -22,6 +22,7 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/shell"
 	"github.com/sailry/sailry-harness/internal/desktop/testplugin"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
+	"github.com/sailry/sailry-harness/internal/desktop/uitest"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
@@ -55,6 +56,7 @@ func auditPluginPages(t *testing.T, runtime *Runtime, do func(context.Context, p
 	runtime.App.NavOpen, runtime.App.PanelOpen = true, false
 	tester := ui.NewTesterWith(func() { runtime.App.View(ui.Current()) }, 1280, 820, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
 	defer tester.Close()
+	defer uitest.CheckSignals(t, tester)
 	settle := func(label string, ready func() bool) {
 		t.Helper()
 		deadline := time.Now().Add(20 * time.Second)
@@ -151,7 +153,7 @@ func auditPluginPages(t *testing.T, runtime *Runtime, do func(context.Context, p
 				}
 				save(fmt.Sprintf("%s-page-%s", name, suffix))
 				auditFixturePage(t, tester, locale)
-				auditFixturePageControls(t, tester, locale, settle, func(step string) { save(fmt.Sprintf("%s-%s-%s", name, step, suffix)) })
+				auditFixturePageControls(t, tester, locale, kit.PageWidth-2*24, settle, func(step string) { save(fmt.Sprintf("%s-%s-%s", name, step, suffix)) })
 			}
 			if len(entries) != 1 || entries[0].info.Summary.Name != testplugin.DesktopName {
 				t.Fatalf("expected the local navigation fixture, got %+v", entries)
@@ -169,12 +171,28 @@ func auditPluginPages(t *testing.T, runtime *Runtime, do func(context.Context, p
 				if name != testplugin.DesktopName {
 					t.Fatalf("Settings section %q belongs to %q, not the fixture", section, name)
 				}
-				runtime.App.Settings.Open(section)
+				runtime.App.Settings.Open(settings.General)
 				runtime.App.Navigate(shell.SettingsPage)
 				runtime.App.Notify()
+				label := map[string]string{"en": "Fixture settings", "zh-CN": "夹具设置"}[locale]
+				settle("plugin settings entry", func() bool { return tester.HasText(label) })
+				if row, ok := tester.Find(label); ok && row.Center().Y >= 800 {
+					tester.Scroll(ui.Point{X: row.Center().X, Y: 400}, 0, row.Center().Y-400)
+				}
+				var button ui.AccessInfo
+				settle("visible plugin settings button", func() bool {
+					current, ok := tester.AccessByRole(ui.RoleButton, label)
+					stable := current.Bounds == button.Bounds
+					button = current
+					return ok && stable && !button.Offscreen && !button.Disabled
+				})
+				tester.ClickAt(button.Bounds.Center())
+				settle("plugin settings section", func() bool { return runtime.App.Settings.Section == section })
 				rest()
 				auditFixturePage(t, tester, locale)
 				save(fmt.Sprintf("%s-settings-%s", name, suffix))
+				// The fixture page is inset inside the host's settings page.
+				auditFixturePageControls(t, tester, locale, kit.PageWidth-4*24, settle, func(step string) { save(fmt.Sprintf("%s-settings-%s-%s", name, step, suffix)) })
 			}
 			runtime.App.Navigate(shell.ConversationPage)
 			runtime.App.Notify()
@@ -218,7 +236,7 @@ func auditFixturePage(t *testing.T, tester *ui.Tester, locale string) {
 	}
 }
 
-func auditFixturePageControls(t *testing.T, tester *ui.Tester, locale string, settle func(string, func() bool), save func(string)) {
+func auditFixturePageControls(t *testing.T, tester *ui.Tester, locale string, columnWidth float32, settle func(string, func() bool), save func(string)) {
 	t.Helper()
 	labels := map[string][7]string{
 		"en":    {"Fixture ready", "Fixture project", "All projects", "No fixture tasks", "Open fixture dialog", "Fixture dialog body", "Local project"},
@@ -227,7 +245,6 @@ func auditFixturePageControls(t *testing.T, tester *ui.Tester, locale string, se
 	description, _ := tester.Find(labels[0])
 	field, found := tester.AccessNamed(labels[1])
 	create, exists := tester.AccessByRole(ui.RoleButton, labels[4])
-	const columnWidth = kit.PageWidth - 2*24
 	if !found || !exists || field.Bounds.X != description.X || field.Bounds.W != 192 || field.Bounds.H < 30 ||
 		create.Bounds.X+create.Bounds.W != description.X+columnWidth || !tester.HasText(labels[2]) {
 		t.Fatalf("fixture %s: column %v, select %v, action %v", locale, description, field.Bounds, create.Bounds)
@@ -248,6 +265,27 @@ func auditFixturePageControls(t *testing.T, tester *ui.Tester, locale string, se
 		_, open := tester.AccessByRole(ui.RoleMenu, "")
 		return !open
 	})
+	if err := tester.Click(labels[1]); err != nil {
+		t.Fatal(err)
+	}
+	settle("project choices", func() bool { return tester.HasText(labels[6]) })
+	if err := tester.Click(labels[6]); err != nil {
+		t.Fatal(err)
+	}
+	settle("selected project", func() bool {
+		_, open := tester.AccessByRole(ui.RoleMenu, "")
+		return !open && tester.HasText(labels[6]) && !tester.HasText(labels[2])
+	})
+	increment, prefix := "Increment", "Fixture clicks: "
+	if locale == "zh-CN" {
+		increment, prefix = "递增", "夹具点击："
+	}
+	for n := 1; n <= 8; n++ {
+		if err := tester.Click(increment); err != nil {
+			t.Fatal(err)
+		}
+		settle("retained click", func() bool { return tester.HasText(fmt.Sprintf("%s%d", prefix, n)) && tester.HasText(labels[6]) })
+	}
 	if err := tester.Click(labels[4]); err != nil {
 		t.Fatal(err)
 	}
@@ -460,11 +498,16 @@ func auditContextRing(t *testing.T, runtime *Runtime, tester *ui.Tester, session
 			tester.Frame()
 		}
 	}
-	tester.ClickAt(ui.Point{X: x, Y: y})
+	// The status contribution can finish loading during the hover.
+	meter, ok := find()
+	if !ok || meter.Disabled || meter.Offscreen {
+		t.Fatalf("meter lost during hover: %q", tester.Texts())
+	}
+	tester.ClickAt(meter.Bounds.Center())
 	tester.MoveTo(ui.Point{X: 1, Y: 1})
 	settle()
 	details, ok := tester.AccessByRole(ui.RoleButton, showDetails)
-	if !ok || !tester.HasText(i18n.In("zh-CN", "meter_state_unknown")) {
+	if !ok || details.Disabled || !tester.HasText(i18n.In("zh-CN", "meter_state_unknown")) {
 		t.Fatalf("clicking the meter did not open the summary: %q", tester.Texts())
 	}
 	shoot := func(name string) {
@@ -493,9 +536,14 @@ func auditContextRing(t *testing.T, runtime *Runtime, tester *ui.Tester, session
 			}
 		}
 		tester.SetDark(false)
+		settle()
 	}
 	shoot("session-meter-summary")
-	tester.ClickAt(ui.Point{X: details.Bounds.X + details.Bounds.W/2, Y: details.Bounds.Y + details.Bounds.H/2})
+	details, ok = tester.AccessByRole(ui.RoleButton, showDetails)
+	if !ok || details.Disabled || details.Offscreen {
+		t.Fatalf("meter action lost after theme switch: %q", tester.Texts())
+	}
+	tester.ClickAt(details.Bounds.Center())
 	settle()
 	if _, expanded := tester.AccessByRole(ui.RoleButton, hideDetails); !expanded {
 		t.Fatalf("Show details did not expand the meter: %q", tester.Texts())

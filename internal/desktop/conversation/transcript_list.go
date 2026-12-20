@@ -273,7 +273,9 @@ func (s *State) releaseTranscript(l *transcriptList, sessionStillMounted bool) {
 	}
 	if slot == id {
 		first, last := l.layout.Visible()
-		if !l.layout.AtEnd() && first >= 0 && first <= last && first < len(l.frame.turns) {
+		// Save a one-time bookmark; the replacement list must not follow the
+		// scroll position of the list being released.
+		if !ui.Untrack(l.layout.AtEnd) && first >= 0 && first <= last && first < len(l.frame.turns) {
 			delete(s.anchors, id)
 			turn := l.frame.turns[first].ID
 			place := transcriptAnchor{turn: turn, row: first}

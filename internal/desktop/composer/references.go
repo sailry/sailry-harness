@@ -1261,7 +1261,7 @@ func (s *State) referencePicker(c *ui.Context, ctx *Context, actions Actions, su
 						}
 						ui.Text(heading).Style(style.FontSize(kit.CaptionFont), style.Height(28), style.Padding(10, 8, 0, 8), style.SingleLine(true), style.TextColor(p.HeadingInk()))
 					}
-					s.referenceRow(c, ctx, actions, r, i, selected)
+					s.referenceRow(c, ctx, actions, r, i, selected, p)
 				}
 			})
 		})
@@ -1270,8 +1270,7 @@ func (s *State) referencePicker(c *ui.Context, ctx *Context, actions Actions, su
 
 // referenceRow is the icon, the label, its muted description, a chevron for a
 // page.
-func (s *State) referenceRow(c *ui.Context, ctx *Context, actions Actions, r Reference, i int, rows *ui.Selector[int]) {
-	p := theme.Of(c)
+func (s *State) referenceRow(c *ui.Context, ctx *Context, actions Actions, r Reference, i int, rows *ui.Selector[int], p *theme.Palette) {
 	selected := func() bool { return rows.Is(i) }
 	name := label(c, r)
 	b := ui.ButtonBase().Label(name).Style(style.Width(style.Fill), style.Height(36), style.Padding(0, 8, 0, 8), style.Gap(8), style.Radius(p.Radius), style.NoShrink(true), style.Align(style.Center)).Role(ui.RoleOption).AccessSelected(selected).TabStop(false)
