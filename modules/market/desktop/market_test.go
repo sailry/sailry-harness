@@ -19,6 +19,7 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/shell"
 	"github.com/sailry/sailry-harness/internal/desktop/uitest"
 	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
+	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
 func TestMarketPageUsesDesktop(t *testing.T) {
@@ -349,6 +350,84 @@ func TestSkillMarketInstalledAndDetails(t *testing.T) {
 	tt.Frame()
 	if !tt.HasText("1.2K") || !tt.HasText("0") || !tt.HasText("Stars") {
 		t.Fatalf("missing skill statistics in details: %q", tt.Texts())
+	}
+}
+
+func TestMarketCatalogChangesWakeWindow(t *testing.T) {
+	s := settings.NewLive()
+	s.MarketLoad.Loaded = true
+	var queries []string
+	owner := &settings.PackageCatalogNode{
+		Context: t.Context(), Run: func(work func()) bool { work(); return true },
+		Locale: func() string { return "en" }, Revision: func() uint64 { return 1 },
+		SearchSkills: func(_ context.Context, q protocol.CommandSearchSkillCatalogPayload) (protocol.PluginSkillcatalogPage, error) {
+			queries = append(queries, q.SourceID+":"+q.Query)
+			return protocol.PluginSkillcatalogPage{Entries: []protocol.PluginSkillcatalogEntry{{ID: "reader", Name: "Reader " + q.Query}}}, nil
+		},
+		RememberSkills: func([]protocol.PluginSkillcatalogEntry) {}, ProjectSkills: func([]viewmodel.Skill) {},
+	}
+	s.PackageActions = &settings.PackageActions{Catalog: &settings.PackageCatalogService{
+		Node:    func() *settings.PackageCatalogNode { return owner },
+		Enqueue: func(apply func(*ui.Context)) { apply(ui.Current()) },
+	}}
+	sync := bindCatalog(&shell.App{Settings: s}, func() bool { return true })
+	r := &renderer{notify: sync}
+	tt := ui.NewTesterWith(func() {
+		c := ui.Current()
+		i18n.BindAssembly(c, testCatalog)
+		r.render(c, s)
+	}, 1200, 660, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
+	t.Cleanup(tt.Close)
+	tt.SetLocale("en")
+	tt.Frame()
+	defer uitest.CheckSignals(t, tt)
+	s.ShowDetails(settings.DetailPlugin, "old")
+	tt.Frame()
+	skills, ok := tt.AccessByRole(ui.RoleRadio, testCatalog.In("en", "market_skills"))
+	if !ok {
+		t.Fatal("missing skills tab")
+	}
+	tt.ClickAt(skills.Bounds.Center())
+	tt.Frame()
+	if s.Details != nil || !slices.Equal(queries, []string{"skills_sh:"}) {
+		t.Fatalf("skill catalog retained details or missed navigation: %+v %q", s.Details, queries)
+	}
+	tt.Key(0, ui.KeySlash)
+	tt.Frame()
+	tt.Type("pdf")
+	tt.Frame()
+	if queries[len(queries)-1] != "skills_sh:pdf" || !tt.HasText("Reader pdf") {
+		t.Fatalf("window missed the skill query: %q, %q", queries, tt.Texts())
+	}
+	count := len(queries)
+	for range 8 {
+		sync()
+		s.Refresh()
+		tt.Frame()
+	}
+	field, ok := tt.AccessByRole(ui.RoleTextField, testCatalog.In("en", "market_search_skills"))
+	if len(queries) != count || !ok || !field.Focused || field.Value != "pdf" {
+		t.Fatalf("refresh disrupted search: %q, %+v", queries, field)
+	}
+	source, ok := tt.AccessByRole(ui.RoleMenuButton, testCatalog.In("en", "market_details_source"))
+	if !ok {
+		t.Fatal("missing skill catalog source")
+	}
+	tt.ClickAt(source.Bounds.Center())
+	tt.Frame()
+	var choice ui.AccessInfo
+	for _, item := range tt.AccessAll() {
+		if item.Name == "SkillHub" && (item.Role == ui.RoleMenuItem || item.Role == ui.RoleMenuItemCheckBox || item.Role == ui.RoleMenuItemRadio) {
+			choice = item
+		}
+	}
+	if choice.Bounds.W == 0 || choice.Disabled {
+		t.Fatal("SkillHub is missing from the source menu")
+	}
+	tt.ClickAt(choice.Bounds.Center())
+	tt.Frame()
+	if !slices.Equal(queries[count:], []string{"skillhub:pdf"}) {
+		t.Fatalf("source change did not query the new catalog: %q", queries)
 	}
 }
 

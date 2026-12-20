@@ -25,7 +25,7 @@ func Page() shell.NativePage {
 		Usage:   protocol.FeatureUsePageMarket,
 		Bind:    bindCatalog,
 		Render: func(c *ui.Context, a *shell.App) {
-			r := &renderer{}
+			r := &renderer{notify: a.Notify}
 			r.render(c, a.Settings)
 		},
 		ExtensionDetails: true,
@@ -40,6 +40,15 @@ type renderer struct {
 	query     string
 	installed bool
 	scope     *catalogScope
+	notify    func()
+}
+
+// The controller starts catalog reads during window sync, not on redraw.
+func (r *renderer) queryChanged() {
+	r.state.Refresh()
+	if r.notify != nil {
+		r.notify()
+	}
 }
 
 type catalogScope struct {
@@ -61,7 +70,9 @@ func (r *renderer) setScope(c *ui.Context, m settings.MarketScope) {
 	if r.scope == nil {
 		r.scope = &scope
 	} else if *r.scope != scope {
-		m.CloseDetails()
+		if r.state.Details != nil {
+			m.CloseDetails()
+		}
 		if r.scope.kind != scope.kind {
 			r.installed = false
 		}
@@ -183,6 +194,15 @@ func installedPackage(m settings.MarketScope, id string) *viewmodel.Package {
 func (r *renderer) render(c *ui.Context, state *settings.State) {
 	r.state = state
 	r.scroll = ui.NewScrollState()
+	// Scope changes can close details or open a linked result. Publish those
+	// changes in the watcher, before rendering the toolbar and result cards.
+	ui.WatchFunc(func() settings.MarketScope {
+		settings.Title(c, state)
+		return state.MarketScope()
+	}, func(m, _ settings.MarketScope) {
+		r.setScope(c, m)
+		r.openLinkedPlugin(c, m)
+	}, nil)
 	ui.Column().Key("market").Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
 		bar := ui.Column().Key("toolbar").Style(style.Width(style.Fill), style.MaxWidth(marketWidth), style.AlignSelf(style.Center), style.Shrink(0), style.Padding(20, marketInset, 0, marketInset))
 		type layout struct {
@@ -237,8 +257,6 @@ func (r *renderer) render(c *ui.Context, state *settings.State) {
 					settings.Title(c, state)
 					r.width = size.Get().width
 					m := state.MarketScope()
-					r.setScope(c, m)
-					r.openLinkedPlugin(c, m)
 					if !m.Live && m.MarketLoad.Advance(c.Now()) {
 						ui.OnCleanup(c.After(preview.Tick, state.Refresh))
 					}
@@ -304,7 +322,7 @@ func (r *renderer) toolbar(c *ui.Context, m settings.MarketScope) {
 		ui.Watch(kind.Get, func(next, _ int) {
 			if m.MarketKind != next {
 				m.MarketKind = next
-				r.state.Refresh()
+				r.queryChanged()
 			}
 		})
 		kit.Segmented(c, "kind", kind, labels, options).Label(i18n.T(c, "market_kind")).Style(style.Shrink(0))
@@ -334,7 +352,7 @@ func (r *renderer) controls(c *ui.Context, m settings.MarketScope, narrow bool) 
 			if retry := r.state.MarketScope().Retry; retry != nil {
 				retry()
 			}
-		}).OnChange(func() { m.MarketQuery = query.Peek(); r.state.Refresh() })
+		}).OnChange(func() { m.MarketQuery = query.Peek(); r.queryChanged() })
 		field.Key("query").Label(search).Style(style.Width(272), style.MinWidth(110), style.Shrink(1), style.AlignSelf(style.Stretch))
 		if narrow {
 			field.Style(style.Grow(1))
@@ -371,7 +389,7 @@ func (r *renderer) controls(c *ui.Context, m settings.MarketScope, narrow bool) 
 						selectedIdx = i
 					}
 				}
-				sourceSelect(c, "source-"+string(kind), t("market_details_source"), selectedIdx, labels, func(i int) { m.SelectSource(kind, sources[i].ID); r.state.Refresh() })
+				sourceSelect(c, "source-"+string(kind), t("market_details_source"), selectedIdx, labels, func(i int) { m.SelectSource(kind, sources[i].ID); r.queryChanged() })
 			}
 			var choices []marketCategoryOption
 			switch m.MarketKind {
