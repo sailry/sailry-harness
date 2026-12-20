@@ -543,6 +543,6 @@ func (host *legacyFileHost) renderDocument(view *ui.Context, element plugins.Nat
 			if _, err := host.startDocumentSave(doc); err != nil {
 				doc.failure = legacyFileFault(err)
 			}
-		})
+		}, func() { host.publishDocuments(view) })
 	}), nil
 }

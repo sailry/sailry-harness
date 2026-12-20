@@ -59,9 +59,9 @@ func (pr *Project) renderFileEditor(c *ui.Context, path string, own, stacked boo
 		if item.pendingLine > 0 {
 			item.source = 1
 		}
-		titled := ui.NewSignal(false)
+		var titled func() bool
 		if allowWrite == nil {
-			pr.editorToolbar(c, path, markdown, notebook, stacked, titled)
+			titled = pr.editorToolbar(c, path, markdown, notebook, stacked)
 		}
 		ui.DynamicOn(func() bool { pr.updates.read(); return (markdown || notebook) && item.source == 0 }, func(document bool) {
 			target := state.focusFor(own)
@@ -140,10 +140,10 @@ func (pr *Project) renderFileEditor(c *ui.Context, path string, own, stacked boo
 				})
 			})
 		})
-		if allowWrite == nil {
+		if titled != nil {
 			ui.DynamicOn(func() [4]bool {
 				pr.updates.read()
-				return [4]bool{titled.Get(), state.saving, state.partial, state.changed}
+				return [4]bool{titled(), state.saving, state.partial, state.changed}
 			}, func(info [4]bool) { pr.editorFooter(c, path, markdown, stacked, info[0]) })
 		}
 	})
@@ -232,7 +232,6 @@ func (pr *Project) mountSource(c *ui.Context, path string, item *fileItem, own b
 			pr.Refresh()
 		}
 	})
-	pr.Refresh()
 }
 
 func editorPrimaryModifier() ui.Modifiers {

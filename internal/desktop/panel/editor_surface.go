@@ -91,9 +91,40 @@ func (pr *Project) DocumentEditor(path string, writable bool, lines int) (Docume
 	return result, true
 }
 
-func (pr *Project) RenderDocumentEditor(c *ui.Context, path string, writable func() bool, save func()) {
+func (pr *Project) RenderDocumentEditor(c *ui.Context, path string, writable func() bool, save, changed func()) {
+	if save != nil {
+		start := save
+		save = func() {
+			start()
+			// A synchronously rejected shortcut may only change the host's error.
+			changed()
+		}
+	}
 	pr.renderFileEditor(c, path, true, false, writable, save)
 	pr.ActionDialog(c)
+	// A retained editor can change without a shell frame. Track only the
+	// mounted document's state, not the contents of every open buffer.
+	type projection struct {
+		anchor, head  int
+		version       uint64
+		dirty, saving bool
+	}
+	ui.Watch(func() projection {
+		pr.updates.read()
+		item := pr.Files.items[path]
+		if item == nil {
+			return projection{}
+		}
+		p := projection{dirty: item.dirty, saving: item.document != nil && item.document.saving}
+		if state := item.document; item.source == 0 && state != nil && state.richSafe && state.rich != nil {
+			p.anchor, p.head = state.rich.Selection()
+			p.version = state.rich.Version()
+		} else if item.editor != nil {
+			selection := item.editor.Selection()
+			p.anchor, p.head, p.version = selection.Anchor, selection.Head, item.editor.Version()
+		}
+		return p
+	}, func(_, _ projection) { changed() })
 }
 
 func (pr *Project) DocumentEditorAction(c *ui.Context, path, action string, line int) {

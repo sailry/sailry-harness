@@ -137,39 +137,79 @@ func fitEditorControls(groups [][]editorControl, room float32) ([][]editorContro
 	}
 	return split(entries[:count]), split(entries[count:])
 }
-func (pr *Project) editorToolbar(c *ui.Context, path string, markdown, notebook, stacked bool, title *ui.Signal[bool]) {
+func (pr *Project) editorToolbar(c *ui.Context, path string, markdown, notebook, stacked bool) func() bool {
 	item := pr.Files.item(path)
 	state := item.documentState()
-	palette := theme.Of(c)
 	bar := ui.Row().Key("toolbar").Style(style.Height(barHeight), style.Shrink(0), style.Margin(0, 8), style.Gap(4))
 	if stacked {
 		bar.Style(style.Height(44), style.MarginEnd(40))
 	} else {
-		bar.Style(style.BorderWidth(0, 0, 1, 0), style.BorderColor(palette.WorkspaceBorder()))
+		bar.Style(style.BorderWidth(0, 0, 1, 0), style.BorderColor(func() style.Color { return theme.Of(c).WorkspaceBorder() }))
 	}
 	size := bar.Size()
 	type controls struct {
-		width                                  float32
+		room                                   float32
 		format                                 editorFormat
 		mode                                   int
 		locale                                 string
+		modes                                  [2]string
+		compact, hideHistory, titled           bool
 		undo, redo, dirty, saving, wrap, write bool
 	}
+	// The toolbar and footer share one decision about where to show the path.
+	projected := ui.NewMemo(func() controls {
+		pr.updates.read()
+		info := controls{mode: item.source, locale: c.Locale(), dirty: item.dirty, saving: state.saving, wrap: state.wrap, write: pr.fileWritable(item)}
+		if markdown {
+			info.format = currentEditorFormat(item)
+		}
+		if markdown && item.source == 0 && state.richSafe && state.rich != nil {
+			info.undo, info.redo = state.rich.CanUndo(), state.rich.CanRedo()
+		} else if item.editor != nil {
+			item.editor.Version()
+			info.undo, info.redo = item.editor.Buffer.CanUndo(), item.editor.Buffer.CanRedo()
+		}
+		width := size.Get().Width
+		preview := notebook && info.mode == 0
+		const historyWidth, formatWidth, titleWidth = 10 + 2*32, 10 + 132 + 32, 94
+		reserved := float32(8 + 32)
+		if !preview {
+			reserved += historyWidth
+		}
+		if markdown {
+			reserved += formatWidth
+		}
+		if markdown || notebook {
+			label := "content_document"
+			if notebook {
+				label = "content_preview"
+			}
+			info.modes = [2]string{i18n.T(c, label), i18n.T(c, "content_source")}
+			reserved += 16 + kit.SegmentedWidth(c, info.modes[:], kit.SegmentedProps{})
+		}
+		room := width - reserved
+		info.compact = markdown && room < 32 && (stacked || width > 0)
+		if info.compact {
+			room += formatWidth
+		}
+		info.hideHistory = (stacked || info.compact) && room < 32 && !preview
+		if info.hideHistory {
+			room += historyWidth
+		}
+		if stacked || info.compact {
+			room = max(0, room)
+		} else if width <= 0 {
+			room = -1
+		}
+		// Keep space for overflow. On tighter toolbars the path stays in the footer.
+		info.titled = stacked && room >= titleWidth+32
+		if info.titled {
+			room -= titleWidth
+		}
+		info.room = room
+		return info
+	})
 	bar.Children(func() {
-		projected := ui.NewMemo(func() controls {
-			pr.updates.read()
-			info := controls{width: size.Get().Width, mode: item.source, locale: c.Locale(), dirty: item.dirty, saving: state.saving, wrap: state.wrap, write: pr.fileWritable(item)}
-			if markdown {
-				info.format = currentEditorFormat(item)
-			}
-			if markdown && item.source == 0 && state.richSafe && state.rich != nil {
-				info.undo, info.redo = state.rich.CanUndo(), state.rich.CanRedo()
-			} else if item.editor != nil {
-				item.editor.Version()
-				info.undo, info.redo = item.editor.Buffer.CanUndo(), item.editor.Buffer.CanRedo()
-			}
-			return info
-		})
 		ui.Dynamic(func() {
 			info := projected.Get()
 			// Only a Markdown file's controls show the format at the caret; reading it
@@ -200,51 +240,23 @@ func (pr *Project) editorToolbar(c *ui.Context, path string, markdown, notebook,
 				}
 			}
 
-			reserved := float32(8 + 32)
 			var history []editorControl
 			if !preview {
-				reserved += 10 + 2*32
 				undo, redo := info.undo, info.redo
 				history = []editorControl{control("undo", "files_undo", icons.Undo, false), control("redo", "files_redo", icons.Redo, false)}
 				history[0].disabled = history[0].disabled || !undo
 				history[1].disabled = history[1].disabled || !redo
 			}
-			if markdown {
-				reserved += 10 + 132 + 32
-			}
-			var modes []string
-			if markdown || notebook {
-				label := "content_document"
-				if notebook {
-					label = "content_preview"
-				}
-				modes = []string{i18n.T(c, label), i18n.T(c, "content_source")}
-				reserved += 16 + kit.SegmentedWidth(c, modes, kit.SegmentedProps{})
-			}
-			room := info.width - reserved
-			compact := markdown && room < 32 && (stacked || info.width > 0)
+			compact, titled := info.compact, info.titled
 			if compact {
 				// Keep the view switch and close button reachable on narrow cards.
-				room += 10 + 132 + 32
 				groups[0] = append([]editorControl{control("bold", "files_bold", icons.EditorBold, format.bold)}, groups[0]...)
 			}
-			if (stacked || compact) && room < 32 && len(history) > 0 {
+			if info.hideHistory {
 				groups = append([][]editorControl{history}, groups...)
 				history = nil
-				room += 10 + 2*32
 			}
-			if stacked || compact {
-				room = max(0, room)
-			} else if info.width <= 0 {
-				room = -1
-			}
-			// Keep space for overflow. On tighter toolbars the path stays in the footer.
-			const titleWidth = 94
-			titled := stacked && room >= titleWidth+32
-			if titled {
-				room -= titleWidth
-			}
-			visible, hidden := fitEditorControls(groups, room)
+			visible, hidden := fitEditorControls(groups, info.room)
 			blockMenu := func(menu *kit.Menu) {
 				for _, block := range []string{"paragraph", "heading1", "heading2", "heading3", "heading4", "heading5", "heading6", "code", "callout"} {
 					if block == "code" {
@@ -260,7 +272,7 @@ func (pr *Project) editorToolbar(c *ui.Context, path string, markdown, notebook,
 				title := ui.Row().Key("filename").Style(style.Grow(1), style.Shrink(1), style.MinWidth(0), style.PaddingStart(6), style.Gap(7), style.Align(style.Center)).ContextMenu(pr.editorPathMenu(c, path))
 				kit.Tooltip(c, title, path)
 				title.Children(func() {
-					ui.Icon(icons.File).Style(style.FontSize(kit.IconFont), style.TextColor(palette.Primary), style.Shrink(0))
+					ui.Icon(icons.File).Style(style.FontSize(kit.IconFont), style.TextColor(func() style.Color { return theme.Of(c).Primary }), style.Shrink(0))
 					ui.Text(filepath.Base(path)).Style(style.FontSize(kit.RowFont), style.SingleLine(true), style.Ellipsis("…"), style.Shrink(1), style.MinWidth(0))
 				})
 			}
@@ -320,10 +332,10 @@ func (pr *Project) editorToolbar(c *ui.Context, path string, markdown, notebook,
 					}
 				})
 			}
-			if modes != nil {
+			if markdown || notebook {
 				separator(c)
 				mode := ui.NewSignal(item.source)
-				kit.Segmented(c, "view", mode, modes, kit.SegmentedProps{})
+				kit.Segmented(c, "view", mode, info.modes[:], kit.SegmentedProps{})
 				ui.Watch(mode.Get, func(v, _ int) {
 					if item.source != v {
 						pr.syncDocument(path, item)
@@ -332,9 +344,9 @@ func (pr *Project) editorToolbar(c *ui.Context, path string, markdown, notebook,
 					}
 				})
 			}
-			title.Set(titled)
 		})
 	})
+	return func() bool { return projected.Get().titled }
 }
 func (pr *Project) editorControl(c *ui.Context, path string, item editorControl) {
 	if item.menu {

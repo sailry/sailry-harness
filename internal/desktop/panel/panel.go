@@ -686,10 +686,9 @@ func diffToggle(c *ui.Context, narrow bool) {
 
 // File and diff footers share a single inset, including the separator.
 func fileFooter(c *ui.Context, divider bool) ui.Element {
-	p := theme.Of(c)
-	bar := ui.Row().Key("footer").Style(style.Height(footer), style.Shrink(0), style.MarginX(documentLayoutOf(c).inset), style.Gap(12), style.TextColor(p.MutedForeground))
+	bar := ui.Row().Key("footer").Style(style.Height(footer), style.Shrink(0), style.MarginX(documentLayoutOf(c).inset), style.Gap(12), style.TextColor(func() style.Color { return theme.Of(c).MutedForeground }))
 	if divider {
-		bar.Style(style.BorderWidth(1, 0, 0, 0), style.BorderColor(p.WorkspaceBorder()))
+		bar.Style(style.BorderWidth(1, 0, 0, 0), style.BorderColor(func() style.Color { return theme.Of(c).WorkspaceBorder() }))
 	}
 	return bar
 }
