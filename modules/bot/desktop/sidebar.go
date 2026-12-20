@@ -327,7 +327,6 @@ func (p *controller) buildSidebarRow(c *ui.Context, in sidebarContactInput) shel
 }
 
 func (p *controller) renderSidebar(c *ui.Context) {
-	pal := theme.Of(c)
 	dlg := &p.channel
 	openEditor := func(kind string) func() {
 		return func() {
@@ -341,25 +340,24 @@ func (p *controller) renderSidebar(c *ui.Context) {
 	ui.Column().Key("bot-sidebar").Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
 		// Top bar: rounded search + "+" menu pill.
 		ui.Row().Key("top").Style(style.Width(style.Fill), style.Padding(10, 10, 8, 10), style.Gap(6), style.Align(style.Center)).Children(func() {
-			ui.Row().Key("search-box").Style(style.Grow(1), style.MinWidth(0), style.Height(32), style.Padding(0, 4, 0, 12), style.Gap(6), style.Align(style.Center), style.Radius(16), style.BorderWidth(1), style.BorderColor(pal.Input)).Children(func() {
-				ui.Icon(icons.Search).Style(style.FontSize(14), style.TextColor(pal.MutedForeground), style.Shrink(0))
+			ui.Row().Key("search-box").Style(style.Grow(1), style.MinWidth(0), style.Height(32), style.Padding(0, 4, 0, 12), style.Gap(6), style.Align(style.Center), style.Radius(16), style.BorderWidth(1), style.BorderColor(func() style.Color { return theme.Of(c).Input })).Children(func() {
+				ui.Icon(icons.Search).Style(style.FontSize(14), style.TextColor(func() style.Color { return theme.Of(c).MutedForeground }), style.Shrink(0))
 				ui.TextInputBase(filter).Key("search-input").
-					Placeholder(i18n.T(c, "bot_search_placeholder")).Style(style.FontSize(kit.RowFont), style.TextColor(pal.Foreground), style.Grow(1), style.MinWidth(0))
+					Placeholder(i18n.T(c, "bot_search_placeholder")).Style(style.FontSize(kit.RowFont), style.TextColor(func() style.Color { return theme.Of(c).Foreground }), style.Grow(1), style.MinWidth(0))
 				ui.Show(func() bool { return filter.Get() != "" }, func() {
 					kit.IconButton(c, icons.Close, i18n.T(c, "bot_filter_clear"), 20, false).Key("clear").OnClick(func() {
 						filter.Set("")
 					})
 				})
-				ui.Box().Key("sep").Style(style.Width(1), style.Height(16), style.Background(pal.Border), style.Shrink(0))
+				ui.Box().Key("sep").Style(style.Width(1), style.Height(16), style.Background(func() style.Color { return theme.Of(c).Border }), style.Shrink(0))
 				const addMenuID = "bot-sidebar-add"
 				addTip := i18n.T(c, "bot_contact_add")
 				newBotLabel := i18n.T(c, "bot_contact_new_bot")
 				newGroupLabel := i18n.T(c, "bot_contact_new_group")
 				templateLabel := i18n.T(c, "bot_contact_template")
 				kit.MenuButton(c, addMenuID, func(b ui.Element) {
-					open := kit.MenuOpen(c, addMenuID)
-					kit.IconLook(c, b, icons.Plus, addTip, "", 24, open)
-					b.Style(style.Radius(12))
+					kit.IconLook(c, b, icons.Plus, addTip, "", 24, false)
+					kit.MenuGhostLook(c, b, addMenuID).Style(style.Radius(12))
 				}, func(m *kit.Menu) {
 					if m.Item(newBotLabel).Chosen() {
 						openEditor("bot")()
@@ -396,6 +394,7 @@ func (p *controller) renderSidebar(c *ui.Context) {
 
 		ui.Dynamic(func() {
 			p.observe()
+			pal := theme.Of(c)
 			query := strings.ToLower(strings.TrimSpace(filter.Get()))
 			filtered := make([]ContactView, 0, len(p.contacts))
 			for _, ct := range p.contacts {
