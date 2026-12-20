@@ -36,7 +36,7 @@ func TestSkillInstallCompletionAfterNodeChange(t *testing.T) {
 	}}
 	tester := ui.NewTesterWith(func() {
 		c := ui.Current()
-		i18n.Bind(c, testCatalog)
+		i18n.BindAssembly(c, testCatalog)
 		settings.Page(c, s, nil, settings.Look{})
 	}, 960, 800, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
 	t.Cleanup(tester.Close)
@@ -52,6 +52,9 @@ func TestSkillInstallCompletionAfterNodeChange(t *testing.T) {
 	tester.Frame()
 	p := pageFor(s.Model)
 	press("skills_install")
+	if sites := tester.Untracked(); len(sites) != 0 {
+		t.Fatalf("untracked reads opening skill installation: %v", sites)
+	}
 	label := testCatalog.In("en", "skills_repository")
 	field, ok := tester.AccessByRole(ui.RoleTextField, label)
 	if !ok {

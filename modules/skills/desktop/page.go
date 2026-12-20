@@ -237,7 +237,7 @@ func (m *page) skillInstallDialog(c *ui.Context) {
 		}
 	})
 	kit.Dialog(c, open, func(dialog ui.Element) {
-		dialog.Key("skill-install").Style(style.Width(settings.DialogWidth(c, 640))).Label(title)
+		dialog.Key("skill-install").Style(style.Width(func() float32 { return settings.DialogWidth(c, 640) })).Label(title)
 
 		kit.DialogHeader(c, title)
 		kit.DialogBody(c).Key("body").Style(style.Grow(1), style.Shrink(1), style.MinHeight(0), style.Gap(16)).Children(func() {
@@ -252,15 +252,15 @@ func (m *page) skillInstallDialog(c *ui.Context) {
 			kit.Segmented(c, "source", source, settings.Labels(c, skillSources), kit.SegmentedProps{Block: true, Natural: true, Disabled: e.pending}).Label(t("skill_source_origin")).Disabled(e.pending)
 			switch e.source {
 			case 0:
-				ui.Text(t("skill_source_git_help")).Style(style.FontSize(kit.RowFont), style.TextColor(theme.Of(c).MutedForeground))
+				ui.Text(t("skill_source_git_help")).Style(style.FontSize(kit.RowFont), style.TextColor(func() style.Color { return theme.Of(c).MutedForeground }))
 				input("repository", "skills_repository", "skills_repository_hint", &e.repository)
 				input("rev", "skills_revision", "skills_revision_hint", &e.rev)
 				input("path", "skills_subdirectory", "skills_path_hint", &e.path)
 			case 1:
-				ui.Text(t("skill_source_skills_help")).Style(style.FontSize(kit.RowFont), style.TextColor(theme.Of(c).MutedForeground))
+				ui.Text(t("skill_source_skills_help")).Style(style.FontSize(kit.RowFont), style.TextColor(func() style.Color { return theme.Of(c).MutedForeground }))
 				input("link", "skill_source_link", "skill_source_skills_hint", &e.link)
 			case 2:
-				ui.Text(t("skill_source_hub_help")).Style(style.FontSize(kit.RowFont), style.TextColor(theme.Of(c).MutedForeground))
+				ui.Text(t("skill_source_hub_help")).Style(style.FontSize(kit.RowFont), style.TextColor(func() style.Color { return theme.Of(c).MutedForeground }))
 				input("link", "skill_source_link", "skill_source_hub_hint", &e.link)
 			default:
 				key := "skill_source_choose_directory"
@@ -281,7 +281,7 @@ func (m *page) skillInstallDialog(c *ui.Context) {
 					settings.PreviewNotice(c)
 				})
 				if e.path != "" {
-					ui.Text(e.path).Style(style.FontSize(kit.RowFont), style.Font("monospace"), style.SingleLine(true), style.Ellipsis("…"), style.TextColor(theme.Of(c).MutedForeground))
+					ui.Text(e.path).Style(style.FontSize(kit.RowFont), style.Font("monospace"), style.SingleLine(true), style.Ellipsis("…"), style.TextColor(func() style.Color { return theme.Of(c).MutedForeground }))
 				}
 			}
 		})
