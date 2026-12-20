@@ -19,12 +19,12 @@ const BusySize = 14
 // chasing its trail around a square. It is named as running work; Label
 // renames it.
 func Loader(c *ui.Context, size float32) ui.Element {
-	return LoaderIn(c, size, theme.Of(c).MutedForeground)
+	return swirlMark(c, size, nil).Label(func() string { return i18n.T(c, "activity_running") })
 }
 
 // LoaderIn is Loader in color, the color of the row's text it marks.
 func LoaderIn(c *ui.Context, size float32, color style.Color) ui.Element {
-	return swirl(c, size, color).Label(i18n.T(c, "activity_running"))
+	return swirl(c, size, color).Label(func() string { return i18n.T(c, "activity_running") })
 }
 
 // Busy is the mark of the operation a control started, in the icon's place
@@ -32,13 +32,13 @@ func LoaderIn(c *ui.Context, size float32, color style.Color) ui.Element {
 // in a faint circle, as Ring's loading arc. The control it is in is busy
 // and names the operation.
 func Busy(c *ui.Context) ui.Element {
-	return BusyIn(c, theme.Of(c).MutedForeground)
+	return BusySized(c, BusySize)
 }
 
 // BusySized is Busy size across: the mark of a step in progress in a list
 // whose icons are that size.
 func BusySized(c *ui.Context, size float32) ui.Element {
-	return busyRing(c, size, theme.Of(c).MutedForeground)
+	return ringMark(c, size, nil)
 }
 
 // BusyIn is Busy in color, the color of the label it stands before on a
@@ -50,23 +50,41 @@ func BusyIn(c *ui.Context, color style.Color) ui.Element {
 // MyGo's loading plugin requests every display refresh for active marks.
 // Keep loading.dev's shapes and timings on the same cadence as the other
 // activity marks (see marks.go), including when a control resizes them.
-func loaderMark(c *ui.Context, size float32, color style.Color, duration time.Duration, paint func(*ui.Painter, ui.Rect, *ui.Path, float64, bool, style.Color)) ui.Element {
+func loaderMark(c *ui.Context, size float32, color *style.Color, duration time.Duration, paint func(*ui.Painter, ui.Rect, *ui.Path, float64, bool, style.Color)) ui.Element {
 	if size <= 0 {
 		size = loading.DefaultSize
 	}
-	if color == (style.Color{}) {
-		color = c.Theme().Text
-	}
-	return mark(c, size, duration, func(p *ui.Painter, r ui.Rect, path *ui.Path, cycles float64, still bool) {
+	var ink style.Color
+	el := mark(c, size, duration, func(p *ui.Painter, r ui.Rect, path *ui.Path, cycles float64, still bool) {
 		side := min(r.W, r.H)
 		square := ui.Rect{X: r.X + (r.W-side)/2, Y: r.Y + (r.H-side)/2, W: side, H: side}
-		paint(p, square, path, cycles-math.Floor(cycles), still, color)
+		paint(p, square, path, cycles-math.Floor(cycles), still, ink)
 	}).Style(style.ClipInset(style.Inset{}))
+	// Keep the animation clock and path when the palette changes. A nil
+	// override uses muted ink; an explicit zero retains the text fallback.
+	if color != nil && *color != (style.Color{}) {
+		ink = *color
+	} else {
+		ui.Watch(func() style.Color {
+			if color == nil {
+				return theme.Of(c).MutedForeground
+			}
+			return c.Theme().Text
+		}, func(next, _ style.Color) {
+			ink = next
+			el.Repaint()
+		})
+	}
+	return el
 }
 
 // swirl lights the perimeter of a three-by-three grid clockwise. Draw
 // in eighths of a DIP to preserve the gaps on low-density displays.
 func swirl(c *ui.Context, size float32, color style.Color) ui.Element {
+	return swirlMark(c, size, &color)
+}
+
+func swirlMark(c *ui.Context, size float32, color *style.Color) ui.Element {
 	return loaderMark(c, size, color, 1200*time.Millisecond, func(p *ui.Painter, r ui.Rect, _ *ui.Path, phase float64, still bool, ink style.Color) {
 		unit := r.W / 32
 		for i, index := range [...]int{0, 1, 2, 5, 8, 7, 6, 3} {
@@ -85,6 +103,10 @@ func swirl(c *ui.Context, size float32, color style.Color) ui.Element {
 
 // busyRing rotates a fixed arc so its mask can be reused between frames.
 func busyRing(c *ui.Context, size float32, color style.Color) ui.Element {
+	return ringMark(c, size, &color)
+}
+
+func ringMark(c *ui.Context, size float32, color *style.Color) ui.Element {
 	return loaderMark(c, size, color, 800*time.Millisecond, func(p *ui.Painter, r ui.Rect, path *ui.Path, phase float64, _ bool, ink style.Color) {
 		x, y, k := r.X+r.W/2, r.Y+r.H/2, r.W/markBox
 		p.Transform(ui.Scaling(k/8, k/8).Then(ui.Translation(r.X+0.75*k, r.Y+0.75*k)), func() {
@@ -98,7 +120,7 @@ func busyRing(c *ui.Context, size float32, color style.Color) ui.Element {
 }
 
 func waitingTrace(c *ui.Context, size float32, color style.Color) ui.Element {
-	return loaderMark(c, size, color, 1200*time.Millisecond, func(p *ui.Painter, r ui.Rect, path *ui.Path, phase float64, _ bool, ink style.Color) {
+	return loaderMark(c, size, &color, 1200*time.Millisecond, func(p *ui.Painter, r ui.Rect, path *ui.Path, phase float64, _ bool, ink style.Color) {
 		// The dash runs along the centerline, starting after the top left curve.
 		k := r.W / 20
 		p.Transform(ui.Scaling(k/8, k/8).Then(ui.Translation(r.X, r.Y)), func() {

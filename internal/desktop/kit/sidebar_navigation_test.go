@@ -5,9 +5,34 @@ import (
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
 	"github.com/sailry/sailry-harness/internal/desktop/uitest"
 )
+
+func TestSidebarConnectionStatusBindings(t *testing.T) {
+	tt := uitest.New(func(c *ui.Context) {
+		i18n.Bind(c, nil)
+		theme.Apply(c, "", theme.Light)
+		ui.Column().Style(s.Width(240)).Children(func() {
+			SidebarListRow{Key: "active", Title: "Local", Active: true}.DrawConnection(c)
+			SidebarListRow{Key: "idle", Title: "Remote"}.DrawConnection(c)
+		})
+	}, 260, 160, 1, "en", uitest.Quiet)
+	defer tt.Close()
+	for _, locale := range []string{"en", "zh-CN", "en"} {
+		tt.SetLocale(locale)
+		tt.Frame()
+		for _, key := range []string{"connector_connected", "connector_not_connected"} {
+			if _, ok := tt.Find(i18n.In(locale, key)); !ok {
+				t.Fatalf("missing %s status for %s", key, locale)
+			}
+		}
+	}
+	if len(tt.Untracked())+len(tt.OwnedWrites())+len(tt.StoreWrites())+len(tt.StaticEffects()) != 0 {
+		t.Fatalf("untracked=%v owned=%v store=%v static=%v", tt.Untracked(), tt.OwnedWrites(), tt.StoreWrites(), tt.StaticEffects())
+	}
+}
 
 func TestSidebarIconEntryTrailing(t *testing.T) {
 	uitest.Parallel(t)

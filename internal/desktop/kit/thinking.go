@@ -41,10 +41,11 @@ func ThinkingOf(phase string) Thinking {
 // Indicator draws the phase's mark next to its label. Active marks
 // share the paint-only schedule. With no phase, show a stationary dot.
 func Indicator(c *ui.Context, st Thinking, size float32) ui.Element {
+	if st == Working {
+		return swirlMark(c, size, nil)
+	}
 	color := theme.Of(c).MutedForeground
 	switch st {
-	case Working:
-		return swirl(c, size, color)
 	case Searching:
 		return Loop(c, size, color)
 	case Composing:

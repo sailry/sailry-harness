@@ -352,7 +352,7 @@ func (r SidebarListRow) Draw(c *ui.Context) ui.Element {
 			Level(c, ui.Text(r.Title).Style(s.FontSize(RowFont), s.SingleLine(true), s.Ellipsis("…"), s.Grow(1), s.Shrink(1), s.MinWidth(0)), RowFont, r.Title)
 		}
 		if r.Trailing != nil {
-			ui.DynamicOn(hovered.Get, r.Trailing)
+			ui.Dynamic(func() { r.Trailing(hovered.Get()) })
 		}
 	})
 	if r.OnClick != nil {

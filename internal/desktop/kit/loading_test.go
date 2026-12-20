@@ -1,6 +1,7 @@
 package kit
 
 import (
+	"bytes"
 	"fmt"
 	"image/png"
 	"os"
@@ -15,6 +16,31 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
 	"github.com/sailry/sailry-harness/internal/desktop/uitest"
 )
+
+func TestLoadingMarksRetainThemeBindings(t *testing.T) {
+	var window *ui.Context
+	tt := uitest.New(func(c *ui.Context) {
+		window = c
+		theme.Apply(c, "", theme.Light)
+		ui.Row().Children(func() {
+			Loader(c, 20)
+			BusySized(c, 20)
+			Busy(c)
+		})
+	}, 64, 24, 1, "en", uitest.Quiet)
+	defer tt.Close()
+	tt.Frame()
+	before := len(tt.Remakes())
+	light := bytes.Clone(tt.Image().Pix)
+	theme.Apply(window, "", theme.Dark)
+	tt.Frame()
+	if bytes.Equal(light, tt.Image().Pix) || len(tt.Remakes()) != before {
+		t.Fatal("palette change did not repaint the retained marks in place")
+	}
+	if len(tt.Untracked())+len(tt.OwnedWrites())+len(tt.StoreWrites())+len(tt.StaticEffects()) != 0 {
+		t.Fatalf("untracked=%v owned=%v store=%v static=%v", tt.Untracked(), tt.OwnedWrites(), tt.StoreWrites(), tt.StaticEffects())
+	}
+}
 
 // The loading marks have their sizes and the progress role, ask for frames
 // while they show, and for none with Reduce Motion, out of view or not
