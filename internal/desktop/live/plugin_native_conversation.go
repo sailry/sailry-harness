@@ -59,9 +59,10 @@ func (state *pluginNativeState) renderConversation(view *ui.Context, element plu
 		request.Session != nil && (request.Assistant != nil || request.Resource != nil) {
 		return ui.Element{}, pluginNativeFault(protocol.ErrorCodeInvalidRequest, "invalid conversation resource")
 	}
-	key, _ := json.Marshal(request)
+	encoded, _ := json.Marshal(request)
+	key := string(encoded)
 	mounted := state.conversations[identity]
-	if mounted != nil && mounted.request != string(key) {
+	if mounted != nil && mounted.request != key {
 		return ui.Element{}, pluginNativeFault(protocol.ErrorCodeUnavailable, "conversation mount source changed")
 	}
 	if !state.native.Suspended() {
@@ -73,7 +74,7 @@ func (state *pluginNativeState) renderConversation(view *ui.Context, element plu
 			if err != nil {
 				return ui.Element{}, err
 			}
-			mounted = &pluginNativeConversation{request: string(key), session: session.ID}
+			mounted = &pluginNativeConversation{request: key, session: session.ID}
 			if session.ID == (protocol.SessionID{}) {
 				mounted.draft = &session
 				mounted.view, mounted.composer = state.newAssistantDraft(identity, session)
@@ -95,12 +96,17 @@ func (state *pluginNativeState) renderConversation(view *ui.Context, element plu
 		ui.DynamicOn(func() source {
 			state.runtime.App.Observe()
 			current := state.conversations[identity]
-			if current == nil {
+			if current == nil || current.request != key {
 				return source{}
 			}
 			return source{current, current.session, state.native.Suspended()}
-		}, func(source) {
-			_, err := state.mountConversation(view, identity, props, request)
+		}, func(current source) {
+			// Navigation may release the source before this presenter is
+			// disposed. History switches within the same request remain valid.
+			if current.mounted == nil {
+				return
+			}
+			_, err := state.mountConversation(view, identity, current.mounted, props, request)
 			if initial {
 				initialErr = err
 				initial = false
@@ -125,12 +131,11 @@ func (state *pluginNativeState) renderConversation(view *ui.Context, element plu
 	return region, initialErr
 }
 
-func (state *pluginNativeState) mountConversation(view *ui.Context, identity string, props map[string]json.RawMessage, request pluginNativeConversationRequest) (ui.Element, error) {
-	mounted := state.conversations[identity]
+func (state *pluginNativeState) mountConversation(view *ui.Context, identity string, mounted *pluginNativeConversation, props map[string]json.RawMessage, request pluginNativeConversationRequest) (ui.Element, error) {
 	suspended := state.native.Suspended()
 	var target *viewmodel.Conversation
 	if suspended {
-		if mounted == nil || mounted.view == nil || mounted.context == nil {
+		if mounted.view == nil || mounted.context == nil {
 			return ui.Box().Style(sty.Size(0)), nil
 		}
 		target = mounted.view

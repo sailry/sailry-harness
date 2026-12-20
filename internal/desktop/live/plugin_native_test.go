@@ -420,6 +420,13 @@ func testNativeAssistantSessions(t *testing.T) {
 	if runtime.pluginComposerView(mounted.view.ID) != nil {
 		t.Error("the left draft kept its presentation")
 	}
+	// Leaving the plugin can release its resources before the retained
+	// sidebar receives the application change that removes its presenter.
+	state.releaseConversations()
+	settle()
+	if state.conversations["assistant-chat"] != nil || tester.HasText("Review assistant") {
+		t.Fatal("released sidebar remounted its conversation")
+	}
 }
 
 // testNativeComposerModel covers the two members a package compares with the
