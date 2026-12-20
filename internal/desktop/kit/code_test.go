@@ -38,7 +38,9 @@ func TestCodeLooks(t *testing.T) {
 		tt := uitest.Fast(func(c *ui.Context) {
 			theme.Apply(c, "", theme.Light)
 			Code(c, ui.Column().Style(style.Width(style.Fill)), "a\nb\n\n", CodeOptions{})
-			th, bg, block = CodeTheme(c, false).Cursor, CodeTheme(c, false).Background, CodeTheme(c, true).Background
+			ui.Effect(func() {
+				th, bg, block = CodeTheme(c, false).Cursor, CodeTheme(c, false).Background, CodeTheme(c, true).Background
+			})
 		}, 400, 300, "")
 		t.Cleanup(tt.Close)
 		tt.Frame()
@@ -49,6 +51,7 @@ func TestCodeLooks(t *testing.T) {
 		if e.Value != "a\nb" {
 			t.Errorf("code shows %q", e.Value)
 		}
+		uitest.CheckSignals(t, tt)
 		if th.A != 0 {
 			t.Errorf("the caret shows: %+v", th)
 		}
@@ -94,6 +97,7 @@ func TestCodeLooks(t *testing.T) {
 		if divided() {
 			t.Fatal("the window's choice leaves the diff split")
 		}
+		uitest.CheckSignals(t, tt)
 	})
 }
 

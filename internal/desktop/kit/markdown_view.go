@@ -44,7 +44,7 @@ func Markdown[V ui.StringValue](c *ui.Context, src V, p MarkdownProps) *markdown
 			ui.OnCleanup(func() { o.Block = nil })
 		}
 	}
-	read := textSource(src)
+	read, _ := textSource(src)
 	done := p.Done
 	if done == nil {
 		done = func() bool { return !p.Animated }

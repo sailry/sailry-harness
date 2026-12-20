@@ -15,22 +15,22 @@ import (
 
 var codeFont = editor.Font{Family: "monospace", Size: RowFont}
 
-// textSource accepts the same constant and reactive inputs as ui.Text.
-func textSource[V ui.StringValue](v V) func() string {
+// textSource returns the reader and whether it needs a binding, as in ui.Text.
+func textSource[V ui.StringValue](v V) (func() string, bool) {
 	switch x := any(v).(type) {
 	case func() string:
-		return x
+		return x, true
 	case interface{ Get() string }:
-		return x.Get
+		return x.Get, true
 	}
 	text := reflect.ValueOf(v).String()
-	return func() string { return text }
+	return func() string { return text }, false
 }
 
 // Code mounts one native editor. A new source updates the existing buffer;
 // echoes of user edits do not reset the selection or undo history.
 func Code[V ui.StringValue](c *ui.Context, box ui.Element, text V, o CodeOptions) ui.Element {
-	read := textSource(text)
+	read, reactive := textSource(text)
 	value := func() string {
 		t := read()
 		if o.Changed == nil {
@@ -69,12 +69,14 @@ func Code[V ui.StringValue](c *ui.Context, box ui.Element, text V, o CodeOptions
 		}
 	})
 	BindCodeFocus(c, native)
-	ui.Watch(value, func(next, _ string) {
-		if next != shown {
-			shown = next
-			st.Buffer.Set(next)
-		}
-	})
+	if reactive {
+		ui.Watch(value, func(next, _ string) {
+			if next != shown {
+				shown = next
+				st.Buffer.Set(next)
+			}
+		})
+	}
 	if o.Changed != nil {
 		ui.Watch(st.Version, func(_, _ uint64) {
 			if edited := st.Buffer.String(); edited != shown {
@@ -128,7 +130,8 @@ func CodeBlock(c *ui.Context, b *markdown.CodeBlockView) {
 // Diff keeps the buffers, expanded lines and scroll in the same DiffState
 // when the window switches between unified and split layouts.
 func Diff[A, B ui.StringValue](c *ui.Context, box ui.Element, old A, new B, o DiffOptions) {
-	before, after := textSource(old), textSource(new)
+	before, watchOld := textSource(old)
+	after, watchNew := textSource(new)
 	d := &editor.DiffState{Old: editor.NewBuffer(ui.Untrack(before)), New: editor.NewBuffer(ui.Untrack(after)),
 		Indicators: editor.DiffClassic, FitContent: o.Fit, NoScrollbars: o.Fit, NoLineNumbers: o.NoNumbers,
 		Font: codeFont, LineHeight: codeLine, HunkActions: o.Actions != nil}
@@ -143,16 +146,18 @@ func Diff[A, B ui.StringValue](c *ui.Context, box ui.Element, old A, new B, o Di
 	type versions struct{ old, new uint64 }
 	current := func() versions { return versions{d.Old.Version(), d.New.Version()} }
 	seen := current()
-	type sources struct{ old, new string }
-	ui.Watch(func() sources { return sources{before(), after()} }, func(next, prev sources) {
-		if next == prev || next.old == d.Old.String() && next.new == d.New.String() {
-			return
-		}
-		d.Old.Set(next.old)
-		d.New.Set(next.new)
-		seen = current()
-		d.Refresh()
-	})
+	if watchOld || watchNew {
+		type sources struct{ old, new string }
+		ui.Watch(func() sources { return sources{before(), after()} }, func(next, prev sources) {
+			if next == prev || next.old == d.Old.String() && next.new == d.New.String() {
+				return
+			}
+			d.Old.Set(next.old)
+			d.New.Set(next.new)
+			seen = current()
+			d.Refresh()
+		})
+	}
 	if o.Actions != nil {
 		// Native actions run on activation, not while the bar is built. The
 		// viewer exposes one active hunk and notifies Stats bindings on edits.
