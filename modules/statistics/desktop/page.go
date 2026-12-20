@@ -294,7 +294,6 @@ type usagePageRenderer struct {
 
 	breakdownTbl usageTableState
 	requestsTbl  usageTableState
-	contentWidth float32
 	summaryCache cachedSummary
 	trendCache   cachedTrend
 	heatCache    cachedHeatmap

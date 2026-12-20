@@ -40,7 +40,6 @@ func TestPlotMetricSwitchAndResponsiveComposition(t *testing.T) {
 	tr := testT(t, "en")
 	for _, width := range []float32{1040, 720, 400} {
 		r := newUsagePageRenderer()
-		r.contentWidth = width
 		st := &usagePageState{rangeKey: "7d"}
 		m := protocol.UsageMetrics{
 			Responses: 2, CacheReadResponses: 2,
@@ -50,7 +49,7 @@ func TestPlotMetricSwitchAndResponsiveComposition(t *testing.T) {
 		}
 		data := &usageData{totals: m, days: []protocol.UsagePoint{{Metrics: m}}}
 		tester := uitest.New(func(c *ui.Context) {
-			r.renderCharts(c, st, data, tr)
+			r.renderCharts(c, st, data, chartLayoutFor(width), tr)
 		}, int(width), 800, 1, "en", uitest.Quiet)
 		t.Cleanup(tester.Close)
 		tester.Frame()

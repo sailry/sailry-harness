@@ -17,8 +17,16 @@ func plotColors(c *ui.Context) [3]style.Color {
 	return [3]style.Color{p.Success, p.Chart[1], p.Chart[3]}
 }
 
-func (r *usagePageRenderer) renderCharts(c *ui.Context, st *usagePageState, data *usageData, t translateFunc) {
-	wide := r.contentWidth >= 840
+type chartLayout struct {
+	wide, horizontal bool
+}
+
+func chartLayoutFor(width float32) chartLayout {
+	return chartLayout{wide: width >= 840, horizontal: width >= 520 && width < 840}
+}
+
+func (r *usagePageRenderer) renderCharts(c *ui.Context, st *usagePageState, data *usageData, layout chartLayout, t translateFunc) {
+	wide := layout.wide
 	cards := ui.Column().Key("usage-charts").Style(style.Width(style.Fill), style.Gap(16))
 	if wide {
 		cards.Style(style.Direction(style.Horizontal))
@@ -41,7 +49,7 @@ func (r *usagePageRenderer) renderCharts(c *ui.Context, st *usagePageState, data
 				if st.previous == nil {
 					open = r.openInterval
 				}
-				ui.DynamicOn(r.metric.Get, func(metric int) { renderStackedChart(c, trend, metric, open, t) })
+				ui.Dynamic(func() { renderStackedChart(c, trend, r.metric.Get(), open, t) })
 			})
 		})
 		right := ui.Column().Key("cost-pane").Style(style.MinWidth(0))
@@ -50,7 +58,7 @@ func (r *usagePageRenderer) renderCharts(c *ui.Context, st *usagePageState, data
 		}
 		right.Children(func() {
 			r.renderCard(c, "usage-cost-card", func() {
-				renderCostComposition(c, data.totals, !wide && r.contentWidth >= 520, t)
+				renderCostComposition(c, data.totals, layout.horizontal, t)
 			})
 		})
 	})

@@ -81,6 +81,14 @@ func usageWorkspaceSlots(refreshing func() bool, onRefresh func()) shell.Workspa
 	}
 }
 
+// DynamicOn tracks only its key. Give each card its own binding for the
+// theme and locale reads made while building its contents, not for raw size.
+func usageDynamicOn[K comparable](key func() K, render func(K)) {
+	ui.DynamicOn(key, func(k K) {
+		ui.Dynamic(func() { render(k) })
+	})
+}
+
 func (r *usagePageRenderer) render(c *ui.Context, host usagePageHost) {
 	t := func(key string, args ...any) string { return i18n.T(c, key, args...) }
 	st := host.State()
@@ -107,16 +115,17 @@ func (r *usagePageRenderer) render(c *ui.Context, host usagePageHost) {
 		host.SelectFilter(field, value)
 		r.showTab(1)
 	}
-	ui.DynamicOn(func() string { r.revision.Get(); return usageWindow(st.query) }, func(window string) {
+	usageDynamicOn(func() string { r.revision.Get(); return usageWindow(st.query) }, func(window string) {
 		kit.SettingsPage(c, "usage-scroll", usagePageContentMaxWidth, t("usage"), window, func() {
 			toolbar := ui.Row().Key("usage-filters").Style(style.Width(style.Fill), style.Wrap(true), style.Justify(style.SpaceBetween), style.Align(style.Center), style.Gap(12))
 			toolbar.Children(func() { r.renderFilters(c, host, t) })
+			partial := t("usage_partial_sources")
 			ui.Show(func() bool { r.revision.Get(); return st.view != nil && st.view.partial && !st.view.refreshing }, func() {
-				ui.Text(t("usage_partial_sources")).Style(style.FontSize(kit.RowFont), style.TextColor(theme.Of(c).Warning))
+				ui.Text(partial).Style(style.FontSize(kit.RowFont), style.TextColor(func() style.Color { return theme.Of(c).Warning }))
 			})
 			size := toolbar.Size()
-			ui.DynamicOn(r.tab.Get, func(tab int) {
-				if tab == 1 {
+			ui.Dynamic(func() {
+				if r.tab.Get() == 1 {
 					r.mountRequests(c, host, st, size, t)
 					return
 				}
@@ -134,43 +143,36 @@ func (r *usagePageRenderer) mountRequests(c *ui.Context, host usagePageHost, st 
 			page               int
 			pricing            string
 			interval, projects bool
-			layout             int
+			layout             requestLayout
 			day                int
 		}
-		ui.DynamicOn(func() requestKey {
+		usageDynamicOn(func() requestKey {
 			r.revision.Get()
-			width := size.Get().Width
-			layout := 0
-			if width > 0 && width < 984 {
-				layout = 1
-				if width < 488 {
-					layout = 2
-				}
-			}
+			layout := requestLayoutFor(size.Get().Width)
 			return requestKey{st.view, st.generation, st.page, st.query.RequestPricing, st.interval, host.ProjectsEnabled(), layout, st.now().In(time.Local).YearDay()}
-		}, func(requestKey) {
-			r.contentWidth = size.Get().Width
+		}, func(k requestKey) {
 			data := st.data()
 			if st.previous != nil {
 				data = nil
 			}
-			r.renderRequests(c, host, st, data, t)
+			r.renderRequests(c, host, st, data, k.layout, t)
 		})
 	})
 }
 
 func (r *usagePageRenderer) mountOverview(c *ui.Context, host usagePageHost, st *usagePageState, size ui.Reader[ui.Size], t translateFunc) {
-	ui.DynamicOn(func() bool { r.revision.Get(); return st.data() != nil }, func(loaded bool) {
+	usageDynamicOn(func() bool { r.revision.Get(); return st.data() != nil }, func(loaded bool) {
 		if !loaded {
 			r.renderCard(c, "usage-loading", func() {
-				ui.DynamicOn(func() *usageViewState { r.revision.Get(); return st.view }, func(*usageViewState) { renderUsageStatus(c, host, st, t) })
+				usageDynamicOn(func() *usageViewState { r.revision.Get(); return st.view }, func(*usageViewState) { renderUsageStatus(c, host, st, t) })
 			})
 			return
 		}
 		type chartKey struct {
-			data                       *usageData
-			wide, horizontal, previous bool
-			unit                       string
+			data     *usageData
+			layout   chartLayout
+			previous bool
+			unit     string
 		}
 		r.renderCard(c, "usage-summary", func() {
 			type summaryKey struct {
@@ -179,26 +181,23 @@ func (r *usagePageRenderer) mountOverview(c *ui.Context, host usagePageHost, st 
 				columns  int
 				spark    bool
 			}
-			ui.DynamicOn(func() summaryKey {
+			usageDynamicOn(func() summaryKey {
 				r.revision.Get()
 				width := size.Get().Width
 				cols := summaryColumns(width)
 				return summaryKey{st.data(), st.previous != nil, cols, width/float32(cols) > 218}
 			}, func(k summaryKey) {
 				if k.data != nil {
-					r.contentWidth = size.Get().Width
-					r.renderSummary(c, host, k.data, t)
+					r.renderSummary(c, host, k.data, k.columns, k.spark, t)
 				}
 			})
 		})
-		ui.DynamicOn(func() chartKey {
+		usageDynamicOn(func() chartKey {
 			r.revision.Get()
-			w := size.Get().Width
-			return chartKey{st.data(), w >= 840, w >= 520, st.previous != nil, rangeUnit(st.rangeKey)}
+			return chartKey{st.data(), chartLayoutFor(size.Get().Width), st.previous != nil, rangeUnit(st.rangeKey)}
 		}, func(k chartKey) {
 			if k.data != nil {
-				r.contentWidth = size.Get().Width
-				r.renderCharts(c, st, k.data, t)
+				r.renderCharts(c, st, k.data, k.layout, t)
 			}
 		})
 		r.renderCard(c, "usage-breakdown-card", func() {
@@ -208,7 +207,7 @@ func (r *usagePageRenderer) mountOverview(c *ui.Context, host usagePageHost, st 
 				inventory, generation uint64
 				expanded, projects    bool
 			}
-			ui.DynamicOn(func() breakdownKey {
+			usageDynamicOn(func() breakdownKey {
 				r.revision.Get()
 				return breakdownKey{st.data(), st.breakdown, host.InventoryRevision(), st.generation, st.expanded, host.ProjectsEnabled()}
 			}, func(k breakdownKey) {
@@ -225,7 +224,7 @@ func (r *usagePageRenderer) mountOverview(c *ui.Context, host usagePageHost, st 
 			view     *usageViewState
 			interval bool
 		}
-		ui.DynamicOn(func() calendar {
+		usageDynamicOn(func() calendar {
 			r.revision.Get()
 			return calendar{st.data(), host.HeatmapCache(), st.view, st.interval}
 		}, func(k calendar) { r.renderActivity(c, host, st, k.data, t) })
@@ -268,7 +267,7 @@ func (r *usagePageRenderer) renderFilters(c *ui.Context, host usagePageHost, t t
 			project, provider, model, rangeKey string
 			projects                           bool
 		}
-		ui.DynamicOn(func() filterKey {
+		usageDynamicOn(func() filterKey {
 			r.revision.Get()
 			return filterKey{st.generation, host.InventoryRevision(), r.choiceRevision, len(host.Resources()), st.project, st.provider, st.selectedValue("model"), st.rangeKey, host.ProjectsEnabled()}
 		}, func(k filterKey) {
@@ -316,7 +315,7 @@ func renderDemoUsagePage(c *ui.Context, app *shell.App) {
 		locale   string
 		projects bool
 	}
-	ui.DynamicOn(func() demoKey {
+	usageDynamicOn(func() demoKey {
 		if app == nil {
 			return demoKey{}
 		}
@@ -372,6 +371,9 @@ func (s *usageTableState) render(cols []ui.TableColumn, height float32, cell fun
 	for i := range indices {
 		indices[i] = i
 	}
-	grid := ui.Table(indices, func(i int) int { return i }, cols, cell).Select(s.selected).SelectMany(s.selection).RowHeight(height)
+	// Table cells can be built later, outside the card's dynamic scope.
+	grid := ui.Table(indices, func(i int) int { return i }, cols, func(row, col int) {
+		ui.Dynamic(func() { cell(row, col) })
+	}).Select(s.selected).SelectMany(s.selection).RowHeight(height)
 	return grid.Element.Style(style.Grow(1), style.Width(style.Fill))
 }

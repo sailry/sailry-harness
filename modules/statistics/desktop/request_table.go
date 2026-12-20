@@ -15,7 +15,16 @@ import (
 
 const requestRowHeight float32 = 62
 
-func (r *usagePageRenderer) renderRequestTable(c *ui.Context, host usagePageHost, st *usagePageState, data *usageData, t translateFunc) {
+type requestLayout struct {
+	compact, stacked bool
+}
+
+func requestLayoutFor(width float32) requestLayout {
+	compact := width > 0 && width < 984
+	return requestLayout{compact: compact, stacked: compact && width < 488}
+}
+
+func (r *usagePageRenderer) renderRequestTable(c *ui.Context, host usagePageHost, st *usagePageState, data *usageData, layout requestLayout, t translateFunc) {
 	rows, rowIDs := r.requestsFor(data, st.now(), i18n.Match(c.Locale()), t)
 	rev := fmt.Sprintf("%d:%s:%d", st.generation, st.resourceCursor(), st.page)
 	table := &r.requestsTbl
@@ -36,8 +45,7 @@ func (r *usagePageRenderer) renderRequestTable(c *ui.Context, host usagePageHost
 	}
 	rowHeight := requestRowHeight
 	// Keep both measurements and their actions visible without horizontal scrolling.
-	compact := r.contentWidth > 0 && r.contentWidth < 984
-	stacked := compact && r.contentWidth < 488
+	compact, stacked := layout.compact, layout.stacked
 	if compact {
 		cols = []ui.TableColumn{{ID: "request", Title: t("usage_requests"), Fixed: true}}
 		rowHeight = 108

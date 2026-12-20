@@ -10,7 +10,7 @@ import (
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
-func (r *usagePageRenderer) renderRequests(c *ui.Context, host usagePageHost, st *usagePageState, data *usageData, t translateFunc) {
+func (r *usagePageRenderer) renderRequests(c *ui.Context, host usagePageHost, st *usagePageState, data *usageData, layout requestLayout, t translateFunc) {
 	p := theme.Of(c)
 	ui.Row().Key("requests-toolbar").Style(style.Width(style.Fill), style.Align(style.Center), style.Justify(style.SpaceBetween), style.Wrap(true), style.Gap(12)).Children(func() {
 		ui.Row().Style(style.Align(style.Center), style.Gap(8), style.Wrap(true)).Children(func() {
@@ -42,7 +42,7 @@ func (r *usagePageRenderer) renderRequests(c *ui.Context, host usagePageHost, st
 		renderUsageStatus(c, host, st, t)
 		return
 	}
-	r.renderRequestTable(c, host, st, data, t)
+	r.renderRequestTable(c, host, st, data, layout, t)
 }
 func drawSpark(pt *ui.Painter, rect ui.Rect, samples []protocol.UsagePoint, index int, ink style.Color) {
 	if len(samples) < 2 {
@@ -90,7 +90,7 @@ func summaryColumns(width float32) int {
 	return 4
 }
 
-func (r *usagePageRenderer) renderSummary(c *ui.Context, host usagePageHost, data *usageData, t translateFunc) {
+func (r *usagePageRenderer) renderSummary(c *ui.Context, host usagePageHost, data *usageData, cols int, spark bool, t translateFunc) {
 	p := theme.Of(c)
 	ov := r.summaryFor(data)
 	unknown := t("composer_metric_unknown")
@@ -119,7 +119,6 @@ func (r *usagePageRenderer) renderSummary(c *ui.Context, host usagePageHost, dat
 	if data.query.EndMs-data.query.StartMs <= dayMs {
 		samples = data.recent
 	}
-	cols := summaryColumns(r.contentWidth)
 	for first := 0; first < len(labels); first += cols {
 		ui.Row().Key(first).Style(style.Width(style.Fill), style.Gap(14)).Children(func() {
 			for i := first; i < first+cols; i++ {
@@ -134,7 +133,7 @@ func (r *usagePageRenderer) renderSummary(c *ui.Context, host usagePageHost, dat
 					ui.Text(labels[i]).Style(style.SingleLine(true), style.FontSize(kit.RowFont), style.TextColor(p.MutedForeground))
 					ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(8), style.Justify(style.SpaceBetween)).Children(func() {
 						ui.Text(values[i]).Style(style.SingleLine(true), style.FontSize(26), style.TextColor(p.Foreground), style.Shrink(1)).Tooltip(values[i])
-						if len(values[i]) <= 8 && r.contentWidth/float32(cols) > 218 {
+						if len(values[i]) <= 8 && spark {
 							ui.Box().Style(style.Width(56), style.Height(24), style.Shrink(1)).Draw(func(pt *ui.Painter, b ui.Rect) { drawSpark(pt, b, samples, i, colors[i]) })
 						}
 					})

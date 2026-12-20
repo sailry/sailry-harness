@@ -47,8 +47,7 @@ func TestRequestTableInteractions(t *testing.T) {
 		ui.Column().Style(style.Width(style.Fill)).Children(func() {
 			ui.Dynamic(func() {
 				r.revision.Get()
-				r.contentWidth = size.Get().Width
-				r.renderRequestTable(c, host, st, data, tr)
+				r.renderRequestTable(c, host, st, data, requestLayoutFor(size.Get().Width), tr)
 			})
 		})
 	}, 1040, 520, 1, "en", uitest.Quiet)

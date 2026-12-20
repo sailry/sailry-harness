@@ -105,6 +105,68 @@ func TestUsagePageNarrowViewportRendersCleanly(t *testing.T) {
 	}
 }
 
+func TestUsagePageResponsiveSignalBindings(t *testing.T) {
+	now := func() time.Time { return time.Date(2026, 4, 15, 14, 0, 0, 0, time.UTC) }
+	ctrl := &demoUsageController{}
+	ctrl.reset(preview.DemoUsage(preview.Demo("en", "local"), "en", now), "en", now)
+	r := ctrl.renderer
+	ctrl.changed = r.publish
+	cat := i18n.New(Locales)
+	tester := uitest.New(func(c *ui.Context) {
+		i18n.Bind(c, cat)
+		r.render(c, ctrl)
+	}, 780, 900, 1, "en", uitest.Quiet)
+	t.Cleanup(tester.Close)
+	defer func() {
+		for kind, sites := range map[string][]string{
+			"untracked read": tester.Untracked(), "owned write": tester.OwnedWrites(),
+			"store write": tester.StoreWrites(), "static effect": tester.StaticEffects(),
+		} {
+			if len(sites) > 0 {
+				t.Errorf("%s (%d), first at %s", kind, len(sites), sites[0])
+			}
+		}
+	}()
+	frame := func() { tester.Frame(); tester.Frame() }
+	frame()
+	tr := testT(t, "en")
+	checkLayout := func(wide bool) {
+		t.Helper()
+		trend, trendOK := tester.Find(tr("usage_trend"))
+		cost, costOK := tester.Find(tr("usage_plot_composition"))
+		if !trendOK || !costOK || (cost.X > trend.X+400) != wide {
+			t.Fatalf("wide=%t: unexpected chart headers: trend=%+v cost=%+v", wide, trend, cost)
+		}
+	}
+	checkLayout(false)
+	r.metric.Set(plotTokensMetric)
+	ctrl.state.view.partial = true
+	r.publish()
+	tester.Resize(1280, 900)
+	frame()
+	checkLayout(true)
+	if !tester.HasText(tr("usage_partial_sources")) {
+		t.Fatal("missing partial source notice")
+	}
+	ctrl.state.view.partial = false
+	r.publish()
+	r.showTab(1)
+	frame()
+	for _, width := range []float32{780, 420, 1280} {
+		tester.Resize(width, 900)
+		frame()
+		if !tester.HasText(tr("usage_unpriced")) || !tester.HasText(tr("usage_detail_tokens")) {
+			t.Fatalf("request controls missing at width %v", width)
+		}
+	}
+	r.showTab(0)
+	frame()
+	checkLayout(true)
+	if r.metric.Peek() != plotTokensMetric || tester.HasText(tr("usage_partial_sources")) {
+		t.Fatal("returning to overview reset the metric or retained a stale notice")
+	}
+}
+
 func TestBreakdownFoldingAndProjectionReuse(t *testing.T) {
 	clock := time.Date(2026, 4, 15, 14, 0, 0, 0, time.UTC)
 	var node protocol.NodeID
