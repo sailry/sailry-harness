@@ -239,11 +239,13 @@ func (r *Runtime) renderPluginCard(view *ui.Context, card *pluginCardInstance) {
 					return
 				}
 			}
-			palette := theme.Of(view)
-			ui.Box().Style(sty.Width(sty.Fill), sty.MinWidth(0), sty.Padding(12), sty.Radius(palette.Radius), sty.Background(palette.Muted)).
-				Children(func() {
-					ui.Text(pluginLabel(card.summary.Fallback, view.Locale())).Style(sty.TextColor(palette.MutedForeground))
-				})
+			ui.Dynamic(func() {
+				palette := theme.Of(view)
+				ui.Box().Style(sty.Width(sty.Fill), sty.MinWidth(0), sty.Padding(12), sty.Radius(palette.Radius), sty.Background(palette.Muted)).
+					Children(func() {
+						ui.Text(pluginLabel(card.summary.Fallback, view.Locale())).Style(sty.TextColor(palette.MutedForeground))
+					})
+			})
 		})
 	})
 }

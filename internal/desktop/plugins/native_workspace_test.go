@@ -55,6 +55,54 @@ export default class Example extends View {
 	}
 }
 
+func TestActivityCardHoverSwap(t *testing.T) {
+	native := NewNativeBinding(t.Context())
+	defer native.close()
+	components, err := NativeComponents(native)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, mounted := runtimeFixture(t, `
+import {View} from 'gpui-kit';
+import {CardButton,HoverSwap,ClampedText} from 'sailry/ui';
+export default class Example extends View {
+  render(){
+    return CardButton.new('card',{label:'Activity'})
+      .child(HoverSwap.new('swap',{group:'card'})
+        .child(ClampedText.new('normal',{text:'Normal'}))
+        .child(ClampedText.new('hovered',{text:'Hovered'})));
+  }
+}`, RuntimeBindings{Components: components})
+	tester := ui.NewTester(func() {
+		c := ui.Current()
+		theme.Apply(c, "", theme.System)
+		if _, err := mounted.Render(c); err != nil {
+			t.Fatal(err)
+		}
+	}, 480, 320)
+	defer tester.Close()
+	tester.Frame()
+	for _, dark := range []bool{true, false} {
+		tester.SetDark(dark)
+		check := func(hovered bool) {
+			t.Helper()
+			if tester.HasExactText("Normal") != !hovered || tester.HasExactText("Hovered") != hovered {
+				t.Fatalf("activity card dark=%t hovered=%t: got %q", dark, hovered, tester.Texts())
+			}
+		}
+		check(false)
+		if err := tester.Hover("Activity"); err != nil {
+			t.Fatal(err)
+		}
+		check(true)
+		tester.MoveTo(ui.Point{X: -1, Y: -1})
+		check(false)
+	}
+	if reads := tester.Untracked(); len(reads) != 0 {
+		t.Fatalf("untracked hover swap reads: %v", reads)
+	}
+}
+
 func TestWorkspaceRemovedFromSnapshot(t *testing.T) {
 	native := NewNativeBinding(t.Context())
 	defer native.close()

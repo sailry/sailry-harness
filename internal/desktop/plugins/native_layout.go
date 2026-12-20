@@ -709,7 +709,13 @@ func (binding *NativeBinding) renderHoverSwap(view *ui.Context, element NativeEl
 	region.Children(func() {
 		show := func(index int) { renderErr = renderNativeChildren(view, element, element.Children[index:index+1]) }
 		if active != nil && len(element.Children) > 1 {
-			ui.Show(active, func() { show(1) }, func() { show(0) })
+			ui.Dynamic(func() {
+				if active() {
+					show(1)
+				} else {
+					show(0)
+				}
+			})
 		} else {
 			show(0)
 		}
