@@ -3,11 +3,14 @@ package picker
 import (
 	"slices"
 	"testing"
+	"time"
 
+	format "github.com/egoist/mygo/i18n"
 	st "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/kit"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
+	"github.com/sailry/sailry-harness/internal/desktop/uitest"
 )
 
 // bench is a picker in a window of its own, and the host it browses.
@@ -28,7 +31,7 @@ func newBench(t *testing.T, o Options) *bench {
 		b.ctx = c
 		theme.Apply(c, theme.BuiltinID, theme.Light)
 		kit.SetDemo(c, false)
-		b.palette = theme.Of(c)
+		ui.Effect(func() { b.palette = theme.Of(c) })
 		b.s.View(c)
 		kit.ToastHost(c)
 	}, 1280, 820, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
@@ -41,6 +44,28 @@ func newBench(t *testing.T, o Options) *bench {
 	b.tt.Frame()
 	b.settle()
 	return b
+}
+
+func TestModifiedHourCycle(t *testing.T) {
+	b := newBench(t, Options{Mode: Directory, Source: NewCatalog(false).Source(), Preview: true})
+	defer uitest.CheckSignals(t, b.tt)
+	list := b.s.list
+	at := CatalogNow.Add(-3 * time.Hour)
+	for _, cycle := range []int{12, 24} {
+		b.tt.SetRegion(format.Region{HourCycle: cycle})
+		b.settle()
+		clock := format.FormatDate("en", at, format.DateOptions{Skeleton: "jm", HourCycle: cycle})
+		short := en("directory_modified_today", "time", clock)
+		b.has(short)
+		if list == nil || b.s.list != list {
+			t.Fatal("hour cycle replaced the file list")
+		}
+		b.tt.MoveTo(b.text(short).Center())
+		b.settle()
+		b.has(format.FormatDate("en", at, format.DateOptions{Date: format.LongStyle, Time: format.MediumStyle, HourCycle: cycle}))
+		b.hover(0, 0)
+		b.settle()
+	}
 }
 
 // control is the topmost control of a role named name.

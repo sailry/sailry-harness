@@ -177,10 +177,12 @@ func (s *State) entries(c *ui.Context, b bindings, width func() float32) ui.Read
 						case "kind":
 							detail(kind(c, e))
 						case "modified":
-							short, full := s.modified(c, e)
-							if text := detail(short); full != "" {
-								kit.Tooltip(c, text, full)
-							}
+							ui.Dynamic(func() {
+								short, full := s.modified(c, e)
+								if text := detail(short); full != "" {
+									kit.Tooltip(c, text, full)
+								}
+							})
 						}
 					}).Sort(s.orderBy).RoundRows().Select(s.cursorKey).RowLabel(key).OnActivate(s.openEntry).CellMenu(func(m *ui.Menu, e Entry, _ int) { s.entryMenu(c, m, e) }).Style(st.Grow(1), st.Padding(0, 6)).Label(i18n.T(c, "files"))
 					if s.o.Mode.several() {
