@@ -69,7 +69,7 @@ func renderEditor(c *ui.Context, m *Controller) {
 	}
 	split := showModels && width >= 780
 	kit.Dialog(c, draft(&e.open, m.updateEditor), func(dialog ui.Element) {
-		dialog.Key("provider-editor").Style(style.Width(width)).Label(t(title))
+		dialog.Key("provider-editor").Style(style.Width(width)).Label(func() string { return t(title) })
 		if split {
 			dialog.Style(style.Height(min(h-48, 620)))
 		}
@@ -89,50 +89,52 @@ func renderEditor(c *ui.Context, m *Controller) {
 			}))
 		}
 
-		p := theme.Of(c)
-		header := func() {
-			ui.Column().Key("top").Style(style.Padding(10, 20, 12, 20), style.Shrink(0)).Children(func() {
-				kit.DialogHeaderRow(c, func() {
-					back()
-					ui.Text(t(title)).Style(style.FontSize(kit.DialogTitleFont), style.SingleLine(true), style.Ellipsis("…"), style.Grow(1), style.Shrink(1), style.MinWidth(0))
-					if e.step == stepBrand {
-						search := t("provider_picker_search")
-						ui.SearchField(brandQuery).Key("provider-search").Label(search).Placeholder(search).Style(style.Width(min(212, width*.43)))
-					}
-				}).Style(style.Padding(0, 32, 0, 0), style.Height(32))
-			})
-		}
-		if e.step != stepConfigure {
-			header()
-			ui.ScrollView().Key(e.step).Style(style.Width(style.Fill), style.MinHeight(0), style.Shrink(1), style.Padding(0, 20, 18, 20), style.Gap(8)).Children(func() {
-				if e.step == stepBrand {
-					ui.Dynamic(func() { brandQuery.Get(); brandPicker(c, m, e.owner, nil, nil) })
-				} else {
-					methodList(c, m)
-				}
-			})
-			return
-		}
-		form := func() { providerForm(c, m, e) }
-		if split {
-			ui.Row().Key("panes").Style(style.Reverse(true), style.Width(style.Fill), style.Grow(1), style.Shrink(1), style.MinHeight(0), style.Align(style.Stretch)).Children(func() {
-				ui.Column().Key("primary").Style(style.Basis(0), style.Grow(54), style.MinWidth(0)).Children(func() {
-					header()
-					ui.ScrollView().Key("fields").Style(style.Width(style.Fill), style.Grow(1), style.Shrink(1), style.MinHeight(0), style.Padding(4, 20, 20, 20)).Children(form)
+		ui.Dynamic(func() {
+			p := theme.Of(c)
+			header := func() {
+				ui.Column().Key("top").Style(style.Padding(10, 20, 12, 20), style.Shrink(0)).Children(func() {
+					kit.DialogHeaderRow(c, func() {
+						back()
+						ui.Text(t(title)).Style(style.FontSize(kit.DialogTitleFont), style.SingleLine(true), style.Ellipsis("…"), style.Grow(1), style.Shrink(1), style.MinWidth(0))
+						if e.step == stepBrand {
+							search := t("provider_picker_search")
+							ui.SearchField(brandQuery).Key("provider-search").Label(search).Placeholder(search).Style(style.Width(min(212, width*.43)))
+						}
+					}).Style(style.Padding(0, 32, 0, 0), style.Height(32))
 				})
-				ui.ScrollView().Key("secondary").Style(style.Basis(0), style.Grow(46), style.MinWidth(0), style.Margin(8, 0, 8, 8), style.Padding(14), style.Radius(p.RadiusLg), style.Background(p.Muted.Alpha(.35))).Children(func() { providerModels(c, m, e) })
-			})
-		} else {
-			header()
-			ui.ScrollView().Key("main").Style(style.Width(style.Fill), style.MinHeight(0), style.Shrink(1), style.Padding(4, 20, 20, 20), style.Gap(20)).Children(func() {
-				form()
-				if showModels {
-					providerModels(c, m, e)
-				}
-			})
-		}
-		ui.Box().Style(style.Width(style.Fill), style.Height(1), style.Shrink(0), style.Background(p.Separator()))
-		ui.Column().Key("actions").Style(style.Width(style.Fill), style.Shrink(0), style.Padding(0, 20, 12, 20)).Children(footer)
+			}
+			if e.step != stepConfigure {
+				header()
+				ui.ScrollView().Key(e.step).Style(style.Width(style.Fill), style.MinHeight(0), style.Shrink(1), style.Padding(0, 20, 18, 20), style.Gap(8)).Children(func() {
+					if e.step == stepBrand {
+						ui.Dynamic(func() { brandQuery.Get(); brandPicker(c, m, e.owner, m.ProviderBrands(), nil, nil) })
+					} else {
+						methodList(c, m)
+					}
+				})
+				return
+			}
+			form := func() { providerForm(c, m, e) }
+			if split {
+				ui.Row().Key("panes").Style(style.Reverse(true), style.Width(style.Fill), style.Grow(1), style.Shrink(1), style.MinHeight(0), style.Align(style.Stretch)).Children(func() {
+					ui.Column().Key("primary").Style(style.Basis(0), style.Grow(54), style.MinWidth(0)).Children(func() {
+						header()
+						ui.ScrollView().Key("fields").Style(style.Width(style.Fill), style.Grow(1), style.Shrink(1), style.MinHeight(0), style.Padding(4, 20, 20, 20)).Children(form)
+					})
+					ui.ScrollView().Key("secondary").Style(style.Basis(0), style.Grow(46), style.MinWidth(0), style.Margin(8, 0, 8, 8), style.Padding(14), style.Radius(p.RadiusLg), style.Background(p.Muted.Alpha(.35))).Children(func() { providerModels(c, m, e) })
+				})
+			} else {
+				header()
+				ui.ScrollView().Key("main").Style(style.Width(style.Fill), style.MinHeight(0), style.Shrink(1), style.Padding(4, 20, 20, 20), style.Gap(20)).Children(func() {
+					form()
+					if showModels {
+						providerModels(c, m, e)
+					}
+				})
+			}
+			ui.Box().Style(style.Width(style.Fill), style.Height(1), style.Shrink(0), style.Background(p.Separator()))
+			ui.Column().Key("actions").Style(style.Width(style.Fill), style.Shrink(0), style.Padding(0, 20, 12, 20)).Children(footer)
+		})
 	}, kit.DialogOptions{Bleed: true})
 }
 
@@ -184,7 +186,7 @@ func pickerMethods(b *preview.Brand, group string) []preview.Method {
 
 // brandPicker opens the selected brand's only method or asks which method
 // to use. The welcome guide wraps the selection with before and after.
-func brandPicker(c *ui.Context, m *Controller, node string, before, after func()) {
+func brandPicker(c *ui.Context, m *Controller, node string, brands []preview.Brand, before, after func()) {
 	p := theme.Of(c)
 	choiceButton := func(key, label, mark, group string, pick func()) {
 		choose := func() {
@@ -241,10 +243,10 @@ func brandPicker(c *ui.Context, m *Controller, node string, before, after func()
 	if before != nil {
 		picker.Style(style.Gap(22), style.Padding(10, 12, 28, 12))
 	}
-	window := c.Size().Get().Width
-	width := min(providerPickerWidth, window-48) - 2*kit.DialogInset
+	var width float32
 	query := ""
 	if before == nil {
+		width = min(providerPickerWidth, c.Size().Get().Width-48) - 2*kit.DialogInset
 		query = normalizeProviderQuery(m.provider.brandQuery)
 	}
 	shown := 0
@@ -289,8 +291,8 @@ func brandPicker(c *ui.Context, m *Controller, node string, before, after func()
 		}
 		for _, access := range groups {
 			var choices []choice
-			for i := range m.Brands {
-				b := &m.Brands[i]
+			for i := range brands {
+				b := &brands[i]
 				if node != "" && b.Node != node {
 					continue
 				}
@@ -770,7 +772,7 @@ func providerModel(c *ui.Context, m *Controller, e *providerEditor, i int) {
 		}, RemoveLabel: t("settings_delete"),
 		Content: func() {
 			e.lookupModelCapabilities(c, m, d)
-			modelForm(c, d, e.current().API)
+			ui.Dynamic(func() { modelForm(c, d, e.current().API) })
 		},
 	}.Render(c, [2]int{e.removed, i}, title)
 }

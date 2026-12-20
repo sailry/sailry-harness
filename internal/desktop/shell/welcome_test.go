@@ -29,6 +29,10 @@ func TestWelcomeGuide(t *testing.T) {
 		t.Fatal("an older file asks for the guide")
 	}
 	a, tt := newTester(t)
+	defer checkShellSignals(t, tt)
+	// A live Node delivers the provider catalog after the guide mounts.
+	brands := a.Settings.Brands
+	a.Settings.Brands = nil
 	seen := false
 	a.SetPrefs(Prefs{NavWidth: NavWidth, NavOpen: true, PanelWidth: PanelWidth, WelcomeSeen: &seen})
 	a.Notify()
@@ -38,9 +42,17 @@ func TestWelcomeGuide(t *testing.T) {
 	if !tt.HasText(i18n.In("en", "onboarding_title", "app", "Sailry")) {
 		t.Fatalf("no guide: %q", tt.Texts())
 	}
+	if _, ok := tt.AccessByRole(ui.RoleButton, "DeepSeek"); ok {
+		t.Fatal("guide offered a provider before the catalog arrived")
+	}
+	a.Settings.Brands = brands
+	a.Notify()
 	for range 3 {
 		tt.Advance(time.Second)
 		tt.Frame()
+	}
+	if button, ok := tt.AccessByRole(ui.RoleButton, "DeepSeek"); !ok || button.Offscreen || button.Bounds.H <= 0 {
+		t.Fatal("the open guide did not display the delivered provider catalog")
 	}
 	snapshot(t, tt, "welcome-guide")
 	// The guide ends with the picker: no diagnostics note and no Settings
@@ -73,6 +85,11 @@ func TestWelcomeGuide(t *testing.T) {
 	tt.Frame()
 	if !a.Welcome.Open {
 		t.Error("Back did not return to the guide")
+	}
+	tt.Advance(time.Second)
+	tt.Frame()
+	if _, ok := tt.AccessByRole(ui.RoleButton, "DeepSeek"); !ok {
+		t.Error("Back returned to a guide without provider choices")
 	}
 	if p := a.Prefs(); p.WelcomeSeen == nil || !*p.WelcomeSeen {
 		t.Error("the guide is not remembered as seen")

@@ -23,6 +23,12 @@ type UsageLine struct {
 	Progress     float64
 }
 
+// ProviderBrands subscribes a picker to catalogs delivered after it mounts.
+func (m *Model) ProviderBrands() []viewmodel.Brand {
+	m.observe()
+	return m.Brands
+}
+
 // ProviderDraft captures one editor revision. Key holds a new or changed API
 // key; an unchanged stored credential is retained by the Node.
 type ProviderDraft struct {

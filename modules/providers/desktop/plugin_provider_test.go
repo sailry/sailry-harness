@@ -75,6 +75,7 @@ func TestWelcomePluginAccountLogin(t *testing.T) {
 		})
 	}, 800, 680, 1, "", ui.TesterOptions{})
 	t.Cleanup(view.Close)
+	defer checkProviderSignals(t, view)
 	for _, tc := range []struct{ locale, label string }{
 		{"en", "Example"}, {"zh-CN", "Example CN"}, {"zh-TW", "Example TW"}, {"de", "Example"}, {"zh-CN", "Example CN"},
 	} {

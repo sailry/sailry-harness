@@ -20,7 +20,7 @@ func TestProviderEditor(t *testing.T) {
 		m.Brands = []preview.Brand{{ID: "cli", Name: "CLI", Methods: []preview.Method{{ID: "local", Auth: preview.AuthNone}}}}
 		tester := uitest.New(func(c *ui.Context) {
 			i18n.Bind(c, testCatalog)
-			brandPicker(c, m, "", nil, nil)
+			ui.Dynamic(func() { brandPicker(c, m, "", m.ProviderBrands(), nil, nil) })
 		}, 900, 900, 1, "en", ui.TesterOptions{})
 		t.Cleanup(tester.Close)
 		tester.Frame()

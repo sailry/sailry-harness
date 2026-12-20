@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"reflect"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
@@ -109,19 +110,29 @@ func (m *Controller) OpenProviderPreset(c *ui.Context, node, method, channel str
 // brand or login, then runs chosen, which shows Providers. back reopens
 // the guide from the editor's first Back.
 func (m *Controller) Picker(c *ui.Context, chosen, back func()) {
-	var node string
-	if m.Live && m.ProviderActions.Hosts != nil {
-		for _, host := range m.ProviderActions.Hosts() {
-			if host.Local {
-				node = host.Node
-				break
+	type catalog struct {
+		node   string
+		brands []preview.Brand
+	}
+	choices := ui.NewMemoFunc(func() catalog {
+		v := catalog{brands: m.ProviderBrands()}
+		if m.Live && m.ProviderActions.Hosts != nil {
+			for _, host := range m.ProviderActions.Hosts() {
+				if host.Local {
+					v.node = host.Node
+					break
+				}
 			}
 		}
-	}
-	brandPicker(c, m, node, func() { m.provider.addOn(m, node) }, func() {
-		m.ManagedNode = ""
-		m.provider.returnTo = back
-		chosen()
+		return v
+	}, func(a, b catalog) bool { return a.node == b.node && reflect.DeepEqual(a.brands, b.brands) })
+	ui.Dynamic(func() {
+		v := choices.Get()
+		brandPicker(c, m, v.node, v.brands, func() { m.provider.addOn(m, v.node) }, func() {
+			m.ManagedNode = ""
+			m.provider.returnTo = back
+			chosen()
+		})
 	})
 }
 

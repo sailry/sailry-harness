@@ -19,6 +19,20 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
 )
 
+func checkProviderSignals(t *testing.T, view *ui.Tester) {
+	t.Helper()
+	for kind, sites := range map[string][]string{
+		"untracked read": view.Untracked(),
+		"owned write":    view.OwnedWrites(),
+		"store write":    view.StoreWrites(),
+		"static effect":  view.StaticEffects(),
+	} {
+		if len(sites) > 0 {
+			t.Errorf("%s (%d), first at %s", kind, len(sites), sites[0])
+		}
+	}
+}
+
 func TestProviderFamilyFilterAndAddFlow(t *testing.T) {
 	const node = "fixture-node"
 	const compatible = "compatible"
@@ -88,6 +102,7 @@ func TestProviderFamilyFilterAndAddFlow(t *testing.T) {
 		ui.ToastViewportBase(func(ui.Element) {}, func(ui.ToastParts) {})
 	}, 1100, 900, 1, "zh-CN", ui.TesterOptions{Dark: true, Preferences: ui.Preferences{ReduceTransparency: true, ReduceMotion: os.Getenv("SAILRY_SNAPSHOTS") == ""}})
 	t.Cleanup(view.Close)
+	defer checkProviderSignals(t, view)
 	if os.Getenv("SAILRY_SNAPSHOTS") == "" {
 		view.SetScale(0.125)
 	}
@@ -307,6 +322,7 @@ func TestDeclaredPresetWarningPrecedesProviderForm(t *testing.T) {
 		settings.Page(c, m, nil, settings.Look{})
 	}, 1100, 900, 1, "en", ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true, ReduceMotion: true}})
 	t.Cleanup(view.Close)
+	defer checkProviderSignals(t, view)
 	view.Frame()
 	en := func(key string) string { return testCatalog.In("en", key) }
 	click := func(label string) {
