@@ -23,20 +23,26 @@ func (pr *Project) liveFileEditor(c *ui.Context, path string, own bool) {
 func (pr *Project) renderFileEditor(c *ui.Context, path string, own, stacked bool, allowWrite func() bool, save func()) {
 	// Loading, replacing or closing a file changes the mounted document. Edits,
 	// focus changes, background updates and toolbar resizing must not do so.
-	ui.DynamicOn(func() *fileItem {
+	active := ui.NewMemo(func() *fileItem {
 		pr.updates.read()
 		item := pr.Files.items[path]
 		if path == "" || item == nil || !item.dirty && (!item.loaded || item.documentState().unavailable) {
 			return nil
 		}
 		return item
-	}, func(item *fileItem) {
+	})
+	if own {
+		// Reconcile pending native input on attachment, before building the view.
+		ui.Watch(active.Get, func(item, _ *fileItem) {
+			if item != nil {
+				pr.syncDocument(path, item)
+			}
+		})
+	}
+	ui.DynamicOn(active.Get, func(item *fileItem) {
 		if item == nil {
 			empty(c, icons.File, "file_empty")
 			return
-		}
-		if own {
-			pr.syncDocument(path, item)
 		}
 		state := item.documentState()
 		writable := func() bool {

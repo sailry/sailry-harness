@@ -480,10 +480,13 @@ func TestSharedFileCardClose(t *testing.T) {
 func TestMarkdownEditorResizesWithoutEditing(t *testing.T) {
 	const path, draft = "notes.md", "# Notes\n\n1. **First**\n   - Nested list with `code`"
 	pr := editorFixture(path, draft)
+	visible := ui.NewSignal(true)
 	tt := ui.NewTester(func() {
 		c := ui.Current()
 		theme.Apply(c, "", theme.Dark)
-		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() { pr.liveFileEditor(c, path, true) })
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
+			ui.Show(visible.Get, func() { pr.liveFileEditor(c, path, true) })
+		})
 	}, 1280, 580)
 	tt.SetLocale("en")
 	for _, width := range []int{1280, 430, 330, 1280} {
@@ -501,6 +504,16 @@ func TestMarkdownEditorResizesWithoutEditing(t *testing.T) {
 		if got, dirty := pr.FileDraft(path); dirty || got != draft {
 			t.Fatalf("resizing changed draft: %q (dirty %v)", got, dirty)
 		}
+	}
+	visible.Set(false)
+	tt.Frame()
+	visible.Set(true)
+	tt.Frame()
+	if sites := tt.Untracked(); len(sites) != 0 {
+		t.Fatalf("untracked reads remounting Markdown: %v", sites)
+	}
+	if got, dirty := pr.FileDraft(path); dirty || got != draft {
+		t.Fatalf("remounting changed draft: %q (dirty %v)", got, dirty)
 	}
 }
 
