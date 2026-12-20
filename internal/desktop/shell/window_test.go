@@ -44,6 +44,28 @@ func TestWindowSessionSubscriptions(t *testing.T) {
 	}
 }
 
+func TestWindowRefreshKeepsModelPicker(t *testing.T) {
+	a := New(preview.Load())
+	tt := uitest.Fast(a.View, 1280, 820, "en")
+	defer tt.Close()
+	tt.Frame()
+	comp := a.DraftComposer(a.Sidebar.Selected)
+	comp.OpenModelList()
+	tt.Frame()
+	for range 4 {
+		a.Notify()
+		tt.Frame()
+		if !comp.ModelPickerOpen() {
+			t.Fatal("a same-session window notification closed the model picker")
+		}
+	}
+	tt.Key(0, ui.KeyEscape)
+	tt.Frame()
+	if comp.ModelPickerOpen() {
+		t.Fatal("Escape did not close the model picker")
+	}
+}
+
 func TestWindowRetainsRootAndMountedComposer(t *testing.T) {
 	a := New(preview.Load())
 	var mounts, syncs, presented int

@@ -124,6 +124,9 @@ func (a *App) View(c *ui.Context) {
 	// These signals belong to the root, not to an individual sync pass.
 	kit.SetPreferences(c, a.windowPreferences())
 	kit.SetDemo(c, a.DemoOn())
+	// Register with the window owner. A Watch disposes its previous apply
+	// before syncing the next snapshot, even for the same page and draft.
+	a.modelSelections.BeginFrame(c, string(a.Page), a.FocusedConversation(), a.ModelPickerHooks)
 	ui.Watch(share.Get, func(v, _ float32) { a.ListShare = v })
 	ui.Watch(diff.Get, func(v, _ bool) { a.DiffSplit = v })
 	ui.Watch(requests.Get, func(n, _ uint64) {

@@ -34,6 +34,7 @@ type ModelSelection struct {
 	epoch       func() uint64
 	generation  uint64
 	revision    uint64
+	mounts      int
 	result      ModelSelectionResult
 	done        bool
 	window      *ModelSelectionWindow
@@ -153,7 +154,7 @@ func TrackModelSelection(c *ui.Context, open *bool, r ModelSelectionRequest) *Mo
 			if r.Anchor != (ui.Rect{}) {
 				s.request.Anchor = r.Anchor
 			}
-			return s
+			return s.retain()
 		}
 		w.Cancel()
 	}
@@ -184,12 +185,20 @@ func TrackModelSelection(c *ui.Context, open *bool, r ModelSelectionRequest) *Mo
 			})
 		})
 	}
+	return s.retain()
+}
+
+// MyGo mounts a replacement branch before releasing the old one. A toolbar
+// refresh can therefore transfer a live ticket to a new anchor. Only disposal
+// of its last binding dismisses the picker; explicit cancellation is immediate.
+func (s *ModelSelection) retain() *ModelSelection {
+	s.mounts++
 	ui.OnCleanup(func() {
-		if w.current == s {
-			w.Cancel()
+		s.mounts--
+		if s.mounts == 0 && s.window.current == s {
+			s.window.Cancel()
 		}
 	})
-
 	return s
 }
 

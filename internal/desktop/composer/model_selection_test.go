@@ -123,6 +123,40 @@ func TestMountedPickerHonorsFilteredFeatures(t *testing.T) {
 	}
 }
 
+func TestComposerSelectionSurvivesToolbarRefresh(t *testing.T) {
+	var window kit.ModelSelectionWindow
+	var data kit.ModelSelectProps
+	state := New("a")
+	ctx := &Context{
+		Models:      []Model{{ID: "a", Name: "Alpha"}, {ID: "b", Name: "Beta"}},
+		ModelPicker: func(_ *ui.Context, props kit.ModelSelectProps) { data = props },
+	}
+	tt := uitest.Fast(func(c *ui.Context) {
+		window.BeginFrame(c, "conversation", "draft", nil)
+		View(c, state, ctx, profilePickerActions{})
+	}, 880, 560, "en")
+	defer tt.Close()
+	tt.Frame()
+	state.OpenModelPicker()
+	tt.Frame()
+	first := data.SelectionContext
+	if first == nil || first.Err() != nil {
+		t.Fatal("missing selection context")
+	}
+	for range 4 {
+		state.Refresh()
+		tt.Frame()
+		if first.Err() != nil || data.SelectionContext != first || !state.ModelPickerOpen() {
+			t.Fatal("toolbar refresh cancelled the active selection")
+		}
+	}
+	tt.Key(0, ui.KeyEscape)
+	tt.Frame()
+	if state.ModelPickerOpen() || first.Err() == nil {
+		t.Fatal("dismissal retained the selection")
+	}
+}
+
 func TestMountedModelPickerRejectsPreviousDraft(t *testing.T) {
 	var window kit.ModelSelectionWindow
 	var data kit.ModelSelectProps
