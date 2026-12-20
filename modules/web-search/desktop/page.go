@@ -58,8 +58,32 @@ func (st *pageState) CloseDialogs() {
 func render(c *ui.Context, s *settings.State) {
 	st := s.NativePageState(settings.Search, func() any { return &pageState{} }).(*pageState)
 	s.SearchPageState = st
-	ui.Dynamic(func() {
+	// Keep the sortable rows and open menus mounted across unrelated window
+	// updates. Drivers are edited in place, so retain a copy for comparison.
+	type driverView struct {
+		status, selected                                                  string
+		loaded, loading, connected, pending, retryable, fallback, editing bool
+		actions                                                           *settings.SearchActions
+		drivers                                                           []settings.SearchDriver
+		models                                                            []string
+	}
+	rows := ui.NewMemoFunc(func() driverView {
 		settings.Title(c, s)
+		m := &s.Search
+		v := driverView{status: m.Status, selected: m.DefaultDriver, loaded: m.Loaded, loading: m.Loading,
+			connected: m.Connected, pending: m.Pending, retryable: m.Retryable, fallback: m.Fallback,
+			editing: st.editorOpen, actions: s.SearchActions, drivers: slices.Clone(m.Drivers)}
+		for _, model := range m.ModelOptions {
+			v.models = append(v.models, model.ID, model.Name)
+		}
+		return v
+	}, func(a, b driverView) bool {
+		return a.status == b.status && a.selected == b.selected && a.loaded == b.loaded && a.loading == b.loading &&
+			a.connected == b.connected && a.pending == b.pending && a.retryable == b.retryable && a.fallback == b.fallback &&
+			a.editing == b.editing && a.actions == b.actions && slices.Equal(a.drivers, b.drivers) && slices.Equal(a.models, b.models)
+	})
+	ui.Dynamic(func() {
+		rows.Get()
 		renderDrivers(c, s, st)
 	})
 	ui.Dynamic(func() {

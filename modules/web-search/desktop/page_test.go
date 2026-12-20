@@ -46,6 +46,8 @@ func TestSearchDefaultAndRetryActions(t *testing.T) {
 	}
 	click(ui.RoleSwitch, en("search_fallback"))
 	click(ui.RoleMenuButton, en("search_default_driver"))
+	s.Refresh()
+	view.Frame()
 	click(ui.RoleMenuItem, en("search_driver_model"))
 	if fallback, ok := view.AccessByRole(ui.RoleSwitch, en("search_fallback")); !ok || !fallback.Disabled || s.Search.DefaultDriver != "model" {
 		t.Fatalf("choosing the model driver did not disable fallback: %+v", fallback)
