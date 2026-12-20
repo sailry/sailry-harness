@@ -28,10 +28,6 @@ func shortcuts(c *ui.Context, k *Keys) {
 	if k.changed == nil {
 		k.changed = ui.NewSignal(uint64(0))
 	}
-	if k.problem != "" {
-		kit.Toast(c, kit.Failed, i18n.T(c, k.problem))
-		k.problem = ""
-	}
 	page := ui.Column().Key("shortcuts").Focusable().FocusRing(false).OnKey(func(ev ui.KeyEvent) bool {
 		if !k.Recording() {
 			return false
@@ -44,7 +40,6 @@ func shortcuts(c *ui.Context, k *Keys) {
 		case ev.Repeat, ev.Key == ui.KeyUnknown:
 		default:
 			k.Take(Chord{ev.Mods, ev.Key})
-			k.refresh()
 		}
 		return true
 	})
@@ -53,8 +48,9 @@ func shortcuts(c *ui.Context, k *Keys) {
 			page.Focus()
 		}
 	})
-	ui.Effect(func() {
-		k.changed.Get()
+	// Both recorded keys and menu commands can queue feedback. Publish the
+	// toast from the watcher, including a refusal pending at mount.
+	ui.Watch(k.changed.Get, func(_, _ uint64) {
 		if k.problem != "" {
 			kit.Toast(c, kit.Failed, i18n.T(c, k.problem))
 			k.problem = ""

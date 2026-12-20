@@ -198,6 +198,9 @@ func TestShortcutRecorderFocus(t *testing.T) {
 	tt.Key(ui.Cmd, ui.KeyK)
 	tt.Key(0, ui.KeyBackspace)
 	tt.Key(0, ui.KeyDelete)
+	if sites := tt.OwnedWrites(); len(sites) != 0 {
+		t.Fatalf("shortcut feedback wrote signals during rendering: %v", sites)
+	}
 	if !k.Recording() || k.Chord(newConversation) != (Chord{ui.Cmd, ui.KeyN}) {
 		t.Fatalf("a refused key ended recording %v or changed the key: %+v", k.Recording(), k.Chord(newConversation))
 	}
