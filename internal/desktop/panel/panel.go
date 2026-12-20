@@ -641,12 +641,11 @@ func kbd(c *ui.Context, text string) {
 
 // toolbar is a column's 40 DIP bar under the strip.
 func toolbar(c *ui.Context, key string, children func()) {
-	p := theme.Of(c)
-	ui.Row().Key(key).Style(style.Height(barHeight), style.Shrink(0), style.Margin(0, 8), style.Gap(4), style.BorderWidth(0, 0, 1, 0), style.BorderColor(p.WorkspaceBorder())).Children(children)
+	ui.Row().Key(key).Style(style.Height(barHeight), style.Shrink(0), style.Margin(0, 8), style.Gap(4), style.BorderWidth(0, 0, 1, 0), style.BorderColor(func() style.Color { return theme.Of(c).WorkspaceBorder() })).Children(children)
 }
 
 func separator(c *ui.Context) {
-	ui.Box().Style(style.Width(1), style.Height(16), style.Margin(0, 4), style.Background(theme.Of(c).WorkspaceBorder()))
+	ui.Box().Style(style.Width(1), style.Height(16), style.Margin(0, 4), style.Background(func() style.Color { return theme.Of(c).WorkspaceBorder() }))
 }
 
 // diffStatus is a diff's footer: the path, the change's +N −M, and at the

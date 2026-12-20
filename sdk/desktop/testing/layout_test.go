@@ -9,6 +9,7 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/panel"
 	"github.com/sailry/sailry-harness/internal/desktop/preview"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
+	"github.com/sailry/sailry-harness/internal/desktop/uitest"
 )
 
 func TestWorkspaceLayoutPreferences(t *testing.T) {
@@ -47,6 +48,7 @@ func TestWorkspaceLayoutPreferences(t *testing.T) {
 	if split || share <= panel.ListShare || mounts != 1 {
 		t.Fatalf("after layout changes: split=%v share=%v mounts=%d", split, share, mounts)
 	}
+	uitest.CheckSignals(t, tt)
 	tt.Close()
 	choice.Set(true)
 	if split {
