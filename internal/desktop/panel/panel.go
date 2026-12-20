@@ -903,51 +903,52 @@ func diffHunkIndex(change preview.FileChange, native editor.DiffHunk) int {
 // history is the turns' checkpoints, newest first: what each turn changed
 // and Undo changes, which would restore the files.
 func (s *State) history(c *ui.Context) {
-	p := theme.Of(c)
 	if len(s.Data.Checkpoints) == 0 {
 		s.vacant(c, History, "panel_history_empty")
 		return
 	}
 	ui.ScrollView().Key("checkpoints").Style(style.Grow(1), style.Padding(12), style.Gap(8)).Children(func() {
 		ui.For(func() []preview.Checkpoint { s.updates.read(); return s.Data.Checkpoints }, func(cp preview.Checkpoint) string { return cp.ID }, func(cp preview.Checkpoint) {
-			kit.CardSurface(c, ui.Column().Key(cp.ID).Style(style.Padding(12), style.Gap(8), style.Radius(p.RadiusLg), style.BorderWidth(1), style.BorderColor(p.Border))).Children(func() {
-				ui.Row().Style(style.Gap(8)).Children(func() {
-					ui.Text(cp.Turn).Style(style.FontSize(kit.RowFont), style.SingleLine(true), style.Grow(1), style.Shrink(1))
-					ui.Text(func() string {
-						s.updates.read()
-						if s.Live {
-							return ago(c, cp.Time, c.Now())
+			ui.DynamicOn(func() *theme.Palette { return theme.Of(c) }, func(p *theme.Palette) {
+				kit.CardSurface(c, ui.Column().Key(cp.ID).Style(style.Padding(12), style.Gap(8), style.Radius(p.RadiusLg), style.BorderWidth(1), style.BorderColor(p.Border))).Children(func() {
+					ui.Row().Style(style.Gap(8)).Children(func() {
+						ui.Text(cp.Turn).Style(style.FontSize(kit.RowFont), style.SingleLine(true), style.Grow(1), style.Shrink(1))
+						ui.Text(func() string {
+							s.updates.read()
+							if s.Live {
+								return ago(c, cp.Time, c.Now())
+							}
+							return ago(c, cp.Time, preview.Now)
+						}).Style(style.FontSize(kit.CaptionFont), style.TextColor(p.MutedForeground))
+					})
+					ui.Column().Style(style.Gap(2)).Children(func() {
+						for _, f := range cp.Files {
+							ui.Text(f).Style(style.FontSize(kit.CaptionFont), style.Font("monospace"), style.SingleLine(true), style.TextColor(p.MutedForeground))
 						}
-						return ago(c, cp.Time, preview.Now)
-					}).Style(style.FontSize(kit.CaptionFont), style.TextColor(p.MutedForeground))
-				})
-				ui.Column().Style(style.Gap(2)).Children(func() {
-					for _, f := range cp.Files {
-						ui.Text(f).Style(style.FontSize(kit.CaptionFont), style.Font("monospace"), style.SingleLine(true), style.TextColor(p.MutedForeground))
-					}
-				})
-				ui.Row().Style(style.Gap(8)).Children(func() {
-					ui.Textf("+%d", cp.Added).Style(style.FontSize(kit.CaptionFont), style.TextColor(p.Success))
-					ui.Textf("−%d", cp.Removed).Style(style.FontSize(kit.CaptionFont), style.TextColor(p.Danger))
-					ui.Spacer()
-					undo := i18n.T(c, "turn_changes_undo_all")
-					kit.Ghost(c, undo, false).Style(style.Height(28), style.PaddingX(8), style.Gap(6), style.BorderWidth(1), style.BorderColor(p.Border)).Children(func() {
-						ui.Icon(icons.Restore).Style(style.FontSize(14))
-						ui.Text(undo).Style(style.FontSize(kit.RowFont))
-					}).OnClick(func() {
-						defer s.updates.notify()
-						if s.Actions != nil && s.Actions.Restore != nil {
-							actions := s.Actions
-							s.historyConfirm = confirm{open: true, title: undo, message: i18n.T(c, "workspace_restore_confirm"), target: cp.Turn, run: func(c *ui.Context) { actions.Restore(c, cp.ID) }}
-						} else if s.Actions == nil && s.Demo {
-							// The demo asks as the application does, then drops the
-							// checkpoint from its memory.
-							s.historyConfirm = confirm{open: true, title: undo, message: i18n.T(c, "workspace_restore_confirm"), target: cp.Turn, run: func(*ui.Context) {
-								s.Data.Checkpoints = slices.DeleteFunc(s.Data.Checkpoints, func(x preview.Checkpoint) bool { return x.ID == cp.ID })
-							}}
-						} else {
-							notice(c)
-						}
+					})
+					ui.Row().Style(style.Gap(8)).Children(func() {
+						ui.Textf("+%d", cp.Added).Style(style.FontSize(kit.CaptionFont), style.TextColor(p.Success))
+						ui.Textf("−%d", cp.Removed).Style(style.FontSize(kit.CaptionFont), style.TextColor(p.Danger))
+						ui.Spacer()
+						undo := i18n.T(c, "turn_changes_undo_all")
+						kit.Ghost(c, undo, false).Style(style.Height(28), style.PaddingX(8), style.Gap(6), style.BorderWidth(1), style.BorderColor(p.Border)).Children(func() {
+							ui.Icon(icons.Restore).Style(style.FontSize(14))
+							ui.Text(undo).Style(style.FontSize(kit.RowFont))
+						}).OnClick(func() {
+							defer s.updates.notify()
+							if s.Actions != nil && s.Actions.Restore != nil {
+								actions := s.Actions
+								s.historyConfirm = confirm{open: true, title: undo, message: i18n.T(c, "workspace_restore_confirm"), target: cp.Turn, run: func(c *ui.Context) { actions.Restore(c, cp.ID) }}
+							} else if s.Actions == nil && s.Demo {
+								// The demo asks as the application does, then drops the
+								// checkpoint from its memory.
+								s.historyConfirm = confirm{open: true, title: undo, message: i18n.T(c, "workspace_restore_confirm"), target: cp.Turn, run: func(*ui.Context) {
+									s.Data.Checkpoints = slices.DeleteFunc(s.Data.Checkpoints, func(x preview.Checkpoint) bool { return x.ID == cp.ID })
+								}}
+							} else {
+								notice(c)
+							}
+						})
 					})
 				})
 			})

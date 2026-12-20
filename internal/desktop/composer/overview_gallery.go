@@ -52,7 +52,8 @@ func galleryColumns(width float32) int {
 func (s *OverviewState) gallery(c *ui.Context, o *Overview, count int) int {
 	grid := ui.Box().Key("gallery").Style(style.Width(style.Fill), style.MinWidth(0))
 	limit := overviewRows
-	if s.galleryList().Get() {
+	list := s.galleryList().Get()
+	if list {
 		grid.Style(style.Columns(style.Repeat(1, style.Fr(1))), style.GapY(2))
 	} else {
 		// Returning from detail remounts the grid. Its first layout must
@@ -76,7 +77,7 @@ func (s *OverviewState) gallery(c *ui.Context, o *Overview, count int) int {
 	}
 	grid.Children(func() {
 		for _, a := range o.Output[:shown] {
-			s.galleryAsset(c, o, a)
+			s.galleryAsset(c, o, a, list)
 		}
 	})
 	return shown
@@ -94,7 +95,7 @@ func overviewGrid(c *ui.Context, grid ui.Element, width float32) int {
 	return galleryColumns(width)
 }
 
-func (s *OverviewState) galleryAsset(c *ui.Context, o *Overview, a OverviewAsset) {
+func (s *OverviewState) galleryAsset(c *ui.Context, o *Overview, a OverviewAsset, list bool) {
 	p := theme.Of(c)
 	b := ui.ButtonBase().Key("asset-"+a.ID).Label(a.Name).Style(style.Width(style.Fill), style.MinWidth(0), style.Radius(p.Radius), style.Cursor(style.CursorPointer))
 	b.OnClick(func() { s.openDetail(o, a, false) })
@@ -103,7 +104,7 @@ func (s *OverviewState) galleryAsset(c *ui.Context, o *Overview, a OverviewAsset
 	hover, focus := ui.NewSignal(false), ui.NewSignal(false)
 	b.OnHover(hover.Set).OnFocus(func(on bool) { focus.Set(on && b.FocusVisible()) })
 	active := func() bool { return hover.Get() || focus.Get() }
-	if s.galleryList().Get() {
+	if list {
 		b.Style(style.Align(style.Center), style.Gap(12), style.Padding(6, 7))
 		b.Style(style.When(active, style.Background(p.Hover)))
 	} else {
@@ -111,7 +112,7 @@ func (s *OverviewState) galleryAsset(c *ui.Context, o *Overview, a OverviewAsset
 	}
 	b.Children(func() {
 		tile := ui.Box().Key("picture").Style(style.AspectRatio(galleryAspect), style.Shrink(0), style.BorderWidth(1), style.BorderColor(p.Border))
-		if s.galleryList().Get() {
+		if list {
 			tile.Style(style.Width(55), style.Radius(5))
 		} else {
 			tile.Style(style.Width(style.Fill), style.Radius(p.Radius))
@@ -123,7 +124,7 @@ func (s *OverviewState) galleryAsset(c *ui.Context, o *Overview, a OverviewAsset
 			label = overviewFileName(a.Name)
 		}
 		caption := ui.Text(label).Style(style.FontSize(kit.RowFont), style.LineHeight(1.5), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0), style.TextColor(p.MutedForeground), style.When(active, style.TextColor(p.Foreground)))
-		if s.galleryList().Get() {
+		if list {
 			caption.Style(style.Grow(1), style.Shrink(1))
 		} else {
 			caption.Style(style.Width(style.Fill), style.TextAlign(style.Center))

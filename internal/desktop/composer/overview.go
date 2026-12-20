@@ -350,9 +350,7 @@ func OverviewPanel(c *ui.Context, s *OverviewState, o *Overview) {
 				}
 				ui.Column().Key("usage").Style(style.Width(style.Fill), style.Shrink(0), style.PaddingX(OverviewInset)).Children(func() {
 					footer := ui.Column().Key("footer").Style(style.Width(style.Fill), style.MinWidth(0), style.BorderWidth(1, 0, 0, 0), style.BorderColor(theme.Of(c).Separator()), style.Padding(12, 0, 22, 0))
-					if compactOverview(c) {
-						footer.Style(style.Padding(7, 0, 16, 0))
-					}
+					footer.Style(style.When(compactOverview(c), style.Padding(7, 0, 16, 0)))
 					footer.Children(func() { conversation.ContextMeterDisclosure(c, o.Usage, &s.usageOpen) })
 				})
 			})

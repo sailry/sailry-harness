@@ -53,6 +53,30 @@ func TestShellRefreshAndSidebarNotification(t *testing.T) {
 	}
 }
 
+func TestPinnedRowFollowsProjectRename(t *testing.T) {
+	pin := &viewmodel.Conversation{ID: "pin", Title: "Pinned session", Pinned: true}
+	pr := &viewmodel.Project{ID: "p", Name: "Old repo", Conversations: []*viewmodel.Conversation{pin}}
+	s := New(&viewmodel.Data{Projects: []*viewmodel.Project{pr}}, "")
+	tt := selectionTester(s)
+	defer tt.Close()
+	check := func() {
+		t.Helper()
+		row, ok := tt.AccessByRole(ui.RoleButton, pin.Title)
+		label, found := tt.Find(pr.Name)
+		if !ok || !found || !row.Bounds.Contains(label.Center()) {
+			t.Fatalf("pinned row %v missing project %q at %v: %q", row.Bounds, pr.Name, label, tt.Texts())
+		}
+	}
+	check()
+	pr.Name = "New repo"
+	s.Refresh()
+	tt.Frame()
+	check()
+	if tt.HasExactText("Old repo") {
+		t.Fatal("retained pin still shows the previous project name")
+	}
+}
+
 func TestSessionRenameSurvivesShellRefresh(t *testing.T) {
 	cv := &viewmodel.Conversation{ID: "a", Title: "Current title"}
 	s := New(&viewmodel.Data{Projects: []*viewmodel.Project{{ID: "p", Name: "Project", Conversations: []*viewmodel.Conversation{cv}}}}, "")

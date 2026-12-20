@@ -660,14 +660,17 @@ func (s *State) ask(c *ui.Context, q *Ask, actions Actions) {
 			// MyGo fills an unchecked box or radio with the theme's
 			// Background, the window's darkest color; on the panel they
 			// take the panel's surface instead.
-			t := *c.Theme()
-			t.Background = style.Transparent
+			surface := func() *ui.Theme {
+				t := *c.Theme()
+				t.Background = style.Transparent
+				return &t
+			}
 			switch q.Kind {
 			case AskPlan:
 			case AskLink:
 				ui.Text(q.URL).Style(style.FontSize(kit.RowFont), style.MaxLines(2), style.TextColor(p.MutedForeground)).Selectable()
 			case AskForm:
-				ui.Themed(&t).Style(style.Background(style.Transparent)).Children(func() {
+				ui.Themed(surface).Style(style.Background(style.Transparent)).Children(func() {
 					ui.Column().Key("fields").Style(style.Gap(16)).Children(func() {
 						for i := range q.Fields {
 							ui.Column().Key(i).Style(style.Gap(8)).Children(func() { field(c, q.Fields[i], &in.fields[i], locked) })
@@ -676,7 +679,7 @@ func (s *State) ask(c *ui.Context, q *Ask, actions Actions) {
 				})
 			default:
 				other := len(q.Options) // the index of Other
-				ui.Themed(&t).Style(style.Background(style.Transparent)).Children(func() {
+				ui.Themed(surface).Style(style.Background(style.Transparent)).Children(func() {
 					if q.Multi {
 						ui.Column().Style(style.Gap(12)).Children(func() {
 							for i, o := range q.Options {

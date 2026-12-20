@@ -284,7 +284,7 @@ const (
 // label 4 apart, at most 192 wide; caret adds a menu's caret. The packages'
 // context controls wear it too.
 func ContextButton(c *ui.Context, b ui.Element, icon *ui.SVG, label string, selected, caret bool) ui.Element {
-	return kit.GhostLook(c, b, selected).Label(label).Style(style.Height(24), style.PaddingX(8), style.Gap(4), style.Radius(12), style.MaxWidth(192), style.MinWidth(0), style.Shrink(1), style.TextColor(theme.Of(c).MutedForeground)).Children(func() {
+	return kit.GhostLook(c, b, selected).Label(label).Style(style.Height(24), style.PaddingX(8), style.Gap(4), style.Radius(12), style.MaxWidth(192), style.MinWidth(0), style.Shrink(1), style.TextColor(func() style.Color { return theme.Of(c).MutedForeground })).Children(func() {
 		ui.Icon(icon).Style(style.FontSize(14), style.Shrink(0))
 		kit.Level(c, ui.Text(label).Style(style.FontSize(kit.RowFont), style.SingleLine(true), style.Shrink(1), style.MinWidth(0)), 14, label)
 		if caret {
@@ -297,7 +297,7 @@ func ContextButton(c *ui.Context, b ui.Element, icon *ui.SVG, label string, sele
 // icon and label without its button, as an admitted session shows where it
 // runs.
 func ContextLabel(c *ui.Context, icon *ui.SVG, label string) ui.Element {
-	return ui.Row().Style(style.Height(24), style.PaddingX(8), style.Gap(4), style.MaxWidth(192), style.MinWidth(0), style.Shrink(1), style.Align(style.Center), style.TextColor(theme.Of(c).MutedForeground)).Children(func() {
+	return ui.Row().Style(style.Height(24), style.PaddingX(8), style.Gap(4), style.MaxWidth(192), style.MinWidth(0), style.Shrink(1), style.Align(style.Center), style.TextColor(func() style.Color { return theme.Of(c).MutedForeground })).Children(func() {
 		ui.Icon(icon).Style(style.FontSize(14), style.Shrink(0))
 		kit.Level(c, ui.Text(label).Style(style.FontSize(kit.RowFont), style.SingleLine(true), style.Shrink(1), style.MinWidth(0)), 14, label)
 	})

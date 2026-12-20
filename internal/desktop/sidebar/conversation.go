@@ -157,9 +157,13 @@ func (s *State) conversationButton(c *ui.Context, cv *preview.Conversation, kind
 			}
 		}, func() {
 			if kind == rowPinned && !twoLine {
-				if pr := s.Data.ProjectHolding(cv); pr != nil {
-					ui.Text(pr.Name).Style(st.FontSize(kit.RowFont), st.SingleLine(true), st.MaxWidth(80), st.TextColor(muted))
-				}
+				ui.Text(func() string {
+					s.revision.Get()
+					if pr := s.Data.ProjectHolding(cv); pr != nil {
+						return pr.Name
+					}
+					return ""
+				}).Style(st.FontSize(kit.RowFont), st.SingleLine(true), st.MaxWidth(80), st.TextColor(muted))
 			}
 			if cv.Offline {
 				ui.Icon(icons.Network).Label(i18n.T(c, "resource_offline")).Style(st.FontSize(14), st.Shrink(0), st.TextColor(muted))

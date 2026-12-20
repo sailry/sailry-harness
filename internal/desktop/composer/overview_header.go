@@ -13,9 +13,9 @@ import (
 // OverviewInset aligns the header, group rules and fixed footer in both panels.
 const OverviewInset = 21
 
-func compactOverview(c *ui.Context) bool {
-	height := c.Size().Get().Height
-	return height < 930
+func compactOverview(c *ui.Context) func() bool {
+	size := c.Size()
+	return func() bool { return size.Get().Height < 930 }
 }
 
 // OverviewSection keeps host and contributed sections on the same grid.
@@ -33,15 +33,9 @@ func overviewSection(c *ui.Context, group kit.SidebarGroup, extra bool, badge fu
 	box := ui.Column().Key(group.Key).Style(style.Width(style.Fill), style.MinWidth(0), style.Gap(9))
 	compact := compactOverview(c)
 	if extra {
-		box.Style(style.PaddingY(7))
-		if compact {
-			box.Style(style.PaddingY(5))
-		}
+		box.Style(style.PaddingY(7), style.When(compact, style.PaddingY(5)))
 	} else {
-		box.Style(style.BorderWidth(1, 0, 0, 0), style.BorderColor(pal.Separator()), style.Padding(17, 0, 19, 0))
-		if compact {
-			box.Style(style.Padding(13, 0, 14, 0))
-		}
+		box.Style(style.BorderWidth(1, 0, 0, 0), style.BorderColor(pal.Separator()), style.Padding(17, 0, 19, 0), style.When(compact, style.Padding(13, 0, 14, 0)))
 	}
 	open := group.Open
 	if open == nil {
@@ -96,9 +90,7 @@ const (
 func OverviewHeader(c *ui.Context, title, description string, kind OverviewKind, avatar, meta, actions func()) {
 	pal := theme.Of(c)
 	header := ui.Column().Key("identity").Style(style.Width(style.Fill), style.MinWidth(0), style.Padding(23, 0, 21, 0), style.Gap(17))
-	if compactOverview(c) {
-		header.Style(style.PaddingY(17), style.Gap(12))
-	}
+	header.Style(style.When(compactOverview(c), style.PaddingY(17), style.Gap(12)))
 	header.Children(func() {
 		ui.Row().Key("title").Style(style.Width(style.Fill), style.MinWidth(0), style.Gap(14), style.Align(style.Center)).Children(func() {
 			if avatar != nil {
