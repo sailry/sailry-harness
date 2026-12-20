@@ -226,15 +226,15 @@ func TestProjectMenu(t *testing.T) {
 			tt.SetScale(interactionScale)
 		}
 		if snapshots {
+			fixture := installTestTheme(t)
 			for _, mode := range []string{"dark", "light"} {
 				for _, backdrop := range []bool{false, true} {
-					b := New(preview.Load())
+					b := NewWithAssembly(preview.Load(), TestHarnessAssembly())
 					b.Settings.Model.DemoMode = true
 					b.Mode = map[string]theme.Mode{"dark": theme.Dark, "light": theme.Light}[mode]
 					options, file := opaque, "project-page-"+mode
 					if backdrop {
-						packages := theme.Packages()
-						b.Theme = packages[len(packages)-1].ID
+						b.Theme = fixture.ID
 						options, file = ui.TesterOptions{}, "project-page-backdrop-"+mode
 					}
 					bt := uitest.New(b.View, 1280, 820, 1, "zh-CN", options)
@@ -243,9 +243,18 @@ func TestProjectMenu(t *testing.T) {
 					bt.SetScale(2)
 					bt.Frame()
 					settle(bt)
-					b.Sidebar.OpenOverview(nil, b.Data.Projects[0])
+					project := b.Data.Projects[0]
+					b.Sidebar.OpenOverview(nil, project)
 					b.Notify()
 					settle(bt)
+					// The sidebar repeats the titles even without a project renderer.
+					visible := slices.ContainsFunc(bt.AccessAll(), func(row ui.AccessInfo) bool {
+						return row.Role == ui.RoleButton && !row.Offscreen && !row.Disabled &&
+							row.Bounds.X > RailWidth+b.NavWidth && row.Bounds.H >= 56 && row.Name == project.Conversations[0].Title
+					})
+					if b.Page != ProjectPage || b.overviewProject() != project || !visible {
+						t.Fatalf("%s: expected a visible project record, got %q", file, bt.Texts())
+					}
 					snapshot(t, bt, file)
 				}
 			}
