@@ -29,9 +29,9 @@ func ModalList(c *ui.Context, key any, heading, count, empty string, n int, rows
 	ui.Column().Key(key).Style(style.Gap(8), style.Width(style.Fill)).Children(func() {
 		if heading != "" || action != nil {
 			ui.Row().Key("heading").Style(style.Gap(8), style.MinHeight(24), style.Align(style.Center)).Children(func() {
-				ui.Text(heading).Style(style.FontSize(c.Theme().FontSize), style.Shrink(1), style.MinWidth(0), style.SingleLine(true), style.TextColor(p.PopoverForeground))
+				ui.Text(heading).Style(style.FontSize(kit.RowFont), style.Shrink(1), style.MinWidth(0), style.SingleLine(true), style.TextColor(p.PopoverForeground))
 				if count != "" {
-					ui.Text(count).Style(style.FontSize(c.Theme().FontSize), style.Shrink(0), style.TextColor(p.MutedForeground))
+					ui.Text(count).Style(style.FontSize(kit.RowFont), style.Shrink(0), style.TextColor(p.MutedForeground))
 				}
 				ui.Spacer()
 				if action != nil {
@@ -117,7 +117,7 @@ func (r ListRow) Render(c *ui.Context, key any, title string) {
 			}
 			kit.Meta(c, label).Key("label").Style(style.Grow(1))
 			if r.Meta != "" {
-				ui.Text(r.Meta).Style(style.FontSize(c.Theme().FontSize), style.SingleLine(true), style.Ellipsis("…"), style.MaxWidth(style.Percent(40)), style.Shrink(0), style.TextColor(p.MutedForeground))
+				ui.Text(r.Meta).Style(style.FontSize(kit.RowFont), style.SingleLine(true), style.Ellipsis("…"), style.MaxWidth(style.Percent(40)), style.Shrink(0), style.TextColor(p.MutedForeground))
 			}
 			if r.Trailing != nil {
 				ui.Row().Key("trailing").Style(style.Shrink(0), style.Gap(4)).Children(r.Trailing)
@@ -215,7 +215,7 @@ func AuthorizationDialog(c *ui.Context, key any, a *Authorization, tile func(), 
 		}
 	})
 	kit.Dialog(c, shown, func(panel ui.Element) {
-		panel.Key(key).Style(style.Width(min(400, width(c)-48))).Label(a.Title)
+		panel.Key(key).Style(style.Width(func() float32 { return DialogWidth(c, 400) })).Label(a.Title)
 		ui.Column().Key("authorization").Style(style.Align(style.Center), style.Padding(12, 8, 4, 8)).Children(func() {
 			ui.Row().Style(style.Size(48, 48), style.Align(style.Center), style.Justify(style.Center)).Children(tile)
 			ui.Text(a.Title).Style(style.FontSize(kit.DialogTitleFont), style.SingleLine(true), style.Margin(14, 0, 0, 0))

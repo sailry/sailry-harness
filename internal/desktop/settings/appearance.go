@@ -323,16 +323,18 @@ func details(c *ui.Context, d *themeDetails, look Look) {
 	p := theme.Of(c)
 	pkg := d.pkg
 	title := name(c, pkg)
-	w := min(width(c)-48, 640)
+	w := func() float32 { return DialogWidth(c, 640) }
 	kit.Dialog(c, bind(&d.open, d.refresh), func(panel ui.Element) {
 		panel.Key("theme-details").Style(style.Width(w)).Label(title)
 		kit.DialogHeader(c, title)
 		kit.DialogBody(c).Key("body").Style(style.Shrink(1), style.MinHeight(0), style.Gap(16)).Children(func() {
-			cols := 2
-			if w < 520 {
-				cols = 1
+			columns := func() style.TrackList {
+				if w() < 520 {
+					return style.Repeat(1, style.Fr(1))
+				}
+				return style.Repeat(2, style.Fr(1))
 			}
-			ui.Box().Key("previews").Style(style.Columns(style.Repeat(cols, style.Fr(1))), style.Gap(12), style.Width(style.Fill)).Children(func() {
+			ui.Box().Key("previews").Style(style.Columns(columns), style.Gap(12), style.Width(style.Fill)).Children(func() {
 				for _, dark := range []bool{false, true} {
 					label := i18n.T(c, map[bool]string{false: "appearance_light", true: "appearance_dark"}[dark])
 					ui.Column().Key(dark).Style(style.MinWidth(0), style.Radius(p.RadiusLg), style.BorderWidth(1), style.BorderColor(p.Border), style.Overflow(style.Clip)).Children(func() {
@@ -348,7 +350,7 @@ func details(c *ui.Context, d *themeDetails, look Look) {
 				kit.Card(c, func() {
 					info := func(key, label, value string) {
 						kit.Row(c, key, label, "", func() {
-							ui.Text(value).Style(style.FontSize(kit.RowFont)).Selectable().Style(style.TextAlign(style.End), style.MaxWidth((w-88)*0.55), style.TextColor(p.MutedForeground))
+							ui.Text(value).Style(style.FontSize(kit.RowFont)).Selectable().Style(style.TextAlign(style.End), style.MaxWidth(func() float32 { return max(0, w()-88) * 0.55 }), style.TextColor(p.MutedForeground))
 						})
 					}
 					info("author", i18n.T(c, "appearance_author"), pkg.License.Author)
@@ -446,10 +448,11 @@ func colorSchemes(c *ui.Context, look Look) {
 		grid := ui.Box().Key("scheme-grid").Style(style.Gap(gap), style.Width(style.Fill))
 		// The sidebar and zoom can leave only a fraction of the window for settings.
 		size := grid.Size()
-		selectedID := ui.NewSignal(*look.ColorScheme)
+		initial := *look.ColorScheme
 		if look.Theme != nil && *look.Theme != "" {
-			selectedID.Set("")
+			initial = ""
 		}
+		selectedID := ui.NewSignal(initial)
 		grid.Style(style.Columns(func() style.TrackList {
 			w := size.Get().Width
 			cols := max(1, min(4, int((w+gap)/(minWidth+gap))))
@@ -462,16 +465,16 @@ func colorSchemes(c *ui.Context, look Look) {
 				selected := func() bool { return selectedID.Get() == scheme.ID }
 				tile := ui.ButtonBase().Key("scheme-" + scheme.ID).Label(label).AccessSelected(selected)
 				fill := p.Surface.Over(p.Background)
-				hover := ui.NewSignal(false)
-				tile.OnHover(hover.Set).Style(style.Width(style.Fill), style.MinWidth(0), style.Cursor(style.CursorPointer), style.Radius(p.RadiusLg), style.Overflow(style.Clip), style.Background(fill), style.Hover(style.Background(p.Hover.Over(fill))))
+				ui.Watch(selected, func(_, _ bool) { tile.Repaint() })
+				tile.Style(style.Width(style.Fill), style.MinWidth(0), style.Cursor(style.CursorPointer), style.Radius(p.RadiusLg), style.Overflow(style.Clip), style.Background(fill), style.Hover(style.Background(p.Hover.Over(fill))))
 				// Paint the selection ring inside the tile to avoid changing its geometry.
 				tile.DrawOver(func(pt *ui.Painter, r ui.Rect) {
 					edge, weight := p.Foreground.Alpha(.075), float32(1)
-					if selected() {
+					if selectedID.Peek() == scheme.ID {
 						edge, weight = p.Primary, 2
 					} else if tile.FocusVisible() {
 						edge, weight = p.Ring, 2
-					} else if hover.Get() {
+					} else if pt.Hovered() {
 						edge = p.Foreground.Alpha(.18)
 					}
 					pt.Border(r, edge, weight, p.RadiusLg)

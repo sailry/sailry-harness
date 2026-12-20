@@ -486,7 +486,7 @@ func archivesDialog(c *ui.Context, m *Model) {
 	locked := m.BackupActions != nil && (m.BackupActions.ArchiveUnavailable || m.BackupActions.ArchiveBusy)
 	title := t("backup_archived_sessions")
 	kit.Dialog(c, bind(&d.archives, m.Refresh), func(panel ui.Element) {
-		panel.Key("archives").Style(style.Width(min(560, width(c)-48))).Label(title)
+		panel.Key("archives").Style(style.Width(func() float32 { return DialogWidth(c, 560) })).Label(title)
 		kit.DialogHeader(c, title)
 		if len(m.Archived) == 0 {
 			d.archiveSelection.Reset()
@@ -530,7 +530,11 @@ func archiveRow(c *ui.Context, m *Model, a viewmodel.Archived, order []string, l
 	})
 	row.ContextMenu(func(menu *ui.Menu) {
 		targets := selection.Context(a.ID, order)
-		m.backups.selected.Set(m.backups.selected.Peek() + 1)
+		c.Post(func() {
+			if row.Valid() {
+				m.backups.selected.Notify()
+			}
+		})
 		menu.Item(unarchiveLabel).Disabled(locked).OnClick(func() { m.unarchiveSelection(c, targets); m.Refresh() })
 		menu.Item(deleteLabel).Danger().Disabled(locked).OnClick(func() { m.prepareArchiveDeletion(c, a, targets); m.Refresh() })
 	})

@@ -68,8 +68,10 @@ func (r *Runtime) skillSelectionDialog(c *ui.Context) {
 			empty := ui.NewSignal(false)
 			pending := ui.NewSignal(s.Pending)
 			count := ui.NewSignal(0)
-			ui.Effect(func() {
-				r.App.Observe()
+			ui.WatchFunc(current, func(active, _ *settings.SkillSelection) {
+				if active != s {
+					return
+				}
 				query.Set(s.Query)
 				pending.Set(s.Pending)
 				visible, state := matchingSkills(s)
@@ -82,7 +84,7 @@ func (r *Runtime) skillSelectionDialog(c *ui.Context) {
 					}
 				}
 				count.Set(n)
-			})
+			}, nil)
 			ui.Row().Key("filter").Style(style.Width(style.Fill), style.Gap(16), style.Align(style.Center)).Children(func() {
 				label := i18n.T(c, "search")
 				ui.TextInput(query).Key("search").Label(label).Placeholder(label).Style(style.Grow(1), style.Shrink(1), style.MinWidth(0)).OnChange(func() {
@@ -104,7 +106,7 @@ func (r *Runtime) skillSelectionDialog(c *ui.Context) {
 				ui.DynamicOn(query.Get, func(string) {
 					visible, _ := matchingSkills(s)
 					if len(visible) == 0 {
-						ui.Text(i18n.T(c, "skills_no_matches")).Style(style.FontSize(kit.RowFont), style.TextColor(theme.Of(c).MutedForeground))
+						ui.Text(i18n.T(c, "skills_no_matches")).Style(style.FontSize(kit.RowFont), style.TextColor(func() style.Color { return theme.Of(c).MutedForeground }))
 					}
 					for _, i := range visible {
 						r.skillChoice(c, i, &s.Candidates[i], pending)
@@ -112,7 +114,7 @@ func (r *Runtime) skillSelectionDialog(c *ui.Context) {
 				})
 			})
 			kit.DialogFooter(c, func() {
-				ui.Text(i18n.T(c, "model_library_selected")).Style(style.FontSize(kit.RowFont), style.TextColor(theme.Of(c).MutedForeground))
+				ui.Text(i18n.T(c, "model_library_selected")).Style(style.FontSize(kit.RowFont), style.TextColor(func() style.Color { return theme.Of(c).MutedForeground }))
 				ui.DynamicOn(count.Get, func(n int) { kit.Tag(c, strconv.Itoa(n)) })
 				ui.Spacer()
 				kit.Secondary(c, i18n.T(c, "settings_cancel")).Key("cancel").Disabled(pending.Get).OnClick(func() { open.Set(false) })
@@ -139,21 +141,17 @@ func (r *Runtime) skillSelectionDialog(c *ui.Context) {
 }
 
 func (r *Runtime) skillChoice(c *ui.Context, i int, candidate *settings.SkillCandidate, pending *ui.Signal[bool]) {
-	p := theme.Of(c)
 	selected := ui.NewSignal(candidate.Selected)
 	expanded := ui.NewSignal(candidate.Expanded)
-	ui.Effect(func() {
-		r.App.Observe()
-		selected.Set(candidate.Selected)
-		expanded.Set(candidate.Expanded)
-	})
+	ui.Watch(func() bool { r.App.Observe(); return candidate.Selected }, func(v, _ bool) { selected.Set(v) })
+	ui.Watch(func() bool { r.App.Observe(); return candidate.Expanded }, func(v, _ bool) { expanded.Set(v) })
 	ui.Column().Key(i).Style(style.Width(style.Fill), style.Padding(4, 0)).Children(func() {
 		ui.Row().Key("row").Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(8)).Children(func() {
 			ui.Checkbox(selected, "").Key("selected").Label(candidate.Name).Disabled(pending.Get).Style(style.Shrink(0)).OnChange(func() {
 				candidate.Selected = selected.Peek()
 				r.App.Notify()
 			})
-			name := ui.Text(candidate.Name).Style(style.FontSize(kit.RowFont), style.TextColor(p.PopoverForeground), style.SingleLine(true), style.Ellipsis("…"), style.Grow(1), style.Shrink(1), style.MinWidth(0)).OnClick(func() {
+			name := ui.Text(candidate.Name).Style(style.FontSize(kit.RowFont), style.TextColor(func() style.Color { return theme.Of(c).PopoverForeground }), style.SingleLine(true), style.Ellipsis("…"), style.Grow(1), style.Shrink(1), style.MinWidth(0)).OnClick(func() {
 				if !pending.Peek() {
 					candidate.Selected = !candidate.Selected
 					r.App.Notify()
@@ -174,7 +172,7 @@ func (r *Runtime) skillChoice(c *ui.Context, i int, candidate *settings.SkillCan
 			}
 		})
 		ui.Show(expanded.Get, func() {
-			ui.Text(candidate.Description).Style(style.FontSize(kit.RowFont), style.LineHeight(1.45), style.TextColor(p.MutedForeground), style.Width(style.Fill), style.Padding(2, 32, 8, 24))
+			ui.Text(candidate.Description).Style(style.FontSize(kit.RowFont), style.LineHeight(1.45), style.TextColor(func() style.Color { return theme.Of(c).MutedForeground }), style.Width(style.Fill), style.Padding(2, 32, 8, 24))
 		})
 	})
 }

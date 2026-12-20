@@ -140,4 +140,7 @@ func TestSkillSelectionDialog(t *testing.T) {
 	if selection.Pending || selection.Open || tt.HasText(slug) {
 		t.Fatalf("successful retry did not dismiss the selection: %q", tt.Texts())
 	}
+	if writes := tt.OwnedWrites(); len(writes) != 0 {
+		t.Fatalf("skill selection wrote signals while rendering: %v", writes)
+	}
 }

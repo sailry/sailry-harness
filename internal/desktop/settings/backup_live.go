@@ -123,7 +123,7 @@ func recordsDialog(c *ui.Context, m *Model) {
 	t := func(k string) string { return i18n.T(c, k) }
 	title := t("backup_restore_storage")
 	kit.Dialog(c, bind(&d.records), func(panel ui.Element) {
-		panel.Key("records").Style(style.Width(min(640, width(c)-48))).Label(title)
+		panel.Key("records").Style(style.Width(func() float32 { return DialogWidth(c, 640) })).Label(title)
 		kit.DialogHeader(c, title)
 		switch {
 		case len(a.Records) != 0:
@@ -167,7 +167,7 @@ func restoreDialog(c *ui.Context, m *Model) {
 	title := t("backup_restore")
 	x := &d.restore
 	kit.Dialog(c, bind(&d.restoring, m.Refresh), func(panel ui.Element) {
-		panel.Key("restore").Style(style.Width(min(560, width(c)-48))).Label(title)
+		panel.Key("restore").Style(style.Width(func() float32 { return DialogWidth(c, 560) })).Label(title)
 		kit.DialogHeader(c, title)
 		ui.Column().Key("body").Style(style.Gap(16)).Children(func() {
 			if a.Host != "" {

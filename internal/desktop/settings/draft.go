@@ -28,7 +28,7 @@ func DraftDialog(c *ui.Context, key any, open *bool, title string, fields []Draf
 	t := i18n.T(c, title)
 	shown := bind(open)
 	kit.Dialog(c, shown, func(panel ui.Element) {
-		panel.Key(key).Style(style.Width(min(560, width(c)-48))).Label(t)
+		panel.Key(key).Style(style.Width(func() float32 { return DialogWidth(c, 560) })).Label(t)
 		kit.DialogHeader(c, t)
 		kit.DialogBody(c).Key("body").Style(style.Grow(1), style.Shrink(1), style.Gap(16)).Children(func() {
 			for _, f := range fields {

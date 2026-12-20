@@ -3,6 +3,7 @@ package settings
 import (
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -11,6 +12,23 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
 	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
 )
+
+func TestBackupArchiveDialogTracksWindowWidth(t *testing.T) {
+	m := &Model{Archived: []viewmodel.Archived{{ID: "first", Title: "First archive"}}}
+	w := backupArchiveTester(m, nil)
+	t.Cleanup(w.Close)
+	w.Resize(420, 760)
+	w.Frame()
+	clickArchiveControl(t, w, i18n.In("en", "backup_manage"), 0)
+	for _, width := range []float32{420, 900, 500} {
+		w.Resize(width, 760)
+		w.Advance(time.Second)
+		dialog, ok := w.AccessByRole(ui.RoleDialog, i18n.In("en", "backup_archived_sessions"))
+		if !ok || dialog.Bounds.W != min(width-48, 560) || !w.HasText("First archive") {
+			t.Fatalf("window %v: dialog %+v, text %q", width, dialog, w.Texts())
+		}
+	}
+}
 
 func TestBackupArchiveGuardKeepsManagementAvailable(t *testing.T) {
 	calls := 0

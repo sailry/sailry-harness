@@ -141,7 +141,7 @@ func configurationDialog(c *ui.Context, m *Model) {
 	}
 	busy := m.Busy[BusyBackup+"configuration-import"]
 	kit.Dialog(c, bind(&d.open, m.Refresh), func(panel ui.Element) {
-		panel.Key("configuration").Style(style.Width(min(600, width(c)-48))).Label(title)
+		panel.Key("configuration").Style(style.Width(func() float32 { return DialogWidth(c, 600) })).Label(title)
 		kit.DialogHeader(c, title)
 		if len(d.items) == 0 {
 			kit.Result(c, kit.ResultProps{Icon: icons.Inbox, Title: t("configuration_empty"), Card: true})

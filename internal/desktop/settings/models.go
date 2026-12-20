@@ -255,7 +255,7 @@ func modelDetails(c *ui.Context, m *Model) {
 		status := map[preview.ModelStatus]string{preview.ModelMissing: "knowledge_missing",
 			preview.ModelDownloading: "knowledge_downloading", preview.ModelInstalled: "knowledge_installed"}[x.Status]
 		kit.Dialog(c, bind(&open, func() { m.info = nil; m.Refresh() }), func(panel ui.Element) {
-			panel.Key("model-details").Style(style.Width(min(480, width(c)-48))).Label(t("knowledge_model_details"))
+			panel.Key("model-details").Style(style.Width(func() float32 { return DialogWidth(c, 480) })).Label(t("knowledge_model_details"))
 			kit.DialogHeader(c, d.name)
 			var rows [][2]string
 			for _, row := range [][2]string{{t("local_models_status"), t(status)}, {t("model_library_source"), x.Repo},
