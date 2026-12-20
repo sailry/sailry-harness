@@ -5,6 +5,7 @@ import (
 
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+	"github.com/sailry/sailry-harness/internal/desktop/theme"
 	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
 )
 
@@ -38,6 +39,89 @@ func TestRefreshUpdatesOnlyChangedTabChrome(t *testing.T) {
 	tt.Frame()
 	if field, ok := tt.AccessNamed("Draft"); !ok || field.Value != "keep this" || !tt.Focused("Draft") || body != 1 || header != 1 || !tt.HasText(title) || tt.HasText("Before") {
 		t.Fatalf("refresh: mounts=%d/%d, field=%+v, texts=%q", body, header, field, tt.Texts())
+	}
+}
+
+func TestStripSkipsEquivalentModuleRegistrations(t *testing.T) {
+	s := New(&viewmodel.Workspace{})
+	tab := Tab{Kind: "module:sample", ID: "42"}
+	module := ModuleTab{Title: "Sample"}
+	s.OpenModuleTab(tab, module)
+	tt := ui.NewTester(func() {
+		ui.Row().Style(style.Height(barHeight)).Children(func() { Strip(ui.Current(), s, nil, nil) })
+	}, 760, barHeight)
+	t.Cleanup(tt.Close)
+	tt.Frame()
+	if !tt.HasText(module.Title) {
+		t.Fatalf("missing module tab: %q", tt.Texts())
+	}
+	before := len(tt.Remakes())
+	for range 12 {
+		if !s.UpdateModuleTab(tab, module) {
+			t.Fatal("module tab was not registered")
+		}
+		tt.Frame()
+		s.OpenModuleTab(tab, module)
+		tt.Frame()
+	}
+	if got := tt.Remakes(); len(got) > before {
+		t.Fatalf("equivalent registrations rebuilt the strip: %+v", got[before:])
+	}
+}
+
+func TestModuleHeaderActionsFollowActiveRegistration(t *testing.T) {
+	s := New(&viewmodel.Workspace{})
+	first := Tab{Kind: "module:sample", ID: "42", Owner: "first"}
+	second := Tab{Kind: first.Kind, ID: first.ID, Owner: "second"}
+	mode := ui.NewSignal[theme.Mode](theme.Light)
+	var palette *theme.Palette
+	var clicked string
+	module := func(owner string) ModuleTab {
+		return ModuleTab{Title: "Sample", HeaderActions: func(c *ui.Context) {
+			palette = theme.Of(c)
+			ui.ButtonBase().Label("Run").Style(style.Size(48, 28), style.Background(palette.Secondary)).Children(func() {
+				ui.Text("Run")
+			}).OnClick(func() { clicked = owner })
+		}}
+	}
+	s.OpenModuleTab(first, module("original"))
+	s.OpenModuleTab(second, module("other"))
+	tt := ui.NewTester(func() {
+		c := ui.Current()
+		ui.Effect(func() { theme.Apply(c, "", mode.Get()) })
+		ui.Row().Style(style.Height(barHeight)).Children(func() { Strip(c, s, nil, nil) })
+	}, 760, barHeight)
+	t.Cleanup(tt.Close)
+	check := func(want string) {
+		t.Helper()
+		tt.Frame()
+		clicked = ""
+		if err := tt.Click("Run"); err != nil || clicked != want {
+			t.Fatalf("action = %q, want %q: %v", clicked, want, err)
+		}
+	}
+	check("other")
+	light := palette
+	mode.Set(theme.Dark)
+	tt.Frame()
+	if palette == light {
+		t.Fatal("active action did not follow the theme change")
+	}
+	s.Show(first)
+	check("original")
+	if !s.UpdateModuleTab(first, module("replacement")) {
+		t.Fatal("could not replace active actions")
+	}
+	check("replacement")
+	s.UpdateModuleTab(first, ModuleTab{Title: "Sample"})
+	tt.Frame()
+	if tt.HasText("Run") {
+		t.Fatal("removed action is still visible")
+	}
+	s.Show(second)
+	check("other")
+	if got := tt.Untracked(); len(got) != 0 {
+		t.Fatalf("untracked header reads: %v", got)
 	}
 }
 

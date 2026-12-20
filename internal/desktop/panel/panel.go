@@ -558,9 +558,23 @@ func Strip(c *ui.Context, s *State, pr *Project, keys Shortcut) {
 				}
 			})
 		})
-		ui.DynamicOn(func() *ModuleTab { s.updates.read(); return s.moduleTabs[s.Active] }, func(tab *ModuleTab) {
-			if tab != nil && tab.HeaderActions != nil {
-				tab.HeaderActions(c)
+		// Registrations are replaced even when there are no actions. Only a
+		// populated slot needs the tab identity and its current callback owner.
+		type header struct {
+			tab    Tab
+			module *ModuleTab
+		}
+		actions := ui.NewMemo(func() header {
+			s.updates.read()
+			t := s.Active
+			if mt := s.moduleTabs[t]; mt != nil && mt.HeaderActions != nil {
+				return header{t, mt}
+			}
+			return header{}
+		})
+		ui.Dynamic(func() {
+			if mt := actions.Get().module; mt != nil {
+				mt.HeaderActions(c)
 			}
 		})
 		ui.Show(func() bool {
