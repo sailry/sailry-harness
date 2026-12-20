@@ -105,4 +105,9 @@ func TestPluginWorkspaceSlots(t *testing.T) {
 	if calls["Second navigation"] != 0 || calls["Second details"] != 0 {
 		t.Fatal("the conversation invoked a retained plugin slot")
 	}
+	for _, sites := range [][]string{tester.Untracked(), tester.OwnedWrites(), tester.StoreWrites(), tester.StaticEffects()} {
+		if len(sites) != 0 {
+			t.Errorf("unexpected signal diagnostics while replacing workspace slots: %v", sites)
+		}
+	}
 }

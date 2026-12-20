@@ -41,12 +41,20 @@ type pluginViewFailure struct {
 	title     string
 }
 
+type pluginViewChange uint8
+
+const (
+	pluginSlotsChanged pluginViewChange = 1 << iota
+	pluginShellChanged
+)
+
 type pluginViewState struct {
 	overlays                                 *ui.Signal[struct{}]
 	accounts                                 []*pluginRailAccount
 	published                                *pluginMountedView
 	drawNavigation, drawHeading, drawDetails func(*ui.Context)
-	slots                                    *ui.Signal[uint64]
+	slots                                    *ui.Signal[struct{}]
+	pending                                  pluginViewChange
 	mounts                                   map[pluginMountKey]*pluginMountedView
 	registries                               map[pluginScopeKey]*pluginContributionOwner
 	drafts                                   map[string]*viewmodel.Conversation
@@ -276,6 +284,35 @@ func (r *Runtime) closePluginViews() {
 			delete(state.demoBundles, key)
 		}
 	}
+}
+
+// Keep the latest slot and header snapshots available to the rest of this
+// frame, but never invalidate an owner while it is drawing the plugin.
+func (r *Runtime) invalidatePluginViews(change pluginViewChange) {
+	state := r.pluginViews
+	if state == nil || state.closed {
+		return
+	}
+	queued := state.pending != 0
+	state.pending |= change
+	if queued {
+		return
+	}
+	// Publish after the page and its sibling slots have all been drawn. A
+	// slot-only change must not wake the entire window or pump the scripts.
+	r.App.AfterPresentation(func() {
+		pending := state.pending
+		state.pending = 0
+		if state.closed || state != r.pluginViews {
+			return
+		}
+		if pending&pluginSlotsChanged != 0 && state.slots != nil {
+			state.slots.Notify()
+		}
+		if pending&pluginShellChanged != 0 {
+			r.App.Notify()
+		}
+	})
 }
 
 func (r *Runtime) pluginViewsFrame(view *ui.Context) {
@@ -619,18 +656,15 @@ func (r *Runtime) mountPluginView(view *ui.Context, mounted *pluginMountedView, 
 		_, err := decodePluginHeader(content)
 		if err == nil && mounted.headerBody != string(content) {
 			mounted.headerBody = string(content)
-			root.App.Notify()
+			root.invalidatePluginViews(pluginShellChanged)
 		}
 		return err
 	}
 	if mounted.key.role == "navigation" {
-
 		publish := func() {
-			if signal := root.pluginViews.slots; signal != nil {
-				signal.Set(signal.Peek() + 1)
-			}
-			if mounted.seen && root.App.Page == shell.PluginPage && root.pluginNavigationRetained(mounted) {
+			if mounted.seen && root.App.Page == shell.PluginPage && root.pluginViews.mounts[mounted.key] == mounted && root.pluginNavigationRetained(mounted) {
 				root.showPluginDetails(mounted)
+				root.invalidatePluginViews(pluginSlotsChanged)
 			}
 		}
 		native.Details = func(render func(*ui.Context) error) { mounted.details = render; publish() }
@@ -856,7 +890,7 @@ func (r *Runtime) presentPluginView(view *ui.Context, owner *Runtime, info proto
 		if p.view == nil && !r.pluginViews.closed && owner.controller.Connected() && r.pluginViewRequested(key, scope.Package) {
 			// A retry or a reconnect can discard the mount without changing the route.
 			if m := r.ensurePluginView(view, owner, info, scope, role, nil); m != nil {
-				r.App.Notify()
+				r.invalidatePluginViews(pluginShellChanged)
 				return
 			}
 		}

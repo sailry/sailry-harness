@@ -210,7 +210,7 @@ func (r *Runtime) renderPluginTitle(view *ui.Context) bool {
 	if content.Title == nil {
 		return false
 	}
-	ui.Text(*content.Title).Key("plugin-title").Style(sty.FontSize(kit.RowFont), sty.SingleLine(true), sty.Shrink(1), sty.TextColor(theme.Of(view).Foreground))
+	ui.Text(*content.Title).Key("plugin-title").Style(sty.FontSize(kit.RowFont), sty.SingleLine(true), sty.Shrink(1), sty.TextColor(func() sty.Color { return theme.Of(view).Foreground }))
 	return true
 }
 
@@ -275,7 +275,6 @@ func (r *Runtime) mountPluginHeader(view *ui.Context) {
 		return
 	}
 	current := view
-	palette := theme.Of(current)
 	row := ui.Row().Key([2]any{"plugin-header", mounted.generation}).Style(sty.MinWidth(0), sty.Shrink(1), sty.Gap(12), sty.Align(sty.Center)).Disabled(mounted.disconnected).DimDisabled(false)
 	width := row.Size()
 	row.Children(func() {
@@ -309,15 +308,17 @@ func (r *Runtime) mountPluginHeader(view *ui.Context) {
 		}
 		for index, item := range content.Items {
 			ui.Row().Key(index).Style(sty.Gap(8)).Children(func() {
-				ui.Text(item.Label).Style(sty.FontSize(kit.RowFont), sty.TextColor(palette.MutedForeground))
-				color := palette.Foreground
-				switch item.Tone {
-				case "success":
-					color = palette.Success
-				case "danger":
-					color = palette.Danger
-				}
-				ui.Text(item.Value).Style(sty.FontSize(kit.RowFont), sty.TextColor(color))
+				ui.Text(item.Label).Style(sty.FontSize(kit.RowFont), sty.TextColor(func() sty.Color { return theme.Of(current).MutedForeground }))
+				ui.Text(item.Value).Style(sty.FontSize(kit.RowFont), sty.TextColor(func() sty.Color {
+					palette := theme.Of(current)
+					switch item.Tone {
+					case "success":
+						return palette.Success
+					case "danger":
+						return palette.Danger
+					}
+					return palette.Foreground
+				}))
 			})
 		}
 		if len(content.Actions) == 0 && configure == nil {

@@ -367,7 +367,7 @@ func (r *Runtime) showPluginDetails(mounted *pluginMountedView) {
 		label = layout.DetailsLabel
 		if layout != mounted.projectedWorkspace {
 			mounted.projectedWorkspace = layout
-			r.App.Notify()
+			r.invalidatePluginViews(pluginShellChanged)
 		}
 	}
 	if mounted != nil && mounted.navigation != nil {
@@ -408,11 +408,11 @@ func (r *Runtime) showPluginDetails(mounted *pluginMountedView) {
 	}
 	state := r.pluginViews
 	if state.slots == nil {
-		state.slots = ui.NewSignal(uint64(0))
+		state.slots = ui.NewSignal(struct{}{})
 	}
 	if state.published != mounted {
 		state.published = mounted
-		state.slots.Set(state.slots.Peek() + 1)
+		r.invalidatePluginViews(pluginSlotsChanged)
 	}
 	state.drawNavigation, state.drawHeading, state.drawDetails = navigation, heading, details
 	subscribe := func(slot *func(*ui.Context)) func(*ui.Context) {
@@ -420,7 +420,9 @@ func (r *Runtime) showPluginDetails(mounted *pluginMountedView) {
 			return nil
 		}
 		return func(c *ui.Context) {
-			ui.DynamicOn(state.slots.Get, func(uint64) {
+			// Each target tracks its own theme and other local dependencies.
+			ui.Dynamic(func() {
+				state.slots.Get()
 				if draw := *slot; draw != nil {
 					draw(c)
 				}
@@ -428,7 +430,7 @@ func (r *Runtime) showPluginDetails(mounted *pluginMountedView) {
 		}
 	}
 	if (details == nil) != (r.App.PluginDetails == nil) || (navigation == nil) != (r.App.PluginNavigation == nil) || label != r.App.PluginDetailsLabel {
-		r.App.Notify()
+		r.invalidatePluginViews(pluginShellChanged)
 	}
 	r.App.PluginDetails, r.App.PluginDetailsHeader = subscribe(&state.drawDetails), subscribe(&state.drawHeading)
 	r.App.PluginNavigation, r.App.PluginDetailsLabel = subscribe(&state.drawNavigation), label
