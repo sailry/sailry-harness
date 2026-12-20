@@ -8,6 +8,7 @@ import (
 	"sync"
 
 	"github.com/sailry/sailry-harness/internal/client"
+	"github.com/sailry/sailry-harness/internal/desktop/plugins"
 	view "github.com/sailry/sailry-harness/internal/desktop/viewapi"
 	nodeplugins "github.com/sailry/sailry-harness/internal/node/plugins"
 	"github.com/sailry/sailry-harness/internal/protocol"
@@ -147,7 +148,7 @@ func (state *pluginNativeState) assistantToolSource(mounted *pluginNativeConvers
 // a call without arguments is.
 func (state *pluginNativeState) assistantHistory(current client.ConversationState, prefix string) (pluginAssistantHistory, bool) {
 	r := state.runtime
-	return r.projectConversationTools(current, func(name string) (string, bool) {
+	history, waiting := r.projectConversationTools(current, func(name string) (string, bool) {
 		return strings.CutPrefix(name, prefix)
 	}, 0, func(ref protocol.ToolDetailReference, loaded bool) bool {
 		if loaded {
@@ -160,4 +161,10 @@ func (state *pluginNativeState) assistantHistory(current client.ConversationStat
 		r.loadConversationToolDetail(r.ctx, ref, func() { state.assistantTools.failed[key] = true })
 		return true
 	})
+	// Only the script bridge needs the public JSON representation.
+	for i := range history.Calls {
+		call := &history.Calls[i]
+		call.Result = plugins.PublicToolResult(call.Result)
+	}
+	return history, waiting
 }

@@ -10,7 +10,6 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/client"
-	"github.com/sailry/sailry-harness/internal/desktop/plugins"
 	view "github.com/sailry/sailry-harness/internal/desktop/viewapi"
 	nodeplugins "github.com/sailry/sailry-harness/internal/node/plugins"
 	"github.com/sailry/sailry-harness/internal/protocol"
@@ -197,7 +196,8 @@ func (r *Runtime) projectConversationTools(current client.ConversationState, mat
 			projected.Approval = approval.ID.String()
 		}
 		if detail.Result != nil {
-			projected.Result = plugins.PublicToolResult(*detail.Result)
+			// Native observers decode protocol values, including 64-bit integers.
+			projected.Result = *detail.Result
 		}
 		if call.Response != nil {
 			if response, exists := entries[call.Response.Entry]; exists {
