@@ -6,6 +6,7 @@ import (
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
+	"github.com/sailry/sailry-harness/internal/desktop/uitest"
 	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
 )
 
@@ -137,12 +138,18 @@ func TestRefreshKeepsFileListAndEditor(t *testing.T) {
 		})
 	}}})
 	s.Show(Tab{Kind: Files, ID: "first.txt"})
-	share := ui.NewSignal(float32(.4))
+	share := ui.NewSignal(float32(0))
 	tt := ui.NewTester(func() { c := ui.Current(); BindListShare(c, share); View(c, s, pr, nil) }, 500, 700)
+	t.Cleanup(tt.Close)
+	defer uitest.CheckSignals(t, tt)
+	if files, ok := tt.AccessByRole(ui.RoleList, "Files"); !ok || files.Bounds.H != 700*ListShare {
+		t.Fatalf("default list share: %+v", files)
+	}
 	first := pr.Files.item("first.txt").editor
 	if first == nil {
 		t.Fatal("missing initial editor")
 	}
+	tt.SetDark(true)
 	share.Set(.5)
 	s.Refresh()
 	tt.Frame()

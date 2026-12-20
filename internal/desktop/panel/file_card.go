@@ -11,8 +11,10 @@ import (
 
 // Keep the editor on a single neutral surface under the file tree.
 func fileCard(c *ui.Context, closeFile, draw func()) {
-	p := theme.Of(c)
-	ui.Column().Key("file-card").Style(style.Grow(1), style.MinHeight(0), style.MinWidth(0), style.Margin(0, 0, 8, 0), style.Radius(p.RadiusLg+p.Radius/2), style.Background(p.Sidebar.Mix(p.MutedForeground, 0.09)), style.Overflow(style.Clip)).Children(func() {
+	ui.Column().Key("file-card").Style(style.Grow(1), style.MinHeight(0), style.MinWidth(0), style.Margin(0, 0, 8, 0), style.Overflow(style.Clip), style.Dynamic(func() style.Attr {
+		p := theme.Of(c)
+		return style.Of(style.Radius(p.RadiusLg+p.Radius/2), style.Background(p.Sidebar.Mix(p.MutedForeground, 0.09)))
+	})).Children(func() {
 		draw()
 		// Keep the same target even during loading and error states.
 		ui.Dynamic(func() {

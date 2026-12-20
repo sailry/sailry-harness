@@ -117,7 +117,7 @@ func (a *App) View(c *ui.Context) {
 	}
 	diff := ui.NewSignal(a.DiffSplit)
 	kit.BindDiffSplit(c, diff)
-	share := ui.NewSignal(a.ListShare)
+	share := ui.NewSignal(panel.ClampListShare(a.ListShare))
 	panel.BindListShare(c, share)
 	// Capture the host appearance before applying the user's override.
 	systemDark := ui.Untrack(c.Theme).Dark
@@ -132,7 +132,7 @@ func (a *App) View(c *ui.Context) {
 	ui.Watch(requests.Get, func(n, _ uint64) {
 		if n != 0 {
 			diff.Set(a.DiffSplit)
-			share.Set(a.ListShare)
+			share.Set(panel.ClampListShare(a.ListShare))
 		}
 		// Initial controller delivery publishes signals just like later ones.
 		a.syncWindow(c)

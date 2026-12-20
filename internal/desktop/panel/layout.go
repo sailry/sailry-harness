@@ -61,12 +61,15 @@ func shareOf(c *ui.Context) *ui.Signal[float32] {
 		share = ui.NewSignal(float32(ListShare))
 		BindListShare(c, share)
 	}
-	v := share.Peek()
-	if v <= 0 {
-		v = ListShare
-	}
-	share.Set(min(max(v, listShareMin), listShareMax))
 	return share
+}
+
+// ClampListShare resolves missing or out-of-range preferences before layout.
+func ClampListShare(v float32) float32 {
+	if v <= 0 {
+		return ListShare
+	}
+	return min(max(v, listShareMin), listShareMax)
 }
 
 type documentLayout struct {
@@ -94,6 +97,7 @@ func mountPair(c *ui.Context, key string, side *float32, least float32, listOnly
 	size := box.Size()
 	width := ui.NewSignal(*side)
 	share := shareOf(c)
+	fraction := func() float32 { return ClampListShare(share.Get()) }
 	stacked := ui.NewSignal(true)
 	known := false
 	ui.Watch(func() float32 { return size.Get().Width }, func(w, _ float32) {
@@ -116,14 +120,14 @@ func mountPair(c *ui.Context, key string, side *float32, least float32, listOnly
 	box.Children(func() {
 		ui.DynamicOn(stacked.Get, func(vertical bool) {
 			document := func() {
-				doc := ui.Column().Key("main").Style(style.MinWidth(0), style.MinHeight(0), style.Radius(theme.Of(c).Radius), style.Overflow(style.Clip))
+				doc := ui.Column().Key("main").Style(style.MinWidth(0), style.MinHeight(0), style.Radius(func() float32 { return theme.Of(c).Radius }), style.Overflow(style.Clip))
 				layout := &documentLayout{}
 				if key == "changes" {
 					layout.inset = GitRowInset
 					layout.preview = vertical
 				}
 				if layout.preview {
-					doc.Style(style.Shrink(0), style.MaxHeight(func() style.Length { return style.Percent(100 - 100*max(.5, share.Get())) }))
+					doc.Style(style.Shrink(0), style.MaxHeight(func() style.Length { return style.Percent(100 - 100*max(.5, fraction())) }))
 				} else {
 					doc.Style(style.Grow(1))
 				}
@@ -187,17 +191,17 @@ func mountPair(c *ui.Context, key string, side *float32, least float32, listOnly
 					}
 					return 1
 				}, slide)
-				top.Style(style.Height(func() style.Length { return style.Percent(100 * (1 - progress.Get()*(1-share.Get()))) }))
+				top.Style(style.Height(func() style.Length { return style.Percent(100 * (1 - progress.Get()*(1-fraction()))) }))
 				top.Children(func() { list(true) })
 				ui.Show(func() bool { return !listOnly() }, func() {
-					ui.Column().Key("drawer").Style(style.Height(func() style.Length { return style.Percent((1 - share.Get()) * 100) }), style.Shrink(0), style.MinHeight(0), style.MinWidth(0), style.Exit(style.TranslatePercent(0, 100)), ui.Animate(&ui.Transition{Animation: slide, Pose: true})).Children(func() { grip(); document() })
+					ui.Column().Key("drawer").Style(style.Height(func() style.Length { return style.Percent((1 - fraction()) * 100) }), style.Shrink(0), style.MinHeight(0), style.MinWidth(0), style.Exit(style.TranslatePercent(0, 100)), ui.Animate(&ui.Transition{Animation: slide, Pose: true})).Children(func() { grip(); document() })
 				})
 				return
 			}
 			if key == "changes" {
 				top.Style(style.Grow(1), style.Height(0))
 			} else {
-				top.Style(style.MaxHeight(func() style.Length { return style.Percent(share.Get() * 100) }))
+				top.Style(style.MaxHeight(func() style.Length { return style.Percent(fraction() * 100) }))
 			}
 			top.Children(func() { list(true) })
 			grip()
