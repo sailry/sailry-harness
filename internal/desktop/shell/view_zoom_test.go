@@ -97,6 +97,37 @@ func handleCenter(t *testing.T, tt *ui.Tester, label string) (x, y float32) {
 	return 0, 0
 }
 
+func TestSplitGutterFollowsViewZoom(t *testing.T) {
+	a, tt := newTester(t)
+	splitTwo(t, a, tt)
+	composer := i18n.In("en", "composer")
+	if err := tt.Focus(composer); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	left, right := *a.panes.handle(session(preview.Big)), *a.panes.handle(session(themeChat))
+	for _, level := range []int{0, len(preferences.ViewZoomLevels) - 1, 0} {
+		a.Settings.ViewZoom = level
+		a.Notify()
+		settle(tt)
+		if !left.Valid() || !right.Valid() || left != *a.panes.handle(session(preview.Big)) || right != *a.panes.handle(session(themeChat)) {
+			t.Fatalf("at %d%% zoom, split panes were replaced", preferences.ViewZoomLevels[level])
+		}
+		if !tt.Focused(composer) || !left.FocusWithin() {
+			t.Fatalf("at %d%% zoom, the first pane lost composer focus", preferences.ViewZoomLevels[level])
+		}
+		var handle ui.Rect
+		for _, item := range tt.AccessAll() {
+			if item.Role == ui.RoleSplitter && item.Name == "" && item.Bounds.H > handle.H {
+				handle = item.Bounds
+			}
+		}
+		if !near(handle.W, cardGap) {
+			t.Fatalf("at %d%% zoom, split handle %v; want width %d window DIPs", preferences.ViewZoomLevels[level], handle, cardGap)
+		}
+	}
+}
+
 func TestViewZoomAdaptsSidebar(t *testing.T) {
 	a, tt, seen := zoomTester(t)
 	tt.Key(ui.Cmd, ui.KeyP)

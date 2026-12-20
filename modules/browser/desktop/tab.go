@@ -31,6 +31,7 @@ func renderBrowser(c *ui.Context, state *panel.State, tab panel.Tab, observe fun
 		}
 		return a.Page(tab.ID)
 	})
+	canInspect := ui.NewMemo(func() bool { return a.Inspect != nil && page.Get().Address != "" })
 	pickable := func() bool {
 		p := page.Get()
 		return a.Pick != nil && (p.Picking || p.Address != "" && !p.Loading && p.Error == "")
@@ -44,23 +45,23 @@ func renderBrowser(c *ui.Context, state *panel.State, tab panel.Tab, observe fun
 		}
 	}
 	col := ui.Column().Key("browser").Style(style.Grow(1), style.MinHeight(0))
-	col.OnShortcut(ui.Cmd, ui.KeyR, func() {
-		if !c.ShortcutRepeated() && page.Get().Address != "" {
+	kit.OnShortcutOnce(col, ui.Cmd, ui.KeyR, func() {
+		if page.Get().Address != "" {
 			a.Reload(tab.ID)
 		}
 	})
-	col.OnShortcut(ui.Cmd|ui.Shift, ui.KeyC, func() {
-		if !c.ShortcutRepeated() && pickable() {
+	kit.OnShortcutOnce(col, ui.Cmd|ui.Shift, ui.KeyC, func() {
+		if pickable() {
 			a.Pick(tab.ID)
 		}
 	})
-	col.OnShortcut(ui.Cmd|ui.Shift, ui.KeyI, func() {
-		if !c.ShortcutRepeated() && page.Get().Address != "" && a.Inspect != nil {
+	kit.OnShortcutOnce(col, ui.Cmd|ui.Shift, ui.KeyI, func() {
+		if canInspect.Get() {
 			a.Inspect(tab.ID)
 		}
 	})
 	col.Children(func() {
-		ui.Row().Key("toolbar").Style(style.Height(40), style.Shrink(0), style.PaddingX(8), style.Gap(4), style.BorderWidth(0, 0, 1, 0), style.BorderColor(theme.Of(c).Border)).Children(func() {
+		ui.Row().Key("toolbar").Style(style.Height(40), style.Shrink(0), style.PaddingX(8), style.Gap(4), style.BorderWidth(0, 0, 1, 0), style.BorderColor(func() style.Color { return theme.Of(c).Border })).Children(func() {
 			ui.Dynamic(func() {
 				p := page.Get()
 				kit.Action(c, icons.ArrowLeft, i18n.T(c, "browser_back"), !p.Back).Key("back").OnClick(func() { a.Back(tab.ID) })
@@ -127,22 +128,33 @@ func renderBrowser(c *ui.Context, state *panel.State, tab panel.Tab, observe fun
 			kit.MenuButton(c, "browser-more", func(x ui.Element) {
 				kit.IconLook(c, x, icons.EllipsisVertical, i18n.T(c, "more"), "", 28, false)
 			}, func(m *kit.Menu) {
-				if a.Inspect != nil && m.Item(i18n.T(c, "browser_inspect")).Icon(icons.Code).
-					Shortcut(kit.KeyText(ui.Cmd|ui.Shift, ui.KeyI)).Disabled(page.Get().Address == "").Chosen() {
-					a.Inspect(tab.ID)
-				}
-				if a.Settings != nil && m.Item(i18n.T(c, "settings")).Icon(icons.Settings).Chosen() {
-					a.Settings()
-				}
+				m.DynamicTail(func(m *kit.Menu) {
+					enabled := canInspect.Get()
+					if a.Inspect != nil && m.Item(i18n.T(c, "browser_inspect")).Icon(icons.Code).
+						Shortcut(kit.KeyText(ui.Cmd|ui.Shift, ui.KeyI)).Disabled(!enabled).Chosen() && enabled {
+						a.Inspect(tab.ID)
+					}
+					if a.Settings != nil && m.Item(i18n.T(c, "settings")).Icon(icons.Settings).Chosen() {
+						a.Settings()
+					}
+				})
 			})
 		})
 		ui.Show(func() bool { return page.Get().Loading }, func() {
 			ui.ProgressBar(-1).Key("loading").Style(style.Width(style.Fill), style.Height(2), style.Shrink(0))
 		})
-		ui.DynamicOn(func() string { return page.Get().Error }, func(problem string) {
-			if problem != "" {
-
-				kit.Result(c, kit.ResultProps{Status: kit.ResultError, Title: i18n.T(c, problem), SubTitle: page.Get().Address, Extra: func() {
+		// Redirects keep a healthy web view mounted. A failure instead owns
+		// both the message and the address shown below it.
+		type failure struct{ problem, address string }
+		ui.DynamicOn(func() failure {
+			p := page.Get()
+			if p.Error == "" {
+				return failure{}
+			}
+			return failure{p.Error, p.Address}
+		}, func(f failure) {
+			if f.problem != "" {
+				kit.Result(c, kit.ResultProps{Status: kit.ResultError, Title: i18n.T(c, f.problem), SubTitle: f.address, Extra: func() {
 					kit.Secondary(c, i18n.T(c, "browser_reload")).Key("retry").OnClick(func() { a.Reload(tab.ID) })
 				}}).Style(style.Grow(1), style.Justify(style.Center))
 				return

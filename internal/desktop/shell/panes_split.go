@@ -36,30 +36,36 @@ func (a *App) split(c *ui.Context) bool {
 	}
 	viewport := ui.Row().Key("split-overflow").Style(s.Overflow(s.ScrollX), s.Grow(1), s.MinWidth(0), s.MinHeight(0), s.Align(s.Stretch))
 	size := viewport.Size()
+	gap := ui.NewMemo(func() float32 { return cardGap / c.Zoom() })
 	viewport.Children(func() {
 		// The scroll axis is unbounded, so flex-grow alone would leave
 		// the content at its minimum even in a wide window.
 		ui.Column().Key("split-content").Style(s.Shrink(0), s.Align(s.Stretch), s.Width(func() float32 {
-			return max(size.Get().Width, paneMinWidth(g, a.layout().gap))
-		})).Children(func() { a.paneNode(c, g) })
+			return max(size.Get().Width, paneMinWidth(g, gap.Get()))
+		})).Children(func() { a.paneNode(c, g, gap.Get) })
 	})
 	return true
 }
 
-func (a *App) paneNode(c *ui.Context, n *panes.Node) {
+func (a *App) paneNode(c *ui.Context, n *panes.Node, gap func() float32) {
 	if n.Leaf() {
 		a.paneView(c, n.Target, true)
 		return
 	}
-	gap := cardGap / c.Zoom()
 	keys := make([]any, len(n.Children))
-	minimums := make([]float32, len(n.Children))
 	for i, ch := range n.Children {
 		keys[i] = ch.Targets()[0]
-		minimums[i] = paneMinWidth(ch, gap)
 	}
-	kit.DockSplit(c, n.Axis == panes.Column, gap, n.Sizes, minimums, keys, func(i int) {
-		a.paneNode(c, n.Children[i])
+	minimums := func() []float32 {
+		g := gap()
+		widths := make([]float32, len(n.Children))
+		for i, ch := range n.Children {
+			widths[i] = paneMinWidth(ch, g)
+		}
+		return widths
+	}
+	kit.DockSplitFunc(c, n.Axis == panes.Column, gap, n.Sizes, minimums, keys, func(i int) {
+		a.paneNode(c, n.Children[i], gap)
 	}, a.Notify)
 }
 
@@ -86,9 +92,9 @@ func (a *App) paneView(c *ui.Context, t panes.Target, header bool) {
 			mods ui.Modifiers
 			side panes.Placement
 		}{{ui.Cmd, panes.Right}, {ui.Cmd | ui.Shift, panes.Bottom}} {
-			col.OnShortcut(key.mods, ui.KeyD, func() {
+			kit.OnShortcutOnce(col, key.mods, ui.KeyD, func() {
 				side := key.side
-				if c.ShortcutRepeated() || len(w.Members(t)) >= panes.Limit || !a.canSplitPane(c, t, side) {
+				if len(w.Members(t)) >= panes.Limit || !a.canSplitPane(c, t, side) {
 					return
 				}
 				if id, ok := pane.Split(a, t.ID); ok {

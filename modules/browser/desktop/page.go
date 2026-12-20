@@ -111,7 +111,7 @@ func renderRows(c *ui.Context, s *settings.State) {
 	open := ui.NewSignal(len(b.Profiles) > 0)
 	title := t("browser_choose_profile")
 	kit.Dialog(c, open, func(dialog ui.Element) {
-		dialog.Key("browser-profiles-dialog").Style(style.Width(settings.DialogWidth(c, 388+2*kit.DialogInset))).Label(title)
+		dialog.Key("browser-profiles-dialog").Style(style.Width(func() float32 { return settings.DialogWidth(c, 388+2*kit.DialogInset) })).Label(title)
 		kit.DialogHeader(c, title)
 		ui.ScrollView().Key("profiles").Style(style.Width(style.Fill), style.MaxHeight(320), style.Gap(4)).Children(func() {
 			for _, profile := range b.Profiles {

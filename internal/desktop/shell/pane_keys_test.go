@@ -214,6 +214,13 @@ func testPaneNewTab(t *testing.T) {
 	if !slices.Contains(a.panes.Kept, session(preview.Big)) || !slices.Contains(a.panes.Kept, created) {
 		t.Fatalf("Cmd+T kept %v", a.panes.Kept)
 	}
+	// The new tab can take focus before the system repeats the key.
+	click(t, tt, i18n.In("en", "composer"))
+	count := conversationCount(a)
+	tt.KeyRepeat(ui.Cmd, ui.KeyT)
+	if a.panes.Active != created || conversationCount(a) != count {
+		t.Fatalf("repeated Cmd+T created another conversation: active=%v count=%d", a.panes.Active, conversationCount(a))
+	}
 	if a.PanelOpen && a.Panel.Active.Kind == panel.Browser {
 		t.Error("Cmd+T in the conversation also opened the browser")
 	}
@@ -263,6 +270,11 @@ func testPaneEnlarge(t *testing.T) {
 	}
 	if n := len(paneRows(tt)); n != 1 {
 		t.Fatalf("%d pane headers under the enlarged pane, want the other one", n)
+	}
+	// Only a fresh press may restore the floating pane.
+	tt.KeyRepeat(ui.Cmd, ui.KeyM)
+	if a.panes.enlarged != session(preview.Big) {
+		t.Fatal("repeated Cmd+M restored the floating pane")
 	}
 	// The composer kept the focus in the floating pane: Cmd+M puts it back.
 	tt.Key(ui.Cmd, ui.KeyM)

@@ -19,18 +19,12 @@ func (a *App) focusedConversationPane(c *ui.Context) (panes.Target, bool) {
 }
 
 func (a *App) paneKeys(c *ui.Context, e ui.Element, t panes.Target) {
-	e.OnShortcut(ui.Cmd, ui.KeyT, func() {
-		if !c.ShortcutRepeated() {
-			a.newConversationTab(t)
-			a.Notify()
-		}
+	kit.OnShortcutOnce(e, ui.Cmd, ui.KeyT, func() {
+		a.newConversationTab(t)
+		a.Notify()
 	})
 	if a.panes.Group(t) >= 0 {
-		e.OnShortcut(ui.Cmd, ui.KeyM, func() {
-			if !c.ShortcutRepeated() {
-				a.toggleEnlarged(c, t)
-			}
-		})
+		kit.OnShortcutOnce(e, ui.Cmd, ui.KeyM, func() { a.toggleEnlarged(c, t) })
 	}
 	a.splitShortcut(c, e, t)
 }

@@ -24,6 +24,24 @@ func settle(tt *ui.Tester) {
 	tt.Frame()
 }
 
+func TestHeaderCloseIgnoresKeyRepeat(t *testing.T) {
+	var a App
+	closed := 0
+	tt := ui.NewTester(func() {
+		row := ui.Row()
+		a.headerShortcut(ui.Current(), row, &a.panelHeaderPane, func(*ui.Context) { closed++ })
+		row.Children(func() { ui.ButtonBase().Label("Tab").Style(style.Size(80, 32)).AutoFocus() })
+	}, 320, 200)
+	defer tt.Close()
+	tt.Frame()
+	tt.KeyPress(ui.Cmd, ui.KeyW)
+	tt.KeyRepeat(ui.Cmd, ui.KeyW)
+	tt.KeyRelease(ui.Cmd, ui.KeyW)
+	if closed != 1 {
+		t.Fatalf("holding the header shortcut closed %d tabs", closed)
+	}
+}
+
 // TestCloseShortcut groups the cases of one behavior; each keeps its own fixture.
 func TestCloseShortcut(t *testing.T) {
 	t.Run("CloseTabInFocusedPanel", testCloseTabInFocusedPanel)

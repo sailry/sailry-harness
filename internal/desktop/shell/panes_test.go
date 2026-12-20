@@ -694,6 +694,10 @@ func TestTerminalSplitKeys(t *testing.T) {
 	}
 	right := a.panes.Active
 	tt.Frame()
+	tt.KeyRepeat(ui.Cmd, ui.KeyD)
+	if got := len(a.panes.Displayed().Targets()); got != 4 || a.panes.Active != right {
+		t.Fatalf("repeated Cmd+D: %d panes, active %v", got, a.panes.Active)
+	}
 	tt.Key(ui.Cmd|ui.Shift, ui.KeyD)
 	tt.Frame()
 	if n := len(a.panes.Displayed().Targets()); n != 5 {

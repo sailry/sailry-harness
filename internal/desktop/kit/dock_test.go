@@ -33,6 +33,51 @@ func TestDockSplitResize(t *testing.T) {
 	}
 }
 
+func TestDockSplitBoundDimensionsRetainPanes(t *testing.T) {
+	sizes := []float32{.25, .75}
+	gap := ui.NewSignal(float32(10))
+	mounts, changes := 0, 0
+	tt := uitest.Fast(func(c *ui.Context) {
+		minimums := func() []float32 {
+			if gap.Get() == 10 {
+				return []float32{200, 200}
+			}
+			return []float32{240, 300}
+		}
+		DockSplitFunc(c, false, gap.Get, sizes, minimums, []any{"a", "b"}, func(i int) {
+			mounts++
+			ui.Text([]string{"A", "B"}[i]).Style(s.Width(s.Fill))
+			if i == 0 {
+				ui.TextInput(ui.NewSignal("")).Label("Draft").AutoFocus()
+			}
+		}, func() { changes++ })
+	}, 620, 200, "en")
+	defer tt.Close()
+	tt.Frame()
+	tt.Type("keep me")
+	if a, ok := tt.Find("A"); !ok || a.W != 200 {
+		t.Fatalf("initial pane: %v", a)
+	}
+	gap.Set(20)
+	tt.Frame()
+	a, _ := tt.Find("A")
+	b, _ := tt.Find("B")
+	if a.W != 240 || b.X != 260 || b.W != 360 || sizes[0] != .25 || changes != 0 || mounts != 2 {
+		t.Fatalf("updated dimensions: A=%v B=%v shares=%v changes=%d mounts=%d", a, b, sizes, changes, mounts)
+	}
+	if field, ok := tt.AccessNamed("Draft"); !ok || !field.Focused || field.Value != "keep me" {
+		t.Fatalf("lost draft after resizing: %+v", field)
+	}
+	// A drag must use both the new room and the new right-hand minimum.
+	tt.Press(ui.Point{X: 250, Y: 60}, 0)
+	tt.MoveTo(ui.Point{X: 410, Y: 60})
+	tt.Release(ui.Point{X: 410, Y: 60})
+	tt.Frame()
+	if sizes[0] != .5 || sizes[1] != .5 || changes != 1 || mounts != 2 {
+		t.Fatalf("drag: shares=%v changes=%d mounts=%d", sizes, changes, mounts)
+	}
+}
+
 func TestDockDropZonesAndChip(t *testing.T) {
 	var dropped []Zone
 	var dragging ui.Reader[bool]

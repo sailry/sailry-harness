@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -13,6 +14,7 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/settings"
 	"github.com/sailry/sailry-harness/internal/desktop/shell"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
+	"github.com/sailry/sailry-harness/internal/desktop/uitest"
 	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
 )
 
@@ -76,6 +78,96 @@ func TestBrowserTabOpenUsesEffectiveShortcut(t *testing.T) {
 	keys.Clear()
 	app.Notify()
 	press(mods, ui.KeyJ, 3)
+}
+
+func TestBrowserCommandRepeatsAndFailedNavigation(t *testing.T) {
+	s := shell.NewLiveWithAssembly(&viewmodel.Data{Workspace: &viewmodel.Workspace{}}, shell.Assemble(Register)).Panel
+	s.New(panel.Browser)
+	page := ui.NewSignal(panel.BrowserPage{Address: "https://example.test/first"})
+	var mounts, reloads, picks, inspections int
+	s.BrowserActions = &panel.BrowserActions{
+		Page:    func(string) panel.BrowserPage { return page.Get() },
+		View:    func(*ui.Context, string) bool { mounts++; return true },
+		Reload:  func(string) { reloads++ },
+		Pick:    func(string) { picks++ },
+		Inspect: func(string) { inspections++ },
+	}
+	tt := ui.NewTester(func() {
+		c := ui.Current()
+		theme.Apply(c, "", theme.Light)
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() { panel.View(c, s, nil, nil) })
+	}, 700, 400)
+	defer tt.Close()
+	defer uitest.CheckSignals(t, tt)
+	// SetLocale rebuilds the window. Count only the mounted locale's view.
+	mounts = 0
+	tt.SetLocale("en")
+	tt.Frame()
+	if mounts != 1 {
+		t.Fatalf("initial localized web view mounts=%d", mounts)
+	}
+	address := i18n.In("en", "browser_address")
+	if !tt.Focused(address) {
+		t.Fatal("address field did not take focus")
+	}
+	press := func(mods ui.Modifiers, key ui.Key) {
+		tt.KeyPress(mods, key)
+		tt.KeyRepeat(mods, key)
+		tt.KeyRelease(mods, key)
+	}
+	press(ui.Cmd, ui.KeyR)
+	press(ui.Cmd|ui.Shift, ui.KeyC)
+	press(ui.Cmd|ui.Shift, ui.KeyI)
+	if reloads != 1 || picks != 1 || inspections != 1 {
+		t.Fatalf("reloads=%d picks=%d inspections=%d", reloads, picks, inspections)
+	}
+	page.Set(panel.BrowserPage{Address: "https://example.test/redirect"})
+	tt.Frame()
+	if mounts != 1 {
+		t.Fatalf("redirect mounted the web view %d times", mounts)
+	}
+	// Keep the address field distinct from the error subtitle.
+	tt.Key(ui.Cmd, ui.KeyA)
+	tt.Type("draft")
+	previous := ""
+	for _, url := range []string{"https://example.test/failed-one", "https://example.test/failed-two"} {
+		page.Set(panel.BrowserPage{Address: url, Error: "browser_unavailable"})
+		tt.Frame()
+		field, ok := tt.AccessByRole(ui.RoleTextField, address)
+		if !ok || !field.Focused || field.Value != "draft" || !tt.HasExactText(url) || previous != "" && tt.HasExactText(previous) {
+			t.Fatalf("failed navigation to %q: field=%+v texts=%q", url, field, tt.Texts())
+		}
+		previous = url
+	}
+
+	// A tool can navigate the tab while its menu is open.
+	page.Set(panel.BrowserPage{})
+	tt.Frame()
+	if err := tt.Click(i18n.In("en", "more")); err != nil {
+		t.Fatal(err)
+	}
+	inspector := func(disabled bool) ui.AccessInfo {
+		t.Helper()
+		tt.Advance(time.Second)
+		tt.Frame()
+		for _, item := range tt.AccessAll() {
+			if item.Role == ui.RoleMenuItem && !item.Offscreen && strings.HasPrefix(item.Name, i18n.In("en", "browser_inspect")) {
+				if item.Disabled != disabled {
+					t.Fatalf("inspector disabled=%v, want %v", item.Disabled, disabled)
+				}
+				return item
+			}
+		}
+		t.Fatal("missing browser inspector menu item")
+		return ui.AccessInfo{}
+	}
+	inspector(true)
+	page.Set(panel.BrowserPage{Address: "https://example.test/tool"})
+	item := inspector(false)
+	tt.ClickAt(item.Bounds.Center())
+	if inspections != 2 {
+		t.Fatalf("inspector actions=%d, want one shortcut and one menu click", inspections)
+	}
 }
 
 func TestLiveBrowserAddressAcrossNavigationAndTabs(t *testing.T) {

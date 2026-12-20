@@ -139,11 +139,9 @@ func (a *App) headerShortcut(c *ui.Context, row ui.Element, target *ui.Element, 
 			*target = ui.Element{}
 		}
 	})
-	row.OnShortcut(CloseFocused.Mods, CloseFocused.Key, func() {
-		if !c.ShortcutRepeated() {
-			close(c)
-			a.Notify()
-		}
+	kit.OnShortcutOnce(row, CloseFocused.Mods, CloseFocused.Key, func() {
+		close(c)
+		a.Notify()
 	})
 }
 
