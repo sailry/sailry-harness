@@ -9,6 +9,7 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/icons"
 	"github.com/sailry/sailry-harness/internal/desktop/kit"
+	"github.com/sailry/sailry-harness/internal/desktop/uitest"
 	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
 )
 
@@ -144,18 +145,24 @@ func TestNativeSectionEmptyContentFollowsItsRows(t *testing.T) {
 
 func TestNativeSectionHeaderMenu(t *testing.T) {
 	s := New(&viewmodel.Data{}, "")
-	called := false
+	version, called := 1, 0
 	s.Sections = func(*ui.Context) []Section {
+		v := version
 		return []Section{{Key: "things", Title: "Things", AddLabel: "Add item", AddMenu: []SessionMenuEntry{
-			{Label: "Blank", Run: func() {}}, {Label: "From template", Run: func() { called = true }},
+			{Label: "Blank", Run: func() {}}, {Label: "From template", Run: func() { called = v }},
 		}}}
 	}
 	tt := selectionTester(s)
+	t.Cleanup(tt.Close)
+	defer uitest.CheckSignals(t, tt)
 	if err := tt.Click("Add item"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if err := tt.Click("From template"); err != nil || !called {
+	version++
+	s.Refresh()
+	tt.Frame()
+	if err := tt.Click("From template"); err != nil || called != version {
 		t.Fatalf("header menu selection = %v, %v", called, err)
 	}
 }

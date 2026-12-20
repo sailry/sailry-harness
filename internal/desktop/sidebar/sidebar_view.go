@@ -118,12 +118,14 @@ func section(c *ui.Context, s *State, key, title string, plus *add, body func())
 					b.Key("add")
 					kit.IconLook(c, b, icons.Plus, label, "", 20, false).Style(st.TextColor(muted))
 				}, func(menu *kit.Menu) {
-					for _, entry := range plus.menu() {
-						if menu.Item(entry.Label).Disabled(entry.Run == nil).Chosen() {
-							entry.Run()
-							s.changed()
+					menu.DynamicTail(func(items *kit.Menu) {
+						for _, entry := range plus.menu() {
+							if items.Item(entry.Label).Disabled(entry.Run == nil).Chosen() && entry.Run != nil {
+								entry.Run()
+								s.changed()
+							}
 						}
-					}
+					})
 				}, kit.MenuOptions{At: st.AnchorBottomEnd, Self: st.AnchorTopEnd})
 			}
 			if plus.extra != nil {
