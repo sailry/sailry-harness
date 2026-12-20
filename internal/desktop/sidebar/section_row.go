@@ -1,6 +1,7 @@
 package sidebar
 
 import (
+	"slices"
 	"strings"
 
 	st "github.com/egoist/mygo/style"
@@ -8,14 +9,85 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/icons"
 	"github.com/sailry/sailry-harness/internal/desktop/kit"
+	"github.com/sailry/sailry-harness/internal/desktop/panes"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
 )
 
-func (s *State) attachSectionRowMenu(el ui.Element, entries []SessionMenuEntry) {
-	if len(entries) == 0 {
-		return
+// Each list owns its lookup so reordering or replacing a provider snapshot
+// never leaves a retained button bound to its old position or callbacks.
+func (s *State) sectionRows(c *ui.Context, parent string, nested bool, source func() ([]SectionRow, int)) {
+	key, indent := parent, float32(8)
+	if nested {
+		key, indent = parent+"/children", treeIndent
 	}
+	type page struct{ more, expanded bool }
+	type list struct {
+		keys []string
+		rows map[string]SectionRow
+		page page
+	}
+	items := ui.NewMemoFunc(func() list {
+		rows, limit := source()
+		p := page{limit > 0 && len(rows) > limit, s.more[key]}
+		if p.more && !p.expanded {
+			rows = rows[:limit]
+		}
+		out := list{keys: make([]string, len(rows)), rows: make(map[string]SectionRow, len(rows)), page: p}
+		for i, row := range rows {
+			out.keys[i], out.rows[row.Key] = row.Key, row
+		}
+		return out
+	}, nil)
+	order := ui.NewMemoFunc(func() []string { return items.Get().keys }, slices.Equal[[]string])
+	ui.For(order.Get, func(k string) string { return k }, func(id string) {
+		current := func() SectionRow { return items.Get().rows[id] }
+		itemKey := parent + "/" + id
+		type shape struct {
+			title, addLabel                        string
+			collapsible, children, editing, active bool
+			open, add, menu, builder, rename       bool
+			leading, trailing, drag                bool
+			target                                 panes.Target
+			node                                   string
+			opaque                                 *panes.Drag
+		}
+		ui.DynamicOn(func() shape {
+			r := current()
+			v := shape{title: r.Title, addLabel: r.AddLabel, collapsible: r.Collapsible, children: len(r.Children) > 0,
+				editing: s.secRenameKey == itemKey, active: r.Running, open: r.Open != nil, add: r.Add != nil,
+				menu: len(r.Menu) > 0, builder: r.MenuBuilder != nil, rename: r.OnRename != nil,
+				leading: r.Leading != nil, trailing: r.Trailing != nil}
+			// Only nested session buttons use running ink. A background status
+			// change must not replace a parent or commit the focused input.
+			v.active = v.active && nested && !v.collapsible && !v.editing
+			if v.editing {
+				v.trailing = false
+			}
+			if d := r.Drag; d != nil {
+				v.drag, v.target, v.node = true, d.Target, d.Node
+				if d.Open != nil || d.TabKey != nil {
+					v.opaque = d
+				}
+			}
+			return v
+		}, func(shape) {
+			// Only the shape mounts the button. Selection, slots and handlers
+			// below read the live item instead of capturing this snapshot.
+			if row, ok := items.Peek().rows[id]; ok {
+				s.sectionRow(c, parent, row, nested, current)
+			}
+		})
+	})
+	ui.DynamicOn(func() page { return items.Get().page }, func(p page) {
+		if p.more {
+			s.moreButton(c, key, indent)
+		}
+	})
+}
+
+func (s *State) attachSectionRowMenu(el ui.Element, current func() SectionRow) {
 	el.ContextMenu(func(m *ui.Menu) {
+		entries := current().Menu
 		for i, entry := range entries {
 			if entry.Danger && i > 0 && !entries[i-1].Danger {
 				m.Separator()
@@ -25,14 +97,47 @@ func (s *State) attachSectionRowMenu(el ui.Element, entries []SessionMenuEntry) 
 	})
 }
 
-func (s *State) sectionRow(c *ui.Context, sectionKey string, row SectionRow, nested bool) {
+func (s *State) sectionRow(c *ui.Context, sectionKey string, row SectionRow, nested bool, current func() SectionRow) {
 	itemKey := sectionKey + "/" + row.Key
+	selected := ui.NewMemo(func() bool { return current().Selected })
+	description := func() string { return current().Description }
+	selection := func(b ui.Element) {
+		b.AccessSelected(selected.Get).Style(st.Dynamic(func() st.Attr {
+			p := theme.Of(c)
+			return st.When(selected.Get(), st.Background(p.SidebarItem(true, false)), st.TextColor(p.SidebarAccentForeground), st.Hover(st.Background(p.SidebarItem(true, true)), st.TextColor(p.SidebarAccentForeground)))
+		}))
+	}
+	// Providers can change an avatar or status without changing any text.
+	// Track their opaque render callbacks inside the slot, not the whole list.
 	var leading, trailing func()
 	if row.Leading != nil {
-		leading = func() { row.Leading(c) }
+		leading = func() {
+			ui.Dynamic(func() {
+				if draw := current().Leading; draw != nil {
+					draw(c)
+				}
+			})
+		}
 	}
 	if row.Trailing != nil {
-		trailing = func() { row.Trailing(c) }
+		trailing = func() {
+			ui.Dynamic(func() {
+				if draw := current().Trailing; draw != nil {
+					draw(c)
+				}
+			})
+		}
+	}
+	menu := func(b ui.Element) {
+		if len(row.Menu) != 0 {
+			s.attachSectionRowMenu(b, current)
+		}
+	}
+	activate := func() {
+		if open := current().Open; open != nil {
+			open()
+			s.changed()
+		}
 	}
 	content := func(b ui.Element, body func()) {
 		if row.Drag != nil {
@@ -43,27 +148,21 @@ func (s *State) sectionRow(c *ui.Context, sectionKey string, row SectionRow, nes
 		}
 	}
 	if !row.Collapsible && !nested {
-		el := kit.SidebarDetailEntryTrailing(c, itemKey, row.Title, "", row.Selected, false, leading, trailing, func() {
-			if row.Open != nil {
-				row.Open()
-				s.changed()
-			}
-		})
-		el.Style(st.Height(kit.SidebarParentHeight), st.Gap(9))
-		if row.Description != "" {
-			el.Description(row.Description)
-		}
+		el := kit.SidebarDetailEntryTrailing(c, itemKey, row.Title, "", false, false, leading, trailing, activate)
+		el.Style(st.Height(kit.SidebarParentHeight), st.Gap(9)).Description(description)
+		selection(el)
 		if row.Drag != nil {
 			el.Drag(*row.Drag)
 			kit.DragChip(c, el, row.Title)
 		}
-		s.attachSectionRowMenu(el, row.Menu)
+		menu(el)
 		return
 	}
 	if !row.Collapsible {
 		if row.OnRename != nil && s.secRenameKey == itemKey {
 			b := ui.Row().Key(itemKey)
-			kit.SidebarRowLook(c, b, row.Selected, row.Running, true, treeIndent)
+			kit.SidebarRowLook(c, b, false, row.Running, true, treeIndent)
+			selection(b)
 			b.Style(st.Height(rowHeight), st.Align(st.Center)).Children(func() {
 				if leading != nil {
 					leading()
@@ -75,8 +174,8 @@ func (s *State) sectionRow(c *ui.Context, sectionKey string, row SectionRow, nes
 					}
 					s.secRenameKey = ""
 					next := strings.TrimSpace(value.Peek())
-					if save && next != "" && next != row.Title {
-						row.OnRename(next)
+					if rename := current().OnRename; save && next != "" && next != row.Title && rename != nil {
+						rename(next)
 					}
 					s.changed()
 				}
@@ -87,10 +186,11 @@ func (s *State) sectionRow(c *ui.Context, sectionKey string, row SectionRow, nes
 			return
 		}
 		b := ui.ButtonBase().Key(itemKey).Label(row.Title)
-		kit.SidebarRowLook(c, b, row.Selected, row.Running, false, treeIndent)
-		b.Style(st.Height(rowHeight))
+		kit.SidebarRowLook(c, b, false, row.Running, false, treeIndent)
+		selection(b)
+		b.Style(st.Height(rowHeight)).Description(description)
 		if row.Open != nil {
-			b.OnClick(func() { row.Open(); s.changed() })
+			b.OnClick(activate)
 		}
 		rename := func() {
 			if row.OnRename != nil {
@@ -100,10 +200,12 @@ func (s *State) sectionRow(c *ui.Context, sectionKey string, row SectionRow, nes
 		}
 		if row.MenuBuilder != nil {
 			b.ContextMenu(func(m *ui.Menu) {
-				row.MenuBuilder(c, m, SectionRowActions{StartRename: rename, ConfirmDelete: func(title string, run func()) { s.confirmSectionDelete(c, title, run) }})
+				if build := current().MenuBuilder; build != nil {
+					build(c, m, SectionRowActions{StartRename: rename, ConfirmDelete: func(title string, run func()) { s.confirmSectionDelete(c, title, run) }})
+				}
 			})
 		} else {
-			s.attachSectionRowMenu(b, row.Menu)
+			menu(b)
 		}
 		var name ui.Element
 		if row.OnRename != nil {
@@ -117,7 +219,7 @@ func (s *State) sectionRow(c *ui.Context, sectionKey string, row SectionRow, nes
 			if leading != nil {
 				leading()
 			}
-			name = sessionTitle(c, row.Title, func() bool { return row.Selected })
+			name = sessionTitle(c, row.Title, selected.Get)
 			if trailing != nil {
 				trailing()
 			}
@@ -135,23 +237,26 @@ func (s *State) sectionRow(c *ui.Context, sectionKey string, row SectionRow, nes
 			b = parts.Trigger
 		} else {
 			b = ui.ButtonBase().Key("trigger")
-			if row.Open != nil && !row.Selected {
-				b.OnClick(func() { row.Open(); s.changed() })
+			if row.Open != nil {
+				b.OnClick(func() {
+					if !selected.Get() {
+						activate()
+					}
+				})
 			}
 		}
 		hover := ui.NewSignal(false)
-		b.OnHover(hover.Set).Label(row.Title).Description(row.Description).Style(st.Height(kit.SidebarParentHeight), st.PaddingX(8), st.Gap(9), st.Cursor(st.CursorPointer), st.Dynamic(func() st.Attr {
+		b.OnHover(hover.Set).Label(row.Title).Description(description).Style(st.Height(kit.SidebarParentHeight), st.PaddingX(8), st.Gap(9), st.Cursor(st.CursorPointer), st.Dynamic(func() st.Attr {
 			p := theme.Of(c)
 			ink := p.BodyInk()
-			if row.Selected {
+			active := selected.Get()
+			if active {
 				ink = p.SidebarAccentForeground
 			}
-			return st.Of(st.Radius(p.Radius), st.Background(p.SidebarItem(row.Selected, false)), st.Hover(st.Background(p.SidebarItem(row.Selected, true))), st.TextColor(ink))
+			return st.Of(st.Radius(p.Radius), st.Background(p.SidebarItem(active, false)), st.Hover(st.Background(p.SidebarItem(active, true))), st.TextColor(ink))
 		}))
-		if row.Selected {
-			b.AccessSelected(true)
-		}
-		s.attachSectionRowMenu(b, row.Menu)
+		b.AccessSelected(selected.Get)
+		menu(b)
 		content(b, func() {
 			if leading != nil {
 				leading()
@@ -169,8 +274,10 @@ func (s *State) sectionRow(c *ui.Context, sectionKey string, row SectionRow, nes
 					if hasChildren {
 						open.Set(true)
 					}
-					row.Add()
-					s.changed()
+					if add := current().Add; add != nil {
+						add()
+						s.changed()
+					}
 				})
 			}, func() {
 				if trailing != nil {
@@ -192,18 +299,10 @@ func (s *State) sectionRow(c *ui.Context, sectionKey string, row SectionRow, nes
 		if hasChildren {
 			parts.Panel(func(ui.Element) {
 				kit.SidebarTree(c, func() {
-					key := itemKey + "/children"
-					limit := len(row.Children)
-					more := row.ChildLimit > 0 && limit > row.ChildLimit
-					if more && !s.more[key] {
-						limit = row.ChildLimit
-					}
-					for _, child := range row.Children[:limit] {
-						s.sectionRow(c, itemKey, child, true)
-					}
-					if more {
-						s.moreButton(c, key, treeIndent)
-					}
+					s.sectionRows(c, itemKey, true, func() ([]SectionRow, int) {
+						r := current()
+						return r.Children, r.ChildLimit
+					})
 				})
 			})
 		}

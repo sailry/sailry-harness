@@ -1,6 +1,8 @@
 package sidebar
 
 import (
+	"slices"
+
 	st "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
@@ -33,51 +35,94 @@ type Section struct {
 	Rows  []SectionRow
 }
 
-func (s *State) sections(c *ui.Context, sections []Section, top bool) {
-	for _, sec := range sections {
-		if sec.Top != top {
-			continue
-		}
-		key := "section/" + sec.Key
-		rows := func() {
-			if len(sec.Rows) == 0 && sec.Empty != nil {
-				sec.Empty(c)
-				return
+// Contributions are fresh snapshots, including their callbacks. Key the mounted
+// groups by identity and look up their latest contents separately from layout.
+func (s *State) sections(c *ui.Context, sections func() []Section, top bool) {
+	order := ui.NewMemoFunc(func() []string {
+		var keys []string
+		for _, sec := range sections() {
+			if sec.Top == top {
+				keys = append(keys, sec.Key)
 			}
-			ui.Column().Key(key).Style(st.Gap(kit.SidebarRowGap)).Children(func() {
-				limit := len(sec.Rows)
-				more := !top && sec.Limit > 0 && len(sec.Rows) > sec.Limit
-				if more && !s.more[key] {
-					limit = sec.Limit
+		}
+		return keys
+	}, slices.Equal[[]string])
+	ui.For(order.Get, func(key string) string { return key }, func(id string) {
+		key := "section/" + id
+		current := func() Section {
+			for _, sec := range sections() {
+				if sec.Key == id && sec.Top == top {
+					return sec
 				}
-				for _, row := range sec.Rows[:limit] {
-					s.sectionRow(c, key, row, false)
-				}
-				if more {
-					s.moreButton(c, key, 8)
-				}
+			}
+			return Section{}
+		}
+		rows := func() {
+			ui.Show(func() bool {
+				sec := current()
+				return len(sec.Rows) == 0 && sec.Empty != nil
+			}, func() {
+				ui.Dynamic(func() {
+					if empty := current().Empty; empty != nil {
+						empty(c)
+					}
+				})
+			}, func() {
+				ui.Column().Key(key).Style(st.Gap(kit.SidebarRowGap)).Children(func() {
+					s.sectionRows(c, key, false, func() ([]SectionRow, int) {
+						sec := current()
+						if top {
+							return sec.Rows, 0
+						}
+						return sec.Rows, sec.Limit
+					})
+				})
 			})
 		}
 		if top {
 			// Keep a pair of workspace shortcuts visible when the groups below expand.
-			visible := max(1, min(2, len(sec.Rows)))
-			minHeight := float32(visible*kit.SidebarParentHeight + (visible-1)*kit.SidebarRowGap)
-			sectionScroll := ui.ScrollView().Key(key).Style(st.Shrink(1), st.MinHeight(minHeight), st.PaddingX(12))
-			kit.FadeScrollEdges(sectionScroll)
-			sectionScroll.Children(rows)
-			continue
+			scroll := ui.ScrollView().Key(key).Style(st.Shrink(1), st.PaddingX(12), st.MinHeight(func() float32 {
+				visible := max(1, min(2, len(current().Rows)))
+				return float32(visible*kit.SidebarParentHeight + (visible-1)*kit.SidebarRowGap)
+			}))
+			kit.FadeScrollEdges(scroll)
+			scroll.Children(rows)
+			return
 		}
-		var plus *add
-		if sec.Add != nil || len(sec.AddMenu) != 0 || sec.HeaderActions != nil {
-			var extra func(st.Color)
-			if sec.HeaderActions != nil {
-				fn := sec.HeaderActions
-				extra = func(muted st.Color) { fn(c, muted) }
+		type header struct {
+			title, label     string
+			add, menu, extra bool
+		}
+		ui.DynamicOn(func() header {
+			sec := current()
+			return header{sec.Title, sec.AddLabel, sec.Add != nil, len(sec.AddMenu) > 0, sec.HeaderActions != nil}
+		}, func(h header) {
+			var plus *add
+			if h.add || h.menu || h.extra {
+				plus = &add{label: h.label, localized: true}
+				if h.add {
+					plus.run = func() {
+						if run := current().Add; run != nil {
+							run()
+						}
+					}
+				}
+				if h.menu {
+					plus.menu = func() []SessionMenuEntry { return current().AddMenu }
+				}
+				if h.extra {
+					plus.extra = func(muted st.Color) {
+						ui.Dynamic(func() {
+							if actions := current().HeaderActions; actions != nil {
+								actions(c, muted)
+							}
+						})
+					}
+				}
 			}
-			plus = &add{label: sec.AddLabel, run: sec.Add, menu: sec.AddMenu, extra: extra, localized: true}
-		}
-		section(c, s, key, sec.Title, plus, rows)
-	}
+			section(c, s, key, h.title, plus, rows)
+		})
+	})
 }
 
 // The workspace heading keeps the new chat action and any contributed menu.

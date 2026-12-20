@@ -84,7 +84,7 @@ func Navigation(c *ui.Context, s *State) {
 	}.DrawGrouped(c, func() {
 		ui.Show(func() bool { return len(sections.Get()) > 0 || len(pinned.Get()) > 0 }, func() {
 			ui.Column().Key("session-groups").Style(st.MaxHeight(st.Percent(45)), st.Shrink(0), st.Gap(14)).Children(func() {
-				ui.Dynamic(func() { s.sections(c, sections.Get(), true) })
+				s.sections(c, sections.Get, true)
 				ui.Show(func() bool { return len(pinned.Get()) > 0 }, func() {
 					section(c, s, "pinned", i18n.T(c, "sidebar_pinned"), nil, func() {
 						ui.Column().Style(st.Gap(rowGap)).Children(func() {
@@ -101,7 +101,7 @@ func Navigation(c *ui.Context, s *State) {
 						})
 					})
 				})
-				ui.Dynamic(func() { s.sections(c, sections.Get(), false) })
+				s.sections(c, sections.Get, false)
 			})
 			ui.Box().Key("project-divider").Style(st.Height(1), st.Shrink(0), st.MarginX(12), st.Background(func() st.Color { return theme.Of(c).WorkspaceBorder() })).PassThrough(true)
 		})

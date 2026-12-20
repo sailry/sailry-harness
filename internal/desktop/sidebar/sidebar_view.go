@@ -81,7 +81,7 @@ type add struct {
 	label     string // i18n key, or the label itself when localized
 	run       func()
 	localized bool
-	menu      []SessionMenuEntry
+	menu      func() []SessionMenuEntry
 	extra     func(st.Color)
 }
 
@@ -103,14 +103,14 @@ func section(c *ui.Context, s *State, key, title string, plus *add, body func())
 	} else if plus != nil {
 		group.Actions = func(muted st.Color) {
 			renderAdd := func() {
-				if plus.run == nil && len(plus.menu) == 0 {
+				if plus.run == nil && plus.menu == nil {
 					return
 				}
 				label := plus.label
 				if !plus.localized {
 					label = i18n.T(c, label)
 				}
-				if len(plus.menu) == 0 {
+				if plus.menu == nil {
 					kit.IconButton(c, icons.Plus, label, 20, false).Key("add").Style(st.TextColor(muted)).OnClick(func() { plus.run(); s.changed() })
 					return
 				}
@@ -118,7 +118,7 @@ func section(c *ui.Context, s *State, key, title string, plus *add, body func())
 					b.Key("add")
 					kit.IconLook(c, b, icons.Plus, label, "", 20, false).Style(st.TextColor(muted))
 				}, func(menu *kit.Menu) {
-					for _, entry := range plus.menu {
+					for _, entry := range plus.menu() {
 						if menu.Item(entry.Label).Disabled(entry.Run == nil).Chosen() {
 							entry.Run()
 							s.changed()

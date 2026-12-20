@@ -25,7 +25,7 @@ func TestParentStatusAlignsWithAndWithoutSessions(t *testing.T) {
 				if i == 1 {
 					row.Children = []SectionRow{{Key: "child", Title: "Session"}}
 				}
-				s.sectionRow(c, "contacts", row, false)
+				s.sectionRow(c, "contacts", row, false, func() SectionRow { return row })
 			}
 		})
 	}, 240, 160)
