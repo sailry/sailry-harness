@@ -676,7 +676,7 @@ func (s *State) settingsButton(c *ui.Context, ctx *Context, actions Actions) {
 // MenuRow is a control as a row of the settings popover (Form::Menu): a
 // small ghost button 32 high and as wide as the panel, a 16 icon, the label
 // and a 16 slot for the chevron, 8 apart.
-func MenuRow(c *ui.Context, b ui.Element, icon *ui.SVG, label string, color style.Color, chevron *ui.SVG) ui.Element {
+func MenuRow[C style.ColorValue](c *ui.Context, b ui.Element, icon *ui.SVG, label string, color C, chevron *ui.SVG) ui.Element {
 	return b.Style(style.Width(style.Fill), style.MinWidth(0), style.Height(32), style.PaddingX(8), style.Gap(8), style.Justify(style.Start), style.TextColor(color)).Children(func() {
 		ui.Icon(icon).Style(style.FontSize(16), style.Shrink(0))
 		kit.Level(c, ui.Text(label).Style(style.FontSize(kit.RowFont), style.SingleLine(true), style.Grow(1), style.MinWidth(0)), 14, label)

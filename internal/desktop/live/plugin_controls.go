@@ -435,7 +435,7 @@ func (r *Runtime) renderPluginControl(view *ui.Context, registry *plugins.Regist
 		}
 	})
 	label, icon := pluginEntryLabel(entry, view.Locale()), pluginEntryIcon(entry)
-	palette := theme.Of(view)
+	foreground := func() sty.Color { return theme.Of(view).Foreground }
 	selected := false
 	_ = json.Unmarshal(entry.State.Value, &selected)
 	header := entry.Declaration.Slot == protocol.PluginUiSlotHeader
@@ -467,7 +467,7 @@ func (r *Runtime) renderPluginControl(view *ui.Context, registry *plugins.Regist
 			kit.IconLook(view, button, icon, label, "", shell.HeaderButton, selected)
 			return
 		case row:
-			composer.MenuRow(view, kit.GhostLook(view, button, selected).Label(label), icon, label, palette.Foreground, nil)
+			composer.MenuRow(view, kit.GhostLook(view, button, selected).Label(label), icon, label, foreground, nil)
 			return
 		}
 		if entry.Declaration.Slot == protocol.PluginUiSlotProject {
@@ -487,7 +487,7 @@ func (r *Runtime) renderPluginControl(view *ui.Context, registry *plugins.Regist
 			composer.ContextButton(view, button, icon, label, selected, entry.Declaration.Kind == "select" || entry.Declaration.Kind == "menu")
 			return
 		}
-		kit.GhostLook(view, button, selected).Label(label).Style(sty.Height(32), sty.PaddingX(12), sty.Gap(6), sty.Radius(16), sty.TextColor(palette.Foreground)).
+		kit.GhostLook(view, button, selected).Label(label).Style(sty.Height(32), sty.PaddingX(12), sty.Gap(6), sty.Radius(16), sty.TextColor(foreground)).
 			Children(func() {
 				if entry.State.Loading {
 					kit.Busy(view)
@@ -576,7 +576,7 @@ func (r *Runtime) renderPluginControl(view *ui.Context, registry *plugins.Regist
 				value = text
 			}
 		}
-		kit.Tooltip(view, ui.Text(value).Style(sty.FontSize(kit.CaptionFont), sty.TextColor(palette.MutedForeground)), label)
+		kit.Tooltip(view, ui.Text(value).Style(sty.FontSize(kit.CaptionFont), sty.TextColor(func() sty.Color { return theme.Of(view).MutedForeground })), label)
 	default:
 		button := ui.ButtonBase().Key(identity)
 		look(button)

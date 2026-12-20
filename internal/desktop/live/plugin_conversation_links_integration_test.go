@@ -21,6 +21,7 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/shell"
 	"github.com/sailry/sailry-harness/internal/desktop/testassembly"
 	"github.com/sailry/sailry-harness/internal/desktop/testplugin"
+	"github.com/sailry/sailry-harness/internal/desktop/uitest"
 	"github.com/sailry/sailry-harness/internal/link"
 	"github.com/sailry/sailry-harness/internal/node"
 	"github.com/sailry/sailry-harness/internal/node/moduleapi"
@@ -146,7 +147,16 @@ export default class LinkFixture extends View {
 		t.Fatal("missing Node project")
 	}
 	localSession := createSession(local, &project.ID)
-	remoteNode, _ := start()
+	// Configure the second fixture through its own local controller before
+	// pairing. A managed executor rejects provider changes from a peer.
+	remoteNode, remoteOwner := start()
+	remoteProject, ok := detail[protocol.Project](do(remoteOwner, "register_project", protocol.CommandRegisterProjectPayload{
+		Name: "Paired plugin project", Path: t.TempDir(), Visibility: protocol.ProjectVisibilityShared,
+	}).Data)
+	if !ok {
+		t.Fatal("missing paired project")
+	}
+	remoteSession := createSession(remoteOwner, &remoteProject.ID)
 	offer, err := remoteNode.Link().InviteFor(ctx, link.InvitationScope{Kind: protocol.InvitationMyDevice})
 	if err != nil {
 		t.Fatal(err)
@@ -164,8 +174,8 @@ export default class LinkFixture extends View {
 		t.Fatal(err)
 	}
 	defer remote.Close()
-	remoteSession := createSession(remote, nil)
 	assembly := shell.Assemble(testassembly.RegisterFilePanelFixture, func(assembly *shell.Assembly) {
+		assembly.EnableProjects = true
 		assembly.RegisterPanelResource(panel.Resource{Kind: nativePanel, Label: "details", Icon: icons.Folder, Order: 90,
 			Render: func(c *ui.Context, _ *panel.State, _ panel.Tab) {
 				ui.Text("Fixture navigation panel").Key("navigation-fixture-panel")
@@ -228,6 +238,7 @@ export default class LinkFixture extends View {
 	}
 	tester := ui.NewTester(func() { root.App.View(ui.Current()) }, 1440, 900)
 	defer tester.Close()
+	defer uitest.CheckSignals(t, tester)
 	tester.SetLocale("en")
 	wait := func(label string, ready func() bool) {
 		t.Helper()
