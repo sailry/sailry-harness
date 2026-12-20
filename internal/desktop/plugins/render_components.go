@@ -62,12 +62,7 @@ func (mounted *Mounted) renderTabs(context *ui.Context, element *NativeElement, 
 		labels[index] = runtimeString(runtimeProperties(child)["label"])
 	}
 	identifier := mounted.widgetID(element)
-	selected := mounted.selectors[identifier]
-	if selected == nil {
-		selected = ui.NewSignal(0)
-		mounted.selectors[identifier] = selected
-	}
-	selected.Set(int(runtimeFloat(properties["selected_index"])))
+	selected := snapshotSignal(mounted.selectors, identifier, int(runtimeFloat(properties["selected_index"])))
 	var result ui.Element
 	if runtimeString(properties["variant"]) == "segmented" {
 		result = kit.Segmented(context, mounted.widgetKey(element), selected, labels, kit.SegmentedProps{})
@@ -80,12 +75,7 @@ func (mounted *Mounted) renderTabs(context *ui.Context, element *NativeElement, 
 
 func (mounted *Mounted) renderRadioGroup(context *ui.Context, element *NativeElement, properties map[string]any) (ui.Element, error) {
 	identifier := mounted.widgetID(element)
-	selected := mounted.selectors[identifier]
-	if selected == nil {
-		selected = ui.NewSignal(0)
-		mounted.selectors[identifier] = selected
-	}
-	selected.Set(int(runtimeFloat(properties["selected_index"])))
+	selected := snapshotSignal(mounted.selectors, identifier, int(runtimeFloat(properties["selected_index"])))
 	var renderErr error
 	result := ui.RadioGroup(func() {
 		for index, child := range element.Children {
@@ -185,12 +175,7 @@ func (mounted *Mounted) renderAccordion(context *ui.Context, element *NativeElem
 			return ui.Element{}, fmt.Errorf("Accordion accepts only AccordionItem children")
 		}
 		identifier := mounted.widgetID(child)
-		value := mounted.toggles[identifier]
-		if value == nil {
-			value = ui.NewSignal(false)
-			mounted.toggles[identifier] = value
-		}
-		value.Set(runtimeBool(runtimeProperties(child)["open"]))
+		value := snapshotSignal(mounted.toggles, identifier, runtimeBool(runtimeProperties(child)["open"]))
 		open[index] = value
 	}
 	parts := ui.AccordionBase()

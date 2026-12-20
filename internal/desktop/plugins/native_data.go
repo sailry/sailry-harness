@@ -211,8 +211,7 @@ func (binding *NativeBinding) renderTable(view *ui.Context, element NativeElemen
 	if state == nil {
 		state = &tableDraft{selected: ui.NewSignal(-1), selection: ui.NewSet[int](), layout: ui.NewSignalFunc(ui.TableLayout{}, ui.TableLayout.Equal)}
 		binding.state.tables[identity] = state
-	}
-	if state.revision != revision || state.page != page || !sameTableRows(state.rows, rows) {
+	} else if state.revision != revision || state.page != page || !sameTableRows(state.rows, rows) {
 		retained := map[string]struct{}{}
 		for _, index := range state.selection.PeekKeys() {
 			absolute := index + state.page*50
@@ -220,22 +219,23 @@ func (binding *NativeBinding) renderTable(view *ui.Context, element NativeElemen
 				retained[state.rowIDs[absolute]] = struct{}{}
 			}
 		}
-		state.selected.Set(-1)
-		state.selection.Clear()
+		selected := -1
+		var selection []int
 		for index := 0; index < count; index++ {
 			if first+index >= len(rowIDs) {
 				break
 			}
 			if _, exists := retained[rowIDs[first+index]]; exists {
-				state.selection.Add(index)
-				if state.selected.Peek() < 0 {
-					state.selected.Set(index)
+				selection = append(selection, index)
+				if selected < 0 {
+					selected = index
 				}
 			}
 		}
-
-		state.revision, state.page = revision, page
+		state.selected = ui.NewSignal(selected)
+		state.selection = ui.NewSet(selection...)
 	}
+	state.revision, state.page = revision, page
 	state.rows = rows
 	state.rowIDs = rowIDs
 	binding.state.mu.Unlock()
@@ -289,9 +289,10 @@ func (binding *NativeBinding) renderTable(view *ui.Context, element NativeElemen
 	const headHeight float32 = 32
 	const cellPadding float32 = 6
 	// Keep any optional alternate-row tint whisper-light so data stays primary.
-	stripeColor := theme.Of(view).Foreground.Alpha(0.018)
+	palette := theme.Of(view)
+	stripeColor := palette.Foreground.Alpha(0.018)
 	headerCell := func(cell ui.Element, _ int) {
-		cell.Hidden(!header).Style(sty.FontSize(kit.RowFont), sty.TextColor(theme.Of(view).MutedForeground))
+		cell.Hidden(!header).Style(sty.FontSize(kit.RowFont), sty.TextColor(palette.MutedForeground))
 	}
 	result := ui.Column().Style(sty.Size(sty.Fill), sty.MinWidth(0))
 	if len(columns) > 0 {
@@ -358,9 +359,9 @@ func (binding *NativeBinding) renderTable(view *ui.Context, element NativeElemen
 					}
 					cell.Children(func() {
 						if absolute < len(cells) && column < len(cells[absolute]) {
-							binding.renderTableLine(view, cells[absolute][column].Primary, false)
+							binding.renderTableLine(view, palette, cells[absolute][column].Primary, false)
 							if secondary := cells[absolute][column].Secondary; secondary != nil {
-								binding.renderTableLine(view, *secondary, true)
+								binding.renderTableLine(view, palette, *secondary, true)
 							}
 						} else {
 							nativeText(view, rows[absolute][column]).Style(sty.FontFeatures("tnum"), sty.SingleLine(true))
@@ -368,7 +369,7 @@ func (binding *NativeBinding) renderTable(view *ui.Context, element NativeElemen
 					})
 				}).Style(sty.Grow(1), sty.Width(sty.Fill))
 				grid.HeaderCell(headerCell).CellMenu(cellMenu).Select(state.selected).SelectMany(state.selection).Columns(state.layout).RowHeight(rowHeight)
-				grid.Rows.RowStyle(sty.Of(sty.BorderWidth(0, 0, 1, 0), sty.BorderColor(theme.Of(view).Border.Alpha(0.55))))
+				grid.Rows.RowStyle(sty.Of(sty.BorderWidth(0, 0, 1, 0), sty.BorderColor(palette.Border.Alpha(0.55))))
 				grid.OnActivate(func(row int) { absolute := first + row; emit("open", &absolute, nil, "") })
 				table = grid.Element
 			})
@@ -424,8 +425,7 @@ func validTableLine(line nativeTableLine) bool {
 	return true
 }
 
-func (binding *NativeBinding) renderTableLine(view *ui.Context, line nativeTableLine, secondary bool) {
-	palette := theme.Of(view)
+func (binding *NativeBinding) renderTableLine(view *ui.Context, palette *theme.Palette, line nativeTableLine, secondary bool) {
 	ui.Row().Style(sty.Gap(8), sty.MinWidth(0), sty.Align(sty.Center)).Children(func() {
 		if line.Badge != "" || line.BadgeIcon != "" {
 			ui.Box().Style(sty.Size(18), sty.Radius(5), sty.Background(palette.Muted), sty.Align(sty.Center), sty.Justify(sty.Center)).Children(func() {
@@ -443,12 +443,12 @@ func (binding *NativeBinding) renderTableLine(view *ui.Context, line nativeTable
 		if icon := nativeIcon(line.Icon); icon != nil {
 			tint := palette.MutedForeground
 			if line.Tone != "" {
-				tint = nativeTone(view, line.Tone)
+				tint = nativeTone(palette, line.Tone)
 			}
 			ui.Icon(icon).Style(sty.Size(15), sty.TextColor(tint))
 		}
 		if line.TextTone != "" {
-			color = nativeTone(view, line.TextTone)
+			color = nativeTone(palette, line.TextTone)
 		}
 		nativeText(view, line.Text).Style(sty.FontFeatures("tnum"), sty.SingleLine(true), sty.TextColor(color))
 		if line.Note != "" {
@@ -463,19 +463,18 @@ func (binding *NativeBinding) renderTableLine(view *ui.Context, line nativeTable
 				width = *meter.Width
 			}
 			width = min(max(width, 16), 240)
-			progress := ui.ProgressBar(min(max(meter.Value, 0), 100)/100).Label(meter.Label).Style(sty.Width(width), sty.TextColor(nativeTone(view, meter.Tone)))
+			progress := ui.ProgressBar(min(max(meter.Value, 0), 100)/100).Label(meter.Label).Style(sty.Width(width), sty.TextColor(nativeTone(palette, meter.Tone)))
 			if meter.Fill {
 				progress.Style(sty.Grow(1))
 			}
 			if icon := nativeIcon(meter.Icon); icon != nil {
-				ui.Icon(icon).Style(sty.Size(12), sty.TextColor(nativeTone(view, meter.Tone)))
+				ui.Icon(icon).Style(sty.Size(12), sty.TextColor(nativeTone(palette, meter.Tone)))
 			}
 		}
 	})
 }
 
-func nativeTone(view *ui.Context, name string) sty.Color {
-	palette := theme.Of(view)
+func nativeTone(palette *theme.Palette, name string) sty.Color {
 	switch name {
 	case "primary":
 		return palette.Primary
@@ -490,7 +489,7 @@ func nativeTone(view *ui.Context, name string) sty.Color {
 	case "info":
 		return palette.Info
 	case "chart_1", "chart_2", "chart_3", "chart_4", "chart_5", "chart_6", "chart_7", "chart_8":
-		return nativeChartColor(view, name)
+		return palette.Chart[name[len("chart_")]-'1']
 	}
 	return palette.Foreground
 }
@@ -513,14 +512,13 @@ func (binding *NativeBinding) renderPicker(view *ui.Context, element NativeEleme
 	}
 	binding.state.mu.Lock()
 	state := binding.state.pickers[identity]
-	if state == nil {
-		state = &pickerDraft{open: ui.NewSignal(false), query: ui.NewSignal(""), selected: ui.NewSignal(0)}
-		binding.state.pickers[identity] = state
-	}
 	source := nativeProp(props, "open", false)
-	if source != state.source {
+	if state == nil {
+		state = &pickerDraft{open: ui.NewSignal(source), source: source, query: ui.NewSignal(""), selected: ui.NewSignal(0)}
+		binding.state.pickers[identity] = state
+	} else if source != state.source {
 		state.source = source
-		state.open.Set(source)
+		state.open = ui.NewSignal(source)
 	}
 	binding.state.mu.Unlock()
 	var values []map[string]json.RawMessage

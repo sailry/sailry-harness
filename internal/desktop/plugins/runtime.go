@@ -53,6 +53,7 @@ type Mounted struct {
 	modules    map[string]*moejs.Module
 	execution  context.Context
 	viewDirty  bool
+	preparing  bool
 	jobsHeld   bool
 	jobsPosted bool
 	unroot     func()
@@ -728,7 +729,7 @@ func (mounted *Mounted) execute(budget time.Duration, body func(context.Context)
 		// the outermost script call has returned and its jobs have settled.
 		if mounted.viewDirty {
 			mounted.viewDirty = false
-			if result == nil {
+			if result == nil && !mounted.preparing {
 				mounted.refreshView()
 			}
 		}

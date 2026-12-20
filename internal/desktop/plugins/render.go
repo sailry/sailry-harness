@@ -38,6 +38,16 @@ func newMountedControls() mountedControls {
 	}
 }
 
+// The script owns each snapshot's initial values. Keep the signal on an
+// edit echo, but never write into a control that is about to be replaced.
+func snapshotSignal[T comparable](values map[uint64]*ui.Signal[T], id uint64, initial T) *ui.Signal[T] {
+	if current := values[id]; current != nil && current.Peek() == initial {
+		return current
+	}
+	values[id] = ui.NewSignal(initial)
+	return values[id]
+}
+
 func (mounted *Mounted) refreshView() {
 	if mounted.revision != nil {
 		mounted.revision.Update(func(v uint64) uint64 { return v + 1 })
@@ -57,20 +67,18 @@ func (mounted *Mounted) Render(context *ui.Context) (ui.Element, error) {
 	if mounted.closed {
 		return ui.Element{}, errors.New("plugin view is closed")
 	}
-	type renderKey struct {
-		Revision uint64
-		Size     ui.Size
-		Palette  *theme.Palette
-	}
 	size := context.Size()
 	revision := mounted.revision
 	var result ui.Element
 	var err error
-	ui.DynamicOn(func() renderKey { return renderKey{revision.Get(), size.Get(), theme.Of(context)} }, func(key renderKey) {
+	// Native controls read the active theme while building the package tree.
+	// Keep those subscriptions local to this mount, including scoped themes.
+	ui.Dynamic(func() {
+		revision.Get()
 		if mounted.closed {
 			return
 		}
-		result, err = mounted.renderSnapshot(context, key.Size, key.Palette)
+		result, err = mounted.renderSnapshot(context, size.Get(), theme.Of(context))
 		if err != nil {
 			mounted.failure = err
 		}
@@ -111,6 +119,10 @@ func (mounted *Mounted) renderSnapshot(context *ui.Context, bounds ui.Size, pale
 		return element, err
 	}
 	mounted.focusContext = context
+	// Completions drained here already contribute to the snapshot below.
+	// They need no second revision while this view is being constructed.
+	mounted.preparing = true
+	defer func() { mounted.preparing = false }()
 	if err := mounted.pump(false); err != nil {
 		return ui.Element{}, err
 	}
@@ -127,6 +139,7 @@ func (mounted *Mounted) renderSnapshot(context *ui.Context, bounds ui.Size, pale
 		}
 		mounted.palette = palette
 	}
+	mounted.preparing = false
 	element, err := mounted.snapshot()
 	if err != nil {
 		return ui.Element{}, err
@@ -413,8 +426,7 @@ func (mounted *Mounted) renderCore(context *ui.Context, element *NativeElement, 
 			}
 			if slices.ContainsFunc(element.Children, func(child *NativeElement) bool { return scrollPercentage(child, axes) }) {
 				size := result.Size()
-				ui.Effect(func() {
-					sz := size.Get()
+				ui.Watch(size.Get, func(sz, _ ui.Size) {
 					box := ui.Rect{W: sz.Width, H: sz.Height}
 					if !mounted.closed && box.W > 0 && box.H > 0 && mounted.scrollBoxes[axes.id] != box {
 						mounted.scrollBoxes[axes.id] = box
@@ -513,12 +525,7 @@ func (mounted *Mounted) renderCore(context *ui.Context, element *NativeElement, 
 		}
 	case "Checkbox", "Radio", "Toggle", "Switch":
 		identifier := mounted.widgetID(element)
-		value := mounted.toggles[identifier]
-		if value == nil {
-			value = ui.NewSignal(false)
-			mounted.toggles[identifier] = value
-		}
-		value.Set(runtimeBool(properties["checked"]) || runtimeBool(properties["selected"]))
+		value := snapshotSignal(mounted.toggles, identifier, runtimeBool(properties["checked"]) || runtimeBool(properties["selected"]))
 		switch element.Export {
 		case "Checkbox", "Radio":
 			result = ui.Checkbox(value, label)
@@ -585,12 +592,7 @@ func (mounted *Mounted) renderCore(context *ui.Context, element *NativeElement, 
 			}
 		}
 		identifier := mounted.widgetID(element)
-		value := mounted.inputs[identifier]
-		if value == nil {
-			value = ui.NewSignal("")
-			mounted.inputs[identifier] = value
-		}
-		value.Set(runtimeString(state["value"]))
+		value := snapshotSignal(mounted.inputs, identifier, runtimeString(state["value"]))
 		if element.Export == "Editor" {
 			result = ui.Column()
 			leaf := kit.Code(context, result, value, kit.CodeOptions{

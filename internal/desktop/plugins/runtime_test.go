@@ -82,12 +82,14 @@ export default class Counter extends View {
 }`, RuntimeBindings{})
 		var renderErr error
 		shellBuilds := 0
+		var window *ui.Context
 		tester := ui.NewTester(func() {
 			shellBuilds++
-			context := ui.Current()
-			theme.Apply(context, "", theme.Light)
-			_, renderErr = mounted.Render(context)
+			window = ui.Current()
+			theme.Apply(window, "", theme.Light)
+			_, renderErr = mounted.Render(window)
 		}, 420, 260)
+		defer tester.Close()
 		tester.Frame()
 		if renderErr != nil {
 			t.Fatal(renderErr)
@@ -106,6 +108,32 @@ export default class Counter extends View {
 		}
 		if renderErr != nil || mounted.last == initial || !tester.HasText("Count 1") {
 			t.Fatalf("persistent event did not update native frame: %v", renderErr)
+		}
+		revision := mounted.revision.Peek()
+		for _, dark := range []bool{true, false, true} {
+			mode, width := theme.Light, float32(420)
+			if dark {
+				mode, width = theme.Dark, 920
+			}
+			theme.Apply(window, "", mode)
+			tester.Frame()
+			if mounted.palette.Dark != dark || !tester.HasText("Count 1") {
+				t.Fatal("theme change failed to update the retained counter")
+			}
+			tester.Resize(width, 260)
+			tester.Frame()
+			current := mounted.last
+			for range 8 {
+				tester.Frame()
+			}
+			if mounted.viewport[0] != width || mounted.last != current || mounted.revision.Peek() != revision || shellBuilds != 1 || !tester.HasText("Count 1") {
+				t.Fatalf("unstable mount: viewport=%v revision=%d (want %d) shell builds=%d", mounted.viewport, mounted.revision.Peek(), revision, shellBuilds)
+			}
+		}
+		for _, sites := range [][]string{tester.Untracked(), tester.OwnedWrites(), tester.StoreWrites(), tester.StaticEffects()} {
+			if len(sites) != 0 {
+				t.Errorf("unexpected signal diagnostics after script notification: %v", sites)
+			}
 		}
 		snapshot, err := mounted.Snapshot()
 		if err != nil {

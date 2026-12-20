@@ -102,7 +102,7 @@ func (binding *NativeBinding) renderTree(view *ui.Context, element NativeElement
 		}
 		if !state.hasSource || !reflect.DeepEqual(state.items, items) {
 			state.items = items
-			state.expanded = ui.NewSet[string]()
+			var expanded []string
 			state.paths = map[string][]bool{}
 			var indexItems func([]nativeTreeItem, []bool)
 			indexItems = func(items []nativeTreeItem, ancestors []bool) {
@@ -110,12 +110,13 @@ func (binding *NativeBinding) renderTree(view *ui.Context, element NativeElement
 					path := append(slices.Clone(ancestors), i+1 < len(items))
 					state.paths[item.ID] = path
 					if item.Expanded {
-						state.expanded.Add(item.ID)
+						expanded = append(expanded, item.ID)
 					}
 					indexItems(item.Children, path)
 				}
 			}
 			indexItems(items, nil)
+			state.expanded = ui.NewSet(expanded...)
 		}
 		state.source, state.hasSource = source, true
 	}
@@ -239,7 +240,7 @@ func (binding *NativeBinding) renderTree(view *ui.Context, element NativeElement
 				ui.Icon(glyph).Style(sty.Size(12))
 			}
 			if variant == "resource" {
-				binding.renderTreeContent(view, item, decoration, open, emit)
+				binding.renderTreeContent(view, palette, item, decoration, open, emit)
 			} else {
 				nativeText(view, item.Label).Style(sty.SingleLine(true), sty.Grow(1), sty.MinWidth(0))
 			}
@@ -342,8 +343,7 @@ func nativeTreeDashedLine(painter *ui.Painter, startX, startY, endX, endY, dash 
 	}
 }
 
-func (binding *NativeBinding) renderTreeContent(view *ui.Context, item nativeTreeItem, decoration nativeTreeDecoration, open *bool, emit func(string, string, map[string]any)) {
-	palette := theme.Of(view)
+func (binding *NativeBinding) renderTreeContent(view *ui.Context, palette *theme.Palette, item nativeTreeItem, decoration nativeTreeDecoration, open *bool, emit func(string, string, map[string]any)) {
 	if !decoration.Group {
 		glyph := item.Icon
 		if glyph == "" {
@@ -360,7 +360,7 @@ func (binding *NativeBinding) renderTreeContent(view *ui.Context, item nativeTre
 			size = 16
 		}
 		if icon := nativeIcon(glyph); icon != nil {
-			ui.Icon(icon).Style(sty.Size(size), sty.TextColor(nativeTone(view, decoration.IconTone)))
+			ui.Icon(icon).Style(sty.Size(size), sty.TextColor(nativeTone(palette, decoration.IconTone)))
 		}
 	}
 	ui.Row().Style(sty.Grow(1), sty.MinWidth(0), sty.Gap(8)).Children(func() {
@@ -376,7 +376,7 @@ func (binding *NativeBinding) renderTreeContent(view *ui.Context, item nativeTre
 		}
 		badges.Children(func() {
 			for _, badge := range decoration.Badges {
-				nativeText(view, badge.Text).Style(sty.FontSize(kit.BadgeFont), sty.TextColor(nativeTone(view, badge.Tone)))
+				nativeText(view, badge.Text).Style(sty.FontSize(kit.BadgeFont), sty.TextColor(nativeTone(palette, badge.Tone)))
 			}
 		})
 	}
