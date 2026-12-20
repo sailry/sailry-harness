@@ -9,6 +9,7 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/live"
 	"github.com/sailry/sailry-harness/internal/desktop/preferences"
 	"github.com/sailry/sailry-harness/internal/desktop/shell"
+	"github.com/sailry/sailry-harness/internal/identity"
 	"github.com/sailry/sailry-harness/internal/link"
 	"github.com/sailry/sailry-harness/internal/protocol"
 	native "github.com/sailry/sailry-harness/sdk/native/node/runtime"
@@ -33,6 +34,11 @@ func Connect(ctx context.Context, owner *native.Node, profile string, assembly s
 		return nil, err
 	}
 	return &Window{Runtime: runtime, Controller: controller}, nil
+}
+
+// SetBuild binds About as on startup, without starting an update service.
+func (window *Window) SetBuild(version string) {
+	window.SetUpdates(live.NewUpdates(identity.Desktop{Version: version}, window.Preferences, "", nil, nil), nil)
 }
 
 func (window *Window) Close() error {
