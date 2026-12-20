@@ -10,6 +10,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
+	"github.com/sailry/sailry-harness/internal/desktop/uitest"
 	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
 )
 
@@ -25,6 +26,8 @@ func TestSidebarSelectionGestures(t *testing.T) {
 			s.Archived = archived
 			*s.Sort = int(SortCreated)
 			tt := selectionTester(s)
+			t.Cleanup(tt.Close)
+			defer uitest.CheckSignals(t, tt)
 
 			clickSelectionRow(t, tt, local.Title, 0)
 			if s.Current() != local || !s.TakeShown() {

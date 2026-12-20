@@ -80,18 +80,20 @@ func (s *State) conversationButton(c *ui.Context, cv *preview.Conversation, kind
 	}
 	title := Title(c, cv)
 	b := ui.ButtonBase().Key(RowKey(cv)).Label(title).ContextMenu(func(m *ui.Menu) {
+		// MyGo builds the menu in a Watch. Resolve its targets now, but
+		// publish selection changes after the menu snapshot has been read.
 		// On macOS MyGo dispatches Control-click to the context menu before
 		// OnPointer. Keep the sidebar's Control toggle alongside Command.
 		if mods := ui.Untrack(c.Modifiers); runtime.GOOS == "darwin" && mods&ui.Ctrl != 0 {
 			s.clickRow(cv, position, mods)
-			s.changed()
+			c.Post(s.changed)
 			return
 		}
 		wasSelected := s.rows.Has(position.key)
 		s.sessionMenu(c, m, cv)
 		if !wasSelected && s.rows.Has(position.key) {
 			s.rows.anchor = position
-			s.changed()
+			c.Post(s.changed)
 		}
 	})
 	look(b)
