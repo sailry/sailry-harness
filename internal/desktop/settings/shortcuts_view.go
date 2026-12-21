@@ -157,7 +157,11 @@ func shortcutControl(c *ui.Context, k *Keys, s Shortcut, page ui.Element) {
 	})
 	if k.refocus == s.ID && !k.Recording() {
 		k.refocus = ""
-		b.Focus()
+		c.Post(func() {
+			if b.Valid() && !k.Recording() {
+				b.Focus()
+			}
+		})
 	}
 	if !recording {
 		return

@@ -177,8 +177,12 @@ func Page(c *ui.Context, s *State, d *preview.Data, look Look) {
 }
 
 func renderPage(c *ui.Context, s *State, section Section, native *NativePage, plugin *PluginPage, look Look) {
-	if section != s.Section {
-		s.Open(section)
+	if previous := s.Section; section != previous {
+		c.Post(func() {
+			if s.Section == previous && !s.HasSection(previous) {
+				s.Open(section)
+			}
+		})
 	}
 	if plugin != nil {
 		if plugin.Render != nil {

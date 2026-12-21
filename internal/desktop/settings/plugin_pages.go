@@ -275,7 +275,11 @@ func (s *State) renderFloating(c *ui.Context) {
 	}
 	page, _, _ := s.lookupSection(editor.Section)
 	if !editor.Current() || page == nil || page.Dialogs == nil || !page.Dialogs(c, editor.Model) {
-		s.CloseFloatingEditor()
+		c.Post(func() {
+			if s.Floating == editor {
+				s.CloseFloatingEditor()
+			}
+		})
 	}
 }
 

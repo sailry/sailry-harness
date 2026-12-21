@@ -20,7 +20,9 @@ func shortcutsPage(k *Keys, mode theme.Mode, width int) *ui.Tester {
 	tt := ui.NewTesterWith(func() {
 		c := ui.Current()
 		theme.Apply(c, "", mode)
-		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(24), style.Background(theme.Of(c).Background)).Children(func() { shortcuts(c, k) })
+		ui.Dynamic(func() {
+			ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(24), style.Background(theme.Of(c).Background)).Children(func() { shortcuts(c, k) })
+		})
 	}, float32(width), 3200, ui.TesterOptions{Dark: mode == theme.Dark, Preferences: ui.Preferences{ReduceTransparency: true}})
 	tt.SetLocale("en")
 	tt.Frame()
@@ -215,6 +217,9 @@ func TestShortcutRecorderFocus(t *testing.T) {
 	tt.Frame()
 	if f := focusedButton(tt); k.Recording() || k.Overrides()["conversation.new"] != "secondary-shift-n" || f.Name != name || f.Value != other || !tt.HasText(other) {
 		t.Fatalf("taking a key: recording %v, %v, focus on %+v", k.Recording(), k.Overrides(), f)
+	}
+	if sites := tt.OwnedWrites(); len(sites) != 0 {
+		t.Fatalf("shortcut refocus wrote signals during rendering: %v", sites)
 	}
 
 	tt.Key(0, ui.KeyEnter)
