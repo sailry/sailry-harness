@@ -93,7 +93,7 @@ func TestReadActivityAvoidsAgentRunsFullScan(t *testing.T) {
 		if act.Background != 0 || act.Waiting != nil {
 			return fmt.Errorf("unexpected activity background/waiting: %+v", act)
 		}
-		for _, query := range []string{activeActivityRun, recentActivityRun, inactiveActivityRun} {
+		for _, query := range []string{activeActivityRun, recentActivityRun, localActivityRun, inactiveActivityRun} {
 			rows, err := db.QueryContext(ctx, "EXPLAIN QUERY PLAN "+query, sessionID.String())
 			if err != nil {
 				return err
@@ -113,6 +113,12 @@ func TestReadActivityAvoidsAgentRunsFullScan(t *testing.T) {
 			}
 			if err := rows.Err(); err != nil {
 				return err
+			}
+			if query == localActivityRun {
+				text := strings.Join(plan, " ")
+				if !strings.Contains(text, "turns_session") || strings.Contains(text, "SORTER") || !strings.Contains(text, "conversation_turns_turn") {
+					return fmt.Errorf("old session lookup lost indexed reverse order: %v", plan)
+				}
 			}
 			if query == recentActivityRun && !strings.Contains(strings.Join(plan, " "), "INTEGER PRIMARY KEY") {
 				return fmt.Errorf("recent run lookup missed admission order: %v", plan)

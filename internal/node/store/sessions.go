@@ -88,7 +88,7 @@ func readSessionDefinition(ctx context.Context, db *sql.Conn, id protocol.Sessio
 	} else if !errors.Is(err, sql.ErrNoRows) {
 		return value, err
 	}
-	delegation, err := readBody[protocol.Delegation](ctx, db, "SELECT d.body FROM agent_delegations d JOIN turns t ON t.id=d.turn WHERE t.session=?1 ORDER BY t.rowid LIMIT 1", id.String())
+	delegation, err := foundingDelegation(ctx, db, id)
 	if err != nil {
 		return value, err
 	}

@@ -32,6 +32,16 @@ const recentActivityRun = `SELECT a.body FROM turns t
     AND json_extract(a.body,'$.joined') IS NULL AND json_extract(a.body,'$.status')!='queued'
     ORDER BY t.rowid DESC LIMIT 1`
 
+// An ordinary session can be old relative to other conversations. Walk its
+// own admission index backwards, excluding rewound, joined and queued turns.
+// Forks can inherit turns and must still rank their complete membership.
+const localActivityRun = `SELECT a.body FROM turns t
+    CROSS JOIN conversation_turns h ON h.session=t.session AND h.turn=t.id
+    CROSS JOIN agent_runs a ON a.turn=t.id
+    WHERE t.session=?1 AND NOT EXISTS(SELECT 1 FROM session_forks WHERE session=?1)
+    AND json_extract(a.body,'$.joined') IS NULL AND json_extract(a.body,'$.status')!='queued'
+    ORDER BY t.rowid DESC LIMIT 1`
+
 const inactiveActivityRun = `SELECT a.body FROM conversation_turns h
     JOIN turns t ON t.id=h.turn JOIN agent_runs a ON a.turn=t.id
     WHERE h.session=?1 AND json_extract(a.body,'$.joined') IS NULL
@@ -67,6 +77,12 @@ func readActivity(ctx context.Context, db *sql.Conn, session protocol.SessionID)
 	}
 	if run == nil {
 		run, err = readBody[protocol.ConversationRun](ctx, db, recentActivityRun, sessionText)
+		if err != nil {
+			return value, err
+		}
+	}
+	if run == nil {
+		run, err = readBody[protocol.ConversationRun](ctx, db, localActivityRun, sessionText)
 		if err != nil {
 			return value, err
 		}

@@ -111,7 +111,9 @@ func readDelegation(ctx context.Context, db *sql.Conn, turn protocol.TurnID) (*p
 	return readBody[protocol.Delegation](ctx, db, "SELECT body FROM agent_delegations WHERE turn=?1", turn.String())
 }
 func foundingDelegation(ctx context.Context, db *sql.Conn, session protocol.SessionID) (*protocol.Delegation, error) {
-	return readBody[protocol.Delegation](ctx, db, "SELECT d.body FROM agent_delegations d JOIN turns t ON t.id=d.turn WHERE t.session=?1 ORDER BY t.rowid LIMIT 1", session.String())
+	// Avoid probing every turn in long histories on nodes without children.
+	return readBody[protocol.Delegation](ctx, db, `SELECT d.body FROM agent_delegations d JOIN turns t ON t.id=d.turn
+		WHERE EXISTS(SELECT 1 FROM agent_delegations) AND t.session=?1 ORDER BY t.rowid LIMIT 1`, session.String())
 }
 func queuedInvocationInput(ctx context.Context, db *sql.Conn, turn protocol.TurnID) (protocol.ConversationQueuedMessage, error) {
 	var body []byte
