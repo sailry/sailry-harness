@@ -98,6 +98,10 @@ func Stream[V ui.StringValue, D ui.BoolValue](src V, done D, o *Options) *ViewEl
 	root.Children(func() {
 		ui.For(st.rows, func(r *blockRow) *blockRow { return r }, func(r *blockRow) {
 			ui.Column().Style(style.PaddingTop(r.top)).Children(func() {
+				if r.kind == parser.Paragraph {
+					st.streamParagraph(c, r.index, spanStyle{}, r.version)
+					return
+				}
 				ui.Dynamic(func() {
 					r.version.Get()
 					prev := outerView(c)
@@ -211,7 +215,7 @@ type blockRow struct {
 type listItem struct {
 	index, number, start, end, next int
 	revision                        uint32
-	open                            bool
+	open, fading                    bool
 }
 
 func (st *viewState) syncList(c *ui.Context, r *blockRow, b *parser.Block) bool {
@@ -227,8 +231,13 @@ func (st *viewState) syncList(c *ui.Context, r *blockRow, b *parser.Block) bool 
 		item := st.doc.Block(j)
 		k := len(items)
 		row := listItem{index: j, number: b.Number + k, start: item.Start, end: item.End, next: item.Next, open: item.Open}
+		// Fade only the affected items, including their final opaque frame.
+		row.fading = st.fade != nil && st.fade(max(item.Start, item.End-1)) < 1
 		if k < len(old) {
 			row.revision = old[k].revision
+			if row.fading && old[k].fading {
+				row.revision++
+			}
 		}
 		for n := j; n < item.Next; n++ {
 			sub := st.doc.Block(n)
@@ -254,12 +263,14 @@ func (st *viewState) syncRows(c *ui.Context) {
 		if len(rows) < len(old) {
 			r = old[len(rows)]
 		}
-		if r == nil || r.index != i || r.start != b.Start || r.kind != b.Kind || r.top != top || r.firstNote != firstNote {
+		// A retained paragraph must not carry its selection to a replacement document.
+		if r == nil || r.index != i || r.start != b.Start || r.kind != b.Kind || r.top != top || r.firstNote != firstNote ||
+			b.Kind == parser.Paragraph && r.generation != st.generation {
 			r = &blockRow{index: i, start: b.Start, kind: b.Kind, top: top, firstNote: firstNote, version: ui.NewSignal(0)}
 		}
 		fading := st.fade != nil && st.fade(max(b.Start, b.End-1)) < 1
 		changed := r.generation != st.generation || r.end != b.End || r.open != b.Open || r.fading || fading || len(r.revisions) != b.Next-i
-		retain := b.Kind == parser.List && (st.o.Block == nil || st.o.DefaultLists) && !fading
+		retain := b.Kind == parser.List && (st.o.Block == nil || st.o.DefaultLists)
 		for j := i; j < b.Next; j++ {
 			sub := d.Block(j)
 			switch sub.Kind {

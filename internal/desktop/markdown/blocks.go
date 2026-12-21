@@ -10,7 +10,15 @@ import (
 
 func (st *viewState) blocks(c *ui.Context, i int, tight bool, base spanStyle) {
 	st.eachBlock(i, tight, func(j int, top float32) {
-		ui.Column().Style(s.PaddingTop(top)).Children(func() { st.block(c, j, base, nil) })
+		ui.Column().Style(s.PaddingTop(top)).Children(func() {
+			// A reactive embed policy belongs to the paragraph, not the
+			// retained list item containing it.
+			if st.o.Block != nil && st.doc.Block(j).Kind == parser.Paragraph {
+				st.streamParagraph(c, j, base, nil)
+				return
+			}
+			st.block(c, j, base, nil)
+		})
 	})
 }
 

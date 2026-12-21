@@ -1,6 +1,7 @@
 package markdown
 
 import (
+	"slices"
 	"strings"
 
 	s "github.com/egoist/mygo/style"
@@ -8,17 +9,66 @@ import (
 	"github.com/egoist/mygo/ui/markdown/parser"
 )
 
+func (p *para) dataOnly() bool {
+	return len(p.pieces) == 1 && p.pieces[0].link == -1 && len(p.objects) == 0
+}
+
+// Keep the selectable element outside the dynamic block. A new chunk or fade
+// frame changes its runs, not the element holding the selection endpoints.
+func (st *viewState) streamParagraph(c *ui.Context, i int, base spanStyle, version *ui.Signal[int]) {
+	box := ui.Column().Style(s.MinWidth(0))
+	st.target(i, box)
+	box.Children(func() {
+		runs := ui.NewSignalFunc([]span(nil), slices.Equal).OwnedWrite()
+		build := func() []span {
+			if version != nil {
+				version.Get()
+			}
+			prev, outer := st.cur, outerView(c)
+			st.cur = i
+			setBuilding(c, st)
+			defer func() {
+				st.cur = prev
+				setBuilding(c, outer)
+			}()
+			// Embeds can replace a paragraph as the syntax or policy changes.
+			if f := st.o.Block; f != nil && f(c, st.doc, i) {
+				return nil
+			}
+			if imagesOnly(st.doc.Inlines(i)) {
+				st.images(c, i)
+				return nil
+			}
+			p := st.para(i, base)
+			if p.dataOnly() {
+				return p.pieces[0].spans
+			}
+			st.richParagraph(c, i, p)
+			return nil
+		}
+		ui.Dynamic(func() { runs.Set(build()) })
+		ui.Show(func() bool { return len(runs.Get()) > 0 }, func() {
+			el := ui.Spans(func() []ui.Span { return nativeSpans(runs.Get()) })
+			st.note(el.ID(), i, -1)
+		})
+	})
+}
+
 // Inline objects are real children of RichText in MyGo 1. Keeping the joiners
 // and objects in their original order also keeps selection offsets exact.
 func (st *viewState) paragraph(c *ui.Context, i int, base spanStyle) ui.Element {
 	p := st.para(i, base)
 	// Data-only runs need no inline child nodes or second composition at layout.
 	// Keep the same paragraph as the selection and copy target.
-	if len(p.pieces) == 1 && p.pieces[0].link == -1 && len(p.objects) == 0 {
+	if p.dataOnly() {
 		el := ui.Spans(nativeSpans(p.pieces[0].spans))
 		st.note(el.ID(), i, -1)
 		return el
 	}
+	return st.richParagraph(c, i, p)
+}
+
+func (st *viewState) richParagraph(c *ui.Context, i int, p *para) ui.Element {
 	var pills []*nativePill
 	el := ui.RichText(func() {
 		obj := 0

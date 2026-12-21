@@ -95,6 +95,76 @@ func TestStreamRetainsListItems(t *testing.T) {
 	}
 }
 
+func TestStreamRetainsSelectionDuringReveal(t *testing.T) {
+	for _, tc := range []struct {
+		name, start, appendText, tail string
+		block                         int
+	}{
+		{"paragraph", "Selected words", " with more text", "Selected words with more text", 1},
+		{"next block", "Selected words", "\n\nNew paragraph", "New paragraph", 1},
+		{"list", "- Selected words\n- growing", " with more text", "growing with more text", 3},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			src, done := ui.NewSignal(tc.start), ui.NewSignal(false)
+			var v *ViewElement
+			o := &Options{Reveal: &Reveal{Unit: ByCharacter}, DefaultLists: true}
+			// A reply's embed policy can change at completion even when the
+			// paragraph still falls through to the default renderer.
+			o.Block = func(_ *ui.Context, d *parser.Document, i int) bool {
+				if d.Block(i).Kind == parser.Paragraph {
+					done.Get()
+				}
+				return false
+			}
+			tt := ui.NewTester(func() { v = Stream(src, done, o) }, 480, 200)
+			defer tt.Close()
+			for i := 0; i < 50 && !v.Revealed().Get(); i++ {
+				tt.Advance(20 * time.Millisecond)
+			}
+			if !v.Revealed().Get() {
+				t.Fatal("initial text did not settle")
+			}
+			box := v.st.targets[tc.block].LayoutBounds()
+			tt.Drag(ui.Point{X: box.X + 1, Y: box.Center().Y}, ui.Point{X: box.X + 48, Y: box.Center().Y})
+			tt.Frame()
+			selected := v.SelectedTexts()
+			if len(selected) != 1 || selected[0].Start == selected[0].End {
+				t.Fatalf("missing initial selection: %+v", selected)
+			}
+			want := selected[0]
+			checkSelection := func() {
+				t.Helper()
+				got := v.SelectedTexts()
+				if len(got) != 1 || got[0].Element != want.Element || got[0].Start != want.Start || got[0].End != want.End {
+					t.Fatalf("selection changed: %+v, want %+v", got, want)
+				}
+			}
+			src.Set(tc.start + tc.appendText)
+			tt.Frame()
+			faded := false
+			for i := 0; i < 50; i++ {
+				tt.Advance(20 * time.Millisecond)
+				checkSelection()
+				if fade := v.st.fade; fade != nil && fade(len(tc.start)) < 1 {
+					faded = true
+					if fade(len(tc.start)-1) != 1 {
+						t.Fatal("new reveal replayed the old text")
+					}
+				}
+				if v.Revealed().Get() {
+					break
+				}
+			}
+			if !faded || !v.Revealed().Get() || !tt.HasText(tc.tail) {
+				t.Fatalf("appended text did not fade in and settle: %q", tt.Texts())
+			}
+			done.Set(true)
+			tt.Frame()
+			checkSelection()
+		})
+	}
+}
+
 func TestStreamListResolvesLateReference(t *testing.T) {
 	const start = "1. [late][ref]\n2. keep **me**\n\n"
 	src := ui.NewSignal(start)
