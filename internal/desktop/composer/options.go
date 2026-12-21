@@ -264,36 +264,44 @@ func (s *State) project(ctx *Context) *Project {
 	return nil
 }
 
-func (s *State) OpenProjectPicker() {
-	if s.requestProject != nil {
-		s.requestProject()
-	}
+type projectPickerBinding struct {
+	window  *ui.Context
+	ctx     *Context
+	pending bool
 }
 
-// The bar owns the request, not the trigger that a layout change can replace.
+// DynamicOn can mount the same draft's new bar before retiring the old one.
+// Each bar owns its request, even when its trigger is replaced during layout.
 func (s *State) bindProjectPicker(c *ui.Context, ctx *Context) {
-	active := true
+	bar := &projectPickerBinding{window: c, ctx: ctx}
+	s.projectPicker = bar
 	ui.OnCleanup(func() {
-		active = false
-		s.requestProject, s.projectPicker = nil, false
+		if s.projectPicker == bar {
+			s.projectPicker = nil
+		}
 	})
-	locked := func() bool { return ctx.Readonly || ctx.LocationLocked || len(s.Attachments) > 0 }
-	s.requestProject = func() {
-		if s.projectPicker || locked() {
+}
+
+func (s *State) OpenProjectPicker() {
+	bar := s.projectPicker
+	if bar == nil || bar.pending {
+		return
+	}
+	locked := func() bool { return bar.ctx.Readonly || bar.ctx.LocationLocked || len(s.Attachments) > 0 }
+	if locked() {
+		return
+	}
+	bar.pending = true
+	host, project := s.Host, s.Project
+	bar.window.Post(func() {
+		if s.projectPicker != bar {
 			return
 		}
-		s.projectPicker = true
-		host, project := s.Host, s.Project
-		c.Post(func() {
-			if !active {
-				return
-			}
-			s.projectPicker = false
-			if !locked() && s.Host == host && s.Project == project {
-				kit.OpenMenu(c, s.menuID("project"), true)
-			}
-		})
-	}
+		bar.pending = false
+		if !locked() && s.Host == host && s.Project == project {
+			kit.OpenMenu(bar.window, s.menuID("project"), true)
+		}
+	})
 }
 
 // Keep the trigger mounted across unrelated projections. A changed choice

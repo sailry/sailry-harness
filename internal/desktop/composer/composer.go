@@ -125,9 +125,8 @@ type State struct {
 	page               settingsPage
 	width              float32 // the toolbar's width last frame
 
-	menus          map[string]string // this composer's menu IDs (menuID)
-	projectPicker  bool
-	requestProject func()
+	menus         map[string]string // this composer's menu IDs (menuID)
+	projectPicker *projectPickerBinding
 
 	in         interaction
 	act        activity

@@ -107,6 +107,38 @@ func TestProjectRequestRetiresWithDraft(t *testing.T) {
 	}
 }
 
+func TestProjectPickerSurvivesOverlappingDraftRemount(t *testing.T) {
+	state := New("model")
+	split := ui.NewSignal(false)
+	tt := uitest.Fast(func(c *ui.Context) {
+		theme.Apply(c, "", theme.Light)
+		ui.DynamicOn(split.Get, func(inSplit bool) {
+			project := Project{ID: "old", Name: "Old target"}
+			if inSplit {
+				project = Project{ID: "new", Name: "New target"}
+			}
+			state.contextBar(c, &Context{Projects: []Project{project}}, nil)
+		})
+	}, 600, 480, "en")
+	defer tt.Close()
+
+	state.OpenProjectPicker()
+	split.Set(true)
+	tt.Frame()
+	if tt.HasText("Old target") || tt.HasText("New target") {
+		t.Fatal("the retired bar's pending request opened a menu after the split")
+	}
+	state.OpenProjectPicker()
+	tt.Advance(time.Second)
+	if err := tt.Click("New target"); err != nil {
+		t.Fatal(err, tt.Texts())
+	}
+	tt.Frame()
+	if state.Project != "new" {
+		t.Fatalf("replacement bar selected project %q", state.Project)
+	}
+}
+
 func TestDraftLocationMenuEmptyProjects(t *testing.T) {
 	uitest.Parallel(t)
 	state := New("local/model")

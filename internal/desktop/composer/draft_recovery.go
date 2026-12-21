@@ -57,7 +57,7 @@ func (s *State) Idle() bool {
 		s.Draft == "" && len(s.Attachments) == 0 && len(s.References) == 0 &&
 		!s.Running && !s.Stoppable && s.Dictation.Phase == Idle &&
 		len(s.recovery.drafts) == 0 && len(s.recovery.outgoing) == 0 && s.recovery.pending == nil &&
-		!s.picker && !s.settings && !s.projectPicker &&
+		!s.picker && !s.settings && (s.projectPicker == nil || !s.projectPicker.pending) &&
 		!s.queueOpen && s.queue.editing == "" && s.queue.text == "" && !s.queue.saving && !s.queue.loading &&
 		len(s.view.Images) == 0
 }
