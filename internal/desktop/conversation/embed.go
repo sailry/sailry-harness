@@ -13,15 +13,19 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
 )
 
-func (s *State) replyMarkdown(c *ui.Context, row ui.Element, turn, text string, streaming, allowEmbeds bool) ui.Element {
-	return s.replyMarkdownStream(c, row, turn, func() string { return text }, func() bool { return streaming }, func() bool { return allowEmbeds })
-}
+type replyEmbeds uint8
+
+const (
+	noEmbeds replyEmbeds = iota
+	imageEmbeds
+	allEmbeds
+)
 
 // replyMarkdownStream mounts a single view. Only the parser's changing blocks
 // update while the reply grows; actions keep the mounted turn and slot.
-func (s *State) replyMarkdownStream(c *ui.Context, row ui.Element, turn string, text func() string, streaming, allowEmbeds func() bool) ui.Element {
+func (s *State) replyMarkdownStream(c *ui.Context, row ui.Element, turn string, text func() string, streaming func() bool, policy func() replyEmbeds) ui.Element {
 	binding := &replyMarkup{}
-	binding.open, binding.block = binding.openLink, binding.embedBlock
+	binding.open = binding.openLink
 	listKey := s.renderSlot
 	if listKey == "" {
 		listKey = s.renderSession
@@ -32,17 +36,19 @@ func (s *State) replyMarkdownStream(c *ui.Context, row ui.Element, turn string, 
 	// Bind custom code renderers once, including a fence that starts after mount.
 	binding.bindCodeBlocks(s)
 	scope := s.contentScope()
-	embeds := ui.NewMemo(allowEmbeds)
+	embeds := ui.NewMemo(policy)
 	binding.options.DefaultLists = true // Embeds replace paragraphs only.
 	binding.options.Block = func(c *ui.Context, d *parser.Document, i int) bool {
-		if d.Block(i).Kind != parser.Paragraph || !embeds.Get() || binding.list == nil {
+		if d.Block(i).Kind != parser.Paragraph || binding.list == nil {
 			return false
 		}
-		if session := binding.list.frame.session; s.Embed == nil && (session == nil || session.Embed == nil) {
+		mode := embeds.Get()
+		f := &binding.list.frame
+		if mode == noEmbeds || f.state == nil || f.state.Embed == nil && (f.session == nil || f.session.Embed == nil) {
 			return false
 		}
 		rendered := false
-		scope(func() { rendered = binding.block(c, d, i) })
+		scope(func() { rendered = f.state.embed(c, d, i, f.actions, binding, mode == allEmbeds) })
 		return rendered
 	}
 	source := func() string {
@@ -108,13 +114,8 @@ func (m *replyMarkup) bindCodeBlocks(s *State) {
 	m.options.Code = code
 }
 
-func (m *replyMarkup) embedBlock(c *ui.Context, d *parser.Document, i int) bool {
-	f := &m.list.frame
-	return f.state != nil && f.state.embed(c, d, i, f.actions, m)
-}
-
 // embed builds paragraph i of d as its cards and reports whether it did.
-func (s *State) embed(c *ui.Context, d *parser.Document, i int, actions Actions, m *replyMarkup) bool {
+func (s *State) embed(c *ui.Context, d *parser.Document, i int, actions Actions, m *replyMarkup, deliverLinks bool) bool {
 	inlines := d.Inlines(i)
 	parentKind := d.Block(d.Block(i).Parent).Kind
 	var entries []embedEntry
@@ -136,8 +137,8 @@ func (s *State) embed(c *ui.Context, d *parser.Document, i int, actions Actions,
 					fallbackDest: in.Dest,
 					label:        imgLabel,
 				})
-			} else if parentKind == parser.Root {
-				// Only a top-level paragraph delivers; a list or quote refers.
+			} else if deliverLinks && parentKind == parser.Root {
+				// Only a completed answer delivers standalone links as cards.
 				links++
 				entries = append(entries, embedEntry{
 					dest:         in.Dest,

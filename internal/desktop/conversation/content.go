@@ -151,6 +151,11 @@ func (s *State) files(c *ui.Context, key string, list []File, actions Actions) {
 func (s *State) imageList(c *ui.Context, key string, list []Image, end, generated bool) {
 	// A picture that cannot show is a line of text, not an empty frame.
 	resolve, session := s.resolveImage, s.renderSession
+	// A streamed paragraph can mount after withSession returns. Capture the
+	// slot's resolver now: SourceInView runs outside the rendering scope.
+	if l := s.lists[s.renderSlot]; l != nil && l.frame.id == session && l.frame.session != nil {
+		resolve = l.frame.session.ResolveImage
+	}
 	shown := make([]Image, 0, len(list))
 	missing := 0
 	for _, im := range list {

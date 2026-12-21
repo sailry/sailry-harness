@@ -9,7 +9,7 @@ import (
 )
 
 func TestReplyListTracksEmbedPermission(t *testing.T) {
-	allowed := ui.NewSignal(false)
+	allowed := ui.NewSignal(noEmbeds)
 	const start = "- first\n- ![second](preview.png)"
 	text := ui.NewSignal(start)
 	s := New()
@@ -39,7 +39,7 @@ func TestReplyListTracksEmbedPermission(t *testing.T) {
 	if resolved != 0 {
 		t.Fatal("resolved a list image before embeds were enabled")
 	}
-	allowed.Set(true)
+	allowed.Set(allEmbeds)
 	w.Frame()
 	if mounts != 1 || !w.HasText("first") || !w.HasText("third") {
 		t.Fatalf("list update: mounts=%d texts=%q", mounts, w.Texts())
@@ -47,7 +47,7 @@ func TestReplyListTracksEmbedPermission(t *testing.T) {
 	if resolved != 1 || !w.HasText("preview.png") {
 		t.Fatalf("enabled list image: resolutions=%d texts=%q", resolved, w.Texts())
 	}
-	allowed.Set(false)
+	allowed.Set(noEmbeds)
 	w.Frame()
 	if resolved != 1 || w.HasText("preview.png") || !w.HasText("third") {
 		t.Fatalf("disabled list image: resolutions=%d texts=%q", resolved, w.Texts())
@@ -83,7 +83,7 @@ func TestReplyStreamBindsMarkdownBlocksToTranscript(t *testing.T) {
 				s.listOf(id).frame = transcriptFrame{state: s, id: id, session: sess}
 				row := ui.Column().Key(id).Style(style.Width(style.Fill))
 				row.Children(func() {
-					s.replyMarkdownStream(c, row, "turn", text.Get, func() bool { return true }, func() bool { return false })
+					s.replyMarkdownStream(c, row, "turn", text.Get, func() bool { return true }, func() replyEmbeds { return noEmbeds })
 				})
 			}
 		})
@@ -154,7 +154,12 @@ func TestReplyStreamRetainsCompletedFence(t *testing.T) {
 		theme.Apply(c, "", theme.Light)
 		row := ui.Column().Style(style.Size(style.Fill))
 		row.Children(func() {
-			s.replyMarkdownStream(c, row, "turn", text.Get, streaming.Get, func() bool { return !streaming.Get() })
+			s.replyMarkdownStream(c, row, "turn", text.Get, streaming.Get, func() replyEmbeds {
+				if streaming.Get() {
+					return noEmbeds
+				}
+				return allEmbeds
+			})
 		})
 	}, 600, 300, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
 	w.Frame()

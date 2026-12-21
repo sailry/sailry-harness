@@ -1557,7 +1557,7 @@ func (s *State) speaker(c *ui.Context, name, role string, size float32) {
 // run: a standalone call (a subagent's spawn) starts a block of its own, yet
 // it still links to, and in concise display merges with, the calls beside
 // it. A run keeps its first block's key, so the blocks after it stay put.
-func (s *State) blocks(c *ui.Context, turn string, blocks []Block, continuing, shimmerTools, allowEmbeds bool, phase Phase, actions Actions) {
+func (s *State) blocks(c *ui.Context, turn string, blocks []Block, continuing, shimmerTools, deliverLinks bool, phase Phase, actions Actions) {
 	p := theme.Of(c)
 	size := textSize(c)
 	for i := 0; i < len(blocks); i++ {
@@ -1588,7 +1588,13 @@ func (s *State) blocks(c *ui.Context, turn string, blocks []Block, continuing, s
 				}
 				streaming := continuing && last && phase == Generating
 				text := s.streamSource(c, key, b.Text, streaming)
-				s.span(s.replyMarkdownStream(c, row, b.SourceTurn, text, func() bool { return streaming }, func() bool { return allowEmbeds }), 0, 0, 0)
+				// A complete image may be the subject of a pending question, even
+				// after another tool moves this paragraph into the work section.
+				policy := imageEmbeds
+				if deliverLinks {
+					policy = allEmbeds
+				}
+				s.span(s.replyMarkdownStream(c, row, b.SourceTurn, text, func() bool { return streaming }, func() replyEmbeds { return policy }), 0, 0, 0)
 			case ReasoningBlock:
 				if s.CompactDisplay {
 					return

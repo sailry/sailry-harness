@@ -36,7 +36,6 @@ type replyMarkup struct {
 	turn           string
 	options, mixed markdown.Options
 	open           func(string)
-	block          func(*ui.Context, *parser.Document, int) bool
 }
 
 // A mounted reply owns its Markdown options and their internal synchronized
