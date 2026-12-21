@@ -126,7 +126,7 @@ func (node *Node) nativeProviderHTTP(ctx context.Context, provider protocol.Prov
 		return "", protocol.PluginHttpResponse{}, err
 	}
 	fetch := func() (protocol.PluginHttpResponse, error) {
-		return plugins.ExecuteHTTP(ctx, prepared, authorization.HTTPClient())
+		return plugins.ExecuteHTTP(ctx, prepared, node.auth.client)
 	}
 	var value protocol.PluginHttpResponse
 	if capture.Endpoint.CacheTtlMs != nil {

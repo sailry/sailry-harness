@@ -357,6 +357,13 @@ func ReadProviderAuthorization(ctx context.Context, db *sql.Conn, node protocol.
 	return resolveCapturedProviderKey(ctx, db, node, reference, provider)
 }
 
+// ProviderRenewalDue is shared by the read-only authorization check and the
+// transaction that rechecks the grant before admitting a renewal.
+func ProviderRenewalDue(grant providers.AccountGrant, now time.Time) bool {
+	due, expiry := grant.RenewalAt(), grant.Expiry()
+	return due != nil && (*due <= uint64(now.UnixMilli()) || expiry != nil && *expiry <= uint64(now.Add(time.Minute).UnixMilli()))
+}
+
 func BeginProviderRenewal(ctx context.Context, db *sql.Conn, node protocol.NodeID, provider protocol.ConversationProvider, reference protocol.CredentialRef, now time.Time) (*ProviderRenewal, error) {
 	return beginProviderRenewal(ctx, db, node, provider, reference, now, false)
 }
@@ -418,9 +425,7 @@ func beginProviderRenewal(ctx context.Context, db *sql.Conn, node protocol.NodeI
 			return nil, protocol.NewConfigurationFault(protocol.ConfigurationAuthenticationChanged, "model authentication changed; sign in again")
 		}
 	}
-	due := grant.RenewalAt()
-	expiry := grant.Expiry()
-	if due == nil || *due > uint64(now.UnixMilli()) && (expiry == nil || *expiry > uint64(now.Add(time.Minute).UnixMilli())) {
+	if !ProviderRenewalDue(grant, now) {
 		return nil, nil
 	}
 	if grant.EarliestRefreshAt != nil && *grant.EarliestRefreshAt > uint64(now.UnixMilli()) {

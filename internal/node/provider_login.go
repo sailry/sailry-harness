@@ -440,6 +440,16 @@ func (node *Node) providerAuthorization(ctx context.Context, provider protocol.C
 	if reference.Node != node.ID() {
 		return node.readProviderAuthorization(ctx, provider, reference)
 	}
+	// Routine account reads must not queue behind the writer just to find
+	// that a grant is fresh. Only skip renewal after full authorization; a
+	// pending, expired or otherwise unreadable grant still takes the shared
+	// renewal path, which rechecks the current credential in its transaction.
+	if secret, err := node.readProviderAuthorization(ctx, provider, reference); err == nil {
+		grant, err := providers.DecodeAccount(secret, provider.Authentication)
+		if err == nil && !grant.RenewalPending && !grant.RenewalUncertain && !store.ProviderRenewalDue(grant, time.Now()) {
+			return secret, nil
+		}
+	}
 	if err := node.renewProviderCredential(ctx, provider, reference, false); err != nil {
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
