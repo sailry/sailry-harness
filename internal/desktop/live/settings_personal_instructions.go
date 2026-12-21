@@ -179,6 +179,11 @@ func (r *Runtime) deliverInstructions(apply func(*ui.Context)) {
 		}
 		if r.ctx.Err() == nil {
 			apply(nil)
+			// Direct window updates bypass the frame queue. Publish the read or
+			// save result only if the editor still belongs to the shown host.
+			if root.App.Settings.PersonalInstructions == &r.personalInstructions.editor {
+				root.App.Settings.Refresh()
+			}
 		}
 		root.finishEditFlush()
 	})

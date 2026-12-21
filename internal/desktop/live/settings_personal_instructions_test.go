@@ -6,10 +6,71 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/egoist/mygo/ui"
+	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/settings"
+	"github.com/sailry/sailry-harness/internal/desktop/uitest"
 	"github.com/sailry/sailry-harness/internal/link"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
+
+// A window update can deliver the initial read without another snapshot or action.
+func TestPersonalInstructionsFirstReadEnablesEditing(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r, source, e, drain := instructionsCloseFixture(t)
+		e.Known = false
+		s := r.App.Settings
+		s.Open(settings.Conversation)
+		s.EditPersonalInstructions = r.queuePersonalInstructionsSave
+		source.respond = func(req protocol.Request) link.Response {
+			value := protocol.PersonalInstructions{Revision: new("initial")}
+			if input, ok := detail[protocol.CommandSavePersonalInstructionsPayload](req.Command.Data); ok {
+				value.Text = input.Text
+			}
+			return link.Response{Output: protocol.Output{Kind: "personal_instructions", Data: value}}
+		}
+		r.readPersonalInstructions()
+		tt := uitest.New(func(c *ui.Context) { settings.Page(c, s, nil, settings.Look{}) }, 920, 800, 1, "en", uitest.Quiet)
+		defer tt.Close()
+		label := i18n.In("en", "settings_custom_prompt")
+		if field, ok := tt.AccessByRole(ui.RoleTextField, label); !ok || !field.Disabled {
+			t.Fatal("expected a disabled editor until the first read")
+		}
+		drain()
+		tt.Frame()
+		field, ok := tt.AccessByRole(ui.RoleTextField, label)
+		if !ok || !e.Known || field.Disabled {
+			t.Fatalf("read did not enable editor: known=%t, field=%+v", e.Known, field)
+		}
+		tt.ClickAt(field.Bounds.Center())
+		if caret, active := tt.TextCaret(); !active || !field.Bounds.Contains(caret.Center()) {
+			t.Fatalf("no insertion point in editor: %v", caret)
+		}
+		tt.Type("First line")
+		tt.Key(0, ui.KeyEnter)
+		tt.Type("第二行")
+		const want = "First line\n第二行"
+		if e.Draft != want || r.personalInstructions.queued {
+			t.Fatalf("unexpected multiline draft: %+v", e)
+		}
+		tt.Key(0, ui.KeyTab)
+		tt.Frame()
+		if !r.personalInstructions.queued {
+			t.Fatal("leaving the editor did not queue a save")
+		}
+		r.FlushEdits(nil)
+		drain()
+		writes := source.sent("save_personal_instructions")
+		if len(writes) != 1 || e.Saved != want {
+			t.Fatalf("got %d saves, editor=%+v", len(writes), e)
+		}
+		input, _ := detail[protocol.CommandSavePersonalInstructionsPayload](writes[0].Data)
+		if input.ExpectedRevision == nil || *input.ExpectedRevision != "initial" || input.Text != want {
+			t.Fatalf("unexpected save: %+v", input)
+		}
+		uitest.CheckSignals(t, tt)
+	})
+}
 
 // A close waits for the latest draft and the revision from the preceding
 // write even when the window builds no frames.
