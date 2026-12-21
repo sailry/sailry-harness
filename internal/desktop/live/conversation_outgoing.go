@@ -88,7 +88,9 @@ func (x *conversationActions) stageOutgoing(message composer.Message) *conversat
 	x.r.composerOutgoing[x.cv.ID] = pending
 	x.comp.HoldOutgoingAttachments(message.Attachments, func() bool { return x.r.composerOutgoing[x.cv.ID] == pending })
 	x.r.projectOutgoing(x.cv, protocol.ConversationPage{})
-	x.r.App.Messages.List(x.cv.ID).ScrollToEnd()
+	if x.mounted == nil || x.transcriptSlot != "" {
+		x.r.App.Messages.FollowOutgoing(x.transcriptSlot, x.cv.ID)
+	}
 	x.r.App.NotifySessionOn(x.cv.Node, x.cv.ID)
 	return pending
 }

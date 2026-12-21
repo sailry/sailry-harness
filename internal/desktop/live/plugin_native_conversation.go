@@ -708,6 +708,9 @@ func dockedSessionControls(view *ui.Context, history *dockedSessionHistory, bloc
 }
 
 func (r *Runtime) drawDockedConversation(view *ui.Context, slot string, target *viewmodel.Conversation, comp *composer.State, context *composer.Context, actions shell.ConversationActions, nudgeEmpty bool, emptyState func(*ui.Context)) {
+	if x, ok := actions.(*conversationActions); ok {
+		x.transcriptSlot = slot
+	}
 	if nudgeEmpty && len(target.Turns) == 0 && !target.Session.Loading {
 		ui.Column().Key("session-empty").Style(sty.Grow(1), sty.MinHeight(0), sty.Width(sty.Fill), sty.Justify(sty.Center), sty.Align(sty.Center)).Children(func() {
 			if emptyState != nil {

@@ -991,6 +991,7 @@ type conversationActions struct {
 	mounted        *windowDockedConversation
 	mountedDraft   *windowDockedConversation
 	resourceSource *conversationResourceSource
+	transcriptSlot string
 	// restore is the submission a failed send offers to put back.
 	restore          *composer.Message
 	restoreDraft     string // the composer's fingerprint when it was captured
@@ -1206,8 +1207,8 @@ func (x *conversationActions) finishSubmission(output protocol.Output, draftSess
 		x.comp.Draft = ""
 		x.comp.References = nil
 		x.comp.Attachments = nil
-		if draftSession {
-			x.r.App.Messages.List(x.cv.ID).ScrollToEnd()
+		if draftSession && x.transcriptSlot == "" && x.mounted == nil {
+			x.r.App.Messages.FollowOutgoing("", x.cv.ID)
 		}
 	} else if draftSession {
 		x.comp.Attachments = slices.DeleteFunc(x.comp.Attachments, func(a *composer.Attachment) bool {
