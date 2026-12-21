@@ -308,6 +308,7 @@ func testHostLayout(t *testing.T) {
 // The monitored device's More menu keeps ports, updates, editing and revocation.
 func testHostMenu(t *testing.T) {
 	a, tt := newTester(t)
+	defer checkShellSignals(t, tt)
 	en := func(key string) string { return i18n.In("en", key) }
 	a.OpenHost("local")
 	a.Notify()

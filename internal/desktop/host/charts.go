@@ -165,10 +165,10 @@ func hover(c *ui.Context, area ui.Element, label string, data *ui.Memo[plot]) {
 	// ignores input. A native tooltip lets the pointer reach the plot below.
 	area.TooltipPlacement(ui.Placement{Side: ui.SideRight, Align: style.Center, Offset: 8}).TooltipFollowsPointer(style.Horizontal)
 	ui.TooltipBase(area, label, func(tip ui.Element) {
-		p := theme.Of(c)
 		kit.Anchored(tip, area, kit.TipLayer)
-		kit.Floating(c, tip).Style(style.Radius(p.Radius), style.Padding(6, 10), style.Gap(4)).Hidden(func() bool { return nearest.Get() < 0 })
+		kit.Floating(c, tip).Style(style.Radius(func() float32 { return theme.Of(c).Radius }), style.Padding(6, 10), style.Gap(4)).Hidden(func() bool { return nearest.Get() < 0 })
 		ui.Dynamic(func() {
+			p := theme.Of(c)
 			at := nearest.Get()
 			if at < 0 {
 				return

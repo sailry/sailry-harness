@@ -169,6 +169,11 @@ func TestPage(t *testing.T) {
 	t.Cleanup(tt.Close)
 	tt.Frame()
 	tt.Frame()
+	defer func() {
+		if reads := tt.Untracked(); len(reads) != 0 {
+			t.Errorf("untracked monitor reads: %v", reads)
+		}
+	}()
 	en := func(key string, args ...any) string { return i18n.In("en", key, args...) }
 	// The header's line: the platform, then the two versions after their labels.
 	// The header's facts are tags: the platform, then the versions.
@@ -584,6 +589,9 @@ func TestRefreshRetainsProcessSearch(t *testing.T) {
 	tt.Frame()
 	if !tt.HasText("8.5%") || tt.HasText("notebook") || mounts != 1 {
 		t.Fatalf("filter lost after reconnect: %q", tt.Texts())
+	}
+	if reads := tt.Untracked(); len(reads) != 0 {
+		t.Errorf("untracked process refresh reads: %v", reads)
 	}
 }
 

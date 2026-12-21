@@ -23,6 +23,20 @@ func MetricsPanel(c *ui.Context, s *State, h *Host) {
 		return
 	}
 	s.init()
+	ui.Dynamic(func() { metricsView(c, s, h) })
+	ui.Watch(func() string { s.changes.Get(); return h.MetricsError }, func(_, _ string) {
+		if !h.Live && h.MetricsError != "" && s.metricsFailed != h.MetricsError {
+			key := "metrics_error"
+			if h.plain(c) {
+				key = "live_metrics_error"
+			}
+			kit.Error(c, i18n.T(c, key), h.MetricsError)
+		}
+		s.metricsFailed = h.MetricsError
+	})
+}
+
+func metricsView(c *ui.Context, s *State, h *Host) {
 	sample := s.sampleReader(h)
 	p := theme.Of(c)
 	t := tonesOf(p)
@@ -104,16 +118,6 @@ func MetricsPanel(c *ui.Context, s *State, h *Host) {
 				})
 			})
 		})
-	})
-	ui.Watch(func() string { s.changes.Get(); return h.MetricsError }, func(_, _ string) {
-		if !h.Live && h.MetricsError != "" && s.metricsFailed != h.MetricsError {
-			key := "metrics_error"
-			if h.plain(c) {
-				key = "live_metrics_error"
-			}
-			kit.Error(c, i18n.T(c, key), h.MetricsError)
-		}
-		s.metricsFailed = h.MetricsError
 	})
 }
 

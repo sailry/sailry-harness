@@ -133,10 +133,9 @@ func title(c *ui.Context, text string) ui.Element {
 
 // heading is a metric's label after its series' mark.
 func heading(c *ui.Context, label string, tone style.Color) {
-	p := theme.Of(c)
 	ui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
 		tick(c, tone)
-		ui.Text(label).Style(style.FontSize(kit.CaptionFont), style.SingleLine(true), style.TextColor(p.MutedForeground))
+		ui.Text(label).Style(style.FontSize(kit.CaptionFont), style.SingleLine(true), style.TextColor(func() style.Color { return theme.Of(c).MutedForeground }))
 	})
 }
 
@@ -180,7 +179,9 @@ func stat(c *ui.Context, label, value, total string, tone style.Color) {
 // Room not yet laid out counts as wide.
 func detail(c *ui.Context, key string, wide func() bool) ui.Element {
 	e := ui.Column().Key(key).Style(style.Grow(1), style.Shrink(1), style.Basis(detailBasis), style.MinWidth(0))
-	return e.Style(style.When(wide, style.PaddingStart(blockGap), style.BorderWidth(0, 0, 0, 1), style.BorderColor(theme.Of(c).Border)))
+	return e.Style(style.Dynamic(func() style.Attr {
+		return style.When(wide(), style.PaddingStart(blockGap), style.BorderWidth(0, 0, 0, 1), style.BorderColor(theme.Of(c).Border))
+	}))
 }
 
 // cpuCard is the processor: its load, the cores and the load averages
@@ -280,7 +281,6 @@ func gpuCard(c *ui.Context, s *State, h *Host, sample func() *Metrics, t tones, 
 		}
 		return out
 	}, slices.Equal)
-	p := theme.Of(c)
 	label := i18n.T(c, "metrics_gpu")
 	panel(c, "gpu", false, func() {
 		ui.Row().Style(style.Wrap(true), style.GapX(blockGap), style.GapY(20), style.Align(style.Center)).Children(func() {
@@ -305,7 +305,7 @@ func gpuCard(c *ui.Context, s *State, h *Host, sample func() *Metrics, t tones, 
 							}
 							kit.Select(c, "host-gpu-"+h.ID, label, s.gpu, names, false, ids)
 						} else if len(options) == 1 {
-							ui.Text(options[0].name).Style(style.FontSize(kit.CaptionFont), style.SingleLine(true), style.TextColor(p.MutedForeground))
+							ui.Text(options[0].name).Style(style.FontSize(kit.CaptionFont), style.SingleLine(true), style.TextColor(func() style.Color { return theme.Of(c).MutedForeground }))
 						}
 					})
 				})
@@ -332,11 +332,11 @@ func gpuCard(c *ui.Context, s *State, h *Host, sample func() *Metrics, t tones, 
 // used and cached, then the used, cached and swap sizes over the last
 // minute's use.
 func memoryCard(c *ui.Context, sample func() *Metrics, t tones, wide func() bool) {
-	p := theme.Of(c)
 	panel(c, "memory", false, func() {
 		ui.Row().Style(style.Wrap(true), style.GapX(blockGap), style.GapY(20), style.Align(style.Center)).Children(func() {
 			ui.Row().Key("use").Style(style.Basis(summaryBasis), style.Shrink(1), style.MinWidth(0), style.Gap(16), style.Align(style.Center)).Children(func() {
 				ui.Dynamic(func() {
+					p := theme.Of(c)
 					m := sample()
 					ui.Column().Style(style.Grow(1), style.Shrink(1), style.MinWidth(0), style.Gap(2)).Children(func() {
 						heading(c, i18n.T(c, "metrics_memory"), t.memory)
@@ -424,9 +424,9 @@ func trendCard(c *ui.Context, s *State, sample func() *Metrics, t tones) {
 // networkCard is the network: the download and upload rates over their
 // totals since the computer started, then both over the last minute.
 func networkCard(c *ui.Context, sample func() *Metrics, t tones) {
-	p := theme.Of(c)
 	panel(c, "network", true, func() {
 		ui.Dynamic(func() {
+			p := theme.Of(c)
 			m := sample()
 			ui.Row().Key("head").Style(style.Gap(8), style.Align(style.Center)).Children(func() {
 				title(c, i18n.T(c, "metrics_network")).Style(style.Grow(1))
@@ -468,9 +468,9 @@ func networkPlot(c *ui.Context, m *Metrics, t tones, axes bool) plot {
 // rates, then both over the last minute. The storage card chooses the
 // volume.
 func diskCard(c *ui.Context, s *State, h *Host, sample func() *Metrics, t tones) {
-	p := theme.Of(c)
 	panel(c, "disk", true, func() {
 		ui.Dynamic(func() {
+			p := theme.Of(c)
 			m := sample()
 			d, ok := m.Volume(s.disk.Get())
 			ui.Row().Key("head").Style(style.Gap(8), style.Align(style.Center)).Children(func() {
