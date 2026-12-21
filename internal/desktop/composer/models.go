@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"fmt"
 	"maps"
+	"reflect"
 	"slices"
 	"strings"
 	"unicode"
@@ -178,6 +179,28 @@ func (s *State) pickerOptions(ctx *Context, models []Model) []kit.ModelOption {
 	return options
 }
 
+// Keep the search editor and selection ticket on ordinary feed updates.
+// Empty and notice actions may be replaced even when their label is unchanged.
+func (s *State) mountProfileMenu(c *ui.Context, ctx *Context) {
+	type trigger struct {
+		id, name                            string
+		inline, compact, readonly, settings bool
+		hooks                               *kit.ModelPickerHooks
+		toolbar, notice                     uint64
+	}
+	key := ui.NewMemo(func() trigger {
+		toolbar, notice := s.observe(ToolbarPart), s.observe(NoticePart)
+		m := s.Chosen(ctx.Models)
+		inline := ctx.ToolbarSlot != nil || ctx.ToolbarCompactSlot != nil
+		k := trigger{id: m.ID, name: m.Name, inline: inline, compact: inline && s.inlineToolbarCompact(), readonly: ctx.Readonly, hooks: ctx.ModelPickerHooks, settings: ctx.SelectModel != nil}
+		if m.ID == "" || ctx.inlineModelHint() {
+			k.toolbar, k.notice = toolbar, notice
+		}
+		return k
+	})
+	ui.Dynamic(func() { key.Get(); s.profileModelMenu(c, ctx) })
+}
+
 // profileModelMenu selects a single model for a mounted composer.
 func (s *State) profileModelMenu(c *ui.Context, ctx *Context) {
 	selected := s.Chosen(ctx.Models)
@@ -226,6 +249,12 @@ func (s *State) profileModelMenu(c *ui.Context, ctx *Context) {
 		})
 	}
 	b.HasPopup(ui.PopupListBox).Style(style.When(open, style.Background(theme.Of(c).Active)))
+	ui.Watch(func() uint64 { return s.observe(ToolbarPart) }, func(_, _ uint64) {
+		if ctx.Readonly || ctx.HideModelPicker {
+			s.picker = false
+		}
+		open.Set(s.picker)
+	})
 	ui.Watch(open.Get, func(show, _ bool) { s.picker = show })
 	window := c.Size()
 	kit.Popover(c, b, open, func(panel ui.Element) {
@@ -234,32 +263,50 @@ func (s *State) profileModelMenu(c *ui.Context, ctx *Context) {
 		kit.Snapped(panel.Style(style.Padding(8), style.Width(func() float32 { return min(pickerWidth, max(0, window.Get().Width-2*windowInset)) })))
 		wh := window.Peek().Height
 		maxList := min(float32(300), max(120, wh-220))
-		kit.ModelPickerPanel(c, &s.modelPickerState, kit.ModelPickerPanelProps{
-			Selection:     selection,
-			Label:         i18n.T(c, "composer_model_settings"),
-			Models:        profileModelOptions(ctx.Models),
-			SelectedModel: selected.ID,
-			MaxListHeight: maxList,
-			Hooks:         ctx.ModelPickerHooks,
-			Placement:     "composer",
-			Close:         func() { open.Set(false) },
-			OpenSettings:  ctx.SelectModel,
-			OnSelectModel: func(id, _ string, close bool) {
-				if slices.ContainsFunc(ctx.Models, func(m Model) bool { return m.ID == id }) {
-					if id != s.Model && ctx.PreconnectModel != nil {
-						ctx.PreconnectModel(id)
-					}
-					s.Model, s.Effort, s.Features = id, 0, nil
+		options := ui.NewMemoFunc(func() []kit.ModelOption {
+			s.observe(ToolbarPart)
+			models := profileModelOptions(ctx.Models)
+			for i := range models {
+				models[i].BadgeTooltipLocales = maps.Clone(models[i].BadgeTooltipLocales)
+			}
+			return models
+		}, func(a, b []kit.ModelOption) bool { return reflect.DeepEqual(a, b) })
+		var settings func()
+		if ctx.SelectModel != nil {
+			settings = func() {
+				if ctx.SelectModel != nil {
+					ctx.SelectModel()
 				}
-				if close {
-					if selection != nil {
-						selection.Complete(kit.ModelSelectionResult{Model: id})
+			}
+		}
+		ui.Dynamic(func() {
+			kit.ModelPickerPanel(c, &s.modelPickerState, kit.ModelPickerPanelProps{
+				Selection:     selection,
+				Label:         i18n.T(c, "composer_model_settings"),
+				Models:        options.Get(),
+				SelectedModel: selected.ID,
+				MaxListHeight: maxList,
+				Hooks:         ctx.ModelPickerHooks,
+				Placement:     "composer",
+				Close:         func() { open.Set(false) },
+				OpenSettings:  settings,
+				OnSelectModel: func(id, _ string, close bool) {
+					if slices.ContainsFunc(ctx.Models, func(m Model) bool { return m.ID == id }) {
+						if id != s.Model && ctx.PreconnectModel != nil {
+							ctx.PreconnectModel(id)
+						}
+						s.Model, s.Effort, s.Features = id, 0, nil
 					}
-					s.picker = false
-					open.Set(false)
-				}
-				s.Refresh(ToolbarPart)
-			},
+					if close {
+						if selection != nil {
+							selection.Complete(kit.ModelSelectionResult{Model: id})
+						}
+						s.picker = false
+						open.Set(false)
+					}
+					s.Refresh(ToolbarPart)
+				},
+			})
 		})
 	}, ui.Placement{Side: ui.SideTop, Align: style.End, Offset: 8})
 }

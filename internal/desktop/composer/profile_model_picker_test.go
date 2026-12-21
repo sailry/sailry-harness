@@ -27,6 +27,49 @@ func profilePickerTester(s *State, ctx *Context, width, height int) *ui.Tester {
 	return tt
 }
 
+func TestProfileModelSearchRetainsInputAcrossNotifications(t *testing.T) {
+	ctx := &Context{SingleModel: true, Docked: true}
+	for _, name := range []string{"Alpha", "Beta", "Gamma", "Delta", "Epsilon", "Theta", "Alphabet"} {
+		ctx.Models = append(ctx.Models, Model{ID: name, Name: name, Provider: "Provider"})
+	}
+	state := New("Beta")
+	tt := profilePickerTester(state, ctx, 640, 580)
+	defer tt.Close()
+	if err := tt.Click("Beta"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(300 * time.Millisecond)
+	tt.Type("alph")
+	tt.Frame()
+	if _, ok := tt.AccessByRole(ui.RoleListItem, "Alpha"); !ok {
+		t.Fatal(tt.Texts())
+	}
+	for _, part := range []Part{NoticePart, ActivityPart, RunPart, ToolbarPart} {
+		state.Refresh(part)
+		tt.Frame()
+		if input, ok := tt.AccessNamed(i18n.In("en", "search")); !ok || !input.Focused || input.Value != "alph" {
+			t.Fatalf("search after part %d: %+v", part, input)
+		}
+	}
+	tt.Type("abet")
+	tt.Frame()
+	if input, ok := tt.AccessNamed(i18n.In("en", "search")); !ok || !input.Focused || input.Value != "alphabet" {
+		t.Fatalf("search did not keep the caret and full query: %+v", input)
+	}
+	if _, ok := tt.AccessByRole(ui.RoleListItem, "Alpha"); ok {
+		t.Fatal("query was lost after refresh", tt.Texts())
+	}
+	row, ok := tt.AccessByRole(ui.RoleListItem, "Alphabet")
+	if !ok {
+		t.Fatal(tt.Texts())
+	}
+	tt.ClickAt(row.Bounds.Center())
+	tt.Advance(300 * time.Millisecond)
+	if _, ok := tt.AccessByRole(ui.RoleButton, "Alphabet"); !ok || state.Model != "Alphabet" || state.picker {
+		t.Fatal(tt.Texts())
+	}
+}
+
 func TestProfileModelPickerSingleSelectAndNoRolesTeams(t *testing.T) {
 	uitest.Parallel(t)
 	ctx := &Context{

@@ -883,136 +883,153 @@ func (s *State) longTaskControl(c *ui.Context, ctx *Context) {
 // dictation, and send or stop (hidden while dictating, unless a reply runs).
 // Everything is 4 apart.
 func (s *State) toolbar(c *ui.Context, ctx *Context, actions Actions, submit func() bool) {
-	ui.Dynamic(func() {
+	observe := func() {
 		s.observe(ToolbarPart)
 		s.observe(RunPart)
 		s.observe(NoticePart)
-		slot := ctx.ToolbarSlot
+	}
+	currentSlot := func() func(*ui.Context) {
 		if s.inlineToolbarCompact() && ctx.ToolbarCompactSlot != nil {
-			slot = ctx.ToolbarCompactSlot
+			return ctx.ToolbarCompactSlot
 		}
+		return ctx.ToolbarSlot
+	}
+	// The search field belongs to the picker, not to the send and status controls.
+	type layout struct{ inline, profile bool }
+	ui.DynamicOn(func() layout {
+		observe()
+		return layout{currentSlot() != nil, ctx.SingleModel && !ctx.HideModelPicker}
+	}, func(l layout) {
 		bar := ui.Row().Style(style.Width(style.Fill), style.MinWidth(0), style.MinHeight(32), style.Gap(4), style.Align(style.Center))
-		if slot == nil {
+		if !l.inline {
 			bar.Style(style.Wrap(true))
 		}
 		bar.Children(func() {
 			start := ui.Row().Style(style.Gap(4), style.Align(style.Center))
-			if slot == nil {
+			if !l.inline {
 				start.Style(style.Wrap(true))
 			} else {
 				start.Style(style.MinWidth(0), style.Shrink(1))
 			}
 			start.Children(func() {
-				if ctx.AttachMenu != nil && !ctx.Readonly {
-					var pickLocal func()
-					if s.canPickFiles(ctx) {
-						pickLocal = func() { s.openFiles(c, ctx) }
+				ui.Dynamic(func() {
+					observe()
+					if ctx.AttachMenu != nil && !ctx.Readonly {
+						var pickLocal func()
+						if s.canPickFiles(ctx) {
+							pickLocal = func() { s.openFiles(c, ctx) }
+						}
+						kit.MenuButton(c, "composer-attach", func(b ui.Element) {
+							kit.IconLook(c, b, icons.Plus, i18n.T(c, "composer_attachment"), "", 32, false)
+							b.Style(style.Radius(16)).Style(style.NoShrink(true))
+						}, func(m *kit.Menu) {
+							ctx.AttachMenu(c, m, pickLocal)
+						}, kit.MenuOptions{At: style.AnchorTopStart, Self: style.AnchorBottomStart, Fill: true, MaxHeight: 360})
+					} else {
+						kit.IconButton(c, icons.Plus, i18n.T(c, "composer_attachment"), 32, false).Style(style.Radius(16)).
+							Style(style.NoShrink(true)).Disabled(!s.canPickFiles(ctx)).OnClick(func() { s.openFiles(c, ctx) })
 					}
-					kit.MenuButton(c, "composer-attach", func(b ui.Element) {
-						kit.IconLook(c, b, icons.Plus, i18n.T(c, "composer_attachment"), "", 32, false)
-						b.Style(style.Radius(16)).Style(style.NoShrink(true))
-					}, func(m *kit.Menu) {
-						ctx.AttachMenu(c, m, pickLocal)
-					}, kit.MenuOptions{At: style.AnchorTopStart, Self: style.AnchorBottomStart, Fill: true, MaxHeight: 360})
-				} else {
-					kit.IconButton(c, icons.Plus, i18n.T(c, "composer_attachment"), 32, false).Style(style.Radius(16)).
-						Style(style.NoShrink(true)).Disabled(!s.canPickFiles(ctx)).OnClick(func() { s.openFiles(c, ctx) })
-				}
-				if slot != nil {
-					slot(c)
-				}
-				if ctx.OutputDestination != nil && !ctx.Readonly && !ctx.Child && !ctx.DiscussionOnly && !ctx.Docked {
-					ctx.OutputDestination(c)
-				}
-				if !ctx.HideDevelopment && !ctx.modeHidden() {
-					s.permissionMenu(c, ctx)
-				}
-				if ctx.LongTaskMode != nil && !ctx.Child && !ctx.Readonly {
-					s.longTaskControl(c, ctx)
-				}
-				if !ctx.HideDevelopment {
-					s.indicators(c, ctx, true)
-					s.renderPluginControls(c, "composer", ControlStart)
-				}
+					if slot := currentSlot(); slot != nil {
+						slot(c)
+					}
+					if ctx.OutputDestination != nil && !ctx.Readonly && !ctx.Child && !ctx.DiscussionOnly && !ctx.Docked {
+						ctx.OutputDestination(c)
+					}
+					if !ctx.HideDevelopment && !ctx.modeHidden() {
+						s.permissionMenu(c, ctx)
+					}
+					if ctx.LongTaskMode != nil && !ctx.Child && !ctx.Readonly {
+						s.longTaskControl(c, ctx)
+					}
+					if !ctx.HideDevelopment {
+						s.indicators(c, ctx, true)
+						s.renderPluginControls(c, "composer", ControlStart)
+					}
+				})
 			})
 			end := ui.Row().Style(style.Gap(4), style.Justify(style.End), style.Align(style.Center), style.MinWidth(0), style.Margin(0, 0, 0, style.AutoMargin))
-			if slot == nil {
+			if !l.inline {
 				end.Style(style.Wrap(true), style.Shrink(1))
 			} else {
 				end.Style(style.NoShrink(true))
 			}
 			end.Children(func() {
-				if !ctx.HideDevelopment {
-					s.renderPluginControls(c, "composer", ControlEnd)
-					s.renderPluginControls(c, "model", ControlStart)
-					s.indicators(c, ctx, false)
-				}
-				if ctx.Docked && !ctx.HideModelPicker && s.Indicator != nil && s.Meter.SimpleFooter != nil {
-					s.Meter.Metrics = s.Metrics
-					s.Meter.Compact = true
-					s.Meter.Simple = true
-					s.Indicator(c)
-				}
-				if ctx.ModelControl != nil && !ctx.SingleModel && !ctx.Readonly && !ctx.Child {
-					ui.Dynamic(func() {
-						s.observe(DraftPart)
-						name := ""
-						var render func(*ui.Context)
-						if !ctx.HideModelPicker {
-							if len(ctx.Models) > 0 {
-								name = s.Chosen(ctx.Models).Name
-								if t := s.team(ctx); t != nil {
-									name = t.Name
-								} else if r := s.activeRole(ctx); r != nil {
-									name = r.Name
-								}
-								render = func(c *ui.Context) { s.controls(c, ctx, actions) }
-							} else if ctx.SelectModel != nil || ctx.ModelPickerHooks != nil && ctx.ModelPickerHooks.OnEmptyClick != nil {
-								render = func(c *ui.Context) {
-									kit.Secondary(c, i18n.T(c, "composer_select_model")).Style(style.Width(style.Fill)).OnClick(func() {
-										s.picker = false
-										if ctx.ModelPickerHooks != nil && ctx.ModelPickerHooks.OnEmptyClick != nil && ctx.ModelPickerHooks.OnEmptyClick(c) {
-											return
-										}
-										if ctx.SelectModel != nil {
-											ctx.SelectModel()
-										}
-									})
+				ui.Dynamic(func() {
+					observe()
+					if !ctx.HideDevelopment {
+						s.renderPluginControls(c, "composer", ControlEnd)
+						s.renderPluginControls(c, "model", ControlStart)
+						s.indicators(c, ctx, false)
+					}
+					if ctx.Docked && !ctx.HideModelPicker && s.Indicator != nil && s.Meter.SimpleFooter != nil {
+						s.Meter.Metrics = s.Metrics
+						s.Meter.Compact = true
+						s.Meter.Simple = true
+						s.Indicator(c)
+					}
+					if ctx.ModelControl != nil && !ctx.SingleModel && !ctx.Readonly && !ctx.Child {
+						ui.Dynamic(func() {
+							s.observe(DraftPart)
+							name := ""
+							var render func(*ui.Context)
+							if !ctx.HideModelPicker {
+								if len(ctx.Models) > 0 {
+									name = s.Chosen(ctx.Models).Name
+									if t := s.team(ctx); t != nil {
+										name = t.Name
+									} else if r := s.activeRole(ctx); r != nil {
+										name = r.Name
+									}
+									render = func(c *ui.Context) { s.controls(c, ctx, actions) }
+								} else if ctx.SelectModel != nil || ctx.ModelPickerHooks != nil && ctx.ModelPickerHooks.OnEmptyClick != nil {
+									render = func(c *ui.Context) {
+										kit.Secondary(c, i18n.T(c, "composer_select_model")).Style(style.Width(style.Fill)).OnClick(func() {
+											s.picker = false
+											if ctx.ModelPickerHooks != nil && ctx.ModelPickerHooks.OnEmptyClick != nil && ctx.ModelPickerHooks.OnEmptyClick(c) {
+												return
+											}
+											if ctx.SelectModel != nil {
+												ctx.SelectModel()
+											}
+										})
+									}
 								}
 							}
-						}
-						s.trackModelSelection(c, ctx, ui.Rect{})
-						ctx.ModelControl(c, name, s.Draft, s.inlineToolbarCompact(), &s.picker, s.popoverWidth(c, 12), render)
-						if !s.picker {
-							s.layer = layerMain
-						}
-					})
-				} else if ctx.HideModelPicker && ctx.inlineModelHint() {
-					// Group chats hide the picker. Keep the editor or settings action
-					// available without opening a second, unanchored model popover.
-					s.modelHintButton(c, ctx, *ctx.Notice, s.width > 0 && s.width < compactWidth)
-				} else if !ctx.HideModelPicker {
-					if ctx.SingleModel {
-						s.profileModelMenu(c, ctx)
-					} else {
+							s.trackModelSelection(c, ctx, ui.Rect{})
+							ctx.ModelControl(c, name, s.Draft, s.inlineToolbarCompact(), &s.picker, s.popoverWidth(c, 12), render)
+							if !s.picker {
+								s.layer = layerMain
+							}
+						})
+					} else if ctx.HideModelPicker && ctx.inlineModelHint() {
+						// Group chats hide the picker. Keep the editor or settings action
+						// available without opening a second, unanchored model popover.
+						s.modelHintButton(c, ctx, *ctx.Notice, s.width > 0 && s.width < compactWidth)
+					} else if !ctx.HideModelPicker && !l.profile {
 						s.modelChip(c, ctx, actions)
 					}
+				})
+				if l.profile {
+					s.mountProfileMenu(c, ctx)
 				}
-				if ctx.Docked && ctx.HideModelPicker && s.Indicator != nil {
-					s.Meter.Metrics = s.Metrics
-					s.Meter.Compact = true
-					s.Meter.Simple = true
-					s.Indicator(c)
-				}
-				s.endControls(c, ctx, actions)
-				if s.Dictation.Chat == nil && (s.Running || s.Dictation.Phase == Idle) {
-					state := ui.NewMemo(func() [2]bool {
-						s.observe(DraftPart)
-						s.observe(AttachmentsPart)
-						return [2]bool{s.Stops(), s.deliverable(ctx)}
-					})
-					ui.Dynamic(func() { state.Get(); s.sendButton(c, ctx, submit, actions.Stop) })
-				}
+				ui.Dynamic(func() {
+					observe()
+					if ctx.Docked && ctx.HideModelPicker && s.Indicator != nil {
+						s.Meter.Metrics = s.Metrics
+						s.Meter.Compact = true
+						s.Meter.Simple = true
+						s.Indicator(c)
+					}
+					s.endControls(c, ctx, actions)
+					if s.Dictation.Chat == nil && (s.Running || s.Dictation.Phase == Idle) {
+						state := ui.NewMemo(func() [2]bool {
+							s.observe(DraftPart)
+							s.observe(AttachmentsPart)
+							return [2]bool{s.Stops(), s.deliverable(ctx)}
+						})
+						ui.Dynamic(func() { state.Get(); s.sendButton(c, ctx, submit, actions.Stop) })
+					}
+				})
 			})
 		})
 	})
