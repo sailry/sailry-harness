@@ -9,6 +9,50 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/uitest"
 )
 
+func TestWorkspaceTabFollowsThemeAndKeepsCloseTarget(t *testing.T) {
+	var tab ui.Element
+	var closes, selects int
+	tt := uitest.New(func(c *ui.Context) {
+		theme.Apply(c, "", theme.System)
+		ui.Row().Style(s.Padding(8)).Children(func() {
+			var hovered ui.Reader[bool]
+			tab, hovered = WorkspaceTab(c, "file", "Workspace", true, 180)
+			StripTabBody(c, tab, nil, "Workspace", true, hovered, false, "Close", func() { closes++ }).OnClick(func() { selects++ })
+			ui.Box().Style(s.Size(20), s.Dynamic(func() s.Attr { return s.Background(theme.Of(c).TabActive) }))
+		})
+	}, 240, 60, 1, "en", uitest.Quiet)
+	defer tt.Close()
+	for _, night := range []bool{false, true, false} {
+		tt.MoveTo(ui.Point{X: 220, Y: 48})
+		tt.SetDark(night)
+		// Sample the endpoint of the color transition started by SetDark.
+		tt.Advance(controlHover.Animation.Duration)
+		tt.Frame()
+		item, ok := tt.AccessByRole(ui.RoleButton, "Workspace")
+		if !ok || !item.Selected || !tab.Valid() {
+			t.Fatalf("dark=%t: missing selected tab: %+v", night, item)
+		}
+		b := item.Bounds
+		x, y := int(b.X+5), int(b.Center().Y)
+		im := tt.Image()
+		fill, want := im.RGBAAt(x, y), im.RGBAAt(int(b.X+b.W)+10, y)
+		if fill != want {
+			t.Fatalf("dark=%t: tab fill %v, want active color %v", night, fill, want)
+		}
+		tt.MoveTo(b.Center())
+		tt.Advance(controlHover.Animation.Duration)
+		tt.Frame()
+		if tt.Image().RGBAAt(x, y) == fill || tab.LayoutBounds() != b {
+			t.Fatalf("dark=%t: hover did not repaint in place", night)
+		}
+		tt.ClickAt(ui.Point{X: b.X + b.W - 14, Y: b.Center().Y})
+	}
+	if closes != 3 || selects != 0 {
+		t.Fatalf("close clicks: closes=%d selects=%d", closes, selects)
+	}
+	uitest.CheckSignals(t, tt)
+}
+
 func TestStripTabCloseDoesNotReserveSpace(t *testing.T) {
 	uitest.Parallel(t)
 	closed := false

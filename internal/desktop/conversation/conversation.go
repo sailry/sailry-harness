@@ -718,7 +718,10 @@ func (s *State) mountList(l *transcriptList, reserve *ui.Signal[float32]) {
 	s.built[slot] = true
 	pane.Children(func() {
 		inset := ui.NewSignal(l.restoreInset)
-		list := l.view().Style(st.Size(st.Fill), st.PaddingRight(m.aside), st.PaddingTop(func() float32 { return -inset.Get() }), st.PaddingBottom(func() float32 { return reserve.Get() + inset.Get() }))
+		list := l.view().Style(st.Size(st.Fill), st.Dynamic(func() st.Attr {
+			top := inset.Get()
+			return st.Padding(-top, m.aside, reserve.Get()+top, 0)
+		}))
 		if l.restoreInset > 0 {
 			ui.AfterFrame(func() {
 				if !list.Valid() || l.restoreInset == 0 {

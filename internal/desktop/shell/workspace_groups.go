@@ -12,6 +12,7 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/panes"
 	"github.com/sailry/sailry-harness/internal/desktop/sidebar"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
+	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
 )
 
 func (a *App) workspaceGroupWidth(c *ui.Context, room float32) float32 {
@@ -50,15 +51,13 @@ func (a *App) workspaceGroups(c *ui.Context, width float32) {
 				if i > 0 {
 					kit.StripDivider(c, "divider-"+strconv.Itoa(i))
 				}
-				b, hovered := kit.StripTab(c, t.key(), t.title, false, min(groupTabMax, width))
+				b, hovered := kit.WorkspaceTab(c, t.key(), t.title, t.shown, min(groupTabMax, width))
 				if t.shown {
-					b.Style(s.Background(func() s.Color { return theme.Of(c).TabActive }), s.TextColor(func() s.Color { return theme.Of(c).TabActiveText })).AccessSelected(true)
 					shown = t.key()
 					if w.revealed != shown || w.stripWidth != width {
 						b.ScrollIntoView(ui.ScrollIntoViewOptions{})
 					}
 				}
-				b.Style(s.Shrink(0))
 				a.tabReorder(c, b, t, tabs)
 				if t.group != nil {
 					a.groupTab(c, b, t, hovered)
@@ -131,10 +130,20 @@ func (a *App) aloneTab(c *ui.Context, b ui.Element, t headerTab, tabs []headerTa
 		}
 	} else if a.paneSession(t.alone) != nil {
 		status = func() {
-			ui.Dynamic(func() {
+			type mark struct {
+				status  viewmodel.Status
+				visible bool
+			}
+			current := ui.NewMemo(func() mark {
 				a.Observe()
 				if cv := a.paneSession(t.alone); cv != nil {
-					sidebar.StatusMark(c, cv.Status)
+					return mark{cv.Status, true}
+				}
+				return mark{}
+			})
+			ui.Dynamic(func() {
+				if m := current.Get(); m.visible {
+					sidebar.StatusMark(c, m.status)
 				}
 			})
 		}

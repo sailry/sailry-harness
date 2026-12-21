@@ -80,7 +80,7 @@ func NavigationTabs(c *ui.Context, tabs []NavigationTab, props NavigationTabsPro
 				if index > 0 {
 					StripDivider(c, "divider-"+tab.ID)
 				}
-				button, hovered := stripTab(c, tab.ID, tab.Label, active, tabWidth)
+				button, hovered := stripTab(c, tab.ID, tab.Label, active, s.MaxWidth(tabWidth))
 				if props.Move != nil && !props.Disabled {
 					navigationTabReorder(c, button, navigationTabDrag{at, tab.ID}, props.Move)
 				}

@@ -157,8 +157,13 @@ func (a *App) mainColumn(c *ui.Context, main ui.Element, _ frame) {
 				// fractional transform here makes the nested scroll and rounded
 				// pane clips rasterize a pane-sized mask as the sidebar slides.
 				ui.Column().Key("conversation-page").Style(s.Shrink(0), s.Grow(1), s.MinHeight(0),
-					s.Width(func() float32 { return a.layout().mainWidth }),
-					s.MarginLeft(func() float32 { return a.layout().mainShift })).Children(func() { a.page(c) })
+					s.Dynamic(func() s.Attr {
+						f := a.layout()
+						if f.mainShift == 0 {
+							return s.Width(f.mainWidth)
+						}
+						return s.Of(s.Width(f.mainWidth), s.MarginLeft(f.mainShift))
+					})).Children(func() { a.page(c) })
 			})
 			return
 		}

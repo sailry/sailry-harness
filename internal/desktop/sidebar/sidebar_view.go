@@ -426,7 +426,7 @@ func StatusMark(c *ui.Context, status preview.Status) ui.Element {
 	default:
 		// At rest: a small dim dot, so every one has its mark.
 		slot.Children(func() {
-			ui.Box().Style(st.Size(6), st.Shrink(0), st.Radius(3), st.Background(func() st.Color { return theme.Of(c).MutedForeground.Alpha(0.45) }))
+			ui.Box().Style(st.Size(6), st.Shrink(0), st.Radius(3), st.Dynamic(func() st.Attr { return st.Background(theme.Of(c).MutedForeground.Alpha(0.45)) }))
 		})
 	}
 	return slot

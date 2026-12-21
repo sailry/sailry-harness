@@ -41,6 +41,35 @@ func TestShortcutBadgeUpdatesOnMountedButton(t *testing.T) {
 	}
 }
 
+func TestPaletteBundleReusedAcrossRemounts(t *testing.T) {
+	var builds []bool
+	look := theme.Bundle(func(p *theme.Palette) style.Attr {
+		builds = append(builds, p.Dark)
+		return style.Of(style.Background(p.Background), style.TextColor(p.Foreground))
+	})
+	key := ui.NewSignal(0)
+	tt := uitest.New(func(c *ui.Context) {
+		theme.Apply(c, "", theme.System)
+		ui.Dynamic(func() { ui.Box().Key(key.Get()).Style(style.Size(32), look(c)) })
+	}, 64, 64, 1, "en", uitest.Quiet)
+	defer tt.Close()
+	for i, night := range []bool{false, true, false} {
+		tt.SetDark(night)
+		tt.Frame()
+		if len(builds) != i+1 || builds[i] != night {
+			t.Fatalf("mounted theme dark=%t, builds=%v", night, builds)
+		}
+		for j := range 64 {
+			key.Set(1 + i*64 + j)
+			tt.Frame()
+		}
+		if len(builds) != i+1 {
+			t.Fatalf("rebuilt unchanged palette on remount: %v", builds)
+		}
+	}
+	uitest.CheckSignals(t, tt)
+}
+
 func TestGhostStylesFollowMountedTheme(t *testing.T) {
 	var normal, selected ui.Element
 	presses := 0

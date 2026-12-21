@@ -540,13 +540,9 @@ func (a *App) syncWindow(c *ui.Context) {
 // Each split leaf owns its background and outline. The split tree itself
 // stays transparent so the window shows through the resize gutters.
 func (a *App) contentCard(c *ui.Context, el ui.Element) ui.Element {
-	el = a.surface(c, el)
+	el = a.surface(el)
 	ui.Effect(func() { el.Draw(kit.Backdrop(c, "background.content")) })
 	return el
-}
-
-func (a *App) surface(c *ui.Context, el ui.Element) ui.Element {
-	return kit.WorkspaceRim(c, kit.BindPane(c, el, a.surfaceAppearance))
 }
 
 // frame is where the columns are in this frame: how open each is, from 0

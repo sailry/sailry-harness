@@ -24,7 +24,7 @@ type windowUI struct {
 	geometry          *ui.Memo[frame]
 	shortcutHints     *ui.Signal[uint64]
 	panelOverview     *overviewMount
-	surfaceAppearance func() (s.Color, bool, float32)
+	surface           func(ui.Element) ui.Element
 	deadline          time.Time
 	cancelWake        func()
 	presentPending    bool
@@ -181,13 +181,13 @@ func (a *App) View(c *ui.Context) {
 				ui.Box().Key("art").Style(s.Position(s.Absolute), s.Size(s.Fill)).PassThrough(true).Draw(draw)
 			}
 		})
-		a.surfaceAppearance = func() (s.Color, bool, float32) {
+		a.surface = kit.WorkspaceSurface(c, func() (s.Color, bool, float32) {
 			fill, art := theme.Of(c).Sidebar, backdrop.Get() != nil
 			if vibrant() || art {
 				fill = fill.Alpha(a.Surfaces.Main)
 			}
 			return fill, art, a.Surfaces.Blur * theme.PaneBlurMax
-		}
+		})
 		f := a.geometry.Peek()
 		a.header(c, f)
 		ui.Row().Style(s.Grow(1), s.MinHeight(0), s.Align(s.Stretch)).Children(func() {
@@ -383,7 +383,7 @@ func (a *App) nav(c *ui.Context) {
 	ui.Show(func() bool { return a.layout().nav > .001 }, func() {
 		width := func() float32 { return a.layout().navWidth }
 		paneSlot("nav", width, func() float32 { return a.layout().nav }).Children(func() {
-			col := a.surface(c, ui.Column().Key("content").Style(s.Width(width), s.Shrink(0)))
+			col := a.surface(ui.Column().Key("content").BaseStyle(s.Shrink(0)).Style(s.Dynamic(func() s.Attr { return s.Width(width()) })))
 			ui.Effect(func() { col.Draw(kit.Backdrop(c, "background.sidebar")) })
 			col.Children(func() {
 				type source struct {
@@ -435,17 +435,19 @@ func (a *App) details(c *ui.Context) {
 				a.Observe()
 				return source{a.Page, a.Panel, a.detailsProject(), a.panelOwner(), a.Host, a.pluginPage, a.extensionDetails(), !a.PanelOpen && len(a.Panel.Tabs) == 0}
 			}, func(source) {
-				a.panelContent(c, a.surface(c, ui.Column().Key("content").Style(s.Width(width), s.Shrink(0))))
+				a.panelContent(c, a.surface(ui.Column().Key("content").BaseStyle(s.Shrink(0)).Style(s.Dynamic(func() s.Attr { return s.Width(width()) }))))
 			})
 		})
 	})
 }
 
 func paneSlot(key string, width, open func() float32) ui.Element {
-	return ui.Row().Key(key).Style(s.Width(func() float32 { return width() * open() }), s.Shrink(0), s.Align(s.Stretch), s.Dynamic(func() s.Attr {
-		if open() < 1 {
-			return s.Overflow(s.ClipX)
+	return ui.Row().Key(key).Style(s.Shrink(0), s.Align(s.Stretch), s.Overflow(s.Visible), s.Dynamic(func() s.Attr {
+		progress := open()
+		w := s.Width(width() * progress)
+		if progress < 1 {
+			return s.Of(w, s.Overflow(s.ClipX))
 		}
-		return s.Overflow(s.Visible)
+		return w
 	}))
 }

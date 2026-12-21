@@ -74,6 +74,13 @@ type ResultProps struct {
 // resultWidth is the widest a Result's text runs.
 const resultWidth = 320
 
+var resultInfo = theme.Bundle(func(p *theme.Palette) s.Attr {
+	return s.Of(s.Background(p.Muted), s.TextColor(p.MutedForeground))
+})
+var resultError = theme.Bundle(func(p *theme.Palette) s.Attr {
+	return s.Of(s.Background(p.Danger.Alpha(0.12)), s.TextColor(p.Danger))
+})
+
 // Result is an empty state or a load failure, centered: its icon in a
 // round tile, a title, a subtitle and actions. It is never an operation's
 // outcome, which is only a toast. It is centered across its parent and as
@@ -95,15 +102,13 @@ func Result(c *ui.Context, p ResultProps) ui.Element {
 		}))
 	}
 	return root.Children(func() {
-		ui.Row().Key("media").Style(s.Size(48), s.Radius(24), s.Align(s.Center), s.Justify(s.Center), s.Shrink(0), s.Dynamic(func() s.Attr {
-			pal := theme.Of(c)
-			if p.Status == ResultError {
-				return s.Of(s.Background(pal.Danger.Alpha(0.12)), s.TextColor(pal.Danger))
-			}
-			return s.Of(s.Background(pal.Muted), s.TextColor(pal.MutedForeground))
-		})).Children(func() { ui.Icon(glyph).Style(s.FontSize(24)) })
+		colors := resultInfo
+		if p.Status == ResultError {
+			colors = resultError
+		}
+		ui.Row().Key("media").Style(s.Size(48), s.Radius(24), s.Align(s.Center), s.Justify(s.Center), s.Shrink(0), colors(c)).Children(func() { ui.Icon(glyph).Style(s.FontSize(24)) })
 		text := s.Of(s.FontSize(RowFont), s.TextAlign(s.Center), s.MaxWidth(resultWidth))
-		ui.Text(p.Title).Style(text, s.TextColor(func() s.Color { return theme.Of(c).HeadingInk() }))
+		ui.Text(p.Title).Style(text, s.Dynamic(func() s.Attr { return s.TextColor(theme.Of(c).HeadingInk()) }))
 		if p.SubTitle != "" {
 			ui.Text(p.SubTitle).Style(text, s.LineHeight(1.45), s.TextColor(func() s.Color { return theme.Of(c).Description() }))
 		}

@@ -22,7 +22,7 @@ func (a *App) gutter(c *ui.Context, left bool) {
 		return f.details
 	}
 	ui.Show(func() bool { return open() >= .999 }, func() {
-		h := ui.Box().Key(key).Role(ui.RoleSplitter).Label(i18n.T(c, label)).Style(s.Width(func() float32 { return a.layout().gap + 2 }), s.MarginX(-1), s.Shrink(0), s.ZIndex(1), s.Cursor(s.CursorResizeEW), s.Justify(s.Center), s.Align(s.Center))
+		h := ui.Box().Key(key).Role(ui.RoleSplitter).Label(i18n.T(c, label)).Style(s.MarginX(-1), s.Shrink(0), s.ZIndex(1), s.Cursor(s.CursorResizeEW), s.Justify(s.Center), s.Align(s.Center), s.Dynamic(func() s.Attr { return s.Width(a.layout().gap + 2) }))
 		hover, held := ui.NewSignal(false), ui.NewSignal(false)
 		var last float32
 		h.OnHover(hover.Set).OnPointer(func(e ui.PointerEvent) {

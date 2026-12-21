@@ -4,6 +4,7 @@ import (
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/shader"
+	"github.com/sailry/sailry-harness/internal/desktop/floating"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
 )
 
@@ -146,16 +147,33 @@ func Pane(c *ui.Context, el ui.Element, fill style.Color, frosted bool, blur flo
 
 // BindPane updates the column material without replacing its editors.
 func BindPane(c *ui.Context, el ui.Element, appearance func() (style.Color, bool, float32)) ui.Element {
-	return el.Style(style.Dynamic(func() style.Attr {
-		fill, frosted, blur := appearance()
-		if !frosted || blur <= 0 || fill.A == 255 {
-			return style.Background(fill)
-		}
-		if c.Preferences().ReduceTransparency {
-			return style.Background(Opaque(fill))
-		}
-		return style.Attr{}
-	})).MaterialFunc(func() ui.Material {
+	el.Style(style.Dynamic(func() style.Attr { return paneFill(c, appearance) }))
+	return paneMaterial(c, el, appearance)
+}
+
+// WorkspaceSurface shares the window's fill and rim across remounted columns.
+// Their individual widths stay independent of material and theme changes.
+func WorkspaceSurface(c *ui.Context, appearance func() (style.Color, bool, float32)) func(ui.Element) ui.Element {
+	fill := ui.NewMemo(func() style.Attr { return paneFill(c, appearance) })
+	look := ui.NewMemo(func() style.Attr { return floating.WorkspaceStyle(theme.Of(c), fill.Get()) })
+	return func(el ui.Element) ui.Element {
+		return floating.BindWorkspaceRim(c, paneMaterial(c, el, appearance), look.Get)
+	}
+}
+
+func paneFill(c *ui.Context, appearance func() (style.Color, bool, float32)) style.Attr {
+	fill, frosted, blur := appearance()
+	if !frosted || blur <= 0 || fill.A == 255 {
+		return style.Background(fill)
+	}
+	if c.Preferences().ReduceTransparency {
+		return style.Background(Opaque(fill))
+	}
+	return style.Attr{}
+}
+
+func paneMaterial(c *ui.Context, el ui.Element, appearance func() (style.Color, bool, float32)) ui.Element {
+	return el.MaterialFunc(func() ui.Material {
 		fill, frosted, blur := appearance()
 		if !frosted || blur <= 0 || fill.A == 255 || c.Preferences().ReduceTransparency {
 			return nil

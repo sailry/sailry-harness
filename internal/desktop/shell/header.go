@@ -54,10 +54,21 @@ func (a *App) header(c *ui.Context, f frame) {
 		}
 		return max(0, (f.panelW+f.gap/2)*f.details+f.gap-reserved())
 	})
+	// Keep the full strip's geometry while the visible room animates and
+	// the tab owner changes. Only a resize or inset change needs a new style.
+	type stripSize struct{ width, inset float32 }
+	size := ui.NewMemo(func() stripSize {
+		f := layout()
+		return stripSize{f.panelW + 1.5*f.gap - reserved(), f.gap/2 + 1 + kit.PanelInset}
+	})
+	stripStyle := ui.NewMemo(func() style.Attr {
+		s := size.Get()
+		return style.Of(style.Width(s.width), style.PaddingStart(s.inset))
+	})
 	ui.Row().Key("header").DragWindow().Style(style.Height(HeaderHeight), style.Shrink(0), style.Align(style.Center)).Children(func() {
 		ui.Row().Key("brand").Style(style.Width(brand), style.Height(HeaderHeight), style.PaddingStart(lead), style.PaddingEnd(12), style.Align(style.Center), style.Overflow(style.Clip)).Children(func() {
 			ui.Text(name).Style(style.FontSize(kit.RowFont), style.SingleLine(true), style.Ellipsis("…"), style.Shrink(1), style.MinWidth(0), style.TextColor(func() style.Color { return theme.Of(c).SidebarForeground }))
-			headerDivider(c).Style(style.Right(0))
+			headerDivider(c, style.Right(0))
 		})
 		ui.Row().Key("module").Style(style.Grow(1), style.MinWidth(0), style.Height(HeaderHeight), style.PaddingStart(12), style.PaddingEnd(end), style.Gap(ButtonGap), style.Align(style.Center)).Children(func() {
 			type navigation struct {
@@ -93,14 +104,14 @@ func (a *App) header(c *ui.Context, f frame) {
 				tag.Children(func() { kit.Tag(c, i18n.T(c, "preview")) })
 			})
 			ui.Show(func() bool { return panelRoom.Get() > 0 }, func() {
-				row := ui.Row().Key("panel-tabs").Style(style.Width(panelRoom.Get), style.Height(HeaderHeight), style.Shrink(0), style.Align(style.Center), style.Overflow(style.Clip))
+				row := ui.Row().Key("panel-tabs").Style(style.Height(HeaderHeight), style.Shrink(0), style.Align(style.Center), style.Overflow(style.Clip), style.Dynamic(func() style.Attr { return style.Width(panelRoom.Get()) }))
 				row.Children(func() {
-					headerDivider(c).Style(style.Left(0))
+					headerDivider(c, style.Left(0))
 					ui.Show(func() bool {
 						a.Observe()
 						return (a.Page == ConversationPage || a.hasNativePanel()) && len(a.Panel.Tabs) > 0
 					}, func() {
-						strip := ui.Row().Key("panel-strip").Style(style.Width(func() float32 { f := layout(); return f.panelW + 1.5*f.gap - reserved() }), style.Shrink(0), style.Gap(4), style.PaddingStart(func() float32 { return layout().gap/2 + 1 + kit.PanelInset }), style.Align(style.Center))
+						strip := ui.Row().Key("panel-strip").Style(style.Shrink(0), style.Gap(4), style.Align(style.Center), style.Dynamic(stripStyle.Get))
 						a.headerShortcut(c, strip, &a.panelHeaderPane, a.closeTab)
 						strip.Children(func() {
 							type owner struct {
@@ -601,8 +612,8 @@ func (a *App) trail(c *ui.Context) {
 // sidebar's edge and over the panel's: both in the title bar's border colour.
 const dividerHeight = 16
 
-func headerDivider(c *ui.Context) ui.Element {
-	return ui.Box().Key("divider").Style(style.Position(style.Absolute), style.Top((HeaderHeight-dividerHeight)/2), style.Size(1, dividerHeight), style.Background(func() style.Color { return theme.Of(c).WorkspaceBorder() })).PassThrough(true)
+func headerDivider(c *ui.Context, edge style.Attr) ui.Element {
+	return ui.Box().Key("divider").Style(style.Position(style.Absolute), edge, style.Top((HeaderHeight-dividerHeight)/2), style.Size(1, dividerHeight), style.Dynamic(func() style.Attr { return style.Background(theme.Of(c).WorkspaceBorder()) })).PassThrough(true)
 }
 
 // projectSwitcher selects a Files and Git workspace without moving the chat.

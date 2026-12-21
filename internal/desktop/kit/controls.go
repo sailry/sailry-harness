@@ -89,7 +89,11 @@ func IconLookPlaced(c *ui.Context, b ui.Element, icon *ui.SVG, label, hint strin
 	if hint != "" {
 		tip += " " + hint
 	}
-	GhostLook(c, b.Label(label), selected).Style(style.Size(size))
+	return iconContent(c, GhostLook(c, b.Label(label), selected), icon, size, tip, placement)
+}
+
+func iconContent(c *ui.Context, b ui.Element, icon *ui.SVG, size float32, tip string, placement Placement) ui.Element {
+	b.Style(style.Size(size))
 	Tooltip(c, b, tip, TooltipProps{Placement: placement})
 	return b.Children(func() { ui.Icon(icon).Style(style.FontSize(IconFont)) })
 }
@@ -99,42 +103,47 @@ func Primary(c *ui.Context, label string, disabled bool) ui.Element {
 	return PrimaryLook(c, ui.ButtonBase().Label(label), disabled)
 }
 
-func actionLook(c *ui.Context, b ui.Element, colors func(*theme.Palette) style.Attr) ui.Element {
-	return b.Style(style.Align(style.Center), style.Justify(style.Center), style.Gap(6), style.PaddingX(12), style.Height(32),
-		style.Cursor(style.CursorPointer), style.Disabled(style.Cursor(style.CursorDefault)), ui.Animate(&controlHover),
-		style.Dynamic(func() style.Attr {
-			p := theme.Of(c)
-			return style.Of(style.Radius(p.Radius), colors(p))
-		}))
+func actionStyle(colors func(*theme.Palette) style.Attr) func(*ui.Context) style.Attr {
+	return theme.Bundle(func(p *theme.Palette) style.Attr {
+		return style.Of(style.Align(style.Center), style.Justify(style.Center), style.Gap(6), style.PaddingX(12), style.Height(32),
+			style.Cursor(style.CursorPointer), style.Disabled(style.Cursor(style.CursorDefault)), ui.Animate(&controlHover),
+			style.Radius(p.Radius), colors(p))
+	})
 }
 
 // PrimaryLook styles a menu trigger or button as Primary.
 func PrimaryLook(c *ui.Context, b ui.Element, disabled bool) ui.Element {
-	return actionLook(c, b.Disabled(disabled).DimDisabled(false), func(p *theme.Palette) style.Attr {
-		off := style.Of(style.Background(p.Muted), style.BorderWidth(1), style.BorderColor(p.Border), style.TextColor(p.MutedForeground.Alpha(.75)))
-		if p.Dark {
-			off = style.Of(style.Background(p.ButtonPrimary.Alpha(.15)), style.TextColor(p.MutedForeground.Alpha(.65)))
-		}
-		return style.Of(style.Background(p.ButtonPrimary), style.TextColor(p.OnPrimary),
-			style.Hover(style.Background(p.ButtonPrimaryHi)), style.Pressed(style.Background(p.ButtonPrimaryActive)), style.Disabled(off))
-	})
+	return b.Disabled(disabled).DimDisabled(false).Style(primaryStyle(c))
 }
+
+var primaryStyle = actionStyle(func(p *theme.Palette) style.Attr {
+	off := style.Of(style.Background(p.Muted), style.BorderWidth(1), style.BorderColor(p.Border), style.TextColor(p.MutedForeground.Alpha(.75)))
+	if p.Dark {
+		off = style.Of(style.Background(p.ButtonPrimary.Alpha(.15)), style.TextColor(p.MutedForeground.Alpha(.65)))
+	}
+	return style.Of(style.Background(p.ButtonPrimary), style.TextColor(p.OnPrimary),
+		style.Hover(style.Background(p.ButtonPrimaryHi)), style.Pressed(style.Background(p.ButtonPrimaryActive)), style.Disabled(off))
+})
 
 // SecondaryLook gives a trigger the outline button's colors and geometry.
 func SecondaryLook(c *ui.Context, b ui.Element) ui.Element {
-	return actionLook(c, b, func(p *theme.Palette) style.Attr {
-		return style.Of(style.BorderWidth(1), style.BorderColor(p.Border), style.Background(p.ButtonSecondary),
-			style.TextColor(p.ButtonSecondaryForeground), style.Hover(style.Background(p.ButtonSecondaryHover)),
-			style.Pressed(style.Background(p.ButtonSecondaryActive)))
-	})
+	return b.Style(secondaryStyle(c))
 }
 
+var secondaryStyle = actionStyle(func(p *theme.Palette) style.Attr {
+	return style.Of(style.BorderWidth(1), style.BorderColor(p.Border), style.Background(p.ButtonSecondary),
+		style.TextColor(p.ButtonSecondaryForeground), style.Hover(style.Background(p.ButtonSecondaryHover)),
+		style.Pressed(style.Background(p.ButtonSecondaryActive)))
+})
+
 func dangerLook(c *ui.Context, b ui.Element) ui.Element {
-	return actionLook(c, b, func(p *theme.Palette) style.Attr {
-		return style.Of(style.Background(p.Danger), style.TextColor(p.DangerForeground),
-			style.Hover(style.Background(p.Tokens.ErrorHover)), style.Pressed(style.Background(p.Tokens.ErrorActive)))
-	})
+	return b.Style(dangerStyle(c))
 }
+
+var dangerStyle = actionStyle(func(p *theme.Palette) style.Attr {
+	return style.Of(style.Background(p.Danger), style.TextColor(p.DangerForeground),
+		style.Hover(style.Background(p.Tokens.ErrorHover)), style.Pressed(style.Background(p.Tokens.ErrorActive)))
+})
 
 func actionLabel(label string) {
 	ui.Text(label).Style(style.FontSize(RowFont), style.SingleLine(true))

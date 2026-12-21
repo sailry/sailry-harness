@@ -19,24 +19,54 @@ const StripTabTextPadding = 4
 // even, so a divider stands midway between two tabs' text. It reports
 // whether the pointer is over it; StripTabBody fills it.
 func StripTab(c *ui.Context, key any, label string, active bool, width float32) (ui.Element, ui.Reader[bool]) {
-	return stripTab(c, key, label, active, func() float32 { return width })
+	return stripTab(c, key, label, active, s.MaxWidth(width))
 }
 
-func stripTab(c *ui.Context, key any, label string, active bool, width func() float32) (ui.Element, ui.Reader[bool]) {
-	hovered := ui.NewSignal(false)
-	b := ui.ButtonBase().Key(key).Label(label).OnHover(hovered.Set).Style(
-		s.Height(StripTabHeight), s.MaxWidth(width), s.PaddingX(8), s.Gap(6), s.Justify(s.Start),
-		s.Cursor(s.CursorPointer), ui.Animate(&controlHover), s.Dynamic(func() s.Attr {
-			p := theme.Of(c)
-			if active {
-				return s.Of(s.Radius(p.Radius), s.Background(p.TabActive), s.TextColor(p.TabActiveText))
-			}
-			return s.Of(s.Radius(p.Radius), s.TextColor(func() s.Color { return theme.Of(c).MutedForeground }), s.Hover(s.Background(p.Hover), s.TextColor(p.Foreground)))
-		}))
+// WorkspaceTab leaves scroll restoration to the workspace's persistent strip.
+func WorkspaceTab(c *ui.Context, key any, label string, active bool, width float32) (ui.Element, ui.Reader[bool]) {
+	look := stripNormal
+	if active {
+		look = workspaceSelected
+	}
+	b, hovered := tabButton(key, label, s.Of(s.MaxWidth(width), s.Shrink(0)), look(c))
+	if active {
+		b.AccessSelected(true)
+	}
+	return b, hovered
+}
+
+var workspaceSelected = theme.Bundle(func(p *theme.Palette) s.Attr {
+	return s.Of(s.Radius(p.Radius), s.Background(p.TabActive), s.TextColor(p.TabActiveText), s.Hover(s.Background(p.Hover), s.TextColor(p.Foreground)))
+})
+var stripSelected = theme.Bundle(func(p *theme.Palette) s.Attr {
+	return s.Of(s.Radius(p.Radius), s.Background(p.TabActive), s.TextColor(p.TabActiveText))
+})
+var stripNormal = theme.Bundle(func(p *theme.Palette) s.Attr {
+	return s.Of(s.Radius(p.Radius), s.TextColor(p.MutedForeground), s.Hover(s.Background(p.Hover), s.TextColor(p.Foreground)))
+})
+var stripClose = theme.Bundle(func(p *theme.Palette) s.Attr {
+	fill := p.Floating()
+	return s.Of(ghostStyle(p, false), s.Background(fill), s.Hover(s.Background(p.Hover.Over(fill))))
+})
+
+func stripTab(c *ui.Context, key any, label string, active bool, width s.Attr) (ui.Element, ui.Reader[bool]) {
+	look := stripNormal
+	if active {
+		look = stripSelected
+	}
+	b, hovered := tabButton(key, label, width, look(c))
 	if active {
 		b.AccessSelected(true)
 		b.ScrollIntoView(ui.ScrollIntoViewOptions{})
 	}
+	return b, hovered
+}
+
+func tabButton(key any, label string, width, look s.Attr) (ui.Element, ui.Reader[bool]) {
+	hovered := ui.NewSignal(false)
+	b := ui.ButtonBase().Key(key).Label(label).OnHover(hovered.Set).Style(
+		s.Height(StripTabHeight), width, s.PaddingX(8), s.Gap(6), s.Justify(s.Start),
+		s.Cursor(s.CursorPointer), ui.Animate(&controlHover), look)
 	return b, hovered
 }
 
@@ -61,21 +91,30 @@ func StripTabBodyWith(c *ui.Context, b ui.Element, icon *ui.SVG, status func(), 
 		})
 		var reveal func() bool
 		if close != nil {
-			x := IconButton(c, icons.Close, closeLabel, 20, false).Key("close").OnClick(close).Style(s.Position(s.Absolute), s.Right(4), s.Top((StripTabHeight-20)/2), s.ZIndex(1))
-			reveal = func() bool { return hovered.Get() || x.FocusVisible() }
-			x.Style(s.When(func() bool { return !reveal() }, s.Opacity(0)))
+			x := ui.ButtonBase().Key("close").Label(closeLabel).OnClick(close)
 			if status == nil {
-				x.Style(s.Dynamic(func() s.Attr {
-					p := theme.Of(c)
-					fill := p.Floating()
-					return s.Of(s.Background(fill), s.Hover(s.Background(p.Hover.Over(fill))))
-				}))
+				x.Style(stripClose(c))
+			} else {
+				GhostLook(c, x, false)
 			}
+			iconContent(c, x, icons.Close, 20, closeLabel, Top)
+			reveal = func() bool { return hovered.Get() || x.FocusVisible() }
+			x.Style(s.Position(s.Absolute), s.Right(4), s.Top((StripTabHeight-20)/2), s.ZIndex(1), ui.LiveOpacity(func() float32 {
+				if reveal() {
+					return 1
+				}
+				return 0
+			}))
 		}
 		if status != nil {
 			slot := ui.Box().Key("status").Style(s.Size(IconFont), s.Shrink(0), s.Align(s.Center), s.Justify(s.Center)).PassThrough(true).Children(status)
 			if reveal != nil {
-				slot.Style(s.When(reveal, s.Opacity(0)))
+				slot.Style(ui.LiveOpacity(func() float32 {
+					if reveal() {
+						return 0
+					}
+					return 1
+				}))
 			}
 		}
 	})
@@ -85,7 +124,7 @@ func StripTabBodyWith(c *ui.Context, b ui.Element, icon *ui.SVG, status func(), 
 // title band's dividers. It is the secondary text dimmed: the border tokens
 // vanish between tabs on a translucent band.
 func StripDivider(c *ui.Context, key any) {
-	ui.Box().Key(key).Style(s.Width(1), s.Height(16), s.Radius(0.5), s.Shrink(0), s.Background(func() s.Color { return theme.Of(c).WorkspaceBorder() })).PassThrough(true)
+	ui.Box().Key(key).Style(s.Width(1), s.Height(16), s.Radius(0.5), s.Shrink(0), s.Dynamic(func() s.Attr { return s.Background(theme.Of(c).WorkspaceBorder()) })).PassThrough(true)
 }
 
 // StripGap is the room on each side of a strip's divider.

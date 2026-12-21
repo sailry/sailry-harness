@@ -602,6 +602,10 @@ func placeholder(p *theme.Palette) style.Color {
 	return p.HeadingInk()
 }
 
+var editorColors = theme.Bundle(func(p *theme.Palette) style.Attr {
+	return style.Of(style.PlaceholderColor(placeholder(p)), style.TextColor(p.Foreground))
+})
+
 // input is the draft: Enter sends, or guides the running reply, and in an
 // empty draft sends the first queued message (promote_queued); Shift+Enter
 // breaks the line, Tab queues it while a reply runs, Up puts the last message
@@ -616,7 +620,7 @@ func (s *State) input(c *ui.Context, ctx *Context, actions Actions, submit func(
 		}
 		return i18n.T(c, "composer")
 	}).ReadOnly(func() bool { s.observe(DraftPart); return ctx.Readonly || ctx.AwaitingWelcome })
-	area.Label(i18n.T(c, "composer")).Style(style.PlaceholderColor(func() style.Color { return placeholder(theme.Of(c)) }), style.FontSize(14), style.LineHeight(1.5), style.Padding(0, 4), style.TextColor(func() style.Color { return theme.Of(c).Foreground }), style.MinHeight(ctx.EditorMinHeight))
+	area.Label(i18n.T(c, "composer")).Style(style.FontSize(14), style.LineHeight(1.5), style.Padding(0, 4), style.MinHeight(ctx.EditorMinHeight), editorColors(c))
 	s.area = area
 	ui.OnCleanup(func() {
 		if s.area == area {
@@ -1061,13 +1065,14 @@ func (s *State) contextBar(c *ui.Context, ctx *Context, actions Actions) {
 		return layout{s.isCompact(ctx), s.width > 0 && s.width < iconWidth, ctx.Welcome != nil, ctx.Docked}
 	}, func(l layout) {
 		compact, narrow := l.compact, l.narrow
-		bar := ui.Row().Style(style.MinHeight(32), style.MinWidth(0), style.Margin(0, 12, 0, 12), style.Padding(4, 8), style.Gap(4), style.TextColor(func() style.Color { return theme.Of(c).MutedForeground }), style.Align(style.Center))
+		bar := ui.Row().Style(style.MinHeight(32), style.MinWidth(0), style.Margin(0, 12, 0, 12), style.Padding(4, 8), style.Gap(4), style.Align(style.Center))
 		if ctx.Welcome != nil {
 			bar.Style(style.Height(welcomeFooterHeight)).Style(style.NoShrink(true))
 		}
 		if !compact && ctx.Welcome == nil {
 			bar.Style(style.Wrap(true))
 		}
+		bar.Style(style.Dynamic(func() style.Attr { return style.TextColor(theme.Of(c).MutedForeground) }))
 		bar.Children(func() {
 			location := ui.Row().Style(style.Grow(1), style.MinWidth(0), style.Gap(4), style.Align(style.Center))
 			if !compact && ctx.Welcome == nil {

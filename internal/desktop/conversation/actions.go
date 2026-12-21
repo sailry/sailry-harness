@@ -153,7 +153,7 @@ func (s *State) footer(c *ui.Context, t *Turn, over func() bool, actions Actions
 	hover := ui.NewSignal(false)
 	row.OnHover(hover.Set)
 	hovered := func() bool { return over() || hover.Get() || row.FocusWithin() }
-	row.Style(st.Opacity(func() float32 {
+	row.Style(ui.LiveOpacity(func() float32 {
 		if hovered() {
 			return 1
 		}
@@ -281,7 +281,7 @@ func (s *State) userFooterAligned(c *ui.Context, t *Turn, over func() bool, fold
 	hover := ui.NewSignal(false)
 	row.OnHover(hover.Set)
 	hovered := func() bool { return over() || hover.Get() || row.FocusWithin() }
-	row.Style(st.Opacity(func() float32 {
+	row.Style(ui.LiveOpacity(func() float32 {
 		if hovered() || fold.long != nil && fold.long() {
 			return 1
 		}

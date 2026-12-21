@@ -24,24 +24,30 @@ func workspaceRadius(p *theme.Palette) float32 { return p.RadiusLg + p.Radius/2 
 // WorkspaceInnerRadius follows the inside edge of the one-DIP workspace rim.
 func WorkspaceInnerRadius(p *theme.Palette) float32 { return max(0, workspaceRadius(p)-1) }
 
+var workspaceRim = theme.PaletteStyle(func(p *theme.Palette) style.Attr {
+	base := style.Of(style.Radius(workspaceRadius(p)), style.Overflow(style.Clip))
+	if p.Variant != nil {
+		return style.Of(base, style.BorderWidth(1), style.BorderColor(p.WorkspaceBorder()))
+	}
+	if p.Dark {
+		return style.Of(base, style.Padding(1), style.Shadow(darkRim(p)))
+	}
+	return style.Of(base, style.Padding(1))
+})
+
 // WorkspaceRim is for a large workspace pane with a fixed corner radius.
 func WorkspaceRim(c *ui.Context, el ui.Element) ui.Element {
-	el.Style(style.Radius(func() float32 { return workspaceRadius(theme.Of(c)) }), style.Overflow(style.Clip),
-		style.Dynamic(func() style.Attr {
-			if theme.Of(c).Variant != nil {
-				return style.BorderWidth(1)
-			}
-			return style.Padding(1)
-		}), style.Dynamic(func() style.Attr {
-			p := theme.Of(c)
-			if p.Variant != nil {
-				return style.BorderColor(p.WorkspaceBorder())
-			}
-			if p.Dark {
-				return style.Shadow(darkRim(p))
-			}
-			return style.Attr{}
-		}))
+	return BindWorkspaceRim(c, el, func() style.Attr { return workspaceRim(theme.Of(c)) })
+}
+
+// WorkspaceStyle combines the rim with a window's current material fill.
+func WorkspaceStyle(p *theme.Palette, fill style.Attr) style.Attr {
+	return style.Of(fill, workspaceRim(p))
+}
+
+// BindWorkspaceRim applies the shared style and paints its contact shadow.
+func BindWorkspaceRim(c *ui.Context, el ui.Element, look func() style.Attr) ui.Element {
+	el.Style(style.Dynamic(look))
 	// With only a vertical offset, the shadow can only fall below the
 	// bottom edge and rounded corners. Limit rasterization to this strip.
 	return el.DrawOver(func(pt *ui.Painter, box ui.Rect) {
@@ -62,8 +68,12 @@ func lightShadow(p *theme.Palette) style.BoxShadow {
 
 // Raised gives floating surfaces and the composer an extra degree of depth.
 func Raised(p *theme.Palette, el ui.Element) ui.Element {
-	if !p.Dark {
-		return el.Style(style.Shadow(lightShadow(p), style.BoxShadow{Y: 1, Blur: 1.5, Spread: -.5, Color: p.Backdrop().Alpha(.065)}))
-	}
-	return el.Style(style.Shadow(darkShadow(p, darkRim(p), false)))
+	return el.Style(raisedShadow(p))
 }
+
+var raisedShadow = theme.PaletteStyle(func(p *theme.Palette) style.Attr {
+	if !p.Dark {
+		return style.Shadow(lightShadow(p), style.BoxShadow{Y: 1, Blur: 1.5, Spread: -.5, Color: p.Backdrop().Alpha(.065)})
+	}
+	return style.Shadow(darkShadow(p, darkRim(p), false))
+})
