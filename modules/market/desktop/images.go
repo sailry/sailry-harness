@@ -144,6 +144,15 @@ func (c *catalogController) image(address string) *ui.Bitmap {
 	return c.imageWith(address, false, "")
 }
 
+func (c *catalogController) cachedImage(address string) *ui.Bitmap {
+	if c.images != nil && c.visible() {
+		if entry := c.images.entries[marketImageKey{address: address}]; entry != nil {
+			return entry.bitmap
+		}
+	}
+	return nil
+}
+
 // themeImage fetches a theme catalog preview picture with theme-appropriate
 // size/resolution limits and the system proxy transport.
 func (c *catalogController) themeImage(address, sourceID string) *ui.Bitmap {

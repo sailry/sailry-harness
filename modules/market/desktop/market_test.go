@@ -155,6 +155,56 @@ func TestLiveSkillMarketShowsNodeSearch(t *testing.T) {
 	}
 }
 
+func TestSkillMarketKeepsLoadedPicturesAcrossRefresh(t *testing.T) {
+	s := settings.NewLive()
+	s.MarketKind, s.MarketLoad.Loaded = 1, true
+	images := &marketImages{entries: make(map[marketImageKey]*marketImage)}
+	catalog := &catalogController{model: s.Model, visible: func() bool { return true }, images: images}
+	s.PackageActions = &settings.PackageActions{}
+	catalog.bind(s.PackageActions)
+	for _, id := range []string{"First", "Second"} {
+		s.MarketSkills = append(s.MarketSkills, preview.Skill{ID: id, Name: id, Avatar: id})
+		images.entries[marketImageKey{address: id}] = &marketImage{}
+	}
+	r := &renderer{}
+	tt := uitest.New(func(c *ui.Context) {
+		i18n.Bind(c, testCatalog)
+		r.render(c, s)
+	}, 900, 600, 1, "en", uitest.Quiet)
+	defer tt.Close()
+	tt.Frame()
+	picture := image.NewRGBA(image.Rect(0, 0, 8, 8))
+	for i := 0; i < len(picture.Pix); i += 4 {
+		copy(picture.Pix[i:], []byte{255, 0, 255, 255})
+	}
+	loaded := func(id string) bool {
+		t.Helper()
+		card, ok := tt.AccessByRole(ui.RoleButton, id)
+		if !ok || card.Offscreen {
+			t.Fatalf("missing card %s", id)
+		}
+		pixel := tt.Image().RGBAAt(int(card.Bounds.X)+34, int(card.Bounds.Y)+34)
+		return pixel.R > 240 && pixel.B > 240 && pixel.G < 15
+	}
+	for i, id := range []string{"First", "Second"} {
+		if loaded(id) {
+			t.Fatalf("unexpected picture before %s arrived", id)
+		}
+		images.entries[marketImageKey{address: id}].bitmap = ui.NewBitmap(picture)
+		s.Refresh()
+		for frame := range 3 {
+			tt.Frame()
+			if i > 0 && !loaded("First") {
+				t.Fatalf("first picture disappeared when %s arrived, frame %d", id, frame)
+			}
+		}
+		if !loaded(id) {
+			t.Fatalf("missing loaded picture for %s", id)
+		}
+	}
+	uitest.CheckSignals(t, tt)
+}
+
 func TestSkillMarketPagesAtScrollEnd(t *testing.T) {
 	s := settings.NewLive()
 	r := &renderer{}

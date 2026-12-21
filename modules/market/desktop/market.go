@@ -220,7 +220,8 @@ func (r *renderer) render(c *ui.Context, state *settings.State) {
 			return layout{min(width, marketWidth) - 2*marketInset, c.Size().Get().Height, m.MarketKind, m.Offline}
 		})
 		bar.Children(func() {
-			ui.DynamicOn(size.Get, func(l layout) {
+			ui.Dynamic(func() {
+				l := size.Get()
 				r.width = l.width
 				m := state.MarketScope()
 				if l.height >= 380 && (l.kind == 2 || !l.offline) {
@@ -765,8 +766,14 @@ func skillPicture(c *ui.Context, m settings.MarketScope, x *viewmodel.Skill, car
 	visible := card.InView(ui.InViewOptions{Margin: style.Pad(160)})
 	ui.Dynamic(func() {
 		var bitmap *ui.Bitmap
-		if x.Avatar != "" && m.Image != nil && visible.Get() {
-			bitmap = m.Image(x.Avatar)
+		if x.Avatar != "" && m.Image != nil {
+			if visible.Get() {
+				bitmap = m.Image(x.Avatar)
+			} else if m.CachedImage != nil {
+				// InView is initially false when a catalog refresh replaces a card.
+				// Paint its cached picture before layout confirms visibility.
+				bitmap = m.CachedImage(x.Avatar)
+			}
 		}
 		if bitmap == nil {
 			kit.Tile(c, x.Name, icons.Bot)

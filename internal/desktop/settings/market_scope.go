@@ -185,6 +185,7 @@ type MarketScope struct {
 	Theme             func(string)
 	Bot               func(id string, duplicate bool)
 	Image             func(string) *ui.Bitmap
+	CachedImage       func(string) *ui.Bitmap
 	ThemeImage        func(string, string) *ui.Bitmap
 }
 
@@ -205,7 +206,8 @@ func (s *State) MarketScope() MarketScope {
 	}
 	if a := s.PackageActions; a != nil {
 		scope.Retry, scope.More = a.RetryMarket, a.MoreMarket
-		scope.Plugin, scope.Skill, scope.InstallSkillToBot, scope.Theme, scope.Bot, scope.Image, scope.ThemeImage = a.MarketPlugin, a.MarketSkill, a.InstallSkillToBot, a.Theme, a.MarketBot, a.Image, a.ThemeImage
+		scope.Plugin, scope.Skill, scope.InstallSkillToBot, scope.Theme, scope.Bot = a.MarketPlugin, a.MarketSkill, a.InstallSkillToBot, a.Theme, a.MarketBot
+		scope.Image, scope.CachedImage, scope.ThemeImage = a.Image, a.CachedImage, a.ThemeImage
 		if len(scope.Roles) == 0 && a.Catalog != nil {
 			if node := a.Catalog.Node(); node != nil && node.Roles != nil {
 				scope.Roles = node.Roles()

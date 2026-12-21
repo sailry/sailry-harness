@@ -66,6 +66,7 @@ type catalogController struct {
 
 func (c *catalogController) bind(actions *settings.PackageActions) {
 	actions.Image = c.image
+	actions.CachedImage = c.cachedImage
 	actions.ThemeImage = c.themeImage
 	actions.RetryMarket = func() {
 		if c.visible() {
