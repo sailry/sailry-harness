@@ -144,6 +144,25 @@ func TestQueueProjection(t *testing.T) {
 	}
 }
 
+func TestJoinedInputReplacesOnlyItsOwnQueueEntry(t *testing.T) {
+	view := Object{
+		"snapshot": Object{"page": Object{
+			"runs":  []Object{{"turn": "main", "status": "completed"}, {"turn": "next", "status": "queued"}},
+			"queue": Object{"items": []Object{{"turn": "next", "kind": "task", "preview": "same"}, {"turn": "later", "kind": "task", "preview": "same"}}},
+		}},
+		"timeline": []any{"main"},
+		"segments": Object{"main": []Object{
+			{"inputs": []Object{{"message": Object{"text": "same"}}}, "rows": []Object{{"part": Object{"kind": "text", "data": "reply"}}}},
+			{"inputs": []Object{{"turn": "next", "message": Object{"text": "same"}}}},
+		}},
+	}
+	for _, got := range [][]Message{Messages(view), ConciseMessages(view)} {
+		if len(got) != 4 || got[0].Submission() != "main" || got[1].Text != "reply" || got[1].Submission() != "" || got[2].Submission() != "next" || got[2].Turn != "main" || got[2].Queued || !got[3].Queued || got[3].Submission() != "later" {
+			t.Fatalf("joined input duplicated or reordered: %#v", got)
+		}
+	}
+}
+
 func TestClaimedQueueEntryAppearsOnlyOnce(t *testing.T) {
 	file := Object{"spec": Object{"name": "notes.txt", "media_type": "text/plain"}}
 	item := Object{"kind": "task", "turn": "next", "revision": json.Number("9007199254740993"), "attachments": []Object{file}}

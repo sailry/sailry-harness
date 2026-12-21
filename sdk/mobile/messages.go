@@ -20,6 +20,9 @@ func (a Attachment) MediaType() string { return String(ObjectAt(a.Item, "spec"),
 // Message is one visible input, reply or progress update. Turn identifies
 // the owning run and can be used to stop ongoing work.
 type Message struct {
+	// InputTurn identifies the submitted input, even when joined to another
+	// executing Turn. Older cached rows only have Turn.
+	InputTurn                        string `json:",omitempty"`
 	ID, Turn, Author, Text, Worktree string
 	Result                           *TurnResult
 	Retry                            *Retry
@@ -32,6 +35,17 @@ type Message struct {
 	QueueItem                        Object
 	Steps                            []Step
 	Completed                        int
+}
+
+// Submission returns the turn named by the user's admission receipt.
+func (m *Message) Submission() string {
+	if !m.User {
+		return ""
+	}
+	if m.InputTurn != "" {
+		return m.InputTurn
+	}
+	return m.Turn
 }
 
 // Messages reads the inline watch_conversation view. It follows the client
@@ -111,10 +125,20 @@ func messages(view Object, concise bool) []Message {
 	}
 	// The queue can be reordered independently of the timeline. A pending
 	// turn becomes a normal transcript input only after the node claims it.
-	for _, item := range Objects(ObjectAt(page, "queue"), "items") {
+	queue := Objects(ObjectAt(page, "queue"), "items")
+	var displayed map[string]bool
+	if len(queue) > 0 {
+		displayed = make(map[string]bool)
+		for i := range messages {
+			if id := messages[i].Submission(); id != "" {
+				displayed[id] = true
+			}
+		}
+	}
+	for _, item := range queue {
 		turn := String(item, "turn")
 		run := runs[turn]
-		if turn == "" || item["notice"] == true || item["kind"] != "task" || run["turn_origin"] != nil || run != nil && run["status"] != "queued" {
+		if turn == "" || displayed[turn] || item["notice"] == true || item["kind"] != "task" || run["turn_origin"] != nil || run != nil && run["status"] != "queued" {
 			continue
 		}
 		text := String(item, "preview")
@@ -144,7 +168,7 @@ func appendSegment(messages []Message, turn string, i int, segment Object, entri
 		sender := ObjectAt(msg, "external_sender")
 		text, files := String(msg, "text"), attachments(input)
 		if text != "" || len(files) > 0 {
-			messages = append(messages, Message{ID: fmt.Sprintf("%s/input/%d/%d", turn, i, j), Turn: turn, User: sender == nil, Author: String(sender, "name"), Text: text, Files: files})
+			messages = append(messages, Message{ID: fmt.Sprintf("%s/input/%d/%d", turn, i, j), Turn: turn, InputTurn: String(input, "turn"), User: sender == nil, Author: String(sender, "name"), Text: text, Files: files})
 		}
 	}
 	for j, row := range Objects(segment, "rows") {
