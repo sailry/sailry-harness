@@ -7,14 +7,15 @@ import (
 )
 
 // DockSplit lays out keyed panes along one axis. Resizing a handle updates
-// sizes in place and notifies the caller; resizing the window only adjusts
-// displayed shares. Neither operation remounts pane content.
+// sizes in place and notifies the caller once when the drag ends. Resizing
+// the window only adjusts displayed shares. Neither remounts pane content.
 func DockSplit(c *ui.Context, vertical bool, gap float32, sizes, minimums []float32, keys []any, pane func(i int), resized ...func()) ui.Element {
 	return DockSplitFunc(c, vertical, func() float32 { return gap }, sizes, func() []float32 { return minimums }, keys, pane, resized...)
 }
 
 // DockSplitFunc binds the handle width and pane minimums without remounting
-// the panes. Only a drag writes the displayed shares back to sizes.
+// the panes. A drag writes the displayed shares back to sizes immediately;
+// resized callbacks run once on release or cancellation if anything changed.
 func DockSplitFunc(c *ui.Context, vertical bool, gap func() float32, sizes []float32, minimums func() []float32, keys []any, pane func(i int), resized ...func()) ui.Element {
 	var stack ui.Element
 	if vertical {
@@ -43,16 +44,15 @@ func DockSplitFunc(c *ui.Context, vertical bool, gap func() float32, sizes []flo
 	return stack.Children(func() {
 		for i := range sizes {
 			if i > 0 {
-				dockHandle(c, vertical, gap, i, func(delta float32) {
+				dockHandle(c, vertical, gap, i, func(delta float32) bool {
 					current := shares.Peek()
-					if resizeDock(vertical, current, limits.Peek(), i, room.Peek(), delta) {
-						copy(sizes, current)
-						saved.Set(sizes)
-						for _, notify := range resized {
-							notify()
-						}
+					if !resizeDock(vertical, current, limits.Peek(), i, room.Peek(), delta) {
+						return false
 					}
-				})
+					copy(sizes, current)
+					saved.Set(sizes)
+					return true
+				}, resized)
 			}
 			minimum := func() float32 {
 				if vertical {
@@ -66,7 +66,7 @@ func DockSplitFunc(c *ui.Context, vertical bool, gap func() float32, sizes []flo
 	})
 }
 
-func dockHandle(c *ui.Context, vertical bool, gap func() float32, i int, resize func(float32)) {
+func dockHandle(c *ui.Context, vertical bool, gap func() float32, i int, resize func(float32) bool, resized []func()) {
 	h := ui.Box().Key(dockKey{i}).Role(ui.RoleSplitter).Style(s.Shrink(0), s.ZIndex(1), s.Justify(s.Center), s.Align(s.Center))
 	if vertical {
 		h.Style(s.Height(gap), s.Cursor(s.CursorResizeNS))
@@ -75,8 +75,18 @@ func dockHandle(c *ui.Context, vertical bool, gap func() float32, i int, resize 
 	}
 	hover, held := ui.NewSignal(false), ui.NewSignal(false)
 	var last float32
+	var changed bool
+	finish := func() {
+		held.Set(false)
+		if changed {
+			changed = false
+			for _, notify := range resized {
+				notify()
+			}
+		}
+	}
 	h.OnHover(hover.Set).OnPointer(func(ev ui.PointerEvent) {
-		if ev.Button != 0 {
+		if ev.Button != 0 && ev.Kind != ui.PointerCancel {
 			return
 		}
 		at := ev.Window.X
@@ -88,13 +98,15 @@ func dockHandle(c *ui.Context, vertical bool, gap func() float32, i int, resize 
 			last = at
 			held.Set(true)
 		case ui.PointerCancel:
-			held.Set(false)
+			finish()
 		case ui.PointerMove, ui.PointerRelease:
 			if held.Peek() {
-				resize(at - last)
+				if at != last && resize(at-last) {
+					changed = true
+				}
 				last = at
 				if ev.Kind == ui.PointerRelease {
-					held.Set(false)
+					finish()
 				}
 			}
 		}

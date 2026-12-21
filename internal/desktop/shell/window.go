@@ -22,6 +22,7 @@ type windowUI struct {
 	requests, changes *ui.Signal[uint64]
 	prompt            *ui.Signal[*closing]
 	geometry          *ui.Memo[frame]
+	columnRevision    *ui.Signal[uint64]
 	shortcutHints     *ui.Signal[uint64]
 	panelOverview     *overviewMount
 	surface           func(ui.Element) ui.Element
@@ -323,15 +324,18 @@ func (a *App) mountPage(c *ui.Context, k pageRoute) {
 func (a *App) bindLayout(c *ui.Context) {
 	nav, details := ui.NewAnimated(0, Motion), ui.NewAnimated(0, Motion)
 	destination := ui.NewSignal(frame{})
+	// Gutter motion updates geometry without waking every mounted session.
+	a.columnRevision = ui.NewSignal(uint64(0))
 	type dimensions struct {
 		size      ui.Size
 		zoom      float32
 		revision  uint64
+		columns   uint64
 		extension bool
 	}
 	ui.Watch(func() dimensions {
 		// Market and Settings publish their details independently of the shell.
-		return dimensions{c.Size().Get(), c.Zoom(), a.changes.Get(), settings.DetailsTitle(c, a.Settings) != ""}
+		return dimensions{c.Size().Get(), c.Zoom(), a.changes.Get(), a.columnRevision.Get(), settings.DetailsTitle(c, a.Settings) != ""}
 	}, func(_, prev dimensions) {
 		f := a.frame(c, c.Root())
 		has := a.HasNavigation()

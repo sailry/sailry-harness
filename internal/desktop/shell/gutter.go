@@ -25,25 +25,36 @@ func (a *App) gutter(c *ui.Context, left bool) {
 		h := ui.Box().Key(key).Role(ui.RoleSplitter).Label(i18n.T(c, label)).Style(s.MarginX(-1), s.Shrink(0), s.ZIndex(1), s.Cursor(s.CursorResizeEW), s.Justify(s.Center), s.Align(s.Center), s.Dynamic(func() s.Attr { return s.Width(a.layout().gap + 2) }))
 		hover, held := ui.NewSignal(false), ui.NewSignal(false)
 		var last float32
+		var changed bool
+		finish := func() {
+			held.Set(false)
+			if changed {
+				changed = false
+				a.Notify()
+			}
+		}
 		h.OnHover(hover.Set).OnPointer(func(e ui.PointerEvent) {
-			if e.Button != 0 {
+			if e.Button != 0 && e.Kind != ui.PointerCancel {
 				return
 			}
 			switch e.Kind {
 			case ui.PointerPress:
 				last = e.Window.X
 				held.Set(e.Clicks != 2)
-				if e.Clicks == 2 {
-					a.resizeColumn(left, 0, true)
+				if e.Clicks == 2 && a.resizeColumn(left, 0, true) {
+					a.Notify()
 				}
 			case ui.PointerCancel:
-				held.Set(false)
+				finish()
 			case ui.PointerMove, ui.PointerRelease:
 				if held.Peek() {
-					a.resizeColumn(left, e.Window.X-last, false)
+					if a.resizeColumn(left, e.Window.X-last, false) {
+						changed = true
+						a.columnRevision.Set(a.columnRevision.Peek() + 1)
+					}
 					last = e.Window.X
 					if e.Kind == ui.PointerRelease {
-						held.Set(false)
+						finish()
 					}
 				}
 			}
@@ -58,7 +69,7 @@ func (a *App) gutter(c *ui.Context, left bool) {
 	})
 }
 
-func (a *App) resizeColumn(left bool, dx float32, reset bool) {
+func (a *App) resizeColumn(left bool, dx float32, reset bool) bool {
 	f := a.geometry.Peek()
 	apply := func(width *float32, fallback, delta float32, clamp func(float32) float32) bool {
 		start := clamp(*width)
@@ -80,31 +91,28 @@ func (a *App) resizeColumn(left bool, dx float32, reset bool) {
 			limit := f.window - RailWidth - MainMin - f.panelW*f.zoom
 			clamp = func(v float32) float32 { return min(a.clampNavigation(v), limit) }
 		}
-		if !apply(&a.NavWidth, NavWidth, dx, clamp) {
-			return
-		}
-	} else {
-		nav := (f.navWidth*f.nav+f.rail)*f.zoom - RailWidth
-		if a.workspaceDetails() || a.wideNativePanel() || a.scopedNativePanelWidth() {
-			width := &a.pluginWorkspacePrefs().Width
-			clamp := func(v float32) float32 { return a.clampPluginDetails(v, f.window, nav) }
-			if !apply(width, a.pluginDetailsDefault, -dx, clamp) {
-				return
-			}
-			if (a.pluginDetailsWide || a.pluginDetailsRatio > 0) && *width == clamp(0) {
-				*width = 0
-			}
-		} else {
-			fallback := a.defaultPanelWidth(f.window - RailWidth - nav)
-			clamp := func(v float32) float32 { return ClampPanel(v, f.window, nav) }
-			if !apply(&a.PanelWidth, fallback, -dx, clamp) {
-				return
-			}
-			a.panelResized = a.PanelWidth != clamp(fallback)
-			if !a.panelResized {
-				a.panelAutoWidth = a.PanelWidth
-			}
-		}
+		return apply(&a.NavWidth, NavWidth, dx, clamp)
 	}
-	a.Notify()
+	nav := (f.navWidth*f.nav+f.rail)*f.zoom - RailWidth
+	if a.workspaceDetails() || a.wideNativePanel() || a.scopedNativePanelWidth() {
+		width := &a.pluginWorkspacePrefs().Width
+		clamp := func(v float32) float32 { return a.clampPluginDetails(v, f.window, nav) }
+		if !apply(width, a.pluginDetailsDefault, -dx, clamp) {
+			return false
+		}
+		if (a.pluginDetailsWide || a.pluginDetailsRatio > 0) && *width == clamp(0) {
+			*width = 0
+		}
+		return true
+	}
+	fallback := a.defaultPanelWidth(f.window - RailWidth - nav)
+	clamp := func(v float32) float32 { return ClampPanel(v, f.window, nav) }
+	if !apply(&a.PanelWidth, fallback, -dx, clamp) {
+		return false
+	}
+	a.panelResized = a.PanelWidth != clamp(fallback)
+	if !a.panelResized {
+		a.panelAutoWidth = a.PanelWidth
+	}
+	return true
 }
