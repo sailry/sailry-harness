@@ -163,26 +163,30 @@ func (a *App) overviewArtifacts(c *ui.Context, key string, current *overviewPopo
 	if !slices.ContainsFunc(a.nativePages, func(p NativePage) bool { return p.ArtifactAction != nil }) {
 		return
 	}
-	inventory := ui.NewSignal((*overviewArtifactSnapshot)(nil))
+	read := func() ArtifactContext {
+		if source, ok := current.act.(ArtifactSource); ok && !a.sampled() && current.shown {
+			return ui.Untrack(source.ProjectArtifacts)
+		}
+		return ArtifactContext{}
+	}
+	snapshot := func(next ArtifactContext) *overviewArtifactSnapshot {
+		if len(next.Paths) == 0 {
+			return nil
+		}
+		next.Paths = slices.Clone(next.Paths)
+		return &overviewArtifactSnapshot{next}
+	}
+	inventory := ui.NewSignal(snapshot(read()))
 	var cancel func()
 	refresh := func() {
 		cancel = nil
-		var next ArtifactContext
-		if source, ok := current.act.(ArtifactSource); ok && !a.sampled() && current.shown {
-			next = ui.Untrack(source.ProjectArtifacts)
-		}
-		if len(next.Paths) == 0 {
-			inventory.Set(nil)
-			return
-		}
+		next := read()
 		if old := inventory.Peek(); old != nil && old.matches(next) {
 			old.Execute, old.Report = next.Execute, next.Report
 			return
 		}
-		next.Paths = slices.Clone(next.Paths)
-		inventory.Set(&overviewArtifactSnapshot{next})
+		inventory.Set(snapshot(next))
 	}
-	refresh()
 	// Feed notifications also run the transcript projection. Wait for it to
 	// finish before sampling the delivered files, regardless of listener order.
 	a.OnSession(key, func() {

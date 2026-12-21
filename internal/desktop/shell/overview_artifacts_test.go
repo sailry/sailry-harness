@@ -42,6 +42,7 @@ func TestOverviewArtifactsInPlace(t *testing.T) {
 		ui.Show(visible, func() { app.overviewArtifacts(c, source.Session, entry) })
 	}, 320, 200, 1, "en", uitest.Quiet)
 	t.Cleanup(tt.Close)
+	defer checkShellSignals(t, tt)
 	tt.Frame()
 	if mounts != 1 || mounted.Execute == nil {
 		t.Fatal("missing initial action")
