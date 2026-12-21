@@ -72,6 +72,57 @@ func TestBackupScheduleEditsOutlivePage(t *testing.T) {
 	})
 }
 
+func TestBackupScheduleEditRecoversAfterFailedRead(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r, source, _, drain := instructionsCloseFixture(t)
+		r.backupSettings.shown = r
+		r.acceptBackupSettings(protocol.BackupSettings{Revision: 7, Keep: 3})
+		model := r.backupModel()
+		source.respond = func(request protocol.Request) link.Response {
+			if request.Command.Kind == "read_backup_settings" {
+				if len(source.sent("read_backup_settings")) <= 2 {
+					return link.Response{Fault: &protocol.Fault{Code: protocol.ErrorCodeInternal, Message: "read failed"}}
+				}
+				return link.Response{Output: protocol.Output{Kind: "backup_settings", Data: protocol.BackupSettings{Revision: 8, Keep: 14}}}
+			}
+			update, _ := detail[protocol.BackupUpdate](request.Command.Data)
+			value := update.Settings
+			value.Revision++
+			return link.Response{Output: protocol.Output{Kind: "backup_settings", Data: value}}
+		}
+		settle := func() {
+			for range 4 {
+				drain()
+				drainRuntimeQueue(r, nil)
+				r.saveBackupSchedule()
+			}
+		}
+		r.readBackupSettings()
+		settle()
+		if !r.backupSettings.failed || len(source.sent("read_backup_settings")) != 1 {
+			t.Fatal("failed refresh should wait for an edit")
+		}
+		model.Draft.Schedule = true
+		r.editBackupSchedule(true)
+		settle()
+		if !model.Draft.Schedule || len(source.sent("read_backup_settings")) != 2 || len(source.sent("save_backup_settings")) != 0 {
+			t.Fatal("expected one retry and no write against stale settings")
+		}
+		model.Draft.Timezone = "Asia/Tokyo"
+		r.editBackupSchedule(false)
+		time.Sleep(backupScheduleDelay)
+		settle()
+		writes := source.sent("save_backup_settings")
+		if len(writes) != 1 || !model.Saved.Schedule || model.Saved.Timezone != "Asia/Tokyo" || model.Revision != 9 || r.backupSettings.schedule != nil {
+			t.Fatalf("schedule did not recover: %d writes, %+v", len(writes), model)
+		}
+		update, _ := detail[protocol.BackupUpdate](writes[0].Data)
+		if update.Settings.Revision != 8 || update.Settings.Keep != 14 {
+			t.Fatalf("save did not use the refreshed base: %+v", update.Settings)
+		}
+	})
+}
+
 func TestBackupScheduleRefusedAndNormalized(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		r, source, _, drain := instructionsCloseFixture(t)

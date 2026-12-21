@@ -498,14 +498,15 @@ func formatStorageBytes(n uint64) string {
 	}
 }
 
-// readBackupSettings reads the Node's settings. A failure is a toast and is
-// not tried again until the page is entered anew.
+// A failed read waits for a new schedule edit or page entry. Never retry
+// on every frame or write a draft against a failed refresh's cached base.
 func (r *Runtime) readBackupSettings() {
 	s := &r.backupSettings
 	if s.reading || r.ctx != nil && r.ctx.Err() != nil {
 		return
 	}
 	s.reading, s.stale = true, false
+	edit := s.schedule
 	s.reading = r.async(func() {
 		output, err := r.controller.Do(r.ctx, protocol.Command{Kind: "read_backup_settings"})
 		value, ok := detail[protocol.BackupSettings](output.Data)
@@ -515,7 +516,9 @@ func (r *Runtime) readBackupSettings() {
 		r.enqueue(func(c *ui.Context) {
 			s.reading = false
 			if err != nil {
-				s.failed = true
+				// An edit made during this read also gets one fresh attempt.
+				s.stale = s.schedule != nil && s.schedule != edit && !s.scheduleRefused
+				s.failed = !s.stale
 				if root := r.localRuntime(); root.backupSettings.shown == r && root.backupSettings.visible {
 					outcome, key := backupFailure(err)
 					kit.Toast(c, outcome, i18n.T(c, key))
@@ -561,6 +564,9 @@ func (r *Runtime) editBackupSchedule(immediate bool) {
 		return
 	}
 	s.schedule = &draft
+	if s.failed {
+		s.failed, s.stale = false, true
+	}
 	if immediate {
 		r.saveBackupSchedule()
 		return
