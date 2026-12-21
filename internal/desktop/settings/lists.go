@@ -217,114 +217,116 @@ func AuthorizationDialog(c *ui.Context, key any, a *Authorization, tile func(), 
 	kit.Dialog(c, shown, func(panel ui.Element) {
 		panel.Key(key).Style(style.Width(func() float32 { return DialogWidth(c, 400) })).Label(a.Title)
 		ui.Column().Key("authorization").Style(style.Align(style.Center), style.Padding(12, 8, 4, 8)).Children(func() {
-			ui.Row().Style(style.Size(48, 48), style.Align(style.Center), style.Justify(style.Center)).Children(tile)
-			ui.Text(a.Title).Style(style.FontSize(kit.DialogTitleFont), style.SingleLine(true), style.Margin(14, 0, 0, 0))
-			hint := ""
-			switch {
-			case a.Code != "" && a.URL != "" && a.Flow != FlowBrowser && a.Flow != FlowStarting:
-				hint = t("authorization_enter_code", "host", host(a.URL))
-			case a.URL != "" && a.Flow != FlowStarting && a.Flow != FlowDevice:
-				hint = t("authorization_browser")
-			}
-			if hint != "" {
-				ui.Text(hint).Style(style.FontSize(kit.RowFont), style.TextAlign(style.Center), style.Margin(4, 0, 0, 0), style.TextColor(p.MutedForeground))
-			}
-			if a.Code != "" && a.Flow != FlowBrowser && a.Flow != FlowStarting {
-				ui.Row().Key("code").Style(style.Gap(4), style.Margin(22, 0, 0, 0), style.Opacity(map[bool]float32{true: 0.5, false: 1}[a.Flow != FlowDevice])).Children(func() {
-					for i, r := range a.Code {
-						if r == '-' || r == ' ' {
-							ui.Box().Key(i).Style(style.Width(14))
-							continue
+			ui.Dynamic(func() {
+				ui.Row().Style(style.Size(48, 48), style.Align(style.Center), style.Justify(style.Center)).Children(tile)
+				ui.Text(a.Title).Style(style.FontSize(kit.DialogTitleFont), style.SingleLine(true), style.Margin(14, 0, 0, 0))
+				hint := ""
+				switch {
+				case a.Code != "" && a.URL != "" && a.Flow != FlowBrowser && a.Flow != FlowStarting:
+					hint = t("authorization_enter_code", "host", host(a.URL))
+				case a.URL != "" && a.Flow != FlowStarting && a.Flow != FlowDevice:
+					hint = t("authorization_browser")
+				}
+				if hint != "" {
+					ui.Text(hint).Style(style.FontSize(kit.RowFont), style.TextAlign(style.Center), style.Margin(4, 0, 0, 0), style.TextColor(p.MutedForeground))
+				}
+				if a.Code != "" && a.Flow != FlowBrowser && a.Flow != FlowStarting {
+					ui.Row().Key("code").Style(style.Gap(4), style.Margin(22, 0, 0, 0), style.Opacity(map[bool]float32{true: 0.5, false: 1}[a.Flow != FlowDevice])).Children(func() {
+						for i, r := range a.Code {
+							if r == '-' || r == ' ' {
+								ui.Box().Key(i).Style(style.Width(14))
+								continue
+							}
+							ui.Text(string(r)).Key(i).Style(style.Size(28, 38), style.FontSize(kit.PageTitleFont), style.Font("monospace"), style.TextAlign(style.Center), style.Padding(8, 0), style.BorderWidth(1), style.BorderColor(p.Border), style.Radius(p.Radius), style.Background(p.Background))
 						}
-						ui.Text(string(r)).Key(i).Style(style.Size(28, 38), style.FontSize(kit.PageTitleFont), style.Font("monospace"), style.TextAlign(style.Center), style.Padding(8, 0), style.BorderWidth(1), style.BorderColor(p.Border), style.Radius(p.Radius), style.Background(p.Background))
-					}
-					kit.Action(c, icons.Copy, t("authorization_copy_code"), false).Key("copy").OnClick(func() {
-						c.WriteClipboard(a.Code)
-						kit.Copied(c)
+						kit.Action(c, icons.Copy, t("authorization_copy_code"), false).Key("copy").OnClick(func() {
+							c.WriteClipboard(a.Code)
+							kit.Copied(c)
+						})
 					})
-				})
-			}
-			status, spin, warn := "", false, false
-			switch a.Flow {
-			case FlowStarting:
-				status, spin = t("authorization_starting"), true
-			case FlowDevice:
-				status, spin = t("authorization_waiting"), true
-				if a.Expires != "" {
-					status = t("authorization_waiting_time", "time", a.Expires)
 				}
-			case FlowBrowser:
-				status, spin = t("authorization_waiting"), true
-			case FlowExpired:
-				status, warn = t("authorization_link_expired"), true
-				if a.Code != "" {
-					status = t("authorization_code_expired")
-				}
-			}
-			if status != "" {
-				ui.Row().Key("status").Style(style.Height(20), style.Gap(6), style.Margin(16, 0, 0, 0)).Children(func() {
-					if spin {
-						kit.Busy(c)
+				status, spin, warn := "", false, false
+				switch a.Flow {
+				case FlowStarting:
+					status, spin = t("authorization_starting"), true
+				case FlowDevice:
+					status, spin = t("authorization_waiting"), true
+					if a.Expires != "" {
+						status = t("authorization_waiting_time", "time", a.Expires)
 					}
-					col := p.MutedForeground
-					if warn {
-						col = p.Warning
+				case FlowBrowser:
+					status, spin = t("authorization_waiting"), true
+				case FlowExpired:
+					status, warn = t("authorization_link_expired"), true
+					if a.Code != "" {
+						status = t("authorization_code_expired")
 					}
-					ui.Text(status).Style(style.FontSize(kit.RowFont), style.TextColor(col))
-				})
-			}
-			callback := a.Callback && a.Flow == FlowBrowser && !a.Busy && !a.Cancelling
-			if callback {
-				ui.Row().Key("callback").Style(style.Gap(8), style.Width(style.Fill), style.Margin(16, 0, 0, 0)).Children(func() {
-					textInput(&a.Pasted).Key("pasted").Label(t("provider_login_callback")).
-						Placeholder(t("provider_login_callback_placeholder")).Style(style.Grow(1))
-					kit.Primary(c, t("provider_login_continue"), false).Key("continue").
-						Children(func() { ui.Text(t("provider_login_continue")).Style(style.FontSize(kit.RowFont)) }).OnClick(submit)
-				})
-			}
-			open := func() {
-				if a.OpenURL != nil {
-					a.OpenURL(a.URL)
-				} else {
-					notice(c)
 				}
-			}
-			var secondary, primary string
-			var onSecondary, onPrimary func()
-			switch a.Flow {
-			case FlowDevice:
-				primary, onPrimary = "authorization_open", open
-			case FlowBrowser:
-				secondary, onSecondary = "authorization_copy_link", func() {
-					c.WriteClipboard(a.URL)
-					kit.Copied(c)
+				if status != "" {
+					ui.Row().Key("status").Style(style.Height(20), style.Gap(6), style.Margin(16, 0, 0, 0)).Children(func() {
+						if spin {
+							kit.Busy(c)
+						}
+						col := p.MutedForeground
+						if warn {
+							col = p.Warning
+						}
+						ui.Text(status).Style(style.FontSize(kit.RowFont), style.TextColor(col))
+					})
 				}
-				primary, onPrimary = "authorization_reopen", open
-			case FlowExpired:
-				primary, onPrimary = "authorization_refresh", refresh
-			case FlowFailed:
-				primary, onPrimary = "authorization_retry", refresh
-			}
-			actions := primary != ""
-			if actions {
-				ui.Row().Key("actions").Style(style.Gap(8), style.Width(style.Fill), style.Margin(22, 0, 0, 0)).Children(func() {
-					if secondary != "" {
-						kit.Secondary(c, t(secondary)).Key("secondary").Style(style.Grow(1)).Disabled(a.Cancelling).OnClick(onSecondary)
-					}
-					if !callback {
-						kit.Primary(c, t(primary), a.Busy || a.Cancelling).Key("primary").Style(style.Grow(1)).
-							Children(func() { ui.Text(t(primary)).Style(style.FontSize(kit.RowFont)) }).OnClick(onPrimary)
+				callback := a.Callback && a.Flow == FlowBrowser && !a.Busy && !a.Cancelling
+				if callback {
+					ui.Row().Key("callback").Style(style.Gap(8), style.Width(style.Fill), style.Margin(16, 0, 0, 0)).Children(func() {
+						textInput(&a.Pasted).Key("pasted").Label(t("provider_login_callback")).
+							Placeholder(t("provider_login_callback_placeholder")).Style(style.Grow(1))
+						kit.Primary(c, t("provider_login_continue"), false).Key("continue").
+							Children(func() { ui.Text(t("provider_login_continue")).Style(style.FontSize(kit.RowFont)) }).OnClick(submit)
+					})
+				}
+				open := func() {
+					if a.OpenURL != nil {
+						a.OpenURL(a.URL)
 					} else {
-						kit.Secondary(c, t(primary)).Key("primary").Style(style.Grow(1)).Disabled(a.Busy || a.Cancelling).OnClick(onPrimary)
+						notice(c)
 					}
-				})
-			}
-			gap := float32(22)
-			if actions {
-				gap = 8
-			}
-			kit.Secondary(c, t("authorization_cancel")).Key("cancel").Style(style.Width(style.Fill), style.Margin(gap, 0, 0, 0)).Disabled(a.Cancelling).
-				OnClick(func() { shown.Set(false) })
+				}
+				var secondary, primary string
+				var onSecondary, onPrimary func()
+				switch a.Flow {
+				case FlowDevice:
+					primary, onPrimary = "authorization_open", open
+				case FlowBrowser:
+					secondary, onSecondary = "authorization_copy_link", func() {
+						c.WriteClipboard(a.URL)
+						kit.Copied(c)
+					}
+					primary, onPrimary = "authorization_reopen", open
+				case FlowExpired:
+					primary, onPrimary = "authorization_refresh", refresh
+				case FlowFailed:
+					primary, onPrimary = "authorization_retry", refresh
+				}
+				actions := primary != ""
+				if actions {
+					ui.Row().Key("actions").Style(style.Gap(8), style.Width(style.Fill), style.Margin(22, 0, 0, 0)).Children(func() {
+						if secondary != "" {
+							kit.Secondary(c, t(secondary)).Key("secondary").Style(style.Grow(1)).Disabled(a.Cancelling).OnClick(onSecondary)
+						}
+						if !callback {
+							kit.Primary(c, t(primary), a.Busy || a.Cancelling).Key("primary").Style(style.Grow(1)).
+								Children(func() { ui.Text(t(primary)).Style(style.FontSize(kit.RowFont)) }).OnClick(onPrimary)
+						} else {
+							kit.Secondary(c, t(primary)).Key("primary").Style(style.Grow(1)).Disabled(a.Busy || a.Cancelling).OnClick(onPrimary)
+						}
+					})
+				}
+				gap := float32(22)
+				if actions {
+					gap = 8
+				}
+				kit.Secondary(c, t("authorization_cancel")).Key("cancel").Style(style.Width(style.Fill), style.Margin(gap, 0, 0, 0)).Disabled(a.Cancelling).
+					OnClick(func() { shown.Set(false) })
+			})
 		})
 	})
 }

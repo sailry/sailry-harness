@@ -268,7 +268,7 @@ func modelDetails(c *ui.Context, m *Model) {
 			if x.Status == preview.ModelDownloading {
 				ui.Row().Key("progress").Style(style.Gap(12), style.Align(style.Center)).Children(func() {
 					ui.ProgressBar(x.Percent/100).Style(style.Grow(1), style.Height(4))
-					ui.Textf("%.0f%%", x.Percent).Style(style.FontSize(kit.RowFont), style.TextColor(theme.Of(c).MutedForeground))
+					ui.Textf("%.0f%%", x.Percent).Style(style.FontSize(kit.RowFont), style.TextColor(func() style.Color { return theme.Of(c).MutedForeground }))
 				})
 			}
 			kit.DialogFooter(c, func() {

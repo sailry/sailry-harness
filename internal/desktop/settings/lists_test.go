@@ -15,12 +15,14 @@ func TestModalListClipsRowFillsToFrame(t *testing.T) {
 		for _, titles := range [][]string{{"API key"}, {"Anthropic", "Compatible"}} {
 			tt := uitest.New(func(c *ui.Context) {
 				theme.Apply(c, "", mode)
-				ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(theme.Of(c).Background), style.Padding(16)).Children(func() {
-					ModalList(c, "methods", "", "", "", len(titles), func() {
-						for i, title := range titles {
-							ListRow{Subtitle: "API key", Chevron: true, OnClick: func() {}}.Render(c, i, title)
-						}
-					}, nil)
+				ui.Dynamic(func() {
+					ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(theme.Of(c).Background), style.Padding(16)).Children(func() {
+						ModalList(c, "methods", "", "", "", len(titles), func() {
+							for i, title := range titles {
+								ListRow{Subtitle: "API key", Chevron: true, OnClick: func() {}}.Render(c, i, title)
+							}
+						}, nil)
+					})
 				})
 			}, 360, 180, 2, "en", uitest.Quiet)
 			tt.MoveTo(ui.Point{X: 1, Y: 1})

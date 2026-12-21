@@ -12,7 +12,7 @@ func TestAboutWebsiteRow(t *testing.T) {
 		m.ProductName = "Sailry"
 		m.Version = "0.4.4"
 		m.Website = "https://example.com/"
-		tt := ui.NewTester(func() { c := ui.Current(); about(c, m) }, 640, 480)
+		tt := ui.NewTester(func() { c := ui.Current(); ui.Dynamic(func() { about(c, m) }) }, 640, 480)
 		tt.SetLocale("zh-CN")
 		tt.Frame()
 
@@ -30,7 +30,7 @@ func TestAboutWebsiteRow(t *testing.T) {
 			m.ProductName = "Sailry"
 			m.Version = "0.4.4"
 			m.Website = bad
-			tt := ui.NewTester(func() { c := ui.Current(); about(c, m) }, 640, 480)
+			tt := ui.NewTester(func() { c := ui.Current(); ui.Dynamic(func() { about(c, m) }) }, 640, 480)
 			tt.SetLocale("zh-CN")
 			tt.Frame()
 

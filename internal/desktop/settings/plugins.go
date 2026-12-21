@@ -769,10 +769,10 @@ func addedPermissions(c *ui.Context, p *preview.Package) {
 	if len(p.AddedPermissions) == 0 {
 		return
 	}
-	pal := theme.Of(c)
+	warning := func() style.Color { return theme.Of(c).Warning }
 	ui.Row().Key("added-permissions").Style(style.Gap(8), style.Padding(8, 12), style.Align(style.Start)).Children(func() {
-		ui.Icon(icons.Shield).Style(style.FontSize(16), style.Shrink(0), style.TextColor(pal.Warning))
-		ui.Text(i18n.T(c, "market_details_added_permissions")+": "+strings.Join(labels(c, p.AddedPermissions), ", ")).Style(style.FontSize(kit.RowFont), style.Grow(1), style.Shrink(1), style.TextColor(pal.Warning))
+		ui.Icon(icons.Shield).Style(style.FontSize(16), style.Shrink(0), style.TextColor(warning))
+		ui.Text(i18n.T(c, "market_details_added_permissions")+": "+strings.Join(labels(c, p.AddedPermissions), ", ")).Style(style.FontSize(kit.RowFont), style.Grow(1), style.Shrink(1), style.TextColor(warning))
 	})
 }
 

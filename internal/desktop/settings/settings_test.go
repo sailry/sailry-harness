@@ -339,7 +339,7 @@ func TestExtensions(t *testing.T) {
 			c := ui.Current()
 			ui.DynamicOn(func() bool { m.observe(); return m.updates.open }, func(show bool) {
 				if show {
-					pluginUpdatesDialog(c, m)
+					ui.Dynamic(func() { pluginUpdatesDialog(c, m) })
 				} else {
 					pluginDetails(c, s, pk, d)
 				}
@@ -817,7 +817,9 @@ func TestExtensions(t *testing.T) {
 		var clicked bool
 		tt := ui.NewTesterWith(func() {
 			c := ui.Current()
-			ui.Column().Style(style.Width(400)).Children(func() { ListRow{OnClick: func() { clicked = true }}.Render(c, "action", "Action") })
+			ui.Column().Style(style.Width(400)).Children(func() {
+				ui.Dynamic(func() { ListRow{OnClick: func() { clicked = true }}.Render(c, "action", "Action") })
+			})
 		}, 1100, 900, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
 		tt.SetLocale("en")
 		tt.MoveTo(ui.Point{X: 2, Y: 890})
@@ -908,7 +910,7 @@ func TestExperimentalMemory(t *testing.T) {
 	tt := ui.NewTesterWith(func() {
 		c := ui.Current()
 		theme.Apply(c, "", theme.Dark)
-		experimental(c, m)
+		ui.Dynamic(func() { experimental(c, m) })
 	}, 900, 700, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true, ReduceMotion: true}})
 	tt.SetLocale("en")
 	tt.Frame()

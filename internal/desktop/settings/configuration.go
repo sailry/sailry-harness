@@ -158,7 +158,7 @@ func configurationDialog(c *ui.Context, m *Model) {
 								if name == "" {
 									name = label
 								}
-								kit.Entry(c, i, func() { kit.RowText(c, name, item.Reason) }, nil, func() {
+								kit.Entry(c, i, func() { ui.Dynamic(func() { kit.RowText(c, name, item.Reason) }) }, nil, func() {
 									outcome := item.Action
 									if key, ok := configurationActions[item.Action]; ok {
 										outcome = t(key)

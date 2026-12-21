@@ -521,7 +521,7 @@ func archivesDialog(c *ui.Context, m *Model) {
 			}
 			ui.ScrollView().Key("list").Role(ui.RoleList).Style(style.Grow(1), style.Shrink(1)).Dividers(style.Rule{Width: 1, Color: p.Border}).Children(func() {
 				for _, a := range m.Archived {
-					archiveRow(c, m, a, order, locked)
+					archiveRow(c, m, a, order, locked, p)
 				}
 			})
 		}
@@ -531,8 +531,7 @@ func archivesDialog(c *ui.Context, m *Model) {
 	})
 }
 
-func archiveRow(c *ui.Context, m *Model, a viewmodel.Archived, order []string, locked bool) {
-	p := theme.Of(c)
+func archiveRow(c *ui.Context, m *Model, a viewmodel.Archived, order []string, locked bool, p *theme.Palette) {
 	unarchiveLabel, deleteLabel := i18n.T(c, "backup_unarchive"), i18n.T(c, "backup_delete")
 	at := ""
 	if !a.At.IsZero() {

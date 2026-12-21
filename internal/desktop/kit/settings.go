@@ -133,8 +133,10 @@ func LeadTagRow(c *ui.Context, key any, lead func(), title string, tags []string
 // size and regular weight, with any tags after it, over its description in
 // the same size, muted, TitleGap below. description may be "".
 func RowText(c *ui.Context, title, description string, tags ...string) ui.Element {
-	p := theme.Of(c)
-	o := MetaProps{Title: title, Description: description, WrapTitle: len(tags) == 0, DescriptionColor: p.Description()}
+	o := MetaProps{Title: title, Description: description, WrapTitle: len(tags) == 0}
+	if description != "" {
+		o.DescriptionColor = theme.Of(c).Description()
+	}
 	if len(tags) > 0 {
 		o.AfterTitle = func() { Tags(c, tags...).Style(s.Shrink(0), s.MaxWidth(s.Percent(50)), s.Overflow(s.ClipX)) }
 	}

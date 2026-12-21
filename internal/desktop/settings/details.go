@@ -306,14 +306,16 @@ func summaryClamped(c *ui.Context, title, description string, singleLineDesc boo
 
 // facts are details rows of a label and a value in a bordered box.
 func facts(c *ui.Context, rows [][2]string) {
-	p := theme.Of(c)
-	ui.Column().Key("facts").Style(style.BorderWidth(1), style.BorderColor(p.Border), style.Radius(p.RadiusLg)).Dividers(style.Rule{Width: 1, Color: p.Border}).Children(func() {
-		for i, r := range rows {
-			ui.Row().Key(i).Style(style.Gap(12), style.Padding(10, 12)).Children(func() {
-				ui.Text(r[0]).Style(style.FontSize(kit.RowFont), style.Width(96), style.Shrink(0), style.TextColor(p.MutedForeground))
-				ui.Text(r[1]).Style(style.FontSize(kit.RowFont), style.Grow(1), style.Shrink(1), style.MinWidth(0)).Selectable()
-			})
-		}
+	ui.Dynamic(func() {
+		p := theme.Of(c)
+		ui.Column().Key("facts").Style(style.BorderWidth(1), style.BorderColor(p.Border), style.Radius(p.RadiusLg)).Dividers(style.Rule{Width: 1, Color: p.Border}).Children(func() {
+			for i, r := range rows {
+				ui.Row().Key(i).Style(style.Gap(12), style.Padding(10, 12)).Children(func() {
+					ui.Text(r[0]).Style(style.FontSize(kit.RowFont), style.Width(96), style.Shrink(0), style.TextColor(p.MutedForeground))
+					ui.Text(r[1]).Style(style.FontSize(kit.RowFont), style.Grow(1), style.Shrink(1), style.MinWidth(0)).Selectable()
+				})
+			}
+		})
 	})
 }
 

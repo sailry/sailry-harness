@@ -75,7 +75,7 @@ func TestSchemeTilesUsePanelWidthAndKeepTheirBounds(t *testing.T) {
 		v := uitest.Fast(func(c *ui.Context) {
 			theme.ApplyWithScheme(c, "", scheme, mode)
 			ui.Column().Style(style.Width(width.Get)).Children(func() {
-				colorSchemes(c, Look{ColorScheme: &scheme, Mode: &mode})
+				ui.Dynamic(func() { colorSchemes(c, Look{ColorScheme: &scheme, Mode: &mode}) })
 			})
 		}, 1000, 1200, "en")
 		v.Frame()
@@ -132,8 +132,10 @@ func TestSchemeTileCaptionAndPreview(t *testing.T) {
 		scheme := "rose-pine"
 		v := uitest.New(func(c *ui.Context) {
 			theme.ApplyWithScheme(c, "", scheme, mode)
-			ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(theme.Of(c).Background), style.Padding(24)).Children(func() {
-				colorSchemes(c, Look{ColorScheme: &scheme, Mode: &mode})
+			ui.Dynamic(func() {
+				ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(theme.Of(c).Background), style.Padding(24)).Children(func() {
+					colorSchemes(c, Look{ColorScheme: &scheme, Mode: &mode})
+				})
 			})
 		}, 800, 740, 1, "en", uitest.Quiet)
 		v.Frame()
