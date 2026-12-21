@@ -650,6 +650,19 @@ func TestScheduledTasksUIAndDetailsAndDeleteConfirm(t *testing.T) {
 	if !found || !field.Focused || field.Value != "Weekly Review" {
 		t.Fatalf("refresh interrupted editing: %+v", field)
 	}
+	weekly, ok := tester.AccessByRole(ui.RoleRadio, "Weekly")
+	if !ok || weekly.Disabled || weekly.Offscreen {
+		t.Fatal("weekly schedule unavailable")
+	}
+	tester.ClickAt(weekly.Bounds.Center())
+	tester.Frame()
+	if monday, ok := tester.AccessByRole(ui.RoleButton, "Mon"); !ok || !monday.Selected {
+		t.Fatal("default work week did not expose Monday as selected")
+	}
+	clickEnabledButton("Mon")
+	if monday, ok := tester.AccessByRole(ui.RoleButton, "Mon"); !ok || monday.Selected {
+		t.Fatal("Monday remained selected after toggle")
+	}
 	clickEnabledButton("Cancel")
 
 	// Trigger OS-native delete confirmation and confirm.

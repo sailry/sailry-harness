@@ -427,7 +427,7 @@ func (ctrl *controller) renderEditorDialog(c *ui.Context, t Translate, changes *
 									day := day
 									active := slices.Contains(ed.weekdays, day)
 									label := t(fmt.Sprintf("scheduled_tasks_weekday_%d", day))
-									b := ui.ButtonBase().Key(day).Label(label).Disabled(disabled).Style(style.Height(30), style.PaddingX(10), style.Radius(p.Radius), style.Align(style.Center), style.Justify(style.Center), style.Cursor(style.CursorPointer))
+									b := ui.ButtonBase().Key(day).Label(label).AccessSelected(active).Disabled(disabled).Style(style.Height(30), style.PaddingX(10), style.Radius(p.Radius), style.Align(style.Center), style.Justify(style.Center), style.Cursor(style.CursorPointer))
 									if active {
 										b.Style(style.Background(p.ButtonPrimary), style.BorderWidth(1), style.BorderColor(style.Transparent), style.TextColor(p.OnPrimary))
 									} else {
