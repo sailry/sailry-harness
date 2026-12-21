@@ -42,10 +42,15 @@ func Page() settings.NativePage {
 			m.observeModel = func() { settings.Title(c, s) }
 			m.render(c, s.Floating == nil)
 		},
+		EditorOpen: func(model *settings.Model) bool {
+			m := pageFor(model)
+			m.observe()
+			return m.dialogsOpen()
+		},
 		Dialogs: func(c *ui.Context, model *settings.Model) bool {
 			m := pageFor(model)
 			m.dialogs(c)
-			return m.teamEdit.open || m.roleEdit.open || m.teamRemoving != "" || m.roleRemoving != "" || m.teamDeleting != "" || m.roleDeleting != ""
+			return m.dialogsOpen()
 		},
 	}
 }
@@ -388,6 +393,10 @@ func (m *page) render(c *ui.Context, showDialogs bool) {
 	if showDialogs {
 		m.dialogs(c)
 	}
+}
+
+func (m *page) dialogsOpen() bool {
+	return m.teamEdit.open || m.roleEdit.open || m.teamRemoving != "" || m.roleRemoving != "" || m.teamDeleting != "" || m.roleDeleting != ""
 }
 
 // dialogs are the page's open editors and delete confirmations. The page

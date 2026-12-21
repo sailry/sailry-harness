@@ -1,6 +1,7 @@
 package live
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -63,8 +64,24 @@ func TestRosterEditorValidatesTheTargetAndFloatsOverThePage(t *testing.T) {
 	w := mountFixtureWindow(t, app.View, 1120, 900, "en", ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
 	w.Frame()
 	w.Advance(time.Second)
-	if name, ok := w.AccessByRole(ui.RoleTextField, "Name"); !ok || name.Value != "Desktop Bot" {
+	name, ok := w.AccessByRole(ui.RoleTextField, "Name")
+	if !ok || name.Value != "Desktop Bot" {
 		t.Fatalf("the shell did not display the selected Bot: %v, %q", ok, name.Value)
+	}
+	w.ClickAt(name.Bounds.Center())
+	w.Type("x")
+	before, ok := w.AccessByRole(ui.RoleTextField, "Name")
+	if !ok || !before.Focused || before.Value == name.Value {
+		t.Fatalf("name did not accept input: %+v", before)
+	}
+	for range 8 {
+		notifyWindow(app)
+		w.Frame()
+	}
+	w.Type("y")
+	after, ok := w.AccessByRole(ui.RoleTextField, "Name")
+	if !ok || !after.Focused || !strings.Contains(after.Value, "xy") {
+		t.Fatalf("notification interrupted editing: %+v", after)
 	}
 	cancel, ok := w.AccessByRole(ui.RoleButton, "Cancel")
 	if !ok {
@@ -95,7 +112,7 @@ func TestRosterEditorValidatesTheTargetAndFloatsOverThePage(t *testing.T) {
 	notifyWindow(app)
 	w.Frame()
 	w.Advance(time.Second)
-	name, ok := w.AccessByRole(ui.RoleTextField, "Name")
+	name, ok = w.AccessByRole(ui.RoleTextField, "Name")
 	if !ok {
 		t.Fatal("the local Bot editor is missing its name field")
 	}

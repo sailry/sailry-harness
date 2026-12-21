@@ -71,6 +71,7 @@ var Groups = []struct {
 type State struct {
 	route          *ui.Signal[routeKey]
 	floating       *ui.Signal[*FloatingEditor]
+	floatingEpoch  uint64
 	HideMicrophone bool
 	Section        Section
 	SectionChanged func() // Ask the window to switch its live page bindings.

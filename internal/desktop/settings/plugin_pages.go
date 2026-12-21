@@ -23,7 +23,9 @@ type NativePage struct {
 	Render         func(*ui.Context, *State)
 	OpenEditor     func(*Model, string, string) bool
 	// Dialogs renders the editors for this model and reports whether one is open.
-	Dialogs    func(*ui.Context, *Model) bool
+	Dialogs func(*ui.Context, *Model) bool
+	// EditorOpen observes independently mounted dialogs without rebuilding them.
+	EditorOpen func(*Model) bool
 	BindWindow func(host any) WindowBinding
 }
 
@@ -241,11 +243,12 @@ func (s *State) OpenFloatingEditor(editor *FloatingEditor, kind, id string) bool
 	if page == nil || page.OpenEditor == nil || page.Dialogs == nil || !page.OpenEditor(editor.Model, kind, id) {
 		return false
 	}
+	s.floatingEpoch++
 	if s.Floating != editor {
 		s.CloseFloatingEditor()
 		s.Floating = editor
-		s.Refresh()
 	}
+	s.Refresh()
 	return true
 }
 
@@ -266,21 +269,38 @@ func (s *State) FloatingDialogs(c *ui.Context) {
 	if s.floating == nil {
 		s.floating = ui.NewSignal(s.Floating)
 	}
-	ui.Dynamic(func() { s.floating.Get(); s.observe(); s.renderFloating(c) })
-}
-func (s *State) renderFloating(c *ui.Context) {
-	editor := s.Floating
-	if editor == nil {
-		return
+	type mount struct {
+		editor          *FloatingEditor
+		page            *NativePage
+		epoch, revision uint64
+		open            bool
 	}
-	page, _, _ := s.lookupSection(editor.Section)
-	if !editor.Current() || page == nil || page.Dialogs == nil || !page.Dialogs(c, editor.Model) {
+	key := ui.NewMemo(func() mount {
+		editor := s.floating.Get()
+		if editor == nil {
+			return mount{}
+		}
+		rev := s.observe()
+		page, _, _ := s.lookupSection(editor.Section)
+		v := mount{editor: editor, page: page, epoch: s.floatingEpoch, open: editor.Current() && page != nil && page.Dialogs != nil}
+		if v.open && page.EditorOpen != nil {
+			v.open = page.EditorOpen(editor.Model)
+		} else {
+			v.revision = rev
+		}
+		return v
+	})
+	ui.Dynamic(func() {
+		v := key.Get()
+		if v.editor == nil || v.open && v.page.Dialogs(c, v.editor.Model) {
+			return
+		}
 		c.Post(func() {
-			if s.Floating == editor {
+			if s.Floating == v.editor && s.floatingEpoch == v.epoch {
 				s.CloseFloatingEditor()
 			}
 		})
-	}
+	})
 }
 
 // OpenNativeEditor opens the registered settings page's editor on its current model.
