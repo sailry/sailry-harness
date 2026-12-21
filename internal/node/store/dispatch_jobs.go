@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"math"
+	"time"
 
 	dispatcher "github.com/sailry/sailry-harness/internal/node/dispatch"
 	"github.com/sailry/sailry-harness/internal/protocol"
@@ -531,24 +532,37 @@ func pruneDispatchJobs(ctx context.Context, db *sql.Conn) error {
 	return err
 }
 
-func recoverDispatchJobs(ctx context.Context, db *sql.Conn, node protocol.NodeID, timestamp int64) ([]string, []protocol.Event, error) {
+// Only the serial dispatcher claims work. Do not claim new jobs until its
+// running set has been recovered. The cursor advances only after commit;
+// running callbacks being observed can therefore stay running across pages.
+const recoveryPageSize = 16
+
+type DispatchTickState struct {
+	After                      int64
+	Recovering                 bool
+	Recovery, Due, Claim, Next time.Duration
+}
+
+func recoverDispatchJobs(ctx context.Context, db *sql.Conn, node protocol.NodeID, timestamp int64, state *DispatchTickState, batch *dispatcher.Batch) ([]string, []protocol.Event, error) {
 	user, actor, userErr := pluginUserIDs(ctx, db)
 	if userErr != nil {
 		return nil, nil, userErr
 	}
 	type runningRecord struct {
-		owner, wakeKind string
-		attempt         int
-		body            []byte
+		owner, wakeKind, storage string
+		attempt                  int
+		sequence                 int64
+		body                     []byte
 	}
-	rows, err := db.QueryContext(ctx, "SELECT package,coalesce(wake_kind,''),attempt,body FROM dispatch_jobs WHERE status='running' AND "+dispatchJobFilter("", 1, 2), user, actor)
+	rows, err := db.QueryContext(ctx, `SELECT package,coalesce(wake_kind,''),attempt,body,sequence,coalesce(storage_user,user)
+		FROM dispatch_jobs WHERE status='running' AND sequence>?3 AND `+dispatchJobFilter("", 1, 2)+` ORDER BY sequence LIMIT ?4`, user, actor, state.After, recoveryPageSize+1)
 	if err != nil {
 		return nil, nil, err
 	}
 	records := []runningRecord{}
 	for rows.Next() {
 		var item runningRecord
-		if err = rows.Scan(&item.owner, &item.wakeKind, &item.attempt, &item.body); err != nil {
+		if err = rows.Scan(&item.owner, &item.wakeKind, &item.attempt, &item.body, &item.sequence, &item.storage); err != nil {
 			break
 		}
 		records = append(records, item)
@@ -558,7 +572,9 @@ func recoverDispatchJobs(ctx context.Context, db *sql.Conn, node protocol.NodeID
 	}
 	owners := []string{}
 	notices := []protocol.Event{}
-	for _, item := range records {
+	state.Recovering = len(records) > recoveryPageSize
+	for _, item := range records[:min(len(records), recoveryPageSize)] {
+		state.After = item.sequence
 		var job protocol.DispatchJob
 		if err := json.Unmarshal(item.body, &job); err != nil {
 			return nil, nil, err
@@ -594,7 +610,7 @@ func recoverDispatchJobs(ctx context.Context, db *sql.Conn, node protocol.NodeID
 			return nil, nil, err
 		}
 		var stored sql.NullString
-		err = db.QueryRowContext(ctx, "SELECT result FROM requests WHERE id=?1 AND caller=?2", job.Request.String(), node[:]).Scan(&stored)
+		err = db.QueryRowContext(ctx, "SELECT result FROM requests WHERE caller=?1 AND id=?2 AND status='completed'", node[:], job.Request.String()).Scan(&stored)
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return nil, nil, err
 		}
@@ -620,6 +636,11 @@ func recoverDispatchJobs(ctx context.Context, db *sql.Conn, node protocol.NodeID
 					} else {
 						finished, result := dispatcher.TurnResult(run)
 						if !finished {
+							work, err := observeDispatchTurn(ctx, db, node, item.storage, job)
+							if err != nil {
+								return nil, nil, err
+							}
+							batch.Work = append(batch.Work, work)
 							continue
 						}
 						outcome = result
@@ -644,70 +665,73 @@ func recoverDispatchJobs(ctx context.Context, db *sql.Conn, node protocol.NodeID
 	return owners, notices, nil
 }
 
-func observeDispatchJobs(ctx context.Context, db *sql.Conn, node protocol.NodeID) ([]dispatcher.Work, error) {
-	user, userErr := CurrentUser(ctx, db)
-	if userErr != nil {
-		return nil, userErr
+// Fetch the body only for an admitted turn still being observed. A join
+// against requests can scan the caller's entire receipt history even when
+// there are no interrupted jobs.
+func observeDispatchTurn(ctx context.Context, db *sql.Conn, node protocol.NodeID, storageID string, job protocol.DispatchJob) (dispatcher.Work, error) {
+	var body []byte
+	if err := db.QueryRowContext(ctx, "SELECT body FROM requests WHERE caller=?1 AND id=?2 AND status='completed'", node[:], job.Request.String()).Scan(&body); err != nil {
+		return dispatcher.Work{}, err
 	}
-	storageOwner, ownerErr := pluginUserID(ctx, db)
-	if ownerErr != nil {
-		return nil, ownerErr
+	var request protocol.Request
+	if err := json.Unmarshal(body, &request); err != nil {
+		return dispatcher.Work{}, err
 	}
-	rows, err := db.QueryContext(ctx, "SELECT j.body,j.callback,r.body,coalesce(j.storage_user,j.user) FROM dispatch_jobs j JOIN requests r ON r.id=json_extract(j.body,'$.request') AND r.caller=?1 WHERE j.status='running' AND j.wake_kind IS NULL AND r.status='completed' AND "+dispatchJobFilter("j.", 2, 3), node[:], storageOwner, user.ID.String())
+	storage, err := protocol.ParseUserID(storageID)
 	if err != nil {
-		return nil, err
+		return dispatcher.Work{}, err
 	}
-	defer rows.Close()
-	work := []dispatcher.Work{}
-	for rows.Next() {
-		var encodedJob, encodedCallback, encodedRequest []byte
-		var storageID string
-		if err := rows.Scan(&encodedJob, &encodedCallback, &encodedRequest, &storageID); err != nil {
-			return nil, err
-		}
-		var job protocol.DispatchJob
-		var callback protocol.DispatchCallback
-		var request protocol.Request
-		if err := json.Unmarshal(encodedJob, &job); err != nil {
-			return nil, err
-		}
-		if err := json.Unmarshal(encodedCallback, &callback); err != nil {
-			return nil, err
-		}
-		if err := json.Unmarshal(encodedRequest, &request); err != nil {
-			return nil, err
-		}
-		storage, err := protocol.ParseUserID(storageID)
-		if err != nil {
-			return nil, err
-		}
-		work = append(work, dispatcher.Work{User: user, StorageUser: storage, Job: job.ID, Request: request, Completion: callback.Completion})
+	current, err := CurrentUser(ctx, db)
+	if err != nil {
+		return dispatcher.Work{}, err
 	}
-	return work, rows.Err()
+	return dispatcher.Work{User: current, StorageUser: storage, Job: job.ID, Request: request, Completion: protocol.DispatchCompletionTurn}, nil
 }
 
 func DispatchTick(ctx context.Context, db *sql.Conn, node protocol.NodeID, timestamp int64, recovering bool) (dispatcher.Batch, []protocol.Event, error) {
+	state := DispatchTickState{Recovering: recovering}
+	return state.tick(ctx, db, node, timestamp, false)
+}
+
+// Page yields the writer after one page of interrupted callbacks. Callers
+// discard the updated state and all work if the transaction fails.
+func (s *DispatchTickState) Page(ctx context.Context, db *sql.Conn, node protocol.NodeID, timestamp int64) (dispatcher.Batch, []protocol.Event, error) {
+	return s.tick(ctx, db, node, timestamp, true)
+}
+
+func (s *DispatchTickState) tick(ctx context.Context, db *sql.Conn, node protocol.NodeID, timestamp int64, yield bool) (dispatcher.Batch, []protocol.Event, error) {
 	batch := dispatcher.Batch{Work: []dispatcher.Work{}}
 	owners := []string{}
 	events := []protocol.Event{}
-	if recovering {
-		changed, notices, err := recoverDispatchJobs(ctx, db, node, timestamp)
+	start := time.Now()
+	for s.Recovering {
+		resuming := s.After != 0
+		changed, notices, err := recoverDispatchJobs(ctx, db, node, timestamp, s, &batch)
+		s.Recovery = time.Since(start)
 		if err != nil {
 			return batch, nil, err
 		}
 		owners, events = append(owners, changed...), append(events, notices...)
-		observers, err := observeDispatchJobs(ctx, db, node)
-		if err != nil {
-			return batch, nil, err
+		// Never claim below a saved recovery cursor. A lost commit response
+		// would otherwise leave those claims behind that cursor on retry.
+		if yield && (s.Recovering || resuming) {
+			batch.Pending = true
+			if len(owners) != 0 {
+				events = append(events, dispatchChanged(owners))
+			}
+			return batch, events, nil
 		}
-		batch.Work = append(batch.Work, observers...)
 	}
+	start = time.Now()
 	due, err := dueDispatchSchedules(ctx, db, timestamp)
+	s.Due = time.Since(start)
 	if err != nil {
 		return batch, nil, err
 	}
 	owners = append(owners, due...)
+	start = time.Now()
 	work, changed, notices, pending, err := claimDispatchJobsBatch(ctx, db, node, timestamp)
+	s.Claim = time.Since(start)
 	if err != nil {
 		return batch, nil, err
 	}
@@ -715,6 +739,8 @@ func DispatchTick(ctx context.Context, db *sql.Conn, node protocol.NodeID, times
 	batch.Work = append(batch.Work, work...)
 	batch.Pending = pending
 	owners = append(owners, changed...)
+	start = time.Now()
+	defer func() { s.Next = time.Since(start) }()
 	batch.NextMs, err = nextDispatchSchedule(ctx, db, timestamp)
 	if err != nil {
 		return batch, nil, err

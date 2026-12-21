@@ -13,6 +13,7 @@ import (
 	"github.com/jonboulle/clockwork"
 	"github.com/sailry/sailry-harness/internal/link"
 	dispatcher "github.com/sailry/sailry-harness/internal/node/dispatch"
+	"github.com/sailry/sailry-harness/internal/node/logging"
 	"github.com/sailry/sailry-harness/internal/node/moduleapi"
 	"github.com/sailry/sailry-harness/internal/node/store"
 	"github.com/sailry/sailry-harness/internal/protocol"
@@ -34,6 +35,7 @@ type dispatchControls struct {
 
 type dispatchUserState struct {
 	recovered bool
+	after     int64
 	retryMs   int64
 }
 
@@ -112,15 +114,23 @@ func (node *Node) dispatchTick(ctx context.Context, recovering bool) (dispatcher
 		owner := node.pluginContext(store.WithUser(ctx, user))
 		var current dispatcher.Batch
 		var events []protocol.Event
+		page := store.DispatchTickState{Recovering: recovering || !state.recovered, After: state.after}
+		var record time.Duration
 		err := node.profile.Store.Node.Write(owner, func(db *sql.Conn) error {
 			var err error
-			current, events, err = store.DispatchTick(owner, db, node.ID(), now, recovering || !state.recovered)
+			current, events, err = page.Page(owner, db, node.ID(), now)
 			if err != nil {
 				return err
 			}
+			start := time.Now()
 			_, err = store.RecordEvents(owner, db, node.ID(), events)
+			record = time.Since(start)
 			return err
 		})
+		if elapsed := page.Recovery + page.Due + page.Claim + page.Next + record; elapsed >= time.Second {
+			logging.Emit(slog.LevelInfo, slog.String("area", "dispatch"), slog.String("operation", "slow_dispatch_tick"), slog.Int64("duration_us", elapsed.Microseconds()),
+				slog.String("detail", fmt.Sprintf("recovery_us=%d due_us=%d claim_us=%d next_us=%d record_us=%d work=%d events=%d", page.Recovery.Microseconds(), page.Due.Microseconds(), page.Claim.Microseconds(), page.Next.Microseconds(), record.Microseconds(), len(current.Work), len(events))))
+		}
 		if err != nil {
 			if ctx.Err() == nil {
 				slog.Warn("Dispatch user check failed", "user", user.ID.String(), "error", err)
@@ -132,7 +142,11 @@ func (node *Node) dispatchTick(ctx context.Context, recovering bool) (dispatcher
 			next(state.retryMs)
 			continue
 		}
-		node.dispatch.users[user.ID] = dispatchUserState{recovered: true}
+		state = dispatchUserState{recovered: !page.Recovering}
+		if page.Recovering {
+			state.after = page.After
+		}
+		node.dispatch.users[user.ID] = state
 		changed = changed || len(events) != 0
 		batch.Work = append(batch.Work, current.Work...)
 		batch.Pending = batch.Pending || current.Pending
