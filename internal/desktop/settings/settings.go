@@ -112,28 +112,29 @@ func Nav(c *ui.Context, s *State) {
 		})
 	})
 	active := ui.NewMemo(func() Section { return s.routeSignal().Get().section })
-	ui.Dynamic(func() { navigation(c, s, active.Get(), pages.Get()) })
+	// Replace the rows on route changes, not the viewport that owns the scroll offset.
+	ui.ScrollView().Key("settings-nav").Style(style.Grow(1), style.Padding(8, 12)).Children(func() {
+		ui.Dynamic(func() { navigation(c, s, active.Get(), pages.Get()) })
+	})
 }
 
 func navigation(c *ui.Context, s *State, active Section, pages []PluginPage) {
 	p := theme.Of(c)
-	ui.ScrollView().Key("settings-nav").Style(style.Grow(1), style.Padding(8, 12)).Children(func() {
-		for _, g := range Groups {
-			entries := settingsGroupNavigation(c, g.Title, g.Items, pages)
-			if len(entries) == 0 {
-				continue
-			}
-			ui.Column().Key(g.Title).Style(style.Gap(2), style.Margin(0, 0, 12, 0)).Children(func() {
-				ui.Row().Key("heading").Style(style.Width(style.Fill), style.Height(32), style.PaddingX(8), style.Align(style.Center)).Children(func() {
-					label := i18n.T(c, g.Title)
-					kit.Level(c, ui.Text(label).Style(style.FontSize(kit.RowFont), style.TextColor(p.MutedForeground), style.SingleLine(true)), kit.RowFont, label)
-				})
-				for _, entry := range entries {
-					settingsNavigation(c, s, entry, entry.Section == active)
-				}
-			})
+	for _, g := range Groups {
+		entries := settingsGroupNavigation(c, g.Title, g.Items, pages)
+		if len(entries) == 0 {
+			continue
 		}
-	})
+		ui.Column().Key(g.Title).Style(style.Gap(2), style.Margin(0, 0, 12, 0)).Children(func() {
+			ui.Row().Key("heading").Style(style.Width(style.Fill), style.Height(32), style.PaddingX(8), style.Align(style.Center)).Children(func() {
+				label := i18n.T(c, g.Title)
+				kit.Level(c, ui.Text(label).Style(style.FontSize(kit.RowFont), style.TextColor(p.MutedForeground), style.SingleLine(true)), kit.RowFont, label)
+			})
+			for _, entry := range entries {
+				settingsNavigation(c, s, entry, entry.Section == active)
+			}
+		})
+	}
 }
 
 // Open shows a section, or General if it is unavailable, and cancels shortcut recording.

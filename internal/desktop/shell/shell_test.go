@@ -84,6 +84,38 @@ func TestSettingsNavigationDrivesWindow(t *testing.T) {
 	}
 }
 
+func TestSettingsNavigationKeepsScroll(t *testing.T) {
+	a, tt := newFastTester(t)
+	tt.Resize(1280, 500)
+	a.Navigate(SettingsPage)
+	still(tt)
+	row := func(section settings.Section) ui.Rect {
+		t.Helper()
+		button, ok := tt.AccessByRole(ui.RoleButton, i18n.In("en", string(section)))
+		if !ok || button.Offscreen || button.Disabled {
+			t.Fatalf("settings row %s not visible", section)
+		}
+		return button.Bounds
+	}
+	tt.Scroll(row(settings.General).Center(), 0, 1200)
+	still(tt)
+	before := row(settings.Permissions)
+	for _, section := range []settings.Section{settings.Permissions, settings.Backup, settings.Backup} {
+		tt.ClickAt(row(section).Center())
+		if a.Settings.Section != section {
+			t.Fatalf("click did not open %s", section)
+		}
+		for range 3 {
+			after := row(settings.Permissions)
+			if d := after.Y - before.Y; d > 1 || d < -1 {
+				t.Fatalf("opening %s moved the menu from %v to %v", section, before, after)
+			}
+			tt.Frame()
+		}
+	}
+	uitest.CheckSignals(t, tt)
+}
+
 func TestSettingsPreferenceDrivesWindow(t *testing.T) {
 	a, tt := newFastTester(t)
 	var notifications bool
