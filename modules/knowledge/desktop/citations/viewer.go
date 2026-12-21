@@ -11,7 +11,6 @@ import (
 
 // render pages through a live source or an in-memory preview.
 func render(c *ui.Context, r *shell.CitationView) {
-	p := theme.Of(c)
 	open := ui.NewSignal(r.Open)
 	ui.Watch(open.Get, func(on, _ bool) { r.Open = on })
 	page := ui.NewSignal(r.Page)
@@ -20,6 +19,7 @@ func render(c *ui.Context, r *shell.CitationView) {
 		dialog.Key("knowledge").Label(title).Style(style.Width(func() float32 { return min(800, c.Size().Get().Width-48) }))
 		kit.DialogHeader(c, title)
 		ui.Dynamic(func() {
+			p := theme.Of(c)
 			index := page.Get()
 
 			ct := r.Citation

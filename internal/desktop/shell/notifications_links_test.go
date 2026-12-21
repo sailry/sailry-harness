@@ -74,7 +74,8 @@ func TestActionableNoticeLinkPageRoutingAndRailUnread(t *testing.T) {
 	tt := ui.NewTester(func() {
 		c := ui.Current()
 		theme.Apply(c, "", theme.Dark)
-		app.rail(c, RailWidth)
+		app.changes = ui.NewSignal(uint64(0))
+		ui.Dynamic(func() { app.rail(c, RailWidth) })
 	}, 200, 600)
 	t.Cleanup(tt.Close)
 	tt.Frame()

@@ -245,7 +245,7 @@ func testLiveProjectPages(t *testing.T) {
 		owner = panel.NewLiveProject(id, data, &panel.Actions{ReadFile: func(path string) {
 			if !owner.FileLoaded(path) {
 				read = append(read, id+"/"+path)
-				owner.SetFile(path, text)
+				app.context.Post(func() { owner.SetFile(path, text) })
 			}
 		}})
 		return owner

@@ -43,7 +43,8 @@ func TestWelcomeRendererAndRailBottomSlots(t *testing.T) {
 	catalog := i18n.New()
 	tt := uitest.New(func(c *ui.Context) {
 		i18n.Bind(c, catalog)
-		app.rail(c, RailWidth)
+		app.changes = ui.NewSignal(uint64(0))
+		ui.Dynamic(func() { app.rail(c, RailWidth) })
 	}, 120, 600, 1, "en", ui.TesterOptions{})
 	t.Cleanup(tt.Close)
 	tt.Frame()

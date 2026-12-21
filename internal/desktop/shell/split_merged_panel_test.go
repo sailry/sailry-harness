@@ -41,10 +41,12 @@ func newMultiKindSplitTestApp() (*App, map[string]bool) {
 				return "Beta Bot"
 			},
 			Render: func(_ *App, c *ui.Context, id string) {
-				p := theme.Of(c)
-				ui.Column().Key("bot-body-"+id).Style(style.Grow(1), style.Padding(16), style.Gap(8)).Children(func() {
-					ui.Text("Bot workspace: "+id).Key("title").Style(style.FontSize(15), style.TextColor(p.Foreground))
-					ui.Text("Shared right panel ready").Key("hint").Style(style.FontSize(13), style.TextColor(p.MutedForeground))
+				ui.Dynamic(func() {
+					p := theme.Of(c)
+					ui.Column().Key("bot-body-"+id).Style(style.Grow(1), style.Padding(16), style.Gap(8)).Children(func() {
+						ui.Text("Bot workspace: "+id).Key("title").Style(style.FontSize(15), style.TextColor(p.Foreground))
+						ui.Text("Shared right panel ready").Key("hint").Style(style.FontSize(13), style.TextColor(p.MutedForeground))
+					})
 				})
 			},
 			Close: func(_ *App, id string) {

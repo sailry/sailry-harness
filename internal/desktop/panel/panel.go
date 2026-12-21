@@ -321,10 +321,12 @@ func tab(c *ui.Context, key any, l tabLook, show, close, keep, release func()) {
 		m.Item(i18n.T(c, "close")).OnClick(close)
 	})
 	if l.ownerDot && !l.busy {
-		p := theme.Of(c)
-		dotColor := p.MutedForeground.Alpha(0.45)
-		if l.ownerFocused {
-			dotColor = p.Primary
+		dotColor := func() style.Color {
+			p := theme.Of(c)
+			if l.ownerFocused {
+				return p.Primary
+			}
+			return p.MutedForeground.Alpha(0.45)
 		}
 		status := func() {
 			ui.Box().Key("owner-dot").Style(style.Size(6, 6), style.Radius(3), style.Background(dotColor), style.Shrink(0))

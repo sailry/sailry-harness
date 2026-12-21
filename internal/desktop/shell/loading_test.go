@@ -100,7 +100,8 @@ func testLoadingMarks(t *testing.T) {
 		var font style.Attr
 		tt := uitest.New(func(c *ui.Context) {
 			a.View(c)
-			font = style.Of(style.Font(c.Theme().Font), style.FontSize(c.Theme().FontSize))
+			current := ui.Untrack(c.Theme)
+			font = style.Of(style.Font(current.Font), style.FontSize(current.FontSize))
 		}, 1280, 820, 2, "zh-CN", opaque)
 		t.Cleanup(tt.Close)
 		tt.Frame()
@@ -285,7 +286,7 @@ func testLoadingMarks(t *testing.T) {
 	side := sidebar.New(d, preview.DemoStart)
 	tt := uitest.New(func(c *ui.Context) {
 		theme.Apply(c, "", theme.Dark)
-		ui.Column().Style(style.Size(style.Fill), style.Background(theme.Of(c).Sidebar)).Children(func() { sidebar.View(c, side) })
+		ui.Column().Style(style.Size(style.Fill), style.Background(func() style.Color { return theme.Of(c).Sidebar })).Children(func() { sidebar.View(c, side) })
 	}, NavWidth, 700, 1, "zh-CN", opaque)
 	t.Cleanup(tt.Close)
 	settle := func() {

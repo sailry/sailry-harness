@@ -208,9 +208,11 @@ func (a *App) overflow(c *ui.Context, l lane, list []*preview.Conversation, rest
 		kit.Popover(c, b, open, func(panel ui.Element) {
 			panel.Style(style.Width(300))
 			ui.ScrollView().Key("list").Style(style.MaxHeight(func() float32 { return min(320, size.Get().Height-96) }), style.Gap(4)).Children(func() {
-				for _, cv := range list {
-					a.overflowRow(c, cv, l, open)
-				}
+				ui.Dynamic(func() {
+					for _, cv := range list {
+						a.overflowRow(c, cv, l, open)
+					}
+				})
 			})
 		}, ui.Placement{Side: ui.SideBottom, Align: style.End, Offset: 4})
 	})
