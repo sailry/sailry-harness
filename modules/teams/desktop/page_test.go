@@ -234,7 +234,7 @@ func TestDefaultMemberRowIsStatic(t *testing.T) {
 	tt := ui.NewTesterWith(func() {
 		c := ui.Current()
 		i18n.Bind(c, testCatalog)
-		teamDialog(c, m)
+		ui.Dynamic(func() { teamDialog(c, m) })
 	}, 1100, 900, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
 	t.Cleanup(tt.Close)
 	tt.SetLocale("en")
@@ -370,7 +370,7 @@ func TestGroupEditorLeadSelectionAndSeededModel(t *testing.T) {
 	tt := ui.NewTesterWith(func() {
 		c := ui.Current()
 		i18n.Bind(c, testCatalog)
-		teamDialog(c, m)
+		ui.Dynamic(func() { teamDialog(c, m) })
 	}, 1100, 900, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
 	t.Cleanup(tt.Close)
 	tt.SetLocale("en")

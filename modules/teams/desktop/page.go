@@ -322,7 +322,9 @@ func (m *page) render(c *ui.Context, showDialogs bool) {
 		botsEmpty, groupsEmpty bool
 	}
 	ui.Column().Key("teams").Style(style.Width(style.Fill), style.Gap(16)).Children(func() {
-		ui.DynamicOn(func() toolbar { m.observe(); return toolbar{m.tab, len(m.Roles) == 0, len(m.Teams) == 0} }, func(state toolbar) {
+		bar := ui.NewMemo(func() toolbar { m.observe(); return toolbar{m.tab, len(m.Roles) == 0, len(m.Teams) == 0} })
+		ui.Dynamic(func() {
+			state := bar.Get()
 			botsEmpty, groupsEmpty := state.botsEmpty, state.groupsEmpty
 			ui.Row().Key("bar").Style(style.Gap(10), style.Align(style.Center), style.Wrap(true)).Children(func() {
 				kit.Segmented(c, "tabs", draftSignal(&m.tab, m.changed), []string{t("teams_roles"), t("teams_groups")}, kit.SegmentedProps{}).Label(t("settings_teams"))
@@ -644,20 +646,21 @@ func teamRows(c *ui.Context, m *page) {
 					kit.BusyAction(c, tm.Name).Key("busy")
 					return
 				}
+				edit, duplicate, remove := t("settings_edit"), t("team_duplicate"), t("team_delete")
 				kit.MenuButton(c, "team-menu-"+tm.ID, func(b ui.Element) {
 					kit.IconLook(c, b, icons.EllipsisVertical, t("more"), "", 28, false)
 				}, func(menu *kit.Menu) {
-					if menu.Item(t("settings_edit")).Icon(icons.Pencil).Disabled(tm.ConfigurationReadOnly).Chosen() {
+					if menu.Item(edit).Icon(icons.Pencil).Disabled(tm.ConfigurationReadOnly).Chosen() {
 						open()
 					}
-					if menu.Item(t("team_duplicate")).Icon(icons.Copy).Disabled(tm.ConfigurationReadOnly).Chosen() {
+					if menu.Item(duplicate).Icon(icons.Copy).Disabled(tm.ConfigurationReadOnly).Chosen() {
 						x := cloneTeamView(tm)
 						x.ID, x.DraftID, x.Key, x.Name, x.Revision = "", protocol.NewTeamID().String(), "", t("team_copy_name", "name", x.Name), 0
 						m.teamEdit = teamEditor{open: true, team: x}
 						m.changed()
 					}
 					menu.Separator()
-					if menu.Item(t("team_delete")).Icon(icons.Trash).Danger().Disabled(tm.ConfigurationReadOnly).Chosen() {
+					if menu.Item(remove).Icon(icons.Trash).Danger().Disabled(tm.ConfigurationReadOnly).Chosen() {
 						m.teamRemoving = tm.ID
 						m.changed()
 					}
@@ -751,14 +754,15 @@ func roleRows(c *ui.Context, m *page) {
 					kit.BusyAction(c, r.Name).Key("busy")
 					return
 				}
+				edit, remove := t("settings_edit"), t("settings_delete")
 				kit.MenuButton(c, "role-menu-"+r.ID, func(b ui.Element) {
 					kit.IconLook(c, b, icons.EllipsisVertical, t("more"), "", 28, false)
 				}, func(menu *kit.Menu) {
-					if menu.Item(t("settings_edit")).Icon(icons.Pencil).Disabled(r.ConfigurationReadOnly).Chosen() {
+					if menu.Item(edit).Icon(icons.Pencil).Disabled(r.ConfigurationReadOnly).Chosen() {
 						open()
 					}
 					menu.Separator()
-					if menu.Item(t("settings_delete")).Icon(icons.Trash).Danger().Disabled(r.ConfigurationReadOnly).Chosen() {
+					if menu.Item(remove).Icon(icons.Trash).Danger().Disabled(r.ConfigurationReadOnly).Chosen() {
 						m.roleRemoving = r.ID
 						m.changed()
 					}
@@ -1232,9 +1236,10 @@ func roleDialog(c *ui.Context, m *page) {
 		title = t("role_new")
 	}
 	locked := e.pending || e.locked
+	avatar, none, shuffle := t("role_avatar"), t("role_avatar_none"), t("role_avatar_shuffle")
 	kit.CatalogEditor(c, editorOpen(&e.open, e.pending || e.locked, m.changed), title, e.role.Name, func() {
 		kit.BotAvatarPicker(c, "picker", draftSignal(&e.role.Avatar), kit.BotAvatarPickerProps{
-			Label: t("role_avatar"), None: t("role_avatar_none"), Shuffle: t("role_avatar_shuffle"),
+			Label: avatar, None: none, Shuffle: shuffle,
 			Default: protocol.BotAvatarFor(e.role.ID), Disabled: locked,
 		})
 	}, func() {
