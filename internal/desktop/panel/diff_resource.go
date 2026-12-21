@@ -32,7 +32,7 @@ func (pr *Project) GitRepository(c *ui.Context, _ bool, _ bool, open, reveal fun
 			ui.Text(baseName(path)).Style(style.FontSize(kit.RowFont), style.SingleLine(true))
 		})
 		tree.Select(selected)
-		tree.Style(style.Grow(1), style.MinHeight(0), style.Padding(8))
+		tree.Style(style.Grow(1), style.MinHeight(0), style.Overflow(style.Scroll), style.Padding(8))
 		ui.Watch(selected.Get, func(path, prev string) {
 			if path != "" && path != pr.Git.Change() && open != nil {
 				open(path)
