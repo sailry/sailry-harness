@@ -117,7 +117,9 @@ func TestDockedStreamResolvesCompleteImageInItsOwnSlot(t *testing.T) {
 	s := New()
 	const prefix = "Draft\n\n![Sketch](sailry-image:paint/"
 	turns := []Turn{{ID: "turn", Reply: Reply{Status: Running, Phase: Generating, Blocks: []Block{{Text: prefix}}}}}
-	var reads, embeds int
+	var reads, embeds, originals int
+	bitmap := ui.NewBitmap(image.NewRGBA(image.Rect(0, 0, 64, 64)))
+	defer bitmap.ReleasePixels()
 	owner := &Session{
 		Embed: func(_, _, dest, _ string, picture bool) (Embed, bool) {
 			embeds++
@@ -129,8 +131,16 @@ func TestDockedStreamResolvesCompleteImageInItsOwnSlot(t *testing.T) {
 		ResolveImage: func(_ string, im Image) Image {
 			if !im.ThumbnailFactsOnly() {
 				reads++
+				im.Source = bitmap
 			}
 			return im
+		},
+		ResolveViewerImage: func(id string, im Image) ui.ImageSource {
+			if id != "shared" || im.ID != "picture" {
+				t.Fatalf("wrong image in viewer: %q %q", id, im.ID)
+			}
+			originals++
+			return bitmap
 		},
 	}
 	other := &Session{ResolveImage: func(_ string, im Image) Image {
@@ -161,6 +171,28 @@ func TestDockedStreamResolvesCompleteImageInItsOwnSlot(t *testing.T) {
 	tt.Frame()
 	if reads == 0 || !tt.HasText("After") {
 		t.Fatalf("completed image did not load while streaming: embeds=%d reads=%d %q", embeds, reads, tt.Texts())
+	}
+	// The other pane refreshed last but must not own this tile's gallery.
+	s.UpdateSession("shared", []Turn{{ID: "other", InputOnly: true, User: "Updated pane"}}, other, actions)
+	tt.Frame()
+	if err := tt.Click("Sketch"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if originals == 0 || !tt.HasText("100%") {
+		t.Fatalf("the embedded slot did not open its original: %q", tt.Texts())
+	}
+	turns[0].Reply.Phase = WaitingUser
+	turns[0].Reply.Blocks[0].Text += " more text"
+	s.UpdateSlot("panel", "shared", turns, owner, actions)
+	tt.Frame()
+	if !tt.HasText("100%") {
+		t.Fatal("streaming dismissed the original")
+	}
+	tt.Key(0, ui.KeyEscape)
+	tt.Frame()
+	if tt.HasText("100%") || !tt.HasText("After more text") {
+		t.Fatalf("did not return to the updated transcript: %q", tt.Texts())
 	}
 }
 

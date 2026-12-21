@@ -150,11 +150,17 @@ func (s *State) files(c *ui.Context, key string, list []File, actions Actions) {
 
 func (s *State) imageList(c *ui.Context, key string, list []Image, end, generated bool) {
 	// A picture that cannot show is a line of text, not an empty frame.
-	resolve, session := s.resolveImage, s.renderSession
+	resolve, session, slot := s.resolveImage, s.renderSession, s.renderSlot
+	if slot == "" {
+		slot = session
+	}
 	// A streamed paragraph can mount after withSession returns. Capture the
 	// slot's resolver now: SourceInView runs outside the rendering scope.
-	if l := s.lists[s.renderSlot]; l != nil && l.frame.id == session && l.frame.session != nil {
-		resolve = l.frame.session.ResolveImage
+	if l := s.lists[slot]; l != nil && l.frame.id == session {
+		resolve = nil
+		if l.frame.session != nil {
+			resolve = l.frame.session.ResolveImage
+		}
 	}
 	shown := make([]Image, 0, len(list))
 	missing := 0
@@ -175,7 +181,7 @@ func (s *State) imageList(c *ui.Context, key string, list []Image, end, generate
 		if resolve != nil && im.Source == nil {
 			props.SourceInView = func() (ui.ImageSource, *ui.VideoPlayer) {
 				tile := resolve(session, im)
-				if view := s.views[session]; view != nil && view.IsOpen() {
+				if view := s.views[slot]; view != nil && view.IsOpen() {
 					return tile.Source, nil
 				}
 				return tile.Source, tile.Animation
@@ -185,7 +191,7 @@ func (s *State) imageList(c *ui.Context, key string, list []Image, end, generate
 		return props
 	}
 	if generated && len(shown) > 1 {
-		viewer := s.viewOf(session)
+		viewer := s.viewOf(slot)
 		kit.GeneratedMediaRow(c, "image", len(shown), func(c *ui.Context, i int) {
 			im := shown[i]
 			props := propsFor(im)
@@ -200,7 +206,7 @@ func (s *State) imageList(c *ui.Context, key string, list []Image, end, generate
 			row.Style(style.Justify(style.End))
 		}
 		if len(shown) > 0 {
-			kit.ImageGroup(c, row, s.viewOf(session), shown, func(_ int, im Image) (ui.ImageSource, kit.ImageProps) {
+			kit.ImageGroup(c, row, s.viewOf(slot), shown, func(_ int, im Image) (ui.ImageSource, kit.ImageProps) {
 				props := propsFor(im)
 				switch len(shown) {
 				case 1:

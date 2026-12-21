@@ -293,11 +293,11 @@ func (s *State) releaseTranscript(l *transcriptList, sessionStillMounted bool) {
 
 	delete(s.area, slot)
 	delete(s.built, slot)
+	delete(s.views, slot)
 	if sessionStillMounted {
 		return
 	}
 	delete(s.anchorsMD, id)
-	delete(s.views, id)
 	delete(s.toolCards, id)
 	s.CloseSearchIn(id)
 	delete(s.finds, id)

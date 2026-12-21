@@ -17,8 +17,11 @@ type Viewer = kit.Viewer[Image]
 
 // viewer draws the image viewer over the window while open (kit's
 // ImageViewer). Copy, Save and Open go to the shell.
-func (s *State) viewer(c *ui.Context, session string, actions Actions, sess *Session) {
-	kit.ImageViewer(c, s.viewOf(session), func(im Image) kit.ViewerItem {
+func (s *State) viewer(c *ui.Context, m *sessionMount) {
+	kit.ImageViewer(c, s.viewOf(m.slot), func(im Image) kit.ViewerItem {
+		// Refresh the current source, not the dialog, as the reply progresses.
+		m.revision.Get()
+		session, sess := m.id, m.session
 		// Hand playback to the viewer without retaining a player in the gallery.
 		if sess != nil && sess.ResolveImage != nil && im.Source == nil {
 			tile := sess.ResolveImage(session, im)
@@ -31,5 +34,5 @@ func (s *State) viewer(c *ui.Context, session string, actions Actions, sess *Ses
 			source = sess.ResolveViewerImage(session, im)
 		}
 		return kit.ViewerItem{Source: source, Name: im.Name}
-	}, actions.ImageAction)
+	}, func(action kit.ImageAction, im Image) { m.actions.ImageAction(action, im) })
 }

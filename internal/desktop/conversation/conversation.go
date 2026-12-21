@@ -71,7 +71,7 @@ type State struct {
 	md                   markdown.Options   // the replies' (kit.Markdown fills the rest)
 	mdBase               *markdown.Theme
 	mdSize               float32
-	views                map[string]*Viewer // the image viewer of each conversation
+	views                map[string]*Viewer // the image viewer of each transcript slot
 	edits                map[string]*edit   // the open message editor of each conversation
 	rewind               string             // the turn whose rewind waits to be confirmed
 	rewindOf             string             // the conversation it is of
@@ -359,16 +359,15 @@ func Navigation(c *ui.Context, s *State) {
 	})
 }
 
-// viewOf returns the image viewer of a conversation, so the transcript
-// that opened it builds it and takes its actions.
-func (s *State) viewOf(id string) *Viewer {
-	v := s.views[id]
+// A dock and the main transcript can share a session but not a viewer.
+func (s *State) viewOf(slot string) *Viewer {
+	v := s.views[slot]
 	if v == nil {
 		v = &Viewer{}
 		if s.views == nil {
 			s.views = map[string]*Viewer{}
 		}
-		s.views[id] = v
+		s.views[slot] = v
 	}
 	return v
 }
@@ -535,9 +534,9 @@ func docked(c *ui.Context, s *State, slot, id string, turns []Turn, sess *Sessio
 				}
 			})
 			s.transcript(m, reserve)
+			s.viewer(c, m)
 			ui.Dynamic(func() {
 				m.revision.Get()
-				s.viewer(c, id, m.actions, m.session)
 				s.confirmRewind(c, id, m.actions)
 				s.searchResult(c, id)
 			})
