@@ -77,6 +77,24 @@ func (pr *Project) renderFileEditor(c *ui.Context, path string, own, stacked boo
 				return
 			}
 			if notebook {
+				// Starting a read can immediately publish a loading page. Keep that
+				// write out of the preview builder and share the request across hosts.
+				type request struct {
+					draft     string
+					requested bool
+				}
+				ui.Watch(func() request {
+					pr.updates.read()
+					return request{item.draftText(), state.notebookRequested}
+				}, func(next, _ request) {
+					if pr.Files.items[path] != item || pr.Actions == nil || pr.Actions.ReadNotebook == nil {
+						return
+					}
+					if !state.notebookRequested || state.notebookDraft != next.draft {
+						state.notebookRequested, state.notebookDraft = true, next.draft
+						pr.Actions.ReadNotebook(path, 0)
+					}
+				})
 				type page struct {
 					draft           string
 					data            *viewmodel.EditorNotebook

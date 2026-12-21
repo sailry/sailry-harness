@@ -16,11 +16,6 @@ import (
 func (pr *Project) notebookEditorPreview(c *ui.Context, path string, own bool) {
 	item := pr.Files.item(path)
 	state := item.documentState()
-	draft := item.draftText()
-	if pr.Actions.ReadNotebook != nil && (!state.notebookRequested || state.notebookDraft != draft) {
-		state.notebookRequested, state.notebookDraft = true, draft
-		pr.Actions.ReadNotebook(path, 0)
-	}
 	page := state.notebook
 	if page != nil && !page.Loading && len(page.Cells) == 0 && !page.Failed {
 		// A notebook without cells is an empty document: the state fills
@@ -33,13 +28,17 @@ func (pr *Project) notebookEditorPreview(c *ui.Context, path string, own bool) {
 			kit.Skeleton(c, kit.SkeletonProps{Height: 48})
 			return
 		}
-		palette := theme.Of(c)
+		border := style.Dynamic(func() style.Attr {
+			p := theme.Of(c)
+			return style.Of(style.BorderColor(p.Border), style.Radius(p.Radius))
+		})
+		muted := func() style.Color { return theme.Of(c).MutedForeground }
 		for _, cell := range page.Cells {
 			label := i18n.T(c, "notebook_cell", "number", cell.Index+1)
-			ui.Column().Key(cell.Index).Style(style.Gap(8), style.Padding(12), style.BorderWidth(1), style.BorderColor(palette.Border), style.Radius(palette.Radius)).Children(func() {
+			ui.Column().Key(cell.Index).Style(style.Gap(8), style.Padding(12), style.BorderWidth(1), border).Children(func() {
 				ui.Row().Style(style.Gap(8)).Children(func() {
 					ui.Text(label)
-					ui.Text(cell.Kind).Style(style.FontSize(kit.CaptionFont), style.TextColor(palette.MutedForeground))
+					ui.Text(cell.Kind).Style(style.FontSize(kit.CaptionFont), style.TextColor(muted))
 				})
 				if cell.Kind == "markdown" {
 					kit.Markdown(c, cell.Source, kit.MarkdownProps{})
@@ -56,7 +55,7 @@ func (pr *Project) notebookEditorPreview(c *ui.Context, path string, own bool) {
 					}
 				}
 				if cell.Truncated {
-					ui.Text(i18n.T(c, "files_content_partial")).Style(style.FontSize(kit.CaptionFont), style.TextColor(palette.MutedForeground))
+					ui.Text(i18n.T(c, "files_content_partial")).Style(style.FontSize(kit.CaptionFont), style.TextColor(muted))
 				}
 			})
 		}

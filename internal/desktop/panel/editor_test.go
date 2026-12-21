@@ -17,6 +17,7 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/kit"
 	"github.com/sailry/sailry-harness/internal/desktop/markdown"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
+	"github.com/sailry/sailry-harness/internal/desktop/uitest"
 	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
 	"github.com/sailry/sailry-harness/internal/node/logging"
 )
@@ -44,13 +45,16 @@ func TestEditorUnmappedSelectionRecordsFailure(t *testing.T) {
 	tester := ui.NewTester(func() {
 		c := ui.Current()
 		theme.Apply(c, "", theme.Light)
-		if item.source == 0 {
-			pr.editorSourceAction(c, path, "link", "private-link")
-		}
+		ui.Button("Insert link").OnClick(func() { pr.editorSourceAction(c, path, "link", "private-link") })
 		kit.ToastHost(c)
 	}, 800, 600)
+	defer tester.Close()
+	defer uitest.CheckSignals(t, tester)
 	tester.SetLocale("en")
 	tester.Frame()
+	if err := tester.Click("Insert link"); err != nil {
+		t.Fatal(err)
+	}
 	tester.Frame()
 	if got, dirty := pr.FileDraft(path); !dirty || got != draft || item.source != 1 || state.pending != nil || !tester.HasText(i18n.In("en", "workspace_action_failed")) {
 		t.Fatalf("unmapped selection: draft %q, dirty %v, source %d, texts %q", got, dirty, item.source, tester.Texts())
@@ -58,6 +62,51 @@ func TestEditorUnmappedSelectionRecordsFailure(t *testing.T) {
 	if len(records) != 1 || records[0]["operation"] != "edit_markdown_source" || records[0]["stage"] != "map_selection" || logging.Remote(records[0])["reason_code"] != "selection_unmapped" {
 		t.Fatalf("failure records = %v", records)
 	}
+}
+
+func TestNotebookPreviewSharesReadAcrossHosts(t *testing.T) {
+	const path = "note.ipynb"
+	pr := editorFixture(path, "{}\n")
+	var reads int
+	pr.Actions.ReadNotebook = func(name string, offset uint64) {
+		if name != path || offset != 0 {
+			t.Fatalf("unexpected notebook read %s at %d", name, offset)
+		}
+		reads++
+		pr.SetEditorNotebook(path, &viewmodel.EditorNotebook{Path: path, Loading: true})
+	}
+	tt := ui.NewTester(func() {
+		c := ui.Current()
+		theme.Apply(c, "", theme.System)
+		ui.Row().Style(style.Size(style.Fill)).Children(func() {
+			for _, own := range []bool{true, false} {
+				ui.Column().Key(own).Style(style.Grow(1), style.MinWidth(0)).Children(func() {
+					pr.liveFileEditor(c, path, own)
+				})
+			}
+		})
+	}, 1000, 700)
+	defer tt.Close()
+	tt.Frame()
+	pr.SetEditorNotebook(path, &viewmodel.EditorNotebook{Path: path, Cells: []viewmodel.EditorNotebookCell{{Kind: "markdown", Source: "First cell"}}})
+	tt.Frame()
+	tt.SetDark(true)
+	tt.Frame()
+	if reads != 1 || !tt.HasText("First cell") {
+		t.Fatalf("shared notebook after theme change: %d reads, %q", reads, tt.Texts())
+	}
+	pr.ResetEditorNotebook(path)
+	tt.Frame()
+	if page := pr.EditorNotebook(path); reads != 2 || page == nil || !page.Loading {
+		t.Fatalf("reset did not start exactly one new read: %d, %+v", reads, page)
+	}
+	pr.SetEditorNotebook(path, &viewmodel.EditorNotebook{Path: path})
+	pr.FileChanged(path, `{"cells":[]}`)
+	tt.Frame()
+	if reads != 3 || pr.Files.item(path).documentState().notebookDraft != "{\"cells\":[]}\n" {
+		t.Fatalf("changed draft was not requested exactly once with its line ending: %d", reads)
+	}
+	uitest.CheckSignals(t, tt)
 }
 
 func TestEditorContracts(t *testing.T) {
@@ -384,15 +433,20 @@ func editorFixture(path, source string) *Project {
 func TestStackedEditorTitle(t *testing.T) {
 	const path = "cmd/main.go"
 	pr := editorFixture(path, "package main")
+	s := NewSample(pr.Data)
+	s.Sync(pr)
+	s.Show(Tab{Kind: Files, ID: path})
 	tt := ui.NewTester(func() {
 		c := ui.Current()
 		theme.Apply(c, "", theme.Dark)
 		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
-			pr.fileView(c, path, true, nil, func() {}, func(_ *Project, c *ui.Context, _ bool, _ func(string)) {
+			RenderFilePanelResource(c, s, s.Active, func(_ *Project, c *ui.Context, _ bool, _ func(string)) {
 				ui.Box().Style(style.Height(150))
 			})
 		})
 	}, 420, 700)
+	defer tt.Close()
+	defer uitest.CheckSignals(t, tt)
 	tt.SetLocale("en")
 	for _, width := range []int{420, 900, 380} {
 		tt.Resize(float32(width), 700)
