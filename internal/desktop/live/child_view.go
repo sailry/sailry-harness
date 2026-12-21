@@ -24,7 +24,11 @@ func (r *Runtime) renderLiveChild(c *ui.Context, id string) {
 		next := r.projectChild(c, id)
 		previous := state.Peek()
 		if next.cv != nil && previous.cv == next.cv {
-			previous.actions.RebindConversation(next.actions)
+			// Keep completed rows bound to the same controller. Retargeting or
+			// streaming still needs a fresh action snapshot, as in the main pane.
+			if previous.actions.RebindConversation(next.actions) && !next.cv.Running() {
+				next.actions = previous.actions
+			}
 			*previous.ctx = *next.ctx
 			previous.actions.comp.Refresh()
 			r.App.Messages.UpdateSession(next.cv.ID, next.cv.Turns, &next.cv.Session, next.actions)
