@@ -74,6 +74,9 @@ func SaveTerminal(ctx context.Context, db *sql.Conn, value protocol.TerminalInfo
 	} else {
 		var worktree any
 		if value.Worktree != nil {
+			if err := checkWorktreeCleanup(ctx, db, *value.Worktree); err != nil {
+				return nil, err
+			}
 			worktree = value.Worktree.String()
 		}
 		user, userErr := CurrentUser(ctx, db)

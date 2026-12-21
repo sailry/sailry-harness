@@ -10,6 +10,9 @@ import (
 )
 
 func insertBranchSession(ctx context.Context, db *sql.Conn, previous protocol.Session, worktree protocol.WorktreeID) (protocol.Session, error) {
+	if err := checkWorktreeCleanup(ctx, db, worktree); err != nil {
+		return protocol.Session{}, err
+	}
 	value := previous
 	value.ID = protocol.NewSessionID()
 	value.Revision = 1

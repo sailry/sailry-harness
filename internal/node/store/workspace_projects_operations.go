@@ -41,6 +41,9 @@ func RegisterCreatedWorktree(ctx context.Context, db *sql.Conn, value protocol.W
 		if err != nil {
 			return value, nil, err
 		}
+		if err := checkWorktreeCleanup(ctx, db, value.ID); err != nil {
+			return value, nil, err
+		}
 		value.Main = main
 		if !removed {
 			return value, nil, nil

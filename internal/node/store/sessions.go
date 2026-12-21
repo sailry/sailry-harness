@@ -373,6 +373,11 @@ func ReadSessions(ctx context.Context, db *sql.Conn) ([]protocol.Session, error)
 }
 
 func insertSessionRevision(ctx context.Context, db *sql.Conn, value protocol.Session) error {
+	if value.Project != nil {
+		if err := checkWorktreeCleanup(ctx, db, value.Worktree); err != nil {
+			return err
+		}
+	}
 	var previous []byte
 	err := db.QueryRowContext(ctx, "SELECT config FROM session_revisions WHERE session=?1 ORDER BY revision DESC LIMIT 1", value.ID.String()).Scan(&previous)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {

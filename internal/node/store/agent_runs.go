@@ -923,6 +923,11 @@ func RecoverRunsWithTools(ctx context.Context, db *sql.Conn, now time.Time, sett
 	if _, err = db.ExecContext(ctx, "INSERT INTO agent_state(owner,key,body) VALUES('node',?1,?2) ON CONFLICT(owner,key) DO UPDATE SET body=excluded.body", recoveredKey, stamp); err != nil {
 		return nil, err
 	}
+	// No cleanup worker survives a restart. Release abandoned reservations
+	// before the startup sweep rechecks the current checkout and its users.
+	if _, err = db.ExecContext(ctx, `DELETE FROM agent_state WHERE owner='node' AND key GLOB ?1`, cleanupPrefix+"*"); err != nil {
+		return nil, err
+	}
 	// A queued child the user stopped before the restart was a deliberate
 	// stop: it ends cancelled, not as lost work.
 	events, err := SettleStoppedChildren(ctx, db, now)

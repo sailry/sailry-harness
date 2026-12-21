@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/sailry/sailry-harness/internal/core"
+	"github.com/sailry/sailry-harness/internal/node/logging"
 	"github.com/sailry/sailry-harness/internal/node/store"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
@@ -113,27 +114,54 @@ func (node *Node) removeUnusedWorktree(tree protocol.Worktree) bool {
 		return false
 	}
 	path := capture.Worktree.Path
-	// Check and remove under the same writer that binds sessions. The
-	// workspace lock alone does not serialize session creation or moves.
-	unlock := node.agent.LockPublication()
-	defer unlock()
-	var removed bool
-	var removalErr error
+	var reserved bool
 	err = node.profile.Store.Node.Write(ctx, func(db *sql.Conn) error {
-		unused, err := store.ManagedWorktreeUnused(ctx, db, tree)
-		if err != nil || !unused {
-			return err
-		}
-		removed, removalErr = remove(ctx, capture, func() { node.transfers.Remove(path) })
-		if removalErr != nil || !removed {
-			return removalErr
-		}
-		changes, err := store.FinishRemovedWorktree(ctx, db, tree.ID)
-		if err == nil {
-			_, err = store.RecordEvents(ctx, db, node.ID(), changes)
-		}
+		var err error
+		reserved, err = store.ReserveWorktreeCleanup(ctx, db, tree)
 		return err
 	})
+	if err != nil || !reserved {
+		return false
+	}
+	// Keep only the checkout lock during Git inspection and removal. No
+	// storage lease or transcript publication lock spans this callback.
+	started := time.Now()
+	removed, removalErr := func() (removed bool, err error) {
+		// This extension previously ran behind the writer's panic boundary.
+		defer func() {
+			if recover() != nil {
+				err = &protocol.Fault{Code: protocol.ErrorCodeInternal, Message: "worktree cleanup failed unexpectedly"}
+			}
+		}()
+		return remove(ctx, capture, func() { node.transfers.Remove(path) })
+	}()
+	if elapsed := time.Since(started); elapsed >= time.Second {
+		logging.Emit(slog.LevelInfo, slog.String("area", "workspace"), slog.String("operation", "slow_worktree_cleanup"), slog.Int64("duration_us", elapsed.Microseconds()))
+	}
+	settle := context.WithoutCancel(ctx)
+	var unlock func()
+	if removed && removalErr == nil {
+		unlock = node.agent.LockPublication()
+	}
+	err = node.profile.Store.Node.Write(settle, func(db *sql.Conn) error {
+		if removed && removalErr == nil {
+			changes, err := store.FinishRemovedWorktree(settle, db, tree.ID)
+			if err != nil {
+				return err
+			}
+			if _, err := store.RecordEvents(settle, db, node.ID(), changes); err != nil {
+				return err
+			}
+		}
+		return store.ReleaseWorktreeCleanup(settle, db, tree.ID)
+	})
+	if unlock != nil {
+		unlock()
+	}
+	if err != nil {
+		slog.Error("worktree cleanup settlement failed", "worktree", tree.ID.String(), "error", err)
+		return false
+	}
 	if removalErr != nil {
 		until := node.keptWorktrees.remember(tree.ID, time.Now())
 		slog.Info("managed worktree kept", "worktree", tree.ID.String(), "path", path, "reason", removalErr, "auto_cleanup_not_before", until)
@@ -143,12 +171,6 @@ func (node *Node) removeUnusedWorktree(tree protocol.Worktree) bool {
 		return false
 	}
 	node.watches.remove(path)
-	if err != nil {
-		if ctx.Err() == nil {
-			slog.Error("removed worktree was not recorded", "worktree", tree.ID.String(), "error", err)
-		}
-		return false
-	}
 	node.publish()
 	return true
 }
