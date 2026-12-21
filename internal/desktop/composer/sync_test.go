@@ -67,7 +67,7 @@ func TestUnsyncedConversationKeepsStopAvailable(t *testing.T) {
 	stopped := false
 	tester := uitest.Fast(func(c *ui.Context) {
 		theme.Apply(c, "", theme.Light)
-		state.sendButton(c, ctx, func() bool { return false }, func() { stopped = true })
+		ui.Dynamic(func() { state.sendButton(c, ctx, func() bool { return false }, func() { stopped = true }) })
 	}, 200, 100, "en")
 	button, ok := tester.AccessByRole(ui.RoleButton, i18n.In("en", "chat_stop"))
 	if !ok || button.Disabled {

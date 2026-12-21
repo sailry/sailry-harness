@@ -43,7 +43,7 @@ func TestOverviewGalleryGridAndList(t *testing.T) {
 	tt := uitest.New(func(c *ui.Context) {
 		theme.Apply(c, "", theme.Dark)
 		ui.Column().Style(style.Size(style.Fill)).Children(func() {
-			ui.Row().Style(style.Width(style.Fill)).Children(func() { s.galleryActions(c) })
+			ui.Dynamic(func() { ui.Row().Style(style.Width(style.Fill)).Children(func() { s.galleryActions(c) }) })
 			ui.Dynamic(func() { s.galleryRevision().Get(); s.gallery(c, o, len(o.Output)) })
 		})
 	}, 318, 400, 1, "en", uitest.Quiet)

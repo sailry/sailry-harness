@@ -36,7 +36,7 @@ func TestComposerChipShowsBotOrTeamWithoutModel(t *testing.T) {
 				}
 				tt := ui.NewTester(func() {
 					c := ui.Current()
-					st.modelChip(c, ctx, nil)
+					ui.Dynamic(func() { st.modelChip(c, ctx, nil) })
 				}, 400, 120)
 				tt.SetLocale("en")
 				tt.Frame()
@@ -71,7 +71,7 @@ func TestComposerChipShowsBotOrTeamWithoutModel(t *testing.T) {
 		}
 		tt := ui.NewTester(func() {
 			c := ui.Current()
-			st.modelChip(c, ctx, nil)
+			ui.Dynamic(func() { st.modelChip(c, ctx, nil) })
 		}, 400, 120)
 		tt.SetLocale("en")
 		tt.Frame()
@@ -105,7 +105,7 @@ func TestComposerChipShowsBotOrTeamWithoutModel(t *testing.T) {
 		}
 		tt := ui.NewTester(func() {
 			c := ui.Current()
-			st.modelChip(c, ctx, nil)
+			ui.Dynamic(func() { st.modelChip(c, ctx, nil) })
 		}, 400, 120)
 		tt.SetLocale("en")
 		tt.Frame()
@@ -127,7 +127,7 @@ func TestComposerChipShowsBotOrTeamWithoutModel(t *testing.T) {
 		}
 		tt := ui.NewTester(func() {
 			c := ui.Current()
-			st.modelChip(c, ctx, nil)
+			ui.Dynamic(func() { st.modelChip(c, ctx, nil) })
 		}, 340, 120)
 		tt.SetLocale("en")
 		tt.Frame()

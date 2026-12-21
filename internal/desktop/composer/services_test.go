@@ -314,8 +314,10 @@ func TestSplitComposerSamePortsStayApart(t *testing.T) {
 	tester := uitest.Fast(func(c *ui.Context) {
 		theme.Apply(c, "", theme.Light)
 		ui.Row().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(20), style.Gap(24), style.Align(style.Start)).Children(func() {
-			left.services(c, running, true, leftOwner)
-			right.services(c, running, true, rightOwner)
+			ui.Dynamic(func() {
+				left.services(c, running, true, leftOwner)
+				right.services(c, running, true, rightOwner)
+			})
 		})
 	}, 900, 200, "en")
 

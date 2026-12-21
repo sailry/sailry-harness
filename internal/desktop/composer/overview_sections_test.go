@@ -20,7 +20,7 @@ import (
 func overviewSectionTester(s *composer.OverviewState, o *composer.Overview) *ui.Tester {
 	return uitest.Fast(func(c *ui.Context) {
 		theme.Apply(c, "", theme.Dark)
-		ui.Column().Style(style.Size(style.Fill), style.Padding(24), style.Align(style.End), style.Background(theme.Of(c).Background)).Children(func() {
+		ui.Column().Style(style.Size(style.Fill), style.Padding(24), style.Align(style.End), style.Background(func() style.Color { return theme.Of(c).Background })).Children(func() {
 			if s.Docked {
 				composer.OverviewPanel(c, s, o)
 			} else {
@@ -436,7 +436,7 @@ func TestOverviewDisclosureContrast(t *testing.T) {
 		o := &composer.Overview{Session: true, Steps: []conversation.Step{{Text: "Check layout", State: conversation.StepCompleted}}, Changes: []composer.OverviewChange{{Path: "README.md", Added: 1}}}
 		tt := uitest.New(func(c *ui.Context) {
 			theme.Apply(c, "", mode)
-			ui.Column().Style(style.Size(style.Fill), style.Background(theme.Of(c).Background)).Children(func() { composer.OverviewPanel(c, state, o) })
+			ui.Column().Style(style.Size(style.Fill), style.Background(func() style.Color { return theme.Of(c).Background })).Children(func() { composer.OverviewPanel(c, state, o) })
 		}, 400, 420, 1, "en", uitest.Quiet)
 		tt.Frame()
 		title := i18n.In("en", "chat_assets_progress")
@@ -483,7 +483,7 @@ func TestOverviewChangeHoverPadding(t *testing.T) {
 	state := &composer.OverviewState{Docked: true}
 	tt := uitest.New(func(c *ui.Context) {
 		theme.Apply(c, "", theme.Dark)
-		ui.Column().Style(style.Size(style.Fill), style.Background(theme.Of(c).Background)).Children(func() { composer.OverviewPanel(c, state, o) })
+		ui.Column().Style(style.Size(style.Fill), style.Background(func() style.Color { return theme.Of(c).Background })).Children(func() { composer.OverviewPanel(c, state, o) })
 	}, 360, 260, 1, "en", uitest.Quiet)
 	tt.Frame()
 	row, ok := tt.AccessByRole(ui.RoleButton, "demo.go")

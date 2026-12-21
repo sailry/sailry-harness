@@ -34,8 +34,10 @@ func TestOverviewImageTracksVisibleSource(t *testing.T) {
 	tt := uitest.New(func(c *ui.Context) {
 		theme.Apply(c, "", theme.Light)
 		ui.ScrollView().Style(style.Size(style.Fill)).TrackScroll(scroll).Children(func() {
-			tile := ui.Box().Style(style.Size(64), style.Shrink(0))
-			overviewThumbnail(c, o, OverviewAsset{ID: "photo"}, tile)
+			ui.Dynamic(func() {
+				tile := ui.Box().Style(style.Size(64), style.Shrink(0))
+				overviewThumbnail(c, o, OverviewAsset{ID: "photo"}, tile)
+			})
 			ui.Box().Style(style.Height(300), style.Shrink(0))
 		})
 	}, 180, 100, 1, "en", uitest.Quiet)

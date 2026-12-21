@@ -17,7 +17,7 @@ func TestOptionsSettingsPermissionNavigation(t *testing.T) {
 	tt := uitest.Fast(func(c *ui.Context) {
 		theme.Apply(c, "", theme.Dark)
 		ui.Column().Style(style.Size(style.Fill), style.Justify(style.End), style.Padding(16)).Children(func() {
-			state.settingsButton(c, &Context{}, nil)
+			ui.Dynamic(func() { state.settingsButton(c, &Context{}, nil) })
 		})
 	}, 640, 480, "en")
 	click := func(key string) {

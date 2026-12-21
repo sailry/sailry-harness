@@ -28,11 +28,13 @@ func testStaticOverview(t *testing.T, kind composer.OverviewKind, reduce bool) {
 	tt := uitest.New(func(c *ui.Context) {
 		builds++
 		theme.Apply(c, "", theme.Light)
-		ui.Column().Style(style.Size(style.Fill), style.Overflow(style.Clip), style.Background(theme.Of(c).Background)).Children(func() {
-			ui.Show(offscreen, func() {
-				ui.Box().Style(style.Height(130), style.Shrink(0))
+		ui.Dynamic(func() {
+			ui.Column().Style(style.Size(style.Fill), style.Overflow(style.Clip), style.Background(theme.Of(c).Background)).Children(func() {
+				ui.Show(offscreen, func() {
+					ui.Box().Style(style.Height(130), style.Shrink(0))
+				})
+				composer.OverviewHeader(c, "Title", "Session", kind, func() { ui.Box().Style(style.Size(40)) }, nil, nil)
 			})
-			composer.OverviewHeader(c, "Title", "Session", kind, func() { ui.Box().Style(style.Size(40)) }, nil, nil)
 		})
 	}, 320, 110, 1, "en", ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: reduce, ReduceTransparency: true}})
 	initial := bytes.Clone(tt.Image().Pix)

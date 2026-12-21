@@ -37,7 +37,9 @@ func TestInteractionCapsuleTones(t *testing.T) {
 				s := New("local/model")
 				tt := uitest.New(func(c *ui.Context) {
 					theme.Apply(c, "", mode)
-					ui.Column().Style(style.Size(style.Fill), style.Padding(40), style.Align(style.Start), style.Background(theme.Of(c).Background)).Children(func() { tc.view(s, c) })
+					ui.Dynamic(func() {
+						ui.Column().Style(style.Size(style.Fill), style.Padding(40), style.Align(style.Start), style.Background(theme.Of(c).Background)).Children(func() { tc.view(s, c) })
+					})
 				}, width, height, 1, "en", ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
 				capsule, ok := tt.AccessNamed(tc.label)
 				if !ok {
