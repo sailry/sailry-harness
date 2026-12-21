@@ -57,8 +57,7 @@ func (a *App) downloadDialog(c *ui.Context) {
 			}
 		}
 	}
-	ui.Effect(func() {
-		a.Observe()
+	ui.Watch(a.changes.Get, func(_, _ uint64) {
 		if d.Name == "" || d.Status == transfers.Finished || !a.downloaded.IsZero() {
 			return
 		}

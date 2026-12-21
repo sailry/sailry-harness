@@ -207,7 +207,13 @@ func updateRows(c *ui.Context, m *Model) {
 		if u.advance(c.Now(), m.Channel == 1) {
 			ui.OnCleanup(c.After(50*time.Millisecond, m.Refresh))
 		}
-		u.notify(c, name)
+		if u.State != u.shown || u.Failure != u.shownFailure {
+			c.Post(func() {
+				if m.UpdateActions == nil {
+					u.notify(c, name)
+				}
+			})
+		}
 	}
 	if u.State != UpdateReady || u.Version != u.deferred {
 		u.deferred = ""
