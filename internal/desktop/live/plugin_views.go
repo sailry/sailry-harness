@@ -911,7 +911,7 @@ func (r *Runtime) renderMountedPlugin(view *ui.Context, mounted *pluginMountedVi
 			r.pluginViews.updateOverlays()
 		}
 	})
-	if mounted.mounted == nil {
+	if mounted.mounted == nil || mounted.failure != nil {
 		// A mount takes a few frames; a spinner would only flash. A failed
 		// view draws nothing either: its toast reports the failure.
 		return false
@@ -919,9 +919,17 @@ func (r *Runtime) renderMountedPlugin(view *ui.Context, mounted *pluginMountedVi
 	if mounted.prompts != nil {
 		mounted.prompts(view)
 	}
-	_, err := mounted.mounted.Render(view)
+	loaded := mounted.mounted
+	_, err := loaded.Render(view)
 	if err != nil {
-		r.failPluginView(view, mounted, err, "plugin_callback_failed")
+		// Close releases reactive controls and reports a toast. Neither belongs
+		// in the render that detected the failure.
+		mounted.failure, mounted.failureTitle = err, "plugin_callback_failed"
+		view.Post(func() {
+			if mounted.mounted == loaded && !mounted.reported && !mounted.disconnected && r.pluginViewCurrent(mounted) {
+				r.failPluginView(view, mounted, err, "plugin_callback_failed")
+			}
+		})
 		return false
 	}
 	return true

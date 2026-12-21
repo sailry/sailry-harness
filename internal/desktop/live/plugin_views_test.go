@@ -13,7 +13,6 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/conversation"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/icons"
-	"github.com/sailry/sailry-harness/internal/desktop/kit"
 	desktopplugins "github.com/sailry/sailry-harness/internal/desktop/plugins"
 	"github.com/sailry/sailry-harness/internal/desktop/settings"
 	"github.com/sailry/sailry-harness/internal/desktop/shell"
@@ -338,17 +337,7 @@ func testPluginViewOwnership(t *testing.T) {
 		root := pluginViewFixture(t, source)
 		scope := protocol.DefaultPluginContext()
 		scope.Package, scope.Surface.Kind = packageReference(info.Summary), "workspace"
-		mounted := openPluginViewTestPage(t, root, info, scope)
-		source.bundle <- link.Response{Output: protocol.Output{Kind: "plugin_view", Data: protocol.PluginDesktopBundle{
-			Package: scope.Package, Entry: "dev.sailry.platform/desktop/main.js",
-			Files: map[string]string{"dev.sailry.platform/desktop/main.js": `import {View} from "gpui-kit";export default class extends View{render(){throw new Error("fixture render failed");}}`},
-		}}}
-		// The read is the fixture's only worker: its completion is queued.
-		root.workers.Wait()
-		key, drawn := mounted.key, true
-		tester := ui.NewTester(func() {
-			view := ui.Current()
-			theme.Apply(view, "", theme.Light)
+		root.App.Hooks.BeforeFrame = func(view *ui.Context) {
 			root.mu.Lock()
 			queued := root.queue
 			root.queue = nil
@@ -356,11 +345,16 @@ func testPluginViewOwnership(t *testing.T) {
 			for _, apply := range queued {
 				apply(view)
 			}
-			ui.Column().Style(sty.Size(sty.Fill)).Children(func() { drawn = root.renderMountedPlugin(view, root.pluginViews.mounts[key]) })
-			kit.ToastHost(view)
-		}, 960, 600)
+		}
+		tester, mounted := showPluginViewTestPage(t, root, info, scope)
 		defer tester.Close()
-		tester.SetLocale("en")
+		source.bundle <- link.Response{Output: protocol.Output{Kind: "plugin_view", Data: protocol.PluginDesktopBundle{
+			Package: scope.Package, Entry: "dev.sailry.platform/desktop/main.js",
+			Files: map[string]string{"dev.sailry.platform/desktop/main.js": `import {View} from "gpui-kit";export default class extends View{render(){throw new Error("fixture render failed");}}`},
+		}}}
+		// The read is the fixture's only worker: its completion is queued.
+		root.workers.Wait()
+		root.App.Notify()
 		for range 3 {
 			tester.Frame()
 		}
@@ -371,7 +365,8 @@ func testPluginViewOwnership(t *testing.T) {
 				buttons = append(buttons, node)
 			}
 		}
-		if drawn || mounted.failure == nil || root.pluginViews.mounts[key] != mounted || !tester.HasText(i18n.In("en", "plugin_callback_failed")) {
+		drawn := mounted.mounted != nil || mounted.runtime != nil || mounted.host != nil
+		if drawn || mounted.failure == nil || !mounted.reported || root.pluginViews.mounts[mounted.key] != mounted || !tester.HasText(i18n.In("en", "plugin_callback_failed")) {
 			t.Fatalf("the view did not fail with its toast: drawn %t, %v, %q", drawn, mounted.failure, tester.Texts())
 		}
 		if len(buttons) != 0 || tester.HasText(retry) {
