@@ -43,6 +43,7 @@ type NativeElement struct {
 	Callbacks   map[string]CallbackRef
 	RenderChild func(*ui.Context, *NativeElement) (ui.Element, error) `json:"-"`
 	Focus       func() bool                                           `json:"-"`
+	retainChild func(*NativeElement)
 	look        *elementLook
 	cache       *elementCache
 	// panelAxis is the axis of the resizable group this panel is in.

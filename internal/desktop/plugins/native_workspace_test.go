@@ -103,6 +103,71 @@ export default class Example extends View {
 	}
 }
 
+func TestWorkspaceDeferredScrollMeasurement(t *testing.T) {
+	native := NewNativeBinding(t.Context())
+	defer native.close()
+	var details func(*ui.Context) error
+	var snapshots int
+	native.Details = func(render func(*ui.Context) error) { details = render; snapshots++ }
+	components, err := NativeComponents(native)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, mounted := runtimeFixture(t, `
+import {View, div} from 'gpui-kit';
+import {Button} from 'gpui-component';
+import {Workspace} from 'sailry/ui';
+export default class Example extends View {
+  render(){
+    if(this.plain) return div().child('Plain');
+    const toggle=new Button('toggle').label('Toggle').on_click((_,cx)=>{this.plain=true;cx.notify();});
+    return Workspace.new('project',{has_details:true}).child(div().child(toggle))
+      .child(div().size_full().overflow_y_scroll().child(div().min_h('100%').child('Details')));
+  }
+}`, RuntimeBindings{Components: components})
+	tt := ui.NewTester(func() {
+		c := ui.Current()
+		theme.Apply(c, "", theme.Light)
+		ui.Row().Style(sty.Size(sty.Fill)).Children(func() {
+			ui.Column().Style(sty.Width(300), sty.Height(sty.Fill)).Children(func() {
+				if _, err := mounted.Render(c); err != nil {
+					t.Fatal(err)
+				}
+			})
+			ui.Column().Style(sty.Width(300), sty.Height(sty.Fill)).Children(func() {
+				ui.Dynamic(func() {
+					mounted.revision.Get()
+					if details != nil {
+						if err := details(c); err != nil {
+							t.Fatal(err)
+						}
+					}
+				})
+			})
+		})
+	}, 600, 420)
+	defer tt.Close()
+	for range 6 {
+		tt.Frame()
+	}
+	settled := snapshots
+	for range 6 {
+		tt.Frame()
+	}
+	if !tt.HasText("Details") || len(mounted.scrollBoxes) == 0 || snapshots != settled {
+		t.Fatalf("unstable deferred scroll: snapshots=%d -> %d boxes=%v text=%v", settled, snapshots, mounted.scrollBoxes, tt.Texts())
+	}
+	if err := tt.Click("Toggle"); err != nil {
+		t.Fatal(err)
+	}
+	for range 3 {
+		tt.Frame()
+	}
+	if details != nil || len(mounted.scrollBoxes) != 0 || !tt.HasText("Plain") {
+		t.Fatal("removed workspace retained its deferred slot")
+	}
+}
+
 func TestWorkspaceRemovedFromSnapshot(t *testing.T) {
 	native := NewNativeBinding(t.Context())
 	defer native.close()

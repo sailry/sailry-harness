@@ -215,6 +215,27 @@ func (mounted *Mounted) renderFrame(context *ui.Context, root *NativeElement) (u
 	return result, nil
 }
 
+// Workspace slots render after the page's cache sweep. Keep existing widget
+// identities only while their elements are present in the published slot.
+func (mounted *Mounted) retainDeferredWidgets(element *NativeElement) {
+	if element == nil {
+		return
+	}
+	key := mounted.widgetKey(element)
+	if id, ok := mounted.widgetIDs[key]; ok {
+		mounted.seenKeys[key] = struct{}{}
+		mounted.seenWidgets[id] = struct{}{}
+	}
+	for _, child := range element.Children {
+		mounted.retainDeferredWidgets(child)
+	}
+	for _, slot := range element.Slots {
+		for _, child := range slot {
+			mounted.retainDeferredWidgets(child)
+		}
+	}
+}
+
 func (mounted *Mounted) renderElement(context *ui.Context, element *NativeElement) (ui.Element, error) {
 	if mounted.closed {
 		return ui.Element{}, nil
@@ -273,6 +294,7 @@ func (mounted *Mounted) renderElement(context *ui.Context, element *NativeElemen
 		var err error
 		if component.workspace != nil {
 			mounted.workspace = component.workspace
+			element.retainChild = mounted.retainDeferredWidgets
 		}
 		result, err = component.Render(context, *element, children, emit)
 		if err != nil {

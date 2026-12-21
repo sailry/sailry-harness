@@ -338,6 +338,9 @@ func (binding *NativeBinding) renderWorkspace(view *ui.Context, element NativeEl
 		var render func(*ui.Context) error
 		if navigation {
 			child := element.Children[2:3]
+			if element.retainChild != nil {
+				element.retainChild(child[0])
+			}
 			render = func(target *ui.Context) error { return renderNativeChildren(target, element, child) }
 		}
 		binding.Navigation(render)
@@ -345,6 +348,9 @@ func (binding *NativeBinding) renderWorkspace(view *ui.Context, element NativeEl
 	if binding.Details != nil {
 		if details {
 			child := element.Children[1:2]
+			if element.retainChild != nil {
+				element.retainChild(child[0])
+			}
 			binding.Details(func(target *ui.Context) error {
 				// What the details draw may claim the sidebar's header
 				// (DetailsHeading) each time it draws.
