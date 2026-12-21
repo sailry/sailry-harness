@@ -963,18 +963,20 @@ func TestComposerSendRouting(t *testing.T) {
 		}
 		tester := uitest.New(func(c *ui.Context) {
 			theme.Apply(c, "", theme.Light)
-			captured.c = c
-			captured.Compact()
-			captured.Fork((protocol.TurnID{6}).String())
-			captured.Export("", conversation.ExportMarkdown)
-			captured.Read("", "Captured text")
-			ctx, actions := local.conversation(c, remoteConversation, comp)
-			if !ctx.Readonly || remoteConversation.Session.Connection != conversation.Offline {
-				t.Fatal("revoked remote conversation was not rendered unavailable")
-			}
-			actions.Compact()
-			actions.Fork((protocol.TurnID{6}).String())
-			actions.Export("", conversation.ExportMarkdown)
+			c.Post(func() {
+				captured.c = c
+				captured.Compact()
+				captured.Fork((protocol.TurnID{6}).String())
+				captured.Export("", conversation.ExportMarkdown)
+				captured.Read("", "Captured text")
+				ctx, actions := local.conversation(c, remoteConversation, comp)
+				if !ctx.Readonly || remoteConversation.Session.Connection != conversation.Offline {
+					t.Fatal("revoked remote conversation was not rendered unavailable")
+				}
+				actions.Compact()
+				actions.Fork((protocol.TurnID{6}).String())
+				actions.Export("", conversation.ExportMarkdown)
+			})
 		}, 640, 400, 1, "", ui.TesterOptions{})
 		defer tester.Close()
 		tester.Frame()
@@ -1245,7 +1247,7 @@ func TestComposerSendRouting(t *testing.T) {
 			tester := uitest.New(func(c *ui.Context) {
 				context = c
 				r.drain(c)
-				toastDuration = kit.ToastDuration(c)
+				toastDuration = ui.Untrack(func() time.Duration { return kit.ToastDuration(c) })
 				kit.ToastHost(c)
 				r.App.OnSession(id, func() {
 					r.drain(c)

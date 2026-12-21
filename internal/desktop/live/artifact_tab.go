@@ -11,6 +11,7 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/fileview"
 
 	"github.com/sailry/sailry-harness/internal/desktop/icons"
+	"github.com/sailry/sailry-harness/internal/desktop/theme"
 
 	view "github.com/sailry/sailry-harness/internal/desktop/viewapi"
 	"github.com/sailry/sailry-harness/internal/protocol"
@@ -175,7 +176,7 @@ func (owner *Runtime) artifactRenderer(state *crossArtifactPreview, images *docu
 				source := documentSource{edges: previewBottom, content: *content, owner: owner, page: pageID, viewID: pageID}
 				return fileview.Callbacks{
 					OpenExternal: func() {
-						owner.openExternalArtifact(desc, owner.documentMount(c, source))
+						owner.openExternalArtifact(desc, owner.documentMount(c, source, theme.Of(c), c.Theme().FontSize))
 					},
 					Markdown: images.options(),
 					Render: func(c *ui.Context, _ conversation.File) bool {

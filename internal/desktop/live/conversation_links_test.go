@@ -532,12 +532,14 @@ func TestConversationLinkSchemesCoexist(t *testing.T) {
 			return
 		}
 		ran = true
-		if r.openChatLink(c, "", "#anchor") {
-			t.Fatal("transcript anchor was consumed by the window router")
-		}
-		for _, link := range []string{"example-module://destination", "sailry-knowledge://collection/chunk?revision=1", "https://example.invalid/", "mailto:example@example.invalid", "tel:1234"} {
-			r.openChatLink(c, "", link)
-		}
+		c.Post(func() {
+			if r.openChatLink(c, "", "#anchor") {
+				t.Fatal("transcript anchor was consumed by the window router")
+			}
+			for _, link := range []string{"example-module://destination", "sailry-knowledge://collection/chunk?revision=1", "https://example.invalid/", "mailto:example@example.invalid", "tel:1234"} {
+				r.openChatLink(c, "", link)
+			}
+		})
 	}, 320, 240, 1, "", ui.TesterOptions{})
 	defer window.Close()
 	window.Frame()
@@ -565,7 +567,9 @@ func TestReportLinkNotFoundLogsWarningNotError(t *testing.T) {
 			return
 		}
 		ran = true
-		r.reportLink(c, fileActionFault(protocol.ErrorCodeNotFound, "file no longer exists"), "files_open_failed")
+		c.Post(func() {
+			r.reportLink(c, fileActionFault(protocol.ErrorCodeNotFound, "file no longer exists"), "files_open_failed")
+		})
 	}, 320, 120, 1, "en", ui.TesterOptions{})
 	defer window.Close()
 	window.Frame()

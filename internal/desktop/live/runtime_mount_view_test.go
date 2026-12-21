@@ -75,9 +75,15 @@ func runtimeTestDock(r *Runtime, render func(*ui.Context)) func(*ui.Context) {
 			}
 			r.finishFrame()
 		}))
-		r.drain(c)
-		windowColumn(c, func() { render(c) })
-		r.finishFrame()
+		ready := ui.NewSignal(false)
+		c.Post(func() {
+			r.drain(c)
+			ready.Set(true)
+		})
+		ui.Show(ready.Get, func() {
+			windowColumn(c, func() { render(c) })
+			r.finishFrame()
+		})
 	}
 }
 

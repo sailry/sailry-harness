@@ -169,13 +169,13 @@ func documentWritable(source documentSource) bool {
 }
 
 // documentMount is what a source's renderer mounts with in this frame.
-func (r *Runtime) documentMount(c *ui.Context, source documentSource) documentMount {
+func (r *Runtime) documentMount(c *ui.Context, source documentSource, palette *theme.Palette, font float32) documentMount {
 	mount := documentMount{
-		Theme: documentTheme(theme.Of(c), c.Theme().FontSize),
+		Theme: documentTheme(palette, font),
 		Labels: map[string]string{"contents": i18n.T(c, "artifact_contents"), "submit": i18n.T(c, "send"), "close": i18n.T(c, "artifact_close"),
 			"required": i18n.T(c, "artifact_form_required"), "invalid_form": i18n.T(c, "artifact_form_invalid")},
 		Writable: documentWritable(source),
-		Dark:     theme.Of(c).Dark,
+		Dark:     palette.Dark,
 	}
 	key := documentDraftKey{source.content.Artifact.ID, source.content.Artifact.Revision}
 	for _, draft := range r.browser.drafts[key] {
@@ -278,7 +278,7 @@ func (root *Runtime) drawDocumentPage(c *ui.Context, state *browserState, source
 	document := surface.html
 	dark := surface.palette.Dark
 	if document == nil || document.stale(source, dark) {
-		mount := root.documentMount(c, source)
+		mount := root.documentMount(c, source, surface.palette, surface.font)
 		// The WebView is made, or loads the new revision, before the next
 		// frame builds.
 		root.enqueue(func(*ui.Context) {

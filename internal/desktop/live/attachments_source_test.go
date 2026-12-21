@@ -181,7 +181,7 @@ func TestAttachmentSourceInvalidRequestsRemainErrors(t *testing.T) {
 			tester := mountFixtureWindow(t, func(c *ui.Context) {
 				if !shown {
 					shown = true
-					(&Runtime{}).attachmentOutcome(c, test.err)
+					c.Post(func() { (&Runtime{}).attachmentOutcome(c, test.err) })
 				}
 			}, 400, 200, "", ui.TesterOptions{})
 			tester.Frame()
@@ -270,7 +270,7 @@ func TestFolderAttachmentRejectionsWarnWithoutInternalSentryError(t *testing.T) 
 			tester := mountFixtureWindow(t, func(c *ui.Context) {
 				if !shown {
 					shown = true
-					(&Runtime{}).attachmentOutcome(c, pickErr)
+					c.Post(func() { (&Runtime{}).attachmentOutcome(c, pickErr) })
 				}
 			}, 400, 200, "", ui.TesterOptions{})
 			tester.Frame()

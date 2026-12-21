@@ -322,7 +322,9 @@ func TestAttachmentTooLargeLogsWarningNotError(t *testing.T) {
 			return
 		}
 		ran = true
-		r.attachmentOutcome(c, sourceAttachmentFault("files_upload_too_large", "too_large", protocol.ErrorCodeInvalidRequest, "attachment exceeds the size limit"))
+		c.Post(func() {
+			r.attachmentOutcome(c, sourceAttachmentFault("files_upload_too_large", "too_large", protocol.ErrorCodeInvalidRequest, "attachment exceeds the size limit"))
+		})
 	}, 320, 120, "", ui.TesterOptions{})
 	window.Frame()
 	if fields == nil || level != slog.LevelWarn || fields["operation"] != "files_upload_too_large" || fields["cause_code"] != "attachment_too_large" {

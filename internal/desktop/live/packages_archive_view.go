@@ -40,7 +40,9 @@ func (r *Runtime) pluginArchiveDialog(c *ui.Context) {
 			kit.DialogHeader(c, title)
 			kit.DialogBody(c).Key("preview").Style(style.MaxHeight(func() float32 { return min(480, c.Size().Get().Height*.58) }), style.Shrink(1), style.Gap(12)).Children(func() {
 				// Inspection publishes the complete preview in one queued update.
-				ui.DynamicOn(func() [2]string { r.App.Observe(); return [2]string{a.row.ID, a.failure} }, func(_ [2]string) {
+				preview := ui.NewMemo(func() [2]string { r.App.Observe(); return [2]string{a.row.ID, a.failure} })
+				ui.Dynamic(func() {
+					preview.Get()
 					p := theme.Of(c)
 					a.fields(c, func(key, value string) {
 						if value == "" {

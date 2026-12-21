@@ -144,7 +144,7 @@ func TestBrowserPanelWithoutModuleOpensExternalLinks(t *testing.T) {
 		App:     shell.NewLive(&viewmodel.Data{Workspace: &viewmodel.Workspace{}}),
 		browser: &browserState{available: true},
 	}
-	tester := uitest.Fast(func(c *ui.Context) { r.openChatLink(c, "", address) }, 320, 240, "en")
+	tester := uitest.Fast(func(c *ui.Context) { c.Post(func() { r.openChatLink(c, "", address) }) }, 320, 240, "en")
 	defer closePreviewTester(tester)
 	tester.Frame()
 	if opened := tester.OpenedURLs(); len(opened) == 0 || opened[0] != address || len(r.App.Panel.Tabs) != 0 {

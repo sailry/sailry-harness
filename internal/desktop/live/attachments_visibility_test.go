@@ -19,9 +19,11 @@ func TestAttachmentVisibilityWindowRemount(t *testing.T) {
 	show := ui.NewSignal(true)
 	r.App.Hooks.FilePreview = func(*ui.Context) {
 		ui.Show(show.Get, func() {
-			if !r.observeAttachmentImage(&tile) {
-				t.Fatal("a mounted tile was not registered")
-			}
+			ui.Dynamic(func() {
+				if !r.observeAttachmentImage(&tile) {
+					t.Fatal("a mounted tile was not registered")
+				}
+			})
 		})
 	}
 	for _, hide := range []bool{true, false} {

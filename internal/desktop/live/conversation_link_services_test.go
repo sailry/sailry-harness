@@ -78,11 +78,13 @@ func TestKnowledgeConversationLinkFollowsSourceNode(t *testing.T) {
 				var viewContext *ui.Context
 				tester := uitest.New(func(c *ui.Context) {
 					viewContext = c
-					if address != "" {
-						root.openChatLink(c, session, address)
-						address = ""
-					}
-					applyOverviewCallbacks(root, c)
+					c.Post(func() {
+						if address != "" {
+							root.openChatLink(c, session, address)
+							address = ""
+						}
+						applyOverviewCallbacks(root, c)
+					})
 				}, 320, 240, 1, "", ui.TesterOptions{})
 				defer tester.Close()
 				tester.Frame()

@@ -81,7 +81,7 @@ func (r *Runtime) hostUpdateFrame(c *ui.Context, state *liveHost) {
 			}, func(f form) {
 				if f.pending {
 					stage := i18n.T(c, sshProgressKey(f.stage))
-					kit.Shimmer(c, stage, kit.RowFont, theme.Of(c).MutedForeground)
+					ui.Dynamic(func() { kit.Shimmer(c, stage, kit.RowFont, theme.Of(c).MutedForeground) })
 					ui.ProgressBar(-1).Key("progress").Style(style.Width(style.Fill), style.Height(4)).Label(stage)
 				} else if !f.recovery {
 					kit.DialogBody(c).Key("credentials").Style(style.Gap(16), style.Shrink(1)).Children(func() {

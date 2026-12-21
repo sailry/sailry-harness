@@ -136,7 +136,6 @@ func (r *Runtime) renderPluginAccounts(c *ui.Context, slot shell.RailSlotContext
 }
 
 func (r *Runtime) renderPluginAccount(c *ui.Context, a *pluginRailAccount, size float32) {
-	pal := theme.Of(c)
 	open := a.opened
 	var btn ui.Element
 	if a.signedIn && a.initial != "" {
@@ -154,7 +153,7 @@ func (r *Runtime) renderPluginAccount(c *ui.Context, a *pluginRailAccount, size 
 	})
 	window := c.Size()
 	kit.Popover(c, btn, open, func(panel ui.Element) {
-		kit.Snapped(panel).Style(sty.Padding(0), sty.Width(func() float32 { return min(338, window.Get().Width-size-48) }), sty.Radius(pal.RadiusLg+6))
+		kit.Snapped(panel).Style(sty.Padding(0), sty.Width(func() float32 { return min(338, window.Get().Width-size-48) }), sty.Radius(func() float32 { return theme.Of(c).RadiusLg + 6 }))
 		if !a.open {
 			return
 		}
@@ -171,7 +170,7 @@ func (r *Runtime) renderPluginAccount(c *ui.Context, a *pluginRailAccount, size 
 					ui.Text(i18n.T(c, "plugins_view_load_failed")).Style(sty.FontSize(kit.RowFont), sty.Padding(12))
 					return
 				}
-				ui.Box().Style(sty.Width(sty.Fill), sty.Height(72), sty.Align(sty.Center), sty.Justify(sty.Center)).Children(func() { kit.LoaderIn(c, kit.IconFont, pal.MutedForeground) })
+				ui.Box().Style(sty.Width(sty.Fill), sty.Height(72), sty.Align(sty.Center), sty.Justify(sty.Center)).Children(func() { ui.Dynamic(func() { kit.LoaderIn(c, kit.IconFont, theme.Of(c).MutedForeground) }) })
 			})
 		})
 	}, ui.Placement{Side: ui.SideRight, Align: sty.End, Offset: 10})

@@ -91,20 +91,22 @@ func TestPluginProviderWorkspace(t *testing.T) {
 			return
 		}
 		ran = true
-		binding.Post = func(apply func(*ui.Context)) bool { apply(c); return true }
-		if run("openProviderHomepage", args) == nil {
-			t.Fatal("hidden view opened a URL")
-		}
-		mount.appNavigation = app.BindAppNavigation(shell.AppActionScope{Node: snapshot.Node}, func() bool { return true }, nil)
-		if run("openProvider", []json.RawMessage{json.RawMessage(`"foreign"`)}) == nil || run("openProviderHomepage", append(args, json.RawMessage(`"https://other.test"`))) == nil {
-			t.Fatal("account navigation accepted an undeclared target")
-		}
-		if err := run("openProviderHomepage", args); err != nil {
-			t.Fatal(err)
-		}
-		if err := run("openProvider", args); err != nil {
-			t.Fatal(err)
-		}
+		c.Post(func() {
+			binding.Post = func(apply func(*ui.Context)) bool { apply(c); return true }
+			if run("openProviderHomepage", args) == nil {
+				t.Fatal("hidden view opened a URL")
+			}
+			mount.appNavigation = app.BindAppNavigation(shell.AppActionScope{Node: snapshot.Node}, func() bool { return true }, nil)
+			if run("openProvider", []json.RawMessage{json.RawMessage(`"foreign"`)}) == nil || run("openProviderHomepage", append(args, json.RawMessage(`"https://other.test"`))) == nil {
+				t.Fatal("account navigation accepted an undeclared target")
+			}
+			if err := run("openProviderHomepage", args); err != nil {
+				t.Fatal(err)
+			}
+			if err := run("openProvider", args); err != nil {
+				t.Fatal(err)
+			}
+		})
 	}, 640, 480)
 	defer window.Close()
 	window.Frame()

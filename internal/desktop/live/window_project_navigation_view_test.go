@@ -13,7 +13,7 @@ func windowFixtureBranch() (func(bool), func(func(bool))) {
 func fixtureSidebar(c *ui.Context, background bool, draw func()) {
 	column := ui.Column().Style(style.Size(style.Fill))
 	if background {
-		column.Style(style.Background(theme.Of(c).Sidebar))
+		column.Style(style.Background(func() style.Color { return theme.Of(c).Sidebar }))
 	}
 	column.Children(draw)
 }

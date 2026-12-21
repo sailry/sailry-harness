@@ -66,7 +66,7 @@ func TestPluginConversationReferenceNeedsMarket(t *testing.T) {
 		Target: protocol.ConversationReferenceTarget{Kind: "plugin", Data: "fixture"},
 	})
 	tester := uitest.New(func(c *ui.Context) {
-		applyOverviewCallbacks(r, c)
+		c.Post(func() { applyOverviewCallbacks(r, c) })
 	}, 320, 240, 1, "", ui.TesterOptions{})
 	defer tester.Close()
 	tester.Frame()
