@@ -13,19 +13,22 @@ import (
 func workspaceFilesWindow(t *testing.T, root *Runtime, project *workspaceProject, before func(*ui.Context)) *ui.Tester {
 	return mountFixtureWindow(t, func(c *ui.Context) {
 		theme.Apply(c, "", theme.Light)
-		current := ui.NewSignal(project.panel.Files.File())
 		sync := func() {
 			drainRuntimeQueue(root, c)
 			project.resourceFrame()
 			root.App.Panel.Sync(project.panel)
-			current.Set(project.panel.Files.File())
-			project.panel.Refresh()
 		}
 		if before != nil {
 			before(c)
 		}
 		sync()
-		ui.OnFrame(func(ui.Frame) bool { sync(); return true })
+		current := ui.NewSignal(project.panel.Files.File())
+		ui.OnFrame(func(ui.Frame) bool {
+			sync()
+			current.Set(project.panel.Files.File())
+			project.panel.Refresh()
+			return true
+		})
 		ui.Row().Style(style.Size(style.Fill)).Children(func() {
 			ui.Column().Key("document").Style(style.Grow(1), style.MinWidth(0)).Children(func() {
 				project.panel.ActionDialog(c)

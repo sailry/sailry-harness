@@ -405,7 +405,14 @@ func (pr *Project) fileEditor(c *ui.Context, path string, own, stacked bool) {
 			return
 		}
 		if path != "" {
-			pr.readFile(path)
+			// Reopening cached content can synchronously publish editor state.
+			mounted := true
+			ui.OnCleanup(func() { mounted = false })
+			c.Post(func() {
+				if mounted {
+					pr.readFile(path)
+				}
+			})
 		}
 		if stacked && pr.Actions != nil {
 			pr.renderFileEditor(c, path, own, true, nil, nil)
