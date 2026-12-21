@@ -44,6 +44,7 @@ func TestActivityRefreshKeepsRunningTriggers(t *testing.T) {
 			name := publish(1, "First detail")
 			tt := trayOf(state, &owner{}, "en", func() *composer.Context { return ctx })
 			defer tt.Close()
+			defer uitest.CheckSignals(t, tt)
 			settle(tt)
 			trigger, ok := tt.AccessByRole(ui.RoleButton, name)
 			if !ok {

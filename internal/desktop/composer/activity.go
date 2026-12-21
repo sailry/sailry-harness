@@ -383,10 +383,12 @@ func (s *State) commandActivity(c *ui.Context, ctx *Context, actions Actions) {
 		}
 		return &a
 	})
-	ui.DynamicOn(func() workChip {
+	visibleChip := ui.NewMemo(func() workChip {
 		a := current.Get()
 		return workChip{len(a.running), a.connected}
-	}, func(chip workChip) {
+	})
+	ui.Dynamic(func() {
+		chip := visibleChip.Get()
 		if chip.count == 0 {
 			s.act.commands = false
 			return
@@ -581,7 +583,7 @@ func (s *State) commandRow(c *ui.Context, cmd Command, connected bool, actions A
 // subagents is the running subagents' capsule and its picker, a row each
 // opening its session.
 func (s *State) subagents(c *ui.Context, ctx *Context, actions Actions) {
-	ui.DynamicOn(func() workChip {
+	visibleChip := ui.NewMemo(func() workChip {
 		s.observe(ActivityPart)
 		if ctx.Readonly {
 			return workChip{}
@@ -592,7 +594,9 @@ func (s *State) subagents(c *ui.Context, ctx *Context, actions Actions) {
 			running = running || !child.Unsynced && child.Status.Active()
 		}
 		return workChip{len(a.Children), a.Connected && !a.Unsynced && running}
-	}, func(chip workChip) {
+	})
+	ui.Dynamic(func() {
+		chip := visibleChip.Get()
 		if chip.count == 0 {
 			s.act.children = false
 			return
