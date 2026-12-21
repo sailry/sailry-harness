@@ -302,9 +302,20 @@ func (state *pluginNativeState) dismissToast(_ context.Context, arguments []json
 		return nil, err
 	}
 	state.mu.Lock()
-	delete(state.toasts, id)
+	sequence, exists := state.toasts[id]
 	state.mu.Unlock()
-	return state.effect(func(view *ui.Context) { view.CloseToast(state.toastID(id)) })
+	// Until the UI closes this notice, unmount must still be able to find it.
+	return state.effect(func(view *ui.Context) {
+		state.mu.Lock()
+		current := exists && state.toasts[id] == sequence
+		if current {
+			delete(state.toasts, id)
+		}
+		state.mu.Unlock()
+		if current {
+			view.CloseToast(state.toastID(id))
+		}
+	})
 }
 
 func (state *pluginNativeState) toastID(id string) string {
