@@ -55,6 +55,7 @@ type attachmentDescriptor struct {
 	artifact         *protocol.ArtifactSummary
 }
 type attachmentImageState struct {
+	layout  map[string]*ui.Signal[uint64]
 	ctx     context.Context
 	cancel  context.CancelFunc
 	images  map[string]*attachmentThumbnail

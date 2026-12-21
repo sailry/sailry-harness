@@ -79,7 +79,7 @@ func (r *Runtime) chatEmbed(cv *viewmodel.Conversation, sourceTurn, dest, label 
 			}
 			if r.attachmentConversationVisible(session) {
 				cache := r.attachmentImages(session)
-				if cache.missing[key] || cache.failed[key] {
+				if cache.imageUnavailable(key, true) {
 					// A remote picture that cannot load degrades to a clickable link.
 					return conversation.Embed{}, true
 				}
@@ -124,7 +124,7 @@ func (r *Runtime) chatEmbed(cv *viewmodel.Conversation, sourceTurn, dest, label 
 		key := attachmentKey(session, id)
 		r.resolveAttachmentImage(cache, key, thumbnailFacts)
 		// A picture that cannot show falls back to its file's card.
-		if !cache.missing[key] {
+		if !cache.imageUnavailable(key, false) {
 			picture := conversation.Image{ID: id, Name: path.Base(target.path)}
 			return conversation.Embed{Image: &picture}, true
 		}

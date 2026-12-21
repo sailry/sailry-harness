@@ -23,7 +23,7 @@ const (
 
 // replyMarkdownStream mounts a single view. Only the parser's changing blocks
 // update while the reply grows; actions keep the mounted turn and slot.
-func (s *State) replyMarkdownStream(c *ui.Context, row ui.Element, turn string, text func() string, streaming func() bool, policy func() replyEmbeds) ui.Element {
+func (s *State) replyMarkdownStream(c *ui.Context, row ui.Element, turn string, text func() string, streaming func() bool, policy func() replyEmbeds, preview ...*streamPreview) ui.Element {
 	binding := &replyMarkup{}
 	binding.open = binding.openLink
 	listKey := s.renderSlot
@@ -32,6 +32,9 @@ func (s *State) replyMarkdownStream(c *ui.Context, row ui.Element, turn string, 
 	}
 	binding.list, binding.turn = s.lists[listKey], turn
 	bindReplyOptions(&binding.options, &s.md)
+	if len(preview) != 0 && preview[0] != nil {
+		binding.options.RevealedPrefix = &preview[0].revealed
+	}
 	binding.options.OnLink = binding.open
 	// Bind custom code renderers once, including a fence that starts after mount.
 	binding.bindCodeBlocks(s)

@@ -2,6 +2,7 @@ package conversation
 
 import (
 	"maps"
+	"reflect"
 	"slices"
 	"strings"
 	"time"
@@ -11,25 +12,38 @@ import (
 // mutable host slices. Limit the work even for exceptionally large replies.
 const maxProjectedItems = 256
 
+// A nonzero revision is an explicit host guarantee for dependencies not
+// carried by a Turn: resource resolution, link decoration, and retained
+// callbacks. It must change if those bindings change, but not on a delta
+// in another turn. Without it, preserve the narrower generation-only path.
+type transcriptResources interface {
+	TranscriptResourceRevision() uint64
+}
+
 type textProjection struct {
-	presentation textPresentation
-	blocks       []projectedBlock
-	changes      *Changes
+	presentation  textPresentation
+	usesResources bool
+	blocks        []projectedBlock
+	changes       *Changes
+	input         projectedAttachments
+	citations     []Citation
 }
 
 type projectedBlock struct {
 	kind                      BlockKind
 	text, source, label, role string
+	attachments               *projectedAttachments
 }
 
 type textPresentation struct {
-	generation, invalidation, catalog                      uint64
+	generation, invalidation, catalog, resources           uint64
+	target                                                 Actions
 	speakers                                               SpeakerMode
-	user                                                   string
+	user, anchor                                           string
 	sent, finished                                         time.Time
 	elapsed                                                time.Duration
 	controls                                               Controls
-	reading, compact, last, notice                         bool
+	reading, compact, last, notice, userExpanded           bool
 	older                                                  int
 	loadingOlder, failed, readonly, hideMenus, hideChanges bool
 	connection                                             Connection
@@ -44,7 +58,7 @@ func (m *sessionMount) completedText(i int, prev *textProjection) *textProjectio
 	r := &t.Reply
 	if r.Status != Completed || r.Phase != PhaseNone || r.Waiting != 0 || r.LoginRecovery || r.PhaseElapsed != 0 ||
 		t.InputOnly || t.Arriving || t.Delivery != NoDelivery || t.Editing != nil || t.Compaction != nil || t.Marker != nil || t.ExternalSender != nil || t.Origin != nil ||
-		len(t.Segments)+len(t.Images)+len(t.Files)+len(r.Citations) != 0 || len(r.Blocks) == 0 || len(r.Blocks) > maxProjectedItems ||
+		len(t.Segments) != 0 || len(r.Blocks) == 0 || len(r.Blocks) > maxProjectedItems || len(r.Citations) > maxProjectedItems ||
 		t.User != "" && len(m.state.turnReferences(m.id, s, t.ID)) != 0 || m.state.work["work-"+t.ID] {
 		return nil
 	}
@@ -82,9 +96,34 @@ func (m *sessionMount) completedText(i int, prev *textProjection) *textProjectio
 		reading: reading, compact: m.state.CompactDisplay, last: i == len(m.turns)-1,
 		older: s.Older, loadingOlder: s.LoadingOlder, failed: s.OlderFailed, readonly: s.ReadOnly, connection: s.Connection,
 		hideMenus: s.HideTurnMenus, hideChanges: s.HideTurnChanges,
+		anchor: m.state.anchorsMD[m.id], userExpanded: m.state.opened("user-more-" + t.ID),
 	}
-	if prev != nil && prev.presentation == presentation && prev.sameBlocks(r.Blocks) && prev.sameChanges(ch) {
-		return prev
+	if host, ok := m.actions.(transcriptResources); ok && !docked {
+		presentation.resources = host.TranscriptResourceRevision()
+		if presentation.resources != 0 {
+			if !reflect.ValueOf(m.actions).Comparable() {
+				return nil
+			}
+			// A notification can be unrelated to this row and a feed
+			// generation can advance on a streaming sibling. Match the
+			// actual action target and the row's value snapshot instead.
+			presentation.target = m.actions
+			presentation.generation, presentation.invalidation = 0, 0
+		}
+	}
+	resources := presentation.resources != 0
+	if !resources && (len(t.Images) != 0 || len(t.Files) != 0 || len(r.Citations) != 0) {
+		return nil
+	}
+	if prev != nil {
+		comparison := presentation
+		if !prev.usesResources {
+			comparison.resources = 0
+		}
+		if prev.presentation == comparison && prev.sameBlocks(r.Blocks) && prev.sameChanges(ch) &&
+			slices.Equal(prev.citations, r.Citations) && prev.input.matches(t.Images, t.Files) {
+			return prev
+		}
 	}
 	// Classify Markdown only on a miss. In ordinary sessions link decorations
 	// and embeds may change independently of the feed, as can mixed avatars.
@@ -93,20 +132,54 @@ func (m *sessionMount) completedText(i int, prev *textProjection) *textProjectio
 			return nil
 		}
 	}
+	items := len(t.Images) + len(t.Files)
+	usesResources := items != 0 || len(r.Citations) != 0
 	for i := range r.Blocks {
 		b := &r.Blocks[i]
 		if !projectableBlock(b) {
 			return nil
 		}
-		if b.Kind == TextBlock {
+		switch b.Kind {
+		case ImagesBlock, FilesBlock:
+			usesResources = true
+			items += len(b.Images) + len(b.Files)
+			if !resources {
+				return nil
+			}
+		case TextBlock:
+			// Fences can install arbitrary host-provided renderers.
+			if resources {
+				usesResources = usesResources || strings.ContainsAny(b.Text, "[<") || strings.Contains(b.Text, "://")
+				if strings.Contains(b.Text, "```") || strings.Contains(b.Text, "~~~") {
+					return nil
+				}
+				continue
+			}
 			if !docked && (strings.Contains(b.Text, "[") || strings.Contains(b.Text, "://")) || !inlineReply(b.Text) {
 				return nil
 			}
 		}
 	}
-	next := &textProjection{presentation: presentation, blocks: make([]projectedBlock, len(r.Blocks))}
+	if items > maxProjectedItems {
+		return nil
+	}
+	if !usesResources {
+		presentation.resources = 0
+	}
+	next := &textProjection{presentation: presentation, usesResources: usesResources, blocks: make([]projectedBlock, len(r.Blocks)), citations: slices.Clone(r.Citations)}
+	if !next.input.capture(t.Images, t.Files) {
+		return nil
+	}
 	for i := range r.Blocks {
-		next.blocks[i] = projectBlock(&r.Blocks[i])
+		b := &r.Blocks[i]
+		next.blocks[i] = projectBlock(b)
+		if b.Kind == ImagesBlock || b.Kind == FilesBlock {
+			group := &projectedAttachments{}
+			if !group.capture(b.Images, b.Files) {
+				return nil
+			}
+			next.blocks[i].attachments = group
+		}
 	}
 	if ch != nil {
 		// The disclosure builds its extra rows lazily. Give it the same stable
@@ -128,7 +201,7 @@ func (p *textProjection) sameChanges(ch *Changes) bool {
 // delivery without walking tool payloads. Opening work always reprojects.
 func projectableBlock(b *Block) bool {
 	switch b.Kind {
-	case TextBlock, ReasoningBlock, ProgressBlock, ChildrenBlock, CompactionBlock, RetryBlock, SearchBlock:
+	case TextBlock, ImagesBlock, FilesBlock, ReasoningBlock, ProgressBlock, ChildrenBlock, CompactionBlock, RetryBlock, SearchBlock:
 		return true
 	case ToolsBlock:
 		return len(b.Calls) != 0 && !b.Calls[len(b.Calls)-1].Terminal
@@ -145,7 +218,15 @@ func (p *textProjection) sameBlocks(blocks []Block) bool {
 		return false
 	}
 	for i := range blocks {
-		if !projectableBlock(&blocks[i]) || p.blocks[i] != projectBlock(&blocks[i]) {
+		b := &blocks[i]
+		old := p.blocks[i]
+		if group := old.attachments; group != nil {
+			if !group.matches(b.Images, b.Files) {
+				return false
+			}
+			old.attachments = nil
+		}
+		if !projectableBlock(b) || old != projectBlock(b) {
 			return false
 		}
 	}

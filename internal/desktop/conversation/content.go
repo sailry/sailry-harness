@@ -162,19 +162,49 @@ func (s *State) imageList(c *ui.Context, key string, list []Image, end, generate
 			resolve = l.frame.session.ResolveImage
 		}
 	}
+	// Only a missing picture changes the group. Bind dimensions on the tile
+	// itself so receiving pixels never recreates its InView subscription.
 	shown := make([]Image, 0, len(list))
+	var facts []*ui.Memo[Image]
 	missing := 0
-	for _, im := range list {
+	for _, original := range list {
+		im := original
+		var current *ui.Memo[Image]
 		if resolve != nil {
-			im.thumbnailFactsOnly = true
-			im = resolve(session, im)
-			im.thumbnailFactsOnly = false
-		}
-		if im.Missing && im.Source == nil {
+			current = ui.NewMemoFunc(func() Image {
+				im := original
+				im.thumbnailFactsOnly = true
+				im = resolve(session, im)
+				im.thumbnailFactsOnly = false
+				return im
+			}, nil)
+			gone := ui.NewMemo(func() bool { v := current.Get(); return v.Missing && v.Source == nil })
+			if gone.Get() {
+				missing++
+				continue
+			}
+			im = current.Peek()
+		} else if im.Missing && im.Source == nil {
 			missing++
 			continue
 		}
 		shown = append(shown, im)
+		facts = append(facts, current)
+	}
+	picture := func(i int) Image {
+		if facts[i] != nil {
+			return facts[i].Get()
+		}
+		return shown[i]
+	}
+	viewer := s.viewOf(slot)
+	open := func(i int) {
+		for j, v := range facts {
+			if v != nil {
+				shown[j] = v.Peek()
+			}
+		}
+		viewer.Show(shown, i)
 	}
 	propsFor := func(im Image) kit.ImageProps {
 		props := kit.ImageProps{Alt: im.Name, QuietLoading: end, MediaLoading: !end}
@@ -191,34 +221,38 @@ func (s *State) imageList(c *ui.Context, key string, list []Image, end, generate
 		return props
 	}
 	if generated && len(shown) > 1 {
-		viewer := s.viewOf(slot)
 		kit.GeneratedMediaRow(c, "image", len(shown), func(c *ui.Context, i int) {
 			im := shown[i]
 			props := propsFor(im)
 			props.Fill = true
-			props.OnOpen = func() { viewer.Show(shown, i) }
-			w, h := thumbnailSize(im, false)
-			kit.Image(c, im.Source, props).Style(style.Width(style.Fill), style.MaxWidth(style.Fill), style.AspectRatio(w/h))
+			props.OnOpen = func() { open(i) }
+			kit.Image(c, im.Source, props).Style(style.Width(style.Fill), style.MaxWidth(style.Fill), style.Dynamic(func() style.Attr {
+				w, h := thumbnailSize(picture(i), false)
+				return style.AspectRatio(w / h)
+			}))
 		})
 	} else {
 		row := ui.Row().Key(key).Style(style.Wrap(true), style.Gap(8))
 		if end {
 			row.Style(style.Justify(style.End))
 		}
-		if len(shown) > 0 {
-			kit.ImageGroup(c, row, s.viewOf(slot), shown, func(_ int, im Image) (ui.ImageSource, kit.ImageProps) {
+		row.Children(func() {
+			for i, im := range shown {
 				props := propsFor(im)
-				switch len(shown) {
-				case 1:
-					w, h := thumbnailSize(im, end)
-					k := min(1, thumbMax/max(w, h))
-					props.Width, props.Height = w*k, h*k
-				default:
+				props.OnOpen = func() { open(i) }
+				if len(shown) > 1 {
 					props.Size = replyTileSize(len(shown))
+					kit.Image(c, im.Source, props).Key(i)
+					continue
 				}
-				return im.Source, props
-			})
-		}
+				props.Fill = true
+				kit.Image(c, im.Source, props).Key(i).Style(style.Dynamic(func() style.Attr {
+					w, h := thumbnailSize(picture(i), end)
+					k := min(1, thumbMax/max(w, h))
+					return style.Of(style.Width(w*k), style.Height(h*k))
+				}))
+			}
+		})
 	}
 	for i := range missing {
 		ui.Text(i18n.T(c, "chat_image_missing")).Key(struct {

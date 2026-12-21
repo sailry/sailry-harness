@@ -2,7 +2,10 @@ package shell
 
 import (
 	"fmt"
+	"slices"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/composer"
@@ -12,9 +15,18 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
 )
 
-// Use completed conversations and count actual projections, without a feed,
-// preview timers or a backend that might deliver unrelated window changes.
-func splitInteractionFixture(t *testing.T) (*App, *ui.Tester, map[string]int) {
+// Each mounted conversation keeps a controller across feed deliveries. Text
+// advances its generation without invalidating the resource catalog.
+type splitFeedActions struct {
+	*actions
+	generation  uint64
+	projections int
+}
+
+func (f *splitFeedActions) TranscriptGeneration() uint64       { return f.generation }
+func (f *splitFeedActions) TranscriptResourceRevision() uint64 { return 1 }
+
+func splitInteractionFixture(t *testing.T) (*App, *ui.Tester, map[string]*splitFeedActions) {
 	t.Helper()
 	a, tt := conversationLayoutFixture(t, 1800)
 	left := a.Data.Find(a.Sidebar.Selected)
@@ -29,10 +41,16 @@ func splitInteractionFixture(t *testing.T) (*App, *ui.Tester, map[string]int) {
 		}
 	}
 	a.Data.Unassigned = append(a.Data.Unassigned, right)
-	projects := make(map[string]int)
+	feeds := make(map[string]*splitFeedActions)
 	a.Hooks.Conversation = func(c *ui.Context, cv *viewmodel.Conversation, comp *composer.State) (*composer.Context, ConversationActions) {
-		projects[cv.ID]++
-		return &composer.Context{}, &actions{a: a, c: c, cv: cv, comp: comp}
+		feed := feeds[cv.ID]
+		if feed == nil {
+			feed = &splitFeedActions{actions: &actions{a: a, c: c, cv: cv, comp: comp}, generation: 1}
+			feeds[cv.ID] = feed
+		}
+		feed.projections++
+		a.TrackSession(cv.Node, cv.ID, cv)
+		return &composer.Context{}, feed
 	}
 	if !a.panes.Drop(session(left.ID), session(right.ID), panes.Right) {
 		t.Fatal("could not split the conversations")
@@ -40,14 +58,14 @@ func splitInteractionFixture(t *testing.T) (*App, *ui.Tester, map[string]int) {
 	a.focusPane(session(left.ID))
 	a.Notify()
 	settle(tt)
-	if projects[left.ID] == 0 || projects[right.ID] == 0 {
-		t.Fatalf("missing conversation projections: %v", projects)
+	if feeds[left.ID] == nil || feeds[right.ID] == nil {
+		t.Fatalf("missing conversation projections: %v", feeds)
 	}
-	return a, tt, projects
+	return a, tt, feeds
 }
 
 func TestSplitResizeCommitsOnce(t *testing.T) {
-	a, tt, projects := splitInteractionFixture(t)
+	a, tt, feeds := splitInteractionFixture(t)
 	a.PanelOpen, a.PanelWidth = true, 400
 	a.Notify()
 	settle(tt)
@@ -71,7 +89,7 @@ func TestSplitResizeCommitsOnce(t *testing.T) {
 		tt.MoveTo(start)
 		tt.PressButton(start, 0, 1)
 		tt.Frame()
-		before, idle := a.requests.Peek(), projects["other"]
+		before, idle := a.requests.Peek(), feeds["other"].projections
 		at := start
 		for range 3 {
 			at.X += 8
@@ -80,7 +98,7 @@ func TestSplitResizeCommitsOnce(t *testing.T) {
 			if got := center().X; !layoutNear(got, at.X) {
 				t.Fatalf("splitter %q lagged during the drag: got %v, want %v", label, got, at.X)
 			}
-			if a.requests.Peek() != before || projects["other"] != idle {
+			if a.requests.Peek() != before || feeds["other"].projections != idle {
 				t.Fatalf("splitter %q woke the window or idle pane before release", label)
 			}
 		}
@@ -98,7 +116,7 @@ func TestSplitResizeCommitsOnce(t *testing.T) {
 }
 
 func TestSplitLocalInputAndScroll(t *testing.T) {
-	a, tt, projects := splitInteractionFixture(t)
+	a, tt, feeds := splitInteractionFixture(t)
 	left := a.Sidebar.Selected
 	other := a.Messages.List("other")
 	right := a.panes.handle(session("other")).Bounds()
@@ -122,11 +140,11 @@ func TestSplitLocalInputAndScroll(t *testing.T) {
 	tt.ClickAt(input.Center())
 	settle(tt)
 	first, last := other.Visible()
-	before, idle := a.requests.Peek(), projects["other"]
+	before, idle := a.requests.Peek(), feeds["other"].projections
 	checkIdle := func(action string) {
 		t.Helper()
-		if a.requests.Peek() != before || projects["other"] != idle {
-			t.Fatalf("%s sent %d window updates and %d idle projections", action, a.requests.Peek()-before, projects["other"]-idle)
+		if a.requests.Peek() != before || feeds["other"].projections != idle {
+			t.Fatalf("%s sent %d window updates and %d idle projections", action, a.requests.Peek()-before, feeds["other"].projections-idle)
 		}
 	}
 	for _, point := range []ui.Point{log.Center(), right.Center(), {X: RailWidth + 50, Y: 230}, input.Center()} {
@@ -152,4 +170,120 @@ func TestSplitLocalInputAndScroll(t *testing.T) {
 		t.Fatalf("idle pane moved from %d..%d to %d..%d", first, last, lo, hi)
 	}
 	checkIdle("scrolling")
+}
+
+func TestSplitStreamKeepsSiblingState(t *testing.T) {
+	for _, state := range []string{"Selection", "Loading"} {
+		t.Run(state, func(t *testing.T) {
+			a, tt, feeds := splitInteractionFixture(t)
+			left, right := a.Data.Find(a.Sidebar.Selected), a.Data.Find("other")
+			const selected = "Keep this selection"
+			loader := i18n.In("en", "chat_history_loading")
+			right.Turns = []conversation.Turn{{ID: "selected", User: selected, Reply: conversation.Reply{
+				Status: conversation.Completed, Blocks: []conversation.Block{{Kind: conversation.TextBlock, Text: "Understood"}},
+			}}}
+			right.Session.Loading = state == "Loading"
+			feeds[right.ID].generation++
+			a.NotifySession(right.ID)
+
+			// Deliver new snapshots through the shell watch, not directly to the list.
+			previous := left.Status
+			left.Status = viewmodel.Running
+			left.Turns = append(slices.Clone(left.Turns), conversation.Turn{ID: "stream", User: "Start streaming"})
+			deliver := func(text string, done bool) {
+				t.Helper()
+				turns := slices.Clone(left.Turns)
+				reply := conversation.Reply{Status: conversation.Running, Phase: conversation.Generating,
+					Blocks: []conversation.Block{{Kind: conversation.TextBlock, Text: text}}}
+				if done {
+					left.Status = previous
+					reply.Status, reply.Phase = conversation.Completed, conversation.PhaseNone
+				}
+				turns[len(turns)-1].Reply = reply
+				left.Turns = turns
+				feeds[left.ID].generation++
+				a.NotifySession(left.ID)
+				tt.Frame()
+				if !tt.HasText("Start streaming") {
+					t.Fatalf("missing active row: %q", tt.Texts())
+				}
+			}
+			deliver("Streaming", false)
+			settle(tt)
+			rightPane := *a.panes.handle(session(right.ID))
+			if !right.Session.Loading {
+				r, ok := tt.Find(selected)
+				if !ok || r.W == 0 || r.X < rightPane.Bounds().X {
+					t.Fatalf("missing text in the right pane: %v", r)
+				}
+				end := ui.Point{X: r.X + r.W - 1, Y: r.Center().Y}
+				tt.Press(ui.Point{X: r.X + 1, Y: r.Center().Y}, 0)
+				tt.MoveTo(r.Center())
+				tt.MoveTo(end)
+				tt.Frame()
+				tt.Release(end)
+				tt.Frame()
+				tt.Frame()
+			}
+			checkSibling := func() {
+				t.Helper()
+				if !rightPane.Valid() || *a.panes.handle(session(right.ID)) != rightPane {
+					t.Fatal("stream remounted the right pane")
+				}
+				if state == "Loading" {
+					if !tt.HasText(loader) || tt.HasText(selected) {
+						t.Fatal("sibling loader disappeared or exposed stale history")
+					}
+					return
+				}
+				quote, ok := tt.AccessByRole(ui.RoleButton, i18n.In("en", "message_quote"))
+				if !ok || quote.Bounds.X < rightPane.Bounds().X || tt.HasText(loader) {
+					t.Fatal("the right pane lost its selection or flashed a loader")
+				}
+			}
+			checkSibling()
+			before, idle := a.requests.Peek(), feeds[right.ID].projections
+			const final = "Streaming one two three done"
+			for _, text := range []string{"Streaming one", "Streaming one two", "Streaming one two three", final} {
+				deliver(text, text == final)
+				// Check the first frame too: a remounted loader may return after its delay.
+				checkSibling()
+				tt.Advance(150 * time.Millisecond)
+				checkSibling()
+				tt.Advance(time.Second)
+				if !tt.HasText(text) {
+					t.Fatalf("missing streamed reply %q: %q", text, tt.Texts())
+				}
+			}
+			if a.requests.Peek() != before || feeds[right.ID].projections != idle {
+				t.Fatal("stream woke the whole window or projected its sibling")
+			}
+			if state == "Loading" {
+				right.Session.Loading = false
+				feeds[right.ID].generation++
+				a.NotifySession(right.ID)
+				settle(tt)
+				if tt.HasText(loader) || !tt.HasText(selected) {
+					t.Fatal("right pane did not reveal history on its own delivery")
+				}
+				return
+			}
+			quote, _ := tt.AccessByRole(ui.RoleButton, i18n.In("en", "message_quote"))
+			var copied bool
+			for _, b := range tt.AccessAll() {
+				if b.Role == ui.RoleButton && b.Name == i18n.In("en", "message_copy") && layoutNear(b.Bounds.Center().Y, quote.Bounds.Center().Y) && b.Bounds.X >= rightPane.Bounds().X {
+					tt.ClickAt(b.Bounds.Center())
+					copied = true
+					break
+				}
+			}
+			if !copied {
+				t.Fatal("missing copy in right selection toolbar")
+			}
+			tt.Frame()
+			if got := tt.Clipboard(); !strings.Contains(got, "this") || !strings.Contains(selected, got) {
+				t.Fatalf("sibling selection copied %q", got)
+			}
+		})
+	}
 }

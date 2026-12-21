@@ -127,6 +127,61 @@ func (x *conversationActions) TranscriptGeneration() uint64 {
 	return p.generation
 }
 
+// The feed's page outlives individual draft publications. Only page changes
+// can reorder the turns; image layout and link bindings may change separately.
+func (x *conversationActions) transcriptFeed() *conversationFeed {
+	if x.TranscriptGeneration() == 0 {
+		return nil
+	}
+	id, err := protocol.ParseSessionID(x.cv.ID)
+	if err != nil {
+		return nil
+	}
+	return x.r.conversationFeeds[id]
+}
+
+func (x *conversationActions) TranscriptPageRevision() uint64 {
+	if feed := x.transcriptFeed(); feed != nil {
+		return feed.pageRevision
+	}
+	return 0
+}
+
+func (x *conversationActions) TranscriptResourceRevision() uint64 {
+	feed := x.transcriptFeed()
+	if feed == nil || feed.bound == nil {
+		return 0
+	}
+	// A Node revision can be a read marker in another session. Only the
+	// session worktree and paths used by these runs affect file embeds.
+	catalog := x.r.controller.Revision()
+	if feed.catalog != catalog || feed.roots == nil {
+		current, ok := x.r.session(x.cv.ID)
+		if feed.roots == nil {
+			feed.roots = make(map[protocol.WorktreeID]string)
+			for _, run := range feed.boundPage.Runs {
+				feed.roots[run.Worktree] = ""
+			}
+		}
+		changed := current.Worktree != feed.worktree || ok != feed.hasSession
+		paths := make(map[protocol.WorktreeID]string, len(feed.roots))
+		for _, tree := range x.r.snapshot().Worktrees {
+			if _, used := feed.roots[tree.ID]; used {
+				paths[tree.ID] = tree.Path
+			}
+		}
+		for id, old := range feed.roots {
+			changed = changed || old != paths[id]
+			feed.roots[id] = paths[id]
+		}
+		feed.catalog, feed.worktree, feed.hasSession = catalog, current.Worktree, ok
+		if changed {
+			feed.resourceRevision++
+		}
+	}
+	return feed.resourceRevision
+}
+
 // DockedTextGeneration also tracks the host catalog used for speaker avatars
 // and inline links. Drafts and provisional projections have no stable feed.
 func (x *conversationActions) DockedTextGeneration() (uint64, uint64) {

@@ -55,24 +55,31 @@ type sessionMount struct {
 // replacing an immutable projection or mutating the source block in place
 // must not discard selection, open tools or the Markdown parser on append.
 type mountedStream struct {
-	bound bool
-	row   int
-	shape streamShape
-	text  *ui.Signal[string]
+	bound        bool
+	row          int
+	revision     uint64
+	shape        streamShape
+	text         *ui.Signal[string]
+	elapsed      *ui.Signal[string]
+	phaseElapsed *ui.Signal[time.Duration]
+	input        projectedAttachments
+	prefix       []Block
 }
 
 // Keep the shape by value: the host may reuse the very same pointers and
 // backing arrays for a new projection. A simultaneous status, timer or
 // paging change must not disappear behind a text-only update.
 type streamShape struct {
-	prefix                                         uint64
+	hideMenus, hideChanges, workClosed             bool
 	id, user, source, speaker, role                string
 	blocks, waiting, older                         int
 	phase                                          Phase
 	status                                         RunStatus
-	elapsed, phaseElapsed                          time.Duration
+	sent                                           time.Time
+	resource, generation                           uint64
+	compact, notice, userExpanded                  bool
+	anchor                                         string
 	controls                                       Controls
-	changes                                        *Changes
 	connection                                     Connection
 	loading, loadingOlder, failed, readonly, login bool
 }
@@ -83,15 +90,38 @@ func (m *sessionMount) streamTail() (streamShape, string) {
 	}
 	t := &m.turns[len(m.turns)-1]
 	r := &t.Reply
-	if !r.Status.Active() || len(r.Blocks) == 0 || len(r.Citations) > 0 || len(t.Segments) > 0 || t.Editing != nil || t.InputOnly {
+	if !r.Status.Active() || len(r.Citations) > 0 || len(t.Segments) > 0 || t.Editing != nil || t.InputOnly || t.Arriving || t.Marker != nil || t.Compaction != nil || t.ExternalSender != nil || t.Origin != nil || t.Delivery != NoDelivery {
 		return streamShape{}, ""
 	}
-	b := &r.Blocks[len(r.Blocks)-1]
-	if b.Kind != TextBlock || b.Text == "" {
+	var b Block
+	prefix := r.Blocks
+	if n := len(prefix); n != 0 && prefix[n-1].Kind == TextBlock && prefix[n-1].Text != "" {
+		b, prefix = prefix[n-1], prefix[:n-1]
+	}
+	open, chosen := m.state.work["work-"+t.ID]
+	shape := streamShape{id: t.ID, user: t.User, sent: t.Sent, controls: t.Controls,
+		source: b.SourceTurn, speaker: b.Label, role: b.SpeakerRole, blocks: len(r.Blocks), waiting: r.Waiting,
+		phase: r.Phase, status: r.Status,
+		login: r.LoginRecovery, notice: r.Notice, workClosed: chosen && !open,
+		compact: m.state.CompactDisplay, anchor: m.state.anchorsMD[m.id], userExpanded: m.state.opened("user-more-" + t.ID)}
+	if host, ok := m.actions.(transcriptResources); ok && (len(prefix)+len(t.Images)+len(t.Files) != 0 || strings.ContainsAny(b.Text, "[<") || strings.Contains(b.Text, "://")) {
+		shape.resource = host.TranscriptResourceRevision()
+	}
+	if feed, ok := m.actions.(interface{ TranscriptGeneration() uint64 }); ok {
+		shape.generation = feed.TranscriptGeneration()
+	}
+	// Without a feed, only retain a bound text stream across appends.
+	if b.Text == "" && shape.generation == 0 {
 		return streamShape{}, ""
 	}
-	shape := streamShape{prefix: blocksSignature(r.Blocks[:len(r.Blocks)-1]), id: t.ID, user: t.User, controls: t.Controls, source: b.SourceTurn, speaker: b.Label, role: b.SpeakerRole, blocks: len(r.Blocks), waiting: r.Waiting, phase: r.Phase, status: r.Status, elapsed: r.Elapsed, phaseElapsed: r.PhaseElapsed, changes: r.Changes, login: r.LoginRecovery}
+	if len(t.Images)+len(t.Files) > maxProjectedItems || len(m.state.turnReferences(m.id, m.session, t.ID)) != 0 {
+		return streamShape{}, ""
+	}
 	if s := m.session; s != nil {
+		if s.Diagnostic != nil || s.RenderTurnResult != nil && shape.generation != 0 || s.ReplyFooter != nil || s.DefaultSpeakerAvatar != nil || s.DefaultSpeaker != "" || s.Speakers != SpeakersOff {
+			return streamShape{}, ""
+		}
+		shape.hideMenus, shape.hideChanges = s.HideTurnMenus, s.HideTurnChanges
 		shape.older, shape.connection = s.Older, s.Connection
 		shape.loading, shape.loadingOlder, shape.failed, shape.readonly = s.Loading, s.LoadingOlder, s.OlderFailed, s.ReadOnly
 	}
@@ -105,17 +135,44 @@ func (m *sessionMount) appendText() bool {
 	}
 	shape, next := m.streamTail()
 	previous := v.text.Peek()
-	if shape != v.shape || len(next) <= len(previous) || !strings.HasPrefix(next, previous) {
+	if shape.id == "" || !strings.HasPrefix(next, previous) || !v.input.matches(m.turns[v.row].Images, m.turns[v.row].Files) {
 		return false
 	}
+	appendOnly := len(next) > len(previous) && previous != "" && v.bound
+	if !appendOnly && (shape.generation == 0 || next != previous || !v.bound && next != "") {
+		return false
+	}
+	if (shape.generation == 0) != (v.shape.generation == 0) {
+		return false
+	}
+	prior := v.shape
+	prior.generation = shape.generation
+	// The first inline link can appear mid-append. The existing text has
+	// no resource bindings to invalidate; Markdown resolves the new suffix.
+	if prior.resource == 0 && appendOnly && v.shape.blocks == 1 && len(v.input.images)+len(v.input.files) == 0 && !strings.ContainsAny(previous, "[<") && !strings.Contains(previous, "://") {
+		prior.resource = shape.resource
+	}
+	if prior != shape || !v.matchesPrefix(m.turns[v.row].Reply.Blocks) {
+		return false
+	}
+	v.shape = shape
+	r := &m.turns[v.row].Reply
+	v.elapsed.Set(displayElapsed(r.Elapsed))
+	v.phaseElapsed.Set(r.PhaseElapsed.Truncate(time.Second))
 	v.text.Set(next)
 	return true
 }
 
 func (m *sessionMount) notify() {
 	if !m.appendText() {
-		m.revision.Set(m.revision.Peek() + 1)
+		m.stream = nil
+	} else if m.stream.shape.generation == 0 {
+		// Legacy append notifications carry no new projection.
+		return
 	}
+	// A feed delivery may also update an earlier message. Only the matching
+	// tail keeps its row key; other visible rows compare their own snapshots.
+	m.revision.Set(m.revision.Peek() + 1)
 }
 
 // NotifySession re-reads an in-place update on the UI thread. Only slots
@@ -147,13 +204,11 @@ func (s *State) UpdateSlot(slot, id string, turns []Turn, sess *Session, actions
 		}
 		// A text-only append cannot rebind previously mounted callbacks.
 		retargeted := !reflect.ValueOf(actions).Comparable() || m.actions != actions
-		if m.session != sess || retargeted {
+		if retargeted || m.session != sess && (m.stream == nil || m.stream.shape.generation == 0) {
 			m.stream = nil
-			// Eligible completed rows compare session presentation by value.
-			// Their action callbacks, in contrast, capture the concrete target.
-			if retargeted {
-				m.invalidation++
-			}
+		}
+		if retargeted {
+			m.invalidation++
 		}
 		m.turns, m.session, m.actions = turns, sess, actions
 		if l := s.lists[slot]; l != nil && l.mount == m {
@@ -424,12 +479,48 @@ type turnCache struct {
 	stream   *mountedStream
 	parts    map[string]*replyPartitionCache
 	previews map[string]*streamPreview
+	entered  map[string]BlockKind
+	arrived  bool
+}
+
+// Preserve the distinction between a hidden clock and a visible 0s.
+func displayElapsed(d time.Duration) string {
+	if d <= 0 {
+		return ""
+	}
+	return Elapsed(d)
+}
+
+// The keyed virtual row, not a run of Dynamic, owns entry animations.
+func (c *turnCache) enterBlock(key string, kind BlockKind) bool {
+	if c.entered == nil {
+		c.entered = make(map[string]BlockKind)
+	}
+	previous, shown := c.entered[key]
+	c.entered[key] = kind
+	return !shown || previous != kind
 }
 
 func (l *transcriptList) view() ui.Element {
 	m := l.mount
+	// Draft deltas leave the page order intact. Keep the list independent
+	// of row updates, including edits to other visible turns in the same frame.
+	type order struct {
+		page, fallback uint64
+		count          int
+		actions        Actions
+	}
+	orderKey := ui.NewMemo(func() order {
+		rev := m.revision.Get()
+		if host, ok := m.actions.(interface{ TranscriptPageRevision() uint64 }); ok && reflect.ValueOf(host).Comparable() {
+			if page := host.TranscriptPageRevision(); page != 0 {
+				return order{page: page, count: len(m.turns), actions: m.actions}
+			}
+		}
+		return order{fallback: rev}
+	})
 	keys := func() []string {
-		m.revision.Get()
+		orderKey.Get()
 		l.frame = m.transcriptFrame
 		ids := make([]string, len(m.turns))
 		for i := range m.turns {
@@ -463,6 +554,9 @@ func (l *transcriptList) view() ui.Element {
 			if previousText != nil {
 				return projection{index: i, text: previousText}
 			}
+			if v := m.stream; v != nil && v.row == i && v.shape.id == id {
+				revision = v.revision
+			}
 			return projection{revision: revision, index: i}
 		})
 		// Follow row-local presentation (palette, language and message size)
@@ -480,13 +574,16 @@ func (l *transcriptList) view() ui.Element {
 			m.withSession(func() {
 				t := m.turns[i]
 				if pos.text != nil {
-					t.Reply.Changes = pos.text.changes
+					pos.text.bind(&t)
 				}
 				cache.stream = nil
 				if i == len(m.turns)-1 {
-					if shape, src := m.streamTail(); src != "" {
-						v := &mountedStream{row: i, shape: shape, text: ui.NewSignal(src)}
-						cache.stream = v
+					if shape, src := m.streamTail(); shape.id != "" {
+						v := &mountedStream{row: i, revision: pos.revision, shape: shape, text: ui.NewSignal(src),
+							elapsed: ui.NewSignal(displayElapsed(t.Reply.Elapsed)), phaseElapsed: ui.NewSignal(t.Reply.PhaseElapsed.Truncate(time.Second))}
+						if v.input.capture(t.Images, t.Files) && v.capturePrefix(t.Reply.Blocks) {
+							cache.stream = v
+						}
 						ui.OnCleanup(func() {
 							if m.stream == v {
 								m.stream = nil
@@ -500,7 +597,7 @@ func (l *transcriptList) view() ui.Element {
 						l.paintRow(id, turn.Bounds())
 					}
 				})
-				if cache.stream != nil && cache.stream.bound {
+				if cache.stream != nil && (cache.stream.bound || cache.stream.text.Peek() == "") {
 					m.stream = cache.stream
 				}
 			})

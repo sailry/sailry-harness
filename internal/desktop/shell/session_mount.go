@@ -217,9 +217,9 @@ func (a *App) conversation(c *ui.Context, cv *preview.Conversation, focus ui.Ele
 			ctx, act = next, actions
 		} else {
 			if b, ok := act.(actionBinding); ok {
-				// Reuse the editor's controller only after a successful rebind.
-				// Active streams keep their existing update path.
-				if b.RebindConversation(actions) && !cv.Running() {
+				// A running turn needs the same controller identity too: replacing
+				// it on every delivery tears down the mounted Markdown stream.
+				if b.RebindConversation(actions) {
 					actions = act
 				}
 			} else if x, ok := act.(*actionsPreview); ok {

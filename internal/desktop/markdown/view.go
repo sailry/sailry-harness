@@ -143,6 +143,9 @@ type Options struct {
 
 	// Reveal is how Stream shows text as it comes: DefaultReveal when nil.
 	Reveal *Reveal
+	// RevealedPrefix is owned by a keyed row. A replacement view resumes
+	// where its predecessor stopped, without replaying already visible text.
+	RevealedPrefix *string
 	// ShareSelection leaves the selection to a Selectable container around
 	// the view, as one across a chat's messages, rather than giving the
 	// view one of its own. Within another view, as a block Block builds,
@@ -516,7 +519,13 @@ func (st *viewState) prepare(c *ui.Context, src string, streaming bool) bool {
 		st.paras, st.tasks = st.paras[:0], st.tasks[:0]
 	}
 	st.theme(c)
+	if prefix := o.RevealedPrefix; prefix != nil && documentChanged && strings.HasPrefix(src, *prefix) {
+		st.reveal.src, st.reveal.shown = *prefix, len(*prefix)
+	}
 	shown, revealing := st.reveal.step(c, src, streaming, o.Reveal)
+	if o.RevealedPrefix != nil {
+		*o.RevealedPrefix = src[:shown]
+	}
 	st.doc.SetStreaming(streaming || revealing)
 	if !strings.HasPrefix(src[:shown], st.doc.Source()) {
 		// Another text, not more of it: blocks where blocks were may

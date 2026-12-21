@@ -97,6 +97,32 @@ func (r *Runtime) observeAttachmentTile(cache *attachmentImageState, key string)
 	return r.observeAttachmentImage(tile)
 }
 
+// A size change or a missing image can alter layout even without a bitmap
+// reader. Subscribe only the placement that resolved this key's metadata.
+func (cache *attachmentImageState) observeLayout(key string) {
+	if cache.layout == nil {
+		cache.layout = make(map[string]*ui.Signal[uint64])
+	}
+	if cache.layout[key] == nil {
+		cache.layout[key] = ui.NewSignal(uint64(0))
+	}
+	cache.layout[key].Get()
+}
+
+// A successful download changes size but not the embed's presentation kind.
+func (cache *attachmentImageState) imageUnavailable(key string, remote bool) bool {
+	return ui.NewMemo(func() bool {
+		cache.observeLayout(key)
+		return cache.missing[key] || remote && cache.failed[key]
+	}).Get()
+}
+
+func (cache *attachmentImageState) layoutChanged(key string) {
+	if revision := cache.layout[key]; revision != nil {
+		revision.Set(revision.Peek() + 1)
+	}
+}
+
 func (r *Runtime) attachmentTileChanged(cache *attachmentImageState, key string) {
 	if session, ok := cache.ctx.(*attachmentSession); ok {
 		if tile := session.tiles[key]; tile != nil {

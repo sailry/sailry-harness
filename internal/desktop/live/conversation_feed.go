@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"reflect"
+	"slices"
 	"sync/atomic"
 	"time"
 
@@ -26,6 +28,14 @@ type conversationFeed struct {
 	request  atomic.Uint64
 	reveal   *conversationReveal // UI thread only
 	sources  map[string]attachmentDescriptor
+	// The worker shares immutable page facts across draft deltas. The UI
+	// owns all source registrations, including lazily resolved Markdown.
+	bound                                   *conversationControlFacts
+	boundPage                               protocol.ConversationPage
+	pageRevision, resourceRevision, catalog uint64
+	worktree                                protocol.WorktreeID
+	roots                                   map[protocol.WorktreeID]string
+	hasSession                              bool
 }
 
 type preparedConversation struct {
@@ -46,18 +56,22 @@ func (r *Runtime) prepareConversation(id protocol.SessionID, state client.Conver
 }
 
 func samePageMetadata(a, b protocol.ConversationPage) bool {
-	if a.Session != b.Session || a.Revision != b.Revision || len(a.Entries) != len(b.Entries) ||
-		len(a.Runs) != len(b.Runs) || len(a.Queue.Items) != len(b.Queue.Items) || a.Queue.Revision != b.Queue.Revision {
+	if a.Revision != b.Revision || len(a.Queue.Items) != len(b.Queue.Items) || a.Queue.Revision != b.Queue.Revision || a.Queue.Paused != b.Queue.Paused {
 		return false
 	}
-	if len(a.Entries) > 0 && &a.Entries[0] != &b.Entries[0] {
+	if !sameTranscriptSources(a, b) {
 		return false
+	}
+	// ConversationView detaches runs and queue items even for a draft delta.
+	for i, item := range a.Queue.Items {
+		if item.Turn != b.Queue.Items[i].Turn || !slices.Equal(item.Attachments, b.Queue.Items[i].Attachments) {
+			return false
+		}
 	}
 	for i := range a.Runs {
-		if a.Runs[i].Turn != b.Runs[i].Turn || a.Runs[i].Status != b.Runs[i].Status || a.Runs[i].Sequence != b.Runs[i].Sequence ||
-			(a.Runs[i].Joined == nil) != (b.Runs[i].Joined == nil) ||
-			(a.Runs[i].Joined != nil && *a.Runs[i].Joined != *b.Runs[i].Joined) ||
-			(a.Runs[i].Input != nil) != (b.Runs[i].Input != nil) {
+		run, next := &a.Runs[i], &b.Runs[i]
+		if run.Status != next.Status || run.Sequence != next.Sequence || run.Notice != next.Notice || run.Kind != next.Kind ||
+			run.Input != nil && ((run.Input.Message.Text == "") != (next.Input.Message.Text == "") || len(run.Input.Message.Attachments) != len(next.Input.Message.Attachments) || !reflect.DeepEqual(run.Input.Message.References, next.Input.Message.References)) {
 			return false
 		}
 	}

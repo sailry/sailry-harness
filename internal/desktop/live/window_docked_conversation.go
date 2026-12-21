@@ -971,8 +971,7 @@ func (r *Runtime) projectDockedHistory(ctx context.Context, c *ui.Context, id pr
 		if p != nil {
 			cv.Turns, cv.Session = p.view.Turns, p.view.Session
 			messages.SetReferences(cv.ID, p.references)
-			r.replaceTranscriptAttachmentSources(id)
-			r.bindAttachmentSources(cv.ID, state.Snapshot.Page, p.attachments)
+			r.bindTranscriptPage(id, p)
 			r.projectConversationAssets(cv, state, p.attachments)
 			markDockedHistoryReadOnly(cv.Turns)
 			if cv.Session.Diagnostic != nil {

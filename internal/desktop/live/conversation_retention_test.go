@@ -1,0 +1,163 @@
+package live
+
+import (
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+	"github.com/sailry/sailry-harness/internal/desktop/conversation"
+	"github.com/sailry/sailry-harness/internal/desktop/theme"
+	"github.com/sailry/sailry-harness/internal/desktop/uitest"
+	"github.com/sailry/sailry-harness/internal/protocol"
+)
+
+func TestConversationFeedRetainsMountedResources(t *testing.T) {
+	id := protocol.SessionID{1}
+	snapshot := protocol.DefaultConversationSnapshot()
+	snapshot.Node, snapshot.Sequence = protocol.NodeID{1}, 10
+	snapshot.Page = cacheTestPage(id, 1, "History")
+	const url = "https://example.test/fixture.png"
+	snapshot.Page.Entries[1].Parts[0].Data = "Previous answer\n\n![Plot](" + url + ")\n\n| Check | State |\n| --- | --- |\n| Chart | Visible |"
+	next := cacheTestPage(id, 2, "New question")
+	run := next.Runs[0]
+	run.Status, run.FinishedMs = protocol.ConversationStatusRunning, nil
+	snapshot.Page.Runs = append(snapshot.Page.Runs, run)
+	snapshot.Page.Entries = append(snapshot.Page.Entries, next.Entries[0])
+	draft := protocol.ConversationDraft{ID: "draft", Turn: run.Turn, Author: "assistant", Parts: []protocol.ConversationPart{{Kind: "text", Data: "Writing"}}}
+	snapshot.Drafts = []protocol.ConversationDraft{draft}
+	r, cv, _, publish := watchCallbackTranscript(t, snapshot)
+	r.initAttachments()
+	defer r.closeAttachments()
+	var actions *conversationActions
+	var embeds int
+	tt := uitest.New(func(c *ui.Context) {
+		theme.Apply(c, "", theme.Light)
+		actions = &conversationActions{r: r, c: c, cv: cv, comp: r.App.Composer(cv.ID)}
+		r.App.BindSession(cv.ID, func() {
+			r.beginConversationFrame()
+			defer r.finishConversationFrame()
+			r.conversationSeen[id] = true
+			state, _ := r.conversationState(id)
+			r.projectWatchedConversation(c, cv, id, state)
+			r.projectControls(c, cv, actions.comp)
+			cv.Session.Embed = func(_, turn, dest, label string, image bool) (conversation.Embed, bool) {
+				embeds++
+				return r.chatEmbed(cv, turn, dest, label, image)
+			}
+			// Resolve metadata only; this fixture must never start a remote download.
+			r.App.Messages.UpdateSession(cv.ID, cv.Turns, &cv.Session, actions)
+		})
+		conversation.View(c, r.App.Messages, cv.ID, cv.Turns, &cv.Session, actions)
+	}, 900, 1050, 1, "en", ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+	defer tt.Close()
+	tt.Frame()
+	tt.Frame()
+	revision, page, n := actions.TranscriptResourceRevision(), actions.TranscriptPageRevision(), embeds
+	if revision == 0 || page == 0 || n == 0 || !tt.HasText("Chart") || !tt.HasText("Writing") {
+		t.Fatalf("invalid projection resource=%d page=%d embeds=%d: %q", revision, page, n, tt.Texts())
+	}
+	for i := 1; i <= 3; i++ {
+		old := actions.TranscriptGeneration()
+		before := len(tt.Remakes())
+		draft.Parts = []protocol.ConversationPart{{Kind: "text", Data: " more"}}
+		publish("delta", draft)
+		r.App.NotifySession(cv.ID)
+		tt.Frame()
+		tt.Advance(time.Second)
+		if actions.TranscriptGeneration() == old || !tt.HasText("Writing"+strings.Repeat(" more", i)) {
+			t.Fatalf("delta %d was lost: %q", i, tt.Texts())
+		}
+		if actions.TranscriptPageRevision() != page || actions.TranscriptResourceRevision() != revision || embeds != n {
+			t.Fatalf("delta %d rebound resources: page=%d revision=%d embeds=%d", i, actions.TranscriptPageRevision(), actions.TranscriptResourceRevision(), embeds)
+		}
+		if d, ok := r.attachmentDescriptor(cv.ID, "remote/"+url); !ok || d.remoteURL != url {
+			t.Fatal("retained image lost its original source")
+		}
+		for _, rec := range tt.Remakes()[before:] {
+			if rec.Remade() && strings.Contains(rec.At, "transcript_list.go:") {
+				t.Fatalf("delta rebuilt retained row: %v", rec)
+			}
+		}
+	}
+	cache := r.attachmentImages(cv.ID)
+	cache.layoutChanged(attachmentKey(cv.ID, "another"))
+	tt.Frame()
+	if embeds != n {
+		t.Fatal("unrelated image layout refreshed the mounted plot")
+	}
+	run.Status = protocol.ConversationStatusStopping
+	publish("run", run)
+	r.App.NotifySession(cv.ID)
+	tt.Frame()
+	if actions.TranscriptResourceRevision() != revision || embeds != n || cv.Turns[1].Reply.Status != conversation.Stopping {
+		t.Fatalf("status update disturbed history or was lost: revision=%d embeds=%d status=%v", actions.TranscriptResourceRevision(), embeds, cv.Turns[1].Reply.Status)
+	}
+	queue := snapshot.Page.Queue
+	queue.Revision++
+	queue.Paused = true
+	publish("queue", queue)
+	r.App.NotifySession(cv.ID)
+	tt.Frame()
+	if actions.TranscriptResourceRevision() != revision || embeds != n {
+		t.Fatal("queue changed historical resources")
+	}
+	entry := next.Entries[1]
+	publish("entry", entry)
+	r.App.NotifySession(cv.ID)
+	tt.Frame()
+	if actions.TranscriptResourceRevision() == revision || embeds == n || !tt.HasText("Accepted reply") {
+		t.Fatalf("actual page replacement did not rebind resources: %q", tt.Texts())
+	}
+	key := attachmentKey(cv.ID, "remote/"+url)
+	cache.failed[key] = true
+	before := embeds
+	cache.layoutChanged(key)
+	tt.Frame()
+	if embeds == before || !tt.HasText("Chart") {
+		t.Fatalf("image failure did not refresh the affected embed: %q", tt.Texts())
+	}
+	r.replaceTranscriptAttachmentSources(id)
+	if _, ok := r.attachmentDescriptor(cv.ID, "remote/"+url); ok {
+		t.Fatal("released feed retained remote registration")
+	}
+}
+
+func TestTranscriptQueueAttachmentBinding(t *testing.T) {
+	id := protocol.SessionID{1}
+	feed := &conversationFeed{}
+	r := &Runtime{conversationFeeds: map[protocol.SessionID]*conversationFeed{id: feed}, attachments: &attachmentState{files: map[string]attachmentDescriptor{}}}
+	file := protocol.Attachment{ID: protocol.AttachmentID{1}}
+	page := protocol.DefaultConversationPage()
+	page.Session = id
+	page.Runs = []protocol.ConversationRun{{Turn: protocol.TurnID{1}, Input: &protocol.ConversationSentInput{Attachments: []protocol.Attachment{file}}}}
+	file.ID = protocol.AttachmentID{2}
+	page.Queue.Items = []protocol.ConversationPending{{Turn: protocol.TurnID{2}, Attachments: []protocol.Attachment{file}}}
+	bind := func(page protocol.ConversationPage) {
+		p := &preparedConversation{controls: controlFacts(page)}
+		p.state.Snapshot.Page = page
+		r.bindTranscriptPage(id, p)
+	}
+	bind(page)
+	before := feed.resourceRevision
+	copyPage := page
+	copyPage.Runs = []protocol.ConversationRun{page.Runs[0]}
+	input := *page.Runs[0].Input
+	copyPage.Runs[0].Input = &input
+	copyPage.Queue.Items = []protocol.ConversationPending{page.Queue.Items[0]}
+	if !samePageMetadata(page, copyPage) {
+		t.Fatal("detached input and queue invalidated the page")
+	}
+	copyPage.Queue.Items[0].Attachments = nil
+	if samePageMetadata(page, copyPage) {
+		t.Fatal("replacement snapshot kept stale queue attachment")
+	}
+	bind(copyPage)
+	if _, ok := r.attachmentDescriptor(id.String(), file.ID.String()); ok || feed.resourceRevision != before {
+		t.Fatal("queue removal kept the file or invalidated history")
+	}
+	input.Attachments = nil
+	if samePageMetadata(page, protocol.ConversationPage{Session: id, Runs: copyPage.Runs, Queue: page.Queue, Revision: page.Revision}) {
+		t.Fatal("replacement input was ignored")
+	}
+}

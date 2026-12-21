@@ -835,8 +835,11 @@ func (s *State) turn(c *ui.Context, session string, i int, t *Turn, n int, sess 
 	}
 	q, current, marked := s.highlight(session, i, t)
 	col := ui.Column().Style(st.Width(st.Fill), st.MaxWidth(theme.ContentWidth), st.Margin(0, st.AutoMargin), st.Padding(turnTop, padX, bottom, padX)).Style(st.Gap(turnGap)).Selectable()
-	if t.Arriving {
+	if t.Arriving && (s.cache == nil || !s.cache.arrived) {
 		col.Style(blockEnter)
+		if s.cache != nil {
+			s.cache.arrived = true
+		}
 	}
 	s.spans = s.spans[:0]
 	renderedResult := false
@@ -1313,6 +1316,7 @@ func (s *State) replyPart(c *ui.Context, t *Turn, blocks []Block, mark string, a
 			}
 			parts = cache.partition(blocks, stripSpeaker, workOpen)
 		}
+		workText, answerText := replyTextKeys(key, blocks, stripSpeaker)
 		active := r.Status.Active()
 		live := latest && active && r.Status != Unsynced
 		phaseVisible := live && showPhase(r, parts)
@@ -1349,8 +1353,13 @@ func (s *State) replyPart(c *ui.Context, t *Turn, blocks []Block, mark string, a
 							} else {
 								ui.Text(label).Style(st.FontSize(size), st.SingleLine(true))
 							}
-							if latest && r.Elapsed > 0 {
-								ui.Text(Elapsed(r.Elapsed)).Style(st.FontSize(size), st.FontFeatures("tnum"), st.SingleLine(true))
+							if latest {
+								if s.cache != nil && s.cache.stream != nil {
+									clock := s.cache.stream.elapsed
+									ui.Show(func() bool { return clock.Get() != "" }, func() { ui.Text(clock.Get).Style(st.FontSize(size), st.FontFeatures("tnum"), st.SingleLine(true)) })
+								} else if r.Elapsed > 0 {
+									ui.Text(Elapsed(r.Elapsed)).Style(st.FontSize(size), st.FontFeatures("tnum"), st.SingleLine(true))
+								}
 							}
 						})
 					}
@@ -1379,7 +1388,7 @@ func (s *State) replyPart(c *ui.Context, t *Turn, blocks []Block, mark string, a
 					}
 					if parts.hasWork && workOpen {
 						ui.Column().Key("work-body").Style(st.Gap(workGap)).Children(func() {
-							s.blocks(c, workKey, parts.work, live && len(parts.answer) == 0 && len(parts.failures) == 0, shimmerTools, false, r.Phase, actions)
+							s.blocks(c, workKey, parts.work, live && len(parts.answer) == 0 && len(parts.failures) == 0, shimmerTools, false, r.Phase, actions, workText...)
 						})
 					}
 				})
@@ -1390,7 +1399,7 @@ func (s *State) replyPart(c *ui.Context, t *Turn, blocks []Block, mark string, a
 					answer = markBlocks(answer, mark)
 				}
 				ui.Column().Key("answer").Style(st.Gap(workGap)).Children(func() {
-					s.blocks(c, key, answer, live, shimmerTools, r.Status == Completed, r.Phase, actions)
+					s.blocks(c, key, answer, live, shimmerTools, r.Status == Completed, r.Phase, actions, answerText...)
 				})
 				if trailingModelLine {
 					phaseRow(c, r, t.ID, actions)
@@ -1409,7 +1418,16 @@ func (s *State) replyPart(c *ui.Context, t *Turn, blocks []Block, mark string, a
 			}
 			// Compaction follows all output, even when the work region is folded.
 			if phaseVisible && r.Phase == Compacting {
-				phaseRow(c, r, t.ID, actions)
+				if s.cache != nil && s.cache.stream != nil {
+					clock := s.cache.stream.phaseElapsed
+					ui.Dynamic(func() {
+						phase := *r
+						phase.PhaseElapsed = clock.Get()
+						phaseRow(c, &phase, t.ID, actions)
+					})
+				} else {
+					phaseRow(c, r, t.ID, actions)
+				}
 			}
 			if latest && !active {
 				s.footer(c, t, over, actions)
@@ -1442,13 +1460,32 @@ func (s *State) replyPart(c *ui.Context, t *Turn, blocks []Block, mark string, a
 	})
 }
 
+// A tool can move an earlier answer into the work fold. Use the original
+// text block's position and source, not its new position in either section.
+func replyTextKeys(part string, blocks []Block, stripSpeaker string) (workKeys, answerKeys []string) {
+	start := AnswerFrom(blocks)
+	for i, b := range blocks {
+		if b.Kind != TextBlock || strings.TrimSpace(b.Text) == "" {
+			continue
+		}
+		key := fmt.Sprintf("text/%s/%d/%s", part, i, b.SourceTurn)
+		if i < start && (b.Label == "" || b.Label == stripSpeaker) {
+			workKeys = append(workKeys, key)
+		} else {
+			answerKeys = append(answerKeys, key)
+		}
+	}
+	return
+}
+
 // MyGo reshapes an open Markdown paragraph for each distinct source. Batch
 // rapid appends to longer replies without delaying short, slow or final text.
 const streamPreviewInterval = 80 * time.Millisecond
 
 type streamPreview struct {
-	shown string
-	next  time.Time
+	revealed string
+	shown    string
+	next     time.Time
 }
 
 func (s *State) streamSource(c *ui.Context, key string, src string, streaming bool) func() string {
@@ -1460,21 +1497,22 @@ func (s *State) streamSource(c *ui.Context, key string, src string, streaming bo
 		v.bound = true
 		live = v.text
 	}
-	if !streaming {
-		if live != nil {
-			return live.Get
-		}
-		return func() string { return src }
-	}
 	p := s.cache.previews[key]
 	if p == nil {
 		p = &streamPreview{}
 		s.cache.previews[key] = p
 	}
+	if !streaming {
+		p.shown, p.next = "", time.Time{}
+		if live != nil {
+			return live.Get
+		}
+		return func() string { return src }
+	}
 	var output *ui.Signal[string]
 	preview := func(src string) string {
 		if len(src) < 1024 {
-			*p = streamPreview{}
+			p.shown, p.next = "", time.Time{}
 			return src
 		}
 		now := c.Now()
@@ -1559,7 +1597,7 @@ func (s *State) speaker(c *ui.Context, name, role string, size float32) {
 // run: a standalone call (a subagent's spawn) starts a block of its own, yet
 // it still links to, and in concise display merges with, the calls beside
 // it. A run keeps its first block's key, so the blocks after it stay put.
-func (s *State) blocks(c *ui.Context, turn string, blocks []Block, continuing, shimmerTools, deliverLinks bool, phase Phase, actions Actions) {
+func (s *State) blocks(c *ui.Context, turn string, blocks []Block, continuing, shimmerTools, deliverLinks bool, phase Phase, actions Actions, textKeys ...string) {
 	p := theme.Of(c)
 	size := textSize(c)
 	for i := 0; i < len(blocks); i++ {
@@ -1581,7 +1619,14 @@ func (s *State) blocks(c *ui.Context, turn string, blocks []Block, continuing, s
 			}
 		}
 		last := i == len(blocks)-1
-		row := ui.Column().Key(key).Style(blockEnter)
+		motionKey := key
+		if b.Kind == TextBlock && len(textKeys) > 0 {
+			motionKey, textKeys = textKeys[0], textKeys[1:]
+		}
+		row := ui.Column().Key(key)
+		if s.cache == nil || s.cache.enterBlock(motionKey, b.Kind) {
+			row.Style(blockEnter)
+		}
 		row.Children(func() {
 			switch b.Kind {
 			case TextBlock:
@@ -1589,14 +1634,21 @@ func (s *State) blocks(c *ui.Context, turn string, blocks []Block, continuing, s
 					s.speaker(c, b.Label, b.SpeakerRole, size)
 				}
 				streaming := continuing && last && phase == Generating
-				text := s.streamSource(c, key, b.Text, streaming)
+				var preview *streamPreview
+				text := func() string { return b.Text }
+				if continuing && last {
+					text = s.streamSource(c, motionKey, b.Text, streaming)
+					if s.cache != nil {
+						preview = s.cache.previews[motionKey]
+					}
+				}
 				// A complete image may be the subject of a pending question, even
 				// after another tool moves this paragraph into the work section.
 				policy := imageEmbeds
 				if deliverLinks {
 					policy = allEmbeds
 				}
-				s.span(s.replyMarkdownStream(c, row, b.SourceTurn, text, func() bool { return streaming }, func() replyEmbeds { return policy }), 0, 0, 0)
+				s.span(s.replyMarkdownStream(c, row, b.SourceTurn, text, func() bool { return streaming }, func() replyEmbeds { return policy }, preview), 0, 0, 0)
 			case ReasoningBlock:
 				if s.CompactDisplay {
 					return

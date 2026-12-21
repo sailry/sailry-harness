@@ -7,6 +7,7 @@ import (
 	"io"
 	"math"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
@@ -61,6 +62,51 @@ func (r *Runtime) trackTranscriptAttachment(session protocol.SessionID, key stri
 	}
 }
 
+// Run status and queue edits change controls, not the origin of a Markdown
+// embed. Queue attachments are reconciled separately below.
+func sameTranscriptSources(a, b protocol.ConversationPage) bool {
+	if a.Session != b.Session || len(a.Entries) != len(b.Entries) || len(a.Runs) != len(b.Runs) || len(a.Entries) > 0 && &a.Entries[0] != &b.Entries[0] {
+		return false
+	}
+	for i, run := range a.Runs {
+		next := b.Runs[i]
+		if run.Turn != next.Turn || run.Worktree != next.Worktree || run.Revision != next.Revision || !sameAttachmentFact(run.Joined, next.Joined) ||
+			(run.Input == nil) != (next.Input == nil) || run.Input != nil && !slices.Equal(run.Input.Attachments, next.Input.Attachments) {
+			return false
+		}
+	}
+	return true
+}
+
+func (r *Runtime) bindTranscriptPage(id protocol.SessionID, p *preparedConversation) {
+	if feed := r.conversationFeeds[id]; feed != nil {
+		if p.controls != nil && feed.bound == p.controls {
+			return
+		}
+		page := p.state.Snapshot.Page
+		if feed.bound == nil || !sameTranscriptSources(feed.boundPage, page) {
+			r.replaceTranscriptAttachmentSources(id)
+			feed.resourceRevision++
+			feed.roots = nil
+		} else if r.attachments != nil {
+			// Re-register all remaining static sources, including a former
+			// queue attachment that is also present in a sent input.
+			for _, item := range feed.boundPage.Queue.Items {
+				for _, a := range item.Attachments {
+					key := attachmentKey(id.String(), a.ID.String())
+					if old, ok := feed.sources[key]; ok && old == r.attachments.files[key] {
+						delete(r.attachments.files, key)
+						delete(feed.sources, key)
+					}
+				}
+			}
+		}
+		feed.bound, feed.boundPage = p.controls, page
+		feed.pageRevision++
+	}
+	r.bindAttachmentSources(id.String(), p.state.Snapshot.Page, p.attachments)
+}
+
 func (r *Runtime) replaceTranscriptAttachmentSources(session protocol.SessionID) {
 	if feed := r.conversationFeeds[session]; feed != nil {
 		for key, source := range feed.sources {
@@ -68,7 +114,7 @@ func (r *Runtime) replaceTranscriptAttachmentSources(session protocol.SessionID)
 				delete(r.attachments.files, key)
 			}
 		}
-		feed.sources = nil
+		feed.sources, feed.bound, feed.boundPage = nil, nil, protocol.ConversationPage{}
 	}
 }
 
@@ -425,6 +471,7 @@ func (r *Runtime) resolveImageTile(session string, image conversation.Image, req
 		return image
 	}
 	if image.ThumbnailFactsOnly() {
+		cache.observeLayout(key)
 		request = thumbnailFacts
 	}
 	if thumbnail := r.resolveAttachmentImage(cache, key, request); thumbnail != nil && request != thumbnailFacts {
@@ -449,7 +496,10 @@ func (r *Runtime) attachmentImages(session string) *attachmentImageState {
 			cache.cancel()
 			cache.ctx, cache.cancel = attachmentSessionContext(state.ctx, cache.ctx)
 			cache.loading = map[string]context.CancelFunc{}
-			clear(cache.failed)
+			for key := range cache.failed {
+				delete(cache.failed, key)
+				cache.layoutChanged(key)
+			}
 		}
 		for _, publication := range state.publications {
 			if !publication.ready {
@@ -535,7 +585,11 @@ func (r *Runtime) attachmentThumbnailFor(cache *attachmentImageState, key string
 		if err == nil {
 			thumbnail.gifPosterOnly = request == thumbnailStill && descriptor.gifSource()
 			width, height := thumbnail.size()
-			cache.facts[key] = attachmentImageFacts{width, height, thumbnail.originalRevision}
+			facts := attachmentImageFacts{width, height, thumbnail.originalRevision}
+			if cache.facts[key] != facts {
+				cache.facts[key] = facts
+				cache.layoutChanged(key)
+			}
 			cache.images[key] = thumbnail
 			if thumbnail.digest != "" {
 				if cache.digests == nil {
@@ -545,6 +599,7 @@ func (r *Runtime) attachmentThumbnailFor(cache *attachmentImageState, key string
 			}
 			return true
 		}
+		defer cache.layoutChanged(key)
 		// Other failed reads wait for a refresh or reconnect, not another frame.
 		if code := faultCode(err); code == protocol.ErrorCodeNotFound || code == protocol.ErrorCodeInvalidRequest || code == protocol.ErrorCodePermissionDenied {
 			delete(cache.facts, key)
@@ -679,6 +734,7 @@ func (r *Runtime) pruneAttachmentImages() {
 			}
 			for key := range cache.sources {
 				if _, exists := state.files[key]; !exists {
+					delete(cache.layout, key)
 					delete(cache.facts, key)
 					delete(cache.failed, key)
 					delete(cache.missing, key)
