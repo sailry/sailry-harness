@@ -47,11 +47,7 @@ const ThemePreviewHeight = 96
 // installed themes with their update and import actions, and whether the
 // new session page is compact.
 func appearance(c *ui.Context, look Look, m *Model) {
-	changed := func() {
-		if look.Changed != nil {
-			look.Changed()
-		}
-	}
+	changed := look.notify
 	kit.Group(c, "interface", i18n.T(c, "settings_interface"), "", nil, func() {
 		kit.Card(c, func() {
 			chosen := int(*look.Mode)
@@ -89,7 +85,7 @@ func appearance(c *ui.Context, look Look, m *Model) {
 		}
 		ui.DynamicOn(func() backgroundKey { m.observe(); return backgroundKey{bg.File, bg.AutoDim} }, func(backgroundKey) { customBackground(c, look, m) })
 	}
-	transparency(c, look.Surfaces)
+	transparency(c, look.Surfaces, changed)
 	ui.Dynamic(func() {
 		m.observe()
 		look.Actions = m.AppearanceActions
@@ -184,6 +180,12 @@ func appearanceNotice(c *ui.Context, live bool) {
 	}
 }
 
+func (look Look) notify() {
+	if look.Changed != nil {
+		look.Changed()
+	}
+}
+
 // apply makes pkg the theme.
 func apply(pkg *theme.Package, look Look) {
 	*look.Theme = pkg.ID
@@ -195,6 +197,7 @@ func apply(pkg *theme.Package, look Look) {
 	if look.Surfaces != nil {
 		*look.Surfaces = pkg.Preset()
 	}
+	look.notify()
 }
 
 // name is a package's name; the built-in theme's is translated.
@@ -405,7 +408,7 @@ func details(c *ui.Context, d *themeDetails, look Look) {
 
 // transparency is the container's and the window's opacity as sliders of
 // transparency, 0 opaque to 100 at 45% opacity, their value after them.
-func transparency(c *ui.Context, s *theme.Surfaces) {
+func transparency(c *ui.Context, s *theme.Surfaces, changed func()) {
 	p := theme.Of(c)
 	kit.Group(c, "transparency", i18n.T(c, "appearance_transparency"), "", nil, func() {
 		kit.Card(c, func() {
@@ -418,7 +421,7 @@ func transparency(c *ui.Context, s *theme.Surfaces) {
 					v := float64(1-*row.opacity) * 100 / 0.55
 					ui.Row().Style(style.Width(style.Fill), style.Gap(12), style.Align(style.Center)).Children(func() {
 						value := ui.NewSignal(v)
-						ui.Slider(value, 0, 100).Key("slider").Label(title).Style(style.Grow(1), style.Shrink(1), style.MinWidth(0)).OnChange(func() { v := value.Peek(); *row.opacity = float32(1 - v*0.55/100) })
+						ui.Slider(value, 0, 100).Key("slider").Label(title).Style(style.Grow(1), style.Shrink(1), style.MinWidth(0)).OnChange(func() { v := value.Peek(); *row.opacity = float32(1 - v*0.55/100); changed() })
 						ui.Text(func() string { return fmt.Sprintf("%d%%", int(value.Get()+0.5)) }).Style(style.FontSize(kit.RowFont), style.FontFeatures("tnum"), style.Width(40), style.TextAlign(style.End), style.TextColor(p.SurfaceForeground))
 					})
 				})
@@ -429,7 +432,7 @@ func transparency(c *ui.Context, s *theme.Surfaces) {
 				v := float64(s.Blur) * 100
 				ui.Row().Style(style.Width(style.Fill), style.Gap(12), style.Align(style.Center)).Children(func() {
 					value := ui.NewSignal(v)
-					ui.Slider(value, 0, 100).Key("slider").Label(title).Style(style.Grow(1), style.Shrink(1), style.MinWidth(0)).OnChange(func() { v := value.Peek(); s.Blur = float32(v / 100) })
+					ui.Slider(value, 0, 100).Key("slider").Label(title).Style(style.Grow(1), style.Shrink(1), style.MinWidth(0)).OnChange(func() { v := value.Peek(); s.Blur = float32(v / 100); changed() })
 					ui.Text(func() string { return fmt.Sprintf("%d%%", int(value.Get()+0.5)) }).Style(style.FontSize(kit.RowFont), style.FontFeatures("tnum"), style.Width(40), style.TextAlign(style.End), style.TextColor(p.SurfaceForeground))
 				})
 			})
@@ -496,6 +499,7 @@ func colorSchemes(c *ui.Context, look Look) {
 						*look.Theme = ""
 					}
 					*look.ColorScheme = scheme.ID
+					defer look.notify()
 					selectedID.Set(scheme.ID)
 					if wasPackage && look.Surfaces != nil {
 						*look.Surfaces = theme.DefaultSurfaces
@@ -580,29 +584,32 @@ func backgroundControls(c *ui.Context, look Look, m *Model, p *theme.Palette) {
 		kit.Card(c, func() {
 			norm := bg.Normalized()
 			bmp := theme.CustomBackgroundBitmap(norm.File)
+			refreshPreview := look.notify
 			kit.Bleed(c, "bg-banner", func() {
 				if bmp != nil {
 					dark := p.Dark
-					ui.Box().Key("bg-preview").Style(style.Margin(0, -16), style.Height(112), style.Background(p.Background), style.Overflow(style.Clip)).Draw(func(pt *ui.Painter, r ui.Rect) {
+					preview := ui.Box().Key("bg-preview").Style(style.Margin(0, -16), style.Height(112), style.Background(p.Background), style.Overflow(style.Clip)).Draw(func(pt *ui.Painter, r ui.Rect) {
+						norm := bg.Normalized()
 						kit.PaintCover(pt, bmp, r, norm.Opacity)
 						if dark && norm.AutoDim && norm.Dim > 0 {
 							pt.Fill(r, style.Hex("#000000").Alpha(norm.Dim), 0)
 						}
 					})
+					refreshPreview = func() { preview.Repaint(); look.notify() }
 				} else {
 					ui.Row().Key("bg-loading").Style(style.Margin(0, -16), style.Height(112), style.Background(p.Muted.Alpha(0.35)), style.Align(style.Center), style.Justify(style.Center), style.Gap(8)).Children(func() {
 						ui.Icon(icons.Image).Style(style.FontSize(20), style.TextColor(p.MutedForeground), style.Shrink(0))
 					})
 				}
 			})
-			kit.SwitchRow(c, "bg-auto-dim", i18n.T(c, "appearance_background_auto_dim"), i18n.T(c, "appearance_background_auto_dim_detail"), bind(&bg.AutoDim, m.Refresh))
+			kit.SwitchRow(c, "bg-auto-dim", i18n.T(c, "appearance_background_auto_dim"), i18n.T(c, "appearance_background_auto_dim_detail"), bind(&bg.AutoDim, func() { m.Refresh(); look.notify() }))
 			if bg.AutoDim {
 				dimTitle := i18n.T(c, "appearance_background_dim")
 				kit.WideRow(c, "bg-dim", dimTitle, "", func() {
 					v := float64(norm.Dim) * 100
 					ui.Row().Style(style.Width(style.Fill), style.Gap(12), style.Align(style.Center)).Children(func() {
 						value := ui.NewSignal(v)
-						ui.Slider(value, 0, 85).Key("slider").Label(dimTitle).Style(style.Grow(1), style.Shrink(1), style.MinWidth(0)).OnChange(func() { v := value.Peek(); bg.Dim = float32(v / 100) })
+						ui.Slider(value, 0, 85).Key("slider").Label(dimTitle).Style(style.Grow(1), style.Shrink(1), style.MinWidth(0)).OnChange(func() { v := value.Peek(); bg.Dim = float32(v / 100); refreshPreview() })
 						ui.Text(func() string { return fmt.Sprintf("%d%%", int(value.Get()+0.5)) }).Style(style.FontSize(kit.RowFont), style.FontFeatures("tnum"), style.Width(40), style.TextAlign(style.End), style.TextColor(p.SurfaceForeground))
 					})
 				})
@@ -612,7 +619,7 @@ func backgroundControls(c *ui.Context, look Look, m *Model, p *theme.Palette) {
 				v := float64(norm.Opacity) * 100
 				ui.Row().Style(style.Width(style.Fill), style.Gap(12), style.Align(style.Center)).Children(func() {
 					value := ui.NewSignal(v)
-					ui.Slider(value, 10, 100).Key("slider").Label(opTitle).Style(style.Grow(1), style.Shrink(1), style.MinWidth(0)).OnChange(func() { v := value.Peek(); bg.Opacity = float32(v / 100) })
+					ui.Slider(value, 10, 100).Key("slider").Label(opTitle).Style(style.Grow(1), style.Shrink(1), style.MinWidth(0)).OnChange(func() { v := value.Peek(); bg.Opacity = float32(v / 100); refreshPreview() })
 					ui.Text(func() string { return fmt.Sprintf("%d%%", int(value.Get()+0.5)) }).Style(style.FontSize(kit.RowFont), style.FontFeatures("tnum"), style.Width(40), style.TextAlign(style.End), style.TextColor(p.SurfaceForeground))
 				})
 			})

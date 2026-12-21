@@ -789,6 +789,8 @@ func installTestTheme(t *testing.T) *theme.Package {
 func TestAppearancePackages(t *testing.T) {
 	pkg := installTestTheme(t)
 	a, tt := newTester(t)
+	var window *ui.Context
+	a.Hooks.BeforeFrame = func(c *ui.Context) { window = c }
 	click(t, tt, "Settings")
 	click(t, tt, i18n.In("en", "settings_appearance"))
 	info, ok := tt.AccessByRole(ui.RoleSwitch, i18n.In("en", "appearance_effects"))
@@ -802,8 +804,9 @@ func TestAppearancePackages(t *testing.T) {
 	tt.Scroll(ui.Point{X: 800, Y: 600}, 0, 1400)
 	tt.Frame()
 	clickButton(t, tt, pkg.Name)
-	if a.Theme != pkg.ID {
-		t.Fatalf("theme %q after choosing %s", a.Theme, pkg.Name)
+	tt.Frame()
+	if a.Theme != pkg.ID || theme.Of(window).Package != pkg {
+		t.Fatalf("model=%q palette=%q after choosing %s", a.Theme, theme.Of(window).Package.ID, pkg.Name)
 	}
 	// The header's fold toggle is named Details too: the page is under it.
 	listed := tt.HasText(pkg.Release)
@@ -839,8 +842,9 @@ func TestAppearancePackages(t *testing.T) {
 		t.Fatalf("no visible button %q: %q", builtinLabel, tt.Texts())
 	}
 	tt.ClickAt(ui.Point{X: builtinBtn.Bounds.X + builtinBtn.Bounds.W/2, Y: builtinBtn.Bounds.Y + builtinBtn.Bounds.H/2})
-	if a.Theme != "" {
-		t.Errorf("theme %q after choosing the default", a.Theme)
+	tt.Frame()
+	if a.Theme != "" || theme.Of(window).Package != theme.Builtin {
+		t.Errorf("model=%q palette=%q after choosing the default", a.Theme, theme.Of(window).Package.ID)
 	}
 }
 
