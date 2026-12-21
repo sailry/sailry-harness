@@ -780,7 +780,12 @@ func outputAfter(value *protocol.Output, err error) (protocol.Output, error) { r
 func (node *Node) recordWorkspaceEffect(ctx context.Context, caller protocol.NodeID, request protocol.Request, output protocol.Output, effectErr error, effect *workspaceCompletion) (protocol.Output, error) {
 	ran, ranErr := output, effectErr
 	var changes []protocol.Event
-	unlock := node.agent.LockPublication()
+	// Attachment rows and receipts have no transcript frames. stored.publish
+	// already excludes file collection until this effect closes after COMMIT.
+	var unlock func()
+	if request.Command.Kind != "finish_attachment_upload" || effect.commit != nil {
+		unlock = node.agent.LockPublication()
+	}
 	err := node.profile.Store.Node.Write(ctx, func(db *sql.Conn) error {
 		if _, err := db.ExecContext(ctx, "SAVEPOINT workspace_metadata"); err != nil {
 			return err
@@ -810,7 +815,7 @@ func (node *Node) recordWorkspaceEffect(ctx context.Context, caller protocol.Nod
 		}
 		return admission.Complete(ctx, db, caller, request.ID, response(output, effectErr))
 	})
-	if err == nil {
+	if err == nil && unlock != nil {
 		node.publish()
 		node.conversationEvents(changes)
 		// A committed artifact reaches the open conversation; one that opens
@@ -819,7 +824,9 @@ func (node *Node) recordWorkspaceEffect(ctx context.Context, caller protocol.Nod
 			node.feed.Publish(written.Artifact.Session, protocol.ConversationChange{Kind: "artifact", Data: written.Artifact})
 		}
 	}
-	unlock()
+	if unlock != nil {
+		unlock()
+	}
 	if err == nil {
 		return output, effectErr
 	}

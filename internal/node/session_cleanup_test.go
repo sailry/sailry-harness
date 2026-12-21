@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 
@@ -79,18 +80,42 @@ func TestStoredFileCollection(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		// A finish takes the publication lock between its file and its row.
+		// Hold the file until admission commits, then gate the actual metadata
+		// writer. Transcript publication must not be needed to finish an upload.
 		unlock := node.agent.LockPublication()
-		held := true
-		defer func() {
-			if held {
-				unlock()
-			}
-		}()
-		accepted, err := node.Dispatch(context.Background(), node.ID(), protocol.NewRequest(node.ID(), protocol.Command{Kind: "finish_attachment_upload", Data: &protocol.CommandFinishAttachmentUploadPayload{Worktree: session.Worktree, Stream: upload.Stream}}))
+		node.stored.mu.Lock()
+		request := protocol.NewRequest(node.ID(), protocol.Command{Kind: "finish_attachment_upload", Data: &protocol.CommandFinishAttachmentUploadPayload{Worktree: session.Worktree, Stream: upload.Stream}})
+		accepted, err := node.Dispatch(context.Background(), node.ID(), request)
 		if err != nil {
+			node.stored.mu.Unlock()
+			unlock()
 			t.Fatal(err)
 		}
+		entered, gate, done := make(chan struct{}), make(chan struct{}), make(chan error, 1)
+		go func() {
+			done <- node.profile.Store.Node.Write(t.Context(), func(*sql.Conn) error {
+				close(entered)
+				<-gate
+				return nil
+			})
+		}()
+		select {
+		case <-entered:
+		case err := <-done:
+			node.stored.mu.Unlock()
+			unlock()
+			t.Fatalf("writer gate: %v", err)
+		}
+		node.stored.mu.Unlock()
+		release := sync.OnceFunc(func() {
+			close(gate)
+			if err := <-done; err != nil {
+				t.Error(err)
+			}
+		})
+		defer release()
+		resume := sync.OnceFunc(unlock)
+		defer resume()
 		for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(5 * time.Millisecond) {
 			if entries, err := os.ReadDir(directory); err != nil {
 				t.Fatal(err)
@@ -100,6 +125,10 @@ func TestStoredFileCollection(t *testing.T) {
 			if time.Now().After(deadline) {
 				t.Fatal("the upload was not published")
 			}
+		}
+		if node.stored.mu.TryLock() {
+			node.stored.mu.Unlock()
+			t.Fatal("upload released file protection before its metadata committed")
 		}
 		collected := make(chan struct{})
 		go func() {
@@ -111,14 +140,23 @@ func TestStoredFileCollection(t *testing.T) {
 			t.Fatal("a collection ran between an upload's file and its row")
 		case <-time.After(200 * time.Millisecond):
 		}
-		held = false
-		unlock()
-		result := <-accepted.Completion
-		if result.Fault != nil {
-			t.Fatal(result.Fault)
+		release()
+		var published protocol.Attachment
+		select {
+		case result := <-accepted.Completion:
+			if result.Fault != nil {
+				t.Fatal(result.Fault)
+			}
+			published = result.Output.Data.(protocol.Attachment)
+		case <-time.After(2 * time.Second):
+			t.Fatal("attachment receipt waited for transcript publication")
 		}
+		resume()
 		<-collected
-		published := result.Output.Data.(protocol.Attachment)
+		replayed := dispatchFixture(t, node, node.ID(), request)
+		if value, ok := dispatchPayload[protocol.Attachment](replayed.Output.Data); !ok || replayed.Fault != nil || value.ID != published.ID {
+			t.Fatalf("attachment replay lost the committed receipt: %v", replayed.Fault)
+		}
 		if !present(published.ID.String()) {
 			t.Fatal("a collection removed the file of a finished upload")
 		}

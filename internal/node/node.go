@@ -730,6 +730,26 @@ func (node *Node) admitCommand(ctx context.Context, caller protocol.NodeID, requ
 		go func() { defer node.work.Done(); defer close(completion); completion <- node.read(ctx, caller, request) }()
 		return accepted, nil
 	}
+	// Attention is ordered by the writer and its own revision. It has no
+	// transcript frames or lane work, so it need not serialize unrelated
+	// admissions. Track shutdown independently until the receipt is ready.
+	if request.Command.Kind == "set_session_read" {
+		if err := node.begin(); err != nil {
+			return link.Admission{}, err
+		}
+		defer node.work.Done()
+		if err := ctx.Err(); err != nil {
+			return link.Admission{}, nodeFault(err)
+		}
+		result, err := node.execute(commandJob{trace: trace, user: userFromContext(ctx), scope: ctx, caller: caller, request: request, body: encoded}, store.PreparedPaths{}, nil)
+		if err != nil {
+			return link.Admission{}, nodeFault(err)
+		}
+		node.publish()
+		completion <- result
+		close(completion)
+		return accepted, nil
+	}
 	// The admission write runs without mu, which every request and
 	// subscription takes to begin; admitting keeps admissions in order.
 	node.admitting.Lock()
@@ -1229,7 +1249,10 @@ func (node *Node) execute(job commandJob, prepared store.PreparedPaths, prepareE
 func (node *Node) executeCommand(ctx context.Context, job commandJob, prepared store.PreparedPaths, prepareErr error) (link.Response, error) {
 	unlock := node.agent.LockDecision(job.request.Command)
 	defer unlock()
-	publication := node.agent.LockPublication()
+	var publication func()
+	if job.request.Command.Kind != "set_session_read" {
+		publication = node.agent.LockPublication()
+	}
 	var output protocol.Output
 	var operationErr error
 	var changes []protocol.Event
@@ -1368,8 +1391,15 @@ func (node *Node) executeCommand(ctx context.Context, job commandJob, prepared s
 		job.trace.capture("command_execute", operationErr)
 	}
 	if previous != nil {
-		publication()
+		if publication != nil {
+			publication()
+		}
 		return *previous, err
+	}
+	if publication == nil {
+		// The durable conversation_changed event carries the full activity.
+		// No run, queue, review or other transcript state changed.
+		return reply, err
 	}
 	if err == nil {
 		if operationErr == nil {
