@@ -40,7 +40,6 @@ func (s *State) startView() {
 }
 
 func (s *State) resetScroll(changed bool) {
-	s.edit.Set(false)
 	if changed {
 		s.filterText.Set("")
 		s.cursorKey.Set("")

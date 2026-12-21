@@ -91,11 +91,12 @@ type State struct {
 	history    []string
 	cursor     int
 
-	filter  string
-	address string
-	editing bool
-	refocus bool   // the entries take the keyboard focus in the next frame
-	current string // the selected entry's name, "" for none
+	filter         string
+	address        string
+	addressVersion uint64
+	editing        bool
+	refocus        bool   // the entries take the keyboard focus in the next frame
+	current        string // the selected entry's name, "" for none
 	viewState
 	// notify publishes completed state changes to a mounted picker.
 	notify   func()
@@ -192,7 +193,7 @@ func (s *State) navigate(path string, how visit, cursor int) {
 		return
 	}
 	s.generation++
-	generation := s.generation
+	generation, addressVersion := s.generation, s.addressVersion
 	s.reading, s.target, s.problem = true, path, ""
 	clear(s.childrenBusy)
 	s.publish()
@@ -205,7 +206,7 @@ func (s *State) navigate(path string, how visit, cursor int) {
 		switch {
 		case !s.valid():
 		case problem == "":
-			s.arrive(l, how, cursor)
+			s.arrive(l, how, cursor, addressVersion)
 		case s.loaded:
 			s.target = s.listing.Path
 			s.notices = append(s.notices, notice{outcome: kit.Failed, key: problem})
@@ -226,7 +227,7 @@ func (s *State) navigate(path string, how visit, cursor int) {
 	})
 }
 
-func (s *State) arrive(l Listing, how visit, cursor int) {
+func (s *State) arrive(l Listing, how visit, cursor int, addressVersion uint64) {
 	switch how {
 	case fallback:
 		// The sample tree holds no caller's path, so the preview says
@@ -261,7 +262,11 @@ func (s *State) arrive(l Listing, how visit, cursor int) {
 	}
 	s.lower = lowerNames(l.Entries)
 	s.revision++
-	s.address, s.editing, s.refocus = l.Path, false, true
+	// A listing may finish while the user is already typing the next path.
+	if !s.editing || s.addressVersion == addressVersion {
+		s.address, s.editing, s.refocus = l.Path, false, true
+		s.edit.Set(false)
+	}
 	s.resetScroll(changed)
 	if changed {
 		s.filter, s.current, s.row = "", "", -1

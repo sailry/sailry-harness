@@ -153,7 +153,11 @@ func (s *State) crumbMenu(c *ui.Context, b bindings, path, next string) {
 	}, ui.Placement{Side: ui.SideBottom, Align: st.Start, Offset: 4})
 }
 
-func (s *State) beginEdit() { s.address, s.editing = s.target, true; s.edit.Set(true) }
+func (s *State) beginEdit() {
+	s.addressVersion++
+	s.address, s.editing, s.refocus = s.target, true, false
+	s.edit.Set(true)
+}
 
 func (s *State) addressBar(c *ui.Context, b bindings) {
 	bar := ui.Row().Key("address").Style(st.Grow(1), st.MinWidth(0), st.Height(28), st.Margin(0, 4), st.PaddingX(6), st.Gap(6), st.Align(st.Center), st.Overflow(st.Clip), st.Dynamic(func() st.Attr {
@@ -170,7 +174,10 @@ func (s *State) addressBar(c *ui.Context, b bindings) {
 					s.edit.Set(false)
 				}
 			}
-			input := ui.TextInputBase(address).OnChange(func() { s.address = address.Peek() }).OnSubmit(func() {
+			input := ui.TextInputBase(address).OnChange(func() {
+				s.addressVersion++
+				s.address = address.Peek()
+			}).OnSubmit(func() {
 				if path := strings.TrimSpace(address.Peek()); path != "" {
 					s.navigate(path, push, 0)
 				}

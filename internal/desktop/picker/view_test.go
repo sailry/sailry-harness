@@ -17,6 +17,34 @@ import (
 
 func en(key string, args ...any) string { return i18n.In("en", key, args...) }
 
+func TestAddressEditSurvivesPendingListing(t *testing.T) {
+	catalog := NewCatalog(false)
+	source := catalog.Source()
+	browse := source.Browse
+	var finish func()
+	source.Browse = func(path string, done func(Listing, string)) {
+		finish = func() { browse(path, done) }
+	}
+	b := newBench(t, Options{Mode: Directory, Source: source})
+	b.press(en("directory_address"))
+	b.tt.Type(catalog.Home() + "/scr")
+	b.settle()
+	finish()
+	b.settle()
+	field, ok := b.tt.AccessByRole(ui.RoleTextField, en("directory_address"))
+	if !ok || !field.Focused || field.Value != catalog.Home()+"/scr" {
+		t.Fatalf("late listing replaced the active address: %+v", field)
+	}
+	b.tt.Type("atch")
+	b.tt.Key(0, ui.KeyEnter)
+	finish()
+	b.settle()
+	b.has("new-project")
+	if b.s.editing || b.s.listing.Path != catalog.Home()+"/scratch" {
+		t.Fatalf("submitted path did not open: %q", b.s.listing.Path)
+	}
+}
+
 func (b *bench) settle() {
 	b.tt.Frame()
 	b.tt.Advance(time.Second)
