@@ -533,7 +533,7 @@ func TestConversationPresentationEditAndOutgoing(t *testing.T) {
 		if cv.Turns[0].Editing != nil {
 			t.Fatal("cancelled edit remained on a retained completed turn")
 		}
-		r.composerOutgoing[cv.ID] = &conversationOutgoing{input: conversation.Turn{ID: "outgoing/fixture", User: "Pending input"}}
+		r.composerOutgoing[cv.ID] = &conversationOutgoing{node: cv.Node, input: conversation.Turn{ID: "outgoing/fixture", User: "Pending input"}}
 		for range 2 {
 			r.projectConversation(cv, id, state, time.Unix(21, 0), "en")
 			if len(cv.Turns) != 2 || cv.Turns[1].User != "Pending input" {

@@ -67,6 +67,39 @@ func TestSplitOutgoingDeliveryIsolation(t *testing.T) {
 	}
 }
 
+func TestOutgoingRollbackUsesOwningNode(t *testing.T) {
+	local, remote := conversationDefaultsSnapshot(), conversationDefaultsSnapshot()
+	id := local.Sessions[0].ID.String()
+	remote.Node = protocol.NodeID{2}
+	f := selectionWindowWithAssembly(t, local, shell.Assembly{})
+	r := f.r
+	peer := r.newBinding(ownershipClient(t, remote))
+	r.bindings = map[string]*Runtime{remote.Node.String(): peer}
+	t.Cleanup(func() { delete(r.bindings, remote.Node.String()); _ = peer.Close() })
+	r.project()
+	for _, failed := range []string{remote.Node.String(), local.Node.String()} {
+		survivor := local.Node.String()
+		if failed == survivor {
+			survivor = remote.Node.String()
+		}
+		stage := func(node string) (*viewmodel.Conversation, *conversationOutgoing) {
+			cv := r.App.Data.FindOn(node, id)
+			x := &conversationActions{r: r.runtimeFor(node), cv: cv, comp: r.App.ComposerOn(node, id)}
+			return cv, x.stageOutgoing(composer.Message{Text: node})
+		}
+		a, first := stage(survivor)
+		b, second := stage(failed)
+		if first == nil || second == nil || len(a.Turns) != 1 || len(b.Turns) != 1 {
+			t.Fatal("expected both nodes to show their own pending input")
+		}
+		r.runtimeFor(failed).discardCapturedOutgoing(id, second)
+		if len(a.Turns) != 1 || a.Turns[0].User != survivor || len(b.Turns) != 0 || r.runtimeFor(survivor).composerOutgoing[id] != first {
+			t.Fatal("rejection affected a restored session on another node")
+		}
+		r.runtimeFor(survivor).discardCapturedOutgoing(id, first)
+	}
+}
+
 func TestOutgoingMessageProjection(t *testing.T) {
 	node, session, turn, request := protocol.NodeID{1}, protocol.SessionID{2}, protocol.TurnID{3}, protocol.RequestID{4}
 	snapshot := protocol.DefaultSnapshot()

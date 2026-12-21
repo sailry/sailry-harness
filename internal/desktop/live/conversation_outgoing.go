@@ -157,7 +157,7 @@ func (r *Runtime) failUnsubmitted(c *ui.Context, id string, err error) bool {
 
 func (r *Runtime) discardOutgoing(id string) {
 	if pending := r.composerOutgoing[id]; pending != nil {
-		if cv := r.App.Data.Find(id); cv != nil {
+		if cv := r.App.Data.FindOn(pending.node, id); cv != nil {
 			cv.Turns = slices.DeleteFunc(cv.Turns, func(turn conversation.Turn) bool { return turn.ID == pending.input.ID })
 		}
 		delete(r.composerOutgoing, id)
