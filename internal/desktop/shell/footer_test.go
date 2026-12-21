@@ -680,6 +680,7 @@ func TestQuestionPopoverOpensForArrival(t *testing.T) {
 	tt, comp, _ := composerAlone(t, "en", 900, func(_ *composer.State, ctx *composer.Context) {
 		pending = &ctx.Interactions
 	})
+	defer checkShellSignals(t, tt)
 	shown := func(text string) bool { tt.Frame(); tt.Frame(); return tt.HasText(text) }
 	pending.Approvals = []composer.Approval{{ID: "one", Title: "Open app", Description: "Notes"}}
 	comp.Refresh(composer.InteractionPart)

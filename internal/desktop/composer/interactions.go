@@ -592,8 +592,7 @@ func (s *State) approval(c *ui.Context, a Approval, actions Actions) {
 
 // outlined is a popover's secondary button.
 func outlined(c *ui.Context, label string) ui.Element {
-	p := theme.Of(c)
-	return kit.Ghost(c, label, false).Style(style.Height(28), style.PaddingX(12), style.MinWidth(48), style.Radius(14), style.BorderWidth(1), style.BorderColor(p.Border)).Children(func() { ui.Text(label).Style(style.FontSize(kit.RowFont)) })
+	return kit.Ghost(c, label, false).Style(style.Height(28), style.PaddingX(12), style.MinWidth(48), style.Radius(14), style.BorderWidth(1), style.BorderColor(func() style.Color { return theme.Of(c).Border })).Children(func() { ui.Text(label).Style(style.FontSize(kit.RowFont)) })
 }
 
 // busyLabel is a button's label, behind a spinner while its action runs.
@@ -611,7 +610,6 @@ const changesShown = 5
 // then an ellipsis for the rest. What each change does and its counts are
 // the diff's to show.
 func changes(c *ui.Context, list []Change) {
-	p := theme.Of(c)
 	ui.Column().Style(style.Gap(6)).Children(func() {
 		for _, f := range list[:min(len(list), changesShown)] {
 			path := f.Path
@@ -621,7 +619,7 @@ func changes(c *ui.Context, list []Change) {
 			ui.Text(path).Style(style.Font("monospace"), style.FontSize(kit.RowFont), style.SingleLine(true)).TruncateMiddle().Style(style.Width(style.Fill), style.MinWidth(0))
 		}
 		if len(list) > changesShown {
-			ui.Text("…").Style(style.FontSize(kit.RowFont), style.TextColor(p.MutedForeground))
+			ui.Text("…").Style(style.FontSize(kit.RowFont), style.TextColor(func() style.Color { return theme.Of(c).MutedForeground }))
 		}
 	})
 }

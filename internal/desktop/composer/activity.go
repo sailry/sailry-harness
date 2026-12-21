@@ -589,12 +589,13 @@ func (s *State) subagentRow(c *ui.Context, k conversation.Child, name string, li
 	row := kit.Ghost(c, name, false).Style(style.Height(26), style.Padding(0, 8), style.Gap(8), style.Justify(style.Start)).
 		Children(func() {
 			kit.ChildAvatarState(c, k.ID, k.Avatar, 16, live && !k.Unsynced && k.Status.Active())
-			ui.Text(name).Style(style.FontSize(kit.RowFont), style.SingleLine(true), style.Grow(1), style.Shrink(1), style.MinWidth(0), style.TextColor(theme.Of(c).MutedForeground))
+			muted := func() style.Color { return theme.Of(c).MutedForeground }
+			ui.Text(name).Style(style.FontSize(kit.RowFont), style.SingleLine(true), style.Grow(1), style.Shrink(1), style.MinWidth(0), style.TextColor(muted))
 			if live && !k.Unsynced && s.ActivityCallbacks != nil && s.ActivityCallbacks.ChildElapsed != nil {
 				clock := activityClock(c)
 				elapsed := ui.NewMemo(func() string { return s.ActivityCallbacks.ChildElapsed(k.ID, clock.Get()) })
 				ui.Show(func() bool { return elapsed.Get() != "" }, func() {
-					ui.Text(elapsed).Style(style.FontSize(kit.CaptionFont), style.NoShrink(true), style.TextColor(theme.Of(c).MutedForeground))
+					ui.Text(elapsed).Style(style.FontSize(kit.CaptionFont), style.NoShrink(true), style.TextColor(muted))
 				})
 			}
 		}).OnClick(func() {

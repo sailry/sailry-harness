@@ -14,6 +14,7 @@ import (
 // shows only the Git badge, and a strip without capsules keeps its row.
 func TestActivityStrip(t *testing.T) {
 	a, tt := newFastTester(t)
+	defer checkShellSignals(t, tt)
 	added, removed := 0, 0
 	for _, f := range a.Data.Workspace.Changes {
 		added += f.Added

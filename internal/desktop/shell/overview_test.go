@@ -74,6 +74,7 @@ func TestOverviewUsesSharedPanel(t *testing.T) {
 
 func TestOverviewUsesCompactFallbackOnlyWhenPanelCannotFit(t *testing.T) {
 	f := newOverviewLifecycleFixture(t, 700)
+	defer checkShellSignals(t, f.tester)
 	f.complete = true
 	clickOverviewHeader(t, f.tester)
 	if f.app.PanelOpen || !f.app.overviews["overview-session"].state.Open() || !f.tester.HasText(i18n.In("en", "chat_assets_waiting")) {

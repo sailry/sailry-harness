@@ -264,7 +264,9 @@ func (*Diff) Op(l DiffLine) byte {
 // ones struck through, the step in progress shimmering while active. The
 // composer's task capsule shows them, in Kit's 14; the transcript shows
 // them in its text size (stepRows).
-func Steps(c *ui.Context, steps []Step, active bool) { stepRows(c, steps, active, 14, false, false) }
+func Steps(c *ui.Context, steps []Step, active bool) {
+	ui.Dynamic(func() { stepRows(c, steps, active, 14, false, false) })
+}
 
 // QuietSteps are Steps for a summary that lists a whole plan at a glance
 // (the session overview): a step to a line of 32 DIPs, cut short with its

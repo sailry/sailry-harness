@@ -301,7 +301,9 @@ func overviewButton(c *ui.Context, s *OverviewState, o *Overview, size float32, 
 				ui.Column().Key("overview-custom").Style(style.Width(style.Fill), style.MaxHeight(maxH), style.Overflow(style.Clip)).Children(func() { o.CustomBody(c, func() { s.popup.Set(false) }) })
 				return
 			}
-			ui.ScrollView().Key("overview-body").Style(style.MaxHeight(maxH)).Children(func() { s.body(c, o, true) })
+			ui.ScrollView().Key("overview-body").Style(style.MaxHeight(maxH)).Children(func() {
+				ui.Dynamic(func() { s.body(c, o, true) })
+			})
 		})
 	}, ui.Placement{Side: ui.SideBottom, Align: style.End})
 }
