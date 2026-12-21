@@ -167,6 +167,7 @@ tool_denied: Cannot access target
 tool_unavailable: Tool unavailable
 task_progress: Task progress
 turn_cancelled: Stopped
+turn_sending: Sending
 turn_queued: Queued
 chat_stopping: Stopping
 turn_continued: Continued

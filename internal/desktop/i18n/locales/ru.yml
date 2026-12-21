@@ -167,6 +167,7 @@ tool_denied: Не удается получить доступ к объекту
 tool_unavailable: Инструмент недоступен
 task_progress: Ход выполнения задачи
 turn_cancelled: Остановлено
+turn_sending: Отправка
 turn_queued: В очереди
 chat_stopping: Остановка
 turn_continued: Продолжено

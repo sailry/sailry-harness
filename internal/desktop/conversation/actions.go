@@ -282,13 +282,19 @@ func (s *State) userFooterAligned(c *ui.Context, t *Turn, over func() bool, fold
 	row.OnHover(hover.Set)
 	hovered := func() bool { return over() || hover.Get() || row.FocusWithin() }
 	row.Style(ui.LiveOpacity(func() float32 {
-		if hovered() || fold.long != nil && fold.long() {
+		if t.Delivery != NoDelivery || hovered() || fold.long != nil && fold.long() {
 			return 1
 		}
 		return 0
 	}))
 	row.Children(func() {
-		if !t.Sent.IsZero() {
+		switch t.Delivery {
+		case Sending:
+			ui.Text(i18n.T(c, "turn_sending")).Style(st.FontSize(kit.RowFont), st.SingleLine(true))
+		case WaitingToStart:
+			ui.Text(i18n.T(c, "turn_queued")).Style(st.FontSize(kit.RowFont), st.SingleLine(true))
+		}
+		if t.Delivery == NoDelivery && !t.Sent.IsZero() {
 			ui.Show(hovered, func() { ui.Text(t.Sent.Format("15:04")).Style(st.FontSize(kit.RowFont), st.SingleLine(true)) })
 		}
 		session := s.renderSession
@@ -313,7 +319,7 @@ func (s *State) userFooterAligned(c *ui.Context, t *Turn, over func() bool, fold
 		}
 		// A read-only session has no Edit; elsewhere it is disabled while it
 		// cannot apply or an editor is already open.
-		if !t.Controls.ReadOnly {
+		if t.Delivery == NoDelivery && !t.Controls.ReadOnly {
 			quiet(c, kit.IconButton(c, icons.Writing, i18n.T(c, "message_edit"), 28, t.Editing != nil)).
 				Disabled(t.Controls.NoEdit || t.Editing != nil).OnClick(func() { actions.Edit(t.ID) })
 		}

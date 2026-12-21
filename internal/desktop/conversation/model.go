@@ -50,6 +50,15 @@ const (
 	WaitingUser
 )
 
+// Delivery describes local input before its run starts. It never enables run controls.
+type Delivery uint8
+
+const (
+	NoDelivery Delivery = iota
+	Sending
+	WaitingToStart
+)
+
 // Turn is a conversation exchange, with input and reply when present.
 type Turn struct {
 	ExternalSender *protocol.ConversationExternalSender
@@ -67,6 +76,7 @@ type Turn struct {
 	Segments []Segment
 	// InputOnly is local input whose admission has not yet been observed.
 	InputOnly bool
+	Delivery  Delivery
 	// Arriving is a message the user just sent, shown before the Node has
 	// it: its row rises into the transcript.
 	Arriving bool

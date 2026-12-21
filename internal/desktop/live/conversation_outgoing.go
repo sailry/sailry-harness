@@ -1,6 +1,8 @@
 package live
 
 import (
+	"fmt"
+	"log/slog"
 	"slices"
 	"time"
 
@@ -8,6 +10,7 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/composer"
 	"github.com/sailry/sailry-harness/internal/desktop/conversation"
 	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
+	"github.com/sailry/sailry-harness/internal/node/logging"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
@@ -15,11 +18,33 @@ import (
 // input belongs to the composer, not to this local turn.
 type conversationOutgoing struct {
 	composer.Queued
-	input    conversation.Turn
-	longTask bool
-	request  protocol.RequestID
-	turn     protocol.TurnID
-	restore  func(*ui.Context, error) bool
+	node                string
+	input               conversation.Turn
+	submitted, admitted time.Time
+	reported            bool
+	longTask            bool
+	request             protocol.RequestID
+	turn                protocol.TurnID
+	restore             func(*ui.Context, error) bool
+}
+
+// Report a slow local handoff once. Queue publication can precede its ACK.
+func (p *conversationOutgoing) observeDelivery(stage string) {
+	if p.reported || p.input.Sent.IsZero() || p.submitted.IsZero() {
+		return
+	}
+	elapsed := time.Since(p.input.Sent)
+	if elapsed < time.Second {
+		return
+	}
+	p.reported = true
+	admission := int64(-1)
+	if !p.admitted.IsZero() {
+		admission = p.admitted.Sub(p.submitted).Milliseconds()
+	}
+	logging.Emit(slog.LevelInfo, slog.String("area", "desktop"), slog.String("operation", "conversation_send"),
+		slog.String("stage", stage), slog.String("request", p.request.String()), slog.String("turn", p.turn.String()),
+		slog.Int64("duration_us", elapsed.Microseconds()), slog.String("detail", fmt.Sprintf("prepare_ms=%d admission_ms=%d", p.submitted.Sub(p.input.Sent).Milliseconds(), admission)))
 }
 
 func (x *conversationActions) stageOutgoing(message composer.Message) *conversationOutgoing {
@@ -53,7 +78,7 @@ func (x *conversationActions) stageOutgoing(message composer.Message) *conversat
 			input.Files = append(input.Files, file)
 		}
 	}
-	pending := &conversationOutgoing{input: input, longTask: message.LongTask, restore: func(c *ui.Context, err error) bool {
+	pending := &conversationOutgoing{node: x.cv.Node, input: input, longTask: message.LongTask, restore: func(c *ui.Context, err error) bool {
 		if x.restore == nil || x.restoreDraft == composerFingerprint(x.comp) {
 			return false
 		}
@@ -64,21 +89,30 @@ func (x *conversationActions) stageOutgoing(message composer.Message) *conversat
 	x.comp.HoldOutgoingAttachments(message.Attachments, func() bool { return x.r.composerOutgoing[x.cv.ID] == pending })
 	x.r.projectOutgoing(x.cv, protocol.ConversationPage{})
 	x.r.App.Messages.List(x.cv.ID).ScrollToEnd()
+	x.r.App.NotifySessionOn(x.cv.Node, x.cv.ID)
 	return pending
 }
 
 func (x *conversationActions) submitTurn(command protocol.Command, pending *conversationOutgoing, done func(protocol.Output, error)) {
 	id := x.cv.ID
+	if pending != nil {
+		pending.submitted = time.Now()
+	}
 	request := x.turn(command, func(output protocol.Output, err error) {
 		if pending != nil && (x.r.composerOutgoing[id] == pending || x.r.composerTrayOutgoing[id] == pending) {
 			ack, valid := detail[protocol.QueuedTurn](output.Data)
 			switch {
 			case err != nil:
+				pending.observeDelivery("failed")
 				x.r.discardCapturedOutgoing(id, pending)
 			case pending.turn != (protocol.TurnID{}):
 				// The publication already identified this request.
 			case output.Kind == "queued_turn" && valid && ack.ID != (protocol.TurnID{}) && ack.Session.String() == id && ack.Request == pending.request:
 				pending.turn = ack.ID
+				pending.admitted = time.Now()
+				if x.r.composerOutgoing[id] == pending {
+					x.r.App.NotifySessionOn(pending.node, id)
+				}
 			default:
 				x.r.discardCapturedOutgoing(id, pending)
 			}
@@ -127,6 +161,9 @@ func (r *Runtime) discardOutgoing(id string) {
 			cv.Turns = slices.DeleteFunc(cv.Turns, func(turn conversation.Turn) bool { return turn.ID == pending.input.ID })
 		}
 		delete(r.composerOutgoing, id)
+		// A rejected request may have no feed publication. Recompute the
+		// send gate even for a composer-only mount without a transcript.
+		r.App.NotifySessionOn(pending.node, id)
 	}
 }
 
@@ -211,6 +248,9 @@ func (r *Runtime) projectOutgoing(cv *viewmodel.Conversation, page protocol.Conv
 		return nil
 	}
 	turn := r.outgoingTurn(pending, cv.ID, page)
+	if turn != (protocol.TurnID{}) && pending.admitted.IsZero() {
+		pending.admitted = time.Now()
+	}
 	cv.Turns = slices.DeleteFunc(cv.Turns, func(turn conversation.Turn) bool { return turn.ID == pending.input.ID })
 	var overlay *conversationOutgoing
 	if turn != (protocol.TurnID{}) {
@@ -220,6 +260,7 @@ func (r *Runtime) projectOutgoing(cv *viewmodel.Conversation, page protocol.Conv
 		}) || slices.ContainsFunc(page.Runs, func(run protocol.ConversationRun) bool {
 			return run.Turn == turn && run.Input != nil
 		})) {
+			pending.observeDelivery("handoff")
 			r.adoptOutgoingImageFacts(cv.ID, pending.input.Images)
 			delete(r.composerOutgoing, cv.ID)
 			return nil
@@ -240,6 +281,7 @@ func (r *Runtime) projectOutgoing(cv *viewmodel.Conversation, page protocol.Conv
 			if page.Queue.Paused || ahead || slices.ContainsFunc(page.Runs, func(run protocol.ConversationRun) bool {
 				return run.Turn != turn && run.Status == "running"
 			}) {
+				pending.observeDelivery("queued")
 				delete(r.composerOutgoing, cv.ID)
 				return nil
 			}
@@ -252,6 +294,7 @@ func (r *Runtime) projectOutgoing(cv *viewmodel.Conversation, page protocol.Conv
 			if turn.ID != turnID {
 				continue
 			}
+			pending.observeDelivery("run")
 			// Until the claimed input arrives, the queue may only supply a
 			// clipped preview. Keep this sender's full text and image facts.
 			turn.User = pending.input.User
@@ -267,7 +310,12 @@ func (r *Runtime) projectOutgoing(cv *viewmodel.Conversation, page protocol.Conv
 	}
 	// Until admission is observed only the user's own input is known. In
 	// particular, do not invent a running assistant or a successful outcome.
-	cv.Turns = append(cv.Turns, pending.input)
+	input := pending.input
+	input.Delivery = conversation.Sending
+	if pending.turn != (protocol.TurnID{}) {
+		input.Delivery = conversation.WaitingToStart
+	}
+	cv.Turns = append(cv.Turns, input)
 	cv.Session.Loading = false
 	return overlay
 }

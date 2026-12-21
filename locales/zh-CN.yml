@@ -1062,6 +1062,7 @@ user: 你
 assistant: Sailry
 turn_preview: 示例回合
 turn_preview_time: "10:09"
+turn_sending: 正在发送
 turn_queued: 等待处理
 turn_running: 已处理
 turn_waiting: 等待确认

@@ -167,6 +167,7 @@ tool_denied: ターゲットにアクセスできません
 tool_unavailable: ツールが利用できません
 task_progress: タスクの進<0xE6><0x8D><0x97>
 turn_cancelled: 停止済み
+turn_sending: 送信中
 turn_queued: キュー
 chat_stopping: 停止中
 turn_continued: 引き継ぎ済み

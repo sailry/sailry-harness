@@ -75,7 +75,9 @@ func TestMountedSendAdmissionFrames(t *testing.T) {
 			}
 			ctx := &composer.Context{}
 			var ack bool
+			var deliverAck func()
 			tt := uitest.New(func(c *ui.Context) {
+				deliverAck = func() { applyOverviewCallbacks(r, c) }
 
 				theme.Apply(c, "", theme.Light)
 				x := &conversationActions{r: r, c: c, cv: cv, comp: comp}
@@ -126,6 +128,10 @@ func TestMountedSendAdmissionFrames(t *testing.T) {
 				tt.Key(0, ui.KeyEnter)
 			}
 			tt.Frame()
+			sending, queued := i18n.In(locale, "turn_sending"), i18n.In(locale, "turn_queued")
+			if !tc.busy && (!tt.HasText(sending) || comp.Running) {
+				t.Fatalf("no immediate delivery feedback before receipt: %q", tt.Texts())
+			}
 			r.workers.Wait()
 			var req protocol.Request
 			select {
@@ -197,6 +203,10 @@ func TestMountedSendAdmissionFrames(t *testing.T) {
 					check(stage, base, local, !local)
 				} else {
 					check(stage, base+1, false, false)
+					admitted := ack || !local
+					if tt.HasText(sending) == admitted || tt.HasText(queued) != admitted {
+						t.Fatalf("%s: incorrect delivery state: %q", stage, tt.Texts())
+					}
 					if !cv.Turns[base].InputOnly || comp.Running {
 						t.Fatalf("%s: admission started an assistant before claim", stage)
 					}
@@ -205,6 +215,14 @@ func TestMountedSendAdmissionFrames(t *testing.T) {
 			waiting("local submission", true)
 			if tc.ackFirst {
 				ack = true
+				if !tc.busy {
+					// No feed or explicit view refresh accompanies this receipt.
+					deliverAck()
+					tt.Frame()
+					if !tt.HasText(queued) || tt.HasText(sending) || comp.Running {
+						t.Fatalf("receipt alone did not refresh delivery state: %q", tt.Texts())
+					}
+				}
 				waiting("response before publication", true)
 			}
 			run := protocol.ConversationRun{Session: id, Turn: sent, Kind: "task", Status: "queued", Sequence: 3, Revision: 1}
@@ -249,6 +267,9 @@ func TestMountedSendAdmissionFrames(t *testing.T) {
 				run.Status, run.StartedMs = protocol.ConversationStatusRunning, new(int64(3000))
 				publish("run", run)
 				check("claimed before input with stale queue", base+1, false, false)
+				if tt.HasText(sending) || tt.HasText(queued) {
+					t.Fatalf("delivery status outlived admission: %q", tt.Texts())
+				}
 				if cv.Turns[base].ID != sent.String() || cv.Turns[base].Reply.Status != conversation.Running {
 					t.Fatalf("claim did not adopt the sent input: %+v", cv.Turns[base])
 				}

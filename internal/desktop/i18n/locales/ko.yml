@@ -167,6 +167,7 @@ tool_denied: 대상에 접근할 수 없음
 tool_unavailable: 사용할 수 없는 도구
 task_progress: 작업 진행 상태
 turn_cancelled: 중지됨
+turn_sending: 전송 중
 turn_queued: 대기열
 chat_stopping: 중지 중
 turn_continued: 이어짐

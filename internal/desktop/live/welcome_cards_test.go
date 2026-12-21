@@ -226,6 +226,9 @@ func TestMountedComposerInlineToolbarAndFirstSend(t *testing.T) {
 	click(t, window, ui.RoleButton, i18n.In("en", "send"))
 	r.workers.Wait()
 	window.Frame()
+	if button, ok := window.AccessByRole(ui.RoleButton, i18n.In("en", "send")); !ok || button.Disabled {
+		t.Fatal("rejected send left the mounted draft blocked without a feed update")
+	}
 	if comp.Draft != draft || r.conversationCreations[draftID] != nil || reads != 1 {
 		t.Fatalf("rejected first send: draft=%q, reads=%d", comp.Draft, reads)
 	}

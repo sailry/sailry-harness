@@ -167,6 +167,7 @@ tool_denied: No se puede acceder al objetivo
 tool_unavailable: Herramienta no disponible
 task_progress: Progreso de la tarea
 turn_cancelled: Detenido
+turn_sending: Enviando
 turn_queued: En cola
 chat_stopping: Deteniendo
 turn_continued: Continuado

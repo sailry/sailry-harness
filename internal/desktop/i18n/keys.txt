@@ -175,6 +175,7 @@ tool_denied
 tool_unavailable
 task_progress
 turn_cancelled
+turn_sending
 turn_queued
 chat_stopping
 turn_continued

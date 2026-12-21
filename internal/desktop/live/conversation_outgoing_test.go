@@ -41,6 +41,32 @@ func TestComposerAttachmentIdentity(t *testing.T) {
 	}
 }
 
+func TestSplitOutgoingDeliveryIsolation(t *testing.T) {
+	node := protocol.NodeID{1}
+	left := &viewmodel.Conversation{Node: node.String(), ID: protocol.SessionID{1}.String()}
+	right := &viewmodel.Conversation{Node: node.String(), ID: protocol.SessionID{2}.String()}
+	r := &Runtime{App: shell.NewLive(&viewmodel.Data{Workspace: &viewmodel.Workspace{}, Unassigned: []*viewmodel.Conversation{left, right}})}
+	stage := func(cv *viewmodel.Conversation, req protocol.RequestID) *conversationOutgoing {
+		x := &conversationActions{r: r, cv: cv, comp: r.App.Composer(cv.ID)}
+		p := x.stageOutgoing(composer.Message{Text: "Continue"})
+		p.request = req
+		return p
+	}
+	first := stage(left, protocol.RequestID{1})
+	second := stage(right, protocol.RequestID{2})
+	page := protocol.DefaultConversationPage()
+	page.Session = protocol.SessionID{2}
+	page.Queue.Items = []protocol.ConversationPending{{Turn: protocol.TurnID{2}, Request: &second.request, Kind: "task", Ready: true}}
+	r.projectOutgoing(right, page)
+	if len(right.Turns) != 1 || right.Turns[0].Delivery != conversation.WaitingToStart || len(left.Turns) != 1 || left.Turns[0].Delivery != conversation.Sending || left.Running() || right.Running() {
+		t.Fatal("out-of-order admission crossed panes or started an unclaimed reply")
+	}
+	r.discardCapturedOutgoing(left.ID, first)
+	if len(left.Turns) != 0 || len(right.Turns) != 1 || r.composerOutgoing[right.ID] != second {
+		t.Fatal("one pane's failure discarded its sibling's input")
+	}
+}
+
 func TestOutgoingMessageProjection(t *testing.T) {
 	node, session, turn, request := protocol.NodeID{1}, protocol.SessionID{2}, protocol.TurnID{3}, protocol.RequestID{4}
 	snapshot := protocol.DefaultSnapshot()

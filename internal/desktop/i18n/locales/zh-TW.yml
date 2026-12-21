@@ -167,6 +167,7 @@ tool_denied: 無法訪問目標
 tool_unavailable: 工具暫不可用
 task_progress: 任務進度
 turn_cancelled: 已停止
+turn_sending: 正在傳送
 turn_queued: 等待處理
 chat_stopping: 正在停止
 turn_continued: 已接續
