@@ -2,8 +2,10 @@ package plugins
 
 import (
 	"encoding/json"
+	"fmt"
 	"slices"
 	"testing"
+	"time"
 
 	sty "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -36,14 +38,15 @@ func testTreeRows(t *testing.T) {
 					if err != nil {
 						t.Fatal(err)
 					}
-					ui.Column().Style(sty.Size(sty.Fill)).Children(func() {
+					ui.Column().Style(sty.Width(sty.Fill), sty.Height(300)).Children(func() {
 						_, err = native.renderTree(view, NativeElement{ID: 1, Module: "sailry/ui", Export: "ResourceTree", Props: props}, nil, nil)
 						if err != nil {
 							t.Fatal(err)
 						}
 					})
 				})
-			}, 400, 300)
+			}, 400, 360)
+			t.Cleanup(tester.Close)
 			frame := func() {
 				tester.Frame()
 				tester.Frame()
@@ -114,6 +117,28 @@ func testTreeRows(t *testing.T) {
 			if row("Folder").Expanded || tester.HasText("Child") {
 				t.Fatal("collapsing a folder left its child visible")
 			}
+			for i := range 24 {
+				id := fmt.Sprintf("item%d", i)
+				items = append(items, nativeTreeItem{ID: id, Label: id})
+			}
+			revision.Set(3)
+			frame()
+			img := tester.Image()
+			for y := 305; y < 350; y++ {
+				for x := 10; x < 150; x++ {
+					if img.RGBAAt(x, y) != img.RGBAAt(0, y) {
+						t.Fatalf("item painted outside the viewport at %d,%d", x, y)
+					}
+				}
+			}
+			tester.Scroll(ui.Point{X: 120, Y: 150}, 0, 1000)
+			tester.Advance(300 * time.Millisecond)
+			frame()
+			if b := row("item23").Bounds; b.Y < 0 || b.H != 29 || b.Y+b.H > 300 {
+				t.Fatalf("last tree item not fully visible: %v", b)
+			}
+			click("item23", "item23")
+			event("item23", "open")
 		})
 	}
 	// open:"double" selects a file on a click and opens it on a double click,

@@ -292,7 +292,7 @@ func (binding *NativeBinding) renderTree(view *ui.Context, element NativeElement
 			row.OnShortcut(shortcut.modifiers, shortcut.key, func() { emit(item.ID, "command", map[string]any{"action": shortcut.action}) })
 		}
 	}).Expanded(state.expanded).Select(cursor).RowHeight(29).RowLabel(func(item nativeTreeItem) string { return item.Label })
-	root := tree.Element.Style(sty.Size(sty.Fill), sty.MinWidth(0))
+	root := tree.Element.Style(sty.Size(sty.Fill), sty.MinWidth(0), sty.Overflow(sty.Scroll))
 	tree.OnKey(func(event ui.KeyEvent) bool {
 		if next := cursor.Peek(); next != "" && next != state.cursor {
 			selectRow(next, event.Mods)
