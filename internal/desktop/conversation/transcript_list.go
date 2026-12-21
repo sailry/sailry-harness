@@ -149,9 +149,9 @@ func (s *State) UpdateSlot(slot, id string, turns []Turn, sess *Session, actions
 		retargeted := !reflect.ValueOf(actions).Comparable() || m.actions != actions
 		if m.session != sess || retargeted {
 			m.stream = nil
-			// Docked displays copy Session to install slot-local presentation
-			// on every delivery. Their completed rows compare that data by value.
-			if retargeted || m.slot == m.id {
+			// Eligible completed rows compare session presentation by value.
+			// Their action callbacks, in contrast, capture the concrete target.
+			if retargeted {
 				m.invalidation++
 			}
 		}
@@ -442,8 +442,9 @@ func (l *transcriptList) view() ui.Element {
 		type projection struct {
 			revision uint64
 			index    int
-			text     textProjection
+			text     *textProjection
 		}
+		var previousText *textProjection
 		position := ui.NewMemo(func() projection {
 			revision, i := m.revision.Get(), row.Index()
 			// The projection can be newer than ListRow.Index while a page
@@ -458,15 +459,17 @@ func (l *transcriptList) view() ui.Element {
 					}
 				}
 			}
-			if text, ok := m.completedText(i); ok {
-				return projection{index: i, text: text}
+			previousText = m.completedText(i, previousText)
+			if previousText != nil {
+				return projection{index: i, text: previousText}
 			}
 			return projection{revision: revision, index: i}
 		})
 		// Follow row-local presentation (palette, language and message size)
 		// without remounting the list or subscribing it to streaming text.
 		ui.Dynamic(func() {
-			i := position.Get().index
+			pos := position.Get()
+			i := pos.index
 			if i < 0 {
 				return
 			}
@@ -476,6 +479,9 @@ func (l *transcriptList) view() ui.Element {
 			defer func() { s.cache = previous }()
 			m.withSession(func() {
 				t := m.turns[i]
+				if pos.text != nil {
+					t.Reply.Changes = pos.text.changes
+				}
 				cache.stream = nil
 				if i == len(m.turns)-1 {
 					if shape, src := m.streamTail(); src != "" {
