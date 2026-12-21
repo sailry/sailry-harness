@@ -30,7 +30,7 @@ func FileResourcePage() shell.NativePage {
 		Render: func(c *ui.Context, app *shell.App) {
 			app.RenderResource(c, func(project *panel.Project) {
 				if selectInitialFile(project) {
-					app.Notify()
+					ui.OnCleanup(c.After(0, app.Notify))
 				}
 				ui.DynamicOn(func() string { app.Observe(); return project.Files.File() }, func(path string) { project.FileEditor(c, path, true) })
 			})

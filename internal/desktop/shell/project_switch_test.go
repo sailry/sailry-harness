@@ -16,6 +16,7 @@ func TestProjectPageSwitchesProject(t *testing.T) {
 	}{{"project chat", false}, {"unassigned chat", true}} {
 		t.Run(test.name, func(t *testing.T) {
 			a, tt := newTester(t)
+			defer checkShellSignals(t, tt)
 			if test.noChatProject {
 				cv := &preview.Conversation{ID: "projectless-chat", Title: "Unassigned conversation"}
 				a.Data.Unassigned = append(a.Data.Unassigned, cv)
