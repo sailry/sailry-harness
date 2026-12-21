@@ -940,8 +940,11 @@ func (s *State) toolbar(c *ui.Context, ctx *Context, actions Actions, submit fun
 					if ctx.LongTaskMode != nil && !ctx.Child && !ctx.Readonly {
 						s.longTaskControl(c, ctx)
 					}
+				})
+				s.indicators(c, ctx, true)
+				ui.Dynamic(func() {
+					observe()
 					if !ctx.HideDevelopment {
-						s.indicators(c, ctx, true)
 						s.renderPluginControls(c, "composer", ControlStart)
 					}
 				})
@@ -958,8 +961,11 @@ func (s *State) toolbar(c *ui.Context, ctx *Context, actions Actions, submit fun
 					if !ctx.HideDevelopment {
 						s.renderPluginControls(c, "composer", ControlEnd)
 						s.renderPluginControls(c, "model", ControlStart)
-						s.indicators(c, ctx, false)
 					}
+				})
+				s.indicators(c, ctx, false)
+				ui.Dynamic(func() {
+					observe()
 					if ctx.Docked && !ctx.HideModelPicker && s.Indicator != nil && s.Meter.SimpleFooter != nil {
 						s.Meter.Metrics = s.Metrics
 						s.Meter.Compact = true

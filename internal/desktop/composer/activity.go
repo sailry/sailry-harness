@@ -3,6 +3,7 @@ package composer
 import (
 	"fmt"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -164,11 +165,9 @@ func (s *State) activity(c *ui.Context, ctx *Context, actions Actions) {
 					s.badge(c, b, actions)
 				}
 				s.progress(c, a.Progress, a.Connected && !a.Unsynced)
-				s.commandActivity(c, a, actions)
-				if !ctx.Readonly {
-					s.subagents(c, a, actions)
-				}
 			})
+			s.commandActivity(c, ctx, actions)
+			s.subagents(c, ctx, actions)
 		})
 		ui.Dynamic(func() { s.observe(ActivityPart); s.draftRecovery(c, ctx) })
 		// An unchanged question owns a live text editor. Do not replace it on
@@ -359,57 +358,89 @@ func count(c *ui.Context, one, many string, n int) string {
 	return i18n.T(c, many, "count", n)
 }
 
-// commandActivity is the running commands' capsule and popover, then the
-// capsule of the ports they listen on.
-func (s *State) commandActivity(c *ui.Context, a Activity, actions Actions) {
-	connected, unavailable := a.Connected, false
-	if s.ActivityCallbacks != nil && s.ActivityCallbacks.CommandState != nil {
-		connected, unavailable = s.ActivityCallbacks.CommandState()
-	}
-	var running []Command
-	for _, cmd := range a.Commands {
-		if cmd.Status == CommandRunning || cmd.Status == CommandStopping {
-			running = append(running, cmd)
-		}
-	}
-	if len(running) == 0 {
-		s.act.commands, s.act.services = false, false
-		return
-	}
-	label := count(c, "background_one", "background_count", len(running))
-	trigger := working(c, icons.Terminal, label, connected, s.act.commands)
-	open := activityToggle(trigger, &s.act.commands)
-	activityPanel(c, trigger, open, 400, 8, func() {
+// Keep the busy mark mounted while output or other activity changes. The
+// popover observes the full publication separately from its trigger.
+type workChip struct {
+	count   int
+	running bool
+}
 
-		if unavailable {
-			ui.Text(i18n.T(c, "background_unavailable")).Style(style.FontSize(kit.RowFont), style.TextColor(theme.Of(c).MutedForeground))
+func (s *State) commandActivity(c *ui.Context, ctx *Context, actions Actions) {
+	type commands struct {
+		running                []Command
+		connected, unavailable bool
+	}
+	current := ui.NewMemo(func() *commands {
+		s.observe(ActivityPart)
+		a := commands{connected: ctx.Activity.Connected}
+		if s.ActivityCallbacks != nil && s.ActivityCallbacks.CommandState != nil {
+			a.connected, a.unavailable = s.ActivityCallbacks.CommandState()
 		}
-		ui.ScrollView().Style(style.MaxHeight(320), style.Gap(4)).Children(func() {
-			expanded := ui.NewSignal(s.act.command)
-			for _, cmd := range running {
-				ui.Dynamic(func() { expanded.Get(); s.commandRow(c, cmd, connected, actions, expanded) })
+		for _, cmd := range ctx.Activity.Commands {
+			if cmd.Status == CommandRunning || cmd.Status == CommandStopping {
+				a.running = append(a.running, cmd)
 			}
+		}
+		return &a
+	})
+	ui.DynamicOn(func() workChip {
+		a := current.Get()
+		return workChip{len(a.running), a.connected}
+	}, func(chip workChip) {
+		if chip.count == 0 {
+			s.act.commands = false
+			return
+		}
+		label := count(c, "background_one", "background_count", chip.count)
+		trigger := working(c, icons.Terminal, label, chip.running, s.act.commands)
+		open := activityToggle(trigger, &s.act.commands)
+		activityPanel(c, trigger, open, 400, 8, func() {
+			ui.Dynamic(func() {
+				a := current.Get()
+				if a.unavailable {
+					ui.Text(i18n.T(c, "background_unavailable")).Style(style.FontSize(kit.RowFont), style.TextColor(theme.Of(c).MutedForeground))
+				}
+				ui.ScrollView().Style(style.MaxHeight(320), style.Gap(4)).Children(func() {
+					expanded := ui.NewSignal(s.act.command)
+					for _, cmd := range a.running {
+						ui.Dynamic(func() { expanded.Get(); s.commandRow(c, cmd, a.connected, actions, expanded) })
+					}
+				})
+			})
 		})
 	})
-	s.services(c, running, connected, actions)
+	type ports struct {
+		connected bool
+		list      []service
+	}
+	visible := ui.NewMemoFunc(func() ports {
+		a := current.Get()
+		return ports{a.connected, s.serviceList(a.running)}
+	}, func(a, b ports) bool { return a.connected == b.connected && slices.Equal(a.list, b.list) })
+	ui.Dynamic(func() {
+		p := visible.Get()
+		s.serviceChips(c, p.list, p.connected, actions)
+	})
 }
 
 // service is a port a running command listens on.
 type service struct {
-	port    int
-	command string
+	port           int
+	command, label string
+	busy           bool
 }
 
 // serviceList is the ports the running commands listen on, each once, in
 // the commands' order, with the first command serving it on one line.
-func serviceList(running []Command) []service {
+func (s *State) serviceList(running []Command) []service {
 	var list []service
 	seen := map[int]bool{}
 	for _, cmd := range running {
 		for _, port := range cmd.Ports {
 			if !seen[port] {
 				seen[port] = true
-				list = append(list, service{port, strings.Join(strings.Fields(cmd.Command), " ")})
+				label, busy := s.serviceState(port)
+				list = append(list, service{port, strings.Join(strings.Fields(cmd.Command), " "), label, busy})
 			}
 		}
 	}
@@ -434,7 +465,10 @@ func (s *State) serviceState(port int) (string, bool) {
 // A single port opens directly. Multiple ports share one activity chip
 // and the same anchored, scrollable list layout as background commands.
 func (s *State) services(c *ui.Context, running []Command, connected bool, actions Actions) {
-	list := serviceList(running)
+	s.serviceChips(c, s.serviceList(running), connected, actions)
+}
+
+func (s *State) serviceChips(c *ui.Context, list []service, connected bool, actions Actions) {
 	if len(list) < 2 {
 		s.act.services = false
 		if len(list) == 1 {
@@ -462,7 +496,7 @@ func (s *State) serviceKey(name string) string {
 // serviceButton keeps the direct chip and each list row on the same
 // forward, busy state and accessible command description.
 func (s *State) serviceButton(c *ui.Context, item service, connected bool, actions Actions, open *ui.Signal[bool]) {
-	label, busy := s.serviceState(item.port)
+	label, busy := item.label, item.busy
 	name := i18n.T(c, "port_mappings") + ": " + strconv.Itoa(item.port)
 	key := s.serviceKey("service-" + strconv.Itoa(item.port))
 	content := func() {
@@ -546,40 +580,55 @@ func (s *State) commandRow(c *ui.Context, cmd Command, connected bool, actions A
 
 // subagents is the running subagents' capsule and its picker, a row each
 // opening its session.
-func (s *State) subagents(c *ui.Context, a Activity, actions Actions) {
-	if len(a.Children) == 0 {
-		s.act.children = false
-		return
-	}
-	label := count(c, "composer_subagent_one", "composer_subagent_count", len(a.Children))
-	running := false
-	for _, child := range a.Children {
-		running = running || !child.Unsynced && child.Status.Active()
-	}
-	live := a.Connected && !a.Unsynced
-	trigger := working(c, icons.Bot, label, live && running, s.act.children)
-	open := activityToggle(trigger, &s.act.children)
-	activityPanel(c, trigger, open, 360, 8, func() {
-
-		ui.ScrollView().Style(style.MaxHeight(6*28), style.Gap(2)).Children(func() {
-			for _, k := range a.Children {
-				name := k.Title
-				if name == "" {
-					name = i18n.T(c, "chat_child")
-				}
-				stop := s.ActivityCallbacks != nil && s.ActivityCallbacks.StopChild != nil && (k.Status == conversation.ChildRunning || k.Status == conversation.ChildStopping)
-				if stop {
-					ui.Row().Style(style.Gap(2), style.Align(style.Center)).Children(func() {
-						s.subagentRow(c, k, name, live, actions, open).Style(style.Grow(1), style.Shrink(1), style.MinWidth(0))
-						busy := k.Status == conversation.ChildStopping || s.ActivityCallbacks.ChildBusy != nil && s.ActivityCallbacks.ChildBusy(k.ID)
-						kit.IconButton(c, icons.Square, i18n.T(c, "subagent_stop"), 24, false).
-							Disabled(!a.Connected || busy).OnClick(func() { s.ActivityCallbacks.StopChild(k.ID) })
-					})
-					continue
-				}
-				s.subagentRow(c, k, name, live, actions, open).Style(style.Width(style.Fill))
-			}
+func (s *State) subagents(c *ui.Context, ctx *Context, actions Actions) {
+	ui.DynamicOn(func() workChip {
+		s.observe(ActivityPart)
+		if ctx.Readonly {
+			return workChip{}
+		}
+		a := ctx.Activity
+		running := false
+		for _, child := range a.Children {
+			running = running || !child.Unsynced && child.Status.Active()
+		}
+		return workChip{len(a.Children), a.Connected && !a.Unsynced && running}
+	}, func(chip workChip) {
+		if chip.count == 0 {
+			s.act.children = false
+			return
+		}
+		label := count(c, "composer_subagent_one", "composer_subagent_count", chip.count)
+		trigger := working(c, icons.Bot, label, chip.running, s.act.children)
+		open := activityToggle(trigger, &s.act.children)
+		activityPanel(c, trigger, open, 360, 8, func() {
+			ui.Dynamic(func() {
+				s.observe(ActivityPart)
+				s.subagentRows(c, ctx.Activity, actions, open)
+			})
 		})
+	})
+}
+
+func (s *State) subagentRows(c *ui.Context, a Activity, actions Actions, open *ui.Signal[bool]) {
+	live := a.Connected && !a.Unsynced
+	ui.ScrollView().Style(style.MaxHeight(6*28), style.Gap(2)).Children(func() {
+		for _, k := range a.Children {
+			name := k.Title
+			if name == "" {
+				name = i18n.T(c, "chat_child")
+			}
+			stop := s.ActivityCallbacks != nil && s.ActivityCallbacks.StopChild != nil && (k.Status == conversation.ChildRunning || k.Status == conversation.ChildStopping)
+			if stop {
+				ui.Row().Style(style.Gap(2), style.Align(style.Center)).Children(func() {
+					s.subagentRow(c, k, name, live, actions, open).Style(style.Grow(1), style.Shrink(1), style.MinWidth(0))
+					busy := k.Status == conversation.ChildStopping || s.ActivityCallbacks.ChildBusy != nil && s.ActivityCallbacks.ChildBusy(k.ID)
+					kit.IconButton(c, icons.Square, i18n.T(c, "subagent_stop"), 24, false).
+						Disabled(!a.Connected || busy).OnClick(func() { s.ActivityCallbacks.StopChild(k.ID) })
+				})
+				continue
+			}
+			s.subagentRow(c, k, name, live, actions, open).Style(style.Width(style.Fill))
+		}
 	})
 }
 

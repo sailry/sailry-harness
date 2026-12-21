@@ -128,6 +128,55 @@ func (s *State) noticeTray(c *ui.Context, ctx *Context) {
 	})
 }
 
+// Snapshot display values, not the host's mutable slice or its per-update
+// callbacks. The native editor owns its text between loads. An unchanged
+// refresh must leave its selection, the drag handles and the row fades alone.
+func (s *State) queueBody(c *ui.Context, ctx *Context, draw func()) {
+	type row struct {
+		id, label, summary string
+		revision           uint64
+		files              int
+		marker, notice     bool
+		compaction, guided bool
+	}
+	type layout struct {
+		state                queueState
+		open, child, blocked bool
+		folds, outgoing      bool
+	}
+	type body struct {
+		layout
+		rows []row
+	}
+	key := ui.NewMemoFunc(func() body {
+		s.observe(QueuePart)
+		b := body{layout: layout{state: s.queue, open: s.queueOpen, child: ctx.Child, blocked: queueBlocked(ctx), folds: waiting(ctx) > 1}}
+		b.state.text = ""
+		if b.folds && !b.open && b.state.editing == "" {
+			return b
+		}
+		add := func(item Queued) {
+			b.rows = append(b.rows, row{item.ID, queueLabel(c, item), item.Summary, item.Revision, len(item.Attachments), item.Marker != nil, item.Notice, item.Compaction, item.Guided})
+		}
+		if b.state.editing != "" {
+			if item := queuedItem(ctx, b.state.editing); item != nil {
+				add(*item)
+			}
+			return b
+		}
+		b.rows = make([]row, 0, waiting(ctx))
+		for _, item := range ctx.Queue {
+			add(item)
+		}
+		if ctx.Outgoing != nil {
+			b.outgoing = true
+			add(*ctx.Outgoing)
+		}
+		return b
+	}, func(a, b body) bool { return a.layout == b.layout && slices.Equal(a.rows, b.rows) })
+	ui.Dynamic(func() { key.Get(); draw() })
+}
+
 // queueTray is 8 in from the surface's sides, padding 4, the top corners
 // rounded 2xl, a step lighter than the surface in a light theme, its lower
 // edge tucked a corner's radius behind the surface so no gap shows beside
@@ -146,7 +195,7 @@ func (s *State) queueTray(c *ui.Context, ctx *Context, actions Actions) {
 	ui.Column().Key("queue-slot").Style(style.Width(style.Fill), style.PaddingX(16), style.Justify(style.End), trayHeight).Children(func() {
 		ui.Show(func() bool {
 			s.observe(QueuePart)
-			if q.editing != "" && !queued(ctx, q.editing) {
+			if q.editing != "" && queuedItem(ctx, q.editing) == nil {
 				*q = queueState{generation: q.generation + 1}
 			}
 			return waiting(ctx) > 0
@@ -169,8 +218,7 @@ func (s *State) queueTray(c *ui.Context, ctx *Context, actions Actions) {
 			}, kit.SurfaceTint)
 			tray.Label(func() string { s.observe(QueuePart); return i18n.T(c, "queue_count", "count", len(ctx.Queue)) }).Children(func() {
 				ui.Show(func() bool { s.observe(QueuePart); return waiting(ctx) > 1 }, func() { s.queueHeader(c, ctx, s.queueOpen || q.editing != "") })
-				ui.Dynamic(func() {
-					s.observe(QueuePart)
+				s.queueBody(c, ctx, func() {
 					folds := waiting(ctx) > 1
 					if folds && !s.queueOpen && q.editing == "" {
 						return
@@ -248,7 +296,11 @@ func (s *State) queueList(c *ui.Context, ctx *Context, actions Actions) {
 			list := slices.Clone(ctx.Queue)
 			kit.SortableList(c, &list, func(q Queued) string { return q.ID }, kit.SortableListProps{
 				Gap: 4, Handle: i18n.T(c, "queue_drag"), Disabled: queueBlocked(ctx),
-				OnMove: func(_, to int) { actions.MoveQueued(list[to].ID, after(list, list[to].ID)) },
+				OnMove: func(_, to int) {
+					// Reconcile the local order even if the host rejects the move.
+					s.queue.generation++
+					actions.MoveQueued(list[to].ID, after(list, list[to].ID))
+				},
 			}, func(item Queued, handle func()) { s.queueRow(c, ctx, actions, item, handle) })
 		}
 		if ctx.Outgoing != nil {
@@ -271,13 +323,13 @@ func promotable(ctx *Context) string {
 	return ""
 }
 
-func queued(ctx *Context, id string) bool {
-	for _, q := range ctx.Queue {
-		if q.ID == id {
-			return true
+func queuedItem(ctx *Context, id string) *Queued {
+	for i := range ctx.Queue {
+		if ctx.Queue[i].ID == id {
+			return &ctx.Queue[i]
 		}
 	}
-	return false
+	return nil
 }
 
 // queueBlocked reports whether the strip's actions are held: the composer is
@@ -352,8 +404,12 @@ func (s *State) queueRow(c *ui.Context, ctx *Context, actions Actions, item Queu
 				icon, tip = icons.FileText, "queue_read"
 			}
 			queueSmall(c, "edit", icon, i18n.T(c, tip), blocked || item.Guided, func() {
-				s.queue = queueState{editing: item.ID, text: item.Text, original: item.Text, revision: item.Revision, generation: s.queue.generation + 1}
-				s.loadQueued(item)
+				current := queuedItem(ctx, item.ID)
+				if current == nil {
+					return
+				}
+				s.queue = queueState{editing: current.ID, text: current.Text, original: current.Text, revision: current.Revision, generation: s.queue.generation + 1}
+				s.loadQueued(*current)
 				s.Refresh(QueuePart)
 			})
 		}
@@ -424,17 +480,16 @@ func after(list []Queued, id string) string {
 // Close and Remove.
 func (s *State) queueEditor(c *ui.Context, ctx *Context, actions Actions) {
 	q := &s.queue
-	var item Queued
-	for _, x := range ctx.Queue {
-		if x.ID == q.editing {
-			item = x
-		}
+	item := queuedItem(ctx, q.editing)
+	if item == nil {
+		return
 	}
 	changed := item.Text != q.original || item.Revision != q.revision
 	draft := ui.NewSignal(q.text)
 	empty := func() bool { return strings.TrimSpace(draft.Get()) == "" && len(item.Attachments) == 0 }
 	save := func() {
-		if changed || empty() || q.loading || q.saving {
+		item := queuedItem(ctx, q.editing)
+		if item == nil || item.Text != q.original || item.Revision != q.revision || empty() || q.loading || q.saving {
 			return
 		}
 		if item.Save != nil {
@@ -476,7 +531,10 @@ func (s *State) queueEditor(c *ui.Context, ctx *Context, actions Actions) {
 		ui.Row().Key("queue-actions").Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center)).Children(func() {
 			if len(item.Attachments) > 0 {
 				ui.Dynamic(func() {
-					s.strip(c, item.Attachments, nil).Style(style.Shrink(1), style.MinWidth(0), style.PaddingX(4))
+					s.observe(QueuePart)
+					if latest := queuedItem(ctx, q.editing); latest != nil {
+						s.strip(c, latest.Attachments, nil).Style(style.Shrink(1), style.MinWidth(0), style.PaddingX(4))
+					}
 				})
 			}
 			ui.Spacer()
@@ -501,9 +559,13 @@ func (s *State) queueEditor(c *ui.Context, ctx *Context, actions Actions) {
 				reload := button("reload", i18n.T(c, "queue_reload"))
 				kit.Tooltip(c, reload, i18n.T(c, "queue_reload_draft"))
 				reload.OnClick(func() {
-					q.text, q.original = item.Text, item.Text
-					q.revision = item.Revision
-					s.loadQueued(item)
+					latest := queuedItem(ctx, q.editing)
+					if latest == nil {
+						return
+					}
+					q.text, q.original = latest.Text, latest.Text
+					q.revision = latest.Revision
+					s.loadQueued(*latest)
 					s.Refresh(QueuePart)
 				})
 			}

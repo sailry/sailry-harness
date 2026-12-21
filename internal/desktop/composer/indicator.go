@@ -1,6 +1,8 @@
 package composer
 
 import (
+	"slices"
+
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/kit"
@@ -40,19 +42,52 @@ const ringInset = 4
 
 // indicators builds the toolbar's rings on one side, in the order given.
 func (s *State) indicators(c *ui.Context, ctx *Context, start bool) {
-	for i := range ctx.Indicators {
-		if in := &ctx.Indicators[i]; in.Start == start {
-			shown := *in
-			shown.Loading = shown.Loading && !ctx.Activity.Unsynced
-			s.indicator(c, &shown)
-		}
+	// Host closures are rebound with each context. Compare the ring itself
+	// and let an open panel consume the latest callback independently.
+	type ring struct {
+		index                int
+		id, hint             string
+		percent              float64
+		tone                 kit.Tone
+		loading, panel, open bool
+		disabled             bool
 	}
+	visible := ui.NewMemoFunc(func() []ring {
+		s.observe(ToolbarPart)
+		s.observe(RunPart)
+		s.observe(NoticePart)
+		s.observe(ActivityPart)
+		var rings []ring
+		if !ctx.HideDevelopment {
+			for i, in := range ctx.Indicators {
+				if in.Start == start {
+					rings = append(rings, ring{i, in.ID, in.Hint, in.Percent, in.Tone, in.Loading && !ctx.Activity.Unsynced, in.Panel != nil, in.Open, in.Disabled})
+				}
+			}
+		}
+		return rings
+	}, slices.Equal[[]ring])
+	ui.Dynamic(func() {
+		for _, r := range visible.Get() {
+			current := func() *Indicator {
+				if r.index >= len(ctx.Indicators) || ctx.Indicators[r.index].ID != r.id {
+					return nil
+				}
+				return &ctx.Indicators[r.index]
+			}
+			if in := current(); in != nil {
+				shown := *in
+				shown.Loading = r.loading
+				s.indicator(c, &shown, current)
+			}
+		}
+	})
 }
 
 // indicator is one ring: 4 on each side of it and its hint as the tooltip.
 // One with a panel is a small round ghost button whose popover opens over
 // its end; the others are not pressable.
-func (s *State) indicator(c *ui.Context, in *Indicator) {
+func (s *State) indicator(c *ui.Context, in *Indicator, current func() *Indicator) {
 	if in.Panel == nil {
 		box := ui.Row().Style(style.NoShrink(true), style.Padding(0, ringInset, 0, ringInset), style.Align(style.Center))
 		kit.Tooltip(c, box, in.Hint)
@@ -65,15 +100,26 @@ func (s *State) indicator(c *ui.Context, in *Indicator) {
 		kit.Tooltip(c, b, in.Hint)
 	}
 	b.HasPopup(ui.PopupDialog).Expanded(open).Children(func() { kit.Ring(c, in.Percent, in.Loading, in.Tone, "") }).OnClick(func() {
-		if in.Toggle != nil {
+		if latest := current(); latest != nil && latest.Toggle != nil {
 			open.Set(!open.Peek())
 		}
 	})
 	ui.Watch(open.Get, func(show, _ bool) {
-		if show != in.Open && in.Toggle != nil {
+		if latest := current(); show != in.Open && latest != nil && latest.Toggle != nil {
 			in.Open = show
-			in.Toggle(show)
+			latest.Toggle(show)
 		}
 	})
-	kit.Popover(c, b, open, func(panel ui.Element) { panel.Children(func() { in.Panel(c) }) }, ui.Placement{Side: ui.SideTop, Align: style.End, Offset: 8})
+	kit.Popover(c, b, open, func(panel ui.Element) {
+		panel.Children(func() {
+			ui.Dynamic(func() {
+				s.observe(ToolbarPart)
+				s.observe(RunPart)
+				s.observe(NoticePart)
+				if latest := current(); latest != nil && latest.Panel != nil {
+					latest.Panel(c)
+				}
+			})
+		})
+	}, ui.Placement{Side: ui.SideTop, Align: style.End, Offset: 8})
 }
