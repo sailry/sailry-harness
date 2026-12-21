@@ -678,6 +678,7 @@ func pickSampleProjectFolder(t *testing.T, a *App, tt *ui.Tester, name string) s
 
 func TestProjectEditorAndRemoval(t *testing.T) {
 	a, tt := newFastTester(t)
+	defer checkShellSignals(t, tt)
 	en := func(key string, args ...any) string { return i18n.In("en", key, args...) }
 	clickButton(t, tt, "Add project")
 	tt.Frame()

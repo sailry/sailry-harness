@@ -67,30 +67,32 @@ func (s *State) toolbar(c *ui.Context, b bindings, wide func() bool) {
 			kit.MenuButton(c, "picker-more", func(button ui.Element) {
 				kit.IconLook(c, button, icons.EllipsisVertical, i18n.T(c, "more"), "", 28, false)
 			}, func(m *kit.Menu) {
-				off := b.off.Get()
-				if m.Item(i18n.T(c, "directory_hidden")).Checked(s.Hidden).Chosen() {
-					s.setHidden(!s.Hidden)
-				}
-				if m.Item(i18n.T(c, "directory_refresh")).Shortcut(kit.KeyText(0, ui.KeyF5)).Disabled(off).Chosen() {
-					s.reload()
-				}
-				if !s.o.BrowseOnly && m.Item(i18n.T(c, "directory_go_to")).Shortcut(kit.KeyText(ui.Cmd|ui.Shift, ui.KeyG)).Disabled(off).Chosen() {
-					s.ask()
-				}
-				if wide() {
-					return
-				}
-				groups, near := s.groups()
-				for _, g := range groups {
-					m.Separator()
-					m.Submenu(i18n.T(c, g.key), func(m *kit.Menu) {
-						for _, loc := range g.items {
-							if m.Item(placeName(c, loc)).Icon(glyph(loc)).Checked(s.loaded && loc.Path == near).Disabled(off).Chosen() {
-								s.navigate(loc.Path, push, 0)
+				m.DynamicTail(func(m *kit.Menu) {
+					off := b.off.Get()
+					if m.Item(i18n.T(c, "directory_hidden")).Checked(s.Hidden).Chosen() {
+						s.setHidden(!s.Hidden)
+					}
+					if m.Item(i18n.T(c, "directory_refresh")).Shortcut(kit.KeyText(0, ui.KeyF5)).Disabled(off).Chosen() {
+						s.reload()
+					}
+					if !s.o.BrowseOnly && m.Item(i18n.T(c, "directory_go_to")).Shortcut(kit.KeyText(ui.Cmd|ui.Shift, ui.KeyG)).Disabled(off).Chosen() {
+						s.ask()
+					}
+					if wide() {
+						return
+					}
+					groups, near := s.groups()
+					for _, g := range groups {
+						m.Separator()
+						m.Submenu(i18n.T(c, g.key), func(m *kit.Menu) {
+							for _, loc := range g.items {
+								if m.Item(placeName(c, loc)).Icon(glyph(loc)).Checked(s.loaded && loc.Path == near).Disabled(off).Chosen() {
+									s.navigate(loc.Path, push, 0)
+								}
 							}
-						}
-					})
-				}
+						})
+					}
+				})
 			})
 		})
 	})
