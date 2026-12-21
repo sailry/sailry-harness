@@ -9,15 +9,23 @@ import (
 // PaneRim keeps the same inset in both modes. The light pane's shadow falls
 // entirely in the gutter.
 func PaneRim(p *theme.Palette, el ui.Element) ui.Element {
-	if p.Variant != nil {
-		return el.Style(style.BorderWidth(1), style.BorderColor(p.WorkspaceBorder()))
-	}
-	el.Style(style.Padding(1))
-	if p.Dark {
-		return el.Style(style.Shadow(darkRim(p)))
-	}
-	return el.Style(style.Shadow(lightShadow(p)))
+	return el.Style(paneRim(p))
 }
+
+// BindPaneRim follows theme changes without remounting a focused pane.
+func BindPaneRim(c *ui.Context, el ui.Element) ui.Element {
+	return el.Style(style.Dynamic(func() style.Attr { return paneRim(theme.Of(c)) }))
+}
+
+var paneRim = theme.PaletteStyle(func(p *theme.Palette) style.Attr {
+	if p.Variant != nil {
+		return style.Of(style.BorderWidth(1), style.BorderColor(p.WorkspaceBorder()))
+	}
+	if p.Dark {
+		return style.Of(style.Padding(1), style.Shadow(darkRim(p)))
+	}
+	return style.Of(style.Padding(1), style.Shadow(lightShadow(p)))
+})
 
 func workspaceRadius(p *theme.Palette) float32 { return p.RadiusLg + p.Radius/2 }
 

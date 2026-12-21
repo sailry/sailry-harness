@@ -318,6 +318,7 @@ func testSingleConversationDoesNotEnlarge(t *testing.T) {
 
 func testPaneEnlargeButtons(t *testing.T) {
 	a, tt := newTester(t)
+	defer checkShellSignals(t, tt)
 	splitTwo(t, a, tt)
 	a.focusPane(session(themeChat))
 	a.Notify()

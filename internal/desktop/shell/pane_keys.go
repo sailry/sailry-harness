@@ -3,6 +3,7 @@ package shell
 import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+	"github.com/sailry/sailry-harness/internal/desktop/floating"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/icons"
 	"github.com/sailry/sailry-harness/internal/desktop/kit"
@@ -67,7 +68,6 @@ func (a *App) enlargedPane(c *ui.Context) {
 	if t == (panes.Target{}) || !a.paneExists(t) {
 		return
 	}
-	p := theme.Of(c)
 	ui.Box().Key("enlarged-veil").Style(s.Position(s.Absolute), s.Top(0), s.Left(0), s.Size(s.Fill), s.ZIndex(2), s.Background(func() s.Color {
 		palette := theme.Of(c)
 		veil := float32(.25)
@@ -77,8 +77,8 @@ func (a *App) enlargedPane(c *ui.Context) {
 		return palette.Backdrop().Alpha(veil)
 	})).Label(i18n.T(c, "pane_restore")).OnClick(func() { a.toggleEnlarged(c, t) })
 	col := ui.Column().Key("enlarged").Style(s.Position(s.Absolute), s.Top(enlargedInset), s.Left(enlargedInset), s.Right(enlargedInset), s.Bottom(enlargedInset),
-		s.ZIndex(3), s.MinWidth(0), s.MinHeight(0), s.Align(s.Stretch), s.Overflow(s.Clip), s.Radius(p.RadiusLg))
-	kit.Frost(c, kit.PaneRim(p, col), p.Background, kit.SurfaceTint)
+		s.ZIndex(3), s.MinWidth(0), s.MinHeight(0), s.Align(s.Stretch), s.Overflow(s.Clip), s.Radius(func() float32 { return theme.Of(c).RadiusLg }))
+	kit.FrostFunc(c, floating.BindPaneRim(c, col), func(p *theme.Palette) s.Color { return p.Background }, kit.SurfaceTint)
 	a.pane(c, col, w.handle(t), true, func() {
 		if w.Group(t) >= 0 {
 			a.closePane(c, t)
