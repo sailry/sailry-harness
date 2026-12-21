@@ -61,7 +61,7 @@ func (r *Runtime) renderPluginSettings(view *ui.Context, entry pluginSettingsEnt
 		next := r.pluginViews.settings[entry.section]
 		return settingsKey{next.owner, next.scope.Package, next.status, r.packageLocale(), next.owner != nil && next.owner.controller.Connected(), r.pluginSettingsTargetCurrent(next), next.info.Summary.Enabled}
 	}, func(k settingsKey) {
-		if k.owner != nil {
+		if k.owner != nil || k.status != "" {
 			r.mountPluginSettings(view, r.pluginViews.settings[entry.section])
 		}
 	})

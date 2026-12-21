@@ -188,4 +188,12 @@ func TestPluginSettingsUseDesktop(t *testing.T) {
 		len(alphaSource.reads) != 0 || len(betaSource.reads) != 0 {
 		t.Fatal("plugin settings exposed an executor target or requested its bundle")
 	}
+	root.packages.removed = map[string]uint64{"search": localVersion.Summary.Revision}
+	delete(root.packages.infos, "search")
+	root.delivered++
+	root.App.Notify()
+	tester.Frame()
+	if !tester.HasText(i18n.In("en", "plugins_not_installed_on_host")) || tester.HasText("Local search view") || root.App.Settings.Section != section {
+		t.Fatalf("removed plugin settings did not show their status: %v", tester.Texts())
+	}
 }
