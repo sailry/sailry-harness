@@ -426,7 +426,11 @@ func (r *Runtime) turn(x *execution) error {
 	if err != nil {
 		return wrapTurnStage("tools", "", err)
 	}
+	loaded := x.trace.Begin("history", "native")
+	loadStart := time.Now()
 	state, err := r.load(x.ctx, inv.Session.ID)
+	x.startup.load = time.Since(loadStart)
+	loaded(err != nil)
 	if err != nil {
 		return wrapTurnStage("history", "", err)
 	}
@@ -518,7 +522,12 @@ func (r *Runtime) turn(x *execution) error {
 			initial = append(initial, r.invocationInput(inv))
 		}
 	}
-	if err = r.save(x.ctx, inv.Session.ID, initial...); err != nil {
+	saved := x.trace.Begin("input", "native")
+	inputStart := time.Now()
+	err = r.save(x.ctx, inv.Session.ID, initial...)
+	x.startup.input = time.Since(inputStart)
+	saved(err != nil)
+	if err != nil {
 		return wrapTurnStage("setup", "", err)
 	}
 	if inv.Run.Kind == protocol.ConversationRunKindTask {
@@ -536,7 +545,9 @@ func (r *Runtime) turn(x *execution) error {
 		if err = x.ctx.Err(); err != nil {
 			return err
 		}
+		reloaded := x.trace.Begin("reload", "native")
 		state, err = r.reload(x.ctx, inv.Session.ID, state)
+		reloaded(err != nil)
 		if err != nil {
 			return wrapTurnStage("history", "", err)
 		}
@@ -798,11 +809,12 @@ func (r *Runtime) idleState(session protocol.SessionID) {
 		next := e.Next()
 		entry := e.Value.(cachedAgentState)
 		if entry.idle {
-			if entry.state.HistoryBytes > remaining {
+			cost := entry.state.ReplayBytes()
+			if cost > remaining {
 				r.stateLRU.Remove(e)
 				delete(r.stateIndex, entry.session)
 			} else {
-				remaining -= entry.state.HistoryBytes
+				remaining -= cost
 			}
 		}
 		e = next

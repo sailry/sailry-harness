@@ -269,8 +269,11 @@ func (r *Runtime) infer(x *execution, captured model.Binding, languageModel fant
 		state.Records = append(state.Records, records...)
 	}
 	instruction := prompt.Instruction(x.inv.Session.Delegation != nil, r.systemPrompt)
+	projectionStart := time.Now()
+	projectedCall := x.trace.Begin("projection", "native")
 	request, err := r.mainRequest(x, binding, state, instruction, true)
 	if err != nil {
+		projectedCall(true)
 		return err
 	}
 	speaker := capturedReplySpeaker(x.inv)
@@ -283,6 +286,8 @@ func (r *Runtime) infer(x *execution, captured model.Binding, languageModel fant
 		request.Tools, request.ToolSchemas = nil, nil
 	}
 	call, err := model.BuildVisibleProjectedCall(binding, request)
+	projection := time.Since(projectionStart)
+	projectedCall(err != nil)
 	if err != nil {
 		return err
 	}
@@ -345,6 +350,7 @@ func (r *Runtime) infer(x *execution, captured model.Binding, languageModel fant
 	streamCtx, endModelStep := r.beginModelStep(x)
 	streamCtx = r.requestContext(streamCtx, x, binding)
 	visibleRetryStart := false
+	x.startup.observe(x.inv.Run.Turn, projection, len(state.Records), state.HistoryBytes)
 	err = model.RunWithRecovery(streamCtx, languageModel, call, model.Main, r.clock, func(attempt model.Attempt) error {
 		if attempt.PersistentFallback {
 			x.persistence.mode = model.PersistentManaged

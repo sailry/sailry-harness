@@ -22,6 +22,16 @@ const activeActivityRun = `WITH active AS (
     WHERE json_extract(a.body,'$.joined') IS NULL
     ORDER BY t.rowid DESC LIMIT 1`
 
+// Most sends follow a recent completed turn. Probe a bounded suffix in
+// admission order before ranking the full membership of old/sparse sessions.
+// Queued turns must never displace a finished turn, even outside this suffix.
+const recentActivityRun = `SELECT a.body FROM turns t
+    CROSS JOIN conversation_turns h ON h.turn=t.id AND h.session=?1
+    CROSS JOIN agent_runs a ON a.turn=t.id
+    WHERE t.rowid>=coalesce((SELECT rowid FROM turns ORDER BY rowid DESC LIMIT 1 OFFSET 63),0)
+    AND json_extract(a.body,'$.joined') IS NULL AND json_extract(a.body,'$.status')!='queued'
+    ORDER BY t.rowid DESC LIMIT 1`
+
 const inactiveActivityRun = `SELECT a.body FROM conversation_turns h
     JOIN turns t ON t.id=h.turn JOIN agent_runs a ON a.turn=t.id
     WHERE h.session=?1 AND json_extract(a.body,'$.joined') IS NULL
@@ -34,7 +44,7 @@ const activityPendingGroups = ` GROUP BY t.session,t.caller,t.request,
     CASE WHEN json_extract(t.roles,'$.group_reply_to') IS NULL THEN t.id END`
 
 const activityPendingCount = `SELECT count(*) FROM (
-    SELECT 1 FROM agent_pending p JOIN turns t ON t.id=p.turn WHERE t.session=?1` + activityPendingGroups + `)`
+    SELECT 1 FROM agent_pending p CROSS JOIN turns t ON t.id=p.turn WHERE t.session=?1` + activityPendingGroups + `)`
 
 func readActivity(ctx context.Context, db *sql.Conn, session protocol.SessionID) (protocol.ActivitySummary, error) {
 	value := protocol.DefaultActivitySummary()
@@ -54,6 +64,12 @@ func readActivity(ctx context.Context, db *sql.Conn, session protocol.SessionID)
 	run, err := readBody[protocol.ConversationRun](ctx, db, activeActivityRun, sessionText)
 	if err != nil {
 		return value, err
+	}
+	if run == nil {
+		run, err = readBody[protocol.ConversationRun](ctx, db, recentActivityRun, sessionText)
+		if err != nil {
+			return value, err
+		}
 	}
 	if run == nil {
 		run, err = readBody[protocol.ConversationRun](ctx, db, inactiveActivityRun, sessionText)
@@ -129,9 +145,18 @@ func activityTitle(ctx context.Context, db *sql.Conn, session protocol.SessionID
 
 func activityTitleFallback(ctx context.Context, db *sql.Conn, sessionText string) (string, error) {
 	var first string
-	err := db.QueryRowContext(ctx, `SELECT t.id FROM conversation_turns h JOIN turns t ON t.id=h.turn
-		JOIN agent_runs a ON a.turn=t.id WHERE h.session=?1 AND json_extract(a.body,'$.kind')='task'
-		ORDER BY t.rowid LIMIT 1`, sessionText).Scan(&first)
+	// An ordinary session's earliest visible task is available in turns_session
+	// order. Forks can inherit earlier tasks from a different session.
+	err := db.QueryRowContext(ctx, `SELECT t.id FROM turns t
+		CROSS JOIN conversation_turns h ON h.session=t.session AND h.turn=t.id
+		CROSS JOIN agent_runs a ON a.turn=t.id
+		WHERE t.session=?1 AND NOT EXISTS(SELECT 1 FROM session_forks WHERE session=?1)
+		AND json_extract(a.body,'$.kind')='task' ORDER BY t.rowid LIMIT 1`, sessionText).Scan(&first)
+	if errors.Is(err, sql.ErrNoRows) {
+		err = db.QueryRowContext(ctx, `SELECT t.id FROM conversation_turns h JOIN turns t ON t.id=h.turn
+			JOIN agent_runs a ON a.turn=t.id WHERE h.session=?1 AND json_extract(a.body,'$.kind')='task'
+			ORDER BY t.rowid LIMIT 1`, sessionText).Scan(&first)
+	}
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", nil
 	}

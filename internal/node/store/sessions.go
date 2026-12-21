@@ -25,8 +25,8 @@ func ReadSession(ctx context.Context, db *sql.Conn, id protocol.SessionID) (prot
 	return value, err
 }
 
-// The statistics budget needs the session configuration and roster, but
-// never the activity summary or its traversal of historical runs.
+// Internal consumers of configuration and roster need not rank activity
+// across the session's history. Public session reads still include it.
 func readSessionDefinition(ctx context.Context, db *sql.Conn, id protocol.SessionID) (protocol.Session, error) {
 	value := protocol.DefaultSession()
 	value.ID = id
@@ -538,7 +538,15 @@ func selectProjectWorktree(ctx context.Context, db *sql.Conn, project protocol.P
 }
 
 func checkedSession(ctx context.Context, db *sql.Conn, id protocol.SessionID, expected uint64) (protocol.Session, error) {
-	value, err := ReadSession(ctx, db, id)
+	value, err := checkedSessionDefinition(ctx, db, id, expected)
+	if err == nil {
+		value.Activity, err = readActivity(ctx, db, id)
+	}
+	return value, err
+}
+
+func checkedSessionDefinition(ctx context.Context, db *sql.Conn, id protocol.SessionID, expected uint64) (protocol.Session, error) {
+	value, err := readSessionDefinition(ctx, db, id)
 	if err != nil {
 		return value, err
 	}

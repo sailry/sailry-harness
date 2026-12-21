@@ -59,6 +59,17 @@ func TestCompactedReasoningHistory(t *testing.T) {
 	check(warm, 1, "")
 	check(warm, 2, "signature-tail")
 	check(warm, 4, "signature-new")
+	if warm.ReplayBytes() != warm.HistoryBytes-uint64(len("signature-old")) || before.ReplayBytes() != before.HistoryBytes {
+		t.Fatal("idle cache cost did not track released bytes on a shared snapshot")
+	}
+	// The encoded history crosses the budget, but the retained replay fits.
+	nearLimit := warm
+	nearLimit.HistoryBytes = maxIdleHistoryBytes + 1
+	f.r.storeState(f.session.ID, nearLimit)
+	f.r.idleState(f.session.ID)
+	if f.r.cachedState(f.session.ID).Session.ID != f.session.ID {
+		t.Fatal("evicted reduced replay within the idle budget")
+	}
 	f.r.clearStateCache()
 	cold := f.state()
 	if !reflect.DeepEqual(cold.Records, warm.Records) {
@@ -99,9 +110,8 @@ func TestCompactedReasoningHistory(t *testing.T) {
 	check(f.state(), 1, "signature-old")
 }
 
-// Measure the live working set of a cold runtime load, not the heap allocated
-// while constructing the database or the provider's request.
-func BenchmarkCompactedReasoningHistory(b *testing.B) {
+func compactedReasoningFixture(b *testing.B) *engineFixture {
+	b.Helper()
 	f, x, _, _ := compactionFixture(b, &scriptedModel{})
 	turn := x.inv.Run.Turn
 	const count = 256
@@ -123,6 +133,30 @@ func BenchmarkCompactedReasoningHistory(b *testing.B) {
 	if err := f.r.save(f.ctx, f.session.ID, records...); err != nil {
 		b.Fatal(err)
 	}
+	return f
+}
+
+// The same session crosses the encoded budget but the retained snapshot fits.
+func BenchmarkResumeCompactedHistory(b *testing.B) {
+	f := compactedReasoningFixture(b)
+	initial := f.state()
+	if initial.HistoryBytes <= maxIdleHistoryBytes || initial.ReplayBytes() >= maxIdleHistoryBytes {
+		b.Fatalf("unexpected costs: stored=%d replay=%d", initial.HistoryBytes, initial.ReplayBytes())
+	}
+	b.ReportAllocs()
+	for b.Loop() {
+		f.r.idleState(f.session.ID)
+		resumed := f.state()
+		if &resumed.Records[0] != &initial.Records[0] || resumed.ReplayBytes() != initial.ReplayBytes() {
+			b.Fatal("reloaded compacted history instead of reusing the retained snapshot")
+		}
+	}
+}
+
+// Measure the live working set of a cold runtime load, not the heap allocated
+// while constructing the database or the provider's request.
+func BenchmarkCompactedReasoningHistory(b *testing.B) {
+	f := compactedReasoningFixture(b)
 	b.ReportAllocs()
 	b.ResetTimer()
 	for range b.N {

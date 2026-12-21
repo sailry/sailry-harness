@@ -375,7 +375,7 @@ func insertAgentTurn(ctx context.Context, db *sql.Conn, caller protocol.NodeID, 
 	var count uint64
 	var stopped bool
 	if err := db.QueryRowContext(ctx, `SELECT count(*),EXISTS(SELECT 1 FROM project_task_work WHERE session=?1 AND execution_stopped=1)
-		FROM agent_pending p JOIN turns t ON t.id=p.turn WHERE t.session=?1`, session.ID.String()).Scan(&count, &stopped); err != nil {
+		FROM agent_pending p CROSS JOIN turns t ON t.id=p.turn WHERE t.session=?1`, session.ID.String()).Scan(&count, &stopped); err != nil {
 		return value, err
 	}
 	if stopped {
@@ -424,7 +424,7 @@ func insertAgentTurn(ctx context.Context, db *sql.Conn, caller protocol.NodeID, 
 	if _, err = db.ExecContext(ctx, "INSERT INTO conversation_turns(session,turn) VALUES(?1,?2)", session.ID.String(), value.ID.String()); err != nil {
 		return value, err
 	}
-	if _, err = db.ExecContext(ctx, "INSERT INTO agent_pending(turn,position,revision,request,caller) SELECT ?1,coalesce(max(p.position),0)+1,1,?2,?3 FROM agent_pending p JOIN turns t ON t.id=p.turn WHERE t.session=?4", value.ID.String(), request.ID.String(), caller[:], session.ID.String()); err != nil {
+	if _, err = db.ExecContext(ctx, "INSERT INTO agent_pending(turn,position,revision,request,caller) SELECT ?1,coalesce(max(p.position),0)+1,1,?2,?3 FROM agent_pending p CROSS JOIN turns t ON t.id=p.turn WHERE t.session=?4", value.ID.String(), request.ID.String(), caller[:], session.ID.String()); err != nil {
 		return value, err
 	}
 	if err = bumpQueue(ctx, db, session.ID); err != nil {
@@ -516,11 +516,8 @@ func claimAgentInvocation(ctx context.Context, db *sql.Conn, turn protocol.TurnI
 			return rejectInvocationCapture(ctx, db, turn, err, now)
 		}
 	}
-	run, err := ReadAgentRun(ctx, db, turn)
-	if err != nil {
-		return nil, nil, err
-	}
-	session, err := ReadSession(ctx, db, run.Session)
+	run := initial
+	session, err := readSessionDefinition(ctx, db, run.Session)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -692,7 +689,7 @@ func claimAgentInvocation(ctx context.Context, db *sql.Conn, turn protocol.TurnI
 	if err = bumpQueue(ctx, db, run.Session); err != nil {
 		return nil, nil, err
 	}
-	events, err := activityEvent(ctx, db, run.Session)
+	events, err := activityEventFor(ctx, db, run.Session, &inv.Session.Activity)
 	if err != nil {
 		return nil, nil, err
 	}

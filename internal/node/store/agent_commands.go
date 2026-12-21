@@ -101,7 +101,8 @@ func ExecuteAgentCommand(ctx context.Context, db *sql.Conn, node protocol.NodeID
 			id, revision = v.Session, v.ExpectedRevision
 			ready = v.AutoStart
 		}
-		session, err := checkedSession(ctx, db, id, revision)
+		// The event below reads activity once, after the queue has changed.
+		session, err := checkedSessionDefinition(ctx, db, id, revision)
 		if err != nil {
 			return protocol.Output{}, nil, err
 		}

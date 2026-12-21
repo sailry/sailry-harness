@@ -177,6 +177,7 @@ type TurnObservation struct {
 
 type execution struct {
 	trace            *kernel.TurnTrace
+	startup          turnStartup
 	observed         TurnObservation
 	observedMu       sync.Mutex
 	python           []python.Access
@@ -357,7 +358,9 @@ func (r *Runtime) run() {
 		}
 		retries := 0
 		for r.ctx.Err() == nil {
+			startup := turnStartup{started: time.Now()}
 			unlock := r.LockPublication()
+			startup.locked = time.Now()
 			var inv *store.AgentInvocation
 			var ended []*delegatedChild
 			var changes []protocol.Event
@@ -385,6 +388,7 @@ func (r *Runtime) run() {
 				retries++
 				continue
 			}
+			startup.claimed = time.Now()
 			retries = 0
 			changedChildren := make(map[protocol.SessionID][]protocol.TurnID)
 			for _, child := range ended {
@@ -453,6 +457,8 @@ func (r *Runtime) run() {
 				}
 			}
 			unlock()
+			startup.published = time.Now()
+			x.startup = startup
 			r.workers.Add(1)
 			go func() {
 				defer r.workers.Done()

@@ -31,7 +31,8 @@ type AgentState struct {
 	HistoryBytes uint64
 	spare        *agentStateSpare
 	// Only runtime replay snapshots may omit superseded reasoning signatures.
-	replayPrefix int
+	replayPrefix       int
+	releasedSignatures uint64
 }
 
 // A state can have several readers and independent extensions. Only one
@@ -93,6 +94,12 @@ func ExtendAgentReplayState(ctx context.Context, db *sql.Conn, session protocol.
 	return state, err
 }
 
+// ReplayBytes counts only encoded history retained in the idle snapshot.
+// Keep HistoryBytes intact for accounting and cold/full load comparisons.
+func (s *AgentState) ReplayBytes() uint64 {
+	return s.HistoryBytes - min(s.releasedSignatures, s.HistoryBytes)
+}
+
 // A checkpoint can follow records retained for replay. Stop at its boundary,
 // not at the checkpoint itself. A native window and its readable replacement
 // can share a boundary. A retreating boundary requires a full reload.
@@ -119,6 +126,7 @@ func (s *AgentState) applyReplayCheckpoint(checkpoint *canonical.Compaction, sha
 			if !ok || thinking.Signature == nil {
 				continue
 			}
+			s.releasedSignatures += uint64(len(*thinking.Signature))
 			if i >= shared {
 				// This batch has not been published yet.
 				thinking.Signature = nil
@@ -148,7 +156,11 @@ func (s *AgentState) applyReplayCheckpoint(checkpoint *canonical.Compaction, sha
 func extendAgentState(ctx context.Context, db *sql.Conn, session protocol.SessionID, previous AgentState, replay bool) (AgentState, int, error) {
 	value := AgentState{Records: []canonical.Record{}, LoadedTools: []string{}}
 	var err error
-	value.Session, err = ReadSession(ctx, db, session)
+	if replay {
+		value.Session, err = readSessionDefinition(ctx, db, session)
+	} else {
+		value.Session, err = ReadSession(ctx, db, session)
+	}
 	if err != nil {
 		return value, 0, err
 	}
@@ -159,7 +171,7 @@ func extendAgentState(ctx context.Context, db *sql.Conn, session protocol.Sessio
 	if previous.Session.ID == session && previous.history == value.history {
 		value.Records, value.sequence = slices.Clip(previous.Records), previous.sequence
 		value.HistoryBytes, value.spare = previous.HistoryBytes, previous.spare
-		value.replayPrefix = previous.replayPrefix
+		value.replayPrefix, value.releasedSignatures = previous.replayPrefix, previous.releasedSignatures
 		reused, captured = len(previous.Records), previous.Context.Captured
 	}
 	rows, err := db.QueryContext(ctx, "SELECT h.sequence,e.body FROM conversation_events h JOIN agent_events e ON e.sequence=h.sequence WHERE h.session=?1 AND h.sequence>?2 ORDER BY h.sequence", session.String(), value.sequence)
@@ -259,9 +271,16 @@ func LoadAgentContext(ctx context.Context, db *sql.Conn, session protocol.Sessio
 }
 
 func activityEvent(ctx context.Context, db *sql.Conn, session protocol.SessionID) ([]protocol.Event, error) {
+	return activityEventFor(ctx, db, session, nil)
+}
+
+func activityEventFor(ctx context.Context, db *sql.Conn, session protocol.SessionID, capture *protocol.ActivitySummary) ([]protocol.Event, error) {
 	summary, err := readActivity(ctx, db, session)
 	if err != nil {
 		return nil, err
+	}
+	if capture != nil {
+		*capture = summary
 	}
 	// The notice precedes the activity it explains, so a controller that
 	// applies events one at a time sees it before the waiting transition.

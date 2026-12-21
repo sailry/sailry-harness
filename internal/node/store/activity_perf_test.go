@@ -93,7 +93,7 @@ func TestReadActivityAvoidsAgentRunsFullScan(t *testing.T) {
 		if act.Background != 0 || act.Waiting != nil {
 			return fmt.Errorf("unexpected activity background/waiting: %+v", act)
 		}
-		for _, query := range []string{activeActivityRun, inactiveActivityRun} {
+		for _, query := range []string{activeActivityRun, recentActivityRun, inactiveActivityRun} {
 			rows, err := db.QueryContext(ctx, "EXPLAIN QUERY PLAN "+query, sessionID.String())
 			if err != nil {
 				return err
@@ -114,6 +114,9 @@ func TestReadActivityAvoidsAgentRunsFullScan(t *testing.T) {
 			if err := rows.Err(); err != nil {
 				return err
 			}
+			if query == recentActivityRun && !strings.Contains(strings.Join(plan, " "), "INTEGER PRIMARY KEY") {
+				return fmt.Errorf("recent run lookup missed admission order: %v", plan)
+			}
 			if query == activeActivityRun && !strings.Contains(strings.Join(plan, " "), "agent_runs_status") {
 				return fmt.Errorf("active run lookup missed status index: %v", plan)
 			}
@@ -121,6 +124,56 @@ func TestReadActivityAvoidsAgentRunsFullScan(t *testing.T) {
 		return nil
 	}); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestRecentActivityPreservesMembershipAndQueuePriority(t *testing.T) {
+	storage, session := snapshotHistoryFixture(t, 80, 1)
+	ctx := t.Context()
+	if err := storage.Node.Write(ctx, func(db *sql.Conn) error {
+		for _, queued := range []int{0, 1, 63, 64, 79, 80} {
+			if _, err := db.ExecContext(ctx, `UPDATE agent_runs SET body=json_set(body,'$.status','queued') WHERE turn IN (SELECT id FROM turns ORDER BY rowid DESC LIMIT ?1)`, queued); err != nil {
+				return err
+			}
+			want, err := readBody[protocol.ConversationRun](ctx, db, inactiveActivityRun, session.String())
+			if err != nil {
+				return err
+			}
+			got, err := readActivity(ctx, db, session)
+			if err != nil {
+				return err
+			}
+			if got.Run == nil || want == nil || got.Run.Turn != want.Turn {
+				return fmt.Errorf("%d queued: got %v want %v", queued, got.Run, want)
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func BenchmarkIdleActivity(b *testing.B) {
+	for _, turns := range []int{10, 300, 3000} {
+		b.Run(fmt.Sprint(turns), func(b *testing.B) {
+			storage, session := snapshotHistoryFixture(b, turns, 1)
+			ctx := b.Context()
+			if err := storage.Node.Read(ctx, func(db *sql.Conn) error {
+				b.ReportAllocs()
+				for b.Loop() {
+					act, err := readActivity(ctx, db, session)
+					if err != nil {
+						return err
+					}
+					if act.Run == nil || act.Run.Status != protocol.ConversationStatusCompleted {
+						return fmt.Errorf("expected completed activity, got %+v", act)
+					}
+				}
+				return nil
+			}); err != nil {
+				b.Fatal(err)
+			}
+		})
 	}
 }
 
