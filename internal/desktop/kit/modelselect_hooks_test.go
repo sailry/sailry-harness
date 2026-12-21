@@ -30,14 +30,16 @@ func TestModelPickerHooksAndMetadata(t *testing.T) {
 	tt := ui.NewTester(func() {
 		c := ui.Current()
 		i18n.Bind(c, catalog)
-		ModelPickerPanel(c, st, ModelPickerPanelProps{
-			Label:     "Models",
-			Models:    models,
-			Hooks:     hooks,
-			Placement: "composer",
-			OnSelectModel: func(id, _ string, _ bool) {
-				selectedID = id
-			},
+		ui.Dynamic(func() {
+			ModelPickerPanel(c, st, ModelPickerPanelProps{
+				Label:     "Models",
+				Models:    models,
+				Hooks:     hooks,
+				Placement: "composer",
+				OnSelectModel: func(id, _ string, _ bool) {
+					selectedID = id
+				},
+			})
 		})
 	}, 360, 480)
 	t.Cleanup(tt.Close)
@@ -57,15 +59,17 @@ func TestModelPickerHooksAndMetadata(t *testing.T) {
 	ttEmpty := ui.NewTester(func() {
 		c := ui.Current()
 		i18n.Bind(c, catalog)
-		ModelPickerPanel(c, &ModelPickerState{}, ModelPickerPanelProps{
-			Label: "Models",
-			Hooks: &ModelPickerHooks{
-				EmptySlot: func(c *ui.Context, ctx ModelPickerSlotContext) bool {
-					emptyRendered = !ctx.HasModels
-					ui.Text("Sign in to load cloud models")
-					return true
+		ui.Dynamic(func() {
+			ModelPickerPanel(c, &ModelPickerState{}, ModelPickerPanelProps{
+				Label: "Models",
+				Hooks: &ModelPickerHooks{
+					EmptySlot: func(c *ui.Context, ctx ModelPickerSlotContext) bool {
+						emptyRendered = !ctx.HasModels
+						ui.Text("Sign in to load cloud models")
+						return true
+					},
 				},
-			},
+			})
 		})
 	}, 360, 300)
 	t.Cleanup(ttEmpty.Close)

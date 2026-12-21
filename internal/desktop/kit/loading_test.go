@@ -50,8 +50,8 @@ func testLoadingMarks(t *testing.T) {
 	tt := uitest.New(func(c *ui.Context) {
 		builds++
 		theme.Apply(c, "", theme.Dark)
-		p := theme.Of(c)
-		ui.ScrollView().Key("page").Style(s.Size(s.Fill), s.Background(p.Background), s.Padding(20), s.Gap(8)).Children(func() {
+
+		ui.ScrollView().Key("page").Style(s.Size(s.Fill), s.Background(func() s.Color { return theme.Of(c).Background }), s.Padding(20), s.Gap(8)).Children(func() {
 			ui.Show(scrolled.Get, func() {
 				ui.Box().Style(s.Height(600), s.Shrink(0))
 			})
@@ -62,9 +62,11 @@ func testLoadingMarks(t *testing.T) {
 					}
 				})
 				Busy(c).Label("busy")
-				for st, name := range []string{Breathing: "breathing", Working: "working", Searching: "searching", Composing: "composing", Waiting: "waiting"} {
-					Indicator(c, Thinking(st), 16).Key(name).Label(name)
-				}
+				ui.Dynamic(func() {
+					for st, name := range []string{Breathing: "breathing", Working: "working", Searching: "searching", Composing: "composing", Waiting: "waiting"} {
+						Indicator(c, Thinking(st), 16).Key(name).Label(name)
+					}
+				})
 			})
 		})
 	}, 300, 300, 1, "", ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})

@@ -19,7 +19,9 @@ func TestStationaryThinkingMarkMatchesPausedPulse(t *testing.T) {
 		theme.Apply(c, "", theme.Light)
 		ui.Row().Style(style.Background(style.RGB(0, 0, 0))).Children(func() {
 			Indicator(c, Breathing, size)
-			loading.Pulse(loading.Options{Size: size, Color: theme.Of(c).MutedForeground, Paused: paused.Get})
+			ui.Dynamic(func() {
+				loading.Pulse(loading.Options{Size: size, Color: theme.Of(c).MutedForeground, Paused: paused.Get})
+			})
 		})
 	}, 2*size, size)
 	defer tt.Close()

@@ -17,7 +17,7 @@ func TestChatTableSpansTheReplyAndKeepsItsCells(t *testing.T) {
 	var options markdown.Options
 	tt := uitest.New(func(c *ui.Context) {
 		theme.Apply(c, "", theme.Light)
-		ui.Column().Style(style.Size(style.Fill), style.Background(theme.Of(c).Background), style.Padding(20)).Children(func() {
+		ui.Column().Style(style.Size(style.Fill), style.Background(func() style.Color { return theme.Of(c).Background }), style.Padding(20)).Children(func() {
 			Markdown(c, src, MarkdownProps{Variant: Chat, Options: &options})
 		})
 	}, 720, 200, 1, "", uitest.Quiet)

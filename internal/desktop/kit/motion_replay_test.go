@@ -59,14 +59,16 @@ func TestSweepSleepsBetweenPasses(t *testing.T) {
 	tt := uitest.New(func(c *ui.Context) {
 		clock = c
 		theme.Apply(c, "", theme.Light)
-		ui.Column().Style(s.Size(s.Fill)).Children(func() {
-			var sw Sweep
-			row := ui.Row().Style(s.Width(400))
-			row.Children(func() {
-				span := ui.Span{Text: "Working", Style: s.Of(s.FontSize(14), s.TextColor(theme.Of(c).Foreground))}
-				sw.Text(c, ui.Spans([]ui.Span{span}).Style(s.SingleLine(true)), span)
+		ui.Dynamic(func() {
+			ui.Column().Style(s.Size(s.Fill)).Children(func() {
+				var sw Sweep
+				row := ui.Row().Style(s.Width(400))
+				row.Children(func() {
+					span := ui.Span{Text: "Working", Style: s.Of(s.FontSize(14), s.TextColor(theme.Of(c).Foreground))}
+					sw.Text(c, ui.Spans([]ui.Span{span}).Style(s.SingleLine(true)), span)
+				})
+				sw.Frame(row)
 			})
-			sw.Frame(row)
 		})
 	}, 400, 32, uitest.Scale, "", ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
 	t.Cleanup(tt.Close)
@@ -88,14 +90,16 @@ func TestShortSweepCrossesGlyphsOnWideRows(t *testing.T) {
 		tt := uitest.New(func(c *ui.Context) {
 			clock = c
 			theme.Apply(c, "", style)
-			p := theme.Of(c)
-			row := ui.Row().Style(s.Width(800), s.Background(p.Background))
-			var sw Sweep
-			row.Children(func() {
-				span := ui.Span{Text: "Run", Style: s.Of(s.FontSize(14), s.TextColor(p.Foreground))}
-				sw.Text(c, ui.Spans([]ui.Span{span}).Style(s.SingleLine(true)), span)
+			ui.Dynamic(func() {
+				p := theme.Of(c)
+				row := ui.Row().Style(s.Width(800), s.Background(p.Background))
+				var sw Sweep
+				row.Children(func() {
+					span := ui.Span{Text: "Run", Style: s.Of(s.FontSize(14), s.TextColor(p.Foreground))}
+					sw.Text(c, ui.Spans([]ui.Span{span}).Style(s.SingleLine(true)), span)
+				})
+				sw.Frame(row)
 			})
-			sw.Frame(row)
 		}, 800, 32, 1, "", ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
 		t.Cleanup(tt.Close)
 		nextMotionPhase(tt, clock, sweepPeriod, 0)
@@ -119,8 +123,8 @@ func TestSweepSoftBandPreservesBase(t *testing.T) {
 				tt := uitest.New(func(c *ui.Context) {
 					clock = c
 					theme.Apply(c, "", style)
-					p := theme.Of(c)
 					ui.Dynamic(func() {
+						p := theme.Of(c)
 						color := p.MutedForeground
 						if asMask.Get() {
 							color = p.Foreground
@@ -263,7 +267,7 @@ func TestMotionAtViewportEdge(t *testing.T) {
 				ui.Column().Style(s.Size(s.Fill)).Children(func() {
 					ui.Box().Style(s.Size(100, 30), s.Overflow(s.Clip)).Children(func() {
 						ui.Show(mounted.Get, func() {
-							item.draw(c).Style(s.Position(s.Absolute), s.Top(y), s.Left(0))
+							ui.Dynamic(func() { item.draw(c).Style(s.Position(s.Absolute), s.Top(y), s.Left(0)) })
 						})
 					})
 				})
@@ -447,7 +451,7 @@ func TestActivityMotionVisibility(t *testing.T) {
 						// Touch the viewport edge, within MyGo's paint margin.
 						ui.Box().Style(s.Height(36), s.Shrink(0))
 					})
-					ui.Row().Style(s.Shrink(0)).Children(func() { sample.draw(c) })
+					ui.Row().Style(s.Shrink(0)).Children(func() { ui.Dynamic(func() { sample.draw(c) }) })
 				})
 			}, 140, 36, 1, "en", ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
 			t.Cleanup(tt.Close)

@@ -191,8 +191,10 @@ func TestTreemapTinyBorders(t *testing.T) {
 				theme.Apply(c, "", theme.Dark)
 				ui.Box().Style(s.Size(s.Fill)).Children(func() {
 					group := TreemapGroup{ID: "runtime", Label: "Runtime"}
-					treemapTile(c, "memory", group, TreemapItem{ID: "first", Label: "First"}, test.first, theme.Of(c).Series(0))
-					treemapTile(c, "memory", group, TreemapItem{ID: "second", Label: "Second"}, test.second, theme.Of(c).Series(0))
+					ui.Dynamic(func() {
+						treemapTile(c, "memory", group, TreemapItem{ID: "first", Label: "First"}, test.first, theme.Of(c).Series(0))
+						treemapTile(c, "memory", group, TreemapItem{ID: "second", Label: "Second"}, test.second, theme.Of(c).Series(0))
+					})
 				})
 			}, 120, 80, "")
 			t.Cleanup(tester.Close)

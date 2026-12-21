@@ -34,7 +34,7 @@ func TestToastOutcomesExpireWithoutButtons(t *testing.T) {
 				SetPreferences(c, Preferences{ToastSeconds: 3})
 				if !shown {
 					shown = true
-					sample.publish(c, message)
+					c.Post(func() { sample.publish(c, message) })
 				}
 				ToastHost(c)
 			}, 600, 400, "en")
@@ -63,8 +63,10 @@ func TestToastIgnoresPublisherAction(t *testing.T) {
 		theme.Apply(c, "", theme.Light)
 		if !shown {
 			shown = true
-			c.AddToast(ui.Toast{Title: "Action fixture", Description: "Legacy publisher",
-				Timeout: 3 * time.Second, Action: "Apply", OnAction: func() { ran++ }, OnClose: func() { closed++ }})
+			c.Post(func() {
+				c.AddToast(ui.Toast{Title: "Action fixture", Description: "Legacy publisher",
+					Timeout: 3 * time.Second, Action: "Apply", OnAction: func() { ran++ }, OnClose: func() { closed++ }})
+			})
 		}
 		ToastHost(c)
 	}, 600, 400, "en")
@@ -104,9 +106,11 @@ func TestToastStackOnlyInterceptsVisibleToasts(t *testing.T) {
 		ui.ButtonBase().Key("behind").Style(s.Size(s.Fill)).OnClick(func() { clicks++ })
 		if !shown {
 			shown = true
-			for _, title := range []string{"First", "Second"} {
-				c.AddToast(ui.Toast{ID: title, Title: title, Timeout: 3 * time.Second})
-			}
+			c.Post(func() {
+				for _, title := range []string{"First", "Second"} {
+					c.AddToast(ui.Toast{ID: title, Title: title, Timeout: 3 * time.Second})
+				}
+			})
 		}
 		ToastHost(c)
 	}, 600, 400, "en")

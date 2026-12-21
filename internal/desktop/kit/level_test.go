@@ -128,10 +128,12 @@ func testLevel(t *testing.T) {
 						plain = c.ShapeText(label, s.FontSize(size), 0)
 						sweptLine = c.ShapeRichText([]ui.Span{{Text: label, Style: s.FontSize(size)}}, s.Attr{}, 0)
 						detailLine = c.ShapeRichText([]ui.Span{{Text: "HIDE", Style: s.Of(s.FontSize(size-1), s.Font("monospace"))}}, s.Attr{}, 0)
-						ui.Column().Style(s.Size(s.Fill), s.Background(theme.Of(c).Background), s.Padding(20), s.Gap(12)).Children(func() {
-							row(c, "plain", label, size, false, false)
-							row(c, "level", label, size, true, false)
-							row(c, "wrap", label, size, true, true)
+						ui.Dynamic(func() {
+							ui.Column().Style(s.Size(s.Fill), s.Background(theme.Of(c).Background), s.Padding(20), s.Gap(12)).Children(func() {
+								row(c, "plain", label, size, false, false)
+								row(c, "level", label, size, true, false)
+								row(c, "wrap", label, size, true, true)
+							})
 						})
 					}, 400, 160, scale, "", uitest.Quiet)
 					t.Cleanup(tt.Close)

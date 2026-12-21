@@ -15,12 +15,14 @@ func TestFloatingDepth(t *testing.T) {
 		for _, sc := range theme.ColorSchemes() {
 			tt := uitest.New(func(c *ui.Context) {
 				theme.ApplyWithScheme(c, "", sc.ID, theme.Dark)
-				p := theme.Of(c)
-				ui.Row().Style(style.Size(style.Fill), style.Padding(24), style.Gap(24), style.Background(p.Sidebar)).Children(func() {
-					box := func() ui.Element { return ui.Box().Style(style.Size(80, 48)) }
-					Floating(c, box())
-					FloatingWithTint(c, box(), .6)
-					FloatingDialog(c, box())
+				ui.Dynamic(func() {
+					p := theme.Of(c)
+					ui.Row().Style(style.Size(style.Fill), style.Padding(24), style.Gap(24), style.Background(p.Sidebar)).Children(func() {
+						box := func() ui.Element { return ui.Box().Style(style.Size(80, 48)) }
+						Floating(c, box())
+						FloatingWithTint(c, box(), .6)
+						FloatingDialog(c, box())
+					})
 				})
 			}, 336, 96, scale, "en", ui.TesterOptions{})
 			im := tt.Image()
@@ -49,21 +51,23 @@ func TestPaneRimMatchesContactShadow(t *testing.T) {
 			draw := func(optimized bool) []byte {
 				tt := uitest.New(func(c *ui.Context) {
 					theme.Apply(c, "", theme.Light)
-					p := theme.Of(c)
-					ui.Row().Style(style.Size(style.Fill), style.Background(p.TitleBar), style.Padding(12)).Children(func() {
-						box := ui.Box().Style(style.Size(style.Fill), style.Radius(p.RadiusLg), style.Background(p.Background))
-						if clipped {
-							box.Style(style.Radius(p.RadiusLg+p.Radius/2), style.Overflow(style.Clip))
-						}
-						if optimized {
+					ui.Dynamic(func() {
+						p := theme.Of(c)
+						ui.Row().Style(style.Size(style.Fill), style.Background(p.TitleBar), style.Padding(12)).Children(func() {
+							box := ui.Box().Style(style.Size(style.Fill), style.Radius(p.RadiusLg), style.Background(p.Background))
 							if clipped {
-								WorkspaceRim(c, box)
-							} else {
-								PaneRim(p, box)
+								box.Style(style.Radius(p.RadiusLg+p.Radius/2), style.Overflow(style.Clip))
 							}
-						} else {
-							box.Style(style.Padding(1), style.Shadow(style.BoxShadow{Y: .51, Color: Opaque(p.Backdrop()).Alpha(.025)}))
-						}
+							if optimized {
+								if clipped {
+									WorkspaceRim(c, box)
+								} else {
+									PaneRim(p, box)
+								}
+							} else {
+								box.Style(style.Padding(1), style.Shadow(style.BoxShadow{Y: .51, Color: Opaque(p.Backdrop()).Alpha(.025)}))
+							}
+						})
 					})
 				}, 240, 180, scale, "en", uitest.Quiet)
 				defer tt.Close()
@@ -89,9 +93,11 @@ func TestPaneRimMatchesContactShadow(t *testing.T) {
 func TestWorkspaceHairlineAtDoubleScale(t *testing.T) {
 	tt := uitest.New(func(c *ui.Context) {
 		theme.Apply(c, "", theme.Dark)
-		p := theme.Of(c)
-		ui.Row().Style(style.Size(style.Fill), style.Padding(12), style.Background(p.TitleBar)).Children(func() {
-			PaneRim(p, ui.Box().Style(style.Size(style.Fill), style.Background(p.Background), style.Radius(16)))
+		ui.Dynamic(func() {
+			p := theme.Of(c)
+			ui.Row().Style(style.Size(style.Fill), style.Padding(12), style.Background(p.TitleBar)).Children(func() {
+				PaneRim(p, ui.Box().Style(style.Size(style.Fill), style.Background(p.Background), style.Radius(16)))
+			})
 		})
 	}, 104, 72, 2, "en", ui.TesterOptions{})
 	t.Cleanup(tt.Close)
@@ -115,22 +121,24 @@ func TestLightSurfacesKeepTheirBoundsAndCastShortShadows(t *testing.T) {
 		tt := uitest.New(func(c *ui.Context) {
 			ui.DynamicOn(mode.Get, func(current theme.Mode) {
 				theme.Apply(c, "", current)
-				p := theme.Of(c)
-				ui.Row().Style(style.Size(style.Fill), style.Background(p.TitleBar), style.Padding(16), style.Gap(24)).Children(func() {
-					for i := range contents {
-						box := ui.Column().Style(style.Size(80, 48), style.Radius(12))
-						switch i {
-						case 0:
-							PaneRim(p, box.Style(style.Background(p.Background)))
-						case 1:
-							CardSurface(c, box.Style(style.BorderWidth(1), style.BorderColor(p.Border)))
-						case 2:
-							Floating(c, box)
-						case 3:
-							Raised(p, box.Style(style.Background(p.Background)))
+				ui.Dynamic(func() {
+					p := theme.Of(c)
+					ui.Row().Style(style.Size(style.Fill), style.Background(p.TitleBar), style.Padding(16), style.Gap(24)).Children(func() {
+						for i := range contents {
+							box := ui.Column().Style(style.Size(80, 48), style.Radius(12))
+							switch i {
+							case 0:
+								PaneRim(p, box.Style(style.Background(p.Background)))
+							case 1:
+								CardSurface(c, box.Style(style.BorderWidth(1), style.BorderColor(p.Border)))
+							case 2:
+								Floating(c, box)
+							case 3:
+								Raised(p, box.Style(style.Background(p.Background)))
+							}
+							box.Children(func() { contents[i] = ui.Box().Style(style.Size(style.Fill)) })
 						}
-						box.Children(func() { contents[i] = ui.Box().Style(style.Size(style.Fill)) })
-					}
+					})
 				})
 			})
 		}, 424, 80, scale, "en", uitest.Quiet)
@@ -190,7 +198,7 @@ func TestLightFloatingRimOnWhite(t *testing.T) {
 		for _, opaque := range []bool{false, true} {
 			tt := uitest.New(func(c *ui.Context) {
 				theme.Apply(c, "", theme.Light)
-				ui.Column().Style(style.Size(style.Fill), style.Padding(16), style.Background(theme.Of(c).Background)).Children(func() { Floating(c, ui.Box().Style(style.Size(80, 48))) })
+				ui.Column().Style(style.Size(style.Fill), style.Padding(16), style.Background(func() style.Color { return theme.Of(c).Background })).Children(func() { Floating(c, ui.Box().Style(style.Size(80, 48))) })
 			}, 112, 80, scale, "en", ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: opaque}})
 			t.Cleanup(tt.Close)
 			im := tt.Image()

@@ -115,8 +115,8 @@ func TestSweepSharesRow(t *testing.T) {
 						asMask := ui.NewSignal(true)
 						tt := uitest.New(func(c *ui.Context) {
 							theme.Apply(c, "", theme.Dark)
-							p := theme.Of(c)
 							ui.Dynamic(func() {
+								p := theme.Of(c)
 								labelColor, detailColor := p.MutedForeground, p.MutedForeground.Alpha(0.65)
 								if asMask.Get() {
 									labelColor, detailColor = p.Foreground, p.Foreground

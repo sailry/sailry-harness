@@ -183,7 +183,7 @@ func TestMarkdownCodeCard(t *testing.T) {
 	options := markdown.Options{WrapCode: true}
 	tt := uitest.New(func(c *ui.Context) {
 		theme.Apply(c, "", theme.Dark)
-		ui.Column().Style(style.Size(style.Fill), style.Background(theme.Of(c).Background), style.Padding(16)).Children(func() {
+		ui.Column().Style(style.Size(style.Fill), style.Background(func() style.Color { return theme.Of(c).Background }), style.Padding(16)).Children(func() {
 			Markdown(c, "```go\n"+code+"\n```", MarkdownProps{Variant: Chat, Options: &options})
 		})
 	}, 320, 180, 1, "en", uitest.Quiet)
@@ -322,7 +322,7 @@ func TestChatThemeUnifiesStrongAndLinkPalette(t *testing.T) {
 		var th *markdown.Theme
 		tt := uitest.New(func(c *ui.Context) {
 			theme.Apply(c, "", appearance)
-			th = MarkdownTheme(c, Chat)
+			ui.Dynamic(func() { th = MarkdownTheme(c, Chat) })
 		}, 320, 120, uitest.Scale, "", ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
 		t.Cleanup(tt.Close)
 		tt.Frame()
@@ -376,7 +376,7 @@ func TestMarkdownFileBodySize(t *testing.T) {
 	var file, chat *markdown.Theme
 	tt := uitest.Fast(func(c *ui.Context) {
 		theme.Apply(c, "", theme.Dark)
-		file, chat = MarkdownTheme(c, MarkdownFile), MarkdownTheme(c, Chat)
+		ui.Dynamic(func() { file, chat = MarkdownTheme(c, MarkdownFile), MarkdownTheme(c, Chat) })
 	}, 320, 120, "en")
 	t.Cleanup(tt.Close)
 	tt.Frame()

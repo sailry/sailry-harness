@@ -42,7 +42,7 @@ func modelSelectTester(t *testing.T, props *ModelSelectProps, mode theme.Mode, s
 	state := ui.NewSignalFunc(props, nil)
 	tt := uitest.New(func(c *ui.Context) {
 		theme.Apply(c, "", mode)
-		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(20), s.Background(theme.Of(c).Background)).Children(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(20), s.Background(func() s.Color { return theme.Of(c).Background })).Children(func() {
 			ModelSelectBound(c, func() ModelSelectProps {
 				o := *state.Get()
 				o.OnChange = func(model, effort string) {

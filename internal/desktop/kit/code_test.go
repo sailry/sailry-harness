@@ -19,8 +19,10 @@ func TestCodeLooks(t *testing.T) {
 	var caret, diff, surface style.Color
 	tt := uitest.Fast(func(c *ui.Context) {
 		theme.Apply(c, "", theme.Dark)
-		caret, diff = codeTheme(c, lookEditable).Cursor, codeTheme(c, lookDiff).Background
-		surface = theme.Of(c).Background.Alpha(1)
+		ui.Dynamic(func() {
+			caret, diff = codeTheme(c, lookEditable).Cursor, codeTheme(c, lookDiff).Background
+			surface = theme.Of(c).Background.Alpha(1)
+		})
 	}, 400, 300, "")
 	t.Cleanup(tt.Close)
 	tt.Frame()

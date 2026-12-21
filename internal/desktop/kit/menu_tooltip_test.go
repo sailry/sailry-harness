@@ -37,11 +37,13 @@ func TestChartTooltipDescribesFigures(t *testing.T) {
 	tt := uitest.Fast(func(c *ui.Context) {
 		theme.Apply(c, "", theme.Dark)
 		ui.Column().Style(s.Size(s.Fill), s.Padding(160, 80, 20, 80)).Children(func() {
-			anchor := ui.Button("Chart")
-			ChartTooltip(c, anchor, ChartTip{
-				Heading: "Tuesday", Title: "Activity",
-				Rows:   []ChartTipRow{{Label: "Sent", Value: "12", Swatch: theme.Of(c).Success}},
-				Footer: &ChartTipRow{Label: "Total", Value: "18"},
+			ui.Dynamic(func() {
+				anchor := ui.Button("Chart")
+				ChartTooltip(c, anchor, ChartTip{
+					Heading: "Tuesday", Title: "Activity",
+					Rows:   []ChartTipRow{{Label: "Sent", Value: "12", Swatch: theme.Of(c).Success}},
+					Footer: &ChartTipRow{Label: "Total", Value: "18"},
+				})
 			})
 		})
 	}, 400, 300, "")

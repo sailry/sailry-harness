@@ -19,7 +19,7 @@ func TestMenuLooksAndChooses(t *testing.T) {
 	got := ""
 	tt := uitest.New(func(c *ui.Context) {
 		theme.Apply(c, "", theme.Light)
-		p = theme.Of(c)
+		p = ui.Untrack(func() *theme.Palette { return theme.Of(c) })
 		ui.Column().Style(s.Size(s.Fill), s.Padding(20)).Children(func() {
 			MenuButton(c, "test", func(b ui.Element) {
 				GhostLook(c, b.Label("Open"), false).Children(func() { ui.Text("Open") })
@@ -189,7 +189,7 @@ func TestMenuLooksAndChooses(t *testing.T) {
 		var p *theme.Palette
 		tt := uitest.New(func(c *ui.Context) {
 			theme.Apply(c, "", theme.Dark)
-			p = theme.Of(c)
+			p = ui.Untrack(func() *theme.Palette { return theme.Of(c) })
 			ui.Column().Style(s.Size(s.Fill), s.Padding(20)).Children(func() {
 				MenuButton(c, "choices", func(b ui.Element) {
 					GhostLook(c, b.Label("Open"), false).Children(func() { ui.Text("Open") })
@@ -385,7 +385,7 @@ func TestMenuCheckedFill(t *testing.T) {
 			var p *theme.Palette
 			tt := uitest.New(func(c *ui.Context) {
 				theme.Apply(c, "", theme.Light)
-				p = theme.Of(c)
+				p = ui.Untrack(func() *theme.Palette { return theme.Of(c) })
 				ui.Column().Style(s.Size(s.Fill), s.Padding(20)).Children(func() {
 					MenuButton(c, "checked", func(b ui.Element) {
 						GhostLook(c, b.Label("Open"), false).Children(func() { ui.Text("Open") })

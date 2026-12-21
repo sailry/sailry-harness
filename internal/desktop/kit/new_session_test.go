@@ -14,7 +14,7 @@ func TestNewSessionButtonBinding(t *testing.T) {
 	tt := uitest.Fast(func(c *ui.Context) {
 		theme.Apply(c, "", theme.Dark)
 		ui.Column().Style(s.Width(240)).Children(func() {
-			NewSessionButton(c, "new", "New session").OnClick(func() { clicks++ })
+			ui.Dynamic(func() { NewSessionButton(c, "new", "New session").OnClick(func() { clicks++ }) })
 		})
 	}, 320, 160, "en")
 	t.Cleanup(tt.Close)
