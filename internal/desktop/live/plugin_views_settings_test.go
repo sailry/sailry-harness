@@ -137,6 +137,17 @@ func TestPluginSettingsViewRecovery(t *testing.T) {
 			if root.pluginViews.mounts[key] != recovered || !tester.HasText(viewText) {
 				t.Fatal("refresh or re-entry changed the healthy settings mount")
 			}
+			if tc.leave == nil {
+				// Render has marked the instance failed, but its Post has not run yet.
+				if recovered.runtime == nil || recovered.host == nil || recovered.ctx.Err() != nil {
+					t.Fatal("expected a live settings instance before render failure")
+				}
+				recovered.failure = failed.failure
+				other.retryFailedReads()
+				if root.pluginViews.mounts[key] != nil || recovered.ctx.Err() == nil || recovered.runtime != nil || recovered.host != nil || recovered.mounted != nil {
+					t.Fatal("refresh orphaned a failed settings instance before deferred teardown")
+				}
+			}
 		})
 	}
 }

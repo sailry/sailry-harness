@@ -54,6 +54,8 @@ func (r *Runtime) recoverFailedReads(refresh bool) {
 		// The open settings page can belong to a different Node than Refresh.
 		root := r.localRuntime()
 		if mounted := root.activeFailedPluginSettingsView(); mounted != nil {
+			// Refresh can run before the failed renderer's posted teardown.
+			root.dropPluginView(mounted, true)
 			delete(root.pluginViews.mounts, mounted.key)
 		}
 	}
