@@ -189,8 +189,11 @@ func (registry *Registry) dispatch(key ContributionKey, kind protocol.PluginUiEv
 
 func selectableContributionChoice(choices []protocol.PluginUiChoice, selected string) bool {
 	for _, choice := range choices {
+		if !choice.Enabled {
+			continue
+		}
 		if len(choice.Children) == 0 {
-			if choice.ID == selected && choice.Enabled {
+			if choice.ID == selected {
 				return true
 			}
 			continue

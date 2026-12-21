@@ -104,6 +104,27 @@ func TestContributionSlots(t *testing.T) {
 			t.Fatal("presentation snapshot mutated retained declaration")
 		}
 	})
+	t.Run("retained menu actions respect the current parent", func(t *testing.T) {
+		registry, reference, hooks := contributionFixture(t, `[{"id":"menu","slot":"context","kind":"menu","label":{"label":"Menu"},"handler":"choose"}]`)
+		const enabled = `[{"id":"menu","choices":[{"id":"group","label":{"label":"Group"},"enabled":true,"children":[{"id":"child","label":{"label":"Child"},"enabled":true}]}]}]`
+		contributionPublish(t, hooks, enabled)
+		if err := registry.SetActivity(reference, true, false); err != nil {
+			t.Fatal(err)
+		}
+		key := registry.Entries("context")[0].Key
+		contributionPublish(t, hooks, strings.Replace(enabled, `"enabled":true`, `"enabled":false`, 1))
+		invoke := func() error { return registry.Invoke(key, "change", json.RawMessage(`"child"`)) }
+		if invoke() == nil || !registry.Entries("context")[0].State.Enabled {
+			t.Fatal("disabled group accepted a child action or left the menu busy")
+		}
+		contributionPublish(t, hooks, enabled)
+		if err := invoke(); err != nil {
+			t.Fatal(err)
+		}
+		if event := contributionNext(t, hooks); event.Sequence != 1 || string(event.Value) != `"child"` {
+			t.Fatalf("unexpected first action: %+v", event)
+		}
+	})
 	t.Run("publication activity loading and atomic validation gate actions", func(t *testing.T) {
 		registry, reference, hooks := contributionFixture(t, `[{"id":"resource","slot":"context","kind":"picker","label":{"label":"Resource"},"handler":"select"}]`)
 		key, ok := registry.Key(reference, "resource")
