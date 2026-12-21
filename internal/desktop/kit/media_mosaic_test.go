@@ -77,6 +77,37 @@ func TestMediaMosaicLifecycle(t *testing.T) {
 	}
 }
 
+func TestImageOpensOnlyWithVisiblePixels(t *testing.T) {
+	src := ui.NewSignal[ui.ImageSource](nil)
+	opens := 0
+	tt := ui.NewTester(func() {
+		c := ui.Current()
+		theme.Apply(c, "", theme.Dark)
+		Image(c, nil, ImageProps{
+			Size: 112, Alt: "photo", MediaLoading: true,
+			OnOpen:       func() { opens++ },
+			SourceInView: func() (ui.ImageSource, *ui.VideoPlayer) { return src.Get(), nil },
+		})
+	}, 112, 112)
+	defer tt.Close()
+	tt.Frame()
+	click := func(want int) {
+		t.Helper()
+		tt.Frame()
+		tt.ClickAt(ui.Point{X: 56, Y: 56})
+		if opens != want {
+			t.Fatalf("opened %d times, want %d", opens, want)
+		}
+	}
+	click(0)
+	bitmap := ui.NewBitmap(image.NewRGBA(image.Rect(0, 0, 8, 8)))
+	defer bitmap.ReleasePixels()
+	src.Set(bitmap)
+	click(1)
+	src.Set(nil)
+	click(1)
+}
+
 func TestMediaMosaicOutsideViewport(t *testing.T) {
 	hidden := ui.NewSignal(true)
 	tt := ui.NewTester(func() {

@@ -118,7 +118,7 @@ func Image(c *ui.Context, src ui.ImageSource, p ImageProps) ui.Element {
 		}
 		return block
 	}
-	open := p.OnOpen != nil && !p.Failed && (p.OpenWhileLoading || p.SourceInView == nil && src != nil && !p.Loading)
+	open := p.OnOpen != nil && !p.Failed && (p.OpenWhileLoading || !p.Loading && (src != nil || p.SourceInView != nil))
 	var root ui.Element
 	if open {
 		root = ui.ButtonBase().Style(s.Direction(s.Vertical), s.Cursor(s.CursorPointer)).OnClick(p.OnOpen)
@@ -157,6 +157,10 @@ func Image(c *ui.Context, src ui.ImageSource, p ImageProps) ui.Element {
 		return f
 	})
 	loading := func() bool { return (p.Loading || pixels.Get().source == nil) && !p.Failed }
+	if open && p.SourceInView != nil && !p.OpenWhileLoading {
+		// Keep the visibility reader mounted as pixels arrive or leave the viewport.
+		root.Disabled(loading).DimDisabled(false).Style(s.Disabled(s.Cursor(s.CursorDefault)))
+	}
 	if p.Variant != ImageBorderless {
 		root.Style(s.Dynamic(func() s.Attr {
 			if loading() && !p.OpenWhileLoading {
