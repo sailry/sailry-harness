@@ -16,6 +16,26 @@ import (
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
+func TestSDKInvalidImageIsNotReplayed(t *testing.T) {
+	for _, status := range []int{400, 422, 502} {
+		t.Run(strconv.Itoa(status), func(t *testing.T) {
+			requests := 0
+			language, call := requestObservationModel(t, "responses", pluginRoundTripper(func(req *http.Request) (*http.Response, error) {
+				defer req.Body.Close()
+				requests++
+				body := `{"error":{"message":"input_image image_url could not parse image: Format error decoding Png: Unknown filter method 88."}}`
+				return &http.Response{StatusCode: status, Header: http.Header{"Content-Type": {"application/json"}}, Body: io.NopCloser(strings.NewReader(body))}, nil
+			}))
+			timer := &policyClock{}
+			var last Attempt
+			err := Run(t.Context(), language, call, Main, timer, func(a Attempt) error { last = a; return nil }, nil, nil)
+			if err == nil || requests != 1 || len(timer.delays) != 0 || last.RetryDelay != nil || last.Failure == nil || last.Failure.Kind != InvalidRequest {
+				t.Fatalf("requests=%d waits=%v last=%+v error=%v", requests, timer.delays, last, err)
+			}
+		})
+	}
+}
+
 func TestSDKHTTPRejectionsResendOriginalRequestOnce(t *testing.T) {
 	t.Parallel()
 	for _, row := range []struct {

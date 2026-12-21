@@ -119,6 +119,7 @@ type Failure struct {
 	// concurrencyLimited marks an upstream rejection caused by too many
 	// concurrent in-flight requests for the same credential.
 	concurrencyLimited bool
+	invalidImage       bool
 	responseFormat     ResponseFormat
 	upstreamClass      UpstreamErrorClass
 }
@@ -159,6 +160,13 @@ func (f *Failure) UpstreamClass() UpstreamErrorClass {
 		return ""
 	}
 }
+
+func imageDecodeFailure(diagnostic string) bool {
+	return strings.Contains(diagnostic, "could not parse image") ||
+		strings.Contains(diagnostic, "format error decoding png") ||
+		strings.Contains(diagnostic, "invalid base64 image")
+}
+
 func (f *Failure) Retryable() bool {
 	return f.Kind == RateLimited || f.Kind == Quota || f.Kind == Network || f.Kind == Unavailable || f.truncated || f.EmptyResponse || f.Kind == Authentication && f.forbidden
 }
@@ -408,6 +416,9 @@ func Classify(err error, secrets ...protocol.Secret) *Failure {
 		case status == 429 || anyCode(codes, rateLimitCodes...) || concurrencyLimit || upstreamRateLimit:
 			f.Kind = RateLimited
 			f.concurrencyLimited = concurrencyLimit
+		case anyCode(codes, "invalid_image_format", "image_parse_error", "invalid_image_data") || imageDecodeFailure(diagnostic):
+			// Some gateways wrap a deterministic input rejection in a 5xx.
+			f.Kind, f.invalidImage = InvalidRequest, true
 		// Bedrock reports stream exceptions by type after a 200 response.
 		case status == 408 || status >= 500 && status <= 599 || overloaded || usageMissing || anyCode(codes, "upstream_bad_gateway", "upstream_unavailable", "upstream_timeout", "server_error", "internal_error", "internal_server_error", "bad_gateway", "gateway_timeout", "service_unavailable", "service_unavailable_error",
 			"serviceUnavailableException", "internalServerException", "modelStreamErrorException", "modelTimeoutException"):

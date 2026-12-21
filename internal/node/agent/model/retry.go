@@ -322,7 +322,7 @@ func RunWithRecovery(ctx context.Context, languageModel fantasy.LanguageModel, c
 				attempt.Status = attempt.Failure.status
 			}
 			committed := finished && !buffered && yield != nil && !discardEmpty
-			canReplay := !released && !committed && (!escaped || reset != nil)
+			canReplay := !attempt.Failure.invalidImage && !released && !committed && (!escaped || reset != nil)
 			sharedRetry := attempt.Failure.Retryable()
 			// A protocol rejection can switch routes once even if an earlier HTTP
 			// error used the ordinary resend. It still shares the attempt and wait budgets.
