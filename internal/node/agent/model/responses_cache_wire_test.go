@@ -2,6 +2,7 @@ package model
 
 import (
 	"bytes"
+	"encoding/base64"
 	"encoding/json"
 	"strings"
 	"testing"
@@ -217,7 +218,7 @@ func TestResponsesGeneratedCacheBreakpoints(t *testing.T) {
 			req := Request{
 				System: strings.Repeat("Stable instructions. ", 600),
 				Tools:  []Tool{{Name: "read", InputSchema: map[string]any{"type": "object"}}},
-				Assets: map[string][]byte{"image": []byte("pixels")},
+				Assets: map[string][]byte{"image": fixturePNG(t, 2)},
 			}
 			turn := protocol.NewTurnID()
 			message := func(role canonical.Role, blocks ...canonical.Block) canonical.Record {
@@ -263,11 +264,11 @@ func TestResponsesGeneratedCacheBreakpoints(t *testing.T) {
 				}})
 			}
 			second := send(message(canonical.Assistant, toolCall(0, "a"), toolCall(1, "b")), toolResult("a"),
-				toolResult("b", canonical.Attachment{Asset: canonical.AssetRef{Digest: "image", Mime: "image/png", Size: 6}}))
+				toolResult("b", canonical.Attachment{Asset: canonical.AssetRef{Digest: "image", Mime: "image/png", Size: uint64(len(req.Assets["image"]))}}))
 			checkValue(t, second.Body, "input.4.call_id", "a")
 			checkValue(t, second.Body, "input.5.call_id", "b")
 			checkValue(t, second.Body, "input.5.output.0.text", result)
-			checkValue(t, second.Body, "input.5.output.1.image_url", "data:image/png;base64,cGl4ZWxz")
+			checkValue(t, second.Body, "input.5.output.1.image_url", "data:image/png;base64,"+base64.StdEncoding.EncodeToString(req.Assets["image"]))
 			third := send(message(canonical.Assistant, canonical.Text(0, "Done")), message(canonical.User, canonical.Text(0, "Continue")))
 			if mode == "implicit" {
 				checkValue(t, third.Body, "input.4.output", result)

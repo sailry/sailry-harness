@@ -456,7 +456,7 @@ func TestCompactionHandoff(t *testing.T) {
 			}
 			t.Run(name, func(t *testing.T) {
 				f, x, binding, _ := compactionFixture(t, &scriptedModel{scripts: []script{response(text(`{"user_intent":["Inspect the image"]}`), finish())}})
-				pixels := []byte("\x89PNG\r\n\x1a\n" + strings.Repeat("pixel", 64))
+				pixels := smallAttachmentPNG(t)
 				var digest string
 				if err := f.db.Node.Write(f.ctx, func(db *sql.Conn) error {
 					var err error

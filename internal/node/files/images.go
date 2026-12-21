@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"github.com/MoeForge/moego/base64"
 	"github.com/sailry/sailry-harness/internal/core"
+	"github.com/sailry/sailry-harness/internal/node/imagecheck"
 	"github.com/sailry/sailry-harness/internal/protocol"
 	_ "golang.org/x/image/bmp"
 	_ "golang.org/x/image/webp"
@@ -114,7 +115,12 @@ func prepareImage(data []byte) (protocol.ImageFacts, *protocol.ImageFacts, []byt
 		accepted = !animatedWebP(data)
 	}
 	orientation := jpegOrientation(data)
+	// A valid header does not guarantee decodable pixel data. Check even
+	// pass-through images before they can become durable tool results.
 	if accepted && config.Width <= protocol.MAX_IMAGE_SIDE && config.Height <= protocol.MAX_IMAGE_SIDE && len(data) <= sentImageBytes {
+		if imagecheck.Invalid(mime, data) {
+			return facts, nil, nil, invalid("image could not be decoded")
+		}
 		return facts, nil, data, nil
 	}
 	decoded, _, e := image.Decode(bytes.NewReader(data))

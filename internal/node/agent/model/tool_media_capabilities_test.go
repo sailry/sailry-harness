@@ -14,7 +14,7 @@ import (
 
 func TestPluginToolImageCapabilities(t *testing.T) {
 	t.Parallel()
-	pixels := []byte("\x89PNG\r\n\x1a\nfixture")
+	pixels := fixturePNG(t, 2)
 	encoded := base64.StdEncoding.EncodeToString(pixels)
 	resource := base64.StdEncoding.EncodeToString([]byte("non-image resource"))
 	for name, response := range map[string]canonical.ToolResponse{

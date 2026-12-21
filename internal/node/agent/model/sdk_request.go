@@ -12,7 +12,37 @@ import (
 	"charm.land/fantasy/providers/openai"
 
 	"github.com/MoeForge/moego/base64"
+	"github.com/sailry/sailry-harness/internal/node/imagecheck"
 )
+
+// Only inspect inline input parts of the decoded request copy. Provider
+// checkpoints, signatures, external URLs and stored items remain opaque.
+func checkReplayImages(items []any) {
+	for _, item := range items {
+		value, _ := item.(map[string]any)
+		var parts []any
+		switch value["type"] {
+		case "message", nil:
+			parts, _ = value["content"].([]any)
+		case "function_call_output":
+			parts, _ = value["output"].([]any)
+		}
+		for i, part := range parts {
+			input, _ := part.(map[string]any)
+			url, _ := input["image_url"].(string)
+			if input["type"] != "input_image" || !strings.HasPrefix(url, "data:image/") {
+				continue
+			}
+			mime, encoded, ok := strings.Cut(url[len("data:"):], ";base64,")
+			if !ok {
+				continue
+			}
+			if data, err := base64.StdEncoding.DecodeString(encoded); err != nil || imagecheck.Invalid(mime, data) {
+				parts[i] = map[string]any{"type": "input_text", "text": invalidImageNote}
+			}
+		}
+	}
+}
 
 func requestJSON(config transportConfig, call fantasy.Call) (map[string]any, error) {
 	body := map[string]any{"model": config.Model, "stream": true}
@@ -142,7 +172,7 @@ func requestJSON(config transportConfig, call fantasy.Call) (map[string]any, err
 			start := len(input)
 			for _, part := range message.Content {
 				if items, ok := nativeItems(part); ok {
-					// A compacted window is the next context as returned.
+					checkReplayImages(items)
 					input = append(input, items...)
 					continue
 				}

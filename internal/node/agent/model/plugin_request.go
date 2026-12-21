@@ -305,6 +305,10 @@ func (carrier *pluginCallRequest) build(binding Binding, request Request) (proto
 						image = protocol.PluginModelAdapterWireImage{Kind: "url", Data: &protocol.PluginModelAdapterWireImageUrlPayload{Url: *content.Asset.URI}}
 					} else {
 						data, err := assetBytes(content.Asset, request.Assets)
+						if damagedImage(content.Asset.Mime, data, err) {
+							parts = append(parts, omittedImagePart())
+							continue
+						}
 						if err != nil {
 							return input, err
 						}
@@ -319,12 +323,17 @@ func (carrier *pluginCallRequest) build(binding Binding, request Request) (proto
 					parts = append(parts, protocol.PluginModelAdapterWirePart{Kind: "file", Data: &protocol.PluginModelAdapterWirePartFilePayload{MediaType: content.Asset.Mime, DataBase64: base64.StdEncoding.EncodeToString(data)}})
 				}
 			case *canonical.FileContent:
-				if _, err := base64.StdEncoding.DecodeString(content.File.URI); err != nil {
-					return input, &Failure{Kind: InvalidRequest, Message: "file content was not resolved"}
-				}
+				data, err := base64.StdEncoding.DecodeString(content.File.URI)
 				mediaType := ""
 				if content.File.Mime != nil {
 					mediaType = *content.File.Mime
+				}
+				if damagedImage(mediaType, data, err) {
+					parts = append(parts, omittedImagePart())
+					continue
+				}
+				if err != nil {
+					return input, &Failure{Kind: InvalidRequest, Message: "file content was not resolved"}
 				}
 				parts = append(parts, protocol.PluginModelAdapterWirePart{Kind: "file", Data: &protocol.PluginModelAdapterWirePartFilePayload{MediaType: mediaType, DataBase64: content.File.URI}})
 			}
@@ -334,6 +343,10 @@ func (carrier *pluginCallRequest) build(binding Binding, request Request) (proto
 		appendBackground(background)
 	}
 	return input, nil
+}
+
+func omittedImagePart() protocol.PluginModelAdapterWirePart {
+	return protocol.PluginModelAdapterWirePart{Kind: "text", Data: &protocol.PluginModelAdapterWirePartTextPayload{Text: invalidImageNote}}
 }
 
 func validatePluginCapabilities(request protocol.PluginModelAdapterWireRequest, capabilities protocol.PluginModelAdapterCapabilities) error {

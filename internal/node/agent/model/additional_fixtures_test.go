@@ -444,7 +444,7 @@ func TestCopilotRequestHeaders(t *testing.T) {
 	answered := message(canonical.User, canonical.Block{Kind: "tool_response", Data: &canonical.ToolResponse{ID: "call", Name: "read", Status: canonical.ToolSuccess, Result: canonical.Payload{Value: json.RawMessage(`"done"`)}}})
 	environment := message(canonical.User, canonical.Text(0, "Environment"))
 	environment.Metadata.Runtime = &canonical.Runtime{AgentVisible: true, TurnContext: true}
-	pixels := []byte("\x89PNG\r\n\x1a\nfixture")
+	pixels := fixturePNG(t, 2)
 	pictured := message(canonical.User, canonical.Text(0, "Describe it"), canonical.Block{Index: 1, Kind: "image", Data: &canonical.AssetContent{Asset: canonical.AssetRef{Digest: "digest", Mime: "image/png", Size: uint64(len(pixels))}}})
 	identifiers := map[string]bool{}
 	for _, row := range []struct {

@@ -92,7 +92,7 @@ func BenchmarkResponsesToolImage(b *testing.B) {
 // returned reaches a vision model as an image and never as base64 text.
 func TestToolResultMedia(t *testing.T) {
 	t.Parallel()
-	pixels := []byte("\x89PNG\r\n\x1a\nfixture")
+	pixels := fixturePNG(t, 2)
 	encoded := base64.StdEncoding.EncodeToString(pixels)
 	request := func(response canonical.ToolResponse) Request {
 		turn, created := protocol.NewTurnID(), time.Unix(100, 0)

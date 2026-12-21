@@ -15,11 +15,57 @@ import (
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
+func TestDamagedToolImageAllowsTextFollowUp(t *testing.T) {
+	png := smallAttachmentPNG(t)
+	bad := base64.StdEncoding.EncodeToString(png[:len(png)-14])
+	good := base64.StdEncoding.EncodeToString(png)
+	capture := objectTool("capture", true, true, func(context.Context, canonical.ToolRequest) ToolResult {
+		return ToolResult{Value: map[string]any{"kind": "file_image", "data": map[string]any{"path": "keep.png", "inline_data": []any{
+			map[string]any{"mime_type": "image/png", "data": bad}, map[string]any{"mime_type": "image/png", "data": good},
+		}}}}
+	})
+	m := &scriptedModel{scripts: []script{response(call("shot", "capture", `{}`), finish()), response(text("Done"), finish()), response(text("Continued"), finish())}}
+	f := newFixture(t, m, capture)
+	if err := f.db.Node.Write(f.ctx, func(db *sql.Conn) error {
+		_, err := db.ExecContext(f.ctx, "UPDATE providers SET body=json_set(body,'$.provider.models[0].vision',json('true'))")
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	f.start()
+	f.waitRun(f.submit("Look"), protocol.ConversationStatusCompleted)
+	f.r.clearStateCache()
+	f.waitRun(f.submit("Continue"), protocol.ConversationStatusCompleted)
+	if m.count() != 3 {
+		t.Fatalf("model requests = %d", m.count())
+	}
+	for _, request := range m.calls[1:] {
+		images, kept := 0, false
+		for _, msg := range request.Prompt {
+			for _, part := range msg.Content {
+				switch v := part.(type) {
+				case fantasy.ToolResultPart:
+					text := v.Output.(fantasy.ToolResultOutputContentText).Text
+					kept = strings.Contains(text, "keep.png") && strings.Contains(text, "image omitted")
+				case fantasy.FilePart:
+					images++
+					if string(v.Data) != string(png) {
+						t.Fatal("damaged bytes reached model")
+					}
+				}
+			}
+		}
+		if !kept || images != 1 {
+			t.Fatalf("lost tool text or good image: kept=%t images=%d", kept, images)
+		}
+	}
+}
+
 // TestToolMedia runs a tool that returns a picture and reads the request the
 // next step sends: the picture is media on its result, never text.
 func TestToolMedia(t *testing.T) {
 	t.Parallel()
-	pixels := []byte("\x89PNG\r\n\x1a\n" + strings.Repeat("pixel", 64))
+	pixels := smallAttachmentPNG(t)
 	encoded := base64.StdEncoding.EncodeToString(pixels)
 	// The attachment is what a tool stores for display only.
 	shown := []byte("display only picture")

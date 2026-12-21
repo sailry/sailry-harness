@@ -10,6 +10,7 @@ import (
 	"charm.land/fantasy"
 	"github.com/MoeForge/moego/base64"
 	"github.com/sailry/sailry-harness/internal/node/agent/canonical"
+	"github.com/sailry/sailry-harness/internal/node/imagecheck"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
@@ -18,6 +19,7 @@ const (
 	// It is the file-image bound and the per-image limit of the strictest API.
 	MaxToolMediaBytes = 5 << 20
 
+	invalidImageNote = "(image omitted: invalid or damaged image data)"
 	toolImageOmitted = "(tool image omitted: model does not support images)"
 	toolImageLarge   = "(tool image omitted: larger than 5 MiB)"
 	toolImageNext    = "This tool result included an image that is uploaded in the next message."
@@ -81,6 +83,10 @@ func (content *toolContent) note(text string) {
 
 func (content *toolContent) add(binding Binding, mime string, data []byte) {
 	if send, note := toolMediaNote(binding, mime, uint64(len(data))); send {
+		if imagecheck.Invalid(mime, data) {
+			content.note(invalidImageNote)
+			return
+		}
 		content.media = append(content.media, fantasy.FilePart{MediaType: mime, Data: data})
 	} else {
 		content.note(note)
@@ -140,6 +146,8 @@ func responseContent(binding Binding, response canonical.ToolResponse, assets ma
 				json.Unmarshal(part["mimeType"], &mime)
 				if data, err := base64.StdEncoding.DecodeString(encoded); err == nil {
 					content.add(binding, mime, data)
+				} else if kind == "image" {
+					content.note(invalidImageNote)
 				}
 			case "resource":
 				var resource map[string]json.RawMessage
@@ -153,6 +161,8 @@ func responseContent(binding Binding, response canonical.ToolResponse, assets ma
 					json.Unmarshal(resource["mimeType"], &mime)
 					data, err := base64.StdEncoding.DecodeString(encoded)
 					switch {
+					case err != nil && slices.Contains(toolImageTypes, mime):
+						content.note(invalidImageNote)
 					case err != nil:
 						content.texts = append(content.texts, encoded)
 					case SendsToolMedia(binding, mime, uint64(len(data))):
@@ -178,9 +188,13 @@ func responseContent(binding Binding, response canonical.ToolResponse, assets ma
 		}
 		data, err := assetBytes(asset, assets)
 		if err != nil {
+			if slices.Contains(toolImageTypes, asset.Mime) {
+				content.note(invalidImageNote)
+				continue
+			}
 			return "", nil, err
 		}
-		content.media = append(content.media, fantasy.FilePart{MediaType: asset.Mime, Data: data})
+		content.add(binding, asset.Mime, data)
 	}
 	if response.Format == canonical.MCP && len(content.texts) == 0 && len(content.media) == 0 {
 		if structured := value["structuredContent"]; len(structured) > 0 {
@@ -215,7 +229,7 @@ func dataURL(file fantasy.FilePart) string {
 // appends the lifted media of a JSON result. It never changes canonical history.
 func toolMediaParts(binding Binding, raw json.RawMessage, response canonical.ToolResponse, assets map[string][]byte) (json.RawMessage, error) {
 	readsImages := ReadsImages(binding)
-	if len(response.Attachments) == 0 && (readsImages || response.Format != canonical.MCP) {
+	if len(response.Attachments) == 0 && response.Format != canonical.MCP {
 		return raw, nil
 	}
 	var envelope map[string]json.RawMessage
@@ -225,22 +239,36 @@ func toolMediaParts(binding Binding, raw json.RawMessage, response canonical.Too
 	var content []json.RawMessage
 	_ = json.Unmarshal(envelope["content"], &content)
 	changed := false
-	if !readsImages && response.Format == canonical.MCP {
-		content = slices.DeleteFunc(content, func(raw json.RawMessage) bool {
+	omitted, _ := json.Marshal(map[string]string{"type": "text", "text": invalidImageNote})
+	if response.Format == canonical.MCP {
+		kept := content[:0]
+		for _, raw := range content {
 			var part struct {
 				Type     string `json:"type"`
+				Mime     string `json:"mimeType"`
+				Data     string `json:"data"`
 				Resource struct {
-					Mime string          `json:"mimeType"`
-					Blob json.RawMessage `json:"blob"`
+					Mime string  `json:"mimeType"`
+					Blob *string `json:"blob"`
 				} `json:"resource"`
 			}
-			if json.Unmarshal(raw, &part) != nil {
-				return false
+			if json.Unmarshal(raw, &part) == nil {
+				if part.Type == "resource" && strings.HasPrefix(part.Resource.Mime, "image/") && part.Resource.Blob != nil {
+					part.Type, part.Mime, part.Data = "image", part.Resource.Mime, *part.Resource.Blob
+				}
+				if part.Type == "image" {
+					if !readsImages {
+						changed = true
+						continue
+					}
+					if data, err := base64.StdEncoding.DecodeString(part.Data); err != nil || imagecheck.Invalid(part.Mime, data) {
+						raw, changed = omitted, true
+					}
+				}
 			}
-			image := part.Type == "image" || part.Type == "resource" && strings.HasPrefix(part.Resource.Mime, "image/") && len(part.Resource.Blob) > 0
-			changed = changed || image
-			return image
-		})
+			kept = append(kept, raw)
+		}
+		content = kept
 	}
 	for _, attachment := range response.Attachments {
 		asset := attachment.Asset
@@ -248,8 +276,10 @@ func toolMediaParts(binding Binding, raw json.RawMessage, response canonical.Too
 			continue
 		}
 		data, err := assetBytes(asset, assets)
-		if err != nil {
-			return nil, err
+		if damagedImage(asset.Mime, data, err) {
+			content = append(content, omitted)
+			changed = true
+			continue
 		}
 		part, _ := json.Marshal(map[string]any{"type": "image", "data": base64.StdEncoding.EncodeToString(data), "mimeType": asset.Mime})
 		content = append(content, part)

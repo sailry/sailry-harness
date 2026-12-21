@@ -93,7 +93,7 @@ func TestPluginModelWireParity(t *testing.T) {
 		}
 		records[1].Metadata.Execution = &canonical.Execution{Source: &source}
 		schema := json.RawMessage(`{"type":"object","properties":{"path":{"type":"string"}},"additionalProperties":false}`)
-		request := Request{System: "instructions", DeferredTools: []string{"extra"}, Records: records, Assets: map[string][]byte{"image": []byte("image")}, MaxOutputTokens: &maximum,
+		request := Request{System: "instructions", DeferredTools: []string{"extra"}, Records: records, Assets: map[string][]byte{"image": fixturePNG(t, 2)}, MaxOutputTokens: &maximum,
 			Tools: []Tool{{Name: "lookup", Description: "Read", InputSchema: map[string]any{"type": "object"}}}, ToolSchemas: map[string]json.RawMessage{"lookup": schema}}
 		binding.Config.Effort = protocol.Effort{Kind: "high"}
 		(**binding.Provider.Binding).Policies = []protocol.ConversationPresetsRequestPolicy{{Models: []string{"captured"}, Body: map[string]json.RawMessage{
@@ -278,7 +278,7 @@ func TestPluginModelWireParity(t *testing.T) {
 			}
 		}
 		message := canonical.NewMessage(canonical.User, canonical.Block{Index: 0, Kind: "image", Data: &canonical.AssetContent{Asset: canonical.AssetRef{Digest: "image", Mime: "image/png"}}})
-		request := Request{Assets: map[string][]byte{"image": bytes.Repeat([]byte{1}, 2126177)}, Records: []canonical.Record{canonical.NewRecord(protocol.NewTurnID(), "message", message, time.Unix(100, 0))}}
+		request := Request{Assets: map[string][]byte{"image": fixturePNG(t, 1460)}, Records: []canonical.Record{canonical.NewRecord(protocol.NewTurnID(), "message", message, time.Unix(100, 0))}}
 		for index := range 128 {
 			request.Tools = append(request.Tools, Tool{Name: fmt.Sprintf("tool_%d", index), InputSchema: map[string]any{"type": "object"}})
 		}
@@ -296,7 +296,7 @@ func TestPluginModelWireParity(t *testing.T) {
 		}
 		image := echoed.Messages[0].Data.(*protocol.PluginModelAdapterWireMessageUserPayload).Parts[0].Data.(*protocol.PluginModelAdapterWirePartImagePayload)
 		data, err := base64.StdEncoding.DecodeString(image.Data.Data.(*protocol.PluginModelAdapterWireImageInlinePayload).DataBase64)
-		if err != nil || len(data) != 2126177 {
+		if err != nil || len(data) < 2126177 || !bytes.Equal(data, request.Assets["image"]) {
 			t.Fatal("large inline image changed")
 		}
 		cancel()

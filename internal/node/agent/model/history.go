@@ -11,6 +11,7 @@ import (
 	"github.com/MoeForge/moego/base64"
 	"github.com/sailry/sailry-harness/internal/node/agent/canonical"
 	"github.com/sailry/sailry-harness/internal/node/agent/output"
+	"github.com/sailry/sailry-harness/internal/node/imagecheck"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
@@ -231,6 +232,10 @@ func BuildCall(binding Binding, request Request) (fantasy.Call, error) {
 					return call, err
 				}
 				data, err := assetBytes(value.Asset, request.Assets)
+				if damagedImage(value.Asset.Mime, data, err) {
+					current.Content = append(current.Content, fantasy.TextPart{Text: invalidImageNote})
+					continue
+				}
 				if err != nil {
 					return call, err
 				}
@@ -249,6 +254,10 @@ func BuildCall(binding Binding, request Request) (fantasy.Call, error) {
 					mime = *value.File.Mime
 				}
 				data, err := base64.StdEncoding.DecodeString(value.File.URI)
+				if damagedImage(mime, data, err) {
+					current.Content = append(current.Content, fantasy.TextPart{Text: invalidImageNote})
+					continue
+				}
 				if err != nil {
 					return call, &Failure{Kind: InvalidRequest, Message: "file content was not resolved"}
 				}
@@ -531,6 +540,13 @@ func keepReasoning(binding Binding, record canonical.Record) bool {
 	}
 	return false
 }
+
+// Unreadable image bytes must not invalidate unrelated turns. Non-image
+// assets retain their existing error handling.
+func damagedImage(mime string, data []byte, err error) bool {
+	return err != nil && slices.Contains(toolImageTypes, mime) || imagecheck.Invalid(mime, data)
+}
+
 func assetBytes(asset canonical.AssetRef, assets map[string][]byte) ([]byte, error) {
 	if data, ok := assets[asset.Digest]; ok {
 		return data, nil
