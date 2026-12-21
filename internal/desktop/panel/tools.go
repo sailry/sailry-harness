@@ -117,7 +117,7 @@ func RenderBrowserSample(c *ui.Context, s *State, t Tab) {
 		empty(c, icons.Web, "unavailable")
 		return
 	}
-	p := theme.Of(c)
+	background := func() style.Color { return theme.Of(c).Background }
 	b := s.pageOf(t.ID)
 	col := ui.Column().Key("browser").Style(style.Grow(1), style.MinHeight(0))
 	sampled := s.samples()
@@ -152,7 +152,7 @@ func RenderBrowserSample(c *ui.Context, s *State, t Tab) {
 		ui.DynamicOn(current.Get, func(_ int) {
 			if sampled {
 				if page := s.sample(b); page != nil {
-					ui.ScrollView().Key("page").Style(style.Grow(1), style.MinHeight(0), style.Background(p.Background)).Children(func() {
+					ui.ScrollView().Key("page").Style(style.Grow(1), style.MinHeight(0), style.Background(background)).Children(func() {
 						ui.Column().Style(style.Padding(24), style.Width(style.Fill)).Children(func() {
 							kit.Markdown(c, page.Text, kit.MarkdownProps{})
 						})
@@ -166,7 +166,7 @@ func RenderBrowserSample(c *ui.Context, s *State, t Tab) {
 			if b.at >= 0 {
 				text = b.history[b.at] + "\n" + text
 			}
-			placeholder(c, icons.Web, text, p.Background)
+			placeholder(c, icons.Web, text, background)
 		})
 	})
 }

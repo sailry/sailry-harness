@@ -48,4 +48,7 @@ func TestHistoryCardFollowsThemeWithoutReopening(t *testing.T) {
 	if mounts != 2 || light == rebuilt || retained != rebuilt {
 		t.Fatalf("history card: light=%v retained dark=%v rebuilt dark=%v mounts=%d", light, retained, rebuilt, mounts)
 	}
+	if reads := tt.Untracked(); len(reads) != 0 {
+		t.Errorf("untracked history reads: %v", reads)
+	}
 }

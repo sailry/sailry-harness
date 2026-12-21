@@ -22,12 +22,9 @@ func (pr *Project) GitRepository(c *ui.Context, _ bool, _ bool, open, reveal fun
 		selected := ui.NewSignal(pr.Git.Change())
 		ui.Watch(func() string { pr.updates.read(); return pr.Git.Change() }, func(path, _ string) { selected.Set(path) })
 		tree := ui.TreeBase(paths, func(path string) string { return path }, func(string) []string { return nil }, func(path string, row ui.TreeRow) {
-			palette := theme.Of(c)
-			row.Element().Label(baseName(path)).Style(style.Height(rowHeight), style.PaddingX(8), style.Cursor(style.CursorPointer), style.Hover(style.Background(palette.Hover)), style.Background(func() style.Color {
-				if selected.Get() == path {
-					return palette.Hover
-				}
-				return palette.Hover.Alpha(0)
+			row.Element().Label(baseName(path)).Style(style.Height(rowHeight), style.PaddingX(8), style.Cursor(style.CursorPointer), style.Dynamic(func() style.Attr {
+				p := theme.Of(c)
+				return style.Of(style.Hover(style.Background(p.Hover)), style.When(row.Selected(), style.Background(p.Hover), style.TextColor(p.Foreground)))
 			}))
 			ui.Text(baseName(path)).Style(style.FontSize(kit.RowFont), style.SingleLine(true))
 		})

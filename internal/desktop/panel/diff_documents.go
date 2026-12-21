@@ -91,7 +91,7 @@ func (pr *Project) gitDocumentLabel(id, fallback string) string {
 func gitDocumentFile(c *ui.Context, box ui.Element, file GitDocumentFile, fit, narrow bool) {
 	if file.Binary {
 		box.Children(func() {
-			ui.Text(binaryDiff(c, file.Size)).Style(style.FontSize(kit.RowFont), style.TextColor(theme.Of(c).MutedForeground))
+			ui.Text(binaryDiff(c, file.Size)).Style(style.FontSize(kit.RowFont), style.TextColor(func() style.Color { return theme.Of(c).MutedForeground }))
 		})
 		return
 	}
@@ -128,7 +128,8 @@ func (pr *Project) gitDocument(c *ui.Context, id string, narrow bool) bool {
 		})
 		return true
 	}
-	p := theme.Of(c)
+	muted := func() style.Color { return theme.Of(c).MutedForeground }
+	border := func() style.Color { return theme.Of(c).WorkspaceBorder() }
 	added, removed := 0, 0
 	for _, file := range document.files {
 		added, removed = added+file.Added, removed+file.Removed
@@ -145,41 +146,41 @@ func (pr *Project) gitDocument(c *ui.Context, id string, narrow bool) bool {
 	} else if !document.combined {
 		gitDocumentFile(c, ui.Column().Key(id).Style(style.Grow(1), style.MinHeight(0)), document.files[0], false, narrow)
 		if document.files[0].Truncated && !document.files[0].Binary {
-			ui.Text(i18n.T(c, "git_diff_partial")).Style(style.FontSize(kit.RowFont), style.Padding(8, 12), style.TextColor(p.MutedForeground))
+			ui.Text(i18n.T(c, "git_diff_partial")).Style(style.FontSize(kit.RowFont), style.Padding(8, 12), style.TextColor(muted))
 		}
 	} else {
 		GitFileList(c, id).Children(func() {
 			for _, file := range document.files {
 				open := ui.NewSignal(document.expanded[file.Path])
-				ui.Column().Key(file.Path).Style(style.Shrink(0), style.Radius(p.Radius), style.BorderWidth(1), style.BorderColor(p.WorkspaceBorder())).Style(style.Overflow(style.Clip)).Children(func() {
+				ui.Column().Key(file.Path).Style(style.Shrink(0), style.Radius(func() float32 { return theme.Of(c).Radius }), style.BorderWidth(1), style.BorderColor(border)).Style(style.Overflow(style.Clip)).Children(func() {
 					head := ui.ButtonBase().Key("heading").Label(file.Path).Style(style.Height(32), style.PaddingX(8), style.Gap(8), style.Cursor(style.CursorPointer)).Expanded(open)
-					head.Style(style.Hover(style.Background(p.Hover)))
+					head.Style(style.Dynamic(func() style.Attr { return style.Hover(style.Background(theme.Of(c).Hover)) }))
 					head.Children(func() {
 						ui.DynamicOn(open.Get, func(shown bool) {
 							arrow := icons.ChevronRight
 							if shown {
 								arrow = icons.ChevronDown
 							}
-							ui.Icon(arrow).Style(style.FontSize(12), style.Shrink(0), style.TextColor(p.MutedForeground))
+							ui.Icon(arrow).Style(style.FontSize(12), style.Shrink(0), style.TextColor(muted))
 						})
 						ui.Row().Style(style.Grow(1), style.Shrink(1), style.MinWidth(0), style.Gap(8)).Children(func() {
 							ui.Text(baseName(file.Path)).Style(style.FontSize(kit.RowFont), style.SingleLine(true), style.Shrink(1), style.MinWidth(0))
 							if directory := parentDir(file.Path); directory != "" {
-								ui.Text(directory).Style(style.FontSize(kit.RowFont), style.SingleLine(true), style.Shrink(1), style.MinWidth(0), style.TextColor(p.MutedForeground))
+								ui.Text(directory).Style(style.FontSize(kit.RowFont), style.SingleLine(true), style.Shrink(1), style.MinWidth(0), style.TextColor(muted))
 							}
 						})
 						columns.Draw(c, file.Added, file.Removed)
 					}).OnClick(func() { document.expanded[file.Path] = !open.Peek(); open.Set(document.expanded[file.Path]) })
 					ui.Show(open, func() {
-						gitDocumentFile(c, ui.Column().Key("diff").Style(style.BorderWidth(1, 0, 0, 0), style.BorderColor(p.WorkspaceBorder())), file, true, narrow)
+						gitDocumentFile(c, ui.Column().Key("diff").Style(style.BorderWidth(1, 0, 0, 0), style.BorderColor(border)), file, true, narrow)
 						if file.Truncated && !file.Binary {
-							ui.Text(i18n.T(c, "git_diff_partial")).Style(style.FontSize(kit.RowFont), style.Padding(8, 12), style.TextColor(p.MutedForeground))
+							ui.Text(i18n.T(c, "git_diff_partial")).Style(style.FontSize(kit.RowFont), style.Padding(8, 12), style.TextColor(muted))
 						}
 					})
 				})
 			}
 			if document.truncated {
-				ui.Text(i18n.T(c, "git_diff_partial")).Style(style.FontSize(kit.RowFont), style.Padding(8, 12), style.TextColor(p.MutedForeground))
+				ui.Text(i18n.T(c, "git_diff_partial")).Style(style.FontSize(kit.RowFont), style.Padding(8, 12), style.TextColor(muted))
 			}
 		})
 	}

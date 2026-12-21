@@ -67,13 +67,22 @@ func Opaque(c style.Color) style.Color {
 // CardSurface frames grouped rows and resource cards. Keep the one DIP
 // border in layout, including when the ring is only visible on selection.
 func CardSurface(c *ui.Context, el ui.Element) ui.Element {
-	p := theme.Of(c)
-	if !p.Dark && p.Variant == nil {
-		el.Style(style.BorderColor(style.Transparent))
-		fill := p.Surface.Over(p.Background)
-		return el.Style(style.Background(fill), style.Shadow(style.BoxShadow{Y: .51, Color: Opaque(p.Backdrop()).Alpha(.025)}))
-	}
-	return Frost(c, el, p.Surface, CardTint)
+	return el.Style(style.Dynamic(func() style.Attr {
+		p := theme.Of(c)
+		if !p.Dark && p.Variant == nil {
+			return style.Of(style.BorderColor(style.Transparent), style.Background(p.Surface.Over(p.Background)), style.Shadow(style.BoxShadow{Y: .51, Color: Opaque(p.Backdrop()).Alpha(.025)}))
+		}
+		if c.Preferences().ReduceTransparency {
+			return style.Background(p.Surface.Over(Opaque(p.Background)))
+		}
+		return style.Attr{}
+	})).MaterialFunc(func() ui.Material {
+		p := theme.Of(c)
+		if !p.Dark && p.Variant == nil || c.Preferences().ReduceTransparency {
+			return nil
+		}
+		return frostLayer(p, p.Surface, CardTint)
+	})
 }
 
 // Frost gives el a backdrop blur of SurfaceBlur toned by base instead
@@ -91,10 +100,10 @@ func Frost(c *ui.Context, el ui.Element, base style.Color, tint float32) ui.Elem
 // FrostFunc follows the palette in both the material and its opaque fallback
 // without replacing the element or its children.
 func FrostFunc(c *ui.Context, el ui.Element, base func(*theme.Palette) style.Color, tint float32) ui.Element {
-	solid := func(p *theme.Palette) style.Color { return base(p).Over(Opaque(p.Background)) }
 	return el.Style(style.Dynamic(func() style.Attr {
 		if c.Preferences().ReduceTransparency {
-			return style.Background(solid(theme.Of(c)))
+			p := theme.Of(c)
+			return style.Background(base(p).Over(Opaque(p.Background)))
 		}
 		return style.Attr{}
 	})).MaterialFunc(func() ui.Material {
@@ -102,14 +111,17 @@ func FrostFunc(c *ui.Context, el ui.Element, base func(*theme.Palette) style.Col
 			return nil
 		}
 		p := theme.Of(c)
-		amount := tint
-		if !p.Dark {
-			// A light card over a dark control takes its blur as a gray smudge at dark tints.
-			amount = max(amount, FloatingTintLight)
-		}
-		fill := solid(p)
-		return frost{blur: SurfaceBlur, base: fill, tint: fill.Alpha(amount)}
+		return frostLayer(p, base(p), tint)
 	})
+}
+
+func frostLayer(p *theme.Palette, base style.Color, tint float32) ui.Material {
+	if !p.Dark {
+		// A light card over a dark control takes its blur as a gray smudge at dark tints.
+		tint = max(tint, FloatingTintLight)
+	}
+	fill := base.Over(Opaque(p.Background))
+	return frost{blur: SurfaceBlur, base: fill, tint: fill.Alpha(tint)}
 }
 
 const (

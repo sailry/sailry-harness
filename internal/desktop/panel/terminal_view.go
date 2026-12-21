@@ -20,7 +20,6 @@ const terminalEnabled = true
 // screen's placeholder: there is nothing to match. A live tab shows its Node
 // terminal through TerminalActions.
 func (s *State) TerminalView(c *ui.Context, id string) {
-	p := theme.Of(c)
 	x := s.termOf(id)
 	col := ui.Column().Key("terminal").Style(style.Grow(1), style.MinHeight(0))
 	finding, query, match := ui.NewSignal(x.find), ui.NewSignal(x.query), ui.NewSignal(x.match)
@@ -38,9 +37,9 @@ func (s *State) TerminalView(c *ui.Context, id string) {
 			} else if s.Live {
 				empty(c, icons.Terminal, "unavailable")
 			} else if s.Data != nil && len(s.Data.Screen) > 0 {
-				screen(c, s.Data.Screen)
+				ui.Dynamic(func() { screen(c, s.Data.Screen) })
 			} else {
-				placeholder(c, icons.Terminal, i18n.T(c, "workspace_terminal_preview"), p.Muted)
+				placeholder(c, icons.Terminal, i18n.T(c, "workspace_terminal_preview"), func() style.Color { return theme.Of(c).Muted })
 			}
 			count := ui.NewSignal(0)
 			type search struct {
@@ -60,7 +59,7 @@ func (s *State) TerminalView(c *ui.Context, id string) {
 				}
 			}, nil)
 			ui.Show(finding, func() {
-				kit.Floating(c, ui.Column().Key("find-bar")).Style(style.Position(style.Absolute), style.Top(4), style.Right(8), style.Width(func() float32 { return min(420, c.Size().Get().Width-32) }), style.Radius(p.Radius)).Children(func() { ui.FindBar(finding, query, count.Get, match) })
+				kit.Floating(c, ui.Column().Key("find-bar")).Style(style.Position(style.Absolute), style.Top(4), style.Right(8), style.Width(func() float32 { return min(420, c.Size().Get().Width-32) }), style.Radius(func() float32 { return theme.Of(c).Radius })).Children(func() { ui.FindBar(finding, query, count.Get, match) })
 			})
 		})
 	})

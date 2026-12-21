@@ -45,6 +45,7 @@ func panelStripButton(t *testing.T, tt *ui.Tester, name string) (ui.AccessInfo, 
 
 func TestPanelOpensWithShortcutsAndTabs(t *testing.T) {
 	a, tt := newTester(t)
+	defer checkShellSignals(t, tt)
 	tt.Key(ui.Cmd, ui.KeyD)
 	tt.Advance(time.Second)
 	tt.Frame()

@@ -762,7 +762,7 @@ func (pr *Project) filePreview(c *ui.Context, path string, own bool) {
 		})
 		separator(c)
 		// The demo's read-only view has no editor to search in.
-		kit.IconButton(c, icons.Search, i18n.T(c, "files_find"), 28, false).Disabled(v.editor == nil && kit.Demo(c)).OnClick(func() {
+		kit.IconButton(c, icons.Search, i18n.T(c, "files_find"), 28, false).Disabled(func() bool { return v.editor == nil && kit.Demo(c) }).OnClick(func() {
 			if v.editor != nil {
 				v.editor.Find("")
 			} else {
@@ -810,7 +810,6 @@ func (pr *Project) diff(c *ui.Context, path string, narrow bool) {
 }
 
 func (pr *Project) RenderChangeDiff(c *ui.Context, path string, narrow bool, action func(*ui.Context, *preview.FileChange, int, string)) {
-	p := theme.Of(c)
 	var ch *preview.FileChange
 	for i := range pr.Data.Changes {
 		if pr.Data.Changes[i].Path == path {
@@ -822,15 +821,16 @@ func (pr *Project) RenderChangeDiff(c *ui.Context, path string, narrow bool, act
 		return
 	}
 	metadata := ch.Diff
+	muted := func() style.Color { return theme.Of(c).MutedForeground }
 	counts := func() {
-		ui.Textf("+%d", ch.Added).Style(style.FontSize(kit.BadgeFont), style.FontFeatures("tnum"), style.TextColor(p.Success))
-		ui.Textf("−%d", ch.Removed).Style(style.FontSize(kit.BadgeFont), style.FontFeatures("tnum"), style.TextColor(p.Danger))
+		ui.Textf("+%d", ch.Added).Style(style.FontSize(kit.BadgeFont), style.FontFeatures("tnum"), style.TextColor(func() style.Color { return theme.Of(c).Success }))
+		ui.Textf("−%d", ch.Removed).Style(style.FontSize(kit.BadgeFont), style.FontFeatures("tnum"), style.TextColor(func() style.Color { return theme.Of(c).Danger }))
 	}
 	system := func() { pr.ApplyFileAction(c, FileAction{Kind: "files_open_system", Paths: []string{ch.Path}}) }
 	if metadata.Scope == pr.Git.scope && metadata.Binary {
 		// No diff shows, so the footer has no layout to choose.
 		ui.Column().Key("binary").Style(style.Grow(1), style.MinHeight(0)).Children(func() {
-			ui.Text(binaryDiff(c, metadata.Size)).Style(style.FontSize(kit.RowFont), style.Padding(12), style.TextColor(p.MutedForeground))
+			ui.Text(binaryDiff(c, metadata.Size)).Style(style.FontSize(kit.RowFont), style.Padding(12), style.TextColor(muted))
 		})
 		status(c, ch.Path, counts, system)
 		return
@@ -872,7 +872,7 @@ func (pr *Project) RenderChangeDiff(c *ui.Context, path string, narrow bool, act
 	}
 	kit.Diff(c, box, old, new, options)
 	if metadata.Scope == pr.Git.scope && metadata.Partial {
-		ui.Text(i18n.T(c, "git_diff_partial")).Style(style.FontSize(kit.CaptionFont), style.Padding(8, 12), style.TextColor(p.MutedForeground))
+		ui.Text(i18n.T(c, "git_diff_partial")).Style(style.FontSize(kit.CaptionFont), style.Padding(8, 12), style.TextColor(muted))
 	}
 	diffStatus(c, ch.Path, narrow, counts, system)
 }
@@ -1007,10 +1007,10 @@ func (s *State) vacant(c *ui.Context, k Kind, key string) {
 
 // placeholder fills a resource that does not render in the preview: its
 // icon and what it would do.
-func placeholder(c *ui.Context, icon *ui.SVG, text string, fill style.Color) {
-	p := theme.Of(c)
+func placeholder(c *ui.Context, icon *ui.SVG, text string, fill func() style.Color) {
+	muted := func() style.Color { return theme.Of(c).MutedForeground }
 	ui.Column().Key("placeholder").Style(style.Grow(1), style.Background(fill), style.Align(style.Center), style.Justify(style.Center), style.Gap(8), style.Padding(24)).Children(func() {
-		ui.Icon(icon).Style(style.FontSize(32), style.TextColor(p.MutedForeground))
-		ui.Text(text).Style(style.FontSize(kit.RowFont), style.TextAlign(style.Center), style.TextColor(p.MutedForeground))
+		ui.Icon(icon).Style(style.FontSize(32), style.TextColor(muted))
+		ui.Text(text).Style(style.FontSize(kit.RowFont), style.TextAlign(style.Center), style.TextColor(muted))
 	})
 }
