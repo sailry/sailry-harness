@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"strings"
 	"sync/atomic"
+	"time"
 
 	"github.com/sailry/sailry-harness/internal/node/logging"
 	"github.com/sailry/sailry-harness/internal/protocol"
@@ -19,6 +20,7 @@ type writeJob struct {
 	callback func(*sql.Conn) error
 	done     chan error
 	result   error
+	timing   writeTiming
 }
 
 // run reports a panicking callback as an internal fault, so that the batch
@@ -50,12 +52,16 @@ type writer struct {
 // An admitted callback is not replayed, and its caller waits for the commit result.
 // A callback returns its first SQL error so that the writer can roll its work back.
 func (handle *Handle) Write(ctx context.Context, callback func(*sql.Conn) error) error {
+	started := time.Now()
 	state, err := handle.acquire(ctx)
+	acquired := time.Now()
 	if err != nil {
+		defer observeWrite(started, acquired, nil)
 		return err
 	}
-	defer handle.leases.Release(1)
 	job := &writeJob{context: ctx, callback: callback, done: make(chan error, 1)}
+	defer observeWrite(started, acquired, job)
+	defer handle.leases.Release(1)
 	select {
 	case state.writer.jobs <- job:
 		return <-job.done
@@ -85,6 +91,7 @@ const maxWriteBatch = 64
 // transaction is open, an unknown outcome. The writer then replaces its
 // connection, so later batches are not affected.
 func (writer *writer) batch(first *writeJob) {
+	first.timing.admitted = time.Now()
 	ctx := context.WithoutCancel(first.context)
 	if writer.failed != nil {
 		if err := first.context.Err(); err != nil {
@@ -92,6 +99,7 @@ func (writer *writer) batch(first *writeJob) {
 			return
 		}
 		if writer.failed = writer.reopen(ctx); writer.failed != nil {
+			first.timing.begin = time.Since(first.timing.admitted)
 			if err := first.context.Err(); err != nil {
 				first.done <- err
 			} else {
@@ -100,7 +108,9 @@ func (writer *writer) batch(first *writeJob) {
 			return
 		}
 	}
-	if err := writer.begin(first.context); err != nil {
+	err := writer.begin(first.context)
+	first.timing.begin = time.Since(first.timing.admitted)
+	if err != nil {
 		if first.context.Err() != nil {
 			first.done <- err
 		} else {
@@ -116,7 +126,9 @@ func (writer *writer) batch(first *writeJob) {
 		if job.result == nil {
 			_, failure = writer.connection.ExecContext(ctx, "SAVEPOINT sailry_job")
 			if failure == nil {
+				callbackStarted := time.Now()
 				job.result = job.run(writer.connection)
+				job.timing.callback = time.Since(callbackStarted)
 				if job.result == nil {
 					job.result = job.context.Err()
 				}
@@ -133,17 +145,21 @@ func (writer *writer) batch(first *writeJob) {
 				}
 			}
 		}
+		job.timing.savepoint = time.Since(job.timing.admitted) - job.timing.begin - job.timing.callback
 		completed = append(completed, job)
 		if failure != nil || len(completed) >= maxWriteBatch {
 			break
 		}
 		select {
 		case job = <-writer.jobs:
+			job.timing.admitted = time.Now()
 			continue
 		default:
 		}
 		break
 	}
+	commitStarted := time.Now()
+	var commit, settle time.Duration
 	committing := failure == nil
 	if committing {
 		done := make(chan struct{})
@@ -156,10 +172,12 @@ func (writer *writer) batch(first *writeJob) {
 		_, failure = writer.connection.ExecContext(ctx, "COMMIT")
 		close(done)
 		writer.commitDone.Store(nil)
+		commit = time.Since(commitStarted)
 	}
 	if failure != nil {
 		// Callbacks are not replayed, so the jobs that had succeeded are asked
 		// to retry whenever the batch is known to be uncommitted.
+		settleStarted := time.Now()
 		state := writer.settle(ctx)
 		switch {
 		case state == nil:
@@ -174,11 +192,15 @@ func (writer *writer) batch(first *writeJob) {
 		if state != nil {
 			writer.recoverConnection(ctx)
 		}
+		settle = time.Since(settleStarted)
 	}
 	if committing && writer.writeSeq != nil {
 		writer.writeSeq.Add(1)
 	}
 	for _, job := range completed {
+		timing := &job.timing
+		timing.batchWait = commitStarted.Sub(timing.admitted) - timing.begin - timing.savepoint - timing.callback
+		timing.commit, timing.settle, timing.batchSize = commit, settle, len(completed)
 		if job.result == nil {
 			job.result = failure
 		}

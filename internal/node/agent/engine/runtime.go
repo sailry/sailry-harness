@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"weak"
 
@@ -133,6 +134,7 @@ type Runtime struct {
 	workers                 sync.WaitGroup
 	decisions               sync.Mutex
 	publication             sync.Mutex
+	publicationOwner        atomic.Uintptr
 	afterTurnSessions       map[protocol.SessionID]struct{} // guarded by publication
 	responsesHistory        observation.ResponsesHistory
 	responsesCheckpoint     *observation.ResponsesCheckpoint
@@ -330,8 +332,20 @@ func (r *Runtime) ActivitySignal() <-chan struct{} { return r.activitySignal() }
 // LockPublication orders commits, their frames and pinned controller snapshots.
 // Acquire decision ownership first; acquire storage leases only after this lock.
 func (r *Runtime) LockPublication() func() {
+	// Keep only the acquisition PC. The unlock may be in a different function.
+	var caller [1]uintptr
+	runtime.Callers(2, caller[:])
+	started := time.Now()
+	owner := r.publicationOwner.Load()
 	r.publication.Lock()
-	return r.publication.Unlock
+	r.publicationOwner.Store(caller[0])
+	acquired := time.Now()
+	return func() {
+		held := time.Since(acquired)
+		r.publicationOwner.Store(0)
+		r.publication.Unlock()
+		observePublication(caller[0], owner, acquired.Sub(started), held)
+	}
 }
 
 func (r *Runtime) run() {
