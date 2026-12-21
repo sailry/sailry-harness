@@ -83,6 +83,9 @@ func ModelOptionsFromChannels(channels []viewmodel.Channel, brandNames map[strin
 func (m *Model) SetTeamChannels(channels []viewmodel.Channel) {
 	m.TeamChannels = channels
 	m.TeamModelOptions = ModelOptionsFromChannels(channels, nil)
+	if catalog := m.view.teamCatalog; catalog != nil {
+		catalog.Set(catalog.Peek() + 1)
+	}
 }
 
 // ModelOptions returns the enabled channels' models as kit.ModelSelect offers

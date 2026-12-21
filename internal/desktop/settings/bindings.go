@@ -7,8 +7,18 @@ import (
 // The shell projects controller data into ordinary Go fields. Signals belong to
 // a model, not a window: a floating editor can be bound to another model.
 type settingsView struct {
-	revision *ui.Signal[uint64]
-	theme    themeDetails
+	revision    *ui.Signal[uint64]
+	teamCatalog *ui.Signal[uint64]
+	theme       themeDetails
+}
+
+// ObserveTeamCatalog scopes provider changes to model controls, not the
+// surrounding editor and its text inputs.
+func (m *Model) ObserveTeamCatalog() {
+	if m.view.teamCatalog == nil {
+		m.view.teamCatalog = ui.NewSignal(uint64(0))
+	}
+	m.view.teamCatalog.Get()
 }
 
 type routeKey struct {

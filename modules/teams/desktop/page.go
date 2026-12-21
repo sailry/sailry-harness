@@ -820,7 +820,7 @@ func modelField(c *ui.Context, m *page, key, label, follow string, model, effort
 			refresh := func() { revision.Set(revision.Peek() + 1) }
 			kit.ModelSelectBound(c, func() kit.ModelSelectProps {
 				revision.Get()
-				m.observe()
+				m.ObserveTeamCatalog()
 				return kit.ModelSelectProps{Label: label, None: i18n.T(c, follow), Models: m.TeamModelOptions,
 					Model: *model, Effort: *effort, AutoEffort: i18n.T(c, "role_effort_inherit"),
 					Speed: featureSpeed(*features), AutoSpeed: i18n.T(c, "role_effort_inherit"),
@@ -839,6 +839,7 @@ func modelField(c *ui.Context, m *page, key, label, follow string, model, effort
 			}).Key("model").Style(style.Grow(1))
 			ui.Dynamic(func() {
 				revision.Get()
+				m.ObserveTeamCatalog()
 				_, selected := m.roleChannelModel(*model)
 				if selected == nil || !hasNonSpeedFeatures(selected.Features) {
 					return
@@ -1013,62 +1014,67 @@ func teamDialog(c *ui.Context, m *page) {
 					}
 					if !e.def {
 						row.Remove, row.RemoveLabel = func() { removeSquadMember(&e.team, i); m.changed() }, t("team_member_remove")
-						mm := e.team.MemberModels[id]
 						row.Trailing = func() {
-							kit.ModelSelect(c, kit.ModelSelectProps{
-								Label:      r.Name + " " + t("teams_model"),
-								None:       t("team_group_member_inherit"),
-								Models:     m.TeamModelOptions,
-								Model:      mm.Model,
-								Effort:     mm.Effort,
-								AutoEffort: t("role_effort_inherit"),
-								Speed:      featureSpeed(mm.Features),
-								AutoSpeed:  t("role_effort_inherit"),
-								Hooks:      m.ModelPickerHooks,
-								Placement:  "settings",
-								OnSpeedChange: func(speed string) {
-									next := e.team.MemberModels[id]
-									if next.Model == "" {
-										return
-									}
-									setFeatureSpeed(&next.Features, speed)
-									if e.team.MemberModels == nil {
-										e.team.MemberModels = map[string]viewmodel.TeamMemberModel{}
-									}
-									e.team.MemberModels[id] = next
-									m.changed()
-								},
-								OnChange: func(modelID, level string) {
-									next := e.team.MemberModels[id]
-									if modelID == "" {
-										if len(e.team.MemberModels) > 0 {
-											delete(e.team.MemberModels, id)
-											m.changed()
+							kit.ModelSelectBound(c, func() kit.ModelSelectProps {
+								m.ObserveTeamCatalog()
+								mm := e.team.MemberModels[id]
+								return kit.ModelSelectProps{
+									Label:      r.Name + " " + t("teams_model"),
+									None:       t("team_group_member_inherit"),
+									Models:     m.TeamModelOptions,
+									Model:      mm.Model,
+									Effort:     mm.Effort,
+									AutoEffort: t("role_effort_inherit"),
+									Speed:      featureSpeed(mm.Features),
+									AutoSpeed:  t("role_effort_inherit"),
+									Hooks:      m.ModelPickerHooks,
+									Placement:  "settings",
+									OnSpeedChange: func(speed string) {
+										next := e.team.MemberModels[id]
+										if next.Model == "" {
+											return
 										}
-										return
-									}
-									if modelID != next.Model {
-										level, next.Features = "", nil
-									}
-									next.Model, next.Effort = modelID, level
-									if e.team.MemberModels == nil {
-										e.team.MemberModels = map[string]viewmodel.TeamMemberModel{}
-									}
-									e.team.MemberModels[id] = next
-									m.changed()
-								},
+										setFeatureSpeed(&next.Features, speed)
+										if e.team.MemberModels == nil {
+											e.team.MemberModels = map[string]viewmodel.TeamMemberModel{}
+										}
+										e.team.MemberModels[id] = next
+										m.changed()
+									},
+									OnChange: func(modelID, level string) {
+										next := e.team.MemberModels[id]
+										if modelID == "" {
+											if len(e.team.MemberModels) > 0 {
+												delete(e.team.MemberModels, id)
+												m.changed()
+											}
+											return
+										}
+										if modelID != next.Model {
+											level, next.Features = "", nil
+										}
+										next.Model, next.Effort = modelID, level
+										if e.team.MemberModels == nil {
+											e.team.MemberModels = map[string]viewmodel.TeamMemberModel{}
+										}
+										e.team.MemberModels[id] = next
+										m.changed()
+									},
+								}
 							}).Key("member-model-"+id).Style(style.Width(190), style.Shrink(0))
 						}
 					}
 					row.Render(c, id, r.Name)
 					if !e.def {
-						if mm := e.team.MemberModels[id]; mm.Model != "" {
+						ui.Dynamic(func() {
+							m.ObserveTeamCatalog()
+							mm := e.team.MemberModels[id]
 							if _, selected := m.roleChannelModel(mm.Model); selected != nil && hasNonSpeedFeatures(selected.Features) {
 								ui.Row().Key("member-features-"+id).Style(style.Padding(0, 16, 12, 56), style.Gap(8), style.Wrap(true)).Children(func() {
 									renderModelFeaturePickers(c, &mm.Features, selected, func() { e.team.MemberModels[id] = mm; m.changed() })
 								})
 							}
-						}
+						})
 					}
 				}
 			}, func() {
