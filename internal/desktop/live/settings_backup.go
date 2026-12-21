@@ -56,10 +56,10 @@ type backupSettingsState struct {
 	partial bool
 	listing bool
 
-	schedule      backupSchedule
-	scheduleTimer *time.Timer
-	changed       time.Time
-	refused       *backupSchedule
+	schedule        *backupSchedule
+	scheduleTimer   *time.Timer
+	scheduleWriting bool
+	scheduleRefused bool
 
 	shown                   *Runtime
 	visible                 bool
@@ -113,9 +113,17 @@ func (r *Runtime) backupSettingsFrame(c *ui.Context) {
 		state.binding++
 		m.CloseBackupDialogs()
 		m.Backup = settings.Stored[settings.BackupTarget]{}
+		state.actions.ScheduleChanged = nil
 		if owner != nil {
 			m.Backup = owner.backupSettings.model
+			state.actions.ScheduleChanged = owner.editBackupSchedule
 		}
+	}
+	// A read or another operation may have delayed an edit beyond a page
+	// or host switch. Resume it only on the Runtime that owns the draft.
+	root.saveBackupSchedule()
+	for _, bound := range root.bindings {
+		bound.saveBackupSchedule()
 	}
 	status := owner.machineSettingsStatus()
 	if owner != nil && status != state.actions.Status {
@@ -173,7 +181,6 @@ func (r *Runtime) backupSettingsFrame(c *ui.Context) {
 	if !s.reading && !s.busy && (!s.known || s.stale) && !s.failed {
 		owner.readBackupSettings()
 	}
-	owner.saveBackupSchedule(time.Now())
 }
 
 func (r *Runtime) backupHostName(c *ui.Context, owner *Runtime) string {
@@ -423,14 +430,23 @@ func (r *Runtime) backupModel() *settings.Stored[settings.BackupTarget] {
 func (r *Runtime) acceptBackupSettings(value protocol.BackupSettings) {
 	s := &r.backupSettings
 	model := r.backupModel()
-	draft, dirty := model.Draft, s.known && backupScheduleOf(model.Draft) != backupScheduleOf(model.Saved)
+	draft, previous := model.Draft, backupScheduleOf(model.Saved)
+	dirty := s.known && backupScheduleOf(draft) != previous
 	s.saved, s.known, s.failed, s.stale = value, true, false, false
 	target := backupTarget(value)
 	*model = settings.Stored[settings.BackupTarget]{Saved: target, Draft: target, Revision: value.Revision}
-	if dirty {
+	next := backupScheduleOf(target)
+	if s.schedule != nil && *s.schedule == next {
+		r.stopBackupScheduleTimer()
+		s.schedule, s.scheduleRefused = nil, false
+		return
+	}
+	if dirty || s.schedule != nil {
 		model.Draft.Schedule, model.Draft.Time, model.Draft.Timezone = draft.Schedule, draft.Time, draft.Timezone
-	} else {
-		s.schedule, s.refused = backupScheduleOf(target), nil
+	}
+	if s.schedule != nil && !s.scheduleWriting && !s.scheduleRefused && previous != next {
+		s.scheduleRefused = true
+		r.enqueue(func(c *ui.Context) { kit.Toast(c, kit.Conflict, i18n.T(c, "backup_conflict")) })
 	}
 }
 
@@ -441,6 +457,7 @@ func (r *Runtime) runCleanStorage() {
 		return
 	}
 	s.busy, s.work = true, "clean-storage"
+	r.localRuntime().App.Notify()
 	started := r.async(func() {
 		output, err := r.controller.Do(r.ctx, protocol.Command{Kind: "clean_storage"})
 		result, ok := detail[protocol.StorageCleanupResult](output.Data)
@@ -520,40 +537,85 @@ func (r *Runtime) acceptBackupRead(value protocol.BackupSettings) {
 	r.acceptBackupSettings(value)
 }
 
-// saveBackupSchedule saves the schedule's draft once it differs from what
-// the Node holds: the switch at once, the time and timezone after they
-// rest. An enabled schedule without a timezone waits for one. A draft the
-// Node refused is not sent again until it changes.
-func (r *Runtime) saveBackupSchedule(now time.Time) {
+func (r *Runtime) stopBackupScheduleTimer() {
 	s := &r.backupSettings
+	if s.scheduleTimer != nil {
+		s.scheduleTimer.Stop()
+		s.scheduleTimer = nil
+	}
+}
+
+// Capture the schedule, not the storage settings or the currently visible page.
+func (r *Runtime) editBackupSchedule(immediate bool) {
+	s, root := &r.backupSettings, r.localRuntime()
+	if root.backupSettings.shown != r || !s.known {
+		return
+	}
 	model := r.backupModel()
-	if !s.known || s.busy || r.backupArchiveWork() != "" || s.reading {
+	draft := backupScheduleOf(model.Draft)
+	r.stopBackupScheduleTimer()
+	root.personalInstructions.reported = false
+	s.scheduleRefused = false
+	if !s.scheduleWriting && draft == backupScheduleOf(model.Saved) {
+		s.schedule = nil
 		return
 	}
-	draft, saved := backupScheduleOf(model.Draft), backupScheduleOf(model.Saved)
-	if draft != s.schedule {
-		s.schedule, s.changed = draft, now
-		if draft.enabled == saved.enabled {
-			if s.scheduleTimer != nil {
-				s.scheduleTimer.Stop()
+	s.schedule = &draft
+	if immediate {
+		r.saveBackupSchedule()
+		return
+	}
+	s.scheduleTimer = time.AfterFunc(backupScheduleDelay, func() {
+		r.deliverEditResult(func(*ui.Context) {
+			if s.schedule == &draft && s.scheduleTimer != nil {
+				s.scheduleTimer = nil
+				r.saveBackupSchedule()
 			}
-			s.scheduleTimer = time.AfterFunc(backupScheduleDelay, func() { r.enqueue(func(*ui.Context) {}) })
-		}
-	}
-	if draft == saved {
-		s.refused = nil
-		return
-	}
-	if s.refused != nil && *s.refused == draft || draft.enabled && draft.timezone == "" ||
-		draft.enabled == saved.enabled && now.Sub(s.changed) < backupScheduleDelay {
-		return
-	}
-	command := protocol.Command{Kind: "save_backup_settings", Data: backupScheduleUpdate(draft, s.saved)}
-	r.submitBackup(command, "", func(err error) {
-		if err != nil {
-			s.refused = &draft
-		}
+		})
 	})
+}
+
+func (r *Runtime) saveBackupSchedule() {
+	s := &r.backupSettings
+	edit := s.schedule
+	if edit == nil || s.scheduleTimer != nil || s.scheduleRefused || s.busy || s.reading || s.failed ||
+		!s.known || r.ctx != nil && r.ctx.Err() != nil || r.machineSettingsStatus() != "" ||
+		!r.controller.Connected() || r.backupArchiveWork() != "" || edit.enabled && edit.timezone == "" {
+		return
+	}
+	if s.stale {
+		r.readBackupSettings()
+		return
+	}
+	if *edit == backupScheduleOf(r.backupModel().Saved) {
+		s.schedule = nil
+		return
+	}
+	command := protocol.Command{Kind: "save_backup_settings", Data: backupScheduleUpdate(*edit, s.saved)}
+	s.busy, s.scheduleWriting = true, true
+	r.executeScoped("", command, func(_ *ui.Context, out protocol.Output, err error) {
+		value, ok := detail[protocol.BackupSettings](out.Data)
+		if err == nil && (!ok || out.Kind != "backup_settings") {
+			err = fmt.Errorf("unexpected backup settings response")
+		}
+		if err == nil {
+			// A successful reply may canonicalize the schedule. Accept it once,
+			// but never clear an edit made after this request started.
+			if s.schedule == edit && value.Revision >= s.saved.Revision {
+				s.schedule = nil
+				model := r.backupModel()
+				model.Draft = model.Saved
+			}
+			r.acceptBackupRead(value)
+		} else {
+			s.stale, s.scheduleRefused = true, s.schedule == edit
+			outcome, key := backupFailure(err)
+			r.enqueue(func(c *ui.Context) { kit.Toast(c, outcome, i18n.T(c, key)) })
+		}
+		s.busy, s.scheduleWriting = false, false
+		r.localRuntime().App.Notify()
+	}, r.deliverEditResult)
+	r.localRuntime().App.Notify()
 }
 
 // submitBackup runs one action against the Node; the page's controls stay
@@ -563,6 +625,7 @@ func (r *Runtime) saveBackupSchedule(now time.Time) {
 func (r *Runtime) submitBackup(command protocol.Command, done string, finished func(error)) {
 	s := &r.backupSettings
 	s.busy = true
+	r.localRuntime().App.Notify()
 	r.execute(command, func(c *ui.Context, output protocol.Output, err error) {
 		s.work, s.busy, s.stale = "", false, true
 		if value, ok := detail[protocol.BackupSettings](output.Data); err == nil && ok && output.Kind == "backup_settings" {
@@ -846,6 +909,7 @@ func (r *Runtime) forgetBackupStorage() {
 func (r *Runtime) submitArchive(command protocol.Command, done, operation string) {
 	s := &r.backupSettings
 	s.archive = operation
+	r.localRuntime().App.Notify()
 	r.execute(command, func(c *ui.Context, _ protocol.Output, err error) {
 		s.archive = ""
 		reportArchiveResult(c, done, err)
@@ -876,6 +940,7 @@ func (r *Runtime) listBackups() {
 		return
 	}
 	s.records, s.partial = nil, false
+	r.localRuntime().App.Notify()
 	s.listing = r.async(func() {
 		output, err := r.controller.Do(r.ctx, protocol.Command{Kind: "list_backups"})
 		page, ok := detail[protocol.BackupPage](output.Data)
@@ -969,6 +1034,8 @@ func (r *Runtime) restoreBackupFile(restore settings.BackupRestore, finished fun
 	})
 	if !s.busy {
 		finished(context.Canceled)
+	} else {
+		r.localRuntime().App.Notify()
 	}
 }
 

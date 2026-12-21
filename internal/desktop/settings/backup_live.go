@@ -41,6 +41,8 @@ type BackupActions struct {
 	// Save saves the storage dialog's draft with its typed secrets. The
 	// schedule's draft is saved as it changes.
 	Save func(target BackupTarget, done func(bool))
+	// ScheduleChanged publishes the updated draft to its owning Node.
+	ScheduleChanged func(immediate bool)
 	// Retry is whether the Node has not confirmed the storage save sent
 	// last. The dialog that sent it keeps its draft as sent and its Save
 	// sends that request again.
@@ -116,13 +118,15 @@ func (d *backupDialogs) openRestore(source BackupRestore) {
 // recordsDialog lists the storage's backups; each restores from the copy chosen.
 func recordsDialog(c *ui.Context, m *Model) {
 	d, a := &m.backups, m.BackupActions
-	if !d.records || a == nil {
+	// Do not mount the list above a restore form on a model refresh.
+	// Cancel reveals the same records without another request.
+	if !d.records || d.restoring || a == nil {
 		return
 	}
 	p := theme.Of(c)
 	t := func(k string) string { return i18n.T(c, k) }
 	title := t("backup_restore_storage")
-	kit.Dialog(c, bind(&d.records), func(panel ui.Element) {
+	kit.Dialog(c, bind(&d.records, m.Refresh), func(panel ui.Element) {
 		panel.Key("records").Style(style.Width(func() float32 { return DialogWidth(c, 640) })).Label(title)
 		kit.DialogHeader(c, title)
 		switch {

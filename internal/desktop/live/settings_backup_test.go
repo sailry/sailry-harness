@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -21,6 +22,91 @@ import (
 	"github.com/sailry/sailry-harness/internal/link"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
+
+func TestBackupScheduleEditsOutlivePage(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r, source, _, drain := instructionsCloseFixture(t)
+		r.backupSettings.shown = r
+		r.acceptBackupSettings(protocol.BackupSettings{Revision: 7, Keep: 3})
+		source.respond = func(request protocol.Request) link.Response {
+			update, _ := detail[protocol.BackupUpdate](request.Command.Data)
+			value := update.Settings
+			value.Revision++
+			return link.Response{Output: protocol.Output{Kind: "backup_settings", Data: value}}
+		}
+		model := r.backupModel()
+		model.Draft.Schedule = true
+		r.editBackupSchedule(true)
+		drain()
+		if !model.Saved.Schedule || model.Revision != 8 {
+			t.Fatal("the switch waited for another frame")
+		}
+		model.Draft.Timezone = "Asia/Tokyo"
+		r.editBackupSchedule(false)
+		time.Sleep(200 * time.Millisecond)
+		model.Draft.Timezone = "Asia/Shanghai"
+		r.editBackupSchedule(false)
+		r.App.Settings.Open(settings.General)
+		time.Sleep(backupScheduleDelay - time.Millisecond)
+		drain()
+		if n := len(source.sent("save_backup_settings")); n != 1 {
+			t.Fatalf("early writes: %d", n)
+		}
+		time.Sleep(time.Millisecond)
+		drain()
+		if model.Saved.Timezone != "Asia/Shanghai" || model.Revision != 9 || r.backupSettings.saved.Keep != 3 {
+			t.Fatalf("incorrect schedule after leaving: %+v", model.Saved)
+		}
+		model.Draft.Timezone = "Europe/Berlin"
+		r.editBackupSchedule(false)
+		var settled []bool
+		if !r.FlushEdits(func(ok bool) { settled = append(settled, ok) }) {
+			t.Fatal("close did not wait for schedule save")
+		}
+		drain()
+		time.Sleep(backupScheduleDelay)
+		drain()
+		if !slices.Equal(settled, []bool{true}) || model.Saved.Timezone != "Europe/Berlin" || len(source.sent("save_backup_settings")) != 3 {
+			t.Fatalf("unexpected close results: %v, %+v", settled, model.Saved)
+		}
+	})
+}
+
+func TestBackupScheduleRefusedAndNormalized(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r, source, _, drain := instructionsCloseFixture(t)
+		r.backupSettings.shown = r
+		r.acceptBackupSettings(protocol.BackupSettings{Revision: 7})
+		model := r.backupModel()
+		source.respond = func(protocol.Request) link.Response {
+			return link.Response{Fault: &protocol.Fault{Code: protocol.ErrorCodeRevisionConflict, Message: "changed"}}
+		}
+		model.Draft.Schedule, model.Draft.Timezone = true, "Asia/Tokyo"
+		r.editBackupSchedule(true)
+		drain()
+		r.acceptBackupSettings(protocol.BackupSettings{Revision: 8, Keep: 14})
+		r.saveBackupSchedule()
+		drain()
+		if model.Draft.Timezone != "Asia/Tokyo" || model.Saved.Schedule || len(source.sent("save_backup_settings")) != 1 {
+			t.Fatalf("refused draft was lost or replayed: %+v", model)
+		}
+		source.respond = func(request protocol.Request) link.Response {
+			update, _ := detail[protocol.BackupUpdate](request.Command.Data)
+			value := update.Settings
+			value.Revision++
+			value.Schedule.Timezone = "UTC"
+			return link.Response{Output: protocol.Output{Kind: "backup_settings", Data: value}}
+		}
+		model.Draft.Timezone = "Etc/UTC"
+		r.editBackupSchedule(true)
+		drain()
+		r.saveBackupSchedule()
+		drain()
+		if model.Draft.Timezone != "UTC" || model.Revision != 9 || model.Saved.Keep != 14 || len(source.sent("save_backup_settings")) != 2 || r.FlushEdits(nil) {
+			t.Fatalf("canonical schedule was not accepted once: %+v", model)
+		}
+	})
+}
 
 func TestManagedSystemSettings(t *testing.T) {
 	app := shell.NewLiveWithAssembly(&viewmodel.Data{Workspace: &viewmodel.Workspace{}}, desktop.Full())

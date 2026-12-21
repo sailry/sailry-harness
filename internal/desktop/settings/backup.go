@@ -224,19 +224,34 @@ func backupStorageRows(c *ui.Context, m *Model) {
 		m.Refresh()
 	}
 	entry("storage", t("backup_destination"), t("backup_configure"), configure)
-	// The live page saves the schedule's draft whenever it changes.
+	// Capture the binding of this editor, not a later selected Node.
+	var scheduleChanged func(bool)
+	if a != nil {
+		scheduleChanged = a.ScheduleChanged
+	}
+	changed := func(immediate bool) {
+		if scheduleChanged != nil {
+			scheduleChanged(immediate)
+		}
+	}
 	Switch(c, "schedule", t("backup_schedule_enabled"), "", &b.Draft.Schedule, b.Pending).OnChange(func() {
 		defer m.Refresh()
 		if a == nil {
 			report(c, b.Commit(), Messages{Failed: backupMessages.Failed, Conflict: backupMessages.Conflict, Uncertain: backupMessages.Uncertain})
+		} else {
+			changed(true)
 		}
 	})
 	if b.Draft.Schedule {
 		kit.Row(c, "time", t("backup_schedule_time"), "", func() {
-			ui.TimeInput(bind(&b.Draft.Time)).Key("time").Label(t("backup_schedule_time")).Disabled(b.Pending)
+			value := ui.NewSignal(b.Draft.Time)
+			ui.TimeInput(value).Key("time").Label(t("backup_schedule_time")).Disabled(b.Pending).OnChange(func() {
+				b.Draft.Time = value.Peek()
+				changed(false)
+			})
 		})
 		kit.Row(c, "timezone", t("backup_timezone"), "", func() {
-			textInput(&b.Draft.Timezone).Key("input").Label(t("backup_timezone")).Style(style.Width(192)).Disabled(b.Pending)
+			textInput(&b.Draft.Timezone).Key("input").Label(t("backup_timezone")).Style(style.Width(192)).Disabled(b.Pending).OnChange(func() { changed(false) })
 		})
 	}
 	counts, labels := backupKeepOptions(c, b.Saved.Keep)
@@ -407,11 +422,16 @@ func storageDialog(c *ui.Context, m *Model) {
 				label := t("backup_local_directory")
 				kit.Field(c, "directory", label, "", func() {
 					ui.Row().Style(style.Gap(8)).Children(func() {
-						textInput(&x.Directory).Key("input").Label(label).ReadOnly(true).Style(style.Grow(1))
+						directory := ui.NewSignal(x.Directory)
+						ui.TextInput(directory).Key("input").Label(label).ReadOnly(true).Style(style.Grow(1))
 						// The folder picker browses the host's disk.
 						kit.Secondary(c, t("backup_choose_directory")).Key("choose").Disabled(retry).OnClick(func() {
 							if a := m.BackupActions; a != nil {
-								a.ChooseFolder(x.Directory, func(path string) { x.Directory = path; m.Refresh() })
+								a.ChooseFolder(x.Directory, func(path string) {
+									x.Directory = path
+									directory.Set(path)
+									m.Refresh()
+								})
 								return
 							}
 							notice(c)
@@ -479,6 +499,9 @@ func archivesDialog(c *ui.Context, m *Model) {
 	d := &m.backups
 	if !d.archives {
 		d.archiveSelection.Reset()
+		return
+	}
+	if d.removing {
 		return
 	}
 	p := theme.Of(c)

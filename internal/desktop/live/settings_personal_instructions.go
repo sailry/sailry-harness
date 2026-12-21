@@ -95,12 +95,16 @@ func (r *Runtime) FlushEdits(done func(bool)) bool {
 	}
 	s.reported = true
 	outcome := kit.Failed
+	messages := settings.PersonalInstructionsMessages
 	for _, owner := range root.instructionRuntimes() {
+		if owner.backupSettings.schedule != nil {
+			messages = settings.Messages{Failed: "backup_failed", Conflict: "backup_conflict", Uncertain: "backup_unknown"}
+		}
 		if owner.personalInstructions.editor.Uncertain {
 			outcome = kit.Uncertain
 		}
 	}
-	root.reportSetting(nil, outcome, settings.PersonalInstructionsMessages)
+	root.reportSetting(nil, outcome, messages)
 	done(false)
 	return true
 }
@@ -131,6 +135,13 @@ func (r *Runtime) flushEdits() (pending, clean bool) {
 		owner.flushPersonalInstructionsSave()
 		pending = pending || s.writing || s.editor.Pending && s.queued
 		clean = clean && s.editor.Draft == s.editor.Saved && !s.editor.Uncertain
+		b := &owner.backupSettings
+		if b.schedule != nil || b.scheduleWriting {
+			owner.stopBackupScheduleTimer()
+			owner.saveBackupSchedule()
+			pending = pending || b.scheduleWriting
+			clean = clean && b.schedule == nil && !b.scheduleWriting
+		}
 	}
 	return pending, clean
 }
@@ -159,6 +170,16 @@ func (r *Runtime) releaseEditFlush(saved bool) {
 // result on the UI thread using the window's update callback. Any toast
 // still belongs to its next frame.
 func (r *Runtime) deliverInstructions(apply func(*ui.Context)) {
+	r.deliverEditResult(func(c *ui.Context) {
+		apply(c)
+		root := r.localRuntime()
+		if c == nil && root.App.Settings.PersonalInstructions == &r.personalInstructions.editor {
+			root.App.Settings.Refresh()
+		}
+	})
+}
+
+func (r *Runtime) deliverEditResult(apply func(*ui.Context)) {
 	root := r.localRuntime()
 	root.mu.Lock()
 	update := root.update
@@ -179,11 +200,6 @@ func (r *Runtime) deliverInstructions(apply func(*ui.Context)) {
 		}
 		if r.ctx.Err() == nil {
 			apply(nil)
-			// Direct window updates bypass the frame queue. Publish the read or
-			// save result only if the editor still belongs to the shown host.
-			if root.App.Settings.PersonalInstructions == &r.personalInstructions.editor {
-				root.App.Settings.Refresh()
-			}
 		}
 		root.finishEditFlush()
 	})

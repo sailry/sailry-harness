@@ -56,6 +56,7 @@ func (r *Runtime) submitUnarchives(expected []protocol.SessionRevision, operatio
 		root.backupSettings.unarchives[host] = unarchives
 	}
 	unarchives.operation, r.backupSettings.archive = operation, operation
+	root.App.Notify()
 	// Keep the window busy for the entire sequence, even if its binding changes.
 	if !root.async(func() {
 		results := make([]error, len(expected))
@@ -115,5 +116,6 @@ func (r *Runtime) submitBackupDeletion(command protocol.Command, operation strin
 		reportArchiveResult(c, "backup_deleted", err)
 	}) {
 		r.backupSettings.archive = operation
+		r.localRuntime().App.Notify()
 	}
 }

@@ -329,6 +329,7 @@ func TestSystemBackupUI(t *testing.T) {
 	var saves, opens int
 	open := func() {
 		window = openTerminalWindow(t, ctx, desk.owner, profile, alpha, nil)
+		window.runtime.App.Sidebar.Picker.LastDirectory = root
 		window.runtime.SetNativeFileActions(NativeFileActions{
 			SaveFile: func(name string, selected func(string)) {
 				saves++
@@ -427,15 +428,16 @@ func TestSystemBackupUI(t *testing.T) {
 		shown := window.runtime.App.Sidebar.Picker
 		pressIn(window, "Choose folder")
 		settle(window, "the directory picker lists a directory", systemUIWait, func() bool {
-			return shown.Showing() && len(window.named(ui.RoleButton, address)) == 1
+			buttons := window.named(ui.RoleButton, confirm)
+			return shown.Showing() && len(window.named(ui.RoleButton, address)) == 1 && len(buttons) == 1 && !buttons[0].Disabled
 		})
 		window.clickOn(window.named(ui.RoleButton, address)[0])
-		window.frame()
-		window.tester.Key(ui.Cmd, ui.KeyA)
-		window.tester.Type(path)
+		fill(window, address, path, false)
 		window.tester.Key(0, ui.KeyEnter)
 		settle(window, "the picker shows the typed directory", systemUIWait, func() bool {
-			return len(window.named(ui.RoleButton, address)) == 1 && window.tester.HasText(path)
+			// The previous breadcrumb (backups-earlier) also contains backups.
+			// Wait for the new listing, not a substring of the old one.
+			return len(window.named(ui.RoleButton, address)) == 1 && len(window.named(ui.RoleButton, path)) == 1
 		})
 		found := window.named(ui.RoleButton, confirm)
 		if len(found) == 0 {
@@ -552,7 +554,7 @@ func TestSystemBackupUI(t *testing.T) {
 	restoredRecord := filepath.Join(root, "restored-record")
 	press(window, "Local")
 	settle(window, "the restore form", systemUIWait, func() bool { return len(window.named(ui.RoleTextField, "New absolute profile path")) == 1 })
-	const backupHost = "Host: sailry-mac.local"
+	const backupHost = "Host: Local"
 	if shown(window, backupHost) != 1 || shown(window, "Restore to an empty directory. The copy retains this Node identity; run only one copy at a time") != 1 {
 		t.Fatalf("the restore form does not name its host and consequence once; visible text: %q", window.tester.Texts())
 	}
@@ -598,7 +600,9 @@ func TestSystemBackupUI(t *testing.T) {
 	}
 	noToast(window, "Settings saved")
 	fill(window, "Time zone", "Asia/Shanghai", false)
-	settle(window, "the rested timezone is saved", systemUIWait, func() bool { return saved().Schedule.Timezone == "Asia/Shanghai" })
+	showSection(window, settings.General)
+	settle(window, "the timezone is saved after leaving Backup", systemUIWait, func() bool { return saved().Schedule.Timezone == "Asia/Shanghai" })
+	showSection(window, settings.Backup)
 	idle("the page after the timezone")
 	if now := saved(); now.Revision != revision+2 {
 		t.Fatalf("the timezone took %d saves", now.Revision-revision-1)
@@ -919,9 +923,11 @@ func TestSystemBackupUI(t *testing.T) {
 		session, found := desk.current(id)
 		return found && session.Archived
 	}
+	// A row exposes both its accessible name and its visible title.
+	archiveRows := func(title string) int { return len(window.named(ui.RoleListItem, title)) }
 	clickRow(window, "Archived sessions", "Manage")
 	settle(window, "the archived session's row", systemUIWait, func() bool {
-		return shown(window, "Beta notes") == 1 && shown(window, "Alpha notes") == 0 && shown(window, "Gamma notes") == 0 && len(window.buttons("Unarchive")) == 1
+		return archiveRows("Beta notes") == 1 && shown(window, "Alpha notes") == 0 && shown(window, "Gamma notes") == 0 && len(window.buttons("Unarchive")) == 1
 	})
 	clickRow(window, "Beta notes", "Unarchive")
 	toast(window, "Session unarchived")
@@ -938,7 +944,7 @@ func TestSystemBackupUI(t *testing.T) {
 	})
 	clickRow(window, "Archived sessions", "Manage")
 	settle(window, "the archived sessions' rows", systemUIWait, func() bool {
-		return shown(window, "Alpha notes") == 1 && shown(window, "Beta notes") == 1 && shown(window, "Gamma notes") == 1 && len(window.buttons("Delete")) == 3
+		return archiveRows("Alpha notes") == 1 && archiveRows("Beta notes") == 1 && archiveRows("Gamma notes") == 1 && len(window.buttons("Delete")) == 3
 	})
 	clickRow(window, "Gamma notes", "Delete")
 	settle(window, "the confirmation naming the session", systemUIWait, func() bool {
@@ -956,6 +962,11 @@ func TestSystemBackupUI(t *testing.T) {
 	})
 	closeDialog(window)
 	idle("the page before Delete all")
+	// The expanded schedule pushes the final row below the viewport.
+	manage := window.one(ui.RoleButton, "Manage")
+	x, y := center(manage.Bounds)
+	runtimeTestScroll(window.tester, x, y, 240)
+	window.frame()
 	press(window, "Delete all")
 	settle(window, "the confirmation naming every session", systemUIWait, func() bool {
 		return shown(window, "Delete all sessions?") > 0 &&
