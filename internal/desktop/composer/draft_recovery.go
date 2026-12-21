@@ -151,30 +151,32 @@ func (s *State) draftRecovery(c *ui.Context, ctx *Context) {
 						ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
 							ui.Text(d.text).Style(style.FontSize(kit.RowFont), style.Grow(1), style.MinWidth(0), style.MaxLines(3)).Selectable()
 							blocked := func() bool {
+								return ctx.Readonly || s.attachmentsLocked() || s.Dictation.Phase != Idle || !s.draftEmpty() || !d.onHost(s.Host)
+							}
+							ui.Dynamic(func() {
 								s.observe(DraftPart)
 								s.observe(AttachmentsPart)
 								s.observe(RunPart)
 								s.observe(LocationPart)
-								return ctx.Readonly || s.attachmentsLocked() || s.Dictation.Phase != Idle || !s.draftEmpty() || !d.onHost(s.Host)
-							}
-							hint := ""
-							if !s.draftEmpty() {
-								hint = i18n.T(c, "queue_draft_present")
-							} else if blocked() {
-								hint = i18n.T(c, "chat_restore_unavailable")
-							}
-							kit.IconButtonHint(c, icons.Restore, label, hint, 28, false).Disabled(blocked).OnClick(func() {
-								if i := slices.Index(r.drafts, d); i >= 0 && !blocked() {
-									s.applyDraft(d)
-									r.drafts = slices.Delete(r.drafts, i, i+1)
-									open.Set(false)
-									s.Focus()
-									s.Refresh(ActivityPart)
+								hint := ""
+								if !s.draftEmpty() {
+									hint = i18n.T(c, "queue_draft_present")
+								} else if blocked() {
+									hint = i18n.T(c, "chat_restore_unavailable")
 								}
+								kit.IconButtonHint(c, icons.Restore, label, hint, 28, false).Disabled(blocked()).OnClick(func() {
+									if i := slices.Index(r.drafts, d); i >= 0 && !blocked() {
+										s.applyDraft(d)
+										r.drafts = slices.Delete(r.drafts, i, i+1)
+										open.Set(false)
+										s.Focus()
+										s.Refresh(ActivityPart)
+									}
+								})
 							})
 						})
 						if len(d.attachments) > 0 {
-							s.strip(c, d.attachments, nil).Style(style.NoShrink(true))
+							ui.Dynamic(func() { s.strip(c, d.attachments, nil).Style(style.NoShrink(true)) })
 						}
 					})
 				}

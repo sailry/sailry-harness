@@ -751,20 +751,19 @@ func (s *State) ask(c *ui.Context, q *Ask, actions Actions) {
 // that includes it when optional, its description, and the input of its
 // kind.
 func field(c *ui.Context, f Field, d *fieldDraft, locked bool) {
-	p := theme.Of(c)
 	if f.Required {
 		ui.Text(f.Title + " *").Style(style.FontSize(kit.RowFont))
 	} else {
 		ui.Checkbox(d.include, i18n.T(c, "question_optional", "field", f.Title)).Disabled(locked)
 	}
 	if f.Description != "" {
-		ui.Text(f.Description).Style(style.FontSize(kit.RowFont), style.TextColor(p.MutedForeground))
+		ui.Text(f.Description).Style(style.FontSize(kit.RowFont), style.TextColor(func() style.Color { return theme.Of(c).MutedForeground }))
 	}
 	off := func() bool { return locked || !d.include.Get() }
 	switch f.Kind {
 	case FieldText, FieldNumber:
 		if f.Kind == FieldText && f.Multiline {
-			ui.TextAreaBase(d.text).Lines(1, 4).Label(f.Title).Style(style.FontSize(14), style.Padding(8), style.Radius(p.Radius), style.BorderWidth(1), style.BorderColor(p.Border)).Disabled(off)
+			ui.TextAreaBase(d.text).Lines(1, 4).Label(f.Title).Style(style.FontSize(14), style.Padding(8), style.Radius(func() float32 { return theme.Of(c).Radius }), style.BorderWidth(1), style.BorderColor(func() style.Color { return theme.Of(c).Border })).Disabled(off)
 		} else {
 			ui.TextInput(d.text).Label(f.Title).Style(style.Width(style.Fill)).Disabled(off)
 		}

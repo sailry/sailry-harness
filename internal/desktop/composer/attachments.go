@@ -350,11 +350,11 @@ func (s *State) card(c *ui.Context, a *Attachment, list []*Attachment, actions A
 		box.OnHover(hover.Set)
 		corner.Children(func() {
 			if failed {
-				round(c, "retry", icons.RotateCw, i18n.T(c, "chat_retry"), func() { actions.Upload(a) })
+				round(c, p, "retry", icons.RotateCw, i18n.T(c, "chat_retry"), func() { actions.Upload(a) })
 			}
 			if a.Status != Removing && a.Status != Publishing {
 				ui.Show(func() bool { return hover.Get() || failed }, func() {
-					round(c, "remove", icons.Close, i18n.T(c, "chat_attachment_remove"), func() { s.remove(a, actions) })
+					round(c, p, "remove", icons.Close, i18n.T(c, "chat_attachment_remove"), func() { s.remove(a, actions) })
 				})
 			}
 		})
@@ -378,8 +378,7 @@ func (s *State) showImage(a *Attachment, list []*Attachment) {
 }
 
 // round is a card's 20 DIP round action over its corner.
-func round(c *ui.Context, key string, icon *ui.SVG, label string, fn func()) {
-	p := theme.Of(c)
+func round(c *ui.Context, p *theme.Palette, key string, icon *ui.SVG, label string, fn func()) {
 	b := ui.ButtonBase().Label(label)
 	kit.Tooltip(c, b, label)
 	b.Style(style.Size(20), style.Radius(10), style.Align(style.Center), style.Justify(style.Center), style.Cursor(style.CursorPointer), style.Background(p.Foreground), style.TextColor(p.Background), style.Hover(style.Background(p.Foreground.Alpha(.85))))
