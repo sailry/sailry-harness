@@ -13,6 +13,21 @@ func (pr *Project) editorCloseDialog(c *ui.Context) {
 		request          *editorCloseRequest
 		saving, writable bool
 	}
+	ui.Watch(func() *editorCloseRequest {
+		pr.updates.read()
+		r := pr.closing
+		if r != nil && r.open {
+			item := pr.Files.items[r.path]
+			if item == nil || r.saving && !item.documentState().saving && !item.dirty {
+				return r
+			}
+		}
+		return nil
+	}, func(request, _ *editorCloseRequest) {
+		if request != nil && pr.closing == request && request.open {
+			pr.finishEditorClose(request)
+		}
+	})
 	ui.DynamicOn(func() closing {
 		pr.updates.read()
 		r := pr.closing
@@ -27,21 +42,11 @@ func (pr *Project) editorCloseDialog(c *ui.Context) {
 			return
 		}
 		item := pr.Files.items[request.path]
-		if item == nil {
-			pr.finishEditorClose(request)
+		if item == nil || info.saving || request.saving && !item.dirty {
 			return
 		}
 		state := item.documentState()
-		if request.saving && !state.saving {
-			request.saving = false
-			if !item.dirty {
-				pr.finishEditorClose(request)
-				return
-			}
-		}
-		if state.saving {
-			return
-		}
+		request.saving = false
 		buttons := []string{i18n.T(c, "settings_cancel"), i18n.T(c, "files_discard")}
 		defaultButton := 1
 		if pr.fileWritable(item) && pr.Actions.SaveFile != nil {
