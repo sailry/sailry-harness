@@ -165,8 +165,9 @@ func (u *navigation) children() {
 			anchor := ui.Box().Key("tick").Style(st.Position(st.Absolute), st.Left(trackPad), st.Top(tickY(size.Get().Height, n, i)), st.Width(railWidth-trackPad), st.Height(0)).PassThrough(true)
 			title := u.title(i)
 			t := c.Theme()
+			radius := theme.Of(c).Radius
 			kit.Attach(anchor, kit.Right, 8, func(tip ui.Element) {
-				kit.Floating(c, tip).Style(st.Radius(theme.Of(c).Radius), st.Width(previewW+2*t.Space(2)), st.Padding(t.Space(1.25), t.Space(2)), st.FontSize(t.FontSize)).Children(func() { ui.Text(title) })
+				kit.Floating(c, tip).Style(st.Radius(radius), st.Width(previewW+2*t.Space(2)), st.Padding(t.Space(1.25), t.Space(2)), st.FontSize(t.FontSize)).Children(func() { ui.Text(title) })
 			})
 		})
 	})

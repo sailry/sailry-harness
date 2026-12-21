@@ -36,8 +36,10 @@ func TestToolRowsKeepExecutionInput(t *testing.T) {
 			tester := ui.NewTester(func() {
 				c := ui.Current()
 				theme.Apply(c, "", theme.Light)
-				palette := theme.Of(c)
-				status, danger, warning = rowColor(palette, call, false), palette.Danger, palette.Warning
+				ui.Dynamic(func() {
+					palette := theme.Of(c)
+					status, danger, warning = rowColor(palette, call, false), palette.Danger, palette.Warning
+				})
 				state.row(c, call)
 			}, 900, 300)
 			tester.SetLocale("zh-CN")
@@ -105,10 +107,12 @@ func TestFailureToneKeepsRoutineToolErrorsMuted(t *testing.T) {
 	tester := ui.NewTester(func() {
 		c := ui.Current()
 		theme.Apply(c, "", theme.Dark)
-		p := theme.Of(c)
-		muted, danger = p.MutedForeground, p.Danger
-		toolColor = failureTone(c, &Output{Failure: "old text was not found", ToolFailure: true})
-		runtimeColor = failureTone(c, &Output{Failure: "runtime crash"})
+		ui.Dynamic(func() {
+			p := theme.Of(c)
+			muted, danger = p.MutedForeground, p.Danger
+			toolColor = failureTone(c, &Output{Failure: "old text was not found", ToolFailure: true})
+			runtimeColor = failureTone(c, &Output{Failure: "runtime crash"})
+		})
 	}, 400, 120)
 	tester.Frame()
 	if toolColor != muted {

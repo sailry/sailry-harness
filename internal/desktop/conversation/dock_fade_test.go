@@ -96,14 +96,17 @@ func TestHistoryHeaderFade(t *testing.T) {
 				tt := ui.NewTester(func() {
 					c := ui.Current()
 					theme.ApplyWithScheme(c, "", scheme, mode)
-					palette := theme.Of(c)
-					ui.Row().Style(st.Size(st.Fill), st.Background(palette.Sidebar)).Children(func() {
-						for _, reserve := range []float32{0, 20} {
-							ui.DynamicOn(motion.Get, func(scrolled bool) {
-								row := ui.Box().Style(st.Size(width, 120), st.Background(palette.Foreground))
-								fadeUnder(c, row, row.Bounds(), reserve, scrolled)
-							})
-						}
+					ui.Dynamic(func() {
+						palette := theme.Of(c)
+						ui.Row().Style(st.Size(st.Fill), st.Background(palette.Sidebar)).Children(func() {
+							for _, reserve := range []float32{0, 20} {
+								ui.Dynamic(func() {
+									scrolled := motion.Get()
+									row := ui.Box().Style(st.Size(width, 120), st.Background(palette.Foreground))
+									fadeUnder(c, row, row.Bounds(), reserve, scrolled)
+								})
+							}
+						})
 					})
 				}, 2*width, 120)
 				tt.SetScale(scale)

@@ -105,17 +105,19 @@ func TestGroupedToolColorFollowsLastCallAndRetainsActiveState(t *testing.T) {
 			tester := ui.NewTester(func() {
 				c := ui.Current()
 				theme.Apply(c, "", theme.Light)
-				p := theme.Of(c)
-				muted, danger = p.SecondaryInk(), p.Danger
-				concise = conciseSummary(c, test.run)
-				conciseColor = rowColor(p, concise, false)
-				kindColor = rowColor(p, kind, false)
-				for _, call := range test.run {
-					if call.Failed {
-						failedRowColor = rowColor(p, call, false)
-						break
+				ui.Dynamic(func() {
+					p := theme.Of(c)
+					muted, danger = p.SecondaryInk(), p.Danger
+					concise = conciseSummary(c, test.run)
+					conciseColor = rowColor(p, concise, false)
+					kindColor = rowColor(p, kind, false)
+					for _, call := range test.run {
+						if call.Failed {
+							failedRowColor = rowColor(p, call, false)
+							break
+						}
 					}
-				}
+				})
 			}, 640, 180)
 			tester.SetLocale("en")
 			tester.Frame()

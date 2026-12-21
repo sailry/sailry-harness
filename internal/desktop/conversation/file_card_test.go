@@ -37,7 +37,7 @@ func TestHTMLPreviewCardFitsScreenshotWithPadding(t *testing.T) {
 			tester := ui.NewTester(func() {
 				c := ui.Current()
 				theme.Apply(c, "", theme.Light)
-				state.fileCard(c, "preview", file, actions)
+				ui.Dynamic(func() { state.fileCard(c, "preview", file, actions) })
 			}, float32(test.width), 300)
 			tester.SetLocale("en")
 			tester.Frame()

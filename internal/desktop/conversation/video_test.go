@@ -39,7 +39,9 @@ func TestReplyVideoCards(t *testing.T) {
 			w := ui.NewTesterWith(func() {
 				c := ui.Current()
 				theme.Apply(c, "", theme.Dark)
-				ui.Column().Style(style.Size(style.Fill)).Children(func() { state.blocks(c, "turn", blocks, false, false, false, AwaitingResponse, actions) })
+				ui.Dynamic(func() {
+					ui.Column().Style(style.Size(style.Fill)).Children(func() { state.blocks(c, "turn", blocks, false, false, false, AwaitingResponse, actions) })
+				})
 			}, float32(tc.width), 500, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
 			w.SetLocale("en")
 			for range 4 {

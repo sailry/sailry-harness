@@ -32,7 +32,7 @@ func TestTurnResultRendersAboveAssistantFooter(t *testing.T) {
 	tt := ui.NewTester(func() {
 		c := ui.Current()
 		theme.Apply(c, "", theme.Light)
-		s.turn(c, "sess-1", 0, &turn, 1, sess, still{})
+		ui.Dynamic(func() { s.turn(c, "sess-1", 0, &turn, 1, sess, still{}) })
 	}, 720, 560)
 	tt.SetLocale("en")
 	tt.Frame()
@@ -65,7 +65,7 @@ func TestTurnResultFallbackOnInputOnlyTurn(t *testing.T) {
 	tt := ui.NewTester(func() {
 		c := ui.Current()
 		theme.Apply(c, "", theme.Light)
-		s.turn(c, "sess-1", 0, &turn, 1, sess, still{})
+		ui.Dynamic(func() { s.turn(c, "sess-1", 0, &turn, 1, sess, still{}) })
 	}, 720, 420)
 	tt.SetLocale("en")
 	tt.Frame()

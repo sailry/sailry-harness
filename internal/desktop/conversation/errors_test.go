@@ -101,7 +101,7 @@ func TestDiagnosticUsesMessageSize(t *testing.T) {
 			theme.Apply(c, "", theme.Dark)
 			kit.SetPreferences(c, kit.Preferences{MessageTextSize: size})
 			want = c.ShapeText("code", st.Of(st.FontSize(float32(size))), 0).Width
-			state.diagnostic(c, &d)
+			ui.Dynamic(func() { state.diagnostic(c, &d) })
 		}, 600, 200)
 		tt.Frame()
 		key, ok := tt.Find("code")
@@ -119,7 +119,11 @@ func TestDiagnosticUsesMessageSize(t *testing.T) {
 func TestRecoveryHintKeepsOriginalDiagnosticForCopy(t *testing.T) {
 	state := New()
 	d := Diagnostic{Title: "Interrupted", Fields: [][2]string{{"code", "outcome_unknown"}}, Detail: "Raw host detail", RecoveryHint: "Check changes first"}
-	tt := ui.NewTester(func() { c := ui.Current(); theme.Apply(c, "", theme.Dark); state.diagnostic(c, &d) }, 500, 200)
+	tt := ui.NewTester(func() {
+		c := ui.Current()
+		theme.Apply(c, "", theme.Dark)
+		ui.Dynamic(func() { state.diagnostic(c, &d) })
+	}, 500, 200)
 	tt.Frame()
 	_, hint := tt.Find(d.RecoveryHint)
 	_, detail := tt.Find(d.Detail)

@@ -119,7 +119,7 @@ func TestConsecutiveToolRowsFold(t *testing.T) {
 					c := ui.Current()
 					theme.Apply(c, "", theme.Light)
 					kit.SetPreferences(c, kit.Preferences{MessageTextSize: size})
-					ui.Column().Style(st.Size(st.Fill), st.Background(theme.Of(c).Background)).Children(func() { View(c, s, "session", turns, nil, still{}) })
+					ui.Column().Style(st.Size(st.Fill), st.Background(func() st.Color { return theme.Of(c).Background })).Children(func() { View(c, s, "session", turns, nil, still{}) })
 				}, float32(width), 700)
 				tt.SetLocale("en")
 				tt.SetPreferences(ui.Preferences{ReduceMotion: true})
@@ -434,7 +434,7 @@ func TestPendingToolCopyYieldsToLaterCopy(t *testing.T) {
 		c := ui.Current()
 		theme.Apply(c, "", theme.Light)
 		ui.Column().Children(func() {
-			s.output(c, &output, false)
+			ui.Dynamic(func() { s.output(c, &output, false) })
 			ui.Button("Copy newer text").OnClick(func() { s.copyText(c, "newer text") })
 		})
 	}, 900, 600)
@@ -504,7 +504,7 @@ func TestStreamingToolRunKeepsItsPlace(t *testing.T) {
 	tt := ui.NewTester(func() {
 		c := ui.Current()
 		theme.Apply(c, "", theme.Light)
-		ui.Column().Style(st.Size(st.Fill), st.Background(theme.Of(c).Background)).Children(func() { View(c, s, "session", turns, nil, still{}) })
+		ui.Column().Style(st.Size(st.Fill), st.Background(func() st.Color { return theme.Of(c).Background })).Children(func() { View(c, s, "session", turns, nil, still{}) })
 	}, 900, 700)
 	tt.SetLocale("en")
 	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
@@ -812,7 +812,7 @@ func TestToolGroupExpandNoHoverJitter(t *testing.T) {
 					theme.Apply(c, "", theme.Dark)
 					kit.SetPreferences(c, kit.Preferences{MessageTextSize: size})
 					ui.Column().Style(st.Width(st.Fill), st.Gap(8)).Children(func() {
-						s.tools(c, calls, false)
+						ui.Dynamic(func() { s.tools(c, calls, false) })
 						ui.Text(marker).Style(st.FontSize(float32(size)))
 					})
 				}, 700, 600)

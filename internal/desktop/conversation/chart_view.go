@@ -509,7 +509,8 @@ func (d *dataChart) buildPie(c *ui.Context, name string) {
 			}
 		})
 		wheel.Children(func() {
-			ui.DynamicOn(hot.Get, func(hot int) {
+			ui.Dynamic(func() {
+				hot := hot.Get()
 				if hot < 0 {
 					return
 				}

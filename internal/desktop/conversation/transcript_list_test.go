@@ -130,9 +130,9 @@ func TestTranscriptPrebuildIsBoundedAndPreservesTheme(t *testing.T) {
 		c := ui.Current()
 		defer s.FinishFrame()
 		theme.Apply(c, "", theme.Light)
-		outer = c.Theme()
+		outer = ui.Untrack(c.Theme)
 		ui.DynamicOn(mounted.Get, func(key string) { View(c, s, key, turns, sess, still{}) })
-		if c.Theme() != outer {
+		if ui.Untrack(c.Theme) != outer {
 			t.Fatal("list estimate leaked outside the transcript")
 		}
 	}, 1024, 760)

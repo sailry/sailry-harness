@@ -60,7 +60,7 @@ func TestReplyContentSpacing(t *testing.T) {
 					c := ui.Current()
 					theme.Apply(c, "", theme.Light)
 					kit.SetPreferences(c, kit.Preferences{MessageTextSize: size})
-					state.tools(c, calls, true)
+					ui.Dynamic(func() { state.tools(c, calls, true) })
 				}, 900, 700)
 				tester.SetLocale("en")
 				tester.Frame()

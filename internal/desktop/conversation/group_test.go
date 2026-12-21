@@ -142,7 +142,7 @@ func testTextSize(t *testing.T) {
 			kit.SetPreferences(c, kit.Preferences{MessageTextSize: uint8(size)})
 			userWidth = c.ShapeText(user, st.Of(st.FontSize(size)), 0).Width
 			labelWidth = c.ShapeText(first, st.Of(st.FontSize(size)), 0).Width
-			ui.Column().Style(st.Size(st.Fill), st.Background(theme.Of(c).Background)).Children(func() { View(c, s, "session", turns, nil, still{}) })
+			ui.Column().Style(st.Size(st.Fill), st.Background(func() st.Color { return theme.Of(c).Background })).Children(func() { View(c, s, "session", turns, nil, still{}) })
 		}, 900, 600)
 		tt.SetLocale("en")
 		tt.SetScale(scale)
@@ -417,7 +417,7 @@ func testBackground(t *testing.T) {
 				c := ui.Current()
 				theme.Apply(c, "", theme.Light)
 				kit.SetPreferences(c, kit.Preferences{MessageTextSize: uint8(size)})
-				ui.Column().Style(st.Size(st.Fill), st.Background(theme.Of(c).Background)).Children(func() { View(c, s, "session", turns, nil, still{}) })
+				ui.Column().Style(st.Size(st.Fill), st.Background(func() st.Color { return theme.Of(c).Background })).Children(func() { View(c, s, "session", turns, nil, still{}) })
 			}, 900, 700)
 			tt.SetLocale(lang)
 			tt.Frame()

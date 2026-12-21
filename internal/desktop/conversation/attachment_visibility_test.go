@@ -53,7 +53,7 @@ func TestConversationImagesTrackVisibleSources(t *testing.T) {
 			builds++
 			ui.Column().Style(style.Size(style.Fill)).Children(func() {
 				externalSender(c, "chat", session, turn)
-				state.fileCard(c, "file", file, actions)
+				ui.Dynamic(func() { state.fileCard(c, "file", file, actions) })
 				kit.Markdown(c, source, kit.MarkdownProps{Variant: kit.Chat, Options: &options})
 			})
 		})

@@ -35,7 +35,7 @@ func TestUnsyncedManualCompactionShowsUnknownStatus(t *testing.T) {
 	tester := ui.NewTester(func() {
 		c := ui.Current()
 		theme.Apply(c, "", theme.Light)
-		state.compaction(c, &turn)
+		ui.Dynamic(func() { state.compaction(c, &turn) })
 	}, 600, 200)
 	tester.SetLocale("en")
 	tester.Frame()

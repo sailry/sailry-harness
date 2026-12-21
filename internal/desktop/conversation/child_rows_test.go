@@ -27,7 +27,7 @@ func TestSingleChildUsesCompactClickableActivityRow(t *testing.T) {
 	tt := ui.NewTester(func() {
 		c := ui.Current()
 		theme.Apply(c, "", theme.Light)
-		s.children(c, []Child{child}, actions)
+		ui.Dynamic(func() { s.children(c, []Child{child}, actions) })
 	}, 600, 300)
 	tt.SetLocale("en")
 	tt.Frame()
@@ -54,7 +54,7 @@ func TestChildRowFitsIdentityBeforeTruncation(t *testing.T) {
 			theme.Apply(c, "", theme.Dark)
 			titleWidth = c.ShapeText(title, st.Of(st.FontSize(textSize(c))), 0).Width
 			modelWidth = c.ShapeText(k.Model, st.Of(st.FontSize(textSize(c))), 0).Width
-			s.children(c, []Child{k}, &childRowActions{})
+			ui.Dynamic(func() { s.children(c, []Child{k}, &childRowActions{}) })
 		}, 444, 100)
 		tt.SetLocale("zh-CN")
 		tt.Frame()
@@ -80,7 +80,7 @@ func TestSingleChildLongTitleKeepsModelOnscreen(t *testing.T) {
 	tt := ui.NewTester(func() {
 		c := ui.Current()
 		theme.Apply(c, "", theme.Light)
-		s.children(c, []Child{child}, &childRowActions{})
+		ui.Dynamic(func() { s.children(c, []Child{child}, &childRowActions{}) })
 	}, 240, 160)
 	tt.SetLocale("en")
 	tt.Frame()
@@ -109,7 +109,7 @@ func TestChildIdentityAndState(t *testing.T) {
 		tt := ui.NewTester(func() {
 			c := ui.Current()
 			theme.Apply(c, "", theme.Light)
-			s.children(c, []Child{tc.child}, &childRowActions{})
+			ui.Dynamic(func() { s.children(c, []Child{tc.child}, &childRowActions{}) })
 		}, 360, 160)
 		tt.SetLocale("zh-CN")
 		tt.Frame()
@@ -147,7 +147,7 @@ func TestChildActivityRowsShowQueuedRunningAndFailureStates(t *testing.T) {
 			tt := ui.NewTester(func() {
 				c := ui.Current()
 				theme.Apply(c, "", theme.Light)
-				s.children(c, []Child{child}, &childRowActions{})
+				ui.Dynamic(func() { s.children(c, []Child{child}, &childRowActions{}) })
 			}, 260, 160)
 			tt.SetLocale("en")
 			tt.Frame()
@@ -181,7 +181,7 @@ func TestChildGroupSummaryOmitsRunningCount(t *testing.T) {
 	tt := ui.NewTester(func() {
 		c := ui.Current()
 		theme.Apply(c, "", theme.Light)
-		s.children(c, kids, &childRowActions{})
+		ui.Dynamic(func() { s.children(c, kids, &childRowActions{}) })
 	}, 720, 240)
 	tt.SetLocale("en")
 	tt.Frame()
@@ -210,7 +210,7 @@ func TestChildGroupSummaryTruncatesAndKeepsFullStateInTooltip(t *testing.T) {
 	tt := ui.NewTester(func() {
 		c := ui.Current()
 		theme.Apply(c, "", theme.Light)
-		s.children(c, kids, &childRowActions{})
+		ui.Dynamic(func() { s.children(c, kids, &childRowActions{}) })
 	}, 260, 160)
 	tt.SetLocale("en")
 	tt.Frame()

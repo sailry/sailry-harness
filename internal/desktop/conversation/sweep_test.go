@@ -20,7 +20,7 @@ func sweeps(t *testing.T, turns []Turn, open []string, texts ...string) map[stri
 	tt := ui.NewTesterWith(func() {
 		c := ui.Current()
 		theme.Apply(c, "", theme.Light)
-		ui.Column().Style(st.Size(st.Fill), st.Background(theme.Of(c).Background)).Children(func() { View(c, s, "session", turns, nil, still{}) })
+		ui.Column().Style(st.Size(st.Fill), st.Background(func() st.Color { return theme.Of(c).Background })).Children(func() { View(c, s, "session", turns, nil, still{}) })
 	}, 900, 800, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
 	tt.SetLocale("en")
 	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
@@ -151,7 +151,7 @@ func TestRunningCommandSweepPreservesEllipsis(t *testing.T) {
 				c := ui.Current()
 				theme.Apply(c, "", theme.Dark)
 				naturalWidth = c.ShapeText(tc.detail, st.Of(st.Font("monospace"), st.FontSize(textSize(c))), 0).Width
-				ui.Column().Style(st.Size(st.Fill), st.Padding(8), st.Background(theme.Of(c).Background)).Children(func() { state.row(c, call) })
+				ui.Column().Style(st.Size(st.Fill), st.Padding(8), st.Background(func() st.Color { return theme.Of(c).Background })).Children(func() { state.row(c, call) })
 			}, 760, 40)
 			tester.SetLocale(tc.locale)
 			for _, width := range []int{760, 200, 241, 760} {

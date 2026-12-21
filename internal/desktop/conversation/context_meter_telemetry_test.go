@@ -155,18 +155,20 @@ func TestQuotaPopoverSingleMeterTileDoesNotCollapseHeight(t *testing.T) {
 	tt := uitest.Fast(func(c *ui.Context) {
 		theme.Apply(c, "", theme.Dark)
 		ui.Column().Style(style.Width(356), style.Padding(14, 16)).Children(func() {
-			renderQuotaPopoverBody(c, []Metric{{
-				ID:      "codex",
-				Label:   "user@example.com",
-				Primary: true,
-				Rows: []Row{
-					{Key: "seven_day", Label: "7d", Value: "97%", Detail: "12-10 20:29", Meter: true, Progress: 97},
-					{Label: "Credits", Value: "24122.97"},
-				},
-			}})
-			tile = renderQuotaMeterTile(c, "single-check", Row{
-				Key: "seven_day", Label: "7d", Value: "97%", Detail: "12-10 20:29", Meter: true, Progress: 97,
-			}, true, true)
+			ui.Dynamic(func() {
+				renderQuotaPopoverBody(c, []Metric{{
+					ID:      "codex",
+					Label:   "user@example.com",
+					Primary: true,
+					Rows: []Row{
+						{Key: "seven_day", Label: "7d", Value: "97%", Detail: "12-10 20:29", Meter: true, Progress: 97},
+						{Label: "Credits", Value: "24122.97"},
+					},
+				}})
+				tile = renderQuotaMeterTile(c, "single-check", Row{
+					Key: "seven_day", Label: "7d", Value: "97%", Detail: "12-10 20:29", Meter: true, Progress: 97,
+				}, true, true)
+			})
 
 		})
 	}, 400, 400, "en")
@@ -186,16 +188,18 @@ func TestUsageDetailsRendersSemanticMeterTiles(t *testing.T) {
 	tt := uitest.Fast(func(c *ui.Context) {
 		theme.Apply(c, "", theme.Light)
 		ui.Column().Style(style.Width(428), style.Padding(14, 16)).Children(func() {
-			usageDetails(c, Metric{
-				ID:    "antigravity",
-				Label: "Antigravity",
-				Value: "37.6%",
-				Rows: []Row{
-					{Key: "agy_gemini_five_hour", Label: "Gemini 5h", Value: "97.7%", Meter: true, Progress: 97.7},
-					{Key: "agy_gemini_seven_day", Label: "Gemini 7d", Value: "37.6%", Meter: true, Progress: 37.6},
-					{Key: "agy_claude_gpt_five_hour", Label: "Claude / GPT 5h", Value: "100%", Meter: true, Progress: 100},
-					{Key: "agy_claude_gpt_seven_day", Label: "Claude / GPT 7d", Value: "100%", Meter: true, Progress: 100},
-				},
+			ui.Dynamic(func() {
+				usageDetails(c, Metric{
+					ID:    "antigravity",
+					Label: "Antigravity",
+					Value: "37.6%",
+					Rows: []Row{
+						{Key: "agy_gemini_five_hour", Label: "Gemini 5h", Value: "97.7%", Meter: true, Progress: 97.7},
+						{Key: "agy_gemini_seven_day", Label: "Gemini 7d", Value: "37.6%", Meter: true, Progress: 37.6},
+						{Key: "agy_claude_gpt_five_hour", Label: "Claude / GPT 5h", Value: "100%", Meter: true, Progress: 100},
+						{Key: "agy_claude_gpt_seven_day", Label: "Claude / GPT 7d", Value: "100%", Meter: true, Progress: 100},
+					},
+				})
 			})
 		})
 	}, 480, 300, "en")
