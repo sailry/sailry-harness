@@ -12,67 +12,52 @@ import (
 )
 
 func (r *Runtime) installMarketSkillToBot(skillID, roleID string) {
-	r.installRoleSkill(roleID, skillID, false, nil)
-}
-
-func (r *Runtime) installRoleSkill(roleID, skillRef string, isGlobal bool, done func(kit.Outcome)) {
-	var target *protocol.RoleProfile
 	for _, role := range r.snapshot().Roles {
-		if role.ID.String() == roleID {
-			cp := role
-			target = &cp
-			break
+		if role.ID.String() != roleID {
+			continue
 		}
-	}
-	if target == nil {
-		if done != nil {
-			done(kit.Failed)
-		}
-		return
-	}
-	payload := protocol.InstallRoleSkill{
-		Role:             target.ID,
-		ExpectedRevision: target.Revision,
-	}
-	if isGlobal {
-		payload.GlobalSkillID = skillRef
-	} else {
-		entry, exists := r.packages.skillCatalog[skillRef]
-		if !exists {
-			if done != nil {
-				done(kit.Failed)
-			}
-			return
-		}
-		payload.Source = entry.Source
-		payload.SkillName = entry.Name
-		if entry.Bundled && entry.Package != nil {
-			payload.GlobalSkillID = *entry.Package + ":" + entry.Name
-		}
-	}
-	finish := r.packageWork(skillRef)
-	if !r.async(func() {
-		_, err := r.controller.Do(r.ctx, protocol.Command{Kind: "install_role_skill", Data: payload})
-		r.enqueue(func(c *ui.Context) {
-			finish()
+		cmd := r.marketRoleSkillCommand(skillID, role.ID, role.Revision)
+		r.installRoleSkill(skillID, cmd, func(c *ui.Context, _ protocol.Output, err error) {
 			if err != nil {
 				r.skillReport(c, err)
-				if done != nil {
-					done(kit.Failed)
-				}
 				return
 			}
 			kit.Toast(c, kit.Done, i18n.T(c, "market_installed"))
-			if done != nil {
-				done(kit.Done)
-			}
+		})
+		return
+	}
+}
+
+func (r *Runtime) marketRoleSkillCommand(id string, role protocol.RoleID, revision uint64) protocol.Command {
+	entry, exists := r.packages.skillCatalog[id]
+	if !exists {
+		return protocol.Command{}
+	}
+	payload := protocol.InstallRoleSkill{Role: role, ExpectedRevision: revision, Source: entry.Source, SkillName: entry.Name}
+	if entry.Bundled && entry.Package != nil {
+		payload.GlobalSkillID = *entry.Package + ":" + entry.Name
+	}
+	return protocol.Command{Kind: "install_role_skill", Data: payload}
+}
+
+// Both the market and the editor keep package work active until the download
+// completes. Only the editor consumes the returned role as a new draft base.
+func (r *Runtime) installRoleSkill(ref string, cmd protocol.Command, done func(*ui.Context, protocol.Output, error)) bool {
+	if cmd.Kind == "" {
+		return false
+	}
+	release := r.packageWork(ref)
+	if !r.async(func() {
+		out, err := r.controller.Do(r.ctx, cmd)
+		r.enqueue(func(c *ui.Context) {
+			release()
+			done(c, out, err)
 		})
 	}) {
-		finish()
-		if done != nil {
-			done(kit.Failed)
-		}
+		release()
+		return false
 	}
+	return true
 }
 
 func (r *Runtime) installMarketSkill(id string) {

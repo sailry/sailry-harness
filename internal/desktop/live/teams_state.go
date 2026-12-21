@@ -162,7 +162,10 @@ func (r *Runtime) applyTeamOutput(output protocol.Output) {
 		view := roleView(role)
 		r.eachTeamModel(func(m *settings.Model) {
 			if idx := slices.IndexFunc(m.Roles, func(x viewmodel.Role) bool { return x.ID == view.ID }); idx >= 0 {
-				m.Roles[idx] = view
+				// The event stream can be ahead of the command response.
+				if m.Roles[idx].Revision <= view.Revision {
+					m.Roles[idx] = view
+				}
 			} else {
 				m.Roles = append(m.Roles, view)
 			}

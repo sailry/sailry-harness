@@ -145,6 +145,29 @@ type roleEditor struct {
 	role            viewmodel.Role
 	pending, locked bool
 	request         *bool
+	skillSession    *bool
+}
+
+// Only the initiating draft may advance to a confirmed skill write. Roster
+// events can include other clients' changes and are not acknowledgements.
+func (m *page) skillResult(finish func()) settings.RoleSkillDone {
+	e := &m.roleEdit
+	if e.skillSession == nil {
+		e.skillSession = new(bool)
+	}
+	session, id, base := e.skillSession, e.role.ID, e.role.Revision
+	return func(outcome kit.Outcome, saved viewmodel.Role) {
+		if e != &m.roleEdit || !e.open || e.skillSession != session || e.role.ID != id {
+			return
+		}
+		if finish != nil {
+			finish()
+		}
+		if outcome == kit.Done && saved.ID == id && e.role.Revision == base && saved.Revision == base+1 {
+			e.role.Revision, e.role.BotSkills = saved.Revision, saved.BotSkills
+		}
+		m.changed()
+	}
 }
 
 func (m *page) roleChannelModel(id string) (string, *viewmodel.ChannelModel) {
@@ -1293,7 +1316,7 @@ func roleDialog(c *ui.Context, m *page) {
 		if e.role.ID != "" || len(e.role.BotSkills) > 0 {
 			p := theme.Of(c)
 			// Sync live BotSkills from projected role when open.
-			if liveRole := m.role(e.role.ID); liveRole != nil {
+			if liveRole := m.role(e.role.ID); liveRole != nil && liveRole.Revision >= e.role.Revision {
 				e.role.BotSkills = liveRole.BotSkills
 			}
 			ui.Column().Key("bot-skills").Style(style.Width(style.Fill), style.Gap(8)).Children(func() {
@@ -1339,11 +1362,13 @@ func roleDialog(c *ui.Context, m *page) {
 								})
 								enabled := skill.Enabled
 								if m.Live && m.TeamActions != nil && m.TeamActions.ToggleRoleSkill != nil {
-									ui.Switch(draftSignal(&enabled, func() { m.TeamActions.ToggleRoleSkill(e.role.ID, skill.ID, enabled, func(kit.Outcome) { m.changed() }) }), "").Key("toggle").Label(skill.Name).Disabled(locked)
+									ui.Switch(draftSignal(&enabled, func() {
+										m.TeamActions.ToggleRoleSkill(e.role, skill.ID, enabled, m.skillResult(nil))
+									}), "").Key("toggle").Label(skill.Name).Disabled(locked)
 								}
 								if !isPreinstalled && !locked && m.Live && m.TeamActions != nil && m.TeamActions.RemoveRoleSkill != nil {
 									kit.Action(c, icons.Trash, t("bot_skill_remove"), false).Key("remove").OnClick(func() {
-										m.TeamActions.RemoveRoleSkill(e.role.ID, skill.ID, func(kit.Outcome) { m.changed() })
+										m.TeamActions.RemoveRoleSkill(e.role, skill.ID, m.skillResult(nil))
 									})
 								}
 							})
@@ -1494,12 +1519,10 @@ func botSkillInstallDialog(c *ui.Context, m *page) {
 	}
 	t := func(k string, a ...any) string { return i18n.T(c, k, a...) }
 	p := theme.Of(c)
-	roleID := m.roleEdit.role.ID
-	var existing []viewmodel.RoleSkillSummary
-	if liveRole := m.role(roleID); liveRole != nil {
+	e := &m.roleEdit
+	existing := e.role.BotSkills
+	if liveRole := m.role(e.role.ID); liveRole != nil && liveRole.Revision >= e.role.Revision {
 		existing = liveRole.BotSkills
-	} else {
-		existing = m.roleEdit.role.BotSkills
 	}
 	hasSkill := func(id, name string) bool {
 		return slices.ContainsFunc(existing, func(sk viewmodel.RoleSkillSummary) bool {
@@ -1623,15 +1646,19 @@ func botSkillInstallDialog(c *ui.Context, m *page) {
 												kit.PreviewNotice(c)
 												return
 											}
-											st.pending[item.ID] = true
+											pending := st.pending
+											if pending[item.ID] {
+												return
+											}
+											pending[item.ID] = true
 											m.changed()
-											done := func(kit.Outcome) { delete(st.pending, item.ID); m.changed() }
+											done := m.skillResult(func() { delete(pending, item.ID) })
 											if isGlobal && m.TeamActions.InstallRoleSkillFromGlobal != nil {
-												m.TeamActions.InstallRoleSkillFromGlobal(roleID, item.ID, done)
+												m.TeamActions.InstallRoleSkillFromGlobal(e.role, item.ID, done)
 											} else if !isGlobal && m.TeamActions.InstallRoleSkillFromMarket != nil {
-												m.TeamActions.InstallRoleSkillFromMarket(roleID, item.ID, done)
+												m.TeamActions.InstallRoleSkillFromMarket(e.role, item.ID, done)
 											} else {
-												delete(st.pending, item.ID)
+												done(kit.Failed, viewmodel.Role{})
 											}
 										})
 									}

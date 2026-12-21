@@ -11,6 +11,9 @@ type TeamPageState interface {
 	CloseDialogs()
 }
 
+// RoleSkillDone receives the acknowledged role, not a later roster snapshot.
+type RoleSkillDone func(kit.Outcome, viewmodel.Role)
+
 // TeamActions connects existing catalog editors to revision-checked writes.
 type TeamActions struct {
 	InstallTeamTemplate        func(string, func(kit.Outcome))
@@ -18,9 +21,9 @@ type TeamActions struct {
 	SaveRole                   func(viewmodel.Role, func(kit.Outcome))
 	RemoveTeam                 func(viewmodel.Team, func(kit.Outcome))
 	RemoveRole                 func(viewmodel.Role, func(kit.Outcome))
-	ToggleRoleSkill            func(roleID, skillID string, enabled bool, done func(kit.Outcome))
-	RemoveRoleSkill            func(roleID, skillID string, done func(kit.Outcome))
-	InstallRoleSkillFromGlobal func(roleID, globalSkillID string, done func(kit.Outcome))
-	InstallRoleSkillFromMarket func(roleID, marketSkillID string, done func(kit.Outcome))
+	ToggleRoleSkill            func(role viewmodel.Role, skillID string, enabled bool, done RoleSkillDone)
+	RemoveRoleSkill            func(role viewmodel.Role, skillID string, done RoleSkillDone)
+	InstallRoleSkillFromGlobal func(role viewmodel.Role, globalSkillID string, done RoleSkillDone)
+	InstallRoleSkillFromMarket func(role viewmodel.Role, marketSkillID string, done RoleSkillDone)
 	OpenMarketBots             func()
 }
