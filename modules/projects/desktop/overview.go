@@ -19,17 +19,17 @@ func renderOverview(c *ui.Context, state *shell.ProjectOverview, data shell.Proj
 	revision := ui.NewSignal(0)
 	refresh := func() { revision.Set(revision.Peek() + 1) }
 	project := data.Project
-	palette := theme.Of(c)
+	muted := func() style.Color { return theme.Of(c).MutedForeground }
 	ui.ScrollView().Key("project-overview").Style(style.Grow(1), style.MinHeight(0), style.Padding(24)).Children(func() {
 		ui.Column().Key("content").Style(style.Width(style.Fill), style.MaxWidth(theme.ContentWidth), style.Margin(16, float32(style.Auto)), style.Gap(16)).Children(func() {
 			ui.Row().Key("heading").Style(style.Gap(12)).Children(func() {
 				ui.Text(project.Name).Style(style.FontSize(20), style.SingleLine(true), style.Shrink(1), style.MinWidth(0))
 				if project.Offline {
-					badge := ui.Text(i18n.T(c, "resource_offline")).Style(style.FontSize(kit.RowFont), style.TextColor(palette.MutedForeground))
+					badge := ui.Text(i18n.T(c, "resource_offline")).Style(style.FontSize(kit.RowFont), style.TextColor(muted))
 					kit.Tooltip(c, badge, i18n.T(c, "resource_offline_action"))
 				}
 				if data.HostName != "" {
-					ui.Text(data.HostName).Style(style.FontSize(kit.RowFont), style.SingleLine(true), style.Shrink(1), style.TextColor(palette.MutedForeground))
+					ui.Text(data.HostName).Style(style.FontSize(kit.RowFont), style.SingleLine(true), style.Shrink(1), style.TextColor(muted))
 				}
 			})
 			repository := shell.ProjectRepository{Known: project.Branch != "", Branch: project.Branch}
@@ -40,13 +40,13 @@ func renderOverview(c *ui.Context, state *shell.ProjectOverview, data shell.Proj
 				// The path and the branch each lead with a 16 DIP icon, their
 				// text level with each other's.
 				ui.Row().Key("path").Style(style.Gap(8), style.Align(style.Center), style.MinWidth(0)).Children(func() {
-					ui.Icon(icons.Folder).Style(style.FontSize(16), style.Shrink(0), style.TextColor(palette.MutedForeground))
-					ui.Text(project.Path).Style(style.FontSize(kit.RowFont), style.SingleLine(true), style.Shrink(1), style.MinWidth(0), style.TextColor(palette.MutedForeground))
+					ui.Icon(icons.Folder).Style(style.FontSize(16), style.Shrink(0), style.TextColor(muted))
+					ui.Text(project.Path).Style(style.FontSize(kit.RowFont), style.SingleLine(true), style.Shrink(1), style.MinWidth(0), style.TextColor(muted))
 				})
 				if repository.Branch != "" && !(repository.Known && repository.Directory) {
 					ui.Row().Key("repository").Style(style.Gap(8), style.Align(style.Center)).Children(func() {
-						ui.Icon(icons.GitBranch).Style(style.FontSize(16), style.Shrink(0), style.TextColor(palette.MutedForeground))
-						ui.Text(repository.Branch).Style(style.FontSize(kit.RowFont), style.TextColor(palette.MutedForeground))
+						ui.Icon(icons.GitBranch).Style(style.FontSize(16), style.Shrink(0), style.TextColor(muted))
+						ui.Text(repository.Branch).Style(style.FontSize(kit.RowFont), style.TextColor(muted))
 					})
 				}
 			})
@@ -147,6 +147,14 @@ func projectRecordsView(c *ui.Context, data shell.ProjectView, state *shell.Proj
 			if data.Observe != nil {
 				data.Observe()
 			}
+			// A context menu is built inside a tracked read. Refresh its selection
+			// after that read, only while this list is still mounted.
+			var cancelRefresh func()
+			ui.OnCleanup(func() {
+				if cancelRefresh != nil {
+					cancelRefresh()
+				}
+			})
 			current := tab.Get()
 			query := strings.ToLower(strings.TrimSpace(search.Get()))
 			matches := func(title, path string) bool {
@@ -198,8 +206,8 @@ func projectRecordsView(c *ui.Context, data shell.ProjectView, state *shell.Proj
 						Disabled(state.Pending || state.Actions.OpenSession == nil)
 					row.ContextMenu(func(m *ui.Menu) {
 						keys := state.Selection.Context(id, order)
-						if !selected {
-							refresh()
+						if !selected && cancelRefresh == nil {
+							cancelRefresh = c.After(0, refresh)
 						}
 						targets := make([]*viewmodel.Conversation, 0, len(keys))
 						for _, key := range keys {

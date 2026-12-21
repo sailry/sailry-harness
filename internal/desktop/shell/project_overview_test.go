@@ -42,6 +42,7 @@ func TestProjectOverviewSelection(t *testing.T) {
 	}
 	tt := uitest.New(a.View, 1280, 820, 1, "en", opaque)
 	t.Cleanup(tt.Close)
+	defer checkShellSignals(t, tt)
 	tt.Frame()
 	settle(tt)
 
@@ -71,6 +72,8 @@ func TestProjectOverviewSelection(t *testing.T) {
 		if err := tt.RightClick(row.Title); err != nil {
 			t.Fatal(err)
 		}
+		tt.Frame()
+		selected(row, true)
 		menu := tt.Menu()
 		if batch && !slices.Equal(menu, []string{action, i18n.In("en", "session_delete")}) {
 			t.Fatalf("batch menu for %q = %q", row.Title, menu)

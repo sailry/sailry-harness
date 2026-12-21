@@ -150,6 +150,7 @@ func TestProjectMenu(t *testing.T) {
 
 	t.Run("Overview", func(t *testing.T) {
 		a, tt := demo(t)
+		defer checkShellSignals(t, tt)
 		choose(t, tt, name, en("workspace_project"))
 		if node, id, shown := a.ProjectOwner(); !shown || id != name || node == "" && a.overviewProject() == nil {
 			t.Fatalf("Project overview shows page %q, project %q", a.Page, id)
@@ -174,6 +175,7 @@ func TestProjectMenu(t *testing.T) {
 	// state inside the card.
 	t.Run("Records", func(t *testing.T) {
 		a, tt := demo(t)
+		defer checkShellSignals(t, tt)
 		choose(t, tt, name, en("workspace_project"))
 		pr := a.overviewProject()
 		archived := pr.Conversations[len(pr.Conversations)-1]
