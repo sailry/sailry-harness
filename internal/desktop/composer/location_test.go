@@ -68,6 +68,45 @@ func TestDraftLocationMenu(t *testing.T) {
 	}
 }
 
+func TestProjectRequestRetiresWithDraft(t *testing.T) {
+	state := New("model")
+	ctx := &Context{Projects: []Project{{ID: "target", Name: "Choose target"}}}
+	shown := ui.NewSignal(true)
+	tt := uitest.Fast(func(c *ui.Context) {
+		theme.Apply(c, "", theme.Light)
+		ui.Show(shown.Get, func() { state.contextBar(c, ctx, nil) })
+	}, 600, 480, "en")
+	defer tt.Close()
+	state.OpenProjectPicker()
+	shown.Set(false)
+	tt.Frame()
+	state.OpenProjectPicker()
+	shown.Set(true)
+	tt.Frame()
+	if tt.HasText("Choose target") {
+		t.Fatal("retired request reopened after remount")
+	}
+	state.OpenProjectPicker()
+	ctx.LocationLocked = true
+	state.Refresh(LocationPart)
+	tt.Frame()
+	ctx.LocationLocked = false
+	state.Refresh(LocationPart)
+	tt.Frame()
+	if tt.HasText("Choose target") {
+		t.Fatal("locked request survived unlock")
+	}
+	state.OpenProjectPicker()
+	tt.Advance(time.Second)
+	if err := tt.Click("Choose target"); err != nil {
+		t.Fatal(err, tt.Texts())
+	}
+	tt.Frame()
+	if state.Project != "target" {
+		t.Fatal("new mount did not handle the choice")
+	}
+}
+
 func TestDraftLocationMenuEmptyProjects(t *testing.T) {
 	uitest.Parallel(t)
 	state := New("local/model")

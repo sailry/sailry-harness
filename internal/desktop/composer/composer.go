@@ -125,8 +125,9 @@ type State struct {
 	page               settingsPage
 	width              float32 // the toolbar's width last frame
 
-	menus         map[string]string // this composer's menu IDs (menuID)
-	projectPicker bool
+	menus          map[string]string // this composer's menu IDs (menuID)
+	projectPicker  bool
+	requestProject func()
 
 	in         interaction
 	act        activity
@@ -1059,6 +1060,9 @@ func (s *State) sendButton(c *ui.Context, ctx *Context, submit func() bool, stop
 // below the icon width the execution location moves to settings. A docked
 // workspace picker stays here at every width.
 func (s *State) contextBar(c *ui.Context, ctx *Context, actions Actions) {
+	if !ctx.Docked {
+		s.bindProjectPicker(c, ctx)
+	}
 	type layout struct{ compact, narrow, welcome, docked bool }
 	ui.DynamicOn(func() layout {
 		s.observe(LocationPart)
@@ -1079,18 +1083,11 @@ func (s *State) contextBar(c *ui.Context, ctx *Context, actions Actions) {
 				location.Style(style.Wrap(true))
 			}
 			location.Children(func() {
-				ui.Dynamic(func() {
-					s.observe(LocationPart)
-					if l.docked {
-						s.workspaceProjectButton(c, ctx)
-						return
-					}
-					if !ctx.LocationLocked || s.width == 0 || s.width >= lockedProjectWidth {
-						s.projectButton(c, ctx, actions, toolbarForm)
-					}
-					s.hostButton(c, ctx, toolbarForm)
-				})
-				if !l.docked {
+				if l.docked {
+					ui.Dynamic(func() { s.observe(LocationPart); s.workspaceProjectButton(c, ctx) })
+				} else {
+					s.projectMenu(c, ctx, actions)
+					ui.Dynamic(func() { s.observe(LocationPart); s.hostButton(c, ctx, toolbarForm) })
 					s.worktreeMenu(c, ctx, actions, toolbarForm)
 					ui.Dynamic(func() {
 						s.observe(LocationPart)

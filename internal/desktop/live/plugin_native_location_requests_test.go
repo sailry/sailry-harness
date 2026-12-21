@@ -563,10 +563,13 @@ func testPluginLocationPicker(t *testing.T) {
 		if err != nil || string(body) != "true" {
 			t.Fatalf("captured draft did not request its retained project picker: %s, %v", body, err)
 		}
+		firstContext.Projects[0].Name = "Renamed project"
+		first.Refresh(composer.LocationPart)
 		tester.Frame()
 		tester.Advance(time.Second)
+		first.Refresh()
 		tester.Frame()
-		if !tester.HasText("First picker target") || tester.HasText("Second picker target") {
+		if !tester.HasText("Renamed project") || !tester.HasText("First picker target") || tester.HasText("Second picker target") {
 			t.Fatalf("the captured picker appeared in another simultaneous composer: %q", tester.Texts())
 		}
 		if err := tester.Click("First picker target"); err != nil {
@@ -581,7 +584,7 @@ func testPluginLocationPicker(t *testing.T) {
 		tester.Frame()
 		tester.Advance(time.Second)
 		tester.Frame()
-		if !tester.HasText("Second picker target") || tester.HasText("First current project") {
+		if !tester.HasText("Second picker target") || tester.HasText("Renamed project") || tester.HasText("First current project") {
 			t.Fatalf("independent project pickers shared their retained open state: %q", tester.Texts())
 		}
 	})

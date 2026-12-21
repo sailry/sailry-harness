@@ -265,8 +265,65 @@ func (s *State) project(ctx *Context) *Project {
 }
 
 func (s *State) OpenProjectPicker() {
-	s.projectPicker = true
-	s.Refresh(LocationPart, ToolbarPart)
+	if s.requestProject != nil {
+		s.requestProject()
+	}
+}
+
+// The bar owns the request, not the trigger that a layout change can replace.
+func (s *State) bindProjectPicker(c *ui.Context, ctx *Context) {
+	active := true
+	ui.OnCleanup(func() {
+		active = false
+		s.requestProject, s.projectPicker = nil, false
+	})
+	locked := func() bool { return ctx.Readonly || ctx.LocationLocked || len(s.Attachments) > 0 }
+	s.requestProject = func() {
+		if s.projectPicker || locked() {
+			return
+		}
+		s.projectPicker = true
+		host, project := s.Host, s.Project
+		c.Post(func() {
+			if !active {
+				return
+			}
+			s.projectPicker = false
+			if !locked() && s.Host == host && s.Project == project {
+				kit.OpenMenu(c, s.menuID("project"), true)
+			}
+		})
+	}
+}
+
+// Keep the trigger mounted across unrelated projections. A changed choice
+// list must retire the old menu indices, even if the label did not change.
+func (s *State) projectMenu(c *ui.Context, ctx *Context, actions Actions) {
+	type choice struct{ host, id, name, branch string }
+	type menu struct {
+		host, project            string
+		locked, disabled, hidden bool
+		choices                  []choice
+	}
+	state := ui.NewMemoFunc(func() menu {
+		s.observe(LocationPart)
+		v := menu{host: s.Host, project: s.Project, locked: ctx.LocationLocked, disabled: ctx.Readonly || len(s.Attachments) > 0, hidden: ctx.LocationLocked && s.width > 0 && s.width < lockedProjectWidth}
+		v.choices = make([]choice, len(ctx.Projects))
+		for i, pr := range ctx.Projects {
+			v.choices[i] = choice{host: pr.Host, id: pr.ID, name: pr.Name}
+			if len(pr.Worktrees) > 0 {
+				v.choices[i].branch = pr.Worktrees[0].Branch
+			}
+		}
+		return v
+	}, func(a, b menu) bool {
+		return a.host == b.host && a.project == b.project && a.locked == b.locked && a.disabled == b.disabled && a.hidden == b.hidden && slices.Equal(a.choices, b.choices)
+	})
+	ui.Dynamic(func() {
+		if !state.Get().hidden {
+			s.projectButton(c, ctx, actions, toolbarForm)
+		}
+	})
 }
 
 // controlForm is where a location control shows (contributions Form): on
@@ -342,15 +399,8 @@ func (s *State) projectButton(c *ui.Context, ctx *Context, actions Actions, form
 	}
 	locked := ctx.Readonly || ctx.LocationLocked || len(s.Attachments) > 0
 	if ctx.LocationLocked && form == toolbarForm {
-		s.projectPicker = false
 		ContextLabel(c, icon, label).Key("project")
 		return
-	}
-	if s.projectPicker {
-		s.projectPicker = false
-		if !locked {
-			kit.OpenMenu(c, s.menuID("project"), true)
-		}
 	}
 	kit.MenuButton(c, s.menuID("project"), func(b ui.Element) {
 		b.Key("project")
