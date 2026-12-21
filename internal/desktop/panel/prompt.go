@@ -139,12 +139,12 @@ func (pr *Project) ActionDialog(c *ui.Context) {
 			kit.DialogHeader(c, title)
 			disabled := func() bool { pr.updates.read(); return form.pending || form.locked }
 			ui.Column().Key("body").Style(style.Gap(16)).Children(func() {
-				palette := theme.Of(c)
+				foreground := func() style.Color { return theme.Of(c).PopoverForeground }
 				if form.message != "" {
-					ui.Text(i18n.T(c, form.message)).Style(style.FontSize(kit.RowFont), style.TextColor(palette.PopoverForeground))
+					ui.Text(i18n.T(c, form.message)).Style(style.FontSize(kit.RowFont), style.TextColor(foreground))
 				}
 				if form.target != "" {
-					ui.Text(form.target).Style(style.FontSize(kit.RowFont), style.TextColor(palette.PopoverForeground))
+					ui.Text(form.target).Style(style.FontSize(kit.RowFont), style.TextColor(foreground))
 				}
 				for index, key := range form.labels {
 					label := i18n.T(c, key)

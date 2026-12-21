@@ -8,6 +8,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/kit"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
+	"github.com/sailry/sailry-harness/internal/desktop/uitest"
 )
 
 func TestNativeProjectConfirmation(t *testing.T) {
@@ -23,6 +24,7 @@ func TestNativeProjectConfirmation(t *testing.T) {
 		})
 		pr.ActionDialog(c)
 	}, 600, 400)
+	defer tester.Close()
 	tester.SetLocale("en")
 	var completed func(bool)
 	calls := 0
@@ -53,6 +55,7 @@ func TestNativeProjectConfirmation(t *testing.T) {
 	if !ok || field.Disabled || field.Value != "draft.txt" {
 		t.Fatalf("the input form lost its editable draft: field=%+v present=%v", field, ok)
 	}
+	uitest.CheckSignals(t, tester)
 }
 
 func TestNativeFileConfirmationChoices(t *testing.T) {
