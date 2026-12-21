@@ -18,7 +18,12 @@ import (
 
 func Full() shell.Assembly {
 	assembly := harness.Harness()
-	knowledgedesktop.Settings()(&assembly)
+	// Full exercises the viewer even when the product omits knowledge.
+	if assembly.CitationRenderer == nil {
+		knowledgedesktop.Register(&assembly)
+	} else {
+		knowledgedesktop.Settings()(&assembly)
+	}
 	projects.Register(&assembly)
 	assembly.DefaultPage = shell.ConversationPage
 	basePages := assembly.WorkspacePages
