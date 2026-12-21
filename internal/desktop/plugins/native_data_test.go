@@ -22,7 +22,9 @@ func TestNativeTable(t *testing.T) {
 					view := ui.Current()
 					theme.Apply(view, "", mode)
 					ui.Column().Style(sty.Size(sty.Fill), sty.Padding(20)).Children(func() {
-						_, failure = native.renderTable(view, NativeElement{ID: 1, Module: "sailry/ui", Export: "DataTable", Props: json.RawMessage(props)}, nil, nil)
+						ui.Dynamic(func() {
+							_, failure = native.renderTable(view, NativeElement{ID: 1, Module: "sailry/ui", Export: "DataTable", Props: json.RawMessage(props)}, nil, nil)
+						})
 					})
 				}, 600, 300, ui.TesterOptions{Dark: mode == theme.Dark})
 				tester.Frame()

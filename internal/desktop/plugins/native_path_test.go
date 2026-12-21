@@ -18,7 +18,8 @@ func TestPathBar(t *testing.T) {
 		tester := ui.NewTester(func() {
 			view := ui.Current()
 			theme.Apply(view, "", theme.Light)
-			ui.DynamicOn(disabled.Get, func(disabled bool) {
+			ui.Dynamic(func() {
+				disabled := disabled.Get()
 				props, _ := json.Marshal([]any{"path", map[string]any{"segments": []string{"/", "home", "project"}, "disabled": disabled}})
 				_, failure = native.renderPath(view, NativeElement{ID: 1, Module: "sailry/ui", Export: "PathBar", Props: props}, nil, nil)
 			})
@@ -66,8 +67,10 @@ func TestPathBar(t *testing.T) {
 			view := ui.Current()
 			theme.Apply(view, "", theme.Light)
 			ui.Column().Style(sty.Width(240)).Children(func() {
-				_, failure = native.renderPath(view, NativeElement{ID: 1, Module: "sailry/ui", Export: "PathBar",
-					Props: json.RawMessage(`["path",{"segments":["/","a-very-long-home-directory-name","another-long-project-directory","current-directory-with-a-long-name"]}]`)}, nil, nil)
+				ui.Dynamic(func() {
+					_, failure = native.renderPath(view, NativeElement{ID: 1, Module: "sailry/ui", Export: "PathBar",
+						Props: json.RawMessage(`["path",{"segments":["/","a-very-long-home-directory-name","another-long-project-directory","current-directory-with-a-long-name"]}]`)}, nil, nil)
+				})
 			})
 		}, 400, 80)
 		tester.Frame()

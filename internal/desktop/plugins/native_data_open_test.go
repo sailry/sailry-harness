@@ -17,9 +17,11 @@ func TestTableOpen(t *testing.T) {
 		view := ui.Current()
 		theme.Apply(view, "", theme.Dark)
 		ui.Column().Style(sty.Size(sty.Fill)).Children(func() {
-			if _, err := native.renderTable(view, NativeElement{ID: 1, Module: "sailry/ui", Export: "DataTable", Props: props}, nil, nil); err != nil {
-				t.Fatal(err)
-			}
+			ui.Dynamic(func() {
+				if _, err := native.renderTable(view, NativeElement{ID: 1, Module: "sailry/ui", Export: "DataTable", Props: props}, nil, nil); err != nil {
+					t.Fatal(err)
+				}
+			})
 		})
 	}, 500, 300)
 	tester.Frame()

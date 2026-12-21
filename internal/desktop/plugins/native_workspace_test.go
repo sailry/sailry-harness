@@ -258,13 +258,15 @@ func TestWorkspaceLayout(t *testing.T) {
 					nav = ui.Column().Key("navigation").Style(sty.Width(240))
 				}
 				ui.Column().Key("page").Style(sty.Grow(1), sty.Basis(0)).Children(func() {
-					if _, err := native.renderLayout(view, *workspace, func() {
-						for _, child := range workspace.Children {
-							_, _ = workspace.RenderChild(view, child)
+					ui.Dynamic(func() {
+						if _, err := native.renderLayout(view, *workspace, func() {
+							for _, child := range workspace.Children {
+								_, _ = workspace.RenderChild(view, child)
+							}
+						}, nil); err != nil {
+							t.Fatal(err)
 						}
-					}, nil); err != nil {
-						t.Fatal(err)
-					}
+					})
 				})
 				if navigation != nil && *navigation != nil {
 					nav.Children(func() {
@@ -355,19 +357,21 @@ func TestPanelHeader(t *testing.T) {
 			tester := ui.NewTester(func() {
 				view := ui.Current()
 				theme.Apply(view, "", theme.Light)
-				view.Root().Style(sty.Background(theme.Of(view).Muted))
+				view.Root().Style(sty.Background(func() sty.Color { return theme.Of(view).Muted }))
 				props, _ := json.Marshal([]any{"header", map[string]any{"size": test.size, "bordered": true, "surface": "content"}})
-				ui.Column().Style(sty.Size(sty.Fill), sty.Padding(8)).Children(func() {
-					header, err := native.renderLayout(view, NativeElement{Export: "PanelHeader", Props: props}, func() {
-						ui.Row().Key("contents").Style(sty.Width(sty.Fill), sty.MinWidth(0)).Children(func() {
-							ui.Text("Panel title").Style(sty.Grow(1), sty.SingleLine(true))
-							kit.IconButton(view, icons.Close, "Close", 28, false).Key("close")
-						})
-					}, nil)
-					if err != nil {
-						t.Fatal(err)
-					}
-					header.Role(ui.RoleGroup).Label("Panel header")
+				ui.Dynamic(func() {
+					ui.Column().Style(sty.Size(sty.Fill), sty.Padding(8)).Children(func() {
+						header, err := native.renderLayout(view, NativeElement{Export: "PanelHeader", Props: props}, func() {
+							ui.Row().Key("contents").Style(sty.Width(sty.Fill), sty.MinWidth(0)).Children(func() {
+								ui.Text("Panel title").Style(sty.Grow(1), sty.SingleLine(true))
+								kit.IconButton(view, icons.Close, "Close", 28, false).Key("close")
+							})
+						}, nil)
+						if err != nil {
+							t.Fatal(err)
+						}
+						header.Role(ui.RoleGroup).Label("Panel header")
+					})
 				})
 			}, 420, 220)
 			tester.Frame()
@@ -452,15 +456,17 @@ func TestDetailsHeaderJoinsSidebar(t *testing.T) {
 		tester := ui.NewTester(func() {
 			view := ui.Current()
 			theme.Apply(view, "", theme.Light)
-			native.state.detailsHeading, native.state.drawingDetails = nil, details
-			if _, err := native.renderLayout(view, *element, func() {
-				for _, child := range element.Children {
-					_, _ = element.RenderChild(view, child)
+			ui.Dynamic(func() {
+				native.state.detailsHeading, native.state.drawingDetails = nil, details
+				if _, err := native.renderLayout(view, *element, func() {
+					for _, child := range element.Children {
+						_, _ = element.RenderChild(view, child)
+					}
+				}, nil); err != nil {
+					t.Fatal(err)
 				}
-			}, nil); err != nil {
-				t.Fatal(err)
-			}
-			native.state.drawingDetails = false
+				native.state.drawingDetails = false
+			})
 		}, 400, 200)
 		tester.Frame()
 		return &native, tester

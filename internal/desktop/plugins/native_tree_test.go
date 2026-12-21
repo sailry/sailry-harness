@@ -27,7 +27,8 @@ func testTreeRows(t *testing.T) {
 			tester := ui.NewTester(func() {
 				view := ui.Current()
 				theme.Apply(view, "", theme.Light)
-				ui.DynamicOn(revision.Get, func(int) {
+				ui.Dynamic(func() {
+					revision.Get()
 					encoded, err := json.Marshal(items)
 					if err != nil {
 						t.Fatal(err)
@@ -157,9 +158,11 @@ func testTreeRows(t *testing.T) {
 			view := ui.Current()
 			theme.Apply(view, "", theme.Light)
 			ui.Column().Style(sty.Size(sty.Fill)).Children(func() {
-				if _, err := native.renderTree(view, NativeElement{ID: 1, Module: "sailry/ui", Export: "ResourceTree", Props: props}, nil, nil); err != nil {
-					t.Fatal(err)
-				}
+				ui.Dynamic(func() {
+					if _, err := native.renderTree(view, NativeElement{ID: 1, Module: "sailry/ui", Export: "ResourceTree", Props: props}, nil, nil); err != nil {
+						t.Fatal(err)
+					}
+				})
 			})
 		}, 400, 300)
 		tester.Frame()

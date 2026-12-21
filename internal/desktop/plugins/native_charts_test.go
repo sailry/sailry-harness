@@ -97,7 +97,9 @@ func TestHeatmapFillsMeasuredWidth(t *testing.T) {
 func renderTestHeatmap(binding *NativeBinding, view *ui.Context, props map[string]json.RawMessage) error {
 	source, err := parseHeatmap(props)
 	if err == nil {
-		binding.renderHeatmap(view, source)
+		ui.Dynamic(func() {
+			binding.renderHeatmap(view, source)
+		})
 	}
 	return err
 }
@@ -140,8 +142,10 @@ func TestLineChart(t *testing.T) {
 	tester := ui.NewTester(func() {
 		view := ui.Current()
 		theme.Apply(view, "", theme.Dark)
-		ui.Column().Style(sty.Size(sty.Fill), sty.Padding(30, 0), sty.Background(theme.Of(view).Surface)).Children(func() {
-			_, renderErr = binding.renderChart(view, element, nil, nil)
+		ui.Dynamic(func() {
+			ui.Column().Style(sty.Size(sty.Fill), sty.Padding(30, 0), sty.Background(theme.Of(view).Surface)).Children(func() {
+				_, renderErr = binding.renderChart(view, element, nil, nil)
+			})
 		})
 	}, 700, 250)
 	tester.Frame()

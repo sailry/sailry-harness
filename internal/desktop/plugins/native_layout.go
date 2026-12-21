@@ -430,6 +430,7 @@ func (binding *NativeBinding) renderSortable(view *ui.Context, element NativeEle
 		names[row] = name
 	}
 	var renderErr error
+	lead := binding.state.rowLead
 	kit.SortableList(view, &rows, func(row *NativeElement) string { return names[row] }, kit.SortableListProps{
 		Divided:  true,
 		Handle:   label,
@@ -444,9 +445,15 @@ func (binding *NativeBinding) renderSortable(view *ui.Context, element NativeEle
 	}, func(row *NativeElement, handle func()) {
 		handle()
 		ui.Column().Style(sty.Grow(1), sty.Basis(0), sty.MinWidth(0), sty.MarginStart(8)).Children(func() {
-			if renderErr == nil {
-				renderErr = renderNativeChildren(view, element, []*NativeElement{row})
-			}
+			// Keyed rows and the lifted copy are mounted outside the group build.
+			ui.Dynamic(func() {
+				previous := binding.state.rowLead
+				binding.state.rowLead = lead
+				defer func() { binding.state.rowLead = previous }()
+				if renderErr == nil {
+					renderErr = renderNativeChildren(view, element, []*NativeElement{row})
+				}
+			})
 		})
 	})
 	return renderErr

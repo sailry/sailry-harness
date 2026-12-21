@@ -23,10 +23,12 @@ func testKitMapping(t *testing.T) {
 			view := ui.Current()
 			theme.Apply(view, theme.BuiltinID, theme.Light) // the application's theme, which the neutral one is made of
 			ui.Column().Style(sty.Size(sty.Fill)).Children(func() {
-				if _, err := native.renderTable(view, NativeElement{ID: 1, Module: "sailry/ui", Export: "DataTable",
-					Props: json.RawMessage(`["table",{"columns":["Name","Size"],"rows":[["alpha","1"],["beta","2"]]}]`)}, nil, nil); err != nil && failure == nil {
-					failure = err
-				}
+				ui.Dynamic(func() {
+					if _, err := native.renderTable(view, NativeElement{ID: 1, Module: "sailry/ui", Export: "DataTable",
+						Props: json.RawMessage(`["table",{"columns":["Name","Size"],"rows":[["alpha","1"],["beta","2"]]}]`)}, nil, nil); err != nil && failure == nil {
+						failure = err
+					}
+				})
 			})
 		}, 600, 300, ui.TesterOptions{})
 		tester.Frame()
@@ -65,10 +67,12 @@ func testKitMapping(t *testing.T) {
 			view := ui.Current()
 			theme.Apply(view, theme.BuiltinID, theme.Light)
 			ui.Column().Style(sty.Size(sty.Fill), sty.Padding(20)).Children(func() {
-				if _, err := native.renderTable(view, NativeElement{ID: 1, Module: "sailry/ui", Export: "DataTable",
-					Props: json.RawMessage(`["table",{"columns":["Name","Size"],"rows":[["alpha","1"],["beta","2"],["gamma","3"]],"row_height":36}]`)}, nil, nil); err != nil && failure == nil {
-					failure = err
-				}
+				ui.Dynamic(func() {
+					if _, err := native.renderTable(view, NativeElement{ID: 1, Module: "sailry/ui", Export: "DataTable",
+						Props: json.RawMessage(`["table",{"columns":["Name","Size"],"rows":[["alpha","1"],["beta","2"],["gamma","3"]],"row_height":36}]`)}, nil, nil); err != nil && failure == nil {
+						failure = err
+					}
+				})
 			})
 		}, 600, 300, ui.TesterOptions{})
 		tester.Frame()
@@ -119,16 +123,18 @@ func testKitMapping(t *testing.T) {
 		tester := ui.NewTester(func() {
 			view := ui.Current()
 			theme.Apply(view, "", theme.Light)
-			keep(native.renderLayout(view, element(1, "SettingsPage", `["page",{"title":"Fixture tasks","description":"Run fixture tasks"}]`), func() {
-				ui.Row().Key("toolbar").Style(sty.Width(sty.Fill), sty.Gap(12), sty.Justify(sty.SpaceBetween)).Children(func() {
-					ui.Column().Style(sty.Width(192)).Children(func() {
-						keep(native.renderControl(view, element(2, "SelectField",
-							`["filter",{"label":"Project filter","placeholder":"All projects","selected":null,"items":[{"id":"a","label":"Alpha"},{"id":"b","label":"Beta","disabled":true}]}]`), nil, nil))
+			ui.Dynamic(func() {
+				keep(native.renderLayout(view, element(1, "SettingsPage", `["page",{"title":"Fixture tasks","description":"Run fixture tasks"}]`), func() {
+					ui.Row().Key("toolbar").Style(sty.Width(sty.Fill), sty.Gap(12), sty.Justify(sty.SpaceBetween)).Children(func() {
+						ui.Column().Style(sty.Width(192)).Children(func() {
+							keep(native.renderControl(view, element(2, "SelectField",
+								`["filter",{"label":"Project filter","placeholder":"All projects","selected":null,"items":[{"id":"a","label":"Alpha"},{"id":"b","label":"Beta","disabled":true}]}]`), nil, nil))
+						})
+						ui.TextInput(ui.NewSignal(name)).Key("input").Label("Name").Style(sty.Width(120))
 					})
-					ui.TextInput(ui.NewSignal(name)).Key("input").Label("Name").Style(sty.Width(120))
-				})
-				keep(native.renderLayout(view, element(3, "CardList", `["list",{"loaded":true,"empty_icon":"calendar","empty_label":"No fixture tasks"}]`), func() {}, nil))
-			}, nil))
+					keep(native.renderLayout(view, element(3, "CardList", `["list",{"loaded":true,"empty_icon":"calendar","empty_label":"No fixture tasks"}]`), func() {}, nil))
+				}, nil))
+			})
 		}, 1000, 600)
 		tester.Frame()
 		tester.Frame()
@@ -184,8 +190,10 @@ func testKitMapping(t *testing.T) {
 			view := ui.Current()
 			theme.Apply(view, "", theme.Light)
 			ui.Column().Style(sty.Size(sty.Fill)).Children(func() {
-				_, failure = native.renderLayout(view, NativeElement{ID: 1, Module: "sailry/ui", Export: "EmptyState",
-					Props: json.RawMessage(`["empty",{"icon":"database","label":"No fixture connections"}]`)}, func() {}, nil)
+				ui.Dynamic(func() {
+					_, failure = native.renderLayout(view, NativeElement{ID: 1, Module: "sailry/ui", Export: "EmptyState",
+						Props: json.RawMessage(`["empty",{"icon":"database","label":"No fixture connections"}]`)}, func() {}, nil)
+				})
 			})
 		}, 800, 600)
 		tester.Frame()
@@ -301,16 +309,20 @@ func testListRows(t *testing.T) {
 		view := ui.Current()
 		theme.Apply(view, "", theme.Light)
 		ui.Column().Style(sty.Size(sty.Fill), sty.Padding(24), sty.Gap(16)).Children(func() {
-			kit.Card(view, func() {
-				coreRow = kit.Row(view, "core", "Core row", "Core description", func() {
-					ui.Switch(ui.NewSignal(on), "").Key("switch").Label("Core switch")
+			ui.Dynamic(func() {
+				kit.Card(view, func() {
+					coreRow = kit.Row(view, "core", "Core row", "Core description", func() {
+						ui.Switch(ui.NewSignal(on), "").Key("switch").Label("Core switch")
+					})
+					singleRow = kit.Row(view, "single", "Single row", "", nil)
 				})
-				singleRow = kit.Row(view, "single", "Single row", "", nil)
 			})
 			// The package orders its rows as the last reorder event said.
-			ui.DynamicOn(order.Get, func(int) { sortable.Children = services; keep(render(view, sortable)) })
-			keep(render(view, plain))
-			keep(render(view, card))
+			ui.Dynamic(func() { order.Get(); sortable.Children = services; keep(render(view, sortable)) })
+			ui.Dynamic(func() {
+				keep(render(view, plain))
+				keep(render(view, card))
+			})
 		})
 	}, 800, 900)
 	settle := func() {
