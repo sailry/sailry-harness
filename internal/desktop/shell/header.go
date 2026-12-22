@@ -280,18 +280,15 @@ func (a *App) activityBand(c *ui.Context, b band) {
 		a.Observe()
 		return a.planStrip(c, b.room.Get().Width)
 	}, sameStrip)
-	ui.DynamicOn(func() float32 {
-		a.Observe()
+	tabs := ui.NewMemoFunc(func() []headerTab { a.Observe(); return a.headerTabs(c) }, slices.Equal[[]headerTab])
+	width := ui.NewMemo(func() float32 {
 		free := b.room.Get().Width - ButtonGap
 		if plan := strip.Get(); len(plan.lanes) > 0 {
 			free -= plan.width + ButtonGap
 		}
-		return a.workspaceGroupWidth(c, free)
-	}, func(width float32) {
-		if width > 0 {
-			a.workspaceGroups(c, width)
-		}
+		return workspaceGroupWidth(c, tabs.Get(), free)
 	})
+	ui.Show(func() bool { return width.Get() > 0 }, func() { a.workspaceGroups(c, tabs.Get, width.Get) })
 	ui.Spacer()
 	a.strip(c, strip.Get)
 }

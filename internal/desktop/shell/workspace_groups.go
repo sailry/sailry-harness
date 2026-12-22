@@ -15,8 +15,7 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
 )
 
-func (a *App) workspaceGroupWidth(c *ui.Context, room float32) float32 {
-	tabs := a.headerTabs(c)
+func workspaceGroupWidth(c *ui.Context, tabs []headerTab, room float32) float32 {
 	if len(tabs) == 0 || len(tabs) == 1 && tabs[0].shown && !tabs[0].kept {
 		return 0
 	}
@@ -30,7 +29,7 @@ func (a *App) workspaceGroupWidth(c *ui.Context, room float32) float32 {
 
 // Keep the horizontal scroll owner while tabs change. The selected tab is
 // revealed on selection or width changes only; manual scrolling is retained.
-func (a *App) workspaceGroups(c *ui.Context, width float32) {
+func (a *App) workspaceGroups(c *ui.Context, tabs func() []headerTab, width func() float32) {
 	w := &a.panes
 	a.rememberGroupFocus(w.Active)
 	for member := range w.groupFocus {
@@ -41,22 +40,33 @@ func (a *App) workspaceGroups(c *ui.Context, width float32) {
 	if w.strip == nil {
 		w.strip = ui.NewScrollState()
 	}
-	list := ui.NewMemoFunc(func() []headerTab { a.Observe(); return a.headerTabs(c) }, slices.Equal[[]headerTab])
+	first := ui.NewMemo(func() any {
+		if list := tabs(); len(list) > 0 {
+			return list[0].key()
+		}
+		return nil
+	})
+	ui.Watch(func() bool {
+		return slices.ContainsFunc(tabs(), func(t headerTab) bool { return t.shown })
+	}, func(shown, _ bool) {
+		if !shown {
+			w.revealed = nil
+		}
+	})
 	strip := ui.Row().Key("workspace-groups").TrackScroll(w.strip).Scrollbars(false).Style(s.Overflow(s.ScrollX), s.Width(width), s.Height(HeaderHeight), s.Shrink(0), s.Gap(kit.StripGap), s.Align(s.Center))
 	strip.Children(func() {
-		ui.Dynamic(func() {
-			var shown any
-			tabs := list.Get()
-			for i, t := range tabs {
-				if i > 0 {
-					kit.StripDivider(c, "divider-"+strconv.Itoa(i))
-				}
-				b, hovered := kit.WorkspaceTab(c, t.key(), t.title, t.shown, min(groupTabMax, width))
+		ui.For(tabs, headerTab.key, func(t headerTab) {
+			ui.Show(func() bool { return first.Get() != t.key() }, func() { kit.StripDivider(c, "divider") })
+			ui.Dynamic(func() {
+				b, hovered := kit.WorkspaceTab(c, t.key(), t.title, t.shown, groupTabMax)
+				b.Style(s.MaxWidth(func() float32 { return min(groupTabMax, width()) }))
 				if t.shown {
-					shown = t.key()
-					if w.revealed != shown || w.stripWidth != width {
-						b.ScrollIntoView(ui.ScrollIntoViewOptions{})
-					}
+					ui.Watch(width, func(v, _ float32) {
+						if w.revealed != t.key() || w.stripWidth != v {
+							b.ScrollIntoView(ui.ScrollIntoViewOptions{})
+						}
+						w.revealed, w.stripWidth = t.key(), v
+					})
 				}
 				a.tabReorder(c, b, t, tabs)
 				if t.group != nil {
@@ -64,13 +74,12 @@ func (a *App) workspaceGroups(c *ui.Context, width float32) {
 				} else {
 					a.aloneTab(c, b, t, tabs, hovered)
 				}
-			}
-			w.revealed, w.stripWidth = shown, width
+			})
 		})
 	})
 }
 
-func (a *App) tabReorder(c *ui.Context, b ui.Element, t headerTab, tabs []headerTab) {
+func (a *App) tabReorder(c *ui.Context, b ui.Element, t headerTab, tabs func() []headerTab) {
 	dragging := ui.NewSignal(false)
 	b.Drag(panes.Drag{Target: t.alone, TabKey: t.key()}).OnDragging(dragging.Set).Style(s.When(dragging, s.Opacity(.5)))
 	valid := func(v panes.Drag) bool { return v.TabKey != nil && v.TabKey != t.key() }
@@ -81,7 +90,7 @@ func (a *App) tabReorder(c *ui.Context, b ui.Element, t headerTab, tabs []header
 	var over, right bool
 	b.OnDrop(func(v panes.Drag, at ui.Point) {
 		if valid(v) {
-			a.moveTab(tabs, v.TabKey, t, after(at))
+			a.moveTab(tabs(), v.TabKey, t, after(at))
 			a.Notify()
 		}
 	}).OnDragOver(func(v panes.Drag, in bool) {
@@ -113,9 +122,9 @@ func (a *App) groupTab(c *ui.Context, b ui.Element, t headerTab, hovered ui.Read
 	b.OnClick(a.action(func() { a.openHeaderTab(c, t) }))
 }
 
-func (a *App) aloneTab(c *ui.Context, b ui.Element, t headerTab, tabs []headerTab, hovered ui.Reader[bool]) {
+func (a *App) aloneTab(c *ui.Context, b ui.Element, t headerTab, tabs func() []headerTab, hovered ui.Reader[bool]) {
 	resource := a.workspacePane(t.alone.Kind)
-	close := a.action(func() { a.closeHeaderTab(c, t, tabs) })
+	close := a.action(func() { a.closeHeaderTab(c, t, tabs()) })
 	var icon *ui.SVG
 	var status func()
 	if resource != nil {
