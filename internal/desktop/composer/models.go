@@ -179,22 +179,87 @@ func (s *State) pickerOptions(ctx *Context, models []Model) []kit.ModelOption {
 	return options
 }
 
+// Keep a press on the model hint through ordinary feed updates. The action
+// belongs to the current context, even if only its callback has changed.
+type modelHintState struct {
+	active, empty, action, settings, emptyHook, team bool
+	profile                                          ProfileModelStatus
+	text, label                                      string
+}
+
+func (ctx *Context) modelHintState() modelHintState {
+	h := modelHintState{empty: len(ctx.Models) == 0}
+	if ctx.inlineModelHint() {
+		h.active = true
+		h.text, h.label, h.action = ctx.Notice.Text, ctx.Notice.ActionLabel, ctx.Notice.OnAction != nil
+	}
+	if h.empty {
+		h.settings = ctx.SelectModel != nil
+		h.emptyHook = ctx.ModelPickerHooks != nil && ctx.ModelPickerHooks.OnEmptyClick != nil
+		h.profile = ctx.ProfileModels
+	}
+	return h
+}
+
+func (ctx *Context) currentModelHint() TrayNotice {
+	h := *ctx.Notice
+	if h.OnAction != nil {
+		h.OnAction = func() {
+			if ctx.inlineModelHint() && ctx.Notice.OnAction != nil {
+				ctx.Notice.OnAction()
+			}
+		}
+	}
+	return h
+}
+
+func (ctx *Context) modelSettingsAction() func() {
+	if ctx.SelectModel == nil {
+		return nil
+	}
+	return func() {
+		if ctx.SelectModel != nil {
+			ctx.SelectModel()
+		}
+	}
+}
+
+func (s *State) mountHiddenModelHint(c *ui.Context, ctx *Context) {
+	type trigger struct {
+		hint             modelHintState
+		narrow, readonly bool
+	}
+	key := ui.NewMemo(func() trigger {
+		s.observe(ToolbarPart)
+		s.observe(NoticePart)
+		if !ctx.inlineModelHint() {
+			return trigger{}
+		}
+		return trigger{ctx.modelHintState(), s.width > 0 && s.width < compactWidth, ctx.Readonly}
+	})
+	ui.Dynamic(func() {
+		if v := key.Get(); v.hint.active {
+			s.modelHintButton(c, ctx, ctx.currentModelHint(), v.narrow)
+		}
+	})
+}
+
 // Keep the search editor and selection ticket on ordinary feed updates.
-// Empty and notice actions may be replaced even when their label is unchanged.
 func (s *State) mountProfileMenu(c *ui.Context, ctx *Context) {
 	type trigger struct {
 		id, name                            string
 		inline, compact, readonly, settings bool
 		hooks                               *kit.ModelPickerHooks
-		toolbar, notice                     uint64
+		hint                                modelHintState
 	}
 	key := ui.NewMemo(func() trigger {
-		toolbar, notice := s.observe(ToolbarPart), s.observe(NoticePart)
+		s.observe(ToolbarPart)
+		s.observe(NoticePart)
 		m := s.Chosen(ctx.Models)
 		inline := ctx.ToolbarSlot != nil || ctx.ToolbarCompactSlot != nil
 		k := trigger{id: m.ID, name: m.Name, inline: inline, compact: inline && s.inlineToolbarCompact(), readonly: ctx.Readonly, hooks: ctx.ModelPickerHooks, settings: ctx.SelectModel != nil}
 		if m.ID == "" || ctx.inlineModelHint() {
-			k.toolbar, k.notice = toolbar, notice
+			k.hint = ctx.modelHintState()
 		}
 		return k
 	})
@@ -208,7 +273,7 @@ func (s *State) profileModelMenu(c *ui.Context, ctx *Context) {
 	if selected.ID == "" {
 		s.picker = false
 		if ctx.inlineModelHint() && ctx.Notice.OnAction != nil {
-			s.modelHintButton(c, ctx, *ctx.Notice, inline && s.inlineToolbarCompact())
+			s.modelHintButton(c, ctx, ctx.currentModelHint(), inline && s.inlineToolbarCompact())
 			return
 		}
 		profileModelPlaceholder(c, ctx, inline)
@@ -221,7 +286,7 @@ func (s *State) profileModelMenu(c *ui.Context, ctx *Context) {
 	open := ui.NewSignal(s.picker)
 	var b ui.Element
 	if ctx.inlineModelHint() {
-		hint := *ctx.Notice
+		hint := ctx.currentModelHint()
 		if hint.OnAction == nil {
 			hint.OnAction = s.OpenModelPicker
 		}
@@ -271,14 +336,6 @@ func (s *State) profileModelMenu(c *ui.Context, ctx *Context) {
 			}
 			return models
 		}, func(a, b []kit.ModelOption) bool { return reflect.DeepEqual(a, b) })
-		var settings func()
-		if ctx.SelectModel != nil {
-			settings = func() {
-				if ctx.SelectModel != nil {
-					ctx.SelectModel()
-				}
-			}
-		}
 		ui.Dynamic(func() {
 			kit.ModelPickerPanel(c, &s.modelPickerState, kit.ModelPickerPanelProps{
 				Selection:     selection,
@@ -289,7 +346,7 @@ func (s *State) profileModelMenu(c *ui.Context, ctx *Context) {
 				Hooks:         ctx.ModelPickerHooks,
 				Placement:     "composer",
 				Close:         func() { open.Set(false) },
-				OpenSettings:  settings,
+				OpenSettings:  ctx.modelSettingsAction(),
 				OnSelectModel: func(id, _ string, close bool) {
 					if slices.ContainsFunc(ctx.Models, func(m Model) bool { return m.ID == id }) {
 						if id != s.Model && ctx.PreconnectModel != nil {
@@ -323,14 +380,17 @@ func (ctx *Context) noModelText(c *ui.Context) string {
 func (ctx *Context) EmptyModelHint(c *ui.Context) TrayNotice {
 	hint := TrayNotice{Text: ctx.noModelText(c), Warning: true, ModelHint: true}
 	if ctx.SelectModel != nil {
-		hint.ActionLabel, hint.OnAction = i18n.T(c, "composer_manage_models"), ctx.SelectModel
+		hint.ActionLabel, hint.OnAction = i18n.T(c, "composer_manage_models"), ctx.modelSettingsAction()
 	}
 	if hooks := ctx.ModelPickerHooks; hooks != nil && hooks.OnEmptyClick != nil {
 		if ctx.SelectModel == nil {
 			hint.ActionLabel = i18n.T(c, "composer_no_model")
 		}
 		hint.OnAction = func() {
-			if !hooks.OnEmptyClick(c) && ctx.SelectModel != nil {
+			if h := ctx.ModelPickerHooks; h != nil && h.OnEmptyClick != nil && h.OnEmptyClick(c) {
+				return
+			}
+			if ctx.SelectModel != nil {
 				ctx.SelectModel()
 			}
 		}
@@ -428,14 +488,16 @@ func (s *State) mountModelChip(c *ui.Context, ctx *Context, actions Actions) {
 		team                                           *Team
 		role                                           *Role
 		hooks                                          *kit.ModelPickerHooks
-		toolbar, notice                                uint64
+		hint                                           modelHintState
 	}
 	key := ui.NewMemoFunc(func() trigger {
-		toolbar, notice := s.observe(ToolbarPart), s.observe(NoticePart)
+		s.observe(ToolbarPart)
+		s.observe(NoticePart)
 		s.observe(RunPart)
 		k := trigger{open: s.picker, narrow: s.width > 0 && s.width < compactWidth, readonly: ctx.Readonly, discussion: ctx.DiscussionOnly, fixed: ctx.FixedRecipient, hooks: ctx.ModelPickerHooks}
 		if len(ctx.Models) == 0 || ctx.inlineModelHint() {
-			k.toolbar, k.notice = toolbar, notice
+			k.hint = ctx.modelHintState()
+			k.hint.team = !k.hint.empty && ctx.FixedRecipient == (FixedRecipient{}) && s.team(ctx) != nil
 			return k
 		}
 		if !s.picker {
@@ -529,7 +591,7 @@ func (s *State) modelChip(c *ui.Context, ctx *Context, actions Actions) {
 	if len(ctx.Models) == 0 || ctx.inlineModelHint() {
 		var hint TrayNotice
 		if ctx.inlineModelHint() {
-			hint = *ctx.Notice
+			hint = ctx.currentModelHint()
 		} else {
 			hint = ctx.EmptyModelHint(c)
 			if hint.OnAction == nil {
@@ -1453,7 +1515,7 @@ func (s *modelPanel) modelPicker(c *ui.Context, ctx *Context, models []Model, ch
 		Hooks:         ctx.ModelPickerHooks,
 		Placement:     "composer",
 		Close:         s.close,
-		OpenSettings:  ctx.SelectModel,
+		OpenSettings:  ctx.modelSettingsAction(),
 		OnBack: func() {
 			defer s.changed.Notify()
 			s.layer, s.switchingExecution = layerMain, false

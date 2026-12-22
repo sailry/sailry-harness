@@ -1081,12 +1081,7 @@ func (s *State) toolbar(c *ui.Context, ctx *Context, actions Actions, submit fun
 							}
 						})
 					} else if slot.hidden {
-						ui.Dynamic(func() {
-							observe()
-							if ctx.inlineModelHint() {
-								s.modelHintButton(c, ctx, *ctx.Notice, s.width > 0 && s.width < compactWidth)
-							}
-						})
+						s.mountHiddenModelHint(c, ctx)
 					} else if !l.profile {
 						s.mountModelChip(c, ctx, actions)
 					}
