@@ -61,9 +61,14 @@ func runtimeTestResource(app *shell.App, render func()) {
 	ui.Dynamic(func() { app.Observe(); render() })
 }
 
-// A dock fixture has no main conversation pane. Mount only the requested
-// surface and keep the controller's worker handoff alive until it closes.
+// Draw only the dock. Another test window may still own the main conversation
+// on this runtime, so reconcile all mounts before retiring subscriptions just
+// as Runtime.afterFrame does.
 func runtimeTestDock(r *Runtime, render func(*ui.Context)) func(*ui.Context) {
+	finish := func() {
+		r.collectMountedSessions()
+		r.finishFrame()
+	}
 	return func(c *ui.Context) {
 		ui.OnCleanup(r.delivery.bind(c.Post, func(feeds map[string]struct{}) {
 			r.drain(c)
@@ -73,7 +78,7 @@ func runtimeTestDock(r *Runtime, render func(*ui.Context)) func(*ui.Context) {
 			for id := range feeds {
 				r.App.NotifySession(id)
 			}
-			r.finishFrame()
+			finish()
 		}))
 		ready := ui.NewSignal(false)
 		c.Post(func() {
@@ -82,7 +87,7 @@ func runtimeTestDock(r *Runtime, render func(*ui.Context)) func(*ui.Context) {
 		})
 		ui.Show(ready.Get, func() {
 			windowColumn(c, func() { render(c) })
-			r.finishFrame()
+			finish()
 		})
 	}
 }

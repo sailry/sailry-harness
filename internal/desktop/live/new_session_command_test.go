@@ -698,6 +698,13 @@ func TestMountedBotFirstModelFromDraft(t *testing.T) {
 		CanSend:          func() bool { return false },
 	}}
 	defer mounted.close()
+	// The shell still owns the visible conversation while the Bot dock
+	// delivers its draft. Releasing its command watch on each delivery
+	// would wake the shell, subscribe again and feed the same cycle.
+	existing := snapshot.Sessions[0].ID
+	if _, ok := r.commands.releases[existing]; !ok {
+		t.Fatal("missing initial command watch")
+	}
 	w := mountRuntimeTest(t, runtimeTestDock(r, mounted.render), 1080, 780, 1, "en", ui.TesterOptions{})
 	w.Frame()
 	w.Frame()
@@ -717,6 +724,14 @@ func TestMountedBotFirstModelFromDraft(t *testing.T) {
 	click(t, w, runtimeTestOption, provider.DefaultModel)
 	r.workers.Wait()
 	w.Frame()
+	if _, ok := r.commands.releases[existing]; !ok {
+		t.Error("Bot dock released the shell's command watch")
+	}
+	for _, rec := range w.Remakes() {
+		if rec.Remade() && rec.Runs > 12 {
+			t.Fatalf("%s ran %d times in frame %d, rebuilding %d nodes", rec.At, rec.Runs, rec.Frame, rec.Made)
+		}
+	}
 	comp := r.App.Composer(mounted.draft.ID)
 	if choice := comp.MemberModels[botID.String()]; choice == nil || choice.Model != modelKey(provider.ID, provider.DefaultModel) || comp.Draft != draft {
 		t.Fatalf("unexpected choice %v or draft %q", choice, comp.Draft)
