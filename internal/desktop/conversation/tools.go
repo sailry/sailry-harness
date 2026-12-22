@@ -64,11 +64,11 @@ func toolGlyph(c *ui.Context, icon ui.Element, size, glyph float32, wrap bool) {
 
 // summary builds a row's content: status icon, label, input detail and caret.
 // A running row, or one awaiting the model, shimmers its label and detail
-// with one band across the row, sw's; the icon has none.
-func summary(c *ui.Context, call Call, hovered, caret, open bool, sw *kit.Sweep) {
+// with one band across the row; the icon has none.
+func (h *toolHeading) summary(c *ui.Context, call Call) {
 	p := theme.Of(c)
 	size := textSize(c)
-	color := rowColor(p, call, hovered)
+	color := h.ink(rowColor(p, call, false), rowColor(p, call, true))
 	quiet := !call.Failed && !call.Pending && !flagged(call)
 
 	icon := icons.ByName(call.Icon)
@@ -96,10 +96,10 @@ func summary(c *ui.Context, call Call, hovered, caret, open bool, sw *kit.Sweep)
 	case label != "" && (shimmer || !call.wrap):
 		// Laid out as the sweep draws it (kit.Sweep.Text), running or not,
 		// so the label stays where it is when the row settles.
-		span := ui.Span{Text: label, Style: style.Of(style.FontSize(size), style.TextColor(color))}
-		t := levelSpan(c, ui.Spans([]ui.Span{span}).Style(style.SingleLine(true), style.Shrink(0)), span, size, call.wrap)
+		span := ui.Span{Text: label, Style: style.Of(style.FontSize(size))}
+		t := levelSpan(c, ui.Spans([]ui.Span{span}).Style(style.TextColor(color), style.SingleLine(true), style.Shrink(0)), span, size, call.wrap)
 		if shimmer {
-			sw.Text(c, t, span)
+			h.sweep.TextBound(c, t, span, color)
 		}
 	case call.wrap:
 		level(c, ui.Text(label).Style(style.FontSize(size), style.Grow(1), style.Shrink(1), style.MinWidth(0), style.TextColor(color)), size, true, label)
@@ -115,7 +115,7 @@ func summary(c *ui.Context, call Call, hovered, caret, open bool, sw *kit.Sweep)
 		detail = protocol.SkillDisplayName(detail)
 	}
 	if detail != "" {
-		span := ui.Span{Text: detail, Style: style.Of(style.FontSize(size), style.TextColor(color))}
+		span := ui.Span{Text: detail, Style: style.Of(style.FontSize(size))}
 		if code {
 			span.Style = style.Of(span.Style, style.Font("monospace"))
 		}
@@ -128,7 +128,7 @@ func summary(c *ui.Context, call Call, hovered, caret, open bool, sw *kit.Sweep)
 		if fade {
 			dc = "detail-" + detail
 		}
-		d := ui.Spans([]ui.Span{span}).Key(dc).Style(style.SingleLine(true), style.Grow(1), style.Shrink(1), style.MinWidth(0))
+		d := ui.Spans([]ui.Span{span}).Key(dc).Style(style.TextColor(color), style.SingleLine(true), style.Grow(1), style.Shrink(1), style.MinWidth(0))
 		if fade {
 			d.Style(detailEnter)
 		} else {
@@ -139,7 +139,7 @@ func summary(c *ui.Context, call Call, hovered, caret, open bool, sw *kit.Sweep)
 			d.Style(style.MaxWidth(detailMax))
 		}
 		if shimmer {
-			sw.Text(c, d, span)
+			h.sweep.TextBound(c, d, span, color)
 		}
 	}
 	if call.count <= 1 && !call.Running && !call.AwaitingModel {
@@ -148,12 +148,8 @@ func summary(c *ui.Context, call Call, hovered, caret, open bool, sw *kit.Sweep)
 	if call.Failed {
 		failedMark(c, size)
 	}
-	if caret {
-		chevron := icons.ChevronRight
-		if open {
-			chevron = icons.ChevronDown
-		}
-		ch := ui.Icon(chevron).Style(style.FontSize(caretSize(size)), style.Shrink(0), style.TextColor(color))
+	if h.open != nil {
+		ch := ui.Icon(h.chevron).Style(style.FontSize(caretSize(size)), style.Shrink(0), style.TextColor(color))
 		toolGlyph(c, ch, size, caretSize(size), call.wrap)
 	}
 }
@@ -169,15 +165,38 @@ func rowSize(e ui.Element, size float32, wrap bool) ui.Element {
 	return e.Style(style.Height(rowHeight(size)))
 }
 
-// Only a summary's glyphs and label depend on hover. Its button, focus,
-// disclosure rail and pending result stay mounted while the pointer moves.
-func toolHead(row ui.Element, open func() bool, head func(bool, bool, *kit.Sweep)) {
+// Hover, keyboard focus and disclosure state affect paint only. Rebuilding
+// the label here would replay the glyph cross-fade and detail entrance.
+type toolHeading struct {
+	active func() bool
+	open   func() bool
+	sweep  kit.Sweep
+}
+
+func (h *toolHeading) ink(rest, active style.Color) func() style.Color {
+	return func() style.Color {
+		if rest != active && h.active() {
+			return active
+		}
+		return rest
+	}
+}
+
+func (h *toolHeading) chevron() *ui.SVG {
+	if h.open() {
+		return icons.ChevronDown
+	}
+	return icons.ChevronRight
+}
+
+func toolHead(row ui.Element, open func() bool, head func(*toolHeading)) {
 	hover := ui.NewSignal(false)
+	active := ui.NewMemo(func() bool { return hover.Get() || row.FocusVisible() })
 	row.OnHover(hover.Set).Children(func() {
 		ui.Dynamic(func() {
-			sw := &kit.Sweep{}
-			head(hover.Get() || row.FocusVisible(), open != nil && open(), sw)
-			sw.Frame(row)
+			h := &toolHeading{active: active.Get, open: open}
+			head(h)
+			h.sweep.Frame(row)
 		})
 	})
 }
@@ -192,7 +211,7 @@ func boundPlain(c *ui.Context, key any, wrap bool, read func() Call) {
 	if !wrap {
 		row.Style(style.AlignSelf(style.Start))
 	}
-	toolHead(row, nil, func(hovered, open bool, sw *kit.Sweep) { summary(c, read(), hovered, false, false, sw) })
+	toolHead(row, nil, func(h *toolHeading) { h.summary(c, read()) })
 }
 
 // pathRow is a file a call touched, as a plain row: it opens the file as a
@@ -205,7 +224,7 @@ func (s *State) pathRow(c *ui.Context, path string) {
 	}
 	session := s.renderSession
 	row := rowSize(ui.ButtonBase().Key(path).Label(path), textSize(c), false).Style(style.Gap(8), style.AlignSelf(style.Start), style.MaxWidth(style.Fill), style.Justify(style.Start), style.Cursor(style.CursorPointer))
-	toolHead(row, nil, func(hovered, open bool, sw *kit.Sweep) { summary(c, call, hovered, false, false, sw) })
+	toolHead(row, nil, func(h *toolHeading) { h.summary(c, call) })
 	row.OnClick(func() { s.follow(c, session, pathLink(path)) })
 }
 
@@ -255,7 +274,7 @@ func (s *State) disclosureState(key string) (*ui.Signal[bool], func()) {
 }
 
 // wrapping is a disclosure whose row may wrap its label (rowSize).
-func (s *State) wrapping(c *ui.Context, key string, wrap bool, head func(hovered, open bool, sw *kit.Sweep), top, bottom float32, body func(ui.Element)) {
+func (s *State) wrapping(c *ui.Context, key string, wrap bool, head func(*toolHeading), top, bottom float32, body func(ui.Element)) {
 	open, toggle := s.disclosureState(key)
 	scope := s.contentScope()
 	size := textSize(c)
@@ -300,8 +319,8 @@ func (s *State) detailedTools(c *ui.Context, calls []Call) {
 			return
 		}
 		head := conciseSummary(c, run)
-		s.wrapping(c, "tool-run-"+run[0].ID, false, func(hovered, open bool, sw *kit.Sweep) {
-			summary(c, head, hovered, true, open, sw)
+		s.wrapping(c, "tool-run-"+run[0].ID, false, func(h *toolHeading) {
+			h.summary(c, head)
 		}, 8, 8, func(rail ui.Element) {
 			s.toolRunBody(c, rail, func() []Call { return run })
 		})
@@ -505,7 +524,7 @@ func (s *State) rows(c *ui.Context, rail ui.Element, read func() [][]*Call) {
 func (s *State) revealRow(c *ui.Context, key, icon, label string, click func()) {
 	call := Call{Label: label, Icon: icon}
 	row := rowSize(ui.ButtonBase().Key(key).Label(label), textSize(c), false).Style(style.Gap(8), style.AlignSelf(style.Start), style.MaxWidth(style.Fill), style.Justify(style.Start), style.Cursor(style.CursorPointer))
-	toolHead(row, nil, func(hovered, open bool, sw *kit.Sweep) { summary(c, call, hovered, false, false, sw) })
+	toolHead(row, nil, func(h *toolHeading) { h.summary(c, call) })
 	row.OnClick(click)
 }
 
@@ -586,8 +605,8 @@ func (s *State) row(c *ui.Context, call Call) {
 		plain(c, "tools-"+call.ID, call)
 		return
 	}
-	s.wrapping(c, "tools-"+call.ID, false, func(hovered, open bool, sw *kit.Sweep) {
-		summary(c, call, hovered, true, open, sw)
+	s.wrapping(c, "tools-"+call.ID, false, func(h *toolHeading) {
+		h.summary(c, call)
 	}, 4, 8, func(rail ui.Element) {
 		scope := s.contentScope()
 		if call.Load == nil && call.BackgroundDetail == nil {
@@ -1013,7 +1032,7 @@ func (s *State) question(c *ui.Context, q *Question) {
 		plain(c, "question-"+q.CallID, head)
 		return
 	}
-	s.wrapping(c, "question-"+q.CallID, true, func(hovered, open bool, sw *kit.Sweep) { summary(c, head, hovered, true, open, sw) }, 4, 8, func(ui.Element) {
+	s.wrapping(c, "question-"+q.CallID, true, func(h *toolHeading) { h.summary(c, head) }, 4, 8, func(ui.Element) {
 		box := ui.ScrollView().Style(style.MaxHeight(outputMax(size)), style.Gap(4))
 		box.Children(func() {
 			for _, a := range q.Answers {
@@ -1072,18 +1091,18 @@ func (s *State) children(c *ui.Context, kids []Child, actions Actions) {
 	if len(states) > 0 {
 		label += ", " + strings.Join(states, ", ")
 	}
-	s.disclosure(c, "children-"+cmp.Or(kids[0].Turn, kids[0].ID), func(hovered, open bool, sw *kit.Sweep) {
-		color := activityInk(p, hovered)
+	s.disclosure(c, "children-"+cmp.Or(kids[0].Turn, kids[0].ID), func(h *toolHeading) {
+		color := h.ink(activityInk(p, false), activityInk(p, true))
 		childStack(c, kids, size, cache)
 		// Laid out as the sweep draws it, running or not (summary).
-		span := ui.Span{Text: label, Style: style.Of(style.FontSize(size), style.TextColor(color))}
-		text := ui.Spans([]ui.Span{span}).Style(style.SingleLine(true), style.Grow(1), style.Shrink(1), style.MinWidth(0))
+		span := ui.Span{Text: label, Style: style.Of(style.FontSize(size))}
+		text := ui.Spans([]ui.Span{span}).Style(style.TextColor(color), style.SingleLine(true), style.Grow(1), style.Shrink(1), style.MinWidth(0))
 		t := levelSpan(c, text, span, size, false)
 		kit.Tooltip(c, t, label)
 		if active {
-			sw.Text(c, t, span)
+			h.sweep.TextBound(c, t, span, color)
 		}
-		ui.Icon(map[bool]*ui.SVG{true: icons.ChevronDown, false: icons.ChevronRight}[open]).Style(style.FontSize(caretSize(size)), style.TextColor(color), style.Shrink(0))
+		ui.Icon(h.chevron).Style(style.FontSize(caretSize(size)), style.TextColor(color), style.Shrink(0))
 	}, 8, 0, func() {
 		ui.Column().Style(style.Gap(8)).Children(func() {
 			for _, k := range kids {

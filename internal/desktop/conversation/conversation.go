@@ -1736,7 +1736,7 @@ func (s *State) drawBlock(c *ui.Context, turn string, item blockItem, continuing
 				return
 			}
 			head := Call{Label: i18n.T(c, "turn_reasoning"), Icon: "bot", Running: continuing && last && phase == Thinking}
-			s.disclosure(c, "reasoning-"+key, func(hovered, open bool, sw *kit.Sweep) { summary(c, head, hovered, true, open, sw) }, 4, 8, func() {
+			s.disclosure(c, "reasoning-"+key, func(h *toolHeading) { h.summary(c, head) }, 4, 8, func() {
 				scrollBox := ui.ScrollView().Key("reasoning-scroll").Style(st.MaxHeight(160))
 				scroll := ui.NewScrollState()
 				scrollBox.TrackScroll(scroll)

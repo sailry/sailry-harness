@@ -6,7 +6,6 @@ import (
 
 	st "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
-	"github.com/sailry/sailry-harness/internal/desktop/kit"
 )
 
 // The tool summary at the end of a live reply grows independently of the
@@ -178,9 +177,9 @@ func (s *State) boundTools(c *ui.Context, read func() []Call, shimmer bool) {
 				ui.Dynamic(func() {
 					scope(func() {
 						if grouped.Get() {
-							s.wrapping(c, "tool-run-"+k.first, false, func(hovered, open bool, sw *kit.Sweep) {
+							s.wrapping(c, "tool-run-"+k.first, false, func(h *toolHeading) {
 								if run := calls(); len(run) > 1 {
-									summary(c, conciseSummary(c, run), hovered, true, open, sw)
+									h.summary(c, conciseSummary(c, run))
 								}
 							}, 8, 8, func(rail ui.Element) {
 								s.toolRunBody(c, rail, calls)

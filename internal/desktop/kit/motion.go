@@ -168,6 +168,13 @@ func (s *Sweep) Frame(row ui.Element) {
 // the theme's font and size as its base style, so the text and band use
 // the same baseline. Without a Frame, the band crosses e alone.
 func (s *Sweep) Text(c *ui.Context, e ui.Element, span ui.Span) ui.Element {
+	ink := style.Resolve(span.Style).TextColor()
+	return s.TextBound(c, e, span, func() style.Color { return ink })
+}
+
+// TextBound keeps the same glyphs and band while their base ink changes.
+// The element binds the same color to the underlying single-line text.
+func (s *Sweep) TextBound(c *ui.Context, e ui.Element, span ui.Span, ink func() style.Color) ui.Element {
 	if span.Text == "" {
 		return e
 	}
@@ -178,11 +185,10 @@ func (s *Sweep) Text(c *ui.Context, e ui.Element, span ui.Span) ui.Element {
 	var font style.Attr
 	var rtl bool
 	var fps float32
-	ink := style.Resolve(span.Style).TextColor()
 	ui.Effect(func() {
 		fps = ActivityFrameRate(c)
 		p := theme.Of(c)
-		color := c.Theme().Resolve(ink)
+		color := c.Theme().Resolve(ink())
 		peak, hi := float32(0.75), p.Background.MixOklab(color, 0.2)
 		if p.Dark {
 			peak, hi = 0.6, p.Foreground.MixOklab(color, 0.2)

@@ -104,7 +104,7 @@ func levelSpan(c *ui.Context, e ui.Element, span ui.Span, size float32, wrap boo
 // motion_id).
 // head builds the row's content; texts it gives the row's sweep shimmer
 // as one band across the row.
-func (s *State) disclosure(c *ui.Context, key string, head func(hovered, open bool, sw *kit.Sweep), top, bottom float32, body func()) {
+func (s *State) disclosure(c *ui.Context, key string, head func(*toolHeading), top, bottom float32, body func()) {
 	s.wrapping(c, key, false, head, top, bottom, func(ui.Element) { body() })
 }
 
@@ -128,9 +128,9 @@ func (s *State) tools(c *ui.Context, calls []Call, shimmer bool) {
 // kindGroup is a tool's row of several calls: its latest call counting the
 // others (toolKindHead), opening to every call's own row.
 func (s *State) kindGroup(c *ui.Context, key string, read func() []*Call) {
-	s.wrapping(c, key, false, func(hovered, open bool, sw *kit.Sweep) {
+	s.wrapping(c, key, false, func(h *toolHeading) {
 		if run := read(); len(run) > 1 {
-			summary(c, toolKindHead(run), hovered, true, open, sw)
+			h.summary(c, toolKindHead(run))
 		}
 	}, 8, 8, func(rail ui.Element) { s.rows(c, rail, func() [][]*Call { return individualCalls(read()) }) })
 }

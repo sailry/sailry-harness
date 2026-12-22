@@ -32,7 +32,7 @@ func failedMark(c *ui.Context, size float32) {
 }
 
 // countMark follows a tool's row that stands for n calls of it.
-func countMark(c *ui.Context, size float32, n int, color st.Color) {
+func countMark(c *ui.Context, size float32, n int, color func() st.Color) {
 	// A count ticks in place, as a counter does.
 	ui.Text(fmt.Sprintf("×%d", n)).Key("count").Style(st.FontSize(size), st.SingleLine(true), st.Shrink(0), st.TextColor(color)).Style(rowGlide)
 }
@@ -269,7 +269,7 @@ func conciseSummary(c *ui.Context, run []Call) Call {
 
 // metaMark follows a settled row's detail with what its output held: the
 // results a search found, or the lines it read.
-func metaMark(c *ui.Context, call Call, size float32, color st.Color) {
+func metaMark(c *ui.Context, call Call, size float32, color func() st.Color) {
 	var text string
 	switch {
 	case call.Hits > 0:

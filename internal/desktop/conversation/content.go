@@ -295,7 +295,7 @@ func (s *State) grounding(c *ui.Context, key string, b Block) {
 	head := Call{Label: i18n.T(c, "chat_search_result"), Icon: "globe"}
 	t := rowSize(ui.ButtonBase().Key("search-"+key), textSize(c), false).Style(style.Gap(8), style.AlignSelf(style.Start), style.MaxWidth(style.Fill), style.Justify(style.Start), style.Cursor(style.CursorPointer))
 	session := s.renderSession
-	toolHead(t, nil, func(hovered, open bool, sw *kit.Sweep) { summary(c, head, hovered, false, false, sw) })
+	toolHead(t, nil, func(h *toolHeading) { h.summary(c, head) })
 	t.OnClick(func() {
 		result := b
 		s.result, s.resultOf = &result, session
@@ -411,7 +411,7 @@ func (s *State) retry(c *ui.Context, key string, hasDetail bool, read func() ret
 		return
 	}
 	p := theme.Of(c)
-	s.disclosure(c, "retry-"+key, func(hovered, open bool, sw *kit.Sweep) { summary(c, read().head(c), hovered, true, open, sw) }, 4, 8, func() {
+	s.disclosure(c, "retry-"+key, func(h *toolHeading) { h.summary(c, read().head(c)) }, 4, 8, func() {
 		box := ui.ScrollView().Style(style.MaxHeight(160))
 		box.Children(func() {
 			ui.Text(func() string { return read().Detail }).Selectable().Style(style.FontSize(textSize(c)), style.TextColor(p.MutedForeground))
