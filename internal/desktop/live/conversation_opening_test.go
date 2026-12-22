@@ -43,7 +43,7 @@ func (s *slowOpeningTransport) Subscribe(ctx context.Context, topic protocol.Top
 func TestOpeningTranscriptBeforeLiveSubscription(t *testing.T) {
 	for _, scenario := range []string{"handoff", "immediate", "late", "denied", "wrong-session", "empty", "closed"} {
 		t.Run(scenario, func(t *testing.T) {
-			synctest.Test(t, func(t *testing.T) {
+			synctestWithRaster(t, func(t *testing.T) {
 				id := protocol.SessionID{1}
 				node := protocol.DefaultSnapshot()
 				node.Node = protocol.NodeID{3}
@@ -188,7 +188,7 @@ func TestOpeningTranscriptBeforeLiveSubscription(t *testing.T) {
 func TestOpeningPreviewStopWaitsForLiveTurn(t *testing.T) {
 	for _, scenario := range []string{"same-turn-escape", "new-turn-click"} {
 		t.Run(scenario, func(t *testing.T) {
-			synctest.Test(t, func(t *testing.T) {
+			synctestWithRaster(t, func(t *testing.T) {
 				id := protocol.SessionID{1}
 				node := protocol.DefaultSnapshot()
 				node.Node = protocol.NodeID{3}
