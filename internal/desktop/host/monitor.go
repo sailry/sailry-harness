@@ -25,9 +25,20 @@ func (s *State) sampleReader(h *Host) func() *Metrics {
 	}
 }
 
-func (s *State) hasSample(h *Host) bool {
-	s.changes.Get()
-	return h.Metrics != nil && (!h.Live || h.MetricsError == "")
+// Keep the sample's subtree when only its measurements change. A failed
+// preview may still show its previous sample, unlike a failed live host.
+type sampleStatus struct {
+	ready, failed bool
+}
+
+func (s *State) sampleStatus(h *Host) func() sampleStatus {
+	return ui.NewMemo(func() sampleStatus {
+		s.changes.Get()
+		if h.Metrics != nil && (!h.Live || h.MetricsError == "") {
+			return sampleStatus{ready: true}
+		}
+		return sampleStatus{failed: h.MetricsError != ""}
+	}).Get
 }
 
 // monitor is the host's live load, as the reference's Monitor
@@ -51,11 +62,25 @@ func monitor(c *ui.Context, s *State, h *Host, act Actions) {
 		if !h.plain(c) {
 			ui.Text(i18n.T(c, "metrics_preview")).Key("preview").Style(style.FontSize(kit.RowFont), style.TextColor(p.MutedForeground))
 		}
-		ui.Show(func() bool { return s.hasSample(h) }, func() {
+		status := s.sampleStatus(h)
+		ui.Dynamic(func() {
+			if v := status(); !v.ready {
+				if !v.failed {
+					pending(c, h)
+				} else if h.Live {
+					kit.Alert(c, "sampling", kit.Caution, i18n.T(c, "host_sampling_failed"), nil)
+				}
+				return
+			}
 			t := tonesOf(p)
 			count := ui.NewMemo(func() int { return len(sample().Cores) })
 			ui.Dynamic(func() { cpuCard(c, sample, count.Get(), t, wide) })
-			ui.Show(func() bool { return len(sample().GPUs) > 0 }, func() { gpuCard(c, s, h, sample, t, wide) })
+			gpu := ui.NewMemo(func() bool { return len(sample().GPUs) > 0 })
+			ui.Dynamic(func() {
+				if gpu.Get() {
+					gpuCard(c, s, h, sample, t, wide)
+				}
+			})
 			memoryCard(c, sample, t, wide)
 			trendCard(c, s, sample, t)
 			ui.Row().Key("transfers").Style(style.Wrap(true), style.Gap(sectionGap), style.Align(style.Stretch)).Children(func() {
@@ -64,15 +89,6 @@ func monitor(c *ui.Context, s *State, h *Host, act Actions) {
 			})
 			ui.Dynamic(func() { storageCard(c, s, h, sample, t) })
 			processPanel(c, s, h, sample, t, act)
-		}, func() {
-			ui.Dynamic(func() {
-				s.changes.Get()
-				if h.Live && h.MetricsError != "" {
-					kit.Alert(c, "sampling", kit.Caution, i18n.T(c, "host_sampling_failed"), nil)
-				} else if h.MetricsError == "" {
-					pending(c, h)
-				}
-			})
 		})
 	})
 }
@@ -152,7 +168,7 @@ func figure[V ui.StringValue](c *ui.Context, value V, unit string) {
 }
 
 // legend is a series' mark, name and value on one line.
-func legend(c *ui.Context, label, value string, tone style.Color) {
+func legend(c *ui.Context, label string, value func() string, tone style.Color) {
 	p := theme.Of(c)
 	ui.Row().Key(label).Style(style.Gap(6), style.Align(style.Center)).Children(func() {
 		tick(c, tone)
@@ -163,12 +179,12 @@ func legend(c *ui.Context, label, value string, tone style.Color) {
 
 // stat is a metric of a card: its heading over its value, and a muted total
 // under it, "" for none.
-func stat(c *ui.Context, label, value, total string, tone style.Color) {
+func stat(c *ui.Context, label string, value, total func() string, tone style.Color) {
 	p := theme.Of(c)
 	ui.Column().Key(label).Style(style.Grow(1), style.Shrink(1), style.Basis(0), style.MinWidth(0), style.Gap(2)).Children(func() {
 		heading(c, label, tone)
 		ui.Text(value).Style(style.FontSize(kit.PageTitleFont), style.Font("monospace"), style.SingleLine(true))
-		if total != "" {
+		if total != nil {
 			ui.Text(total).Style(style.FontSize(kit.CaptionFont), style.Font("monospace"), style.SingleLine(true), style.TextColor(p.MutedForeground))
 		}
 	})
@@ -211,7 +227,7 @@ func cpuCard(c *ui.Context, sample func() *Metrics, count int, t tones, wide fun
 						}
 						ui.Show(hasLoad, func() {
 							ui.Row().Style(style.Gap(4)).Children(func() {
-								ui.Text(i18n.T(c, "host_load")).Style(style.FontSize(kit.CaptionFont), style.SingleLine(true), style.TextColor(p.MutedForeground))
+								ui.Text(func() string { return i18n.T(c, "host_load") }).Style(style.FontSize(kit.CaptionFont), style.SingleLine(true), style.TextColor(p.MutedForeground))
 								ui.Text(func() string { v := load.Get(); return Load(v[0]) + "  " + Load(v[1]) + "  " + Load(v[2]) }).Style(style.FontSize(kit.CaptionFont), style.Font("monospace"), style.SingleLine(true))
 							})
 						})
@@ -297,20 +313,18 @@ func gpuCard(c *ui.Context, s *State, h *Host, sample func() *Metrics, t tones, 
 		}
 		return out
 	}, slices.Equal)
+	usage := ui.NewMemoFunc(func() float64 { return selected().Usage }, func(a, b float64) bool {
+		return a == b || math.IsNaN(a) && math.IsNaN(b)
+	})
 	label := i18n.T(c, "metrics_gpu")
 	panel(c, "gpu", false, func() {
 		ui.Row().Style(style.Wrap(true), style.GapX(blockGap), style.GapY(20), style.Align(style.Center)).Children(func() {
 			ui.Row().Key("load").Style(style.Basis(summaryBasis), style.Shrink(1), style.MinWidth(0), style.Gap(16), style.Align(style.Center)).Children(func() {
 				ui.Column().Style(style.Grow(1), style.Shrink(1), style.MinWidth(0), style.Gap(2)).Children(func() {
 					heading(c, label, t.gpu)
-					ui.Dynamic(func() {
-						g := selected()
-						value, unit := dash, ""
-						if !math.IsNaN(g.Usage) {
-							value, unit = fmt.Sprintf("%.1f", g.Usage), "%"
-						}
-						figure(c, value, unit)
-					})
+					ui.Show(func() bool { return !math.IsNaN(usage.Get()) }, func() {
+						figure(c, func() string { return fmt.Sprintf("%.1f", usage.Get()) }, "%")
+					}, func() { figure(c, dash, "") })
 					ui.Dynamic(func() {
 						options := devices.Get()
 						if len(options) > 1 {
@@ -326,11 +340,11 @@ func gpuCard(c *ui.Context, s *State, h *Host, sample func() *Metrics, t tones, 
 					})
 				})
 				ui.Dynamic(func() {
-					g := selected()
-					if !math.IsNaN(g.Usage) {
+					v := usage.Get()
+					if !math.IsNaN(v) {
 						ring(c, 84, 9, t.track, label, func() {
-							ui.Text(strconv.Itoa(int(math.Round(g.Usage)))+"%").Style(style.FontSize(kit.RowFont), style.Font("monospace"), style.SingleLine(true))
-						}, arc{g.Usage / 100, t.load(g.Usage, t.gpu)})
+							ui.Text(strconv.Itoa(int(math.Round(v)))+"%").Style(style.FontSize(kit.RowFont), style.Font("monospace"), style.SingleLine(true))
+						}, arc{v / 100, t.load(v, t.gpu)})
 					}
 				})
 			})
@@ -351,40 +365,49 @@ func memoryCard(c *ui.Context, sample func() *Metrics, t tones, wide func() bool
 	panel(c, "memory", false, func() {
 		ui.Row().Style(style.Wrap(true), style.GapX(blockGap), style.GapY(20), style.Align(style.Center)).Children(func() {
 			ui.Row().Key("use").Style(style.Basis(summaryBasis), style.Shrink(1), style.MinWidth(0), style.Gap(16), style.Align(style.Center)).Children(func() {
-				ui.Dynamic(func() {
-					p := theme.Of(c)
-					m := sample()
-					ui.Column().Style(style.Grow(1), style.Shrink(1), style.MinWidth(0), style.Gap(2)).Children(func() {
-						heading(c, i18n.T(c, "metrics_memory"), t.memory)
-						if m.Memory == 0 {
-							figure(c, dash, "")
-							ui.Text(i18n.T(c, "host_metric_unavailable")).Style(style.FontSize(kit.CaptionFont), style.TextColor(p.MutedForeground))
-							return
-						}
-						value, unit := Scaled(float64(m.MemoryUsed))
-						figure(c, value, unit)
-						ui.Text(i18n.T(c, "host_memory_total", "value", Bytes(float64(m.Memory)))).Style(style.FontSize(kit.CaptionFont), style.SingleLine(true), style.TextColor(p.MutedForeground))
+				p := theme.Of(c)
+				ui.Column().Style(style.Grow(1), style.Shrink(1), style.MinWidth(0), style.Gap(2)).Children(func() {
+					heading(c, i18n.T(c, "metrics_memory"), t.memory)
+					ui.Show(func() bool { return sample().Memory != 0 }, func() {
+						unit := ui.NewMemo(func() string { _, u := Scaled(float64(sample().MemoryUsed)); return u })
+						ui.Dynamic(func() {
+							figure(c, func() string { v, _ := Scaled(float64(sample().MemoryUsed)); return v }, unit.Get())
+						})
+						ui.Text(func() string { return i18n.T(c, "host_memory_total", "value", Bytes(float64(sample().Memory))) }).Style(style.FontSize(kit.CaptionFont), style.SingleLine(true), style.TextColor(p.MutedForeground))
+					}, func() {
+						figure(c, dash, "")
+						ui.Text(func() string { return i18n.T(c, "host_metric_unavailable") }).Style(style.FontSize(kit.CaptionFont), style.TextColor(p.MutedForeground))
 					})
-					if used, ok := Usage(m.MemoryUsed, m.Memory); ok {
-						cached, _ := Usage(m.MemoryCached, m.Memory)
+				})
+				type shares struct {
+					used, cached float64
+					known        bool
+				}
+				usage := ui.NewMemo(func() shares {
+					m := sample()
+					used, known := Usage(m.MemoryUsed, m.Memory)
+					cached, _ := Usage(m.MemoryCached, m.Memory)
+					return shares{used, cached, known}
+				})
+				ui.Dynamic(func() {
+					if v := usage.Get(); v.known {
 						ring(c, 84, 9, t.track, i18n.T(c, "metrics_memory"), func() {
-							ui.Text(strconv.Itoa(int(math.Round(used)))+"%").Style(style.FontSize(kit.RowFont), style.Font("monospace"), style.SingleLine(true))
-						}, arc{used / 100, t.load(used, t.memory)}, arc{cached / 100, t.cache})
+							ui.Text(strconv.Itoa(int(math.Round(v.used)))+"%").Style(style.FontSize(kit.RowFont), style.Font("monospace"), style.SingleLine(true))
+						}, arc{v.used / 100, t.load(v.used, t.memory)}, arc{v.cached / 100, t.cache})
 					}
 				})
 			})
 			detail(c, "history", wide).Style(style.Gap(12)).Children(func() {
 				ui.Row().Key("legend").Style(style.Wrap(true), style.GapX(20), style.GapY(6)).Children(func() {
-					ui.Dynamic(func() {
+					legend(c, i18n.T(c, "host_memory_used"), func() string { return orDash(Bytes(float64(sample().MemoryUsed))) }, t.memory)
+					legend(c, i18n.T(c, "host_memory_cached"), func() string { return orDash(Bytes(float64(sample().MemoryCached))) }, t.cache)
+					legend(c, i18n.T(c, "host_memory_swap"), func() string {
 						m := sample()
-						legend(c, i18n.T(c, "host_memory_used"), orDash(Bytes(float64(m.MemoryUsed))), t.memory)
-						legend(c, i18n.T(c, "host_memory_cached"), orDash(Bytes(float64(m.MemoryCached))), t.cache)
-						swap := dash
 						if m.Swap > 0 {
-							swap = Bytes(float64(m.SwapUsed)) + " / " + Bytes(float64(m.Swap))
+							return Bytes(float64(m.SwapUsed)) + " / " + Bytes(float64(m.Swap))
 						}
-						legend(c, i18n.T(c, "host_memory_swap"), swap, t.swap)
-					})
+						return dash
+					}, t.swap)
 				})
 				areaChart(c, 56, i18n.T(c, "metrics_memory"), func() plot {
 					m := sample()
@@ -404,22 +427,23 @@ func memoryCard(c *ui.Context, sample func() *Metrics, t tones, wide func() bool
 // accelerator's between them where the sample has one.
 func trendCard(c *ui.Context, s *State, sample func() *Metrics, t tones) {
 	panel(c, "trend", false, func() {
-		ui.Dynamic(func() {
-			m := sample()
-			g, hasGPU := m.GPU(s.gpu.Get())
-			ui.Row().Key("head").Style(style.Wrap(true), style.GapX(20), style.GapY(6), style.Align(style.Center)).Children(func() {
-				title(c, i18n.T(c, "host_utilization")).Style(style.Grow(1))
-				legend(c, i18n.T(c, "metrics_cpu"), orDash(Percent(m.CPU)), t.cpu)
-				if hasGPU {
-					legend(c, i18n.T(c, "metrics_gpu"), orDash(Percent(g.Usage)), t.gpu)
+		ui.Row().Key("head").Style(style.Wrap(true), style.GapX(20), style.GapY(6), style.Align(style.Center)).Children(func() {
+			title(c, i18n.T(c, "host_utilization")).Style(style.Grow(1))
+			legend(c, i18n.T(c, "metrics_cpu"), func() string { return orDash(Percent(sample().CPU)) }, t.cpu)
+			gpu := ui.NewMemo(func() bool { return len(sample().GPUs) > 0 })
+			ui.Dynamic(func() {
+				if !gpu.Get() {
+					return
 				}
-				used, ok := Usage(m.MemoryUsed, m.Memory)
-				value := dash
-				if ok {
-					value = Percent(used)
-				}
-				legend(c, i18n.T(c, "metrics_memory"), value, t.memory)
+				legend(c, i18n.T(c, "metrics_gpu"), func() string { g, _ := sample().GPU(s.gpu.Get()); return orDash(Percent(g.Usage)) }, t.gpu)
 			})
+			legend(c, i18n.T(c, "metrics_memory"), func() string {
+				m := sample()
+				if used, ok := Usage(m.MemoryUsed, m.Memory); ok {
+					return Percent(used)
+				}
+				return dash
+			}, t.memory)
 		})
 		areaChart(c, 180, i18n.T(c, "host_utilization"), func() plot {
 			m := sample()
@@ -441,30 +465,36 @@ func trendCard(c *ui.Context, s *State, sample func() *Metrics, t tones) {
 // totals since the computer started, then both over the last minute.
 func networkCard(c *ui.Context, sample func() *Metrics, t tones) {
 	panel(c, "network", true, func() {
+		totals := ui.NewMemo(func() bool { return sample().Totals })
 		ui.Dynamic(func() {
 			p := theme.Of(c)
-			m := sample()
+			var totalDown, totalUp func() string
 			ui.Row().Key("head").Style(style.Gap(8), style.Align(style.Center)).Children(func() {
 				title(c, i18n.T(c, "metrics_network")).Style(style.Grow(1))
-				if m.Totals {
+				if totals.Get() {
 					ui.Text(i18n.T(c, "host_network_total")).Style(style.FontSize(kit.CaptionFont), style.SingleLine(true), style.TextColor(p.MutedForeground))
+					totalDown = func() string { return Bytes(float64(sample().ReceivedTotal)) }
+					totalUp = func() string { return Bytes(float64(sample().TransmittedTotal)) }
 				}
 			})
-			down, up := math.NaN(), math.NaN()
-			if m.Interval > 0 {
-				down, up = float64(m.Received)/m.Interval.Seconds(), float64(m.Transmitted)/m.Interval.Seconds()
-			}
-			var totalDown, totalUp string
-			if m.Totals {
-				totalDown, totalUp = Bytes(float64(m.ReceivedTotal)), Bytes(float64(m.TransmittedTotal))
-			}
 			ui.Row().Key("stats").Style(style.Gap(20)).Children(func() {
-				stat(c, i18n.T(c, "metrics_download"), rate(c, down), totalDown, t.download)
-				stat(c, i18n.T(c, "metrics_upload"), rate(c, up), totalUp, t.upload)
+				stat(c, i18n.T(c, "metrics_download"), func() string { return networkRate(c, sample(), true) }, totalDown, t.download)
+				stat(c, i18n.T(c, "metrics_upload"), func() string { return networkRate(c, sample(), false) }, totalUp, t.upload)
 			})
 		})
 		areaChart(c, 96, i18n.T(c, "metrics_network"), func() plot { return networkPlot(c, sample(), t, true) })
 	})
+}
+
+func networkRate(c *ui.Context, m *Metrics, download bool) string {
+	if m.Interval <= 0 {
+		return dash
+	}
+	n := m.Transmitted
+	if download {
+		n = m.Received
+	}
+	return rate(c, float64(n)/m.Interval.Seconds())
 }
 
 func networkPlot(c *ui.Context, m *Metrics, t tones, axes bool) plot {
@@ -485,27 +515,33 @@ func networkPlot(c *ui.Context, m *Metrics, t tones, axes bool) plot {
 // volume.
 func diskCard(c *ui.Context, s *State, h *Host, sample func() *Metrics, t tones) {
 	panel(c, "disk", true, func() {
+		type selection struct {
+			mount string
+			ok    bool
+		}
+		volume := func() Disk { d, _ := sample().Volume(s.disk.Get()); return d }
+		current := ui.NewMemo(func() selection { d, ok := sample().Volume(s.disk.Get()); return selection{d.Mount, ok} })
 		ui.Dynamic(func() {
 			p := theme.Of(c)
-			m := sample()
-			d, ok := m.Volume(s.disk.Get())
+			d := current.Get()
 			ui.Row().Key("head").Style(style.Gap(8), style.Align(style.Center)).Children(func() {
 				title(c, i18n.T(c, "metrics_disks")).Style(style.Grow(1))
-				if ok {
-					kit.Tag(c, d.Mount)
+				if d.ok {
+					kit.Tag(c, d.mount)
 				}
 			})
-			if !ok {
-				ui.Text(i18n.T(c, "metrics_no_disks")).Style(style.FontSize(kit.CaptionFont), style.TextColor(p.MutedForeground))
+			if !d.ok {
+				ui.Text(func() string { return i18n.T(c, "metrics_no_disks") }).Style(style.FontSize(kit.CaptionFont), style.TextColor(p.MutedForeground))
 				return
 			}
 			ui.Row().Key("stats").Style(style.Gap(20)).Children(func() {
-				stat(c, i18n.T(c, "host_disk_write"), transfer(c, h, d.Written), "", t.write)
-				stat(c, i18n.T(c, "host_disk_read"), transfer(c, h, d.ReadBytes), "", t.read)
+				stat(c, i18n.T(c, "host_disk_write"), func() string { return transfer(c, h, volume().Written) }, nil, t.write)
+				stat(c, i18n.T(c, "host_disk_read"), func() string { return transfer(c, h, volume().ReadBytes) }, nil, t.read)
 			})
 		})
+		label := i18n.T(c, "metrics_disks")
 		ui.Show(func() bool { return len(sample().Disks) > 0 }, func() {
-			areaChart(c, 96, i18n.T(c, "metrics_disks"), func() plot {
+			areaChart(c, 96, label, func() plot {
 				m := sample()
 				d, _ := m.Volume(s.disk.Get())
 				var read, written []float64
@@ -549,7 +585,7 @@ func storageCard(c *ui.Context, s *State, h *Host, sample func() *Metrics, t ton
 			ui.Text(func() string { return i18n.T(c, "host_partition_count", "count", len(volumes.Get())) }).Style(style.FontSize(kit.CaptionFont), style.SingleLine(true), style.TextColor(p.MutedForeground))
 		})
 		ui.Show(func() bool { return len(volumes.Get()) == 0 }, func() {
-			ui.Text(i18n.T(c, "metrics_no_disks")).Style(style.FontSize(kit.CaptionFont), style.TextColor(p.MutedForeground))
+			ui.Text(func() string { return i18n.T(c, "metrics_no_disks") }).Style(style.FontSize(kit.CaptionFont), style.TextColor(p.MutedForeground))
 		}, func() {
 			ui.Row().Key("volumes").Style(style.Wrap(true), style.Gap(8), style.Align(style.Stretch)).Children(func() {
 				ui.For(volumes.Get, func(v volume) string { return v.mount }, func(v volume) {

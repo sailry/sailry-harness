@@ -35,6 +35,7 @@ func processPanel(c *ui.Context, s *State, h *Host, sample func() *Metrics, t to
 		order := s.sort.Get()
 		return SortProcesses(named, s.query.Get(), order.Column, order.Descending)
 	}, nil)
+	label := i18n.T(c, "metrics_processes")
 	panel(c, "processes", false, func() {
 		// Kit's count is a value, not a binding. Keep its search control outside
 		// the changing heading so a process starting cannot interrupt typing.
@@ -47,31 +48,33 @@ func processPanel(c *ui.Context, s *State, h *Host, sample func() *Metrics, t to
 					}
 					return len(m.Processes)
 				}, func(total int) {
-					kit.Toolbar(c, i18n.T(c, "metrics_processes"), total, nil, "", nil)
+					kit.Toolbar(c, label, total, nil, "", nil)
 				})
 			})
 			search := i18n.T(c, "host_process_search")
 			ui.SearchField(s.query).Placeholder(search).Element.Key("search").Label(search).Style(style.Width(220))
 		})
 		ui.Show(func() bool { m := sample(); return m.ProcessCount > len(m.Processes) && len(m.Processes) > 0 }, func() {
-			ui.Text(i18n.T(c, "host_process_limited")).Key("limited").Style(style.FontSize(kit.CaptionFont), style.TextColor(func() style.Color { return theme.Of(c).MutedForeground }))
+			ui.Text(func() string { return i18n.T(c, "host_process_limited") }).Key("limited").Style(style.FontSize(kit.CaptionFont), style.TextColor(func() style.Color { return theme.Of(c).MutedForeground }))
 		})
+		columns := []ui.TableColumn{
+			{Title: i18n.T(c, "host_process_name"), ID: "name", MinWidth: 160, Sortable: true},
+			{Title: i18n.T(c, "metrics_cpu"), ID: "cpu", Width: 200, Align: style.End, Sortable: true},
+			{Title: i18n.T(c, "metrics_memory"), ID: "memory", Width: 120, Align: style.End, Sortable: true},
+			{Title: i18n.T(c, "host_pid"), ID: "pid", Width: 72, Align: style.End, Sortable: true},
+		}
+
 		ui.Show(func() bool { return len(rows.Get()) == 0 }, func() {
-			ui.Dynamic(func() {
-				m := sample()
-				empty := "host_process_empty"
-				if len(m.Processes) > 0 {
-					empty = "host_process_no_matches"
+			empty := ui.NewMemo(func() string {
+				if len(sample().Processes) > 0 {
+					return "host_process_no_matches"
 				}
-				kit.Result(c, kit.ResultProps{Icon: icons.Cpu, Title: i18n.T(c, empty), Card: true})
+				return "host_process_empty"
+			})
+			ui.Dynamic(func() {
+				kit.Result(c, kit.ResultProps{Icon: icons.Cpu, Title: i18n.T(c, empty.Get()), Card: true})
 			})
 		}, func() {
-			columns := []ui.TableColumn{
-				{Title: i18n.T(c, "host_process_name"), ID: "name", MinWidth: 160, Sortable: true},
-				{Title: i18n.T(c, "metrics_cpu"), ID: "cpu", Width: 200, Align: style.End, Sortable: true},
-				{Title: i18n.T(c, "metrics_memory"), ID: "memory", Width: 120, Align: style.End, Sortable: true},
-				{Title: i18n.T(c, "host_pid"), ID: "pid", Width: 72, Align: style.End, Sortable: true},
-			}
 			height := func() float32 { return min(processHeight, kit.TableHeight(c, len(rows.Get()), processRow)) }
 			kit.TableFrame(c, ui.Column().Key("frame").Style(style.Width(style.Fill), style.Height(height))).Children(func() {
 				ui.Themed(func() *ui.Theme { return theme.Neutral(c) }).Key("neutral").Style(style.Background(style.Transparent), style.Grow(1), style.Width(style.Fill), style.MinHeight(0)).Children(func() {
@@ -81,7 +84,7 @@ func processPanel(c *ui.Context, s *State, h *Host, sample func() *Metrics, t to
 						processCell(c, t, x, col, last)
 					}).Sort(s.sort).RowHeight(processRow).KeepOffset(true).CellMenu(func(menu *ui.Menu, x Process, _ int) {
 						s.processMenu(c, menu, h, x, act)
-					}).Style(style.Size(style.Fill)).Label(i18n.T(c, "metrics_processes"))
+					}).Style(style.Size(style.Fill)).Label(label)
 				})
 			})
 		})

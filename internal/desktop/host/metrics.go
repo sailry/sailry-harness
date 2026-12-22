@@ -2,6 +2,7 @@ package host
 
 import (
 	"math"
+	"slices"
 
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -45,8 +46,12 @@ func metricsView(c *ui.Context, s *State, h *Host) {
 			ui.Text(i18n.T(c, "metrics_preview")).Style(style.FontSize(kit.RowFont), style.TextColor(p.MutedForeground))
 		}
 		ui.Text(func() string { s.changes.Get(); return h.label(c, h.Name) }).Style(style.FontSize(kit.RowFont), style.SingleLine(true))
-		ui.Show(func() bool { return !s.hasSample(h) }, func() {
-			ui.Show(func() bool { s.changes.Get(); return h.MetricsError == "" }, func() {
+		status := s.sampleStatus(h)
+		ui.Dynamic(func() {
+			if v := status(); !v.ready {
+				if v.failed {
+					return
+				}
 				loading := "metrics_loading"
 				if h.plain(c) {
 					loading = "live_metrics_loading"
@@ -56,8 +61,8 @@ func metricsView(c *ui.Context, s *State, h *Host) {
 					ui.Text(i18n.T(c, "metrics_processes")).Style(style.FontSize(kit.RowFont))
 					processSkeleton(c)
 				})
-			})
-		}, func() {
+				return
+			}
 			meter(c, "cpu", i18n.T(c, "metrics_cpu"), sample, func(m *Metrics) (string, float64, style.Color) {
 				return orDash(Percent(m.CPU)), m.CPU, t.load(m.CPU, t.cpu)
 			}, func(p Point) float64 { return p.CPU })
@@ -73,46 +78,67 @@ func metricsView(c *ui.Context, s *State, h *Host) {
 			}, func(p Point) float64 { return p.Memory })
 			ui.Column().Key("network").Style(style.Gap(8)).Children(func() {
 				ui.Text(i18n.T(c, "metrics_network")).Style(style.FontSize(kit.RowFont))
-				ui.Dynamic(func() {
-					m := sample()
-					down, up := math.NaN(), math.NaN()
-					if m.Interval > 0 {
-						down, up = float64(m.Received)/m.Interval.Seconds(), float64(m.Transmitted)/m.Interval.Seconds()
-					}
-					fact(c, i18n.T(c, "metrics_download"), rate(c, down), t.download)
-					fact(c, i18n.T(c, "metrics_upload"), rate(c, up), t.upload)
-				})
+				fact(c, i18n.T(c, "metrics_download"), func() string { return networkRate(c, sample(), true) }, t.download)
+				fact(c, i18n.T(c, "metrics_upload"), func() string { return networkRate(c, sample(), false) }, t.upload)
 				areaChart(c, 40, i18n.T(c, "metrics_network"), func() plot { return networkPlot(c, sample(), t, false) })
 			})
+			mounts := ui.NewMemoFunc(func() []string {
+				disks := sample().Disks
+				names := make([]string, len(disks))
+				for i, d := range disks {
+					names[i] = d.Mount
+				}
+				return names
+			}, slices.Equal)
 			ui.Dynamic(func() {
-				m := sample()
 				ui.Column().Key("disks").Style(style.Gap(12)).Children(func() {
 					ui.Text(i18n.T(c, "metrics_disks")).Style(style.FontSize(kit.RowFont))
-					volumes := m.Disks
-					if len(volumes) == 0 {
+					if len(mounts.Get()) == 0 {
 						kit.Result(c, kit.ResultProps{Icon: icons.HardDrive, Title: i18n.T(c, "metrics_no_disks"), Card: true})
 					}
-					for _, d := range volumes {
-						ui.Column().Key(d.Mount).Style(style.Gap(4)).Children(func() {
-							space, percent := d.Used()
-							fact(c, d.Mount, Percent(percent), style.Color{})
-							ui.ProgressBar(percent/100).Key("capacity").Style(style.Width(style.Fill), style.Height(4)).Label(d.Mount).Style(style.TextColor(t.capacity(percent)))
-							ui.Text(d.FileSystem+"  "+Bytes(float64(space))+" / "+Bytes(float64(d.Total))).
-								Style(style.FontSize(kit.RowFont), style.SingleLine(true), style.TextColor(p.MutedForeground))
+					for i, mount := range mounts.Get() {
+						disk := ui.NewMemo(func() Disk {
+							if ds := sample().Disks; i < len(ds) && ds[i].Mount == mount {
+								return ds[i]
+							}
+							return Disk{}
+						})
+						percent := func() float64 { _, v := disk.Get().Used(); return v }
+						ui.Column().Key(mount).Style(style.Gap(4)).Children(func() {
+							fact(c, mount, func() string { return Percent(percent()) }, style.Color{})
+							ui.ProgressBar(func() float64 { return percent() / 100 }).Key("capacity").Style(style.Width(style.Fill), style.Height(4)).Label(mount).Style(style.TextColor(func() style.Color { return t.capacity(percent()) }))
+							ui.Text(func() string {
+								d := disk.Get()
+								space, _ := d.Used()
+								return d.FileSystem + "  " + Bytes(float64(space)) + " / " + Bytes(float64(d.Total))
+							}).Style(style.FontSize(kit.RowFont), style.SingleLine(true), style.TextColor(p.MutedForeground))
 						})
 					}
 				})
+			})
+			// The busiest processes may change order every sample. Bind the
+			// visible slots without retaining process histories or callbacks.
+			type process struct{ name, cpu, memory string }
+			count := ui.NewMemo(func() int { return min(len(sample().Processes), summaryProcesses) })
+			rows := ui.NewMemo(func() [summaryProcesses]process {
+				var out [summaryProcesses]process
+				all := SortProcesses(sample().Processes, "", "cpu", true)
+				for i, x := range all[:min(len(all), summaryProcesses)] {
+					out[i] = process{h.label(c, x.Name), orDash(Percent(x.CPU)), orDash(Bytes(float64(x.Memory)))}
+				}
+				return out
+			})
+			ui.Dynamic(func() {
 				ui.Column().Key("processes").Style(style.Gap(8)).Children(func() {
 					ui.Text(i18n.T(c, "metrics_processes")).Style(style.FontSize(kit.RowFont))
-					if len(m.Processes) == 0 {
+					if count.Get() == 0 {
 						kit.Result(c, kit.ResultProps{Icon: icons.Cpu, Title: i18n.T(c, "metrics_no_processes"), Card: true})
 					}
-					rows := SortProcesses(m.Processes, "", "cpu", true)
-					for i, x := range rows[:min(len(rows), summaryProcesses)] {
+					for i := range count.Get() {
 						ui.Row().Key(i).Style(style.Gap(12)).Children(func() {
-							ui.Text(h.label(c, x.Name)).Style(style.FontSize(kit.RowFont), style.SingleLine(true), style.Grow(1), style.Shrink(1), style.MinWidth(0))
-							ui.Text(orDash(Percent(x.CPU))).Style(style.FontSize(kit.CaptionFont), style.Font("monospace"), style.SingleLine(true), style.TextColor(p.MutedForeground))
-							ui.Text(orDash(Bytes(float64(x.Memory)))).Style(style.FontSize(kit.CaptionFont), style.Font("monospace"), style.SingleLine(true), style.Width(72), style.TextAlign(style.End), style.TextColor(p.MutedForeground))
+							ui.Text(func() string { return rows.Get()[i].name }).Style(style.FontSize(kit.RowFont), style.SingleLine(true), style.Grow(1), style.Shrink(1), style.MinWidth(0))
+							ui.Text(func() string { return rows.Get()[i].cpu }).Style(style.FontSize(kit.CaptionFont), style.Font("monospace"), style.SingleLine(true), style.TextColor(p.MutedForeground))
+							ui.Text(func() string { return rows.Get()[i].memory }).Style(style.FontSize(kit.CaptionFont), style.Font("monospace"), style.SingleLine(true), style.Width(72), style.TextAlign(style.End), style.TextColor(p.MutedForeground))
 						})
 					}
 				})
@@ -126,16 +152,26 @@ func metricsView(c *ui.Context, s *State, h *Host) {
 // the sample's history.
 func meter(c *ui.Context, key, label string, sample func() *Metrics, stat func(*Metrics) (string, float64, style.Color), point func(Point) float64) {
 	ui.Column().Key(key).Style(style.Gap(8)).Children(func() {
-		ui.Dynamic(func() {
+		type reading struct {
+			value   string
+			percent float64
+			known   bool
+			tone    style.Color
+		}
+		current := ui.NewMemo(func() reading {
 			value, percent, tone := stat(sample())
-			fact(c, label, value, style.Color{})
-			if !math.IsNaN(percent) {
-				ui.ProgressBar(min(max(percent, 0), 100)/100).Key("bar").Style(style.Width(style.Fill), style.Height(4)).Label(label).Style(style.TextColor(tone))
+			if math.IsNaN(percent) {
+				return reading{value: value, tone: tone}
 			}
+			return reading{value, min(max(percent, 0), 100) / 100, true, tone}
+		})
+		fact(c, label, func() string { return current.Get().value }, style.Color{})
+		ui.Show(func() bool { return current.Get().known }, func() {
+			ui.ProgressBar(func() float64 { return current.Get().percent }).Key("bar").Style(style.Width(style.Fill), style.Height(4)).Label(label).Style(style.TextColor(func() style.Color { return current.Get().tone }))
 		})
 		areaChart(c, 32, label, func() plot {
 			m := sample()
-			_, _, tone := stat(m)
+			tone := current.Get().tone
 			history := make([]float64, len(m.History))
 			for i, p := range m.History {
 				history[i] = point(p)
@@ -147,7 +183,7 @@ func meter(c *ui.Context, key, label string, sample func() *Metrics, stat func(*
 
 // fact is a metric's row: the label, after its series' mark when tone is
 // one, and the value at the end.
-func fact(c *ui.Context, label, value string, tone style.Color) {
+func fact(c *ui.Context, label string, value func() string, tone style.Color) {
 	ui.Row().Key(label).Style(style.Gap(8), style.Align(style.Center)).Children(func() {
 		if tone != (style.Color{}) {
 			tick(c, tone)
