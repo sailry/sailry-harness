@@ -109,6 +109,21 @@ func snapshotFixture(t *testing.T, node *Node) protocol.Snapshot {
 	return value
 }
 
+func TestStopTurnWakesOnlyTheCommittedSession(t *testing.T) {
+	t.Parallel()
+	run := protocol.ConversationRun{Session: protocol.NewSessionID(), Turn: protocol.NewTurnID(), Status: protocol.ConversationStatusStopping}
+	stop := protocol.Command{Kind: "stop_turn", Data: &protocol.CommandStopTurnPayload{Turn: run.Turn}}
+	for _, data := range []any{run, &run} {
+		response := link.Response{Output: protocol.Output{Kind: "run", Data: data}}
+		if session, ok := commandWakeSession(stop, response); !ok || session != run.Session {
+			t.Fatalf("stop with %T reply woke session %v, scoped=%v", data, session, ok)
+		}
+	}
+	if _, ok := commandWakeSession(stop, link.Response{}); ok {
+		t.Fatal("a stop without a run cannot narrow the wake")
+	}
+}
+
 // Over 1 s: each Node start installs and verifies the bundled packages.
 func TestAdmissionSameRequestID(t *testing.T) {
 	t.Parallel()

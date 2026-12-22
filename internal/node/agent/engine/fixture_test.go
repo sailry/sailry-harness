@@ -221,6 +221,14 @@ func (f *engineFixture) command(kind string, data any) protocol.Output {
 			f.r.GuideCommitted(turn, payload.Recipient)
 		}
 	}
+	// Exercise the Node's targeted stop path in child and queue tests.
+	// A broadcast here could mask a missing parent or child wake.
+	if run, ok := output.Data.(protocol.ConversationRun); err == nil && ok && kind == "stop_turn" {
+		f.r.StopCommitted(run)
+		publication()
+		f.r.CommittedFor(run.Session)
+		return output
+	}
 	publication()
 	if err != nil {
 		f.t.Fatal(err)

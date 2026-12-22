@@ -1206,7 +1206,9 @@ func commandWakeSession(command protocol.Command, result link.Response) (protoco
 				return q.Session, true
 			}
 		}
-	case *protocol.CommandStartQueuedTurnPayload:
+	case *protocol.CommandStartQueuedTurnPayload, *protocol.CommandStopTurnPayload:
+		// StopCommitted cancels the execution and its children directly.
+		// CommittedFor still wakes the claim loop and child waiters via Wake.
 		switch run := result.Output.Data.(type) {
 		case protocol.ConversationRun:
 			return run.Session, true
