@@ -65,6 +65,7 @@ type documentImages struct {
 	origin     documentImageOrigin
 	version    string
 	markdown   *markdown.Options
+	placements map[string]*workspaceImage
 	connected  bool
 	mu         sync.Mutex
 	images     map[documentImageKey]*documentImage
@@ -130,12 +131,20 @@ func (d *documentImages) options() *markdown.Options {
 }
 
 func (d *documentImages) load(reference string) (ui.ImageSource, error) {
-	var image *documentImage
-	if address, ok := remoteImageURL(reference); ok {
-		image = d.image(address, documentImageRemote)
-	} else {
-		image = d.localImage(reference, documentImageMarkdown)
+	location, use := d.markdownLocation(reference)
+	return d.image(location, use).original()
+}
+
+func (d *documentImages) markdownLocation(reference string) (string, documentImageUse) {
+	if !strings.HasPrefix(reference, "data:") {
+		if address, ok := remoteImageURL(reference); ok {
+			return address, documentImageRemote
+		}
 	}
+	return d.localLocation(reference), documentImageMarkdown
+}
+
+func (image *documentImage) original() (ui.ImageSource, error) {
 	if image.fallback == nil {
 		return image.source, image.err
 	}
@@ -155,17 +164,24 @@ const (
 )
 
 func (d *documentImages) localImage(reference string, use documentImageUse) *documentImage {
+	return d.image(d.localLocation(reference), use)
+}
+
+func (d *documentImages) localLocation(reference string) string {
 	if !strings.HasPrefix(reference, "data:") {
 		resolved, ok := fileview.ResolveImagePath(d.origin.path, reference)
 		if !ok || d.origin.worktree == (protocol.WorktreeID{}) {
-			return &documentImage{err: fileActionFault(protocol.ErrorCodeInvalidRequest, "document image has no worktree-relative source")}
+			return ""
 		}
 		reference = resolved
 	}
-	return d.image(reference, use)
+	return reference
 }
 
 func (d *documentImages) image(location string, use documentImageUse) *documentImage {
+	if location == "" {
+		return &documentImage{err: fileActionFault(protocol.ErrorCodeInvalidRequest, "document image has no worktree-relative source")}
+	}
 	remote := use == documentImageRemote
 	key := documentImageKey{origin: d.origin, path: location}
 	d.mu.Lock()
@@ -211,6 +227,7 @@ func (d *documentImages) image(location string, use documentImageUse) *documentI
 		image.mime = mime.TypeByExtension(strings.ToLower(path.Ext(location)))
 	}
 	cost := len(image.data)
+	var preview bool
 	if image.err == nil {
 		if image.mime == "" {
 			image.mime = http.DetectContentType(image.data)
@@ -234,6 +251,7 @@ func (d *documentImages) image(location string, use documentImageUse) *documentI
 			}
 			image.err = err
 			cost += config.Width * config.Height * 4
+			preview = d.placements != nil && max(config.Width, config.Height) > workspaceImageEdge
 		}
 	}
 	if d.ctx.Err() != nil {
@@ -256,6 +274,8 @@ func (d *documentImages) image(location string, use documentImageUse) *documentI
 					return d.decodeFallback(image.data)
 				})
 			}
+		} else if preview {
+			d.decodeWorkspaceImage(image)
 		} else {
 			image.source, image.err = ui.DecodeBitmap(image.data)
 		}

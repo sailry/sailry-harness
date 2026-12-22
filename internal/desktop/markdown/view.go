@@ -104,6 +104,9 @@ type Options struct {
 	// views to show; until it has, they show its description. Without
 	// it, images show as their descriptions. FileImages loads files.
 	LoadImage func(url string) (ui.ImageSource, error)
+	// MountImage overrides LoadImage for hosts that own the pixels while a
+	// placement is mounted. A preview may supply the original dimensions.
+	MountImage func(*ui.Context, string) (source ui.Reader[ui.ImageSource], width, height float32)
 	// ImagePlaceholder draws unresolved images in an image-only paragraph.
 	ImagePlaceholder func(c *ui.Context, label string, count int)
 	// ImageSize, when set, returns an explicit display width and/or height in

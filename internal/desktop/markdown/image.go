@@ -42,15 +42,7 @@ func FileImages(dir string) func(url string) (ui.ImageSource, error) {
 	}
 }
 
-func (o *Options) imageDimensions(src ui.ImageSource, dest string) (width, height, ratio float32) {
-	var w, h float32
-	switch s := src.(type) {
-	case *ui.Bitmap:
-		iw, ih := s.Size()
-		w, h = float32(iw), float32(ih)
-	case *ui.SVG:
-		w, h = s.Size()
-	}
+func (o *Options) imageDimensions(w, h float32, dest string) (width, height, ratio float32) {
 	var reqW, reqH float32
 	if o.ImageSize != nil {
 		reqW, reqH = o.ImageSize(dest)

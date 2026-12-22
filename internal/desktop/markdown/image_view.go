@@ -52,10 +52,16 @@ func (st *viewState) images(c *ui.Context, i int) {
 				continue
 			}
 			alt := parser.PlainText(in[k+1 : n.Next])
-			src := o.image(c, n.Dest)
-			ui.Dynamic(func() {
-				source := src.Get()
-				if source == nil || n.Pending {
+			var src ui.Reader[ui.ImageSource]
+			var width, height float32
+			if o.MountImage != nil {
+				src, width, height = o.MountImage(c, n.Dest)
+			} else {
+				src = o.image(c, n.Dest)
+			}
+			// A restored full-resolution image replaces just the pixels.
+			ui.DynamicOn(func() bool { return !n.Pending && src.Get() != nil }, func(ready bool) {
+				if !ready {
 					label := alt
 					if label == "" {
 						label = localized(c.Locale()).image
@@ -67,8 +73,15 @@ func (st *viewState) images(c *ui.Context, i int) {
 					ui.Row().Style(s.Padding(th.em(.5), th.em(.75)), s.Radius(th.em(.3)), s.Background(th.CodeBackground)).Role(ui.RoleImage).Label(alt).Children(func() { ui.Text(label).Style(s.TextColor(th.Muted), s.FontSize(th.FontSize)) })
 					return
 				}
-				img := ui.Image(func() ui.ImageSource { return source }).Fit(ui.Contain).Style(s.MaxWidth(s.Percent(100)), s.Radius(th.em(.3))).Label(alt)
-				w, h, ratio := o.imageDimensions(source, n.Dest)
+				img := ui.Image(src.Get).Fit(ui.Contain).Style(s.MaxWidth(s.Percent(100)), s.Radius(th.em(.3))).Label(alt)
+				iw, ih := width, height
+				if iw == 0 || ih == 0 {
+					iw, ih = ui.ImageSize(src.Get())
+				}
+				w, h, ratio := o.imageDimensions(iw, ih, n.Dest)
+				if w == 0 && h == 0 && width > 0 {
+					w, h = width, height
+				}
 				if w > 0 {
 					img.Style(s.Width(w))
 				}

@@ -46,6 +46,7 @@ func (cache *htmlBlockCache) convert(source string) []htmlChunk {
 func copyNestedOptions(c *ui.Context, inner, o *markdown.Options) {
 	inner.Theme, inner.Extensions, inner.CodeBlock = o.Theme, o.Extensions, o.CodeBlock
 	inner.LinkMenu, inner.Preview, inner.LoadImage, inner.ImageSize = o.LinkMenu, o.Preview, o.LoadImage, o.ImageSize
+	inner.MountImage = o.MountImage
 	inner.LinkIcon, inner.Resolve, inner.CodeLink = o.LinkIcon, o.Resolve, o.CodeLink
 	inner.Router, inner.ImagePlaceholder = o.Router, o.ImagePlaceholder
 	inner.LinkInteractive, inner.LinkSuppressDefaultTooltip = o.LinkInteractive, o.LinkSuppressDefaultTooltip
