@@ -104,15 +104,31 @@ func (s *State) entries(c *ui.Context, b bindings, width func() float32) ui.Read
 	}
 	area.Children(func() {
 		type layout struct {
-			path                        string
-			empty, grid, modified, kind bool
-			locale                      string
-			palette                     *theme.Palette
+			path                                        string
+			empty, grid, modified, kind                 bool
+			files, name, size, modifiedLabel, kindLabel string
+			palette                                     *theme.Palette
 		}
 		ui.DynamicOn(func() layout {
 			empty := len(rows.Get()) == 0
 			grid := s.tiles.Get()
-			return layout{s.listing.Path, empty, grid, !grid && width() >= modifiedFrom, !grid && width() >= kindFrom, c.Locale(), theme.Of(c)}
+			frame := layout{path: s.listing.Path, empty: empty, grid: grid, palette: theme.Of(c)}
+			if !empty {
+				frame.files = i18n.T(c, "files")
+				if !grid {
+					frame.name = i18n.T(c, "files_entry_name")
+					frame.size = i18n.T(c, "directory_size")
+					frame.modified = width() >= modifiedFrom
+					frame.kind = width() >= kindFrom
+					if frame.modified {
+						frame.modifiedLabel = i18n.T(c, "directory_modified")
+					}
+					if frame.kind {
+						frame.kindLabel = i18n.T(c, "directory_kind")
+					}
+				}
+			}
+			return frame
 		}, func(frame layout) {
 			s.focus = area
 			ui.OnCleanup(func() {
@@ -148,22 +164,22 @@ func (s *State) entries(c *ui.Context, b bindings, width func() float32) ui.Read
 							s.tile(c, e, 36, 48)
 							kit.Tooltip(c, ui.Text(e.Name).TruncateMiddle().Style(st.FontSize(kit.CaptionFont), st.Width(st.Fill), st.MinWidth(0), st.MaxLines(2), st.Ellipsis("…"), st.TextAlign(st.Center)), e.Name)
 						})
-					}).CellSize(108, 104).ItemLabel(key).Select(s.cursorKey).OnActivate(s.openEntry).Style(st.Grow(1), st.Padding(8)).Label(i18n.T(c, "files"))
+					}).CellSize(108, 104).ItemLabel(key).Select(s.cursorKey).OnActivate(s.openEntry).Style(st.Grow(1), st.Padding(8)).Label(frame.files)
 					if s.o.Mode.several() {
 						grid.SelectMany(s.chosen)
 					}
 					s.grid, s.focus = grid, grid.Element
 				} else {
-					cols := []ui.TableColumn{{Title: i18n.T(c, "files_entry_name"), ID: "name", Sortable: true, MinWidth: 200}, {Title: i18n.T(c, "directory_size"), ID: "size", Width: 96, Align: st.End, Sortable: true}}
+					cols := []ui.TableColumn{{Title: frame.name, ID: "name", Sortable: true, MinWidth: 200}, {Title: frame.size, ID: "size", Width: 96, Align: st.End, Sortable: true}}
 					if frame.modified {
-						cols = append(cols, ui.TableColumn{Title: i18n.T(c, "directory_modified"), ID: "modified", Width: 156, Sortable: true})
+						cols = append(cols, ui.TableColumn{Title: frame.modifiedLabel, ID: "modified", Width: 156, Sortable: true})
 					}
 					if frame.kind {
-						cols = append(cols, ui.TableColumn{Title: i18n.T(c, "directory_kind"), ID: "kind", Width: 140, Sortable: true})
+						cols = append(cols, ui.TableColumn{Title: frame.kindLabel, ID: "kind", Width: 140, Sortable: true})
 					}
 					table := ui.Table(rows.Get, key, cols, func(e Entry, col int) {
-						detail := func(text string) ui.Element {
-							return ui.Text(text).Style(st.FontSize(kit.RowFont), st.SingleLine(true), st.TextColor(p.MutedForeground))
+						detail := func(text ui.Element) ui.Element {
+							return text.Style(st.FontSize(kit.RowFont), st.SingleLine(true), st.TextColor(p.MutedForeground))
 						}
 						switch cols[col].ID {
 						case "name":
@@ -174,18 +190,18 @@ func (s *State) entries(c *ui.Context, b bindings, width func() float32) ui.Read
 								ui.Text(e.Name).Style(st.FontSize(kit.RowFont), st.SingleLine(true), st.Shrink(1), st.MinWidth(0))
 							})
 						case "size":
-							detail(Bytes(e))
+							detail(ui.Text(Bytes(e)))
 						case "kind":
-							detail(kind(c, e))
+							detail(ui.Text(func() string { return kind(c, e) }))
 						case "modified":
 							ui.Dynamic(func() {
 								short, full := s.modified(c, e)
-								if text := detail(short); full != "" {
+								if text := detail(ui.Text(short)); full != "" {
 									kit.Tooltip(c, text, full)
 								}
 							})
 						}
-					}).Sort(s.orderBy).RoundRows().Select(s.cursorKey).RowLabel(key).OnActivate(s.openEntry).CellMenu(func(m *ui.Menu, e Entry, _ int) { s.entryMenu(c, m, e) }).Style(st.Grow(1), st.Padding(0, 6)).Label(i18n.T(c, "files"))
+					}).Sort(s.orderBy).RoundRows().Select(s.cursorKey).RowLabel(key).OnActivate(s.openEntry).CellMenu(func(m *ui.Menu, e Entry, _ int) { s.entryMenu(c, m, e) }).Style(st.Grow(1), st.Padding(0, 6)).Label(frame.files)
 					if s.o.Mode.several() {
 						table.SelectMany(s.chosen)
 					}

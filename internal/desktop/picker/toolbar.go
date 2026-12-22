@@ -226,7 +226,9 @@ func (s *State) addressBar(c *ui.Context, b bindings) {
 			if !s.o.BrowseOnly {
 				ui.ButtonBase().Key("edit").Label(hint).Style(st.Grow(1), st.MinWidth(16), st.Height(24)).Disabled(b.off.Get).OnClick(s.beginEdit)
 			}
-			ui.Show(b.reading.Get, func() { kit.Busy(c).Key("reading").Style(st.Shrink(0)).Label(i18n.T(c, "plugins_loading")) })
+			ui.Show(b.reading.Get, func() {
+				kit.Busy(c).Key("reading").Style(st.Shrink(0)).Label(func() string { return i18n.T(c, "plugins_loading") })
+			})
 		})
 	})
 }

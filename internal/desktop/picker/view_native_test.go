@@ -3,11 +3,13 @@ package picker
 import (
 	"slices"
 	"testing"
+	"testing/fstest"
 	"time"
 
 	format "github.com/egoist/mygo/i18n"
 	st "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/kit"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
 	"github.com/sailry/sailry-harness/internal/desktop/uitest"
@@ -29,6 +31,7 @@ func newBench(t *testing.T, o Options) *bench {
 	b.tt = ui.NewTesterWith(func() {
 		c := ui.Current()
 		b.ctx = c
+		i18n.Bind(c, i18n.New())
 		theme.Apply(c, theme.BuiltinID, theme.Light)
 		kit.SetDemo(c, false)
 		ui.Effect(func() { b.palette = theme.Of(c) })
@@ -162,5 +165,60 @@ func TestCallerStateKeepsPickerMounted(t *testing.T) {
 	b.settle()
 	if b.button(en("directory_title")).Disabled || b.s.list != list {
 		t.Fatal("recovering the caller replaced the list or left Confirm disabled")
+	}
+}
+
+func TestPickerTracksTableAndDialogLabels(t *testing.T) {
+	b := newBench(t, Options{Mode: Directory, Source: NewCatalog(false).Source(), Preview: true})
+	defer uitest.CheckSignals(t, b.tt)
+	for _, key := range []string{"files_entry_name", "directory_size", "directory_modified", "directory_kind"} {
+		b.has(en(key))
+	}
+	b.s.tiles.Set(true)
+	b.settle()
+	if b.s.grid == nil {
+		t.Fatal("missing grid")
+	}
+	b.s.tiles.Set(false)
+	b.settle()
+	b.tt.SetLocale("zh-CN")
+	b.settle()
+	for _, key := range []string{"files_entry_name", "directory_size", "directory_modified", "directory_kind"} {
+		b.has(i18n.In("zh-CN", key))
+	}
+	b.tt.SetLocale("en")
+	b.settle()
+	list := b.s.list
+	for _, tc := range []struct{ from, title string }{{"", "directory_create"}, {"scratch", "files_rename"}} {
+		b.s.name(tc.from)
+		b.settle()
+		b.has(en(tc.title))
+		b.tt.Type("draft")
+		value := b.s.nameText.Peek()
+		if value == tc.from {
+			t.Fatal("name field did not accept input")
+		}
+		// A replacement catalog with identical translations should preserve
+		// both the current listing and the text being edited.
+		i18n.Bind(b.ctx, i18n.New(fstest.MapFS{"locales/en.yml": {Data: []byte("{}")}}))
+		b.s.notify()
+		b.settle()
+		field, ok := b.tt.AccessByRole(ui.RoleTextField, en("directory_name"))
+		if !ok || !field.Focused || b.s.nameText.Peek() != value || b.s.list != list {
+			t.Fatalf("lost %s draft, focus or listing", tc.title)
+		}
+		b.s.createOpen.Set(false)
+		b.settle()
+	}
+	b.s.trashing.label = "scratch"
+	b.s.trashOpen.Set(true)
+	b.settle()
+	b.has(en("directory_trash_confirm", "name", "scratch"))
+	b.s.trashOpen.Set(false)
+	b.settle()
+	b.s.ask()
+	b.settle()
+	if input, ok := b.tt.AccessByRole(ui.RoleTextField, en("directory_address")); !ok || !input.Focused {
+		t.Fatal("missing jump dialog")
 	}
 }

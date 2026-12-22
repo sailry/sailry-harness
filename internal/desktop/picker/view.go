@@ -243,21 +243,30 @@ func (s *State) dialogs(c *ui.Context) {
 		})
 	}
 	kit.Dialog(c, s.createOpen, func(panel ui.Element) {
-		title := i18n.T(c, "directory_create")
-		if s.naming.from != "" {
-			title = i18n.T(c, "files_rename")
-		}
-		panel.Key("picker-name").Label(title).Style(st.Width(400))
-		kit.DialogHeader(c, title)
-		save := func() { s.naming.value = s.nameText.Peek(); s.saveName() }
-		input := ui.TextInput(s.nameText).Placeholder(i18n.T(c, "directory_name")).OnSubmit(save)
-		input.Key("input").Label(i18n.T(c, "directory_name")).Style(st.Width(st.Fill)).AutoFocus()
-		kit.DialogFooter(c, func() {
-			kit.Secondary(c, i18n.T(c, "settings_cancel")).OnClick(func() { s.createOpen.Set(false) })
-			kit.PrimaryBusy(c, i18n.T(c, "settings_save"), false, false).OnClick(save)
+		type labels struct{ title, field, cancel, save string }
+		panel.Key("picker-name").Style(st.Width(400))
+		ui.DynamicOn(func() labels {
+			title := "directory_create"
+			if s.naming.from != "" {
+				title = "files_rename"
+			}
+			return labels{i18n.T(c, title), i18n.T(c, "directory_name"), i18n.T(c, "settings_cancel"), i18n.T(c, "settings_save")}
+		}, func(text labels) {
+			panel.Label(text.title)
+			kit.DialogHeader(c, text.title)
+			save := func() { s.naming.value = s.nameText.Peek(); s.saveName() }
+			input := ui.TextInput(s.nameText).Placeholder(text.field).OnSubmit(save)
+			input.Key("input").Label(text.field).Style(st.Width(st.Fill)).AutoFocus()
+			kit.DialogFooter(c, func() {
+				kit.Secondary(c, text.cancel).OnClick(func() { s.createOpen.Set(false) })
+				kit.PrimaryBusy(c, text.save, false, false).OnClick(save)
+			})
 		})
 	})
-	ui.Show(s.trashOpen, func() {
+	ui.Dynamic(func() {
+		if !s.trashOpen.Get() {
+			return
+		}
 		label := i18n.T(c, "directory_trash")
 		kit.AlertDialog(c, s.trashOpen, label, i18n.T(c, "directory_trash_confirm", "name", s.trashing.label), func(answer int) {
 			if answer == 1 {
@@ -266,20 +275,22 @@ func (s *State) dialogs(c *ui.Context) {
 		}, i18n.T(c, "settings_cancel"), label)
 	})
 	ui.Watch(s.jumpText.Get, func(query, _ string) { s.jump.query = query })
-	kit.Command(c, "picker-go", s.jumpOpen, s.jumpText, ui.NewSignal(0), func() []kit.CommandItem {
-		query := strings.TrimSpace(s.jumpText.Get())
-		if query == "" {
-			return nil
-		}
-		parts := strings.FieldsFunc(query, func(r rune) bool {
-			return s.loaded && string(r) == s.listing.Separator || !s.loaded && (r == '/' || r == '\\')
-		})
-		label := query
-		if len(parts) > 0 {
-			label = strings.Join(parts, " › ")
-		}
-		return []kit.CommandItem{{ID: "target", Label: label, Icon: icons.Folder, Disabled: s.busy}}
-	}, kit.CommandProps{Placeholder: i18n.T(c, "directory_address")}, func(int) { s.navigate(strings.TrimSpace(s.jumpText.Peek()), goTo, 0) })
+	ui.DynamicOn(func() string { return i18n.T(c, "directory_address") }, func(placeholder string) {
+		kit.Command(c, "picker-go", s.jumpOpen, s.jumpText, ui.NewSignal(0), func() []kit.CommandItem {
+			query := strings.TrimSpace(s.jumpText.Get())
+			if query == "" {
+				return nil
+			}
+			parts := strings.FieldsFunc(query, func(r rune) bool {
+				return s.loaded && string(r) == s.listing.Separator || !s.loaded && (r == '/' || r == '\\')
+			})
+			label := query
+			if len(parts) > 0 {
+				label = strings.Join(parts, " › ")
+			}
+			return []kit.CommandItem{{ID: "target", Label: label, Icon: icons.Folder, Disabled: s.busy}}
+		}, kit.CommandProps{Placeholder: placeholder}, func(int) { s.navigate(strings.TrimSpace(s.jumpText.Peek()), goTo, 0) })
+	})
 }
 
 // Retry only the tiles that exceeded this frame's native icon budget.
