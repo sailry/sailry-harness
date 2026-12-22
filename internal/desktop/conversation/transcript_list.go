@@ -82,6 +82,8 @@ type streamShape struct {
 	status                                         RunStatus
 	sent                                           time.Time
 	resource, generation                           uint64
+	catalog, invalidation                          uint64
+	speakers                                       SpeakerMode
 	compact, notice, userExpanded                  bool
 	anchor                                         string
 	controls                                       Controls
@@ -109,23 +111,32 @@ func (m *sessionMount) streamTail() (streamShape, string) {
 		phase: r.Phase, status: r.Status,
 		login: r.LoginRecovery, notice: r.Notice, workClosed: chosen && !open,
 		compact: m.state.CompactDisplay, anchor: m.state.anchorsMD[m.id], userExpanded: m.state.opened("user-more-" + t.ID)}
-	if host, ok := m.actions.(transcriptResources); ok && (len(prefix)+len(t.Images)+len(t.Files) != 0 || strings.ContainsAny(b.Text, "[<") || strings.Contains(b.Text, "://")) {
-		shape.resource = host.TranscriptResourceRevision()
-	}
-	if feed, ok := m.actions.(interface{ TranscriptGeneration() uint64 }); ok {
-		shape.generation = feed.TranscriptGeneration()
-	}
-	// Without a feed, only retain a bound text stream across appends.
-	if b.Text == "" && shape.generation == 0 {
+	s := m.session
+	if len(t.Images)+len(t.Files) > maxProjectedItems || len(m.state.turnReferences(m.id, s, t.ID)) != 0 {
 		return streamShape{}, ""
 	}
-	if len(t.Images)+len(t.Files) > maxProjectedItems || len(m.state.turnReferences(m.id, m.session, t.ID)) != 0 {
-		return streamShape{}, ""
-	}
-	if s := m.session; s != nil {
-		if s.Diagnostic != nil && shape.generation == 0 || s.RenderTurnResult != nil && shape.generation != 0 || s.ReplyFooter != nil || s.DefaultSpeakerAvatar != nil || s.DefaultSpeaker != "" || s.Speakers != SpeakersOff {
+	if m.slot != m.id && s.speakerMode() != SpeakersOff {
+		shape.generation, shape.catalog = m.dockedTextGeneration(t)
+		if shape.generation == 0 || b.Text == "" || !m.dockedInlineText(b.Text) {
 			return streamShape{}, ""
 		}
+		shape.speakers, shape.invalidation = s.speakerMode(), m.invalidation
+	} else {
+		if host, ok := m.actions.(transcriptResources); ok && (len(prefix)+len(t.Images)+len(t.Files) != 0 || strings.ContainsAny(b.Text, "[<") || strings.Contains(b.Text, "://")) {
+			shape.resource = host.TranscriptResourceRevision()
+		}
+		if feed, ok := m.actions.(interface{ TranscriptGeneration() uint64 }); ok {
+			shape.generation = feed.TranscriptGeneration()
+		}
+		// Without a feed, only retain a bound text stream across appends.
+		if b.Text == "" && shape.generation == 0 {
+			return streamShape{}, ""
+		}
+		if s != nil && (s.Diagnostic != nil && shape.generation == 0 || s.RenderTurnResult != nil && shape.generation != 0 || s.ReplyFooter != nil || s.DefaultSpeakerAvatar != nil || s.DefaultSpeaker != "" || s.Speakers != SpeakersOff) {
+			return streamShape{}, ""
+		}
+	}
+	if s != nil {
 		shape.hideMenus, shape.hideChanges = s.HideTurnMenus, s.HideTurnChanges
 		shape.older = s.Older
 		shape.loading, shape.loadingOlder, shape.failed = s.Loading, s.LoadingOlder, s.OlderFailed

@@ -48,6 +48,20 @@ type textPresentation struct {
 	hideMenus, hideChanges                       bool
 }
 
+// A named reply draws its avatar and decorates inline links from the host
+// catalog. The default avatar, embedded content and custom renderers can
+// instead depend on opaque callbacks supplied afresh with each projection.
+func (m *sessionMount) dockedTextGeneration(t *Turn) (uint64, uint64) {
+	s, r := m.session, &t.Reply
+	feed, ok := m.actions.(interface{ DockedTextGeneration() (uint64, uint64) })
+	if !ok || !s.HideTurnMenus || !s.HideTurnChanges || s.RenderTurnResult != nil || s.ReplyFooter != nil ||
+		len(t.Segments)+len(t.Images)+len(t.Files)+len(r.Citations) != 0 || r.Changes != nil ||
+		len(r.Blocks) != 1 || r.Blocks[0].Kind != TextBlock || r.Blocks[0].Label == "" {
+		return 0, 0
+	}
+	return feed.DockedTextGeneration()
+}
+
 func (m *sessionMount) completedText(i int, prev *textProjection) *textProjection {
 	s := m.session
 	if i < 0 || s == nil || s.Loading || s.RenderTurnResult != nil || s.ReplyFooter != nil {
@@ -70,20 +84,18 @@ func (m *sessionMount) completedText(i int, prev *textProjection) *textProjectio
 		}
 		generation = feed.TranscriptGeneration()
 	} else {
-		// Only an explicitly named speaker uses the catalog rather than a
-		// caller-supplied avatar. Inline links open through the latest slot frame.
-		feed, ok := m.actions.(interface{ DockedTextGeneration() (uint64, uint64) })
-		if !ok || len(t.Segments) != 0 || !s.HideTurnMenus || !s.HideTurnChanges || r.Changes != nil || len(r.Blocks) != 1 || r.Blocks[0].Kind != TextBlock || r.Blocks[0].Label == "" {
-			return nil
-		}
-		generation, catalog = feed.DockedTextGeneration()
+		generation, catalog = m.dockedTextGeneration(t)
 	}
 	if generation == 0 {
 		return nil
 	}
 	presentation := m.presentation(i)
 	presentation.generation, presentation.catalog = generation, catalog
-	if host, ok := m.actions.(transcriptResources); ok && !docked {
+	if docked {
+		// A delta in the tail advances the feed generation for every row.
+		// Compare the named reply by its values and catalog instead.
+		presentation.generation = 0
+	} else if host, ok := m.actions.(transcriptResources); ok {
 		presentation.resources = host.TranscriptResourceRevision()
 		if presentation.resources != 0 {
 			if !reflect.ValueOf(m.actions).Comparable() {
@@ -249,6 +261,21 @@ func (p *textProjection) sameBlocks(blocks []Block) bool {
 		}
 	}
 	return true
+}
+
+// inlineReply classifies one line at a time. On append, recheck the open
+// line (including any partial link or fence) and the new lines only.
+func (m *sessionMount) dockedInlineText(text string) bool {
+	if v := m.stream; v != nil && v.shape.speakers != SpeakersOff {
+		previous := v.text.Peek()
+		if text == previous {
+			return true
+		}
+		if strings.HasPrefix(text, previous) {
+			text = text[strings.LastIndexByte(previous, '\n')+1:]
+		}
+	}
+	return inlineReply(text)
 }
 
 // Standalone links can turn into file cards independently of the transcript.
