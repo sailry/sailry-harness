@@ -145,3 +145,44 @@ func TestPublishedIndependentToolsOnlyReplaceChangedCall(t *testing.T) {
 		})
 	}
 }
+
+func TestPublishedReferencesFollowLatestTarget(t *testing.T) {
+	for _, guided := range []bool{false, true} {
+		t.Run(fmt.Sprint(guided), func(t *testing.T) {
+			s, session := New(), &Session{}
+			a := &publishedFeed{resourceFeed{feedActions: feedActions{generation: 1}, revision: 1}}
+			turns := []Turn{{ID: "read", User: "Open @Research", Reply: Reply{Status: Running, Phase: Generating, Blocks: []Block{{Text: "Reading"}}}}}
+			input := "read"
+			if guided {
+				input = "second"
+				turns[0].Segments = []Segment{{Inputs: []Input{{ID: "read", User: "First"}}}, {Inputs: []Input{{ID: input, User: turns[0].User}}}}
+			}
+			clicked := 0
+			publish := func(n int) {
+				session.References = map[string][]Reference{input: {{ID: "file", Label: "Research", TypeKey: "directory_file_kind", Open: func() { clicked = n }}}}
+				a.generation++
+				turns[0].Reply.Blocks[0].Text = fmt.Sprintf("Reading %d", n)
+				s.UpdateSession("chat", turns, session, a)
+			}
+			publish(1)
+			tt := uitest.Fast(func(c *ui.Context) { theme.Apply(c, "", theme.Light); View(c, s, "chat", turns, session, a) }, 980, 950, "en")
+			defer tt.Close()
+			defer uitest.CheckSignals(t, tt)
+			tt.Frame()
+			checkRowRefresh(t, tt, false, func() { publish(2) })
+			tt.Advance(time.Second)
+			for _, item := range tt.AccessAll() {
+				if item.Role == ui.RoleLink {
+					tt.ClickAt(item.Bounds.Center())
+					break
+				}
+			}
+			tt.Frame()
+			if clicked != 2 || !tt.HasText("Reading 2") {
+				t.Fatalf("stale reference %d, texts %q", clicked, tt.Texts())
+			}
+			session.References[input][0].Label = "Renamed"
+			checkRowRefresh(t, tt, true, func() { s.UpdateSession("chat", turns, session, a) })
+		})
+	}
+}

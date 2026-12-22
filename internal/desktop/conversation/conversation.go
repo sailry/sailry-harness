@@ -986,7 +986,7 @@ func (s *State) user(c *ui.Context, session string, sess *Session, t *Turn, q st
 			}
 			fold.key = "user-more-" + t.ID
 			fold.open = s.opened(fold.key)
-			text, shown, long := userMessage(c, t.User, hl, s.turnReferences(session, sess, t.ID), fold.open || reveal)
+			text, shown, long := userMessage(c, t.User, hl, s.inputReferences(session, sess, t.ID), fold.open || reveal)
 			fold.long = func() bool { return long() && !reveal }
 			s.span(shown, text.ID(), 0, 14)
 		}
@@ -1079,7 +1079,7 @@ func (s *State) systemParticipantMessage(c *ui.Context, session string, sess *Se
 			shown := ui.Column().Key("text").Style(st.Width(st.Fill), st.MinWidth(0), st.Overflow(st.Clip))
 			var body ui.Element
 			shown.Children(func() {
-				refs := s.turnReferences(session, sess, t.ID)
+				refs := s.inputReferences(session, sess, t.ID)
 				if len(refs) > 0 {
 					body = referenceText(c, t.User, hl, refs)
 				} else if hl != nil {

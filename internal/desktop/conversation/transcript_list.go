@@ -487,6 +487,7 @@ func (l *transcriptList) key(i int) any {
 // Keep parsing, streaming and open detail state only for the lifetime of
 // this slot's keyed virtual row.
 type turnCache struct {
+	mount        *sessionMount
 	binding      *replyBinding
 	details      map[string]*toolRead
 	stream       *mountedStream
@@ -547,7 +548,7 @@ func (l *transcriptList) view() ui.Element {
 		return ids
 	}, slices.Equal)
 	list := ui.List(keys.Get, func(id string) string { return id }, func(id string, row ui.ListRow) {
-		cache := turnCache{parts: make(map[string]*replyPartitionCache), previews: make(map[string]*streamPreview)}
+		cache := turnCache{mount: m, parts: make(map[string]*replyPartitionCache), previews: make(map[string]*streamPreview)}
 		type projection struct {
 			revision uint64
 			index    int

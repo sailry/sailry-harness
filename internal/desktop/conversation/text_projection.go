@@ -300,6 +300,7 @@ type publishedTranscript interface {
 }
 
 type publishedRow struct {
+	extras    inputExtras
 	history   bool
 	blocks    []Block
 	citations []Citation
@@ -333,15 +334,19 @@ func (m *sessionMount) publishedSnapshot(i int, revision uint64, prev *published
 	}
 	// The outer row owns the input, selection and session chrome. The
 	// individual blocks below subscribe to the live reply separately.
-	plain := !m.state.SearchOpenIn(m.id) && t.ExternalSender == nil && t.Origin == nil && t.Marker == nil && len(m.state.turnReferences(m.id, s, t.ID)) == 0
+	plain := !m.state.SearchOpenIn(m.id)
+	sameInput := func() bool {
+		return prev.extras.matches(m, t.ID, t.ExternalSender, t.Origin, t.Marker) && prev.input.matches(t.Images, t.Files) && prev.guidance.matches(m, t)
+	}
 	if plain && (t.Reply.Status == Running || t.Reply.Status == Stopping) {
 		frame := key
 		frame.elapsed, frame.generation, frame.catalog, frame.resources = 0, 0, 0, 0
-		if prev != nil && prev.bound && prev.status == t.Reply.Status && prev.key == frame && prev.input.matches(t.Images, t.Files) && prev.guidance.matches(m, t) {
+		if prev != nil && prev.bound && prev.status == t.Reply.Status && prev.key == frame && sameInput() {
 			return prev
 		}
 		next := &publishedRow{bound: true, key: frame, status: t.Reply.Status, revision: revision}
 		if next.input.capture(t.Images, t.Files) && next.guidance.capture(m, t) {
+			next.extras = m.inputExtras(t.ID, t.ExternalSender, t.Origin, t.Marker)
 			return next
 		}
 	}
@@ -349,7 +354,7 @@ func (m *sessionMount) publishedSnapshot(i int, revision uint64, prev *published
 		key.elapsed = t.Reply.PhaseElapsed.Truncate(time.Second)
 	}
 	ch := t.Reply.Changes
-	if prev != nil && !prev.bound && prev.status == t.Reply.Status && prev.key == key && sameChanges(prev.changes, ch) {
+	if prev != nil && !prev.bound && prev.status == t.Reply.Status && prev.key == key && sameChanges(prev.changes, ch) && (!prev.history || sameInput()) {
 		return prev
 	}
 	// Expanded and long histories can outlive many publications from a
@@ -359,7 +364,7 @@ func (m *sessionMount) publishedSnapshot(i int, revision uint64, prev *published
 	if history && prev != nil && prev.history && prev.status == r.Status {
 		old := prev.key
 		old.generation, old.catalog = key.generation, key.catalog
-		if old == key && prev.input.matches(t.Images, t.Files) && prev.guidance.matches(m, t) && sameChanges(prev.changes, ch) && slices.Equal(prev.citations, r.Citations) && matchesBlocks(prev.blocks, r.Blocks) {
+		if old == key && sameInput() && sameChanges(prev.changes, ch) && slices.Equal(prev.citations, r.Citations) && matchesBlocks(prev.blocks, r.Blocks) {
 			prev.key = key
 			return prev
 		}
@@ -367,6 +372,7 @@ func (m *sessionMount) publishedSnapshot(i int, revision uint64, prev *published
 	next := &publishedRow{key: key, status: r.Status, changes: snapshotChanges(ch), revision: revision}
 	if history && next.input.capture(t.Images, t.Files) && next.guidance.capture(m, t) && captureBlocks(&next.blocks, r.Blocks, key.resources) {
 		next.history = true
+		next.extras = m.inputExtras(t.ID, t.ExternalSender, t.Origin, t.Marker)
 		next.citations = slices.Clone(r.Citations)
 	}
 	return next
