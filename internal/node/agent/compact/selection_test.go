@@ -47,6 +47,19 @@ func TestSelectCapsRecentHistoryAtTwentyThousandTokens(t *testing.T) {
 	}
 }
 
+func TestSelectKeepsUnansweredGuidanceTogether(t *testing.T) {
+	older := selectionMessage(canonical.User, canonical.Text(0, "Inspect the service"))
+	answer := selectionMessage(canonical.Assistant, canonical.Text(0, "Inspected the service"))
+	first := selectionMessage(canonical.User, canonical.Text(0, strings.Repeat("Use the new mockup. ", 500)))
+	last := selectionMessage(canonical.User, canonical.Text(0, "Where is it?"))
+	first.Metadata.Input = &canonical.Input{Turn: &first.Turn}
+	last.Metadata.Input = &canonical.Input{Turn: &last.Turn}
+	selected, ok := Select([]canonical.Record{older, answer, first, last}, 1500, true)
+	if !ok || selected.Boundary.ID != answer.ID || len(selected.Tail) != 2 || selected.Tail[0].ID != first.ID || selected.Tail[1].ID != last.ID {
+		t.Fatal("rolling handoff split the unanswered user messages")
+	}
+}
+
 func TestSelectKeepsCompleteToolExchanges(t *testing.T) {
 	request := func(ids ...string) canonical.Record {
 		var blocks []canonical.Block

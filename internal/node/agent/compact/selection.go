@@ -109,6 +109,28 @@ func Select(records []canonical.Record, contextLimit uint64, keepRecent bool) (S
 				}
 			}
 		}
+		// An unanswered question and the corrections sent after it
+		// form one request. Do not let the soft suffix budget replace
+		// half of that request with a summary. Use only safe cuts, even
+		// when guidance arrived inside a tool exchange.
+		first := cut
+		for i := len(visible) - 1; i >= start; i-- {
+			record := visible[i]
+			if msg := record.Message(); msg != nil && msg.Role == canonical.Assistant && msg.Error == nil {
+				break
+			}
+			if input := record.Metadata.Input; input != nil && (input.Source == nil || *input.Source != canonical.InputNotice) {
+				first = min(first, i)
+			}
+		}
+		if first < cut {
+			for i := len(cuts) - 1; i >= 0; i-- {
+				if cuts[i] <= first {
+					cut = cuts[i]
+					break
+				}
+			}
+		}
 	}
 	worthwhile := false
 	for _, record := range visible[start:cut] {
