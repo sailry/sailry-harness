@@ -12,6 +12,12 @@ import (
 // frame, and the message edited in its bubble. An edit whose turn left the
 // history ends.
 func (r *Runtime) projectControls(c *ui.Context, cv *viewmodel.Conversation, comp *composer.State) {
+	if cv.Running() {
+		last := &cv.Turns[len(cv.Turns)-1]
+		comp.SyncStopTarget(last.ID, last.Reply.Status == conversation.Stopping)
+	} else {
+		comp.SyncStopTarget("", false)
+	}
 	if r.conversationPresentations[cv].preview {
 		cv.Session.ReadOnly = true
 		for i := range cv.Turns {

@@ -19,6 +19,7 @@ const (
 	AttachmentProgressPart
 	VoiceLevelsPart
 	VoiceCaptionPart
+	stopPart
 	partCount
 )
 

@@ -74,6 +74,9 @@ type State struct {
 	Model             string  // the chosen Model's ID
 	Effort            float64 // index into the chosen model's efforts
 	Running           bool    // a reply is running: Stop replaces Send
+	stopTurn          string
+	stopRequested     bool
+	stopConfirmed     bool
 	// Thinking: the running reply has shown nothing of its answer yet; the
 	// border beam shows meanwhile.
 	Thinking bool
@@ -1056,8 +1059,8 @@ func (s *State) sendButton(c *ui.Context, ctx *Context, submit func() bool, stop
 	// Only a change to this action can interrupt a press. The surrounding
 	// plugin controls and a pending draft have independent lifetimes.
 	type presentation struct {
-		label, tip    string
-		blocked, stop bool
+		label, tip, turn        string
+		blocked, stop, stopping bool
 	}
 	state := ui.NewMemo(func() presentation {
 		s.observe(RunPart)
@@ -1073,9 +1076,15 @@ func (s *State) sendButton(c *ui.Context, ctx *Context, submit func() bool, stop
 		}
 		if s.Stops() {
 			label := i18n.T(c, "chat_stop")
-			if !s.Running {
-				label = i18n.T(c, "subagent_stop")
+			if s.Running {
+				s.observe(stopPart)
+				busy := s.Stopping(s.stopTurn)
+				if busy {
+					label = i18n.T(c, "chat_stopping")
+				}
+				return presentation{label: label, tip: label, stop: true, turn: s.stopTurn, blocked: ctx.Readonly || busy, stopping: busy}
 			}
+			label = i18n.T(c, "subagent_stop")
 			return presentation{label: label, tip: label, stop: true, blocked: ctx.Readonly}
 		}
 		label := i18n.T(c, "send")
@@ -1097,14 +1106,20 @@ func (s *State) sendButton(c *ui.Context, ctx *Context, submit func() bool, stop
 		b := kit.Primary(c, p.label, p.blocked).Style(style.Size(32), style.Padding(0), style.Radius(16))
 		if v := theme.Of(c).Variant; v != nil {
 			if p.stop {
-				kit.Fill(c, b, v.Composer.Stop, false)
+				kit.Fill(c, b, v.Composer.Stop, p.blocked)
 			} else {
 				kit.Fill(c, b, v.Composer.Send, p.blocked)
 			}
 		}
 		kit.Tooltip(c, b, p.tip)
-		if p.stop {
-			b.Children(func() { ui.Icon(icons.Stop).Style(style.FontSize(16)) }).OnClick(stop)
+		if p.stopping {
+			b.Busy(true).Children(func() { kit.Busy(c) })
+		} else if p.stop {
+			b.Children(func() { ui.Icon(icons.Stop).Style(style.FontSize(16)) }).OnClick(func() {
+				if p.turn == s.stopTurn {
+					stop()
+				}
+			})
 		} else {
 			b.Children(func() { ui.Icon(icons.ArrowUp).Style(style.FontSize(16)) }).OnClick(func() { submit() })
 		}

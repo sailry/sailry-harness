@@ -1265,14 +1265,57 @@ func (x *conversationActions) Stop() {
 	// Stop belongs to the reply that exposed the control. The Node can
 	// cancel it while it is still queued or acknowledge that it already ended.
 	if x.cv.Running() {
-		if turn, err := protocol.ParseTurnID(x.cv.Turns[len(x.cv.Turns)-1].ID); err == nil {
-			x.r.command(protocol.Command{Kind: "stop_turn", Data: protocol.CommandStopTurnPayload{Turn: turn}}, "session_changed", nil)
+		last := &x.cv.Turns[len(x.cv.Turns)-1]
+		id, comp, r := last.ID, x.comp, x.r
+		if last.Reply.Status == conversation.Stopping || comp.Stopping(id) {
+			return
+		}
+		turn, err := protocol.ParseTurnID(id)
+		if err != nil {
+			x.unavailable()
+			return
+		}
+		cmd := protocol.Command{Kind: "stop_turn", Data: protocol.CommandStopTurnPayload{Turn: turn}}
+		request := r.executeScoped("", cmd, func(c *ui.Context, _ protocol.Output, err error) {
+			if err == nil {
+				return
+			}
+			comp.SetStopRequested(id, false)
+			if c == nil {
+				r.enqueue(func(c *ui.Context) { r.report(c, err, "session_changed") })
+			} else {
+				r.report(c, err, "session_changed")
+			}
+		}, r.deliverStopResult)
+		if request != (protocol.RequestID{}) {
+			comp.SetStopRequested(id, true)
 		}
 	} else if callbacks := x.comp.ActivityCallbacks; callbacks != nil && callbacks.StopChildren != nil {
 		// A reply that ended can leave its subagents running.
 		callbacks.StopChildren()
 	}
 }
+
+// The session feed owns run transitions. A receipt only settles command
+// bookkeeping and the button, so it need not project the entire window.
+// Use the window's main-thread callback across content remounts. A transient
+// progress callback could discard a receipt and leave the command busy.
+func (r *Runtime) deliverStopResult(apply func(*ui.Context)) {
+	root := r.localRuntime()
+	root.mu.Lock()
+	update := root.update
+	root.mu.Unlock()
+	if update == nil {
+		root.enqueue(apply)
+		return
+	}
+	update(func() {
+		if root.ctx.Err() == nil && r.ctx.Err() == nil {
+			apply(nil)
+		}
+	})
+}
+
 func (x *conversationActions) LoadOlder() {
 	if !x.owned() {
 		return

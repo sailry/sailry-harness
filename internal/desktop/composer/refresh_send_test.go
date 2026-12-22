@@ -39,6 +39,44 @@ func TestStopPressSurvivesDraftAndWindowRefresh(t *testing.T) {
 	}
 }
 
+func TestStopPressCannotFollowNextTurn(t *testing.T) {
+	uitest.Parallel(t)
+	state := composer.New("")
+	state.Running = true
+	state.SyncStopTarget("first", false)
+	ctx := &composer.Context{}
+	owner := &stopper{}
+	tt := trayOf(state, owner, "en", func() *composer.Context { return ctx })
+	defer tt.Close()
+	defer uitest.CheckSignals(t, tt)
+	settle(tt)
+	label := i18n.In("en", "chat_stop")
+	b, ok := tt.AccessByRole(ui.RoleButton, label)
+	if !ok {
+		t.Fatal("missing stop button")
+	}
+	at := b.Bounds.Center()
+	tt.Press(at, 0)
+	state.SyncStopTarget("second", false)
+	tt.Frame()
+	tt.Release(at)
+	tt.Frame()
+	if owner.stopped != 0 {
+		t.Fatal("releasing a press from the previous run stopped its successor")
+	}
+	tt.ClickAt(at)
+	tt.Frame()
+	if owner.stopped != 1 {
+		t.Fatal("new turn cannot be stopped")
+	}
+	state.SetStopRequested("second", true)
+	state.SetStopRequested("first", false)
+	tt.Frame()
+	if !state.Stopping("second") {
+		t.Fatal("a stale failure released a newer request")
+	}
+}
+
 func TestSendTracksSubagentActivity(t *testing.T) {
 	uitest.Parallel(t)
 	state := composer.New("")
