@@ -58,10 +58,34 @@ func (mounted *windowDockedConversation) header(c *ui.Context, heading string) {
 		}, nil)
 		overview := func() {
 			button := ui.NewMemoFunc(func() dockedHeaderOverview { return current.Get().overview }, sameDockedHeaderOverview)
-			ui.Dynamic(func() {
-				if o := button.Get(); o.model != nil {
-					key.runtime.App.RenderOverviewButton(c, o.scope, o.model, shell.HeaderButton)
+			app := key.runtime.App
+			type owner struct {
+				scope   string
+				host    shell.PanelHost
+				visible bool
+			}
+			surface := ui.NewMemo(func() owner {
+				app.Observe()
+				o := button.Get()
+				if o.model == nil {
+					return owner{}
 				}
+				return owner{o.scope, app.CapturePanelHost(o.scope), true}
+			})
+			ui.Dynamic(func() {
+				where := surface.Get()
+				if !where.visible {
+					return
+				}
+				// The shell keeps the overview model at a stable address.
+				// Publish fresh actions and content into it without retiring
+				// the trigger or interrupting a press on each notification.
+				app.RenderOverviewButton(c, where.scope, button.Peek().model, shell.HeaderButton)
+				ui.Watch(button.Get, func(next, prev dockedHeaderOverview) {
+					if prev.model != nil && next.model != nil && next.scope == where.scope {
+						app.PublishOverview(c, where.scope, next.model)
+					}
+				})
 			})
 		}
 		if fixed {
