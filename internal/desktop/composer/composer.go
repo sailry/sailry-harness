@@ -1031,15 +1031,8 @@ func (s *State) toolbar(c *ui.Context, ctx *Context, actions Actions, submit fun
 						s.Indicator(c)
 					}
 					s.endControls(c, ctx, actions)
-					if s.Dictation.Chat == nil && (s.Running || s.Dictation.Phase == Idle) {
-						state := ui.NewMemo(func() [2]bool {
-							s.observe(DraftPart)
-							s.observe(AttachmentsPart)
-							return [2]bool{s.Stops(), s.deliverable(ctx)}
-						})
-						ui.Dynamic(func() { state.Get(); s.sendButton(c, ctx, submit, actions.Stop) })
-					}
 				})
+				s.sendButton(c, ctx, submit, func() { actions.Stop() })
 			})
 		})
 	})
@@ -1051,35 +1044,62 @@ func (s *State) inlineToolbarCompact() bool { return s.width > 0 && s.width < 51
 // square stops the running reply. Send looks disabled and does nothing while
 // the draft is not deliverable.
 func (s *State) sendButton(c *ui.Context, ctx *Context, submit func() bool, stop func()) {
-	v := theme.Of(c).Variant
-	if s.Stops() {
-		label := "chat_stop"
+	// Only a change to this action can interrupt a press. The surrounding
+	// plugin controls and a pending draft have independent lifetimes.
+	type presentation struct {
+		label, tip    string
+		blocked, stop bool
+	}
+	state := ui.NewMemo(func() presentation {
+		s.observe(RunPart)
+		s.observe(ToolbarPart)
+		s.observe(NoticePart)
+		if s.Dictation.Chat != nil || !s.Running && s.Dictation.Phase != Idle {
+			return presentation{}
+		}
 		if !s.Running {
-			label = "subagent_stop"
+			s.observe(ActivityPart)
+			s.observe(DraftPart)
+			s.observe(AttachmentsPart)
 		}
-		b := kit.Primary(c, i18n.T(c, label), ctx.Readonly).Disabled(ctx.Readonly).Style(style.Size(32), style.Padding(0), style.Radius(16))
-		if v != nil {
-			kit.Fill(c, b, v.Composer.Stop, false)
+		if s.Stops() {
+			label := i18n.T(c, "chat_stop")
+			if !s.Running {
+				label = i18n.T(c, "subagent_stop")
+			}
+			return presentation{label: label, tip: label, stop: true, blocked: ctx.Readonly}
 		}
-		kit.Tooltip(c, b, i18n.T(c, label))
-		b.Children(func() { ui.Icon(icons.Stop).Style(style.FontSize(16)) }).OnClick(stop)
-		return
-	}
-	blocked := !s.deliverable(ctx)
-	b := kit.Primary(c, i18n.T(c, "send"), blocked).Style(style.Size(32), style.Padding(0), style.Radius(16))
-	if v != nil {
-		kit.Fill(c, b, v.Composer.Send, blocked)
-	}
-	tip := i18n.T(c, "send")
-	if blocked && !s.Running {
-		if len(ctx.Models) == 0 {
-			tip = ctx.noModelText(c)
-		} else if s.Chosen(ctx.Models).ID == "" {
-			tip = i18n.T(c, "composer_notice_select_model")
+		label := i18n.T(c, "send")
+		next := presentation{label: label, tip: label, blocked: !s.deliverable(ctx)}
+		if next.blocked {
+			if len(ctx.Models) == 0 {
+				next.tip = ctx.noModelText(c)
+			} else if s.Chosen(ctx.Models).ID == "" {
+				next.tip = i18n.T(c, "composer_notice_select_model")
+			}
 		}
-	}
-	kit.Tooltip(c, b, tip)
-	b.Children(func() { ui.Icon(icons.ArrowUp).Style(style.FontSize(16)) }).OnClick(func() { submit() })
+		return next
+	})
+	ui.Dynamic(func() {
+		p := state.Get()
+		if p.label == "" {
+			return
+		}
+		b := kit.Primary(c, p.label, p.blocked).Style(style.Size(32), style.Padding(0), style.Radius(16))
+		if v := theme.Of(c).Variant; v != nil {
+			if p.stop {
+				kit.Fill(c, b, v.Composer.Stop, false)
+			} else {
+				kit.Fill(c, b, v.Composer.Send, p.blocked)
+			}
+		}
+		kit.Tooltip(c, b, p.tip)
+		if p.stop {
+			b.Children(func() { ui.Icon(icons.Stop).Style(style.FontSize(16)) }).OnClick(stop)
+		} else {
+			b.Children(func() { ui.Icon(icons.ArrowUp).Style(style.FontSize(16)) }).OnClick(func() { submit() })
+		}
+	})
 }
 
 // contextBar is under the surface, inset to its controls: the project and
