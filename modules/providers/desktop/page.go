@@ -154,7 +154,7 @@ func (m *Controller) channelList(c *ui.Context) {
 			search := i18n.T(c, "provider_list_search")
 			ui.SearchField(query).Key("search").Style(style.Width(210)).Placeholder(search).Label(search)
 			options := ui.NewMemoFunc(func() []family { m.ObserveProviders(); return m.families(c) }, slices.Equal[[]family])
-			ui.Dynamic(func() { families(c, options.Get(), selected) })
+			families(c, options.Get, selected)
 			add := settings.IconButton(c, "add", icons.Plus, i18n.T(c, "settings_add"), true, false)
 			kit.Tooltip(c, add, i18n.T(c, "provider_add_title"))
 			add.OnClick(func() {
@@ -291,13 +291,37 @@ func (m *Controller) families(c *ui.Context) []family {
 }
 
 // families is All, then each brand with its mark, the list's filter.
-func families(c *ui.Context, optionsList []family, selected *ui.Signal[string]) {
+func families(c *ui.Context, options func() []family, selected *ui.Signal[string]) {
 	title := i18n.T(c, "provider_type")
-	options := []kit.SelectOption{{Label: i18n.T(c, "provider_all"), Image: icons.Settings2}}
-	for _, f := range optionsList {
-		options = append(options, kit.SelectOption{Value: f.id, Label: f.name, Image: icons.BrandColor(f.id)})
+	id, all := "setting-"+title, i18n.T(c, "provider_all")
+	shown := ui.NewMemo(func() string {
+		current := selected.Get()
+		if current == "" {
+			return all
+		}
+		for _, f := range options() {
+			if f.id == current {
+				return f.name
+			}
+		}
+		return current
+	})
+	choose := func(item *kit.Item, value string) {
+		if item.Checked(value == selected.Peek()).Chosen() && value != selected.Peek() {
+			selected.Set(value)
+		}
 	}
-	kit.SelectField(c, "setting-"+title, selected, kit.SelectProps{Label: title, Options: options})
+	// The catalog may arrive after the channels, even during a press.
+	kit.MenuButton(c, id, func(b ui.Element) {
+		kit.SelectTrigger(c, b.Label(title), shown.Get, func() bool { return false }, func() bool { return kit.MenuOpen(c, id) })
+	}, func(menu *kit.Menu) {
+		choose(menu.Item(all).Image(icons.Settings2), "")
+		menu.DynamicTail(func(items *kit.Menu) {
+			for _, f := range options() {
+				choose(items.Item(f.name).Image(icons.BrandColor(f.id)), f.id)
+			}
+		})
+	}, kit.MenuOptions{MaxHeight: 320, Match: true})
 }
 
 // Keep one identity across the picker, channel and editor even after a rename.

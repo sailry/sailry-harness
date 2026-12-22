@@ -15,6 +15,59 @@ import (
 
 var testCatalog = i18n.New(Locales)
 
+func TestBrandCatalogKeepsPressedFilterAndOpenMenu(t *testing.T) {
+	s := settings.NewLive()
+	m := For(s)
+	view := uitest.New(func(c *ui.Context) {
+		i18n.Bind(c, testCatalog)
+		theme.Apply(c, "", theme.Dark)
+		Page().Render(c, s)
+	}, 1100, 900, 1, "en", ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+	defer view.Close()
+	defer uitest.CheckSignals(t, view)
+	view.Frame()
+	button, ok := view.AccessByRole(ui.RoleMenuButton, testCatalog.In("en", "provider_type"))
+	if !ok {
+		t.Fatal("missing provider filter")
+	}
+	view.Press(button.Bounds.Center(), 0)
+	view.Frame()
+	before := len(view.Remakes())
+	m.Brands = []preview.Brand{{ID: "first", Name: "First brand"}}
+	m.Refresh()
+	view.Frame()
+	for _, r := range view.Remakes()[before:] {
+		if r.Remade() && r.Retired > 0 {
+			t.Errorf("a late brand replaced the pressed filter: %+v", r)
+		}
+	}
+	view.Release(button.Bounds.Center())
+	view.Frame()
+	if !view.HasText("First brand") {
+		t.Fatal("catalog arrival interrupted the press")
+	}
+	m.Brands = append(m.Brands, preview.Brand{ID: "second", Name: "Second brand"})
+	m.Refresh()
+	view.Frame()
+	if !view.HasText("Second brand") || !view.HasText("First brand") {
+		t.Fatal("the open filter did not receive the latest brands")
+	}
+	if err := view.Click("Second brand"); err != nil {
+		t.Fatal(err)
+	}
+	view.Advance(time.Second)
+	view.Frame()
+	if m.family != "second" || !view.HasText("Second brand") {
+		t.Fatal("the late brand could not be selected")
+	}
+	m.Brands[1].Name = "Renamed brand"
+	m.Refresh()
+	view.Frame()
+	if !view.HasText("Renamed brand") {
+		t.Fatal("selected brand label is stale")
+	}
+}
+
 func TestAddProviderRequiresUsableMetadata(t *testing.T) {
 	for _, test := range []struct {
 		name    string
