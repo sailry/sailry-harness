@@ -23,11 +23,18 @@ type projectedSegment struct {
 }
 
 func (p *guidanceSnapshot) capture(m *sessionMount, t *Turn) bool {
-	if len(t.Segments) == 0 {
-		return true
-	}
 	if len(t.Segments) > maxProjectedItems {
 		return false
+	}
+	p.captureSegments(m, t)
+	return true
+}
+
+// Published history can retain all segments after its other dependencies
+// have been captured. Live and mutable inputs use the bounded path above.
+func (p *guidanceSnapshot) captureSegments(m *sessionMount, t *Turn) {
+	if len(t.Segments) == 0 {
+		return
 	}
 	*p = make(guidanceSnapshot, len(t.Segments))
 	for i, seg := range t.Segments {
@@ -44,7 +51,6 @@ func (p *guidanceSnapshot) capture(m *sessionMount, t *Turn) bool {
 			part.expanded = append(part.expanded, m.state.opened("user-more-"+in.ID))
 		}
 	}
-	return true
 }
 
 func (p guidanceSnapshot) matches(m *sessionMount, t *Turn) bool {

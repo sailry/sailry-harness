@@ -420,7 +420,8 @@ func (m *sessionMount) publishedSnapshot(i int, revision uint64, prev *published
 		}
 	}
 	next := &publishedRow{key: key, status: r.Status, revision: revision}
-	if history && next.input.capture(t.Images, t.Files) && next.guidance.capture(m, t) && captureBlocks(&next.blocks, r.Blocks, key.resources) {
+	if history && next.input.capture(t.Images, t.Files) && captureBlocks(&next.blocks, r.Blocks, key.resources) {
+		next.guidance.captureSegments(m, t)
 		next.history = true
 		next.extras = m.inputExtras(t.ID, t.ExternalSender, t.Origin, t.Marker)
 		next.citations = slices.Clone(r.Citations)
