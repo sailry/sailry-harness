@@ -127,6 +127,9 @@ type Context struct {
 	// over it and under the activity strip; a queue tray shows between the
 	// two, still tucked onto the surface.
 	AboveSlot func(*ui.Context)
+	// WelcomeShortcuts supplies the built-in row when no host row is set.
+	// It follows its own card and appearance bindings.
+	WelcomeShortcuts func(*ui.Context)
 	// Model notices belong to the toolbar. Other notices sit above the input.
 	Notice *TrayNotice
 	// PackageBranch says a package's context control chooses the branch and

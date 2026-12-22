@@ -1144,7 +1144,7 @@ func (a *App) projectSession(c *ui.Context, cv *preview.Conversation, comp *comp
 		ctx.Placeholder = strings.TrimSpace(a.ComposerPlaceholder(c))
 	}
 	if showsWelcome(cv) && ctx.AboveSlot == nil {
-		ctx.AboveSlot = a.WelcomeShortcutSlot(func(prompt string) { comp.FillPrompt(prompt) })
+		ctx.WelcomeShortcuts = a.WelcomeShortcutSlot(func(prompt string) { comp.FillPrompt(prompt) })
 	}
 	return ctx, act, stats
 }
@@ -1701,21 +1701,28 @@ func (x *actions) OpenFile(f conversation.File) {
 }
 
 // WelcomeShortcutSlot is the welcome page's mode shortcuts as a row over
-// the composer (its AboveSlot), where a conversation's prompts show; nil on
+// the composer, where a conversation's prompts show. It is nil on
 // a compact welcome page. A shortcut runs as ActivateWelcomeCard.
 func (a *App) WelcomeShortcutSlot(fill func(string)) func(*ui.Context) {
 	if a.Messages.WelcomeCompact {
 		return nil
 	}
 	return func(c *ui.Context) {
-		shortcuts := conversation.WelcomeShortcuts(c, a.Messages)
-		capsules := make([]composer.Capsule, len(shortcuts))
-		for i, shortcut := range shortcuts {
-			capsules[i] = composer.Capsule{Label: shortcut.Card.Title,
-				Lead:    func(c *ui.Context) { shortcut.Icon(c, 16) },
-				OnClick: func() { a.ActivateWelcomeCard(c, shortcut.Card, fill) }}
-		}
-		composer.CapsuleStrip(c, capsules)
+		cards := ui.NewMemoFunc(func() []conversation.WelcomeCard {
+			a.Observe()
+			return slices.Clone(a.Messages.DefaultCards)
+		}, slices.Equal)
+		ui.Dynamic(func() {
+			cards.Get()
+			shortcuts := conversation.WelcomeShortcuts(c, a.Messages)
+			capsules := make([]composer.Capsule, len(shortcuts))
+			for i, shortcut := range shortcuts {
+				capsules[i] = composer.Capsule{Label: shortcut.Card.Title,
+					Lead:    func(c *ui.Context) { shortcut.Icon(c, 16) },
+					OnClick: func() { a.ActivateWelcomeCard(c, shortcut.Card, fill) }}
+			}
+			composer.CapsuleStrip(c, capsules)
+		})
 	}
 }
 

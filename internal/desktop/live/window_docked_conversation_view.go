@@ -250,7 +250,7 @@ func (mounted *windowDockedConversation) renderSurface(c *ui.Context, composerOn
 				next, act, source := mounted.projectDockedComposer(c, target, comp, composerOnly)
 				welcome := !composerOnly && mounted.showsWelcome(target, next)
 				if welcome && !mounted.spec.HideWelcomeShortcuts && next.AboveSlot == nil {
-					next.AboveSlot = r.App.WelcomeShortcutSlot(func(prompt string) { comp.FillPrompt(prompt) })
+					next.WelcomeShortcuts = r.App.WelcomeShortcutSlot(func(prompt string) { comp.FillPrompt(prompt) })
 				}
 				display = target
 				// Feed-only deliveries skip the window's after-frame hook. Observe

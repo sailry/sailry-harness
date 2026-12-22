@@ -436,11 +436,27 @@ func View(c *ui.Context, s *State, ctx *Context, actions Actions) {
 					s.noticeTray(c, ctx)
 				})
 			}, func() {
-				ui.Dynamic(func() {
-					s.observe(NoticePart)
+				type above struct {
+					custom, shortcuts bool
+					revision          uint64
+				}
+				row := ui.NewMemo(func() above {
+					rev := s.observe(NoticePart)
 					if ctx.AboveSlot != nil {
-						ui.Column().Style(style.Width(style.Fill), style.MinWidth(0), style.Margin(0, 0, aboveGap, 0)).Children(func() { ctx.AboveSlot(c) })
+						return above{custom: true, revision: rev}
 					}
+					return above{shortcuts: ctx.WelcomeShortcuts != nil}
+				})
+				ui.Dynamic(func() {
+					slot := row.Get()
+					if !slot.custom && !slot.shortcuts {
+						return
+					}
+					draw := ctx.WelcomeShortcuts
+					if slot.custom {
+						draw = ctx.AboveSlot
+					}
+					ui.Column().Style(style.Width(style.Fill), style.MinWidth(0), style.Margin(0, 0, aboveGap, 0)).Children(func() { draw(c) })
 				})
 				s.noticeTray(c, ctx)
 			})

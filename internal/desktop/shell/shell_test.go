@@ -712,6 +712,46 @@ func TestWelcome(t *testing.T) {
 	}
 }
 
+func TestWelcomeShortcutSurvivesBackgroundRefresh(t *testing.T) {
+	a, tt := newTester(t)
+	cv := newChat(t, a, tt)
+	still(tt)
+	btn, ok := tt.AccessByRole(ui.RoleButton, i18n.In("en", "welcome_review"))
+	if !ok {
+		t.Fatal("missing review shortcut")
+	}
+	pt := btn.Bounds.Center()
+	start := len(tt.Remakes())
+	tt.Press(pt, 0)
+	for range 6 {
+		a.Notify()
+		tt.Frame()
+	}
+	for _, r := range tt.Remakes()[start:] {
+		if r.Remade() && r.Retired >= 5 && strings.Contains(r.At, "composer/composer.go") {
+			t.Errorf("replaced shortcuts on a background update: %+v", r)
+		}
+	}
+	tt.Release(pt)
+	still(tt)
+	if got, want := a.Composer(cv.ID).Draft, i18n.In("en", "welcome_review_prompt"); got != want {
+		t.Errorf("background refresh interrupted shortcut: %q, want %q", got, want)
+	}
+	a.Messages.DefaultCards = []conversation.WelcomeCard{{Title: "welcome_build", FillPrompt: "welcome_build_prompt"}}
+	a.Notify()
+	still(tt)
+	if _, ok := tt.AccessByRole(ui.RoleButton, i18n.In("en", "welcome_explore")); ok {
+		t.Fatal("shortcut kept its old title")
+	}
+	a.Messages.DefaultCards[0].Title = "welcome_explore"
+	a.Notify()
+	still(tt)
+	clickButton(t, tt, i18n.In("en", "welcome_explore"))
+	if got := a.Composer(cv.ID).Draft; got != i18n.In("en", "welcome_build_prompt") {
+		t.Errorf("updated shortcut used a stale prompt: %q", got)
+	}
+}
+
 func TestComposerDraftDefaultsToMostRecentProject(t *testing.T) {
 	now := time.Now()
 	older := &viewmodel.Project{
