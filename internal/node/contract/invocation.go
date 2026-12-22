@@ -28,6 +28,9 @@ type AgentInvocation struct {
 	AuthorizationFailure *protocol.Fault
 	Instructions         []AgentInstruction
 	Compaction           CompactionPolicy
+	// SkillKeys binds exact catalog names to durable package:skill selections.
+	// The engine sets it once before constructing the turn's management tools.
+	SkillKeys map[string]string `json:"-"`
 	// Media holds the per-purpose model assignments frozen at admission.
 	Media MediaCapture
 	// Assistant is the declaration frozen by the turn's assistant binding.

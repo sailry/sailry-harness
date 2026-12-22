@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"maps"
 	"slices"
 
 	"github.com/sailry/sailry-harness/internal/node/agent/canonical"
@@ -32,6 +33,7 @@ func (r *Runtime) captureResources(x *execution) error {
 		return err
 	}
 	x.resources.AddNativeSkills(r.nativeSkills)
+	x.inv.SkillKeys = maps.Clone(x.resources.SkillKeys())
 	x.skillContext, err = x.resources.Catalog(x.inv.Session.Delegation != nil)
 	if err != nil {
 		return err

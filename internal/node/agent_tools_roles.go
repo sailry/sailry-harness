@@ -26,6 +26,25 @@ var (
 	teamFields = []string{"key", "name", "description", "instructions", "model", "members", "appearance"}
 )
 
+// Only resolve explicitly supplied skills. An unrelated edit must leave even
+// temporarily unavailable selections untouched. No digest repair is allowed
+// when saving a persistent role.
+func mergeAgentRole(base any, input map[string]json.RawMessage, keys map[string]string, role *protocol.RoleProfile) error {
+	if err := catalogMerge(base, input, agentFields, role); err != nil {
+		return err
+	}
+	if _, supplied := input["skills"]; supplied {
+		for i, name := range role.Skills {
+			key, ok := keys[name]
+			if !ok {
+				return connectionFault(protocol.ErrorCodeInvalidRequest, "use exact skill names from this turn's catalog, including any package prefix")
+			}
+			role.Skills[i] = key
+		}
+	}
+	return store.ValidateRole(*role)
+}
+
 // catalogRevision reads an exact positive decimal-string revision.
 func catalogRevision(value json.RawMessage) (uint64, bool) {
 	var text string
@@ -110,7 +129,7 @@ func (node *Node) catalogTools(inv *store.AgentInvocation, includeSessionApply b
 		properties := map[string]any{"key": text, "name": text, "instructions": text, "description": text, "read_only": map[string]any{"type": "boolean"},
 			"model": nullable, "max_turns": map[string]any{"type": []any{"integer", "null"}, "minimum": 1}, "appearance": nullable}
 		if plugins.SkillsEnabled {
-			properties["skills"] = map[string]any{"type": "array", "items": text}
+			properties["skills"] = map[string]any{"type": "array", "items": text, "description": "Exact names from this turn's skills list, including any package prefix shown."}
 		}
 		if identity {
 			properties["id"], properties["expected_revision"] = text, revision
@@ -258,11 +277,8 @@ func (node *Node) catalogTools(inv *store.AgentInvocation, includeSessionApply b
 				base := map[string]any{"id": protocol.NewRoleID(), "revision": 0, "key": "", "name": "", "description": "", "instructions": "",
 					"read_only": false, "model": nil, "max_turns": nil, "skills": []string{}, "appearance": nil}
 				var role protocol.RoleProfile
-				if err := catalogMerge(base, input, agentFields, &role); err != nil {
-					return protocol.Command{}, err
-				}
 				// An invalid definition is refused before its approval is requested.
-				if err := store.ValidateRole(role); err != nil {
+				if err := mergeAgentRole(base, input, inv.SkillKeys, &role); err != nil {
 					return protocol.Command{}, err
 				}
 				return protocol.Command{Kind: "put_role", Data: &protocol.CommandPutRolePayload{Role: role}}, nil
@@ -298,10 +314,7 @@ func (node *Node) catalogTools(inv *store.AgentInvocation, includeSessionApply b
 					return protocol.Command{}, changed
 				}
 				var role protocol.RoleProfile
-				if err := catalogMerge(roles[index], input, agentFields, &role); err != nil {
-					return protocol.Command{}, err
-				}
-				if err := store.ValidateRole(role); err != nil {
+				if err := mergeAgentRole(roles[index], input, inv.SkillKeys, &role); err != nil {
 					return protocol.Command{}, err
 				}
 				return protocol.Command{Kind: "put_role", Data: &protocol.CommandPutRolePayload{Role: role, ExpectedRevision: expected}}, nil
