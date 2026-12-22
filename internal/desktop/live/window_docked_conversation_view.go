@@ -190,7 +190,7 @@ func (mounted *windowDockedConversation) renderSurface(c *ui.Context, composerOn
 			if r.App.WindowMounted() {
 				ui.WatchFunc(func() bool { r.App.Observe(); return true }, func(bool, bool) { general = true }, nil)
 			}
-			type controls struct{ running, thinking, searching, blocked, readonly bool }
+			type controls struct{ running, searching, blocked, readonly bool }
 			var previous controls
 			var draft string
 			update := func() {
@@ -217,7 +217,7 @@ func (mounted *windowDockedConversation) renderSurface(c *ui.Context, composerOn
 				if shape.drop {
 					shape.project, shape.host = comp.Project, comp.Host
 				}
-				current := controls{comp.Running, comp.Thinking, comp.Searching, next.SendBlocked, next.Readonly}
+				current := controls{comp.Running, comp.Searching, next.SendBlocked, next.Readonly}
 				if context == nil || mode.Peek() != shape {
 					context, actions = next, act
 					mode.Set(shape)

@@ -155,17 +155,17 @@ func (s *State) activity(c *ui.Context, ctx *Context, actions Actions) {
 	ui.Row().Style(style.Width(style.Fill), style.MinHeight(28), style.Padding(0, 16, 0, 16), style.Gap(8), style.Wrap(true), style.Align(style.Center)).Children(func() {
 		// Scroll activity in the space left by the pinned interaction controls.
 		capsuleRow(c).Style(style.Grow(1), style.Basis(0), style.Height(28), style.Align(style.Center)).Children(func() {
-			ui.Dynamic(func() {
+			s.badges(c, ctx, actions)
+			type progress struct {
+				steps    []conversation.Step
+				animated bool
+			}
+			tasks := ui.NewMemoFunc(func() progress {
 				s.observe(ActivityPart)
 				a := ctx.Activity
-				if a.ResourceBadge != nil {
-					s.badge(c, *a.ResourceBadge, actions)
-				}
-				for _, b := range a.Badges {
-					s.badge(c, b, actions)
-				}
-				s.progress(c, a.Progress, a.Connected && !a.Unsynced)
-			})
+				return progress{slices.Clone(a.Progress), a.Connected && !a.Unsynced}
+			}, func(a, b progress) bool { return a.animated == b.animated && slices.Equal(a.steps, b.steps) })
+			ui.Dynamic(func() { p := tasks.Get(); s.progress(c, p.steps, p.animated) })
 			s.commandActivity(c, ctx, actions)
 			s.subagents(c, ctx, actions)
 		})
@@ -212,6 +212,101 @@ func tone(p *theme.Palette, t kit.Tone) style.Color {
 		return p.Danger
 	}
 	return p.MutedForeground
+}
+
+// Compare only the displayed values of each badge. An activation resolves
+// its latest callback, including when a tool event arrives during a press.
+func (s *State) badges(c *ui.Context, ctx *Context, actions Actions) {
+	type key struct {
+		id       string
+		resource bool
+	}
+	order := ui.NewMemoFunc(func() []key {
+		s.observe(ActivityPart)
+		a := ctx.Activity
+		var keys []key
+		if a.ResourceBadge != nil {
+			keys = append(keys, key{a.ResourceBadge.ID, true})
+		}
+		for _, b := range a.Badges {
+			keys = append(keys, key{b.ID, false})
+		}
+		return keys
+	}, slices.Equal[[]key])
+	ui.For(order.Get, func(k key) key { return k }, func(k key) {
+		current := func() *StatusBadge {
+			a := &ctx.Activity
+			if k.resource {
+				if b := a.ResourceBadge; b != nil && b.ID == k.id {
+					return b
+				}
+			} else {
+				for i := range a.Badges {
+					if a.Badges[i].ID == k.id {
+						return &a.Badges[i]
+					}
+				}
+			}
+			return nil
+		}
+		type display struct {
+			badge                    StatusBadge
+			activate, open, disabled bool
+		}
+		value := ui.NewMemoFunc(func() display {
+			s.observe(ActivityPart)
+			b := current()
+			if b == nil {
+				return display{}
+			}
+			d := display{badge: *b, activate: b.Activate != nil}
+			d.badge.Activate = nil
+			if panel := b.Panel; panel != nil {
+				cp := *panel
+				cp.Body, cp.Empty = Text{Label: panel.Body.in(c)}, Text{Label: panel.Empty.in(c)}
+				cp.Buttons = slices.Clone(panel.Buttons)
+				for i, btn := range panel.Buttons {
+					cp.Buttons[i].Label = Text{Label: btn.Label.in(c)}
+				}
+				d.badge.Panel = &cp
+			}
+			d.badge.Label = Text{Label: b.Label.in(c)}
+			d.badge.Segment = slices.Clone(b.Segment)
+			for i, sg := range b.Segment {
+				d.badge.Segment[i].Text = Text{Label: sg.Text.in(c)}
+			}
+			d.badge.Details = slices.Clone(b.Details)
+			for i, detail := range b.Details {
+				d.badge.Details[i].Label = Text{Label: detail.Label.in(c)}
+			}
+			if callbacks := s.statusCallbacks; !d.activate && callbacks != nil {
+				if callbacks.Open != nil {
+					d.open = callbacks.Open(k.id)
+				}
+				if callbacks.Enabled != nil {
+					d.disabled = !callbacks.Enabled(k.id)
+				}
+			}
+			return d
+		}, func(a, b display) bool {
+			return a.badge.Icon == b.badge.Icon && reflect.DeepEqual(a, b)
+		})
+		ui.Dynamic(func() {
+			d := value.Get()
+			if current() == nil {
+				return
+			}
+			b := d.badge
+			if d.activate {
+				b.Activate = func() {
+					if next := current(); next != nil && next.Activate != nil {
+						next.Activate()
+					}
+				}
+			}
+			s.badge(c, b, actions)
+		})
+	})
 }
 
 // badge is a plugin's Status capsule; a popover one opens its panel above

@@ -510,7 +510,12 @@ func (s *State) surface(c *ui.Context, ctx *Context, actions Actions, submit fun
 		})
 	})
 	// Keep the paint callbacks in sync without reading the theme at paint time.
-	beam := kit.BorderBeamLevel(surface, func() bool { s.observe(RunPart); return s.Running && s.Thinking && !ctx.Readonly })
+	beam := kit.BorderBeamLevel(surface, func() bool {
+		s.observe(RunPart)
+		// The first tool can end thinking without changing any controls.
+		s.observe(ActivityPart)
+		return s.Running && s.Thinking && !ctx.Readonly
+	})
 	var fps float32
 	ui.Watch(func() float32 { return kit.ActivityFrameRate(c) }, func(rate, _ float32) {
 		fps = rate

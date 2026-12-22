@@ -189,7 +189,7 @@ func (a *App) conversation(c *ui.Context, cv *preview.Conversation, focus ui.Ele
 	var entry *overviewPopover
 	var initialOverview *composer.Overview
 	welcome := ui.NewSignal(false)
-	var running, thinking, searching bool
+	var running, searching bool
 	var draft string
 	var blocked, readonly, loading bool
 	overview := func() *composer.Overview {
@@ -241,7 +241,7 @@ func (a *App) conversation(c *ui.Context, cv *preview.Conversation, focus ui.Ele
 				if loading != cv.Session.Loading || running != comp.Running || readonly != ctx.Readonly {
 					comp.Refresh(composer.LocationPart)
 				}
-				if loading != cv.Session.Loading || running != comp.Running || thinking != comp.Thinking || searching != comp.Searching || blocked != ctx.SendBlocked || readonly != ctx.Readonly {
+				if loading != cv.Session.Loading || running != comp.Running || searching != comp.Searching || blocked != ctx.SendBlocked || readonly != ctx.Readonly {
 					comp.Refresh(composer.RunPart, composer.ToolbarPart, composer.NoticePart, composer.DraftPart)
 				} else if draft != comp.Draft {
 					comp.Refresh(composer.DraftPart)
@@ -258,7 +258,7 @@ func (a *App) conversation(c *ui.Context, cv *preview.Conversation, focus ui.Ele
 				entry.observe(overview())
 			}
 		}
-		running, thinking, searching = comp.Running, comp.Thinking, comp.Searching
+		running, searching = comp.Running, comp.Searching
 		draft, blocked, readonly, loading = comp.Draft, ctx.SendBlocked, ctx.Readonly, cv.Session.Loading
 	}
 	a.watchSession(id, true, project)

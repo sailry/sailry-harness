@@ -111,3 +111,46 @@ func TestComposerInputKeepsTranscript(t *testing.T) {
 		t.Fatalf("lost visible content %q", tt.Texts())
 	}
 }
+
+func TestFirstToolKeepsComposerControls(t *testing.T) {
+	a, tt := conversationLayoutFixture(t, 1540)
+	cv := a.Data.Find(a.Sidebar.Selected)
+	feed := &splitFeedActions{generation: 1}
+	version, clicked := 1, 0
+	a.Hooks.Conversation = func(c *ui.Context, cv *viewmodel.Conversation, comp *composer.State) (*composer.Context, ConversationActions) {
+		if feed.actions == nil {
+			feed.actions = &actions{a: a, c: c, cv: cv, comp: comp}
+		}
+		a.TrackSession(cv.Node, cv.ID, cv)
+		n := version
+		return &composer.Context{Activity: composer.Activity{Connected: true, ResourceBadge: &composer.StatusBadge{ID: "files", Label: composer.Text{Label: "Changes"}, Activate: func() { clicked = n }}, Progress: []conversation.Step{{Text: "Read"}}}}, feed
+	}
+	cv.Status = viewmodel.Running
+	cv.Turns = []conversation.Turn{{ID: "current", User: "Inspect", Reply: conversation.Reply{Status: conversation.Running, Phase: conversation.Thinking}}}
+	a.Notify()
+	settle(tt)
+	btn, ok := tt.AccessByRole(ui.RoleButton, "Changes")
+	if !ok {
+		t.Fatalf("missing changes badge: %q", tt.Texts())
+	}
+	at := btn.Bounds.Center()
+	tt.Press(at, 0)
+	before := len(tt.Remakes())
+	r := &cv.Turns[0].Reply
+	r.Phase = conversation.ExecutingTool
+	r.Blocks = []conversation.Block{{Kind: conversation.ToolsBlock, Calls: []conversation.Call{{ID: "read", Label: "Reading", Running: true}}}}
+	version++
+	feed.generation++
+	a.NotifySession(cv.ID)
+	tt.Frame()
+	tt.Release(at)
+	settle(tt)
+	if clicked != version || !tt.HasText("Reading") {
+		t.Fatalf("lost press or tool: clicked=%d, text=%q", clicked, tt.Texts())
+	}
+	for _, rec := range tt.Remakes()[before:] {
+		if rec.Remade() && strings.Contains(rec.At, "/composer/") && rec.Made > 0 {
+			t.Fatalf("tool replaced composer controls: %+v", rec)
+		}
+	}
+}
