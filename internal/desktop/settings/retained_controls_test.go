@@ -72,3 +72,27 @@ func TestPluginSwitchSurvivesCatalogProjection(t *testing.T) {
 	}
 	t.Fatalf("no switch %q", label)
 }
+
+func TestGeneralIgnoresUnrelatedModelUpdates(t *testing.T) {
+	m := NewModel(preview.SettingsData())
+	tt := ui.NewTester(func() { general(ui.Current(), m) }, 960, 900)
+	defer tt.Close()
+	tt.SetLocale("en")
+	tt.Frame()
+	start := len(tt.Remakes())
+	for i := range 5 {
+		m.Sessions = i
+		m.Refresh()
+		tt.Frame()
+	}
+	for _, r := range tt.Remakes()[start:] {
+		if r.Retired != 0 {
+			t.Fatalf("unrelated session count replaced preference rows: %+v", r)
+		}
+	}
+	m.SetBusy(BusyDiagnostics, true)
+	tt.Frame()
+	if !findButton(t, tt, i18n.In("en", "telemetry_send_action")).Busy {
+		t.Fatal("diagnostics button missed its busy state")
+	}
+}

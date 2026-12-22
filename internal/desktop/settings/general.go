@@ -37,7 +37,16 @@ func general(c *ui.Context, m *Model) {
 		values.Get()
 		generalControls(c, m)
 	})
-	ui.Dynamic(func() { m.observe(); telemetry(c, m) })
+	type diagnostics struct {
+		draft                                                          Telemetry
+		pending, resetting, sending, resetUnavailable, sendUnavailable bool
+	}
+	actions := ui.NewMemo(func() diagnostics {
+		m.observe()
+		return diagnostics{m.Telemetry.Draft, m.Telemetry.Pending, m.Busy[BusyTelemetry], m.Busy[BusyDiagnostics],
+			m.Live && m.ResetTelemetry == nil, m.Live && m.SendDiagnostics == nil}
+	})
+	ui.Dynamic(func() { actions.Get(); telemetry(c, m) })
 }
 
 func (m *Model) PreferenceChanged() {
@@ -111,11 +120,15 @@ func telemetry(c *ui.Context, m *Model) {
 				})
 			})
 			kit.Row(c, "support", i18n.T(c, "telemetry_support"), "", func() {
-				if m.RecentDiagnostic != nil && t.Saved.Errors {
-					if at, send := m.RecentDiagnostic(); send != nil {
-						kit.Secondary(c, i18n.T(c, "telemetry_send_incident", "time", at.Format("15:04:05"))).Key("incident").Disabled(t.Pending).OnClick(send)
+				// A new incident can replace its send callback without changing any switch.
+				ui.Dynamic(func() {
+					m.observe()
+					if m.RecentDiagnostic != nil && t.Saved.Errors {
+						if at, send := m.RecentDiagnostic(); send != nil {
+							kit.Secondary(c, i18n.T(c, "telemetry_send_incident", "time", at.Format("15:04:05"))).Key("incident").Disabled(t.Pending).OnClick(send)
+						}
 					}
-				}
+				})
 				kit.SecondaryBusy(c, i18n.T(c, "telemetry_send_action"), m.Busy[BusyDiagnostics]).Key("send").Style(style.Height(28), style.PaddingX(10)).Disabled(m.Live && (m.SendDiagnostics == nil || t.Pending)).OnClick(func() {
 					if m.SendDiagnostics != nil {
 						m.SendDiagnostics()
