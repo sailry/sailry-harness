@@ -289,8 +289,11 @@ func (a *App) route() pageRoute {
 			k.active = a.panes.Active
 			if k.active.Kind == panes.Session || k.active.Kind == "" {
 				k.active = session(a.Sidebar.Selected)
-				k.node = a.Sidebar.SelectedNode()
-				k.available = a.SelectedConversation() != nil
+				// A restored ID-only selection already displays a concrete
+				// host. Clicking that row must keep its mounted transcript.
+				if cv := a.SelectedConversation(); cv != nil {
+					k.node, k.available = cv.Node, true
+				}
 			}
 		}
 	case HostPage:

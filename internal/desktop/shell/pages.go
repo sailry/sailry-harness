@@ -230,9 +230,13 @@ func (a *App) followSelection() {
 		a.Composer(a.Sidebar.Selected).Focus()
 	}
 	if opened {
-		a.focusPane(session(a.Sidebar.Selected))
+		// A clicked row can name another host's session with the same ID.
+		// Record its host before focus restores the previous pane's host.
+		target := session(a.Sidebar.Selected)
+		a.panes.bind(target, a.Sidebar.SelectedNode())
+		a.focusPane(target)
 		// A sidebar row, also New session's draft, opens its tab.
-		a.openTab(session(a.Sidebar.Selected))
+		a.openTab(target)
 	}
 	switch a.Page {
 	case ConversationPage, SettingsPage:

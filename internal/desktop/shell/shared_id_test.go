@@ -8,9 +8,50 @@ import (
 
 	"github.com/sailry/sailry-harness/internal/desktop/composer"
 	"github.com/sailry/sailry-harness/internal/desktop/panes"
+	"github.com/sailry/sailry-harness/internal/desktop/preview"
 	"github.com/sailry/sailry-harness/internal/desktop/uitest"
 	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
 )
+
+func TestSidebarClickKeepsTheMountedHostUntilAnotherHostIsChosen(t *testing.T) {
+	d := preview.Load()
+	d.Projects, d.Unassigned = d.Projects[:2], nil
+	local, remote := d.Projects[0].Conversations[0], d.Projects[1].Conversations[0]
+	local.Node, remote.Node, remote.ID = "local", "remote", local.ID
+	for _, p := range d.Projects {
+		p.Conversations = p.Conversations[:1]
+		p.Host = p.Conversations[0].Node
+	}
+	preview.LoadAll(local)
+	a := NewLive(d)
+	a.Sidebar.Selected = local.ID
+	tt := uitest.Fast(a.View, 1280, 820, "en")
+	defer tt.Close()
+	still(tt)
+	editor := a.DraftComposer(local.ID)
+	if editor == nil || len(local.Turns) != 1000 {
+		t.Fatal("long conversation was not mounted")
+	}
+	editor.Draft = "local draft"
+	for _, cv := range []*viewmodel.Conversation{local, local, remote, remote, local} {
+		previous, main := a.SelectedConversation(), a.mainPane
+		tt.ClickAt(sidebarRow(t, tt, cv.Title).Bounds.Center())
+		still(tt)
+		if a.Sidebar.SelectedNode() != cv.Node || a.paneSession(session(cv.ID)) != cv || a.SelectedConversation() != cv {
+			t.Fatalf("click on %q selected host %q", cv.Title, a.Sidebar.SelectedNode())
+		}
+		if (previous == cv) != (main == a.mainPane) {
+			t.Fatalf("click %s -> %s retained main pane: %v", previous.Node, cv.Node, main == a.mainPane)
+		}
+		current := a.DraftComposer(cv.ID)
+		if current == nil || current.Host != cv.Node || (current == editor) != (cv == local) {
+			t.Fatalf("click on %q used another host's composer", cv.Title)
+		}
+	}
+	if editor.Draft != "local draft" {
+		t.Fatal("returning to the local conversation lost the draft")
+	}
+}
 
 func TestRestoredComposersKeepTheirNode(t *testing.T) {
 	const id = "shared"
