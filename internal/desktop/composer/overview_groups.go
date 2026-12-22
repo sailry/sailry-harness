@@ -29,11 +29,28 @@ func (s *OverviewState) registerGroup(open *ui.Signal[bool], visible func() bool
 
 // Like kit overlays, scope is local to the current window and only lives
 // during the synchronous build of a panel (including contributed groups).
-var overviewScopes = make(map[*ui.Context]*OverviewState)
+type overviewScope struct {
+	owner     *OverviewState
+	delegated bool
+}
+
+var overviewScopes = make(map[*ui.Context]*overviewScope)
+
+// OverviewGroups captures a custom panel's group registry. Use the returned
+// function inside the binding that owns the section list. This releases the
+// previous fold controls when that list changes, even if the panel stays put.
+func OverviewGroups(c *ui.Context) func(func()) {
+	if scope := overviewScopes[c]; scope != nil {
+		scope.delegated = true
+		return func(build func()) { scope.owner.buildGroups(c, build) }
+	}
+	return func(build func()) { build() }
+}
 
 func (s *OverviewState) buildGroups(c *ui.Context, build func()) {
 	previous := overviewScopes[c]
-	overviewScopes[c] = s
+	scope := &overviewScope{owner: s}
+	overviewScopes[c] = scope
 	defer func() {
 		if previous == nil {
 			delete(overviewScopes, c)
@@ -44,6 +61,9 @@ func (s *OverviewState) buildGroups(c *ui.Context, build func()) {
 	s.registering = nil
 	s.hasGroups, s.anyOpen = false, false
 	build()
+	if scope.delegated {
+		return
+	}
 	s.foldCommand = nil
 	groups := s.registering
 	s.registering = nil

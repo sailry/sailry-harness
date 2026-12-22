@@ -289,6 +289,9 @@ type ConversationSpec struct {
 // overview card (docked beside wide transcripts, or a header popover in narrow
 // panes).
 type ConversationOverview struct {
+	// A nonempty BodyKey identifies a renderer with its own reactive
+	// bindings. Change the key when its captured owner or actions change.
+	BodyKey   string
 	Title     string
 	Icon      *ui.SVG
 	Active    bool

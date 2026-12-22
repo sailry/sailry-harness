@@ -70,6 +70,8 @@ type Overview struct {
 	Badge      int
 	Attention  bool
 	CustomBody func(c *ui.Context, close func())
+	// An empty key preserves snapshot renderers that need every publication.
+	BodyKey string
 }
 
 // OverviewChange is a file the session changed: the lines its turns added
@@ -187,6 +189,23 @@ func (s *OverviewState) sync(o *Overview) {
 	}
 	if o != nil && o.Opened != nil {
 		o.Opened(s.open)
+	}
+}
+
+// A retained renderer owns its bindings and callbacks until the owner
+// changes. A snapshot renderer still receives every published replacement.
+func (s *OverviewState) customBody(o *Overview) func() bool {
+	type body struct {
+		custom bool
+		key    string
+	}
+	current := overviewValue(s, func() body { return body{o.CustomBody != nil, o.BodyKey} })
+	return func() bool {
+		v := current()
+		if v.custom && v.key == "" {
+			s.observeOverview()
+		}
+		return v.custom
 	}
 }
 
@@ -313,9 +332,9 @@ func overviewButton(c *ui.Context, s *OverviewState, o *Overview, size float32, 
 			panel.Style(style.Padding(pad), style.Width(OverviewWidth)).Label(title).Children(func() {
 				if o.CustomBody != nil {
 					ui.Column().Key("overview-custom").Style(style.Width(style.Fill), style.MaxHeight(maxH), style.Overflow(style.Clip)).Children(func() {
+						custom := s.customBody(o)
 						ui.Dynamic(func() {
-							s.observeOverview()
-							if o.CustomBody != nil {
+							if custom() {
 								o.CustomBody(c, func() { s.popup.Set(false) })
 							}
 						})
@@ -376,11 +395,10 @@ func OverviewPanel(c *ui.Context, s *OverviewState, o *Overview) {
 				}
 			})
 		}, func() {
+			body := s.customBody(o)
 			ui.Dynamic(func() {
-				custom()
 				s.buildGroups(c, func() {
-					if o.CustomBody != nil {
-						s.observeOverview()
+					if body() {
 						o.CustomBody(c, func() {})
 						return
 					}

@@ -29,13 +29,23 @@ func OverviewExtraSection(c *ui.Context, group kit.SidebarGroup, rows func()) {
 }
 
 func overviewSection(c *ui.Context, group kit.SidebarGroup, extra bool, badge func(ui.Element), rows func()) {
+	bindOverviewSection(c, group, extra, func() string { return group.Title }, func() int { return group.Count }, badge, rows)
+}
+
+// OverviewSectionBinding keeps the disclosure and rows mounted while a
+// contributed section updates its title or count.
+func OverviewSectionBinding(c *ui.Context, group kit.SidebarGroup, extra bool, title func() string, count func() int, rows func()) {
+	bindOverviewSection(c, group, extra, title, count, nil, rows)
+}
+
+func bindOverviewSection(c *ui.Context, group kit.SidebarGroup, extra bool, title func() string, count func() int, badge func(ui.Element), rows func()) {
 	if group.Open == nil {
 		group.Open = ui.NewSignal(true)
 	}
-	if state := overviewScopes[c]; state != nil {
-		state.registerGroup(group.Open, func() bool { return true })
+	if scope := overviewScopes[c]; scope != nil {
+		scope.owner.registerGroup(group.Open, func() bool { return true })
 	}
-	drawOverviewSection(c, group, extra, func() string { return group.Title }, func() int { return group.Count }, badge, rows)
+	drawOverviewSection(c, group, extra, title, count, badge, rows)
 }
 
 func drawOverviewSection(c *ui.Context, group kit.SidebarGroup, extra bool, title func() string, count func() int, badge func(ui.Element), rows func()) {

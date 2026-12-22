@@ -371,3 +371,28 @@ func TestDockedConnectionResourceDraftDoesNotBorrowLocalProject(t *testing.T) {
 		t.Fatalf("connection resource start_session leaked project/worktree or lost resource: %#v", input)
 	}
 }
+
+func TestDockedOverviewSeparatesRetainedBodyOwners(t *testing.T) {
+	body := "contact"
+	spec := view.ConversationSpec{
+		ResourcePanelScope: func() string { return "shared" },
+		Overview: func(*ui.Context) *view.ConversationOverview {
+			return &view.ConversationOverview{BodyKey: body, Render: func(*ui.Context, func()) {}}
+		},
+	}
+	a, b := &windowDockedConversation{spec: spec}, &windowDockedConversation{spec: spec}
+	key, first := a.overview(nil)
+	_, again := a.overview(nil)
+	other, second := b.overview(nil)
+	if key != "shared" || key != other || first.BodyKey == "" || first.BodyKey != again.BodyKey || first.BodyKey == second.BodyKey {
+		t.Fatal("a shared resource panel must retain only its own mounted inspector")
+	}
+	body = "another"
+	if _, next := a.overview(nil); next.BodyKey == first.BodyKey {
+		t.Fatal("new contact reused a previous body")
+	}
+	body = ""
+	if _, plain := a.overview(nil); plain.BodyKey != "" {
+		t.Fatal("snapshot-only modules must receive replacements")
+	}
+}

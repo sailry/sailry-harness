@@ -619,7 +619,14 @@ func (mounted *windowDockedConversation) overview(c *ui.Context) (string, *compo
 			key = scope
 		}
 	}
+	// A module may share the resource panel across several mounted panes.
+	// A retained inspector must keep actions scoped to its own mount.
+	bodyKey := co.BodyKey
+	if bodyKey != "" {
+		bodyKey = fmt.Sprintf("%p/%s", mounted, bodyKey)
+	}
 	return key, &composer.Overview{
+		BodyKey:    bodyKey,
 		Title:      co.Title,
 		Icon:       co.Icon,
 		Active:     co.Active,

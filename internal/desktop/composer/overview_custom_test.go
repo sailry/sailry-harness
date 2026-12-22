@@ -55,3 +55,114 @@ func TestOverviewCardCustomBodyCloseDoesNotPanic(t *testing.T) {
 		t.Fatalf("expected button click count 1, got %d", clicked)
 	}
 }
+
+func TestRetainedOverviewWithOwnBindings(t *testing.T) {
+	for _, docked := range []bool{true, false} {
+		name := "popup"
+		if docked {
+			name = "panel"
+		}
+		t.Run(name, func(t *testing.T) {
+			state := OverviewState{Docked: docked}
+			label := ui.NewSignal("First")
+			mounts, clicks := 0, 0
+			o := &Overview{Title: "Tasks", BodyKey: "paneA"}
+			render := func(c *ui.Context, _ func()) {
+				mounts++
+				ui.Button("Open task").OnClick(func() { clicks++ })
+				ui.Text(label.Get)
+			}
+			o.CustomBody = render
+			tt := uitest.Fast(func(c *ui.Context) {
+				theme.Apply(c, "", theme.Light)
+				if docked {
+					OverviewPanel(c, &state, o)
+				} else {
+					OverviewButton(c, &state, o, 32)
+				}
+			}, 460, 700, "en")
+			defer tt.Close()
+			defer uitest.CheckSignals(t, tt)
+			if !docked {
+				if err := tt.Click("Tasks"); err != nil {
+					t.Fatal(err)
+				}
+			}
+			tt.Frame()
+			tt.Frame()
+			control, ok := tt.AccessByRole(ui.RoleButton, "Open task")
+			if !ok || mounts != 1 {
+				t.Fatalf("initial body mounted %d times, %q", mounts, tt.Texts())
+			}
+			point := control.Bounds.Center()
+			tt.Press(point, 0)
+			for range 8 {
+				o.Badge++
+				o.CustomBody = func(c *ui.Context, close func()) { render(c, close) }
+				state.Publish()
+				tt.Frame()
+			}
+			tt.Release(point)
+			label.Set("Second")
+			tt.Frame()
+			if mounts != 1 || clicks != 1 || !tt.HasText("Second") {
+				t.Fatalf("after updates: mounted %d, clicked %d, %q", mounts, clicks, tt.Texts())
+			}
+			o.BodyKey = "paneB"
+			o.CustomBody = func(*ui.Context, func()) { ui.Text("Other owner") }
+			state.Publish()
+			tt.Frame()
+			if !tt.HasText("Other owner") || tt.HasText("Second") {
+				t.Fatalf("did not replace the owner: %q", tt.Texts())
+			}
+		})
+	}
+}
+
+func TestRetainedOverviewFollowsCurrentDisclosures(t *testing.T) {
+	state := OverviewState{Docked: true}
+	section, count := ui.NewSignal("A"), ui.NewSignal(1)
+	groups := map[string]*ui.Signal[bool]{"A": ui.NewSignal(true), "B": ui.NewSignal(true)}
+	mounted := 0
+	o := &Overview{Title: "Details", BodyKey: "owner", CustomBody: func(c *ui.Context, _ func()) {
+		build := OverviewGroups(c)
+		ui.Dynamic(func() {
+			name := section.Get()
+			build(func() {
+				group := kit.SidebarGroup{Key: name, Open: groups[name]}
+				OverviewSectionBinding(c, group, false, func() string { return name }, count.Get, func() {
+					mounted++
+					ui.Text("Task " + name)
+				})
+			})
+		})
+	}}
+	tt := uitest.Fast(func(c *ui.Context) {
+		theme.Apply(c, "", theme.Light)
+		state.GroupButton(c)
+		OverviewPanel(c, &state, o)
+	}, 420, 600, "en")
+	defer tt.Close()
+	defer uitest.CheckSignals(t, tt)
+	tt.Frame()
+	count.Set(3)
+	tt.Frame()
+	if _, ok := tt.AccessByRole(ui.RoleDisclosure, "A 3"); !ok || mounted != 1 {
+		t.Fatalf("count change mounted rows %d times: %q", mounted, tt.Texts())
+	}
+	section.Set("B")
+	tt.Frame()
+	if len(state.groups) != 1 || state.groups[0] != groups["B"] || !tt.HasText("Task B") {
+		t.Fatalf("stale disclosure after changing sections: %q", tt.Texts())
+	}
+	groups["A"].Set(false)
+	tt.Frame()
+	if !state.anyOpen {
+		t.Fatal("retired group changed the fold action")
+	}
+	groups["B"].Set(false)
+	tt.Frame()
+	if state.anyOpen || tt.HasText("Task B") {
+		t.Fatal("current group did not fold")
+	}
+}
