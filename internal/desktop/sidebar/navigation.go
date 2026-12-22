@@ -1,6 +1,8 @@
 package sidebar
 
 import (
+	"slices"
+
 	st "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
@@ -60,6 +62,37 @@ func (s *State) Reveal(id string) { s.expand("projects"); s.expand("project/" + 
 
 func View(c *ui.Context, s *State) { Navigation(c, s); Dialogs(c, s) }
 
+// For also compares the item behind each key. Feed it only IDs so that a
+// freshly projected graph cannot retire a pressed button. Each binding or
+// action resolves its own current item through the shared index.
+func forSidebarRows[T any](source func() []T, key func(T) string, draw func(func() T)) {
+	type index struct {
+		keys   []string
+		values map[string]T
+	}
+	items := ui.NewMemoFunc(func() index {
+		list := source()
+		out := index{make([]string, len(list)), make(map[string]T, len(list))}
+		for i, item := range list {
+			k := key(item)
+			out.keys[i] = k
+			out.values[k] = item
+		}
+		return out
+	}, nil)
+	keys := ui.NewMemoFunc(func() []string { return items.Get().keys }, slices.Equal[[]string])
+	ui.For(keys.Get, func(k string) string { return k }, func(k string) {
+		// During removal a child binding may run before For retires its row.
+		var last T
+		draw(func() T {
+			if item, ok := items.Get().values[k]; ok {
+				last = item
+			}
+			return last
+		})
+	})
+}
+
 // Navigation mounts the frame and independent scroll panes once. Refreshing
 // the shell updates their contents without replacing the window or dialogs.
 func Navigation(c *ui.Context, s *State) {
@@ -78,9 +111,12 @@ func Navigation(c *ui.Context, s *State) {
 		s.syncRows(s.rowCurrent())
 	})
 	kit.SidebarPane{
-		Key:    "sessions",
-		Header: func() { ui.Dynamic(func() { s.revision.Get(); s.workspaceHeader(c, sections.Get()) }) },
-		Footer: func() { ui.Dynamic(func() { s.revision.Get(); s.footer(c) }) },
+		Key: "sessions",
+		Header: func() {
+			hint := ui.NewMemo(func() string { s.revision.Get(); return s.NewChatHint })
+			ui.Dynamic(func() { s.workspaceHeader(c, sections.Get, hint.Get()) })
+		},
+		Footer: func() { s.footer(c) },
 	}.DrawGrouped(c, func() {
 		ui.Show(func() bool { return len(sections.Get()) > 0 || len(pinned.Get()) > 0 }, func() {
 			ui.Column().Key("session-groups").Style(st.MaxHeight(st.Percent(45)), st.Shrink(0), st.Gap(14)).Children(func() {
@@ -88,16 +124,12 @@ func Navigation(c *ui.Context, s *State) {
 				ui.Show(func() bool { return len(pinned.Get()) > 0 }, func() {
 					section(c, s, "pinned", i18n.T(c, "sidebar_pinned"), nil, func() {
 						ui.Column().Style(st.Gap(rowGap)).Children(func() {
-							ui.For(func() []*preview.Conversation {
+							forSidebarRows(func() []*preview.Conversation {
 								list := pinned.Get()
 								n, _ := Window(len(list), s.more["pinned"])
 								return list[:n]
-							}, selectionKey, func(cv *preview.Conversation) { s.conversation(c, cv, rowPinned) })
-							ui.Dynamic(func() {
-								if _, more := Window(len(pinned.Get()), s.more["pinned"]); more {
-									s.moreButton(c, "pinned", pinnedIndent)
-								}
-							})
+							}, selectionKey, func(current func() *preview.Conversation) { s.conversation(c, current, nil, rowPinned) })
+							s.moreControl(c, "pinned", pinnedIndent, func() int { return len(pinned.Get()) })
 						})
 					})
 				})
@@ -107,8 +139,8 @@ func Navigation(c *ui.Context, s *State) {
 		})
 		section(c, s, "projects", i18n.T(c, "projects"), &add{label: "project_add", run: func() { s.OpenEditor(nil) }}, func() {
 			ui.Column().Style(st.Gap(kit.SidebarRowGap)).Children(func() {
-				ui.For(func() []*preview.Project { s.revision.Get(); return s.projects() }, func(pr *preview.Project) string { return pr.Host + "/" + pr.ID }, func(pr *preview.Project) {
-					s.project(c, pr)
+				forSidebarRows(func() []*preview.Project { s.revision.Get(); return s.projects() }, func(pr *preview.Project) string { return pr.Host + "/" + pr.ID }, func(current func() *preview.Project) {
+					s.project(c, current)
 				})
 			})
 		})
@@ -117,7 +149,7 @@ func Navigation(c *ui.Context, s *State) {
 
 // Keep each disclosure and session button alive when only the active selection
 // changes. MyGo needs the same pointer target for both clicks of a rename.
-func (s *State) project(c *ui.Context, pr *preview.Project) {
+func (s *State) project(c *ui.Context, current func() *preview.Project) {
 	type header struct {
 		name, icon, color   string
 		offline, expandable bool
@@ -126,19 +158,24 @@ func (s *State) project(c *ui.Context, pr *preview.Project) {
 	}
 	rows := ui.NewMemoFunc(func() []projectRow {
 		s.revision.Get()
-		return s.projectRows(pr)
+		return s.projectRows(current())
 	}, func(a, b []projectRow) bool { return a == nil && b == nil })
 	ui.DynamicOn(func() header {
+		pr := current()
 		h := header{name: pr.Name, icon: pr.Icon, color: pr.Color, offline: pr.Offline,
-			expandable: len(rows.Get()) > 0, synced: pr.LastSyncedAt.UnixNano(), status: projectStatus(pr)}
+			expandable: len(rows.Get()) > 0, status: projectStatus(pr)}
+		if pr.Offline {
+			h.synced = pr.LastSyncedAt.UnixNano()
+		}
 		return h
 	}, func(h header) {
+		pr := ui.Untrack(current)
 		var children func()
 		if h.expandable {
 			children = func() {
 				kit.SidebarTree(c, func() {
 					key := pr.Host + "/" + pr.ID
-					ui.For(func() []projectRow {
+					forSidebarRows(func() []projectRow {
 						list := rows.Get()
 						n, _ := Window(len(list), s.more[key])
 						return list[:n]
@@ -147,22 +184,26 @@ func (s *State) project(c *ui.Context, pr *preview.Project) {
 							return selectionKey(row.conversation)
 						}
 						return "terminal/" + row.terminal.ID
-					}, func(row projectRow) {
-						if row.conversation != nil {
-							s.conversation(c, row.conversation, rowTree)
-						} else {
-							s.terminal(c, *row.terminal, row.title)
+					}, func(item func() projectRow) {
+						if ui.Untrack(item).conversation != nil {
+							s.conversation(c, func() *preview.Conversation { return item().conversation }, current, rowTree)
+							return
 						}
-					})
-					ui.Dynamic(func() {
-						if _, more := Window(len(rows.Get()), s.more[key]); more {
-							s.moreButton(c, key, treeIndent)
+						type terminalView struct {
+							terminal Terminal
+							title    string
+							selected bool
 						}
+						ui.DynamicOn(func() terminalView {
+							row := item()
+							return terminalView{*row.terminal, row.title, s.Terminal == row.terminal.ID}
+						}, func(v terminalView) { s.terminal(c, v.terminal, v.title) })
 					})
+					s.moreControl(c, key, treeIndent, func() int { return len(rows.Get()) })
 				})
 			}
 		}
-		s.DirectoryProject(c, pr, false, nil, children)
+		s.directoryProjectRow(c, current, false, nil, nil, children)
 	})
 }
 
@@ -171,4 +212,14 @@ func (s *State) changed() {
 	if s.Changed != nil {
 		s.Changed()
 	}
+}
+
+func (s *State) moreControl(c *ui.Context, key string, indent float32, count func() int) {
+	type page struct{ visible, expanded bool }
+	state := ui.NewMemo(func() page { _, more := Window(count(), s.more[key]); return page{more, s.more[key]} })
+	ui.Dynamic(func() {
+		if state.Get().visible {
+			s.moreButton(c, key, indent)
+		}
+	})
 }

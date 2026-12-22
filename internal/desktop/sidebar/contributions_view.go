@@ -126,43 +126,48 @@ func (s *State) sections(c *ui.Context, sections func() []Section, top bool) {
 }
 
 // The workspace heading keeps the new chat action and any contributed menu.
-func (s *State) workspaceHeader(c *ui.Context, sections []Section) {
+func (s *State) workspaceHeader(c *ui.Context, sections func() []Section, hint string) {
 	p := theme.Of(c)
 	ui.Row().Key("workspace-heading").Style(st.Width(st.Fill), st.Height(32), st.PaddingStart(6), st.Align(st.Center)).Children(func() {
 		ui.Text(i18n.T(c, "sidebar_workspace")).Style(st.FontSize(15), st.TextColor(p.Foreground), st.Grow(1), st.Shrink(1), st.MinWidth(0), st.SingleLine(true), st.Ellipsis("…"))
 		// Top sections have no group header. Keep their controls next to New chat.
-		for _, sec := range sections {
-			if sec.Top && sec.HeaderActions != nil {
-				sec.HeaderActions(c, p.MutedForeground)
+		ui.Dynamic(func() {
+			for _, sec := range sections() {
+				if sec.Top && sec.HeaderActions != nil {
+					sec.HeaderActions(c, p.MutedForeground)
+				}
 			}
-		}
+		})
 		newChat := kit.IconButton(c, icons.Pencil, i18n.T(c, "conversation"), 32, false).Key("new").Style(st.TextColor(p.MutedForeground)).OnClick(func() { s.NewChat(); s.changed() })
-		kit.ShortcutBadge(c, newChat, s.NewChatHint)
-		if s.NewSessionEntries == nil {
-			return
-		}
-		entries := s.NewSessionEntries(c)
-		if len(entries) == 0 {
-			return
-		}
-		kit.MenuButton(c, "sidebar-new-more", func(b ui.Element) {
-			b.Key("new-more")
-			kit.IconLook(c, b, icons.ChevronDown, i18n.T(c, "more"), "", 24, false)
-		}, func(m *kit.Menu) {
-			for i, e := range entries {
-				if i > 0 && e.Group != entries[i-1].Group {
-					m.Separator()
-				}
-				run := e.Run
-				item := m.Item(e.Label)
-				if e.Icon != nil {
-					item.Icon(e.Icon)
-				}
-				if item.Chosen() && run != nil {
-					run()
-					s.changed()
-				}
+		kit.ShortcutBadge(c, newChat, hint)
+		entries := ui.NewMemoFunc(func() []NewSessionEntry {
+			s.revision.Get()
+			if s.NewSessionEntries == nil {
+				return nil
 			}
-		}, kit.MenuOptions{At: st.AnchorBottomRight, Self: st.AnchorTopRight})
+			return s.NewSessionEntries(c)
+		}, nil)
+		ui.Show(func() bool { return len(entries.Get()) > 0 }, func() {
+			kit.MenuButton(c, "sidebar-new-more", func(b ui.Element) {
+				b.Key("new-more")
+				kit.IconLook(c, b, icons.ChevronDown, i18n.T(c, "more"), "", 24, false)
+			}, func(m *kit.Menu) {
+				entries := ui.Untrack(entries.Get)
+				for i, e := range entries {
+					if i > 0 && e.Group != entries[i-1].Group {
+						m.Separator()
+					}
+					run := e.Run
+					item := m.Item(e.Label)
+					if e.Icon != nil {
+						item.Icon(e.Icon)
+					}
+					if item.Chosen() && run != nil {
+						run()
+						s.changed()
+					}
+				}
+			}, kit.MenuOptions{At: st.AnchorBottomRight, Self: st.AnchorTopRight})
+		})
 	})
 }

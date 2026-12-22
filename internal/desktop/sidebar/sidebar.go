@@ -287,8 +287,8 @@ func RowKey(cv *preview.Conversation) any { return rowKey{cv.Node, cv.ID} }
 
 type rowKey struct{ node, id string }
 
-func (s *State) nonMainWorktree(cv *preview.Conversation) bool {
-	if project := s.Data.ProjectHolding(cv); project != nil {
+func nonMainWorktree(cv *preview.Conversation, project *preview.Project) bool {
+	if project != nil {
 		for _, tree := range project.Worktrees {
 			if cv.WorktreePath != "" && cv.WorktreePath == tree.Path || cv.WorktreePath == "" && cv.Worktree != "" && cv.Worktree == tree.Branch {
 				return !tree.Main

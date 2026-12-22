@@ -13,9 +13,10 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
 )
 
-func (s *State) conversation(c *ui.Context, cv *preview.Conversation, kind rowKind) {
+func (s *State) conversation(c *ui.Context, current func() *preview.Conversation, project func() *preview.Project, kind rowKind) {
 	type presentation struct {
-		title, worktree, path, detail      string
+		tooltip                            kit.Session
+		worktree, detail                   string
 		status                             preview.Status
 		archived, pinned, offline, twoLine bool
 		reorder, showAge, nonMain          bool
@@ -24,10 +25,17 @@ func (s *State) conversation(c *ui.Context, cv *preview.Conversation, kind rowKi
 	}
 	ui.DynamicOn(func() presentation {
 		s.revision.Get()
+		cv := current()
+		var pr *preview.Project
+		if project != nil {
+			pr = project()
+		} else {
+			pr = s.Data.ProjectHolding(cv)
+		}
 		x := presentation{
-			title: Title(c, cv), worktree: cv.Worktree, path: cv.WorktreePath, status: cv.Status,
+			tooltip: sessionDetails(c, cv, pr), worktree: cv.Worktree, status: cv.Status,
 			archived: cv.Archived, pinned: cv.Pinned, offline: cv.Offline, twoLine: s.TwoLine,
-			reorder: s.sort() == SortCreated, showAge: !cv.Updated.IsZero(), nonMain: s.nonMainWorktree(cv),
+			reorder: s.sort() == SortCreated, showAge: !cv.Updated.IsZero(), nonMain: nonMainWorktree(cv, pr),
 		}
 		if s.TwoLine {
 			_, x.detail = s.conversationSubtitle(c, cv, kind)
@@ -38,10 +46,11 @@ func (s *State) conversation(c *ui.Context, cv *preview.Conversation, kind rowKi
 			x.pending = s.renamePending
 		}
 		return x
-	}, func(presentation) { s.conversationButton(c, cv, kind) })
+	}, func(p presentation) { s.conversationButton(c, current, kind, p.tooltip, p.nonMain) })
 }
 
-func (s *State) conversationButton(c *ui.Context, cv *preview.Conversation, kind rowKind) {
+func (s *State) conversationButton(c *ui.Context, current func() *preview.Conversation, kind rowKind, tooltip kit.Session, nonMain bool) {
+	cv := ui.Untrack(current)
 	position := sessionPosition{selectionKey(cv), kind}
 	indent := float32(pinnedIndent)
 	if kind == rowTree {
@@ -68,22 +77,22 @@ func (s *State) conversationButton(c *ui.Context, cv *preview.Conversation, kind
 	if editing {
 		b := ui.Row().Key(RowKey(cv))
 		look(b)
-		b.Style(st.Align(st.Center), st.Shrink(0)).Children(func() { s.renameTitle(c, cv) })
+		b.Style(st.Align(st.Center), st.Shrink(0)).Children(func() { s.renameTitle(c, current) })
 		return
 	}
-	title := Title(c, cv)
+	title := tooltip.Title
 	b := ui.ButtonBase().Key(RowKey(cv)).Label(title).ContextMenu(func(m *ui.Menu) {
 		// MyGo builds the menu in a Watch. Resolve its targets now, but
 		// publish selection changes after the menu snapshot has been read.
 		// On macOS MyGo dispatches Control-click to the context menu before
 		// OnPointer. Keep the sidebar's Control toggle alongside Command.
 		if mods := ui.Untrack(c.Modifiers); runtime.GOOS == "darwin" && mods&ui.Ctrl != 0 {
-			s.clickRow(cv, position, mods)
+			s.clickRow(current(), position, mods)
 			c.Post(s.changed)
 			return
 		}
 		wasSelected := s.rows.Has(position.key)
-		s.sessionMenu(c, m, cv)
+		s.sessionMenu(c, m, current())
 		if !wasSelected && s.rows.Has(position.key) {
 			s.rows.anchor = position
 			c.Post(s.changed)
@@ -103,45 +112,45 @@ func (s *State) conversationButton(c *ui.Context, cv *preview.Conversation, kind
 		if ev.Kind == ui.PointerPress && ev.Button == 0 {
 			mods = ev.Mods
 			if ev.Clicks == 2 && !cv.Archived && !selectingRows(mods) && name.Valid() && name.Bounds().Contains(ev.Window) {
-				s.startRename(cv, kind)
+				s.startRename(current(), kind)
 			}
 		} else if ev.Kind == ui.PointerCancel {
 			mods = 0
 		}
-	}).OnClick(func() { s.clickRow(cv, position, mods); mods = 0; s.changed() })
+	}).OnClick(func() { s.clickRow(current(), position, mods); mods = 0; s.changed() })
 	b.Drag(panes.Drag{Target: panes.Target{Kind: panes.Session, ID: cv.ID}, Node: cv.Node})
 	switch {
 	case kind == rowPinned:
-		s.reorder(c, b, cv, func(source *preview.Conversation) bool { return source.Pinned }, func(source *preview.Conversation, after bool) { s.MovePin(source, cv, after) })
+		s.reorder(c, b, current, func(source *preview.Conversation) bool { return source.Pinned }, func(source *preview.Conversation, after bool) { s.MovePin(source, current(), after) })
 	case kind == rowTree && s.sort() == SortCreated:
-		s.reorder(c, b, cv, func(source *preview.Conversation) bool { return s.sessionDrag(source, cv) }, func(source *preview.Conversation, after bool) { s.MoveSession(source, cv, after) })
+		s.reorder(c, b, current, func(source *preview.Conversation) bool { return s.sessionDrag(source, current()) }, func(source *preview.Conversation, after bool) { s.MoveSession(source, current(), after) })
 	}
-	s.details(c, b, cv)
+	kit.SessionCard(c, b, tooltip, true, kit.Right, nil)
 	titleLine := func() {
 		name = sessionTitle(c, title, selected.Get)
-		if !cv.Offline && s.nonMainWorktree(cv) {
+		if !cv.Offline && nonMain {
 			ui.Icon(icons.Network).Style(st.FontSize(14), st.TextColor(muted)).Label(cv.Worktree)
 		}
 		ui.Show(hovered, func() {
 			if cv.Archived {
-				kit.IconButton(c, icons.Inbox, i18n.T(c, "backup_unarchive"), 20, false).Key("unarchive").Style(st.TextColor(muted)).OnClick(func() { s.unarchive(cv); s.changed() })
+				kit.IconButton(c, icons.Inbox, i18n.T(c, "backup_unarchive"), 20, false).Key("unarchive").Style(st.TextColor(muted)).OnClick(func() { s.unarchive(current()); s.changed() })
 				return
 			}
 			icon, label := icons.Pin, i18n.T(c, "workspace_pin")
 			if cv.Pinned {
 				icon, label = icons.PinOff, i18n.T(c, "workspace_unpin")
 			}
-			kit.IconButton(c, icon, label, 20, false).Key("pin").Style(st.TextColor(muted)).OnClick(func() { s.TogglePin(cv); s.changed() })
+			kit.IconButton(c, icon, label, 20, false).Key("pin").Style(st.TextColor(muted)).OnClick(func() { s.TogglePin(current()); s.changed() })
 			// A disabled archive target focuses the enclosing row without
 			// activating it. MyGo otherwise blocks the entire disabled subtree.
 			// The host guard aggregates activity across the whole Node.
 			// Only subscribe while this particular action is visible.
 			ui.DynamicOn(func() bool {
 				s.revision.Get()
-				return s.canArchive(cv)
+				return s.canArchive(current())
 			}, func(allowed bool) {
 				ui.Box().Style(st.Size(20), st.Shrink(0)).Children(func() {
-					kit.IconButton(c, icons.Inbox, i18n.T(c, "workspace_archive"), 20, false).Key("archive").Style(st.TextColor(muted)).Disabled(!allowed).OnClick(func() { s.archive(c, cv); s.changed() })
+					kit.IconButton(c, icons.Inbox, i18n.T(c, "workspace_archive"), 20, false).Key("archive").Style(st.TextColor(muted)).Disabled(!allowed).OnClick(func() { s.archive(c, current()); s.changed() })
 					if !allowed {
 						ui.Box().Style(st.Position(st.Absolute), st.Size(20)).OnPointer(func(ev ui.PointerEvent) {
 							if ev.Kind == ui.PointerPress {
@@ -158,7 +167,7 @@ func (s *State) conversationButton(c *ui.Context, cv *preview.Conversation, kind
 			if kind == rowPinned && !twoLine {
 				ui.Text(func() string {
 					s.revision.Get()
-					if pr := s.Data.ProjectHolding(cv); pr != nil {
+					if pr := s.Data.ProjectHolding(current()); pr != nil {
 						return pr.Name
 					}
 					return ""
@@ -176,7 +185,7 @@ func (s *State) conversationButton(c *ui.Context, cv *preview.Conversation, kind
 						if s.Actions != nil {
 							now = c.Now()
 						}
-						return ageAt(c, cv.Updated, now)
+						return ageAt(c, current().Updated, now)
 					})
 				}
 				return
@@ -204,9 +213,9 @@ func (s *State) conversationButton(c *ui.Context, cv *preview.Conversation, kind
 	b.Style(st.When(dragging.Get, st.Opacity(.5)))
 }
 
-func (s *State) reorder(c *ui.Context, b ui.Element, cv *preview.Conversation, accepts func(*preview.Conversation) bool, move func(*preview.Conversation, bool)) {
+func (s *State) reorder(c *ui.Context, b ui.Element, current func() *preview.Conversation, accepts func(*preview.Conversation) bool, move func(*preview.Conversation, bool)) {
 	other := func(d panes.Drag) *preview.Conversation {
-		if source := s.dragged(d); source != nil && source != cv && accepts(source) {
+		if source := s.dragged(d); source != nil && source != current() && accepts(source) {
 			return source
 		}
 		return nil
@@ -245,7 +254,8 @@ func (s *State) reorder(c *ui.Context, b ui.Element, cv *preview.Conversation, a
 	})
 }
 
-func (s *State) renameTitle(c *ui.Context, cv *preview.Conversation) {
+func (s *State) renameTitle(c *ui.Context, current func() *preview.Conversation) {
+	cv := ui.Untrack(current)
 	generation := s.renameGeneration
 	draft := ui.NewSignal(s.draft)
 	active := func() bool { return generation == s.renameGeneration && s.renamingRow(cv) && !s.renamePending }
@@ -279,7 +289,7 @@ func (s *State) renameTitle(c *ui.Context, cv *preview.Conversation) {
 			})
 			return
 		}
-		cv.Title, s.renaming = title, ""
+		current().Title, s.renaming = title, ""
 		s.changed()
 	}
 	input := ui.TextInputBase(draft).OnChange(func() { s.draft = draft.Peek() }).OnSubmit(commit)

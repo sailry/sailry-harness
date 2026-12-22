@@ -222,7 +222,7 @@ func TestIdleRefreshLeavesSessionRowMounted(t *testing.T) {
 		c := ui.Current()
 		theme.Apply(c, "", theme.Light)
 		cv.Updated = c.Now()
-		s.conversation(c, cv, rowTree)
+		s.conversation(c, func() *viewmodel.Conversation { return cv }, nil, rowTree)
 	}, 300, 80)
 	defer tt.Close()
 	tt.SetLocale("en")

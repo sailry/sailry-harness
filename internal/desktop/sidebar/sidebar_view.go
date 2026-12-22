@@ -15,7 +15,7 @@ import (
 
 // hostButton opens the only monitor directly, or lists the available
 // monitors and the settings shortcut in a menu above the footer.
-func (s *State) hostButton(c *ui.Context, current viewmodel.Host) {
+func (s *State) hostButton(c *ui.Context, current viewmodel.Host, connected, known bool) {
 	p := theme.Of(c)
 	hosts := s.Data.Workspace.Hosts
 	counts := viewmodel.HostNameCounts{}
@@ -27,12 +27,10 @@ func (s *State) hostButton(c *ui.Context, current viewmodel.Host) {
 	selected := current.ID == s.SelectedHost
 	var status string
 	dot := p.MutedForeground
-	if s.HostConnection != nil {
-		if connected, known := s.HostConnection(current.ID); known {
-			status = i18n.T(c, "resource_offline")
-			if connected {
-				status, dot = i18n.T(c, "live_connected"), p.Success
-			}
+	if known {
+		status = i18n.T(c, "resource_offline")
+		if connected {
+			status, dot = i18n.T(c, "live_connected"), p.Success
 		}
 	}
 	look := func(b ui.Element) {
@@ -279,8 +277,13 @@ func (s *State) DirectoryProject(c *ui.Context, pr *viewmodel.Project, selected 
 }
 
 func (s *State) directoryProject(c *ui.Context, pr *viewmodel.Project, selected bool, selectProject func(), extra func(*ui.Menu), children func()) {
+	s.directoryProjectRow(c, func() *viewmodel.Project { return pr }, selected, selectProject, extra, children)
+}
+
+func (s *State) directoryProjectRow(c *ui.Context, current func() *viewmodel.Project, selected bool, selectProject func(), extra func(*ui.Menu), children func()) {
+	pr := ui.Untrack(current)
 	row := kit.SidebarProjectRow{Key: pr.Host + "/" + pr.ID, Title: pr.Name, Icon: pr.Icon, Color: pr.Color, Open: s.opened("project/" + pr.ID), Selected: selected, Select: selectProject,
-		Menu: func(m *ui.Menu) { s.projectMenuWith(c, m, pr, extra) },
+		Menu: func(m *ui.Menu) { s.projectMenuWith(c, m, current(), extra) },
 		Trailing: func(hovered bool) {
 			if pr.Offline {
 				badge := ui.Text(i18n.T(c, "resource_offline")).Style(st.FontSize(kit.CaptionFont), st.TextColor(func() st.Color { return theme.Of(c).MutedForeground }))
@@ -291,7 +294,7 @@ func (s *State) directoryProject(c *ui.Context, pr *viewmodel.Project, selected 
 				kit.Tooltip(c, badge, label)
 			}
 			if hovered {
-				kit.IconButton(c, icons.Plus, i18n.T(c, "workspace_new_session"), 20, false).Key("new").Style(st.TextColor(func() st.Color { return theme.Of(c).MutedForeground })).OnClick(func() { s.newIn(pr); s.changed() })
+				kit.IconButton(c, icons.Plus, i18n.T(c, "workspace_new_session"), 20, false).Key("new").Style(st.TextColor(func() st.Color { return theme.Of(c).MutedForeground })).OnClick(func() { s.newIn(current()); s.changed() })
 				projectStatusDot(c, pr)
 			}
 		},
@@ -304,7 +307,7 @@ func (s *State) directoryProject(c *ui.Context, pr *viewmodel.Project, selected 
 			revision := s.revision.Get()
 			var label string
 			if s.ProjectRowBadge != nil {
-				label = s.ProjectRowBadge(c, pr)
+				label = s.ProjectRowBadge(c, current())
 			}
 			if label != badge.Peek() {
 				// The contribution draws and returns its label in one call. Publish
@@ -367,12 +370,12 @@ func sessionTitle(c *ui.Context, title string, selected func() bool) ui.Element 
 	return kit.Level(c, name, kit.RowFont, title)
 }
 
-// details shows the hover card of a session row: its title, then its project,
+// sessionDetails describes the hover card of a session row: its title, then its project,
 // branch and worktree path, right of the row and centered on it
 // (Anchor::LeftCenter).
-func (s *State) details(c *ui.Context, row ui.Element, cv *preview.Conversation) {
+func sessionDetails(c *ui.Context, cv *preview.Conversation, pr *preview.Project) kit.Session {
 	d := kit.Session{Title: Title(c, cv)}
-	if pr := s.Data.ProjectHolding(cv); pr != nil {
+	if pr != nil {
 		d.Project, d.Branch, d.Path = pr.Name, pr.Branch, pr.Path
 		for _, w := range pr.Worktrees {
 			if cv.Worktree != "" && w.Branch == cv.Worktree {
@@ -383,7 +386,7 @@ func (s *State) details(c *ui.Context, row ui.Element, cv *preview.Conversation)
 			d.Path = cv.WorktreePath
 		}
 	}
-	kit.SessionCard(c, row, d, true, kit.Right, nil)
+	return d
 }
 
 // SessionIndicator is the shared trailing slot for project and contact

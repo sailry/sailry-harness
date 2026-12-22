@@ -191,3 +191,74 @@ func assertSelectedRows(t *testing.T, tt *ui.Tester, want ...string) {
 		t.Fatalf("selected rows %q, want %q", got, want)
 	}
 }
+
+func TestPressSurvivesSidebarSnapshotReplacement(t *testing.T) {
+	for _, pinned := range []bool{false, true} {
+		t.Run(fmt.Sprintf("pinned=%t", pinned), func(t *testing.T) {
+			snapshot := func() *viewmodel.Data {
+				cv := &viewmodel.Conversation{Node: "local", ID: "s", Title: "Review", Pinned: pinned, Status: viewmodel.Unread}
+				return &viewmodel.Data{Projects: []*viewmodel.Project{{Host: "local", ID: "p", Name: "Project", Conversations: []*viewmodel.Conversation{cv}}}}
+			}
+			s := New(snapshot(), "")
+			var read *viewmodel.Conversation
+			s.Actions = &Actions{Read: func(cv *viewmodel.Conversation, _ bool) { read = cv }}
+			if pinned {
+				s.SetCollapsed([]string{"project/p"})
+			}
+			tt := selectionTester(s)
+			t.Cleanup(tt.Close)
+			defer uitest.CheckSignals(t, tt)
+			row, ok := tt.AccessByRole(ui.RoleButton, "Review")
+			if !ok {
+				t.Fatal("missing session")
+			}
+			point := row.Bounds.Center()
+			tt.Press(point, 0)
+			for range 5 {
+				s.Data = snapshot()
+				s.Refresh()
+				tt.Frame()
+			}
+			tt.Release(point)
+			latest := s.Data.Projects[0].Conversations[0]
+			if read != latest {
+				t.Fatalf("acknowledged %p, want current row %p", read, latest)
+			}
+			latest.Title = "Revised"
+			s.Refresh()
+			tt.Frame()
+			if _, ok := tt.AccessByRole(ui.RoleButton, "Revised"); !ok {
+				t.Fatal("stale title")
+			}
+		})
+	}
+}
+
+func TestSidebarHeaderAndHostKeepPressedTargets(t *testing.T) {
+	s := New(&viewmodel.Data{Workspace: &viewmodel.Workspace{Hosts: []viewmodel.Host{{ID: "n", Name: "Workstation"}}}}, "")
+	cpu := float64(20)
+	s.Metrics = &Metrics{CPU: &cpu}
+	var host string
+	s.Actions = &Actions{OpenHost: func(id string) { host = id }, NewDraft: func(*viewmodel.Project) {}}
+	tt := selectionTester(s)
+	t.Cleanup(tt.Close)
+	defer uitest.CheckSignals(t, tt)
+	for _, label := range []string{i18n.In("en", "conversation"), "Workstation"} {
+		row, ok := tt.AccessByRole(ui.RoleButton, label)
+		if !ok {
+			t.Fatalf("missing %q", label)
+		}
+		pt := row.Bounds.Center()
+		tt.Press(pt, 0)
+		cpu++
+		s.Refresh()
+		tt.Frame()
+		tt.Release(pt)
+	}
+	if !tt.HasText("22%") {
+		t.Fatal("metrics did not update")
+	}
+	if !s.asked || host != "n" {
+		t.Fatalf("new chat %t, host %q", s.asked, host)
+	}
+}

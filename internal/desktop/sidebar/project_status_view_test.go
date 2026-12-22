@@ -21,7 +21,7 @@ func TestProjectRowShowsAggregateStatusDescription(t *testing.T) {
 		},
 	}
 	s := New(&viewmodel.Data{Workspace: &viewmodel.Workspace{}, Projects: []*viewmodel.Project{pr}}, "")
-	tt := ui.NewTester(func() { c := ui.Current(); s.project(c, pr) }, 260, 200)
+	tt := ui.NewTester(func() { c := ui.Current(); s.project(c, func() *viewmodel.Project { return pr }) }, 260, 200)
 	tt.SetLocale("en")
 	tt.Frame()
 
