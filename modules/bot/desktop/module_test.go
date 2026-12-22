@@ -1110,8 +1110,54 @@ func TestBotWorkspacePaneRegistrationAndMultiSessionSplit(t *testing.T) {
 	}
 }
 
+func TestEmbeddedSidebarNavigatesOncePerContact(t *testing.T) {
+	node := protocol.NodeID{1}
+	alpha, bravo := protocol.NewRoleID(), protocol.NewRoleID()
+	snap := &protocol.Snapshot{Node: node, Roles: []protocol.RoleProfile{{ID: alpha, Name: "Alpha"}, {ID: bravo, Name: "Bravo"}}}
+	var wakes, opens, mounts int
+	services := viewapi.Services{
+		Node: node, Connected: func() bool { return true },
+		Snapshot: func(protocol.NodeID) (*protocol.Snapshot, bool) { return snap, true },
+		Wake:     func() { wakes++ },
+		OpenPage: func(string) { opens++ },
+		MountConversation: func(spec viewapi.ConversationSpec) viewapi.Conversation {
+			mounts++
+			return viewapi.Conversation{
+				Render: func(*ui.Context) { ui.Text("Chat " + spec.Association.ID) },
+				Close:  func() {},
+			}
+		},
+	}
+	assembly := shell.Assemble(func(a *shell.Assembly) { a.EnableProjects = true }, Register(WithSidebarEmbed(5), WithOpenInspectorOnSelect(true)))
+	app := shell.NewLiveWithAssembly(&viewmodel.Data{Workspace: &viewmodel.Workspace{}}, assembly)
+	app.BindWindow(viewapi.WithServices(t.Context(), services))
+	defer app.CloseWindowBindings()
+	app.Navigate(shell.ConversationPage)
+	tt := uitest.Fast(app.View, 1280, 820, "en")
+	defer tt.Close()
+	defer uitest.CheckSignals(t, tt)
+	tt.Frame()
+	for _, step := range []struct {
+		name string
+		id   protocol.RoleID
+	}{
+		{"Alpha", alpha}, {"Bravo", bravo}, {"Bravo", bravo}, {"Alpha", alpha},
+	} {
+		if err := tt.Click(step.name); err != nil {
+			t.Fatalf("click %s: %v, texts %v", step.name, err, tt.Texts())
+		}
+		tt.Frame()
+		tt.Frame()
+		if app.Page != PageID || !tt.HasText("Chat "+step.id.String()) {
+			t.Fatalf("wrong conversation after clicking %s: page %q, texts %v", step.name, app.Page, tt.Texts())
+		}
+	}
+	if opens != 0 || wakes != 0 || mounts != 2 {
+		t.Fatalf("extra navigation requests=%d, wakes=%d, mounts=%d", opens, wakes, mounts)
+	}
+}
+
 func TestSidebarReselectKeepsConversationMounted(t *testing.T) {
-	visible := true
 	var wakes, opens, mounts, renders, resumes int
 	services := viewapi.Services{
 		Node:     protocol.NodeID{1},
@@ -1129,7 +1175,7 @@ func TestSidebarReselectKeepsConversationMounted(t *testing.T) {
 	cfg := defaultConfig()
 	WithSidebarEmbed(5)(&cfg)
 	WithOpenInspectorOnSelect(true)(&cfg)
-	ctrl := newController(t.Context(), services, func() bool { return visible }, cfg, nil)
+	ctrl := newController(t.Context(), services, func() bool { return true }, cfg, nil)
 	defer ctrl.close()
 	id := protocol.NewRoleID().String()
 	ct := ContactView{Key: "role:" + id, ID: id, Kind: "bot", Name: "Alpha", Node: services.Node}
@@ -1161,11 +1207,6 @@ func TestSidebarReselectKeepsConversationMounted(t *testing.T) {
 	}
 	if wakes != 0 || opens != 0 || draws != before || renders != 1 || mounts != 1 || resumes != 4 {
 		t.Fatalf("wakes=%d opens=%d sidebar redraws=%d renders=%d mounts=%d resumes=%d", wakes, opens, draws-before, renders, mounts, resumes)
-	}
-	visible = false
-	open()
-	if opens != 1 {
-		t.Fatal("selecting the same contact from another page did not navigate")
 	}
 }
 

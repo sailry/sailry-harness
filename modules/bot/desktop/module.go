@@ -629,11 +629,12 @@ func (p *controller) selectedContact() (ContactView, bool) {
 	return c, ok
 }
 
-func (p *controller) selectSidebarContact(ct ContactView) {
-	// Reselecting can resume history or reopen the inspector without
-	// publishing the same contact or waking the entire workspace.
-	if p.selectedKey != ct.Key || p.activeNode() != ct.Node || p.visible == nil || !p.visible() {
-		p.selectContact(ct.Node, ct.Key)
+// The shared sidebar already navigates and notifies the window. Only the
+// standalone contact list needs to wake its host after a selection change.
+func (p *controller) selectSidebarContact(ct ContactView) bool {
+	changed := p.selectedKey != ct.Key || p.activeNode() != ct.Node
+	if changed {
+		p.setContact(ct.Node, ct.Key)
 	}
 	if conv, ok := p.conversations[convKey{node: ct.Node, key: ct.Key}]; ok && conv.ResumeConversation != nil {
 		conv.ResumeConversation()
@@ -641,14 +642,19 @@ func (p *controller) selectSidebarContact(ct ContactView) {
 	if p.cfg.openInspectorOnSelect {
 		p.pendingInspector.Set(p.panelScope())
 	}
+	return changed
 }
 
-func (p *controller) selectContact(node protocol.NodeID, key string) {
+func (p *controller) setContact(node protocol.NodeID, key string) {
 	if node != (protocol.NodeID{}) {
 		p.selectedNode = node
 	}
 	p.selectedKey = key
 	p.publish()
+}
+
+func (p *controller) selectContact(node protocol.NodeID, key string) {
+	p.setContact(node, key)
 	if p.services.OpenPage != nil && (p.visible == nil || !p.visible()) {
 		p.services.OpenPage(string(PageID))
 	}

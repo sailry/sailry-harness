@@ -451,7 +451,11 @@ func (p *controller) renderSidebar(c *ui.Context) {
 					default:
 						row.Style(style.Hover(style.Background(pal.Foreground.Alpha(0.04))))
 					}
-					row.OnClick(func() { p.selectSidebarContact(ct) })
+					row.OnClick(func() {
+						if p.selectSidebarContact(ct) {
+							p.invalidate()
+						}
+					})
 					row.ContextMenu(func(m *ui.Menu) {
 						m.Item(pinLabel).Disabled(!p.connected()).OnClick(func() {
 							p.toggleContactPinned(ct.Key)
