@@ -85,6 +85,9 @@ var unshown = map[string]string{
 	"composer.Queued.Summary":                   "an optional muted single-line preview beside a queued continuation marker",
 	"composer.Ask.Busy":                         "a moment while an answer is on its way",
 	"conversation.Editing.Pending":              "a moment while a message's replacement is on its way",
+
+	// TestDockedResourceOwnership covers the product-owned avatar identity.
+	"conversation.Session.DefaultSpeakerAvatarKey": "a mounted product identifies changes to its default avatar artwork",
 }
 
 // typeKey names a type or a field as package.Type.
