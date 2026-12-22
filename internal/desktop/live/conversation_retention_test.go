@@ -249,9 +249,15 @@ func TestTranscriptAppendRetainsOnlyUnchangedSources(t *testing.T) {
 	if !retainsTranscriptSources(page, next) {
 		t.Fatal("new run invalidated the previous turn")
 	}
+	next.Entries = next.Entries[:len(page.Entries)]
 	next.Runs[1].Input = &protocol.ConversationSentInput{Attachments: []protocol.Attachment{{ID: protocol.AttachmentID{2}}}}
-	if retainsTranscriptSources(page, next) {
-		t.Fatal("new input attachment ignored")
+	if !feed.retainsAppendedSources(next, attachmentParts(next)) {
+		t.Fatal("fresh input attachment invalidated previous work")
+	}
+	next.Runs[1].Input.Attachments[0] = attachment
+	next.Runs[1].Input.Attachments[0].Spec.Name = "different.txt"
+	if feed.retainsAppendedSources(next, attachmentParts(next)) {
+		t.Fatal("changed input attachment reused a previous source")
 	}
 	next.Runs[1].Input = nil
 	next.Runs[1].Worktree[0]++
@@ -264,6 +270,10 @@ func TestTranscriptAppendRetainsOnlyUnchangedSources(t *testing.T) {
 		t.Fatal("worktree change ignored")
 	}
 	next.Runs[0] = page.Runs[0]
+	next = protocol.Clone(next)
+	if !retainsTranscriptSources(page, next) {
+		t.Fatal("unchanged entries detached by a fresh snapshot lost their sources")
+	}
 	next.Entries[0].Parts = []protocol.ConversationPart{{Kind: "text", Data: "Correction"}}
 	if retainsTranscriptSources(page, next) {
 		t.Fatal("replacement ignored")
@@ -396,5 +406,133 @@ func TestHistoryPrependKeepsOnlyUnchangedResources(t *testing.T) {
 				t.Fatalf("stale descriptor for %s: %+v", file.Spec.Name, current)
 			}
 		})
+	}
+}
+
+func TestTranscriptAdmissionKeepsHistoryResources(t *testing.T) {
+	for _, queued := range []bool{false, true} {
+		t.Run(fmt.Sprintf("queued=%t", queued), func(t *testing.T) {
+			id := protocol.SessionID{1}
+			snapshot := protocol.DefaultConversationSnapshot()
+			snapshot.Node, snapshot.Sequence = protocol.NodeID{1}, 10
+			snapshot.Page = cacheTestPage(id, 1, "Previous")
+			const url = "https://example.test/history.png"
+			snapshot.Page.Entries[1].Parts[0].Data = "Earlier answer\n\n![Plot](" + url + ")\n\n| Chart | Status |\n|---|---|\n| History | Visible |"
+			next := cacheTestPage(id, 2, "Next")
+			run := next.Runs[0]
+			file := protocol.Attachment{ID: protocol.AttachmentID{4}, Spec: protocol.AttachmentSpec{Name: "input.txt", MediaType: "text/plain", Size: 8}}
+			queue := snapshot.Page.Queue
+			if queued {
+				run.Status, run.StartedMs, run.FinishedMs = protocol.ConversationStatusQueued, nil, nil
+				snapshot.Page.Runs = append(snapshot.Page.Runs, run)
+				queue.Revision++
+				queue.Items = []protocol.ConversationPending{{Turn: run.Turn, Kind: run.Kind, Revision: 1, ConfigRevision: 1, Ready: true, Preview: "Next", Attachments: []protocol.Attachment{file}}}
+				snapshot.Page.Queue = queue
+			}
+			r, cv, transport, publish := watchCallbackTranscript(t, snapshot)
+			r.initAttachments()
+			defer r.closeAttachments()
+			var actions *conversationActions
+			embeds := 0
+			tt := uitest.New(func(c *ui.Context) {
+				theme.Apply(c, "", theme.Light)
+				actions = &conversationActions{r: r, c: c, cv: cv, comp: r.App.Composer(cv.ID)}
+				r.App.BindSession(cv.ID, func() {
+					r.beginConversationFrame()
+					defer r.finishConversationFrame()
+					r.conversationSeen[id] = true
+					state, _ := r.conversationState(id)
+					r.projectWatchedConversation(c, cv, id, state)
+					r.projectControls(c, cv, actions.comp)
+					cv.Session.Embed = func(_, turn, dest, label string, image bool) (conversation.Embed, bool) {
+						if dest == url {
+							embeds++
+						}
+						return r.chatEmbed(cv, turn, dest, label, image)
+					}
+					r.App.Messages.UpdateSession(cv.ID, cv.Turns, &cv.Session, actions)
+				})
+				conversation.View(c, r.App.Messages, cv.ID, cv.Turns, &cv.Session, actions)
+			}, 900, 960, 1, "en", ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+			defer tt.Close()
+			defer uitest.CheckSignals(t, tt)
+			tt.Frame()
+			tt.Frame()
+			revision, reads := actions.TranscriptResourceRevision(), embeds
+			if reads == 0 || revision == 0 || !tt.HasText("History") {
+				t.Fatal("historical Markdown did not mount")
+			}
+			transport.snapshot.Cursor++
+			transport.snapshot.Sessions[0].Revision++
+			transport.snapshot.Sessions[0].Config.Model = "different-model"
+			if err := r.controller.Refresh(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			r.App.NotifySession(cv.ID)
+			tt.Frame()
+			if session, ok := r.session(cv.ID); !ok || session.Config.Model != "different-model" || actions.TranscriptResourceRevision() != revision || embeds != reads {
+				t.Fatal("model change was missed or invalidated historical Markdown")
+			}
+			deliver := func(kind string, payload any) {
+				t.Helper()
+				publish(kind, payload)
+				r.App.NotifySession(cv.ID)
+				tt.Frame()
+				if actions.TranscriptResourceRevision() != revision || embeds != reads {
+					t.Fatalf("%s invalidated historical Markdown: revision=%d/%d reads=%d/%d", kind, actions.TranscriptResourceRevision(), revision, embeds, reads)
+				}
+				if d, ok := r.attachmentDescriptor(cv.ID, file.ID.String()); !ok || d.attachment == nil || *d.attachment != file {
+					t.Fatalf("%s lost the new input source", kind)
+				}
+			}
+			run.Status, run.StartedMs, run.FinishedMs = protocol.ConversationStatusRunning, new(int64(2000)), nil
+			run.Input = &protocol.ConversationSentInput{Message: protocol.ConversationInput{Text: "Next", Attachments: []protocol.AttachmentID{file.ID}}, Attachments: []protocol.Attachment{file}}
+			deliver("run", run)
+			if queued {
+				queue.Revision++
+				queue.Items = nil
+				deliver("queue", queue)
+			}
+			entry := next.Entries[0]
+			entry.Parts = append(entry.Parts, protocol.ConversationPart{Kind: "attachment", Data: file})
+			deliver("entry", entry)
+			if len(cv.Turns) != 2 || len(cv.Turns[1].Files) != 1 || cv.Turns[1].Files[0].ID != file.ID.String() {
+				t.Fatal("input was not published exactly once")
+			}
+		})
+	}
+}
+
+func TestTranscriptInputHandoffRejectsMissingAndReplacedFiles(t *testing.T) {
+	id := protocol.SessionID{1}
+	page := cacheTestPage(id, 1, "Original")
+	file := protocol.Attachment{ID: protocol.AttachmentID{3}, Spec: protocol.AttachmentSpec{Name: "original.txt", Size: 1}}
+	page.Runs[0].Input = &protocol.ConversationSentInput{Attachments: []protocol.Attachment{file}}
+	entry := page.Entries[0]
+	page.Entries = nil
+	feed := &conversationFeed{boundPage: page}
+	next := protocol.Clone(page)
+	next.Runs[0].Input = nil
+	retains := func() bool { return feed.retainsAppendedSources(next, attachmentParts(next)) }
+	if retains() {
+		t.Fatal("removed input retained the old source")
+	}
+	next.Entries = []protocol.ConversationEntry{entry}
+	if retains() {
+		t.Fatal("entry without files retained the old source")
+	}
+	next.Entries[0].Parts = append(entry.Parts, protocol.ConversationPart{Kind: "attachment", Data: file})
+	if !retains() {
+		t.Fatal("identical input handoff was invalidated")
+	}
+	next.Entries[0].Turn = protocol.TurnID{2}
+	if retains() {
+		t.Fatal("entry on another turn kept the previous input")
+	}
+	next.Entries[0].Turn = entry.Turn
+	file.Spec.Size++
+	next.Entries[0].Parts[1].Data = file
+	if retains() {
+		t.Fatal("same attachment ID masked a changed source")
 	}
 }

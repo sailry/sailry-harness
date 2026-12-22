@@ -7,6 +7,7 @@ import (
 	"io"
 	"math"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 
@@ -85,6 +86,28 @@ func inputAttachments(input *protocol.ConversationSentInput) []protocol.Attachme
 	return input.Attachments
 }
 
+// The Client drops the temporary run input when its user entry arrives.
+// Keep its source only when every attachment is carried by that same turn.
+func inputPublished(turn protocol.TurnID, files []protocol.Attachment, added []protocol.ConversationEntry) bool {
+	for _, entry := range added {
+		if entry.Turn != turn || entry.Author != "user" {
+			continue
+		}
+		for _, part := range entry.Parts {
+			if part.Kind != "attachment" {
+				continue
+			}
+			file, ok := detail[protocol.Attachment](part.Data)
+			if !ok || len(files) == 0 || files[0] != file {
+				return false
+			}
+			files = files[1:]
+		}
+		return len(files) == 0
+	}
+	return false
+}
+
 // An entry append changes the page and control facts, but the client shares
 // existing immutable parts. Keep lazy Markdown registrations for that prefix.
 // A replacement, page eviction or worktree change still invalidates them.
@@ -99,21 +122,28 @@ func retainsTranscriptSources(a, b protocol.ConversationPage) bool {
 	// An admitted run can precede its input by several publications. A
 	// run on an existing root introduces no new resolver on its own.
 	for _, run := range b.Runs[len(a.Runs):] {
-		if run.Joined != nil || run.Input != nil && len(run.Input.Attachments) != 0 ||
-			!slices.ContainsFunc(a.Runs, func(old protocol.ConversationRun) bool { return old.Worktree == run.Worktree }) {
+		if run.Joined != nil || !slices.ContainsFunc(a.Runs, func(old protocol.ConversationRun) bool { return old.Worktree == run.Worktree }) {
 			return false
 		}
 	}
 	for i, run := range a.Runs {
 		next := b.Runs[i]
-		if run.Turn != next.Turn || run.Worktree != next.Worktree || !sameAttachmentFact(run.Joined, next.Joined) ||
-			!slices.Equal(inputAttachments(run.Input), inputAttachments(next.Input)) {
+		if run.Turn != next.Turn || run.Worktree != next.Worktree || !sameAttachmentFact(run.Joined, next.Joined) {
+			return false
+		}
+		old, current := inputAttachments(run.Input), inputAttachments(next.Input)
+		if len(old) != 0 && !slices.Equal(old, current) && (len(current) != 0 || !inputPublished(run.Turn, old, b.Entries[len(a.Entries):])) {
 			return false
 		}
 	}
 	for i, old := range a.Entries {
 		next := b.Entries[i]
-		if old.ID != next.ID || old.Turn != next.Turn || len(old.Parts) != len(next.Parts) || len(old.Parts) > 0 && &old.Parts[0] != &next.Parts[0] {
+		if old.ID != next.ID || old.Turn != next.Turn || old.Author != next.Author || len(old.Parts) != len(next.Parts) {
+			return false
+		}
+		// A replacement snapshot can detach every unchanged part. Shared
+		// entries take the pointer fast path on ordinary publications.
+		if len(old.Parts) > 0 && &old.Parts[0] != &next.Parts[0] && !equalProtocolValue(reflect.ValueOf(old.Parts), reflect.ValueOf(next.Parts)) {
 			return false
 		}
 	}
@@ -127,9 +157,22 @@ func (feed *conversationFeed) retainsAppendedSources(page protocol.ConversationP
 	if !retainsTranscriptSources(old, page) {
 		return false
 	}
-	fresh := func(id protocol.AttachmentID) bool {
-		_, exists := feed.sources[attachmentKey(page.Session.String(), id.String())]
-		return id != (protocol.AttachmentID{}) && !exists
+	// A queue item, the admitted input and its user entry can coexist
+	// briefly. Sharing a bare attachment is safe only for identical metadata.
+	// A tool image instead has an entry-specific download address.
+	compatible := func(file protocol.Attachment, image bool) bool {
+		old, exists := feed.sources[attachmentKey(page.Session.String(), file.ID.String())]
+		return file.ID != (protocol.AttachmentID{}) && (!exists || !image && old.image == nil && old.attachment != nil && *old.attachment == file)
+	}
+	for i, run := range page.Runs {
+		if run.Input == nil || i < len(old.Runs) && slices.Equal(inputAttachments(old.Runs[i].Input), run.Input.Attachments) {
+			continue
+		}
+		for _, file := range run.Input.Attachments {
+			if !compatible(file, false) {
+				return false
+			}
+		}
 	}
 	for _, source := range parts {
 		if source.entry < len(old.Entries) {
@@ -139,12 +182,12 @@ func (feed *conversationFeed) retainsAppendedSources(page protocol.ConversationP
 		switch part.Kind {
 		case "attachment":
 			v, ok := detail[protocol.Attachment](part.Data)
-			if !ok || !fresh(v.ID) {
+			if !ok || !compatible(v, false) {
 				return false
 			}
 		case "image":
 			v, ok := detail[protocol.ConversationImage](part.Data)
-			if !ok || !fresh(v.Attachment.ID) {
+			if !ok || !compatible(v.Attachment, true) {
 				return false
 			}
 		case "tool_result":
@@ -153,7 +196,7 @@ func (feed *conversationFeed) retainsAppendedSources(page protocol.ConversationP
 				return false
 			}
 			for _, image := range v.Images {
-				if !fresh(image.Attachment.ID) {
+				if !compatible(image.Attachment, true) {
 					return false
 				}
 			}
@@ -176,7 +219,7 @@ func (feed *conversationFeed) retainsHistorySources(page protocol.ConversationPa
 	}
 	tail := page
 	tail.Runs, tail.Entries = page.Runs[runs:], page.Entries[entries:]
-	if !retainsTranscriptSources(old, tail) {
+	if !feed.retainsAppendedSources(tail, nil) {
 		return false
 	}
 	known := map[protocol.WorktreeID]bool{}
