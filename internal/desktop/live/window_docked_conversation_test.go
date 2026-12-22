@@ -399,29 +399,94 @@ func TestDockedOverviewSeparatesRetainedBodyOwners(t *testing.T) {
 
 func TestDockedHeaderOnlySharesReactiveOwners(t *testing.T) {
 	value := composer.Overview{BodyKey: "pane", Title: "Details", Badge: 1}
-	previous := dockedHeader{available: true, selected: protocol.SessionID{7}, overview: &value}
+	previous := dockedHeaderOverview{scope: "contact", model: &value}
 	current := previous
 	copy := value
-	current.overview = &copy
-	if !sameDockedHeader(current, previous) {
+	current.model = &copy
+	if !sameDockedHeaderOverview(current, previous) {
 		t.Fatal("a fresh publication replaced identical controls")
 	}
-	for _, change := range []func(*dockedHeader){
-		func(h *dockedHeader) { h.blocked = true },
-		func(h *dockedHeader) { h.selected[0]++ },
-		func(h *dockedHeader) { h.overview.BodyKey = "another" },
-		func(h *dockedHeader) { h.overview.Badge++ },
-		func(h *dockedHeader) { h.overview.Attention = true },
+	for _, change := range []func(*dockedHeaderOverview){
+		func(h *dockedHeaderOverview) { h.scope = "other" },
+		func(h *dockedHeaderOverview) { h.model.BodyKey = "another" },
+		func(h *dockedHeaderOverview) { h.model.Badge++ },
+		func(h *dockedHeaderOverview) { h.model.Attention = true },
 	} {
 		copy = value
 		next := current
 		change(&next)
-		if sameDockedHeader(next, previous) {
+		if sameDockedHeaderOverview(next, previous) {
 			t.Fatalf("ignored new header %+v", next)
 		}
 	}
 	value.BodyKey = ""
-	if sameDockedHeader(previous, previous) {
+	if sameDockedHeaderOverview(previous, previous) {
 		t.Fatal("unkeyed snapshots lost their callbacks")
+	}
+}
+
+func TestDockedHeaderRetainsPressAcrossOverviewUpdates(t *testing.T) {
+	snapshot := protocol.DefaultSnapshot()
+	snapshot.Node = protocol.NodeID{5}
+	session := protocol.DefaultSession()
+	session.ID, session.Revision, session.Activity.Title = protocol.SessionID{1}, 1, "Existing discussion"
+	snapshot.Sessions = []protocol.Session{session}
+	r, _, _ := newWindowServicesFixture(t, &terminalTabsTestNode{pluginViewTestNode: pluginViewTestNode{snapshot: snapshot}}, nil)
+	for _, control := range []string{"chat_connection_history", "chat_new"} {
+		t.Run(control, func(t *testing.T) {
+			badge := ui.NewSignal(1)
+			mounted := &windowDockedConversation{runtime: r, spec: view.ConversationSpec{
+				Draft: &view.ConversationDraft{},
+				Match: func(view.Session) bool { return true },
+				Overview: func(*ui.Context) *view.ConversationOverview {
+					return &view.ConversationOverview{BodyKey: "contact", Title: "Tasks", Badge: badge.Get()}
+				},
+			}}
+			defer mounted.close()
+			tt := uitest.Fast(func(c *ui.Context) {
+				theme.Apply(c, "", theme.Light)
+				ui.Row().Children(func() { mounted.header(c, "") })
+			}, 640, 480, "en")
+			defer tt.Close()
+			defer uitest.CheckSignals(t, tt)
+			tt.Frame()
+			tt.SetLocale("zh-CN")
+			tt.Frame()
+			label := i18n.In("zh-CN", control)
+			if _, ok := tt.AccessByRole(ui.RoleButton, label); !ok {
+				t.Fatalf("button lost the current locale: %v", tt.Texts())
+			}
+			cv := mounted.target()
+			before := cv.Turns
+			cv.Turns = []conversation.Turn{{}}
+			cv.Turns[0].Reply.Status = conversation.Running
+			r.App.NotifySession(cv.ID)
+			tt.Frame()
+			if b, ok := tt.AccessByRole(ui.RoleButton, label); !ok || !b.Disabled {
+				t.Fatal("running session left the control enabled")
+			}
+			cv.Turns = before
+			r.App.NotifySession(cv.ID)
+			tt.Frame()
+			button, ok := tt.AccessByRole(ui.RoleButton, label)
+			if !ok || button.Disabled {
+				t.Fatalf("missing enabled control: %v", tt.Texts())
+			}
+			at := button.Bounds.Center()
+			tt.Press(at, 0)
+			badge.Set(2)
+			tt.Frame()
+			if !tt.HasText("2") {
+				t.Fatalf("badge did not update: %v", tt.Texts())
+			}
+			tt.Release(at)
+			tt.Frame()
+			if control == "chat_new" && mounted.draft == nil {
+				t.Fatal("new session press was lost")
+			}
+			if control == "chat_connection_history" && !tt.HasText(session.Activity.Title) {
+				t.Fatalf("history press was lost: %v", tt.Texts())
+			}
+		})
 	}
 }

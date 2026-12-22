@@ -25,49 +25,79 @@ func (mounted *windowDockedConversation) header(c *ui.Context, heading string) {
 		if key.runtime == nil {
 			return
 		}
-		var history dockedSessionHistory
+		if heading != "" {
+			ui.Text(heading).Style(style.FontSize(kit.RowFont), style.SingleLine(true), style.Grow(1), style.Shrink(1), style.MinWidth(0))
+		}
 		version := ui.NewSignal(uint64(0))
 		key.runtime.App.OnSession(key.id, func() { version.Set(version.Peek() + 1) })
-		current := ui.NewMemoFunc(func() dockedHeader {
+		// Project once, then update the two controls independently. A new
+		// activity badge must not retire a pressed button or an open picker.
+		type header struct {
+			controls dockedHeaderControls
+			overview dockedHeaderOverview
+		}
+		fixed := mounted.spec.Session != (protocol.SessionID{})
+		current := ui.NewMemoFunc(func() header {
 			version.Get()
 			if !mounted.available() {
-				return dockedHeader{}
+				return header{}
 			}
-			h := dockedHeader{available: true, selected: mounted.session, readOnly: mounted.readOnlyHistory}
-			h.scope, h.overview = mounted.overview(c)
-			if mounted.spec.Session == (protocol.SessionID{}) {
-				h.target = mounted.target()
-				h.blocked = mounted.headerBlocked(h.target)
-				if mounted.spec.Identity != nil && (!mounted.spec.HideHistory || !mounted.spec.HideNewSession) {
-					h.identity = mounted.spec.Identity().Name
+			var h header
+			h.overview.scope, h.overview.model = mounted.overview(c)
+			if !fixed && (!mounted.spec.HideHistory || !mounted.spec.HideNewSession) {
+				target := mounted.target()
+				h.controls = dockedHeaderControls{
+					available: true, target: target, blocked: mounted.headerBlocked(target),
+					selected: mounted.session, readOnly: mounted.readOnlyHistory,
+				}
+				if mounted.spec.Identity != nil {
+					h.controls.identity = mounted.spec.Identity().Name
 				}
 			}
 			return h
-		}, sameDockedHeader)
-		ui.Dynamic(func() {
-			if h := current.Get(); h.available {
-				mounted.headerControls(c, heading, &history, h)
-			}
+		}, nil)
+		overview := func() {
+			button := ui.NewMemoFunc(func() dockedHeaderOverview { return current.Get().overview }, sameDockedHeaderOverview)
+			ui.Dynamic(func() {
+				if o := button.Get(); o.model != nil {
+					key.runtime.App.RenderOverviewButton(c, o.scope, o.model, shell.HeaderButton)
+				}
+			})
+		}
+		if fixed {
+			overview()
+			return
+		}
+		ui.Row().Key("native-session-controls").Style(style.Gap(4), style.Align(style.Center), style.Shrink(0)).Children(func() {
+			var history dockedSessionHistory
+			controls := ui.NewMemo(func() dockedHeaderControls { return current.Get().controls })
+			ui.Dynamic(func() {
+				if h := controls.Get(); h.available {
+					mounted.headerControls(c, &history, h)
+				}
+			})
+			overview()
 		})
 	})
 }
 
-// A history button and its open menu belong to the session, independently
-// of transcript deliveries. Its items observe the current history themselves.
-type dockedHeader struct {
+type dockedHeaderControls struct {
 	available, blocked, readOnly bool
 	selected                     protocol.SessionID
-	scope, identity              string
+	identity                     string
 	target                       *viewmodel.Conversation
-	overview                     *composer.Overview
 }
 
-func sameDockedHeader(a, b dockedHeader) bool {
-	x, y := a.overview, b.overview
-	a.overview, b.overview = nil, nil
-	if a != b {
+type dockedHeaderOverview struct {
+	scope string
+	model *composer.Overview
+}
+
+func sameDockedHeaderOverview(a, b dockedHeaderOverview) bool {
+	if a.scope != b.scope {
 		return false
 	}
+	x, y := a.model, b.model
 	if x == nil || y == nil {
 		return x == y
 	}
@@ -81,54 +111,35 @@ func (mounted *windowDockedConversation) headerBlocked(target *viewmodel.Convers
 	return !mounted.readOnlyHistory && (target == nil || !r.controller.Connected() || target.Running() || r.draftSubmitted(target))
 }
 
-func (mounted *windowDockedConversation) headerControls(c *ui.Context, heading string, history *dockedSessionHistory, h dockedHeader) {
-	if heading != "" {
-		ui.Text(heading).Style(style.FontSize(kit.RowFont), style.SingleLine(true), style.Grow(1), style.Shrink(1), style.MinWidth(0))
-	}
+func (mounted *windowDockedConversation) headerControls(c *ui.Context, history *dockedSessionHistory, h dockedHeaderControls) {
 	r := mounted.runtime
-	overviewKey, overview := h.scope, h.overview
-	if mounted.spec.Session != (protocol.SessionID{}) {
-		if overview != nil {
-			r.App.RenderOverviewButton(c, overviewKey, overview, shell.HeaderButton)
-		}
-		return
-	}
 	target, selected, readOnly := h.target, h.selected, h.readOnly
-	controls := ui.Row().Key("native-session-controls").Style(style.Gap(4), style.Align(style.Center), style.Shrink(0))
 	retired := false
 	ui.OnCleanup(func() { retired = true })
-	controls.Children(func() {
-		hideNew := mounted.spec.HideNewSession
-		hideHistory := mounted.spec.HideHistory
-		if !hideNew || !hideHistory {
-			if mounted.historyPreviews == nil {
-				mounted.historyPreviews = &dockedHistoryPreviewCache{}
+	hideNew, hideHistory := mounted.spec.HideNewSession, mounted.spec.HideHistory
+	if mounted.historyPreviews == nil {
+		mounted.historyPreviews = &dockedHistoryPreviewCache{}
+	}
+	dockedSessionControls(c, history, h.blocked, selected == (protocol.SessionID{}), hideNew, hideHistory, selected, mounted.sessions, func(session *protocol.Session) {
+		if retired || mounted.closed || mounted.headerBlocked(target) || mounted.target() != target || mounted.session != selected || mounted.readOnlyHistory != readOnly {
+			return
+		}
+		if session == nil {
+			if hideNew {
+				return // a continuous conversation never starts another
 			}
-			dockedSessionControls(c, history, h.blocked, selected == (protocol.SessionID{}), hideNew, hideHistory, selected, mounted.sessions, func(session *protocol.Session) {
-				if retired || mounted.closed || mounted.headerBlocked(target) || mounted.target() != target || mounted.session != selected || mounted.readOnlyHistory != readOnly {
-					return
-				}
-				if session == nil {
-					if hideNew {
-						return // a continuous conversation never starts another
-					}
-					if readOnly {
-						mounted.newDraft(nil)
-					} else if selected != (protocol.SessionID{}) {
-						mounted.newDraft(r.App.ComposerOn(target.Node, target.ID))
-					}
-					if mounted.draft != nil {
-						r.App.Composer(mounted.draft.ID).Focus()
-					}
-					return
-				}
-				mounted.focusSession(session.ID)
-			}, dockedHistoryOptions{runtime: r, identityName: h.identity, previews: mounted.historyPreviews})
+			if readOnly {
+				mounted.newDraft(nil)
+			} else if selected != (protocol.SessionID{}) {
+				mounted.newDraft(r.App.ComposerOn(target.Node, target.ID))
+			}
+			if mounted.draft != nil {
+				r.App.Composer(mounted.draft.ID).Focus()
+			}
+			return
 		}
-		if overview != nil {
-			r.App.RenderOverviewButton(c, overviewKey, overview, shell.HeaderButton)
-		}
-	})
+		mounted.focusSession(session.ID)
+	}, dockedHistoryOptions{runtime: r, identityName: h.identity, previews: mounted.historyPreviews})
 }
 
 // The session key, not a transcript revision, owns the subtree. A peer
