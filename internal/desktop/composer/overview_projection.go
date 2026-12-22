@@ -1,6 +1,7 @@
 package composer
 
 import (
+	"reflect"
 	"slices"
 
 	"github.com/egoist/mygo/ui"
@@ -51,4 +52,32 @@ func (s *OverviewState) panelBody(o *Overview) func() {
 		return generation
 	})
 	return func() { memo.Get() }
+}
+
+// The disclosure uses current occupancy and only the last request's breakdown.
+// A host may mutate counts in place or copy identical stats on every update.
+func (s *OverviewState) panelUsage(o *Overview) *ui.Memo[*conversation.ContextStats] {
+	copyCount := func(n *uint64) *uint64 {
+		if n == nil {
+			return nil
+		}
+		return new(*n)
+	}
+	return ui.NewMemoFunc(func() *conversation.ContextStats {
+		s.observeOverview()
+		u := o.Usage
+		if u == nil || u.Tokens == nil {
+			return nil
+		}
+		snapshot := &conversation.ContextStats{Tokens: copyCount(u.Tokens), Limit: u.Limit, Estimated: u.Estimated, Model: u.Model}
+		if len(u.Steps) > 0 {
+			last := u.Steps[len(u.Steps)-1]
+			parts := slices.Clone(last.Parts)
+			for i := range parts {
+				parts[i].Tokens = copyCount(parts[i].Tokens)
+			}
+			snapshot.Steps = []conversation.ContextStep{{Tokens: copyCount(last.Tokens), Limit: last.Limit, Estimated: last.Estimated, Model: last.Model, Parts: parts}}
+		}
+		return snapshot
+	}, func(a, b *conversation.ContextStats) bool { return reflect.DeepEqual(a, b) })
 }

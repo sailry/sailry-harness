@@ -234,3 +234,39 @@ func TestOverviewDetailKeepsNavigationWhileInventoryChanges(t *testing.T) {
 		}
 	}
 }
+
+func TestOverviewMeterSurvivesPreviewChanges(t *testing.T) {
+	s := OverviewState{Docked: true}
+	o := &Overview{
+		Session:          true,
+		Usage:            &conversation.ContextStats{Tokens: new(uint64(2000)), Limit: 10000},
+		Output:           []OverviewAsset{{ID: "file", Name: "preview.png", Picture: true}},
+		ResolveThumbnail: func(id string) *conversation.Image { return &conversation.Image{ID: id} },
+	}
+	s.openDetail(o, o.Output[0], false)
+	tt := uitest.Fast(func(c *ui.Context) { theme.Apply(c, "", theme.Light); OverviewPanel(c, &s, o) }, 358, 550, "en")
+	defer tt.Close()
+	defer uitest.CheckSignals(t, tt)
+	tt.Frame()
+	*o.Usage.Tokens = 3000
+	s.Publish()
+	tt.Frame()
+	if !tt.HasText("30%") {
+		t.Errorf("stale usage while the preview remained open: %q", tt.Texts())
+	}
+	meter, ok := tt.AccessByRole(ui.RoleDisclosure, i18n.In("en", "chat_assets_usage"))
+	if !ok {
+		t.Fatal("missing meter")
+	}
+	at := meter.Bounds.Center()
+	tt.Press(at, 0)
+	o.Output = nil
+	o.Usage = &conversation.ContextStats{Tokens: new(uint64(3000)), Limit: 10000}
+	s.Publish()
+	tt.Frame()
+	tt.Release(at)
+	tt.Frame()
+	if !s.usageOpen || s.detailID != "" {
+		t.Fatalf("removing the picture interrupted a meter press: open=%v detail=%q", s.usageOpen, s.detailID)
+	}
+}

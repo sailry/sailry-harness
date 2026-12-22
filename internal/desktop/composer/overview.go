@@ -347,37 +347,37 @@ func OverviewPanel(c *ui.Context, s *OverviewState, o *Overview) {
 		if s.scroll == nil {
 			s.scroll = ui.NewScrollState()
 		}
-		body := s.panelBody(o)
 		detail := s.detailSelection(o)
-		// The detail owns its contents. While it is open, changes to the
-		// inventory or other groups should not replace its scroll view.
 		view := ui.NewMemo(func() *ui.ScrollState { return detail.Get().scroll })
-		ui.Dynamic(func() {
-			scroll := view.Get()
-			if scroll == nil {
-				body()
-			}
-			s.buildGroups(c, func() {
-				if o.CustomBody != nil {
-					o.CustomBody(c, func() {})
-					return
+		// Only the scrollable branch changes on navigation. The usage
+		// disclosure below it is also shared with the picture preview.
+		ui.Show(func() bool { return view.Get() != nil }, func() {
+			ui.Dynamic(func() {
+				if scroll := view.Get(); scroll != nil {
+					s.buildGroups(c, func() { s.showDetail(c, o, detail, scroll) })
 				}
-				if scroll != nil {
-					s.showDetail(c, o, detail, scroll)
-				} else {
+			})
+		}, func() {
+			body := s.panelBody(o)
+			ui.Dynamic(func() {
+				body()
+				s.buildGroups(c, func() {
+					if o.CustomBody != nil {
+						o.CustomBody(c, func() {})
+						return
+					}
 					s.detailID, s.originID = "", ""
 					ui.ScrollView().Key("overview-body").TrackScroll(s.scroll).Style(style.Grow(1), style.Basis(0), style.Width(style.Fill), style.MinHeight(0), style.PaddingX(OverviewInset)).Scrollbars(false).Children(func() { s.body(c, o, false) })
-				}
-				ui.Column().Key("usage").Style(style.Width(style.Fill), style.Shrink(0), style.PaddingX(OverviewInset)).Children(func() {
-					footer := ui.Column().Key("footer").Style(style.Width(style.Fill), style.MinWidth(0), style.BorderWidth(1, 0, 0, 0), style.BorderColor(theme.Of(c).Separator()), style.Padding(12, 0, 22, 0))
-					footer.Style(style.When(compactOverview(c), style.Padding(7, 0, 16, 0)))
-					footer.Children(func() {
-						usage := ui.NewMemo(func() *conversation.ContextStats {
-							s.observeOverview()
-							return o.Usage
-						})
-						ui.Dynamic(func() { conversation.ContextMeterDisclosure(c, usage.Get(), &s.usageOpen) })
-					})
+				})
+			})
+		})
+		ui.Show(func() bool { s.observeOverview(); return o.CustomBody == nil }, func() {
+			ui.Column().Key("usage").Style(style.Width(style.Fill), style.Shrink(0), style.PaddingX(OverviewInset)).Children(func() {
+				footer := ui.Column().Key("footer").Style(style.Width(style.Fill), style.MinWidth(0), style.BorderWidth(1, 0, 0, 0), style.BorderColor(func() style.Color { return theme.Of(c).Separator() }), style.Padding(12, 0, 22, 0))
+				footer.Style(style.When(compactOverview(c), style.Padding(7, 0, 16, 0)))
+				footer.Children(func() {
+					usage := s.panelUsage(o)
+					ui.Dynamic(func() { conversation.ContextMeterDisclosure(c, usage.Get(), &s.usageOpen) })
 				})
 			})
 		})
