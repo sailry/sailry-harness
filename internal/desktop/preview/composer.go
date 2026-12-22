@@ -317,13 +317,14 @@ func (t *Transfers) Active(list []*composer.Attachment) bool {
 }
 
 // Advance moves the transfers to now and reports whether one still runs.
-func (t *Transfers) Advance(list []*composer.Attachment, now time.Time) bool {
-	running := false
-	for _, a := range list {
+func (t *Transfers) Advance(comp *composer.State, now time.Time) bool {
+	var running, statusChanged, progressChanged bool
+	for _, a := range comp.Attachments {
 		at, ok := t.started[a]
 		if !ok {
 			continue
 		}
+		status, progress := a.Status, a.Progress
 		d := now.Sub(at)
 		switch {
 		case d < 200*time.Millisecond:
@@ -332,17 +333,24 @@ func (t *Transfers) Advance(list []*composer.Attachment, now time.Time) bool {
 			a.Status, a.Progress = composer.Sending, float32(d-200*time.Millisecond)/float32(1500*time.Millisecond)
 			if strings.Contains(a.Name, "fail") && a.Progress > 0.6 {
 				a.Status, a.Error = composer.Failed, "chat_attachment_unknown"
-				delete(t.started, a)
-				continue
 			}
 		case d < 2000*time.Millisecond:
 			a.Status = composer.Publishing
 		default:
 			a.Status, a.Progress = composer.Ready, 1
-			delete(t.started, a)
-			continue
 		}
-		running = true
+		statusChanged = statusChanged || status != a.Status
+		progressChanged = progressChanged || progress != a.Progress
+		if a.Status == composer.Ready || a.Status == composer.Failed {
+			delete(t.started, a)
+		} else {
+			running = true
+		}
+	}
+	if statusChanged {
+		comp.Refresh(composer.AttachmentsPart)
+	} else if progressChanged {
+		comp.Refresh(composer.AttachmentProgressPart)
 	}
 	return running
 }

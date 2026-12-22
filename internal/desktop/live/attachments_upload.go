@@ -97,13 +97,8 @@ func (r *Runtime) uploadAttachment(x *conversationActions, a *composer.Attachmen
 				return
 			}
 			last = now
-			r.enqueue(func(*ui.Context) {
-				if r.attachments.items[a] == record && !record.removing {
-					a.Status, a.Size, a.Progress = composer.Sending, int64(spec.Size), 1
-					if spec.Size > 0 {
-						a.Progress = float32(copied) / float32(spec.Size)
-					}
-				}
+			r.enqueueProgress(func() {
+				r.updateAttachmentProgress(a, record, copied, spec.Size)
 			})
 		})
 		_ = source.reader.Close()
@@ -129,6 +124,29 @@ func (r *Runtime) uploadAttachment(x *conversationActions, a *composer.Attachmen
 		r.finishAttachment(a, record, output, err, &pending, spec)
 	})
 }
+
+// Progress is delivered separately from publication and can arrive after it.
+// Only the current upload may advance a preparing or sending card.
+func (r *Runtime) updateAttachmentProgress(a *composer.Attachment, record *attachmentRecord, copied, size uint64) {
+	if r.attachments == nil || r.attachments.items[a] != record || !record.running || record.removing || record.retired {
+		return
+	}
+	if a.Status != composer.Preparing && a.Status != composer.Sending {
+		return
+	}
+	progress := float32(1)
+	if size > 0 {
+		progress = float32(copied) / float32(size)
+	}
+	if a.Status == composer.Preparing {
+		a.Status, a.Size, a.Progress = composer.Sending, int64(size), progress
+		record.composer.Refresh(composer.AttachmentsPart)
+	} else if progress > a.Progress {
+		a.Progress = progress
+		record.composer.Refresh(composer.AttachmentProgressPart)
+	}
+}
+
 func (r *Runtime) cancelAttachmentStream(stream protocol.StreamID) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()

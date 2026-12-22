@@ -307,7 +307,10 @@ func (s *State) card(c *ui.Context, a *Attachment, list []*Attachment, actions A
 			if busy {
 				ui.Box().Style(style.Position(style.Absolute), style.Left(0), style.Top(0), style.Right(0), style.Bottom(0), style.Align(style.Center), style.Justify(style.Center), style.Background(p.Background.Alpha(0.6))).Children(func() {
 					if a.Status == Sending {
-						ui.Textf("%d%%", int(a.Progress*100)).Style(style.FontSize(kit.CaptionFont))
+						ui.Text(func() string {
+							s.observe(AttachmentProgressPart)
+							return fmt.Sprintf("%d%%", int(a.Progress*100))
+						}).Style(style.FontSize(kit.CaptionFont))
 					} else {
 						kit.Busy(c).Label(tip)
 					}
@@ -339,7 +342,10 @@ func (s *State) card(c *ui.Context, a *Attachment, list []*Attachment, actions A
 		if a.Status == Sending {
 			ui.Box().Style(style.Position(style.Absolute), style.Left(8), style.Right(8), style.Bottom(2), style.Height(2), style.Radius(1), style.Background(p.Border)).
 				Children(func() {
-					ui.Box().Style(style.Width(style.Percent(a.Progress*100)), style.Height(style.Fill), style.Radius(1), style.Background(p.Primary))
+					ui.Box().Style(style.Width(func() style.Length {
+						s.observe(AttachmentProgressPart)
+						return style.Percent(a.Progress * 100)
+					}), style.Height(style.Fill), style.Radius(1), style.Background(p.Primary))
 				})
 		}
 		if actions == nil {
@@ -350,7 +356,10 @@ func (s *State) card(c *ui.Context, a *Attachment, list []*Attachment, actions A
 		box.OnHover(hover.Set)
 		corner.Children(func() {
 			if failed {
-				round(c, p, "retry", icons.RotateCw, i18n.T(c, "chat_retry"), func() { actions.Upload(a) })
+				round(c, p, "retry", icons.RotateCw, i18n.T(c, "chat_retry"), func() {
+					actions.Upload(a)
+					s.Refresh(AttachmentsPart)
+				})
 			}
 			if a.Status != Removing && a.Status != Publishing {
 				ui.Show(func() bool { return hover.Get() || failed }, func() {
