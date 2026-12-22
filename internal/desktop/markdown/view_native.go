@@ -251,8 +251,15 @@ func (st *viewState) syncList(c *ui.Context, r *blockRow, b *parser.Block) bool 
 		item := st.doc.Block(j)
 		k := len(items)
 		row := listItem{index: j, number: b.Number + k, start: item.Start, end: item.End, next: item.Next, open: item.Open}
-		// Fade only the affected items, including their final opaque frame.
-		row.fading = st.fade != nil && st.fade(max(item.Start, item.End-1)) < 1
+		// Only nested tables still measure their cells on fade frames.
+		if st.fade != nil && st.fade(max(item.Start, item.End-1)) < 1 {
+			for n := j + 1; n < item.Next; n++ {
+				if st.doc.Block(n).Kind == parser.Table {
+					row.fading = true
+					break
+				}
+			}
+		}
 		if k < len(old) {
 			row.revision = old[k].revision
 			// Only multi-block items have internal gaps affected by tightness.
@@ -263,7 +270,7 @@ func (st *viewState) syncList(c *ui.Context, r *blockRow, b *parser.Block) bool 
 		}
 		for n := j; n < item.Next; n++ {
 			sub := st.doc.Block(n)
-			if n-r.index >= len(r.revisions) || r.revisions[n-r.index] != sub.Revision() || sub.Healed() {
+			if n-r.index >= len(r.revisions) || r.revisions[n-r.index] != sub.Revision() {
 				row.revision++
 				break
 			}
@@ -334,7 +341,7 @@ func (st *viewState) syncBlockRows(c *ui.Context, parent int, target *ui.Signal[
 				opacity = st.fade(r.start)
 			}
 			r.opacity.Set(opacity)
-		} else if !container && fadeFrame {
+		} else if !container && b.Kind != parser.Paragraph && b.Kind != parser.Heading && fadeFrame {
 			changed = true
 		}
 		retain := b.Kind == parser.List && (st.o.Block == nil || st.o.DefaultLists)
@@ -367,7 +374,8 @@ func (st *viewState) syncBlockRows(c *ui.Context, parent int, target *ui.Signal[
 			}
 			revised := r.revisions[j-i] != sub.Revision()
 			sourceChanged = sourceChanged || revised
-			if !retain && (revised || !container && sub.Healed()) {
+			// Healed tail inlines also get a fresh revision when reparsed.
+			if !retain && revised {
 				changed = true
 			}
 			r.revisions[j-i] = sub.Revision()

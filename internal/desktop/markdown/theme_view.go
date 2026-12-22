@@ -80,6 +80,7 @@ func DefaultTheme(t *ui.Theme) *Theme {
 // span is the resolved content of one run. Translate it at the UI boundary,
 // not while parsing or measuring copies and inline objects.
 type span struct {
+	opacity                                  *ui.Signal[float32]
 	Text, Font                               string
 	Size                                     float32
 	Weight                                   int
@@ -90,6 +91,12 @@ type span struct {
 }
 
 func (s span) native() ui.Span {
+	if s.opacity != nil {
+		if alpha := max(s.opacity.Get(), 0.02); alpha < 1 {
+			s.Color = s.Color.Alpha(alpha)
+			s.Background = s.Background.Alpha(alpha)
+		}
+	}
 	var a style.Attr
 	if s.Font != "" {
 		a = style.Font(s.Font)

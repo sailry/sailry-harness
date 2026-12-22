@@ -64,11 +64,18 @@ func (st *viewState) renderParagraph(c *ui.Context, i int, p *para) ui.Element {
 	// Data-only runs need no inline child nodes or second composition at layout.
 	// Keep the same paragraph as the selection and copy target.
 	if p.dataOnly() {
-		el := ui.Spans(nativeSpans(p.pieces[0].spans))
+		el := paragraphSpans(p.pieces[0].spans, p.fading)
 		st.note(el.ID(), i, -1)
 		return el
 	}
 	return st.richParagraph(c, i, p)
+}
+
+func paragraphSpans(runs []span, fading bool) ui.Element {
+	if fading {
+		return ui.Spans(func() []ui.Span { return nativeSpans(runs) })
+	}
+	return ui.Spans(nativeSpans(runs))
 }
 
 func (st *viewState) richParagraph(c *ui.Context, i int, p *para) ui.Element {
@@ -118,7 +125,7 @@ func (st *viewState) richParagraph(c *ui.Context, i int, p *para) ui.Element {
 							return nativeSpans(st.linkSpans(runs, true, link.wrapped.Get(), false, link.linkLook))
 						})
 					} else {
-						run = ui.Spans(nativeSpans(runs))
+						run = paragraphSpans(runs, p.fading)
 					}
 					if link != nil {
 						link.text = run

@@ -65,8 +65,9 @@ type revealState struct {
 
 // revealMark notes that the source from at on showed at time t.
 type revealMark struct {
-	at int
-	t  time.Time
+	at      int
+	t       time.Time
+	opacity *ui.Signal[float32]
 }
 
 // step returns how much of src shows this frame, and whether more is to
@@ -82,6 +83,7 @@ func (rs *revealState) step(c *ui.Context, src string, streaming bool, r *Reveal
 	if edited {
 		// An edit replaces the visible text immediately. Its next append
 		// can start before the old marks, which fadeAt searches by offset.
+		clear(rs.marks)
 		rs.marks = rs.marks[:0]
 		rs.carry = 0
 	}
@@ -132,7 +134,7 @@ func (rs *revealState) step(c *ui.Context, src string, streaming bool, r *Reveal
 	next := min(rs.shown+n, target)
 	next = snap(src, next, target, r.Unit)
 	if next > rs.shown {
-		rs.marks = append(rs.marks, revealMark{rs.shown, now})
+		rs.marks = append(rs.marks, revealMark{at: rs.shown, t: now})
 		rs.shown = next
 	}
 	return rs.shown, rs.shown < len(src)
@@ -230,37 +232,62 @@ func (rs *revealState) fadeAt(now time.Time, reduceMotion bool, r *Reveal) func(
 	if fade == 0 {
 		fade = 300 * time.Millisecond
 	}
-	// Marks done fading are gone.
-	k := 0
-	for k < len(rs.marks) && (fade < 0 || now.Sub(rs.marks[k].t) >= fade) {
-		k++
+	// A reveal step can cover many paragraphs. Publish its quantized
+	// opacity once, including the final opaque frame before retiring it.
+	active := rs.marks[:0]
+	for _, m := range rs.marks {
+		age := now.Sub(m.t)
+		done := fade < 0 || age >= fade || reduceMotion
+		alpha := float32(1)
+		if !done {
+			alpha = min(1, float32(int(easeOut(float32(age)/float32(fade))*16))/16)
+		}
+		if m.opacity == nil {
+			if done {
+				continue
+			}
+			m.opacity = ui.NewSignal(alpha)
+		} else {
+			m.opacity.Set(alpha)
+		}
+		if !done {
+			active = append(active, m)
+		}
 	}
-	rs.marks = append(rs.marks[:0], rs.marks[k:]...)
-	if len(rs.marks) == 0 || fade < 0 || reduceMotion {
-		rs.marks = rs.marks[:0]
+	clear(rs.marks[len(active):])
+	rs.marks = active
+	if len(active) == 0 {
 		return nil
 	}
 	rs.fade = fade
-	marks := rs.marks
 	return func(src int) float32 {
-		if src < marks[0].at {
-			return 1
+		if opacity := rs.opacityAt(src); opacity != nil {
+			return opacity.Peek()
 		}
-		// The last mark at or before src.
-		lo, hi := 0, len(marks)
-		for lo < hi {
-			m := (lo + hi) / 2
-			if marks[m].at <= src {
-				lo = m + 1
-			} else {
-				hi = m
-			}
-		}
-		age := now.Sub(marks[lo-1].t)
-		a := float32(age) / float32(fade)
-		// Quantized, so that the spans of text alike stay one.
-		return min(1, float32(int(easeOut(a)*16))/16)
+		return 1
 	}
+}
+
+// nextMark returns the index of the first reveal mark after src.
+func (rs *revealState) nextMark(src int) int {
+	lo, hi := 0, len(rs.marks)
+	for lo < hi {
+		m := (lo + hi) / 2
+		if rs.marks[m].at <= src {
+			lo = m + 1
+		} else {
+			hi = m
+		}
+	}
+	return lo
+}
+
+func (rs *revealState) opacityAt(src int) *ui.Signal[float32] {
+	next := rs.nextMark(src)
+	if next == 0 {
+		return nil
+	}
+	return rs.marks[next-1].opacity
 }
 
 func easeOut(t float32) float32 {

@@ -302,7 +302,10 @@ func (st *viewState) para(i int, base spanStyle) *para {
 	pc.start, pc.end, pc.kind, pc.rev, pc.base, pc.ok = b.Start, b.End, b.Kind, b.Revision(), base, true
 	sb := &st.sb
 	sb.block = i
-	sb.fade = st.fade
+	sb.fade, sb.reveal = st.fade, nil
+	if b.Kind == parser.Paragraph || b.Kind == parser.Heading {
+		sb.reveal = &st.reveal
+	}
 	sb.notes = st.noteNumber
 	sb.math = st.o.InlineMath
 	sb.linkIcon = st.o.LinkIcon

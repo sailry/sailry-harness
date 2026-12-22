@@ -83,14 +83,15 @@ type spanStyle struct {
 }
 
 type spanBuilder struct {
-	d     *parser.Document
-	th    *Theme
-	block int
-	in    []parser.Inline
-	p     *para
-	cur   *piece
-	fade  func(src int) float32 // the opacity of text at a source offset, while revealing
-	style spanStyle
+	d      *parser.Document
+	th     *Theme
+	block  int
+	in     []parser.Inline
+	p      *para
+	cur    *piece
+	reveal *revealState
+	fade   func(src int) float32 // the opacity of text at a source offset, while revealing
+	style  spanStyle
 	// html is the stack of inline HTML tags open, as <b>.
 	html []string
 	// notes numbers footnotes by their definitions' order.
@@ -164,10 +165,19 @@ func (sb *spanBuilder) add(text string, src, end int, exact bool, s spanStyle, l
 		for len(text) > 0 {
 			a := sb.fade(src)
 			n := len(text)
-			for k := 1; k < len(text); k++ {
-				if sb.fade(src+k) != a {
-					n = k
-					break
+			if sb.reveal != nil {
+				// Bind to mark boundaries even when different marks currently
+				// have the same quantized opacity. They can diverge next frame.
+				marks := sb.reveal.marks
+				if k := sb.reveal.nextMark(src); k < len(marks) {
+					n = min(n, marks[k].at-src)
+				}
+			} else {
+				for k := 1; k < len(text); k++ {
+					if sb.fade(src+k) != a {
+						n = k
+						break
+					}
 				}
 			}
 			for n < len(text) && !utf8.RuneStart(text[n]) {
@@ -328,8 +338,12 @@ func (sb *spanBuilder) addSingleSpan(text string, src, end int, exact bool, s sp
 				sp.Color = th.Link
 			}
 		}
-		sp.Color = sp.Color.Alpha(alpha)
-		sp.Background = sp.Background.Alpha(alpha)
+		if sb.reveal != nil {
+			sp.opacity = sb.reveal.opacityAt(src)
+		} else {
+			sp.Color = sp.Color.Alpha(alpha)
+			sp.Background = sp.Background.Alpha(alpha)
+		}
 	}
 	if sb.fade != nil {
 		sb.p.fading = sb.p.fading || alpha < 1

@@ -31,8 +31,8 @@ func (st *viewState) block(c *ui.Context, i int, base spanStyle, opacity *ui.Sig
 	st.target(i, box)
 	if opacity != nil {
 		box.Style(s.Opacity(opacity.Get))
-	} else if st.fade != nil && b.Kind != parser.Paragraph && b.Kind != parser.Heading && b.Kind != parser.List {
-		box.Style(s.Opacity(st.fade(b.Start)))
+	} else if mark := st.reveal.opacityAt(b.Start); mark != nil && b.Kind != parser.Paragraph && b.Kind != parser.Heading && b.Kind != parser.List {
+		box.Style(s.Opacity(mark.Get))
 	}
 	box.Children(func() {
 		if o.Block != nil && o.Block(c, st.doc, i) {
@@ -221,8 +221,8 @@ func (st *viewState) list(c *ui.Context, i int, base spanStyle, box ui.Element, 
 func (st *viewState) marker(list *parser.Block, j, n, depth int, width func() float32) {
 	th, item := &st.th, st.doc.Block(j)
 	box := ui.Row().Style(s.Width(width), s.NoShrink(true)).Unselectable()
-	if st.fade != nil {
-		box.Style(s.Opacity(st.fade(item.Start)))
+	if mark := st.reveal.opacityAt(item.Start); mark != nil {
+		box.Style(s.Opacity(mark.Get))
 	}
 	box.Children(func() {
 		switch {

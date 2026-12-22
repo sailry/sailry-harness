@@ -211,6 +211,52 @@ func TestQuoteFadesWithoutReplacingContents(t *testing.T) {
 	}
 }
 
+func TestParagraphFadesWithoutRerunningBlockHooks(t *testing.T) {
+	src := ui.NewSignal("")
+	var builds int
+	var v *ViewElement
+	o := &Options{Reveal: &Reveal{Unit: ByCharacter, CatchUp: time.Millisecond, Fade: time.Second}}
+	o.Block = func(_ *ui.Context, _ *parser.Document, _ int) bool {
+		builds++
+		return false
+	}
+	tt := ui.NewTester(func() { v = Stream(src, false, o) }, 540, 300)
+	defer tt.Close()
+	tt.Frame()
+	src.Set("# Heading\n\n- One\n- Two\n\n> First\n>\n> [Link](https://example.org)\n>\n> Last")
+	tt.Frame()
+	tt.Advance(20 * time.Millisecond)
+	src.Set(src.Peek() + " words")
+	tt.Frame()
+	tt.Advance(20 * time.Millisecond)
+	if !tt.HasText("Last words") || !v.st.reveal.fading() || builds == 0 {
+		t.Fatalf("missing fading paragraphs: %v", tt.Texts())
+	}
+	marks := v.st.reveal.marks
+	if len(marks) != 2 {
+		t.Fatalf("expected overlapping reveals, got %d marks", len(marks))
+	}
+	tail := v.st.paras[v.st.doc.Len()-1].p.pieces[0].spans
+	first, last := tail[0].opacity, tail[len(tail)-1].opacity
+	if first != marks[0].opacity || last != marks[1].opacity || first == last {
+		t.Fatal("the appended words did not bind their own opacity")
+	}
+	before, initial := builds, last.Peek()
+	for range 5 {
+		tt.Advance(20 * time.Millisecond)
+	}
+	if last.Peek() <= initial {
+		t.Fatal("the appended words did not fade in")
+	}
+	tt.Advance(time.Second)
+	if first.Peek() != 1 || last.Peek() != 1 {
+		t.Fatal("a completed paragraph retained faded text")
+	}
+	if builds != before || !v.Revealed().Get() {
+		t.Fatalf("opacity-only frames invoked %d block hooks", builds-before)
+	}
+}
+
 func TestQuoteOverrideTracksSourceAndRestoresChildren(t *testing.T) {
 	src := ui.NewSignal("> | Item |\n> | --- |\n> | first |\n")
 	custom := ui.NewSignal(false)
