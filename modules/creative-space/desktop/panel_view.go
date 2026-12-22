@@ -27,7 +27,9 @@ func (w *workspace) renderPanel(c *ui.Context) {
 		}
 		ui.Column().Key("creative-panel").Style(st.Size(st.Fill), st.MinWidth(0), st.MinHeight(0), st.Overflow(st.Clip)).Children(func() {
 			if p == nil {
-				kit.Result(c, kit.ResultProps{Icon: icons.Cards, Title: i18n.T(c, "creative_project")}).Style(st.Grow(1), st.Justify(st.Center))
+				ui.Dynamic(func() {
+					kit.Result(c, kit.ResultProps{Icon: icons.Cards, Title: i18n.T(c, "creative_project")}).Style(st.Grow(1), st.Justify(st.Center))
+				})
 				return
 			}
 			t := p.active
@@ -59,7 +61,7 @@ func (w *workspace) renderPanel(c *ui.Context) {
 				})
 				return
 			}
-			p.panelHeader(c, t)
+			ui.Dynamic(func() { p.panelHeader(c, t) })
 			if t.deleting || (t.loading && t.canvas.Revision == 0) {
 				kit.Loader(c, 24)
 				return

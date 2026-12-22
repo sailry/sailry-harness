@@ -122,6 +122,9 @@ func TestProjectPickerBrowseSelectAndUpload(t *testing.T) {
 			t.Fatalf("unexpected project picker control: %s", el.Name)
 		}
 	}
+	if reads := v.Untracked(); len(reads) > 0 {
+		t.Fatalf("untracked picker or canvas controls: %v", reads)
+	}
 	if p.picker == nil || tab.dirty() {
 		t.Fatal("opening the picker changed the draft")
 	}
