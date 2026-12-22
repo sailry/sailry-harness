@@ -5,6 +5,7 @@ import (
 
 	st "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
 )
 
@@ -23,6 +24,7 @@ func TestFollowOutgoingOnlyMovesSendingSlot(t *testing.T) {
 		})
 	}, 1200, 620, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
 	defer tt.Close()
+	tt.SetLocale("en")
 	tt.Frame()
 	main, dock := s.List("chat"), s.List("dock")
 	main.ScrollTo(5, st.Start)
@@ -41,5 +43,18 @@ func TestFollowOutgoingOnlyMovesSendingSlot(t *testing.T) {
 	tt.Frame()
 	if next, _ := main.Visible(); next != first || main.AtEnd() || !dock.AtEnd() {
 		t.Fatalf("main %d -> %d, dock at end %t", first, next, dock.AtEnd())
+	}
+	sending, waiting := i18n.In("en", "turn_sending"), i18n.In("en", "turn_queued")
+	if !tt.HasText(sending) || tt.HasText(waiting) {
+		t.Fatalf("wrong initial delivery state: %q", tt.Texts())
+	}
+	turns[len(turns)-1].Delivery = WaitingToStart
+	s.UpdateSlot("dock", "chat", turns, session, still{})
+	tt.Frame()
+	if !tt.HasText(waiting) || tt.HasText(sending) {
+		t.Fatalf("delivery did not advance: %q", tt.Texts())
+	}
+	if next, _ := main.Visible(); next != first || !dock.AtEnd() {
+		t.Fatal("admission moved the sibling pane or lost the outgoing message")
 	}
 }

@@ -185,6 +185,8 @@ func (a *App) conversation(c *ui.Context, cv *preview.Conversation, focus ui.Ele
 	comp := a.ComposerOn(node, id)
 	var ctx *composer.Context
 	var act ConversationActions
+	var transcript conversation.Actions
+	var sample *sampleTranscript
 	var stats *conversation.ContextStats
 	var entry *overviewPopover
 	var initialOverview *composer.Overview
@@ -223,7 +225,10 @@ func (a *App) conversation(c *ui.Context, cv *preview.Conversation, focus ui.Ele
 					actions = act
 				}
 			} else if x, ok := act.(*actionsPreview); ok {
-				x.cv = cv
+				if _, preview := actions.(*actionsPreview); preview {
+					x.cv = cv
+					actions = act
+				}
 			}
 			strip := ctx.Welcome
 			*ctx = *next
@@ -231,9 +236,21 @@ func (a *App) conversation(c *ui.Context, cv *preview.Conversation, focus ui.Ele
 				ctx.Welcome = strip
 			}
 		}
+		transcript = actions
+		if x, ok := actions.(*actionsPreview); ok && a.sampled() {
+			if sample == nil || sample.actions != x || sample.view != cv {
+				sample = &sampleTranscript{actions: x, view: cv}
+			}
+			sample.generation++
+			if !feedOnly || sample.page == 0 || sample.count != len(cv.Turns) {
+				sample.page++
+				sample.count = len(cv.Turns)
+			}
+			transcript = sample
+		}
 		welcome.Set(showsWelcome(cv))
 		if !first {
-			a.Messages.UpdateSession(id, cv.Turns, &cv.Session, actions)
+			a.Messages.UpdateSession(id, cv.Turns, &cv.Session, transcript)
 			if !feedOnly {
 				comp.Refresh()
 			} else {
@@ -281,9 +298,23 @@ func (a *App) conversation(c *ui.Context, cv *preview.Conversation, focus ui.Ele
 		initialOverview = nil
 		entry.act = act
 		ui.OnCleanup(func() { entry = nil })
-		conversation.Docked(c, a.Messages, id, cv.Turns, &cv.Session, act, func() { composer.View(c, comp, ctx, act) })
+		conversation.Docked(c, a.Messages, id, cv.Turns, &cv.Session, transcript, func() { composer.View(c, comp, ctx, act) })
 		conversation.Navigation(c, a.Messages)
 	})
 }
 
 type actionsPreview = actions
+
+// The demo edits its reply in place. Its timer advances the reply generation,
+// while page order changes only on commands or a history page arriving.
+// Sample resources are fixed for the lifetime of this dataset.
+type sampleTranscript struct {
+	*actions
+	view             *preview.Conversation
+	generation, page uint64
+	count            int
+}
+
+func (s *sampleTranscript) TranscriptGeneration() uint64       { return s.generation }
+func (s *sampleTranscript) TranscriptPageRevision() uint64     { return s.page }
+func (s *sampleTranscript) TranscriptResourceRevision() uint64 { return 1 }

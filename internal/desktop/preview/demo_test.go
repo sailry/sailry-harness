@@ -68,6 +68,7 @@ var unshown = map[string]string{
 	"conversation.Call.Load":                    "a live disclosure's request",
 	"conversation.Output.AttachCards":           "binds live result cards when its disclosure opens",
 	"conversation.Output.Copy":                  "reads live retained output from the owning Node",
+	"conversation.Turn.Delivery":                "the admission stage of optimistic input on a live host",
 	"conversation.Turn.InputOnly":               "optimistic input while awaiting admission on a live host",
 	"conversation.Turn.Arriving":                "a message just sent on a live host, entering the transcript",
 	"composer.Attachment.OpenPicked":            "reopens an OS selection on its owning machine; demo drafts carry their data",
@@ -270,6 +271,12 @@ func TestDemo(t *testing.T) {
 				continue
 			}
 			for value, name := range values {
+				// Only live Nodes acknowledge an outgoing request. These two
+				// transient states are exercised by TestSplitOutgoingDeliveryIsolation
+				// and TestFollowOutgoingOnlyMovesSendingSlot.
+				if key == "conversation.Delivery" && (name == "Sending" || name == "WaitingToStart") {
+					continue
+				}
 				if !s.values[key][int64(value)] {
 					t.Errorf("no demo conversation shows %s %s", key, name)
 				}

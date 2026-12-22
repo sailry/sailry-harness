@@ -94,6 +94,22 @@ func TestDemoActions(t *testing.T) {
 		if len(cv.Turns) != n+1 || !cv.Running() || cv.Turns[n].Reply.Status == conversation.Completed {
 			t.Fatalf("Enter: %d turns, running %v, status %d", len(cv.Turns), cv.Running(), cv.Turns[n].Reply.Status)
 		}
+		// Play through the read tool and into streaming Markdown. The
+		// mounted session owns the clock, including while a tool is busy.
+		settle(tt)
+		start := len(tt.Remakes())
+		for range 46 {
+			tt.Advance(preview.Tick)
+			tt.Frame()
+		}
+		if r := cv.Turns[n].Reply; len(r.Blocks) < 2 || r.Blocks[1].Text == "" || r.Status != conversation.Running {
+			t.Fatalf("stream did not advance locally: %+v", r)
+		}
+		for _, r := range tt.Remakes()[start:] {
+			if r.Remade() && (strings.Contains(r.At, "/shell/header.go:") || strings.Contains(r.At, "/sidebar/") || strings.Contains(r.At, "/conversation/transcript_list.go:")) {
+				t.Fatalf("simulated reply tick replaced unrelated controls: %+v", r)
+			}
+		}
 		play(tt, func() bool { return cv.Turns[n].Reply.Status == conversation.Completed })
 		if cv.Turns[n].Reply.Status != conversation.Completed {
 			t.Fatalf("the reply ended %d", cv.Turns[n].Reply.Status)

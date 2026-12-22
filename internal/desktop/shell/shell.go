@@ -1040,10 +1040,14 @@ func showsWelcome(cv *viewmodel.Conversation) bool {
 func (a *App) projectSession(c *ui.Context, cv *preview.Conversation, comp *composer.State) (*composer.Context, ConversationActions, *conversation.ContextStats) {
 	// Only the explicit preview advances simulated replies.
 	if a.sampled() {
+		wasPlaying := cv.Playing()
 		preview.Advance(cv, c.Now())
-	}
-	if a.sampled() && cv.Playing() {
-		a.WakeAfter(c, preview.Tick)
+		if cv.Playing() {
+			a.WakeSessionAfter(c, cv.ID, preview.Tick)
+		} else if wasPlaying {
+			// Publish the final status to surfaces outside this conversation.
+			a.Notify()
+		}
 	}
 	if a.Demo() {
 		a.demoControls(cv)
@@ -1073,13 +1077,18 @@ func (a *App) projectSession(c *ui.Context, cv *preview.Conversation, comp *comp
 	if a.sampled() {
 		comp.SetAttachmentCallbacks(&composer.AttachmentCallbacks{Pick: func() { a.sampleAttach(c, cv, comp, act) }})
 	}
-	if a.sampled() && a.transfers.Advance(comp.Attachments, c.Now()) {
-		a.WakeAfter(c, preview.Tick)
-	}
 	if a.sampled() {
+		if a.transfers.Active(comp.Attachments) {
+			if a.transfers.Advance(comp.Attachments, c.Now()) {
+				a.WakeSessionAfter(c, cv.ID, preview.Tick)
+			}
+			comp.Refresh(composer.AttachmentsPart, composer.RunPart)
+		}
 		if changing, done := a.voice.Advance(&comp.Dictation, c.Now()); changing {
-			a.WakeAfter(c, preview.Tick)
+			comp.Refresh(composer.RunPart)
+			a.WakeSessionAfter(c, cv.ID, preview.Tick)
 		} else if done {
+			comp.Refresh(composer.RunPart)
 			// The demo hears what its catalog says; the preview says that no
 			// microphone opened.
 			if text := preview.DemoCatalog(a.demoLocale())["dictation.text"]; a.Demo() && text != "" {

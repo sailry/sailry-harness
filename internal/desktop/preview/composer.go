@@ -306,6 +306,16 @@ func (t *Transfers) Start(a *composer.Attachment, now time.Time) {
 // Drop forgets a file taken out of the draft.
 func (t *Transfers) Drop(a *composer.Attachment) { delete(t.started, a) }
 
+// Active reports whether this draft owns a pending transfer.
+func (t *Transfers) Active(list []*composer.Attachment) bool {
+	for _, a := range list {
+		if _, ok := t.started[a]; ok {
+			return true
+		}
+	}
+	return false
+}
+
 // Advance moves the transfers to now and reports whether one still runs.
 func (t *Transfers) Advance(list []*composer.Attachment, now time.Time) bool {
 	running := false
