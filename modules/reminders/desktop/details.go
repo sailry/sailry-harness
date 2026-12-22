@@ -41,68 +41,95 @@ func (ctrl *controller) currentPanelItemLocked() (ReminderItem, string, []protoc
 	return ReminderItem{}, "", nil, false, false
 }
 
-func (ctrl *controller) renderDetailsHeader(c *ui.Context) {
+func (ctrl *controller) renderDetailsHeader(c *ui.Context, changes *ui.Signal[uint64]) {
 	t := func(key string, args ...any) string { return i18n.T(c, key, args...) }
-	ctrl.mu.Lock()
-	_, tab, _, _, ok := ctrl.currentPanelItemLocked()
-	ctrl.mu.Unlock()
-	if !ok {
-		return
-	}
-
-	recordsLabel := t("reminders_records")
-	tabs := []string{"details", "records"}
-	idx := max(slices.Index(tabs, tab), 0)
-
-	ui.Row().Key("reminder-panel-header").Style(style.Width(style.Fill), style.MinWidth(0), style.Align(style.Center), style.Gap(8)).Children(func() {
-		kit.Segmented(c, "tabs", draftSignal(&idx, func() {
-			ctrl.setPanelTab(tabs[idx])
-		}), []string{t("reminders_details"), recordsLabel}, kit.SegmentedProps{}).
-			Label(t("reminders_details"))
+	selected := ui.NewMemo(func() string {
+		changes.Get()
+		ctrl.mu.Lock()
+		defer ctrl.mu.Unlock()
+		if ctrl.panel == nil {
+			return ""
+		}
+		return ctrl.panel.tab
 	})
-}
+	ui.Dynamic(func() {
+		tab := selected.Get()
+		if tab == "" {
+			return
+		}
+		recordsLabel := t("reminders_records")
+		tabs := []string{"details", "records"}
+		idx := max(slices.Index(tabs, tab), 0)
 
-func (ctrl *controller) renderDetailsBody(c *ui.Context) {
-	t := func(key string, args ...any) string { return i18n.T(c, key, args...) }
-	p := theme.Of(c)
-
-	ctrl.mu.Lock()
-	item, tab, jobs, loaded, ok := ctrl.currentPanelItemLocked()
-	projName := ctrl.projectNameLocked(item.Reminder.Project, t)
-	ctrl.mu.Unlock()
-	if !ok {
-		return
-	}
-
-	nowMs := ctrl.now().UnixMilli()
-	status := ReminderStatus(item.Reminder, nowMs)
-
-	ui.ScrollView().Key("reminder-panel-scroll-"+item.Reminder.ID).Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
-		ui.Column().Style(style.Width(style.Fill), style.MinWidth(0)).Children(func() {
-			// Summary header.
-			ui.Column().Key("summary").Style(style.Width(style.Fill), style.Gap(8), style.Padding(16, 16, 12, 16), style.BorderWidth(0, 0, 1, 0), style.BorderColor(p.Border)).Children(func() {
-				ui.Row().Style(style.Width(style.Fill), style.MinWidth(0), style.Align(style.Center), style.Gap(8)).Children(func() {
-					ui.Text(item.Reminder.Title).Style(style.FontSize(kit.DialogTitleFont), style.SingleLine(true), style.Grow(1), style.Shrink(1), style.MinWidth(0), style.TextColor(p.Foreground))
-					kit.Badge(c, t(status.LabelKey), status.Tone)
-				})
-				if ctrl.projectsEnabled || item.Reminder.Project != nil {
-					ui.Row().Style(style.Align(style.Center), style.Gap(4), style.MinWidth(0)).Children(func() {
-						ui.Icon(icons.Folder).Style(style.FontSize(12), style.TextColor(p.MutedForeground), style.Shrink(0))
-						ui.Text(projName).Style(style.FontSize(kit.CaptionFont), style.SingleLine(true), style.Shrink(1), style.MinWidth(0), style.TextColor(p.MutedForeground))
-					})
-				}
-			})
-
-			if tab == "records" {
-				ctrl.renderRecordsTab(c, jobs, loaded, nowMs, t)
-			} else {
-				ctrl.renderDetailsTab(c, item, nowMs, projName, t)
-			}
+		ui.Row().Key("reminder-panel-header").Style(style.Width(style.Fill), style.MinWidth(0), style.Align(style.Center), style.Gap(8)).Children(func() {
+			kit.Segmented(c, "tabs", draftSignal(&idx, func() {
+				ctrl.setPanelTab(tabs[idx])
+			}), []string{t("reminders_details"), recordsLabel}, kit.SegmentedProps{}).
+				Label(t("reminders_details"))
 		})
 	})
 }
 
-func (ctrl *controller) renderDetailsTab(c *ui.Context, item ReminderItem, nowMs int64, projName string, t Translate) {
+func (ctrl *controller) renderDetailsBody(c *ui.Context, changes *ui.Signal[uint64]) {
+	t := func(key string, args ...any) string { return i18n.T(c, key, args...) }
+	type detail struct {
+		item         ReminderItem
+		tab, project string
+		jobs         []protocol.DispatchJob
+		loaded, late bool
+		day          int64
+	}
+	now := func() int64 { changes.Get(); return ctrl.now().UnixMilli() }
+	panel := ui.NewMemoFunc(func() detail {
+		ms := now()
+		ctrl.mu.Lock()
+		defer ctrl.mu.Unlock()
+		item, tab, jobs, loaded, ok := ctrl.currentPanelItemLocked()
+		if !ok {
+			return detail{}
+		}
+		d := detail{item: item, tab: tab, project: ctrl.projectNameLocked(item.Reminder.Project, t), day: startOfDay(ms, ctrl.loc).UnixMilli(), late: IsOverdue(item.Reminder, ms)}
+		if tab == "records" {
+			d.jobs, d.loaded = jobs, loaded
+		}
+		return d
+	}, sameProjection[detail])
+	ui.Dynamic(func() {
+		d := panel.Get()
+		if d.tab == "" {
+			return
+		}
+		p := theme.Of(c)
+		item, tab, projName := d.item, d.tab, d.project
+		nowMs := ctrl.now().UnixMilli()
+		status := ReminderStatus(item.Reminder, nowMs)
+		ui.ScrollView().Key("reminder-panel-scroll-"+item.Reminder.ID).Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
+			ui.Column().Style(style.Width(style.Fill), style.MinWidth(0)).Children(func() {
+				// Summary header.
+				ui.Column().Key("summary").Style(style.Width(style.Fill), style.Gap(8), style.Padding(16, 16, 12, 16), style.BorderWidth(0, 0, 1, 0), style.BorderColor(p.Border)).Children(func() {
+					ui.Row().Style(style.Width(style.Fill), style.MinWidth(0), style.Align(style.Center), style.Gap(8)).Children(func() {
+						ui.Text(item.Reminder.Title).Style(style.FontSize(kit.DialogTitleFont), style.SingleLine(true), style.Grow(1), style.Shrink(1), style.MinWidth(0), style.TextColor(p.Foreground))
+						kit.Badge(c, t(status.LabelKey), status.Tone)
+					})
+					if ctrl.projectsEnabled || item.Reminder.Project != nil {
+						ui.Row().Style(style.Align(style.Center), style.Gap(4), style.MinWidth(0)).Children(func() {
+							ui.Icon(icons.Folder).Style(style.FontSize(12), style.TextColor(p.MutedForeground), style.Shrink(0))
+							ui.Text(projName).Style(style.FontSize(kit.CaptionFont), style.SingleLine(true), style.Shrink(1), style.MinWidth(0), style.TextColor(p.MutedForeground))
+						})
+					}
+				})
+
+				if tab == "records" {
+					ctrl.renderRecordsTab(c, d.jobs, d.loaded, nowMs, t)
+				} else {
+					ctrl.renderDetailsTab(c, item, nowMs, projName, t, now)
+				}
+			})
+		})
+	})
+}
+
+func (ctrl *controller) renderDetailsTab(c *ui.Context, item ReminderItem, nowMs int64, projName string, t Translate, now func() int64) {
 	p := theme.Of(c)
 	late := IsOverdue(item.Reminder, nowMs)
 
@@ -145,7 +172,7 @@ func (ctrl *controller) renderDetailsTab(c *ui.Context, item ReminderItem, nowMs
 					if late {
 						relCol = p.Danger
 					}
-					ui.Text(FormatRelative(at, nowMs, t)).Style(style.FontSize(kit.CaptionFont), style.TextColor(relCol))
+					ui.Text(func() string { return FormatRelative(at, now(), t) }).Style(style.FontSize(kit.CaptionFont), style.TextColor(relCol))
 				}
 			})
 		})
