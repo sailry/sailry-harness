@@ -65,6 +65,7 @@ type Assembly struct {
 	// while retaining host connections, port forwarding and updates.
 	DisableDeviceManagement bool
 	Locales                 []fs.FS
+	LocaleTransform         func(lang, key, value string) string
 	panelResources          []panelRegistration
 	workspacePanes          map[panes.Kind]*WorkspacePane
 	composerEnd             []composer.EndControl
@@ -511,7 +512,7 @@ func (a *App) installPages(assembly Assembly) {
 	a.Settings.HideHosts = assembly.DisableRemoteHosts
 	a.Settings.HideDeviceMetrics = assembly.DisableDeviceManagement || !device.Available
 	a.sshHostInstall = assembly.SSHHostInstall && !assembly.DisableRemoteHosts
-	a.translations = i18n.New(assembly.Locales...).WithProductName(a.Settings.DisplayProductName)
+	a.translations = i18n.New(assembly.Locales...).WithTransform(assembly.LocaleTransform).WithProductName(a.Settings.DisplayProductName)
 	pages := assembly.SettingsPages
 	if a.Settings.HideMicrophone {
 		pages = slices.DeleteFunc(slices.Clone(pages), func(p settings.NativePage) bool { return p.Section == settings.Dictation })

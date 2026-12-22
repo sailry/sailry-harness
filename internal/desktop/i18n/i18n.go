@@ -37,6 +37,23 @@ func (c *Catalog) WithProductName(resolve func(string) string) *Catalog {
 	return &Catalog{messages: c.messages, productName: resolve}
 }
 
+// WithTransform returns a copy of the catalog with transform applied to each
+// loaded message. A nil transform returns c unchanged.
+func (c *Catalog) WithTransform(transform func(lang, key, value string) string) *Catalog {
+	if transform == nil {
+		return c
+	}
+	messages := make(map[string]map[string]string, len(c.messages))
+	for lang, keys := range c.messages {
+		cloned := make(map[string]string, len(keys))
+		for key, value := range keys {
+			cloned[key] = interfaceCopy(transform(lang, key, value))
+		}
+		messages[lang] = cloned
+	}
+	return &Catalog{messages: messages, productName: c.productName}
+}
+
 // New adds the supplied module catalogs to the shared catalog. Each source
 // embeds locales/<language>.yml and must define its keys in English.
 func New(sources ...fs.FS) *Catalog {
