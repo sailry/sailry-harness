@@ -68,7 +68,7 @@ func (s *State) turnStatus(c *ui.Context, cache *turnCache) {
 	}
 	var previous *Diagnostic
 	m := cache.mount
-	ui.DynamicOn(func() status {
+	shown := ui.NewMemo(func() status {
 		if !cache.last() {
 			previous = nil
 			return status{}
@@ -88,7 +88,9 @@ func (s *State) turnStatus(c *ui.Context, cache *turnCache) {
 			previous = &snapshot
 		}
 		return status{m.session.Connection, previous}
-	}, func(current status) {
+	})
+	ui.Dynamic(func() {
+		current := shown.Get()
 		if current.diagnostic != nil {
 			// As with late reply blocks, selection finds these elements by
 			// their current bounds, outside the initial turn's text spans.

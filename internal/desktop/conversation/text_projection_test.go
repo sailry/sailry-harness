@@ -11,6 +11,7 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/kit"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
+	"github.com/sailry/sailry-harness/internal/desktop/uitest"
 )
 
 type reviewFeed struct {
@@ -457,6 +458,7 @@ func TestPublishedSessionStatusLeavesTranscriptMounted(t *testing.T) {
 		View(c, s, "chat", turns, session, a)
 	}, 1040, 1080)
 	defer tt.Close()
+	defer uitest.CheckSignals(t, tt)
 	tt.SetLocale("en")
 	tt.Frame()
 	refresh := func() {
