@@ -487,13 +487,14 @@ func (l *transcriptList) key(i int) any {
 // Keep parsing, streaming and open detail state only for the lifetime of
 // this slot's keyed virtual row.
 type turnCache struct {
-	details  map[string]*toolRead
-	stream   *mountedStream
-	elapsed  func() string
-	parts    map[string]*replyPartitionCache
-	previews map[string]*streamPreview
-	entered  map[string]BlockKind
-	arrived  bool
+	details      map[string]*toolRead
+	stream       *mountedStream
+	elapsed      func() string
+	phaseElapsed func() time.Duration
+	parts        map[string]*replyPartitionCache
+	previews     map[string]*streamPreview
+	entered      map[string]BlockKind
+	arrived      bool
 }
 
 // Preserve the distinction between a hidden clock and a visible 0s.
@@ -616,15 +617,9 @@ func (l *transcriptList) view() ui.Element {
 						})
 					}
 				}
-				cache.elapsed = nil
-				if cache.stream == nil && t.Reply.Status.Active() {
-					cache.elapsed = ui.NewMemo(func() string {
-						m.revision.Get()
-						if i >= len(m.turns) || m.turns[i].ID != id {
-							return ""
-						}
-						return displayElapsed(m.turns[i].Reply.Elapsed)
-					}).Get
+				cache.elapsed, cache.phaseElapsed = nil, nil
+				if t.Reply.Status.Active() {
+					m.bindClock(&cache, i, id)
 				}
 				turn := s.turn(m.c, m.id, i, &t, len(m.turns), m.session, m.actions)
 				ui.AfterFrame(func() {

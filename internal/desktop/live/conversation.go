@@ -185,19 +185,6 @@ func (r *Runtime) scopedConversation(c *ui.Context, cv *viewmodel.Conversation, 
 		if state, ok := r.conversationState(id); ok {
 			unsynced = !state.Connected
 			r.projectWatchedConversation(c, cv, id, state)
-			if state.Connected {
-				// Elapsed labels need a rebuilt frame, including in plugin panels;
-				// paint-only activity animations cannot update projected text.
-				for _, turn := range cv.Turns {
-					if (turn.Reply.Status == conversation.Running || turn.Reply.Status == conversation.Stopping) && !turn.Sent.IsZero() {
-						next := time.Second - turn.Reply.Elapsed%time.Second
-						if turn.Reply.Phase == conversation.Compacting && turn.Reply.PhaseElapsed > 0 {
-							next = min(next, time.Second-turn.Reply.PhaseElapsed%time.Second)
-						}
-						r.wakeSessionAfter(c, cv.ID, next)
-					}
-				}
-			}
 			r.App.Messages.SyncSearch(cv.ID, state.Snapshot.Page.Revision)
 			r.settleTurnRetry(cv.ID, comp, snapshot.Turns, state.Snapshot.Page)
 		}

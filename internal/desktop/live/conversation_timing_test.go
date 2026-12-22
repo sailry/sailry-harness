@@ -97,8 +97,8 @@ func TestAssistantElapsedClock(t *testing.T) {
 	}
 	before := frames
 	tester.Advance(2 * time.Second)
-	if failure != nil || frames <= before || !tester.HasText("1m36s") {
-		t.Fatalf("assistant clock did not advance without an event: frames %d -> %d, %q, %v", before, frames, tester.Texts(), failure)
+	if failure != nil || frames != before || !tester.HasText("1m36s") {
+		t.Fatalf("assistant clock must advance without projecting the session: frames %d -> %d, %q, %v", before, frames, tester.Texts(), failure)
 	}
 	for _, state := range []string{"completed", "disconnected", "hidden", "not started"} {
 		t.Run(state, func(t *testing.T) {

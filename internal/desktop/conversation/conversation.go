@@ -1398,9 +1398,6 @@ func (s *State) replyPart(c *ui.Context, t *Turn, blocks []Block, mark string, a
 								var clock func() string
 								if s.cache != nil {
 									clock = s.cache.elapsed
-									if s.cache.stream != nil {
-										clock = s.cache.stream.elapsed.Get
-									}
 								}
 								if clock != nil {
 									ui.Show(func() bool { return clock() != "" }, func() { ui.Text(clock).Style(st.FontSize(size), st.FontFeatures("tnum"), st.SingleLine(true)) })
@@ -1465,11 +1462,11 @@ func (s *State) replyPart(c *ui.Context, t *Turn, blocks []Block, mark string, a
 			}
 			// Compaction follows all output, even when the work region is folded.
 			if phaseVisible && r.Phase == Compacting {
-				if s.cache != nil && s.cache.stream != nil {
-					clock := s.cache.stream.phaseElapsed
+				if s.cache != nil && s.cache.phaseElapsed != nil {
+					clock := s.cache.phaseElapsed
 					ui.Dynamic(func() {
 						phase := *r
-						phase.PhaseElapsed = clock.Get()
+						phase.PhaseElapsed = clock()
 						phaseRow(c, &phase, t.ID, actions)
 					})
 				} else {

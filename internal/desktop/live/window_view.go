@@ -113,8 +113,15 @@ func (r *Runtime) wakeAfter(c *ui.Context, delay time.Duration) {
 
 func (r *Runtime) requestUpdate(c *ui.Context) { r.localRuntime().wake() }
 
-func (r *Runtime) wakeSessionAfter(c *ui.Context, id string, delay time.Duration) {
-	r.localRuntime().App.WakeSessionAfter(c, id, delay)
+// TranscriptClock supplies stable origins to the mounted row. Ticking a
+// label does not need a new session snapshot or a composer publication.
+func (x *conversationActions) TranscriptClock(row int) (time.Time, time.Time) {
+	p := x.r.conversationPresentations[x.cv]
+	if p.offline || p.preview {
+		return time.Time{}, time.Time{}
+	}
+	clock := p.clocks[row]
+	return clock.started, clock.compacting
 }
 
 // TranscriptGeneration identifies immutable feed content in the ordinary

@@ -149,3 +149,49 @@ func TestActiveReplyRetainsToolPrefixAndUpdatesHistory(t *testing.T) {
 		t.Fatalf("work disclosure stale: %q", tt.Texts())
 	}
 }
+
+type tickingFeed struct {
+	resourceFeed
+	start, phase time.Time
+}
+
+func (a *tickingFeed) TranscriptClock(int) (time.Time, time.Time) { return a.start, a.phase }
+
+func TestReplyClockRunsWithoutSessionPublication(t *testing.T) {
+	s, session := New(), &Session{}
+	a := &tickingFeed{resourceFeed: resourceFeed{feedActions: feedActions{generation: 1}, revision: 1}}
+	turns := []Turn{{ID: "running", User: "Input", Reply: Reply{Status: Running, Phase: Thinking, Elapsed: time.Second}}}
+	tt := ui.NewTester(func() {
+		c := ui.Current()
+		theme.Apply(c, "", theme.Light)
+		a.start = c.Now().Add(-time.Second)
+		View(c, s, "chat", turns, session, a)
+	}, 870, 740)
+	defer tt.Close()
+	tt.Frame()
+	before := len(tt.Remakes())
+	for i := 2; i <= 7; i++ {
+		tt.Advance(time.Second)
+		if !tt.HasText(Elapsed(time.Duration(i) * time.Second)) {
+			t.Fatalf("stopped at %d: %q", i, tt.Texts())
+		}
+	}
+	for _, r := range tt.Remakes()[before:] {
+		if r.Remade() && r.Made > 0 {
+			t.Fatalf("timer rebuilt UI: %+v", r)
+		}
+	}
+	a.start = a.start.Add(-10 * time.Second)
+	s.UpdateSession("chat", turns, session, a)
+	tt.Frame()
+	if !tt.HasText("17s") {
+		t.Fatalf("clock did not rebase: %v", tt.Texts())
+	}
+	turns[0].Reply = Reply{Status: Completed, Elapsed: 20 * time.Second}
+	a.generation++
+	s.UpdateSession("chat", turns, session, a)
+	tt.Advance(5 * time.Second)
+	if !tt.HasText("20s") {
+		t.Fatalf("completed clock advanced: %q", tt.Texts())
+	}
+}

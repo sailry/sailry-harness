@@ -18,6 +18,7 @@ import (
 // A question leaving the page does not settle its request or hold up the next
 // question.
 type interactionFlow struct {
+	session   string
 	approval  *interactionAttempt
 	questions map[string]*interactionAttempt
 	// settled holds what the Node accepted, hidden until its stream stops
@@ -74,7 +75,7 @@ func (r *Runtime) interactionFlow(id string) *interactionFlow {
 	}
 	f := r.interactionFlows[id]
 	if f == nil {
-		f = &interactionFlow{questions: map[string]*interactionAttempt{}, settled: map[string]bool{}, failedDetails: map[string]bool{}}
+		f = &interactionFlow{session: id, questions: map[string]*interactionAttempt{}, settled: map[string]bool{}, failedDetails: map[string]bool{}}
 		r.interactionFlows[id] = f
 	}
 	return f
@@ -88,6 +89,11 @@ func (r *Runtime) sendInteraction(f *interactionFlow, a *interactionAttempt) {
 	}
 	again := a.retained
 	a.busy, a.retained = true, false
+	// Publish the busy state immediately, including retries. Elapsed labels
+	// tick locally and no longer reproject the composer while a request waits.
+	if f.session != "" {
+		r.localRuntime().App.NotifySessionOn(r.controller.Target().String(), f.session)
+	}
 	r.async(func() {
 		var output protocol.Output
 		var err error

@@ -531,7 +531,16 @@ func (s *State) compaction(c *ui.Context, t *Turn) {
 			tone = p.Danger
 		}
 		rule(func() {
-			if k.State == CompactionRunning || k.State == CompactionQueued {
+			if k.State == CompactionRunning && s.cache != nil && s.cache.elapsed != nil {
+				elapsed := s.cache.elapsed
+				ui.Dynamic(func() {
+					text := i18n.T(c, key)
+					if age := elapsed(); age != "" && age != "0s" {
+						text += " " + age
+					}
+					kit.Shimmer(c, text, size, p.MutedForeground)
+				})
+			} else if k.State == CompactionRunning || k.State == CompactionQueued {
 				kit.Shimmer(c, label, size, p.MutedForeground)
 			} else {
 				ui.Text(label).Style(style.FontSize(size), style.Shrink(0), style.TextColor(tone))
