@@ -87,7 +87,7 @@ func (x *conversationActions) prepareOutgoing(message composer.Message) *convers
 		}
 	}
 	pending := &conversationOutgoing{node: x.cv.Node, input: input, longTask: message.LongTask, restore: func(c *ui.Context, err error) bool {
-		if x.restore == nil || x.restoreDraft == composerFingerprint(x.comp) {
+		if x.restore == nil || !x.draftReleased && x.restoreDraft == composerFingerprint(x.comp) {
 			return false
 		}
 		x.restoreFailedDraft(c, err)
@@ -131,6 +131,7 @@ func (x *conversationActions) submitTurn(command protocol.Command, pending *conv
 	if request == (protocol.RequestID{}) {
 		// An identical command already in flight does not get another row.
 		x.r.discardCapturedOutgoing(id, pending)
+		x.recoverReleasedDraft()
 		if x.settled != nil {
 			x.settled(false)
 		}

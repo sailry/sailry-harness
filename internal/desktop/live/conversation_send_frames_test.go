@@ -230,6 +230,18 @@ func TestMountedSendAdmissionFrames(t *testing.T) {
 				}
 			}
 			waiting("local submission", true)
+			// Type into the real editor while the receipt is still in flight.
+			// An intentional repeat is a new draft even with identical bytes.
+			next := "Ask the second question"
+			if tc.command == "guide_turn" {
+				next = message
+			}
+			field, _ = tt.AccessByRole(ui.RoleTextField, editor)
+			if comp.Draft != "" || field.Value != "" {
+				t.Fatalf("submitted input returned before receipt: %q, %q", comp.Draft, field.Value)
+			}
+			tt.Type(next)
+			tt.Frame()
 			if tc.ackFirst {
 				ack = true
 				if !tc.busy {
@@ -257,8 +269,9 @@ func TestMountedSendAdmissionFrames(t *testing.T) {
 			waiting("admitted queue", false)
 			ack = true
 			waiting("acknowledged queue", false)
-			if comp.Draft != "" {
-				t.Fatalf("acknowledged draft still in the editor: %q", comp.Draft)
+			field, _ = tt.AccessByRole(ui.RoleTextField, editor)
+			if comp.Draft != next || field.Value != next {
+				t.Fatalf("receipt changed the next question: %q, %q", comp.Draft, field.Value)
 			}
 			entry := protocol.ConversationEntry{ID: "sent", Sequence: 3, Turn: sent, Author: "user", Parts: []protocol.ConversationPart{{Kind: "text", Data: message}}}
 			if tc.command == "guide_turn" {
@@ -311,6 +324,49 @@ func TestMountedSendAdmissionFrames(t *testing.T) {
 						t.Fatal("completion cleared the long task toggle")
 					}
 				}
+			}
+			// An Enter during stopping queues the new input independently.
+			if tc.command == "queue_turn" {
+				run.Status = protocol.ConversationStatusStopping
+				publish("run", run)
+				r.App.NotifySession(cv.ID)
+				tt.Frame()
+			}
+			tt.Key(0, ui.KeyEnter)
+			tt.Frame()
+			r.workers.Wait()
+			select {
+			case second := <-requests:
+				var input protocol.ConversationInput
+				switch {
+				case !tc.history:
+					payload, ok := detail[protocol.CommandSubmitTurnPayload](second.Command.Data)
+					if !ok || payload.Session != id {
+						t.Fatalf("next turn after completion: %+v", second.Command)
+					}
+					input = payload.Message
+				case tc.command == "queue_turn":
+					payload, ok := detail[protocol.CommandQueueTurnPayload](second.Command.Data)
+					if !ok || payload.Session != id {
+						t.Fatalf("next turn during stop: %+v", second.Command)
+					}
+					input = payload.Message
+				default:
+					payload, ok := detail[protocol.CommandGuideTurnPayload](second.Command.Data)
+					want := sent
+					if tc.command == "guide_turn" {
+						want = owner
+					}
+					if !ok || payload.Recipient != want {
+						t.Fatalf("next guidance to %v: %+v", want, second.Command)
+					}
+					input = payload.Message
+				}
+				if second.ID == req.ID || input.Text != next || len(input.Attachments)+len(input.References) != 0 {
+					t.Fatalf("second request reused the previous input: %+v", second)
+				}
+			default:
+				t.Fatal("no second request")
 			}
 		})
 	}

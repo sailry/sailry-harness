@@ -982,6 +982,7 @@ type conversationActions struct {
 	// restore is the submission a failed send offers to put back.
 	restore          *composer.Message
 	restoreDraft     string // the composer's fingerprint when it was captured
+	draftReleased    bool   // subsequent edits belong to the next message
 	draft            *viewapi.ConversationDraft
 	fixedRole        protocol.RoleID
 	hideModeControls bool
@@ -1008,16 +1009,50 @@ func (x *conversationActions) deliver(m composer.Message, guide, queue bool) {
 		return
 	}
 	x.countSubmit(m, guide, queue)
-	// The view clears before dispatch; the live owner retains the captured draft.
+	// Keep the capture through synchronous validation. Once dispatch begins,
+	// the request owns the input and the editor can start the next message.
 	x.comp.Draft = m.Text
 	x.comp.References = slices.Clone(m.References)
 	x.comp.Attachments = slices.Clone(m.Attachments)
 	x.submit(m, guide, queue, composerFingerprint(x.comp))
 }
 
+// releaseDraft hands the input to the pending operation before returning to
+// the event loop. Form and module submissions never own the editor.
+func (x *conversationActions) releaseDraft() {
+	if x.restore == nil || x.settled != nil || x.restoreDraft != composerFingerprint(x.comp) {
+		return
+	}
+	x.draftReleased = true
+	x.comp.Draft, x.comp.References, x.comp.Attachments = "", nil, nil
+	x.comp.Refresh(composer.DraftPart, composer.AttachmentsPart)
+}
+
+func (x *conversationActions) draftEmpty() bool {
+	return x.comp.Draft == "" && len(x.comp.References)+len(x.comp.Attachments) == 0
+}
+
+func (x *conversationActions) recoverReleasedDraft() {
+	if !x.draftReleased {
+		return
+	}
+	x.draftReleased = false
+	x.comp.KeepFailedDraft(*x.restore, x.owned())
+}
+
+// An unconfirmed send might have landed. Only restore it to an empty
+// editor. Recovery may restore whitespace trimmed from the wire message.
+func (x *conversationActions) restoreEmptyDraft() {
+	if x.draftReleased && x.draftEmpty() {
+		x.recoverReleasedDraft()
+		x.restoreDraft = composerFingerprint(x.comp)
+	}
+}
+
 // submit sends the captured message, keeping edits made while it is pending.
 func (x *conversationActions) submit(m composer.Message, guide, queue bool, draft string) {
 	failed := func() {
+		x.recoverReleasedDraft()
 		if x.settled != nil {
 			x.settled(false)
 		}
@@ -1122,6 +1157,7 @@ func (x *conversationActions) submit(m composer.Message, guide, queue bool, draf
 	// Direct composer guidance always joins the active turn under its frozen
 	// settings: ignore any pending or changed composer model/mode/team edits.
 	if guide && exists && !draftSession {
+		x.releaseDraft()
 		x.submitTurn(protocol.Command{Kind: "guide_turn", Data: protocol.CommandGuideTurnPayload{Recipient: guideRun.Turn, ExpectedRevision: session.Revision, Message: input}}, pending, func(output protocol.Output, err error) {
 			finish(output, err)
 			if queued, admitted := detail[protocol.QueuedTurn](output.Data); err == nil && admitted && queued.Session == session.ID && queued.ID != (protocol.TurnID{}) {
@@ -1153,6 +1189,7 @@ func (x *conversationActions) submit(m composer.Message, guide, queue bool, draf
 		return
 	}
 	if exists {
+		x.releaseDraft()
 		autoStart := queue && x.comp.Running
 		admitted := func() bool {
 			if x.admitSubmission == nil || x.admitSubmission() {
@@ -1195,7 +1232,7 @@ func (x *conversationActions) finishSubmission(output protocol.Output, draftSess
 		files = x.restore.Attachments
 	}
 	x.r.attachmentsCommitted(files)
-	unchanged := composerFingerprint(x.comp) == x.restoreDraft
+	unchanged := x.draftReleased && x.draftEmpty() || !x.draftReleased && composerFingerprint(x.comp) == x.restoreDraft
 	if unchanged {
 		x.comp.Draft = ""
 		x.comp.References = nil

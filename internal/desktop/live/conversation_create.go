@@ -47,9 +47,10 @@ func (p *conversationCreation) releaseAdmission() {
 }
 
 type detachedCreationDraft struct {
-	message     *composer.Message
-	fingerprint string
-	attachments map[*composer.Attachment]protocol.Attachment
+	message       *composer.Message
+	fingerprint   string
+	draftReleased bool
+	attachments   map[*composer.Attachment]protocol.Attachment
 }
 
 func (r *Runtime) hasLocalProviderCredential(provider protocol.ConversationProvider) bool {
@@ -252,6 +253,7 @@ func (x *conversationActions) start(m composer.Message, config protocol.SessionC
 			}
 		}
 	}
+	x.releaseDraft()
 	pending := &conversationCreation{actions: x, team: composerTeamKey(x.comp), transcript: transcript}
 	begin := func() {
 		input.Worktree = r.draftWorktree(x.comp, input.Project)
@@ -268,6 +270,7 @@ func (x *conversationActions) start(m composer.Message, config protocol.SessionC
 			}
 			if !valid {
 				r.discardUnsubmitted(x.cv.ID)
+				x.recoverReleasedDraft()
 				x.unavailable()
 				return
 			}
@@ -358,7 +361,7 @@ func (r *Runtime) detachCreation(draft string, pending *conversationCreation) {
 		return
 	}
 	x := pending.actions
-	detached := &detachedCreationDraft{message: x.restore, fingerprint: x.restoreDraft}
+	detached := &detachedCreationDraft{message: x.restore, fingerprint: x.restoreDraft, draftReleased: x.draftReleased}
 	if r.attachments != nil {
 		for card, record := range r.attachments.items {
 			if record.composer != x.comp || record.conversation != draft || record.ready == nil || record.pending != nil ||
@@ -394,7 +397,7 @@ func (r *Runtime) restoreDetachedCreations() {
 			r.attachments.items[card] = &attachmentRecord{composer: comp, conversation: draft, ready: &ready}
 			r.registerConversationAttachment(draft, ready)
 		}
-		pending.actions = &conversationActions{r: r, cv: cv, comp: comp, restore: pending.detached.message, restoreDraft: pending.detached.fingerprint}
+		pending.actions = &conversationActions{r: r, cv: cv, comp: comp, restore: pending.detached.message, restoreDraft: pending.detached.fingerprint, draftReleased: pending.detached.draftReleased}
 		pending.detached = nil
 		r.conversationCreations[draft] = pending
 		r.readsConnected = false
@@ -403,6 +406,7 @@ func (r *Runtime) restoreDetachedCreations() {
 
 func (r *Runtime) failCreation(c *ui.Context, x *conversationActions, err error) {
 	r.discardOutgoing(x.cv.ID)
+	x.restoreEmptyDraft()
 	if client.Released(err) && faultCode(err) == protocol.ErrorCodeOutcomeUnknown {
 		kit.Toast(c, kit.Uncertain, i18n.T(c, "chat_first_send_unconfirmed"))
 		return

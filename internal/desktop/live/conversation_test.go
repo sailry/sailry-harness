@@ -1809,7 +1809,7 @@ func TestComposerSendRouting(t *testing.T) {
 				if len(input.Attachments) != 0 || input.Text != message.Text {
 					t.Fatalf("submission included a later attachment: %+v", input)
 				}
-				if comp.Draft != message.Text || len(comp.Attachments) != 1 || comp.Attachments[0] != added {
+				if comp.Draft != "" || len(comp.Attachments) != 1 || comp.Attachments[0] != added {
 					t.Fatal("successful submission discarded a later file or pasted image", comp.Draft, comp.Attachments)
 				}
 			} else if based {
@@ -1877,6 +1877,26 @@ func TestComposerSendRouting(t *testing.T) {
 				}
 				if again() == fourth {
 					t.Fatal("a released request was sent again")
+				}
+				// A lost receipt must not populate an editor already being used
+				// for the next question, even on subsequent admission.
+				transport.mu.Lock()
+				outcome.Kind = "admitted"
+				transport.mu.Unlock()
+				actions.Send(message)
+				if comp.Draft != "" {
+					t.Fatalf("unconfirmed input returned before receipt: %q", comp.Draft)
+				}
+				const newer = "New question"
+				comp.Draft = newer
+				settle()
+				pending, ok := r.turnRetries[id]
+				if !ok || comp.Draft != newer {
+					t.Fatalf("unconfirmed receipt changed input: %q, pending=%t", comp.Draft, ok)
+				}
+				r.settleTurnRetry(id, comp, []protocol.TurnSummary{{ID: protocol.TurnID{9}, Session: session, Request: pending.request}}, state.Snapshot.Page)
+				if comp.Draft != newer || len(r.turnRetries)+len(r.uncertain) != 0 {
+					t.Fatalf("late admission changed input or left a retry: %q", comp.Draft)
 				}
 			}
 			if slices.ContainsFunc(r.App.Data.Models, func(m composer.Model) bool { return m.Name == "" }) {

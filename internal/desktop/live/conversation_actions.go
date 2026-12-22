@@ -702,7 +702,11 @@ func (x *conversationActions) turn(command protocol.Command, done func(protocol.
 	if x.settled != nil {
 		slot = key
 	} else {
-		draft = composerFingerprint(x.comp)
+		if x.draftReleased {
+			draft = x.restoreDraft
+		} else {
+			draft = composerFingerprint(x.comp)
+		}
 		if _, state, ok := x.state(); ok {
 			observed = turnObserved(state.Page)
 		}
@@ -739,6 +743,13 @@ func (x *conversationActions) turn(command protocol.Command, done func(protocol.
 				x.r.forgetTurnRetry(slot)
 			}
 		}
+		if err != nil && x.draftReleased {
+			x.restoreEmptyDraft()
+			if retry, ok := x.r.turnRetries[slot]; ok && retry.request == sent {
+				retry.draft = x.restoreDraft
+				x.r.turnRetries[slot] = retry
+			}
+		}
 		if code := faultCode(err); err != nil && x.restore != nil && x.restoreDraft != composerFingerprint(x.comp) && code != protocol.ErrorCodeOutcomeUnknown {
 			x.restoreFailedDraft(c, err)
 		} else {
@@ -755,6 +766,7 @@ func (x *conversationActions) turn(command protocol.Command, done func(protocol.
 }
 
 func (x *conversationActions) restoreFailedDraft(c *ui.Context, err error) {
+	x.draftReleased = false
 	x.comp.KeepFailedDraft(*x.restore, x.owned())
 	x.r.reportKeys(c, err, "chat_action_failed", "session_changed", "chat_action_unknown")
 }

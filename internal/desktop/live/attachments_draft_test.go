@@ -188,8 +188,8 @@ func TestDraftAttachmentStartsConversationOnlyOnSend(t *testing.T) {
 				t.Fatal("attachment mutations remained enabled during first admission")
 			}
 			comp.AttachPaths(view, []string{source}, actions)
-			if len(comp.Attachments) != 1 {
-				t.Fatal("a later upload slipped into the in-flight draft")
+			if len(comp.Attachments) != 0 || len(message.Attachments) != 1 || r.attachments.items[message.Attachments[0]] == nil {
+				t.Fatal("the pending upload escaped its send or a later upload entered the locked draft")
 			}
 			settle()
 			if test.receipt == "admitted" {

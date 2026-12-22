@@ -354,9 +354,11 @@ func TestOutgoingPrerequisiteFailurePreservesNewDraft(t *testing.T) {
 			if !ok {
 				t.Fatal("the composer has no draft input")
 			}
+			if area.Value != "" || comp.Draft != "" || len(comp.References)+len(comp.Attachments) != 0 {
+				t.Fatal("the staged input, files or references remained in the next draft")
+			}
 			b := area.Bounds
 			tester.ClickAt(b.Center())
-			tester.Key(ui.Cmd, ui.KeyA)
 			tester.Type("A newer unsent draft @ne")
 			tester.Frame()
 			if _, ok := tester.AccessByRole(ui.RoleListItem, newRef.Label); !ok {
