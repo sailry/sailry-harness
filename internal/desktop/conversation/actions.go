@@ -327,6 +327,9 @@ func (s *State) userFooterAligned(c *ui.Context, t *Turn, over func() bool, fold
 			ui.Show(hovered, func() { ui.Text(t.Sent.Format("15:04")).Style(st.FontSize(kit.RowFont), st.SingleLine(true)) })
 		}
 		session := s.renderSession
+		if fold.long != nil {
+			s.cache.bindDisclosure(fold.key)
+		}
 		ui.Dynamic(func() {
 			if fold.long == nil || !fold.long() {
 				return
@@ -338,7 +341,7 @@ func (s *State) userFooterAligned(c *ui.Context, t *Turn, over func() bool, fold
 			quiet(c, kit.GhostLook(c, ui.ButtonBase().Key("fold").Label(label).Expanded(fold.open), false)).Style(st.Height(28), st.PaddingX(8), st.Gap(4)).Children(func() {
 				ui.Text(label).Style(st.FontSize(kit.RowFont), st.SingleLine(true))
 				ui.Icon(chevron).Style(st.FontSize(kit.IconFont))
-			}).OnClick(func() { s.toggleFor(session, fold.key); s.NotifySession(session) })
+			}).OnClick(func() { s.toggleFor(session, fold.key); s.notifyDisclosure(session, fold.key) })
 		})
 		if t.User != "" {
 			quiet(c, kit.IconButton(c, icons.Copy, i18n.T(c, "message_copy"), 28, false)).OnClick(func() {

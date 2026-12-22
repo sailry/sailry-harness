@@ -321,7 +321,7 @@ func (s *State) setOpen(session, key string, open bool) {
 }
 
 func (s *State) setWork(session, key string, open bool) {
-	defer s.NotifySession(session)
+	defer s.notifyDisclosure(session, key)
 	s.work[key] = open
 	if session != "" {
 		if s.workOwner == nil {
@@ -1327,6 +1327,7 @@ func (s *State) replyHeader(c *ui.Context, partStatus RunStatus, speaker, workKe
 		if !hasWork {
 			ui.Row().Style(st.Align(st.Center), st.TextColor(p.SecondaryInk())).Children(statusText)
 		} else {
+			s.cache.bindDisclosure(workKey)
 			b := ui.ButtonBase().Key("work").Label(label).Style(st.Height(rowHeight(size)), st.MaxWidth(st.Percent(100))).Style(st.Gap(4), st.Justify(st.Start), st.Align(st.Center)).Expanded(workOpen).Style(st.Cursor(st.CursorPointer), st.TextColor(p.SecondaryInk()))
 			b.Style(st.Hover(st.TextColor(p.Foreground)), st.FocusVisible(st.TextColor(p.Foreground)))
 			session := s.renderSession

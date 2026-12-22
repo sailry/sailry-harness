@@ -51,6 +51,7 @@ type sessionMount struct {
 	revision       *ui.Signal[uint64]
 	searchRevision *ui.Signal[uint64]
 	rail           *ui.Signal[*transcriptList]
+	disclosures    map[string]*rowDisclosure
 }
 
 // A mounted streaming cell is independent of the row owner. In particular,
@@ -512,6 +513,7 @@ func (l *transcriptList) key(i int) any {
 // Keep parsing, streaming and open detail state only for the lifetime of
 // this slot's keyed virtual row.
 type turnCache struct {
+	local        *ui.Signal[uint64]
 	marks        func() searchMarks
 	query        func() string
 	delivery     func() Delivery
@@ -549,7 +551,39 @@ func (c *turnCache) enterBlock(key string, kind BlockKind) bool {
 	return !shown || previous != kind
 }
 
+// A disclosure can belong to a guidance segment rather than the turn ID.
+// Register its exact key for the lifetime of the control in each slot.
+type rowDisclosure struct {
+	revision *ui.Signal[uint64]
+}
+
+func (cache *turnCache) bindDisclosure(key string) {
+	if cache == nil || cache.mount == nil || cache.local == nil {
+		return
+	}
+	m := cache.mount
+	if m.disclosures == nil {
+		m.disclosures = make(map[string]*rowDisclosure)
+	}
+	d := &rowDisclosure{cache.local}
+	m.disclosures[key] = d
+	ui.OnCleanup(func() {
+		if m.disclosures[key] == d {
+			delete(m.disclosures, key)
+		}
+	})
+}
+
+func (s *State) notifyDisclosure(session, key string) {
+	for m := range s.mounts {
+		if d := m.disclosures[key]; m.id == session && d != nil {
+			d.revision.Set(d.revision.Peek() + 1)
+		}
+	}
+}
+
 type rowPosition struct {
+	local    uint64
 	revision uint64
 	index    int
 	text     *textProjection
@@ -627,7 +661,7 @@ func (l *transcriptList) view() ui.Element {
 		return ids
 	}, slices.Equal)
 	list := ui.List(keys.Get, func(id string) string { return id }, func(id string, row ui.ListRow) {
-		cache := turnCache{mount: m, parts: make(map[string]*replyPartitionCache), previews: make(map[string]*streamPreview)}
+		cache := turnCache{mount: m, local: ui.NewSignal(uint64(0)), parts: make(map[string]*replyPartitionCache), previews: make(map[string]*streamPreview)}
 		var snapshot rowSnapshot
 		index := ui.NewMemo(func() int {
 			m.revision.Get()
@@ -676,7 +710,9 @@ func (l *transcriptList) view() ui.Element {
 			return nil
 		}
 		position := ui.NewMemo(func() rowPosition {
-			return snapshot.position(m, id, index.Get(), m.revision.Get())
+			pos := snapshot.position(m, id, index.Get(), m.revision.Get())
+			pos.local = cache.local.Get()
+			return pos
 		})
 		search := ui.NewMemo(func() searchMarks {
 			m.revision.Get()
