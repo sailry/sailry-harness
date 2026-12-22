@@ -190,7 +190,7 @@ func TestCompletedReviewRefreshAndInteraction(t *testing.T) {
 	}
 	s.OpenSearch("chat")
 	tt.Frame()
-	refresh(true)
+	refresh(false)
 }
 
 func TestCompletedReviewStreamAndSwitch(t *testing.T) {

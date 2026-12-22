@@ -50,7 +50,7 @@ type textPresentation struct {
 
 func (m *sessionMount) completedText(i int, prev *textProjection) *textProjection {
 	s := m.session
-	if i < 0 || s == nil || s.Loading || s.RenderTurnResult != nil || s.ReplyFooter != nil || m.state.SearchOpenIn(m.id) {
+	if i < 0 || s == nil || s.Loading || s.RenderTurnResult != nil || s.ReplyFooter != nil {
 		return nil
 	}
 	t := &m.turns[i]
@@ -326,11 +326,7 @@ func (m *sessionMount) publishedSnapshot(i int, revision uint64, prev *published
 	}
 	// The outer row owns the input, selection and session chrome. The
 	// individual blocks below subscribe to the live reply separately.
-	plain := !m.state.SearchOpenIn(m.id)
 	if t.Compaction != nil {
-		if !plain {
-			return nil
-		}
 		// This row renders only the compaction and session chrome. The
 		// running label owns the clock, even when the host updates in place.
 		k := *t.Compaction
@@ -351,7 +347,7 @@ func (m *sessionMount) publishedSnapshot(i int, revision uint64, prev *published
 	}
 	// The temporary input is owned by the sender. Its admission label
 	// follows Delivery while its bubble and image handles stay mounted.
-	if t.InputOnly && t.Delivery != NoDelivery && plain {
+	if t.InputOnly && t.Delivery != NoDelivery {
 		key.generation, key.catalog = 0, 0
 		if prev != nil && prev.outgoing && prev.key == key && sameInput() {
 			return prev
@@ -369,7 +365,7 @@ func (m *sessionMount) publishedSnapshot(i int, revision uint64, prev *published
 	if prev != nil && prev.outgoing {
 		prev = nil
 	}
-	if plain && (t.Reply.Status == Running || t.Reply.Status == Stopping) {
+	if t.Reply.Status == Running || t.Reply.Status == Stopping {
 		frame := key
 		frame.elapsed, frame.generation, frame.catalog, frame.resources = 0, 0, 0, 0
 		if prev != nil && prev.bound && prev.status == t.Reply.Status && prev.key == frame && sameInput() {
@@ -390,7 +386,7 @@ func (m *sessionMount) publishedSnapshot(i int, revision uint64, prev *published
 	// Expanded and long histories can outlive many publications from a
 	// sibling. Compare the visible payload before retiring their controls.
 	r := &t.Reply
-	history := plain && key.resources != 0 && !r.Status.Active() && r.Phase == PhaseNone
+	history := key.resources != 0 && !r.Status.Active() && r.Phase == PhaseNone
 	if history && prev != nil && prev.history && prev.status == r.Status {
 		old := prev.key
 		old.generation, old.catalog = key.generation, key.catalog

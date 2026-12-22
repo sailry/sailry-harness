@@ -149,9 +149,9 @@ func markPlain(s, q, open, close string) string {
 		}
 		b.WriteString(s[at : at+i])
 		b.WriteString(open)
-		b.WriteString(s[at+i : at+i+len(q)])
+		b.WriteString(s[at+i : at+i+len(lq)])
 		b.WriteString(close)
-		at += i + len(q)
+		at += i + len(lq)
 	}
 	b.WriteString(s[at:])
 	return b.String()
@@ -186,17 +186,17 @@ func spans(text, q string, current int, p *theme.Palette) []ui.Span {
 // search is a conversation's search bar: the state is kept by conversation,
 // closed or open, so its query is there when the bar opens again.
 type search struct {
-	open           bool
-	query          string
-	shown          string // the query the matches are of
-	matches        []Match
-	index          int
-	before         *uint64
-	loading        bool
-	cancel, reveal func()
-	generation     uint64
-	selected       int
-	revision       uint64
+	open                bool
+	query               string
+	shown               string // the query the matches are of
+	matches             []Match
+	index               int
+	before              *uint64
+	loading, refreshing bool
+	cancel, reveal      func()
+	generation          uint64
+	selected            int
+	revision            uint64
 }
 
 // OpenSearch opens the search bar on conversation id, or focuses it. Each
@@ -215,7 +215,7 @@ func (s *State) OpenSearch(id string) {
 		f.shown = ""
 	}
 	f.open = true
-	s.NotifySession(id)
+	s.notifySession(id, false)
 }
 
 func (f *search) stop() {
@@ -237,15 +237,26 @@ func (s *State) SearchOpenIn(id string) bool {
 	f := s.finds[id]
 	return f != nil && f.open
 }
+
 func (s *State) SyncSearch(id string, revision uint64) {
 	f := s.finds[id]
-	if f != nil && f.open && f.revision != revision {
-		f.stop()
-		f.generation++
-		f.revision = revision
-		f.shown = ""
-		s.NotifySession(id)
+	if f == nil || !f.open || f.revision == revision {
+		return
 	}
+	f.revision = revision
+	if f.shown == "" {
+		return
+	}
+	if s.Search != nil {
+		// Keep visible marks and let an in-flight query finish. A page
+		// received after more revisions may already include all of them.
+		if !f.loading {
+			s.searchPage(id, true)
+		}
+		return
+	}
+	f.shown = ""
+	s.notifySession(id, false)
 }
 
 // SearchSessions are the conversations whose search bar is open, in order.
@@ -283,7 +294,7 @@ func (s *State) CloseSearchIn(id string) {
 		f.generation++
 		f.stop()
 		if was {
-			s.NotifySession(id)
+			s.notifySession(id, false)
 		}
 	}
 }
@@ -352,7 +363,7 @@ func (s *State) searchBar(c *ui.Context, m *sessionMount) {
 				if f.query != q {
 					query.Set(f.query)
 				}
-				s.NotifySession(id)
+				s.notifySession(id, false)
 			} else if s.Search != nil {
 				s.refreshSearch(id, m.turns, f)
 			}
@@ -368,12 +379,12 @@ func (s *State) refreshSearch(id string, turns []Turn, f *search) {
 		f.stop()
 		f.generation++
 		f.before = nil
-		f.loading = false
+		f.loading, f.refreshing = false, false
 		f.selected = -1
 		f.shown, f.index = f.query, 0
 		if s.Search != nil {
 			f.matches = nil
-			s.searchPage(id)
+			s.searchPage(id, false)
 		} else {
 			f.matches = Find(turns, f.query)
 		}
@@ -383,7 +394,9 @@ func (s *State) refreshSearch(id string, turns []Turn, f *search) {
 			}
 		}
 	}
-	if s.Search != nil && len(f.matches) > 0 {
+	// While the first page refreshes, the old matches only supply marks.
+	// Navigation must use the new revision before it can restore history.
+	if s.Search != nil && !f.refreshing && len(f.matches) > 0 {
 		f.index = min(max(f.index, 0), len(f.matches)-1)
 		if f.selected != f.index {
 			f.selected = f.index
@@ -395,53 +408,108 @@ func (s *State) refreshSearch(id string, turns []Turn, f *search) {
 			if s.Reveal != nil {
 				s.listOf(id).cancelLatest()
 				f.reveal = s.Reveal(id, target, func(index int, ok bool) {
-					if !ok || !f.open || f.generation != generation || f.index != selected {
+					if !ok || !f.open || f.generation != generation || f.index != selected || selected >= len(f.matches) {
 						return
 					}
 					f.matches[selected].Turn = index
-					s.NotifySession(id)
+					s.notifySession(id, false)
 					s.List(id).ScrollTo(index, st.Center)
 				})
 			}
 		}
 		if f.index == len(f.matches)-1 && f.before != nil && !f.loading {
-			s.searchPage(id)
+			s.searchPage(id, false)
 		}
 	}
 }
 
-func (s *State) searchPage(id string) {
+func (s *State) searchPage(id string, replace bool) {
 	f := s.finds[id]
 	if f == nil || s.Search == nil || strings.TrimSpace(f.shown) == "" {
 		return
 	}
-	generation := f.generation
-	f.loading = true
-	f.cancel = s.Search(id, f.shown, f.before, func(page SearchPage) {
+	before := f.before
+	if replace {
+		f.stop()
+		f.generation++
+		before = nil
+	}
+	generation, revision := f.generation, f.revision
+	f.loading, f.refreshing = true, replace
+	f.cancel = s.Search(id, f.shown, before, func(page SearchPage) {
 		if f.generation != generation || !f.open {
 			return
 		}
-		f.loading = false
-		f.matches = append(f.matches, page.Matches...)
+		f.loading, f.refreshing = false, false
+		if revision != f.revision && (before != nil || len(page.Matches) == 0 || page.Matches[0].Revision != f.revision) {
+			s.searchPage(id, true)
+			return
+		}
+		if replace {
+			old, ok := f.current()
+			located := ok && f.selected == f.index && old.Turn >= 0 && old.Target != ""
+			f.matches = slices.Clone(page.Matches)
+			f.index = min(f.index, max(0, len(f.matches)-1))
+			f.selected = -1
+			// Keep an already revealed result only if it still points to
+			// the same mounted row and entry. A moved result needs a fresh
+			// reveal against the new page revision.
+			if next, exists := f.current(); located && exists && old.Target == next.Target && old.Entry == next.Entry {
+				if l := s.lists[id]; l != nil && old.Turn < len(l.frame.turns) && l.frame.turns[old.Turn].ID == old.Target {
+					f.matches[f.index].Turn = old.Turn
+					f.selected = f.index
+				}
+			}
+		} else {
+			f.matches = append(f.matches, page.Matches...)
+		}
 		f.before = page.NextBefore
-		s.NotifySession(id)
+		s.notifySession(id, false)
 	})
 }
 
-// highlight returns what turn i of conversation id shows with its search's
-// marks: its user message's spans and its answer marked, or the turn
-// unchanged.
-func (s *State) highlight(id string, i int, t *Turn) (user string, current int, marked bool) {
+type searchMarks struct {
+	query   string
+	current int
+}
+
+func (s *State) highlight(id string, i int) searchMarks {
 	f := s.finds[id]
 	if f == nil || !f.open || f.shown == "" || len(f.matches) == 0 {
-		return "", -1, false
+		return searchMarks{}
 	}
 	m, _ := f.current()
-	current = -1
+	h := searchMarks{query: f.shown, current: -1}
 	if m.Turn == i && m.User {
-		current = m.N
+		h.current = m.N
 	}
-	return f.shown, current, true
+	return h
+}
+
+func (h searchMarks) applies(t *Turn, bound bool) bool {
+	q := strings.ToLower(strings.TrimSpace(h.query))
+	if t.Compaction != nil || q == "" {
+		return false
+	}
+	if strings.Contains(strings.ToLower(t.User), q) {
+		return true
+	}
+	for _, seg := range t.Segments {
+		for _, input := range seg.Inputs {
+			if strings.Contains(strings.ToLower(input.User), q) {
+				return true
+			}
+		}
+	}
+	if bound {
+		return false
+	}
+	for _, block := range cited(t.Reply.Blocks, t.Reply.Citations) {
+		if block.Kind == TextBlock && strings.Contains(strings.ToLower(block.Text), q) {
+			return true
+		}
+	}
+	return false
 }
 
 // markBlocks returns a copy of the answer blocks with the query marked.

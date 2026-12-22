@@ -194,9 +194,15 @@ func (m *sessionMount) notify() {
 // NotifySession re-reads an in-place update on the UI thread. Only slots
 // displaying this canonical session receive the notification.
 func (s *State) NotifySession(id string) {
+	s.notifySession(id, true)
+}
+
+func (s *State) notifySession(id string, invalidate bool) {
 	for m := range s.mounts {
 		if m.id == id {
-			m.invalidation++
+			if invalidate {
+				m.invalidation++
+			}
 			m.notify()
 		}
 	}
@@ -491,6 +497,7 @@ func (l *transcriptList) key(i int) any {
 // Keep parsing, streaming and open detail state only for the lifetime of
 // this slot's keyed virtual row.
 type turnCache struct {
+	marks        searchMarks
 	delivery     func() Delivery
 	id           string
 	last         func() bool
@@ -626,8 +633,8 @@ func (l *transcriptList) view() ui.Element {
 				published = m.publishedSnapshot(i, revision, published)
 				if published != nil {
 					revision = published.revision
-					// A completed row without search highlights is addressed by ID.
-					// Active bindings and search still depend on the absolute index.
+					// Search marks follow the row independently. Only active
+					// bindings need the absolute index.
 					if published.history {
 						return projection{revision: revision}
 					}
@@ -635,10 +642,29 @@ func (l *transcriptList) view() ui.Element {
 			}
 			return projection{revision: revision, index: i, bound: published != nil && published.bound}
 		})
+		search := ui.NewMemo(func() searchMarks {
+			m.revision.Get()
+			return m.state.highlight(m.id, index.Get())
+		})
+		query := ui.NewMemo(func() string { return search.Get().query })
+		// Check only mounted rows, and only on a query or row change.
+		// Bound answers apply the query to each block independently.
+		marks := ui.NewMemo(func() searchMarks {
+			h := search.Get()
+			if h.query == "" {
+				return h
+			}
+			bound := position.Get().bound
+			if i := index.Peek(); i >= 0 && h.applies(&m.turns[i], bound) {
+				return h
+			}
+			return searchMarks{}
+		})
 		// Follow row-local presentation (palette, language and message size)
 		// without remounting the list or subscribing it to streaming text.
 		ui.Dynamic(func() {
 			pos := position.Get()
+			cache.marks = marks.Get()
 			i := index.Peek()
 			if i < 0 {
 				return
@@ -654,7 +680,7 @@ func (l *transcriptList) view() ui.Element {
 				}
 				cache.stream, cache.binding = nil, nil
 				if pos.bound {
-					cache.binding = &replyBinding{mount: m, index: i, id: id, cache: &cache}
+					cache.binding = &replyBinding{mount: m, index: i, id: id, cache: &cache, query: query.Get}
 				} else if i == len(m.turns)-1 {
 					if shape, src := m.streamTail(); shape.id != "" {
 						v := &mountedStream{row: i, revision: pos.revision, shape: shape, text: ui.NewSignal(src),

@@ -874,7 +874,11 @@ func (s *State) turn(c *ui.Context, session string, i int, t *Turn, n int, sess 
 	if cache := s.cache; cache != nil && cache.last != nil {
 		inset = st.Dynamic(func() st.Attr { return padding(cache.last()) })
 	}
-	q, current, marked := s.highlight(session, i, t)
+	var h searchMarks
+	if s.cache != nil {
+		h = s.cache.marks
+	}
+	q, current, marked := h.query, h.current, h.query != ""
 	col := ui.Column().Style(st.Width(st.Fill), st.MaxWidth(theme.ContentWidth), st.Margin(0, st.AutoMargin), inset).Style(st.Gap(turnGap)).Selectable()
 	if t.Arriving && (s.cache == nil || !s.cache.arrived) {
 		col.Style(blockEnter)

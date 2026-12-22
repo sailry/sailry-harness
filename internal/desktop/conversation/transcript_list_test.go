@@ -481,7 +481,7 @@ func TestCompletedTextRetainsOnlyUnchangedRows(t *testing.T) {
 	}
 	s.OpenSearch(id)
 	tt.Frame()
-	refresh(true)
+	refresh(false)
 }
 
 type dockedFeedActions struct {

@@ -230,7 +230,7 @@ func TestCompletedResourceInvalidation(t *testing.T) {
 	}
 	s.OpenSearch("session")
 	tt.Frame()
-	refresh(true)
+	refresh(false)
 }
 
 func TestCompletedResourceGuards(t *testing.T) {
