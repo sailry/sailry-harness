@@ -21,7 +21,7 @@ func renderOverview(c *ui.Context, state *shell.ProjectOverview, data shell.Proj
 	project := data.Project
 	muted := func() style.Color { return theme.Of(c).MutedForeground }
 	ui.ScrollView().Key("project-overview").Style(style.Grow(1), style.MinHeight(0), style.Padding(24)).Children(func() {
-		ui.Column().Key("content").Style(style.Width(style.Fill), style.MaxWidth(theme.ContentWidth), style.Margin(16, float32(style.Auto)), style.Gap(16)).Children(func() {
+		ui.Column().Key("content").Style(style.Width(style.Fill), style.MaxWidth(theme.ContentWidth), style.Margin(16, style.AutoMargin), style.Gap(16)).Children(func() {
 			ui.Row().Key("heading").Style(style.Gap(12)).Children(func() {
 				ui.Text(project.Name).Style(style.FontSize(20), style.SingleLine(true), style.Shrink(1), style.MinWidth(0))
 				if project.Offline {
