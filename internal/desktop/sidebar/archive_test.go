@@ -212,3 +212,51 @@ func TestSidebarBatchArchiveAndRestore(t *testing.T) {
 		t.Fatalf("restore dispatched to %v, want archived sessions %v without confirmation", restored, want)
 	}
 }
+
+func TestIdleRefreshLeavesSessionRowMounted(t *testing.T) {
+	cv := &viewmodel.Conversation{ID: "session", Title: "Idle session"}
+	s := New(&viewmodel.Data{Workspace: &viewmodel.Workspace{}}, cv.ID)
+	checks, busy := 0, false
+	s.Actions = &Actions{CanArchive: func(*viewmodel.Conversation) bool { checks++; return !busy }}
+	tt := ui.NewTester(func() {
+		c := ui.Current()
+		theme.Apply(c, "", theme.Light)
+		cv.Updated = c.Now()
+		s.conversation(c, cv, rowTree)
+	}, 300, 80)
+	defer tt.Close()
+	tt.SetLocale("en")
+	tt.Frame()
+	before := len(tt.Remakes())
+	for range 5 {
+		tt.Advance(time.Second)
+		s.Refresh()
+		tt.Frame()
+	}
+	if checks != 0 || !tt.HasText(i18n.In("en", "sidebar_age_seconds", "count", 5)) {
+		t.Fatalf("invisible archive action checked %d times, labels: %v", checks, tt.Texts())
+	}
+	for _, r := range tt.Remakes()[before:] {
+		if r.Remade() {
+			t.Fatalf("idle refresh remounted controls: %v", r)
+		}
+	}
+	row, _ := tt.AccessByRole(ui.RoleButton, cv.Title)
+	tt.MoveTo(row.Bounds.Center())
+	tt.Frame()
+	if checks == 0 {
+		t.Fatal("hover did not consult archive guard")
+	}
+	busy = true
+	s.Refresh()
+	tt.Frame()
+	button, ok := tt.Find(i18n.In("en", "workspace_archive"))
+	if !ok {
+		t.Fatal("missing archive button")
+	}
+	tt.Press(button.Center(), 0)
+	if !tt.Focused(cv.Title) {
+		t.Fatal("archive action did not become disabled while hovered")
+	}
+	tt.Release(button.Center())
+}

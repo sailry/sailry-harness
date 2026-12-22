@@ -391,7 +391,7 @@ func (s *State) details(c *ui.Context, row ui.Element, cv *preview.Conversation)
 func SessionIndicator(c *ui.Context, status viewmodel.Status, updated, now time.Time) {
 	if status == viewmodel.Idle {
 		if age := ageAt(c, updated, now); age != "" {
-			ui.Text(age).Key("age").Style(st.FontSize(kit.BadgeFont), st.FontFeatures("tnum"), st.SingleLine(true), st.Shrink(0), st.TextColor(func() st.Color { return theme.Of(c).SecondaryInk() }))
+			sessionAge(c, func() string { return age })
 		}
 		return
 	}
@@ -407,6 +407,10 @@ func SessionIndicator(c *ui.Context, status viewmodel.Status, updated, now time.
 			kit.StatusDot(c, unreadTone(status), i18n.T(c, "notification_unread")).Style(st.Size(6))
 		}
 	})
+}
+
+func sessionAge(c *ui.Context, age func() string) {
+	ui.Text(age).Key("age").Style(st.FontSize(kit.BadgeFont), st.FontFeatures("tnum"), st.SingleLine(true), st.Shrink(0), st.TextColor(func() st.Color { return theme.Of(c).SecondaryInk() }))
 }
 
 // StatusMark is a tab's 12x12 status slot: the loader while it runs,

@@ -15,10 +15,10 @@ import (
 
 func (s *State) conversation(c *ui.Context, cv *preview.Conversation, kind rowKind) {
 	type presentation struct {
-		title, worktree, path, detail, age string
+		title, worktree, path, detail      string
 		status                             preview.Status
 		archived, pinned, offline, twoLine bool
-		reorder, canArchive, nonMain       bool
+		reorder, showAge, nonMain          bool
 		editing, pending                   bool
 		generation                         uint64
 	}
@@ -27,17 +27,10 @@ func (s *State) conversation(c *ui.Context, cv *preview.Conversation, kind rowKi
 		x := presentation{
 			title: Title(c, cv), worktree: cv.Worktree, path: cv.WorktreePath, status: cv.Status,
 			archived: cv.Archived, pinned: cv.Pinned, offline: cv.Offline, twoLine: s.TwoLine,
-			reorder: s.sort() == SortCreated, canArchive: s.canArchive(cv), nonMain: s.nonMainWorktree(cv),
+			reorder: s.sort() == SortCreated, showAge: !cv.Updated.IsZero(), nonMain: s.nonMainWorktree(cv),
 		}
 		if s.TwoLine {
 			_, x.detail = s.conversationSubtitle(c, cv, kind)
-		}
-		if cv.Status == preview.Idle {
-			now := preview.Now
-			if s.Actions != nil {
-				now = c.Now()
-			}
-			x.age = ageAt(c, cv.Updated, now)
 		}
 		if s.renamingRow(cv) {
 			x.editing = true
@@ -141,16 +134,22 @@ func (s *State) conversationButton(c *ui.Context, cv *preview.Conversation, kind
 			kit.IconButton(c, icon, label, 20, false).Key("pin").Style(st.TextColor(muted)).OnClick(func() { s.TogglePin(cv); s.changed() })
 			// A disabled archive target focuses the enclosing row without
 			// activating it. MyGo otherwise blocks the entire disabled subtree.
-			allowed := s.canArchive(cv)
-			ui.Box().Style(st.Size(20), st.Shrink(0)).Children(func() {
-				kit.IconButton(c, icons.Inbox, i18n.T(c, "workspace_archive"), 20, false).Key("archive").Style(st.TextColor(muted)).Disabled(!allowed).OnClick(func() { s.archive(c, cv); s.changed() })
-				if !allowed {
-					ui.Box().Style(st.Position(st.Absolute), st.Size(20)).OnPointer(func(ev ui.PointerEvent) {
-						if ev.Kind == ui.PointerPress {
-							b.Focus()
-						}
-					})
-				}
+			// The host guard aggregates activity across the whole Node.
+			// Only subscribe while this particular action is visible.
+			ui.DynamicOn(func() bool {
+				s.revision.Get()
+				return s.canArchive(cv)
+			}, func(allowed bool) {
+				ui.Box().Style(st.Size(20), st.Shrink(0)).Children(func() {
+					kit.IconButton(c, icons.Inbox, i18n.T(c, "workspace_archive"), 20, false).Key("archive").Style(st.TextColor(muted)).Disabled(!allowed).OnClick(func() { s.archive(c, cv); s.changed() })
+					if !allowed {
+						ui.Box().Style(st.Position(st.Absolute), st.Size(20)).OnPointer(func(ev ui.PointerEvent) {
+							if ev.Kind == ui.PointerPress {
+								b.Focus()
+							}
+						})
+					}
+				})
 			})
 			if cv.Status.IsUnread() && !cv.Offline {
 				SessionIndicator(c, cv.Status, cv.Updated, c.Now())
@@ -169,11 +168,20 @@ func (s *State) conversationButton(c *ui.Context, cv *preview.Conversation, kind
 				ui.Icon(icons.Network).Label(i18n.T(c, "resource_offline")).Style(st.FontSize(14), st.Shrink(0), st.TextColor(muted))
 				return
 			}
-			now := preview.Now
-			if s.Actions != nil {
-				now = c.Now()
+			if cv.Status == preview.Idle {
+				if !cv.Updated.IsZero() {
+					sessionAge(c, func() string {
+						s.revision.Get()
+						now := preview.Now
+						if s.Actions != nil {
+							now = c.Now()
+						}
+						return ageAt(c, cv.Updated, now)
+					})
+				}
+				return
 			}
-			SessionIndicator(c, cv.Status, cv.Updated, now)
+			SessionIndicator(c, cv.Status, cv.Updated, c.Now())
 		})
 	}
 	dragging := kit.DragChip(c, b, title, func() {
