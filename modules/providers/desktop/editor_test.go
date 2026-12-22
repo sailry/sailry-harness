@@ -78,7 +78,7 @@ func TestProviderEditor(t *testing.T) {
 	if got := e.Check(); got != "provider_model_required" {
 		t.Errorf("no model: %q", got)
 	}
-	e.models = []modelDraft{{id: "a", context: "128000"}, {id: "a", context: "128000"}}
+	e.models = []*modelDraft{{id: "a", context: "128000"}, {id: "a", context: "128000"}}
 	if got := e.Check(); got != "provider_model_duplicate" {
 		t.Errorf("duplicate: %q", got)
 	}
@@ -179,7 +179,7 @@ func TestProviderEditor(t *testing.T) {
 			t.Fatalf("compatible protocols %v, products %v, regions %v", got, e.choices(axisProduct), e.choices(axisRegion))
 		}
 		e.name, e.endpoint, e.key = "Mine", "https://mine.example/v1", "sk-typed"
-		e.models = []modelDraft{{id: "typed", context: "128000"}}
+		e.models = []*modelDraft{{id: "typed", context: "128000"}}
 		e.switchRoute(1)
 		if e.current().API != "chat_completions" || e.name != "Mine" || e.endpoint != "https://mine.example/v1" || e.key != "sk-typed" || len(e.models) != 1 || e.models[0].id != "typed" {
 			t.Fatalf("switched protocol left route %+v, name %q, endpoint %q, key %q, models %+v", e.current(), e.name, e.endpoint, e.key, e.models)
@@ -210,7 +210,7 @@ func TestProviderEditor(t *testing.T) {
 		}
 		// A model the user added keeps every model through a switch.
 		e.switchRoute(3)
-		e.models = append(e.models, modelDraft{id: "mine", context: "128000"})
+		e.models = append(e.models, &modelDraft{id: "mine", context: "128000"})
 		e.switchRoute(1)
 		if len(e.models) != 2 {
 			t.Fatalf("a switch dropped the user's models: %+v", e.models)
@@ -264,7 +264,7 @@ func TestProviderEditor(t *testing.T) {
 		e.add(m)
 		e.configure(chatgpt)
 		shown("a new ChatGPT channel", chatgpt.OAuth)
-		e.models = []modelDraft{{id: "gpt", context: "128000"}}
+		e.models = []*modelDraft{{id: "gpt", context: "128000"}}
 		if got := e.save(m); got != "" || len(saved) != 1 || saved[0].OAuth != chatgpt.OAuth {
 			t.Fatalf("save %q sent %+v", got, saved)
 		}
@@ -306,7 +306,7 @@ func TestProviderEditor(t *testing.T) {
 			t.Fatalf("a new Azure form starts on version %q", e.apiVersion)
 		}
 		e.endpoint, e.key = "https://unit.openai.azure.com", "key"
-		e.models = []modelDraft{{id: "deployment", context: "128000"}}
+		e.models = []*modelDraft{{id: "deployment", context: "128000"}}
 		e.apiVersion = " "
 		if got := e.Check(); got != "provider_cloud_required" {
 			t.Errorf("no version: %q", got)
@@ -332,7 +332,7 @@ func TestProviderEditor(t *testing.T) {
 		if !ok || version.Value != "2024-06-01" {
 			t.Errorf("the form's version field is %+v, %v", version, ok)
 		}
-		e.models = []modelDraft{{id: "deployment", context: "128000", open: true}}
+		e.models = []*modelDraft{{id: "deployment", context: "128000", open: true}}
 		m.updateEditor()
 		tester.Frame()
 		if _, ok := tester.AccessByRole(ui.RoleTextField, testCatalog.In("en", "provider_deployment_id")); !ok {
@@ -385,7 +385,7 @@ func TestProviderEditor(t *testing.T) {
 		if _, ok := field("provider_project"); ok {
 			t.Error("a Bedrock form asks for a Vertex AI project")
 		}
-		e.key, e.models = "bedrock-key", []modelDraft{{id: "us.anthropic.claude-sonnet-4-6", context: "1000000"}}
+		e.key, e.models = "bedrock-key", []*modelDraft{{id: "us.anthropic.claude-sonnet-4-6", context: "1000000"}}
 		e.region = " "
 		if got := e.Check(); got != "provider_cloud_required" {
 			t.Errorf("no region: %q", got)
@@ -411,7 +411,7 @@ func TestProviderEditor(t *testing.T) {
 		if _, ok := field("provider_region"); ok {
 			t.Error("a Vertex AI form asks for a Bedrock region")
 		}
-		e.key, e.models = `{"type":"service_account"}`, []modelDraft{{id: "gemini-3.5-flash", context: "1048576"}}
+		e.key, e.models = `{"type":"service_account"}`, []*modelDraft{{id: "gemini-3.5-flash", context: "1048576"}}
 		if got := e.Check(); got != "provider_cloud_required" {
 			t.Errorf("no project: %q", got)
 		}
@@ -477,7 +477,7 @@ func TestProviderEditor(t *testing.T) {
 		e.add(m)
 		e.configure(preview.Method{Name: "Provider", Auth: preview.AuthKey})
 		e.keySet = true
-		e.models = []modelDraft{{open: true}, {open: true}}
+		e.models = []*modelDraft{{open: true}, {open: true}}
 		undoAfterRemove(t, func(c *ui.Context) { providerEditorDialog(c, m) }, "provider_model_id", "settings_delete", 1400)
 		if len(m.provider.models) != 1 || m.provider.models[0].id != "second" {
 			t.Errorf("undo in the row that moved up left models %+v", m.provider.models)
@@ -487,7 +487,7 @@ func TestProviderEditor(t *testing.T) {
 	t.Run("removed effort", func(t *testing.T) {
 		m := testController()
 		m.provider = providerEditor{open: true, step: stepConfigure, name: "Provider", keySet: true,
-			models: []modelDraft{{open: true, id: "model", efforts: []string{"low", "medium", "high"}, def: 1}}}
+			models: []*modelDraft{{open: true, id: "model", efforts: []string{"low", "medium", "high"}, def: 1}}}
 		tt := uitest.New(func(c *ui.Context) {
 			i18n.Bind(c, testCatalog)
 			providerEditorDialog(c, m)
@@ -651,7 +651,7 @@ func TestProviderEditor(t *testing.T) {
 		editor := providerEditor{keySet: true}
 		editor.configure(preview.Method{Name: "Provider", Auth: preview.AuthKey})
 		for _, value := range []string{"", "0", "-1", "4295095296", "not a limit"} {
-			editor.models = []modelDraft{{id: "model", context: value}}
+			editor.models = []*modelDraft{{id: "model", context: value}}
 			if got := editor.Check(); got != "provider_limits_invalid" {
 				t.Fatalf("context %q: %q", value, got)
 			}

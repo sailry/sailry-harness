@@ -49,7 +49,15 @@ func (d *modelDraft) changedCapabilities() {
 // lookupModelCapabilities fills automatic tags for a new model ID. A lookup
 // belongs to the draft row and the channel it was entered for.
 func (e *providerEditor) lookupModelCapabilities(c *ui.Context, m *Controller, d *modelDraft) {
-	ui.Effect(func() { d.observeCapabilities(); e.requestCapabilities(c, m, d) })
+	ui.Effect(func() {
+		d.observeCapabilities()
+		// A pending lookup may fall due while discovery owns the editor.
+		// Resume it even when no form needs to be remounted.
+		if e.discovering != nil && e.discovering.Get() {
+			return
+		}
+		e.requestCapabilities(c, m, d)
+	})
 }
 func (e *providerEditor) requestCapabilities(c *ui.Context, m *Controller, d *modelDraft) {
 	lookup := m.ProviderActions.LookupModel
@@ -98,7 +106,7 @@ func (e *providerEditor) requestCapabilities(c *ui.Context, m *Controller, d *mo
 			return
 		}
 		for i := range e.models {
-			row := &e.models[i]
+			row := e.models[i]
 			if row.lookup == pending && !row.model.CustomCapabilities && e.modelCapabilityTarget(row.id) == target {
 				row.applyAutomaticCapabilities(model)
 				defer row.changedCapabilities()

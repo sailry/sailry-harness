@@ -25,7 +25,7 @@ func (d *modelDraft) imageGeneration(api string) string {
 func (e *providerEditor) refreshImageGeneration() {
 	api := e.current().API
 	for i := range e.models {
-		d := &e.models[i]
+		d := e.models[i]
 		if !slices.Contains(d.model.Generates, viewmodel.GenerateImage) && !slices.Contains(d.model.Generates, viewmodel.GenerateImageTool) {
 			continue
 		}

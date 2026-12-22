@@ -38,6 +38,7 @@ type modelDraft struct {
 	effort       string // the effort being added
 	def          int    // the default effort
 	capabilities *ui.Signal[struct{}]
+	formVersion  uint64
 	open         bool
 	focusID      bool
 	matchedQuery string
@@ -91,7 +92,7 @@ type providerEditor struct {
 	billingRate     string
 	billingRateBase *uint32
 	advanced        bool
-	models          []modelDraft
+	models          []*modelDraft
 	removed         int // models taken out, part of a model row's identity (mcpEditor.removed)
 	def             int
 	probing         bool
@@ -109,15 +110,15 @@ type providerEditor struct {
 	region, project, location string
 }
 
-func draftsOf(ms []preview.ChannelModel) []modelDraft {
-	out := make([]modelDraft, len(ms))
+func draftsOf(ms []preview.ChannelModel) []*modelDraft {
+	out := make([]*modelDraft, len(ms))
 	for i, x := range ms {
 		ctx := ""
 		if x.Context > 0 {
 			ctx = strconv.Itoa(x.Context)
 		}
 		x.Inputs, x.Outputs, x.Generates = slices.Clone(x.Inputs), slices.Clone(x.Outputs), slices.Clone(x.Generates)
-		out[i] = modelDraft{model: x, id: x.ID, context: ctx, efforts: slices.Clone(x.Efforts), def: max(0, slices.Index(x.Efforts, x.DefaultEffort)),
+		out[i] = &modelDraft{model: x, id: x.ID, context: ctx, efforts: slices.Clone(x.Efforts), def: max(0, slices.Index(x.Efforts, x.DefaultEffort)),
 			hosted: slices.Contains(x.Generates, viewmodel.GenerateImageTool)}
 		if !x.CustomCapabilities {
 			came := ms[i]
@@ -141,7 +142,7 @@ func (e *providerEditor) mergeDiscovered(models []preview.ChannelModel) {
 			e.models = append(e.models, fresh)
 			continue
 		}
-		d := &e.models[i]
+		d := e.models[i]
 		if d.context != strconv.Itoa(d.model.Context) && d.context != "" {
 			fresh.context = d.context
 		}
@@ -154,7 +155,12 @@ func (e *providerEditor) mergeDiscovered(models []preview.ChannelModel) {
 			fresh.model.Inputs, fresh.model.Generates, fresh.hosted = d.model.Inputs, d.model.Generates, d.hosted
 		}
 		fresh.open, fresh.effort, fresh.capabilities = d.open, d.effort, d.capabilities
-		*d = fresh
+		fresh.matchedQuery, fresh.formVersion = d.matchedQuery, d.formVersion
+		if d.context != fresh.context || d.def != fresh.def || !slices.Equal(d.efforts, fresh.efforts) {
+			fresh.formVersion++
+		}
+		*d = *fresh
+		d.changedCapabilities()
 	}
 }
 
@@ -390,7 +396,7 @@ func (e *providerEditor) switchRoute(i int) {
 		e.location = vertexDefaultLocation
 	}
 	e.refreshImageGeneration()
-	if !slices.ContainsFunc(e.models, func(d modelDraft) bool { return !d.seeded || d.id != d.model.ID }) {
+	if !slices.ContainsFunc(e.models, func(d *modelDraft) bool { return !d.seeded || d.id != d.model.ID }) {
 		e.models, e.def = nil, 0
 		e.seed()
 	}

@@ -85,3 +85,66 @@ func TestDiscoveryKeepsProviderDialogMounted(t *testing.T) {
 		})
 	}
 }
+
+func TestDiscoveryRetainsExpandedModel(t *testing.T) {
+	m := testController()
+	m.Live, m.Catalog.Updated = true, true
+	var finish func([]preview.ChannelModel)
+	m.ProviderActions.Discover = func(_ settings.ProviderDraft, done func([]preview.ChannelModel)) {
+		finish = done
+	}
+	e := &m.provider
+	model := preview.ChannelModel{ID: "stable", Context: 128000}
+	e.edit(m, &preview.Channel{ID: "fixture", Name: "Example", Models: []preview.ChannelModel{model}})
+	e.models[0].open = true
+	tt := uitest.New(func(c *ui.Context) {
+		i18n.Bind(c, testCatalog)
+		providerEditorDialog(c, m)
+	}, 1100, 1000, 1, "en", uitest.Quiet)
+	defer tt.Close()
+	defer checkProviderSignals(t, tt)
+	tt.Frame()
+	tt.Advance(time.Second)
+	field := testCatalog.In("en", "provider_context")
+	if _, ok := tt.AccessByRole(ui.RoleTextField, field); !ok {
+		t.Fatal("missing expanded form")
+	}
+	for _, models := range [][]preview.ChannelModel{{model}, {{ID: "other"}}} {
+		before := len(tt.Remakes())
+		if err := tt.Click(testCatalog.In("en", "provider_discover")); err != nil {
+			t.Fatal(err)
+		}
+		tt.Frame()
+		if finish == nil {
+			t.Fatal("missing discovery")
+		}
+		finish(models)
+		finish = nil
+		tt.Frame()
+		for _, r := range tt.Remakes()[before:] {
+			if r.Remade() && r.Retired > 4 {
+				t.Errorf("discovery replaced unchanged details: %+v", r)
+			}
+		}
+	}
+	if err := tt.Click(testCatalog.In("en", "provider_discover")); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if finish == nil {
+		t.Fatal("missing updated discovery")
+	}
+	model.Context = 256000
+	finish([]preview.ChannelModel{model})
+	tt.Frame()
+	f, ok := tt.AccessByRole(ui.RoleTextField, field)
+	if !ok || f.Value != "256000" {
+		t.Fatalf("changed context was not applied: %q", f.Value)
+	}
+	tt.ClickAt(f.Bounds.Center())
+	tt.Type("7")
+	tt.Frame()
+	if e.models[0].context == "256000" {
+		t.Fatal("context input points at an old draft")
+	}
+}

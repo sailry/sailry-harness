@@ -47,15 +47,21 @@ func TestProviderModelCapabilityLookup(t *testing.T) {
 	if !ok || len(e.models) != 1 {
 		t.Fatal("new model did not open its ID field")
 	}
-	row := &e.models[0]
+	row := e.models[0]
 	row.context, row.efforts = "172000", []string{"high"}
 	tt.ClickAt(field.Bounds.Center())
 	tt.Type("fixture-")
 	tt.Frame()
 	tt.Advance(modelCapabilityLookupDelay / 2)
+	before := len(tt.Remakes())
 	tt.Type("model")
 	tt.Frame()
 	tt.Advance(modelCapabilityLookupDelay / 2)
+	for _, r := range tt.Remakes()[before:] {
+		if r.Remade() && r.Made != 0 {
+			t.Errorf("typing without changing capabilities replaced controls: %+v", r)
+		}
+	}
 	if len(calls) != 0 {
 		t.Fatal("lookup used an ID still being typed")
 	}
@@ -120,7 +126,7 @@ func TestProviderModelFollowCatalog(t *testing.T) {
 	e.open, e.step = true, stepConfigure
 	e.models = draftsOf([]viewmodel.ChannelModel{{ID: "saved", CustomCapabilities: true, Inputs: []string{"text", "pdf"}, Tools: true,
 		Generates: []string{viewmodel.GenerateSpeech}}})
-	row := &e.models[0]
+	row := e.models[0]
 	var asked []string
 	var reply func(*viewmodel.ChannelModel)
 	m.ProviderActions.LookupModel = func(_ settings.ProviderDraft, id string, done func(*viewmodel.ChannelModel)) {
@@ -211,7 +217,7 @@ func TestProviderModelCapabilityLookupRestoresSavedID(t *testing.T) {
 		}
 		reply = done
 	}
-	row := &e.models[0]
+	row := e.models[0]
 	tt := uitest.New(func(c *ui.Context) {
 		i18n.Bind(c, testCatalog)
 		e.lookupModelCapabilities(c, m, row)

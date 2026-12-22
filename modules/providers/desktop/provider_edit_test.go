@@ -29,7 +29,7 @@ func TestCompatibleEndpointSavesWithoutKey(t *testing.T) {
 	e.configure(preview.Method{Name: "Gateway", Access: "provider_access_endpoint", Auth: viewmodel.AuthOptionalKey, Keyed: true,
 		Routes: []preview.Route{{ID: "compatible/0", API: "responses", Custom: true}}})
 	e.endpoint = "http://localhost:3425/v1"
-	e.models = []modelDraft{{id: "local-model", context: "128000"}}
+	e.models = []*modelDraft{{id: "local-model", context: "128000"}}
 	if problem := e.save(m); problem != "" || len(saved) != 1 || e.open {
 		t.Fatalf("save returned %q, writes %d, editor open %t", problem, len(saved), e.open)
 	}
@@ -359,7 +359,7 @@ func TestProviderSaveCopiesStaticChannelsAndKeepsOAuthOnOwner(t *testing.T) {
 		e.id = "fixture-provider"
 		e.targets = []string{"node-a", "node-b"}
 		e.targetRevisions = map[string]uint64{"node-a": 2, "node-b": 3}
-		e.models = []modelDraft{{id: "fixture-model", context: "4096", model: preview.ChannelModel{Output: 1024}}}
+		e.models = []*modelDraft{{id: "fixture-model", context: "4096", model: preview.ChannelModel{Output: 1024}}}
 		return e
 	}
 

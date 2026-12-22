@@ -659,7 +659,7 @@ func providerModels(c *ui.Context, m *Controller, e *providerEditor) {
 						// The preview's listing: Discovered merged in, manual models
 						// and the default kept.
 						for _, x := range preview.Discovered {
-							if !slices.ContainsFunc(e.models, func(d modelDraft) bool { return d.id == x.ID }) {
+							if !slices.ContainsFunc(e.models, func(d *modelDraft) bool { return d.id == x.ID }) {
 								e.models = append(e.models, draftsOf([]preview.ChannelModel{x})...)
 							}
 						}
@@ -674,7 +674,7 @@ func providerModels(c *ui.Context, m *Controller, e *providerEditor) {
 				}
 				// A model typed in starts with the tags a save gives it.
 				e.modelQuery = ""
-				e.models = append(e.models, modelDraft{open: true, focusID: true})
+				e.models = append(e.models, &modelDraft{open: true, focusID: true})
 				m.updateEditor()
 			})
 		})
@@ -690,7 +690,7 @@ func providerModels(c *ui.Context, m *Controller, e *providerEditor) {
 			query := strings.ToLower(strings.TrimSpace(filter.Get()))
 			indices := make([]int, 0, len(e.models))
 			for i := range e.models {
-				d := &e.models[i]
+				d := e.models[i]
 				// Keep the row mounted while the user edits the ID that matched.
 				if !d.open || d.matchedQuery != query {
 					d.matchedQuery = ""
@@ -722,7 +722,7 @@ func providerModels(c *ui.Context, m *Controller, e *providerEditor) {
 				ui.For(matches, func(i int) int { return i }, func(i int) {
 					title := ui.NewMemo(func() string {
 						e.discovered.Get()
-						d := &e.models[i]
+						d := e.models[i]
 						if d.id == d.model.ID && d.model.Name != "" {
 							return d.model.Name
 						}
@@ -848,9 +848,12 @@ func providerModel(c *ui.Context, m *Controller, e *providerEditor, i int, title
 		}, RemoveLabel: t("settings_delete"),
 		Content: func() {
 			ui.Column().Style(style.Width(style.Fill)).Disabled(e.discovering).DimDisabled(false).Children(func() {
+				// Draft addresses survive discovery appends. Rebind only when
+				// the catalog changed fields outside the capability controls.
+				row := e.models[i]
+				version := ui.NewMemo(func() uint64 { e.discovered.Get(); return row.formVersion })
 				ui.Dynamic(func() {
-					e.discovered.Get()
-					row := &e.models[i]
+					version.Get()
 					row.pending = e.saving
 					e.lookupModelCapabilities(c, m, row)
 					modelForm(c, row, e.current().API)
@@ -1022,7 +1025,30 @@ func (d *modelDraft) setInput(kind string, on bool) {
 // capabilityForm edits inputs, functions and generation routes. The catalog
 // owns native outputs independently of these overrides.
 func capabilityForm(c *ui.Context, d *modelDraft, api string) {
-	ui.Dynamic(func() { d.observeCapabilities(); capabilityFields(c, d, api) })
+	// The lookup timer and every ID edit also notify capabilities. Only
+	// changes visible in the checkboxes and catalog hint need a new form.
+	type controls struct {
+		custom, unknown, tools, reasoning bool
+		inputs                            [len(viewmodel.ModelInputs)]bool
+		image, video, speech              bool
+	}
+	state := ui.NewMemo(func() controls {
+		d.observeCapabilities()
+		x := &d.model
+		v := controls{
+			custom:  x.CustomCapabilities,
+			unknown: !x.CustomCapabilities && x.Inputs == nil && strings.TrimSpace(d.id) != "",
+			tools:   x.Tools, reasoning: x.Reasoning,
+			image:  slices.Contains(x.Generates, viewmodel.GenerateImage) || slices.Contains(x.Generates, viewmodel.GenerateImageTool),
+			video:  slices.Contains(x.Generates, viewmodel.GenerateVideo),
+			speech: slices.Contains(x.Generates, viewmodel.GenerateSpeech),
+		}
+		for i, kind := range viewmodel.ModelInputs {
+			v.inputs[i] = x.AcceptsInput(kind)
+		}
+		return v
+	})
+	ui.Dynamic(func() { state.Get(); capabilityFields(c, d, api) })
 }
 func capabilityFields(c *ui.Context, d *modelDraft, api string) {
 	p := theme.Of(c)
